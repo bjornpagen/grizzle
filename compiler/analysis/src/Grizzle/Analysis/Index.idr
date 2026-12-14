@@ -37,11 +37,30 @@ import Grizzle.Logical.Write
 -- ---------------------------------------------------------------------------------------------------------------
 -- Demands and indexes
 
+||| The row whose columns bind a region's probe of an atom: none (the region's bound classes alone), or another atom's
+||| row, one probe per outer row (an index nested loop from that atom).
+public export
+data ProbeOuter : Type where
+  BoundAlone : ProbeOuter
+  BoundByAtom : (outer : Bits32) -> ProbeOuter
+
+||| Where a region's read probes, as Analysis.Index derived it, once: the region (Analysis.Closure.decompose's order),
+||| the atom probed (its position in the region), the row binding the probe, and the residual: the columns the region
+||| binds by equality that the seek leaves to a filter after it (texts of no byte bound, which no btree entry holds).
+||| The planner reads the probe as it is, and never derives a seek's columns, outer atom or residual again.
+public export
+record ReadProbe where
+  constructor MkReadProbe
+  region : Nat
+  atom : Bits32
+  outer : ProbeOuter
+  residual : List Bits32
+
 ||| What a keyed read fetches from each row it finds.
 public export
 data Fetch : Type where
-  ||| A read returning these columns.
-  ReadsColumns : List Bits32 -> Fetch
+  ||| A region's read, probing as `probe` states, returning these columns.
+  ReadsColumns : (probe : ReadProbe) -> List Bits32 -> Fetch
   ||| A write's lookup of its target row (an update's, a delete's, or an insert's conflict arbiter): it locks or
   ||| rewrites the row's heap tuple, so it never scans the index alone.
   TargetRow : Fetch
@@ -429,8 +448,8 @@ indexOnlyCovers : {d : SeekDemand} -> (seek : PlannedSeek plan d) -> IndexOnlyDe
 indexOnlyCovers seek =
   case d.fetch of
     TargetRow => VisitsHeap
-    ReadsColumns cs =>
-      if all (\c => elem c (neToList (seekIndex seek).indexCols)) (d.eqCols ++ d.orderCols ++ cs)
+    ReadsColumns p cs =>
+      if all (\c => elem c (neToList (seekIndex seek).indexCols)) (d.eqCols ++ d.orderCols ++ p.residual ++ cs)
         then IndexOnly MkIndexOnlyCovers
         else VisitsHeap
 
@@ -448,13 +467,16 @@ allColumns atom = go (cast atom.arity) 0
     go (S k) x = x :: go k (x + 1)
 
 ||| The keyed reads a region's atoms can make: each table atom probed with the columns its bound classes fix, and with
-||| the columns each other atom's row fixes (an index nested loop from that atom). Only tables have indexes: atoms of let
-||| bindings, rows parameters, VALUES lists and calls ask none. A text of no byte bound stays in a probe only where the
-||| probe binds a key (the text then filters after a keyed seek); it leaves the other probes of an atom that has such a
-||| keyed probe (they become walks), and an atom with none is refused UndigestedText at the read's node.
+||| the columns each other atom's row fixes (an index nested loop from that atom), each probe stating its region, its
+||| atom and its outer atom (ReadProbe). Only tables have indexes: atoms of let bindings, rows parameters, VALUES lists
+||| and calls ask none. A text of no byte bound is never a seek column: it is the probe's residual, filtered after the
+||| seek. Every text any probe of the atom binds is admitted only where some probe of it binds a key (the text then
+||| filters after a keyed seek); an atom with none is refused UndigestedText at the read's node, whichever atom's row
+||| binds the text. An outer atom binding no seek column beyond the atom's own asks no probe: the atom's own access
+||| serves every order.
 export
-demandsOfRegion : Dependencies -> DeclPath -> JsonPath -> Facts q at -> Outcome (List SeekDemand)
-demandsOfRegion deps origin node f = mapOutcome concat (gatherAll atomDemands (atomsOf f))
+demandsOfRegion : Dependencies -> DeclPath -> JsonPath -> (region : Nat) -> Facts q at -> Outcome (List SeekDemand)
+demandsOfRegion deps origin node region f = mapOutcome concat (gatherAll atomDemands (atomsOf f))
   where
     ice : String -> Outcome a
     ice what = Internal (MkIce ("Analysis.Index.demandsOf: " ++ what))
@@ -466,41 +488,68 @@ demandsOfRegion deps origin node f = mapOutcome concat (gatherAll atomDemands (a
           case lookupMap rel deps.relations of
             Missing => ice (rel.name ++ " is read but no dependency holds it")
             Found rd =>
-              let fromOthers = map (\b => fixedColumns f (columnClasses f b) a) (filter (/= a) (atomsOf f))
-                  probes = map sortedSet (fixedColumns f [] a :: filter (not . isNil) fromOthers)
+              let isText : Bits32 -> Bool
+                  isText c = elem c rd.noByteBound
                   keyed : List Bits32 -> Bool
                   keyed cs = any (\k => all (\c => elem c cs) (neToList k)) (neToList rd.relKeys)
-                  bare : List Bits32 -> List Bits32
-                  bare cs = filter (\c => not (elem c rd.noByteBound)) cs
-                  texts = filter (\c => elem c rd.noByteBound) (concat probes)
-                  shaped = map (\cs => if keyed cs then cs else bare cs) probes
-                  eqs = mapKeys (mapFromList (map (\cs => (cs, ())) shaped))
-               in if not (isNil texts) && not (any keyed probes)
+                  -- what the atom's own bound classes fix, then what each other atom's row fixes besides
+                  alone = sortedSet (fixedColumns f [] a)
+                  byOthers = map (\o => (atomPosition o, sortedSet (fixedColumns f (columnClasses f o) a))) (filter (/= a) (atomsOf f))
+                  aloneSeek = filter (not . isText) alone
+                  probe : ProbeOuter -> List Bits32 -> (List Bits32, ReadProbe)
+                  probe o cs = (filter (not . isText) cs, MkReadProbe region (atomPosition a) o (filter isText cs))
+                  probes = probe BoundAlone alone
+                           :: concatMap (\(b, cs) => let seek = filter (not . isText) cs in
+                                                     if seek == aloneSeek then [] else [probe (BoundByAtom b) cs]) byOthers
+                  texts = filter isText (alone ++ concatMap snd byOthers)
+               in if not (isNil texts) && not (any (\(cs, _) => keyed cs) probes)
                     then andThen (gatherAll (columnName rd) (sortedSet texts)) (\names =>
                            case map (\n => MkRefusal (InDescription node) (UndigestedText rel n)) names of
                              [] => Done []
                              (r :: rs) => Refused (MkNonEmpty r rs))
-                    else Done (map (\cs => MkSeekDemand rel cs [] (ReadsColumns (allColumns (atomOf a))) origin node) eqs)
+                    else Done (map (\(cs, p) => MkSeekDemand rel cs [] (ReadsColumns p (allColumns (atomOf a))) origin node) probes)
         _ => Done []
 
--- Each table of a region proved empty, walked: the region still runs, no column bound.
-walks : DeclPath -> JsonPath -> List RegionAtom -> List SeekDemand
-walks origin at = concatMap (\atom => case atom.atomSource of
-                                         Table q => [MkSeekDemand q [] [] (ReadsColumns (allColumns atom)) origin at]
-                                         _ => [])
+-- Each element with its place in the list.
+numbered : List a -> List (Nat, a)
+numbered = go 0
+  where
+    go : Nat -> List a -> List (Nat, a)
+    go _ [] = []
+    go k (x :: xs) = (k, x) :: go (S k) xs
 
-||| The keyed reads of every region of a program's term. A region proved empty still runs, each of its tables walked
-||| (no column bound); a region the closure refuses (a view naming no slot of its own, never one Logical.Rel builds) is
-||| an internal error: dropping its reads would leave them without an index.
+-- Each table of a region proved empty, walked: the region still runs, no column bound.
+walks : DeclPath -> JsonPath -> Nat -> List RegionAtom -> List SeekDemand
+walks origin at region atoms =
+  concatMap (\(i, atom) => case atom.atomSource of
+                              Table q => [MkSeekDemand q [] [] (ReadsColumns (MkReadProbe region (cast i) BoundAlone []) (allColumns atom)) origin at]
+                              _ => []) (numbered atoms)
+
+||| The keyed reads of every region of a program's term, each probe stating its region by its place in
+||| Analysis.Closure.decompose's list. A region proved empty still runs, each of its tables walked (no column bound); a
+||| region the closure refuses (a view naming no slot of its own, never one Logical.Rel builds) is an internal error:
+||| dropping its reads would leave them without an index.
 export
 demandsOfRel : Dependencies -> DeclPath -> JsonPath -> Rel renv cenv h -> Outcome (List SeekDemand)
 demandsOfRel deps origin at r =
-  andThen (decompose r) (\rs => mapOutcome concat (gatherAll entryDemands rs.regions))
+  andThen (decompose r) (\rs => mapOutcome concat (gatherAll entryDemands (numbered rs.regions)))
   where
-    entryDemands : RegionEntry (whole r) -> Outcome (List SeekDemand)
-    entryDemands e = case e.closure of
-      Consistent f => demandsOfRegion deps origin at f
-      EmptyRegion e => Done (walks origin at (emptyAtoms e))
+    entryDemands : (Nat, RegionEntry (whole r)) -> Outcome (List SeekDemand)
+    entryDemands (k, e) = case e.closure of
+      Consistent f => demandsOfRegion deps origin at k f
+      EmptyRegion e => Done (walks origin at k (emptyAtoms e))
+
+||| A region's probes of one atom and their planned seeks, in the demands' order: each demand whose probe is the
+||| region's of that atom, with its probe and its seek. The planner takes an atom's accesses from these alone.
+export
+probesOf : (ds : List SeekDemand) -> Seeks plan ds -> (region : Nat) -> (atom : Bits32)
+        -> List (d : SeekDemand ** (ReadProbe, PlannedSeek plan d))
+probesOf [] [] _ _ = []
+probesOf (d :: ds) (s :: ss) region atom =
+  let rest = probesOf ds ss region atom in
+  case d.fetch of
+    ReadsColumns p _ => if andB (p.region == region) (p.atom == atom) then (d ** (p, s)) :: rest else rest
+    TargetRow => rest
 
 ||| Whether a plan already holds an index serving a demand (for storage decisions that compare a reader's seeks).
 export
