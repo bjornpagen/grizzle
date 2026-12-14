@@ -90,3 +90,17 @@ const stockOf = () =>
 		return r.match(Stock, { sku, count }).find({ sku, count })
 	})
 export const stockNow = stockOf()
+
+/** A child read an attachment names: a read of its own, bound to the parent attributes it reads. */
+const ordersOf = (product: { readonly sku: unknown }) =>
+	g.query(Shop).rule((r) => {
+		const { at } = g.v(Order, "order")
+		return r.match(Order, { sku: product.sku, at }).find({ at })
+	})
+export const productOrders = g
+	.query(Shop)
+	.rule((r) => {
+		const { sku, name } = g.v(Product, "product")
+		return r.match(Product, { sku, name }).find({ sku, name })
+	})
+	.attach("orders", ordersOf, "array")

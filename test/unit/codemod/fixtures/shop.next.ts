@@ -80,3 +80,16 @@ const stockOf = (queryName: string) =>
 		return r.atom(Stock, { sku, count }).project({ sku, count })
 	})
 export const stockNow = stockOf("stockNow")
+
+/** A child read an attachment names: a read of its own, bound to the parent attributes it reads. */
+const ordersOf = g.query("ordersOf", Shop).params({ sku: Product.heading.sku }).rule((r, p) => {
+		const { at } = r.vars({ order: Order }).order
+		return r.atom(Order, { sku: p.sku, at }).project({ at })
+	})
+export const productOrders = g
+	.query("productOrders", Shop)
+	.rule((r) => {
+		const { sku, name } = r.vars({ product: Product }).product
+		return r.atom(Product, { sku, name }).project({ sku, name })
+	})
+	.nest({ orders: (q, o) => q.rule((r) => { const source = ordersOf.bind({ sku: o.sku }); const { row } = r.vars({ row: source }); return r.atom(source, { at: row.at }).project({ at: row.at }) }) }, g.many)
