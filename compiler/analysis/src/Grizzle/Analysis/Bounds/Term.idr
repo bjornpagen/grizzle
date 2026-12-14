@@ -104,13 +104,6 @@ outerCap sizes lets r = case relSize sizes lets r of
                 Missing => NoCap
   _ => NoCap
 
-||| The catalogue's extents: a base relation's rows are its table's; a derived relation's are its definition's size,
-||| computed from the relations it reads (stored or computed alike: a stored derived relation holds exactly its
-||| definition's rows), so no derived relation is ever sized as a table. A chain of derived relations deeper than the
-||| catalogue (only a recursive one) is Unknown.
-sameQual : QualName -> QualName -> Bool
-sameQual a b = a.schema.schemaText == b.schema.schemaText && a.name == b.name
-
 ||| A catalogue relation as sizing reads it: a base relation by its name, or a derived one with its definition.
 public export
 data CatalogueExtent : Type where
@@ -124,23 +117,40 @@ extentOf r = case r.relDefinition of
   Extensional _ _ => BaseExtent (relationName r)
   Intensional d => DerivedExtent (relationName r) d
 
+-- A catalogue relation's name.
+extentName : CatalogueExtent -> QualName
+extentName (BaseExtent n) = n
+extentName (DerivedExtent n _) = n
+
+||| The catalogue's extents: a base relation's rows are its table's; a derived relation's are its definition's size,
+||| computed once, after the relations it reads (stored or computed alike: a stored derived relation holds exactly its
+||| definition's rows), so no derived relation is ever sized as a table. One pass in dependency order: each relation is
+||| sized once, depth first, its reads before it.
 export
 catalogueSizes : (String -> CallRows) -> List CatalogueExtent -> SizeEnv
-catalogueSizes callRows rels = MkSizeEnv callRows (extentIn (rounds (length rels)))
+catalogueSizes callRows rels = MkSizeEnv callRows (extentIn sized)
   where
-    extentIn : List (QualName, Extent) -> QualName -> Extent
-    extentIn known q = case findFirst (\(n, _) => sameQual n q) known of
-      Found (_, e) => e
+    defs : TotalMap QualName CatalogueExtent
+    defs = mapFromList (map (\r => (extentName r, r)) rels)
+
+    extentIn : TotalMap QualName Extent -> QualName -> Extent
+    extentIn known q = case lookupMap q known of
+      Found e => e
       Missing => NotCatalogued
 
-    -- Round 0 knows the base relations; each round sizes every derived relation from the round before, so after as
-    -- many rounds as relations every non-recursive derivation is sized from its inputs' sizes.
-    rounds : Nat -> List (QualName, Extent)
-    rounds Z = map (\r => case r of
-                            BaseExtent n => (n, BaseRows)
-                            DerivedExtent n _ => (n, DerivedRows (Unknown RecursiveRows))) rels
-    rounds (S k) =
-      let before = rounds k in
-      map (\r => case r of
-                   BaseExtent n => (n, BaseRows)
-                   DerivedExtent n d => (n, DerivedRows (relSize (MkSizeEnv callRows (extentIn before)) NoBindings d))) rels
+    -- Sizes each relation of the list after its reads, each relation once. Check refuses a derived relation that reads
+    -- itself, so every chain of reads is shorter than the catalogue: the fuel (its relation count) never runs out on a
+    -- checked one, and a chain that outran it could only be recursive.
+    sizeAll : Nat -> TotalMap QualName Extent -> List QualName -> TotalMap QualName Extent
+    sizeAll _ known [] = known
+    sizeAll fuel known (q :: qs) = if memberMap q known then sizeAll fuel known qs else case lookupMap q defs of
+      Missing => sizeAll fuel known qs
+      Found (BaseExtent _) => sizeAll fuel (insertMap q BaseRows known) qs
+      Found (DerivedExtent _ d) => case fuel of
+        Z => sizeAll Z (insertMap q (DerivedRows (Unknown RecursiveRows)) known) qs
+        S k => let read = sizeAll k known (relationsRead d)
+                in sizeAll (S k) (insertMap q (DerivedRows (relSize (MkSizeEnv callRows (extentIn read)) NoBindings d)) read) qs
+
+    sized : TotalMap QualName Extent
+    sized = sizeAll (length rels) emptyMap (map extentName rels)
+
