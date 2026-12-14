@@ -97,9 +97,12 @@ assert(g.loginConnections(logins) + others <= admitted)
 A login's served file carries its `connections`, and each layer derives its pool from it, so no client states a pool
 size that could disagree with the server: a `{ kind: "kept", instances }` pool, one of `instances` processes holding the
 login's sessions at once, opens at most ⌊connections ÷ instances⌋, and a layer whose `instances` exceeds `connections`
-is refused at its build (`OpenError`, stage `config`); a `{ kind: "closing", attach }` pool opens at most one
-([Sessions on the server](#deploying)). Size `connections` from the deployment: a kept deployment's processes times the
-sessions each needs at once, a closing one's instances live or frozen within the reap window.
+is refused at its build (`OpenError`, stage `config`); a `{ kind: "watched", instances }` pool, a kept pool whose
+process also waits for its ledger's head ([Deploying](#deploying)), holds as many, its head watch's one and its pool's
+⌊connections ÷ instances⌋ − 1, refused where `instances` exceeds half the `connections`; a `{ kind: "closing", attach }`
+pool opens at most one ([Sessions on the server](#deploying)). `poolMax(login, pool)` answers a layer's pool's bound,
+for a caller that sizes its own concurrency by it. Size `connections` from the deployment: a kept deployment's
+processes times the sessions each needs at once, a closing one's instances live or frozen within the reap window.
 
 ## Login SLAs
 
@@ -804,9 +807,24 @@ ledger's queue, waiting at most the longest of those SLAs, so served traffic tha
 starve the migration. From the first file until the last commits, and while a stopped run leaves a folder unfinished, every `Db` call
 fails at once with a `stale` `CallError` (`StaleSnapshot`, reason `Migrating`) before any statement runs. After the migration, a `Db` opened at the old snapshot fails with `stale` (reason `Migrated`),
 and keeps failing: deploy the code that carries the new served files and open new `Db`s with them. A `Db` whose
-served files place the installation's internals where no migration has put them yet fails with `stale` (reason
-`Behind`) until one does, on the same pool; one whose installation was migrated past the layout its files place fails
-with `stale` (reason `Migrated`).
+snapshot no migration has reached yet fails with `stale` (reason `Behind`) until one does, on the same pool: one
+deployed before its migrate, whose snapshot no folder of the ledger records (the guard's 55Z03), and one whose served
+files place the installation's internals where no migration has put them yet. Only a `Db` whose snapshot a folder of
+the ledger records, with the head past it outside the run of compatible folders, fails with `stale` (reason
+`Migrated`), as does one whose installation was migrated past the layout its files place.
+
+**Waiting for the head.** A served call never waits: it is refused at once, typed. A caller that holds its requests
+across a deploy, new code up before its migrate, waits once with `waitForHead(role)` (`@bjornpagen/grizzle/runtime`),
+the role a `Db.open` takes, under the request's deadline (`Deadline.provide(sla)`), and answers `AtHead` (send the
+refused call once more), `PastHead` (the image is stale: fence it) or `DeadlineExpired`. It polls nothing: the layer's
+one head watch, a session of the login outside its pool, LISTENs on the installation's channel, the name of its
+internals schema, which every transaction of `grizzle migrate` that may move the head NOTIFYs at its COMMIT, and checks
+the head by the fence's own rule behind the ledger's lock taken in its queue, so a check under a running migration
+meets the head once that migration's transaction ends. Every wait of a layer shares that watch, open only while a wait
+stands, and only a layer of a `{ kind: "watched", instances }` pool, whose share of the login's `CONNECTION LIMIT` is its
+pool's sessions and the watch's one, or of a `{ kind: "watchedClosing", attach }` pool, a closing pool whose instance
+holds its one session and, while a request waits, the watch's, holds one; a kept or a closing pool's layer answers
+`HeadUnwatched`.
 
 **Compatible migrations are not.** `grizzle plan` states, before anything is applied, one line for every schema,
 whatever is pending: `<schema>: nothing to apply, at <fingerprint>: COMPATIBLE`, the database at the committed snapshot
@@ -882,7 +900,7 @@ carries one request's role or claims into the next. An apply with nothing to wri
 statements and COMMIT, so a stale `Db` never answers `unchanged`.
 
 **Sessions on the server.** A pool of `{ kind: "kept", instances }` keeps every session it opened until the session fails or the layer's scope closes,
-at most ⌊connections ÷ instances⌋ of them, so the `instances` processes of a deployment hold at most the login's
+at most ⌊connections ÷ instances⌋ of them (a watched pool one fewer, beside its head watch), so the `instances` processes of a deployment hold at most the login's
 `connections` sessions open on the server, each process the most its calls ever needed at once up to its share. A platform that suspends an instance between requests, as Vercel's Fluid compute
 does, suspends its sessions with it: an instance that resumes reuses them warm, and the server ends those of an
 instance that stays suspended once its TCP keepalive finds no answer, after `tcp_keepalives_idle` plus

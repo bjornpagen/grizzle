@@ -226,7 +226,11 @@ export const fanoutSource = (
 						}
 					}
 					const session = yield* connectListener(
-						{ ...candidate.decoder, controls: controlTexts(candidate.session) },
+						{
+							...candidate.decoder,
+							startup: { kind: "owner" },
+							controls: controlTexts(candidate.session)
+						},
 						{
 							notified: (payload) => {
 								const current = state.current

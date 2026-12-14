@@ -2397,17 +2397,18 @@ export interface ListenHooks {
 }
 
 /**
- * A listening session outside any pool (adapter/live/listen.ts), the installation's decoder login's, an owner's, which
- * starts under no login's options, closed with the scope (connectOne), its hooks attached before the session is
- * returned, so every notification it receives and its end are reported once it LISTENs. A connection the network drops
- * without a word is found only by the transport's own keepalive (Transport.open), for which grizzle sets no interval.
+ * A listening session outside any pool, under `spec`'s startup, closed with the scope (connectOne), its hooks attached
+ * before the session is returned, so every notification it receives and its end are reported once it LISTENs: the
+ * installation's decoder login's, an owner's, which starts under no login's options (adapter/live/listen.ts); or a
+ * served login's, under its own (adapter/pool/head.ts). A connection the network drops without a word is found only by
+ * the transport's own keepalive (Transport.open), for which grizzle sets no interval.
  */
 export const connectListener = (
-	given: Omit<SessionSpec, "startup">,
+	spec: SessionSpec,
 	hooks: ListenHooks
 ): Effect.Effect<Session, ConnectRefusal, Scope.Scope> =>
 	Effect.map(
-		connectOne({ ...given, startup: { kind: "owner" } }, (client) => {
+		connectOne(spec, (client) => {
 			client.on("notification", (message) => {
 				const payload = message.payload
 				if (payload !== undefined) {

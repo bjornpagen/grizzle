@@ -2740,6 +2740,7 @@ const catalogScopes = {
 	createStage: "own",
 	copyStage: "own",
 	listen: "own",
+	notify: "own",
 	vacuum: "own",
 	databaseStats: "own",
 	reindex: "own"
@@ -4332,6 +4333,8 @@ const writeCatalogStatement = (out: Lines, statement: OneCommandCatalogStatement
 			)
 		case "listen":
 			return out.line(`LISTEN ${quoteIdent(statement.channel)}`)
+		case "notify":
+			return out.line(`NOTIFY ${quoteIdent(statement.channel)}`)
 		case "vacuum":
 			return out.line(
 				`VACUUM (${vacuumOptions[statement.rows]}) ${printObjectName(statement.table)}`

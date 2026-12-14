@@ -90,10 +90,10 @@ export type StatementKind = Planned["kind"]
 const flightSchema = "grizzle_flight"
 
 /** A digest's hex as the ledger's digest columns take it (physical/ddl/ledger.ts digestOfHex): the SHA-256 of `text`. */
-const digestHexOf = (text: string): string => sha256Hex(new TextEncoder().encode(text))
+export const digestHexOf = (text: string): string => sha256Hex(new TextEncoder().encode(text))
 
 /** The snapshot every framed call's Db was admitted at: a fingerprint, as the ledger's target column holds one. */
-const flightSnapshot = SchemaFingerprint(digestHexOf("flight-snapshot"))
+export const flightSnapshot = SchemaFingerprint(digestHexOf("flight-snapshot"))
 
 /**
  * The frames a call is sent in: a read; a write; and an EXPLAIN, which rolls back; each as the call's role, every one

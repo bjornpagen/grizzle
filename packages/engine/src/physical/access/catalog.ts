@@ -52,6 +52,7 @@ import {
 	type LedgerHeadColumn,
 	ledgerHeadTableName,
 	ledgerHeadType,
+	ledgerTableName,
 	runKeyed
 } from "#compiler/physical/ddl/ledger.ts"
 import type { InstallNames } from "#compiler/physical/ddl/names.ts"
@@ -513,6 +514,18 @@ const ledgerHead = (schema: string): ReadonlyMap<NameKey, BindTable> => {
 		return [c, kind === "text" ? { kind, ...shared, bytes: "bounded" } : { kind, ...shared }]
 	}
 	return new Map([
+		[
+			nameKey({ schema, name: ledgerTableName }),
+			{
+				relation: ledgerTableName,
+				columns: new Map([column("folder", "text", "many"), column("target", "scalar", "many")]),
+				keys: [["folder"]],
+				hashRow: { kind: "none" },
+				owed: new Map(),
+				computed: new Map(),
+				namedFamilies: new Map()
+			}
+		],
 		[
 			nameKey({ schema, name: ledgerHeadTableName }),
 			{

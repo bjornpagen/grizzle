@@ -278,10 +278,17 @@ const raiseAs = (message: string, state: Sqlstate): PlStatement => ({
 })
 
 /**
- * What the ledger's head says of a Db at a snapshot (snapshotGuardDdl): `admitted`, the latest folder complete and its
- * target the Db's; `migrating`, a folder unfinished; `migrated`, another latest target, or no folder recorded at all.
+ * What the ledger says of a Db at a snapshot (snapshotGuardDdl): `admitted`, the latest folder complete and its target
+ * the Db's, or the Db's target in the ledger's run; `migrating`, a folder unfinished; `behind`, another latest target
+ * and no folder recorded at the Db's, so a migration not yet run reaches it, the ledger empty among them; `migrated`, a
+ * folder recorded at the Db's target and the head past it.
  */
-const verdicts = { admitted: "admitted", migrating: "migrating", migrated: "migrated" } as const
+const verdicts = {
+	admitted: "admitted",
+	migrating: "migrating",
+	behind: "behind",
+	migrated: "migrated"
+} as const
 
 /** A verdict as a text the guard compares (`verdicts`). */
 const verdictText = (verdict: keyof typeof verdicts): Expr =>
@@ -424,6 +431,7 @@ export const snapshotGuardDdl = (schema: string): readonly [PlFunction, Revoke] 
 	const verdict: Expr = { kind: "plVar", name: verdictName }
 	const head = "r1"
 	const run = "r2"
+	const folder = "r4"
 	/** Whether the ledger's run holds the Db's target (runDdl), probed at its key: a statement of its own, which the
 	 * guard plans and runs only where the head does not admit the Db, so a call at the latest target plans no read of the
 	 * run. */
@@ -432,6 +440,18 @@ export const snapshotGuardDdl = (schema: string): readonly [PlFunction, Revoke] 
 			[target(lit.bool(true))],
 			[table(schema, ledgerRunTableName, run)],
 			[eq(col(run, ledgerRunColumn), digestOfHex(fingerprint))]
+		)
+	)
+	/** Whether a folder the ledger records has the Db's target: a statement of its own, which the guard plans and runs
+	 * only where neither the head nor the run admits the Db and no folder is unfinished, a stale Db's refusal alone, so
+	 * it tells a database behind the Db (a migration not yet run reaches it) from one past it. The ledger holds a row a
+	 * folder and no index of its targets, so the read is whole (PlStatement `wholeReads`): one scan of the folders, on a
+	 * refusal only, never in an admitted transaction. */
+	const recorded: Expr = exists(writtenSublink, () =>
+		simpleSelect(
+			[target(lit.bool(true))],
+			[table(schema, ledgerTableName, folder)],
+			[eq(col(folder, "target"), digestOfHex(fingerprint))]
 		)
 	)
 	const read: Expr = firstNonNull([
@@ -492,6 +512,34 @@ export const snapshotGuardDdl = (schema: string): readonly [PlFunction, Revoke] 
 						kind: "if",
 						branches: [
 							{
+								condition: eq(verdict, verdictText("migrated")),
+								body: [
+									{
+										kind: "wholeReads",
+										body: [
+											{
+												kind: "if",
+												branches: [
+													{
+														condition: not(recorded),
+														body: [
+															{ kind: "assign", target: verdictName, value: verdictText("behind") }
+														]
+													}
+												],
+												else: []
+											}
+										]
+									}
+								]
+							}
+						],
+						else: []
+					},
+					{
+						kind: "if",
+						branches: [
+							{
 								condition: eq(verdict, verdictText("migrating")),
 								body: [
 									raiseAs(
@@ -501,10 +549,19 @@ export const snapshotGuardDdl = (schema: string): readonly [PlFunction, Revoke] 
 								]
 							},
 							{
+								condition: eq(verdict, verdictText("behind")),
+								body: [
+									raiseAs(
+										"no grizzle migration of this schema has reached the snapshot of this Db yet",
+										sqlstates.grizzleBehind
+									)
+								]
+							},
+							{
 								condition: ne(verdict, verdictText("admitted")),
 								body: [
 									raiseAs(
-										"the latest grizzle migration of this schema is not the snapshot of this Db",
+										"the latest grizzle migration of this schema is past the snapshot of this Db",
 										sqlstates.grizzleMigrated
 									)
 								]

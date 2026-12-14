@@ -738,7 +738,7 @@ interface Tried<F> {
  * the run's lock wait, the lock_timeout every statement after it runs under (ledgerLockTexts, lockTimeoutStatement), so
  * none waits unbounded on another lock while the transaction holds the ledger.
  */
-type LedgerLock =
+export type LedgerLock =
 	| { readonly kind: "nowait"; readonly hold: number }
 	| { readonly kind: "queued"; readonly millis: number; readonly hold: number }
 
@@ -1490,7 +1490,7 @@ const bracketStage: FileStage = { kind: "bracket" }
 const lawsChecked: FileStage = { kind: "laws" }
 
 /** A statement of a file's transaction at its stage (FileStage). */
-interface FileStatement extends StagedStatement {
+export interface FileStatement extends StagedStatement {
 	readonly stage: FileStage
 }
 
@@ -2082,7 +2082,7 @@ interface RecheckSearch {
 }
 
 /** Whether the schema's ledger exists before a transaction of the apply: absent only before its first file committed. */
-type LedgerTable = LedgerRead["kind"]
+export type LedgerTable = LedgerRead["kind"]
 
 /**
  * Where the schema's ledger stands before a transaction of the apply, as to the folder that transaction runs a file
@@ -2090,28 +2090,38 @@ type LedgerTable = LedgerRead["kind"]
  * folder's row in it, written by a transaction of this apply, or, for a folder resumed or redrafted, by an apply before
  * it. A transaction at `open` writes no folder row.
  */
-type FolderLedger = LedgerTable | "open"
+export type FolderLedger = LedgerTable | "open"
 
 /**
  * The lock every transaction of the apply that writes the ledger takes first, before any statement of its file: the
  * ledger's ACCESS EXCLUSIVE, which waits for the Db transactions holding its fence and refuses every new one at once
  * (physical/ddl/ledger.ts snapshotGuardDdl). None before the ledger exists: the schema's first file creates it, and no
- * Db opens before the ledger records a folder.
+ * Db opens before the ledger records a folder. Then the head's notification (LedgerStatements `notify`), which
+ * PostgreSQL delivers at the transaction's COMMIT and drops at its rollback, so every head a transaction of the apply
+ * commits wakes each head watch (adapter/public/head.ts waitForHead), the schema's first file's among them, and no
+ * watch polls.
  */
-const fenceOf = (
+export const fenceOf = (
 	statements: LedgerStatements,
 	ledger: FolderLedger,
 	lock: LedgerLock
 ): ReadonlyArray<FileStatement> => {
+	const notified: FileStatement = {
+		stage: lockStage,
+		statement: oneShotStatement(statements.notify.text, [])
+	}
 	switch (ledger) {
 		case "absent":
-			return []
+			return [notified]
 		case "installed":
 		case "open":
-			return Arr.map(ledgerLockTexts(statements, lock), (text) => ({
-				stage: lockStage,
-				statement: oneShotStatement(text, [])
-			}))
+			return [
+				...Arr.map(ledgerLockTexts(statements, lock), (text) => ({
+					stage: lockStage,
+					statement: oneShotStatement(text, [])
+				})),
+				notified
+			]
 	}
 }
 

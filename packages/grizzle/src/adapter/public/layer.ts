@@ -2,6 +2,7 @@ import type * as Layer from "effect/Layer"
 import type { OpenError } from "#adapter/errors/execution.ts"
 import { liveSourceLayer } from "#adapter/pool/live.ts"
 import { servedLayer } from "#adapter/pool/served.ts"
+export { poolMax } from "#adapter/pool/served.ts"
 import type {
 	LoginBase,
 	DbConfigShape,
@@ -70,7 +71,9 @@ export type {
 	NoDecoder,
 	PoolBounds,
 	KeptPool,
+	WatchedPool,
 	ClosingPool,
+	WatchedClosingPool,
 	RoleSecret,
 	Routing,
 	DirectTlsTransport,

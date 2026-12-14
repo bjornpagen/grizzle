@@ -45,6 +45,7 @@ import {
 	CommitRefused,
 	ConnectionLost,
 	DriverFailure,
+	Behind,
 	FlightTimedOut,
 	InputTooLarge,
 	Migrated,
@@ -85,7 +86,7 @@ import type {
 	SchemaFingerprint,
 	TransactionSnapshot
 } from "#compiler/plan/common.ts"
-import type { ServedSeal, ServedSession } from "#compiler/plan/serve.ts"
+import type { ServedHead, ServedSeal, ServedSession } from "#compiler/plan/serve.ts"
 
 /** A statement of a reviewed migration file, minted where migrate/input.ts splits a file into its statements. */
 export type MigrationText = string & Brand.Brand<"MigrationText">
@@ -282,11 +283,13 @@ export interface PrologueStatements {
 	readonly enter: Prepared<EmittedText>
 	/** The installation's PlanAdvice, which `enter`'s parameters are numbered by (served/forms.ts ServedPrologue). */
 	readonly planAdvice: PlanAdvice
+	/** What the layer's head watch sends (served/forms.ts ServedHead, adapter/public/head.ts waitForHead). */
+	readonly head: ServedHead
 }
 
 /** The prologue of a Db of `role` with `claims`, admitted at `snapshot`, from its pool's prologue statements. */
 export const prologueOf = (
-	statements: PrologueStatements,
+	statements: Pick<PrologueStatements, "seal" | "fence" | "enter" | "planAdvice">,
 	role: string,
 	claims: PrologueClaims,
 	snapshot: SchemaFingerprint
@@ -403,9 +406,12 @@ export type FenceStep = "lock" | "guard"
 
 /**
  * Why the fence refused, from the server's refusal of its `step`, or none for any other refusal: the lock refused at once
- * (55P03) while a migration holds or awaits it; the guard's 55Z02, a folder unfinished, and 55Z01, another latest
- * target. The one reading of a fence's refusal, every Db transaction's (asDb). A session reaches the fence only past its
- * seal (wire/pool.ts sealRefused), which found the internals schema, so the fence's ledger absent is no Behind.
+ * (55P03) while a migration holds or awaits it; the guard's 55Z02, a folder unfinished; its 55Z03, the database behind
+ * the Db, no folder recorded at its target, which a migration not yet run reaches (an image deployed before its
+ * migrate, Behind as a layout not yet crossed is); and its 55Z01, a folder recorded at the Db's target and the head
+ * past it. The one reading of a fence's refusal, every Db transaction's (asDb) and every head check's (adapter/public/
+ * head.ts). A session reaches the fence only past its seal (wire/pool.ts sealRefused), which found the internals
+ * schema, so the fence's ledger absent is no Behind.
  */
 export const fenceReason = (step: FenceStep, failure: ServerError): Option.Option<StaleReason> => {
 	switch (step) {
@@ -416,9 +422,11 @@ export const fenceReason = (step: FenceStep, failure: ServerError): Option.Optio
 		case "guard":
 			return failure.sqlstate === sqlstates.grizzleMigrating
 				? Option.some(new Migrating())
-				: failure.sqlstate === sqlstates.grizzleMigrated
-					? Option.some(new Migrated())
-					: Option.none()
+				: failure.sqlstate === sqlstates.grizzleBehind
+					? Option.some(new Behind())
+					: failure.sqlstate === sqlstates.grizzleMigrated
+						? Option.some(new Migrated())
+						: Option.none()
 	}
 }
 
