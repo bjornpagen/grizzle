@@ -340,6 +340,7 @@ const NAMED_TYPE_CALL: ReadonlySet<string> = new Set([
 /** v1 members of `g` read as values whose Next spelling differs (N-SURFACE, 14 Dec). */
 const MEMBER_RENAMES: ReadonlyMap<string, string> = new Map([
 	["exactInteger", "integral"],
+	["instant.stored", "timestamp"],
 	["schema.empty", 'schema("Empty", [], [])']
 ])
 
@@ -3094,6 +3095,10 @@ export const rewrite = (
 			visitArgs()
 			return true
 		}
+		if (key === "range" && args.length === 1) {
+			visitArgs()
+			return true
+		}
 		if (key === "numeric" && args.length === 2) {
 			renameCallee("numericOf")
 			visitArgs()
@@ -3159,7 +3164,17 @@ export const rewrite = (
 			const byPath = (p: string): AstNode | undefined =>
 				args.find((a) => a.type === "CallExpression" && gPath(child(a, "callee"))?.join(".") === p)
 			const bytes = byPath("str.bytes")
-			const named = args.map((a) => bare(constants.get(identName(a) ?? "")) ?? a)
+			const named = args.map((a) => {
+				const v = bare(constants.get(identName(a) ?? "")) ?? a
+				const last =
+					v.type === "CallExpression" && child(v, "callee")?.type === "Identifier"
+						? childList(v, "arguments").at(-1)
+						: undefined
+				return last?.type === "CallExpression" &&
+					gPath(child(last, "callee"))?.join(".") === "str.regex"
+					? last
+					: v
+			})
 			const pattern =
 				byPath("str.regex") ??
 				named.find(
