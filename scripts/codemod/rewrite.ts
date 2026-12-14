@@ -157,7 +157,6 @@ const AWAITS: ReadonlyMap<string, string> = new Map([
 	["changeSet.put.tuples", "change_tuples_form"],
 	["changeSet.update.tuples", "change_tuples_form"],
 	["changeSet.delete.tuples", "change_tuples_form"],
-	["watch.freshness", "freshness_the_consumer_states"],
 	["g.role", "principal_and_policies"],
 	["layer.name", "ROOT_CUT_layer_map"],
 	["g.login.principals", "workload_entry_kinds"],
@@ -281,18 +280,8 @@ const LOGIC_SAME: ReadonlySet<string> = new Set([
 	"greatest"
 ])
 
-/**
- * The byte bound each v1 `g.keyTextBytes(fields)` a module states evaluates to, by its text: v1's own keyTextBytes at
- * metis's pin (644629db) over the fields' types (N-SURFACE, 14 Dec: Next has no helper; the literal bound, which the
- * engine refuses as UnrepresentableKey where a key outgrows it). Evaluated by the lane probe v1probe/ktb.ts, at metis's
- * LearningCommonsRelease roster and a uuid domain.
- */
-const KEY_TEXT_BYTES: ReadonlyMap<string, number> = new Map([
-	["g.keyTextBytes([ReleaseId,KgId])", 2662]
-])
 /** A function body selecting one row of values and reading no relation: `SELECT gen_random_uuid()`, a row per call. */
 const ONE_ROW_SELECT = regex("^select\\s(?![\\s\\S]*\\bfrom\\b)[\\s\\S]*$", "iu")
-const WHITESPACE = regex("\\s+", "gu")
 
 /** v1's arithmetic, whose operands Next takes numeric. */
 const ARITHMETIC: ReadonlySet<string> = new Set(["add", "sub", "mul", "div"])
@@ -2263,10 +2252,6 @@ export const rewrite = (
 		return f === undefined || t === undefined ? undefined : uniqueName(`${f}_in_${t}`)
 	}
 
-	/**
-	 * A v1 workload's record of programs, by the keys it serves them under: each live read (a read not answered once)
-	 * becomes a watch of itself under its key, whose freshness v1 never states, a gap; every other entry is rewritten.
-	 */
 	/** The program a factory returns: its expression body, or its body's last return. */
 	const factoryProgram = (fn: AstNode): AstNode | undefined => {
 		const body = child(fn, "body")
@@ -2524,6 +2509,11 @@ export const rewrite = (
 		return true
 	}
 
+	/**
+	 * A v1 workload's record of programs, by the keys it serves them under: each live read (a read not answered once)
+	 * stays the read, which its consumers read once, but where its consumer states a freshness (project.ts freshnessOf):
+	 * then it is a watch of itself under its key at that freshness; every other entry is rewritten.
+	 */
 	const workloadEntries = (record: AstNode, scope: RuleScopeCtx | undefined): void => {
 		for (const p of childList(record, "properties")) {
 			if (pagedEntry(p, scope)) {
@@ -2547,11 +2537,9 @@ export const rewrite = (
 			if (Reflect.get(p, "shorthand") !== true) {
 				visit(value, scope)
 			}
-			if (kind === "read") {
-				const construct = `watch.freshness.${entry}`
-				const fresh = awaitsOf(construct)
-				gaps.push({ construct, awaits: fresh, line: lineOf(value.start) })
-				const watched = `${G}.watch(${JSON.stringify(entry)}, ${local ?? slice(value)}, ${gapName(construct, fresh)}())`
+			const millis = project.freshnessOf(entry)
+			if (kind === "read" && millis !== undefined) {
+				const watched = `${G}.watch(${JSON.stringify(entry)}, ${local ?? slice(value)}, ${String(millis)})`
 				ms.overwrite(p.start, p.end, `${keyText(entry)}: ${watched}`)
 			}
 		}
@@ -3093,12 +3081,13 @@ export const rewrite = (
 			)
 			return true
 		}
-		const keyBound =
-			key === "keyTextBytes"
-				? KEY_TEXT_BYTES.get(original(call).replaceAll(WHITESPACE, ""))
-				: undefined
-		if (keyBound !== undefined) {
-			ms.overwrite(call.start, call.end, String(keyBound))
+		if (key === "keyTextBytes" && args.length === 1) {
+			const [fields] = args
+			visitArgs()
+			if (fields !== undefined && fields.type !== "ArrayExpression") {
+				ms.appendLeft(fields.start, "[...")
+				ms.appendLeft(fields.end, "]")
+			}
 			return true
 		}
 		if (
@@ -3612,12 +3601,16 @@ export const rewrite = (
 		}
 		const onlyOf = (options: AstNode | undefined): ReadonlyArray<string | undefined> => {
 			const only = childList(options ?? call, "properties").find(
-				(p) => identName(child(p, "key")) === "only"
+				(p) => identName(child(p, "key")) === subsetKind
 			)
 			return options?.type === "ObjectExpression" && childList(options, "properties").length === 1
 				? keyNames(only === undefined ? undefined : child(only, "value"))
 				: []
 		}
+		const subsetKind =
+			identName(child(childList(args[1] ?? call, "properties")[0] ?? call, "key")) === "except"
+				? "except"
+				: "only"
 		const only = key === "closedId" && args.length === 2 ? onlyOf(args[1]) : []
 		if (
 			key === "closedId" &&
@@ -3630,7 +3623,7 @@ export const rewrite = (
 			ms.overwrite(
 				call.start,
 				call.end,
-				`${slice(arg)}.only([${only.map((v) => JSON.stringify(v)).join(", ")}])`
+				`${slice(arg)}.${subsetKind}([${only.map((v) => JSON.stringify(v)).join(", ")}])`
 			)
 			return true
 		}
@@ -3895,6 +3888,36 @@ export const rewrite = (
 			const readable: Array<string> = []
 			const updates: Array<string> = []
 			for (const w of loads) {
+				const inline =
+					w.type === "CallExpression" && gPath(child(w, "callee"))?.join(".") === "workload"
+				if (inline) {
+					const [over, record] = childList(w, "arguments")
+					const at = project.declaredAt(file, identName(over) ?? "")
+					if (at?.file !== role.file || at.binding !== role.binding) {
+						continue
+					}
+					for (const q of childList(record ?? w, "properties")) {
+						const value = child(q, "value")
+						const wrapped =
+							value?.type === "CallExpression" ? childList(value, "arguments")[0] : value
+						const program = identName(wrapped)
+						const kind =
+							program === undefined
+								? undefined
+								: value !== undefined && ANSWERED.test(original(value))
+									? "answeredRead"
+									: (project.kindOf(file, program) ??
+										(value !== undefined && CLOCKED.test(original(value)) ? "write" : undefined))
+						if (program !== undefined && (kind === "read" || kind === "answeredRead")) {
+							readable.push(program)
+						} else if (program !== undefined && kind === "write") {
+							updates.push(program)
+						} else {
+							unknownEntries.push(original(q))
+						}
+					}
+					continue
+				}
 				const wl = identName(w)
 				const of = wl === undefined ? undefined : project.workloadOf(file, wl)
 				if (wl === undefined || of === undefined) {

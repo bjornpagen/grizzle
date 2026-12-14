@@ -43,16 +43,17 @@ const memberOf = (value: unknown, key: string): unknown =>
 
 /**
  * The specifier `importer` reads `target` by, by the repository's import rule: a `#` subpath import within one package
- * (localSpecifier), else the package's name and an `exports` entry, added to `target`'s package where it needs one.
+ * (localSpecifier), else the package's name and an `exports` entry (its own, where its `imports` map reaches no
+ * file), added to `target`'s package where it needs one.
  */
 export const specifierOf = (importer: string, target: string): string | undefined => {
 	const root = packageRoot(target)
 	if (root === undefined) {
 		return undefined
 	}
-	if (packageRoot(importer) === root) {
-		const path = relative(dirname(importer), target)
-		return localSpecifier(importer, target) ?? (path.startsWith(".") ? path : `./${path}`)
+	const local = packageRoot(importer) === root ? localSpecifier(importer, target) : undefined
+	if (local !== undefined) {
+		return local
 	}
 	const manifestPath = join(root, "package.json")
 	const manifest: unknown = JSON.parse(readFileSync(manifestPath, "utf8"))

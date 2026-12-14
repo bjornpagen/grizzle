@@ -30,10 +30,10 @@ export const remove = g.updateProgram("remove", Shop, g.call, g.transition(Shop)
 
 /** A workload: its live read becomes a watch, whose freshness v1 never states; its read answered once stays a read. */
 export const clerkWorkload = {
-	ordersNow: g.watch("ordersNow", g.query("ordersNow", Shop).rule((r) => {
+	ordersNow: g.query("ordersNow", Shop).rule((r) => {
 		const { sku, at } = r.vars({ order: Order }).order
 		return r.atom(Order, { sku, at }).project({ sku, at })
-	}), __v1_watch_freshness_ordersNow__awaits_freshness_the_consumer_states()),
+	}),
 	ordersOnce: g.query("ordersOnce", Shop).rule((r) => {
 			const { sku } = r.vars({ order: Order }).order
 			return r.atom(Order, { sku }).project({ sku })

@@ -566,7 +566,22 @@ export const splitSchema = (
 	const lineOf = (m: Module, at: number): number => m.text.slice(0, at).split("\n").length
 
 	/** Why a module's name cannot be read by a schema module, or true where it can (moving what it needs). */
+	/**
+	 * The names `take` is resolving, by module: an import cycle reaches one again and stops there, taken as the outer
+	 * resolution decides (as takeDeclared marks a declaration taken before it reads what it names).
+	 */
+	const taking = new Set<string>()
 	const take = (m: Module, name: string): string | true => {
+		const key = `${m.file}\u0000${name}`
+		if (taking.has(key)) {
+			return true
+		}
+		taking.add(key)
+		const v = takeOnce(m, name)
+		taking.delete(key)
+		return v
+	}
+	const takeOnce = (m: Module, name: string): string | true => {
 		const declared = m.consts.get(name)
 		if (declared !== undefined) {
 			return takeDeclared(m, declared)
@@ -697,6 +712,26 @@ export const splitSchema = (
 			}
 		}
 	}
+	/**
+	 * A hand port reads the schema it imports from the modules the split writes: each name a substitute's module imports
+	 * from a module that splits moves to that module's schema module, as an entry's would.
+	 */
+	const takeHandPortImports = (): void => {
+		for (const sub of new Set([...substitutes.values()].map((x) => x.file))) {
+			const m = modules.get(sub)
+			for (const [local, i] of m === undefined ? [] : m.imports) {
+				const from = i.resolved === undefined ? undefined : modules.get(i.resolved)
+				if (from === undefined || !splits(from.file) || i.kind !== "named") {
+					continue
+				}
+				const v = takeExport(from, i.imported)
+				if (v !== true) {
+					gaps.push({ file: sub, line: 1, name: local, cause: v })
+				}
+			}
+		}
+	}
+	takeHandPortImports()
 
 	/**
 	 * A module that splits takes its policies with it: each exported const of `file` that lists the schema API's policies
@@ -827,7 +862,7 @@ export const splitSchema = (
 			.filter(([k]) => !bases.has(k))
 			.map(([, l]) => l)
 			.toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-		if (tops.length === 1 && tops[0]?.named === root) {
+		if (tops.length === 0 || (tops.length === 1 && tops[0]?.named === root)) {
 			return undefined
 		}
 		const imports = tops.map((t) => {
@@ -958,11 +993,11 @@ export const splitSchema = (
 	}
 	/** The specifier `importer` reads `target` by: relative within one package, else the package's. */
 	const specifierOfFile = (importer: string, target: string): string => {
-		if (packageOf(importer)?.root === packageOf(target)?.root) {
-			const path = relative(dirname(importer), target)
-			return localSpecifier(importer, target) ?? (path.startsWith(".") ? path : `./${path}`)
-		}
-		return packageSpecifierOf(target)
+		const local =
+			packageOf(importer)?.root === packageOf(target)?.root
+				? localSpecifier(importer, target)
+				: undefined
+		return local ?? packageSpecifierOf(target)
 	}
 	/** Whether a relative specifier of `importer` crosses into another package. */
 	const crossesPackage = (importer: string, i: Imported): boolean =>
@@ -1066,7 +1101,7 @@ export const splitSchema = (
 		)
 		if (stays.length > 0) {
 			lines.push(
-				`import type { ${stays.join(", ")} } from ${JSON.stringify(`./${basename(file)}`)}`
+				`import type { ${stays.join(", ")} } from ${JSON.stringify(localSpecifier(schemaFile(file), file) ?? specifierOfFile(schemaFile(file), file))}`
 			)
 		}
 		texts.set(schemaFile(file), `${lines.join("\n")}\n\n${body}\n`)
@@ -1131,7 +1166,9 @@ export const splitSchema = (
 					: `import ${typeOnly ? "type " : ""}${head.join(", ")} from ${source}`
 			)
 		}
-		const split = JSON.stringify(`./${basename(schemaFile(file))}`)
+		const split = JSON.stringify(
+			localSpecifier(file, schemaFile(file)) ?? specifierOfFile(file, schemaFile(file))
+		)
 		const lines0 = [
 			...(used.length > 0 ? [`import { ${used.join(", ")} } from ${split}`] : []),
 			`export * from ${split}`

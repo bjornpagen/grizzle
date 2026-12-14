@@ -13,9 +13,12 @@
  * qti-pie's ledger on a level is specialized (specialize.ts). After it, `--schema` splits the installation's schema modules
  * out of the entry modules and what they read (schema-split.ts) and writes the configuration's `grizzle.config.ts`.
  * A module after `--drop` is one a port displaces (a v1 den flow's, its generated files): read, never rewritten, then
- * deleted. `--login-snippets <dir>` writes each kept login module's principals and policies (loginSnippet) there. A module after `--keep`, and every module a substitute names, is one its owner ported by hand: read, never rewritten
+ * deleted. `--login-snippets <dir>` writes each kept login module's principals and policies (loginSnippet) there, never an
+ * empty one: a module whose principals it cannot write is listed in its UNWRITTEN.txt, for its owner, and a module after
+ * `--hand-principals` is one whose owner writes them by hand. A module after `--keep`, and every module a substitute names, is one its owner ported by hand: read, never rewritten
  * or split over, kept; `--v1-originals <root>
- * <dir>` holds each kept module's v1 text at its path from <root>, which the project index and the login snippets read. `--root <history>` names the history the split installation is (layers.ts ROOTS): its root module
+ * <dir>` holds each kept module's v1 text at its path from <root>, which the project index and the login snippets read. `--freshness <file>` names, per line `<read>\t<millis>\t<evidence>`, the freshness a consumer states for a watched
+ * read (v1 states none), each such read a `g.watch` at it. `--root <history>` names the history the split installation is (layers.ts ROOTS): its root module
  * `src/<history>.schema.ts` beside the configuration. `--grants <file>` writes the grant report (grants-report.ts) of the modules as the rewrite reads them.
  */
 
@@ -94,8 +97,11 @@ const run = (
 	schema: SchemaSplit,
 	report: ReadonlyArray<string>,
 	snippets: ReadonlyArray<string>,
-	originals: ReadonlyArray<string>
+	originals: ReadonlyArray<string>,
+	handWritten: ReadonlyArray<string>,
+	freshnessTables: ReadonlyArray<string>
 ): void => {
+	const handPrincipals = new Set(handWritten.map((h) => resolve(h)))
 	const dropped = new Set(drop.map((d) => resolve(d)))
 	const keptAsIs = new Set([
 		...keep.map((k) => resolve(k)),
@@ -166,7 +172,20 @@ const run = (
 		return readFileSync(at !== undefined && existsSync(at) ? at : file, "utf8")
 	}
 	const trees = treesOf([...rewritten, ...read].map((file) => ({ file, text: originalOf(file) })))
-	const project = projectOf(trees)
+	const freshness = new Map(
+		freshnessTables.flatMap((t) =>
+			readFileSync(t, "utf8")
+				.split("\n")
+				.flatMap((line) => {
+					const [entry, millis] = line.split("\t")
+					const n = Number(millis)
+					return entry === undefined || entry === "" || !Number.isSafeInteger(n) || n < 1
+						? []
+						: [[entry, n] as const]
+				})
+		)
+	)
+	const project = { ...projectOf(trees), freshnessOf: (entry: string) => freshness.get(entry) }
 	for (const out of report) {
 		writeFileSync(out, grantsReport(trees, project))
 	}
@@ -192,18 +211,38 @@ const run = (
 			return [{ kind: "failed", file, cause: String(cause).split("\n")[0] ?? "" }]
 		}
 	})
+	const unwritten: Array<string> = []
 	for (const out of snippets) {
 		mkdirSync(out, { recursive: true })
 		for (const { file, text, tree } of trees) {
-			if (!keptAsIs.has(file) || tree === undefined || !text.includes(".login(")) {
+			if (
+				!keptAsIs.has(file) ||
+				tree === undefined ||
+				!text.includes(".login(") ||
+				!text.includes('"@bjornpagen/grizzle"') ||
+				handPrincipals.has(file)
+			) {
 				continue
 			}
 			const code = rewrite(file, text, tree, nextSurface, project, LAYER_NAMES).code
-			writeFileSync(
-				join(out, `${basename(dirname(dirname(file)))}-${basename(file)}`),
-				loginSnippet(code)
-			)
+			const snippet = loginSnippet(code)
+			if (!PRINCIPAL_SNIPPET.test(snippet)) {
+				unwritten.push(file)
+				continue
+			}
+			writeFileSync(join(out, `${basename(dirname(dirname(file)))}-${basename(file)}`), snippet)
 		}
+	}
+	for (const out of snippets) {
+		writeFileSync(
+			join(out, "UNWRITTEN.txt"),
+			unwritten
+				.map(
+					(f) =>
+						`${f}\tits login's principals cannot be written (a g.login.principals gap): its owner writes them\n`
+				)
+				.join("")
+		)
 	}
 	const groupTrees =
 		project.groupModules.length === 0
@@ -219,12 +258,17 @@ const run = (
 			? undefined
 			: splitSchema(
 					treesOf(
-						[...rewritten, ...read].map((file) => ({ file, text: readFileSync(file, "utf8") }))
+						[...rewritten, ...read, ...project.groupModules.map((m) => m.module)]
+							.filter((file, i, all) => all.indexOf(file) === i)
+							.map((file) => ({ file, text: readFileSync(file, "utf8") }))
 					),
 					schema.entries,
 					(file) =>
 						!file.includes("/generated/") &&
-						(rewritten.has(file) || !readFileSync(file, "utf8").includes('"@bjornpagen/grizzle"')),
+						!keptAsIs.has(file) &&
+						(rewritten.has(file) ||
+							project.groupModules.some((m) => m.module === file) ||
+							!readFileSync(file, "utf8").includes('"@bjornpagen/grizzle"')),
 					schema.configDir,
 					schema.substitutes,
 					schema.root
@@ -252,8 +296,11 @@ const run = (
 	if (schema.kind === "split") {
 		const redirected = redirectImports(
 			treesOf(
-				[...rewritten]
-					.filter((f) => !dropped.has(f))
+				[...rewritten, ...(split?.texts.keys() ?? [])]
+					.filter(
+						(f, i, all) =>
+							!dropped.has(f) && !keptAsIs.has(f) && f.endsWith(".ts") && all.indexOf(f) === i
+					)
 					.map((file) => ({ file, text: readFileSync(file, "utf8") }))
 			),
 			dropped,
@@ -266,8 +313,11 @@ const run = (
 	}
 	const pruned = pruneImports(
 		treesOf(
-			[...rewritten]
-				.filter((f) => !dropped.has(f))
+			[...rewritten, ...(split?.texts.keys() ?? [])]
+				.filter(
+					(f, i, all) =>
+						!dropped.has(f) && !keptAsIs.has(f) && f.endsWith(".ts") && all.indexOf(f) === i
+				)
 				.map((file) => ({ file, text: readFileSync(file, "utf8") }))
 		)
 	)
@@ -326,6 +376,7 @@ const loginSnippet = (code: string): string => {
 	})
 	return `${imports.join("\n")}\n\n${blocks.join("\n\n")}\n`
 }
+const PRINCIPAL_SNIPPET = regex("^export const [A-Za-z_$][\\w$]*Principal = ", "mu")
 const PRINCIPAL_LINE = regex("^export const [A-Za-z_$][\\w$]*Principal = ", "u")
 const POLICIES_LINE = regex("^export const [A-Za-z_$][\\w$]*Policies = \\[", "u")
 
@@ -398,5 +449,7 @@ run(
 			},
 	section("--grants"),
 	section("--login-snippets"),
-	section("--v1-originals")
+	section("--v1-originals"),
+	section("--hand-principals"),
+	section("--freshness")
 )

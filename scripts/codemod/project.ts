@@ -79,6 +79,11 @@ export interface Project {
 	/** The strings a module's const list holds (`["a", ...other]`, spreads laid out), through its imports. */
 	readonly listOf: (file: string, local: string) => ReadonlyArray<string | undefined> | undefined
 	/**
+	 * The freshness, in milliseconds, its consumer states for a workload read it watches (`--freshness`: v1 states
+	 * none), by the read's key.
+	 */
+	readonly freshnessOf: (entry: string) => number | undefined
+	/**
 	 * The layer a module's name aliases, through its imports: a v1 role (`g.role(L, ...)`, Next's layer L) or a const
 	 * naming a layer or a role (`const Metis = Ops`). Next emits no alias: every read of one reads the layer itself.
 	 */
@@ -228,6 +233,7 @@ export const noProject: Project = {
 	grantsOf: () => undefined,
 	workloadReaches: () => undefined,
 	listOf: () => undefined,
+	freshnessOf: () => undefined,
 	aliasOf: () => undefined,
 	enumValuesOf: () => undefined,
 	regexOf: () => undefined,
@@ -1486,6 +1492,7 @@ export const projectOf = (trees: ReadonlyArray<ModuleTree>): Project => {
 		},
 		grantsOf,
 		workloadReaches,
+		freshnessOf: () => undefined,
 		regexOf: (file, local) => {
 			const at = declared(file, local, 0)
 			const m = at === undefined ? undefined : modules.get(at[0])
