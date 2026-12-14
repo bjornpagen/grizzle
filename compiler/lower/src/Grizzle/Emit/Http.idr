@@ -70,26 +70,26 @@ mutual
   jsonSchema (Record fs)       = objectSchema fs
   jsonSchema (Array w)           = obj [("type", JString "array"), ("items", jsonSchema w)]
   jsonSchema (Sum (a ::: as)) = obj [("oneOf", JArray (armSchema a :: armSchemas as))]
-  jsonSchema (EnumCodes _ hs)       = obj [("type", JString "string"), ("enum", JArray (map (JString . snd) (forget hs)))]
+  jsonSchema (EnumCodes _ hs)       = obj [("type", JString "string"), ("enum", JArray (map (JString . keyText . snd) (forget hs)))]
 
   ||| A closed object schema: every member required, no other member.
   export
-  objectSchema : List (String, Wire) -> Json
+  objectSchema : List (PropKey, Wire) -> Json
   objectSchema fs =
     obj [ ("type", JString "object"), ("properties", obj (propertySchemas fs))
-        , ("required", JArray (map (JString . fst) fs)), ("additionalProperties", JBool False) ]
+        , ("required", JArray (map (JString . keyText . fst) fs)), ("additionalProperties", JBool False) ]
 
-  propertySchemas : List (String, Wire) -> List (String, Json)
+  propertySchemas : List (PropKey, Wire) -> List (String, Json)
   propertySchemas [] = []
-  propertySchemas ((k, w) :: rest) = (k, jsonSchema w) :: propertySchemas rest
+  propertySchemas ((k, w) :: rest) = (keyText k, jsonSchema w) :: propertySchemas rest
 
-  armSchema : (String, List (String, Wire)) -> Json
+  armSchema : (PropKey, List (PropKey, Wire)) -> Json
   armSchema (tag, fs) =
     obj [ ("type", JString "object")
-        , ("properties", obj (("tag", obj [("const", JString tag)]) :: propertySchemas fs))
-        , ("required", JArray (JString "tag" :: map (JString . fst) fs)), ("additionalProperties", JBool False) ]
+        , ("properties", obj (("tag", obj [("const", JString (keyText tag))]) :: propertySchemas fs))
+        , ("required", JArray (JString "tag" :: map (JString . keyText . fst) fs)), ("additionalProperties", JBool False) ]
 
-  armSchemas : List (String, List (String, Wire)) -> List Json
+  armSchemas : List (PropKey, List (PropKey, Wire)) -> List Json
   armSchemas [] = []
   armSchemas (a :: as) = armSchema a :: armSchemas as
 
@@ -151,14 +151,14 @@ routePath l role p = "/" ++ loginName l ++ "/" ++ role ++ "/" ++ programName p
 
 ||| The JSON reader of a page request (`R.PageRequest<I, F>`): its input, its size, where it starts, under the input's
 ||| byte budget (`c.page` for keyset and positioned pages, `c.pageBidirectional` for bidirectional ones).
-pageRequestDecoder : PageSpec k -> Bits64 -> List (String, Wire) -> TsExpr
+pageRequestDecoder : PageSpec k -> Bits64 -> List (PropKey, Wire) -> TsExpr
 pageRequestDecoder form maxBytes fs =
-  EArrow [param "j"]
+  EArrow [param PJson]
     (ERun JsonDecode
        [ bits64Expr maxBytes
        , EKitArrow [] UsesKit []
            (EKit (reader form)
-              [local "j", EKitArrow [paramFor fs "e"] (kitUseFor fs) [] (EObject (jsonMembers ["input"] fs))]) ])
+              [local PJson, EKitArrow [paramFor fs PElem] (kitUseFor fs) [] (EObject (jsonMembers ["input"] fs))]) ])
   where
     reader : PageSpec k -> Method JsonKit 2
     reader (BidirectionalSpec _ _ _ _ _) = JPageBidirectional
@@ -218,7 +218,7 @@ authorizeOf l role p routable = go (shape p) routable
     prog = EName (tsIdent (exportName p))
 
     roleExpr : TsExpr
-    roleExpr = EProp (EProp (EName (tsIdent (loginExport l))) "roles") role
+    roleExpr = EProp (EProp (EName (tsIdent (loginExport l))) "roles") (propKey role)
 
     rowOut : TsExpr
     rowOut = jsonRecordEncoder (output p)
@@ -229,7 +229,7 @@ authorizeOf l role p routable = go (shape p) routable
     go (ReadCase Many _) RouteRead =
       ERun AuthorizeRead
         [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p))
-        , EArrow [param "o"] (ERun JsonList [ECall (EProp (local "o") "map") [rowOut]]) ]
+        , EArrow [param POut] (ERun JsonList [ECall (EProp (local POut) "map") [rowOut]]) ]
     go (PageCase f) RoutePage =
       ERun AuthorizePage
         [prog, roleExpr, pageRequestDecoder f (maxInputBytes p) (inputFields (input p)), ERun JsonPage [rowOut]]
@@ -245,7 +245,7 @@ bodyBytesOf p = case shape p of
   PageCase f => maxBodyBytes (maxInputBytes p) (inputFields (input p)) (pageEnvelopeBytes (cursorOf f))
   _ => maxBodyBytes (maxInputBytes p) (inputFields (input p)) 0
   where
-    cursorOf : PageSpec k -> List (String, ScalarWire)
+    cursorOf : PageSpec k -> List (PropKey, ScalarWire)
     cursorOf (KeysetSpec _ _ k) = forget k
     cursorOf (BidirectionalSpec _ _ _ _ k) = forget k
     cursorOf (PositionedSpec _ m w _) = [(m, w)]

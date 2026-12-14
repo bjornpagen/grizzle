@@ -77,6 +77,7 @@ import Grizzle.Ddl.Access
 import Grizzle.Migrate.AdminFunctions
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
+import Grizzle.Emit.TsAst
 
 %default total
 
@@ -192,22 +193,25 @@ columnWireType : Column s r -> WireType
 columnWireType c = MkWireType (columnType c) (columnBytes c) (contentOfFacts (columnFacts c))
 
 ||| What a declared type's wire reads beyond the type: the codebook's enumerated types and the catalogue's refinement
-||| types by name (each its layer and its base's wire type).
+||| types by their declarations (each its base's wire type).
 public export
 record WireEnv where
   constructor MkWireEnv
   codebook : Codebook
-  refinements : TotalMap String (String, WireType)
+  refinements : TotalMap QualName WireType
 
-||| The catalogue's refinement types by name, each with its layer and its base's wire type.
+||| The catalogue's refinement types by declaration, each with its base's wire type.
 export
 wireEnvOf : Codebook -> CheckedSchema -> WireEnv
 wireEnvOf cb cs = MkWireEnv cb (mapFromList (map one (declarations cs DeclRefinement)))
   where
-    one : Decl cs DeclRefinement -> (String, (String, WireType))
+    one : Decl cs DeclRefinement -> (QualName, WireType)
     one d = let facts = refinementFacts d in
-            ((declName d).name, ((declName d).schema.schemaText,
-              MkWireType (refinementBaseTy d) (bytesOfFacts facts) (contentOfFacts facts)))
+            (declName d, MkWireType (refinementBaseTy d) (bytesOfFacts facts) (contentOfFacts facts))
+
+||| An enumeration's live handle as its wire states it: its code and its label, a member key.
+handleKey : (Nat, String) -> (Nat, PropKey)
+handleKey (c, h) = (c, propKey h)
 
 -- A wire type's wire other than a refinement type's (a refinement over a refinement is not built, as Ddl.Objects
 -- refuses it).
@@ -236,7 +240,7 @@ plainWire _ p (MkWireType TyBytea b ContentUtf8) = case b of
 plainWire env _ (MkWireType (TyEnum q _) _ _) = case enumCodesOf env.codebook q of
   Found r => case liveHandles r of
     (h :: hs) => case (author q.schema.schemaText, author q.name) of
-      (Found l, Found e) => Done (EnumCodes (wireTypeText (TyNamed (spellIn (UserSchema l) (UserRelation e)))) (h ::: hs))
+      (Found l, Found e) => Done (EnumCodes (wireTypeText (TyNamed (spellIn (UserSchema l) (UserRelation e)))) (map handleKey (h ::: hs)))
       _ => ice (Unadmitted (AdmittedName (SubjectDecl (MkDeclPath DeclEnumeration q))))
     [] => ice (WasEmpty (EmptyOf MCodebookEntry) (SubjectDecl (MkDeclPath DeclEnumeration q)))
   Missing => ice (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration q))))
@@ -248,8 +252,8 @@ plainWire _ p _ = notYet p "this type's wire"
 ||| refused here until its wire is lowered. A refinement over a refinement is not built (as Ddl.Objects refuses it).
 export
 wireOf : WireEnv -> JsonPath -> WireType -> Outcome Wire
-wireOf env p (MkWireType (TyRefinement q) _ _) = case lookupMap q.name env.refinements of
-  Found (layer, base) => mapOutcome (Domain (MkDomainRef layer q.name NoPattern)) (plainWire env p base)
+wireOf env p (MkWireType (TyRefinement q) _ _) = case lookupMap q env.refinements of
+  Found base => mapOutcome (Domain (MkDomainRef q NoPattern)) (plainWire env p base)
   Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement q)))
 wireOf env p t = plainWire env p t
 
@@ -328,12 +332,12 @@ outputTypes cs p q = case q.body of
         else notYet (projectionAt j) "an arm whose result wires differ from the first arm's")
 
 ||| A heading's wires, in the heading's order (the IR's), each attribute's from its declared wire type (by its name).
-headingWires : WireEnv -> JsonPath -> List (String, WireType) -> Heading -> Outcome (List (String, Wire))
+headingWires : WireEnv -> JsonPath -> List (String, WireType) -> Heading -> Outcome (List (PropKey, Wire))
 headingWires env at declared h = traverseO one h.attributes
   where
-    one : Attribute -> Outcome (String, Wire)
+    one : Attribute -> Outcome (PropKey, Wire)
     one a = case lookup a.attributeName declared of
-      Just t => mapOutcome (\w => (a.attributeName, w)) (wireOf env at t)
+      Just t => mapOutcome (\w => (propKey a.attributeName, w)) (wireOf env at t)
       Nothing => ice (Missed (LookupMember MAttribute (SubjectRelation h.relation)))
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -380,12 +384,12 @@ inputOf cs env at params ps = traverseO one ps
     declared n = mapLookup (.type) (findFirst (\x => x.name.text == n) params)
     one : ParamSpec -> Outcome InputMember
     one (ScalarParam n _) = case declared n of
-      Found (ParamScalar t) => mapOutcome (FieldInput n) (andThen (descType cs at t) (wireOf env at))
+      Found (ParamScalar t) => mapOutcome (FieldInput (propKey n)) (andThen (descType cs at t) (wireOf env at))
       _ => ice (Missed (LookupMember MParameter (SubjectNode at)))
     one (RowsParam n h) = case declared n of
       Found (ParamRelation as) =>
         andThen (traverseO (\(MkAttribute an t) => mapOutcome (\w => (an.text, w)) (descType cs at t)) (neToList as)) (\ts =>
-          mapOutcome (RowsInput n) (headingWires env at ts h))
+          mapOutcome (RowsInput (propKey n)) (headingWires env at ts h))
       _ => ice (Missed (LookupMember MParameter (SubjectNode at)))
 
 ||| A statement parameter's SQL type: a scalar's, or a relation parameter's field as the array of the field's type.
@@ -397,7 +401,7 @@ stmtParamType _ (SplitColumn _ _) = ice (Unproduced ShapeSplitRead WholeInstalla
 ||| An input member by name, with its position.
 memberAt : (ms : List InputMember) -> String -> Lookup (Fin (length ms))
 memberAt [] _ = Missing
-memberAt (m :: ms) n = if memberName m == n then Found FZ else mapLookup FS (memberAt ms n)
+memberAt (m :: ms) n = if keyText (memberName m) == n then Found FZ else mapLookup FS (memberAt ms n)
 
 ||| A statement's parameters as they bind: a scalar argument, or one relation parameter's run of field arrays.
 data Bound = BoundScalar String | BoundRun String (List1 String)
@@ -429,7 +433,7 @@ rootParamsOf ms ps = andThen (runsOf ps) (traverseO one)
     one (BoundRun n names) = case memberAt ms n of
       Found i => case index' ms i of
         RowsInput _ fs =>
-          if map fst fs == forget names then Done (FromInput i)
+          if map (keyText . fst) fs == forget names then Done (FromInput i)
           else ice (LengthsDiffer PairFieldArrays WholeInstallation)
         FieldInput _ _ => ice (Missed (LookupMember MParameter WholeInstallation))
       Missing => ice (Missed (LookupMember MParameter WholeInstallation))
@@ -654,18 +658,18 @@ refusalsOf cs env sts probes =
   andThen (traverseO one sts) (\xs => andThen (traverseO probe probes) (\ys => go [] (concat xs ++ ys)))
   where
     Entry : Type
-    Entry = (SqlState, String, String, List1 (String, Wire))
-    column : Decl cs DeclRelation -> QualName -> SqlIdent -> Outcome (String, Wire)
+    Entry = (SqlState, String, String, List1 (PropKey, Wire))
+    column : Decl cs DeclRelation -> QualName -> SqlIdent -> Outcome (PropKey, Wire)
     column r q l = case Grizzle.Check.Catalogue.column r (identText l) of
-      Found c => mapOutcome (\w => (columnName c, w)) (wireOf env [] (columnWireType c))
+      Found c => mapOutcome (\w => (propKey (columnName c), w)) (wireOf env [] (columnWireType c))
       Missing => ice (Missed (LookupMember MAttribute (SubjectRelation q)))
     entry : String -> SqlState -> Violation -> Grizzle.Plan.Statement.Stmt p -> Outcome Entry
     entry what s v st = andThen (probeKeys what st) (\(_, l ::: ls) => case lookupDecl cs DeclRelation v.owner.name of
       Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation v.owner)))
       Found r => andThen (column r v.owner l) (\c => mapOutcome (\cs' => (s, identText v.name, violatedId v.ref, c ::: cs'))
                    (traverseO (column r v.owner) ls)))
-    keyCol : {r : Decl cs DeclRelation} -> Column cs r -> Outcome (String, Wire)
-    keyCol c = mapOutcome (\w => (columnName c, w)) (wireOf env [] (columnWireType c))
+    keyCol : {r : Decl cs DeclRelation} -> Column cs r -> Outcome (PropKey, Wire)
+    keyCol c = mapOutcome (\w => (propKey (columnName c), w)) (wireOf env [] (columnWireType c))
     -- An update or delete by key: its unheld keys (P0002) and its doubled keys (21000), each its own refusal under the
     -- key constraint, keyed by the relation's key columns.
     keyed : KeyedRefusals -> Outcome (List Entry)

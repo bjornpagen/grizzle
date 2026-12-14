@@ -198,7 +198,7 @@ generatedOf i =
   andThen (loweredOf c) (\lw =>
   mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs)
     (both (modulesOf i.input.emit.exports lw)
-          (both (adminText (schemaRoot (installationSchema c))) (both (documentsOf i c) (exportsComputed i c lw))))))
+          (both (Done (adminText (schemaRoot (installationSchema c)))) (both (documentsOf i c) (exportsComputed i c lw))))))
 
 -- A draft's answer: its folder's files by name and the snapshot after it. A description declares no publication, so
 -- an installation publishes nothing by construction: its interface record is none.

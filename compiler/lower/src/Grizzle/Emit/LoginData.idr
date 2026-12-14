@@ -15,6 +15,7 @@ import Grizzle.Sql.Print
 import Grizzle.Program
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
+import Grizzle.Emit.TsAst
 
 %default total
 
@@ -41,7 +42,7 @@ violatingJson (ViolatingFromRead sp) = JObject [("tag", jstr "Read"), ("prepared
 refusalJson : RefusalSpec k -> Json
 refusalJson r =
   JObject [ ("sqlstate", jstr (pack (sqlstateChars r.sqlstate))), ("constraint", jstr r.constraintName), ("id", jstr r.constraintId)
-          , ("key", JArray (map (jstr . fst) (forget r.key))), ("violating", violatingJson r.violating) ]
+          , ("key", JArray (map (jstr . keyText . fst) (forget r.key))), ("violating", violatingJson r.violating) ]
 
 stagingTableJson : CopySpec k -> Json
 stagingTableJson c = JObject [("copy", jstr (copyText c.table)), ("columns", stagingTableColumnsJson c.table)]

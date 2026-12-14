@@ -30,9 +30,9 @@ import Data.Vect
 ||| text only (the domain CHECK's `~`); a pattern over another base is the caller's ICE.
 refinementAlias : (DomainRef, Wire) -> Outcome TsDecl
 refinementAlias (d, base) = case (pattern d, textBase base) of
-  (Pattern src, True)  => Done (DTypeAlias (tsIdent (name d)) (TRun TyPattern [TLitString src]))
+  (Pattern src, True)  => Done (DTypeAlias (tsIdent d.decl.name) (TRun TyPattern [TLitString src]))
   (Pattern _,   False) => Internal (MkIce InEmitDts (Mistyping (PatternNotText WholeInstallation)))
-  (NoPattern,   _)     => Done (DTypeAlias (tsIdent (name d)) (wireType base))
+  (NoPattern,   _)     => Done (DTypeAlias (tsIdent d.decl.name) (wireType base))
   where
     textBase : Wire -> Bool
     textBase (Text _)     = True

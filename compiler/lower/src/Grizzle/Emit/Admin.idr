@@ -69,12 +69,10 @@ adminJson r = JObject
 
 ||| `admin/<root>.ts`: the runtime's import and `export const admin: R.Admin = R.frozen({...})`.
 export
-adminModule : RootName -> Outcome TsModule
-adminModule r = case tsName "admin" of
-  ValidTsName n => Done (MkTsModule [DImport Runtime, DConst n (TRun TyAdmin Nil) (frozen (jsonExpr (adminJson r)))])
-  InvalidTsName _ => Internal (MkIce InEmitAdmin (Unadmitted (AdmittedTsName WholeInstallation)))
+adminModule : RootName -> TsModule
+adminModule r = MkTsModule [DImport Runtime, DConst (tsNameLit "admin") (TRun TyAdmin Nil) (frozen (jsonExpr (adminJson r)))]
 
 ||| The admin module's text, as `grizzle generate` writes it.
 export
-adminText : RootName -> Outcome String
-adminText r = mapOutcome (printTs Ts) (adminModule r)
+adminText : RootName -> String
+adminText r = printTs Ts (adminModule r)

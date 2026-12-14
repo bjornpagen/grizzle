@@ -97,7 +97,7 @@ prepared ps cs = preparedOf (mkStmt selectOne noAdvice ps cs)
     selectOne = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: []) [] NoWhere [] NoHaving)) [] NoLimit NoOffset
 
 itemId : DomainRef
-itemId = MkDomainRef "qti" "ItemId" (Pattern "^i_[0-9a-z]{1,32}$")
+itemId = MkDomainRef (MkQualName (MkSchemaName "qti") "ItemId") (Pattern "^i_[0-9a-z]{1,32}$")
 
 itemIdWire : Wire
 itemIdWire = Domain itemId (text 34)
@@ -219,7 +219,7 @@ web =
                 [au, rd])
           sub = MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc))
           org = MkClaim FromToken ("org" ::: ["id"]) (TextOf (MkTextFacts 64 CheckNfc))
-          claimsOf : RoleBinding -> TotalMap String Claim
+          claimsOf : RoleBinding -> TotalMap PropKey Claim
           claimsOf r = if r.role == au then insertMap "sub" sub (singletonMap "org" org) else singletonMap "sub" sub in
       Done (MkLoginSpec l (claimsPerRole l.roles claimsOf))
     _ => Internal (MkIce InTestDriver (LengthsDiffer PairNames WholeInstallation)))
@@ -241,11 +241,11 @@ files =
     andThen (moduleValues ps [w]) (\values =>
       andThen (mergeDecls [types, values]) (\decls =>
       andThen (author "Shop") (\root =>
-      andThen (adminText root) (\admin =>
+      let admin = adminText root in
         let m = MkTsModule decls in
         Done [ ("boundary.schema.g.js", printTs Js m), ("boundary.schema.g.d.ts", printTs Dts m)
              , ("boundary.schema.g.ts", printTs Ts m), ("surface.json", printJson surfaceJson ++ "\n")
-             , ("admin.Shop.g.ts", admin) ])))))))
+             , ("admin.Shop.g.ts", admin) ]))))))
 
 dir : String
 dir = "golden/boundary/"

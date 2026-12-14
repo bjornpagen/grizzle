@@ -21,23 +21,7 @@ import Grizzle.Emit.Runtime
 ------------------------------------------------------------------------------------------------------------------------
 -- Names
 
-||| An ES2026 IdentifierName that is not a reserved word.
-export
-data TsName : Type where
-  MkTsName : String -> TsName
-
-export
-tsNameText : TsName -> String
-tsNameText (MkTsName s) = s
-
-export
-Eq TsName where
-  MkTsName a == MkTsName b = a == b
-
-export
-Ord TsName where
-  compare (MkTsName a) (MkTsName b) = compare a b
-
+public export
 reserved : List String
 reserved =
   [ "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum"
@@ -49,14 +33,17 @@ reserved =
   -- what the printer writes unqualified, and the runtime's and the edge's aliases, which only Runtime's members print
   , "Record", "Readonly", "ReadonlyArray", "Uint8Array", "R", "E", "c", "_c" ]
 
+public export
 isStartChar : Char -> Bool
 isStartChar c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$'
 
+public export
 isPartChar : Char -> Bool
 isPartChar c = isStartChar c || (c >= '0' && c <= '9')
 
--- An IdentifierName over ASCII (grizzle's names are ASCII by the checker), not reserved, and not starting with `$$`,
--- which `tsIdent` keeps for escaped names so the escape is injective.
+||| An IdentifierName over ASCII (grizzle's names are ASCII by the checker), not reserved, and not starting with `$$`,
+||| which an escaped name's spelling keeps for itself, so the escape is injective.
+public export
 isTsName : String -> Bool
 isTsName s = case unpack s of
   [] => False
@@ -65,18 +52,19 @@ isTsName s = case unpack s of
 
 ||| Whether a text can be a property key written bare (`{ k: v }`, `e.k`): any IdentifierName, reserved words
 ||| included.
-export
+public export
 isPropertyName : String -> Bool
 isPropertyName s = case unpack s of
   [] => False
   (c :: cs) => isStartChar c && all isPartChar cs
 
-public export
-data TsNameCheck = ValidTsName TsName | InvalidTsName String
-
+||| A TypeScript name: a text that is one as it stands (an ES2026 IdentifierName, not reserved), or any other text,
+||| spelled by its escape (`$$` and each character's code point in hex, `_` before each). Each constructor holds the
+||| erased proof of which it is, so no escaped text passes as a name and no name is escaped.
 export
-tsName : String -> TsNameCheck
-tsName s = if isTsName s then ValidTsName (MkTsName s) else InvalidTsName s
+data TsName : Type where
+  BareTsName    : (s : String) -> (0 ok : isTsName s = True) -> TsName
+  EscapedTsName : (raw : String) -> (0 ok : isTsName raw = False) -> TsName
 
 hexDigit : Int -> Char
 hexDigit n = if n < 10 then chr (ord '0' + n) else chr (ord 'a' + n - 10)
@@ -84,17 +72,82 @@ hexDigit n = if n < 10 then chr (ord '0' + n) else chr (ord 'a' + n - 10)
 hexOf : Int -> List Char
 hexOf n = [hexDigit (n `div` 4096 `mod` 16), hexDigit (n `div` 256 `mod` 16), hexDigit (n `div` 16 `mod` 16), hexDigit (n `mod` 16)]
 
--- A code point in hex: four digits below U+10000, six from there (each `_`-delimited in tsIdent, so injective).
+-- A code point in hex: four digits below U+10000, six from there (each `_`-delimited, so injective).
 hexCodePoint : Int -> List Char
 hexCodePoint n = if n < 65536 then hexOf n else hexDigit (n `div` 1048576 `mod` 16) :: hexDigit (n `div` 65536 `mod` 16) :: hexOf n
 
-||| A total, injective spelling of any text as a TypeScript name: the identity on names, else `$$` and each
-||| character's code point in hex, `_` before each.
+||| A name as the printer writes it.
+export
+tsNameText : TsName -> String
+tsNameText (BareTsName s _) = s
+tsNameText (EscapedTsName raw _) = "$$" ++ pack (concatMap (\c => '_' :: hexCodePoint (ord c)) (unpack raw))
+
+export
+Eq TsName where
+  a == b = tsNameText a == tsNameText b
+
+export
+Ord TsName where
+  compare a b = compare (tsNameText a) (tsNameText b)
+
+||| A text the checker admitted as a TypeScript name: one, or not one (a name the module would have to escape).
+public export
+data TsNameCheck = ValidTsName TsName | InvalidTsName
+
+export
+tsName : String -> TsNameCheck
+tsName s with (isTsName s) proof ok
+  _ | True = ValidTsName (BareTsName s ok)
+  _ | False = InvalidTsName
+
+||| A name the printer writes as given, its proof decided when it is written (`tsNameLit "admin"`): a literal that is
+||| no name does not type-check.
+export
+tsNameLit : (s : String) -> {auto 0 ok : isTsName s = True} -> TsName
+tsNameLit s = BareTsName s ok
+
+||| A total, injective spelling of any text as a TypeScript name: the identity on names, else its escape.
 export
 tsIdent : String -> TsName
-tsIdent s =
-  if isTsName s then MkTsName s
-  else MkTsName ("$$" ++ pack (concatMap (\c => '_' :: hexCodePoint (ord c)) (unpack s)))
+tsIdent s with (isTsName s) proof ok
+  _ | True = BareTsName s ok
+  _ | False = EscapedTsName s ok
+
+||| A property key, decided once: written bare (an IdentifierName, reserved words included), `__proto__` (bare where a
+||| type or a member read names it, computed in an object literal, so it defines an own property, not the prototype),
+||| or quoted. A literal in a key's position is one (`FromString`).
+public export
+data PropKey : Type where
+  ProtoKey  : PropKey
+  BareKey   : (s : String) -> (0 ok : isPropertyName s = True) -> PropKey
+  QuotedKey : (s : String) -> (0 ok : isPropertyName s = False) -> PropKey
+
+public export
+propKey : String -> PropKey
+propKey "__proto__" = ProtoKey
+propKey s with (isPropertyName s) proof ok
+  _ | True = BareKey s ok
+  _ | False = QuotedKey s ok
+
+public export
+FromString PropKey where
+  fromString = propKey
+
+||| A key's text, as a JSON member or a string literal states it.
+public export
+keyText : PropKey -> String
+keyText ProtoKey = "__proto__"
+keyText (BareKey s _) = s
+keyText (QuotedKey s _) = s
+
+export
+Eq PropKey where
+  a == b = keyText a == keyText b
+
+||| Keys in their texts' order (code points, as UTF-8 bytes order them).
+export
+Ord PropKey where
+  compare a b = compare (keyText a) (keyText b)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Types, expressions, declarations
@@ -128,7 +181,7 @@ mutual
   public export
   record TsField where
     constructor MkTsField
-    key : String
+    key : PropKey
     type : TsType
 
 ||| Whether an arrow handed a codec kit reads it: its kit parameter is `c`, or `_c` (which `noUnusedParameters` admits).
@@ -155,14 +208,14 @@ mutual
     ||| binder of `c`, which no other name spells.
     EKitArrow : List TsName -> KitUse -> List TsName -> TsExpr -> TsExpr
     ||| `e.k`, or `e["k"]` when k is not a property name.
-    EProp : TsExpr -> String -> TsExpr
+    EProp : TsExpr -> PropKey -> TsExpr
     EString : String -> TsExpr
     EInteger : Integer -> TsExpr
     EBigint : Integer -> TsExpr
     EBool : Bool -> TsExpr
     EArray : List TsExpr -> TsExpr
     ||| Keys in the order given.
-    EObject : List (String, TsExpr) -> TsExpr
+    EObject : List (PropKey, TsExpr) -> TsExpr
     ECall : TsExpr -> List TsExpr -> TsExpr
     ||| `(a, b) => e`, parameters typed by context.
     EArrow : List TsName -> TsExpr -> TsExpr
@@ -210,8 +263,11 @@ tsString s = "\"" ++ pack (concatMap esc (unpack s)) ++ "\""
     esc '\t' = ['\\', 't']
     esc c = if ord c < 32 || ord c == 0x2028 || ord c == 0x2029 then '\\' :: 'u' :: hexOf (ord c) else [c]
 
-printKey : String -> String
-printKey k = if isPropertyName k then k else tsString k
+-- A key in a type or a member: bare, or quoted.
+printKey : PropKey -> String
+printKey ProtoKey = "__proto__"
+printKey (BareKey s _) = s
+printKey (QuotedKey s _) = tsString s
 
 -- `R.a.b`: a path under an import's alias.
 printRef : Import -> List String -> String
@@ -265,8 +321,8 @@ startsWithBrace (ECall f _) = startsWithBrace f
 startsWithBrace _ = False
 
 -- An object literal's key: `__proto__` as a computed key, so it defines an own property, not the prototype.
-memberKey : String -> String
-memberKey "__proto__" = "[\"__proto__\"]"
+memberKey : PropKey -> String
+memberKey ProtoKey = "[\"__proto__\"]"
 memberKey k = printKey k
 
 mutual
@@ -276,7 +332,9 @@ mutual
   printExpr t (ERun m args) = let (i, p) = memberRef m in printRef i p ++ "(" ++ commaSep (printExprsV t args) ++ ")"
   printExpr t (EKit m args) = "c." ++ methodName m ++ "(" ++ commaSep (printExprsV t args) ++ ")"
   printExpr _ (ERunValue v) = let (i, p, _) = valueRef v in printRef i p
-  printExpr t (EProp e k) = if isPropertyName k then receiver t e ++ "." ++ k else receiver t e ++ "[" ++ tsString k ++ "]"
+  printExpr t (EProp e ProtoKey) = receiver t e ++ ".__proto__"
+  printExpr t (EProp e (BareKey k _)) = receiver t e ++ "." ++ k
+  printExpr t (EProp e (QuotedKey k _)) = receiver t e ++ "[" ++ tsString k ++ "]"
   printExpr _ (EString s) = tsString s
   printExpr _ (EInteger n) = if n < 0 then "(" ++ show n ++ ")" else show n
   printExpr _ (EBigint n) = if n < 0 then "(" ++ show n ++ "n)" else show n ++ "n"
@@ -318,7 +376,7 @@ mutual
   printExprsV _ [] = []
   printExprsV t (e :: es) = printExpr t e :: printExprsV t es
 
-  printMembers : TsTarget -> List (String, TsExpr) -> List String
+  printMembers : TsTarget -> List (PropKey, TsExpr) -> List String
   printMembers _ [] = []
   printMembers t ((k, v) :: rest) = (memberKey k ++ ": " ++ printExpr t v) :: printMembers t rest
 

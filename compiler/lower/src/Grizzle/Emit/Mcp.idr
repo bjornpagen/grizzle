@@ -222,14 +222,14 @@ askKind AskYesNo = "boolean"
 askKind AskText = "text"
 askKind (AskChoice _) = "choice"
 
-askOptions : Ask -> List (String, TsExpr)
+askOptions : Ask -> List (PropKey, TsExpr)
 askOptions (AskChoice opts) =
   [("options", EArray (map (\o => EObject [("value", EString (optionValue o)), ("title", EString (optionTitle o))]) (forget opts)))]
 askOptions _ = []
 
 fieldValue : (ms : List InputMember) -> ConfirmField (length ms) -> TsExpr
 fieldValue ms f =
-  EObject ([ ("kind", EString (askKind f.ask)), ("name", EString (memberName (index' ms f.member)))
+  EObject ([ ("kind", EString (askKind f.ask)), ("name", EString (keyText (memberName (index' ms f.member))))
            , ("title", EString f.title), ("description", EString f.fieldDescription) ] ++ askOptions f.ask)
 
 confirmValue : (ms : List InputMember) -> {0 c : CaseSpec (length ms)} -> Confirm (length ms) c -> TsExpr

@@ -43,7 +43,7 @@ ice f = Internal (MkIce InEmitJs f)
 exportedName : String -> Outcome TsName
 exportedName s = case tsName s of
   ValidTsName n => Done n
-  InvalidTsName _ => ice (Unadmitted (AdmittedTsName WholeInstallation))
+  InvalidTsName => ice (Unadmitted (AdmittedTsName WholeInstallation))
 
 ||| `{ statement, encode }`: a prepared statement bound by a call (`R.Prepared<I>`), its parameters under its root by
 ||| type.
@@ -73,10 +73,10 @@ programValue p = valueOf (shape p) (roles p)
     src : RowSource
     src = source p
 
-    out : List (String, Wire)
+    out : List (PropKey, Wire)
     out = output p
 
-    common : String -> List (String, TsExpr)
+    common : String -> List (PropKey, TsExpr)
     common tag = [("tag", str tag), ("name", str prog), ("roles", strs (roleNames p))]
 
     ||| Each role's call of its own function, keyed by role (`RoleCalls<I, R>`).
@@ -84,7 +84,7 @@ programValue p = valueOf (shape p) (roles p)
     ms = input p
 
     byRole : TotalMap String (PreparedSpec (length (input p)) WholeInput) -> TsExpr
-    byRole calls = EObject (map (\(r, ps) => (r, prepared m ms ps)) (mapToList calls))
+    byRole calls = EObject (map (\(r, ps) => (propKey r, prepared m ms ps)) (mapToList calls))
 
     ||| A keyset page's cursor holds its key; a positioned page's the next position.
     pageCursor : PageSpec (length (input p)) -> TsExpr
@@ -117,15 +117,15 @@ programValue p = valueOf (shape p) (roles p)
     ||| A load's COPY: `{ copy, columns, encode }`.
     ||| The fields a COPY streams: its relation input's, each a scalar wire, named as its staging table's columns in
     ||| their order; anything else is an internal error of the lowering that paired them.
-    copyFields : StagingTableCopy -> InputMember -> Outcome (String, List1 (String, ScalarWire))
+    copyFields : StagingTableCopy -> InputMember -> Outcome (PropKey, List1 (PropKey, ScalarWire))
     copyFields st (RowsInput n fs) =
-      if map fst fs /= map (identText . fst) (forget st.columns)
+      if map (keyText . fst) fs /= map (identText . fst) (forget st.columns)
         then ice (LengthsDiffer PairCopyColumns WholeInstallation)
         else andThen (gatherAll scalarField fs) (\ws => case ws of
                (w :: rest) => Done (n, w ::: rest)
                [] => ice (WasEmpty (EmptyOf MField) WholeInstallation))
       where
-        scalarField : (String, Wire) -> Outcome (String, ScalarWire)
+        scalarField : (PropKey, Wire) -> Outcome (PropKey, ScalarWire)
         scalarField (k, w) = case readScalar w of
           IsScalar sw => Done (k, sw)
           NotScalar what => ice (Unproduced ShapeNestedRead WholeInstallation)
@@ -165,9 +165,9 @@ programDecl p =
 
 ||| A role: `{ name, dbRole, claims, json }`, its claims decoded from a verified Clerk payload and printed as the
 ||| canonical JSON the prologue sets.
-roleValue : (String, RoleSpec) -> (String, TsExpr)
+roleValue : (String, RoleSpec) -> (PropKey, TsExpr)
 roleValue (name, r) =
-  ( name
+  ( propKey name
   , EObject [ ("name", str name), ("dbRole", str (identText (dbRole r)))
             , ("claims", claimsDecoder (claims r)), ("json", claimsJson (claims r)) ] )
 
@@ -184,7 +184,7 @@ verifyCaseValue v =
 export
 loginValue : LoginSpec -> TsExpr
 loginValue l =
-  EObject (("name", str (loginName l)) :: map (\(k, j) => (k, jsonExpr j)) (loginDataMembers l)
+  EObject (("name", str (loginName l)) :: map (\(k, j) => (propKey k, jsonExpr j)) (loginDataMembers l)
     ++ [ ("verifier", EObject [ ("lockKey", str (lockKeyText l)), ("record", jsonExpr (verifierRecordJson l))
                               , ("cases", EArray (map verifyCaseValue l.login.cases)) ])
        , ("roles", EObject (map roleValue (mapToList (loginRoles l)))) ])
@@ -224,65 +224,57 @@ emitJs groups =
 -- ---------------------------------------------------------------------------------------------------------------
 -- Merging one module's declarations
 
-||| What a declaration binds in its module: an import's alias with its specifier, a type, or a value.
+||| What a name a declaration binds is: a type, a value or a local.
+data NameKind = TypeName | ValueName | LocalName
+
+||| What a declaration binds in its module: an import (its alias and specifier are which import it is, and its alias a
+||| reserved word, which no declared name spells), or a name of a kind.
 data Binds : Type where
-  BindsImport : (alias : String) -> (specifier : String) -> Binds
-  BindsType   : String -> Binds
-  BindsValue  : String -> Binds
-  BindsLocal  : String -> Binds
+  BindsImport : Import -> Binds
+  BindsName   : NameKind -> TsName -> Binds
 
 bindsOf : TsDecl -> Binds
-bindsOf (DImport i)        = BindsImport (importAlias i) (importSpecifier i)
-bindsOf (DTypeAlias n _)   = BindsType (tsNameText n)
-bindsOf (DInterface n _)   = BindsType (tsNameText n)
-bindsOf (DConst n _ _)     = BindsValue (tsNameText n)
-bindsOf (DLocal n _)       = BindsLocal (tsNameText n)
+bindsOf (DImport i)        = BindsImport i
+bindsOf (DTypeAlias n _)   = BindsName TypeName n
+bindsOf (DInterface n _)   = BindsName TypeName n
+bindsOf (DConst n _ _)     = BindsName ValueName n
+bindsOf (DLocal n _)       = BindsName LocalName n
 
-boundName : Binds -> String
-boundName (BindsImport a _) = a
-boundName (BindsType n)     = n
-boundName (BindsValue n)    = n
-boundName (BindsLocal n)    = n
+||| Whether two declarations of one name are one when equal: two types (one refinement type's alias) or two locals
+||| (its guard), which two installations may each declare; never two values.
+mergeable : NameKind -> NameKind -> Bool
+mergeable TypeName TypeName = True
+mergeable LocalName LocalName = True
+mergeable _ _ = False
 
-||| One name, one declaration. An import is kept once per (alias, specifier); a type or a guard kept once when two
-||| installations declare it equally (one refinement type's alias or guard); anything else declared twice under one name, an import alias
-||| that is also a declared name, or one alias for two specifiers, is an ICE.
-admit : (TotalMap String TsDecl, List TsDecl) -> TsDecl -> Outcome (TotalMap String TsDecl, List TsDecl)
-admit (seen, kept) d =
-  let n = boundName (bindsOf d) in
-  case lookupMap n seen of
-    Missing => Done (insertMap n d seen, d :: kept)
-    Found e => case (bindsOf d, bindsOf e) of
-      (BindsImport _ s, BindsImport _ t) =>
-        if s == t then Done (seen, kept)
-        else ice (TwoWhereOne TwiceArtifact WholeInstallation)
-      (BindsType _, BindsType _) =>
-        if d == e then Done (seen, kept)
-        else ice (TwoWhereOne TwiceArtifact WholeInstallation)
-      (BindsLocal _, BindsLocal _) =>
-        if d == e then Done (seen, kept)
-        else ice (TwoWhereOne TwiceArtifact WholeInstallation)
-      _ => ice (TwoWhereOne TwiceArtifact WholeInstallation)
+||| What a module's declarations hold so far: its imports, each once, the kind and declaration of each name, and the
+||| declarations kept, latest first.
+record Merged where
+  constructor MkMerged
+  imports : List Import
+  seen : TotalMap TsName (NameKind, TsDecl)
+  kept : List TsDecl
 
-isImport : TsDecl -> Bool
-isImport d = case bindsOf d of
-  BindsImport _ _ => True
-  _ => False
+||| One name, one declaration. An import is kept once; a type or a guard kept once when two installations declare it
+||| equally (one refinement type's alias or guard); anything else declared twice under one name is an ICE.
+admit : Merged -> TsDecl -> Outcome Merged
+admit m d = case bindsOf d of
+  BindsImport i => Done ({ imports $= \is => if elem i is then is else i :: is } m)
+  BindsName k n => case lookupMap n m.seen of
+    Missing => Done ({ seen $= insertMap n (k, d), kept $= (d ::) } m)
+    Found (k', e) =>
+      if mergeable k k' && d == e then Done m
+      else ice (TwoWhereOne TwiceArtifact WholeInstallation)
 
 admitAll : (acc -> a -> Outcome acc) -> acc -> List a -> Outcome acc
 admitAll _ acc [] = Done acc
 admitAll f acc (x :: xs) = andThen (f acc x) (\acc' => admitAll f acc' xs)
 
-||| One module's declarations from every emitter and installation that writes it: its imports first, one per alias,
+||| One module's declarations from every emitter and installation that writes it: its imports first, each once,
 ||| ascending by specifier, then the rest in first-declared order, each name once (O(n log n) in the declarations).
 export
 mergeDecls : List (List TsDecl) -> Outcome (List TsDecl)
 mergeDecls parts =
   mapOutcome
-    (\(_, kept) => let ds = reverse kept in sortBy importOrder (filter isImport ds) ++ filter (not . isImport) ds)
-    (admitAll admit (emptyMap, []) (concat parts))
-  where
-    importOrder : TsDecl -> TsDecl -> Ordering
-    importOrder a b = case (bindsOf a, bindsOf b) of
-      (BindsImport _ s, BindsImport _ t) => compare s t
-      _ => EQ
+    (\m => map DImport (sortBy (\a, b => compare (importSpecifier a) (importSpecifier b)) m.imports) ++ reverse m.kept)
+    (admitAll admit (MkMerged [] emptyMap []) (concat parts))

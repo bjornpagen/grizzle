@@ -13,6 +13,7 @@ import Grizzle.Sql.Print
 import Grizzle.Sql.Advice
 import Grizzle.Sql.PlPgSql
 import Grizzle.Program
+import Grizzle.Emit.TsAst
 
 %default total
 
@@ -51,8 +52,7 @@ data DomainPattern = Pattern String | NoPattern
 public export
 record DomainRef where
   constructor MkDomainRef
-  schema : String
-  name : String
+  decl : QualName
   pattern : DomainPattern
 
 ||| A value's wire layout.
@@ -64,13 +64,13 @@ data Wire : Type where
   Bytea : (maxBytes : Bits64) -> ByteContent -> Wire
   Domain : DomainRef -> Wire -> Wire
   ||| A composite: its fields in order.
-  Record : List (String, Wire) -> Wire
+  Record : List (PropKey, Wire) -> Wire
   Array : Wire -> Wire
   ||| A sum type: each arm's tag and fields.
-  Sum : List1 (String, List (String, Wire)) -> Wire
+  Sum : List1 (PropKey, List (PropKey, Wire)) -> Wire
   ||| An enumeration's value: its handle on the wire, its enumeration code (a smallint of the enumerated type's domain, `"schema"."name"`)
   ||| in the database; each live handle with its code (Grizzle.Check.Codebook's Codebook).
-  EnumCodes : (domain : String) -> (handles : List1 (Nat, String)) -> Wire
+  EnumCodes : (domain : String) -> (handles : List1 (Nat, PropKey)) -> Wire
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The Program JSON

@@ -43,15 +43,51 @@ capitalized s = case unpack s of
   [] => ""
   (c :: cs) => pack (toUpper c :: cs)
 
-||| A codec's parameter: `r` a row, `rows` every row, `e` an element, `a` a sum arm, `c` the kit, `i` an input,
-||| `p` a payload, `k` claims. Fixed identifiers (`tsIdent` is total and leaves a valid identifier unchanged).
+||| A codec's fixed parameters, a closed set, each spelled once: `a` a sum arm, `d` an error's DETAIL, `e` an element,
+||| `f` a composite's fields, `i` an input, `j` a JSON body, `k` claims, `o` an output, `p` a payload, `q` an element's
+||| path, `r` a row, `rows` every row, `t` a key's text, `v` a value (`c`, the kit, is TsAst's `EKitArrow`'s alone).
 public export
-param : String -> TsName
-param = tsIdent
+data CodecParam = PArm | PDetail | PElem | PFields | PInput | PJson | PClaims | POut | PPayload | PPath | PRow | PRows
+                | PText | PValue
+
+||| A parameter's name, each a name by its literal's proof.
+public export
+param : CodecParam -> TsName
+param PArm     = tsNameLit "a"
+param PDetail  = tsNameLit "d"
+param PElem    = tsNameLit "e"
+param PFields  = tsNameLit "f"
+param PInput   = tsNameLit "i"
+param PJson    = tsNameLit "j"
+param PClaims  = tsNameLit "k"
+param POut     = tsNameLit "o"
+param PPayload = tsNameLit "p"
+param PPath    = tsNameLit "q"
+param PRow     = tsNameLit "r"
+param PRows    = tsNameLit "rows"
+param PText    = tsNameLit "t"
+param PValue   = tsNameLit "v"
+
+||| A parameter its arrow never reads: `_x`, which `noUnusedParameters` admits.
+unread : CodecParam -> TsName
+unread PArm     = tsNameLit "_a"
+unread PDetail  = tsNameLit "_d"
+unread PElem    = tsNameLit "_e"
+unread PFields  = tsNameLit "_f"
+unread PInput   = tsNameLit "_i"
+unread PJson    = tsNameLit "_j"
+unread PClaims  = tsNameLit "_k"
+unread POut     = tsNameLit "_o"
+unread PPayload = tsNameLit "_p"
+unread PPath    = tsNameLit "_q"
+unread PRow     = tsNameLit "_r"
+unread PRows    = tsNameLit "_rows"
+unread PText    = tsNameLit "_t"
+unread PValue   = tsNameLit "_v"
 
 public export
-local : String -> TsExpr
-local s = EName (param s)
+local : CodecParam -> TsExpr
+local p = EName (param p)
 
 ||| A generated export's value: `R.frozen(e)`, the runtime's deep freeze typed as the identity, so the value's object
 ||| literal keeps its contextual type (an arrow's parameters are typed by the export's declared type; `Object.freeze`
@@ -60,9 +96,10 @@ public export
 frozen : TsExpr -> TsExpr
 frozen e = ERun Frozen [e]
 
+||| A path's keys as the array of texts a refusal carries (`["a", "b"]`).
 public export
-strings : List String -> TsExpr
-strings ss = EArray (map EString ss)
+keyStrings : List PropKey -> TsExpr
+keyStrings ks = EArray (map (EString . keyText) ks)
 
 public export
 natExpr : Nat -> TsExpr
@@ -74,7 +111,7 @@ bits64Expr b = EInteger (cast b)
 
 ||| The expression an input path names under `root` (`i.a.b`).
 public export
-pathOf : TsExpr -> List String -> TsExpr
+pathOf : TsExpr -> List PropKey -> TsExpr
 pathOf = foldl EProp
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -106,7 +143,7 @@ scalarType WSha256    = TBytes
 ||| pattern domain, its base type otherwise), so tsc evaluates each pattern once, wherever the domain is used.
 export
 domainType : DomainRef -> TsType
-domainType d = TRef (tsIdent (name d)) []
+domainType d = TRef (tsIdent d.decl.name) []
 
 mutual
   ||| The TypeScript type of a wire value. Composites and sums print inline here; Emit.Dts names the composites of
@@ -120,17 +157,17 @@ mutual
   wireType (Record fs)  = TRecord (fieldTypes fs)
   wireType (Array w)      = TArray (wireType w)
   wireType (Sum (a ::: as)) = TUnion (armType a ::: armTypes as)
-  wireType (EnumCodes _ hs)  = TUnion (map (TLitString . snd) hs)
+  wireType (EnumCodes _ hs)  = TUnion (map (TLitString . keyText . snd) hs)
 
   export
-  fieldTypes : List (String, Wire) -> List TsField
+  fieldTypes : List (PropKey, Wire) -> List TsField
   fieldTypes [] = []
   fieldTypes ((k, w) :: fs) = MkTsField k (wireType w) :: fieldTypes fs
 
-  armType : (String, List (String, Wire)) -> TsType
-  armType (tag, fs) = TRecord (MkTsField "tag" (TLitString tag) :: fieldTypes fs)
+  armType : (PropKey, List (PropKey, Wire)) -> TsType
+  armType (tag, fs) = TRecord (MkTsField "tag" (TLitString (keyText tag)) :: fieldTypes fs)
 
-  armTypes : List (String, List (String, Wire)) -> List TsType
+  armTypes : List (PropKey, List (PropKey, Wire)) -> List TsType
   armTypes [] = []
   armTypes (a :: as) = armType a :: armTypes as
 
@@ -200,12 +237,12 @@ readTagOf (DomainOf _ w) = readTagOf w
 
 ||| An enumerated type's live handles by their codes' texts (`R.kit.handleOf`'s names): `{ "0": "a", "2": "c" }`.
 export
-handleNames : List1 (Nat, String) -> TsExpr
-handleNames hs = EObject (map (\(c, h) => (show c, EString h)) (forget hs))
+handleNames : List1 (Nat, PropKey) -> TsExpr
+handleNames hs = EObject (map (\(c, h) => (propKey (show c), EString (keyText h))) (forget hs))
 
 ||| An enumerated type's live codes by their handles (`c.handle`'s codes): `{ a: 0, c: 2 }`.
 export
-handleCodes : List1 (Nat, String) -> TsExpr
+handleCodes : List1 (Nat, PropKey) -> TsExpr
 handleCodes hs = EObject (map (\(c, h) => (h, natExpr c)) (forget hs))
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -217,9 +254,9 @@ cellOf row i = ERun KitAt [row, natExpr i]
 ||| A parameter that may go unread: an arrow over fields that may be none (a sum arm with no field, an empty heading) names its
 ||| parameter `_x` when it reads nothing, which `noUnusedParameters` admits.
 public export
-paramFor : List a -> String -> TsName
-paramFor [] s = param ("_" ++ s)
-paramFor _  s = param s
+paramFor : List a -> CodecParam -> TsName
+paramFor [] p = unread p
+paramFor _  p = param p
 
 ||| An arrow handed a kit over fields that may be none reads its kit only when there is a field.
 public export
@@ -230,7 +267,7 @@ kitUseFor _  = UsesKit
 ||| A pattern refinement type's guard, declared once per module (Emit.Js `DLocal`): `is<Name>`.
 export
 guardName : DomainRef -> TsName
-guardName d = tsIdent ("is" ++ capitalized (name d))
+guardName d = tsIdent ("is" ++ capitalized d.decl.name)
 
 mutual
   ||| The value of one text cell: `R.wire.<reader>(cell)`; a pattern refinement type's text narrowed once by
@@ -247,26 +284,26 @@ mutual
   readCell (Text _)         cell = ERun (WireRead ReadText) [cell]
   readCell (Bytea _ _)      cell = ERun (WireRead ReadBytea) [cell]
   readCell (Record fs)    cell =
-    ERun KitComposite [cell, EArrow [paramFor fs "f"] (EObject (readFields fs (local "f")))]
+    ERun KitComposite [cell, EArrow [paramFor fs PFields] (EObject (readFields fs (local PFields)))]
   readCell (Array w)        cell =
-    ECall (EProp (ERun WireArray [cell]) "map") [EArrow [param "e"] (readCell w (local "e"))]
+    ECall (EProp (ERun WireArray [cell]) "map") [EArrow [param PElem] (readCell w (local PElem))]
   readCell (Sum (a ::: as)) cell = ERun KitSum [cell, EObject (armReader a :: armReaders as)]
   readCell (EnumCodes _ hs)    cell = ERun KitHandleOf [cell, handleNames hs]
 
   ||| The members of `fields`, member n read from cell n of `row` (an expression of `Cells`).
   export
-  readFields : List (String, Wire) -> TsExpr -> List (String, TsExpr)
+  readFields : List (PropKey, Wire) -> TsExpr -> List (PropKey, TsExpr)
   readFields fs row = go 0 fs
     where
-      go : Nat -> List (String, Wire) -> List (String, TsExpr)
+      go : Nat -> List (PropKey, Wire) -> List (PropKey, TsExpr)
       go _ [] = []
       go i ((k, w) :: rest) = (k, readCell w (cellOf row i)) :: go (S i) rest
 
   ||| An arm's reader: the arm's fields, the sum's fields after its tag.
-  armReader : (String, List (String, Wire)) -> (String, TsExpr)
-  armReader (tag, fs) = (tag, EArrow [paramFor fs "a"] (EObject (("tag", EString tag) :: readFields fs (local "a"))))
+  armReader : (PropKey, List (PropKey, Wire)) -> (PropKey, TsExpr)
+  armReader (tag, fs) = (tag, EArrow [paramFor fs PArm] (EObject (("tag", EString (keyText tag)) :: readFields fs (local PArm))))
 
-  armReaders : List (String, List (String, Wire)) -> List (String, TsExpr)
+  armReaders : List (PropKey, List (PropKey, Wire)) -> List (PropKey, TsExpr)
   armReaders [] = []
   armReaders (a :: as) = armReader a :: armReaders as
 
@@ -279,18 +316,18 @@ data RowSource : Type where
 
 ||| One row's decoder: `(r) => ({ ... })`, what `Page.decode` is.
 export
-rowDecoder : RowSource -> List (String, Wire) -> TsExpr
-rowDecoder Columns   fs = EArrow [paramFor fs "r"] (EObject (readFields fs (local "r")))
+rowDecoder : RowSource -> List (PropKey, Wire) -> TsExpr
+rowDecoder Columns   fs = EArrow [paramFor fs PRow] (EObject (readFields fs (local PRow)))
 rowDecoder OneRecord fs =
-  EArrow [param "r"]
-    (ERun KitComposite [cellOf (local "r") 0, EArrow [paramFor fs "f"] (EObject (readFields fs (local "f")))])
+  EArrow [param PRow]
+    (ERun KitComposite [cellOf (local PRow) 0, EArrow [paramFor fs PFields] (EObject (readFields fs (local PFields)))])
 
 ||| A read's decoder over every row: `R.kit.one(rows, f)` (exactly one row, else a defect) or `rows.map(f)` (the
 ||| rows in result-key order, which the statement's ORDER BY fixed).
 export
-rowsDecoder : Cardinality -> RowSource -> List (String, Wire) -> TsExpr
-rowsDecoder One  src fs = EArrow [param "rows"] (ERun KitOne [local "rows", rowDecoder src fs])
-rowsDecoder Many src fs = EArrow [param "rows"] (ECall (EProp (local "rows") "map") [rowDecoder src fs])
+rowsDecoder : Cardinality -> RowSource -> List (PropKey, Wire) -> TsExpr
+rowsDecoder One  src fs = EArrow [param PRows] (ERun KitOne [local PRows, rowDecoder src fs])
+rowsDecoder Many src fs = EArrow [param PRows] (ECall (EProp (local PRows) "map") [rowDecoder src fs])
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Encoders: an input to its parameters, checked before any I/O
@@ -306,17 +343,17 @@ data ValueSite : Type where
 ||| knows (`c.rows` and `c.array` hand their element writer its path, `q`, the outer path and the index).
 public export
 data MemberPath : Type where
-  Static : List String -> MemberPath
-  Under  : TsName -> List String -> MemberPath
+  Static : List PropKey -> MemberPath
+  Under  : TsName -> List PropKey -> MemberPath
 
 public export
 pathExpr : MemberPath -> TsExpr
-pathExpr (Static p)  = strings p
+pathExpr (Static p)  = keyStrings p
 pathExpr (Under q p) = case p of
   [] => EName q
-  _  => ECall (EProp (EName q) "concat") [strings p]
+  _  => ECall (EProp (EName q) "concat") [keyStrings p]
 
-child : MemberPath -> String -> MemberPath
+child : MemberPath -> PropKey -> MemberPath
 child (Static p)  k = Static (p ++ [k])
 child (Under q p) k = Under q (p ++ [k])
 
@@ -367,7 +404,7 @@ copyScalar w v p = case scalarCall {k = CopyKit} w of
   NumericCall pr sc => Done (EKit {k = CopyKit} MNumeric [v, EInteger (cast pr), EInteger (cast sc), pathExpr p])
   FixedCall t      => case binaryWriter t of
     Writes b     => Done (EKit (MScalar t (Binary b)) [v, pathExpr p])
-    NoBinaryOf _ => Internal (MkIce InEmitCodecs (Mistyping (NoBinaryForm (spellTy (fixedTy t)))))
+    NoBinary     => Internal (MkIce InEmitCodecs (Mistyping (NoBinaryForm (spellTy (fixedTy t)))))
   where
     -- The scalar type a fixed tag writes, for the ICE naming it.
     fixedTy : FixedTag -> ScalarTy
@@ -404,20 +441,20 @@ mutual
   writeParam _ (Record fs)    v p = EKit MRecord [EArray (writeFields p fs v)]
   writeParam _ (Array w)        v p =
     EKit MArray
-      [v, pathExpr p, EKitArrow [param "v"] UsesKit [param "q"] (writeParam InLiteral w (local "v") (Under (param "q") []))]
+      [v, pathExpr p, EKitArrow [param PValue] UsesKit [param PPath] (writeParam InLiteral w (local PValue) (Under (param PPath) []))]
   writeParam _ (Sum (a ::: as)) v p = EKit MSumOf [v, EObject (armWriter p a :: armWriters p as)]
   writeParam _ (EnumCodes _ hs)    v p = EKit (MHandle EncodeNotCopy) [v, handleCodes hs, pathExpr p]
 
   ||| A composite's fields, each in a literal, its path the composite's and the field's name.
   public export
-  writeFields : MemberPath -> List (String, Wire) -> TsExpr -> List TsExpr
+  writeFields : MemberPath -> List (PropKey, Wire) -> TsExpr -> List TsExpr
   writeFields _ [] _ = []
   writeFields p ((k, w) :: fs) v = writeParam InLiteral w (EProp v k) (child p k) :: writeFields p fs v
 
-  armWriter : MemberPath -> (String, List (String, Wire)) -> (String, TsExpr)
-  armWriter p (tag, fs) = (tag, EKitArrow [paramFor fs "a"] (kitUseFor fs) [] (EArray (writeFields p fs (local "a"))))
+  armWriter : MemberPath -> (PropKey, List (PropKey, Wire)) -> (PropKey, TsExpr)
+  armWriter p (tag, fs) = (tag, EKitArrow [paramFor fs PArm] (kitUseFor fs) [] (EArray (writeFields p fs (local PArm))))
 
-  armWriters : MemberPath -> List (String, List (String, Wire)) -> List (String, TsExpr)
+  armWriters : MemberPath -> List (PropKey, List (PropKey, Wire)) -> List (PropKey, TsExpr)
   armWriters _ [] = []
   armWriters p (a :: as) = armWriter p a :: armWriters p as
 
@@ -428,18 +465,18 @@ data InputRoot : Type where
   PageInput    : InputRoot
 
 rootExpr : InputRoot -> TsExpr
-rootExpr WholeInput   = local "i"
-rootExpr PageInput    = EProp (local "i") "input"
+rootExpr WholeInput   = local PInput
+rootExpr PageInput    = EProp (local PInput) "input"
 
 ||| One member of a program's input: a field of its wire, or a relation input (its fields, in its heading's order), which a
 ||| statement binds as one array a field (`c.columns`, the statement unnesting them together) and a load streams by COPY.
 ||| A program states each member once; every statement parameter that reads one names it by its position
 ||| (`FromInput`), so no parameter can restate a member's path or wire differently.
 public export
-data InputMember = FieldInput String Wire | RowsInput String (List (String, Wire))
+data InputMember = FieldInput PropKey Wire | RowsInput PropKey (List (PropKey, Wire))
 
 export
-memberName : InputMember -> String
+memberName : InputMember -> PropKey
 memberName (FieldInput n _) = n
 memberName (RowsInput n _) = n
 
@@ -463,7 +500,7 @@ widthsOf (m :: ms) = memberWidth m :: widthsOf ms
 
 ||| An input's members as `(name, wire)`, in order (the `<Prog>Input` type's fields).
 export
-inputFields : List InputMember -> List (String, Wire)
+inputFields : List InputMember -> List (PropKey, Wire)
 inputFields = map (\m => (memberName m, memberWire m))
 
 ||| One `$n`, indexed by the program's input length `k` and by where the statement's input lives, so a page's own
@@ -507,11 +544,11 @@ paramExpr ms (FromInput i) = case index' ms i of
   FieldInput n w => OneParam (writeParam AsParam w (pathOf (rootExpr root) [n]) (Static [n]))
   RowsInput n fs =>
     SpreadParams (EKit MColumns
-      [ pathOf (rootExpr root) [n], strings [n], natExpr (length fs)
-      , EKitArrow [paramFor fs "e"] (kitUseFor fs) [paramFor fs "q"] (EArray (writeFields (Under (param "q") []) fs (local "e"))) ])
-paramExpr _ LimitPlusOne     = OneParam (EKit MLimit [EProp (local "i") "size"])
-paramExpr _ (CursorPart k)   = OneParam (EKit MAfter [EProp (local "i") "from", natExpr k])
-paramExpr _ (PositionFrom f) = OneParam (EKit MPosition [EProp (local "i") "from", EBigint (cast f)])
+      [ pathOf (rootExpr root) [n], keyStrings [n], natExpr (length fs)
+      , EKitArrow [paramFor fs PElem] (kitUseFor fs) [paramFor fs PPath] (EArray (writeFields (Under (param PPath) []) fs (local PElem))) ])
+paramExpr _ LimitPlusOne     = OneParam (EKit MLimit [EProp (local PInput) "size"])
+paramExpr _ (CursorPart k)   = OneParam (EKit MAfter [EProp (local PInput) "from", natExpr k])
+paramExpr _ (PositionFrom f) = OneParam (EKit MPosition [EProp (local PInput) "from", EBigint (cast f)])
 
 ||| A prepared statement's encoder: `(i) => R.kit.encode(max, (c) => [$1, $2, ...])`, refusing with the member's
 ||| path, the input's byte budget held across every writer. A statement with no parameters takes `R.kit.noParams`
@@ -520,19 +557,19 @@ export
 preparedEncoder : {root : InputRoot} -> Bits64 -> (ms : List InputMember) -> List (RootParam (length ms) root) -> TsExpr
 preparedEncoder _        _  [] = ERunValue NoParams
 preparedEncoder maxBytes ms ps =
-  EArrow [param "i"] (ERun KitEncode [bits64Expr maxBytes, EKitArrow [] UsesKit [] (EParams (map (paramExpr ms) ps))])
+  EArrow [param PInput] (ERun KitEncode [bits64Expr maxBytes, EKitArrow [] UsesKit [] (EParams (map (paramExpr ms) ps))])
 
 ||| A load's COPY encoder: the PGCOPY binary stream of the relation input at `p`, one tuple per row, its columns
 ||| (scalar wires by type: PostgreSQL reads binary composites and arrays, but the COPY checker writes scalars only, so
 ||| a staging table's columns are scalars) in the order of the COPY statement's, under the same budget.
 export
-copyEncoder : Bits64 -> List String -> List1 (String, ScalarWire) -> Outcome TsExpr
+copyEncoder : Bits64 -> List PropKey -> List1 (PropKey, ScalarWire) -> Outcome TsExpr
 copyEncoder maxBytes p fs =
   mapOutcome
-    (\cells => EArrow [param "i"]
+    (\cells => EArrow [param PInput]
        (ERun KitCopy
-          [pathOf (local "i") p, strings p, bits64Expr maxBytes, EKitArrow [param "e"] UsesKit [] (EArray cells)]))
-    (gatherAll (\(k, w) => copyScalar w (EProp (local "e") k) (Static (p ++ [k]))) (forget fs))
+          [pathOf (local PInput) p, keyStrings p, bits64Expr maxBytes, EKitArrow [param PElem] UsesKit [] (EArray cells)]))
+    (gatherAll (\(k, w) => copyScalar w (EProp (local PElem) k) (Static (p ++ [k]))) (forget fs))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Keys: page cursors and violating rows
@@ -546,8 +583,8 @@ keyPart w v = ERun (KitKeyPart (readTagOf w)) [v]
 ||| key is at least one member, each named with its scalar wire (Check.Schema's `KeyFits`), so an empty or composite
 ||| key cannot be stated.
 export
-keyEncoder : List1 (String, ScalarWire) -> TsExpr
-keyEncoder key = EArrow [param "r"] (ERun KitCursor [EArray (map (\(k, w) => keyPart w (EProp (local "r") k)) (forget key))])
+keyEncoder : List1 (PropKey, ScalarWire) -> TsExpr
+keyEncoder key = EArrow [param PRow] (ERun KitCursor [EArray (map (\(k, w) => keyPart w (EProp (local PRow) k)) (forget key))])
 
 ||| What a positioned page seeks by: a natural position, or a refinement type over one.
 public export
@@ -558,21 +595,21 @@ data PositionWire : ScalarWire -> Type where
 ||| A positioned page's cursor: the position after the row's, `R.kit.nextPosition(r.position)` (the cursor names the
 ||| next position to read); the member is a natural position by type.
 export
-positionCursor : (member : String) -> (w : ScalarWire) -> (0 _ : PositionWire w) -> TsExpr
-positionCursor member _ _ = EArrow [param "r"] (ERun KitNextPosition [EProp (local "r") member])
+positionCursor : (member : PropKey) -> (w : ScalarWire) -> (0 _ : PositionWire w) -> TsExpr
+positionCursor member _ _ = EArrow [param PRow] (ERun KitNextPosition [EProp (local PRow) member])
 
 ||| Violating keys from DETAIL, each typed by its key's columns: `(d) => R.kit.detailKeys(d).map((t) => R.kit.composite(t, …))`,
 ||| the keys a refusal raised in its error's DETAIL (one array literal of their composite texts), each read as a composite
 ||| of its columns by their wires.
 export
-violatingDetail : List1 (String, Wire) -> TsExpr
+violatingDetail : List1 (PropKey, Wire) -> TsExpr
 violatingDetail ks =
-  EArrow [param "d"] (ECall (EProp (ECall (ERunValue DetailKeys) [local "d"]) "map")
-    [EArrow [param "t"] (readCell (Record (forget ks)) (local "t"))])
+  EArrow [param PDetail] (ECall (EProp (ECall (ERunValue DetailKeys) [local PDetail]) "map")
+    [EArrow [param PText] (readCell (Record (forget ks)) (local PText))])
 
 ||| Violating keys from a read: one key per row, its key columns' cells read by their wires.
 export
-violatingRow : List1 (String, Wire) -> TsExpr
+violatingRow : List1 (PropKey, Wire) -> TsExpr
 violatingRow ks = rowDecoder Columns (forget ks)
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -589,7 +626,7 @@ data ClaimSource : Type where
 
 ||| The payload member a claim source reads.
 export
-sourceMember : ClaimSource -> String
+sourceMember : ClaimSource -> PropKey
 sourceMember FromToken    = "token"
 sourceMember FromAttested = "attested"
 
@@ -601,7 +638,7 @@ public export
 record Claim where
   constructor MkClaim
   source : ClaimSource
-  jsonPath : List1 String
+  jsonPath : List1 PropKey
   wire : ScalarWire
 
 mutual
@@ -609,31 +646,31 @@ mutual
   ||| is read from its text, a text is checked as its parameter would be). Composites and sums read their members, an
   ||| array its elements. A pattern refinement type's text is narrowed by `R.kit.narrow` and the module's guard.
   export
-  jsonRead : Wire -> TsExpr -> List String -> TsExpr
+  jsonRead : Wire -> TsExpr -> List PropKey -> TsExpr
   jsonRead (Text f) v p = writeScalar JsonKit JsonNotCopy (TextOf f) v (Static p)
   jsonRead (Bytea b c)    v p = writeScalar JsonKit JsonNotCopy (ByteaOf b c) v (Static p)
   jsonRead (Domain d w) v p = case pattern d of
     Pattern _ => ERun KitNarrow [jsonRead w v p, EName (guardName d)]
     NoPattern => jsonRead w v p
   jsonRead (Record fs) v p =
-    EKit JRecord [v, strings p, EKitArrow [paramFor fs "e"] (kitUseFor fs) [] (EObject (jsonMembers p fs))]
-  jsonRead (Array w) v p = EKit JArray [v, strings p, EKitArrow [param "e"] UsesKit [] (jsonRead w (local "e") p)]
-  jsonRead (Sum (a ::: as)) v p = EKit JSum [v, strings p, EObject (jsonArm p a :: jsonArms p as)]
+    EKit JRecord [v, keyStrings p, EKitArrow [paramFor fs PElem] (kitUseFor fs) [] (EObject (jsonMembers p fs))]
+  jsonRead (Array w) v p = EKit JArray [v, keyStrings p, EKitArrow [param PElem] UsesKit [] (jsonRead w (local PElem) p)]
+  jsonRead (Sum (a ::: as)) v p = EKit JSum [v, keyStrings p, EObject (jsonArm p a :: jsonArms p as)]
   jsonRead (Scalar s) v p = writeScalar JsonKit JsonNotCopy (ScalarOf s) v (Static p)
-  jsonRead (EnumCodes _ hs) v p = EKit {k = JsonKit} (MHandle JsonNotCopy) [v, handleCodes hs, strings p]
+  jsonRead (EnumCodes _ hs) v p = EKit {k = JsonKit} (MHandle JsonNotCopy) [v, handleCodes hs, keyStrings p]
 
   ||| The members of a JSON object `e` (the kit's element parameter) read as `fs`, each path under `p`.
   export
-  jsonMembers : List String -> List (String, Wire) -> List (String, TsExpr)
+  jsonMembers : List PropKey -> List (PropKey, Wire) -> List (PropKey, TsExpr)
   jsonMembers _ [] = []
   jsonMembers p ((k, w) :: fs) =
-    (k, jsonRead w (EKit JMember [local "e", EString k, strings p]) (p ++ [k])) :: jsonMembers p fs
+    (k, jsonRead w (EKit JMember [local PElem, EString (keyText k), keyStrings p]) (p ++ [k])) :: jsonMembers p fs
 
-  jsonArm : List String -> (String, List (String, Wire)) -> (String, TsExpr)
+  jsonArm : List PropKey -> (PropKey, List (PropKey, Wire)) -> (PropKey, TsExpr)
   jsonArm p (tag, fs) =
-    (tag, EKitArrow [paramFor fs "e"] (kitUseFor fs) [] (EObject (("tag", EString tag) :: jsonMembers p fs)))
+    (tag, EKitArrow [paramFor fs PElem] (kitUseFor fs) [] (EObject (("tag", EString (keyText tag)) :: jsonMembers p fs)))
 
-  jsonArms : List String -> List (String, List (String, Wire)) -> List (String, TsExpr)
+  jsonArms : List PropKey -> List (PropKey, List (PropKey, Wire)) -> List (PropKey, TsExpr)
   jsonArms _ [] = []
   jsonArms p (a :: as) = jsonArm p a :: jsonArms p as
 
@@ -645,7 +682,7 @@ mutual
   jsonWrite (Domain _ w)   v = jsonWrite w v
   jsonWrite (Record fs)  v = ERun JsonObject [EArray (jsonFields fs v)]
   jsonWrite (Array w)      v =
-    ERun JsonList [ECall (EProp v "map") [EArrow [param "e"] (jsonWrite w (local "e"))]]
+    ERun JsonList [ECall (EProp v "map") [EArrow [param PElem] (jsonWrite w (local PElem))]]
   jsonWrite (Sum (a ::: as)) v = ERun JsonSumOf [v, EObject (jsonArmWriter a :: jsonArmWriters as)]
   jsonWrite (Scalar s)     v = ERun (JsonOf (Fixed (fixedOf s))) [v]
   jsonWrite (Text _)       v = ERun (JsonOf ReadText) [v]
@@ -653,24 +690,24 @@ mutual
   jsonWrite (EnumCodes _ _)   v = ERun (JsonOf ReadText) [v]
 
   export
-  jsonFields : List (String, Wire) -> TsExpr -> List TsExpr
+  jsonFields : List (PropKey, Wire) -> TsExpr -> List TsExpr
   jsonFields [] _ = []
-  jsonFields ((k, w) :: fs) v = EArray [EString k, jsonWrite w (EProp v k)] :: jsonFields fs v
+  jsonFields ((k, w) :: fs) v = EArray [EString (keyText k), jsonWrite w (EProp v k)] :: jsonFields fs v
 
   ||| An arm's object: its `tag` (a JSON string, which a JS string is) and its fields.
-  jsonArmWriter : (String, List (String, Wire)) -> (String, TsExpr)
+  jsonArmWriter : (PropKey, List (PropKey, Wire)) -> (PropKey, TsExpr)
   jsonArmWriter (tag, fs) =
-    (tag, EArrow [paramFor fs "a"] (ERun JsonObject [EArray (EArray [EString "tag", EString tag] :: jsonFields fs (local "a"))]))
+    (tag, EArrow [paramFor fs PArm] (ERun JsonObject [EArray (EArray [EString "tag", EString (keyText tag)] :: jsonFields fs (local PArm))]))
 
-  jsonArmWriters : List (String, List (String, Wire)) -> List (String, TsExpr)
+  jsonArmWriters : List (PropKey, List (PropKey, Wire)) -> List (PropKey, TsExpr)
   jsonArmWriters [] = []
   jsonArmWriters (a :: as) = jsonArmWriter a :: jsonArmWriters as
 
 ||| A claim's JSON reader: its scalar wire's, but a claim text is NFC-checked here whatever its refinement type proves,
 ||| since a verified token's claims are bound as no statement's domain parameter (a body's texts are checked by PostgreSQL
 ||| when the call binds them: the domain CHECK, DomainRefused).
-claimRead : ScalarWire -> TsExpr -> List String -> TsExpr
-claimRead (TextOf (MkTextFacts bytes _)) v p = EKit {k = JsonKit} MText [v, bits64Expr bytes, strings p]
+claimRead : ScalarWire -> TsExpr -> List PropKey -> TsExpr
+claimRead (TextOf (MkTextFacts bytes _)) v p = EKit {k = JsonKit} MText [v, bits64Expr bytes, keyStrings p]
 claimRead (DomainOf d w) v p = case pattern d of
   Pattern _ => ERun KitNarrow [claimRead w v p, EName (guardName d)]
   NoPattern => claimRead w v p
@@ -680,17 +717,17 @@ claimRead w@(ByteaOf _ _) v p = writeScalar JsonKit JsonNotCopy w v (Static p)
 ||| A record's JSON decoder, under the input's byte budget:
 ||| `(j) => R.json.decode(max, (c) => c.record(j, [], (e, c) => ({ member: c.<tag>(c.member(e, "member", path), path) })))`.
 export
-jsonRecordDecoder : Bits64 -> List (String, Wire) -> TsExpr
+jsonRecordDecoder : Bits64 -> List (PropKey, Wire) -> TsExpr
 jsonRecordDecoder maxBytes fs =
-  EArrow [param "j"]
+  EArrow [param PJson]
     (ERun JsonDecode
        [ bits64Expr maxBytes
-       , EKitArrow [] UsesKit [] (EKit JRecord [local "j", strings [], EKitArrow [paramFor fs "e"] (kitUseFor fs) [] (EObject (jsonMembers [] fs))]) ])
+       , EKitArrow [] UsesKit [] (EKit JRecord [local PJson, keyStrings [], EKitArrow [paramFor fs PElem] (kitUseFor fs) [] (EObject (jsonMembers [] fs))]) ])
 
 ||| A record's JSON encoder: `(o) => R.json.object([["member", ...], ...])`.
 export
-jsonRecordEncoder : List (String, Wire) -> TsExpr
-jsonRecordEncoder fs = EArrow [paramFor fs "o"] (ERun JsonObject [EArray (jsonFields fs (local "o"))])
+jsonRecordEncoder : List (PropKey, Wire) -> TsExpr
+jsonRecordEncoder fs = EArrow [paramFor fs POut] (ERun JsonObject [EArray (jsonFields fs (local POut))])
 
 ||| The most bytes a verified Clerk token holds: the edge refuses a longer one before verifying it (docs/edge.md,
 ||| packages/edge clerk.ts), so a payload's claims are within it.
@@ -702,28 +739,28 @@ clerkTokenBytes = 4096
 ||| claims, each claim read at its source's member and JSON path by its wire type's reader and refused with that path,
 ||| under the token's byte bound.
 export
-claimsDecoder : TotalMap String Claim -> TsExpr
+claimsDecoder : TotalMap PropKey Claim -> TsExpr
 claimsDecoder claims =
   let cs = mapToList claims in
-  EArrow [paramFor cs "p"]
+  EArrow [paramFor cs PPayload]
     (ERun JsonDecode [bits64Expr clerkTokenBytes, EKitArrow [] (kitUseFor cs) [] (EObject (map claimMember cs))])
   where
-    claimMember : (String, Claim) -> (String, TsExpr)
+    claimMember : (PropKey, Claim) -> (PropKey, TsExpr)
     claimMember (m, MkClaim src path w) =
       let at = sourceMember src :: forget path in
-      (m, claimRead w (EKit JAt [local "p", strings at]) at)
+      (m, claimRead w (EKit JAt [local PPayload, keyStrings at]) at)
 
 ||| The claims' canonical JSON for the prologue (`grizzle_r.claims`): members in ascending order of their UTF-8 bytes
 ||| (the map's own order, code points ordering as UTF-8 bytes do), as docs/desc.md's canonical JSON
 ||| (`R.json.canonical` writes them without whitespace).
 export
-claimsJson : TotalMap String Claim -> TsExpr
+claimsJson : TotalMap PropKey Claim -> TsExpr
 claimsJson claims =
   let cs = mapToList claims in
-  EArrow [paramFor cs "k"] (ERun JsonCanonical [EArray (map entry cs)])
+  EArrow [paramFor cs PClaims] (ERun JsonCanonical [EArray (map entry cs)])
   where
-    entry : (String, Claim) -> TsExpr
-    entry (m, MkClaim _ _ w) = EArray [EString m, ERun (JsonOf (readTagOf w)) [EProp (local "k") m]]
+    entry : (PropKey, Claim) -> TsExpr
+    entry (m, MkClaim _ _ w) = EArray [EString (keyText m), ERun (JsonOf (readTagOf w)) [EProp (local PClaims) m]]
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The program view Emit.Dts and Emit.Js print from
@@ -743,9 +780,9 @@ jsonExpr (JArray xs)  = EArray (items xs)
     items (y :: ys) = jsonExpr y :: items ys
 jsonExpr (JObject ms) = EObject (members ms)
   where
-    members : List (String, Json) -> List (String, TsExpr)
+    members : List (String, Json) -> List (PropKey, TsExpr)
     members [] = []
-    members ((k, v) :: rest) = (k, jsonExpr v) :: members rest
+    members ((k, v) :: rest) = (propKey k, jsonExpr v) :: members rest
 
 ||| A JSON value as the edge holds it (`@bjornpagen/grizzle-text/json`'s Json): objects, arrays and numbers built by
 ||| the runtime's JSON writers (`R.json.object`, `R.json.list`, `R.json.of.int8` from the exact integer), strings and
@@ -795,10 +832,10 @@ preparedOf st ms ps = case decEq (paramsWidth (widthsOf ms) ps) (length (stmtPar
 ||| int8 position member.
 public export
 data PageSpec : Nat -> Type where
-  KeysetSpec        : (first, after : PreparedSpec k PageInput) -> (cursor : List1 (String, ScalarWire)) -> PageSpec k
-  BidirectionalSpec : (first, after, last, before : PreparedSpec k PageInput) -> (cursor : List1 (String, ScalarWire))
+  KeysetSpec        : (first, after : PreparedSpec k PageInput) -> (cursor : List1 (PropKey, ScalarWire)) -> PageSpec k
+  BidirectionalSpec : (first, after, last, before : PreparedSpec k PageInput) -> (cursor : List1 (PropKey, ScalarWire))
                    -> PageSpec k
-  PositionedSpec    : (at : PreparedSpec k PageInput) -> (position : String) -> (w : ScalarWire) -> (0 _ : PositionWire w)
+  PositionedSpec    : (at : PreparedSpec k PageInput) -> (position : PropKey) -> (w : ScalarWire) -> (0 _ : PositionWire w)
                    -> PageSpec k
 
 ||| One COPY of a load: its staging table and columns (Program's StagingTableCopy, which prints the COPY statement and its
@@ -823,7 +860,7 @@ record RefusalSpec (k : Nat) where
   constraintName : String
   constraintId : String
   ||| The constraint's key: the columns a violating row is named by, each with its wire.
-  key : List1 (String, Wire)
+  key : List1 (PropKey, Wire)
   violating : ViolatingSpec k
 
 ||| What a program is, by its case, with what each case alone holds.
@@ -857,7 +894,7 @@ record ProgramSpec where
   0 programDigest : Digest
   exportName : String
   input : List InputMember
-  output : List (String, Wire)
+  output : List (PropKey, Wire)
   source : RowSource
   maxInputBytes : Bits64
   shape : CaseSpec (length input)
@@ -878,7 +915,7 @@ public export
 record RoleSpec where
   constructor MkRoleSpec
   dbRole : SqlIdent
-  claims : TotalMap String Claim
+  claims : TotalMap PropKey Claim
 
 ||| A login as the module states it: Program's Login (its declared and PostgreSQL names, its members, its verifier's
 ||| statements and cases, its roles) and each of its roles' claims, in the login's role order (empty for a role that
@@ -888,11 +925,11 @@ public export
 record LoginSpec where
   constructor MkLoginSpec
   login : Login
-  roleClaims : Vect (length login.roles) (TotalMap String Claim)
+  roleClaims : Vect (length login.roles) (TotalMap PropKey Claim)
 
 ||| Each of a login's roles' claims, by the role, in the roles' order.
 export
-claimsPerRole : (rs : List RoleBinding) -> (RoleBinding -> TotalMap String Claim) -> Vect (length rs) (TotalMap String Claim)
+claimsPerRole : (rs : List RoleBinding) -> (RoleBinding -> TotalMap PropKey Claim) -> Vect (length rs) (TotalMap PropKey Claim)
 claimsPerRole [] _ = []
 claimsPerRole (r :: rs) f = f r :: claimsPerRole rs f
 
@@ -926,7 +963,7 @@ export
 loginRoles : LoginSpec -> TotalMap String RoleSpec
 loginRoles l = mapFromList (withClaims l.login.roles l.roleClaims)
   where
-    withClaims : (rs : List RoleBinding) -> Vect (length rs) (TotalMap String Claim) -> List (String, RoleSpec)
+    withClaims : (rs : List RoleBinding) -> Vect (length rs) (TotalMap PropKey Claim) -> List (String, RoleSpec)
     withClaims [] [] = []
     withClaims (r :: rs) (c :: cs) = (userNameText r.role, MkRoleSpec r.dbRole c) :: withClaims rs cs
 
@@ -989,7 +1026,7 @@ programType p =
   where
     -- Each refusal's constraint id with its key's type: `{ readonly "<id>": { readonly <column>: <type>; ... }; ... }`.
     refusalKeys : List (RefusalSpec k) -> TsType
-    refusalKeys rs = TRecord (map (\r => MkTsField r.constraintId (TRecord (map (\(c, w) => MkTsField c (wireType w)) (forget r.key)))) rs)
+    refusalKeys rs = TRecord (map (\r => MkTsField (propKey r.constraintId) (TRecord (map (\(c, w) => MkTsField c (wireType w)) (forget r.key)))) rs)
 
 ||| The type of a login's export: `R.Login<"name", { readonly role: R.Role<"role", <Login><Role>Claims>; ... }>`.
 export
@@ -998,7 +1035,7 @@ loginType l =
   TRun TyLogin [TLitString (loginName l), TRecord (map roleField (mapKeys (loginRoles l)))]
   where
     roleField : String -> TsField
-    roleField r = MkTsField r (TRun TyRole [TLitString r, named (claimsTypeName l r)])
+    roleField r = MkTsField (propKey r) (TRun TyRole [TLitString r, named (claimsTypeName l r)])
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Refinement types a module names
@@ -1014,7 +1051,7 @@ data Refinements : Type where
 
 -- A schema and a name are one declaration: one refinement type, whose pattern and base wire follow from it.
 sameDeclaration : DomainRef -> DomainRef -> Bool
-sameDeclaration a b = a.schema == b.schema && a.name == b.name
+sameDeclaration a b = a.decl == b.decl
 
 addRefinement : Refinements -> (DomainRef, Wire) -> Refinements
 addRefinement NameShared _ = NameShared
@@ -1038,11 +1075,11 @@ mutual
   refinementsOf acc (EnumCodes _ _)   = acc
 
   export
-  fieldRefinements : Refinements -> List (String, Wire) -> Refinements
+  fieldRefinements : Refinements -> List (PropKey, Wire) -> Refinements
   fieldRefinements acc [] = acc
   fieldRefinements acc ((_, w) :: fs) = fieldRefinements (refinementsOf acc w) fs
 
-  armRefinements : Refinements -> List (String, List (String, Wire)) -> Refinements
+  armRefinements : Refinements -> List (PropKey, List (PropKey, Wire)) -> Refinements
   armRefinements acc [] = acc
   armRefinements acc ((_, fs) :: rest) = armRefinements (fieldRefinements acc fs) rest
 
@@ -1094,7 +1131,7 @@ mutual
   paramTextBytes (Sum _)        = 2
   paramTextBytes (EnumCodes _ _)   = 5   -- a code is a smallint of at least 0
 
-  fieldTextBytes : List (String, Wire) -> Nat
+  fieldTextBytes : List (PropKey, Wire) -> Nat
   fieldTextBytes [] = 0
   fieldTextBytes ((_, w) :: fs) = 3 + 2 * paramTextBytes w + fieldTextBytes fs
 
@@ -1109,14 +1146,14 @@ mutual
   jsonOverhead (Domain _ w)   = jsonOverhead w
   jsonOverhead _              = 2
 
-  fieldsOverhead : List (String, Wire) -> Nat
+  fieldsOverhead : List (PropKey, Wire) -> Nat
   fieldsOverhead [] = 0
-  fieldsOverhead ((k, w) :: fs) = length k + 4 + jsonOverhead w + fieldsOverhead fs
+  fieldsOverhead ((k, w) :: fs) = length (keyText k) + 4 + jsonOverhead w + fieldsOverhead fs
 
-  armOverhead : (String, List (String, Wire)) -> Nat
-  armOverhead (tag, fs) = 2 + 10 + length tag + fieldsOverhead fs   -- {"tag":"<tag>",...}
+  armOverhead : (PropKey, List (PropKey, Wire)) -> Nat
+  armOverhead (tag, fs) = 2 + 10 + length (keyText tag) + fieldsOverhead fs   -- {"tag":"<tag>",...}
 
-  armsOverhead : List (String, List (String, Wire)) -> Nat
+  armsOverhead : List (PropKey, List (PropKey, Wire)) -> Nat
   armsOverhead [] = 0
   armsOverhead (a :: as) = max (armOverhead a) (armsOverhead as)
 
@@ -1131,11 +1168,11 @@ mutual
   elementOverheads (Domain _ w)   = elementOverheads w
   elementOverheads _              = []
 
-  fieldsElements : List (String, Wire) -> List Nat
+  fieldsElements : List (PropKey, Wire) -> List Nat
   fieldsElements [] = []
   fieldsElements ((_, w) :: fs) = elementOverheads w ++ fieldsElements fs
 
-  armsElements : List (String, List (String, Wire)) -> List Nat
+  armsElements : List (PropKey, List (PropKey, Wire)) -> List Nat
   armsElements [] = []
   armsElements ((_, fs) :: as) = fieldsElements fs ++ armsElements as
 
@@ -1144,7 +1181,7 @@ mutual
 ||| less), each element adds at most its overhead per 2 charged bytes, and the input's own object adds its fixed
 ||| structure. A relation input (`rows`) is an array of its rows' composites. `extra` is a page request's envelope.
 export
-maxBodyBytes : (maxBytes : Bits64) -> (input : List (String, Wire)) -> (extra : Nat) -> Bits64
+maxBodyBytes : (maxBytes : Bits64) -> (input : List (PropKey, Wire)) -> (extra : Nat) -> Bits64
 maxBodyBytes maxBytes fs extra =
   let budget = the Nat (cast maxBytes)
       perElement = foldl max 0 (fieldsElements fs)
@@ -1153,7 +1190,7 @@ maxBodyBytes maxBytes fs extra =
 ||| A page request's envelope around its input: `{"input":…,"size":<int>,"from":{"tag":"Before","cursor":"…"}}`, the
 ||| cursor base64url of its key parts' array literal (each part quoted, escaped at most twice over, comma-separated).
 export
-pageEnvelopeBytes : List (String, ScalarWire) -> Nat
+pageEnvelopeBytes : List (PropKey, ScalarWire) -> Nat
 pageEnvelopeBytes cursorKey =
   let literal = 2 + sum (map (\(_, w) => 3 + 2 * paramTextBytes (scalarWire w)) cursorKey)
   in length "{\"input\":,\"size\":,\"from\":{\"tag\":\"Before\",\"cursor\":\"\"}}" + 20 + 4 * divNatNZ (literal + 2) 3 ItIsSucc
@@ -1173,10 +1210,10 @@ mutual
   armShadowsTag (EnumCodes _ _)  = False
 
   export
-  fieldsShadowTag : List (String, Wire) -> Bool
+  fieldsShadowTag : List (PropKey, Wire) -> Bool
   fieldsShadowTag [] = False
   fieldsShadowTag ((_, w) :: fs) = armShadowsTag w || fieldsShadowTag fs
 
-  armsShadowTag : List (String, List (String, Wire)) -> Bool
+  armsShadowTag : List (PropKey, List (PropKey, Wire)) -> Bool
   armsShadowTag [] = False
   armsShadowTag ((_, fs) :: as) = elem "tag" (map fst fs) || fieldsShadowTag fs || armsShadowTag as

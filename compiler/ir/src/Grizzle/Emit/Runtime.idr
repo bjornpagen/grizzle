@@ -22,6 +22,12 @@ public export
 data Import = Runtime | Edge
 
 export
+Eq Import where
+  Runtime == Runtime = True
+  Edge == Edge = True
+  _ == _ = False
+
+export
 importAlias : Import -> String
 importAlias Runtime = "R"
 importAlias Edge    = "E"
@@ -217,11 +223,11 @@ data BinaryWriter : FixedTag -> Type where
   BinUuid      : BinaryWriter TagUuid
   BinSha256    : BinaryWriter TagSha256
 
-||| Whether the runtime writes a fixed scalar's binary form, naming the scalar when it does not.
+||| Whether the runtime writes a fixed scalar's binary form (the scalar is the index, so a miss names it).
 public export
 data BinaryRead : FixedTag -> Type where
   Writes      : BinaryWriter t -> BinaryRead t
-  NoBinaryOf  : (scalar : String) -> BinaryRead t
+  NoBinary    : BinaryRead t
 
 export
 binaryWriter : (t : FixedTag) -> BinaryRead t
@@ -238,9 +244,9 @@ binaryWriter TagTimestamp = Writes BinTimestamp
 binaryWriter TagDate      = Writes BinDate
 binaryWriter TagUuid      = Writes BinUuid
 binaryWriter TagSha256    = Writes BinSha256
-binaryWriter TagInet      = NoBinaryOf "inet"
-binaryWriter TagCidr      = NoBinaryOf "cidr"
-binaryWriter TagMoney     = NoBinaryOf "money"
+binaryWriter TagInet      = NoBinary
+binaryWriter TagCidr      = NoBinary
+binaryWriter TagMoney     = NoBinary
 
 ||| Which kit checks a fixed scalar by `c.<tag>(value, path)`: an encoder and a JSON reader every one, a COPY stream
 ||| those it writes in binary.
@@ -362,31 +368,50 @@ typeRef TyEndpoints = (Edge, "Endpoints")
 ------------------------------------------------------------------------------------------------------------------------
 -- The whole table
 
-||| One entry of the surface: where it lives (`R`, `E`, or a kit), its path, its arity (type arguments for a type).
+||| Where a surface entry lives: under an import's alias (`R`, `E`), or on a kit a codec is handed.
+public export
+data SurfaceOwner = OwnerImport Import | OwnerKit Kit
+
+||| What a surface entry is: a value (a function, called or passed) or a type.
+public export
+data SurfaceKind = ValueEntry | TypeEntry
+
+||| One entry of the surface: where it lives, its path, its arity (type arguments for a type), and what it is. A kit's
+||| entry is a method, a value, by construction (`method`), so no kit holds a type.
 public export
 record SurfaceEntry where
   constructor MkSurfaceEntry
-  owner : String
+  entryOwner : SurfaceOwner
   path : List String
   arity : Nat
-  isType : Bool
+  kind : SurfaceKind
 
-kitOwner : Kit -> String
-kitOwner EncodeKit = "Check"
-kitOwner CopyKit   = "CopyCheck"
-kitOwner JsonKit   = "JsonCheck"
+||| An owner as packages/run and packages/edge name it: an import's alias, or a kit's interface.
+export
+owner : SurfaceEntry -> String
+owner e = case entryOwner e of
+  OwnerImport i => importAlias i
+  OwnerKit EncodeKit => "Check"
+  OwnerKit CopyKit => "CopyCheck"
+  OwnerKit JsonKit => "JsonCheck"
+
+export
+isType : SurfaceEntry -> Bool
+isType e = case kind e of
+  TypeEntry => True
+  ValueEntry => False
 
 member : {n : Nat} -> RMember n -> SurfaceEntry
-member m = let (i, p) = memberRef m in MkSurfaceEntry (importAlias i) p n False
+member m = let (i, p) = memberRef m in MkSurfaceEntry (OwnerImport i) p n ValueEntry
 
 method : {n : Nat} -> (k : Kit) -> Method k n -> SurfaceEntry
-method k m = MkSurfaceEntry (kitOwner k) [methodName m] n False
+method k m = MkSurfaceEntry (OwnerKit k) [methodName m] n ValueEntry
 
 value : RValue -> SurfaceEntry
-value v = let (i, p, n) = valueRef v in MkSurfaceEntry (importAlias i) p n False
+value v = let (i, p, n) = valueRef v in MkSurfaceEntry (OwnerImport i) p n ValueEntry
 
 type : {n : Nat} -> RType n -> SurfaceEntry
-type t = let (i, p) = typeRef t in MkSurfaceEntry (importAlias i) [p] n True
+type t = let (i, p) = typeRef t in MkSurfaceEntry (OwnerImport i) [p] n TypeEntry
 
 bounded : (k : Kit) -> List SurfaceEntry
 bounded k = [method k MText, method k MTextNfc, method k MBytea, method k MNumeric]
@@ -399,7 +424,7 @@ copyScalars = go allFixed
     go [] = []
     go (t :: ts) = case binaryWriter t of
       Writes w     => method CopyKit (MScalar t (Binary w)) :: go ts
-      NoBinaryOf _ => go ts
+      NoBinary => go ts
 
 ||| Every member, value, method and type of the surface, each once.
 export
