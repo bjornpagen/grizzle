@@ -4,7 +4,7 @@
  * write), itemsPage (a keyset page) and loadItems (a load), each a frozen object literal of the program's data and its
  * codecs over the runtime's wire library.
  */
-import { wire } from "@bjornpagen/grizzle-run"
+import { json, kit, wire } from "@bjornpagen/grizzle-run"
 
 /** A value an encoder hands the runtime. */
 const encoded = (value) => Object.freeze({ tag: "Encoded", value })
@@ -27,18 +27,6 @@ export const author = Object.freeze({
 	},
 	json: (claims) => JSON.stringify({ sub: claims.sub })
 })
-
-/** The titles plan's verdict: it reads Item by its standard's index, `Item_standard`. */
-const titlesVerdict = (mode, plan) => {
-	const indexed = plan.includes('"Index Name": "Item_standard"')
-	return mode === "On"
-		? indexed
-			? Object.freeze({ tag: "Matched" })
-			: Object.freeze({ tag: "NotMatched", items: Object.freeze(["Item_standard"]) })
-		: indexed
-			? Object.freeze({ tag: "Agrees" })
-			: Object.freeze({ tag: "Differs", detail: "titles does not read Item_standard" })
-}
 
 /** The login `web`. */
 export const web = Object.freeze({
@@ -133,16 +121,35 @@ export const web = Object.freeze({
 			columns: [{ name: "record_plan_verdict", type: "bool" }]
 		}),
 		cases: Object.freeze([
-			{
-				explain: {
-					Off: "EXPLAIN (COSTS OFF, FORMAT JSON) EXECUTE v_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa(E'S.1')",
-					On: "EXPLAIN (COSTS OFF, FORMAT JSON, PLAN_ADVICE) EXECUTE v_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa(E'S.1')"
-				},
+			kit.verifyCase({
+				statement: "s_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa",
+				role: "r_qti_author",
+				advice: { tag: "Advised", text: "NO_GATHER(g_0)" },
 				prepare:
 					'PREPARE v_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa("qti"."StandardId") AS SELECT g_0."title" FROM "qti"."Item" AS g_0 WHERE g_0."standard" = $1::"qti"."StandardId" ORDER BY g_0."id"',
-				statement: "s_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa",
-				verdictOf: titlesVerdict
-			}
+				explain:
+					"EXPLAIN (COSTS OFF, FORMAT JSON) EXECUTE v_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa(E'S.1')",
+				expected: json.object([
+					["Node Type", "Sort"],
+					[
+						"Plans",
+						json.list([
+							json.object([
+								["Node Type", "Bitmap Heap Scan"],
+								[
+									"Plans",
+									json.list([
+										json.object([
+											["Node Type", "Bitmap Index Scan"],
+											["Index Name", "Item_standard"]
+										])
+									])
+								]
+							])
+						])
+					]
+				])
+			})
 		])
 	}),
 	roles: Object.freeze({ author })

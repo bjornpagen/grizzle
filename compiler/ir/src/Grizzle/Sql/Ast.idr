@@ -504,10 +504,6 @@ mutual
   public export
   data LockWait = Wait | NoWait
 
-  ||| What EXPLAIN adds: plain, or with PLAN_ADVICE (the verifier under mode On).
-  public export
-  data ExplainAdvice = ExplainPlain | ExplainWithAdvice
-
   ||| A top statement.
   public export
   data SqlStmt : Type where
@@ -523,8 +519,10 @@ mutual
     ||| COPY qualified (columns) FROM STDIN (FORMAT binary): binary only, never ON_ERROR.
     StmtCopyFromStdin : (table : QualIdent) -> (cols : List1 SqlIdent) -> SqlStmt
     StmtPrepare : (name : SqlIdent) -> (paramTypes : List SqlType) -> (body : SqlBody) -> SqlStmt
-    ||| EXPLAIN (COSTS OFF, FORMAT JSON[, PLAN_ADVICE]) EXECUTE name(literals)
-    StmtExplainExecute : ExplainAdvice -> (name : SqlIdent) -> (args : List SqlLit) -> SqlStmt
+    ||| EXPLAIN (COSTS OFF, FORMAT JSON) EXECUTE name(literals): the plan, and pg_plan_advice's feedback on the advice
+    ||| supplied, which it reports for an EXECUTE under `pg_plan_advice.always_store_advice_details` (PLAN_ADVICE would
+    ||| add only the advice the plan generates).
+    StmtExplainExecute : (name : SqlIdent) -> (args : List SqlLit) -> SqlStmt
     StmtDeallocate : (name : SqlIdent) -> SqlStmt
     ||| LOCK TABLE q, ... IN mode MODE [NOWAIT]: a migration's upfront locks.
     StmtLockTable : List1 QualIdent -> TableLockMode -> LockWait -> SqlStmt
@@ -743,7 +741,7 @@ wStmt (StmtDelete q) = wDelete q
 wStmt (StmtCopyFromStdin _ cols) = MkWidths 0 0 (listLength1 cols)
 wStmt (StmtPrepare _ ts b) = join (MkWidths (length ts) 0 0) (wBody b)
 -- EXECUTE's arguments are the prepared statement's parameters, bounded by Bind's limit, not FUNC_MAX_ARGS
-wStmt (StmtExplainExecute _ _ as) = MkWidths (length as) 0 0
+wStmt (StmtExplainExecute _ as) = MkWidths (length as) 0 0
 wStmt (StmtBegin _ _) = none
 wStmt StmtCommit = none
 wStmt StmtRollback = none
@@ -756,7 +754,7 @@ wStmt (StmtLockTable ts _ _) = none
 export
 paramCount : SqlStmt -> Nat
 paramCount (StmtPrepare _ _ _) = 0
-paramCount (StmtExplainExecute _ _ _) = 0
+paramCount (StmtExplainExecute _ _) = 0
 paramCount s = params (wStmt s)
 
 ||| Decide WithinLimits, in one walk over the statement.

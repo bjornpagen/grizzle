@@ -12,12 +12,15 @@ import type { regex } from "arkregex"
 import { Array as Arr, Data, Option, String as Str } from "effect"
 import type {
 	BidirectionalFrom,
+	Binding,
+	CaseAdvice,
 	Cells,
 	Encoded,
 	InputFault,
 	Param,
 	PlanAdviceMode,
-	PlanVerdict
+	PlanVerdict,
+	VerifyCase
 } from "#run/program.ts"
 import * as wire from "#run/wire.ts"
 
@@ -605,27 +608,124 @@ const departure = (expected: Json, actual: Json, where: string): Option.Option<s
 }
 
 /**
- * A statement's plan compared with the plan the compiler chose (`expected`, the plan document EXPLAIN (FORMAT JSON)
- * names it, holding only what the compiler decided: node types, relations, indexes, join order): every member of
- * `expected` must stand in the actual plan. Under mode Off the verdict is Agrees or Differs (the first departure);
- * under On, Matched or NotMatched.
+ * The one read a verifier's lease answers after the login's prologue ran with a case's role and advice, before it plans:
+ * the role it plans as, `plan_cache_mode`, and the advice set, the settings a program call's plan is made under (a case's
+ * `bound` decides the row).
  */
-export const verdictOf =
-	(expected: Json) =>
-	(mode: PlanAdviceMode, explain: string): PlanVerdict => {
+export const bindingRead =
+	"SELECT current_user::text, current_setting('plan_cache_mode'), current_setting('pg_plan_advice.advice')"
+
+/** The prologue's advice text of a case's advice: its text, or the empty text that supplies none. */
+export const adviceText = (advice: CaseAdvice): string =>
+	advice.tag === "Advised" ? advice.text : ""
+
+/**
+ * pg_plan_advice's feedback in an EXPLAIN document, one line `ITEM /* flags *\/` per supplied item
+ * (pgpa_trove_append_flags): each item and whether it was applied as written, its flags
+ * exactly "matched" (PostgreSQL 19.0 contrib/pg_plan_advice pgpa_trove_append_flags: "partially matched", "not
+ * matched", and any "inapplicable", "conflicting" or "failed" beside "matched", are not); none when the document
+ * reports no supplied advice.
+ */
+const feedbackOf = (
+	first: Json
+): ReadonlyArray<{ readonly item: string; readonly applied: boolean }> => {
+	const supplied = isObject(first) ? first.members.get("Supplied Plan Advice") : undefined
+	if (supplied === undefined) {
+		return []
+	}
+	if (typeof supplied !== "string") {
+		throw wire.unreadable("Supplied Plan Advice is a text")
+	}
+	return Arr.map(
+		Arr.filter(Str.split(supplied, "\n"), (line) => line !== ""),
+		(line) => {
+			const flags = Option.flatMap(Str.lastIndexOf(" /* ")(line), (open) =>
+				Str.endsWith(" */")(line) ? Option.some(Str.slice(open + 4, -3)(line)) : Option.none()
+			)
+			return Option.match(flags, {
+				onNone: () => {
+					throw wire.unreadable(`a Supplied Plan Advice line reads ITEM /* flags */, not ${line}`)
+				},
+				onSome: (f) => ({ item: line, applied: f === "matched" })
+			})
+		}
+	)
+}
+
+/**
+ * A verifier case, bound once (program.ts VerifyCase): its statement, role, advice, PREPARE and EXPLAIN texts, and the
+ * plan the compiler chose (`expected`, the plan document EXPLAIN (FORMAT JSON) names it, holding only what the compiler
+ * decided: node types, relations, indexes, join order), every member of which must stand in the actual plan.
+ */
+export const verifyCase = (spec: {
+	readonly statement: string
+	readonly role: string
+	readonly advice: CaseAdvice
+	readonly prepare: string
+	readonly explain: string
+	readonly expected: Json
+}): VerifyCase => {
+	const bound = (row: Cells): Binding => {
+		const [role, planCache, advice] = [row[0] ?? "", row[1] ?? "", row[2] ?? ""]
+		const differs = Arr.filter(
+			[
+				role === spec.role ? "" : `role ${role}, not ${spec.role}`,
+				planCache === "force_generic_plan"
+					? ""
+					: `plan_cache_mode ${planCache}, not force_generic_plan`,
+				advice === adviceText(spec.advice)
+					? ""
+					: `pg_plan_advice.advice [${advice}], not [${adviceText(spec.advice)}]`
+			],
+			(d) => d !== ""
+		)
+		return Arr.isReadonlyArrayNonEmpty(differs)
+			? { tag: "SettingsDiffer", detail: Arr.join(differs, "; ") }
+			: { tag: "Bound" }
+	}
+	const verdictOf = (mode: PlanAdviceMode, explain: string): PlanVerdict => {
 		const read = readJson(explain)
-		const plan: Json =
+		const first: Json =
 			read.tag === "Read" && isArray(read.value)
-				? Arr.head(read.value.items).pipe(
-						Option.flatMap((first) =>
-							isObject(first) ? Option.fromUndefinedOr(first.members.get("Plan")) : Option.none()
-						),
-						Option.getOrElse((): Json => false)
-					)
+				? Arr.head(read.value.items).pipe(Option.getOrElse((): Json => false))
 				: false
-		return Option.match(departure(expected, plan, "Plan"), {
-			onNone: (): PlanVerdict => (mode === "Off" ? { tag: "Agrees" } : { tag: "Matched" }),
-			onSome: (detail): PlanVerdict =>
-				mode === "Off" ? { tag: "Differs", detail } : { tag: "NotMatched", items: [detail] }
+		const plan: Json = isObject(first)
+			? Option.fromUndefinedOr(first.members.get("Plan")).pipe(Option.getOrElse((): Json => false))
+			: false
+		const departs = departure(spec.expected, plan, "Plan")
+		if (mode === "Off") {
+			return Option.match(departs, {
+				onNone: (): PlanVerdict => ({ tag: "Agrees" }),
+				onSome: (detail): PlanVerdict => ({ tag: "Differs", detail })
+			})
+		}
+		if (spec.advice.tag === "Unadvised") {
+			return { tag: "AdviceUnsupplied", reason: "Unadvised" }
+		}
+		const feedback = feedbackOf(first)
+		const refused = Arr.map(
+			Arr.filter(feedback, (f) => !f.applied),
+			(f) => f.item
+		)
+		if (Arr.isReadonlyArrayNonEmpty(refused)) {
+			return { tag: "AdviceInapplicable", items: refused }
+		}
+		const applied = Arr.map(feedback, (f) => f.item)
+		if (!Arr.isReadonlyArrayNonEmpty(applied)) {
+			return { tag: "AdviceUnsupplied", reason: "Unreported" }
+		}
+		return Option.match(departs, {
+			onNone: (): PlanVerdict => ({ tag: "Matched", applied }),
+			onSome: (detail): PlanVerdict => ({ tag: "NotMatched", detail })
 		})
 	}
+	return {
+		statement: spec.statement,
+		role: spec.role,
+		advice: spec.advice,
+		prepare: spec.prepare,
+		explain: spec.explain,
+		bound,
+		verdictOf
+	}
+}

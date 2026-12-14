@@ -85,11 +85,10 @@
 		"verifier": {
 			"cases": [
 				{
-					"explain": {
-						"Off": "EXPLAIN (COSTS OFF, FORMAT JSON) EXECUTE v_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa(E'S.1')",
-						"On": "EXPLAIN (COSTS OFF, FORMAT JSON, PLAN_ADVICE) EXECUTE v_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa(E'S.1')"
-					},
+					"advice": { "tag": "Advised", "text": "NO_GATHER(g_0)" },
+					"explain": "EXPLAIN (COSTS OFF, FORMAT JSON) EXECUTE v_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa(E'S.1')",
 					"prepare": "PREPARE v_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa(\"qti\".\"StandardId\") AS SELECT g_0.\"title\" FROM \"qti\".\"Item\" AS g_0 WHERE g_0.\"standard\" = $1::\"qti\".\"StandardId\" ORDER BY g_0.\"id\"",
+					"role": "r_qti_author",
 					"statement": "s_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa"
 				}
 			],

@@ -214,16 +214,49 @@ programStmts (WatchProgram _ s l) = [s, refresh l]
 ------------------------------------------------------------------------------------------------------------------------
 -- The login
 
-||| One statement the elected verifier plans: PREPARE under its `v_` name with its parameter types, then EXPLAIN
-||| EXECUTE with typed literals (planning only), one text per plan-advice mode (PLAN_ADVICE is an EXPLAIN option only
-||| with pg_plan_advice loaded); the runtime runs the server's mode's.
+||| A grizzle role a login may enter: its name and the PostgreSQL read role its calls run as (`r_<role>`).
 public export
-record VerifyCase where
-  constructor MkVerifyCase
-  statement : SqlIdent
-  prepare : String
-  explainOff : String
-  explainOn : String
+record RoleBinding where
+  constructor MkRoleBinding
+  role : UserName
+  dbRole : SqlIdent
+
+||| The advice a statement's prologue sets (`$4`), as the verifier sets it: a statement that plans a choice
+||| carries its whole pg_plan_advice text, one that plans none carries none.
+public export
+data CaseAdvice = Advised String | Unadvised
+
+||| One prepared statement as the elected verifier plans it, bound once, from the statement itself, so the plan it decides
+||| is the plan its calls run: the statement's name (the content address of its text, advice, parameters and columns:
+||| its fingerprint), the read role its calls run as, the advice its prologue sets, its PREPARE under the `v_` name of
+||| that same text and parameter types, and the EXPLAIN of its EXECUTE with typed literals (planning only). The
+||| runtime plans it inside the login's own prologue run with that role and advice, under the login's
+||| `plan_cache_mode = force_generic_plan`, and reads pg_plan_advice's own feedback beside the plan. Opaque: made only
+||| by `verifyCase`.
+export
+data VerifyCase : Type where
+  MkVerifyCase : (statement : SqlIdent) -> (role : SqlIdent) -> CaseAdvice -> (prepare : String) -> (explain : String)
+              -> VerifyCase
+
+export
+caseStatement : VerifyCase -> SqlIdent
+caseStatement (MkVerifyCase s _ _ _ _) = s
+
+export
+caseRole : VerifyCase -> SqlIdent
+caseRole (MkVerifyCase _ r _ _ _) = r
+
+export
+caseAdvice : VerifyCase -> CaseAdvice
+caseAdvice (MkVerifyCase _ _ a _ _) = a
+
+export
+casePrepare : VerifyCase -> String
+casePrepare (MkVerifyCase _ _ _ p _) = p
+
+export
+caseExplain : VerifyCase -> String
+caseExplain (MkVerifyCase _ _ _ _ e) = e
 
 ||| The answer of `verifyCase`: the case, or the statement's parameter count and the number of literals given.
 public export
@@ -231,29 +264,26 @@ data VerifyCaseCheck : Type where
   CaseOk : VerifyCase -> VerifyCaseCheck
   ArgumentsDiffer : (expected : Nat) -> (given : Nat) -> VerifyCaseCheck
 
-||| The verifier's case for a statement, given one literal per parameter (of the parameter's type, accepted by its
-||| input function; the plan is generic, so the values are never used).
+-- A statement's printed advice as its case binds it: the empty text is no advice.
+caseAdviceOf : String -> CaseAdvice
+caseAdviceOf "" = Unadvised
+caseAdviceOf t = Advised t
+
+||| The verifier's case for a statement as `r`'s calls run it, given one literal per parameter (of the parameter's
+||| type, accepted by its input function; the plan is generic, so the values are never used).
 export
-verifyCase : Stmt -> List SqlLit -> VerifyCaseCheck
-verifyCase s args =
+verifyCase : Stmt -> RoleBinding -> List SqlLit -> VerifyCaseCheck
+verifyCase s r args =
   if length args /= length (stmtParams s) then ArgumentsDiffer (length (stmtParams s)) (length args)
   else
     let v = verifyName s in
-    CaseOk (MkVerifyCase (stmtName s)
+    CaseOk (MkVerifyCase (stmtName s) (dbRole r) (caseAdviceOf (printAdvice (stmtAdvice s)))
       ("PREPARE " ++ printIdent v ++ paramList (stmtParams s) ++ " AS " ++ stmtText s)
-      (printSql (StmtExplainExecute ExplainPlain v args))
-      (printSql (StmtExplainExecute ExplainWithAdvice v args)))
+      (printSql (StmtExplainExecute v args)))
   where
     paramList : List SqlType -> String
     paramList [] = ""
     paramList ts = "(" ++ joinBy ", " (map printType ts) ++ ")"
-
-||| A grizzle role a login may enter: its name and the PostgreSQL read role its calls run as (`r_<role>`).
-public export
-record RoleBinding where
-  constructor MkRoleBinding
-  role : UserName
-  dbRole : SqlIdent
 
 ||| A domain constraint an input can break, and the domain it belongs to.
 public export

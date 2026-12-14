@@ -132,7 +132,7 @@ interface Login {
   cacheProbe: { read: Statement; bump: Statement }   // (may change: lane NEXT-EDGE)
   lease: { statement: Statement; ttlMillis: number }
   live: { slot: string; publication: string }        // the installation's replication slot and publication
-  verifier: { lockKey: string; record: Statement; cases: { statement: string; prepare: string; explain: string }[] }
+  verifier: { lockKey: string; record: Statement; cases: VerifyCase[] }   // each made by R.kit.verifyCase, below
   roles: Record<string, { name: string; dbRole: string }>   // + each role's claims decoder and JSON printer
 }
 ```
@@ -154,8 +154,7 @@ interface Login {
 - `cacheProbe` *(may change)*: `read` answers one cacheable row of a counter, `bump` changes it.
 - `lease.statement` is `lease_binding($1 deployment id, $2 fingerprint)`; `ttlMillis` is the lease's lifetime.
 - `verifier.lockKey` is a decimal `int8` text (the installation's verifier lock key). `verifier.record` is
-  `record_plan_verdict($1 mode, $2 statement name, $3 verdict tag, $4 notes text[])`. Each case's `prepare` uses a
-  `v_` name, never an `s_` one.
+  `record_plan_verdict($1 mode, $2 statement name, $3 verdict tag, $4 notes text[])`.
 
 ## Codecs
 
@@ -175,6 +174,8 @@ violating.decode(cells: Cells): string                        // Read violating:
 keyOf(row: Row): string                                     // a live row's key
 role.claims(payload: JsonObject): Encoded<C>                // a verified Clerk token's payload to typed claims
 role.json(claims: C): string                                // the claims' canonical JSON, for the prologue
+R.kit.verifyCase({ statement, role, advice, prepare, explain, expected }): VerifyCase // one case, bound once
+verifier.cases[i].bound(row: Cells): Binding               // the lease's settings row against the case's
 verifier.cases[i].verdictOf(mode, explain: string): PlanVerdict // from EXPLAIN (FORMAT JSON)'s text
 ```
 
@@ -286,10 +287,22 @@ answer twice means the binding caches, and the isolate is refused (`Unavailable`
 ### Verifier, lease and fence
 
 - **Verifier.** One instance per installation, elected by `pg_try_advisory_xact_lock(lockKey)` in its own
-  transaction, runs each case (`PREPARE`, then `EXPLAIN (COSTS OFF, FORMAT JSON[, PLAN_ADVICE])` of `EXECUTE` with
-  typed dummy arguments), reads the verdict of each plan with the case's `verdictOf`, and stores each verdict with `record`. Others
-  skip. Verdicts never refuse a call. It runs in the background (`waitUntil` on Vercel and Workers) on a connection
-  destroyed after, so its prepared names never reach the pool.
+  transaction, plans each case as its program's call is planned, inside a savepoint rolled back after it: the login's
+  `prologue` with the case's `role` (the read role the statement's calls run as), the login's `slaMillis`, the claims
+  `{}` (a generic plan reads no claim's value), the case's `advice` (the statement's own: `Advised` with its text, or
+  `Unadvised`) and the contract; then `SET LOCAL pg_plan_advice.always_store_advice_details = on`, so pg_plan_advice
+  reports its feedback for an EXECUTE; then one read of `current_user`, `plan_cache_mode` and
+  `pg_plan_advice.advice`, which the case's `bound` decides (any difference is the verdict `SettingsDiffer`); then
+  `PREPARE` and `EXPLAIN (COSTS OFF, FORMAT JSON)` of `EXECUTE` with typed dummy arguments, decided by the case's
+  `verdictOf`. A case's `statement` is its prepared statement's name, the content address of its text, advice,
+  parameters and columns; its `prepare` is that text under a `v_` name, never an `s_` one. Under mode Off the plan
+  alone decides (`Agrees`, `Differs`). Under On the advice is decided by pg_plan_advice's own "Supplied Plan Advice"
+  feedback, never by the plan: `Matched` (advice supplied, every item reported exactly `matched`, and the plan agrees;
+  it carries the items), `NotMatched` (applied, the plan departs), `AdviceUnsupplied` (`Unadvised`, or `Unreported`: no
+  item reached the planner), `AdviceInapplicable` (the items not applied as written, with their feedback). A case
+  whose role may not read what it reads is `PermissionDenied` (42501). Each verdict is stored with `record`, its tag
+  and notes; others skip. Verdicts never refuse a call. It runs in the background (`waitUntil` on Vercel and Workers)
+  on a connection destroyed after, so its prepared names and settings never reach the pool.
 - **Lease.** The runtime renews the binding's lease when a quarter of `ttlMillis` passed since its last renewal, in
   the background; a lease is seeded at deploy, so a renewal never gates a call.
 - **Fence.** On GZ001 / `grizzle_fence`, or a catalog-drift SQLSTATE (0A000, 26000, 42P05, 42883, 42P01, 42703,

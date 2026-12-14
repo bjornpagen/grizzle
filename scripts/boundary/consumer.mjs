@@ -172,10 +172,35 @@ check("each role decodes its own claims from the principal payload's token", () 
 	refused(m.web.roles.reader.claims(payload({}, object({ sub: "u" }))), ["token", "sub"])
 })
 
-check("a verifier case decides an EXPLAIN document", () => {
-	const v = m.web.verifier.cases[0].verdictOf
-	assert.deepEqual(v("Off", '[{"Plan":{"Node Type":"Index Scan"}}]'), { tag: "Agrees" })
-	assert.equal(v("Off", '[{"Plan":{"Node Type":"Seq Scan"}}]').tag, "Differs")
+check("a verifier case decides an EXPLAIN document by its plan and its advice's feedback", () => {
+	const c = m.web.verifier.cases[0]
+	const v = c.verdictOf
+	const doc = (node, supplied) =>
+		JSON.stringify([
+			{
+				Plan: { "Node Type": node },
+				...(supplied === "" ? {} : { "Supplied Plan Advice": supplied })
+			}
+		])
+	assert.deepEqual(c.advice, { tag: "Advised", text: "NO_GATHER(g_0)" })
+	assert.deepEqual(v("Off", doc("Index Scan", "")), { tag: "Agrees" })
+	assert.equal(v("Off", doc("Seq Scan", "")).tag, "Differs")
+	assert.deepEqual(v("On", doc("Index Scan", "")), {
+		tag: "AdviceUnsupplied",
+		reason: "Unreported"
+	})
+	assert.deepEqual(v("On", doc("Index Scan", "NO_GATHER(g_0) /* matched */\n")), {
+		tag: "Matched",
+		applied: ["NO_GATHER(g_0) /* matched */"]
+	})
+	assert.equal(
+		v("On", doc("Index Scan", "NO_GATHER(g_0) /* matched, inapplicable, failed */\n")).tag,
+		"AdviceInapplicable"
+	)
+	assert.deepEqual(c.bound(["r_qti_author", "force_generic_plan", "NO_GATHER(g_0)"]), {
+		tag: "Bound"
+	})
+	assert.equal(c.bound(["l_qti_web", "force_generic_plan", ""]).tag, "SettingsDiffer")
 })
 
 let failed = 0

@@ -110,8 +110,9 @@ data RMember : Nat -> Type where
   KitKeyPart      : ReadTag -> RMember 1
   ||| `R.kit.nextPosition(position)`: a positioned page's cursor.
   KitNextPosition : RMember 1
-  ||| `R.kit.verdictOf(expected)`: a verifier case's judgement of an EXPLAIN document.
-  KitVerdictOf    : RMember 1
+  ||| `R.kit.verifyCase({ statement, role, advice, prepare, explain, expected })`: a verifier case, bound once, whose
+  ||| verdict decides an EXPLAIN document and pg_plan_advice's feedback against its own advice and expected plan.
+  KitVerifyCase   : RMember 1
   ||| `R.wire.<tag>(cell)`: a cell's text as its value.
   WireRead        : ReadTag -> RMember 1
   ||| `R.wire.array(cell)`: an array's elements' texts.
@@ -160,7 +161,7 @@ memberRef KitCursor       = (Runtime, ["kit", "cursor"])
 memberRef KitKeyText      = (Runtime, ["kit", "keyText"])
 memberRef (KitKeyPart t)  = (Runtime, ["kit", "keyPart", readName t])
 memberRef KitNextPosition = (Runtime, ["kit", "nextPosition"])
-memberRef KitVerdictOf    = (Runtime, ["kit", "verdictOf"])
+memberRef KitVerifyCase   = (Runtime, ["kit", "verifyCase"])
 memberRef (WireRead t)    = (Runtime, ["wire", readName t])
 memberRef WireArray       = (Runtime, ["wire", "array"])
 memberRef JsonDecode      = (Runtime, ["json", "decode"])
@@ -397,7 +398,7 @@ export
 allMembers : List SurfaceEntry
 allMembers =
   [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitSum, member KitComposite, member KitEncode
-  , member KitCopy, member KitCursor, member KitKeyText, member KitNextPosition, member KitVerdictOf, member WireArray
+  , member KitCopy, member KitCursor, member KitKeyText, member KitNextPosition, member KitVerifyCase, member WireArray
   , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCanonical, member JsonPage
   , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, value DetailKeys ]
   ++ map (member . KitKeyPart) allRead ++ map (member . WireRead) allRead ++ map (member . JsonOf) allRead

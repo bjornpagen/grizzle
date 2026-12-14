@@ -306,7 +306,7 @@ itemsLive =
         noAdvice [TyArray (domainType "ItemId")] [MkColumn "id" (domainType "ItemId"), MkColumn "title" text]))
 
 webCase : List VerifyCase
-webCase = case verifyCase titles [LitText "S.1" Refl] of
+webCase = case verifyCase titles (MkRoleBinding (user "author") (spell (ReadRole qti (user "author")))) [LitText "S.1" Refl] of
   CaseOk vc => [vc]
   ArgumentsDiffer _ _ => []
 

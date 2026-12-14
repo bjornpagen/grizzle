@@ -20,6 +20,7 @@ import Grizzle.Emit.Runtime
 import Grizzle.Refusal
 import Data.Vect
 import Grizzle.Emit.Contract
+import Grizzle.Program
 import Grizzle.Json
 import Grizzle.Base.Collections
 import Grizzle.Encoding.Sha256
@@ -825,15 +826,13 @@ record RoleSpec where
   dbRole : String
   claims : TotalMap String Claim
 
-||| One plan the elected verifier checks: its statement's name, its PREPARE and EXPLAIN texts, and the plan it is
-||| decided against (the chosen plan's nodes as EXPLAIN names them, data `R.kit.verdictOf` reads).
+||| One plan the elected verifier checks, as Program's VerifyCase binds it (its statement's name, the read role its
+||| calls run as, the advice their prologue sets, its PREPARE and EXPLAIN texts) and the plan it is decided against (the
+||| chosen plan's nodes as EXPLAIN names them, data `R.kit.verifyCase` reads).
 public export
 record VerifySpec where
   constructor MkVerifySpec
-  verifyStatement : String
-  verifyPrepare : String
-  verifyExplainOff : String
-  verifyExplainOn : String
+  verifyCase : VerifyCase
   expected : Json
 
 ||| A login's data members, each Emit.Contract's JSON (`loginJson`), printed in this order, the contract's: every

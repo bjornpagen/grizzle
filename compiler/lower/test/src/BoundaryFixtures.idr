@@ -28,6 +28,10 @@ import Grizzle.Emit.Runtime
 import Grizzle.Emit.Codecs
 import Grizzle.Emit.Js
 import Grizzle.Emit.Dts
+import Grizzle.Sql.Advice
+import Grizzle.Sql.Ast
+import Grizzle.Name
+import Grizzle.Program
 
 %default total
 
@@ -165,6 +169,19 @@ programs = [nested, itemsAt, tagItem, measure, itemsLive, loadItems]
 simple : String -> Json
 simple n = statement n ("SELECT " ++ n) [] []
 
+-- The verifier's one case: `SELECT 1` advised NO_GATHER(g_0), as the author's calls run it.
+verifySpecs : Json -> List VerifySpec
+verifySpecs expected =
+  let g = spell (Alias 0)
+      q = MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
+            [] NoWhere [] NoHaving)) [] NoLimit NoOffset NoRowLock
+      s = mkStmt q (MkAdvice [NoGatherItem (MkAdviceTarget g Outermost)]) [] [MkColumn "?column?" (TyBuiltin TInt4)] in
+  case (userName "qti", userName "author") of
+    (IsUserName qti, IsUserName author) => case verifyCase s (MkRoleBinding author (spell (ReadRole qti author))) [] of
+      CaseOk c => [MkVerifySpec c expected]
+      ArgumentsDiffer _ _ => []
+    _ => []
+
 web : LoginSpec
 web =
   MkLoginSpec "web" "web"
@@ -176,8 +193,7 @@ web =
        (JObject [("statement", simple "s_lease"), ("ttlMillis", JInt 30000)])
        (JObject [("slot", JString "grizzle_qti"), ("publication", JString "grizzle_qti")]))
     "42" (simple "s_record")
-    [MkVerifySpec "s_nested" "PREPARE v_nested AS SELECT 1" "EXPLAIN (FORMAT JSON) EXECUTE v_nested"
-       "EXPLAIN (FORMAT JSON, PLAN_ADVICE) EXECUTE v_nested" (JObject [("Node Type", JString "Index Scan")])]
+    (verifySpecs (JObject [("Node Type", JString "Index Scan")]))
     (insertMap "author"
        (MkRoleSpec "r_author"
           (insertMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc)))

@@ -276,22 +276,60 @@ export interface Fence {
 	readonly diagnose: Statement
 }
 
-/** A verdict on one statement's plan, facts by generated code from `EXPLAIN (FORMAT JSON)`'s document. */
+/**
+ * The advice a prepared statement's prologue sets (`$4`), as its verifier case binds it: `Advised` with its whole
+ * pg_plan_advice text for a statement that plans a choice, `Unadvised` for one that plans none.
+ */
+export type CaseAdvice =
+	| { readonly tag: "Advised"; readonly text: string }
+	| { readonly tag: "Unadvised" }
+
+/**
+ * A verdict on one statement's plan as its calls run it (VerifyCase). The plan's shape is decided against the plan the
+ * compiler chose; the advice by pg_plan_advice's own feedback on each item it was supplied (EXPLAIN's "Supplied Plan
+ * Advice"), never by the shape. Under mode Off nothing applies advice, so the shape alone decides: Agrees or Differs.
+ * Under On a case's verdict is one of:
+ * - `Matched`: advice supplied, every item reported "matched" and nothing else (not inapplicable, conflicting or
+ *   failed), and the plan agrees; `applied` holds the items, at least one: Matched exists only for advice applied.
+ * - `NotMatched`: the advice applied, but the plan departs from the compiler's (`detail`, the first departure).
+ * - `AdviceUnsupplied`: no advice reached the planner: the statement carries none (`Unadvised`), or pg_plan_advice reported
+ *   none supplied (`Unreported`).
+ * - `AdviceInapplicable`: some item was not applied as written; `items` are those items with their feedback.
+ * And in either mode, before any plan is read: `SettingsDiffer`, the lease did not plan as the program call (its role,
+ * `plan_cache_mode` or advice, `detail` naming which), and `PermissionDenied`, the case's role may not read what the
+ * statement reads (42501, the server's message).
+ */
 export type PlanVerdict =
 	| { readonly tag: "Agrees" }
 	| { readonly tag: "Differs"; readonly detail: string }
-	| { readonly tag: "Matched" }
-	| { readonly tag: "NotMatched"; readonly items: ReadonlyArray<string> }
+	| { readonly tag: "Matched"; readonly applied: readonly [string, ...Array<string>] }
+	| { readonly tag: "NotMatched"; readonly detail: string }
+	| { readonly tag: "AdviceUnsupplied"; readonly reason: "Unadvised" | "Unreported" }
+	| { readonly tag: "AdviceInapplicable"; readonly items: readonly [string, ...Array<string>] }
+	| { readonly tag: "SettingsDiffer"; readonly detail: string }
+	| { readonly tag: "PermissionDenied"; readonly detail: string }
+
+/** Whether a lease plans as a case's program call: its binding read (kit.ts bindingRead) answered as the case binds it. */
+export type Binding =
+	| { readonly tag: "Bound" }
+	| { readonly tag: "SettingsDiffer"; readonly detail: string }
 
 /**
- * One statement the elected verifier plans: PREPARE (under a `v_` name), then EXPLAIN EXECUTE with typed dummies; the
- * generated `verdictOf` reads `EXPLAIN (FORMAT JSON)`'s document as the text the server sent.
+ * One prepared statement as the elected verifier plans it, bound once (kit.ts verifyCase, from the generated module's
+ * `R.kit.verifyCase({ statement, role, advice, prepare, explain, expected })`): the statement's name, the content
+ * address of its text, advice, parameters and columns (its fingerprint); the read role its calls run as; the advice
+ * their prologue sets; its PREPARE under a `v_` name of the same text and parameter types; and the EXPLAIN of its
+ * EXECUTE with typed dummies. The runtime plans it inside the login's own prologue run with `role` and `advice`, reads
+ * the lease's settings with `bound`, and decides EXPLAIN (FORMAT JSON)'s document, the text the server sent, with
+ * `verdictOf`, against this case's own advice and expected plan.
  */
 export interface VerifyCase {
 	readonly statement: string
+	readonly role: string
+	readonly advice: CaseAdvice
 	readonly prepare: string
-	/** The EXPLAIN text per mode: `PLAN_ADVICE` is an EXPLAIN option only with pg_plan_advice loaded. */
-	readonly explain: { readonly [M in PlanAdviceMode]: string }
+	readonly explain: string
+	readonly bound: (row: Cells) => Binding
 	readonly verdictOf: (mode: PlanAdviceMode, plan: string) => PlanVerdict
 }
 

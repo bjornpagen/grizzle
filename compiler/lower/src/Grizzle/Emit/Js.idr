@@ -17,6 +17,8 @@ import Grizzle.Refusal
 import Grizzle.Json
 import Grizzle.Emit.TsAst
 import Grizzle.Emit.Contract
+import Grizzle.Program
+import Grizzle.Name
 import Grizzle.Emit.Codecs
 import Grizzle.Emit.Runtime
 import Data.Vect
@@ -151,13 +153,20 @@ roleValue (name, r) =
   , EObject [ ("name", str name), ("dbRole", str (dbRole r))
             , ("claims", claimsDecoder (claims r)), ("json", claimsJson (claims r)) ] )
 
-||| One verifier case: `{ statement, prepare, explain, verdictOf }`, its verdict the runtime's judgement of an EXPLAIN
-||| document against the plan the compiler chose (`R.kit.verdictOf(expected)`).
+-- A case's advice as the runtime's CaseAdvice: `{ tag: "Advised", text }` or `{ tag: "Unadvised" }`.
+adviceValue : CaseAdvice -> TsExpr
+adviceValue (Advised t) = EObject [("tag", str "Advised"), ("text", str t)]
+adviceValue Unadvised = EObject [("tag", str "Unadvised")]
+
+||| One verifier case: `R.kit.verifyCase({ statement, role, advice, prepare, explain, expected })`, the runtime's one
+||| binding of the case and the plan the compiler chose, its verdict decided against that case's own advice.
 verifyCaseValue : VerifySpec -> TsExpr
 verifyCaseValue v =
-  EObject [ ("statement", str (verifyStatement v)), ("prepare", str (verifyPrepare v))
-          , ("explain", EObject [("Off", str (verifyExplainOff v)), ("On", str (verifyExplainOn v))])
-          , ("verdictOf", ERun KitVerdictOf [jsonValue (expected v)]) ]
+  let c = verifyCase v in
+  ERun KitVerifyCase
+    [ EObject [ ("statement", str (identText (caseStatement c))), ("role", str (identText (caseRole c)))
+              , ("advice", adviceValue (caseAdvice c)), ("prepare", str (casePrepare c))
+              , ("explain", str (caseExplain c)), ("expected", jsonValue (expected v)) ] ]
 
 ||| A login's value: its name, its data members (Emit.Contract's JSON, in the contract's order), the verifier with its
 ||| cases, and its roles by name. Every member is the record's, each once, and every claim flat, by type.

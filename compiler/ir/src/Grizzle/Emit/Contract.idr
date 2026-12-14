@@ -180,11 +180,17 @@ programJson (LoadProgram m sts cs rs) =
     [("stagingTables", JArray (map stagingTableJson (forget sts))), ("calls", callsJson cs), ("refusals", JArray (map refusalJson rs))])
 programJson (WatchProgram m s l) = JObject (header "Watch" m ++ [("snapshot", prepared s), ("live", liveJson l)])
 
+||| A case's advice as the runtime's `CaseAdvice` reads it.
+export
+caseAdviceJson : CaseAdvice -> Json
+caseAdviceJson (Advised t) = JObject [("tag", jstr "Advised"), ("text", jstr t)]
+caseAdviceJson Unadvised = JObject [("tag", jstr "Unadvised")]
+
 caseJson : VerifyCase -> Json
 caseJson c =
   JObject
-    [ ("statement", jstr (identText (statement c))), ("prepare", jstr (prepare c))
-    , ("explain", JObject [("Off", jstr (explainOff c)), ("On", jstr (explainOn c))]) ]
+    [ ("statement", jstr (identText (caseStatement c))), ("role", jstr (identText (caseRole c)))
+    , ("advice", caseAdviceJson (caseAdvice c)), ("prepare", jstr (casePrepare c)), ("explain", jstr (caseExplain c)) ]
 
 ||| The fence's SQLSTATE and constraint, which the prologue's fence raises.
 export

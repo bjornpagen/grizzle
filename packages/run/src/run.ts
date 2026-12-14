@@ -30,6 +30,7 @@ import {
 	type ViolatingRows,
 	type WriteError
 } from "#run/errors.ts"
+import { adviceText, bindingRead } from "#run/kit.ts"
 import { type LeaderFailed, LiveDb } from "#run/live/leader.ts"
 import { type Answer, type Failure, failureOf, type StatementFailed } from "#run/pg.ts"
 import type {
@@ -43,6 +44,7 @@ import type {
 	PageFormTag,
 	PageRequest,
 	PlanVerdict,
+	VerifyCase,
 	PageOf,
 	Param,
 	Principal,
@@ -377,20 +379,90 @@ const handshake = (session: Session): Effect.Effect<ServerFacts, Unavailable, De
 /** One awaited message, as an Effect that never fails (its failure is a defect of the background work it serves). */
 const sent = (message: () => Promise<Answer>): Effect.Effect<Answer> => Effect.promise(message)
 
-/** A verdict's notes: what differs, or which advice items did not match; none for an agreeing or matched plan. */
+/** A verdict's notes: what differs, which advice items did not apply, or why the case was not planned as its program call. */
 const notesOf = (verdict: PlanVerdict): ReadonlyArray<string> => {
 	switch (verdict.tag) {
 		case "Agrees":
-		case "Matched":
 			return []
-		case "Differs":
-			return [verdict.detail]
-		case "NotMatched":
+		case "Matched":
+			return verdict.applied
+		case "AdviceUnsupplied":
+			return [verdict.reason]
+		case "AdviceInapplicable":
 			return verdict.items
+		case "Differs":
+		case "NotMatched":
+		case "SettingsDiffer":
+		case "PermissionDenied":
+			return [verdict.detail]
 	}
 }
 
-/** The elected verifier: one instance per installation plans every case and stores the mode with the verdicts. */
+/**
+ * The claims a verifier case's prologue sets: a generic plan reads no claim's value (a policy reads the claims only
+ * when the plan runs), so the plan is the program call's for any claims, and the case sets the empty object.
+ */
+const verifierClaims = "{}"
+
+/**
+ * Makes pg_plan_advice report its feedback on the advice an EXECUTE's plan was made under (PostgreSQL 19.0
+ * contrib/pg_plan_advice: a prepared statement's planning keeps it only so); it changes no plan.
+ */
+const storeAdviceDetails = "SET LOCAL pg_plan_advice.always_store_advice_details = on"
+
+/** One message of a case, its rejection read as the Failure it is. */
+const tried = (message: () => Promise<Answer>): Effect.Effect<Answer, Failure> =>
+	Effect.tryPromise({ try: message, catch: failureOf })
+
+/**
+ * One case planned as its program call is: the login's own prologue run with the case's role, the login's deadline,
+ * claims (verifierClaims), the case's advice and the contract; the lease's settings read and decided against the case
+ * (a lease that does not plan as the call is SettingsDiffer, its plan never read); then PREPARE and EXPLAIN, decided by
+ * the case. A role that may not read what the statement reads is PermissionDenied (42501); any other failure fails.
+ */
+const planned = (
+	c: Lease["connection"],
+	login: Session["login"],
+	v: VerifyCase,
+	mode: ServerFacts["mode"]
+): Effect.Effect<PlanVerdict, Failure> =>
+	Effect.gen(function* () {
+		yield* tried(() =>
+			c.statement(login.prologue.name, login.prologue.text, [
+				v.role,
+				String(login.slaMillis),
+				verifierClaims,
+				adviceText(v.advice),
+				login.contractId
+			])
+		)
+		yield* tried(() => c.utility(storeAdviceDetails))
+		const read = yield* tried(() => c.utility(bindingRead))
+		const binding = v.bound(read.rows[0] ?? [])
+		if (binding.tag === "SettingsDiffer") {
+			return binding
+		}
+		yield* tried(() => c.utility(v.prepare))
+		const plan = yield* tried(() => c.utility(v.explain))
+		const json = plan.rows[0]?.[0]
+		if (json === undefined) {
+			return yield* Effect.die(wire.unreadable("EXPLAIN answers one document"))
+		}
+		return v.verdictOf(mode, wire.text(json))
+	}).pipe(
+		Effect.catchIf(
+			(f: Failure) => f.tag === "Server" && f.code === "42501",
+			(f): Effect.Effect<PlanVerdict> =>
+				Effect.succeed({ tag: "PermissionDenied", detail: f.message })
+		)
+	)
+
+/**
+ * The elected verifier: one instance per installation plans every case as its program call (planned), each inside a
+ * savepoint rolled back after it whatever happened, so the next case and the record run as the login with no role or
+ * advice of a case left; it stores the mode with each verdict. Its lease is destroyed after, so no prepared name or
+ * setting of it reaches the pool.
+ */
 const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void> => {
 	const { verifier } = session.login
 	const elected = (lease: Lease) =>
@@ -404,13 +476,10 @@ const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void
 			if (cell !== undefined && wire.bool(cell)) {
 				yield* Effect.forEach(verifier.cases, (v) =>
 					Effect.gen(function* () {
-						yield* sent(() => c.utility(v.prepare))
-						const plan = yield* sent(() => c.utility(v.explain[mode]))
-						const json = plan.rows[0]?.[0]
-						if (json === undefined) {
-							return yield* Effect.die(wire.unreadable("EXPLAIN answers one document"))
-						}
-						const verdict = v.verdictOf(mode, wire.text(json))
+						yield* sent(() => c.utility("SAVEPOINT grizzle_verify"))
+						const verdict = yield* Effect.orDie(planned(c, session.login, v, mode)).pipe(
+							Effect.ensuring(sent(() => c.utility("ROLLBACK TO SAVEPOINT grizzle_verify")))
+						)
 						yield* sent(() =>
 							c.statement(verifier.record.name, verifier.record.text, [
 								mode,

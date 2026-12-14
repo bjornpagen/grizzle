@@ -536,8 +536,8 @@ printSql (StmtCopyFromStdin t cs) = "COPY " ++ printQual t ++ " (" ++ identList 
 printSql (StmtPrepare n ts b) =
   "PREPARE " ++ printIdent n ++ (case ts of { [] => ""; _ => "(" ++ commaSep (map printType ts) ++ ")" }) ++ " AS "
     ++ printBody b
-printSql (StmtExplainExecute a n ls) =
-  "EXPLAIN (COSTS OFF, FORMAT JSON" ++ (case a of { ExplainPlain => ""; ExplainWithAdvice => ", PLAN_ADVICE" }) ++ ") EXECUTE "
+printSql (StmtExplainExecute n ls) =
+  "EXPLAIN (COSTS OFF, FORMAT JSON) EXECUTE "
     ++ printIdent n ++ (case ls of { [] => ""; _ => "(" ++ commaSep (map printLit ls) ++ ")" })
 printSql (StmtDeallocate n) = "DEALLOCATE " ++ printIdent n
 printSql (StmtLockTable ts m w) =
