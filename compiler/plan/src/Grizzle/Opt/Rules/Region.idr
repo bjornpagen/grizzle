@@ -229,6 +229,12 @@ minKeeps (RefinedMin _) = Refl
 maxKeeps (MaxOf _) = Refl
 maxKeeps (RefinedMax _) = Refl
 
+||| An aggregate over a group of exactly one row: the expression of its value there, or an aggregate the one row does
+||| not read as an expression of its argument (a mean, a sum needing a cast, a count whose dropped argument may call).
+data OneRowAgg : List Heading -> ScalarTy -> Type where
+  SingleRowExpr  : Expr out tp -> OneRowAgg out tp
+  StaysAggregate : OneRowAgg out tp
+
 ||| An aggregate's value over a group of exactly one row, at its attribute's type: count is 1 (an int8), min and max
 ||| their argument (their typing keeps its type), and sum its argument where its type is the attribute's (sum of int4
 ||| is int8 and of int8 numeric, so those, needing a cast, are not read this way). Mean is never read this way: PG19's
@@ -236,25 +242,33 @@ maxKeeps (RefinedMax _) = Refl
 ||| argument is dropped, so a count of an argument that may call is not read this way (dropping it would drop the
 ||| call's error).
 oneRowValue : (tp : ScalarTy) -> (fn : AggFn) -> {a : ScalarTy} -> Expr out a -> (0 typing : AggTyping fn a tp)
-           -> Lookup (Expr out tp)
+           -> OneRowAgg out tp
 oneRowValue _ AggCount arg typing =
-  if exprMayCall arg then Missing else Found (replace {p = Expr out} (sym (countIsInt8 typing)) (ELit TyInt8 (LitInteger 1)))
-oneRowValue _ AggMean _ _ = Missing
-oneRowValue _ AggMin arg typing = Found (replace {p = Expr out} (minKeeps typing) arg)
-oneRowValue _ AggMax arg typing = Found (replace {p = Expr out} (maxKeeps typing) arg)
+  if exprMayCall arg then StaysAggregate
+  else SingleRowExpr (replace {p = Expr out} (sym (countIsInt8 typing)) (ELit TyInt8 (LitInteger 1)))
+oneRowValue _ AggMean _ _ = StaysAggregate
+oneRowValue _ AggMin arg typing = SingleRowExpr (replace {p = Expr out} (minKeeps typing) arg)
+oneRowValue _ AggMax arg typing = SingleRowExpr (replace {p = Expr out} (maxKeeps typing) arg)
 oneRowValue tp AggSum {a} arg _ = case asTyped tp (MkAnyExpr a arg) of
-  IsTyped e => Found e
-  NotTyped _ => Missing
+  IsTyped e  => SingleRowExpr e
+  NotTyped _ => StaysAggregate
+
+||| The head of the region an aggregation of one row per group becomes, or that some aggregate stays one.
+data GroupHead : List Heading -> List Attribute -> Type where
+  GroupAsProj      : Proj out fs -> GroupHead out fs
+  KeepsAggregation : GroupHead out fs
 
 ||| The head of the region an aggregation of one row per group becomes: each grouping term, and each aggregate at its
 ||| one row, read over the input region's row context.
-groupHead : (fs : List Attribute) -> Subst (l :: cenv) out -> Grouping (l :: cenv) fs -> Lookup (Proj out fs)
-groupHead [] _ GroupNil = Found ProjNil
-groupHead (_ :: fs) s (GroupKey e rest) = mapLookup (ProjCons (substExpr s e)) (groupHead fs s rest)
+groupHead : (fs : List Attribute) -> Subst (l :: cenv) out -> Grouping (l :: cenv) fs -> GroupHead out fs
+groupHead [] _ GroupNil = GroupAsProj ProjNil
+groupHead (_ :: fs) s (GroupKey e rest) = case groupHead fs s rest of
+  GroupAsProj vs   => GroupAsProj (ProjCons (substExpr s e) vs)
+  KeepsAggregation => KeepsAggregation
 groupHead (f :: fs) s (GroupAgg fn e typing rest) =
   case (oneRowValue (attributeTy f) fn (substExpr s e) typing, groupHead fs s rest) of
-    (Found v, Found vs) => Found (ProjCons v vs)
-    _                   => Missing
+    (SingleRowExpr v, GroupAsProj vs) => GroupAsProj (ProjCons v vs)
+    _                                 => KeepsAggregation
 
 ||| The grouping terms of an aggregation, as the region over its input holds them: every one (in order), or one the
 ||| region does not hold (a term composed over the region's), which fixes nothing.
@@ -288,8 +302,8 @@ keyedAggregation (GroupBy hd (Join l atoms sel p sb m) g _) = case groupingKeys 
       Done (Consistent f) => case regionTerms f views of
         AllInRegion terms => case uniqueOutput f terms of
           IsUnique _ => case groupHead (attributes hd) s g of
-            Found head => Contractum (mkJoin hd atoms sel head SetHead)
-            Missing    => NoRedex
+            GroupAsProj head => Contractum (mkJoin hd atoms sel head SetHead)
+            KeepsAggregation => NoRedex
           NotUnique _ => NoRedex
         HasComposedTerm => NoRedex
       Done (EmptyRegion _) => NoRedex
