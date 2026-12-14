@@ -65,37 +65,71 @@ export const isBaseField = (spec: FieldType<Ty>): spec is BaseField<Ty> => "writ
 export const writingOf = (spec: FieldType<Ty>, l: Lower): D.Writing =>
 	isBaseField(spec) ? spec.writing(l) : { kind: "caller" }
 
-/** An expression of type tag `T`. */
-export interface Expr<T extends Ty> extends Refused {
+/**
+ * The scope a logical variable belongs to: the rule that declared it (rule.ts). Compared by identity, so a variable
+ * of another rule is never taken for one of this rule's.
+ */
+export interface RuleScope {
+	readonly kind: "rule"
+	readonly span: SourceSpan
+}
+
+export const ruleScope = (span: SourceSpan): RuleScope => ({ kind: "rule", span })
+
+/** A logical variable's identity: its id, `alias.column`, and the rule that declared it. */
+export interface VarRef<V extends string> {
+	readonly id: V
+	readonly scope: RuleScope
+}
+
+/**
+ * An expression of type tag `T` reading the logical variables `V` (never: none). `vars` is the runtime list of what
+ * it reads, so `V` is no phantom structural typing could drop, and `outers` the nested relations whose parent
+ * attributes it reads.
+ */
+export interface Expr<T extends Ty, V extends string> extends Refused {
 	readonly ty: T
+	readonly vars: ReadonlyArray<VarRef<V>>
+	readonly outers: ReadonlyArray<object>
 	readonly expr: (l: Lower) => D.Expr
 }
 
 const freeTy: Free = ["free"]
 
-/** An expression of tag `ty` built of `parts`, holding their refusals and `own`. */
-export const expr = <T extends Ty>(
+/**
+ * An expression of tag `ty` over the expressions `operands` (whose variables, parent reads and refusals it holds),
+ * holding also the refusals of `others` and its `own`.
+ */
+export const expr = <T extends Ty, V extends string>(
 	ty: T,
 	build: (l: Lower) => D.Expr,
-	parts: ReadonlyArray<Refused>,
+	operands: ReadonlyArray<Expr<Ty, V>>,
+	others: ReadonlyArray<Refused>,
 	own: ReadonlyArray<Refusal>
-): Expr<T> => ({ ty, expr: build, refusals: [...parts.flatMap((p) => p.refusals), ...own] })
+): Expr<T, V> => ({
+	ty,
+	expr: build,
+	vars: operands.flatMap((o) => o.vars),
+	outers: operands.flatMap((o) => o.outers),
+	refusals: [...operands.flatMap((p) => p.refusals), ...others.flatMap((p) => p.refusals), ...own]
+})
 
 /** An expression only the engine types. */
-export const freeExpr = (
+export const freeExpr = <V extends string>(
 	build: (l: Lower) => D.Expr,
-	parts: ReadonlyArray<Refused>,
+	operands: ReadonlyArray<Expr<Ty, V>>,
 	own: ReadonlyArray<Refusal>
-): Expr<Free> => expr(freeTy, build, parts, own)
+): Expr<Free, V> => expr(freeTy, build, operands, [], own)
 
-/** A leaf expression of tag `ty`. */
-export const leaf = <T extends Ty>(ty: T, node: D.Expr): Expr<T> => expr(ty, () => node, [], [])
+/** A leaf expression of tag `ty`, reading no variable. */
+export const leaf = <T extends Ty>(ty: T, node: D.Expr): Expr<T, never> =>
+	expr(ty, () => node, [], [], [])
 
 /** A leaf the engine types. */
-export const freeLeaf = (node: D.Expr): Expr<Free> => leaf(freeTy, node)
+export const freeLeaf = (node: D.Expr): Expr<Free, never> => leaf(freeTy, node)
 
-/** A row of heading H: each attribute an expression of its type. */
-export type Row<H extends Heading> = { readonly [K in keyof H]: Expr<H[K]["ty"]> }
+/** A row of heading H: each attribute an expression of its type, reading no variable. */
+export type Row<H extends Heading> = { readonly [K in keyof H]: Expr<H[K]["ty"], never> }
 
 /** A row of `heading` whose attributes are the leaves `leafOf` makes, each of its attribute's tag. */
 export const rowOfHeading = <H extends Heading>(
@@ -108,7 +142,7 @@ export const rowOfHeading = <H extends Heading>(
 	)
 
 /** A value: an expression and its Value, where a value is needed (tuples of a constant relation, `in` lists). */
-export interface Valued<T extends Ty> extends Expr<T> {
+export interface Valued<T extends Ty> extends Expr<T, never> {
 	readonly value: (l: Lower) => D.Value
 }
 
@@ -124,6 +158,8 @@ export const valued = <T extends Ty>(
 	ty,
 	value,
 	expr: (l) => ({ kind: "literal", value: value(l) }),
+	vars: [],
+	outers: [],
 	refusals
 })
 
