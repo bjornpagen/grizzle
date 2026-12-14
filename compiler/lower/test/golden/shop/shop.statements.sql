@@ -1,2 +1,2 @@
 SET pg_plan_advice.advice = E'INDEX_SCAN(g__0 "Shop"."Product__pkey") NO_GATHER(g__0)'; PREPARE s__vwt43iktgeqpgigo5vdyjnfqla3gkybq5llww3ifxq5d6tqqj2sa AS SELECT g__0."name" AS "name", g__0."sku" AS "sku" FROM "Shop"."Product" AS g__0 ORDER BY g__0."name", g__0."sku";
-SET pg_plan_advice.advice = E''; PREPARE s__dy3znkn6ivmw22vbeso7fztef6biqzw72n5m2abnt744i55yygnq(text[], "Shop"."Sku"[]) AS SELECT "__grizzle__Shop".w__7p7woa7feiau7aczebwanhxec5utplvveiwp6kxet3roaaq4yjlq($1::text[], $2::"Shop"."Sku"[]);
+SET pg_plan_advice.advice = E''; PREPARE s__wwolipmpwzhjrmccopgfd7iwzb47q2kkwg5gugqerb54vielxeha(text[], "Shop"."Sku"[]) AS SELECT "__grizzle__Shop".w__k2pazeg4vchtpbqib2fvw7gy4vkuedjlwbfpibsm2wpxuffkdcta($1::text[], $2::"Shop"."Sku"[]);
