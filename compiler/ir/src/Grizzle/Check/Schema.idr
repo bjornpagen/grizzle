@@ -26,6 +26,7 @@ import Grizzle.Check.Schema.Verdict
 import public Grizzle.Check.Schema.KeySize
 import Grizzle.Check.Schema.Side
 import Grizzle.Check.Schema.Temporal
+import Grizzle.Check.Schema.Predecessor
 import Grizzle.Check.Schema.Resolved
 import Grizzle.Check.Schema.Derived
 import Grizzle.Check.Schema.TupleConstraint
@@ -33,6 +34,7 @@ import Grizzle.Check.Schema.Keys
 import Grizzle.Check.Schema.Inclusion
 import Grizzle.Check.Schema.SetWise
 import Grizzle.Check.Schema.Refinement
+import Grizzle.Logical.Typing
 import public Grizzle.Check.Schema.Computed
 import Grizzle.Check.Schema.Position
 
@@ -295,6 +297,7 @@ attributeTerms (MkNonEmpty t ts) = case (term t, go ts) of
     term : TermDesc -> Lookup String
     term (TermAttribute n) = Found n.text
     term (TermOverlap _) = Missing
+    term (TermPred _) = Missing
 
     go : List TermDesc -> Lookup (List String)
     go [] = Found []
@@ -318,7 +321,8 @@ plainColumns rel r p as =
                          Missing => declinedAt (p ++ [AtKey "terms", AtIndex j]) (UnknownAttribute rel a NoNearest))
                      (neIndexedNe as))
 
--- A side: its relation, then its selection (Side), then its terms (attributes here, overlap terms by Temporal).
+-- A side: its relation, then its selection (Side), then its terms (attributes here; predecessor terms by Predecessor,
+-- overlap terms by Temporal).
 sideCheck : List (Nat, SchemaDesc) -> JsonPath -> SideDesc -> SideCheck
 sideCheck layers p s = case relationIn layers s.relation.text of
   Missing => SideRefused [refuseAt (p ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation s.relation.text NoNearest)]
@@ -334,9 +338,13 @@ sideCheck layers p s = case relationIn layers s.relation.text of
            Found as => case plainColumns rel r p as of
              Accepted cols => SideOk (MkResolvedSide rel r cols rows' AttributesOnly)
              Declined rs => SideRefused (neToList rs)
-           Missing => case checkTemporalTerms rel r (p ++ [AtKey "terms"]) s.terms of
-             Accepted t => SideOk (MkResolvedSide rel r (sideColumns t) rows' (WithOverlap t))
-             Declined rs => SideRefused (neToList rs)
+           Missing => if readsPredecessor s.terms
+             then case checkPredecessorTerms rel r (concatMap (\(_, sd) => sd.refinements) layers) (p ++ [AtKey "terms"]) s.terms of
+               Accepted t => SideOk (MkResolvedSide rel r (neMap columnOf t.columns) rows' (WithPredecessor t))
+               Declined rs => SideRefused (neToList rs)
+             else case checkTemporalTerms rel r (p ++ [AtKey "terms"]) s.terms of
+               Accepted t => SideOk (MkResolvedSide rel r (sideColumns t) rows' (WithOverlap t))
+               Declined rs => SideRefused (neToList rs)
 
 -- An attribute a tuple constraint's predicate reads: one its row holds.
 rowAttribute : QualName -> List String -> JsonPath -> Name -> List Refusal
@@ -631,6 +639,22 @@ checkConstraints layers refs =
              KeyDecided c => c
              Pending l p k => checkConstraint layers refs keys l p k) firstPass
 
+-- SCAFFOLD (not landed): the catalogue's TypeResolver and a refinement's resolved base, which N-SCHEMA's catalogue
+-- supplies; holes here so the cut type-checks.
+scaffoldResolver : TypeResolver
+scaffoldResolver = ?scaffoldResolverStub
+
+scaffoldBase : RefinementDesc -> ScalarTy
+scaffoldBase = ?scaffoldBaseStub
+
+outcomeRefusals : Outcome a -> List Refusal
+outcomeRefusals (Refused rs) = neToList rs
+outcomeRefusals _ = []
+
+outcomeDone : Outcome a -> List a
+outcomeDone (Done x) = [x]
+outcomeDone _ = []
+
 --------------------------------------------------------------------------------
 -- The checked schema
 --------------------------------------------------------------------------------
@@ -685,7 +709,7 @@ record CheckedSchema where
   declaredKeyList : List DeclaredKey
   setWise : List SetWiseInclusion
   derivedTuples : List (DeclPath, DerivedTuple)
-  refinementPredicates : List (QualName, RefinementPredicate)
+  refinementPredicates : List RefinementTyped
 
 export
 checkedDesc : CheckedSchema -> SemanticDesc
@@ -709,7 +733,7 @@ checkSchema d =
                      CheckNone => []
                      CheckPredicate e =>
                        let q = MkQualName (MkSchemaName s.name.text) r.name.text in
-                       [(q, checkRefinementPredicate q r (layerPath i ++ [AtKey "refinements", AtIndex j, AtKey "check"]) e)])
+                       [checkRefinementPredicate scaffoldResolver q (scaffoldBase r) (layerPath i ++ [AtKey "refinements", AtIndex j, AtKey "check"]) e])
                      (indexed s.refinements)) layers
       constraints = checkConstraints layers rs
       refusals =
@@ -718,7 +742,7 @@ checkSchema d =
         ++ concatMap (\(i, s) => concatMap (\(j, r) =>
              typeRefusals ds (layerPath i ++ [AtKey "refinements", AtIndex j, AtKey "base"]) r.base)
              (indexed s.refinements)) layers
-        ++ concatMap (\(_, v) => verdictRefusals v) predicates
+        ++ concatMap outcomeRefusals predicates
         ++ concatMap (\(i, s) => map (\(j, _) =>
              refuseAt (layerPath i ++ [AtKey "sums", AtIndex j]) (NotImplemented "a sum type")) (indexed s.sums)) layers
         ++ concatMap (\(i, s) => concatMap (\(j, g) => concatMap (\(k, a) =>
@@ -737,7 +761,7 @@ checkSchema d =
                                                           (concatMap declaredKeyOf constraints)
                                                           (concatMap setWiseOf constraints)
                                                           (concatMap derivedTupleOf constraints)
-                                                          (concatMap (\(q, v) => map (\x => (q, x)) (acceptedOf v)) predicates)))
+                                                          (concatMap outcomeDone predicates)))
        (x :: xs) => Refused (MkNonEmpty x xs)
 
 ||| Every key column over a float KeySize admitted.
@@ -777,7 +801,7 @@ derivedTuples c = c.derivedTuples
 
 ||| Every refinement predicate Refinement admitted, by its refinement type's name.
 export
-refinementPredicates : CheckedSchema -> List (QualName, RefinementPredicate)
+refinementPredicates : CheckedSchema -> List RefinementTyped
 refinementPredicates c = c.refinementPredicates
 
 relationOf : CheckedSchema -> QualName -> Lookup RelationDesc

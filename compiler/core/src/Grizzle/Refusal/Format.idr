@@ -211,6 +211,7 @@ rowForeign ReadsForeignContext = "a term of another context (a refinement's valu
 rowForeign (CallsFunction f) = "the declared function " ++ quoted f
 rowForeign (ReadsRelation r) = "the rows of " ++ quoted r
 rowForeign (CallsStable f) = "the stable function " ++ quoted f
+rowForeign (ReadsRowAttribute a) = "the attribute " ++ quoted a ++ " of a row"
 
 ||| A refusal's message, without its location: what Idris's macros report at their call.
 public export
@@ -269,6 +270,11 @@ formatRefusalKind (PatternRefused pat (MkPatternFault off construct reason)) =
   shown construct ++ " at code point " ++ show off ++ " of the pattern " ++ shown pat ++ ": " ++ patternReasonText reason
 formatRefusalKind (NumericTypmodOutOfRange p s) =
   "numeric(" ++ show p ++ ", " ++ show s ++ ") is not a PostgreSQL type: precision is 1 to 1000 and scale -1000 to 1000"
+formatRefusalKind (RefinementNotValueLocal r reads) =
+  "the refinement type " ++ qual r ++ "'s predicate reads " ++ rowForeign reads
+    ++ ", which its value is not; a refinement's predicate is an immutable predicate over its checked value alone"
+formatRefusalKind (PredecessorNotNatural r a) =
+  "a predecessor term reads the attribute " ++ quoted a ++ " of " ++ qual r ++ ", which is not natural; a predecessor is a natural attribute's value less one"
 formatRefusalKind (VectorDimensionsOutOfRange d) = "vector(" ++ show d ++ ") is not a type: dimensions are 1 to 16000"
 formatRefusalKind (KeyTooWide r a bytes limit _) =
   "a key entry of " ++ qual r ++ " can take " ++ show bytes ++ " bytes, past the btree limit of " ++ show limit

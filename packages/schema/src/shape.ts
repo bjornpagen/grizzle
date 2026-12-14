@@ -57,7 +57,7 @@ const binding = rec({ attribute: str, value: expr })
 const argument = rec({ name: str, value: expr })
 const side = rec({
 	relation: str,
-	terms: seq1(sum({ attribute: { attribute: str }, overlap: { attribute: str } })),
+	terms: seq1(sum({ attribute: { attribute: str }, overlap: { attribute: str }, pred: { attribute: str } })),
 	where: set(expr)
 })
 const slots = rec({ owner: str, count: str })
