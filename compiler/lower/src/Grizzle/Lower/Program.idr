@@ -16,6 +16,8 @@ module Grizzle.Lower.Program
 
 import Data.List
 import Data.List1
+import Data.Fin
+import Decidable.Equality
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
@@ -40,14 +42,23 @@ import Grizzle.Access.Views
 import Grizzle.Access.Program
 import Grizzle.Access.Endpoint
 import Grizzle.Plan.Catalogue
+import Grizzle.Plan.Evidence
+import Grizzle.Analysis.Catalogue
 import Grizzle.Sql.PlPgSql
+import Grizzle.Sql.Print
+import Grizzle.Sql.Advice
 import Grizzle.Program
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Function
 import Grizzle.Ddl.Objects
+import Grizzle.Ddl.ConstraintName
+import Grizzle.Ddl.Computed
 import Grizzle.Ddl.TupleCheck
 import Grizzle.Ddl.Print
 import Grizzle.Ddl.Roster
+import Grizzle.Ddl.Role
+import Grizzle.Ddl.Functions
+import Grizzle.Ddl.Access
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
 
@@ -256,234 +267,358 @@ headingWires cb at declared h = traverseO one h.attributes
       Nothing => ice ("the attribute " ++ a.attributeName ++ " of " ++ h.relation.name ++ " has no declared type")
 
 -- ---------------------------------------------------------------------------------------------------------------
--- Relation parameters: one composite-array `$n` each
-
-||| A relation parameter's composite type: its name and fields (name, SQL type) in its heading's order.
-record RowsType where
-  constructor MkRowsType
-  qual : QualIdent
-  fields : List1 (SqlIdent, SqlType)
-
-framed : String -> Bytes
-framed s = let b = bytesFromUtf8 s in concatBytesList [bytesFromUtf8 (show (byteLen b)), bytesFromList [58], b]
-
-||| The composite of a heading, content-addressed by its fields' names and SQL types, so one heading is one type in an
-||| installation, whichever program reads it, and the planner's `unnest` and the DDL name the same type.
-rowsTypeOf : RootName -> Heading -> Lookup RowsType
-rowsTypeOf root h = case lookups field (attributes h) of
-  Found (f :: fs) =>
-    let content = contentOf CompositeType (concatBytesList (concatMap (\(n, t) => [framed (identText n), framed (wireTypeText t)]) (f :: fs)))
-    in Found (MkRowsType (spellIn (InternalsSchema root) (Content CompositeType content)) (f ::: fs))
-  _ => Missing
-  where
-    field : Attribute -> Lookup (SqlIdent, SqlType)
-    field a = mapLookup (\u => (spell (UserColumn u), sqlTypeOf (sqlNamesOf root) a.attributeTy)) (author a.attributeName)
-
-compositeOf : RowsType -> CompositeObj
-compositeOf rt = MkCompositeObj rt.qual (MkNonEmpty (field (head rt.fields)) (map field (tail rt.fields)))
-  where
-    field : (SqlIdent, SqlType) -> CompositeField
-    field (n, t) = MkCompositeField n t
-
 -- ---------------------------------------------------------------------------------------------------------------
--- A read's parameters as its statement binds them, from its logical IR, in declaration order: `$1` the first
+-- A read's spelling: the planner binds each parameter itself
 
-||| A read's parameter as its statement binds it at `$k`, k its position among the read's parameters: a scalar of its SQL
-||| type, or a relation parameter as one array of its heading's composite. The one derivation every reader of a binding
-||| reads: the planner's spelling (`$k` and the array's cast), the statement's types, the input's composite name and
-||| the DDL's composite types.
-data Binding : Type where
-  BindScalar : (name : String) -> SqlType -> Binding
-  BindRows : (name : String) -> Heading -> RowsType -> Binding
-
-bindingName : Binding -> String
-bindingName (BindScalar n _) = n
-bindingName (BindRows n _ _) = n
-
-||| A binding's SQL type: a scalar's, or the array of a relation parameter's composite.
-bindingType : Binding -> SqlType
-bindingType (BindScalar _ t) = t
-bindingType (BindRows _ _ rt) = TyArray (TyNamed rt.qual)
-
-||| A read's bindings, Missing where a relation parameter's attribute is no author's name.
-bindingsOf : RootName -> List ParamSpec -> Lookup (List Binding)
-bindingsOf root = lookups one
-  where
-    one : ParamSpec -> Lookup Binding
-    one (ScalarParam n t) = Found (BindScalar n (sqlTypeOf (sqlNamesOf root) t))
-    one (RowsParam n h) = mapLookup (BindRows n h) (rowsTypeOf root h)
-
-||| A parameter's binding by name, with its `$k`.
-bindingAt : List Binding -> String -> Lookup (Nat, Binding)
-bindingAt bs n = go 0 bs
-  where
-    go : Nat -> List Binding -> Lookup (Nat, Binding)
-    go _ [] = Missing
-    go k (b :: rest) = if bindingName b == n then Found (k, b) else go (S k) rest
-
-||| The reads of a logical set by path.
-readsByPath : LogicalSet -> List (DeclPath, ReadIR)
-readsByPath ls = concatMap (\p => case p of
-                                    ReadLogical r => [(r.readPath, r)]
-                                    _ => []) (logicalPrograms ls)
-
-||| A read's statement half: its columns are its FROM items' (the planner's), each parameter the `$n` of its position;
-||| a name no parameter has, a correlation row and a claim cannot occur in a flat read the checker admitted, and are
-||| spelled so PostgreSQL refuses them (Lower never names another object instead).
-readSpelling : List Binding -> StatementSpelling
-readSpelling bs =
+||| A read's statement half: its columns are its FROM items' (the planner's), each parameter the `$n` the planner binds
+||| it to (Plan.Catalogue's readParams, which overrides this half's parameter spelling); a correlation row and a claim
+||| cannot occur in a flat read the checker admitted, and are spelled so PostgreSQL refuses them (Lower never names
+||| another object instead).
+readSpelling : StatementSpelling
+readSpelling =
   MkStatementSpelling
     (\_, _ => ECol unspellable unspellable)
-    (\n, _ => case bindingAt bs n of
-                Found (k, _) => EParam k
-                Missing => ECol unspellable unspellable)
+    (\_, _ => ECol unspellable unspellable)
     (\c, a, _ => Internal (MkIce ("Lower.Program: a read reads the claim " ++ c ++ "." ++ a ++ ", which no read spells yet")))
     (EFnCall (Catalog FnNow) [])
 
 ||| The lowering's spellings the planner reads (Plan.Catalogue.Spelling): the catalogue's names (Logical.Build's
-||| baseRender), each read's statement half by its path, each relation parameter as its one `$n` cast to the array of
-||| its composite, and each index's name (Ddl.Objects.indexName, the name CREATE INDEX gives).
+||| baseRender), each read's statement half, each index's name (Ddl.Objects.indexName, the name CREATE INDEX gives)
+||| and each declared constraint's (Ddl.ConstraintName.constraintIdent, the name a refusal carries).
 export
 spellingOf : CheckedSchema -> LogicalSet -> Outcome Spelling
 spellingOf cs ls =
-  let d = checkedDesc cs
-      reads = readsByPath ls in
+  let d = checkedDesc cs in
   case author d.root.text of
     Missing => ice ("the root " ++ d.root.text ++ " is no author's name")
     Found root =>
       andThen (catalogOf d) (\cat =>
       andThen (sumsOf cat) (\sums =>
-      mapOutcome (\render => MkSpelling render (statementOf root reads) (arraysOf root reads) (indexName cs))
+      mapOutcome (\render => MkSpelling render (\_ => readSpelling) (indexName cs) (constraintIdent cs))
         (baseRender cat (sqlNamesOf root) sums)))
   where
     sumsOf : (cat : Catalog) -> Outcome (Sums cat)
     sumsOf cat = case sumFree cat of
       SumFree free => Done (NoSums free)
       HoldsSums => notYet [] "an installation declaring a sum type"
-    -- A read whose bindings Lower cannot spell binds nothing here: its lowering refuses it (lowerRead).
-    bindingsAt : RootName -> List (DeclPath, ReadIR) -> DeclPath -> List Binding
-    bindingsAt root reads p = case readOfPath p reads of
-      Found r => case bindingsOf root r.readParams of
-        Found bs => bs
-        Missing => []
-      Missing => []
-    statementOf : RootName -> List (DeclPath, ReadIR) -> DeclPath -> StatementSpelling
-    statementOf root reads p = readSpelling (bindingsAt root reads p)
-    arraysOf : RootName -> List (DeclPath, ReadIR) -> DeclPath -> String -> Heading -> List1 (SqlExpr NotNull)
-    arraysOf root reads p n _ = case bindingAt (bindingsAt root reads p) n of
-      Found (k, b@(BindRows _ _ _)) => ECast (EParam k) (bindingType b) ::: []
-      _ => ECol unspellable unspellable ::: []
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- A planned read's program
 
-||| What a lowered read holds beside its program: the composite types its relation parameters read.
-public export
-record LoweredRead where
-  constructor MkLoweredRead
-  program : ProgramSpec
-  composites : List CompositeObj
-
-||| A read's input, in its bindings' order (the IR's parameters', the order its statement binds them): each parameter's
-||| member and wire. A relation parameter's fields are its heading's, in the heading's order, the order of its
-||| binding's composite (one RowsType: its name here is the name the statement casts to and the DDL creates).
-inputOf : WireEnv -> JsonPath -> QueryDesc -> List Binding -> Outcome (List InputMember)
-inputOf cb at q bs = traverseO one bs
+||| A read's input, in its IR parameters' order: each scalar parameter's member and wire, each relation parameter's
+||| fields in its heading's order (the order the planner binds its arrays, one a field).
+inputOf : WireEnv -> JsonPath -> List ParamDesc -> List ParamSpec -> Outcome (List InputMember)
+inputOf env at params ps = traverseO one ps
   where
     declared : String -> Lookup ParamTypeDesc
-    declared n = mapLookup (.type) (findFirst (\x => x.name.text == n) (QueryDesc.params q))
-    one : Binding -> Outcome InputMember
-    one (BindScalar n _) = case declared n of
-      Found (ParamScalar t) => mapOutcome (FieldInput n) (wireOf cb at t)
+    declared n = mapLookup (.type) (findFirst (\x => x.name.text == n) params)
+    one : ParamSpec -> Outcome InputMember
+    one (ScalarParam n _) = case declared n of
+      Found (ParamScalar t) => mapOutcome (FieldInput n) (wireOf env at t)
       _ => ice ("the read's parameter " ++ n ++ " is no scalar parameter of its query")
-    one (BindRows n h rt) = case declared n of
+    one (RowsParam n h) = case declared n of
       Found (ParamRelation as) =>
-        mapOutcome (RowsInput n (wireTypeText (TyNamed rt.qual)))
-          (headingWires cb at (map (\(MkAttribute an t) => (an.text, t)) (neToList as)) h)
+        mapOutcome (RowsInput n) (headingWires env at (map (\(MkAttribute an t) => (an.text, t)) (neToList as)) h)
       _ => ice ("the read's parameter " ++ n ++ " is no relation parameter of its query")
 
-||| The composite types a read's bindings take.
-compositesOf : List Binding -> List CompositeObj
-compositesOf = concatMap (\b => case b of
-                                  BindRows _ _ rt => [compositeOf rt]
-                                  BindScalar _ _ => [])
+||| A statement parameter's SQL type: a scalar's, or a relation parameter's field as the array of the field's type.
+stmtParamType : SqlNames -> StmtParam -> Outcome SqlType
+stmtParamType ns (ScalarArg _ t) = Done (sqlTypeOf ns t)
+stmtParamType ns (RowsField _ a) = Done (TyArray (sqlTypeOf ns a.attributeTy))
+stmtParamType _ (ClaimArg c f _) = ice ("a statement binds the claim " ++ c ++ "." ++ f ++ ", which no program lowers yet")
+stmtParamType _ (SplitColumn _ _) = ice "a statement binds a split read's column, which no program lowers yet"
 
-||| A planned read lowered: its parameters, result type and cardinality are the read the planner planned (its ReadIR,
-||| carried by the PlannedRead), never looked up again.
-lowerRead : CheckedSchema -> WireEnv -> RootName -> PlannedRead v -> Outcome LoweredRead
-lowerRead cs cb root pr =
+||| An input member by name, with its position.
+memberAt : (ms : List InputMember) -> String -> Lookup (Fin (length ms))
+memberAt [] _ = Missing
+memberAt (m :: ms) n = if memberName m == n then Found FZ else mapLookup FS (memberAt ms n)
+
+||| A statement's parameters as they bind: a scalar argument, or one relation parameter's run of field arrays.
+data Bound = BoundScalar String | BoundRun String (List1 String)
+
+||| A statement's parameters grouped into runs: each relation parameter's consecutive field arrays one run.
+runsOf : List StmtParam -> Outcome (List Bound)
+runsOf [] = Done []
+runsOf (ScalarArg n _ :: rest) = mapOutcome (BoundScalar n ::) (runsOf rest)
+runsOf (RowsField n a :: rest) = mapOutcome join (runsOf rest)
+  where
+    join : List Bound -> List Bound
+    join (BoundRun m (f ::: fs) :: more) =
+      if m == n then BoundRun n (a.attributeName ::: f :: fs) :: more else BoundRun n (a.attributeName ::: []) :: BoundRun m (f ::: fs) :: more
+    join gs = BoundRun n (a.attributeName ::: []) :: gs
+runsOf (ClaimArg c f _ :: _) = ice ("a read binds the claim " ++ c ++ "." ++ f ++ ", which no read lowers yet")
+runsOf (SplitColumn _ _ :: _) = ice "a read binds a split read's column"
+
+||| A statement's parameters as the input members they read, each once, in the order they bind: a scalar argument its
+||| field member, a relation parameter's run of field arrays its relation member (every field, in its heading's order;
+||| anything else is an internal error, the planner having bound them so).
+rootParamsOf : (ms : List InputMember) -> List StmtParam -> Outcome (List (RootParam (length ms) root))
+rootParamsOf ms ps = andThen (runsOf ps) (traverseO one)
+  where
+    one : Bound -> Outcome (RootParam (length ms) root)
+    one (BoundScalar n) = case memberAt ms n of
+      Found i => case index' ms i of
+        FieldInput _ _ => Done (FromInput i)
+        RowsInput _ _ => ice ("the scalar argument " ++ n ++ " names a relation input")
+      Missing => ice ("a statement binds " ++ n ++ ", which is no member of its input")
+    one (BoundRun n names) = case memberAt ms n of
+      Found i => case index' ms i of
+        RowsInput _ fs =>
+          if map fst fs == forget names then Done (FromInput i)
+          else ice ("the relation input " ++ n ++ "'s arrays bind other than its heading, in its order")
+        FieldInput _ _ => ice ("the field arrays of " ++ n ++ " name a scalar input")
+      Missing => ice ("a statement binds " ++ n ++ ", which is no member of its input")
+
+||| A planned read lowered: its parameters (the planner's `$n`, Plan.Catalogue's readParams), result type and
+||| cardinality are the read the planner planned (its ReadIR, carried by the PlannedRead), never looked up again.
+lowerRead : CheckedSchema -> WireEnv -> RootName -> PlannedRead v p -> Outcome ProgramSpec
+lowerRead cs env root pr =
   let d = checkedDesc cs
       path = (readRef pr).path
-      r = readIR pr in
-  case (r.readTy, findFirst (\q => q.at == r.readAt) (queriesOf d), bindingsOf root r.readParams) of
-      (_, _, Missing) => ice ("a relation parameter of " ++ path.declName.name ++ " has an attribute that is no author's name")
-      (OutNode h _, Found q, Found bs) =>
-        andThen (inputOf cb r.readAt q.desc bs) (\members =>
-        andThen (andThen (outputTypes (baseAttributes d) r.readAt q.desc) (\ts => headingWires cb r.readAt ts h)) (\outs =>
-            let ns = sqlNamesOf root
-                stmt = mkStmt (readStatement pr) (readAdvice pr) (map bindingType bs) (map (\a => MkColumn a.attributeName (sqlTypeOf ns a.attributeTy)) h.attributes)
-                roles = mapFromList (map (\p => (p.principal.declName.name, ())) (neToList (readProofs pr))) in
-            mapOutcome (\prepared => MkLoweredRead
-              (MkProgramSpec path (readRef pr).digest path.declName.name members outs
-                 Columns varlenaMax (ReadCase r.readCardinality prepared) roles)
-              (compositesOf bs))
-              (preparedOf stmt (everyMember members))))
+      r = readIR pr
+      ns = sqlNamesOf root in
+  case (r.readTy, findFirst (\q => q.at == r.readAt) (queriesOf d), readShape pr) of
+      (OutNode h _, Found q, Flat) =>
+        andThen (inputOf env r.readAt (QueryDesc.params q.desc) r.readParams) (\members =>
+        andThen (andThen (outputTypes (baseAttributes d) r.readAt q.desc) (\ts => headingWires env r.readAt ts h)) (\outs =>
+        andThen (traverseO (stmtParamType ns) (readParams pr)) (\types =>
+        andThen (rootParamsOf members (readParams pr)) (\rps =>
+          let stmt = mkStmt (readStatement pr) (readAdvice pr) types
+                       (map (\a => MkColumn a.attributeName (sqlTypeOf ns a.attributeTy)) h.attributes)
+              roles = mapFromList (map (\p => ((readPrincipal p).declName.name, ())) (neToList (readProofs pr))) in
+          mapOutcome (\prepared =>
+            MkProgramSpec path (readRef pr).digest path.declName.name members outs
+              Columns varlenaMax (ReadCase r.readCardinality prepared) roles)
+            (preparedOf stmt members rps)))))
       (_, Missing, _) => ice ("a read at " ++ printJsonPath r.readAt ++ " has no query declaration there")
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- The installation's grizzle roles and logins
+
+||| Each proved program's principal's grizzle role: its read role (`r__<root>__<principal>`, the role a call runs as)
+||| and its writer role (`w__<root>__<principal>`, the owner of its write functions), named by the naming rule.
+export
+grizzleRolesOf : RootName -> List DeclPath -> Outcome DdlRoles
+grizzleRolesOf root ps = mapOutcome ddlRoles (traverseO one ps)
+  where
+    one : DeclPath -> Outcome GrizzleRole
+    one p = case author p.declName.name of
+      Found u => Done (MkGrizzleRole p (spell (ReadRole root u)) (spell (WriterRole root u)))
+      Missing => ice ("the principal " ++ p.declName.name ++ " is no author's name")
+
+||| Each declared login's role (`l__<root>__<login>`) and its memberships: each principal it serves, whose read role it
+||| enters by SET ROLE alone.
+loginObjects : RootName -> DdlRoles -> SemanticDesc -> Outcome (List (DbObject (\_, _ => ())))
+loginObjects root rs d = mapOutcome concat (traverseO login (concatMap (\s => map (\l => (s, l)) s.loginRoles) (neToList d.schemas)))
+  where
+    login : (SchemaDesc, LoginRoleDesc) -> Outcome (List (DbObject (\_, _ => ())))
+    login (s, l) = case author l.name.text of
+      Missing => ice ("the login " ++ l.name.text ++ " is no author's name")
+      Found u =>
+        let n = spell (LoginRole root u) in
+        mapOutcome (\ms => DbRole (MkRoleObj n LoginRole) :: ms)
+          (traverseO (member (roleRef (MkRoleObj n LoginRole))) (neToList l.principals))
+      where
+        member : RoleRef LoginRole -> Name -> Outcome (DbObject (\_, _ => ()))
+        member lr p = case findFirst (\g => g.path.declName.name == p.text && g.path.declName.schema.schemaText == s.name.text) (grizzleRoles rs) of
+          Found g => case rolesOf rs g.path of
+            Found (r, _) => Done (DbMembership (MkMembershipObj r lr))
+            Missing => ice ("the grizzle role of " ++ p.text ++ " is not the installation's")
+          Missing => notYet [] ("the login " ++ l.name.text ++ "'s principal " ++ p.text ++ ", which serves no program")
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- A planned write's program: one write function a principal, its statements the planner's
+
+||| The update programs of a description, each with where it is declared.
+updatesOf : SemanticDesc -> List (JsonPath, UpdateProgramDesc)
+updatesOf d = concatMap layer (zip (natsUpTo (length (neToList d.schemas))) (neToList d.schemas))
+  where
+    natsUpTo : Nat -> List Nat
+    natsUpTo Z = []
+    natsUpTo (S k) = natsUpTo k ++ [k]
+    layer : (Nat, SchemaDesc) -> List (JsonPath, UpdateProgramDesc)
+    layer (i, s) = zipWith (\j, u => ([AtKey "schemas", AtIndex i, AtKey "updatePrograms", AtIndex j], u))
+                     (natsUpTo (length s.updatePrograms)) s.updatePrograms
+
+||| A data-changing statement as a PL/pgSQL body statement's.
+bodyOf : SqlStmt -> Outcome SqlBody
+bodyOf (StmtSelect q) = Done (BodySelect q)
+bodyOf (StmtInsert i) = Done (BodyInsert i)
+bodyOf (StmtUpdate u) = Done (BodyUpdate u)
+bodyOf (StmtDelete x) = Done (BodyDelete x)
+bodyOf _ = ice "a write's statement is no query and no data-changing statement"
+
+||| One planned statement as its write function's: a change's statement, run for its effect under its own advice.
+plStmtOf : JsonPath -> PlannedStmt p -> Outcome PlStmt
+plStmtOf at (ChangeStmt _ _ st _) = case st.binds of
+  [] => mapOutcome (\b => PlRun st.advice b NoCapture) (bodyOf st.sql)
+  _ => notYet at "a write taking a lock group's lock"
+plStmtOf at (SplitReadAt _ _) = notYet at "a write's split read"
+plStmtOf at (ReadBackStmt _) = notYet at "a write's read-back"
+plStmtOf at (CommitProbeOf _ _) = notYet at "a write's commit-time probe"
+
+-- A statement parameter's identity: what it binds, by kind and name.
+paramKey : StmtParam -> String
+paramKey (ScalarArg n _) = "s " ++ n
+paramKey (RowsField n a) = "r " ++ n ++ " " ++ a.attributeName
+paramKey (ClaimArg c f _) = "c " ++ c ++ " " ++ f
+paramKey (SplitColumn k a) = "x " ++ show k ++ " " ++ a.attributeName
+
+stmtOfPlanned : PlannedStmt p -> Grizzle.Plan.Evidence.Stmt p
+stmtOfPlanned (SplitReadAt _ s) = s
+stmtOfPlanned (ChangeStmt _ _ s _) = s
+stmtOfPlanned (ReadBackStmt s) = s
+stmtOfPlanned (CommitProbeOf _ s) = s
+
+||| A relation input's guard: its field arrays, each the function's parameter of its `$n`, checked before any statement
+||| (one-dimensional, of one cardinality, holding no NULL).
+guardsOf : List StmtParam -> Outcome (List RowsGuard)
+guardsOf ps = mapOutcome (go 1) (runsOf ps)
+  where
+    upTo : Nat -> List Nat
+    upTo Z = []
+    upTo (S j) = upTo j ++ [S j]
+    go : Bits32 -> List Bound -> List RowsGuard
+    go _ [] = []
+    go k (BoundScalar _ :: rest) = go (k + 1) rest
+    go k (BoundRun _ (_ ::: more) :: rest) =
+      MkRowsGuard (spell (ParamName k) ::: map (\j => spell (ParamName (k + cast j))) (upTo (length more)))
+        :: go (k + cast (S (length more))) rest
+
+||| A write function's parameters: `p__<n>` for `$n`, each of its statement parameter's type.
+fnParamsOf : SqlNames -> List StmtParam -> Outcome (List FnParam)
+fnParamsOf ns ps = go 1 ps
+  where
+    go : Bits32 -> List StmtParam -> Outcome (List FnParam)
+    go _ [] = Done []
+    go k (p :: rest) = andThen (stmtParamType ns p) (\t => mapOutcome (MkFnParam (spell (ParamName k)) t ::) (go (k + 1) rest))
+
+||| A planned write lowered: one SECURITY DEFINER function a principal (owned by its writer role, callable by its read
+||| role alone), its parameters the write's (`$1..`, one array a relation input's field, the same in every statement),
+||| its statements the planner's in Analysis.Catalogue's order, answering the commit mark (`pg_current_xact_id()`);
+||| and the program calling it, `SELECT "<internals>".w__…($1, …)` under each principal's role.
+lowerWrite : CheckedSchema -> WireEnv -> RootName -> DdlRoles -> PlannedWrite v p -> Outcome (ProgramSpec, List (DbObject (\_, _ => ())))
+lowerWrite cs env root rs w =
+  let d = checkedDesc cs
+      ir = writeIR w
+      path = (writeRef w).path
+      ns = sqlNamesOf root
+      sts = writeStatements w in
+  case (findFirst (\u => fst u == ir.at) (updatesOf d), sts) of
+    (Missing, _) => ice ("a write at " ++ printJsonPath ir.at ++ " has no update program declared there")
+    (_, []) => ice ("the write " ++ path.declName.name ++ " has no statement")
+    (Found (_, u), s0 :: _) =>
+      let params = (stmtOfPlanned s0).params in
+      if any (\s => map paramKey (stmtOfPlanned s).params /= map paramKey params) sts
+        then ice ("the statements of " ++ path.declName.name ++ " bind different parameters")
+        else
+          andThen (inputOf env ir.at u.params ir.params) (\members =>
+          andThen (fnParamsOf ns params) (\fps =>
+          andThen (traverseO (plStmtOf ir.at) sts) (\body =>
+          andThen (rootParamsOf members params) (\rps =>
+          andThen (traverseO (perRole params members rps fps body) (neToList (writeProofs w))) (\calls =>
+            mapOutcome (\roles =>
+              (MkProgramSpec path (writeRef w).digest path.declName.name members [] Columns varlenaMax (WriteCase [])
+                 roles, map snd calls))
+              (rolesMap (map fst calls)))))))
+  where
+    perRole : List StmtParam -> (members : List InputMember) -> List (RootParam (length members) WholeInput) -> List FnParam -> List PlStmt
+           -> WriteProof v' ref -> Outcome ((String, PreparedSpec (length members) WholeInput), DbObject (\_, _ => ()))
+    perRole params members rps fps body wp =
+      let principal = writePrincipal wp in
+      case rolesOf rs principal of
+        Missing => ice ("the principal " ++ principal.declName.name ++ " has no grizzle role")
+        Found (readRole, writerRole) =>
+          case (decEq (length fps <= 100) True, guardsOf params) of
+            (No _, _) => notYet (writeIR w).at "a write of more than 100 parameters"
+            (_, Refused e) => Refused e
+            (_, Internal e) => Internal e
+            (Yes fits, Done guards) =>
+              let fbody = MkFnBody [] guards [] (MkLockStatement [] () noAdvice) body []
+                            (ReturnsValue (EFnCall (Catalog FnPgCurrentXactId) []) (TyBuiltin TXid8))
+                  content = contentOf WriteFn (bytesFromUtf8 (identText (roleIdent writerRole) ++ "\n"
+                              ++ joinBy "," (map (\p => printType p.type) fps) ++ "\n" ++ printFnBody fbody))
+                  name = spellIn (InternalsSchema root) (Content WriteFn content)
+                  spec = MkFnSpec WriteFunction principal name fps fits fbody
+                  call = mkStmt (selectOnly (SelectExpr (EFnCall (Installed name) (map EParam (natsBelow (length fps)))) DerivedLabel ::: []))
+                           noAdvice (map (.type) fps) [MkColumn (identText name.name) (TyBuiltin TXid8)] in
+              mapOutcome (\prepared => ((principal.declName.name, prepared), fnObject spec writerRole readRole))
+                (preparedOf call members rps)
+      where
+        natsBelow : Nat -> List Nat
+        natsBelow Z = []
+        natsBelow (S k) = natsBelow k ++ [k]
+    rolesMap : List (String, a) -> Outcome (TotalMap String a)
+    rolesMap xs = Done (mapFromList xs)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- An installation
 
-||| An installation's programs lowered, beside what its DDL needs from them: the planner's index plan and the
-||| composite types its reads take.
+||| An installation's programs lowered, beside what its DDL needs from them: the planner's index plan.
 public export
 record LoweredPrograms where
   constructor MkLoweredPrograms
   programs : List ProgramSpec
+  ||| The installation's grizzle roles (each principal's read and writer roles).
+  roles : DdlRoles
+  ||| The roles' and logins' objects: each grizzle role's two roles, each login and its memberships.
+  roleObjects : List (DbObject (\_, _ => ()))
+  ||| The write functions, each owned by its principal's writer role.
+  functions : List (DbObject (\_, _ => ()))
   indexPlan : IndexPlan
-  composites : List CompositeObj
   root : RootName
   ||| The catalogue's spelling the planner planned the reads under (spellingOf), which the DDL spells by too.
   render : CatalogRender
   ||| Every enumeration's roster (Ddl.Roster): installation history, an input of the lowering, never recomputed here.
   codebook : Codebook
 
--- Each composite once, by name (two reads of one heading read one type).
-distinctComposites : List CompositeObj -> List CompositeObj
-distinctComposites = go []
-  where
-    go : List String -> List CompositeObj -> List CompositeObj
-    go _ [] = []
-    go seen (o :: os) = let k = identText o.name.schema ++ "." ++ identText o.name.name in
-      if elem k seen then go seen os else o :: go (k :: seen) os
-
 ||| Every planned read of an installation lowered, every refusal gathered; a write is refused at its node until this
 ||| slice lowers writes.
 export
-lowerPrograms : CheckedSchema -> LogicalSet -> Codebook -> Spelling -> PlannedCatalogue ap -> Outcome LoweredPrograms
-lowerPrograms cs ls cb sp pc =
+lowerPrograms : CheckedSchema -> Codebook -> Spelling -> PlannedCatalogue ap -> Outcome LoweredPrograms
+lowerPrograms cs cb sp pc =
   let d = checkedDesc cs in
   case author d.root.text of
     Missing => ice ("the root " ++ d.root.text ++ " is no author's name")
     Found root =>
-      andThen (both (gatherAll (lowerRead cs (wireEnvOf cb d) root) (plannedReads pc)) (gatherAll writeRefused (logicalPrograms ls))) (\(lowered, _) =>
-        Done (MkLoweredPrograms (map (.program) lowered) (catalogueIndexes pc) (distinctComposites (concatMap (.composites) lowered)) root sp.catalogue cb))
+      let env = wireEnvOf cb d in
+      andThen (rolesOf' root) (\rs =>
+      andThen (both (gatherAll (lowerRead cs env root) (plannedReads pc))
+                    (gatherAll (lowerWrite cs env root rs) (plannedWrites pc))) (\(reads, writes) =>
+      andThen (loginObjects root rs d) (\logins =>
+        Done (MkLoweredPrograms (reads ++ map fst writes) rs
+                (map DbRole (concatMap (\g => [readRoleObj g, writerRoleObj g]) (grizzleRoles rs)) ++ logins)
+                (internalsUsage root rs ++ concatMap snd writes)
+                (catalogueIndexes pc) root sp.catalogue cb))))
   where
-    writeRefused : LogicalProgram -> Outcome ()
-    writeRefused (WriteLogical w) = notYet w.at "lowering a write"
-    writeRefused (ReadLogical _) = Done ()
+    principals : List DeclPath
+    principals = nub (concatMap (\r => map readPrincipal (neToList (readProofs r))) (plannedReads pc)
+                       ++ concatMap (\w => map writePrincipal (neToList (writeProofs w))) (plannedWrites pc))
+    rolesOf' : RootName -> Outcome DdlRoles
+    rolesOf' root = grizzleRolesOf root principals
+    -- A write's callers reach its function in the internals schema: USAGE there to each read role that calls one.
+    internalsUsage : RootName -> DdlRoles -> List (DbObject (\_, _ => ()))
+    internalsUsage root rs =
+      concatMap (\p => case rolesOf rs p of
+                         Found (r, _) => [DbGrant ReadRole (GrantUsage (spell (InternalsSchema root)) r)]
+                         Missing => [])
+        (nub (concatMap (\w => map writePrincipal (neToList (writeProofs w))) (plannedWrites pc)))
 
-||| The DDL of an installation: its internals schema, its layers' objects (Ddl.Objects, over the planner's index plan)
-||| and the composite types its reads take, one statement per object, in creation order: the schemas, the domains, the
-||| composite types, the tables, the foreign keys, the indexes.
+||| The DDL of an installation: its internals schema, its layers' objects (Ddl.Objects, over the planner's index plan),
+||| its roles and logins, their authority (Ddl.Access: row security, grants and policies, from the policy views the
+||| access proofs hold) and the write functions, one statement per object, in creation order: the schemas, the domains,
+||| the tables, the foreign keys, the indexes, the roles and memberships, the authority, the functions.
 export
-installationDdl : CheckedSchema -> LogicalSet -> LoweredPrograms -> Outcome (List String)
-installationDdl cs ls lp =
+installationDdl : CheckedSchema -> LogicalSet -> PolicyViews -> LoweredPrograms -> Outcome (List String)
+installationDdl cs ls views lp =
   andThen (tupleChecks lp.render (relationsIR ls)) (\tc =>
+  andThen (computedSqls lp.render (relationsIR ls)) (\cc =>
   andThen (entailConstraints cs ls) (\plans =>
   andThen (decideStorage cs plans ls) (\sp =>
   andThen (rosterDomains lp.codebook) (\rosters =>
+  andThen (authorityObjects lp.render (relationsIR ls) lp.roles views) (\authority =>
   mapOutcome (\os => map (++ ";") (concatMap (\o => neToList (printDdl o))
       (the (List (DbObject (\_, _ => ()))) [DbSchema (spell (InternalsSchema lp.root))] ++ map DbSchema os.schemas
-        ++ map DbDomain rosters ++ map DbDomain os.domains ++ map DbComposite lp.composites ++ map DbTable os.tables
-        ++ map DbForeignKey os.foreignKeys ++ map DbIndex os.indexes)))
-    (schemaObjects cs tc lp.indexPlan sp)))))
+        ++ map DbDomain rosters ++ map DbDomain os.domains ++ map DbTable os.tables
+        ++ map DbForeignKey os.foreignKeys ++ map DbIndex os.indexes ++ lp.roleObjects ++ authority ++ lp.functions)))
+    (schemaObjects cs tc cc lp.indexPlan sp)))))))
