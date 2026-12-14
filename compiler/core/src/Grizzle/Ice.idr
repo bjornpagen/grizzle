@@ -240,8 +240,6 @@ data IceVerdict : Type where
   ||| An optimizer rule's result failed its own postcondition, or a pass did not lower its measure.
   RuleUnsound : IceVerdict
   MeasureNotLowered : IceVerdict
-  ||| A node whose stored mask is not its children's.
-  StaleMask : IceVerdict
   ||| The closure refused a region Logical.Rel built.
   RegionRefused : IceVerdict
   OneRowNoCommonHeading : IceVerdict
@@ -546,7 +544,6 @@ mistypedText (ReturnKindDiffers s) = "a function of " ++ subjectText s ++ " read
 verdictText : IceVerdict -> String
 verdictText RuleUnsound = "an optimizer rule's result fails its postcondition"
 verdictText MeasureNotLowered = "a pass changed its term without lowering its measure"
-verdictText StaleMask = "a node's stored mask is not its children's"
 verdictText RegionRefused = "the closure refused a region Logical.Rel built"
 verdictText OneRowNoCommonHeading = "two atoms the closure proves one row share no heading"
 verdictText OneRowNotTaken = "a one-row constant atom was found and none was taken"

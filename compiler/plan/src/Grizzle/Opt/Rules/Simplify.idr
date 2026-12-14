@@ -162,7 +162,7 @@ isEmpty _                      = False
 ||| selection, and no correlation row read (a head reading one would keep a stale correlation in the mask, which blocks
 ||| decorrelating the dependent join above it).
 isEmptyForm : Rel renv cenv h -> Bool
-isEmptyForm (Join _ (AtomsSnoc AtomsNil (AtomValues _ [])) [] _ _ m) = maskIsEmpty m
+isEmptyForm (Join _ (AtomsSnoc AtomsNil (AtomValues _ [])) [] _ _ m) = maskIsEmpty m.mask
 isEmptyForm _                                                       = False
 
 ||| The term replaced by the empty relation of its heading, where it may not raise (whose error emptying it would drop).

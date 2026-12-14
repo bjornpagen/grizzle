@@ -3,7 +3,8 @@
 ||| - Free-correlation masks: for every term built by the smart constructors over two headings, under a correlation
 |||   context of each depth 0 to 2 (regions of up to two atoms, every selection over every pair of rows, semijoins and
 |||   antijoins whose right side reads the left row, an outer row or none, and unions), the stored mask equals
-|||   the rows read, computed independently from the terms' column lists (not from masks), and `masksCorrect` holds.
+|||   the rows read, computed independently from the terms' column lists (not from masks); every stored mask is its
+|||   node's formula by its type (Rel's MaskOf).
 |||   The same after moving each term to a wider context (thinRel) and back (strengthenRel).
 ||| - The one equality: over every pair of a term set (columns, parameters and literals of two types, conjunctions,
 |||   applications), exprEq is structural equality and the interner gives equal tokens exactly to exprEq terms.
@@ -169,12 +170,9 @@ checkTerm : (cenv : List Heading) -> Nat -> Rel [] cenv LogicalTest.hT -> List F
 checkTerm cenv i r =
   let w = length cenv
       label = "context depth " ++ show w ++ ", term " ++ show i in
-  failIf (not (masksCorrect r)) "masksCorrect" label
-  ++ failIf (not (sameRows (maskRows w r) (readRows r))) "mask = rows read" label
-  ++ failIf (not (relMask r == recomputeMask r)) "stored = recomputed" label
+  failIf (not (sameRows (maskRows w r) (readRows r))) "mask = rows read" label
   ++ (let wide = thinRel {c' = hQ :: cenv} (Drop ThinId) r in
-      failIf (not (masksCorrect wide)) "masksCorrect after thinRel" label
-      ++ (case strengthenRel (Drop ThinId) wide of
+      (case strengthenRel (Drop ThinId) wide of
             StrongRel back => failIf (not (relMask back == relMask r)) "strengthenRel undoes thinRel" label
             RelReadsDropped => [MkFailure "strengthenRel undoes thinRel" label]))
 

@@ -93,7 +93,7 @@ regionShare Decorrelation _     _   _ = 0
 
 mutual
   measured : PassId -> Rel renv cenv h -> Measured
-  measured p (Join _ atoms sel _ _ m) = MkMeasured (regionShare p atoms sel m) (atomsWeight atoms + 2 * length sel)
+  measured p (Join _ atoms sel _ _ m) = MkMeasured (regionShare p atoms sel m.mask) (atomsWeight atoms + 2 * length sel)
   measured p (GroupBy _ input _ _) = both (MkMeasured (innerShare p True) 0) (measured p input)
   measured p (OrderLimit _ input _ _ _) = both (MkMeasured (innerShare p False) 0) (measured p input)
   measured p (FacetUnion a b rest _) =
@@ -167,13 +167,6 @@ atNode p env q s = case firstChange env (passRules p) (termOf q s) of
   Rewrote r q2 c => Sound (Moved q2 (chain (derivationOf s) (Here r c)))
   Broke _ why    => Failed why
 
-||| A node rebuilt from moved children by its smart constructor: its stored mask must be the one the same constructor
-||| gives its old children, or the node was stale, an internal inconsistency the rebuild would otherwise hide.
-rebuild : (stored, fromOld : ThinMask) -> Lazy (Swept env q) -> Swept env q
-rebuild stored fromOld result =
-  if stored == fromOld then result
-  else Failed (MkIce InOptPasses (Rejected StaleMask WholeInstallation))
-
 mutual
   ||| One bottom-up sweep: the children first, then the pass's first rule that changes the node.
   sweep : (p : PassId) -> (env : PassEnv p renv) -> (q : Rel renv cenv h) -> Swept env q
@@ -181,18 +174,19 @@ mutual
     Failed why => Failed why
     Sound s    => atNode p env q s
 
-  ||| The node with its children swept, rebuilt by its smart constructor (its mask recomputed) only where a child moved.
+  ||| The node with its children swept, rebuilt by its smart constructor (its mask its formula over the moved children)
+  ||| only where a child moved.
   sweepChildren : (p : PassId) -> (env : PassEnv p renv) -> (q : Rel renv cenv h) -> Swept env q
   sweepChildren _ _ (Join _ _ _ _ _ _) = Sound Kept
   sweepChildren p env (GroupBy hd input g m) = case sweep p env input of
     Failed why        => Failed why
     Sound Kept        => Sound Kept
-    Sound (Moved i d) => rebuild m (relMask (mkGroupBy hd input g)) (Sound (Moved (mkGroupBy hd i g) (InGroupBy d)))
+    Sound (Moved i d) => Sound (Moved (mkGroupBy hd i g) (InGroupBy d))
   sweepChildren p env (OrderLimit md input o lim m) = case sweep p env input of
     Failed why        => Failed why
     Sound Kept        => Sound Kept
     Sound (Moved i d) =>
-      rebuild m (relMask (mkOrderLimit md input o lim)) (Sound (Moved (mkOrderLimit md i o lim) (InOrderLimit d)))
+      Sound (Moved (mkOrderLimit md i o lim) (InOrderLimit d))
   sweepChildren p env (FacetUnion a b rest m) = case sweep p env a of
     Failed why => Failed why
     Sound sa => case sweep p env b of
@@ -201,8 +195,7 @@ mutual
         ArmsFailed why => Failed why
         ArmsSound sr =>
           if moved sa || moved sb || armsMoved sr
-            then rebuild m (relMask (mkFacetUnion a b rest)) $
-                   Sound (Moved (mkFacetUnion (termOf a sa) (termOf b sb) (armsOf rest sr))
+            then Sound (Moved (mkFacetUnion (termOf a sa) (termOf b sb) (armsOf rest sr))
                                 (InUnion (derivationOf sa) (derivationOf sb) (armsDerivationOf rest sr)))
             else Sound Kept
   sweepChildren p env (Fix base arm m) = case sweep p env base of
@@ -211,8 +204,7 @@ mutual
       Failed why => Failed why
       Sound ss =>
         if moved sb || moved ss
-          then rebuild m (relMask (mkFix base arm)) $
-                 Sound (Moved (mkFix (termOf base sb) (termOf arm ss)) (InFix (derivationOf sb) (derivationOf ss)))
+          then Sound (Moved (mkFix (termOf base sb) (termOf arm ss)) (InFix (derivationOf sb) (derivationOf ss)))
           else Sound Kept
   sweepChildren p env (Let bound body m) = case sweep p env bound of
     Failed why => Failed why
@@ -220,8 +212,7 @@ mutual
       Failed why => Failed why
       Sound sy =>
         if moved sb || moved sy
-          then rebuild m (relMask (mkLet bound body)) $
-                 Sound (Moved (mkLet (termOf bound sb) (termOf body sy)) (InLet (derivationOf sb) (derivationOf sy)))
+          then Sound (Moved (mkLet (termOf bound sb) (termOf body sy)) (InLet (derivationOf sb) (derivationOf sy)))
           else Sound Kept
   sweepChildren p env (DJoin k left right out m) = case sweep p env left of
     Failed why => Failed why
@@ -229,8 +220,7 @@ mutual
       Failed why => Failed why
       Sound sr =>
         if moved sl || moved sr
-          then rebuild m (relMask (mkDJoin k left right out)) $
-                 Sound (Moved (mkDJoin k (termOf left sl) (termOf right sr) out)
+          then Sound (Moved (mkDJoin k (termOf left sl) (termOf right sr) out)
                               (InDJoin (derivationOf sl) (derivationOf sr)))
           else Sound Kept
 

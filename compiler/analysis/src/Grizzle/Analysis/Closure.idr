@@ -1001,7 +1001,7 @@ closeJoinView v = closedOf (map atomOfView v.viewAtoms) (closeView v)
 ||| at `AtRoot` of the Join's own term, or a region a structural walk reaches). The same facts `decompose` gives there.
 export
 closureAt : (0 hd : Heading) -> (atoms : Atoms renv cenv out) -> (sel : List (Expr out TyBool))
-         -> (p : Proj out (attributes hd)) -> (0 sb : SetOrBag) -> (0 m : ThinMask)
+         -> (p : Proj out (attributes hd)) -> (0 sb : SetOrBag) -> (0 m : MaskOf (regionMask atoms sel p))
          -> (0 at : RegionAt q (MkSomeRel renv cenv hd (Join hd atoms sel p sb m))) -> Outcome (Closure q at)
 closureAt hd atoms sel p sb m _ = closeJoinView (regionView atoms sel p)
 

@@ -103,8 +103,8 @@ data RowsPerBinding : Type where
   ||| The closure refused a region Logical.Rel built: an internal error, never a decline.
   Broken : Ice -> RowsPerBinding
 
-oneRowPerBinding : (hd : Heading) -> Atoms renv cenv out -> List (Expr out TyBool) -> Proj out (attributes hd) -> SetOrBag
-                -> ThinMask -> RowsPerBinding
+oneRowPerBinding : (hd : Heading) -> (atoms : Atoms renv cenv out) -> (sel : List (Expr out TyBool))
+                -> (p : Proj out (attributes hd)) -> SetOrBag -> MaskOf (regionMask atoms sel p) -> RowsPerBinding
 oneRowPerBinding _ _ _ _ BagHead _ = OneRowPerBinding
 oneRowPerBinding hd atoms sel p SetHead m =
   case closureAt hd atoms sel p SetHead m AtRoot of

@@ -1,6 +1,5 @@
 ||| Checks of the optimizer's rules on hand-built instances, through `Opt.Rules.fire`, the one path a pass takes: each
-||| rule fires on its instance and leaves the shape it states, each rewritten term's stored masks are its recomputed ones
-||| (`masksCorrect`), each rule lowers its pass's measure, and each rule leaves alone the near miss its body excludes (the
+||| rule fires on its instance and leaves the shape it states (its stored masks are its formulas by type), each rule lowers its pass's measure, and each rule leaves alone the near miss its body excludes (the
 ||| kill of that condition), the call-bearing near misses among them (a discarded or newly evaluated call). Every logged
 ||| relation's passes replay from its original term (`replayPassed`, provably to the result, one instance per rule fired). The mechanized bag algebra and its wrong constructions are `BagTheory`; the
 ||| wrong constructions of an IR contraction are below (`contractionFunctional`, and `failing` blocks).
@@ -164,7 +163,6 @@ fires name p r q shape = case fire (passEnv noCalls p) r q of
   Declined         => [MkFailure (name ++ ": did not fire")]
   Broke _ why      => [MkFailure (name ++ ": inconsistent: " ++ formatIce why)]
   Rewrote _ q' _   =>
-    expect (masksCorrect q') (name ++ ": masks") ++
     expect (measureOf p q' < measureOf p q) (name ++ ": measure") ++
     expect (shape q') (name ++ ": shape")
 
@@ -318,11 +316,10 @@ passChecks =
                      replayed = replayPassed noCalls q d
                      r = fst (fst replayed) in
                  expect (isRegion q' && selectionOf q' == 1 && setHeaded q') "optimizeRel: shape"
-                      ++ expect (masksCorrect q') "optimizeRel: masks"
                       ++ expect (length (passedRules d) >= 2) "optimizeRel: rules fired"
                       ++ expect (length (snd replayed) == length (passedRules d))
                                 "optimizeRel: the replay meets one instance per rule fired"
-                      ++ expect (isRegion r && selectionOf r == 1 && setHeaded r && masksCorrect r)
+                      ++ expect (isRegion r && selectionOf r == 1 && setHeaded r)
                                 "optimizeRel: the derivation replayed from the original is the result's shape"
        Internal ice => [MkFailure ("optimizeRel: internal compiler error: " ++ formatIce ice)]
        Refused rs   => [MkFailure ("optimizeRel: refused, " ++ show (length (neToList rs)) ++ " refusals")]

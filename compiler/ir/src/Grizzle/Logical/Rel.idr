@@ -227,127 +227,105 @@ doutMask _ = maskEmpty
 -- Relations
 ------------------------------------------------------------------------------------------------------------------------
 
-||| A relational term. Build nodes with the smart constructors (`mkJoin`, ...): they compute the stored mask, and
-||| `masksCorrect` checks every node's stored mask against its recomputation (the property the tests hold).
+||| A node's stored mask: the correlation rows it reads, with an erased proof that it is `f`, its formula over the
+||| node's own terms and its children's stored masks. Every node holds one, so every stored mask is its term's whole
+||| mask by construction: reading it is O(1), and no stale mask is expressible.
 public export
-data Rel : List Heading -> List Heading -> Heading -> Type where
-  ||| One match region: π_head σ_selection (atom_1 ⋈ .. ⋈ atom_n), its head a set or a bag.
-  Join : (hd : Heading) -> Atoms renv cenv out -> (selection : List (Expr out TyBool)) -> Proj out (attributes hd)
-      -> SetOrBag -> (mask : ThinMask) -> Rel renv cenv hd
-  ||| γ: one row per distinct grouping, its aggregates over the input rows of that grouping. With no grouping term it
-  ||| is one row (the builder admits only aggregates defined on no row there: count).
-  GroupBy : (hd : Heading) -> Rel renv cenv l -> Grouping (l :: cenv) (attributes hd) -> (mask : ThinMask)
-         -> Rel renv cenv hd
-  ||| The input in an order, then at most a limit of its rows.
-  OrderLimit : OrderMode -> Rel renv cenv h -> OrderBy (h :: cenv) -> Limit cenv -> (mask : ThinMask) -> Rel renv cenv h
-  ||| ∪ of at least two arms (a set union: the arms of a rule).
-  FacetUnion : Rel renv cenv h -> Rel renv cenv h -> List (Rel renv cenv h) -> (mask : ThinMask) -> Rel renv cenv h
-  ||| μ: the least fixpoint of base ∪ recursive arm, the arm reading the rows so far as relation 0.
-  Fix : Rel renv cenv h -> Rel (h :: renv) cenv h -> (mask : ThinMask) -> Rel renv cenv h
-  ||| A relation bound once and read by the body as relation 0.
-  Let : Rel renv cenv l -> Rel (l :: renv) cenv h -> (mask : ThinMask) -> Rel renv cenv h
-  ||| A dependent join: the right side under the left row.
-  DJoin : (k : DKind) -> Rel renv cenv l -> Rel renv (l :: cenv) r -> DOut k cenv l r h -> (mask : ThinMask)
-       -> Rel renv cenv h
+record MaskOf (0 f : ThinMask) where
+  constructor MkMaskOf
+  mask : ThinMask
+  0 fresh : mask = f
 
-||| The correlation rows a term reads (stored, O(1)).
-export
-relMask : Rel renv cenv h -> ThinMask
-relMask (Join _ _ _ _ _ m) = m
-relMask (GroupBy _ _ _ m) = m
-relMask (OrderLimit _ _ _ _ m) = m
-relMask (FacetUnion _ _ _ m) = m
-relMask (Fix _ _ m) = m
-relMask (Let _ _ m) = m
-relMask (DJoin _ _ _ _ m) = m
-
+||| The mask of a match region over its atoms, selection and head.
+public export
 regionMask : Atoms renv cenv out -> List (Expr out TyBool) -> Proj out fs -> ThinMask
 regionMask atoms sel hd =
   maskUnion (atomsMask atoms) (maskDrop (atomsCount atoms) (maskUnion (listMask sel) (projMask hd)))
 
-export
+mutual
+  ||| A relational term. Each node stores its mask (`MaskOf`), its formula a function of its own terms and its
+  ||| children's masks; the smart constructors (`mkJoin`, ...) compute it.
+  public export
+  data Rel : List Heading -> List Heading -> Heading -> Type where
+    ||| One match region: π_head σ_selection (atom_1 ⋈ .. ⋈ atom_n), its head a set or a bag.
+    Join : (hd : Heading) -> (atoms : Atoms renv cenv out) -> (selection : List (Expr out TyBool))
+        -> (p : Proj out (attributes hd)) -> SetOrBag -> MaskOf (regionMask atoms selection p) -> Rel renv cenv hd
+    ||| γ: one row per distinct grouping, its aggregates over the input rows of that grouping. With no grouping term it
+    ||| is one row (the builder admits only aggregates defined on no row there: count).
+    GroupBy : (hd : Heading) -> (input : Rel renv cenv l) -> (g : Grouping (l :: cenv) (attributes hd))
+           -> MaskOf (maskUnion (relMask input) (maskDrop 1 (groupingMask g))) -> Rel renv cenv hd
+    ||| The input in an order, then at most a limit of its rows.
+    OrderLimit : OrderMode -> (input : Rel renv cenv h) -> (o : OrderBy (h :: cenv)) -> (lim : Limit cenv)
+              -> MaskOf (maskUnion (relMask input) (maskUnion (maskDrop 1 (orderMask o)) (limitMask lim)))
+              -> Rel renv cenv h
+    ||| ∪ of at least two arms (a set union: the arms of a rule).
+    FacetUnion : (a : Rel renv cenv h) -> (b : Rel renv cenv h) -> (rest : List (Rel renv cenv h))
+              -> MaskOf (maskUnions (relMask a :: relMask b :: relMasks rest)) -> Rel renv cenv h
+    ||| μ: the least fixpoint of base ∪ recursive arm, the arm reading the rows so far as relation 0.
+    Fix : (base : Rel renv cenv h) -> (arm : Rel (h :: renv) cenv h)
+       -> MaskOf (maskUnion (relMask base) (relMask arm)) -> Rel renv cenv h
+    ||| A relation bound once and read by the body as relation 0.
+    Let : (bound : Rel renv cenv l) -> (body : Rel (l :: renv) cenv h)
+       -> MaskOf (maskUnion (relMask bound) (relMask body)) -> Rel renv cenv h
+    ||| A dependent join: the right side under the left row.
+    DJoin : (k : DKind) -> (left : Rel renv cenv l) -> (right : Rel renv (l :: cenv) r) -> (out : DOut k cenv l r h)
+         -> MaskOf (maskUnion (relMask left) (maskUnion (maskDrop 1 (relMask right)) (doutMask out)))
+         -> Rel renv cenv h
+
+  ||| The correlation rows a term reads (stored, O(1)).
+  public export
+  relMask : Rel renv cenv h -> ThinMask
+  relMask (Join _ _ _ _ _ m) = m.mask
+  relMask (GroupBy _ _ _ m) = m.mask
+  relMask (OrderLimit _ _ _ _ m) = m.mask
+  relMask (FacetUnion _ _ _ m) = m.mask
+  relMask (Fix _ _ m) = m.mask
+  relMask (Let _ _ m) = m.mask
+  relMask (DJoin _ _ _ _ m) = m.mask
+
+  ||| The masks of a list of terms, in order.
+  public export
+  relMasks : List (Rel renv cenv h) -> List ThinMask
+  relMasks [] = []
+  relMasks (q :: qs) = relMask q :: relMasks qs
+
+||| A mask of formula f, computed (what every smart constructor stores).
+public export
+freshMask : (f : ThinMask) -> MaskOf f
+freshMask f = MkMaskOf f Refl
+
+-- A stored mask moved to an equal formula (a child replaced by one of the same mask).
+moved : MaskOf f -> (0 same : f = g) -> MaskOf g
+moved (MkMaskOf m prf) same = MkMaskOf m (trans prf same)
+
+public export
 mkJoin : (hd : Heading) -> Atoms renv cenv out -> List (Expr out TyBool) -> Proj out (attributes hd) -> SetOrBag
       -> Rel renv cenv hd
-mkJoin hd atoms sel p sb = Join hd atoms sel p sb (regionMask atoms sel p)
+mkJoin hd atoms sel p sb = Join hd atoms sel p sb (freshMask _)
 
-export
+public export
 mkGroupBy : (hd : Heading) -> Rel renv cenv l -> Grouping (l :: cenv) (attributes hd) -> Rel renv cenv hd
-mkGroupBy hd input g = GroupBy hd input g (maskUnion (relMask input) (maskDrop 1 (groupingMask g)))
+mkGroupBy hd input g = GroupBy hd input g (freshMask _)
 
-export
+public export
 mkOrderLimit : OrderMode -> Rel renv cenv h -> OrderBy (h :: cenv) -> Limit cenv -> Rel renv cenv h
-mkOrderLimit md input o lim =
-  OrderLimit md input o lim (maskUnion (relMask input) (maskUnion (maskDrop 1 (orderMask o)) (limitMask lim)))
+mkOrderLimit md input o lim = OrderLimit md input o lim (freshMask _)
 
-export
+public export
 mkFacetUnion : Rel renv cenv h -> Rel renv cenv h -> List (Rel renv cenv h) -> Rel renv cenv h
-mkFacetUnion a b rest = FacetUnion a b rest (maskUnions (relMask a :: relMask b :: map relMask rest))
+mkFacetUnion a b rest = FacetUnion a b rest (freshMask _)
 
-export
+public export
 mkFix : Rel renv cenv h -> Rel (h :: renv) cenv h -> Rel renv cenv h
-mkFix base recursive = Fix base recursive (maskUnion (relMask base) (relMask recursive))
+mkFix base recursive = Fix base recursive (freshMask _)
 
-export
+public export
 mkLet : Rel renv cenv l -> Rel (l :: renv) cenv h -> Rel renv cenv h
-mkLet bound body = Let bound body (maskUnion (relMask bound) (relMask body))
+mkLet bound body = Let bound body (freshMask _)
 
-export
+public export
 mkDJoin : (k : DKind) -> Rel renv cenv l -> Rel renv (l :: cenv) r -> DOut k cenv l r h -> Rel renv cenv h
-mkDJoin k left right out =
-  DJoin k left right out (maskUnion (relMask left) (maskUnion (maskDrop 1 (relMask right)) (doutMask out)))
-
-------------------------------------------------------------------------------------------------------------------------
--- The mask property
-------------------------------------------------------------------------------------------------------------------------
-
-mutual
-  ||| A term's mask recomputed from its leaves, ignoring every stored mask.
-  export
-  recomputeMask : Rel renv cenv h -> ThinMask
-  recomputeMask (Join _ atoms sel p _ _) = regionMask atoms sel p
-  recomputeMask (GroupBy _ input g _) = maskUnion (recomputeMask input) (maskDrop 1 (groupingMask g))
-  recomputeMask (OrderLimit _ input o lim _) =
-    maskUnion (recomputeMask input) (maskUnion (maskDrop 1 (orderMask o)) (limitMask lim))
-  recomputeMask (FacetUnion a b rest _) = maskUnion (recomputeMask a) (maskUnion (recomputeMask b) (armsRecompute rest))
-  recomputeMask (Fix base recursive _) = maskUnion (recomputeMask base) (recomputeMask recursive)
-  recomputeMask (Let bound body _) = maskUnion (recomputeMask bound) (recomputeMask body)
-  recomputeMask (DJoin _ left right out _) =
-    maskUnion (recomputeMask left) (maskUnion (maskDrop 1 (recomputeMask right)) (doutMask out))
-
-  armsRecompute : List (Rel renv cenv h) -> ThinMask
-  armsRecompute [] = maskEmpty
-  armsRecompute (a :: as) = maskUnion (recomputeMask a) (armsRecompute as)
-
--- A node's mask from its children's stored masks and its own terms: one node's work.
-localMask : Rel renv cenv h -> ThinMask
-localMask (Join _ atoms sel p _ _) = regionMask atoms sel p
-localMask (GroupBy _ input g _) = maskUnion (relMask input) (maskDrop 1 (groupingMask g))
-localMask (OrderLimit _ input o lim _) = maskUnion (relMask input) (maskUnion (maskDrop 1 (orderMask o)) (limitMask lim))
-localMask (FacetUnion a b rest _) = maskUnions (relMask a :: relMask b :: map relMask rest)
-localMask (Fix base arm _) = maskUnion (relMask base) (relMask arm)
-localMask (Let bound body _) = maskUnion (relMask bound) (relMask body)
-localMask (DJoin _ left right out _) = maskUnion (relMask left) (maskUnion (maskDrop 1 (relMask right)) (doutMask out))
-
-mutual
-  ||| Every node's stored mask equals its recomputation: the free-correlation property. Each node is checked against
-  ||| its children's stored masks, which are checked in turn, so by induction every stored mask is its full
-  ||| recomputation (`recomputeMask`), in one pass over the term.
-  export
-  masksCorrect : Rel renv cenv h -> Bool
-  masksCorrect r = if relMask r == localMask r then childrenCorrect r else False
-
-  childrenCorrect : Rel renv cenv h -> Bool
-  childrenCorrect (Join _ _ _ _ _ _) = True
-  childrenCorrect (GroupBy _ input _ _) = masksCorrect input
-  childrenCorrect (OrderLimit _ input _ _ _) = masksCorrect input
-  childrenCorrect (FacetUnion a b rest _) = if masksCorrect a then (if masksCorrect b then armsCorrect rest else False) else False
-  childrenCorrect (Fix base recursive _) = if masksCorrect base then masksCorrect recursive else False
-  childrenCorrect (Let bound body _) = if masksCorrect bound then masksCorrect body else False
-  childrenCorrect (DJoin _ left right _ _) = if masksCorrect left then masksCorrect right else False
-
-  armsCorrect : List (Rel renv cenv h) -> Bool
-  armsCorrect [] = True
-  armsCorrect (a :: as) = if masksCorrect a then armsCorrect as else False
+mkDJoin k left right out = DJoin k left right out (freshMask _)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Let uses
@@ -796,22 +774,66 @@ letsAtoms : Thin r r' -> Atoms r c out -> Atoms r' c out
 letsAtoms _ AtomsNil = AtomsNil
 letsAtoms t (AtomsSnoc rest a) = AtomsSnoc (letsAtoms t rest) (letsAtom t a)
 
+-- Moving atoms to a larger relation environment keeps each atom's correlation reads and their count, so a region's
+-- mask (erased lemmas, by induction).
+0 letsAtomMask : (t : Thin r r') -> (a : Atom r c h) -> atomMask (letsAtom t a) = atomMask a
+letsAtomMask _ (AtomLet _ _) = Refl
+letsAtomMask _ (AtomRel _) = Refl
+letsAtomMask _ (AtomRows _ _) = Refl
+letsAtomMask _ (AtomValues _ _) = Refl
+letsAtomMask _ (AtomCall _ _ _) = Refl
+
+0 letsAtomsMask : (t : Thin r r') -> (as : Atoms r c out) -> atomsMask (letsAtoms t as) = atomsMask as
+letsAtomsMask _ AtomsNil = Refl
+letsAtomsMask t (AtomsSnoc rest a) = rewrite letsAtomsMask t rest in rewrite letsAtomMask t a in Refl
+
+0 letsAtomsCount : (t : Thin r r') -> (as : Atoms r c out) -> atomsCount (letsAtoms t as) = atomsCount as
+letsAtomsCount _ AtomsNil = Refl
+letsAtomsCount t (AtomsSnoc rest _) = cong S (letsAtomsCount t rest)
+
+0 letsRegion : (t : Thin r r') -> (as : Atoms r c out) -> (sel : List (Expr out TyBool)) -> (p : Proj out fs)
+            -> regionMask as sel p = regionMask (letsAtoms t as) sel p
+letsRegion t as sel p = rewrite letsAtomsMask t as in rewrite letsAtomsCount t as in Refl
+
 mutual
-  ||| A term moved to a larger relation environment (weakening is `thinLets (Drop ThinId)`). Masks are unchanged:
-  ||| they are over the correlation context.
+  ||| A term moved to a larger relation environment (weakening is `thinLets (Drop ThinId)`). Masks are unchanged
+  ||| (they are over the correlation context): each node keeps its stored mask, moved to its new children by
+  ||| `thinLetsMask`.
   export
   thinLets : Thin r r' -> Rel r c h -> Rel r' c h
-  thinLets t (Join hd atoms sel p sb m) = Join hd (letsAtoms t atoms) sel p sb m
-  thinLets t (GroupBy hd input g m) = GroupBy hd (thinLets t input) g m
-  thinLets t (OrderLimit md input o lim m) = OrderLimit md (thinLets t input) o lim m
-  thinLets t (FacetUnion a b rest m) = FacetUnion (thinLets t a) (thinLets t b) (thinLetsAll t rest) m
-  thinLets t (Fix base arm m) = Fix (thinLets t base) (thinLets (Keep t) arm) m
-  thinLets t (Let bound body m) = Let (thinLets t bound) (thinLets (Keep t) body) m
-  thinLets t (DJoin k left right out m) = DJoin k (thinLets t left) (thinLets t right) out m
+  thinLets t (Join hd atoms sel p sb m) = Join hd (letsAtoms t atoms) sel p sb (moved m (letsRegion t atoms sel p))
+  thinLets t (GroupBy hd input g m) = GroupBy hd (thinLets t input) g (moved m (rewrite thinLetsMask t input in Refl))
+  thinLets t (OrderLimit md input o lim m) =
+    OrderLimit md (thinLets t input) o lim (moved m (rewrite thinLetsMask t input in Refl))
+  thinLets t (FacetUnion a b rest m) =
+    FacetUnion (thinLets t a) (thinLets t b) (thinLetsAll t rest)
+      (moved m (rewrite thinLetsMask t a in rewrite thinLetsMask t b in rewrite thinLetsAllMask t rest in Refl))
+  thinLets t (Fix base arm m) =
+    Fix (thinLets t base) (thinLets (Keep t) arm)
+      (moved m (rewrite thinLetsMask t base in rewrite thinLetsMask (Keep t) arm in Refl))
+  thinLets t (Let bound body m) =
+    Let (thinLets t bound) (thinLets (Keep t) body)
+      (moved m (rewrite thinLetsMask t bound in rewrite thinLetsMask (Keep t) body in Refl))
+  thinLets t (DJoin k left right out m) =
+    DJoin k (thinLets t left) (thinLets t right) out
+      (moved m (rewrite thinLetsMask t left in rewrite thinLetsMask t right in Refl))
 
   thinLetsAll : Thin r r' -> List (Rel r c h) -> List (Rel r' c h)
   thinLetsAll _ [] = []
   thinLetsAll t (x :: xs) = thinLets t x :: thinLetsAll t xs
+
+  0 thinLetsMask : (t : Thin r r') -> (q : Rel r c h) -> relMask (thinLets t q) = relMask q
+  thinLetsMask t (Join _ _ _ _ _ (MkMaskOf _ _)) = Refl
+  thinLetsMask t (GroupBy _ _ _ (MkMaskOf _ _)) = Refl
+  thinLetsMask t (OrderLimit _ _ _ _ (MkMaskOf _ _)) = Refl
+  thinLetsMask t (FacetUnion _ _ _ (MkMaskOf _ _)) = Refl
+  thinLetsMask t (Fix _ _ (MkMaskOf _ _)) = Refl
+  thinLetsMask t (Let _ _ (MkMaskOf _ _)) = Refl
+  thinLetsMask t (DJoin _ _ _ _ (MkMaskOf _ _)) = Refl
+
+  0 thinLetsAllMask : (t : Thin r r') -> (qs : List (Rel r c h)) -> relMasks (thinLetsAll t qs) = relMasks qs
+  thinLetsAllMask _ [] = Refl
+  thinLetsAllMask t (q :: qs) = rewrite thinLetsMask t q in rewrite thinLetsAllMask t qs in Refl
 
 export
 weakenLets : Rel renv cenv h -> Rel (l :: renv) cenv h
@@ -837,25 +859,25 @@ unletsAtoms t (AtomsSnoc rest a) = case (unletsAtoms t rest, unletsAtom t a) of
 mutual
   unlets : Thin r r' -> Rel r' c h -> Lookup (Rel r c h)
   unlets t (Join hd atoms sel p sb m) = case unletsAtoms t atoms of
-    Found atoms' => Found (Join hd atoms' sel p sb m)
+    Found atoms' => Found (mkJoin hd atoms' sel p sb)
     Missing => Missing
   unlets t (GroupBy hd input g m) = case unlets t input of
-    Found input' => Found (GroupBy hd input' g m)
+    Found input' => Found (mkGroupBy hd input' g)
     Missing => Missing
   unlets t (OrderLimit md input o lim m) = case unlets t input of
-    Found input' => Found (OrderLimit md input' o lim m)
+    Found input' => Found (mkOrderLimit md input' o lim)
     Missing => Missing
   unlets t (FacetUnion a b rest m) = case (unlets t a, unlets t b, unletsAll t rest) of
-    (Found a', Found b', Found rest') => Found (FacetUnion a' b' rest' m)
+    (Found a', Found b', Found rest') => Found (mkFacetUnion a' b' rest')
     _ => Missing
   unlets t (Fix base arm m) = case (unlets t base, unlets (Keep t) arm) of
-    (Found base', Found arm') => Found (Fix base' arm' m)
+    (Found base', Found arm') => Found (mkFix base' arm')
     _ => Missing
   unlets t (Let bound body m) = case (unlets t bound, unlets (Keep t) body) of
-    (Found bound', Found body') => Found (Let bound' body' m)
+    (Found bound', Found body') => Found (mkLet bound' body')
     _ => Missing
   unlets t (DJoin k left right out m) = case (unlets t left, unlets t right) of
-    (Found left', Found right') => Found (DJoin k left' right' out m)
+    (Found left', Found right') => Found (mkDJoin k left' right' out)
     _ => Missing
 
   unletsAll : Thin r r' -> List (Rel r' c h) -> Lookup (List (Rel r c h))
@@ -920,13 +942,13 @@ letSubAtoms s (AtomsSnoc rest a) = AtomsSnoc (letSubAtoms s rest) (letSubAtom s 
 
 mutual
   letSubRel : LetSub r r' -> Rel r c h -> Rel r' c h
-  letSubRel s (Join hd atoms sel p sb m) = Join hd (letSubAtoms s atoms) sel p sb m
-  letSubRel s (GroupBy hd input g m) = GroupBy hd (letSubRel s input) g m
-  letSubRel s (OrderLimit md input o lim m) = OrderLimit md (letSubRel s input) o lim m
-  letSubRel s (FacetUnion a b rest m) = FacetUnion (letSubRel s a) (letSubRel s b) (letSubAll s rest) m
-  letSubRel s (Fix base arm m) = Fix (letSubRel s base) (letSubRel (LetSubUnder s) arm) m
-  letSubRel s (Let bound body m) = Let (letSubRel s bound) (letSubRel (LetSubUnder s) body) m
-  letSubRel s (DJoin k left right out m) = DJoin k (letSubRel s left) (letSubRel s right) out m
+  letSubRel s (Join hd atoms sel p sb _) = mkJoin hd (letSubAtoms s atoms) sel p sb
+  letSubRel s (GroupBy hd input g _) = mkGroupBy hd (letSubRel s input) g
+  letSubRel s (OrderLimit md input o lim _) = mkOrderLimit md (letSubRel s input) o lim
+  letSubRel s (FacetUnion a b rest _) = mkFacetUnion (letSubRel s a) (letSubRel s b) (letSubAll s rest)
+  letSubRel s (Fix base arm _) = mkFix (letSubRel s base) (letSubRel (LetSubUnder s) arm)
+  letSubRel s (Let bound body _) = mkLet (letSubRel s bound) (letSubRel (LetSubUnder s) body)
+  letSubRel s (DJoin k left right out _) = mkDJoin k (letSubRel s left) (letSubRel s right) out
 
   letSubAll : LetSub r r' -> List (Rel r c h) -> List (Rel r' c h)
   letSubAll _ [] = []
