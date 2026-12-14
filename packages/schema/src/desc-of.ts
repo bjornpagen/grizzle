@@ -4,7 +4,7 @@
  * what names a layer it reads (queries, update programs, access declarations, flows), each exported by name or inside
  * an exported array. One installation per layer reached that is no reached layer's base. Its members are what its
  * layers list (a member two layers list is GZ0104; one a declaration reaches that no layer of the installation lists is
- * GZ0105); a named type is placed in the lowest layer whose declarations reach it. Every declaration that holds no
+ * GZ0105); a named type is listing in the lowest layer whose declarations reach it. Every declaration that holds no
  * refusal is lowered once, through one Lower that resolves what it names and notes where each node was built; the
  * description's sets are put in canonical order, the spans indexed by the nodes' preorder indexes with their files made
  * paths from the project root, and each declaration mapped to the module that exports it or its layer, under its name.
@@ -136,7 +136,7 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 	const layerModules = new Map<SchemaInfo, string>()
 	const readers: Array<Exported> = []
 	for (const x of exported.values()) {
-		const p = x.info.placement
+		const p = x.info.locus
 		if (p.kind === "layer") {
 			layerModules.set(p.info, x.module)
 			reachLayers(p.info, layers, refusals)
@@ -161,10 +161,10 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 		)
 	}
 	// Each member at the one layer that lists it.
-	const placed = new Map<DeclInfo, SchemaInfo>()
+	const listing = new Map<DeclInfo, SchemaInfo>()
 	for (const s of layers.values()) {
 		for (const m of s.members) {
-			const other = placed.get(m.decl)
+			const other = listing.get(m.decl)
 			appendAll(
 				refusals,
 				other === undefined
@@ -178,14 +178,14 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 						]
 			)
 			if (other === undefined) {
-				placed.set(m.decl, s)
+				listing.set(m.decl, s)
 			}
 		}
 	}
 	for (const x of exported.values()) {
 		appendAll(
 			refusals,
-			x.info.placement.kind === "member" && !placed.has(x.info)
+			x.info.locus.kind === "member" && !listing.has(x.info)
 				? [
 						{
 							code: "GZ0105",
@@ -196,12 +196,12 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 				: []
 		)
 	}
-	appendAll(refusals, duplicateNames([...placed.keys(), ...readers.map((r) => r.info)]))
+	appendAll(refusals, duplicateNames([...listing.keys(), ...readers.map((r) => r.info)]))
 	const bases = new Set([...layers.values()].flatMap((s) => s.bases.map((b) => b.name)))
 	const inputs = [...layers.values()]
 		.filter((s) => !bases.has(s.name))
 		.toSorted((a, b) => compareCodePoints(a.name, b.name))
-		.flatMap((top) => inputOf(root, top, { placed, readers, layerModules }, refusals))
+		.flatMap((top) => inputOf(root, top, { listing, readers, layerModules }, refusals))
 	return refusals.length > 0
 		? { kind: "refused", refusals: refusals.map((r) => located(root, r)) }
 		: { kind: "described", inputs }
@@ -253,7 +253,7 @@ const layersOf = (top: SchemaInfo, refusals: Array<Refusal>): ReadonlyArray<Sche
 
 /** What the walk found: each member's layer, the readers, and each layer's module. */
 interface Found {
-	readonly placed: ReadonlyMap<DeclInfo, SchemaInfo>
+	readonly listing: ReadonlyMap<DeclInfo, SchemaInfo>
 	readonly readers: ReadonlyArray<Exported>
 	readonly layerModules: ReadonlyMap<SchemaInfo, string>
 }
@@ -276,7 +276,7 @@ const inputOf = (
 		closures.get(from.name)?.has(to) ?? false
 	const readers = new Set(
 		found.readers.flatMap((r) =>
-			r.info.placement.kind === "reads" && inLayers.has(r.info.placement.layer.name) ? [r.info] : []
+			r.info.locus.kind === "reads" && inLayers.has(r.info.locus.layer.name) ? [r.info] : []
 		)
 	)
 	const spans = new Map<object, SourceSpan>()
@@ -307,7 +307,7 @@ const inputOf = (
 			const info = target.decl
 			const holder = holders.at(-1) ?? { kind: "type", info }
 			const at = holder.info.span
-			const p = info.placement
+			const p = info.locus
 			const unreached = (layer: SchemaInfo): void => {
 				if (!inLayers.has(layer.name)) {
 					refuse(
@@ -325,7 +325,7 @@ const inputOf = (
 			}
 			switch (p.kind) {
 				case "member": {
-					const s = found.placed.get(info)
+					const s = found.listing.get(info)
 					if (s === undefined) {
 						refuse(
 							"GZ0105",
@@ -377,23 +377,23 @@ const inputOf = (
 			s.name,
 			[
 				...s.members.flatMap((m) =>
-					found.placed.get(m.decl) === s ? lowerIn({ kind: "layer", info: m.decl, layer: s }) : []
+					found.listing.get(m.decl) === s ? lowerIn({ kind: "layer", info: m.decl, layer: s }) : []
 				),
 				...[...readers].flatMap((info) =>
-					info.placement.kind === "reads" && info.placement.layer.name === s.name
+					info.locus.kind === "reads" && info.locus.layer.name === s.name
 						? lowerIn({ kind: "layer", info, layer: s })
 						: []
 				)
 			]
 		])
 	)
-	// Named types: each lowered once (what it reaches, reached too), then placed in the lowest layer reaching it.
+	// Named types: each lowered once (what it reaches, reached too), then listing in the lowest layer reaching it.
 	const typeNodes = new Map<DeclInfo, ReadonlyArray<Lowered>>()
 	for (let next = [...typeReach.keys()].find((t) => !typeNodes.has(t)); next !== undefined;) {
 		typeNodes.set(next, lowerIn({ kind: "type", info: next }))
 		next = [...typeReach.keys()].find((t) => !typeNodes.has(t))
 	}
-	const typeLayers = placeTypes(typeReach, typeUsers, layers, closures, refusals)
+	const typeLayers = typeLoci(typeReach, typeUsers, layers, closures, refusals)
 	const emitted: Array<D.Export> = layers.flatMap((s) => {
 		const module = found.layerModules.get(s)
 		return module === undefined ? [] : [{ kind: "schema", name: s.name, module, export: s.name }]
@@ -407,7 +407,7 @@ const inputOf = (
 	}
 	for (const s of layers) {
 		for (const m of s.members) {
-			if (found.placed.get(m.decl) === s) {
+			if (found.listing.get(m.decl) === s) {
 				emitted.push(...exportOf(m.decl, found.layerModules.get(s)))
 			}
 		}
@@ -465,7 +465,7 @@ const exportOf = (info: DeclInfo, module: string | undefined): ReadonlyArray<D.E
  * Each named type's layer: the lowest of the layers reaching it, directly or through the types reaching it, the one
  * every other lies above; a type two layers reach, neither below the other, is refused, naming both.
  */
-const placeTypes = (
+const typeLoci = (
 	typeReach: ReadonlyMap<DeclInfo, ReadonlySet<string>>,
 	typeUsers: ReadonlyMap<DeclInfo, ReadonlySet<DeclInfo>>,
 	layers: ReadonlyArray<SchemaInfo>,
@@ -490,14 +490,14 @@ const placeTypes = (
 			reaching.set(t, into)
 		}
 	}
-	const placed = new Map<DeclInfo, SchemaInfo>()
+	const listing = new Map<DeclInfo, SchemaInfo>()
 	for (const [t, ls] of reaching) {
 		const names = [...ls]
 		const lowest = names.filter((l) => names.every((m) => closures.get(m)?.has(l) ?? false))
 		const [only] = lowest
 		const s = only === undefined ? undefined : byName.get(only)
 		if (s !== undefined) {
-			placed.set(t, s)
+			listing.set(t, s)
 		} else {
 			const [a = "", b = ""] = names.toSorted(compareCodePoints)
 			refusals.push({
@@ -507,7 +507,7 @@ const placeTypes = (
 			})
 		}
 	}
-	return placed
+	return listing
 }
 
 const schemaOf = (layer: SchemaInfo, lowered: ReadonlyArray<Lowered>): D.Schema => {

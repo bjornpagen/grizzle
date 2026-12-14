@@ -565,7 +565,7 @@ export interface FlowDeclaration {
 	readonly pauseHandles: ReadonlyArray<Usable>
 }
 
-/** `den.flow("import", Qti, {...})`: a flow, placed in the layer it reads. */
+/** `den.flow("import", Qti, {...})`: a flow, belonging to the layer it reads. */
 export const flow = (name: string, layer: ReadLayer<string>, f: FlowDeclaration): Decl => {
 	const span = here()
 	const refusals = [
@@ -578,7 +578,7 @@ export const flow = (name: string, layer: ReadLayer<string>, f: FlowDeclaration)
 	return {
 		decl: {
 			kind: "flow",
-			placement: { kind: "reads", layer: layer.info },
+			locus: { kind: "reads", layer: layer.info },
 			name,
 			span,
 			refusals,

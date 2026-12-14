@@ -3,7 +3,7 @@
  * value named by the literal its constructor is given, and a layer lists its members, `g.schema("Published",
  * [PublishedForm, ...], [g.inclusion(...), ...])`, or `g.layer("Grading", [Published], relations, statements)` over its
  * bases. The layer's relation names type the rules that read it (rule.ts), so an atom over a relation of no layer below
- * is a type error. Named types (refinements, enumerations, sums) are listed by no layer: each is placed in the lowest
+ * is a type error. Named types (refinements, enumerations, sums) are listed by no layer: each belongs to the lowest
  * layer whose members reach it (desc-of.ts).
  *
  * Every option is a value (`g.hidden`, `g.keyed`, `g.immutable`), never a string; every attribute a member names is a
@@ -46,7 +46,7 @@ import {
 	lowers,
 	type Member,
 	type Order,
-	memberPlacement,
+	memberLocus,
 	nonEmptyOf,
 	type Refusal,
 	refusedLowering,
@@ -58,7 +58,7 @@ import {
 	type SchemaInfo,
 	thenLower,
 	type Ty,
-	typePlacement,
+	typeLocus,
 	type Valued,
 	valued,
 	writingOf
@@ -141,7 +141,7 @@ const refinementOf = <const N extends string, B extends Ty, V>(
 ): Refinement<N, B, V> => {
 	const decl = declInfo(
 		"refinement",
-		typePlacement,
+		typeLocus,
 		name,
 		span,
 		[...base.refusals, ...(check.kind === "check" ? check.predicate.refusals : [])],
@@ -201,7 +201,7 @@ const enumerationOf = <const N extends string, const Vs extends string, O extend
 	const [first, ...rest] = values
 	const decl = declInfo(
 		"enumeration",
-		typePlacement,
+		typeLocus,
 		name,
 		span,
 		refusedWhen(
@@ -266,7 +266,7 @@ export const sum = <const N extends string, const A extends Readonly<Record<stri
 	const entries = nonEmptyOf(Object.entries(arms))
 	const decl = declInfo(
 		"sum",
-		typePlacement,
+		typeLocus,
 		name,
 		span,
 		[
@@ -324,7 +324,7 @@ const member = (
 	lowering: Lowering<Lowered>
 ): Member => ({
 	member: true,
-	decl: declInfo(kind, memberPlacement, name, span, refusals, lowering)
+	decl: declInfo(kind, memberLocus, name, span, refusals, lowering)
 })
 
 /** How a relation is written: insert-only, mutable within a lock group, or not at all (a derived or constant relation). */
@@ -408,7 +408,7 @@ const relationValue = <N extends string, H extends Heading, M extends Mode>(
 		source: (l) => ({ kind: "relation", name: l.ref(self) }),
 		decl: declInfo(
 			"relation",
-			memberPlacement,
+			memberLocus,
 			name,
 			span,
 			[...h.refusals, ...k.refusals, ...refusals],

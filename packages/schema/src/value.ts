@@ -28,7 +28,7 @@ export type Order = "ordered" | "unordered"
  * A type tag: a primitive, a named type by its declared name (a refinement and its base's tag, a sum, the arm tag of
  * a sum (text to the engine, one sum's alone to tsc), one value of an enumeration and its order, or a set of its values), a range, a vector of its dimension count, or `free` for a term
  * only the engine types. A named type's tag holds the literal its declaration was given, so two refinements of text
- * are two types, and no layer: a type is placed in the layer its readers reach it from (desc-of.ts). A refinement's
+ * are two types, and no layer: a type belongs to the layer its readers reach it from (desc-of.ts). A refinement's
  * tag holds its base's, so a catalogue function applies to it at its base (the engine's FnAtBase).
  */
 export type Ty =
@@ -249,19 +249,19 @@ export type DeclKindOf = D.DeclKind | "constraint" | "policy" | "watch" | "psqlL
  * - `reads`: a query, update program or access declaration, in the layer it names as its argument;
  * - `layer`: a schema layer itself.
  */
-export type Placement =
+export type Locus =
 	| { readonly kind: "member" }
 	| { readonly kind: "type" }
 	| { readonly kind: "reads"; readonly layer: SchemaInfo }
 	| { readonly kind: "layer"; readonly info: SchemaInfo }
 
 /**
- * What every declaration value holds under `decl`: its kind, its placement, its name (the literal its constructor was
+ * What every declaration value holds under `decl`: its kind, its locus, its name (the literal its constructor was
  * given), where it was built, its refusals, and how it lowers.
  */
 export interface DeclInfo extends Refused {
 	readonly kind: DeclKindOf
-	readonly placement: Placement
+	readonly locus: Locus
 	readonly name: string
 	readonly span: SourceSpan
 	readonly lowering: Lowering<Lowered>
@@ -271,7 +271,7 @@ export interface Decl {
 	readonly decl: DeclInfo
 }
 
-/** A declaration a layer lists: its placement is `member`. */
+/** A declaration a layer lists: its locus is `member`. */
 export interface Member extends Decl {
 	readonly member: true
 }
@@ -288,14 +288,14 @@ export interface SchemaInfo {
 /** A declaration, lowering only where it holds no refusal. */
 export const declInfo = (
 	kind: DeclKindOf,
-	placement: Placement,
+	locus: Locus,
 	name: string,
 	span: SourceSpan,
 	refusals: ReadonlyArray<Refusal>,
 	lowering: Lowering<Lowered>
 ): DeclInfo => ({
 	kind,
-	placement,
+	locus,
 	name,
 	span,
 	refusals,
@@ -309,8 +309,8 @@ export const lowers = (lower: (l: Lower) => Lowered): Lowering<Lowered> => ({
 
 export const refusedLowering: Lowering<Lowered> = { kind: "refused" }
 
-export const memberPlacement: Placement = { kind: "member" }
-export const typePlacement: Placement = { kind: "type" }
+export const memberLocus: Locus = { kind: "member" }
+export const typeLocus: Locus = { kind: "type" }
 
 export const isDecl = (v: unknown): v is Decl =>
 	typeof v === "object" &&

@@ -1,5 +1,5 @@
 /**
- * Programs and access: what names the layer it reads as its argument, and is placed in it (value.ts Placement
+ * Programs and access: what names the layer it reads as its argument, and belongs to it (value.ts Locus
  * `reads`). Queries (`g.query("recordedForm", Published)`), update programs, principals and their policies, login roles,
  * psql logins, watches and endpoints. Every option is a value (`g.call`, `g.GET`, `g.guarded`), never a string.
  */
@@ -402,7 +402,7 @@ export const updateProgram = <N extends string>(
 // ---------------------------------------------------------------------------------------------------------------
 // Principals and policies
 
-/** A principal: the claims its callers bring and what it may call, placed in the layer it names. */
+/** A principal: the claims its callers bring and what it may call, belonging to the layer it names. */
 export interface Principal extends Decl {
 	readonly name: string
 	readonly layer: SchemaInfo
@@ -470,7 +470,7 @@ export const tuplesWhere = <P>(
 	predicate
 })
 
-/** A policy: one principal's rule for one operation on one relation, placed in its principal's layer. */
+/** A policy: one principal's rule for one operation on one relation, belonging to its principal's layer. */
 export interface Policy extends Decl {
 	readonly policy: true
 }
@@ -695,7 +695,7 @@ export interface Watch extends Decl {
 	readonly name: string
 }
 
-/** A watch: `query`, whose readers re-read it at most every `freshnessMillis` milliseconds, placed in its layer. */
+/** A watch: `query`, whose readers re-read it at most every `freshnessMillis` milliseconds, belonging to its layer. */
 export const watch = (name: string, query: QueryProgram, freshnessMillis: number): Watch => {
 	const span = here()
 	return {
