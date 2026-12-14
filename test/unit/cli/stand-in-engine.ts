@@ -1,10 +1,10 @@
 /**
- * A stand-in for grizzle-compile in the command line's tests: a Node program that keeps docs/engine.md's exchange (one
+ * A stand-in for grizzle-compile in the command line's tests: a Node program that keeps the exchange packages/engine/src/protocol.ts states (one
  * request line read from standard input, one answer line written to standard output for it, exit 0 at the end of the
  * input) and answers by its one argument:
  *
  * - `generate`: every module some installation's EmitMap names, its pair a pure function of the request (the module,
- *   the roots that emit it, and each installation's history kind), and one MCP document per installation;
+ *   and the roots that emit it), and per installation one MCP document and its admin module;
  * - `refuse:<name>`: a refusal GZ0199 at the first node of the first installation's desc whose `name` is `<name>`;
  * - `ice`: an internal compiler error.
  *
@@ -54,7 +54,7 @@ const nodeNamed = (desc: unknown, name: string): number => {
 }
 
 const line = (answer: string): string =>
-	`{"answer":${answer},"format":"grizzle.engine.answer","version":1}\n`
+	`{"answer":${answer},"format":"grizzle.engine.answer","version":2}\n`
 
 const answerTo = (request: string, mode: string): string => {
 	const read = readCanonical(request)
@@ -63,29 +63,31 @@ const answerTo = (request: string, mode: string): string => {
 			`{"code":"GZ0001","kind":"unreadable","message":${jsonString(read.detail)},"path":"$"}`
 		)
 	}
-	const installations = items(field(field(read.value, "request"), "installations"))
+	const inputs = items(field(field(read.value, "request"), "inputs"))
 	if (mode === "ice") {
 		return line(`{"kind":"ice","message":"the stand-in's internal compiler error"}`)
 	}
 	if (Str.startsWith("refuse:")(mode)) {
 		const name = Str.slice("refuse:".length)(mode)
-		const desc = field(field(installations[0], "input"), "description")
+		const desc = field(inputs[0], "description")
 		const root = text(field(desc, "root"))
 		const node = nodeNamed(desc, name)
 		return line(
-			`{"kind":"refused","refusals":[{"code":"GZ0199","message":${jsonString(`${name} is refused by the stand-in`)},"node":${node},"root":${jsonString(root)}}]}`
+			`{"kind":"refused","refusals":[{"at":{"kind":"node","node":${node},"root":${jsonString(root)}},"code":"GZ0199","message":${jsonString(`${name} is refused by the stand-in`)}}]}`
 		)
 	}
 	const emitters = new Map<string, Array<string>>()
 	const documents: Array<string> = []
-	for (const installation of installations) {
-		const input = field(installation, "input")
+	const admin: Array<string> = []
+	for (const input of inputs) {
 		const root = text(field(field(input, "description"), "root"))
-		const history = text(field(field(installation, "history"), "kind"))
 		for (const e of items(field(field(input, "emit"), "exports"))) {
 			const module = text(field(e, "module"))
-			emitters.set(module, [...(emitters.get(module) ?? []), `${root} (${history})`])
+			emitters.set(module, [...(emitters.get(module) ?? []), root])
 		}
+		admin.push(
+			`{"root":${jsonString(root)},"text":${jsonString(`export const root = ${jsonString(root)}\n`)}}`
+		)
 		documents.push(
 			`{"kind":"mcp","name":"web","root":${jsonString(root)},"text":${jsonString(`{"root":${jsonString(root)}}\n`)}}`
 		)
@@ -95,7 +97,7 @@ const answerTo = (request: string, mode: string): string => {
 		return `{"dts":${jsonString(`export declare const roots: string\n`)},"js":${jsonString(`export const roots = ${jsonString(roots)}\n`)},"module":${jsonString(module)}}`
 	})
 	return line(
-		`{"documents":[${Arr.join(documents, ",")}],"kind":"generated","modules":[${Arr.join(modules, ",")}]}`
+		`{"admin":[${Arr.join(admin, ",")}],"documents":[${Arr.join(documents, ",")}],"kind":"generated","modules":[${Arr.join(modules, ",")}],"reports":[]}`
 	)
 }
 

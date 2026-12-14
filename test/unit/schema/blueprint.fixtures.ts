@@ -1,6 +1,6 @@
 /** What blueprint.test.ts reads: metis's Learning Commons schema module and release admin, restated in v2's schema API. */
 
-import { generateRequest } from "@bjornpagen/grizzle-engine/protocol"
+import { requestLine } from "@bjornpagen/grizzle-engine/protocol"
 import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
 import { decodeInput, encodeInput } from "@bjornpagen/grizzle-schema/wire"
@@ -93,7 +93,7 @@ export const committedReleaseRequestIsCurrent = Effect.gen(function* () {
 	const committed = yield* fileText(joinPath(repoRoot, releaseRequestPath))
 	assert.equal(
 		committed,
-		`${generateRequest([{ input: written.text, history: { kind: "fresh" } }])}\n`,
+		`${requestLine({ kind: "generate", inputs: [written.text] })}\n`,
 		`${releaseRequestPath} is the command line's request`
 	)
 })

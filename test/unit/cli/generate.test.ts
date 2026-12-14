@@ -1,5 +1,5 @@
 /**
- * `grizzle generate` and `grizzle check` against a stand-in engine that keeps docs/engine.md's exchange.
+ * `grizzle generate` and `grizzle check` against a stand-in engine that keeps the exchange packages/engine/src/protocol.ts states.
  *
  * - generate writes the engine's answer and check then reports nothing; every way a generated file goes stale (deleted,
  *   edited, a stray one) is refused by check, naming the file; generate puts the files back.
@@ -7,7 +7,7 @@
  *   written.
  * - Every answer line that breaks the protocol is refused.
  *
- * Oracle: the specification, docs/engine.md; the fixture module's own source lines for spans.
+ * Oracle: the specification, packages/engine/src/protocol.ts; the fixture module's own source lines for spans.
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
@@ -37,7 +37,7 @@ export const generateWritesWhatCheckAcceptsAndCheckRefusesEveryStaleFile = prope
 		check: (_, c) => (t) => generateThenCheck(t, c),
 		oracle: {
 			kind: "specification",
-			name: "docs/engine.md sections 3 and 4: the answer's files, and what the command line owns"
+			name: "packages/engine/src/protocol.ts and packages/cli/src/generate.ts: the answer's files, and what the command line owns"
 		},
 		box: "every way a generated file differs from the answer, and none",
 		kept: [],
@@ -95,7 +95,7 @@ export const everyAnswerLineThatBreaksTheProtocolIsRefused = property.exhaust(
 			"a malformed code"
 		] satisfies ReadonlyArray<Reached<Malformed>>,
 		check: (_, c) => (m) => malformedAnswersAreRefused(m, c),
-		oracle: { kind: "specification", name: "docs/engine.md section 3, The answer" },
+		oracle: { kind: "specification", name: "packages/engine/src/protocol.ts, The answer" },
 		box: "every malformation",
 		kept: [],
 		kills: [

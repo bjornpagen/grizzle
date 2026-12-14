@@ -5,8 +5,7 @@ import { Array as Arr, Console, Effect, FileSystem, Path } from "effect"
 import { artifactFiles, engineIn } from "#cli/engine.ts"
 
 /**
- * Packs a built grizzle-compile as one target's artifact of the engine package (docs/engine.md "5. Where the engine
- * comes from"): the build's directory copied whole, modes kept, into packages/engine/targets/<target>/ (whatever was
+ * Packs a built grizzle-compile as one target's artifact of the engine package (packages/engine/src/index.ts): the build's directory copied whole, modes kept, into packages/engine/targets/<target>/ (whatever was
  * there removed first), and its manifest, engine.json, written beside it with the digest of every file, then read back
  * as the command line reads it, digest checked:
  *

@@ -1,5 +1,5 @@
 /**
- * Running the engine (docs/engine.md "1. The exchange"): one process per run, started with an empty environment,
+ * Running the engine (packages/engine/src/protocol.ts): one process per run, started with an empty environment,
  * handed one request line on its standard input, which it then closes; the engine answers one line and exits 0. The
  * engine is any executable that keeps the contract: the packaged one for the host's target, its digest checked before
  * it runs, or, in tests, a stand-in run by Node.

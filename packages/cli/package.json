@@ -1,7 +1,7 @@
 {
 	"name": "@bjornpagen/grizzle",
 	"private": true,
-	"description": "grizzle's command line, `grizzle generate` and `grizzle check`: runs a project's schema modules, compiles them with the prebuilt engine, and writes or checks each module's generated pair (docs/engine.md)",
+	"description": "grizzle's command line, `grizzle generate` and `grizzle check`: runs a project's schema modules, compiles them with the prebuilt engine, and writes or checks each module's generated pair (packages/engine/src/protocol.ts)",
 	"license": "0BSD",
 	"author": "Bjorn Pagen <11238136+bjornpagen@users.noreply.github.com>",
 	"type": "module",

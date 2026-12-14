@@ -1,8 +1,19 @@
 /**
- * The engine's protocol texts (docs/engine.md "2. The request", "3. The answer"): canonical JSON read through
- * grizzle-text's strict reader and writer, and the answer line read: exactly one canonical JSON text of the answer
- * format, checked by writing what was parsed back in its one form and requiring the same text, then narrowed member by
- * member to the closed Answer. Anything else is the engine's fault, never the author's.
+ * The engine's protocol, the one statement of it: the contract between the `grizzle` command line (packages/cli) and
+ * `grizzle-compile` (compiler/compile), formats `grizzle.engine.request` and `grizzle.engine.answer`, version 2.
+ *
+ * The engine is a pure function from requests to answers. It takes no argument, reads one request per line on its
+ * standard input and writes exactly one answer line per request on its standard output, in order, flushed, and exits
+ * 0 at the end of its input; any other exit, or output that is not one answer line per request, is an engine fault. A
+ * line is one canonical JSON text and one `\n`: UTF-8, members in code point order, no whitespace, every member
+ * present, no null, integers only (safe, written canonically), NFC strings and keys. The engine opens no file, reads no
+ * environment variable (the command line starts it with none) and writes nothing else: the command line does every read
+ * and every write, and holds a whole answer to the files it may name before it writes any. One run and an editor's
+ * resident loop are the same exchange: a run sends one line and closes the input.
+ *
+ * This module writes request lines and reads answer lines, each answer read strictly: its text must be the canonical
+ * text of what was parsed, then every member is narrowed to the types below. Anything else is the engine's fault, never
+ * the author's.
  */
 
 import {
@@ -13,7 +24,63 @@ import {
 	writeJson
 } from "@bjornpagen/grizzle-text/json"
 
-/** One schema module's generated pair. */
+/** The version both line formats carry; a reader reads exactly its own. */
+export const protocolVersion = 2
+
+/** A non-empty sequence. */
+export type NonEmpty<A> = readonly [A, ...Array<A>]
+
+/**
+ * An installation's history, read by the command line from `migrations/<root>/snapshot.json`: none yet (no folder),
+ * or the committed snapshot's canonical text, the engine's own format. A folder holding no snapshot, or a snapshot that
+ * is no canonical JSON text, is refused by the command line before any request.
+ */
+export type HistoryText =
+	| { readonly kind: "fresh" }
+	| { readonly kind: "installed"; readonly snapshot: string }
+
+/**
+ * What the author declares that no schema can state, for migrateNew and plan, request-wide: renames (`--rename
+ * <from>=<to>`), drops (`--drop <name>`) and values for an attribute added to a relation that holds tuples (`--fill
+ * <column>=<literal>`). Names are the schema's own identifiers joined by `.`, `<schema>.<relation>` or
+ * `<schema>.<relation>.<attribute>`; a rename keeps its class; a fill's value is a Desc Value's canonical text. Each is
+ * a set in canonical order; an entry no change uses is refused at its path.
+ */
+export interface Authorization {
+	readonly renames: ReadonlyArray<{ readonly from: string; readonly to: string }>
+	readonly drops: ReadonlyArray<string>
+	readonly fills: ReadonlyArray<{ readonly column: string; readonly value: string }>
+}
+
+/**
+ * A request, one of three kinds, every installation of the project in one request, ascending by root, each once:
+ * - generate: every installation's compile input (its canonical text; packages/schema's CompileInput, carrying the
+ *   imported installations' interface record verbatim, each in `interfaces`). Generated names are content-addressed, so it
+ *   reads no history and its Turbo key holds no migration. Answered by `generated`.
+ * - migrateNew: each installation's input, history and the folder its draft is written as, `<n>_<name>` (n one more
+ *   than the highest committed ordinal, 1 on a fresh history), with the authorization. Answered by `migrations`.
+ * - plan: each installation's input and history, with the authorization: whether applying the drafts keeps every
+ *   object a running binding still uses. Answered by `plans`.
+ * Any kind may instead be answered `refused`, `unreadable` or `ice`.
+ */
+export type Request =
+	| { readonly kind: "generate"; readonly inputs: NonEmpty<string> }
+	| {
+			readonly kind: "migrateNew"
+			readonly installations: NonEmpty<{
+				readonly input: string
+				readonly history: HistoryText
+				readonly folder: string
+			}>
+			readonly authorization: Authorization
+	  }
+	| {
+			readonly kind: "plan"
+			readonly installations: NonEmpty<{ readonly input: string; readonly history: HistoryText }>
+			readonly authorization: Authorization
+	  }
+
+/** A schema module's generated pair, one member so half a pair cannot be answered: `<m>.g.js` and `<m>.g.d.ts`. */
 export interface ModuleOutput {
 	readonly module: string
 	readonly js: string
@@ -23,7 +90,7 @@ export interface ModuleOutput {
 export const documentKinds = ["mcp", "openapi"] as const
 export type DocumentKind = (typeof documentKinds)[number]
 
-/** One document of an installation's login. */
+/** One document of an installation's login role, the file `<kind>/<root>/<name>.json`. */
 export interface Document {
 	readonly kind: DocumentKind
 	readonly root: string
@@ -31,24 +98,94 @@ export interface Document {
 	readonly text: string
 }
 
-/** One of the author's mistakes, at a node of an installation's desc. */
+/** An installation's deploy verbs' statements, the file `admin/<root>.ts`, which `grizzle migrate` imports. */
+export interface Admin {
+	readonly root: string
+	readonly text: string
+}
+
+/** One report of an installation (plans, locks, indexes, policy review), the file `reports/<root>/<name>`. */
+export interface Report {
+	readonly root: string
+	readonly name: string
+	readonly text: string
+}
+
+/**
+ * Where a refusal is: a node of an installation's description (its preorder index: the index of its `{` among every
+ * object's in the description's canonical text), which the command line locates through the input's SpanTable at the
+ * TypeScript line that built it; a node of an installation's history snapshot, by its JSON path; or an entry of the
+ * request's authorization, by its JSON path (`$.renames[0]`), which belongs to the whole request.
+ */
+export type At =
+	| { readonly kind: "node"; readonly root: string; readonly node: number }
+	| { readonly kind: "snapshot"; readonly root: string; readonly path: string }
+	| { readonly kind: "authorization"; readonly path: string }
+
+/** One of the author's mistakes: its code (`GZ` and four digits, never GZ0001 or GZ0002, which are unreadable's), where it is, and its message. */
 export interface EngineRefusal {
 	readonly code: string
-	readonly root: string
-	readonly node: number
+	readonly at: At
 	readonly message: string
 }
 
+/**
+ * An installation's interface record after a folder: the `grizzle.interface` record (the canonical value of
+ * `migrations/<root>/interface.json`, packages/schema's codec), or none when it exports nothing (no file; a committed
+ * one is deleted). The engine is its one author: the command line writes it, never computes it.
+ */
+export type Published =
+	| { readonly kind: "exports"; readonly record: string }
+	| { readonly kind: "none" }
+
+/**
+ * One installation's draft: unchanged, or a new folder: its files (each one path segment, written as
+ * `migrations/<root>/<folder>/<path>`, ascending by path, each once), the snapshot after it (written as
+ * `migrations/<root>/snapshot.json`) and its interface record. On the wire the snapshot and the record are JSON objects
+ * embedded in the answer; the reader gives each as its canonical text. An existing folder is never rewritten.
+ */
+export type Change =
+	| { readonly kind: "unchanged" }
+	| {
+			readonly kind: "folder"
+			readonly files: ReadonlyArray<{ readonly path: string; readonly text: string }>
+			readonly snapshot: string
+			readonly interface: Published
+	  }
+
+/** Whether applying an installation's drafts keeps every object a running binding still uses. */
+export type Verdict =
+	| { readonly kind: "compatible" }
+	| { readonly kind: "breaking"; readonly objects: NonEmpty<string> }
+
+/**
+ * An answer:
+ * - generated: every output of a generate run, each list ascending and each member once (modules by module, documents
+ *   by kind, root and name, admin by root, reports by root and name); every path is built from a root the request
+ *   holds, so two installations cannot answer one file;
+ * - migrations, plans: one member per installation of the request, in its order;
+ * - refused: the author's mistakes; nothing is written;
+ * - unreadable: the request was not one canonical request of this version (GZ0001 malformed, GZ0002 another format or
+ *   version), at the JSON path of its first offending node: the command line's bug, never the author's;
+ * - ice: an internal compiler error, the engine's bug.
+ */
 export type Answer =
 	| {
 			readonly kind: "generated"
 			readonly modules: ReadonlyArray<ModuleOutput>
 			readonly documents: ReadonlyArray<Document>
+			readonly admin: ReadonlyArray<Admin>
+			readonly reports: ReadonlyArray<Report>
 	  }
 	| {
-			readonly kind: "refused"
-			readonly refusals: readonly [EngineRefusal, ...Array<EngineRefusal>]
+			readonly kind: "migrations"
+			readonly migrations: NonEmpty<{ readonly root: string; readonly change: Change }>
 	  }
+	| {
+			readonly kind: "plans"
+			readonly plans: NonEmpty<{ readonly root: string; readonly verdict: Verdict }>
+	  }
+	| { readonly kind: "refused"; readonly refusals: NonEmpty<EngineRefusal> }
 	| {
 			readonly kind: "unreadable"
 			readonly code: "GZ0001" | "GZ0002"
@@ -162,9 +299,24 @@ const exactly = (v: unknown, members: ReadonlyArray<string>, what: string): Read
 		return malformed(`${what} is no object`)
 	}
 	const keys = Object.keys(v).toSorted(compareText)
-	return keys.length === members.length && keys.every((k, i) => k === members[i])
+	const expected = members.toSorted(compareText)
+	return keys.length === expected.length && keys.every((k, i) => k === expected[i])
 		? read(v)
 		: malformed(`${what} is not exactly {${members.join(", ")}}`)
+}
+
+/** One path segment: a name, not `.` or `..`, with no separator and no control character. */
+const isSegment = (v: unknown): v is string => {
+	if (typeof v !== "string" || v === "" || v === "." || v === "..") {
+		return false
+	}
+	for (let i = 0; i < v.length; i++) {
+		const c = v.charCodeAt(i)
+		if (c < 0x20 || c === 0x2f || c === 0x5c) {
+			return false
+		}
+	}
+	return true
 }
 
 const isCount = (v: unknown): v is number =>
@@ -226,27 +378,109 @@ const readDocument = (v: unknown): Read<Document> => {
 		return r
 	}
 	const { kind, name, root, text } = r.value
-	return isDocumentKind(kind) &&
-		typeof name === "string" &&
-		typeof root === "string" &&
-		typeof text === "string"
+	return isDocumentKind(kind) && isSegment(name) && isSegment(root) && typeof text === "string"
 		? read({ kind, root, name, text })
 		: malformed("a document's members are malformed")
 }
 
+/** The canonical text of a plain value read from a canonical text: its members in code point order, as it was read. */
+const textOf = (v: unknown): string => {
+	if (typeof v === "string") {
+		return jsonString(v)
+	}
+	if (typeof v === "number" || typeof v === "boolean") {
+		return `${v}`
+	}
+	if (Array.isArray(v)) {
+		const items: ReadonlyArray<unknown> = v
+		return `[${items.map(textOf).join(",")}]`
+	}
+	if (isRecord(v)) {
+		const keys = Object.keys(v).toSorted(compareText)
+		return `{${keys.map((k) => `${jsonString(k)}:${textOf(v[k])}`).join(",")}}`
+	}
+	return "null"
+}
+
+const readAt = (v: unknown): Read<At> => {
+	if (!isRecord(v)) {
+		return malformed("a refusal's at is no object")
+	}
+	switch (v["kind"]) {
+		case "node": {
+			const r = exactly(v, ["kind", "node", "root"], "a node at")
+			if (r.kind === "malformed") {
+				return r
+			}
+			const { node, root } = r.value
+			return isCount(node) && isSegment(root)
+				? read({ kind: "node", root, node })
+				: malformed("a node at's members are malformed")
+		}
+		case "snapshot": {
+			const r = exactly(v, ["kind", "path", "root"], "a snapshot at")
+			if (r.kind === "malformed") {
+				return r
+			}
+			const { path, root } = r.value
+			return typeof path === "string" && isSegment(root)
+				? read({ kind: "snapshot", root, path })
+				: malformed("a snapshot at's members are malformed")
+		}
+		case "authorization": {
+			const r = exactly(v, ["kind", "path"], "an authorization at")
+			if (r.kind === "malformed") {
+				return r
+			}
+			const { path } = r.value
+			return typeof path === "string"
+				? read({ kind: "authorization", path })
+				: malformed("an authorization at's path is no string")
+		}
+		default:
+			return malformed("a refusal's at is no node, snapshot or authorization")
+	}
+}
+
 const readRefusal = (v: unknown): Read<EngineRefusal> => {
-	const r = exactly(v, ["code", "message", "node", "root"], "a refusal")
+	const r = exactly(v, ["at", "code", "message"], "a refusal")
 	if (r.kind === "malformed") {
 		return r
 	}
-	const { code, message, node, root } = r.value
-	return isCode(code) && typeof message === "string" && isCount(node) && typeof root === "string"
-		? read({ code, root, node, message })
+	const { code, message } = r.value
+	const at = readAt(r.value["at"])
+	if (at.kind === "malformed") {
+		return at
+	}
+	return isCode(code) && code !== "GZ0001" && code !== "GZ0002" && typeof message === "string"
+		? read({ code, at: at.value, message })
 		: malformed("a refusal's members are malformed")
 }
 
+const readAdmin = (v: unknown): Read<Admin> => {
+	const r = exactly(v, ["root", "text"], "an admin module")
+	if (r.kind === "malformed") {
+		return r
+	}
+	const { root, text } = r.value
+	return isSegment(root) && typeof text === "string"
+		? read({ root, text })
+		: malformed("an admin module's members are no strings")
+}
+
+const readReport = (v: unknown): Read<Report> => {
+	const r = exactly(v, ["name", "root", "text"], "a report")
+	if (r.kind === "malformed") {
+		return r
+	}
+	const { name, root, text } = r.value
+	return isSegment(name) && isSegment(root) && typeof text === "string"
+		? read({ root, name, text })
+		: malformed("a report's members are no strings")
+}
+
 const readGenerated = (v: JsonRecord): Read<Answer> => {
-	const r = exactly(v, ["documents", "kind", "modules"], "generated")
+	const r = exactly(v, ["admin", "documents", "kind", "modules", "reports"], "generated")
 	if (r.kind === "malformed") {
 		return r
 	}
@@ -262,7 +496,160 @@ const readGenerated = (v: JsonRecord): Read<Answer> => {
 	if (documents.kind === "malformed") {
 		return documents
 	}
-	return read({ kind: "generated", modules: modules.value, documents: documents.value })
+	const admin = readSeq(r.value["admin"], "admin", readAdmin, (a) => [a.root])
+	if (admin.kind === "malformed") {
+		return admin
+	}
+	const reports = readSeq(r.value["reports"], "reports", readReport, (p) => [p.root, p.name])
+	if (reports.kind === "malformed") {
+		return reports
+	}
+	return read({
+		kind: "generated",
+		modules: modules.value,
+		documents: documents.value,
+		admin: admin.value,
+		reports: reports.value
+	})
+}
+
+const readPublished = (v: unknown): Read<Published> => {
+	if (!isRecord(v)) {
+		return malformed("an interface is no object")
+	}
+	if (v["kind"] === "none") {
+		const r = exactly(v, ["kind"], "a none interface")
+		return r.kind === "malformed" ? r : read({ kind: "none" })
+	}
+	const r = exactly(v, ["kind", "record"], "an exports interface")
+	if (r.kind === "malformed") {
+		return r
+	}
+	return r.value["kind"] === "exports" && isRecord(r.value["record"])
+		? read({ kind: "exports", record: textOf(r.value["record"]) })
+		: malformed("an interface is neither exports nor none")
+}
+
+const readFolderFile = (v: unknown): Read<{ readonly path: string; readonly text: string }> => {
+	const r = exactly(v, ["path", "text"], "a folder file")
+	if (r.kind === "malformed") {
+		return r
+	}
+	const { path, text } = r.value
+	return isSegment(path) && typeof text === "string"
+		? read({ path, text })
+		: malformed("a folder file's members are no strings")
+}
+
+const readChange = (v: unknown): Read<Change> => {
+	if (!isRecord(v)) {
+		return malformed("a change is no object")
+	}
+	if (v["kind"] === "unchanged") {
+		const r = exactly(v, ["kind"], "an unchanged change")
+		return r.kind === "malformed" ? r : read({ kind: "unchanged" })
+	}
+	const r = exactly(v, ["files", "interface", "kind", "snapshot"], "a folder change")
+	if (r.kind === "malformed") {
+		return r
+	}
+	if (r.value["kind"] !== "folder" || !isRecord(r.value["snapshot"])) {
+		return malformed("a change is neither unchanged nor a folder with its snapshot")
+	}
+	const files = readSeq(r.value["files"], "a folder's files", readFolderFile, (f) => [f.path])
+	if (files.kind === "malformed") {
+		return files
+	}
+	const published = readPublished(r.value["interface"])
+	if (published.kind === "malformed") {
+		return published
+	}
+	return read({
+		kind: "folder",
+		files: files.value,
+		snapshot: textOf(r.value["snapshot"]),
+		interface: published.value
+	})
+}
+
+const readRooted = <A>(
+	v: unknown,
+	what: string,
+	member: string,
+	readOne: (item: unknown) => Read<A>
+): Read<ReadonlyArray<{ readonly root: string; readonly value: A }>> =>
+	readSeq(
+		v,
+		what,
+		(item) => {
+			const r = exactly(item, [member, "root"], `a member of ${what}`)
+			if (r.kind === "malformed") {
+				return r
+			}
+			const root = r.value["root"]
+			const one = readOne(r.value[member])
+			if (one.kind === "malformed") {
+				return one
+			}
+			return isSegment(root)
+				? read({ root, value: one.value })
+				: malformed(`a root of ${what} is no string`)
+		},
+		(m) => [m.root]
+	)
+
+const readVerdict = (v: unknown): Read<Verdict> => {
+	if (!isRecord(v)) {
+		return malformed("a verdict is no object")
+	}
+	if (v["kind"] === "compatible") {
+		const r = exactly(v, ["kind"], "a compatible verdict")
+		return r.kind === "malformed" ? r : read({ kind: "compatible" })
+	}
+	const r = exactly(v, ["kind", "objects"], "a breaking verdict")
+	if (r.kind === "malformed") {
+		return r
+	}
+	const objects = r.value["objects"]
+	if (r.value["kind"] !== "breaking" || !Array.isArray(objects)) {
+		return malformed("a verdict is neither compatible nor breaking")
+	}
+	const items: ReadonlyArray<unknown> = objects
+	const names = items.filter((o): o is string => typeof o === "string")
+	const [first, ...rest] = names
+	return first === undefined || names.length !== items.length
+		? malformed("a breaking verdict names no objects, or one that is no string")
+		: read({ kind: "breaking", objects: [first, ...rest] })
+}
+
+const readMigrations = (v: JsonRecord): Read<Answer> => {
+	const r = exactly(v, ["kind", "migrations"], "migrations")
+	if (r.kind === "malformed") {
+		return r
+	}
+	const m = readRooted(r.value["migrations"], "migrations", "change", readChange)
+	if (m.kind === "malformed") {
+		return m
+	}
+	const [first, ...rest] = m.value.map((x) => ({ root: x.root, change: x.value }))
+	return first === undefined
+		? malformed("migrations names no installation")
+		: read({ kind: "migrations", migrations: [first, ...rest] })
+}
+
+const readPlans = (v: JsonRecord): Read<Answer> => {
+	const r = exactly(v, ["kind", "plans"], "plans")
+	if (r.kind === "malformed") {
+		return r
+	}
+	const p = readRooted(r.value["plans"], "plans", "verdict", readVerdict)
+	if (p.kind === "malformed") {
+		return p
+	}
+	const [first, ...rest] = p.value.map((x) => ({ root: x.root, verdict: x.value }))
+	return first === undefined
+		? malformed("plans names no installation")
+		: read({ kind: "plans", plans: [first, ...rest] })
 }
 
 const readRefused = (v: JsonRecord): Read<Answer> => {
@@ -323,8 +710,11 @@ export const readAnswer = (line: string): Read<Answer> => {
 	if (envelope.kind === "malformed") {
 		return envelope
 	}
-	if (envelope.value["format"] !== "grizzle.engine.answer" || envelope.value["version"] !== 1) {
-		return malformed("not grizzle.engine.answer version 1")
+	if (
+		envelope.value["format"] !== "grizzle.engine.answer" ||
+		envelope.value["version"] !== protocolVersion
+	) {
+		return malformed(`not grizzle.engine.answer version ${protocolVersion}`)
 	}
 	const answer = envelope.value["answer"]
 	if (!isRecord(answer)) {
@@ -333,6 +723,10 @@ export const readAnswer = (line: string): Read<Answer> => {
 	switch (answer["kind"]) {
 		case "generated":
 			return readGenerated(answer)
+		case "migrations":
+			return readMigrations(answer)
+		case "plans":
+			return readPlans(answer)
 		case "refused":
 			return readRefused(answer)
 		case "unreadable":
@@ -340,28 +734,43 @@ export const readAnswer = (line: string): Read<Answer> => {
 		case "ice":
 			return readIce(answer)
 		default:
-			return malformed("no answer of kind generated, refused, unreadable or ice")
+			return malformed("no answer of kind generated, migrations, plans, refused, unreadable or ice")
 	}
 }
 
-/** The text of a history of the request: none yet, or the committed snapshot's canonical text. */
-export type HistoryText =
-	| { readonly kind: "fresh" }
-	| { readonly kind: "installed"; readonly snapshot: string }
+const historyText = (h: HistoryText): string =>
+	h.kind === "fresh" ? `{"kind":"fresh"}` : `{"kind":"installed","snapshot":${h.snapshot}}`
+
+/** A set's canonical text: its elements' texts, each once, in code point order. */
+const setText = (texts: ReadonlyArray<string>): string =>
+	`[${[...new Set(texts)].toSorted(compareText).join(",")}]`
+
+const authorizationText = (a: Authorization): string =>
+	`{"drops":${setText(a.drops.map(jsonString))},"fills":${setText(
+		a.fills.map((f) => `{"column":${jsonString(f.column)},"value":${f.value}}`)
+	)},"renames":${setText(a.renames.map((r) => `{"from":${jsonString(r.from)},"to":${jsonString(r.to)}}`))}}`
 
 /**
- * The request line of a generate run (without its newline): every installation's compile input text and history, in
- * ascending order of root, written in canonical order around texts that are canonical already.
+ * A request's line (without its newline), written in canonical order around texts that are canonical already (compile
+ * inputs, snapshots, fill values); the caller orders installations by root.
  */
-export const generateRequest = (
-	installations: ReadonlyArray<{ readonly input: string; readonly history: HistoryText }>
-): string => {
-	const texts = installations.map((i) => {
-		const history =
-			i.history.kind === "fresh"
-				? `{"kind":"fresh"}`
-				: `{"kind":"installed","snapshot":${i.history.snapshot}}`
-		return `{"history":${history},"input":${i.input}}`
-	})
-	return `{"format":"grizzle.engine.request","request":{"installations":[${texts.join(",")}],"kind":"generate"},"version":1}`
+export const requestLine = (request: Request): string => {
+	const body = ((): string => {
+		switch (request.kind) {
+			case "generate":
+				return `{"inputs":[${request.inputs.join(",")}],"kind":"generate"}`
+			case "migrateNew":
+				return `{"authorization":${authorizationText(request.authorization)},"installations":[${request.installations
+					.map(
+						(i) =>
+							`{"folder":${jsonString(i.folder)},"history":${historyText(i.history)},"input":${i.input}}`
+					)
+					.join(",")}],"kind":"migrateNew"}`
+			case "plan":
+				return `{"authorization":${authorizationText(request.authorization)},"installations":[${request.installations
+					.map((i) => `{"history":${historyText(i.history)},"input":${i.input}}`)
+					.join(",")}],"kind":"plan"}`
+		}
+	})()
+	return `{"format":"grizzle.engine.request","request":${body},"version":${protocolVersion}}`
 }

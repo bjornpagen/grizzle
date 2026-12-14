@@ -1,6 +1,6 @@
 /**
  * The `grizzle` command line: reads its arguments, loads the configuration, runs the command, and answers an exit
- * status (docs/engine.md "6. The command line's own codes"): 0 done, 1 refused, 2 malformed arguments or configuration,
+ * status (errors.ts, diagnosticOf): 0 done, 1 refused, 2 malformed arguments or configuration,
  * 70 an engine or internal fault. Every diagnostic is one line on standard error; standard output carries only what a
  * command prints (the usage).
  */

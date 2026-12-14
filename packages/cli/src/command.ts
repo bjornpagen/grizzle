@@ -1,5 +1,5 @@
 /**
- * The command line's arguments, read into one closed command (docs/engine.md "6. The command line's own codes"): every
+ * The command line's arguments, read into one closed command (errors.ts, diagnosticOf): every
  * command names its configuration file, and nothing is defaulted.
  */
 

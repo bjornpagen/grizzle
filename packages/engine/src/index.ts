@@ -1,8 +1,16 @@
 /**
- * The prebuilt engine, `grizzle-compile`, as this package ships it (docs/engine.md "5. Where the engine comes from"):
- * one directory per target under `targets/`, each holding the artifact and its manifest, `engine.json`. This module
- * names the targets, picks one from the platform and architecture its caller reports, and reads a manifest's text;
- * the caller reads the file and runs the entry.
+ * The prebuilt engine, `grizzle-compile`, as this package ships it. One package holds every target, so a lockfile
+ * written on one platform installs the engine for every other with no optional dependency, and the lockfile's integrity
+ * of this package is in every Turbo key of a consumer (in grizzle's own repository the key holds `compiler/**`). It is a
+ * build-time dependency of `@bjornpagen/grizzle` at the same version; nothing the runtime or the edge imports reaches it.
+ *
+ * `targets/<target>/` holds the artifact and its manifest, `engine.json`, one canonical JSON text (Manifest). `entry` is
+ * the executable: a native one, never a script, that locates its boot files and libraries beside itself through any
+ * symbolic links pnpm puts before it, linked against no shared library but the platform's C library, signed on macOS
+ * (ad hoc at least), mode 0755 in the published package; it runs on a stock system of its target with nothing
+ * installed. The directory holds no symbolic link. The command line picks the target from the platform and
+ * architecture Node reports (any other pair refused by name), reads the manifest, and runs the entry only after its
+ * digest (artifactDigest) holds. This module names the targets, picks one, reads a manifest and computes the digest.
  */
 
 import { createHash } from "node:crypto"

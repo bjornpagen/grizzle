@@ -1,5 +1,6 @@
 /** What e2e.test.ts reads: the first end-to-end request (engine request version 1) the command line sends the engine. */
 
+import { requestLine } from "@bjornpagen/grizzle-engine/protocol"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { compileInputShape } from "@bjornpagen/grizzle-schema/shape"
 import { canonical } from "@bjornpagen/grizzle-schema/wire"
@@ -27,7 +28,7 @@ const requestText = (): string => {
 	const input = Option.getOrElse(Arr.head(described.inputs), () => assert.fail("one installation"))
 	const written = canonical(compileInputShape, input, "$")
 	return written.kind === "text"
-		? `{"format":"grizzle.engine.request","request":{"installations":[{"history":{"kind":"fresh"},"input":${written.text}}],"kind":"generate"},"version":1}`
+		? requestLine({ kind: "generate", inputs: [written.text] })
 		: assert.fail(written.refusal.message)
 }
 

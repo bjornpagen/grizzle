@@ -95,11 +95,7 @@ export const generateThenCheck = (t: Tamper, c: Case<TamperSituation>) =>
 			const fs = yield* FileSystem.FileSystem
 			yield* generate(project, engine("generate"))
 			const js = yield* fs.readFileString(joinPath(project.root, "app.schema.g.js"))
-			assert.equal(
-				js,
-				'export const roots = "Shop (fresh)"\n',
-				"the module's pair is the engine's answer"
-			)
+			assert.equal(js, 'export const roots = "Shop"\n', "the module's pair is the engine's answer")
 			const mcp = yield* fs.exists(joinPath(project.root, "mcp/Shop/web.json"))
 			assert.equal(mcp, true, "the installation's document is written under its root")
 			yield* check(project, engine("generate"))
@@ -191,22 +187,26 @@ export const malformations: Gen<Malformed> = (s) =>
 	)
 
 const wrap = (answer: string): string =>
-	`{"answer":${answer},"format":"grizzle.engine.answer","version":1}`
+	`{"answer":${answer},"format":"grizzle.engine.answer","version":2}`
 
 const moduleText = (m: string): string => `{"dts":"d","js":"j","module":"${m}"}`
 
 const lines: Readonly<Record<Malformed, string>> = {
-	whitespace: wrap(`{"documents":[], "kind":"generated","modules":[]}`),
-	"members out of order": wrap(`{"kind":"generated","documents":[],"modules":[]}`),
-	"modules out of order": wrap(
-		`{"documents":[],"kind":"generated","modules":[${moduleText("b.schema.ts")},${moduleText("a.schema.ts")}]}`
+	whitespace: wrap(`{"admin":[],"documents":[], "kind":"generated","modules":[],"reports":[]}`),
+	"members out of order": wrap(
+		`{"admin":[],"kind":"generated","documents":[],"modules":[],"reports":[]}`
 	),
-	"an extra member": wrap(`{"documents":[],"extra":1,"kind":"generated","modules":[]}`),
+	"modules out of order": wrap(
+		`{"admin":[],"documents":[],"kind":"generated","modules":[${moduleText("b.schema.ts")},${moduleText("a.schema.ts")}],"reports":[]}`
+	),
+	"an extra member": wrap(
+		`{"admin":[],"documents":[],"extra":1,"kind":"generated","modules":[],"reports":[]}`
+	),
 	"an unknown kind": wrap(`{"kind":"maybe"}`),
-	"another format": `{"answer":{"kind":"ice","message":"m"},"format":"grizzle.engine.answers","version":1}`,
+	"another format": `{"answer":{"kind":"ice","message":"m"},"format":"grizzle.engine.answers","version":2}`,
 	"no refusal": wrap(`{"kind":"refused","refusals":[]}`),
 	"a malformed code": wrap(
-		`{"kind":"refused","refusals":[{"code":"GZ12","message":"m","node":0,"root":"R"}]}`
+		`{"kind":"refused","refusals":[{"at":{"kind":"node","node":0,"root":"R"},"code":"GZ12","message":"m"}]}`
 	)
 }
 
@@ -215,7 +215,8 @@ export const malformedAnswersAreRefused = (m: Malformed, c: Case<Malformed>) =>
 	Effect.sync(() => {
 		c.note(m)
 		assert.equal(
-			readAnswer(wrap(`{"documents":[],"kind":"generated","modules":[]}`)).kind,
+			readAnswer(wrap(`{"admin":[],"documents":[],"kind":"generated","modules":[],"reports":[]}`))
+				.kind,
 			"read",
 			"the well-formed line reads"
 		)

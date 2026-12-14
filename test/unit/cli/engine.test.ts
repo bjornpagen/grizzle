@@ -1,9 +1,9 @@
 /**
- * The engine's artifact as the command line resolves it (docs/engine.md "5. Where the engine comes from"): a packed
+ * The engine's artifact as the command line resolves it (packages/engine/src/index.ts): a packed
  * artifact resolves to its entry, and every change to it after packing (a byte, an execute bit, an added file, a
  * symbolic link) is refused before the entry runs.
  *
- * Oracle: the specification, docs/engine.md section 5's digest.
+ * Oracle: the specification, packages/engine/src/index.ts, artifactDigest.
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
@@ -24,7 +24,10 @@ export const aPackedArtifactResolvesAndEveryChangeAfterPackingIsRefused = proper
 			"a symbolic link"
 		] satisfies ReadonlyArray<Reached<Tampering>>,
 		check: (_, c) => (t) => packedThenResolved(t, c),
-		oracle: { kind: "specification", name: "docs/engine.md section 5, the manifest's digest" },
+		oracle: {
+			kind: "specification",
+			name: "packages/engine/src/index.ts, artifactDigest, the manifest's digest"
+		},
 		box: "every way an artifact can change after packing, and none",
 		kept: [],
 		kills: [

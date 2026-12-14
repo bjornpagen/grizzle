@@ -1,6 +1,6 @@
 /**
  * The command line's one error, `CliError`, whose `reason` is the case; `diagnosticOf` renders each reason's lines and
- * the exit status it ends the process with (docs/engine.md "6. The command line's own codes").
+ * the exit status it ends the process with.
  */
 
 import { Array as Arr, Data } from "effect"
@@ -75,7 +75,17 @@ export interface Diagnostic {
 const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness }): string =>
 	`${f.path} ${stalenessCodes[f.staleness].code} ${stalenessCodes[f.staleness].text}; run grizzle generate`
 
-/** A reason's diagnostic lines and exit status. */
+/**
+ * A reason's diagnostic lines and exit status: the command line's codes. GZ0901 the configuration file is missing or
+ * does not load (2); GZ0902 its default export is malformed, named by setting (2); GZ0903 malformed arguments (2);
+ * GZ0904 a schema module failed to run (1); GZ0905 a schema module lies outside the project root or in migrations/,
+ * node_modules/ or a hidden directory, or an installation's root is no plain path segment (1); GZ0906 a committed
+ * migrations/<key>/ holds no snapshot, or one that is no canonical JSON text (1); GZ0910, GZ0911, GZ0912 check: a file
+ * the engine answers is not on disk, one on disk differs, a generated file the engine no longer answers (1); GZ0920 the
+ * engine faulted: none for this target, a digest that does not hold, a crash, an unreadable request, an internal
+ * compiler error, an answer not of the protocol (70); GZ0921 a file read or write failed (70). Engine and schema
+ * refusals print at their TypeScript lines with their own codes (1).
+ */
 export const diagnosticOf = (reason: CliReason): Diagnostic => {
 	switch (reason._tag) {
 		case "ArgumentsMalformed":

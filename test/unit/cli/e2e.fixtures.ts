@@ -3,7 +3,7 @@
  * sends the engine for test/fixtures/e2e-v1/refused.schema.ts on a fresh installation.
  */
 
-import { generateRequest } from "@bjornpagen/grizzle-engine/protocol"
+import { requestLine } from "@bjornpagen/grizzle-engine/protocol"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert } from "@bjornpagen/testing/assert"
@@ -14,7 +14,7 @@ import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
 const module = "test/fixtures/e2e-v1/refused.schema.ts"
 
 /** The request's line, as the command line writes it. */
-const requestLine = (): string => {
+const refusedRequest = (): string => {
 	const described = descOf(
 		repoRoot,
 		Arr.map(Rec.toEntries(refused), ([name, value]) => ({ module, export: name, value }))
@@ -33,7 +33,7 @@ const requestLine = (): string => {
 	}
 	const written = encodeInput(input)
 	return written.kind === "text"
-		? generateRequest([{ input: written.text, history: { kind: "fresh" } }])
+		? requestLine({ kind: "generate", inputs: [written.text] })
 		: assert.fail(written.refusal.message)
 }
 
@@ -42,7 +42,7 @@ export const committedRefusedRequestIsCurrent = Effect.gen(function* () {
 	const committed = yield* fileText(joinPath(repoRoot, "test/fixtures/e2e-v1/refused.json"))
 	assert.equal(
 		committed,
-		`${requestLine()}\n`,
+		`${refusedRequest()}\n`,
 		"test/fixtures/e2e-v1/refused.json is the command line's request"
 	)
 })

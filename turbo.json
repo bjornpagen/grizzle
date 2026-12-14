@@ -41,7 +41,7 @@
 			"outputs": []
 		},
 		"generate": {
-			"description": "`grizzle generate` (docs/engine.md): runs the package's schema modules, sends their compile inputs and committed snapshots to grizzle-compile, and writes the generated pair beside each module (<m>.schema.g.js, <m>.schema.g.d.ts) and the openapi/ and mcp/ documents, deleting the generated files the answer no longer names; it never writes migrations/. Its key holds every input of the request: the package's files but those it writes (its schema modules and what they import, grizzle.config.ts, migrations/ with each snapshot), the packages it depends on (^source: the TypeScript API and the command line), and the engine (the compiler's sources here; a consumer's lockfile holds @bjornpagen/grizzle-engine's version and integrity). A cache hit restores the generated files and deletes none; the generated task refuses a file a restore left stale. A package with schema modules declares a `generate` script; until one does, the task runs nowhere.",
+			"description": "`grizzle generate`: runs the package's schema modules, sends their compile inputs to grizzle-compile (packages/engine/src/protocol.ts), and writes the generated pair beside each module (<m>.schema.g.js, <m>.schema.g.d.ts), the openapi/ and mcp/ documents, each installation's admin/<key>.ts and its reports/, deleting the generated files the answer no longer names; it never reads or writes migrations/ (grizzle migrate new drafts there). Its key holds every input of the request: the package's files but those it writes and its migrations, the packages it depends on (^source: the TypeScript API, the command line, and each imported installation's package with its committed interface record), and the engine (the compiler's sources here; a consumer's lockfile holds @bjornpagen/grizzle-engine's version and integrity). A cache hit restores the generated files and deletes none; the generated task refuses a file a restore left stale. A package with schema modules declares a `generate` script; until one does, the task runs nowhere.",
 			"dependsOn": ["^source"],
 			"inputs": [
 				"$TURBO_DEFAULT$",
@@ -49,12 +49,22 @@
 				"!**/*.schema.g.d.ts",
 				"!openapi/**",
 				"!mcp/**",
+				"!admin/**",
+				"!reports/**",
+				"!migrations/**",
 				"$TURBO_ROOT$/compiler/**"
 			],
-			"outputs": ["**/*.schema.g.js", "**/*.schema.g.d.ts", "openapi/**", "mcp/**"]
+			"outputs": [
+				"**/*.schema.g.js",
+				"**/*.schema.g.d.ts",
+				"openapi/**",
+				"mcp/**",
+				"admin/**",
+				"reports/**"
+			]
 		},
 		"generated": {
-			"description": "`grizzle check` (docs/engine.md): the same compile as generate, writing nothing, failing when a generated file is missing, differs or is no longer answered. Its key holds generate's inputs and every generated file, so it reruns whenever either changes. A package with schema modules declares a `generated` script.",
+			"description": "`grizzle check` (packages/engine/src/protocol.ts): the same compile as generate, writing nothing, failing when a generated file is missing, differs or is no longer answered. Its key holds generate's inputs and every generated file, so it reruns whenever either changes. A package with schema modules declares a `generated` script.",
 			"dependsOn": ["^source"],
 			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/compiler/**"],
 			"outputs": []

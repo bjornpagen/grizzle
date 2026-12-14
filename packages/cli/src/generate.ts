@@ -1,7 +1,7 @@
 /**
- * `grizzle generate` and `grizzle check`, one computation (docs/engine.md): run the configuration's schema modules to
- * their compile inputs, read each installation's committed snapshot, send the engine one request holding every
- * installation, and hold its whole answer to the files it may name. Then `generate` writes each answered file whose
+ * `grizzle generate` and `grizzle check`, one computation (packages/engine/src/protocol.ts): run the configuration's schema modules to
+ * their compile inputs, send the engine one request holding every installation's, and hold its whole answer to the
+ * files it may name. Then `generate` writes each answered file whose
  * bytes changed (atomically, by a rename) and deletes each generated file the answer no longer names, and `check`
  * writes nothing and refuses every such file. Neither writes in `migrations/`.
  */
@@ -11,9 +11,7 @@ import {
 	compareText,
 	documentKinds,
 	type EngineRefusal,
-	generateRequest,
-	type HistoryText,
-	readCanonical
+	requestLine
 } from "@bjornpagen/grizzle-engine/protocol"
 import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import { Array as Arr, Effect, FileSystem, Order, Path, Result, String as Str } from "effect"
@@ -43,7 +41,9 @@ interface OutputFile {
 const ownedPatterns: ReadonlyArray<string> = [
 	"**/*.schema.g.js",
 	"**/*.schema.g.d.ts",
-	...Arr.map(documentKinds, (k) => `${k}/**`)
+	...Arr.map(documentKinds, (k) => `${k}/**`),
+	"admin/**",
+	"reports/**"
 ]
 
 const internal = (detail: string): CliError => cliError(new EngineFault({ detail }))
@@ -58,41 +58,6 @@ const refusedAt = (at: string, line: string): CliError =>
 
 const stemOf = (module: string): string => Str.slice(0, -".ts".length)(module)
 
-/** Reads one installation's history: none yet, or its committed snapshot, which must be one canonical JSON text. */
-const historyOf = (
-	project: Project,
-	root: string
-): Effect.Effect<HistoryText, CliError, FileSystem.FileSystem | Path.Path> =>
-	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem
-		const path = yield* Path.Path
-		const folder = `migrations/${root}`
-		const snapshot = `${folder}/snapshot.json`
-		const folderPresent = yield* fs
-			.exists(path.join(project.root, folder))
-			.pipe(Effect.mapError(fileFault(folder)))
-		if (!folderPresent) {
-			return { kind: "fresh" }
-		}
-		const snapshotPresent = yield* fs
-			.exists(path.join(project.root, snapshot))
-			.pipe(Effect.mapError(fileFault(snapshot)))
-		if (!snapshotPresent) {
-			return yield* refusedAt(folder, "GZ0906 the installation's folder holds no snapshot.json")
-		}
-		const text = yield* fs
-			.readFileString(path.join(project.root, snapshot))
-			.pipe(Effect.mapError(fileFault(snapshot)))
-		const read = readCanonical(text)
-		if (read.kind === "malformed") {
-			return yield* refusedAt(
-				snapshot,
-				`GZ0906 the snapshot is no canonical JSON text: ${read.detail}`
-			)
-		}
-		return { kind: "installed", snapshot: text }
-	})
-
 /** The order of texts by their code points, which is the order of their UTF-8 bytes. */
 const textOrder: Order.Order<string> = Order.make(compareText)
 
@@ -102,17 +67,21 @@ const refusalLine = (
 	locators: ReadonlyMap<string, (node: number) => Location | undefined>,
 	r: EngineRefusal
 ): string | undefined => {
-	const locate = locators.get(r.root)
+	if (r.at.kind !== "node") {
+		return undefined
+	}
+	const root = r.at.root
+	const locate = locators.get(root)
 	if (locate === undefined) {
 		return undefined
 	}
-	const at = locate(r.node)
+	const at = locate(r.at.node)
 	if (at === undefined) {
 		return undefined
 	}
 	return at.kind === "spanned"
 		? `${at.file}:${at.line}:${at.column} ${r.code} ${r.message}${at.path === "" ? "" : ` (at ${at.path})`}`
-		: `${project.configFile} ${r.code} ${r.message} (at ${r.root}: ${at.path})`
+		: `${project.configFile} ${r.code} ${r.message} (at ${root}: ${at.path})`
 }
 
 /** The files a generated answer writes, each member checked against the request. */
@@ -146,6 +115,22 @@ const filesOf = (
 				)
 			}
 			files.push({ path: `${d.kind}/${d.root}/${d.name}.json`, text: d.text })
+		}
+		for (const a of answer.admin) {
+			if (!inputs.has(a.root)) {
+				return yield* internal(
+					`the engine answered admin/${a.root}.ts, which names no installation`
+				)
+			}
+			files.push({ path: `admin/${a.root}.ts`, text: a.text })
+		}
+		for (const r of answer.reports) {
+			if (!inputs.has(r.root) || !isOwnedSegment(r.name)) {
+				return yield* internal(
+					`the engine answered the report ${r.root}/${r.name}, which names no installation's`
+				)
+			}
+			files.push({ path: `reports/${r.root}/${r.name}`, text: r.text })
 		}
 		return files
 	})
@@ -192,7 +177,7 @@ const compile = (
 			Order.mapInput(textOrder, (d: Described) => d.input.description.root)
 		)
 		const inputs = new Map<string, CompileInput>()
-		const installations: Array<{ readonly input: string; readonly history: HistoryText }> = []
+		const texts: Array<string> = []
 		for (const d of byRoot) {
 			const root = d.input.description.root
 			if (!isOwnedSegment(root) || inputs.has(root)) {
@@ -209,10 +194,19 @@ const compile = (
 				)
 			}
 			inputs.set(root, d.input)
-			const history = yield* historyOf(project, root)
-			installations.push({ input: d.text, history })
+			texts.push(d.text)
 		}
-		const answer = yield* exchange(engine, generateRequest(installations))
+		const [first, ...rest] = texts
+		if (first === undefined) {
+			return yield* refusedAt(
+				project.configFile,
+				"GZ0905 the schema modules declare no installation"
+			)
+		}
+		const answer = yield* exchange(
+			engine,
+			requestLine({ kind: "generate", inputs: [first, ...rest] })
+		)
 		switch (answer.kind) {
 			case "ice":
 				return yield* internal(`internal compiler error: ${answer.message}`)
@@ -224,6 +218,9 @@ const compile = (
 				return yield* refusedLines(project, inputs, answer.refusals)
 			case "generated":
 				return yield* filesOf(inputs, answer)
+			case "migrations":
+			case "plans":
+				return yield* internal(`the engine answered a generate request with ${answer.kind}`)
 		}
 	})
 
