@@ -73,23 +73,37 @@ export interface ExecutedPlan {
 
 const unreadable = (what: string): Effect.Effect<never> => Effect.die(wire.unreadable(what))
 
+/** The pipeline's `at`th answer: every message of an answered pipeline answered, so one missing is a broken server. */
+const answerAt = (answers: ReadonlyArray<Answer>, at: number): Effect.Effect<Answer> => {
+	const answer = answers[at]
+	return answer === undefined
+		? unreadable("an answered pipeline answers every message")
+		: Effect.succeed(answer)
+}
+
 /** An integer cell of the counters' row. */
-const count = (cell: string | null | undefined): number => {
+const count = (cell: string): number => {
 	const n = Number(cell)
 	return Number.isSafeInteger(n) ? n : Number.NaN
 }
 
 /** The counters' rows (measure.ts's query, `tableCounters`) as the call's tables. */
-const tablesOf = (answer: Answer | undefined): Effect.Effect<ReadonlyArray<TableMeasure>> =>
-	Effect.forEach(answer?.rows ?? [], (row) => {
+const tablesOf = (answer: Answer): Effect.Effect<ReadonlyArray<TableMeasure>> =>
+	Effect.forEach(answer.rows, (row) => {
 		const [schema, table, ins, upd, del, scans, indexes] = row
-		const read = readJson(indexes ?? "")
 		if (
-			typeof schema !== "string" ||
-			typeof table !== "string" ||
-			read.tag !== "Read" ||
-			!isArray(read.value)
+			schema === undefined ||
+			table === undefined ||
+			ins === undefined ||
+			upd === undefined ||
+			del === undefined ||
+			scans === undefined ||
+			indexes === undefined
 		) {
+			return unreadable("the transaction's counters answer seven cells a table")
+		}
+		const read = readJson(indexes)
+		if (read.tag !== "Read" || !isArray(read.value)) {
 			return unreadable("the transaction's counters answer one row of each table it touched")
 		}
 		const measured: TableMeasure = {
@@ -143,8 +157,8 @@ const nodeOf = (value: Json): Option.Option<PlanNode> => {
 }
 
 /** EXPLAIN (FORMAT JSON)'s one cell as an executed plan. */
-const planOf = (answer: Answer | undefined): Effect.Effect<ExecutedPlan> => {
-	const cell = answer?.rows[0]?.[0]
+const planOf = (answer: Answer): Effect.Effect<ExecutedPlan> => {
+	const cell = answer.rows[0]?.[0]
 	const read = readJson(cell ?? "")
 	const top = read.tag === "Read" && isArray(read.value) ? read.value.items[0] : undefined
 	if (top === undefined || !isObject(top)) {
@@ -181,7 +195,7 @@ export const measure = <I, O, R extends string>(
 		)
 		const rows: ReadonlyArray<Cells> = answers[2]?.rows ?? []
 		const output = yield* decoded(() => program.decode(rows))
-		const tables = yield* tablesOf(answers[3])
+		const tables = yield* Effect.flatMap(answerAt(answers, 3), tablesOf)
 		return { output, tables }
 	})
 
@@ -202,7 +216,7 @@ export const explain = <I, O, R extends string>(
 			params,
 			"Explain"
 		)
-		return yield* planOf(answers[2])
+		return yield* Effect.flatMap(answerAt(answers, 2), planOf)
 	})
 
 /**
@@ -223,7 +237,7 @@ export const measureWrite = <I, O, Ks extends RefusalKeys, R extends string>(
 			case "Answered": {
 				const rows: ReadonlyArray<Cells> = ran.answers[2]?.rows ?? []
 				const output = yield* decoded(() => program.outcome(rows))
-				const tables = yield* tablesOf(ran.answers[3])
+				const tables = yield* Effect.flatMap(answerAt(ran.answers, 3), tablesOf)
 				return { output, tables }
 			}
 			case "Failed":
