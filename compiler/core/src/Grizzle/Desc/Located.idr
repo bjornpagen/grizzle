@@ -871,6 +871,7 @@ export Encoded FnDesc where encoding = encodeOut encodeKnot (SObj fnObj)
 
 -- 2.7 Update programs
 export Encoded TuplesDesc where encoding x = encodeChoice encodeKnot (Sum tuplesArms) (tuplesFrom x)
+export Encoded BranchDesc where encoding = encodeOut encodeKnot (SObj branchObj)
 export Encoded ChangeDesc where encoding = encodeOut encodeKnot (SObj changeObj)
 export Encoded ReadBackDesc where encoding = encodeOut encodeKnot (SObj readBackObj)
 export Encoded ExpectedDesc where encoding = encodeOut encodeKnot (SObj expectedObj)
@@ -1224,18 +1225,18 @@ definitionBaseWriteMode : {k : NonEmpty Name} -> {m : WriteModeDesc} -> {as : No
 definitionBaseWriteMode = objStep "writeMode"
 
 export
-definitionDerivedBody : {k : DerivedKeyDesc} -> {h : NonEmpty AttributeDesc} -> {b : RelationExprDesc}
-                     -> At (DefinitionDerived k h b) -> At b
+definitionDerivedBody : {k : DerivedKeyDesc} -> {h : NonEmpty AttributeDesc} -> {b : RelationExprDesc} -> {g : List ExprDesc}
+                     -> At (DefinitionDerived k h b g) -> At b
 definitionDerivedBody = objStep "body"
 
 export
-definitionDerivedHeading : {k : DerivedKeyDesc} -> {h : NonEmpty AttributeDesc} -> {b : RelationExprDesc}
-                        -> At (DefinitionDerived k h b) -> At h
+definitionDerivedHeading : {k : DerivedKeyDesc} -> {h : NonEmpty AttributeDesc} -> {b : RelationExprDesc} -> {g : List ExprDesc}
+                        -> At (DefinitionDerived k h b g) -> At h
 definitionDerivedHeading = listStep "heading"
 
 export
-definitionDerivedKey : {k : DerivedKeyDesc} -> {h : NonEmpty AttributeDesc} -> {b : RelationExprDesc}
-                    -> At (DefinitionDerived k h b) -> At k
+definitionDerivedKey : {k : DerivedKeyDesc} -> {h : NonEmpty AttributeDesc} -> {b : RelationExprDesc} -> {g : List ExprDesc}
+                    -> At (DefinitionDerived k h b g) -> At k
 definitionDerivedKey = objStep "key"
 
 export
@@ -1483,8 +1484,16 @@ tuplesExprBody : {b : RelationExprDesc} -> At (TuplesExpr b) -> At b
 tuplesExprBody = objStep "body"
 
 export
-changeGuards : {c : ChangeDesc} -> At c -> At c.guards
-changeGuards = listStep "guards"
+branchGuards : {b : BranchDesc} -> At b -> At b.guards
+branchGuards = listStep "guards"
+
+export
+branchTuples : {b : BranchDesc} -> At b -> At b.tuples
+branchTuples = objStep "tuples"
+
+export
+changeBranches : {c : ChangeDesc} -> At c -> At c.branches
+changeBranches = listStep "branches"
 
 export
 changeOpAt : {c : ChangeDesc} -> At c -> At c.op
@@ -1493,10 +1502,6 @@ changeOpAt = leafStep "op"
 export
 changeRelation : {c : ChangeDesc} -> At c -> At c.relation
 changeRelation = leafStep "relation"
-
-export
-changeTuples : {c : ChangeDesc} -> At c -> At c.tuples
-changeTuples = objStep "tuples"
 
 export
 readBackBody : {r : ReadBackDesc} -> At r -> At r.body
@@ -1515,8 +1520,8 @@ expectedConstraint : {e : ExpectedDesc} -> At e -> At e.constraint
 expectedConstraint = leafStep "constraint"
 
 export
-updateProgramChanges : {u : UpdateProgramDesc} -> At u -> At u.changes
-updateProgramChanges = listStep "changes"
+updateProgramStrata : {u : UpdateProgramDesc} -> At u -> At u.strata
+updateProgramStrata = listStep "strata"
 
 export
 updateProgramExpected : {u : UpdateProgramDesc} -> At u -> At u.expected
