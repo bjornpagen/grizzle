@@ -194,7 +194,6 @@ data IcePairing : Type where
   PairSourceNodes : IcePairing
   PairLocatedRefusals : IcePairing
   PairNames : IcePairing
-  PairAtomsOffsets : IcePairing
   PairTableSlots : IcePairing
   PairArguments : IcePairing
   PairConstantRow : IcePairing
@@ -513,7 +512,6 @@ pairingText : IcePairing -> String
 pairingText PairSourceNodes = "source nodes and refusals"
 pairingText PairLocatedRefusals = "located refusals and refusals"
 pairingText PairNames = "minted names and their fields"
-pairingText PairAtomsOffsets = "atoms and column offsets"
 pairingText PairTableSlots = "a table and its kind's slots"
 pairingText PairArguments = "arguments and parameters"
 pairingText PairConstantRow = "a constant row and its heading"

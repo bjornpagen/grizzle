@@ -256,6 +256,7 @@ record AtomInfo where
   offset : Bits32
   infoArity : Bits32
   infoKeys : List (List Bits32)
+  infoAtom : RegionAtom
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Users and signatures
@@ -310,7 +311,7 @@ data Interned : Type where
   BadSlotAt : Slot -> Interned
 
 data InternedAll : Type where
-  InternedNodes : List Bits32 -> Interner -> InternedAll
+  InternedNodes : List (Term, Bits32) -> Interner -> InternedAll
   BadSlotIn : Slot -> InternedAll
 
 fresh : Term -> Interner -> (Bits32, Interner)
@@ -337,7 +338,7 @@ internAll (t :: ts) it =
     InternedAt n it' =>
       case internAll ts it' of
         BadSlotIn s => BadSlotIn s
-        InternedNodes ns it'' => InternedNodes (n :: ns) it''
+        InternedNodes ns it'' => InternedNodes ((t, n) :: ns) it''
 
 -- The node of a term already interned, without interning anything.
 nodeOfTerm : TotalMap Term Bits32 -> Term -> Lookup Bits32
@@ -360,10 +361,10 @@ internAtoms atoms = go 0 atoms [] (MkInterner 0 emptyMap)
 
     go : Bits32 -> List RegionAtom -> List AtomInfo -> Interner -> (List AtomInfo, Interner)
     go _ [] acc it = (reverse acc, it)
-    go i (MkRegionAtom src n ks _ _ :: rest) acc it =
+    go i (atom@(MkRegionAtom src n ks _ _) :: rest) acc it =
       let off = it.nextNode
           it' = addSlots i (range32 0 n) it
-       in go (i + 1) rest (MkAtomInfo i src off n (map neToList ks) :: acc) it'
+       in go (i + 1) rest (MkAtomInfo i src off n (map neToList ks) atom :: acc) it'
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The closure state
@@ -477,6 +478,8 @@ record RegionFacts where
   region : Region
   nodeIndex : TotalMap Term Bits32
   atomInfos : List AtomInfo
+  ||| Each term the region mentions, in order, with the node interning gave it.
+  headNodes : List (Term, Bits32)
   closed : Forest
   nodeCount : Bits32
   bounds : TotalMap Bits32 Fixed
@@ -564,8 +567,8 @@ usersOfNodes us = foldl add emptyMap (concatMap keyUses us)
     add m (n, u) = let (c, us) = mapGetOr (0, []) n m in insertMap n (S c, u :: us) m
 
 ||| Closes interned pairs over the interned region.
-closeInterned : Region -> List AtomInfo -> List (Bits32, Bits32) -> Interner -> Closed
-closeInterned reg infos pairs it =
+closeInterned : Region -> List AtomInfo -> List (Term, Bits32) -> List (Bits32, Bits32) -> Interner -> Closed
+closeInterned reg infos heads pairs it =
   let nodes = map (\(t, n) => (n, t)) (mapToList it.nodeOf)
       users = keyUsers infos
       cc0 = MkCc (newForest it.nextNode) emptyMap (usersOfNodes users) emptyMap
@@ -576,7 +579,7 @@ closeInterned reg infos pairs it =
         BoundsClash l r => ClosedEmpty l r
         BoundsOk bs =>
           let (byIx, on) = indexRules (rulesOf root infos)
-           in ClosedFacts (MkRegionFacts reg it.nodeOf infos cc.forest it.nextNode bs byIx on)
+           in ClosedFacts (MkRegionFacts reg it.nodeOf infos heads cc.forest it.nextNode bs byIx on)
 
 ||| Closes a region (see the module header).
 closeRegion : Region -> Closed
@@ -599,10 +602,10 @@ closeRegion reg =
       let (infos, it0) = internAtoms reg.atoms
        in case internAll reg.mentioned it0 of
             BadSlotIn s => ClosedBad s
-            InternedNodes _ it1 =>
+            InternedNodes heads it1 =>
               case internPairs reg.equalities it1 of
                 BadPairs s => ClosedBad s
-                Pairs pairs it2 => closeInterned reg infos pairs it2
+                Pairs pairs it2 => closeInterned reg infos heads pairs it2
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Reading the facts
@@ -973,23 +976,15 @@ record Regions (0 q : SomeRel) where
   constructor MkRegions
   regions : List (RegionEntry q)
 
--- The facts of a closed region, every head term and atom column with its node. The closure interned every one, so a
--- head term it did not intern, or an atom without its column offsets, is an internal error.
-closureOf : RegionFacts -> Outcome (Facts q at)
+-- The facts of a closed region: every head term with the node interning gave it, and every atom with the offsets
+-- interning gave its columns, each taken from interning's own answer, so none is looked up again.
+closureOf : RegionFacts -> Facts q at
 closureOf f =
-  andThen (gatherAll headTerm f.region.mentioned) (\hs =>
-    if length f.region.atoms /= length f.atomInfos
-      then Internal (MkIce InAnalysisClosure (LengthsDiffer PairAtomsOffsets WholeInstallation))
-      else Done (MkFacts f hs (zipWith (\info, atom => MkAtomAt info.atomPos atom info.offset info.infoArity)
-                                       f.atomInfos f.region.atoms)))
-  where
-    headTerm : Term -> Outcome (RegionTerm q at)
-    headTerm t = case nodeOfTerm f.nodeIndex t of
-      Found n => Done (MkRegionTerm t n)
-      Missing => Internal (MkIce InAnalysisClosure (Missed (LookupMember MTerm WholeInstallation)))
+  MkFacts f (map (\(t, n) => MkRegionTerm t n) f.headNodes)
+            (map (\info => MkAtomAt info.atomPos info.infoAtom info.offset info.infoArity) f.atomInfos)
 
 closedOf : List RegionAtom -> Closed -> Outcome (Closure q at)
-closedOf _ (ClosedFacts f) = mapOutcome Consistent (closureOf f)
+closedOf _ (ClosedFacts f) = Done (Consistent (closureOf f))
 closedOf atoms (ClosedEmpty l r) = Done (EmptyRegion (MkEmptyFacts atoms (MkContradiction l r)))
 closedOf _ (ClosedBad sl) =
   Internal (MkIce InAnalysisClosure (PastItsEnd MSlot WholeInstallation))
