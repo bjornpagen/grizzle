@@ -633,7 +633,24 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 				}
 			: noRenames
 		const relocation = relocated(original, state, installation.names.schema, inPlace.renames)
-		const renamed = renamedInPlace(relocation.previous, inPlace.renames)
+		/** The record the renames leave, its logins named as the declared login renames name them where the record
+		 * crosses: the crossing consumes each declared login rename once (its role moved by `declaredLogins`), so the
+		 * diff after it meets each login under its target name, never a login gone that no declaration names. */
+		const renamedRoles = renamedInPlace(relocation.previous, inPlace.renames)
+		const loginTo = new Map<string, string>(
+			crosses
+				? input.declared.renames.flatMap((r) => (r.kind === "login" ? [[r.from.login, r.to.login] as const] : []))
+				: []
+		)
+		const renamed: RenamedInPlace = {
+			...renamedRoles,
+			previous: {
+				...renamedRoles.previous,
+				logins: Object.fromEntries(
+					Object.entries(renamedRoles.previous.logins).map(([login, role]) => [loginTo.get(login) ?? login, role])
+				)
+			}
+		}
 		const crossing = crossingOf(
 			original,
 			crossedOf(relocation, renamed, inPlace.stays, installation.names.schema),
