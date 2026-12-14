@@ -645,13 +645,19 @@ buildArms : Env -> (renv : List Heading) -> (cenv : List Heading) -> Target -> N
 buildArms env renv cenv target (MkNonEmpty r rs) = andThen (buildRule (under env [AtIndex 0]) renv cenv target r SetHead) (\first =>
     andThen (rest (outHeading first) 1 rs) (\others => case others of
       [] => Done first
-      (b :: bs) => Done (MkRelOut (outHeading first) (mkFacetUnion (outRel first) b bs))))
+      (b :: bs) =>
+        -- A union of rules is a set union: its rows are deduplicated by `=`, sound only where `=` is value identity.
+        if all (\a => eqIdentity env.term.resolver (attributeTy a)) (attributes (outHeading first))
+          then Done (MkRelOut (outHeading first) (mkFacetUnion (outRel first) b bs))
+          else notYet env "a rule union whose output equality is not value identity"))
   where
+    -- Every later arm is built at the first arm's heading (Declared), so its heads type at that heading's attributes
+    -- (headTerm: a literal takes the attribute's type, a term of another type is refused at its head).
     rest : (h : Heading) -> Nat -> List RuleDesc -> Outcome (List (Rel renv cenv h))
     rest _ _ [] = Done []
     rest h j (x :: xs) = andThen (buildRule (under env [AtIndex j]) renv cenv (Declared h) x SetHead) (\o => case atHeading h o of
       Found r' => mapOutcome (r' ::) (rest h (S j) xs)
-      Missing => ice "the arms of a union at different headings")
+      Missing => notYet (under env [AtIndex j, AtKey "projection"]) "rules with different result headings")
 
 mutual
   ||| A relation expression as a nested plan's parts.
