@@ -35,6 +35,7 @@ import { fullRun, type InnerRun } from "#runner/search.fixtures.ts"
 import {
 	BootMillis,
 	type Bound,
+	cgroupOf,
 	deadlineBound,
 	type Effort,
 	effortOf,
@@ -47,6 +48,8 @@ import {
 	type ThreadSign,
 	ownCpu,
 	ownWork,
+	pressureFilesOf,
+	pressureOf,
 	progressOver,
 	type Reading,
 	readingOf,
@@ -1790,4 +1793,63 @@ if (import.meta.main) {
 			onSome: (reads) => Effect.runPromise(unwatchedSeen(reads))
 		}
 	)
+}
+
+/** How many times a cgroup's pressure files are asked for and read, one after another: 1, 4 or 16. */
+export const pressureReads: Gen<number> = map(int(0, 2), (step) => 1 << (2 * step))
+
+/** The name of a kept pressure file's key (runner/work.ts Pressure: `<file> <cgroup>`), its first word. */
+const pressureFileOf = (key: string): string =>
+	Option.getOrElse(Arr.head(Str.split(" ")(key)), () => key)
+
+/**
+ * The `some` total of a pressure file read by its path, in milliseconds (Documentation/accounting/psi.rst: `some
+ * avg10=… avg60=… avg300=… total=<µs>`), as no kept descriptor reads it; none where it states none.
+ */
+const someTotalByPath = (file: string): Option.Option<number> =>
+	Arr.findFirst(
+		Str.split("\n")(unwatched.readFileSync(file, "utf8")),
+		Str.startsWith("some ")
+	).pipe(
+		Option.flatMap((line) => Arr.findFirst(Str.split(" ")(line), Str.startsWith("total="))),
+		Option.map((field) => Number(Str.slice("total=".length)(field)) / 1000)
+	)
+
+/**
+ * One ask for this process's cgroup's pressure files and one reading of them (runner/work.ts pressureFilesOf,
+ * pressureOf): whether the ask answered the very files first asked for, and whether each file's reading lay between a
+ * read of it by its path just before and one just after.
+ */
+type PressureReading = Readonly<{ same: boolean; current: boolean }>
+
+/**
+ * This process's cgroup's pressure files, by name, as first asked for, and `reads` asks and readings of them after,
+ * one after another (PressureReading).
+ */
+export const pressureReadingsOf = (
+	reads: number
+): Readonly<{ files: ReadonlyArray<string>; readings: ReadonlyArray<PressureReading> }> => {
+	const cgroup = Option.getOrThrow(cgroupOf("self"))
+	const first = pressureFilesOf(cgroup)
+	const byPath = (): ReadonlyMap<string, Option.Option<number>> =>
+		new Map(
+			Arr.map(first, ([key]) => [key, someTotalByPath(`${cgroup}/${pressureFileOf(key)}`)] as const)
+		)
+	const readings = Array.from({ length: reads }, (): PressureReading => {
+		const asked = pressureFilesOf(cgroup)
+		const before = byPath()
+		const read = new Map(pressureOf(asked))
+		const after = byPath()
+		return {
+			same: asked === first,
+			current: Arr.every(first, ([key]) =>
+				Option.all({
+					total: Option.fromUndefinedOr(read.get(key)),
+					minimum: Option.flatten(Option.fromUndefinedOr(before.get(key))),
+					maximum: Option.flatten(Option.fromUndefinedOr(after.get(key)))
+				}).pipe(Option.exists(({ total, ...bounds }) => Num.between(total, bounds)))
+			)
+		}
+	})
+	return { files: Arr.map(first, ([key]) => pressureFileOf(key)), readings }
 }

@@ -66,7 +66,7 @@ const millisPerSecond = 1000
 export const TICK_MILLIS = millisPerSecond / PROC.ticksPerSecond
 
 /** node:fs's reads as they were before any guard: the runner's own reads of /proc, never a property's (runner/observe.ts). */
-const { readFileSync, readdirSync } = unwatched
+const { readFileSync, readdirSync, openSync, readSync } = unwatched
 
 /** A file's text, none when it cannot be read (a process gone, a system without /proc). */
 const textOf = (path: string): Option.Option<string> => {
@@ -310,11 +310,12 @@ const PRESSURE = {
 	files: ["memory.pressure", "io.pressure"],
 	some: "some ",
 	total: "total=",
-	microsPerMilli: 1000
+	microsPerMilli: 1000,
+	bufferBytes: 4096
 } as const
 
 /** The cgroup directory process `pid` is in (PRESSURE), none without cgroup v2 or /proc. */
-const cgroupOf = (pid: string): Option.Option<string> =>
+export const cgroupOf = (pid: string): Option.Option<string> =>
 	Option.flatMap(textOf(`/proc/${pid}/cgroup`), (text) =>
 		Arr.findFirst(Str.split("\n")(text), Str.startsWith(PRESSURE.membership)).pipe(
 			Option.map((line) => `${PRESSURE.root}${Str.slice(PRESSURE.membership.length)(line)}`)
@@ -322,38 +323,81 @@ const cgroupOf = (pid: string): Option.Option<string> =>
 	)
 
 /**
- * The stalls on memory and on IO of cgroup `cgroup` so far (PRESSURE: each file's `some` total), in milliseconds, keyed
- * by the file and the cgroup (Held); none for a file absent or unreadable.
+ * A cgroup's pressure files (PRESSURE), opened: each one's key (the file and the cgroup, Held) and its descriptor, kept
+ * for the life of this process. A reading reads them again in place (pressureOf), and takes only files opened, so no
+ * reading opens one: opening a file of the cgroup filesystem looks its path up under that filesystem's one lock
+ * (kernfs_dop_revalidate), which every cgroup the machine makes or removes takes for writing, so an open waits on the
+ * whole machine's churn in uninterruptible sleep, neither running nor waiting to run, which no sign of Held reads.
+ * Opened at every reading, on the main thread of the work it judges, the two files held a worker's main thread up to
+ * 0.23 s each under load 215 to 290, so a stall window of 0.4 s counted the guard's own reading as its case's stall:
+ * mastery-qti's bundle-folder.test.ts#aRunsFolderIsBundledWholeOrNotAtAll, whose cases run in memory, was judged hung
+ * in 4 of 5 runs under a probe of its workers' main threads, each caught in D state opening memory.pressure or
+ * io.pressure (an open and a read: p99 89 ms, at most 350 ms; a read of a kept descriptor: at most 0.1 ms; lane
+ * BUGFIX-BUNDLE-FOLDER-1214, 2026-12-13).
  */
-const pressureOf = (cgroup: string): ReadonlyArray<readonly [string, number]> =>
+type Pressure = ReadonlyArray<readonly [string, number]>
+
+/**
+ * The pressure files of cgroup `cgroup` (Pressure), each opened the first time this process asks for the cgroup's and
+ * kept; none for a file that cannot be opened.
+ */
+export const pressureFilesOf: (cgroup: string) => Pressure = (() => {
+	const opened = new Map<string, Pressure>()
+	return (cgroup) => {
+		const known = opened.get(cgroup)
+		if (known !== undefined) {
+			return known
+		}
+		const files = Arr.getSomes(
+			Arr.map(PRESSURE.files, (file) =>
+				Result.try(() => openSync(`${cgroup}/${file}`, "r")).pipe(
+					Result.getSuccess,
+					Option.map((descriptor) => [`${file} ${cgroup}`, descriptor] as const)
+				)
+			)
+		)
+		opened.set(cgroup, files)
+		return files
+	}
+})()
+
+/** The one buffer a pressure file is read into (pressureTextOf): a file states two lines, far within it. */
+const pressureBuffer = new Uint8Array(PRESSURE.bufferBytes)
+
+/** The text of a kept pressure file's descriptor (Pressure), read from its start; none for a cgroup gone. */
+const pressureTextOf = (descriptor: number): Option.Option<string> => {
+	guardReadCounted()
+	return Result.try(() => readSync(descriptor, pressureBuffer, 0, pressureBuffer.length, 0)).pipe(
+		Result.getSuccess,
+		Option.map((length) => new TextDecoder().decode(pressureBuffer.subarray(0, length)))
+	)
+}
+
+/**
+ * The stalls on memory and on IO of a cgroup so far (PRESSURE: each file's `some` total), in milliseconds, keyed by the
+ * file and the cgroup (Held), read off its kept files (Pressure); none for a file unreadable.
+ */
+export const pressureOf = (pressure: Pressure): ReadonlyArray<readonly [string, number]> =>
 	Arr.getSomes(
-		Arr.map(PRESSURE.files, (file) =>
-			Option.flatMap(textOf(`${cgroup}/${file}`), (text) =>
+		Arr.map(pressure, ([key, descriptor]) =>
+			Option.flatMap(pressureTextOf(descriptor), (text) =>
 				Arr.findFirst(Str.split("\n")(text), Str.startsWith(PRESSURE.some)).pipe(
 					Option.flatMap((line) =>
 						Arr.findFirst(Str.split(" ")(line), Str.startsWith(PRESSURE.total))
 					),
 					Option.map((field) => Number(Str.slice(PRESSURE.total.length)(field))),
 					Option.filter(Number.isFinite),
-					Option.map((micros) => [`${file} ${cgroup}`, micros / PRESSURE.microsPerMilli] as const)
+					Option.map((micros) => [key, micros / PRESSURE.microsPerMilli] as const)
 				)
 			)
 		)
 	)
 
 /**
- * This process's cgroup (cgroupOf), named once for its life: a worker is started in its run's cgroup and stays there,
- * so the path read the first time holds for good, and a reading of its stalls reads only their files.
+ * This process's cgroup's pressure files (Pressure), opened as this module loads: a worker is started in its run's
+ * cgroup and stays there, so the cgroup named then (cgroupOf) holds for good, and no work's reading opens them.
  */
-const ownCgroup: () => Option.Option<string> = (() => {
-	let named: Option.Option<Option.Option<string>> = Option.none()
-	return () =>
-		Option.getOrElse(named, () => {
-			const cgroup = cgroupOf("self")
-			named = Option.some(cgroup)
-			return cgroup
-		})
-})()
+const ownPressure: Option.Option<Pressure> = Option.map(cgroupOf("self"), pressureFilesOf)
 
 /**
  * The signs this process reads of the time the machine held it from running (Held), now: every thread's waits to run,
@@ -362,7 +406,7 @@ const ownCgroup: () => Option.Option<string> = (() => {
  */
 const ownHeld = (): Held => ({
 	threads: new Map(threadsSchedOf("self", JUDGED).threads),
-	stalls: new Map(Option.match(ownCgroup(), { onNone: () => [], onSome: pressureOf }))
+	stalls: new Map(Option.match(ownPressure, { onNone: () => [], onSome: pressureOf }))
 })
 
 /** The bytes process `pid` caused to be written to storage (SCHEDSTAT `written`); none for a process gone or without /proc. */
@@ -1498,7 +1542,10 @@ export const processWork = (
 			helpers: [...lineage.helpers, ...helpersLive()]
 		}
 	}
-	const cgroup = Option.flatMap(pid, (id) => cgroupOf(String(id)))
+	const pressure = pid.pipe(
+		Option.flatMap((id) => cgroupOf(String(id))),
+		Option.map(pressureFilesOf)
+	)
 	const worker = (): JudgedLeg => {
 		const observed = observers()
 		return pid.pipe(
@@ -1511,7 +1558,7 @@ export const processWork = (
 						cpu: cpuMinus({ work: workOf(proc.stat), ran: sched.ran }, observed),
 						held: {
 							threads: new Map(sched.threads),
-							stalls: new Map(Option.match(cgroup, { onNone: () => [], onSome: pressureOf }))
+							stalls: new Map(Option.match(pressure, { onNone: () => [], onSome: pressureOf }))
 						},
 						runtime: runtimeOf(proc.pid)
 					}

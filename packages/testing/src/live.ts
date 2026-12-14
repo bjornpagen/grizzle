@@ -252,7 +252,8 @@ export const hangOver = (silence: Silence, progress: number): boolean =>
 const watchdogThread = (layout: Layout, judge: typeof hangOver): void => {
 	const threads = process.getBuiltinModule("node:worker_threads")
 	const { Session } = process.getBuiltinModule("node:inspector")
-	const { existsSync, readFileSync, writeSync } = process.getBuiltinModule("node:fs")
+	const { existsSync, openSync, readFileSync, readSync, writeSync } =
+		process.getBuiltinModule("node:fs")
 	const port = threads.parentPort
 	if (port === null || !(threads.workerData instanceof SharedArrayBuffer)) {
 		return
@@ -352,26 +353,45 @@ const watchdogThread = (layout: Layout, judge: typeof hangOver): void => {
 		return { cpu: user + (fields[12] ?? 0) * layout.tickMillis, user }
 	}
 	/**
-	 * How long this process's cgroup's tasks have stalled on memory, in milliseconds: the `some` line's total (in
-	 * microseconds) of the memory.pressure file of the cgroup /proc/self/cgroup names (cgroup v2's one line, `0::<path>`);
-	 * none read as no stall, where the cgroup or pressure stall information is absent.
+	 * The memory.pressure file of this process's cgroup (/proc/self/cgroup's one line of cgroup v2, `0::<path>`), opened
+	 * as the watchdog starts and its descriptor kept, read again in place at each reading (memoryStall); none where the
+	 * cgroup or pressure stall information is absent. Never opened at a reading: an open of a file of the cgroup
+	 * filesystem waits on that filesystem's one lock, which the whole machine's cgroup churn takes (runner/work.ts
+	 * Pressure), up to 0.35 s under load 215 to 290 (lane BUGFIX-BUNDLE-FOLDER-1214, 2026-12-13).
 	 */
-	const memoryStall = (): number => {
+	const memoryPressure = ((): number | undefined => {
 		const membership = "/proc/self/cgroup"
 		if (!existsSync(membership)) {
-			return 0
+			return undefined
 		}
 		const cgroups = readFileSync(membership)
 		const at = cgroups.indexOf("0::")
 		if (at < 0) {
-			return 0
+			return undefined
 		}
 		const lineEnd = cgroups.indexOf(0x0a, at)
 		const pressure = `/sys/fs/cgroup${cgroups.toString("utf8", at + 3, lineEnd < 0 ? cgroups.length : lineEnd)}/memory.pressure`
-		if (!existsSync(pressure)) {
+		try {
+			return openSync(pressure, "r")
+		} catch {
+			return undefined
+		}
+	})()
+	/** The buffer memory.pressure is read into: the file states two lines, far within it. */
+	const pressureBytes = Buffer.alloc(4096)
+	/**
+	 * How long this process's cgroup's tasks have stalled on memory, in milliseconds: the `some` line's total (in
+	 * microseconds) of its kept memory.pressure (memoryPressure), read from its start; none read as no stall, where the
+	 * cgroup or pressure stall information is absent.
+	 */
+	const memoryStall = (): number => {
+		if (memoryPressure === undefined) {
 			return 0
 		}
-		const stalls = readFileSync(pressure)
+		const stalls = pressureBytes.subarray(
+			0,
+			readSync(memoryPressure, pressureBytes, 0, pressureBytes.length, 0)
+		)
 		const some = stalls.indexOf("some ")
 		const total = some < 0 ? -1 : stalls.indexOf("total=", some)
 		if (total < 0) {

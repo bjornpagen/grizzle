@@ -30,6 +30,8 @@
  * - Work judged outside a run's cases (live.ts withinBound) is judged as a case is: a runaway is ended by its CPU
  *   budget, spent, and a deadlocked wait by its stall window, stalled, named with the step it stood in; work that ends
  *   in time gives its outcome, and the CPU it spent reads at least what it burned (live.ts spentOn).
+ * - A cgroup's stalls are read off its pressure files as opened once, read again in place: asked for again, the same
+ *   descriptors, each reading as current as the file is.
  *
  * Each inner case ends of itself well past its deadline (its search explores), so a guard that misjudges it lets it
  * pass.
@@ -62,6 +64,8 @@ import {
 	innerRun,
 	lateSeen,
 	lateStarts,
+	pressureReadingsOf,
+	pressureReads,
 	manyLoops,
 	manyLoopsJudged,
 	OUTSIDE_STEP,
@@ -968,6 +972,44 @@ export const aChildsCpuIsTheWorksBegunBeforeItStarted = property.exhaust(finite(
 			original: '\t\tthis.prependListener("exit", () => chargedTo(ledger, slot))\n',
 			replacement: "",
 			why: "A child's CPU is charged when it is waited for to whatever slot the next charge takes, never to its start: the later work's reading takes it; the property fails."
+		}
+	]
+})
+
+export const aCgroupsPressureIsReadOffFilesOpenedOnce = property.exhaust(finite(pressureReads), {
+	box: "this process's cgroup's pressure files asked for and read a few times over, each reading between two reads of the files by path",
+	needs: {},
+	situations: [],
+	check: () => (reads) =>
+		Effect.sync(() => {
+			const { files, readings } = pressureReadingsOf(reads)
+			assert.deepEqual(
+				{ files, readings },
+				{
+					files: ["memory.pressure", "io.pressure"],
+					readings: Arr.map(readings, () => ({ same: true, current: true }))
+				}
+			)
+		}),
+	oracle: {
+		kind: "specification",
+		name: "a guard's reading opens no file of the cgroup filesystem, whose path lookup waits on the machine's cgroup churn in uninterruptible sleep, which no sign of a work's held time reads: a cgroup's pressure files are opened the first time they are asked for and the same descriptors answer every later ask, and a reading of them states each file's some total as it stands, no less than a read of the file by path before it and no more than one after"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/testing/src/runner/work.ts",
+			original: "\t\tconst known = opened.get(cgroup)\n",
+			replacement: '\t\tconst known = opened.get(cgroup.concat("/"))\n',
+			why: "A cgroup's pressure files are opened again at every ask, as they were at every reading: each open waits on the cgroup filesystem's lock, and a worker's main thread waited 0.23 s a file under load 215 to 290, judged as its case's stall (mastery-qti's bundle-folder.test.ts#aRunsFolderIsBundledWholeOrNotAtAll hung in 4 of 5 runs, lane BUGFIX-BUNDLE-FOLDER-1214, 2026-12-13); the property fails on the second ask."
+		},
+		{
+			file: "packages/testing/src/runner/work.ts",
+			original:
+				"\treturn Result.try(() => readSync(descriptor, pressureBuffer, 0, pressureBuffer.length, 0)).pipe(\n",
+			replacement:
+				"\treturn Result.try(() => readSync(descriptor, pressureBuffer, 0, pressureBuffer.length, null)).pipe(\n",
+			why: "A kept file is read on from where its last read ended, never from its start: its second reading reads nothing, and a cgroup's stalls read as none; the property fails on the second reading."
 		}
 	]
 })

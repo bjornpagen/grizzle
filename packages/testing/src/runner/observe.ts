@@ -141,6 +141,8 @@ export const unwatched = Object.freeze({
 	readlinkSync: process.getBuiltinModule("node:fs").readlinkSync,
 	fstatSync: process.getBuiltinModule("node:fs").fstatSync,
 	existsSync: process.getBuiltinModule("node:fs").existsSync,
+	openSync: process.getBuiltinModule("node:fs").openSync,
+	readSync: process.getBuiltinModule("node:fs").readSync,
 	spawn: process.getBuiltinModule("node:child_process").spawn,
 	Worker: process.getBuiltinModule("node:worker_threads").Worker
 })
