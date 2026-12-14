@@ -1162,14 +1162,21 @@ changeEffects c = case c.op of
       (p :: ps) => [Updates (MkNonEmpty p ps)]
       [] => []
 
--- How a containment's probes read the parent: a plain read (its rows never leave), or a locking read in a mode.
+-- What a write's changes do, by relation.
+effectsOf : List Write.Change -> Effects
+effectsOf changes =
+  MkEffects (foldl (\m, c => insertWithMap (++) (relRefName c.target) (changeEffects c) m) emptyMap changes)
+
+||| How a containment's probes read the parent: a plain read (its rows never leave), or a locking read in a mode.
+public export
 data ParentRead = PlainRead | LockingProbe LockingRead
 
--- A containment the write functions check: its constraint, its sides' relations and paired heading positions, and
--- how its probes read the parent.
+||| A containment the write functions check: its constraint, its sides' relations and paired heading positions, and
+||| how its probes read the parent.
+public export
 record Checked where
   constructor MkChecked
-  ref : ConstraintRef
+  path : DeclPath
   child : RelationIR
   parent : RelationIR
   pairs : NonEmpty (Nat, Nat)
@@ -1189,21 +1196,31 @@ parentProbe k =
              (PlainRead, False) => PredSel a a
              (LockingProbe m, True) => KeyLock KeyOrder m a
              (LockingProbe m, False) => PredLock KeyOrder m a
-  in MkAccess (MkRelRef k.parent.relName) op [] (CheckAccess k.ref ParentProbe)
+  in MkAccess (MkRelRef k.parent.relName) op [] (CheckAccess (constraintRefOf k.path) ParentProbe)
 
--- The statements a program's commit-time check of a containment runs: one per probe its violation delta needs.
-probeStatements : Effects -> Checked -> List Statement
-probeStatements effects k =
-  let shape = containmentViolation k.child.relName k.child.relKeys (shapeRows k.childRows) k.parent.relName
-                                   k.parent.relKeys (shapeRows k.parentRows) k.pairs
-      childAttrs = attrsOf (map fst (neToList k.pairs) ++ selectionCols k.childRows)
-  in map (statementOf childAttrs) (containmentProbes effects shape)
+||| One commit-time probe a write runs: the containment it checks and the probe its violation delta needs.
+public export
+record CommitProbe where
+  constructor MkCommitProbe
+  containment : Checked
+  probe : ContainmentProbe
+
+-- Every probe a program's writes need, in statement order: per containment, one per probe its violation delta needs.
+probesFor : Effects -> List Checked -> List CommitProbe
+probesFor effects = concatMap (\k => map (MkCommitProbe k) (containmentProbes effects (shapeOf k)))
   where
-    statementOf : Attrs -> ContainmentProbe -> Statement
-    statementOf _ SeekParentOfArrivals = MkStatement (MkNonEmpty (parentProbe k) [])
-    statementOf a SeekChildrenOfLeavers =
-      MkStatement (MkNonEmpty (MkAccess (MkRelRef k.child.relName) (PredSel a a) [] (CheckAccess k.ref ViolationRead))
-                              [parentProbe k])
+    shapeOf : Checked -> OpShape
+    shapeOf k = containmentViolation k.child.relName k.child.relKeys (shapeRows k.childRows) k.parent.relName
+                                     k.parent.relKeys (shapeRows k.parentRows) k.pairs
+
+-- A probe's statement: the parent seek of the arrivals, or the leavers' children read then each one's parent seek.
+probeStatement : CommitProbe -> Statement
+probeStatement (MkCommitProbe k SeekParentOfArrivals) = MkStatement (MkNonEmpty (parentProbe k) [])
+probeStatement (MkCommitProbe k SeekChildrenOfLeavers) =
+  let a = attrsOf (map fst (neToList k.pairs) ++ selectionCols k.childRows) in
+  MkStatement (MkNonEmpty (MkAccess (MkRelRef k.child.relName) (PredSel a a) []
+                                    (CheckAccess (constraintRefOf k.path) ViolationRead))
+                          [parentProbe k])
 
 -- Every containment the write functions check, with its relations from the logical set.
 checkedContainments : CheckedSchema -> List RelationIR -> Outcome (List Checked)
@@ -1221,7 +1238,7 @@ checkedContainments cs rels =
         let pairs = zip (positionsOf' cr.relHeading (map fst cols)) (positionsOf' prr.relHeading (map snd cols)) in
         case pairs of
           (x :: xs) => case (selectionOf cr.relHeading cf, selectionOf prr.relHeading pf) of
-            (Found cs, Found ps) => Done (MkChecked (constraintRefOf k) cr prr (MkNonEmpty x xs) cs ps pr)
+            (Found cs, Found ps) => Done (MkChecked k cr prr (MkNonEmpty x xs) cs ps pr)
             _ => Internal (MkIce ("a side selection of " ++ k.declName.name
                                   ++ " reads attributes the logical set's heading lacks"))
           [] => Internal (MkIce ("a containment of no column: " ++ k.declName.name))
@@ -1279,11 +1296,9 @@ writeFacts cs rels checks w =
       secondary = map (\d => d.side.relation) (declaredKeys cs)
   in andThen (gatherAll changeReads changes) (\readsPer =>
      let splits = splitReadsOf 0 0 readsPer
-         effects = MkEffects (foldl (\m, c => insertWithMap (++) (relRefName c.target) (changeEffects c) m)
-                                    emptyMap changes)
          changeStmts = map (\(i, c) => changeStatement referenced secondary (rowsOf i splits) c)
                            (zip [0 .. length changes] changes)
-         probes = concatMap (probeStatements effects) checks
+         probes = map probeStatement (probesFor (effectsOf changes) checks)
      in andThen (readBackStatement) (\rb =>
         case changeStmts ++ rb ++ probes of
           (s :: ss) => Done (MkProgramFacts w.path (WriteBody (map snd splits) (MkNonEmpty s ss)))
@@ -1316,6 +1331,12 @@ writeFacts cs rels checks w =
         Done (case rs of
           [] => []
           (r :: more) => [MkStatement (MkNonEmpty (readAccess r) (map readAccess more))]))
+
+||| A write's commit-time probes in its catalogue statements' order (catalogueOf's last statements of the write): each
+||| containment its changes can break, with each probe its violation delta needs.
+export
+commitProbesOf : CheckedSchema -> LogicalSet -> WriteIR -> Outcome (List CommitProbe)
+commitProbesOf cs ls w = mapOutcome (probesFor (effectsOf (writeChanges w))) (checkedContainments cs (relationsIR ls))
 
 -- A read program's facts: its one statement's reads, or none where it reads nothing of the catalogue.
 readFacts : DeclPath -> JsonPath -> List SomeRel -> Outcome (List ProgramFacts)
