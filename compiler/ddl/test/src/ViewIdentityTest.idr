@@ -145,6 +145,25 @@ retirement content a b = if content a then contentCases else
         && recreated (decideViews [original] [] rename drop)
         && recreated (decideViews {lockEv = Ev} [original] [other] rename [])
 
+-- A content-addressed view the next snapshot holds with another definition must end recreated: left as it was, or
+-- dropped and never created again, the plan is refused; dropped and created again, or replaced, it passes.
+recreation : QualIdent -> Bool
+recreation c =
+  let old = stored c True
+      new = stored c False in
+  refused (decideViews {lockEv = Ev} [old] [new] noRenames [])
+    && refused (decideViews [old] [new] noRenames [ownTransaction (DropStored old)])
+    && passes (decideViews [old] [new] noRenames (map ownTransaction [DropStored old, Create (DbView (view c False)) Refl]))
+    && passes (decideViews [old] [new] noRenames [ownTransaction (ReplaceView (view c False))])
+  where
+    refused : ViewDecision {lockEv = Ev} o n r txs -> Bool
+    refused (ViewsFail (ViewNotRecreated k)) = k == typeRelKey c
+    refused _ = False
+
+    passes : ViewDecision {lockEv = Ev} o n r txs -> Bool
+    passes (ViewsPass ks _) = ks == [typeRelKey c]
+    passes _ = False
+
 export
 checkViewIdentity : IO ()
 checkViewIdentity = case (userName "LiveOwner", userName "Analytics") of
@@ -157,6 +176,8 @@ checkViewIdentity = case (userName "LiveOwner", userName "Analytics") of
       then die "FAILED: a retained view lost its identity during a migration"
       else if not (all id [retirement content a b | a <- objects, b <- objects, a /= b])
         then die "FAILED: retiring a view and renaming it were confused"
+      else if not (all recreation (filter content objects))
+        then die "FAILED: a content-addressed view to recreate was left as it was or dropped for good"
         else putStrLn "grizzle-ddl: retained views preserve their identity across every change; content-addressed views are recreated"
   _ => die "FAILED: bad schema or view name"
 
