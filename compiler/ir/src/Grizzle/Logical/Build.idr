@@ -371,9 +371,14 @@ buildLogical s pol progs cb =
   where
     served : TotalMap DeclPath (List DeclPath) -> DeclPath -> LogicalProgram -> ServedProgram
     served serving p prog = MkServed prog (lookupMapOr [] p serving)
+    -- every query and update program, but a query no principal serves that another query reads as an atom: its rules
+    -- are built into its readers (Check.Program.queriesRead), a definition and no program of its own
     programs : TotalMap DeclPath (List DeclPath) -> List ServedProgram
     programs serving =
-      map (\q => served serving (declPath (queryDecl q)) (ReadLogical (queryRead q))) (admittedQueries progs)
+      let inlined = queriesRead progs in
+      concatMap (\q => let p = declPath (queryDecl q) in case lookupMapOr [] p serving of
+                         [] => if elem p inlined then [] else [served serving p (ReadLogical (queryRead q))]
+                         _ => [served serving p (ReadLogical (queryRead q))]) (admittedQueries progs)
       ++ map (\w => served serving (declPath (writeDecl w)) (WriteLogical (writeOf w))) (admittedWrites progs)
 
 ------------------------------------------------------------------------------------------------------------------------

@@ -216,25 +216,64 @@ export
 rowsClass : CardBound -> RowsClass
 rowsClass b = if isBounded b then BoundedRows else UnboundedRows
 
-||| The class of a join by method `m` of an outer side of growth `go` and rows `outer`, and an inner side of growth
-||| `gi` and rows `inner`, probed or not by the outer side's rows. Monotone in `go` and `gi` for every fixed method,
-||| probe mode and rows classes (PlanSearchTest checks every case), which the frontier's dominance rests on.
+||| What a probed inner side reads first each time its outer side runs it: its leading scan (its leftmost leaf, the
+||| first scan of every run) reads the outer side's rows or a bounded number of rows, so the rows each run visits are
+||| ones its outer row reaches (Driven); or it reads unbounded rows needing nothing of the outer side, the same rows
+||| again for every outer row (Rereads).
+public export
+data InnerLead = Driven | Rereads
+
+||| A plan's leading scan (its leftmost leaf, the first scan of every run): the relations its probe needs, and whether
+||| it visits unbounded rows.
+public export
+record Lead (n : Nat) where
+  constructor MkLead
+  leadNeeds : RelSet n
+  leadUnbounded : Bool
+
 export
-joinGrowthOf : JoinMethod -> ProbeMode -> (outer : RowsClass) -> (inner : RowsClass) -> Growth -> Growth -> Growth
-joinGrowthOf HashJoin _ _ _ go gi = maxGrowth go gi
-joinGrowthOf MergeJoinPlain _ _ _ go gi = maxGrowth go gi
-joinGrowthOf MergeJoinMaterialize _ _ _ go gi = maxGrowth go gi
-joinGrowthOf _ _ BoundedRows _ go gi = maxGrowth go gi
-joinGrowthOf _ Probed UnboundedRows _ go gi =
+leadOf : (r : JoinRegion ip fv n) -> JoinPlan r -> Lead n
+leadOf r (Scan rel k) = let a = (accessOf r rel k).access in MkLead a.needs (not (isBounded a.visits))
+leadOf r (Join _ _ _ x _) = leadOf r x
+
+||| An inner plan's lead under outer relations `o`: Rereads where its leading scan needs none of `o` and visits
+||| unbounded rows.
+export
+innerLead : (r : JoinRegion ip fv n) -> RelSet n -> JoinPlan r -> InnerLead
+innerLead r o p = let l = leadOf r p in if andB (disjoint l.leadNeeds o) l.leadUnbounded then Rereads else Driven
+
+||| Whether plan `a`'s lead rereads under no outer side where plan `b`'s does not: a leading scan of bounded visits, or
+||| both unbounded and `a`'s needing every relation `b`'s does (so any outer side `a`'s needs miss, `b`'s miss too).
+export
+leadNoWorse : (r : JoinRegion ip fv n) -> JoinPlan r -> JoinPlan r -> Bool
+leadNoWorse r a b =
+  let la = leadOf r a
+      lb = leadOf r b in
+  orB (not la.leadUnbounded) (andB lb.leadUnbounded (subsetOf lb.leadNeeds la.leadNeeds))
+
+||| The class of a join by method `m` of an outer side of growth `go` and rows `outer`, and an inner side of growth
+||| `gi` and rows `inner`, probed or not by the outer side's rows, led as `lead` says. Monotone in `go` and `gi` for
+||| every fixed method, probe mode, lead and rows classes (PlanSearchTest checks every case), which the frontier's
+||| dominance rests on. A probed inner side under unbounded outer rows whose lead rereads unbounded rows for every
+||| outer row is |outer| x N, super-linear, however output-sensitive the inner side is alone.
+export
+joinGrowthOf : JoinMethod -> ProbeMode -> InnerLead -> (outer : RowsClass) -> (inner : RowsClass) -> Growth -> Growth -> Growth
+joinGrowthOf HashJoin _ _ _ _ go gi = maxGrowth go gi
+joinGrowthOf MergeJoinPlain _ _ _ _ go gi = maxGrowth go gi
+joinGrowthOf MergeJoinMaterialize _ _ _ _ go gi = maxGrowth go gi
+joinGrowthOf _ _ _ BoundedRows _ go gi = maxGrowth go gi
+joinGrowthOf _ Probed Rereads UnboundedRows _ _ _ = OSuperLinear
+joinGrowthOf _ Probed Driven UnboundedRows _ go gi =
   if growthRank gi >= growthRank OFullScan then OSuperLinear
   else if growthRank go <= growthRank OOutputSeek then maxGrowth OOutputSeek (maxGrowth go gi)
   else maxGrowth go (if growthRank gi >= growthRank OLogSeek then ONLogN else gi)
-joinGrowthOf m NotProbed UnboundedRows BoundedRows go gi =
+joinGrowthOf m NotProbed _ UnboundedRows BoundedRows go gi =
   if orB (m == NestedLoopMaterialize) (growthRank gi <= growthRank OOutputSeek) then maxGrowth go gi else OSuperLinear
-joinGrowthOf _ NotProbed UnboundedRows UnboundedRows _ _ = OSuperLinear
+joinGrowthOf _ NotProbed _ UnboundedRows UnboundedRows _ _ = OSuperLinear
 
-joinGrowth : JoinMethod -> ProbeMode -> Cand r -> Cand r -> Growth
-joinGrowth m probed o i = joinGrowthOf m probed (rowsClass o.rows) (rowsClass i.rows) o.cost.growth i.cost.growth
+joinGrowth : (r : JoinRegion ip fv n) -> JoinMethod -> ProbeMode -> Cand r -> Cand r -> Growth
+joinGrowth r m probed o i =
+  joinGrowthOf m probed (innerLead r o.rels i.plan) (rowsClass o.rows) (rowsClass i.rows) o.cost.growth i.cost.growth
 
 materializes : JoinMethod -> Nat
 materializes HashJoin = 1
@@ -243,10 +282,10 @@ materializes NestedLoopMemoize = 1
 materializes MergeJoinMaterialize = 1
 materializes _ = 0
 
-joinCost : JoinPlan r -> JoinMethod -> JoinShape -> ProbeMode -> CardBound -> Cand r -> Cand r -> PlanCost
-joinCost plan m sh probed rows o i =
+joinCost : (r : JoinRegion ip fv n) -> JoinPlan r -> JoinMethod -> JoinShape -> ProbeMode -> CardBound -> Cand r -> Cand r -> PlanCost
+joinCost r plan m sh probed rows o i =
   MkPlanCost
-    (joinGrowth m probed o i)
+    (joinGrowth r m probed o i)
     (largerBound rows (largerBound o.cost.worstRows i.cost.worstRows))
     (o.cost.unboundedPasses + i.cost.unboundedPasses + (if andB (m == HashJoin) (not (isBounded i.rows)) then 1 else 0))
     (o.cost.cappedWork + i.cost.cappedWork + (if isConstantBound o.rows then o.rows.factor else 0))
@@ -300,7 +339,7 @@ joinWith r m sh o i =
       consumed = union (union o.consumed i.consumed) sh.consumes
       rows = rowsOfCand r s params consumed
       plan = Join m sh.shape sh.preds o.plan i.plan
-   in MkCand plan s params consumed rows (deliveredOrder r plan) (joinCost plan m sh.shape probed rows o i)
+   in MkCand plan s params consumed rows (deliveredOrder r plan) (joinCost r plan m sh.shape probed rows o i)
         (o.fenceChoice ++ i.fenceChoice)
 
 ||| Every candidate joining `o` (outer) to `i` (inner).
@@ -355,13 +394,14 @@ orderTag ints c = go 0 ints
 ||| relations whose columns it still needs (its parameters) and those it consumed (semijoin and antijoin inner sides;
 ||| its rows and output relations follow from these and its relation set) are equal; it delivers every interesting order
 ||| `b` delivers (merge joins and the final sort read nothing else of an order); and it may be a plain merge join's inner
-||| side wherever `b` may (a restorable scan).
+||| side wherever `b` may (a restorable scan); and its lead rereads under no outer side where `b`'s does not (leadNoWorse:
+||| a parent's nested loop prices a rereading lead super-linear).
 substitutes : (r : JoinRegion ip fv n) -> List (List (SortKey n)) -> Cand r -> Cand r -> Bool
 substitutes r ints a b =
   andB (a.params == b.params)
     (andB (a.consumed == b.consumed)
       (andB (all (\k => elem k (orderTag ints a)) (orderTag ints b))
-        (orB (not (restorableInner r b.plan)) (restorableInner r a.plan))))
+        (andB (orB (not (restorableInner r b.plan)) (restorableInner r a.plan)) (leadNoWorse r a.plan b.plan))))
 
 ||| Cost `x` dominates cost `y` (of a plan `x`'s plan substitutes for): in every parent context the parent over `a` costs no more at the root.
 ||| Growth and worst rows are combined by monotone maxima (joinGrowthOf, checked case by case in PlanSearchTest, and

@@ -2102,10 +2102,35 @@ record AdmittedPrograms (s : CheckedSchema) where
   constructor MkAdmittedPrograms
   queries : List (AdmittedQuery s)
   writes : List (AdmittedWrite s)
+  ||| Every query an admitted query reads as an atom, by its path (queriesRead).
+  readAsAtoms : List DeclPath
 
 export
 admittedQueries : AdmittedPrograms s -> List (AdmittedQuery s)
 admittedQueries = (.queries)
+
+||| Every query some admitted query reads as an atom (a match atom of any of its rules, at any depth of its relation
+||| expression), by its declaration's path: its rules are built into the reader's IR (buildRule), so one no principal
+||| serves is a definition, not a program. Read off each query's node once, at admission (admitPrograms).
+export
+queriesRead : AdmittedPrograms s -> List DeclPath
+queriesRead = (.readAsAtoms)
+
+-- The named queries rules read as match atoms.
+rulesQueries : NonEmpty RuleDesc -> List Name
+rulesQueries rs = concatMap (\r => concatMap (\(MkAtom src _) => case src of { SourceQuery n _ => [n]; _ => [] }) r.atoms) (neToList rs)
+
+-- The named queries a query's relation expression reads as match atoms, at any depth.
+atomQueries : RelationExprDesc -> List Name
+atomQueries (RelRules arms) = rulesQueries arms
+atomQueries (RelValues _ _) = []
+atomQueries (RelRecursive _ b i) = rulesQueries b ++ rulesQueries i
+atomQueries (RelNest input _ _ child) = atomQueries input ++ atomQueries child
+atomQueries (RelOrder input _) = atomQueries input
+atomQueries (RelTake input _) = atomQueries input
+atomQueries (RelNearest input _ _) = atomQueries input
+atomQueries (RelPage input _ _) = atomQueries input
+
 
 export
 admittedWrites : AdmittedPrograms s -> List (AdmittedWrite s)
@@ -2139,8 +2164,14 @@ admitPrograms c adm =
                      (declarations c DeclQuery)
       ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\(x ** f) => MkAdmittedWrite d x f) (writeProgram c called order (declPath d) p w))
                      (declarations c DeclUpdateProgram) in
-  mapOutcome (\(a, b) => MkAdmittedPrograms a b) (both qs ws)
+  mapOutcome (\(a, b) => MkAdmittedPrograms a b readAsAtoms) (both qs ws)
   where
     calledQuery : Name -> Lookup CalledQuery
     calledQuery n = mapLookup (\d => let (p, q) = queryNode adm d in MkCalledQuery (layerOf (declPath d)) p q)
                               (lookupDecl c DeclQuery (nameText n))
+    readAsAtoms : List DeclPath
+    readAsAtoms = concatMap (\d => concatMap (\n => case lookupDecl c DeclQuery (nameText n) of
+                                                       Found q => [declPath q]
+                                                       Missing => [])
+                                             (atomQueries (snd (queryNode adm d)).body))
+                            (declarations c DeclQuery)

@@ -272,15 +272,19 @@ growths = [OConst, OLogSeek, OOutputSeek, OFullScan, ONLogN, OSuperLinear]
 probeModes : List ProbeMode
 probeModes = [NotProbed, Probed]
 
+innerLeads : List InnerLead
+innerLeads = [Driven, Rereads]
+
 rowsClasses : List RowsClass
 rowsClasses = [BoundedRows, UnboundedRows]
 
-||| Every (method, probe mode, rows classes, a <= a', b <= b') with joinGrowthOf a b > joinGrowthOf a' b': none may exist.
+||| Every (method, probe mode, inner lead, rows classes, a <= a', b <= b') with joinGrowthOf a b > joinGrowthOf a' b': none may
+||| exist.
 growthMonotoneFailures : Nat
 growthMonotoneFailures =
-  length [ () | m <- methods, p <- probeModes, ob <- rowsClasses, ib <- rowsClasses, a <- growths, a' <- growths, b <- growths, b' <- growths
+  length [ () | m <- methods, p <- probeModes, l <- innerLeads, ob <- rowsClasses, ib <- rowsClasses, a <- growths, a' <- growths, b <- growths, b' <- growths
               , growthRank a <= growthRank a', growthRank b <= growthRank b'
-              , growthRank (joinGrowthOf m p ob ib a b) > growthRank (joinGrowthOf m p ob ib a' b') ]
+              , growthRank (joinGrowthOf m p l ob ib a b) > growthRank (joinGrowthOf m p l ob ib a' b') ]
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Tiny hypergraphs: every connected set of candidate edges over n relations (equijoins of pairs, non-equi

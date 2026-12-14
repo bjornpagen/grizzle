@@ -399,9 +399,10 @@ residualChecks (MkPlannedReads rs names _) =
 -- of a course, its parameter bound to the class's attribute; it reads as courseEnrollmentsFlat does.
 nestedChecks : Planned -> List String
 nestedChecks (MkPlannedReads rs names _) =
-  (if sort (map (\r => r.name) rs) == sort (map programNamed (["gradeCourses", "classEnrollments", "courseEnrollments", "courseEnrollmentsFlat", "labelEnrollments", "labelEnrollmentsFlat"] ++ throughClasses))
+  (if sort (map (\r => r.name) rs) == sort (map programNamed (["gradeCourses", "courseEnrollments", "courseEnrollmentsFlat", "labelEnrollments", "labelEnrollmentsFlat"] ++ throughClasses))
      then [] else ["the reads planned are " ++ show (map (\r => r.name) rs)])
   ++ concatMap (\r => soughtAll r ++ (if elem r.name (map programNamed throughClasses) then check r else [])) rs
+  ++ concatMap gradeKeyed (filter (\r => r.name == programNamed "gradeCourses") rs)
   ++ same "gradeEnrollments" "gradeEnrollmentsFlat" ++ same "gradeEnrollmentEnds" "gradeEnrollmentEndsFlat"
   ++ same "courseEnrollments" "courseEnrollmentsFlat" ++ same "labelEnrollments" "labelEnrollmentsFlat"
   where
@@ -409,7 +410,7 @@ nestedChecks (MkPlannedReads rs names _) =
     programNamed n = "school_reader_app_reader_" ++ n
     -- the reads that reach ClassCurrent through the grade's courses
     throughClasses : List String
-    throughClasses = ["gradeEnrolled", "gradeEnrollments", "gradeEnrollmentsFlat", "gradeEnrollmentEnds", "gradeEnrollmentEndsFlat"]
+    throughClasses = ["gradeEnrollments", "gradeEnrollmentsFlat", "gradeEnrollmentEnds", "gradeEnrollmentEndsFlat"]
     -- ClassCurrent's indexes whose first column is course (its heading's second attribute: class, course, school).
     byCourse : List QualIdent
     byCourse = map snd (filter (\(ix, _) => ix.indexRel.name == "ClassCurrent" && ix.indexCols.neHead == 1) names)
@@ -434,6 +435,17 @@ nestedChecks (MkPlannedReads rs names _) =
       ++ (if any (\k => any (\ix => elem (printItem (IndexScanItem (target k) ix)) r.items) byCourse
                         && any (\it => isPrefixOf "NESTED_LOOP_PLAIN(" it && inner (identText (aliasIdent (MkOccId k))) it) r.items) [0 .. 8]
             then [] else [r.name ++ ": ClassCurrent's course seek is not on the inner side of a nested loop: " ++ r.advice])
+    -- CourseGrade sought by an index whose first column is course (its heading's first attribute: course, label), its
+    -- course from CourseSubject's row: a seek by label alone reads every course of the grade again for each subject
+    -- spelling, |spellings| x N (Plan.Enumerate.innerLead). Held of gradeCourses; the grade reads of seven and eight
+    -- relations still lead an inner side by label (open, R4).
+    gradeKeyed : Read -> List String
+    gradeKeyed r =
+      let byGradeCourse = map snd (filter (\(ix, _) => ix.indexRel.name == "CourseGrade" && ix.indexCols.neHead == 0) names) in
+      concatMap (\o => if isPrefixOf "own CourseGrade seek " o
+                            && not (any (\ix => isPrefixOf ("own CourseGrade seek " ++ identText ix.name ++ " ") o) byGradeCourse)
+                         then [r.name ++ ": CourseGrade is not sought by its course: " ++ show r.occurrences] else [])
+                r.occurrences
     same : String -> String -> List String
     same nested flat = case (filter (\r => r.name == programNamed nested) rs, filter (\r => r.name == programNamed flat) rs) of
       ([n], [f]) => if sort n.occurrences == sort f.occurrences then []
