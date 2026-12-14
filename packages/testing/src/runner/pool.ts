@@ -89,7 +89,10 @@ import {
 	deadlineBound,
 	helpersKnown,
 	type Overrun,
-	overrunText
+	overrunText,
+	type SpentBy,
+	spentByNow,
+	spentByText
 } from "#runner/work.ts"
 import { type Width, widthOf, workerPoolFlag } from "#workers.ts"
 
@@ -160,13 +163,14 @@ const evaluating: Phase = { kind: "evaluating" }
  * readying in that time to take out.
  */
 /**
- * Why the pool ended a worker: silent past a phase's bound and the grace (the leg of its watch that fired), or for a
+ * Why the pool ended a worker: silent past a phase's bound and the grace (the leg of its watch that fired, and what
+ * each thread and process of its tree spent over the watch, spentByText), or for a
  * message it sent that the pool's protocol does not read, as a worker whose own modules no longer speak the protocol
  * sends (a mutant of them, in a kill trial or the census), which would otherwise hold its unit unanswered for the
  * unit's whole bound.
  */
 type Ending =
-	| Readonly<{ kind: "silent"; overrun: Overrun }>
+	| Readonly<{ kind: "silent"; overrun: Overrun; spentBy: string }>
 	| Readonly<{ kind: "unread"; message: string }>
 
 /** A worker's unit in one of its phases, as the pool watches it: the watch of its silence. */
@@ -401,7 +405,13 @@ type Event =
 	| Readonly<{ kind: "message"; worker: Worker; message: unknown }>
 	| Readonly<{ kind: "exit"; worker: Worker; code: number | null; signal: string | null }>
 	| Readonly<{ kind: "error"; worker: Worker; error: string }>
-	| Readonly<{ kind: "silent"; worker: Worker; watched: Watched; overrun: Overrun }>
+	| Readonly<{
+			kind: "silent"
+			worker: Worker
+			watched: Watched
+			overrun: Overrun
+			spentBy: string
+	  }>
 	| Readonly<{ kind: "retiring"; worker: Worker }>
 	| Readonly<{ kind: "evicting"; worker: Worker }>
 
@@ -450,6 +460,16 @@ const boundOf = (unit: Unit, phase: Phase, stall: number, bounding: Bounding): B
 const watchedWork = (worker: Worker) =>
 	processWorkNow(Option.fromUndefinedOr(worker.child.pid), worker.told)
 
+/**
+ * What each thread and process of a worker's tree has spent so far (runner/work.ts spentByNow): read as a watch of it
+ * begins and again as the watch ends it, so its report names what spent its bound. None for a worker not started.
+ */
+const spentByOf = (worker: Worker): SpentBy =>
+	Option.match(Option.fromUndefinedOr(worker.child.pid), {
+		onNone: (): SpentBy => new Map(),
+		onSome: spentByNow
+	})
+
 /** A bound with the silence grace on each leg: past it, the worker's own guards have failed. */
 const graced = (bound: Bound): Bound => ({
 	cpu: bound.cpu + SILENCE_GRACE_MILLIS,
@@ -468,7 +488,7 @@ const endedBy = (ended: Option.Option<Ending>): string =>
 		onSome: (ending) => {
 			switch (ending.kind) {
 				case "silent":
-					return `by the pool, past its bound and the grace: ${overrunText(ending.overrun)}`
+					return `by the pool, past its bound and the grace: ${overrunText(ending.overrun)}; ${ending.spentBy}`
 				case "unread":
 					return `by the pool, for a message it sent that the pool's protocol does not read: ${ending.message}`
 			}
@@ -548,6 +568,22 @@ export const poolOf = <K extends string>(
 			Option.map(spec.served, (served) => served.mutant)
 		)
 		const events = yield* Queue.unbounded<Event>()
+		/**
+		 * A watch's verdict on `worker` (`watched`, begun when its tree had spent `before`) told to the pool's one fiber as
+		 * its silence, with what each thread and process of its tree spent since (spentByText), read as the verdict comes.
+		 */
+		const silentSince =
+			(worker: Worker, watched: Watched, before: SpentBy) =>
+			(verdict: Overrun): Effect.Effect<void> =>
+				Effect.asVoid(
+					Queue.offer(events, {
+						kind: "silent",
+						worker,
+						watched,
+						overrun: verdict,
+						spentBy: spentByText(before, spentByOf(worker))
+					})
+				)
 		const most = spec.places.at.length
 		const scheduler = schedulerOf<Unit>(most)
 		const clock = yield* stopwatch
@@ -767,19 +803,12 @@ export const poolOf = <K extends string>(
 							worker.retiring = Arr.drop(worker.retiring, 1)
 							send(worker, { kind: "retire", property: retiring.property })
 							const work = yield* watchedWork(worker)
+							const watched: Watched = { kind: "rerun", property: retiring.property }
 							const silence = yield* overrun(
 								work,
 								graced(evaluationBound(retiring.again, spec.bounding))
 							).pipe(
-								Effect.flatMap((verdict) =>
-									Queue.offer(events, {
-										kind: "silent",
-										worker,
-										watched: { kind: "rerun", property: retiring.property },
-										overrun: verdict
-									})
-								),
-								Effect.asVoid,
+								Effect.flatMap(silentSince(worker, watched, spentByOf(worker))),
 								Effect.forkIn(scope)
 							)
 							worker.rerunning = Option.some({ retiring, silence })
@@ -1132,19 +1161,12 @@ export const poolOf = <K extends string>(
 					return
 				}
 				const work = yield* watchedWork(worker)
+				const watched: Watched = { kind: "unit", unit: id, phase }
 				const silence = yield* overrun(
 					work,
 					graced(boundOf(unit.value, phase, spec.stall, spec.bounding))
 				).pipe(
-					Effect.flatMap((verdict) =>
-						Queue.offer(events, {
-							kind: "silent",
-							worker,
-							watched: { kind: "unit", unit: id, phase },
-							overrun: verdict
-						})
-					),
-					Effect.asVoid,
+					Effect.flatMap(silentSince(worker, watched, spentByOf(worker))),
 					Effect.forkIn(scope)
 				)
 				worker.running = Option.some({ unit: unit.value, phase, silence })
@@ -1276,7 +1298,11 @@ export const poolOf = <K extends string>(
 						return
 					case "silent":
 						if (watching(worker, event.watched)) {
-							worker.ended = Option.some({ kind: "silent", overrun: event.overrun })
+							worker.ended = Option.some({
+								kind: "silent",
+								overrun: event.overrun,
+								spentBy: event.spentBy
+							})
 							yield* endGroup(worker.child)
 						}
 						return

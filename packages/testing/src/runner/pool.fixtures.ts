@@ -1,3 +1,4 @@
+import { regex } from "arkregex"
 import { Array as Arr, Config, Duration, Effect, FileSystem, Number as Num, Ref } from "effect"
 import { boolean, element, finite, type Gen, int, map } from "#gen.ts"
 import { HUNG_CLEANUP_GRACE, liveSleep, waitingOn, watchdogGraceMillis } from "#live.ts"
@@ -241,6 +242,12 @@ export const legSaid = (silence: Silence): string => {
 			return "by the pool, past its bound and the grace: the busiest process of its tree moved "
 	}
 }
+
+/**
+ * A lost unit's report naming its worker's main thread first among what spent its bound (runner/work.ts spentByText),
+ * which Node names `node-MainThread`.
+ */
+export const SPENT_FIRST_BY_ITS_MAIN_THREAD = regex("the most first: thread \\d+ node-MainThread ")
 
 /**
  * A need whose release holds its worker's main thread forever in a wait that spends no CPU, outside any case: a futex

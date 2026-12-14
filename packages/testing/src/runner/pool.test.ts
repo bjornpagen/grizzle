@@ -74,6 +74,7 @@ import {
 	shortCase,
 	declaredWaitDeadlines,
 	legSaid,
+	SPENT_FIRST_BY_ITS_MAIN_THREAD,
 	silenceSpace,
 	silencerOf,
 	silencing,
@@ -399,19 +400,30 @@ export const lostNamesItsLeg = property.exhaust(finite(silenceSpace), {
 					Arr.map(lost, (report) => Str.includes('its last message "retired"')(report)),
 					[true]
 				)
+				assert.deepEqual(
+					Arr.map(lost, (report) => SPENT_FIRST_BY_ITS_MAIN_THREAD.test(report)),
+					[silence === "spins"],
+					"the report names what spent the bound, the worker's main thread first where it spins"
+				)
 			}),
 	oracle: {
 		kind: "specification",
-		name: "a unit lost with a worker the pool ended names the leg of its watch that fired, the CPU its tree spent or how little it moved over how much wall time against which bound, and the last message the worker sent"
+		name: "a unit lost with a worker the pool ended names the leg of its watch that fired, the CPU its tree spent or how little it moved over how much wall time against which bound, what each thread and process of its tree spent over the watch, the most first, and the last message the worker sent"
 	},
 	kept: [],
 	kills: [
 		{
 			file: "packages/testing/src/runner/pool.ts",
 			original:
-				'\t\t\t\t\t\t\tworker.ended = Option.some({ kind: "silent", overrun: event.overrun })\n',
+				'\t\t\t\t\t\t\tworker.ended = Option.some({\n\t\t\t\t\t\t\t\tkind: "silent",\n\t\t\t\t\t\t\t\toverrun: event.overrun,\n\t\t\t\t\t\t\t\tspentBy: event.spentBy\n\t\t\t\t\t\t\t})\n',
 			replacement: "",
 			why: "The pool ends a silent worker without keeping the leg that fired, so its lost unit reads as a crash, as every lost report read before (SELECTWHOLE: thirteen kills unjudged, lost with nothing said); the property fails."
+		},
+		{
+			file: "packages/testing/src/runner/pool.ts",
+			original: "${overrunText(ending.overrun)}; ${ending.spentBy}`",
+			replacement: "${overrunText(ending.overrun)}`",
+			why: "A worker ended past its CPU bound is reported by the total its tree spent alone, as it was, so a report cannot say which thread or process spent it: a worker ended at 16.0 s of CPU against its readying budget of 16.0 s, readying alone 0.1 to 0.5 s, named nothing of it (pool.test.ts workersTakeTheirPlaces on N-PIPE's tc-check5, 2026-12-14); the property fails."
 		},
 		{
 			file: "packages/testing/src/runner/work.ts",

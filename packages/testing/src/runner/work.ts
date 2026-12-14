@@ -1,4 +1,13 @@
-import { Array as Arr, Effect, Number as Num, Option, Result, Schema, String as Str } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	Number as Num,
+	Option,
+	Order,
+	Result,
+	Schema,
+	String as Str
+} from "effect"
 import {
 	type Cpu,
 	cpuMinus,
@@ -523,6 +532,68 @@ const lineageOf = (pid: string, since: BootMillis): Lineage => {
 			: Result.fail([child, ...descendantsOf(child.pid, BOOT)])
 	)
 	return { descendants: Arr.flatten(descendants), helpers: Arr.flatten(helpers) }
+}
+
+/**
+ * What each thread of a process, and each process descending from it whenever it started, had spent at a reading
+ * (spentByNow): its user time, in milliseconds, what a budget counts (cpu.ts Cpu `work`; a process's with its
+ * waited-for children's, workOf), by a key naming it and its name (its comm): `thread <tid> <comm>` or
+ * `process <pid> <comm>`.
+ */
+export type SpentBy = ReadonlyMap<string, number>
+
+/** The name a process or a thread gave itself (its comm at `path`), `?` where it is gone. */
+const commOf = (path: string): string =>
+	Option.match(textOf(path), { onNone: () => "?", onSome: Str.trim })
+
+/**
+ * Process `pid`'s SpentBy now: every thread of it and every live process descending from it, observed. What a pool
+ * reads of a worker as its watch begins and again as the watch ends it past its CPU bound (runner/pool.ts), so the
+ * report names which thread or process spent the bound (spentByText): a worker ended at 16.0 s of CPU against its
+ * readying budget of 16.0 s, readying alone 0.1 to 0.5 s, its report naming nothing of it (pool.test.ts
+ * workersTakeTheirPlaces on N-PIPE's tc-check5, 2026-12-14).
+ */
+export const spentByNow = (pid: number): SpentBy =>
+	observedRead(() => {
+		const id = String(pid)
+		const threads = Arr.getSomes(
+			Arr.map(entriesOf(`/proc/${id}/task`), (tid) =>
+				Option.map(
+					statAt(`/proc/${id}/task/${tid}/stat`),
+					(stat) => [`thread ${tid} ${commOf(`/proc/${id}/task/${tid}/comm`)}`, stat.user] as const
+				)
+			)
+		)
+		const processes = Arr.map(
+			descendantsOf(id, BOOT),
+			(proc) =>
+				[`process ${proc.pid} ${commOf(`/proc/${proc.pid}/comm`)}`, workOf(proc.stat)] as const
+		)
+		return new Map([...threads, ...processes])
+	})
+
+/**
+ * What each thread and process of `after` spent since `before` (SpentBy, a thread or process new since counting all
+ * it spent), those that spent any, the most first, for a report; or that none of those still there spent any, so what
+ * was spent was spent by threads or processes gone since.
+ */
+export const spentByText = (before: SpentBy, after: SpentBy): string => {
+	const spent = Arr.sort(
+		Arr.filter(
+			Arr.map(
+				Arr.fromIterable(after),
+				([key, now]) => [key, now - (before.get(key) ?? 0)] as const
+			),
+			([, moved]) => moved > 0
+		),
+		Order.mapInput(Order.flip(Num.Order), ([, moved]: readonly [string, number]) => moved)
+	)
+	return Arr.isReadonlyArrayNonEmpty(spent)
+		? `what each thread and process of its tree spent since its watch began, the most first: ${Arr.join(
+				Arr.map(spent, ([key, moved]) => `${key} ${(moved / millisPerSecond).toFixed(2)} s`),
+				", "
+			)}`
+		: "no thread or process of its tree still there spent any CPU since its watch began"
 }
 
 /**
