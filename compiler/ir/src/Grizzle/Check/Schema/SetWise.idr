@@ -165,6 +165,10 @@ export
 overlapConstruct : String
 overlapConstruct = "an overlap term of a set-wise inclusion"
 
+-- A predecessor term (pred(a), a natural less one, no tuple at 0): its probe reads a - 1 over a > 0, not yet lowered.
+predecessorConstruct : String
+predecessorConstruct = "a predecessor term of a set-wise inclusion"
+
 -- What the writes the schema allows can do to a side's rows; a derived side is refused at the constraint's rule.
 rowChange : JsonPath -> RelationDesc -> Verdict RowChange
 rowChange rule r = case r.definition of
@@ -261,8 +265,15 @@ checkSetWise k refs rule c p =
   case both (rowChange rule c.desc) (rowChange rule p.desc) of
     Declined (MkNonEmpty r _) => Declined (MkNonEmpty r [])
     Accepted (cc, pc) => case (c.terms, p.terms) of
-      (WithOverlap _, _) => declinedAt (rule ++ [AtKey "from", AtKey "terms"]) (NotImplemented overlapConstruct)
-      (_, WithOverlap _) => declinedAt (rule ++ [AtKey "to", AtKey "terms"]) (NotImplemented overlapConstruct)
+      -- each pair of term kinds by name: an overlap term first (the child's, then the parent's), then a predecessor
+      (WithOverlap _, AttributesOnly) => overlapAt "from"
+      (WithOverlap _, WithOverlap _) => overlapAt "from"
+      (WithOverlap _, WithPredecessor _) => overlapAt "from"
+      (AttributesOnly, WithOverlap _) => overlapAt "to"
+      (WithPredecessor _, WithOverlap _) => overlapAt "to"
+      (WithPredecessor _, AttributesOnly) => predecessorAt "from"
+      (WithPredecessor _, WithPredecessor _) => predecessorAt "from"
+      (AttributesOnly, WithPredecessor _) => predecessorAt "to"
       (AttributesOnly, AttributesOnly) =>
         let parentDemand = demandOf refs (rule ++ [AtKey "to"]) c.relation p.relation p
             childDemand = case pc of
@@ -276,3 +287,8 @@ checkSetWise k refs rule c p =
                            (zipNe (neMap (.attribute) c.columns) (neMap (.attribute) p.columns))
                            cf pf cc pc (probesOfChange pc (parentLock p) pd cd))
              Declined rs => Declined rs
+  where
+    overlapAt : String -> Verdict SetWiseInclusion
+    overlapAt side = declinedAt (rule ++ [AtKey side, AtKey "terms"]) (NotImplemented overlapConstruct)
+    predecessorAt : String -> Verdict SetWiseInclusion
+    predecessorAt side = declinedAt (rule ++ [AtKey side, AtKey "terms"]) (NotImplemented predecessorConstruct)

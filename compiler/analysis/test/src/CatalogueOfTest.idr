@@ -1,5 +1,5 @@
-||| Analysis.Catalogue's catalogueOf against hand-checked catalogues. Each case is a description of the corpus, run
-||| through the schema checker, the program and policy checks and the logical builder, and its catalogue: printed in the
+||| Analysis.Catalogue's catalogueOf against hand-checked catalogues. Each case is a description of the corpus, checked
+||| whole by checkInstallation (the catalogue, policies, programs, bindings and logical set), and its catalogue: printed in the
 ||| snapshot's canonical JSON, it must equal the case's expected catalogue as catalogueFromJson reads it (so the
 ||| expected text is itself a catalogue the snapshot can hold), and Analysis.Robust must plan its locks. The expected
 ||| catalogues are written by hand from the descriptions, never from catalogueOf's output.
@@ -18,9 +18,7 @@ import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Check.Schema
-import Grizzle.Check.Program
-import Grizzle.Check.Access
-import Grizzle.Logical.Build
+import Grizzle.Check.Installation
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
 
@@ -31,12 +29,8 @@ catalogueOfText : String -> Either String Catalogue
 catalogueOfText text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Left "the description does not decode"
   Decoded i =>
-    phase "the schema check" (checkSchema i.description) (\cs =>
-    phase "the policy check" (checkPolicies cs) (\cp =>
-    phase "the program check" (admitPrograms cs) (\ap =>
-    phase "the bindings" (checkBindings cp ap) (\cb =>
-    phase "the logical builder" (buildLogical cs cp ap cb) (\ls =>
-    phase "catalogueOf" (catalogueOf cs ls) Right)))))
+    phase "the installation check" (checkInstallation i) (\c =>
+    phase "catalogueOf" (catalogueOf (installationSchema c) (installationLogical c)) Right)
   where
     phase : String -> Outcome a -> (a -> Either String b) -> Either String b
     phase _ (Done x) k = k x
