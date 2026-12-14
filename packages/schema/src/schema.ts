@@ -167,6 +167,8 @@ export interface ExpectedOutcome<S extends string> {
 export interface Columns<S extends string> {
 	readonly relation: Readable<S, Heading>
 	readonly attributes: ReadonlyArray<string>
+	/** The side's selection: the tuples of the relation the side reads, each conjunct over the relation's own row. */
+	readonly selection: ReadonlyArray<Expr<Bool>>
 	readonly refusals: ReadonlyArray<Refusal>
 }
 
@@ -419,7 +421,7 @@ const sideOf = (c: Columns<string>, l: Lower, attributes: D.NonEmpty<string>): D
 			{ kind: "attribute", attribute: first },
 			...rest.map((attribute) => ({ kind: "attribute" as const, attribute }))
 		],
-		where: []
+		where: c.selection.map((conjunct) => conjunct.expr(l))
 	}
 }
 

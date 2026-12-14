@@ -15,6 +15,9 @@
 		"test/unit/cli/fixtures/project/*.ts",
 		// A consumer fixture's configuration, which the command line's tests load by path.
 		"test/fixtures/consumers/*/grizzle.config.ts",
+		// Gate one's QTI project, which the command line's tests load by path.
+		"test/fixtures/next-gate/grizzle.config.ts",
+		"test/fixtures/next-gate/qti/*.schema.ts",
 		"oxlint.ast.config.ts",
 		"test.config.ts",
 		// The cluster configuration, which the testing library's toolchain-pg reads by its path.

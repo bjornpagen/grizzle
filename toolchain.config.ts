@@ -136,5 +136,13 @@ export default toolchain({
 	effectFree: ["packages/engine", "packages/schema", "packages/text"],
 	packs: { grizzle: true },
 	bannedPackages: [],
-	assertionModules: ["packages/schema/src/claim.ts"]
+	assertionModules: ["packages/schema/src/claim.ts"],
+	schemaModules: [
+		"test/e2e/consumer/v1",
+		"test/e2e/consumer/v2",
+		"test/fixtures/consumers/blueprint",
+		"test/fixtures/consumers/qti",
+		"test/fixtures/e2e-v1",
+		"test/fixtures/next-gate/qti"
+	]
 })

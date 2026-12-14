@@ -27,6 +27,8 @@ import {
 	type Refused,
 	type Refusal,
 	refusedWhen,
+	type Row,
+	rowOfHeading,
 	type Ty
 } from "#schema/value.ts"
 
@@ -138,13 +140,36 @@ const isPatternFlag = (f: string): f is D.PatternFlag => patternFlags.some((p) =
  * (without it, a pattern reads a string by its UTF-16 halves, not its code points) and any flag a domain's CHECK reads otherwise (`i`, `m`, `v`,
  * and the matcher's `d`, `g`, `y`).
  */
+/**
+ * A pattern's source as its author wrote it: RegExp's `source` writes each `/` as `\/` (a regular expression literal's
+ * delimiter), which PostgreSQL's ARE reads as the same `/`; the description holds the `/` itself, so a pattern written
+ * with a `/` is one description however its RegExp spells it.
+ */
+const writtenSource = (source: string): string => {
+	let out = ""
+	for (let i = 0; i < source.length; i += 1) {
+		const c = source[i] ?? ""
+		const next = source[i + 1] ?? ""
+		if (c === "\\" && next === "/") {
+			out += "/"
+			i += 1
+		} else if (c === "\\") {
+			out += c + next
+			i += 1
+		} else {
+			out += c
+		}
+	}
+	return out
+}
+
 const patternOf = (
 	r: Regex,
 	span: SourceSpan
 ): { readonly pattern: D.Pattern; readonly refusals: ReadonlyArray<Refusal> } => {
 	const flags = Array.from(r.flags)
 	return {
-		pattern: { source: r.source, flags: flags.filter(isPatternFlag) },
+		pattern: { source: writtenSource(r.source), flags: flags.filter(isPatternFlag) },
 		refusals: [
 			...flags.flatMap((f) =>
 				refusedWhen(
@@ -438,24 +463,46 @@ export const sumTag = <S extends string, N extends string>(
 export const compute = (fn: D.ComputeFn, ...args: ReadonlyArray<Expr<Ty>>): Expr<Free> =>
 	freeExpr((l) => ({ kind: "compute", fn, args: args.map((a) => a.expr(l)) }), args, [])
 
-/** A key's or inclusion dependency's attributes: a relation and its attributes, in order. */
+/**
+ * A key's or inclusion dependency's side: a relation and its attributes, in order, over every tuple of the relation,
+ * or (`where`) over the tuples meeting a predicate of the relation's own row, so an attribute of another relation is a
+ * type error, and the predicate's own refusals are the side's.
+ */
+export interface SideColumns<S extends string, H extends Heading> extends Columns<S> {
+	readonly where: (predicate: (row: Row<H>) => Expr<Bool>) => Columns<S>
+}
+
 export const cols = <S extends string, H extends Heading>(
 	relation: Readable<S, H>,
 	first: keyof H & string,
 	...rest: ReadonlyArray<keyof H & string>
-): Columns<S> => {
+): SideColumns<S, H> => {
 	const span = here()
+	const refusals = [first, ...rest].flatMap((a) =>
+		refusedWhen(
+			!Object.hasOwn(relation.heading, a),
+			"GZ0103",
+			span,
+			`${relation.name} has no attribute ${JSON.stringify(a)}`
+		)
+	)
+	const attributes = [first, ...rest]
 	return {
 		relation,
-		attributes: [first, ...rest],
-		refusals: [first, ...rest].flatMap((a) =>
-			refusedWhen(
-				!Object.hasOwn(relation.heading, a),
-				"GZ0103",
-				span,
-				`${relation.name} has no attribute ${JSON.stringify(a)}`
+		attributes,
+		selection: [],
+		refusals,
+		where: (predicate) => {
+			const selected = predicate(
+				rowOfHeading(relation.heading, (attribute) => ({ kind: "field", attribute }))
 			)
-		)
+			return {
+				relation,
+				attributes,
+				selection: [selected],
+				refusals: [...refusals, ...selected.refusals]
+			}
+		}
 	}
 }
 
