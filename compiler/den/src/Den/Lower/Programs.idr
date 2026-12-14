@@ -281,7 +281,7 @@ commitProgram at ns f app inputs end output ix arm =
     k = kindName f.sigs ix
 
   where
-    refuseAt : String -> Outcome b
+    refuseAt : Unimplemented -> Outcome b
     refuseAt what = Refused (one (MkRefusal (InDescription at) (NotImplemented what)))
 
     -- An app change of the end's commit, guarded as den's own rows are: each of its rules also reads the holder's claim
