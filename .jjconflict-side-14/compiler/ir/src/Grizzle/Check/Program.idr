@@ -346,7 +346,7 @@ admittedWrite : AdmittedPrograms s -> Decl s DeclUpdateProgram -> Lookup (Admitt
 admittedWrite ap d = findFirst (\w => sameDecl w.decl d) ap.writes
 
 ||| Every program refusal of s, or its admitted programs: each declared query and update program read once, through its
-||| declaration and its node (Admission s: only checkInstallation runs this, before it seals the installation).
+||| declaration and its node (Admission s: only checkInstallation runs this, before it builds the checked installation).
 export
 admitPrograms : (s : CheckedSchema) -> Admission s -> Outcome (AdmittedPrograms s)
 admitPrograms c adm =
