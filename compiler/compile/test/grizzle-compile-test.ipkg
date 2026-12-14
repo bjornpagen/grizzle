@@ -1,0 +1,10 @@
+package grizzle-compile-test
+
+-- The engine's own checks: the checking order of a request's installations (Grizzle.Compile.Order).
+-- `idris2 --build grizzle-compile-test.ipkg && build/exec/grizzle-compile-test`.
+depends = grizzle-core, grizzle-compile
+opts = "--total"
+sourcedir = "src"
+main = OrderTest
+executable = grizzle-compile-test
+modules = OrderTest

@@ -140,11 +140,11 @@ for package in "${packages[@]}"; do
 	k=$(key "$dir" "$ipkg")
 	keys[grizzle-$package]=$k
 	report "$package" "$dir" "$ipkg" "$k"
+	# Every package is installed, so its test package can import its modules; an executable package (grizzle-compile)
+	# is built too, its executable from the same binaries.
+	(cd "$dir" && "$idris2" --install "$(basename "$ipkg")" < /dev/null)
 	if [ -n "$(executable_of "$ipkg")" ]; then
-		# An executable package (grizzle-compile) is built, not installed.
 		(cd "$dir" && "$idris2" --build "$(basename "$ipkg")" < /dev/null)
-	else
-		(cd "$dir" && "$idris2" --install "$(basename "$ipkg")" < /dev/null)
 	fi
 	# Every listed module built: idris2 0.8 exits 0 when an import is not found, so each module's binary is required.
 	for module in $(modules_of "$ipkg"); do
