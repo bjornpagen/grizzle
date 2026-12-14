@@ -217,6 +217,7 @@ export const transportSettings = {
  */
 export const poolSettings = {
 	kept: ["kind", "instances"],
+	watched: ["kind", "instances"],
 	closing: ["kind", "attach"]
 } as const satisfies {
 	readonly [K in PoolBounds["kind"]]: ReadonlyArray<keyof Extract<PoolBounds, { readonly kind: K }>>
@@ -921,11 +922,12 @@ const isAttach = (value: unknown): value is ClosingPool["attach"] => Predicate.i
 /**
  * A DbConfig's pool bounds, `setting` as its block's one read holds them (parseConnection: plain data, a function kept
  * as the caller passed it): its kind read first, then exactly its kind's settings (poolSettings), each parsed: a kept
- * pool's instances, an integer from 1, or a closing pool's `attach`; or the setting it refuses and the rule it breaks, a
+ * or a watched pool's instances, an integer from 1, or a closing pool's `attach`; or the setting it refuses and the rule
+ * it breaks, a
  * setting of the other kind's refused as no setting of it. Whether the instances fit the login's `connections` is the
  * layer's to judge once it has read the served file (pool/served.ts sessionBounds).
  */
-const parsePool = (
+export const parsePool = (
 	setting: unknown,
 	where: SettingPath
 ): Result.Result<PoolBounds, SettingFault> => {
@@ -935,7 +937,8 @@ const parsePool = (
 	const { kind } = setting
 	switch (kind) {
 		case "kept":
-			return Result.flatMap(exactSettings(setting, poolSettings.kept, where), () => {
+		case "watched":
+			return Result.flatMap(exactSettings(setting, poolSettings[kind], where), () => {
 				const { instances } = setting
 				return typeof instances === "number" && Number.isSafeInteger(instances) && instances >= 1
 					? Result.succeed({ kind, instances })

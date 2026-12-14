@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
+import * as RcRef from "effect/RcRef"
 import * as Result from "effect/Result"
 import type * as Scope from "effect/Scope"
 import {
@@ -11,6 +12,7 @@ import {
 	faultAt,
 	type ParsedConnection,
 	parseConnection,
+	parsePool,
 	type SettingPath,
 	servedLoginSettings
 } from "#adapter/connection/config.ts"
@@ -23,8 +25,10 @@ import {
 	RoleOutsideLayers,
 	type SettingFault
 } from "#adapter/errors/failures.ts"
+import type { HeadUnread } from "#adapter/errors/failures.ts"
 import { liveSourceOf } from "#adapter/live/layer.ts"
 import { type Subscriptions, unsourced } from "#adapter/live/subscriptions.ts"
+import { type HeadWatch, watchOf } from "#adapter/pool/head.ts"
 import { type LoadedLogin, type LoadedRole, loadServed } from "#adapter/served/load.ts"
 import { type ServedLoginRead, servedLoginRead } from "#adapter/served/served.ts"
 import type {
@@ -38,7 +42,7 @@ import type {
 	ServedLogin,
 	Verify
 } from "#adapter/types/layer.ts"
-import { makePool, type SessionBounds, type SessionPool } from "#adapter/wire/pool.ts"
+import { boundOf, makePool, type SessionBounds, type SessionPool } from "#adapter/wire/pool.ts"
 import type { LoginConnection } from "#adapter/wire/session.ts"
 import type { AnyLogin, Invariant } from "#compiler/plan/common.ts"
 import {
@@ -105,7 +109,19 @@ export interface ServedSessions {
 	readonly roles: ReadonlyArray<SessionRole>
 	/** The layer's live reads' registry, which every watch of its Dbs registers on (live/subscriptions.ts). */
 	readonly subscriptions: Subscriptions
+	/** The layer's head watch, which every wait for its ledger's head shares (HeadWatching, pool/head.ts). */
+	readonly head: HeadWatching
 }
+
+/**
+ * A layer's head watch (pool/head.ts), by its pool's kind (types/layer.ts PoolBounds): a watched pool's `watched`, made
+ * when a wait finds none and ended when its last wait leaves (RcRef), its one session the one its pool's share leaves it
+ * (sessionBounds); a kept or a closing pool's `unwatched`, its whole share its pool's, a closing pool's process frozen
+ * between requests besides, where no session listens across a wait.
+ */
+export type HeadWatching =
+	| { readonly kind: "watched"; readonly watch: RcRef.RcRef<HeadWatch, HeadUnread> }
+	| { readonly kind: "unwatched" }
 
 const keyPrefix = "@bjornpagen/grizzle/ServedLayer/"
 
@@ -397,11 +413,13 @@ export const parseServedConfig = <L extends AnyLogin>(
  * The pool's bounds, derived from the login's `connections` its served file carries and the config's pool, so no
  * number of the caller's can disagree with the server's CONNECTION LIMIT: a kept pool, one of `instances` processes,
  * opens at most ⌊connections ÷ instances⌋ sessions, so the processes together open at most `connections`, refused where
- * that is none (instances past connections); a closing pool, on a platform that states no most instances, one
- * (wire/pool.ts boundOf), so the login's limit serves as many instances as it admits sessions.
+ * that is none (instances past connections); a watched pool holds as many, its head watch's one (pool/head.ts) and its
+ * pool's the rest, ⌊connections ÷ instances⌋ − 1, refused where that is none (instances past half the connections); a
+ * closing pool, on a platform that states no most instances, one (wire/pool.ts boundOf), so the login's limit serves as
+ * many instances as it admits sessions. poolMax states the same bound to a caller.
  */
 const sessionBounds = (
-	login: LoadedLogin,
+	login: Pick<LoadedLogin, "login" | "connections">,
 	pool: PoolBounds
 ): Result.Result<SessionBounds, SettingFault> => {
 	const connections = login.connections.count
@@ -413,13 +431,47 @@ const sessionBounds = (
 						faultAt([...dbConfig, "pool"], "instances", {
 							kind: "instances",
 							login: login.login,
-							connections
+							connections,
+							watched: false
+						})
+					)
+		case "watched":
+			return 2 * pool.instances <= connections
+				? Result.succeed({ kind: "kept", max: Math.floor(connections / pool.instances) - 1 })
+				: Result.fail(
+						faultAt([...dbConfig, "pool"], "instances", {
+							kind: "instances",
+							login: login.login,
+							connections,
+							watched: true
 						})
 					)
 		case "closing":
 			return Result.succeed({ kind: "closing", attach: pool.attach })
 	}
 }
+
+/** Where poolMax reads its pool, as a refusal names it. */
+const poolMaxPool: SettingPath = ["poolMax", "pool"]
+
+/**
+ * poolMax(login, pool): the most sessions the pool of a layer of `login`, a served login, with `pool`, its DbConfig's
+ * pool, opens at once, the one bound the layer derives (sessionBounds, wire/pool.ts boundOf), so a caller that sizes its
+ * own concurrency by it computes nothing of its own: a kept pool's ⌊connections ÷ instances⌋, a watched pool's one
+ * fewer, its head watch's session apart, a closing pool's one. A login no served call built, or a pool DbLayer.make
+ * would refuse, is refused as it would refuse it (OpenError{stage: "config"}).
+ */
+export const poolMax = <L extends AnyLogin>(
+	login: ServedLogin<L, ServedClock>,
+	pool: PoolBounds
+): Result.Result<number, OpenError> =>
+	readServedLogin(login, loginRefused).pipe(
+		Result.flatMap((read) =>
+			Result.flatMap(parsePool(pool, poolMaxPool), (parsed) => sessionBounds(read.file, parsed))
+		),
+		Result.map(boundOf),
+		Result.mapError(refusedConfig)
+	)
 
 /**
  * Builds the service in the current scope (the layer's) from a parsed config: the served login loaded (see the header),
@@ -448,8 +500,40 @@ const makeServedSessions = Effect.fn("makeServedSessions")(function* <L>(
 		sla: login.sla
 	})
 	const subscriptions = yield* liveSubscriptions<L>(login)
-	return { login, pool, roles, subscriptions }
+	const head = yield* headWatching(config, login)
+	return { login, pool, roles, subscriptions, head }
 })
+
+/**
+ * The layer's head watch (HeadWatching) by its pool's kind: a watched pool's, a session of the login under its own
+ * startup, made when a wait finds none and ended once no wait holds it (RcRef, its idle time none),
+ * so no watch session outlives the waits of its process; a kept or a closing pool's none.
+ */
+const headWatching = (
+	config: ParsedDbConfig,
+	login: LoadedLogin
+): Effect.Effect<HeadWatching, never, Scope.Scope> => {
+	switch (config.pool.kind) {
+		case "closing":
+		case "kept":
+			return Effect.succeed({ kind: "unwatched" })
+		case "watched":
+			return Effect.map(
+				RcRef.make({
+					acquire: watchOf({
+						session: {
+							...loginConnection(config, login.role),
+							startup: { kind: "login", options: login.startup },
+							controls: login.controls
+						},
+						head: login.prologue.head,
+						fingerprint: login.fingerprint
+					})
+				}),
+				(watch): HeadWatching => ({ kind: "watched", watch })
+			)
+	}
+}
 
 /**
  * The registrations the layer's routed reads' watches register through: the layer's own, taken in its scope from its

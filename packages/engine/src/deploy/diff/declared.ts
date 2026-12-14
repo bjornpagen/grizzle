@@ -360,7 +360,9 @@ export const retiredHeld = (record: InstallationState): ReadonlySet<string> => {
 	return new Set(
 		record.manifest.objects.flatMap((o) => {
 			const g = parseIdent(o.ident)
-			return g.kind === "table" && o.kind !== "storedTable" && !relations.has(o.ident) ? [o.ident] : []
+			return g.kind === "table" && o.kind !== "storedTable" && !relations.has(o.ident)
+				? [o.ident]
+				: []
 		})
 	)
 }

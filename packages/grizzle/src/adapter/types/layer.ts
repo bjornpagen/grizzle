@@ -211,14 +211,16 @@ export interface DbConnection {
  * session until the call's deadline, its caller's (adapter/deadline.ts), and no number of grizzle's bounds the wait,
  * which holds nothing past it: its ask withdrawn, a connection it was making cut, its permit back.
  *
- * It is one of two kinds, by `kind`. A `kept` pool (KeptPool) keeps a session, once opened, for the pool's life, the
+ * It is one of three kinds, by `kind`. A `kept` pool (KeptPool) keeps a session, once opened, for the pool's life, the
  * layer's, and closes it only when it fails or the layer's scope closes: a session's cold cost, its connection and the
  * planning of each statement it runs first, is paid once per session, never again after a pause between requests. A
- * `closing` pool (ClosingPool), for a process its platform may freeze between requests (a serverless function's),
- * closes a session idle for its server's reap window, and hands pg's Pool to `attach`, the platform's hook that keeps
- * the process up until none is left open on the server.
+ * `watched` pool (WatchedPool) is a kept pool whose process also waits for its ledger's head (adapter/public/head.ts
+ * waitForHead), on one session of its share. A `closing` pool (ClosingPool), for a process its platform may freeze
+ * between requests (a serverless function's), closes a session idle for its server's reap window, and hands pg's Pool
+ * to `attach`, the platform's hook that keeps the process up until none is left open on the server. Only a watched
+ * pool's layer holds a head watch: waitForHead on any other is HeadUnwatched.
  */
-export type PoolBounds = KeptPool | ClosingPool
+export type PoolBounds = KeptPool | WatchedPool | ClosingPool
 
 /**
  * A pool that keeps its sessions for its life, in one of `instances` processes of the deployment that hold sessions of
@@ -229,6 +231,18 @@ export type PoolBounds = KeptPool | ClosingPool
  */
 export interface KeptPool {
 	readonly kind: "kept"
+	readonly instances: number
+}
+
+/**
+ * A kept pool (KeptPool) in one of `instances` processes that wait for their ledger's head (adapter/public/head.ts
+ * waitForHead): each process holds at most ⌊connections ÷ instances⌋ sessions of the login, its head watch's one,
+ * outside the pool, while a wait stands (adapter/pool/head.ts), and its pool's the rest, so its pool opens at most
+ * ⌊connections ÷ instances⌋ − 1. A layer whose `instances` leaves its pool none, past half the login's `connections`, is
+ * refused at its build (OpenError{stage: "config"}).
+ */
+export interface WatchedPool {
+	readonly kind: "watched"
 	readonly instances: number
 }
 

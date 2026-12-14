@@ -20,12 +20,12 @@ import {
 	roleNameForm,
 	TemporaryCensus
 } from "#compiler/core/identity.ts"
-import { SourceLoc } from "#compiler/core/loc.ts"
 import {
 	type LawId,
 	type SchemaFingerprint,
 	SchemaFingerprint as toSchemaFingerprint
 } from "#compiler/core/ids.ts"
+import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { tableMaxColumns } from "#compiler/core/page.ts"
 import { type Phases, phased } from "#compiler/core/phase.ts"
@@ -294,7 +294,12 @@ export const crossedOf = (
 			...relocation.carried,
 			...renamed.statements,
 			...(crosses
-				? stays.map((role): SqlStatement => ({ kind: "rename", object: "ROLE", name: role, to: role }))
+				? stays.map((role): SqlStatement => ({
+						kind: "rename",
+						object: "ROLE",
+						name: role,
+						to: role
+					}))
 				: []),
 			...relocation.restated
 		]
@@ -454,7 +459,9 @@ const installedRenames = (
 	declared: Declarations
 ): RoleCrossing => {
 	const levelRenamed = new Map<string, string>(
-		declared.renames.flatMap((r) => (r.kind === "level" ? [[r.from.level, r.to.level] as const] : []))
+		declared.renames.flatMap((r) =>
+			r.kind === "level" ? [[r.from.level, r.to.level] as const] : []
+		)
 	)
 	const targetLevels = new Map(target.levels.map((l) => [l.name, l] as const))
 	const levelPairs = record.levels.flatMap((l) => {
@@ -467,7 +474,9 @@ const installedRenames = (
 		return schemas.has(from) ? [[from, identifierOf(identity.wholeSchema(now.schema))]] : []
 	})
 	const loginRenamed = new Map<string, string>(
-		declared.renames.flatMap((r) => (r.kind === "login" ? [[r.from.login, r.to.login] as const] : []))
+		declared.renames.flatMap((r) =>
+			r.kind === "login" ? [[r.from.login, r.to.login] as const] : []
+		)
 	)
 	const loginPairs = Object.entries(record.logins).flatMap(
 		([login, role]): ReadonlyArray<readonly [string, string]> => {
@@ -490,7 +499,10 @@ const installedRenames = (
 			return roles.has(from) && !loginRoles.has(from) ? [[from, g.name]] : []
 		}
 	)
-	const hashedOf = (names: Iterable<string>, form: "liveSource" | "functionOwner"): ReadonlyArray<string> =>
+	const hashedOf = (
+		names: Iterable<string>,
+		form: "liveSource" | "functionOwner"
+	): ReadonlyArray<string> =>
 		[...names].filter((name) => roleNameForm(name, { kind: "keyed" }) === form)
 	const targetRoles = new Set(
 		target.manifest.objects.flatMap((o) => {

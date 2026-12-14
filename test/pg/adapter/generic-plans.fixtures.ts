@@ -59,7 +59,10 @@ const sessionOf = (kind: GenericPlansFeature) =>
 		const session: Session =
 			kind === "an owner's session"
 				? yield* connectSession(connection)
-				: yield* connectListener(connection, { notified: () => undefined, ended: () => undefined })
+				: yield* connectListener(
+						{ ...connection, startup: { kind: "owner" } },
+						{ notified: () => undefined, ended: () => undefined }
+					)
 		return session
 	})
 

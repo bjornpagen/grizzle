@@ -154,10 +154,13 @@ export const sqlstates = {
 	grizzleMissingKey: brand("23Z01"),
 	/**
 	 * grizzle's own, of class 55 (object not in prerequisite state), which the snapshot guard raises (snapshotGuardDdl):
-	 * the ledger holds an unfinished folder, a migration running or stopped part-way; or its latest
-	 * complete target is not the Db's snapshot. Neither is of class 40: the same call on the same Db meets it again.
+	 * the ledger holds an unfinished folder, a migration running or stopped part-way (55Z02); its latest complete target
+	 * is not the Db's snapshot and no folder it records has that target, the database behind the Db, which a migration
+	 * not yet run reaches (55Z03); or a folder it records has the Db's target and the head is past it (55Z01). None is of
+	 * class 40: the same call on the same Db meets it again.
 	 */
 	grizzleMigrating: brand("55Z02"),
+	grizzleBehind: brand("55Z03"),
 	grizzleMigrated: brand("55Z01"),
 	/**
 	 * grizzle's own, of class 55 (object not in prerequisite state), which the snapshot guard raises first

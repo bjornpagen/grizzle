@@ -49,7 +49,11 @@ const repeated = (): ReadonlyArray<CommittedTarget> => {
 }
 
 const run = (entry: Entry) => {
-	const input = { connection: nowhere, targets: repeated(), formerRoles: { kind: "unstated" } as const }
+	const input = {
+		connection: nowhere,
+		targets: repeated(),
+		formerRoles: { kind: "unstated" } as const
+	}
 	return entry === "migrate"
 		? Effect.asVoid(applyMigrations(input, noLockWait))
 		: checkDriftOf(input)

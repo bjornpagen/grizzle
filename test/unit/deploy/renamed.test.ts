@@ -61,95 +61,99 @@ const loc = SourceLoc("the crossing to installation keys", [])
 
 /** A drop and a create moving X's table out of its level's schema refuse the crossing, and the folder after it where
  * X's drop is undeclared. */
-export const aDropAndACreateOfAHeldTableRefuseTheCrossingAndAnUndeclaredDropAfterIt = property.exhaust(
-	finite(
-		(source): Moved => ({
+export const aDropAndACreateOfAHeldTableRefuseTheCrossingAndAnUndeclaredDropAfterIt =
+	property.exhaust(
+		finite((source): Moved => ({
 			where: source.draw(element(["crossing", "next"] as const)),
 			declared: source.draw(element([false, true] as const))
-		})
-	),
-	{
-		box: "X(id) keyed `qti`: its table dropped from its level's schema and created in `qti_content`, in the crossing or after it, X's drop declared or not",
-		needs: {},
-		situations: ["in the crossing", "after it, undeclared", "after it, declared"],
-		check:
-			(_, c: Case<RefusalFeature>) =>
-			({ where, declared }: Moved) =>
-				Effect.sync(() => {
-					c.note(
-						where === "crossing"
-							? "in the crossing"
-							: declared
-								? "after it, declared"
-								: "after it, undeclared"
-					)
-					const X = relation("X", { id: int4 }, ["id"])
-					const record = recordOf(schema("Qti", [X], []), "qti")
-					const x = record.theory.relations["X"]
-					const table = Arr.flatMap(record.manifest.objects, (o) => {
-						const [s] = o.ddl
-						return s?.kind === "createTable" && x !== undefined && s.table.name === x.ident ? [s] : []
-					})
-					const [create] = table
-					if (create === undefined) {
-						return assert.fail("the record holds X's table")
-					}
-					const moved: ReadonlyArray<SqlStatement> = [
-						{ kind: "drop", object: "TABLE", name: create.table, ifExists: false },
-						{ ...create, table: { schema: "qti_content", name: create.table.name } }
-					]
-					const declarations: Declarations = {
-						renames: [],
-						drops: declared
-							? [{ kind: "relation", relation: succeeded(parseDeclaredName("X"), "X") }]
-							: [],
-						writes: []
-					}
-					const refused = refuseRecreation(
-						loc,
-						where === "crossing" ? moved : [],
-						where === "crossing" ? [] : moved,
-						record,
-						record,
-						declarations
-					)
-					const name = `${create.table.schema}.${create.table.name}`
-					if (where === "next" && declared) {
-						assert.ok(refused.ok, "a declared drop of X after the crossing is the draft's to make")
-						return
-					}
-					assert.ok(!refused.ok, `the drop of ${name} is refused`)
-					if (!refused.ok) {
-						const e = refused.error.reason
-						assert.deepEqual(
-							e._tag === "CrossingRecreates" ? [e.object, e.name, e.arm] : [e._tag],
-							["table", name, "recreated"],
-							"refused as CrossingRecreates naming the table, recreated"
+		})),
+		{
+			box: "X(id) keyed `qti`: its table dropped from its level's schema and created in `qti_content`, in the crossing or after it, X's drop declared or not",
+			needs: {},
+			situations: ["in the crossing", "after it, undeclared", "after it, declared"],
+			check:
+				(_, c: Case<RefusalFeature>) =>
+				({ where, declared }: Moved) =>
+					Effect.sync(() => {
+						c.note(
+							where === "crossing"
+								? "in the crossing"
+								: declared
+									? "after it, declared"
+									: "after it, undeclared"
 						)
-					}
-				}),
-		oracle: {
-			kind: "specification",
-			name: "a crossing drops nothing its record holds; the folder after it drops only what a declaration ends"
-		},
-		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/deploy/diff/renamed.ts",
-				original: "\treturn Result.flatMap(first(crossing, next, original, new Set()), () =>\n",
-				replacement:
-					"\treturn Result.flatMap(first(crossing, next, original, declaredDropIdents(original, declarations)), () =>\n",
-				why: "A declared drop passes in the crossing itself: the crossing, which carries an installation in place, drops X's table and its rows."
+						const X = relation("X", { id: int4 }, ["id"])
+						const record = recordOf(schema("Qti", [X], []), "qti")
+						const x = record.theory.relations["X"]
+						const table = Arr.flatMap(record.manifest.objects, (o) => {
+							const [s] = o.ddl
+							return s?.kind === "createTable" && x !== undefined && s.table.name === x.ident
+								? [s]
+								: []
+						})
+						const [create] = table
+						if (create === undefined) {
+							return assert.fail("the record holds X's table")
+						}
+						const moved: ReadonlyArray<SqlStatement> = [
+							{ kind: "drop", object: "TABLE", name: create.table, ifExists: false },
+							{ ...create, table: { schema: "qti_content", name: create.table.name } }
+						]
+						const declarations: Declarations = {
+							renames: [],
+							drops: declared
+								? [{ kind: "relation", relation: succeeded(parseDeclaredName("X"), "X") }]
+								: [],
+							writes: []
+						}
+						const refused = refuseRecreation(
+							loc,
+							where === "crossing" ? moved : [],
+							where === "crossing" ? [] : moved,
+							record,
+							record,
+							declarations
+						)
+						const name = `${create.table.schema}.${create.table.name}`
+						if (where === "next" && declared) {
+							assert.ok(
+								refused.ok,
+								"a declared drop of X after the crossing is the draft's to make"
+							)
+							return
+						}
+						assert.ok(!refused.ok, `the drop of ${name} is refused`)
+						if (!refused.ok) {
+							const e = refused.error.reason
+							assert.deepEqual(
+								e._tag === "CrossingRecreates" ? [e.object, e.name, e.arm] : [e._tag],
+								["table", name, "recreated"],
+								"refused as CrossingRecreates naming the table, recreated"
+							)
+						}
+					}),
+			oracle: {
+				kind: "specification",
+				name: "a crossing drops nothing its record holds; the folder after it drops only what a declaration ends"
 			},
-			{
-				file: "packages/engine/src/deploy/diff/renamed.ts",
-				original: "\t\tfirst(next, [], crossed, declaredDropIdents(crossed, declarations))\n",
-				replacement: "\t\tfirst([], [], crossed, declaredDropIdents(crossed, declarations))\n",
-				why: "The folder after the crossing drops X's table undeclared, the level change drafted as a drop and a create, its rows lost."
-			}
-		]
-	}
-)
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/deploy/diff/renamed.ts",
+					original: "\treturn Result.flatMap(first(crossing, next, original, new Set()), () =>\n",
+					replacement:
+						"\treturn Result.flatMap(first(crossing, next, original, declaredDropIdents(original, declarations)), () =>\n",
+					why: "A declared drop passes in the crossing itself: the crossing, which carries an installation in place, drops X's table and its rows."
+				},
+				{
+					file: "packages/engine/src/deploy/diff/renamed.ts",
+					original: "\t\tfirst(next, [], crossed, declaredDropIdents(crossed, declarations))\n",
+					replacement: "\t\tfirst([], [], crossed, declaredDropIdents(crossed, declarations))\n",
+					why: "The folder after the crossing drops X's table undeclared, the level change drafted as a drop and a create, its rows lost."
+				}
+			]
+		}
+	)
 
 /** What a drop and a create after the crossing rebuild: a table grizzle makes in the internals schema (as a judge's log
  * of a former layout was), whose rows no migration draws again; or a view, its definition alone. */
@@ -165,31 +169,34 @@ export const aGrizzleTableIsStateAndAViewIsRebuiltAfterTheCrossing = property.ex
 		box: "X(id) keyed `qti`: a table of its internals schema dropped and created again, or a view `steep` dropped",
 		needs: {},
 		situations: ["a grizzle table", "a retired grizzle table", "a view"],
-		check:
-			(_, c: Case<Rebuilt>) =>
-			(rebuilt: Rebuilt) =>
-				Effect.sync(() => {
-					c.note(rebuilt)
-					const X = relation("X", { id: int4 }, ["id"])
-					const record = recordOf(schema("Qti", [X], []), "qti")
-					const internal = Arr.flatMap(record.manifest.objects, (o) => {
-						const [st] = o.ddl
-						return st?.kind === "createTable" && Str.startsWith("__grizzle_")(st.table.schema)
-							? [st]
-							: []
-					})
-					const [create] = internal
-					if (create === undefined) {
-						return assert.fail("the record holds a table grizzle makes in its internals schema")
-					}
-					const table = create.table
-					const dropped: SqlStatement = { kind: "drop", object: "TABLE", name: table, ifExists: false }
-					const moved: ReadonlyArray<SqlStatement> =
-						rebuilt === "a grizzle table"
-							? [dropped, create]
-							: rebuilt === "a retired grizzle table"
-								? [dropped]
-								: [
+		check: (_, c: Case<Rebuilt>) => (rebuilt: Rebuilt) =>
+			Effect.sync(() => {
+				c.note(rebuilt)
+				const X = relation("X", { id: int4 }, ["id"])
+				const record = recordOf(schema("Qti", [X], []), "qti")
+				const internal = Arr.flatMap(record.manifest.objects, (o) => {
+					const [st] = o.ddl
+					return st?.kind === "createTable" && Str.startsWith("__grizzle_")(st.table.schema)
+						? [st]
+						: []
+				})
+				const [create] = internal
+				if (create === undefined) {
+					return assert.fail("the record holds a table grizzle makes in its internals schema")
+				}
+				const table = create.table
+				const dropped: SqlStatement = {
+					kind: "drop",
+					object: "TABLE",
+					name: table,
+					ifExists: false
+				}
+				const moved: ReadonlyArray<SqlStatement> =
+					rebuilt === "a grizzle table"
+						? [dropped, create]
+						: rebuilt === "a retired grizzle table"
+							? [dropped]
+							: [
 									{
 										kind: "drop",
 										object: "VIEW",
@@ -197,26 +204,29 @@ export const aGrizzleTableIsStateAndAViewIsRebuiltAfterTheCrossing = property.ex
 										ifExists: false
 									}
 								]
-					const noDeclarations: Declarations = { renames: [], drops: [], writes: [] }
-					const refused = refuseRecreation(loc, [], moved, record, record, noDeclarations)
-					if (rebuilt === "a view") {
-						assert.ok(refused.ok, "a view dropped after the crossing loses nothing and is not refused")
-						return
-					}
-					assert.ok(!refused.ok, `${rebuilt}, dropped after the crossing, is refused`)
-					if (!refused.ok) {
-						const e = refused.error.reason
-						assert.deepEqual(
-							e._tag === "CrossingRecreates" ? [e.object, e.name, e.arm] : [e._tag],
-							[
-								"table",
-								`${table.schema}.${table.name}`,
-								rebuilt === "a retired grizzle table" ? "retired" : "recreated"
-							],
-							"refused as CrossingRecreates naming the table and its arm: recreated where created again, retired where the target holds nothing to carry it to"
-						)
-					}
-				}),
+				const noDeclarations: Declarations = { renames: [], drops: [], writes: [] }
+				const refused = refuseRecreation(loc, [], moved, record, record, noDeclarations)
+				if (rebuilt === "a view") {
+					assert.ok(
+						refused.ok,
+						"a view dropped after the crossing loses nothing and is not refused"
+					)
+					return
+				}
+				assert.ok(!refused.ok, `${rebuilt}, dropped after the crossing, is refused`)
+				if (!refused.ok) {
+					const e = refused.error.reason
+					assert.deepEqual(
+						e._tag === "CrossingRecreates" ? [e.object, e.name, e.arm] : [e._tag],
+						[
+							"table",
+							`${table.schema}.${table.name}`,
+							rebuilt === "a retired grizzle table" ? "retired" : "recreated"
+						],
+						"refused as CrossingRecreates naming the table and its arm: recreated where created again, retired where the target holds nothing to carry it to"
+					)
+				}
+			}),
 		oracle: {
 			kind: "specification",
 			name: "every schema, role and table but a stored derived relation's holds state the crossing keeps; a view does not"
@@ -226,16 +236,16 @@ export const aGrizzleTableIsStateAndAViewIsRebuiltAfterTheCrossing = property.ex
 			{
 				file: "packages/engine/src/deploy/diff/renamed.ts",
 				original:
-					"\t\t\t\treturn Result.err(crossingRecreates(at, d.object, d.name, again ? \"recreated\" : \"retired\"))\n",
+					'\t\t\t\treturn Result.err(crossingRecreates(at, d.object, d.name, again ? "recreated" : "retired"))\n',
 				replacement:
-					"\t\t\t\treturn Result.err(crossingRecreates(at, d.object, d.name, \"recreated\"))\n",
+					'\t\t\t\treturn Result.err(crossingRecreates(at, d.object, d.name, "recreated"))\n',
 				why: "A retired judge log is refused as recreated: its fix sends the operator to declare a name the target has nowhere, never to remove it by hand at the old pin."
 			},
 			{
 				file: "packages/engine/src/deploy/diff/renamed.ts",
 				original:
-					"\t\t\treturn g.kind === \"schema\" || g.kind === \"role\" || (g.kind === \"table\" && o.kind !== \"storedTable\")\n",
-				replacement: "\t\t\treturn g.kind === \"schema\" || g.kind === \"role\"\n",
+					'\t\t\treturn g.kind === "schema" || g.kind === "role" || (g.kind === "table" && o.kind !== "storedTable")\n',
+				replacement: '\t\t\treturn g.kind === "schema" || g.kind === "role"\n',
 				why: "A table grizzle makes is no state: a judge's log of a former layout, which this grizzle no longer installs, is dropped after the crossing unseen, its history lost (95f9bdfb's judge log)."
 			}
 		]
@@ -246,7 +256,9 @@ export const aGrizzleTableIsStateAndAViewIsRebuiltAfterTheCrossing = property.ex
 const renamingSpace: Space<SchemaDesc> = (source) => generatedGen(source)
 
 /** The schema names of `record` a rename may move: its levels' and its schemas of whole views. */
-const renamable = (record: InstallationState): {
+const renamable = (
+	record: InstallationState
+): {
 	readonly levels: ReadonlyArray<string>
 	readonly wholeViews: ReadonlyArray<string>
 } => {
@@ -273,15 +285,17 @@ const replaced = (value: unknown, renames: ReadonlyMap<string, string>): unknown
 			? whole
 			: named !== undefined
 				? `${kind}:${named}`
-			: Arr.reduce([...renames], value, (text, [from, to]) =>
-					Str.replaceAll(`:${from}.`, `:${to}.`)(text)
-				)
+				: Arr.reduce([...renames], value, (text, [from, to]) =>
+						Str.replaceAll(`:${from}.`, `:${to}.`)(text)
+					)
 	}
 	if (Arr.isArray(value)) {
 		return Arr.map(value, (v: unknown) => replaced(v, renames))
 	}
 	if (typeof value === "object" && value !== null) {
-		return Rec.map(value as Record<string, unknown>, (v, k) => (k === "reach" ? v : replaced(v, renames)))
+		return Rec.map(value as Record<string, unknown>, (v, k) =>
+			k === "reach" ? v : replaced(v, renames)
+		)
 	}
 	return value
 }

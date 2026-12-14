@@ -18,25 +18,30 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { declaredDropIdents, manifestUnderRoles } from "#compiler/deploy/diff/declared.ts"
-import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import { type CompileError, type CrossingObject, crossingRecreates } from "#compiler/core/errors.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
+import { declaredDropIdents, manifestUnderRoles } from "#compiler/deploy/diff/declared.ts"
+import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import {
 	type RecordedObject,
 	transformRecorded,
 	type WholeStatement
 } from "#compiler/deploy/snapshot/recorded.ts"
 import type { InstallationState } from "#compiler/deploy/snapshot/types.ts"
-import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import {
 	innerIdent,
 	namedIdent,
 	parseIdent,
 	qualifiedIdent
 } from "#compiler/physical/obligations/graph.ts"
-import type { ManifestStatement, ObjectName, RenameObject, SqlStatement } from "#compiler/sql/ast.ts"
+import type {
+	ManifestStatement,
+	ObjectName,
+	RenameObject,
+	SqlStatement
+} from "#compiler/sql/ast.ts"
 import { type AstHooks, identityHooks, transformStatements } from "#compiler/sql/transform.ts"
+import { installedTypes } from "#compiler/sql/type-schemas.ts"
 
 /**
  * The names a crossing renames in place, each by the name the record holds it under to the target's: the levels'
@@ -60,13 +65,17 @@ export interface RenamedInPlace {
  * `renames` in the order they run: each after every rename whose name it takes, so a chain renames its last link first.
  * A cycle the crossing refuses before (InPlaceRenames), so one here is a defect.
  */
-const ordered = (renames: ReadonlyMap<string, string>): ReadonlyArray<readonly [string, string]> => {
+const ordered = (
+	renames: ReadonlyMap<string, string>
+): ReadonlyArray<readonly [string, string]> => {
 	const left = new Map(renames)
 	const out: Array<readonly [string, string]> = []
 	while (left.size > 0) {
 		const free = [...left].filter(([, to]) => !left.has(to))
 		if (free.length === 0) {
-			return defect(`the renames ${[...left].map(([a, b]) => `${a} -> ${b}`).join(", ")} form a cycle`)
+			return defect(
+				`the renames ${[...left].map(([a, b]) => `${a} -> ${b}`).join(", ")} form a cycle`
+			)
 		}
 		for (const [from, to] of free) {
 			out.push([from, to])
@@ -81,12 +90,7 @@ const ordered = (renames: ReadonlyMap<string, string>): ReadonlyArray<readonly [
 type SchemaNamed = Extract<
 	WholeStatement,
 	{
-		readonly kind:
-			| "createSchema"
-			| "grant"
-			| "revoke"
-			| "alterDefaultPrivileges"
-			| "comment"
+		readonly kind: "createSchema" | "grant" | "revoke" | "alterDefaultPrivileges" | "comment"
 	}
 >
 
@@ -171,12 +175,16 @@ export const renamedInPlace = (
 			? innerIdent(g.kind, schema(g.schema), g.relation, g.name)
 			: qualifiedIdent(g.kind, schema(g.schema), g.name)
 	}
-	const statementsUnder = (list: ReadonlyArray<ManifestStatement>): ReadonlyArray<ManifestStatement> =>
+	const statementsUnder = (
+		list: ReadonlyArray<ManifestStatement>
+	): ReadonlyArray<ManifestStatement> =>
 		transformStatements(list, hooks).map((s) => (isSchemaNamed(s) ? withSchemas(s, schema) : s))
 	const object = (o: RecordedObject): RecordedObject => ({
 		...o,
 		ident: ident(o.ident),
-		ddl: transformRecorded(o.ddl, hooks).map((s) => (isSchemaNamed(s) ? withSchemas(s, schema) : s)),
+		ddl: transformRecorded(o.ddl, hooks).map((s) =>
+			isSchemaNamed(s) ? withSchemas(s, schema) : s
+		),
 		unnamed: o.unnamed.map(ident).toSorted()
 	})
 	const manifest = manifestUnderRoles(
@@ -192,15 +200,24 @@ export const renamedInPlace = (
 		renames.roles
 	)
 	const statements: ReadonlyArray<RenameObject> = [
-		...ordered(renames.schemas).map(
-			([from, to]): RenameObject => ({ kind: "rename", object: "SCHEMA", name: from, to })
-		),
-		...ordered(renames.wholeViews).map(
-			([from, to]): RenameObject => ({ kind: "rename", object: "SCHEMA", name: from, to })
-		),
-		...ordered(renames.roles).map(
-			([from, to]): RenameObject => ({ kind: "rename", object: "ROLE", name: from, to })
-		)
+		...ordered(renames.schemas).map(([from, to]): RenameObject => ({
+			kind: "rename",
+			object: "SCHEMA",
+			name: from,
+			to
+		})),
+		...ordered(renames.wholeViews).map(([from, to]): RenameObject => ({
+			kind: "rename",
+			object: "SCHEMA",
+			name: from,
+			to
+		})),
+		...ordered(renames.roles).map(([from, to]): RenameObject => ({
+			kind: "rename",
+			object: "ROLE",
+			name: from,
+			to
+		}))
 	]
 	return {
 		previous: {
@@ -229,7 +246,9 @@ interface Dropped {
 }
 
 /** The object of a kind a crossing carries by name that `s` creates, by its kind and its name in its schema. */
-const createdBy = (s: SqlStatement): { readonly object: CrossingObject; readonly bare: string } | undefined => {
+const createdBy = (
+	s: SqlStatement
+): { readonly object: CrossingObject; readonly bare: string } | undefined => {
 	switch (s.kind) {
 		case "createSchema":
 			return { object: "schema", bare: s.name }
@@ -246,9 +265,7 @@ const createdBy = (s: SqlStatement): { readonly object: CrossingObject; readonly
 
 /** The object `s` drops, where it drops a schema, a table, a view or a role (CrossingObject): its kind, its graph
  * identity (physical/obligations/graph.ts) and its printed name. */
-const droppedBy = (
-	s: SqlStatement
-): Dropped | undefined => {
+const droppedBy = (s: SqlStatement): Dropped | undefined => {
 	if (s.kind !== "drop") {
 		return undefined
 	}
@@ -290,7 +307,9 @@ const stateHolders = (record: InstallationState): ReadonlySet<string> =>
 	new Set(
 		record.manifest.objects.flatMap((o) => {
 			const g = parseIdent(o.ident)
-			return g.kind === "schema" || g.kind === "role" || (g.kind === "table" && o.kind !== "storedTable")
+			return g.kind === "schema" ||
+				g.kind === "role" ||
+				(g.kind === "table" && o.kind !== "storedTable")
 				? [o.ident]
 				: []
 		})

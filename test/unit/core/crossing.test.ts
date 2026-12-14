@@ -259,13 +259,20 @@ const beforeKeys = "14:2508bc41174c31eba782a32eb8010959068fd8166d7d53bc94c65bf7e
 interface KeyedCase {
 	readonly what: string
 	readonly snapshot: Readonly<Record<string, unknown>>
-	readonly key: { readonly kind: "key"; readonly key: string } | { readonly kind: "refused"; readonly at: string }
+	readonly key:
+		| { readonly kind: "key"; readonly key: string }
+		| { readonly kind: "refused"; readonly at: string }
 }
 
 const keyedCases: Arr.NonEmptyReadonlyArray<KeyedCase> = [
 	{
 		what: "QTI's v1 history, rooted at qti, and metis's, rooted at qti alike",
-		snapshot: { levels: [{ name: "Qti", schema: "qti" }, { name: "Timeback", schema: "timeback" }] },
+		snapshot: {
+			levels: [
+				{ name: "Qti", schema: "qti" },
+				{ name: "Timeback", schema: "timeback" }
+			]
+		},
 		key: { kind: "key", key: "qti" }
 	},
 	{
@@ -333,7 +340,10 @@ export const theCrossingToKeysReadsEachRecordsKeyOffItsRootSchemaAndRefusesARoot
 							const at = stepped.ok
 								? "crossed"
 								: stepped.error.reason._tag === "MalformedArtifact"
-									? Arr.join(Arr.map(stepped.error.reason.at, (step) => `${step}`), ".")
+									? Arr.join(
+											Arr.map(stepped.error.reason.at, (step) => `${step}`),
+											"."
+										)
 									: stepped.error.reason._tag
 							assert.equal(
 								at,

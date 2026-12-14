@@ -554,6 +554,7 @@ export const runReap = (
  */
 type Share =
 	| { readonly kind: "kept"; readonly instances: number; readonly width: number }
+	| { readonly kind: "watched"; readonly instances: number; readonly width: number }
 	| { readonly kind: "closing"; readonly width: number }
 
 /** What a share case reaches: a kept pool's share, by the sessions it is, or a closing pool's. */
@@ -562,6 +563,7 @@ export type ShareFeature =
 	| "a kept pool of two sessions"
 	| "a kept pool of three sessions"
 	| "a kept pool of four sessions"
+	| "a watched pool"
 	| "a closing pool"
 
 /**
@@ -579,6 +581,7 @@ export const shareGen: Gen<Share> = (source) =>
 				instances,
 				width: Math.floor(1000 / instances) + 2
 			})),
+			{ kind: "watched", instances: 250, width: Math.floor(1000 / 250) - 1 + 2 },
 			{ kind: "closing", width: 3 }
 		])
 	)
@@ -616,15 +619,20 @@ export const runShare = (taken: SubstrateCase<Generated>, share: Share, c: Case<
 			o.installed.database,
 			credentials.password
 		)
-		const most = share.kind === "kept" ? Math.floor(connections / share.instances) : 1
+		const most =
+			share.kind === "kept"
+				? Math.floor(connections / share.instances)
+				: share.kind === "watched"
+					? Math.floor(connections / share.instances) - 1
+					: 1
 		const context = yield* Layer.build(
 			sourcedDbLayer(o.installed, {
 				...connection,
 				transport: countedTransport(connection.transport, sockets),
 				pool:
-					share.kind === "kept"
-						? { kind: "kept", instances: share.instances }
-						: { kind: "closing", attach: () => undefined },
+					share.kind === "closing"
+						? { kind: "closing", attach: () => undefined }
+						: { kind: share.kind, instances: share.instances },
 				login: o.served.login
 			})
 		)
@@ -653,12 +661,49 @@ export const runShare = (taken: SubstrateCase<Generated>, share: Share, c: Case<
 		c.note(
 			share.kind === "closing"
 				? "a closing pool"
-				: most === 1
-					? "a kept pool of one session"
-					: most === 2
-						? "a kept pool of two sessions"
-						: most === 3
-							? "a kept pool of three sessions"
-							: "a kept pool of four sessions"
+				: share.kind === "watched"
+					? "a watched pool"
+					: most === 1
+						? "a kept pool of one session"
+						: most === 2
+							? "a kept pool of two sessions"
+							: most === 3
+								? "a kept pool of three sessions"
+								: "a kept pool of four sessions"
 		)
+	})
+
+/** A layer's pool kind a wait for the head is asked of: one that holds a head watch, or one that holds none. */
+export const headPools = ["watched", "kept", "closing"] as const
+export type HeadPool = (typeof headPools)[number]
+
+export const headPoolGen: Gen<HeadPool> = (source) => source.draw(element(headPools))
+
+/**
+ * One head-wait case on a fresh clone of the warm installation, migrated, so its served login's snapshot is the head's:
+ * the login's layer built with the case's pool kind, and waitForHead (adapter/public/head.ts) of its role under a call's
+ * deadline, through the public runtime. Its answer's tag: AtHead where the layer holds a watch (a watched pool), its
+ * watch's session made by the wait and closed once it answered; HeadUnwatched where it holds none.
+ */
+export const runHeadPool = (taken: SubstrateCase<Generated>, kind: HeadPool) =>
+	Effect.gen(function* () {
+		const o = yield* openedIn(Notes, {}, warmInstall, taken)
+		const credentials = o.installed.as(o.server)
+		const connection = clusterConnection(
+			o.installed.cluster,
+			o.installed.database,
+			credentials.password
+		)
+		const context = yield* Layer.build(
+			sourcedDbLayer(o.installed, {
+				...connection,
+				pool: kind === "closing" ? { kind, attach: () => undefined } : { kind, instances: 1 },
+				login: o.served.login
+			})
+		)
+		const sla = Result.getOrThrow(gRuntime.Sla.parse(Duration.seconds(10)))
+		const answered = yield* gRuntime
+			.waitForHead(o.served.login.roles.app)
+			.pipe(gRuntime.Deadline.provide(sla), Effect.provideContext(context), Effect.result)
+		return Result.isSuccess(answered) ? answered.success._tag : answered.failure._tag
 	})

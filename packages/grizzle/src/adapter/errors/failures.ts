@@ -409,7 +409,8 @@ export const isAcquireRefusal = (failure: { readonly _tag: string }): failure is
  * - `object`: an object holding `settings`; `data`: an object whose settings read as data, with no getter, setter or
  *   refusing proxy; `known`: a setting of its block, one of `settings`;
  * - `driver`: node-postgres as imported, its Client, Pool and DatabaseError classes; `transportKind`: a transport kind,
- *   "directTls", "unixSocket" or "webSocket"; `poolKind`: a pool kind, "kept" or "closing"; `socketOpener`: a function returning a new, unconnected socket;
+ *   "directTls", "unixSocket" or "webSocket"; `poolKind`: a pool kind, "kept", "watched" or "closing"; `socketOpener`:
+ *   a function returning a new, unconnected socket;
  *   `webSocketUrl`: a `wss:` URL holding no user name, password or fragment; `webSocketOpener`: a function of a URL
  *   returning a new WebSocket to it;
  * - `nonemptyText`; `networkHost`: a name or an IP address, never a path, which node-postgres reads as a Unix socket's
@@ -449,7 +450,12 @@ export type SettingRule =
 	  }
 	| { readonly kind: "integerFrom"; readonly least: number }
 	| { readonly kind: "sla" }
-	| { readonly kind: "instances"; readonly login: string; readonly connections: number }
+	| {
+			readonly kind: "instances"
+			readonly login: string
+			readonly connections: number
+			readonly watched: boolean
+	  }
 	| { readonly kind: "certificates" }
 	| { readonly kind: "readableCertificates" }
 	| { readonly kind: "credentialKind" }
@@ -492,7 +498,7 @@ const ruleText = (rule: SettingRule): string => {
 		case "transportKind":
 			return 'must be "directTls", verify-full TLS 1.3 from the first byte under grizzle\'s TLS policy over a socket of the network, "unixSocket", the server\'s Unix-domain socket on this machine, or "webSocket", a wss: WebSocket spliced to the server\'s socket, whose far end admits the caller'
 		case "poolKind":
-			return 'must be "kept", a pool that keeps its sessions for its life, or "closing", one that closes each session idle for its server\'s reap window and hands pg\'s Pool to its `attach`'
+			return 'must be "kept", a pool that keeps its sessions for its life, "watched", a kept pool whose process also waits for its ledger\'s head, or "closing", one that closes each session idle for its server\'s reap window and hands pg\'s Pool to its `attach`'
 		case "socketOpener":
 			return "must be a function returning a new, unconnected socket"
 		case "nonemptyText":
@@ -512,7 +518,9 @@ const ruleText = (rule: SettingRule): string => {
 		case "sla":
 			return "must be an Sla, the bound of each call, as Sla.parse reads it from a duration"
 		case "instances":
-			return `must be at most ${rule.connections}, login ${rule.login}'s connections: each of the processes holds at least one of its sessions`
+			return rule.watched
+				? `must be at most half of ${rule.connections}, login ${rule.login}'s connections: each of the watched pool's processes holds at least one session of its pool and one for its head watch`
+				: `must be at most ${rule.connections}, login ${rule.login}'s connections: each of the processes holds at least one of its sessions`
 		case "certificates":
 			return "must be PEM certificate text, or a nonempty list of them: TLS is always verify-full"
 		case "readableCertificates":
@@ -810,6 +818,41 @@ export class LiveSourceMissing extends Data.TaggedError("LiveSourceMissing")<{
 export class ListenerLost extends Data.TaggedError("ListenerLost") {
 	override get message(): string {
 		return "the session the layer's live reads listen on ended"
+	}
+}
+
+/**
+ * What a head watch's session met instead of a verdict (adapter/pool/head.ts): its connection refused, its LISTEN or a
+ * check refused by the server where the fence explains nothing (wire/batch.ts fenceReason), its flight failed, or its
+ * session ended under it.
+ */
+export type HeadReadFailure =
+	| ConnectRefusal
+	| ServerError
+	| ConnectionLost
+	| DriverFailure
+	| UnreadableAnswer
+	| BatchFailure
+	| InputTooLarge
+	| StatementTooLarge
+	| ListenerLost
+
+/** A wait for the ledger's head (adapter/public/head.ts waitForHead) found no verdict: its watch's session failed. */
+export class HeadUnread extends Data.TaggedError("HeadUnread")<{
+	readonly cause: HeadReadFailure
+}> {
+	override get message(): string {
+		return `the wait for the ledger's head read no verdict: ${this.cause.message}`
+	}
+}
+
+/**
+ * A wait for the ledger's head of a layer whose pool is no watched one (types/layer.ts WatchedPool): a kept or a closing
+ * pool's, whose share of the login's sessions is its pool's alone.
+ */
+export class HeadUnwatched extends Data.TaggedError("HeadUnwatched") {
+	override get message(): string {
+		return 'the layer\'s pool is no watched pool: only a "watched" pool holds a head watch'
 	}
 }
 
@@ -1267,22 +1310,28 @@ export class Migrating extends Data.TaggedError("Migrating") {
 	}
 }
 
-/** No folder is unfinished, and the latest complete one's target is another snapshot (the guard's 55Z01). */
+/**
+ * No folder is unfinished, a folder the ledger records has the Db's snapshot as its target, and the head is past it
+ * at another, outside the run of compatible folders (the guard's 55Z01): the image is older than its installation,
+ * and no wait serves it.
+ */
 export class Migrated extends Data.TaggedError("Migrated") {
 	override get message(): string {
-		return "a migration to another snapshot completed"
+		return "the installation is migrated past this snapshot"
 	}
 }
 
 /**
- * The installation holds no internals schema where the Db's snapshot places it (core/identity.ts internalsSchema), as
- * the session's seal reads it (3F000, SealBehind): an installation not yet migrated to the snapshot's layout, such as
- * one before the crossing that moves its internals into their own schema, which the Db serves once a migration places
- * them; nothing of the call ran. A Db pointed at a database that holds no installation of its root reads the same.
+ * The installation is behind the Db's snapshot, which a migration not yet run reaches; nothing of the call ran. Either
+ * its ledger records no folder at the snapshot (the guard's 55Z03), an image deployed before its migrate; or it holds
+ * no internals schema where the snapshot places it (core/identity.ts internalsSchema), as the session's seal reads it
+ * (3F000, SealBehind), an installation not yet migrated to the snapshot's layout, such as one before the crossing that
+ * moves its internals into their own schema. A Db pointed at a database that holds no installation of its root reads
+ * the same.
  */
 export class Behind extends Data.TaggedError("Behind") {
 	override get message(): string {
-		return "the installation holds no internals where this snapshot places them: it is not yet migrated to it"
+		return "the installation is not yet migrated to this snapshot"
 	}
 }
 

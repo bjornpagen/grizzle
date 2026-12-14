@@ -570,7 +570,7 @@ export type SessionBounds =
  * holds at most one, and an instance's concurrent calls wait in order for its one session rather than open a second
  * past the login's share of another instance.
  */
-const boundOf = (bounds: SessionBounds): number => {
+export const boundOf = (bounds: SessionBounds): number => {
 	switch (bounds.kind) {
 		case "kept":
 			return bounds.max

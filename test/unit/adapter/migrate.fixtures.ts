@@ -1342,8 +1342,13 @@ export type PlanFeature =
 /** A committed folder's files as an edit or a ledger row reads them, its statements filled or as read alike: their names,
  * ordinals and digests. */
 export const folderFiles = (folder: {
-	readonly files: ReadonlyArray<{ readonly name: string; readonly ordinal: number; readonly digest: string }>
-}): ReadonlyArray<{ readonly name: string; readonly ordinal: number; readonly digest: string }> => folder.files
+	readonly files: ReadonlyArray<{
+		readonly name: string
+		readonly ordinal: number
+		readonly digest: string
+	}>
+}): ReadonlyArray<{ readonly name: string; readonly ordinal: number; readonly digest: string }> =>
+	folder.files
 
 /** A committed folder's files by their texts, its statements filled or as read alike. */
 export const textFiles = (folder: {

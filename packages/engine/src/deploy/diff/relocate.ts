@@ -57,13 +57,13 @@ import {
 	type SetSchema,
 	type SqlStatement
 } from "#compiler/sql/ast.ts"
+import { wholeViewAlias } from "#compiler/sql/naming.ts"
 import {
 	type AstHooks,
 	identityHooks,
 	type NameSpace,
 	transformStatements
 } from "#compiler/sql/transform.ts"
-import { wholeViewAlias } from "#compiler/sql/naming.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import { refusalFunctionName } from "#compiler/write/refusal.ts"
 
@@ -463,7 +463,9 @@ export const relocated = (
 	 * target's grants, never more.
 	 * None where the internals schema stood already, its grants with it.
 	 */
-	const usageTo: ReadonlySet<string> = creates ? internalsUsage(previous, target, internals, roles) : new Set()
+	const usageTo: ReadonlySet<string> = creates
+		? internalsUsage(previous, target, internals, roles)
+		: new Set()
 	const usageOn = (o: RecordedObject): ReadonlyArray<Grant> => {
 		const g = parseIdent(o.ident)
 		return installed(o).kind === "privileges" && g.kind === "privileges" && usageTo.has(g.name)

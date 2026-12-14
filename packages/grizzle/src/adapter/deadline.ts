@@ -181,7 +181,8 @@ class ReadSla extends Context.Service<ReadSla, Sla>()(
 export type { CallDeadline, ReadSla }
 
 /** The deadline of the call this Effect runs in. */
-const callDeadline: Effect.Effect<Deadline, never, CallDeadline> = Effect.service(CallDeadline)
+export const callDeadline: Effect.Effect<Deadline, never, CallDeadline> =
+	Effect.service(CallDeadline)
 
 /** The Sla each read of the live read this Effect runs in is bound by, its deadline minted as the read starts (after). */
 const readSla: Effect.Effect<Sla, never, ReadSla> = Effect.service(ReadSla)

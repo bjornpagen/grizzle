@@ -193,8 +193,8 @@ export const expectGuard = (
 				const atAnother = yield* guardCall(key, another)
 				assert.deepEqual(
 					atAnother,
-					{ kind: "refused", sqlstate: sqlstates.grizzleMigrated },
-					"the guard refuses a Db at another snapshot"
+					{ kind: "refused", sqlstate: sqlstates.grizzleBehind },
+					"the guard refuses a Db at a snapshot no folder reached as behind it"
 				)
 				if (atLatest.kind !== "admitted") {
 					return assert.fail(`the guard admits a Db at the latest target, not ${atLatest.sqlstate}`)

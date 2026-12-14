@@ -177,7 +177,9 @@ export const filledTexts = (file: ParsedFile): ReadonlyArray<MigrationText> =>
 	Arr.map(file.statements, (s) => s.text)
 
 /** A file as the ledger's and the compatibility readers read it: its name and each statement's filled text. */
-export const stepFile = (file: ParsedFile): { readonly name: string; readonly statements: ReadonlyArray<string> } => ({
+export const stepFile = (
+	file: ParsedFile
+): { readonly name: string; readonly statements: ReadonlyArray<string> } => ({
 	name: file.name,
 	statements: filledTexts(file)
 })
@@ -204,7 +206,11 @@ export type CommittedTarget = {
  */
 export type CrossingAt =
 	| { readonly kind: "none" }
-	| { readonly kind: "at"; readonly ordinal: FolderOrdinal; readonly leads: Arr.NonEmptyReadonlyArray<string> }
+	| {
+			readonly kind: "at"
+			readonly ordinal: FolderOrdinal
+			readonly leads: Arr.NonEmptyReadonlyArray<string>
+	  }
 
 /** The one door of CommittedTarget: committedTarget's parse. */
 const committed = Brand.nominal<CommittedTarget>()
@@ -525,7 +531,14 @@ const renamedRoleLead = (statement: string): ReadonlyArray<string> => {
 	}
 	const from = t[3]
 	if (
-		!(word(0, "ALTER") && word(1, "ROLE") && colon(2) && word(4, "RENAME") && word(5, "TO") && colon(6)) ||
+		!(
+			word(0, "ALTER") &&
+			word(1, "ROLE") &&
+			colon(2) &&
+			word(4, "RENAME") &&
+			word(5, "TO") &&
+			colon(6)
+		) ||
 		from?.kind !== "quotedIdent" ||
 		t[7]?.kind !== "quotedIdent"
 	) {
@@ -546,7 +559,9 @@ const crossingAtOf = (sources: ReadonlyArray<FolderSource>): CrossingAt => {
 		const leads = Arr.dedupe(
 			Arr.flatMap(source.files, (f) => Arr.flatMap(f.statements, renamedRoleLead))
 		)
-		return Arr.isReadonlyArrayNonEmpty(leads) ? [{ kind: "at", ordinal: parsed.ordinal, leads }] : []
+		return Arr.isReadonlyArrayNonEmpty(leads)
+			? [{ kind: "at", ordinal: parsed.ordinal, leads }]
+			: []
 	})
 	return Arr.last(crossings).pipe(Option.getOrElse((): CrossingAt => ({ kind: "none" })))
 }
@@ -571,7 +586,9 @@ const folderNaming =
 	(crossing: CrossingAt) =>
 	(name: string): RoleNaming => {
 		const parsed = parseFolderName(name)
-		return crossing.kind === "at" && parsed !== undefined && placeOf(crossing, parsed.ordinal) !== "after"
+		return crossing.kind === "at" &&
+			parsed !== undefined &&
+			placeOf(crossing, parsed.ordinal) !== "after"
 			? { kind: "former", leads: crossing.leads }
 			: { kind: "keyed" }
 	}
@@ -640,7 +657,10 @@ export const writtenStatement = (read: VariableStatement): string =>
  * crossing states one (deploy/render/generate.ts crossedOf): its two role variables, `from` and `to`. */
 const roleMoveOf = (
 	read: VariableStatement
-): ReadonlyArray<{ readonly from: VariableStatement[number]; readonly to: VariableStatement[number] }> => {
+): ReadonlyArray<{
+	readonly from: VariableStatement[number]
+	readonly to: VariableStatement[number]
+}> => {
 	const [head, from, middle, to, tail, ...rest] = read
 	const text = (piece: VariableStatement[number] | undefined): string =>
 		piece?.kind === "text" ? Str.toUpperCase(Str.trim(piece.text)) : "\u0000"
@@ -685,7 +705,9 @@ export const movedRoles = (target: CommittedTarget): ReadonlyArray<string> =>
 				? Arr.flatMap(folder.files, (file) =>
 						Arr.flatMap(file.statements, (statement) =>
 							Arr.flatMap(roleMoveOf(statement), ({ from }) =>
-								from.kind === "variable" && from.variable.kind === "role" ? [from.variable.name] : []
+								from.kind === "variable" && from.variable.kind === "role"
+									? [from.variable.name]
+									: []
 							)
 						)
 					)
@@ -709,8 +731,14 @@ export const filledAt = (
 	const bound: FormerSpace = { kind: "bound", space }
 	const [move] = roleMoveOf(read)
 	if (move === undefined) {
-		const text = fillStatement(read, former === "former" ? { ...names, roles: space } : names, bound)
-		return text.ok ? Result.succeed({ kind: "send", text: reviewed(text.value) }) : Result.fail(text.error)
+		const text = fillStatement(
+			read,
+			former === "former" ? { ...names, roles: space } : names,
+			bound
+		)
+		return text.ok
+			? Result.succeed({ kind: "send", text: reviewed(text.value) })
+			: Result.fail(text.error)
 	}
 	const from = fillStatement([move.from], { ...names, roles: space }, bound)
 	if (!from.ok) {
@@ -738,7 +766,10 @@ export const filledAt = (
 }
 
 /** What filling a statement refuses (deploy/render/variables.ts fillStatement). */
-type FillFault = Extract<Extract<FileFault, { readonly kind: "variable" }>["fault"], { readonly kind: "formerUnbound" | "roleTooLong" }>
+type FillFault = Extract<
+	Extract<FileFault, { readonly kind: "variable" }>["fault"],
+	{ readonly kind: "formerUnbound" | "roleTooLong" }
+>
 
 /**
  * A committed target bound to the installation `installation` names: each statement's variables filled with what it
@@ -771,7 +802,8 @@ export const filledTarget = (
 								Arr.map(file.statements, (statement, i): Parsed<FilledStatement> => {
 									const where =
 										place === "before" ||
-										(place === "crossing" && Option.match(firstMove, { onNone: () => false, onSome: (at) => i < at }))
+										(place === "crossing" &&
+											Option.match(firstMove, { onNone: () => false, onSome: (at) => i < at }))
 											? "former"
 											: "connection"
 									const refused = (fault: FillFault): Parsed<FilledStatement> =>
@@ -785,7 +817,10 @@ export const filledTarget = (
 									if (place === "after") {
 										const text = fillStatement(statement, installation, former)
 										return text.ok
-											? Result.succeed<FilledStatement>({ kind: "send", text: reviewed(text.value) })
+											? Result.succeed<FilledStatement>({
+													kind: "send",
+													text: reviewed(text.value)
+												})
 											: refused(text.error)
 									}
 									return Result.match(filledAt(statement, installation, space, where), {

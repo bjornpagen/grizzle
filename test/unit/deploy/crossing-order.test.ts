@@ -64,7 +64,11 @@ const key = "crossk"
 const rooted = (state: InstallationState, internals: string, root: string): InstallationState => {
 	const former = <Q extends ObjectName>(q: Q): Q =>
 		q.schema === internals
-			? { ...q, schema: root, name: Str.startsWith("__")(q.name) ? q.name : formerInternalName(q.name) }
+			? {
+					...q,
+					schema: root,
+					name: Str.startsWith("__")(q.name) ? q.name : formerInternalName(q.name)
+				}
 			: q
 	const hooks: AstHooks = {
 		...identityHooks,
@@ -153,9 +157,7 @@ export const aCrossingRunsItsRenamesAfterEveryCarriedStatementAndBeforeEveryStat
 						[
 							identifierOf(identity.wholeSchema(l.schema)) as string,
 							identifierOf(
-								identity.wholeSchema(
-									(levelNames[i]?.[1] ?? "") as typeof l.schema
-								)
+								identity.wholeSchema((levelNames[i]?.[1] ?? "") as typeof l.schema)
 							) as string
 						] as const
 				)
@@ -211,7 +213,9 @@ export const aCrossingRunsItsRenamesAfterEveryCarriedStatementAndBeforeEveryStat
 				)
 				assert.equal(
 					texts.length - 1 - lastRename,
-					forward.size === 0 ? texts.length - relocation.carried.length : relocation.restated.length,
+					forward.size === 0
+						? texts.length - relocation.carried.length
+						: relocation.restated.length,
 					"every restated statement follows the last rename"
 				)
 				assert.deepEqual(

@@ -177,6 +177,20 @@ export interface ServedPrologue {
 	readonly fence: Prepared<EmittedText>
 	readonly enter: Prepared<EmittedText>
 	readonly planAdvice: PlanAdvice
+	/** What a head watch of the login's layer sends (ServedHead). */
+	readonly head: ServedHead
+}
+
+/**
+ * A head watch's texts as a served file holds them (deploy/ledger/ledger.ts HeadStatements), each named: the LISTEN on
+ * the installation's head channel, a check's bound, the ledger's ACCESS SHARE lock taken in its queue, and a Db's
+ * admission at the fingerprint `$1` read alone, which the shell's adapter/pool/head.ts sends on its watch session.
+ */
+export interface ServedHead {
+	readonly listen: Prepared<EmittedText>
+	readonly bound: Prepared<EmittedText>
+	readonly lock: Prepared<EmittedText>
+	readonly admission: Prepared<EmittedText>
 }
 
 /**

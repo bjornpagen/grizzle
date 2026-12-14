@@ -106,7 +106,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
-import { costChosen, emit } from "#compiler/sql/emit.ts"
+import { costChosen, emit, printedCatalog } from "#compiler/sql/emit.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
 import { adviceSettingName } from "#compiler/sql/print.ts"
@@ -870,7 +870,65 @@ export interface LedgerStatements extends RunnerStatements<EmittedSql> {
 	readonly exclusiveQueued: EmittedSql
 	/** The ledger where these statements find it, which a lock holder's table is compared with (underLockWait). */
 	readonly ledger: ObjectName
+	/**
+	 * The notification every transaction of the apply runner that may move the ledger's head sends (adapter/migrate/apply.ts
+	 * fenceOf), on the installation's channel (headChannel), which PostgreSQL delivers at its COMMIT and never for one
+	 * rolled back: what a head watch waits on (adapter/public/head.ts waitForHead), so no watcher polls.
+	 */
+	readonly notify: ReturnType<typeof printedCatalog>
+	/** What a head watch sends (HeadStatements), over the ledger where these statements find it. */
+	readonly head: HeadStatements
 }
+
+/**
+ * A head watch's texts (served/forms.ts ServedHead; the shell's adapter/pool/head.ts): `listen`, the LISTEN on the
+ * installation's channel (headChannel), sent once, before the watch's first check, so no head committed after a check
+ * goes unheard; then each check, one read-only transaction: `bound`, its lock wait bounded by `$1` milliseconds, the
+ * remaining time of the latest deadline it serves, and its transaction by nothing else (transaction_timeout off, local
+ * to it: the login's role bounds every transaction by its SLA, which a lock wait of a caller's longer deadline would
+ * pass, and PostgreSQL 19 disarms the timer a transaction armed when the setting turns 0 inside it, postgres.c
+ * assign_transaction_timeout); `lock`, the ledger's ACCESS SHARE lock taken in its queue, not NOWAIT, so a check meets
+ * the head only once every migration transaction holding or awaiting the ledger has ended; and `admission`, a Db's
+ * admission at the fingerprint `$1` read alone (physical/ddl/ledger.ts snapshotAdmission), the one rule every Db
+ * transaction's entry reads, so the watch's verdict is exactly the fence's: admitted, or the guard's refusal.
+ */
+export interface HeadStatements {
+	readonly listen: ReturnType<typeof printedCatalog>
+	readonly bound: EmittedSql
+	readonly lock: EmittedSql
+	readonly admission: EmittedSql
+}
+
+/** A head check's bound (HeadStatements `bound`): transaction_timeout off and lock_timeout `$1`, each local. */
+const boundQuery = (): Select =>
+	provedSelect(
+		"oneRow",
+		[
+			targetAs(
+				call("set_config", [
+					lit.text("transaction_timeout", types.text),
+					lit.text("0", types.text),
+					lit.bool(true)
+				]),
+				"c1"
+			),
+			targetAs(localSetting("lock_timeout", 1), "c2")
+		],
+		[],
+		[]
+	)
+
+/**
+ * The installation's channel of its ledger's head: the name of its internals schema, an identifier no longer than
+ * NAMEDATALEN allows, one in the database per installation, which a LISTEN and pg_notify take as it is. No catalog
+ * object stands under it, so a former layout's runner, the crossing's, notifies on the channel its target's watchers
+ * listen on.
+ */
+export const headChannel = (internals: string): string => internals
+
+/** A Db's admission at the fingerprint `$1`, read alone (HeadStatements `admission`). */
+const admissionQuery = (schema: string): Select =>
+	provedSelect("oneRow", [targetAs(snapshotAdmission(schema, param(1, types.text)), "c1")], [], [])
 
 const ledgerLock = (
 	schema: string,
@@ -1360,7 +1418,14 @@ const ledgerStatementsAt = (
 		seal: emitted(at(sealQuery(schema))),
 		sealPlaced: emitted(at(sealPlacedQuery(schema))),
 		exclusiveQueued: emitted(queued),
-		ledger: queued.tables[0]
+		ledger: queued.tables[0],
+		notify: printedCatalog({ kind: "notify", channel: headChannel(schema) }),
+		head: {
+			listen: printedCatalog({ kind: "listen", channel: headChannel(schema) }),
+			bound: emitted(boundQuery()),
+			lock: emitted(at(ledgerLock(schema, "ACCESS SHARE", "wait"))),
+			admission: emitted(at(admissionQuery(schema)))
+		}
 	}
 }
 

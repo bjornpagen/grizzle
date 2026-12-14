@@ -108,6 +108,7 @@ export {
 	type ServedPageProgram,
 	type ServedParamDomain,
 	servedPath,
+	type ServedHead,
 	type ServedPrologue,
 	type ServedRead,
 	type ServedRecords,

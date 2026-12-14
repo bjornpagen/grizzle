@@ -151,7 +151,10 @@ const inFormerLayout = (
 								ident: ident(o.ident),
 								ddl: Arr.map(transformRecorded(o.ddl, hooks), (s) =>
 									s.kind === "createConstraintTrigger" &&
-									Arr.some(o.ddl, (d) => d.kind === "createJudgeMarker" && d.table.schema === internals) &&
+									Arr.some(
+										o.ddl,
+										(d) => d.kind === "createJudgeMarker" && d.table.schema === internals
+									) &&
 									!Str.startsWith("__")(s.name)
 										? { ...s, name: formerInternalName(s.name) }
 										: s
@@ -288,7 +291,10 @@ export const aWholeViewOverACarriedTableIsTheTargetsOwnOnceRelocated = property.
 					"Steep",
 					query(base).rule((r) => {
 						const { id, weight, step } = v(Item, "item")
-						return r.match(Item, { id, weight, step }).where(Logic.ge(weight, step)).find({ id, weight })
+						return r
+							.match(Item, { id, weight, step })
+							.where(Logic.ge(weight, step))
+							.find({ id, weight })
 					})
 				)
 				const s = schema.extend(
@@ -320,9 +326,10 @@ export const aWholeViewOverACarriedTableIsTheTargetsOwnOnceRelocated = property.
 				const item = Arr.findFirst(compiled.manifest.objects, (o) =>
 					Arr.some(o.ddl, (st) => st.kind === "createView" && st.name.name === "item")
 				).pipe(Option.getOrUndefined)
-				const sessions = Arr.findFirst(compiled.manifest.objects, (o) => o.kind === "sessions").pipe(
-					Option.getOrUndefined
-				)
+				const sessions = Arr.findFirst(
+					compiled.manifest.objects,
+					(o) => o.kind === "sessions"
+				).pipe(Option.getOrUndefined)
 				const [itemView] = item?.ddl ?? []
 				const [sessionsTable] = sessions?.ddl ?? []
 				if (
@@ -331,7 +338,9 @@ export const aWholeViewOverACarriedTableIsTheTargetsOwnOnceRelocated = property.
 					itemView?.kind !== "createView" ||
 					sessionsTable?.kind !== "createTable"
 				) {
-					return assert.fail("the installation holds Item's whole view and the sealed sessions' table")
+					return assert.fail(
+						"the installation holds Item's whole view and the sealed sessions' table"
+					)
 				}
 				const stored: ObjectName = { schema: internals, name: "stored_steep" }
 				const itemTable = Arr.findFirst(compiled.manifest.objects, (o) => o.kind === "table").pipe(
@@ -351,8 +360,10 @@ export const aWholeViewOverACarriedTableIsTheTargetsOwnOnceRelocated = property.
 							: nameKey(q) === nameKey(itemView.name)
 								? { ...q, name: stored.name }
 								: q,
-					fromSource: (src) => (src.kind === "table" && src.alias === itemAlias ? { ...src, alias: storedAlias } : src),
-					expr: (e) => (e.kind === "column" && e.table === itemAlias ? { ...e, table: storedAlias } : e)
+					fromSource: (src) =>
+						src.kind === "table" && src.alias === itemAlias ? { ...src, alias: storedAlias } : src,
+					expr: (e) =>
+						e.kind === "column" && e.table === itemAlias ? { ...e, table: storedAlias } : e
 				}
 				const viewIdent = qualifiedIdent("view", itemView.name.schema, stored.name)
 				const tableIdent = qualifiedIdent("table", internals, stored.name)
@@ -410,7 +421,8 @@ export const aWholeViewOverACarriedTableIsTheTargetsOwnOnceRelocated = property.
 				assert.ok(
 					Arr.some(
 						carried.restated,
-						(st) => st.kind === "dropTrigger" && st.table.name === "judge_marker" && st.name === "__judge"
+						(st) =>
+							st.kind === "dropTrigger" && st.table.name === "judge_marker" && st.name === "__judge"
 					) &&
 						Arr.every(
 							[...carried.carried, ...carried.restated],
@@ -419,9 +431,10 @@ export const aWholeViewOverACarriedTableIsTheTargetsOwnOnceRelocated = property.
 					"the crossing drops the marker's trigger by its former name and no table or view"
 				)
 				for (const view of overInternals) {
-					const got = Arr.findFirst(carried.previous.manifest.objects, (o) => o.ident === view.ident).pipe(
-						Option.getOrUndefined
-					)
+					const got = Arr.findFirst(
+						carried.previous.manifest.objects,
+						(o) => o.ident === view.ident
+					).pipe(Option.getOrUndefined)
 					assert.deepEqual(
 						got?.ddl,
 						Arr.findFirst(state.manifest.objects, (o) => o.ident === view.ident).pipe(
@@ -566,9 +579,7 @@ export const aDraftThatRelocatesAndBuildsAnIndexIsTwoFoldersTheCrossingAllTransa
 					)
 					assertThat(
 						Arr.flatMap(crossingStatements, (s) => usage(s, internals)),
-						multisetOf<string>(
-							Arr.dedupe(Arr.filter(targetUsage, (r) => heldRoles.has(r)))
-						),
+						multisetOf<string>(Arr.dedupe(Arr.filter(targetUsage, (r) => heldRoles.has(r)))),
 						"the crossing grants USAGE on the internals schema to each role the target grants it to that the record holds, once"
 					)
 					/** A role the record holds, holding the login's privileges, its USAGE on the levels' schemas among them, that
@@ -613,9 +624,7 @@ export const aDraftThatRelocatesAndBuildsAnIndexIsTwoFoldersTheCrossingAllTransa
 					/** The record with every role under a name the target does not hold, as a record before its roles' renames: the
 					 * crossing grants USAGE to each by its target name, after the renames (`restated`), and the statements before
 					 * the renames (`carried`) name no role the record does not hold. */
-					const formerRoles = new Map(
-						Arr.map([...heldRoles], (r) => [r, `former_${r}`] as const)
-					)
+					const formerRoles = new Map(Arr.map([...heldRoles], (r) => [r, `former_${r}`] as const))
 					const renamedRecord = relocated(
 						{
 							...installedState(rooted),
@@ -689,7 +698,8 @@ export const aDraftThatRelocatesAndBuildsAnIndexIsTwoFoldersTheCrossingAllTransa
 				},
 				{
 					file: "packages/engine/src/deploy/diff/relocate.ts",
-					original: "\treturn new Set([...held].filter((role) => granted.has(roles.get(role) ?? role)))\n",
+					original:
+						"\treturn new Set([...held].filter((role) => granted.has(roles.get(role) ?? role)))\n",
 					replacement: "\treturn new Set([...held].filter((role) => granted.has(role)))\n",
 					why: "A role the crossing renames after its grants is matched by its old name against the target's new one and granted nothing: QTI's crossing (every role renamed, timeback_lists__reader to qti__reader) creates its internals schema with no USAGE on it, and every login's Db meets 42501 until the next folder grants it."
 				},
@@ -698,7 +708,7 @@ export const aDraftThatRelocatesAndBuildsAnIndexIsTwoFoldersTheCrossingAllTransa
 					original:
 						"\tconst usageTo: ReadonlySet<string> = creates ? internalsUsage(previous, target, internals, roles) : new Set()\n",
 					replacement:
-						"\tconst usageTo: ReadonlySet<string> = creates ? new Set(previous.manifest.objects.flatMap((o) => { const g = parseIdent(o.ident); return g.kind === \"role\" ? [g.name] : [] })) : new Set()\n",
+						'\tconst usageTo: ReadonlySet<string> = creates ? new Set(previous.manifest.objects.flatMap((o) => { const g = parseIdent(o.ident); return g.kind === "role" ? [g.name] : [] })) : new Set()\n',
 					why: "Every role the record holds gets USAGE on the whole internals schema, a role the target retires among them, from the crossing's commit until the next folder revokes it, and for good where that folder never runs."
 				},
 				{

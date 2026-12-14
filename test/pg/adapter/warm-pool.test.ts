@@ -16,13 +16,17 @@
  * statement is planned more often than the sessions the layer opened, each prepared once a session.
  */
 
+import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
 import {
 	type ReapFeature,
+	type HeadPool,
+	headPoolGen,
 	reapGen,
+	runHeadPool,
 	runReap,
 	runShare,
 	runVisits,
@@ -152,12 +156,13 @@ export const aPooledSessionItsServerEndedHeardOrUnheardIsReplacedBeforeACallsFir
 /**
  * A layer's pool opens at most its share of the login's connections, which its served file carries and the server holds
  * as the login's CONNECTION LIMIT, whatever the caller's burst: a kept pool, one of `instances` processes,
- * ⌊connections ÷ instances⌋; a closing pool, one (adapter/pool/served.ts sessionBounds, wire/pool.ts boundOf). No client
+ * ⌊connections ÷ instances⌋; a watched pool one fewer, the session its head watch holds while a wait stands
+ * (adapter/pool/head.ts); a closing pool, one (adapter/pool/served.ts sessionBounds, wire/pool.ts boundOf). No client
  * states a number of its own: a burst past the share waits for a session, and every call answers.
  *
  * Each case: a fresh clone, the login's CONNECTION LIMIT read from pg_roles beside its served file's connections, the
- * login's layer built with a kept pool of 1,000, 500, 300 or 250 instances (shares of one, two, three and four sessions) or a
- * closing pool, over a transport that counts its sockets, and one burst of puts two past the share (three for a closing
+ * login's layer built with a kept pool of 1,000, 500, 300 or 250 instances (shares of one, two, three and four sessions), a
+ * watched pool of 250 (three, beside its watch), or a closing pool, over a transport that counts its sockets, and one burst of puts two past the share (three for a closing
  * pool), each a Db.open of its own, at once.
  *
  * Oracle: pg_roles' rolconnlimit for the login, the burst's answers, and the sockets the layer's transport opened.
@@ -170,6 +175,7 @@ export const aLayersPoolOpensExactlyItsShareOfTheConnectionsItsServedFileCarries
 			"a kept pool of two sessions",
 			"a kept pool of three sessions",
 			"a kept pool of four sessions",
+			"a watched pool",
 			"a closing pool"
 		] satisfies ReadonlyArray<Reached<ShareFeature>>,
 		check:
@@ -184,7 +190,7 @@ export const aLayersPoolOpensExactlyItsShareOfTheConnectionsItsServedFileCarries
 			kind: "postgresql",
 			name: "pg_roles' connection limit of the login, the burst's answers and the sockets the layer's transport opened"
 		},
-		box: "a kept pool of 1,000, 500, 300 or 250 instances over a login of 1,000 connections, or a closing pool, and one burst of puts past its share",
+		box: "a kept pool of 1,000, 500, 300 or 250 instances over a login of 1,000 connections, a watched pool of 250, or a closing pool, and one burst of puts past its share",
 		show: Formatter.format,
 		kept: [],
 		kills: [
@@ -204,10 +210,60 @@ export const aLayersPoolOpensExactlyItsShareOfTheConnectionsItsServedFileCarries
 				why: "A kept pool's share is rounded up: 300 instances of a login of 1,000 connections each open four, together 1,200 sessions the login does not admit."
 			},
 			{
+				file: "packages/grizzle/src/adapter/pool/served.ts",
+				original:
+					'\t\t\t\t? Result.succeed({ kind: "kept", max: Math.floor(connections / pool.instances) - 1 })\n',
+				replacement:
+					'\t\t\t\t? Result.succeed({ kind: "kept", max: Math.floor(connections / pool.instances) })\n',
+				why: "A watched pool takes its whole share and leaves its head watch none: 250 processes waiting for the head hold 1,250 sessions of a login of 1,000."
+			},
+			{
 				file: "packages/grizzle/src/adapter/wire/pool.ts",
 				original: '\t\tcase "closing":\n\t\t\treturn 1\n',
 				replacement: '\t\tcase "closing":\n\t\t\treturn 1000\n',
 				why: "A closing pool opens a session for each concurrent call of its instance, so one instance's burst holds sessions every other instance of the login needs."
+			}
+		]
+	})
+
+/**
+ * A wait for the ledger's head is answered through the public runtime exactly where the layer's pool holds a head watch
+ * (adapter/pool/served.ts headWatching): a watched pool's layer answers AtHead for a login whose snapshot is the head's,
+ * its watch made by the wait over the real installation's guard and texts; a kept and a closing pool's layer answer
+ * HeadUnwatched, their share of the login's sessions their pool's alone.
+ *
+ * Oracle: the specification, the answer's tag.
+ */
+export const aWaitForTheHeadIsAnsweredWhereTheLayersPoolHoldsAWatchAndRefusedUnwatchedElsewhere =
+	property.exhaust(finite(headPoolGen), {
+		needs: { fixture: Substrate.fresh(warmTemplate) },
+		situations: ["watched", "kept", "closing"] satisfies ReadonlyArray<Reached<HeadPool>>,
+		check:
+			({ fixture }, c: Case<HeadPool>) =>
+			(kind) =>
+				fixture.pipe(
+					Effect.flatMap((taken) => runHeadPool(taken, kind)),
+					Effect.map((answered) => {
+						c.note(kind)
+						assert.equal(answered, kind === "watched" ? "AtHead" : "HeadUnwatched")
+					}),
+					Effect.scoped,
+					bounded
+				),
+		oracle: {
+			kind: "specification",
+			name: "AtHead where the pool holds a watch, HeadUnwatched where it holds none"
+		},
+		box: "the warm installation, migrated, its login's layer with a watched, a kept or a closing pool, and one waitForHead of its role",
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/pool/served.ts",
+				original:
+					'\t\tcase "closing":\n\t\tcase "kept":\n\t\t\treturn Effect.succeed({ kind: "unwatched" })\n',
+				replacement:
+					'\t\tcase "closing":\n\t\t\treturn Effect.succeed({ kind: "unwatched" })\n\t\tcase "kept":\n',
+				why: "A kept pool's layer holds a watch it has no session for: its share is its pool's alone, and its wait answers AtHead where the property expects HeadUnwatched."
 			}
 		]
 	})

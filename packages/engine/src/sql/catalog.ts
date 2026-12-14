@@ -494,6 +494,16 @@ export interface Listen {
 }
 
 /**
+ * NOTIFY <channel>: a notification on a channel, which PostgreSQL delivers to every session listening on it at the
+ * COMMIT of the transaction that sends it, and drops at its rollback: the installation's head channel
+ * (deploy/ledger/ledger.ts headChannel), which every apply transaction that may move the ledger's head notifies.
+ */
+export interface Notify {
+	readonly kind: "notify"
+	readonly channel: string
+}
+
+/**
  * The temporary table a login sign-in carries its logins' SCRAM verifiers in (adapter/migrate/sign-in.ts), made in the
  * sign-in's transaction and dropped at its end, committed or not: the verifiers reach it only as COPY data, which no
  * statement text holds, and the sign-in's DO block reads each from it (signInBlock).
@@ -767,6 +777,7 @@ export type CatalogStatement =
 	| SignInStatement
 	| StageStatement
 	| Listen
+	| Notify
 	| Vacuum
 	| DatabaseStats
 	| Reindex

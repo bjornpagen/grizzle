@@ -623,7 +623,13 @@ export const servedFileOf = (
 				seal: { call: ledger.seal.text, placed: ledger.sealPlaced.text },
 				fence: prepared(ledger.fence),
 				enter: prepared(entry),
-				planAdvice: snapshot.planAdvice
+				planAdvice: snapshot.planAdvice,
+				head: {
+					listen: prepared(ledger.head.listen),
+					bound: prepared(ledger.head.bound),
+					lock: prepared(ledger.head.lock),
+					admission: prepared(ledger.head.admission)
+				}
 			},
 			session: servedSession,
 			live,
