@@ -61,7 +61,9 @@ export const aValuesSpanIsTheLineOfTheCallThatBuiltItAndAMalformedValueIsRefused
 			"a query's atom",
 			"a key naming no field",
 			"a binding naming no field",
-			"a call missing an argument"
+			"a call missing an argument",
+			"an owner query over an import",
+			"an import of no installation key"
 		] satisfies ReadonlyArray<Reached<SpanCase>>,
 		check: (_, c) => (kind) => spansAreTheCallsLines(kind, c),
 		oracle: { kind: "specification", name: "the fixture's own source lines, read from the file" },

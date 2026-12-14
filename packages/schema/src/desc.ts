@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 3
+export const descVersion = 4
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -79,6 +79,12 @@ export interface CompileInput {
 	readonly description: SemanticDesc
 	readonly spans: SpanTable
 	readonly emit: EmitMap
+	/**
+	 * The recorded interfaces of the installations this one imports from, as `grizzle generate` reads them from their
+	 * snapshots in the same database: a sidecar, never hashed, so an exporter's new generation leaves this
+	 * description's digest as it was.
+	 */
+	readonly interfaces: ReadonlyArray<Interface>
 }
 
 /**
@@ -163,6 +169,10 @@ export interface Schema {
 	readonly loginRoles: ReadonlyArray<LoginRole>
 	readonly endpoints: ReadonlyArray<Endpoint>
 	readonly flows: ReadonlyArray<Flow>
+	/** Its owner queries: derived relations of this layer released to named consumer roles of other installations. */
+	readonly exports: ReadonlyArray<OwnerExport>
+	/** Its reads of other installations' owner queries, each by the exporter's installation and export name. */
+	readonly imports: ReadonlyArray<OwnerImport>
 }
 
 /**
@@ -614,6 +624,7 @@ export type Source =
 	| { readonly kind: "relation"; readonly name: string }
 	| { readonly kind: "query"; readonly name: string; readonly bind: ReadonlyArray<Argument> }
 	| { readonly kind: "relationParam"; readonly name: string }
+	| { readonly kind: "import"; readonly name: string }
 	| { readonly kind: "self" }
 	| { readonly kind: "call"; readonly function: string; readonly args: ReadonlyArray<Argument> }
 
@@ -1114,3 +1125,125 @@ export interface Flow {
 	readonly resources: ReadonlyArray<FlowResource>
 	readonly pauseHandles: ReadonlyArray<string>
 }
+
+/**
+ * A consumer of another installation: the installation (its root layer's name) and one of its principals. The
+ * exporter's access proof holds the release against that principal's policy, and SELECT on the export's view is granted
+ * to the login roles holding it.
+ */
+export interface ConsumerRole {
+	readonly installation: string
+	readonly principal: string
+}
+
+/**
+ * An owner query: a relation of this layer (`relation`, base or derived), exported under `name` to the consumers that
+ * may import it (a non-empty set). The exporter installs one view per live interface generation, SELECT granted to those
+ * roles' read roles alone.
+ */
+export interface OwnerExport {
+	readonly name: string
+	readonly relation: string
+	readonly roles: NonEmpty<ConsumerRole>
+}
+
+/**
+ * A read of another installation's owner query: its local `name` (an atom's Source `import`), the exporter's
+ * installation, its export's name, and the heading its author states, which the checker holds equal to the exporter's
+ * recorded interface (HeadingMismatch otherwise). An import
+ * is read by queries, pages, watches and computed derived relations, never by a write program, a stored derived
+ * relation or a lock key.
+ */
+export interface OwnerImport {
+	readonly name: string
+	readonly installation: string
+	readonly export: string
+	readonly heading: NonEmpty<Attribute>
+}
+
+/**
+ * One installation's recorded interface (its interface.json, verbatim): its live window, one settled generation, or a
+ * transition from one generation to the next (`next.number` is `prev.number + 1`). An installation is named by its
+ * declared key: `[a-z][a-z0-9]*`, at most 53 bytes, neither `pg` nor `grizzle`.
+ */
+export interface Interface {
+	readonly format: "grizzle.interface"
+	readonly version: 1
+	readonly installation: string
+	readonly window: InterfaceWindow
+}
+
+export type InterfaceWindow =
+	| { readonly kind: "settled"; readonly current: Generation }
+	| { readonly kind: "transition"; readonly prev: Generation; readonly next: Generation }
+
+/** One generation of an interface (its number at least 1): its exports as consumers type them. */
+export interface Generation {
+	readonly number: number
+	readonly exports: ReadonlyArray<ExportInterface>
+}
+
+/**
+ * One export as recorded: its layer (the exporting schema layer), name, heading, its declared keys (each a non-empty set of heading attributes), its
+ * roles, `definition`, the SHA-256 of its definition (64 lowercase hex digits), whether its definition is monotone, the exports of
+ * other installations it imports (each once), and the exporter's pg_plan_advice items for its view's query, in order,
+ * targets relative to its top (none when advice is off).
+ */
+export interface ExportInterface {
+	readonly layer: string
+	readonly name: string
+	readonly heading: NonEmpty<Attribute>
+	readonly keys: ReadonlyArray<NonEmpty<string>>
+	readonly roles: NonEmpty<ConsumerRole>
+	readonly definition: string
+	readonly monotone: boolean
+	readonly imports: ReadonlyArray<{ readonly installation: string; readonly export: string }>
+	readonly advice: ReadonlyArray<AdviceItem>
+}
+
+/** A relation of a plan advice item names: its alias, in the outermost query or in a named subplan. */
+export interface AdviceTarget {
+	readonly alias: string
+	readonly plan:
+		| { readonly kind: "outermost" }
+		| { readonly kind: "subplan"; readonly name: string }
+}
+
+/** A join order: one relation, a fixed order of orders, or a free set of relations. */
+export type JoinOrder =
+	| { readonly kind: "rel"; readonly target: AdviceTarget }
+	| { readonly kind: "fixed"; readonly items: NonEmpty<JoinOrder> }
+	| { readonly kind: "free"; readonly targets: NonEmpty<AdviceTarget> }
+
+/** A join's inner side: one relation, or a set of them. */
+export type InnerSide =
+	| { readonly kind: "rel"; readonly target: AdviceTarget }
+	| { readonly kind: "set"; readonly targets: NonEmpty<AdviceTarget> }
+
+/** A schema-qualified name. */
+export interface QualName {
+	readonly schema: string
+	readonly name: string
+}
+
+/** One pg_plan_advice item, structured: a join order, a join method, a scan, a semijoin's uniqueness, or no Gather. */
+export type AdviceItem =
+	| { readonly kind: "joinOrder"; readonly items: NonEmpty<JoinOrder> }
+	| {
+			readonly kind: "joinMethod"
+			readonly method:
+				| "hashJoin"
+				| "nestedLoopPlain"
+				| "nestedLoopMaterialize"
+				| "nestedLoopMemoize"
+				| "mergeJoinPlain"
+				| "mergeJoinMaterialize"
+			readonly inner: InnerSide
+	  }
+	| { readonly kind: "indexScan"; readonly target: AdviceTarget; readonly index: QualName }
+	| { readonly kind: "indexOnlyScan"; readonly target: AdviceTarget; readonly index: QualName }
+	| { readonly kind: "seqScan"; readonly target: AdviceTarget }
+	| { readonly kind: "tidScan"; readonly target: AdviceTarget }
+	| { readonly kind: "semijoinUnique"; readonly inner: InnerSide }
+	| { readonly kind: "semijoinNonUnique"; readonly inner: InnerSide }
+	| { readonly kind: "noGather"; readonly target: AdviceTarget }

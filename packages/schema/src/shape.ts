@@ -31,7 +31,7 @@ export type Shape =
 	  }
 	| { readonly t: "ref"; readonly name: ShapeName }
 
-export type ShapeName = "type" | "expr" | "relationExpr" | "value" | "spawn"
+export type ShapeName = "type" | "expr" | "relationExpr" | "value" | "spawn" | "joinOrder"
 
 const str: Shape = { t: "string" }
 const int: Shape = { t: "int" }
@@ -52,6 +52,7 @@ const relationExpr: Shape = { t: "ref", name: "relationExpr" }
 const value: Shape = { t: "ref", name: "value" }
 
 const attribute = rec({ name: str, type })
+const consumerRole = rec({ installation: str, principal: str })
 const check = sum({ none: {}, check: { predicate: expr } })
 const binding = rec({ attribute: str, value: expr })
 const argument = rec({ name: str, value: expr })
@@ -67,6 +68,7 @@ const source = sum({
 	relation: { name: str },
 	query: { name: str, bind: set(argument) },
 	relationParam: { name: str },
+	import: { name: str },
 	self: {},
 	call: { function: str, args: set(argument) }
 })
@@ -120,10 +122,43 @@ const finish = rec({
 })
 const cronField = sum({ every: {}, at: { values: set1(int) } })
 const spawnShape: Shape = { t: "ref", name: "spawn" }
+const joinOrder: Shape = { t: "ref", name: "joinOrder" }
+const adviceTarget = rec({
+	alias: str,
+	plan: sum({ outermost: {}, subplan: { name: str } })
+})
+const innerSide = sum({ rel: { target: adviceTarget }, set: { targets: set1(adviceTarget) } })
+const qualName = rec({ schema: str, name: str })
+const adviceItem = sum({
+	joinOrder: { items: seq1(joinOrder) },
+	joinMethod: {
+		method: oneOf([
+			"hashJoin",
+			"nestedLoopPlain",
+			"nestedLoopMaterialize",
+			"nestedLoopMemoize",
+			"mergeJoinPlain",
+			"mergeJoinMaterialize"
+		]),
+		inner: innerSide
+	},
+	indexScan: { target: adviceTarget, index: qualName },
+	indexOnlyScan: { target: adviceTarget, index: qualName },
+	seqScan: { target: adviceTarget },
+	tidScan: { target: adviceTarget },
+	semijoinUnique: { inner: innerSide },
+	semijoinNonUnique: { inner: innerSide },
+	noGather: { target: adviceTarget }
+})
 const visibility = oneOf(["model", "app", "both"])
 
 /** The recursive nodes, by name. */
 export const shapes: Readonly<Record<ShapeName, Shape>> = {
+	joinOrder: sum({
+		rel: { target: adviceTarget },
+		fixed: { items: seq1(joinOrder) },
+		free: { targets: set1(adviceTarget) }
+	}),
 	value: sum({
 		text: { text: str },
 		integer: { integer: str },
@@ -443,10 +478,29 @@ const schema = rec({
 			resources: set(rec({ name: str, seats: int })),
 			pauseHandles: set(str)
 		})
-	)
+	),
+	exports: set(rec({ name: str, relation: str, roles: set1(consumerRole) })),
+	imports: set(rec({ name: str, installation: str, export: str, heading: set1(attribute) }))
 })
 
 export const descShape: Shape = rec({ root: str, schemas: seq1(schema) })
+
+const generation = rec({
+	number: int,
+	exports: set(
+		rec({
+			layer: str,
+			name: str,
+			heading: set1(attribute),
+			keys: set(set1(str)),
+			roles: set1(consumerRole),
+			definition: str,
+			monotone: bool,
+			imports: set(rec({ installation: str, export: str })),
+			advice: seq(adviceItem)
+		})
+	)
+})
 
 export const compileInputShape: Shape = rec({
 	format: oneOf([descFormat]),
@@ -456,5 +510,16 @@ export const compileInputShape: Shape = rec({
 		files: set(str),
 		spans: seq(rec({ node: int, file: int, line: int, column: int }))
 	}),
-	emit: rec({ exports: set(rec({ kind: oneOf(declKinds), name: str, module: str, export: str })) })
+	emit: rec({ exports: set(rec({ kind: oneOf(declKinds), name: str, module: str, export: str })) }),
+	interfaces: set(
+		rec({
+			format: oneOf(["grizzle.interface"]),
+			version: oneOf([1]),
+			installation: str,
+			window: sum({
+				settled: { current: generation },
+				transition: { prev: generation, next: generation }
+			})
+		})
+	)
 })

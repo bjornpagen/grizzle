@@ -5,6 +5,7 @@
  * holds none, its lowering (value.ts DeclInfo); the exported ones are the schema module's declarations (desc-of.ts).
  */
 
+import { regex } from "arkregex"
 import type * as D from "#schema/desc.ts"
 import {
 	type CallableOf,
@@ -407,7 +408,45 @@ export interface SchemaToken<S extends string> extends Decl {
 		principal: Principal<S>,
 		routes: ReadonlyArray<Route<S>>
 	) => Endpoint<S>
+
+	/**
+	 * An owner query: `relation`, a relation of this layer, exported under `name` to the consumers of other installations
+	 * that may import it (at least one, each once).
+	 */
+	readonly export: <H extends Heading>(
+		relation: Relation<S, H, WriteMode>,
+		release: { readonly name: string; readonly roles: ReadonlyArray<D.ConsumerRole> }
+	) => Decl
+	/**
+	 * A read of another installation's owner query `exportName`, named `name` here, which rules read as an atom like a
+	 * relation. `heading` types the atom's attributes and is written to the description, where the checker holds it equal
+	 * to the exporter's recorded interface. An import is a Readable, never a Relation, so no change writes it. `heading`
+	 * restates the exporter's fact (a known duplication); its successor is `grizzle generate` emitting the import's type
+	 * from the exporter's recorded interface, so an author writes only the installation and the export.
+	 */
+	readonly import: <H extends Heading>(
+		installation: string,
+		exportName: string,
+		read: { readonly name: string; readonly heading: H }
+	) => Readable<S, H>
 }
+
+const installationKey = regex("^[a-z][a-z0-9]*$")
+
+/**
+ * The refusals of an installation's name: an installation is named by its declared key, `[a-z][a-z0-9]*`, at most 53
+ * bytes, neither `pg` nor `grizzle`.
+ */
+const installationRefusals = (installation: string, span: SourceSpan): ReadonlyArray<Refusal> =>
+	refusedWhen(
+		!installationKey.test(installation) ||
+			installation.length > 53 ||
+			installation === "pg" ||
+			installation === "grizzle",
+		"GZ0103",
+		span,
+		`${JSON.stringify(installation)} is no installation key: [a-z][a-z0-9]*, at most 53 bytes, neither pg nor grizzle`
+	)
 
 const sideOf = (c: Columns<string>, l: Lower, attributes: D.NonEmpty<string>): D.Side => {
 	const [first, ...rest] = attributes
@@ -1195,6 +1234,82 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 									)
 								}
 							})
+						: refusedLowering
+				)
+			}
+		},
+		export: (relation, { name: n, roles }) => {
+			const span = here()
+			const listed = nonEmptyOf(roles)
+			return {
+				decl: declInfo(
+					"export",
+					info,
+					n,
+					span,
+					[
+						...refusedWhen(
+							listed.kind === "empty",
+							"GZ0101",
+							span,
+							`export ${n} names no consumer role`
+						),
+						...roles.flatMap((r, i) =>
+							refusedWhen(
+								roles.some(
+									(o, j) =>
+										j < i && o.installation === r.installation && o.principal === r.principal
+								),
+								"GZ0104",
+								span,
+								`export ${n} names ${r.installation}.${r.principal} twice`
+							)
+						),
+						...roles.flatMap((r) => installationRefusals(r.installation, span)),
+						...refusedWhen(
+							relation.decl.schema !== info,
+							"GZ0103",
+							span,
+							`export ${n} exports ${relation.name}, a relation of another layer`
+						)
+					],
+					listed.kind === "nonEmpty"
+						? ((items: D.NonEmpty<D.ConsumerRole>) =>
+								lowers((l) => ({
+									kind: "export",
+									node: l.spanned({ name: n, relation: l.ref(relation), roles: items }, span)
+								})))(listed.items)
+						: refusedLowering
+				)
+			}
+		},
+		import: (installation, exportName, { name: n, heading }) => {
+			const span = here()
+			const h = headingOf(heading, span, `import ${n}`)
+			return {
+				name: n,
+				heading,
+				schema: name,
+				decl: declInfo(
+					"import",
+					info,
+					n,
+					span,
+					[...h.refusals, ...installationRefusals(installation, span)],
+					h.entries.kind === "nonEmpty"
+						? ((items: HeadingOf) =>
+								lowers((l) => ({
+									kind: "import",
+									node: l.spanned(
+										{
+											name: n,
+											installation,
+											export: exportName,
+											heading: attributesOf(items, l)
+										},
+										span
+									)
+								})))(h.entries.items)
 						: refusedLowering
 				)
 			}

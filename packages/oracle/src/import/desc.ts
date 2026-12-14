@@ -912,7 +912,9 @@ export const importDesc = (shared: Json): Imported => {
 			principals: [],
 			loginRoles: [],
 			endpoints: [],
-			flows: []
+			flows: [],
+			exports: [],
+			imports: []
 		}
 	})
 	return {
@@ -924,7 +926,8 @@ export const importDesc = (shared: Json): Imported => {
 				schemas: Arr.isReadonlyArrayNonEmpty(schemas) ? schemas : [emptyLayer(root)]
 			},
 			spans: { files: [], spans: [] },
-			emit: { exports: [] }
+			emit: { exports: [] },
+			interfaces: []
 		},
 		gaps,
 		approximations
@@ -948,7 +951,9 @@ const emptyLayer = (name: string): Schema => ({
 	principals: [],
 	loginRoles: [],
 	endpoints: [],
-	flows: []
+	flows: [],
+	exports: [],
+	imports: []
 })
 
 /** The relations a query's rules name (their relation sources, inline queries' included). */
