@@ -23,6 +23,7 @@ import Data.Vect
 import Grizzle.Program
 import Grizzle.Name
 import Grizzle.Sql.Ast
+import Grizzle.Sql.Print
 
 %default total
 
@@ -104,7 +105,7 @@ programValue p = valueOf (shape p) (roles p)
     ||| DETAIL or by a read after the rollback under the same principal, and its key's JSON (each column by its wire).
     refusal : RefusalSpec (length (input p)) -> TsExpr
     refusal r =
-      EObject [ ("sqlstate", str (sqlstateCode (sqlstate r))), ("constraint", str (constraintName r))
+      EObject [ ("sqlstate", str (pack (sqlstateChars (sqlstate r)))), ("constraint", str (constraintName r))
               , ("id", str (constraintId r)), ("violating", violatingExpr (violating r))
               , ("keyJson", jsonRecordEncoder (forget r.key)) ]
       where

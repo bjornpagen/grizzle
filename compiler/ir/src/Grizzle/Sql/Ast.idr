@@ -91,25 +91,12 @@ data SqlType : Type where
 ||| foreign_key_violation, 23505 unique_violation, 23514 check_violation, 23P01 exclusion_violation: a temporal key's
 ||| WITHOUT OVERLAPS), 22023 invalid_parameter_value (a relation parameter's arrays not one row each), 25Z01 (grizzle's
 ||| own, of class 25: a write outside READ COMMITTED), and grizzle's class GZ: an internals function's refusals (GZ001
-||| the fence, GZ002 a state transition).
+||| the fence, GZ002 a state transition). Sql.Print spells each, its five characters and its condition name, the one
+||| place a SQLSTATE is written.
 public export
 data SqlState
   = SqlForeignKeyViolation | SqlUniqueViolation | SqlCheckViolation | SqlExclusionViolation | SqlInvalidParameterValue
   | SqlReadCommittedRequired | SqlFenceRefused | SqlTransitionRefused | SqlNoDataFound | SqlCardinalityViolation
-
-||| A SQLSTATE's five characters.
-export
-sqlstateCode : SqlState -> String
-sqlstateCode SqlForeignKeyViolation = "23503"
-sqlstateCode SqlUniqueViolation = "23505"
-sqlstateCode SqlCheckViolation = "23514"
-sqlstateCode SqlExclusionViolation = "23P01"
-sqlstateCode SqlInvalidParameterValue = "22023"
-sqlstateCode SqlReadCommittedRequired = "25Z01"
-sqlstateCode SqlFenceRefused = "GZ001"
-sqlstateCode SqlTransitionRefused = "GZ002"
-sqlstateCode SqlNoDataFound = "P0002"
-sqlstateCode SqlCardinalityViolation = "21000"
 
 sqlstateTag : SqlState -> Nat
 sqlstateTag SqlForeignKeyViolation = 0
@@ -127,20 +114,6 @@ export
 Eq SqlState where
   a == b = sqlstateTag a == sqlstateTag b
 
-||| A SQLSTATE's condition name: PostgreSQL 19's (Appendix A), or, for grizzle's own, the one packages/run names it by.
-export
-sqlstateCondition : SqlState -> String
-sqlstateCondition SqlForeignKeyViolation = "foreign_key_violation"
-sqlstateCondition SqlUniqueViolation = "unique_violation"
-sqlstateCondition SqlCheckViolation = "check_violation"
-sqlstateCondition SqlExclusionViolation = "exclusion_violation"
-sqlstateCondition SqlInvalidParameterValue = "invalid_parameter_value"
-sqlstateCondition SqlReadCommittedRequired = "read_committed_required"
-sqlstateCondition SqlFenceRefused = "fence_refused"
-sqlstateCondition SqlTransitionRefused = "transition_refused"
-sqlstateCondition SqlNoDataFound = "no_data_found"
-sqlstateCondition SqlCardinalityViolation = "cardinality_violation"
-
 ||| Whether a generated program's refusal can carry the SQLSTATE: the integrity violations a write's constraints raise,
 ||| and an update or delete by key's own two under its key constraint (P0002 a key no row holds, 21000 a key twice).
 export
@@ -155,6 +128,7 @@ isRefusalState SqlFenceRefused = False
 isRefusalState SqlTransitionRefused = False
 isRefusalState SqlNoDataFound = True
 isRefusalState SqlCardinalityViolation = True
+
 ||| Every SQLSTATE, by code (compiler/ir/test/golden/sqlstates.tsv prints them; packages/run's SqlStateCode is tested
 ||| against it): ten entries, each constructor among them, so none twice.
 public export

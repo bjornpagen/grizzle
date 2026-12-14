@@ -247,6 +247,35 @@ doubling q = concatMap (\c => if c == q then [c, c] else [c])
 hexDigit : Int -> Char
 hexDigit n = if n < 10 then chr (ord '0' + n) else chr (ord 'a' + n - 10)
 
+||| A SQLSTATE's five characters: RAISE's ERRCODE and the contract's `sqlstate` (Emit's JSON packs them).
+export
+sqlstateChars : SqlState -> List Char
+sqlstateChars SqlForeignKeyViolation = ['2', '3', '5', '0', '3']
+sqlstateChars SqlUniqueViolation = ['2', '3', '5', '0', '5']
+sqlstateChars SqlCheckViolation = ['2', '3', '5', '1', '4']
+sqlstateChars SqlExclusionViolation = ['2', '3', 'P', '0', '1']
+sqlstateChars SqlInvalidParameterValue = ['2', '2', '0', '2', '3']
+sqlstateChars SqlReadCommittedRequired = ['2', '5', 'Z', '0', '1']
+sqlstateChars SqlFenceRefused = ['G', 'Z', '0', '0', '1']
+sqlstateChars SqlTransitionRefused = ['G', 'Z', '0', '0', '2']
+sqlstateChars SqlNoDataFound = ['P', '0', '0', '0', '2']
+sqlstateChars SqlCardinalityViolation = ['2', '1', '0', '0', '0']
+
+||| A SQLSTATE's condition name: PostgreSQL 19's (Appendix A; EXCEPTION WHEN names it), or, for grizzle's own, the one
+||| packages/run names it by.
+export
+conditionChars : SqlState -> List Char
+conditionChars SqlForeignKeyViolation = unpack "foreign_key_violation"
+conditionChars SqlUniqueViolation = unpack "unique_violation"
+conditionChars SqlCheckViolation = unpack "check_violation"
+conditionChars SqlExclusionViolation = unpack "exclusion_violation"
+conditionChars SqlInvalidParameterValue = unpack "invalid_parameter_value"
+conditionChars SqlReadCommittedRequired = unpack "read_committed_required"
+conditionChars SqlFenceRefused = unpack "fence_refused"
+conditionChars SqlTransitionRefused = unpack "transition_refused"
+conditionChars SqlNoDataFound = unpack "no_data_found"
+conditionChars SqlCardinalityViolation = unpack "cardinality_violation"
+
 -- The characters of a token.
 tokChars : Tok -> List Char
 tokChars (TKw k) = unpack (kwText k)
@@ -308,7 +337,7 @@ tokChars (TAgg op) = unpack (case op of
 tokChars (TBuiltin b) = unpack (builtinTypeName b)
 tokChars (TCatalogFn f) = unpack (catalogFnName f)
 tokChars (TSettingName s) = unpack (settingName s)
-tokChars (TCondition s) = unpack (sqlstateCondition s)
+tokChars (TCondition s) = conditionChars s
 tokChars (TLocal l) = unpack (case l of
   LKeys => "__keys"
   LTwice => "__twice"
@@ -331,7 +360,7 @@ tokChars (TDecimal u sc) =
       frac = drop (minus (length padded) sc) padded in
   whole ++ '.' :: frac
 tokChars (TPlain p) = '\'' :: doubling '\'' (unpack (case p of
-  PlainState s => sqlstateCode s
+  PlainState s => pack (sqlstateChars s)
   PlainSetting s => settingName s
   PlainMessage ArraysNotOneRow => "grizzle: a relation parameter's arrays are not one row each"
   PlainMessage WritesReadCommitted => "grizzle writes run under READ COMMITTED"
@@ -344,7 +373,7 @@ tokChars (TEsc e) = unpack (printTextLiteral (case e of
   EscIdent i => identText i
   EscSetting s => settingName s
   EscAdvice a => printAdvice a
-  EscState s => sqlstateCode s
+  EscState s => pack (sqlstateChars s)
   EscRaiseMessage r => raiseMessage r))
   where
     hexByte : Bits8 -> List Char

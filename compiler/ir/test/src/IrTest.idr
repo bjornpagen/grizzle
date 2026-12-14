@@ -131,7 +131,7 @@ nameChecks =
            (identText (spell (InternalConstraint TableAcceptedContract (InternalForeignKey (MkNonEmpty ColContract []))))
               == "accepted_contract__contract__fkey"))
   , ("the fence and the transition raise under their own SQLSTATE and constraint",
-      andB (map (sqlstateCode . raiseSqlstate) raises == ["GZ001", "GZ002"])
+      andB (map (pack . sqlstateChars . raiseSqlstate) raises == ["GZ001", "GZ002"])
            (map (identText . spell . Fixed . raiseConstraint) raises
               == ["grizzle__fence", "grizzle__transition"]))
   , ("the handshake's result columns are its facts' settings names, in their own namespace beside plan_verdict's mode",
@@ -356,7 +356,7 @@ noGather = MkAdvice [NoGatherItem (MkAdviceTarget g0 Outermost)]
 sqlstatesTsv : String
 sqlstatesTsv =
   unlines ("code\tcondition\trefusal"
-    :: map (\s => sqlstateCode s ++ "\t" ++ sqlstateCondition s ++ "\t" ++ (if isRefusalState s then "yes" else "no"))
+    :: map (\s => pack (sqlstateChars s) ++ "\t" ++ pack (conditionChars s) ++ "\t" ++ (if isRefusalState s then "yes" else "no"))
            allSqlStates)
 
 ||| golden/sqlstates.tsv is what `grizzle-ir-test sqlstates` prints.

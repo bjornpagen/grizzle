@@ -9,6 +9,7 @@ import Grizzle.Json
 import Grizzle.Encoding.Sha256
 import Grizzle.Name
 import Grizzle.Sql.Ast
+import Grizzle.Sql.Print
 import Grizzle.Sql.Advice
 import Grizzle.Sql.PlPgSql
 import Grizzle.Program
@@ -115,7 +116,7 @@ loginMembers l =
     , ("loadConnections", jbits32 (loadConnections l))
     , ("slaMillis", JInt (slaMillis l).value)
     , ("fence", JObject
-        [ ("sqlstate", jstr (sqlstateCode (raiseSqlstate FenceRefused))), ("constraint", jstr (identText (spell (Fixed (raiseConstraint FenceRefused)))))
+        [ ("sqlstate", jstr (pack (sqlstateChars (raiseSqlstate FenceRefused)))), ("constraint", jstr (identText (spell (Fixed (raiseConstraint FenceRefused)))))
         , ("diagnose", statementJson (diagnose l)) ])
     , ("domains", JArray (map (\d => JObject [("schema", jstr (identText (schema d))), ("constraint", jstr (identText (constraint d))), ("domain", jstr (identText (domain d)))]) (domains l)))
     , ("prologue", statementJson (prologue l))
