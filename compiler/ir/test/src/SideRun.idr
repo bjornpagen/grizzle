@@ -88,9 +88,6 @@ refusals cs = case checkSchema (describe cs) of
 selectionText : String
 selectionText = "a constraint side's selection"
 
-setWiseText : String
-setWiseText = "an inclusion dependency over a mutable or derived relation (a set-wise check)"
-
 notImplemented : String -> RefusalKind -> Bool
 notImplemented s (NotImplemented t) = s == t
 notImplemented _ _ = False
@@ -127,12 +124,12 @@ sideChecks = do
           (case admitted [inclusion (MkName "Plain" Refl) (side child [pid] []) (side parent [key] [])] of
              [i] => case i.enforcement of { Immediate => True; AtCommit => False }
              _ => False)
-  s2 <- check "a child selection is admitted: its inclusion goes to SetWise, never refusing the selection"
+  s2 <- check "a child selection is admitted: its inclusion is SetWise's to decide, never refused for its selection"
           (let ks = refusals [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind a]) (side parent [key] [])] in
-           any (notImplemented setWiseText) ks && not (any (notImplemented selectionText) ks))
-  s3 <- check "a parent selection is admitted: its inclusion goes to SetWise, never refusing the selection"
+           not (any (notImplemented selectionText) ks) && not (any notRowLocal ks))
+  s3 <- check "a parent selection is admitted: its inclusion is SetWise's to decide, never refused for its selection"
           (let ks = refusals [inclusion (MkName "ParentWhere" Refl) (side child [pid] []) (side parent [key] [isTrue flag])] in
-           any (notImplemented setWiseText) ks && not (any (notImplemented selectionText) ks))
+           not (any (notImplemented selectionText) ks) && not (any notRowLocal ks))
   s4 <- check "a selection reading a parameter is refused as not row-local"
           (any notRowLocal (refusals [inclusion (MkName "Param" Refl) (side child [pid] [ExprCompare CompareEq (ExprField kind) (ExprParam a)]) (side parent [key] [])]))
   s5 <- check "a selection naming no attribute of its row is refused as unknown"

@@ -1418,7 +1418,7 @@ export
 inclusionOrderOf : CheckedSchema -> InclusionOrder
 inclusionOrderOf cs =
   MkInclusionOrder (map (\i => (qualText i.child, qualText i.parent)) (resolvedInclusions cs)
-                    ++ map (\i => (qualText i.from.relation, qualText i.to.relation)) (setWiseInclusions cs))
+                    ++ map (\i => (qualText i.child, qualText i.parent)) (setWiseInclusions cs))
 
 orderChanges : InclusionOrder -> List Change -> List Change
 orderChanges (MkInclusionOrder incl) cs =
