@@ -217,11 +217,11 @@ effectsOf deps ds w sites =
     deletedRel _ = []
 
     siteEffects : WriteSite -> Outcome (List Effect)
-    siteEffects (InsertSite q) = Done [Inserts q]
+    siteEffects (InsertSite q _) = Done [Inserts q]
     siteEffects (InsertOrSelectSite q _) = Done [Inserts q]
     siteEffects (PutSite q _ set) = mapOutcome (\cs => [Inserts q, Updates q cs]) (positionsOf deps q set)
-    siteEffects (UpdateSite q set _) = mapOutcome (\cs => [Updates q cs]) (positionsOf deps q set)
-    siteEffects (DeleteSite q _) = Done [Deletes q]
+    siteEffects (UpdateSite q _ set _) = mapOutcome (\cs => [Updates q cs]) (positionsOf deps q set)
+    siteEffects (DeleteSite q _ _) = Done [Deletes q]
 
     derivedEffects : QualName -> Outcome (List Effect)
     derivedEffects d = mapOutcome (\cs => [Inserts d, Deletes d, Updates d cs]) (allColumns deps d)
@@ -445,7 +445,7 @@ entailConstraints : CheckedSchema -> LogicalSet -> Outcome ConstraintPlans
 entailConstraints c logical =
   andThen (dependenciesOf c) (\deps =>
   andThen (declaredConstraints c deps) (\cs =>
-  andThen (gatherAll (\w => effectsOf deps (derivationsOf logical) (path w) (writeSites w)) (writePrograms logical)) (\ws =>
+  andThen (gatherAll (\w => andThen (writeSites w) (effectsOf deps (derivationsOf logical) (path w))) (writePrograms logical)) (\ws =>
     constraintPlans deps cs ws)))
 
 ||| The decision for one write and one constraint. A pair the plans do not hold is no write program's or no declared

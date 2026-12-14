@@ -287,7 +287,7 @@ entailChecks =
       plansFor = \incs, sites, ds => andThen (effectsOf (depsOf 4 2 incs) ds wpath sites) (\w =>
                                        constraintPlans (depsOf 4 2 incs) (map constraintOf incs) [w])
       tuple = MkDeclaredConstraint (cpath "tupleD") (TupleConstraint (rel 3) [0, 1])
-      derivedOver = \reads => andThen (effectsOf (depsOf 4 2 []) [(rel 3, reads)] wpath [InsertSite (rel 1)]) (\w =>
+      derivedOver = \reads => andThen (effectsOf (depsOf 4 2 []) [(rel 3, reads)] wpath [InsertSite (rel 1) (MkNonEmpty "c0" [])]) (\w =>
                                  constraintPlans (depsOf 4 2 []) [tuple] [w])
       derivedPlans = derivedOver [LocalRel (rel 1)]
    in
@@ -314,18 +314,18 @@ entailChecks =
   , MkCheck "an immediate goal is not implied by a deferred declaration"
       (not (isYes (ask StatementEnd dDef (single 0 1))))
   , MkCheck "a cascading delete reaches the grandchild's inclusion: checked"
-      (planIs (plansFor cascadeIncs [DeleteSite (rel 0) CountUnused] []) wpath (cpath "grand") True)
+      (planIs (plansFor cascadeIncs [DeleteSite (rel 0) (MkNonEmpty "c0" []) CountUnused] []) wpath (cpath "grand") True)
   , MkCheck "a restricting delete does not reach the grandchild's inclusion: untouched"
-      (planIs (plansFor restrictIncs [DeleteSite (rel 0) CountUnused] []) wpath (cpath "grand") False)
+      (planIs (plansFor restrictIncs [DeleteSite (rel 0) (MkNonEmpty "c0" []) CountUnused] []) wpath (cpath "grand") False)
   , MkCheck "a cascade is never eliminated; a restricting parallel declaration is, by it"
       (eliminatedPaths (eliminate (depsOf 3 1 (decl "c1" (single 0 1) Immediate CascadeChildren ++ d2))
                                   (map constraintOf (decl "c1" (single 0 1) Immediate CascadeChildren ++ d2))) == ["d2"])
   , MkCheck "a put inserts: it reaches the child's inclusion"
-      (planIs (plansFor restrictIncs [PutSite (rel 1) ["c0"] ["c1"]] []) wpath (cpath "child") True)
+      (planIs (plansFor restrictIncs [PutSite (rel 1) (MkNonEmpty "c0" []) ["c1"]] []) wpath (cpath "child") True)
   , MkCheck "an update of a column no inclusion names leaves it untouched"
-      (planIs (plansFor restrictIncs [UpdateSite (rel 1) ["c1"] CountUnused] []) wpath (cpath "child") False)
+      (planIs (plansFor restrictIncs [UpdateSite (rel 1) (MkNonEmpty "c0" []) ["c1"] CountUnused] []) wpath (cpath "child") False)
   , MkCheck "an update of an unknown column is an internal error, never an effect dropped"
-      (not (accepted (plansFor restrictIncs [UpdateSite (rel 1) ["nope"] CountUnused] [])))
+      (not (accepted (plansFor restrictIncs [UpdateSite (rel 1) (MkNonEmpty "c0" []) ["nope"] CountUnused] [])))
   , MkCheck "an insert into a relation a derived relation reads reaches the derived relation's constraint"
       (planIs derivedPlans wpath (cpath "tupleD") True)
   , MkCheck "an insert anywhere reaches the constraint of a derived relation that reads an import"

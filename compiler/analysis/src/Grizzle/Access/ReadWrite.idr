@@ -150,20 +150,20 @@ assignmentCalls s (AssignKept rest) = assignmentCalls s rest
 ||| One change against its operation's grant, with its touches.
 changeWithin : Site -> CheckedSchema -> ViewsFor vs p -> Change -> Outcome (List Touch)
 changeWithin s cs v c =
-  mapOutcome fst (both (bySite (siteOf c)) (allOf [assignmentCalls s (assignment c), noCascade s cs rel]))
+  mapOutcome fst (both (andThen (siteOf c) bySite) (allOf [assignmentCalls s (assignment c), noCascade s cs rel]))
   where
     heading : List String
     heading = map attributeName (attributes (targetHeading c))
     rel : QualName
     rel = relRefName (target c)
     bySite : WriteSite -> Outcome (List Touch)
-    bySite (InsertSite _) = mapOutcome (const [TouchInsert rel]) (insertWithin s v rel (newRowPins c))
+    bySite (InsertSite _ _) = mapOutcome (const [TouchInsert rel]) (insertWithin s v rel (newRowPins c))
     -- DO SELECT returns the stored row: Access.ErrorChannel decides that every attribute of it is in view.
     bySite (InsertOrSelectSite _ _) = mapOutcome (const [TouchInsert rel, TouchRead rel heading]) (insertWithin s v rel (newRowPins c))
     bySite (PutSite _ _ set) = mapOutcome (const [TouchInsert rel, TouchUpdate rel set])
       (allOf [insertWithin s v rel (newRowPins c), updateWithin s v rel set, readsWhole s v rel heading])
-    bySite (UpdateSite _ set _) = mapOutcome (const [TouchUpdate rel set]) (allOf [updateWithin s v rel set, readsWhole s v rel heading])
-    bySite (DeleteSite _ _) = mapOutcome (const [TouchDelete rel]) (allOf [deleteWithin s v rel, readsWhole s v rel heading])
+    bySite (UpdateSite _ _ set _) = mapOutcome (const [TouchUpdate rel set]) (allOf [updateWithin s v rel set, readsWhole s v rel heading])
+    bySite (DeleteSite _ _ _) = mapOutcome (const [TouchDelete rel]) (allOf [deleteWithin s v rel, readsWhole s v rel heading])
 
 ||| Proves what a write's caller sees and what it changes, every refusal gathered.
 export

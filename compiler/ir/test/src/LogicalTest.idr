@@ -18,6 +18,9 @@
 ||| - Total orders: an OrderLimit sorts by `orderKeysOf`, its own keys then every attribute of the ordered row its own
 |||   keys do not already order by as a plain column, ascending, in heading order (so a take is a function of the bag
 |||   it reads: RW-6-6).
+||| - Write sites: every site carries its relation's primary key; an update's or put's written attributes are every
+|||   attribute it does not keep, but a key attribute taken from the input (which locates the row), so a key attribute
+|||   the database fills is written; a key position outside the heading is an internal error, never a name dropped.
 ||| Any failure exits 1.
 module LogicalTest
 
@@ -29,6 +32,7 @@ import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Calls
+import Grizzle.Refusal
 import Grizzle.Logical.Write
 import Grizzle.Logical.Build
 import Grizzle.Encoding.Sha256
@@ -363,9 +367,48 @@ orderCases =
 orderFailures : List Failure
 orderFailures = concatMap (\(label, got, want) => failIf (got /= want) "orderKeysOf" label) orderCases
 
+------------------------------------------------------------------------------------------------------------------------
+-- Write sites
+------------------------------------------------------------------------------------------------------------------------
+
+colP : Nat -> Expr [LogicalTest.hP] TyInt8
+colP p = case drop p (columns [hP]) of
+  (e :: _) => e
+  [] => callInt "past"
+
+-- A change of P (key a) fed by P's own rows, by its operation, assignment and key positions.
+siteText : Logical.Write.ChangeOp -> Assignment [LogicalTest.hP] (attributes LogicalTest.hP) -> NonEmpty Nat -> String
+siteText op asg pk =
+  case siteOf (MkChange op hP (MkRelRef (qual "P") hP (MkNonEmpty pk [])) hP (mkJoin hP (AtomsSnoc AtomsNil (AtomRel refP)) [] (identityProj {ctx = []} hP) BagHead) [] asg) of
+    Done (UpdateSite _ key set _) => "update " ++ show (neToList key) ++ " " ++ show set
+    Done (PutSite _ key set) => "put " ++ show (neToList key) ++ " " ++ show set
+    Done (DeleteSite _ key _) => "delete " ++ show (neToList key)
+    Done (InsertSite _ key) => "insert " ++ show (neToList key)
+    Done (InsertOrSelectSite _ key) => "insert or select " ++ show (neToList key)
+    Refused _ => "refused"
+    Internal _ => "internal error"
+
+siteCases : List (String, String, String)
+siteCases =
+  [ ("an update locating by its key", siteText UpdateOp (AssignFrom (colP 0) (AssignFrom (colP 1) AssignNil)) (MkNonEmpty 0 []),
+     "update [\"a\"] [\"b\"]")
+  , ("an update whose key the database fills", siteText UpdateOp (AssignFilled (AssignKept AssignNil)) (MkNonEmpty 0 []),
+     "update [\"a\"] [\"a\"]")
+  , ("a put filling a non-key attribute", siteText PutOp (AssignFrom (colP 0) (AssignFilled AssignNil)) (MkNonEmpty 0 []),
+     "put [\"a\"] [\"b\"]")
+  , ("a delete names its key", siteText DeleteOp (AssignFrom (colP 0) (AssignKept AssignNil)) (MkNonEmpty 0 []), "delete [\"a\"]")
+  , ("an insert names its key", siteText (InsertOp RefuseConflict) (AssignFrom (colP 0) (AssignFrom (colP 1) AssignNil)) (MkNonEmpty 0 [1]),
+     "insert [\"a\", \"b\"]")
+  , ("a key position outside the heading", siteText UpdateOp (AssignFrom (colP 0) (AssignFrom (colP 1) AssignNil)) (MkNonEmpty 0 [5]),
+     "internal error") ]
+
+siteFailures : List Failure
+siteFailures = concatMap (\(label, got, want) => failIf (got /= want) "siteOf" (label ++ ": " ++ got)) siteCases
+
 main : IO ()
 main = do
   let failures = maskFailures ++ equalityFailures ++ renameFailures ++ callFailures ++ importFailures ++ orderFailures
+                 ++ siteFailures
   case failures of
     [] => putStrLn ("grizzle-logical-test: every check holds (" ++ show termCount ++ " relational terms, "
                     ++ show (length termSet) ++ " scalar terms, " ++ show (length termSet * length termSet) ++ " pairs)")

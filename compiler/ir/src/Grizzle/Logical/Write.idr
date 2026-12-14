@@ -5,6 +5,7 @@ import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Refusal
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 
@@ -145,31 +146,37 @@ data CountUse : Type where
   CountReturned : CountUse
   CountUnused : CountUse
 
-||| One change as the access and maintenance analyses read it: the relation, the key it conflicts on, the attributes it
-||| sets.
+||| One change as the access and maintenance analyses read it: the relation, its primary key (the attributes an insert
+||| conflicts on, and an update, a put or a delete locates its row by), and the attributes it writes. `setCols` is
+||| every attribute the change does not keep, except a key attribute taken from the input (which locates the row and is
+||| not written): a key attribute the database fills (the transaction's time, a computed attribute, a position) is
+||| written, so it is in `setCols` as well as in `key`.
 public export
 data WriteSite : Type where
-  InsertSite : QualName -> WriteSite
-  InsertOrSelectSite : QualName -> (conflictKey : List String) -> WriteSite
-  PutSite : QualName -> (conflictKey : List String) -> (setCols : List String) -> WriteSite
-  UpdateSite : QualName -> (setCols : List String) -> CountUse -> WriteSite
-  DeleteSite : QualName -> CountUse -> WriteSite
+  InsertSite : QualName -> (key : NonEmpty String) -> WriteSite
+  InsertOrSelectSite : QualName -> (key : NonEmpty String) -> WriteSite
+  PutSite : QualName -> (key : NonEmpty String) -> (setCols : List String) -> WriteSite
+  UpdateSite : QualName -> (key : NonEmpty String) -> (setCols : List String) -> CountUse -> WriteSite
+  DeleteSite : QualName -> (key : NonEmpty String) -> CountUse -> WriteSite
 
--- The primary key's attribute names, in the key's order (one pass over the heading, then the key's positions).
-keyNames : (h : Heading) -> RelRef h -> List String
+ice : String -> Outcome a
+ice m = Internal (MkIce ("Logical.Write: " ++ m))
+
+-- The primary key's attribute names, in the key's order (one pass over the heading, then the key's positions). A
+-- position outside the heading is the builder's bug, never a name dropped from the key.
+keyNames : (h : Heading) -> RelRef h -> Outcome (NonEmpty String)
 keyNames h ref = case relRefKeys ref of
-  MkNonEmpty pk _ => namesAt (neToList pk)
+  MkNonEmpty (MkNonEmpty p ps) _ => andThen (nameAt p) (\n => mapOutcome (MkNonEmpty n) (gatherAll nameAt ps))
   where
     byPos : TotalMap Nat String
     byPos = mapFromList (zip [0 .. length (attributes h)] (map attributeName (attributes h)))
-    namesAt : List Nat -> List String
-    namesAt [] = []
-    namesAt (p :: ps) = case lookupMap p byPos of
-      Found n => n :: namesAt ps
-      Missing => namesAt ps
+    nameAt : Nat -> Outcome String
+    nameAt p = case lookupMap p byPos of
+      Found n => Done n
+      Missing => ice ("a key position " ++ show p ++ " outside the heading of " ++ (relation h).name)
 
--- The attributes a change writes: every non-key attribute it does not keep (from the input, or filled by the
--- database), in one pass over the heading with the key's positions as a set.
+-- The attributes a change writes: every attribute it does not keep, but a primary-key attribute taken from the input
+-- (it locates the row), in one pass over the heading with the key's positions as a set.
 setNames : (fs : List Attribute) -> Assignment ctx fs -> List Nat -> List String
 setNames fs asg key = go Z fs asg
   where
@@ -178,26 +185,32 @@ setNames fs asg key = go Z fs asg
     go : Nat -> (gs : List Attribute) -> Assignment ctx gs -> List String
     go _ [] AssignNil = []
     go i (f :: gs) (AssignFrom _ rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
-    go i (f :: gs) (AssignFilled rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
+    go i (f :: gs) (AssignFilled rest) = attributeName f :: go (S i) gs rest
     go i (_ :: gs) (AssignKept rest) = go (S i) gs rest
 
 primaryPositions : RelRef h -> List Nat
 primaryPositions ref = case relRefKeys ref of
   MkNonEmpty pk _ => neToList pk
 
-||| The site of one change. A program states no count it returns (Desc has none), so every count is unused.
+||| The site of one change. A program states no count it returns (the schema description has none), so every count
+||| is unused.
 export
-siteOf : Change -> WriteSite
-siteOf (MkChange op th tref _ _ _ asg) = case op of
-  InsertOp RefuseConflict => InsertSite (relRefName tref)
-  InsertOp FirstWriterWins => InsertOrSelectSite (relRefName tref) (keyNames th tref)
-  PutOp => PutSite (relRefName tref) (keyNames th tref) (setNames (attributes th) asg (primaryPositions tref))
-  UpdateOp => UpdateSite (relRefName tref) (setNames (attributes th) asg (primaryPositions tref)) CountUnused
-  DeleteOp => DeleteSite (relRefName tref) CountUnused
+siteOf : Change -> Outcome WriteSite
+siteOf (MkChange op th tref _ _ _ asg) = mapOutcome site (keyNames th tref)
+  where
+    set : List String
+    set = setNames (attributes th) asg (primaryPositions tref)
+    site : NonEmpty String -> WriteSite
+    site key = case op of
+      InsertOp RefuseConflict => InsertSite (relRefName tref) key
+      InsertOp FirstWriterWins => InsertOrSelectSite (relRefName tref) key
+      PutOp => PutSite (relRefName tref) key set
+      UpdateOp => UpdateSite (relRefName tref) key set CountUnused
+      DeleteOp => DeleteSite (relRefName tref) key CountUnused
 
 export
-writeSites : WriteIR -> List WriteSite
-writeSites w = map siteOf (writeChanges w)
+writeSites : WriteIR -> Outcome (List WriteSite)
+writeSites w = gatherAll siteOf (writeChanges w)
 
 ||| The relations a program reads before its changes: each change's input and guards.
 export

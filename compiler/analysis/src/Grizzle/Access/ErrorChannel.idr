@@ -131,17 +131,15 @@ throughPairs pairs pins = concatMap (\(c, p) => map (\pn => { pinAttribute := p 
 
 ||| The constraints one change can violate. Every change but a delete counts as touching every constraint of its
 ||| relation: a change may recompute filled or computed attributes beside the ones it assigns.
-itemsOf : CheckedSchema -> Change -> List Item
-itemsOf cs c = conflictKeyItems ++ concatMap one (relationConstraints cs rel)
+itemsOf : CheckedSchema -> (Change, WriteSite) -> List Item
+itemsOf cs (c, site) = conflictKeyItems ++ concatMap one (relationConstraints cs rel)
   where
     rel : QualName
     rel = relRefName (target c)
-    site : WriteSite
-    site = siteOf c
     -- Only a new row is pinned (by its input and guards); an update's or delete's rows are pinned to nothing.
     pins : List Pin
     pins = case site of
-      InsertSite _ => newRowPins c
+      InsertSite _ _ => newRowPins c
       InsertOrSelectSite _ _ => newRowPins c
       _ => []
     item : DeclPath -> Reveal -> List Item
@@ -149,22 +147,22 @@ itemsOf cs c = conflictKeyItems ++ concatMap one (relationConstraints cs rel)
 
     one : SchemaConstraint -> List Item
     one (KeyOf k cols) = case site of
-      DeleteSite _ _ => []
-      InsertOrSelectSite _ key => if sameNames cols key then item k (SelectedRow rel cols pins) else item k (RowsOf rel cols pins)
+      DeleteSite _ _ _ => []
+      InsertOrSelectSite _ key => if sameNames cols (neToList key) then item k (SelectedRow rel cols pins) else item k (RowsOf rel cols pins)
       -- DO UPDATE absorbs a conflict on its own key (the existing row is the changed relation's, read in full).
-      PutSite _ key _ => if sameNames cols key then [] else item k (RowsOf rel cols pins)
+      PutSite _ key _ => if sameNames cols (neToList key) then [] else item k (RowsOf rel cols pins)
       _ => item k (RowsOf rel cols pins)
     one (InclusionOut k parent pairs) = case site of
-      DeleteSite _ _ => []
+      DeleteSite _ _ _ => []
       _ => item k (RowsOf parent (map snd pairs) (throughPairs pairs pins))
     -- A delete keeps back children; an update of a parent may too. pairs are (parent, child) here.
     one (InclusionIn k child pairs _) = case site of
-      InsertSite _ => []
+      InsertSite _ _ => []
       InsertOrSelectSite _ _ => []
       _ => item k (RowsOf child (map snd pairs) [])
     one (DenseSequenceOf k group) = item k (GroupRows rel group pins)
     one (TupleOf k) = case site of
-      DeleteSite _ _ => []
+      DeleteSite _ _ _ => []
       _ => item k OwnRowOnly
 
     keyed : List String -> SchemaConstraint -> Bool
@@ -175,7 +173,7 @@ itemsOf cs c = conflictKeyItems ++ concatMap one (relationConstraints cs rel)
     conflictKeyItems : List Item
     conflictKeyItems = case site of
       InsertOrSelectSite r key =>
-        if any (keyed key) (relationConstraints cs r) then [] else [MkItem (MkDeclPath DeclRelation r) r ConflictKeyUnknown]
+        if any (keyed (neToList key)) (relationConstraints cs r) then [] else [MkItem (MkDeclPath DeclRelation r) r ConflictKeyUnknown]
       _ => []
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -223,4 +221,5 @@ errorChannelWithin : Site -> CheckedSchema -> CheckedPolicies -> ViewsFor views 
                      Outcome (ChannelDecision views principal (programPath (WriteLogical ir)) (programDigest (WriteLogical ir)))
 errorChannelWithin s cs cp v ir =
   mapOutcome (ChannelsProved MkErrorChannelWithin)
-    (gatherAll (classify s cs cp v) (concatMap (itemsOf cs) (writeChanges ir)))
+    (andThen (gatherAll (\c => mapOutcome (\st => (c, st)) (siteOf c)) (writeChanges ir)) (\sites =>
+       gatherAll (classify s cs cp v) (concatMap (itemsOf cs) sites)))
