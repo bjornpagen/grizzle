@@ -1667,6 +1667,7 @@ export class Transform {
 				const columns = mapNonEmptyKept(s.columns, (c) => this.storedColumn(c))
 				return name === s.name && columns === s.columns ? s : { ...s, name, columns }
 			}
+			case "replaceView":
 			case "createView": {
 				const name = this.name(s.name, "relation")
 				const query = this.setQuery(s.query)

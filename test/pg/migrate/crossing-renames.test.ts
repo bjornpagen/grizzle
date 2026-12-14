@@ -6,17 +6,36 @@
  *
  * Property, on PostgreSQL 19: a table `judge_log_old` of 0 or 3 rows, dropped by the block as the folder prints it.
  * Oracle: PostgreSQL's own ErrorResponse and pg_class. Features: empty, rows.
- */
+  *
+ * And the crossing's lock protocol on PostgreSQL 19 (adapter/migrate/apply.ts underLockWait): the queued ledger lock,
+ * and a view deparse under the session's lock_timeout.
+*/
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect, Option, Result } from "effect"
+import { Array as Arr, Clock, Effect, Option, Result } from "effect"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { ObjectName } from "#compiler/sql/ast.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { baseSubstrate, ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
+/** The reader fences the protocol property runs at once: metis's head readers. */
+const readers = 12
+
+/** How long a reader holds its fence, in milliseconds: a short served read's. */
+const readMillis = 20
+
+/** How long the exclusive holder keeps the lock once granted: the crossing's span, measured at about 0.08 s. */
+const spanMillis = 80
+
+/** One reader's attempt at its fence: when it began and ended, the clock's milliseconds, and whether it was granted. */
+interface FenceTry {
+	readonly began: number
+	readonly ended: number
+	readonly granted: boolean
+	readonly sqlstate: string
+}
 
 /** Whether the retired table holds rows when its declared drop runs. */
 type Holding = "empty" | "rows"
@@ -178,5 +197,183 @@ export const theCrossingEndsEveryOtherSessionOfTheInstallationsLoginsBeforeItsCo
 				why: "The count is set local to the crossing's transaction: its COMMIT discards it, and the receipt reads none."
 			}
 		]
+	}
+)
+
+/**
+ * The queued ledger lock's protocol (adapter/migrate/apply.ts underLockWait): `readers` sessions each take the ledger's
+ * fence in a loop, `LOCK … IN ACCESS SHARE MODE NOWAIT` held `readMillis` in its transaction, as every Db transaction's
+ * fence is; meanwhile one session takes `LOCK … IN ACCESS EXCLUSIVE MODE`, queued, under a lock_timeout. PostgreSQL 19
+ * grants no later request conflicting with a waiter ahead of it (lock.c LockAcquireExtended, waitMask): the exclusive
+ * wait is bounded by the fences held when it queued, one read's duration (and a scheduling margin), never starved by
+ * fences that keep arriving; every fence that tries while it waits or holds is refused 55P03 at once, never queued and
+ * never granted ahead of it.
+ *
+ * Oracle: PostgreSQL 19's lock manager. Features: none, one box. The measured wait is the case's note.
+ */
+export const aQueuedExclusiveLockWaitsOneReadAndLaterFencesAreRefusedNotQueued = property.exhaust(
+	finite((source) => source.draw(element(["twelve readers"] as const))),
+	{
+		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		situations: ["twelve readers"],
+		box: "12 sessions looping a 20 ms ACCESS SHARE NOWAIT fence on one table; one queued ACCESS EXCLUSIVE held 80 ms",
+		check:
+			({ substrate }, c: Case<"twelve readers">) =>
+			(box) =>
+				Effect.gen(function* () {
+					const s = yield* Substrate
+					const schema = yield* s.schema({ create: true, label: "fence" })
+					const ledger = `${quoteIdent(schema)}.${quoteIdent("ledger")}`
+					yield* s.admin.query(`CREATE TABLE ${ledger} (id integer PRIMARY KEY)`, [])
+					const now = Clock.currentTimeMillis
+					const sessions = yield* Effect.forEach(Arr.makeBy(readers, (i) => i), (i) =>
+						s.session({ ...ownerSession(), label: `reader ${i}` })
+					)
+					const exclusive = yield* s.session({ ...ownerSession(), label: "migrate" })
+					const started = yield* now
+					/** The window the readers loop over: before, during and after the exclusive lock. */
+					const until = started + 1500
+					const fence = (r: (typeof sessions)[number]): Effect.Effect<ReadonlyArray<FenceTry>> =>
+						Effect.gen(function* () {
+							const tries: Array<FenceTry> = []
+							while ((yield* now) < until) {
+								const began = yield* now
+								yield* Effect.orDie(r.begin)
+								const locked = yield* Effect.result(
+									r.query(`LOCK TABLE ${ledger} IN ACCESS SHARE MODE NOWAIT`, [])
+								)
+								if (Result.isSuccess(locked)) {
+									yield* Effect.orDie(r.query(`SELECT pg_catalog.pg_sleep(${readMillis / 1000})`, []))
+									yield* Effect.orDie(r.commit)
+									tries.push({ began, ended: yield* now, granted: true, sqlstate: "" })
+								} else {
+									yield* Effect.orDie(r.rollback)
+									const reason = locked.failure.reason
+									tries.push({
+										began,
+										ended: yield* now,
+										granted: false,
+										sqlstate: reason._tag === "ServerError" ? reason.fields.code : reason._tag
+									})
+								}
+							}
+							return tries
+						})
+					const take = Effect.gen(function* () {
+						yield* Effect.sleep(400)
+						yield* Effect.orDie(exclusive.begin)
+						yield* Effect.orDie(exclusive.query("SET LOCAL lock_timeout = '5000ms'", []))
+						const asked = yield* now
+						yield* Effect.orDie(exclusive.query(`LOCK TABLE ${ledger} IN ACCESS EXCLUSIVE MODE`, []))
+						const granted = yield* now
+						yield* Effect.orDie(exclusive.query(`SELECT pg_catalog.pg_sleep(${spanMillis / 1000})`, []))
+						yield* Effect.orDie(exclusive.commit)
+						const released = yield* now
+						return { asked, granted, released }
+					})
+					const [held, ...fences] = yield* Effect.all([take, ...Arr.map(sessions, fence)], {
+						concurrency: "unbounded"
+					})
+					const tries = Arr.flatten(fences)
+					const waited = held.granted - held.asked
+					c.note(box)
+					yield* Effect.logInfo(`queued exclusive waited ${waited} ms; ${tries.length} fences tried`)
+					/** A fence that began once the exclusive lock was asked for and ended before it was released. */
+					const behind = Arr.filter(tries, (t) => t.began >= held.asked + 2 && t.ended <= held.released)
+					const longestHold = Arr.reduce(
+						Arr.filter(tries, (t) => t.granted),
+						0,
+						(most, t) => Math.max(most, t.ended - t.began)
+					)
+					assert.ok(
+						waited <= longestHold + 100,
+						`the exclusive wait, ${waited} ms, is bounded by one fence's hold, ${longestHold} ms at most, and a scheduling margin`
+					)
+					assert.ok(Arr.isReadonlyArrayNonEmpty(behind), "fences tried while the exclusive lock was queued or held")
+					assert.deepEqual(
+						Arr.dedupe(Arr.map(behind, (t) => (t.granted ? "granted" : t.sqlstate))),
+						[sqlstates.lockNotAvailable],
+						"every fence tried behind the queued exclusive lock is refused 55P03 at once, none granted ahead of it"
+					)
+					assert.ok(
+						Arr.every(behind, (t) => t.ended - t.began < spanMillis),
+						"no fence behind it waited: each was refused at once"
+					)
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
+				),
+		oracle: {
+			kind: "postgresql",
+			name: "PostgreSQL 19's lock manager: a request conflicting with a waiter's mode waits behind it, or is refused NOWAIT"
+		},
+		kept: [],
+		kills: []
+	}
+)
+
+/**
+ * A catalog read of migrate's session is bounded by the session's lock_timeout, set once as it opens (adapter/migrate/
+ * apply.ts boundSession): the drift check deparses each whole view by pg_get_viewdef, which PostgreSQL 19 runs through
+ * AcquireRewriteLocks (ruleutils.c), ACCESS SHARE on every relation the view reads; a session holding one of them ACCESS
+ * EXCLUSIVE, idle in its transaction, stalled `grizzle migrate --lock-wait 0` with no bound. Under the session's
+ * lock_timeout of its lock wait (here 0, set as 1 ms), the read is refused 55P03 at once, never waiting.
+ *
+ * Oracle: PostgreSQL 19's lock manager and ruleutils.c. Features: one box.
+ */
+export const aViewDeparseUnderTheSessionsLockTimeoutIsRefusedAtOnceNotStalled = property.exhaust(
+	finite((source) => source.draw(element(["a holder of the view's table"] as const))),
+	{
+		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		situations: ["a holder of the view's table"],
+		box: "a table item, a view over it, a session holding item ACCESS EXCLUSIVE idle in its transaction; pg_get_viewdef under lock_timeout 1 ms",
+		check:
+			({ substrate }, c: Case<"a holder of the view's table">) =>
+			(box) =>
+				Effect.gen(function* () {
+					c.note(box)
+					const s = yield* Substrate
+					const schema = yield* s.schema({ create: true, label: "deparse" })
+					const item = `${quoteIdent(schema)}.${quoteIdent("item")}`
+					const view = `${quoteIdent(schema)}.${quoteIdent("item_whole")}`
+					yield* s.admin.query(`CREATE TABLE ${item} (id integer PRIMARY KEY)`, [])
+					yield* s.admin.query(`CREATE VIEW ${view} AS SELECT id FROM ${item}`, [])
+					const holder = yield* s.session({ ...ownerSession(), label: "holder" })
+					const migrate = yield* s.session({ ...ownerSession(), label: "migrate" })
+					yield* Effect.orDie(holder.begin)
+					yield* Effect.orDie(holder.query(`LOCK TABLE ${item} IN ACCESS EXCLUSIVE MODE NOWAIT`, []))
+					yield* Effect.orDie(migrate.query("SELECT pg_catalog.set_config('lock_timeout', '1ms', false)", []))
+					const asked = yield* Clock.currentTimeMillis
+					const read = yield* Effect.result(
+						migrate.query(`SELECT pg_catalog.pg_get_viewdef($1::pg_catalog.regclass, false)`, [view])
+					)
+					const answered = yield* Clock.currentTimeMillis
+					yield* Effect.orDie(holder.rollback)
+					assert.ok(Result.isFailure(read), "the deparse is refused while the view's table is held")
+					if (Result.isFailure(read)) {
+						const reason = read.failure.reason
+						assert.equal(
+							reason._tag === "ServerError" ? reason.fields.code : reason._tag,
+							sqlstates.lockNotAvailable,
+							"refused 55P03, the lock_timeout's refusal"
+						)
+					}
+					assert.ok(answered - asked < 1000, `refused at once, in ${answered - asked} ms, never stalled`)
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
+				),
+		oracle: {
+			kind: "postgresql",
+			name: "PostgreSQL 19: pg_get_viewdef locks the view's relations; lock_timeout bounds the wait"
+		},
+		kept: [],
+		kills: []
 	}
 )

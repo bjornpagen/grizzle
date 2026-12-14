@@ -164,6 +164,7 @@ export const cutoverRepinned = (population: Population) =>
 		const [itemTable, itemColumn] = Arr.map(defined(items[0], "the pin's Item table"), String)
 		return {
 			crossed,
+			prefix: old.prefix,
 			target,
 			folders: Arr.filter(
 				Arr.map(target.folders, (f) => f.name),
@@ -212,6 +213,8 @@ export const runFailure = (c: FailureCase) =>
 		const firstColumn = item.column
 
 		const stood = yield* standing
+		/** The folders a first run beside the met one applied (beside a second run): the met run is the second. */
+		const besides: Array<string> = []
 		const met: Ran = yield* (() => {
 			switch (c.way) {
 				case "interrupted":
@@ -273,6 +276,9 @@ export const runFailure = (c: FailureCase) =>
 							firstRan.kind === "applied",
 							`the first run applies once the stray holder of the ledger commits: ${firstRan.kind === "refused" ? firstRan.message : firstRan.kind}`
 						)
+						for (const folder of appliedFolders(firstRan)) {
+							besides.push(folder)
+						}
 						return second
 					}).pipe(Effect.scoped)
 				case "an internals schema standing":
@@ -298,7 +304,13 @@ export const runFailure = (c: FailureCase) =>
 					return Effect.gen(function* () {
 						yield* substrate.superuser(`CREATE INDEX ${handIndex} ON ${itemTable} (${firstColumn})`)
 						const ran = yield* asRan(runOn)
-						yield* substrate.superuser(`DROP INDEX ${quoteIdent(crossed)}.${handIndex}`)
+						/** The hand-made index where it stands now: in whichever schema the crossing moved its table to. */
+						const placed = yield* substrate.admin.queryValues(
+							"SELECT c.oid::pg_catalog.regclass::pg_catalog.text FROM pg_catalog.pg_class AS c WHERE c.relname = $1 AND c.relkind = 'i'",
+							[`hand_${crossed}`]
+						)
+						const index = String(defined(defined(placed[0], "the hand-made index")[0], "its name"))
+						yield* substrate.superuser(`DROP INDEX ${index}`)
 						return ran
 					})
 			}
@@ -313,7 +325,12 @@ export const runFailure = (c: FailureCase) =>
 			again,
 			rerun,
 			folders,
-			applied: [...appliedFolders(met), ...appliedFolders(again), ...appliedFolders(rerun)]
+			applied: [
+				...besides,
+				...(met.kind === "refused" && met.reason === "Drifted" ? folders : appliedFolders(met)),
+				...appliedFolders(again),
+				...appliedFolders(rerun)
+			]
 		} satisfies FailureRun
 	}).pipe(Effect.scoped)
 
@@ -321,10 +338,12 @@ export const runFailure = (c: FailureCase) =>
  * The verdict the specification gives `c`'s run that the failure met, by its way:
  *
  * - interrupted, an internals schema standing: nothing committed (no object of the database changed), the one by its
- *   caller's interrupt, the other refused at the crossing's statement that met the standing schema;
+ *   caller's interrupt, the other refused LedgerDamaged before any statement, the hand-made table standing as a second
+ *   ledger of the installation beside the pin's;
  * - beside a second run: the second refused ApplyBusy before any statement, the first applied;
  * - a hand change: the crossing and every folder after it applied, the carried index with them, and the run refused
- *   Drifted by the drift check after every folder: an edit is allowed and stands, drift is not.
+ *   Drifted by the drift check after every folder: an edit is allowed and stands, drift is not. Drifted states every
+ *   folder applied (adapter/migrate/errors.ts Drifted), so the exactly-once count reads the run's folders from it.
  */
 export const expectedMet = (way: FailureWay): ReadonlyArray<string> => {
 	switch (way) {
@@ -333,7 +352,7 @@ export const expectedMet = (way: FailureWay): ReadonlyArray<string> => {
 		case "beside a second run":
 			return ["ApplyBusy"]
 		case "an internals schema standing":
-			return ["StatementFailed", "TransactionFailed"]
+			return ["LedgerDamaged"]
 		case "a hand change":
 			return ["Drifted"]
 	}

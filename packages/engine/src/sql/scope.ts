@@ -1511,6 +1511,7 @@ class ScopeWalk {
 				return
 			case "fillStored":
 			case "createStoredTable":
+			case "replaceView":
 			case "createView":
 				this.#at("query", () => {
 					this.#select(statement.query)
@@ -1791,6 +1792,7 @@ const headOf = (subject: Walked): string => {
 			return `${s.kind} of ${s.table.schema}.${s.table.name}`
 		case "createStoredTable":
 		case "storedTableShape":
+		case "replaceView":
 		case "createView":
 		case "createFunction":
 		case "createConstant":

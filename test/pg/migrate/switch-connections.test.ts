@@ -19,6 +19,7 @@
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
@@ -30,7 +31,8 @@ import { baseSubstrate, Substrate } from "#test/support/substrate/substrate.ts"
 
 /** Across the crossing, the deployment's two colours and migrate stay within the ceiling it sizes max_connections by, the old colour drained before the crossing applies. */
 export const acrossTheCrossingTheDeploymentsTwoColoursAndMigrateStayWithinTheCeilingTheOldColourDrainedBeforeItApplies =
-	property.explore(switchCases, {
+	property.exhaust(finite(switchCases), {
+		box: "every old colour of one to three sessions, new colour of one or two instances, and one to three calls at once each: 18 cases",
 		needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
 		situations: [
 			"the crossing refused while the old colour runs",
@@ -49,7 +51,6 @@ export const acrossTheCrossingTheDeploymentsTwoColoursAndMigrateStayWithinTheCei
 			kind: "specification",
 			name: "the deployment's arithmetic (old colour + new colour's calls at once + migrate's two connections) and the crossing's old-colour guard"
 		},
-		budget: { floor: 1, steered: 3 },
 		kept: [],
 		kills: [
 			{

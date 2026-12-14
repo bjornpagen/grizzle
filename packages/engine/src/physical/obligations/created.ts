@@ -85,6 +85,7 @@ export const createdIdents = (s: SqlStatement): ReadonlyArray<string> => {
 			return [qualifiedIdent("domain", s.name.schema, s.name.name)]
 		case "createIndex":
 			return [qualifiedIdent("index", s.table.schema, s.name)]
+		case "replaceView":
 		case "createView":
 			return [qualifiedIdent("view", s.name.schema, s.name.name)]
 		case "createPolicy":

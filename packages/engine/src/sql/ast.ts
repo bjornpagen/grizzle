@@ -2703,6 +2703,16 @@ export interface StoredTableShape {
  * CREATE VIEW <schema>.<view> (<columns>) [WITH (security_barrier)] AS <query>: a role relation's view in its role
  * schema.
  */
+/**
+ * CREATE OR REPLACE VIEW <schema>.<view> (<columns>) [WITH (security_barrier)] AS <query>: a view's body stated again
+ * over the view it replaces, which keeps its OID, its owner, its grants, its comments and every object that depends on
+ * it, its columns the same names and types in the same order: what a crossing states of a view over a relation it
+ * renamed, so the text PostgreSQL holds of its body is the target's (deploy/diff/relocate.ts), never a drop.
+ */
+export interface ReplaceView extends Omit<CreateView, "kind"> {
+	readonly kind: "replaceView"
+}
+
 export interface CreateView {
 	readonly kind: "createView"
 	readonly name: ObjectName
@@ -3953,6 +3963,7 @@ export type Ddl =
 	| SwapCaptures
 	| DropRetiredTable
 	| TerminateLogins
+	| ReplaceView
 	| CreateRole
 	| AlterRole
 	| GrantRole

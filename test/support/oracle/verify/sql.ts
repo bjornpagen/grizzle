@@ -2263,6 +2263,7 @@ class StatementAuditor {
 			case "storedTableShape":
 			case "drop":
 			case "dropRetiredTable":
+			case "replaceView":
 			case "createView":
 			case "createPolicy":
 			case "dropPolicy":
@@ -2573,6 +2574,7 @@ class StatementAuditor {
 					this.objectName(statement.name, Str.toLowerCase(statement.object), "name")
 				}
 				return
+			case "replaceView":
 			case "createView":
 				this.objectName(statement.name, "view", "name")
 				this.uniqueNames(statement.columns, "view column")
@@ -4004,6 +4006,7 @@ export const guardedTermsOf = (statement: SqlStatement): number => {
 		case "storedTableShape":
 		case "drop":
 		case "dropRetiredTable":
+		case "replaceView":
 		case "createView":
 		case "createPolicy":
 		case "dropPolicy":

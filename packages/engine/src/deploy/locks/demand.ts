@@ -1173,6 +1173,7 @@ const learn = (
 			catalogOf.stored.set(key, queryNames(s.query))
 			return toasting(catalogOf, key, [{ kind: "opaque", toast: "maybe" }])
 		}
+		case "replaceView":
 		case "createView":
 			catalogOf.views.set(madeAnew(catalogOf, s.name), queryNames(s.query))
 			return []
@@ -2766,6 +2767,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 		case "crossedStoredTable":
 			locks.storedTable(s.name, queryNames(s.query))
 			return
+		case "replaceView":
 		case "createView": {
 			const read = queryNames(s.query)
 			locks.created(s.name)

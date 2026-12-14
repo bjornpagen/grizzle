@@ -909,6 +909,7 @@ export const reportable = (installation: Installation): ReadonlyArray<Identified
 			case "rollback":
 			case "setConstraintsImmediate":
 			case "createSchema":
+			case "replaceView":
 			case "createView":
 			case "createPolicy":
 			case "grantColumns":

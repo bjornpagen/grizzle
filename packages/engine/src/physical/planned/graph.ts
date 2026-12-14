@@ -1459,6 +1459,7 @@ class Indexed {
 			case "createDomain":
 				this.domains.set(printObjectName(s.name), s)
 				return
+			case "replaceView":
 			case "createView":
 				this.read(s.name).setQuery(s.query)
 				return

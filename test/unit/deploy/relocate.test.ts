@@ -23,6 +23,7 @@ import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } fro
 import { catchRefusal } from "#compiler/core/canonical.ts"
 import { formerInternalName } from "#compiler/core/identity.ts"
 import { manifestUnderRoles } from "#compiler/deploy/diff/declared.ts"
+import type { InPlaceRenames } from "#compiler/deploy/diff/renamed.ts"
 import { draftedStatements } from "#compiler/deploy/diff/plan.ts"
 import { relocated } from "#compiler/deploy/diff/relocate.ts"
 import { carriesFormerLedger, type FormerLedger } from "#compiler/deploy/ledger/ledger.ts"
@@ -65,6 +66,9 @@ import {
 	noDeclarations
 } from "#test/support/migrate/kit.ts"
 import { generatedGen } from "#test/support/unit/physical/install.fixtures.ts"
+
+/** A crossing that renames nothing in place. */
+const noRenames: InPlaceRenames = { schemas: new Map(), wholeViews: new Map(), roles: new Map() }
 
 /** What the property reaches: a record of each former layout. */
 type Feature = "a rooted record" | "a prefixed record"
@@ -227,7 +231,7 @@ export const aRecordOfAFormerLayoutRelocatesToTheTargetsOwnRecordMovingAndRenami
 					const root = installation.names.key
 					assert.deepEqual(
 						(({ carried, restated }) => [...carried, ...restated])(
-							relocated(state, content, internals, new Map())
+							relocated(state, content, internals, noRenames)
 						),
 						[],
 						"a record of this grizzle's layout relocates nothing"
@@ -236,7 +240,7 @@ export const aRecordOfAFormerLayoutRelocatesToTheTargetsOwnRecordMovingAndRenami
 						inFormerLayout(state, internals, root, layout),
 						content,
 						internals,
-						new Map()
+						noRenames
 					)
 					const byIdent = Order.mapInput(Order.String, (o: { readonly ident: string }) => o.ident)
 					const got = Arr.sort(carried.previous.manifest.objects, byIdent)
@@ -437,7 +441,7 @@ export const aWholeViewOverACarriedTableIsTheTargetsOwnOnceRelocated = property.
 					inFormerLayout(state, internals, installation.names.key, "rooted"),
 					content,
 					internals,
-					new Map()
+					noRenames
 				)
 				const marker = Arr.findFirst(state.manifest.objects, (o) => o.kind === "judgeMarker").pipe(
 					Option.getOrUndefined
@@ -609,7 +613,7 @@ export const aStoredTableCreatedByItsDefinitionIsCarriedWhereItsColumnsAreProvab
 						}
 					}
 					const carried = catchRefusal(() =>
-						relocated(previous, target, installation.names.schema, new Map())
+						relocated(previous, target, installation.names.schema, noRenames)
 					)
 					if (typing === "a domain") {
 						assert.deepEqual(
@@ -804,15 +808,11 @@ export const aDraftThatRelocatesAndBuildsAnIndexIsTwoFoldersTheCrossingAllTransa
 							]
 						}
 					}
-					const retiring = succeeded(
-						planMigration({ previous: withRetired, installation, declared: noDeclarations }),
-						"the plan from a record holding a role the target retires"
-					)
-					if (retiring.crossing.kind !== "crossing") {
-						return assert.fail("a rooted record drafts a crossing")
-					}
-					const retiringUsage = Arr.flatMap(retiring.crossing.folder.plan.steps, (st) =>
-						Arr.flatMap(draftedStatements(st.draft), (s) => usage(s, internals))
+					/** The relocation alone: the crossing refuses the retired role's undeclared drop after it (renamed.ts
+					 * refuseRecreation), which is no concern of its grants. */
+					const retiring = relocated(installedState(withRetired), targetContent, internals, noRenames)
+					const retiringUsage = Arr.flatMap([...retiring.carried, ...retiring.restated], (s) =>
+						usage(s, internals)
 					)
 					assert.ok(
 						Arr.isReadonlyArrayNonEmpty(retiringUsage),
@@ -835,7 +835,10 @@ export const aDraftThatRelocatesAndBuildsAnIndexIsTwoFoldersTheCrossingAllTransa
 						},
 						targetContent,
 						internals,
-						new Map(Arr.map([...formerRoles], ([r, former]) => [former, r] as const))
+						{
+							...noRenames,
+							roles: new Map(Arr.map([...formerRoles], ([r, former]) => [former, r] as const))
+						}
 					)
 					assertThat(
 						Arr.flatMap(renamedRecord.restated, (s) => usage(s, internals)),

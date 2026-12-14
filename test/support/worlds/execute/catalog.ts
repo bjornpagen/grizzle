@@ -179,8 +179,9 @@ export const failedFolder = (error: MigrateError): Option.Option<string> => {
 		case "FileCommitRefused":
 		case "OldColourSessions":
 			return Option.some(reason.folder)
-		case "LedgerUnlocked":
 		case "LockWaitExpired":
+			return reason.at.kind === "catalog" ? Option.none() : Option.some(reason.at.folder)
+		case "LedgerUnlocked":
 		case "AdviceRefused":
 		case "RecordFailed":
 		case "FileCommitLost":

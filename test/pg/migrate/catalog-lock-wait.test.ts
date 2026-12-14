@@ -81,7 +81,7 @@ export const aMigrateBesideAHolderOfItemIsRefusedLockWaitExpiredInMilliseconds =
 						/** First, under a lock wait long enough to watch: migrate's backend is seen waiting on the holder, at its
 						 * read of the installed catalog, so the case cannot pass without the read reaching the held table. */
 						const watched = 3000
-						const waiting = yield* Effect.forkScoped(Effect.result(run(watched)))
+						const waiting = yield* run(watched).pipe(Effect.result, Effect.forkScoped)
 						const wait = yield* awaitBlockedBy(substrate.admin, holder.pid, substrate.owner.role)
 						const [query] = yield* substrate.admin.queryValues(
 							"SELECT a.query FROM pg_catalog.pg_stat_activity AS a WHERE a.pid = $1",

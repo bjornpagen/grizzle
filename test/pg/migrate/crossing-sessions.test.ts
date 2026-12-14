@@ -79,7 +79,6 @@ import {
 	SealPlaced,
 	sealPlacedInstall,
 	sealPlacedTemplate,
-	signalling,
 	tableIn
 } from "#test/pg/migrate/crossing-sessions.fixtures.ts"
 import {
@@ -103,6 +102,7 @@ import { treeAt, treeWorkspace, writeTreeConfig } from "#test/support/pg/migrate
 import { openMigrator, refusedIn } from "#test/support/pg/migrate/support.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { withServedDb } from "#test/support/served-db.ts"
+import { awaitBlockedBy } from "#test/support/substrate/barrier.ts"
 import { baseSubstrate, ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
 /** metis production's last reinstall: the oldest pin an installation holding data was drafted at, the roster's first. */
@@ -176,14 +176,15 @@ export const twoReadCommittedSessionsAcrossTheCrossingsCommitEachEndTypedAndNone
 							const target = yield* Effect.fromResult(
 								committedInput(targetOf(defined(installation, "the repinned installation")))
 							)
-							const refused = yield* Deferred.make<void>()
-							const opened = yield* openMigrator(substrate, substrate.owner)
-							const migrator = signalling(opened, refused)
+							const migrator = yield* openMigrator(substrate, substrate.owner)
 							const run = yield* applyOnSession(migrator, [target], { millis: 3_600_000 }).pipe(
 								Effect.result,
 								Effect.forkChild
 							)
-							yield* Deferred.await(refused)
+							/** The run's ledger lock, queued first (adapter/migrate/apply.ts underLockWait), waits behind the fenced
+							 * transaction's fence, never refused while it does: the case observes the wait in pg_locks, never by a
+							 * 55P03 the queued lock no longer raises. */
+							yield* awaitBlockedBy(substrate.admin, fenced.pid, substrate.owner.role)
 							const called = yield* Effect.result(
 								fenced.values(`SELECT ${rooted(claims)}() IS NULL`, [])
 							)
@@ -232,9 +233,9 @@ export const twoReadCommittedSessionsAcrossTheCrossingsCommitEachEndTypedAndNone
 			kills: [
 				{
 					file: "packages/grizzle/src/adapter/migrate/apply.ts",
-					original: "\t\t\tfailure.failure.sqlstate !== sqlstates.lockNotAvailable\n\t\t) {",
-					replacement: "\t\t\tfailure.failure.sqlstate !== sqlstates.deadlockDetected\n\t\t) {",
-					why: "The crossing's refused NOWAIT lock is never tried again: the run stops at its first 55P03 while the fenced transaction holds the ledger, and the property fails at the run's outcome."
+					original: "\t\t\t\tkind: \"queued\",\n\t\t\t\tmillis: Math.min(Option.getOrElse(bound, () => lockWait.millis), lockWait.millis),\n",
+					replacement: "\t\t\t\tkind: \"nowait\",\n",
+					why: "The run's first ledger lock is NOWAIT again: it never waits in the ledger's queue behind the fenced transaction, and tries again each deadlock_timeout, starvable by fences that overlap without a gap."
 				}
 			]
 		}

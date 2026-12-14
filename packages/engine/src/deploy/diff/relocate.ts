@@ -41,6 +41,7 @@ import {
 	replacesInPlace,
 	transformRecorded
 } from "#compiler/deploy/snapshot/recorded.ts"
+import type { InPlaceRenames } from "#compiler/deploy/diff/renamed.ts"
 import type { InstallationState, SnapshotContent } from "#compiler/deploy/snapshot/types.ts"
 import { oldColourGuard, sessionsTableName } from "#compiler/physical/ddl/session.ts"
 import {
@@ -59,6 +60,7 @@ import {
 	type Select,
 	type SetSchema,
 	type SqlStatement,
+	type CreateView,
 	type StoredTableColumn,
 	type TerminateLogins
 } from "#compiler/sql/ast.ts"
@@ -190,9 +192,13 @@ export const relocated = (
 	original: InstallationState,
 	target: SnapshotContent,
 	internals: string,
-	roles: ReadonlyMap<string, string>
+	renames: InPlaceRenames
 ): Relocated => {
 	const previous = typedStoredTables(original, target)
+	const roles = renames.roles
+	/** A schema's name once the crossing's renames in place ran (deploy/diff/renamed.ts InPlaceRenames). */
+	const schemaAfter = (name: string): string => renames.schemas.get(name) ?? renames.wholeViews.get(name) ?? name
+	const nameAfter = (q: ObjectName): ObjectName => ({ ...q, schema: schemaAfter(q.schema) })
 	const targetIdents = new Set(target.manifest.objects.map((o) => o.ident))
 	/** Each carried object's name before it is carried, by the namespaces a statement names it in, to its name after. */
 	const moved: Record<"relation" | "type" | "function", Map<NameKey, ObjectName>> = {
@@ -332,6 +338,18 @@ export const relocated = (
 				: moved[space].get(nameKey(name))
 		return to === undefined ? id : qualifiedIdent(g.kind, internals, to.name)
 	}
+	/** An identity of the record as the target names its object: carried as the relocation carries it, its schema as
+	 * the crossing's renames in place rename it after, so an object of a renamed level's schema is found in the target. */
+	const targetIdent = (id: string): string => {
+		const after = ident(id)
+		const g = parseIdent(after)
+		if (!("schema" in g)) {
+			return g.kind === "schema" ? namedIdent("schema", schemaAfter(g.name)) : after
+		}
+		return "relation" in g
+			? innerIdent(g.kind, schemaAfter(g.schema), g.relation, g.name)
+			: qualifiedIdent(g.kind, schemaAfter(g.schema), g.name)
+	}
 	const object = (o: RecordedObject): RecordedObject => ({
 		...o,
 		ident: ident(o.ident),
@@ -360,11 +378,14 @@ export const relocated = (
 			readonly object: RecordedObject
 			readonly replace: SqlStatement
 			readonly create: ReadonlyArray<SqlStatement>
+			/** The relations the restatement locks, by the names they stand under before the crossing, which its up-front
+			 * lock takes first (upFront): a table whose trigger it drops, a view it replaces. */
+			readonly held: ReadonlyArray<ObjectName>
 		}
 	>()
 	for (const o of previous.manifest.objects) {
 		const after = ident(o.ident)
-		const now = targetObjects.get(after)
+		const now = targetObjects.get(targetIdent(o.ident))
 		if (after === o.ident || now === undefined) {
 			continue
 		}
@@ -373,7 +394,8 @@ export const relocated = (
 			restated.set(o.ident, {
 				object: { ...recordedObject(now), unnamed: o.unnamed.map(ident).toSorted() },
 				replace: { kind: "replaceConstant", constant: create },
-				create: []
+				create: [],
+				held: []
 			})
 		}
 		const carriedObject = object(o)
@@ -390,13 +412,14 @@ export const relocated = (
 			restated.set(o.ident, {
 				object: { ...carriedObject, ddl: [recorded, ...rest] },
 				replace: create,
-				create: []
+				create: [],
+				held: []
 			})
 		}
 	}
 	for (const o of previous.manifest.objects) {
 		const [create] = o.ddl
-		const now = targetObjects.get(ident(o.ident))
+		const now = targetObjects.get(targetIdent(o.ident))
 		if (
 			create?.kind !== "createTransitionTrigger" ||
 			create.twin.kind !== "twin" ||
@@ -407,8 +430,36 @@ export const relocated = (
 		}
 		restated.set(o.ident, {
 			object: { ...recordedObject(now), unnamed: o.unnamed.map(ident).toSorted() },
-			replace: { kind: "dropTrigger", name: create.name, table: create.table, ifExists: false },
-			create: now.ddl
+			replace: { kind: "dropTrigger", name: create.name, table: nameAfter(create.table), ifExists: false },
+			create: now.ddl,
+			held: [create.table]
+		})
+	}
+	/**
+	 * Each view over a relation the relocation carries: PostgreSQL follows the relation by its OID, but keeps the view's
+	 * body as it was written, the alias it read the relation under among it (sql/naming.ts wholeViewAlias, the
+	 * relation's former name), which the target writes otherwise; so the crossing states the target's body again over it,
+	 * CREATE OR REPLACE VIEW (sql/ast.ts ReplaceView), which keeps the view's OID, owner, grants, comments and every
+	 * object depending on it, and drops nothing; and the text PostgreSQL holds of its body is the target's, as a fresh
+	 * installation's is, so the drift check holds it strictly. Its record is the target's.
+	 */
+	for (const o of previous.manifest.objects) {
+		const [create] = o.ddl
+		const now = targetObjects.get(targetIdent(o.ident))
+		const [body] = now?.ddl ?? []
+		if (
+			create?.kind !== "createView" ||
+			now === undefined ||
+			body?.kind !== "createView" ||
+			!readsCarried(create, movedTables)
+		) {
+			continue
+		}
+		restated.set(o.ident, {
+			object: { ...recordedObject(now), unnamed: o.unnamed.map(ident).toSorted() },
+			replace: { ...body, kind: "replaceView" },
+			create: [],
+			held: [create.name]
 		})
 	}
 	/**
@@ -421,7 +472,7 @@ export const relocated = (
 	 */
 	const carriedTables = new Set([...movedTables.values()].map(nameKey))
 	for (const o of previous.manifest.objects) {
-		const now = targetObjects.get(ident(o.ident))
+		const now = targetObjects.get(targetIdent(o.ident))
 		const was = object(o).ddl.find((s) => s.kind === "createConstraintTrigger")
 		const target = now?.ddl.find((s) => s.kind === "createConstraintTrigger")
 		if (
@@ -436,7 +487,8 @@ export const relocated = (
 		restated.set(o.ident, {
 			object: { ...recordedObject(now), unnamed: o.unnamed.map(ident).toSorted() },
 			replace: { kind: "dropTrigger", name: was.name, table: was.table, ifExists: false },
-			create: [target]
+			create: [target],
+			held: []
 		})
 	}
 	/**
@@ -451,11 +503,7 @@ export const relocated = (
 			? [{ object: recordedObject(now), create: now.ddl }]
 			: []
 	)
-	const retriggered = [...restated.values()].flatMap((c) =>
-		c.replace.kind === "dropTrigger" && !carriedTables.has(nameKey(c.replace.table))
-			? [c.replace.table]
-			: []
-	)
+	const retriggered = [...restated.values()].flatMap((c) => c.held)
 	const relocatedObjects = previous.manifest.objects.map(
 		(o) => restated.get(o.ident)?.object ?? object(o)
 	)
@@ -705,6 +753,19 @@ export const crossingEnd = (internals: string): TerminateLogins => ({
 	kind: "terminateLogins",
 	ledger: { schema: internals, name: identifierOf(identity.ledger()) }
 })
+
+/** Whether the view `view` reads a relation the relocation carries (`moved`, by its name before). */
+const readsCarried = (view: CreateView, moved: ReadonlyMap<NameKey, ObjectName>): boolean => {
+	let reads = false
+	transformStatements([view], {
+		...identityHooks,
+		objectName: (q) => {
+			reads ||= moved.has(nameKey(q))
+			return q
+		}
+	})
+	return reads
+}
 
 /** The functions a Db's session calls before the snapshot guard admits it: the seal of its session, then the guard. */
 const admitting: ReadonlySet<string> = new Set([

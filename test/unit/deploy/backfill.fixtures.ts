@@ -1,6 +1,7 @@
 /** What the properties of backfill.test.ts read: its spaces, models and helpers. */
 
 import { ChunkView } from "@bjornpagen/grizzle-text/chunks"
+import { testKey } from "#test/support/kernel/key.ts"
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import {
 	aimed,
@@ -2373,8 +2374,8 @@ export const judgeBackfill = (b: Backfill): void => {
 		case "place over a level":
 			unorderedEqual(
 				placedLevelUpdates(),
-				["placed.attempt", "placed.session", "placed.value"],
-				"each of the level's tables the backfill draws on is written by one UPDATE in the level's schema"
+				Arr.map(["attempt", "session", "value"], (table) => `${testKey}_placed.${table}`),
+				"each of the level's tables the backfill draws on is written by one UPDATE in the level's schema, `<key>_<level>`"
 			)
 			return
 		case "kind changed": {

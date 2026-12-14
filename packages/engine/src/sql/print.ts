@@ -3677,8 +3677,9 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			listed(out.nested(), statement.columns.map(storedColumnText))
 			return out.line(")")
 		case "createView":
+		case "replaceView":
 			out.line(
-				`CREATE VIEW ${printObjectName(statement.name)} (${printIdentList(statement.columns)})${statement.barrier ? " WITH (security_barrier)" : ""} AS`
+				`CREATE ${statement.kind === "replaceView" ? "OR REPLACE " : ""}VIEW ${printObjectName(statement.name)} (${printIdentList(statement.columns)})${statement.barrier ? " WITH (security_barrier)" : ""} AS`
 			)
 			return selectBlock(out, statement.query)
 		case "createPolicy": {
@@ -3923,6 +3924,7 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "createStoredTable":
 		case "storedTableShape":
 		case "createView":
+		case "replaceView":
 		case "createPolicy":
 		case "dropPolicy":
 		case "drop":

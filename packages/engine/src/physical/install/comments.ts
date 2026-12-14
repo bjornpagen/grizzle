@@ -120,6 +120,7 @@ const created = (s: SqlStatement): ReadonlyArray<Created> => {
 					identifier: c.name
 				}))
 			]
+		case "replaceView":
 		case "createView":
 			return [
 				{ on: { kind: "VIEW", name: s.name }, identifier: s.name.name },

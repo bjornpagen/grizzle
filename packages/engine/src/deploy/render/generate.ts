@@ -414,6 +414,8 @@ const moved = (pairs: ReadonlyArray<readonly [string, string]>): ReadonlyMap<str
  * - a theory role by its declared name, which its role leads with its installation's lead: `<key>__` in the target
  *   (core/identity.ts roleOf), and in a record of a grizzle before keys the installed level's schema, its last, and
  *   `__`, the lead that grizzle gave it.
+ * - every other role the record names under its installed lead, a login or a theory role the target retires, by the
+ *   key's lead before the same stem, so its declared drop after the crossing names it as the key does.
  * A name the record holds that no pair reaches stays, for the diff after the crossing, whose drops are declared or
  * refused (diff/renamed.ts refuseRecreation); every rename onto a name the record keeps for another object is refused
  * (freedRenames).
@@ -524,7 +526,16 @@ const installedRenames = (
 				: []
 		}
 	)
-	const rolePairs = [...loginPairs, ...theoryPairs, ...hashedPairs]
+	const kept = new Set([...loginPairs, ...theoryPairs, ...hashedPairs, ...declaredLoginPairs].map(([from]) => from))
+	/** Every other role the record names under its lead, a login or a theory role the target retires among them,
+	 * moves to the name the key gives the same stem, so no folder after the crossing names a role by a former
+	 * spelling: its declared drop reads it as the key's. */
+	const retiredPairs = [...roles].flatMap((from): ReadonlyArray<readonly [string, string]> =>
+		recordLead !== keyLead && !kept.has(from) && from.startsWith(recordLead)
+			? [[from, `${keyLead}${from.slice(recordLead.length)}`]]
+			: []
+	)
+	const rolePairs = [...loginPairs, ...theoryPairs, ...hashedPairs, ...retiredPairs]
 	const paired = new Set([...rolePairs, ...declaredLoginPairs].map(([from]) => from))
 	return {
 		renames: {
@@ -610,7 +621,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 			roleCrossing.renames.schemas.size + roleCrossing.renames.wholeViews.size + roleCrossing.renames.roles.size >
 				0 ||
 			(({ carried, restated }) => carried.length + restated.length > 0)(
-				relocated(original, state, installation.names.schema, roleCrossing.renames.roles)
+				relocated(original, state, installation.names.schema, roleCrossing.renames)
 			)
 		const inPlace: RoleCrossing = crosses
 			? {
@@ -621,7 +632,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 					}
 				}
 			: noRenames
-		const relocation = relocated(original, state, installation.names.schema, inPlace.renames.roles)
+		const relocation = relocated(original, state, installation.names.schema, inPlace.renames)
 		const renamed = renamedInPlace(relocation.previous, inPlace.renames)
 		const crossing = crossingOf(
 			original,
@@ -631,7 +642,16 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		)
 		/** What the diff starts from: the record the crossing leaves, where the draft relocates, else the original. */
 		const previous = crossing.kind === "crossing" ? crossing.target : original
-		const rosters = rosterFates(previous, input.declared, [
+		/** What the diff after the crossing is declared: every declaration but the level and login renames a crossing
+		 * carries, since the record it leaves holds each under its new name already, so no rename runs twice. */
+		const declared: Declarations =
+			crossing.kind === "crossing"
+				? {
+						...input.declared,
+						renames: input.declared.renames.filter((r) => r.kind !== "level" && r.kind !== "login")
+					}
+				: input.declared
+		const rosters = rosterFates(previous, declared, [
 			...installation.names.codes.rosters.keys()
 		])
 		const discontinued = discontinuedRoster(rosters, installation.names.codes)
@@ -654,7 +674,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 			handleRenames(
 				previous,
 				rosters,
-				input.declared,
+				declared,
 				[...installation.names.codes.rosters.values()].map((codec) => ({
 					closed: codec.roster,
 					handles: codec.names
@@ -666,7 +686,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 			previous,
 			state,
 			installation,
-			input.declared,
+			declared,
 			renames,
 			rosters,
 			temporaries,
@@ -683,7 +703,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 				asides,
 				temporaries,
 				rosters,
-				written: declaredWrites(state, installation, input.declared)
+				written: declaredWrites(state, installation, declared)
 			})
 		)
 		/** Each draft of the diff's plan bound once (render/advise.ts boundSteps), which both the index rule and the
@@ -707,7 +727,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 					plan.steps.flatMap((step) => draftedStatements(step.draft)),
 					original,
 					previous,
-					input.declared
+					declared
 				)
 			)
 		}
