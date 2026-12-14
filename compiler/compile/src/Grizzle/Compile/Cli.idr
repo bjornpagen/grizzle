@@ -89,7 +89,7 @@ data RequestRead : Type where
 ||| from the decoded input, never stored beside it.
 export
 installationRoot : Installation -> String
-installationRoot i = i.input.description.root.text
+installationRoot i = (rootLayer i.input.description).name.text
 
 ||| The path of an installation's `input`, the prefix of every path into its CompileInput.
 export

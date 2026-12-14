@@ -726,7 +726,7 @@ putChecks (MkPlannedReads _ _ ws) = case ws of
 
 -- A description with every base relation's attributes in reverse order.
 reversedAttributes : SemanticDesc -> SemanticDesc
-reversedAttributes d = { schemas := neMap schema d.schemas } d
+reversedAttributes d = either (const d) id (stackLayers (neMap schema (layerList d)))
   where
     rev : Grizzle.Base.Prelude.NonEmpty a -> Grizzle.Base.Prelude.NonEmpty a
     rev (MkNonEmpty x xs) = case reverse (x :: xs) of

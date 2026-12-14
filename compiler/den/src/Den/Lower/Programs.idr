@@ -546,7 +546,7 @@ layerFlows i s = zip (map (sectionPath i SecFlows) (rangeFrom 0 (length s.flows)
 
 ||| Each layer of the description with its index.
 indexedLayers : SemanticDesc -> NonEmpty (Nat, SchemaDesc)
-indexedLayers d = let MkNonEmpty s ss = d.schemas in MkNonEmpty (0, s) (zip (rangeFrom 1 (length ss)) ss)
+indexedLayers d = let MkNonEmpty s ss = layerList d in MkNonEmpty (0, s) (zip (rangeFrom 1 (length ss)) ss)
 
 ||| Every flow of the description, layer by layer.
 flowPaths : SemanticDesc -> List (JsonPath, FlowDesc)
@@ -656,7 +656,10 @@ expandFlows d = case flowPaths d of
     let MkNonEmpty l ls = indexedLayers d in
     layer l cs.flows `andThen` \((s0, o0), remaining) =>
     layers ls remaining `andThen` \(rest, origin) =>
-    Done (MkExpanded ({ schemas := MkNonEmpty s0 rest } d) (MkOrigin (o0 ++ origin)) [])
+    -- each layer keeps its name and bases, so the expanded layers stack as the description's did
+    case stackLayers (MkNonEmpty s0 rest) of
+      Right expanded => Done (MkExpanded expanded (MkOrigin (o0 ++ origin)) [])
+      Left _ => Internal (MkIce InDenLower (Missed (LookupMember MLayer WholeInstallation)))
   where
     -- Each layer expanded by its own flows, which `checked` holds in layer order.
     layer : (Nat, SchemaDesc) -> List CheckedFlow -> Outcome ((SchemaDesc, List (JsonPath, JsonPath)), List CheckedFlow)

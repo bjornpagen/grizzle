@@ -1395,9 +1395,9 @@ typeNameCollisions layer = go []
 
 nameRefusals : (0 ax : Holds AxNameDataLen) -> SemanticDesc -> List (Nat, SchemaDesc) -> List Refusal
 nameRefusals ax d layers =
-  let root = asUser d.root.text in
+  let root = asUser (rootLayer d).name.text in
   (case root of
-     Found r => derivedAt ax [AtKey "root"] d.root.text [InternalsSchema r, MaintainerRole r, PolicyReaderRole r, InternalsRole r,
+     Found r => derivedAt ax [AtKey "root"] (rootLayer d).name.text [InternalsSchema r, MaintainerRole r, PolicyReaderRole r, InternalsRole r,
                                                       ReaderOwnerRole r, ReaderSchema r, PublisherRole r, ImportRole r,
                                                       PublishedSchema r, ImportsSchema r]
      Missing => [])
@@ -3072,7 +3072,7 @@ export
 checkSchema : (0 pg : Pg19Assumed) -> CompileInput -> Outcome (s : CheckedSchema ** Admission s)
 checkSchema pg input =
   let d = input.description
-      layers = neIndexed d.schemas
+      layers = neIndexed (layerList d)
       idx = foldl declareLayer (MkIndexing emptyMap emptyMap []) layers
       ds = idx.declared
       lLayers = map (\(i, s) => MkLayered (MkSchemaName s.name.text) (layerPath i) s) layers
@@ -3123,9 +3123,9 @@ checkSchema pg input =
       claims = map (claimsEntryOf sc) lClaims
       groups = map (lockGroupOf sc) lGroups
       constraints = checkConstraints (keyLimits pg) layers refs lCons
-      rootName = asUser d.root.text
+      rootName = asUser (rootLayer d).name.text
       first = reverse idx.refusals ++ nameRefusals (axiomHolds pg AxNameDataLen) d layers
-              ++ (case rootName of { Found _ => []; Missing => userNameAt [AtKey "root"] d.root.text })
+              ++ (case rootName of { Found _ => []; Missing => userNameAt [AtKey "root"] (rootLayer d).name.text })
   in andThen (andThen (outcomes refinementEntries) (vectOfLength counts.nRefinements)) (\rv =>
      let h = MkHeader counts (namesOf nm) rv
          cx = MkCtx sc lGroups (checkResolver sc lSums lFns lRels) lCons

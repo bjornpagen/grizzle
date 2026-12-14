@@ -12,8 +12,10 @@ import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
+import Grizzle.Ice
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Encode
+import Grizzle.Json
 import Grizzle.Encoding.Nfc
 import Grizzle.Edsl.Type
 import Grizzle.Edsl.Macro
@@ -121,12 +123,12 @@ typeReach placed = foldl add [] (concatMap (\(MkPlaced l d) => map (\t => (t, l)
     add ((u, ls) :: rest) (t, l) =
       if typeKey u == typeKey t then (u, if elem l ls then ls else ls ++ [l]) :: rest else (u, ls) :: add rest (t, l)
 
--- A type's description node, as a one-layer description's canonical text: what two declarations of one name compare.
+-- A type's description node, as a one-layer schema's canonical text: what two declarations of one name compare.
 typeText : TypeNode -> String
 typeText node =
   let n = MkName "t" Refl
       s = MkSchema n [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] in
-  encodeDesc (MkSemanticDesc n (MkNonEmpty (withNode node s) []))
+  printJson (schemaJson (withNode node s))
   where
     withNode : TypeNode -> SchemaDesc -> SchemaDesc
     withNode (NodeRefinement r) s = { refinements := [r] } s
@@ -259,9 +261,13 @@ describe (MkInstallation top readers) =
                    <**> mapOutcome (const ()) (gatherAll (relationsReached ws listed) placed)
                    <**> sameTypes (concatMap (\(MkPlaced _ d) => reachedTypes (usedTypes (declUses d))) placed) in
     andThen (lift3 (\ns, ts, _ => (ns, ts)) nodes types checks) (\(ns, ts) =>
-      lift3 (\rootName, s, more => MkSemanticDesc rootName (MkNonEmpty s more))
+      andThen (lift3 (\_, s, more => MkNonEmpty s more)
         (nameOf (layerPath (schemaText (layerSchema top))) "a schema layer" (schemaText (layerSchema top)))
-        (schemaOf self ns ts) (gatherAll (\w => schemaOf w ns ts) (filter (\w => walkedName w /= walkedName self) ws))))
+        (schemaOf self ns ts) (gatherAll (\w => schemaOf w ns ts) (filter (\w => walkedName w /= walkedName self) ws)))
+      -- the walk reaches each layer once, through bases that are layer values (no cycle, none missing), so they stack
+      (\layers => case stackLayers layers of
+         Right d => Done d
+         Left _ => Internal (MkIce InEdsl (Missed (LookupMember MLayer WholeInstallation))))))
 
 -- The JSON strings of a canonical text, as written: escapes are ASCII, so a string is NFC exactly when its written
 -- form is.

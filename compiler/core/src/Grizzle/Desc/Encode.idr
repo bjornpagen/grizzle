@@ -32,8 +32,9 @@ nat : Nat -> Json
 nat n = JInt (natToInteger n)
 
 ||| A layer of the description, written from its spec.
-schema : SchemaDesc -> Json
-schema = encodeOut encodeKnot (SObj schemaObj)
+export
+schemaJson : SchemaDesc -> Json
+schemaJson = encodeOut encodeKnot (SObj schemaObj)
 
 ||| A relation's canonical value, as the description writes it, from its spec (a publication's digest takes its
 ||| source's).
@@ -45,72 +46,10 @@ relationJson = encodeOut encodeKnot (SObj relationObj)
 -- 2.1 The description and its schema layers
 ------------------------------------------------------------------------------------------------------------------------
 
-||| A layer with its position as built, so two layers of one name stay two (the reader refuses the second).
-Layer : Type
-Layer = (Nat, SchemaDesc)
-
-||| Whether a layer may come next: each of its bases is written, or names no layer of the description (the reader
-||| refuses such a base; the writer still writes every layer).
-ready : List String -> List String -> Layer -> Bool
-ready all' written (_, s) = all (\b => orB (elem b.text written) (not (elem b.text all'))) s.bases
-
-||| The least ready layer by (name, position as built), in one pass.
-leastReady : List String -> List String -> List Layer -> Lookup Layer
-leastReady all' written ls = least Missing ls
-  where
-    before : Layer -> Layer -> Bool
-    before (i, a) (j, b) = case compare a.name.text b.name.text of
-      LT => True
-      EQ => i < j
-      GT => False
-    least : Lookup Layer -> List Layer -> Lookup Layer
-    least best [] = best
-    least best (l :: rest) =
-      if ready all' written l
-        then least (case best of { Found b => if before l b then Found l else Found b; Missing => Found l }) rest
-        else least best rest
-
-removeAt : Nat -> List Layer -> List Layer
-removeAt _ [] = []
-removeAt i (l :: ls) = if fst l == i then ls else l :: removeAt i ls
-
-||| Kahn's order, the least name first among the layers that may come next; layers on a cycle follow in name order
-||| (the reader refuses them). Fuel: one layer is written per round, so the layers' count suffices.
-order : Nat -> List String -> List String -> List Layer -> List SchemaDesc
-order Z _ _ ls = map snd ls
-order (S k) all' written ls =
-  case leastReady all' written ls of
-    Found (i, s) => s :: order k all' (s.name.text :: written) (removeAt i ls)
-    Missing => map snd (sortBy (\a, b => compare (snd a).name.text (snd b).name.text) ls)
-
-||| The layers in their one admissible order: each after all its bases, the least name first among
-||| the layers that may come next. O(n^2 (1 + b)) for n layers of at most b bases: a description has a few layers.
-export
-canonicalSchemas : NonEmpty SchemaDesc -> NonEmpty SchemaDesc
-canonicalSchemas ss@(MkNonEmpty s rest) =
-  let all' = map (\x => x.name.text) (s :: rest)
-      layers = zip [0 .. length rest] (s :: rest)
-  in case order (S (length rest)) all' [] layers of
-       (x :: xs) => MkNonEmpty x xs
-       [] => ss
-
-||| Whether a description's layers are in their one order: the order canonicalSchemas gives, compared by name (the
-||| reader holds the names distinct).
-public export
-inLayerOrder : NonEmpty SchemaDesc -> Bool
-inLayerOrder ss = map (\s => s.name.text) (neToList (canonicalSchemas ss)) == map (\s => s.name.text) (neToList ss)
-
-||| A description with its layers in their one order: as it is when already so.
-public export
-canonicalLayers : SemanticDesc -> SemanticDesc
-canonicalLayers d = case inLayerOrder d.schemas of
-  True => d
-  False => MkSemanticDesc d.root (canonicalSchemas d.schemas)
-
-||| The description's canonical value: written from its spec, its layers in their one order.
+||| The description's canonical value: written from its spec, its layers in their one order (the stack's).
 export
 encodeDescJson : SemanticDesc -> Json
-encodeDescJson d = encodeOut encodeKnot (SObj descriptionObj) (canonicalLayers d)
+encodeDescJson d = encodeOut encodeKnot (SObj descriptionObj) (toRaw d)
 
 ||| The description's canonical text, the one text the digest is taken over.
 export
@@ -307,11 +246,11 @@ nodeIndex d path = case nodeIndexes d [path] of
 ------------------------------------------------------------------------------------------------------------------------
 -- What the writer writes, as equations (its definitions stay unexported, so a proof never unfolds the specs)
 ------------------------------------------------------------------------------------------------------------------------
-
 ||| A description already in its layer order is written from its spec as it is.
+||| A description is written from its spec as it is written (toRaw).
 export
-0 descKept : (d : SemanticDesc) -> inLayerOrder d.schemas = True -> encodeDescJson d = encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.descriptionObj) d
-descKept d prf = rewrite prf in Refl
+0 descAs : (d : SemanticDesc) -> encodeDescJson d = encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.descriptionObj) (toRaw d)
+descAs d = Refl
 
 ||| The emit map is written from its spec.
 export

@@ -50,11 +50,11 @@ derived : NonEmpty Name -> RelationExprDesc -> RelationDesc
 derived = derivedNamed view
 
 describeWith : List RelationDesc -> List ConstraintDesc -> SemanticDesc
-describeWith rs cs = MkSemanticDesc layer (MkNonEmpty (MkSchema layer [] [] [] [] (baseRel :: rs) cs [] [] [] [] [] [] [] [] [] [] [] [] []) [])
+describeWith rs cs = oneLayer (MkSchema layer [] [] [] [] (baseRel :: rs) cs [] [] [] [] [] [] [] [] [] [] [] [] [])
 
 -- A schema of the base relation and a sum type (no relation reads it).
 describeSum : SumTypeDesc -> SemanticDesc
-describeSum s = MkSemanticDesc layer (MkNonEmpty (MkSchema layer [] [] [] [s] [baseRel] [] [] [] [] [] [] [] [] [] [] [] [] [] []) [])
+describeSum s = oneLayer (MkSchema layer [] [] [] [s] [baseRel] [] [] [] [] [] [] [] [] [] [] [] [] [] [])
 
 -- Shape: Square(side bool) | Dot: a sum of an arm with a field and a fieldless one.
 shape : List SumArmDesc -> SumTypeDesc

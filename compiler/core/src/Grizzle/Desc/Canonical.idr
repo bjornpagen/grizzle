@@ -4,6 +4,7 @@
 ||| backend's primitives (PrimLaws), never postulated: they are a parameter.
 module Grizzle.Desc.Canonical
 
+import Data.List
 import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -695,12 +696,63 @@ spanTableWritten l nodes h (JString _) t prf = absurd prf
 spanTableWritten l nodes h (JInt _) t prf = absurd prf
 spanTableWritten l nodes h (JBool _) t prf = absurd prf
 
-||| Layers the reader found in their one order are in it.
-0 inOrder : (d : SemanticDesc) -> layerOrder d = Holds () -> inLayerOrder d.schemas = True
-inOrder d prf with (inLayerOrder d.schemas)
-  inOrder d prf | True = Refl
-  inOrder d prf | False = absurd prf
+------------------------------------------------------------------------------------------------------------------------
+-- The layers
+------------------------------------------------------------------------------------------------------------------------
 
+||| A stack's layers, bottom first.
+stackItems : Stack m -> List SchemaDesc
+stackItems Lin = []
+stackItems (st :< l) = stackItems st ++ [l.schema]
+
+0 aboveItems : (st : Stack m) -> (x : SchemaDesc) -> (acc : List SchemaDesc) -> neToList (layersAbove st x acc) = stackItems st ++ (x :: acc)
+aboveItems Lin x acc = Refl
+aboveItems (st :< l) x acc = rewrite aboveItems st l.schema (x :: acc) in appendAssociative (stackItems st) [l.schema] (x :: acc)
+
+0 ontoItems : (st : Stack (S m)) -> (i : Nat) -> (ss : List SchemaDesc) -> (n : Nat) -> (st' : Stack (S n))
+           -> stackOnto st i ss = Right (n ** st') -> stackItems st' = stackItems st ++ ss
+ontoItems st i [] _ _ Refl = sym (appendNilRightNeutral (stackItems st))
+ontoItems st i (s :: rest) n st' prf with (nameIndex st s.name.text)
+  ontoItems st i (s :: rest) n st' prf | Found _ = absurd prf
+  ontoItems st i (s :: rest) n st' prf | Missing with (resolveBases st i 0 s.bases)
+    ontoItems st i (s :: rest) n st' prf | Missing | Left _ = absurd prf
+    ontoItems st i (s :: rest) n st' prf | Missing | Right bs =
+      rewrite ontoItems (st :< MkStackedLayer s bs) (S i) rest n st' prf in sym (appendAssociative (stackItems st) [s] rest)
+
+0 inOrderItems : (ss : Base.Prelude.NonEmpty SchemaDesc) -> (n : Nat) -> (st : Stack (S n)) -> stackInOrder ss = Right (n ** st) -> stackItems st = neToList ss
+inOrderItems (MkNonEmpty s ss) n st prf with (resolveBases Lin 0 0 s.bases)
+  inOrderItems (MkNonEmpty s ss) n st prf | Left _ = absurd prf
+  inOrderItems (MkNonEmpty s ss) n st prf | Right bs = ontoItems (Lin :< MkStackedLayer s bs) 1 ss n st prf
+
+0 neListEq : (a, b : Base.Prelude.NonEmpty x) -> neToList a = neToList b -> a = b
+neListEq (MkNonEmpty y ys) (MkNonEmpty y ys) Refl = Refl
+
+0 boolUip : (p, q : b = True) -> p = q
+boolUip Refl Refl = Refl
+
+0 nameExt : (a, b : Name) -> a.text = b.text -> a = b
+nameExt (MkName t p) (MkName t q) Refl = rewrite boolUip p q in Refl
+
+||| A sealed stack is written as its top's name and its layers.
+0 sealedRaw : (st : Stack (S n)) -> (r : Lookup LayerFault) -> (p : firstLayerFault st = r) -> (d : SemanticDesc)
+           -> sealOf st r p = Holds d -> ((toRaw d).root = topName st, neToList (toRaw d).schemas = stackItems st)
+sealedRaw (st :< top) Missing p _ Refl = (Refl, aboveItems st top.schema [])
+sealedRaw st (Found f) p d prf = absurd prf
+
+0 rawEta : (r : RawDesc) -> r = MkRawDesc r.root r.schemas
+rawEta (MkRawDesc _ _) = Refl
+
+||| A description the reader stacked is written as it was read.
+0 stackedRaw : PrimLaws -> (raw : RawDesc) -> (d : SemanticDesc) -> stackDesc raw = Holds d -> toRaw d = raw
+stackedRaw l (MkRawDesc root ss) d prf with (stackInOrder ss) proof e
+  stackedRaw l (MkRawDesc root ss) d prf | Left _ = absurd prf
+  stackedRaw l (MkRawDesc root ss) d prf | Right (n ** st) with ((topName st).text == root.text) proof et
+    stackedRaw l (MkRawDesc root ss) d prf | Right (n ** st) | False = absurd prf
+    stackedRaw l (MkRawDesc root ss) d prf | Right (n ** st) | True =
+      let (rootIs, itemsAre) = sealedRaw st (firstLayerFault st) Refl d prf
+          sameRoot = trans rootIs (nameExt (topName st) root (l.textEq _ _ et))
+          sameLayers = neListEq (toRaw d).schemas ss (trans itemsAre (inOrderItems ss n st e)) in
+      rewrite sym sameRoot in rewrite sym sameLayers in rawEta (toRaw d)
 ||| The compile input's members, as read, written back (its format and version members as they were).
 public export
 record MembersWritten (ms : List (String, Json)) (i : CompileInput) where
@@ -710,18 +762,18 @@ record MembersWritten (ms : List (String, Json)) (i : CompileInput) where
   members : ms = [ ("description", encodeDescJson i.description), ("emit", emitMap i.emit), ("format", formatJson)
                  , ("spans", Encode.spanTable i.spans), ("version", versionJson) ]
 
-0 inputWritten : PrimLaws -> (ms : List (String, Json)) -> (i : CompileInput) -> input ms = Holds i
-              -> layerOrder i.description = Holds () -> MembersWritten ms i
-inputWritten l [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] i prf ord
+0 inputWritten : PrimLaws -> (ms : List (String, Json)) -> (i : CompileInput) -> input ms = Holds i -> MembersWritten ms i
+inputWritten l [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] i prf
   with (andB (k1 == "description") (andB (k2 == "emit") (andB (k3 == "format") (andB (k4 == "spans") (k5 == "version"))))) proof keys
-  inputWritten l [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] i prf ord | True =
-    let MkBoundHolds d dHold rest = bindHolds (fromReading (decode KnotArms Grizzle.Desc.Spec.knotShape (SObj Grizzle.Desc.Spec.descriptionObj) [AtKey descriptionMember] dj)) _ prf
+  inputWritten l [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] i prf | True =
+    let MkBoundHolds raw rawHold rest = bindHolds (fromReading (decode KnotArms Grizzle.Desc.Spec.knotShape (SObj Grizzle.Desc.Spec.descriptionObj) [AtKey descriptionMember] dj)) _ prf
         MkBoundHolds e eHold rest' = bindHolds (fromReading (decode KnotArms Grizzle.Desc.Spec.knotShape (SObj Grizzle.Desc.Spec.emitMapObj) [AtKey "emit"] ej)) _ rest
-        MkBoundHolds t tHold built = bindHolds (spanTable (objectCount dj) [AtKey "spans"] sj) _ rest'
+        MkBoundHolds t tHold rest'' = bindHolds (spanTable (objectCount dj) [AtKey "spans"] sj) _ rest'
+        MkBoundHolds d dHold built = bindHolds (stackDesc raw) _ rest''
         iIs = holdsInjective built
-        dWritten = canonOut l (SObj Grizzle.Desc.Spec.descriptionObj) [AtKey descriptionMember] dj d (readingHolds _ dHold)
+        rawWritten = canonOut l (SObj Grizzle.Desc.Spec.descriptionObj) [AtKey descriptionMember] dj raw (readingHolds _ rawHold)
+        dWritten = trans (descAs d) (trans (cong (encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.descriptionObj)) (stackedRaw l raw d dHold)) rawWritten)
         eWritten = canonOut l (SObj Grizzle.Desc.Spec.emitMapObj) [AtKey "emit"] ej e (readingHolds _ eHold)
-        ord' = replace {p = \u => layerOrder u.description = Holds ()} (sym iIs) ord
         tWritten = spanTableWritten l (objectCount dj) [AtKey "spans"] sj t tHold
         k1Is = l.textEq k1 "description" (andBLeft keys)
         k2Is = l.textEq k2 "emit" (andBLeft (andBRight keys))
@@ -731,14 +783,14 @@ inputWritten l [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] i prf ord
     replace {p = MembersWritten [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)]} iIs
       (the (MembersWritten [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] (MkCompileInput d (objectCount dj) t e)) $ MkMembersWritten fj vj
         (rewrite k1Is in rewrite k2Is in rewrite k3Is in rewrite k4Is in rewrite k5Is in
-         rewrite trans (descKept d (inOrder d ord')) dWritten in rewrite trans (emitAs e) eWritten in rewrite tWritten in Refl))
-  inputWritten l [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] i prf ord | False = absurd prf
-inputWritten l [] i prf ord = absurd prf
-inputWritten l [(_, _)] i prf ord = absurd prf
-inputWritten l [(_, _), (_, _)] i prf ord = absurd prf
-inputWritten l [(_, _), (_, _), (_, _)] i prf ord = absurd prf
-inputWritten l [(_, _), (_, _), (_, _), (_, _)] i prf ord = absurd prf
-inputWritten l ((_, _) :: (_, _) :: (_, _) :: (_, _) :: (_, _) :: (_, _) :: _) i prf ord = absurd prf
+         rewrite dWritten in rewrite trans (emitAs e) eWritten in rewrite tWritten in Refl))
+  inputWritten l [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] i prf | False = absurd prf
+inputWritten l [] i prf = absurd prf
+inputWritten l [(_, _)] i prf = absurd prf
+inputWritten l [(_, _), (_, _)] i prf = absurd prf
+inputWritten l [(_, _), (_, _), (_, _)] i prf = absurd prf
+inputWritten l [(_, _), (_, _), (_, _), (_, _)] i prf = absurd prf
+inputWritten l ((_, _) :: (_, _) :: (_, _) :: (_, _) :: (_, _) :: (_, _) :: _) i prf = absurd prf
 
 foundInjective : Found x = Found y -> x = y
 foundInjective Refl = Refl
@@ -764,21 +816,17 @@ canonical l (JObject ms) i prf with (memberNamed "format" ms) proof ef
       canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) with (isSafeInteger n)
         canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True with (n /= formatVersion) proof nv
           canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | False with (input ms) proof ip
-            canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | False | Holds i0 with (layers i0.description)
-              canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | False | Holds i0 | Holds () with (layerOrder i0.description) proof lo
-                canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | False | Holds i0 | Holds () | Holds () =
-                  let w = inputWritten l ms i0 ip lo
-                      (fm, vm) = envelope ms i0 w
-                      fIs = trans (foundInjective (trans (sym fm) ef)) (cong JString (notEqual l f formatName nf))
-                      vIs = trans (foundInjective (trans (sym vm) ev)) (cong JInt (notEqualInteger l n formatVersion nv)) in
-                  rewrite sym (decodedInjective prf) in
-                  trans (inputAs i0)
-                        (trans (cong2 (\a, b => JObject [ ("description", encodeDescJson i0.description), ("emit", emitMap i0.emit), ("format", a)
-                                                         , ("spans", Encode.spanTable i0.spans), ("version", b) ])
-                                      (sym fIs) (sym vIs))
-                               (cong JObject (sym w.members)))
-                canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | False | Holds i0 | Holds () | Fails p e = void (refusedIsNot {p} {f = e} prf)
-              canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | False | Holds i0 | Fails p e = void (refusedIsNot {p} {f = e} prf)
+            canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | False | Holds i0 =
+              let w = inputWritten l ms i0 ip
+                  (fm, vm) = envelope ms i0 w
+                  fIs = trans (foundInjective (trans (sym fm) ef)) (cong JString (notEqual l f formatName nf))
+                  vIs = trans (foundInjective (trans (sym vm) ev)) (cong JInt (notEqualInteger l n formatVersion nv)) in
+              rewrite sym (decodedInjective prf) in
+              trans (inputAs i0)
+                    (trans (cong2 (\a, b => JObject [ ("description", encodeDescJson i0.description), ("emit", emitMap i0.emit), ("format", a)
+                                                     , ("spans", Encode.spanTable i0.spans), ("version", b) ])
+                                  (sym fIs) (sym vIs))
+                           (cong JObject (sym w.members)))
             canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | False | Fails p e = void (refusedIsNot {p} {f = e} prf)
           canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | True | True = void (refusedIsNot prf)
         canonical l (JObject ms) i prf | Found (JString f) | False | Found (JInt n) | False = void (refusedIsNot prf)

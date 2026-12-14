@@ -135,7 +135,7 @@ filesOf pg i0 = case expandFlows i0.description of
     declared : SemanticDesc -> List String
     declared d = concatMap (\s => map (\r => s.name.text ++ " relation " ++ r.name.text) s.relations
                                  ++ map (\p => s.name.text ++ " updateProgram " ++ p.name.text) s.updatePrograms
-                                 ++ map (\q => s.name.text ++ " query " ++ q.name.text) s.queries) (neToList d.schemas)
+                                 ++ map (\q => s.name.text ++ " query " ++ q.name.text) s.queries) (neToList (layerList d))
 
 ||| Read and decode a fixture.
 covering

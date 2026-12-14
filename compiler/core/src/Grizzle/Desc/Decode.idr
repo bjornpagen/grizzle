@@ -37,23 +37,17 @@ data DescFault : Type where
   WrongFormat : (found : String) -> DescFault
   ||| Another version than this reader's (GZ0002).
   WrongVersion : (found : Integer) -> DescFault
-  ||| A second layer of a name.
-  LayerRepeated : Name -> DescFault
-  ||| A base naming no earlier layer.
-  BaseNotEarlier : Name -> DescFault
+  ||| Layers that make no stack (Grizzle.Desc.Ast.LayerFault): a repeated name, a base naming no earlier layer, a layer
+  ||| the root does not reach, layers out of their one order.
+  InLayers : LayerFault -> DescFault
   ||| The root naming another layer than the last.
   RootNotLast : (last : Name) -> DescFault
-  ||| A layer the root does not reach.
-  LayerUnreached : Name -> DescFault
   ||| A span naming no node of the description, which has `nodes`.
   SpanNodeOutside : (nodes : Nat) -> DescFault
   ||| A span naming no file of `files`, which has `files`.
   SpanFileOutside : (files : Nat) -> DescFault
   ||| A span not after the span before it.
   SpansNotAscending : DescFault
-  ||| Layers in another order than their one order (each after its bases, the least name first among those that may
-  ||| come next).
-  LayersOutOfOrder : DescFault
 
 faultCode : DescFault -> ReadCode
 faultCode (WrongFormat _) = UnknownFormat
@@ -95,14 +89,15 @@ faultMessage : DescFault -> String
 faultMessage (InNode w) = wireMessage w
 faultMessage (WrongFormat f) = "is not " ++ formatName ++ ": " ++ f
 faultMessage (WrongVersion _) = "is not version " ++ show formatVersion
-faultMessage (LayerRepeated n) = "names a second layer " ++ n.text
-faultMessage (BaseNotEarlier n) = "names no earlier layer: " ++ n.text
+faultMessage (InLayers (LayerRepeated _ n)) = "names a second layer " ++ n.text
+faultMessage (InLayers (BaseNotEarlier _ _ n)) = "names no earlier layer: " ++ n.text
 faultMessage (RootNotLast n) = "is not the last layer, " ++ n.text
-faultMessage (LayerUnreached n) = "is a layer the root does not reach: " ++ n.text
+faultMessage (InLayers (LayerUnreached _ n)) = "is a layer the root does not reach: " ++ n.text
 faultMessage (SpanNodeOutside n) = "names no node of the description, which has " ++ show n
 faultMessage (SpanFileOutside n) = "names no file of files, which has " ++ show n
 faultMessage SpansNotAscending = "is not after the span before it"
-faultMessage LayersOutOfOrder = "is not in its one order: each layer after its bases, the least name first among those that may come next"
+faultMessage (InLayers LayersOutOfOrder) = "is not in its one order: each layer after its bases, the least name first among those that may come next"
+faultMessage (InLayers BasesMisnamed) = "names bases other than the layers their names name"
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The reading result
@@ -274,53 +269,43 @@ spanTable _ h _ = fails h (InNode NotObject)
 -- What the specs do not state
 ------------------------------------------------------------------------------------------------------------------------
 
-||| The layers' structure: names distinct, each base an earlier layer, the root the last layer and reaching every
-||| layer. Paths are relative to the compile input.
+||| A layer fault at its node: the layer, its name or its base (paths relative to the compile input).
 public export
-layers : SemanticDesc -> Checked ()
-layers d =
-  let ss = neToList d.schemas in
-  bindC (distinctLayers ss 0 []) (\() => bindC (lastIsRoot ss) (\() => reached ss))
+layerFails : LayerFault -> Checked a
+layerFails f = fails (pathOf f) (InLayers f)
   where
     at : Nat -> Here
     at i = [AtIndex i, AtKey "schemas", AtKey descriptionMember]
+    pathOf : LayerFault -> Here
+    pathOf (LayerRepeated i _) = AtKey "name" :: at i
+    pathOf (BaseNotEarlier i b _) = AtIndex b :: AtKey "bases" :: at i
+    pathOf (LayerUnreached i _) = at i
+    pathOf LayersOutOfOrder = [AtKey "schemas", AtKey descriptionMember]
+    pathOf BasesMisnamed = [AtKey "schemas", AtKey descriptionMember]
 
-    basesEarlier : Nat -> Nat -> List String -> List Name -> Checked ()
-    basesEarlier _ _ _ [] = Holds ()
-    basesEarlier i b before (n :: ns) =
-      if elem n.text before then basesEarlier i (S b) before ns
-      else fails (AtIndex b :: AtKey "bases" :: at i) (BaseNotEarlier n)
+||| The top layer's name.
+public export
+topName : Stack (S n) -> Name
+topName (_ :< top) = top.schema.name
 
-    distinctLayers : List SchemaDesc -> Nat -> List String -> Checked ()
-    distinctLayers [] _ _ = Holds ()
-    distinctLayers (s :: rest) i before =
-      if elem s.name.text before then fails (AtKey "name" :: at i) (LayerRepeated s.name)
-      else bindC (basesEarlier i 0 before s.bases) (\() => distinctLayers rest (S i) (s.name.text :: before))
+||| A stack sealed as a description, its first fault refused.
+public export
+sealOf : {n : Nat} -> (st : Stack (S n)) -> (r : Lookup LayerFault) -> firstLayerFault st = r -> Checked SemanticDesc
+sealOf st Missing p = Holds (MkSemanticDesc st p)
+sealOf st (Found f) _ = layerFails f
 
-    lastIsRoot : List SchemaDesc -> Checked ()
-    lastIsRoot ss = case reverse ss of
-      (s :: _) => if s.name.text == d.root.text then Holds ()
-                  else fails [AtKey "root", AtKey descriptionMember] (RootNotLast s.name)
-      [] => Holds ()
+public export
+sealedAt : {n : Nat} -> Stack (S n) -> Checked SemanticDesc
+sealedAt st = sealOf st (firstLayerFault st) Refl
 
-    basesOf : List SchemaDesc -> String -> List String
-    basesOf [] _ = []
-    basesOf (s :: rest) n = if s.name.text == n then map (.text) s.bases else basesOf rest n
-
-    ||| The layers the root reaches; fuel: each round adds a layer or ends, so the layers' count suffices.
-    reach : Nat -> List SchemaDesc -> List String -> List String -> List String
-    reach Z _ seen _ = seen
-    reach (S k) ss seen [] = seen
-    reach (S k) ss seen (n :: todo) =
-      if elem n seen then reach k ss seen todo else reach k ss (n :: seen) (basesOf ss n ++ todo)
-
-    unreached : List String -> Nat -> List SchemaDesc -> Checked ()
-    unreached _ _ [] = Holds ()
-    unreached seen i (s :: rest) =
-      if elem s.name.text seen then unreached seen (S i) rest else fails (at i) (LayerUnreached s.name)
-
-    reached : List SchemaDesc -> Checked ()
-    reached ss = let n = length ss in unreached (reach (S (n * n)) ss [] [d.root.text]) 0 ss
+||| The description as written, stacked: its layers in the order written, each base naming an earlier layer, the root
+||| the last layer and reaching every layer, the layers in their one order.
+public export
+stackDesc : RawDesc -> Checked SemanticDesc
+stackDesc (MkRawDesc root ss) = case stackInOrder ss of
+  Left f => layerFails f
+  Right (n ** st) => if (topName st).text == root.text then sealedAt st
+                     else fails [AtKey "root", AtKey descriptionMember] (RootNotLast (topName st))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The reader
@@ -332,9 +317,9 @@ public export
 input : List (String, Json) -> Checked CompileInput
 input [(k1, dj), (k2, ej), (k3, _), (k4, sj), (k5, _)] =
   if andB (k1 == "description") (andB (k2 == "emit") (andB (k3 == "format") (andB (k4 == "spans") (k5 == "version")))) then
-  bindC (fromReading (decode KnotArms knotShape (SObj descriptionObj) [AtKey descriptionMember] dj)) (\d =>
+  bindC (fromReading (decode KnotArms knotShape (SObj descriptionObj) [AtKey descriptionMember] dj)) (\raw =>
   bindC (fromReading (decode KnotArms knotShape (SObj emitMapObj) [AtKey "emit"] ej)) (\e =>
-  bindC (spanTable (objectCount dj) [AtKey "spans"] sj) (\t => Holds (MkCompileInput d (objectCount dj) t e))))
+  bindC (spanTable (objectCount dj) [AtKey "spans"] sj) (\t => bindC (stackDesc raw) (\d => Holds (MkCompileInput d (objectCount dj) t e)))))
   else Fails [] (InNode (MissingMember (missingOf ["description", "emit", "format", "spans", "version"] [k1, k2, k3, k4, k5])))
   where
     missingOf : List String -> List String -> String
@@ -348,20 +333,6 @@ input ms = Fails [] (InNode (MissingMember (missingOf ["description", "emit", "f
     missingOf (k :: _) [] = k
     missingOf [] _ = "version"
 
-||| The layers in their one order.
-public export
-layerOrder : SemanticDesc -> Checked ()
-layerOrder d = case inLayerOrder d.schemas of
-  True => Holds ()
-  False => fails [AtKey "schemas", AtKey descriptionMember] LayersOutOfOrder
-
-||| The compile input after its envelope: every member read from its spec, then the facts across nodes.
-public export
-checkInput : List (String, Json) -> Checked CompileInput
-checkInput ms =
-  bindC (input ms) (\i =>
-  bindC (layers i.description) (\() =>
-  bindC (layerOrder i.description) (\() => Holds i)))
 
 ||| Reads a compile input from its parsed value: `GZ0002` for another format or version, `GZ0001` for anything else
 ||| that is not the canonical value of a compile input of this version.
@@ -381,7 +352,7 @@ decodeDesc j@(JObject ms) = case (memberNamed "format" ms, memberNamed "version"
   (Found _, _) => refused [AtKey "format"] (InNode NotText)
   where
     readInput : DescRead
-    readInput = case checkInput ms of
+    readInput = case input ms of
       Fails p e => refused p e
       Holds i => Decoded i
 decodeDesc _ = refused [] (InNode NotObject)
@@ -401,6 +372,6 @@ export
 decodeDescription : Json -> Either (JsonPath, String) SemanticDesc
 decodeDescription j =
   case bindC (fromReading (decode KnotArms knotShape (SObj descriptionObj) [] j)) (\d =>
-       bindC (layers d) (\_ => bindC (layerOrder d) (\_ => Holds d))) of
+       stackDesc d) of
   Fails p e => Left (p, faultMessage e)
   Holds d => Right d

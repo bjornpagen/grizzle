@@ -40,9 +40,8 @@ description left right =
       cols = MkNonEmpty (field pk) (map field [code, tag, active, ready])
       table = MkRelation rel (DefinitionBase (MkNonEmpty pk []) (WriteInsertOnly ClockOwnRows) cols)
       key = \n, c, ts => MkConstraint n Hidden (RuleKey (MkSide rel (MkNonEmpty (TermAttribute c) []) (map ExprField ts)))
-      keys = [key (MkName "CodeKey" Refl) code left, key (MkName "TagKey" Refl) tag right]
-      schema = MkSchema layer [] [] [] [] [table] keys [] [] [] [] [] [] [] [] [] [] [] [] [] in
-  MkSemanticDesc layer (MkNonEmpty schema [])
+      keys = [key (MkName "CodeKey" Refl) code left, key (MkName "TagKey" Refl) tag right] in
+  oneLayer (MkSchema layer [] [] [] [] [table] keys [] [] [] [] [] [] [] [] [] [] [] [] [])
 
 -- Ask the closure whether a projection onto this column needs duplicate elimination.
 agrees : Heading -> Facts q at -> UserName -> Bool -> Bool

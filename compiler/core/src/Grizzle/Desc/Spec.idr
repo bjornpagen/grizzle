@@ -2462,11 +2462,24 @@ emitMapObj : Obj EmitMap
 emitMapObj = recordObj (member "exports" (setOf (obj (sumObj exportArms exportFrom exportInj exportCovers Refl))) none)
   (\[es] => MkEmitMap es) (\(MkEmitMap es) => [es]) (\[_] => Refl) (\(MkEmitMap _) => Refl) Refl
 
-||| The description: its root's name and its layers, in their one order (checked by the reader beside the spec).
+||| The description as written: its root's name and its layers, in order. The reader stacks it (Grizzle.Desc.Decode),
+||| the writer writes a description's own (toRaw).
 public export
-descriptionObj : Obj SemanticDesc
+record RawDesc where
+  constructor MkRawDesc
+  root : Name
+  schemas : NonEmpty SchemaDesc
+
+||| A description as written: its root's name, the last layer's, and its layers in their one order.
+public export
+toRaw : SemanticDesc -> RawDesc
+toRaw d = MkRawDesc (rootLayer d).name (layerList d)
+
+||| The description: its root's name and its layers, in their one order (stacked by the reader beside the spec).
+public export
+descriptionObj : Obj RawDesc
 descriptionObj = recordObj (member "root" nameS $ member "schemas" (seq1 (obj schemaObj)) none)
-  (\[r, ss] => MkSemanticDesc r ss) (\(MkSemanticDesc r ss) => [r, ss]) (\[_, _] => Refl) (\(MkSemanticDesc _ _) => Refl) Refl
+  (\[r, ss] => MkRawDesc r ss) (\(MkRawDesc r ss) => [r, ss]) (\[_, _] => Refl) (\(MkRawDesc _ _) => Refl) Refl
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The knots' writers agree with their specs

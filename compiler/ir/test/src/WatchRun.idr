@@ -95,7 +95,7 @@ changeText (MkChangeRelation r cs) = (declName r).name ++ "(" ++ joinBy ", " (ma
 
 -- The functions the description declares, by name, with their volatility.
 volatilityOf : CompileInput -> FunctionVolatility
-volatilityOf i f = findVol (concatMap (\sc => sc.functions) (neToList i.description.schemas))
+volatilityOf i f = findVol (concatMap (\sc => sc.functions) (neToList (layerList i.description)))
   where
     findVol : List FnDesc -> Lookup Volatility
     findVol [] = Missing

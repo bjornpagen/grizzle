@@ -114,6 +114,8 @@ data IceMember : Type where
   MClaim : IceMember
   MProgram : IceMember
   MInstallation : IceMember
+  ||| A layer of the description (a stack the layers' writer built from layers that do not stack).
+  MLayer : IceMember
 
 ||| What a lookup missed: a declaration of the checked schema, or a member of one.
 public export
@@ -426,6 +428,7 @@ memberText MPrincipal = "principal"
 memberText MClaim = "claim"
 memberText MProgram = "program"
 memberText MInstallation = "installation"
+memberText MLayer = "schema layer"
 
 lookupText : IceSought -> String
 lookupText (LookupDecl p) = "no " ++ subjectText (SubjectDecl p) ++ " in the checked schema"

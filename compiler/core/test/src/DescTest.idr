@@ -272,12 +272,12 @@ rSchema s =
       ValuesUnordered vs => MkEnumeration e.name (ValuesUnordered (revNE vs))
       v => e
 
-||| The compile input with every set of the description and the emit map reversed (and `schemas`, whose order the
-||| writer computes). The span table is typed in its one order, so it stands as it is.
-permuted : CompileInput -> CompileInput
-permuted i =
-  MkCompileInput (MkSemanticDesc i.description.root (revNE (mapNE rSchema i.description.schemas))) i.nodes i.spans
-                 (MkEmitMap (reverse i.emit.exports))
+||| The compile input with every set of the description and the emit map reversed, its layers given in reverse to
+||| stackLayers (which stacks them in their one order). The span table is typed in its one order, so it stands as it is.
+permuted : CompileInput -> Lookup CompileInput
+permuted i = case stackLayers (revNE (mapNE rSchema (layerList i.description))) of
+  Right d => Found (MkCompileInput d i.nodes i.spans (MkEmitMap (reverse i.emit.exports)))
+  Left _ => Missing
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The checks
@@ -348,9 +348,10 @@ roundTrip file text digest t =
       let t1 = check (file ++ ": writes back byte-identical") (encodeInput i == text) t
           t2 = check (file ++ ": its digest is the TypeScript writer's") (descDigestHex i.description == digest) t1
           p = permuted i
-          t3 = check (file ++ ": every set reversed writes the same text" ++ firstDiff (encodeInput p) text) (encodeInput p == text) t2
+          t3 = check (file ++ ": every set reversed writes the same text" ++ lookupElim "" (\q => firstDiff (encodeInput q) text) p)
+                     (lookupElim False (\q => encodeInput q == text) p) t2
           t4 = check (file ++ ": every set reversed has the same digest")
-                     (descDigestHex p.description == descDigestHex i.description) t3
+                     (lookupElim False (\q => descDigestHex q.description == descDigestHex i.description) p) t3
           bare = unspanned i.description (MkEmitMap [])
           t5 = check (file ++ ": the sidecars are never hashed")
                      (andB (descDigestHex bare.description == descDigestHex i.description)
@@ -682,11 +683,11 @@ sinkSpans n =
       _ => noSpans
     _ => noSpans
 
-sink : CompileInput
-sink =
-  let d = MkSemanticDesc (nm "Top") (ne (schema "Top" ["Base"]) [schema "Base" []])
-      n = objectCount (encodeDescJson d) in
-  MkCompileInput d n (sinkSpans n) (MkEmitMap (concatMap exports (paths ["src/a.ts"])))
+sink : Lookup CompileInput
+sink = case stackLayers (ne (schema "Top" ["Base"]) [schema "Base" []]) of
+  Right d => let n = objectCount (encodeDescJson d) in
+             Found (MkCompileInput d n (sinkSpans n) (MkEmitMap (concatMap exports (paths ["src/a.ts"]))))
+  Left _ => Missing
   where
     ex : String -> (k : DeclKind) -> (0 _ : isExportKind k = True) -> ProjectPath -> Export
     ex n k p m = MkExport k p (nm n) m (nm ("X" ++ n))
@@ -700,19 +701,21 @@ sink =
 ||| Every arm writes, reads back as itself, writes the same text with every set reversed, and is a text the
 ||| TypeScript reader reads as itself (main writes the sink's text where its caller asks, for that check).
 sinkRoundTrip : Tally -> Tally
-sinkRoundTrip t =
-  let text = encodeInput sink
-      t1 = check ("every arm reads back as itself: " ++ describe (decodeText text)) (readsAs text) t
-      t2 = check "every arm, every set reversed, writes the same text" (encodeInput (permuted sink) == text) t1
-      t3 = check "the sink's checked literals are all in it"
-                 (andB (length sink.emit.exports == 14) (andB (length sink.spans.files == 2) (length values == 7))) t2
-      noPool = replaceFirst "\"connections\":20" "\"connections\":0" text
-      noSla = replaceFirst "\"slaMillis\":5000" "\"slaMillis\":-1" text
-      wide = replaceFirst "\"connections\":20" "\"connections\":4294967296"
-           (replaceFirst "\"slaMillis\":5000" "\"slaMillis\":9007199254740991" text)
-      t4 = check "a zero connection pool is refused" (refusedWith NonCanonical (decodeText noPool)) t3
-      t5 = check "a negative deadline is refused" (refusedWith NonCanonical (decodeText noSla)) t4
-  in check "login settings round-trip above 32 bits" (wide /= text && readsAs wide) t5
+sinkRoundTrip t = case sink of
+  Missing => check "the sink's layers stack" False t
+  Found s =>
+    let text = encodeInput s
+        t1 = check ("every arm reads back as itself: " ++ describe (decodeText text)) (readsAs text) t
+        t2 = check "every arm, every set reversed, writes the same text" (lookupElim False (\p => encodeInput p == text) (permuted s)) t1
+        t3 = check "the sink's checked literals are all in it"
+                   (andB (length s.emit.exports == 14) (andB (length s.spans.files == 2) (length values == 7))) t2
+        noPool = replaceFirst "\"connections\":20" "\"connections\":0" text
+        noSla = replaceFirst "\"slaMillis\":5000" "\"slaMillis\":-1" text
+        wide = replaceFirst "\"connections\":20" "\"connections\":4294967296"
+             (replaceFirst "\"slaMillis\":5000" "\"slaMillis\":9007199254740991" text)
+        t4 = check "a zero connection pool is refused" (refusedWith NonCanonical (decodeText noPool)) t3
+        t5 = check "a negative deadline is refused" (refusedWith NonCanonical (decodeText noSla)) t4
+    in check "login settings round-trip above 32 bits" (wide /= text && readsAs wide) t5
   where
     readsAs : String -> Bool
     readsAs s = case decodeText s of
@@ -748,7 +751,7 @@ main = do
         ((_, text, _) :: _) => preorder text t1
         [] => check "the corpus holds the wire's example" False t1)
   case args of
-    (_ :: _ :: out :: _) => ignore (writeFile out (encodeInput sink))
+    (_ :: _ :: out :: _) => ignore (writeFile out (lookupElim "" encodeInput sink))
     _ => pure ()
   traverse_ (\f => putStrLn ("FAIL " ++ f)) (reverse t2.failed)
   putStrLn (show t2.passed ++ " passed, " ++ show (length t2.failed) ++ " failed, " ++ show (length corpus) ++ " corpus inputs")
