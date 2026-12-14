@@ -19,6 +19,7 @@ ddl/test/grizzle-ddl-tuple.ipkg built
 ir/test/grizzle-check-test.ipkg run
 ir/test/grizzle-ir-test.ipkg run
 ir/test/grizzle-logical-test.ipkg run
+ir/test/grizzle-stamp-test.ipkg run
 lower/test/grizzle-lower-test.ipkg proved
 oracle/test/grizzle-oracle-test.ipkg run
 plan/test/grizzle-plan-search-test.ipkg run
