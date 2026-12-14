@@ -146,7 +146,7 @@ tagItem =
   mapOutcome (\call =>
     MkProgramSpec (path DeclUpdateProgram "tagItem") ir "tagItem" input
       [("item", itemIdWire), ("tags", Array (text 1))]
-      OneRecord 64 (WriteCase [MkRefusalSpec "23505" "Tag_pkey" "Tag.key" ViolatingFromDetail])
+      OneRecord 64 (WriteCase [MkRefusalSpec "23505" "Tag__pkey" "Tag.key" ViolatingFromDetail])
       (singletonMap "author" call))
     (prepared [(qtiType "ItemId"), (TyArray tText)] [col "tagItem" (qtiType "tagItemRow")] (everyMember input))
 
@@ -178,7 +178,7 @@ byKind =
 
 ||| A load: one staging table streamed by COPY from its relation input, then the apply call (which binds nothing).
 loadInput : List InputMember
-loadInput = [RowsInput "items" "\"qti\".\"t_items\"" [("id", itemIdWire), ("rank", Scalar WNatural)]]
+loadInput = [RowsInput "items" "\"qti\".\"t__items\"" [("id", itemIdWire), ("rank", Scalar WNatural)]]
 
 loadItems : Outcome ProgramSpec
 loadItems =
@@ -205,19 +205,19 @@ web : LoginSpec
 web =
   MkLoginSpec "web" "web"
     (MkLoginData (JInt 1) (JString "f_1") (JString "c_1") (JInt 2) (JInt 1) (JInt 5000)
-       (JObject [("sqlstate", JString "GZ001"), ("constraint", JString "grizzle_fence"), ("diagnose", simple "s_diagnose")])
-       (JArray [JObject [("constraint", JString "ItemId_check"), ("domain", JString "ItemId")]])
-       (simple "s_prologue") (simple "s_handshake")
-       (JObject [("read", simple "s_read"), ("bump", simple "s_bump")])
-       (JObject [("statement", simple "s_lease"), ("ttlMillis", JInt 30000)]))
-    "42" (simple "s_record")
-    [MkVerifySpec "s_nested" "PREPARE v_nested AS SELECT 1" "EXPLAIN (FORMAT JSON) EXECUTE v_nested"
-       "EXPLAIN (FORMAT JSON, PLAN_ADVICE) EXECUTE v_nested" (JObject [("Node Type", JString "Index Scan")])]
+       (JObject [("sqlstate", JString "GZ001"), ("constraint", JString "grizzle__fence"), ("diagnose", simple "s__diagnose")])
+       (JArray [JObject [("constraint", JString "pattern__check"), ("domain", JString "ItemId")]])
+       (simple "s__prologue") (simple "s__handshake")
+       (JObject [("read", simple "s__read"), ("bump", simple "s__bump")])
+       (JObject [("statement", simple "s__lease"), ("ttlMillis", JInt 30000)]))
+    "42" (simple "s__record")
+    [MkVerifySpec "s__nested" "PREPARE v__nested AS SELECT 1" "EXPLAIN (FORMAT JSON) EXECUTE v__nested"
+       "EXPLAIN (FORMAT JSON, PLAN_ADVICE) EXECUTE v__nested" (JObject [("Node Type", JString "Index Scan")])]
     (insertMap "author"
-       (MkRoleSpec "r_author"
+       (MkRoleSpec "r__qti__author"
           (insertMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc)))
              (singletonMap "org" (MkClaim FromToken ("org" ::: ["id"]) (TextOf (MkTextFacts 64 CheckNfc))))))
-       (singletonMap "reader" (MkRoleSpec "r_reader" (singletonMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc)))))))
+       (singletonMap "reader" (MkRoleSpec "r__qti__reader" (singletonMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc)))))))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The files
