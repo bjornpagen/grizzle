@@ -112,13 +112,11 @@ requestProgram ns p rel r fs =
 reserved : List Name
 reserved = [aRoot, aKind, aKey]
 
-||| Each commanded root kind's request. A field named as the relation's own `root` or `kind`, and two root kinds whose
-||| request names meet (a request relation's `<Root>Request` and another's `Request<Root>`, compared as PostgreSQL
-||| compares an unquoted identifier), are refused at the flow; every other den name is fresh against them by
-||| Names.requestWordFresh and the request word's place.
+||| Each commanded root kind's request. A field named as the relation's own `root`, `kind` or `key` is refused at the
+||| flow; two composed names that meet are refused by the flow's one census of names (Programs.distinctNames).
 export
 requestsOf : JsonPath -> FlowNames -> Flow -> Outcome (List Request)
-requestsOf at ns f = gatherAll one (filter commanded (neToList f.roots)) `andThen` distinct
+requestsOf at ns f = gatherAll one (filter commanded (neToList f.roots))
   where
     commanded : RootKind -> Bool
     commanded r = case r.entry of
@@ -135,15 +133,3 @@ requestsOf at ns f = gatherAll one (filter commanded (neToList f.roots)) `andThe
           let heading = MkNonEmpty aRoot (aKind :: map (.name) fs) in
           Done (MkRequest r (requestRelation ns rel r h) (requestProgram ns p rel r fs)
             [ MkPolicy f.writer rel (RuleInsert PolicyAll), MkPolicy f.writer rel (RuleRead heading PolicyAll) ])
-
-    names : List Request -> List Name
-    names rs = concatMap (\q => [q.relation.name, q.program.name]) rs
-
-    twice : List Name -> Lookup Name
-    twice [] = Missing
-    twice (n :: ns') = if any (\m => caseless m.text == caseless n.text) ns' then Found n else twice ns'
-
-    distinct : List Request -> Outcome (List Request)
-    distinct rs = case twice (names rs) of
-      Found n => Refused (MkNonEmpty (denRefusal at f.stem (DTwice "request name" n)) [])
-      Missing => Done rs

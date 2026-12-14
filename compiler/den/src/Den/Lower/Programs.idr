@@ -33,6 +33,7 @@ import Den.Lower.Names
 import Den.Lower.Schema
 import Den.Lower.Request
 import Den.Lower.Admit
+import Den.Lower.Payload
 
 %default total
 
@@ -349,14 +350,29 @@ layerOf : JsonPath -> Nat
 layerOf [AtKey _, AtIndex i, _, _] = i
 layerOf _ = 0
 
+||| Every relation and program name den minted for a flow is distinct, as PostgreSQL compares an unquoted identifier
+||| (relations and programs share a namespace): the fixed words are distinct by their census, and a name composed
+||| from an author's kind (a request's, a task input's) is checked here, refused as Twice at the flow.
+distinctNames : JsonPath -> Name -> List Name -> Outcome ()
+distinctNames at stem ns = case twice ns of
+    Found n => Refused (MkNonEmpty (denRefusal at stem (DTwice "den name" n)) [])
+    Missing => Done ()
+  where
+    twice : List Name -> Lookup Name
+    twice [] = Missing
+    twice (n :: rest) = if any (\m => caseless m.text == caseless n.text) rest then Found n else twice rest
+
 flowDecls : JsonPath -> CheckedFlow -> Outcome FlowDecls
 flowDecls at c = lowerAttempts at c `andThen` \m =>
   let ns = moduleNames m in
-  requestsOf at ns c.flow `andThen` \rs =>
-  admissionOf at ns c.flow rs `andThen` \(admit, grants) =>
-  Done (MkFlowDecls at (layerOf at) c.flow.writer (moduleEnumerations m)
-    (moduleRelations m ++ map (.relation) rs) (moduleConstraints m) (map (.program) rs ++ admit)
-    (concatMap (.policies) rs ++ grants))
+  both (requestsOf at ns c.flow) (taskInputsOf at ns c.flow) `andThen` \(rs, inputs) =>
+  admissionOf at ns c.flow inputs rs `andThen` \(admit, grants) =>
+  let relations = moduleRelations m ++ map (.relation) rs ++ map (.declared) inputs
+      programs = map (.program) rs ++ admit in
+  distinctNames at c.flow.stem (map (.name) relations ++ map (.name) programs) `andThen` \_ =>
+  Done (MkFlowDecls at (layerOf at) c.flow.writer (moduleEnumerations m) relations
+    (moduleConstraints m ++ map (.inclusion) inputs) programs (concatMap (.policies) rs ++ grants))
+
 
 ||| The `n` indices from `k`.
 rangeFrom : Nat -> Nat -> List Nat

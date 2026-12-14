@@ -277,3 +277,9 @@ mintRequest at stem root = mint at stem (requestWord ++ root.text)
 export
 mintRequestRelation : (at : JsonPath) -> (stem : Name) -> (root : Name) -> Outcome Name
 mintRequestRelation at stem root = mint at stem (root.text ++ requestWord)
+
+||| A task kind's input relation's name, `<stem><Task>Input`, and its inclusion's, `<stem><Task>InputOfTask`, each
+||| refused past 63 bytes at the flow's node.
+export
+mintTaskInput : (at : JsonPath) -> (stem : Name) -> (task : Name) -> Outcome (Name, Name)
+mintTaskInput at stem task = both (mint at stem (task.text ++ "Input")) (mint at stem (task.text ++ "InputOfTask"))

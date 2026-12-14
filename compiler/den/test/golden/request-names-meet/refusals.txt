@@ -1,1 +1,1 @@
-GZ0810 $.schemas[0].flows[0] the flow `Sweeps`: request name `SweepsRequestARequest` is declared twice
+GZ0810 $.schemas[0].flows[0] the flow `Sweeps`: den name `SweepsRequestARequest` is declared twice
