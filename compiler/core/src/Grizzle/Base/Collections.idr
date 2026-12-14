@@ -894,18 +894,22 @@ traverseMemo f xs = MkMemo (\s => go s xs [])
 -- Disjoint sets
 ------------------------------------------------------------------------------
 
-||| A partition of the elements 0 .. size - 1 into classes (union by rank, path compression). Every parent stored
-||| is an element below the size, and every chain ends at a root, so a chain is at most `size` long.
+||| A partition of elements into classes (union by rank, each union's two paths compressed): an element no union named
+||| is its own class, so every element is one, whatever its value. Every stored parent link was made by a union, and a
+||| chain follows distinct links, so it is at most `links` long.
 export
-data DisjointSet : Bits32 -> Type where
-  MkDisjointSet : (parents : TotalMap Bits32 Bits32) -> (ranks : TotalMap Bits32 Bits32) -> DisjointSet size
+record DisjointSet where
+  constructor MkDisjointSet
+  parents : TotalMap Bits32 Bits32
+  ranks   : TotalMap Bits32 Bits32
+  links   : Nat
 
 ||| Every element its own class.
 export
-disjointSet : (size : Bits32) -> DisjointSet size
-disjointSet _ = MkDisjointSet emptyMap emptyMap
+disjointSet : DisjointSet
+disjointSet = MkDisjointSet emptyMap emptyMap 0
 
--- fuel: a parent chain is at most `size` long
+-- fuel: a parent chain is at most `links` long
 findRoot : Nat -> Bits32 -> TotalMap Bits32 Bits32 -> Bits32
 findRoot Z x _ = x
 findRoot (S f) x ps = case lookupMap x ps of
@@ -918,57 +922,32 @@ compress (S f) root x ps = case lookupMap x ps of
   Missing => ps
   Found p => if p == root then ps else compress f root p (insertMap x root ps)
 
-||| The representative of an element's class, and the set with the element's chain compressed.
+||| The representative of an element's class (O(log n) by rank; the paths unions walk are compressed there).
 export
-classOf : {size : Bits32} -> Below32 size -> DisjointSet size -> (Below32 size, DisjointSet size)
-classOf (MkBelow32 x prf) (MkDisjointSet ps rs) =
-  let fuel = S (cast size)
-      root = findRoot fuel x ps
-   in case mkBelow32 root size of
-        FitsBelow32 r => (r, MkDisjointSet (compress fuel (value r) x ps) rs)
-        ExceedsBelow32 _ _ => (MkBelow32 x prf, MkDisjointSet ps rs)
+classRoot : Bits32 -> DisjointSet -> Bits32
+classRoot x ds = findRoot (S ds.links) x ds.parents
 
-||| Merge the classes of two elements; the representative of the merged class.
+||| Merge the classes of two elements, their paths compressed; the representative of the merged class.
 export
-unionClasses : {size : Bits32} -> Below32 size -> Below32 size -> DisjointSet size -> (Below32 size, DisjointSet size)
-unionClasses a b ds0 =
-  let (ra, ds1) = classOf a ds0
-      (rb, MkDisjointSet ps rs) = classOf b ds1
-      x = value ra
-      y = value rb
+unionClasses : Bits32 -> Bits32 -> DisjointSet -> (Bits32, DisjointSet)
+unionClasses a b (MkDisjointSet ps rs n) =
+  let fuel = S n
+      x = findRoot fuel a ps
+      y = findRoot fuel b ps
+      ps' = compress fuel y b (compress fuel x a ps)
    in if x == y
-        then (ra, MkDisjointSet ps rs)
+        then (x, MkDisjointSet ps' rs n)
         else
           let rankX = lookupElim 0 id (lookupMap x rs)
               rankY = lookupElim 0 id (lookupMap y rs)
-           in if rankX < rankY then (rb, MkDisjointSet (insertMap x y ps) rs)
-              else if rankY < rankX then (ra, MkDisjointSet (insertMap y x ps) rs)
-              else (ra, MkDisjointSet (insertMap y x ps) (insertMap x (rankX + 1) rs))
+           in if rankX < rankY then (y, MkDisjointSet (insertMap x y ps') rs (S n))
+              else if rankY < rankX then (x, MkDisjointSet (insertMap y x ps') rs (S n))
+              else (x, MkDisjointSet (insertMap y x ps') (insertMap x (rankX + 1) rs) (S n))
 
 ||| Whether two elements are in one class.
 export
-sameClass : {size : Bits32} -> Below32 size -> Below32 size -> DisjointSet size -> Bool
-sameClass (MkBelow32 a _) (MkBelow32 b _) (MkDisjointSet ps _) =
-  findRoot (S (cast size)) a ps == findRoot (S (cast size)) b ps
-
-||| The classes, each its members ascending (the least first), ordered by least member.
-export
-classes : {size : Bits32} -> DisjointSet size -> List (NonEmpty Bits32)
-classes (MkDisjointSet ps _) =
-  let fuel = S (cast size)
-      byRoot = elements (cast size) 0 emptyMap fuel
-      groups = map (\(_, ne) => neReverse ne) (mapToList byRoot)
-   in map snd (mapToList (mapFromList (map (\g => (neHead g, g)) groups)))
-  where
-    -- each element joins its root's class; members arrive ascending, so each class is kept reversed
-    elements : Nat -> Bits32 -> TotalMap Bits32 (NonEmpty Bits32) -> Nat -> TotalMap Bits32 (NonEmpty Bits32)
-    elements Z _ acc _ = acc
-    elements (S k) x acc fuel =
-      let root = findRoot fuel x ps
-       in elements k (x + 1) (insertWithMap (\_, old => neCons x old) root (singletonNE x) acc) fuel
-      where
-        singletonNE : Bits32 -> NonEmpty Bits32
-        singletonNE e = MkNonEmpty e []
+sameClass : Bits32 -> Bits32 -> DisjointSet -> Bool
+sameClass a b ds = classRoot a ds == classRoot b ds
 
 ------------------------------------------------------------------------------
 -- Directed graphs

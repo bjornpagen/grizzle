@@ -360,36 +360,15 @@ internAtoms atoms = go 0 atoms [] (MkInterner 0 emptyMap)
 -- ---------------------------------------------------------------------------------------------------------------
 -- The closure state
 
-||| The disjoint-set forest over the region's nodes 0 .. size - 1, with its size.
-record Forest where
-  constructor MkForest
-  forestSize : Bits32
-  sets : DisjointSet forestSize
-
-newForest : Bits32 -> Forest
-newForest n = MkForest n (disjointSet n)
-
--- A node id below the forest's size; every node the interner made is, so the other arm is never taken, and it changes
--- nothing (no merge, the node its own root), which is sound.
-forestRoot : Forest -> Bits32 -> Bits32
-forestRoot (MkForest n ds) x = case mkBelow32 x n of
-  FitsBelow32 b => value (fst (classOf b ds))
-  ExceedsBelow32 _ _ => x
-
-forestUnion : Bits32 -> Bits32 -> Forest -> (Bits32, Forest)
-forestUnion a b (MkForest n ds) = case (mkBelow32 a n, mkBelow32 b n) of
-  (FitsBelow32 a', FitsBelow32 b') => let (r, ds') = unionClasses a' b' ds in (value r, MkForest n ds')
-  _ => (a, MkForest n ds)
-
 record Cc where
   constructor MkCc
-  forest : Forest
+  forest : DisjointSet
   labelOfRoot : TotalMap Bits32 Bits32
   usersOf : TotalMap Bits32 (Nat, List User)
   table : TotalMap Sig User
 
 rootOf : Cc -> Bits32 -> Bits32
-rootOf cc n = forestRoot cc.forest n
+rootOf cc n = classRoot n cc.forest
 
 labelOf : Cc -> Bits32 -> Bits32
 labelOf cc n = let r = rootOf cc n in mapGetOr r r cc.labelOfRoot
@@ -427,7 +406,7 @@ merge ra rb cc =
   where
     keepLabel : Bits32 -> (Nat, List User) -> Bits32 -> (Nat, List User) -> (Cc, List (Bits32, Bits32))
     keepLabel keep (keptN, keptU) lose (lostN, lostU) =
-      let (newRoot, forest') = forestUnion ra rb cc.forest
+      let (newRoot, forest') = unionClasses ra rb cc.forest
           cc' = MkCc forest'
                      (insertMap newRoot keep (deleteMap ra (deleteMap rb cc.labelOfRoot)))
                      (insertMap keep (keptN + lostN, lostU ++ keptU) (deleteMap lose cc.usersOf))
@@ -471,11 +450,11 @@ record RegionFacts where
   atomInfos : List AtomInfo
   ||| Each term the region mentions, in order, with the node interning gave it.
   headNodes : List (Term, Bits32)
-  closed : Forest
+  closed : DisjointSet
   nodeCount : Bits32
   bounds : TotalMap Bits32 Fixed
-  rules : TotalMap Nat Rule
-  rulesOn : TotalMap Bits32 (List Nat)
+  rules : List (Nat, Rule)
+  rulesOn : TotalMap Bits32 (List (Nat, Rule))
 
 ||| The outcome of closing a region: its facts; or proof that it has no row, two distinct canonical constants in one class; or a
 ||| key of an atom naming a column past its arity (a producer's bug, reported, never dropped: keys are positions until the
@@ -516,16 +495,18 @@ rulesOf root infos = concatMap keyRules infos
       let cols = distinct (map (\c => root (info.offset + c)) (range32 0 info.infoArity))
        in map (\k => MkRule info.atomPos (distinct (map (\c => root (info.offset + c)) k)) cols) info.infoKeys
 
-indexRules : List Rule -> (TotalMap Nat Rule, TotalMap Bits32 (List Nat))
-indexRules rs = go 0 rs emptyMap emptyMap
+||| The rules numbered, and each class's rules waiting on it (the rule beside its number, so no rule is looked up again).
+indexRules : List Rule -> (List (Nat, Rule), TotalMap Bits32 (List (Nat, Rule)))
+indexRules rs = go 0 rs [] emptyMap
   where
-    addOn : Nat -> List Bits32 -> TotalMap Bits32 (List Nat) -> TotalMap Bits32 (List Nat)
+    addOn : (Nat, Rule) -> List Bits32 -> TotalMap Bits32 (List (Nat, Rule)) -> TotalMap Bits32 (List (Nat, Rule))
     addOn _ [] m = m
-    addOn i (d :: ds) m = addOn i ds (insertMap d (i :: entriesAt d m) m)
+    addOn ir (d :: ds) m = addOn ir ds (insertMap d (ir :: entriesAt d m) m)
 
-    go : Nat -> List Rule -> TotalMap Nat Rule -> TotalMap Bits32 (List Nat) -> (TotalMap Nat Rule, TotalMap Bits32 (List Nat))
-    go _ [] byIx on = (byIx, on)
-    go i (r :: rest) byIx on = go (S i) rest (insertMap i r byIx) (addOn i r.ruleDeps on)
+    go : Nat -> List Rule -> List (Nat, Rule) -> TotalMap Bits32 (List (Nat, Rule))
+      -> (List (Nat, Rule), TotalMap Bits32 (List (Nat, Rule)))
+    go _ [] acc on = (reverse acc, on)
+    go i (r :: rest) acc on = go (S i) rest ((i, r) :: acc) (addOn (i, r) r.ruleDeps on)
 
 internPairs : List (Term, Term) -> Interner -> (List (Bits32, Bits32), Interner)
 internPairs [] it = ([], it)
@@ -554,7 +535,7 @@ closeInterned : Region -> List AtomInfo -> List (Term, Bits32) -> List (Bits32, 
 closeInterned reg infos heads pairs it =
   let nodes = map (\(t, n) => (n, t)) (mapToList it.nodeOf)
       users = keyUsers infos
-      cc0 = MkCc (newForest it.nextNode) emptyMap (usersOfNodes users) emptyMap
+      cc0 = MkCc disjointSet emptyMap (usersOfNodes users) emptyMap
       (cc1, congruences) = file users cc0
       cc = propagate (cast it.nextNode) (congruences ++ pairs) cc1
       root = rootOf cc
@@ -652,18 +633,15 @@ mutual
       learn (y :: ys) s acc =
         if memberMap y s.known then learn ys s acc else learn ys ({ known $= insertMap y () } s) (y :: acc)
 
-      fire : List Nat -> DState -> List Bits32 -> (DState, List Bits32)
+      fire : List (Nat, Rule) -> DState -> List Bits32 -> (DState, List Bits32)
       fire [] s acc = (s, acc)
-      fire (r :: rs) s acc =
+      fire ((r, rule) :: rs) s acc =
         case mapGet r s.waiting of
           Found (S Z) =>
-            let s' = { waiting $= insertMap r 0 } s
-             in case mapGet r f.rules of
-                  Found rule =>
-                    if fires which rule
-                      then let (s'', acc') = learn rule.ruleYields s' acc in fire rs s'' acc'
-                      else fire rs s' acc
-                  Missing => fire rs s' acc
+            let s' = { waiting $= insertMap r 0 } s in
+            if fires which rule
+              then let (s'', acc') = learn rule.ruleYields s' acc in fire rs s'' acc'
+              else fire rs s' acc
           Found (S k) => fire rs ({ waiting $= insertMap r k } s) acc
           _ => fire rs s acc
 
@@ -675,7 +653,7 @@ data Seed : Type where
 
 closeOverFrom : Seed -> RegionFacts -> Firing -> List ClassId -> ClassSet
 closeOverFrom seedMode f which start =
-  let rules = filter (\(_, r) => fires which r) (mapToList f.rules)
+  let rules = filter (\(_, r) => fires which r) f.rules
       bound = case seedMode of
                 WithBound => boundClasses f
                 GivenOnly => []
@@ -1200,7 +1178,7 @@ decompose q = mapOutcome MkRegions (regionsUnder (whole q) q AtRoot (Wants []))
 -- Queries over a region's facts
 
 classOfNode : RegionFacts -> Bits32 -> ClassId
-classOfNode f n = MkClassId (forestRoot f.closed n)
+classOfNode f n = MkClassId (classRoot n f.closed)
 
 ||| A term's class.
 export
