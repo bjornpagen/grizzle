@@ -20,6 +20,7 @@ import Grizzle.Desc.Decode
 import Grizzle.Check.Catalogue
 import Grizzle.Regex.Ir
 import Grizzle.Regex.Are
+import Grizzle.Nfc
 import Grizzle.Check.Schema.KeySize
 import Grizzle.Check.Codebook
 import Grizzle.Check.Installation
@@ -83,6 +84,16 @@ vectorUnderAssumption pg = vectorAt (axiomHolds pg AxTypeLimits) [] 3
 failing "MkHolds"
   vectorUnassumed : Outcome ScalarTy
   vectorUnassumed = vectorAt MkHolds [] 3
+
+-- Control: patterns proved NFC under the entry's axiom that is_normalized is UAX #15.
+nfcUnderAssumption : (0 pg : Pg19Assumed) -> NfcDecision []
+nfcUnderAssumption pg = decideNfc (axiomHolds pg AxIsNormalizedUAX15) []
+
+-- bug B28 (control nfcUnderAssumption): a text's NFC CHECK dropped on a proof that its patterns admit only NFC texts,
+-- with no witness that PostgreSQL's is_normalized decides UAX #15 as grizzle's tables do.
+failing "MkHolds"
+  nfcUnassumed : NfcDecision []
+  nfcUnassumed = decideNfc MkHolds []
 
 -- A column of another relation is another type.
 failing "Mismatch between: r1 and r2"

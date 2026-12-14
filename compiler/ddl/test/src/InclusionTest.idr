@@ -223,7 +223,8 @@ utf8Unbounded pg = (inputObjects pg) "unbounded UTF-8" (pack (replaceUtf8 (unpac
 mediaFileInput : String
 mediaFileInput = "{\"description\":{\"root\":\"TimebackStored\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"TimebackStored\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"extension\",\"type\":{\"bytes\":{\"bytes\":16,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[{\"flags\":[\"u\"],\"source\":\"^[a-z0-9]+$\"}]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"mediaDigest\",\"type\":{\"kind\":\"sha256\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"n\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"mediaDigest\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"MediaFile\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":10}"
 
--- The check tags of each column, in order: extension (bytes, nfc, pattern), mediaDigest (sha256), n (natural).
+-- The check tags of each column, in order: extension (bytes, pattern: its ASCII pattern proves it NFC, so it states no
+-- NFC CHECK), mediaDigest (sha256), n (natural).
 mediaFileChecks : Outcome SchemaObjects -> Bool
 mediaFileChecks (Done os) = case os.tables of
   [t] => concatMap (\c => case c of
@@ -232,7 +233,7 @@ mediaFileChecks (Done os) = case os.tables of
                       ColumnCheck _ col _ (ByteLengthCheck 32) => [identText col ++ ":sha256"]
                       ColumnCheck _ col _ _ => [identText col]
                       _ => []) t.constraints
-         == ["extension", "extension", "extension:pattern", "mediaDigest:sha256", "n:natural"]
+         == ["extension", "extension:pattern", "mediaDigest:sha256", "n:natural"]
   _ => False
 mediaFileChecks _ = False
 
@@ -300,7 +301,7 @@ parameterDomainHolds pg = case decodeInputBytes (bytesFromUtf8 mediaFileInput) o
                 names = map (identText . (.name)) d1.checks in
             identText d1.name.name == identText d2.name.name
               && length d1.checks == length (textChecks t)
-              && length (nub names) == length names && length names == 3
+              && length (nub names) == length names && length names == 2
           _ => False
         _ => False
       Missing => False

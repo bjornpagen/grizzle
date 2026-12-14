@@ -25,6 +25,7 @@ import Grizzle.Sql.Ast
 import Grizzle.Check.Schema
 import Grizzle.Check.Catalogue
 import Grizzle.Regex.Are
+import Grizzle.Nfc
 import Grizzle.Regex.Ir
 import Grizzle.Regex.Automata
 import Grizzle.Scalar.Interval
@@ -85,7 +86,7 @@ record Resolved where
   checks : List (String, CheckPred)
   origin : CheckOrigin
 
--- A text's checks from its checked facts: its byte bound when it has one, NFC always, then each pattern some text
+-- A text's checks from its checked facts: its byte bound when it has one, NFC unless its patterns prove it, then each pattern some text
 -- fails, the CHECK `VALUE ~ '<ARE>'` (the pattern's own ARE, printed once by the checker: CheckedPattern), tagged
 -- by its declaration position, `pattern` for the first declared, `pattern2` for the second, ... (so a check keeps its name
 -- whatever the patterns before it state). A pattern every text matches (its language holds every
@@ -95,10 +96,15 @@ export
 textChecks : CheckedText -> List (String, CheckPred)
 textChecks t =
   (case t.bytes of
-     AtMostBytes n => [("bytes", ByteBoundCheck n), ("nfc", NfcCheck)]
-     NoByteBound => [("nfc", NfcCheck)])
+     AtMostBytes n => ("bytes", ByteBoundCheck n) :: nfc
+     NoByteBound => nfc)
   ++ concatMap pattern (indexed t.patterns)
   where
+    -- NFC is checked unless the patterns prove every text NFC (Grizzle.Nfc): a provable check emits nothing.
+    nfc : List (String, CheckPred)
+    nfc = case t.nfc of
+      NeedsNfcCheck => [("nfc", NfcCheck)]
+      IsNfcClosed _ => []
     tag : Nat -> String
     tag Z = "pattern"
     tag (S k) = "pattern" ++ show (S (S k))

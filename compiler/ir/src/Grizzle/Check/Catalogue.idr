@@ -30,6 +30,7 @@ import Grizzle.Regex.Ir
 import Grizzle.Regex.Automata
 import Grizzle.Regex.Product
 import Grizzle.Regex.Are
+import Grizzle.Nfc
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Tuple
 import Grizzle.Logical.Typing
@@ -145,6 +146,8 @@ record CheckedText where
   constructor MkCheckedText
   patterns : List CheckedPattern
   bytes : ByteBound
+  ||| Whether every text the patterns admit is NFC (Grizzle.Nfc), so the column needs no NFC CHECK.
+  nfc : NfcDecision (map patternRegex patterns)
 
 ||| A byte string's checked facts: its byte bound and what its bytes must be (any bytes, or valid UTF-8).
 public export
@@ -1586,7 +1589,7 @@ typeOf _ _ (TypeNumeric PrecisionIntegral) = Done (plainTyped (TyNumeric Numeric
 typeOf tn p (TypeNumeric (PrecisionFixed pr sc)) =
   mapOutcome (plainTyped . TyNumeric) (fixedAt (axiomHolds tn.assumed AxTypeLimits) p pr.value sc.value)
 typeOf sc p t@(TypeText pats _) =
-  mapOutcome (\cs => let b = boundOfDesc t in MkTyped TyText b (TextFacts (MkCheckedText cs b))) (checkedPatterns (axiomHolds sc.assumed AxAreCompileLimits) p pats)
+  mapOutcome (\cs => let b = boundOfDesc t in MkTyped TyText b (TextFacts (MkCheckedText cs b (decideNfc (axiomHolds sc.assumed AxIsNormalizedUAX15) (map patternRegex cs))))) (checkedPatterns (axiomHolds sc.assumed AxAreCompileLimits) p pats)
 typeOf sc p (TypeRange e) =
   andThen (rangeOver e) (\_ => andThen (typeOf sc (p ++ [AtKey "endpoint"]) e) (\x =>
     mapOutcome (plainTyped . TyRange) (rangeOverOf x.ty)))

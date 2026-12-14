@@ -17,6 +17,7 @@ import Grizzle.Base.Ascii
 import Grizzle.Regex.Ir
 import Grizzle.Regex.Are
 import Grizzle.Regex.Automata
+import Grizzle.Nfc
 import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.Refusal
@@ -279,6 +280,20 @@ faultChecks =
       RefusedPattern (MkPatternFault o n r) => o == off && substr o n src == construct && isReason r
       ParsedRegex _ => False
 
+-- A text type's patterns prove its texts NFC when every code point they admit is Quick_Check Yes and of at most one
+-- non-zero combining class; a search (unanchored) or no pattern proves nothing.
+nfcChecks : (0 pg : Pg19Assumed) -> List (String, Bool)
+nfcChecks pg =
+  let 0 ax = axiomHolds pg AxIsNormalizedUAX15
+      lower = Seq [Bol, Repeat (Chars (csRange 0x61 0x7A)) 1 NoLimit, Eol]
+      anyText = Seq [Bol, Repeat (Chars textUniverse) 0 NoLimit, Eol]
+      closed = \rs => case decideNfc ax rs of { IsNfcClosed _ => True; NeedsNfcCheck => False } in
+  [ ("nfc: an ASCII-letter pattern proves NFC", closed [lower])
+  , ("nfc: any text proves nothing", not (closed [anyText]))
+  , ("nfc: an unanchored pattern proves nothing", not (closed [Repeat (Chars (csRange 0x61 0x7A)) 1 NoLimit]))
+  , ("nfc: no pattern proves nothing", not (closed []))
+  , ("nfc: one closed pattern among others proves the intersection NFC", closed [anyText, lower]) ]
+
 -- A decision's witness is a text of code points, and a difference names the pattern that alone matches it.
 witnessChecks : List (String, Bool)
 witnessChecks =
@@ -427,7 +442,7 @@ runChecks = do
   pg <- assumePg19
   n1 <- report (nameChecks pg)
   n2 <- report (map (\(n, got, want) => (n ++ ": " ++ got, got == want)) printerGoldens)
-  n3 <- report (areChecks ++ faultChecks ++ witnessChecks ++ isolationChecks ++ adviceChecks ++ congruenceChecks ++ fixedResultChecks ++ guardChecks)
+  n3 <- report (nfcChecks pg ++ areChecks ++ faultChecks ++ witnessChecks ++ isolationChecks ++ adviceChecks ++ congruenceChecks ++ fixedResultChecks ++ guardChecks)
   n4 <- checkSqlstatesGolden
   finish (n1 + n2 + n3 + n4)
 
