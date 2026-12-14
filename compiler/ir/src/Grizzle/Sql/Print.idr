@@ -54,6 +54,8 @@ data Kw
   | KPermissive | KEnable | KHeap | KDatabase | KConnect | KOption | KInsufficientPrivilege | KFormatFn
   | KAclexplode | KPgDatabase | KPgRoles | KDatacl | KDatname | KGrantee | KOid | KRolname | KPrivilegeType
   | KFormatIdent | KAdd
+  -- the stored CONNECT grant's catalog aliases, spelled as every committed snapshot holds them (Ddl.CodecRead.checkGrant)
+  | KAliasD | KAliasA | KAliasR
 
 ||| Punctuation.
 public export
@@ -326,6 +328,9 @@ kwText KRolname = "rolname"
 kwText KPrivilegeType = "privilege_type"
 kwText KFormatIdent = "%I"
 kwText KAdd = "ADD"
+kwText KAliasD = "d"
+kwText KAliasA = "a"
+kwText KAliasR = "r"
 
 ||| A string constant whose meaning does not depend on standard_conforming_strings: E'…' with `\` escaped and `'`
 ||| doubled (never `\'`, which backslash_quote = off refuses).

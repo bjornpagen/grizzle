@@ -389,15 +389,15 @@ connectSql change login =
   let role = esc (EscIdent (roleIdent login))
       currentDb = pgc (catalogFn FnCurrentDatabase <+> parens neutral)
       hasPrivilege = \as => pgc (catalogFn FnHasDatabasePrivilege) <+> parens (commaSep as)
-      col = \l, c => local l <+> pu PDot <+> kw c
+      col = \l, c => kw l <+> pu PDot <+> kw c
       refuse = \m => kws [KThen, KRaise, KInsufficientPrivilege, KUsing] <~> assign (kw KMessage) (plain (PlainMessage m))
                        <+> semi <~> kws [KEnd, KIf] <+> semi
       held = kw KExists
-        <~> parens (kws [KSelect, KFrom] <~> pgc (kw KPgDatabase) <~> local LocalD <~> kws [KCross, KJoin, KLateral]
-              <~> pgc (kw KAclexplode) <+> parens (col LocalD KDatacl) <~> local LocalA
-              <~> kw KJoin <~> pgc (kw KPgRoles) <~> local LocalR <~> kw KOn <~> assign (col LocalR KOid) (col LocalA KGrantee)
-              <~> kw KWhere <~> assign (col LocalD KDatname) currentDb
-              <~> kw KAnd <~> assign (col LocalR KRolname) role <~> kw KAnd <~> assign (col LocalA KPrivilegeType) (plain PlainConnect))
+        <~> parens (kws [KSelect, KFrom] <~> pgc (kw KPgDatabase) <~> kw KAliasD <~> kws [KCross, KJoin, KLateral]
+              <~> pgc (kw KAclexplode) <+> parens (col KAliasD KDatacl) <~> kw KAliasA
+              <~> kw KJoin <~> pgc (kw KPgRoles) <~> kw KAliasR <~> kw KOn <~> assign (col KAliasR KOid) (col KAliasA KGrantee)
+              <~> kw KWhere <~> assign (col KAliasD KDatname) currentDb
+              <~> kw KAnd <~> assign (col KAliasR KRolname) role <~> kw KAnd <~> assign (col KAliasA KPrivilegeType) (plain PlainConnect))
       (command, after) = the (Sql, Sql) $ case change of
         GiveConnect => ( kws [KGrant, KConnect, KOn, KDatabase, KFormatIdent, KTo, KFormatIdent]
                        , kws [KIf, KNot] <~> held <~> refuse ConnectNotGranted )
