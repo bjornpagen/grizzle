@@ -66,6 +66,7 @@ const migrateOutcome: { readonly [S in StageOf<ApplyReason>]: MigrateOutcome } =
 	blocks: "nothingRan",
 	advice: "nothingRan",
 	wal: "nothingRan",
+	signal: "nothingRan",
 	owner: "nothingRan",
 	input: "nothingRan",
 	busy: "nothingRan",

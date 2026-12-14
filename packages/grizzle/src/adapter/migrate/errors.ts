@@ -134,6 +134,7 @@ type MigrateStage =
 	| "credentials"
 	| "signIn"
 	| "replication"
+	| "signal"
 	| "drift"
 	| "unchecked"
 	| "proofs"
@@ -185,6 +186,7 @@ export type MigrateFix =
 	| "tracked"
 	| "signIn"
 	| "replication"
+	| "signal"
 	| "drift"
 	| "unchecked"
 	| "proofs"
@@ -880,6 +882,19 @@ export class DecoderUnreplicated extends Data.TaggedError("DecoderUnreplicated")
 }> {
 	override get message(): string {
 		return `the decoder login ${this.role} of installation ${this.key} holds no replication right, and its grant failed: ${failureText(this.failure)}; as a superuser, run ALTER ROLE "${this.role}" REPLICATION; on Amazon RDS, as a member of rds_superuser, run GRANT rds_replication TO "${this.role}" WITH INHERIT TRUE, SET FALSE; then migrate again`
+	}
+}
+
+/**
+ * The migration identity `role` is no member of pg_signal_backend, which the crossing of installation `key` needs to end
+ * its logins' other sessions before it commits (TerminateLogins): read before the survey, so nothing ran.
+ */
+export class SignalUngranted extends Data.TaggedError("SignalUngranted")<{
+	readonly key: InstallationKey
+	readonly role: string
+}> {
+	override get message(): string {
+		return `the migration identity ${this.role} is no member of pg_signal_backend, which the crossing of installation ${this.key} needs to end its logins' other sessions before it commits: as a superuser, run GRANT pg_signal_backend TO "${this.role}"; then migrate again`
 	}
 }
 
@@ -1716,6 +1731,7 @@ export type ApplyReason =
 	| SignInUnconnected
 	| SignInFailed
 	| DecoderUnreplicated
+	| SignalUngranted
 	| LedgerUnread
 	| LedgerDamaged
 	| AppliedEdited
@@ -1795,6 +1811,7 @@ const stageOf = {
 	SignInUnconnected: "signIn",
 	SignInFailed: "signIn",
 	DecoderUnreplicated: "replication",
+	SignalUngranted: "signal",
 	LedgerUncompiled: "ledger",
 	LedgerUnread: "ledger",
 	LedgerDamaged: "ledger",
@@ -2001,6 +2018,8 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 			return failureFix(reason.failure, "signIn")
 		case "DecoderUnreplicated":
 			return "replication"
+		case "SignalUngranted":
+			return "signal"
 		case "Drifted":
 			return "drift"
 		case "DriftUnchecked":
@@ -2084,6 +2103,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "ApplyBusy":
 			case "WalLevelMinimal":
 			case "DecoderUnreplicated":
+			case "SignalUngranted":
 			case "SignInUnplanned":
 			case "LedgerUncompiled":
 			case "LedgerUnread":
@@ -2163,6 +2183,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "ApplyBusy":
 			case "WalLevelMinimal":
 			case "DecoderUnreplicated":
+			case "SignalUngranted":
 			case "LedgerUncompiled":
 			case "LedgerUnread":
 			case "LedgerDamaged":
@@ -2228,6 +2249,8 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "SignInUnread":
 			case "SignInFailed":
 				return serverReport(reason.failure)
+			case "SignalUngranted":
+				return noServerReport
 			case "OrphansUnadopted":
 				return serverReport(reason.orphans.failure)
 			case "FormerRolesUnbound":

@@ -71,6 +71,7 @@ const reasonLines = (e: MigrateError): ReadonlyArray<string> => {
 		case "ApplyBusy":
 		case "WalLevelMinimal":
 		case "DecoderUnreplicated":
+		case "SignalUngranted":
 		case "SignInRefused":
 		case "SignInUnalterable":
 		case "SignInTracked":
