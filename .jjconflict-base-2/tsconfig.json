@@ -209,7 +209,7 @@
 						}
 					},
 					{
-						"include": ["compiler/lower/test/golden/boundary/boundary.schema.g.ts"],
+						"include": ["compiler/lower/test/golden/*/*.schema.g.ts"],
 						"options": {
 							"diagnosticSeverity": {
 								"preferEffectArray": "off"
@@ -245,8 +245,7 @@
 		"scripts/dev",
 		"scripts/pack.ts",
 		"scripts/boundary.ts",
-		"compiler/lower/test/golden/boundary",
-		"compiler/lower/test/golden/host/transport.g.d.ts",
+		"compiler/lower/test/golden",
 		"oxlint.config.ts",
 		"oxlint.ast.config.ts",
 		"pg.config.ts",

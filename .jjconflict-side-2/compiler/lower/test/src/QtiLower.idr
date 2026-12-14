@@ -1,7 +1,10 @@
 ||| Lane N-EMIT: real QTI programs, carved from QTI's own description (fixtures/, by carve.ts, nothing hand-written),
 ||| through the whole lowering: the checkers, the logical IR, Lower.Program, the emitters and the DDL. Each case's
-||| generated module and DDL are goldens under golden/<case>/; `build/exec/grizzle-lower-qti` checks them (from
-||| compiler/lower/test), `… write` rewrites them. A refusal or an ICE anywhere fails the case, printed.
+||| generated module and DDL are goldens under golden/<case>/. The module is its one TypeScript form, `<name>.schema.g.ts`:
+||| its `.g.js` and `.g.d.ts` are that form's types stripped and its declarations, which scripts/boundary.ts holds
+||| token for token, and as TypeScript under the root tsconfig's golden root it is typechecked and linted like any
+||| module. `build/exec/grizzle-lower-qti` checks them (from compiler/lower/test), `… write` rewrites them. A refusal or
+||| an ICE anywhere fails the case, printed.
 module QtiLower
 
 import Data.List
@@ -92,7 +95,7 @@ filesOf c i =
       case (moduleO, ddlO) of
         (Done decls, Done ddl) =>
           let m = MkTsModule decls in
-          Right [ (c.moduleName ++ ".schema.g.js", printTs Js m), (c.moduleName ++ ".schema.g.d.ts", printTs Dts m)
+          Right [ (c.moduleName ++ ".schema.g.ts", printTs Ts m)
                 , (c.moduleName ++ ".ddl.sql", unlines ddl), (c.moduleName ++ ".statements.sql", unlines (prepares lp.programs)) ]
         _ => Left (failure moduleO ++ failure ddlO)
     other => Left (failure other)

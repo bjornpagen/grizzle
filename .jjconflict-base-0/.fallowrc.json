@@ -25,7 +25,9 @@
 		"packages/run/test/fixtures/web.schema.g.js",
 		// The real emitters' module of the boundary's cases, which scripts/boundary.ts type-checks and runs as a consumer.
 		"compiler/lower/test/golden/boundary/boundary.schema.g.js",
-		"compiler/lower/test/golden/boundary/boundary.schema.g.ts",
+		// Every golden generated module's TypeScript form (the boundary's and each QTI case's): a generated module is an
+		// app's entry.
+		"compiler/lower/test/golden/*/*.schema.g.ts",
 		"scripts/pack.ts",
 		"scripts/boundary.ts"
 	],
