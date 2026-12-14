@@ -1,14 +1,12 @@
 /**
- * `@bjornpagen/grizzle/schema`, imported as `g` by schema modules only: the schema token (`g.schema`, `g.layer`),
- * field types, how a base attribute is written, literals, operators, and the small values the token's constructors
- * take. Every value is plain; the command line runs the schema modules and describes what they export
- * (desc-of.ts descOf) for the engine (desc.ts).
+ * `@bjornpagen/grizzle-schema`, imported as `g` by schema modules only: layers and their members (schema.ts), reads,
+ * programs and access (query.ts, program.ts), field types, how a base attribute is written, literals and operators.
+ * Every value is plain; the command line runs the schema modules and describes what they export (desc-of.ts descOf) for
+ * the engine (desc.ts).
  */
 
-import type { Regex } from "arkregex"
-import * as D from "#schema/desc.ts"
-import type { Readable } from "#schema/query.ts"
-import type { Columns, Program, Route, Tool } from "#schema/schema.ts"
+import { regex as arkRegex } from "arkregex"
+import type * as D from "#schema/desc.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	type BaseField,
@@ -19,7 +17,6 @@ import {
 	type Free,
 	freeExpr,
 	freeLeaf,
-	type Heading,
 	here,
 	type Literal,
 	type Literals,
@@ -27,37 +24,112 @@ import {
 	type Refused,
 	type Refusal,
 	refusedWhen,
-	type Row,
-	rowOfHeading,
 	type Ty
 } from "#schema/value.ts"
 
-const patternFlags = D.patternFlags
-
-export { layer, schema } from "#schema/schema.ts"
-/**
- * arkregex's `regex`, the one way a schema module writes a pattern (g.str.matching): a schema module imports only the
- * schema API, so the pattern constructor is part of it.
- */
-export { regex } from "arkregex"
+export {
+	allTuples,
+	appsRead,
+	appsReadAndWrite,
+	appView,
+	call,
+	deletePolicy,
+	elicit,
+	expected,
+	GET,
+	guarded,
+	http,
+	insertPolicy,
+	interactive,
+	load,
+	loginRole,
+	mcp,
+	noView,
+	POST,
+	principal,
+	psqlLogin,
+	query,
+	queryOne,
+	readPolicy,
+	route,
+	tool,
+	tuplesWhere,
+	unconfirmed,
+	updatePolicy,
+	updateProgram,
+	viewless,
+	watch
+} from "#schema/program.ts"
 export type {
-	Claims,
-	Columns,
-	Constraint,
-	Enumeration,
-	LockGroup,
+	Endpoint,
+	ExpectedOutcome,
 	LoginRole,
-	PsqlLogin,
+	Policy,
 	Principal,
 	Program,
+	PsqlLogin,
+	QueryProgram,
+	Watch
+} from "#schema/program.ts"
+export { asc, desc, many, one, relationParam } from "#schema/query.ts"
+export type { Param, RelationParam } from "#schema/query.ts"
+export {
+	anyFirstInsert,
+	attested,
+	bulk,
+	checkedRefinement,
+	claims,
+	constant,
+	denialConstraint,
+	denseSequence,
+	derivedRelation,
+	derivedRelationKeyed,
+	disclosed,
+	enumeration,
+	firstWriterWinsKey,
+	fn,
+	fromToken,
+	fromTokenClaim,
+	hidden,
+	hierarchy,
+	immutable,
+	inclusion,
+	key,
+	keyed,
+	layer,
+	lockGroup,
+	mutable,
+	on,
+	overlap,
+	plpgsql,
+	pred,
+	refinement,
+	relation,
+	relationFn,
+	relationUnder,
+	schema,
+	select,
+	sequence,
+	slots,
+	sql,
+	stable,
+	sum,
+	tupleConstraint,
+	unorderedEnumeration,
+	volatile,
+	writeOnce
+} from "#schema/schema.ts"
+export type {
+	Claims,
+	Constraint,
+	Enumeration,
+	Layer,
+	LockGroup,
 	Refinement,
 	Relation,
-	SchemaToken,
-	Sum,
-	Watch
+	Sum
 } from "#schema/schema.ts"
-export type { RelationParam } from "#schema/query.ts"
-export type { Expr, FieldType, Literal, Refusal, Row } from "#schema/value.ts"
+export type { Expr, Field, FieldType, Literal, Refusal, Row } from "#schema/value.ts"
 
 /** A type and its literals. */
 export type Typed<T extends Ty, V> = FieldType<T> & Literals<V>
@@ -135,13 +207,6 @@ export const integral: Typed<Numeric, bigint> = {
 export const numericOf = (precision: number, scale: number): Typed<Numeric, string> =>
 	numericType({ kind: "fixed", precision, scale })
 
-const isPatternFlag = (f: string): f is D.PatternFlag => patternFlags.some((p) => p === f)
-
-/**
- * A pattern of the description from an arkregex pattern: its source and its flags, refusing a pattern without `u`
- * (without it, a pattern reads a string by its UTF-16 halves, not its code points) and any flag a domain's CHECK reads otherwise (`i`, `m`, `v`,
- * and the matcher's `d`, `g`, `y`).
- */
 /**
  * A pattern's source as its author wrote it: RegExp's `source` writes each `/` as `\/` (a regular expression literal's
  * delimiter), which PostgreSQL's ARE reads as the same `/`; the description holds the `/` itself, so a pattern written
@@ -165,41 +230,44 @@ const writtenSource = (source: string): string => {
 	return out
 }
 
-const patternOf = (
-	r: Regex,
-	span: SourceSpan
-): { readonly pattern: D.Pattern; readonly refusals: ReadonlyArray<Refusal> } => {
-	const flags = Array.from(r.flags)
-	return {
-		pattern: { source: writtenSource(r.source), flags: flags.filter(isPatternFlag) },
-		refusals: [
-			...flags.flatMap((f) =>
-				refusedWhen(
-					!isPatternFlag(f),
-					"GZ0107",
-					span,
-					`a pattern's flag ${JSON.stringify(f)} has no meaning in a domain's CHECK`
-				)
-			),
-			...refusedWhen(
-				!flags.includes("u"),
-				"GZ0107",
-				span,
-				'a pattern reads code points: state the "u" flag'
-			)
-		]
-	}
+/**
+ * A pattern of the description: its source and its mode, Unicode always (a pattern reads code points, never UTF-16
+ * halves), and `.` matching a line break only under `g.regexDotAll`. `P` is arkregex's inference of the texts it
+ * matches, a text type's literal type.
+ */
+export interface Pattern<P extends string> {
+	readonly pattern: D.Pattern
+	/** The literal of a text the pattern matches, `P` its inferred type, so tsc refuses one it does not match. */
+	readonly of: (value: P) => Literal
 }
+
+const textLiteral = (value: string): Literal => literal(() => ({ kind: "text", text: value }), [])
+
+const patternOf = <P extends string>(src: string, flags: D.NonEmpty<D.PatternFlag>): Pattern<P> => ({
+	pattern: { source: writtenSource(new RegExp(src, flags.join("")).source), flags },
+	of: (value) => textLiteral(value)
+})
+
+/** `g.regex("^i_[0-9a-z]{1,32}$")`: a pattern in Unicode mode, tsc refusing a source arkregex cannot parse. */
+export const regex = <const S extends string>(
+	src: arkRegex.validate<S, "u">
+): Pattern<arkRegex.infer<S, "u">> => patternOf(src, ["u"])
+
+/** A pattern in Unicode mode whose `.` also matches a line break. */
+export const regexDotAll = <const S extends string>(
+	src: arkRegex.validate<S, "su">
+): Pattern<arkRegex.infer<S, "su">> => patternOf(src, ["s", "u"])
 
 const textType = <V extends string>(
 	patterns: ReadonlyArray<D.Pattern>,
 	bytes: D.ByteBound,
-	refusals: ReadonlyArray<Refusal>
+	refusals: ReadonlyArray<Refusal>,
+	of: (value: V) => Literal
 ): Typed<Text, V> => ({
 	ty: ["prim", "text"],
 	type: () => ({ kind: "text", patterns, bytes }),
 	refusals,
-	of: (value) => literal(() => ({ kind: "text", text: value }), [])
+	of
 })
 
 const atMost = (
@@ -261,23 +329,21 @@ export const bytea: {
 export const str: {
 	readonly any: Typed<Text, string>
 	readonly bytes: (bytes: number) => Typed<Text, string>
-	readonly matching: <P extends string>(pattern: Regex<P>) => Typed<Text, P>
-	readonly matchingWithin: <P extends string>(pattern: Regex<P>, bytes: number) => Typed<Text, P>
+	readonly matching: <P extends string>(pattern: Pattern<P>) => Typed<Text, P>
+	readonly matchingWithin: <P extends string>(pattern: Pattern<P>, bytes: number) => Typed<Text, P>
 } = {
-	any: textType([], { kind: "unbounded" }, []),
+	any: textType([], { kind: "unbounded" }, [], textLiteral),
 	bytes: (bytes) => {
 		const b = atMost(bytes, here())
-		return textType([], b.bound, b.refusals)
+		return textType([], b.bound, b.refusals, textLiteral)
 	},
 	matching: (pattern) => {
-		const p = patternOf(pattern, here())
-		return textType([p.pattern], { kind: "unbounded" }, p.refusals)
+		return textType([pattern.pattern], { kind: "unbounded" }, [], pattern.of)
 	},
 	matchingWithin: (pattern, bytes) => {
 		const span = here()
-		const p = patternOf(pattern, span)
 		const b = atMost(bytes, span)
-		return textType([p.pattern], b.bound, [...p.refusals, ...b.refusals])
+		return textType([pattern.pattern], b.bound, b.refusals, pattern.of)
 	}
 }
 
@@ -326,7 +392,7 @@ export const transactionTime: BaseField<readonly ["prim", "timestamp"]> = writte
  */
 export const computed = <T extends Ty>(
 	type: FieldType<T>,
-	value: (row: ComputedRow) => Expr<NoInfer<T>> | Expr<Free>
+	value: (row: ComputedRow) => Expr<NoInfer<T>, never> | Expr<Free, never>
 ): BaseField<T> => {
 	const e = value(computedRow)
 	return written(type, (l) => ({ kind: "computed", expr: e.expr(l) }), [e])
@@ -334,7 +400,7 @@ export const computed = <T extends Ty>(
 
 /** A tuple's attributes by name inside a computed attribute's expression. */
 export interface ComputedRow {
-	readonly field: (name: string) => Expr<Free>
+	readonly field: (name: string) => Expr<Free, never>
 }
 const computedRow: ComputedRow = { field: (name) => freeLeaf({ kind: "field", attribute: name }) }
 
@@ -374,19 +440,53 @@ export const boolean = (value: boolean): Literal =>
 export const typed = (type: FieldType<Ty>, value: string): Literal =>
 	literal((l) => ({ kind: "typed", type: type.type(l), text: value }), type.refusals)
 
+
 const bool_: Bool = ["prim", "bool"]
 
+/** A host value of a primitive tag: what a comparison takes beside a term of that tag. */
+export type HostOf<T> = T extends readonly ["prim", "bool"]
+	? boolean
+	: T extends readonly ["prim", "int2" | "int4" | "int8" | "natural"]
+		? bigint
+		: T extends readonly ["prim", "text"]
+			? string
+			: never
+
+/** An operand of tag T: a term, or a host value of T. */
+export type Operand<T extends Ty, V extends string> = Expr<T, V> | Expr<Free, V> | HostOf<NoInfer<T>>
+
+const termOf = <V extends string>(
+	v: Expr<Ty, V> | bigint | string | boolean
+): Expr<Ty, V> =>
+	typeof v === "bigint"
+		? integer(v)
+		: typeof v === "string"
+			? text(v)
+			: typeof v === "boolean"
+				? boolean(v)
+				: v
+
+type Comparison = <T extends Ty, V1 extends string = never, V2 extends string = never>(
+	left: Operand<T, V1>,
+	right: Operand<T, V2>
+) => Expr<Bool, V1 | V2>
+
 const compare =
-	(op: D.CompareOp) =>
-	<T extends Ty>(left: Expr<T>, right: Expr<NoInfer<T>> | Expr<Free>): Expr<Bool> =>
-		expr(
+	(op: D.CompareOp): Comparison =>
+	<T extends Ty, V1 extends string = never, V2 extends string = never>(
+		left: Operand<T, V1>,
+		right: Operand<T, V2>
+	): Expr<Bool, V1 | V2> => {
+		const a: Expr<Ty, V1 | V2> = termOf(left)
+		const b: Expr<Ty, V1 | V2> = termOf(right)
+		return expr(
 			bool_,
-			(l) => ({ kind: "compare", op, left: left.expr(l), right: right.expr(l) }),
-			[left, right],
+			(l) => ({ kind: "compare", op, left: a.expr(l), right: b.expr(l) }),
+			[a, b],
+			[],
 			[]
 		)
-
-type Comparison = <T extends Ty>(left: Expr<T>, right: Expr<NoInfer<T>> | Expr<Free>) => Expr<Bool>
+	}
 
 export const eq: Comparison = compare("eq")
 export const ne: Comparison = compare("ne")
@@ -395,7 +495,10 @@ export const le: Comparison = compare("le")
 export const gt: Comparison = compare("gt")
 export const ge: Comparison = compare("ge")
 
-type Connective = (first: Expr<Bool>, ...rest: ReadonlyArray<Expr<Bool>>) => Expr<Bool>
+type Connective = <V extends string>(
+	first: Expr<Bool, V>,
+	...rest: ReadonlyArray<Expr<Bool, V>>
+) => Expr<Bool, V>
 
 const connective =
 	(kind: "and" | "or"): Connective =>
@@ -404,19 +507,22 @@ const connective =
 			bool_,
 			(l) => ({ kind, args: [first.expr(l), ...rest.map((a) => a.expr(l))] }),
 			[first, ...rest],
+			[],
 			[]
 		)
 
 export const and: Connective = connective("and")
 export const or: Connective = connective("or")
-export const not = (arg: Expr<Bool>): Expr<Bool> =>
-	expr(bool_, (l) => ({ kind: "not", arg: arg.expr(l) }), [arg], [])
 
-export const cond = <T extends Ty>(
-	pred: Expr<Bool>,
-	whenTrue: Expr<T>,
-	whenFalse: Expr<NoInfer<T>> | Expr<Free>
-): Expr<T> =>
+/** Boolean negation; a relation's antijoin is the rule's `r.antijoin`. */
+export const not = <V extends string>(arg: Expr<Bool, V>): Expr<Bool, V> =>
+	expr(bool_, (l) => ({ kind: "not", arg: arg.expr(l) }), [arg], [], [])
+
+export const cond = <T extends Ty, V extends string>(
+	pred: Expr<Bool, V>,
+	whenTrue: Expr<T, V>,
+	whenFalse: Expr<NoInfer<T>, V> | Expr<Free, V>
+): Expr<T, V> =>
 	expr(
 		whenTrue.ty,
 		(l) => ({
@@ -426,22 +532,31 @@ export const cond = <T extends Ty>(
 			whenFalse: whenFalse.expr(l)
 		}),
 		[pred, whenTrue, whenFalse],
+		[],
 		[]
 	)
 
-export const between = <T extends Ty>(
-	arg: Expr<T>,
-	low: Expr<NoInfer<T>> | Expr<Free>,
-	high: Expr<NoInfer<T>> | Expr<Free>
-): Expr<Bool> =>
-	expr(
+export const between = <T extends Ty, V extends string>(
+	arg: Expr<T, V>,
+	low: Operand<T, V>,
+	high: Operand<T, V>
+): Expr<Bool, V> => {
+	const lo = termOf(low)
+	const hi = termOf(high)
+	return expr(
 		bool_,
-		(l) => ({ kind: "between", arg: arg.expr(l), low: low.expr(l), high: high.expr(l) }),
-		[arg, low, high],
+		(l) => ({ kind: "between", arg: arg.expr(l), low: lo.expr(l), high: hi.expr(l) }),
+		[arg, lo, hi],
+		[],
 		[]
 	)
+}
 
-export const isIn = (arg: Expr<Ty>, first: Literal, ...rest: ReadonlyArray<Literal>): Expr<Bool> =>
+export const isIn = <V extends string>(
+	arg: Expr<Ty, V>,
+	first: Literal,
+	...rest: ReadonlyArray<Literal>
+): Expr<Bool, V> =>
 	expr(
 		bool_,
 		(l) => ({
@@ -450,124 +565,21 @@ export const isIn = (arg: Expr<Ty>, first: Literal, ...rest: ReadonlyArray<Liter
 			values: [first.value(l), ...rest.map((v) => v.value(l))]
 		}),
 		[arg, first, ...rest],
+		[],
 		[]
 	)
 
-export const cast = <T extends Ty>(to: FieldType<T>, arg: Expr<Ty>): Expr<T> =>
-	expr(to.ty, (l) => ({ kind: "cast", to: to.type(l), arg: arg.expr(l) }), [to, arg], [])
+export const cast = <T extends Ty, V extends string>(to: FieldType<T>, arg: Expr<Ty, V>): Expr<T, V> =>
+	expr(to.ty, (l) => ({ kind: "cast", to: to.type(l), arg: arg.expr(l) }), [arg], [to], [])
 
 /** A sum-typed value's tag: the name of its arm, typed by the engine against the value's sum. */
-export const sumTag = <S extends string, N extends string>(
-	arg: Expr<readonly ["sum", S, N]> | Expr<Free>
-): Expr<Free> => freeExpr((l) => ({ kind: "sumTag", arg: arg.expr(l) }), [arg], [])
+export const sumTag = <N extends string, V extends string>(
+	arg: Expr<readonly ["sum", N], V> | Expr<Free, V>
+): Expr<Free, V> => freeExpr((l) => ({ kind: "sumTag", arg: arg.expr(l) }), [arg], [])
 
 /** A function of the scalar catalogue (desc.ts computeFns), its arguments in order; typed by the engine. */
-export const compute = (fn: D.ComputeFn, ...args: ReadonlyArray<Expr<Ty>>): Expr<Free> =>
+export const compute = <V extends string>(
+	fn: D.ComputeFn,
+	...args: ReadonlyArray<Expr<Ty, V>>
+): Expr<Free, V> =>
 	freeExpr((l) => ({ kind: "compute", fn, args: args.map((a) => a.expr(l)) }), args, [])
-
-/**
- * A key's or inclusion dependency's side: a relation and its attributes, in order, over every tuple of the relation,
- * or (`where`) over the tuples meeting a predicate of the relation's own row, so an attribute of another relation is a
- * type error, and the predicate's own refusals are the side's.
- */
-export interface SideColumns<S extends string, H extends Heading> extends Columns<S> {
-	readonly where: (predicate: (row: Row<H>) => Expr<Bool>) => Columns<S>
-}
-
-export const cols = <S extends string, H extends Heading>(
-	relation: Readable<S, H>,
-	first: keyof H & string,
-	...rest: ReadonlyArray<keyof H & string>
-): SideColumns<S, H> => {
-	const span = here()
-	const refusals = [first, ...rest].flatMap((a) =>
-		refusedWhen(
-			!Object.hasOwn(relation.heading, a),
-			"GZ0103",
-			span,
-			`${relation.name} has no attribute ${JSON.stringify(a)}`
-		)
-	)
-	const attributes = [first, ...rest]
-	return {
-		relation,
-		attributes,
-		selection: [],
-		refusals,
-		where: (predicate) => {
-			const selected = predicate(
-				rowOfHeading(relation.heading, (attribute) => ({ kind: "field", attribute }))
-			)
-			return {
-				relation,
-				attributes,
-				selection: [selected],
-				refusals: [...refusals, ...selected.refusals]
-			}
-		}
-	}
-}
-
-/** Where a claims record's facts come from. */
-export const claimsFrom: {
-	readonly token: D.ClaimsSource
-	readonly tokenClaim: (claim: string) => D.ClaimsSource
-	readonly attested: D.ClaimsSource
-} = {
-	token: { kind: "token", at: { kind: "payload" } },
-	tokenClaim: (claim) => ({ kind: "token", at: { kind: "claim", claim } }),
-	attested: { kind: "attested" }
-}
-
-/** A policy's tuples: every tuple, or those meeting a predicate over the tuple and the principal's claims. */
-export const allTuples: { readonly kind: "all" } = { kind: "all" }
-export const tuplesWhere = <P>(
-	predicate: P
-): { readonly kind: "where"; readonly predicate: P } => ({
-	kind: "where",
-	predicate
-})
-
-/** An MCP tool: a program and the view it shows. */
-export const tool = <S extends string>(
-	program: Program<S>,
-	title: string,
-	confirm: D.Confirm,
-	ui: D.Tool["ui"]
-): Tool<S> => ({
-	program,
-	title,
-	confirm,
-	ui
-})
-
-/** A tool whose calls run unconfirmed. */
-export const unconfirmed: D.Confirm = { kind: "none" }
-
-/** A write tool whose every call a person confirms first, over MCP's form elicitation: its message and its fields, in order. */
-export const elicit = (message: string, fields: ReadonlyArray<D.ConfirmField>): D.Confirm => ({
-	kind: "elicit",
-	message,
-	fields
-})
-export const noView: D.Tool["ui"] = { kind: "none" }
-export const appView = (resource: string, visibility: D.Visibility): D.Tool["ui"] => ({
-	kind: "app",
-	resource,
-	visibility
-})
-export const viewless = (visibility: D.Visibility): D.Tool["ui"] => ({
-	kind: "viewless",
-	visibility
-})
-
-/** An HTTP route. */
-export const route = <S extends string>(
-	method: "GET" | "POST",
-	path: string,
-	program: Program<S>
-): Route<S> => ({
-	method,
-	path,
-	program
-})

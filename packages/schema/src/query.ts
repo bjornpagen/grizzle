@@ -1,8 +1,9 @@
 /**
- * Queries: a named read of a schema layer, its parameters a record (each key a parameter's name, each value its type,
- * or a relation parameter's heading), its body a union of Datalog rules (rule.ts), then nested relations, an order and
- * a take. `g.query("recordedForm", Published).params({ test: FormTest }).rule((r, p) => r.atom(...).project({...}))`.
- * A query states its cardinality by its constructor: `g.query` many tuples, `g.queryOne` exactly one.
+ * Reads: a union of Datalog rules (rule.ts) over a schema layer, then nested relations, an order and a take, with the
+ * read's parameters a record (each key a parameter's name, each value its type, or a relation parameter's heading).
+ * `g.query("recordedForm", Published).params({ test: FormTest }).rule((r, p) => r.atom(...).project({...}))` (program.ts)
+ * is the one named read; a nested relation's child, a derived relation's body and a denial's violations are reads too.
+ * Each stage is typed so it takes only what may follow it: rules, then nested relations, then an order, then a take.
  */
 
 import { recordAs } from "#schema/claim.ts"
@@ -24,6 +25,7 @@ import {
 	type Decl,
 	type Expr,
 	expr,
+	type Field,
 	type FieldType,
 	type Heading,
 	headingOf,
@@ -32,8 +34,10 @@ import {
 	type Lowering,
 	type Refusal,
 	type Refused,
+	type SchemaInfo,
 	refusedWhen,
 	ruleScope,
+	thenLower,
 	type Ty
 } from "#schema/value.ts"
 
@@ -53,12 +57,22 @@ export const relationParam = <const H extends Heading>(heading: H): RelationPara
 
 export type ParamSpec = FieldType<Ty> | RelationParamType<Heading>
 
-/** Each parameter as a rule reads it: a scalar one a term of its type, a relation one a source. */
+/** A scalar parameter as a term: an expression of its type, naming its parameter. */
+export interface Param<T extends Ty> extends Expr<T, never> {
+	readonly param: string
+}
+
+/** A relation parameter as a source, naming its parameter. */
+export interface RelationParam<H extends Heading> extends Source<never, H, never> {
+	readonly param: string
+}
+
+/** Each parameter as a read uses it: a scalar one a term of its type, a relation one a source. */
 export type ParamsOf<P> = {
 	readonly [K in keyof P & string]: P[K] extends RelationParamType<infer H>
-		? Source<never, H, never>
+		? RelationParam<H>
 		: P[K] extends FieldType<infer T>
-			? Expr<T, never>
+			? Param<T>
 			: never
 }
 
@@ -84,7 +98,8 @@ export const paramsOf = <P extends Readonly<Record<string, ParamSpec>>>(
 			if (isRelationParam(spec)) {
 				const h = headingOf(spec.relationParam, span, `the relation parameter ${name}`)
 				appendAll(refusals, h.refusals)
-				const source: Source<never, Heading, never> = {
+				const source: RelationParam<Heading> = {
+					param: name,
 					relations: [],
 					heading: spec.relationParam,
 					reads: [],
@@ -93,7 +108,11 @@ export const paramsOf = <P extends Readonly<Record<string, ParamSpec>>>(
 				}
 				return [name, source]
 			}
-			return [name, expr(spec.ty, () => ({ kind: "param", name }), [], [], [])]
+			const term: Param<Ty> = {
+				...expr(spec.ty, () => ({ kind: "param", name }), [], [], []),
+				param: name
+			}
+			return [name, term]
 		})
 	)
 	return {
@@ -112,15 +131,19 @@ export const paramsOf = <P extends Readonly<Record<string, ParamSpec>>>(
 	}
 }
 
+/** No parameters: a derived relation's body, a denial's violations. */
+export const noParams: Params<Record<never, never>> = { terms: {}, lower: () => [], refusals: [] }
+
 // ---------------------------------------------------------------------------------------------------------------
 // Layers as rules read them
 
-/** What a query reads: a layer, by the names of the relations it and its bases hold. */
+/** What a read reads: a layer, by the names of the relations it and its bases hold. */
 export interface ReadLayer<N extends string> extends Decl {
+	readonly info: SchemaInfo
 	readonly relationNames: ReadonlyArray<N>
 }
 
-/** A rule body: given the rule, its joins and the parameters, its projection. */
+/** A rule body: given the rule with its joins and the parameters, its projection. */
 export type RuleBody<N extends string, P, Tags> = (
 	r: Rule<N, never, never> & Joins<N>,
 	p: ParamsOf<P>
@@ -145,82 +168,86 @@ export interface RelExpr<Tags extends object> extends Refused {
 	readonly body: Lowering<D.RelationExpr>
 }
 
-/** Values in nested position: a nested relation's parent attributes, read as terms of their tags. */
+/** A read's result row: each attribute a term of its tag, naming the attribute (a nested relation's `outer` leaves). */
 export type Outer<Tags extends object> = {
-	readonly [K in keyof Tags]: Tags[K] extends Ty ? Expr<Tags[K], never> : never
+	readonly [K in keyof Tags & string]: Tags[K] extends Ty ? Field<Tags[K], K> : never
 }
 
 const outerOf = <Tags extends object>(tags: Tags, owner: object): Outer<Tags> =>
 	recordAs(
 		Object.fromEntries(
-			Object.entries(tags).map(([attribute, ty]) => [
+			Object.entries(tags).map(([attribute, ty]: readonly [string, Ty]) => [
 				attribute,
-				{ ty, vars: [], outers: [owner], refusals: [], expr: () => ({ kind: "outer", attribute }) }
+				{
+					ty,
+					attribute,
+					vars: [],
+					outers: [owner],
+					refusals: [],
+					expr: () => ({ kind: "outer", attribute })
+				}
 			])
 		)
 	)
 
 /** A nested relation's cardinality: every child tuple (`g.many`), or exactly one (`g.one`). */
-export interface Cardinality<C extends "many" | "one"> {
-	readonly cardinality: C
+export interface Cardinality {
+	readonly cardinality: "many" | "one"
 }
-export const many: Cardinality<"many"> = { cardinality: "many" }
-export const one: Cardinality<"one"> = { cardinality: "one" }
+export const many: Cardinality = { cardinality: "many" }
+export const one: Cardinality = { cardinality: "one" }
 
 /** An ordering term: an attribute of the result, ascending or descending. */
 export interface OrderTerm {
-	readonly ordering: (l: Lower) => D.Ordering
+	readonly ordering: D.Ordering
 }
-export const asc = (attribute: Expr<Ty, never>): OrderTerm => ({
-	ordering: (l) => orderingOf(attribute, l, "asc")
+export const asc = (attribute: Field<Ty, string>): OrderTerm => ({
+	ordering: { attribute: attribute.attribute, direction: "asc" }
 })
-export const desc = (attribute: Expr<Ty, never>): OrderTerm => ({
-	ordering: (l) => orderingOf(attribute, l, "desc")
+export const desc = (attribute: Field<Ty, string>): OrderTerm => ({
+	ordering: { attribute: attribute.attribute, direction: "desc" }
 })
-const orderingOf = (
-	attribute: Expr<Ty, never>,
-	l: Lower,
-	direction: "asc" | "desc"
-): D.Ordering => {
-	const e = attribute.expr(l)
-	return { attribute: e.kind === "outer" ? e.attribute : "", direction }
-}
 
 /** A take's count: a literal number of tuples, or a natural parameter. */
-export type TakeCount = number | Expr<readonly ["prim", "natural"], never>
+export type TakeCount = number | Param<readonly ["prim", "natural"]>
 
-const countOf = (count: TakeCount, l: Lower): D.Count => {
-	if (typeof count === "number") {
-		return { kind: "literal", count }
-	}
-	const e = count.expr(l)
-	return e.kind === "param" ? { kind: "param", name: e.name } : { kind: "literal", count: 0 }
+const countOf = (count: TakeCount): D.Count =>
+	typeof count === "number" ? { kind: "literal", count } : { kind: "param", name: count.param }
+
+/** Starts a read: its first rule. */
+export interface Read<N extends string, P> {
+	readonly rule: <Tags extends object>(body: RuleBody<N, P, Tags>) => Rules<N, P, Tags, object>
 }
 
-/** The stages of a read: rules (union arms), then nested relations, then an order, then a take. */
-export interface Rules<N extends string, P, Tags extends object> extends Nested<Tags> {
+/** The stages of a read, each holding `X` beside it (a query's declaration): rules, nested relations, order, take. */
+export type Rules<N extends string, P, Tags extends object, X extends object> = Nested<N, P, Tags, X> & {
 	/** Another arm of the union: its projection's tags must be this one's. */
-	readonly rule: (body: RuleBody<N, P, Tags>) => Rules<N, P, Tags>
+	readonly rule: (body: RuleBody<N, P, Tags>) => Rules<N, P, Tags, X>
 }
 
-export interface Nested<Tags extends object> extends Ordered<Tags> {
-	/** Nested relations, by name: each child read with its parent's attributes as terms, `g.many` or `g.one`. */
-	readonly nest: <
-		const C extends Readonly<Record<string, (outer: Outer<Tags>) => RelExpr<object>>>
-	>(
-		children: C,
-		cardinality: Cardinality<"many" | "one">
-	) => Nested<Tags>
+export type Nested<N extends string, P, Tags extends object, X extends object> = Ordered<Tags, X> & {
+	/**
+	 * Nested relations, by name: each child a read with the parent's parameters, its parent's attributes as terms,
+	 * `g.many` or `g.one`.
+	 */
+	readonly nest: (
+		children: Readonly<Record<string, (child: Read<N, P>, outer: Outer<Tags>) => RelExpr<object>>>,
+		cardinality: Cardinality
+	) => Nested<N, P, Tags, X>
 	/** The result's order: attributes of its heading, each ascending or descending. */
 	readonly orderBy: (
 		terms: (h: Outer<Tags>) => readonly [OrderTerm, ...Array<OrderTerm>]
-	) => Ordered<Tags>
+	) => Ordered<Tags, X>
 }
 
-export interface Ordered<Tags extends object> extends RelExpr<Tags> {
-	/** The first `count` tuples of the ordered result. */
-	readonly take: (count: TakeCount) => RelExpr<Tags>
-}
+export type Ordered<Tags extends object, X extends object> = RelExpr<Tags> &
+	X & {
+		/** The first `count` tuples of the ordered result. */
+		readonly take: (count: TakeCount) => RelExpr<Tags> & X
+	}
+
+/** What a read's stages hold beside their expression: a query's declaration, built from the expression. */
+export type Finish<X extends object> = <Tags extends object>(e: RelExpr<Tags>) => X
 
 const relExprOf = <Tags extends object>(
 	tags: Tags,
@@ -232,35 +259,52 @@ const relExprOf = <Tags extends object>(
 	body: refusals.length > 0 ? { kind: "refused" } : body
 })
 
-const ordered = <Tags extends object>(e: RelExpr<Tags>): Ordered<Tags> => ({
-	...e,
+const finished = <Tags extends object, X extends object>(
+	e: RelExpr<Tags>,
+	finish: Finish<X>
+): RelExpr<Tags> & X => ({ ...e, ...finish(e) })
+
+const ordered = <Tags extends object, X extends object>(
+	e: RelExpr<Tags>,
+	finish: Finish<X>
+): Ordered<Tags, X> => ({
+	...finished(e, finish),
 	take: (count) => {
 		const span = here()
-		return relExprOf(
-			e.tags,
-			[
-				...e.refusals,
-				...refusedWhen(
-					typeof count === "number" && (!Number.isSafeInteger(count) || count < 1),
-					"GZ0102",
-					span,
-					"a take keeps at least one tuple"
+		return finished(
+			relExprOf(
+				e.tags,
+				[
+					...e.refusals,
+					...refusedWhen(
+						typeof count === "number" && (!Number.isSafeInteger(count) || count < 1),
+						"GZ0102",
+						span,
+						"a take keeps at least one tuple"
+					)
+				],
+				thenLower(e.body, (l, input) =>
+					l.spanned({ kind: "take", input, count: countOf(count) }, span)
 				)
-			],
-			thenLowers(e.body, (l, input) =>
-				l.spanned({ kind: "take", input, count: countOf(count, l) }, span)
-			)
+			),
+			finish
 		)
 	}
 })
 
-const nested = <Tags extends object>(e: RelExpr<Tags>): Nested<Tags> => ({
-	...ordered(e),
+const nested = <N extends string, P, Tags extends object, X extends object>(
+	params: ParamsOf<P>,
+	e: RelExpr<Tags>,
+	finish: Finish<X>
+): Nested<N, P, Tags, X> => ({
+	...ordered(e, finish),
 	nest: (children, cardinality) => {
 		const span = here()
 		const owner = {}
 		const outer = outerOf(e.tags, owner)
-		const made = Object.entries(children).map(([name, child]) => [name, child(outer)] as const)
+		const made = Object.entries(children).map(
+			([name, child]) => [name, child(readOf<N, P>(params), outer)] as const
+		)
 		const refusals = [
 			...e.refusals,
 			...made.flatMap(([, c]) => c.refusals),
@@ -274,6 +318,7 @@ const nested = <Tags extends object>(e: RelExpr<Tags>): Nested<Tags> => ({
 			)
 		]
 		return nested(
+			params,
 			relExprOf(
 				e.tags,
 				refusals,
@@ -287,7 +332,8 @@ const nested = <Tags extends object>(e: RelExpr<Tags>): Nested<Tags> => ({
 						),
 					e.body
 				)
-			)
+			),
+			finish
 		)
 	},
 	orderBy: (terms) => {
@@ -297,23 +343,17 @@ const nested = <Tags extends object>(e: RelExpr<Tags>): Nested<Tags> => ({
 			relExprOf(
 				e.tags,
 				e.refusals,
-				thenLowers(e.body, (l, input) =>
+				thenLower(e.body, (l, input) =>
 					l.spanned(
-						{
-							kind: "order",
-							input,
-							by: [first.ordering(l), ...rest.map((t) => t.ordering(l))]
-						},
+						{ kind: "order", input, by: [first.ordering, ...rest.map((t) => t.ordering)] },
 						span
 					)
 				)
-			)
+			),
+			finish
 		)
 	}
 })
-
-const thenLowers = <A, B>(x: Lowering<A>, f: (l: Lower, a: A) => B): Lowering<B> =>
-	x.kind === "refused" ? { kind: "refused" } : { kind: "lowers", lower: (l) => f(l, x.lower(l)) }
 
 const bothLower = <A, B, C>(
 	x: Lowering<A>,
@@ -324,38 +364,42 @@ const bothLower = <A, B, C>(
 		? { kind: "refused" }
 		: { kind: "lowers", lower: (l) => f(l, x.lower(l), y.lower(l)) }
 
-/** A union of rules: its arms, each a projection of the same tags. */
-export const rulesOf = <N extends string, P, Tags extends object>(
+/** A union of rules, its first arm `first`, each stage holding what `finish` builds of it. */
+export const rulesOf = <N extends string, P, Tags extends object, X extends object>(
 	params: ParamsOf<P>,
-	first: Projected<Tags>
-): Rules<N, P, Tags> => {
-	const rest: Array<Projected<Tags>> = []
-	const make = (): Rules<N, P, Tags> => {
-		const refusals = [first, ...rest].flatMap((a) => a.refusals)
-		const head = first.rule
-		const tail = rest.map((a) => a.rule)
+	first: Projected<Tags>,
+	finish: Finish<X>
+): Rules<N, P, Tags, X> => {
+	const make = (rest: ReadonlyArray<Projected<Tags>>): Rules<N, P, Tags, X> => {
+		const arms = [first, ...rest]
+		const lowered = arms.flatMap((a) => (a.rule.kind === "lowers" ? [a.rule.lower] : []))
+		const [head, ...tail] = lowered
 		const body: Lowering<D.RelationExpr> =
-			head.kind === "lowers" && tail.every((r) => r.kind === "lowers")
+			head !== undefined && lowered.length === arms.length
 				? {
 						kind: "lowers",
-						lower: (l) => ({
-							kind: "rules",
-							arms: [
-								head.lower(l),
-								...tail.flatMap((r) => (r.kind === "lowers" ? [r.lower(l)] : []))
-							]
-						})
+						lower: (l) => ({ kind: "rules", arms: [head(l), ...tail.map((r) => r(l))] })
 					}
 				: { kind: "refused" }
 		return {
-			...nested(relExprOf(first.tags, refusals, body)),
-			rule: (b) => {
-				rest.push(runRule(params, b))
-				return make()
-			}
+			...nested(
+				params,
+				relExprOf(
+					first.tags,
+					arms.flatMap((a) => a.refusals),
+					body
+				),
+				finish
+			),
+			rule: (b) => make([...rest, runRule(params, b)])
 		}
 	}
-	return make()
+	return make([])
 }
+
+/** A read with no declaration of its own (a nested relation's child), over `params`. */
+export const readOf = <N extends string, P>(params: ParamsOf<P>): Read<N, P> => ({
+	rule: (body) => rulesOf(params, runRule(params, body), () => ({}))
+})
 
 export type { Aggregate, HeadShape, TagsOf }

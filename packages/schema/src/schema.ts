@@ -1,1434 +1,141 @@
 /**
- * The schema token and its constructors: `g.schema("Qti")` is a pure value naming a schema layer, and every
- * declaration of that layer is made by one of its methods, carrying the layer's name as its `schema`, typed `S`, so a
- * reference across schemas is a tsc error. Each constructor returns a plain value holding its refusals and, where it
- * holds none, its lowering (value.ts DeclInfo); the exported ones are the schema module's declarations (desc-of.ts).
+ * Schema layers and their members, as free constructors (`g.relation`, `g.inclusion`, ...): every member is a plain
+ * value named by the literal its constructor is given, and a layer lists its members, `g.schema("Published",
+ * [PublishedForm, ...], [g.inclusion(...), ...])`, or `g.layer("Grading", [Published], relations, statements)` over its
+ * bases. The layer's relation names type the rules that read it (rule.ts), so an atom over a relation of no layer below
+ * is a type error. Named types (refinements, enumerations, sums) are listed by no layer: each is placed in the lowest
+ * layer whose members reach it (desc-of.ts).
+ *
+ * Every option is a value (`g.hidden`, `g.keyed`, `g.immutable`), never a string; every attribute a member names is a
+ * handle of its relation's row (`(r) => [r.test]`), never a string. Each constructor returns a value holding its
+ * refusals and, where it holds none, its lowering (value.ts DeclInfo).
  */
 
+import { allReadingAs, readingAs, recordAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
+import { type ReadLayer, type RuleBody, runRule } from "#schema/query.ts"
 import {
-	type CallableOf,
-	type ClaimsOf,
-	type ExprOf,
-	paramsOf,
-	type Projection,
-	type Readable,
-	type RelationParam,
-	type RuleBuilder,
-	ruleExpr,
-	type Lookups,
-	lookupsOf
-} from "#schema/query.ts"
+	type HeadShape,
+	isVar,
+	type Joins,
+	joinsOf,
+	type Projected,
+	type Source,
+	type TagsOf
+} from "#schema/rule.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	attributesOf,
 	type Bool,
 	type Decl,
-	type DeclInfo,
+	declInfo,
 	type DeclKindOf,
 	type Expr,
+	expr,
 	type FieldType,
+	type Field,
 	type Free,
 	type Heading,
 	type HeadingOf,
 	headingOf,
 	here,
-	isBaseField,
 	leaf,
 	type Literals,
 	type Lower,
 	type Lowered,
 	type Lowering,
+	lowers,
+	type Member,
+	memberPlacement,
+	memberReading,
+	type Placement,
 	nonEmptyOf,
 	type Refusal,
+	refusedLowering,
 	refusedWhen,
 	type Row,
 	rowOfHeading,
-	thenLower,
 	type SchemaInfo,
+	thenLower,
 	type Ty,
+	typePlacement,
 	type Valued,
 	valued,
 	writingOf
 } from "#schema/value.ts"
 
-const refusedLowering: Lowering<Lowered> = { kind: "refused" }
-
-const lowers = (lower: (l: Lower) => Lowered): Lowering<Lowered> => ({ kind: "lowers", lower })
-
-/** A declaration: it lowers only where it holds no refusal. */
-const declInfo = (
-	kind: DeclKindOf,
-	schema: SchemaInfo,
-	name: string,
-	span: SourceSpan,
-	refusals: ReadonlyArray<Refusal>,
-	lowering: Lowering<Lowered>
-): DeclInfo => ({
-	kind,
-	schema,
-	name,
-	span,
-	refusals,
-	lowering: refusals.length > 0 ? refusedLowering : lowering
-})
-
-const keyRefusals = (
-	heading: Heading,
-	key: ReadonlyArray<string>,
-	span: SourceSpan
-): ReadonlyArray<Refusal> => [
-	...key.flatMap((k) =>
-		refusedWhen(
-			!Object.hasOwn(heading, k),
-			"GZ0103",
-			span,
-			`key attribute ${JSON.stringify(k)} is no attribute of the relation`
-		)
-	),
-	...refusedWhen(
-		new Set(key).size !== key.length,
-		"GZ0104",
-		span,
-		"a key names an attribute twice"
-	),
-	...refusedWhen(key.length === 0, "GZ0101", span, "a key needs at least one attribute")
-]
-
-export type WriteMode = "insertOnly" | "mutable" | "derived"
+// ---------------------------------------------------------------------------------------------------------------
+// Option values
 
 /** Whether a write refused by a constraint may disclose that a tuple its caller cannot read exists. */
-export type Disclosure = "hidden" | "disclosed"
-
-export interface Relation<
-	S extends string,
-	H extends Heading,
-	M extends WriteMode
-> extends Readable<S, H> {
-	readonly mode: M
-	readonly key: ReadonlyArray<keyof H & string>
+export interface Disclosure {
+	readonly disclosure: D.Constraint["disclosure"]
 }
+export const hidden: Disclosure = { disclosure: "hidden" }
+export const disclosed: Disclosure = { disclosure: "disclosed" }
 
-export interface Refinement<S extends string, N extends string, V>
-	extends FieldType<readonly ["refinement", S, N]>, Decl {
+/** Whether a lock group's first insert of a key is its only one. */
+export interface FirstInsert {
+	readonly firstInsert: D.LockGroup["firstInsert"]
+}
+export const writeOnce: FirstInsert = { firstInsert: "writeOnce" }
+export const anyFirstInsert: FirstInsert = { firstInsert: "any" }
+
+/** How a lock group's tuples are locked: one key at a time, or the whole group at once. */
+export interface Locking {
+	readonly locking: D.LockGroup["locking"]
+}
+export const keyed: Locking = { locking: "keyed" }
+export const bulk: Locking = { locking: "bulk" }
+
+/** A declared function's language. */
+export interface Language {
+	readonly language: D.Fn["language"]
+}
+export const sql: Language = { language: "sql" }
+export const plpgsql: Language = { language: "plpgsql" }
+
+/** A declared function's volatility. */
+export interface Volatility {
+	readonly volatility: D.Fn["volatility"]
+}
+export const immutable: Volatility = { volatility: "immutable" }
+export const stable: Volatility = { volatility: "stable" }
+export const volatile: Volatility = { volatility: "volatile" }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Named types
+
+export interface Refinement<N extends string, V>
+	extends FieldType<readonly ["refinement", N]>, Decl {
 	readonly name: N
 	/** The literal of `value`, of the refinement type: `V` is its base's literal type (a pattern's inferred text type). */
-	readonly of: (value: V) => Valued<readonly ["refinement", S, N]>
+	readonly of: (value: V) => Valued<readonly ["refinement", N]>
 }
 
-export interface Enumeration<S extends string, N extends string> extends Decl {
+export interface Enumeration<N extends string, Vs extends string> extends Decl {
 	readonly name: N
-	readonly values: ReadonlyArray<string>
+	/** Each value of the enumerated type, by its name: `Kind.value.element`. */
+	readonly value: { readonly [V in Vs]: Valued<readonly ["enum", N]> }
 	/** One value of the enumerated type, as an attribute's type. */
-	readonly one: FieldType<readonly ["enum", S, N]>
+	readonly one: FieldType<readonly ["enum", N]>
 	/** A set of its values, as an attribute's type. */
-	readonly set: FieldType<readonly ["set", S, N]>
+	readonly set: FieldType<readonly ["set", N]>
 }
 
-export interface Sum<S extends string, N extends string>
-	extends FieldType<readonly ["sum", S, N]>, Decl {
+export interface Sum<N extends string> extends FieldType<readonly ["sum", N]>, Decl {
 	readonly name: N
 }
 
-export interface LockGroup<S extends string> extends Decl {
-	readonly name: string
-	readonly schema: S
-}
-
-export interface Claims<S extends string, C extends Heading> extends ClaimsOf<S, C> {
-	readonly source: D.ClaimsSource
-}
-
-export interface Program<S extends string> extends Decl {
-	readonly name: string
-	readonly schema: S
-}
-
-export interface Principal<S extends string> extends Decl {
-	readonly name: string
-	readonly schema: S
-}
-
-/** A psql login: a database login for people's own reads at a psql prompt, holding exactly its principals' reads. */
-export interface PsqlLogin<S extends string> extends Decl {
-	readonly name: string
-	readonly schema: S
-}
-
-export interface LoginRole<S extends string> extends Decl {
-	readonly name: string
-	readonly schema: S
-}
-
-export interface Watch<S extends string> extends Decl {
-	readonly name: string
-	readonly schema: S
-}
-
-export interface Constraint<S extends string> extends Decl {
-	readonly schema: S
-}
-
-/** A key or inclusion constraint a program's changes may raise, answered as the named success arm, not refused. */
-export interface ExpectedOutcome<S extends string> {
-	readonly constraint: Constraint<S>
-	readonly arm: string
-}
-
-/** A relation's attributes, for a key or inclusion dependency: the relation and its attributes, in order. */
-export interface Columns<S extends string> {
-	readonly relation: Readable<S, Heading>
-	readonly attributes: ReadonlyArray<string>
-	/** The side's selection: the tuples of the relation the side reads, each conjunct over the relation's own row. */
-	readonly selection: ReadonlyArray<Expr<Bool>>
-	readonly refusals: ReadonlyArray<Refusal>
-}
-
-/** A change of an update program, or a read-back: its refusals, and how it lowers where it holds none. */
-export interface Change<S extends string> {
-	readonly schema: S
-	readonly change: Lowering<D.Change>
-	readonly refusals: ReadonlyArray<Refusal>
-}
-
-export interface ReadBack<S extends string> {
-	readonly schema: S
-	readonly readBack: ExprOf
-	readonly name: string
-	readonly span: SourceSpan
-}
-
-export interface ChangeTuples<S extends string, H extends Heading> {
-	/** A name declares the caller-written fields. A handle reuses the rows already declared in this program. */
-	readonly fromInput: (input: string | RelationParam<H>) => GuardedChange<S, H>
-	/** Tuples of a rule. */
-	readonly fromQuery: (body: (q: RuleBuilder<S>) => Projection) => GuardedChange<S, H>
-}
-
-export interface GuardedChange<S extends string, H extends Heading> extends Change<S> {
-	/** A guard over each tuple written: the call is refused unless it holds. Chained, each a conjunct. */
-	readonly where: (guard: (row: Row<H>, u: Lookups<S>) => Expr<Bool>) => GuardedChange<S, H>
-}
-
-export interface UpdateBuilder<S extends string> extends Lookups<S> {
-	/** Declare one set of rows for all changes that use it. */
-	readonly relationParam: RuleBuilder<S>["relationParam"]
-	readonly insert: <H extends Heading>(
-		r: Relation<S, H, "insertOnly" | "mutable">
-	) => ChangeTuples<S, H>
-	readonly put: <H extends Heading>(
-		r: Relation<S, H, "insertOnly" | "mutable">
-	) => ChangeTuples<S, H>
-	readonly update: <H extends Heading>(r: Relation<S, H, "mutable">) => ChangeTuples<S, H>
-	readonly delete: <H extends Heading>(r: Relation<S, H, "mutable">) => ChangeTuples<S, H>
-	readonly param: <T extends Ty>(name: string, type: FieldType<T>) => Expr<T>
-	readonly readBack: (name: string, body: (q: RuleBuilder<S>) => Projection) => ReadBack<S>
-}
-
-/** A policy's tuples: every tuple, or those meeting a predicate over the tuple and the principal's claims. */
-export type PolicyTuples<S extends string, H extends Heading> =
-	| { readonly kind: "all" }
-	| { readonly kind: "where"; readonly predicate: (row: Row<H>, p: Lookups<S>) => Expr<Bool> }
-
-export interface Tool<S extends string> {
-	readonly program: Program<S>
-	readonly title: string
-	readonly confirm: D.Confirm
-	readonly ui: D.Tool["ui"]
-}
-
-export interface Route<S extends string> {
-	readonly method: "GET" | "POST"
-	readonly path: string
-	readonly program: Program<S>
-}
-
-export interface Endpoint<S extends string> extends Decl {
-	readonly name: string
-	readonly schema: S
-}
-
-export interface SchemaToken<S extends string, R extends string> extends Decl {
-	readonly name: S
-	readonly info: SchemaInfo
-	/** The layers whose declarations its builders read: itself and every layer below it, by name. */
-	readonly readable: ReadonlyArray<R>
-
-	readonly refinement: <const N extends string, V>(
-		name: N,
-		base: FieldType<Ty> & Literals<V>
-	) => Refinement<S, N, V>
-	readonly checkedRefinement: <const N extends string, V>(
-		name: N,
-		base: FieldType<Ty> & Literals<V>,
-		check: (value: Expr<Free>) => Expr<Bool>
-	) => Refinement<S, N, V>
-	readonly enumeration: <const N extends string>(
-		name: N,
-		values: ReadonlyArray<string>
-	) => Enumeration<S, N>
-	readonly unorderedEnumeration: <const N extends string>(
-		name: N,
-		values: ReadonlyArray<string>
-	) => Enumeration<S, N>
-	readonly sum: <const N extends string>(
-		name: N,
-		arms: Readonly<Record<string, Heading>>
-	) => Sum<S, N>
-
-	readonly relation: <H extends Heading>(
-		name: string,
-		attributes: H,
-		key: ReadonlyArray<keyof H & string>
-	) => Relation<S, H, "insertOnly">
-	/** An insert-only relation on its lock group's clock: its key leads with the group's key, its stamps share the group's head. */
-	readonly relationUnder: <H extends Heading>(
-		group: LockGroup<R>,
-		name: string,
-		attributes: H,
-		key: ReadonlyArray<keyof H & string>
-	) => Relation<S, H, "insertOnly">
-	readonly mutable: <H extends Heading>(
-		group: LockGroup<R>,
-		name: string,
-		attributes: H,
-		key: ReadonlyArray<keyof H & string>
-	) => Relation<S, H, "mutable">
-	readonly derived: <H extends Heading>(
-		name: string,
-		heading: H,
-		key: ReadonlyArray<keyof H & string>,
-		body: (d: RuleBuilder<R>) => Projection
-	) => Relation<S, H, "derived">
-	readonly constant: <H extends Heading>(
-		name: string,
-		heading: H,
-		key: ReadonlyArray<keyof H & string>,
-		tuples: ReadonlyArray<{ readonly [K in keyof H]: Valued<Ty> }>
-	) => Relation<S, H, "derived">
-
-	readonly lockGroup: (
-		name: string,
-		key: Heading,
-		firstInsert: "writeOnce" | "any",
-		locking: "keyed" | "bulk"
-	) => LockGroup<S>
-	readonly key: (name: string, disclosure: Disclosure, columns: Columns<R>) => Constraint<S>
-	readonly inclusion: (
-		name: string,
-		disclosure: Disclosure,
-		from: Columns<R>,
-		to: Columns<R>
-	) => Constraint<S>
-	readonly tupleConstraint: <H extends Heading>(
-		name: string,
-		disclosure: Disclosure,
-		r: Relation<R, H, WriteMode>,
-		predicate: (row: Row<H>) => Expr<Bool>
-	) => Constraint<S>
-	readonly denial: (
-		name: string,
-		disclosure: Disclosure,
-		violations: (q: RuleBuilder<R>) => Projection
-	) => Constraint<S>
-	readonly firstWriterWinsKey: <H extends Heading>(
-		name: string,
-		disclosure: Disclosure,
-		r: Relation<R, H, "insertOnly" | "mutable">
-	) => Constraint<S>
-	readonly denseSequence: <H extends Heading>(
-		name: string,
-		disclosure: Disclosure,
-		r: Relation<R, H, "insertOnly" | "mutable">,
-		attribute: keyof H & string
-	) => Constraint<S>
-
-	readonly fn: (
-		name: string,
-		args: Heading,
-		returns: D.Fn["returns"],
-		language: D.Fn["language"],
-		volatility: D.Fn["volatility"],
-		body: string
-	) => Program<S>
-	readonly relationFn: <A extends Heading, H extends Heading>(
-		name: string,
-		args: A,
-		returns: H,
-		rows: number,
-		language: D.Fn["language"],
-		volatility: D.Fn["volatility"],
-		body: string
-	) => CallableOf<S, A, H>
-	readonly claims: <C extends Heading>(
-		name: string,
-		attributes: C,
-		source: D.ClaimsSource
-	) => Claims<S, C>
-
-	readonly query: (name: string, body: (q: RuleBuilder<R>) => Projection) => Program<S>
-	readonly queryOne: (name: string, body: (q: RuleBuilder<R>) => Projection) => Program<S>
-	readonly updateProgram: (
-		name: string,
-		mode: "call" | "load",
-		body: (u: UpdateBuilder<R>) => ReadonlyArray<Change<R> | ReadBack<R>>,
-		expected: ReadonlyArray<ExpectedOutcome<R>>
-	) => Program<S>
-
-	readonly principal: (
-		name: string,
-		claims: ReadonlyArray<Claims<R, Heading>>,
-		reads: ReadonlyArray<Program<R> | Readable<R, Heading>>,
-		updates: ReadonlyArray<Program<R>>,
-		releases: ReadonlyArray<{
-			readonly relation: Readable<R, Heading>
-			readonly kind: "guarded" | "interactive"
-		}>,
-		hiddenReads: ReadonlyArray<Readable<R, Heading>>
-	) => Principal<S>
-	readonly readPolicy: <H extends Heading>(
-		principal: Principal<R>,
-		r: Relation<R, H, WriteMode>,
-		attributes: ReadonlyArray<keyof H & string>,
-		using: PolicyTuples<R, H>
-	) => Constraint<S>
-	readonly insertPolicy: <H extends Heading>(
-		principal: Principal<R>,
-		r: Relation<R, H, WriteMode>,
-		check: PolicyTuples<R, H>
-	) => Constraint<S>
-	readonly updatePolicy: <H extends Heading>(
-		principal: Principal<R>,
-		r: Relation<R, H, WriteMode>,
-		attributes: ReadonlyArray<keyof H & string>,
-		using: PolicyTuples<R, H>,
-		check: PolicyTuples<R, H>
-	) => Constraint<S>
-	readonly deletePolicy: <H extends Heading>(
-		principal: Principal<R>,
-		r: Relation<R, H, WriteMode>,
-		using: PolicyTuples<R, H>
-	) => Constraint<S>
-	readonly loginRole: (
-		name: string,
-		principals: ReadonlyArray<Principal<R>>,
-		connections: number,
-		slaMillis: number
-	) => LoginRole<S>
-
-	/**
-	 * A watch: `query`, a query of this layer, whose readers re-read it at most every `freshnessMillis` milliseconds (a
-	 * positive safe integer).
-	 */
-	readonly watch: (name: string, query: Program<R>, freshnessMillis: number) => Watch<S>
-
-	/**
-	 * A psql login named `name`, reading as each of `principals` (at least one) reads: a login for a person at a psql
-	 * prompt, which no generated module serves. No principal is GZ0101.
-	 */
-	readonly psqlLogin: (name: string, principals: ReadonlyArray<Principal<R>>) => PsqlLogin<S>
-
-	readonly mcp: (
-		name: string,
-		title: string,
-		loginRole: LoginRole<R>,
-		principal: Principal<R>,
-		description: string,
-		apps: "reads" | "readsAndWrites",
-		tools: ReadonlyArray<Tool<R>>,
-		resources: ReadonlyArray<D.McpResource>
-	) => Endpoint<S>
-	readonly http: (
-		name: string,
-		loginRole: LoginRole<R>,
-		principal: Principal<R>,
-		routes: ReadonlyArray<Route<R>>
-	) => Endpoint<S>
-}
-
-const sideOf = (c: Columns<string>, l: Lower, attributes: D.NonEmpty<string>): D.Side => {
-	const [first, ...rest] = attributes
-	return {
-		relation: l.ref(c.relation),
-		terms: [
-			{ kind: "attribute", attribute: first },
-			...rest.map((attribute) => ({ kind: "attribute" as const, attribute }))
-		],
-		where: c.selection.map((conjunct) => conjunct.expr(l))
-	}
-}
-
-const fieldRow = <H extends Heading>(heading: H): Row<H> =>
-	rowOfHeading(heading, (attribute) => ({ kind: "field", attribute }))
-
-const builtSchema = <S extends R, R extends string>(
-	name: S,
-	info: SchemaInfo,
-	readable: ReadonlyArray<R>
-): SchemaToken<S, R> => {
-	const relationValue = <H extends Heading, M extends WriteMode>(
-		span: SourceSpan,
-		n: string,
-		heading: H,
-		key: ReadonlyArray<keyof H & string>,
-		mode: M,
-		refusals: ReadonlyArray<Refusal>,
-		definition: Lowering<(entries: HeadingOf) => D.Definition>
-	): Relation<S, H, M> => {
-		const h = headingOf(heading, span, `relation ${n}`)
-		const k = nonEmptyOf(key)
-		return {
-			name: n,
-			heading,
-			key,
-			mode,
-			schema: name,
-			decl: declInfo(
-				"relation",
-				info,
-				n,
-				span,
-				[...h.refusals, ...keyRefusals(heading, key, span), ...refusals],
-				h.entries.kind === "nonEmpty" && k.kind === "nonEmpty"
-					? relationLowering(span, n, k.items, h.entries.items, definition)
-					: refusedLowering
-			)
-		}
-	}
-	const baseOf = (l: Lower, entries: HeadingOf, writeMode: D.WriteMode): D.Definition => {
-		const [[first, firstSpec], ...rest] = entries
-		const attribute = (n: string, spec: FieldType<Ty>): D.BaseAttribute => ({
-			name: n,
-			type: spec.type(l),
-			writing: writingOf(spec, l)
-		})
-		return {
-			kind: "base",
-			writeMode,
-			attributes: [attribute(first, firstSpec), ...rest.map(([n, s]) => attribute(n, s))]
-		}
-	}
-	const constraintValue = (
-		cname: string,
-		disclosure: Disclosure,
-		span: SourceSpan,
-		refusals: ReadonlyArray<Refusal>,
-		lowering: Lowering<(l: Lower) => D.ConstraintRule>
-	): Constraint<S> => ({
-		schema: name,
-		decl: declInfo(
-			"constraint",
-			info,
-			cname,
-			span,
-			refusals,
-			thenLower(lowering, (l, rule) => ({
-				kind: "constraint",
-				node: l.spanned({ name: cname, disclosure, rule: rule(l) }, span)
-			}))
-		)
-	})
-	const policyValue = (
-		principal: Principal<R>,
-		r: Readable<R, Heading>,
-		span: SourceSpan,
-		refusals: ReadonlyArray<Refusal>,
-		rule: Lowering<(l: Lower) => D.PolicyRule>
-	): Constraint<S> => ({
-		schema: name,
-		decl: declInfo(
-			"policy",
-			info,
-			"",
-			span,
-			refusals,
-			thenLower(rule, (l, ruleOf) => ({
-				kind: "policy",
-				node: l.spanned({ principal: l.ref(principal), relation: l.ref(r), rule: ruleOf(l) }, span)
-			}))
-		)
-	})
-	const always = (
-		node: (l: Lower) => D.ConstraintRule
-	): Lowering<(l: Lower) => D.ConstraintRule> => ({
-		kind: "lowers",
-		lower: () => node
-	})
-	const queryValue = (
-		span: SourceSpan,
-		n: string,
-		cardinality: "many" | "one",
-		body: (q: RuleBuilder<R>) => Projection
-	): Program<S> => {
-		const params = paramsOf("parameters")
-		const e = ruleExpr<R>(span, params, body)
-		return {
-			name: n,
-			schema: name,
-			decl: declInfo(
-				"query",
-				info,
-				n,
-				span,
-				[...e.refusals, ...params.refusals()],
-				thenLower(e.lowering, (l, lowered) => ({
-					kind: "query",
-					node: l.spanned({ name: n, cardinality, params: params.lower(l), body: lowered }, span)
-				}))
-			)
-		}
-	}
-	const self: SchemaToken<S, R> = {
-		name,
-		info,
-		readable,
-		decl: declInfo("schema", info, info.name, info.span, [], refusedLowering),
-
-		refinement: (n, base) => refinementValue(name, info, here(), n, base, { kind: "none" }),
-		checkedRefinement: (n, base, check) =>
-			refinementValue(name, info, here(), n, base, {
-				kind: "check",
-				predicate: check(leaf(["free"], { kind: "value" }))
-			}),
-		enumeration: (n, values) =>
-			enumerationValue<S, typeof n>(name, info, here(), n, values, "ordered"),
-		unorderedEnumeration: (n, values) =>
-			enumerationValue<S, typeof n>(name, info, here(), n, values, "unordered"),
-		sum: (n, arms) => {
-			const span = here()
-			const entries = nonEmptyOf(Object.entries(arms))
-			const decl = declInfo(
-				"sum",
-				info,
-				n,
-				span,
-				[
-					...Object.values(arms).flatMap((fields) =>
-						Object.values(fields).flatMap((t) => t.refusals)
-					),
-					...refusedWhen(
-						entries.kind === "empty",
-						"GZ0101",
-						span,
-						`sum type ${n} needs at least one arm`
-					)
-				],
-				entries.kind === "nonEmpty"
-					? lowers((l) => {
-							const arm = ([tag, fields]: readonly [string, Heading]): D.SumArm => ({
-								tag,
-								attributes: Object.entries(fields).map(([a, t]) => ({ name: a, type: t.type(l) })),
-								check: { kind: "none" }
-							})
-							const [first, ...rest] = entries.items
-							return {
-								kind: "sum",
-								node: l.spanned({ name: n, arms: [arm(first), ...rest.map(arm)] }, span)
-							}
-						})
-					: refusedLowering
-			)
-			const ref: Decl = { decl }
-			return {
-				name: n,
-				decl,
-				refusals: [],
-				ty: ["sum", name, n],
-				type: (l) => ({ kind: "sum", name: l.ref(ref) })
-			}
-		},
-
-		relation: (n, attributes, key) =>
-			relationValue(here(), n, attributes, key, "insertOnly", [], {
-				kind: "lowers",
-				lower: (l) => (entries) =>
-					baseOf(l, entries, { kind: "insertOnly", clock: { kind: "own" } })
-			}),
-		relationUnder: (group, n, attributes, key) =>
-			relationValue(here(), n, attributes, key, "insertOnly", [], {
-				kind: "lowers",
-				lower: (l) => (entries) =>
-					baseOf(l, entries, {
-						kind: "insertOnly",
-						clock: { kind: "group", lockGroup: l.ref(group) }
-					})
-			}),
-		mutable: (group, n, attributes, key) =>
-			relationValue(here(), n, attributes, key, "mutable", [], {
-				kind: "lowers",
-				lower: (l) => (entries) => baseOf(l, entries, { kind: "mutable", lockGroup: l.ref(group) })
-			}),
-		derived: (n, heading, key, body) => {
-			const span = here()
-			const params = paramsOf("none")
-			const e = ruleExpr<R>(span, params, body)
-			return relationValue(
-				span,
-				n,
-				heading,
-				key,
-				"derived",
-				[...e.refusals, ...params.refusals()],
-				thenLower(e.lowering, (l, lowered) => (entries: HeadingOf) => ({
-					kind: "derived",
-					heading: attributesOf(entries, l),
-					body: lowered
-				}))
-			)
-		},
-		constant: (n, heading, key, tuples) => {
-			const span = here()
-			const attributes = Object.keys(heading)
-			const cells = tuples.map((t) => attributes.map((a) => t[a]))
-			return relationValue(
-				span,
-				n,
-				heading,
-				key,
-				"derived",
-				[
-					...cells.flatMap((row) => row.flatMap((c) => (c === undefined ? [] : c.refusals))),
-					...refusedWhen(
-						cells.some((row) => row.includes(undefined)),
-						"GZ0103",
-						span,
-						`a tuple of ${n} lacks a value of an attribute`
-					)
-				],
-				{
-					kind: "lowers",
-					lower: (l) => (entries) => ({
-						kind: "derived",
-						heading: attributesOf(entries, l),
-						body: l.spanned(
-							{
-								kind: "values",
-								heading: attributesOf(entries, l),
-								tuples: cells.map((row) =>
-									row.flatMap((c) => (c === undefined ? [] : [c.value(l)]))
-								)
-							},
-							span
-						)
-					})
-				}
-			)
-		},
-
-		lockGroup: (n, key, firstInsert, locking) => {
-			const span = here()
-			const h = headingOf(key, span, `lock group ${n}'s key`)
-			return {
-				name: n,
-				schema: name,
-				decl: declInfo(
-					"lockGroup",
-					info,
-					n,
-					span,
-					h.refusals,
-					h.entries.kind === "nonEmpty"
-						? ((items: HeadingOf) =>
-								lowers((l) => ({
-									kind: "lockGroup",
-									node: l.spanned(
-										{ name: n, key: attributesOf(items, l), firstInsert, locking },
-										span
-									)
-								})))(h.entries.items)
-						: refusedLowering
-				)
-			}
-		},
-		key: (cname, disclosure, columns) => {
-			const span = here()
-			const side = sideLowering(columns, span)
-			return constraintValue(
-				cname,
-				disclosure,
-				span,
-				side.refusals,
-				thenLower(side.lowering, (_, s) => (l: Lower): D.ConstraintRule => ({
-					kind: "key",
-					side: s(l)
-				}))
-			)
-		},
-		inclusion: (cname, disclosure, from, to) => {
-			const span = here()
-			const f = sideLowering(from, span)
-			const t = sideLowering(to, span)
-			return constraintValue(
-				cname,
-				disclosure,
-				span,
-				[
-					...f.refusals,
-					...t.refusals,
-					...refusedWhen(
-						from.attributes.length !== to.attributes.length,
-						"GZ0102",
-						span,
-						"an inclusion dependency's sides have one arity"
-					)
-				],
-				f.lowering.kind === "lowers" && t.lowering.kind === "lowers"
-					? pairLowering(f.lowering.lower, t.lowering.lower)
-					: { kind: "refused" }
-			)
-		},
-		tupleConstraint: (n, disclosure, r, predicate) => {
-			const p = predicate(fieldRow(r.heading))
-			return constraintValue(
-				n,
-				disclosure,
-				here(),
-				p.refusals,
-				always((l) => ({ kind: "tuple", relation: l.ref(r), predicate: p.expr(l) }))
-			)
-		},
-		denial: (n, disclosure, violations) => {
-			const span = here()
-			const params = paramsOf("none")
-			const e = ruleExpr<R>(span, params, violations)
-			return constraintValue(
-				n,
-				disclosure,
-				span,
-				[...e.refusals, ...params.refusals()],
-				thenLower(e.lowering, (_, lowered) => (): D.ConstraintRule => ({
-					kind: "denial",
-					violations: lowered
-				}))
-			)
-		},
-		firstWriterWinsKey: (n, disclosure, r) =>
-			constraintValue(
-				n,
-				disclosure,
-				here(),
-				[],
-				always((l) => ({ kind: "firstWriterWinsKey", relation: l.ref(r) }))
-			),
-		denseSequence: (n, disclosure, r, attribute) => {
-			const span = here()
-			return constraintValue(
-				n,
-				disclosure,
-				span,
-				refusedWhen(
-					!Object.hasOwn(r.heading, attribute),
-					"GZ0103",
-					span,
-					`no attribute ${JSON.stringify(attribute)}`
-				),
-				always((l) => ({ kind: "denseSequence", relation: l.ref(r), attribute }))
-			)
-		},
-
-		fn: (n, args, returns, language, volatility, body) => {
-			const span = here()
-			return {
-				name: n,
-				schema: name,
-				decl: declInfo(
-					"function",
-					info,
-					n,
-					span,
-					Object.values(args).flatMap((t) => t.refusals),
-					lowers((l) => ({
-						kind: "function",
-						node: l.spanned(
-							{
-								name: n,
-								args: Object.entries(args).map(([a, t]) => ({ name: a, type: t.type(l) })),
-								returns,
-								language,
-								volatility,
-								body
-							},
-							span
-						)
-					}))
-				)
-			}
-		},
-		relationFn: (n, args, returns, rows, language, volatility, body) => {
-			const span = here()
-			const h = headingOf(returns, span, `function ${n}'s result`)
-			const refusals = [
-				...Object.values(args).flatMap((t) => t.refusals),
-				...h.refusals,
-				...refusedWhen(
-					!Number.isSafeInteger(rows) || rows < 1,
-					"GZ0103",
-					span,
-					`function ${n}'s row bound is no whole number of at least 1`
-				)
-			]
-			return {
-				name: n,
-				args,
-				heading: returns,
-				schema: name,
-				decl: declInfo(
-					"function",
-					info,
-					n,
-					span,
-					refusals,
-					h.entries.kind === "nonEmpty"
-						? ((items: HeadingOf) =>
-								lowers((l) => ({
-									kind: "function",
-									node: l.spanned(
-										{
-											name: n,
-											args: Object.entries(args).map(([a, t]) => ({ name: a, type: t.type(l) })),
-											returns: { kind: "relation", heading: attributesOf(items, l), rows },
-											language,
-											volatility,
-											body
-										},
-										span
-									)
-								})))(h.entries.items)
-						: refusedLowering
-				)
-			}
-		},
-		claims: (n, attributes, source) => {
-			const span = here()
-			const h = headingOf(attributes, span, `claims ${n}`)
-			return {
-				name: n,
-				attributes,
-				source,
-				schema: name,
-				decl: declInfo(
-					"claims",
-					info,
-					n,
-					span,
-					h.refusals,
-					h.entries.kind === "nonEmpty"
-						? ((items: HeadingOf) =>
-								lowers((l) => ({
-									kind: "claims",
-									node: l.spanned({ name: n, attributes: attributesOf(items, l), source }, span)
-								})))(h.entries.items)
-						: refusedLowering
-				)
-			}
-		},
-
-		query: (n, body) => queryValue(here(), n, "many", body),
-		queryOne: (n, body) => queryValue(here(), n, "one", body),
-		updateProgram: (n, mode, body, expected) => {
-			const span = here()
-			const params = paramsOf("parameters")
-			const items = body(updateBuilder<R>(name, params))
-			const changes = items.filter(isChange)
-			const lowerable = nonEmptyOf(
-				changes.flatMap((c) => (c.change.kind === "lowers" ? [c.change.lower] : []))
-			)
-			const reads = items.filter(isReadBack)
-			return {
-				name: n,
-				schema: name,
-				decl: declInfo(
-					"updateProgram",
-					info,
-					n,
-					span,
-					[
-						...items.flatMap((i) => (isChange(i) ? i.refusals : i.readBack.refusals)),
-						...params.refusals(),
-						...refusedWhen(
-							changes.length === 0,
-							"GZ0101",
-							span,
-							`update program ${n} needs at least one change`
-						),
-						...expected.flatMap((e, i) =>
-							refusedWhen(
-								expected.some(
-									(o, j) =>
-										j < i &&
-										(o.arm === e.arm ||
-											(o.constraint.decl.schema.name === e.constraint.decl.schema.name &&
-												o.constraint.decl.name === e.constraint.decl.name))
-								),
-								"GZ0104",
-								span,
-								`update program ${n} names the arm ${JSON.stringify(e.arm)} or its constraint twice`
-							)
-						)
-					],
-					lowerable.kind === "nonEmpty"
-						? lowers((l) => {
-								const [first, ...rest] = lowerable.items
-								return {
-									kind: "updateProgram",
-									node: l.spanned(
-										{
-											name: n,
-											mode,
-											params: params.lower(l),
-											changes: [first(l), ...rest.map((c) => c(l))],
-											reads: reads.flatMap((r) =>
-												r.readBack.lowering.kind === "lowers"
-													? [
-															l.spanned(
-																{ name: r.name, body: r.readBack.lowering.lower(l) },
-																r.span
-															)
-														]
-													: []
-											),
-											expected: expected.map((e) => ({
-												constraint: l.ref(e.constraint),
-												arm: e.arm
-											}))
-										},
-										span
-									)
-								}
-							})
-						: refusedLowering
-				)
-			}
-		},
-
-		principal: (n, claims, reads, updates, releases, hiddenReads) => {
-			const span = here()
-			return {
-				name: n,
-				schema: name,
-				decl: declInfo(
-					"principal",
-					info,
-					n,
-					span,
-					[],
-					lowers((l) => ({
-						kind: "principal",
-						node: l.spanned(
-							{
-								name: n,
-								claims: claims.map((c) => l.ref(c)),
-								reads: reads.map((r) => l.ref(r)),
-								updates: updates.map((u) => l.ref(u)),
-								releases: releases.map((r) => ({ relation: l.ref(r.relation), kind: r.kind })),
-								hiddenReads: hiddenReads.map((r) => l.ref(r))
-							},
-							span
-						)
-					}))
-				)
-			}
-		},
-		readPolicy: (principal, r, attributes, using) => {
-			const span = here()
-			const u = tuplesOf(r, using)
-			const as = nonEmptyOf(attributes)
-			return policyValue(
-				principal,
-				r,
-				span,
-				[
-					...u.refusals,
-					...refusedWhen(
-						as.kind === "empty",
-						"GZ0101",
-						span,
-						"a read policy names at least one attribute"
-					),
-					...attributes.flatMap((a) =>
-						refusedWhen(
-							!Object.hasOwn(r.heading, a),
-							"GZ0103",
-							span,
-							`no attribute ${JSON.stringify(a)} to read`
-						)
-					)
-				],
-				as.kind === "nonEmpty"
-					? ((items: D.NonEmpty<string>) => ({
-							kind: "lowers" as const,
-							lower: () => (l: Lower) => ({
-								kind: "read" as const,
-								attributes: items,
-								using: u.lower(l)
-							})
-						}))(as.items)
-					: { kind: "refused" }
-			)
-		},
-		insertPolicy: (principal, r, check) => {
-			const c = tuplesOf(r, check)
-			return policyValue(principal, r, here(), c.refusals, {
-				kind: "lowers",
-				lower: () => (l) => ({ kind: "insert", check: c.lower(l) })
-			})
-		},
-		updatePolicy: (principal, r, attributes, using, check) => {
-			const span = here()
-			const u = tuplesOf(r, using)
-			const c = tuplesOf(r, check)
-			const as = nonEmptyOf(attributes)
-			return policyValue(
-				principal,
-				r,
-				span,
-				[
-					...u.refusals,
-					...c.refusals,
-					...refusedWhen(
-						as.kind === "empty",
-						"GZ0101",
-						span,
-						"an update policy names at least one attribute"
-					),
-					...attributes.flatMap((a) =>
-						refusedWhen(
-							!Object.hasOwn(r.heading, a),
-							"GZ0103",
-							span,
-							`no attribute ${JSON.stringify(a)} to update`
-						)
-					)
-				],
-				as.kind === "nonEmpty"
-					? ((items: D.NonEmpty<string>) => ({
-							kind: "lowers" as const,
-							lower: () => (l: Lower) => ({
-								kind: "update" as const,
-								attributes: items,
-								using: u.lower(l),
-								check: c.lower(l)
-							})
-						}))(as.items)
-					: { kind: "refused" }
-			)
-		},
-		deletePolicy: (principal, r, using) => {
-			const u = tuplesOf(r, using)
-			return policyValue(principal, r, here(), u.refusals, {
-				kind: "lowers",
-				lower: () => (l) => ({ kind: "delete", using: u.lower(l) })
-			})
-		},
-		loginRole: (n, principals, connections, slaMillis) => {
-			const span = here()
-			const ps = nonEmptyOf(principals)
-			return {
-				name: n,
-				schema: name,
-				decl: declInfo(
-					"loginRole",
-					info,
-					n,
-					span,
-					[
-						...refusedWhen(
-							ps.kind === "empty",
-							"GZ0101",
-							span,
-							`login role ${n} needs at least one principal`
-						),
-						...refusedWhen(
-							!Number.isSafeInteger(connections) || connections < 1,
-							"GZ0102",
-							span,
-							"a login role holds at least one connection"
-						),
-						...refusedWhen(
-							!Number.isSafeInteger(slaMillis) || slaMillis < 1,
-							"GZ0102",
-							span,
-							"a login role's deadline is at least one millisecond"
-						)
-					],
-					ps.kind === "nonEmpty"
-						? lowers((l) => {
-								const [first, ...rest] = ps.items
-								return {
-									kind: "loginRole",
-									node: l.spanned(
-										{
-											name: n,
-											principals: [l.ref(first), ...rest.map((p) => l.ref(p))],
-											connections,
-											slaMillis
-										},
-										span
-									)
-								}
-							})
-						: refusedLowering
-				)
-			}
-		},
-		psqlLogin: (n, principals) => {
-			const span = here()
-			const ps = nonEmptyOf(principals)
-			return {
-				name: n,
-				schema: name,
-				decl: declInfo(
-					"psqlLogin",
-					info,
-					n,
-					span,
-					refusedWhen(
-						ps.kind === "empty",
-						"GZ0101",
-						span,
-						`psql login ${n} needs at least one principal`
-					),
-					ps.kind === "nonEmpty"
-						? lowers((l) => {
-								const [first, ...rest] = ps.items
-								return {
-									kind: "psqlLogin",
-									node: l.spanned(
-										{ name: n, principals: [l.ref(first), ...rest.map((p) => l.ref(p))] },
-										span
-									)
-								}
-							})
-						: refusedLowering
-				)
-			}
-		},
-		watch: (n, query, freshnessMillis) => {
-			const span = here()
-			return {
-				name: n,
-				schema: name,
-				decl: declInfo(
-					"watch",
-					info,
-					n,
-					span,
-					refusedWhen(
-						!Number.isSafeInteger(freshnessMillis) || freshnessMillis < 1,
-						"GZ0230",
-						span,
-						`watch ${n}'s freshness is a positive count of milliseconds`
-					),
-					lowers((l) => ({
-						kind: "watch",
-						node: l.spanned({ name: n, query: l.ref(query), freshnessMillis }, span)
-					}))
-				)
-			}
-		},
-		mcp: (n, title, loginRole, principal, description, apps, tools, resources) => {
-			const span = here()
-			const ts = nonEmptyOf(tools)
-			const confirmRefusals = tools.flatMap((t) => {
-				const fields = t.confirm.kind === "elicit" ? t.confirm.fields : []
-				return [
-					...refusedWhen(
-						t.confirm.kind === "elicit" && t.program.decl.kind !== "updateProgram",
-						"GZ0103",
-						span,
-						`tool ${t.title} confirms a call that only reads: a write's calls alone are confirmed`
-					),
-					...fields.flatMap((f, i) => [
-						...refusedWhen(
-							fields.some((o, j) => j < i && o.name === f.name),
-							"GZ0104",
-							span,
-							`tool ${t.title}'s confirmation asks ${JSON.stringify(f.name)} twice`
-						),
-						...(f.kind === "choice"
-							? f.options.flatMap((o, i2) =>
-									refusedWhen(
-										f.options.some((p, j) => j < i2 && p.value === o.value),
-										"GZ0104",
-										span,
-										`choice ${JSON.stringify(f.name)} offers ${JSON.stringify(o.value)} twice`
-									)
-								)
-							: [])
-					])
-				]
-			})
-			return {
-				name: n,
-				schema: name,
-				decl: declInfo(
-					"endpoint",
-					info,
-					n,
-					span,
-					[
-						...refusedWhen(
-							ts.kind === "empty",
-							"GZ0101",
-							span,
-							`MCP endpoint ${n} needs at least one tool`
-						),
-						...confirmRefusals
-					],
-					ts.kind === "nonEmpty"
-						? lowers((l) => {
-								const tool = (t: Tool<R>): D.Tool => ({
-									program: l.ref(t.program),
-									title: t.title,
-									confirm: t.confirm,
-									ui: t.ui
-								})
-								const [first, ...rest] = ts.items
-								return {
-									kind: "endpoint",
-									node: l.spanned(
-										{
-											kind: "mcp",
-											name: n,
-											title,
-											loginRole: l.ref(loginRole),
-											principal: l.ref(principal),
-											description,
-											apps,
-											tools: [tool(first), ...rest.map(tool)],
-											resources
-										},
-										span
-									)
-								}
-							})
-						: refusedLowering
-				)
-			}
-		},
-		http: (n, loginRole, principal, routes) => {
-			const span = here()
-			const rs = nonEmptyOf(routes)
-			return {
-				name: n,
-				schema: name,
-				decl: declInfo(
-					"endpoint",
-					info,
-					n,
-					span,
-					refusedWhen(
-						rs.kind === "empty",
-						"GZ0101",
-						span,
-						`HTTP endpoint ${n} needs at least one route`
-					),
-					rs.kind === "nonEmpty"
-						? lowers((l) => {
-								const route = (r: Route<R>): D.Route => ({
-									method: r.method,
-									path: r.path,
-									program: l.ref(r.program)
-								})
-								const [first, ...rest] = rs.items
-								return {
-									kind: "endpoint",
-									node: l.spanned(
-										{
-											kind: "http",
-											name: n,
-											loginRole: l.ref(loginRole),
-											principal: l.ref(principal),
-											routes: [route(first), ...rest.map(route)]
-										},
-										span
-									)
-								}
-							})
-						: refusedLowering
-				)
-			}
-		}
-	}
-	return self
-}
-
-/** A policy rule's tuples: every tuple, or those a predicate over the tuple and the principal's claims admits. */
-const tuplesOf = <S extends string, H extends Heading>(
-	r: Readable<S, H>,
-	tuples: PolicyTuples<S, H>
-): { readonly refusals: ReadonlyArray<Refusal>; readonly lower: (l: Lower) => D.PolicyTuples } => {
-	if (tuples.kind === "all") {
-		return { refusals: [], lower: () => ({ kind: "all" }) }
-	}
-	const predicate = tuples.predicate(fieldRow(r.heading), lookupsOf<S>())
-	return {
-		refusals: predicate.refusals,
-		lower: (l) => ({ kind: "where", predicate: predicate.expr(l) })
-	}
-}
-
-/** A relation lowered with its key and heading, which its builder found non-empty. */
-const relationLowering = (
-	span: SourceSpan,
-	name: string,
-	key: D.NonEmpty<string>,
-	entries: HeadingOf,
-	definition: Lowering<(entries: HeadingOf) => D.Definition>
-): Lowering<Lowered> =>
-	thenLower(definition, (l, define) => ({
-		kind: "relation",
-		node: l.spanned({ name, key, definition: define(entries) }, span)
-	}))
-
-/** A side's lowering from its columns, or its refusals where it names no attribute. */
-const sideLowering = (
-	c: Columns<string>,
-	span: SourceSpan
-): {
-	readonly refusals: ReadonlyArray<Refusal>
-	readonly lowering: Lowering<(l: Lower) => D.Side>
-} => {
-	const attributes = nonEmptyOf(c.attributes)
-	return {
-		refusals: [
-			...c.refusals,
-			...refusedWhen(
-				attributes.kind === "empty",
-				"GZ0101",
-				span,
-				"a side needs at least one attribute"
-			)
-		],
-		lowering:
-			attributes.kind === "nonEmpty"
-				? ((items: D.NonEmpty<string>) => ({
-						kind: "lowers" as const,
-						lower: () => (l: Lower) => sideOf(c, l, items)
-					}))(attributes.items)
-				: { kind: "refused" }
-	}
-}
-
-const pairLowering = (
-	from: (l: Lower) => (l: Lower) => D.Side,
-	to: (l: Lower) => (l: Lower) => D.Side
-): Lowering<(l: Lower) => D.ConstraintRule> => ({
-	kind: "lowers",
-	lower: (l) => () => ({ kind: "inclusion", from: from(l)(l), to: to(l)(l) })
-})
-
-const refinementValue = <S extends string, N extends string, V>(
-	schemaName: S,
-	info: SchemaInfo,
+const refinementOf = <const N extends string, V>(
 	span: SourceSpan,
 	name: N,
 	base: FieldType<Ty> & Literals<V>,
-	check: { readonly kind: "none" } | { readonly kind: "check"; readonly predicate: Expr<Bool> }
-): Refinement<S, N, V> => {
+	check: { readonly kind: "none" } | { readonly kind: "check"; readonly predicate: Expr<Bool, never> }
+): Refinement<N, V> => {
 	const decl = declInfo(
 		"refinement",
-		info,
+		typePlacement,
 		name,
 		span,
 		[...base.refusals, ...(check.kind === "check" ? check.predicate.refusals : [])],
@@ -1448,7 +155,7 @@ const refinementValue = <S extends string, N extends string, V>(
 		}))
 	)
 	const ref: Decl = { decl }
-	const ty: readonly ["refinement", S, N] = ["refinement", schemaName, name]
+	const ty: readonly ["refinement", N] = ["refinement", name]
 	return {
 		name,
 		decl,
@@ -1462,162 +169,1066 @@ const refinementValue = <S extends string, N extends string, V>(
 	}
 }
 
-const enumerationValue = <S extends string, N extends string>(
-	schemaName: S,
-	info: SchemaInfo,
+/** `g.refinement("UserId", g.str.matching(...))`: a type of its base's values, named. */
+export const refinement = <const N extends string, V>(
+	name: N,
+	base: FieldType<Ty> & Literals<V>
+): Refinement<N, V> => refinementOf(here(), name, base, { kind: "none" })
+
+/** A refinement whose values also meet `check`, a predicate over the value. */
+export const checkedRefinement = <const N extends string, V>(
+	name: N,
+	base: FieldType<Ty> & Literals<V>,
+	check: (value: Expr<Free, never>) => Expr<Bool, never>
+): Refinement<N, V> =>
+	refinementOf(here(), name, base, {
+		kind: "check",
+		predicate: check(leaf(["free"], { kind: "value" }))
+	})
+
+const enumerationOf = <const N extends string, const Vs extends string>(
 	span: SourceSpan,
 	name: N,
-	values: ReadonlyArray<string>,
+	values: readonly [Vs, ...Array<Vs>],
 	order: "ordered" | "unordered"
-): Enumeration<S, N> => {
-	const vs = nonEmptyOf(values)
+): Enumeration<N, Vs> => {
+	const [first, ...rest] = values
 	const decl = declInfo(
 		"enumeration",
-		info,
+		typePlacement,
 		name,
 		span,
-		[
-			...refusedWhen(
-				vs.kind === "empty",
-				"GZ0101",
-				span,
-				`enumerated type ${name} needs at least one value`
-			),
-			...refusedWhen(
-				new Set(values).size !== values.length,
-				"GZ0104",
-				span,
-				`enumerated type ${name} names a value twice`
-			)
-		],
-		vs.kind === "nonEmpty"
-			? lowers((l) => ({
-					kind: "enumeration",
-					node: l.spanned({ name, values: { kind: order, values: vs.items } }, span)
-				}))
-			: refusedLowering
+		refusedWhen(
+			new Set(values).size !== values.length,
+			"GZ0104",
+			span,
+			`enumerated type ${name} names a value twice`
+		),
+		lowers((l) => ({
+			kind: "enumeration",
+			node: l.spanned({ name, values: { kind: order, values: [first, ...rest] } }, span)
+		}))
 	)
 	const ref: Decl = { decl }
+	const ty: readonly ["enum", N] = ["enum", name]
 	return {
 		name,
-		values,
 		decl,
+		value: recordOf(
+			values.map((v) => [v, valued(ty, () => ({ kind: "text", text: v }), [])] as const)
+		),
 		one: {
-			ty: ["enum", schemaName, name],
+			ty,
 			refusals: [],
 			type: (l) => ({ kind: "enum", name: l.ref(ref), only: { kind: "every" } })
 		},
 		set: {
-			ty: ["set", schemaName, name],
+			ty: ["set", name],
 			refusals: [],
 			type: (l) => ({ kind: "set", enumeration: l.ref(ref) })
 		}
 	}
 }
 
-const isChange = <S extends string>(item: Change<S> | ReadBack<S>): item is Change<S> =>
-	"change" in item
-const isReadBack = <S extends string>(item: Change<S> | ReadBack<S>): item is ReadBack<S> =>
-	"readBack" in item
+/** An enumerated type whose values are ordered as listed. */
+export const enumeration = <const N extends string, const Vs extends string>(
+	name: N,
+	values: readonly [Vs, ...Array<Vs>]
+): Enumeration<N, Vs> => enumerationOf(here(), name, values, "ordered")
 
-const callerAttributes = <H extends Heading>(
-	r: Relation<string, H, WriteMode>,
-	op: D.ChangeOp
-): Heading =>
-	Object.fromEntries(
-		Object.entries(r.heading).filter(([a, spec]) =>
-			op === "delete" ? r.key.includes(a) : !isBaseField(spec)
+/** An enumerated type whose values have no order. */
+export const unorderedEnumeration = <const N extends string, const Vs extends string>(
+	name: N,
+	values: readonly [Vs, ...Array<Vs>]
+): Enumeration<N, Vs> => enumerationOf(here(), name, values, "unordered")
+
+/** A sum type: one of its arms, each its tag and attributes. */
+export const sum = <const N extends string>(
+	name: N,
+	arms: Readonly<Record<string, Heading>>
+): Sum<N> => {
+	const span = here()
+	const entries = nonEmptyOf(Object.entries(arms))
+	const decl = declInfo(
+		"sum",
+		typePlacement,
+		name,
+		span,
+		[
+			...Object.values(arms).flatMap((fields) => Object.values(fields).flatMap((t) => t.refusals)),
+			...refusedWhen(entries.kind === "empty", "GZ0101", span, `sum type ${name} needs at least one arm`)
+		],
+		entries.kind === "nonEmpty"
+			? lowers((l) => {
+					const arm = ([tag, fields]: readonly [string, Heading]): D.SumArm => ({
+						tag,
+						attributes: Object.entries(fields).map(([a, t]) => ({ name: a, type: t.type(l) })),
+						check: { kind: "none" }
+					})
+					const [first, ...rest] = entries.items
+					return {
+						kind: "sum",
+						node: l.spanned({ name, arms: [arm(first), ...rest.map(arm)] }, span)
+					}
+				})
+			: refusedLowering
+	)
+	const ref: Decl = { decl }
+	return {
+		name,
+		decl,
+		refusals: [],
+		ty: ["sum", name],
+		type: (l) => ({ kind: "sum", name: l.ref(ref) })
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Members
+
+const member = (
+	kind: DeclKindOf,
+	placement: Placement,
+	name: string,
+	span: SourceSpan,
+	refusals: ReadonlyArray<Refusal>,
+	lowering: Lowering<Lowered>
+): Member => ({ member: true, decl: declInfo(kind, placement, name, span, refusals, lowering) })
+
+/** How a relation is written: insert-only, mutable within a lock group, or not at all (a derived or constant relation). */
+export type Mode = "insertOnly" | "mutable" | "derived"
+
+/** A relation, base, derived or constant: a member, and a source a rule's atom reads. */
+export interface Relation<N extends string, H extends Heading, M extends Mode>
+	extends Source<N, H, never>, Member {
+	readonly name: N
+	readonly mode: M
+	/** Its row: each attribute's field, for predicates and handles over it. */
+	readonly row: Row<H>
+	/** Its key's attributes, in order. */
+	readonly key: ReadonlyArray<keyof H & string>
+}
+
+/** A key's attributes: at least one field of the relation's row, in order. */
+export type KeyOf<H extends Heading> = (
+	row: Row<H>
+) => readonly [Field<Ty, keyof H & string>, ...Array<Field<Ty, keyof H & string>>]
+
+const isFieldOf = (row: object, f: unknown): boolean => Object.values(row).includes(f)
+
+/** The attributes `fields` name, with the refusals of a field of another row or of one named twice. */
+const attributesNamed = (
+	row: object,
+	fields: ReadonlyArray<Field<Ty, string>>,
+	span: SourceSpan,
+	what: string
+): { readonly attributes: ReadonlyArray<string>; readonly refusals: ReadonlyArray<Refusal> } => {
+	const attributes = fields.map((f) => f.attribute)
+	return {
+		attributes,
+		refusals: [
+			...fields.flatMap((f) =>
+				refusedWhen(
+					!isFieldOf(row, f),
+					"GZ0103",
+					span,
+					`${what} names ${f.attribute}, an attribute of another relation`
+				)
+			),
+			...refusedWhen(
+				new Set(attributes).size !== attributes.length,
+				"GZ0104",
+				span,
+				`${what} names an attribute twice`
+			)
+		]
+	}
+}
+
+const fieldRow = <H extends Heading>(heading: H): Row<H> =>
+	rowOfHeading(heading, (attribute) => ({ kind: "field", attribute }))
+
+const relationValue = <N extends string, H extends Heading, M extends Mode>(
+	span: SourceSpan,
+	name: N,
+	heading: H,
+	mode: M,
+	placement: Placement,
+	key: (row: Row<H>) => ReadonlyArray<Field<Ty, string>>,
+	refusals: ReadonlyArray<Refusal>,
+	definition: Lowering<(entries: HeadingOf) => D.Definition>
+): Relation<N, H, M> => {
+	const h = headingOf(heading, span, `relation ${name}`)
+	const row = fieldRow(heading)
+	const k = attributesNamed(row, key(row), span, `relation ${name}'s key`)
+	const ks = nonEmptyOf(k.attributes)
+	const self: Relation<N, H, M> = {
+		member: true,
+		name,
+		heading,
+		mode,
+		row,
+		key: k.attributes.filter((a): a is keyof H & string => Object.hasOwn(heading, a)),
+		relations: [name],
+		reads: [],
+		refusals: [],
+		source: (l) => ({ kind: "relation", name: l.ref(self) }),
+		decl: declInfo(
+			"relation",
+			placement,
+			name,
+			span,
+			[...h.refusals, ...k.refusals, ...refusals],
+			h.entries.kind === "nonEmpty" && ks.kind === "nonEmpty"
+				? ((entries: HeadingOf, keyItems: D.NonEmpty<string>) =>
+						thenLower(definition, (l, define) => ({
+							kind: "relation",
+							node: l.spanned({ name, key: keyItems, definition: define(entries) }, span)
+						})))(h.entries.items, ks.items)
+				: refusedLowering
 		)
+	}
+	return self
+}
+
+const baseOf = (l: Lower, entries: HeadingOf, writeMode: D.WriteMode): D.Definition => {
+	const [[first, firstSpec], ...rest] = entries
+	const attribute = (n: string, spec: FieldType<Ty>): D.BaseAttribute => ({
+		name: n,
+		type: spec.type(l),
+		writing: writingOf(spec, l)
+	})
+	return {
+		kind: "base",
+		writeMode,
+		attributes: [attribute(first, firstSpec), ...rest.map(([n, s]) => attribute(n, s))]
+	}
+}
+
+const baseLowering = (
+	writeMode: (l: Lower) => D.WriteMode
+): Lowering<(entries: HeadingOf) => D.Definition> => ({
+	kind: "lowers",
+	lower: (l) => (entries) => baseOf(l, entries, writeMode(l))
+})
+
+/** `g.relation("Item", { id: ItemId, title: g.str.bytes(200) }, (r) => [r.id])`: insert-only, on its own clock. */
+export const relation = <const N extends string, const H extends Heading>(
+	name: N,
+	heading: H,
+	key: KeyOf<H>
+): Relation<N, H, "insertOnly"> =>
+	relationValue(
+		here(),
+		name,
+		heading,
+		"insertOnly",
+		memberPlacement,
+		key,
+		[],
+		baseLowering(() => ({ kind: "insertOnly", clock: { kind: "own" } }))
 	)
 
-const updateBuilder = <S extends string>(
-	schemaName: S,
-	params: ReturnType<typeof paramsOf>
-): UpdateBuilder<S> => {
-	const changeTuples =
-		(op: D.ChangeOp) =>
-		<H extends Heading>(r: Relation<S, H, WriteMode>): ChangeTuples<S, H> => {
-			const span = here()
-			const guarded = (
-				tuples: Lowering<D.Tuples>,
-				refusals: ReadonlyArray<Refusal>,
-				guards: ReadonlyArray<Expr<Bool>>
-			): GuardedChange<S, H> => ({
-				schema: schemaName,
-				refusals: [...refusals, ...guards.flatMap((g) => g.refusals)],
-				change: thenLower(tuples, (l, t) =>
-					l.spanned(
-						{ op, relation: l.ref(r), tuples: t, guards: guards.map((g) => g.expr(l)) },
-						span
-					)
-				),
-				where: (guard) =>
-					guarded(tuples, refusals, [
-						...guards,
-						guard(
-							rowOfHeading(r.heading, (attribute) => ({ kind: "row", attribute })),
-							lookupsOf<S>()
-						)
-					])
-			})
-			return {
-				fromInput: (input) => {
-					const rows =
-						typeof input === "string" ? params.relationParam(input, callerAttributes(r, op)) : input
-					const name = params.use(rows, here())
-					return guarded({ kind: "lowers", lower: () => ({ kind: "param", name }) }, [], [])
-				},
-				fromQuery: (body) => {
-					const e = ruleExpr<S>(here(), params, body)
-					return guarded(
-						thenLower(e.lowering, (_, b): D.Tuples => ({ kind: "expr", body: b })),
-						e.refusals,
-						[]
-					)
-				}
+/** An insert-only relation on its lock group's clock: its key leads with the group's key, its stamps share the group's head. */
+export const relationUnder = <const N extends string, const H extends Heading>(
+	group: LockGroup,
+	name: N,
+	heading: H,
+	key: KeyOf<H>
+): Relation<N, H, "insertOnly"> =>
+	relationValue(
+		here(),
+		name,
+		heading,
+		"insertOnly",
+		memberPlacement,
+		key,
+		[],
+		baseLowering((l) => ({ kind: "insertOnly", clock: { kind: "group", lockGroup: l.ref(group) } }))
+	)
+
+/** A relation mutable within its lock group, whose key its key leads with. */
+export const mutable = <const N extends string, const H extends Heading>(
+	group: LockGroup,
+	name: N,
+	heading: H,
+	key: KeyOf<H>
+): Relation<N, H, "mutable"> =>
+	relationValue(
+		here(),
+		name,
+		heading,
+		"mutable",
+		memberPlacement,
+		key,
+		[],
+		baseLowering((l) => ({ kind: "mutable", lockGroup: l.ref(group) }))
+	)
+
+/** A derived relation's heading: each projected attribute a field type of its tag. */
+export type DerivedHeading<Tags> = {
+	readonly [K in keyof Tags]: FieldType<Tags[K] extends Ty ? Tags[K] : never>
+}
+
+/**
+ * Each attribute of a derived relation's projection as a field type: a variable's, its column's type; a computed term's
+ * or an aggregation's, refused until the description holds a derived relation whose heading the engine infers.
+ */
+const derivedColumns = (
+	head: HeadShape,
+	span: SourceSpan,
+	name: string
+): { readonly heading: Heading; readonly refusals: ReadonlyArray<Refusal> } => {
+	const refusals: Array<Refusal> = []
+	const heading = Object.fromEntries(
+		Object.entries(head).map(([attribute, v]): readonly [string, FieldType<Ty>] => {
+			if (isVar(v)) {
+				return [attribute, v.type]
 			}
+			refusals.push({
+				code: "GZ0108",
+				span,
+				message: `derived relation ${name}'s attribute ${attribute} is computed: its type is inferred by the engine, which the description cannot state yet`
+			})
+			return [attribute, { ty: v.ty, refusals: [], type: () => ({ kind: "bool" }) }]
+		})
+	)
+	return { heading, refusals }
+}
+
+const derivedValue = <N extends string, LN extends string, Tags extends object>(
+	span: SourceSpan,
+	name: N,
+	body: Projected<Tags>,
+	key: (row: Row<DerivedHeading<Tags>>) => ReadonlyArray<Field<Ty, string>>,
+	refusals: ReadonlyArray<Refusal>,
+	layer: ReadLayer<LN>
+): Relation<N, DerivedHeading<Tags>, "derived"> => {
+	const columns = derivedColumns(body.head, span, name)
+	const heading: DerivedHeading<Tags> = recordOf(Object.entries(columns.heading))
+	return relationValue(
+		span,
+		name,
+		heading,
+		"derived",
+		memberReading(layer.info),
+		key,
+		[...body.refusals, ...columns.refusals, ...refusals],
+		thenLower(body.rule, (l, rule) => (entries: HeadingOf) => ({
+			kind: "derived",
+			heading: attributesOf(entries, l),
+			body: { kind: "rules", arms: [rule] }
+		}))
+	)
+}
+
+/**
+ * `g.derivedRelation("Kind1", Base, (r) => ...)`: the tuples of a rule over `layer`, a layer below the one that lists
+ * it. Its heading is its projection's; its key the one the engine proves of its body, refused where the body proves
+ * none or several (then `g.derivedRelationKeyed` states it).
+ */
+export const derivedRelation = <const N extends string, LN extends string, Tags extends object>(
+	name: N,
+	layer: ReadLayer<LN>,
+	body: RuleBody<LN, Record<never, never>, Tags>
+): Relation<N, DerivedHeading<Tags>, "derived"> => {
+	const span = here()
+	return derivedValue(
+		span,
+		name,
+		runRule({}, body),
+		() => [],
+		[
+			{
+				code: "GZ0108",
+				span,
+				message: `derived relation ${name}'s key is inferred by the engine, which the description cannot state yet: state it with g.derivedRelationKeyed`
+			}
+		],
+		layer
+	)
+}
+
+/** A derived relation whose key its author states, among the keys its body proves. */
+export const derivedRelationKeyed = <const N extends string, LN extends string, Tags extends object>(
+	name: N,
+	layer: ReadLayer<LN>,
+	body: RuleBody<LN, Record<never, never>, Tags>,
+	key: KeyOf<DerivedHeading<Tags>>
+): Relation<N, DerivedHeading<Tags>, "derived"> =>
+	derivedValue(here(), name, runRule({}, body), key, [], layer)
+
+/** A constant relation's tuple: each attribute a value of its type. */
+export type ConstantTuple<H extends Heading> = { readonly [K in keyof H]: Valued<H[K]["ty"]> }
+
+/** `g.constant("Featured", { standard: StandardId }, (r) => [r.standard], [{ standard: StandardId.of("...") }])`. */
+export const constant = <const N extends string, const H extends Heading>(
+	name: N,
+	heading: H,
+	key: KeyOf<H>,
+	tuples: ReadonlyArray<ConstantTuple<H>>
+): Relation<N, H, "derived"> => {
+	const span = here()
+	const attributes = Object.keys(heading)
+	const cells = tuples.map((t) => attributes.map((a): Valued<Ty> | undefined => t[a]))
+	return relationValue(
+		span,
+		name,
+		heading,
+		"derived",
+		memberPlacement,
+		key,
+		[
+			...cells.flatMap((row) => row.flatMap((c) => (c === undefined ? [] : c.refusals))),
+			...refusedWhen(
+				cells.some((row) => row.includes(undefined)),
+				"GZ0103",
+				span,
+				`a tuple of ${name} lacks a value of an attribute`
+			)
+		],
+		{
+			kind: "lowers",
+			lower: (l) => (entries) => ({
+				kind: "derived",
+				heading: attributesOf(entries, l),
+				body: l.spanned(
+					{
+						kind: "values",
+						heading: attributesOf(entries, l),
+						tuples: cells.map((row) => row.flatMap((c) => (c === undefined ? [] : [c.value(l)])))
+					},
+					span
+				)
+			})
 		}
+	)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Lock groups, functions, claims
+
+export interface LockGroup extends Member {
+	readonly name: string
+}
+
+/** `g.lockGroup("BuyerGroup", { buyer: BuyerId }, g.anyFirstInsert, g.keyed)`. */
+export const lockGroup = <const N extends string>(
+	name: N,
+	key: Heading,
+	firstInsert: FirstInsert,
+	locking: Locking
+): LockGroup => {
+	const span = here()
+	const h = headingOf(key, span, `lock group ${name}'s key`)
 	return {
-		...lookupsOf<S>(),
-		relationParam: params.relationParam,
-		insert: changeTuples("insert"),
-		put: changeTuples("put"),
-		update: changeTuples("update"),
-		delete: changeTuples("delete"),
-		param: (n, type) => {
-			params.add(n, (l) => ({ kind: "scalar", type: type.type(l) }), here())
-			return leaf(type.ty, { kind: "param", name: n })
-		},
-		readBack: (n, body) => {
-			const span = here()
-			return { schema: schemaName, name: n, span, readBack: ruleExpr<S>(span, params, body) }
+		name,
+		...member(
+			"lockGroup",
+			memberPlacement,
+			name,
+			span,
+			h.refusals,
+			h.entries.kind === "nonEmpty"
+				? ((items: HeadingOf) =>
+						lowers((l) => ({
+							kind: "lockGroup",
+							node: l.spanned(
+								{
+									name,
+									key: attributesOf(items, l),
+									firstInsert: firstInsert.firstInsert,
+									locking: locking.locking
+								},
+								span
+							)
+						})))(h.entries.items)
+				: refusedLowering
+		)
+	}
+}
+
+/** A call's arguments: a term of each declared argument's type. */
+export type ArgsOf<A extends Heading> = { readonly [K in keyof A]: Expr<A[K]["ty"], string> }
+
+const argumentsOf = (
+	args: Heading,
+	given: Readonly<Record<string, Expr<Ty, string>>>,
+	l: Lower
+): ReadonlyArray<D.Argument> =>
+	Object.keys(args).flatMap((name) => {
+		const v = given[name]
+		return v === undefined ? [] : [{ name, value: v.expr(l) }]
+	})
+
+/** A declared scalar function: a member, and its calls. */
+export interface ScalarFn<A extends Heading, T extends Ty> extends Member {
+	readonly name: string
+	readonly call: <const G extends ArgsOf<A>>(args: G) => Expr<T, VarsOfArgs<G>>
+}
+
+/** A declared set-returning function: a member, and its calls, each a source an atom reads. */
+export interface RelationFn<A extends Heading, H extends Heading> extends Member {
+	readonly name: string
+	readonly call: <const G extends ArgsOf<A>>(args: G) => Source<never, H, VarsOfArgs<G>>
+}
+
+type VarsOfArgs<G> = {
+	[K in keyof G]: G[K] extends Expr<Ty, infer V> ? V : never
+}[keyof G]
+
+const fnDecl = (
+	span: SourceSpan,
+	name: string,
+	args: Heading,
+	refusals: ReadonlyArray<Refusal>,
+	returns: Lowering<(l: Lower) => D.Fn["returns"]>,
+	language: Language,
+	volatility: Volatility,
+	body: string
+): Member =>
+	member(
+		"function",
+		memberPlacement,
+		name,
+		span,
+		[...Object.values(args).flatMap((t) => t.refusals), ...refusals],
+		thenLower(returns, (l, r) => ({
+			kind: "function",
+			node: l.spanned(
+				{
+					name,
+					args: Object.entries(args).map(([a, t]) => ({ name: a, type: t.type(l) })),
+					returns: r(l),
+					language: language.language,
+					volatility: volatility.volatility,
+					body
+				},
+				span
+			)
+		}))
+	)
+
+/** A PostgreSQL function returning one value: its arguments, result type, language, volatility and body. */
+export const fn = <const N extends string, const A extends Heading, T extends Ty>(
+	name: N,
+	args: A,
+	returns: FieldType<T>,
+	language: Language,
+	volatility: Volatility,
+	body: string
+): ScalarFn<A, T> => {
+	const span = here()
+	const decl = fnDecl(
+		span,
+		name,
+		args,
+		returns.refusals,
+		{ kind: "lowers", lower: () => (l) => ({ kind: "scalar", type: returns.type(l) }) },
+		language,
+		volatility,
+		body
+	)
+	return {
+		...decl,
+		name,
+		call: (given) => {
+			const terms: ReadonlyArray<Expr<Ty, string>> = Object.values(given)
+			return readingAs(
+				expr(
+				returns.ty,
+				(l) => ({ kind: "call", function: l.ref(decl), args: argumentsOf(args, given, l) }),
+				terms,
+				[],
+				[]
+				)
+			)
 		}
 	}
 }
 
-/** A root schema layer named `name`. */
-export const schema = <const S extends string>(name: S): SchemaToken<S, S> =>
-	builtSchema(name, { name, bases: [], span: here() }, [name])
-
-/** What a layer reads of a base: its description and the layers its declarations come from. */
-export interface Base<R extends string> {
-	readonly info: SchemaInfo
-	readonly readable: ReadonlyArray<R>
+/** A PostgreSQL function returning tuples of `returns`, at most `rows` (at least 1) per call. */
+export const relationFn = <const N extends string, const A extends Heading, const H extends Heading>(
+	name: N,
+	args: A,
+	returns: H,
+	rows: number,
+	language: Language,
+	volatility: Volatility,
+	body: string
+): RelationFn<A, H> => {
+	const span = here()
+	const h = headingOf(returns, span, `function ${name}'s result`)
+	const decl = fnDecl(
+		span,
+		name,
+		args,
+		[
+			...h.refusals,
+			...refusedWhen(
+				!Number.isSafeInteger(rows) || rows < 1,
+				"GZ0103",
+				span,
+				`function ${name}'s row bound is no whole number of at least 1`
+			)
+		],
+		h.entries.kind === "nonEmpty"
+			? ((items: HeadingOf) => ({
+					kind: "lowers" as const,
+					lower: () => (l: Lower) => ({
+						kind: "relation" as const,
+						heading: attributesOf(items, l),
+						rows
+					})
+				}))(h.entries.items)
+			: { kind: "refused" },
+		language,
+		volatility,
+		body
+	)
+	return {
+		...decl,
+		name,
+		call: (given) => {
+			const terms: ReadonlyArray<Expr<Ty, string>> = Object.values(given)
+			return {
+				relations: [],
+				heading: returns,
+				reads: allReadingAs(terms),
+				refusals: terms.flatMap((t) => t.refusals),
+				source: (l) => ({ kind: "call", function: l.ref(decl), args: argumentsOf(args, given, l) })
+			}
+		}
+	}
 }
 
-/**
- * A schema layer named `name` over `bases`, at least one. Its declarations are its own (tagged `name`); its builders
- * read its own and every base's, so a layer over several bases reads each, and a base's declaration never takes a
- * layer's tag.
- */
-export const layer = <
-	const S extends string,
-	const Bs extends readonly [Base<string>, ...Array<Base<string>>]
->(
-	name: S,
-	...bases: Bs
-): SchemaToken<S, S | Bs[number]["readable"][number]> =>
-	builtSchema(name, { name, bases: bases.map((b) => b.info), span: here() }, [
+/** Where a claims record's facts come from. */
+export interface ClaimsSource {
+	readonly claimsSource: D.ClaimsSource
+}
+export const fromToken: ClaimsSource = { claimsSource: { kind: "token", at: { kind: "payload" } } }
+export const fromTokenClaim = (claim: string): ClaimsSource => ({
+	claimsSource: { kind: "token", at: { kind: "claim", claim } }
+})
+export const attested: ClaimsSource = { claimsSource: { kind: "attested" } }
+
+/** A principal's typed claims: one tuple, each attribute read as a term (`Session.claim.sub`). */
+export interface Claims<C extends Heading> extends Member {
+	readonly name: string
+	readonly claim: { readonly [K in keyof C]: Expr<C[K]["ty"], never> }
+}
+
+/** `g.claims("Session", { sub: UserId }, g.fromToken)`. */
+export const claims = <const N extends string, const C extends Heading>(
+	name: N,
+	attributes: C,
+	source: ClaimsSource
+): Claims<C> => {
+	const span = here()
+	const h = headingOf(attributes, span, `claims ${name}`)
+	const decl = member(
+		"claims",
+		memberPlacement,
 		name,
-		...bases.flatMap((b): ReadonlyArray<Bs[number]["readable"][number]> => b.readable)
+		span,
+		h.refusals,
+		h.entries.kind === "nonEmpty"
+			? ((items: HeadingOf) =>
+					lowers((l) => ({
+						kind: "claims",
+						node: l.spanned(
+							{ name, attributes: attributesOf(items, l), source: source.claimsSource },
+							span
+						)
+					})))(h.entries.items)
+			: refusedLowering
+	)
+	return {
+		...decl,
+		name,
+		claim: recordOf(
+			Object.entries(attributes).map(
+				([attribute, t]) =>
+					[
+						attribute,
+						expr(
+							t.ty,
+							(l) => ({ kind: "claim", claims: l.ref(decl), attribute }),
+							[],
+							[],
+							[]
+						)
+					] as const
+			)
+		)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Constraints
+
+/** An integrity constraint: a member, which an update program may name as an expected outcome. */
+export interface Constraint extends Member {
+	readonly name: string
+}
+
+const constraintValue = (
+	name: string,
+	disclosure: Disclosure,
+	placement: Placement,
+	span: SourceSpan,
+	refusals: ReadonlyArray<Refusal>,
+	rule: Lowering<(l: Lower) => D.ConstraintRule>
+): Constraint => ({
+	name,
+	...member(
+		"constraint",
+		placement,
+		name,
+		span,
+		refusals,
+		thenLower(rule, (l, r) => ({
+			kind: "constraint",
+			node: l.spanned({ name, disclosure: disclosure.disclosure, rule: r(l) }, span)
+		}))
+	)
+})
+
+const always = (rule: (l: Lower) => D.ConstraintRule): Lowering<(l: Lower) => D.ConstraintRule> => ({
+	kind: "lowers",
+	lower: () => rule
+})
+
+/** A side's term other than an attribute: a natural attribute's predecessor, or a range attribute read for overlap. */
+export interface ShiftedTerm<T extends Ty> {
+	readonly shift: "pred" | "overlap"
+	readonly field: Field<Ty, string>
+	readonly ty: T
+}
+
+/** `g.pred(r.at)`: a natural attribute's value less one, defined only above zero. */
+export const pred = <K extends string>(
+	field: Field<readonly ["prim", "natural"], K>
+): ShiftedTerm<readonly ["prim", "natural"]> => ({ shift: "pred", field, ty: field.ty })
+
+/** `g.overlap(r.during)`: a range attribute, two tuples meeting where their ranges overlap. */
+export const overlap = <T extends Ty, K extends string>(
+	field: Field<readonly ["range", T], K>
+): ShiftedTerm<readonly ["range", T]> => ({ shift: "overlap", field, ty: field.ty })
+
+export type SideTerm = Field<Ty, string> | ShiftedTerm<Ty>
+
+/** The tags of a side's terms, in order. */
+export type TagsOfTerms<Ts> = { readonly [I in keyof Ts]: Ts[I] extends { readonly ty: infer T } ? T : never }
+
+/** A relation's tuples meeting a selection: what a side reads. */
+export interface Selected<H extends Heading> {
+	readonly relation: Relation<string, H, Mode>
+	readonly where: ReadonlyArray<Expr<Bool, never>>
+}
+
+/** `g.select(R, (row) => pred)`: the tuples of R meeting a predicate over its own row (σ). */
+export const select = <H extends Heading>(
+	relation: Relation<string, H, Mode>,
+	predicate: (row: Row<H>) => Expr<Bool, never>
+): Selected<H> => ({ relation, where: [predicate(relation.row)] })
+
+/**
+ * One side of a key or inclusion dependency: a relation (or its selected tuples) and its terms, in order. `Tys` are
+ * the terms' tags, so an inclusion's two sides agree term by term in tsc.
+ */
+export interface Side<H extends Heading, Tys extends ReadonlyArray<Ty>> {
+	readonly relation: Relation<string, H, Mode>
+	readonly tys: Tys
+	readonly refusals: ReadonlyArray<Refusal>
+	readonly lower: Lowering<(l: Lower) => D.Side>
+}
+
+/** `g.on(R, (r) => [r.a, g.pred(r.at)])`, or `g.on(g.select(R, ...), ...)`: a side. */
+export const on = <H extends Heading, const Ts extends readonly [SideTerm, ...Array<SideTerm>]>(
+	of: Relation<string, H, Mode> | Selected<H>,
+	terms: (row: Row<H>) => Ts
+): Side<H, TagsOfTerms<Ts>> => {
+	const span = here()
+	const selected: Selected<H> = "where" in of ? of : { relation: of, where: [] }
+	const r = selected.relation
+	const ts = terms(r.row)
+	const fields = ts.map((t) => ("shift" in t ? t.field : t))
+	const named = attributesNamed(r.row, fields, span, `a side of ${r.name}`)
+	const [first, ...rest] = ts
+	const term = (t: SideTerm): D.Term =>
+		"shift" in t
+			? { kind: t.shift, attribute: t.field.attribute }
+			: { kind: "attribute", attribute: t.attribute }
+	return {
+		relation: r,
+		tys: recordAs(ts.map((t) => t.ty)),
+		refusals: [...named.refusals, ...selected.where.flatMap((w) => w.refusals)],
+		lower: {
+			kind: "lowers",
+			lower: () => (l) => ({
+				relation: l.ref(r),
+				terms: [term(first), ...rest.map(term)],
+				where: selected.where.map((w) => w.expr(l))
+			})
+		}
+	}
+}
+
+type AnySide = Side<Heading, ReadonlyArray<Ty>>
+
+const sideLower = (side: AnySide): Lowering<(l: Lower) => D.Side> =>
+	side.refusals.length > 0 ? { kind: "refused" } : side.lower
+
+/** `g.key("itemTitle", g.hidden, g.on(Item, (i) => [i.title]))`: a key beyond its relation's. */
+export const key = (name: string, disclosure: Disclosure, side: AnySide): Constraint =>
+	constraintValue(
+		name,
+		disclosure,
+		memberPlacement,
+		here(),
+		side.refusals,
+		thenLower(sideLower(side), (_, s) => (l: Lower): D.ConstraintRule => ({ kind: "key", side: s(l) }))
+	)
+
+/** An inclusion dependency: every tuple of `from`'s terms is one of `to`'s, term by term of one type. */
+export const inclusion = <HF extends Heading, HT extends Heading, const Tys extends ReadonlyArray<Ty>>(
+	name: string,
+	disclosure: Disclosure,
+	from: Side<HF, Tys>,
+	to: Side<HT, NoInfer<Tys>>
+): Constraint => {
+	const f = sideLower(from)
+	const t = sideLower(to)
+	return constraintValue(
+		name,
+		disclosure,
+		memberPlacement,
+		here(),
+		[...from.refusals, ...to.refusals],
+		f.kind === "lowers" && t.kind === "lowers"
+			? ((ff: (l: Lower) => (l: Lower) => D.Side, tt: (l: Lower) => (l: Lower) => D.Side) => ({
+					kind: "lowers" as const,
+					lower: (l: Lower) => (): D.ConstraintRule => ({
+						kind: "inclusion",
+						from: ff(l)(l),
+						to: tt(l)(l)
+					})
+				}))(f.lower, t.lower)
+			: { kind: "refused" }
+	)
+}
+
+/** A tuple constraint: every tuple of `relation` meets `predicate` over its own row. */
+export const tupleConstraint = <H extends Heading>(
+	name: string,
+	disclosure: Disclosure,
+	relation: Relation<string, H, Mode>,
+	predicate: (row: Row<H>) => Expr<Bool, never>
+): Constraint => {
+	const p = predicate(relation.row)
+	return constraintValue(
+		name,
+		disclosure,
+		memberPlacement,
+		here(),
+		p.refusals,
+		always((l) => ({ kind: "tuple", relation: l.ref(relation), predicate: p.expr(l) }))
+	)
+}
+
+/** A denial constraint: a rule over `layer` (below the one that lists it) whose tuples, its violations, are none. */
+export const denialConstraint = <LN extends string, Tags extends object>(
+	name: string,
+	disclosure: Disclosure,
+	layer: ReadLayer<LN>,
+	violations: RuleBody<LN, Record<never, never>, Tags>
+): Constraint => {
+	const span = here()
+	const body = runRule({}, violations)
+	return constraintValue(
+		name,
+		disclosure,
+		memberReading(layer.info),
+		span,
+		body.refusals,
+		thenLower(body.rule, (_, rule) => (): D.ConstraintRule => ({
+			kind: "denial",
+			violations: { kind: "rules", arms: [rule] }
+		}))
+	)
+}
+
+/** A first-writer-wins key: of two writes inserting one key, the first stands and the second is answered with it. */
+export const firstWriterWinsKey = (
+	name: string,
+	disclosure: Disclosure,
+	relation: Relation<string, Heading, "insertOnly" | "mutable">
+): Constraint =>
+	constraintValue(
+		name,
+		disclosure,
+		memberPlacement,
+		here(),
+		[],
+		always((l) => ({ kind: "firstWriterWinsKey", relation: l.ref(relation) }))
+	)
+
+/** A dense sequence: a natural attribute numbering its relation's tuples 0, 1, 2, ... with no gap. */
+export const denseSequence = <H extends Heading>(
+	name: string,
+	disclosure: Disclosure,
+	relation: Relation<string, H, "insertOnly" | "mutable">,
+	attribute: (row: Row<H>) => Field<readonly ["prim", "natural"], keyof H & string>
+): Constraint => {
+	const span = here()
+	const f = attribute(relation.row)
+	return constraintValue(
+		name,
+		disclosure,
+		memberPlacement,
+		span,
+		attributesNamed(relation.row, [f], span, `dense sequence ${name}`).refusals,
+		always((l) => ({ kind: "denseSequence", relation: l.ref(relation), attribute: f.attribute }))
+	)
+}
+
+/** A sequence's or hierarchy's owner: its relation and the natural attribute holding its members' count. */
+export interface Slots {
+	readonly refusals: ReadonlyArray<Refusal>
+	readonly slots: (l: Lower) => D.Slots
+}
+
+/** `g.slots(Node, (n) => n.children)`. */
+export const slots = <H extends Heading>(
+	owner: Relation<string, H, Mode>,
+	count: (row: Row<H>) => Field<readonly ["prim", "natural"], keyof H & string>
+): Slots => {
+	const span = here()
+	const f = count(owner.row)
+	return {
+		refusals: attributesNamed(owner.row, [f], span, `the slots of ${owner.name}`).refusals,
+		slots: (l) => ({ owner: l.ref(owner), count: f.attribute })
+	}
+}
+
+/** A sequence: each owner's members at positions 0 ... n-1, n its count. */
+export const sequence = (
+	name: string,
+	disclosure: Disclosure,
+	member: AnySide,
+	of: Slots
+): Constraint =>
+	constraintValue(
+		name,
+		disclosure,
+		memberPlacement,
+		here(),
+		[...member.refusals, ...of.refusals],
+		thenLower(sideLower(member), (_, m) => (l: Lower): D.ConstraintRule => ({
+			kind: "sequence",
+			member: m(l),
+			slots: of.slots(l)
+		}))
+	)
+
+/**
+ * A hierarchy: a rooted, ordered, acyclic tree whose members are `member`'s tuples, each owner's children at 0 ... n-1,
+ * partitioned by `root`, attributes of the member's relation (`(n) => [n.package, n.path]`).
+ */
+export const hierarchy = <H extends Heading>(
+	name: string,
+	disclosure: Disclosure,
+	member: Side<H, ReadonlyArray<Ty>>,
+	of: Slots,
+	root: KeyOf<H>
+): Constraint => {
+	const span = here()
+	const row = member.relation.row
+	const r = attributesNamed(row, root(row), span, `hierarchy ${name}'s root`)
+	const rs = nonEmptyOf(r.attributes)
+	return constraintValue(
+		name,
+		disclosure,
+		memberPlacement,
+		span,
+		[...member.refusals, ...of.refusals, ...r.refusals],
+		rs.kind === "nonEmpty"
+			? thenLower(sideLower(member), (_, m) => (l: Lower): D.ConstraintRule => ({
+					kind: "hierarchy",
+					member: m(l),
+					slots: of.slots(l),
+					root: rs.items
+				}))
+			: { kind: "refused" }
+	)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Layers
+
+/** A relation of a layer's list, its name typed. */
+export type AnyRelation = Relation<string, Heading, Mode>
+
+/** The relation names a list of relations declares. */
+export type NamesOf<Rs extends ReadonlyArray<AnyRelation>> = Rs[number]["name"]
+
+/**
+ * A schema layer: a declaration of its own, its info (name, bases, span, members: its relations and statements)
+ * and the names of the relations it and every base hold, which type the rules that read it.
+ */
+export type Layer<N extends string> = ReadLayer<N>
+
+const layerValue = <N extends string>(
+	name: string,
+	bases: ReadonlyArray<Layer<string>>,
+	relations: ReadonlyArray<AnyRelation>,
+	statements: ReadonlyArray<Member>,
+	relationNames: ReadonlyArray<N>
+): Layer<N> => {
+	const span = here()
+	const info: SchemaInfo = {
+		name,
+		bases: bases.map((b) => b.info),
+		span,
+		members: [...relations, ...statements]
+	}
+	return {
+		info,
+		relationNames,
+		decl: declInfo("schema", { kind: "layer", info }, name, span, [], refusedLowering)
+	}
+}
+
+/** `g.schema("Published", [PublishedForm, ...], [g.inclusion(...), ...])`: a root layer, its relations and statements. */
+export const schema = <const Rs extends ReadonlyArray<AnyRelation>>(
+	name: string,
+	relations: Rs,
+	statements: ReadonlyArray<Member>
+): Layer<NamesOf<Rs>> =>
+	layerValue(name, [], relations, statements, relations.map((r): NamesOf<Rs> => r.name))
+
+/** A layer over `bases` (at least one): its rules read its own relations and every base's. */
+export const layer = <
+	const Bs extends readonly [Layer<string>, ...Array<Layer<string>>],
+	const Rs extends ReadonlyArray<AnyRelation>
+>(
+	name: string,
+	bases: Bs,
+	relations: Rs,
+	statements: ReadonlyArray<Member>
+): Layer<NamesOf<Rs> | Bs[number]["relationNames"][number]> =>
+	layerValue(name, bases, relations, statements, [
+		...relations.map((r): NamesOf<Rs> => r.name),
+		...bases.flatMap((b): ReadonlyArray<Bs[number]["relationNames"][number]> => b.relationNames)
 	])
+
+// ---------------------------------------------------------------------------------------------------------------
+// Helpers
+
+/** A record of entries whose keys and values its type states (claim.ts recordAs). */
+const recordOf = <R>(entries: ReadonlyArray<readonly [string, unknown]>): R =>
+	recordAs(Object.fromEntries(entries))
+
+export type { HeadShape, Joins, TagsOf }
+export { joinsOf }

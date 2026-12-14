@@ -7,7 +7,8 @@
  */
 
 import type * as D from "#schema/desc.ts"
-import type { Principal, Program, SchemaToken } from "#schema/schema.ts"
+import type { Principal, Program } from "#schema/program.ts"
+import type { ReadLayer } from "#schema/query.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	type Decl,
@@ -178,17 +179,17 @@ export const dueAt = (attribute: string): D.Due => ({ kind: "at", attribute })
 
 export type CommitOf = Part<D.Commit>
 export const commitsNothing: CommitOf = part([], () => ({ kind: "nothing" }))
-export const commitsThrough = <S extends string>(
-	updateProgram: Program<S>,
+export const commitsThrough = (
+	updateProgram: Program,
 	clock: ReadonlyArray<D.ClockEntry>
 ): CommitOf => part([], (l) => ({ kind: "through", updateProgram: l.ref(updateProgram), clock }))
 
 /** A context's payload attributes and, in an `each` spawn, its sequence element, as terms the engine types. */
 export interface Context {
-	readonly input: (attribute: string) => Expr<Free>
-	readonly output: (attribute: string) => Expr<Free>
-	readonly element: Expr<Free>
-	readonly elementAttribute: (attribute: string) => Expr<Free>
+	readonly input: (attribute: string) => Expr<Free, never>
+	readonly output: (attribute: string) => Expr<Free, never>
+	readonly element: Expr<Free, never>
+	readonly elementAttribute: (attribute: string) => Expr<Free, never>
 }
 
 const context: Context = {
@@ -198,7 +199,7 @@ const context: Context = {
 	elementAttribute: (attribute) => freeLeaf({ kind: "elementAttribute", attribute })
 }
 
-type Arguments = Readonly<Record<string, Expr<Ty>>>
+type Arguments = Readonly<Record<string, Expr<Ty, never>>>
 
 const argumentsOf = (args: Arguments): Part<ReadonlyArray<D.Argument>> =>
 	part(
@@ -207,9 +208,9 @@ const argumentsOf = (args: Arguments): Part<ReadonlyArray<D.Argument>> =>
 	)
 
 /** A declared read of a task: a query, its parameters bound from the task's input. */
-export const read = <S extends string>(
+export const read = (
 	name: string,
-	query: Program<S>,
+	query: Program,
 	bind: (c: Context) => Arguments
 ): Part<D.FlowRead> => {
 	const args = argumentsOf(bind(context))
@@ -447,9 +448,9 @@ export const byApp: D.Trigger = { kind: "app" }
 
 export type SourceOf = Part<D.Root["source"]>
 export const given: SourceOf = part([], () => ({ kind: "given" }))
-export const derivedFrom = <S extends string>(
+export const derivedFrom = (
 	key: Readonly<Record<string, FlowTypeOf>>,
-	query: Program<S>
+	query: Program
 ): SourceOf => {
 	const span = here()
 	const ks = nonEmptyOf(flowAttributes(key, span))
@@ -472,7 +473,7 @@ export const derivedFrom = <S extends string>(
 export type ExclusiveOf = Part<D.Root["exclusive"]>
 export const shared: ExclusiveOf = part([], () => ({ kind: "shared" }))
 export const exclusiveBy = (
-	key: (c: Context) => Expr<Ty>,
+	key: (c: Context) => Expr<Ty, never>,
 	contended: "skip" | "wait"
 ): ExclusiveOf => {
 	const k = key(context)
@@ -554,8 +555,8 @@ export const edge = (
 }
 
 /** Every member of a flow's declaration. */
-export interface FlowDeclaration<S extends string> {
-	readonly writer: Principal<S>
+export interface FlowDeclaration {
+	readonly writer: Principal
 	readonly tasks: ReadonlyArray<TaskKind>
 	readonly groups: ReadonlyArray<GroupKind>
 	readonly roots: ReadonlyArray<RootKind>
@@ -565,10 +566,10 @@ export interface FlowDeclaration<S extends string> {
 }
 
 /** A flow of `schema`. */
-export const flow = <S extends string, R extends string>(
-	schema: SchemaToken<S, R>,
+export const flow = (
+	layer: ReadLayer<string>,
 	name: string,
-	f: FlowDeclaration<R>
+	f: FlowDeclaration
 ): Decl => {
 	const span = here()
 	const refusals = [
@@ -581,7 +582,7 @@ export const flow = <S extends string, R extends string>(
 	return {
 		decl: {
 			kind: "flow",
-			schema: schema.info,
+			placement: { kind: "reads", layer: layer.info },
 			name,
 			span,
 			refusals,

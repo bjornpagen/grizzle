@@ -21,13 +21,18 @@ export interface Refusal {
 	readonly message: string
 }
 
-/** A type tag: a primitive, a schema-qualified named type, a range, or `free` for a term only the engine types. */
+/**
+ * A type tag: a primitive, a named type by its declared name (a refinement, a sum, one value of an enumeration or a
+ * set of its values), a range, or `free` for a term only the engine types. A named type's tag holds the literal its
+ * declaration was given, so two refinements of text are two types, and no layer: a type is placed in the layer its
+ * readers reach it from (desc-of.ts).
+ */
 export type Ty =
 	| readonly ["prim", string]
-	| readonly ["refinement", string, string]
-	| readonly ["sum", string, string]
-	| readonly ["enum", string, string]
-	| readonly ["set", string, string]
+	| readonly ["refinement", string]
+	| readonly ["sum", string]
+	| readonly ["enum", string]
+	| readonly ["set", string]
 	| readonly ["range", Ty]
 	| Free
 
@@ -128,8 +133,17 @@ export const leaf = <T extends Ty>(ty: T, node: D.Expr): Expr<T, never> =>
 /** A leaf the engine types. */
 export const freeLeaf = (node: D.Expr): Expr<Free, never> => leaf(freeTy, node)
 
-/** A row of heading H: each attribute an expression of its type, reading no variable. */
-export type Row<H extends Heading> = { readonly [K in keyof H]: Expr<H[K]["ty"], never> }
+/**
+ * An attribute of a relation's row: an expression of its type reading no variable, which also names the attribute, so
+ * the same handle is a term in a predicate (`g.eq(row.kind, Kind.element)`) and an attribute in a key, a side or a
+ * policy (`(r) => [r.test]`).
+ */
+export interface Field<T extends Ty, K extends string> extends Expr<T, never> {
+	readonly attribute: K
+}
+
+/** A row of heading H: each attribute its field, reading no variable. */
+export type Row<H extends Heading> = { readonly [K in keyof H & string]: Field<H[K]["ty"], K> }
 
 /** A row of `heading` whose attributes are the leaves `leafOf` makes, each of its attribute's tag. */
 export const rowOfHeading = <H extends Heading>(
@@ -138,7 +152,12 @@ export const rowOfHeading = <H extends Heading>(
 ): Row<H> =>
 	rowOf(
 		heading,
-		Object.fromEntries(Object.entries(heading).map(([a, t]) => [a, leaf(t.ty, leafOf(a))]))
+		Object.fromEntries(
+			Object.entries(heading).map(([a, t]): readonly [string, Field<Ty, string>] => [
+				a,
+				{ ...leaf(t.ty, leafOf(a)), attribute: a }
+			])
+		)
 	)
 
 /** A value: an expression and its Value, where a value is needed (tuples of a constant relation, `in` lists). */
@@ -205,13 +224,34 @@ export type Lowered =
  */
 export type DeclKindOf = D.DeclKind | "constraint" | "policy" | "watch" | "psqlLogin"
 
+/** What a member reads by a rule: nothing, or a layer. */
+export type MemberReads =
+	| { readonly kind: "nothing" }
+	| { readonly kind: "layer"; readonly layer: SchemaInfo }
+
 /**
- * What every declaration value holds under `decl`: its kind, its schema layer, its name, where it was built, its
- * refusals, and how it lowers.
+ * Where a declaration's node goes in the description:
+ * - `member`: a relation, constraint, lock group, function or claims record, in the layer whose list holds it (a
+ *   member two layers list is GZ0104; one no layer lists but a reader reaches is GZ0105). A derived relation or a
+ *   denial constraint also reads a layer (`reads`), which must lie strictly below the layer that lists it;
+ * - `type`: a refinement, enumeration or sum, in the lowest layer whose declarations reach it (one two unrelated
+ *   layers reach is refused, naming both);
+ * - `reads`: a query, update program or access declaration, in the layer it names as its argument;
+ * - `layer`: a schema layer itself.
+ */
+export type Placement =
+	| { readonly kind: "member"; readonly reads: MemberReads }
+	| { readonly kind: "type" }
+	| { readonly kind: "reads"; readonly layer: SchemaInfo }
+	| { readonly kind: "layer"; readonly info: SchemaInfo }
+
+/**
+ * What every declaration value holds under `decl`: its kind, its placement, its name (the literal its constructor was
+ * given), where it was built, its refusals, and how it lowers.
  */
 export interface DeclInfo extends Refused {
 	readonly kind: DeclKindOf
-	readonly schema: SchemaInfo
+	readonly placement: Placement
 	readonly name: string
 	readonly span: SourceSpan
 	readonly lowering: Lowering<Lowered>
@@ -221,11 +261,50 @@ export interface Decl {
 	readonly decl: DeclInfo
 }
 
+/** A declaration a layer lists: its placement is `member`. */
+export interface Member extends Decl {
+	readonly member: true
+}
+
+/** A schema layer: its name, the layers below it, and where it was declared. */
 export interface SchemaInfo {
 	readonly name: string
 	readonly bases: ReadonlyArray<SchemaInfo>
 	readonly span: SourceSpan
+	/** Its members: its relations, then its statements, as listed. */
+	readonly members: ReadonlyArray<Member>
 }
+
+/** A declaration, lowering only where it holds no refusal. */
+export const declInfo = (
+	kind: DeclKindOf,
+	placement: Placement,
+	name: string,
+	span: SourceSpan,
+	refusals: ReadonlyArray<Refusal>,
+	lowering: Lowering<Lowered>
+): DeclInfo => ({
+	kind,
+	placement,
+	name,
+	span,
+	refusals,
+	lowering: refusals.length > 0 ? { kind: "refused" } : lowering
+})
+
+export const lowers = (lower: (l: Lower) => Lowered): Lowering<Lowered> => ({
+	kind: "lowers",
+	lower
+})
+
+export const refusedLowering: Lowering<Lowered> = { kind: "refused" }
+
+export const memberPlacement: Placement = { kind: "member", reads: { kind: "nothing" } }
+export const memberReading = (layer: SchemaInfo): Placement => ({
+	kind: "member",
+	reads: { kind: "layer", layer }
+})
+export const typePlacement: Placement = { kind: "type" }
 
 export const isDecl = (v: unknown): v is Decl =>
 	typeof v === "object" &&

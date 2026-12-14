@@ -128,6 +128,8 @@ export type TagsOf<H> = {
 /** A finished rule: its heading's tags, and how it lowers (or its refusals). */
 export interface Projected<Tags> extends Refused {
 	readonly tags: Tags
+	/** The projection as written: each attribute's value, a term (a variable among them) or an aggregation. */
+	readonly head: HeadShape
 	readonly rule: Lowering<D.Rule>
 }
 
@@ -210,7 +212,7 @@ const termOf = (
 	)
 }
 
-const isVar = (e: Expr<Ty, string>): e is Var<Ty, string> => "variable" in e
+export const isVar = (e: HeadValue): e is Var<Ty, string> => "variable" in e
 
 /** The bindings of a record over `heading`, each a term, with the refusals of a name of no column. */
 const bindingsOf = (
@@ -289,27 +291,6 @@ export const ruleOf = <N extends string>(
 			})
 		)
 		return recordAs(made)
-	}
-
-	const joined = (
-		kind: "antijoin" | "semijoin",
-		source: Source<string, Heading, string>,
-		record: object
-	): Expr<Bool, string> => {
-		const at = here()
-		const b = bindingsOf(source.heading, record, at)
-		const terms = b.bindings.map(([, t]) => t)
-		return expr(
-			["prim", "bool"],
-			(l) => ({
-				kind,
-				source: source.source(l),
-				bindings: b.bindings.map(([attribute, t]) => ({ attribute, value: t.expr(l) }))
-			}),
-			[...terms, ...source.reads],
-			[source],
-			b.refusals
-		)
 	}
 
 	const rule: Rule<N, never, never> = builder()
@@ -394,6 +375,7 @@ export const ruleOf = <N extends string>(
 		const tags = Object.fromEntries(Object.entries(head).map(([k, v]) => [k, v.ty]))
 		return {
 			tags: recordAs(tags),
+			head,
 			refusals,
 			rule:
 				entries.kind === "empty" || refusals.length > 0
@@ -446,11 +428,35 @@ export const ruleOf = <N extends string>(
 		}
 	}
 
-	return {
-		rule,
-		joins: {
-			antijoin: (source, bindings) => readingAs(joined("antijoin", source, bindings)),
-			semijoin: (source, bindings) => readingAs(joined("semijoin", source, bindings))
-		}
-	}
+	return { rule, joins: joinsOf<N>() }
 }
+
+const joined = (
+	kind: "antijoin" | "semijoin",
+	source: Source<string, Heading, string>,
+	record: object
+): Expr<Bool, string> => {
+	const at = here()
+	const b = bindingsOf(source.heading, record, at)
+	const terms = b.bindings.map(([, t]) => t)
+	return expr(
+		["prim", "bool"],
+		(l) => ({
+			kind,
+			source: source.source(l),
+			bindings: b.bindings.map(([attribute, t]) => ({ attribute, value: t.expr(l) }))
+		}),
+		[...terms, ...source.reads],
+		[source],
+		b.refusals
+	)
+}
+
+/**
+ * Antijoins and semijoins over the layer whose relations `N` names: a rule's (whose variables they read), and a guard's
+ * or a policy's beside its row (whose fields they read).
+ */
+export const joinsOf = <N extends string>(): Joins<N> => ({
+	antijoin: (source, bindings) => readingAs(joined("antijoin", source, bindings)),
+	semijoin: (source, bindings) => readingAs(joined("semijoin", source, bindings))
+})
