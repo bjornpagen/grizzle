@@ -256,7 +256,7 @@ costLine c =
     ++ " heap " ++ show c.heapFetches ++ " mats " ++ show c.materializations ++ " methods " ++ show c.methodRank
 
 chosen : {n : Nat} -> (r : JoinRegion TestPlan n) -> Lookup (Cand r)
-chosen r = case checkBool (regionWidth r <= joinProblemCap) of
+chosen r = case checkBool (n <= joinProblemCap) of
   IsTrue fits => best (dphyp r fits [])
   IsFalse _ => Missing
 
@@ -345,7 +345,7 @@ record Report where
 
 ||| The widest class frontier of a region's DPhyp table, and the candidates the table keeps in all.
 frontierOf : {n : Nat} -> JoinRegion TestPlan n -> (Nat, Nat)
-frontierOf r = case checkBool (regionWidth r <= joinProblemCap) of
+frontierOf r = case checkBool (n <= joinProblemCap) of
   IsTrue fits =>
     let sizes = map (\kv => length (snd kv)) (mapToList (dphypTable r fits []))
      in (foldl max 0 sizes, foldl (+) 0 sizes)
@@ -458,7 +458,7 @@ importsSql = MkRegionSql [(spell (FenceColumn 0), MkSpell [(0, [spell (FenceColu
 
 printedImports : Bool -> Either String String
 printedImports anti =
-  case selectPlan (MkProblem (importsRegion anti) []) importsSql RowsMayRepeat of
+  case selectPlan (MkProblem (importsRegion anti) Refl []) importsSql RowsMayRepeat of
     Left _ => Left "no plan"
     Right e => case projectPlan AsPlanned e of
       ProjectionFailed _ => Left "not printed"

@@ -568,6 +568,13 @@ accessOf r rel k = MkRelAccess (relAt r rel) (accessAt (relAt r rel).accesses k)
 -- Fences: a region past eight relations is split into fenced sub-problems, each its own join problem planned under its
 -- own `@plan_name`.
 
+||| The width of a join problem PostgreSQL plans exhaustively: join_collapse_limit and from_collapse_limit (both 8 by
+||| default, read and never set at the session handshake). Every fenced region is within it by its type (Fence.fits,
+||| Problem.topFits), which only Plan.Enumerate.partitionFences proves.
+public export
+joinProblemCap : Nat
+joinProblemCap = 8
+
 ||| A fenced sub-problem. `name` is its statement-unique plan name ordinal (Name spells it; PostgreSQL 19 plans a
 ||| CTE under its CTE name and a subquery under its alias, unchanged when unique, planner.c choose_plan_name). It
 ||| exposes every column of its relation occurrences, each by its occurrence and name, column n of its select list
@@ -579,6 +586,7 @@ record Fence (0 ip : IndexPlan) where
   name : Bits32
   {width : Nat}
   region : JoinRegion ip width
+  0 fits : LeNat width Grizzle.Plan.Node.joinProblemCap
   exposes : List (Bits32, SqlIdent)
 
 ||| A statement's join problems: the top region and its fences, fence i reading only fences below i.
@@ -587,6 +595,7 @@ record Problem (0 ip : IndexPlan) where
   constructor MkProblem
   {width : Nat}
   top : JoinRegion ip width
+  0 topFits : LeNat width Grizzle.Plan.Node.joinProblemCap
   fences : List (Fence ip)
 
 -- ---------------------------------------------------------------------------------------------------------------

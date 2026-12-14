@@ -73,7 +73,6 @@ public export
 data PlanRefusal
   = FenceUnbuilt FenceRefusal
   | ProblemMalformed (List1 ProblemFault)
-  | RegionTooWide ProblemSpot Nat
   | NoCompletePlan ProblemSpot
   | PlanInvalid ProblemSpot (List1 Mismatch)
   | FormNotPlanned String
@@ -268,14 +267,11 @@ leastOf costOf (x ::: xs) = foldl (\b, y => if compareCost (costOf y) (costOf b)
 ||| frontier of its finished plans, each plan's rows, order and cost recomputed from the plan itself
 ||| (Plan.Enumerate.candOf) and the plan validated.
 export
-planAlternatives : {n : Nat} -> ProblemSpot -> (r : JoinRegion ip n) -> List (List PlanCost) -> Either PlanRefusal (List1 (Alternative r))
-planAlternatives spot r fenceAlts =
-  case checkBool (regionWidth r <= joinProblemCap) of
-    IsFalse _ => Left (RegionTooWide spot (regionWidth r))
-    IsTrue fits =>
-      case finishedFrontier r (dphyp r fits fenceAlts) of
-        [] => Left (NoCompletePlan spot)
-        (c :: cs) => realizeAll (c ::: cs)
+planAlternatives : {n : Nat} -> ProblemSpot -> (r : JoinRegion ip n) -> (0 fits : LeNat n Grizzle.Plan.Node.joinProblemCap) -> List (List PlanCost) -> Either PlanRefusal (List1 (Alternative r))
+planAlternatives spot r fits fenceAlts =
+  case finishedFrontier r (dphyp r fits fenceAlts) of
+    [] => Left (NoCompletePlan spot)
+    (c :: cs) => realizeAll (c ::: cs)
   where
     realize : (Cand r, PlanCost) -> Either PlanRefusal (Alternative r)
     realize (picked, _) =
@@ -314,7 +310,7 @@ planFences fs = go 0 fs []
     go : Nat -> List (Fence ip) -> List (FenceAlts ip) -> Either PlanRefusal (List (FenceAlts ip))
     go _ [] done = Right (reverse done)
     go k (f :: rest) done =
-      case planAlternatives (FenceRegion k) f.region (map (\fa => map (\a => (fst a).cost) (forget fa.alts)) (reverse done)) of
+      case planAlternatives (FenceRegion k) f.region f.fits (map (\fa => map (\a => (fst a).cost) (forget fa.alts)) (reverse done)) of
         Left why => Left why
         Right as => go (S k) rest (MkFenceAlts f (map (\a => (a.chosen, a.choice)) as) :: done)
 
@@ -351,7 +347,7 @@ planProblem p sql =
       case planFences p.fences of
         Left why => Left why
         Right fas =>
-          case planAlternatives TopRegion p.top (map (\fa => map (\a => (fst a).cost) (forget fa.alts)) fas) of
+          case planAlternatives TopRegion p.top p.topFits (map (\fa => map (\a => (fst a).cost) (forget fa.alts)) fas) of
             Left why => Left why
             Right tops => withFences fas tops
   where
@@ -531,7 +527,7 @@ widenRegion a r =
   MkJoinRegion r.output (\s, q => widen a (r.rowsOf s q)) r.rels r.edges r.locals r.constants r.want r.limit r.rowsKind
 
 widenProblem : String -> Problem ip -> Problem ip
-widenProblem a p = MkProblem (widenRegion a p.top) (map (\f => MkFence f.kind f.name (widenRegion a f.region) f.exposes) p.fences)
+widenProblem a p = MkProblem (widenRegion a p.top) p.topFits (map (\f => MkFence f.kind f.name (widenRegion a f.region) f.fits f.exposes) p.fences)
 
 ||| An entry's plans' structural codes (each fence's and the top's, with what runs above each).
 codeOf : PlanEntry ip h -> List Nat

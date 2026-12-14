@@ -25,12 +25,6 @@ import Grizzle.Plan.Node
 
 %default total
 
-||| The width of a join problem PostgreSQL plans exhaustively: join_collapse_limit and from_collapse_limit (both 8 by
-||| default, read and never set at the session handshake).
-public export
-joinProblemCap : Nat
-joinProblemCap = 8
-
 -- ---------------------------------------------------------------------------------------------------------------
 -- Sets.
 
@@ -430,7 +424,7 @@ pairSize p = setSize (union (fst p) (snd p))
 ||| DPhyp's table over one region of at most eight relations: each connected relation set's frontier, `fenceAlts`
 ||| holding each fence's frontier of plan costs by fence index.
 export
-dphypTable : {n : Nat} -> (r : JoinRegion ip n) -> (0 fits : LeNat (regionWidth r) Grizzle.Plan.Enumerate.joinProblemCap) -> List (List PlanCost) -> TotalMap Integer (List (Cand r))
+dphypTable : {n : Nat} -> (r : JoinRegion ip n) -> (0 fits : LeNat n Grizzle.Plan.Node.joinProblemCap) -> List (List PlanCost) -> TotalMap Integer (List (Cand r))
 dphypTable r _ fenceAlts =
   let ints = interestingOrders r
       start = foldl (\m, i => insertMap (setKey (single i)) (foldl (keepBest r ints) [] (leafCands r fenceAlts i)) m)
@@ -441,7 +435,7 @@ dphypTable r _ fenceAlts =
 ||| DPhyp over one region: the frontier of all its relations. A candidate with parameters left is not a plan of the
 ||| region.
 export
-dphyp : {n : Nat} -> (r : JoinRegion ip n) -> (0 fits : LeNat (regionWidth r) Grizzle.Plan.Enumerate.joinProblemCap) -> List (List PlanCost) -> List (Cand r)
+dphyp : {n : Nat} -> (r : JoinRegion ip n) -> (0 fits : LeNat n Grizzle.Plan.Node.joinProblemCap) -> List (List PlanCost) -> List (Cand r)
 dphyp r fits fenceAlts =
   filter (\c => isNone c.params) (findOr [] (setKey (allRels n)) (dphypTable r fits fenceAlts))
 
@@ -514,6 +508,7 @@ data FenceRefusal : Type where
   UnclusteredRelation : Nat -> FenceRefusal
   OutsideItsCluster : Nat -> FenceRefusal
   FencingStalled : Nat -> FenceRefusal
+  FenceTooWide : Nat -> FenceRefusal
 
 ||| Where each relation of the region lands in the parent: its cluster's position, one table built once.
 landingOf : {n : Nat} -> Vect m (Cluster n) -> Either FenceRefusal (Vect n (Fin m))
@@ -653,7 +648,9 @@ buildFence r cl cs fk nm ms =
                          rels inner (own ++ probing) [] [] AllRows BagRows
               exposes = concatMap exposedOf (toList rels)
               scan = MkAccess FencedScan (landSet cs providers) (r.rowsOf c providers) []
-           in Right (MkBuilt (MkFence kind nm region exposes)
+           in case checkBool (k <= joinProblemCap) of
+                IsFalse _ => Left (FenceTooWide k)
+                IsTrue fits => Right (MkBuilt (MkFence kind nm region fits exposes)
                              (MkRegionRel (FencedRel fk) region.output exposes (MkNonEmpty scan []))
                              inlined)
   where
@@ -819,9 +816,9 @@ partitionFences firstName r0 = rounds r0 [] (wellFounded {rel = LT} n)
     -- refused FencingStalled, so the recursion is well-founded on the width, never fuelled.
     rounds : {w : Nat} -> (r : JoinRegion ip w) -> List (Fence ip) -> (0 acc : Accessible LT w) -> FenceResult r
     rounds r fs (Access narrower) =
-      if w <= joinProblemCap
-        then Fenced (MkProblem r fs) Refl Refl
-        else case fenceRound firstName r fs of
+      case checkBool (w <= joinProblemCap) of
+        IsTrue fits => Fenced (MkProblem r fits fs) Refl Refl
+        IsFalse _ => case fenceRound firstName r fs of
                Left why => FenceRefused why
                Right rd => case isLT rd.width w of
                  Yes lt => carry rd.kind rd.out (rounds rd.parent rd.fences (narrower rd.width lt))
