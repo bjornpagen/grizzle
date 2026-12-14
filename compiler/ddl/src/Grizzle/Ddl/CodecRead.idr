@@ -140,12 +140,17 @@ readConstraint rp v@(JObject ms) = case member "kind" ms of
     plain k = bind (exactly rp ["definition", "kind", "name"] v) (\ms' => part ms' k)
 readConstraint rp _ = refuse rp "an object"
 
-readOwner : List JsonSegment -> Json -> StoredRead StoredOwner
-readOwner rp v@(JObject ms) = case member "kind" ms of
-  Found (JString "own") => bind (exactly rp ["kind"] v) (\_ => StoredIs OwnObject)
-  Found (JString "ownedBy") => bind (exactly rp ["key", "kind"] v) (\ms' => bind (field rp ms' "key" readKey) (StoredIs . OwnedBy))
+-- An owner a kind's objects may have: its own (a kind that stands alone), or the object it is attached to.
+readOwner : (k : ObjKind) -> List JsonSegment -> Json -> StoredRead (StoredOwner k)
+readOwner k rp v@(JObject ms) = case member "kind" ms of
+  Found (JString "own") => case standalone k of
+    Found s => bind (exactly rp ["kind"] v) (\_ => StoredIs (OwnObject s))
+    Missing => refuse (AtKey "kind" :: rp) "\"ownedBy\": this kind is always attached"
+  Found (JString "ownedBy") => case attachable k of
+    Found a => bind (exactly rp ["key", "kind"] v) (\ms' => bind (field rp ms' "key" readKey) (StoredIs . OwnedBy a))
+    Missing => refuse (AtKey "kind" :: rp) "\"own\": this kind is its own"
   _ => refuse (AtKey "kind" :: rp) "\"own\" or \"ownedBy\""
-readOwner rp _ = refuse rp "an object"
+readOwner _ rp _ = refuse rp "an object"
 
 readNaming : List JsonSegment -> Json -> StoredRead StoredNaming
 readNaming _ (JString "author") = StoredIs AuthorNamed
@@ -270,7 +275,7 @@ readStored p v =
   bind (field rp ms "key" readKey) (\k =>
   bind (field rp ms "kind" (lookupText kindOf "an object kind")) (\kd =>
   bind (field rp ms "naming" readNaming) (\nm =>
-  bind (field rp ms "owner" readOwner) (\ow =>
+  bind (field rp ms "owner" (readOwner kd)) (\ow =>
   bind (field rp ms "parts" (readParts kd)) (\ps =>
   bind (field rp ms "statements" (elements text)) (\ss =>
   bind (nonEmpty (AtKey "statements" :: rp) "statement" ss) (\ss1 => case ofClass (kindClass kd) k of

@@ -88,8 +88,59 @@ data StoredParts : ObjKind -> Type where
 ||| What an object lives and goes with, stated when it is stored from its typed object (never recovered from its key's
 ||| spelling): itself, or the object it is attached to (a foreign key's, an index's, a policy's or row security's table,
 ||| a grant's target).
+|||
+||| A foreign key, index, policy or row security is always attached to its table; a grant to its target (a revoke from
+||| PUBLIC, stored as a grant, to nothing); every other kind is its own.
 public export
-data StoredOwner = OwnObject | OwnedBy ObjKey
+data Attached : ObjKind -> Type where
+  AttachedForeignKey : Attached KForeignKey
+  AttachedIndex      : Attached KIndex
+  AttachedPolicy     : Attached KPolicy
+  AttachedRlsEnable  : Attached KRlsEnable
+  AttachedGrant      : Attached KGrant
+
+public export
+data Standalone : ObjKind -> Type where
+  StandaloneSchema        : Standalone KSchema
+  StandaloneRole          : Standalone KRole
+  StandaloneMembership    : Standalone KMembership
+  StandaloneDomain        : Standalone KDomain
+  StandaloneComposite     : Standalone KComposite
+  StandaloneTable         : Standalone KTable
+  StandaloneView          : Standalone KView
+  StandaloneFunction      : Standalone KFunction
+  StandaloneWriteFunction : Standalone KWriteFunction
+  StandaloneGrant         : Standalone KGrant
+
+public export
+data StoredOwner : ObjKind -> Type where
+  OwnObject : (0 _ : Standalone k) -> StoredOwner k
+  OwnedBy   : (0 _ : Attached k) -> ObjKey -> StoredOwner k
+
+||| The kinds an object of which may be attached, decided.
+export
+attachable : (k : ObjKind) -> Lookup (Attached k)
+attachable KForeignKey = Found AttachedForeignKey
+attachable KIndex      = Found AttachedIndex
+attachable KPolicy     = Found AttachedPolicy
+attachable KRlsEnable  = Found AttachedRlsEnable
+attachable KGrant      = Found AttachedGrant
+attachable _           = Missing
+
+||| The kinds an object of which may be its own, decided.
+export
+standalone : (k : ObjKind) -> Lookup (Standalone k)
+standalone KSchema        = Found StandaloneSchema
+standalone KRole          = Found StandaloneRole
+standalone KMembership    = Found StandaloneMembership
+standalone KDomain        = Found StandaloneDomain
+standalone KComposite     = Found StandaloneComposite
+standalone KTable         = Found StandaloneTable
+standalone KView          = Found StandaloneView
+standalone KFunction      = Found StandaloneFunction
+standalone KWriteFunction = Found StandaloneWriteFunction
+standalone KGrant         = Found StandaloneGrant
+standalone _              = Missing
 
 ||| How an object is named: by its author (a nominal object, diffed under its key) or by the digest of its content (a
 ||| table, composite type or function of the internals schema named `t_…`, `st_…`, `d_…`, `w_…` or `a_…`).
@@ -125,7 +176,7 @@ record StoredObject where
   statements : NonEmpty String
   drop       : String
   parts      : StoredParts kind
-  owner      : StoredOwner
+  owner      : StoredOwner kind
   naming     : StoredNaming
   0 keyMatchesKind : objClass key = kindClass kind
 
@@ -240,12 +291,12 @@ partsOf (DbRlsPolicy _)      = NoParts PartlessPolicy
 partsOf (DbPublicRevoke _ _) = NoParts PartlessGrant
 
 -- The object an attached object lives and goes with, from its own typed fields.
-ownerOf : DbObject lockEv -> StoredOwner
-ownerOf (DbForeignKey fk) = OwnedBy (typeRelKey fk.table)
-ownerOf (DbIndex i) = OwnedBy (typeRelKey i.table)
-ownerOf (DbRlsEnable t) = OwnedBy (typeRelKey t)
-ownerOf (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ _ _)) = OwnedBy (typeRelKey t)
-ownerOf (DbGrant _ g) = OwnedBy (target g)
+ownerOf : (o : DbObject lockEv) -> StoredOwner (objKind o)
+ownerOf (DbForeignKey fk) = OwnedBy AttachedForeignKey (typeRelKey fk.table)
+ownerOf (DbIndex i) = OwnedBy AttachedIndex (typeRelKey i.table)
+ownerOf (DbRlsEnable t) = OwnedBy AttachedRlsEnable (typeRelKey t)
+ownerOf (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ _ _)) = OwnedBy AttachedPolicy (typeRelKey t)
+ownerOf (DbGrant _ g) = OwnedBy AttachedGrant (target g)
   where
     target : GrantObj k -> ObjKey
     target (GrantUsage s _) = schemaKey s
@@ -255,7 +306,16 @@ ownerOf (DbGrant _ g) = OwnedBy (target g)
     target (GrantUpdate _ q _ _) = typeRelKey q
     target (GrantDelete _ q _) = typeRelKey q
     target (GrantConnect r) = roleKey (roleIdent r)
-ownerOf _ = OwnObject
+ownerOf (DbSchema _)         = OwnObject StandaloneSchema
+ownerOf (DbRole _)           = OwnObject StandaloneRole
+ownerOf (DbMembership _)     = OwnObject StandaloneMembership
+ownerOf (DbDomain _)         = OwnObject StandaloneDomain
+ownerOf (DbComposite _)      = OwnObject StandaloneComposite
+ownerOf (DbTable _)          = OwnObject StandaloneTable
+ownerOf (DbView _)           = OwnObject StandaloneView
+ownerOf (DbFunction _)       = OwnObject StandaloneFunction
+ownerOf (DbWriteFunction _)  = OwnObject StandaloneWriteFunction
+ownerOf (DbPublicRevoke _ _) = OwnObject StandaloneGrant
 
 -- Whether an object is named by its content: a table, composite type or function whose own name Grizzle.Name reads
 -- as a content name. (Read from the object's own name once, here, until Ddl.Object's objects carry their Name object.)
@@ -298,7 +358,7 @@ storedOf o =
 
 -- Text forms of the closed sums, and their inverses by match (no list to drift) ---------------------------------------
 
-export
+public export
 classText : ObjClass -> String
 classText KeySchema = "schema"
 classText KeyRole = "role"
@@ -311,7 +371,7 @@ classText KeyGrant = "grant"
 classText KeyRlsEnable = "rlsEnable"
 classText KeyPolicy = "policy"
 
-export
+public export
 classOf : String -> Lookup ObjClass
 classOf "schema" = Found KeySchema
 classOf "role" = Found KeyRole
@@ -325,7 +385,7 @@ classOf "rlsEnable" = Found KeyRlsEnable
 classOf "policy" = Found KeyPolicy
 classOf _ = Missing
 
-export
+public export
 kindText : ObjKind -> String
 kindText KSchema = "schema"
 kindText KRole = "role"
@@ -366,9 +426,9 @@ Eq ObjKind where
   a == b = isFound (sameKind a b)
 
 export
-Eq StoredOwner where
-  OwnObject == OwnObject = True
-  OwnedBy a == OwnedBy b = a == b
+Eq (StoredOwner k) where
+  OwnObject _ == OwnObject _ = True
+  OwnedBy _ a == OwnedBy _ b = a == b
   _ == _ = False
 
 export
@@ -387,7 +447,7 @@ Eq StoredObject where
                     && nm1 == nm2
       Missing => False
 
-export
+public export
 kindOf : String -> Lookup ObjKind
 kindOf "schema" = Found KSchema
 kindOf "role" = Found KRole
@@ -404,6 +464,35 @@ kindOf "grant" = Found KGrant
 kindOf "rlsEnable" = Found KRlsEnable
 kindOf "policy" = Found KPolicy
 kindOf _ = Missing
+
+-- Each text reads back as its arm, every arm: one table per sum, the reader its inverse by match.
+0 classRoundTrip : (c : ObjClass) -> classOf (classText c) = Found c
+classRoundTrip KeySchema = Refl
+classRoundTrip KeyRole = Refl
+classRoundTrip KeyMembership = Refl
+classRoundTrip KeyTypeRel = Refl
+classRoundTrip KeyIndex = Refl
+classRoundTrip KeyConstraint = Refl
+classRoundTrip KeyFunction = Refl
+classRoundTrip KeyGrant = Refl
+classRoundTrip KeyRlsEnable = Refl
+classRoundTrip KeyPolicy = Refl
+
+0 kindRoundTrip : (k : ObjKind) -> kindOf (kindText k) = Found k
+kindRoundTrip KSchema = Refl
+kindRoundTrip KRole = Refl
+kindRoundTrip KMembership = Refl
+kindRoundTrip KDomain = Refl
+kindRoundTrip KComposite = Refl
+kindRoundTrip KTable = Refl
+kindRoundTrip KForeignKey = Refl
+kindRoundTrip KIndex = Refl
+kindRoundTrip KView = Refl
+kindRoundTrip KFunction = Refl
+kindRoundTrip KWriteFunction = Refl
+kindRoundTrip KGrant = Refl
+kindRoundTrip KRlsEnable = Refl
+kindRoundTrip KPolicy = Refl
 
 -- Writing -----------------------------------------------------------------------------------------------------------
 
@@ -447,9 +536,9 @@ partsJson (ForeignKeyParts ps) =
   JObject [ ("columns", JArray (map (JString . catalogText . fst) (neToList ps))), ("kind", JString "foreignKey")
           , ("targetColumns", JArray (map (JString . catalogText . snd) (neToList ps))) ]
 
-ownerJson : StoredOwner -> Json
-ownerJson OwnObject = JObject [("kind", JString "own")]
-ownerJson (OwnedBy k) = JObject [("key", keyJson k), ("kind", JString "ownedBy")]
+ownerJson : StoredOwner k -> Json
+ownerJson (OwnObject _) = JObject [("kind", JString "own")]
+ownerJson (OwnedBy _ k) = JObject [("key", keyJson k), ("kind", JString "ownedBy")]
 
 
 ||| A stored object as canonical JSON (members in name order, as printJson prints them).

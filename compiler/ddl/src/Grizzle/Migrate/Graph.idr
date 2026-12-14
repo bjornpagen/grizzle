@@ -119,8 +119,8 @@ contentKeys os = mapFromList (map (\o => (o.key, ())) (filter ownContent os))
 export
 ownerIn : TotalMap ObjKey () -> StoredObject -> Bool
 ownerIn m o = case o.owner of
-  OwnedBy k => memberMap k m
-  OwnObject => False
+  OwnedBy _ k => memberMap k m
+  OwnObject _ => False
 
 ||| Content-addressed when named by content, or attached to an object that is (its owner, `ownerIn`): it lives and goes
 ||| with that object. A view, policy or publication that merely reads a content table stays nominal.

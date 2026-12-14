@@ -54,7 +54,7 @@ printDdl o = neMap render (ddlSql o)
 schemaObject : UserName -> StoredObject
 schemaObject u =
   let i = spell (UserSchema u) in
-  MkStoredObject (schemaKey i) KSchema [] (MkNonEmpty ("CREATE SCHEMA " ++ identText i) []) ("DROP SCHEMA " ++ identText i) (NoParts PartlessSchema) OwnObject AuthorNamed Refl
+  MkStoredObject (schemaKey i) KSchema [] (MkNonEmpty ("CREATE SCHEMA " ++ identText i) []) ("DROP SCHEMA " ++ identText i) (NoParts PartlessSchema) (OwnObject StandaloneSchema) AuthorNamed Refl
 
 contract : String -> Digest
 contract s = sha256 (bytesFromUtf8 ("contract " ++ s))
@@ -219,6 +219,10 @@ partsChecks =
   , ("a foreign key of more referenced columns is unreadable", not (reads (storedFkJson ["a"] ["b", "d"])))
   , ("a foreign key to its own table reads back", reads (storedFkJsonOn [["s", "t"]] ["a"] ["b"]))
   , ("a foreign key not depending on its own table is unreadable", not (reads (storedFkJsonOn [["s", "u"]] ["a"] ["b"])))
+  , ("a foreign key stored as its own (not attached to its table) is unreadable",
+     not (reads (case storedFkJson ["a"] ["b"] of
+                   JObject ms => JObject (map (\m => if fst m == "owner" then ("owner", JObject [("kind", JString "own")]) else m) ms)
+                   j => j)))
   , ("a foreign key depending on two other tables is unreadable",
      not (reads (storedFkJsonOn [["s", "t"], ["s", "u"], ["s", "v"]] ["a"] ["b"]))) ]
 
