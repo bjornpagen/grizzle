@@ -27,6 +27,11 @@ export declare const courseTree: R.Read<
 	}>,
 	"author"
 >
+export declare const courseSnapshot: R.Snapshot<
+	{ readonly org: string },
+	{ readonly held: ReadonlyArray<string>; readonly counted: { readonly courses: string } },
+	"author"
+>
 export declare const align: R.Write<
 	{ readonly item: string },
 	{ readonly item: string; readonly standard: string },

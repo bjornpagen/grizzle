@@ -36,6 +36,7 @@ import {
 	type Gate,
 	ungated,
 	type Level,
+	type Levels,
 	type Load,
 	type Nest,
 	type Page,
@@ -49,6 +50,7 @@ import {
 	type Param,
 	type Principal,
 	type Read,
+	type Snapshot,
 	type RefusalMap,
 	type RefusalOf,
 	type RoleRead,
@@ -981,6 +983,94 @@ export const readMeasured = <I, O, R extends string>(
 	input: I
 ): Effect.Effect<ReadTree, ReadError, Deadline> =>
 	readTree(session, who, program, input, false, "Measure")
+
+/** A body as a snapshot's pipeline sent it: the body, and the answer of its statement. */
+interface SentBody {
+	readonly name: string
+	readonly answer: Promise<Answer>
+}
+
+/**
+ * Runs a snapshot as `who`: one pipeline, one round trip, on one connection: `BEGIN ISOLATION LEVEL REPEATABLE READ
+ * READ ONLY`, the prologue, then each body's statement after its own plan advice (a transaction-local `set_config`, as
+ * a nested read's child's), then COMMIT. Every body reads the transaction's one snapshot, so a transaction committing
+ * while the bodies run is seen by none of them (a read-only REPEATABLE READ transaction takes no serialization
+ * failure); the call answers every body, by its name, or fails whole.
+ */
+export const snapshot = <I, O, R extends string>(
+	program: Snapshot<I, O, R>,
+	input: I,
+	who: Principal<NoInfer<R>>
+): Effect.Effect<O, ReadError, QueryDb | Deadline> =>
+	Effect.gen(function* () {
+		const session = yield* QueryDb
+		const bound = yield* Effect.forEach(program.bodies, (body) =>
+			Effect.map(encoded(body.prepared.encode(input)), (values) => ({ body, values }))
+		)
+		const [, prologue] = yield* Effect.zip(
+			factsOf(session),
+			prologueParams(session, who, program.bodies[0].prepared.statement.advice)
+		)
+		yield* notPast
+		const ran = yield* leased(session, (lease) =>
+			Effect.gen(function* () {
+				const c = lease.connection
+				const p = session.login.prologue
+				const begin = c.utility(beginOf.snapshot)
+				const opened = c.statement(p.name, p.text, prologue)
+				const pipelined = Arr.map(bound, ({ body, values }) => {
+					const s = body.prepared.statement
+					const advised = c.statement("", childAdvice, [s.advice])
+					return { advised, body: { name: body.name, answer: c.statement(s.name, s.text, values) } }
+				})
+				const commit = c.utility("COMMIT")
+				yield* exchanged(session, c, [
+					begin,
+					opened,
+					...Arr.flatMap(pipelined, (x) => [x.advised, x.body.answer]),
+					commit
+				]).pipe(Effect.flatMap(answered))
+				const ends = yield* Effect.promise(() => Promise.all([begin, commit]))
+				if (ends[0].command !== "BEGIN" || ends[1].command !== "COMMIT") {
+					return yield* new NotAnswered({
+						ran: {
+							tag: "Failed",
+							failure: protocolViolation("BEGIN or COMMIT answered another command"),
+							at: 0
+						}
+					})
+				}
+				const levels = yield* Effect.forEach(
+					Arr.map(pipelined, (x): SentBody => x.body),
+					(b) =>
+						Effect.map(
+							Effect.promise(() => b.answer),
+							(a): readonly [string, Level] => [b.name, { rows: a.rows, kids: [] }]
+						)
+				)
+				return new Map(levels)
+			})
+		).pipe(
+			Effect.map((levels): Ran | { readonly tag: "Levels"; readonly levels: Levels } => ({
+				tag: "Levels",
+				levels
+			})),
+			Effect.catchTag("NotAnswered", (e) => Effect.succeed(e.ran))
+		)
+		switch (ran.tag) {
+			case "Levels":
+				return yield* decoded(() => program.decode(ran.levels))
+			case "Answered":
+				return yield* Effect.die(wire.unreadable("a snapshot's pipeline answered no bodies"))
+			case "Failed":
+				return yield* unclaimed(session, ran.failure)
+			case "Silent":
+				return yield* unavailable(
+					"deadline",
+					`snapshot ${program.name} did not answer by the deadline`
+				)
+		}
+	})
 
 /** The edge at the first or last row of a page: the cursor of that row, or `End` for a page of none. */
 const edgeAt = <Row>(

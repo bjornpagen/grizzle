@@ -46,7 +46,7 @@ export {
 	SqlStateCode,
 	sqlStateText
 } from "#run/sqlstate.ts"
-export { load, lockShare, page, probeCacheOf as probeCache, read, readAtSnapshot, write } from "#run/run.ts"
+export { load, lockShare, page, probeCacheOf as probeCache, read, readAtSnapshot, snapshot, write } from "#run/run.ts"
 export { admit, entriesOf, pack } from "#run/locks.ts"
 export {
 	type CallMeasure,

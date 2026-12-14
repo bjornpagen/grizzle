@@ -177,6 +177,7 @@ export const courseTree = Object.freeze({
 	tag: "Read",
 	name: "courseTree",
 	roles: Object.freeze(["author"]),
+	gate: Object.freeze({ tag: "Ungated" }),
 	prepared: Object.freeze({
 		statement: Object.freeze({
 			name: "s_coursetree_courses",
@@ -251,6 +252,51 @@ export const courseTree = Object.freeze({
 				lead: kit.single(l, 0, n, (r) => ({ teacher: text(r[0]) }))
 			}))
 		}))
+})
+
+/**
+ * A snapshot of an organisation: its courses (Many) and its course count (One), both bodies in one READ ONLY
+ * REPEATABLE READ transaction. `held` first waits for a shared hold of the advisory lock 7 (the snapshot test's
+ * gate), so a test can commit a write while the snapshot is open between its prologue and its bodies.
+ */
+export const courseSnapshot = Object.freeze({
+	tag: "Snapshot",
+	name: "courseSnapshot",
+	roles: Object.freeze(["author"]),
+	bodies: Object.freeze([
+		Object.freeze({
+			name: "held",
+			prepared: Object.freeze({
+				statement: Object.freeze({
+					name: "s_coursesnapshot_held",
+					text: 'SELECT g_0."id" FROM "qti"."Course" AS g_0, pg_catalog.pg_advisory_xact_lock_shared(7) AS w WHERE g_0."org" = $1::text ORDER BY g_0."id"',
+					advice: "",
+					params: ["text"],
+					columns: [{ name: "id", type: "text" }]
+				}),
+				encode: (input) => encoded([input.org])
+			}),
+			cardinality: "Many"
+		}),
+		Object.freeze({
+			name: "counted",
+			prepared: Object.freeze({
+				statement: Object.freeze({
+					name: "s_coursesnapshot_counted",
+					text: 'SELECT count(*)::text AS "courses" FROM "qti"."Course" AS g_0 WHERE g_0."org" = $1::text',
+					advice: "",
+					params: ["text"],
+					columns: [{ name: "courses", type: "text" }]
+				}),
+				encode: (input) => encoded([input.org])
+			}),
+			cardinality: "One"
+		})
+	]),
+	decode: (levels) => ({
+		held: kit.body(levels, "held").rows.map((r) => text(r[0])),
+		counted: kit.one(kit.body(levels, "counted").rows, (r) => ({ courses: text(r[0]) }))
+	})
 })
 
 /** An alignment of an item to S.1, by one call of its write function over the rows `t_` holds. */

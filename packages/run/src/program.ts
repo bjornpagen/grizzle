@@ -204,6 +204,29 @@ export interface RoleRead<I, O, R extends string> {
 	readonly decode: (level: Level) => O
 }
 
+/** A snapshot's body: its field of the snapshot's output, its statement over the snapshot's input, its cardinality. */
+export interface Body<I> {
+	readonly name: string
+	readonly prepared: Prepared<I>
+	readonly cardinality: Cardinality
+}
+
+/** A snapshot's answered bodies, each body's rows by its name. */
+export type Levels = ReadonlyMap<string, Level>
+
+/**
+ * A snapshot: its bodies' statements, every one in one READ ONLY REPEATABLE READ transaction on one connection, each
+ * under its own plan advice, so every body reads one snapshot of the database and the call answers every body or none.
+ * Needs QueryDb. `R` names the roles that may run it. `decode` reads each body's rows, by its name, into the output.
+ */
+export interface Snapshot<I, O, R extends string> {
+	readonly tag: "Snapshot"
+	readonly name: string
+	readonly roles: ReadonlyArray<R>
+	readonly bodies: NonEmpty<Body<I>>
+	readonly decode: (levels: Levels) => O
+}
+
 /** Where a keyset page starts. */
 export type KeysetFrom =
 	| { readonly tag: "First" }

@@ -19,6 +19,7 @@ import type {
 	Encoded,
 	InputFault,
 	Level,
+	Levels,
 	Nest,
 	Param,
 	PlanAdviceMode,
@@ -186,6 +187,12 @@ export const grouped = (
 export const back = (backs: ReadonlyArray<ReadonlyArray<Cells>>, i: number): ReadonlyArray<Cells> =>
 	Option.getOrThrowWith(Arr.get(backs, i), () =>
 		wire.unreadable(`a write answered ${backs.length} read-backs, none at ${i}`)
+	)
+
+/** The rows of a snapshot's body `name`, answered in the snapshot's pipeline; a body it did not answer is a defect. */
+export const body = (levels: Levels, name: string): Level =>
+	Option.getOrThrowWith(Option.fromNullishOr(levels.get(name)), () =>
+		wire.unreadable(`a snapshot answered no body ${name}`)
 	)
 
 /**
