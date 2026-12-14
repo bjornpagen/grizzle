@@ -660,3 +660,8 @@ rootsOf s = let (r :: rs) = s.roots in MkNonEmpty r (toList rs)
 export
 vect2 : a -> a -> Vect 2 a
 vect2 x y = [x, y]
+
+||| Pairs as vectors of two, for two-column VALUES tuples.
+export
+pairs2 : List (a, a) -> List (Vect 2 a)
+pairs2 = map (\(x, y) => vect2 x y)

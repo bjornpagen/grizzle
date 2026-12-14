@@ -48,11 +48,11 @@ import Den.Lower.Names
 
 ||| A conflict a program expects under concurrency: answered on its success channel, read back, never a refusal.
 public export
-data Conflict = AlreadyClaimed | AlreadyEnded | AlreadyResulted | SeatTaken
+data Conflict = AlreadyClaimed | AlreadyEnded | AlreadyResulted | SeatTaken | ResourceBusy
 
 public export
 conflicts : List Conflict
-conflicts = [AlreadyClaimed, AlreadyEnded, AlreadyResulted, SeatTaken]
+conflicts = [AlreadyClaimed, AlreadyEnded, AlreadyResulted, SeatTaken, ResourceBusy]
 
 ||| The success arm a program answers a conflict on.
 public export
@@ -61,6 +61,7 @@ conflictName AlreadyClaimed = MkName "alreadyClaimed" Refl
 conflictName AlreadyEnded = MkName "alreadyEnded" Refl
 conflictName AlreadyResulted = MkName "alreadyResulted" Refl
 conflictName SeatTaken = MkName "seatTaken" Refl
+conflictName ResourceBusy = MkName "resourceBusy" Refl
 
 export
 conflictWordsDistinct : Names.distinctWords (map (\c => (Schema.conflictName c).text) Schema.conflicts) = True
@@ -76,9 +77,9 @@ data ConflictSite = PrimaryKeyOf DenRelation | Named DenConstraint
 ||| program's expected conflict is read from (`expected`).
 public export
 conflictTable : NonEmpty (ConflictSite, Conflict)
-conflictTable = MkNonEmpty (PrimaryKeyOf RClaim, AlreadyClaimed)
+conflictTable = MkNonEmpty (Named CClaimOnce, AlreadyClaimed)
   [ (PrimaryKeyOf RAttemptEnd, AlreadyEnded), (Named CResultOfEnd, AlreadyEnded), (Named CRequeueOfEnd, AlreadyEnded)
-  , (PrimaryKeyOf RResult, AlreadyResulted), (PrimaryKeyOf RRequeue, AlreadyEnded), (Named CSeatTurn, SeatTaken) ]
+  , (PrimaryKeyOf RResult, AlreadyResulted), (PrimaryKeyOf RRequeue, AlreadyEnded), (Named CSeatTurn, SeatTaken), (Named CHoldTurn, ResourceBusy) ]
 
 ||| The conflict the table lists for a named constraint.
 public export
@@ -496,6 +497,9 @@ enumerations ns f =
   ++ case pausingOf f of
        Unpausable => []
        Pausable ts => [MkEnumeration (ns.enumeration EPauseTarget) (ValuesUnordered ts)]
+  ++ case map (.name) f.resources of
+       [] => []
+       (r :: rs) => [MkEnumeration (ns.enumeration EResource) (ValuesUnordered (MkNonEmpty r rs))]
 
 ||| Root and task: a task's key, and the leading columns of every relation of a task's graph.
 export
@@ -562,6 +566,7 @@ constraints : FlowNames -> List ConstraintDesc
 constraints ns =
   let c = \k, rule => MkConstraint (ns.constraint k) Hidden rule in
   [ c CTaskOfRoot (RuleInclusion (side ns RTask rootKey whole) (side ns RRoot rootKey whole))
+  , c CClaimOnce (RuleKey (side ns RClaim attemptKey whole))
   , c CClaimOfTask (RuleInclusion (side ns RClaim taskKey whole) (side ns RTask taskKey whole))
   , c CClaimAfterEnd (RuleInclusion
       (side ns RClaim attemptKey (\r => [ExprCompare CompareNe (cell r ColAttempt) (firstAttempt (cell r ColRoot) (cell r ColTask))]))
@@ -746,6 +751,127 @@ pauseConstraints ns =
       (ExprCompare CompareGe (cell r ColTurn) firstTurn) [ExprCompare CompareEq (cell r ColNext) (turnAfter (cell r ColTurn))])))
   , c CResumptionNextKey (RuleKey (side ns RResumption (MkNonEmpty (MkCol ColTarget) [MkCol ColNext]) whole)) ]
 
+-- Resource seats ---------------------------------------------------------------------------------------------------------
+
+||| Whether a flow bounds concurrency: no kind holds a seat of a resource, or one does (and the slots are declared).
+public export
+data Bounding = Unbounded | Bounded
+
+||| A flow's bounding, from its kinds' uses.
+export
+boundingOf : Flow -> Bounding
+boundingOf f = if any (\k => not (isNil (kindResources f.sigs k))) (kinds f.sigs) then Bounded else Unbounded
+  where
+    kindResources : (s : FlowSigs) -> KindIx s -> List Name
+    kindResources s (TaskKindIx i) = (taskAt s i).uses.resources
+    kindResources s (GroupFinishIx i) = (groupAt s i).finish.uses.resources
+    kindResources s (RootFinishIx i) = (rootAt s i).finish.uses.resources
+
+||| A resource of the flow as a value of its enumeration.
+export
+resourceValue : FlowNames -> Name -> ValueDesc
+resourceValue ns r = ValueTyped (TypeEnum (ns.enumeration EResource) SubsetEvery) r.text
+
+||| A resource of N seats is N slots, each a chain of turns, as an exclusive seat is (Seat, SeatRelease):
+|||
+|||   <P>Slot(resource, slot)                          derived, constant: slots 0 .. N-1 of each resource
+|||   <P>Hold(root, task, attempt, resource, slot, turn, at)  key (root, task, attempt, resource): an attempt holds one
+|||                                                    slot of each resource its kind uses; (resource, slot, turn) the
+|||                                                    named key HoldTurn, its conflict the expected ResourceBusy; within
+|||                                                    its claim (HoldOfClaim); a turn past 0 only after the one before
+|||                                                    was released (HoldAfterRelease)
+|||   <P>HoldRelease(resource, slot, turn, next)       key (resource, slot, turn), a hold's (HoldReleaseOf), written by
+|||                                                    the statement that ends the attempt (any end, lapse included);
+|||                                                    next = turn + 1 (HoldReleaseNext), a key of its own
+|||   <P>HoldTip(resource, slot, turn)                 derived: each slot's latest turn (MAX)
+|||   <P>FreeSlot(resource, slot, turn)                derived: a slot never held (turn 0), or whose tip was released
+|||                                                    (its release's next)
+|||   <P>FirstFreeSlot(resource, slot)                 derived: each resource's least free slot (MIN)
+|||   <P>KindNeeds(kind, resource)                     derived, constant: each kind and each resource it uses
+|||   <P>Starved(kind)                                 derived: a kind one of whose resources has no free slot
+|||
+||| A claim takes, in its own statement, the first free slot of every resource its kind uses, or claims nothing (a
+||| starved kind is not claimed or listed due): all or none. Two claims taking one slot meet on HoldTurn.
+export
+holdRelations : FlowNames -> Flow -> List RelationDesc
+holdRelations ns f =
+  let resourceTy = TypeEnum (ns.enumeration EResource) SubsetEvery
+      kindTy = TypeEnum (ns.enumeration ETaskKind) SubsetEvery
+      resource : {0 s : RelShape} -> ColSpec s
+      resource = Caller resourceTy
+      sha : {0 s : RelShape} -> ColSpec s
+      sha = Caller sha256
+      slots = pairs2 (concatMap (\r => map (\i => (resourceValue ns r.name, ValueTyped turnType (show i))) (indexList r.seats)) f.resources)
+      needs = pairs2 (concatMap (\k => map (\r => (ValueTyped kindTy (kindName f.sigs k).text, resourceValue ns r))
+                                   (kindResourcesOf k)) (kinds f.sigs))
+      slotKey : {s : RelShape} -> {auto 0 a : HasCol s ColResource} -> {auto 0 b : HasCol s ColSlot} -> NonEmpty (ColOf s)
+      slotKey = MkNonEmpty (MkCol ColResource) [MkCol ColSlot]
+      held : (c : DenCol) -> {auto 0 ok : HasCol (Fixed RHold) c} -> ExprDesc
+      held c = attrOf (Fixed RHold) (safeNat 0) c
+      tip : (c : DenCol) -> {auto 0 ok : HasCol (Fixed RHoldTip) c} -> ExprDesc
+      tip c = attrOf (Fixed RHoldTip) (safeNat 1) c
+      slot : (c : DenCol) -> {auto 0 ok : HasCol (Fixed RSlot) c} -> ExprDesc
+      slot c = attrOf (Fixed RSlot) (safeNat 0) c in
+  [ MkRelation (ns.relation RSlot) (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty (colName ColResource) [colName ColSlot]))
+      (MkNonEmpty (MkAttribute (colName ColResource) resourceTy) [MkAttribute (colName ColSlot) turnType])
+      (RelValues (MkNonEmpty (MkAttribute (colName ColResource) resourceTy) [MkAttribute (colName ColSlot) turnType]) Refl slots) [])
+  , base ns RHold (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColAttempt, MkCol ColResource]) (WriteInsertOnly (ClockUnderGroup rootLockGroup))
+      (MkHeading sha (sha :+ sha :+ resource :+ Caller turnType :+ Caller turnType :+ Stamped :+ HNil))
+  , base ns RHoldRelease (MkNonEmpty (MkCol ColResource) [MkCol ColSlot, MkCol ColTurn]) (WriteInsertOnly ClockOwnRows)
+      (MkHeading resource (Caller turnType :+ Caller turnType :+ Caller turnType :+ HNil))
+  , derived ns RHoldTip slotKey (MkHeading resourceTy (turnType :+ turnType :+ HNil))
+      (MkNonEmpty (rule [MkAtom (SourceRelation (ns.relation RHold)) []] []
+        (MkNonEmpty (Out ColResource (held ColResource)) [Out ColSlot (held ColSlot), OutAggregate ColTurn AggregateMax (held ColTurn)])) [])
+  , derived ns RFreeSlot slotKey (MkHeading resourceTy (turnType :+ turnType :+ HNil))
+      (MkNonEmpty
+        (rule [MkAtom (SourceRelation (ns.relation RSlot)) []]
+          [absent ns RHold [Bind ColResource (slot ColResource), Bind ColSlot (slot ColSlot), Bind ColTurn firstTurn]]
+          (MkNonEmpty (Out ColResource (slot ColResource)) [Out ColSlot (slot ColSlot), Out ColTurn firstTurn]))
+        [rule [ MkAtom (SourceRelation (ns.relation RSlot)) []
+              , atom ns RHoldTip [Bind ColResource (slot ColResource), Bind ColSlot (slot ColSlot)]
+              , atom ns RHoldRelease [Bind ColResource (slot ColResource), Bind ColSlot (slot ColSlot), Bind ColTurn (tip ColTurn)] ] []
+          (MkNonEmpty (Out ColResource (slot ColResource))
+            [Out ColSlot (slot ColSlot), Out ColTurn (attrOf (Fixed RHoldRelease) (safeNat 2) ColNext)])])
+  , derived ns RFirstFree (MkNonEmpty (MkCol ColResource) []) (MkHeading resourceTy (turnType :+ HNil))
+      (MkNonEmpty (rule [MkAtom (SourceRelation (ns.relation RFreeSlot)) []] []
+        (MkNonEmpty (Out ColResource (attrOf (Fixed RFreeSlot) (safeNat 0) ColResource))
+          [OutAggregate ColSlot AggregateMin (attrOf (Fixed RFreeSlot) (safeNat 0) ColSlot)])) [])
+  , MkRelation (ns.relation RKindNeeds) (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty (colName ColKind) [colName ColResource]))
+      (MkNonEmpty (MkAttribute (colName ColKind) kindTy) [MkAttribute (colName ColResource) resourceTy])
+      (RelValues (MkNonEmpty (MkAttribute (colName ColKind) kindTy) [MkAttribute (colName ColResource) resourceTy]) Refl needs) [])
+  , derived ns RStarved (MkNonEmpty (MkCol ColKind) []) (MkHeading kindTy HNil)
+      (MkNonEmpty (rule [MkAtom (SourceRelation (ns.relation RKindNeeds)) []]
+        [absent ns RFirstFree [Bind ColResource (attrOf (Fixed RKindNeeds) (safeNat 0) ColResource)]]
+        (MkNonEmpty (Out ColKind (attrOf (Fixed RKindNeeds) (safeNat 0) ColKind)) [])) []) ]
+  where
+    indexList : Bits32 -> List Nat
+    indexList n = go (cast n) 0
+      where
+        go : Nat -> Nat -> List Nat
+        go Z _ = []
+        go (S k) i = i :: go k (S i)
+    kindResourcesOf : KindIx f.sigs -> List Name
+    kindResourcesOf (TaskKindIx i) = (taskAt f.sigs i).uses.resources
+    kindResourcesOf (GroupFinishIx i) = (groupAt f.sigs i).finish.uses.resources
+    kindResourcesOf (RootFinishIx i) = (rootAt f.sigs i).finish.uses.resources
+
+export
+holdConstraints : FlowNames -> List ConstraintDesc
+holdConstraints ns =
+  let c = \k, rule => MkConstraint (ns.constraint k) Hidden rule
+      turnKey : {s : RelShape} -> {auto 0 a : HasCol s ColResource} -> {auto 0 b : HasCol s ColSlot} -> {auto 0 t : HasCol s ColTurn}
+             -> NonEmpty (ColOf s)
+      turnKey = MkNonEmpty (MkCol ColResource) [MkCol ColSlot, MkCol ColTurn] in
+  [ c CHoldTurn (RuleKey (side ns RHold turnKey whole))
+  , c CHoldOfClaim (RuleInclusion (side ns RHold attemptKey whole) (side ns RClaim attemptKey whole))
+  , c CHoldAfterRelease (RuleInclusion
+      (side ns RHold turnKey (\r => [ExprCompare CompareNe (cell r ColTurn) firstTurn]))
+      (side ns RHoldRelease (MkNonEmpty (MkCol ColResource) [MkCol ColSlot, MkCol ColNext]) whole))
+  , c CHoldReleaseOf (RuleInclusion (side ns RHoldRelease turnKey whole) (side ns RHold turnKey whole))
+  , c CHoldReleaseNext (tupleOn (Fixed RHoldRelease) (ns.relation RHoldRelease) (\r => ExprAnd (MkNonEmpty
+      (ExprCompare CompareGe (cell r ColTurn) firstTurn) [ExprCompare CompareEq (cell r ColNext) (turnAfter (cell r ColTurn))])))
+  , c CHoldReleaseNextKey (RuleKey (side ns RHoldRelease (MkNonEmpty (MkCol ColResource) [MkCol ColSlot, MkCol ColNext]) whole)) ]
+
 -- The module ----------------------------------------------------------------------------------------------------------
 
 ||| A flow's attempts as declarations, indexed by the flow they lower. Its constructor is private: only
@@ -762,9 +888,13 @@ record DenModule (f : Flow) where
 export
 lowerAttempts : (at : JsonPath) -> (c : CheckedFlow) -> Outcome (DenModule c.flow)
 lowerAttempts at c = mintNames at c.flow.stem `andThen` \ns =>
-  Done (MkDenModule ns (enumerations ns c.flow) (relations ns ++ seated (seatRelations ns) ++ pausable (pauseRelations ns c.flow))
-    (constraints ns ++ seated (seatConstraints ns) ++ pausable (pauseConstraints ns)))
+  Done (MkDenModule ns (enumerations ns c.flow) (relations ns ++ seated (seatRelations ns) ++ pausable (pauseRelations ns c.flow) ++ bounded (holdRelations ns c.flow))
+    (constraints ns ++ seated (seatConstraints ns) ++ pausable (pauseConstraints ns) ++ bounded (holdConstraints ns)))
   where
+    bounded : List a -> List a
+    bounded xs = case boundingOf c.flow of
+      Unbounded => []
+      Bounded => xs
     pausable : List a -> List a
     pausable xs = case pausingOf c.flow of
       Unpausable => []

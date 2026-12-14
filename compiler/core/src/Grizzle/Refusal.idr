@@ -914,7 +914,6 @@ data Unimplemented : Type where
   DenIdleAtAdmission : (root : Name) -> Unimplemented
   DenRetryOnce : (kind : Name) -> Unimplemented
   DenWaitsOnce : (kind : Name) -> Unimplemented
-  DenResourceSeats : (kind : Name) -> (resource : Name) -> Unimplemented
   DenReadOfNonUnion : (task : Name) -> (query : Name) -> Unimplemented
   DenSpawnEachOfMissing : (edge : Name) -> (sequence : Name) -> Unimplemented
   DenSpawnByArmUntagged : (edge : Name) -> Unimplemented

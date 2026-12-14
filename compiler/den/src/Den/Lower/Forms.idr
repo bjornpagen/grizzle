@@ -21,8 +21,6 @@ data Form : Type where
   RetryOnce : (kind : Name) -> Form
   ||| A kind waiting once.
   WaitsOnce : (kind : Name) -> Form
-  ||| A kind holding a seat of a resource (its concurrency bound).
-  HoldsSeat : (kind : Name) -> (resource : Name) -> Form
   ||| A root admitted only when named flows are idle.
   IdleRoot : (root : Name) -> Form
 
@@ -31,27 +29,22 @@ export
 refusalOf : Form -> Unimplemented
 refusalOf (RetryOnce k) = DenRetryOnce k
 refusalOf (WaitsOnce k) = DenWaitsOnce k
-refusalOf (HoldsSeat k r) = DenResourceSeats k r
 refusalOf (IdleRoot r) = DenIdleAtAdmission r
 
 againForms : (() -> Form) -> Again -> List Form
 againForms _ UntilSettled = []
 againForms once Once = [once ()]
 
-||| What a kind uses: its pause handles are lowered (Den.Lower.Schema's pausing); a resource's seats are not yet.
-usesForms : Name -> Uses -> List Form
-usesForms k (MkUses resources handles0) = map (HoldsSeat k) resources
-
 ||| A task kind's forms. Lowered: input (Payload), output and failure (Payload, Programs' ends), reads (Reads), awaits
-||| (Programs' <P>Awaiting), due (Spawn), commit (Programs' commitProgram).
+||| (Programs' <P>Awaiting), uses (Schema's pausing and resource holds), due (Spawn), commit (Programs' commitProgram).
 taskForms : TaskKind -> List Form
 taskForms (MkTaskKind n input0 output0 failure0 reads0 awaits0 uses retry waits due0 commit0) =
-  usesForms n uses ++ againForms (const (RetryOnce n)) retry ++ againForms (const (WaitsOnce n)) waits
+  againForms (const (RetryOnce n)) retry ++ againForms (const (WaitsOnce n)) waits
 
-||| A finish's forms. Lowered: output and failure, commit.
+||| A finish's forms. Lowered: output and failure, uses, commit.
 finishForms : Finish -> List Form
 finishForms (MkFinishKind k output0 failure0 uses retry waits commit0) =
-  usesForms k uses ++ againForms (const (RetryOnce k)) retry ++ againForms (const (WaitsOnce k)) waits
+  againForms (const (RetryOnce k)) retry ++ againForms (const (WaitsOnce k)) waits
 
 ||| A group kind's forms. Lowered: input (Payload); its finish's own.
 groupForms : GroupKind -> List Form

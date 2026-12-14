@@ -92,16 +92,16 @@ ofTheTask cs = MkNonEmpty (Out ColRoot (param PRoot)) (Out ColTask (param PTask)
 
 -- Claim -------------------------------------------------------------------------------------------------------------
 
-claimProgram : FlowNames -> Pausing -> Awaiting -> UpdateProgramDesc
-claimProgram ns pausing awaiting =
+claimProgram : FlowNames -> Pausing -> Awaiting -> Bounding -> UpdateProgramDesc
+claimProgram ns pausing awaiting bounding =
   oneStratumProgram (ns.program PClaim) ModeCall
     [typed sha256 PRoot, typed sha256 PTask, typed sha256 PHolder, typed natural PLease]
-    (one (insert ns RClaim (MkNonEmpty first [again])))
+    (MkNonEmpty (insert ns RClaim (MkNonEmpty first [again])) holdChanges)
     [ MkReadBack (claimChannelName RbClaimed) (RelRules (one mine))
     , MkReadBack (claimChannelName RbHeld) (RelRules (one held))
     , MkReadBack (claimChannelName RbResulted) (RelRules (one resulted))
     , MkReadBack (claimChannelName RbDue) (RelRules (MkNonEmpty firstDue [againDue])) ]
-    [] []
+    (expected ns CClaimOnce :: case bounding of { Unbounded => []; Bounded => [expected ns CHoldTurn] }) []
   where
     until : ExprDesc
     until = plusMillis now (param PLease)
@@ -114,16 +114,41 @@ claimProgram ns pausing awaiting =
       ++ (case awaiting of
         Unawaited => []
         Awaits => [absent ns RAwaiting theTask])
+      -- nor a task of a kind one of whose resources has no free slot: a claim takes every slot it needs or none
+      ++ (case bounding of
+        Unbounded => []
+        Bounded => [absent ns RStarved [Bind ColKind kind]])
+    firstGuards : List ExprDesc
+    firstGuards = [cmp CompareLe (own RTask ColDue) now, absent ns RClaim theTask, unresulted ns] ++ unpaused (own RTask ColKind)
+    againGuards : List ExprDesc
+    againGuards = [ cmp CompareLe (own RRequeue ColDue) now
+                  , absent ns RClaim (withTask [Bind ColAttempt (own RRequeue ColNext)]), unresulted ns ]
+                  ++ unpaused (attrOf (Fixed RTask) (safeNat 1) ColKind)
+    -- each resource the kind needs (atom k), its first free slot (k + 1) and that slot's free turn (k + 2), held by the
+    -- claimed attempt: one Hold a resource, under the claim's own guards, in the claim's statement
+    holdRule : List AtomDesc -> List ExprDesc -> ExprDesc -> ExprDesc -> SafeNat -> SafeNat -> SafeNat -> RuleOf (Fixed RHold)
+    holdRule base gs kind attempt k ff fr =
+      into RHold (base ++ [ atom ns RKindNeeds [Bind ColKind kind]
+                        , atom ns RFirstFree [Bind ColResource (attrOf (Fixed RKindNeeds) k ColResource)]
+                        , atom ns RFreeSlot [ Bind ColResource (attrOf (Fixed RKindNeeds) k ColResource)
+                                            , Bind ColSlot (attrOf (Fixed RFirstFree) ff ColSlot) ] ])
+        gs
+        (ofTheTask [ Out ColAttempt attempt, Out ColResource (attrOf (Fixed RKindNeeds) k ColResource)
+                   , Out ColSlot (attrOf (Fixed RFirstFree) ff ColSlot), Out ColTurn (attrOf (Fixed RFreeSlot) fr ColTurn) ])
+    holdChanges : List ChangeDesc
+    holdChanges = case bounding of
+      Unbounded => []
+      Bounded => [insert ns RHold (MkNonEmpty
+        (holdRule [atom ns RTask theTask] firstGuards (own RTask ColKind) (firstAttempt (param PRoot) (param PTask))
+           (safeNat 1) (safeNat 2) (safeNat 3))
+        [holdRule [atom ns RRequeue theTask, atom ns RTask theTask] againGuards (attrOf (Fixed RTask) (safeNat 1) ColKind)
+           (own RRequeue ColNext) (safeNat 2) (safeNat 3) (safeNat 4)])]
     first : RuleOf (Fixed RClaim)
-    first = into RClaim [atom ns RTask theTask]
-              ([cmp CompareLe (own RTask ColDue) now, absent ns RClaim theTask, unresulted ns] ++ unpaused (own RTask ColKind))
+    first = into RClaim [atom ns RTask theTask] firstGuards
               (ofTheTask [ Out ColAttempt (firstAttempt (param PRoot) (param PTask)), Out ColHolder (param PHolder)
                          , Out ColUntil until ])
     again : RuleOf (Fixed RClaim)
-    again = into RClaim [atom ns RRequeue theTask, atom ns RTask theTask]
-              ([ cmp CompareLe (own RRequeue ColDue) now
-              , absent ns RClaim (withTask [Bind ColAttempt (own RRequeue ColNext)]), unresulted ns ]
-              ++ unpaused (attrOf (Fixed RTask) (safeNat 1) ColKind))
+    again = into RClaim [atom ns RRequeue theTask, atom ns RTask theTask] againGuards
               (ofTheTask [Out ColAttempt (own RRequeue ColNext), Out ColHolder (param PHolder), Out ColUntil until])
     mine : RuleDesc
     mine = MkRule [atom ns RClaim (withTask [Bind ColHolder (param PHolder)])]
@@ -145,9 +170,18 @@ claimProgram ns pausing awaiting =
 -- Ends --------------------------------------------------------------------------------------------------------------
 
 ||| What every end reads back: the attempt's end, whoever made it (its `at` is now when this call made it).
+||| A holder's end whose lease had passed reads back its claim's `until`: the end wrote nothing (its guards were false).
+leaseLostBack : FlowNames -> ReadBackDesc
+leaseLostBack ns = MkReadBack leaseLostChannel (RelRules (one (MkRule [atom ns RClaim heldAttempt] [cmp CompareLt (own RClaim ColUntil) now]
+  (one (back ColUntil (own RClaim ColUntil))))))
+
 endedBack : FlowNames -> ReadBackDesc
 endedBack ns = MkReadBack endedChannel (RelRules (one (MkRule [atom ns RAttemptEnd theAttempt] []
   (MkNonEmpty (back ColHow (own RAttemptEnd ColHow)) [back ColAt (own RAttemptEnd ColAt)]))))
+
+||| What a holder's end reads back: the attempt's end, whoever made it, and its own lost lease.
+holderBacks : FlowNames -> List ReadBackDesc
+holderBacks ns = [endedBack ns, leaseLostBack ns]
 
 ||| Which claim an end is written for: the holder's own (commit, fail, requeue: the lease is its holder's, so a worker
 ||| ends only a claim it holds), or the attempt's whoever holds it (a lapse, once its lease has passed).
@@ -221,15 +255,29 @@ releaseChange ns g =
     ([holds, unresulted ns] ++ kindSelection ns g)
     (MkNonEmpty (Out ColKind (seat ColKind)) [Out ColSeat (seat ColSeat), Out ColTurn (seat ColTurn), Out ColNext (turnAfter (seat ColTurn))])))
 
+||| The release of every resource slot the ended attempt holds, written by the statement that ends it, under the end's
+||| own guards (the claim `e` names, `lease`, the attempt's absence of an end, the kind guard): each Hold of the attempt
+||| its HoldRelease, next = turn + 1. None where the flow bounds no resource.
+holdReleases : FlowNames -> Bounding -> Ender -> ExprDesc -> KindGuard -> List ChangeDesc
+holdReleases _ Unbounded _ _ _ = []
+holdReleases ns Bounded e lease g =
+  let held = atom ns RClaim (claimOf e) :: kindAtoms ns g
+      at = case g of { AnyKind => safeNat 1; OfKinds _ => safeNat 2 }
+      hold : (c : DenCol) -> {auto 0 ok : HasCol (Fixed RHold) c} -> ExprDesc
+      hold c = attrOf (Fixed RHold) at c in
+  [insert ns RHoldRelease (one (into RHoldRelease (held ++ [atom ns RHold theAttempt])
+    ([lease, absent ns RAttemptEnd theAttempt] ++ kindSelection ns g)
+    (MkNonEmpty (Out ColResource (hold ColResource)) [Out ColSlot (hold ColSlot), Out ColTurn (hold ColTurn), Out ColNext (turnAfter (hold ColTurn))])))]
+
 ||| A result's end: AttemptEnd(outcome) and Result(outcome) under the holder's lease, and the seat's release where it may
 ||| end an exclusive root. The Result is guarded by its own absence alone; if the attempt was already ended otherwise,
 ||| its ResultOfEnd is the expected conflict AlreadyEnded.
-resultChanges : FlowNames -> KindGuard -> Releasing -> OutcomeHow -> NonEmpty ChangeDesc
-resultChanges ns g rel h =
+resultChanges : FlowNames -> Bounding -> KindGuard -> Releasing -> OutcomeHow -> NonEmpty ChangeDesc
+resultChanges ns b g rel h =
   let outcome = ExprLiteral (howValue ns (Resulted h))
       result = into RResult [atom ns RClaim heldAttempt, atom ns RTask theTask] ([holds, unresulted ns] ++ kindSelection ns g)
                  (ofTheTask [Out ColAttempt (param PAttempt), Out ColOutcome outcome, Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind)]) in
-  MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds outcome g))) (insert ns RResult (one result) :: release rel)
+  MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds outcome g))) (insert ns RResult (one result) :: release rel ++ holdReleases ns b ByHolder holds g)
   where
     release : Releasing -> List ChangeDesc
     release Holds = []
@@ -242,7 +290,7 @@ failProgram : FlowNames -> Flow -> List UpdateProgramDesc
 failProgram ns f = case filter untyped (failureKinds f) of
     [] => []
     (k :: ks) =>
-      [oneStratumProgram (ns.program PFail) ModeCall (paramsOf ByHolder) (resultChanges ns (OfKinds (MkNonEmpty (fst k) (map fst ks))) (releasingOf f (map fst (k :: ks))) Failed_) [endedBack ns]
+      [oneStratumProgram (ns.program PFail) ModeCall (paramsOf ByHolder) (resultChanges ns (boundingOf f) (OfKinds (MkNonEmpty (fst k) (map fst ks))) (releasingOf f (map fst (k :: ks))) Failed_) (holderBacks ns)
         [expected ns CResultOfEnd] []]
   where
     untyped : (Name, Failure) -> Bool
@@ -321,14 +369,14 @@ commitProgram at ns f app inputs end output ix arm =
         Commits => kindEdges f ix
         Fails => [] in
   gatherAll (edgeRows site group) edges `andThen` \spawned =>
-  let MkNonEmpty c cs = resultChanges ns AnyKind (releasingOf f [k]) (endHow end) in
+  let MkNonEmpty c cs = resultChanges ns (boundingOf f) AnyKind (releasingOf f [k]) (endHow end) in
   let (appParams, appChanges, appReads, appExpected) = through
       seqs = lookupElim [] (.sequences) output
       seqParams = map (\q => MkParam q.field (ParamRelation (MkNonEmpty (MkAttribute (colName ColPosition) natural)
                     (MkAttribute (colName ColPrior) natural :: neToList q.elements)))) seqs in
   Done (oneStratumProgram name ModeCall
     (paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) (outFields ++ armFields') ++ seqParams ++ appParams)
-    (MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned) ++ appChanges)) (endedBack ns :: appReads)
+    (MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned) ++ appChanges)) (holderBacks ns ++ appReads)
     (expected ns CResultOfEnd :: appExpected) [])
   where
     k : Name
@@ -541,13 +589,13 @@ finishProgram ns f =
   oneStratumProgram (ns.program PFinish) ModeCall [] (one (insert ns RTask (neMap arm groups))) [] [] []
 
 ||| A requeueing end: AttemptEnd(how) and its Requeue, due `due`, under the guard `lease` of the claim `e` names.
-requeueing : FlowNames -> DenProgram -> Ender -> List ParamDesc -> ExprDesc -> ExprDesc -> ExprDesc -> UpdateProgramDesc
-requeueing ns p e ps lease how due =
+requeueing : FlowNames -> Bounding -> DenProgram -> Ender -> List ParamDesc -> ExprDesc -> ExprDesc -> ExprDesc -> UpdateProgramDesc
+requeueing ns b p e ps lease how due =
   let requeue = into RRequeue [atom ns RClaim (claimOf e)] [lease, absent ns RRequeue theAttempt, unresulted ns]
                   (ofTheTask [Out ColAttempt (param PAttempt), Out ColDue due]) in
   oneStratumProgram (ns.program p) ModeCall (paramsOf e ++ ps)
-    (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns e lease how AnyKind))) [insert ns RRequeue (one requeue)])
-    [endedBack ns]
+    (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns e lease how AnyKind))) (insert ns RRequeue (one requeue) :: holdReleases ns b e lease AnyKind))
+    (case e of { ByHolder => holderBacks ns; ByAnyone => [endedBack ns] })
     [expected ns CRequeueOfEnd] []
 
 -- The retry ladder --------------------------------------------------------------------------------------------------
@@ -574,8 +622,8 @@ rungOf count = foldr (\(c, r), rest => ExprCond (cmp CompareEq count (literalInt
 
 ||| A spent end: AttemptEnd(spent) and its Requeue, due now plus the ladder's rung for the task's prior spent ends
 ||| (Spent; a task with none has no Spent row, its first rung), under the holder's lease.
-spendProgram : FlowNames -> UpdateProgramDesc
-spendProgram ns =
+spendProgram : FlowNames -> Bounding -> UpdateProgramDesc
+spendProgram ns b =
   let requeueRow : ExprDesc -> NonEmpty (OutOf (Fixed RRequeue))
       requeueRow due = ofTheTask [Out ColAttempt (param PAttempt), Out ColDue due]
       guards = [holds, absent ns RRequeue theAttempt, unresulted ns]
@@ -585,17 +633,17 @@ spendProgram ns =
                 (requeueRow (plusMillis now (rungOf (literalInt8 0)))) in
   oneStratumProgram (ns.program PSpend) ModeCall (paramsOf ByHolder)
     (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds (ExprLiteral (howValue ns (Requeued Spent))) AnyKind)))
-      [insert ns RRequeue (MkNonEmpty counted [first])])
-    [endedBack ns]
+      (insert ns RRequeue (MkNonEmpty counted [first]) :: holdReleases ns b ByHolder holds AnyKind))
+    (holderBacks ns)
     [expected ns CRequeueOfEnd] []
 
-requeueProgram : FlowNames -> UpdateProgramDesc
-requeueProgram ns =
-  requeueing ns PRequeue ByHolder [typed (askedType ns) PHow, typed natural PDelay] holds (param PHow)
+requeueProgram : FlowNames -> Bounding -> UpdateProgramDesc
+requeueProgram ns b =
+  requeueing ns b PRequeue ByHolder [typed (askedType ns) PHow, typed natural PDelay] holds (param PHow)
     (plusMillis now (param PDelay))
 
-lapseProgram : FlowNames -> UpdateProgramDesc
-lapseProgram ns = requeueing ns PLapse ByAnyone [] passed (ExprLiteral (howValue ns (Requeued Lapsed))) now
+lapseProgram : FlowNames -> Bounding -> UpdateProgramDesc
+lapseProgram ns b = requeueing ns b PLapse ByAnyone [] passed (ExprLiteral (howValue ns (Requeued Lapsed))) now
 
 -- The module's programs ---------------------------------------------------------------------------------------------
 
@@ -648,11 +696,11 @@ pausePrograms ns (Pausable _) =
     tipTurn : ExprDesc
     tipTurn = attrOf (Fixed RPausingTip) (safeNat 0) ColTurn
 
-attemptPrograms : DenModule f -> Pausing -> Awaiting -> NonEmpty (DenProgram, UpdateProgramDesc)
-attemptPrograms m pausing awaiting =
+attemptPrograms : DenModule f -> Pausing -> Awaiting -> Bounding -> NonEmpty (DenProgram, UpdateProgramDesc)
+attemptPrograms m pausing awaiting bounding =
   let ns = moduleNames m in
-  MkNonEmpty (PClaim, claimProgram ns pausing awaiting)
-    ([ (PSpend, spendProgram ns), (PRequeue, requeueProgram ns), (PLapse, lapseProgram ns) ] ++ pausePrograms ns pausing)
+  MkNonEmpty (PClaim, claimProgram ns pausing awaiting bounding)
+    ([ (PSpend, spendProgram ns bounding), (PRequeue, requeueProgram ns bounding), (PLapse, lapseProgram ns bounding) ] ++ pausePrograms ns pausing)
 
 -- Expansion ---------------------------------------------------------------------------------------------------------
 
@@ -767,7 +815,7 @@ flowDecls appPrograms appQueries at c = unlowerable `andThen` \() => lowerAttemp
   let inputList = inputsList inputs
       outputList = outputsList outputs
       relations = moduleRelations m ++ awaitingDecls ns f inputs ++ map (.relation) rs ++ concatMap (\q => seatDecls q.seat ++ map (.declared) q.sequences) rs ++ map (.declared) inputList ++ concatMap (.seqRelations) inputList ++ concatMap (.relations) outputList
-      programs = map snd (neToList (attemptPrograms m (pausingOf f) (awaitingOf f))) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
+      programs = map snd (neToList (attemptPrograms m (pausingOf f) (awaitingOf f) (boundingOf f))) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
       enumerations = moduleEnumerations m ++ concatMap (.enumerations) outputList
       constraints = moduleConstraints m ++ concatMap (\q => concatMap (.constraints) q.sequences) rs ++ concatMap (.constraints) inputList ++ concatMap (.constraints) outputList in
   both (readsOf at f appQueries inputs) (both (gatherAll (dueQuery at ns f inputs) (kinds f.sigs)) (expiredQuery at ns f))

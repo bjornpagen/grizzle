@@ -71,6 +71,10 @@ dueQuery at ns f ins k = mintComposed at f.stem f.sigs (DueQuery k) `andThen` \n
         ++ (case awaitingOf f of
           Unawaited => []
           Awaits => [absent ns RAwaiting theTask])
+        -- nor a task of a kind one of whose resources has no free slot
+        ++ (case boundingOf f of
+          Unbounded => []
+          Bounded => [absent ns RStarved [Bind ColKind (task ColKind)]])
       first = MkRule (ofKind :: inAtoms)
                 ([ExprCompare CompareLe (task ColDue) now, absent ns RClaim theTask, absent ns RResult theTask] ++ unpaused)
                 (MkNonEmpty (den ColRoot (task ColRoot)) (den ColTask (task ColTask) :: den ColDue (task ColDue) :: inCols))

@@ -27,10 +27,11 @@ import Den.Flow
 public export
 data DenRelation = RRoot | RTask | RClaim | RAttemptEnd | RResult | RRequeue | RSpent | RAdmission | RPending | RGroup | RMember
   | RSeat | RSeatRelease | RSeatTip | RPausing | RResumption | RPausingTip | RPaused | RKindUses | RPausedKind | RAwaiting
+  | RSlot | RHold | RHoldRelease | RHoldTip | RFreeSlot | RFirstFree | RKindNeeds | RStarved
 
 public export
 denRelations : List DenRelation
-denRelations = [RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue, RSpent, RAdmission, RPending, RGroup, RMember, RSeat, RSeatRelease, RSeatTip, RPausing, RResumption, RPausingTip, RPaused, RKindUses, RPausedKind, RAwaiting]
+denRelations = [RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue, RSpent, RAdmission, RPending, RGroup, RMember, RSeat, RSeatRelease, RSeatTip, RPausing, RResumption, RPausingTip, RPaused, RKindUses, RPausedKind, RAwaiting, RSlot, RHold, RHoldRelease, RHoldTip, RFreeSlot, RFirstFree, RKindNeeds, RStarved]
 
 public export
 relationWord : DenRelation -> String
@@ -55,14 +56,22 @@ relationWord RPaused = "Paused"
 relationWord RKindUses = "KindUses"
 relationWord RPausedKind = "PausedKind"
 relationWord RAwaiting = "Awaiting"
+relationWord RSlot = "Slot"
+relationWord RHold = "Hold"
+relationWord RHoldRelease = "HoldRelease"
+relationWord RHoldTip = "HoldTip"
+relationWord RFreeSlot = "FreeSlot"
+relationWord RFirstFree = "FirstFreeSlot"
+relationWord RKindNeeds = "KindNeeds"
+relationWord RStarved = "Starved"
 
 ||| den's enumerated types of a flow: its task kinds, its root kinds, and how an attempt ended.
 public export
-data DenEnumeration = ETaskKind | ERootKind | EHow | EAdmission | EGroupKind | EPauseTarget
+data DenEnumeration = ETaskKind | ERootKind | EHow | EAdmission | EGroupKind | EPauseTarget | EResource
 
 public export
 denEnumerations : List DenEnumeration
-denEnumerations = [ETaskKind, ERootKind, EHow, EAdmission, EGroupKind, EPauseTarget]
+denEnumerations = [ETaskKind, ERootKind, EHow, EAdmission, EGroupKind, EPauseTarget, EResource]
 
 public export
 enumerationWord : DenEnumeration -> String
@@ -72,6 +81,7 @@ enumerationWord EHow = "How"
 enumerationWord EAdmission = "AdmissionOutcome"
 enumerationWord EGroupKind = "GroupKind"
 enumerationWord EPauseTarget = "PauseTarget"
+enumerationWord EResource = "Resource"
 
 ||| den's named constraints of a flow's attempts. Each is named so a program can classify the one it raised by name
 ||| (Den.Lower.Schema's `conflicts`), never by the relation it stands on.
@@ -81,6 +91,7 @@ data DenConstraint
   | CRequeueNext | CRootAdmitted | CGroupOfRoot | CGroupParent | CGroupFinish | CMemberOfTask | CMemberOfGroup | CResultKind
   | CSeatOfRoot | CSeatTurn | CSeatAfterRelease | CReleaseOfSeat | CReleaseNext | CReleaseNextKey
   | CResumptionOfPausing | CPausingAfterResumption | CResumptionNext | CResumptionNextKey
+  | CHoldTurn | CHoldAfterRelease | CHoldReleaseOf | CHoldReleaseNext | CHoldReleaseNextKey | CHoldOfClaim | CClaimOnce
 
 public export
 denConstraints : List DenConstraint
@@ -88,7 +99,8 @@ denConstraints =
   [ CTaskOfRoot, CClaimOfTask, CClaimAfterEnd, CClaimLease, CEndOfClaim, CResultOfEnd, CRequeueOfEnd, CRequeueNext
   , CRootAdmitted, CGroupOfRoot, CGroupParent, CGroupFinish, CMemberOfTask, CMemberOfGroup, CResultKind
   , CSeatOfRoot, CSeatTurn, CSeatAfterRelease, CReleaseOfSeat, CReleaseNext, CReleaseNextKey
-  , CResumptionOfPausing, CPausingAfterResumption, CResumptionNext, CResumptionNextKey ]
+  , CResumptionOfPausing, CPausingAfterResumption, CResumptionNext, CResumptionNextKey
+  , CHoldTurn, CHoldAfterRelease, CHoldReleaseOf, CHoldReleaseNext, CHoldReleaseNextKey, CHoldOfClaim, CClaimOnce ]
 
 public export
 constraintWord : DenConstraint -> String
@@ -117,6 +129,13 @@ constraintWord CResumptionOfPausing = "ResumptionOfPausing"
 constraintWord CPausingAfterResumption = "PausingAfterResumption"
 constraintWord CResumptionNext = "ResumptionNext"
 constraintWord CResumptionNextKey = "ResumptionNextKey"
+constraintWord CHoldTurn = "HoldTurn"
+constraintWord CHoldAfterRelease = "HoldAfterRelease"
+constraintWord CHoldReleaseOf = "HoldReleaseOf"
+constraintWord CHoldReleaseNext = "HoldReleaseNext"
+constraintWord CHoldReleaseNextKey = "HoldReleaseNextKey"
+constraintWord CHoldOfClaim = "HoldOfClaim"
+constraintWord CClaimOnce = "ClaimOnce"
 
 ||| den's fixed programs of a flow: claim a task's next attempt, fail the claimed attempt, requeue it: spent (due at
 ||| the retry ladder's rung), or transient, later or fenced (due after the delay asked); lapse an attempt whose lease
@@ -149,12 +168,12 @@ caseless s = pack (map toLower (unpack s))
 
 public export
 distinctWords : List String -> Bool
-distinctWords [] = True
-distinctWords (w :: ws) = if occurs ws then False else distinctWords ws
+distinctWords ws = distinct (map caseless ws)
   where
-    occurs : List String -> Bool
-    occurs [] = False
-    occurs (v :: vs) = if caseless v == caseless w then True else occurs vs
+    -- each word folded once, then compared as it stands
+    distinct : List String -> Bool
+    distinct [] = True
+    distinct (v :: vs) = if elem v vs then False else distinct vs
 
 -- Each census list holds every constructor of its sum: the match is total, so a new constructor fails to compile
 -- until it joins its list, and so its word joins the distinctness proofs below.
@@ -181,6 +200,14 @@ inRelations RPaused = There (There (There (There (There (There (There (There (Th
 inRelations RKindUses = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))
 inRelations RPausedKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))
 inRelations RAwaiting = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))
+inRelations RSlot = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))
+inRelations RHold = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))
+inRelations RHoldRelease = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))
+inRelations RHoldTip = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))
+inRelations RFreeSlot = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))
+inRelations RFirstFree = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))
+inRelations RKindNeeds = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))
+inRelations RStarved = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))
 
 export
 inEnumerations : (e : DenEnumeration) -> Elem e Names.denEnumerations
@@ -190,6 +217,7 @@ inEnumerations EHow = There (There Here)
 inEnumerations EAdmission = There (There (There Here))
 inEnumerations EGroupKind = There (There (There (There Here)))
 inEnumerations EPauseTarget = There (There (There (There (There (Here)))))
+inEnumerations EResource = There (There (There (There (There (There (Here))))))
 
 export
 inConstraints : (c : DenConstraint) -> Elem c Names.denConstraints
@@ -218,6 +246,13 @@ inConstraints CResumptionOfPausing = There (There (There (There (There (There (T
 inConstraints CPausingAfterResumption = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))
 inConstraints CResumptionNext = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))
 inConstraints CResumptionNextKey = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))
+inConstraints CHoldTurn = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))
+inConstraints CHoldAfterRelease = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))
+inConstraints CHoldReleaseOf = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))
+inConstraints CHoldReleaseNext = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))
+inConstraints CHoldReleaseNextKey = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))
+inConstraints CHoldOfClaim = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))
+inConstraints CClaimOnce = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))
 
 export
 inPrograms : (p : DenProgram) -> Elem p Names.denPrograms
@@ -251,13 +286,13 @@ constraintWordsDistinct = Refl
 public export
 data DenCol
   = ColRoot | ColTask | ColKind | ColAt | ColDue | ColAttempt | ColUntil | ColHow | ColOutcome | ColNext | ColHolder
-  | ColSpent | ColGroup | ColParent | ColFinish | ColKey | ColPosition | ColPrior | ColValue | ColSeat | ColTurn | ColTarget
+  | ColSpent | ColGroup | ColParent | ColFinish | ColKey | ColPosition | ColPrior | ColValue | ColSeat | ColTurn | ColTarget | ColResource | ColSlot
 
 public export
 denCols : List DenCol
 denCols =
   [ ColRoot, ColTask, ColKind, ColAt, ColDue, ColAttempt, ColUntil, ColHow, ColOutcome, ColNext, ColHolder, ColSpent
-  , ColGroup, ColParent, ColFinish, ColKey, ColPosition, ColPrior, ColValue, ColSeat, ColTurn, ColTarget ]
+  , ColGroup, ColParent, ColFinish, ColKey, ColPosition, ColPrior, ColValue, ColSeat, ColTurn, ColTarget, ColResource, ColSlot ]
 
 public export
 colName : DenCol -> Name
@@ -283,6 +318,8 @@ colName ColValue = MkName "value" Refl
 colName ColSeat = MkName "seat" Refl
 colName ColTurn = MkName "turn" Refl
 colName ColTarget = MkName "target" Refl
+colName ColResource = MkName "resource" Refl
+colName ColSlot = MkName "slot" Refl
 
 export
 inCols : (c : DenCol) -> Elem c Names.denCols
@@ -308,6 +345,8 @@ inCols ColValue = There (There (There (There (There (There (There (There (There 
 inCols ColSeat = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))
 inCols ColTurn = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))
 inCols ColTarget = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))
+inCols ColResource = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))
+inCols ColSlot = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))
 
 export
 colWordsDistinct : Names.distinctWords (map (\c => (Names.colName c).text) Names.denCols) = True
@@ -372,6 +411,14 @@ relCols (Fixed RPaused) = MkNonEmpty ColTarget []
 relCols (Fixed RKindUses) = MkNonEmpty ColKind [ColTarget]
 relCols (Fixed RPausedKind) = MkNonEmpty ColKind []
 relCols (Fixed RAwaiting) = MkNonEmpty ColRoot [ColTask]
+relCols (Fixed RSlot) = MkNonEmpty ColResource [ColSlot]
+relCols (Fixed RHold) = MkNonEmpty ColRoot [ColTask, ColAttempt, ColResource, ColSlot, ColTurn, ColAt]
+relCols (Fixed RHoldRelease) = MkNonEmpty ColResource [ColSlot, ColTurn, ColNext]
+relCols (Fixed RHoldTip) = MkNonEmpty ColResource [ColSlot, ColTurn]
+relCols (Fixed RFreeSlot) = MkNonEmpty ColResource [ColSlot, ColTurn]
+relCols (Fixed RFirstFree) = MkNonEmpty ColResource [ColSlot]
+relCols (Fixed RKindNeeds) = MkNonEmpty ColKind [ColResource]
+relCols (Fixed RStarved) = MkNonEmpty ColKind []
 relCols (Composed s) = composedCols s
 
 ||| No relation declares a column twice.
@@ -475,6 +522,11 @@ public export
 endedChannel : Name
 endedChannel = MkName "ended" Refl
 
+||| What a holder's end reads back when its lease had passed: its claim's `until` (the end wrote nothing).
+public export
+leaseLostChannel : Name
+leaseLostChannel = MkName "leaseLost" Refl
+
 ||| The lock group of every root's graph, one per installation (not under a stem): keyed by the root, written once a
 ||| key (a retired root's graph never recurs).
 public export
@@ -505,45 +557,36 @@ record FlowNames where
   constraintOf: DenConstraint -> Name
   programOf   : DenProgram -> Name
 
--- Each sum's names, minted one by one and handed out by a total match on the constructor, so no lookup can miss.
+-- Each sum's names, minted once over its census list and handed out by the constructor's membership in that list
+-- (`inRelations` and the others), so no lookup can miss and no minting is hand-wired per constructor.
+
+||| A name minted for each element of a list, in its order: its own constructors (never Nil and (::), so a list
+||| literal is never elaborated against it).
+data Minted : List a -> Type where
+  MNone : Minted []
+  MOne : Name -> Minted xs -> Minted (x :: xs)
+
+||| Every element's name, minted in order; a refusal of any is the whole's.
+mintAll : (a -> Outcome Name) -> (xs : List a) -> Outcome (Minted xs)
+mintAll _ [] = Done MNone
+mintAll m (x :: xs) = both (m x) (mintAll m xs) `andThen` \(n, ns) => Done (MOne n ns)
+
+||| The name minted for an element, by its membership.
+mintedAt : Elem x xs -> Minted xs -> Name
+mintedAt Here (MOne n _) = n
+mintedAt (There e) (MOne _ ns) = mintedAt e ns
 
 relationNames : JsonPath -> Name -> Outcome (DenRelation -> Name)
-relationNames at s =
-  let m = \r => mint at s (relationWord r) in
-  both (both (m RRoot) (m RTask)) (both (both (m RClaim) (m RAttemptEnd)) (both (m RResult) (both (m RRequeue) (both (m RSpent) (both (m RAdmission) (both (m RPending) (both (m RGroup) (both (m RMember) (both (m RSeat) (both (m RSeatRelease) (both (m RSeatTip) (both (both (m RPausing) (m RResumption)) (both (both (m RPausingTip) (m RPaused)) (both (m RKindUses) (both (m RPausedKind) (m RAwaiting))))))))))))))))
-  `andThen` \((a, b), ((c, d), (e, (f, (g, (h, (i, (j, (k, (l, (n, (o, ((p1, p2), ((p3, p4), (p5, (p6, p7)))))))))))))))) => Done (\r => case r of
-    RRoot => a; RTask => b; RClaim => c; RAttemptEnd => d; RResult => e; RRequeue => f; RSpent => g; RAdmission => h
-    RPending => i; RGroup => j; RMember => k; RSeat => l; RSeatRelease => n; RSeatTip => o
-    RPausing => p1; RResumption => p2; RPausingTip => p3; RPaused => p4; RKindUses => p5; RPausedKind => p6; RAwaiting => p7)
+relationNames at s = mintAll (\r => mint at s (relationWord r)) denRelations `andThen` \t => Done (\r => mintedAt (inRelations r) t)
 
 enumerationNames : JsonPath -> Name -> Outcome (DenEnumeration -> Name)
-enumerationNames at s =
-  let m = \e => mint at s (enumerationWord e) in
-  both (m ETaskKind) (both (m ERootKind) (both (m EHow) (both (m EAdmission) (both (m EGroupKind) (m EPauseTarget)))))
-  `andThen` \(a, (b, (c, (d, (x, y))))) => Done (\e => case e of
-    ETaskKind => a; ERootKind => b; EHow => c; EAdmission => d; EGroupKind => x; EPauseTarget => y)
+enumerationNames at s = mintAll (\e => mint at s (enumerationWord e)) denEnumerations `andThen` \t => Done (\e => mintedAt (inEnumerations e) t)
 
 constraintNames : JsonPath -> Name -> Outcome (DenConstraint -> Name)
-constraintNames at s =
-  let m = \c => mint at s (constraintWord c) in
-  both (both (both (m CTaskOfRoot) (m CClaimOfTask)) (both (m CClaimAfterEnd) (m CClaimLease)))
-       (both (both (m CEndOfClaim) (m CResultOfEnd)) (both (m CRequeueOfEnd) (both (m CRequeueNext) (both (m CRootAdmitted)
-         (both (both (m CGroupOfRoot) (m CGroupParent)) (both (m CGroupFinish) (both (m CMemberOfTask) (both (m CMemberOfGroup) (both (m CResultKind)
-           (both (both (m CSeatOfRoot) (m CSeatTurn)) (both (both (m CSeatAfterRelease) (m CReleaseOfSeat)) (both (m CReleaseNext) (both (m CReleaseNextKey) (both (both (m CResumptionOfPausing) (m CPausingAfterResumption)) (both (m CResumptionNext) (m CResumptionNextKey))))))))))))))))
-  `andThen` \(((a, b), (c, d)), ((e, f), (g, (h, (i, ((j, l), (n, (o, (q, (r, ((s1, s2), ((s3, s4), (s5, (s6, ((u1, u2), (u3, u4)))))))))))))))) => Done (\k => case k of
-    CTaskOfRoot => a; CClaimOfTask => b; CClaimAfterEnd => c; CClaimLease => d; CEndOfClaim => e
-    CResultOfEnd => f; CRequeueOfEnd => g; CRequeueNext => h; CRootAdmitted => i
-    CGroupOfRoot => j; CGroupParent => l; CGroupFinish => n; CMemberOfTask => o; CMemberOfGroup => q
-    CResultKind => r; CSeatOfRoot => s1; CSeatTurn => s2; CSeatAfterRelease => s3; CReleaseOfSeat => s4
-    CReleaseNext => s5; CReleaseNextKey => s6
-    CResumptionOfPausing => u1; CPausingAfterResumption => u2; CResumptionNext => u3; CResumptionNextKey => u4)
+constraintNames at s = mintAll (\c => mint at s (constraintWord c)) denConstraints `andThen` \t => Done (\c => mintedAt (inConstraints c) t)
 
 programNames : JsonPath -> Name -> Outcome (DenProgram -> Name)
-programNames at s =
-  let m = \p => mint at s (programWord p) in
-  both (both (m PClaim) (m PFinish)) (both (both (m PFail) (m PSpend)) (both (m PRequeue) (both (m PLapse) (both (m PAdmit) (both (m PPause) (m PResume))))))
-  `andThen` \((a, b), ((c, s), (d, (e, (g, (h, i)))))) => Done (\p => case p of
-    PClaim => a; PFinish => b; PFail => c; PSpend => s; PRequeue => d; PLapse => e; PAdmit => g; PPause => h; PResume => i)
+programNames at s = mintAll (\p => mint at s (programWord p)) denPrograms `andThen` \t => Done (\p => mintedAt (inPrograms p) t)
 
 export
 mintNames : (at : JsonPath) -> (stem : Name) -> Outcome FlowNames
