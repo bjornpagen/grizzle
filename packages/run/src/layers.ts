@@ -101,6 +101,13 @@ const connected = <C>(
 		catch: connectFailed
 	})
 
+/**
+ * A leased client's `error` event's listener. A lost connection rejects the leased client's pending queries, which is
+ * where the runtime reads the loss (Lost); pg also emits it as `error`, and pg-pool removes its own listener at
+ * checkout, so without this one an emitter with no listener throws and ends the process.
+ */
+const lossReadFromItsQueries = (): void => undefined
+
 /** A lease of a pooled client: released to the pool when clean, destroyed (`release(err)`) otherwise. */
 const pooledLease = (pool: Pg.Pool): Effect.Effect<Lease, Unavailable> =>
 	Effect.map(
@@ -108,13 +115,17 @@ const pooledLease = (pool: Pg.Pool): Effect.Effect<Lease, Unavailable> =>
 			() => pool.connect(),
 			(client) => client.release()
 		),
-		(client) => ({
-			connection: connectionOf(pgClientOf(client, backendOf(client)), copyInOf(client)),
-			release: (how) =>
-				Effect.sync(() =>
-					client.release(how === "destroy" ? new Error("grizzle destroyed the client") : false)
-				)
-		})
+		(client) => {
+			client.on("error", lossReadFromItsQueries)
+			return {
+				connection: connectionOf(pgClientOf(client, backendOf(client)), copyInOf(client)),
+				release: (how) =>
+					Effect.sync(() => {
+						client.removeListener("error", lossReadFromItsQueries)
+						client.release(how === "destroy" ? new Error("grizzle destroyed the client") : false)
+					})
+			}
+		}
 	)
 
 /** Asks the server to cancel what `backend` runs, from a fresh connection of `config` (never a pooled one). */
@@ -242,6 +253,7 @@ export const CloudflareDb = Object.freeze({
 						pipeline: true,
 						types: rawTypes
 					})
+					client.on("error", lossReadFromItsQueries)
 					return client.connect().then(() => client)
 				},
 				(client) => {
