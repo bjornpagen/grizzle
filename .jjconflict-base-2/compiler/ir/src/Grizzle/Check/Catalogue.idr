@@ -377,6 +377,14 @@ record CheckedSchema where
   logins : Vect header.counts.nLogins (NonEmpty (Fin header.counts.nPrincipals))
   exported : List (RawExport header.counts)
   byName : TotalMap (DeclKind, String) Nat
+  ||| The term typer's view of the declared types, functions and claims, built once by the check.
+  resolver : TypeResolver
+
+||| The catalogue's types, functions and claims as Logical.Typing reads them: the resolver the check typed every term
+||| with, so a later stage (Logical.Build) types against exactly the checker's view, never a second walk.
+export
+typeResolver : CheckedSchema -> TypeResolver
+typeResolver s = s.resolver
 
 ||| A declaration of the catalogue, of a kind: its slot, proof the name is declared.
 export
@@ -2092,7 +2100,7 @@ assemble root h res ds rels decided enums groups principals logins exported =
       andThen (vectOfLength h.counts.nClaims []) (\cl =>
       andThen (vectOfLength h.counts.nPrincipals principals) (\ps =>
       andThen (vectOfLength h.counts.nLogins logins) (\ls =>
-        Done (MkCheckedSchema root h rels us cs es ss gs cl ps ls exported (byNameOf ds)))))))))
+        Done (MkCheckedSchema root h rels us cs es ss gs cl ps ls exported (byNameOf ds) res))))))))
 
 -- The admission token's nodes.
 admissionOf : (s : CheckedSchema) -> List (Layered QueryDesc) -> List (Layered UpdateProgramDesc)
