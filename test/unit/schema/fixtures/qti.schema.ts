@@ -1,18 +1,17 @@
 /** An example schema, in the TypeScript API: a fixture of the description tests. */
 
 import * as g from "@bjornpagen/grizzle-schema"
-import { regex } from "arkregex"
 
 export const Qti = g.schema("Qti")
 
 export const UserId = Qti.refinement(
 	"UserId",
-	g.str.matching(regex("^user_[0-9A-Za-z]{1,32}$", "u"))
+	g.str.matching(g.regex("^user_[0-9A-Za-z]{1,32}$", "u"))
 )
-export const ItemId = Qti.refinement("ItemId", g.str.matching(regex("^i_[0-9a-z]{1,32}$", "u")))
+export const ItemId = Qti.refinement("ItemId", g.str.matching(g.regex("^i_[0-9a-z]{1,32}$", "u")))
 export const StandardId = Qti.refinement(
 	"StandardId",
-	g.str.matching(regex("^[A-Z0-9.]{1,64}$", "u"))
+	g.str.matching(g.regex("^[A-Z0-9.]{1,64}$", "u"))
 )
 
 /** The standards the fixture's constant relation fixes, its literals checked against StandardId's pattern by tsc. */

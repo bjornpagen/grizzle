@@ -33,6 +33,11 @@ import {
 const patternFlags = D.patternFlags
 
 export { layer, schema } from "#schema/schema.ts"
+/**
+ * arkregex's `regex`, the one way a schema module writes a pattern (g.str.matching): a schema module imports only the
+ * schema API, so the pattern constructor is part of it.
+ */
+export { regex } from "arkregex"
 export type {
 	Claims,
 	Columns,
