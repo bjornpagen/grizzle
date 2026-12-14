@@ -197,9 +197,9 @@ passed = cmp CompareLt (own aUntil) now
 resultChanges : FlowNames -> List ExprDesc -> How -> NonEmpty ChangeDesc
 resultChanges ns extra h =
   let outcome = ExprLiteral (howValue ns h)
-      result = MkRule [atom ns RClaim heldAttempt] ([holds, unresulted ns] ++ extra)
+      result = MkRule [atom ns RClaim heldAttempt, atom ns RTask theTask] ([holds, unresulted ns] ++ extra)
                  (MkNonEmpty (col aRoot (param pRoot))
-                   [col aTask (param pTask), col aAttempt (param pAttempt), col aOutcome outcome])
+                   [col aTask (param pTask), col aAttempt (param pAttempt), col aOutcome outcome, col aKind (ExprAttribute 1 aKind)])
       ended = let MkRule as w p = endRule ns ByHolder holds outcome in MkRule as (w ++ extra) p in
   MkNonEmpty (insert ns RAttemptEnd (one ended)) [insert ns RResult (one result)]
 
@@ -302,7 +302,7 @@ commitProgram at ns f app inputs end output k arm =
   unlowered `andThen` \through =>
   mintComposed at f.stem (endWord end ++ k.text ++ armWord arm) `andThen` \name =>
   let outFields = lookupElim [] (.fields) output
-      armFields = case arm of { Untagged => []; ArmOf _ a => a.fields }
+      armFields' = case arm of { Untagged => []; ArmOf _ a => armFields a }
       claim = atom ns RClaim heldAttempt
       guards = [holds, unresulted ns]
       rows = lookupElim [] (outputChanges claim guards) output ++ map (seqChange claim guards) (lookupElim [] (.sequences) output)
@@ -316,9 +316,9 @@ commitProgram at ns f app inputs end output k arm =
   let (appParams, appChanges, appReads, appExpected) = through
       seqs = lookupElim [] (.sequences) output
       seqParams = map (\q => MkParam q.field (ParamRelation (MkNonEmpty (MkAttribute (word "position") natural)
-                    (MkAttribute (word "prior") natural :: q.elements)))) seqs in
+                    (MkAttribute (word "prior") natural :: neToList q.elements)))) seqs in
   Done (MkUpdateProgram name ModeCall
-    (paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) (outFields ++ armFields) ++ seqParams ++ appParams)
+    (paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) (outFields ++ armFields') ++ seqParams ++ appParams)
     (MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned) ++ appChanges)) (endedBack ns :: appReads)
     (MkExpected (ns.constraint CResultOfEnd) alreadyEnded :: appExpected))
   where
@@ -347,7 +347,7 @@ commitProgram at ns f app inputs end output k arm =
               ModeLoad => refuse' ("den kind " ++ k.text ++ "'s commit through the load " ++ u.text)
               ModeCall =>
                 let mine = [pRoot, pTask, pAttempt, pHolder] ++ map (.name) (lookupElim [] (.fields) output)
-                             ++ (case arm of { Untagged => []; ArmOf _ a => map (.name) a.fields }) in
+                             ++ (case arm of { Untagged => []; ArmOf _ a => map (.name) (armFields a) }) in
                 case filter (\q => any (== q.name) mine) p.params of
                   (q :: _) => refuse' ("den kind " ++ k.text ++ "'s commit through " ++ u.text ++ ", whose parameter "
                                        ++ q.name.text ++ " is one of the end's own")
@@ -355,7 +355,7 @@ commitProgram at ns f app inputs end output k arm =
 
     armWord : CommitArm -> String
     armWord Untagged = ""
-    armWord (ArmOf _ a) = a.tag.text
+    armWord (ArmOf _ a) = (armTag a).text
 
     refuseAt : String -> Outcome b
     refuseAt what = Refused (one (MkRefusal (InDescription at) (NotImplemented what)))
@@ -380,7 +380,7 @@ commitProgram at ns f app inputs end output k arm =
     seqChange claim guards q = MkChange ChangeInsert q.relation (TuplesExpr (RelRules (one (MkRule
       [claim, MkAtom (SourceRelationParam q.field) []] guards
       (MkNonEmpty (col aRoot (param pRoot)) (col aTask (param pTask) :: map (\a => col a (ExprAttribute 1 a))
-        (word "position" :: word "prior" :: map (.name) q.elements))))))) []
+        (word "position" :: word "prior" :: map (.name) (neToList q.elements)))))))) []
 
     rowOf : AtomDesc -> List ExprDesc -> Name -> List ProjectedDesc -> ChangeDesc
     rowOf claim guards rel cols = MkChange ChangeInsert rel (TuplesExpr (RelRules (one (MkRule [claim] guards
@@ -392,9 +392,10 @@ commitProgram at ns f app inputs end output k arm =
       case arm of
         Untagged => [rowOf claim guards o.relation flat]
         ArmOf t a =>
-          let tagCol = col t.field (ExprLiteral (ValueTyped (TypeEnum t.enumeration SubsetEvery) a.tag.text)) in
-          rowOf claim guards o.relation (flat ++ [tagCol])
-            :: lookupElim [] (\r => [rowOf claim guards r (tagCol :: map (\fd => col fd.name (param fd.name)) a.fields)]) a.relation
+          let tagCol = col t.field (ExprLiteral (ValueTyped (TypeEnum t.enumeration SubsetEvery) (armTag a).text)) in
+          rowOf claim guards o.relation (flat ++ [tagCol]) :: case a of
+            UnitArm _ => []
+            FieldArm _ r fs => [rowOf claim guards r (tagCol :: map (\fd => col fd.name (param fd.name)) (neToList fs))]
 
     -- The spawns an edge makes at this end, numbered across the edge: each with the atoms it adds to the end's (an
     -- each-spawn's sequence parameter), what names it beside its number (the element's position), and its binds.
@@ -421,7 +422,7 @@ commitProgram at ns f app inputs end output k arm =
           Untagged => refuseAt ("den edge " ++ e.name.text ++ "'s spawn by arm of an output with no tagged field")
           ArmOf t a => if fld /= t.field
             then refuseAt ("den edge " ++ e.name.text ++ "'s spawn by arm of " ++ fld.text ++ ", not the output's tagged field")
-            else Done (concatMap (\(MkArmSpawn tag bss) => if tag == a.tag
+            else Done (concatMap (\(MkArmSpawn tag bss) => if tag == armTag a
                          then map (\bs => ([], [], map (\b => (b.field, armTerm 2 b.value)) bs)) bss else [])
                        (neToList armSpawns))
 
@@ -656,7 +657,7 @@ flowDecls appPrograms appQueries at c = lowerAttempts at c `andThen` \m =>
   readsOf at f appQueries inputs `andThen` \reads =>
   distinctNames at f.stem (map (.name) relations ++ map (.name) programs ++ map (.name) enumerations ++ map (.name) reads) `andThen` \_ =>
   Done (MkFlowDecls at (layerOf at) f.writer enumerations relations
-    (moduleConstraints m ++ map (.inclusion) inputs ++ concatMap (.constraints) outputs) programs reads
+    (moduleConstraints m ++ concatMap (.constraints) inputs ++ concatMap (.constraints) outputs) programs reads
     (concatMap (grantsOf f.writer) relations))
 
 ||| `xs` appended after `base` at `schemas[i].<set>`, each appended node's path paired with its flow's.

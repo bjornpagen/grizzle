@@ -64,13 +64,13 @@ enumerationWord EScopeKind = "ScopeKind"
 public export
 data DenConstraint
   = CTaskOfRoot | CClaimOfTask | CClaimAfterEnd | CClaimLease | CEndOfClaim | CResultOfEnd | CRequeueOfEnd
-  | CRequeueNext | CRootAdmitted | CScopeOfRoot | CScopeParent | CScopeFinish | CMemberOfTask | CMemberOfScope
+  | CRequeueNext | CRootAdmitted | CScopeOfRoot | CScopeParent | CScopeFinish | CMemberOfTask | CMemberOfScope | CResultKind
 
 public export
 denConstraints : List DenConstraint
 denConstraints =
   [ CTaskOfRoot, CClaimOfTask, CClaimAfterEnd, CClaimLease, CEndOfClaim, CResultOfEnd, CRequeueOfEnd, CRequeueNext
-  , CRootAdmitted, CScopeOfRoot, CScopeParent, CScopeFinish, CMemberOfTask, CMemberOfScope ]
+  , CRootAdmitted, CScopeOfRoot, CScopeParent, CScopeFinish, CMemberOfTask, CMemberOfScope, CResultKind ]
 
 public export
 constraintWord : DenConstraint -> String
@@ -88,6 +88,7 @@ constraintWord CScopeParent = "ScopeParent"
 constraintWord CScopeFinish = "ScopeFinish"
 constraintWord CMemberOfTask = "MemberOfTask"
 constraintWord CMemberOfScope = "MemberOfScope"
+constraintWord CResultKind = "ResultKind"
 
 ||| den's fixed programs of a flow: claim a task's next attempt, fail the claimed attempt, requeue it: spent (due at
 ||| the retry ladder's rung), or transient, later or fenced (due after the delay asked); lapse an attempt whose lease
@@ -165,6 +166,7 @@ inConstraints CScopeParent = There (There (There (There (There (There (There (Th
 inConstraints CScopeFinish = There (There (There (There (There (There (There (There (There (There (There Here))))))))))
 inConstraints CMemberOfTask = There (There (There (There (There (There (There (There (There (There (There (There Here)))))))))))
 inConstraints CMemberOfScope = There (There (There (There (There (There (There (There (There (There (There (There (There Here))))))))))))
+inConstraints CResultKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There Here)))))))))))))
 
 export
 inPrograms : (p : DenProgram) -> Elem p Names.denPrograms
@@ -241,11 +243,12 @@ constraintNames at s =
   let m = \c => mint at s (constraintWord c) in
   both (both (both (m CTaskOfRoot) (m CClaimOfTask)) (both (m CClaimAfterEnd) (m CClaimLease)))
        (both (both (m CEndOfClaim) (m CResultOfEnd)) (both (m CRequeueOfEnd) (both (m CRequeueNext) (both (m CRootAdmitted)
-         (both (both (m CScopeOfRoot) (m CScopeParent)) (both (m CScopeFinish) (both (m CMemberOfTask) (m CMemberOfScope))))))))
-  `andThen` \(((a, b), (c, d)), ((e, f), (g, (h, (i, ((j, l), (n, (o, q)))))))) => Done (\k => case k of
+         (both (both (m CScopeOfRoot) (m CScopeParent)) (both (m CScopeFinish) (both (m CMemberOfTask) (both (m CMemberOfScope) (m CResultKind)))))))))
+  `andThen` \(((a, b), (c, d)), ((e, f), (g, (h, (i, ((j, l), (n, (o, (q, r))))))))) => Done (\k => case k of
     CTaskOfRoot => a; CClaimOfTask => b; CClaimAfterEnd => c; CClaimLease => d; CEndOfClaim => e
     CResultOfEnd => f; CRequeueOfEnd => g; CRequeueNext => h; CRootAdmitted => i
-    CScopeOfRoot => j; CScopeParent => l; CScopeFinish => n; CMemberOfTask => o; CMemberOfScope => q)
+    CScopeOfRoot => j; CScopeParent => l; CScopeFinish => n; CMemberOfTask => o; CMemberOfScope => q
+    CResultKind => r)
 
 programNames : JsonPath -> Name -> Outcome (DenProgram -> Name)
 programNames at s =

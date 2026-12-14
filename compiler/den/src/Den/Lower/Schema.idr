@@ -5,7 +5,8 @@
 |||   <P>Task(root, task, kind, due)              key (root, task)          in DenRoot
 |||   <P>Claim(root, task, attempt, holder, at, until) key (root, task, attempt) in DenRoot: holder names its caller
 |||   <P>AttemptEnd(root, task, attempt, how, at) key (root, task, attempt) in DenRoot: an attempt ends once
-|||   <P>Result(root, task, attempt, outcome)     key (root, task)          in DenRoot: a task has one result
+|||   <P>Result(root, task, attempt, outcome, kind) key (root, task)        in DenRoot: a task has one result; its kind
+|||                                               the task's (ResultKind), so a value beside it is held by kind
 |||   <P>Requeue(root, task, attempt, next, due)  key (root, task, attempt) in DenRoot: an attempt's one successor and
 |||                                               its due; next = framedSha256(attempt), computed in the row
 |||   <P>Scope(root, scope, kind, parent, finish) key (root, scope)        in DenRoot: a root's scope (scope = parent =
@@ -134,6 +135,11 @@ export
 howValue : FlowNames -> How -> ValueDesc
 howValue ns h = ValueTyped (TypeEnum (ns.enumeration EHow) SubsetEvery) (howName h).text
 
+||| An outcome (done or failed) as a literal of the type Result's `outcome` holds.
+export
+outcomeValue : FlowNames -> How -> ExprDesc
+outcomeValue ns h = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration EHow) (SubsetSome (neMap howName outcomes))) (howName h).text)
+
 ||| A natural number literal, typed (`ValueTyped`), so the checker reads its text against the type it states.
 export
 literalNatural : String -> ExprDesc
@@ -186,7 +192,7 @@ relations ns =
       (MkNonEmpty root [task, attempt, caller aHolder sha256, stamped aAt, caller aUntil timestamp])
   , inRoot (ns.relation RAttemptEnd) attemptKey (MkNonEmpty root [task, attempt, caller aHow (enum EHow), stamped aAt])
   , inRoot (ns.relation RResult) taskKey
-      (MkNonEmpty root [task, attempt, caller aOutcome (TypeEnum (ns.enumeration EHow) (SubsetSome (neMap howName outcomes)))])
+      (MkNonEmpty root [task, attempt, caller aOutcome (TypeEnum (ns.enumeration EHow) (SubsetSome (neMap howName outcomes))), caller aKind (enum ETaskKind)])
   , inRoot (ns.relation RRequeue) attemptKey
       (MkNonEmpty root [task, attempt, caller aDue timestamp,
         MkBaseAttribute aNext sha256 (WritingComputed (ExprCompute FnFramedSha256 [ExprRow aAttempt]))])
@@ -257,6 +263,7 @@ constraints ns =
   , c CScopeOfRoot (RuleInclusion (side ns RScope (MkNonEmpty aRoot []) []) (side ns RRoot (MkNonEmpty aRoot []) []))
   , c CScopeParent (RuleInclusion (side ns RScope (MkNonEmpty aRoot [aParent]) []) (side ns RScope (MkNonEmpty aRoot [aScope]) []))
   , c CScopeFinish (RuleKey (side ns RScope (MkNonEmpty aRoot [aFinish]) []))
+  , c CResultKind (RuleInclusion (side ns RResult (MkNonEmpty aRoot [aTask, aKind]) []) (side ns RTask (MkNonEmpty aRoot [aTask, aKind]) []))
   , c CMemberOfTask (RuleInclusion (side ns RMember taskKey []) (side ns RTask taskKey []))
   , c CMemberOfScope (RuleInclusion (side ns RMember (MkNonEmpty aRoot [aScope]) []) (side ns RScope (MkNonEmpty aRoot [aScope]) []))
   , c CRootAdmitted (RuleInclusion (side ns RRoot (MkNonEmpty aRoot []) [])
