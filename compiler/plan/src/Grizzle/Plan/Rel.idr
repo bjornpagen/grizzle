@@ -151,10 +151,11 @@ renderBound r n occOf cols = MkSqlRender r.catalogue ({ stmtColumn := col } r.st
     col j p = if j < n then cols (occOf (minus n (S j))) p else stmtColumn r.statement (minus j n) p
 
 ||| A region term as a Spell: the occurrences it reads (exprMask, exactly), each with its columns' names in its
-||| heading's order (`columnsOf` by atom), and its SQL once Plan.Project has bound them in the region applying it.
-termSpell : SqlRender -> Nat -> (Nat -> Bits32) -> (Nat -> List SqlIdent) -> Expr ctx tp -> Spell
-termSpell r n occOf columnsOf e =
-  MkSpell (map (\i => (occOf i, columnsOf i)) (atomsReadBy n (exprMask e))) (\cols => exprSql (renderBound r n occOf cols) e)
+||| heading's order (`atoms`, the region's atoms ascending, each beside its columns), and its SQL once Plan.Project has
+||| bound them in the region applying it.
+termSpell : SqlRender -> Nat -> (Nat -> Bits32) -> List (Nat, List SqlIdent) -> Expr ctx tp -> Spell
+termSpell r n occOf atoms e =
+  MkSpell (map (\ac => (occOf (fst ac), snd ac)) (filter (\ac => maskHas (exprMask e) (minus n (S (fst ac)))) atoms)) (\cols => exprSql (renderBound r n occOf cols) e)
 
 ||| The region's atom at position `i`.
 export
@@ -328,7 +329,7 @@ columnIdent n = case userName n of
   NotUserName _ _ => Left (TermBroken (MkIce InPlanRel (Unadmitted (AdmittedName WholeInstallation))))
 
 ||| The select list of a region: each output attribute labelled by its name (columnIdent), its term a Spell.
-selectList : SqlRender -> Nat -> (Nat -> Bits32) -> (Nat -> List SqlIdent) -> Heading -> Proj out fs
+selectList : SqlRender -> Nat -> (Nat -> Bits32) -> List (Nat, List SqlIdent) -> Heading -> Proj out fs
           -> Either PlanRefusal (List (SqlIdent, Spell))
 selectList r n occOf columnsOf hd p = go hd.attributes p
   where
@@ -374,7 +375,7 @@ record TestsAdded (0 ip : IndexPlan) where
 ||| seeks, test j's region being Analysis.Closure's j + 1, each seek under the outer relations it reads); one over a
 ||| relation parameter that reads none of the region's relations an EXISTS (or NOT EXISTS) over its own rows under its
 ||| own conjuncts, a constant predicate PostgreSQL runs once.
-addTests : PlanInputs ip -> (base : Nat) -> (n : Nat) -> (Nat -> Bits32) -> (Nat -> List SqlIdent) -> List (DraftRel ip) -> (predBase : Nat)
+addTests : PlanInputs ip -> (base : Nat) -> (n : Nat) -> (Nat -> Bits32) -> List (Nat, List SqlIdent) -> List (DraftRel ip) -> (predBase : Nat)
           -> (relBase : Nat) -> List (RowsTest out) -> Either PlanRefusal (TestsAdded ip)
 addTests inp base n occOf columnsOf rels predBase relBase tests = go 0 relBase tests
   where
@@ -391,7 +392,7 @@ addTests inp base n occOf columnsOf rels predBase relBase tests = go 0 relBase t
           [] => Left (FormNotPlanned "an existence test over a relation that reads none of its region's")
           (_ :: _) =>
             let cols = map (\a => catAttribute inp.render.catalogue a.attributeName) t.inner.attributes
-                columns' = \i => if i == n then cols else columnsOf i
+                columns' = columnsOf ++ [(n, cols)]
                 filtered = any (\c => not (isEqualityConjunct c)) t.conj in
             case tableAccesses inp (base + S j) 0 (const t.visits) outer ri rel t.inner occ filtered of
               Left why => Left why
@@ -407,7 +408,7 @@ addTests inp base n occOf columnsOf rels predBase relBase tests = go 0 relBase t
           case (spelled (inp.rowsArrays param t.inner), paramColumns t.inner) of
              (Left why, _) => Left why
              (_, Left why) => Left why
-             (Right arrays, Right cols) => let columns' = \i => if i == n then cols else columnsOf i in case (outer, t.conj) of
+             (Right arrays, Right cols) => let columns' = columnsOf ++ [(n, cols)] in case (outer, t.conj) of
                ([], _) =>
                  -- its conjuncts read its own row (atom n, here as occurrence occ) and the statement's parameters alone
                  let own = \o, p => if o == occ then mapOutcome (ECol (aliasIdent o)) (columnAt cols p)
@@ -470,9 +471,7 @@ planRegionOf inp base facts hd atoms sel proj sob order limit tests =
            in case traverseE (relOf facts n reads locals occOf) (zip (natsBelow n) reads) of
                 Left why => Left why
                 Right rels =>
-                  let columnsOf = \i => case indexList i rels of
-                                          Found rr => map snd rr.columns
-                                          Missing => []
+                  let columnsOf = zipWith (\i, rr => (i, map snd rr.columns)) (natsBelow (length rels)) rels
                       spellOf = termSpell inp.render n occOf columnsOf
                       edges = concatMap (edgeOf n rels spellOf) classified
                       constants = constantsOf n spellOf classified
