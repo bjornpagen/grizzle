@@ -258,6 +258,15 @@ wireOf env p (MkWireType (TyRefinement q) _ _) = case lookupMap q env.refinement
   Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement q)))
 wireOf env p t = plainWire env p t
 
+||| A claim's wire, by its declared type: a scalar, a text (bounded by the verified token it is read from, so by no byte
+||| bound of its own), bytes, or a refinement type over one. An enumeration-typed claim is refused until the prologue's
+||| claims JSON writes a handle's code, which the claim's accessor casts to its domain.
+export
+claimWireOf : WireEnv -> ClaimSpec -> Outcome ScalarWire
+claimWireOf env c = andThen (wireOf env [] (MkWireType (claimType c) NoByteBound ContentOpaque)) (\w => case readScalar w of
+  IsScalar sw => Done sw
+  NotScalar k => notYet [] ("a claim of " ++ k ++ " type (" ++ claimsText c ++ "." ++ userNameText (claimField c) ++ ")"))
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- One read's result wires, from the attributes its projection names
 
@@ -977,7 +986,7 @@ lower i =
   andThen (lowerParts ls cb spelling pc) (\ps =>
   andThen (objectsOf cs ls (proofViews proofs) sp spelling.catalogue (catalogueIndexes pc) cb ps) (\os =>
   mapOutcome (\logins => MkLoweredPrograms cb ps.programs logins ps.catalogue ps.robust os)
-    (loginSpecsOf cs os.schema.domains ps.programs))))))))
+    (loginSpecsOf cs (claimWireOf (wireEnvOf cb cs)) os.schema.domains ps.programs))))))))
 
 ||| The DDL of an installation, one statement per object, in its order.
 export
