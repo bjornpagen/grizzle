@@ -2,8 +2,9 @@
 ||| already decide, until lane C-MAIN replaces this module with the whole pipeline (architecture v6 section 3).
 |||
 ||| What it decides: every refusal of Check.Schema's checkSchema, at the innermost node of its path; a name declared
-||| twice in one namespace of an installation, GZ0104, at the later declaration's node, naming the first's schema; and,
-||| for an installation refused nothing, its admin module, documents and reports at the description itself, and each
+||| twice in one namespace of an installation, GZ0104, at the later declaration's node, naming the first's schema; then
+||| the front half's: the policies, the programs, the endpoints' bindings and the logical IR (logicalOf); and, for an
+||| installation refused nothing, its admin module, documents and reports at the description itself, and each
 ||| export of its EmitMap at the node of the declaration it exports, refused GZ0090 (this engine generates no output
 ||| yet). So every generate request is answered refused: the stub never answers an output it did not compute.
 ||| migrateNew and plan are checked alike, and an installation the checks refuse nothing is refused GZ0090 at its
@@ -19,6 +20,9 @@ import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Encode
 import Grizzle.Check.Schema
+import Grizzle.Check.Access
+import Grizzle.Check.Program
+import Grizzle.Logical.Build
 import Grizzle.Compile.Cli
 import Grizzle.Compile.Answer
 
@@ -107,23 +111,34 @@ declarations json = case json of
     _                 => []
   _ => []
 
+-- A refusal of the description and the path it stands at, one value: its `at` is that path by construction, so no
+-- refusal is answered at a node its own `at` does not name.
+record Described where
+  constructor MkDescribed
+  path : JsonPath
+  refusal : Refusal
+  0 atPath : refusal.at = InDescription path
+
+-- A refusal made at a path of the description.
+describedIn : JsonPath -> RefusalKind -> Described
+describedIn path kind = MkDescribed path (MkRefusal (InDescription path) kind) Refl
+
 -- A name declared twice in one namespace: each declaration after the first is refused at its path, naming the
 -- first's schema. One pass, each key looked up in an ordered map: O(n log n) in the declarations.
-twice : TotalMap NameKey SchemaName -> List Declared -> List (JsonPath, Refusal) -> List (JsonPath, Refusal)
+twice : TotalMap NameKey SchemaName -> List Declared -> List Described -> List Described
 twice _    []        acc = reverse acc
 twice seen (d :: ds) acc = case lookupMap (keyOf d) seen of
   Missing     => twice (insertMap (keyOf d) d.name.schema seen) ds acc
   Found first =>
-    twice seen ds ((d.path, MkRefusal (InDescription d.path) (DeclaredTwice d.kind d.name first)) :: acc)
+    twice seen ds (describedIn d.path (DeclaredTwice d.kind d.name first) :: acc)
 
--- A construct this engine does not compute yet, refused at one path of the description: the one site such a refusal
--- is made, so its path and its `at` are one value.
-notImplementedAt : JsonPath -> String -> (JsonPath, Refusal)
-notImplementedAt path construct = (path, MkRefusal (InDescription path) (NotImplemented construct))
+-- A construct this engine does not compute yet, refused at one path of the description.
+notImplementedAt : JsonPath -> String -> Described
+notImplementedAt path construct = describedIn path (NotImplemented construct)
 
 -- An export the stub cannot generate: refused at the node of the declaration it exports (by kind and name); an export
 -- of no declaration of the description at the description itself (node 0).
-unimplemented : List Declared -> Export -> (JsonPath, Refusal)
+unimplemented : List Declared -> Export -> Described
 unimplemented declared e =
   notImplementedAt (exported declared) ("generating the schema module " ++ e.modulePath.text)
   where
@@ -131,19 +146,45 @@ unimplemented declared e =
     exported [] = []
     exported (d :: ds) = if d.kind == e.kind && d.name.name == e.name.text then d.path else exported ds
 
--- A refusal of the description, at its path. Check.Schema refuses only nodes of the description; a refusal anywhere
--- else is an internal error of this stub, which reads nothing else.
-describedAt : Refusal -> Either Ice (JsonPath, Refusal)
-describedAt r = case r.at of
-  InDescription p => Right (p, r)
-  _ => Left (MkIce "Compile.Pipeline: a refusal of checkSchema stands outside the description")
+-- A refusal of the description, at its path. The checkers refuse only nodes of the description, which is all this stub
+-- reads; a refusal anywhere else is an internal error.
+describedAt : Refusal -> Either Ice Described
+describedAt r with (r.at) proof atPath
+  _ | InDescription p = Right (MkDescribed p r atPath)
+  _ | _ = Left (MkIce "Compile.Pipeline: a checker's refusal stands outside the description")
 
--- Check.Schema's refusals of a description, each at its path.
-schemaRefusals : SemanticDesc -> Either Ice (List (JsonPath, Refusal))
-schemaRefusals desc = case checkSchema desc of
-  Done _ => Right []
-  Refused (MkNonEmpty r rs) => traverse describedAt (r :: rs)
-  Internal ice => Left ice
+-- One pass's outcome over an installation: its value, or its refusals, each at its path.
+data Stage : Type -> Type where
+  Passed  : a -> Stage a
+  Stopped : NonEmpty Described -> Stage a
+
+stage : Outcome a -> Either Ice (Stage a)
+stage (Done x) = Right (Passed x)
+stage (Refused (MkNonEmpty r rs)) = do
+  first <- describedAt r
+  rest <- traverse describedAt rs
+  Right (Stopped (MkNonEmpty first rest))
+stage (Internal ice) = Left ice
+
+-- The checked schema's programs and policies: the policies (Check.Access) and the programs (Check.Program), which read
+-- the schema alone and are checked side by side, each refusal of either answered; then the endpoints' bindings; then
+-- every relation, program and policy in logical IR (Logical.Build), which types every program's terms.
+logicalOf : CheckedSchema -> Outcome LogicalSet
+logicalOf cs = case (checkPolicies cs, admitPrograms cs) of
+  (Done cp, Done ap)       => andThen (checkBindings cp ap) (\cb => buildLogical cs cp ap cb)
+  (Internal ice, _)        => Internal ice
+  (_, Internal ice)        => Internal ice
+  (Refused a, Refused b)   => Refused (a <+> b)
+  (Refused a, Done _)      => Refused a
+  (Done _, Refused b)      => Refused b
+
+||| One installation through the front half of the pipeline (architecture v6 section 3): its description checked
+||| (Check.Schema), then its policies, programs and bindings, and its logical IR (logicalOf). The one entry the engine,
+||| the command line's checks and every test driver call: each later pass takes these verified values and rediscovers
+||| nothing.
+export
+checkedInstallation : CompileInput -> Outcome (CheckedSchema, LogicalSet)
+checkedInstallation i = andThen (checkSchema i.description) (\cs => mapOutcome (\ls => (cs, ls)) (logicalOf cs))
 
 -- What a request computes for an installation the checks refused nothing, which this stub does not compute yet: a
 -- generate's outputs, a migrateNew's draft, or a plan's verdict.
@@ -155,7 +196,7 @@ data Pending : Type where
 -- What the stub refuses for a pending computation, never none: a generate's admin module, documents and reports at the
 -- description (node 0) and every export of its EmitMap at its declaration's node, so the stub answers no generated
 -- output at all; a migrateNew's draft or a plan's verdict at the description.
-pendingRefusals : Pending -> Installation -> List Declared -> NonEmpty (JsonPath, Refusal)
+pendingRefusals : Pending -> Installation -> List Declared -> NonEmpty Described
 pendingRefusals Outputs i declared =
   MkNonEmpty
     (notImplementedAt [] ("generating installation " ++ installationRoot i ++ "'s admin module, documents and reports"))
@@ -164,15 +205,17 @@ pendingRefusals Drafting _ _ = MkNonEmpty (notImplementedAt [] "grizzle migrate 
 pendingRefusals Planning _ _ =
   MkNonEmpty (notImplementedAt [] "grizzle plan (deciding the drafts against the running bindings)") []
 
--- An installation's refusals, each at its path, never none: Check.Schema's and the names declared twice, for every
--- request kind; else, the installation refused nothing, what the request would compute for it.
-installationRefusals : Pending -> Json -> Installation -> Either Ice (NonEmpty (JsonPath, Refusal))
+-- An installation's refusals, each at its path, never none, for every request kind: the front half's
+-- (checkedInstallation) and the names declared twice; else, the installation refused nothing, what the request would
+-- compute for it.
+installationRefusals : Pending -> Json -> Installation -> Either Ice (NonEmpty Described)
 installationRefusals pending json i = do
-  checked <- schemaRefusals i.input.description
   let declared = declarations json
-  Right (case checked ++ twice emptyMap declared [] of
-           (r :: rs) => MkNonEmpty r rs
-           []        => pendingRefusals pending i declared)
+  checked <- stage (checkedInstallation i.input)
+  Right (case (checked, twice emptyMap declared []) of
+           (Stopped (MkNonEmpty r rs), dup) => MkNonEmpty r (rs ++ dup)
+           (Passed _, d :: ds)              => MkNonEmpty d ds
+           (Passed _, [])                   => pendingRefusals pending i declared)
 
 -- Whether `path` names a value of `json`.
 reaches : Json -> JsonPath -> Bool
@@ -205,16 +248,16 @@ innermost _         (S _) []        = Left (MkIce "Compile.Pipeline: nodeIndexes
 innermost Missing   (S k) (n :: ns) = innermost n k ns
 innermost (Found m) (S k) (_ :: ns) = innermost (Found m) k ns
 
-locate : SemanticDesc -> Json -> String -> NonEmpty (JsonPath, Refusal) -> Either Ice (NonEmpty Located)
+locate : SemanticDesc -> Json -> String -> NonEmpty Described -> Either Ice (NonEmpty Located)
 locate d json root (MkNonEmpty r rs) = do
-  (l, after) <- one r (nodeIndexes d (concatMap (prefixesLongest . fst) (r :: rs)))
+  (l, after) <- one r (nodeIndexes d (concatMap (prefixesLongest . (.path)) (r :: rs)))
   (ls, rest) <- many rs after
   case rest of
     [] => Right (MkNonEmpty l ls)
     _  => Left (MkIce "Compile.Pipeline: nodeIndexes answered more indices than paths")
   where
-    one : (JsonPath, Refusal) -> List (Lookup Nat) -> Either Ice (Located, List (Lookup Nat))
-    one (p, x) ns =
+    one : Described -> List (Lookup Nat) -> Either Ice (Located, List (Lookup Nat))
+    one (MkDescribed p x _) ns =
       if not (reaches json p)
         then Left (MkIce ("Compile.Pipeline: a refusal's path names nothing of its description: " ++ printJsonPath p))
         else do
@@ -222,7 +265,7 @@ locate d json root (MkNonEmpty r rs) = do
           case node of
             Found n => Right (MkLocated (AtNode root n) x, later)
             Missing => Left (MkIce ("Compile.Pipeline: no node holds the refusal at " ++ printJsonPath p))
-    many : List (JsonPath, Refusal) -> List (Lookup Nat) -> Either Ice (List Located, List (Lookup Nat))
+    many : List Described -> List (Lookup Nat) -> Either Ice (List Located, List (Lookup Nat))
     many []        ns = Right ([], ns)
     many (y :: ys) ns = do
       (l, after) <- one y ns
@@ -248,8 +291,9 @@ checkAll pending (MkNonEmpty i is) = case go of
       others <- traverse (refusedOf pending) is
       Right (neConcat (MkNonEmpty first others))
 
-||| The answer to one request: every request kind is checked alike (Check.Schema, the names declared twice), and an
-||| installation the checks refuse nothing is refused what the request would compute, which the stub does not yet.
+||| The answer to one request: every request kind is checked alike (the front half, checkedInstallation, and the names
+||| declared twice), and an installation the checks refuse nothing is refused what the request would compute, which the
+||| stub does not yet.
 export
 answer : (0 pg : Pg19Assumed) -> Request -> Answer
 answer _ (Generate is)     = checkAll Outputs is
