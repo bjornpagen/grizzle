@@ -43,6 +43,7 @@ import Grizzle.Refusal
 import Den.Flow
 import Den.Check
 import Den.Lower.Names
+import Den.Lower.Pause
 
 %default total
 
@@ -50,7 +51,8 @@ import Den.Lower.Names
 
 ||| A conflict a program expects under concurrency: answered on its success channel, read back, never a refusal.
 public export
-data Conflict = AlreadyRequested | AlreadyDecided | AlreadyClaimed | AlreadyEnded | AlreadyResulted
+data Conflict
+  = AlreadyRequested | AlreadyDecided | AlreadyClaimed | AlreadyEnded | AlreadyResulted | AlreadyPaused | AlreadyResumed
 
 ||| Where an expected conflict is raised: a relation's primary key, or a named constraint. Never "every constraint
 ||| of a relation": a constraint not listed here is a refusal.
@@ -320,19 +322,22 @@ record DenModule (f : Flow) where
 
 ||| The expected conflicts of every program: a second request of a root; a second verdict of a root (by its key, or a
 ||| turn held or ended for a root another call decided otherwise); a second claim of an attempt, a second end of an
-||| attempt (by its key, or by a result or requeue whose end another call already made), a second result of a task.
+||| attempt (by its key, or by a result or requeue whose end another call already made), a second result of a task; a
+||| second pause or resume of one turn.
 conflictTable : NonEmpty (ConflictSite, Conflict)
 conflictTable = MkNonEmpty (PrimaryKeyOf RRoot, AlreadyRequested)
   [ (PrimaryKeyOf RAdmission, AlreadyDecided), (Named CTurnOfAdmitted, AlreadyDecided), (Named CTurnEndVerdict, AlreadyDecided)
   , (PrimaryKeyOf RClaim, AlreadyClaimed),  (PrimaryKeyOf RAttemptEnd, AlreadyEnded), (Named CResultOfEnd, AlreadyEnded), (Named CRequeueOfEnd, AlreadyEnded)
-  , (PrimaryKeyOf RResult, AlreadyResulted), (PrimaryKeyOf RRequeue, AlreadyEnded) ]
+  , (PrimaryKeyOf RResult, AlreadyResulted), (PrimaryKeyOf RRequeue, AlreadyEnded)
+  , (PrimaryKeyOf RPaused, AlreadyPaused), (PrimaryKeyOf RResumed, AlreadyResumed) ]
 
 export
 lowerAttempts : (at : JsonPath) -> (c : CheckedFlow) -> Outcome (DenModule c.flow)
 lowerAttempts at c = mintNames at c.flow.stem `andThen` \ns =>
   let line = lineOf c.flow in
-  Done (MkDenModule ns line (enumerations ns c.flow) (relations ns ++ lineDecls ns line)
-    (constraints ns ++ lineConstraintsOf ns line) conflictTable)
+  Done (MkDenModule ns line (enumerations ns c.flow ++ [pauseEnumeration ns c.flow])
+    (relations ns ++ lineDecls ns line ++ pauseRelations ns c.flow)
+    (constraints ns ++ lineConstraintsOf ns line ++ pauseConstraints ns) conflictTable)
   where
     lineDecls : FlowNames -> Line -> List RelationDesc
     lineDecls _ NoLine = []

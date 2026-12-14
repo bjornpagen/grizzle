@@ -6,9 +6,11 @@
 ||| snapshot its statements run in:
 |||
 |||   ClaimAttempt(root, task, holder,  a Claim, only of a task with no Result, due (its Task's due for attempt 0, else
-|||     lease)                          the due of the Requeue that queued it) and not claimed at that attempt; `holder`
+|||     lease)                          the due of the Requeue that queued it), gated by no live pause (Den.Lower.Pause)
+|||                                     and not claimed at that attempt; `holder`
 |||                                     is a digest the caller mints per claim, the claim's to end. Reads back the
-|||                                     holder's unended claim, another's, the task's Result, or when it is next due.
+|||                                     holder's unended claim, another's, the task's Result, when it is next due, or
+|||                                     the pauses gating it.
 |||   CommitAttempt / FailAttempt       AttemptEnd(done | failed) and the task's Result, only for a claim whose lease
 |||     (root, task, attempt, holder)   holds (until >= now), held by `holder`, not ended, of a task with no Result.
 |||   RequeueAttempt(root, task,        AttemptEnd(how) and its Requeue, likewise only while the lease holds.
@@ -32,6 +34,7 @@ import Den.Check
 import Den.Lower.Names
 import Den.Lower.Schema
 import Den.Lower.Admit
+import Den.Lower.Pause
 
 %default total
 
@@ -130,12 +133,12 @@ claimProgram : FlowNames -> UpdateProgramDesc
 claimProgram ns =
   let until = ExprCompute FnPlusMillis [now, param pLease]
       first = MkRule [atom ns RTask theTask]
-                [cmp CompareLe (own aDue) now, absent ns RClaim theTask, unresulted ns]
+                [cmp CompareLe (own aDue) now, absent ns RClaim theTask, unresulted ns, ungated ns]
                 (MkNonEmpty (col aRoot (param pRoot))
                   [col aTask (param pTask), col aAttempt (literalNatural "0"), col aHolder (param pHolder), col aUntil until])
       again = MkRule [atom ns RRequeue theTask]
                 [ cmp CompareLe (own aDue) now
-                , absent ns RClaim (theTask ++ [bind aAttempt (own aNext)]), unresulted ns ]
+                , absent ns RClaim (theTask ++ [bind aAttempt (own aNext)]), unresulted ns, ungated ns ]
                 (MkNonEmpty (col aRoot (param pRoot))
                   [col aTask (param pTask), col aAttempt (own aNext), col aHolder (param pHolder), col aUntil until])
       mine = MkRule [atom ns RClaim (theTask ++ [bind aHolder (param pHolder)])]
@@ -155,7 +158,10 @@ claimProgram ns =
     [ MkReadBack (word "claimed") (RelRules (one mine))
     , MkReadBack (word "held") (RelRules (one held))
     , MkReadBack (word "resulted") (RelRules (one resulted))
-    , MkReadBack (word "due") (RelRules (MkNonEmpty firstDue [againDue])) ]
+    , MkReadBack (word "due") (RelRules (MkNonEmpty firstDue [againDue]))
+    , MkReadBack (word "gated") (RelRules (one (MkRule [MkAtom (SourceQuery (ns.query QGated)
+        [MkArgument pRoot (param pRoot), MkArgument pTask (param pTask)]) []] []
+        (MkNonEmpty (col (word "target") (own (word "target"))) [col (word "turn") (own (word "turn"))])))) ]
     []
 
 -- Ends --------------------------------------------------------------------------------------------------------------
@@ -315,8 +321,8 @@ flowPaths d = schemaPaths 0 (neToList d.schemas)
     schemaPaths i (s :: ss) = flowsOf i 0 s.flows ++ schemaPaths (S i) ss
 
 ||| The flows of an installation, checked (Den.Check) and each lowered to its module, its root programs and its attempt
-||| programs, then refused as a whole: slice 1b lowers admission and attempts alone, and a flow is never compiled
-||| without the spawns, payloads, seats and pauses that reach its tasks (a typed NotImplemented at the flow's node,
+||| programs, then refused as a whole: slice 1b lowers admission, pauses and attempts alone, and a flow is never compiled
+||| without the spawns, payloads, seats and windows that reach its tasks (a typed NotImplemented at the flow's node,
 ||| never a partial flow). A description holding no flow
 ||| passes unchanged.
 export
@@ -329,6 +335,6 @@ lowerFlows d = case flowPaths d of
     lowered [] = Done (MkExpanded d (MkOrigin []) [])
     lowered ((at, c) :: rest) = lowerAttempts at c `andThen` \_ =>
       both (Refused (one (MkRefusal (InDescription at)
-              (NotImplemented ("den flow " ++ c.flow.stem.text ++ "'s spawns, payloads, seats and pauses")))))
+              (NotImplemented ("den flow " ++ c.flow.stem.text ++ "'s spawns, payloads, seats and windows")))))
            (lowered rest)
       `andThen` \(e, _) => Done e

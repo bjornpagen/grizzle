@@ -27,12 +27,13 @@ import Grizzle.Types
 public export
 data DenRelation
   = RRoot | RTask | RClaim | RAttemptEnd | RResult | RRequeue | RAdmission | RQueue | RTurn | RTurnEnd
-  | RPassed
+  | RPassed | RPaused | RResumed | RKindTarget | RUsesOf
 
 public export
 denRelations : List DenRelation
 denRelations =
-  [RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue, RAdmission, RQueue, RTurn, RTurnEnd, RPassed]
+  [ RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue, RAdmission, RQueue, RTurn, RTurnEnd, RPassed, RPaused
+  , RResumed, RKindTarget, RUsesOf ]
 
 public export
 relationWord : DenRelation -> String
@@ -47,29 +48,35 @@ relationWord RQueue = "Queue"
 relationWord RTurn = "Turn"
 relationWord RTurnEnd = "TurnEnd"
 relationWord RPassed = "Passed"
+relationWord RPaused = "Paused"
+relationWord RResumed = "Resumed"
+relationWord RKindTarget = "KindTarget"
+relationWord RUsesOf = "UsesOf"
 
 ||| den's queries of a flow: the turns of a seat's queue before a given turn that have not ended (a turn is admitted
-||| only when there is none).
+||| only when there is none), and the live pauses that gate a task's claim (its root kind's and its uses').
 public export
-data DenQuery = QUnendedBefore
+data DenQuery = QUnendedBefore | QGated
 
 public export
 denQueries : List DenQuery
-denQueries = [QUnendedBefore]
+denQueries = [QUnendedBefore, QGated]
 
 public export
 queryWord : DenQuery -> String
 queryWord QUnendedBefore = "UnendedBefore"
+queryWord QGated = "Gated"
 
 ||| den's enumerated types of a flow: its task kinds, its root kinds, how an attempt ended, and a root's verdict.
 public export
 data DenEnumeration
   = ETaskKind | ERootKind | EHow | EVerdict
+  | EPausable
 
 public export
 denEnumerations : List DenEnumeration
 denEnumerations =
-  [ETaskKind, ERootKind, EHow, EVerdict]
+  [ETaskKind, ERootKind, EHow, EVerdict, EPausable]
 
 public export
 enumerationWord : DenEnumeration -> String
@@ -77,6 +84,7 @@ enumerationWord ETaskKind = "TaskKind"
 enumerationWord ERootKind = "RootKind"
 enumerationWord EHow = "How"
 enumerationWord EVerdict = "Verdict"
+enumerationWord EPausable = "Pausable"
 
 ||| den's named constraints of a flow: its attempts' constraints, and its roots' admission and exclusive lines' constraints
 ||| (Den.Lower.Schema states each). Each is named so a program can classify the one it raised by name
@@ -87,6 +95,7 @@ data DenConstraint
   | CRequeueOfEnd | CRequeueNext | CAdmissionOfRoot | CQueueOfRoot | CQueueRoot | CQueueDense | CTurnOfQueue
   | CTurnOfAdmitted | CTurnRoot | CAdmittedTurn | CTurnEndOfQueue | CTurnEndVerdict | CTurnEndRoot
   | CEndsTurn | CReleasedTurn | CPassedEnded | CPassedNext | CPassedInOrder | CTurnAfterPassed
+  | CResumedOfPaused | CResumedNext | CPausedAfterResumed
 
 public export
 denConstraints : List DenConstraint
@@ -94,7 +103,7 @@ denConstraints =
   [CTaskOfAdmitted, CClaimOfTask, CClaimAfterEnd, CClaimLease, CEndOfClaim, CResultOfEnd, CRequeueOfEnd,
   CRequeueNext, CAdmissionOfRoot, CQueueOfRoot, CQueueRoot, CQueueDense, CTurnOfQueue, CTurnOfAdmitted, CTurnRoot,
   CAdmittedTurn, CTurnEndOfQueue, CTurnEndVerdict, CTurnEndRoot, CEndsTurn, CReleasedTurn, CPassedEnded,
-  CPassedNext, CPassedInOrder, CTurnAfterPassed]
+  CPassedNext, CPassedInOrder, CTurnAfterPassed, CResumedOfPaused, CResumedNext, CPausedAfterResumed]
 
 public export
 constraintWord : DenConstraint -> String
@@ -123,6 +132,9 @@ constraintWord CPassedEnded = "PassedEnded"
 constraintWord CPassedNext = "PassedNext"
 constraintWord CPassedInOrder = "PassedInOrder"
 constraintWord CTurnAfterPassed = "TurnAfterPassed"
+constraintWord CResumedOfPaused = "ResumedOfPaused"
+constraintWord CResumedNext = "ResumedNext"
+constraintWord CPausedAfterResumed = "PausedAfterResumed"
 
 ||| den's programs of a flow: request a root (shared, or queued at its exclusive seat), admit or stop it; claim a task's
 ||| next attempt, end the claimed attempt with a result (done or failed) or requeued (spent, transient, later, fenced),
@@ -130,11 +142,12 @@ constraintWord CTurnAfterPassed = "TurnAfterPassed"
 public export
 data DenProgram
   = PClaim | PCommit | PFail | PRequeue | PLapse | PRequest | PQueue | PAdmit | PStop
+  | PPause | PResume
 
 public export
 denPrograms : List DenProgram
 denPrograms =
-  [PClaim, PCommit, PFail, PRequeue, PLapse, PRequest, PQueue, PAdmit, PStop]
+  [PClaim, PCommit, PFail, PRequeue, PLapse, PRequest, PQueue, PAdmit, PStop, PPause, PResume]
 
 public export
 programWord : DenProgram -> String
@@ -147,6 +160,8 @@ programWord PRequest = "RequestRoot"
 programWord PQueue = "QueueRoot"
 programWord PAdmit = "AdmitRoot"
 programWord PStop = "StopRoot"
+programWord PPause = "PauseTarget"
+programWord PResume = "ResumeTarget"
 
 ||| Every word of a list distinct, ignoring case, as PostgreSQL compares an unquoted identifier.
 ||| A word as PostgreSQL compares an unquoted identifier: ASCII letters in lower case.
@@ -178,10 +193,15 @@ inRelations RQueue = %search
 inRelations RTurn = %search
 inRelations RTurnEnd = %search
 inRelations RPassed = %search
+inRelations RPaused = %search
+inRelations RResumed = %search
+inRelations RKindTarget = %search
+inRelations RUsesOf = %search
 
 export
 inQueries : (x : DenQuery) -> Elem x Names.denQueries
 inQueries QUnendedBefore = %search
+inQueries QGated = %search
 
 export
 inEnumerations : (x : DenEnumeration) -> Elem x Names.denEnumerations
@@ -189,6 +209,7 @@ inEnumerations ETaskKind = %search
 inEnumerations ERootKind = %search
 inEnumerations EHow = %search
 inEnumerations EVerdict = %search
+inEnumerations EPausable = %search
 
 export
 inConstraints : (x : DenConstraint) -> Elem x Names.denConstraints
@@ -217,6 +238,9 @@ inConstraints CPassedEnded = %search
 inConstraints CPassedNext = %search
 inConstraints CPassedInOrder = %search
 inConstraints CTurnAfterPassed = %search
+inConstraints CResumedOfPaused = %search
+inConstraints CResumedNext = %search
+inConstraints CPausedAfterResumed = %search
 
 export
 inPrograms : (x : DenProgram) -> Elem x Names.denPrograms
@@ -229,6 +253,8 @@ inPrograms PRequest = %search
 inPrograms PQueue = %search
 inPrograms PAdmit = %search
 inPrograms PStop = %search
+inPrograms PPause = %search
+inPrograms PResume = %search
 
 -- The census: relations, queries and programs share a namespace, so their words together are distinct.
 export

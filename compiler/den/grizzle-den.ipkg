@@ -15,6 +15,7 @@ sourcedir = "src"
 modules = Den.Flow
         , Den.Check
         , Den.Lower.Names
+        , Den.Lower.Pause
         , Den.Lower.Schema
         , Den.Lower.Admit
         , Den.Lower.Programs
