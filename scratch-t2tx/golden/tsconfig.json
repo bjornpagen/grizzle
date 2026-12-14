@@ -1,0 +1,1 @@
+{ "extends": "../../tsconfig.base.json", "compilerOptions": {"isolatedDeclarations": true, "declaration": true}, "include": ["web.login.g.ts"] }

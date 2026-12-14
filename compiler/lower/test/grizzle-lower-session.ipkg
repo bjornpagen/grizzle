@@ -1,0 +1,12 @@
+package grizzle-lower-session
+
+-- Lane T2-TX: the session Grizzle.Emit.Session prints, as one login module (the host's declarations, the errors and
+-- classifiers, the session) for the run fixture's login `web` (test/unit/run/session.test.ts and test/pg/run/session.test.ts
+-- run it). `idris2 --build grizzle-lower-session.ipkg && build/exec/grizzle-lower-session` (here, in compiler/lower/test)
+-- checks the goldens under golden/session/; `… write` rewrites them.
+depends = grizzle-core, grizzle-ir, grizzle-lower
+opts = "--total"
+sourcedir = "src"
+main = SessionFixtures
+executable = grizzle-lower-session
+modules = SessionFixtures
