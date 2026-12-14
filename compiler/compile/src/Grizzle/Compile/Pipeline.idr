@@ -29,6 +29,7 @@ import Grizzle.Types
 import Grizzle.PgAxiom
 import Grizzle.Json
 import Grizzle.Refusal
+import Grizzle.Desc.Located
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema
 import Grizzle.Check.Installation
@@ -224,6 +225,7 @@ fromOrigin o (Refused rs) = Refused (neMap author rs)
   where
     author : Refusal -> Refusal
     author r = case r.at of
+      InPlace p => { at := InPlace (renumbered o p) } r
       InDescription p => { at := InDescription (originOf o p) } r
       _ => r
 fromOrigin _ other = other
@@ -475,6 +477,7 @@ locatedIn i (MkNonEmpty r rs) = do
       InDescription _ => case ls of
         (l :: more) => Right (l, more)
         []          => Left (MkIce InCompilePipeline (LengthsDiffer PairLocatedRefusals WholeInstallation))
+      InPlace p => Right (MkLocated (AtNode (installationRoot i) (placedNode p)) x, ls)
       InSnapshot p    => Right (MkLocated (AtSnapshot (installationRoot i) p) x, ls)
       InAuthorization p => Right (MkLocated (AtAuthorization p) x, ls)
       InSource p => Right (MkLocated (AtSource p) x, ls)

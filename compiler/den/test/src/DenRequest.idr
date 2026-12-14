@@ -16,6 +16,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Desc.Located
 import Grizzle.Json
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
@@ -102,6 +103,8 @@ refusalLine : Expanded -> Refusal -> String
 refusalLine e r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)
   where
     at : RefusalAt -> String
+    at (InPlace p) = let q = placedPath (renumbered e.origin p) in
+      if printJsonPath q == printJsonPath (placedPath p) then printJsonPath q else printJsonPath q ++ " (raised at " ++ printJsonPath (placedPath p) ++ ")"
     at (InDescription p) = let q = originOf e.origin p in
       if printJsonPath q == printJsonPath p then printJsonPath p else printJsonPath q ++ " (raised at " ++ printJsonPath p ++ ")"
     at (InAuthorization p) = "authorization " ++ printJsonPath p
@@ -114,6 +117,7 @@ plainLine : Refusal -> String
 plainLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)
   where
     at : RefusalAt -> String
+    at (InPlace p) = printJsonPath (placedPath p)
     at (InDescription p) = printJsonPath p
     at (InAuthorization p) = "authorization " ++ printJsonPath p
     at (InSnapshot p) = "snapshot " ++ printJsonPath p

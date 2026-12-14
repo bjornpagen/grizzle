@@ -20,6 +20,7 @@ import Grizzle.Base.Bytes
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Schema.Env
+import Grizzle.Desc.Located
 import Grizzle.PgAxiom
 import Grizzle.Json
 import Grizzle.Refusal
@@ -237,6 +238,7 @@ refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)
   where
     at : RefusalAt -> String
+    at (InPlace p) = printJsonPath (placedPath p)
     at (InDescription p) = printJsonPath p
     at (InAuthorization p) = "authorization " ++ printJsonPath p
     at (InSnapshot p) = "snapshot " ++ printJsonPath p

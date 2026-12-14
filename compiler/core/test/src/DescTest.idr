@@ -28,6 +28,7 @@ import Grizzle.Base.Bytes
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Encode
 import Grizzle.Desc.Decode
+import Grizzle.Desc.Located
 import Grizzle.Encoding.Sha256
 
 %default total
@@ -427,6 +428,124 @@ preorder text t = case decodeText text of
              (check "doc example: nodeIndex agrees" (nodeIndex d (layer ++ [AtKey "relations", AtIndex 0]) == Found 7) t)
 
 ------------------------------------------------------------------------------------------------------------------------
+-- Places: every step stands at the node the writer's numbering gives its path (census class B23)
+------------------------------------------------------------------------------------------------------------------------
+
+mutual
+  -- The places of an expression and of every term, value and name inside it.
+  exprPlaced : (e : ExprDesc) -> At e -> List Placed
+  exprPlaced (ExprAttribute n m) a = [placed a, placed (attributeAtom a), placed (attributeAttribute a)]
+  exprPlaced (ExprClaim c n) a = [placed a, placed (claimClaims a), placed (claimAttribute a)]
+  exprPlaced (ExprField n) a = [placed a, placed (fieldAttribute a)]
+  exprPlaced (ExprLiteral v) a = [placed a, placed (literalValue a)]
+  exprPlaced (ExprCompute fn as) a = placed a :: placed (computeFn a) :: exprsPlaced as (places (computeArgs a))
+  exprPlaced (ExprCompare op l r) a =
+    placed a :: placed (compareOp a) :: exprPlaced l (compareLeft a) ++ exprPlaced r (compareRight a)
+  exprPlaced (ExprAnd as) a = placed a :: exprs1Placed as (places1 (andArgs a))
+  exprPlaced (ExprOr as) a = placed a :: exprs1Placed as (places1 (orArgs a))
+  exprPlaced (ExprNot x) a = placed a :: exprPlaced x (notArg a)
+  exprPlaced (ExprCond p t f) a =
+    placed a :: exprPlaced p (condPred a) ++ exprPlaced t (condWhenTrue a) ++ exprPlaced f (condWhenFalse a)
+  exprPlaced (ExprBetween x lo hi) a =
+    placed a :: exprPlaced x (betweenArg a) ++ exprPlaced lo (betweenLow a) ++ exprPlaced hi (betweenHigh a)
+  exprPlaced (ExprIn x vs) a = placed a :: exprPlaced x (inArg a) ++ map (\(_ ** v) => placed v) (neToList (withPlaces1 vs (places1 (inValues a))))
+  exprPlaced (ExprCast t x) a = placed a :: placed (castTo a) :: exprPlaced x (castArg a)
+  exprPlaced (ExprSemijoin s bs) a = placed a :: placed (semijoinSource a) :: bindingsPlaced bs (places (semijoinBindings a))
+  exprPlaced (ExprAntijoin s bs) a = placed a :: placed (antijoinSource a) :: bindingsPlaced bs (places (antijoinBindings a))
+  exprPlaced (ExprCall f as) a = placed a :: placed (callFunction a) :: argsPlaced as (places (callArgs a))
+  exprPlaced (ExprConstantAt r n k) a = placed a :: placed (constantAtRelation a) :: exprs1Placed k (places1 (constantAtKey a))
+  exprPlaced (ExprConstantHas r k) a = placed a :: exprs1Placed k (places1 (constantHasKey a))
+  exprPlaced (ExprSumTag x) a = placed a :: exprPlaced x (sumTagArg a)
+  exprPlaced (ExprSumAttribute x t n) a = placed a :: placed (sumAttributeTag a) :: exprPlaced x (sumAttributeArg a)
+  exprPlaced (ExprSumMake s t as) a = placed a :: placed (sumMakeSum a) :: argsPlaced as (places (sumMakeAttributes a))
+  exprPlaced (ExprCases s arms) a = placed a :: exprPlaced s (casesSubject a) ++ armsPlaced arms (places1 (casesArms a))
+  exprPlaced _ a = [placed a]
+
+  exprsPlaced : (xs : List ExprDesc) -> Places xs -> List Placed
+  exprsPlaced [] PNil = []
+  exprsPlaced (x :: xs) (PCons a rest) = exprPlaced x a ++ exprsPlaced xs rest
+
+  exprs1Placed : (xs : NonEmpty ExprDesc) -> Places1 xs -> List Placed
+  exprs1Placed (MkNonEmpty x xs) (PFirst a rest) = exprPlaced x a ++ exprsPlaced xs rest
+
+  argsPlaced : (xs : List ArgumentDesc) -> Places xs -> List Placed
+  argsPlaced [] PNil = []
+  argsPlaced (MkArgument n v :: xs) (PCons a rest) =
+    placed a :: placed (argumentName a) :: exprPlaced v (argumentValue a) ++ argsPlaced xs rest
+
+  bindingsPlaced : (xs : List BindingDesc) -> Places xs -> List Placed
+  bindingsPlaced [] PNil = []
+  bindingsPlaced (MkBinding n v :: xs) (PCons a rest) =
+    placed a :: placed (bindingAttribute a) :: exprPlaced v (bindingValue a) ++ bindingsPlaced xs rest
+
+  armsPlaced : (xs : NonEmpty CaseArmDesc) -> Places1 xs -> List Placed
+  armsPlaced (MkNonEmpty (MkCaseArm t v) xs) (PFirst a rest) =
+    placed a :: placed (caseArmTag a) :: exprPlaced v (caseArmValue a) ++ armsRest xs rest
+
+  armsRest : (xs : List CaseArmDesc) -> Places xs -> List Placed
+  armsRest [] PNil = []
+  armsRest (MkCaseArm t v :: xs) (PCons a rest) = placed a :: exprPlaced v (caseArmValue a) ++ armsRest xs rest
+
+-- A side's places: its relation, its terms' and its `where` conjuncts'.
+sidePlaced : (s : SideDesc) -> At s -> List Placed
+sidePlaced s a = placed a :: placed (sideRelation a) :: map (\(_ ** t) => placed t) (neToList (withPlaces1 _ (places1 (sideTerms a))))
+  ++ exprsPlaced s.whereConjuncts (places (sideWhere a))
+
+-- A constraint rule's places: a tuple constraint's predicate walked whole, a key's or an inclusion's sides.
+rulePlaced : (r : ConstraintRuleDesc) -> At r -> List Placed
+rulePlaced (RuleTuple rel p) a = placed a :: placed (ruleTupleRelation a) :: exprPlaced p (ruleTuplePredicate a)
+rulePlaced (RuleKey s) a = placed a :: sidePlaced s (ruleKeySide a)
+rulePlaced (RuleInclusion f t) a = placed a :: sidePlaced f (ruleInclusionFrom a) ++ sidePlaced t (ruleInclusionTo a)
+rulePlaced _ a = [placed a]
+
+-- Every declaration of every layer, and inside every constraint its rule, at its place.
+descPlaced : (d : SemanticDesc) -> List Placed
+descPlaced d = concatMap layer (neToList (withPlaces1 _ (places1 (descriptionSchemas (rootAt d)))))
+  where
+    every : Encoded a => {xs : List a} -> At xs -> List Placed
+    every a = map (\(_ ** x) => placed x) (withPlaces xs (places a))
+    layer : (s : SchemaDesc ** At s) -> List Placed
+    layer (s ** a) =
+      placed a :: placed (schemaNameAt a)
+        :: every (schemaRefinements a) ++ every (schemaEnumerations a) ++ every (schemaSums a) ++ every (schemaRelations a)
+        ++ every (schemaLockGroups a) ++ every (schemaFunctions a) ++ every (schemaClaims a) ++ every (schemaPolicies a)
+        ++ every (schemaQueries a) ++ every (schemaSnapshots a) ++ every (schemaUpdatePrograms a) ++ every (schemaPrincipals a)
+        ++ every (schemaLoginRoles a) ++ every (schemaPsqlLogins a) ++ every (schemaPublications a)
+        ++ every (schemaEndpoints a) ++ every (schemaFlows a) ++ every (schemaWatches a)
+        ++ concatMap (\(c ** ca) => placed ca :: rulePlaced c.rule (constraintRuleAt ca))
+                     (withPlaces s.constraints (places (schemaConstraints a)))
+
+-- Every place of the description names the node its path names (Encode.nodeIndex): the steps and their numbering
+-- are the writer's.
+placesAgree : String -> SemanticDesc -> Tally -> Tally
+placesAgree file d t =
+  let ps = descPlaced d
+      wrong = filter (\(p, n) => n /= Found (placedNode p)) (zip ps (sourceNodes (encodeDescJson d) (map placedPath ps)))
+  in check (file ++ ": every place stands at its path's node (" ++ show (length wrong) ++ " of " ++ show (length ps) ++ " do not"
+                  ++ concatMap (\(p, n) => "; " ++ printJsonPath (placedPath p) ++ " at " ++ show (placedNode p) ++ " not " ++ lookupElim "none" show n) (take 3 wrong) ++ ")")
+           (isNil wrong) t
+
+-- An `or` in a tuple constraint's one predicate: its first argument's `right` is a node of the description (B23).
+orInTuple : SemanticDesc -> Tally -> Tally
+orInTuple d t =
+  let tuples = concatMap (\(s ** a) => concatMap tupleOrs (withPlaces s.constraints (places (schemaConstraints a))))
+                         (neToList (withPlaces1 _ (places1 (descriptionSchemas (rootAt d)))))
+  in check "a tuple constraint's or[...] has its arguments' places at nodes"
+           (all (\(p, n) => n == Found (placedNode p)) (zip tuples (sourceNodes (encodeDescJson d) (map placedPath tuples)))) t
+  where
+    tupleRule : (r : ConstraintRuleDesc) -> At r -> List Placed
+    tupleRule (RuleTuple rel p) a = exprPlaced p (ruleTuplePredicate a)
+    tupleRule _ _ = []
+    tupleOrs : (c : ConstraintDesc ** At c) -> List Placed
+    tupleOrs (c ** ca) = tupleRule c.rule (constraintRuleAt ca)
+
+-- Places over a corpus text.
+placesOf : String -> String -> Tally -> Tally
+placesOf file text t = case decodeText text of
+  Decoded i => orInTuple i.description (placesAgree file i.description t)
+  NotDecoded _ => check (file ++ ": reads for its places") False t
+
+------------------------------------------------------------------------------------------------------------------------
 -- Every arm: a compile input holding every constructor of Desc.Ast at least once
 ------------------------------------------------------------------------------------------------------------------------
 
@@ -806,10 +925,11 @@ main = do
         _ => "desc-corpus"
   corpus <- readCorpus dir
   let t0 = constants (sourceLocations (MkTally 0 []))
-      t1 = foldl (\t, (n, text, digest) => refusals n text (roundTrip n text digest t)) t0 corpus
+      t1 = foldl (\t, (n, text, digest) => placesOf n text (refusals n text (roundTrip n text digest t))) t0 corpus
+      t1s = case sink of { Found s => placesOf "every arm, read back" (encodeInput s) t1; Missing => check "the sink stacks" False t1 }
       t2 = sinkRoundTrip (case filter (\(n, _, _) => isPrefixOf "doc-example" n) corpus of
-        ((_, text, _) :: _) => preorder text t1
-        [] => check "the corpus holds the wire's example" False t1)
+        ((_, text, _) :: _) => preorder text t1s
+        [] => check "the corpus holds the wire's example" False t1s)
   case args of
     (_ :: _ :: out :: _) => ignore (writeFile out (lookupElim "" encodeInput sink))
     _ => pure ()

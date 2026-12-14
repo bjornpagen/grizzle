@@ -28,6 +28,7 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Located
 import Den.Flow
 import Den.Check
 import Den.Lower.Names
@@ -597,7 +598,7 @@ attemptPrograms m =
 ||| the flow it stands for. Built only by `expandFlows`.
 export
 data Origin : Type where
-  MkOrigin : List (JsonPath, JsonPath) -> Origin
+  MkOrigin : List (JsonPath, JsonPath) -> List Insertion -> Origin
 
 public export
 record Expanded where
@@ -612,13 +613,19 @@ record Expanded where
 ||| Every node den inserted, by its path, with the author's node it stands for (what a harness holds as a golden).
 export
 originEntries : Origin -> List (JsonPath, JsonPath)
-originEntries (MkOrigin inserted) = inserted
+originEntries (MkOrigin inserted _) = inserted
 
 export
 originOf : Origin -> JsonPath -> JsonPath
-originOf (MkOrigin inserted) p = case findFirst (\(x, _) => isPrefixOf x p) inserted of
+originOf (MkOrigin inserted _) p = case findFirst (\(x, _) => isPrefixOf x p) inserted of
   Found (_, q) => q
   Missing => p
+
+||| A place of the expanded description where its author wrote it: a node den inserted, or a node inside one, at the
+||| flow it stands for; every other node is the author's own, numbered as the author's description numbers it.
+export
+renumbered : Origin -> Placed -> Placed
+renumbered (MkOrigin _ ins) p = renumber ins p
 
 -- Expansion -----------------------------------------------------------------------------------------------------------
 
@@ -748,6 +755,38 @@ expandLayer i s (f :: fs) =
         else Refused (one (MkRefusal (InDescription d.at)
                (NotImplemented (DenWriterOutsideLayer d.writer))))
 
+-- Each declaration den appended to a set of a layer, at its place in the expanded description, beside its flow's place
+-- in the author's: the author's count of the set is passed over, then each flow's declarations in flow order, as
+-- expandLayer appends them.
+appendedIn : Encoded a => Nat -> List (x : a ** At x) -> List ((f : FlowDesc ** At f), Nat) -> List Insertion
+appendedIn k es fs = go (drop k es) fs
+  where
+    go : List (x : a ** At x) -> List ((f : FlowDesc ** At f), Nat) -> List Insertion
+    go _ [] = []
+    go xs (((_ ** fa), n) :: rest) = map (\(x ** xa) => insertion {x} xa fa) (take n xs) ++ go (drop n xs) rest
+
+-- Every declaration den inserted into the expanded description `e` of the author's `d`, each layer's flows' in the
+-- order expandLayer appended them (one FlowDecls per flow of the layer, in flow order; the root lock group once, the
+-- layer's first flow's).
+insertionsOf : (d : SemanticDesc) -> (e : SemanticDesc) -> List (List FlowDecls) -> List Insertion
+insertionsOf d e perLayer =
+  concat (zipWith3 layerOf (neToList (withPlaces1 _ (places1 (descriptionSchemas (rootAt d)))))
+                           (neToList (withPlaces1 _ (places1 (descriptionSchemas (rootAt e))))) perLayer)
+  where
+    layerOf : (s : SchemaDesc ** At s) -> (x : SchemaDesc ** At x) -> List FlowDecls -> List Insertion
+    layerOf (s ** sa) (x ** xa) fds =
+      let flows = withPlaces _ (places (schemaFlows sa))
+          counts : (FlowDecls -> Nat) -> List ((f : FlowDesc ** At f), Nat)
+          counts n = zip flows (map n fds)
+          lockCounts = zip flows (case fds of { [] => []; (_ :: rest) => the Nat 1 :: map (const 0) rest }) in
+      appendedIn (length s.enumerations) (withPlaces _ (places (schemaEnumerations xa))) (counts (\f => length f.enumerations))
+        ++ appendedIn (length s.relations) (withPlaces _ (places (schemaRelations xa))) (counts (\f => length f.relations))
+        ++ appendedIn (length s.constraints) (withPlaces _ (places (schemaConstraints xa))) (counts (\f => length f.constraints))
+        ++ appendedIn (length s.updatePrograms) (withPlaces _ (places (schemaUpdatePrograms xa))) (counts (\f => length f.programs))
+        ++ appendedIn (length s.queries) (withPlaces _ (places (schemaQueries xa))) (counts (\f => length f.queries))
+        ++ appendedIn (length s.policies) (withPlaces _ (places (schemaPolicies xa))) (counts (\f => length f.policies))
+        ++ appendedIn (length s.lockGroups) (withPlaces _ (places (schemaLockGroups xa))) lockCounts
+
 ||| Every flow of the description, checked (Den.Check) and lowered to its declarations, appended to its layer: each
 ||| layer's flows are checked with every other layer's (their stems prefix-free across the installation), then each
 ||| is lowered against its own layer's programs and queries (those its commits run through and its tasks read).
@@ -755,27 +794,28 @@ expandLayer i s (f :: fs) =
 export
 expandFlows : SemanticDesc -> Outcome Expanded
 expandFlows d = case flowPaths d of
-  [] => Done (MkExpanded d (MkOrigin []) [])
+  [] => Done (MkExpanded d (MkOrigin [] []) [])
   (p :: ps) => checkFlows (p :: ps) `andThen` \cs =>
     let MkNonEmpty l ls = indexedLayers d in
-    layer l cs.flows `andThen` \(((s0, o0), m0), remaining) =>
-    layers ls remaining `andThen` \(rest, origin, ms) =>
+    layer l cs.flows `andThen` \(((s0, o0), f0), remaining) =>
+    layers ls remaining `andThen` \(rest, origin, fs) =>
     -- each layer keeps its name and bases, so the expanded layers stack as the description's did
     case stackLayers (MkNonEmpty s0 rest) of
-      Right expanded => Done (MkExpanded expanded (MkOrigin (o0 ++ origin)) (m0 ++ ms))
+      Right expanded =>
+        Done (MkExpanded expanded (MkOrigin (o0 ++ origin) (insertionsOf d expanded (f0 :: fs))) (concatMap (map (.manifest)) (f0 :: fs)))
       Left _ => Internal (MkIce InDenLower (Missed (LookupMember MLayer WholeInstallation)))
   where
     -- Each layer expanded by its own flows, which `checked` holds in layer order, with its flows' manifests.
     layer : (Nat, SchemaDesc) -> List CheckedFlow
-         -> Outcome (((SchemaDesc, List (JsonPath, JsonPath)), List FlowManifest), List CheckedFlow)
+         -> Outcome (((SchemaDesc, List (JsonPath, JsonPath)), List FlowDecls), List CheckedFlow)
     layer (i, s) checked =
       let own = layerFlows i s in
       gatherAll (\((at, _), c) => flowDecls s.updatePrograms s.queries at c) (zip own (take (length own) checked))
-      `andThen` \fds => expandLayer i s fds `andThen` \x => Done ((x, map (.manifest) fds), drop (length own) checked)
+      `andThen` \fds => expandLayer i s fds `andThen` \x => Done ((x, fds), drop (length own) checked)
 
     layers : List (Nat, SchemaDesc) -> List CheckedFlow
-          -> Outcome (List SchemaDesc, List (JsonPath, JsonPath), List FlowManifest)
+          -> Outcome (List SchemaDesc, List (JsonPath, JsonPath), List (List FlowDecls))
     layers [] _ = Done ([], [], [])
-    layers (l :: rest) checked = layer l checked `andThen` \(((s', o), m), remaining) =>
-      layers rest remaining `andThen` \(rest', o', m') => Done (s' :: rest', o ++ o', m ++ m')
+    layers (l :: rest) checked = layer l checked `andThen` \(((s', o), f), remaining) =>
+      layers rest remaining `andThen` \(rest', o', f') => Done (s' :: rest', o ++ o', f :: f')
 

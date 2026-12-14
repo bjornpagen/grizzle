@@ -7,6 +7,9 @@ import Grizzle.Types
 import Grizzle.PgAxiom
 import Grizzle.Base.Ascii
 import Grizzle.Encoding.Text
+import Grizzle.Base.Prelude
+import Grizzle.Desc.Ast
+import Grizzle.Desc.Located
 
 %default total
 
@@ -86,3 +89,24 @@ base32Spare = NonZeroSpareBits
 failing "Mismatch between: Base32 and Hex"
   hexSpare : TextRead Hex
   hexSpare = NonZeroSpareBits
+
+-- Control: a tuple constraint's one predicate, at its own place; an `or`'s first argument, at its place.
+tuplePredicatePlace : {r : Name} -> {p : ExprDesc} -> At (RuleTuple r p) -> At p
+tuplePredicatePlace = ruleTuplePredicate
+
+orArgumentPlaces : {as : NonEmpty ExprDesc} -> At (ExprOr as) -> Places1 as
+orArgumentPlaces a = places1 (orArgs a)
+
+-- bug B23 (control tuplePredicatePlace): a tuple constraint's one predicate typed as a list of conjuncts, so its terms
+-- stood at predicate[0], a path naming no node of the description, and an author's refusal there was answered as an
+-- internal error (N-TEMPORAL2's DocumentChange or[...]): a place is entered only by its spec's members, and a single
+-- term has no elements.
+failing "Mismatch between: ExprDesc and List"
+  tuplePredicateIndexed : {r : Name} -> {p : ExprDesc} -> At (RuleTuple r p) -> Places [p]
+  tuplePredicateIndexed a = places (ruleTuplePredicate a)
+
+-- bug B23 (control orArgumentPlaces): a path step written for one constructor applied at another's node (a hand-built
+-- `left` under an `or`): each step is typed by the constructor whose member it enters.
+failing "Mismatch between: ExprOr as and ExprCompare ?op ?l ?r"
+  compareUnderOr : {as : NonEmpty ExprDesc} -> At (ExprOr as) -> At as.neHead
+  compareUnderOr a = compareLeft a

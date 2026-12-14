@@ -9,6 +9,7 @@ import Grizzle.Base.Bytes
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Schema.Env
+import Grizzle.Desc.Located
 import Grizzle.Json
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
@@ -97,6 +98,7 @@ refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)
   where
     at : RefusalAt -> String
+    at (InPlace p) = printJsonPath (placedPath p)
     at (InDescription p) = printJsonPath p
     at _ = "?"
 

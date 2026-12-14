@@ -16,6 +16,7 @@ import Grizzle.Types
 import Grizzle.PgAxiom
 import Grizzle.TypeSpelling
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Located
 import Grizzle.Encoding.Sha256
 import public Grizzle.Ice
 
@@ -1303,6 +1304,8 @@ data RefusalKind : Type where
 ||| declaration of an Idris program.
 public export
 data RefusalAt : Type where
+  ||| A node of the schema description, at its place (Grizzle.Desc.Located): its node and path by construction.
+  InPlace : Placed -> RefusalAt
   InDescription : JsonPath -> RefusalAt
   InAuthorization : JsonPath -> RefusalAt
   InSnapshot : JsonPath -> RefusalAt
@@ -1318,6 +1321,12 @@ record Refusal where
   constructor MkRefusal
   at : RefusalAt
   kind : RefusalKind
+
+||| A refusal of a node of the description, at its place: the one way a pass refuses what the description states, so
+||| its node is one the description holds (census class B23).
+export
+refusePlaced : At x -> RefusalKind -> Refusal
+refusePlaced a k = MkRefusal (InPlace (placed a)) k
 
 ||| A refusal code's number: four decimal digits.
 public export
