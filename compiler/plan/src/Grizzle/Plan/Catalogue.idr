@@ -74,7 +74,8 @@ public export
 record Spelling where
   constructor MkSpelling
   catalogue : CatalogRender
-  statement : DeclPath -> StatementSpelling
+  ||| A statement's half, by the claims side its program reads: a read's ReaderClaims, a write function's WriterClaims.
+  statement : ClaimSide -> StatementSpelling
   indexName : Index -> Outcome QualIdent
   ||| A declared constraint's name as the DDL spells it (Ddl.ConstraintName.constraintIdent), the name a refusal of
   ||| its violation carries.
@@ -384,7 +385,7 @@ planReady : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> (rd : Rea
 planReady names sp rd seeks =
   let path = rd.ref.path
       params = stmtParamsOf rd.ir.readParams
-      statement = { stmtParam := \n, _ => scalarAt params n } (sp.statement path)
+      statement = { stmtParam := \n, _ => scalarAt params n } (sp.statement ReaderClaims)
       inputs = MkPlanInputs path rd.demands seeks (topSizes rd.sizes)
                  (MkSqlRender sp.catalogue statement) (nameAt names) (rowsAt params) 0 in
   andThen (planned rd.at (planRel inputs rd.term)) $ \pr =>
@@ -1062,7 +1063,7 @@ keyIndexIn q (y :: ys) = if y.indexRel == q && isKey y.indexKind then Found (y *
 planProbeStmt : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR -> List StmtParam
              -> SelectShape -> (p : ProbeTerm) -> Seeks ixp p.demands -> Outcome (Stmt ixp)
 planProbeStmt names sp sz w params shape p seeks =
-  let statement = { stmtParam := \n, _ => scalarAt params n } (sp.statement w.path)
+  let statement = { stmtParam := \n, _ => scalarAt params n } (sp.statement WriterClaims)
       inputs = MkPlanInputs w.path p.demands seeks (topSizes sz)
                  (MkSqlRender sp.catalogue statement) (nameAt names) (rowsAt params) 0 in
   andThen (planned w.at (planRel inputs p.term)) $ \pr =>
@@ -1143,7 +1144,7 @@ planInsert : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv 
           -> Outcome (PlannedStmt ixp, Seeks ixp ws)
 planInsert names sp sz w params ir ss =
   let (seeks, afterQuery) = splitSeeks {xs = ir.demands} ss
-      statement = { stmtParam := \n, _ => scalarAt params n } (sp.statement w.path)
+      statement = { stmtParam := \n, _ => scalarAt params n } (sp.statement WriterClaims)
       inputs = MkPlanInputs w.path ir.demands seeks (topSizes sz)
                  (MkSqlRender sp.catalogue statement) (nameAt names) (rowsAt params) 0 in
   andThen (planned w.at (planRel inputs ir.term)) $ \pr =>
@@ -1223,7 +1224,7 @@ planKeyed : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -
          -> Outcome (PlannedStmt ixp, Seeks ixp ws)
 planKeyed names sp sz w params kr ss =
   let (seeks, rest) = splitSeeks {xs = kr.demands} ss
-      statement = { stmtParam := \n, _ => scalarAt params n } (sp.statement w.path)
+      statement = { stmtParam := \n, _ => scalarAt params n } (sp.statement WriterClaims)
       inputs = MkPlanInputs w.path kr.demands seeks (topSizes sz)
                  (MkSqlRender sp.catalogue statement) (nameAt names) (rowsAt params) 0 in
   andThen (planned w.at (planRel inputs kr.term)) $ \pr =>

@@ -344,13 +344,9 @@ headingWires env at declared h = traverseO one h.attributes
 ||| binds it to (Plan.Catalogue's params, which override this half's parameter spelling), each claim its side's accessor
 ||| in the internals schema (`cr__<claims>__<field>()` over grizzle_r.claims for a read, `cw__…()` over grizzle_w.claims
 ||| for a write), never a parameter its caller could send; a correlation row cannot occur in a flat read the checker
-||| admitted, and is spelled so PostgreSQL refuses it (Lower never names another object instead).
--- Which claims a program's statements read: an update program's, the write side (its function copies the prologue's
--- claims into grizzle_w.claims); every other's, the read side the prologue sets.
-sideOf : DeclKind -> ClaimSide
-sideOf DeclUpdateProgram = WriterClaims
-sideOf _ = ReaderClaims
-
+||| admitted, and is spelled so PostgreSQL refuses it (Lower never names another object instead). The planner names the
+||| side: a read's statements read the read side the prologue sets, a write function's the write side (the function
+||| copies the prologue's claims into grizzle_w.claims).
 statementSpelling : RootName -> ClaimSide -> StatementSpelling
 statementSpelling root side =
   MkStatementSpelling
@@ -368,7 +364,7 @@ spellingOf cs cb =
   let root = schemaRoot cs in
   case sumFree cs of
     SumFree free =>
-      mapOutcome (\render => MkSpelling render (\p => statementSpelling root (sideOf p.declKind)) (indexName cs) (constraintRefIdent cs) computedCheckIdent)
+      mapOutcome (\render => MkSpelling render (statementSpelling root) (indexName cs) (constraintRefIdent cs) computedCheckIdent)
         (baseRender cs (sqlNamesOf root cb) (NoSums free))
     HoldsSums => notYet [] "an installation declaring a sum type"
 

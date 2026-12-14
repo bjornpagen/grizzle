@@ -77,7 +77,7 @@ user s = case userName s of
 spellingOf : CheckedSchema -> CatalogRender -> Spelling
 spellingOf cs cat = MkSpelling cat stmt (indexName cs) (constraintRefIdent cs) Grizzle.Ddl.ConstraintName.computedCheckIdent
   where
-    stmt : DeclPath -> StatementSpelling
+    stmt : ClaimSide -> StatementSpelling
     stmt _ = MkStatementSpelling (\_, _ => Done (EVar (spell (Variable 0)))) (\_, _ => Done (EVar (spell (Variable 1))))
                (\_ => Done (EVar (spell (Variable 3)))) (Done (EVar (spell (Variable 2))))
 
