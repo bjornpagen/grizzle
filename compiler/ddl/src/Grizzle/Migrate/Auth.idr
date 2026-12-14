@@ -13,55 +13,39 @@ module Grizzle.Migrate.Auth
 import Decidable.Equality
 import Data.String
 import Data.List1
+import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Json
 import Grizzle.Refusal
+import Grizzle.Refusal.Format
 import Grizzle.Base.Collections
 import Grizzle.Name
 
 %default total
-
-||| A relation or one of its columns, by the schema's own names: what a drop names. Made only by
-||| `parseQualifiedName`, so no part is empty and `qualifiedText` parses back to it.
-export
-record QualifiedName where
-  constructor MkQualifiedName
-  relation : QualName
-  part     : AttributePart
-
-export
-qualifiedRelation : QualifiedName -> QualName
-qualifiedRelation q = q.relation
-
-export
-qualifiedPart : QualifiedName -> AttributePart
-qualifiedPart q = q.part
 
 ||| A relation's names' text, "<schema>.<table>".
 export
 relationText : QualName -> String
 relationText r = r.schema.schemaText ++ "." ++ r.name
 
-||| The names' text, "<schema>.<table>[.<column>]", as the author wrote it.
+||| A target's names' text, "<schema>.<table>[.<column>]", as the author wrote it: the key the authorization's
+||| checks compare names by.
 export
-qualifiedText : QualifiedName -> String
-qualifiedText q =
-  relationText q.relation
-    ++ (case q.part of
-          WholeRelation => ""
-          Attribute c   => "." ++ c)
+targetText : AnyTarget -> String
+targetText (MkTarget (RelTarget r)) = relationText r
+targetText (MkTarget (AttrTarget r a)) = relationText r ++ "." ++ a
 
 ||| Parse "<schema>.<table>" or "<schema>.<table>.<column>"; any other count of parts, or an empty part, is not a
 ||| name.
 export
-parseQualifiedName : String -> Lookup QualifiedName
-parseQualifiedName s =
+parseTarget : String -> Lookup AnyTarget
+parseTarget s =
   case forget (split (== '.') s) of
     [sc, t]    => if sc /= "" && t /= ""
-                     then Found (MkQualifiedName (MkQualName (MkSchemaName sc) t) WholeRelation) else Missing
+                     then Found (MkTarget (RelTarget (MkQualName (MkSchemaName sc) t))) else Missing
     [sc, t, c] => if sc /= "" && t /= "" && c /= ""
-                     then Found (MkQualifiedName (MkQualName (MkSchemaName sc) t) (Attribute c)) else Missing
+                     then Found (MkTarget (AttrTarget (MkQualName (MkSchemaName sc) t) c)) else Missing
     _          => Missing
 
 ||| What a rename binds: a relation to its new name (another schema allowed), or a column of one relation to its new
@@ -71,11 +55,16 @@ data RenameTarget : Type where
   RenameRelationTo : (from : QualName) -> (to : QualName) -> RenameTarget
   RenameColumnTo   : (relation : QualName) -> (from : String) -> (to : String) -> RenameTarget
 
+||| The binding's two names.
+export
+renameTargets : RenameTarget -> (AnyTarget, AnyTarget)
+renameTargets (RenameRelationTo f t) = (MkTarget (RelTarget f), MkTarget (RelTarget t))
+renameTargets (RenameColumnTo r f t) = (MkTarget (AttrTarget r f), MkTarget (AttrTarget r t))
+
 ||| The binding's two names' texts, as the author wrote them.
 export
 renameTexts : RenameTarget -> (String, String)
-renameTexts (RenameRelationTo f t) = (relationText f, relationText t)
-renameTexts (RenameColumnTo r f t) = (relationText r ++ "." ++ f, relationText r ++ "." ++ t)
+renameTexts r = let (f, t) = renameTargets r in (targetText f, targetText t)
 
 public export
 record RenameEntry where
@@ -88,7 +77,7 @@ public export
 record DropEntry where
   constructor MkDropEntry
   dropAt : JsonPath
-  name   : QualifiedName
+  name   : AnyTarget
 
 ||| The value an added NOT NULL column takes in the rows a table already holds, in the column type's input form.
 public export
@@ -105,10 +94,10 @@ record FillEntry where
   column   : String
   value    : FillValue
 
-||| The fill's column's text, "<schema>.<table>.<column>".
+||| The fill's column.
 export
-fillColumnText : FillEntry -> String
-fillColumnText f = relationText f.relation ++ "." ++ f.column
+fillTarget : FillEntry -> MigrationTarget ClassAttribute
+fillTarget f = AttrTarget f.relation f.column
 
 ||| A migration's authorization. Every member present (empty when the author states none).
 public export
@@ -128,26 +117,36 @@ noAuthorization = MkMigrationAuth [] [] []
 refuse : JsonPath -> RefusalKind -> Outcome a
 refuse p k = Refused (MkNonEmpty (MkRefusal (InAuthorization p) k) [])
 
+malformed : JsonPath -> AuthMalformed -> Outcome a
+malformed p m = refuse p (AuthorizationMalformed m)
+
 lookupMember : String -> List (String, Json) -> Lookup Json
 lookupMember _ [] = Missing
 lookupMember k ((n, v) :: ms) = if n == k then Found v else lookupMember k ms
 
-||| An object holding exactly the members `names`, in any order.
-exactly : JsonPath -> List String -> Json -> Outcome (List (String, Json))
-exactly p names (JObject ms) =
-  if length ms == length names && all (\n => isFound (lookupMember n ms)) names
-     then Done ms
-     else refuse p (AuthorizationMalformed ("an object with exactly the members " ++ joinBy ", " names))
-exactly p names _ = refuse p (AuthorizationMalformed ("an object with exactly the members " ++ joinBy ", " names))
+||| Each key's value among the members, in the keys' order.
+valuesOf : List (String, Json) -> Vect n String -> Lookup (Vect n Json)
+valuesOf _ [] = Found []
+valuesOf ms (k :: ks) = case lookupMember k ms of
+  Found v => case valuesOf ms ks of
+    Found vs => Found (v :: vs)
+    Missing => Missing
+  Missing => Missing
 
-stringAt : JsonPath -> String -> List (String, Json) -> Outcome String
-stringAt p k ms =
-  case lookupMember k ms of
-    Found (JString s) => Done s
-    _ => refuse (p ++ [AtKey k]) (AuthorizationMalformed (k ++ " is a string"))
+||| An object holding exactly its shape's members, in any order: their values, in the shape's order.
+exactly : JsonPath -> (s : AuthShape) -> Json -> Outcome (Vect (length (shapeKeys s)) Json)
+exactly p s (JObject ms) =
+  if length ms == length (shapeKeys s)
+     then case valuesOf ms (fromList (shapeKeys s)) of
+            Found vs => Done vs
+            Missing => malformed p (NotShape s)
+     else malformed p (NotShape s)
+exactly p s _ = malformed p (NotShape s)
 
-||| Whether a name part is spelled as a schema's own unquoted identifier: letters, digits and '_', not starting with
-||| a digit (Name refuses the rest of what it does not spell).
+stringAt : JsonPath -> AuthField -> Json -> Outcome String
+stringAt _ _ (JString s) = Done s
+stringAt p f _ = malformed (p ++ [AtKey (fieldWord f)]) (FieldNotString f)
+
 ||| Whether a name part is an author's name as Name spells one (letters, digits and '_', within PostgreSQL's
 ||| identifier length, no reserved prefix).
 identifierLike : String -> Bool
@@ -155,50 +154,58 @@ identifierLike s = case userName s of
   IsUserName _    => True
   NotUserName _ _ => False
 
-partsLike : QualifiedName -> Bool
-partsLike q =
-  identifierLike q.relation.schema.schemaText && identifierLike q.relation.name
-    && (case q.part of
-          WholeRelation => True
-          Attribute c => identifierLike c)
+relationLike : QualName -> Bool
+relationLike r = identifierLike r.schema.schemaText && identifierLike r.name
 
-nameAt : JsonPath -> String -> Outcome QualifiedName
+partsLike : AnyTarget -> Bool
+partsLike (MkTarget (RelTarget r)) = relationLike r
+partsLike (MkTarget (AttrTarget r c)) = relationLike r && identifierLike c
+
+nameAt : JsonPath -> String -> Outcome AnyTarget
 nameAt p s =
-  case parseQualifiedName s of
-    Found q => if partsLike q then Done q
-               else refuse p (AuthorizationMalformed ("\"" ++ s ++ "\" is not <schema>.<table>[.<column>] of identifiers"))
-    Missing => refuse p (AuthorizationMalformed ("\"" ++ s ++ "\" is not <schema>.<table>[.<column>]"))
+  case parseTarget s of
+    Found q => if partsLike q then Done q else malformed p (NotIdentifiers s)
+    Missing => malformed p (NotQualified s)
 
-arrayAt : JsonPath -> Json -> Outcome (List (JsonPath, Json))
-arrayAt p (JArray xs) = Done (indexed 0 xs)
+arrayAt : JsonPath -> AuthMember -> Json -> Outcome (List (JsonPath, Json))
+arrayAt p _ (JArray xs) = Done (indexed 0 xs)
   where
     indexed : Nat -> List Json -> List (JsonPath, Json)
     indexed _ [] = []
     indexed i (x :: rest) = (p ++ [AtIndex i], x) :: indexed (S i) rest
-arrayAt p _ = refuse p (AuthorizationMalformed "an array")
+arrayAt p m _ = malformed p (MemberNotArray m)
 
+relationIsNotAttribute : Not (ClassRelation = ClassAttribute)
+relationIsNotAttribute Refl impossible
+
+attributeIsNotRelation : Not (ClassAttribute = ClassRelation)
+attributeIsNotRelation Refl impossible
+
+||| A rename's two names bound, or refused: to itself, across classes, or an attribute into another relation.
+renameOf : JsonPath -> AnyTarget -> AnyTarget -> Outcome RenameEntry
+renameOf p f@(MkTarget (RelTarget a)) (MkTarget (RelTarget b)) =
+  if a == b then refuse p (RenameToItself f) else Done (MkRenameEntry p (RenameRelationTo a b))
+renameOf p f@(MkTarget (AttrTarget r a)) (MkTarget (AttrTarget s b)) = case decEq r s of
+  Yes Refl => if a == b then refuse p (RenameToItself f) else Done (MkRenameEntry p (RenameColumnTo r a b))
+  No differ => refuse p (RenameAcrossRelations r a s b differ)
+renameOf p (MkTarget f@(RelTarget _)) (MkTarget t@(AttrTarget _ _)) = refuse p (RenameAcrossClasses f t relationIsNotAttribute)
+renameOf p (MkTarget f@(AttrTarget _ _)) (MkTarget t@(RelTarget _)) = refuse p (RenameAcrossClasses f t attributeIsNotRelation)
 
 renameEntry : (JsonPath, Json) -> Outcome RenameEntry
 renameEntry (p, j) =
-  exactly p ["from", "to"] j `andThen` \ms =>
-  both (stringAt p "from" ms `andThen` nameAt (p ++ [AtKey "from"]))
-       (stringAt p "to" ms `andThen` nameAt (p ++ [AtKey "to"])) `andThen` \(f, t) =>
-  if qualifiedText f == qualifiedText t then refuse p (RenameToItself (qualifiedText f)) else
-  case (f.part, t.part) of
-    (WholeRelation, WholeRelation) => Done (MkRenameEntry p (RenameRelationTo f.relation t.relation))
-    (Attribute a, Attribute b) =>
-      if (f.relation == t.relation)
-         then Done (MkRenameEntry p (RenameColumnTo f.relation a b))
-         else refuse p (RenameAcrossClasses (qualifiedText f) (qualifiedText t))
-    _ => refuse p (RenameAcrossClasses (qualifiedText f) (qualifiedText t))
+  exactly p ShapeRename j `andThen` \vs => case vs of
+    [from, to] =>
+      both (stringAt p FieldFrom from `andThen` nameAt (p ++ [AtKey (fieldWord FieldFrom)]))
+           (stringAt p FieldTo to `andThen` nameAt (p ++ [AtKey (fieldWord FieldTo)])) `andThen` \(f, t) =>
+      renameOf p f t
 
 dropEntry : (JsonPath, Json) -> Outcome DropEntry
 dropEntry (p, JString s) = mapOutcome (MkDropEntry p) (nameAt p s)
-dropEntry (p, _) = refuse p (AuthorizationMalformed "a drop is a string")
+dropEntry (p, _) = malformed p DropNotString
 
-fillValue : JsonPath -> String -> Json -> Outcome FillValue
+fillValue : JsonPath -> MigrationTarget ClassAttribute -> Json -> Outcome FillValue
 fillValue p c (JString s) =
-  if any (== '\0') (unpack s) then refuse p (AuthorizationMalformed ("the fill of " ++ c ++ " holds NUL, which no text column stores"))
+  if any (== '\0') (unpack s) then malformed p (FillHoldsNul c)
   else Done (FillText s)
 fillValue _ _ (JInt i)    = Done (FillInteger i)
 fillValue _ _ (JBool b)   = Done (FillBoolean b)
@@ -206,23 +213,30 @@ fillValue p c _           = refuse p (FillNotScalar c)
 
 fillEntry : (JsonPath, Json) -> Outcome FillEntry
 fillEntry (p, j) =
-  exactly p ["column", "value"] j `andThen` \ms =>
-  (stringAt p "column" ms `andThen` nameAt (p ++ [AtKey "column"])) `andThen` \q =>
-  case (q.part, lookupMember "value" ms) of
-    (Attribute c, Found v) => mapOutcome (MkFillEntry p q.relation c) (fillValue (p ++ [AtKey "value"]) (qualifiedText q) v)
-    (Attribute _, Missing) => refuse p (AuthorizationMalformed "value")
-    (WholeRelation, _) => refuse (p ++ [AtKey "column"]) (AuthorizationMalformed "a fill names a column")
+  exactly p ShapeFill j `andThen` \vs => case vs of
+    [column, v] =>
+      let at = p ++ [AtKey (fieldWord FieldColumn)] in
+      (stringAt p FieldColumn column `andThen` nameAt at) `andThen` \q => case q of
+        MkTarget (AttrTarget r c) => mapOutcome (MkFillEntry p r c) (fillValue (p ++ [AtKey "value"]) (AttrTarget r c) v)
+        MkTarget (RelTarget r) => malformed at (FillOfRelation (RelTarget r))
 
-||| A name given twice within `names` (each with its path), the later one refused. O(n log n).
-twice : String -> List (JsonPath, String) -> List Refusal
+||| The text a member's target is compared by.
+memberKey : (m : AuthMember) -> AuthMemberTarget m -> String
+memberKey AuthRenames t = targetText t
+memberKey AuthDrops t = targetText t
+memberKey AuthFills t = targetText (MkTarget t)
+
+||| A name given twice within one member's `names` (each with its path), the later one refused. O(n log n).
+twice : (m : AuthMember) -> List (JsonPath, AuthMemberTarget m) -> List Refusal
 twice member = go emptyMap
   where
-    go : TotalMap String () -> List (JsonPath, String) -> List Refusal
+    go : TotalMap String () -> List (JsonPath, AuthMemberTarget member) -> List Refusal
     go _ [] = []
     go seen ((p, n) :: rest) =
-      if memberMap n seen
+      let k = memberKey member n in
+      if memberMap k seen
          then MkRefusal (InAuthorization p) (AuthorizationNameTwice member n) :: go seen rest
-         else go (insertMap n () seen) rest
+         else go (insertMap k () seen) rest
 
 setOf : List String -> TotalMap String ()
 setOf xs = mapFromList (map (\x => (x, ())) xs)
@@ -230,9 +244,10 @@ setOf xs = mapFromList (map (\x => (x, ())) xs)
 ||| Drops name the previous snapshot (a column by its table's previous name), fills the next, a relation rename one of
 ||| each, a column rename its table by the next name. Each name is carried into the space it is compared in: a
 ||| dropped column's table forward through the relation renames, so a column is never both dropped and filled or
-||| renamed. They conflict when: a relation is both dropped and renamed; a column is dropped and renamed, or dropped
-||| and filled; a filled column is a column rename's `to`; a dropped relation keeps a column dropped, renamed or
-||| filled (unless another relation is renamed to its name). O(n log n) in the entries.
+||| renamed. They conflict when: a relation is both dropped and renamed, or dropped while a column of it is renamed;
+||| a column is dropped and renamed, or dropped and filled; a filled column is a column rename's `to`; a dropped
+||| relation keeps a column dropped or filled (unless another relation is renamed to its name). O(n log n) in the
+||| entries.
 conflicts : MigrationAuth -> List Refusal
 conflicts a =
   let relRenames = concatMap (\e => case e.target of
@@ -251,50 +266,50 @@ conflicts a =
       colRenameTables = setOf (concatMap (\e => case e.target of
                                                  RenameColumnTo r _ _ => [relationText r]
                                                  RenameRelationTo _ _ => []) a.renames)
-      droppedRels = setOf (concatMap (\d => case qualifiedPart d.name of
-                                              WholeRelation => [relationText (qualifiedRelation d.name)]
-                                              Attribute _ => []) a.drops)
-      droppedCols = setOf (concatMap (\d => case qualifiedPart d.name of
-                                              Attribute c => [fwd (relationText (qualifiedRelation d.name)) ++ "." ++ c]
-                                              WholeRelation => []) a.drops)
+      droppedRels = setOf (concatMap (\d => case d.name of
+                                              MkTarget (RelTarget r) => [relationText r]
+                                              MkTarget (AttrTarget _ _) => []) a.drops)
+      droppedCols = setOf (concatMap (\d => case d.name of
+                                              MkTarget (AttrTarget r c) => [fwd (relationText r) ++ "." ++ c]
+                                              MkTarget (RelTarget _) => []) a.drops)
       goneUnderName = \r => memberMap r droppedRels && not (memberMap r relTos)
-      refuse = \p, n => MkRefusal (InAuthorization p) (AuthorizationConflict n) in
-  concatMap (\d => let n = qualifiedText d.name
-                       rel = relationText (qualifiedRelation d.name) in
-                   case qualifiedPart d.name of
-                     WholeRelation =>
-                       if memberMap rel relFroms || memberMap rel colRenameTables then [refuse d.dropAt n] else []
-                     Attribute c =>
-                       let next = fwd rel ++ "." ++ c in
-                       if memberMap next colFroms || memberMap rel droppedRels then [refuse d.dropAt n] else []) a.drops
-  ++ concatMap (\f => let n = fillColumnText f in
-                      if memberMap n colTos || memberMap n droppedCols || goneUnderName (relationText f.relation)
-                         then [refuse f.fillAt n] else []) a.fills
-
-memberArray : JsonPath -> List (String, Json) -> String -> Outcome (List (JsonPath, Json))
-memberArray p ms k =
-  case lookupMember k ms of
-    Found v => arrayAt (p ++ [AtKey k]) v
-    Missing => refuse p (AuthorizationMalformed k)
+      refuse = \p, c => MkRefusal (InAuthorization p) (AuthorizationConflict c) in
+  concatMap (\d => case d.name of
+                     MkTarget (RelTarget r) =>
+                       let rel = relationText r in
+                       if memberMap rel relFroms then [refuse d.dropAt (RenamedAndDropped d.name)]
+                       else if memberMap rel colRenameTables then [refuse d.dropAt (DroppedWithAttributeRenamed (RelTarget r))]
+                       else []
+                     MkTarget (AttrTarget r c) =>
+                       let rel = relationText r in
+                       if memberMap (fwd rel ++ "." ++ c) colFroms then [refuse d.dropAt (RenamedAndDropped d.name)]
+                       else if memberMap rel droppedRels then [refuse d.dropAt (WithinDropped (AttrTarget r c))]
+                       else []) a.drops
+  ++ concatMap (\f => let n = targetText (MkTarget (fillTarget f)) in
+                      if memberMap n colTos then [refuse f.fillAt (RenamedAndFilled (fillTarget f))]
+                      else if memberMap n droppedCols then [refuse f.fillAt (DroppedAndFilled (fillTarget f))]
+                      else if goneUnderName (relationText f.relation) then [refuse f.fillAt (WithinDropped (fillTarget f))]
+                      else []) a.fills
 
 ||| Decode the request's `authorization` member (paths relative to it, as InAuthorization locates them): `{renames:[{from,to}], drops:[name], fills:[{column,value}]}`,
-||| every member present. Refuses, each at its entry: a malformed member or name, a rename across classes or tables
-||| (GZ1006), a rename to itself, a non-scalar fill (GZ1008), a name twice within one member, a name both renamed and
-||| dropped or filled.
+||| every member present. Refuses, each at its entry: a malformed member or name, a rename across classes (GZ1006) or
+||| relations (GZ1014), a rename to itself, a non-scalar fill (GZ1008), a name twice within one member, a name both
+||| renamed and dropped or filled.
 export
 decodeAuthorization : Json -> Outcome MigrationAuth
 decodeAuthorization j =
   let p = the JsonPath [] in
-  exactly p ["renames", "drops", "fills"] j `andThen` \ms =>
-  both (memberArray p ms "renames" `andThen` gatherAll renameEntry)
-       (both (memberArray p ms "drops" `andThen` gatherAll dropEntry)
-             (memberArray p ms "fills" `andThen` gatherAll fillEntry)) `andThen` \(rs, (ds, fs)) =>
-  let a = MkMigrationAuth rs ds fs
-      problems = twice "renames" (map (\e => (e.renameAt ++ [AtKey "from"], fst (renameTexts e.target))) rs)
-                 ++ twice "renames" (map (\e => (e.renameAt ++ [AtKey "to"], snd (renameTexts e.target))) rs)
-                 ++ twice "drops" (map (\d => (d.dropAt, qualifiedText d.name)) ds)
-                 ++ twice "fills" (map (\f => (f.fillAt, fillColumnText f)) fs)
-                 ++ conflicts a in
-  case problems of
-    [] => Done a
-    (r :: more) => Refused (MkNonEmpty r more)
+  exactly p ShapeAuthorization j `andThen` \vs => case vs of
+    [renames, drops, fills] =>
+      both (arrayAt (p ++ [AtKey (memberWord AuthRenames)]) AuthRenames renames `andThen` gatherAll renameEntry)
+           (both (arrayAt (p ++ [AtKey (memberWord AuthDrops)]) AuthDrops drops `andThen` gatherAll dropEntry)
+                 (arrayAt (p ++ [AtKey (memberWord AuthFills)]) AuthFills fills `andThen` gatherAll fillEntry)) `andThen` \(rs, (ds, fs)) =>
+      let a = MkMigrationAuth rs ds fs
+          problems = twice AuthRenames (map (\e => (e.renameAt ++ [AtKey "from"], fst (renameTargets e.target))) rs)
+                     ++ twice AuthRenames (map (\e => (e.renameAt ++ [AtKey "to"], snd (renameTargets e.target))) rs)
+                     ++ twice AuthDrops (map (\d => (d.dropAt, d.name)) ds)
+                     ++ twice AuthFills (map (\f => (f.fillAt, fillTarget f)) fs)
+                     ++ conflicts a in
+      case problems of
+        [] => Done a
+        (r :: more) => Refused (MkNonEmpty r more)

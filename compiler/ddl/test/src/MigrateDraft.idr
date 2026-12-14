@@ -204,7 +204,7 @@ decodeJson j = case decodeInputBytes (bytesFromUtf8 (printJson j)) of
 -- Drafting ------------------------------------------------------------------------------------------------------------
 
 dropOf : Nat -> String -> Lookup DropEntry
-dropOf i t = mapLookup (MkDropEntry [AtKey "drops", AtIndex i]) (parseQualifiedName t)
+dropOf i t = mapLookup (MkDropEntry [AtKey "drops", AtIndex i]) (parseTarget t)
 
 authOf : List String -> Lookup MigrationAuth
 authOf ds = mapLookup (\es => MkMigrationAuth [] es []) (go 0 ds)
@@ -308,9 +308,9 @@ checksOf pg raw = case (decodeJson (standIn (without accepted raw)), decodeJson 
           d@(Done (WritesFolder _ _)) => isInfixOf "CREATE TABLE \"TimebackStored\".\"MediaFile\"" (allText d)
                                           && not (isInfixOf "CREATE SCHEMA" (allText d))
           _ => False)
-    , ("losing MediaFile with no --drop is refused (DropNotAuthorized)", refusedWith (codeText (refusalCodeNumber (DropNotAuthorized (MkQualName (MkSchemaName "") "") WholeRelation))) lose)
+    , ("losing MediaFile with no --drop is refused (DropNotAuthorized)", refusedWith (codeText (refusalCodeNumber (DropNotAuthorized (MkTarget (RelTarget (MkQualName (MkSchemaName "") "")))))) lose)
     , ("losing MediaFile with its --drop drops it", isDrafted lost && isInfixOf "DROP TABLE \"TimebackStored\".\"MediaFile\"" (allText lost))
-    , ("a --drop the plan never uses is refused", refusedWith (codeText (refusalCodeNumber (DropUnused ""))) unused)
+    , ("a --drop the plan never uses is refused", refusedWith (codeText (refusalCodeNumber (DropUnused (MkTarget (RelTarget (MkQualName (MkSchemaName "") "")))))) unused)
     , ("a slice without either relation still drafts", isDrafted (draftOf pg Fresh neither noAuthorization))
     , ("growing MediaFile while dropping ModulePath creates first and drops last",
         case (onlyMedia, authOf ["TimebackStored.ModulePath"]) of

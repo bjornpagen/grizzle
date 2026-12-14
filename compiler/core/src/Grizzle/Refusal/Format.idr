@@ -198,6 +198,54 @@ rowForeign (CallsStable f) = "the stable function " ++ quoted f
 rowForeign (ReadsComputed a) = "the computed attribute " ++ quoted a
 rowForeign (ReadsRowAttribute a) = "the attribute " ++ quoted a ++ " of a row"
 
+||| A migration target as the author writes it, quoted as `qual` quotes a relation.
+public export
+target : MigrationTarget c -> String
+target (RelTarget (MkQualName (MkSchemaName s) n)) = quoted (s ++ "." ++ n)
+target (AttrTarget (MkQualName (MkSchemaName s) n) a) = quoted (s ++ "." ++ n ++ "." ++ a)
+
+public export
+anyTarget : AnyTarget -> String
+anyTarget (MkTarget t) = target t
+
+public export
+memberWord : AuthMember -> String
+memberWord AuthRenames = "renames"
+memberWord AuthDrops = "drops"
+memberWord AuthFills = "fills"
+
+conflictText : AuthConflict -> String
+conflictText (RenamedAndDropped t) = anyTarget t ++ " is both renamed and dropped; give it one of them"
+conflictText (DroppedWithAttributeRenamed r) =
+  target r ++ " is dropped while one of its attributes is renamed; give it one of them"
+conflictText (RenamedAndFilled a) = target a ++ " is both a rename's new name and filled; give it one of them"
+conflictText (DroppedAndFilled a) = target a ++ " is both dropped and filled; give it one of them"
+conflictText (WithinDropped a) = target a ++ " is an attribute of a relation this migration drops; name the relation alone"
+
+||| An authorization entry's string member's key.
+public export
+fieldWord : AuthField -> String
+fieldWord FieldFrom = "from"
+fieldWord FieldTo = "to"
+fieldWord FieldColumn = "column"
+
+||| An authorization object's members, by its shape: the reader's keys and the message's words.
+public export
+shapeKeys : AuthShape -> List String
+shapeKeys ShapeAuthorization = [memberWord AuthRenames, memberWord AuthDrops, memberWord AuthFills]
+shapeKeys ShapeRename = [fieldWord FieldFrom, fieldWord FieldTo]
+shapeKeys ShapeFill = [fieldWord FieldColumn, "value"]
+
+malformedText : AuthMalformed -> String
+malformedText (NotShape s) = "an object with exactly the members " ++ joinWith ", " (shapeKeys s)
+malformedText (FieldNotString f) = fieldWord f ++ " is a string"
+malformedText DropNotString = "a drop is a string"
+malformedText (MemberNotArray m) = memberWord m ++ " is an array"
+malformedText (NotQualified t) = shown t ++ " is not <schema>.<table>[.<column>]"
+malformedText (NotIdentifiers t) = shown t ++ " is not <schema>.<table>[.<column>] of identifiers"
+malformedText (FillOfRelation r) = "a fill names a column, not the relation " ++ target r
+malformedText (FillHoldsNul c) = "the fill of " ++ target c ++ " holds NUL, which no text column stores"
+
 ||| A refusal's message, without its location: what Idris's macros report at their call.
 public export
 formatRefusalKind : RefusalKind -> String
@@ -386,20 +434,26 @@ formatRefusalKind (EndpointProgramOutsidePrincipal e pr p) =
 formatRefusalKind (EndpointPrincipalNotInLogin e pr l) =
   decl e ++ " answers for " ++ decl pr ++ ", which its login role " ++ decl l ++ " does not hold; grant the principal to the login, or use one it holds"
 formatRefusalKind (FlowRefused flow r) = "the flow " ++ quoted flow ++ ": " ++ flowText r
-formatRefusalKind (DropNotAuthorized r WholeRelation) =
+formatRefusalKind (DropNotAuthorized (MkTarget (RelTarget r))) =
   "the next snapshot loses " ++ qual r ++ "; name it with --drop to drop it"
-formatRefusalKind (DropNotAuthorized r (Attribute a)) =
+formatRefusalKind (DropNotAuthorized (MkTarget (AttrTarget r a))) =
   "the next snapshot loses the attribute " ++ quoted a ++ " of " ++ qual r ++ "; name it with --drop to drop it"
-formatRefusalKind (DropUnused n) = "--drop " ++ n ++ " names nothing this migration drops; drop the flag"
-formatRefusalKind (FillUnused c) = "--fill " ++ c ++ " names no attribute this migration adds; drop the flag"
-formatRefusalKind (AuthorizationNameTwice m n) = quoted n ++ " is given twice among the " ++ m ++ "; give it once"
-formatRefusalKind (AuthorizationConflict n) = quoted n ++ " is both renamed and dropped or filled; give it one of them"
-formatRefusalKind (RenameToItself n) = "--rename renames " ++ quoted n ++ " to itself; drop it"
-formatRefusalKind (AuthorizationMalformed d) = "this authorization is malformed: " ++ d
+formatRefusalKind (DropUnused t) = "--drop " ++ anyTarget t ++ " names nothing this migration drops; drop the flag"
+formatRefusalKind (FillUnused c) = "--fill " ++ target c ++ " names no attribute this migration adds; drop the flag"
+formatRefusalKind (AuthorizationNameTwice AuthRenames t) = anyTarget t ++ " is given twice among the " ++ memberWord AuthRenames ++ "; give it once"
+formatRefusalKind (AuthorizationNameTwice AuthDrops t) = anyTarget t ++ " is given twice among the " ++ memberWord AuthDrops ++ "; give it once"
+formatRefusalKind (AuthorizationNameTwice AuthFills t) = target t ++ " is given twice among the " ++ memberWord AuthFills ++ "; give it once"
+formatRefusalKind (AuthorizationConflict c) = conflictText c
+formatRefusalKind (RenameToItself t) = "--rename renames " ++ anyTarget t ++ " to itself; drop it"
+formatRefusalKind (AuthorizationMalformed m) = "this authorization is malformed: " ++ malformedText m
 formatRefusalKind (SnapshotUnreadable e) =
   "the committed snapshot does not read here: expected " ++ e ++ "; restore it from the migration that wrote it"
-formatRefusalKind (FillNotScalar c) = "--fill " ++ c ++ " gives an object or an array; a fill is one string, integer or boolean"
-formatRefusalKind (RenameAcrossClasses from to) = "--rename " ++ from ++ "=" ++ to ++ " renames across classes (a relation and an attribute); rename within one class"
+formatRefusalKind (FillNotScalar c) = "--fill " ++ target c ++ " gives an object or an array; a fill is one string, integer or boolean"
+formatRefusalKind (RenameAcrossClasses from to _) =
+  "--rename " ++ target from ++ "=" ++ target to ++ " renames across classes (a relation and an attribute); rename within one class"
+formatRefusalKind (RenameAcrossRelations r a s b _) =
+  "--rename " ++ target (AttrTarget r a) ++ "=" ++ target (AttrTarget s b)
+    ++ " renames an attribute into another relation; rename it within its relation"
 
 ||| A refusal's message.
 public export

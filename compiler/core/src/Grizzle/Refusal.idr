@@ -25,11 +25,74 @@ data Nearest : Type where
   NearestName : String -> Nearest
   NoNearest : Nearest
 
-||| What a migration drops: a whole relation or one of its attributes.
+||| The class of name a migration's authorization names: a relation, or an attribute of one.
 public export
-data AttributePart : Type where
-  WholeRelation : AttributePart
-  Attribute : String -> AttributePart
+data TargetClass = ClassRelation | ClassAttribute
+
+||| A name a migration's authorization targets, parsed from its `<schema>.<relation>[.<attribute>]`, indexed by its
+||| class, so a refusal that takes only an attribute (a fill) cannot be handed a relation.
+public export
+data MigrationTarget : TargetClass -> Type where
+  RelTarget : QualName -> MigrationTarget ClassRelation
+  AttrTarget : (relation : QualName) -> (attribute : String) -> MigrationTarget ClassAttribute
+
+||| A target of either class.
+public export
+data AnyTarget : Type where
+  MkTarget : {c : TargetClass} -> MigrationTarget c -> AnyTarget
+
+||| A member of a migration's authorization.
+public export
+data AuthMember = AuthRenames | AuthDrops | AuthFills
+
+||| The target a member's entries name: a fill names an attribute, a rename or a drop either class.
+public export
+AuthMemberTarget : AuthMember -> Type
+AuthMemberTarget AuthRenames = AnyTarget
+AuthMemberTarget AuthDrops = AnyTarget
+AuthMemberTarget AuthFills = MigrationTarget ClassAttribute
+
+||| Two entries of an authorization that cannot both hold, refused at the later one, by what each states.
+public export
+data AuthConflict : Type where
+  ||| A name both renamed and dropped.
+  RenamedAndDropped : AnyTarget -> AuthConflict
+  ||| A relation dropped while one of its attributes is renamed.
+  DroppedWithAttributeRenamed : MigrationTarget ClassRelation -> AuthConflict
+  ||| An attribute both filled and a rename's new name.
+  RenamedAndFilled : MigrationTarget ClassAttribute -> AuthConflict
+  ||| An attribute both dropped and filled.
+  DroppedAndFilled : MigrationTarget ClassAttribute -> AuthConflict
+  ||| An attribute dropped or filled of a relation the same authorization drops.
+  WithinDropped : MigrationTarget ClassAttribute -> AuthConflict
+
+||| An authorization object's shape: the members it holds exactly.
+public export
+data AuthShape = ShapeAuthorization | ShapeRename | ShapeFill
+
+||| A member of an authorization entry that holds a string.
+public export
+data AuthField = FieldFrom | FieldTo | FieldColumn
+
+||| What an authorization's malformed node fails to be.
+public export
+data AuthMalformed : Type where
+  ||| An object that does not hold exactly its shape's members.
+  NotShape : AuthShape -> AuthMalformed
+  ||| A member that is not a string.
+  FieldNotString : AuthField -> AuthMalformed
+  ||| A drop that is not a string.
+  DropNotString : AuthMalformed
+  ||| A member of the authorization that is not an array.
+  MemberNotArray : AuthMember -> AuthMalformed
+  ||| The author's text, which is not `<schema>.<relation>[.<attribute>]`.
+  NotQualified : (text : String) -> AuthMalformed
+  ||| The author's text, `<schema>.<relation>[.<attribute>]` with a part that is no identifier.
+  NotIdentifiers : (text : String) -> AuthMalformed
+  ||| A fill naming a relation, where it names an attribute.
+  FillOfRelation : MigrationTarget ClassRelation -> AuthMalformed
+  ||| A fill whose text holds NUL, which no text attribute stores.
+  FillHoldsNul : MigrationTarget ClassAttribute -> AuthMalformed
 
 ||| Why a pattern is refused: ECMAScript (flag u) itself refuses it, or it is valid ECMAScript outside the regular
 ||| subset PostgreSQL's ARE shares.
@@ -483,27 +546,30 @@ data RefusalKind : Type where
   EndpointPrincipalNotInLogin : (endpoint : DeclPath) -> (principal : DeclPath) -> (login : DeclPath) -> RefusalKind
   -- GZ10xx: migrations
   ||| A relation or attribute the next snapshot loses that no `--drop` names.
-  DropNotAuthorized : (relation : QualName) -> (part : AttributePart) -> RefusalKind
+  DropNotAuthorized : AnyTarget -> RefusalKind
   ||| A `--drop` the plan never used.
-  DropUnused : (name : String) -> RefusalKind
+  DropUnused : AnyTarget -> RefusalKind
   ||| A `--fill` the plan never used.
-  FillUnused : (attribute : String) -> RefusalKind
+  FillUnused : MigrationTarget ClassAttribute -> RefusalKind
   ||| A rename between names of different classes (a relation to an attribute, or back).
-  RenameAcrossClasses : (from : String) -> (to : String) -> RefusalKind
-  ||| A name given twice among the renames, drops or fills.
-  AuthorizationNameTwice : (member : String) -> (name : String) -> RefusalKind
-  ||| A name both renamed and dropped, or renamed and filled.
-  AuthorizationConflict : (name : String) -> RefusalKind
+  RenameAcrossClasses : {c1, c2 : TargetClass} -> (from : MigrationTarget c1) -> (to : MigrationTarget c2)
+                     -> (0 differ : Not (c1 = c2)) -> RefusalKind
+  ||| A rename of an attribute to an attribute of another relation.
+  RenameAcrossRelations : (from : QualName) -> (fromAttribute : String) -> (to : QualName) -> (toAttribute : String)
+                       -> (0 differ : Not (from = to)) -> RefusalKind
+  ||| A name given twice among one member's entries.
+  AuthorizationNameTwice : (member : AuthMember) -> AuthMemberTarget member -> RefusalKind
+  ||| Two entries that cannot both hold.
+  AuthorizationConflict : AuthConflict -> RefusalKind
   ||| A rename of a name to itself.
-  RenameToItself : (name : String) -> RefusalKind
-  ||| An authorization member of the wrong shape (not `<schema>.<relation>[.<attribute>]`, a fill naming a
-  ||| relation, an object where a list is due).
-  AuthorizationMalformed : (detail : String) -> RefusalKind
+  RenameToItself : AnyTarget -> RefusalKind
+  ||| An authorization node of the wrong shape.
+  AuthorizationMalformed : AuthMalformed -> RefusalKind
   ||| The installation's committed snapshot does not read as Next's snapshot format at the refusal's node (InSnapshot):
   ||| what was expected there.
   SnapshotUnreadable : (expected : String) -> RefusalKind
   ||| A `--fill` whose value is an object or an array, where a fill is one scalar literal.
-  FillNotScalar : (attribute : String) -> RefusalKind
+  FillNotScalar : MigrationTarget ClassAttribute -> RefusalKind
 
 ||| Where a refusal stands: a node of the schema description (its path under `description`), a value of the
 ||| request's migration authorization (`--rename`, `--drop`, `--fill`), a node of the committed snapshot, or a
@@ -620,6 +686,7 @@ data RefusalTag : Type where
   TagDropUnused : RefusalTag
   TagFillUnused : RefusalTag
   TagRenameAcrossClasses : RefusalTag
+  TagRenameAcrossRelations : RefusalTag
   TagFillNotScalar : RefusalTag
   TagAuthorizationNameTwice : RefusalTag
   TagAuthorizationConflict : RefusalTag
@@ -718,6 +785,7 @@ tagCode TagDropNotAuthorized = MkBelow32 1001 Refl
 tagCode TagDropUnused = MkBelow32 1003 Refl
 tagCode TagFillUnused = MkBelow32 1004 Refl
 tagCode TagRenameAcrossClasses = MkBelow32 1006 Refl
+tagCode TagRenameAcrossRelations = MkBelow32 1014 Refl
 tagCode TagFillNotScalar = MkBelow32 1008 Refl
 tagCode TagAuthorizationNameTwice = MkBelow32 1009 Refl
 tagCode TagAuthorizationConflict = MkBelow32 1010 Refl
@@ -828,6 +896,7 @@ codeOwner 1010 = OwnedBy TagAuthorizationConflict
 codeOwner 1011 = OwnedBy TagRenameToItself
 codeOwner 1012 = OwnedBy TagAuthorizationMalformed
 codeOwner 1013 = OwnedBy TagSnapshotUnreadable
+codeOwner 1014 = OwnedBy TagRenameAcrossRelations
 codeOwner _ = Ownerless
 
 ||| Every tag's code reads back as that tag, so tagCode is injective: no two tags share a code.
@@ -920,6 +989,7 @@ codesDistinct TagDropNotAuthorized = Refl
 codesDistinct TagDropUnused = Refl
 codesDistinct TagFillUnused = Refl
 codesDistinct TagRenameAcrossClasses = Refl
+codesDistinct TagRenameAcrossRelations = Refl
 codesDistinct TagFillNotScalar = Refl
 codesDistinct TagAuthorizationNameTwice = Refl
 codesDistinct TagAuthorizationConflict = Refl
@@ -1022,6 +1092,7 @@ outsideCliBand TagDropNotAuthorized = Refl
 outsideCliBand TagDropUnused = Refl
 outsideCliBand TagFillUnused = Refl
 outsideCliBand TagRenameAcrossClasses = Refl
+outsideCliBand TagRenameAcrossRelations = Refl
 outsideCliBand TagFillNotScalar = Refl
 outsideCliBand TagAuthorizationNameTwice = Refl
 outsideCliBand TagAuthorizationConflict = Refl
@@ -1116,10 +1187,11 @@ refusalTag (ClaimsNotHeld _ _) = TagClaimsNotHeld
 refusalTag (EndpointProgramOutsidePrincipal _ _ _) = TagEndpointProgramOutsidePrincipal
 refusalTag (EndpointPrincipalNotInLogin _ _ _) = TagEndpointPrincipalNotInLogin
 refusalTag (FlowRefused _ _) = TagFlowRefused
-refusalTag (DropNotAuthorized _ _) = TagDropNotAuthorized
+refusalTag (DropNotAuthorized _) = TagDropNotAuthorized
 refusalTag (DropUnused _) = TagDropUnused
 refusalTag (FillUnused _) = TagFillUnused
-refusalTag (RenameAcrossClasses _ _) = TagRenameAcrossClasses
+refusalTag (RenameAcrossClasses _ _ _) = TagRenameAcrossClasses
+refusalTag (RenameAcrossRelations _ _ _ _ _) = TagRenameAcrossRelations
 refusalTag (FillNotScalar _) = TagFillNotScalar
 refusalTag (AuthorizationNameTwice _ _) = TagAuthorizationNameTwice
 refusalTag (AuthorizationConflict _) = TagAuthorizationConflict

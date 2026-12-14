@@ -88,3 +88,30 @@ reservedCtid = ReservedName (SystemColumn SysCtid)
 failing "Can't find an implementation for FromString PgSystemColumn"
   reservedBanana : RefusalKind
   reservedBanana = ReservedName (SystemColumn "banana")
+
+-- A relation and one of its attributes, as a migration's authorization names them.
+authRelation : QualName
+authRelation = MkQualName (MkSchemaName "app") "item"
+
+-- Control: a fill the plan never used, of an attribute.
+fillOfAttribute : RefusalKind
+fillOfAttribute = FillUnused (AttrTarget authRelation "title")
+
+-- bug B31 (control fillOfAttribute): a fill of a whole relation, which a fill never names (it was a String of either
+-- class): FillUnused takes an attribute's target alone.
+failing "Mismatch between: ClassRelation and ClassAttribute"
+  fillOfRelation : RefusalKind
+  fillOfRelation = FillUnused (RelTarget authRelation)
+
+relationIsNotAttribute : Not (ClassRelation = ClassAttribute)
+relationIsNotAttribute Refl impossible
+
+-- Control: a rename from a relation to an attribute, across classes.
+renameAcross : RefusalKind
+renameAcross = RenameAcrossClasses (RelTarget authRelation) (AttrTarget authRelation "title") relationIsNotAttribute
+
+-- bug B31 (control renameAcross): a rename across classes whose two sides are one class (two relations: a rename
+-- within the class, misclassified): the classes' inequality does not hold.
+failing "Mismatch between: ClassAttribute and ClassRelation"
+  renameWithin : RefusalKind
+  renameWithin = RenameAcrossClasses (RelTarget authRelation) (RelTarget authRelation) relationIsNotAttribute

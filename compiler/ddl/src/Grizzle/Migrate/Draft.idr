@@ -214,15 +214,15 @@ sameRelation a b = (a.schema == b.schema) && a.name == b.name
 
 -- Whether a drop entry names this whole relation.
 dropsWhole : QualName -> DropEntry -> Bool
-dropsWhole q d = case qualifiedPart d.name of
-  WholeRelation => sameRelation (qualifiedRelation d.name) q
-  Attribute _   => False
+dropsWhole q d = case d.name of
+  MkTarget (RelTarget r) => sameRelation r q
+  MkTarget (AttrTarget _ _) => False
 
 -- A dropped object's refusal when it loses rows no `--drop` names: a table dropped (or replaced under its key by an
 -- object of another kind) without its relation named whole.
 dropRefusals : List DropEntry -> StoredObject -> List Refusal
 dropRefusals ds (MkStoredObject (TypeRelKey q) KTable _ _ _ _ _ _ _) =
-  if any (dropsWhole (relationOf q)) ds then [] else [MkRefusal (InDescription []) (DropNotAuthorized (relationOf q) WholeRelation)]
+  if any (dropsWhole (relationOf q)) ds then [] else [MkRefusal (InDescription []) (DropNotAuthorized (MkTarget (RelTarget (relationOf q))))]
 dropRefusals _ _ = []
 
 -- Whether some dropped table is the relation a drop entry names.
@@ -237,9 +237,9 @@ authorizationRefusals auth dropped =
   map (\r => notYet (InAuthorization r.renameAt) ("applying the rename " ++ fst (renameTexts r.target) ++ " to "
                                                   ++ snd (renameTexts r.target)))
       auth.renames
-    ++ map (\d => MkRefusal (InAuthorization d.dropAt) (DropUnused (qualifiedText d.name)))
+    ++ map (\d => MkRefusal (InAuthorization d.dropAt) (DropUnused d.name))
            (filter (not . usedBy dropped) auth.drops)
-    ++ map (\f => MkRefusal (InAuthorization f.fillAt) (FillUnused (fillColumnText f))) auth.fills
+    ++ map (\f => MkRefusal (InAuthorization f.fillAt) (FillUnused (fillTarget f))) auth.fills
 
 -- An object changed under its own key: not drafted yet.
 changedRefusal : StoredObject -> Refusal
