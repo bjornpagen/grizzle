@@ -19,6 +19,7 @@ import Grizzle.Analysis.LockPlanJson
 import System
 import MigrateProbes
 import InclusionTest
+import RemovalTest
 import Grizzle.Refusal
 import Grizzle.Ddl.Role
 import Grizzle.Types
@@ -118,7 +119,7 @@ loginChecks = case userName "probe" of
 
 runChecks : IO ()
 runChecks = do
-  let all = checks ++ inclusionChecks ++ loginChecks
+  let all = checks ++ inclusionChecks ++ loginChecks ++ removalChecks
   case filter (\c => not (snd c)) all of
     [] => putStrLn ("grizzle-ddl: every check holds (" ++ show (length all) ++ ")")
     fs => do
@@ -127,7 +128,8 @@ runChecks = do
       exitFailure
 
 ||| `grizzle-ddl-test` runs the checks; `probes` prints Migrate's PostgreSQL 19 probes (MigrateProbes); `sql` prints the
-||| metis inclusion case's install and its refused native key, for compiler/ddl/test/pg19-inclusion.sh.
+||| metis inclusion case's install and its refused native key, for compiler/ddl/test/pg19-inclusion.sh; `removal …` prints
+||| Ddl.Removal's case (RemovalTest), for compiler/ddl/test/pg19-removal.sh.
 main : IO ()
 main = do
   args <- getArgs
@@ -136,6 +138,11 @@ main = do
     ["login", n] => case userName n of
       IsUserName u => traverse_ putStrLn (loginDdl u)
       _ => exitFailure
+    ("removal" :: command) => case removalCommand command of
+      Found ss => traverse_ putStrLn ss
+      Missing => do
+        putStrLn ("FAILED: no removal command " ++ unwords command)
+        exitFailure
     ["sql"] => case installSql of
       Done ss => traverse_ putStrLn ss
       _ => do
