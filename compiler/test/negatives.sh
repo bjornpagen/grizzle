@@ -13,6 +13,9 @@
 #      removed, which must elaborate (so a block failing on a stuck reduction, a wrong fixture or an arity slip has a
 #      control that fails beside it). And it names the mismatch the bug raises, never the bare "Mismatch between"
 #      that any type error holds.
+#   4. Every source holding a `failing` block is built by the gate: a module (or the main) a test manifest of its own
+#      directory lists (compiler/<package>/test/*.ipkg, each built by build.sh), or one counterparts.sh's `checked`
+#      list names (compiler/test/edsl/src). A block in a file nothing builds holds nothing.
 #
 # bugs.list: one class per line, `<class> <typed|designed|gone> <name>`; # starts a comment. `typed`: the buggy program
 # is written out and refused (rule 2 holds it); `designed`: its construction is decided, not yet landed; `gone`: the
@@ -46,6 +49,28 @@ declare -A tagged
 while IFS= read -r -d '' file; do
 	grep -qE '^[[:space:]]*failing([[:space:]]|$)' "$file" || grep -qE '^[[:space:]]*--[[:space:]]*bug[[:space:]]' "$file" || continue
 	rel=${file#"$compiler"/}
+	# Rule 4: built by the gate.
+	case "$rel" in
+		test/edsl/src/*)
+			module=${rel#test/edsl/src/}
+			module=${module%.idr}
+			module=${module//\//.}
+			checked=" $(sed -n 's/^checked=(\(.*\))$/\1/p' "$compiler/test/edsl/counterparts.sh") "
+			[[ "$checked" == *" $module "* ]] || fail "$rel holds compile-fail tests, and counterparts.sh's checked list does not name $module"
+			;;
+		*/test/src/*)
+			dir=${file%%/src/*}
+			module=${file#"$dir"/src/}
+			module=${module%.idr}
+			module=${module//\//.}
+			built=""
+			for ipkg in "$dir"/*.ipkg; do
+				built+=" $(modules_of "$ipkg" | tr '\n' ' ') $(sed -n 's/^[[:space:]]*main[[:space:]]*=[[:space:]]*//p' "$ipkg") "
+			done
+			[[ "$built" == *" $module "* ]] || fail "$rel holds compile-fail tests, and no manifest of ${dir#"$compiler"/} lists $module"
+			;;
+		*) fail "$rel holds compile-fail tests outside a test source directory" ;;
+	esac
 	# Rules 1 to 3, line by line.
 	while IFS=$'\t' read -r kind line text control; do
 		case "$kind" in

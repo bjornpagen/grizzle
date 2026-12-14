@@ -28,3 +28,17 @@ for i in "${!names[@]}"; do
 	fi
 	echo "counterparts: $name byte-identical ($(wc -c <"$work/$name") bytes)"
 done
+
+# The compile-fail corpora beside the counterparts (compiler/test/negatives.sh requires every source of this directory
+# holding a `failing` block to be named here): each is type-checked against the same packages, and must build. idris2
+# exits 0 on an import it cannot find, so each module's binary is required too.
+checked=(Diagnostics.Edsl)
+for module in "${checked[@]}"; do
+	"$idris2" -p grizzle-core -p grizzle-ir -p grizzle-edsl --source-dir "$here/src" --build-dir "$work/build" \
+		--check "$here/src/${module//.//}.idr"
+	if ! ls "$work"/build/ttc/*/"${module//.//}".ttc > /dev/null 2>&1; then
+		echo "counterparts: $module was not built" >&2
+		exit 1
+	fi
+	echo "counterparts: $module refuses every program it states"
+done

@@ -1,6 +1,6 @@
 #!/bin/bash
 # grizzle's Idris gate: the structural rule (compiler/test/structure.sh: no package cycle) and the compile-fail tests'
-# rule (compiler/test/negatives.sh: each names its error and its positive control, and holds its bug class),
+# rule (compiler/test/negatives.sh: each names its error and its positive control, is built, and holds its bug class),
 # then every package of compiler/ built and installed, in dependency order, into a scratch prefix
 # (`idris2 --install`, every manifest stating `opts = "--total"` and listing at least one module), the engine
 # (grizzle-compile) answering a request, and every test package built and each one with an executable run. Any error,
