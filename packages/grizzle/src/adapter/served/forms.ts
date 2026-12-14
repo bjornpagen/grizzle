@@ -5,7 +5,7 @@ import { readBacks } from "#adapter/apply/readback.ts"
 import type { BoundReads } from "#adapter/apply/run.ts"
 import { toResult } from "#adapter/engine.ts"
 import { type PageRuntime, pageRuntimeOf } from "#adapter/page/template.ts"
-import type { CompiledPage, RowsForm } from "#adapter/reader/reader.ts"
+import type { RowsForm } from "#adapter/reader/reader.ts"
 import { paramCodecs } from "#adapter/reader/relations.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
 import type { InstallationWitness } from "#adapter/witness/index.ts"
@@ -54,7 +54,9 @@ import {
 	pageOf,
 	type PageTemplate,
 	type QueryTemplate,
-	type ReadTemplate,
+	type ServablePage,
+	type ServableRows,
+	servableAdvice,
 	servedPage,
 	servedSpine,
 	type Advice,
@@ -83,31 +85,27 @@ export const boundReads = <R>(
  */
 
 /**
- * The rows form of `query`, from its rows as the workload plan compiled them for a role (`rows`), read by `decoder`:
- * its template, never bound here; the served file it is projected into binds the decoder to its program's layouts
- * where it is loaded (served/load.ts), the compile's check of the file among them.
+ * The rows form of `query`, from its rows as the workload plan compiled them for a role (`rows`, engine program/served.ts
+ * ServableRows), read by `decoder`, never bound here; the served file it is projected into binds the decoder to its
+ * program's layouts where it is loaded (served/load.ts), the compile's check of the file among them.
  */
 export const rowsFormOf = <A>(
 	query: unknown,
-	rows: ReadTemplate,
+	rows: ServableRows,
 	decoder: () => RowDecoder<A>
-): RowsForm<A> => ({ query, decoder, compiled: rows.compiled })
+): RowsForm<A> => ({ query, decoder, rows })
 
 /**
- * A paged member's page as its served file holds it: its template served on its read's delivered spine, its statements'
- * specs emitted under `codes`, under the advice the installation `resolve` resolves by gives its plans (engine
- * program/served.ts pageAdvice, servedPage), refused as UninstalledIndex where it reads through an index the installation
- * does not hold.
+ * A paged member's page as its served file holds it: its body as the workload plan projected it (engine
+ * program/served.ts ServablePage), its statements' specs emitted under the installation's codes on its read's delivered
+ * spine, under the advice the installation `resolve` resolves by gives its plans (servableAdvice), refused as
+ * UninstalledIndex where it reads through an index the installation does not hold.
  */
 export const servedPageOf = (
-	page: CompiledPage,
-	desc: QueryDesc,
-	codes: Codebook,
+	page: ServablePage,
 	resolve: IndexResolver
 ): Result.Result<ServedPage, CompileError> =>
-	Result.map(toResult(pageAdvice(page.template, resolve)), (advice) =>
-		servedPage(page.template, servedSpine(desc), codes, advice)
-	)
+	Result.map(toResult(servableAdvice(page, resolve)), (advice) => ({ ...page.page, advice }))
 
 /** What a page's template compiles from: the query template compiled with read "page", its Description and artifacts. */
 interface PageTemplateInput {

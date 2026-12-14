@@ -10,7 +10,6 @@ import { namedLogin } from "#compiler/physical/ddl/names.ts"
 import { installBasis, unserved } from "#compiler/physical/install/plan.ts"
 import { compilingLogin, RoleViews } from "#compiler/program/workload/change.ts"
 import { planWorkload } from "#compiler/program/workload/compile.ts"
-import { RoleReaders } from "#compiler/program/workload/reads.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { natural } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
@@ -196,10 +195,9 @@ export const policedLoginOf = ({ filter, write }: Drawn) => {
 	const ownedLogin = succeeded(ownLoginOver(built, owned), "the login over its base")
 	const planned = succeeded(
 		planWorkload(
-			[{ login: ownedLogin, roles: built.roles, workloads: built.workload, artifacts: checking }],
+			[{ login: ownedLogin, workloads: built.workload, artifacts: checking }],
 			built.base,
 			{ artifacts: checking },
-			new RoleReaders(),
 			silentPhases
 		),
 		"the login's workload plan"

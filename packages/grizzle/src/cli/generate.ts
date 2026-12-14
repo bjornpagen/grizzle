@@ -497,18 +497,14 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 	const planning = yield* Effect.forEach(logins, (l) =>
 		Effect.map(planningOf(l), (artifacts) => ({
 			login: l.owned,
-			roles: l.login.roles,
 			workloads: l.login.workload,
 			artifacts
 		}))
 	)
-	/** The readers of every login's roles (engine program/workload/reads.ts RoleReaders): the plan checks each read on
-	 * its role's reader, and the served compile reads through the same one, so each check it hands is taken. */
-	const readers = new RoleReaders()
 	const { plan: programs, frontends } = yield* Effect.mapError(
 		fromEngine(
 			phased(phases, { name: "workload", of: [] }, () =>
-				planWorkload(planning, schema.schema, options, readers, phases)
+				planWorkload(planning, schema.schema, options, phases)
 			)
 		),
 		(refused) =>
@@ -589,7 +585,7 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 						views: new RoleViews(artifacts)
 					})),
 					options,
-					readers,
+					new RoleReaders(),
 					phases
 				)
 			)

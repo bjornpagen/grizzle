@@ -1,8 +1,13 @@
 /** What the properties of routes.test.ts read: its spaces, models and helpers. */
 
+import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Result as Answered, Array as Arr, Effect, Formatter, Option, Record as Rec } from "effect"
 import type { WorkloadForm } from "#adapter/db/workload.ts"
+import { noClock, transactionClock } from "#compiler/ir/clock.ts"
+import type { QueryTemplate } from "#compiler/program/compile.ts"
+import { queryInput } from "#compiler/program/input.ts"
+import { type ExecutionRequest, templateFor } from "#compiler/program/template.ts"
 import { workloadQueryRead } from "#compiler/program/workload/compile.ts"
 import type { ServedKey, ServedMember, ServedRead } from "#compiler/served/forms.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -49,11 +54,19 @@ const formOf = (member: WorkloadForm) => {
 	}
 }
 
+/** How a live read's rows compile: as a snapshot's rows, reading no clock (program/workload/reads.ts rowsRequest). */
+const liveRows: ExecutionRequest = {
+	context: "snapshot",
+	read: "rows",
+	clock: noClock,
+	source: transactionClock
+}
+
 /** The key a read's rows are delivered under, as its compiled template and its page say it (see the header). */
 const keyHolds = (
 	served: ServedKey,
 	member: ServedMember,
-	form: NonNullable<ReturnType<typeof formOf>>,
+	template: QueryTemplate,
 	note: (feature: Feature) => void,
 	printed: () => string
 ): void => {
@@ -66,7 +79,6 @@ const keyHolds = (
 		)
 		return
 	}
-	const { template } = form.compiled
 	const { query } = template.programs.optimized
 	const root = query.dag.root
 	assert.ok(
@@ -109,8 +121,14 @@ export const routesAndKeys = (
 					),
 					`the compiled read ${member.name} of role ${role.served.name}`
 				)
+				const compiled = succeeded(
+					Result.flatMap(queryInput(form.query), (q) =>
+						templateFor(q, role.compiled.schema, role.compiled.artifacts, liveRows)
+					),
+					`read ${member.name}'s template, compiled again for the oracle`
+				)
 				const ir = succeeded(
-					workloadQueryRead(form.compiled.desc, role.compiled.schema, role.compiled.artifacts),
+					workloadQueryRead(compiled.desc, role.compiled.schema, role.compiled.artifacts),
 					`read ${member.name}'s base-level IR`
 				)
 				const climbed = climbedFootprint(ir)
@@ -132,7 +150,7 @@ export const routesAndKeys = (
 							: "a table a read reads table-wide"
 					)
 				}
-				keyHolds(read.key, member, form, note, printed)
+				keyHolds(read.key, member, compiled.template, note, printed)
 			}
 		}
 	})

@@ -36,7 +36,6 @@ import {
 	variantsEntries
 } from "#compiler/program/workload/change.ts"
 import { planWorkload, type WorkloadPlanRefused } from "#compiler/program/workload/compile.ts"
-import { RoleReaders } from "#compiler/program/workload/reads.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import { servedReachOf } from "#compiler/schema/reach.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -63,10 +62,9 @@ export const changeLoginOrRefused = (
 	const checking = succeeded(artifactsOver(basis, unserved, "pinned"), "the base's artifacts")
 	return Result.map(
 		planWorkload(
-			[{ login: ownedLogin, roles: built.roles, workloads: built.workload, artifacts: checking }],
+			[{ login: ownedLogin, workloads: built.workload, artifacts: checking }],
 			built.base,
 			{ artifacts: checking },
-			new RoleReaders(),
 			silentPhases
 		),
 		(planned) => {

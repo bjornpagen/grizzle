@@ -1,7 +1,6 @@
 import { canonicalEquals } from "#compiler/core/canonical.ts"
 import type { ClockBinding, ClockSource } from "#compiler/ir/clock.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
-import { type CheckedRead, ownCheck, type PriorCheck } from "#compiler/program/compile.ts"
 import type { WriteFrontend } from "#compiler/write/frontend/compile.ts"
 
 /**
@@ -25,40 +24,22 @@ export interface FrontendKey {
 }
 
 /**
- * What a read's check is a function of beside its query (program/compile.ts CheckedRead), as a workload's plan and a
- * login's served compile each name it: the law model of the artifacts it is checked over, which fixes the base the
- * role's reader reads (FrontendKey `laws`); the login and the role whose reader checks it, by their owned names; the
- * program, by its name in the login's workloads, which fixes the query; the clock binding it is checked under; and how
- * it is read. The served compile holds the check to the checked schema it compiles over before it lowers it, so a key
- * names no more than where a check is taken.
- */
-export interface CheckKey {
-	readonly laws: LawModel
-	readonly login: string
-	readonly role: string
-	readonly program: string
-	readonly clock: ClockBinding
-	readonly read: CheckedRead["read"]
-}
-
-/**
  * The front ends a workload's plan compiled of its ChangeSets over the roles their workloads run on
  * (program/workload/compile.ts planWorkload), each under the claims of every context (write/frontend/entry.ts
  * EntryClaims `every`), by its key (FrontendKey): what a login's served compile reads for the variant of each such
  * ChangeSet in which every fill context holds a fact (change.ts preparedVariants), whose front end is that one, where it
- * compiled the ChangeSet a second time; and the check the plan made of each read program on the role whose reader its
- * served compile compiles it on (program/workload/compile.ts plannedRead), by its key (CheckKey), which that compile
- * lowers where it would check the query a second time. Owned by the generate that plans and serves, and dropped with it.
+ * compiled the ChangeSet a second time. Owned by the generate that plans and serves, and dropped with it. A read's
+ * check is no hand-off of it: a read is checked in its compile (program/compile.ts compileQuery), and a check its plan
+ * made dies with the plan's reading of it, since a check held from the plan to its compile was held for every read at
+ * once (about 2 MB a read, 400 MB of qti-pie's Timeback installation at grizzle 88800236), where a read's check is a
+ * small part of its compile's work.
  */
 export class PlannedFrontends {
 	readonly #planned: Map<string, PlannedFrontend>
-	readonly #checks: Map<string, PlannedCheck>
 
-	/** Each of `planned`'s front ends, compiled under every context's claims, as the front end of its key; each of
-	 * `checks`' checks as the check of its key. */
-	constructor(planned: ReadonlyArray<PlannedFrontend>, checks: ReadonlyArray<PlannedCheck>) {
+	/** Each of `planned`'s front ends, compiled under every context's claims, as the front end of its key. */
+	constructor(planned: ReadonlyArray<PlannedFrontend>) {
 		this.#planned = new Map(planned.map((p) => [placeOf(p.key), p] as const))
-		this.#checks = new Map(checks.map((c) => [placeOf(c.key), c] as const))
 	}
 
 	/**
@@ -83,24 +64,6 @@ export class PlannedFrontends {
 			? planned.frontend
 			: undefined
 	}
-
-	/**
-	 * The check of `key`, taken: the plan's, where it checked the program of that login on that role's reader over the
-	 * same law model, read alike under the same clock binding; none otherwise (`own`). Whatever it held at the key's place is
-	 * gone once taken, as a front end is (take), so the check dies with the compile that lowers it, and a role whose
-	 * reader compiled the query already drops it unread.
-	 */
-	takeCheck(key: CheckKey): PriorCheck {
-		const place = placeOf(key)
-		const planned = this.#checks.get(place)
-		this.#checks.delete(place)
-		return planned !== undefined &&
-			planned.key.laws === key.laws &&
-			planned.key.read === key.read &&
-			canonicalEquals(planned.key.clock, key.clock)
-			? { kind: "planned", checked: planned.checked }
-			: ownCheck
-	}
 }
 
 /** A front end a plan compiled under every context's claims, with its key. */
@@ -109,15 +72,8 @@ export interface PlannedFrontend {
 	readonly frontend: WriteFrontend
 }
 
-/** A read's check a plan made on the reader of the role its key names, with its key. */
-export interface PlannedCheck {
-	readonly key: CheckKey
-	readonly checked: CheckedRead
-}
+/** Where a key's front end is recorded: its login, role and program, each a declared name, which holds no NUL. */
+const placeOf = (key: FrontendKey): string => `${key.login}\u0000${key.role}\u0000${key.program}`
 
-/** Where a key's front end or check is recorded: its login, role and program, each a declared name, which holds no NUL. */
-const placeOf = (key: FrontendKey | CheckKey): string =>
-	`${key.login}\u0000${key.role}\u0000${key.program}`
-
-/** No front end or check planned: the served compile of a login whose workloads no plan compiled beside it. */
-export const noPlannedFrontends: PlannedFrontends = new PlannedFrontends([], [])
+/** No front end planned: the served compile of a login whose workloads no plan compiled beside it. */
+export const noPlannedFrontends: PlannedFrontends = new PlannedFrontends([])

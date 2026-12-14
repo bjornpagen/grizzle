@@ -20,7 +20,7 @@ import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { namedRole } from "#compiler/physical/ddl/names.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { installBasis, unserved } from "#compiler/physical/install/plan.ts"
-import { compileQuery, ownCheck, ownSchema, querySchema } from "#compiler/program/compile.ts"
+import { compileQuery, ownSchema, querySchema } from "#compiler/program/compile.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { installationOver } from "#compiler/program/install.ts"
 import { baseArtifacts, roleArtifacts } from "#compiler/program/schema.ts"
@@ -175,17 +175,13 @@ export const installedAndRead = (
 				Result.flatMap(
 					Result.flatMap(queryInput(roots), (input) => querySchema(input, ownSchema)),
 					({ source }) =>
-						compileQuery(
-							source,
-							{
-								context: "snapshot",
-								artifacts: read,
-								read: "rows",
-								clock: noClock,
-								source: transactionClock
-							},
-							ownCheck
-						)
+						compileQuery(source, {
+							context: "snapshot",
+							artifacts: read,
+							read: "rows",
+							clock: noClock,
+							source: transactionClock
+						})
 				)
 		),
 		"the login's read of the derivation"

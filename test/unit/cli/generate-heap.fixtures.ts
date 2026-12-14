@@ -14,20 +14,27 @@ import {
 	statementsOf
 } from "#bench/compile/schema.ts"
 import { login } from "#compiler/program/workload/login.ts"
-import { workload } from "#compiler/program/workload/value.ts"
+import { pagedMember, workload } from "#compiler/program/workload/value.ts"
+import { Logic } from "#compiler/public/compute.ts"
+import { queryOver, varsOver } from "#compiler/query/build/query.ts"
+import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { roleBuilder as role, wholeWritesOf } from "#compiler/schema/world.ts"
 import type { EntryValue } from "#compiler/types/schema/world.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
 import { offlineOwner } from "#test/support/pg/cli/support.ts"
 import { upTo } from "#test/support/up-to.ts"
 
-/** A case: how many logins the installation serves, and over how many relations each runs a keyed read and an insert. */
-export type HeapCase = Readonly<{ logins: number; programs: number }>
+/**
+ * A case: how many logins the installation serves, over how many relations each runs a keyed read and an insert, and
+ * how many paged reads each serves besides (heapConfig).
+ */
+export type HeapCase = Readonly<{ logins: number; programs: number; pages: number }>
 
-/** The box: from four logins to eight, each over eight relations to twelve, every relation of the schema. */
+/** The box: from four logins to eight, each over eight relations to twelve, every relation of the schema, no page. */
 export const heapCaseGen: Gen<HeapCase> = (source) => ({
 	logins: source.draw(int(4, 8)),
-	programs: source.draw(int(8, 12))
+	programs: source.draw(int(8, 12)),
+	pages: 0
 })
 
 /** The scale of the compile benchmark's generated schema the installation stands on: the scaling property's base. */
@@ -38,7 +45,9 @@ const heapScale: Scale = { handles: 40, relations: 12, rows: 800, patterns: 12 }
  * and `logins` logins over it, the k-th with a role of its own holding every ordinary relation and roster whole and
  * writing every ordinary relation, as the benchmark's role does, running a keyed read of each of `programs` relations
  * from the k-th on, counting around, and an insert into each of them (a ChangeSet built as a caller whose schema is
- * known at run time builds it, write/changeset/value.ts changeSetOver).
+ * known at run time builds it, write/changeset/value.ts changeSetOver), and `pages` paged reads, the j-th a page of the
+ * relation at j, from the k-th on, counting around, by weight then id, of the rows whose weight no other relation of the
+ * schema holds: each binds every relation of the schema into its statements, as a filter's clause set does.
  */
 export const heapConfig = (c: HeapCase) => {
 	const rosters = rostersAt(heapScale)
@@ -69,6 +78,30 @@ export const heapConfig = (c: HeapCase) => {
 		const over = upTo(c.programs, (j) =>
 			defined(ordinary[(k + j) % ordinary.length], "a relation counted around")
 		)
+		const pages = upTo(c.pages, (j) => {
+			const r = defined(ordinary[(k + j) % ordinary.length], "a relation counted around")
+			return [
+				`page${String(j)}`,
+				pagedMember(
+					queryOver(app)
+						.rule((rule: RuleValue) => {
+							const row = varsOver(r, "row")
+							return rule
+								.match(r, { id: row["id"], weight: row["weight"] })
+								.where(
+									Logic.and(
+										Arr.map(
+											Arr.filter(ordinary, (other) => other !== r),
+											(other) => rule.not(other, { weight: row["weight"] })
+										)
+									)
+								)
+								.find({ id: row["id"], weight: row["weight"] })
+						})
+						.orderBy(["weight", "asc"], ["id", "asc"])
+				)
+			] as const
+		})
 		return login(base, `web${String(k)}`, [app], {
 			connections: 1000,
 			sla: { millis: 600_000 },
@@ -80,7 +113,8 @@ export const heapConfig = (c: HeapCase) => {
 						...Arr.map(
 							over,
 							(r) => [`add${r.name}`, changeSetOver.empty(app).insert(r, [])] as const
-						)
+						),
+						...pages
 					])
 				)
 			]
@@ -95,8 +129,16 @@ export const heapConfig = (c: HeapCase) => {
 	})
 }
 
-/** The phases whose boundaries the bound reads (core/phase.ts phaseNames): the plan's and every phase after it. */
-export const heapPhases = ["draft", "served", "servedLogin", "render", "write"] as const
+/** The phases whose boundaries the bounds read (core/phase.ts phaseNames): the workload plan, each login's reads, the plan and every phase after it. */
+export const heapPhases = [
+	"workload",
+	"loginReads",
+	"draft",
+	"served",
+	"servedLogin",
+	"render",
+	"write"
+] as const
 
 /** A boundary of the measured run: its phase's label, as a phase line prints it, its edge, and the live heap in bytes. */
 export type HeapBoundary = Readonly<{ label: string; edge: "start" | "end"; live: number }>

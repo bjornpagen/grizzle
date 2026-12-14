@@ -2,7 +2,7 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { type DefectLog, defectsKept, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { CheckedSchema, RealityWorld, RoleWorld } from "#compiler/analysis/schema.ts"
+import type { CheckedSchema, RoleWorld } from "#compiler/analysis/schema.ts"
 import { type AdmittedQuery, checkQuery } from "#compiler/check/index.ts"
 import { CheckSession } from "#compiler/check/session.ts"
 import { catchCompileError } from "#compiler/core/canonical.ts"
@@ -53,8 +53,7 @@ import type { RoleCall, RoleReach, ServedProgram } from "#compiler/physical/inst
 import type { ParamSource } from "#compiler/physical/install/plan.ts"
 
 import type { InstalledWrite, BorrowsAt } from "#compiler/core/certificate.ts"
-import { ownCheck, type PriorCheck } from "#compiler/program/compile.ts"
-import type { ParsedRole, SchemaInput, WorkloadSchema } from "#compiler/program/input.ts"
+import type { SchemaInput, WorkloadSchema } from "#compiler/program/input.ts"
 import {
 	installationWrites,
 	borrowFacts,
@@ -79,11 +78,7 @@ import {
 	type ServableVariants,
 	variantsEntries
 } from "#compiler/program/workload/change.ts"
-import {
-	type PlannedCheck,
-	type PlannedFrontend,
-	PlannedFrontends
-} from "#compiler/program/workload/planned.ts"
+import { type PlannedFrontend, PlannedFrontends } from "#compiler/program/workload/planned.ts"
 import {
 	loginReads,
 	ReadCompiles,
@@ -92,7 +87,7 @@ import {
 	RoleReaders,
 	type RoleReads
 } from "#compiler/program/workload/reads.ts"
-import { loginRole, programsOn, runsOn } from "#compiler/program/workload/roles.ts"
+import { loginRole, programsOn } from "#compiler/program/workload/roles.ts"
 import { type ParsedWorkload, parseWorkload } from "#compiler/program/workload/value.ts"
 import { type InlinedQuery, inlineWorlds } from "#compiler/program/workload/world.ts"
 import { hostArguments } from "#compiler/query/build/host.ts"
@@ -112,8 +107,8 @@ interface WorkloadOptions {
 
 /**
  * A workload as its plan reads it: one workload(...) built, parsed where its login admitted it (value.ts
- * ParsedWorkload), or a WorkloadDesc over the schema the plan names, which carries no program value, so it runs on no
- * role's reader (workloadReader). A value enters by plannedWorkload, once.
+ * ParsedWorkload), or a WorkloadDesc over the schema the plan names, which carries no program value. A value enters by
+ * plannedWorkload, once.
  */
 export type PlannedWorkload =
 	| { readonly kind: "parsed"; readonly workload: ParsedWorkload }
@@ -135,48 +130,29 @@ export interface LoginWorkloads {
 
 /**
  * One login's workloads as generate plans them before its roles' change compile (planWorkload): the login owned over
- * its base, whose roles' world views its plan serves beside its programs (loginViewTypes), its roles as parsed, in the
- * login's order, on whose readers its served compile compiles its reads (reads.ts loginReads), its workloads, as
+ * its base, whose roles' world views its plan serves beside its programs (loginViewTypes), its workloads, as
  * LoginWorkloads holds them, and the artifacts its programs are planned over, over the law model its served file
  * compiles over: the configured schema's for a login over its level, its level's for a login over a level below
  * (cli/generate.ts plannedLogins), so the plan reads each program as its served compile reads it and the front end it
- * keeps of a ChangeSet, and the check of a read, is the one that compile takes (planned.ts PlannedFrontends).
+ * keeps of a ChangeSet is the one that compile takes (planned.ts PlannedFrontends).
  */
 export interface ServedLoginWorkloads {
 	readonly login: OwnedLogin
-	readonly roles: ReadonlyArray<ParsedRole>
 	readonly workloads: ReadonlyArray<ParsedWorkload>
 	readonly artifacts: SchemaArtifacts
 }
 
-/**
- * One login's workloads as the plan reads them (workloadPlanned): by the login's name, each over its artifacts, with
- * the roles its reads are checked on for their served compile (LoginReader), none for a plan no served compile follows.
- */
+/** One login's workloads as the plan reads them (workloadPlanned): by the login's name, each over its artifacts. */
 interface PlannedLoginWorkloads extends LoginWorkloads {
 	readonly artifacts: SchemaArtifacts
-	readonly readers: ReadonlyArray<LoginReader>
-}
-
-/**
- * A role of a login as a workload's plan reads its reads on it (workloadReader): as parsed, the role a workload runs on
- * (roles.ts programsOn); as the login owns it (roles.ts loginRole); and as its reads read it, its content's reader role
- * (reads.ts RoleReaders readerRole), the one its served compile reads through.
- */
-interface LoginReader {
-	readonly input: ParsedRole
-	readonly owned: OwnedRole
-	readonly reader: OwnedRole
 }
 
 /**
  * Where a workload's plan hands its served compile what that compile would make again (planned.ts PlannedFrontends):
- * each ChangeSet's front end over the role its workload runs on, and each read's check on the role whose reader its
- * served compile compiles it on (plannedRead).
+ * each ChangeSet's front end over the role its workload runs on.
  */
 interface PlanKeep {
 	readonly frontend: (planned: PlannedFrontend) => void
-	readonly check: (planned: PlannedCheck) => void
 }
 
 export interface WorkloadPlan extends WorkloadPhysical {
@@ -234,15 +210,14 @@ type ProgramPlan = {
 )
 
 /**
- * A program's plan, and a ChangeSet's front end with the clock binding it was compiled under, or a read's check on its
- * workload's reader (plannedRead): the front end or check its served compile reads again where it is the one that
- * compile makes (planned.ts PlannedFrontends), never the plan's, which holds no IR (ProgramPlan).
+ * A program's plan, and a ChangeSet's front end with the clock binding it was compiled under: the front end its served
+ * compile reads again where it is the one that compile makes (planned.ts PlannedFrontends), never the plan's, which
+ * holds no IR (ProgramPlan). A read's plan alone: its check is its compile's (program/compile.ts compileQuery).
  */
 type Planned =
 	| {
 			readonly kind: "read"
 			readonly plan: ProgramPlan
-			readonly checked: PriorCheck
 	  }
 	| {
 			readonly kind: "write"
@@ -251,19 +226,18 @@ type Planned =
 			readonly clock: ClockBinding
 	  }
 
-/** The plan of the program `name`, `program`, of a workload read over `reads`, its reads checked on `reader`. */
+/** The plan of the program `name`, `program`, of a workload read over `reads`. */
 const programPlan = (
 	name: string,
 	program: ProgramDesc,
 	reads: WorkloadReads,
-	clock: ClockBinding,
-	reader: WorkloadReader
+	clock: ClockBinding
 ): Result.Result<Planned, CompileError> => {
 	switch (program.kind) {
 		case "query":
 		case "answered": {
 			const { kind, query } = program
-			return Result.map(plannedRead(query, reads, clock, reader), ({ read, checked }): Planned => {
+			return Result.map(queryRead(query, reads, clock), (read): Planned => {
 				const served = servedTypesOf(name, read.params, rowsIr(read).roots)
 				switch (kind) {
 					case "query":
@@ -276,11 +250,10 @@ const programPlan = (
 									reads.artifacts.laws.checked,
 									footprintOf(read.dag, read.facts, read.params)
 								)
-							},
-							checked
+							}
 						}
 					case "answered":
-						return { kind: "read", plan: { kind, served }, checked }
+						return { kind: "read", plan: { kind, served } }
 				}
 			})
 		}
@@ -302,7 +275,7 @@ const programPlan = (
 			)
 		}
 		case "clocked":
-			return programPlan(name, program.program, reads, program.clock, reader)
+			return programPlan(name, program.program, reads, program.clock)
 	}
 }
 
@@ -335,105 +308,6 @@ const inlinedOf = (query: QueryDesc, world: WorkloadWorld): InlinedQuery =>
 /** The query the base reads of `query`, `inlined` its inlining: the inlined query, or the query itself. */
 const overBase = (query: QueryDesc, inlined: InlinedQuery): QueryDesc =>
 	inlined.kind === "inlined" ? inlined.query : query
-
-/**
- * A query program's checked IR as its plan reads it (queryRead), with the check it hands the query's served compile on
- * its workload's reader `reader` (workloadReader). A query that reads no world relation of its role is checked once,
- * on the reader, the check its served compile makes (program/compile.ts compileQuery), and its IR read from that check
- * over the base's rows (analyzedOf), as the base's check of it reads: each relation it reads is one its role holds
- * whole, the base's own, so the two checks admit one DAG, and the base's is dropped. A query that reads a world
- * relation keeps the base's check of it with each world relation's definition inlined (world.ts inlineWorlds): its
- * footprint and access read the base relations that definition reads, a DAG the reader's check, which reads the
- * relation's view, is not; and the plan hands its served compile no check of it, since one made here would move that
- * compile's check into the plan, held across the gap between them, and save none. A reader that refuses the query
- * hands none either, and the query is checked over the base: its served compile meets the refusal itself.
- */
-const plannedRead = (
-	query: QueryDesc,
-	reads: WorkloadReads,
-	clock: ClockBinding,
-	reader: WorkloadReader
-): Result.Result<{ readonly read: AnalyzedQuery; readonly checked: PriorCheck }, CompileError> => {
-	const base = reads.artifacts.checked
-	const inlined = inlinedOf(query, reads.world)
-	if (reader.kind === "reader" && inlined.kind === "unchanged") {
-		const session = CheckSession.own()
-		const admitted = checkQuery(reader.world, query, {
-			read: "rows",
-			label: "query",
-			clock,
-			session
-		})
-		if (admitted.ok) {
-			return Result.map(analyzedOf(admitted.value, base), (read) => ({
-				read,
-				checked: {
-					kind: "planned",
-					checked: {
-						over: reader.world,
-						desc: query,
-						read: "rows",
-						clock,
-						admitted: admitted.value,
-						session
-					}
-				}
-			}))
-		}
-	}
-	return Result.map(analyzedQuery(overBase(query, inlined), base, clock), (read) => ({
-		read,
-		checked: ownCheck
-	}))
-}
-
-/**
- * What a workload's plan checks its reads on (plannedRead): the reader of a role of its login (`reader`), by the role's
- * owned name, which keys the check it hands the served compile (planned.ts CheckKey `role`), and its reader's checked
- * schema over the base; or the base (`base`), where no role's reader checks them, and the plan hands its served compile
- * no check.
- */
-type WorkloadReader =
-	| {
-			readonly kind: "reader"
-			readonly role: RoleName
-			readonly world: CheckedSchema<RoleWorld>
-	  }
-	| { readonly kind: "base" }
-
-/** No role's reader: the plan checks a workload's reads over the base (WorkloadReader `base`). */
-const baseReader: WorkloadReader = Object.freeze({ kind: "base" })
-
-/**
- * The reader a workload's plan checks its reads on (WorkloadReader): the first of its login's roles `readers`, in the
- * login's order, the order its served compile compiles the reads on them in (reads.ts loginReads), that the workload
- * `input` runs on (roles.ts programsOn), a full role for a workload over a level, whose world holds every relation of
- * the base whole, so a check on its reader admits the query the base's check admits; with its writes erased
- * (reads.ts readerRole), checked over `schema`, the checked schema its served compile builds that reader's artifacts
- * over (reads.ts ReadCompiles readerOf), and so the one checked schema of that role (analysis/schema.ts
- * CheckedSchema roleOver). The base where no such role runs it, or its reader is refused: the plan checks its reads over it.
- */
-const workloadReader = (
-	input: PlannedWorkload,
-	readers: ReadonlyArray<LoginReader>,
-	schema: CheckedSchema<RealityWorld>
-): WorkloadReader => {
-	if (input.kind === "described") {
-		return baseReader
-	}
-	const { workload } = input
-	for (const reader of readers) {
-		if (workload.schema.kind !== "role" && !reader.owned.full) {
-			continue
-		}
-		if (!runsOn(reader.input, workload) || workload.programs.length === 0) {
-			continue
-		}
-		const world = schema.roleOver(reader.reader)
-		return world.ok ? { kind: "reader", role: reader.owned.name, world: world.value } : baseReader
-	}
-	return baseReader
-}
 
 /**
  * What a workload's programs are checked as: reality, or a role with its checked schema. Its programs' plans read the
@@ -729,8 +603,8 @@ const baseName = (schema: SchemaInput): string =>
  * arms a B-tree of either range's keys serves or the range formula a GiST index serves; a ChangeSet adds the primary key each written relation's statements match facts on, which its key
  * index serves. A query's footprint is read from the same IR (logical/routes.ts footprintOf): a program over a role
  * reads that role's world relations' definitions, and one over a level runs on full roles alone (roles.ts programsOn),
- * whose relations are the base's, whole, so it reads the base's relations on every role it runs on. A query that reads
- * no world relation is checked on its workload's reader (plannedRead), the check its served compile takes from `keep`.
+ * whose relations are the base's, whole, so it reads the base's relations on every role it runs on. A query's check is
+ * dropped once its plan is read off it: its served compile checks it again (program/compile.ts compileQuery).
  * A program the checker refuses is refused with its CompileError, at its path in the workload, naming the program and
  * its workload (WorkloadPlanRefused).
  */
@@ -754,9 +628,7 @@ const loginPlans = (
  * Each program of one workload of `login` with its plan, in its record's order (loginPlans), each ChangeSet's front end
  * over the role its workload runs on handed to `keep` under its key (planned.ts FrontendKey), the one its served compile
  * on that role reads again; a ChangeSet of a workload over a level runs on full roles alone (roles.ts programsOn),
- * whose checked worlds its plan's front end over the base is none of, so none is kept. Each read's check on the
- * workload's reader (workloadReader), where its plan made one (plannedRead), is handed to `keep` under its key
- * (planned.ts CheckKey), the check its served compile on that role's reader would make.
+ * whose checked worlds its plan's front end over the base is none of, so none is kept.
  */
 const workloadPlans = (
 	login: PlannedLoginWorkloads,
@@ -773,12 +645,11 @@ const workloadPlans = (
 	if (!reads.ok) {
 		return Result.err(planRefused(reads.error))
 	}
-	const reader = workloadReader(input, login.readers, artifacts.checked)
 	const programs: Array<readonly [ProgramName, ProgramPlan]> = []
 	for (const [key, program] of Object.entries(workload.value.desc.programs)) {
 		const name = ProgramName(key)
 		const planned = Result.mapError(
-			programPlan(name, program, reads.value, noClock, reader),
+			programPlan(name, program, reads.value, noClock),
 			(e): WorkloadPlanRefused => ({
 				kind: "program",
 				workload: input,
@@ -802,20 +673,6 @@ const workloadPlans = (
 					source: transactionClock
 				},
 				frontend: value.frontend
-			})
-		}
-		if (value.kind === "read" && value.checked.kind === "planned" && reader.kind === "reader") {
-			const { checked } = value.checked
-			keep.check({
-				key: {
-					laws: artifacts.laws,
-					login: login.login,
-					role: reader.role,
-					program: name,
-					clock: checked.clock,
-					read: checked.read
-				},
-				checked
 			})
 		}
 		programs.push([name, value.plan])
@@ -960,23 +817,21 @@ export const compileWorkload = (
 	options: WorkloadOptions
 ): Result.Result<WorkloadPlan, WorkloadPlanRefused> =>
 	workloadPlanned(
-		logins.map((login) => ({ ...login, artifacts: options.artifacts, readers: [] })),
+		logins.map((login) => ({ ...login, artifacts: options.artifacts })),
 		schema,
 		options,
-		{ frontend: () => undefined, check: () => undefined },
+		{ frontend: () => undefined },
 		silentPhases
 	)
 
 /**
  * The plan of `logins` over `schema` (compileWorkload), each login's programs over its own artifacts
- * (ServedLoginWorkloads `artifacts`), with the front end it compiled of each ChangeSet of a workload over a role, and
- * the check it made of each read on the reader of the role its served compile compiles it on first (plannedRead), the
- * reader `readers` gives the role's content (reads.ts RoleReaders readerRole), which its served compile reads through
- * given the same `readers` (planned.ts PlannedFrontends): what the served compile of the logins over the same artifacts reads where it would
- * compile that front end or check that query again (servedWorkload), so a generate compiles each such ChangeSet's front
- * end once, a login's over a level below the configured schema's alike, and checks each such read once. compileWorkload
- * keeps none, and checks every read over the base, so a plan no served compile follows holds no front end or check
- * past its program's plan. Each login's programs are a phase reported to `phases` (`workloadLogin`). The plan serves
+ * (ServedLoginWorkloads `artifacts`), with the front end it compiled of each ChangeSet of a workload over a role
+ * (planned.ts PlannedFrontends): what the served compile of the logins over the same artifacts reads where it would
+ * compile that front end again (servedWorkload), so a generate compiles each such ChangeSet's front end once, a login's
+ * over a level below the configured schema's alike. compileWorkload keeps none, so a plan no served compile follows
+ * holds no front end past its program's plan. Every read is checked over the base for its plan, and its check dropped
+ * once its plan is read off it. Each login's programs are a phase reported to `phases` (`workloadLogin`). The plan serves
  * every role's world views beside the programs (loginViewTypes), since the roles' change compile lowers each view under
  * the artifacts planned from it; compileWorkload's, which no change compile follows, serves its programs alone. The
  * plan's schema is the options' artifacts', the configured schema's.
@@ -985,7 +840,6 @@ export const planWorkload = (
 	logins: ReadonlyArray<ServedLoginWorkloads>,
 	schema: SchemaInput,
 	options: WorkloadOptions,
-	readers: RoleReaders,
 	phases: Phases
 ): Result.Result<
 	{ readonly plan: WorkloadPlan; readonly frontends: PlannedFrontends },
@@ -993,7 +847,7 @@ export const planWorkload = (
 > => {
 	const views: Array<ServedTypes> = []
 	const plannedLogins: Array<PlannedLoginWorkloads> = []
-	for (const { login, roles, workloads, artifacts } of logins) {
+	for (const { login, workloads, artifacts } of logins) {
 		const types = loginViewTypes(login, artifacts)
 		if (!types.ok) {
 			return types
@@ -1006,19 +860,10 @@ export const planWorkload = (
 		plannedLogins.push({
 			login: login.name,
 			workloads: parsedWorkloads(workloads),
-			artifacts,
-			readers: roles.map((input) => {
-				const owned = loginRole(input, login)
-				const role = defined(
-					named.value.roles.find((r) => r.owned === owned),
-					`role ${owned.name} of login ${login.name}, which namedLogin named`
-				)
-				return { input, owned, reader: readers.readerRole(role, artifacts.checked) }
-			})
+			artifacts
 		})
 	}
 	const frontends: Array<PlannedFrontend> = []
-	const checks: Array<PlannedCheck> = []
 	return Result.map(
 		workloadPlanned(
 			plannedLogins,
@@ -1027,23 +872,19 @@ export const planWorkload = (
 			{
 				frontend: (planned) => {
 					frontends.push(planned)
-				},
-				check: (planned) => {
-					checks.push(planned)
 				}
 			},
 			phases
 		),
 		(plan) => ({
 			plan: { ...plan, params: servedTogether([plan.params, ...views]) },
-			frontends: new PlannedFrontends(frontends, checks)
+			frontends: new PlannedFrontends(frontends)
 		})
 	)
 }
 
 /** The plan of `logins` over `schema`, each login's programs over its artifacts, each ChangeSet's front end over a role
- * and each read's check on its workload's reader handed to `keep` with its key, each login's programs reported to
- * `phases`; its schema the options' artifacts'. */
+ * handed to `keep` with its key, each login's programs reported to `phases`; its schema the options' artifacts'. */
 const workloadPlanned = (
 	logins: ReadonlyArray<PlannedLoginWorkloads>,
 	schema: SchemaInput,
@@ -1369,15 +1210,7 @@ export const servedWorkload = <S extends ParamSource>(
 			)
 			const reads = log.kept(`login ${login.name}`, () =>
 				phased(phases, { name: "loginReads", of: [login.name] }, () =>
-					loginReads(
-						login.workload,
-						roles,
-						login.clock,
-						login.artifacts,
-						readCompiles,
-						login.name,
-						login.planned
-					)
+					loginReads(login.workload, roles, login.clock, login.artifacts, readCompiles)
 				)
 			)
 			if (!reads.ok) {

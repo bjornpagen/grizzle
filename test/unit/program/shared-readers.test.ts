@@ -84,10 +84,9 @@ export const aQueryCompilesOnTheRoleItRunsOnWhicheverRoleOfItsReadersContentIsLi
 		kills: [
 			{
 				file: "packages/engine/src/program/workload/reads.ts",
-				original:
-					"const compile = readerCompile(compiles, compiles.readers.readerOf(role, base), role.input)",
+				original: "compiledRead(member, compiles, reader, role.input, clock)",
 				replacement:
-					"const compile = readerCompile(compiles, compiles.readers.readerOf(role, base), [...roles.values()][0]?.input ?? role.input)",
+					"compiledRead(member, compiles, reader, [...roles.values()][0]?.input ?? role.input, clock)",
 				why: "A shared reader compiles every query as a program of its first role: a query over the reader, listed second behind the writer, is refused as built over none of the levels it compiles against."
 			}
 		]

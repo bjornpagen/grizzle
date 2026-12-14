@@ -1,6 +1,7 @@
-import type { CompiledPage, RowsForm } from "#adapter/reader/reader.ts"
+import type { RowsForm } from "#adapter/reader/reader.ts"
 import type { ReadCalled, ServableVariants } from "#compiler/plan/change.ts"
 import type { InstalledSource } from "#compiler/plan/common.ts"
+import type { ServablePage } from "#compiler/plan/read.ts"
 import type { MemberForm } from "#compiler/plan/serve.ts"
 
 /**
@@ -22,6 +23,6 @@ export interface CalledRead {
  */
 export type WorkloadForm = MemberForm<{
 	readonly read: CalledRead
-	readonly page: CompiledPage
+	readonly page: ServablePage
 	readonly variants: ServableVariants<InstalledSource>
 }>

@@ -8,7 +8,7 @@ import type { HeldName } from "#compiler/core/identity.ts"
 import { isList } from "#compiler/core/record.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
-import type { PageFill } from "#compiler/ir/products.ts"
+import type { CallerParamDecl, ClockParamDecl, PageFill } from "#compiler/ir/products.ts"
 import { Roster } from "#compiler/ir/scalar.ts"
 import type { Footprint } from "#compiler/logical/routes.ts"
 import type {
@@ -32,6 +32,7 @@ import type {
 	ServedRoleForm
 } from "#compiler/served/forms.ts"
 import {
+	type ServedSource,
 	type ServedSpine,
 	servedHeading,
 	servedProgram,
@@ -43,29 +44,78 @@ import { transactionAdvice } from "#compiler/sql/advice.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import type { PlanResolver } from "#compiler/sql/index-ref.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
+import { type Reach, ReachOf } from "#compiler/sql/reach.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 
 /**
- * A query compiled for a role's rows, `compiled`, served as one call reads it (served/forms.ts ServedRead): the declared
- * parameters a call supplies (QueryTemplate params), its template's artifact and its Description's delivered spine
- * (served/read.ts), each read off the one compiled template, its records' decoder, the key its rows are delivered under (`key`: its own, templateKey, or its
- * page's, pageKey), and how it is called (`live`): answered, or what wakes its watch, from its footprint, the workload
- * plan's (program/workload/compile.ts WorkloadFootprints), its tables named as installed (servedReadLive).
+ * A query compiled for a role's rows as its served read is projected from it (served/forms.ts ServedRead), and nothing
+ * of the compile beside: the declared parameters a call supplies (QueryTemplate params) and those it binds to the
+ * database's clock, its template's artifact on its Description's delivered spine (served/read.ts servedSource), the key
+ * its rows are delivered under (templateKey), its statement's plan (`readPlans`), which the installation that serves it
+ * resolves into its advice once it holds its indexes (servableAdvice), and what its statement reaches (sql/reach.ts).
+ * A generate holds one of every read of every login from their compile to their served files (program/workload/reads.ts
+ * CompiledRead), so each holds what its served file states and no IR: a template's lowering, its checked and analyzed
+ * DAGs and its statement's AST were each read's whole compile, held for every read at once (qti-pie's Timeback
+ * installation at grizzle 88800236: 7 MB a paged scan read, its 269 members past V8's 4 GiB heap).
+ */
+export interface ServableRows {
+	readonly params: ReadonlyArray<CallerParamDecl>
+	readonly clocked: ReadonlyArray<ClockParamDecl>
+	readonly source: ServedSource
+	readonly key: ServedKey
+	readonly plans: ReadonlyArray<ReadPlan<AccessIndexRequest>>
+	readonly reach: Reach
+}
+
+/** What `statements` reach as PostgreSQL runs them (sql/reach.ts), any of them a call sends. */
+const reachOf = (statements: ReadonlyArray<SqlStatement>): Reach => {
+	const reach = new ReachOf()
+	for (const s of statements) {
+		reach.statement(s)
+	}
+	return reach.reach()
+}
+
+/** A query compiled for a role's rows, `compiled`, as its served read is projected from it (ServableRows). */
+export const servableRows = ({ template, desc }: CompiledTemplate): ServableRows => ({
+	params: template.params,
+	clocked: template.clocked,
+	source: servedSource(template.run, servedSpine(desc)),
+	key: templateKey(template),
+	plans: readPlans(template),
+	reach: reachOf(readStatements(template))
+})
+
+/**
+ * A query's rows, `rows` (ServableRows), served as one call reads it (served/forms.ts ServedRead): its parameters and
+ * source, its records' decoder, the key its rows are delivered under (`key`: its own, ServableRows key, or its page's,
+ * pageKey), how it is called (`live`): answered, or what wakes its watch, from its footprint, the workload plan's
+ * (program/workload/compile.ts WorkloadFootprints), its tables named as installed (servedReadLive), and its advice.
  */
 export const servedRead = (
-	{ template, desc }: CompiledTemplate,
+	rows: ServableRows,
 	decoder: RowDecoder<unknown>,
 	key: ServedKey,
 	live: ServedReadLive,
 	advice: Advice
 ): ServedRead => ({
-	params: template.params,
-	source: servedSource(template.run, servedSpine(desc)),
+	params: rows.params,
+	source: rows.source,
 	decoder: decoder.form,
 	key,
 	live,
 	advice
 })
+
+/**
+ * What a servable read or page is planned under (served/forms.ts ServedRead and ServedPage `advice`): its statements'
+ * plans, each read resolved by the installation that serves it (`resolve`), refused as UninstalledIndex where it holds
+ * no index a read reads through (sql/advice.ts transactionAdvice).
+ */
+export const servableAdvice = (
+	servable: { readonly plans: ReadonlyArray<ReadPlan<AccessIndexRequest>> },
+	resolve: PlanResolver
+): Result.Result<Advice, CompileError> => transactionAdvice(servable.plans, resolve)
 
 /** The plan of the one statement a read of `template` sends (served/forms.ts ServedRead). */
 export const readPlans = (template: QueryTemplate): ReadonlyArray<ReadPlan<AccessIndexRequest>> => [
@@ -155,7 +205,7 @@ const servedFootprint = (footprint: Footprint, names: PhysicalNames): ServedFoot
 	)
 
 /** The key a page's rows are delivered under: the fields of the completed order it pages by (served/forms.ts ServedPage). */
-export const pageKey = (page: ServedPage): ServedKey => ({
+export const pageKey = (page: ServedPageBody): ServedKey => ({
 	fields: page.order.keys.map((k) => k.column)
 })
 
@@ -182,17 +232,19 @@ const servedPageProgram = <F extends PageFill>(
 	)
 }
 
+/** A page as its served form holds it, but for its advice (served/forms.ts ServedPage). */
+export type ServedPageBody = Omit<ServedPage, "advice">
+
 /**
- * An ordered query's page, served (served/forms.ts ServedPage): its order, comparators and heading, and each window
- * variant's program with its statement's spec emitted now under the installation's codes `codes`, on its read's
+ * An ordered query's page, served but for its advice (ServedPageBody): its order, comparators and heading, and each
+ * window variant's program with its statement's spec emitted now under the installation's codes `codes`, on its read's
  * delivered spine `spine`.
  */
-export const servedPage = (
+const servedPageBody = (
 	page: PageTemplate,
 	spine: ServedSpine,
-	codes: Codebook,
-	advice: Advice
-): ServedPage => {
+	codes: Codebook
+): ServedPageBody => {
 	const { requests } = page.artifact
 	const request = <V extends PageVariant>(
 		program: PageRequestProgram<V>
@@ -214,10 +266,46 @@ export const servedPage = (
 			last: request(requests.last),
 			before: request(requests.before),
 			at: request(requests.at)
-		},
-		advice
+		}
 	}
 }
+
+/**
+ * An ordered query's page, served (served/forms.ts ServedPage): its body (servedPageBody), its statements' specs emitted
+ * under `codes` on its read's delivered spine `spine`, under `advice`.
+ */
+export const servedPage = (
+	page: PageTemplate,
+	spine: ServedSpine,
+	codes: Codebook,
+	advice: Advice
+): ServedPage => ({ ...servedPageBody(page, spine, codes), advice })
+
+/**
+ * A paged member's page as its served page is projected from it (ServedPageBody), and nothing of the compile beside,
+ * as a read's rows are (ServableRows): the declared parameters its page read's template states, its body served on its
+ * read's delivered spine `spine` under `codes`, every window variant's statement's plan (`pagePlans`), which the
+ * installation resolves into its advice (servableAdvice), and what every window's statement reaches.
+ */
+export interface ServablePage {
+	readonly params: ReadonlyArray<CallerParamDecl>
+	readonly page: ServedPageBody
+	readonly plans: ReadonlyArray<ReadPlan<AccessIndexRequest>>
+	readonly reach: Reach
+}
+
+/** A page template `page`, of the query template `compiled` compiled for pages, as its served page is projected from it. */
+export const servablePage = (
+	page: PageTemplate,
+	compiled: CompiledTemplate,
+	spine: ServedSpine,
+	codes: Codebook
+): ServablePage => ({
+	params: compiled.template.params,
+	page: servedPageBody(page, spine, codes),
+	plans: pagePlans(page),
+	reach: reachOf(pageStatements(page))
+})
 
 /**
  * Every Roster a served value holds, a type's among them, each container read once however many hold it. The walk is

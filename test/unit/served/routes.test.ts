@@ -15,7 +15,8 @@
  *   field climbs through the nodes that keep its value, and a field routes by a parameter that ties it on every path;
  *   logical/routes.ts footprintOf pushes what each node's consumers read down from the roots instead.
  * - Key: a read's served key is the fields of the completed orders its optimized root, an ordered result, delivers in,
- *   each once (program/served.ts templateKey), total over its rows by the order completion (logical/order.ts, held by
+ *   each once (program/served.ts templateKey; the oracle compiles the read's template again, since the served form
+ *   holds no IR), total over its rows by the order completion (logical/order.ts, held by
  *   test/unit/analysis/logical/order.test.ts); a paged read's is the fields of its page's.
  */
 

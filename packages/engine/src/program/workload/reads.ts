@@ -9,7 +9,7 @@ import { compareStrings } from "#compiler/core/order.ts"
 import { type ClockSource, noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { compilePageOf, type PageTemplate } from "#compiler/lower/shapes/page/compile.ts"
 import type { NamedRole } from "#compiler/physical/ddl/names.ts"
-import { ownCheck, type PriorCheck, readBinding } from "#compiler/program/compile.ts"
+import { readBinding } from "#compiler/program/compile.ts"
 import type { BuiltQuery, ParsedRole } from "#compiler/program/input.ts"
 import {
 	type RealityArtifacts,
@@ -17,7 +17,12 @@ import {
 	roleArtifacts,
 	type SchemaArtifacts
 } from "#compiler/program/schema.ts"
-import { pagePlans, pageStatements, readPlans, readStatements } from "#compiler/program/served.ts"
+import {
+	type ServablePage,
+	type ServableRows,
+	servablePage,
+	servableRows
+} from "#compiler/program/served.ts"
 import {
 	type CompiledTemplate,
 	type ExecutionRequest,
@@ -28,13 +33,12 @@ import {
 	changeRefusals,
 	type ServableRole
 } from "#compiler/program/workload/change.ts"
-import type { PlannedFrontends } from "#compiler/program/workload/planned.ts"
 import { programsOn } from "#compiler/program/workload/roles.ts"
 import type { ParsedWorkload, ReadDesc, WorkloadProgram } from "#compiler/program/workload/value.ts"
 import type { OwnedRole, OwnedWrite } from "#compiler/schema/own.ts"
-import type { SqlStatement } from "#compiler/sql/ast.ts"
+import { servedSpine } from "#compiler/served/spine.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
-import { type Reach, ReachOf } from "#compiler/sql/reach.ts"
+import { joinedReach, type Reach } from "#compiler/sql/reach.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 
 /**
@@ -63,30 +67,6 @@ export interface ReadTemplate {
 }
 
 /**
- * How a read's query is compiled for a request: against a role and its artifacts (program/template.ts templateFor), its
- * check the one generate's workload plan made of it (`prior`), where that is the one its compile would make.
- */
-type ReadCompile = (
-	query: BuiltQuery,
-	request: ExecutionRequest,
-	prior: PriorCheck
-) => Result.Result<ReadTemplate, CompileError>
-
-/**
- * A paged member's page: its ordered query compiled for pages by `compile` and its page template compiled over the
- * page that compile completed (pageOf); what generate's workload plan reads the plans of and a
- * served file serves. Its query spells no parent variable of an attachment: its Description was read where its
- * workload was built (program/input.ts parseBuiltQuery), which refuses one.
- */
-const pagedTemplate = (
-	query: BuiltQuery,
-	compile: ReadCompile
-): Result.Result<ReadTemplate & { readonly page: PageTemplate }, CompileError> =>
-	Result.flatMap(compile(query, pageRequest, ownCheck), (read) =>
-		Result.map(pageOf(read), (page) => ({ ...read, page }))
-	)
-
-/**
  * The page template of a query compiled for pages, over the page its compile completed (lower/shapes/page/compile.ts
  * compilePageOf).
  */
@@ -103,20 +83,22 @@ export type ReadMember = Exclude<WorkloadProgram, { readonly kind: "changeSet" }
 export type RowsMember = Exclude<ReadMember, { readonly kind: "paged" }>
 
 /**
- * A read member compiled for a role over its artifacts, once (compiledRead), with the member: its rows' statement
- * (`rows`), a query's, an ordered query's or a key's lookup, and a paged member's page besides (`paged`), its ordered
- * query compiled for pages and its every window (pagedTemplate). What generate's workload plan reads the plans of
- * (readPlansOf), which the installation asks its indexes for, and what the role's served form is projected from
- * (adapter/served/login.ts), advised by the indexes the installation then holds: the snapshot resolves a read's index,
- * and no read compiles again for its served file.
+ * A read member compiled for a role over its artifacts, once (compiledRead), with the member, as its served form is
+ * projected from it: its rows' statement (`rows`, ServableRows), a query's, an ordered query's or a key's lookup, and a
+ * paged member's page besides (`paged`, ServablePage), its ordered query compiled for pages and its every window. What
+ * generate's workload plan reads the plans of (readPlansOf), which the installation asks its indexes for, and what the
+ * role's served form is projected from (adapter/served/login.ts), advised by the indexes the installation then holds:
+ * the snapshot resolves a read's index, and no read compiles again for its served file. It holds what the served file
+ * states of the read and no IR of its compile, so a generate's reads, held from their compile to their served files,
+ * hold their served forms, never every read's lowering at once.
  */
 export type CompiledRead =
-	| { readonly kind: "rows"; readonly member: RowsMember; readonly rows: ReadTemplate }
+	| { readonly kind: "rows"; readonly member: RowsMember; readonly rows: ServableRows }
 	| {
 			readonly kind: "paged"
 			readonly member: Extract<ReadMember, { readonly kind: "paged" }>
-			readonly rows: ReadTemplate
-			readonly page: ReadTemplate & { readonly page: PageTemplate }
+			readonly rows: ServableRows
+			readonly page: ServablePage
 	  }
 
 /**
@@ -167,9 +149,7 @@ interface RoleReader {
  * ReadCompiles, and a holder of several compiles of one login under one snapshot, each its own workloads, gives each
  * the one RoleReaders, so each reader's artifacts are built once for all of them (adapter/served/compile.ts
  * SnapshotCompiler). Each reader reads as its content's reader role over its base's checked schema (readerRole),
- * the one a generate's workload plan checks the read on, the plan and the served compile given the one RoleReaders, so
- * the check the plan hands a read's compile is over the schema that compile checks on (program/compile.ts
- * CheckedRead `over`), whichever login's role of the content either met first.
+ * whichever login's role of the content met it first.
  */
 export class RoleReaders {
 	readonly #readers = new Map<RealityArtifacts, Array<RoleReader>>()
@@ -183,7 +163,7 @@ export class RoleReaders {
 	 * role of its content's (ReaderContent), so every role of one content reads as one role, its checked schema one
 	 * (analysis/schema.ts CheckedSchema roleOver).
 	 */
-	readerRole(named: NamedRole, schema: CheckedSchema): OwnedRole {
+	#readerRole(named: NamedRole, schema: CheckedSchema): OwnedRole {
 		const content = readerContent(named)
 		const roles = this.#roles.getOrInsertComputed(schema, () => [])
 		const known = roles.find((r) => sameContent(r.content, content))
@@ -203,7 +183,7 @@ export class RoleReaders {
 		if (known !== undefined) {
 			return known
 		}
-		const owned = this.readerRole(role.named, base.checked)
+		const owned = this.#readerRole(role.named, base.checked)
 		const reader: RoleReader = {
 			content,
 			artifacts: once(() => roleArtifacts({ ...role.named, owned }, base))
@@ -215,21 +195,27 @@ export class RoleReaders {
 
 /**
  * The reads of one generate's logins, compiled once for each reader of `readers` (RoleReaders) over each login's
- * artifacts, each query once for each request: what every login's read compile reads (loginReads), so a query its
- * workloads run on several roles that read alike compiles once. Its compiles are its own, held for its life alone:
- * the readers' artifacts may outlive it, its workloads' queries never do.
+ * artifacts, each query once for each request, and each page once: what every login's read compile reads
+ * (loginReads), so a query its workloads run on several roles that read alike compiles once. Each compile is kept as
+ * its served form is projected from it (ServableRows, ServablePage), its template dropped once projected, so what it
+ * keeps is the served forms of its reads and no read's IR. Its compiles are its own, held for its life alone: the
+ * readers' artifacts may outlive it, its workloads' queries never do.
  */
 export class ReadCompiles {
 	readonly readers: RoleReaders
-	readonly #compiled = new Map<
+	readonly #rows = new Map<
 		RoleReader,
 		Map<
 			BuiltQuery,
 			Array<{
 				readonly request: ExecutionRequest
-				readonly read: Result.Result<ReadTemplate, CompileError>
+				readonly read: Result.Result<ServableRows, CompileError>
 			}>
 		>
+	>()
+	readonly #pages = new Map<
+		RoleReader,
+		Map<BuiltQuery, Result.Result<ServablePage, CompileError>>
 	>()
 
 	constructor(readers: RoleReaders) {
@@ -237,61 +223,89 @@ export class ReadCompiles {
 	}
 
 	/**
-	 * `query` compiled for `request` over `reader`'s artifacts, once for the reader, as a program of the role `role`
-	 * names: a query is built over its own role, which a reader shared by roles of one content compiles it under, so a
-	 * query over any of them is a program of the role it runs on, its check `prior`'s planned one where that is the one its compile
-	 * would make. A check handed to a query the reader compiled already is dropped unread.
+	 * `query` compiled for `request` over `reader`'s artifacts (template), once for the reader, as its served read is
+	 * projected from it (ServableRows).
 	 */
-	compiled(
+	rows(
 		reader: RoleReader,
 		role: ParsedRole,
 		query: BuiltQuery,
-		request: ExecutionRequest,
-		prior: PriorCheck
-	): Result.Result<ReadTemplate, CompileError> {
-		const known = this.#compiled
+		request: ExecutionRequest
+	): Result.Result<ServableRows, CompileError> {
+		const known = this.#rows
 			.getOrInsertComputed(reader, () => new Map())
 			.getOrInsertComputed(query, () => [])
 		const kept = known.find((k) => sameContent(k.request, request))
 		if (kept !== undefined) {
 			return kept.read
 		}
-		const read = Result.flatMap(reader.artifacts(), (artifacts) =>
-			Result.map(templateFor(query, role, artifacts, request, prior), (compiled) => ({
-				compiled,
-				artifacts
-			}))
-		)
+		const read = Result.map(template(reader, role, query, request), (t) => servableRows(t.compiled))
 		known.push({ request, read })
 		return read
 	}
+
+	/**
+	 * A paged member's page: its ordered query compiled for pages over `reader`'s artifacts (template) and its page
+	 * template compiled over the page that compile completed (pageOf), once for the reader, as its served page is
+	 * projected from it (ServablePage), on its Description's delivered spine, under the codes of the artifacts it compiled
+	 * against. Its query spells no parent
+	 * variable of an attachment: its Description was read where its workload was built (program/input.ts
+	 * parseBuiltQuery), which refuses one.
+	 */
+	page(
+		reader: RoleReader,
+		role: ParsedRole,
+		query: BuiltQuery
+	): Result.Result<ServablePage, CompileError> {
+		const known = this.#pages.getOrInsertComputed(reader, () => new Map())
+		const kept = known.get(query)
+		if (kept !== undefined) {
+			return kept
+		}
+		const page = Result.flatMap(template(reader, role, query, pageRequest), (read) =>
+			Result.map(pageOf(read), (p) =>
+				servablePage(p, read.compiled, servedSpine(read.compiled.desc), read.artifacts.names.codes)
+			)
+		)
+		known.set(query, page)
+		return page
+	}
 }
 
-/** How the reads of the role `role` names compile through `reader` (ReadCompiles `compiled`). */
-const readerCompile =
-	(compiles: ReadCompiles, reader: RoleReader, role: ParsedRole): ReadCompile =>
-	(query, request, prior) =>
-		compiles.compiled(reader, role, query, request, prior)
+/**
+ * `query` compiled for `request` over `reader`'s artifacts, as a program of the role `role` names: a query is built
+ * over its own role, which a reader shared by roles of one content compiles it under, so a query over any of them is a
+ * program of the role it runs on.
+ */
+const template = (
+	reader: RoleReader,
+	role: ParsedRole,
+	query: BuiltQuery,
+	request: ExecutionRequest
+): Result.Result<ReadTemplate, CompileError> =>
+	Result.flatMap(reader.artifacts(), (artifacts) =>
+		Result.map(templateFor(query, role, artifacts, request), (compiled) => ({
+			compiled,
+			artifacts
+		}))
+	)
 
 /**
- * `member` compiled for a role through its reader's compile `compile` (readerCompile), its clocked readings counting
- * from `source` (rowsRequest), its rows' check `prior`'s planned one where that is the one their compile would make, as its served
- * form reads it (CompiledRead): a read that does not compile is its CompileError.
+ * `member` compiled for a role through its reader `reader` in `compiles` (ReadCompiles), its clocked readings counting
+ * from `source` (rowsRequest), as its served form reads it (CompiledRead): a read that does not compile is its
+ * CompileError.
  */
 const compiledRead = (
 	member: ReadMember,
-	compile: ReadCompile,
-	source: ClockSource,
-	prior: PriorCheck
+	compiles: ReadCompiles,
+	reader: RoleReader,
+	role: ParsedRole,
+	source: ClockSource
 ): Result.Result<CompiledRead, CompileError> => {
 	const rowsOf = (rowsMember: RowsMember) =>
 		Result.map(
-			compile(rowsMember.input, rowsRequest(rowsMember.desc, source), prior),
-			(rows): CompiledRead => ({
-				kind: "rows",
-				member: rowsMember,
-				rows
-			})
+			compiles.rows(reader, role, rowsMember.input, rowsRequest(rowsMember.desc, source)),
+			(rows): CompiledRead => ({ kind: "rows", member: rowsMember, rows })
 		)
 	switch (member.kind) {
 		case "query":
@@ -300,9 +314,9 @@ const compiledRead = (
 			return rowsOf(member)
 		case "paged":
 			return Result.flatMap(
-				compile(member.input, rowsRequest(member.desc, source), prior),
+				compiles.rows(reader, role, member.input, rowsRequest(member.desc, source)),
 				(rows) =>
-					Result.map(pagedTemplate(member.input, compile), (page): CompiledRead => ({
+					Result.map(compiles.page(reader, role, member.input), (page): CompiledRead => ({
 						kind: "paged",
 						member,
 						rows,
@@ -321,9 +335,9 @@ const compiledRead = (
 export const readPlansOf = (read: CompiledRead): ReadonlyArray<ReadPlan<AccessIndexRequest>> => {
 	switch (read.kind) {
 		case "rows":
-			return readPlans(read.rows.compiled.template)
+			return read.rows.plans
 		case "paged":
-			return [...readPlans(read.rows.compiled.template), ...pagePlans(read.page.page)]
+			return [...read.rows.plans, ...read.page.plans]
 	}
 }
 
@@ -332,20 +346,11 @@ export const readPlansOf = (read: CompiledRead): ReadonlyArray<ReadPlan<AccessIn
  * one statement's, and a paged member's every window's besides, a call sending one of them.
  */
 export const readReachOf = (read: CompiledRead): Reach => {
-	const reach = new ReachOf()
-	for (const s of readStatementsOf(read)) {
-		reach.statement(s)
-	}
-	return reach.reach()
-}
-
-/** Every statement a compiled read's served form may send (`readPlansOf`), as its builder stated it. */
-const readStatementsOf = (read: CompiledRead): ReadonlyArray<SqlStatement> => {
 	switch (read.kind) {
 		case "rows":
-			return readStatements(read.rows.compiled.template)
+			return read.rows.reach
 		case "paged":
-			return [...readStatements(read.rows.compiled.template), ...pageStatements(read.page.page)]
+			return joinedReach([read.rows.reach, read.page.reach])
 	}
 }
 
@@ -359,10 +364,8 @@ export type RoleReads = ReadonlyMap<string, CompiledRead>
 /**
  * Every read member of `workload` compiled on each of the roles `roles` that it runs on (programsOn), through the
  * role's reader over the login's artifacts `base` (ReadCompiles), once for every role that reads alike, its clocked
- * readings counting from `clock` (reads.ts compiledRead), its rows' check the one generate's workload plan made on the
- * role (program/compile.ts CheckedRead), taken from `planned` at `login`, the role's name, the program's and the clock
- * binding the rows are read under (planned.ts PlannedFrontends takeCheck), once, none where the plan made none, in the
- * roles' order: what the installation asks the indexes of a login's reads for
+ * readings counting from `clock` (reads.ts compiledRead), each checked in its compile (program/compile.ts
+ * compileQuery), in the roles' order: what the installation asks the indexes of a login's reads for
  * (servedWorkload), before any of them is projected, so the served file each is projected into later resolves every
  * read it makes, and what that served file projects. A read that does not compile on a role is that role's
  * ChangeRefused at the program. A read whose compile dies of a defect is kept at its role and program, and the reads go
@@ -374,33 +377,19 @@ export const loginReads = (
 	roles: ReadonlyMap<RoleName, ServableRole>,
 	clock: ClockSource,
 	base: RealityArtifacts,
-	compiles: ReadCompiles,
-	login: string,
-	planned: PlannedFrontends
+	compiles: ReadCompiles
 ): Result.Result<ReadonlyMap<RoleName, RoleReads>, ChangeRefused> =>
 	defectsKept((log): Result.Result<ReadonlyMap<RoleName, RoleReads>, ChangeRefused> => {
 		const out = new Map<RoleName, RoleReads>()
 		for (const [name, role] of roles) {
-			const compile = readerCompile(compiles, compiles.readers.readerOf(role, base), role.input)
+			const reader = compiles.readers.readerOf(role, base)
 			const reads = new Map<string, CompiledRead>()
 			for (const member of programsOn(role.input, workload)) {
 				if (member.kind === "changeSet") {
 					continue
 				}
 				const read = log.kept(`role ${name}, program ${member.name}`, () =>
-					compiledRead(
-						member,
-						compile,
-						clock,
-						planned.takeCheck({
-							laws: base.laws,
-							login,
-							role: name,
-							program: member.name,
-							clock: rowsRequest(member.desc, clock).clock,
-							read: "rows"
-						})
-					)
+					compiledRead(member, compiles, reader, role.input, clock)
 				)
 				if (!read.ok) {
 					continue

@@ -299,20 +299,16 @@ export const writeCall = (write: ServableWrite, pins: ScanPins): PlannedCall => 
 })
 
 /**
- * One call of a served read, which sends one of `statements`: a read's or a key's one statement, a paged read's one
- * window's (adapter page/execute.ts windowStatement), each its own text, so a call sends one text, and reaches what
- * any of them reaches.
+ * One call of a served read, which sends one of its statements, each its own text, so a call sends one text, and
+ * reaches `reach`, what any of them reaches (program/served.ts ServableRows and ServablePage `reach`): a read's or a
+ * key's one statement, a paged read's one window's (adapter page/execute.ts windowStatement).
  */
-export const readCall = (
-	statements: NonEmptyReadonlyArray<SqlStatement>,
-	pins: ScanPins
-): PlannedCall => {
-	const reach = new ReachOf()
-	for (const s of statements) {
-		reach.statement(s)
-	}
-	return { frame: { kind: "read" }, texts: 1, reach: reach.reach(), pins }
-}
+export const readCall = (reach: Reach, pins: ScanPins): PlannedCall => ({
+	frame: { kind: "read" },
+	texts: 1,
+	reach,
+	pins
+})
 
 /** Whether `trigger` fires for a write's `event`: its event's, and an update of a column it names, if it names any. */
 const fires = (trigger: PlannedTrigger, event: WriteEvent): boolean => {

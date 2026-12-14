@@ -48,7 +48,7 @@ import type { OptimizedProgram } from "#compiler/lower/optimize/pipeline.ts"
 import type { DeliveredPart } from "#compiler/lower/shapes/index.ts"
 import { ledgerTableName } from "#compiler/physical/ddl/ledger.ts"
 import type { IndexResolver } from "#compiler/physical/indexes/ref.ts"
-import { ownCheck, readAdvice } from "#compiler/plan/read.ts"
+import { readAdvice } from "#compiler/plan/read.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import type { InstalledArtifacts } from "#compiler/program/schema.ts"
 import { servedSession } from "#compiler/program/session.ts"
@@ -470,9 +470,7 @@ export const compile = <S>(
 	const start = performance.now()
 	/** The runtime parses the caller's query once (program/compile.ts queryInput), then compiles it. */
 	const compile = () =>
-		Engine.flatMap(queryInput(query), (input) =>
-			templateFor(input, reading, artifacts, request, ownCheck)
-		)
+		Engine.flatMap(queryInput(query), (input) => templateFor(input, reading, artifacts, request))
 	const compiled = unwrap(compile(), "compile")
 	const compileFirstMs = round(performance.now() - start)
 	const warm: Array<number> = []

@@ -17,7 +17,7 @@ import type { WriteOutcome } from "#compiler/live/index.ts"
 import { type ClockSource, codeNames, defect, Engine } from "#compiler/plan/common.ts"
 import { type RowDecoder, transactionClock } from "#compiler/plan/common.ts"
 import { fenceQuery } from "#compiler/plan/migration.ts"
-import { ownCheck, templateFor } from "#compiler/plan/read.ts"
+import { templateFor } from "#compiler/plan/read.ts"
 import type { AnyLoginRole } from "#compiler/types/schema/world.ts"
 import { leaseOf, testDeadline } from "#test/support/deadline.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
@@ -55,7 +55,7 @@ export const roleContextOf = (
 		role: schema.desc,
 		artifacts,
 		compile: (query, request) =>
-			Engine.map(templateFor(query, schema, artifacts, request, ownCheck), (template) => ({
+			Engine.map(templateFor(query, schema, artifacts, request), (template) => ({
 				compiled: template,
 				artifacts
 			})),

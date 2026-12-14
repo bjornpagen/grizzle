@@ -292,7 +292,7 @@ const memberClocked = (member: WorkloadForm): ReadonlyArray<ClockParamDecl> => {
 		case "read":
 		case "key":
 		case "paged":
-			return member.read.form.compiled.template.clocked
+			return member.read.form.rows.clocked
 		case "change":
 			return Arr.flatMap(compiledWrites(member.variants), (write) => write.clocked)
 	}

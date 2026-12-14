@@ -59,11 +59,10 @@ import {
 } from "#compiler/plan/migration.ts"
 import {
 	pageKey,
-	type QueryTemplate,
-	readAdvice,
+	type ServableRows,
+	servableAdvice,
 	servedReadLive,
 	servedRead,
-	templateKey,
 	type IndexResolver
 } from "#compiler/plan/read.ts"
 import {
@@ -149,21 +148,25 @@ const tablesOf = (installed: SnapshotTables, readable: ReadonlySet<string>): Ser
 	return out
 }
 
+/** The key a read's rows are delivered under where no page keys them: its rows' own (engine program/served.ts templateKey). */
+const ownKey = (rows: ServableRows): ServedKey => rows.key
+
 /**
- * A rows form's read, served: its compiled template (its template and its Description's spine), its decoder's form, the key its rows are delivered
- * under, its template's own (templateKey) unless a page's is given, and how it is called, `live` (served/forms.ts
+ * A rows form's read, served: its rows as the workload plan projected them (engine program/served.ts ServableRows), its
+ * decoder's form, the key its rows are delivered under, its rows' own (ownKey) unless a page's is given, and how it is
+ * called, `live` (served/forms.ts
  * ServedReadLive), refused as UninstalledIndex where its advice reads through an index the installation `resolve`
  * resolves by does not hold.
  */
 const readOf = (
 	form: RowsForm<unknown>,
 	live: ServedReadLive,
-	key: (template: QueryTemplate) => ServedKey,
+	key: (rows: ServableRows) => ServedKey,
 	resolve: IndexResolver
 ): Result.Result<ServedRead, CompileError> => {
-	const { compiled } = form
-	return Result.map(toResult(readAdvice(compiled.template, resolve)), (advice) =>
-		servedRead(compiled, form.decoder(), key(compiled.template), live, advice)
+	const { rows } = form
+	return Result.map(toResult(servableAdvice(rows, resolve)), (advice) =>
+		servedRead(rows, form.decoder(), key(rows), live, advice)
 	)
 }
 
@@ -233,22 +236,17 @@ const memberOf = (
 	switch (member.kind) {
 		case "read":
 			return Result.map(
-				readOf(member.read.form, liveOf(member.read.called), templateKey, resolve),
+				readOf(member.read.form, liveOf(member.read.called), ownKey, resolve),
 				(read): ServedMemberForm => ({ name, kind: "read", read })
 			)
 		case "key":
 			return Result.map(
-				readOf(member.read.form, liveOf(member.read.called), templateKey, resolve),
+				readOf(member.read.form, liveOf(member.read.called), ownKey, resolve),
 				(read): ServedMemberForm => ({ name, kind: "key", fields: member.fields, read })
 			)
 		case "paged":
 			return Result.gen(function* () {
-				const page = yield* servedPageOf(
-					member.page,
-					member.read.form.compiled.desc,
-					names.codes,
-					resolve
-				)
+				const page = yield* servedPageOf(member.page, resolve)
 				const read = yield* readOf(
 					member.read.form,
 					liveOf(member.read.called),
@@ -389,9 +387,9 @@ const memberParams = (member: WorkloadForm): ReadonlyArray<CallerParamDecl> => {
 	switch (member.kind) {
 		case "read":
 		case "key":
-			return member.read.form.compiled.template.params
+			return member.read.form.rows.params
 		case "paged":
-			return [...member.read.form.compiled.template.params, ...member.page.compiled.template.params]
+			return [...member.read.form.rows.params, ...member.page.params]
 		case "change":
 			return Arr.flatMap(variantsWrites(member.variants), (write) => write.params)
 	}
@@ -407,7 +405,7 @@ const memberClocked = (member: WorkloadForm): ReadonlyArray<ClockParamDecl> => {
 		case "read":
 		case "key":
 		case "paged":
-			return member.read.form.compiled.template.clocked
+			return member.read.form.rows.clocked
 		case "change":
 			return Arr.flatMap(variantsWrites(member.variants), (write) => write.clocked)
 	}

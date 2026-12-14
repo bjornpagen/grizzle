@@ -6,7 +6,7 @@ import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { toQueryDescription } from "#compiler/ir/describe.ts"
 import type { LoweredProgram } from "#compiler/ir/products.ts"
-import { compileQuery, ownCheck, ownSchema, querySchema } from "#compiler/program/compile.ts"
+import { compileQuery, ownSchema, querySchema } from "#compiler/program/compile.ts"
 import { queryInput, type SchemaInput } from "#compiler/program/input.ts"
 import { schemaArtifacts } from "#compiler/program/schema.ts"
 import { type Owned, own, rostersOf } from "#compiler/schema/own.ts"
@@ -65,17 +65,13 @@ export const lowerQuery = (query: unknown): Result.Result<LoweredProgram, Compil
 	if (!artifacts.ok) {
 		return artifacts
 	}
-	const template = compileQuery(
-		choice.value.source,
-		{
-			context: "snapshot",
-			artifacts: artifacts.value,
-			read: "rows",
-			clock: noClock,
-			source: transactionClock
-		},
-		ownCheck
-	)
+	const template = compileQuery(choice.value.source, {
+		context: "snapshot",
+		artifacts: artifacts.value,
+		read: "rows",
+		clock: noClock,
+		source: transactionClock
+	})
 	if (!template.ok) {
 		return template
 	}

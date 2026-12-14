@@ -41,7 +41,6 @@ import {
 	servedPins,
 	writeCall
 } from "#compiler/plan/migration.ts"
-import { pagePlans, pageStatements, readPlans, readStatements } from "#compiler/plan/read.ts"
 
 export type { PlannedQueries } from "#compiler/plan/migration.ts"
 
@@ -124,22 +123,16 @@ const rolesOf = (compiled: SnapshotCompiled): ReadonlyArray<RoleCalls> => {
 			switch (form.kind) {
 				case "read":
 				case "key": {
-					const template = form.read.form.compiled.template
+					const { rows } = form.read.form
 					return {
 						kind: "read",
-						call: readCall(
-							readStatements(template),
-							servedPins(readPlans(template), role.resolve, advice)
-						)
+						call: readCall(rows.reach, servedPins(rows.plans, role.resolve, advice))
 					}
 				}
 				case "paged":
 					return {
 						kind: "read",
-						call: readCall(
-							pageStatements(form.page.template),
-							servedPins(pagePlans(form.page.template), role.resolve, advice)
-						)
+						call: readCall(form.page.reach, servedPins(form.page.plans, role.resolve, advice))
 					}
 				case "change":
 					return {

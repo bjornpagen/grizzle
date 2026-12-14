@@ -53,7 +53,7 @@ export type {
 	VariantFill
 } from "#compiler/lower/shapes/page/seek.ts"
 export type { SpecifiedStatement } from "#compiler/lower/template.ts"
-export { ownCheck, type QueryTemplate, readBinding } from "#compiler/program/compile.ts"
+export { type QueryTemplate, readBinding } from "#compiler/program/compile.ts"
 export { queryInput, type QueryInput } from "#compiler/program/input.ts"
 export {
 	pageAdvice,
@@ -63,6 +63,9 @@ export {
 	readAdvice,
 	readPlans,
 	readStatements,
+	type ServablePage,
+	type ServableRows,
+	servableAdvice,
 	servedPage,
 	servedRead,
 	servedReadLive,

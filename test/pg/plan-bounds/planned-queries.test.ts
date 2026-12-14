@@ -279,10 +279,9 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 			},
 			{
 				file: "packages/engine/src/program/planned.ts",
-				original: '\treturn { frame: { kind: "read" }, texts: 1, reach: reach.reach(), pins }\n',
-				replacement:
-					'\treturn { frame: { kind: "read" }, texts: statements.length, reach: reach.reach(), pins }\n',
-				why: "A paged read charged a text for every window's statement, where a call sends one window's: its bound counts entries its call never makes, past the exact count of a read that succeeds."
+				original: '\tframe: { kind: "read" },\n\ttexts: 1,\n',
+				replacement: '\tframe: { kind: "read" },\n\ttexts: 2,\n',
+				why: "A read charged a text for more than the one statement its call sends, a paged read's every window where a call sends one window's: its bound counts entries its call never makes, past the exact count of a read that succeeds."
 			}
 		]
 	}

@@ -56,7 +56,6 @@ import { paramInputText } from "#test/support/wire.ts"
 import {
 	compileQuery,
 	type NamedSchema,
-	ownCheck,
 	ownSchema,
 	type QueryTemplate,
 	querySchema,
@@ -462,17 +461,13 @@ const templateOver = (
 	options: TestCompileOptions
 ): Result.Result<OracleTemplate, CompileError> => {
 	const template = Result.flatMap(
-		compileQuery(
-			source,
-			{
-				context: options.context,
-				artifacts,
-				read: options.read,
-				clock: noClock,
-				source: transactionClock
-			},
-			ownCheck
-		),
+		compileQuery(source, {
+			context: options.context,
+			artifacts,
+			read: options.read,
+			clock: noClock,
+			source: transactionClock
+		}),
 		(compiled) => withConservative(compiled, artifacts.reads)
 	)
 	if (!template.ok) {

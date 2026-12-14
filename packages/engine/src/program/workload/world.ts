@@ -45,8 +45,8 @@ export type InlinedQuery =
  * tables' indexes its definition reads through. inlineWorlds rewrites a query over a role so that each match of a world
  * relation imports its definition instead, a query source over the base, under the same bindings: the definition's
  * heading is the world relation's, so every binding names the same column. A whole entry is the base relation of its
- * name and stays. The workload's plan reads the inlined query over the base (program/workload/compile.ts queryRead and
- * plannedRead, through analyzedQuery), its footprint and its access paths reading base relations only, so a program
+ * name and stays. The workload's plan reads the inlined query over the base (program/workload/compile.ts queryRead,
+ * through analyzedQuery), its footprint and its access paths reading base relations only, so a program
  * over a role plans exactly the indexes its views' definitions need, and a world relation's own name, which may be a
  * base relation's, never reaches an index. A variable a world relation's field named is a fresh one over the base.
  *

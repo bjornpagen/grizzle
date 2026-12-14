@@ -66,7 +66,7 @@ import {
 import type { PlanAdvice } from "#compiler/plan/common.ts"
 import {
 	type CompiledRead,
-	type ReadTemplate,
+	type ServableRows,
 	type RowsMember,
 	type IndexResolver,
 	loginReads,
@@ -318,7 +318,7 @@ export const workloadReach = (
  * (engine program/workload/compile.ts loginReads): a query's or an ordered query's rows read as its own, a key's as its
  * relation's fact.
  */
-const rowsMemberForm = (member: RowsMember, rows: ReadTemplate): WorkloadForm => {
+const rowsMemberForm = (member: RowsMember, rows: ServableRows): WorkloadForm => {
 	switch (member.kind) {
 		case "query":
 		case "ordered": {
@@ -357,7 +357,7 @@ const readForm = (read: CompiledRead): WorkloadForm => {
 					called: readCalled(member.desc),
 					form: rowsFormOf(query, read.rows, () => query.rows)
 				},
-				page: { compiled: read.page.compiled, template: read.page.page }
+				page: read.page
 			}
 		}
 	}
@@ -579,17 +579,7 @@ export const loginReadsOver = (
 	readers: RoleReaders
 ): Effect.Effect<ReadonlyMap<RoleName, RoleReads>, WorkloadRefused> =>
 	Effect.mapError(
-		fromEngine(
-			loginReads(
-				login.workload,
-				roles,
-				clock,
-				artifacts,
-				new ReadCompiles(readers),
-				login.desc.name,
-				noPlannedFrontends
-			)
-		),
+		fromEngine(loginReads(login.workload, roles, clock, artifacts, new ReadCompiles(readers))),
 		changeRefused
 	)
 
