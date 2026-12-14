@@ -110,7 +110,7 @@ data EqualityKind = EqualityIsIdentity | EqualityNotIdentity
 public export
 record RefinementSig where
   constructor MkRefinementSig
-  base : ScalarTy
+  baseTy : ScalarTy
   equality : EqualityKind
   bytes : ByteBound
 
