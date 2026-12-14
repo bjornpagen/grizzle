@@ -60,9 +60,9 @@ record Case where
 cases : List Case
 cases =
   [ MkCase "e2e: a read joining two insert-only relations, a batch insert under a native foreign key"
-      "../../core/test/desc-corpus/e2e-v1-0.desc" "catalogue/e2e-v1-0.json"
+      "../../core/test/desc-corpus/e2e-v1-0.desc" "golden/catalogue/e2e-v1-0.json"
   , MkCase "e2e over a mutable Item: a batch insert bound to its lock group, the set-wise check's parent probe"
-      "catalogue/mutable-items.desc" "catalogue/mutable-items.json"
+      "golden/catalogue/mutable-items.desc" "golden/catalogue/mutable-items.json"
   ]
 
 covering
