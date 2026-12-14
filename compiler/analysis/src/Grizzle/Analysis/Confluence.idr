@@ -257,10 +257,6 @@ export
 enforcementOf : Coordination cat -> ConstraintRef -> Lookup ConcurrencyEnforcement
 enforcementOf (MkCoordination ds) c = mapLookup decisionEnforcement (findFirst (\d => decisionRef d == c) ds)
 
-promote : RowOrder -> LockingRead -> AccessOp -> AccessOp
-promote o m (KeySel r) = KeyLock o m r
-promote _ _ op = op
-
 ||| What becomes of one access in the summary graph: out of it (a CHECK on the row's own version, which reads
 ||| no other row), promoted to a locking read (the probe of a `RowLockEPQ`
 ||| constraint), or in it. Every other check read stays in the graph, an I-confluent constraint's and a foreign
@@ -285,6 +281,6 @@ graphAccess co probeRows a = case a.origin of
     Found (NativePgLocked ForeignKeyProbe) => InGraph a
     Found IConfluent => InGraph a
     Found (RowLockEPQ m _) => case role of
-      ParentProbe => InGraph ({ op := promote probeRows m a.op } a)
+      ParentProbe => InGraph (lockingProbe probeRows m a)
       ViolationRead => InGraph a
     Found (LockGroupBarrier _) => InGraph a

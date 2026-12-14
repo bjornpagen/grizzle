@@ -42,8 +42,18 @@ acc r op = MkAccess (rel r) op [] ProgramAccess
 inGroup : String -> String -> Access -> Access
 inGroup g p a = { binds $= (MkGroupBinding (Declared (grp g)) (MkNonEmpty (KeyParam p) []) ::) } a
 
+||| The access as a check's read of constraint `c` (a read or a locking read; a write stays the program's).
 checkRead : String -> CheckRead -> Access -> Access
-checkRead c r a = { origin := CheckAccess (con c) r } a
+checkRead c r (MkAccess rl (KeySel x) bs _) = MkAccess rl (KeySel x) bs (CheckAccess (con c) r)
+checkRead c r (MkAccess rl (PredSel p x) bs _) = MkAccess rl (PredSel p x) bs (CheckAccess (con c) r)
+checkRead c r (MkAccess rl (KeyLock o m x) bs _) = MkAccess rl (KeyLock o m x) bs (CheckAccess (con c) r)
+checkRead c r (MkAccess rl (PredLock o m p) bs _) = MkAccess rl (PredLock o m p) bs (CheckAccess (con c) r)
+checkRead _ _ a = a
+
+-- A check's access that writes is unwritable: its origin admits a read or a locking read alone.
+failing "Can't find an implementation for OriginOp (CheckAccess"
+  checkDeletes : Access
+  checkDeletes = MkAccess (rel "parent") (KeyDel OneRow) [] (CheckAccess (con "fk") ParentProbe)
 
 stmt : Access -> List Access -> Statement
 stmt a as = MkStatement (MkNonEmpty a as)

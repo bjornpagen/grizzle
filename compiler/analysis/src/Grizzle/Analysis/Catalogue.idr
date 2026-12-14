@@ -363,8 +363,24 @@ data AccessOrigin : Type where
   ProgramAccess : AccessOrigin
   CheckAccess : (constraint : ConstraintRef) -> (read : CheckRead) -> AccessOrigin
 
-||| One access: its relation, what it does there, the declared lock groups whose key its parameters bind, and
-||| why it is there.
+||| What a constraint's check may do to a relation: read it (by a key or a predicate), or lock the rows it reads (a
+||| locking read). A check never inserts, updates or deletes.
+public export
+data CheckOp : AccessOp -> Type where
+  ReadsByKey : CheckOp (KeySel read)
+  ReadsByPredicate : CheckOp (PredSel pred read)
+  LocksByKey : CheckOp (KeyLock rows mode read)
+  LocksByPredicate : CheckOp (PredLock rows mode pred)
+
+||| Which operations an access of an origin may make: a program's, any; a check's, a read or a locking read alone.
+public export
+data OriginOp : AccessOrigin -> AccessOp -> Type where
+  ProgramOp : OriginOp ProgramAccess op
+  CheckReads : CheckOp op -> OriginOp (CheckAccess constraint read) op
+
+||| One access: its relation, what it does there, the lock groups whose key its terms bind, and why it is there, with
+||| the erased proof that its operation is one its origin may make (found by the constructor's auto search wherever the
+||| operation is written out), so no check's access writes.
 public export
 record Access where
   constructor MkAccess
@@ -372,6 +388,14 @@ record Access where
   op : AccessOp
   binds : List GroupBinding
   origin : AccessOrigin
+  {auto 0 allowed : OriginOp origin op}
+
+||| A check's key read promoted to a locking read in `mode` (the parent probe of a constraint a row lock enforces), its
+||| rows taken in `rows`; any other access as it stands.
+export
+lockingProbe : RowOrder -> LockingRead -> Access -> Access
+lockingProbe rows mode (MkAccess r (KeySel a) bs (CheckAccess c role)) = MkAccess r (KeyLock rows mode a) bs (CheckAccess c role)
+lockingProbe _ _ a = a
 
 ||| One SQL statement: every access it makes at its one snapshot (a join reads several relations at once), in
 ||| the order it takes their row locks (an insert's own row before the foreign-key check its trigger runs).
@@ -1062,12 +1086,14 @@ parentProbe k =
   let ps = map snd (neToList (pairedPositions k))
       a = attrsOf (ps ++ sideReads (checkParentRows k))
       keyed = isPrimaryKey (keyPositions (checkParent k)) ps
-      op = case (parentReadOf (checkObligation k), keyed) of
-             (PlainRead, True) => KeySel a
-             (PlainRead, False) => PredSel a a
-             (LockingProbe m, True) => KeyLock KeyOrder m a
-             (LockingProbe m, False) => PredLock KeyOrder m a
-  in MkAccess (sideRel (checkParent k)) op [] (CheckAccess (setWiseRef k) ParentProbe)
+  in case (parentReadOf (checkObligation k), keyed) of
+       (PlainRead, True) => probe (KeySel a)
+       (PlainRead, False) => probe (PredSel a a)
+       (LockingProbe m, True) => probe (KeyLock KeyOrder m a)
+       (LockingProbe m, False) => probe (PredLock KeyOrder m a)
+  where
+    probe : (op : AccessOp) -> {auto 0 reads : CheckOp op} -> Access
+    probe op = MkAccess (sideRel (checkParent k)) op [] (CheckAccess (setWiseRef k) ParentProbe) {allowed = CheckReads reads}
 
 ||| One commit-time probe a write runs: the set-wise check it checks and the probe its violation delta needs.
 public export
