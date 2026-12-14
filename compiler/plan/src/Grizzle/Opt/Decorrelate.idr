@@ -87,6 +87,7 @@ liftAtoms hl (AtomsSnoc rest a) = case (liftAtoms hl rest, liftAtom a) of
     liftAtom (AtomLet hd ix)       = Found (AtomLet hd (letThin (Drop ThinId) ix))
     liftAtom (AtomRows p hd)       = Found (AtomRows p hd)
     liftAtom (AtomValues hd rows)  = Found (AtomValues hd rows)
+    liftAtom (AtomImport ref)      = Found (AtomImport ref)
     liftAtom (AtomCall fn hd args) = case strengthenNamed (Drop ThinId) args of
       StrongNamed args' => Found (AtomCall fn hd args')
       NamedReadDropped  => Missing

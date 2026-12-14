@@ -30,9 +30,9 @@ record RowPred where
   predHeading : Heading
   predBody : Rel [] [checked] predHeading
 
-||| Every catalogue relation a row predicate reads.
+||| Everything a row predicate reads (its catalogue relations and imports).
 export
-rowPredRelations : RowPred -> List QualName
+rowPredRelations : RowPred -> List ReadTarget
 rowPredRelations p = relationsRead (predBody p)
 
 ------------------------------------------------------------------------------------------------------------------------

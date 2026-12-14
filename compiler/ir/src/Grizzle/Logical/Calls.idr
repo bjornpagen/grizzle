@@ -75,6 +75,7 @@ projCallsOnto (ProjCons e rest) acc = exprCallsOnto e (projCallsOnto rest acc)
 atomCallsOnto : Atom renv cenv h -> List String -> List String
 atomCallsOnto (AtomCall fn _ args) acc = fn :: namedCallsOnto args acc
 atomCallsOnto (AtomRel _) acc = acc
+atomCallsOnto (AtomImport _) acc = acc
 atomCallsOnto (AtomLet _ _) acc = acc
 atomCallsOnto (AtomRows _ _) acc = acc
 atomCallsOnto (AtomValues _ _) acc = acc

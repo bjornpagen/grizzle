@@ -24,6 +24,7 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Check.Schema
+import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Analysis.Cover
 import Grizzle.Analysis.Entails
@@ -286,8 +287,9 @@ entailChecks =
       plansFor = \incs, sites, ds => andThen (effectsOf (depsOf 4 2 incs) ds wpath sites) (\w =>
                                        constraintPlans (depsOf 4 2 incs) (map constraintOf incs) [w])
       tuple = MkDeclaredConstraint (cpath "tupleD") (TupleConstraint (rel 3) [0, 1])
-      derivedPlans = andThen (effectsOf (depsOf 4 2 []) [(rel 3, [rel 1])] wpath [InsertSite (rel 1)]) (\w =>
-                       constraintPlans (depsOf 4 2 []) [tuple] [w])
+      derivedOver = \reads => andThen (effectsOf (depsOf 4 2 []) [(rel 3, reads)] wpath [InsertSite (rel 1)]) (\w =>
+                                 constraintPlans (depsOf 4 2 []) [tuple] [w])
+      derivedPlans = derivedOver [LocalRel (rel 1)]
    in
   [ MkCheck "parallel declarations: the first is eliminated, the second stays enforced"
       (eliminatedPaths (eliminate (depsOf 3 1 parallel) (map constraintOf parallel)) == ["d1"])
@@ -326,6 +328,10 @@ entailChecks =
       (not (accepted (plansFor restrictIncs [UpdateSite (rel 1) ["nope"] CountUnused] [])))
   , MkCheck "an insert into a relation a derived relation reads reaches the derived relation's constraint"
       (planIs derivedPlans wpath (cpath "tupleD") True)
+  , MkCheck "an insert anywhere reaches the constraint of a derived relation that reads an import"
+      (planIs (derivedOver [ImportedExport (MkExportSource "metis" 1 "IssuedItem")]) wpath (cpath "tupleD") True)
+  , MkCheck "negative control: an insert into a relation no derived relation reads reaches no derived constraint"
+      (planIs (derivedOver [LocalRel (rel 2)]) wpath (cpath "tupleD") False)
   , MkCheck "two declarations of one path: the later replaces the earlier, never a malformed answer"
       (let dupA = decl "dup" (single 0 1) Immediate RestrictChildren
            dupB = decl "dup" (incDepOf 0 1 [(1, 1)]) Immediate RestrictChildren

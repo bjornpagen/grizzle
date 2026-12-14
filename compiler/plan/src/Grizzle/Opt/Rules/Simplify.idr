@@ -30,13 +30,15 @@ import Grizzle.Opt.Rewrite
 -- What may raise
 
 ||| Whether an atom may raise when evaluated: a declared call (its totality is the function's, which the registry does
-||| not state), or a let-bound relation (its binding is not in view here, so it counts as one that may).
+||| not state), a let-bound relation (its binding is not in view here, so it counts as one that may), or an import (its
+||| definition is its exporter's, not in view here either).
 atomMayRaise : Atom renv cenv h -> Bool
 atomMayRaise (AtomRel _)      = False
 atomMayRaise (AtomLet _ _)    = True
 atomMayRaise (AtomRows _ _)   = False
 atomMayRaise (AtomValues _ _) = False
 atomMayRaise (AtomCall _ _ _) = True
+atomMayRaise (AtomImport _)   = True
 
 atomsMayRaise : Atoms renv cenv out -> Bool
 atomsMayRaise AtomsNil           = False

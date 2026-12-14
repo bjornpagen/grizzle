@@ -53,6 +53,36 @@ export
 relRefKeys : RelRef h -> NonEmpty (NonEmpty Nat)
 relRefKeys (MkRelRef _ _ ks) = ks
 
+||| Which export an import reads: the exporting installation (its declared stable key, such as `metis`), the interface
+||| generation of the exporter the import is typed by, and the export's name in that interface: the export's declared
+||| interface, which with its heading (`ImportRef`) is what a reader may rely on. Every part is the exporter's
+||| interface as this database stores it, never re-derived by the importer, and every part reaches a program's key and
+||| digest (Logical.Build's `programKey`), so a program reading an equally shaped export of another owner, generation
+||| or name is another program. The export's definition is not part of it: within a generation the exporter may
+||| change the definition only under a checked equivalence (the same rows), which leaves every reader's program as it
+||| was; the interface generation and the binding manifest pin the definition, not the reader.
+public export
+record ExportSource where
+  constructor MkExportSource
+  exporter : String
+  generation : Nat
+  exportName : String
+
+||| An export of another installation of this database, read where it is: its source and its heading, as the
+||| exporter's interface generation states them. It states no key: a key the exporter declares is trusted only once
+||| it is verified (enforced by a stored table, or proved of the definition) and the interface says so, so until then
+||| the closure reads an import's rows as possibly repeating. An import is only ever read: the builder admits it in
+||| reads, pages, watches and computed derived relations and refuses it in a write program, a stored derived relation
+||| and a lock key, directly or through a computed derived relation that reads one, since another owner's writes
+||| would have to maintain or serialize them.
+public export
+data ImportRef : Heading -> Type where
+  MkImportRef : (source : ExportSource) -> (hd : Heading) -> ImportRef hd
+
+export
+importSource : ImportRef h -> ExportSource
+importSource (MkImportRef src _) = src
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Match regions
 ------------------------------------------------------------------------------------------------------------------------
@@ -71,6 +101,8 @@ data Atom : List Heading -> List Heading -> Heading -> Type where
   AtomValues : (hd : Heading) -> List (LitRow (attributes hd)) -> Atom renv cenv hd
   ||| A declared set-returning function, its arguments over the correlation context.
   AtomCall : (fn : String) -> (hd : Heading) -> NamedArgs cenv -> Atom renv cenv hd
+  ||| An export of another installation of this database, read in the same statement (one snapshot).
+  AtomImport : ImportRef h -> Atom renv cenv h
 
 ||| The atoms of a region, first atom deepest: after atoms h1 .. hn the region's row context is hn :: .. :: h1 :: cenv,
 ||| so atom i (0-based, in the rule's order) is row n - 1 - i and the correlation rows follow at n and above.
@@ -461,6 +493,8 @@ data AtomIdentity : Type where
   OfValues : (rowsKey : String) -> (rows : Nat) -> AtomIdentity
   ||| A call, by its function and the canonical key of its arguments.
   OfCall : (fn : String) -> (argsKey : String) -> AtomIdentity
+  ||| An import, by its source (two occurrences of one export at one generation have one identity).
+  OfImport : ExportSource -> AtomIdentity
 
 ||| One atom of a region view: its identity, its arity and its declared keys (attribute positions; none for an atom
 ||| that declares none).
@@ -502,6 +536,7 @@ viewAtom (AtomRows p hd) = MkViewAtom (OfRows p) (length (attributes hd)) []
 viewAtom (AtomValues hd rows) =
   MkViewAtom (OfValues (fastConcat (map (literalsKey . litRowLiterals) rows)) (length rows)) (length (attributes hd)) []
 viewAtom (AtomCall fn hd args) = MkViewAtom (OfCall fn (namedArgsKey args)) (length (attributes hd)) []
+viewAtom (AtomImport (MkImportRef src hd)) = MkViewAtom (OfImport src) (length (attributes hd)) []
 
 viewAtoms : Atoms renv cenv out -> List ViewAtom
 viewAtoms atoms = reverse (go atoms)
@@ -574,6 +609,7 @@ thinAtom _ (AtomLet hd ix) = AtomLet hd ix
 thinAtom _ (AtomRows p hd) = AtomRows p hd
 thinAtom _ (AtomValues hd rows) = AtomValues hd rows
 thinAtom t (AtomCall fn hd args) = AtomCall fn hd (thinNamed t args)
+thinAtom _ (AtomImport ref) = AtomImport ref
 
 -- A region's atoms moved to a larger correlation context, with the thinning lifted over the region's own rows.
 data ThinnedAtoms : List Heading -> List Heading -> List Heading -> Type where
@@ -640,6 +676,7 @@ strengthenAtom _ (AtomValues hd rows) = StrongAtom (AtomValues hd rows)
 strengthenAtom t (AtomCall fn hd args) = case strengthenNamed t args of
   StrongNamed args' => StrongAtom (AtomCall fn hd args')
   NamedReadDropped => AtomReadsDropped
+strengthenAtom _ (AtomImport ref) = StrongAtom (AtomImport ref)
 
 -- A region's atoms moved to a smaller correlation context: the thinning lifted over the region's own rows.
 data StrongAtomsR : List Heading -> List Heading -> List Heading -> Type where
@@ -767,6 +804,7 @@ letsAtom _ (AtomRel ref) = AtomRel ref
 letsAtom _ (AtomRows p hd) = AtomRows p hd
 letsAtom _ (AtomValues hd rows) = AtomValues hd rows
 letsAtom _ (AtomCall fn hd args) = AtomCall fn hd args
+letsAtom _ (AtomImport ref) = AtomImport ref
 
 letsAtoms : Thin r r' -> Atoms r c out -> Atoms r' c out
 letsAtoms _ AtomsNil = AtomsNil
@@ -802,6 +840,7 @@ unletsAtom _ (AtomRel ref) = Found (AtomRel ref)
 unletsAtom _ (AtomRows p hd) = Found (AtomRows p hd)
 unletsAtom _ (AtomValues hd rows) = Found (AtomValues hd rows)
 unletsAtom _ (AtomCall fn hd args) = Found (AtomCall fn hd args)
+unletsAtom _ (AtomImport ref) = Found (AtomImport ref)
 
 export
 unletsAtoms : Thin r r' -> Atoms r' c out -> Lookup (Atoms r c out)
@@ -889,6 +928,7 @@ letSubAtom _ (AtomRel ref) = AtomRel ref
 letSubAtom _ (AtomRows p hd) = AtomRows p hd
 letSubAtom _ (AtomValues hd rows) = AtomValues hd rows
 letSubAtom _ (AtomCall fn hd args) = AtomCall fn hd args
+letSubAtom _ (AtomImport ref) = AtomImport ref
 
 letSubAtoms : LetSub r r' -> Atoms r c out -> Atoms r' c out
 letSubAtoms _ AtomsNil = AtomsNil
@@ -918,14 +958,28 @@ replaceLetAtom body a = letSubRel (LetSubHere a) body
 -- Relations read
 ------------------------------------------------------------------------------------------------------------------------
 
--- Each function puts its relations before an accumulator, in reading order (linear in the term's size).
-atomsRead : Atoms renv cenv out -> List QualName -> List QualName
+||| What a term reads: a relation of this installation's catalogue (base or derived), or an export of another
+||| installation. One list holds both, so no consumer can read a term's relations and miss its imports.
+public export
+data ReadTarget : Type where
+  LocalRel : QualName -> ReadTarget
+  ImportedExport : ExportSource -> ReadTarget
+
+atomRead : Atom renv cenv h -> List ReadTarget -> List ReadTarget
+atomRead (AtomRel ref) acc = LocalRel (relRefName ref) :: acc
+atomRead (AtomImport ref) acc = ImportedExport (importSource ref) :: acc
+atomRead (AtomLet _ _) acc = acc
+atomRead (AtomRows _ _) acc = acc
+atomRead (AtomValues _ _) acc = acc
+atomRead (AtomCall _ _ _) acc = acc
+
+-- Each function puts its reads before an accumulator, in reading order (linear in the term's size).
+atomsRead : Atoms renv cenv out -> List ReadTarget -> List ReadTarget
 atomsRead AtomsNil acc = acc
-atomsRead (AtomsSnoc rest (AtomRel ref)) acc = atomsRead rest (relRefName ref :: acc)
-atomsRead (AtomsSnoc rest _) acc = atomsRead rest acc
+atomsRead (AtomsSnoc rest a) acc = atomsRead rest (atomRead a acc)
 
 mutual
-  relationsReadOnto : Rel renv cenv h -> List QualName -> List QualName
+  relationsReadOnto : Rel renv cenv h -> List ReadTarget -> List ReadTarget
   relationsReadOnto (Join _ atoms _ _ _ _) acc = atomsRead atoms acc
   relationsReadOnto (GroupBy _ input _ _) acc = relationsReadOnto input acc
   relationsReadOnto (OrderLimit _ input _ _ _) acc = relationsReadOnto input acc
@@ -934,14 +988,14 @@ mutual
   relationsReadOnto (Let bound body _) acc = relationsReadOnto bound (relationsReadOnto body acc)
   relationsReadOnto (DJoin _ left right _ _) acc = relationsReadOnto left (relationsReadOnto right acc)
 
-  armsRead : List (Rel renv cenv h) -> List QualName -> List QualName
+  armsRead : List (Rel renv cenv h) -> List ReadTarget -> List ReadTarget
   armsRead [] acc = acc
   armsRead (a :: as) acc = relationsReadOnto a (armsRead as acc)
 
-||| Every catalogue relation a term reads (base or derived), let-bound relations included, in reading order, repeats
-||| kept.
+||| Everything a term reads: each catalogue relation (base or derived) and each import, let-bound relations included,
+||| in reading order, repeats kept.
 export
-relationsRead : Rel renv cenv h -> List QualName
+relationsRead : Rel renv cenv h -> List ReadTarget
 relationsRead r = relationsReadOnto r []
 
 ||| A term with its environments and heading, for lists of terms of different shapes.
@@ -969,6 +1023,7 @@ atomHeadingOf (AtomLet hd _) = MkHeadingOf hd
 atomHeadingOf (AtomRows _ hd) = MkHeadingOf hd
 atomHeadingOf (AtomValues hd _) = MkHeadingOf hd
 atomHeadingOf (AtomCall _ hd _) = MkHeadingOf hd
+atomHeadingOf (AtomImport (MkImportRef _ hd)) = MkHeadingOf hd
 
 mutual
   ||| A term's heading, read from the node that states it.

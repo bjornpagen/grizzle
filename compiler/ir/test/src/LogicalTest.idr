@@ -11,6 +11,10 @@
 ||| - Calls: a declared function called at each site a term can hold one (a selection, an application's or a call's
 |||   argument, a call atom and its arguments, a grouping, an order key, a limit, a dependent join's right side and
 |||   output, a let's binding and body, a fixpoint's arm, a union's third arm) is named by `functionsCalled`, in order.
+||| - Imports: a read of an export is a program of its own source. Two reads differing only in the exporter, the
+|||   generation, the export's name or the heading have different program keys and digests (an equally shaped export
+|||   of the wrong owner is another program); equal sources give one key. `relationsRead` names each catalogue
+|||   relation and each import in reading order, through lets, unions and dependent joins.
 ||| Any failure exits 1.
 module LogicalTest
 
@@ -22,6 +26,9 @@ import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Calls
+import Grizzle.Logical.Write
+import Grizzle.Logical.Build
+import Grizzle.Encoding.Sha256
 
 %default total
 
@@ -272,9 +279,57 @@ callCases =
 callFailures : List Failure
 callFailures = concatMap (\(label, got, want) => failIf (got /= want) "functionsCalled" label) callCases
 
+------------------------------------------------------------------------------------------------------------------------
+-- Imports
+------------------------------------------------------------------------------------------------------------------------
+
+-- metis's IssuedItem at generation 1, as an interface states it; each of otherSources differs from it in one part.
+issued : ExportSource
+issued = MkExportSource "metis" 1 "IssuedItem"
+
+importAs : (h : Heading) -> ExportSource -> Rel renv cenv h
+importAs h src = mkJoin h (AtomsSnoc AtomsNil (AtomImport (MkImportRef src h))) [] (identityProj {ctx = cenv} h) SetHead
+
+importOf : ExportSource -> Rel renv cenv LogicalTest.hQ
+importOf = importAs hQ
+
+readOf : {h : Heading} -> Rel [] [] h -> LogicalProgram
+readOf r = ReadLogical (MkReadIR (MkDeclPath DeclQuery (qual "issued")) [] Many [] (OutNode h [])
+                                 (MkNestedPlan r ByResultKey NoChildren) Unpaged)
+
+otherSources : List (String, ExportSource)
+otherSources =
+  [ ("another exporter", { exporter := "qti" } issued)
+  , ("another generation", { generation := 2 } issued)
+  , ("another export", { exportName := "IssuedQuestion" } issued)
+  ]
+
+importFailures : List Failure
+importFailures =
+  let base = readOf (importOf issued) in
+  concatMap (\(label, v) => let other = readOf (importOf v) in
+               failIf (programKey other == programKey base) "programKey" label
+               ++ failIf (compareDigest (programDigest other) (programDigest base) == EQ) "programDigest" label)
+            otherSources
+  ++ failIf (programKey (readOf (importAs hR issued)) == programKey base) "programKey" "another heading"
+  ++ failIf (programKey (readOf (importOf issued)) /= programKey base) "programKey" "one source, one key"
+  ++ failIf (map readName (relationsRead {renv = []} {cenv = []} nested)
+             /= ["import IssuedItem", "import IssuedQuestion", "import IssuedItem", "relation P"])
+            "relationsRead" "a let, a union and a dependent join"
+  where
+    hR : Heading
+    hR = MkHeading (qual "Q") [MkAttribute "d" TyInt8] Refl
+    readName : ReadTarget -> String
+    readName (LocalRel q) = "relation " ++ q.name
+    readName (ImportedExport x) = "import " ++ x.exportName
+    nested : Rel renv cenv LogicalTest.hQ
+    nested = mkLet (importOf issued)
+               (mkDJoin DSemi (mkFacetUnion (importOf ({ exportName := "IssuedQuestion" } issued)) (importOf issued) [])
+                        (mkJoin hT (AtomsSnoc AtomsNil (AtomRel refP)) [] ProjNil SetHead) SemiOut)
+
 main : IO ()
 main = do
-  let failures = maskFailures ++ equalityFailures ++ renameFailures ++ callFailures
+  let failures = maskFailures ++ equalityFailures ++ renameFailures ++ callFailures ++ importFailures
   case failures of
     [] => putStrLn ("grizzle-logical-test: every check holds (" ++ show termCount ++ " relational terms, "
                     ++ show (length termSet) ++ " scalar terms, " ++ show (length termSet * length termSet) ++ " pairs)")

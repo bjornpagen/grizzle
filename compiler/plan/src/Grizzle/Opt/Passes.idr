@@ -90,6 +90,7 @@ atomWeight (AtomRows _ _)         = 1
 atomWeight (AtomValues _ [])      = 0
 atomWeight (AtomValues _ (_ :: _)) = 1
 atomWeight (AtomCall _ _ _)       = 1
+atomWeight (AtomImport _)         = 1
 
 atomsWeight : Atoms renv cenv out -> Nat
 atomsWeight AtomsNil           = 0
@@ -389,6 +390,7 @@ mutual
   atomCalls (AtomsSnoc rest (AtomLet _ _))      = atomCalls rest
   atomCalls (AtomsSnoc rest (AtomRows _ _))     = atomCalls rest
   atomCalls (AtomsSnoc rest (AtomValues _ _))   = atomCalls rest
+  atomCalls (AtomsSnoc rest (AtomImport _))     = atomCalls rest
 
 ||| A call's row bound: its function's declared one, whatever its arguments, only declared (an estimate, never a proved
 ||| cap) until the emitted SQL checks it as the call runs; for a function that declares none (the checker refuses every

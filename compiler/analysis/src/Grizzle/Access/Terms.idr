@@ -206,6 +206,11 @@ occurrence s v eqs used i q hd =
         ([], c :: cs) => refuse s (ReadOutsideView q (MissingConditions (MkNonEmpty c cs)) 0)
         (a :: as, c :: cs) => refuse s (ReadOutsideView q (MissingAttributesAndConditions (MkNonEmpty a as) (MkNonEmpty c cs)) 0)
 
+||| An import's release is its exporter's (`ExportReleased`), which the access proofs do not compose yet.
+export
+importRefused : String
+importRefused = "an import of another installation's export where an access proof reads (its exporter's release is not yet composed)"
+
 export
 callRefused : String
 callRefused = "a function call where an access proof reads (its body's reads are not yet known to the access proofs)"
@@ -219,6 +224,7 @@ atomsAt s v eqs used i (AtomsSnoc rest a) =
     one : Atom renv cenv h -> Outcome Reading
     one (AtomRel (MkRelRef q hd _)) = occurrence s v eqs used i q hd
     one (AtomCall _ _ _) = notYet s callRefused
+    one (AtomImport _) = notYet s importRefused
     one _ = Done nothingRead
 
 ||| The effects of a node's scalar terms (a selection, a projection, a grouping, an order): a call is refused, and a

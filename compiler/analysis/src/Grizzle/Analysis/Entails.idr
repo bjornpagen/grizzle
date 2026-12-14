@@ -141,16 +141,17 @@ export
 effectList : WriteEffects -> List Effect
 effectList = effects
 
-||| Each derived relation and the relations its definition reads.
+||| Each derived relation and what its definition reads: relations of this installation, and imports of other
+||| installations' exports.
 public export
 Derivations : Type
-Derivations = List (QualName, List QualName)
+Derivations = List (QualName, List ReadTarget)
 
 export
 derivationsOf : LogicalSet -> Derivations
 derivationsOf s = map (\r => (relName r, readsOf (relDefinition r))) (derivedRelations s)
   where
-    readsOf : Definition h -> List QualName
+    readsOf : Definition h -> List ReadTarget
     readsOf (Intensional q) = relationsRead q
     readsOf (Extensional _) = []
 
@@ -180,14 +181,20 @@ cascades incs start = mapKeys (go (S (length incs)) start (relSet start))
         isCascade CascadeChildren = True
         isCascade RestrictChildren = False
 
-||| The derived relations a change to `changed` reaches, transitively.
+||| The derived relations a change to `changed` reaches, transitively. A derived relation that reads an import is
+||| reached by every change: the export's definition is its exporter's, which may read (through other installations'
+||| exports) the relation this write changed.
 derivedReached : Derivations -> List QualName -> List QualName
 derivedReached ds changed = go (S (length ds)) (relSet changed) []
   where
+    reachedBy : TotalMap QualName () -> ReadTarget -> Bool
+    reachedBy seen (LocalRel r) = memberMap r seen
+    reachedBy _ (ImportedExport _) = True
+
     go : Nat -> TotalMap QualName () -> List QualName -> List QualName
     go Z _ acc = acc
     go (S k) seen acc =
-      let new = filter (\(d, rs) => not (memberMap d seen) && any (\r => memberMap r seen) rs) ds in
+      let new = filter (\(d, rs) => not (memberMap d seen) && any (reachedBy seen) rs) ds in
       case new of
         [] => acc
         _ => go k (foldl (\m, (d, _) => insertMap d () m) seen new) (acc ++ map fst new)

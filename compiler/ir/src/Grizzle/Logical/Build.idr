@@ -1775,6 +1775,7 @@ atomKey (AtomLet hd ix) = ["L", nk (letPos ix), tk (headingKey hd)]
 atomKey (AtomRows p hd) = ["W", tk p, tk (headingKey hd)]
 atomKey (AtomValues hd rows) = "V" :: tk (headingKey hd) :: nk (length rows) :: map (tk . literalsKey . litRowLiterals) rows
 atomKey (AtomCall fn hd args) = ["C", tk fn, tk (headingKey hd), tk (namedArgsKey args)]
+atomKey (AtomImport (MkImportRef (MkExportSource x g n) hd)) = ["I", tk x, nk g, tk n, tk (headingKey hd)]
 
 atomsKey : Atoms renv cenv out -> List String
 atomsKey AtomsNil = ["."]

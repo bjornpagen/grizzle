@@ -35,6 +35,7 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Logical.Rel
 import Grizzle.Analysis.Closure
+import Grizzle.Logical.Rel
 
 %default total
 
@@ -269,6 +270,8 @@ data Unproved : Type where
   UncountedValues : (rowsKey : String) -> Unproved
   UnboundedLet : (position : Nat) -> Unproved
   UnboundedCall : (fn : String) -> Unproved
+  ||| An import's rows: its exporter's definition, whose size this installation does not bound.
+  UnsizedImport : ExportSource -> Unproved
   UnsizedInput : Unsized -> Unproved
 
 ||| A proved worst-case bound and every fact it rests on. Minted only here.
@@ -572,6 +575,7 @@ atomSize sizes atom = case (atom.atomSource, atom.size) of
   (CallRows fn _, Unbounded) => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnboundedCall fn) [])
   (RowsParam p, Unbounded) => Proved (MkCertified (MkCardBound 1 [p] exponentZero) [ParamLength p])
   (LetBound n, Unbounded) => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnboundedLet n) [])
+  (Imported x, _) => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnsizedImport x) [])
 
 keyBasisOf : RegionAtom -> List Basis
 keyBasisOf atom = case atom.atomSource of

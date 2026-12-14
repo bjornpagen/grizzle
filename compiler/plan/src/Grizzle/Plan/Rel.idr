@@ -63,6 +63,7 @@ atomRead (AtomRows p hd) = RowsRead p hd
 atomRead (AtomLet _ _) = OtherRead "a let binding's rows"
 atomRead (AtomValues _ _) = OtherRead "a VALUES list"
 atomRead (AtomCall fn _ _) = OtherRead ("a call of " ++ fn)
+atomRead (AtomImport (MkImportRef src _)) = OtherRead ("an import of " ++ src.exporter ++ "'s " ++ src.exportName)
 
 export
 atomReads : Atoms renv cenv out -> List AtomRead

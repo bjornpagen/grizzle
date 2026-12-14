@@ -104,7 +104,8 @@ data AtomSize : Type where
   DeclaredRows : (fn : String) -> (argsKey : String) -> AtomSize
 
 ||| What an atom reads: a base or stored relation's table, a let binding (by its environment position), a rows
-||| parameter (by name), a constant relation (by its rows' canonical key) or a call (by its function and arguments' key).
+||| parameter (by name), a constant relation (by its rows' canonical key), a call (by its function and arguments' key) or
+||| an import of another installation's export (by its source: exporter, generation and export).
 public export
 data AtomSource : Type where
   Table : QualName -> AtomSource
@@ -112,6 +113,7 @@ data AtomSource : Type where
   RowsParam : String -> AtomSource
   ConstantRows : (rowsKey : String) -> AtomSource
   CallRows : (fn : String) -> (argsKey : String) -> AtomSource
+  Imported : ExportSource -> AtomSource
 
 -- A text framed by its length, so concatenated frames decode one way.
 framed : String -> String
@@ -125,6 +127,7 @@ sourceKey (LetBound n) = "l" ++ framed (show n)
 sourceKey (RowsParam p) = "p" ++ framed p
 sourceKey (ConstantRows k) = "v" ++ framed k
 sourceKey (CallRows fn k) = "c" ++ framed fn ++ framed k
+sourceKey (Imported x) = "i" ++ framed x.exporter ++ framed (show x.generation) ++ framed x.exportName
 
 ||| An atom: one occurrence of a relation. `keys` are its keys, each a non-empty list of column positions (its primary
 ||| key, then its unique constraints, every one immediate; none for a let binding, a rows parameter, a VALUES list or a
@@ -736,7 +739,7 @@ termOfView (ViewApp fn args) = TOpaque (termKey (ViewApp fn args))
 termOfView (ViewOpaque k) = TOpaque ("x" ++ framed k)
 
 ||| A view atom as the closure's atom: a relation's rows are distinct (it has a key) and number at most
-||| its table's; a VALUES list's may repeat (nothing compares them) and number exactly the rows it lists; a let binding's without a key, a rows parameter's and a call's may repeat, sized by their bindings and declarations.
+||| its table's; a VALUES list's may repeat (nothing compares them) and number exactly the rows it lists; a let binding's without a key, a rows parameter's, a call's and an import's may repeat, sized by their bindings and declarations (an import by nothing this installation enforces).
 atomOfView : ViewAtom -> RegionAtom
 atomOfView v =
   let keys = map (neMap cast32) v.declaredKeys
@@ -747,6 +750,7 @@ atomOfView v =
         OfRows p => MkRegionAtom (RowsParam p) (cast32 v.arity) keys Duplicates (ParamRows p)
         OfValues k n => MkRegionAtom (ConstantRows k) (cast32 v.arity) keys Duplicates (Rows n)
         OfCall fn k => MkRegionAtom (CallRows fn k) (cast32 v.arity) keys Duplicates (DeclaredRows fn k)
+        OfImport x => MkRegionAtom (Imported x) (cast32 v.arity) keys Duplicates Unbounded
 
 -- The largest position Bits32 holds is 2^32 - 1; a view naming a position past it (never one Logical.Rel builds) is
 -- refused, never wrapped onto another column.
