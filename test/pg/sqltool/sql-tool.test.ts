@@ -53,7 +53,7 @@ const driver = new URL("../../../compiler/test/build/tools/grizzle-ddl-sqltool",
 const fixture = new URL("../../../compiler/ddl/test/sqltool/review.desc", import.meta.url).pathname
 
 /** The tool's psql login and the reader owner: cluster-wide roles a former template may already hold. */
-const surfaceRoles = ["p__Review__review", "p__Review__capped", "Review__reader"] as const
+const surfaceRoles = ["p__Review__review", "p__Review__capped", "p__Review__peer", "Review__reader"] as const
 
 const withoutStanding = (sql: string, standing: ReadonlyArray<string>): string =>
 	Arr.join(
