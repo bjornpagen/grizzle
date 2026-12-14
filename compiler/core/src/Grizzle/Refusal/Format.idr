@@ -7,6 +7,7 @@ import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.TypeSpelling
 import Grizzle.Refusal
+import Grizzle.PgAxiom
 
 %default total
 
@@ -268,8 +269,8 @@ formatRefusalKind (TypeMismatch expected found) =
 formatRefusalKind (LiteralOutsideRefinement r lit) = "the literal " ++ shown lit ++ " is not a value of " ++ qual r
 formatRefusalKind (LiteralNotNfc lit) =
   "the literal " ++ shown lit ++ " is not in Unicode Normalization Form C; write it normalized (grizzle never normalizes)"
-formatRefusalKind (PatternRefused pat (MkPatternFault off construct reason)) =
-  shown construct ++ " at code point " ++ show off ++ " of the pattern " ++ shown pat ++ ": " ++ patternReasonText reason
+formatRefusalKind (PatternRefused pat (MkPatternFault off span reason)) =
+  shown (substr off span pat) ++ " at code point " ++ show off ++ " of the pattern " ++ shown pat ++ ": " ++ patternReasonText reason
 formatRefusalKind (ResourceBound kind actual limit _) =
   "a statement of this program takes " ++ show actual ++ " " ++ resourceText kind ++ ", past the bound of " ++ show limit ++ "; split it or shrink it"
 formatRefusalKind (NumericTypmodOutOfRange p s) =
@@ -292,11 +293,11 @@ formatRefusalKind (WatchReadsClock w) =
   "the watch " ++ qual w ++ " reads the transaction time: time passing is no change a write makes, so no change would wake it; watch a read of stored rows"
 formatRefusalKind (WatchCallsFunction w f) =
   "the watch " ++ qual w ++ " calls the function " ++ quoted f ++ ", whose body reads relations its plan does not show; watch a read that states them"
-formatRefusalKind (PatternTooCostly pat (PastStackFloor d l)) =
-  "the pattern " ++ shown pat ++ " compiles along a path of " ++ show d ++ " repeated items, past the " ++ show l
+formatRefusalKind (PatternTooCostly pat (PastStackFloor d _)) =
+  "the pattern " ++ shown pat ++ " compiles along a path of " ++ show d ++ " repeated items, past the " ++ show pgAreMaxDepth.bound
     ++ " a write compiles at PostgreSQL's smallest stack setting; lower its counts"
-formatRefusalKind (PatternTooCostly pat (PastCompileBudget ns b)) =
-  "the pattern " ++ shown pat ++ " costs a write " ++ show ns ++ " nanoseconds to compile, past the " ++ show b
+formatRefusalKind (PatternTooCostly pat (PastCompileBudget ns _)) =
+  "the pattern " ++ shown pat ++ " costs a write " ++ show ns ++ " nanoseconds to compile, past the " ++ show pgAreCompileBudgetNs
     ++ " nanoseconds one pattern may take; lower its repeat counts"
 formatRefusalKind (RefinementNotValueLocal r reads) =
   "the refinement type " ++ qual r ++ "'s predicate reads " ++ rowForeign reads

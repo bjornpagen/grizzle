@@ -344,15 +344,21 @@ areCompileNs c =
 public export
 data AreFit : Type where
   AreFits : AreFit
-  AreTooDeep : (depth : Integer) -> AreFit
-  AreTooCostly : (compileNs : Integer) -> AreFit
+  AreTooDeep : (depth : Integer) -> (0 past : (depth > Grizzle.PgAxiom.pgAreMaxDepth.bound) = True) -> AreFit
+  AreTooCostly : (compileNs : Integer) -> (0 past : (compileNs > Grizzle.PgAxiom.pgAreCompileBudgetNs) = True) -> AreFit
 
 export
 areFit : Regex -> AreFit
-areFit r =
-  let c = areCost r in
-  if c.depth > pgAreMaxDepth.bound then AreTooDeep c.depth
-  else let ns = areCompileNs c in if ns > pgAreCompileBudgetNs then AreTooCostly ns else AreFits
+areFit r = deep (areCost r)
+  where
+    budget : Integer -> AreFit
+    budget ns with (ns > pgAreCompileBudgetNs) proof past
+      _ | True = AreTooCostly ns past
+      _ | False = AreFits
+    deep : AreCost -> AreFit
+    deep c with (c.depth > pgAreMaxDepth.bound) proof past
+      _ | True = AreTooDeep c.depth past
+      _ | False = budget (areCompileNs c)
 
 --------------------------------------------------------------------------------
 -- Proved at compile time: the printed ARE and the measure at their edges
@@ -374,14 +380,14 @@ optionals k = Seq [Bol, Repeat (Alt [Eps, Chars (csSingle 0x61)]) k (UpTo k), Eo
 0 chainAtEdge : areFit (chain 1847) = AreFits
 chainAtEdge = Refl
 
-0 chainPastEdge : areFit (chain 1848) = AreTooDeep 1848
+0 chainPastEdge : areFit (chain 1848) = AreTooDeep 1848 Refl
 chainPastEdge = Refl
 
 -- The empty-run family at the compile budget's edge: 64 fits, 65 costs past it.
 0 optionalsAtEdge : areFit (optionals 64) = AreFits
 optionalsAtEdge = Refl
 
-0 optionalsPastEdge : areFit (optionals 65) = AreTooCostly 1566480
+0 optionalsPastEdge : areFit (optionals 65) = AreTooCostly 1566480 Refl
 optionalsPastEdge = Refl
 
 --------------------------------------------------------------------------------
@@ -421,8 +427,9 @@ public export
 data PatternVerdict : Type where
   PatternAdmitted : CheckedPattern -> PatternVerdict
   PatternMalformed : PatternFault -> PatternVerdict
-  PatternTooDeep : (depth : Integer) -> PatternVerdict
-  PatternTooCostly : (compileNs : Integer) -> PatternVerdict
+  PatternTooDeep : (depth : Integer) -> (0 past : (depth > Grizzle.PgAxiom.pgAreMaxDepth.bound) = True) -> PatternVerdict
+  PatternTooCostly : (compileNs : Integer) -> (0 past : (compileNs > Grizzle.PgAxiom.pgAreCompileBudgetNs) = True)
+                  -> PatternVerdict
 
 ||| Parses, fits and prints a pattern once.
 export
@@ -433,6 +440,6 @@ checkPattern pat = case parseRegex pat.flags pat.source of
   where
     fitted : Regex -> PatternVerdict
     fitted r with (areFit r) proof fit
-      _ | AreTooDeep d = PatternTooDeep d
-      _ | AreTooCostly n = PatternTooCostly n
+      _ | AreTooDeep d past = PatternTooDeep d past
+      _ | AreTooCostly n past = PatternTooCostly n past
       _ | AreFits = PatternAdmitted (MkCheckedPattern pat.source pat.flags r fit (printAre r))

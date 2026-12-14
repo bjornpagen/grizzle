@@ -17,6 +17,7 @@ import Grizzle.Regex.Are
 import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.Refusal
+import Grizzle.Desc.Ast
 import Grizzle.Json
 import Grizzle.Encoding.Sha256
 import Grizzle.Name
@@ -248,6 +249,24 @@ areChecks =
   , ("ARE: an alternation in a concatenation", are (Seq [Bol, Alt [Chars (csSingle 0x61), Seq [Chars (csSingle 0x62), Chars (csSingle 0x63)]]]) == "^(?:\\u0061|\\u0062\\u0063)")
   , ("ARE: an anchor repeated", are (Repeat Bol 2 (UpTo 2)) == "(?:^){2}") ]
 
+-- A refused pattern's construct is its source as written, from the fault's offset and span: never respelled (an
+-- escaped range's endpoints stood as their first characters, `\-\`).
+faultChecks : List (String, Bool)
+faultChecks =
+  [ ("fault: an escaped range out of order", refusedAs "[\\x7A-\\x61]" 1 "\\x7A-\\x61" (\r => case r of { ClassRangeOutOfOrder => True; _ => False }))
+  , ("fault: a class escape bounding a range", refusedAs "[a-\\d]" 1 "a-\\d" (\r => case r of { ClassRangeOfSet => True; _ => False }))
+  , ("fault: a quantifier out of order", refusedAs "a{3,2}" 1 "{3,2}" (\r => case r of { QuantifierOutOfOrder => True; _ => False }))
+  , ("fault: a lazy quantifier", refusedAs "a{2}?" 1 "{2}?" (\r => case r of { LazyQuantifier => True; _ => False }))
+  , ("fault: nothing to repeat", refusedAs "+a" 0 "+" (\r => case r of { NothingToRepeat => True; _ => False }))
+  , ("fault: a lookbehind", refusedAs "(?<=a)b" 0 "(?<=" (\r => case r of { Lookbehind => True; _ => False }))
+  , ("fault: an escaped NUL", refusedAs "a\\x00" 1 "\\x" (\r => case r of { NulCharacter => True; _ => False }))
+  , ("fault: an unterminated group", refusedAs "(ab" 0 "(" (\r => case r of { UnterminatedGroup => True; _ => False })) ]
+  where
+    refusedAs : String -> Nat -> String -> (PatternReason -> Bool) -> Bool
+    refusedAs src off construct isReason = case parseRegex (MkPatternFlags False) src of
+      RefusedPattern (MkPatternFault o n r) => o == off && substr o n src == construct && isReason r
+      ParsedRegex _ => False
+
 isolationChecks : List (String, Bool)
 isolationChecks =
   [ ("no printed transaction names another isolation",
@@ -360,7 +379,7 @@ runChecks : IO ()
 runChecks = do
   n1 <- report nameChecks
   n2 <- report (map (\(n, got, want) => (n ++ ": " ++ got, got == want)) printerGoldens)
-  n3 <- report (areChecks ++ isolationChecks ++ adviceChecks ++ congruenceChecks ++ guardChecks)
+  n3 <- report (areChecks ++ faultChecks ++ isolationChecks ++ adviceChecks ++ congruenceChecks ++ guardChecks)
   n4 <- checkSqlstatesGolden
   finish (n1 + n2 + n3 + n4)
 

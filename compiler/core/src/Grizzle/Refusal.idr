@@ -13,6 +13,7 @@ module Grizzle.Refusal
 
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.PgAxiom
 import Grizzle.TypeSpelling
 import public Grizzle.Ice
 
@@ -64,12 +65,14 @@ data PatternReason : Type where
   FlagOutsideGrammar : PatternReason
   UnicodeFlagMissing : PatternReason
 
-||| Where and why a pattern is refused: the construct as written, its offset in code points, and the reason.
+||| Where and why a pattern is refused: the construct as the author wrote it, by its first code point's offset and
+||| its length in code points (Refusal.Format quotes it from the pattern's own source, so it is never respelled), and
+||| the reason.
 public export
 record PatternFault where
   constructor MkPatternFault
   offset : Nat
-  construct : String
+  span : Nat
   reason : PatternReason
 
 ||| Which row image of an update a policy's condition reads.
@@ -138,11 +141,12 @@ data RowForeign : Type where
 ||| What a pattern's CHECK passes of PostgreSQL 19.0's limits on compiling it in a write (Grizzle.PgAxiom): a path of
 ||| consuming copies longer than a write at max_stack_depth = 100kB compiles (AxAreCompileLimits, pgAreMaxDepth), or a
 ||| compile cost above a write's budget for one pattern (pgAreCompileBudgetNs), both in the measure Grizzle.Regex.Are
-||| gives.
+||| gives. Each carries the proof it passes its limit, so a cost within it is no refusal.
 public export
 data PatternCost : Type where
-  PastStackFloor : (depth : Integer) -> (limit : Integer) -> PatternCost
-  PastCompileBudget : (compileNs : Integer) -> (budgetNs : Integer) -> PatternCost
+  PastStackFloor : (depth : Integer) -> (0 past : (depth > Grizzle.PgAxiom.pgAreMaxDepth.bound) = True) -> PatternCost
+  PastCompileBudget : (compileNs : Integer) -> (0 past : (compileNs > Grizzle.PgAxiom.pgAreCompileBudgetNs) = True)
+                   -> PatternCost
 
 ||| Why a position attribute is refused: it is not its relation's primary key's last attribute, or no attribute stands
 ||| before it there (it has no group), or it is no natural; or the order a migration numbers its group by names the

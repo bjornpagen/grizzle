@@ -1479,8 +1479,8 @@ checkedPatterns p pats = outcomes (map one (indexed pats))
       case checkPattern pat of
         PatternAdmitted c => Done c
         PatternMalformed f => Refused (MkNonEmpty (refuseAt at (PatternRefused pat.source f)) [])
-        PatternTooDeep d => Refused (MkNonEmpty (refuseAt at (PatternTooCostly pat.source (PastStackFloor d pgAreMaxDepth.bound))) [])
-        PatternTooCostly n => Refused (MkNonEmpty (refuseAt at (PatternTooCostly pat.source (PastCompileBudget n pgAreCompileBudgetNs))) [])
+        PatternTooDeep d past => Refused (MkNonEmpty (refuseAt at (PatternTooCostly pat.source (PastStackFloor d past))) [])
+        PatternTooCostly n past => Refused (MkNonEmpty (refuseAt at (PatternTooCostly pat.source (PastCompileBudget n past))) [])
 
 -- A resolved type: its scalar type, its byte bound and its own text facts.
 record Typed where

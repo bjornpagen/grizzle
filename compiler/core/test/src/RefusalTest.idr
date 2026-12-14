@@ -5,6 +5,7 @@ module RefusalTest
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
+import Grizzle.PgAxiom
 
 %default total
 
@@ -58,3 +59,22 @@ engineBand = Refl
 failing "Mismatch between: True and False"
   0 cliBand : outsideCli 901 = True
   cliBand = Refl
+
+-- Control: an escaped range's construct, named by where it stands in the pattern and how long it is.
+escapedRange : PatternFault
+escapedRange = MkPatternFault 1 9 ClassRangeOutOfOrder
+
+-- bug B31 (control escapedRange): a pattern's refused construct respelled as text: `[\x7A-\x61]` was reported as
+-- `\-\` (each endpoint its first character). A fault holds no text: its construct is the source's span.
+failing "Can't find an implementation for FromString Nat"
+  respelledRange : PatternFault
+  respelledRange = MkPatternFault 1 "\\-\\" ClassRangeOutOfOrder
+
+-- Control: a path past the stack floor, with the proof it is past.
+pastFloor : PatternCost
+pastFloor = PastStackFloor 1848 Refl
+
+-- bug B31 (control pastFloor): a cost refusal within the limit it names (the limit was a second, free number).
+failing "Mismatch between: True and False"
+  withinFloor : PatternCost
+  withinFloor = PastStackFloor 1847 Refl
