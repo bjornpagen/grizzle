@@ -108,7 +108,7 @@
 			"cache": false
 		},
 		"//#documents": {
-			"description": "The properties that read the tree's texts as data, which no test's imports lead to: every citation of a document names one heading of it (references), and no package's source holds an optional member past its bound (optional-members). Uncached by turbo: toolchain-test keeps each property's pass by its closure hash and the reads it made.",
+			"description": "The properties that read the tree's texts as data, which no test's imports lead to: every citation of a document names one heading of it (references), no package's source holds an optional member past its bound (optional-members), and each compiler module holds exactly its bound of String-typed positions and raw-Nat id aliases (string-bound). Uncached by turbo: toolchain-test keeps each property's pass by its closure hash and the reads it made.",
 			"cache": false
 		},
 		"//#dead-code": {

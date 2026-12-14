@@ -37,7 +37,7 @@
 		"architecture": "toolchain-fallow architecture",
 		"dedupe": "pnpm dedupe --check",
 		"load": "toolchain-test load",
-		"documents": "toolchain-test run test/unit/dev/references.test.ts test/unit/dev/optional-members.test.ts test/unit/dev/retired-names.test.ts",
+		"documents": "toolchain-test run test/unit/dev/references.test.ts test/unit/dev/optional-members.test.ts test/unit/dev/retired-names.test.ts test/unit/dev/string-bound.test.ts",
 		"engine:pack": "node scripts/dev/pack-engine.ts",
 		"idris": "compiler/test/build.sh",
 		"pg:build": "scripts/pg/build.sh",

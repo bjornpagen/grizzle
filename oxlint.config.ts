@@ -10,12 +10,14 @@ const { active, lintConfig } = standard(toolchain)
  * The dictionary doors that mint (@bjornpagen/testing/dictionary's dictionary, which import-doors lets no other module
  * import): each holds the vocabularies of the test module beside it that are the domain itself, never cases a person
  * chose: the packages whose sources the optional-members property reads, the documents and headings the references property
- * resolves, and the files, allowances and verbs the retired-names property reads.
+ * resolves, the files, allowances and verbs the retired-names property reads, and the compiler modules the string-bound
+ * property counts.
  */
 const DICTIONARY_MINTS = [
 	"test/unit/dev/optional-members.dictionary.ts",
 	"test/unit/dev/references.dictionary.ts",
-	"test/unit/dev/retired-names.dictionary.ts"
+	"test/unit/dev/retired-names.dictionary.ts",
+	"test/unit/dev/string-bound.dictionary.ts"
 ] as const
 
 /** Every dictionary door, by its path from the repository root. */
