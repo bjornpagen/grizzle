@@ -397,11 +397,11 @@ residualChecks (MkPlannedReads rs names _) =
 -- of a course, its parameter bound to the class's attribute; it reads as courseEnrollmentsFlat does.
 nestedChecks : Planned -> List String
 nestedChecks (MkPlannedReads rs names _) =
-  (if sort (map (\r => r.name) rs) == sort (map programNamed (["gradeCourses", "classEnrollments", "courseEnrollments", "courseEnrollmentsFlat"] ++ throughClasses))
+  (if sort (map (\r => r.name) rs) == sort (map programNamed (["gradeCourses", "classEnrollments", "courseEnrollments", "courseEnrollmentsFlat", "labelEnrollments", "labelEnrollmentsFlat"] ++ throughClasses))
      then [] else ["the reads planned are " ++ show (map (\r => r.name) rs)])
   ++ concatMap (\r => soughtAll r ++ (if elem r.name (map programNamed throughClasses) then check r else [])) rs
   ++ same "gradeEnrollments" "gradeEnrollmentsFlat" ++ same "gradeEnrollmentEnds" "gradeEnrollmentEndsFlat"
-  ++ same "courseEnrollments" "courseEnrollmentsFlat"
+  ++ same "courseEnrollments" "courseEnrollmentsFlat" ++ same "labelEnrollments" "labelEnrollmentsFlat"
   where
     programNamed : String -> String
     programNamed n = "school_reader_app_reader_" ++ n
