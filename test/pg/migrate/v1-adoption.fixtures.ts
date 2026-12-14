@@ -204,7 +204,14 @@ const weights = g.query(traits).rule((r) => {
 	return r.match(Item, { id, weight, step }).find({ id, weight, step })
 })
 export const Weights = g.derived("Weights", weights)
-export const top = g.schema.extend([traits], ${jsonText(levels.lists)}, [Weights], [
+export const Steep = g.derived(
+	"Steep",
+	g.query(traits).rule((r) => {
+		const { id, weight, step } = g.v(Item, "item")
+		return r.match(Item, { id, weight, step }).where(g.Logic.ge(weight, step)).find({ id, weight })
+	})
+)
+export const top = g.schema.extend([traits], ${jsonText(levels.lists)}, [Weights, Steep], [
 	g.check("Bounded", Weights, (w) => g.Logic.ge(g.Num.round(w.weight, 0), g.Num.trunc(w.step, 0)))
 ])
 const scaled = g.query(top).rule((r) => {
@@ -217,6 +224,10 @@ const scaled = g.query(top).rule((r) => {
 		)
 		.find({ id, bucket: g.Logic.when(g.Num.nonzero(step), (k) => g.Num.mod(weight, k), weight) })
 })
+const weighed = g.query(top).rule((r) => {
+	const { weight } = g.v(Steep, "steep")
+	return r.match(Steep, { id: g.param("id", ItemId), weight }).find({ weight })
+})
 const reads = { writes: {}, contexts: [], scope: {} }
 const writes = { writes: g.wholeWritesOf(top), contexts: [], scope: {} }
 const sla = { millis: 600_000 }
@@ -224,7 +235,7 @@ ${Arr.join(
 	Arr.map(
 		timebackLogins,
 		(l) =>
-			`const ${l.role} = g.login(top, ${jsonText(l.before)}, [g.role(top, ${jsonText(l.role)}, g.wholeEntriesOf(top), ${l.access === "reads" ? "reads" : "writes"})], { connections: 10, sla, workload: ${l.role === "reader" ? "[g.workload(top, { item: Item, scaled })]" : "[]"} })`
+			`const ${l.role} = g.login(top, ${jsonText(l.before)}, [g.role(top, ${jsonText(l.role)}, g.wholeEntriesOf(top), ${l.access === "reads" ? "reads" : "writes"})], { connections: 10, sla, workload: ${l.role === "reader" ? "[g.workload(top, { item: Item, scaled, weighed })]" : "[]"} })`
 	),
 	"\n"
 )}
@@ -282,10 +293,17 @@ export const adoptedBuilt = (levels: Levels) => {
 		return r.match(Item, { id, weight, step }).find({ id, weight, step })
 	})
 	const Weights = derived("Weights", weights)
+	const Steep = derived(
+		"Steep",
+		query(traits).rule((r) => {
+			const { id, weight, step } = v(Item, "item")
+			return r.match(Item, { id, weight, step }).where(Logic.ge(weight, step)).find({ id, weight })
+		})
+	)
 	const top = schema.extend(
 		[traits],
 		levels.lists,
-		[Weights],
+		[Weights, Steep],
 		[check("Bounded", Weights, (w) => Logic.ge(Num.round(w.weight, 0), Num.trunc(w.step, 0)))]
 	)
 	const scaled = query(top).rule((r) => {
@@ -298,6 +316,10 @@ export const adoptedBuilt = (levels: Levels) => {
 			)
 			.find({ id, bucket: Logic.when(Num.nonzero(step), (k) => Num.mod(weight, k), weight) })
 	})
+	const weighed = query(top).rule((r) => {
+		const { weight } = v(Steep, "steep")
+		return r.match(Steep, { id: param("id", ItemId), weight }).find({ weight })
+	})
 	const sla = { millis: 600_000 }
 	const reads = { writes: {}, contexts: [], scope: {} }
 	const writes = { writes: wholeWritesOf(top), contexts: [], scope: {} }
@@ -306,7 +328,7 @@ export const adoptedBuilt = (levels: Levels) => {
 		reader: login(top, "reader_app", [role(top, "reader", wholeEntriesOf(top), reads)], {
 			connections: 10,
 			sla,
-			workload: [workload(top, { item: Item, scaled })]
+			workload: [workload(top, { item: Item, scaled, weighed })]
 		}),
 		scan: login(top, "scan_app", [role(top, "scan", wholeEntriesOf(top), reads)], {
 			connections: 10,
