@@ -50,6 +50,8 @@ import Grizzle.Check.Access
 import Grizzle.Desc.Ast
 import Grizzle.Analysis.Catalogue as AC
 import Grizzle.Analysis.Delta
+import Grizzle.Analysis.Robust
+import Grizzle.Analysis.LockId
 import Grizzle.Scalar.Registry
 
 %default total
@@ -87,32 +89,38 @@ record PlannedRead (0 views : PolicyViews) (plan : IndexPlan) where
   ||| Each relation occurrence of the chosen plan: its owner, its probe, its lock and its scan predicates.
   occurrences : List (Occurrence plan)
 
-||| A write planned: the program (its reference, its IR) and the proofs of every principal serving it, and its
-||| statements in Analysis.Catalogue's order, each its stage's typed evidence (Plan.Evidence.PlannedStmt). Built by the
-||| planner alone.
+||| A write planned: the program (its reference, its IR), its place in the installation's catalogue (the index its lock
+||| statement is proved for), the proofs of every principal serving it, and its statements in Analysis.Catalogue's
+||| order, each its stage's typed evidence (Plan.Evidence.PlannedStmt). Built by the planner alone.
 export
-record PlannedWrite (0 views : PolicyViews) (plan : IndexPlan) where
+record PlannedWrite (0 views : PolicyViews) (plan : IndexPlan) (cat : AC.Catalogue) where
   constructor MkPlannedWrite
   ref : ProgramRef
   ir : WriteIR
+  ix : ProgramIx cat ref.path
   proved : NonEmpty (WriteProof views ref)
   statements : List (PlannedStmt plan)
 
 export
-writeRef : PlannedWrite v p -> ProgramRef
+writeRef : PlannedWrite v p c -> ProgramRef
 writeRef = (.ref)
 
 export
-writeIR : PlannedWrite v p -> WriteIR
+writeIR : PlannedWrite v p c -> WriteIR
 writeIR = (.ir)
 
 export
-writeProofs : (w : PlannedWrite v p) -> NonEmpty (WriteProof v (writeRef w))
+writeProofs : (w : PlannedWrite v p c) -> NonEmpty (WriteProof v (writeRef w))
 writeProofs w = w.proved
 
 export
-writeStatements : PlannedWrite v p -> List (PlannedStmt p)
+writeStatements : PlannedWrite v p c -> List (PlannedStmt p)
 writeStatements = (.statements)
+
+||| The write's program in the installation's catalogue, the index its lock statement is proved for.
+export
+writeProgramIx : (w : PlannedWrite v p c) -> ProgramIx c (writeRef w).path
+writeProgramIx w = w.ix
 
 export
 readParams : PlannedRead v p -> List StmtParam
@@ -155,7 +163,11 @@ record PlannedCatalogue (ap : AccessProofs) where
   ||| ones the DDL creates.
   indexNames : List (Index, QualIdent)
   reads : List (PlannedRead (proofViews ap) installationIndexes)
-  writes : List (PlannedWrite (proofViews ap) installationIndexes)
+  ||| The installation's catalogue (Analysis.Catalogue.catalogueOf) and its lock plan (Analysis.Robust.planLocks), built
+  ||| once here: every lowering reads them, none derives them again.
+  catalogue : AC.Catalogue
+  robust : RobustPlan catalogue
+  writes : List (PlannedWrite (proofViews ap) installationIndexes catalogue)
 
 ||| The installation's index plan: the indexes the DDL creates, the ones every planned read seeks.
 export
@@ -172,9 +184,19 @@ export
 plannedReads : (pc : PlannedCatalogue ap) -> List (PlannedRead (proofViews ap) (catalogueIndexes pc))
 plannedReads pc = pc.reads
 
+||| The installation's catalogue, as the planner built it.
+export
+plannedCatalogueOf : PlannedCatalogue ap -> AC.Catalogue
+plannedCatalogueOf = (.catalogue)
+
+||| The installation's lock plan over that catalogue.
+export
+plannedRobust : (pc : PlannedCatalogue ap) -> RobustPlan (plannedCatalogueOf pc)
+plannedRobust pc = pc.robust
+
 ||| Every planned write, in the catalogue's program order.
 export
-plannedWrites : (pc : PlannedCatalogue ap) -> List (PlannedWrite (proofViews ap) (catalogueIndexes pc))
+plannedWrites : (pc : PlannedCatalogue ap) -> List (PlannedWrite (proofViews ap) (catalogueIndexes pc) (plannedCatalogueOf pc))
 plannedWrites pc = pc.writes
 
 refuseAt : JsonPath -> RefusalKind -> Outcome a
@@ -634,17 +656,19 @@ planProbes names sp cp sz w params (p :: ps) ss =
   andThen (planProbe names sp cp sz w params p mine) $ \st =>
   mapOutcome (\(sts, left) => (st :: sts, left)) (planProbes names sp cp sz w params ps rest)
 
-planWrites : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> CheckedPolicies -> SizeEnv
-          -> (wrs : List (WriteReady v)) -> {ws : List SeekDemand}
-          -> Seeks ixp (writesDemands wrs ws) -> Outcome (List (PlannedWrite v ixp))
-planWrites _ _ _ _ [] _ = Done []
-planWrites names sp cp sz (wr :: wrs) ss =
+planWrites : {ixp : IndexPlan} -> {cat : AC.Catalogue} -> RobustPlan cat -> IndexNames ixp.indexes -> Spelling
+          -> CheckedPolicies -> SizeEnv -> (wrs : List (WriteReady v)) -> {ws : List SeekDemand}
+          -> Seeks ixp (writesDemands wrs ws) -> Outcome (List (PlannedWrite v ixp cat))
+planWrites _ _ _ _ _ [] _ = Done []
+planWrites rp names sp cp sz (wr :: wrs) ss =
   let w = provedWriteIR wr.proved
       params = stmtParamsOf w.params in
   andThen (planInserts names sp cp sz w params wr.inserts ss) $ \(sts, afterInserts) =>
   andThen (planProbes names sp cp sz w params wr.probes afterInserts) $ \(probes, rest) =>
-  mapOutcome (MkPlannedWrite (provedWriteRef wr.proved) w (provedWriteProofs wr.proved) (sts ++ probes) ::)
-    (planWrites names sp cp sz wrs rest)
+  case programIx rp (provedWriteRef wr.proved).path of
+    Missing => Internal (MkIce ("Plan.Catalogue: a write the catalogue does not hold: " ++ (provedWriteRef wr.proved).path.declName.name))
+    Found ix => mapOutcome (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) (sts ++ probes) ::)
+                  (planWrites rp names sp cp sz wrs rest)
 
 ||| Every proved program of the catalogue planned, every refusal gathered: each read made ready (optimized) and each
 ||| write's statements made ready, then the installation's one index plan over the demands of exactly the terms that
@@ -656,6 +680,7 @@ planCatalogue : CheckedSchema -> CheckedPolicies -> LogicalSet -> (ap : AccessPr
 planCatalogue cs cp ls ap sp =
   andThen (dependenciesOf cs) $ \deps =>
   andThen (catalogueOf cs ls) $ \cat =>
+  andThen (planLocks cat) $ \rp =>
   andThen (gatherAll (ready deps cs ls) (provedReads ap)) $ \rds =>
   andThen (gatherAll (writeReady deps cs ls cat) (provedWrites ap)) $ \wrs =>
   let ws = concatMap writeDemands (writes (logicalPrograms ls))
@@ -663,7 +688,7 @@ planCatalogue cs cp ls ap sp =
   andThen (planIndexes deps (allDemands rds (writesDemands wrs ws))) $ \(MkPlanned ixp seeks) =>
   andThen (namesOf sp.indexName ixp.indexes) $ \names =>
   andThen (planAll names sp rds seeks) $ \(reads, rest) =>
-  mapOutcome (MkPlannedCatalogue ixp (namedList names ixp.indexes) reads) (planWrites names sp cp sz wrs rest)
+  mapOutcome (MkPlannedCatalogue ixp (namedList names ixp.indexes) reads cat rp) (planWrites rp names sp cp sz wrs rest)
   where
     -- The catalogue's writes, whose own target reads the index plan serves.
     writes : List LogicalProgram -> List WriteIR
