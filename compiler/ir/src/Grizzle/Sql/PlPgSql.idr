@@ -367,9 +367,9 @@ carryResult c (ReturnsQuery q adv t) = ReturnsQuery q (carryAdvised c adv) t
 ||| as they are, each proof carried.
 export
 carrySpec : (0 c : Carry a b) -> FnSpec a -> FnSpec b
-carrySpec c (MkFnSpec k p n ps fit binds (MkFnBody d g gs be (MkLockStatement ks adv o) ss cs r)) =
+carrySpec c (MkFnSpec k p n ps fit binds (MkFnBody d g gs be (MkLockStatement ks res adv o) ss cs r)) =
   MkFnSpec k p n ps fit binds
-    (MkFnBody d g gs (map (carryFill c) be) (MkLockStatement ks adv (c.locks o)) (map (carryStmt c) ss) (map (carryCheck c) cs)
+    (MkFnBody d g gs (map (carryFill c) be) (MkLockStatement ks res adv (c.locks o)) (map (carryStmt c) ss) (map (carryCheck c) cs)
        (carryResult c r))
 
 -- Installation functions ------------------------------------------------------------------------------------------
