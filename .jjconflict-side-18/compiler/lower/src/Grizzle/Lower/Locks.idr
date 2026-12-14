@@ -48,13 +48,13 @@ import Grizzle.Analysis.LockId
 ------------------------------------------------------------------------------------------------------------------------
 -- Where a function receives its inputs
 
-||| How a write or apply function receives one input of its program, as Lower.Write lays its signature out: a scalar
-||| input is one parameter; a call's relation input is one parameter holding an array of its composite type; a load's
-||| relation input is a staging table whose rows of this transaction are the input.
+||| How a write or apply function receives one input of its program, as Lower.Program lays its signature out: a scalar
+||| input is one parameter; a call's relation input is one array parameter a field, in its heading's order (unnested
+||| together); a load's relation input is a staging table whose rows of this transaction are the input.
 public export
 data InputAt : Type where
   ScalarParam : (param : SqlIdent) -> (ty : ScalarTy) -> InputAt
-  RowsParam : (param : SqlIdent) -> (fields : List FieldSpec) -> InputAt
+  RowsArrays : (fields : List1 (FieldSpec, SqlIdent)) -> InputAt
   StagingTableRows : (table : QualIdent) -> (fields : List FieldSpec) -> InputAt
 
 ||| The function's signature as the lock statement reads it: each program input by name, and each claim's type. Claims
@@ -225,7 +225,7 @@ termExpr ref sig term = case term of
     Found (_, fs) => fieldTerm ("statement " ++ show n) fs col
     Missing => Left (lockIce ref ("no read statement " ++ show n ++ " before the lock point"))
   KeyBatchField input field => case lookupAssoc input sig.inputs of
-    Found (RowsParam _ fs) => fieldTerm input fs field
+    Found (RowsArrays fs) => fieldTerm input (map fst (forget fs)) field
     Found (StagingTableRows _ fs) => fieldTerm input fs field
     Found (ScalarParam _ _) => Left (lockIce ref ("input " ++ input ++ " is not a relation"))
     Missing => Left (lockIce ref ("no input " ++ input))
@@ -241,11 +241,14 @@ termExpr ref sig term = case term of
         send spec.fieldTy (ECol rowsAlias c) (input ++ "." ++ field)
       Missing => Left (lockIce ref ("input " ++ input ++ " has no field " ++ field))
 
--- `unnest(p) AS g_0`, or the staging table's rows of this transaction.
+-- `unnest(p__1, …) AS g__0(f1, …)`, a relation input's arrays unnested together, or the staging table's rows of this
+-- transaction.
 keyFromItems : LockGroupRef -> Signature -> KeyFrom -> Either Ice (List FromItem, WhereClause)
 keyFromItems _ _ NoRows = Right ([], NoWhere)
 keyFromItems ref sig (RowsOf input) = case lookupAssoc input sig.inputs of
-  Found (RowsParam p _) => Right ([FromFn False SrfUnnest [EVar p] rowsAlias (FnCols [])], NoWhere)
+  Found (RowsArrays fs) => do
+    cols <- traverse (\(f, _) => colIdent ref f.fieldName) (forget fs)
+    Right ([FromFn False SrfUnnest (map (\(_, p) => EVar p) (forget fs)) rowsAlias (FnCols cols)], NoWhere)
   Found (StagingTableRows t _) =>
     Right ( [FromTable t rowsAlias]
           , WhereExpr (EBinOp OpEq (ECol rowsAlias (spell (Fixed XactColumn)))

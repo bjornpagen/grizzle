@@ -115,3 +115,28 @@ if [ -f "$g/shop.ddl.sql" ]; then
 	fi
 	echo "pg19-qti: shop's read role cannot insert directly"
 fi
+
+# Two same-shape writes of one principal on one lock group (fixtures/lock-twins.desc, a fixture of this directory): each
+# is its own program's write function (two functions, never one name installed twice), each locking as the robust plan
+# orders for its own program, and each, called as the login's principal, writes its own rows.
+g="$here/golden/lock-twins"
+if [ -f "$g/shelves.ddl.sql" ]; then
+	install shelves "$g/shelves.ddl.sql"
+	fns=$(run "$d" -c "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = '__grizzle__Shelves' AND p.proname LIKE 'w\_\_%'")
+	if [ "$fns" != 2 ]; then
+		printf 'pg19-qti: the two writes installed %s write functions, not 2\n' "$fns" >&2
+		exit 1
+	fi
+	a=$(sed -n 1p "$g/shelves.statements.sql"); b=$(sed -n 2p "$g/shelves.statements.sql")
+	an=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$a"); bn=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$b")
+	as=(-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Shelves__till"' -c 'SET ROLE "r__Shelves__clerk"' -c "SET grizzle_r.claims = '{}'")
+	run "$d" "${as[@]}" -c "$a" -c "EXECUTE $an('{\"top\"}', '{\"s1\"}')" >/dev/null
+	run "$d" "${as[@]}" -c "$b" -c "EXECUTE $bn('{\"low\"}', '{\"s2\"}')" >/dev/null
+	got=$(run "$d" -c "SELECT shelf || '|' || sku FROM \"Shelves\".\"Stock\" ORDER BY 1")
+	if [ "$got" != "$(printf '%s\n' "low|s2" "top|s1")" ]; then
+		printf 'pg19-qti: the two writes wrote:\n%s\n' "$got" >&2
+		exit 1
+	fi
+	echo "pg19-qti: two same-shape writes are two functions, each writing its own rows; their lock statements:"
+	run "$d" -c "SELECT p.proname || ': ' || (regexp_match(pg_get_functiondef(p.oid), 'FOR __lock IN [^;]*'))[1] FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = '__grizzle__Shelves' AND p.proname LIKE 'w\_\_%' ORDER BY 1"
+fi

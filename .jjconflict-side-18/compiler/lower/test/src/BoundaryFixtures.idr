@@ -209,13 +209,15 @@ web : Outcome LoginSpec
 web =
   andThen (gatherAll author ["qti", "web", "ItemId", "pattern", "author", "reader"]) (\ns => case ns of
     [qti, w, itemId, pat, au, rd] => Done (MkLoginSpec
-      (mkLogin qti (MkLoginDecl w "f1" ir 2 1 5000 30000 42
-         [MkDomainCheck (spell (TableConstraint itemId (DomainCheck pat))) (spell (UserRelation itemId))] [] [au, rd]))
+      (mkLogin qti (MkLoginDecl w "f1" ir 2 1 5000 42
+         [MkDomainCheck (spell (TableConstraint itemId (DomainCheck pat))) (spell (UserRelation itemId))]
+         [MkVerifyCase (spell (Content Statement (contentOf Statement (bytesFromUtf8 "nested")))) "PREPARE v__nested AS SELECT 1"
+            "EXPLAIN (FORMAT JSON) EXECUTE v__nested" "EXPLAIN (FORMAT JSON, PLAN_ADVICE) EXECUTE v__nested"
+            (JObject [("Node Type", JString "Index Scan")])]
+         [au, rd]))
         (insertMap "author" (insertMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc)))
                  (singletonMap "org" (MkClaim FromToken ("org" ::: ["id"]) (TextOf (MkTextFacts 64 CheckNfc)))))
-           (singletonMap "reader" (singletonMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc))))))
-        [MkVerifySpec "s__nested" "PREPARE v__nested AS SELECT 1" "EXPLAIN (FORMAT JSON) EXECUTE v__nested"
-           "EXPLAIN (FORMAT JSON, PLAN_ADVICE) EXECUTE v__nested" (JObject [("Node Type", JString "Index Scan")])])
+           (singletonMap "reader" (singletonMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc)))))))
     _ => Internal (MkIce "BoundaryFixtures: the login's names"))
 
 ------------------------------------------------------------------------------------------------------------------------

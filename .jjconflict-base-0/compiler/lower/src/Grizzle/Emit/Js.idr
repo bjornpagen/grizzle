@@ -171,11 +171,11 @@ roleValue (name, r) =
 
 ||| One verifier case: `{ statement, prepare, explain, verdictOf }`, its verdict the runtime's judgement of an EXPLAIN
 ||| document against the plan the compiler chose (`R.kit.verdictOf(expected)`).
-verifyCaseValue : VerifySpec -> TsExpr
+verifyCaseValue : VerifyCase -> TsExpr
 verifyCaseValue v =
-  EObject [ ("statement", str (verifyStatement v)), ("prepare", str (verifyPrepare v))
-          , ("explain", EObject [("Off", str (verifyExplainOff v)), ("On", str (verifyExplainOn v))])
-          , ("verdictOf", ERun KitVerdictOf [jsonValue (expected v)]) ]
+  EObject [ ("statement", str (identText v.statement)), ("prepare", str v.prepare)
+          , ("explain", EObject [("Off", str v.explainOff), ("On", str v.explainOn)])
+          , ("verdictOf", ERun KitVerdictOf [jsonValue v.expected]) ]
 
 ||| A login's value: its name, its data members (Emit.Contract's JSON, in the contract's order), the verifier with its
 ||| cases, and its roles by name. Every member is the record's, each once, and every claim flat, by type.
@@ -184,7 +184,7 @@ loginValue : LoginSpec -> TsExpr
 loginValue l =
   EObject (("name", str (loginName l)) :: map (\(k, j) => (k, jsonExpr j)) (loginDataMembers l)
     ++ [ ("verifier", EObject [ ("lockKey", str (lockKeyText l)), ("record", jsonExpr (verifierRecordJson l))
-                              , ("cases", EArray (map verifyCaseValue (verifyCases l))) ])
+                              , ("cases", EArray (map verifyCaseValue l.login.cases)) ])
        , ("roles", EObject (map roleValue (mapToList (loginRoles l)))) ])
 
 export

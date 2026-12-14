@@ -20,3 +20,4 @@ modules = Grizzle.Emit.Codecs
         , Grizzle.Lower.Locks
         , Grizzle.Lower.Program
         , Grizzle.Lower.Login
+        , Grizzle.Emit.Served

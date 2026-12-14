@@ -44,6 +44,9 @@ import Grizzle.Access.Endpoint
 import Grizzle.Plan.Catalogue
 import Grizzle.Plan.Statement
 import Grizzle.Analysis.Catalogue
+import Grizzle.Analysis.Robust
+import Grizzle.Analysis.LockId
+import Grizzle.Lower.Locks
 import Grizzle.Sql.PlPgSql
 import Grizzle.Sql.Print
 import Grizzle.Sql.Advice
@@ -413,10 +416,10 @@ grizzleRolesOf root ps = mapOutcome ddlRoles (traverseO one ps)
 
 ||| Each declared login's role (`l__<root>__<login>`) and its memberships: each principal it serves, whose read role it
 ||| enters by SET ROLE alone.
-loginObjects : RootName -> DdlRoles -> SemanticDesc -> Outcome (List (DbObject (\_, _ => ())))
+loginObjects : RootName -> DdlRoles -> SemanticDesc -> Outcome (List (DbObject lockEv))
 loginObjects root rs d = mapOutcome concat (traverseO login (concatMap (\s => map (\l => (s, l)) s.loginRoles) (neToList d.schemas)))
   where
-    login : (SchemaDesc, LoginRoleDesc) -> Outcome (List (DbObject (\_, _ => ())))
+    login : (SchemaDesc, LoginRoleDesc) -> Outcome (List (DbObject lockEv))
     login (s, l) = case author l.name.text of
       Missing => ice ("the login " ++ l.name.text ++ " is no author's name")
       Found u =>
@@ -424,7 +427,7 @@ loginObjects root rs d = mapOutcome concat (traverseO login (concatMap (\s => ma
         mapOutcome (\ms => DbRole (MkRoleObj n LoginRole) :: ms)
           (traverseO (member (roleRef (MkRoleObj n LoginRole))) (neToList l.principals))
       where
-        member : RoleRef LoginRole -> Name -> Outcome (DbObject (\_, _ => ()))
+        member : RoleRef LoginRole -> Name -> Outcome (DbObject lockEv)
         member lr p = case findFirst (\g => g.path.declName.name == p.text && g.path.declName.schema.schemaText == s.name.text) (grizzleRoles rs) of
           Found g => case rolesOf rs g.path of
             Found (r, _) => Done (DbMembership (MkMembershipObj r lr))
@@ -455,9 +458,9 @@ bodyOf _ = ice "a write's statement is no query and no data-changing statement"
 
 ||| One planned statement as its write function's: a change's statement, run for its effect under its own advice.
 plStmtOf : JsonPath -> PlannedStmt p -> Outcome PlStmt
-plStmtOf at (ChangeStmt _ _ st _) = case st.binds of
-  [] => mapOutcome (\b => PlRun st.advice b NoCapture) (bodyOf st.sql)
-  _ => notYet at "a write taking a lock group's lock"
+-- A change's lock groups are the function's lock statement's (the robust plan's takes for this program), so its
+-- statement runs as it is.
+plStmtOf at (ChangeStmt _ _ st _) = mapOutcome (\b => PlRun st.advice b NoCapture) (bodyOf st.sql)
 plStmtOf at (SplitReadAt _ _) = notYet at "a write's split read"
 plStmtOf at (ReadBackStmt _) = notYet at "a write's read-back"
 plStmtOf at (CommitProbeOf _ _) = ice "a commit-time probe reached the write's statements"
@@ -527,12 +530,42 @@ probeRefusals sts = concatMap one sts
     one (CommitProbeOf v _) = [MkRefusalSpec "23514" (identText v.name) v.ref.constraintId ViolatingFromDetail]
     one _ = []
 
+||| A write function's signature as its lock statement reads it (Lower.Locks): each input by name, a scalar its `p__k`,
+||| a relation input its field arrays, each its `p__k`, in its heading's order. No claim and no read before the lock
+||| point is lowered yet: a lock key reading one is an internal error at the lock statement, never a weaker lock.
+signatureOf : SqlNames -> List StmtParam -> Outcome Signature
+signatureOf ns ps = mapOutcome (\ins => MkSignature ins [] (\_ => Missing) (sqlTypeOf ns) []) (andThen (runsOf ps) (go 1))
+  where
+    upTo : Nat -> List Nat
+    upTo Z = []
+    upTo (S j) = upTo j ++ [S j]
+    tyOf : String -> String -> Outcome ScalarTy
+    tyOf n f = case findFirst (\p => case p of { RowsField m a => m == n && a.attributeName == f; _ => False }) ps of
+      Found (RowsField _ a) => Done a.attributeTy
+      _ => ice ("the relation input " ++ n ++ " has no field " ++ f)
+    scalarTy : String -> Outcome ScalarTy
+    scalarTy n = case findFirst (\p => case p of { ScalarArg m _ => m == n; _ => False }) ps of
+      Found (ScalarArg _ t) => Done t
+      _ => ice ("the scalar input " ++ n ++ " is bound by no parameter")
+    go : Bits32 -> List Bound -> Outcome (List (String, InputAt))
+    go _ [] = Done []
+    go k (BoundScalar n :: rest) =
+      andThen (scalarTy n) (\t => mapOutcome ((n, ScalarParam (spell (ParamName k)) t) ::) (go (k + 1) rest))
+    go k (BoundRun n (f ::: fs) :: rest) =
+      andThen (traverseO (\(j, g) => mapOutcome (\t => (MkFieldSpec g t Caller, spell (ParamName (k + cast j)))) (tyOf n g))
+                 (zip (0 :: upTo (length fs)) (f :: fs))) (\fields => case fields of
+        [] => ice ("the relation input " ++ n ++ " has no field")
+        (x :: xs) => mapOutcome ((n, RowsArrays (x ::: xs)) ::) (go (k + cast (S (length fs))) rest))
+
 ||| A planned write lowered: one SECURITY DEFINER function a principal (owned by its writer role, callable by its read
 ||| role alone), its parameters the write's (`$1..`, one array a relation input's field, the same in every statement),
-||| its statements the planner's in Analysis.Catalogue's order, answering the commit mark (`pg_current_xact_id()`);
-||| and the program calling it, `SELECT "<internals>".w__…($1, …)` under each principal's role.
-lowerWrite : CheckedSchema -> WireEnv -> RootName -> DdlRoles -> PlannedWrite v p -> Outcome (ProgramSpec, List (DbObject (\_, _ => ())))
-lowerWrite cs env root rs w =
+||| its lock statement the installation's robust plan's for this very program (Lower.Locks.lockStatement, its proof
+||| indexed by the plan and the write's own path, so another program's locks cannot be stated in it), its statements
+||| the planner's in Analysis.Catalogue's order, its commit-time probes its checks, answering the commit mark
+||| (`pg_current_xact_id()`); and the program calling it, `SELECT "<internals>".w__…($1, …)` under each principal's role.
+lowerWrite : CheckedSchema -> WireEnv -> RootName -> DdlRoles -> {cat : Catalogue} -> (rp : RobustPlan cat) -> PlannedWrite v p cat
+          -> Outcome (ProgramSpec, List (DbObject (InstallationLocks rp)))
+lowerWrite cs env root rs rp w =
   let d = checkedDesc cs
       ir = writeIR w
       path = (writeRef w).path
@@ -554,16 +587,18 @@ lowerWrite cs env root rs w =
           andThen (inputOf env ir.at u.params ir.params) (\members =>
           andThen (fnParamsOf ns params) (\fps =>
           andThen (rootParamsOf members params) (\rps =>
-          andThen (traverseO (perRole params members rps fps body checks) (neToList (writeProofs w))) (\calls =>
+          andThen (signatureOf ns params) (\sig =>
+          andThen (case lockStatement rp (writeProgramIx w) sig of { Right l => Done l; Left e => Internal e }) (\lock =>
+          andThen (traverseO (perRole params members rps fps body checks lock) (neToList (writeProofs w))) (\calls =>
             mapOutcome (\roles =>
               (MkProgramSpec path (writeRef w).digest path.declName.name members [] Columns varlenaMax
                  (WriteCase (probeRefusals sts)) roles, map snd calls))
-              (rolesMap (map fst calls))))))))
+              (rolesMap (map fst calls))))))))))
   where
-    perRole : List StmtParam -> (members : List InputMember) -> List (RootParam (length members) WholeInput) -> List FnParam -> List PlStmt
-           -> List CheckSpec
-           -> WriteProof v' ref -> Outcome ((String, PreparedSpec (length members) WholeInput), DbObject (\_, _ => ()))
-    perRole params members rps fps body checks wp =
+    perRole : List StmtParam -> (members : List InputMember) -> List (RootParam (length members) WholeInput) -> List FnParam
+           -> List PlStmt -> List CheckSpec -> LockStatement (InstallationLocks rp) (writeRef w).path
+           -> WriteProof v (writeRef w) -> Outcome ((String, PreparedSpec (length members) WholeInput), DbObject (InstallationLocks rp))
+    perRole params members rps fps body checks lock wp =
       let principal = writePrincipal wp in
       case rolesOf rs principal of
         Missing => ice ("the principal " ++ principal.declName.name ++ " has no grizzle role")
@@ -573,12 +608,13 @@ lowerWrite cs env root rs w =
             (_, Refused e) => Refused e
             (_, Internal e) => Internal e
             (Yes fits, Done guards) =>
-              let fbody = MkFnBody [] guards [] (MkLockStatement [] () noAdvice) body checks
+              let fbody = MkFnBody [] guards [] lock body checks
                             (ReturnsValue (EFnCall (Catalog FnPgCurrentXactId) []) (TyBuiltin TXid8))
-                  content = contentOf WriteFn (bytesFromUtf8 (identText (roleIdent writerRole) ++ "\n"
+                  content = contentOf WriteFn (bytesFromUtf8 (declPathKey (writeRef w).path ++ "\n" ++ digestHex (writeRef w).digest ++ "\n"
+                              ++ identText (roleIdent writerRole) ++ "\n"
                               ++ joinBy "," (map (\p => printType p.type) fps) ++ "\n" ++ printFnBody fbody))
                   name = spellIn (InternalsSchema root) (Content WriteFn content)
-                  spec = MkFnSpec WriteFunction principal name fps fits fbody
+                  spec = MkFnSpec WriteFunction (writeRef w).path name fps fits fbody
                   call = mkStmt (selectOnly (SelectExpr (EFnCall (Installed name) (map EParam (natsBelow (length fps)))) DerivedLabel ::: []))
                            noAdvice (map (.type) fps) [MkColumn (identText name.name) (TyBuiltin TXid8)] in
               mapOutcome (\prepared => ((principal.declName.name, prepared), fnObject spec writerRole readRole))
@@ -598,12 +634,16 @@ public export
 record LoweredPrograms where
   constructor MkLoweredPrograms
   programs : List ProgramSpec
+  ||| The installation's catalogue (Analysis.Catalogue) and its robust lock plan: every write function's lock statement
+  ||| is this plan's for its own program, its proof indexed by both.
+  catalogue : Catalogue
+  robust : RobustPlan catalogue
   ||| The installation's grizzle roles (each principal's read and writer roles).
   roles : DdlRoles
   ||| The roles' and logins' objects: each grizzle role's two roles, each login and its memberships.
-  roleObjects : List (DbObject (\_, _ => ()))
-  ||| The write functions, each owned by its principal's writer role.
-  functions : List (DbObject (\_, _ => ()))
+  roleObjects : List (DbObject (InstallationLocks robust))
+  ||| The write functions, each owned by its principal's writer role, each locking as the robust plan orders.
+  functions : List (DbObject (InstallationLocks robust))
   indexPlan : IndexPlan
   root : RootName
   ||| The catalogue's spelling the planner planned the reads under (spellingOf), which the DDL spells by too.
@@ -614,18 +654,21 @@ record LoweredPrograms where
 ||| Every planned read of an installation lowered, every refusal gathered; a write is refused at its node until this
 ||| slice lowers writes.
 export
-lowerPrograms : CheckedSchema -> Codebook -> Spelling -> PlannedCatalogue ap -> Outcome LoweredPrograms
-lowerPrograms cs cb sp pc =
+lowerPrograms : CheckedSchema -> LogicalSet -> Codebook -> Spelling -> PlannedCatalogue ap -> Outcome LoweredPrograms
+lowerPrograms cs ls cb sp pc =
   let d = checkedDesc cs in
   case author d.root.text of
     Missing => ice ("the root " ++ d.root.text ++ " is no author's name")
     Found root =>
       let env = wireEnvOf cb d in
+      -- The catalogue and its lock plan, the planned catalogue's, built once by the planner.
+      let cat = plannedCatalogueOf pc
+          rp = plannedRobust pc in
       andThen (rolesOf' root) (\rs =>
       andThen (both (gatherAll (lowerRead cs env root) (plannedReads pc))
-                    (gatherAll (lowerWrite cs env root rs) (plannedWrites pc))) (\(reads, writes) =>
+                    (gatherAll (lowerWrite cs env root rs rp) (plannedWrites pc))) (\(reads, writes) =>
       andThen (loginObjects root rs d) (\logins =>
-        Done (MkLoweredPrograms (reads ++ map fst writes) rs
+        Done (MkLoweredPrograms (reads ++ map fst writes) cat rp rs
                 (map DbRole (concatMap (\g => [readRoleObj g, writerRoleObj g]) (grizzleRoles rs)) ++ logins)
                 (internalsUsage root rs ++ concatMap snd writes)
                 (catalogueIndexes pc) root sp.catalogue cb))))
@@ -636,7 +679,7 @@ lowerPrograms cs cb sp pc =
     rolesOf' : RootName -> Outcome DdlRoles
     rolesOf' root = grizzleRolesOf root principals
     -- A write's callers reach its function in the internals schema: USAGE there to each read role that calls one.
-    internalsUsage : RootName -> DdlRoles -> List (DbObject (\_, _ => ()))
+    internalsUsage : RootName -> DdlRoles -> List (DbObject lockEv)
     internalsUsage root rs =
       concatMap (\p => case rolesOf rs p of
                          Found (r, _) => [DbGrant ReadRole (GrantUsage (spell (InternalsSchema root)) r)]
@@ -648,7 +691,7 @@ lowerPrograms cs cb sp pc =
 ||| access proofs hold) and the write functions, one statement per object, in creation order: the schemas, the domains,
 ||| the tables, the foreign keys, the indexes, the roles and memberships, the authority, the functions.
 export
-installationObjects : CheckedSchema -> LogicalSet -> PolicyViews -> LoweredPrograms -> Outcome (List (DbObject (\_, _ => ())))
+installationObjects : CheckedSchema -> LogicalSet -> PolicyViews -> (lp : LoweredPrograms) -> Outcome (List (DbObject (InstallationLocks lp.robust)))
 installationObjects cs ls views lp =
   andThen (tupleChecks lp.render (relationsIR ls)) (\tc =>
   andThen (computedSqls lp.render (relationsIR ls)) (\cc =>
@@ -657,19 +700,19 @@ installationObjects cs ls views lp =
   andThen (rosterDomains lp.codebook) (\rosters =>
   andThen (authorityObjects lp.render (relationsIR ls) lp.roles views) (\authority =>
   mapOutcome (\os =>
-      (the (List (DbObject (\_, _ => ()))) [DbSchema (spell (InternalsSchema lp.root))] ++ map DbSchema os.schemas
+      (the (List (DbObject (InstallationLocks lp.robust))) [DbSchema (spell (InternalsSchema lp.root))] ++ map DbSchema os.schemas
         ++ map DbDomain rosters ++ map DbDomain os.domains ++ map DbTable os.tables
         ++ map DbForeignKey os.foreignKeys ++ map DbIndex os.indexes ++ lp.roleObjects ++ authority ++ lp.functions))
     (schemaObjects cs tc cc lp.indexPlan sp)))))))
 
 ||| The DDL of an installation, one statement per object of installationObjects, in its order.
 export
-installationDdl : List (DbObject (\_, _ => ())) -> List String
+installationDdl : List (DbObject lockEv) -> List String
 installationDdl os = map (++ ";") (concatMap (\o => neToList (printDdl o)) os)
 
 ||| The domains an installation creates (each refinement type's and each roster's), in creation order.
 export
-installationDomains : List (DbObject (\_, _ => ())) -> List DomainObj
+installationDomains : List (DbObject lockEv) -> List DomainObj
 installationDomains = concatMap (\o => case o of
                                          DbDomain d => [d]
                                          _ => [])

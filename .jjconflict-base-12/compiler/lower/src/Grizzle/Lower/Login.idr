@@ -69,11 +69,13 @@ verifierLockKeyOf root =
 domainChecksOf : List DomainObj -> List DomainCheck
 domainChecksOf = concatMap (\d => map (\c => MkDomainCheck c.name d.name.name) d.checks)
 
-||| A login's contract id: the SHA-256 (domain "grizzle.contract.v1") of its programs' printed module and its members but
-||| the contract id and fingerprint.
+||| A login's contract id: the SHA-256 (domain "grizzle.contract.v1") of its programs' printed module and its whole served
+||| JSON (its name, members, verifier and roles) but the contract id and fingerprint themselves (Neon, login finding 1).
 contractIdOf : List TsDecl -> Login -> Digest
 contractIdOf decls l =
-  let members = filter (\(k, _) => k /= "contractId" && k /= "fingerprint") (loginMembers l)
+  let members = case loginJson l of
+        JObject ms => filter (\(k, _) => k /= "contractId" && k /= "fingerprint") ms
+        other => [("login", other)]
       text = printTs Js (MkTsModule decls) ++ "\n" ++ printJson (JObject members) in
   sha256Domain (digestDomain "grizzle.contract.v1" Refl) (bytesFromUtf8 text)
 
@@ -111,20 +113,21 @@ loginSpecsOf root d domains programs =
     login (s, at, l) =
       let names = map (.text) (neToList l.principals)
           served = servedBy names programs in
-      case (any (\p => case lookupPrincipal p of { Found pd => not (null pd.claims); Missing => False }) (neToList l.principals),
-            any isLoad served) of
-        (True, _) => notYet at "a login serving a principal that reads claims"
-        (_, True) => notYet at "a login serving a load, whose load connections its declaration does not state"
-        (False, False) =>
-          andThen (author at l.name.text) (\u =>
-          andThen (traverseO (author at) names) (\roles =>
-          andThen (moduleValues served []) (\decls =>
-            let decl = MkLoginDecl u "" (sha256 emptyBytes) (cast l.connections.value) 0 (cast l.slaMillis.value) leaseTtlMillis
-                         (verifierLockKeyOf root) (domainChecksOf domains) [] roles
-                draft = mkLogin root decl
-                cid = contractIdOf decls draft
-                final = mkLogin root ({ fingerprint := digestHex cid, contractId := cid } decl) in
-            Done (MkLoginSpec final emptyMap []))))
+      andThen (traverseO principal (neToList l.principals)) (\pds =>
+      if any (\pd => not (null pd.claims)) pds then notYet at "a login serving a principal that reads claims"
+      else if any isLoad served then notYet at "a login serving a load, whose load connections its declaration does not state"
+      else
+        andThen (author at l.name.text) (\u =>
+        andThen (traverseO (author at) names) (\roles =>
+        andThen (moduleValues served []) (\decls =>
+          let decl = MkLoginDecl u "" (sha256 emptyBytes) (cast l.connections.value) 0 (cast l.slaMillis.value) leaseTtlMillis
+                       (verifierLockKeyOf root) (domainChecksOf domains) [] roles
+              cid = contractIdOf decls (mkLogin root decl)
+              final = mkLogin root ({ fingerprint := digestHex cid, contractId := cid } decl) in
+          Done (MkLoginSpec final emptyMap)))))
       where
-        lookupPrincipal : Name -> Lookup PrincipalDesc
-        lookupPrincipal = principalOf s
+        -- A login's principal is declared in its layer (the checker resolved it); one not found is an internal error.
+        principal : Name -> Outcome PrincipalDesc
+        principal p = case principalOf s p of
+          Found pd => Done pd
+          Missing => ice ("the login " ++ l.name.text ++ "'s principal " ++ p.text ++ " is not declared in its layer")

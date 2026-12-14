@@ -855,26 +855,14 @@ record RoleSpec where
   dbRole : String
   claims : TotalMap String Claim
 
-||| One plan the elected verifier checks: its statement's name, its PREPARE and EXPLAIN texts, and the plan it is
-||| decided against (the chosen plan's nodes as EXPLAIN names them, data `R.kit.verdictOf` reads).
-public export
-record VerifySpec where
-  constructor MkVerifySpec
-  verifyStatement : String
-  verifyPrepare : String
-  verifyExplainOff : String
-  verifyExplainOn : String
-  expected : Json
-
 ||| A login as the module states it: Program's Login (its declared and PostgreSQL names, its members, its verifier's
-||| statements, its roles), each role's claims by the role's name, and the verifier's cases. Every member the module
+||| statements and cases, its roles) and each role's claims by the role's name. Every member the module
 ||| prints is read from the Login, so the module and the served file (Emit.Contract.loginJson) cannot disagree.
 public export
 record LoginSpec where
   constructor MkLoginSpec
   login : Login
   roleClaims : TotalMap String (TotalMap String Claim)
-  verifyCases : List VerifySpec
 
 ||| The login's export name: its declared name.
 export

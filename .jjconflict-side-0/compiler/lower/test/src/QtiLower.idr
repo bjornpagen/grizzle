@@ -32,6 +32,9 @@ import Grizzle.Lower.Program
 import Grizzle.Lower.Login
 import Grizzle.Ddl.Object
 import Grizzle.Sql.PlPgSql
+import Grizzle.Analysis.LockId
+import Grizzle.Analysis.Robust
+import Grizzle.Analysis.Catalogue
 import Grizzle.Access.Views
 import Grizzle.Ddl.Roster
 import Grizzle.Program
@@ -57,7 +60,8 @@ cases : List Case
 cases =
   [ MkCase "fixtures/pantry-packageOf.desc" "golden/pantry-packageof/" "pantry"
   , MkCase "fixtures/qti-modulePathsOf.desc" "golden/qti-modulepaths/" "timeback"
-  , MkCase "fixtures/shop.desc" "golden/shop/" "shop" ]
+  , MkCase "fixtures/shop.desc" "golden/shop/" "shop"
+  , MkCase "fixtures/lock-twins.desc" "golden/lock-twins/" "shelves" ]
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r
@@ -104,7 +108,7 @@ filesOf c i =
                 andThen (spellingOf cs ls) (\spelling =>
                 andThen (planCatalogue cs cp ls proofs spelling) (\pc =>
                 andThen (nextCodebook emptyCodebook cs) (\cb =>
-                mapOutcome (\lp => (cs, ls, proofViews proofs, lp)) (lowerPrograms cs cb spelling pc)))))))))))) in
+                mapOutcome (\lp => (cs, ls, proofViews proofs, lp)) (lowerPrograms cs ls cb spelling pc)))))))))))) in
   case lowered of
     Done (cs, ls, views, lp) =>
       let objectsO = installationObjects cs ls views lp
