@@ -347,12 +347,19 @@ record ImportSource where
   definition : Digest
 
 -- A relation's checked definition, over its arity.
+-- What a derived relation's body reads, resolved at the check: a relation by its slot, a function by its name, the
+-- clock; in reading order, repeats kept.
+data RawBodyRead : Counts -> Type where
+  RReadsRel : Fin c.nRelations -> RawBodyRead c
+  RCallsFn : String -> RawBodyRead c
+  RReadsClock : RawBodyRead c
+
 data RawDefinition : Counts -> Nat -> Type where
   RInsertOnly : RawClocking c n -> RawDefinition c n
   ||| Its lock group and the key columns that lead its key (the group's key, in its order).
   RMutable : Fin c.nLockGroups -> NonEmpty (Fin n) -> RawDefinition c n
   ||| A derived relation, as Check.Schema.Derived admitted it.
-  RDerived : DerivedRelation -> RawDefinition c n
+  RDerived : DerivedRelation -> List (RawBodyRead c) -> RawDefinition c n
   ||| An imported relation: the publication it reads.
   RImported : ImportSource -> RawDefinition c n
 
@@ -901,8 +908,30 @@ definition s r = case (relEntry s r).definition of
   RInsertOnly ROwnRows => BaseInsertOnly ClockedOwn
   RInsertOnly (RUnderGroup g lead) => BaseInsertOnly (ClockedUnder (slotDecl g) (columnsFrom r lead))
   RMutable g lead => BaseMutable (slotDecl g) (columnsFrom r lead)
-  RDerived d => DerivedBody d
+  RDerived d _ => DerivedBody d
   RImported src => ImportedFrom src
+
+||| What a derived relation's body reads, resolved at the check: a relation, a function by its name, or the clock.
+public export
+data BodyReadOf : CheckedSchema -> Type where
+  ReadsRelationOf : Decl (envOf s) KRelation -> BodyReadOf s
+  CallsFunctionNamed : String -> BodyReadOf s
+  ReadsClock : BodyReadOf s
+
+||| Everything a derived relation's body reads, in reading order, repeats kept (none for any other relation): each
+||| relation it reads is a declaration of the schema, resolved once by the check.
+export
+derivedReadsOf : (s : CheckedSchema) -> Decl (envOf s) KRelation -> List (BodyReadOf s)
+derivedReadsOf s r = case (relEntry s r).definition of
+  RDerived _ rs => map one rs
+  RInsertOnly _ => []
+  RMutable _ _ => []
+  RImported _ => []
+  where
+    one : RawBodyRead s.envBase.roster.counts -> BodyReadOf s
+    one (RReadsRel i) = ReadsRelationOf (slotDecl i)
+    one (RCallsFn f) = CallsFunctionNamed f
+    one RReadsClock = ReadsClock
 
 ||| The lock group a mutable relation's key leads with.
 export
@@ -2093,6 +2122,23 @@ record Ctx (h : EnvBase) where
   constraints : List (Layered ConstraintDesc)
   ||| The keys each relation a derived body reads holds, by its name (Check.Schema.DerivedKey).
   sourceKeys : SourceKeys
+  ||| Every declaration's slot, by its namespace and name (the check's index).
+  declared : Declarations
+
+-- A relation's slot by its name.
+relationSlot : (h : EnvBase) -> Declarations -> String -> Outcome (Fin h.roster.counts.nRelations)
+relationSlot h ds n = case lookupKind DeclRelation n ds of
+  Found d => finOf h.roster.counts.nRelations d.dSlot
+  Missing => ice (Missed (LookupKind DeclRelation))
+
+-- What a derived body reads, resolved: each relation it reads to its slot.
+bodyReadsAt : (h : EnvBase) -> Declarations -> List BodyRead -> Outcome (List (RawBodyRead h.roster.counts))
+bodyReadsAt h ds = outcomes . map one
+  where
+    one : BodyRead -> Outcome (RawBodyRead h.roster.counts)
+    one (ReadsRelation n) = mapOutcome RReadsRel (relationSlot h ds n)
+    one (CallsFunction f) = Done (RCallsFn f)
+    one ReadsTransactionTime = Done RReadsClock
 
 attributeRefusals : QualName -> JsonPath -> List BaseAttributeDesc -> List Refusal
 attributeRefusals rel p attrs =
@@ -2440,7 +2486,8 @@ checkRelation h cx (MkLayered layer p r) =
                           Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel))))) (\cols =>
                andThen (inhabitedOf hdg) (\inh =>
                andThen (slotsOfNames hdg (neMap (\a => a.name.text) hd)) (\written =>
-               mapOutcome (\primary => MkRelDraft hdg hdg cols inh written primary (RDerived dr)) (slotsOfNames hdg (neMap (.text) (definedKey r))))))))
+               andThen (bodyReadsAt h cx.declared (derivedBodyReads body)) (\reads =>
+               mapOutcome (\primary => MkRelDraft hdg hdg cols inh written primary (RDerived dr reads)) (slotsOfNames hdg (neMap (.text) (definedKey r)))))))))
     DefinitionBase key mode attrs =>
       let as = neToList attrs
           kp = p ++ [AtKey "definition", AtKey "key"]
@@ -2895,12 +2942,6 @@ record DecidedAt (h : EnvBase) where
   slot : Fin h.roster.counts.nConstraints
   decided : Decided
   disclosure : Disclosure
-
--- A relation's slot by its name.
-relationSlot : (h : EnvBase) -> Declarations -> String -> Outcome (Fin h.roster.counts.nRelations)
-relationSlot h ds n = case lookupKind DeclRelation n ds of
-  Found d => finOf h.roster.counts.nRelations d.dSlot
-  Missing => ice (Missed (LookupKind DeclRelation))
 
 -- A relation's declared keys over its slots, in declaration order, each with its enforcing index.
 declaredOf : (h : EnvBase) -> List (DecidedAt h) -> (name : String) -> (d : RelDraft h)
@@ -3399,7 +3440,7 @@ checkSchema pg input =
      andThen (vectOfLength counts.nClaims cls) (\cv =>
      let (sigs ** checks) = splitRefinements rv
          MkBaseDecided h facts checks' = MkBaseDecided (MkEnvBase root (MkRoster counts metas arms ranges) (namesOf nm) labels sigs fv cv sumv) (map (.facts) rv) checks
-         cx = MkCtx sc lGroups (checkResolver sc lGroups lSums lFns lRels) lCons (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons))
+         cx = MkCtx sc lGroups (checkResolver sc lGroups lSums lFns lRels) lCons (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons)) ds
          principals = map (principalOf h.roster.counts ds) lPrincipals
          logins = map (loginOf h.roster.counts ds) lLogins
          psqls = map (psqlLoginOf h.roster.counts ds) lPsqls
