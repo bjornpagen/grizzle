@@ -68,7 +68,7 @@ import Grizzle.Plan.Node
 user : String -> Outcome UserName
 user s = case userName s of
   IsUserName u => Done u
-  NotUserName _ _ => Internal (MkIce ("not a user name: " ++ s))
+  NotUserName _ _ => Internal (MkIce InTestDriver (Unadmitted (AdmittedName WholeInstallation)))
 
 -- A read spelled as a prepared statement: a relation parameter's arrays are its parameters in heading order; no
 -- scalar parameter, claim or stamp is read by these programs.
@@ -79,10 +79,10 @@ spellingOf cs cat = MkSpelling cat stmt (indexName cs) constraintName Grizzle.Dd
     constraintName : DeclPath -> Outcome SqlIdent
     constraintName (MkDeclPath DeclRelation q) = case lookupDecl cs DeclRelation q.name of
       Found r => primaryKeyOf r
-      Missing => Internal (MkIce ("no relation " ++ q.name))
+      Missing => Internal (MkIce InTestDriver (Missed (LookupDecl (MkDeclPath DeclRelation q))))
     constraintName (MkDeclPath _ q) = case lookupDecl cs DeclConstraint q.name of
       Found d => Grizzle.Ddl.ConstraintName.constraintIdent d
-      Missing => Internal (MkIce ("no constraint " ++ q.name))
+      Missing => Internal (MkIce InTestDriver (Missed (LookupDecl (MkDeclPath DeclConstraint q))))
     stmt : DeclPath -> StatementSpelling
     stmt _ = MkStatementSpelling (\_, _ => EVar (spell (Variable 0))) (\_, _ => EVar (spell (Variable 1)))
                (\_ => EVar (spell (Variable 3))) (EVar (spell (Variable 2)))
@@ -92,7 +92,7 @@ renderOf cs = andThen (user "timeback") (\root =>
   case sumFree cs of
     SumFree p => andThen (nextCodebook emptyCodebook cs) (\book =>
       baseRender cs (MkSqlNames root (\_ => spellIn (UserSchema root) (UserRelation root)) (enumCodeOf book)) (NoSums p))
-    HoldsSums => Internal (MkIce "the fixture declares no sum"))
+    HoldsSums => Internal (MkIce InTestDriver (Unproduced ShapeSumOutsideCatalogue WholeInstallation)))
 
 record Read where
   constructor MkRead
@@ -367,7 +367,7 @@ fixtureFailures file checksOf = do
     Decoded i => case planned i.description of
       Done rs => checksOf rs
       Refused (MkNonEmpty r rs) => map formatRefusal (r :: rs)
-      Internal ice => ["internal: " ++ ice.iceMessage])
+      Internal ice => ["internal: " ++ formatIce ice])
 
 -- The written-order case (probe.desc with every base relation's attributes reversed after decoding, as a description
 -- built in memory may list them, den's lowering's: Product (sku, name), Review (sku, productName, body, author)): every probe seeks its relation's key by the key's own index, and the plan
@@ -485,7 +485,7 @@ fixtureFailuresWith t file checksOf = do
     Decoded i => case planned (t i.description) of
       Done rs => checksOf rs
       Refused (MkNonEmpty r rs) => map formatRefusal (r :: rs)
-      Internal ice => ["internal: " ++ ice.iceMessage])
+      Internal ice => ["internal: " ++ formatIce ice])
 
 -- A fixture the pipeline must refuse, each expected text in its refusals: none when it is refused so.
 covering
@@ -500,7 +500,7 @@ refusalFailures file expected = do
       Refused (MkNonEmpty r rs) =>
         let texts = map formatRefusal (r :: rs) in
         concatMap (\e => if any (isInfixOf e) texts then [] else [file ++ ": no refusal names " ++ e ++ ": " ++ show texts]) expected
-      Internal ice => ["internal: " ++ ice.iceMessage])
+      Internal ice => ["internal: " ++ formatIce ice])
 
 ||| The fixtures' failures, none when every check holds.
 export covering

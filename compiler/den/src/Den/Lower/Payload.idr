@@ -107,7 +107,7 @@ inputOf at ns stem k keyAttr owner kinds ownerWord v = case v.fields of
                 cs = [ MkConstraint ofC Hidden (RuleInclusion (side rel []) (side (ns.relation owner) ofKind))
                      , MkConstraint heldC Hidden (RuleInclusion (side (ns.relation owner) ofKind) (side rel [])) ] in
             Done (Found (MkTaskInput k keyAttr rel fs relation cs))
-          _ => Internal (MkIce "den minted the wrong number of input names")
+          _ => Internal (MkIce InDenLower (LengthsDiffer PairNames (SubjectNode at)))
 
 ||| Every task kind's and group kind's input relation of a flow.
 export
@@ -236,7 +236,7 @@ seqOf at ns stem role k owner (n, e) = elementFields at k e `andThen` \es =>
                        (keySide rel [aPrior] [ExprCompare CompareGt (ExprRow aPosition) zero]) (keySide rel [aPosition] []))
                    , MkConstraint priorC Hidden (RuleTuple rel successive) ] in
           Done (MkOutputSeq n rel es, relation, cs)
-        _ => Internal (MkIce "den minted the wrong number of sequence names")
+        _ => Internal (MkIce InDenLower (LengthsDiffer PairNames (SubjectNode at)))
 
 ||| The value of role `role` of a kind `k` of at least one field. Its owner `<stem><Kind><Role>` sits beside exactly
 ||| the results of that end and kind: within them (`...OfResult`: the result's outcome this role's end, its kind `k`)
@@ -266,7 +266,7 @@ taskOutputOf at ns stem role k v = case v.fields of
               `andThen` \(sqs, o) => Done (Found ({ relations $= (++ map (\(_, r, _) => r) sqs)
                                                   , constraints $= (++ concatMap (\(_, _, c) => c) sqs)
                                                   , sequences := map (\(q, _, _) => q) sqs } o))
-          _ => Internal (MkIce "den minted the wrong number of value names")
+          _ => Internal (MkIce InDenLower (LengthsDiffer PairNames (SubjectNode at)))
   where
     key : NonEmpty Name
     key = MkNonEmpty aRoot [aTask]
@@ -312,9 +312,9 @@ taskOutputOf at ns stem role k v = case v.fields of
                              , MkConstraint ofC Hidden (RuleInclusion (side armRel [t] []) (side rel [t] []))
                              , MkConstraint heldC Hidden (RuleInclusion (side rel [] [isTag]) (side armRel [] [])) ] in
                     Done (FieldArm a.tag armRel (MkNonEmpty f0 frest), [relation], cs)
-                  _ => Internal (MkIce "den minted the wrong number of arm names"))
+                  _ => Internal (MkIce InDenLower (LengthsDiffer PairNames (SubjectNode at))))
         (neToList arms) `andThen` \parts => case parts of
-          [] => Internal (MkIce "den lost a tagged field's arms")
+          [] => Internal (MkIce InDenLower (WasEmpty (EmptyOf MArm) (SubjectNode at)))
           (p :: ps) =>
             let (MkNonEmpty a0 as) = neMap fst (MkNonEmpty p ps)
                 enum = MkEnumeration enumName (ValuesOrdered (neMap (.tag) arms)) in

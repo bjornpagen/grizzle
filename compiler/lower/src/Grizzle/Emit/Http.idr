@@ -286,9 +286,9 @@ checkedRoutes l es = go emptyMap (concatMap (\e => map (\r => (e, r)) (routes e)
     go seen ((e, r) :: rest) =
       let path = routePath l (roleOf e) (program r) in
       if login e /= loginName l
-        then Internal (MkIce ("Emit.Http: endpoint " ++ name (declName (endpoint e)) ++ " is not login " ++ loginName l ++ "'s"))
+        then Internal (MkIce InEmitHttp (Rejected EndpointLogin (SubjectDecl (endpoint e))))
         else if not (elem (roleOf e) (roleNames (program r)))
-          then Internal (MkIce ("Emit.Http: program " ++ programName (program r) ++ " may not run as " ++ roleOf e))
+          then Internal (MkIce InEmitHttp (Rejected ProgramRole (SubjectDecl (endpoint e))))
           else case lookupMap path seen of
             Found () => go seen rest
             Missing  => mapOutcome ((e, r) ::) (go (insertMap path () seen) rest)

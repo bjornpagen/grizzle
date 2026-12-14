@@ -262,7 +262,7 @@ resolveRows at (RowsWhere (MkRowPred row _ body)) = case body of
       StatesClaimEq q => if q.eqRow /= 0 then notYet at outsideClaimEqualities else
         case attributeAt (attributes row) q.eqCol of
           Found a => Done (MkClaimBinding (attributeName a) q.eqTy q.eqClaim)
-          Missing => Internal (MkIce "a policy predicate's column lies outside its checked row")
+          Missing => Internal (MkIce InAccessViews (PastItsEnd MColumn (SubjectNode at)))
 
 ||| One policy's arm resolved into the grant it adds.
 data Arm : Type where
@@ -281,7 +281,7 @@ noGrants : RelationPolicy
 noGrants = MkRelationPolicy NoRead NoInsert NoUpdate NoDelete
 
 twice : Outcome a
-twice = Internal (MkIce "two policies of one (principal, relation, operation)")
+twice = Internal (MkIce InAccessViews (TwoWhereOne TwicePolicy WholeInstallation))
 
 ||| Adds one arm. Two arms of one operation are the checker's bug (Check.Access refuses them as DeclaredTwice), an
 ||| ICE: never silently overwritten.
@@ -313,7 +313,7 @@ resolvePolicy derived bp =
 
 file : TotalMap DeclPath PrincipalViews -> (DeclPath, QualName, Arm) -> Outcome (TotalMap DeclPath PrincipalViews)
 file m (p, rel, arm) = case lookupMap p m of
-  Missing => Internal (MkIce "a policy's principal is not declared")
+  Missing => Internal (MkIce InAccessViews (Missed (LookupDecl p)))
   Found pv =>
     let rp = case lookupMap rel pv.relations of
                Found x => x

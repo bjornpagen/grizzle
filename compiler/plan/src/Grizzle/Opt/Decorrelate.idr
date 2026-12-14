@@ -55,7 +55,7 @@ pairIfIndependent hd left right p = case strengthenRel (Drop ThinId) right of
   StrongRel right' => if mayRaise left || mayRaise right' then NoRedex else Contractum (independentPair hd left right' p)
   RelReadsDropped  =>
     if maskHas (relMask right) 0 then NoRedex
-    else Inconsistent "a right side whose mask does not hold the left row reads it"
+    else Inconsistent (MkIce InOptDecorrelate (Rejected MaskMissesLeftRow WholeInstallation))
 
 ||| DecorrelateIndependent: an inner dependent join whose right side reads no left row is the projected
 ||| product of the two (`strengthenRel` moves the right side out of the left row's context), where neither side may
@@ -97,7 +97,7 @@ data RowsPerBinding : Type where
   ||| Two bindings may give one row (or the region is proved empty: nothing to fuse).
   MayRepeat : RowsPerBinding
   ||| The closure refused a region Logical.Rel built: an internal error, never a decline.
-  Broken : String -> RowsPerBinding
+  Broken : Ice -> RowsPerBinding
 
 oneRowPerBinding : (hd : Heading) -> Atoms renv cenv out -> List (Expr out TyBool) -> Proj out (attributes hd) -> SetOrBag
                 -> ThinMask -> RowsPerBinding
@@ -108,8 +108,8 @@ oneRowPerBinding hd atoms sel p SetHead m =
       IsUnique _  => OneRowPerBinding
       NotUnique _ => MayRepeat
     Done (EmptyRegion _) => MayRepeat
-    Refused _ => Broken "the closure refused a region Logical.Rel built"
-    Internal (MkIce why) => Broken why
+    Refused _ => Broken (MkIce InOptDecorrelate (Rejected RegionRefused WholeInstallation))
+    Internal i => Broken i
 
 ||| Lateral region fusion: left djoin R(left) = one region over the left side and R's atoms, R's selection, and the
 ||| dependent join's projection read through R's head. For each left row the region's bindings with that row are R's
@@ -123,7 +123,7 @@ lateralRegion hd left (Join r atoms sel rhead sb m) p =
   if mayRaise left || mayRaise (Join r atoms sel rhead sb m) then NoRedex
   else case oneRowPerBinding r atoms sel rhead sb m of
     MayRepeat => NoRedex
-    Broken why => Inconsistent why
+    Broken i => Inconsistent i
     OneRowPerBinding => case liftAtoms (headingOfRel left) atoms of
       Found atoms' =>
         Contractum (mkLet left (mkJoin hd atoms' sel (substProj (SubstRow rhead (SubstThin (atomsThin atoms))) p) BagHead))

@@ -67,8 +67,8 @@ record ReaderEntry where
   columns : NonEmpty Attribute
   rows : EntryRows
 
-ice : String -> Outcome a
-ice what = Internal (MkIce ("Ddl.Reader: " ++ what))
+ice : Fault -> Outcome a
+ice f = Internal (MkIce InDdlReader f)
 
 -- The distinct claims of the bindings, in first-binding order.
 claimArgs : NonEmpty ClaimBinding -> NonEmpty ClaimSpec
@@ -83,8 +83,8 @@ claimArgs (MkNonEmpty b bs) = MkNonEmpty b.claim (go [b.claim] bs)
 grantedColumns : RelationIR -> List String -> Outcome (NonEmpty Attribute)
 grantedColumns r cs = case attrs cs of
   Found (a :: as) => Done (MkNonEmpty a as)
-  Found [] => ice ("a read grant of no column on " ++ r.relName.name)
-  Missing => ice ("a read grant of a column " ++ r.relName.name ++ " lacks")
+  Found [] => ice (WasEmpty (EmptyOf MColumn) (SubjectRelation r.relName))
+  Missing => ice (Missed (LookupMember MAttribute (SubjectRelation r.relName)))
   where
     attr : String -> Lookup Attribute
     attr n = findFirst (\a => attributeName a == n) (attributes r.relHeading)
@@ -103,7 +103,7 @@ readerEntries rels views = mapOutcome concat (gatherAll principal (principalPoli
     entry p (q, pol) = case policyRead pol of
       NoRead => Done []
       ReadGranted cs vr => case findFirst (\r => r.relName == q) rels of
-        Missing => ice ("a read grant on a relation the logical set does not hold: " ++ q.name)
+        Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
         Found r => andThen (grantedColumns r cs) (\cols => Done [MkReaderEntry p r cols (case vr of
           EveryRow => AllRows
           ClaimBound bs => ByClaims (claimArgs bs) bs)])
@@ -116,7 +116,7 @@ readerEntries rels views = mapOutcome concat (gatherAll principal (principalPoli
 user : String -> Outcome UserName
 user s = case userName s of
   IsUserName u => Done u
-  NotUserName _ _ => ice ("not a name the checker admits: " ++ s)
+  NotUserName _ _ => ice (Unadmitted (AdmittedName WholeInstallation))
 
 ||| A read-only psql login the schema declares (`Layer.psqlLogin(name, principals)`), as the checked catalogue holds it:
 ||| its name, the principals whose policy-granted reads it reads (at least one), and its declaration's node. Made only
@@ -156,7 +156,7 @@ argParam names (i, c) = MkFnParam (spell (ParamName (cast i))) (sqlTypeOf names 
 argIndex : NonEmpty ClaimSpec -> ClaimBinding -> Outcome Nat
 argIndex args b = case findFirst (\(_, c) => c == b.claim) (indexed (neToList args)) of
   Found (i, _) => Done i
-  Missing => ice ("a claim binding with no argument: " ++ claimMember b.claim)
+  Missing => ice (Missed (LookupMember MParameter WholeInstallation))
   where
     indexed : List x -> List (Nat, x)
     indexed xs = zip [0 .. length xs] xs
@@ -207,7 +207,7 @@ entryFunction root cat logins e =
   where
     callers : List PsqlReader -> Outcome (NonEmpty (RoleRef PsqlLoginRole))
     callers (l :: ls) = Done (neMap (\x => loginRef root x) (MkNonEmpty l ls))
-    callers [] = ice ("an entry no declared psql login reads: " ++ e.principal.declName.name)
+    callers [] = ice (WasEmpty (EmptyOf MPrincipal) (SubjectDecl e.principal))
 
 -- The tables the entries read, each with the columns some entry reads there (its grant to the reader owner).
 readColumns : CatalogRender -> List ReaderEntry -> List (QualName, List SqlIdent)
@@ -268,7 +268,7 @@ surfaceWith authority root cat logins entries =
     -- named `psql__reader__policy` in the table's own namespace (no principal's policy is: their operations are the
     -- program operations, never `reader`).
     tableObjects : UserName -> UserName -> (QualName, List SqlIdent) -> Outcome (List (DbObject lockEv))
-    tableObjects pu ru (q, []) = ice ("a read of no column on " ++ q.name)
+    tableObjects pu ru (q, []) = ice (WasEmpty (EmptyOf MColumn) (SubjectRelation q))
     tableObjects pu ru (q, c :: cs) =
       andThen (user q.name) (\t =>
       let table = catTable cat q

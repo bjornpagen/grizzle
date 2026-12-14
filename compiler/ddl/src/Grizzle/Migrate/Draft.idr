@@ -283,7 +283,7 @@ ordered keyOf depsOf os =
   case topoSort (graphFromEdges (map keyOf os) edges) of
     Ordered ks => Done (concatMap (\k => case lookupMap k byKey of { Found o => [o]; Missing => [] }) ks)
     Cyclic (MkNonEmpty k ks) =>
-      Internal (MkIce ("Migrate.Draft: the objects' dependencies form a cycle through " ++ joinBy ", " (map keyText (k :: ks))))
+      Internal (MkIce InMigrateDraft (FuelRanOut (FuelCycle (MkNonEmpty WholeInstallation []))))
 
 -- How one created object enters the transaction: created by its own CREATE, an index built in the transaction, a
 -- foreign key added and validated at once.
@@ -322,8 +322,8 @@ snapshotAt : Nat -> Previous -> Target lockEv -> Outcome Snapshot
 snapshotAt n prior t =
   case mkSnapshot t.root t.description t.adviceMode n t.contract t.retained (nextObjects prior t) t.catalogue t.locks of
     Built s => Done s
-    DuplicateContract _ => Internal (MkIce "Migrate.Draft: the target accepts one installation contract twice")
-    DuplicateObject k => Internal (MkIce ("Migrate.Draft: the target installs two objects under " ++ keyText k))
+    DuplicateContract _ => Internal (MkIce InMigrateDraft (TwoWhereOne TwiceContract WholeInstallation))
+    DuplicateObject k => Internal (MkIce InMigrateDraft (TwoWhereOne TwiceObject WholeInstallation))
 
 -- The committed snapshot's generation ordinal, kept when nothing changes: a fresh installation's first is 0.
 committedOrdinal : Previous -> Nat
@@ -366,8 +366,8 @@ verified pg prior goal plan next =
   case decideMigration (axiomHolds pg AxDdlLockTable) (previousObjects prior) (nextObjects prior goal) noRenames [InOne plan] of
     MigrationPasses ok => Done (Drafted plan ok next)
     LocksRejected (MkNonEmpty u us) => Refused (MkNonEmpty (lockRefusal u) (map lockRefusal us))
-    ViewsRejected _ => Internal (MkIce "Migrate.Draft: the drafted plan loses a retained view's identity")
-    RolesRejected _ => Internal (MkIce "Migrate.Draft: the drafted plan breaks a role the catalogs hold")
+    ViewsRejected _ => Internal (MkIce InMigrateDraft (Rejected ViewIdentityLost WholeInstallation))
+    RolesRejected _ => Internal (MkIce InMigrateDraft (Rejected RoleBroken WholeInstallation))
 
 -- The previous snapshot names the target's installation.
 sameRoot : Previous -> Target lockEv -> Bool
@@ -381,16 +381,16 @@ export
 draft : (0 pg : Pg19Assumed) -> (previous : Previous) -> (target : Target lockEv) -> MigrationAuth
      -> Outcome (Draft previous target)
 draft pg previous target auth =
-  if not (sameRoot previous target) then Internal (MkIce "Migrate.Draft: the committed snapshot is another installation's") else
+  if not (sameRoot previous target) then Internal (MkIce InMigrateDraft (Rejected ForeignSnapshot WholeInstallation)) else
   if not (null (conflictingKeys target))
-    then Internal (MkIce ("Migrate.Draft: the target states two different objects under " ++ joinBy ", " (map keyText (conflictingKeys target))))
+    then Internal (MkIce InMigrateDraft (TwoWhereOne TwiceObject WholeInstallation))
     else
   andThen (nextSnapshot previous target) (\decided =>
   let next = nextOf decided
       olds = previousObjects previous
       news = snapshotObjects next in
   case diffStored olds news of
-    Malformed _ => Internal (MkIce "Migrate.Draft: the committed snapshot and the next one do not diff")
+    Malformed _ => Internal (MkIce InMigrateDraft (Rejected SnapshotsDoNotDiff WholeInstallation))
     Diffed nominal content =>
       let createdKeys = mapFromList (map (\k => (k, ())) (concatMap (\c => case c of { Created n => [n.key]; _ => [] }) nominal))
           droppedAll = concatMap (\c => case c of { Dropped o => [o]; _ => [] }) nominal

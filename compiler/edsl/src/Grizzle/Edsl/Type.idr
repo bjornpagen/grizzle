@@ -83,7 +83,7 @@ safeOf at what n = case mkSafeInt n of
 safe32 : Integer -> Outcome SafeInt
 safe32 n = case mkSafeInt n of
   IsSafeInt i => Done i
-  OutOfRange => Internal (MkIce "Edsl: a 32-bit integer outside the description's safe range")
+  OutOfRange => Internal (MkIce InEdsl (Unadmitted (AdmittedRange WholeInstallation)))
 
 export
 safeBits32 : Bits32 -> Outcome SafeInt

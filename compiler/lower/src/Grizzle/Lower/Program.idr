@@ -84,8 +84,8 @@ import Grizzle.Emit.Codecs
 notYet : JsonPath -> String -> Outcome a
 notYet p what = Refused (neSingleton (MkRefusal (InDescription p) (NotImplemented what)))
 
-ice : String -> Outcome a
-ice m = Internal (MkIce ("Lower.Program: " ++ m))
+ice : Fault -> Outcome a
+ice f = Internal (MkIce InLowerProgram f)
 
 traverseO : (a -> Outcome b) -> List a -> Outcome (List b)
 traverseO _ [] = Done []
@@ -223,9 +223,9 @@ plainWire env _ (MkWireType (TyEnum q _) _ _) = case enumCodesOf env.codebook q 
   Found r => case liveHandles r of
     (h :: hs) => case (author q.schema.schemaText, author q.name) of
       (Found l, Found e) => Done (EnumCodes (wireTypeText (TyNamed (spellIn (UserSchema l) (UserRelation e)))) (h ::: hs))
-      _ => ice ("the enumeration " ++ q.name ++ " reached the lowering under a name the checker refuses")
-    [] => ice ("the enumerated type of " ++ q.name ++ " holds no live handle")
-  Missing => ice ("the codebook holds no enumerated type for the enumeration " ++ q.name)
+      _ => ice (Unadmitted (AdmittedName (SubjectDecl (MkDeclPath DeclEnumeration q))))
+    [] => ice (WasEmpty (EmptyOf MCodebookEntry) (SubjectDecl (MkDeclPath DeclEnumeration q)))
+  Missing => ice (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration q))))
 plainWire _ p (MkWireType (TyRefinement _) _ _) = notYet p "a refinement type over a refinement type"
 plainWire _ p _ = notYet p "this type's wire"
 
@@ -236,7 +236,7 @@ export
 wireOf : WireEnv -> JsonPath -> WireType -> Outcome Wire
 wireOf env p (MkWireType (TyRefinement q) _ _) = case lookupMap q.name env.refinements of
   Found (layer, base) => mapOutcome (Domain (MkDomainRef layer q.name NoPattern)) (plainWire env p base)
-  Missing => ice ("a checked refinement type not declared: " ++ q.name)
+  Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement q)))
 wireOf env p t = plainWire env p t
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -279,7 +279,7 @@ outputTypes cs p q = case q.body of
           Found atom => andThen (atomTypes atom) (\ts => case lookup a.text ts of
             Just t => Done (pr.name.text, t)
             Nothing => notYet here "a result column of an atom this slice does not type")
-          Missing => ice ("a projection names atom " ++ show i ++ ", which its rule lacks")
+          Missing => ice (PastItsEnd MAtom (SubjectNode at))
         _ => notYet here "a result column that is no attribute of an atom"
 
     projectionAt : Nat -> JsonPath
@@ -320,7 +320,7 @@ headingWires env at declared h = traverseO one h.attributes
     one : Attribute -> Outcome (String, Wire)
     one a = case lookup a.attributeName declared of
       Just t => mapOutcome (\w => (a.attributeName, w)) (wireOf env at t)
-      Nothing => ice ("the attribute " ++ a.attributeName ++ " of " ++ h.relation.name ++ " has no declared type")
+      Nothing => ice (Missed (LookupMember MAttribute (SubjectRelation h.relation)))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- ---------------------------------------------------------------------------------------------------------------
@@ -362,10 +362,10 @@ spellingOf cs cb =
     constraintName : DeclPath -> Outcome SqlIdent
     constraintName (MkDeclPath DeclRelation q) = case lookupDecl cs DeclRelation q.name of
       Found r => primaryKeyOf r
-      Missing => ice ("a refusal names the relation " ++ q.name ++ ", which the catalogue lacks")
+      Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
     constraintName (MkDeclPath _ q) = case lookupDecl cs DeclConstraint q.name of
       Found d => Grizzle.Ddl.ConstraintName.constraintIdent d
-      Missing => ice ("a refusal names the constraint " ++ q.name ++ ", which the catalogue lacks")
+      Missing => ice (Missed (LookupDecl (MkDeclPath DeclConstraint q)))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- A planned read's program
@@ -380,18 +380,18 @@ inputOf cs env at params ps = traverseO one ps
     one : ParamSpec -> Outcome InputMember
     one (ScalarParam n _) = case declared n of
       Found (ParamScalar t) => mapOutcome (FieldInput n) (andThen (descType cs at t) (wireOf env at))
-      _ => ice ("the read's parameter " ++ n ++ " is no scalar parameter of its query")
+      _ => ice (Missed (LookupMember MParameter (SubjectNode at)))
     one (RowsParam n h) = case declared n of
       Found (ParamRelation as) =>
         andThen (traverseO (\(MkAttribute an t) => mapOutcome (\w => (an.text, w)) (descType cs at t)) (neToList as)) (\ts =>
           mapOutcome (RowsInput n) (headingWires env at ts h))
-      _ => ice ("the read's parameter " ++ n ++ " is no relation parameter of its query")
+      _ => ice (Missed (LookupMember MParameter (SubjectNode at)))
 
 ||| A statement parameter's SQL type: a scalar's, or a relation parameter's field as the array of the field's type.
 stmtParamType : SqlNames -> StmtParam -> Outcome SqlType
 stmtParamType ns (ScalarArg _ t) = Done (sqlTypeOf ns t)
 stmtParamType ns (RowsField _ a) = Done (TyArray (sqlTypeOf ns a.attributeTy))
-stmtParamType _ (SplitColumn _ _) = ice "a statement binds a split read's column, which no program lowers yet"
+stmtParamType _ (SplitColumn _ _) = ice (Unproduced ShapeSplitRead WholeInstallation)
 
 ||| An input member by name, with its position.
 memberAt : (ms : List InputMember) -> String -> Lookup (Fin (length ms))
@@ -411,7 +411,7 @@ runsOf (RowsField n a :: rest) = mapOutcome join (runsOf rest)
     join (BoundRun m (f ::: fs) :: more) =
       if m == n then BoundRun n (a.attributeName ::: f :: fs) :: more else BoundRun n (a.attributeName ::: []) :: BoundRun m (f ::: fs) :: more
     join gs = BoundRun n (a.attributeName ::: []) :: gs
-runsOf (SplitColumn _ _ :: _) = ice "a read binds a split read's column"
+runsOf (SplitColumn _ _ :: _) = ice (Unproduced ShapeSplitRead WholeInstallation)
 
 ||| A statement's parameters as the input members they read, each once, in the order they bind: a scalar argument its
 ||| field member, a relation parameter's run of field arrays its relation member (every field, in its heading's order;
@@ -423,15 +423,15 @@ rootParamsOf ms ps = andThen (runsOf ps) (traverseO one)
     one (BoundScalar n) = case memberAt ms n of
       Found i => case index' ms i of
         FieldInput _ _ => Done (FromInput i)
-        RowsInput _ _ => ice ("the scalar argument " ++ n ++ " names a relation input")
-      Missing => ice ("a statement binds " ++ n ++ ", which is no member of its input")
+        RowsInput _ _ => ice (Missed (LookupMember MParameter WholeInstallation))
+      Missing => ice (Missed (LookupMember MParameter WholeInstallation))
     one (BoundRun n names) = case memberAt ms n of
       Found i => case index' ms i of
         RowsInput _ fs =>
           if map fst fs == forget names then Done (FromInput i)
-          else ice ("the relation input " ++ n ++ "'s arrays bind other than its heading, in its order")
-        FieldInput _ _ => ice ("the field arrays of " ++ n ++ " name a scalar input")
-      Missing => ice ("a statement binds " ++ n ++ ", which is no member of its input")
+          else ice (LengthsDiffer PairFieldArrays WholeInstallation)
+        FieldInput _ _ => ice (Missed (LookupMember MParameter WholeInstallation))
+      Missing => ice (Missed (LookupMember MParameter WholeInstallation))
 
 ||| A planned read lowered: its parameters (the planner's `$n`, Plan.Catalogue's readParams), result type and
 ||| cardinality are the read the planner planned (its ReadIR, carried by the PlannedRead), never looked up again.
@@ -453,7 +453,7 @@ lowerRead cs admitted env root pr =
             MkProgramSpec path (readRef pr).digest path.declName.name members outs
               Columns varlenaMax (ReadCase r.readCardinality prepared) roles)
             (preparedOf stmt members rps)))))
-      (_, Missing, _) => ice ("a read at " ++ printJsonPath r.readAt ++ " has no query declaration there")
+      (_, Missing, _) => ice (Missed (LookupDecl path))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The installation's grizzle roles and logins
@@ -467,7 +467,7 @@ grizzleRolesOf root ps = mapOutcome ddlRoles (traverseO one ps)
     one : DeclPath -> Outcome GrizzleRole
     one p = case author p.declName.name of
       Found u => Done (MkGrizzleRole p (spell (ReadRole root u)) (spell (WriterRole root u)))
-      Missing => ice ("the principal " ++ p.declName.name ++ " is no author's name")
+      Missing => ice (Unadmitted (AdmittedName (SubjectDecl p)))
 
 ||| Each declared login of the checked installation, minted once: its role (`l__<root>__<login>`), and the objects
 ||| that create it, its CONNECT on the database (owned by the login: granted with it, revoked with it) and its memberships
@@ -480,7 +480,7 @@ loginObjects cs root rs =
   where
     login : Decl cs DeclLoginRole -> Outcome (RoleRef LoginRole, List (DbObject lockEv))
     login l = case author (declName l).name of
-      Missing => ice ("the login " ++ (declName l).name ++ " is no author's name")
+      Missing => ice (Unadmitted (AdmittedName (SubjectDecl (declPath l))))
       Found u =>
         let n = spell (LoginRole root u)
             ref = roleRef (MkRoleObj n LoginRole) in
@@ -501,18 +501,18 @@ bodyOf (StmtSelect q) = Done (BodySelect q)
 bodyOf (StmtInsert i) = Done (BodyInsert i)
 bodyOf (StmtUpdate u) = Done (BodyUpdate u)
 bodyOf (StmtDelete x) = Done (BodyDelete x)
-bodyOf _ = ice "a write's statement is no query and no data-changing statement"
+bodyOf _ = ice (Unproduced ShapeNoStatement WholeInstallation)
 
 -- A probe's statement and key columns: its single SELECT and its select list's labels in order (the planner names each).
 probeKeys : String -> Grizzle.Plan.Statement.Stmt p -> Outcome (SelectStmt, List1 SqlIdent)
 probeKeys what st = case st.sql of
   StmtSelect q@(MkSelectStmt _ (BodySingle (MkSelectCore _ (i ::: is) _ _ _ _)) _ _ _) =>
     andThen (label i) (\k => mapOutcome (\ks => (q, k ::: ks)) (traverseO label is))
-  _ => ice (what ++ " is no single SELECT")
+  _ => ice (Unproduced ShapeNotOneBlock WholeInstallation)
   where
     label : SelectItem -> Outcome SqlIdent
     label (SelectExpr _ (Labelled n)) = Done n
-    label _ = ice (what ++ " answers a column the planner did not name")
+    label _ = ice (Unproduced ShapeNotProjecting WholeInstallation)
 
 -- A native foreign key's refusal arm: its planned probe, answering the submitted foreign-key projection no parent row
 -- holds, re-raised as 23503 naming the key.
@@ -531,8 +531,8 @@ plannedChange _ (InsertRows _ _ IdenticalByKey _) = Done ()
 plannedChange _ (InsertRows _ _ (ReplayIdentical _) _) = Done ()
 plannedChange _ (InsertRows _ _ (ReplaceByKey _ _) _) = Done ()
 plannedChange at (InsertRows _ _ FirstWriterWins _) = notYet at "a first-writer-wins insert's read-back"
-plannedChange at (UpdateByKey _ _) = ice ("an update by key reached the lowering at " ++ printJsonPath at ++ " with no native probes planned")
-plannedChange at (DeleteByKey _) = ice ("a delete by key reached the lowering at " ++ printJsonPath at ++ " with no native probes planned")
+plannedChange at (UpdateByKey _ _) = ice (Unproduced (ShapeWriteOp Update) (SubjectNode at))
+plannedChange at (DeleteByKey _) = ice (Unproduced (ShapeWriteOp Delete) (SubjectNode at))
 
 -- An insert's input checks: 23514 under the check's name, the submitted keys in DETAIL.
 inputChecksOf : WriteAccess p -> Outcome (List PlStmt)
@@ -563,7 +563,7 @@ plStmtOf _ (GuardBeforeEffects v st) =
     (probeKeys "a required row's guard" st)
 plStmtOf at (SplitReadAt _ _) = notYet at "a write's split read"
 plStmtOf at (ReadBackStmt _) = notYet at "a write's read-back"
-plStmtOf at (CommitProbeOf _ _) = ice "a commit-time probe reached the write's statements"
+plStmtOf at (CommitProbeOf _ _) = ice (Unproduced ShapeCommitProbe (SubjectNode at))
 
 ||| A statement of the body: every planned statement but a commit-time probe, which is a check (checksOf).
 isBodyStmt : PlannedStmt p -> Bool
@@ -633,10 +633,10 @@ refusalsOf cs env sts = andThen (mapOutcome concat (traverseO one sts)) (go [])
     column : Decl cs DeclRelation -> QualName -> SqlIdent -> Outcome (String, Wire)
     column r q l = case Grizzle.Check.Catalogue.column r (identText l) of
       Found c => mapOutcome (\w => (columnName c, w)) (wireOf env [] (columnWireType c))
-      Missing => ice ("a refusal's key column " ++ identText l ++ " is no attribute of " ++ q.name)
+      Missing => ice (Missed (LookupMember MAttribute (SubjectRelation q)))
     entry : String -> String -> Violation -> Grizzle.Plan.Statement.Stmt p -> Outcome Entry
     entry what s v st = andThen (probeKeys what st) (\(_, l ::: ls) => case lookupDecl cs DeclRelation v.owner.name of
-      Missing => ice ("the relation " ++ v.owner.name ++ " a refusal names is not checked")
+      Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation v.owner)))
       Found r => andThen (column r v.owner l) (\c => mapOutcome (\cs' => (s, identText v.name, v.ref.constraintId, c ::: cs'))
                    (traverseO (column r v.owner) ls)))
     replay : WriteAccess p -> Outcome (List Entry)
@@ -660,7 +660,7 @@ refusalsOf cs env sts = andThen (mapOutcome concat (traverseO one sts)) (go [])
     go _ [] = Done []
     go seen (e@(s, n, i, ks) :: es) = case findFirst (\(_, m, _, _) => m == n) seen of
       Found (s', _, i', ks') => if s == s' && i == i' && map fst ks == map fst ks' then go seen es
-                                else ice ("the constraint " ++ n ++ " is raised under two SQLSTATEs, identities or keys")
+                                else ice (Disagreed RefusalSpecsDisagree WholeInstallation)
       Missing => mapOutcome (MkRefusalSpec s n i ks ViolatingFromDetail ::) (go (e :: seen) es)
 
 ||| A write function's signature as its lock statement reads it (Lower.Locks): each input by name, a scalar its `p__k`,
@@ -675,11 +675,11 @@ signatureOf ns ps = mapOutcome (\ins => MkSignature ins [] (\_ => Missing) (sqlT
     tyOf : String -> String -> Outcome ScalarTy
     tyOf n f = case findFirst (\p => case p of { RowsField m a => m == n && a.attributeName == f; _ => False }) ps of
       Found (RowsField _ a) => Done a.attributeTy
-      _ => ice ("the relation input " ++ n ++ " has no field " ++ f)
+      _ => ice (Missed (LookupMember MField WholeInstallation))
     scalarTy : String -> Outcome ScalarTy
     scalarTy n = case findFirst (\p => case p of { ScalarArg m _ => m == n; _ => False }) ps of
       Found (ScalarArg _ t) => Done t
-      _ => ice ("the scalar input " ++ n ++ " is bound by no parameter")
+      _ => ice (Missed (LookupMember MParameter WholeInstallation))
     go : Bits32 -> List Bound -> Outcome (List (String, InputAt))
     go _ [] = Done []
     go k (BoundScalar n :: rest) =
@@ -687,7 +687,7 @@ signatureOf ns ps = mapOutcome (\ins => MkSignature ins [] (\_ => Missing) (sqlT
     go k (BoundRun n (f ::: fs) :: rest) =
       andThen (traverseO (\(j, g) => mapOutcome (\t => (MkFieldSpec g t Caller, spell (ParamName (k + cast j)))) (tyOf n g))
                  (zip (0 :: upTo (length fs)) (f :: fs))) (\fields => case fields of
-        [] => ice ("the relation input " ++ n ++ " has no field")
+        [] => ice (WasEmpty (EmptyOf MField) WholeInstallation)
         (x :: xs) => mapOutcome ((n, RowsArrays (x ::: xs)) ::) (go (k + cast (S (length fs))) rest))
 
 ||| A planned write lowered: one SECURITY DEFINER function a principal (owned by its writer role, callable by its read
@@ -704,8 +704,8 @@ lowerWrite cs admitted env root rs rp w =
       ns = sqlNamesOf root env.codebook
       sts = writeStatements w in
   case (findFirst (\u => declAt (writeDecl u) == ir.at) (admittedWrites admitted), sts) of
-    (Missing, _) => ice ("a write at " ++ printJsonPath ir.at ++ " has no update program declared there")
-    (_, []) => ice ("the write " ++ path.declName.name ++ " has no statement")
+    (Missing, _) => ice (Missed (LookupDecl path))
+    (_, []) => ice (WasEmpty (EmptyOf MStatement) (SubjectDecl path))
     -- Each statement the lowering cannot take yet is refused at the write first (Neon, shop-v1 finding 3): its
     -- parameters, which may bind what no lowered statement binds, are read only of a write every statement of which
     -- is lowered.
@@ -714,7 +714,7 @@ lowerWrite cs admitted env root rs rp w =
       andThen (checksOf sts) (\checks =>
       let params = (stmtOfPlanned s0).params in
       if any (\s => map paramKey (stmtOfPlanned s).params /= map paramKey params) sts
-        then ice ("the statements of " ++ path.declName.name ++ " bind different parameters")
+        then ice (LengthsDiffer PairStatementParameters (SubjectDecl path))
         else
           andThen (inputOf cs env ir.at u.desc.params ir.params) (\members =>
           andThen (refusalsOf {k = length members} cs env sts) (\refusals =>
@@ -734,7 +734,7 @@ lowerWrite cs admitted env root rs rp w =
     perRole params members rps fps body checks lock wp =
       let principal = writePrincipal wp in
       case rolesOf rs principal of
-        Missing => ice ("the principal " ++ principal.declName.name ++ " has no grizzle role")
+        Missing => ice (Missed (LookupMember MPrincipal (SubjectDecl principal)))
         Found (readRole, writerRole) =>
           case (decEq (length fps <= 100) True, guardsOf params) of
             (No _, _) => notYet (writeIR w).at "a write of more than 100 parameters"

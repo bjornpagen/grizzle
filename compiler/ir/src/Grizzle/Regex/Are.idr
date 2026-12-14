@@ -151,13 +151,13 @@ mutual
 export
 printAre : Regex -> Outcome (s : String ** hasNul s = False)
 printAre r = case printed r of
-  Missing => Internal (MkIce "Regex.Are: a count past 2^53")
+  Missing => Internal (MkIce InRegexAre (Unadmitted (AdmittedRange WholeInstallation)))
   Found p => checked p.text
   where
     checked : String -> Outcome (s : String ** hasNul s = False)
     checked s with (hasNul s) proof noNul
       _ | False = Done (s ** noNul)
-      _ | True = Internal (MkIce "Regex.Are: a printed ARE holds U+0000")
+      _ | True = Internal (MkIce InRegexAre (Unadmitted (AdmittedNul WholeInstallation)))
 
 --------------------------------------------------------------------------------
 -- What compiling the printed ARE costs PostgreSQL

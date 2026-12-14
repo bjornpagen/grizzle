@@ -25,7 +25,7 @@ enumDomain r = case (userName r.name.schema.schemaText, userName r.name.name, us
     let codes = map (\(c, _) => ELit (LitInt (natToInteger c))) (liveHandles r)
         live = PredCheck (EEqAny EDomainValue (EArray (TyBuiltin TInt2) codes)) in
     Done (MkDomainObj (spellIn (UserSchema l) (UserRelation n)) (TyBuiltin TInt2) [MkNamedCheck (domainCheckIdent n tag) live])
-  _ => Internal (MkIce ("Ddl.EnumCodes: the enumeration " ++ r.name.name ++ " reached DDL under a name the checker refuses"))
+  _ => Internal (MkIce InDdlEnumCodes (Unadmitted (AdmittedName (SubjectDecl (MkDeclPath DeclEnumeration r.name)))))
 
 ||| Every enumerated type's domain, in the codebook's order.
 export

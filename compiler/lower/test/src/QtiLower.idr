@@ -81,7 +81,7 @@ refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ 
 failure : Outcome a -> List String
 failure (Done _) = []
 failure (Refused rs) = map refusalLine (neToList rs)
-failure (Internal (MkIce m)) = ["ICE " ++ m]
+failure (Internal m) = ["ICE " ++ (formatIce m)]
 
 ||| Each read's statement and each write's call (one a role, in role order) as psql prepares it, each once (two programs
 ||| may run one statement), under its plan advice as the runtime's prologue sets it: `SET pg_plan_advice.advice =

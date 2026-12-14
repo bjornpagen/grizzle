@@ -578,14 +578,22 @@ planFaultText (KeyUnreadAtPoint p) = "program " ++ show p ++ " locks a key read 
 planFaultText RanksNotHeld = "the rank table is not the held groups'"
 planFaultText (RowRankRepeats r) = "the row ranks hold " ++ r.relName.name ++ " twice"
 
-faultOf : PlanCheck cat pl -> String
-faultOf (PlanHolds _ _) = "the plan holds"
+planFault : PlanFault -> Fault
+planFault (PointPastPrograms _) = PastItsEnd MProgram WholeInstallation
+planFault (PointNotAfterSplitReads _ _) = Rejected KeyReadAfterLock WholeInstallation
+planFault (HeldPastPrograms _) = PastItsEnd MProgram WholeInstallation
+planFault (SnapshotReadHolds _) = Rejected LockPlanMalformed WholeInstallation
+planFault (HeldTwice _) = Rejected LockPlanMalformed WholeInstallation
+planFault (KeyUnreadAtPoint _) = Rejected KeyReadAfterLock WholeInstallation
+planFault RanksNotHeld = Rejected LockPlanMalformed WholeInstallation
+planFault (RowRankRepeats r) = TwoWhereOne TwiceRank (SubjectRelation r.relName)
+
+faultOf : PlanCheck cat pl -> Fault
+faultOf (PlanHolds _ _) = Unproduced ShapePassOrder WholeInstallation
 faultOf (NotRobust c) =
-  "lock planning left a dangerous cycle over programs " ++ show c.component ++ " (site at program " ++ show c.site
-    ++ "): a counterflow link on " ++ c.writerLinks.neHead.linkFrom.ofClass.sample.rel.relName.name
-faultOf (Malformed f) = "lock planning made a plan that is not its catalogue's: " ++ planFaultText f
-faultOf (RowOrderBroken a b) =
-  "lock planning left exposed row locks of " ++ a.relName.name ++ " before " ++ b.relName.name
+  Rejected DangerousCycleLeft (SubjectRelation c.writerLinks.neHead.linkFrom.ofClass.sample.rel.relName)
+faultOf (Malformed f) = planFault f
+faultOf (RowOrderBroken a _) = Rejected RowLocksUnordered (SubjectRelation a.relName)
 
 ||| The plan of a catalogue: serve the dangerous cycles' counterflow edges, rank or serialize the row locks,
 ||| prune to an inclusion-minimal plan, and check it. A plan that fails its own check is an engine fault
@@ -622,7 +630,7 @@ planCounted cat = go (S (length cat.programs)) (latePoints cat) (MkPlanWork 0 0 
                 (a.prunePasses + b.prunePasses) (a.localEdges + b.localEdges) (a.checks + b.checks)
 
     go : Nat -> TotalMap Nat Nat -> PlanWork -> (Outcome (RobustPlan cat), PlanWork)
-    go Z _ w = (Internal (MkIce "lock planning ran out of lock points to move"), w)
+    go Z _ w = (Internal (MkIce InAnalysisRobust (FuelRanOut FuelLockPoints)), w)
     go (S fuel) lps w =
       let (plan, pw) = planWith cat lps
           -- the plan's own check is one more full pass
@@ -631,9 +639,9 @@ planCounted cat = go (S (length cat.programs)) (latePoints cat) (MkPlanWork 0 0 
             PlanHolds r d => (Done (MkRobustPlan plan r d), w')
             NotRobust c =>
               case filter (\p => memberMap p lps) c.component of
-                [] => (Internal (MkIce (faultOf (the (PlanCheck cat plan) (NotRobust c)))), w')
+                [] => (Internal (MkIce InAnalysisRobust (faultOf (the (PlanCheck cat plan) (NotRobust c)))), w')
                 early => go fuel (foldl (\m, p => deleteMap p m) lps early) w'
-            fault => (Internal (MkIce (faultOf fault)), w')
+            fault => (Internal (MkIce InAnalysisRobust (faultOf fault)), w')
 
 ||| The plan of a catalogue: serve the dangerous cycles' counterflow links, rank or serialize the row locks, prune
 ||| to an inclusion-minimal plan, and check it. A write function whose keys need a read takes its locks after that
@@ -660,7 +668,7 @@ guardLocks rels rp =
       plan = finish ctx (foldl takeFor (planHoldings rp.plan) (map snd (mapToList ctx.effects))) in
   case checkPlan cat plan of
     PlanHolds r d => Done (MkRobustPlan plan r d)
-    fault => Internal (MkIce (faultOf fault))
+    fault => Internal (MkIce InAnalysisRobust (faultOf fault))
 
 ||| What planning a catalogue costs, in the terms of its bound (`PlanWork`), summed over its rounds of lock points.
 export

@@ -36,7 +36,7 @@ catalogueOfText text = case decodeInputBytes (bytesFromUtf8 text) of
     phase : String -> Outcome a -> (a -> Either String b) -> Either String b
     phase _ (Done x) k = k x
     phase what (Refused rs) _ = Left (what ++ " refused: " ++ joinBy "; " (map formatRefusal (neToList rs)))
-    phase what (Internal (MkIce m)) _ = Left (what ++ " failed: " ++ m)
+    phase what (Internal m) _ = Left (what ++ " failed: " ++ (formatIce m))
 
 -- The expected catalogue, as the snapshot's reader reads it, printed canonically.
 expectedText : String -> Either String String
@@ -73,7 +73,7 @@ runCase c = do
       if g == w then case planLocks got of
           Done _ => do putStrLn ("ok   " ++ c.label ++ " (and its lock plan)"); pure True
           Refused rs => do putStrLn ("FAIL " ++ c.label ++ ": its lock plan was refused: " ++ joinBy "; " (map formatRefusal (neToList rs))); pure False
-          Internal (MkIce m) => do putStrLn ("FAIL " ++ c.label ++ ": its lock plan failed: " ++ m); pure False
+          Internal m => do putStrLn ("FAIL " ++ c.label ++ ": its lock plan failed: " ++ (formatIce m)); pure False
       else do putStrLn ("FAIL " ++ c.label ++ "\n  got      " ++ g ++ "\n  expected " ++ w); pure False
     (Left why, _) => do putStrLn ("FAIL " ++ c.label ++ ": " ++ why); pure False
     (_, Left why) => do putStrLn ("FAIL " ++ c.label ++ ": " ++ why); pure False

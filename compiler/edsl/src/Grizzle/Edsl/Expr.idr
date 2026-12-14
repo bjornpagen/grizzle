@@ -142,7 +142,7 @@ boolValue b = MkLiteral (Done (ValueBoolean b))
 integerDesc : Integer -> Outcome ValueDesc
 integerDesc n with (checkBool (isIntegerText (show n)))
   integerDesc n | IsTrue ok = Done (ValueInteger (MkIntegerText (show n) ok))
-  integerDesc n | IsFalse _ = Internal (MkIce "Edsl: an Integer's decimal text is not the description's integer")
+  integerDesc n | IsFalse _ = Internal (MkIce InEdsl (Unadmitted (AdmittedDecimal WholeInstallation)))
 
 export
 int2Value : Integer -> Literal TyInt2

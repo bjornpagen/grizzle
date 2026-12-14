@@ -63,7 +63,7 @@ linesFrom lead text = case decodeInputBytes (bytesFromUtf8 text) of
   Decoded i => case tables WholeInstall i of
     Done ls => joinBy "\n" (filter (isPrefixOf lead) ls)
     Refused rs => joinBy "; " (map (\r => refusalCode r) (neToList rs))
-    Internal (MkIce m) => "internal: " ++ m
+    Internal m => "internal: " ++ (formatIce m)
 
 -- The column `col` of Item's table, and its constraints.
 itemColumn : String -> String -> String

@@ -42,8 +42,8 @@ import Grizzle.Check.Catalogue
 notYet : JsonPath -> String -> Outcome a
 notYet p what = Refused (neSingleton (MkRefusal (InDescription p) (NotImplemented what)))
 
-ice : String -> Outcome a
-ice m = Internal (MkIce ("Lower.Login: " ++ m))
+ice : Fault -> Outcome a
+ice f = Internal (MkIce InLowerLogin f)
 
 traverseO : (a -> Outcome b) -> List a -> Outcome (List b)
 traverseO _ [] = Done []
@@ -52,7 +52,7 @@ traverseO f (x :: xs) = andThen (f x) (\y => mapOutcome (y ::) (traverseO f xs))
 author : JsonPath -> String -> Outcome UserName
 author p s = case userName s of
   IsUserName u => Done u
-  NotUserName _ _ => ice ("a declared name the checker admitted is no author's name: " ++ s ++ " at " ++ printJsonPath p)
+  NotUserName _ _ => ice (Unadmitted (AdmittedName (SubjectNode p)))
 
 ||| The installation's verifier lock key: the first eight bytes of its root's SHA-256, big-endian, as a signed int8.
 verifierLockKeyOf : RootName -> Int64

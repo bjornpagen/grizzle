@@ -228,15 +228,18 @@ maxRequestBytes envelopeBytes m =
 checkMcp : McpEndpoint -> Outcome McpEndpoint
 checkMcp m =
   if appsReadOnly (apps m) && any (\t => appCallable (ui t) && caseWrites (shape (program (route t)))) (tools m)
-    then ice "an app-callable tool writes under apps: reads"
-    else if not (all confirmOk (tools m)) then ice "a confirmation names no message or a field its input lacks"
-    else if not (all resourceOk (tools m)) then ice "an app tool names no app resource of the endpoint"
-    else if length (nub (map toolName (tools m))) /= length (tools m) then ice "two tools share a name"
-    else if length (nub (map resourceNameOf (resources m))) /= length (resources m) then ice "two resources share a name"
+    then ice (Rejected AppToolWritesUnderReads endpointSubject)
+    else if not (all confirmOk (tools m)) then ice (Rejected ConfirmationField endpointSubject)
+    else if not (all resourceOk (tools m)) then ice (Rejected AppResourceMissing endpointSubject)
+    else if length (nub (map toolName (tools m))) /= length (tools m) then ice (TwoWhereOne TwiceTool endpointSubject)
+    else if length (nub (map resourceNameOf (resources m))) /= length (resources m) then ice (TwoWhereOne TwiceResource endpointSubject)
     else Done m
   where
-    ice : String -> Outcome McpEndpoint
-    ice why = Internal (MkIce ("Emit.Mcp: MCP endpoint " ++ mcpName m ++ ": " ++ why))
+    endpointSubject : Subject
+    endpointSubject = SubjectDecl (endpoint m)
+
+    ice : Fault -> Outcome McpEndpoint
+    ice f = Internal (MkIce InEmitMcp f)
 
     appsReadOnly : McpApps e -> Bool
     appsReadOnly (AppsReadsOnly _) = True

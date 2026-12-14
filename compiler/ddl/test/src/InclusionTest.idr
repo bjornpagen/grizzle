@@ -76,7 +76,7 @@ desc ks =
 
 checkedOf : List Decl -> Outcome CheckedSchema
 checkedOf ks = case decodeInputBytes (bytesFromUtf8 (desc ks)) of
-  NotDecoded u => Internal (MkIce ("the test's compile input does not decode: " ++ printJsonPath u.path ++ " " ++ u.message))
+  NotDecoded u => Internal (MkIce InTestDriver (Unproduced ShapePassOrder (SubjectNode u.path)))
   Decoded i => mapOutcome fst (checkSchema i)
 
 -- The installation's names under its root.
@@ -86,11 +86,11 @@ names r book = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r)) (enu
 -- A described schema's objects, built over its checked catalogue as Pipeline builds them.
 inputObjects : String -> String -> Outcome SchemaObjects
 inputObjects what input = case decodeInputBytes (bytesFromUtf8 input) of
-  NotDecoded u => Internal (MkIce ("the " ++ what ++ " case does not decode: " ++ printJsonPath u.path ++ " " ++ u.message))
+  NotDecoded u => Internal (MkIce InTestDriver (Unproduced ShapePassOrder (SubjectNode u.path)))
   Decoded i => andThen (mapOutcome fst (checkSchema i)) (\s => case sumFree s of
     SumFree free => andThen (nextCodebook emptyCodebook s) (\book => andThen (baseRender s (names (schemaRoot s) book) (NoSums free)) (\render =>
       schemaObjects s book render emptyMap (MkIndexPlan []) (MkStoragePlan [] [])))
-    HoldsSums => Internal (MkIce ("the " ++ what ++ " case declares no sum type")))
+    HoldsSums => Internal (MkIce InTestDriver (Unproduced ShapeSumOutsideCatalogue WholeInstallation)))
 
 objectsOf : List Decl -> Outcome SchemaObjects
 objectsOf ks = inputObjects "inclusion" (desc ks)
@@ -100,10 +100,10 @@ identOf : List Decl -> DeclKind -> String -> Outcome SqlIdent
 identOf ks k n = andThen (checkedOf ks) (\s => case k of
   DeclRelation => case lookupDecl s DeclRelation n of
     Found r => primaryKeyOf r
-    Missing => Internal (MkIce ("no relation " ++ n))
+    Missing => Internal (MkIce InTestDriver (Missed (LookupKind DeclRelation)))
   _ => case lookupDecl s DeclConstraint n of
     Found d => constraintIdent d
-    Missing => Internal (MkIce ("no constraint " ++ n)))
+    Missing => Internal (MkIce InTestDriver (Missed (LookupKind DeclConstraint))))
 
 sameIdent : Outcome SqlIdent -> Outcome SqlIdent -> Bool
 sameIdent (Done a) (Done b) = a == b
@@ -112,8 +112,9 @@ sameIdent _ _ = False
 builtFk : Outcome SchemaObjects -> Outcome SqlIdent
 builtFk (Done os) = case os.foreignKeys of
   [fk] => Done fk.name
-  _ => Internal (MkIce "not one foreign key")
-builtFk _ = Internal (MkIce "not built")
+  _ => Internal (MkIce InTestDriver (TwoWhereOne TwiceObject WholeInstallation))
+builtFk (Refused rs) = Refused rs
+builtFk (Internal i) = Internal i
 
 -- Whether a built table's primary key carries the name.
 builtPk : Outcome SqlIdent -> Outcome SchemaObjects -> Bool
@@ -364,7 +365,7 @@ installSql = andThen superkeyed (\os =>
       Done (concatMap (neToList . printDdl {lockEv = \_, _ => ()})
               (map DbSchema os.schemas ++ map DbTable os.tables ++ map DbForeignKey os.foreignKeys)
             ++ ["-- names", identText slug, identText (uniqueIdent t i)])
-    _ => Internal (MkIce "the case's names are not author names")))
+    _ => Internal (MkIce InTestDriver (Unadmitted (AdmittedName WholeInstallation)))))
 
 -- The digest case's install: its schema and its table, as Ddl.Print prints them.
 export
@@ -376,7 +377,7 @@ digestSql = mapOutcome (\os => concatMap (neToList . printDdl {lockEv = \_, _ =>
 export
 explain : Outcome SchemaObjects -> String
 explain (Done _) = "built"
-explain (Internal (MkIce m)) = "internal: " ++ m
+explain (Internal m) = "internal: " ++ (formatIce m)
 explain (Refused rs) = joinBy "; " (map (\r => case r of
   MkRefusal (InDescription p) k => printJsonPath p ++ " " ++ formatRefusalKind k
   MkRefusal _ k => formatRefusalKind k) (neToList rs))

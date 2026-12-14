@@ -73,13 +73,13 @@ record DeclaredConstraint where
   constraintPath : DeclPath
   body : ConstraintBody
 
-ice : String -> Outcome a
-ice what = Internal (MkIce ("Analysis.Entails: " ++ what))
+ice : Fault -> Outcome a
+ice f = Internal (MkIce InAnalysisEntails f)
 
 allColumns : Dependencies -> QualName -> Outcome (List Bits32)
 allColumns deps q = case lookupMap q deps.relations of
   Found rd => Done (upFrom 0 rd.columnNames)
-  Missing => ice (q.name ++ " is no relation of the dependencies")
+  Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
   where
     upFrom : Bits32 -> List String -> List Bits32
     upFrom _ [] = []
@@ -87,10 +87,10 @@ allColumns deps q = case lookupMap q deps.relations of
 
 positionsOf : Dependencies -> QualName -> List String -> Outcome (List Bits32)
 positionsOf deps q names = case lookupMap q deps.relations of
-  Missing => ice (q.name ++ " is no relation of the dependencies")
+  Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
   Found rd => gatherAll (\n => case position 0 rd.columnNames n of
                                  Found p => Done p
-                                 Missing => ice (q.name ++ "." ++ n ++ " is no column")) names
+                                 Missing => ice (Missed (LookupMember MColumn (SubjectRelation q)))) names
   where
     position : Bits32 -> List String -> String -> Lookup Bits32
     position _ [] _ = Missing
@@ -333,11 +333,11 @@ eliminate deps cs = go (premisesFor StatementEnd incs) (premisesFor TransactionE
                 StatementEnd => case implies st' d.incDep of
                   Proved prf => go st' tx' rest (ByImplication c.constraintPath StatementEnd (implicationPath prf) :: acc)
                   NotProved => go st tx rest acc
-                  Malformed why => ice why
+                  Malformed i => Internal i
                 TransactionEnd => case implies tx' d.incDep of
                   Proved prf => go st' tx' rest (ByImplication c.constraintPath TransactionEnd (implicationPath prf) :: acc)
                   NotProved => go st tx rest acc
-                  Malformed why => ice why
+                  Malformed i => Internal i
       _ => go st tx rest acc
 
 ||| The eliminations, checked: built only by `checkEliminations`.
@@ -364,7 +364,7 @@ checkEliminations cs es =
       goneSet = mapFromList (map (\p => (p, ())) gone)
       allIncs = concatMap (\c => case c.body of { InclusionConstraint d => [d]; _ => [] }) cs
       enforced = filter (\d => not (memberMap d.incPath goneSet)) allIncs
-   in if mapSize goneSet /= length gone then ice "a constraint eliminated twice"
+   in if mapSize goneSet /= length gone then ice (TwoWhereOne TwiceElimination WholeInstallation)
         else mapOutcome (\_ => MkCheckedEliminations gone)
                (back allIncs goneSet (MkLive (liveAt StatementEnd enforced) (liveAt TransactionEnd enforced)) (reverse es))
   where
@@ -391,15 +391,15 @@ checkEliminations cs es =
         (Found (KeyConstraint rel k), Found (KeyConstraint rel' k2)) =>
           if rel == rel' && neToList k2 == neToList k' && strictSubset (neToList k') (neToList k)
              && not (isPrimaryKey path) && not (referenced allIncs rel (neToList k)) && not (memberMap smaller goneSet)
-            then Done live else ice "a key elimination the check refuses"
-        _ => ice "a key elimination of no declared key"
+            then Done live else ice (Rejected (EliminationRefused MKey) (SubjectDecl path))
+        _ => ice (Rejected (EliminationUndeclared MKey) (SubjectDecl path))
     one _ _ live (ByImplication path b hops) =
       case declared path of
         Found (InclusionConstraint d) =>
           if restricts d.incAction && not (memberMap d.incPath live.atCommit) && sameBoundary b d.incBoundary
              && replays live b d.incDep hops
-            then Done (admit d live) else ice "an inclusion elimination the check refuses"
-        _ => ice "an inclusion elimination of no declared inclusion dependency"
+            then Done (admit d live) else ice (Rejected (EliminationRefused MInclusion) (SubjectDecl path))
+        _ => ice (Rejected (EliminationUndeclared MInclusion) (SubjectDecl path))
 
     back : List Inclusion -> TotalMap DeclPath () -> Live -> List Elimination -> Outcome ()
     back _ _ _ [] = Done ()

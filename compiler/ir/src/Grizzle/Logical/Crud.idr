@@ -37,8 +37,8 @@ data Grant = ReadAll | InsertAll
 notYet : JsonPath -> String -> Refusal
 notYet at c = MkRefusal (InDescription at) (NotImplemented c)
 
-ice : String -> Outcome a
-ice m = Internal (MkIce ("Logical.Crud: " ++ m))
+ice : Fault -> Outcome a
+ice f = Internal (MkIce InLogicalCrud f)
 
 sameNames : List String -> List String -> Bool
 sameNames xs ys = sort xs == sort ys
@@ -104,14 +104,14 @@ listProgram r =
 keyEqualities : (hd : Heading) -> List Nat -> Outcome (List (Expr [hd] TyBool), List ParamSpec)
 keyEqualities _ [] = Done ([], [])
 keyEqualities hd (k :: ks) = andThen (keyEqualities hd ks) (\(es, ps) => case lookupColAt hd k of
-  ColMissing => ice "a key position outside its heading"
+  ColMissing => ice (PastItsEnd MColumn (SubjectRelation hd.relation))
   ColFound t c =>
     let n = nameAt k (attributes hd) in
     case applyFn (FnCompare CmpEq t) [MkAnyExpr t (ECol (MkRowIx Z Refl) c), MkAnyExpr t (EParam n t)] of
       Found eq => case asTyped TyBool eq of
         IsTyped b => Done (b :: es, ScalarParam n t :: ps)
-        NotTyped _ => ice "an equality not of bool type"
-      Missing => ice ("no equality at the type of " ++ n))
+        NotTyped found => ice (Mistyping (NotBool found))
+      Missing => ice (Missed (LookupEquality t)))
   where
     nameAt : Nat -> List Attribute -> String
     nameAt _ [] = ""

@@ -57,7 +57,7 @@ inputHeading at op (MkRelation rn key (DefinitionBase _ attrs)) =
     wanted _ _ (MkBaseAttribute _ _ WritingCaller) = True
     wanted _ _ _ = False
 inputHeading _ _ (MkRelation _ _ (DefinitionDerived _ _)) =
-  Internal (MkIce "Edsl: a change's relation parameter over a derived relation (Inserts and Mutable exclude it)")
+  Internal (MkIce InEdsl (Unproduced ShapeDerivedWrite WholeInstallation))
 
 change : ChangeOp -> Relation sn wm su h -> Tuples ps -> List (Expr (InGuard h ps) TyBool) -> Change ps
 change op r tuples guards = MkChangeDecl described

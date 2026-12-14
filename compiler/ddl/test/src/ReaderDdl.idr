@@ -81,7 +81,7 @@ ddl installer i =
                                 ++ map DbForeignKey os.foreignKeys)
           ++ concatMap statements reader)
         (readerObjects s installer render (relationsIR ls) views))))))))
-    HoldsSums => Internal (MkIce "this driver's inputs declare no sum type"))
+    HoldsSums => Internal (MkIce InTestDriver (Unproduced ShapeSumOutsideCatalogue WholeInstallation)))
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r
@@ -111,4 +111,4 @@ main = do
     Decoded i => case ddl installer i of
       Done ss => traverse_ putStrLn ss
       Refused rs => do traverse_ (putStrLn . refusalLine) (neToList rs); exitWith (ExitFailure 2)
-      Internal (MkIce m) => do putStrLn ("ICE " ++ m); exitFailure
+      Internal m => do putStrLn ("ICE " ++ (formatIce m)); exitFailure

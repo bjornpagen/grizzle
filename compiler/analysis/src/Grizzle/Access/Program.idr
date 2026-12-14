@@ -102,7 +102,7 @@ export
 proveReadFor : CheckedSchema -> (views : PolicyViews) -> (principal : DeclPath) -> (ir : ReadIR) ->
                Outcome (ReadProof views (refOf (ReadLogical ir)))
 proveReadFor cs views principal ir = case viewsOf views principal of
-  NoViews => Internal (MkIce "a principal serving a read has no views")
+  NoViews => Internal (MkIce InAccessProgram (Disagreed PrincipalViewless (SubjectDecl principal)))
   ViewsFound v =>
     mapOutcome (\(ReadsProved ok r) => MkReadProof principal ok r)
       (readsWithin (MkSite principal (programPath (ReadLogical ir)) (programAt (ReadLogical ir))) v ir)
@@ -112,7 +112,7 @@ export
 proveWriteFor : CheckedSchema -> (views : PolicyViews) -> (principal : DeclPath) -> (ir : WriteIR) ->
                 Outcome (WriteProof views (refOf (WriteLogical ir)))
 proveWriteFor cs views principal ir = case viewsOf views principal of
-  NoViews => Internal (MkIce "a principal serving a write has no views")
+  NoViews => Internal (MkIce InAccessProgram (Disagreed PrincipalViewless (SubjectDecl principal)))
   ViewsFound v =>
     let site = MkSite principal (programPath (WriteLogical ir)) (programAt (WriteLogical ir)) in
     mapOutcome (\(WritesProved r c plan, ChannelsProved e entries) => MkWriteProof principal r c e plan entries)

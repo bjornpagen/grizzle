@@ -62,13 +62,13 @@ neIndexed xs = indexed (neToList xs)
 layerPath : Nat -> JsonPath
 layerPath i = [AtKey "schemas", AtIndex i]
 
-ice : String -> Outcome a
-ice m = Internal (MkIce ("Check.Catalogue: " ++ m))
+ice : Fault -> Outcome a
+ice f = Internal (MkIce InCheckCatalogue f)
 
 finOf : (m : Nat) -> Nat -> Outcome (Fin m)
 finOf m i = case natToFin i m of
   Just f => Done f
-  Nothing => ice ("slot " ++ show i ++ " past its kind's " ++ show m)
+  Nothing => ice (PastItsEnd MSlot WholeInstallation)
 
 -- Every verdict's refusals, or every result.
 traverseV : (a -> Verdict b) -> List a -> Verdict (List b)
@@ -1667,8 +1667,8 @@ claimsEntryOf : TypeNames -> Layered ClaimsDesc -> Outcome ClaimsEntry
 claimsEntryOf tn (MkLayered layer p d) =
   case (outcomes (map field (neIndexed d.attributes)), asUser d.name.text) of
     (Done (f :: fs), Found u) => Done (MkClaimsEntry u (MkNonEmpty f fs) (originOf d.source))
-    (Done (_ :: _), Missing) => ice ("a claims name the name rules admitted is no UserName: " ++ d.name.text)
-    (Done [], _) => ice "a claims declaration of no field"
+    (Done (_ :: _), Missing) => ice (Unadmitted (AdmittedName (SubjectNode p)))
+    (Done [], _) => ice (WasEmpty (EmptyOf MField) (SubjectNode p))
     (Refused rs, _) => Refused rs
     (Internal e, _) => Internal e
   where
@@ -1676,12 +1676,12 @@ claimsEntryOf tn (MkLayered layer p d) =
     field (k, a) =
       let at = p ++ [AtKey "attributes", AtIndex k, AtKey "type"] in
       andThen (typeOf tn at a.type) (\t => case asUser a.name.text of
-        Missing => ice ("a claims field the name rules admitted is no UserName: " ++ a.name.text)
+        Missing => ice (Unadmitted (AdmittedName (SubjectNode at)))
         -- a claim of a refinement type compares by its base's operator; any other by its own
         Found u => case t.ty of
           TyRefinement q => case refinementNamed q.name tn.refinements of
             Found r => mapOutcome (\b => MkClaimFieldEntry u t.ty b.ty) (typeOf tn at r.base)
-            Missing => ice ("a claims field's refinement type is not declared: " ++ q.name)
+            Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement q)))
           other => Done (MkClaimFieldEntry u other other))
     originOf : ClaimsSourceDesc -> ClaimOrigin
     originOf (SourceToken AtPayload) = FromToken AtPayload
@@ -1877,18 +1877,18 @@ roleAt : (h : Header) -> TypeResolver -> (rel : QualName) -> (hd : Heading) -> (
       -> (name : String) -> (t : ScalarTy) -> (at : JsonPath) -> WritingDesc -> Outcome (RawRole h (Arity hd) st t)
 roleAt _ _ _ _ _ _ _ _ _ WritingCaller = Done RByCaller
 roleAt _ _ _ _ _ _ _ TyTimestamp _ WritingTransactionTime = Done RAtTransactionTime
-roleAt _ _ _ _ _ _ _ _ _ WritingTransactionTime = ice "a transaction time admitted at a type other than timestamp"
+roleAt _ _ rel _ _ _ _ _ _ WritingTransactionTime = ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
 roleAt _ _ _ _ _ _ _ TyInt8 _ WritingStamp = Done RStampInt8
-roleAt h _ _ _ _ _ _ (TyRefinement q) _ WritingStamp = case refinementSlot h q of
+roleAt h _ rel _ _ _ _ (TyRefinement q) _ WritingStamp = case refinementSlot h q of
   Found (d ** prf) => case isInt8 (index d h.refinements).base of
     Found base => Done (rewrite sym prf in RStampRefined d base)
-    Missing => ice "a stamp admitted over a refinement whose base is not int8"
-  Missing => ice "a stamp's refinement has no slot"
-roleAt _ _ _ _ _ _ _ _ _ WritingStamp = ice "a stamp admitted outside microseconds"
+    Missing => ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
+  Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement q)))
+roleAt _ _ rel _ _ _ _ _ _ WritingStamp = ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
 roleAt _ res rel hd st _ name t at (WritingComputed e) = mapOutcome RComputed (checkComputed res rel hd st name t (at ++ [AtKey "writing", AtKey "expr"]) e)
 roleAt _ _ rel hd _ keys name TyNatural at (WritingPosition o) =
   case slotWhere (\a => attributeName a == name) (attributes hd) of
-    Missing => ice ("position " ++ name ++ " not in its heading")
+    Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel)))
     Found j => case checkPosition rel hd keys (finToNat j) (at ++ [AtKey "writing"]) o of
       Declined rs => Refused rs
       Accepted pa => andThen (slots pa.group) (\g => mapOutcome (RPosition g) (orderOf pa.order))
@@ -1900,10 +1900,10 @@ roleAt _ _ rel hd _ keys name TyNatural at (WritingPosition o) =
     orderOf (OrderedAt k) = mapOutcome ROrderedBy (finOf (Arity hd) k)
 roleAt _ _ rel hd _ keys name _ at (WritingPosition o) =
   case slotWhere (\a => attributeName a == name) (attributes hd) of
-    Missing => ice ("position " ++ name ++ " not in its heading")
+    Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel)))
     Found j => case checkPosition rel hd keys (finToNat j) (at ++ [AtKey "writing"]) o of
       Declined rs => Refused rs
-      Accepted _ => ice "a position admitted at a type other than natural"
+      Accepted _ => ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
 
 -- Every heading attribute's column entry, its role decided by its writing.
 colsOf : (h : Header) -> (n : Nat) -> (st : Heading) -> (as : List Attribute)
@@ -1911,13 +1911,13 @@ colsOf : (h : Header) -> (n : Nat) -> (st : Heading) -> (as : List Attribute)
 colsOf _ _ _ [] _ = Done ColsNil
 colsOf h n st (a :: as) f = case (f a, colsOf h n st as f) of
   (Done (ty, role), Done rest) => Done (ColsCons (MkColEntry ty.bytes ty.facts role) rest)
-  (x, y) => closeWith (gathered x <+> gathered y) (ice "a column refused with no refusal")
+  (x, y) => closeWith (gathered x <+> gathered y) (ice (WasEmpty NoRefusal WholeInstallation))
 
 -- A name's slot in a heading.
 slotOf : (hd : Heading) -> String -> Outcome (Fin (Arity hd))
 slotOf hd n = case slotWhere (\a => attributeName a == n) (attributes hd) of
   Found j => Done j
-  Missing => ice ("no attribute " ++ n ++ " in the heading of " ++ hd.relation.name)
+  Missing => ice (Missed (LookupMember MAttribute (SubjectRelation hd.relation)))
 
 slotsOfNames : (hd : Heading) -> NonEmpty String -> Outcome (NonEmpty (Fin (Arity hd)))
 slotsOfNames hd (MkNonEmpty x xs) = andThen (slotOf hd x) (\j => mapOutcome (MkNonEmpty j) (outcomes (map (slotOf hd) xs)))
@@ -1926,7 +1926,7 @@ slotsOfNames hd (MkNonEmpty x xs) = andThen (slotOf hd x) (\j => mapOutcome (MkN
 headingFrom : QualName -> List Attribute -> Outcome Heading
 headingFrom q as = case mkHeading q as of
   HeadingOk hd => Done hd
-  AttributeTwice n => ice ("attribute " ++ n ++ " twice in " ++ q.name ++ " after the duplicate check")
+  AttributeTwice _ => ice (TwoWhereOne TwiceAttribute (SubjectRelation q))
 
 -- An outcome with refusals after its own.
 withRefusals : Outcome a -> List Refusal -> Outcome a
@@ -1936,9 +1936,9 @@ withRefusals (Refused (MkNonEmpty q qs)) rs = Refused (MkNonEmpty q (qs ++ rs))
 withRefusals (Internal e) _ = Internal e
 
 -- The refusals, or the checker's own bug where there are none.
-orIce : List Refusal -> String -> Outcome a
+orIce : List Refusal -> Fault -> Outcome a
 orIce (r :: rs) _ = Refused (MkNonEmpty r rs)
-orIce [] m = ice m
+orIce [] f = ice f
 
 -- A relation checked: its refusals in order, else its draft.
 checkRelation : (h : Header) -> Ctx h -> Layered RelationDesc -> Outcome (RelDraft h)
@@ -1955,7 +1955,7 @@ checkRelation h cx (MkLayered layer p r) =
                andThen (headingFrom rel (zipWith (\a, t => MkAttribute a.name.text t.ty) (neToList hd) tys)) (\hdg =>
                andThen (colsOf h (Arity hdg) hdg (attributes hdg) (\at => case findFirst (\(a, _) => a.name.text == attributeName at) (zip (neToList hd) tys) of
                           Found (_, t) => Done (t, RMaintained)
-                          Missing => ice ("no attribute " ++ attributeName at ++ " of " ++ rel.name))) (\cols =>
+                          Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel))))) (\cols =>
                andThen (inhabitedOf hdg) (\inh =>
                andThen (slotsOfNames hdg (neMap (\a => a.name.text) hd)) (\written =>
                mapOutcome (\primary => MkRelDraft hdg hdg cols inh written primary (RDerived dr)) (slotsOfNames hdg (neMap (.text) r.key)))))))
@@ -1984,7 +1984,7 @@ checkRelation h cx (MkLayered layer p r) =
                                                    WritingComputed _ => []
                                                    _ => [MkAttribute a.name.text t.ty]) pairs)) (\st =>
              case keysAt hdg r.key (map (.lDesc) (filter (\c => c.lLayer == layer) cx.constraints)) r.name.text of
-               Missing => orIce (key.refusals ++ writings ++ groupRefusals) ("the key of " ++ rel.name ++ " outside its heading")
+               Missing => orIce (key.refusals ++ writings ++ groupRefusals) (Missed (LookupMember MKey (SubjectRelation rel)))
                Found ks =>
                  let cols = colsOf h (Arity hdg) st (attributes hdg) (\at => case findFirst (\((_, a), _) => a.name.text == attributeName at) pairs of
                               Found ((j, a), t) =>
@@ -1992,8 +1992,8 @@ checkRelation h cx (MkLayered layer p r) =
                                   then mapOutcome (\role => (t, role))
                                          (roleAt h cx.resolver rel hdg st ks a.name.text (attributeTy at)
                                             (p ++ [AtKey "definition", AtKey "attributes", AtIndex j]) a.writing)
-                                  else ice "a column's role decided past its writing's refusal"
-                              Missing => ice ("no attribute " ++ attributeName at ++ " of " ++ rel.name))
+                                  else ice (Unproduced ShapeRefusalLost (SubjectRelation rel))
+                              Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel))))
                  in case key.refusals ++ writings of
                       (x :: xs) => Refused (MkNonEmpty x (xs ++ groupRefusals))
                       [] => andThen (withRefusals cols groupRefusals) (\cs =>
@@ -2005,18 +2005,18 @@ checkRelation h cx (MkLayered layer p r) =
     inhabitedOf : (hd : Heading) -> Outcome (NonEmpty (Fin (Arity hd)))
     inhabitedOf hd = case slotsOf (attributes hd) of
       (x :: xs) => Done (MkNonEmpty x xs)
-      [] => ice ("relation " ++ hd.relation.name ++ " of no attribute")
+      [] => ice (WasEmpty (EmptyOf MAttribute) (SubjectRelation hd.relation))
 
     -- A lock group's slot and the key columns that lead with its key (lockGroupRefusals decided they do).
     groupLead : (hd : Heading) -> NonEmpty (Fin (Arity hd)) -> Name -> Outcome (Fin h.counts.nLockGroups, NonEmpty (Fin (Arity hd)))
     groupLead hd primary g = case lookupKind DeclLockGroup g.text cx.typeNames.declared of
-      Missing => ice ("lock group " ++ g.text ++ " has no slot")
+      Missing => ice (Missed (LookupKind DeclLockGroup))
       Found d => case findFirst (\l => l.lDesc.name.text == g.text) cx.lockGroups of
-        Missing => ice ("lock group " ++ g.text ++ " undeclared")
+        Missing => ice (Missed (LookupKind DeclLockGroup))
         Found l => andThen (finOf h.counts.nLockGroups d.dSlot) (\slot =>
           case take (neLength l.lDesc.key) (neToList primary) of
             (x :: xs) => Done (slot, MkNonEmpty x xs)
-            [] => ice "a lock group of no key")
+            [] => ice (WasEmpty (EmptyOf MGroupKey) (SubjectRelation hd.relation)))
 
     definitionOf : (hd : Heading) -> NonEmpty (Fin (Arity hd)) -> WriteModeDesc -> Outcome (RawDefinition h.counts (Arity hd))
     definitionOf _ _ (WriteInsertOnly ClockOwnRows) = Done (RInsertOnly ROwnRows)
@@ -2142,13 +2142,13 @@ checkKeyConstraint : List (Nat, SchemaDesc) -> List RefinementDesc -> QualName -
 checkKeyConstraint layers refs c p s =
   let rp = p ++ [AtKey "rule"] in
   case sideCheck layers c (rp ++ [AtKey "side"]) s of
-    SideRefused [] => ice "a side refused with no refusal"
+    SideRefused [] => ice (WasEmpty NoRefusal (SubjectDecl (MkDeclPath DeclConstraint c)))
     SideRefused (x :: xs) => Refused (MkNonEmpty x xs)
     SideOk side => case declaredKey refs rp (ownKey side.desc) side of
       Accepted cols => case side.terms of
         WithOverlap _ => case splitLast (neMap (.attribute) cols) of
           SplitAt eq p => Done (DOverlapKey side.relation.name eq p)
-          NoSplit => ice "an overlap key of one column Keys admitted"
+          NoSplit => ice (Unproduced ShapeOverlapOfOne (SubjectDecl (MkDeclPath DeclConstraint c)))
         _ => Done (DKey side.relation.name (neMap (.attribute) cols))
       Declined rs => Refused rs
 
@@ -2226,7 +2226,7 @@ checkConstraint : List (Nat, SchemaDesc) -> List RefinementDesc -> List Decided 
 checkConstraint layers refs keyed l p k =
   let rp = p ++ [AtKey "rule"]
       refuse : List Refusal -> Outcome Decided
-      refuse rs = case rs of { (x :: xs) => Refused (MkNonEmpty x xs); [] => ice "a constraint refused with no refusal" }
+      refuse rs = case rs of { (x :: xs) => Refused (MkNonEmpty x xs); [] => ice (WasEmpty NoRefusal (SubjectNode p)) }
   in case k.rule of
     RuleKey s => checkKeyConstraint layers refs (MkQualName l k.name.text) p s
     RuleInclusion f t => case (sideCheck layers (MkQualName l k.name.text) (rp ++ [AtKey "from"]) f,
@@ -2247,7 +2247,7 @@ checkConstraint layers refs keyed l p k =
         DefinitionDerived _ _ =>
           case checkDerivedTuple (MkDeclPath DeclConstraint (MkQualName l k.name.text)) rel rd rp (rp ++ [AtKey "relation"]) pr of
             Declined rs => Refused rs
-            Accepted _ => ice "a tuple constraint over a derived relation admitted before its typed predicate"
+            Accepted _ => ice (Unproduced ShapeTupleBeforeType (SubjectNode p))
         DefinitionBase _ _ =>
           let c = MkQualName l k.name.text in
           case rowLocalRefusals c rel (map fst (headingIn rd)) (rp ++ [AtKey "predicate"]) pr of
@@ -2275,7 +2275,7 @@ checkConstraints layers refs cs =
 vectOfLength : (n : Nat) -> List a -> Outcome (Vect n a)
 vectOfLength Z [] = Done []
 vectOfLength (S n) (x :: xs) = mapOutcome (x ::) (vectOfLength n xs)
-vectOfLength _ _ = ice "a table of another length than its kind's slots"
+vectOfLength _ _ = ice (LengthsDiffer PairTableSlots WholeInstallation)
 
 countsOf : (DeclKind -> List Named) -> Counts
 countsOf nm =
@@ -2356,7 +2356,7 @@ record DecidedAt (h : Header) where
 relationSlot : (h : Header) -> Declarations -> String -> Outcome (Fin h.counts.nRelations)
 relationSlot h ds n = case lookupKind DeclRelation n ds of
   Found d => finOf h.counts.nRelations d.dSlot
-  Missing => ice ("relation " ++ n ++ " has no slot")
+  Missing => ice (Missed (LookupKind DeclRelation))
 
 -- A relation's declared keys over its slots, in declaration order, each with its enforcing index.
 declaredOf : (h : Header) -> List (DecidedAt h) -> (name : String) -> (d : RelDraft h)
@@ -2411,14 +2411,14 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
       DKey r _ => andThen (relationSlot h ds r) (\ri =>
         case slotWhere (\(kd, _) => kd.decl == x.slot) (index ri rels).declared of
           Found ki => Done (MkConstraintEntry (RKey ri ki) x.disclosure)
-          Missing => ice ("declared key " ++ r ++ " not among its relation's keys"))
+          Missing => ice (Missed (LookupMember MKey (SubjectRelation (index ri rels).heading.relation))))
       DOverlapKey r _ _ => andThen (relationSlot h ds r) (\ri =>
         case slotWhere (\k => k.decl == x.slot) (index ri rels).overlapKeys of
           Found ki => Done (MkConstraintEntry (ROverlapKey ri ki) x.disclosure)
-          Missing => ice ("overlap key " ++ r ++ " not among its relation's overlap keys"))
+          Missing => ice (Missed (LookupMember MOverlapKey (SubjectRelation (index ri rels).heading.relation))))
       DNative _ _ _ _ => case findFirst (\n => n.constraint == x.slot) natives of
         Found n => Done (MkConstraintEntry (RInclusion (nativeRaw rels us n)) x.disclosure)
-        Missing => ice "a native inclusion without its slots"
+        Missing => ice (Missed (LookupMember MInclusion WholeInstallation))
       DSetWise c p sw => andThen (relationSlot h ds c) (\ci => andThen (relationSlot h ds p) (\pi =>
         Done (MkConstraintEntry (RInclusion (RSetWise ci pi sw)) x.disclosure)))
       DTuple r c at pr => andThen (relationSlot h ds r) (\ri =>
@@ -2445,7 +2445,7 @@ lockGroupOf sc (MkLayered _ p g) =
     typedKey : NonEmpty (Nat, AttributeDesc) -> Outcome (NonEmpty (String, ScalarTy))
     typedKey (MkNonEmpty x rest) = case (typedAt x, outcomes (map typedAt rest)) of
       (Done y, Done ys) => Done (MkNonEmpty y ys)
-      (a, b) => closeWith (gathered a <+> gathered b) (ice "a lock group key refused with no refusal")
+      (a, b) => closeWith (gathered a <+> gathered b) (ice (WasEmpty NoRefusal (SubjectNode p)))
 
 -- A refinement resolved: its base typed, and its predicate, if it states one, typed once over its checked value (each
 -- term reading anything else refused GZ0212 at its node, naming what it reads).
@@ -2475,7 +2475,7 @@ principalOf c ds (MkLayered _ p pr) =
                       Missing => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "updates", AtIndex j]) (UnknownDeclaration DeclUpdateProgram n.text NoNearest)) [])) (indexed pr.updates)
   in case (outcomes claims, outcomes reads, outcomes updates) of
        (Done cs, Done rs, Done us) => Done (MkPrincipalEntry cs rs us)
-       (a, b, u) => closeWith (gathered a <+> gathered b <+> gathered u) (ice "a principal refused with no refusal")
+       (a, b, u) => closeWith (gathered a <+> gathered b <+> gathered u) (ice (WasEmpty NoRefusal (SubjectNode p)))
 
 -- A login's or a psql login's principals resolved to their slots, each unknown one refused at its node.
 principalsOf : (c : Counts) -> Declarations -> JsonPath -> NonEmpty Name -> Outcome (NonEmpty (Fin c.nPrincipals))
@@ -2486,7 +2486,7 @@ principalsOf c ds p names =
                (neIndexed names)
   in andThen (outcomes ps) (\xs => case xs of
        (x :: rest) => Done (MkNonEmpty x rest)
-       [] => ice "a login of no principal")
+       [] => ice (WasEmpty (EmptyOf MPrincipal) (SubjectNode p)))
 
 loginOf : (c : Counts) -> Declarations -> Layered LoginRoleDesc -> Outcome (LoginEntry c)
 loginOf c ds (MkLayered _ p l) = mapOutcome (\ps => MkLoginEntry ps l.connections l.slaMillis) (principalsOf c ds p l.principals)
@@ -2530,11 +2530,11 @@ relationsOf h decided drafts =
 
 -- Every declaration typed by the resolver's own decision; one that does not type was refused at its node, so here it
 -- is an internal error.
-typedAll : (a -> Lookup b) -> String -> List a -> Outcome (List b)
-typedAll f what [] = Done []
-typedAll f what (x :: xs) = case f x of
-  Found y => mapOutcome (y ::) (typedAll f what xs)
-  Missing => ice (what ++ " do not type after the check admitted them")
+typedAll : (a -> Lookup b) -> DeclKind -> List a -> Outcome (List b)
+typedAll f k [] = Done []
+typedAll f k (x :: xs) = case f x of
+  Found y => mapOutcome (y ::) (typedAll f k xs)
+  Missing => ice (Missed (LookupKind k))
 
 -- The rest of the catalogue over its relations, once they are built.
 assemble : RootName -> (h : Header) -> TypeResolver -> Declarations -> (rels : Vect h.counts.nRelations (RelEntry h)) -> List (DecidedAt h)
@@ -2551,7 +2551,7 @@ assemble root h res ds rels decided enums sums groups claims principals logins p
     withUniques natives us =
       andThen (andThen (constraintEntries h res rels us ds decided natives) (vectOfLength h.counts.nConstraints)) (\cs =>
       andThen (vectOfLength h.counts.nEnumerations enums) (\es =>
-      andThen (andThen (typedAll (sumArmsWith res.scalarOf) "a sum's arms" sums) (vectOfLength h.counts.nSums)) (\ss =>
+      andThen (andThen (typedAll (sumArmsWith res.scalarOf) DeclSum sums) (vectOfLength h.counts.nSums)) (\ss =>
       andThen (vectOfLength h.counts.nLockGroups groups) (\gs =>
       andThen (vectOfLength h.counts.nClaims claims) (\cl =>
       andThen (vectOfLength h.counts.nPrincipals principals) (\ps =>
@@ -2651,7 +2651,7 @@ checkSchema input =
                    <+> concatMap gathered watched
                    <+> concatMap gathered exported
      in closeWith checked $ case rootName of
-            Missing => ice "a root no name rule refused"
+            Missing => ice (Unadmitted (AdmittedName WholeInstallation))
             Found root =>
               andThen (outcomes relations) (\drafts =>
               andThen (outcomes constraints) (\decided =>

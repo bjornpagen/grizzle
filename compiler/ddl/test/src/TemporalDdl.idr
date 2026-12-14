@@ -45,7 +45,7 @@ exclusion text = case decodeInputBytes (bytesFromUtf8 text) of
     Done ls => joinBy ", " (filter (\c => isPrefixOf "CONSTRAINT \"Item__" c && isInfixOf "__excl\"" c)
                                    (concatMap clauses (filter (isPrefixOf "CREATE TABLE \"Web\".\"Item\"") ls)))
     Refused rs => joinBy "; " (nub (map (\r => refusalCode r) (neToList rs)))
-    Internal (MkIce m) => "internal: " ++ m
+    Internal m => "internal: " ++ (formatIce m)
 
 covering
 main : IO ()

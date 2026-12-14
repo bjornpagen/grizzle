@@ -19,6 +19,7 @@ module Grizzle.Opt.Rules.Simplify
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Ice
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
@@ -252,7 +253,7 @@ constantRow (Join hd atoms sel p sb _) =
   else case detachConstants atoms of
     MkDetached _ atoms' s (S k) =>
       Contractum (mkJoin hd atoms' (substList s sel) (substProj s p) sb)
-    MkDetached _ _ _ Z => Inconsistent "a one-row constant atom was found and none was taken"
+    MkDetached _ _ _ Z => Inconsistent (MkIce InOptSimplify (Rejected OneRowNotTaken WholeInstallation))
 constantRow _ = NoRedex
 
 ||| Whether a term is a set by its form: a set-headed region, an aggregation, a union, a recursion, and an order and

@@ -417,7 +417,7 @@ commitProgram at ns f app inputs end output k arm =
         one' (EdgeEach OfOutput sq TupleElement bs) = each sq `andThen` \q => case q of
           Missing => refuseAt ("den edge " ++ e.name.text ++ "'s spawn of each of " ++ sq.text ++ ", no sequence of its source's output")
           Found _ => let (as, ix) = elemAtom sq in Done [(as, ix, map (\b => (b.field, tupleTerm 2 elAt b.value)) bs)]
-        one' (EdgeEach OfOutput sq _ _) = Internal (MkIce ("den edge " ++ e.name.text ++ "'s each-spawn over " ++ sq.text ++ " ranges over no element"))
+        one' (EdgeEach OfOutput sq _ _) = Internal (MkIce InDenLower (Unproduced ShapeNoRow (SubjectNode at)))
         one' (EdgeByArm fld armSpawns) = case arm of
           Untagged => refuseAt ("den edge " ++ e.name.text ++ "'s spawn by arm of an output with no tagged field")
           ArmOf t a => if fld /= t.field
@@ -714,7 +714,7 @@ expandFlows d = case flowPaths d of
   (p :: ps) => checkFlows (p :: ps) `andThen` \cs =>
     gatherAll (\(at, c) => flowDecls (layerPrograms (layerOf at)) (layerQueries (layerOf at)) at c) (zip (map fst (p :: ps)) cs.flows) `andThen` \fds =>
     layers 0 (neToList d.schemas) fds `andThen` \(ss, origin) => case ss of
-      [] => Internal (MkIce "den's expansion lost every schema layer")
+      [] => Internal (MkIce InDenLower (WasEmpty (EmptyOf MLayer) WholeInstallation))
       (s :: rest) => Done (MkExpanded ({ schemas := MkNonEmpty s rest } d) (MkOrigin origin) [])
   where
     -- The update programs of the layer a flow is declared in: those its commits may run through.

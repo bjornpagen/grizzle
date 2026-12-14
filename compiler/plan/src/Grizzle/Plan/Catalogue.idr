@@ -235,20 +235,7 @@ planned at (Left (FormNotPlanned what)) = refuseAt at (NotImplemented what)
 planned _ (Left (TermRefused rs)) = Refused rs
 planned _ (Left (TermBroken ice)) = Internal ice
 planned at (Left RegionUnclosed) = refuseAt at (NotImplemented "planning a read whose selection admits no row")
-planned _ (Left why) = Internal (MkIce ("Plan.Catalogue: the planner failed a read: " ++ describe why))
-  where
-    describe : PlanRefusal -> String
-    describe (FenceUnbuilt _) = "a fence it could not build"
-    describe (ProblemMalformed _) = "a malformed join problem"
-    describe (RegionTooWide _ n) = "a region of " ++ show n ++ " relations"
-    describe (NoCompletePlan _) = "no complete plan"
-    describe (PlanInvalid _ _) = "a plan failing its validation"
-    describe (FormNotPlanned w) = w
-    describe RegionUnclosed = "an unclosed region"
-    describe (SeekNotPlanned n) = "no planned seek for atom " ++ show n
-    describe (IndexColumnOutside rel) = "an index column past " ++ rel.name ++ "'s heading"
-    describe (TermRefused _) = "a refused term"
-    describe (TermBroken ice) = ice.iceMessage
+planned at (Left _) = Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode at)))
 
 -- A term Logical.Sql refuses to spell is the author's (its refusals); every other fault is the planner's own error.
 projected : PlanEntry h -> Outcome (SelectStmt, Advice)
@@ -256,17 +243,7 @@ projected e = case projectPlan e of
   Projected s a => Done (s, a)
   ProjectionFailed (TermRefused rs) => Refused rs
   ProjectionFailed (TermInternal ice) => Internal ice
-  ProjectionFailed f => Internal (MkIce ("Plan.Catalogue: a selected plan does not project: " ++ fault f))
-  where
-    fault : ProjectionFault -> String
-    fault (FenceNotPlanned n) = "fence " ++ show n ++ " not planned"
-    fault (PredicateNotWritten n) = "predicate " ++ show n ++ " not written"
-    fault (RelationNotInRegion n) = "relation " ++ show n ++ " not in its region"
-    fault (AccessNotPlanned n) = "access " ++ show n ++ " not planned"
-    fault (ColumnNotExposed c) = "column " ++ show c ++ " not exposed"
-    fault NoOutputColumns = "no output column"
-    fault (TermRefused _) = "a refused term"
-    fault (TermInternal ice) = ice.iceMessage
+  ProjectionFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting WholeInstallation))
 
 -- The atom sizes of a read's outermost term: no let binding encloses it.
 topSizes : SizeEnv -> AtomSizes
@@ -316,7 +293,7 @@ ready deps cs ls pr =
     (ReadLogical (MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) _), _) =>
       refuseAt at (NotImplemented "planning a nested read")
     (ReadLogical (MkReadIR _ at _ _ _ _ (Paged _)), _) => refuseAt at (NotImplemented "planning a paged read")
-    _ => Internal (MkIce "Plan.Catalogue: the optimizer changed a read's kind or dropped its relation")
+    _ => Internal (MkIce InPlanCatalogue (Rejected ReadKindChanged (SubjectDecl (provedReadRef pr).path)))
 
 -- A read's parameters in $n order: each scalar parameter one, each field of a relation parameter one array.
 stmtParamsOf : List ParamSpec -> List StmtParam
@@ -357,23 +334,23 @@ elemFor ix (y :: ys) = if y == ix then Found (y ** Here) else mapLookup (\(z ** 
 -- occurrences are its chosen plan's.
 occurrencesIn : (ixp : IndexPlan) -> List FencePlan -> RegionSql -> (fuel : Nat) -> JoinRegion -> JoinPlan
              -> Outcome (List (Occurrence ixp))
-occurrencesIn ixp fps sql Z _ _ = Internal (MkIce "Plan.Catalogue: fences nested past their count")
+occurrencesIn ixp fps sql Z _ _ = Internal (MkIce InPlanCatalogue (FuelRanOut FuelFences))
 occurrencesIn ixp fps sql (S fuel) region (Join _ _ _ o i) =
   andThen (occurrencesIn ixp fps sql (S fuel) region o) $ \a =>
   mapOutcome (a ++) (occurrencesIn ixp fps sql (S fuel) region i)
 occurrencesIn ixp fps sql (S fuel) region (Scan r k) = case indexList r region.rels of
-  Missing => Internal (MkIce "Plan.Catalogue: a scan of no relation of its region")
+  Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MRelation WholeInstallation))
   Found rr => case indexList k (neToList rr.accesses) of
-    Missing => Internal (MkIce "Plan.Catalogue: a scan by no access of its relation")
+    Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MAccess WholeInstallation))
     Found acc => case rr.source of
       FencedRel f => case indexList f fps of
         Found fp => occurrencesIn ixp fps sql fuel fp.chosen.region fp.chosen.plan
-        Missing => Internal (MkIce "Plan.Catalogue: a scan of an unplanned fence")
+        Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MFence WholeInstallation))
       TableRel occ rel spelled => case acc.method of
         IndexScan ix q _ => case elemFor ix ixp.indexes of
           Found (y ** member) => one occ (OwnRelation rel spelled) (IndexSeek y member q acc.shape)
-          Missing => Internal (MkIce "Plan.Catalogue: a seek of an index outside the installation's plan")
-        _ => Internal (MkIce "Plan.Catalogue: a table read by no index")
+          Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MIndex (SubjectRelation rel))))
+        _ => Internal (MkIce InPlanCatalogue (Disagreed IndexMissesDemand (SubjectRelation rel)))
       ParamArrays occ _ => one occ StatementRows RowsScan
       DeltaRows occ _ => one occ StatementRows RowsScan
       ImportView occ v _ => one occ (Imported v) RowsScan
@@ -381,7 +358,7 @@ occurrencesIn ixp fps sql (S fuel) region (Scan r k) = case indexList r region.r
     one : Bits32 -> Owner -> Probe ixp -> Outcome (List (Occurrence ixp))
     one occ owner probe = case scanPredicates fps sql region r of
       Right ps => Done [MkOccurrence occ owner probe Unlocked (map MkScanPredicate ps)]
-      Left _ => Internal (MkIce "Plan.Catalogue: a scan predicate the statement does not spell")
+      Left _ => Internal (MkIce InPlanCatalogue (Rejected PredicateUnspelt WholeInstallation))
 
 -- The occurrences of a planned statement: its one problem's, or every arm's.
 occurrencesOf : (ixp : IndexPlan) -> PlanEntry h -> Outcome (List (Occurrence ixp))
@@ -527,7 +504,7 @@ record InsertRow (ih : Heading) (th : Heading) where
 insertRow : (cs : CheckedSchema) -> QualName -> (ih : Heading) -> (th : Heading) -> Assignment [ih] (attributes th)
          -> Outcome (Lookup (InsertRow ih th))
 insertRow cs q ih th asg = case computedTerms cs q th of
-  Missing => Internal (MkIce ("Plan.Catalogue: an insert into a relation of no written rows: " ++ q.name))
+  Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation q))))
   Found (sh ** terms) =>
     let gs = givenOf (attributes th) asg in
     case projNamed (attributes sh) (\n => case lookupAssoc n gs of { Found (Written e) => Found e; Found TransactionNow => Found now; _ => Missing }) of
@@ -652,9 +629,9 @@ record InputCheckReady where
 tupleFailures : (cs : CheckedSchema) -> QualName -> {ih, th : Heading} -> InsertRow ih th
              -> Outcome (List (InputRule, Expr [ih] TyBool))
 tupleFailures cs q row = case relationEntry cs q of
-  Missing => Internal (MkIce ("Plan.Catalogue: no target for tuple checks of " ++ q.name))
+  Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation q))))
   Found r => case decEq (heading r) th of
-    No _ => Internal (MkIce ("Plan.Catalogue: mismatched check heading for " ++ q.name))
+    No _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation q))))
     Yes eq =>
       let sigma : Subst [th] [ih]
           sigma = SubstRow row.full (SubstThin (Drop ThinId))
@@ -721,8 +698,8 @@ insertReady : Dependencies -> CheckedSchema -> JsonPath -> DeclPath -> Nat -> Ch
            -> Outcome InsertReady
 insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
   (InsertOp FirstWriterWins, _, _) => refuseAt at (NotImplemented "planning a first-writer-wins insert")
-  (UpdateOp, _, _) => Internal (MkIce "Plan.Catalogue: an update reached the insert planner")
-  (DeleteOp, _, _) => Internal (MkIce "Plan.Catalogue: a delete reached the insert planner")
+  (UpdateOp, _, _) => Internal (MkIce InPlanCatalogue (Unproduced (ShapeWriteOp Update) (SubjectDecl path)))
+  (DeleteOp, _, _) => Internal (MkIce InPlanCatalogue (Unproduced (ShapeWriteOp Delete) (SubjectDecl path)))
   -- an insert, or a put (INSERT ... ON CONFLICT (key) DO UPDATE, its guarded write's decision taken before it)
   (_, [], Join _ atoms sel proj sob _) =>
     let q = relRefName c.target in
@@ -754,12 +731,12 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
     insertOrder row cols r =
       if fact.oneRow then Done (r, OneRowInsert)
       else case everyFound (\p => indexList p (attributes c.targetHeading)) cols of
-        Missing => Internal (MkIce "Plan.Catalogue: a key column past its relation's heading")
+        Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
         Found as => case everyFound written as of
           Found (k :: ks) => Done (mkOrderLimit ExactOrder r (MkOrderBy k ks) Unlimited, QueryOrdered)
           _ => case everyFound spelled as of
             Found (k :: ks) => Done (r, SpelledOrder (k ::: ks))
-            _ => Internal (MkIce ("Plan.Catalogue: a key column of " ++ (relRefName c.target).name ++ " neither written nor computed"))
+            _ => Internal (MkIce InPlanCatalogue (Missed (LookupMember MColumn (SubjectRelation (relRefName c.target)))))
       where
         written : Attribute -> Lookup (OrderKey [row.stored])
         written a = case lookupColNamed row.stored (attributeName a) of
@@ -777,22 +754,22 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
               -> InsertRow c.inputHeading c.targetHeading -> List Nat -> (InputRule, Expr [c.inputHeading] TyBool)
               -> Outcome InputCheckReady
     inputCheck atoms sel through row key (rule, fails) = case keyHeadOf c.targetHeading key of
-      Missing => Internal (MkIce ("Plan.Catalogue: the key of " ++ (relRefName c.target).name ++ " past its heading"))
+      Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MKey (SubjectRelation (relRefName c.target))))
       Found (kh ** keyProj) =>
         let named = substProj (SubstRow row.given (SubstThin (Drop ThinId))) keyProj
             term = mkJoin kh atoms (sel ++ [substExpr through fails]) (substProj through named) BagHead in
         mapOutcome (\ds => MkInputCheckReady rule (MkProbeTerm kh term ds)) (demandsOfRel deps path at term)
 
-    readyProbe : String -> Lookup (kh ** Rel [] [] kh) -> Outcome ProbeTerm
-    readyProbe what (Found (kh ** t)) = mapOutcome (MkProbeTerm kh t) (demandsOfRel deps path at t)
-    readyProbe what Missing = Internal (MkIce ("Plan.Catalogue: " ++ what ++ "'s columns past its headings"))
+    readyProbe : Subject -> Lookup (kh ** Rel [] [] kh) -> Outcome ProbeTerm
+    readyProbe _ (Found (kh ** t)) = mapOutcome (MkProbeTerm kh t) (demandsOfRel deps path at t)
+    readyProbe what Missing = Internal (MkIce InPlanCatalogue (PastItsEnd MColumn what))
 
     -- the submitted foreign-key columns no parent row holds
     -- The pairs find a parent. The child's primary key identifies each violating row.
     foreignKey : NonEmpty Nat -> Rel [] [] c.targetHeading -> NativeFk -> Outcome ForeignKeyReady
     foreignKey key arrivals inc =
       mapOutcome (MkForeignKeyReady inc)
-        (readyProbe ("the foreign key " ++ inc.fkPath.declName.name)
+        (readyProbe (SubjectDecl inc.fkPath)
            (probeTerm NoParentHolds c.targetHeading arrivals inc.fkParentHeading inc.fkParentRef inc.fkPairs [] (neToList key)))
 
     -- the submitted keys whose stored row differs on some column beyond the key
@@ -804,10 +781,10 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
                                    (zip (indexes 0 c.targetHeading.attributes) c.targetHeading.attributes))
           ref = c.target in
       case pairedWith CmpNe c.targetHeading c.targetHeading (map (\p => (p, p)) others) of
-        Missing => Internal (MkIce "Plan.Catalogue: a stored column past its relation's heading")
+        Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName ref))))
         Found [] => Done KeyAlone
         Found (d :: ds) => mapOutcome (ReplayProbe (disclosureOf cs (MkDeclPath DeclRelation (relRefName ref))))
-          (readyProbe ("the key of " ++ (relRefName ref).name)
+          (readyProbe (SubjectRelation (relRefName ref))
              (probeTerm StoredRowDiffers c.targetHeading arrivals c.targetHeading ref (map (\p => (p, p)) key) [disjoin (MkNonEmpty d ds)] key))
       where
         indexes : Nat -> List a -> List Nat
@@ -824,7 +801,7 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
         (Join _ atoms sel proj BagHead _, Found (kh ** keys)) =>
           let term = mkJoin kh atoms sel (substProj (throughHead atoms proj) keys) BagHead in
           mapOutcome (\ds => ReplaceProbe (f ::: fs) (MkProbeTerm kh term ds)) (demandsOfRel deps path at term)
-        _ => Internal (MkIce "Plan.Catalogue: no key projection for a put")
+        _ => Internal (MkIce InPlanCatalogue (Unproduced ShapeBag (SubjectRelation (relRefName c.target))))
       UpdateSite _ _ _ => refuseAt at (NotImplemented "planning an update")
       DeleteSite _ _ => refuseAt at (NotImplemented "planning a delete")
 
@@ -835,8 +812,8 @@ keyedReady deps at path i fact c op = case (c.guards, c.input) of
   ([], input@(Join _ _ _ _ _ _)) =>
     let MkNonEmpty key _ = relRefKeys c.target in
     case everyFound (\p => indexList p (attributes c.targetHeading)) (neToList key) of
-      Missing => Internal (MkIce "Plan.Catalogue: a key column past its relation's heading")
-      Found [] => Internal (MkIce "Plan.Catalogue: a key of no column")
+      Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
+      Found [] => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MColumn) (SubjectRelation (relRefName c.target))))
       Found (k :: ks) =>
         let names = attributeName k ::: map attributeName ks in
         case everyFound (\n => case lookupColNamed c.inputHeading n of
@@ -847,7 +824,7 @@ keyedReady deps at path i fact c op = case (c.guards, c.input) of
             andThen (kindOf names) $ \kind =>
             mapOutcome (\ds => MkKeyedReady i (relRefName c.target) c.inputHeading term names kind ds fact)
               (demandsOfRel deps path at term)
-          _ => Internal (MkIce "Plan.Catalogue: an update or delete whose input lacks a key column")
+          _ => Internal (MkIce InPlanCatalogue (Missed (LookupMember MColumn (SubjectDecl path))))
   (_ :: _, _) => refuseAt at (NotImplemented "planning a guarded update or delete")
   _ => refuseAt at (NotImplemented "planning an update or delete of a term other than one match region")
   where
@@ -901,10 +878,10 @@ selectionsOf : LogicalSet -> (ch : Heading) -> (ph : Heading) -> DeclPath -> (ch
             -> Outcome (List (Expr [ch] TyBool), List (Expr [ph] TyBool))
 selectionsOf _ _ _ _ [] [] = Done ([], [])
 selectionsOf ls ch ph path _ _ = case inclusionSides ls path of
-  Missing => Internal (MkIce ("Plan.Catalogue: a set-wise inclusion the logical set holds no sides of: " ++ path.declName.name))
+  Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl path)))
   Found sides => case (sideCondition ch sides.childHeading sides.childRows, sideCondition ph sides.parentHeading sides.parentRows) of
     (Found c, Found p) => Done (c, p)
-    _ => Internal (MkIce ("Plan.Catalogue: an inclusion's typed side over another heading: " ++ path.declName.name))
+    _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectDecl path))))
 
 probeReady : Dependencies -> (cs : CheckedSchema) -> LogicalSet -> WriteIR -> List InsertReady -> CommitProbe cs
           -> Outcome ProbeReady
@@ -921,13 +898,13 @@ probeReady deps cs ls w irs (MkCommitProbe k SeekParentOfArrivals) = case checkO
                    [] => Done ir.arrivals
                    (c :: more) => case restrict ir.arrivals (conjoin (c :: more)) of
                      Restricted r => Done r
-                     TestStands => Internal (MkIce ("Plan.Catalogue: the arrivals of " ++ (declName (checkChild k)).name ++ " are no region to select"))) $ \arrivals =>
+                     TestStands => Internal (MkIce InPlanCatalogue (Unproduced ShapeNotOneBlock (SubjectDecl path)))) $ \arrivals =>
         case probeTerm NoParentHolds ir.head arrivals (heading (checkParent k)) (relRef (checkParent k)) (neToList (pairedPositions k))
                        (map underArrival parentSel) (neToList key) of
           Found (kh ** term) =>
             mapOutcome (MkProbeReady path (declName (checkChild k)) (disclosureOf cs path) kh term) (demandsOfRel deps w.path w.at term)
-          Missing => Internal (MkIce ("Plan.Catalogue: an inclusion dependency's pairs or key past its headings: " ++ path.declName.name))
-      [] => Internal (MkIce ("Plan.Catalogue: a probe of arrivals into " ++ (declName (checkChild k)).name ++ " no insert writes"))
+          Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))
+      [] => Internal (MkIce InPlanCatalogue (Missed (LookupMember MWrite (SubjectRelation (declName (checkChild k))))))
       _ => refuseAt w.at (NotImplemented "planning a commit-time probe over several inserts into one relation")
   ProbeBothWays _ => refuseAt w.at (NotImplemented "planning a locking commit-time probe")
 probeReady _ _ _ w _ (MkCommitProbe _ SeekChildrenOfLeavers) =
@@ -945,8 +922,8 @@ decisionOf deps cs w 1 [MkChange op th target ih
                            (DJoin DSemi (Join one AtomsNil [] un SetHead _)
                              (Join _ (AtomsSnoc AtomsNil (AtomRel ref@(MkRelRef _ ph _))) terms _ SetHead _) SemiOut _)] asg] =
   case (decEq checked ih, relationEntry cs (relRefName target)) of
-    (No _, _) => Internal (MkIce "a guard is checked under a different input heading")
-    (_, Missing) => Internal (MkIce "a guard's target is absent from the catalogue")
+    (No _, _) => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectDecl w.path))))
+    (_, Missing) => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName target)))))
     (Yes Refl, Found owner) =>
       let under : Subst [ph, one, ih] [ph, ih]
           under = SubstKeep (SubstRow un (SubstThin ThinId))
@@ -957,7 +934,7 @@ decisionOf deps cs w 1 [MkChange op th target ih
       case everyFound inputKey (neToList (primaryKey owner)) of
         Missing => refuseAt w.at (NotImplemented "a guard on an insert whose key is not submitted")
         Found ks => case keyHeadOf ih ks of
-          Missing => Internal (MkIce "a guard's submitted key has no heading")
+          Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MKey (SubjectDecl w.path)))
           Found (kh ** proj) =>
             let body = mkJoin kh (AtomsSnoc AtomsNil (AtomLet ih (MkLetIx 0 Refl))) [] proj BagHead
                 term = mkLet (mkDJoin DAnti input parent AntiOut) body
@@ -981,18 +958,18 @@ writeReady : Dependencies -> CheckedSchema -> LogicalSet -> AC.Catalogue -> Prov
 writeReady deps cs ls cat pw =
   let w = provedWriteIR pw in
   case writePartsOf cat w.path of
-    Missing => Internal (MkIce "Plan.Catalogue: a write the catalogue does not hold")
+    Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl w.path)))
     Found st =>
       if st.readsBack then refuseAt w.at (NotImplemented "planning a write's read-back")
       else if length st.changes /= length (writeChanges w)
-        then Internal (MkIce "Plan.Catalogue: a write's changes and its catalogue statements differ")
+        then Internal (MkIce InPlanCatalogue (LengthsDiffer PairChanges (SubjectDecl w.path)))
         else
           andThen (decisionOf deps cs w st.splitReads (writeChanges w)) $ \(admission, changes) =>
           andThen (gatherAll (\(i, (f, c)) => changeReady deps cs w.at w.path i f c)
                              (zip [0 .. length st.changes] (zip st.changes changes))) $ \irs =>
           andThen (commitProbesOf cs w) $ \cps =>
           if length cps /= st.commitProbes
-            then Internal (MkIce "Plan.Catalogue: a write's probes and its catalogue's probe statements differ")
+            then Internal (MkIce InPlanCatalogue (LengthsDiffer PairProbes (SubjectDecl w.path)))
             else mapOutcome (MkWriteReady pw admission irs) (gatherAll (probeReady deps cs ls w (insertsOf irs)) cps)
 
 foreignKeyDemands : List ForeignKeyReady -> List SeekDemand -> List SeekDemand
@@ -1065,7 +1042,7 @@ nativeCheck : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> NativeF
 nativeCheck names sp inc probe =
   andThen (sp.constraintIdent inc.fkPath) $ \name =>
   case keyIndexIn inc.fkParent ixp.indexes of
-    Missing => Internal (MkIce ("Plan.Catalogue: a foreign key onto " ++ inc.fkParent.name ++ " with no key index in the plan"))
+    Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MIndex (SubjectRelation inc.fkParent))))
     Found (ix ** member) =>
       let violation = MkViolation (constraintRefFor inc.fkPath) name inc.fkChild inc.fkDisclosure in
       Done (MkNativeCheck violation
@@ -1095,8 +1072,8 @@ duplicates st = case st.sql of
         let dup = HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 1)))
             q = MkSelectCore SelectAll items src wh (k :: ks) dup in
         Done ({ sql := StmtSelect (MkSelectStmt [] (BodySingle q) [] NoLimit NoOffset) } st)
-      _ => Internal (MkIce "Plan.Catalogue: no labelled key projection")
-  _ => Internal (MkIce "Plan.Catalogue: expected one bag of submitted keys")
+      _ => Internal (MkIce InPlanCatalogue (Unproduced ShapeBag WholeInstallation))
+  _ => Internal (MkIce InPlanCatalogue (Unproduced ShapeBag WholeInstallation))
   where
     column : SelectItem -> Lookup (SqlExpr NotNull)
     column (SelectExpr e (Labelled _)) = Found e
@@ -1163,7 +1140,7 @@ planInsert names sp sz w params ir ss =
         ReplaceByKey attrs _ => ReplaceConflict keys attrs
         _ => SkipConflict keys in
   case projectDml (DmlInsert (catTable sp.catalogue ir.target) pr.nextFree cols onKey NoRowsReturned) pr.entry of
-    DmlFailed _ => Internal (MkIce "Plan.Catalogue: an insert's planned query does not project")
+    DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
     DmlProjected stmt advice =>
       andThen (ordered cols ir.order stmt) $ \stmt' =>
       Done (ChangeStmt ir.change (InsertRows (if ir.fact.oneRow then OneRowWritten else InKeyOrder keys) OnPrimaryKey conflict inputChecks)
@@ -1172,7 +1149,7 @@ planInsert names sp sz w params ir ss =
     keyIdents : Heading -> List Nat -> Outcome (List1 SqlIdent)
     keyIdents h ks = case everyFound (\k => mapLookup (\a => catAttribute sp.catalogue a.attributeName) (indexList k h.attributes)) ks of
       Found (k :: more) => Done (k ::: more)
-      _ => Internal (MkIce "Plan.Catalogue: an insert's key past its heading")
+      _ => Internal (MkIce InPlanCatalogue (PastItsEnd MKey (SubjectRelation ir.target)))
     -- the SELECT's ORDER BY over its select list (each item labelled by the column it writes), where the order is
     -- spelled; every written column is an item of that list (Plan.Rel.selectList labels each), checked first, so the
     -- spelling's column lookup never misses
@@ -1186,17 +1163,17 @@ planInsert names sp sz w params ir ss =
             Found e => e
             Missing => EUnqualCol n in
       if not (all (\c => case lookupAssoc c labelled of { Found _ => True; Missing => False }) (forget cols))
-        then Internal (MkIce "Plan.Catalogue: an insert's select list lacks a column it writes")
+        then Internal (MkIce InPlanCatalogue (Missed (LookupMember MColumn (SubjectRelation ir.target))))
       else andThen (gatherAll (\k => case k of
                              WrittenKey n => Done (itemOf n)
                              ComputedKey sp' => sp' sp.catalogue itemOf) (forget ks)) $ \es =>
       Done (StmtInsert (MkInsertStmt ctes t al cs (InsertSelect (MkSelectStmt qctes (BodySingle core)
               (map (\e => MkOrderItem e SortAsc) es) lim off)) oc ret))
-    ordered _ (SpelledOrder _) _ = Internal (MkIce "Plan.Catalogue: an insert ordered by a computed key whose query is not one unordered block")
+    ordered _ (SpelledOrder _) _ = Internal (MkIce InPlanCatalogue (Unproduced ShapeNotOneBlock (SubjectRelation ir.target)))
     ordered _ _ stmt = Done stmt
 
     columnsOf : List Attribute -> Outcome (List1 SqlIdent)
-    columnsOf [] = Internal (MkIce "Plan.Catalogue: an insert of no column")
+    columnsOf [] = Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MColumn) (SubjectRelation ir.target)))
     columnsOf (a :: as) = Done (catAttribute sp.catalogue a.attributeName ::: map (\b => catAttribute sp.catalogue b.attributeName) as)
 
 -- An update or delete by key planned as ONE statement, one snapshot (the write-breadth design's review): its input rows
@@ -1220,7 +1197,7 @@ planKeyed names sp sz w params kr ss =
   andThen (planned w.at (planRel inputs kr.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   case keyIndexIn kr.target ixp.indexes of
-    Missing => Internal (MkIce ("Plan.Catalogue: an update or delete of " ++ kr.target.name ++ " with no key index in the plan"))
+    Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MIndex (SubjectRelation kr.target))))
     Found (ix ** member) =>
       let target = catTable sp.catalogue kr.target
           g = aliasIdent pr.nextFree
@@ -1259,7 +1236,7 @@ planKeyed names sp sz w params kr ss =
                 SetColumns _ => UpdateByKey arity NonKeyColumns
                 DeleteRows => DeleteByKey arity in
           Done (ChangeStmt kr.change access (MkStmt stmt (MkAdvice (srcAdvice ++ changeAdvice)) params occs kr.fact.binds) [], rest)
-        _ => Internal (MkIce "Plan.Catalogue: an update or delete's input does not project")
+        _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
   where
     appendList1 : List1 a -> List a -> List1 a
     appendList1 (x ::: xs) ys = x ::: (xs ++ ys)
@@ -1317,7 +1294,7 @@ planWrites rp names sp sz (wr :: wrs) ss =
   let w = provedWriteIR wr.proved
       params = stmtParamsOf w.params in
   case programIx rp (provedWriteRef wr.proved).path of
-    Missing => Internal (MkIce ("Plan.Catalogue: a write the catalogue does not hold: " ++ (provedWriteRef wr.proved).path.declName.name))
+    Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (provedWriteRef wr.proved).path)))
     Found ix =>
       andThen (planGuard rp ix names sp sz w params wr.admission ss) $ \(decision, afterDecision) =>
       andThen (planInserts names sp sz w params wr.changes afterDecision) $ \(sts, afterInserts) =>

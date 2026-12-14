@@ -82,7 +82,7 @@ checked text = case decodeInputBytes (bytesFromUtf8 text) of
   Decoded i => case checkSchema i of
     Done sa => Right sa
     Refused rs => Left ("refused: " ++ shownRefusals rs)
-    Internal (MkIce m) => Left ("internal: " ++ m)
+    Internal m => Left ("internal: " ++ (formatIce m))
 
 refusedAt : String -> Either String (List (JsonPath, String))
 refusedAt text = case decodeInputBytes (bytesFromUtf8 text) of
@@ -90,7 +90,7 @@ refusedAt text = case decodeInputBytes (bytesFromUtf8 text) of
   Decoded i => case checkSchema i of
     Done _ => Left "admitted"
     Refused rs => Right (pathsOf rs)
-    Internal (MkIce m) => Left ("internal: " ++ m)
+    Internal m => Left ("internal: " ++ (formatIce m))
 
 -- Every column of a relation resolves by its own name to itself (resolvesExactly, decided on the real catalogue).
 resolvesExactly : (r : Decl s DeclRelation) -> Bool

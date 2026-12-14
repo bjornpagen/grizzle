@@ -50,8 +50,8 @@ import Grizzle.Ddl.Outcomes
 notYet : JsonPath -> String -> Outcome a
 notYet p what = Refused (neSingleton (MkRefusal (InDescription p) (NotImplemented what)))
 
-ice : String -> Outcome a
-ice m = Internal (MkIce m)
+ice : Fault -> Outcome a
+ice f = Internal (MkIce InDdlObjects f)
 
 refuseAt : JsonPath -> RefusalKind -> Outcome a
 refuseAt p k = Refused (neSingleton (MkRefusal (InDescription p) k))
@@ -67,7 +67,7 @@ userAt p s = case userName s of
 user : String -> Outcome UserName
 user s = case userName s of
   IsUserName u    => Done u
-  NotUserName _ _ => ice ("a name refused at its declaration reached DDL: " ++ s)
+  NotUserName _ _ => ice (Unadmitted (AdmittedName WholeInstallation))
 
 layerPath : Nat -> JsonPath
 layerPath i = [AtKey "schemas", AtIndex i]
@@ -211,10 +211,10 @@ resolveBase p ty facts = case ty of
   TyCidr => plain TCidr
   TyText => case facts of
     TextFacts t => Done (MkResolved (TyBuiltin TText) (textChecks t) FromAttributeType)
-    _ => ice "a checked text type without its text facts"
+    _ => ice (Missed (LookupMember MAttribute (SubjectNode p)))
   TyBytea => case facts of
     ByteaFacts b => mapOutcome (\cs => MkResolved (TyBuiltin TBytea) cs FromAttributeType) (byteaChecks p b)
-    _ => ice "a checked bytea type without its byte facts"
+    _ => ice (Missed (LookupMember MAttribute (SubjectNode p)))
   TyNatural => Done (MkResolved (TyBuiltin TInt8) [("natural", naturalFloor)] FromAttributeType)
   TySha256 => Done (MkResolved (TyBuiltin TBytea) [("sha256", ByteLengthCheck 32)] FromAttributeType)
   TyNumeric NumericAny => plain TNumeric
@@ -256,12 +256,12 @@ resolve _ render p (TyRefinement q) _ = case lookupDecl s DeclRefinement q.name 
     Done res => mapOutcome (\qi => { origin := FromRefinement qi } res) (refinementQual (schemaText q.schema) q.name)
     Internal e => Internal e
     _ => Done (MkResolved (TyBuiltin TText) [] FromAttributeType)
-  Missing => ice ("a checked refinement type not declared: " ++ q.name)
+  Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement q)))
 resolve _ render p (TyRange (TyRefinement q)) _ = case lookupDecl s DeclRefinement q.name of
   Found d => andThen (builtinRange p (refinementBaseTy d)) (\b =>
     andThen (rangeChecks b (refinementCheck d)) (\cs =>
     mapOutcome (\qi => MkResolved (TyBuiltin b) cs (FromRefinement qi)) (refinementQual (schemaText q.schema) q.name)))
-  Missing => ice ("a checked refinement type not declared: " ++ q.name)
+  Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement q)))
   where
     -- An interval bound as the range of its base it states, in PostgreSQL's range input syntax.
     boundText : IntervalBound -> String
@@ -274,7 +274,7 @@ resolve _ render p (TyRange (TyRefinement q)) _ = case lookupDecl s DeclRefineme
     within : BuiltinType -> IntervalBound -> Outcome (SqlExpr NotNull)
     within b x = case typedLit (TyBuiltin b) (boundText x) of
       IsTextLit l => Done (EBinOp OpContainedBy EDomainValue (ELit l))
-      TextHasNul => ice "a range bound's literal holding U+0000"
+      TextHasNul => ice (Unadmitted (AdmittedNul (SubjectDecl (MkDeclPath DeclRefinement q))))
 
     -- A range of the refinement holds only its values: it lies within each bound its interval states (an empty range
     -- lies within every one). A predicate that is no interval the catalogue refused at the range.
@@ -282,7 +282,7 @@ resolve _ render p (TyRange (TyRefinement q)) _ = case lookupDecl s DeclRefineme
     rangeChecks _ ValuesUnchecked = Done []
     rangeChecks b (ValuesChecked _ (IsInterval (MkNonEmpty x xs))) =
       andThen (within b x) (\w => mapOutcome (\ws => [("predicate", PredCheck (foldl (EBinOp OpAnd) w ws))]) (traverseO (within b) xs))
-    rangeChecks _ (ValuesChecked _ NotInterval) = ice ("a range of " ++ q.name ++ ", whose predicate is no interval, admitted")
+    rangeChecks _ (ValuesChecked _ NotInterval) = ice (Unproduced ShapeRowPredicate (SubjectDecl (MkDeclPath DeclRefinement q)))
 resolve cb _ p (TyEnum q _) facts =
   andThen (refinementQual (schemaText q.schema) q.name) (\qi => case facts of
     SomeHandles hs => mapOutcome (\codes => MkResolved (TyNamed qi) [("only", onlyCodes codes)] FromAttributeType)
@@ -294,7 +294,7 @@ resolve cb _ p (TyEnum q _) facts =
     codeIn : QualName -> String -> Outcome Nat
     codeIn q h = case enumCodeOf cb q h of
       Found c => Done c
-      Missing => ice ("the handle " ++ h ++ " of " ++ q.name ++ " has no live code in the installation's codebook")
+      Missing => ice (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration q))))
     -- The column admits exactly the codes of its handles, beside its domain's live codes.
     onlyCodes : List Nat -> CheckPred
     onlyCodes cs = PredCheck (EEqAny EDomainValue (EArray (TyBuiltin TInt2) (map (\c => ELit (LitInt (natToInteger c))) cs)))
@@ -318,13 +318,13 @@ domainOf render d =
 temporalShape : List SqlIdent -> SqlIdent -> Outcome KeyShape
 temporalShape cs p with ((S (length cs) <= 32)) proof prf
   _ | True  = Done (TemporalKey cs p prf)
-  _ | False = ice "an overlap key of more than 32 columns"
+  _ | False = ice (Unadmitted (AdmittedWidth MOverlapKey WholeInstallation))
 
 keyShape : List SqlIdent -> Outcome KeyShape
-keyShape [] = ice "a key of no columns"
+keyShape [] = ice (WasEmpty (EmptyOf MColumn) WholeInstallation)
 keyShape (c :: cs) with ((neLength (MkNonEmpty c cs) <= 32)) proof p
   _ | True  = Done (PlainKey (MkNonEmpty c cs) p)
-  _ | False = ice "a key of more than 32 columns"
+  _ | False = ice (Unadmitted (AdmittedWidth MKey WholeInstallation))
 
 record TableColumn where
   constructor MkTableColumn
@@ -338,10 +338,10 @@ filling _ _ _ ByCaller = Done Supplied
 filling _ _ _ AtTransactionTime = Done Supplied
 filling render p c (Computed _) = case computedColumnSql render c of
   Found o => mapOutcome GeneratedStored o
-  Missing => ice ("computed column " ++ columnName c ++ " has no built term")
+  Missing => ice (Missed (LookupMember MTerm (SubjectDecl (declPath r))))
 filling _ p _ (Position _) = notYet p "a position attribute"
 filling _ p _ (ClockStamp _) = notYet p "a stamp column"
-filling _ _ c Maintained = ice ("a maintained column of a base relation: " ++ columnName c)
+filling _ _ c Maintained = ice (Unproduced ShapeMaintainedBase (SubjectDecl (declPath r)))
 
 columnOf : {s : CheckedSchema} -> {r : Decl s DeclRelation} -> Codebook -> CatalogRender -> UserName -> (c : Column s r) -> Outcome TableColumn
 columnOf cb render t c =
@@ -353,10 +353,10 @@ columnOf cb render t c =
     mapOutcome (\fill => MkTableColumn (StoredColumn col res.base nn fill) cks) (filling render p c (columnRole c)))))
 
 pairsShape : List (SqlIdent, SqlIdent) -> OnDelete -> Outcome RefShape
-pairsShape [] _ = ice "a foreign key of no columns"
+pairsShape [] _ = ice (WasEmpty (EmptyOf MColumn) WholeInstallation)
 pairsShape (x :: xs) act with ((neLength (MkNonEmpty x xs) <= 32)) proof p
   _ | True  = Done (PlainRef (MkNonEmpty x xs) p act)
-  _ | False = ice "a foreign key of more than 32 columns"
+  _ | False = ice (Unadmitted (AdmittedWidth MInclusion WholeInstallation))
 
 columnIdents : NonEmpty (Column s r) -> Outcome (List SqlIdent)
 columnIdents cs = traverseO (\c => mapOutcome (spell . UserColumn) (user (columnName c))) (neToList cs)
@@ -413,7 +413,7 @@ constraintsOf tc r t tq =
     tupleCheck : (Decl s DeclConstraint, a) -> Outcome TableConstraint
     tupleCheck (k, _) = case lookupMap (declKey (declPath k)) tc of
       Found sql => mapOutcome (\kn => RowCheck (tupleCheckIdent t kn) sql) (user (declName k).name)
-      Missing => ice ("tuple constraint " ++ declKey (declPath k) ++ " has no built check")
+      Missing => ice (Missed (LookupMember MTerm (SubjectDecl (declPath k))))
 
 -- A base relation's table and foreign keys, its columns in the author's order (writtenColumns).
 baseTable : {s : CheckedSchema} -> Codebook -> CatalogRender -> TupleChecks -> (r : Decl s DeclRelation) -> Outcome (TableObj, List ForeignKeyObj)
@@ -423,7 +423,7 @@ baseTable cb render tc r =
   andThen (user (schemaText q.schema)) (\l => andThen (userAt (p ++ [AtKey "name"]) q.name) (\t =>
     let tq = spellIn (UserSchema l) (UserRelation t) in
     andThen (gatherAll (columnOf cb render t) (neToList (writtenColumns r))) (\cols =>
-    andThen (case map (.colObj) cols of { [] => ice "a relation of no attributes"; (c :: cs) => Done (MkNonEmpty c cs) }) (\objs =>
+    andThen (case map (.colObj) cols of { [] => ice (WasEmpty (EmptyOf MAttribute) (SubjectRelation q)); (c :: cs) => Done (MkNonEmpty c cs) }) (\objs =>
     andThen (columnIdents (primaryKey r)) (\pkCols => andThen (keyShape pkCols) (\pkShape =>
     mapOutcome (\(keys, fks) =>
         (MkTableObj tq Logged objs (primaryKeyIdent t, pkShape) (keys ++ concatMap (.colChecks) cols), fks))
@@ -433,10 +433,10 @@ baseTable cb render tc r =
 
 -- A planned index, its columns by heading position; a key's index is the key constraint's own.
 btree : SqlIdent -> QualIdent -> List IndexKey -> Outcome IndexObj
-btree _ _ [] = ice "an index of no columns"
+btree _ _ [] = ice (WasEmpty (EmptyOf MColumn) WholeInstallation)
 btree n tq (k :: ks) with ((neLength (MkNonEmpty k ks) + length (the (List SqlIdent) []) <= 32)) proof p
   _ | True  = Done (MkIndexObj n tq (BtreeIndex NonUniqueIndex (MkNonEmpty k ks) [] p) AllRows)
-  _ | False = ice "an index of more than 32 columns"
+  _ | False = ice (Unadmitted (AdmittedWidth MIndex WholeInstallation))
 
 -- An index's key columns, by name, from their heading positions.
 indexColumns : CheckedSchema -> Index -> Outcome (List UserName)
@@ -444,7 +444,7 @@ indexColumns cs (MkIndex q positions _) =
   let names = case lookupDecl cs DeclRelation q.name of
                 Found r => map attributeName (attributes (heading r))
                 Missing => [] in
-  traverseO (\i => case indexList (cast i) names of { Found n => user n; Missing => ice "an index column past its heading" }) (neToList positions)
+  traverseO (\i => case indexList (cast i) names of { Found n => user n; Missing => ice (PastItsEnd MColumn (SubjectRelation q)) }) (neToList positions)
 
 ||| An index's name as CREATE INDEX spells it, the one plan advice names: a planned index's, or a key's index (its
 ||| primary key or UNIQUE constraint's, which PostgreSQL names its index after).
@@ -459,8 +459,8 @@ indexName cs ix@(MkIndex q cols kind) =
             then Done (spellIn (UserSchema l) (Derived PrimaryKeyName (OnUser t [])))
             else case findFirst (\u => map (cast . columnPos) (neToList u.columns) == neToList cols) (relationUniques r) of
               Found u => mapOutcome (MkQualIdent (spell (UserSchema l))) (uniqueOf r u)
-              Missing => ice ("a key index over no key or UNIQUE of " ++ q.name)
-        Missing => ice ("a key index of no relation: " ++ q.name)
+              Missing => ice (Missed (LookupMember MUnique (SubjectRelation q)))
+        Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
       PlannedIndex _ => mapOutcome (\us => spellIn (UserSchema l) (Derived IndexName (OnUser t us))) (indexColumns cs ix)))
 
 ||| Every planned index's name, spelled once per installation, aligned with the plan's index list.
@@ -509,7 +509,7 @@ relationObjects cb render tc sp r = case definition r of
     Found (Stored _)   => notYet (declAt r) "a stored derived relation"
     Found (Computed _) => Done ([], [])
     Found (Elided _)   => Done ([], [])
-    Missing            => ice ("a derived relation storage did not decide: " ++ (declName r).name)
+    Missing            => ice (Disagreed StorageUndecided (SubjectDecl (declPath r)))
   _ => mapOutcome (\(t, fks) => ([t], fks)) (baseTable cb render tc r)
 
 -- What the catalogue declares that this module does not build yet, refused at its node.

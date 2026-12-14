@@ -16,6 +16,7 @@ module Grizzle.Opt.Rules
 import Grizzle.Base.Prelude
 import Data.DPair
 import Grizzle.Types
+import Grizzle.Ice
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Analysis.Bounds
@@ -240,7 +241,7 @@ public export
 data Fired : RuleEnv renv -> Rel renv cenv h -> Type where
   Declined : Fired env q
   Rewrote  : (r : RuleId) -> (q' : Rel renv cenv h) -> (0 c : Contraction env r q q') -> Fired env q
-  Broke    : RuleId -> (why : String) -> Fired env q
+  Broke    : RuleId -> (why : Ice) -> Fired env q
 
 ||| Rule `r` tried at `q`: its body's answer, the contraction taken from the very equation the body's evaluation gave.
 export

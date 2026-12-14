@@ -148,7 +148,7 @@ columnsOf : (r : Decl s DeclRelation) -> JsonPath -> NonEmpty Name -> Outcome (N
 columnsOf r at (MkNonEmpty a as) =
   andThen (gatherAll one (zip [0 .. length as] (a :: as))) $ \cs => case cs of
     (c :: more) => Done (MkNonEmpty c more)
-    [] => Internal (MkIce "Check.Access: a rule of no column")
+    [] => Internal (MkIce InCheckAccess (WasEmpty (EmptyOf MColumn) (SubjectRelation (declName r))))
   where
     one : (Nat, Name) -> Outcome (Column s r)
     one (j, n) = case column r n.text of
@@ -160,7 +160,7 @@ callerColumnsOf : (r : Decl s DeclRelation) -> JsonPath -> NonEmpty (Column s r)
 callerColumnsOf r at (MkNonEmpty c cs) =
   andThen (gatherAll one (zip [0 .. length cs] (c :: cs))) $ \xs => case xs of
     (x :: more) => Done (MkNonEmpty x more)
-    [] => Internal (MkIce "Check.Access: an update of no column")
+    [] => Internal (MkIce InCheckAccess (WasEmpty (EmptyOf MColumn) (SubjectRelation (declName r))))
   where
     one : (Nat, Column s r) -> Outcome (CallerColumn s r)
     one (j, col) = case asCallerColumn col of
@@ -207,7 +207,7 @@ checkPolicy s (at, pol) =
                    Found _ => []))
   where
     Refused' : List Refusal -> Outcome a
-    Refused' rs = refused rs (Internal (MkIce "Check.Access: a policy refused for no reason"))
+    Refused' rs = refused rs (Internal (MkIce InCheckAccess (WasEmpty NoRefusal (SubjectNode at))))
 
 -- A second policy of one (principal, relation, operation), refused at the later one.
 twice : List (JsonPath, SomePolicy s) -> List Refusal
@@ -361,11 +361,11 @@ principalBindings s pol progs p =
     query : Decl s DeclQuery -> Outcome (Binding s pol progs)
     query d = case admittedQuery progs d of
       Found q => bind (BoundQuery q) (MkDeclPath DeclQuery (declName d))
-      Missing => Internal (MkIce "Check.Access: a principal's read the admission did not admit")
+      Missing => Internal (MkIce InCheckAccess (Disagreed AdmissionAccess (SubjectDecl (MkDeclPath DeclQuery (declName d)))))
     write : Decl s DeclUpdateProgram -> Outcome (Binding s pol progs)
     write d = case admittedWrite progs d of
       Found w => bind (BoundWrite w) (MkDeclPath DeclUpdateProgram (declName d))
-      Missing => Internal (MkIce "Check.Access: a principal's update the admission did not admit")
+      Missing => Internal (MkIce InCheckAccess (Disagreed AdmissionAccess (SubjectDecl (MkDeclPath DeclUpdateProgram (declName d)))))
 
 -- One endpoint checked: its login declared and holding its principal, each program one of the principal's bindings.
 checkEndpoint : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> Admission s

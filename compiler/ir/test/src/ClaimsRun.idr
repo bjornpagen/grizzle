@@ -86,7 +86,7 @@ refusedAt text = case decodeInputBytes (bytesFromUtf8 text) of
     Refused rs => Right (map (\r => case r of
                     MkRefusal (InDescription p) _ => (printJsonPath p, refusalCode r)
                     MkRefusal _ _ => ("", refusalCode r)) (neToList rs))
-    Internal (MkIce m) => Left ("internal: " ++ m)
+    Internal m => Left ("internal: " ++ (formatIce m))
 
 refusedOnce : String -> String -> String -> Either String ()
 refusedOnce text p code = case refusedAt text of
@@ -130,7 +130,7 @@ fixtureChecks text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => [("the fixture decodes", Left (printJsonPath u.path ++ " " ++ u.message))]
   Decoded i => case checkSchema i of
     Refused rs => [("the fixture is admitted", Left (shownRefusals rs))]
-    Internal (MkIce m) => [("the fixture is admitted", Left m)]
+    Internal m => [("the fixture is admitted", Left (formatIce m))]
     Done (s ** adm) =>
       let slice = \n => case lookupDecl s DeclPrincipal n of
                           Found p => sliceText (principalSlice p)
@@ -143,11 +143,11 @@ fixtureChecks text = case decodeInputBytes (bytesFromUtf8 text) of
           case checkPolicies s adm of
             Done cp => is "read Session__sub | insert Org__id, Session__sub" (joinBy " | " (policyClaims s cp "member"))
             Refused rs => Left (shownRefusals rs)
-            Internal (MkIce m) => Left m)
+            Internal m => Left (formatIce m))
       , ("the installation is checked through the logical IR", case checkInstallation Fresh i of
           Done _ => Right ()
           Refused rs => Left (shownRefusals rs)
-          Internal (MkIce m) => Left m) ]
+          Internal m => Left (formatIce m)) ]
 
 -- A principal's contract as checked from a description, or why there is none.
 contractOf : String -> String -> Either String String
@@ -158,9 +158,9 @@ contractOf who text = case decodeInputBytes (bytesFromUtf8 text) of
       (Done cp, Found p) => Right (printJson (principalContract cp p))
       (Done _, Missing) => Left ("no principal " ++ who)
       (Refused rs, _) => Left (shownRefusals rs)
-      (Internal (MkIce m), _) => Left m
+      (Internal m, _) => Left (formatIce m)
     Refused rs => Left (shownRefusals rs)
-    Internal (MkIce m) => Left m
+    Internal m => Left (formatIce m)
 
 -- The fixture's read policy's claim, and the claims and principal it may be edited to.
 readsClaim : String -> String -> String

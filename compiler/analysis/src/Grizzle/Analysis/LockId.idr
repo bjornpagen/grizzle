@@ -158,7 +158,7 @@ data LockOrder : RobustPlan cat -> ProgramIx cat dp -> List LockKey -> Type wher
 public export
 data TakeSql : Type where
   TakeSelect : SelectStmt -> TakeSql
-  TakeUnresolved : (reason : String) -> TakeSql
+  TakeUnresolved : (reason : Fault) -> TakeSql
 
 ||| The installation's one lock proof term, `lockEv` of every write and apply function: the keys are the lock
 ||| statement the plan gives the function's own program (its path).
@@ -171,7 +171,7 @@ data InstallationLocks : RobustPlan cat -> DeclPath -> List LockKey -> Type wher
 public export
 data LockOrdering : (rp : RobustPlan cat) -> (dp : DeclPath) -> Type where
   LocksOrdered : (keys : List LockKey) -> (0 ordered : InstallationLocks rp dp keys) -> LockOrdering rp dp
-  LockUnresolved : (at : Nat) -> (reason : String) -> LockOrdering rp dp
+  LockUnresolved : (at : Nat) -> (reason : Fault) -> LockOrdering rp dp
 
 advisoryMode : LockMode -> AdvisoryMode
 advisoryMode ExclusiveLock = LockExclusive
@@ -179,7 +179,7 @@ advisoryMode SharedLock = LockShared
 
 data Resolved : Type where
   AllResolved : List LockKey -> Resolved
-  Unresolved : Nat -> String -> Resolved
+  Unresolved : Nat -> Fault -> Resolved
 
 resolveAll : (LockTake -> TakeSql) -> Nat -> List LockTake -> Resolved
 resolveAll _ _ [] = AllResolved []

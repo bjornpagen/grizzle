@@ -270,7 +270,7 @@ data Classified : (r : Decl s DeclRelation) -> Column s r -> Type where
   OutsideKey : Classified r c
   Childless : Classified r c
   Unreached : Classified r c
-  Inconsistent : String -> Classified r c
+  Inconsistent : Fault -> Classified r c
 
 -- The column's declared domain, with the proof its role is a stamp over it.
 stampRole : (c : Column s r) -> Lookup (d : StampDomain s (columnType c) ** columnRole c = ClockStamp d)
@@ -332,13 +332,13 @@ clockOf r c = case splitAtFirst c (primaryColumns r) of
       BaseInsertOnly ClockedOwn => ownRows (MkNonEmpty b bs) after split
       BaseInsertOnly (ClockedUnder _ _) => grouped clock
       BaseMutable _ _ => grouped clock
-      DerivedBody _ => Inconsistent "a stamp on a derived relation, whose columns are maintained"
+      DerivedBody _ => Inconsistent (Unproduced ShapeStampOnDerived (SubjectRelation (declName r)))
   where
     ownRows : (key : NonEmpty (Column s r)) -> (after : List (Column s r))
            -> (0 split : primaryColumns r = neToList key ++ (c :: after)) -> Classified r c
     ownRows key after split with (definition r) proof eq
       _ | BaseInsertOnly ClockedOwn = Sourced (ChildClock r c ** key ** OwnClock (OwnChild eq after split))
-      _ | _ = Inconsistent "a relation's definition read twice disagreed"
+      _ | _ = Inconsistent (Disagreed DefinitionReadTwice (SubjectRelation (declName r)))
 
     -- A relation whose rows lie in a lock group, mutable or insert-only: its stamp is the group's clock, keyed by the
     -- group's key, which its key leads with.
@@ -346,13 +346,13 @@ clockOf r c = case splitAtFirst c (primaryColumns r) of
               -> ClockInKey r c -> Classified r c
     underGroup g lead grouped clock = case decPrefix (neToList lead) (primaryColumns r) of
       Yes leads => Sourced (GroupClock g ** lead ** OwnClock (UnderGroup g grouped leads clock))
-      No _ => Inconsistent "a relation's group key does not lead its primary key"
+      No _ => Inconsistent (Disagreed GroupKeyNotLeading (SubjectRelation (declName r)))
 
     grouped : ClockInKey r c -> Classified r c
     grouped clock with (definition r) proof eq
       _ | BaseMutable g lead = underGroup g lead (rewrite eq in MutableIn) clock
       _ | BaseInsertOnly (ClockedUnder g lead) = underGroup g lead (rewrite eq in InsertOnlyUnder) clock
-      _ | _ = Inconsistent "a relation's definition read twice disagreed"
+      _ | _ = Inconsistent (Disagreed DefinitionReadTwice (SubjectRelation (declName r)))
 
 -- Whether two sources of one column agree: one clock, one key.
 sameSource : SourceOf s r c -> SourceOf s r c -> Bool
@@ -487,15 +487,15 @@ checkStamps s =
     assemble : List Decision -> List (Stamped s) -> Heads s -> List Refusal -> Outcome (CheckedStamps s)
     assemble [] acc (MkHeads hs distinct) [] = case allHeaded (reverse acc) hs of
       Found derived => Done (MkCheckedStamps (reverse acc) hs distinct derived)
-      Missing => Internal (MkIce "Check.Schema.Stamp: a stamp's head was not among the heads it derived")
+      Missing => Internal (MkIce InCheckStamp (Missed (LookupMember MHead WholeInstallation)))
     assemble [] _ _ rs@(_ :: _) = case reverse rs of
       (x :: xs) => Refused (MkNonEmpty x xs)
-      [] => Internal (MkIce "Check.Schema.Stamp: a refusal list reversed to none")
+      [] => Internal (MkIce InCheckStamp (WasEmpty NoRefusal WholeInstallation))
     assemble ((r ** c ** d ** (eq, cls)) :: rest) acc heads@(MkHeads hs distinct) refusals = case cls of
       OutsideKey => assemble rest acc heads (refuseColumn r c (StampOutsideKey (declName r) (columnName c)) :: refusals)
       Childless => assemble rest acc heads (refuseColumn r c (StampChildless (declName r) (columnName c)) :: refusals)
       Unreached => assemble rest acc heads (refuseColumn r c (StampUnreached (declName r) (columnName c)) :: refusals)
-      Inconsistent m => Internal (MkIce ("Check.Schema.Stamp: " ++ m))
+      Inconsistent f => Internal (MkIce InCheckStamp f)
       Sourced (clock ** key ** src) =>
         let st = MkStamped r c d eq clock key src in
         case headIn clock hs of
@@ -525,4 +525,4 @@ stampFillOf s r c = case classify (fuelOf s) r c of
   OutsideKey => Refused (MkNonEmpty (refuseColumn r c (StampOutsideKey (declName r) (columnName c))) [])
   Childless => Refused (MkNonEmpty (refuseColumn r c (StampChildless (declName r) (columnName c))) [])
   Unreached => Refused (MkNonEmpty (refuseColumn r c (StampUnreached (declName r) (columnName c))) [])
-  Inconsistent m => Internal (MkIce ("Check.Schema.Stamp: " ++ m))
+  Inconsistent f => Internal (MkIce InCheckStamp f)

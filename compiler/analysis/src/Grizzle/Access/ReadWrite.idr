@@ -118,7 +118,7 @@ readsColumns s v rel cols = case readGrant v rel of
 ||| selection), each a read touch.
 insertReads : Site -> (cs : CheckedSchema) -> ViewsFor vs p -> QualName -> List String -> Outcome (List Touch)
 insertReads s cs v rel heading = case lookupDecl cs DeclRelation rel.name of
-  Missing => Internal (MkIce ("an inserted relation the catalogue lacks: " ++ rel.name))
+  Missing => Internal (MkIce InAccessReadWrite (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
   Found r =>
     let reads = (rel, heading) :: concatMap parentReads (inclusionsOut r) in
     mapOutcome (const (map (\(q, cols) => TouchRead q cols) reads)) (allOf (map (\(q, cols) => readsColumns s v q cols) reads))
@@ -163,7 +163,7 @@ deleteWithin s v rel = case deleteGrant v rel of
 ||| relation the catalogue lacks is the pipeline's bug.
 noCascade : Site -> CheckedSchema -> QualName -> Outcome ()
 noCascade s cs rel = case lookupDecl cs DeclRelation rel.name of
-  Missing => Internal (MkIce ("a changed relation the catalogue lacks: " ++ rel.name))
+  Missing => Internal (MkIce InAccessReadWrite (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
   Found r => allOf (map one (inclusionsIn r))
   where
     one : CheckedInclusion cs -> Outcome ()

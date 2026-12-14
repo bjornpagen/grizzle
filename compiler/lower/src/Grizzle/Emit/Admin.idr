@@ -72,7 +72,7 @@ export
 adminModule : RootName -> Outcome TsModule
 adminModule r = case tsName "admin" of
   ValidTsName n => Done (MkTsModule [DImport Runtime, DConst n (TRun TyAdmin Nil) (frozen (jsonExpr (adminJson r)))])
-  InvalidTsName _ => Internal (MkIce "Emit.Admin: admin is no TypeScript name")
+  InvalidTsName _ => Internal (MkIce InEmitAdmin (Unadmitted (AdmittedTsName WholeInstallation)))
 
 ||| The admin module's text, as `grizzle generate` writes it.
 export

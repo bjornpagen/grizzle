@@ -99,12 +99,15 @@ underAtom r a h = withColumns r col
       Missing => ECol a (renderAttribute r "")
     col (S k) p = renderColumn r k p
 
+ice : Fault -> Outcome a
+ice f = Internal (MkIce InLogicalSql f)
+
 -- A text as a SQL literal: every text grizzle holds is NFC and free of U+0000 (the checker and the boundary refuse it),
 -- so a U+0000 here is an internal error.
 textSql : String -> Outcome SqlLit
 textSql x = case textLit x of
   IsTextLit l => Done l
-  TextHasNul => Internal (MkIce "Logical.Sql: a text holding U+0000")
+  TextHasNul => ice (Unadmitted (AdmittedNul WholeInstallation))
 
 -- A decimal's text (`-`? digits `.` digits, the builder's canonical form) as sign, unscaled digits and scale.
 decimalSql : String -> Outcome SqlLit
@@ -121,14 +124,14 @@ decimalSql x = case unpack x of
       (whole@(_ :: _), '.' :: frac@(_ :: _)) =>
         if all isDigit' whole && all isDigit' frac
           then Done (LitNumeric neg (value (whole ++ frac)) (length frac))
-          else Internal (MkIce ("Logical.Sql: not a decimal: " ++ x))
-      _ => Internal (MkIce ("Logical.Sql: not a decimal: " ++ x))
+          else ice (Unadmitted (AdmittedDecimal WholeInstallation))
+      _ => ice (Unadmitted (AdmittedDecimal WholeInstallation))
 
 sqlLit : SqlNames -> ScalarTy -> Literal -> Outcome (SqlExpr NotNull)
 sqlLit ns t@(TyEnum q _) v = case v of
     LitText x => handle x
     LitTyped x => handle x
-    _ => Internal (MkIce "Logical.Sql: a non-handle literal at an enumeration")
+    _ => ice (Unproduced ShapeNonHandle (SubjectDecl (MkDeclPath DeclEnumeration q)))
   where
     -- An enumeration's value is its handle's code in the installation's codebook, cast to its domain: the domain is
     -- a smallint, so the handle's text would not parse (22P02). The checker admitted the handle as one the description
@@ -137,7 +140,7 @@ sqlLit ns t@(TyEnum q _) v = case v of
     handle : String -> Outcome (SqlExpr NotNull)
     handle x = case ns.enumCode q x of
       Found n => Done (ECast (ELit (LitInt (natToInteger n))) (sqlTypeOf ns t))
-      Missing => Internal (MkIce ("Logical.Sql: the handle " ++ x ++ " of " ++ q.name ++ " holds no live code in the codebook"))
+      Missing => ice (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration q))))
 sqlLit ns t (LitText x) = mapOutcome (\l => ECast (ELit l) (sqlTypeOf ns t)) (textSql x)
 sqlLit ns t (LitInteger i) = Done (ECast (ELit (LitInt i)) (sqlTypeOf ns t))
 sqlLit ns t (LitDecimal d) = mapOutcome (\l => ECast (ELit l) (sqlTypeOf ns t)) (decimalSql d)
@@ -146,16 +149,13 @@ sqlLit ns t (LitBool b) = Done (case t of
   _ => ECast (ELit (Sql.Ast.LitBool b)) (sqlTypeOf ns t))
 sqlLit ns t (LitTyped x) = case typedLit (sqlTypeOf ns t) x of
   IsTextLit l => Done (ELit l)
-  TextHasNul => Internal (MkIce "Logical.Sql: a typed literal holding U+0000")
-
-ice : String -> Outcome a
-ice m = Internal (MkIce ("Logical.Sql: " ++ m))
+  TextHasNul => ice (Unadmitted (AdmittedNul WholeInstallation))
 
 -- The sum spelling a sum term needs (an installation without sum types has none, and holds no sum term).
 sums : SqlRender -> Outcome SumSpelling
 sums r = case catSums (catalogue r) of
   SumRendered sp => Done sp
-  NoSumRender => ice "a sum term in an installation whose catalogue holds no sum type"
+  NoSumRender => ice (Unproduced ShapeSumOutsideCatalogue WholeInstallation)
 
 listVect : (n : Nat) -> List a -> Lookup (Vect n a)
 listVect Z [] = Found []
@@ -199,7 +199,7 @@ mutual
   exprSql r ETransactionTime = Done (stmtTransactionTime (statement r))
   exprSql r (EApply f as) = andThen (argsSql r as) (\xs => case listVect (fnArity f) xs of
     Found v => Done (scalarSql (sqlNames (catalogue r)) f v)
-    Missing => ice "a scalar function applied to another number of arguments than its arity")
+    Missing => ice (LengthsDiffer PairArguments WholeInstallation))
   exprSql r (ECall fn t as) = mapOutcome (catCall (catalogue r) fn t) (namedSql r as)
   exprSql r (EAnd x y ys) = mapOutcome (\(x', y', ys') => joinWith OpAnd x' (y' :: ys')) (both (exprSql r x) (both (exprSql r y) (listSql r ys)))
   exprSql r (EOr x y ys) = mapOutcome (\(x', y', ys') => joinWith OpOr x' (y' :: ys')) (both (exprSql r x) (both (exprSql r y) (listSql r ys)))
@@ -269,7 +269,7 @@ mutual
     mapOutcome (\e => (S d1, EBinOp OpAnd l (EExists e))) (innerSql (underLeft r) d1 right))
   predSql r d (DJoin DAnti left right AntiOut _) = andThen (predSql r d left) (\(d1, l) =>
     mapOutcome (\e => (S d1, EBinOp OpAnd l (ENotExists e))) (innerSql (underLeft r) d1 right))
-  predSql _ _ _ = ice "a row predicate of a shape Logical.Build does not give"
+  predSql _ _ _ = ice (Unproduced ShapeRowPredicate WholeInstallation)
 
   -- The right side of a semijoin or antijoin: one catalogue relation under the predicate's row.
   innerSql : SqlRender -> Nat -> Rel renv cenv h -> Outcome SelectStmt
@@ -277,7 +277,7 @@ mutual
     let a = renderAlias r d
         r' = underAtom r a hd in
     mapOutcome (existsOver (renderTable r q) a) (listSql r' sel)
-  innerSql _ _ _ = ice "a semijoin's right side of a shape Logical.Build does not give"
+  innerSql _ _ _ = ice (Unproduced ShapeSemijoin WholeInstallation)
 
 ||| A row predicate as one NOT NULL boolean (RLS USING / WITH CHECK, a guard's test): its conjuncts, its semijoins as
 ||| EXISTS and its antijoins as NOT EXISTS. The checked row is read through `checked`, an identifier that qualifies

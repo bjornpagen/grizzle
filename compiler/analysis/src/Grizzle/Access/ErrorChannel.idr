@@ -221,11 +221,11 @@ inView v holder cols pins = case readGrant v holder of
 classify : Site -> CheckedSchema -> ViewsFor vs p -> (it : Item) -> Outcome (ChannelEntry p)
 classify s cs v it = case it.reveal of
   OwnRowOnly => within
-  ConflictKeyUnknown => Internal (MkIce "an ON CONFLICT DO SELECT names no key of its relation")
+  ConflictKeyUnknown => Internal (MkIce InAccessErrorChannel (Missed (LookupMember MKey (SubjectRelation it.relation))))
   RowsOf holder cols pins => if inView v holder cols pins then within else disclosed holder
   GroupRows holder group pins => if inView v holder group pins then within else refuse s (ExistenceChannel it.constraint holder)
   SelectedRow holder key pins => case lookupDecl cs DeclRelation holder.name of
-    Missing => Internal (MkIce ("an ON CONFLICT DO SELECT over a relation the catalogue lacks: " ++ holder.name))
+    Missing => Internal (MkIce InAccessErrorChannel (Missed (LookupDecl (MkDeclPath DeclRelation holder))))
     Found r => case definition r of
       BaseMutable _ lead =>
         if not (startsWith (map columnName (neToList lead)) key) then refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)

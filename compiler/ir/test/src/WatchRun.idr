@@ -58,7 +58,7 @@ withWatches = replaceFirst "\"watches\":[]" ("\"watches\":[" ++ watchOf "echoRea
 checkedWatch : (s : CheckedSchema) -> FunctionVolatility -> String -> ReadIR -> Outcome (WatchProgram s)
 checkedWatch s v q r = case lookupDecl s DeclWatch (q ++ "Watch") of
   Found w => checkWatch s v w r
-  Missing => Internal (MkIce ("no watch " ++ q ++ "Watch"))
+  Missing => Internal (MkIce InTestDriver (Missed (LookupKind DeclWatch)))
 
 -- The read the installation built for a query.
 readNamed : String -> List LogicalProgram -> Lookup ReadIR
@@ -98,14 +98,14 @@ watched q text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
   Decoded i => case checkInstallation Fresh i of
     Refused rs => "the installation refused: " ++ joinBy "; " (map (\r => refusalCode r ++ " " ++ formatRefusal r) (neToList rs))
-    Internal (MkIce m) => "internal: " ++ m
+    Internal m => "internal: " ++ (formatIce m)
     Done c => case readNamed q (logicalPrograms (installationLogical c)) of
       Missing => "no read " ++ q
       Found r => case checkedWatch (installationSchema c) (volatilityOf i) q r of
         Done w => footprintText (watchFootprint w) ++ " | watched: "
                   ++ joinBy ", " (map changeText (watchedRelations [w]))
         Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
-        Internal (MkIce m) => "internal: " ++ m
+        Internal m => "internal: " ++ (formatIce m)
 
 -- A read of one row projecting the transaction time as `now`.
 nowHeading : Heading
@@ -123,9 +123,9 @@ clockWatched text = case decodeInputBytes (bytesFromUtf8 text) of
     Done c => case checkedWatch (installationSchema c) (volatilityOf i) "nowRead" nowRead of
       Done _ => "admitted"
       Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
-      Internal (MkIce m) => "internal: " ++ m
+      Internal m => "internal: " ++ (formatIce m)
     Refused _ => "the installation refused"
-    Internal (MkIce m) => "internal: " ++ m
+    Internal m => "internal: " ++ (formatIce m)
 
 text32 : String
 text32 = "{\"bytes\":{\"bytes\":32,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}"
@@ -183,9 +183,9 @@ callWatched vol text = case decodeInputBytes (bytesFromUtf8 (replaceFirst "\"fun
     Done c => case checkedWatch (installationSchema c) (volatilityOf i) "echoRead" echoRead of
       Done w => footprintText (watchFootprint w) ++ " | watched: " ++ joinBy ", " (map changeText (watchedRelations [w]))
       Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
-      Internal (MkIce m) => "internal: " ++ m
+      Internal m => "internal: " ++ (formatIce m)
     Refused rs => "the installation refused: " ++ joinBy " " (map refusalCode (neToList rs))
-    Internal (MkIce m) => "internal: " ++ m
+    Internal m => "internal: " ++ (formatIce m)
 
 -- The change relations of two watches together: itemsByTag and copies.
 bothWatched : String -> String
@@ -200,7 +200,7 @@ bothWatched text = case decodeInputBytes (bytesFromUtf8 text) of
           _ => "a watch refused"
         _ => "a read missing"
     Refused rs => "the installation refused: " ++ joinBy " " (map refusalCode (neToList rs))
-    Internal (MkIce m) => "internal: " ++ m
+    Internal m => "internal: " ++ (formatIce m)
 
 ||| The change tables of the two watches, in the root `Web`: each named in the internals schema, its route columns
 ||| and its index.

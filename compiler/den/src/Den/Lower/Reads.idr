@@ -46,7 +46,7 @@ readQuery at stem app inputs t r = case findFirst (\q => q.name == r.query) app 
         rule = MkRule (atoms ++ [MkAtom (SourceQuery r.query args) []]) []
                  (neMap (\a => MkProjected a (HeadTerm (ExprAttribute qAt a))) heading) in
     case (atoms, any (\b => readsInput b.value) r.binds) of
-      ([], True) => Internal (MkIce ("den task " ++ t.name.text ++ "'s read binds an input field of a task of no input"))
+      ([], True) => Internal (MkIce InDenLower (Missed (LookupMember MField (SubjectNode at))))
       _ => Done (MkQuery name Many params (RelRules (MkNonEmpty rule [])))
   where
     readsInput : Proj False NoElement -> Bool

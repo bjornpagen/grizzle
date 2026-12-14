@@ -109,8 +109,8 @@ nameText n = n.text
 qualText : QualName -> String
 qualText q = q.name
 
-ice : String -> Outcome a
-ice m = Internal (MkIce ("Logical.Typing: " ++ m))
+ice : Fault -> Outcome a
+ice f = Internal (MkIce InLogicalTyping f)
 
 ||| An author's term refused, at the node the environment points at.
 export
@@ -316,7 +316,7 @@ shardCountOf env v =
   if 1 <= v && v <= 2147483647
     then let n : Bits32 = cast v in case decEqBool (1 <= n && n <= 2147483647) of
       Yes p => Done (n ** p)
-      No _ => ice "a shard count in range that is out of range as Bits32"
+      No _ => ice (Unadmitted (AdmittedRange (SubjectNode env.at)))
     else refuse env (ShardCountOutOfRange v)
   where
     decEqBool : (b : Bool) -> Dec (b = True)
@@ -351,7 +351,7 @@ sourceText _ (SourceCall n _) = n.text
 sumQual : TypeResolver -> String -> Outcome QualName
 sumQual r n = case r.typeEntry n of
   Found (SumType l _) => Done (MkQualName l n)
-  _ => ice (n ++ " is not a sum type")
+  _ => ice (Missed (LookupKind DeclSum))
 
 ||| The heading of a refinement's checked value: one attribute, `value`, at its base type.
 public export
@@ -391,7 +391,7 @@ export
 litRowOf : (fs : List Attribute) -> List ValueDesc -> Outcome (LitRow fs)
 litRowOf [] [] = Done LitNil
 litRowOf (_ :: fs) (v :: vs) = mapOutcome (LitCons (literalOf v)) (litRowOf fs vs)
-litRowOf _ _ = ice "a constant row of another arity than its heading"
+litRowOf _ _ = ice (LengthsDiffer PairConstantRow WholeInstallation)
 
 
 -- A literal's type where nothing in its context gives one.
@@ -454,10 +454,10 @@ export
 termAt : (t : ScalarTy) -> Term ctx -> Outcome (Expr ctx t)
 termAt t (Untyped v) =
   if litFits v t then Done (ELit t (untypedLiteral v))
-  else ice ("a literal of another kind where " ++ scalarTyKey t ++ " was checked")
+  else ice (Mistyping (LiteralKind t))
 termAt t (Typed a) = case asTyped t a of
   IsTyped e => Done e
-  NotTyped found => ice ("a term of type " ++ scalarTyKey found ++ " where " ++ scalarTyKey t ++ " was checked")
+  NotTyped found => ice (Mistyping (TermType t found))
 
 ||| A term at a type its author's context demands: one of another type is refused at the environment's node.
 export
@@ -475,7 +475,7 @@ export
 argsAt : (ts : List ScalarTy) -> List (Term ctx) -> Outcome (Args ctx ts)
 argsAt [] [] = Done ArgNil
 argsAt (t :: ts) (a :: as) = andThen (termAt t a) (\x => mapOutcome (ArgCons x) (argsAt ts as))
-argsAt _ _ = ice "a function applied to the wrong number of arguments"
+argsAt _ _ = ice (LengthsDiffer PairArguments WholeInstallation)
 
 ||| A refinement type's base, as the checker declared it.
 export
@@ -509,7 +509,7 @@ compareAtTy op t l r =
   let f = FnCompare op t in
   andThen (argsAt (paramList (scalarSig f)) [l, r]) (\as => case asTyped TyBool (MkAnyExpr _ (EApply f as)) of
     IsTyped e => Done e
-    NotTyped _ => ice "a comparison not of bool type")
+    NotTyped found => ice (Mistyping (NotBool found)))
 
 -- `op` applied to two terms at the type they meet at.
 export
@@ -556,13 +556,13 @@ comparedAt env op l r = case (l, r) of
     fits _ (Typed _) = Done ()
 
 fitting : ScalarTy -> UntypedLit -> Outcome Literal
-fitting t v = if litFits v t then Done (untypedLiteral v) else ice ("an in-list value of another kind than " ++ scalarTyKey t)
+fitting t v = if litFits v t then Done (untypedLiteral v) else ice (Mistyping (LiteralKind t))
 
 -- A list element of `in` at the tested term's type: an untyped literal that fits it, or a typed one of that type.
 export
 valueAt : TypeResolver -> ScalarTy -> ValueDesc -> Outcome Literal
 valueAt r t (ValueTyped ty s) = andThen (r.scalarOf ty) (\u =>
-  if u == t then Done (LitTyped s) else ice ("an in-list value of type " ++ scalarTyKey u ++ " beside " ++ scalarTyKey t))
+  if u == t then Done (LitTyped s) else ice (Mistyping (TermType t u)))
 valueAt _ t (ValueText x) = fitting t (UText x)
 valueAt _ t (ValueInteger (MkIntegerText x _)) = fitting t (UInteger (cast x))
 valueAt _ t (ValueDecimal (MkDecimalText x _)) = fitting t (UDecimal x)
@@ -572,10 +572,10 @@ valueAt _ t (ValueBoolean b) = fitting t (UBool b)
 export
 colAt : (ctx : List Heading) -> Nat -> String -> Outcome (AnyExpr ctx)
 colAt ctx row a = case lookupRow ctx row of
-  RowMissing => ice ("row " ++ show row ++ " is outside the row context")
+  RowMissing => ice (PastItsEnd MRow WholeInstallation)
   RowFound h r => case lookupColNamed h a of
     ColFound t c => Done (MkAnyExpr t (ECol r c))
-    ColMissing => ice ("attribute " ++ a ++ " is not in " ++ qualText (relation h))
+    ColMissing => ice (Missed (LookupMember MAttribute (SubjectRelation (relation h))))
 
 ||| Whether atom i of a rule holds attribute a: refused at the term's node when the rule has no atom i, or its atom
 ||| lacks the attribute.
@@ -597,20 +597,20 @@ sumArmAttrs : TypeResolver -> ScalarTy -> String -> Outcome (List (String, Scala
 sumArmAttrs r (TySum q) tag = case r.typeEntry (qualText q) of
   Found (SumType _ arms) => case filter (\(t, _) => t == tag) arms of
     ((_, as) :: _) => Done as
-    [] => ice ("sum " ++ qualText q ++ " has no tag " ++ tag)
-  _ => ice (qualText q ++ " is not a sum type")
-sumArmAttrs _ t _ = ice ("a sum operation on a term of type " ++ scalarTyKey t)
+    [] => ice (Missed (LookupMember MArm (SubjectDecl (MkDeclPath DeclSum q))))
+  _ => ice (Missed (LookupDecl (MkDeclPath DeclSum q)))
+sumArmAttrs _ t _ = ice (Mistyping (NotSum t))
 
 attrTyIn : TypeResolver -> List (String, ScalarTy) -> String -> Outcome ScalarTy
 attrTyIn _ as a = case lookupAssoc a as of
   Found t => Done t
-  Missing => ice ("no attribute " ++ a)
+  Missing => ice (Missed (LookupMember MField WholeInstallation))
 
 export
 fnOf : TypeResolver -> String -> Outcome FunctionSig
 fnOf r n = case r.functionOf n of
   Found f => Done f
-  Missing => ice ("function " ++ n ++ " is not in the catalogue")
+  Missing => ice (Missed (LookupKind DeclFunction))
 
 -- The argument types a compute is resolved at: a typed argument's own; a literal's, the first typed sibling's type it
 -- fits, else its default (so `substring(text, 1, 3)` resolves at text, int8, int8).
@@ -646,7 +646,7 @@ mutual
   inferRaw env ctx (ExprOuter a) = case (env.context, env.outer) of
     (OnRow _, _) => foreign env ReadsRuleTerm
     (InProgram _,Found row) => mapOutcome Typed (colAt ctx row (nameText a))
-    (InProgram _,Missing) => ice "a parent attribute outside a nested relation"
+    (InProgram _,Missing) => ice (Unproduced ShapeParentUnnested (SubjectNode env.at))
   inferRaw env ctx (ExprParam n) = case env.context of
    OnRow _ => foreign env ReadsParameter
    InProgram _ => case lookupMap (nameText n) (env.params) of
@@ -723,10 +723,10 @@ mutual
     case fd of
       MkFunctionSig params (ReturnsScalarTy t) =>
         mapOutcome (\as => Typed (MkAnyExpr t (ECall (nameText fn) t as))) (typedNamed (env.resolver) params raw)
-      _ => ice ("function " ++ nameText fn ++ " returns rows, read as a scalar"))
+      _ => ice (Mistyping (ReturnKindDiffers (SubjectNode env.at))))
   inferRaw env ctx (ExprSumTag x) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' => case termTy (env.resolver) x' of
     TySum q => mapOutcome (\e => Typed (MkAnyExpr TyText (ESumTag TyText e))) (termAt (TySum q) x')
-    t => ice ("the tag of a term of type " ++ scalarTyKey t))
+    t => ice (Mistyping (NotSum t)))
   inferRaw env ctx (ExprSumAttribute x tag a) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' =>
     let st = termTy (env.resolver) x' in
     andThen (sumArmAttrs (env.resolver) st (nameText tag)) (\as => andThen (attrTyIn (env.resolver) as (nameText a)) (\t =>
@@ -743,7 +743,7 @@ mutual
       let t = unifyTy (env.resolver) (map snd arms) in
       andThen (armsAt t arms) (\arms' => case arms' of
         (first :: rest) => Done (Typed (MkAnyExpr t (ECases subject first rest)))
-        [] => ice "a case analysis with no arm")))
+        [] => ice (WasEmpty (EmptyOf MArm) (SubjectNode env.at)))))
   inferRaw env _ (ExprSemijoin src _) = case env.context of
     OnRow rel => foreign env (ReadsRelation (sourceText rel src))
     InProgram _ => notYet env "a semijoin inside a scalar term (only a conjunct is lowered)"
@@ -771,11 +771,11 @@ mutual
       OnRow _ => case lookupRow ctx row of
         RowFound h _ => if elem a (map attributeName (attributes h)) then mapOutcome Typed (colAt ctx row a)
                         else refuse (under env [AtKey "attribute"]) (env.faults.unknownAttribute a)
-        RowMissing => ice ("row " ++ show row ++ " is outside the row context")
+        RowMissing => ice (PastItsEnd MRow (SubjectNode env.at))
     Missing => case env.context of
       -- a term on a refinement's value holds no row: its attribute is the row it reads
       OnRow _ => foreign env (ReadsRowAttribute a)
-      InProgram _ => ice ("attribute " ++ a ++ " of a row outside a guard or policy")
+      InProgram _ => ice (Missed (LookupMember MRow (SubjectNode env.at)))
 
   export
   ||| Terms at positions i, i + 1, ... below a node.

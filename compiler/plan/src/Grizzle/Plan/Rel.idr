@@ -186,7 +186,7 @@ tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered =
     -- A seek's index is named by its position in the plan.
     accessFor : (d : SeekDemand ** (ReadProbe, PlannedSeek inp.planned.plan d)) -> Either PlanRefusal Access
     accessFor (d ** (p, s)) =
-      if d.demandRel /= rel then Left (TermBroken (MkIce ("Plan.Rel: a probe of atom " ++ show i ++ " reads " ++ d.demandRel.name)))
+      if d.demandRel /= rel then Left (TermBroken (MkIce InPlanRel (Missed (LookupMember MProbe (SubjectRelation rel)))))
       else
         let ident = inp.indexIdent (seekIndex s) (seekMember s)
             needs = case p.outer of
@@ -234,7 +234,7 @@ orderKeys n rels proj ob = traverseE keyOf (ob.firstKey :: ob.laterKeys)
 columnIdent : String -> Either PlanRefusal SqlIdent
 columnIdent n = case userName n of
   IsUserName u => Right (spell (UserColumn u))
-  NotUserName _ _ => Left (TermBroken (MkIce ("Plan.Rel: an attribute is no column name: " ++ n)))
+  NotUserName _ _ => Left (TermBroken (MkIce InPlanRel (Unadmitted (AdmittedName WholeInstallation))))
 
 ||| The select list of a region: each output attribute labelled by its name (columnIdent), its term a Spell.
 selectList : SqlRender -> Nat -> (Nat -> Bits32) -> (Nat -> List SqlIdent) -> Heading -> Proj out fs
@@ -574,7 +574,7 @@ planTested inp base facts visits bound hd selB projB sob order limit = case test
   Left why => Left why
   Right (_, []) => Left (FormNotPlanned "a let binding")
   Right (MkBase _ atoms sel proj, raw) =>
-    if length raw > length visits then Left (TermBroken (MkIce "Plan.Rel: an existence test without its region"))
+    if length raw > length visits then Left (TermBroken (MkIce InPlanRel (Unproduced ShapeExistsWithoutRegion WholeInstallation)))
     else
       let s = throughHead atoms proj
           tests = zipWith (\t, v => MkRowsTest t.kind t.side t.inner (map (substExpr (SubstKeep s)) t.conj) v) raw visits in
@@ -623,7 +623,7 @@ prepareRegion inp base q =
         Consistent facts => case traverseE visitsOf es of
           Left why => Left why
           Right vs => map (\r => (r, base + length rs.regions)) (planShape inp base facts vs q)
-      [] => Left (TermBroken (MkIce "Plan.Rel: a term of no region"))
+      [] => Left (TermBroken (MkIce InPlanRel (WasEmpty (EmptyOf MRegion) WholeInstallation)))
   where
     -- An inner side proved empty is the optimizer's to remove (EmptyDependentJoin): one left is its error.
     visitsOf : RegionEntry r -> Either PlanRefusal CardBound

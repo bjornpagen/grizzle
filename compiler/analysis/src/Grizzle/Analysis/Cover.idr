@@ -145,9 +145,6 @@ dependenciesOf c =
   mapOutcome (MkDependencies (mapFromList (map (\r => (declName r, relDeps r)) rels)))
     (gatherAll inclusionOf (concatMap natives rels))
   where
-    ice : String -> Outcome a
-    ice what = Internal (MkIce ("Analysis.Cover.dependenciesOf: " ++ what))
-
     pos : Column c r -> Bits32
     pos col = cast (columnPos col)
 
@@ -184,7 +181,7 @@ dependenciesOf c =
                   (neMap (\pr => (pos pr.childColumn, pos pr.parentColumn)) (nativePairs i)) in
       case mkInclusion (declPath (nativePath i)) dep (boundaryOfEnforcement (nativeEnforcement i)) (nativeAction i) of
         IsInclusion inc => Done inc
-        TargetRepeats => ice ("an inclusion dependency of " ++ (declName (nativeChild i)).name ++ " references a column twice")
+        TargetRepeats => Internal (MkIce InAnalysisCover (TwoWhereOne TwiceColumn (SubjectDecl (declPath (nativePath i)))))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Boundaries and premises
@@ -460,7 +457,7 @@ data Answer : {0 b : Boundary} -> Premises b -> InclusionDep -> Type where
   Proved : {0 b : Boundary} -> {0 ps : Premises b} -> {0 goal : InclusionDep} -> Implication ps goal -> Answer ps goal
   NotProved : {0 b : Boundary} -> {0 ps : Premises b} -> {0 goal : InclusionDep} -> Answer ps goal
   ||| The search produced a path the replay refuses: the engine's own fault, never a proof.
-  Malformed : {0 b : Boundary} -> {0 ps : Premises b} -> {0 goal : InclusionDep} -> String -> Answer ps goal
+  Malformed : {0 b : Boundary} -> {0 ps : Premises b} -> {0 goal : InclusionDep} -> Ice -> Answer ps goal
 
 ||| Whether `goal` holds at `b` whenever the premises `ps` hold.
 export
@@ -471,12 +468,12 @@ implies ps goal =
    in if start == source then checked [] else
         case bfs ps source (stateBound ps goal) (MkQueue [start] []) (singletonMap start Origin) of
           Exhausted => NotProved
-          OutOfFuel => Malformed "Analysis.Cover.implies: the state bound ran out before the search"
+          OutOfFuel => Malformed (MkIce InAnalysisCover (FuelRanOut FuelImplicationStates))
           Reached seen => case walk seen (S (mapSize seen)) source of
             Found path => checked path
-            Missing => Malformed "Analysis.Cover.implies: a reached state with no path back"
+            Missing => Malformed (MkIce InAnalysisCover (Missed (LookupMember MDependency WholeInstallation)))
   where
     checked : List (Hop b) -> Answer ps goal
     checked path with (replayPath (premiseLive ps) goal path) proof replayed
       _ | True = Proved (Implied path replayed)
-      _ | False = Malformed "Analysis.Cover.implies: a search path the replay refuses"
+      _ | False = Malformed (MkIce InAnalysisCover (Rejected ImplicationReplayRefused WholeInstallation))

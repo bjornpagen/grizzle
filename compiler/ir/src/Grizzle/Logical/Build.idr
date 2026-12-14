@@ -59,8 +59,8 @@ export
 qualText : QualName -> String
 qualText (MkQualName _ n) = n
 
-ice : String -> Outcome a
-ice m = Internal (MkIce ("Logical.Build: " ++ m))
+ice : Fault -> Outcome a
+ice f = Internal (MkIce InLogicalBuild f)
 
 safeInteger : SafeInt -> Integer
 safeInteger (MkSafeInt v _) = v
@@ -77,10 +77,6 @@ outcomeList : (a -> Outcome b) -> List a -> Outcome (List b)
 outcomeList f [] = Done []
 outcomeList f (x :: xs) = andThen (f x) (\y => mapOutcome (y ::) (outcomeList f xs))
 
-lookupOr : String -> Lookup a -> Outcome a
-lookupOr _ (Found x) = Done x
-lookupOr m Missing = ice m
-
 indexOf : String -> List String -> Lookup Nat
 indexOf s xs = go Z xs
   where
@@ -93,7 +89,7 @@ export
 headingNamed : QualName -> List Attribute -> Outcome Heading
 headingNamed q as = case mkHeading q as of
   HeadingOk h => Done h
-  AttributeTwice n => ice ("attribute " ++ n ++ " twice in " ++ qualText q)
+  AttributeTwice _ => ice (TwoWhereOne TwiceAttribute (SubjectRelation q))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The catalogue: the checked schema itself (Check.Catalogue), read through its slots
@@ -115,7 +111,7 @@ catScalarOf cat t = (typeResolver cat).scalarOf t
 catSumQual : CheckedSchema -> String -> Outcome QualName
 catSumQual cat n = case (typeResolver cat).typeEntry n of
   Found (SumType l _) => Done (MkQualName l n)
-  _ => ice (n ++ " is not a sum type")
+  _ => ice (Missed (LookupKind DeclSum))
 
 -- A heading from attribute descriptions, in the order of their names' bytes.
 headingOf : CheckedSchema -> QualName -> List AttributeDesc -> Outcome Heading
@@ -167,7 +163,7 @@ export
 relationDecl : (s : CheckedSchema) -> String -> Outcome (Decl s DeclRelation)
 relationDecl s n = case lookupDecl s DeclRelation n of
   Found r => Done r
-  Missing => ice ("relation " ++ n ++ " is not in the catalogue")
+  Missing => ice (Missed (LookupKind DeclRelation))
 
 ||| A catalogue relation's reference with its heading.
 public export
@@ -295,17 +291,17 @@ atomOf env _ _ (SourceRelation n) =
   mapOutcome (\(MkSomeRef h r) => MkSomeAtom h (AtomRel r)) (relRefOf (envCat env) (nameText n))
 atomOf env _ _ (SourceRelationParam n) = case lookupMap (nameText n) (envRowsParams env) of
   Found h => Done (MkSomeAtom h (AtomRows (nameText n) h))
-  Missing => ice ("rows parameter " ++ nameText n ++ " is not declared")
+  Missing => ice (Missed (LookupMember MParameter (SubjectNode (envAt env))))
 atomOf env renv _ SourceSelf = case envSelf env of
   Found p => case lookupRow renv p of
     RowFound h (MkRowIx q prf) => Done (MkSomeAtom h (AtomLet h (MkLetIx q prf)))
-    RowMissing => ice "a recursion's own rows outside the relation environment"
-  Missing => ice "a recursion's own rows outside a recursive relation"
+    RowMissing => ice (Unproduced ShapeRecursionOutside (SubjectNode (envAt env)))
+  Missing => ice (Unproduced ShapeRecursionOutside (SubjectNode (envAt env)))
 atomOf env _ cenv (SourceCall fn args) = case (catalogResolver (envCat env)).functionOf (nameText fn) of
-  Missing => ice ("function " ++ nameText fn ++ " is not in the catalogue")
+  Missing => ice (Missed (LookupKind DeclFunction))
   Found (MkFunctionSig ps (ReturnsRows h)) =>
     mapOutcome (\as => MkSomeAtom h (AtomCall (nameText fn) h as)) (namedArgs env.term cenv ps args)
-  Found _ => ice ("function " ++ nameText fn ++ " returns a scalar, read as rows")
+  Found _ => ice (Mistyping (ReturnKindDiffers (SubjectNode (envAt env))))
 atomOf env _ _ (SourceQuery n _) = notYet env ("the named query " ++ nameText n ++ " read as an atom")
 
 buildAtoms : Env -> (renv : List Heading) -> (cenv : List Heading) -> List AtomDesc -> Outcome (SomeAtoms renv cenv)
@@ -364,8 +360,8 @@ projFrom [] _ = Done ProjNil
 projFrom (f :: fs) named = case filter (\(n, _) => n == attributeName f) named of
   ((_, a) :: _) => case asTyped (attributeTy f) a of
     IsTyped e => mapOutcome (ProjCons e) (projFrom fs named)
-    NotTyped t => ice ("attribute " ++ attributeName f ++ " computed at type " ++ scalarTyKey t)
-  [] => ice ("no term for attribute " ++ attributeName f)
+    NotTyped t => ice (Mistyping (TermType (attributeTy f) t))
+  [] => ice (Missed (LookupMember MTerm WholeInstallation))
 
 aggOf : AggregateFn -> AggFn
 aggOf AggregateSum = AggSum
@@ -438,11 +434,11 @@ grouping _ [] _ = Done GroupNil
 grouping ctx (f :: fs) items = case filter (named (attributeName f)) items of
     (KeyItem n _ :: _) => andThen (colAt ctx 0 ("k:" ++ n)) (\a => case asTyped (attributeTy f) a of
       IsTyped e => mapOutcome (GroupKey e) (grouping ctx fs items)
-      NotTyped _ => ice ("grouping attribute " ++ n ++ " at another type"))
+      NotTyped t => ice (Mistyping (TermType (attributeTy f) t)))
     (CountItem _ :: _) =>
       mapOutcome (GroupAgg AggCount (MkAnyExpr TyInt8 (ELit TyInt8 (LitInteger 1)))) (grouping ctx fs items)
     (AggItem n fn _ :: _) => andThen (colAt ctx 0 ("a:" ++ n)) (\a => mapOutcome (GroupAgg (aggOf fn) a) (grouping ctx fs items))
-    [] => ice ("no head term for attribute " ++ attributeName f)
+    [] => ice (Missed (LookupMember MHead WholeInstallation))
   where
     named : String -> HeadItem out -> Bool
     named s (KeyItem n _) = n == s
@@ -585,7 +581,7 @@ orderCols : Heading -> List OrderingDesc -> Outcome (List (Nat, Logical.Rel.Dire
 orderCols _ [] = Done []
 orderCols h (MkOrdering a d :: rest) = case indexOf (nameText a) (map attributeName (attributes h)) of
   Found p => mapOutcome ((p, dirOf d) ::) (orderCols h rest)
-  Missing => ice ("an order names " ++ nameText a ++ ", not an attribute of the result")
+  Missing => ice (Missed (LookupMember MAttribute (SubjectRelation (relation h))))
 
 allAscending : Heading -> List (Nat, Logical.Rel.Direction)
 allAscending h = go Z (attributes h)
@@ -597,8 +593,8 @@ allAscending h = go Z (attributes h)
 orderByOf : (h : Heading) -> List (Nat, Logical.Rel.Direction) -> Outcome (OrderBy (h :: cenv))
 orderByOf h cols = case keys cols of
     Found (k :: ks) => Done (MkOrderBy k ks)
-    Found [] => ice ("an order over " ++ qualText (relation h) ++ " with no attribute")
-    Missing => ice "an order names a position outside its heading"
+    Found [] => ice (WasEmpty (EmptyOf MAttribute) (SubjectRelation (relation h)))
+    Missing => ice (PastItsEnd MColumn (SubjectRelation (relation h)))
   where
     keys : List (Nat, Logical.Rel.Direction) -> Lookup (List (OrderKey (h :: cenv)))
     keys [] = Found []
@@ -631,8 +627,8 @@ countOf : Env -> CountDesc -> Outcome (Expr cenv TyInt8)
 countOf _ (CountLiteral n) = Done (ELit TyInt8 (LitInteger (safeInteger n)))
 countOf env (CountParam p) = case lookupMap (nameText p) (envParams env) of
   Found TyInt8 => Done (EParam (nameText p) TyInt8)
-  Found t => ice ("count parameter " ++ nameText p ++ " of type " ++ scalarTyKey t)
-  Missing => ice ("count parameter " ++ nameText p ++ " is not declared")
+  Found t => ice (Mistyping (TermType TyInt8 t))
+  Missing => ice (Missed (LookupMember MParameter (SubjectNode (envAt env))))
 
 -- A relation built at a declared heading, read at it (the decision C-CORE's Types gives).
 atHeading : (h : Heading) -> RelOut renv cenv -> Lookup (Rel renv cenv h)
@@ -676,7 +672,7 @@ mutual
       andThen (buildArms (under envI [AtKey "inductive"]) (hd :: renv) cenv (Declared hd) inductive) (\i =>
         case (atHeading hd b, atHeading hd i) of
           (Found br, Found ir) => Done (MkShaped hd (mkFix br ir) ByResultKey [] Unpaged)
-          _ => ice "a recursive relation's arms at another heading")))
+          _ => ice (Mistyping (TwoHeadings (SubjectRelation (relation hd)))))))
   buildRelExpr env renv cenv target (RelNest input nm card child) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
       let envC = { term.outer := Found 0, term.atoms := NoAtoms, term.row := shiftPos 1 (envRow env) } (under env [AtKey "child"])
@@ -857,7 +853,7 @@ layerOf (MkDeclPath _ (MkQualName (MkSchemaName l) _)) = l
 -- A relation expression that must be flat: no nested relation, no paging.
 flatRel : Shaped renv cenv -> Outcome (RelOut renv cenv)
 flatRel (MkShaped h r _ [] Unpaged) = Done (MkRelOut h r)
-flatRel _ = ice "a nested or paged relation where a flat relation is read (the checker admits none)"
+flatRel _ = ice (Unproduced ShapeNestedRead WholeInstallation)
 
 export
 buildQuery : CheckedSchema -> DeclPath -> JsonPath -> QueryDesc -> Outcome ReadIR
@@ -891,9 +887,9 @@ assignmentOf op modes input (f :: fs) = andThen (assignmentOf op modes input fs)
       IsTyped e => case lookupMap (attributeName f) modes of
         Found Computed => Done (AssignChecked e rest)
         _ => Done (AssignFrom e rest)
-      NotTyped _ => ice ("input attribute " ++ attributeName f ++ " at another type than its relation's")
+      NotTyped found => ice (Mistyping (TermType (attributeTy f) found))
     ColMissing => case lookupMap (attributeName f) modes of
-      Missing => ice ("attribute " ++ attributeName f ++ " has no writing mode")
+      Missing => ice (Missed (LookupMember MAttribute (SubjectRelation (relation input))))
       Found TransactionTimestamp => case decEq (attributeTy f) TyTimestamp of
         Yes prf => Done (AssignNow prf rest)
         -- a transaction time held in a refinement (its own domain) is filled by its stamp's rule, not this term
@@ -901,8 +897,8 @@ assignmentOf op modes input (f :: fs) = andThen (assignmentOf op modes input fs)
       Found (StampedAt fill) => Done (AssignStamped fill rest)
       Found md => case (callerWrites md, op) of
         (False, _) => Done (AssignFilled rest)
-        (True, InsertOp _) => ice ("an insert gives no " ++ attributeName f)
-        (True, PutOp) => ice ("a put gives no " ++ attributeName f)
+        (True, InsertOp _) => ice (Missed (LookupMember MAttribute (SubjectRelation (relation input))))
+        (True, PutOp) => ice (Missed (LookupMember MAttribute (SubjectRelation (relation input))))
         (True, _) => Done (AssignKept rest))
 
 buildChange : Env -> ChangeDesc -> Outcome Change
@@ -917,7 +913,7 @@ buildChange env (MkChange op rel tuples guards) =
     inputOf : TuplesDesc -> Outcome (RelOut [] [])
     inputOf (TuplesParam p) = case lookupMap (nameText p) (envRowsParams env) of
       Found h => Done (MkRelOut h (mkJoin h (AtomsSnoc AtomsNil (AtomRows (nameText p) h)) [] (identityProj {ctx = []} h) BagHead))
-      Missing => ice ("rows parameter " ++ nameText p ++ " is not declared")
+      Missing => ice (Missed (LookupMember MParameter (SubjectNode (envAt env))))
     inputOf (TuplesExpr e) = andThen (buildRelExpr (under env [AtKey "tuples", AtKey "body"]) [] []
       (Inferred (MkQualName (MkSchemaName (envLayer env)) (nameText rel ++ ":input"))) e) flatRel
     guardList : Heading -> List ExprDesc -> Outcome (List RowPred)
@@ -1086,7 +1082,7 @@ positioningOf r = case concatMap one (neToList (columns r)) of
     [] => Done Unpositioned
     [(c, MkPositionSpec g o)] =>
       mapOutcome Positioned (positionColumn (heading r) (columnName c) (neMap columnName g) (orderNames o) (Check.Catalogue.declAt r))
-    _ => ice ("two positions in " ++ qualText (declName r))
+    _ => ice (TwoWhereOne TwicePosition (SubjectRelation (declName r)))
   where
     specOf : ColumnRole s r t -> List (PositionSpec s r)
     specOf (Position spec) = [spec]
@@ -1108,7 +1104,7 @@ buildRelation r = case definition r of
     andThen (buildRelExpr (under env [AtKey "definition", AtKey "body"]) [] [] (Declared h) d.body) (\sh =>
       andThen (flatRel sh) (\o => case atHeading h o of
         Found rel => Done (MkRelationIR (declName r) h (keyPositions r) (Intensional rel) (Check.Catalogue.declAt r) [])
-        Missing => ice ("derived relation " ++ qualText (declName r) ++ " computes another heading")))
+        Missing => ice (Mistyping (TwoHeadings (SubjectRelation (declName r))))))
   def =>
     andThen (columnModes r) (\_ =>
       mapOutcome (\pp => MkRelationIR (declName r) (heading r) (keyPositions r) (Extensional (writeModeOf def) pp)
@@ -1152,7 +1148,8 @@ buildInclusionSides cat incs = mapOutcome mapFromList (gatherAll one incs)
       (Found ce, Found pe) =>
         mapOutcome (\(cr, pr) => (i.path, MkInclusionSidesIR (heading ce) cr (heading pe) pr))
           (both (buildSideRows cat i.path (heading ce) i.childRows) (buildSideRows cat i.path (heading pe) i.parentRows))
-      _ => ice ("a set-wise inclusion over a relation the catalogue lacks: " ++ i.path.declName.name)
+      (Missing, _) => ice (Missed (LookupDecl (MkDeclPath DeclRelation i.child)))
+      (Found _, Missing) => ice (Missed (LookupDecl (MkDeclPath DeclRelation i.parent)))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The logical set
@@ -1330,7 +1327,7 @@ data Sums : CheckedSchema -> Type where
 authorName : String -> Outcome UserName
 authorName s = case userName s of
   IsUserName u => Done u
-  NotUserName _ _ => ice (s ++ " is not an author's name the checker admits")
+  NotUserName _ _ => ice (Unadmitted (AdmittedName WholeInstallation))
 
 -- A map from every author name of the catalogue to its spelling, built (and every name validated) once.
 nameMap : (UserName -> Obj) -> List String -> Outcome (TotalMap String SqlIdent)

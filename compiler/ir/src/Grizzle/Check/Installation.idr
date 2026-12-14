@@ -42,11 +42,9 @@ checkInstallation h i = andThen (checkSchema i) (\(s ** adm) =>
   let pol = checkPolicies s adm
       progs = admitPrograms s adm
       codes = nextCodebook (previousCodebook h) s
-  in closeWith (gathered pol <+> gathered progs <+> gathered codes) $ case (pol, progs, codes) of
-       (Done cp, Done ap, Done book) =>
-         andThen (checkBindings adm cp ap) (\cb => andThen (buildLogical s cp ap cb) (\ls =>
-           mapOutcome (\st => MkCheckedInstallation ls st book) (checkStamps (schemaOf ls))))
-       _ => Internal (MkIce "Check.Installation: an installation refused with no refusal"))
+  in andThen (both pol (both progs codes)) (\(cp, (ap, book)) =>
+       andThen (checkBindings adm cp ap) (\cb => andThen (buildLogical s cp ap cb) (\ls =>
+         mapOutcome (\st => MkCheckedInstallation ls st book) (checkStamps (schemaOf ls))))))
 
 export
 installationSchema : CheckedInstallation -> CheckedSchema

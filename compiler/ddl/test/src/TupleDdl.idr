@@ -73,7 +73,7 @@ tables what i =
       andThen (decideStorage cs plans ls) (\sp =>
       mapOutcome (printed what)
         (schemaObjects cs book render tc (MkIndexPlan []) sp))))))
-    HoldsSums => Internal (MkIce "this driver's inputs declare no sum type"))))))
+    HoldsSums => Internal (MkIce InTestDriver (Unproduced ShapeSumOutsideCatalogue WholeInstallation)))))))
 
 ||| A CREATE TABLE line's clauses: its columns and constraints, split at the commas between its parentheses (none inside
 ||| a quoted literal or a nested parenthesis).
@@ -112,4 +112,4 @@ main = do
     Decoded i => case tables what i of
       Done ts => traverse_ putStrLn ts
       Refused rs => do traverse_ (putStrLn . refusalLine) (neToList rs); exitWith (ExitFailure 2)
-      Internal (MkIce m) => do putStrLn ("ICE " ++ m); exitFailure
+      Internal m => do putStrLn ("ICE " ++ (formatIce m)); exitFailure

@@ -356,7 +356,7 @@ argTerms (Arg e rest) = lift2 (::) (exprDesc e) (argTerms rest)
 pairArgs : List Name -> List ExprDesc -> Outcome (List ArgumentDesc)
 pairArgs [] [] = Done []
 pairArgs (n :: ns) (v :: vs) = mapOutcome (MkArgument n v ::) (pairArgs ns vs)
-pairArgs _ _ = Internal (MkIce "Edsl: a call's arguments and its function's parameters differ in number")
+pairArgs _ _ = Internal (MkIce InEdsl (LengthsDiffer PairArguments WholeInstallation))
 
 ||| `t <- callAtom trigrams (col p "text" &$ NoArgs)`: an atom over the tuples a call returns, its arguments one term
 ||| per parameter of the function.

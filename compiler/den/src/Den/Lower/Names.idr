@@ -209,7 +209,7 @@ mint at stem w =
   if utf8Length text > nameBytes then Refused (MkNonEmpty (MkRefusal (InDescription at) (NameTooLong text)) [])
   else case mkName text of
     IsName n => Done n
-    EmptyName => Internal (MkIce ("den minted an empty name from the stem " ++ stem.text))
+    EmptyName => Internal (MkIce InDenLower (Unadmitted (AdmittedName (SubjectNode at))))
 
 ||| Every name of one flow, minted once (`mintNames`, its one maker: the constructor is private), so the lowering and
 ||| its programs read them and never spell one.

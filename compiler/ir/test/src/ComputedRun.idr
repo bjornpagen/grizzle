@@ -31,7 +31,7 @@ answer text = case decodeInputBytes (bytesFromUtf8 text) of
   Decoded i => case checkInstallation Fresh i of
     Done _ => "admitted"
     Refused rs => joinBy "; " (map refusalCode (neToList rs))
-    Internal (MkIce m) => "internal: " ++ m
+    Internal m => "internal: " ++ (formatIce m)
 
 natural : String -> String
 natural n = "{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"" ++ n ++ "\",\"type\":{\"kind\":\"natural\"}}}"

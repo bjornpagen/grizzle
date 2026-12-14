@@ -145,7 +145,7 @@ scalarsOnly = MkTypeResolver scalar (\_ => Missing) (\_ => Missing)
     scalar : TypeDesc -> Outcome ScalarTy
     scalar (TypeScalar ScalarInt8) = Done TyInt8
     scalar (TypeScalar ScalarBool) = Done TyBool
-    scalar _ = Internal (MkIce "the test's resolver holds int8 and bool alone")
+    scalar _ = Internal (MkIce InTestDriver (Missed (LookupKind DeclRefinement)))
 
 rowFaults : TermFaults
 rowFaults = MkTermFaults (\x => UnknownAttribute rowQ x NoNearest) (TupleNotRowLocal (MkQualName (MkSchemaName "T") "C"))

@@ -364,8 +364,3 @@ formatRefusalKind (RenameAcrossClasses from to) = "--rename " ++ from ++ "=" ++ 
 public export
 formatRefusal : Refusal -> String
 formatRefusal r = formatRefusalKind (kind r)
-
-||| An internal compiler error's message.
-public export
-formatIce : Ice -> String
-formatIce (MkIce m) = "internal compiler error: " ++ m

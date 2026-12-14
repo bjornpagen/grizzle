@@ -378,7 +378,26 @@ copyScalar w v p = case scalarCall {k = CopyKit} w of
   NumericCall pr sc => Done (EKit {k = CopyKit} MNumeric [v, EInteger (cast pr), EInteger (cast sc), pathExpr p])
   FixedCall t      => case binaryWriter t of
     Writes b     => Done (EKit (MScalar t (Binary b)) [v, pathExpr p])
-    NoBinaryOf n => Internal (MkIce ("Emit.Codecs: a COPY column of " ++ n ++ ", which the runtime writes in no binary form"))
+    NoBinaryOf _ => Internal (MkIce InEmitCodecs (Mistyping (NoBinaryForm (fixedTy t))))
+  where
+    -- The scalar type a fixed tag writes, for the ICE naming it.
+    fixedTy : FixedTag -> ScalarTy
+    fixedTy TagBool = TyBool
+    fixedTy TagInt2 = TyInt2
+    fixedTy TagInt4 = TyInt4
+    fixedTy TagInt8 = TyInt8
+    fixedTy TagNatural = TyNatural
+    fixedTy TagFloat4 = TyFloat4
+    fixedTy TagFloat8 = TyFloat8
+    fixedTy TagNumeric = TyNumeric NumericAny
+    fixedTy TagNumericIntegral = TyNumeric NumericIntegral
+    fixedTy TagTimestamp = TyTimestamp
+    fixedTy TagDate = TyDate
+    fixedTy TagUuid = TyUuid
+    fixedTy TagInet = TyInet
+    fixedTy TagCidr = TyCidr
+    fixedTy TagMoney = TyMoney
+    fixedTy TagSha256 = TySha256
 
 mutual
   ||| One member's check and parameter text on an encoder's kit: a scalar's (`writeScalar`), but bytes and a digest
@@ -777,10 +796,8 @@ preparedOf : Stmt -> (ms : List InputMember) -> (ps : List (RootParam (length ms
 preparedOf st ms ps = case decEq (paramsWidth (widthsOf ms) ps) (length (stmtParams st)) of
   Yes ok =>
     if stmtStated st <= length (stmtParams st) then Done (MkPreparedSpec st ps (widthsOf ms) ok)
-    else Internal (MkIce ("Emit.Codecs: statement " ++ identText (stmtName st) ++ " states $" ++ show (stmtStated st)
-                          ++ " past its " ++ show (length (stmtParams st)) ++ " parameter types"))
-  No _ => Internal (MkIce ("Emit.Codecs: statement " ++ identText (stmtName st) ++ " states " ++ show (length (stmtParams st))
-                           ++ " parameters, bound by " ++ show (paramsWidth (widthsOf ms) ps)))
+    else Internal (MkIce InEmitCodecs (LengthsDiffer PairStatementParameters WholeInstallation))
+  No _ => Internal (MkIce InEmitCodecs (LengthsDiffer PairStatementParameters WholeInstallation))
 
 ||| A page's statements, one per start (docs/generated-module.md "Page").
 ||| Each form with its cursor: a keyset page's key (at least one member, each a scalar wire), a positioned page's one

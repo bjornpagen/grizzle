@@ -218,7 +218,7 @@ proveEndpoint proved e =
     member : (Binding s pol progs, EndpointUse) -> Outcome (ProvedProgram views, EndpointUse)
     member (b, use) = case proofFor proved (declPath (bindingPrincipal b)) (programPath (bindingProgram b)) of
       Found pp => Done (pp, use)
-      Missing => Internal (MkIce "an endpoint's program has no proof for the endpoint's principal")
+      Missing => Internal (MkIce InAccessEndpoint (Missed (LookupMember MProof (SubjectDecl (programPath (bindingProgram b))))))
     appsOf : (ep : DeclPath) -> EndpointKind -> List (ProvedProgram views, EndpointUse) -> Outcome (EndpointApps ep)
     appsOf _ HttpEndpoint _ = Done HttpRoutes
     appsOf _ McpReadsAndWrites _ = Done (McpTools Endpoint.AppsReadsAndWrites)

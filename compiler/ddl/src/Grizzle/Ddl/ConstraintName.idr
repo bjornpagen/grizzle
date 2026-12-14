@@ -56,7 +56,7 @@ notNullIdent t c = spell (TableConstraint t (NotNullOf c))
 user : String -> Outcome UserName
 user s = case userName s of
   IsUserName u    => Done u
-  NotUserName _ _ => Internal (MkIce ("a name refused at its declaration reached DDL: " ++ s))
+  NotUserName _ _ => Internal (MkIce InDdlConstraintName (Unadmitted (AdmittedName WholeInstallation)))
 
 ||| A computed attribute's check of a value its write's input gives: `<column>__derived__check` in its table's namespace,
 ||| the name the write function raises 23514 under where the given value is not the computed one (Plan.Statement's
@@ -118,4 +118,4 @@ constraintIdent d = case constraintRole d of
     enforcedBy : (r : Decl s DeclRelation) -> Decl s DeclConstraint -> Outcome SqlIdent
     enforcedBy r k = case uniqueHolding r k of
       Found u => uniqueOf r u
-      Missing => Internal (MkIce ("Keys gave a key its own index, but the catalogue holds no UNIQUE of it: " ++ (declName k).name))
+      Missing => Internal (MkIce InDdlConstraintName (Disagreed KeyIndexUnique (SubjectDecl (MkDeclPath DeclConstraint (declName k)))))

@@ -66,7 +66,7 @@ grizzleRoles s = gatherAll one (declarations s DeclPrincipal)
     one : Decl s DeclPrincipal -> Outcome GrizzleRole
     one p = case userName (declName p).name of
       IsUserName u => Done (MkGrizzleRole (declPath p) (spell (ReadRole (schemaRoot s) u)) (spell (WriterRole (schemaRoot s) u)))
-      NotUserName _ _ => Internal (MkIce ("a principal's name is no author name: " ++ (declName p).name))
+      NotUserName _ _ => Internal (MkIce InTestDriver (Unadmitted (AdmittedName (SubjectDecl (declPath p)))))
 
 ddl : CompileInput -> Outcome (List String)
 ddl i =
@@ -94,7 +94,7 @@ ddl i =
           ++ concatMap statements accessors
           ++ concatMap statements authority)
         (authorityObjects render (relationsIR ls) roles views))))))))))
-    HoldsSums => Internal (MkIce "this driver's inputs declare no sum type"))
+    HoldsSums => Internal (MkIce InTestDriver (Unproduced ShapeSumOutsideCatalogue WholeInstallation)))
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r
@@ -115,4 +115,4 @@ main = do
     Decoded i => case ddl i of
       Done ss => traverse_ putStrLn ss
       Refused rs => do traverse_ (putStrLn . refusalLine) (neToList rs); exitWith (ExitFailure 2)
-      Internal (MkIce m) => do putStrLn ("ICE " ++ m); exitFailure
+      Internal m => do putStrLn ("ICE " ++ (formatIce m)); exitFailure

@@ -38,7 +38,7 @@ rowsCondition cat side (ClaimBound (MkNonEmpty b bs)) = Done (foldl (\acc, x => 
 user : String -> Outcome UserName
 user s = case userName s of
   IsUserName u => Done u
-  NotUserName _ _ => Internal (MkIce ("Ddl.Access: not a name the checker admits: " ++ s))
+  NotUserName _ _ => Internal (MkIce InDdlAccess (Unadmitted (AdmittedName WholeInstallation)))
 
 -- One relation policy's objects for one principal: each granted operation's grant to the role that runs it (a read to
 -- the read role, and to the writer role whose functions read; a write to the writer role) and its policy, named
@@ -63,7 +63,7 @@ relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
       Missing => []
     nonEmpty : List SqlIdent -> Outcome (NonEmpty SqlIdent)
     nonEmpty (c :: cs) = Done (MkNonEmpty c cs)
-    nonEmpty [] = Internal (MkIce ("Ddl.Access: a grant of no column on " ++ rel.name))
+    nonEmpty [] = Internal (MkIce InDdlAccess (WasEmpty (EmptyOf MColumn) (SubjectRelation rel)))
     reads : (String -> Outcome SqlIdent) -> QualIdent -> (List String -> List SqlIdent) -> Outcome (List (DbObject lockEv))
     reads name table cols = case policyRead pol of
       NoRead => Done []
@@ -121,7 +121,7 @@ authorityObjects cat rels roles views =
   where
     principalObjects : (DeclPath, List (QualName, RelationPolicy)) -> Outcome (List (DbObject lockEv))
     principalObjects (p, pols) = case rolesOf roles p of
-      Missing => Internal (MkIce ("Ddl.Access: principal " ++ p.declName.name ++ " has no grizzle role"))
+      Missing => Internal (MkIce InDdlAccess (Missed (LookupMember MPrincipal (SubjectDecl p))))
       Found rs => mapOutcome concat (gatherAll (relationObjects cat rels p rs) pols)
     tableOf : DbObject lockEv -> List QualIdent
     tableOf (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ _ _)) = [t]

@@ -57,7 +57,7 @@ startChild ns group k i =
 startTerm : (Name -> Lookup ExprDesc) -> Proj False NoElement -> Outcome ExprDesc
 startTerm resolve (FromInput n) = case resolve n of
   Found e => Done e
-  Missing => Internal (MkIce ("den start bind reads the input field " ++ n.text ++ " its group does not hold"))
+  Missing => Internal (MkIce InDenLower (Missed (LookupMember MField WholeInstallation)))
 startTerm _ (Literal v) = Done (ExprLiteral v)
 startTerm resolve (Computed fn ps) = mapOutcome (ExprCompute fn) (assert_total (gatherAll (startTerm resolve) ps))
 
@@ -69,7 +69,7 @@ mutual
   spawnNode : JsonPath -> FlowNames -> Flow -> List TaskInput -> Site -> (fuel : Nat) -> (group : ExprDesc)
            -> (id : ExprDesc) -> (target : Name) -> (binds : List (Name, ExprDesc)) -> Outcome Rows
   spawnNode at ns f inputs site fuel group id target binds = case nodeIn f.tasks f.groups target of
-      Missing => Internal (MkIce ("den spawn target " ++ target.text ++ " is no kind of its flow"))
+      Missing => Internal (MkIce InDenLower (Missed (LookupMember MFlowKind (SubjectNode at))))
       Found (TaskNode t) =>
         let kindLit = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration ETaskKind) SubsetEvery) t.name.text)
             due = case t.due of
@@ -77,12 +77,12 @@ mutual
               AfterMillis ms _ => Done (ExprCompute FnPlusMillis [ExprTransactionTime, literalNatural (show ms)])
               AtAttribute n => case bound n of
                 Found x => Done x
-                Missing => Internal (MkIce ("den task " ++ t.name.text ++ "'s due field is bound by no spawn")) in
+                Missing => Internal (MkIce InDenLower (Missed (LookupMember MBinding (SubjectNode at)))) in
         both due (inputRows t.name aTask) `andThen` \(d, ins) =>
         Done ([ (ns.relation RTask, row [col aTask id, col aKind kindLit, col aDue d])
               , (ns.relation RMember, row [col aTask id, col aGroup group]) ] ++ ins)
       Found (GroupNode g) => case fuel of
-        Z => Internal (MkIce ("den group " ++ g.name.text ++ "'s start nests past the flow's groups"))
+        Z => Internal (MkIce InDenLower (FuelRanOut FuelGroupNesting))
         S fuel' =>
           let kindLit = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration EGroupKind) SubsetEvery) g.name.text) in
           both (inputRows g.name aGroup) (startRows at ns f inputs site fuel' id bound g.start) `andThen` \(ins, starts) =>
@@ -99,7 +99,7 @@ mutual
         Missing => Done []
         Found ti => gatherAll (\fd => case bound fd.name of
             Found x => Done (col fd.name x)
-            Missing => Internal (MkIce ("den kind " ++ k.text ++ "'s input field " ++ fd.name.text ++ " is bound by no spawn")))
+            Missing => Internal (MkIce InDenLower (Missed (LookupMember MBinding (SubjectNode at)))))
           ti.fields `andThen` \cols => Done [(ti.relation, row (col keyAttr id :: cols))]
 
   ||| The rows of a group's start, each child named by the group, its kind and its position, in that group, its binds

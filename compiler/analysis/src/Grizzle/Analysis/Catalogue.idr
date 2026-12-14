@@ -1305,7 +1305,7 @@ writeFacts s rels checks w =
      in andThen (readBackStatement) (\rb =>
         case changeStmts ++ rb ++ probes of
           (st :: sts) => Done (MkProgramFacts w.path (WriteBody (map snd splits) (MkNonEmpty st sts)))
-          [] => Internal (MkIce ("a write of no statement: " ++ w.path.declName.name))))
+          [] => Internal (MkIce InAnalysisCatalogue (WasEmpty (EmptyOf MStatement) (SubjectDecl w.path)))))
   where
     changeReads : Write.Change -> Outcome (List ReadAccess)
     changeReads c = readAccesses w.at (termsReads (MkSomeRel [] [] c.inputHeading c.input

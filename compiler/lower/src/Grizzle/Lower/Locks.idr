@@ -86,14 +86,11 @@ be32 x = bytesFromList
 framedBytes : Bytes -> Bytes
 framedBytes b = concatBytes (be32 (cast (byteLen b))) b
 
--- What a lock group is called in messages, and the frame its tag hashes: its kind, then its name's parts.
+-- The frame a lock group's tag hashes: its kind, then its name's parts.
 groupFrame : LockGroupRef -> (String, List String)
 groupFrame (KeyedGroup (Declared (MkQualName (MkSchemaName s) n))) = ("group", [s, n])
 groupFrame (KeyedGroup (ConstraintKey c)) = ("constraint", [constraintId c])
 groupFrame (WholeRelation (MkRelRef (MkQualName (MkSchemaName s) n))) = ("relation", [s, n])
-
-groupLabel : LockGroupRef -> String
-groupLabel ref = let (kind, parts) = groupFrame ref in kind ++ " " ++ concat (intersperse "." parts)
 
 ||| The 32-byte tag of a lock group: SHA-256 of a domain-separated frame of what it locks (a declared lock group's
 ||| qualified name, a constraint's key by the constraint's id, or a whole relation's name), the kind framed first, so
@@ -114,8 +111,13 @@ firstInt8 d =
 
 -- Each failure here is the pipeline's defect (Robust named an input, field or claim the signature does not hold, a
 -- key mixed two relation inputs, or a key term's type has no binary key form): an ICE naming the lock group.
-lockIce : LockGroupRef -> String -> Ice
-lockIce ref why = MkIce ("Lower.Locks: lock " ++ groupLabel ref ++ ": " ++ why)
+lockIce : LockGroupRef -> (Subject -> Fault) -> Ice
+lockIce ref fault = MkIce InLowerLocks (fault (groupSubject ref))
+  where
+    groupSubject : LockGroupRef -> Subject
+    groupSubject (KeyedGroup (Declared q)) = SubjectDecl (MkDeclPath DeclLockGroup q)
+    groupSubject (KeyedGroup (ConstraintKey _)) = WholeInstallation
+    groupSubject (WholeRelation (MkRelRef q)) = SubjectRelation q
 
 -- A key term's binary form: variable-width (text, numeric, bytes: length-framed at run time) or fixed-width (its
 -- type's send form has one length for every value, so it needs no length frame: the group's key arity and types are
@@ -197,49 +199,49 @@ joinFrom : LockGroupRef -> KeyFrom -> KeyFrom -> Either Ice KeyFrom
 joinFrom _ NoRows k = Right k
 joinFrom _ k NoRows = Right k
 joinFrom ref (RowsOf a) (RowsOf b) =
-  if a == b then Right (RowsOf a) else Left (lockIce ref ("one key reads two relation inputs, " ++ a ++ " and " ++ b))
+  if a == b then Right (RowsOf a) else Left (lockIce ref (Rejected KeyFromMixedSources))
 joinFrom ref (ReadOf a) (ReadOf b) =
   if a == b then Right (ReadOf a)
-  else Left (lockIce ref ("one key reads two statements' rows, " ++ show a ++ " and " ++ show b))
-joinFrom ref _ _ = Left (lockIce ref "one key reads both a relation input and a statement's rows")
+  else Left (lockIce ref (Rejected KeyFromMixedSources))
+joinFrom ref _ _ = Left (lockIce ref (Rejected KeyFromMixedSources))
 
 colIdent : LockGroupRef -> String -> Either Ice SqlIdent
 colIdent ref c = case userName c of
   IsUserName u => Right (spell (UserColumn u))
-  NotUserName why _ => Left (lockIce ref ("column " ++ c ++ ": " ++ why))
+  NotUserName why _ => Left (lockIce ref (Unadmitted . AdmittedName))
 
 -- A term's framed binary value.
 termExpr : LockGroupRef -> Signature -> KeyTerm -> Either Ice (SqlExpr NotNull)
 termExpr ref sig term = case term of
   KeyConst ty text => case typedLit (sig.sqlType ty) text of
     IsTextLit lit => send ty (ELit lit) ("constant " ++ text)
-    TextHasNul => Left (lockIce ref "a key constant holds NUL")
+    TextHasNul => Left (lockIce ref (Unadmitted . AdmittedNul))
   KeyParam name => case lookupAssoc name sig.inputs of
     Found (ScalarParam p ty) => send ty (EVar p) name
-    Found _ => Left (lockIce ref ("input " ++ name ++ " is not a scalar"))
-    Missing => Left (lockIce ref ("no input " ++ name))
+    Found _ => Left (lockIce ref (Missed . LookupMember MParameter))
+    Missing => Left (lockIce ref (Missed . LookupMember MParameter))
   KeyClaim name => case lookupAssoc name sig.claims of
     Found (accessor, ty) => send ty (EFnCall (Installed accessor) []) ("claim " ++ name)
-    Missing => Left (lockIce ref ("no claim " ++ name))
+    Missing => Left (lockIce ref (Missed . LookupMember MBinding))
   KeyFromRead n col => case lookupAssoc n sig.reads of
     Found (_, fs) => fieldTerm ("statement " ++ show n) fs col
-    Missing => Left (lockIce ref ("no read statement " ++ show n ++ " before the lock point"))
+    Missing => Left (lockIce ref (Missed . LookupMember MRead))
   KeyBatchField input field => case lookupAssoc input sig.inputs of
     Found (RowsArrays fs) => fieldTerm input (map fst (forget fs)) field
     Found (StagingTableRows _ fs) => fieldTerm input fs field
-    Found (ScalarParam _ _) => Left (lockIce ref ("input " ++ input ++ " is not a relation"))
-    Missing => Left (lockIce ref ("no input " ++ input))
+    Found (ScalarParam _ _) => Left (lockIce ref (Missed . LookupMember MParameter))
+    Missing => Left (lockIce ref (Missed . LookupMember MParameter))
   where
     send : ScalarTy -> SqlExpr NotNull -> String -> Either Ice (SqlExpr NotNull)
     send ty e what = case sendBytes sig.refinedBase ty e of
       Found b => Right (framedExpr b)
-      Missing => Left (lockIce ref (what ++ " has a type with no binary key form"))
+      Missing => Left (lockIce ref (\_ => Mistyping (NoBinaryForm ty)))
     fieldTerm : String -> List FieldSpec -> String -> Either Ice (SqlExpr NotNull)
     fieldTerm input fs field = case lookupAttribute field fs of
       Found spec => do
         c <- colIdent ref spec.fieldName
         send spec.fieldTy (ECol rowsAlias c) (input ++ "." ++ field)
-      Missing => Left (lockIce ref ("input " ++ input ++ " has no field " ++ field))
+      Missing => Left (lockIce ref (Missed . LookupMember MField))
 
 -- `unnest(p__1, …) AS g__0(f1, …)`, a relation input's arrays unnested together, or the staging table's rows of this
 -- transaction.
@@ -253,10 +255,10 @@ keyFromItems ref sig (RowsOf input) = case lookupAssoc input sig.inputs of
     Right ( [FromTable t rowsAlias]
           , WhereExpr (EBinOp OpEq (ECol rowsAlias (spell (Fixed XactColumn)))
                                    (EFnCall (Catalog FnPgCurrentXactId) [])) )
-  _ => Left (lockIce ref ("no relation input " ++ input))
+  _ => Left (lockIce ref (Missed . LookupMember MParameter))
 keyFromItems ref sig (ReadOf n) = case lookupAssoc n sig.reads of
   Found (var, _) => Right ([FromFn False SrfUnnest [EVar var] rowsAlias (FnCols [])], NoWhere)
-  Missing => Left (lockIce ref ("no read statement " ++ show n ++ " before the lock point"))
+  Missing => Left (lockIce ref (Missed . LookupMember MRead))
 
 -- One binding: `SELECT <id> [FROM <rows>]`.
 bindingCore : LockGroupRef -> Digest -> Signature -> NonEmpty KeyTerm -> Either Ice SelectCore
@@ -277,7 +279,7 @@ selectOf body = MkSelectStmt [] body [] NoLimit NoOffset
 ||| unresolved (Robust's `orderLocks` turns it into `LockUnresolved`, an ICE here).
 takeSql : Signature -> LockTake -> TakeSql
 takeSql sig take = case go take.target of
-    Left (MkIce why) => TakeUnresolved why
+    Left (MkIce _ fault) => TakeUnresolved fault
     Right sel => TakeSelect sel
   where
     go : TakeTarget -> Either Ice SelectStmt
@@ -290,7 +292,7 @@ takeSql sig take = case go take.target of
       let ref = KeyedGroup g
       let arity = neLength bindings.neHead
       if all (\b => neLength b == arity) (neToList bindings) then Right () else
-        Left (lockIce ref "key bindings of different arities")
+        Left (lockIce ref (LengthsDiffer PairArguments))
       c <- bindingCore ref (groupTag ref) sig bindings.neHead
       cs <- traverse (bindingCore ref (groupTag ref) sig) bindings.neTail
       Right (selectOf (case cs of
@@ -313,5 +315,5 @@ lockStatement rp ix sig =
   if all (\r => fst r < lockPointOf rp ix) sig.reads
     then case orderLocks rp ix (takeSql sig) of
       LocksOrdered keys ordered => Right (MkLockStatement keys ordered noAdvice)
-      LockUnresolved at why => Left (MkIce ("Lower.Locks: lock take " ++ show at ++ ": " ++ why))
-    else Left (MkIce "Lower.Locks: a key read is not before the lock point")
+      LockUnresolved at fault => Left (MkIce InLowerLocks fault)
+    else Left (MkIce InLowerLocks (Rejected KeyReadAfterLock (SubjectDecl dp)))

@@ -12,6 +12,7 @@ module Grizzle.Refusal
 
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import public Grizzle.Ice
 
 %default total
 
@@ -435,13 +436,6 @@ record Refusal where
   constructor MkRefusal
   at : RefusalAt
   kind : RefusalKind
-
-||| An internal compiler error: the engine's own bug (an unproved obligation the checker should have refused, a missed
-||| index), never the author's.
-public export
-record Ice where
-  constructor MkIce
-  iceMessage : String
 
 ||| A refusal code's number: four decimal digits.
 public export

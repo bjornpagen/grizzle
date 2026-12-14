@@ -969,20 +969,20 @@ closureOf : RegionFacts -> Outcome (Facts q at)
 closureOf f =
   andThen (gatherAll headTerm f.region.mentioned) (\hs =>
     if length f.region.atoms /= length f.atomInfos
-      then Internal (MkIce "Analysis.Closure: a closed region has a different number of atoms and column offsets")
+      then Internal (MkIce InAnalysisClosure (LengthsDiffer PairAtomsOffsets WholeInstallation))
       else Done (MkFacts f hs (zipWith (\info, atom => MkAtomAt info.atomPos atom info.offset info.infoArity)
                                        f.atomInfos f.region.atoms)))
   where
     headTerm : Term -> Outcome (RegionTerm q at)
     headTerm t = case nodeOfTerm f.nodeIndex t of
       Found n => Done (MkRegionTerm t n)
-      Missing => Internal (MkIce "Analysis.Closure: a closed region did not intern a term its head states")
+      Missing => Internal (MkIce InAnalysisClosure (Missed (LookupMember MTerm WholeInstallation)))
 
 closedOf : List RegionAtom -> Closed -> Outcome (Closure q at)
 closedOf _ (ClosedFacts f) = mapOutcome Consistent (closureOf f)
 closedOf atoms (ClosedEmpty l r) = Done (EmptyRegion (MkEmptyFacts atoms (MkContradiction l r)))
 closedOf _ (ClosedBad sl) =
-  Internal (MkIce ("Analysis.Closure: a region names slot " ++ show sl.slotAtom ++ "." ++ show sl.slotCol ++ ", past its atoms"))
+  Internal (MkIce InAnalysisClosure (PastItsEnd MSlot WholeInstallation))
 
 closeJoinView : RegionView -> Outcome (Closure q at)
 closeJoinView v = closedOf (map atomOfView v.viewAtoms) (closeView v)

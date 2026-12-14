@@ -31,7 +31,7 @@ import Data.Vect
 refinementAlias : (DomainRef, Wire) -> Outcome TsDecl
 refinementAlias (d, base) = case (pattern d, textBase base) of
   (Pattern src, True)  => Done (DTypeAlias (tsIdent (name d)) (TRun TyPattern [TLitString src]))
-  (Pattern _,   False) => Internal (MkIce ("Emit.Dts: refinement type " ++ name d ++ " has a pattern over a base that is no text"))
+  (Pattern _,   False) => Internal (MkIce InEmitDts (Mistyping (PatternNotText WholeInstallation)))
   (NoPattern,   _)     => Done (DTypeAlias (tsIdent (name d)) (wireType base))
   where
     textBase : Wire -> Bool
@@ -70,12 +70,12 @@ export
 moduleTypes : List ProgramSpec -> List LoginSpec -> Outcome (List TsDecl)
 moduleTypes ps ls =
   if any (\p => fieldsShadowTag (inputFields (input p)) || fieldsShadowTag (output p)) ps
-    then Internal (MkIce "Emit.Dts: a sum arm has a field named tag, which would overwrite its discriminant")
+    then Internal (MkIce InEmitDts (TwoWhereOne TwiceTagField WholeInstallation))
     else declared
   where
     declared : Outcome (List TsDecl)
     declared = case moduleRefinements ps ls of
-      NameShared n => Internal (MkIce ("Emit.Dts: two refinement types named " ++ n ++ " in one generated module"))
+      NameShared n => Internal (MkIce InEmitDts (TwoWhereOne TwiceRefinementName WholeInstallation))
       Distinct m =>
         mapOutcome
           (\aliases => DImport Runtime :: aliases

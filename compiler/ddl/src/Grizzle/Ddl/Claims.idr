@@ -25,8 +25,8 @@ import Grizzle.Check.Claims
 
 %default total
 
-ice : String -> Outcome a
-ice m = Internal (MkIce ("Ddl.Claims: " ++ m))
+ice : Fault -> Outcome a
+ice f = Internal (MkIce InDdlClaims f)
 
 ||| A claim's accessor on one side, in the installation's internals schema.
 export
@@ -62,7 +62,7 @@ accessorSpec names side c = case textLit (claimMember c) of
         body = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (singleton (SelectExpr value DerivedLabel)) [] NoWhere [] NoHaving))
                  [] NoLimit NoOffset in
     Done (MkAccessorSpec (accessorName names.root side c) domain body)
-  TextHasNul => ice "a claim member holding U+0000"
+  TextHasNul => ice (Unadmitted (AdmittedNul WholeInstallation))
 
 -- Every claim a principal holds, with the principal.
 heldBy : (s : CheckedSchema) -> List (ClaimSpec, DeclPath)
@@ -98,7 +98,7 @@ claimAccessors s names roles =
     holderRoles : List DeclPath -> Outcome (List (RoleRef ReadRole, RoleRef WriterRole))
     holderRoles = gatherAll (\p => case rolesOf roles p of
       Found rs => Done rs
-      Missing => ice ("principal " ++ p.declName.name ++ " holds a claim and has no grizzle role"))
+      Missing => ice (Missed (LookupMember MPrincipal (SubjectDecl p))))
     nubPaths : List DeclPath -> List DeclPath -> List DeclPath
     nubPaths _ [] = []
     nubPaths seen (p :: ps) = if elem p seen then nubPaths seen ps else p :: nubPaths (p :: seen) ps

@@ -42,7 +42,7 @@ each f (x :: xs) = andThen (f x) (\y => mapOutcome (y ::) (each f xs))
 admitted : String -> Outcome UserName
 admitted t = case userName t of
   IsUserName u => Done u
-  NotUserName _ _ => Internal (MkIce ("a name the catalogue admitted is no author's name: " ++ t))
+  NotUserName _ _ => Internal (MkIce InWatchTables (Unadmitted (AdmittedName WholeInstallation)))
 
 ||| The change table of a relation that carries one, in installation `root`'s internals schema.
 export

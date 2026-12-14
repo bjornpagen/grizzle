@@ -25,6 +25,7 @@ module Grizzle.Opt.Rewrite
 import Grizzle.Base.Prelude
 import Grizzle.PgAxiom
 import Grizzle.Types
+import Grizzle.Ice
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 
@@ -181,7 +182,7 @@ public export
 data Contract : List Heading -> List Heading -> Heading -> Type where
   NoRedex      : Contract renv cenv h
   Contractum   : (q' : Rel renv cenv h) -> Contract renv cenv h
-  Inconsistent : (why : String) -> Contract renv cenv h
+  Inconsistent : (why : Ice) -> Contract renv cenv h
 
 ||| `Contractum` is injective: one body's answer names one result.
 export

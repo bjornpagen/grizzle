@@ -83,7 +83,7 @@ schemaOf i =
       andThen (entailConstraints cs ls) (\plans =>
       andThen (decideStorage cs plans ls) (\sp =>
       mapOutcome (\os => (r, os)) (schemaObjects cs book render tc (MkIndexPlan []) sp))))))
-    HoldsSums => Internal (MkIce "this driver's inputs declare no sum type"))))))
+    HoldsSums => Internal (MkIce InTestDriver (Unproduced ShapeSumOutsideCatalogue WholeInstallation)))))))
 
 -- The draft's target: the schema's objects, no program (an empty catalogue, its coarse lock plan), no contract.
 targetOf : CompileInput -> Outcome (Target NoLocks)
@@ -197,7 +197,7 @@ mutual
 decodeJson : Json -> Outcome CompileInput
 decodeJson j = case decodeInputBytes (bytesFromUtf8 (printJson j)) of
   Decoded i => Done i
-  NotDecoded u => Internal (MkIce ("not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message))
+  NotDecoded u => Internal (MkIce InTestDriver (Unproduced ShapePassOrder (SubjectNode u.path)))
 
 -- Drafting ------------------------------------------------------------------------------------------------------------
 
@@ -282,10 +282,10 @@ checksOf pg raw = case (decodeJson (standIn (without accepted raw)), decodeJson 
         lose = draftOf pg (after fresh) noMedia noAuthorization
         lost = case authOf ["TimebackStored.MediaFile"] of
                  Found a => draftOf pg (after fresh) noMedia a
-                 Missing => Internal (MkIce "the drop is no relation name")
+                 Missing => Internal (MkIce InTestDriver (Missed (LookupKind DeclRelation)))
         unused = case authOf ["TimebackStored.Nowhere"] of
                    Found a => draftOf pg (after fresh) full a
-                   Missing => Internal (MkIce "the drop is no relation name") in
+                   Missing => Internal (MkIce InTestDriver (Missed (LookupKind DeclRelation))) in
     [ ("the modulePathsOf slice drafts a fresh installation's folder", isDrafted fresh)
     , ("its files are its changes in order, one transaction: the schema, domains and tables, then the foreign key, added valid",
         fileNames fresh == ["001.sql", "002.sql", "003.sql", "004.sql", "005.sql", "006.sql", "007.sql"]
@@ -323,7 +323,7 @@ checksOf pg raw = case (decodeJson (standIn (without accepted raw)), decodeJson 
   (a, b, c) => [("the fixture and its slices decode: " ++ why a ++ why b ++ why c, False)]
   where
     why : Outcome CompileInput -> String
-    why (Internal (MkIce m)) = m ++ "; "
+    why (Internal m) = (formatIce m) ++ "; "
     why _ = ""
 
 covering
@@ -361,7 +361,7 @@ emit out (Done (WritesFolder fs s)) = do
   traverse_ (\f => do writeOut out (folderFileName f) (folderFileText f); putStrLn (folderFileName f)) fs
   writeOut out "snapshot.json" (printJson (snapshotJson s) ++ "\n")
 emit _ (Refused rs) = do traverse_ (putStrLn . refusalLine) (neToList rs); exitWith (ExitFailure 2)
-emit _ (Internal (MkIce m)) = do putStrLn ("ICE " ++ m); exitFailure
+emit _ (Internal m) = do putStrLn ("ICE " ++ (formatIce m)); exitFailure
 
 covering
 previousOf : List String -> IO (Previous, List String)
@@ -385,7 +385,7 @@ inputOf path = do
   j <- readJson path
   case decodeJson j of
     Done i => pure i
-    Internal (MkIce m) => do putStrLn ("not a compile input: " ++ path ++ ": " ++ m); exitFailure
+    Internal m => do putStrLn ("not a compile input: " ++ path ++ ": " ++ (formatIce m)); exitFailure
     _ => do putStrLn ("not a compile input: " ++ path); exitFailure
 
 -- Every object's statements in install order, an index built plainly (the reference install).
@@ -397,7 +397,7 @@ installText t =
     Ordered ks => Done (concatMap (\k => case lookupMap k byKey of
                                            Found o => map (++ ";") (neToList (printDdl o))
                                            Missing => []) ks)
-    Cyclic _ => Internal (MkIce "a dependency cycle")
+    Cyclic _ => Internal (MkIce InTestDriver (FuelRanOut (FuelCycle (MkNonEmpty WholeInstallation []))))
 
 covering
 main : IO ()
@@ -420,5 +420,5 @@ main = do
       case andThen (targetOf i) installText of
         Done ss => traverse_ putStrLn ss
         Refused rs => do traverse_ (putStrLn . refusalLine) (neToList rs); exitWith (ExitFailure 2)
-        Internal (MkIce m) => do putStrLn ("ICE " ++ m); exitFailure
+        Internal m => do putStrLn ("ICE " ++ (formatIce m)); exitFailure
     _ => do putStrLn "usage: grizzle-ddl-migrate [draft <file.desc> <out> [<snapshot.json>] [--drop <r>]... | install <file.desc>]"; exitFailure

@@ -183,7 +183,7 @@ resolve derived done shape = resolveLeaves (tableLeaves shape) shape
         if other == l.rel then resolveLeaves ls s else resolveLeaves ls (retarget l.nid (Table other keys) s)
       Missing =>
         if elem l.rel derived
-          then Left (MkIce ("derived relation " ++ l.rel.name ++ " read before its storage was decided"))
+          then Left (MkIce InAnalysisStorage (Disagreed StorageUndecided (SubjectRelation l.rel)))
           else resolveLeaves ls s
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -231,7 +231,7 @@ readAsOf _ _ _ (Elided (EqualsRelation (EqualsBase rel keys))) = Right (AsTable 
 readAsOf done d _ (Elided (EqualsRelation (EqualsDerived rel))) = case lookupMap rel done of
   Found readAs => Right readAs
   -- The relation it equals is decided first (`readsDerived` orders it before): absent is the engine's bug.
-  Missing => Left (MkIce (d.name.name ++ " equals " ++ rel.name ++ ", read before its storage was decided"))
+  Missing => Left (MkIce InAnalysisStorage (Disagreed StorageUndecided (SubjectRelation rel)))
 readAsOf _ d shape (Elided _) = Right (AsDefinition d.outputs shape)
 
 ||| A program's effects after a stored relation's maintenance: the relations reading it see its delta's polarity.
@@ -270,9 +270,9 @@ ordered ds = rounds (length ds) [] ds
     ready taken d = all (\n => elem n taken) (filter (\n => not (n == d.name)) (readsDerived names d))
 
     cycle : List DerivedInput -> Ice
-    cycle stuck =
-      MkIce ("derived relations in a cycle the checker admitted: "
-             ++ fastConcat (intersperse ", " (map (\d => d.name.name) stuck)))
+    cycle [] = MkIce InAnalysisStorage (FuelRanOut FuelDerivedDepth)
+    cycle (s :: ss) =
+      MkIce InAnalysisStorage (FuelRanOut (FuelCycle (MkNonEmpty (SubjectRelation s.name) (map (\d => SubjectRelation d.name) ss))))
 
     rounds : Nat -> List QualName -> List DerivedInput -> Either Ice (List DerivedInput)
     rounds _ _ [] = Right []
@@ -322,7 +322,7 @@ maintenanceIn derived input done p = do
     effects : Either Ice Effects
     effects = case findFirst (\q => q.path == p.path) done.programs of
       Found q => Right q.effects
-      Missing => Left (MkIce ("write " ++ p.path.declName.name ++ " was not carried through the decisions"))
+      Missing => Left (MkIce InAnalysisStorage (Missed (LookupDecl p.path)))
 
     refuse : ConstraintInput -> CheckFault -> Either Ice (MaintenancePlan, List CheckRefusal)
     refuse c fault = Right ([], [MkCheckRefusal c.path c.at p.path fault])

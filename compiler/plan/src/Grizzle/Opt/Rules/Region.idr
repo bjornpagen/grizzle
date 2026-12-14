@@ -105,7 +105,7 @@ regionFusion (Let (Join l batoms bsel bhead bsb _) (Join hd ratoms rsel rhead rs
     Once => case keepsOf rsb bsb of
       WouldRepeat => NoRedex
       _           => case fuseAtoms batoms bhead ratoms of
-        Missing => Inconsistent "a let read once whose read is not one atom of the reading region"
+        Missing => Inconsistent (MkIce InOptRegion (Rejected LetNotOneAtom WholeInstallation))
         Found (MkFused _ atoms s tb) =>
           Contractum (mkJoin hd atoms (thinList tb bsel ++ substList s rsel) (substProj s rhead) rsb)
     _ => NoRedex
@@ -201,10 +201,10 @@ selfJoinCollapse (Join hd atoms sel p sb m) =
         Pair a b ordered same => case mergeAtoms atoms (atomsCount atoms) (cast (atomPosition a)) (cast (atomPosition b)) of
           Found (MkMerged _ atoms' s) =>
             Contractum (mkJoin hd atoms' (substList s sel) (substProj s p) sb)
-          Missing => Inconsistent "two atoms the closure proves one row with no common heading"
+          Missing => Inconsistent (MkIce InOptRegion (Rejected OneRowNoCommonHeading WholeInstallation))
     Done (EmptyRegion _) => NoRedex
-    Refused _ => Inconsistent "the closure refused a region Logical.Rel built"
-    Internal (MkIce why) => Inconsistent why
+    Refused _ => Inconsistent (MkIce InOptRegion (Rejected RegionRefused WholeInstallation))
+    Internal i => Inconsistent i
 selfJoinCollapse _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
@@ -268,8 +268,8 @@ keyedAggregation (GroupBy hd (Join l atoms sel p sb m) g _) =
           NotUnique _ => NoRedex
         Missing => NoRedex
       Done (EmptyRegion _) => NoRedex
-      Refused _ => Inconsistent "the closure refused a region Logical.Rel built"
-      Internal (MkIce why) => Inconsistent why
+      Refused _ => Inconsistent (MkIce InOptRegion (Rejected RegionRefused WholeInstallation))
+      Internal i => Inconsistent i
   where
     -- every grouping term as the region holds it; one it does not (a term composed over the region's) fixes nothing
     regionTerms : Facts q' at -> List ViewTerm -> Lookup (List (RegionTerm q' at))

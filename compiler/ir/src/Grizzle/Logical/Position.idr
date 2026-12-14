@@ -71,7 +71,7 @@ orderOf = (.columnOrder)
 colNamed : (h : Heading) -> String -> Outcome (HeadingCol h)
 colNamed h n = case lookupColNamed h n of
   ColFound tp c => Done (MkHeadingCol n tp c)
-  ColMissing => Internal (MkIce ("position: " ++ h.relation.name ++ " has no attribute " ++ n))
+  ColMissing => Internal (MkIce InLogicalPosition (Missed (LookupMember MAttribute (SubjectRelation h.relation))))
 
 ||| A position attribute the checker admitted, its columns found in the relation's heading: the position at natural,
 ||| its group and its order. A name the heading lacks, or a position of another type, is the checker's own bug.
@@ -83,7 +83,7 @@ positionColumn h attribute (MkNonEmpty g gs) orderedBy at =
     Yes Refl =>
       andThen (both (colNamed h g) (gatherAll (colNamed h) gs)) (\(g', gs') =>
         mapOutcome (\o => MkPositionColumn attribute c (MkNonEmpty g' gs') o at) (order orderedBy))
-    No _ => Internal (MkIce ("position " ++ attribute ++ " of " ++ h.relation.name ++ " is not a natural")))
+    No _ => Internal (MkIce InLogicalPosition (Unadmitted (AdmittedRole MColumn (SubjectRelation h.relation)))))
   where
     order : List String -> Outcome (ColumnOrder h)
     order [] = Done Unordered

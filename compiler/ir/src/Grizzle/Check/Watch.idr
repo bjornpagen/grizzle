@@ -223,7 +223,7 @@ data Under : CheckedSchema -> Type where
   MkUnder : List (Decl s DeclRelation) -> List Foreign -> Under s
 
 basesOf : (s : CheckedSchema) -> (fuel : Nat) -> Decl s DeclRelation -> Outcome (Under s)
-basesOf s Z r = Internal (MkIce ("Check.Watch: the derived relations under " ++ qualText (declName r) ++ " do not end"))
+basesOf s Z r = Internal (MkIce InCheckWatch (FuelRanOut FuelDerivedDepth))
 basesOf s (S fuel) r = case definition r of
   BaseInsertOnly _ => Done (MkUnder [r] [])
   BaseMutable _ _ => Done (MkUnder [r] [])
@@ -248,7 +248,7 @@ basesOf s (S fuel) r = case definition r of
     named [] = Done []
     named (n :: ns) = case lookupDecl s DeclRelation n of
       Found d => mapOutcome (d ::) (named ns)
-      Missing => Internal (MkIce ("Check.Watch: a derived relation reads " ++ n ++ ", no relation of the catalogue"))
+      Missing => Internal (MkIce InCheckWatch (Missed (LookupKind DeclRelation)))
 
     traverseOutcome : (a -> Outcome b) -> List a -> Outcome (List b)
     traverseOutcome _ [] = Done []
@@ -269,8 +269,7 @@ routeOf r bs = mapOutcome route (resolve (firsts [] bs))
     resolve [] = Done []
     resolve ((c, b) :: rest) = case columnAt r c of
       Found col => mapOutcome ((col, b) ::) (resolve rest)
-      Missing => Internal (MkIce ("Check.Watch: a scan of " ++ qualText (declName r)
-                                  ++ " binds no column at " ++ show c))
+      Missing => Internal (MkIce InCheckWatch (PastItsEnd MColumn (SubjectRelation (declName r))))
     route : List (Column s r, Binding) -> ScanRoute s r
     route [] = Whole
     route (x :: xs) = Bound (MkNonEmpty x xs)
@@ -339,7 +338,7 @@ refusalsOf vol w (Calls f) = case vol f of
   Found VolatilityImmutable => Done []
   Found VolatilityStable => Done [MkRefusal (InDescription (declAt w)) (WatchCallsFunction (declName w) f)]
   Found VolatilityVolatile => Done [MkRefusal (InDescription (declAt w)) (WatchCallsFunction (declName w) f)]
-  Missing => Internal (MkIce ("Check.Watch: the read calls " ++ f ++ ", no declared function"))
+  Missing => Internal (MkIce InCheckWatch (Missed (LookupKind DeclFunction)))
 
 ||| A watch of `read` (the checked read its declaration names), decided: its footprint, or refused at the watch.
 export
@@ -360,8 +359,7 @@ checkWatch s vol w read = andThen (planReads read) (\nodes =>
     -- what its body reads that no write changes.
     scansOf : Nat -> (QualName, List (Nat, Binding)) -> Outcome (List (Scan s), List Foreign)
     scansOf fuel (q, bs) = case relationEntry s q of
-      Missing => Internal (MkIce ("Check.Watch: a read's plan reads " ++ qualText q
-                                  ++ ", no relation of the catalogue"))
+      Missing => Internal (MkIce InCheckWatch (Missed (LookupDecl (MkDeclPath DeclRelation q))))
       Found r => case definition r of
         DerivedBody _ => mapOutcome (\(MkUnder bases fs) => (map (\b => MkScan b Whole) bases, fs)) (basesOf s fuel r)
         BaseInsertOnly _ => mapOutcome (\rt => ([MkScan r rt], [])) (routeOf r bs)

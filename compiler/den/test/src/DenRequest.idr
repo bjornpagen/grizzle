@@ -98,14 +98,14 @@ plainLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ fo
 filesOf : CompileInput -> Either String (List (String, String))
 filesOf i0 = case expandFlows i0.description of
   Refused rs => Right [("refusals.txt", unlines (map plainLine (neToList rs)))]
-  Internal (MkIce m) => Left ("ICE in den's expansion: " ++ m)
+  Internal m => Left ("ICE in den's expansion: " ++ (formatIce m))
   Done e =>
     let common = [ ("expanded.desc.json", encodeDesc e.description ++ "\n")
                  , ("origin.txt", unlines (map (\(x, y) => printJsonPath x ++ " <- " ++ printJsonPath y) (originEntries e.origin))) ] in
     case checkInstallation Fresh ({ description := e.description } i0) of
       Done _ => Right (("checked.txt", unlines (declared e.description)) :: common)
       Refused rs => Right (("refusals.txt", unlines (map (refusalLine e) (neToList rs))) :: common)
-      Internal (MkIce m) => Left ("ICE in the check: " ++ m)
+      Internal m => Left ("ICE in the check: " ++ (formatIce m))
   where
     -- Each declaration the expanded description holds, by layer, kind and name: what the check admitted.
     declared : SemanticDesc -> List String

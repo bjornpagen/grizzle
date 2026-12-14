@@ -35,14 +35,14 @@ str = EString
 strs : List String -> TsExpr
 strs ss = EArray (map EString ss)
 
-ice : String -> Outcome a
-ice msg = Internal (MkIce msg)
+ice : Fault -> Outcome a
+ice f = Internal (MkIce InEmitJs f)
 
 ||| A name the checker admitted, as a TypeScript name; one that is no identifier is an ICE (never mangled).
 exportedName : String -> Outcome TsName
 exportedName s = case tsName s of
   ValidTsName n => Done n
-  InvalidTsName _ => ice ("Emit.Js: export name " ++ s ++ " is no TypeScript identifier")
+  InvalidTsName _ => ice (Unadmitted (AdmittedTsName WholeInstallation))
 
 ||| `{ statement, encode }`: a prepared statement bound by a call (`R.Prepared<I>`), its parameters under its root by
 ||| type.
@@ -119,16 +119,16 @@ programValue p = valueOf (shape p) (roles p)
     copyFields : StagingTableCopy -> InputMember -> Outcome (String, List1 (String, ScalarWire))
     copyFields st (RowsInput n fs) =
       if map fst fs /= map (identText . fst) (forget st.columns)
-        then ice ("Emit.Js: a COPY of " ++ n ++ " names other columns than its relation input's fields")
+        then ice (LengthsDiffer PairCopyColumns WholeInstallation)
         else andThen (gatherAll scalarField fs) (\ws => case ws of
                (w :: rest) => Done (n, w ::: rest)
-               [] => ice ("Emit.Js: a COPY of " ++ n ++ " of no field"))
+               [] => ice (WasEmpty (EmptyOf MField) WholeInstallation))
       where
         scalarField : (String, Wire) -> Outcome (String, ScalarWire)
         scalarField (k, w) = case readScalar w of
           IsScalar sw => Done (k, sw)
-          NotScalar what => ice ("Emit.Js: the COPY column " ++ k ++ " of " ++ n ++ " is a " ++ what)
-    copyFields _ (FieldInput n _) = ice ("Emit.Js: a COPY streams " ++ n ++ ", which is no relation input")
+          NotScalar what => ice (Unproduced ShapeNestedRead WholeInstallation)
+    copyFields _ (FieldInput n _) = ice (Missed (LookupMember MParameter WholeInstallation))
 
     ||| A load's COPY: `{ copy, columns, encode }`, its statement and columns the staging table's (Emit.Contract).
     copyTable : CopySpec (length (input p)) -> Outcome TsExpr
@@ -199,7 +199,7 @@ loginDecl l = mapOutcome (\n => DConst n (loginType l) (frozen (loginValue l))) 
 ||| `(_t): _t is ItemId => true` in the tests' `.ts` form, declared once so no row allocates it.
 guards : List ProgramSpec -> List LoginSpec -> Outcome (List TsDecl)
 guards ps ls = case moduleRefinements ps ls of
-  NameShared n => ice ("Emit.Js: two refinement types named " ++ n ++ " in one generated module")
+  NameShared n => ice (TwoWhereOne TwiceRefinementName WholeInstallation)
   Distinct refs => Done (concatMap guardOf (map snd (mapToList refs)))
   where
     guardOf : (DomainRef, Wire) -> List TsDecl
@@ -256,14 +256,14 @@ admit (seen, kept) d =
     Found e => case (bindsOf d, bindsOf e) of
       (BindsImport _ s, BindsImport _ t) =>
         if s == t then Done (seen, kept)
-        else ice ("Emit.Js: " ++ n ++ " is imported from both " ++ s ++ " and " ++ t)
+        else ice (TwoWhereOne TwiceArtifact WholeInstallation)
       (BindsType _, BindsType _) =>
         if d == e then Done (seen, kept)
-        else ice ("Emit.Js: type " ++ n ++ " is declared twice, differently, in one generated module")
+        else ice (TwoWhereOne TwiceArtifact WholeInstallation)
       (BindsLocal _, BindsLocal _) =>
         if d == e then Done (seen, kept)
-        else ice ("Emit.Js: " ++ n ++ " is declared twice, differently, in one generated module")
-      _ => ice ("Emit.Js: " ++ n ++ " is declared twice in one generated module")
+        else ice (TwoWhereOne TwiceArtifact WholeInstallation)
+      _ => ice (TwoWhereOne TwiceArtifact WholeInstallation)
 
 isImport : TsDecl -> Bool
 isImport d = case bindsOf d of

@@ -167,7 +167,7 @@ data Settled : RuleEnv renv -> Rel renv cenv h -> Type where
 
 ||| A sweep's answer: the settled term, or the inconsistency a rule met.
 data Swept : RuleEnv renv -> Rel renv cenv h -> Type where
-  Failed : (why : String) -> Swept env q
+  Failed : (why : Ice) -> Swept env q
   Sound  : Settled env q -> Swept env q
 
 termOf : (q : Rel renv cenv h) -> Settled env q -> Rel renv cenv h
@@ -188,7 +188,7 @@ data SettledArms : RuleEnv renv -> List (Rel renv cenv h) -> Type where
   ArmsMoved : (as' : List (Rel renv cenv h)) -> (ds : Derivations env as as') -> SettledArms env as
 
 data SweptArms : RuleEnv renv -> List (Rel renv cenv h) -> Type where
-  ArmsFailed : (why : String) -> SweptArms env as
+  ArmsFailed : (why : Ice) -> SweptArms env as
   ArmsSound  : SettledArms env as -> SweptArms env as
 
 armsOf : (as : List (Rel renv cenv h)) -> SettledArms env as -> List (Rel renv cenv h)
@@ -208,14 +208,14 @@ atNode : (env : RuleEnv renv) -> PassId -> (q : Rel renv cenv h) -> Settled env 
 atNode env p q s = case firstChange env (passRules p) (termOf q s) of
   Declined       => Sound s
   Rewrote r q2 c => Sound (Moved q2 (chain (derivationOf s) (Here r c)))
-  Broke r why    => Failed ("optimizer rule " ++ ruleName r ++ " met " ++ why)
+  Broke _ why    => Failed why
 
 ||| A node rebuilt from moved children by its smart constructor: its stored mask must be the one the same constructor
 ||| gives its old children, or the node was stale, an internal inconsistency the rebuild would otherwise hide.
 rebuild : (stored, fromOld : ThinMask) -> Lazy (Swept env q) -> Swept env q
 rebuild stored fromOld result =
   if stored == fromOld then result
-  else Failed "a node whose stored mask is not its children's (a stale mask) was rebuilt"
+  else Failed (MkIce InOptPasses (Rejected StaleMask WholeInstallation))
 
 mutual
   ||| One bottom-up sweep: the children first, then the pass's first rule that changes the node.
@@ -340,15 +340,14 @@ data PassResult : RuleEnv renv -> Rel renv cenv h -> Type where
 runPass : (env : RuleEnv []) -> PassId -> (before : Nat) -> (0 _ : Accessible LT before) -> (q : Rel [] cenv h)
        -> Outcome (PassResult env q)
 runPass env p before (Access rec) q = case sweep env p q of
-  Failed why => Internal (MkIce why)
+  Failed why => Internal why
   Sound Kept => Done (MkPassResult q Same)
   Sound (Moved q' d) =>
     let after = measureOf p q' in
     case isLT after before of
       Yes lower => mapOutcome (\(MkPassResult q'' d') => MkPassResult q'' (chain d d'))
                      (runPass env p after (rec after lower) q')
-      No _ => Internal (MkIce ("optimizer pass " ++ passName p ++ " changed its term without lowering its measure ("
-                               ++ show before ++ " to " ++ show after ++ "): a rule broke its stated measure"))
+      No _ => Internal (MkIce InOptPasses (Rejected MeasureNotLowered WholeInstallation))
 
 ||| Every pass of the sequence over one relation: the result and the passes that made it.
 export
@@ -407,7 +406,7 @@ callsFor cb prog =
     resolve declared [] = Done (callBound declared)
     resolve declared (fn :: fns) = case callRowBound cb fn of
       Found n => resolve (insertMap fn n declared) fns
-      Missing => Internal (MkIce ("the optimizer met a call to " ++ fn ++ ", which declares no row bound"))
+      Missing => Internal (MkIce InOptPasses (Rejected CallWithoutRowBound WholeInstallation))
 
 ||| One relation of a program, optimized: its original term and the passes that made its result, under the
 ||| installation's call bounds and catalogue sizes, from which `replayPassed` recomputes the result and lists every instance.

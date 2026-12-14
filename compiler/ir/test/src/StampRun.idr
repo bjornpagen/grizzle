@@ -166,11 +166,11 @@ answer text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message ++ " at " ++ show (map (\x => case x of { AtKey k => k; AtIndex i => show i }) u.path)
   Decoded i => case checkSchema i of
     Refused rs => "the catalogue refused: " ++ shownRefusals rs
-    Internal (MkIce m) => "internal: " ++ m
+    Internal m => "internal: " ++ (formatIce m)
     Done (s ** _) => case checkStamps s of
       Done cs => joinBy "; " (map stampText (stampedColumns cs)) ++ " | heads: " ++ joinBy "; " (map headText (clockHeads cs))
       Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
-      Internal (MkIce m) => "internal: " ++ m
+      Internal m => "internal: " ++ (formatIce m)
 
 -- The checked installation's clock heads, or its refusals' codes.
 installed : String -> String
@@ -179,7 +179,7 @@ installed text = case decodeInputBytes (bytesFromUtf8 text) of
   Decoded i => case checkInstallation Fresh i of
     Done c => joinBy "; " (map headText (installationClockHeads c))
     Refused rs => "refused " ++ shownRefusals rs
-    Internal (MkIce m) => "internal: " ++ m
+    Internal m => "internal: " ++ (formatIce m)
 
 -- How the logical builder writes `column` of `relation`: its fill, or the refusals of the builder's relations.
 written : String -> String -> String -> String
@@ -187,12 +187,12 @@ written relation column text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
   Decoded i => case checkSchema i of
     Refused rs => "the catalogue refused: " ++ shownRefusals rs
-    Internal (MkIce m) => "internal: " ++ m
+    Internal m => "internal: " ++ (formatIce m)
     Done (s ** _) => case lookupDecl s DeclRelation relation of
       Missing => "no " ++ relation
       Found r => case columnModes r of
         Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
-        Internal (MkIce m) => "internal: " ++ m
+        Internal m => "internal: " ++ (formatIce m)
         Done modes => case lookupMap column modes of
           Found (StampedAt (MkStampFill sc key)) => "stamped at " ++ clockName sc ++ " by " ++ show (neToList key)
           Found _ => "not stamped"
@@ -210,7 +210,7 @@ stampsOf text = case decodeInputBytes (bytesFromUtf8 text) of
     Done c => joinBy "; " (map (\st => clockShown (clockNameOf (stampClock st)) ++ " by " ++ show (map columnName (neToList (stampKey st))))
                                  (installationStamps c))
     Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
-    Internal (MkIce m) => "internal: " ++ m
+    Internal m => "internal: " ++ (formatIce m)
   where
     clockShown : ClockName -> String
     clockShown (GroupClockName q) = "group " ++ q.name

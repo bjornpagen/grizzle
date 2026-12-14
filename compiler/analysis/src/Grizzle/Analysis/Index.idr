@@ -396,13 +396,13 @@ seeksFor _ [] = Done []
 seeksFor plan (d :: rest) =
   case servingIn plan.indexes (shapeOf d) of
     Found (ix ** (m, sv, k)) => mapOutcome (MkPlannedSeek ix m sv k ::) (seeksFor plan rest)
-    Missing => Internal (MkIce ("Analysis.Index.planIndexes: no planned index serves a demand of " ++ d.demandRel.name))
+    Missing => Internal (MkIce InAnalysisIndex (Disagreed IndexMissesDemand (SubjectRelation d.demandRel)))
 
 -- A column's name, for a refusal; a position past the heading is the planner's bug.
 columnName : RelDeps -> Bits32 -> Outcome String
 columnName rd c = case indexList (cast c) rd.columnNames of
   Found n => Done n
-  Missing => Internal (MkIce ("Analysis.Index: column " ++ show c ++ " is past its relation's heading"))
+  Missing => Internal (MkIce InAnalysisIndex (PastItsEnd MColumn WholeInstallation))
 
 ||| A read that binds a text of no byte bound by equality, or orders by one, and binds no key by its other equalities:
 ||| no btree entry can hold such a text (a PostgreSQL btree entry holds at most 2,704 bytes, and grizzle never hashes a
@@ -412,7 +412,7 @@ columnName rd c = case indexList (cast c) rd.columnNames of
 undigested : Dependencies -> SeekDemand -> Outcome ()
 undigested deps d =
   case lookupMap d.demandRel deps.relations of
-    Missing => Internal (MkIce ("Analysis.Index.planIndexes: a demand reads " ++ d.demandRel.name ++ ", which no dependency holds"))
+    Missing => Internal (MkIce InAnalysisIndex (Disagreed DemandUnheld (SubjectRelation d.demandRel)))
     Found rd =>
       let texts = sortedSet (filter (\c => elem c rd.noByteBound) (d.eqCols ++ d.orderCols))
           others = filter (\c => not (elem c rd.noByteBound)) d.eqCols
@@ -484,15 +484,12 @@ export
 demandsOfRegion : Dependencies -> DeclPath -> JsonPath -> (region : Nat) -> Facts q at -> Outcome (List SeekDemand)
 demandsOfRegion deps origin node region f = mapOutcome concat (gatherAll atomDemands (atomsOf f))
   where
-    ice : String -> Outcome a
-    ice what = Internal (MkIce ("Analysis.Index.demandsOf: " ++ what))
-
     atomDemands : AtomAt q at -> Outcome (List SeekDemand)
     atomDemands a =
       case (atomOf a).atomSource of
         Table rel =>
           case lookupMap rel deps.relations of
-            Missing => ice (rel.name ++ " is read but no dependency holds it")
+            Missing => Internal (MkIce InAnalysisIndex (Disagreed DemandUnheld (SubjectRelation rel)))
             Found rd =>
               let isText : Bits32 -> Bool
                   isText c = elem c rd.noByteBound

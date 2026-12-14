@@ -203,7 +203,7 @@ programs = gatherAll id [nested, itemsAt, tagItem, measure, byKind, loadItems]
 author : String -> Outcome UserName
 author n = case userName n of
   IsUserName u => Done u
-  NotUserName _ _ => Internal (MkIce ("BoundaryFixtures: " ++ n ++ " is no author's name"))
+  NotUserName _ _ => Internal (MkIce InTestDriver (Unadmitted (AdmittedName WholeInstallation)))
 
 ||| The fixtures' login: Program's mkLogin over its declaration, so every member the module prints is the contract's
 ||| (Emit.Contract.loginMembers), and two roles, each with its own claims.
@@ -220,7 +220,7 @@ web =
         (insertMap "author" (insertMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc)))
                  (singletonMap "org" (MkClaim FromToken ("org" ::: ["id"]) (TextOf (MkTextFacts 64 CheckNfc)))))
            (singletonMap "reader" (singletonMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc)))))))
-    _ => Internal (MkIce "BoundaryFixtures: the login's names"))
+    _ => Internal (MkIce InTestDriver (LengthsDiffer PairNames WholeInstallation)))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The files
@@ -274,4 +274,4 @@ main = do
   case files of
     Done fs => if drop 1 args == ["write"] then writeAll fs else checkAll 0 fs
     Refused _ => die "the emitters refused the boundary cases"
-    Internal (MkIce msg) => die ("ICE: " ++ msg)
+    Internal msg => die ("ICE: " ++ (formatIce msg))

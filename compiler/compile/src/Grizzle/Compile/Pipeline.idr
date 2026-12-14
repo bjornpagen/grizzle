@@ -126,8 +126,7 @@ modulesOf es lw =
 exportPath : CheckedInstallation -> Export -> Either Ice JsonPath
 exportPath c e = case installationDeclarationPath c e.kind e.name.text of
   Found p => Right p
-  Missing => Left (MkIce ("Compile.Pipeline: the export " ++ e.exportName.text ++ " names no " ++ declKindText e.kind
-                          ++ " " ++ e.name.text ++ " the checker declared"))
+  Missing => Left (MkIce InCompilePipeline (Missed (LookupKind e.kind)))
 
 -- A construct this engine does not compute yet, refused at one path of the description.
 notYet : JsonPath -> String -> Refusal
@@ -248,13 +247,13 @@ locate i (MkNonEmpty r rs) = do
   (ls, rest) <- many rs after
   case rest of
     [] => Right (MkNonEmpty l ls)
-    _  => Left (MkIce "Compile.Pipeline: more source nodes than refusals")
+    _  => Left (MkIce InCompilePipeline (LengthsDiffer PairSourceNodes WholeInstallation))
   where
     one : Described -> List (Lookup Nat) -> Either Ice (Located, List (Lookup Nat))
     one d (Found n :: ns) = Right (MkLocated (AtNode (installationRoot i) n) d.refusal, ns)
     one d (Missing :: _)  =
-      Left (MkIce ("Compile.Pipeline: a refusal's path names nothing of its description: " ++ printJsonPath d.path))
-    one _ []              = Left (MkIce "Compile.Pipeline: fewer source nodes than refusals")
+      Left (MkIce InCompilePipeline (Unproduced ShapeRefusalOutside (SubjectNode d.path)))
+    one _ []              = Left (MkIce InCompilePipeline (LengthsDiffer PairSourceNodes WholeInstallation))
     many : List Described -> List (Lookup Nat) -> Either Ice (List Located, List (Lookup Nat))
     many []        ns = Right ([], ns)
     many (y :: ys) ns = do
@@ -274,16 +273,16 @@ locatedIn i (MkNonEmpty r rs) = do
   (others, rest) <- many rs after
   case rest of
     [] => Right (MkNonEmpty first others)
-    _  => Left (MkIce "Compile.Pipeline: more located refusals than refusals of the description")
+    _  => Left (MkIce InCompilePipeline (LengthsDiffer PairLocatedRefusals WholeInstallation))
   where
     one : Refusal -> List Located -> Either Ice (Located, List Located)
     one x ls = case x.at of
       InDescription _ => case ls of
         (l :: more) => Right (l, more)
-        []          => Left (MkIce "Compile.Pipeline: fewer located refusals than refusals of the description")
+        []          => Left (MkIce InCompilePipeline (LengthsDiffer PairLocatedRefusals WholeInstallation))
       InSnapshot p    => Right (MkLocated (AtSnapshot (installationRoot i) p) x, ls)
       InAuthorization p => Right (MkLocated (AtAuthorization p) x, ls)
-      InDeclaration _ => Left (MkIce "Compile.Pipeline: a refusal of an Idris program's declaration in a request")
+      InDeclaration p => Left (MkIce InCompilePipeline (Unproduced ShapeDeclarationRefusal (SubjectDecl p)))
     many : List Refusal -> List Located -> Either Ice (List Located, List Located)
     many []        ls = Right ([], ls)
     many (y :: ys) ls = do
@@ -334,7 +333,7 @@ outputsOf es = foldlM add (MkOutputs emptyMap emptyMap emptyMap emptyMap) (neToL
   where
     once : Ord k => String -> TotalMap k v -> List (k, v) -> Either Ice (TotalMap k v)
     once what m kvs = foldlM (\acc, (k, v) => if memberMap k acc
-                                                 then Left (MkIce ("Compile.Pipeline: two installations emit one " ++ what))
+                                                 then Left (MkIce InCompilePipeline (TwoWhereOne TwiceArtifact WholeInstallation))
                                                  else Right (insertMap k v acc)) m kvs
     add : Outputs -> (Installation, Emitted) -> Either Ice Outputs
     add o (i, e) = do
@@ -365,9 +364,9 @@ answer pg (MigrateNew ds auth) = case decodeAuthorization auth.value of
   Internal ice => AnswerIce ice
   Refused rs   => case traverse (\x => case x.at of
                                         InAuthorization p => Right (MkLocated (AtAuthorization p) x)
-                                        _ => Left (MkIce "Compile.Pipeline: an authorization's refusal stands outside it")) (neToList rs) of
+                                        _ => Left (MkIce InCompilePipeline (Unproduced ShapeRefusalOutside WholeInstallation))) (neToList rs) of
     Left ice        => AnswerIce ice
-    Right []        => AnswerIce (MkIce "Compile.Pipeline: an authorization refused with no refusal")
+    Right []        => AnswerIce (MkIce InCompilePipeline (WasEmpty NoRefusal WholeInstallation))
     Right (l :: ls) => AnswerRefused (MkNonEmpty l ls)
   Done ma      => case decideAll (draftedOf pg ma) (neMap (.installation) ds) of
     Left ice => AnswerIce ice

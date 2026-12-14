@@ -101,15 +101,15 @@ sideReads (PickedRows _ cs) = nub (map columnPos (neToList cs))
 
 -- Reading the checker's set-wise inclusion over the slots ------------------------------------------------------
 
-ice : String -> Outcome a
-ice what = Internal (MkIce what)
+ice : Fault -> Outcome a
+ice f = Internal (MkIce InLogicalSetWise f)
 
 -- A relation's column the checker named: a name the checker resolved in the relation's heading, so a miss is an
 -- internal error.
 columnNamed : (r : Decl s DeclRelation) -> String -> Outcome (Column s r)
 columnNamed r n = case column r n of
   Found c => Done c
-  Missing => ice ("a set-wise side's attribute the catalogue's heading lacks: " ++ (declName r).name ++ "." ++ n)
+  Missing => ice (Missed (LookupMember MAttribute (SubjectRelation (declName r))))
 
 neOutcome : (a -> Outcome b) -> NonEmpty a -> Outcome (NonEmpty b)
 neOutcome f (MkNonEmpty x xs) = andThen (f x) (\y => mapOutcome (MkNonEmpty y) (gatherAll f xs))
@@ -127,7 +127,7 @@ obligationOf (ProbeBothWays _ _ lock) = ProbeBothWays lock
 fromSetWise : {s : CheckedSchema} -> (k : Decl s DeclConstraint) -> (c : Decl s DeclRelation) -> SetWiseInclusion
            -> Outcome (SetWiseCheck s)
 fromSetWise k c sw = case relationEntry s sw.parent of
-  Missing => ice ("a set-wise parent the catalogue does not hold: " ++ sw.parent.name)
+  Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation sw.parent)))
   Found p =>
     andThen (neOutcome (\(a, b) => andThen (columnNamed c a) (\ca => mapOutcome (MkColumnPair ca) (columnNamed p b)))
                        sw.columns) (\pairs =>
