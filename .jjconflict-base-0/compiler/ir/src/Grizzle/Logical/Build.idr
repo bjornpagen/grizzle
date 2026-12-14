@@ -1095,6 +1095,14 @@ orderByOf h cols = case keys cols of
       (ColFound t c, Found ks) => Found (MkOrderKey (MkAnyExpr t (ECol (MkRowIx Z Refl) c)) d :: ks)
       _ => Missing
 
+||| The order a read's result leaves the database in, as an OrderBy over its heading: its declared columns, or (ByResultKey)
+||| every attribute ascending, the canonical result order. The one source of a result's ORDER BY: RelTake reads it, and
+||| the planner orders a ByResultKey root by it.
+export
+resultOrderBy : (h : Heading) -> ResultOrder -> Outcome (OrderBy (h :: cenv))
+resultOrderBy h (ByColumns cs) = orderByOf h cs
+resultOrderBy h ByResultKey = orderByOf h (allAscending h)
+
 -- A count: an int8 literal, or an int8 parameter (the checker types a count's parameter int8).
 countOf : Env -> CountDesc -> Outcome (Expr cenv TyInt8)
 countOf _ (CountLiteral n) = Done (ELit TyInt8 (LitInteger (safeInteger n)))
@@ -1153,12 +1161,9 @@ mutual
           (orderByOf {cenv = cenv} (shHeading sh) cols)))
   buildRelExpr env renv cenv target (RelTake input count) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
-      let cols = case shOrder sh of
-                   ByColumns cs => cs
-                   ByResultKey => allAscending (shHeading sh) in
       andThen (countOf {cenv = cenv} env count) (\n =>
         mapOutcome (\o => { shRel := mkOrderLimit ExactOrder (shRel sh) o (LimitTo n) } sh)
-          (orderByOf {cenv = cenv} (shHeading sh) cols)))
+          (resultOrderBy {cenv = cenv} (shHeading sh) (shOrder sh))))
   buildRelExpr env renv cenv target (RelNearest input by count) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
       andThen (orderCols (shHeading sh) [MkOrdering by Ascending]) (\cols =>
