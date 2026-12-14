@@ -6,8 +6,10 @@
  *
  *     export default { modules: ["src/qti.schema.ts"], planAdvice: "off", installer: "bootstrapSuperuser" } satisfies g.Config
  *
- * - `modules`: the schema modules, each a `*.schema.ts` path inside the configuration's directory, at least one, each
- *   once. `grizzle generate` runs them, and only them.
+ * - `modules`: the schema modules, at least one, each once: a `*.schema.ts` path inside the configuration's directory,
+ *   or a scoped package specifier (`@metis/standards/level`) resolved from the configuration's directory through the
+ *   package's `exports`, as Node resolves an import, to a `*.schema.ts` file. `grizzle generate` runs them, and only
+ *   them, and a schema module imports another schema module only where the import resolves to one of them (GZ0010).
  * - `planAdvice`: the plan-advice switch, `"off"` or `"on"`: whether the server's pg_plan_advice holds every generated
  *   statement's plan. Stated, never defaulted.
  * - `installer`: who installs the databases, `"bootstrapSuperuser"` (a local or self-hosted PostgreSQL 19) or
@@ -79,6 +81,24 @@ export const isModulePath = (path: string): boolean => {
 	)
 }
 
+/**
+ * A scoped package specifier naming a module of a workspace package: `@scope/name` and at least one subpath segment,
+ * every segment a name. Only scoped specifiers are admitted, so no entry reads both as a path and as a package.
+ */
+export const isPackageModule = (entry: string): boolean => {
+	const segments = Str.split("/")(entry)
+	return (
+		Str.startsWith("@")(entry) &&
+		segments.length >= 3 &&
+		!Str.includes("\\")(entry) &&
+		Arr.every(segments, (s) => s !== "" && s !== "." && s !== ".." && s !== "@")
+	)
+}
+
+/** A configured module: a schema module's path inside the project root, or a workspace package's module. */
+export const isModuleEntry = (entry: string): boolean =>
+	isModulePath(entry) || isPackageModule(entry)
+
 type ModulesRead =
 	| { readonly kind: "read"; readonly modules: Config["modules"] }
 	| { readonly kind: "refused"; readonly fault: ConfigFault }
@@ -94,9 +114,9 @@ const readModules = (v: unknown): ModulesRead => {
 	}
 	const seen = new Set<string>()
 	for (const m of v) {
-		if (!Predicate.isString(m) || !isModulePath(m)) {
+		if (!Predicate.isString(m) || !isModuleEntry(m)) {
 			return malformedModules(
-				"each module is a *.schema.ts path inside the configuration's directory, outside migrations/, node_modules/ and hidden directories"
+				"each module is a *.schema.ts path inside the configuration's directory, outside migrations/, node_modules/ and hidden directories, or a scoped package specifier (@scope/name/subpath)"
 			)
 		}
 		if (seen.has(m)) {

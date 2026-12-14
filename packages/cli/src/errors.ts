@@ -238,7 +238,7 @@ export interface Diagnostic {
 }
 
 const importLine = (i: ImportRefusal): string =>
-	`${i.module} GZ0010 a schema module imports only ${Arr.join(schemaImports, ", ")} and other *.schema.ts modules inside the project, not ${jsonString(i.specifier)}`
+	`${i.module} GZ0010 a schema module imports only ${Arr.join(schemaImports, ", ")} and the schema modules the configuration lists, not ${jsonString(i.specifier)}: add the module it names to modules`
 
 const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness }): string =>
 	`${f.path} ${stalenessCodes[f.staleness].code} ${stalenessCodes[f.staleness].text}; run grizzle generate`
