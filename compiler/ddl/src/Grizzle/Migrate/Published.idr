@@ -34,7 +34,7 @@ projection (MkHeading q (a :: rest) _) =
   MkNonEmpty <$> column q a <*> traverse (column q) rest
 
 ||| The same digest in two different schemas identifies the two ends of one dependency.
-||| A changed projection, permission or provider contract cannot retarget a live view in place.
+||| A changed projection, permission or provider contract cannot retarget a live view where it stands.
 export
 data Binding : Type where
   Bound : QualIdent -> QualIdent -> RoleRef ReadRole -> NonEmpty SqlIdent -> Binding
