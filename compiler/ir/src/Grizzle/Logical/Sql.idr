@@ -215,6 +215,8 @@ mutual
   exprSql r (ESumMake t tag as) = andThen (sums r) (\sp => mapOutcome (sumMake sp t tag) (namedSql r as))
   -- A case analysis evaluates its tag once: CASE tag WHEN 'h1' THEN e1 ... ELSE en END (the arms are exhaustive, so the
   -- last is the ELSE).
+  -- The typer holds a case's arms as its sum's, each once, in the sum's order (Logical.Typing, GZ0234), so the last
+  -- arm, the CASE's ELSE, is the sum's last arm and stands for no other.
   exprSql r (ECases x a as) = andThen (both (exprSql r x) (both (armSql r a) (armsSql r as))) (\(x', v, vs) =>
     andThen (sums r) (\sp => simpleCase (sumTag sp x') v vs))
 

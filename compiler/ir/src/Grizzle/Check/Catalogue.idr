@@ -19,6 +19,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Base.Bytes
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.PgAxiom
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
@@ -1515,6 +1516,15 @@ vectorAt p d =
     else refused
 
 
+-- A described type PostgreSQL ranges natively (a refinement's base, read off its description).
+descRangeBase : TypeDesc -> RangeBaseOf
+descRangeBase (TypeScalar ScalarInt4) = IsRangeBase RangeInt4
+descRangeBase (TypeScalar ScalarInt8) = IsRangeBase RangeInt8
+descRangeBase (TypeScalar ScalarDate) = IsRangeBase RangeDate
+descRangeBase (TypeScalar ScalarTimestamp) = IsRangeBase RangeTimestamp
+descRangeBase (TypeNumeric PrecisionAny) = IsRangeBase RangeNumeric
+descRangeBase _ = NotRangeBase
+
 typeOf : TypeNames -> JsonPath -> TypeDesc -> Outcome Typed
 typeOf _ _ (TypeScalar k) = Done (plainTyped (kindTy k))
 typeOf _ _ (TypeNumeric PrecisionAny) = Done (plainTyped (TyNumeric NumericAny))
@@ -1524,8 +1534,20 @@ typeOf _ p (TypeNumeric (PrecisionFixed pr sc)) =
 typeOf _ p t@(TypeText pats _) =
   mapOutcome (\cs => let b = boundOfDesc t in MkTyped TyText b (TextFacts (MkCheckedText cs b))) (checkedPatterns p pats)
 typeOf sc p (TypeRange e) =
-  andThen (rangeOver e) (\_ => mapOutcome (\x => plainTyped (TyRange x.ty)) (typeOf sc (p ++ [AtKey "endpoint"]) e))
+  andThen (rangeOver e) (\_ => andThen (typeOf sc (p ++ [AtKey "endpoint"]) e) (\x =>
+    mapOutcome (plainTyped . TyRange) (rangeOverOf x.ty)))
   where
+    -- A range's endpoint: a type PostgreSQL ranges, or a refinement over one (its base carried); else refused at it.
+    rangeOverOf : ScalarTy -> Outcome RangeOver
+    rangeOverOf t@(TyRefinement q) = case refinementNamed q.name sc.refinements of
+      Found r => case descRangeBase r.base of
+        IsRangeBase rb => Done (OverRefined q rb)
+        NotRangeBase => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "endpoint"]) (RangeEndpointUnranged (spellTy t))) [])
+      Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement q)))
+    rangeOverOf t = case rangeBaseOfTy t of
+      IsRangeBase rb => Done (OverBase rb)
+      NotRangeBase => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "endpoint"]) (RangeEndpointUnranged (spellTy t))) [])
+
     -- A range over a refinement is admitted only where its predicate is an interval of its value.
     rangeOver : TypeDesc -> Outcome ()
     rangeOver (TypeRefinement n) = case (lookupKind DeclRefinement n.text sc.declared, refinementNamed n.text sc.refinements) of
@@ -2755,13 +2777,16 @@ typeIn s p t = case t of
   TypeSet n => named DeclEnumeration n (\d => TySet (declName d))
   TypeSum n => closeWith (gathered (named DeclSum n (\_ => TyBool)) <+> refusing [refuseAt p (NotImplemented "a sum-typed value")]) (Done TyBool)
   TypeRange e => andThen (typeIn s (p ++ [AtKey "endpoint"]) e) (\x => case x of
-    -- a range over a refinement only where its predicate is an interval of its value
+    -- a range over a refinement only where its base is ranged and its predicate is an interval of its value
     TyRefinement q => case lookupDecl s DeclRefinement q.name of
-      Found d => case refinementCheck d of
-        ValuesChecked _ NotInterval => Refused (MkNonEmpty (refuseAt p (RangeOverNonInterval q)) [])
-        _ => Done (TyRange x)
-      Missing => Done (TyRange x)
-    _ => Done (TyRange x))
+      Found d => case (rangeBaseOfTy (refinementBaseTy d), refinementCheck d) of
+        (NotRangeBase, _) => unranged x
+        (_, ValuesChecked _ NotInterval) => Refused (MkNonEmpty (refuseAt p (RangeOverNonInterval q)) [])
+        (IsRangeBase rb, _) => Done (TyRange (OverRefined q rb))
+      Missing => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "endpoint"]) (UnknownDeclaration DeclRefinement q.name NoNearest)) [])
+    _ => case rangeBaseOfTy x of
+      IsRangeBase rb => Done (TyRange (OverBase rb))
+      NotRangeBase => unranged x)
   TypeText pats _ => mapOutcome (\_ => TyText) (checkedPatterns p pats)
   TypeScalar k => Done (kindTy k)
   TypeNumeric PrecisionAny => Done (TyNumeric NumericAny)
@@ -2771,6 +2796,8 @@ typeIn s p t = case t of
   TypeBytea _ _ => Done TyBytea
   TypeSearch c => Done (TySearch c)
   where
+    unranged : ScalarTy -> Outcome ScalarTy
+    unranged x = Refused (MkNonEmpty (refuseAt (p ++ [AtKey "endpoint"]) (RangeEndpointUnranged (spellTy x))) [])
     named : (k : DeclKind) -> Name -> (Decl s k -> ScalarTy) -> Outcome ScalarTy
     named k n f = case lookupDecl s k n.text of
       Found d => Done (f d)

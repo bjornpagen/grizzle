@@ -300,6 +300,16 @@ formatRefusalKind (PatternTooCostly pat (PastCompileBudget ns _)) =
 formatRefusalKind (RefinementNotValueLocal r reads) =
   "the refinement type " ++ qual r ++ "'s predicate reads " ++ rowForeign reads
     ++ ", which its value is not; a refinement's predicate is an immutable predicate over its checked value alone"
+formatRefusalKind (RangeEndpointUnranged t) =
+  "a range over " ++ spellingText t ++ ", which PostgreSQL ranges no built-in range type over; a range's endpoint is int4,"
+    ++ " int8, numeric, date, timestamp or a refinement over one"
+formatRefusalKind (CaseArmsMismatch s (UnknownArm a)) =
+  "the case names the arm " ++ quoted a ++ ", which the sum " ++ qual s ++ " has not"
+formatRefusalKind (CaseArmsMismatch s (RepeatedArm a)) =
+  "the case names the arm " ++ quoted a ++ " of " ++ qual s ++ " twice; name each arm once"
+formatRefusalKind (CaseArmsMismatch s (MissingArms as)) =
+  "the case over " ++ qual s ++ " names no arm for " ++ joinWith ", " (map quoted (neToList as))
+    ++ "; name every arm, so no value takes another arm's"
 formatRefusalKind (OverlapNotRange r a) =
   "the overlap term " ++ quoted a ++ " of " ++ qual r ++ " reads an attribute that is no range; only a range's values overlap"
 formatRefusalKind (RangeOverNonInterval r) =

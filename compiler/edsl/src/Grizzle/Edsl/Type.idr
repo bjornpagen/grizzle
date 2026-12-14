@@ -124,12 +124,12 @@ record TypeDecl where
 
 ||| The types a range is over: PostgreSQL 19's built-in range types' subtypes.
 public export
-data RangeEndpoint : ScalarTy -> Type where
-  OverInt4 : RangeEndpoint TyInt4
-  OverInt8 : RangeEndpoint TyInt8
-  OverNumeric : RangeEndpoint (TyNumeric NumericAny)
-  OverDate : RangeEndpoint TyDate
-  OverTimestamp : RangeEndpoint TyTimestamp
+data RangeEndpoint : RangeBase -> Type where
+  OverInt4 : RangeEndpoint RangeInt4
+  OverInt8 : RangeEndpoint RangeInt8
+  OverNumeric : RangeEndpoint RangeNumeric
+  OverDate : RangeEndpoint RangeDate
+  OverTimestamp : RangeEndpoint RangeTimestamp
 
 ||| Which values of an enumerated type an attribute holds: every one, or some (at least one).
 public export
@@ -165,7 +165,7 @@ mutual
     FNumericFixed : (p : Bits32) -> (s : Int32) -> {auto 0 ok : validTypmod p s = True} -> FieldType (TyNumeric (NumericFixed p s ok))
     ||| Text matching every pattern (each a `regex`), within the byte bound; NFC always.
     FText : (patterns : List Pattern) -> (bytes : MaxBytes) -> FieldType TyText
-    FRange : RangeEndpoint t -> FieldType (TyRange t)
+    FRange : RangeEndpoint b -> FieldType (TyRange (OverBase b))
     FVector : (dims : Bits32) -> {auto 0 ok : validDims dims = True} -> FieldType (TyVector dims ok)
     FSearch : (config : SearchConfig) -> FieldType (TySearch config)
     ||| A refinement type, by its declaration.
@@ -285,7 +285,7 @@ numericOf : (p : Bits32) -> (s : Int32) -> {auto 0 ok : validTypmod p s = True} 
 numericOf p s = FNumericFixed p s
 
 public export
-range : RangeEndpoint t -> FieldType (TyRange t)
+range : RangeEndpoint b -> FieldType (TyRange (OverBase b))
 range = FRange
 
 ||| A vector of `dims` dimensions, within pgvector's bound by proof.
@@ -346,7 +346,7 @@ subsetDesc : DeclPath -> EnumOnly -> Outcome EnumSubsetDesc
 subsetDesc _ EveryValue = Done SubsetEvery
 subsetDesc at (OnlyValues vs) = mapOutcome SubsetSome (gatherNE (nameOf at "an enumerated type's value") vs)
 
-endpointDesc : RangeEndpoint t -> TypeDesc
+endpointDesc : RangeEndpoint b -> TypeDesc
 endpointDesc OverInt4 = TypeScalar ScalarInt4
 endpointDesc OverInt8 = TypeScalar ScalarInt8
 endpointDesc OverNumeric = TypeNumeric PrecisionAny

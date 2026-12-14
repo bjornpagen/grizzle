@@ -48,7 +48,7 @@ data TypeSpelling : Type where
   SpellCidr : TypeSpelling
   SpellNumeric : NumericPrecision -> TypeSpelling
   SpellText : TypeSpelling
-  SpellRange : TypeSpelling -> TypeSpelling
+  SpellRange : RangeOver -> TypeSpelling
   SpellVector : (dimensions : Bits32) -> (0 ok : validDims dimensions = True) -> TypeSpelling
   SpellSearch : SearchConfig -> TypeSpelling
   SpellRefinement : QualName -> TypeSpelling
@@ -76,7 +76,7 @@ spellTy TyInet = SpellInet
 spellTy TyCidr = SpellCidr
 spellTy (TyNumeric p) = SpellNumeric p
 spellTy TyText = SpellText
-spellTy (TyRange t) = SpellRange (spellTy t)
+spellTy (TyRange o) = SpellRange o
 spellTy (TyVector d ok) = SpellVector d ok
 spellTy (TySearch c) = SpellSearch c
 spellTy (TyRefinement q) = SpellRefinement q
@@ -104,7 +104,7 @@ typeOfSpelling SpellInet = TyInet
 typeOfSpelling SpellCidr = TyCidr
 typeOfSpelling (SpellNumeric p) = TyNumeric p
 typeOfSpelling SpellText = TyText
-typeOfSpelling (SpellRange t) = TyRange (typeOfSpelling t)
+typeOfSpelling (SpellRange o) = TyRange o
 typeOfSpelling (SpellVector d ok) = TyVector d ok
 typeOfSpelling (SpellSearch c) = TySearch c
 typeOfSpelling (SpellRefinement q) = TyRefinement q
@@ -132,7 +132,7 @@ typeOfSpellTy TyInet = Refl
 typeOfSpellTy TyCidr = Refl
 typeOfSpellTy (TyNumeric _) = Refl
 typeOfSpellTy TyText = Refl
-typeOfSpellTy (TyRange t) = rewrite typeOfSpellTy t in Refl
+typeOfSpellTy (TyRange _) = Refl
 typeOfSpellTy (TyVector _ _) = Refl
 typeOfSpellTy (TySearch _) = Refl
 typeOfSpellTy (TyRefinement _) = Refl
@@ -241,6 +241,36 @@ readQual cs = case readPart cs of
     Missing => Missing
   Missing => Missing
 
+||| A range base's text: its endpoint type's.
+baseOnto : RangeBase -> List Char -> List Char
+baseOnto RangeInt4 r = 'i' :: 'n' :: 't' :: '4' :: r
+baseOnto RangeInt8 r = 'i' :: 'n' :: 't' :: '8' :: r
+baseOnto RangeNumeric r = 'n' :: 'u' :: 'm' :: 'e' :: 'r' :: 'i' :: 'c' :: r
+baseOnto RangeDate r = 'd' :: 'a' :: 't' :: 'e' :: r
+baseOnto RangeTimestamp r = 't' :: 'i' :: 'm' :: 'e' :: 's' :: 't' :: 'a' :: 'm' :: 'p' :: r
+
+||| A range base at the front of a text, then its closing parenthesis.
+readBaseClose : List Char -> Lookup (RangeBase, List Char)
+readBaseClose ('i' :: 'n' :: 't' :: '4' :: ')' :: r) = Found (RangeInt4, r)
+readBaseClose ('i' :: 'n' :: 't' :: '8' :: ')' :: r) = Found (RangeInt8, r)
+readBaseClose ('n' :: 'u' :: 'm' :: 'e' :: 'r' :: 'i' :: 'c' :: ')' :: r) = Found (RangeNumeric, r)
+readBaseClose ('d' :: 'a' :: 't' :: 'e' :: ')' :: r) = Found (RangeDate, r)
+readBaseClose ('t' :: 'i' :: 'm' :: 'e' :: 's' :: 't' :: 'a' :: 'm' :: 'p' :: ')' :: r) = Found (RangeTimestamp, r)
+readBaseClose _ = Missing
+
+-- A refined range's base after its refinement, read whole.
+refinedRange : QualName -> Lookup (RangeBase, List Char) -> Lookup (TypeSpelling, List Char)
+refinedRange q (Found (b, rest)) = Found (SpellRange (OverRefined q b), rest)
+refinedRange _ Missing = Missing
+
+0 baseClose : (q : QualName) -> (b : RangeBase) -> (r : List Char)
+           -> refinedRange q (readBaseClose (baseOnto b (')' :: r))) = Found (SpellRange (OverRefined q b), r)
+baseClose _ RangeInt4 _ = Refl
+baseClose _ RangeInt8 _ = Refl
+baseClose _ RangeNumeric _ = Refl
+baseClose _ RangeDate _ = Refl
+baseClose _ RangeTimestamp _ = Refl
+
 ||| A spelling's text, before the rest.
 export
 spellOnto : TypeSpelling -> List Char -> List Char
@@ -265,7 +295,10 @@ spellOnto (SpellNumeric NumericIntegral) r =
 spellOnto (SpellNumeric (NumericFixed p s _)) r =
   'n' :: 'u' :: 'm' :: 'e' :: 'r' :: 'i' :: 'c' :: '(' :: bits32Onto p (',' :: int32Onto s (')' :: r))
 spellOnto SpellText r = 't' :: 'e' :: 'x' :: 't' :: r
-spellOnto (SpellRange t) r = 'r' :: 'a' :: 'n' :: 'g' :: 'e' :: '(' :: spellOnto t (')' :: r)
+spellOnto (SpellRange (OverBase b)) r = 'r' :: 'a' :: 'n' :: 'g' :: 'e' :: '(' :: baseOnto b (')' :: r)
+spellOnto (SpellRange (OverRefined q b)) r =
+  'r' :: 'a' :: 'n' :: 'g' :: 'e' :: '(' :: 'r' :: 'e' :: 'f' :: 'i' :: 'n' :: 'e' :: 'm' :: 'e' :: 'n' :: 't' :: '('
+    :: qualOnto q (')' :: ',' :: baseOnto b (')' :: r))
 spellOnto (SpellVector d _) r = 'v' :: 'e' :: 'c' :: 't' :: 'o' :: 'r' :: '(' :: bits32Onto d (')' :: r)
 spellOnto (SpellSearch SearchSimple) r = 's' :: 'e' :: 'a' :: 'r' :: 'c' :: 'h' :: '(' :: 's' :: 'i' :: 'm' :: 'p' :: 'l' :: 'e' :: ')' :: r
 spellOnto (SpellSearch SearchEnglish) r =
@@ -333,9 +366,13 @@ readSpelling ('i' :: 'n' :: 'e' :: 't' :: r) = Found (SpellInet, r)
 readSpelling ('c' :: 'i' :: 'd' :: 'r' :: r) = Found (SpellCidr, r)
 readSpelling ('n' :: 'u' :: 'm' :: 'e' :: 'r' :: 'i' :: 'c' :: r) = readNumeric r
 readSpelling ('t' :: 'e' :: 'x' :: 't' :: r) = Found (SpellText, r)
-readSpelling ('r' :: 'a' :: 'n' :: 'g' :: 'e' :: '(' :: r) = case readSpelling r of
-  Found (t, ')' :: rest) => Found (SpellRange t, rest)
-  Found _ => Missing
+readSpelling ('r' :: 'a' :: 'n' :: 'g' :: 'e' :: '(' :: 'r' :: 'e' :: 'f' :: 'i' :: 'n' :: 'e' :: 'm' :: 'e' :: 'n' :: 't' :: '(' :: r) =
+  case readQual r of
+    Found (q, ')' :: ',' :: r2) => refinedRange q (readBaseClose r2)
+    Found _ => Missing
+    Missing => Missing
+readSpelling ('r' :: 'a' :: 'n' :: 'g' :: 'e' :: '(' :: r) = case readBaseClose r of
+  Found (b, rest) => Found (SpellRange (OverBase b), rest)
   Missing => Missing
 readSpelling ('v' :: 'e' :: 'c' :: 't' :: 'o' :: 'r' :: '(' :: r) = case readBits32 r of
   Found (d, ')' :: rest) => case vectorSpelling d of
@@ -422,7 +459,13 @@ spellRoundTrip laws (SpellNumeric (NumericFixed p s ok)) r _ =
   rewrite int32Law laws s ')' r Refl in
   rewrite numericFixedFound p s ok in Refl
 spellRoundTrip _ SpellText _ _ = Refl
-spellRoundTrip laws (SpellRange t) r _ = rewrite spellRoundTrip laws t (')' :: r) FollowsClose in Refl
+spellRoundTrip _ (SpellRange (OverBase RangeInt4)) _ _ = Refl
+spellRoundTrip _ (SpellRange (OverBase RangeInt8)) _ _ = Refl
+spellRoundTrip _ (SpellRange (OverBase RangeNumeric)) _ _ = Refl
+spellRoundTrip _ (SpellRange (OverBase RangeDate)) _ _ = Refl
+spellRoundTrip _ (SpellRange (OverBase RangeTimestamp)) _ _ = Refl
+spellRoundTrip laws (SpellRange (OverRefined q b)) r _ =
+  rewrite qualRoundTrip laws q (')' :: ',' :: baseOnto b (')' :: r)) in baseClose q b r
 spellRoundTrip laws (SpellVector d ok) r _ =
   rewrite bits32Law laws d ')' r Refl in rewrite vectorOfFound d ok in Refl
 spellRoundTrip _ (SpellSearch SearchSimple) _ _ = Refl

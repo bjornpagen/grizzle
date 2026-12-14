@@ -155,7 +155,7 @@ outcomeList f (x :: xs) = andThen (f x) (\y => mapOutcome (y ::) (outcomeList f 
 -- The one typing of a Desc compute
 --------------------------------------------------------------------------------
 
-firstRange : List ScalarTy -> Lookup ScalarTy
+firstRange : List ScalarTy -> Lookup RangeOver
 firstRange [] = Missing
 firstRange (TyRange e :: _) = Found e
 firstRange (_ :: ts) = firstRange ts
@@ -171,8 +171,8 @@ firstVector (TyVector d ok :: _) = Found (Scalar.Registry.FnCosineDistance d ok)
 firstVector (_ :: ts) = firstVector ts
 
 -- The registry's function a Desc compute names, chosen by its argument types (not yet checked against them).
-candidate : (QualName -> Lookup ScalarTy) -> ComputeFn -> List ScalarTy -> Lookup ScalarFn
-candidate baseOf fn args =
+candidate : ComputeFn -> List ScalarTy -> Lookup ScalarFn
+candidate fn args =
   let first = headLookup args in
   case fn of
     FnAdd => arith Add first
@@ -265,27 +265,11 @@ candidate baseOf fn args =
     arith op (Found t) = Found (FnArith op t)
     arith _ Missing = Missing
 
-    builtinEnd : ScalarTy -> Lookup RangeEndpoint
-    builtinEnd TyInt4 = Found EndInt4
-    builtinEnd TyInt8 = Found EndInt8
-    builtinEnd (TyNumeric _) = Found EndNumeric
-    builtinEnd TyDate = Found EndDate
-    builtinEnd TyTimestamp = Found EndTimestamp
-    builtinEnd _ = Missing
-
+    -- the range's endpoint is in its type: a refinement's carries its base
     range : RangeOp -> Lookup ScalarFn
     range op = case firstRange args of
-      Found TyInt4 => Found (FnRange op EndInt4)
-      Found TyInt8 => Found (FnRange op EndInt8)
-      Found (TyNumeric _) => Found (FnRange op EndNumeric)
-      Found TyDate => Found (FnRange op EndDate)
-      Found TyTimestamp => Found (FnRange op EndTimestamp)
-      Found (TyRefinement q) => case baseOf q of
-        Found b => case builtinEnd b of
-          Found e => Found (FnRange op (EndRefined q e))
-          Missing => Missing
-        Missing => Missing
-      _ => Missing
+      Found o => Found (FnRange op o)
+      Missing => Missing
 
 
     search : SearchOp -> Lookup ScalarFn
@@ -334,9 +318,11 @@ shardCount env _ = refuse env ShardCountNotLiteral
 ||| The registry's function a Desc compute applies to arguments of these types, or Missing when the registry has none
 ||| for them (the checker refuses it at the compute's node). The one typing of a Desc compute.
 export
-resolveCompute : (QualName -> Lookup ScalarTy) -> ComputeFn -> List ScalarTy -> Lookup ScalarFn
-resolveCompute baseOf fn args = case candidate baseOf fn args of
-  Found f => if paramList (scalarSig f) == args then Found f else Missing
+resolveCompute : ComputeFn -> List ScalarTy -> Lookup ScalarFn
+resolveCompute fn args = case candidate fn args of
+  -- the registry's function only where PostgreSQL 19 defines it at these types (fnDefined): add of two texts, or a
+  -- timestamp range's width (an interval), is no function
+  Found f => if paramList (scalarSig f) == args && fnDefined f then Found f else Missing
   Missing => Missing
 
 -- The relation a source reads, by name (`self` is the row's own relation).
@@ -476,13 +462,6 @@ argsAt : (ts : List ScalarTy) -> List (Term ctx) -> Outcome (Args ctx ts)
 argsAt [] [] = Done ArgNil
 argsAt (t :: ts) (a :: as) = andThen (termAt t a) (\x => mapOutcome (ArgCons x) (argsAt ts as))
 argsAt _ _ = ice (LengthsDiffer PairArguments WholeInstallation)
-
-||| A refinement type's base, as the checker declared it.
-export
-refinementBase : TypeResolver -> QualName -> Lookup ScalarTy
-refinementBase r q = case r.typeEntry q.name of
-  Found (RefinementType _ _ b) => Found b
-  _ => Missing
 
 ||| A term at its refinement's base, when it is of a refinement type (FnAtBase); any other term as it is.
 export
@@ -628,9 +607,34 @@ argTypes cat ts = map one ts
       Found t => t
       Missing => defaultTy cat v
 
-armsAt : (t : ScalarTy) -> List (String, Term ctx) -> Outcome (List (CaseArm ctx t))
-armsAt _ [] = Done []
-armsAt t ((tag, v) :: rest) = andThen (termAt t v) (\e => mapOutcome (MkCaseArm tag e ::) (armsAt t rest))
+-- A case subject's sum and its declared arms' tags, in the sum's order.
+sumArms : TermEnv -> ScalarTy -> Outcome (QualName, List String)
+sumArms env (TySum q) = case env.resolver.typeEntry (qualText q) of
+  Found (SumType _ arms) => Done (q, map fst arms)
+  _ => ice (Missed (LookupDecl (MkDeclPath DeclSum q)))
+sumArms _ t = ice (Mistyping (NotSum (spellTy t)))
+
+-- The case's arms, each the sum's arm once, in the sum's order; else each unknown and repeated arm refused at its
+-- node, and the missing ones at the case's.
+exactArms : TermEnv -> TermEnv -> QualName -> List String -> List (String, Term ctx) -> Outcome (List (String, Term ctx))
+exactArms env armsEnv q declared arms =
+  let indexed = zip [0 .. length arms] arms
+      unknown = concatMap (\(i, (tag, _)) => if elem tag declared then [] else [atArm i (UnknownArm tag)]) indexed
+      repeated = concatMap (\(i, (tag, _)) => if elem tag (map fst (take i arms)) then [atArm i (RepeatedArm tag)] else []) indexed
+      missing = case filter (\d => not (elem d (map fst arms))) declared of
+        [] => []
+        (m :: ms) => [MkRefusal (InDescription env.at) (CaseArmsMismatch q (MissingArms (MkNonEmpty m ms)))]
+  in case unknown ++ repeated ++ missing of
+       (r :: rs) => Refused (MkNonEmpty r rs)
+       [] => Done (concatMap (\d => filter (\(tag, _) => tag == d) arms) declared)
+  where
+    atArm : Nat -> CaseArmFault -> Refusal
+    atArm i f = MkRefusal (InDescription (armsEnv.at ++ [AtIndex i])) (CaseArmsMismatch q f)
+
+-- Each arm at the case's type; an arm of another type is refused at its node.
+armsFor : TermEnv -> (t : ScalarTy) -> List (String, Term ctx) -> Outcome (List (CaseArm ctx t))
+armsFor _ _ [] = Done []
+armsFor env t ((tag, v) :: rest) = andThen (termFor env t v) (\e => mapOutcome (MkCaseArm tag e ::) (armsFor env t rest))
 
 ||| Named arguments at their declared parameters' types.
 typedNamed : TypeResolver -> List (String, ScalarTy) -> List (String, Term ctx) -> Outcome (NamedArgs ctx)
@@ -673,13 +677,14 @@ mutual
     InProgram _ => Done (Typed (MkAnyExpr TyTimestamp ETransactionTime))
   inferRaw env ctx (ExprCompute Desc.Ast.FnShard args) = shardTerm (under env [AtKey "args"]) ctx args
   -- A compute resolves at its arguments' own types; failing that, at their bases (each refinement-typed argument at
-  -- its refinement's base, FnAtBase), sound since a refinement only narrows its base. A function over the refinement
-  -- itself (greatest of two Moments is a Moment) keeps it.
+  -- its refinement's base, FnAtBase), sound since a refinement only narrows its base. No arithmetic or ordering is
+  -- defined at a refinement itself (fnDefined), so add or greatest of two Moments is its base's, an int8; a range's
+  -- bound keeps the refinement (upper of a range of Moments is a Moment).
   inferRaw env ctx (ExprCompute fn args) = andThen (inferList (under env [AtKey "args"]) 0 ctx args) (\ts =>
-    case resolveCompute (refinementBase env.resolver) fn (argTypes (env.resolver) ts) of
+    case resolveCompute fn (argTypes (env.resolver) ts) of
       Found f => applied f ts
       Missing => andThen (gatherAll (atBase (env.resolver)) ts) (\bs =>
-        case resolveCompute (refinementBase env.resolver) fn (argTypes (env.resolver) bs) of
+        case resolveCompute fn (argTypes (env.resolver) bs) of
           Found f => applied f bs
           Missing => refuse env (ComputeAtTypes (computeFnText fn) (map spellTy (argTypes (env.resolver) ts)))))
     where
@@ -734,16 +739,21 @@ mutual
   inferRaw env ctx (ExprSumMake s tag args) = andThen (both (sumQual env.resolver (nameText s)) (inferNamed (under env [AtKey "attributes"]) 0 ctx args)) (\(q, raw) =>
     andThen (sumArmAttrs (env.resolver) (TySum q) (nameText tag)) (\as =>
       mapOutcome (\na => Typed (MkAnyExpr (TySum q) (ESumMake (TySum q) (nameText tag) na))) (typedNamed (env.resolver) as raw)))
+  -- A case over a sum names each of the sum's arms exactly once (an unknown, a repeated or a missing arm is refused
+  -- GZ0234), and its arms are held in the sum's own order, so lowering's last arm (its ELSE) is the sum's last arm and
+  -- never stands for one the case left out.
   inferRaw env ctx (ExprCases x (MkNonEmpty a as)) =
-    let arms = under env [AtKey "arms"] in
-    andThen (both (inferRaw (under env [AtKey "subject"]) ctx x) (both (armTerm arms 0 ctx a) (armTerms arms 1 ctx as))) (\(x', arm0, arms0) =>
+    let armsEnv = under env [AtKey "arms"] in
+    andThen (both (inferRaw (under env [AtKey "subject"]) ctx x) (both (armTerm armsEnv 0 ctx a) (armTerms armsEnv 1 ctx as))) (\(x', arm0, arms0) =>
     let arms = arm0 :: arms0 in
     let st = termTy (env.resolver) x' in
     andThen (termAt st x') (\subject =>
-      let t = unifyTy (env.resolver) (map snd arms) in
-      andThen (armsAt t arms) (\arms' => case arms' of
+    andThen (sumArms env st) (\(q, declared) =>
+    andThen (exactArms env armsEnv q declared arms) (\ordered =>
+      let t = unifyTy (env.resolver) (map snd ordered) in
+      andThen (armsFor armsEnv t ordered) (\arms' => case arms' of
         (first :: rest) => Done (Typed (MkAnyExpr t (ECases subject first rest)))
-        [] => ice (WasEmpty (EmptyOf MArm) (SubjectNode env.at)))))
+        [] => ice (WasEmpty (EmptyOf MArm) (SubjectNode env.at)))))))
   inferRaw env _ (ExprSemijoin src _) = case env.context of
     OnRow rel => foreign env (ReadsRelation (sourceText rel src))
     InProgram _ => notYet env "a semijoin inside a scalar term (only a conjunct is lowered)"

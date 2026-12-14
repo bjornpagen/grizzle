@@ -101,6 +101,9 @@ main = do
         , ("negative control: a range over a refinement of every value states no CHECK",
             itemColumn "during" (withDuring "{\"kind\":\"none\"}" micros text),
             "\"during\" int8range CONSTRAINT \"during__not_null\" NOT NULL")
+        , ("a range over a type PostgreSQL ranges no built-in range type over (text) is refused GZ0233 at its endpoint",
+            linesFrom "CREATE DOMAIN" (withDuring "{\"kind\":\"none\"}" "{\"bytes\":{\"bytes\":8,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}" text),
+            "GZ0233")
         , ("a range over a refinement whose predicate is no interval is refused GZ0231",
             linesFrom "CREATE DOMAIN" (withDuring even micros text),
             "GZ0231") ]

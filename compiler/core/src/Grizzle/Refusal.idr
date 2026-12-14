@@ -115,6 +115,11 @@ data ConflictSelectReason : Type where
 
 ||| What a tuple constraint's predicate reads that its own row does not hold. A tuple constraint is a table CHECK, an
 ||| immutable predicate over the row's attributes alone, so each of these is refused at its term.
+||| How a case's arms fail to be its sum's arms each once: an arm the sum has not, an arm named twice, or the sum's arms
+||| no arm names.
+public export
+data CaseArmFault = UnknownArm String | RepeatedArm String | MissingArms (NonEmpty String)
+
 public export
 data RowForeign : Type where
   ReadsParameter : RowForeign
@@ -398,6 +403,10 @@ data RefusalKind : Type where
   RangeOverNonInterval : (refinement : QualName) -> RefusalKind
   ||| An overlap term over an attribute that is no range: only a range's values overlap.
   OverlapNotRange : (relation : QualName) -> (attribute : String) -> RefusalKind
+  ||| A range over a type PostgreSQL ranges no built-in range type over.
+  RangeEndpointUnranged : (endpoint : TypeSpelling) -> RefusalKind
+  ||| A case over a sum type whose arms are not exactly the sum's, each once.
+  CaseArmsMismatch : (sum : QualName) -> (fault : CaseArmFault) -> RefusalKind
   -- GZ03xx: keys and indexes
   ||| A key whose widest entry can pass the btree entry limit; the fix is an explicit SHA-256 digest attribute.
   KeyTooWide : (relation : QualName) -> (attribute : String) -> (bytes : Bits32) -> (limit : Bits32) -> (0 past : Lt32 limit bytes) -> RefusalKind
@@ -533,6 +542,8 @@ data RefusalTag : Type where
   TagRefinementNotValueLocal : RefusalTag
   TagRangeOverNonInterval : RefusalTag
   TagOverlapNotRange : RefusalTag
+  TagRangeEndpointUnranged : RefusalTag
+  TagCaseArmsMismatch : RefusalTag
   TagPositionRefused : RefusalTag
   TagPatternTooCostly : RefusalTag
   TagTransactionTimeNotTimestamp : RefusalTag
@@ -623,6 +634,8 @@ tagCode TagWatchFreshnessNotPositive = MkBelow32 230 Refl
 tagCode TagRefinementNotValueLocal = MkBelow32 212 Refl
 tagCode TagRangeOverNonInterval = MkBelow32 231 Refl
 tagCode TagOverlapNotRange = MkBelow32 232 Refl
+tagCode TagRangeEndpointUnranged = MkBelow32 233 Refl
+tagCode TagCaseArmsMismatch = MkBelow32 234 Refl
 tagCode TagPositionRefused = MkBelow32 214 Refl
 tagCode TagPatternTooCostly = MkBelow32 215 Refl
 tagCode TagTransactionTimeNotTimestamp = MkBelow32 216 Refl
@@ -719,6 +732,8 @@ codeOwner 230 = OwnedBy TagWatchFreshnessNotPositive
 codeOwner 212 = OwnedBy TagRefinementNotValueLocal
 codeOwner 231 = OwnedBy TagRangeOverNonInterval
 codeOwner 232 = OwnedBy TagOverlapNotRange
+codeOwner 233 = OwnedBy TagRangeEndpointUnranged
+codeOwner 234 = OwnedBy TagCaseArmsMismatch
 codeOwner 214 = OwnedBy TagPositionRefused
 codeOwner 215 = OwnedBy TagPatternTooCostly
 codeOwner 216 = OwnedBy TagTransactionTimeNotTimestamp
@@ -809,6 +824,8 @@ codesDistinct TagWatchFreshnessNotPositive = Refl
 codesDistinct TagRefinementNotValueLocal = Refl
 codesDistinct TagRangeOverNonInterval = Refl
 codesDistinct TagOverlapNotRange = Refl
+codesDistinct TagRangeEndpointUnranged = Refl
+codesDistinct TagCaseArmsMismatch = Refl
 codesDistinct TagPositionRefused = Refl
 codesDistinct TagPatternTooCostly = Refl
 codesDistinct TagTransactionTimeNotTimestamp = Refl
@@ -903,6 +920,8 @@ outsideCliBand TagWatchFreshnessNotPositive = Refl
 outsideCliBand TagRefinementNotValueLocal = Refl
 outsideCliBand TagRangeOverNonInterval = Refl
 outsideCliBand TagOverlapNotRange = Refl
+outsideCliBand TagRangeEndpointUnranged = Refl
+outsideCliBand TagCaseArmsMismatch = Refl
 outsideCliBand TagPositionRefused = Refl
 outsideCliBand TagPatternTooCostly = Refl
 outsideCliBand TagTransactionTimeNotTimestamp = Refl
@@ -994,6 +1013,8 @@ refusalTag (PositionRefused _ _ _) = TagPositionRefused
 refusalTag (RefinementNotValueLocal _ _) = TagRefinementNotValueLocal
 refusalTag (RangeOverNonInterval _) = TagRangeOverNonInterval
 refusalTag (OverlapNotRange _ _) = TagOverlapNotRange
+refusalTag (RangeEndpointUnranged _) = TagRangeEndpointUnranged
+refusalTag (CaseArmsMismatch _ _) = TagCaseArmsMismatch
 refusalTag (PatternTooCostly _ _) = TagPatternTooCostly
 refusalTag (TransactionTimeNotTimestamp _ _) = TagTransactionTimeNotTimestamp
 refusalTag (StampNotMicros _ _) = TagStampNotMicros

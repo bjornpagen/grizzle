@@ -67,20 +67,6 @@ netScalarTy NetCidr = TyCidr
 public export
 data RangeOp = Lower | Upper | Width | PointIn | Allen
 
-||| The endpoint types PostgreSQL 19 has built-in range types of (int4range, int8range, numrange, daterange,
-||| tstzrange), and a refinement over one of them (its range type is a range over the refinement's domain, so a bound
-||| is the refinement: upper of a range of Moments is a Moment).
-public export
-data RangeEndpoint = EndInt4 | EndInt8 | EndNumeric | EndDate | EndTimestamp | EndRefined QualName RangeEndpoint
-
-public export
-endpointTy : RangeEndpoint -> ScalarTy
-endpointTy EndInt4 = TyInt4
-endpointTy EndInt8 = TyInt8
-endpointTy EndNumeric = TyNumeric NumericAny
-endpointTy EndDate = TyDate
-endpointTy EndTimestamp = TyTimestamp
-endpointTy (EndRefined q _) = TyRefinement q
 
 ||| Time: a timestamptz's wall-clock reading in UTC, its whole milliseconds or microseconds since the Unix epoch (floored),
 ||| days since 1970-01-01, and back.
@@ -99,7 +85,7 @@ data ScalarFn : Type where
   FnSet : SetOp -> (enumeration : QualName) -> ScalarFn
   FnSingleton : (enumeration : QualName) -> OrderState -> ScalarFn
   FnNet : NetOp -> NetTy -> NetTy -> ScalarFn
-  FnRange : RangeOp -> RangeEndpoint -> ScalarFn
+  FnRange : RangeOp -> RangeOver -> ScalarFn
   FnTime : TimeOp -> ScalarFn
   ||| A float8's IEEE 754 bits (float8send).
   FnFloatBits : ScalarFn
@@ -247,8 +233,8 @@ fnDefined (FnCompare _ t) = isOrderedTy t
 fnDefined (FnLeast t) = isOrderedTy t
 fnDefined (FnGreatest t) = isOrderedTy t
 fnDefined (FnArith op t) = arithDefined op t
-fnDefined (FnRange Width EndTimestamp) = False
-fnDefined (FnRange Width (EndRefined _ EndTimestamp)) = False
+-- a timestamp range's width is an interval, no int8
+fnDefined (FnRange Width o) = rangeBaseOf o /= RangeTimestamp
 fnDefined (FnCosineDistance _ _) = True
 -- an int4 count of at least 1
 fnDefined _ = True
@@ -421,21 +407,21 @@ setSig Disjoint q = MkScalarSig [TySet q, TySet q] TyBool
 
 ||| A range's width, in its endpoint's difference type (date - date is int4). A tstzrange has none (`fnDefined`).
 public export
-widthTy : RangeEndpoint -> ScalarTy
-widthTy EndInt4 = TyInt4
-widthTy EndInt8 = TyInt8
-widthTy EndNumeric = TyNumeric NumericAny
-widthTy EndDate = TyInt4
-widthTy EndTimestamp = TyInt8
-widthTy (EndRefined _ e) = widthTy e
+widthTy : RangeOver -> ScalarTy
+widthTy o = case rangeBaseOf o of
+  RangeInt4 => TyInt4
+  RangeInt8 => TyInt8
+  RangeNumeric => TyNumeric NumericAny
+  RangeDate => TyInt4
+  RangeTimestamp => TyInt8
 
 public export
-rangeSig : (op : RangeOp) -> RangeEndpoint -> ScalarSig (rangeArity op)
-rangeSig Lower e = MkScalarSig [TyRange (endpointTy e)] (endpointTy e)
-rangeSig Upper e = MkScalarSig [TyRange (endpointTy e)] (endpointTy e)
-rangeSig Width e = MkScalarSig [TyRange (endpointTy e)] (widthTy e)
-rangeSig PointIn e = MkScalarSig [endpointTy e, TyRange (endpointTy e)] TyBool
-rangeSig Allen e = MkScalarSig [TyRange (endpointTy e), TyInt4, TyRange (endpointTy e)] TyBool
+rangeSig : (op : RangeOp) -> RangeOver -> ScalarSig (rangeArity op)
+rangeSig Lower e = MkScalarSig [TyRange e] (rangeElemTy e)
+rangeSig Upper e = MkScalarSig [TyRange e] (rangeElemTy e)
+rangeSig Width e = MkScalarSig [TyRange e] (widthTy e)
+rangeSig PointIn e = MkScalarSig [rangeElemTy e, TyRange e] TyBool
+rangeSig Allen e = MkScalarSig [TyRange e, TyInt4, TyRange e] TyBool
 
 ||| Each function's parameter types and result type.
 public export
@@ -546,7 +532,7 @@ textPre FromBase64 = [ValidBase64Text 0]
 textPre Utf8Text = [ValidNfcUtf8 0]
 textPre _ = []
 
-rangePre : RangeOp -> RangeEndpoint -> List Precondition
+rangePre : RangeOp -> RangeOver -> List Precondition
 rangePre Lower _ = [BoundedNonEmptyRange NeedLower 0]
 rangePre Upper _ = [BoundedNonEmptyRange NeedUpper 0]
 rangePre Width e = BoundedNonEmptyRange NeedBoth 0 :: overflowOn (widthTy e)
@@ -666,7 +652,9 @@ coarseEq (TyNumeric _) = True
 coarseEq TyFloat4 = True
 coarseEq TyFloat8 = True
 coarseEq (TyVector _ _) = True
-coarseEq (TyRange t) = coarseEq t
+coarseEq (TyRange (OverBase RangeNumeric)) = True
+coarseEq (TyRange (OverBase _)) = False
+coarseEq (TyRange (OverRefined _ _)) = True
 coarseEq (TyRefinement _) = True
 coarseEq (TySum _) = True
 coarseEq _ = False
@@ -834,13 +822,16 @@ rangeKey Width = "width"
 rangeKey PointIn = "pointIn"
 rangeKey Allen = "allen"
 
-endpointKey : RangeEndpoint -> String
-endpointKey EndInt4 = "int4"
-endpointKey EndInt8 = "int8"
-endpointKey EndNumeric = "numeric"
-endpointKey EndDate = "date"
-endpointKey EndTimestamp = "timestamptz"
-endpointKey (EndRefined q e) = "refined(" ++ spellingText (SpellRefinement q) ++ "," ++ endpointKey e ++ ")"
+baseKey : RangeBase -> String
+baseKey RangeInt4 = "int4"
+baseKey RangeInt8 = "int8"
+baseKey RangeNumeric = "numeric"
+baseKey RangeDate = "date"
+baseKey RangeTimestamp = "timestamptz"
+
+endpointKey : RangeOver -> String
+endpointKey (OverBase b) = baseKey b
+endpointKey (OverRefined q b) = "refined(" ++ spellingText (SpellRefinement q) ++ "," ++ baseKey b ++ ")"
 
 timeKey : TimeOp -> String
 timeKey Wall = "wall"
@@ -981,17 +972,8 @@ timeRank DateOfEpochDay = 4
 timeRank PlusMillis = 5
 timeRank UtcHour = 6
 
-endpointCompare : RangeEndpoint -> RangeEndpoint -> Ordering
-endpointCompare (EndRefined q a) (EndRefined r b) = thenCompare (compare q r) (endpointCompare a b)
-endpointCompare a b = compare (rank a) (rank b)
-  where
-    rank : RangeEndpoint -> Nat
-    rank EndInt4 = 0
-    rank EndInt8 = 1
-    rank EndNumeric = 2
-    rank EndDate = 3
-    rank EndTimestamp = 4
-    rank (EndRefined _ _) = 5
+endpointCompare : RangeOver -> RangeOver -> Ordering
+endpointCompare a b = compare (toCode a) (toCode b)
 
 fnTag : ScalarFn -> Nat
 fnTag (FnCompare _ _) = 0

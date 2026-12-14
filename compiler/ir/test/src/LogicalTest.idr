@@ -14,6 +14,7 @@ module LogicalTest
 import Decidable.Equality
 import Data.List
 import Data.List1
+import Data.String
 import System
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -29,6 +30,9 @@ import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Print
 import Grizzle.Scalar.Sql
+import Grizzle.Refusal
+import Grizzle.Ice
+import Grizzle.Logical.Tuple
 
 %default total
 
@@ -232,12 +236,9 @@ termCount = sum (map (\cenv => length (regions cenv) + length (composites cenv))
 momentQ : QualName
 momentQ = MkQualName (MkSchemaName "Qti") "Moment"
 
-momentTy : ScalarTy
-momentTy = TyRefinement momentQ
+momentTy : RangeOver
+momentTy = OverRefined momentQ RangeInt8
 
--- The checker's base of Moment: int8.
-moment : QualName -> Lookup ScalarTy
-moment q = if q.name == "Moment" then Found TyInt8 else Missing
 
 -- An epoch reading of the variable x__1, printed.
 epochSql : Resolution -> String
@@ -250,31 +251,28 @@ epochSql res = case userName "Web" of
 -- signatures' argument types, so a term over them types instead of reaching Build unresolved.
 computeCases : List (String, Bool)
 computeCases =
-  [ ("plusMillis(timestamp, int8)", resolved (resolveCompute (\_ => Missing) Desc.Ast.FnPlusMillis [TyTimestamp, TyInt8]) (FnTime PlusMillis))
-  , ("utcHour(timestamp)", resolved (resolveCompute (\_ => Missing) Desc.Ast.FnUtcHour [TyTimestamp]) (FnTime UtcHour))
-  , ("framedSha256(text, sha256)", resolved (resolveCompute (\_ => Missing) Desc.Ast.FnFramedSha256 [TyText, TySha256])
+  [ ("plusMillis(timestamp, int8)", resolved (resolveCompute Desc.Ast.FnPlusMillis [TyTimestamp, TyInt8]) (FnTime PlusMillis))
+  , ("utcHour(timestamp)", resolved (resolveCompute Desc.Ast.FnUtcHour [TyTimestamp]) (FnTime UtcHour))
+  , ("framedSha256(text, sha256)", resolved (resolveCompute Desc.Ast.FnFramedSha256 [TyText, TySha256])
                                             (Scalar.Registry.FnFramedSha256 (SendText ::: [SendSha256])))
-  , ("upper of a range of a refinement over int8 is a bound of the refinement", case resolveCompute moment Desc.Ast.FnUpper [TyRange momentTy] of
-      Found f => fnKey f == fnKey (FnRange Upper (EndRefined momentQ EndInt8)) && sigReturn (scalarSig f) == momentTy
+  , ("upper of a range of a refinement over int8 is a bound of the refinement", case resolveCompute Desc.Ast.FnUpper [TyRange momentTy] of
+      Found f => fnKey f == fnKey (FnRange Upper momentTy) && sigReturn (scalarSig f) == TyRefinement momentQ
       Missing => False)
-  , ("width of a range of a refinement over int8 is an int8", case resolveCompute moment Desc.Ast.FnWidth [TyRange momentTy] of
+  , ("width of a range of a refinement over int8 is an int8", case resolveCompute Desc.Ast.FnWidth [TyRange momentTy] of
       Found f => sigReturn (scalarSig f) == TyInt8
       Missing => False)
-  , ("a range of a refinement over text has no bound function", case resolveCompute (\_ => Found TyText) Desc.Ast.FnUpper [TyRange momentTy] of
-      Missing => True
-      Found _ => False)
   , ("epochMicros(timestamp) is the transaction time's whole microseconds since 1970, an int8",
-      resolved (resolveCompute (\_ => Missing) (Desc.Ast.FnEpoch ResolutionMicros) [TyTimestamp]) (FnTime (Epoch ResolutionMicros))
+      resolved (resolveCompute (Desc.Ast.FnEpoch ResolutionMicros) [TyTimestamp]) (FnTime (Epoch ResolutionMicros))
         && sigReturn (scalarSig (FnTime (Epoch ResolutionMicros))) == TyInt8)
-  , ("epochMillis(timestamp) is its whole milliseconds, an int8", resolved (resolveCompute (\_ => Missing) (Desc.Ast.FnEpoch ResolutionMillis) [TyTimestamp]) (FnTime (Epoch ResolutionMillis)))
-  , ("an epoch reading at another type is no function", case resolveCompute (\_ => Missing) (Desc.Ast.FnEpoch ResolutionMicros) [TyDate] of
+  , ("epochMillis(timestamp) is its whole milliseconds, an int8", resolved (resolveCompute (Desc.Ast.FnEpoch ResolutionMillis) [TyTimestamp]) (FnTime (Epoch ResolutionMillis)))
+  , ("an epoch reading at another type is no function", case resolveCompute (Desc.Ast.FnEpoch ResolutionMicros) [TyDate] of
       Missing => True
       Found _ => False)
   , ("epochMicros prints timestamptz_send's microseconds since 2000 plus 1970's offset",
       epochSql ResolutionMicros == "pg_catalog.timestamptz_send(x__1)::int8 + 946684800000000")
   , ("epochMillis floors the exact milliseconds before the offset",
       epochSql ResolutionMillis == "pg_catalog.floor(pg_catalog.timestamptz_send(x__1)::int8 * 0.001)::int8 + 946684800000")
-  , ("plusMillis at another type is no function", case resolveCompute (\_ => Missing) Desc.Ast.FnPlusMillis [TyTimestamp, TyText] of
+  , ("plusMillis at another type is no function", case resolveCompute Desc.Ast.FnPlusMillis [TyTimestamp, TyText] of
       Missing => True
       Found _ => False) ]
   where
@@ -282,8 +280,76 @@ computeCases =
     resolved (Found f) g = fnKey f == fnKey g
     resolved Missing _ = False
 
+-- A range of timestamps, and a range of the refinement Test.Day over date.
+rangeOfTimestamp : ScalarTy
+rangeOfTimestamp = TyRange (OverBase RangeTimestamp)
+
+dayRange : ScalarTy
+dayRange = TyRange (OverRefined (qual "Day") RangeDate)
+
+-- A range's SQL type is its base's built-in range, the DDL's (a range of Day over date is a daterange).
+rangeCases : List (String, Bool)
+rangeCases =
+  [ ("a range of a refinement over date is a daterange, as its column's DDL states", case userName "Web" of
+      IsUserName root => printType (sqlTypeOf (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing)) dayRange) == "daterange"
+      NotUserName _ _ => False) ]
+
+-- N-SWEEP's silent wrong answers, held: a compute outside its domain (add of two texts; a timestamp range's width,
+-- which PostgreSQL types interval) resolves to no function, so the typer refuses it by name.
+domainCases : List (String, Bool)
+domainCases =
+  [ ("add(text, text) is no function", case resolveCompute Desc.Ast.FnAdd [TyText, TyText] of
+      Missing => True
+      Found _ => False)
+  , ("width of a range of timestamps is no int8 function (PostgreSQL's is an interval)",
+      case resolveCompute Desc.Ast.FnWidth [rangeOfTimestamp] of
+        Missing => True
+        Found _ => False) ]
+
+-- A sum Test.S of the arms a and b, each of no attribute, and a row of one column `s` of it.
+sumQ : QualName
+sumQ = qual "S"
+
+sumRow : Heading
+sumRow = MkHeading (qual "R") [MkAttribute "s" (TySum sumQ)] Refl
+
+sumResolver : TypeResolver
+sumResolver = MkTypeResolver scalar entry (\_ => Missing)
+  where
+    scalar : TypeDesc -> Outcome ScalarTy
+    scalar (TypeScalar ScalarInt8) = Done TyInt8
+    scalar _ = Internal (MkIce InTestDriver (Mistyping (LiteralKind TyInt8)))
+    entry : String -> Lookup TypeEntry
+    entry n = if n == sumQ.name then Found (SumType (MkSchemaName "Test") [("a", []), ("b", [])]) else Missing
+
+nameOf : String -> Name
+nameOf s = case mkName s of
+  IsName n => n
+  EmptyName => MkName "empty" Refl
+
+-- `cases s of tags`, each arm the integer 1, typed over the row: the refusal codes, "admitted", or the internal error.
+casesOver : List String -> String
+casesOver [] = "no arm"
+casesOver (t :: ts) =
+  let arm = \x => MkCaseArm (nameOf x) (ExprLiteral (ValueTyped (TypeScalar ScalarInt8) "1"))
+      faults = MkTermFaults (\a => UnknownAttribute (qual "R") a NoNearest) (TupleNotRowLocal (qual "C")) in
+  case typeRowTerm sumResolver faults sumRow TyInt8 [] (ExprCases (ExprField (nameOf "s")) (MkNonEmpty (arm t) (map arm ts))) of
+    Done _ => "admitted"
+    Refused rs => joinBy " " (map refusalCode (neToList rs))
+    Internal e => "internal: " ++ formatIce e
+
+-- A case over a sum names each of its arms once: an unknown, a repeated or a missing arm is refused GZ0234, never
+-- a case whose last arm stands for every other.
+caseCases : List (String, Bool)
+caseCases =
+  [ ("a case naming each arm once is admitted", casesOver ["a", "b"] == "admitted")
+  , ("a case missing an arm is refused GZ0234", casesOver ["a"] == "GZ0234")
+  , ("a case naming an arm twice is refused GZ0234", casesOver ["a", "a", "b"] == "GZ0234")
+  , ("a case naming an arm the sum has not is refused GZ0234", casesOver ["a", "b", "c"] == "GZ0234") ]
+
 computeFailures : List Failure
-computeFailures = concatMap (\(label, ok) => failIf (not ok) "resolveCompute" label) computeCases
+computeFailures = concatMap (\(label, ok) => failIf (not ok) "resolveCompute" label) (computeCases ++ domainCases ++ rangeCases)
+                   ++ concatMap (\(label, ok) => failIf (not ok) "cases" label) caseCases
 
 main : IO ()
 main = do

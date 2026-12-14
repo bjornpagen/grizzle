@@ -30,12 +30,14 @@ record SqlNames where
   ||| value a literal of the enumeration is printed as; a handle no live code holds is missing.
   enumCode : QualName -> String -> Lookup Nat
 
-rangeTypeOf : ScalarTy -> BuiltinType
-rangeTypeOf TyInt4 = TInt4Range
-rangeTypeOf TyDate = TDateRange
-rangeTypeOf TyTimestamp = TTstzRange
-rangeTypeOf (TyNumeric _) = TNumRange
-rangeTypeOf _ = TInt8Range
+||| A range base's built-in range type, the one SQL type of a range: every statement's and its column's DDL.
+export
+rangeBuiltin : RangeBase -> BuiltinType
+rangeBuiltin RangeInt4 = TInt4Range
+rangeBuiltin RangeInt8 = TInt8Range
+rangeBuiltin RangeNumeric = TNumRange
+rangeBuiltin RangeDate = TDateRange
+rangeBuiltin RangeTimestamp = TTstzRange
 
 ||| A scalar type as SQL spells it.
 export
@@ -59,7 +61,7 @@ sqlTypeOf _ (TyNumeric NumericAny) = TyBuiltin TNumeric
 sqlTypeOf _ (TyNumeric NumericIntegral) = TyBuiltin TNumeric
 sqlTypeOf _ (TyNumeric (NumericFixed p s _)) = TyNumeric p s
 sqlTypeOf _ TyText = TyBuiltin TText
-sqlTypeOf _ (TyRange t) = TyBuiltin (rangeTypeOf t)
+sqlTypeOf _ (TyRange o) = TyBuiltin (rangeBuiltin (rangeBaseOf o))
 sqlTypeOf _ (TyVector d _) = TyVector d
 sqlTypeOf _ (TySearch _) = TyBuiltin TTsvector
 sqlTypeOf ns (TyRefinement q) = TyNamed (namedType ns q)

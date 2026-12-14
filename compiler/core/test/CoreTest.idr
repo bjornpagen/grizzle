@@ -373,9 +373,9 @@ sampleTys : List ScalarTy
 sampleTys =
   [ TyBool, TyInt2, TyInt4, TyInt8, TyNatural, TyFloat4, TyFloat8, TyMoney, TyDate, TyTimestamp, TyUuid, TyBytea
   , TySha256, TyInet, TyCidr, TyNumeric NumericAny, TyNumeric NumericIntegral, TyNumeric (NumericFixed 1000 (-1000) Refl), TyNumeric (NumericFixed 1 0 Refl)
-  , TyText, TyRange TyInt4, TyRange (TyRange (TyNumeric (NumericFixed 12 2 Refl))), TyRange (TyNumeric NumericAny), TyVector 1 Refl, TyVector 16000 Refl
+  , TyText, TyRange (OverBase RangeInt4), TyRange (OverBase RangeNumeric), TyRange (OverBase RangeTimestamp), TyVector 1 Refl, TyVector 16000 Refl
   , TySearch SearchSimple, TySearch SearchEnglish, TyRefinement sampleQual, TySum (MkQualName (MkSchemaName "") "")
-  , TyEnum sampleQual Ordered, TyEnum sampleQual Unordered, TySet sampleQual, TyRange (TyEnum sampleQual Ordered) ]
+  , TyEnum sampleQual Ordered, TyEnum sampleQual Unordered, TySet sampleQual, TyRange (OverRefined sampleQual RangeDate) ]
 
 roundTrips : ScalarTy -> Bool
 roundTrips t = mapLookup typeOfSpelling (readSpellingText (spellingText (spellTy t))) == Found t
@@ -384,7 +384,7 @@ roundTrips t = mapLookup typeOfSpelling (readSpellingText (spellingText (spellTy
 spelt : List (ScalarTy, String)
 spelt =
   [ (TyNumeric (NumericFixed 12 2 Refl), "numeric(12,2)"), (TyNumeric (NumericFixed 5 (-3) Refl), "numeric(5,-3)")
-  , (TyNumeric NumericIntegral, "numeric(integral)"), (TyRange (TyRange TyInt8), "range(range(int8))")
+  , (TyNumeric NumericIntegral, "numeric(integral)"), (TyRange (OverBase RangeInt8), "range(int8)")
   , (TyVector 16000 Refl, "vector(16000)"), (TySearch SearchEnglish, "search(english)")
   , (TyEnum sampleQual Unordered, "enum(unordered,6:a(b),c4:d:)e)"), (TySet (MkQualName (MkSchemaName "") ""), "set(0:0:)")
   , (TyRefinement sampleQual, "refinement(6:a(b),c4:d:)e)"), (TySum sampleQual, "sum(6:a(b),c4:d:)e)") ]

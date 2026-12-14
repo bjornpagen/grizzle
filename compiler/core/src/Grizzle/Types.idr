@@ -282,6 +282,60 @@ data OrderState : Type where
   Ordered : OrderState
   Unordered : OrderState
 
+||| A type PostgreSQL 19 ranges natively: int4range, int8range, numrange, daterange, tstzrange.
+public export
+data RangeBase = RangeInt4 | RangeInt8 | RangeNumeric | RangeDate | RangeTimestamp
+
+||| A range's endpoint: a base PostgreSQL ranges natively, or a refinement over one (its base carried, so the range's
+||| SQL type is decided by the type alone: one built-in range per base, for the DDL and every statement alike).
+public export
+data RangeOver = OverBase RangeBase | OverRefined QualName RangeBase
+
+||| The base under a range's endpoint.
+public export
+rangeBaseOf : RangeOver -> RangeBase
+rangeBaseOf (OverBase b) = b
+rangeBaseOf (OverRefined _ b) = b
+
+export
+Coded RangeBase where
+  toCode RangeInt4 = CNode 0 []
+  toCode RangeInt8 = CNode 1 []
+  toCode RangeNumeric = CNode 2 []
+  toCode RangeDate = CNode 3 []
+  toCode RangeTimestamp = CNode 4 []
+  fromCode (CNode 0 []) = Found RangeInt4
+  fromCode (CNode 1 []) = Found RangeInt8
+  fromCode (CNode 2 []) = Found RangeNumeric
+  fromCode (CNode 3 []) = Found RangeDate
+  fromCode (CNode 4 []) = Found RangeTimestamp
+  fromCode _ = Missing
+  codeLeftInverse RangeInt4 = Refl
+  codeLeftInverse RangeInt8 = Refl
+  codeLeftInverse RangeNumeric = Refl
+  codeLeftInverse RangeDate = Refl
+  codeLeftInverse RangeTimestamp = Refl
+
+export
+Coded RangeOver where
+  toCode (OverBase b) = CNode 0 [toCode b]
+  toCode (OverRefined q b) = CNode 1 [toCode q, toCode b]
+  fromCode (CNode 0 [b]) = underFound OverBase (fromCode b)
+  fromCode (CNode 1 [q, b]) = case (fromCode q, fromCode b) of
+    (Found q', Found b') => Found (OverRefined q' b')
+    _ => Missing
+  fromCode _ = Missing
+  codeLeftInverse (OverBase b) = rewrite codeLeftInverse b in Refl
+  codeLeftInverse (OverRefined q b) = rewrite codeLeftInverse q in rewrite codeLeftInverse b in Refl
+
+export
+DecEq RangeBase where
+  decEq = decCoded
+
+export
+Eq RangeBase where
+  a == b = isYes (decCoded a b)
+
 ||| The type of an attribute, a parameter or a literal: one of the schema description's `Type` kinds. A text's
 ||| patterns and byte bound, and the handles a column of an enumerated type admits, are refinements the
 ||| attribute's declaration carries; they are not part of the type, so two texts of different bounds compare.
@@ -307,8 +361,8 @@ data ScalarTy : Type where
   TyCidr : ScalarTy
   TyNumeric : NumericPrecision -> ScalarTy
   TyText : ScalarTy
-  ||| A range over its endpoint type.
-  TyRange : ScalarTy -> ScalarTy
+  ||| A range over its endpoint: only a type PostgreSQL ranges, or a refinement over one, is a range's endpoint.
+  TyRange : RangeOver -> ScalarTy
   ||| A vector of its dimensions, within pgvector's bound (proved, erased).
   TyVector : (dimensions : Bits32) -> (0 ok : validDims dimensions = True) -> ScalarTy
   TySearch : SearchConfig -> ScalarTy
@@ -391,7 +445,7 @@ scalarCode TyInet = CNode 13 []
 scalarCode TyCidr = CNode 14 []
 scalarCode (TyNumeric p) = CNode 15 [toCode p]
 scalarCode TyText = CNode 16 []
-scalarCode (TyRange t) = CNode 17 [scalarCode t]
+scalarCode (TyRange o) = CNode 17 [toCode o]
 scalarCode (TyVector n _) = CNode 18 [CBits32 n]
 scalarCode (TySearch c) = CNode 19 [toCode c]
 scalarCode (TyRefinement q) = CNode 20 [toCode q]
@@ -417,7 +471,7 @@ scalarOfCode (CNode 13 []) = Found TyInet
 scalarOfCode (CNode 14 []) = Found TyCidr
 scalarOfCode (CNode 15 [p]) = underFound TyNumeric (fromCode p)
 scalarOfCode (CNode 16 []) = Found TyText
-scalarOfCode (CNode 17 [t]) = underFound TyRange (scalarOfCode t)
+scalarOfCode (CNode 17 [o]) = underFound TyRange (fromCode o)
 scalarOfCode (CNode 18 [CBits32 n]) = vectorOf n
 scalarOfCode (CNode 19 [c]) = underFound TySearch (fromCode c)
 scalarOfCode (CNode 20 [q]) = underFound TyRefinement (fromCode q)
@@ -446,13 +500,41 @@ scalarLeftInverse TyInet = Refl
 scalarLeftInverse TyCidr = Refl
 scalarLeftInverse (TyNumeric p) = rewrite codeLeftInverse p in Refl
 scalarLeftInverse TyText = Refl
-scalarLeftInverse (TyRange t) = rewrite scalarLeftInverse t in Refl
+scalarLeftInverse (TyRange o) = rewrite codeLeftInverse o in Refl
 scalarLeftInverse (TyVector n ok) = vectorWithHolds (validDims n) Refl ok
 scalarLeftInverse (TySearch c) = rewrite codeLeftInverse c in Refl
 scalarLeftInverse (TyRefinement q) = rewrite codeLeftInverse q in Refl
 scalarLeftInverse (TySum q) = rewrite codeLeftInverse q in Refl
 scalarLeftInverse (TyEnum q o) = rewrite codeLeftInverse q in rewrite codeLeftInverse o in Refl
 scalarLeftInverse (TySet q) = rewrite codeLeftInverse q in Refl
+
+||| A range base's endpoint type.
+public export
+rangeBaseTy : RangeBase -> ScalarTy
+rangeBaseTy RangeInt4 = TyInt4
+rangeBaseTy RangeInt8 = TyInt8
+rangeBaseTy RangeNumeric = TyNumeric NumericAny
+rangeBaseTy RangeDate = TyDate
+rangeBaseTy RangeTimestamp = TyTimestamp
+
+||| A range's endpoint type: its base's, or the refinement's (upper of a range of Moments is a Moment).
+public export
+rangeElemTy : RangeOver -> ScalarTy
+rangeElemTy (OverBase b) = rangeBaseTy b
+rangeElemTy (OverRefined q _) = TyRefinement q
+
+||| The type PostgreSQL ranges natively, from an endpoint type that is one; none for any other.
+public export
+data RangeBaseOf = IsRangeBase RangeBase | NotRangeBase
+
+export
+rangeBaseOfTy : ScalarTy -> RangeBaseOf
+rangeBaseOfTy TyInt4 = IsRangeBase RangeInt4
+rangeBaseOfTy TyInt8 = IsRangeBase RangeInt8
+rangeBaseOfTy (TyNumeric NumericAny) = IsRangeBase RangeNumeric
+rangeBaseOfTy TyDate = IsRangeBase RangeDate
+rangeBaseOfTy TyTimestamp = IsRangeBase RangeTimestamp
+rangeBaseOfTy _ = NotRangeBase
 
 export
 Coded ScalarTy where

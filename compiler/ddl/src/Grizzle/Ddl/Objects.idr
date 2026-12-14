@@ -28,6 +28,7 @@ import Grizzle.Regex.Are
 import Grizzle.Regex.Ir
 import Grizzle.Regex.Automata
 import Grizzle.Scalar.Interval
+import Grizzle.Scalar.Sql
 import Grizzle.Logical.Tuple
 import Grizzle.Logical.Typing
 import Grizzle.Logical.Sql
@@ -185,16 +186,6 @@ byteaChecks _ (MkCheckedBytea NoByteBound ContentOpaque) = Done []
 byteaChecks _ (MkCheckedBytea (AtMostBytes n) ContentOpaque) = Done [("bytes", ByteBoundCheck n)]
 byteaChecks p (MkCheckedBytea b ContentUtf8) = utf8Checks (p ++ [AtKey "bytes"]) b
 
--- The built-in range of an endpoint type: PostgreSQL's canonical ranges (int4range, int8range and daterange are
--- discrete, so [1,5] and [1,6) are one value). A range over a refinement is its base's (resolve).
-builtinRange : JsonPath -> ScalarTy -> Outcome BuiltinType
-builtinRange _ TyInt4 = Done TInt4Range
-builtinRange _ TyInt8 = Done TInt8Range
-builtinRange _ (TyNumeric NumericAny) = Done TNumRange
-builtinRange _ TyDate = Done TDateRange
-builtinRange _ TyTimestamp = Done TTstzRange
-builtinRange p e = notYet p ("a range of " ++ spellingText (spellTy e))
-
 -- A scalar type as a table column's type and the checks it states. A refinement resolves by its declaration
 -- (resolve); the types not built yet are refused at the node.
 resolveBase : JsonPath -> ScalarTy -> TypeFacts -> Outcome Resolved
@@ -222,7 +213,9 @@ resolveBase p ty facts = case ty of
   TyNumeric NumericIntegral => Done (MkResolved (TyBuiltin TNumeric) [("integral", IntegralCheck)] FromAttributeType)
   TyNumeric (NumericFixed _ _ _) => notYet p "a fixed-precision numeric"
   TyRefinement _ => notYet p "a refinement type over a refinement type"
-  TyRange e => mapOutcome (\b => MkResolved (TyBuiltin b) [] FromAttributeType) (builtinRange p e)
+  -- a range is its base's built-in range, Scalar.Sql's one rangeBuiltin (PostgreSQL's canonical ranges: int4range,
+  -- int8range and daterange are discrete, so [1,5] and [1,6) are one value); a refinement's is checked in resolve
+  TyRange o => plain (rangeBuiltin (rangeBaseOf o))
   TyVector _ _ => notYet p "a vector type"
   TySearch _ => notYet p "a text search type"
   TySum _ => notYet p "a sum-typed value"
@@ -258,10 +251,10 @@ resolve _ render p (TyRefinement q) _ = case lookupDecl s DeclRefinement q.name 
     Internal e => Internal e
     _ => Done (MkResolved (TyBuiltin TText) [] FromAttributeType)
   Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement q)))
-resolve _ render p (TyRange (TyRefinement q)) _ = case lookupDecl s DeclRefinement q.name of
-  Found d => andThen (builtinRange p (refinementBaseTy d)) (\b =>
+resolve _ render p (TyRange (OverRefined q rb)) _ = case lookupDecl s DeclRefinement q.name of
+  Found d => let b = rangeBuiltin rb in
     andThen (rangeChecks b (refinementCheck d)) (\cs =>
-    mapOutcome (\qi => MkResolved (TyBuiltin b) cs (FromRefinement qi)) (refinementQual (schemaText q.schema) q.name)))
+    mapOutcome (\qi => MkResolved (TyBuiltin b) cs (FromRefinement qi)) (refinementQual (schemaText q.schema) q.name))
   Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement q)))
   where
     -- An interval bound as the range of its base it states, in PostgreSQL's range input syntax.
