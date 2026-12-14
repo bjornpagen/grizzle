@@ -16,7 +16,16 @@ import Grizzle.Ddl.Key
 
 %default total
 
--- A column privilege is keyed independently of every other column on its table.
+-- A grant's typed key (Ddl.Key.GrantKey): a column privilege is keyed independently of every other column on its table.
+grantKeyOf : GrantObj k -> GrantKey
+grantKeyOf (GrantUsage s r)                = UsageKey (identText (roleIdent r)) (identText s)
+grantKeyOf (GrantSelect t c r)             = ColumnKey (identText (roleIdent r)) PrivSelect (identText t.schema) (identText t.name) (identText c)
+grantKeyOf (GrantStagingTableInsert t c r) = ColumnKey (identText (roleIdent r)) PrivInsert (identText t.schema) (identText t.name) (identText c)
+grantKeyOf (GrantInsert _ t c r)           = ColumnKey (identText (roleIdent r)) PrivInsert (identText t.schema) (identText t.name) (identText c)
+grantKeyOf (GrantUpdate _ t c r)           = ColumnKey (identText (roleIdent r)) PrivUpdate (identText t.schema) (identText t.name) (identText c)
+grantKeyOf (GrantDelete _ t r)             = DeleteKey (identText (roleIdent r)) (identText t.schema) (identText t.name)
+
+-- What a grant's CREATE resolves: its target (a schema or a table) and its grantee.
 grantTarget : GrantObj k -> ObjKey
 grantTarget (GrantUsage s _)                = schemaKey s
 grantTarget (GrantSelect t _ _)             = typeRelKey t
@@ -33,22 +42,8 @@ grantee (GrantInsert _ _ _ r)           = roleIdent r
 grantee (GrantUpdate _ _ _ r)           = roleIdent r
 grantee (GrantDelete _ _ r)             = roleIdent r
 
-grantPrivCols : GrantObj k -> (String, List String)
-grantPrivCols (GrantUsage _ _)                = ("USAGE", [])
-grantPrivCols (GrantSelect _ c _)             = ("SELECT", [identText c])
-grantPrivCols (GrantStagingTableInsert _ c _) = ("INSERT", [identText c])
-grantPrivCols (GrantInsert _ _ c _)           = ("INSERT", [identText c])
-grantPrivCols (GrantUpdate _ _ c _)           = ("UPDATE", [identText c])
-grantPrivCols (GrantDelete _ _ _)             = ("DELETE", [])
-
-classText : ObjClass -> String
-classText c = show (cast {to = Nat} (objClassTag c))
-
 grantKey : GrantObj k -> ObjKey
-grantKey g =
-  let MkObjKey cls target = grantTarget g
-      (priv, cols) = grantPrivCols g
-   in MkObjKey KeyGrant (identText (grantee g) :: priv :: classText cls :: target ++ cols)
+grantKey g = MkObjKey KeyGrant (grantKeyParts (grantKeyOf g))
 
 clausesRefs : RlsClauses c -> Acc
 clausesRefs (SelectUsing u)        acc = exprRefs u acc

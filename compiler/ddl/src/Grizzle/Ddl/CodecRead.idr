@@ -82,10 +82,12 @@ readKey : List JsonSegment -> Json -> StoredRead ObjKey
 readKey rp v =
   bind (exactly rp ["class", "parts"] v) (\ms =>
   bind (field rp ms "class" (lookupText classOf "an object class")) (\c =>
-  bind (field rp ms "parts" (elements text)) (\ps => case (c, ps) of
-    -- A grouped REVOKE from an older snapshot could also revoke a column the new plan keeps.
-    (KeyGrant, role :: priv :: cls :: schema :: rel :: col :: extra :: _) =>
-      refuse (AtKey "parts" :: rp) "one column per privilege"
+  bind (field rp ms "parts" (elements text)) (\ps => case c of
+    -- A grant's key is one of GrantKey's three shapes exactly: a grouped or table-wide SELECT, INSERT or UPDATE key
+    -- (whose REVOKE would cascade over the table's column grants) is none of them.
+    KeyGrant => case readGrantKey ps of
+      Found _ => StoredIs (MkObjKey c ps)
+      Missing => refuse (AtKey "parts" :: rp) "a grant key: USAGE on a schema, DELETE on a table, or one privilege on one column"
     _ => StoredIs (MkObjKey c ps))))
 
 readPart : List JsonSegment -> Json -> StoredRead StoredPart
@@ -148,6 +150,14 @@ readParts rp v@(JObject ms) = case member "kind" ms of
   _ => refuse (AtKey "kind" :: rp) "\"none\", \"table\", \"domain\", \"function\" or \"foreignKey\""
 readParts rp _ = refuse rp "an object"
 
+-- A grant's stored drop revokes exactly what its key grants: a column key's drop is a one-column REVOKE, so no stored
+-- drop can revoke a privilege on the whole table (which would cascade over every column grant).
+grantDrop : List JsonSegment -> ObjKey -> String -> StoredRead ()
+grantDrop rp (MkObjKey KeyGrant ps) dr = case readGrantKey ps of
+  Found g => if isPrefixOf (grantRevokePrefix g) dr then StoredIs () else refuse (AtKey "drop" :: rp) ("a drop beginning " ++ grantRevokePrefix g)
+  Missing => refuse (AtKey "key" :: rp) "a grant key"
+grantDrop _ _ _ = StoredIs ()
+
 ||| Reads one stored object strictly, at the given path (the snapshot's `objects[i]`).
 export
 readStored : JsonPath -> Json -> StoredRead StoredObject
@@ -157,7 +167,8 @@ readStored p v =
   bind (field rp ms "deps" (elements readKey)) (\ds =>
   bind (field rp ms "drop" text) (\dr =>
   bind (field rp ms "key" readKey) (\k =>
+  bind (grantDrop rp k dr) (\_ =>
   bind (field rp ms "kind" (lookupText kindOf "an object kind")) (\kd =>
   bind (field rp ms "parts" readParts) (\ps =>
   bind (field rp ms "statements" (elements text)) (\ss =>
-  bind (nonEmpty (AtKey "statements" :: rp) "statement" ss) (\ss1 => StoredIs (MkStoredObject k kd ds ss1 dr ps)))))))))
+  bind (nonEmpty (AtKey "statements" :: rp) "statement" ss) (\ss1 => StoredIs (MkStoredObject k kd ds ss1 dr ps))))))))))

@@ -51,6 +51,63 @@ Ord ObjKey where
       EQ  => compare p1 p2
       ord => ord
 
+||| A column privilege: one column's SELECT, INSERT or UPDATE (PostgreSQL's attacl bits grizzle grants).
+public export
+data ColumnPrivilege = PrivSelect | PrivInsert | PrivUpdate
+
+export
+privilegeText : ColumnPrivilege -> String
+privilegeText PrivSelect = "SELECT"
+privilegeText PrivInsert = "INSERT"
+privilegeText PrivUpdate = "UPDATE"
+
+||| A grant's identity, typed: USAGE on a schema, DELETE on a table, or one privilege on one column of a table; each
+||| with its grantee. There is no table-wide SELECT, INSERT or UPDATE, so no key can stand for one (its REVOKE would
+||| cascade over every column grant of the table).
+public export
+data GrantKey : Type where
+  ||| USAGE on a schema: grantee, schema.
+  UsageKey : (role : String) -> (schema : String) -> GrantKey
+  ||| DELETE on a table: grantee, schema, table.
+  DeleteKey : (role : String) -> (schema : String) -> (table : String) -> GrantKey
+  ||| One privilege on one column: grantee, privilege, schema, table, column.
+  ColumnKey : (role : String) -> ColumnPrivilege -> (schema : String) -> (table : String) -> (column : String) -> GrantKey
+
+classTagText : ObjClass -> String
+classTagText c = show (cast {to = Nat} (objClassTag c))
+
+||| A grant key's parts: grantee, privilege, its target's class tag, the target's parts, the column.
+export
+grantKeyParts : GrantKey -> List String
+grantKeyParts (UsageKey r s) = [r, "USAGE", classTagText KeySchema, s]
+grantKeyParts (DeleteKey r s t) = [r, "DELETE", classTagText KeyTypeRel, s, t]
+grantKeyParts (ColumnKey r p s t c) = [r, privilegeText p, classTagText KeyTypeRel, s, t, c]
+
+||| A grant key read back from its parts strictly: exactly one of the three shapes, its privilege and its target's class
+||| as the shape states them, and nothing else (a table-wide SELECT, INSERT or UPDATE key is none of them).
+export
+readGrantKey : List String -> Lookup GrantKey
+readGrantKey ps = case ps of
+  [r, "USAGE", cls, s] => if cls == classTagText KeySchema then Found (UsageKey r s) else Missing
+  [r, "DELETE", cls, s, t] => if cls == classTagText KeyTypeRel then Found (DeleteKey r s t) else Missing
+  [r, priv, cls, s, t, c] => case (privOf priv, cls == classTagText KeyTypeRel) of
+    (Found p, True) => Found (ColumnKey r p s t c)
+    _ => Missing
+  _ => Missing
+  where
+    privOf : String -> Lookup ColumnPrivilege
+    privOf "SELECT" = Found PrivSelect
+    privOf "INSERT" = Found PrivInsert
+    privOf "UPDATE" = Found PrivUpdate
+    privOf _ = Missing
+
+||| A grant key's REVOKE prefix: what its stored drop must begin with, one-column for a column key.
+export
+grantRevokePrefix : GrantKey -> String
+grantRevokePrefix (UsageKey _ _) = "REVOKE USAGE ON SCHEMA "
+grantRevokePrefix (DeleteKey _ _ _) = "REVOKE DELETE ON TABLE "
+grantRevokePrefix (ColumnKey _ p _ _ _) = "REVOKE " ++ privilegeText p ++ " ("
+
 export
 qualParts : QualIdent -> List String
 qualParts q = [identText q.schema, identText q.name]

@@ -20,6 +20,9 @@ import Grizzle.Ddl.Object
 import Grizzle.Ddl.Snapshot
 import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Draft
+import Grizzle.Json
+import Grizzle.Ddl.Codec
+import Grizzle.Ddl.CodecRead
 import System
 import Data.List
 import Data.String
@@ -75,10 +78,32 @@ cases pg mk = do
 state : String
 state = "SELECT has_column_privilege('r__aclproof__reader', 'aclproof.item', 'id', 'SELECT') AS can_id, has_column_privilege('r__aclproof__reader', 'aclproof.item', 'title', 'SELECT') AS can_title;"
 
+-- A stored grant as a snapshot holds it: its key's parts and its drop.
+storedGrant : List String -> String -> Json
+storedGrant parts drop =
+  JObject [ ("deps", JArray []), ("drop", JString drop)
+          , ("key", JObject [("class", JString "grant"), ("parts", JArray (map JString parts))])
+          , ("kind", JString "grant"), ("parts", JObject [("kind", JString "none")]), ("statements", JArray [JString "GRANT"]) ]
+
+reads : Json -> Bool
+reads j = case readStored [] j of
+  StoredIs _ => True
+  StoredUnreadable _ _ => False
+
+columnDrop : String
+columnDrop = "REVOKE SELECT (\"title\") ON TABLE \"aclproof\".\"item\" FROM \"r__aclproof__reader\""
+
 checks : List (String, String, String) -> List (String, Bool)
 checks [(_, _, narrow), (_, _, widen)] =
   [ ("narrowing revokes title alone and leaves id", isInfixOf "REVOKE SELECT (\"title\")" narrow && not (isInfixOf "(\"id\")" narrow))
-  , ("widening grants title alone and leaves id", isInfixOf "GRANT SELECT (\"title\")" widen && not (isInfixOf "(\"id\")" widen)) ]
+  , ("widening grants title alone and leaves id", isInfixOf "GRANT SELECT (\"title\")" widen && not (isInfixOf "(\"id\")" widen))
+  , ("a stored column grant reads back", reads (storedGrant ["r__aclproof__reader", "SELECT", "3", "aclproof", "item", "title"] columnDrop))
+  , ("a stored table-wide SELECT grant is refused: its REVOKE would cascade over every column grant",
+      not (reads (storedGrant ["r__aclproof__reader", "SELECT", "3", "aclproof", "item"] "REVOKE SELECT ON TABLE \"aclproof\".\"item\" FROM \"r__aclproof__reader\"")))
+  , ("a stored column grant whose drop revokes the whole table is refused",
+      not (reads (storedGrant ["r__aclproof__reader", "SELECT", "3", "aclproof", "item", "title"] "REVOKE SELECT ON TABLE \"aclproof\".\"item\" FROM \"r__aclproof__reader\"")))
+  , ("a stored grouped grant is refused", not (reads (storedGrant ["r__aclproof__reader", "SELECT", "3", "aclproof", "item", "id", "title"] "REVOKE SELECT (\"id\", \"title\") ON TABLE x FROM y")))
+  , ("a stored USAGE grant on a table class is refused", not (reads (storedGrant ["r__aclproof__reader", "USAGE", "3", "aclproof"] "REVOKE USAGE ON SCHEMA \"aclproof\" FROM y"))) ]
 checks _ = [("two cases", False)]
 
 covering
