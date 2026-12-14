@@ -13,6 +13,7 @@
 module CoordinatedTest
 
 import Data.List
+import Grizzle.Check.Codebook
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -62,13 +63,13 @@ idOf = contractId . serving
 target : RootName -> String -> Target Ev
 target r contract =
   let cat = MkCatalogue [] [] in
-  MkTarget r (sha256Utf8 contract) AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (coarsePlan cat)
+  MkTarget r (sha256Utf8 contract) AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (coarsePlan cat) emptyCodebook
 
 grown : RootName -> String -> Target Ev
 grown r contract =
   let t = target r contract in { objects $= (DbSchema (spell (InternalsSchema r)) ::) } t
 
-request : Previous -> Generation -> Target Ev -> Request Ev
+request : History Snapshot -> Generation -> Target Ev -> Request Ev
 request p g t = MkRequest p g t noAuthorization
 
 ok : Either CoordinationError (Coordinated inv Ev) -> Bool
@@ -105,18 +106,18 @@ fileCounts (Right c) = map (\(r, fs) => (r, length fs)) (folders c)
 fileCounts _ = []
 
 -- The snapshot a fresh installation of `t` commits.
-committedOf : (0 pg : Pg19Assumed) -> Target Ev -> Previous
-committedOf pg t = case draft pg FreshInstallation t noAuthorization of
+committedOf : (0 pg : Pg19Assumed) -> Target Ev -> History Snapshot
+committedOf pg t = case draft pg Fresh t noAuthorization of
   Done (Drafted _ _ s) => Installed s
   Done (Restamped s) => Installed s
-  _ => FreshInstallation
+  _ => Fresh
 
 checks : (0 pg : Pg19Assumed) -> RootName -> RootName -> UserName -> List (String, Bool)
 checks pg q a who =
   let pub0 = MkGeneration (Initial q) (idOf "qti-0") [offer a who wide] []
       read0 = MkGeneration (Initial a) (idOf "analytics-0") [] [Reads q (offer a who wide)]
       fresh = \w => coordinate pg (MkInventory [] [q, a]) w
-                [request FreshInstallation read0 (target a "analytics-0"), request FreshInstallation pub0 (target q "qti-0")]
+                [request Fresh read0 (target a "analytics-0"), request Fresh pub0 (target q "qti-0")]
       pub1 = MkGeneration (Following (versionOf pub0)) (idOf "qti-1") [offer a who narrow] []
       read1 = MkGeneration (Following (versionOf read0)) (idOf "analytics-1") [] [Reads q (offer a who narrow)]
       qPrev = committedOf pg (target q "qti-0")
@@ -129,8 +130,8 @@ checks pg q a who =
       advanced = case qPrev of
         Installed s => case draft pg (Installed s) (target q "qti-1") noAuthorization of
           Done (Restamped s1) => Installed s1
-          _ => FreshInstallation
-        FreshInstallation => FreshInstallation in
+          _ => Fresh
+        Fresh => Fresh in
       [ ("a fresh database drafts both installations, the publisher first", firstFolder (fresh emptyWorld) == [q, a])
       , ("the publisher narrowing what its unchanged reader requires is refused (Incompatible)",
           incompatible (coordinate pg (MkInventory [q, a] []) committed
@@ -139,23 +140,23 @@ checks pg q a who =
           ok (coordinate pg (MkInventory [q, a] []) committed
             [request qPrev pub1 (grown q "qti-1"), request aPrev read1 (grown a "analytics-1")]))
       , ("an inventory naming an installation no request carries is refused",
-          rootsDiffer (coordinate pg (MkInventory [] [q, a]) emptyWorld [request FreshInstallation pub0 (target q "qti-0")]))
+          rootsDiffer (coordinate pg (MkInventory [] [q, a]) emptyWorld [request Fresh pub0 (target q "qti-0")]))
       , ("a generation stating another contract than its target serves is refused",
           mismatched (coordinate pg (MkInventory [] [q]) emptyWorld
-            [request FreshInstallation (MkGeneration (Initial q) (idOf "qti-1") [] []) (target q "qti-0")]))
+            [request Fresh (MkGeneration (Initial q) (idOf "qti-1") [] []) (target q "qti-0")]))
       , ("a committed snapshot that is not the generation's predecessor is refused",
           wrongPredecessor (coordinate pg (MkInventory [q] []) qOnly
             [request (committedOf pg (target q "other-0")) restamp (target q "qti-1")]))
       , ("a committed snapshot already at the advancing generation is refused: it is not the committed candidate's",
           wrongPredecessor (coordinate pg (MkInventory [q] []) qOnly [request advanced restamp (target q "qti-1")]))
       , ("a fresh installation's request for a root the database holds is refused",
-          wrongPredecessor (coordinate pg (MkInventory [q] []) qOnly [request FreshInstallation alone (target q "qti-0")]))
+          wrongPredecessor (coordinate pg (MkInventory [q] []) qOnly [request Fresh alone (target q "qti-0")]))
       , ("a zero-DDL restamp to another contract publishes its generation in one folder of no file",
           fileCounts (coordinate pg (MkInventory [q] []) qOnly [request qPrev restamp (target q "qti-1")]) == [(q, 0)])
       , ("installations reading each other cannot be ordered",
           cycle (coordinate pg (MkInventory [] [q, a]) emptyWorld
-            [ request FreshInstallation (MkGeneration (Initial q) (idOf "q") [offer a who wide] [Reads a (offer q who wide)]) (target q "q")
-            , request FreshInstallation (MkGeneration (Initial a) (idOf "a") [offer q who wide] [Reads q (offer a who wide)]) (target a "a") ])) ]
+            [ request Fresh (MkGeneration (Initial q) (idOf "q") [offer a who wide] [Reads a (offer q who wide)]) (target q "q")
+            , request Fresh (MkGeneration (Initial a) (idOf "a") [offer q who wide] [Reads q (offer a who wide)]) (target a "a") ])) ]
 
 -- Codex's 64-case overlap matrix (results953): qti publishes ItemRevision to analytics' analyst, analytics v0 reads it
 -- whole (revision, title), metis publishes the same; every combination of analytics keeping its old contract, qti
@@ -192,7 +193,7 @@ overlapMatrix pg q a m who =
     service r label = singleContract (MkMember (identText (spell (LoginRole r who))) (sha256Utf8 label))
 
     serve : RootName -> InstallationContract -> List InstallationContract -> Target Ev
-    serve r c held = let cat = MkCatalogue [] [] in MkTarget r (contractId c) AdviceOff c held [DbSchema (spell (UserSchema r))] cat (coarsePlan cat)
+    serve r c held = let cat = MkCatalogue [] [] in MkTarget r (contractId c) AdviceOff c held [DbSchema (spell (UserSchema r))] cat (coarsePlan cat) emptyCodebook
 
     expectedOf : (Bool, Bool, Bool, Bool, Bool, Bool) -> Bool
     expectedOf (keeps, title, samePolicy, usesTitle, alsoOld, switch) =

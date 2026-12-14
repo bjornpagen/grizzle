@@ -44,7 +44,7 @@ import Grizzle.Ddl.Snapshot
 public export
 record Request (0 lockEv : DeclPath -> List LockKey -> Type) where
   constructor MkRequest
-  prior         : Previous
+  prior         : History Snapshot
   generation    : Generation
   goal          : Target lockEv
   authorization : MigrationAuth
@@ -159,21 +159,21 @@ fits committed p =
   let r = p.request
       held = findFirst (\g => (versionOf g).root == r.goal.root) committed
       atCommitted = case (r.prior, held) of
-        (FreshInstallation, Missing) => True
+        (Fresh, Missing) => True
         (Installed s, Found g) => snapshotVersion s == versionOf g
         _ => False
       v = versionOf r.generation
       root = r.goal.root
       next = \s => if snapshotVersion s == v then Right () else Left (GenerationMismatch root)
       follows = case (r.prior, r.generation.predecessor) of
-        (FreshInstallation, Initial _) => True
+        (Fresh, Initial _) => True
         (Installed s, Following w) => snapshotVersion s == w
         _ => False in
   if not atCommitted then Left (PredecessorMismatch root) else
   case p.draft of
     Unchanged => case r.prior of
       Installed s => if snapshotVersion s == v then Right () else Left (PredecessorMismatch root)
-      FreshInstallation => Left (PredecessorMismatch root)
+      Fresh => Left (PredecessorMismatch root)
     Restamped s => if follows then next s else Left (PredecessorMismatch root)
     Drafted _ _ s => if follows then next s else Left (PredecessorMismatch root)
 
@@ -196,7 +196,7 @@ overlap committed p =
       own = contractId r.goal.contract
       nextMembers = concatMap (forget . contractMembers) (r.goal.contract :: r.goal.retained) in
   case r.prior of
-    FreshInstallation => Right ()
+    Fresh => Right ()
     Installed s =>
       let v = snapshotVersion s
           oldMembers = concatMap (forget . contractMembers) (snapshotAccepted s)

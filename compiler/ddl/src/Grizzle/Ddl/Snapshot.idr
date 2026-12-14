@@ -5,7 +5,8 @@ module Grizzle.Ddl.Snapshot
 -- mode its plans were made under, its generation (the folder's ordinal and its installation contract), the installation
 -- contracts it accepts (each its logins' members, its id their framed digest), and every installed object in its
 -- stored form (Ddl.Codec), in key order, with the program catalogue and the lock plan it was installed under (so a
--- new generation's locks are checked against the generation still serving). It is canonical JSON: written by snapshotJson, read back strictly by
+-- new generation's locks are checked against the generation still serving), and its codebook (every enumeration's codes,
+-- the history the next version's codes carry: Check.Codebook). It is canonical JSON: written by snapshotJson, read back strictly by
 -- readSnapshot, which refuses any member it does not hold, any order but key order, and any repeated key, so one
 -- snapshot has one text.
 
@@ -25,6 +26,8 @@ import Grizzle.Analysis.Robust
 import Grizzle.Analysis.LockPlanJson
 import Grizzle.Base.Bytes
 import Grizzle.Scalar.Registry
+import public Grizzle.Desc.History
+import Grizzle.Check.Codebook
 import Data.List1
 
 %default total
@@ -163,6 +166,7 @@ record Snapshot where
   0 objectsOrdered : KeysIncreasing objects
   catalogue : Catalogue
   locks : LockPlan
+  codebook : Codebook
 
 ||| The installed generation's program catalogue.
 export
@@ -173,6 +177,11 @@ snapshotCatalogue = catalogue
 export
 snapshotLocks : Snapshot -> LockPlan
 snapshotLocks = locks
+
+||| The installed generation's codebook: the codes every stored enumeration value holds.
+export
+snapshotCodebook : Snapshot -> Codebook
+snapshotCodebook = codebook
 
 export
 snapshotRoot : Snapshot -> RootName
@@ -220,8 +229,8 @@ ownAccepted own cs with (holdsContract (contractId own) cs) proof held
 ||| refused, never dropped.
 export
 mkSnapshot : RootName -> Digest -> AdviceMode -> (ordinal : Nat) -> (own : InstallationContract)
-          -> (retained : List InstallationContract) -> List StoredObject -> Catalogue -> LockPlan -> SnapshotBuild
-mkSnapshot r d m n own retained os cat lp =
+          -> (retained : List InstallationContract) -> List StoredObject -> Catalogue -> LockPlan -> Codebook -> SnapshotBuild
+mkSnapshot r d m n own retained os cat lp cb =
   let cs = sortBy (\a, b => compareDigest (contractId a) (contractId b)) (own :: retained) in
   case orderOf contractBelow cs of
     NotBelowNext c => DuplicateContract (contractId c)
@@ -229,7 +238,7 @@ mkSnapshot r d m n own retained os cat lp =
       Missing => DuplicateContract (contractId own)
       Found ga => case orderOf keyBelow (sortBy (\a, b => compare a.key b.key) os) of
         NotBelowNext o => DuplicateObject o.key
-        InOrder op => Built (MkSnapshot r d m (MkFolderGeneration n (contractId own)) cs cp ga _ op cat lp)
+        InOrder op => Built (MkSnapshot r d m (MkFolderGeneration n (contractId own)) cs cp ga _ op cat lp cb)
 
 -- Writing -----------------------------------------------------------------------------------------------------------
 
@@ -248,12 +257,12 @@ contractJson c =
 export
 snapshotJson : Snapshot -> Json
 snapshotJson s =
-  JObject [ ("adviceMode", JString (adviceModeText s.adviceMode)), ("catalogue", catalogueJson s.catalogue)
-          , ("accepted", JArray (map contractJson s.accepted))
+  JObject [ ("accepted", JArray (map contractJson s.accepted)), ("adviceMode", JString (adviceModeText s.adviceMode))
+          , ("catalogue", catalogueJson s.catalogue), ("codebook", codebookJson s.codebook)
           , ("description", JString (digestHex s.description)), ("format", JString "grizzle.snapshot")
           , ("generation", JObject [("contract", JString (digestHex s.generation.contract)), ("ordinal", JInt (natToInteger s.generation.ordinal))])
           , ("locks", lockPlanJson s.locks), ("objects", JArray (map storedJson s.objects)), ("root", JString (userNameText s.root))
-          , ("version", JInt 2) ]
+          , ("version", JInt 3) ]
 
 -- Reading -----------------------------------------------------------------------------------------------------------
 
@@ -280,9 +289,10 @@ readDigest rp v = bind (text rp v) (\t => case fromHex t of
   _ => refuse rp "a SHA-256 digest of 64 lowercase hexadecimal digits")
 
 readVersion : List JsonSegment -> Json -> StoredRead ()
-readVersion _ (JInt 2) = StoredIs ()
-readVersion rp (JInt 1) = refuse rp "2 (a version 1 snapshot holds no generation and no contract members; no next installation holds one: uninstall it at its pin and regenerate)"
-readVersion rp _ = refuse rp "2"
+readVersion _ (JInt 3) = StoredIs ()
+readVersion rp (JInt 2) = refuse rp "3 (a version 2 snapshot holds no codebook; no installation holding data holds one: uninstall it at its pin and regenerate)"
+readVersion rp (JInt 1) = refuse rp "3 (a version 1 snapshot holds no generation, no contract members and no codebook; no next installation holds one: uninstall it at its pin and regenerate)"
+readVersion rp _ = refuse rp "3"
 
 readOrdinal : List JsonSegment -> Json -> StoredRead Nat
 readOrdinal rp (JInt n) = if n >= 0 then StoredIs (integerToNat n) else refuse rp "a generation ordinal, 0 or more"
@@ -319,6 +329,12 @@ readWhole what read rp v = case read v of
   Found x => StoredIs x
   Missing => refuse rp what
 
+-- The codebook's own reader (Check.Codebook.readCodebook) names its failing node below the member.
+readBook : List JsonSegment -> Json -> StoredRead Codebook
+readBook rp v = case readCodebook v of
+  Right cb => StoredIs cb
+  Left (MkCodebookUnreadable p what) => refuse (reverse p ++ rp) what
+
 readFormat : List JsonSegment -> Json -> StoredRead ()
 readFormat _ (JString "grizzle.snapshot") = StoredIs ()
 readFormat rp _ = refuse rp "\"grizzle.snapshot\""
@@ -339,16 +355,23 @@ generationAccepted g cs with (holdsContract g.contract cs) proof held
   _ | True = StoredIs Refl
   _ | False = refuse [AtKey "generation"] "a generation whose contract the snapshot accepts"
 
-||| Reads a committed snapshot strictly: exactly its members, its format and version, contract ids and objects in
-||| strictly increasing order.
+-- The members of the snapshot's object, whatever they are: its format and version are read before its shape, so a
+-- snapshot of another version, which holds other members, is refused for its version.
+objectOf : Json -> StoredRead (List (String, Json))
+objectOf (JObject ms) = StoredIs ms
+objectOf _ = refuse [] "an object"
+
+||| Reads a committed snapshot strictly: its format and version first, then exactly its members, contract ids and
+||| objects in strictly increasing order.
 export
 readSnapshot : Json -> SnapshotRead
 readSnapshot v =
   let rp = the (List JsonSegment) [] in
   let read =
-        bind (exactly rp ["accepted", "adviceMode", "catalogue", "description", "format", "generation", "locks", "objects", "root", "version"] v) (\ms =>
-        bind (field rp ms "format" readFormat) (\_ =>
-        bind (field rp ms "version" readVersion) (\_ =>
+        bind (objectOf v) (\given =>
+        bind (field rp given "format" readFormat) (\_ =>
+        bind (field rp given "version" readVersion) (\_ =>
+        bind (exactly rp ["accepted", "adviceMode", "catalogue", "codebook", "description", "format", "generation", "locks", "objects", "root", "version"] v) (\ms =>
         bind (field rp ms "adviceMode" readMode) (\m =>
         bind (field rp ms "accepted" readContracts) (\(Element cs cp) =>
         bind (field rp ms "generation" readGeneration) (\g =>
@@ -357,7 +380,8 @@ readSnapshot v =
         bind (field rp ms "objects" readObjects) (\(Element os op) =>
         bind (field rp ms "catalogue" (readWhole "a program catalogue" catalogueFromJson)) (\cat =>
         bind (field rp ms "locks" (readWhole "a lock plan" lockPlanFromJson)) (\lp =>
-        bind (field rp ms "root" readRoot) (\r => StoredIs (MkSnapshot r d m g cs cp ga os op cat lp))))))))))))) in
+        bind (field rp ms "codebook" readBook) (\cb =>
+        bind (field rp ms "root" readRoot) (\r => StoredIs (MkSnapshot r d m g cs cp ga os op cat lp cb))))))))))))))) in
   case read of
     StoredIs s => SnapshotIs s
     StoredUnreadable p msg => SnapshotUnreadable p msg

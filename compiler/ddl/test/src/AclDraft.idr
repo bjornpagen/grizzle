@@ -4,6 +4,7 @@
 ||| one transaction each (rolled back), for acl/pg19.sh to run on PostgreSQL 19 and read has_column_privilege.
 module AclDraft
 
+import Grizzle.Check.Codebook
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
@@ -53,10 +54,10 @@ target root rel user key title projection =
        ([DbSchema schema, DbTable tableObj, DbRole (MkRoleObj rn ReadRole),
         DbGrant ReadRole (GrantUsage schema ref)] ++
         map (\c => DbGrant ReadRole (GrantSelect table c ref)) (neToList selection))
-       cat (coarsePlan cat)
+       cat (coarsePlan cat) emptyCodebook
 
 covering
-draftText : (0 pg : Pg19Assumed) -> Previous -> Target NoLocks -> Either String (String, Previous)
+draftText : (0 pg : Pg19Assumed) -> History Snapshot -> Target NoLocks -> Either String (String, History Snapshot)
 draftText pg prior goal =
   case draft pg prior goal noAuthorization of
     Done d@(Drafted _ _ next) => Right (concatMap folderFileText (draftFiles d), Installed next)
@@ -69,7 +70,7 @@ covering
 cases : (0 pg : Pg19Assumed) -> (Projection -> Target NoLocks) -> Either String (List (String, String, String))
 cases pg mk = do
   let run = \label, before, after => do
-        (t1, prior) <- draftText pg FreshInstallation (mk before)
+        (t1, prior) <- draftText pg Fresh (mk before)
         (t2, _) <- draftText pg prior (mk after)
         pure (label, t1, t2)
   n <- run "narrow: expected t|t then t|f" IdAndTitle IdOnly
@@ -80,7 +81,7 @@ cases pg mk = do
 -- so no ALTER TABLE ... DROP COLUMN can run beside a standing column grant).
 covering
 columnDropRefused : (0 pg : Pg19Assumed) -> (Projection -> Target NoLocks) -> Bool
-columnDropRefused pg mk = case draftText pg FreshInstallation (mk IdAndTitle) of
+columnDropRefused pg mk = case draftText pg Fresh (mk IdAndTitle) of
   Right (_, prior) => case draft pg prior (mk TitleDropped) noAuthorization of
     Refused _ => True
     _ => False
@@ -100,7 +101,7 @@ columnChanges root rel title headline goal =
 -- A target stating each column's grant twice (two producers of one reader's grant): its fresh draft's text.
 covering
 twice : (0 pg : Pg19Assumed) -> (Projection -> Target NoLocks) -> Either String String
-twice pg mk = map fst (draftText pg FreshInstallation (mk IdAndTitleTwice))
+twice pg mk = map fst (draftText pg Fresh (mk IdAndTitleTwice))
 
 state : String
 state = "SELECT has_column_privilege('r__aclproof__reader', 'aclproof.item', 'id', 'SELECT') AS can_id, has_column_privilege('r__aclproof__reader', 'aclproof.item', 'title', 'SELECT') AS can_title;"

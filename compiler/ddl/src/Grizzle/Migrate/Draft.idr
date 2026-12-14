@@ -39,7 +39,8 @@ import Grizzle.Ddl.Graph
 import Grizzle.Ddl.Codec
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.Alter
-import Grizzle.Ddl.Snapshot
+import public Grizzle.Ddl.Snapshot
+import public Grizzle.Desc.History
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
 import Grizzle.Migrate.Graph
@@ -52,16 +53,9 @@ import Grizzle.Migrate.Kinds
 
 -- The inputs --------------------------------------------------------------------------------------------------------
 
-||| What an installation held before this migration: nothing (no folder `migrations/<root>/` yet), or its committed
-||| snapshot.
-public export
-data Previous : Type where
-  FreshInstallation : Previous
-  Installed         : Snapshot -> Previous
-
 ||| What the accepted schema compiles to: the installation's root, the digest of its description, the plan-advice mode,
 ||| its installation contract (every login's member), the prior contracts it keeps accepting (the rollback-eligible ones),
-||| every object it installs, its program catalogue and its lock plan.
+||| every object it installs, its program catalogue, its lock plan and its codebook (the checked installation's).
 public export
 record Target (0 lockEv : DeclPath -> List LockKey -> Type) where
   constructor MkTarget
@@ -73,6 +67,7 @@ record Target (0 lockEv : DeclPath -> List LockKey -> Type) where
   objects     : List (DbObject lockEv)
   catalogue   : Catalogue
   locks       : LockPlan
+  codebook    : Codebook
 
 ||| The schema's own objects (Ddl.Objects) as the objects an installation holds: its schemas, domains, tables, foreign
 ||| keys and indexes.
@@ -104,8 +99,8 @@ folderFileText = fileText
 
 ||| The objects the previous snapshot holds.
 public export
-previousObjects : Previous -> List StoredObject
-previousObjects FreshInstallation = []
+previousObjects : History Snapshot -> List StoredObject
+previousObjects Fresh = []
 previousObjects (Installed s) = snapshotObjects s
 
 ||| Whether an object confers authority: a grant or a role membership. Revocation is atomic with the change that
@@ -119,7 +114,7 @@ confersAuthority o = case o.kind of
   _           => False
 
 -- The previous snapshot's content-addressed objects the target no longer names.
-unnamed : Previous -> List StoredObject -> List StoredObject
+unnamed : History Snapshot -> List StoredObject -> List StoredObject
 unnamed prior next =
   let names = mapFromList (map (\o => (o.key, ())) next) in
   filter (\o => not (memberMap o.key names)) (contentObjects (previousObjects prior))
@@ -127,12 +122,12 @@ unnamed prior next =
 ||| The previous snapshot's content-addressed objects the target no longer names, kept installed for `grizzle gc`:
 ||| every one but an authority object, which is revoked at once (`revokedOf`).
 export
-retainedOf : Previous -> List StoredObject -> List StoredObject
+retainedOf : History Snapshot -> List StoredObject -> List StoredObject
 retainedOf prior next = filter (not . confersAuthority) (unnamed prior next)
 
 ||| The authority objects the target no longer names: revoked in the migration's own transaction.
 export
-revokedOf : Previous -> List StoredObject -> List StoredObject
+revokedOf : History Snapshot -> List StoredObject -> List StoredObject
 revokedOf prior next = filter confersAuthority (unnamed prior next)
 
 ||| The target's objects, each key once: equal objects two producers state (one reader's grant of a column two of its
@@ -159,7 +154,7 @@ conflictingKeys goal = go (sortBy (\a, b => compare a.key b.key) (map storedOf g
 
 ||| The objects the installation holds after the migration: the target's, and the retained ones.
 export
-nextObjects : Previous -> Target lockEv -> List StoredObject
+nextObjects : History Snapshot -> Target lockEv -> List StoredObject
 nextObjects prior goal = let next = map storedOf (targetObjects goal) in next ++ retainedOf prior next
 
 ||| A migration drafted from a previous snapshot to a target: nothing to write (the next snapshot is the committed
@@ -168,10 +163,10 @@ nextObjects prior goal = let next = map storedOf (targetObjects goal) in next ++
 ||| exactly that transaction against the previous objects and the next ones, which its files are printed from, and the
 ||| snapshot after it.
 public export
-data Draft : {0 lockEv : DeclPath -> List LockKey -> Type} -> Previous -> Target lockEv -> Type where
-  Unchanged : {0 prior : Previous} -> {0 goal : Target lockEv} -> Draft prior goal
-  Restamped : {0 prior : Previous} -> {0 goal : Target lockEv} -> (next : Snapshot) -> Draft prior goal
-  Drafted   : {0 prior : Previous} -> {0 goal : Target lockEv} -> (plan : NonEmpty (DdlChange lockEv))
+data Draft : {0 lockEv : DeclPath -> List LockKey -> Type} -> History Snapshot -> Target lockEv -> Type where
+  Unchanged : {0 prior : History Snapshot} -> {0 goal : Target lockEv} -> Draft prior goal
+  Restamped : {0 prior : History Snapshot} -> {0 goal : Target lockEv} -> (next : Snapshot) -> Draft prior goal
+  Drafted   : {0 prior : History Snapshot} -> {0 goal : Target lockEv} -> (plan : NonEmpty (DdlChange lockEv))
            -> (0 ok : Verified (previousObjects prior) (nextObjects prior goal) Graph.noRenames [InOne plan])
            -> (next : Snapshot) -> Draft prior goal
 
@@ -318,16 +313,16 @@ changes drops creates =
   map createChange creates ++ map DropStored (filter (not . ofDroppedTable gone) drops)
 
 -- The next snapshot at an ordinal, or the engine's own fault (a contract id or an object key given twice).
-snapshotAt : Nat -> Previous -> Target lockEv -> Outcome Snapshot
+snapshotAt : Nat -> History Snapshot -> Target lockEv -> Outcome Snapshot
 snapshotAt n prior t =
-  case mkSnapshot t.root t.description t.adviceMode n t.contract t.retained (nextObjects prior t) t.catalogue t.locks of
+  case mkSnapshot t.root t.description t.adviceMode n t.contract t.retained (nextObjects prior t) t.catalogue t.locks t.codebook of
     Built s => Done s
     DuplicateContract _ => Internal (MkIce InMigrateDraft (TwoWhereOne TwiceContract WholeInstallation))
     DuplicateObject k => Internal (MkIce InMigrateDraft (TwoWhereOne TwiceObject WholeInstallation))
 
 -- The committed snapshot's generation ordinal, kept when nothing changes: a fresh installation's first is 0.
-committedOrdinal : Previous -> Nat
-committedOrdinal FreshInstallation = 0
+committedOrdinal : History Snapshot -> Nat
+committedOrdinal Fresh = 0
 committedOrdinal (Installed s) = (snapshotGeneration s).ordinal
 
 -- The next snapshot: the committed one itself when the target changes nothing (no new generation), or the next
@@ -340,11 +335,11 @@ nextOf (SnapshotAdvanced s) = s
 
 -- The target's snapshot at the committed ordinal is the committed snapshot when its canonical text is the committed
 -- one's (Snapshot holds no other equality).
-nextSnapshot : Previous -> Target lockEv -> Outcome NextSnapshot
+nextSnapshot : History Snapshot -> Target lockEv -> Outcome NextSnapshot
 nextSnapshot prior t =
   andThen (snapshotAt (committedOrdinal prior) prior t) (\same =>
     case prior of
-      FreshInstallation => Done (SnapshotAdvanced same)
+      Fresh => Done (SnapshotAdvanced same)
       Installed s =>
         if printJson (snapshotJson s) == printJson (snapshotJson same)
           then Done (SnapshotUnchanged same)
@@ -360,7 +355,7 @@ lockRefusal u = notYet (InDescription []) ("a migration statement outside one tr
 
 -- The plan verified as the one transaction it prints: the lock gate, the views' identity and the roles. A lock
 -- refusal is the author's change needing a non-transactional statement; a view or role refusal is the drafter's own fault.
-verified : (0 pg : Pg19Assumed) -> (prior : Previous) -> (goal : Target lockEv) -> NonEmpty (DdlChange lockEv) -> Snapshot
+verified : (0 pg : Pg19Assumed) -> (prior : History Snapshot) -> (goal : Target lockEv) -> NonEmpty (DdlChange lockEv) -> Snapshot
         -> Outcome (Draft prior goal)
 verified pg prior goal plan next =
   case decideMigration (axiomHolds pg AxDdlLockTable) (previousObjects prior) (nextObjects prior goal) noRenames [InOne plan] of
@@ -370,15 +365,15 @@ verified pg prior goal plan next =
     RolesRejected _ => Internal (MkIce InMigrateDraft (Rejected RoleBroken WholeInstallation))
 
 -- The previous snapshot names the target's installation.
-sameRoot : Previous -> Target lockEv -> Bool
-sameRoot FreshInstallation _ = True
+sameRoot : History Snapshot -> Target lockEv -> Bool
+sameRoot Fresh _ = True
 sameRoot (Installed s) t = snapshotRoot s == t.root
 
 ||| The next migration of an installation: its committed snapshot (or none) against the objects its accepted schema
 ||| installs, under the author's authorization. O((n + m) log (n + m)) in the previous and next objects, plus the
 ||| gate's.
 export
-draft : (0 pg : Pg19Assumed) -> (previous : Previous) -> (target : Target lockEv) -> MigrationAuth
+draft : (0 pg : Pg19Assumed) -> (previous : History Snapshot) -> (target : Target lockEv) -> MigrationAuth
      -> Outcome (Draft previous target)
 draft pg previous target auth =
   if not (sameRoot previous target) then Internal (MkIce InMigrateDraft (Rejected ForeignSnapshot WholeInstallation)) else

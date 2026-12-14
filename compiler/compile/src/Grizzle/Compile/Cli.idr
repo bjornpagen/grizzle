@@ -21,19 +21,13 @@ import Grizzle.Desc.Decode
 import Grizzle.Desc.Encode
 import Grizzle.Ddl.Snapshot
 import Grizzle.Ddl.Object
+import public Grizzle.Desc.History
 
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The request
 
-
-||| An installation's history: no folder `migrations/<root>/` yet, or the value of its committed `snapshot.json`
-||| (the engine's own format, read by the pipeline).
-public export
-data History : Type where
-  Fresh     : History
-  Installed : (snapshot : Json) -> History
 
 ||| One installation of a request, at its position in the request's sequence: its CompileInput as
 ||| Grizzle.Desc.Decode read it, the path of that input in the request line, its history (its committed snapshot holds
@@ -45,7 +39,7 @@ record Installation where
   inputAt : JsonPath
   input   : CompileInput
   locateNodes : List JsonPath -> List (Lookup Nat)
-  history : History
+  history : History Json
   installer : InstallerPrivilege
   advice  : AdviceMode
 
@@ -146,7 +140,7 @@ envelope ms = do
     JInt _ => unknownFormat [AtKey "version"] "not version 2 of grizzle.engine.request"
     _      => nonCanonical [AtKey "version"] "not an integer"
 
-readHistory : JsonPath -> Json -> Reading History
+readHistory : JsonPath -> Json -> Reading (History Json)
 readHistory at (JObject ms) = do
   kind <- required at "kind" ms
   case (kind, ms) of
@@ -213,7 +207,7 @@ rawRoot (JObject ms) = case member descriptionMember ms of
 rawRoot _ = Missing
 
 -- An input at its path: its root held against the installation before it, then decoded where it stands.
-readInput : After -> Nat -> JsonPath -> History -> InstallerPrivilege -> AdviceMode -> Json -> Reading Installation
+readInput : After -> Nat -> JsonPath -> History Json -> InstallerPrivilege -> AdviceMode -> Json -> Reading Installation
 readInput after i at hist installer advice raw@(JObject ms) = do
   case rawRoot raw of
     Found r =>

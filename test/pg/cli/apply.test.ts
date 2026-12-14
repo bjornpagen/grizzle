@@ -2,7 +2,7 @@
  * `grizzle migrate` (packages/cli/src/apply.ts), run as the command line runs it (bin.ts from the checkout, its
  * PostgreSQL environment naming a fresh database of stock PostgreSQL 19), over gate one's QTI project
  * (test/fixtures/next-gate) and the folders and snapshots grizzle generated for it (test/fixtures/apply: release a,
- * `grizzle migrate new grizzle.config.ts init` of the project, 247 files and its version 2 snapshot; release b,
+ * `grizzle migrate new grizzle.config.ts init` of the project, 247 files and its version 3 snapshot; release b,
  * `grizzle migrate new grizzle.config.ts sla` after the reader's login deadline moved from 16_929 to 16_931 ms in
  * qti/TimebackLists.schema.ts, a restamp whose folder holds no file, its snapshot alone, accepting only its own
  * contract; the generated admin module's history statements, `admin.history` of `grizzle generate`'s

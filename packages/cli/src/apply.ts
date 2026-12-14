@@ -281,7 +281,7 @@ interface Contract {
 }
 
 /**
- * What the installation's committed snapshot (`migrations/<root>/snapshot.json`, the engine's format, version 2) says a
+ * What the installation's committed snapshot (`migrations/<root>/snapshot.json`, the engine's format, version 3) says a
  * pending folder serves: its generation (the ordinal of the folder that wrote it and the contract it serves), every
  * contract it accepts, and the advice mode its plans were made under, as the installation table holds it (Off, On).
  */
@@ -340,7 +340,7 @@ const statedOf = (
 		const listed = memberAt(snapshot, "accepted")
 		const accepted = Arr.isArray(listed) ? Arr.map(listed, contractOf) : []
 		const contracts = Arr.filter(accepted, Predicate.isNotUndefined)
-		return memberAt(snapshot, "version") === 2 &&
+		return memberAt(snapshot, "version") === 3 &&
 			typeof ordinal === "number" &&
 			Number.isSafeInteger(ordinal) &&
 			isHex32(contract) &&
@@ -358,7 +358,7 @@ const statedOf = (
 					new Diverged({
 						at: file,
 						detail:
-							"the committed snapshot is no version 2 snapshot naming its generation, the contracts it accepts (its generation's among them) and its advice mode: run grizzle migrate new"
+							"the committed snapshot is no version 3 snapshot naming its generation, the contracts it accepts (its generation's among them) and its advice mode: write it with grizzle migrate new (a snapshot of another version is regenerated: uninstall the installation at its pin)"
 					})
 				)
 	})

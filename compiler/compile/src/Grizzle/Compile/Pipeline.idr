@@ -10,8 +10,9 @@
 ||| policies, programs, bindings and logical IR, once per installation), each at the object holding its path; for
 ||| generate, the lowering (loweredOf) and the emitted
 ||| schema modules, and what it does not compute yet refused GZ0090 at its declaration (notComputed), so it never answers
-||| an output it did not compute; migrateNew and plan are checked alike, and an installation the checks accept is refused
-||| GZ0090 at its description. The committed snapshot is not read.
+||| an output it did not compute; for migrateNew, the draft of its next folder (draftedOf); plan is checked alike, and
+||| an installation the checks accept is refused GZ0090 at its description. The committed snapshot is read once (historyOf), before the check, which takes its
+||| codebook.
 module Grizzle.Compile.Pipeline
 
 import Grizzle.Base.Prelude
@@ -169,30 +170,38 @@ exportsComputed i c lw = mapOutcome (const ()) (gatherAll computed i.input.emit.
         then at e ("lowering the " ++ declKindText e.kind ++ " " ++ e.name.text)
         else Done ()
 
+-- What an installation held before this request: nothing, or its committed snapshot, read once (Ddl.Snapshot's
+-- readSnapshot) and held to the installation's root; a snapshot that does not read is refused at its failing node
+-- there (GZ1013).
+historyOf : Installation -> Outcome (History Snapshot)
+historyOf i = case i.history of
+  Fresh => Done Fresh
+  Installed j => case readSnapshot j of
+    SnapshotIs s =>
+      if userNameText (snapshotRoot s) == installationRoot i then Done (Installed s)
+      else Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "root"]) (SnapshotUnreadable "the requested installation root")) [])
+    SnapshotUnreadable p why => Refused (MkNonEmpty (MkRefusal (InSnapshot p) (SnapshotUnreadable why)) [])
+
+-- The installation's one check, under the codebook its history holds, with that history. A history that does not
+-- read hides none of the description's refusals: the check runs beside it, under no codes, and both are answered.
+checkedOf : Installation -> Outcome (History Snapshot, CheckedInstallation)
+checkedOf i = case historyOf i of
+  Done h => mapOutcome (\c => (h, c)) (checkInstallation (map snapshotCodebook h) i.input)
+  unread => both unread (checkInstallation Fresh i.input)
+
 -- One installation's generated outputs, from its one check: the lowering, then the emitted modules, the admin module,
 -- the documents and every export's value, each decided on its own so every refusal is answered together.
 generatedOf : Installation -> Outcome Emitted
 generatedOf i =
-  andThen (checkInstallation Grizzle.Desc.History.Fresh i.input) (\c =>
+  andThen (checkedOf i) (\(_, c) =>
   andThen (loweredOf c) (\lw =>
   mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs)
     (both (modulesOf i.input.emit.exports lw)
           (both (adminText (schemaRoot (installationSchema c))) (both (documentsOf i c) (exportsComputed i c lw))))))
 
--- What an installation held before this migration: nothing, or its committed snapshot, read once (Ddl.Snapshot's
--- readSnapshot); a snapshot that does not read is refused at its failing node there (GZ1013).
-previousOf : RootName -> Installation -> Outcome Previous
-previousOf root i = case i.history of
-  Fresh => Done FreshInstallation
-  Installed j => case readSnapshot j of
-    SnapshotIs s =>
-      if snapshotRoot s == root then Done (Installed s)
-      else Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "root"]) (SnapshotUnreadable "the requested installation root")) [])
-    SnapshotUnreadable p why => Refused (MkNonEmpty (MkRefusal (InSnapshot p) (SnapshotUnreadable why)) [])
-
 -- A draft's answer: its folder's files by name and the snapshot after it. A description declares no publication, so
 -- an installation publishes nothing by construction: its interface record is none.
-changeOf : {0 prior : Previous} -> {0 goal : Target lockEv} -> Draft prior goal -> Change
+changeOf : {0 prior : History Snapshot} -> {0 goal : Target lockEv} -> Draft prior goal -> Change
 changeOf Unchanged = Unchanged
 changeOf (Restamped next) = Folder emptyMap (snapshotJson next) NoExports
 changeOf d@(Drafted _ _ next) =
@@ -201,14 +210,14 @@ changeOf d@(Drafted _ _ next) =
 -- On a replay the target includes the exact prior rollback window. Only the
 -- publication decision may change an existing overlap. No double retirement
 -- can be inferred from compiling the latest source.
-others : Previous -> InstallationContract -> List InstallationContract
-others FreshInstallation _ = []
+others : History Snapshot -> InstallationContract -> List InstallationContract
+others Fresh _ = []
 others (Installed old) bundle =
   case snapshotAccepted old of
     [_] => []
     accepted => filter (\c => contractId c /= contractId bundle) accepted
 
-windowChange : {0 prior : Previous} -> {0 goal : Target lockEv} ->
+windowChange : {0 prior : History Snapshot} -> {0 goal : Target lockEv} ->
                List InstallationContract -> Draft prior goal -> Outcome Change
 windowChange [] d = Done (changeOf d)
 windowChange (_ :: _) Unchanged = Done Unchanged
@@ -219,9 +228,8 @@ windowChange (_ :: _) _ = refuseNotYet [] "changing a live rollback window witho
 -- the project's plan-advice switch; then its answer: unchanged, or the folder of the draft's files and its snapshot.
 draftedOf : (0 pg : Pg19Assumed) -> MigrationAuth -> Installation -> Outcome Change
 draftedOf pg auth i =
-  andThen (checkInstallation Grizzle.Desc.History.Fresh i.input) (\c =>
+  andThen (checkedOf i) (\(prev, c) =>
   andThen (lower c) (\lp =>
-  andThen (previousOf (schemaRoot (installationSchema c)) i) (\prev =>
   case map (\l => MkMember (identText l.login.name) l.login.contractId) (loweredLogins lp) of
     [] => refuseNotYet [] "migration without a login contract"
     m :: ms => case mkContract (m ::: ms) of
@@ -229,14 +237,15 @@ draftedOf pg auth i =
       ContractIs bundle =>
         let retaining = others prev bundle
             target = MkTarget (schemaRoot (installationSchema c)) (descDigest i.input.description) i.advice
-                      bundle retaining (loweredObjects lp) (loweredCatalogue lp) (loweredRobust lp).plan in
+                      bundle retaining (loweredObjects lp) (loweredCatalogue lp) (loweredRobust lp).plan
+                      (installationCodebook c) in
         case i.installer of
           BootstrapSuperuser => andThen (draft pg prev target auth) (windowChange retaining)
-          ManagedAdministrator => refuseNotYet [] "managed installer policy")))
+          ManagedAdministrator => refuseNotYet [] "managed installer policy"))
 
 -- A plan's verdict, after the one check: not computed yet, refused at the description, so its outcome holds no value.
 checkedThen : String -> Installation -> Outcome Void
-checkedThen construct i = andThen (checkInstallation Grizzle.Desc.History.Fresh i.input) (\_ => refuseNotYet [] construct)
+checkedThen construct i = andThen (checkedOf i) (\_ => refuseNotYet [] construct)
 
 -- Each refusal at the object holding its path in the description the request carried (the installation's
 -- locateNodes, Desc.Encode.sourceNodes over the original canonical value): one walk for all of an installation's

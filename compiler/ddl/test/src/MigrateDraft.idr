@@ -67,8 +67,8 @@ names : RootName -> Codebook -> SqlNames
 names r book = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r)) (enumCodeOf book)
 
 -- The schema's objects, as the tuple driver builds them (TupleDdl), with no program's index demand.
-schemaOf : CompileInput -> Outcome (RootName, SchemaObjects)
-schemaOf i =
+schemaOf : Codebook -> CompileInput -> Outcome (RootName, Codebook, SchemaObjects)
+schemaOf prior i =
   andThen (checkSchema i) (\(cs ** adm) =>
   andThen (checkPolicies cs adm) (\cp =>
   andThen (admitPrograms cs adm) (\ap =>
@@ -77,19 +77,20 @@ schemaOf i =
   let r = schemaRoot cs in
   case sumFree cs of
     SumFree free =>
-      andThen (nextCodebook emptyCodebook cs) (\book =>
+      andThen (nextCodebook prior cs) (\book =>
       andThen (baseRender cs (names r book) (NoSums free)) (\render =>
       andThen (tupleChecks render (relationsIR ls)) (\tc =>
       andThen (entailConstraints cs ls) (\plans =>
       andThen (decideStorage cs plans ls) (\sp =>
-      mapOutcome (\os => (r, os)) (schemaObjects cs book render tc (MkIndexPlan []) sp))))))
+      mapOutcome (\os => (r, book, os)) (schemaObjects cs book render tc (MkIndexPlan []) sp))))))
     HoldsSums => Internal (MkIce InTestDriver (Unproduced ShapeSumOutsideCatalogue WholeInstallation)))))))
 
--- The draft's target: the schema's objects, no program (an empty catalogue, its coarse lock plan), no contract.
-targetOf : CompileInput -> Outcome (Target NoLocks)
-targetOf i = mapOutcome (\(r, os) =>
+-- The draft's target over the prior codes: the schema's objects, no program (an empty catalogue, its coarse lock plan), no
+-- contract.
+targetOf : Codebook -> CompileInput -> Outcome (Target NoLocks)
+targetOf prior i = mapOutcome (\(r, book, os) =>
   let cat = MkCatalogue [] [] in
-  MkTarget r (descDigest i.description) AdviceOff (singleContract (MkMember "l__test__app" (descDigest i.description))) [] (schemaDbObjects os) cat (coarsePlan cat)) (schemaOf i)
+  MkTarget r (descDigest i.description) AdviceOff (singleContract (MkMember "l__test__app" (descDigest i.description))) [] (schemaDbObjects os) cat (coarsePlan cat) book) (schemaOf prior i)
 
 -- Whether a JSON value holds a string of `ns`.
 mutual
@@ -221,8 +222,13 @@ written Unchanged = WritesNothing
 written (Restamped s) = WritesSnapshot s
 written d@(Drafted _ _ s) = WritesFolder (draftFiles d) s
 
-draftOf : (0 pg : Pg19Assumed) -> Previous -> CompileInput -> MigrationAuth -> Outcome Written
-draftOf pg prev i auth = andThen (targetOf i) (\t => mapOutcome written (draft pg prev t auth))
+-- The codes the prior installation holds: none for a fresh one, its snapshot's once installed.
+priorCodes : History Snapshot -> Codebook
+priorCodes Fresh = emptyCodebook
+priorCodes (Installed s) = snapshotCodebook s
+
+draftOf : (0 pg : Pg19Assumed) -> History Snapshot -> CompileInput -> MigrationAuth -> Outcome Written
+draftOf pg prev i auth = andThen (targetOf (priorCodes prev) i) (\t => mapOutcome written (draft pg prev t auth))
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r
@@ -255,10 +261,10 @@ fileNames : Outcome Written -> List String
 fileNames (Done (WritesFolder fs _)) = map folderFileName fs
 fileNames _ = []
 
-after : Outcome Written -> Previous
+after : Outcome Written -> History Snapshot
 after (Done (WritesFolder _ s)) = Installed s
 after (Done (WritesSnapshot s)) = Installed s
-after _ = FreshInstallation
+after _ = Fresh
 
 -- Every statement of a drafted plan.
 allText : Outcome Written -> String
@@ -275,9 +281,9 @@ checksOf pg raw = case (decodeJson (standIn (without accepted raw)), decodeJson 
                         decodeJson (standIn (without ("ModulePath" :: "MediaFile" :: accepted) raw))) of
   (Done full, Done noMedia, Done neither) =>
     let onlyMedia = decodeJson (standIn (without ("ModulePath" :: accepted) raw))
-        fresh = draftOf pg FreshInstallation full noAuthorization
+        fresh = draftOf pg Fresh full noAuthorization
         again = draftOf pg (after fresh) full noAuthorization
-        small = draftOf pg FreshInstallation noMedia noAuthorization
+        small = draftOf pg Fresh noMedia noAuthorization
         grown = draftOf pg (after small) full noAuthorization
         lose = draftOf pg (after fresh) noMedia noAuthorization
         lost = case authOf ["TimebackStored.MediaFile"] of
@@ -297,14 +303,14 @@ checksOf pg raw = case (decodeJson (standIn (without accepted raw)), decodeJson 
     , ("growing it by MediaFile is refused: the inclusion over ModulePath's live rows needs a statement outside one transaction",
         refusedWith "GZ0090" grown)
     , ("growing the bare layer by both relations drafts a folder creating both and no schema",
-        case draftOf pg (after (draftOf pg FreshInstallation neither noAuthorization)) full noAuthorization of
+        case draftOf pg (after (draftOf pg Fresh neither noAuthorization)) full noAuthorization of
           d@(Done (WritesFolder _ _)) => isInfixOf "CREATE TABLE \"TimebackStored\".\"MediaFile\"" (allText d)
                                           && not (isInfixOf "CREATE SCHEMA" (allText d))
           _ => False)
     , ("losing MediaFile with no --drop is refused (DropNotAuthorized)", refusedWith (codeText (refusalCodeNumber (DropNotAuthorized (MkQualName (MkSchemaName "") "") WholeRelation))) lose)
     , ("losing MediaFile with its --drop drops it", isDrafted lost && isInfixOf "DROP TABLE \"TimebackStored\".\"MediaFile\"" (allText lost))
     , ("a --drop the plan never uses is refused", refusedWith (codeText (refusalCodeNumber (DropUnused ""))) unused)
-    , ("a slice without either relation still drafts", isDrafted (draftOf pg FreshInstallation neither noAuthorization))
+    , ("a slice without either relation still drafts", isDrafted (draftOf pg Fresh neither noAuthorization))
     , ("growing MediaFile while dropping ModulePath creates first and drops last",
         case (onlyMedia, authOf ["TimebackStored.ModulePath"]) of
           (Done om, Found a) => case draftOf pg (after small) om a of
@@ -364,15 +370,15 @@ emit _ (Refused rs) = do traverse_ (putStrLn . refusalLine) (neToList rs); exitW
 emit _ (Internal m) = do putStrLn ("ICE " ++ (formatIce m)); exitFailure
 
 covering
-previousOf : List String -> IO (Previous, List String)
+previousOf : List String -> IO (History Snapshot, List String)
 previousOf (p :: rest) = if isSuffixOf ".json" p
   then do
     j <- readJson p
     case readSnapshot j of
       SnapshotIs s => pure (Installed s, rest)
       SnapshotUnreadable at m => do putStrLn ("not a snapshot: " ++ printJsonPath at ++ " " ++ m); exitFailure
-  else pure (FreshInstallation, p :: rest)
-previousOf [] = pure (FreshInstallation, [])
+  else pure (Fresh, p :: rest)
+previousOf [] = pure (Fresh, [])
 
 dropsOf : List String -> Lookup (List String)
 dropsOf [] = Found []
@@ -417,7 +423,7 @@ main = do
       putStrLn (printJson (standIn (without (rels ++ accepted) raw)))
     ["install", desc] => do
       i <- inputOf desc
-      case andThen (targetOf i) installText of
+      case andThen (targetOf emptyCodebook i) installText of
         Done ss => traverse_ putStrLn ss
         Refused rs => do traverse_ (putStrLn . refusalLine) (neToList rs); exitWith (ExitFailure 2)
         Internal m => do putStrLn ("ICE " ++ (formatIce m)); exitFailure

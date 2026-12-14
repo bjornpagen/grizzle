@@ -3,6 +3,7 @@ module Keep
 import System
 import Data.List
 import Data.List1
+import Grizzle.Check.Codebook
 import Grizzle.Base.Prelude
 import Grizzle.Encoding.Sha256
 import Grizzle.Types
@@ -71,7 +72,7 @@ snap : RootName -> List StoredObject -> IO Snapshot
 snap name objects = do
   let Found locks = lockPlanFromJson (JObject [("holdings", JArray []), ("points", JArray [])])
     | _ => die "bad lock fixture"
-  let Built s = mkSnapshot name (sha256Utf8 "shape") AdviceOff 0 (singleContract (MkMember "l__keep__app" (sha256Utf8 "shape"))) [] objects (MkCatalogue [] []) locks
+  let Built s = mkSnapshot name (sha256Utf8 "shape") AdviceOff 0 (singleContract (MkMember "l__keep__app" (sha256Utf8 "shape"))) [] objects (MkCatalogue [] []) locks emptyCodebook
     | _ => die "duplicate test objects"
   let SnapshotIs t = readSnapshot (snapshotJson s)
     | _ => die "noncanonical snapshot"

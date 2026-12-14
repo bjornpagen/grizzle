@@ -9,6 +9,7 @@ import System
 import Data.String
 import Data.List
 import Data.List1
+import Grizzle.Check.Codebook
 import Grizzle.Base.Prelude
 import Grizzle.Encoding.Sha256
 import Grizzle.Types
@@ -42,7 +43,7 @@ Ev _ _ = ()
 target : RootName -> String -> List (DbObject Ev) -> Target Ev
 target r tag objs =
   let cat = MkCatalogue [] [] in
-  MkTarget r (sha256Utf8 tag) AdviceOff (singleContract (MkMember "l__test__app" (sha256Utf8 tag))) [] objs cat (coarsePlan cat)
+  MkTarget r (sha256Utf8 tag) AdviceOff (singleContract (MkMember "l__test__app" (sha256Utf8 tag))) [] objs cat (coarsePlan cat) emptyCodebook
 
 required : Outcome a -> IO a
 required (Done x) = pure x
@@ -104,7 +105,7 @@ main = do
   let change = neToList (printChange {lockEv=Ev} (DropColumn rel col selected))
       alone = neToList (printChange {lockEv=Ev} (DropColumn rel col (grantsOnColumn rel col [column])))
   unless (change == alone && length change == 2) (die "a database grant is among column privilege changes")
-  Drafted _ _ s <- required (draft pg FreshInstallation start noAuthorization) | _ => exitFailure
+  Drafted _ _ s <- required (draft pg Fresh start noAuthorization) | _ => exitFailure
   added@(Drafted _ _ m) <- required (draft pg (Installed s) middle noAuthorization) | _ => exitFailure
   unless (length (draftFiles added) == 3) (die "expected login, grant and membership")
   let SnapshotIs installed = readSnapshot (snapshotJson m) | _ => die "could not roundtrip CONNECT in snapshot"

@@ -217,7 +217,7 @@ withMode : String -> String
 withMode = replaceFirst "\"enumerations\":[]" "\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"live\"]}}]"
 
 -- The checked installation's codebook, from a history.
-codebookFrom : History -> String -> Lookup Codebook
+codebookFrom : History Codebook -> String -> Lookup Codebook
 codebookFrom h text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Missing
   Decoded i => case checkInstallation h i of

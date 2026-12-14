@@ -29,7 +29,7 @@ record CheckedInstallation where
   codebook : Codebook
 
 -- The codebook an installation's history holds: none yet for a fresh one, its committed snapshot's once installed.
-previousCodebook : History -> Codebook
+previousCodebook : History Codebook -> Codebook
 previousCodebook Fresh = emptyCodebook
 previousCodebook (Installed c) = c
 
@@ -37,7 +37,7 @@ previousCodebook (Installed c) = c
 ||| codebook carried from the history are decided side by side, so no refusal of one hides another's; bindings and
 ||| the logical IR follow only when all three hold.
 export
-checkInstallation : History -> CompileInput -> Outcome CheckedInstallation
+checkInstallation : History Codebook -> CompileInput -> Outcome CheckedInstallation
 checkInstallation h i = andThen (checkSchema i) (\(s ** adm) =>
   let pol = checkPolicies s adm
       progs = admitPrograms s adm

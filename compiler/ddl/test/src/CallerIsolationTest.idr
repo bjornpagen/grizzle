@@ -6,6 +6,7 @@
 module CallerIsolationTest
 
 import Data.List
+import Grizzle.Check.Codebook
 import Grizzle.Base.Prelude
 import Grizzle.Encoding.Sha256
 import Grizzle.Types
@@ -125,7 +126,7 @@ shared base bs =
       ++ concatMap (\b => [DbSchema (sourceName b).schema, DbSchema (importName b).schema]) bs)
 
 targetOf : RootName -> List (DbObject Ev) -> Target Ev
-targetOf r os = let cat = MkCatalogue [] [] in MkTarget r (sha256Utf8 "d") AdviceOff (singleContract (MkMember "l__test__app" (sha256Utf8 "d"))) [] os cat (coarsePlan cat)
+targetOf r os = let cat = MkCatalogue [] [] in MkTarget r (sha256Utf8 "d") AdviceOff (singleContract (MkMember "l__test__app" (sha256Utf8 "d"))) [] os cat (coarsePlan cat) emptyCodebook
 
 -- The plan's statements, or none.
 planText : Outcome (Draft prior goal) -> List String
@@ -138,7 +139,7 @@ revokedAtOnce : (0 pg : Pg19Assumed) -> RootName -> QualIdent -> List Binding ->
 revokedAtOnce pg r base [a, b] =
   let both = targetOf r (shared base [a, b] ++ installed base a ++ installed base b)
       onlyB = targetOf r (shared base [a, b] ++ installed base b) in
-  case draft pg FreshInstallation both noAuthorization of
+  case draft pg Fresh both noAuthorization of
     Done (Drafted _ _ s) =>
       let text = fastConcat (planText (draft pg (Installed s) onlyB noAuthorization))
           revokes = \g => isInfixOf ("REVOKE SELECT") text && isInfixOf (identText (roleIdent (readerRole g))) text in
@@ -155,7 +156,7 @@ columnDelta pg r base [a, b] =
           objects = shared base [a, b] ++ installed base a ++ installed base b
           wide = targetOf r objects
           narrow = targetOf r (filter (\o => objKey o /= key) objects) in
-      case draft pg FreshInstallation wide noAuthorization of
+      case draft pg Fresh wide noAuthorization of
         Done (Drafted _ _ old) => case draft pg (Installed old) narrow noAuthorization of
           Done (Drafted (MkNonEmpty (DropStored gone) []) _ next) =>
             gone.key == key && case draft pg (Installed next) wide noAuthorization of

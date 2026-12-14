@@ -5,6 +5,7 @@ module DdlTest
 
 import Data.List
 import Data.String
+import Grizzle.Check.Codebook
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Json
@@ -53,8 +54,12 @@ digest = sha256 (bytesFromUtf8 "desc")
 installed : String -> InstallationContract
 installed s = singleContract (MkMember "l__q__app" (contract s))
 
+-- A codebook of one ordered enumeration with a retired code, so the snapshot's codebook is read back slot by slot.
+book : Codebook
+book = MkCodebook [MkEnumCodes (MkQualName (MkSchemaName "s") "Mode") Ordered [Live "draft", Retired, Live "live"]]
+
 built : UserName -> LockPlan -> List StoredObject -> SnapshotBuild
-built r lp os = mkSnapshot r digest AdviceOff 3 (installed "b") [installed "a"] os (MkCatalogue [] []) lp
+built r lp os = mkSnapshot r digest AdviceOff 3 (installed "b") [installed "a"] os (MkCatalogue [] []) lp book
 
 -- The accepted contracts' JSON with the first one's members replaced.
 withMembers : Json -> Json -> Json
@@ -78,6 +83,17 @@ refused j = case readSnapshot j of
 withMember : String -> Json -> Json -> Json
 withMember n v (JObject ms) = JObject (map (\(k, x) => if k == n then (k, v) else (k, x)) ms)
 withMember _ _ j = j
+
+-- Whether the snapshot is refused at its version, naming its regeneration.
+refusedAtVersion : Json -> Bool
+refusedAtVersion j = case readSnapshot j of
+  SnapshotUnreadable [AtKey "version"] why => isInfixOf "regenerate" why
+  _ => False
+
+-- A version 2 snapshot as one was written: no codebook member.
+asVersion2 : Json -> Json
+asVersion2 (JObject ms) = withMember "version" (JInt 2) (JObject (filter (\(k, _) => k /= "codebook") ms))
+asVersion2 j = j
 
 -- The lock plan of an installation with no programs, read through its own codec.
 noLocks : Lookup LockPlan
@@ -106,13 +122,16 @@ snapshotChecks q lp z a = case built q lp [z, a] of
         refused (withMember "accepted" (withMembers (JArray [memberJson "l__q__app" (contract "z")]) (JArray (map contractJson (snapshotAccepted s)))) j))
     , ("a contract of no member is refused",
         refused (withMember "accepted" (withMembers (JArray []) (JArray (map contractJson (snapshotAccepted s)))) j))
-    , ("a version 1 snapshot is refused, naming its regeneration", refused (withMember "version" (JInt 1) j))
+    , ("a version 2 snapshot is refused at its version, naming its regeneration", refusedAtVersion (asVersion2 j))
+    , ("a version 1 snapshot is refused at its version, naming its regeneration", refusedAtVersion (withMember "version" (JInt 1) (asVersion2 j)))
     , ("an uppercase digest is refused", refused (withMember "description" (JString (toUpper (digestHex digest))) j))
-    , ("a repeated contract id is refused when built", case mkSnapshot q digest AdviceOff 0 (installed "a") [installed "a"] [z] (MkCatalogue [] []) lp of
+    , ("a repeated contract id is refused when built", case mkSnapshot q digest AdviceOff 0 (installed "a") [installed "a"] [z] (MkCatalogue [] []) lp emptyCodebook of
         DuplicateContract _ => True
         _ => False)
     , ("another format is refused", refused (withMember "format" (JString "grizzle.snapshot.v0") j))
-    , ("another version is refused", refused (withMember "version" (JInt 3) j))
+    , ("a codebook whose live handle repeats is refused",
+        refused (withMember "codebook" (JArray [JObject [("codes", JArray [JObject [("handle", JString "a"), ("kind", JString "live")], JObject [("handle", JString "a"), ("kind", JString "live")]]), ("layer", JString "s"), ("name", JString "Mode"), ("order", JString "ordered")]]) j))
+    , ("another version is refused", refused (withMember "version" (JInt 4) j))
     , ("a digest that is not 32 bytes is refused", refused (withMember "description" (JString "abcd") j))
     , ("a catalogue that is none is refused", refused (withMember "catalogue" (JString "none") j))
     , ("a lock plan that is none is refused", refused (withMember "locks" (JArray []) j))
