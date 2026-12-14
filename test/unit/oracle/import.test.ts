@@ -389,6 +389,12 @@ const adminGate = `{"source":{"kind":"query","query":{"stage":{"kind":"rules","a
 /** A rule gated by adminGate that projects the parameter `key` as R's `a`. */
 const gatedRule = `{"vars":[],"matches":[${adminGate}],"where":[],"head":{"a":{"kind":"param","name":"key","type":{"kind":"pg","type":"int8"}}},"interiors":[],"attach":[]}`
 
+/** A derived relation's rule gated by adminGate that reads R whole. */
+const gatedDerivedRule = `{"vars":[],"matches":[${adminGate},{"source":{"kind":"relation","name":"R"},"bindings":{"a":{"kind":"var","var":"x"}}}],"where":[],"head":{"a":{"kind":"var","var":"x"}},"interiors":[],"attach":[]}`
+
+/** A rule that reads R whole, ungated. */
+const plainRule = `{"vars":[],"matches":[{"source":{"kind":"relation","name":"R"},"bindings":{"a":{"kind":"var","var":"x"}}}],"where":[],"head":{"a":{"kind":"var","var":"x"}},"interiors":[],"attach":[]}`
+
 /** A dump of R and one login whose role, holding AdminRole, runs `program` as p. */
 const gatedDump = (program: string): string => {
 	const field = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
@@ -398,11 +404,14 @@ const gatedDump = (program: string): string => {
 /**
  * A v1 gate over the login's context alone is a gate of the program whose rule it gates, the claim equal to the
  * literal its context binds, never a selection: an update program's (a change's), a query's, and the enclosing
- * query's where an inline query bound to the reader's parameters states it (a gated atom gates the call). Its context,
+ * query's where an inline query bound to the reader's parameters states it (a gated atom gates the call), and a derived
+ * relation's, which every reader inherits. Its context,
  * a token's claim object, is the claims of that claim the principal holds.
  */
 export const aClaimGateIsItsProgramsGate = property.exhaust(
-	finite((source) => (["write", "read", "inline"] as const)[source.draw(int(0, 2))] ?? "write"),
+	finite(
+		(source) => (["write", "read", "inline", "derived"] as const)[source.draw(int(0, 3))] ?? "write"
+	),
 	{
 		needs: {},
 		situations: [],
@@ -413,8 +422,19 @@ export const aClaimGateIsItsProgramsGate = property.exhaust(
 					kind === "write"
 						? `{"kind":"changeSet","changeSet":{"strata":[{"members":[{"op":"insert","relation":"R","member":{"kind":"query","query":{"stage":{"kind":"rules","arms":[${gatedRule}]}}}}]}],"reads":[],"bindings":[],"boundRows":{}}}`
 						: `{"kind":"query","query":{"stage":{"kind":"rules","arms":[${kind === "read" ? gatedRule : inlineRule}]}}}`
+				const dump =
+					kind === "derived"
+						? Str.replace(
+								`"relations":[`,
+								`"relations":[{"kind":"derived","name":"D","query":{"stage":{"kind":"rules","arms":[${gatedDerivedRule}]}}},`
+							)(
+								gatedDump(
+									`{"kind":"query","query":{"stage":{"kind":"rules","arms":[${plainRule}]}}}`
+								)
+							)
+						: gatedDump(program)
 				const imported = importDesc(
-					defined(Option.getOrUndefined(parseJson(gatedDump(program))), "the dump is JSON")
+					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
 				)
 				const layer = imported.input.description.schemas[0]
 				assert.deepEqual(
@@ -438,10 +458,14 @@ export const aClaimGateIsItsProgramsGate = property.exhaust(
 				const programGates: ReadonlyArray<ReadonlyArray<Expr>> =
 					kind === "write"
 						? Arr.map(layer.updatePrograms, (u) => u.gates)
-						: Arr.map(
-								Arr.filter(layer.queries, (q) => q.name === "p"),
-								(q) => q.gates
-							)
+						: kind === "derived"
+							? Arr.flatMap(layer.relations, (r) =>
+									r.name === "D" && r.definition.kind === "derived" ? [r.definition.gates] : []
+								)
+							: Arr.map(
+									Arr.filter(layer.queries, (q) => q.name === "p"),
+									(q) => q.gates
+								)
 				assert.deepEqual(programGates, [gated], "the gate is the program's")
 			}),
 		show: (kind) => kind,
@@ -449,7 +473,7 @@ export const aClaimGateIsItsProgramsGate = property.exhaust(
 			kind: "specification",
 			name: "N-GATES' gate mapping: a program's gates over claims, an inline query's hoisted to its reader"
 		},
-		box: "a gated write, a gated read, and a read of a gated inline query",
+		box: "a gated write, a gated read, a read of a gated inline query, and a gated derived relation",
 		kept: [],
 		kills: [
 			{

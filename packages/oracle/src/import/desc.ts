@@ -1215,9 +1215,6 @@ export const importDesc = (shared: Json): Imported => {
 		}
 		const lift = liftsFor(declaration, layerName, g)
 		const rules = stageOf(g, "typed", named, headings, new Map(), lift, at(query, "stage"))
-		if (Arr.isReadonlyArrayNonEmpty(rules.gates)) {
-			gap(g, "a gate in a derived relation (a read states no claim yet)")
-		}
 		const heading = headingOf(g, rules.heading)
 		headings.set(name, new Map(Arr.map(heading, (a) => [a.name, a.type] as const)))
 		const stated = keyStatements.get(name)
@@ -1234,7 +1231,7 @@ export const importDesc = (shared: Json): Imported => {
 							: { kind: "inferred" },
 					heading,
 					body: rules.body,
-					gates: []
+					gates: Arr.dedupeWith(rules.gates, (x, y) => canonicalText(x) === canonicalText(y))
 				}
 			},
 			reads: [...rules.reads, ...enumerationsIn(heading)]
