@@ -25,6 +25,8 @@ import Grizzle.Logical.Write
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 import Grizzle.Check.Access
+import Grizzle.Check.Catalogue
+import Grizzle.Logical.Tuple
 import Grizzle.Access.Views
 import Grizzle.Access.Terms
 
@@ -130,6 +132,31 @@ startsWith (p :: ps) (x :: xs) = andB (p == x) (startsWith ps xs)
 throughPairs : List (String, String) -> List Pin -> List Pin
 throughPairs pairs pins = concatMap (\(c, p) => map (\pn => { pinAttribute := p } pn) (filter (\pn => pn.pinAttribute == c) pins)) pairs
 
+-- What one relation's constraints are, as this module classifies them: its primary key (at the relation's path), each
+-- native inclusion out of it and into it (column names in pair order; into it, (parent, child)), and its tuple
+-- constraints. Read from the catalogue's slots.
+data SchemaConstraint : Type where
+  KeyOf : DeclPath -> List String -> SchemaConstraint
+  InclusionOut : DeclPath -> QualName -> List (String, String) -> SchemaConstraint
+  InclusionIn : DeclPath -> QualName -> List (String, String) -> SchemaConstraint
+  TupleOf : DeclPath -> SchemaConstraint
+
+relationConstraints : CheckedSchema -> QualName -> List SchemaConstraint
+relationConstraints cs q = case lookupDecl cs DeclRelation q.name of
+  Missing => []
+  Found r => KeyOf (declPath r) (map columnName (neToList (primaryKey r)))
+               :: concatMap out (inclusionsOut r) ++ concatMap into (inclusionsIn r)
+               ++ map (\(d, _) => TupleOf (declPath d)) (tupleConstraints r)
+  where
+    names : (i : ResolvedInclusion cs) -> List (String, String)
+    names i = map (\pr => (columnName pr.childColumn, columnName pr.parentColumn)) (neToList (nativePairs i))
+    out : CheckedInclusion cs -> List SchemaConstraint
+    out (NativeInclusion i) = [InclusionOut (declPath (nativePath i)) (declName (nativeParent i)) (names i)]
+    out (SetWise _) = []
+    into : CheckedInclusion cs -> List SchemaConstraint
+    into (NativeInclusion i) = [InclusionIn (declPath (nativePath i)) (declName (nativeChild i)) (map (\(a, b) => (b, a)) (names i))]
+    into (SetWise _) = []
+
 ||| The constraints one change can violate. Every change but a delete counts as touching every constraint of its
 ||| relation: a change may recompute filled or computed attributes beside the ones it assigns.
 itemsOf : CheckedSchema -> Change -> List Item
@@ -159,11 +186,10 @@ itemsOf cs c = conflictKeyItems ++ concatMap one (relationConstraints cs rel)
       DeleteSite _ _ => []
       _ => item k (RowsOf parent (map snd pairs) (throughPairs pairs pins))
     -- A delete keeps back children; an update of a parent may too. pairs are (parent, child) here.
-    one (InclusionIn k child pairs _) = case site of
+    one (InclusionIn k child pairs) = case site of
       InsertSite _ => []
       InsertOrSelectSite _ _ => []
       _ => item k (RowsOf child (map snd pairs) [])
-    one (DenseSequenceOf k group) = item k (GroupRows rel group pins)
     one (TupleOf k) = case site of
       DeleteSite _ _ => []
       _ => item k OwnRowOnly
@@ -192,18 +218,21 @@ inView v holder cols pins = case readGrant v holder of
     andB (null (missingFrom cols (vcols ++ map (.attribute) (neToList bs))))
          (all (\b => andB (elem b.attribute cols) (pinned pins b)) (neToList bs))
 
-classify : Site -> CheckedSchema -> CheckedPolicies -> ViewsFor vs p -> (it : Item) -> Outcome (ChannelEntry p)
-classify s cs cp v it = case it.reveal of
+classify : Site -> CheckedSchema -> ViewsFor vs p -> (it : Item) -> Outcome (ChannelEntry p)
+classify s cs v it = case it.reveal of
   OwnRowOnly => within
   ConflictKeyUnknown => Internal (MkIce "an ON CONFLICT DO SELECT names no key of its relation")
   RowsOf holder cols pins => if inView v holder cols pins then within else disclosed holder
   GroupRows holder group pins => if inView v holder group pins then within else refuse s (ExistenceChannel it.constraint holder)
-  SelectedRow holder key pins => case lockGroupKeyOf cs holder of
-    NoLockGroup => refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
-    InLockGroup g => if not (startsWith g key) then refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
-                     else if andB (inView v holder key pins) (inView v holder (columnNamesOf cs holder) pins)
-                       then within
-                       else refuse s (ConflictSelectUnsafe it.constraint SelectDisclosed)
+  SelectedRow holder key pins => case lookupDecl cs DeclRelation holder.name of
+    Missing => Internal (MkIce ("an ON CONFLICT DO SELECT over a relation the catalogue lacks: " ++ holder.name))
+    Found r => case definition r of
+      BaseMutable _ lead =>
+        if not (startsWith (map columnName (neToList lead)) key) then refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
+        else if andB (inView v holder key pins) (inView v holder (map columnName (neToList (writtenColumns r))) pins)
+          then within
+          else refuse s (ConflictSelectUnsafe it.constraint SelectDisclosed)
+      _ => refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
   where
     revealed : Revealed
     revealed = case it.reveal of
@@ -214,14 +243,14 @@ classify s cs cp v it = case it.reveal of
     within : Outcome (ChannelEntry p)
     within = Done (MkChannelEntry it.constraint revealed (WithinView MkViolWithinView))
     disclosed : QualName -> Outcome (ChannelEntry p)
-    disclosed holder = case disclosureOf cp it.constraint of
+    disclosed holder = case disclosureOf cs it.constraint of
       Disclosed => Done (MkChannelEntry it.constraint revealed (Disclosed MkDeclaredChannel))
       Hidden => refuse s (ExistenceChannel it.constraint holder)
 
 ||| Proves a write's error channel over the constraints its changes can violate, every refusal gathered.
 export
-errorChannelWithin : Site -> CheckedSchema -> CheckedPolicies -> ViewsFor views principal -> (ir : WriteIR) ->
+errorChannelWithin : Site -> CheckedSchema -> ViewsFor views principal -> (ir : WriteIR) ->
                      Outcome (ChannelDecision views principal (programPath (WriteLogical ir)) (programDigest (WriteLogical ir)))
-errorChannelWithin s cs cp v ir =
+errorChannelWithin s cs v ir =
   mapOutcome (ChannelsProved MkErrorChannelWithin)
-    (gatherAll (classify s cs cp v) (concatMap (itemsOf cs) (writeChanges ir)))
+    (gatherAll (classify s cs v) (concatMap (itemsOf cs) (writeChanges ir)))

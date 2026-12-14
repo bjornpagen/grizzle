@@ -1,0 +1,303 @@
+||| The catalogue planner over real QTI programs (fixtures/modulePathsOf.desc: TimebackStored's ModulePath and
+||| MediaFile with the inclusion between them, the timeback reader's modulePathsOf and the loader's mediaVerdictsWrite as
+||| the QTI request states them, and modulesOf, the reader's key set projected to its modules): the description runs
+||| through every check (schema, policies, programs, bindings, logical IR, constraints, storage, access proofs), and
+||| every read is planned against the installation's one index plan. The checks held: each read is planned once, with
+||| its one principal's proof; it seeks ModulePath by its key's index, nested under the parameter's rows; a read whose
+||| head drops ModulePath's key removes duplicates in its own SELECT (modulesOf); every statement states its ORDER BY.
+|||
+||| fixtures/semijoin.desc adds two real timeback readers whose rules carry an existence test over their key set
+||| (Logical.Build lowers each to a dependent semijoin over the rule's binding): filterIdentifiersIdentifierAsc P137
+||| (EXISTS over the key set) and P136 (EXISTS over the key set's grade clauses). Each is planned as one region: its
+||| atoms joined by the planned index nested under the parameter's rows, its test an EXISTS run once (no relation of the
+||| region read in it), stated once.
+|||
+||| fixtures/probe.desc (Shop, its review naming its product by a non-key superset of the product's key) holds the
+||| commit-time probe: the inclusion dependency is checked at commit by one statement, the inserted rows no product holds.
+module CatalogueTest
+
+import Data.List
+import Data.List1
+import Data.String
+import System.File
+import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
+import Grizzle.Types
+import Grizzle.Refusal
+import Grizzle.Refusal.Format
+import Grizzle.Name
+import Grizzle.Json
+import Grizzle.Desc.Ast
+import Grizzle.Desc.Decode
+import Grizzle.Sql.Ast
+import Grizzle.Sql.Print
+import Grizzle.Sql.Advice
+import Grizzle.Analysis.Index
+import Grizzle.Plan.Project
+import Grizzle.Scalar.Sql
+import Grizzle.Logical.Sql
+import Grizzle.Logical.Build
+import Grizzle.Check.Schema
+import Grizzle.Check.Program
+import Grizzle.Check.Access
+import Grizzle.Analysis.Entails
+import Grizzle.Analysis.Storage
+import Grizzle.Access.Endpoint
+import Grizzle.Access.Program
+import Grizzle.Access.Views
+import Grizzle.Ddl.Objects
+import Grizzle.Ddl.ConstraintName
+import Grizzle.Plan.Catalogue
+import Grizzle.Analysis.Catalogue
+import Grizzle.Plan.Statement
+import Grizzle.Plan.Node
+
+%default total
+
+user : String -> Outcome UserName
+user s = case userName s of
+  IsUserName u => Done u
+  NotUserName _ _ => Internal (MkIce ("not a user name: " ++ s))
+
+-- A read spelled as a prepared statement: a relation parameter's arrays are its parameters in heading order; no
+-- scalar parameter, claim or stamp is read by these programs.
+spellingOf : CheckedSchema -> CatalogRender -> Spelling
+spellingOf cs cat = MkSpelling cat stmt (indexName cs) (Grizzle.Ddl.ConstraintName.constraintIdent cs)
+  where
+    stmt : DeclPath -> StatementSpelling
+    stmt _ = MkStatementSpelling (\_, _ => EVar (spell (Variable 0))) (\_, _ => EVar (spell (Variable 1)))
+               (\_, _, _ => Internal (MkIce "a claim in the test spelling")) (EVar (spell (Variable 2)))
+
+renderOf : CheckedSchema -> Outcome CatalogRender
+renderOf cs = andThen (catalogOf (checkedDesc cs)) (\cat => andThen (user "timeback") (\root =>
+  case sumFree cat of
+    SumFree p => baseRender cat (MkSqlNames root (\_ => spellIn (UserSchema root) (UserRelation root))) (NoSums p)
+    HoldsSums => Internal (MkIce "the fixture declares no sum")))
+
+record Read where
+  constructor MkRead
+  name : String
+  principals : Nat
+  sql : String
+  ||| Each advice item as the planner prints it, and the whole advice (for messages).
+  items : List String
+  advice : String
+  ||| The planned facts: each occurrence's owner and probe, and the statement's parameters, as text.
+  occurrences : List String
+  params : List String
+
+-- An occurrence's facts as text: its owner and its probe (a seek names its index by the plan's name, in its shape).
+occurrenceText : List (Index, QualIdent) -> Occurrence p -> String
+occurrenceText names o = owner o.owner ++ " " ++ probe o.probe ++ " at-scan " ++ show (length o.atScan)
+  where
+    owner : Owner -> String
+    owner (OwnRelation q _) = "own " ++ q.name
+    owner (Imported v) = "imported " ++ identText v.name
+    owner StatementRows = "rows"
+    shape : SeekShape -> String
+    shape KeySeek = "key"
+    shape PrefixSeek = "prefix"
+    shape FilteredSeek = "filtered"
+    shape IndexWalk = "walk"
+    shape WholeRows = "whole"
+    probe : Probe p -> String
+    probe (IndexSeek ix _ q sh) = "seek " ++ identText q.name ++ " " ++ shape sh
+    probe RowsScan = "scan"
+
+paramText : StmtParam -> String
+paramText (ScalarArg n _) = n
+paramText (RowsField n a) = n ++ "." ++ a.attributeName
+paramText (SplitColumn k a) = show k ++ "." ++ a.attributeName
+
+readsOf : List (Index, QualIdent) -> List (PlannedRead v p) -> List Read
+readsOf names = map (\r => MkRead (case readRef r of MkProgramRef (MkDeclPath _ q) _ => q.name) (length (neToList (readProofs r)))
+                            (printSelect (readStatement r)) (map printItem (readAdvice r).items) (printAdvice (readAdvice r))
+                            (map (occurrenceText names) (readOccurrences r)) (map paramText (readParams r)))
+
+-- The installation's index names, as the plan carries them.
+record Planned where
+  constructor MkPlannedReads
+  reads : List Read
+  indexNames : List (Index, QualIdent)
+  ||| Each planned write, by name, with its statements' text.
+  writes : List (String, List String)
+
+-- A statement as text: its part, its SQL; a change's native check count; a probe's violation and its occurrences.
+stmtText : List (Index, QualIdent) -> PlannedStmt p -> String
+stmtText _ (SplitReadAt _ st) = "split " ++ printSql st.sql
+stmtText _ (ChangeStmt _ _ st checks) = "change " ++ printSql st.sql ++ " checks " ++ show (length checks)
+stmtText _ (ReadBackStmt st) = "readback " ++ printSql st.sql
+stmtText names (CommitProbeOf v st) =
+  "probe " ++ identText v.name ++ " " ++ printSql st.sql ++ " occurrences " ++ show (map (occurrenceText names) st.occurrences)
+
+writesOf : List (Index, QualIdent) -> List (PlannedWrite v p c) -> List (String, List String)
+writesOf names = map (\w => (case writeRef w of MkProgramRef (MkDeclPath _ q) _ => q.name, map (stmtText names) (writeStatements w)))
+
+-- Advice items as the planner spells and prints them (Plan.Project.aliasIdent: the Name rule's statement alias), never
+-- literals: occurrence n's target, the join order of occurrences 0 then 1, occurrence 1 nested-loop inner, and
+-- occurrence 1 scanned by index ix.
+target : Bits32 -> AdviceTarget
+target n = MkAdviceTarget (aliasIdent n) Outermost
+
+joinsZeroThenOne : String
+joinsZeroThenOne = printItem (JoinOrder (OrderRel (target 0) ::: [OrderRel (target 1)]))
+
+nestedOne : String
+nestedOne = printItem (JoinMethodItem NestedLoopPlainTag (InnerRel (target 1)))
+
+scansOne : QualIdent -> String
+scansOne ix = printItem (IndexScanItem (target 1) ix)
+
+-- The names of the plan's indexes of relation `rel`: its key's, or planned ones.
+indexesOf : List (Index, QualIdent) -> String -> (Index -> Bool) -> List QualIdent
+indexesOf names rel which = map snd (filter (\(ix, _) => ix.indexRel.name == rel && which ix) names)
+
+isKey : Index -> Bool
+isKey ix = case ix.indexKind of
+  KeyIndex => True
+  PlannedIndex _ => False
+
+-- Every pipeline check in order, the first refusal ending it.
+planned : SemanticDesc -> Outcome Planned
+planned d =
+  andThen (checkSchema d) $ \cs =>
+  andThen (checkPolicies cs) $ \cp =>
+  andThen (admitPrograms cs) $ \ap =>
+  andThen (checkBindings cp ap) $ \cb =>
+  andThen (buildLogical cs cp ap cb) $ \ls =>
+  andThen (entailConstraints cs ls) $ \cpl =>
+  andThen (decideStorage cs cpl ls) $ \sp =>
+  andThen (proveAccess cs cpl sp ls) $ \proofs =>
+  andThen (renderOf cs) $ \cat =>
+  mapOutcome (\pc => MkPlannedReads (readsOf (catalogueIndexNames pc) (plannedReads pc)) (catalogueIndexNames pc) (writesOf {c = plannedCatalogueOf pc} (catalogueIndexNames pc) (plannedWrites pc))) (planCatalogue cs cp ls proofs (spellingOf cs cat))
+
+-- Every check of the semijoin fixture's tested reads.
+testedChecks : Planned -> List String
+testedChecks (MkPlannedReads rs names _) =
+  concatMap one ["timeback_reader_app_reader_filterIdentifiersIdentifierAscP110P128P136",
+                 "timeback_reader_app_reader_filterIdentifiersIdentifierAscP110P128P137"]
+  where
+    occurrences : String -> String -> Nat
+    occurrences needle hay = go (unpack hay) 0
+      where
+        go : List Char -> Nat -> Nat
+        go [] n = n
+        go cs@(_ :: rest) n = if isPrefixOf (unpack needle) cs then go rest (S n) else go rest n
+
+    one : String -> List String
+    one name = case filter (\r => r.name == name) rs of
+      [r] => (if occurrences "EXISTS (SELECT 1 FROM unnest(" r.sql == 1 then [] else [name ++ ": its test is not one EXISTS: " ++ r.sql])
+             ++ (if elem nestedOne r.items && any (\ix => elem (scansOne ix) r.items) (map snd names) then []
+                 else [name ++ ": does not seek its relation under the key set: " ++ r.advice])
+             ++ (if isInfixOf " ORDER BY " r.sql then [] else [name ++ ": states no ORDER BY"])
+             ++ (if r.principals == 1 then [] else [name ++ ": proofs of " ++ show r.principals ++ " principals"])
+      _ => [name ++ " is not planned once"]
+
+-- ModulePath's key index, as the plan names it, scanned under the key set's rows.
+seeksKey : List (Index, QualIdent) -> Read -> Bool
+seeksKey names r =
+  any (\ix => elem (scansOne ix) r.items) (indexesOf names "ModulePath" isKey)
+  && elem nestedOne r.items && elem joinsZeroThenOne r.items
+
+-- The loader's write (mediaVerdictsWrite, its MediaFile and ModulePath changes): planned as one INSERT per change, in
+-- strata order (MediaFile, the parent, first), each a batch from its relation parameter's arrays ordered by its key,
+-- and ModulePath's native foreign key onto MediaFile stated among its facts.
+writeChecks : List (String, List String) -> List String
+writeChecks ws = case ws of
+  [(name, [mediaFile, modulePath])] =>
+    (if name == "timeback_loader_app_loader_mediaVerdictsWrite" then [] else ["the write planned is " ++ name])
+    ++ check mediaFile "MediaFile" "0" ++ check modulePath "ModulePath" "1"
+  _ => ["the writes planned are " ++ show ws]
+  where
+    check : String -> String -> String -> List String
+    check st rel nChecks =
+      (if isPrefixOf "change INSERT INTO " st && isInfixOf (rel ++ "\"") st && isInfixOf " FROM unnest(" st
+            && isInfixOf " ORDER BY " st then []
+         else [rel ++ ": not a key-ordered INSERT from its parameter's rows: " ++ st])
+      ++ (if isSuffixOf (" checks " ++ nChecks) st then [] else [rel ++ ": its native checks are not " ++ nChecks ++ ": " ++ st])
+
+checks : Planned -> List String
+checks (MkPlannedReads rs names ws) =
+  writeChecks ws ++
+  (if map (.name) rs == ["timeback_reader_app_reader_modulePathsOf", "timeback_reader_app_reader_modulesOf"] then []
+     else ["the reads planned are " ++ show (map (.name) rs)])
+  ++ concatMap (\r => (if r.principals == 1 then [] else [r.name ++ ": proofs of " ++ show r.principals ++ " principals"])
+                      ++ (if any (isPrefixOf "rows scan") r.occurrences
+                               && any (\ix => any (\e => isPrefixOf ("own ModulePath seek " ++ identText ix.name ++ " key") e
+                                                      || isPrefixOf ("own ModulePath seek " ++ identText ix.name ++ " prefix") e) r.occurrences)
+                                      (indexesOf names "ModulePath" isKey)
+                            then [] else [r.name ++ ": occurrences are not the key set's scan and ModulePath's key seek: " ++ show r.occurrences])
+                      ++ (if r.params == ["digests.configDigest"] then [] else [r.name ++ ": binds " ++ show r.params])
+                      ++ (if seeksKey names r then [] else [r.name ++ ": does not seek ModulePath's key: " ++ r.advice])
+                      ++ (if isInfixOf " ORDER BY " r.sql then [] else [r.name ++ ": states no ORDER BY: " ++ r.sql])) rs
+  ++ concatMap (\r => if r.name == "timeback_reader_app_reader_modulesOf" && not (isPrefixOf "SELECT DISTINCT " r.sql)
+                        then [r.name ++ ": a head dropping the key keeps duplicates: " ++ r.sql] else []) rs
+
+-- The residual fixture's checks (N-KEYS): A (id its key, body a text of no byte bound) joined to B on B.aid = A.id under
+-- A.body = $p. The text is never a seek column, so it is A's residual whatever A's access: A's occurrence is a filtered
+-- seek with a scan predicate, and both legal access paths stand. bodyJoin walks A under its residual and probes B by
+-- aid; bodyJoinKeyed, B sought by its key, probes A by its key from B. Every expectation is spelled by the planner's
+-- own rule (aliasIdent, the plan's index names, printItem), never a literal.
+residualChecks : Planned -> List String
+residualChecks (MkPlannedReads rs names _) =
+  (if map (\r => r.name) rs == [keyed, plain] then [] else ["the reads planned are " ++ show (map (\r => r.name) rs)])
+  ++ concatMap check rs
+  where
+    plain : String
+    plain = "probe_reader_app_reader_bodyJoin"
+    keyed : String
+    keyed = "probe_reader_app_reader_bodyJoinKeyed"
+
+    scans : Bits32 -> List QualIdent -> List String
+    scans n ixs = map (\ix => printItem (IndexScanItem (target n) ix)) ixs
+
+    filteredA : Read -> Bool
+    filteredA r = any (\e => isPrefixOf "own A seek " e && not (isSuffixOf " at-scan 0" e)) r.occurrences
+
+    check : Read -> List String
+    check r =
+      (if filteredA r then [] else [r.name ++ ": A's residual body = $p is not a predicate at A's scan: " ++ show r.occurrences])
+      ++ (if r.name == plain
+            then (if elem joinsZeroThenOne r.items && elem nestedOne r.items
+                     && any (\i => elem i r.items) (scans 1 (indexesOf names "B" (not . isKey)))
+                    then [] else [r.name ++ ": does not walk A and probe B by aid: " ++ r.advice])
+            else (if elem (printItem (JoinOrder (OrderRel (target 1) ::: [OrderRel (target 0)]))) r.items
+                     && elem (printItem (JoinMethodItem NestedLoopPlainTag (InnerRel (target 0)))) r.items
+                     && any (\i => elem i r.items) (scans 0 (indexesOf names "A" isKey))
+                    then [] else [r.name ++ ": does not probe A by its key from B: " ++ r.advice]))
+
+-- The probe fixture's checks (shop-v3): Review's (sku, productName) is included in Product's (sku, name), a superkey of
+-- Product's key, so (Check.Schema.Inclusion, N-KEYS) it is a native foreign key onto a UNIQUE on exactly (sku, name):
+-- addReviews inserts its rows with that one native check and runs no commit probe (an inclusion onto a target holding
+-- no key is refused, so commit probes run only for set-wise inclusions, whose selected sides wait on typed selections);
+-- addProducts inserts the parent with none.
+probeChecks : Planned -> List String
+probeChecks (MkPlannedReads _ _ ws) = case ws of
+  [(products, [p]), (reviews, [ins])] =>
+    (if isSuffixOf "addProducts" products && isSuffixOf "addReviews" reviews then [] else ["the writes planned are " ++ show (map fst ws)])
+    ++ (if isPrefixOf "change INSERT INTO " p && isSuffixOf " checks 0" p then [] else ["addProducts: " ++ p])
+    ++ (if isPrefixOf "change INSERT INTO " ins && isSuffixOf " checks 1" ins then [] else ["addReviews' insert is not checked natively once: " ++ ins])
+  _ => ["the writes planned are " ++ show ws]
+
+-- One fixture's failures under its checks.
+covering
+fixtureFailures : String -> (Planned -> List String) -> IO (List String)
+fixtureFailures file checksOf = do
+  Right text <- readFile file
+    | Left e => pure [file ++ " is unreadable: " ++ show e]
+  pure (case decodeInputBytes (bytesFromUtf8 text) of
+    NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
+    Decoded i => case planned i.description of
+      Done rs => checksOf rs
+      Refused (MkNonEmpty r rs) => map formatRefusal (r :: rs)
+      Internal ice => ["internal: " ++ ice.iceMessage])
+
+||| The fixtures' failures, none when every check holds.
+export covering
+catalogueFailures : IO (List String)
+catalogueFailures = do
+  a <- fixtureFailures "fixtures/modulePathsOf.desc" checks
+  b <- fixtureFailures "fixtures/semijoin.desc" testedChecks
+  c <- fixtureFailures "fixtures/residual.desc" residualChecks
+  d <- fixtureFailures "fixtures/probe.desc" probeChecks
+  pure (a ++ b ++ c ++ d)
