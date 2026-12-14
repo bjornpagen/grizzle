@@ -52,7 +52,7 @@ const belowExports = (): Readonly<Record<string, unknown>> => {
 		(z) => [z.id]
 	)
 	const Web = g.schema("Web", [Zone], [])
-	const visitor = g.principal("visitor", Web, [], [Zone], [], [], [])
+	const visitor = g.principal("visitor", Web, [], [], [], [], [])
 	return { QtiBase, Qti, Web, visitor }
 }
 

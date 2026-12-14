@@ -14,18 +14,44 @@
  */
 
 import { type Answer, type Installed, requestLine } from "@bjornpagen/grizzle-engine/protocol"
+import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
+import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
+import { Array as Arr, Effect, FileSystem, Option, Record as Rec, String as Str } from "effect"
 import { exchange } from "#cli/engine.ts"
-import { pinned, publisherText, zoneText } from "#test/unit/schema/publish.fixtures.ts"
+import {
+	bundleExports,
+	pinned,
+	publisherText,
+	zoneText
+} from "#test/unit/schema/publish.fixtures.ts"
 
 /** The e2e fixture importing Zone(id int4) keyed by id from Qti's Qti.items, pinned to `definition`. */
 const consumerOf = (e2e: string, definition: string): string =>
 	Str.replace('"name":"Tag"}],"sums":', `"name":"Tag"},${zoneText(definition)}],"sums":`)(e2e)
+
+/** The compile input descOf writes for the installation `name` of publish.fixtures.ts's two, as its text, each installation exported by its own schema module. */
+const writtenInput = (root: string, name: string): string => {
+	const described = descOf(
+		root,
+		Arr.map(Rec.toEntries(bundleExports()), ([e, value]) => ({
+			module: e === "Qti" ? "qti.schema.ts" : "web.schema.ts",
+			export: e,
+			value
+		}))
+	)
+	assert.ok(described.kind === "described", "publish.fixtures.ts describes")
+	const input = Option.getOrElse(
+		Arr.findFirst(described.inputs, (i) => i.description.root === name),
+		() => assert.fail(`the installation ${name}`)
+	)
+	const w = encodeInput(input)
+	return w.kind === "text" ? w.text : assert.fail(`${w.refusal.path}: ${w.refusal.message}`)
+}
 
 const installed = (input: string): Installed => ({
 	input,
@@ -34,7 +60,13 @@ const installed = (input: string): Installed => ({
 	installer: "bootstrapSuperuser"
 })
 
-const cases = ["consumer alone", "both", "stale pin", "migrate both"] as const
+const cases = [
+	"consumer alone",
+	"both",
+	"stale pin",
+	"migrate both",
+	"written by the TypeScript API"
+] as const
 type BundleCase = (typeof cases)[number]
 
 /** Each refusal's code and the root it stands at. */
@@ -106,6 +138,19 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 								refusedAt(a),
 								["GZ1110 Web"],
 								"an import pinned to another definition"
+							)
+							break
+						}
+						case "written by the TypeScript API": {
+							const qti = writtenInput(root, "Qti")
+							const web = writtenInput(root, "Web")
+							const a = yield* ask(
+								requestLine({ kind: "generate", installations: [installed(qti), installed(web)] })
+							)
+							assert.equal(
+								a.kind,
+								"generated",
+								`g.publish and g.import, described, generate: ${Arr.join(refusedAt(a), "; ")}`
 							)
 							break
 						}

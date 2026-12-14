@@ -500,7 +500,7 @@ lowerRead cs admitted env root pr =
 -- ---------------------------------------------------------------------------------------------------------------
 -- The installation's grizzle roles and logins
 
-||| Each proved program's principal's grizzle role: its read role (`r__<root>__<principal>`, the role a call runs as)
+||| Each declared principal's grizzle role: its read role (`r__<root>__<principal>`, the role a call runs as)
 ||| and its writer role (`w__<root>__<principal>`, the owner of its write functions), named by the naming rule.
 export
 grizzleRolesOf : RootName -> List DeclPath -> Outcome DdlRoles
@@ -876,9 +876,10 @@ lowerParts ls cb sp pc =
                 (map DbRole (concatMap (\g => [readRoleObj g, writerRoleObj g]) (grizzleRoles rs)) ++ loginObjs) logins
                 (the (List (DbObject (InstallationLocks (plannedRobust pc)))) (internalsUsage root rs) ++ concatMap snd writes) root))))
   where
+    -- Every declared principal is a grizzle role, whether or not a program runs as it: Ddl.Access grants each one its
+    -- policies (a recipient of a publication holding only its import's view among them), so none is looked up and missed.
     principals : List DeclPath
-    principals = nub (concatMap (\r => map readPrincipal (neToList (readProofs r))) (plannedReads pc)
-                       ++ concatMap (\w => map writePrincipal (neToList (writeProofs w))) (plannedWrites pc))
+    principals = map declPath (declarations (schemaOf ls) DeclPrincipal)
     rolesOf' : RootName -> Outcome DdlRoles
     rolesOf' root = grizzleRolesOf root principals
     -- A write's callers reach its function in the internals schema: USAGE there to each read role that calls one.
