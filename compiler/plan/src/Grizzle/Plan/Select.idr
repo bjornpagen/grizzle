@@ -136,9 +136,19 @@ regionFaults fs spot below r sql =
     sideTargets (InnerRel t) = [t]
     sideTargets (InnerSet ts) = forget ts
 
+    mutual
+      orderSubplan : JoinOrderItem -> Bool
+      orderSubplan (OrderRel t) = subplanTarget t
+      orderSubplan (OrderFree ts) = any subplanTarget (forget ts)
+      orderSubplan (OrderFixed (x ::: xs)) = orderSubplan x || ordersSubplan xs
+
+      ordersSubplan : List JoinOrderItem -> Bool
+      ordersSubplan [] = False
+      ordersSubplan (x :: xs) = orderSubplan x || ordersSubplan xs
+
     ||| Any target an item names with a plan name (a join order's members included).
     namesSubplan : AdviceItem -> Bool
-    namesSubplan (JoinOrder _) = False
+    namesSubplan (JoinOrder (x ::: xs)) = orderSubplan x || ordersSubplan xs
     namesSubplan (JoinMethodItem _ s) = any subplanTarget (sideTargets s)
     namesSubplan (IndexScanItem t _) = subplanTarget t
     namesSubplan (IndexOnlyScanItem t _) = subplanTarget t

@@ -370,36 +370,54 @@ printedChain n =
 -- ---------------------------------------------------------------------------------------------------------------
 -- Imports: two export views joined, inner and anti, each read as a fenced subquery under its own alias.
 
-||| Export view `v` read as occurrence o: one column c_0, rows bounded by N.
-importRel : Nat -> String -> Lookup RegionRel
-importRel o v =
+||| An export view read as occurrence o: one column c_0, rows bounded by N.
+importRel : Nat -> List AdviceItem -> Lookup RegionRel
+importRel o advice =
   let occ = the Bits32 (fromInteger (natToInteger o))
       inner = spell (Alias (fromInteger (natToInteger (200 + o))))
-      exporterAdvice = [SeqScanItem (MkAdviceTarget inner Outermost), NoGatherItem (MkAdviceTarget inner Outermost)]
+      exporterAdvice = advice ++ [SeqScanItem (MkAdviceTarget inner Outermost), NoGatherItem (MkAdviceTarget inner Outermost)]
    in Found (MkRegionRel (ImportView occ (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger (100 + o)))))) exporterAdvice)
                (headingOf o) [(occ, spell (FenceColumn 0))]
                (MkNonEmpty (MkAccess ViewScan ViewOk WholeRows noRels (MkCardBound 1 [] exponentOne) []) []))
 
 ||| Imports 0 and 1 joined on c_0: an inner join, or (anti) the rows of 0 with no match in 1.
-importsRegion : Bool -> JoinRegion
-importsRegion anti =
+importsRegion : Bool -> List AdviceItem -> JoinRegion
+importsRegion anti advice =
   let kind = if anti then JoinAnti else JoinInner
       e = MkEdge kind (single 0) (single 1) (Predicate 0) [(colOf 0, colOf 1)] True True True
-   in MkJoinRegion (headingOf 0) unbounded (filterMapLookup id [importRel 0 "a", importRel 1 "b"]) [e] [] [] [] AllRows BagRows
+   in MkJoinRegion (headingOf 0) unbounded (filterMapLookup id [importRel 0 advice, importRel 1 []]) [e] [] [] [] AllRows BagRows
 
 importsSql : RegionSql
 importsSql = MkRegionSql [equiSpell 0 1] [(spell (FenceColumn 0), MkSpell [(0, [spell (FenceColumn 0)])] (\cols => Done (cols 0 0)))]
 
 printedImports : Bool -> Either String String
 printedImports anti =
-  case selectPlan (MkProblem (importsRegion anti) []) importsSql RowsMayRepeat of
+  case selectPlan (MkProblem (importsRegion anti []) []) importsSql RowsMayRepeat of
     Left _ => Left "no plan"
     Right e => case projectPlan e of
       ProjectionFailed _ => Left "not printed"
       Projected stmt advice => Right (printSelect stmt ++ "\n" ++ printAdvice advice)
 
+||| Move a named subplan through every position of a join order, including fixed and free groups.
+||| Only JOIN_ORDER names it. The same order with outermost targets must be accepted.
+importOrderChecked : Bool
+importOrderChecked = all (\i => check i Outermost && check i (Subplan (spell (SubplanName 1)))) (natsBelow 5)
+  where
+    check : Nat -> PlanOf -> Bool
+    check i plan =
+      let target = \n => MkAdviceTarget (spell (Alias (fromInteger (200 + natToInteger n)))) (if n == i then plan else Outermost)
+          order = JoinOrder (OrderRel (target 0) ::: [OrderFixed (OrderRel (target 1) :::
+                    [OrderRel (target 2), OrderFree (target 3 ::: [target 4])])])
+       in case (plan, selectPlan (MkProblem (importsRegion False [order]) []) importsSql RowsMayRepeat) of
+            (Outermost, Right _) => True
+            (Subplan _, Left (ProblemMalformed (ImportHasSubplans TopRegion 0 ::: []))) => True
+            _ => False
+
 main : IO ()
 main = do
+  if importOrderChecked then putStrLn "imported join orders: PASS"
+    else do putStrLn "imported join orders: FAIL"
+            exitWith (ExitFailure 1)
   case (printedImports False, printedImports True) of
     (Right i, Right a) => do putStrLn ("imports joined:\n" ++ i)
                              putStrLn ("imports anti-joined:\n" ++ a)
