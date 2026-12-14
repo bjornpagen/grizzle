@@ -46,6 +46,8 @@ import Grizzle.Plan.Statement
 import Grizzle.Plan.WriteFacts
 import Grizzle.Plan.Dml
 import Grizzle.Opt.Rules.Region
+import Grizzle.Opt.Rules.Existence
+import Grizzle.Logical.Tuple
 import Grizzle.Check.Access
 import Grizzle.Desc.Ast
 import Grizzle.Analysis.Catalogue as AC
@@ -583,22 +585,53 @@ record ProbeReady where
 
 -- A write's commit-time probe made ready, or its refusal: this slice plans the probe a set-wise check's arriving child
 -- rows need (SeekParentOfArrivals), the parent read plainly, neither side selected, its arrivals one insert's rows.
-probeReady : Dependencies -> WriteIR -> List InsertReady -> CommitProbe -> Outcome ProbeReady
-probeReady deps w irs (MkCommitProbe k SeekParentOfArrivals) = case (k.parentRead, k.childRows, k.parentRows) of
-  (PlainRead, EveryProbedRow, EveryProbedRow) =>
+-- A side's typed selection as a predicate over a row of `h`: none (every row), or its TupleCheck's, the side's own
+-- heading the given one (Logical.Build typed it over the same relation's heading; another is the pipeline's error).
+sideCondition : (h : Heading) -> (sh : Heading) -> SideRowsIR sh -> Lookup (List (Expr [h] TyBool))
+sideCondition _ _ EveryRowIR = Found []
+sideCondition h sh (SelectedIR tc) = case sameHeading sh h of
+  HeadingsEqual prf => Found [rewrite sym prf in tupleCheckPred tc]
+  HeadingsDiffer => Missing
+
+-- A parent row's condition read under the antijoin's correlation: the parent row is row 0, the arrival row 1.
+underArrival : Expr [ph] TyBool -> Expr [ph, ch] TyBool
+underArrival e = substExpr (SubstKeep (SubstThin (Drop ThinId))) e
+
+-- An inclusion's sides' selections over its child's and parent's rows: none where both sides name every row, else the
+-- ones the logical set typed for its path.
+selectionsOf : LogicalSet -> (ch : Heading) -> (ph : Heading) -> DeclPath -> ProbedRows -> ProbedRows
+            -> Outcome (List (Expr [ch] TyBool), List (Expr [ph] TyBool))
+selectionsOf _ _ _ _ EveryProbedRow EveryProbedRow = Done ([], [])
+selectionsOf ls ch ph path _ _ = case inclusionSides ls path of
+  Missing => Internal (MkIce ("Plan.Catalogue: a set-wise inclusion the logical set holds no sides of: " ++ path.declName.name))
+  Found sides => case (sideCondition ch sides.childHeading sides.childRows, sideCondition ph sides.parentHeading sides.parentRows) of
+    (Found c, Found p) => Done (c, p)
+    _ => Internal (MkIce ("Plan.Catalogue: an inclusion's typed side over another heading: " ++ path.declName.name))
+
+probeReady : Dependencies -> LogicalSet -> WriteIR -> List InsertReady -> CommitProbe -> Outcome ProbeReady
+probeReady deps ls w irs (MkCommitProbe k SeekParentOfArrivals) = case k.parentRead of
+  PlainRead =>
     case filter (\ir => ir.target == k.child.relName) irs of
       [ir] =>
         let ph = k.parent.relHeading
             MkNonEmpty key _ = k.child.relKeys in
-        case probeTerm NoParentHolds ir.head ir.arrivals ph (MkRelRef k.parent.relName ph k.parent.relKeys) (neToList k.pairs) [] (neToList key) of
+        -- each side's rows as the IR typed them once (Logical.Build.inclusionSides): the arrivals the child's selection
+        -- picks, probed against the parent rows its selection picks
+        andThen (selectionsOf ls ir.head ph k.path k.childRows k.parentRows) $ \(childSel, parentSel) =>
+        andThen (case childSel of
+                   [] => Done ir.arrivals
+                   (c :: cs) => case restrict ir.arrivals (conjoin (c :: cs)) of
+                     Restricted r => Done r
+                     TestStands => Internal (MkIce ("Plan.Catalogue: the arrivals of " ++ k.child.relName.name ++ " are no region to select"))) $ \arrivals =>
+        case probeTerm NoParentHolds ir.head arrivals ph (MkRelRef k.parent.relName ph k.parent.relKeys) (neToList k.pairs)
+                       (map underArrival parentSel) (neToList key) of
           Found (kh ** term) =>
             mapOutcome (MkProbeReady k.path k.child.relName kh term) (demandsOfRel deps w.path w.at term)
           Missing => Internal (MkIce ("Plan.Catalogue: an inclusion dependency's pairs or key past its headings: " ++ k.path.declName.name))
       [] => Internal (MkIce ("Plan.Catalogue: a probe of arrivals into " ++ k.child.relName.name ++ " no insert writes"))
       _ => refuseAt w.at (NotImplemented "planning a commit-time probe over several inserts into one relation")
-  (LockingProbe _, _, _) => refuseAt w.at (NotImplemented "planning a locking commit-time probe")
-  _ => refuseAt w.at (NotImplemented "planning a commit-time probe of a selected side")
-probeReady _ w _ (MkCommitProbe _ SeekChildrenOfLeavers) =
+  LockingProbe _ => refuseAt w.at (NotImplemented "planning a locking commit-time probe")
+probeReady _ _ w _ (MkCommitProbe _ SeekChildrenOfLeavers) =
   Internal (MkIce "Plan.Catalogue: a probe of leaving parents in a write of inserts")
 
 -- A proved write made ready: its catalogue parts (this slice plans a write of inserts and their commit-time probes:
@@ -626,7 +659,7 @@ writeReady deps cs ls cat pw =
           andThen (commitProbesOf cs ls w) $ \cps =>
           if length cps /= st.commitProbes
             then Internal (MkIce "Plan.Catalogue: a write's probes and its catalogue's probe statements differ")
-            else mapOutcome (MkWriteReady pw irs) (gatherAll (probeReady deps w irs) cps)
+            else mapOutcome (MkWriteReady pw irs) (gatherAll (probeReady deps ls w irs) cps)
 
 foreignKeyDemands : List ForeignKeyReady -> List SeekDemand -> List SeekDemand
 foreignKeyDemands [] ws = ws
