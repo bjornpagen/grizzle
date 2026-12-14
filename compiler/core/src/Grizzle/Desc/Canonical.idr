@@ -900,8 +900,8 @@ mutual
   acceptNames l h i prev [] _ = (_ ** Refl)
   acceptNames l h i prev (MkName t p :: ns) asc with (checkBool (isNameText t))
     acceptNames l h i prev (MkName t p :: ns) asc | IsTrue q =
-      acceptStep l h i prev (MkName t q) ns (keyOrder (nameKey prev) (textKey t)) Refl (ascendHead (nameKey prev) (textKey t) (nameKeys ns) asc)
-        (ascendTail (nameKey prev) (textKey t) (nameKeys ns) asc)
+      acceptStep l h i prev (MkName t q) ns (keyOrder (nameKey prev) (keyOf (unpack t))) Refl (ascendHead (nameKey prev) (keyOf (unpack t)) (nameKeys ns) asc)
+        (ascendTail (nameKey prev) (keyOf (unpack t)) (nameKeys ns) asc)
     acceptNames l h i prev (MkName t p :: ns) asc | IsFalse q = absurd (trans (sym p) q)
 
   0 acceptStep : PrimLaws -> (h : Here) -> (i : Nat) -> (prev, n : Name) -> (ns : List Name) -> (o : Ordering)
@@ -1336,12 +1336,12 @@ rowsAsBuilt (t :: ts) (ECons acc rest) =
 
 ||| An attribute's written node, its name's key read off it.
 nameOfNode : Json -> List Char
-nameOfNode (JObject ((_, JString s) :: _)) = textKey s
+nameOfNode (JObject ((_, JString s) :: _)) = keyOf (unpack s)
 nameOfNode _ = []
 
 0 namesOfHeading : (as : List AttributeDesc) -> map Canonical.nameOfNode (encodeHeading as) = attributeKeys as
 namesOfHeading [] = Refl
-namesOfHeading (MkAttribute n t :: as) = cong (textKey n.text ::) (namesOfHeading as)
+namesOfHeading (MkAttribute n t :: as) = cong (keyOf (unpack n.text) ::) (namesOfHeading as)
 
 ||| Two headings written alike name their attributes alike.
 0 keysWritten : (as, bs : List AttributeDesc) -> encodeHeading as = encodeHeading bs -> attributeKeys as = attributeKeys bs

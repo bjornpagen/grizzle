@@ -31,6 +31,7 @@ import Grizzle.TypeSpelling
 import Grizzle.Json
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Spec
 import Grizzle.Scalar.Registry
 import Grizzle.Check.Schema
 import Grizzle.Schema.Env
@@ -808,7 +809,7 @@ headItems env target out j (MkProjected n h :: rest) = mapOutcome (\(i, is) => i
       andThen (argument site aat) (\x => andThen (argOf fn x) (\x' => case termAny env.term.resolver x' of
         MkAnyExpr t e => case aggTypingOf env.term.resolver.spell (aggOf fn) t (baseOf t) of
           AggDefined r typing => andThen (declaredAt u r) (\_ => Done (AggItem u (aggOf fn) r e typing))
-          AggUndefined => refuse aat.term (ComputeAtTypes (aggregateFnText fn) [spellTy (envOf s) t])))
+          AggUndefined => refuse aat.term (ComputeAtTypes (wireWord aggregateWords fn) [spellTy (envOf s) t])))
       where
         -- an aggregate's argument: a program's a slice operand (a predicate there is refused at the argument), any
         -- other rule's any term

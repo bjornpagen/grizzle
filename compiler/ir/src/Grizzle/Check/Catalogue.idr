@@ -1982,7 +1982,7 @@ equalityIsIdentity _ t = baseIdentity t
 
 mutual
   typeEq : TypeDesc -> TypeDesc -> Bool
-  typeEq (TypeScalar a) (TypeScalar b) = scalarKindText a == scalarKindText b
+  typeEq (TypeScalar a) (TypeScalar b) = a == b
   typeEq (TypeNumeric PrecisionAny) (TypeNumeric PrecisionAny) = True
   typeEq (TypeNumeric PrecisionIntegral) (TypeNumeric PrecisionIntegral) = True
   typeEq (TypeNumeric (PrecisionFixed p s)) (TypeNumeric (PrecisionFixed q t)) = andB (p == q) (s == t)
@@ -1991,7 +1991,7 @@ mutual
   typeEq (TypeVector a) (TypeVector b) = a == b
   typeEq (TypeBytea a ContentOpaque) (TypeBytea b ContentOpaque) = boundEq a b
   typeEq (TypeBytea a ContentUtf8) (TypeBytea b ContentUtf8) = boundEq a b
-  typeEq (TypeSearch a) (TypeSearch b) = searchConfigText a == searchConfigText b
+  typeEq (TypeSearch a) (TypeSearch b) = a == b
   typeEq (TypeRefinement a) (TypeRefinement b) = a == b
   typeEq (TypeSum a) (TypeSum b) = a == b
   typeEq (TypeSet a) (TypeSet b) = a == b

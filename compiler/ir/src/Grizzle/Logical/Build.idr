@@ -9,6 +9,7 @@ import Grizzle.Types
 import Grizzle.TypeSpelling
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Spec
 import Grizzle.Scalar.Registry
 import Grizzle.Check.Schema
 import Grizzle.Schema.Env
@@ -546,7 +547,7 @@ paramKey sp (RowsParam n h) = ["r", tk n, tk (headingKey sp h)]
 
 pageKey : PageSpec -> List String
 pageKey Unpaged = ["u"]
-pageKey (Paged f) = ["p", tk (pageFormText f)]
+pageKey (Paged f) = ["p", tk (wireWord pageFormWords f)]
 
 -- A stamp's source as key tokens: its clock (a lock group's, or a relation's own child clock) and its clock key.
 stampFillKey : StampFill -> List String

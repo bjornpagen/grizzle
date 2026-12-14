@@ -13,6 +13,7 @@ import Data.List1
 import Data.Fin
 import Data.String
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Spec
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
@@ -337,7 +338,7 @@ routeValue : LoginSpec -> EndpointRoutes lg -> Route -> TsExpr
 routeValue l e r =
   let p = program r
       role = roleOf e in
-  EObject [ ("method", EString (methodText (routeMethod r))), ("path", EString (routePath l role r))
+  EObject [ ("method", EString (wireWord methodWords (routeMethod r))), ("path", EString (routePath l role r))
           , ("segments", segmentsValue l e r), ("role", EString role)
           , ("program", EName (tsIdent (exportName p)))
           , ("inputSchema", jsonValue (inputSchemaOf p)), ("outputSchema", jsonValue (outputSchemaOf p))
@@ -367,7 +368,7 @@ checkedRoutes l es = go emptyMap (concatMap (\e => map (\r => (e, r)) (routes e)
     go : TotalMap String () -> List (EndpointRoutes l.login.declared, Route) -> Outcome (List (EndpointRoutes l.login.declared, Route))
     go _ [] = Done []
     go seen ((e, r) :: rest) =
-      let path = methodText (routeMethod r) ++ " " ++ routePath l (roleOf e) r in
+      let path = wireWord methodWords (routeMethod r) ++ " " ++ routePath l (roleOf e) r in
       if not (elem (roleOf e) (roleNames (program r)))
           then Internal (MkIce InEmitHttp (Rejected ProgramRole (SubjectDecl (endpointOf e))))
           else case lookupMap path seen of

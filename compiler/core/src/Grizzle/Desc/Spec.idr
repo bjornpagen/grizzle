@@ -23,315 +23,526 @@ import Grizzle.Encoding.Sha256
 -- Closed vocabularies
 ------------------------------------------------------------------------------------------------------------------------
 
+||| A vocabulary's word for a value: its text on the wire.
+public export
+wireWord : {0 a : Type} -> Words a -> a -> String
+wireWord w x = w.text x
+
 ||| SearchConfig's words.
 public export
 searchWords : Words SearchConfig
-searchWords = MkWords [SearchSimple, SearchEnglish] searchConfigText rt
-  where
-    0 rt : (x : SearchConfig) -> findWord searchConfigText [SearchSimple, SearchEnglish] (searchConfigText x) = Found x
-    rt SearchSimple = Refl
-    rt SearchEnglish = Refl
+searchWords =
+  MkWords [SearchSimple, SearchEnglish]
+    (\x => case x of
+       SearchSimple => "simple"
+       SearchEnglish => "english"
+    )
+    (\x => case x of
+       SearchSimple => Refl
+       SearchEnglish => Refl
+    )
 
 ||| MatchFlag's words.
 public export
 matchFlagWords : Words MatchFlag
-matchFlagWords = MkWords [MatchCaseless, MatchDotAll] matchFlagText rt
-  where
-    0 rt : (x : MatchFlag) -> findWord matchFlagText [MatchCaseless, MatchDotAll] (matchFlagText x) = Found x
-    rt MatchCaseless = Refl
-    rt MatchDotAll = Refl
+matchFlagWords =
+  MkWords [MatchCaseless, MatchDotAll]
+    (\x => case x of
+       MatchCaseless => "i"
+       MatchDotAll => "s"
+    )
+    (\x => case x of
+       MatchCaseless => Refl
+       MatchDotAll => Refl
+    )
 
 ||| CompareOp's words.
 public export
 compareWords : Words CompareOp
-compareWords = MkWords compareOps compareOpText rt
-  where
-    0 rt : (x : CompareOp) -> findWord compareOpText compareOps (compareOpText x) = Found x
-    rt CompareEq = Refl
-    rt CompareNe = Refl
-    rt CompareLt = Refl
-    rt CompareLe = Refl
-    rt CompareGt = Refl
-    rt CompareGe = Refl
+compareWords =
+  MkWords compareOps
+    (\x => case x of
+       CompareEq => "eq"
+       CompareNe => "ne"
+       CompareLt => "lt"
+       CompareLe => "le"
+       CompareGt => "gt"
+       CompareGe => "ge"
+    )
+    (\x => case x of
+       CompareEq => Refl
+       CompareNe => Refl
+       CompareLt => Refl
+       CompareLe => Refl
+       CompareGt => Refl
+       CompareGe => Refl
+    )
 
 ||| ComputeFn's words.
 public export
 computeWords : Words ComputeFn
-computeWords = MkWords computeFns computeFnText rt
-  where
-    0 rt : (x : ComputeFn) -> findWord computeFnText computeFns (computeFnText x) = Found x
-    rt FnAdd = Refl
-    rt FnSub = Refl
-    rt FnMul = Refl
-    rt FnDiv = Refl
-    rt FnMod = Refl
-    rt FnNeg = Refl
-    rt FnQuot = Refl
-    rt FnAbs = Refl
-    rt FnSign = Refl
-    rt FnRound = Refl
-    rt FnTrunc = Refl
-    rt FnCeil = Refl
-    rt FnFloor = Refl
-    rt FnGcd = Refl
-    rt FnLcm = Refl
-    rt FnPower = Refl
-    rt FnSqrt = Refl
-    rt FnLeast = Refl
-    rt FnGreatest = Refl
-    rt FnWidthBucket = Refl
-    rt FnMinScale = Refl
-    rt FnLower = Refl
-    rt FnUpper = Refl
-    rt FnWidth = Refl
-    rt FnCharLength = Refl
-    rt FnOctetLength = Refl
-    rt FnUtf16Length = Refl
-    rt FnConcat = Refl
-    rt FnStartsWith = Refl
-    rt FnEndsWith = Refl
-    rt FnContains = Refl
-    rt FnMatches = Refl
-    rt FnTranslate = Refl
-    rt FnLowerAscii = Refl
-    rt FnLowercase = Refl
-    rt FnCollapse = Refl
-    rt FnResolveReference = Refl
-    rt FnCutBefore = Refl
-    rt FnCutFrom = Refl
-    rt FnTrim = Refl
-    rt FnReplace = Refl
-    rt FnIsXsdPattern = Refl
-    rt FnParseFloat8 = Refl
-    rt FnParseNumeric = Refl
-    rt FnSha256 = Refl
-    rt FnUtf8Text = Refl
-    rt FnFromBase64 = Refl
-    rt FnFloatBits = Refl
-    rt FnCosineDistance = Refl
-    rt FnTextDocument = Refl
-    rt FnWebsearchMatches = Refl
-    rt FnPlainMatches = Refl
-    rt FnWebsearchRank = Refl
-    rt FnPlainRank = Refl
-    rt FnWebsearchRankCd = Refl
-    rt FnPlainRankCd = Refl
-    rt FnUnion = Refl
-    rt FnIntersection = Refl
-    rt FnDifference = Refl
-    rt FnCardinality = Refl
-    rt FnSubset = Refl
-    rt FnDisjoint = Refl
-    rt FnSingleton = Refl
-    rt FnNetWithin = Refl
-    rt FnNetStrictlyWithin = Refl
-    rt FnNetContains = Refl
-    rt FnNetStrictlyContains = Refl
-    rt FnNetOverlaps = Refl
-    rt FnWall = Refl
-    rt (FnEpoch ResolutionMicros) = Refl
-    rt (FnEpoch ResolutionMillis) = Refl
-    rt FnEpochDay = Refl
-    rt FnDateOfEpochDay = Refl
-    rt FnPointIn = Refl
-    rt FnAllen = Refl
-    rt FnPlusMillis = Refl
-    rt FnUtcHour = Refl
-    rt FnFramedSha256 = Refl
-    rt FnShard = Refl
+computeWords =
+  MkWords computeFns
+    (\x => case x of
+       FnAdd => "add"
+       FnSub => "sub"
+       FnMul => "mul"
+       FnDiv => "div"
+       FnMod => "mod"
+       FnNeg => "neg"
+       FnQuot => "quot"
+       FnAbs => "abs"
+       FnSign => "sign"
+       FnRound => "round"
+       FnTrunc => "trunc"
+       FnCeil => "ceil"
+       FnFloor => "floor"
+       FnGcd => "gcd"
+       FnLcm => "lcm"
+       FnPower => "power"
+       FnSqrt => "sqrt"
+       FnLeast => "least"
+       FnGreatest => "greatest"
+       FnWidthBucket => "widthBucket"
+       FnMinScale => "minScale"
+       FnLower => "lower"
+       FnUpper => "upper"
+       FnWidth => "width"
+       FnCharLength => "charLength"
+       FnOctetLength => "octetLength"
+       FnUtf16Length => "utf16Length"
+       FnConcat => "concat"
+       FnStartsWith => "startsWith"
+       FnEndsWith => "endsWith"
+       FnContains => "contains"
+       FnMatches => "matches"
+       FnTranslate => "translate"
+       FnLowerAscii => "lowerAscii"
+       FnLowercase => "lowercase"
+       FnCollapse => "collapse"
+       FnResolveReference => "resolveReference"
+       FnCutBefore => "cutBefore"
+       FnCutFrom => "cutFrom"
+       FnTrim => "trim"
+       FnReplace => "replace"
+       FnIsXsdPattern => "isXsdPattern"
+       FnParseFloat8 => "parseFloat8"
+       FnParseNumeric => "parseNumeric"
+       FnSha256 => "sha256"
+       FnUtf8Text => "utf8Text"
+       FnFromBase64 => "fromBase64"
+       FnFloatBits => "floatBits"
+       FnCosineDistance => "cosineDistance"
+       FnTextDocument => "textDocument"
+       FnWebsearchMatches => "websearchMatches"
+       FnPlainMatches => "plainMatches"
+       FnWebsearchRank => "websearchRank"
+       FnPlainRank => "plainRank"
+       FnWebsearchRankCd => "websearchRankCd"
+       FnPlainRankCd => "plainRankCd"
+       FnUnion => "union"
+       FnIntersection => "intersection"
+       FnDifference => "difference"
+       FnCardinality => "cardinality"
+       FnSubset => "subset"
+       FnDisjoint => "disjoint"
+       FnSingleton => "singleton"
+       FnNetWithin => "netWithin"
+       FnNetStrictlyWithin => "netStrictlyWithin"
+       FnNetContains => "netContains"
+       FnNetStrictlyContains => "netStrictlyContains"
+       FnNetOverlaps => "netOverlaps"
+       FnWall => "wall"
+       FnEpochDay => "epochDay"
+       FnDateOfEpochDay => "dateOfEpochDay"
+       FnEpoch ResolutionMicros => "epochMicros"
+       FnEpoch ResolutionMillis => "epochMillis"
+       FnPointIn => "pointIn"
+       FnAllen => "allen"
+       FnPlusMillis => "plusMillis"
+       FnUtcHour => "utcHour"
+       FnFramedSha256 => "framedSha256"
+       FnShard => "shard"
+    )
+    (\x => case x of
+       FnAdd => Refl
+       FnSub => Refl
+       FnMul => Refl
+       FnDiv => Refl
+       FnMod => Refl
+       FnNeg => Refl
+       FnQuot => Refl
+       FnAbs => Refl
+       FnSign => Refl
+       FnRound => Refl
+       FnTrunc => Refl
+       FnCeil => Refl
+       FnFloor => Refl
+       FnGcd => Refl
+       FnLcm => Refl
+       FnPower => Refl
+       FnSqrt => Refl
+       FnLeast => Refl
+       FnGreatest => Refl
+       FnWidthBucket => Refl
+       FnMinScale => Refl
+       FnLower => Refl
+       FnUpper => Refl
+       FnWidth => Refl
+       FnCharLength => Refl
+       FnOctetLength => Refl
+       FnUtf16Length => Refl
+       FnConcat => Refl
+       FnStartsWith => Refl
+       FnEndsWith => Refl
+       FnContains => Refl
+       FnMatches => Refl
+       FnTranslate => Refl
+       FnLowerAscii => Refl
+       FnLowercase => Refl
+       FnCollapse => Refl
+       FnResolveReference => Refl
+       FnCutBefore => Refl
+       FnCutFrom => Refl
+       FnTrim => Refl
+       FnReplace => Refl
+       FnIsXsdPattern => Refl
+       FnParseFloat8 => Refl
+       FnParseNumeric => Refl
+       FnSha256 => Refl
+       FnUtf8Text => Refl
+       FnFromBase64 => Refl
+       FnFloatBits => Refl
+       FnCosineDistance => Refl
+       FnTextDocument => Refl
+       FnWebsearchMatches => Refl
+       FnPlainMatches => Refl
+       FnWebsearchRank => Refl
+       FnPlainRank => Refl
+       FnWebsearchRankCd => Refl
+       FnPlainRankCd => Refl
+       FnUnion => Refl
+       FnIntersection => Refl
+       FnDifference => Refl
+       FnCardinality => Refl
+       FnSubset => Refl
+       FnDisjoint => Refl
+       FnSingleton => Refl
+       FnNetWithin => Refl
+       FnNetStrictlyWithin => Refl
+       FnNetContains => Refl
+       FnNetStrictlyContains => Refl
+       FnNetOverlaps => Refl
+       FnWall => Refl
+       FnEpochDay => Refl
+       FnDateOfEpochDay => Refl
+       FnEpoch ResolutionMicros => Refl
+       FnEpoch ResolutionMillis => Refl
+       FnPointIn => Refl
+       FnAllen => Refl
+       FnPlusMillis => Refl
+       FnUtcHour => Refl
+       FnFramedSha256 => Refl
+       FnShard => Refl
+    )
 
 ||| AggregateFn's words.
 public export
 aggregateWords : Words AggregateFn
-aggregateWords = MkWords [AggregateSum, AggregateMean, AggregateMin, AggregateMax] aggregateFnText rt
-  where
-    0 rt : (x : AggregateFn) -> findWord aggregateFnText [AggregateSum, AggregateMean, AggregateMin, AggregateMax] (aggregateFnText x) = Found x
-    rt AggregateSum = Refl
-    rt AggregateMean = Refl
-    rt AggregateMin = Refl
-    rt AggregateMax = Refl
+aggregateWords =
+  MkWords [AggregateSum, AggregateMean, AggregateMin, AggregateMax]
+    (\x => case x of
+       AggregateSum => "sum"
+       AggregateMean => "mean"
+       AggregateMin => "min"
+       AggregateMax => "max"
+    )
+    (\x => case x of
+       AggregateSum => Refl
+       AggregateMean => Refl
+       AggregateMin => Refl
+       AggregateMax => Refl
+    )
 
 ||| Direction's words.
 public export
 directionWords : Words Direction
-directionWords = MkWords [Ascending, Descending] directionText rt
-  where
-    0 rt : (x : Direction) -> findWord directionText [Ascending, Descending] (directionText x) = Found x
-    rt Ascending = Refl
-    rt Descending = Refl
+directionWords =
+  MkWords [Ascending, Descending]
+    (\x => case x of
+       Ascending => "asc"
+       Descending => "desc"
+    )
+    (\x => case x of
+       Ascending => Refl
+       Descending => Refl
+    )
 
 ||| PageForm's words.
 public export
 pageFormWords : Words PageForm
-pageFormWords = MkWords [PageKeyset, PageBidirectional, PagePositioned] pageFormText rt
-  where
-    0 rt : (x : PageForm) -> findWord pageFormText [PageKeyset, PageBidirectional, PagePositioned] (pageFormText x) = Found x
-    rt PageKeyset = Refl
-    rt PageBidirectional = Refl
-    rt PagePositioned = Refl
+pageFormWords =
+  MkWords [PageKeyset, PageBidirectional, PagePositioned]
+    (\x => case x of
+       PageKeyset => "keyset"
+       PageBidirectional => "bidirectional"
+       PagePositioned => "positioned"
+    )
+    (\x => case x of
+       PageKeyset => Refl
+       PageBidirectional => Refl
+       PagePositioned => Refl
+    )
 
 ||| Cardinality's words.
 public export
 cardinalityWords : Words Cardinality
-cardinalityWords = MkWords [Many, AtLeastOne, One] cardinalityText rt
-  where
-    0 rt : (x : Cardinality) -> findWord cardinalityText [Many, AtLeastOne, One] (cardinalityText x) = Found x
-    rt Many = Refl
-    rt AtLeastOne = Refl
-    rt One = Refl
+cardinalityWords =
+  MkWords [Many, AtLeastOne, One]
+    (\x => case x of
+       Many => "many"
+       One => "one"
+       AtLeastOne => "nonEmpty"
+    )
+    (\x => case x of
+       Many => Refl
+       One => Refl
+       AtLeastOne => Refl
+    )
 
 ||| Disclosure's words.
 public export
 disclosureWords : Words Disclosure
-disclosureWords = MkWords [Hidden, Disclosed] disclosureText rt
-  where
-    0 rt : (x : Disclosure) -> findWord disclosureText [Hidden, Disclosed] (disclosureText x) = Found x
-    rt Hidden = Refl
-    rt Disclosed = Refl
+disclosureWords =
+  MkWords [Hidden, Disclosed]
+    (\x => case x of
+       Hidden => "hidden"
+       Disclosed => "disclosed"
+    )
+    (\x => case x of
+       Hidden => Refl
+       Disclosed => Refl
+    )
 
 ||| MonoidDesc's words.
 public export
 monoidWords : Words MonoidDesc
-monoidWords = MkWords [MonoidCount, MonoidSum, MonoidMax] word rt
-  where
-    word : MonoidDesc -> String
-    word MonoidCount = "count"
-    word MonoidSum = "sum"
-    word MonoidMax = "max"
-    0 rt : (x : MonoidDesc) -> findWord word [MonoidCount, MonoidSum, MonoidMax] (word x) = Found x
-    rt MonoidCount = Refl
-    rt MonoidSum = Refl
-    rt MonoidMax = Refl
+monoidWords =
+  MkWords [MonoidCount, MonoidSum, MonoidMax]
+    (\x => case x of
+       MonoidCount => "count"
+       MonoidSum => "sum"
+       MonoidMax => "max"
+    )
+    (\x => case x of
+       MonoidCount => Refl
+       MonoidSum => Refl
+       MonoidMax => Refl
+    )
 
 ||| FirstInsert's words.
 public export
 firstInsertWords : Words FirstInsert
-firstInsertWords = MkWords [FirstInsertWriteOnce, FirstInsertAny] firstInsertText rt
-  where
-    0 rt : (x : FirstInsert) -> findWord firstInsertText [FirstInsertWriteOnce, FirstInsertAny] (firstInsertText x) = Found x
-    rt FirstInsertWriteOnce = Refl
-    rt FirstInsertAny = Refl
+firstInsertWords =
+  MkWords [FirstInsertWriteOnce, FirstInsertAny]
+    (\x => case x of
+       FirstInsertWriteOnce => "writeOnce"
+       FirstInsertAny => "any"
+    )
+    (\x => case x of
+       FirstInsertWriteOnce => Refl
+       FirstInsertAny => Refl
+    )
 
 ||| Locking's words.
 public export
 lockingWords : Words Locking
-lockingWords = MkWords [LockingKeyed, LockingBulk] lockingText rt
-  where
-    0 rt : (x : Locking) -> findWord lockingText [LockingKeyed, LockingBulk] (lockingText x) = Found x
-    rt LockingKeyed = Refl
-    rt LockingBulk = Refl
+lockingWords =
+  MkWords [LockingKeyed, LockingBulk]
+    (\x => case x of
+       LockingKeyed => "keyed"
+       LockingBulk => "bulk"
+    )
+    (\x => case x of
+       LockingKeyed => Refl
+       LockingBulk => Refl
+    )
 
 ||| Language's words.
 public export
 languageWords : Words Language
-languageWords = MkWords [LanguageSql, LanguagePlpgsql] languageText rt
-  where
-    0 rt : (x : Language) -> findWord languageText [LanguageSql, LanguagePlpgsql] (languageText x) = Found x
-    rt LanguageSql = Refl
-    rt LanguagePlpgsql = Refl
+languageWords =
+  MkWords [LanguageSql, LanguagePlpgsql]
+    (\x => case x of
+       LanguageSql => "sql"
+       LanguagePlpgsql => "plpgsql"
+    )
+    (\x => case x of
+       LanguageSql => Refl
+       LanguagePlpgsql => Refl
+    )
 
 ||| Volatility's words.
 public export
 volatilityWords : Words Volatility
-volatilityWords = MkWords [VolatilityImmutable, VolatilityStable, VolatilityVolatile] volatilityText rt
-  where
-    0 rt : (x : Volatility) -> findWord volatilityText [VolatilityImmutable, VolatilityStable, VolatilityVolatile] (volatilityText x) = Found x
-    rt VolatilityImmutable = Refl
-    rt VolatilityStable = Refl
-    rt VolatilityVolatile = Refl
+volatilityWords =
+  MkWords [VolatilityImmutable, VolatilityStable, VolatilityVolatile]
+    (\x => case x of
+       VolatilityImmutable => "immutable"
+       VolatilityStable => "stable"
+       VolatilityVolatile => "volatile"
+    )
+    (\x => case x of
+       VolatilityImmutable => Refl
+       VolatilityStable => Refl
+       VolatilityVolatile => Refl
+    )
 
 ||| ChangeOp's words.
 public export
 changeOpWords : Words ChangeOp
-changeOpWords = MkWords [ChangeInsert, ChangePut, ChangeUpdate, ChangeDelete] changeOpText rt
-  where
-    0 rt : (x : ChangeOp) -> findWord changeOpText [ChangeInsert, ChangePut, ChangeUpdate, ChangeDelete] (changeOpText x) = Found x
-    rt ChangeInsert = Refl
-    rt ChangePut = Refl
-    rt ChangeUpdate = Refl
-    rt ChangeDelete = Refl
+changeOpWords =
+  MkWords [ChangeInsert, ChangePut, ChangeUpdate, ChangeDelete]
+    (\x => case x of
+       ChangeInsert => "insert"
+       ChangePut => "put"
+       ChangeUpdate => "update"
+       ChangeDelete => "delete"
+    )
+    (\x => case x of
+       ChangeInsert => Refl
+       ChangePut => Refl
+       ChangeUpdate => Refl
+       ChangeDelete => Refl
+    )
 
 ||| ProgramMode's words.
 public export
 programModeWords : Words ProgramMode
-programModeWords = MkWords [ModeCall, ModeLoad] programModeText rt
-  where
-    0 rt : (x : ProgramMode) -> findWord programModeText [ModeCall, ModeLoad] (programModeText x) = Found x
-    rt ModeCall = Refl
-    rt ModeLoad = Refl
+programModeWords =
+  MkWords [ModeCall, ModeLoad]
+    (\x => case x of
+       ModeCall => "call"
+       ModeLoad => "load"
+    )
+    (\x => case x of
+       ModeCall => Refl
+       ModeLoad => Refl
+    )
 
 ||| ReleaseKind's words.
 public export
 releaseKindWords : Words ReleaseKind
-releaseKindWords = MkWords [ReleaseGuarded, ReleaseInteractive] releaseKindText rt
-  where
-    0 rt : (x : ReleaseKind) -> findWord releaseKindText [ReleaseGuarded, ReleaseInteractive] (releaseKindText x) = Found x
-    rt ReleaseGuarded = Refl
-    rt ReleaseInteractive = Refl
+releaseKindWords =
+  MkWords [ReleaseGuarded, ReleaseInteractive]
+    (\x => case x of
+       ReleaseGuarded => "guarded"
+       ReleaseInteractive => "interactive"
+    )
+    (\x => case x of
+       ReleaseGuarded => Refl
+       ReleaseInteractive => Refl
+    )
 
 ||| Visibility's words.
 public export
 visibilityWords : Words Visibility
-visibilityWords = MkWords [VisibleModel, VisibleApp, VisibleBoth] visibilityText rt
-  where
-    0 rt : (x : Visibility) -> findWord visibilityText [VisibleModel, VisibleApp, VisibleBoth] (visibilityText x) = Found x
-    rt VisibleModel = Refl
-    rt VisibleApp = Refl
-    rt VisibleBoth = Refl
+visibilityWords =
+  MkWords [VisibleModel, VisibleApp, VisibleBoth]
+    (\x => case x of
+       VisibleModel => "model"
+       VisibleApp => "app"
+       VisibleBoth => "both"
+    )
+    (\x => case x of
+       VisibleModel => Refl
+       VisibleApp => Refl
+       VisibleBoth => Refl
+    )
 
 ||| Border's words.
 public export
 borderWords : Words Border
-borderWords = MkWords [BorderPrefers, BorderNone] borderText rt
-  where
-    0 rt : (x : Border) -> findWord borderText [BorderPrefers, BorderNone] (borderText x) = Found x
-    rt BorderPrefers = Refl
-    rt BorderNone = Refl
+borderWords =
+  MkWords [BorderPrefers, BorderNone]
+    (\x => case x of
+       BorderPrefers => "prefers"
+       BorderNone => "none"
+    )
+    (\x => case x of
+       BorderPrefers => Refl
+       BorderNone => Refl
+    )
 
 ||| Apps's words.
 public export
 appsWords : Words Apps
-appsWords = MkWords [AppsReads, AppsReadsAndWrites] appsText rt
-  where
-    0 rt : (x : Apps) -> findWord appsText [AppsReads, AppsReadsAndWrites] (appsText x) = Found x
-    rt AppsReads = Refl
-    rt AppsReadsAndWrites = Refl
+appsWords =
+  MkWords [AppsReads, AppsReadsAndWrites]
+    (\x => case x of
+       AppsReads => "reads"
+       AppsReadsAndWrites => "readsAndWrites"
+    )
+    (\x => case x of
+       AppsReads => Refl
+       AppsReadsAndWrites => Refl
+    )
 
 ||| Method's words.
 public export
 methodWords : Words Method
-methodWords = MkWords [MethodGet, MethodPost] methodText rt
-  where
-    0 rt : (x : Method) -> findWord methodText [MethodGet, MethodPost] (methodText x) = Found x
-    rt MethodGet = Refl
-    rt MethodPost = Refl
+methodWords =
+  MkWords [MethodGet, MethodPost]
+    (\x => case x of
+       MethodGet => "GET"
+       MethodPost => "POST"
+    )
+    (\x => case x of
+       MethodGet => Refl
+       MethodPost => Refl
+    )
 
 ||| Resolution's words.
 public export
 resolutionWords : Words Resolution
-resolutionWords = MkWords [ResolutionMillis, ResolutionMicros] resolutionText rt
-  where
-    0 rt : (x : Resolution) -> findWord resolutionText [ResolutionMillis, ResolutionMicros] (resolutionText x) = Found x
-    rt ResolutionMillis = Refl
-    rt ResolutionMicros = Refl
+resolutionWords =
+  MkWords [ResolutionMillis, ResolutionMicros]
+    (\x => case x of
+       ResolutionMillis => "millis"
+       ResolutionMicros => "micros"
+    )
+    (\x => case x of
+       ResolutionMillis => Refl
+       ResolutionMicros => Refl
+    )
 
 ||| SpawnOf's words.
 public export
 spawnOfWords : Words SpawnOf
-spawnOfWords = MkWords [OfInput, OfOutput] spawnOfText rt
-  where
-    0 rt : (x : SpawnOf) -> findWord spawnOfText [OfInput, OfOutput] (spawnOfText x) = Found x
-    rt OfInput = Refl
-    rt OfOutput = Refl
+spawnOfWords =
+  MkWords [OfInput, OfOutput]
+    (\x => case x of
+       OfInput => "input"
+       OfOutput => "output"
+    )
+    (\x => case x of
+       OfInput => Refl
+       OfOutput => Refl
+    )
 
 ||| Contended's words.
 public export
 contendedWords : Words Contended
-contendedWords = MkWords [ContendedSkip, ContendedWait] contendedText rt
-  where
-    0 rt : (x : Contended) -> findWord contendedText [ContendedSkip, ContendedWait] (contendedText x) = Found x
-    rt ContendedSkip = Refl
-    rt ContendedWait = Refl
+contendedWords =
+  MkWords [ContendedSkip, ContendedWait]
+    (\x => case x of
+       ContendedSkip => "skip"
+       ContendedWait => "wait"
+    )
+    (\x => case x of
+       ContendedSkip => Refl
+       ContendedWait => Refl
+    )
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Spec shorthands

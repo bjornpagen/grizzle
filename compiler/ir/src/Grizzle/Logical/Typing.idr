@@ -14,6 +14,7 @@ import Grizzle.Types
 import Grizzle.TypeSpelling
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Spec
 import Grizzle.Scalar.Registry
 import Grizzle.Scalar.Send
 import Grizzle.Logical.Expr
@@ -951,7 +952,7 @@ mutual
               Found f => applied f bs
               Missing => case joined bs of
                 Found (f, oxs) => andThen oxs (applied f)
-                Missing => refuse env (ComputeAtTypes (computeFnText fn) (map (spellIn env.resolver.spell) (argTypes (env.resolver) ts))))
+                Missing => refuse env (ComputeAtTypes (wireWord computeWords fn) (map (spellIn env.resolver.spell) (argTypes (env.resolver) ts))))
 
       folded : Term {r} ctx -> List (Term ctx) -> Outcome (Term ctx)
       folded acc [] = Done acc

@@ -180,7 +180,7 @@ planeType (TypeScalar ScalarNatural) = Found TyNatural
 planeType _ = Missing
 
 sameScalar : TypeDesc -> TypeDesc -> Bool
-sameScalar (TypeScalar a) (TypeScalar b) = scalarKindText a == scalarKindText b
+sameScalar (TypeScalar a) (TypeScalar b) = a == b
 sameScalar _ _ = False
 
 -- A side's attributes, when it names attributes alone and every row.

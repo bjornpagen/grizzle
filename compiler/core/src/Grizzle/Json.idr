@@ -548,12 +548,12 @@ escapedChars : List Char -> List Char
 escapedChars [] = ['"']
 escapedChars (c :: cs) = reverse (escapeOnto c []) ++ escapedChars cs
 
-||| A text's key: its canonical text as a JSON string literal, quoted and escaped as JSON.stringify writes it. A string's
-||| canonical text is its key, and a member's value written there begins with it, so two texts whose keys differ
-||| before either ends are in their keys' order wherever they stand alike.
+||| A text's key, from its code points: its canonical text as a JSON string literal, quoted and escaped as
+||| JSON.stringify writes it. A string's canonical text is its key, and a member's value written there begins with it, so
+||| two texts whose keys differ before either ends are in their keys' order wherever they stand alike.
 public export
-textKey : String -> List Char
-textKey s = '"' :: escapedChars (unpack s)
+keyOf : List Char -> List Char
+keyOf cs = '"' :: escapedChars cs
 
 ||| Two keys in the order of their first differing code point; EQ when they share every code point the shorter holds
 ||| (one a prefix of the other, which no two distinct texts' keys are: each ends at its closing quote, which every
@@ -622,21 +622,21 @@ keyOrderLess (x :: xs) (y :: ys) prf with (compare (ord x) (ord y))
 
 ||| Two strings before one another by their keys are so as canonical texts.
 export
-0 textsCompare : keyOrder (textKey a) (textKey b) = LT -> compareCanonical (JString a) (JString b) = LT
+0 textsCompare : keyOrder (keyOf (unpack a)) (keyOf (unpack b)) = LT -> compareCanonical (JString a) (JString b) = LT
 textsCompare {a} {b} prf =
   the (compareChars ('"' :: quotedChars (unpack a)) ('"' :: quotedChars (unpack b)) = LT)
-    (rewrite quotedAlone (unpack a) in rewrite quotedAlone (unpack b) in keyOrderLess (textKey a) (textKey b) prf)
+    (rewrite quotedAlone (unpack a) in rewrite quotedAlone (unpack b) in keyOrderLess (keyOf (unpack a)) (keyOf (unpack b)) prf)
 
 ||| Two objects whose first member is `name`, its values strings before one another by their keys, are so as canonical
 ||| texts, whatever members follow: distinct names compare as their keys inside canonical text, so a heading's
 ||| attributes are ordered as their names' keys.
 export
-0 namedCompare : keyOrder (textKey a) (textKey b) = LT
+0 namedCompare : keyOrder (keyOf (unpack a)) (keyOf (unpack b)) = LT
               -> compareCanonical (JObject (("name", JString a) :: ma)) (JObject (("name", JString b) :: mb)) = LT
 namedCompare {a} {b} {ma} {mb} prf =
   the (compareChars ('"' :: (quotedChars (unpack a) ++ restChars unpack ma)) ('"' :: (quotedChars (unpack b) ++ restChars unpack mb)) = LT)
     (rewrite quotedIs (unpack a) (restChars unpack ma) in rewrite quotedIs (unpack b) (restChars unpack mb) in
-     keyOrderAppended (textKey a) (textKey b) (restChars unpack ma) (restChars unpack mb) prf)
+     keyOrderAppended (keyOf (unpack a)) (keyOf (unpack b)) (restChars unpack ma) (restChars unpack mb) prf)
 
 ||| Elements whose texts ascend by their keys, each pair ordered as its texts' keys are, written in that order make a set
 ||| in its one order.

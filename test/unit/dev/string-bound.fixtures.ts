@@ -129,7 +129,7 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/compile/src/Grizzle/Compile/Pipeline.idr", 7],
 	["compiler/compile/src/Main.idr", 3],
 	["compiler/core/src/Grizzle/Base/Bytes.idr", 6],
-	["compiler/core/src/Grizzle/Desc/Ast.idr", 57],
+	["compiler/core/src/Grizzle/Desc/Ast.idr", 34],
 	["compiler/core/src/Grizzle/Desc/Canonical.idr", 21],
 	["compiler/core/src/Grizzle/Desc/Decode.idr", 14],
 	["compiler/core/src/Grizzle/Desc/Encode.idr", 9],

@@ -73,18 +73,18 @@ export
 Eq Name where
   a == b = a.text == b.text
 
-||| A name's key: its text as a JSON string literal, quoted and escaped (Grizzle.Json.textKey). A set of named nodes
+||| A name's key: its text as a JSON string literal, quoted and escaped (Grizzle.Json.keyOf). A set of named nodes
 ||| whose keys ascend is written in its one order (Grizzle.Json.keyedAscending), and no two of its names are one.
 public export
 nameKey : Name -> List Char
-nameKey n = textKey n.text
+nameKey n = keyOf (unpack n.text)
 
 ||| Names' keys, in their order.
 public export
 nameKeys : List Name -> List (List Char)
 nameKeys = map nameKey
 
-||| A set of names held in its one order: ascending by their texts' keys (Grizzle.Json.textKey: each as a JSON string
+||| A set of names held in its one order: ascending by their texts' keys (Grizzle.Json.keyOf: each as a JSON string
 ||| literal), which is the order of their canonical texts (Grizzle.Json.textsCompare), so no name stands twice and the
 ||| writer writes them as built. Built from names in any order by `nameSet`.
 public export
@@ -320,22 +320,26 @@ scalarKinds =
   [ ScalarBool, ScalarInt2, ScalarInt4, ScalarInt8, ScalarNatural, ScalarFloat4, ScalarFloat8, ScalarMoney
   , ScalarDate, ScalarTimestamp, ScalarUuid, ScalarSha256, ScalarInet, ScalarCidr ]
 
-public export
-scalarKindText : ScalarKind -> String
-scalarKindText ScalarBool = "bool"
-scalarKindText ScalarInt2 = "int2"
-scalarKindText ScalarInt4 = "int4"
-scalarKindText ScalarInt8 = "int8"
-scalarKindText ScalarNatural = "natural"
-scalarKindText ScalarFloat4 = "float4"
-scalarKindText ScalarFloat8 = "float8"
-scalarKindText ScalarMoney = "money"
-scalarKindText ScalarDate = "date"
-scalarKindText ScalarTimestamp = "timestamp"
-scalarKindText ScalarUuid = "uuid"
-scalarKindText ScalarSha256 = "sha256"
-scalarKindText ScalarInet = "inet"
-scalarKindText ScalarCidr = "cidr"
+||| A scalar kind's position among them.
+scalarKindOrdinal : ScalarKind -> Nat
+scalarKindOrdinal ScalarBool = 0
+scalarKindOrdinal ScalarInt2 = 1
+scalarKindOrdinal ScalarInt4 = 2
+scalarKindOrdinal ScalarInt8 = 3
+scalarKindOrdinal ScalarNatural = 4
+scalarKindOrdinal ScalarFloat4 = 5
+scalarKindOrdinal ScalarFloat8 = 6
+scalarKindOrdinal ScalarMoney = 7
+scalarKindOrdinal ScalarDate = 8
+scalarKindOrdinal ScalarTimestamp = 9
+scalarKindOrdinal ScalarUuid = 10
+scalarKindOrdinal ScalarSha256 = 11
+scalarKindOrdinal ScalarInet = 12
+scalarKindOrdinal ScalarCidr = 13
+
+export
+Eq ScalarKind where
+  a == b = scalarKindOrdinal a == scalarKindOrdinal b
 
 ||| A numeric's precision: none (every numeric value), integral (integers of any size), or a typmod as the author
 ||| states it (checked by the checker).
@@ -349,12 +353,6 @@ data ByteBoundDesc = BytesUnbounded | BytesAtMost SafeInt
 public export
 data ByteContent = ContentOpaque | ContentUtf8
 
-||| A text search configuration is Grizzle.Types' `SearchConfig`.
-public export
-searchConfigText : SearchConfig -> String
-searchConfigText SearchSimple = "simple"
-searchConfigText SearchEnglish = "english"
-
 public export
 data EnumSubsetDesc = SubsetEvery | SubsetSome (NonEmpty Name)
 
@@ -364,15 +362,11 @@ data EnumSubsetDesc = SubsetEvery | SubsetSome (NonEmpty Name)
 public export
 data MatchFlag = MatchCaseless | MatchDotAll
 
-||| A match flag's wire text.
-public export
-matchFlagText : MatchFlag -> String
-matchFlagText MatchCaseless = "i"
-matchFlagText MatchDotAll = "s"
-
 public export
 Eq MatchFlag where
-  a == b = matchFlagText a == matchFlagText b
+  MatchCaseless == MatchCaseless = True
+  MatchDotAll == MatchDotAll = True
+  _ == _ = False
 
 ||| A regular expression's flag (arkregex's and ECMAScript's).
 ||| A pattern's flags: `u` always (it fixes the escape grammar and reads code points), and `s` or not (whether `.`
@@ -423,7 +417,7 @@ record AttributeDesc where
 ||| order (Grizzle.Json.namedCompare).
 public export
 attributeKey : AttributeDesc -> List Char
-attributeKey a = textKey a.name.text
+attributeKey a = keyOf (unpack a.name.text)
 
 ||| Attributes' keys, in their order.
 public export
@@ -444,15 +438,6 @@ data ValueDesc : Type where
 
 public export
 data CompareOp = CompareEq | CompareNe | CompareLt | CompareLe | CompareGt | CompareGe
-
-public export
-compareOpText : CompareOp -> String
-compareOpText CompareEq = "eq"
-compareOpText CompareNe = "ne"
-compareOpText CompareLt = "lt"
-compareOpText CompareLe = "le"
-compareOpText CompareGt = "gt"
-compareOpText CompareGe = "ge"
 
 public export
 compareOps : List CompareOp
@@ -487,94 +472,7 @@ computeFns =
   , FnPlusMillis, FnUtcHour, FnFramedSha256, FnShard ]
 
 public export
-computeFnText : ComputeFn -> String
-computeFnText FnAdd = "add"
-computeFnText FnSub = "sub"
-computeFnText FnMul = "mul"
-computeFnText FnDiv = "div"
-computeFnText FnMod = "mod"
-computeFnText FnNeg = "neg"
-computeFnText FnQuot = "quot"
-computeFnText FnAbs = "abs"
-computeFnText FnSign = "sign"
-computeFnText FnRound = "round"
-computeFnText FnTrunc = "trunc"
-computeFnText FnCeil = "ceil"
-computeFnText FnFloor = "floor"
-computeFnText FnGcd = "gcd"
-computeFnText FnLcm = "lcm"
-computeFnText FnPower = "power"
-computeFnText FnSqrt = "sqrt"
-computeFnText FnLeast = "least"
-computeFnText FnGreatest = "greatest"
-computeFnText FnWidthBucket = "widthBucket"
-computeFnText FnMinScale = "minScale"
-computeFnText FnLower = "lower"
-computeFnText FnUpper = "upper"
-computeFnText FnWidth = "width"
-computeFnText FnCharLength = "charLength"
-computeFnText FnOctetLength = "octetLength"
-computeFnText FnUtf16Length = "utf16Length"
-computeFnText FnConcat = "concat"
-computeFnText FnStartsWith = "startsWith"
-computeFnText FnEndsWith = "endsWith"
-computeFnText FnContains = "contains"
-computeFnText FnMatches = "matches"
-computeFnText FnTranslate = "translate"
-computeFnText FnLowerAscii = "lowerAscii"
-computeFnText FnLowercase = "lowercase"
-computeFnText FnCollapse = "collapse"
-computeFnText FnResolveReference = "resolveReference"
-computeFnText FnCutBefore = "cutBefore"
-computeFnText FnCutFrom = "cutFrom"
-computeFnText FnTrim = "trim"
-computeFnText FnReplace = "replace"
-computeFnText FnIsXsdPattern = "isXsdPattern"
-computeFnText FnParseFloat8 = "parseFloat8"
-computeFnText FnParseNumeric = "parseNumeric"
-computeFnText FnSha256 = "sha256"
-computeFnText FnUtf8Text = "utf8Text"
-computeFnText FnFromBase64 = "fromBase64"
-computeFnText FnFloatBits = "floatBits"
-computeFnText FnCosineDistance = "cosineDistance"
-computeFnText FnTextDocument = "textDocument"
-computeFnText FnWebsearchMatches = "websearchMatches"
-computeFnText FnPlainMatches = "plainMatches"
-computeFnText FnWebsearchRank = "websearchRank"
-computeFnText FnPlainRank = "plainRank"
-computeFnText FnWebsearchRankCd = "websearchRankCd"
-computeFnText FnPlainRankCd = "plainRankCd"
-computeFnText FnUnion = "union"
-computeFnText FnIntersection = "intersection"
-computeFnText FnDifference = "difference"
-computeFnText FnCardinality = "cardinality"
-computeFnText FnSubset = "subset"
-computeFnText FnDisjoint = "disjoint"
-computeFnText FnSingleton = "singleton"
-computeFnText FnNetWithin = "netWithin"
-computeFnText FnNetStrictlyWithin = "netStrictlyWithin"
-computeFnText FnNetContains = "netContains"
-computeFnText FnNetStrictlyContains = "netStrictlyContains"
-computeFnText FnNetOverlaps = "netOverlaps"
-computeFnText FnWall = "wall"
-computeFnText (FnEpoch ResolutionMicros) = "epochMicros"
-computeFnText (FnEpoch ResolutionMillis) = "epochMillis"
-computeFnText FnEpochDay = "epochDay"
-computeFnText FnDateOfEpochDay = "dateOfEpochDay"
-computeFnText FnPointIn = "pointIn"
-computeFnText FnAllen = "allen"
-computeFnText FnPlusMillis = "plusMillis"
-computeFnText FnUtcHour = "utcHour"
-computeFnText FnFramedSha256 = "framedSha256"
-computeFnText FnShard = "shard"
-
-public export
 data Direction = Ascending | Descending
-
-public export
-directionText : Direction -> String
-directionText Ascending = "asc"
-directionText Descending = "desc"
 
 public export
 record OrderingDesc where
@@ -589,26 +487,7 @@ public export
 data PageForm = PageKeyset | PageBidirectional | PagePositioned
 
 public export
-pageFormText : PageForm -> String
-pageFormText PageKeyset = "keyset"
-pageFormText PageBidirectional = "bidirectional"
-pageFormText PagePositioned = "positioned"
-
-public export
-cardinalityText : Cardinality -> String
-cardinalityText Many = "many"
-cardinalityText One = "one"
-cardinalityText AtLeastOne = "nonEmpty"
-
-public export
 data AggregateFn = AggregateSum | AggregateMean | AggregateMin | AggregateMax
-
-public export
-aggregateFnText : AggregateFn -> String
-aggregateFnText AggregateSum = "sum"
-aggregateFnText AggregateMean = "mean"
-aggregateFnText AggregateMin = "min"
-aggregateFnText AggregateMax = "max"
 
 mutual
   ||| A term or predicate. Leaves name what a context binds.
@@ -1139,11 +1018,6 @@ public export
 data Disclosure = Hidden | Disclosed
 
 public export
-disclosureText : Disclosure -> String
-disclosureText Hidden = "hidden"
-disclosureText Disclosed = "disclosed"
-
-public export
 record ConstraintDesc where
   constructor MkConstraint
   name : Name
@@ -1154,17 +1028,7 @@ public export
 data FirstInsert = FirstInsertWriteOnce | FirstInsertAny
 
 public export
-firstInsertText : FirstInsert -> String
-firstInsertText FirstInsertWriteOnce = "writeOnce"
-firstInsertText FirstInsertAny = "any"
-
-public export
 data Locking = LockingKeyed | LockingBulk
-
-public export
-lockingText : Locking -> String
-lockingText LockingKeyed = "keyed"
-lockingText LockingBulk = "bulk"
 
 ||| Whether a lock group's rows are ever erased: kept for ever, or erasable at a key of the group by its one generated
 ||| erase program, which the principal `by` alone may call. An erasable group's `identity` names the refinement typing
@@ -1195,18 +1059,7 @@ public export
 data Language = LanguageSql | LanguagePlpgsql
 
 public export
-languageText : Language -> String
-languageText LanguageSql = "sql"
-languageText LanguagePlpgsql = "plpgsql"
-
-public export
 data Volatility = VolatilityImmutable | VolatilityStable | VolatilityVolatile
-
-public export
-volatilityText : Volatility -> String
-volatilityText VolatilityImmutable = "immutable"
-volatilityText VolatilityStable = "stable"
-volatilityText VolatilityVolatile = "volatile"
 
 public export
 record FnDesc where
@@ -1225,13 +1078,6 @@ record FnDesc where
 
 public export
 data ChangeOp = ChangeInsert | ChangePut | ChangeUpdate | ChangeDelete
-
-public export
-changeOpText : ChangeOp -> String
-changeOpText ChangeInsert = "insert"
-changeOpText ChangePut = "put"
-changeOpText ChangeUpdate = "update"
-changeOpText ChangeDelete = "delete"
 
 public export
 data TuplesDesc = TuplesParam Name | TuplesLet Name | TuplesExpr RelationExprDesc
@@ -1288,11 +1134,6 @@ record ReadBackDesc where
 
 public export
 data ProgramMode = ModeCall | ModeLoad
-
-public export
-programModeText : ProgramMode -> String
-programModeText ModeCall = "call"
-programModeText ModeLoad = "load"
 
 ||| A key or inclusion constraint the program's changes may raise, answered as the named success arm beside the
 ||| call's refusals (every other constraint it can raise stays a refusal).
@@ -1370,11 +1211,6 @@ record PolicyDesc where
 public export
 data ReleaseKind = ReleaseGuarded | ReleaseInteractive
 
-public export
-releaseKindText : ReleaseKind -> String
-releaseKindText ReleaseGuarded = "guarded"
-releaseKindText ReleaseInteractive = "interactive"
-
 ||| A derived relation a principal may read beyond its policies' views.
 public export
 record ReleaseDesc where
@@ -1451,12 +1287,6 @@ public export
 data Visibility = VisibleModel | VisibleApp | VisibleBoth
 
 public export
-visibilityText : Visibility -> String
-visibilityText VisibleModel = "model"
-visibilityText VisibleApp = "app"
-visibilityText VisibleBoth = "both"
-
-public export
 data ToolUiDesc : Type where
   UiNone : ToolUiDesc
   UiApp : (resource : Name) -> (visibility : Visibility) -> ToolUiDesc
@@ -1506,11 +1336,6 @@ public export
 data Border = BorderPrefers | BorderNone
 
 public export
-borderText : Border -> String
-borderText BorderPrefers = "prefers"
-borderText BorderNone = "none"
-
-public export
 data McpResourceDesc : Type where
   ResourceText : (name : Name) -> (text : String) -> McpResourceDesc
   ||| An MCP App view (SEP-1865).
@@ -1521,17 +1346,7 @@ public export
 data Apps = AppsReads | AppsReadsAndWrites
 
 public export
-appsText : Apps -> String
-appsText AppsReads = "reads"
-appsText AppsReadsAndWrites = "readsAndWrites"
-
-public export
 data Method = MethodGet | MethodPost
-
-public export
-methodText : Method -> String
-methodText MethodGet = "GET"
-methodText MethodPost = "POST"
 
 ||| A segment of a route's path: a literal text (a non-empty name; describing refuses one holding `/`), or a scalar
 ||| parameter of the route's program, by its name.
@@ -1631,11 +1446,6 @@ data DueDesc : Type where
   DueAt : (attribute : Name) -> DueDesc
 
 public export
-resolutionText : Resolution -> String
-resolutionText ResolutionMillis = "millis"
-resolutionText ResolutionMicros = "micros"
-
-public export
 record ClockEntryDesc where
   constructor MkClockEntry
   param : Name
@@ -1702,11 +1512,6 @@ record FinishDesc where
 public export
 data SpawnOf = OfInput | OfOutput
 
-public export
-spawnOfText : SpawnOf -> String
-spawnOfText OfInput = "input"
-spawnOfText OfOutput = "output"
-
 mutual
   public export
   data SpawnDesc : Type where
@@ -1759,11 +1564,6 @@ data RootSourceDesc : Type where
 
 public export
 data Contended = ContendedSkip | ContendedWait
-
-public export
-contendedText : Contended -> String
-contendedText ContendedSkip = "skip"
-contendedText ContendedWait = "wait"
 
 public export
 data ExclusiveDesc : Type where
