@@ -141,10 +141,6 @@ throughPairs pairs pins = concatMap (\(c, p) => map (\pn => { pinAttribute := p 
 -- (the description has none for it), so its refusal discloses nothing outside its caller's view.
 data SchemaConstraint : Type where
   KeyOf : DeclPath -> Disclosure -> List String -> SchemaConstraint
-  ||| A key whose last term is an overlap (UNIQUE ... WITHOUT OVERLAPS, violated as 23P01): its equality columns, then
-  ||| its range column. Its violation tells whether a stored row agrees on the equality columns with a range overlapping
-  ||| the written one, so it reveals rows agreeing on all of them.
-  OverlapOf : DeclPath -> Disclosure -> List String -> SchemaConstraint
   InclusionOut : DeclPath -> Disclosure -> QualName -> List (String, String) -> SchemaConstraint
   InclusionIn : DeclPath -> Disclosure -> QualName -> List (String, String) -> SchemaConstraint
   TupleOf : DeclPath -> SchemaConstraint
@@ -167,7 +163,9 @@ relationConstraints cs q = case lookupDecl cs DeclRelation q.name of
     ofRole r d = case constraintRole d of
       KeyOf r' k => if mine r r' then [KeyOf (declPath d) (constraintDisclosure d) (map columnName (neToList (keyColumns k)))] else []
       OverlapKeyOf r' k =>
-        if mine r r' then [OverlapOf (declPath d) (constraintDisclosure d) (map columnName (neToList k.equal) ++ [columnName k.period])] else []
+        -- an overlap key (23P01) reveals the rows agreeing on its equality columns and its range, as a key its columns;
+        -- no ON CONFLICT names it (it determines no row), so no conflict key ever absorbs it
+        if mine r r' then [KeyOf (declPath d) (constraintDisclosure d) (map columnName (neToList k.equal) ++ [columnName k.period])] else []
       -- a self-referencing inclusion is both out of and into its relation
       InclusionOf _ (NativeInclusion i) =>
         (if mine r (nativeChild i) then [InclusionOut (declPath d) (constraintDisclosure d) (declName (nativeParent i)) (names i)] else [])
@@ -202,10 +200,6 @@ itemsOf cs c =
       InsertOrSelectSite _ key => if sameNames cols key then item k d (SelectedRow rel cols pins) else item k d (RowsOf rel cols pins)
       -- DO UPDATE absorbs a conflict on its own key (the existing row is the changed relation's, read in full).
       PutSite _ key _ => if sameNames cols key then [] else item k d (RowsOf rel cols pins)
-      _ => item k d (RowsOf rel cols pins)
-    -- No ON CONFLICT names an overlap key (it determines no row), so every write but a delete may violate it.
-    one (OverlapOf k d cols) = case site of
-      DeleteSite _ _ => []
       _ => item k d (RowsOf rel cols pins)
     one (InclusionOut k d parent pairs) = case site of
       DeleteSite _ _ => []

@@ -539,18 +539,16 @@ insertRow cs q ih th asg through = case computedTerms cs q th of
               Found (CheckedGiven e) => Found e
               Found TransactionNow => Found now
               _ => computedAt n
-            checked : List (String, AnyExpr [ih])
-            checked = concatMap (\(n, g) => case g of { CheckedGiven e => [(n, e)]; _ => [] }) gs in
+            checked = concatMap (\(n, g) => case g of { CheckedGiven e => the (List _) [(n, e)]; _ => [] }) gs in
         Done (case (projNamed (attributes th) fullAt, projNamed (attributes th) givenAt, everyFound (differ computedAt) checked) of
           (Found full, Found given, Found ds) =>
             Found (MkInsertRow sh written (map (\(a, e, _) => (a, e)) terms) (map (\(a, _, sp) => (a, sp)) terms) full given ds
-                     (concatMap callerField gs))
+                     (concatMap (\(n, g) => case g of
+                                   Written (MkAnyExpr _ e) => if transactionTerm (substExpr through e) then [] else [n]
+                                   CheckedGiven _ => [n]
+                                   _ => []) gs))
           _ => Missing)
   where
-    callerField : (String, Given [ih]) -> List String
-    callerField (n, Written (MkAnyExpr _ e)) = if transactionTerm (substExpr through e) then [] else [n]
-    callerField (n, CheckedGiven _) = [n]
-    callerField _ = []
 
     now : AnyExpr [ih]
     now = MkAnyExpr TyTimestamp ETransactionTime
