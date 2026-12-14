@@ -382,11 +382,11 @@ export
 Ord (Var q at) where
   compare = compareVar
 
-||| An atom's edge: the variables its rows determine within the joined atoms, its size, and the facts the edge rests
-||| on (its keys, read by the closure).
+||| An atom's edge: the variables its rows determine within the joined atoms (a set: each once), its size, and the
+||| facts the edge rests on (its keys, read by the closure).
 record Edge (0 q : SomeRel) (0 at : RegionAt q sub) where
   constructor MkEdge
-  vars : List (Var q at)
+  vars : TotalMap (Var q at) ()
   size : Size
   keyBasis : List Basis
 
@@ -411,10 +411,6 @@ data CoverRefusal : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
   OutOfRange : CoverRefusal q at
   Uncovered : Var q at -> CoverRefusal q at
 
--- Each edge's variables once (a variable listed twice in one edge would count its weight twice).
-distinctVars : List (Var q at) -> List (Var q at)
-distinctVars vs = mapKeys (foldl (\m, v => insertMap v () m) emptyMap vs)
-
 ||| Accepts a fractional edge cover `xs` (one weight per edge, in order) and computes its bound: N to sum e_a x_a, the
 ||| factors and arrays of the edges it weighs positively, proved when every such edge is. An edge weighed 0 enters
 ||| nothing, not even its unproved size. One pass over the incidences, exact arithmetic, no search.
@@ -432,7 +428,7 @@ checkCover es xs =
     inRange x = x.qDen > 0 && not (qNegative x) && qCompare x qOne /= GT
 
     addEdge : TotalMap (Var q at) Q -> (Edge q at, Q) -> TotalMap (Var q at) Q
-    addEdge m (e, x) = foldl (\acc, v => insertWithMap qAdd v x acc) m (distinctVars e.vars)
+    addEdge m (e, x) = foldl (\acc, v => insertWithMap qAdd v x acc) m (mapKeys e.vars)
 
     sizeOf : List (Edge q at, Q) -> Size
     sizeOf used =
@@ -533,10 +529,9 @@ propose vars es =
       m = length es
       slacks = map fst (indexed es)
       row : (Nat, Edge q at) -> (List Q, Q)
-      row (i, e) = let own = foldl (\acc, v => insertMap v () acc) emptyMap e.vars
-                    in ( map (\v => if memberMap v own then qOne else qZero) vars
-                           ++ map (\j => if j == i then qOne else qZero) slacks
-                       , exponentQ (weightOf e).bound.tables )
+      row (i, e) = ( map (\v => if memberMap v e.vars then qOne else qZero) vars
+                     ++ map (\j => if j == i then qOne else qZero) slacks
+                   , exponentQ (weightOf e).bound.tables )
       t0 = MkTableau (map row (indexed es)) (map (\i => nv + i) slacks)
                      (map (const (qInt (-1))) vars ++ map (const qZero) slacks)
    in mapLookup (\t => map (\q => if qCompare q qOne == GT then qOne else q) (drop nv t.objective))
@@ -619,10 +614,10 @@ rowsAreValues sizes atom = case (atom.distinctRows, atom.atomSource) of
 
 boundFrom : Seed -> AtomSizes -> Facts q at -> (atoms : List (AtomAt q at)) -> (given : ClassesAt q at) -> Size
 boundFrom seedMode sizes f atoms0 given =
-  let atoms = nubBy (==) atoms0
+  let atoms = mapKeys (mapFromList (map (\a => (a, ())) atoms0))
       known = determinedWithinAtoms seedMode f atoms (classesToList given)
       es = map (edgeOf atoms known) atoms
-      vars = mapKeys (foldl (\m, e => foldl (\acc, v => insertMap v () acc) m e.vars) emptyMap es)
+      vars = mapKeys (foldl (\m, e => unionMapWith const m e.vars) emptyMap es)
    in case findFirst (\e => isEmpty e.size) es of
         Found e => emptyJoin e.size
         Missing => certify vars es
@@ -635,7 +630,7 @@ boundFrom seedMode sizes f atoms0 given =
           -- a row of a base table or a rows parameter is its column values; any other atom's rows, a derived
           -- relation's included, are counted as a bag by a private row variable, so its own size weighs fully
           row = if rowsAreValues sizes atom then [] else [RowVar a]
-       in MkEdge (map ClassVar free ++ row) (atomSize sizes atom) (keyBasisOf sizes atom)
+       in MkEdge (mapFromList (map (\v => (v, ())) (map ClassVar free ++ row))) (atomSize sizes atom) (keyBasisOf sizes atom)
 
     -- an atom whose size is 0 rows makes the join empty
     isEmpty : Size -> Bool
