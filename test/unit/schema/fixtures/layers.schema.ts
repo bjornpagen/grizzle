@@ -32,7 +32,7 @@ const Receipt = g.relation(
 	})),
 	(r) => [r.id]
 )
-/** An allowance, granted or waived; an assignment states its kind's tag beside it (g.sumTag over a stored attribute). */
+/** An allowance, granted or waived; an assignment states its kind's tag beside it (g.sumTag over a stored attribute, cast to the text it is). */
 const Allowance = g.sum("Allowance", {
 	granted: { amount: g.int8 },
 	waived: { amount: g.int8 }
@@ -40,7 +40,7 @@ const Allowance = g.sum("Allowance", {
 const Assignment = g.relation(
 	"Assignment",
 	g.withComputed({ id: g.int8, allowance: Allowance }, (a) => ({
-		kind: g.computed(g.str.bytes(16), g.sumTag(a.allowance))
+		kind: g.computed(g.str.bytes(16), g.cast(g.str.bytes(16), g.sumTag(a.allowance)))
 	})),
 	(a) => [a.id]
 )

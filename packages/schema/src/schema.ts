@@ -124,8 +124,11 @@ export interface Enumeration<N extends string, Vs extends string, O extends Orde
 	readonly set: FieldType<readonly ["set", N]>
 }
 
-export interface Sum<N extends string> extends FieldType<readonly ["sum", N]>, Decl {
+export interface Sum<N extends string, A extends string>
+	extends FieldType<readonly ["sum", N]>, Decl {
 	readonly name: N
+	/** Each arm's tag, by its name, compared with `g.sumTag(value)`: `Shape.tag.circle`. */
+	readonly tag: { readonly [K in A]: Valued<readonly ["sumTag", N]> }
 }
 
 const refinementOf = <const N extends string, B extends Ty, V>(
@@ -255,10 +258,10 @@ export const unorderedEnumeration = <const N extends string, const Vs extends st
 ): Enumeration<N, Vs, "unordered"> => enumerationOf(here(), name, values, "unordered")
 
 /** A sum type: one of its arms, each its tag and attributes. */
-export const sum = <const N extends string>(
+export const sum = <const N extends string, const A extends Readonly<Record<string, Heading>>>(
 	name: N,
-	arms: Readonly<Record<string, Heading>>
-): Sum<N> => {
+	arms: A
+): Sum<N, keyof A & string> => {
 	const span = here()
 	const entries = nonEmptyOf(Object.entries(arms))
 	const decl = declInfo(
@@ -291,12 +294,21 @@ export const sum = <const N extends string>(
 			: refusedLowering
 	)
 	const ref: Decl = { decl }
+	const tagTy: readonly ["sumTag", N] = ["sumTag", name]
 	return {
 		name,
 		decl,
 		refusals: [],
 		ty: ["sum", name],
-		type: (l) => ({ kind: "sum", name: l.ref(ref) })
+		type: (l) => ({ kind: "sum", name: l.ref(ref) }),
+		tag: recordAs(
+			Object.fromEntries(
+				Object.keys(arms).map((arm) => [
+					arm,
+					valued(tagTy, () => ({ kind: "text", text: arm }), [])
+				])
+			)
+		)
 	}
 }
 

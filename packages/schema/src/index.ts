@@ -556,6 +556,7 @@ export type Ordered = Prim<OrderedK> | readonly ["enum", string, "ordered"]
 export type Equatable =
 	| Prim<Exclude<OrderedK, "float4" | "float8">>
 	| readonly ["enum", string, Order]
+	| readonly ["sumTag", string]
 	| readonly ["refinement", string, Ty]
 
 /** A refinement over `B` (the engine applies a function at a refinement's base, once: FnAtBase). */
@@ -789,10 +790,16 @@ export const cast = <T extends Scalar, V extends string>(
 ): Expr<T, V> =>
 	expr(to.ty, (l) => ({ kind: "cast", to: to.type(l), arg: arg.expr(l) }), [arg], [to], [])
 
-/** A sum-typed value's tag: the name of its arm, a text (the engine's ESumTag). */
+/**
+ * A sum-typed value's arm tag, compared with the sum's own tags (`g.eq(g.sumTag(shape), Shape.tag.circle)`): a text to
+ * the engine (ESumTag), of its sum alone to tsc.
+ */
 export const sumTag = <N extends string, V extends string>(
 	arg: Expr<readonly ["sum", N], V>
-): Expr<Text, V> => expr(textTy, (l) => ({ kind: "sumTag", arg: arg.expr(l) }), [arg], [], [])
+): Expr<readonly ["sumTag", N], V> => {
+	const ty: readonly ["sumTag", N] = ["sumTag", arg.ty[1]]
+	return expr(ty, (l) => ({ kind: "sumTag", arg: arg.expr(l) }), [arg], [], [])
+}
 
 /** int2, int4, int8, numeric, float4, float8, natural, money: add and sub. */
 export type Additive = Prim<IntK | "numeric" | "float4" | "float8" | "natural" | "money">

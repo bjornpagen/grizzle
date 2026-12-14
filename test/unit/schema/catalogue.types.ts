@@ -12,6 +12,9 @@ const Score = g.refinement("Score", g.int4)
 const Moment = g.refinement("Moment", g.timestamp)
 const Kind = g.enumeration("Kind", ["a", "b"])
 const Color = g.unorderedEnumeration("Color", ["red", "blue"])
+const Shape = g.sum("Shape", { circle: { radius: g.int4 }, square: { side: g.int4 } })
+const Mark = g.sum("Mark", { circle: { radius: g.int4 } })
+const shape = g.typed(Shape, "(circle,1)")
 
 const i4 = g.int4.of(1n)
 const i8 = g.int8.of(1n)
@@ -49,7 +52,8 @@ export const accepted = {
 	shard: g.shard(16n, txt, i4) satisfies g.Expr<g.Prim<"int4">, never>,
 	later: g.plusMillis(ts, 5n) satisfies g.Expr<g.Prim<"timestamp">, never>,
 	variables: g.greatest(va, g.mul(vb, 2n)) satisfies g.Expr<g.Prim<"int4">, "a.x" | "b.y">,
-	betweenVariables: g.between(va, 1n, g.cast(g.int4, vb)) satisfies g.Expr<Bool, "a.x" | "b.y">
+	betweenVariables: g.between(va, 1n, g.cast(g.int4, vb)) satisfies g.Expr<Bool, "a.x" | "b.y">,
+	armTag: g.eq(g.sumTag(shape), Shape.tag.circle) satisfies g.Expr<Bool, never>
 }
 
 export const refused = {
@@ -79,6 +83,12 @@ export const refused = {
 	tagOfInt: g.sumTag(i4),
 	// @ts-expect-error a point of another type than the range's endpoint
 	pointType: g.pointIn(ts, during),
+	// @ts-expect-error an arm tag of another sum
+	otherSumTag: g.eq(g.sumTag(shape), Mark.tag.circle),
+	// @ts-expect-error an arm the sum does not have
+	noSuchArm: Shape.tag.triangle,
+	// @ts-expect-error an arm tag is no text
+	tagAsText: g.eq(g.sumTag(shape), "circle"),
 	// @ts-expect-error the result reads b.y too
 	dropsVariable: g.add(va, vb) satisfies g.Expr<g.Prim<"int4">, "a.x">
 }
