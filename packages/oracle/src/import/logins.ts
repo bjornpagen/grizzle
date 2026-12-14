@@ -79,7 +79,10 @@ interface Logins {
 	readonly endpoints: ReadonlyArray<Built<Endpoint>>
 }
 
-/** A program's parameters, read off its parameter leaves (a relation parameter's off its source), each once. */
+/**
+ * A program's parameters, read off its parameter leaves (a relation parameter's off its source), each once. A leaf
+ * of an inline query its match binds (`bind`) is that binding's, never the program's: the binding's own leaves are.
+ */
 export const paramsOf = (
 	g: Gather,
 	named: Named,
@@ -90,17 +93,25 @@ export const paramsOf = (
 		string,
 		{ readonly param: Param; readonly heading: ReadonlyArray<Attribute>; readonly stated: string }
 	>()
-	const walk = (node: Json): void => {
+	const walk = (node: Json, bound: ReadonlySet<string>): void => {
 		if (isArray(node)) {
 			for (const item of node.items) {
-				walk(item)
+				walk(item, bound)
 			}
 			return
 		}
 		if (!isObject(node)) {
 			return
 		}
-		const name = textAt(node, "name")
+		const bind = at(node, "bind")
+		if (kindOf(node) === "query" && isObject(bind)) {
+			for (const value of bind.members.values()) {
+				walk(value, bound)
+			}
+			walk(at(node, "query"), new Set([...bound, ...bind.members.keys()]))
+			return
+		}
+		const name = bound.has(textAt(node, "name")) ? "" : textAt(node, "name")
 		const already = found.get(name)
 		if (kindOf(node) === "param" && name !== "" && !clock.has(name) && already !== undefined) {
 			const restated = at(node, "heading")
@@ -153,10 +164,10 @@ export const paramsOf = (
 			}
 		}
 		for (const value of node.members.values()) {
-			walk(value)
+			walk(value, bound)
 		}
 	}
-	walk(program)
+	walk(program, new Set())
 	return Arr.map(Arr.fromIterable(found.values()), ({ param, heading }) => ({ param, heading }))
 }
 

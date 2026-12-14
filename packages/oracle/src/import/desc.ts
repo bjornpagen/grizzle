@@ -307,12 +307,107 @@ type Reading =
 	| { readonly kind: "atom"; readonly source: AtomSource }
 	| { readonly kind: "gapped" }
 	| { readonly kind: "claims"; readonly context: Json }
+	| { readonly kind: "gate"; readonly source: Json }
+
+/**
+ * Whether a match is a gate: an inline query bound to its parameters, matched with no binding, whose one rule has no
+ * head, so it only tests that a row exists (v1's `r.match(gate.bind(...))`).
+ */
+const isGate = (m: Json): boolean => {
+	const source = at(m, "source")
+	const stage = at(at(source, "query"), "stage")
+	const arms = listAt(stage, "arms")
+	return (
+		!Arr.isReadonlyArrayNonEmpty(entriesAt(m, "bindings")) &&
+		kindOf(stage) === "rules" &&
+		arms.length === 1 &&
+		Arr.every(arms, (arm) => !Arr.isReadonlyArrayNonEmpty(entriesAt(arm, "head")))
+	)
+}
+
+/**
+ * A gate as a semijoin conjunct of the rule that matches it (v2 states an existence test as no atom and no query of
+ * no attribute): its rule's one relation atom the semijoin's source, its reads of the login's context claim terms, a
+ * parameter the gate binds the outer term it is bound to, a literal itself. A gate whose rule reads more or other than
+ * one relation and the context, states a selection, or binds a variable the semijoin cannot carry, is an import gap,
+ * never approximated.
+ */
+const gateOf = (g: Gather, leaves: Leaves, source: Json): Option.Option<Expr> => {
+	const arm = Arr.head(listAt(at(at(source, "query"), "stage"), "arms"))
+	if (Option.isNone(arm)) {
+		gap(g, "a gate of no rule")
+		return Option.none()
+	}
+	const matches = listAt(arm.value, "matches")
+	const relations = Arr.filter(matches, (m) => kindOf(at(m, "source")) === "relation")
+	const claimReads = Arr.filter(matches, (m) => kindOf(at(m, "source")) === "context")
+	const [relation, ...others] = relations
+	if (
+		relation === undefined ||
+		Arr.isReadonlyArrayNonEmpty(others) ||
+		relations.length + claimReads.length !== matches.length ||
+		Arr.isReadonlyArrayNonEmpty(listAt(arm.value, "where"))
+	) {
+		gap(g, "a gate whose rule reads more than one relation and the context, or states a selection")
+		return Option.none()
+	}
+	const claimed = new Map<string, Expr>()
+	for (const c of claimReads) {
+		const claims = textAt(at(at(c, "source"), "context"), "name")
+		for (const [attribute, term] of entriesAt(c, "bindings")) {
+			if (kindOf(term) !== "var") {
+				gap(g, `a gate binding its context's ${attribute} to a ${kindOf(term)}`)
+				return Option.none()
+			}
+			if (claimed.has(textAt(term, "var"))) {
+				gap(g, `a gate binding one variable to two claims (${textAt(term, "var")})`)
+				return Option.none()
+			}
+			claimed.set(textAt(term, "var"), { kind: "claim", claims, attribute })
+		}
+	}
+	const bound = new Map(Arr.map(entriesAt(source, "bind"), ([name, term]) => [name, term] as const))
+	const bindings: Array<Binding> = []
+	for (const [attribute, term] of entriesAt(relation, "bindings")) {
+		switch (kindOf(term)) {
+			case "var": {
+				const claim = claimed.get(textAt(term, "var"))
+				if (claim === undefined) {
+					gap(g, `a gate binding ${attribute} to a variable of its own`)
+					return Option.none()
+				}
+				bindings.push({ attribute, value: claim })
+				break
+			}
+			case "param": {
+				const outer = bound.get(textAt(term, "name"))
+				if (outer === undefined) {
+					gap(g, `a gate's parameter ${textAt(term, "name")} bound to nothing`)
+					return Option.none()
+				}
+				bindings.push({ attribute, value: exprOf(g, leaves, outer) })
+				break
+			}
+			case "literal":
+				bindings.push({ attribute, value: exprOf(g, leaves, term) })
+				break
+			default:
+				gap(g, `a gate binding ${attribute} to a ${kindOf(term)}`)
+				return Option.none()
+		}
+	}
+	return Option.some({
+		kind: "semijoin",
+		source: { kind: "relation", name: textAt(at(relation, "source"), "name") },
+		bindings
+	})
+}
 
 /** A gapped match's atom: a relation of no name, which no import that noted the gap carries. */
 const gappedAtom: AtomSource = { source: { kind: "relation", name: "" }, heading: "" }
 
-/** Whether a match takes an atom of the v2 rule (a gapped one holds its place). */
-const takesAtom = (r: Reading): boolean => r.kind !== "claims"
+/** Whether a match takes an atom of the v2 rule (a gapped one holds its place; a gate and the context take none). */
+const takesAtom = (r: Reading): boolean => r.kind === "atom" || r.kind === "gapped"
 
 /** Each match's atom in the v2 rule, the matches over the context taking none; their index past the atoms otherwise. */
 const atomIndexes = (reading: ReadonlyArray<Reading>): ReadonlyArray<number> => {
@@ -361,6 +456,9 @@ const ruleOf = (
 					}
 				}
 			case "query":
+				if (isGate(m)) {
+					return { kind: "gate", source }
+				}
 				return Arr.isReadonlyArrayNonEmpty(entriesAt(source, "bind"))
 					? Option.match(lift.query(at(source, "query")), {
 							onNone: (): Reading => ({ kind: "gapped" }),
@@ -391,6 +489,7 @@ const ruleOf = (
 			case "gapped":
 				return [gappedAtom]
 			case "claims":
+			case "gate":
 				return []
 		}
 	})
@@ -432,6 +531,13 @@ const ruleOf = (
 	}
 	const leaves: Leaves = { named, vars, clock, lifts: lift }
 	const equalities: Array<Expr> = []
+	for (const r of reading) {
+		if (r.kind === "gate") {
+			for (const gate of Option.toArray(gateOf(g, leaves, r.source))) {
+				equalities.push(gate)
+			}
+		}
+	}
 	for (const [i, match] of matches.entries()) {
 		const r = reading[i]
 		if (r?.kind !== "claims") {
