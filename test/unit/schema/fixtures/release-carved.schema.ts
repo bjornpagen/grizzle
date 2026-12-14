@@ -59,7 +59,7 @@ export const Load = den.task("Load", {
 })
 
 export const Release = den.root("Release", {
-	entry: den.commanded(den.by(StandardsLoader), den.given),
+	entry: den.commanded(den.given),
 	input: release,
 	start: (input) => [Load.of({ release: input.release })],
 	finish: {

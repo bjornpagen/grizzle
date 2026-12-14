@@ -232,7 +232,7 @@ export const LaterPage = den.edge("LaterPage", DirtyAfter, DirtyAfter, (input, o
 
 /** An epoch's learner rollup, requested by the app, one at a time: its finish marks the school days it touched. */
 export const LearnerRollupRoot = den.root("LearnerRollup", {
-	entry: den.commanded(den.by(LearnerRollupWriter), den.given),
+	entry: den.commanded(den.given),
 	input: epoch,
 	start: (input) => [FanOutMarks.of({ epoch: input.epoch })],
 	finish: {
@@ -349,7 +349,7 @@ export const StageRolledUp = den.edge("StageRolledUp", DayStage, RolledUp, (inpu
 
 /** An epoch's day rollup, requested by the app, one at a time. */
 export const DayRollupRoot = den.root("DayRollup", {
-	entry: den.commanded(den.by(DayRollupWriter), den.given),
+	entry: den.commanded(den.given),
 	input: epoch,
 	start: (input) => [DayStage.of({ epoch: input.epoch })],
 	finish: {

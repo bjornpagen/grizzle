@@ -1066,20 +1066,15 @@ export const derivedFrom = <const K extends Attributes>(
 	source: derivedSource(key, query, here())
 })
 
-/** Who may request a root: its requesters, each a principal of the flow's layer, granted the root's request program. */
-export interface Commander {
-	readonly trigger: D.Trigger
-}
-export const by = (...requesters: readonly [Principal, ...Array<Principal>]): Commander => {
-	const [first, ...rest] = requesters
-	return { trigger: { kind: "commanded", requesters: [first.name, ...rest.map((p) => p.name)] } }
-}
-
-/** A root its requesters command. */
-export const commanded = <K extends Given | Attributes>(
-	by: Commander,
-	source: SourceOf<K>
-): Entry<K> => ({ key: source.key, trigger: by.trigger, source: source.source })
+/**
+ * A root requested by a row of its request relation: its requesters are the principals whose updates hold a program
+ * writing that relation (den's request program, or an app's own), which den derives and grants.
+ */
+export const commanded = <K extends Given | Attributes>(source: SourceOf<K>): Entry<K> => ({
+	key: source.key,
+	trigger: { kind: "commanded" },
+	source: source.source
+})
 
 /**
  * A root den enters on a cron schedule, once per member (its members are data: the values of its key's `member`,

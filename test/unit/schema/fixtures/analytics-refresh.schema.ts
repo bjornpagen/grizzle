@@ -282,10 +282,7 @@ export const Refresh = den.root("Refresh", {
 
 /** An operator's run now, under the same seat. */
 export const RefreshNow = den.root("RefreshNow", {
-	entry: den.commanded(
-		den.by(DenWriter),
-		den.derivedFrom({ at: g.timestamp, member: g.str.any }, refreshKeyOf)
-	),
+	entry: den.commanded(den.derivedFrom({ at: g.timestamp, member: g.str.any }, refreshKeyOf)),
 	input: tick,
 	start: (input) => [Key.of({ at: input.at, member: input.member })],
 	finish: run,

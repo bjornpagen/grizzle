@@ -359,7 +359,7 @@ export const usesAKind = den.task("FlowUses", {
 })
 
 const Start = den.root("FlowStart", {
-	entry: den.commanded(den.by(writer), den.given),
+	entry: den.commanded(den.given),
 	input: den.nothing,
 	start: () => [Uses.of({})],
 	finish: { reads: [Uses], output: den.nothing, ...settled },
@@ -379,7 +379,7 @@ export const First = den.flow("FlowFirst", Shelves, {
 	pauseHandles: [reaper]
 })
 export const Second = den.root("FlowSecond", {
-	entry: den.commanded(den.by(writer), den.given),
+	entry: den.commanded(den.given),
 	input: den.nothing,
 	start: () => [Uses.of({})],
 	finish: { reads: [Uses], output: den.nothing, ...settled },
@@ -389,7 +389,7 @@ export const Second = den.root("FlowSecond", {
 })
 
 export const idleOnARelation = den.root("FlowSecond", {
-	entry: den.commanded(den.by(writer), den.given),
+	entry: den.commanded(den.given),
 	input: den.nothing,
 	start: () => [Uses.of({})],
 	finish: { reads: [Uses], output: den.nothing, ...settled },

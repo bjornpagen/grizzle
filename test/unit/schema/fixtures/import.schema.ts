@@ -37,7 +37,7 @@ export const Import = den.group("Import", {
 	}
 })
 export const Nightly = den.root("ImportNightly", {
-	entry: den.commanded(den.by(author), den.given),
+	entry: den.commanded(den.given),
 	input: den.nothing,
 	start: () => [],
 	finish: {

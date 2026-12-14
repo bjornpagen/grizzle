@@ -161,7 +161,7 @@ export const Again = den.edge("Again", Round, Round, (input, output) => [
 ])
 
 export const Pool = den.root("Pool", {
-	entry: den.commanded(den.by(PoolWriter), den.given),
+	entry: den.commanded(den.given),
 	input: cell,
 	start: (input) => [
 		Round.of({ blueprint: input.blueprint, cell: input.cell, version: input.version })

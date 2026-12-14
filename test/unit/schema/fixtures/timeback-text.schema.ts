@@ -223,7 +223,7 @@ const page = (p: Pages) => ({
 })
 
 export const TimebackTextCapture = den.root("TimebackTextCapture", {
-	entry: den.commanded(den.by(TextWriter), den.given),
+	entry: den.commanded(den.given),
 	input: requested,
 	start: (input) => [
 		den.each(input.names, (p) => ApplyNames.of(page(p))),

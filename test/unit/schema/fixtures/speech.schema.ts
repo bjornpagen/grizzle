@@ -215,7 +215,7 @@ export const Spoken_ = den.edge("Spoken", Speak, ReadBack, (input, output) => [
 
 /** A batch, requested by its operator: one at a time, every other batch waiting in den's seat queue. */
 export const Batch = den.root("Batch", {
-	entry: den.commanded(den.by(SpeechVoicer), den.given),
+	entry: den.commanded(den.given),
 	input: den.payload({ cause: den.flat(g.str.any), scripts: den.sequenceOf(g.str.any) }),
 	start: (input) => [Plan.of({ cause: input.cause, scripts: input.scripts })],
 	finish: {
