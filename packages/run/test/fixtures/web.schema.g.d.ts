@@ -16,7 +16,10 @@ export declare const titles: R.Read<{ readonly standard: string }, ReadonlyArray
 export declare const align: R.Write<
 	{ readonly item: string },
 	{ readonly item: string; readonly standard: string },
-	"Alignment.key" | "Alignment.item",
+	{
+		readonly "Alignment.key": { readonly item: string }
+		readonly "Alignment.item": { readonly item: string }
+	},
 	"author"
 >
 export declare const itemsPage: R.Page<
@@ -28,6 +31,6 @@ export declare const itemsPage: R.Page<
 export declare const loadItems: R.Load<
 	{ readonly items: ReadonlyArray<Item> },
 	bigint,
-	"Item.key",
+	{ readonly "Item.key": { readonly id: string } },
 	"author"
 >

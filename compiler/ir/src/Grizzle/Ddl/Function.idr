@@ -42,10 +42,13 @@ outColumns : FnResult -> Nat
 outColumns (ResultTable fs) = neLength fs
 outColumns _                = 0
 
--- A function other than a write or apply function: its body is SQL, or its author's declared text.
+-- A function other than a write or apply function: its body is SQL, an internals function's refusing PL/pgSQL, or its
+-- author's declared text.
 public export
 data FnSource : Type where
   SqlSource    : SqlBody -> FnSource
+  ||| An internals function that may refuse its call: PL/pgSQL, raising its InternalRaise as its Refusing says.
+  RefusingSource : InternalRaise -> Refusing -> FnSource
   DeclaredBody : FnLanguage -> (text : String) -> (0 noNul : hasNul text = False) -> FnSource
 
 public export
@@ -85,18 +88,24 @@ export
 mintWriteAccessor : (name : QualIdent) -> (domain : QualIdent) -> SelectStmt -> List (RoleRef WriterRole) -> FunctionObj
 mintWriteAccessor n d q ws = MkFunctionObj n [] (ResultType (TyNamed d)) Refl Stable Invoker (SqlSource (BodySelect q)) (map roleIdent ws)
 
--- An installation function's body: a read is STABLE, a write VOLATILE (PostgreSQL refuses DML in a non-volatile one).
-public export
-data AdminBody = AdminRead SelectStmt | AdminWrite SqlBody
-
-||| An installation function a login calls itself: SECURITY DEFINER owned by the internals role, callable by logins.
+||| An internals function (N-MIGRATE's Migrate.AdminFunctions states each): SECURITY DEFINER owned by the internals
+||| role, callable by `callers` (the logins, or none for one only `grizzle migrate` calls). Its language and volatility
+||| are its body's: an Answer is STABLE SQL; a Fenced refusal STABLE PL/pgSQL; a WriteFenced or Moved one VOLATILE
+||| PL/pgSQL (PostgreSQL refuses DML in a non-volatile function).
 export
-mintAdmin : (n : QualIdent) -> (ps : List FnParam) -> (r : FnResult) -> (0 _ : (length ps + outColumns r <= 100) = True)
-         -> RoleRef InternalsRole -> AdminBody -> List (RoleRef LoginRole) -> FunctionObj
-mintAdmin n ps r fits owner (AdminRead q) ls =
-  MkFunctionObj n ps r fits Stable (DefinerOwnedBy (roleIdent owner)) (SqlSource (BodySelect q)) (map roleIdent ls)
-mintAdmin n ps r fits owner (AdminWrite b) ls =
-  MkFunctionObj n ps r fits Volatile (DefinerOwnedBy (roleIdent owner)) (SqlSource b) (map roleIdent ls)
+mintInternal : (n : QualIdent) -> (ps : List FnParam) -> (r : FnResult) -> (0 _ : (length ps + outColumns r <= 100) = True)
+            -> RoleRef InternalsRole -> InternalBody -> (callers : List (RoleRef LoginRole)) -> FunctionObj
+mintInternal n ps r fits owner body ls =
+  MkFunctionObj n ps r fits (volatility body) (DefinerOwnedBy (roleIdent owner)) (source body) (map roleIdent ls)
+  where
+    volatility : InternalBody -> Volatility
+    volatility (Answer _) = Stable
+    volatility (Refuses _ (Fenced _)) = Stable
+    volatility (Refuses _ (WriteFenced _ _)) = Volatile
+    volatility (Refuses _ (Moved _)) = Volatile
+    source : InternalBody -> FnSource
+    source (Answer q) = SqlSource (BodySelect q)
+    source (Refuses why how) = RefusingSource why how
 
 -- A declared function is never VOLATILE: it can read, never write, so a program or policy calling it adds no effect.
 public export

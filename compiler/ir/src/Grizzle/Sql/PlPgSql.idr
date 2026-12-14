@@ -17,9 +17,9 @@ import Grizzle.Sql.Advice
 -- STRICT` gives exact cardinality One. Fixed by the printer, so no function can differ: SECURITY DEFINER, VOLATILE,
 -- the five settings of every grizzle function (search_path = pg_catalog, row_security = on, plan_cache_mode =
 -- force_generic_plan, pg_plan_advice.advice = '', grizzle_w.claims = ''), the claims set from the prologue's
--- grizzle_r.claims first, then the READ COMMITTED guard (SQLSTATE 25Z01), and after the body's statements and set-wise
--- checks `SET CONSTRAINTS ALL IMMEDIATE`, so deferred native constraints are checked inside the call, under its
--- settings.
+-- grizzle_r.claims first, then the READ COMMITTED guard (SQLSTATE 25Z01). Every native constraint grizzle creates is NOT
+-- DEFERRABLE (Ddl.Object), so each is checked at its own statement's end, inside the call; the function sets no
+-- constraint mode, so a caller's own deferred constraints keep theirs (no SET CONSTRAINTS ALL).
 
 ||| An advisory lock's mode: `pg_advisory_xact_lock` or its `_shared` form.
 public export
@@ -50,15 +50,57 @@ data Capture : Type where
   ||| The rows the statement affected (`GET DIAGNOSTICS var = ROW_COUNT` right after it, unwrapped).
   RowCountInto : (var : SqlIdent) -> Capture
 
-||| A set-wise constraint check: when `violation` answers any row, the call raises 23514 (check_violation) naming
-||| `constraint`, with every violating row's `key` columns in DETAIL (one row per line, sorted), so the caller learns
-||| its violating rows without another read.
+||| What a set-wise check raises: a constraint's violation (23514, check_violation: a commit-time probe's) or a key's
+||| conflict (23505, unique_violation: a replayed insert whose row differs from the one stored under its key).
+public export
+data CheckState = CheckViolation | KeyConflict
+
+||| The SQLSTATE a check raises.
+public export
+checkSqlstate : CheckState -> String
+checkSqlstate CheckViolation = "23514"
+checkSqlstate KeyConflict = "23505"
+
+||| A set-wise check, run after the body's statements: when `violation` answers any row, the call raises its state's
+||| SQLSTATE naming `constraint`, every violating row's `key` columns in DETAIL (one array literal of the keys' texts,
+||| sorted), so the caller learns its violating rows without another read.
 public export
 record CheckSpec where
   constructor MkCheckSpec
+  state : CheckState
   constraint : SqlIdent
   key : List1 SqlIdent
   violation : SelectStmt
+  advice : Advice
+
+||| A SQLSTATE PostgreSQL raises as it checks a constraint natively while a statement runs: a foreign key's (23503,
+||| foreign_key_violation) or a key's (23505, unique_violation).
+public export
+data NativeCondition = ForeignKeyViolation | UniqueViolation
+
+public export
+Eq NativeCondition where
+  ForeignKeyViolation == ForeignKeyViolation = True
+  UniqueViolation == UniqueViolation = True
+  _ == _ = False
+
+||| The condition's SQLSTATE.
+public export
+conditionSqlstate : NativeCondition -> String
+conditionSqlstate ForeignKeyViolation = "23503"
+conditionSqlstate UniqueViolation = "23505"
+
+||| One constraint PostgreSQL checks natively as a statement runs, and how the call reports its violation: the
+||| planner's probe, run after the statement's rollback, answers the caller's violating keys (its select list's columns
+||| `key`), and the call re-raises the same SQLSTATE naming the constraint, the keys in DETAIL as a set-wise check's
+||| are (an array literal of the keys' texts, sorted). The keys are the caller's own submitted projection, never a parent's.
+public export
+record NativeRefusal where
+  constructor MkNativeRefusal
+  condition : NativeCondition
+  constraint : SqlIdent
+  key : List1 SqlIdent
+  probe : SelectStmt
   advice : Advice
 
 ||| A body statement after the lock statement (a write, a maintenance statement, a capture).
@@ -70,6 +112,13 @@ data PlStmt : Type where
   PlUpdateOldNew : Advice -> UpdateStmt -> (minus : SqlIdent) -> (oldCol : SqlIdent) -> (plus : SqlIdent)
                 -> (newCol : SqlIdent) -> PlStmt
   PlAssign : (var : SqlIdent) -> SqlExpr NotNull -> PlStmt
+  ||| A statement PostgreSQL checks natively (a foreign key, a key), run in a block of its own: one subtransaction,
+  ||| rolled back alone when it raises one of its constraints' conditions, so its refusal's probe runs over the call's
+  ||| earlier statements' rows and re-raises (NativeRefusal). An error of another constraint propagates unchanged.
+  PlNative : Advice -> SqlBody -> Capture -> List1 NativeRefusal -> PlStmt
+  ||| A check run where it stands, before the statements after it: raises when its SELECT answers any row (a computed
+  ||| attribute's given value differing from the computed one, checked before its insert).
+  PlCheck : CheckSpec -> PlStmt
 
 ||| The lock statement every write and apply function has, with its erased proof. `lockEv` is fixed by the pipeline
 ||| to the installation's lock order (Analysis.Robust's InstallationLocks), indexed by the function's own path, so a
@@ -130,8 +179,7 @@ record RowsGuard where
 ||| A body, in the order it runs: its variables (an array variable starts as its type's empty array; any other is
 ||| assigned before use, by INTO STRICT, a row count or an assignment), the reads the lock keys need (as many as
 ||| the plan's lock point: all its split reads, or none, when they run as the first statements after the lock), the lock
-||| statement, the statements (writes, maintenance, captures), the set-wise checks, then (printed)
-||| `SET CONSTRAINTS ALL IMMEDIATE`, and the result.
+||| statement, the statements (writes, maintenance, captures), the set-wise checks, and the result.
 public export
 record FnBody (0 lockEv : DeclPath -> List LockKey -> Type) (path : DeclPath) where
   constructor MkFnBody
@@ -186,3 +234,32 @@ record FnSpec (0 lockEv : DeclPath -> List LockKey -> Type) where
 export
 lockKeysOf : FnBody lockEv dp -> List LockKey
 lockKeysOf b = keys (lock b)
+
+-- Installation functions ------------------------------------------------------------------------------------------
+
+||| How an internals function that may refuse its call refuses (PL/pgSQL; a SQL function cannot raise):
+||| - `Fenced guard`: STABLE: when the guard answers no row, raise;
+||| - `WriteFenced write guard`: VOLATILE: the write, then the guard, read in a snapshot taken after the write (a later
+|||   statement), so a write concurrent with a migration is checked against what the migration committed and a refusal rolls the
+|||   write back with its call;
+||| - `Moved update`: VOLATILE: the update; when it moved no row (NOT FOUND), raise.
+public export
+data Refusing : Type where
+  Fenced      : SelectStmt -> Refusing
+  WriteFenced : InsertStmt -> SelectStmt -> Refusing
+  Moved       : UpdateStmt -> Refusing
+
+||| An internals function's body (N-MIGRATE's Migrate.AdminFunctions builds each): `Answer q`, a read (SQL, STABLE),
+||| `q`'s value or its rows; or `Refuses r how`, which raises `r` (under Name.raiseSqlstate and Name.raiseConstraint of
+||| that one value) as `how` says and otherwise answers true. Its language and volatility follow from its arms
+||| (Ddl.Function's mintInternal), never stated beside them.
+public export
+data InternalBody : Type where
+  Answer  : SelectStmt -> InternalBody
+  Refuses : InternalRaise -> Refusing -> InternalBody
+
+||| The message an internals refusal is raised with (its SQLSTATE and constraint identify it; this is for people).
+export
+raiseMessage : InternalRaise -> String
+raiseMessage FenceRefused = "grizzle: no ready installation accepts this contract"
+raiseMessage TransitionRefused = "grizzle: the installation is not in the state this transition moves from"

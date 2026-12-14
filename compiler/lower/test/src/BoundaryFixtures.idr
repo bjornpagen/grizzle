@@ -19,6 +19,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Desc.Ast
 import Grizzle.Refusal
 import Grizzle.Json
 import Grizzle.Encoding.Sha256
@@ -27,7 +28,13 @@ import Grizzle.Emit.Contract
 import Grizzle.Emit.Runtime
 import Grizzle.Emit.Codecs
 import Grizzle.Emit.Js
+import Grizzle.Emit.Admin
 import Grizzle.Emit.Dts
+import Grizzle.Program
+import Data.Fin
+import Grizzle.Name
+import Grizzle.Sql.Ast
+import Grizzle.Sql.Advice
 
 %default total
 
@@ -46,13 +53,48 @@ text n = Text (MkTextFacts n CheckNfc)
 column : String -> String -> Json
 column n t = JObject [("name", JString n), ("type", JString t)]
 
-statement : String -> String -> List String -> List Json -> Json
-statement n sql ps cs =
-  JObject [ ("name", JString n), ("text", JString sql), ("advice", JString "")
-          , ("params", JArray (map JString ps)), ("columns", JArray cs) ]
+||| A type of the fixtures' schema `qti` (every name here is an author's name; the goldens pin the spelling).
+qtiType : String -> SqlType
+qtiType n = case (userName "qti", userName n) of
+  (IsUserName s, IsUserName t) => TyNamed (spellIn (UserSchema s) (UserRelation t))
+  _ => TyBuiltin TText
 
-prepared : {root : InputRoot} -> String -> List String -> List Json -> List (RootParam root) -> PreparedSpec root
-prepared n ps cs = MkPreparedSpec (statement n ("SELECT " ++ n) ps cs)
+||| A staging table of the fixtures' installation `qti`: content-named in its internals schema, as a load's are.
+stagingTable : String -> QualIdent
+stagingTable n = case userName "qti" of
+  IsUserName r => spellIn (InternalsSchema r) (Content StagingTable (contentOf StagingTable (bytesFromUtf8 n)))
+  _ => spellIn (Fixed CacheProbeTable) (Fixed CacheProbeTable)
+
+||| A column name (an author's name; the goldens pin its spelling).
+
+ident : String -> SqlIdent
+ident n = case userName n of
+  IsUserName u => spell (UserColumn u)
+  _ => spell (Fixed CacheProbeCount)
+
+tText : SqlType
+tText = TyBuiltin TText
+
+tInt8 : SqlType
+tInt8 = TyBuiltin TInt8
+
+tNumeric : SqlType
+tNumeric = TyBuiltin TNumeric
+
+tTimestamp : SqlType
+tTimestamp = TyBuiltin TTimestamptz
+
+col : String -> SqlType -> Column
+col = MkColumn
+
+||| A boundary statement: the opaque statement of `SELECT 1` at its parameter and column types (Program.mkStmt, so its
+||| name is the content address of what it holds); the boundary exercises its parameters and columns, not its text.
+prepared : {root : InputRoot} -> List SqlType -> List Column -> (ms : List InputMember) -> List (RootParam (length ms) root)
+        -> Outcome (PreparedSpec (length ms) root)
+prepared ps cs = preparedOf (mkStmt selectOne noAdvice ps cs)
+  where
+    selectOne : SelectStmt
+    selectOne = MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: []) [] NoWhere [] NoHaving)) [] NoLimit NoOffset NoRowLock
 
 itemId : DomainRef
 itemId = MkDomainRef "qti" "ItemId" (Pattern "^i_[0-9a-z]{1,32}$")
@@ -61,10 +103,10 @@ itemIdWire : Wire
 itemIdWire = Domain itemId (text 34)
 
 meta : Wire
-meta = Record "\"qti\".\"meta\"" [("lang", text 8), ("tags", Array (text 16))]
+meta = Record [("lang", text 8), ("tags", Array (text 16))]
 
 part : Wire
-part = Record "\"qti\".\"part\"" [("n", Scalar WInt4), ("body", Bytea 64)]
+part = Record [("n", Scalar WInt4), ("body", Bytea 64 ContentOpaque)]
 
 ||| Roles that run a program of a case with no call each (a read, a page).
 readers : List String -> TotalMap String ()
@@ -77,97 +119,108 @@ shape = Sum (("Circle", [("radius", Scalar WFloat8)]) ::: [("Square", [("side", 
 -- The programs
 
 ||| A nested result: each row holds a composite and an array of composites, read in result-key order.
-nested : ProgramSpec
+nested : Outcome ProgramSpec
 nested =
-  MkProgramSpec (path DeclQuery "nested") ir "nested" "nested"
-    [("org", text 64)]
-    [("id", itemIdWire), ("title", text 128), ("meta", meta), ("parts", Array part), ("at", Scalar WTimestamp)]
-    Columns 1024
-    (ReadCase Many (prepared "s_nested" ["text"]
-       [column "id" "\"qti\".\"ItemId\"", column "title" "text", column "meta" "\"qti\".\"meta\""
-       , column "parts" "\"qti\".\"part\"[]", column "at" "timestamp"]
-       [Member ["org"] (text 64)]))
-    (readers ["author", "reader"])
+  let input = [FieldInput "org" (text 64)] in
+  mapOutcome (\st =>
+    MkProgramSpec (path DeclQuery "nested") ir "nested" input
+      [("id", itemIdWire), ("title", text 128), ("meta", meta), ("parts", Array part), ("at", Scalar WTimestamp)]
+      Columns 1024 (ReadCase Many st) (readers ["author", "reader"]))
+    (prepared [tText]
+       [col "id" (qtiType "ItemId"), col "title" tText, col "meta" (qtiType "meta")
+       , col "parts" (TyArray (qtiType "part")), col "at" tTimestamp]
+       input (everyMember input))
 
-||| A positioned page: a seek on an int8 position from the first position or the cursor's, never OFFSET.
-itemsAt : ProgramSpec
+||| A positioned page: a seek on a natural position from the first position or the cursor's, never OFFSET.
+itemsAt : Outcome ProgramSpec
 itemsAt =
-  MkProgramSpec (path DeclQuery "itemsAt") ir "itemsAt" "itemsAt"
-    [("org", text 64)]
-    [("position", Scalar WInt8), ("title", text 128)]
-    Columns 256
-    (PageCase (PositionedSpec
-       (prepared "s_itemsAt" ["text", "int8", "int8"] [column "position" "int8", column "title" "text"]
-          [Member ["org"] (text 64), PositionFrom 1, LimitPlusOne])
-       "position" (ScalarOf WInt8) Int8Position))
-    (readers ["reader"])
+  let input = [FieldInput "org" (text 64)] in
+  mapOutcome (\st =>
+    MkProgramSpec (path DeclQuery "itemsAt") ir "itemsAt" input
+      [("position", Scalar WNatural), ("title", text 128)]
+      Columns 256 (PageCase (PositionedSpec st "position" (ScalarOf WNatural) NaturalPosition)) (readers ["reader"]))
+    (prepared [tText, tInt8, tInt8] [col "position" tInt8, col "title" tText]
+       input (everyMember input ++ [PositionFrom 1, LimitPlusOne]))
 
 ||| A write of an array of one-byte texts (each element checked), refused by its key's SQLSTATE and constraint.
-tagItem : ProgramSpec
+tagItem : Outcome ProgramSpec
 tagItem =
-  MkProgramSpec (path DeclUpdateProgram "tagItem") ir "tagItem" "tagItem"
-    [("item", itemIdWire), ("tags", Array (text 1))]
-    [("item", itemIdWire), ("tags", Array (text 1))]
-    OneRecord 64
-    (WriteCase [MkRefusalSpec "23505" "Tag_pkey" "Tag.key" ViolatingFromDetail])
-    (singletonMap "author"
-       (prepared "s_tagItem" ["\"qti\".\"ItemId\"", "text[]"] [column "tagItem" "\"qti\".\"tagItemRow\""]
-          [Member ["item"] itemIdWire, Member ["tags"] (Array (text 1))]))
+  let input = [FieldInput "item" itemIdWire, FieldInput "tags" (Array (text 1))] in
+  mapOutcome (\call =>
+    MkProgramSpec (path DeclUpdateProgram "tagItem") ir "tagItem" input
+      [("item", itemIdWire), ("tags", Array (text 1))]
+      OneRecord 64 (WriteCase [MkRefusalSpec "23505" "Tag__pkey" "Tag.key" (("item", itemIdWire) ::: [("tag", text 1)]) ViolatingFromDetail])
+      (singletonMap "author" call))
+    (prepared [(qtiType "ItemId"), (TyArray tText)] [col "tagItem" (qtiType "tagItemRow")] input (everyMember input))
 
 ||| A sum in the input and in the result, and a numeric(5,2) input checked against its typmod, and an
 ||| integral numeric exact past 2^53 both ways.
-measure : ProgramSpec
+measure : Outcome ProgramSpec
 measure =
-  MkProgramSpec (path DeclQuery "measure") ir "measure" "measure"
-    [("shape", shape), ("factor", Scalar (WNumeric (NumericFixed 5 2))), ("copies", Scalar (WNumeric NumericIntegral))]
-    [("shape", shape), ("area", Scalar (WNumeric NumericAny)), ("copies", Scalar (WNumeric NumericIntegral))]
-    Columns 128
-    (ReadCase One (prepared "s_measure" ["\"qti\".\"shape\"", "numeric", "numeric"]
-       [column "shape" "\"qti\".\"shape\"", column "area" "numeric", column "copies" "numeric"]
-       [ Member ["shape"] shape, Member ["factor"] (Scalar (WNumeric (NumericFixed 5 2)))
-       , Member ["copies"] (Scalar (WNumeric NumericIntegral)) ]))
-    (readers ["reader"])
+  let input = [ FieldInput "shape" shape, FieldInput "factor" (Scalar (WNumeric (NumericFixed 5 2)))
+              , FieldInput "copies" (Scalar (WNumeric NumericIntegral)) ] in
+  mapOutcome (\st =>
+    MkProgramSpec (path DeclQuery "measure") ir "measure" input
+      [("shape", shape), ("area", Scalar (WNumeric NumericAny)), ("copies", Scalar (WNumeric NumericIntegral))]
+      Columns 128 (ReadCase One st) (readers ["reader"]))
+    (prepared [(qtiType "shape"), tNumeric, tNumeric]
+       [col "shape" (qtiType "shape"), col "area" tNumeric, col "copies" tNumeric] input (everyMember input))
 
-||| A load: one staging table streamed by COPY, then the apply call.
-loadItems : ProgramSpec
+||| An enumeration's value in the input and the result: its handle on the wire, its enumeration code (a retired code 1 left
+||| out) in the statement.
+kind : Wire
+kind = EnumCodes "\"qti\".\"Kind\"" ((0, "draft") ::: [(2, "published")])
+
+byKind : Outcome ProgramSpec
+byKind =
+  let input = [FieldInput "kind" kind] in
+  mapOutcome (\st =>
+    MkProgramSpec (path DeclQuery "byKind") ir "byKind" input [("kind", kind), ("title", text 128)]
+      Columns 128 (ReadCase Many st) (readers ["reader"]))
+    (prepared [qtiType "Kind"] [col "kind" (qtiType "Kind"), col "title" tText] input (everyMember input))
+
+||| A load: one staging table streamed by COPY from its relation input, then the apply call (which binds nothing).
+loadInput : List InputMember
+loadInput = [RowsInput "items" [("id", itemIdWire), ("rank", Scalar WNatural)]]
+
+loadItems : Outcome ProgramSpec
 loadItems =
-  MkProgramSpec (path DeclUpdateProgram "loadItems") ir "loadItems" "loadItems"
-    [("items", Array (Record "\"qti\".\"t_items\"" [("id", itemIdWire), ("rank", Scalar WInt8)]))]
-    [("loaded", Scalar WInt8)]
-    OneRecord 4096
-    (LoadCase
-       (MkCopySpec "COPY \"qti\".\"t_items\" (\"id\", \"rank\") FROM STDIN (FORMAT binary)"
-          (JArray [column "id" "\"qti\".\"ItemId\"", column "rank" "int8"]) ["items"]
-          (("id", DomainOf itemId (TextOf (MkTextFacts 34 CheckNfc))) ::: [("rank", ScalarOf WInt8)]) ::: [])
-       [])
-    (singletonMap "author" (prepared "s_loadItems" [] [column "loadItems" "\"qti\".\"loadItemsRow\""] []))
+  let input = loadInput
+      table = MkStagingTableCopy (stagingTable "items") ((ident "id", qtiType "ItemId") ::: [(ident "rank", tInt8)]) in
+  mapOutcome (\call =>
+    MkProgramSpec (path DeclUpdateProgram "loadItems") ir "loadItems" loadInput
+      [("loaded", Scalar WInt8)]
+      OneRecord 4096 (LoadCase (MkCopySpec table FZ ::: []) []) (singletonMap "author" call))
+    (prepared [] [col "loadItems" (qtiType "loadItemsRow")] loadInput [])
 
-programs : List ProgramSpec
-programs = [nested, itemsAt, tagItem, measure, loadItems]
+programs : Outcome (List ProgramSpec)
+programs = gatherAll id [nested, itemsAt, tagItem, measure, byKind, loadItems]
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The login: two roles, each its own claims
 
-simple : String -> Json
-simple n = statement n ("SELECT " ++ n) [] []
+||| A name of the fixtures' installation (an author's name; the goldens pin its spelling).
+author : String -> Outcome UserName
+author n = case userName n of
+  IsUserName u => Done u
+  NotUserName _ _ => Internal (MkIce ("BoundaryFixtures: " ++ n ++ " is no author's name"))
 
-web : LoginSpec
+||| The fixtures' login: Program's mkLogin over its declaration, so every member the module prints is the contract's
+||| (Emit.Contract.loginMembers), and two roles, each with its own claims.
+web : Outcome LoginSpec
 web =
-  MkLoginSpec "web" "web"
-    (MkLoginData (JInt 1) (JString "f_1") (JString "c_1") (JInt 2) (JInt 1) (JInt 5000)
-       (JObject [("sqlstate", JString "GZ001"), ("constraint", JString "grizzle_fence"), ("diagnose", simple "s_diagnose")])
-       (JArray [JObject [("constraint", JString "ItemId_check"), ("domain", JString "ItemId")]])
-       (simple "s_prologue") (simple "s_handshake")
-       (JObject [("read", simple "s_read"), ("bump", simple "s_bump")])
-       (simple "s_lease"))
-    "42" (simple "s_record")
-    [MkVerifySpec "s_nested" "PREPARE v_nested AS SELECT 1" "EXPLAIN (FORMAT JSON) EXECUTE v_nested"
-       "EXPLAIN (FORMAT JSON, PLAN_ADVICE) EXECUTE v_nested" (JObject [("Node Type", JString "Index Scan")])]
-    (insertMap "author"
-       (MkRoleSpec "r_author"
-          (insertMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc)))
-             (singletonMap "org" (MkClaim FromToken ("org" ::: ["id"]) (TextOf (MkTextFacts 64 CheckNfc))))))
-       (singletonMap "reader" (MkRoleSpec "r_reader" (singletonMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc)))))))
+  andThen (gatherAll author ["qti", "web", "ItemId", "pattern", "author", "reader"]) (\ns => case ns of
+    [qti, w, itemId, pat, au, rd] => Done (MkLoginSpec
+      (mkLogin qti (MkLoginDecl w "f1" ir (MkPositiveInt 2 Refl) 1 (MkPositiveInt 5000 Refl) 42
+         [MkDomainCheck (spell (UserSchema qti)) (spell (TableConstraint itemId (DomainCheck pat))) (spell (UserRelation itemId))]
+         [MkVerifyCase (spell (Content Statement (contentOf Statement (bytesFromUtf8 "nested")))) "PREPARE v__nested AS SELECT 1"
+            "EXPLAIN (FORMAT JSON) EXECUTE v__nested" "EXPLAIN (FORMAT JSON, PLAN_ADVICE) EXECUTE v__nested"
+            (JObject [("Node Type", JString "Index Scan")])]
+         [au, rd]))
+        (insertMap "author" (insertMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc)))
+                 (singletonMap "org" (MkClaim FromToken ("org" ::: ["id"]) (TextOf (MkTextFacts 64 CheckNfc)))))
+           (singletonMap "reader" (singletonMap "sub" (MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc)))))))
+    _ => Internal (MkIce "BoundaryFixtures: the login's names"))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The files
@@ -180,12 +233,17 @@ surfaceJson =
 ||| Each golden file's name and text, or the emitters' first refusal or ICE.
 files : Outcome (List (String, String))
 files =
-  andThen (moduleTypes programs [web]) (\types =>
-    andThen (moduleValues programs [web]) (\values =>
+  andThen programs (\ps =>
+  andThen web (\w =>
+  andThen (moduleTypes ps [w]) (\types =>
+    andThen (moduleValues ps [w]) (\values =>
       andThen (mergeDecls [types, values]) (\decls =>
+      andThen (author "Shop") (\root =>
+      andThen (adminText root) (\admin =>
         let m = MkTsModule decls in
         Done [ ("boundary.schema.g.js", printTs Js m), ("boundary.schema.g.d.ts", printTs Dts m)
-             , ("boundary.schema.g.ts", printTs Ts m), ("surface.json", printJson surfaceJson ++ "\n") ])))
+             , ("boundary.schema.g.ts", printTs Ts m), ("surface.json", printJson surfaceJson ++ "\n")
+             , ("admin.Shop.g.ts", admin) ])))))))
 
 dir : String
 dir = "golden/boundary/"

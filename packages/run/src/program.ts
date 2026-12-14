@@ -7,7 +7,8 @@
  * Every member is present: no optional member, no `undefined`, no `null`. Every closed choice is a tagged union whose
  * arms carry their own fields. A generated value is a frozen object literal.
  */
-import type { JsonObject } from "@bjornpagen/grizzle-text/json"
+import type { Json, JsonObject } from "@bjornpagen/grizzle-text/json"
+import type { RefusalKeys } from "#run/errors.ts"
 
 /**
  * One result column of a statement: its name in the result and its wire type, a built-in PostgreSQL type by the name
@@ -88,24 +89,34 @@ export interface Prepared<I> {
  * in its error's DETAIL, decoded here (no extra round trip, no window for a concurrent change). `Read`: a native constraint's violating rows are
  * read after the rollback by the violating statement, under the same principal; none means a concurrent change.
  */
-export type Violating<I> =
-	| { readonly tag: "Detail"; readonly decode: (detail: string) => ReadonlyArray<string> }
+export type Violating<I, Key> =
+	| { readonly tag: "Detail"; readonly decode: (detail: string) => ReadonlyArray<Key> }
 	| {
 			readonly tag: "Read"
 			readonly prepared: Prepared<I>
-			readonly decode: (cells: Cells) => string
+			readonly decode: (cells: Cells) => Key
 	  }
 
 /**
  * A refusal a write can raise for a constraint its compile left checked, matched by SQLSTATE and constraint name
  * (pg's DatabaseError `code` and `constraint`); `id` is the constraint's id in the schema.
  */
-export interface Refusal<I, K extends string> {
+export interface Refusal<I, K extends string, Key> {
 	readonly sqlstate: string
 	readonly constraint: string
 	readonly id: K
-	readonly violating: Violating<I>
+	readonly violating: Violating<I, Key>
+	/** A violating key's JSON, each column by its wire (the edge answers a refusal's keys with it). */
+	readonly keyJson: (key: Key) => Json
 }
+
+/** Each constraint's refusal of Ks, by its id: indexed by one id K, the refusal for K alone. */
+export type RefusalMap<I, Ks extends RefusalKeys> = {
+	[K in keyof Ks & string]: Refusal<I, K, Ks[K]>
+}
+
+/** One refusal for each constraint of Ks, its violating keys typed by that constraint's key. */
+export type RefusalOf<I, Ks extends RefusalKeys> = RefusalMap<I, Ks>[keyof Ks & string]
 
 /** A staging table a load fills by `COPY ... FROM STDIN (FORMAT binary)` before its apply call. */
 export interface StagingTable<I> {
@@ -214,7 +225,7 @@ export interface PageOf<Row> {
  * the role's writer role. Its locks, strata, maintenance, constraint checks and per-statement advice are the
  * function's; its one row is the read-back, a content-addressed composite. Needs QueryDb.
  */
-export interface Write<I, O, K extends string, R extends string> {
+export interface Write<I, O, Ks extends RefusalKeys, R extends string> {
 	readonly tag: "Write"
 	readonly name: string
 	readonly roles: ReadonlyArray<R>
@@ -222,14 +233,14 @@ export interface Write<I, O, K extends string, R extends string> {
 	readonly calls: RoleCalls<I, R>
 	/** The outcome, from the call's rows. */
 	readonly outcome: (rows: ReadonlyArray<Cells>) => O
-	readonly refusals: ReadonlyArray<Refusal<I, K>>
+	readonly refusals: ReadonlyArray<RefusalOf<I, Ks>>
 }
 
 /** The calls of a write or apply function, keyed by role: a role a program names without a call cannot be written. */
 export type RoleCalls<I, R extends string> = { readonly [Name in R]: Prepared<I> }
 
 /** A load: COPY into each staging table, then one call of its apply function (`a_…`), in one transaction. */
-export interface Load<I, O, K extends string, R extends string> {
+export interface Load<I, O, Ks extends RefusalKeys, R extends string> {
 	readonly tag: "Load"
 	readonly name: string
 	readonly roles: ReadonlyArray<R>
@@ -237,7 +248,7 @@ export interface Load<I, O, K extends string, R extends string> {
 	/** Each role's apply call. */
 	readonly calls: RoleCalls<I, R>
 	readonly outcome: (rows: ReadonlyArray<Cells>) => O
-	readonly refusals: ReadonlyArray<Refusal<I, K>>
+	readonly refusals: ReadonlyArray<RefusalOf<I, Ks>>
 }
 
 /**
@@ -302,11 +313,12 @@ export interface Login<Name extends string, Roles> {
 	/** The login's declared bound on one call, in milliseconds. */
 	readonly slaMillis: number
 	readonly fence: Fence
-	/**
-	 * Every refinement CHECK an input can break, by constraint name, and the refinement type (domain) it belongs to: each
-	 * domain's own constraint and each table CHECK that backs it on a column.
-	 */
-	readonly domains: ReadonlyArray<{ readonly constraint: string; readonly domain: string }>
+	/** PostgreSQL identifies a domain CHECK by its schema, data type and constraint name. */
+	readonly domains: ReadonlyArray<{
+		readonly schema: string
+		readonly domain: string
+		readonly constraint: string
+	}>
 	/**
 	 * The one SELECT after `BEGIN` of every call: `$1` the role to `SET ROLE` to, `$2` the remaining deadline in whole
 	 * milliseconds (at least 1) for `statement_timeout` and `lock_timeout`, `$3` the claims'

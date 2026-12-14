@@ -191,6 +191,7 @@ mutual
   exprRefs (EInList a (b ::: bs))       acc = exprRefs a (exprRefs b (exprsRefs bs acc))
   exprRefs (EBetween a b c)             acc = exprRefs a (exprRefs b (exprRefs c acc))
   exprRefs (EIsNfc e)                   acc = exprRefs e acc
+  exprRefs (EWindow _ ps (MkOrderItem e _ ::: os)) acc = exprsRefs ps (exprRefs e (ordersRefs os acc))
 
   exprsRefs : List (SqlExpr NotNull) -> Acc
   exprsRefs []        acc = acc

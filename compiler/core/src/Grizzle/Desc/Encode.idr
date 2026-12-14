@@ -465,8 +465,8 @@ principal p =
 
 loginRole : LoginRoleDesc -> Json
 loginRole l =
-  obj [ ("name", name l.name), ("principals", namesNE l.principals), ("connections", int l.connections)
-      , ("slaMillis", int l.slaMillis) ]
+  obj [ ("name", name l.name), ("principals", namesNE l.principals), ("connections", JInt l.connections.value)
+      , ("slaMillis", JInt l.slaMillis.value) ]
 
 psqlLogin : PsqlLoginDesc -> Json
 psqlLogin l = obj [("name", name l.name), ("principals", namesNE l.principals)]

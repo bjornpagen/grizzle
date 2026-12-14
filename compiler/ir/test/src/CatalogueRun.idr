@@ -139,7 +139,7 @@ fixtureChecks s =
       , ("a name of another kind is no relation", isMissing (lookupDecl s DeclRelation "itemsByTag"))
       , ("Tag's columns are written by their callers", roleOfColumn tag "item" == "caller")
       , ("each login holds its declared connections and deadline",
-          map (\l => (loginConnections l, loginSlaMillis l)) (declarations s DeclLoginRole) == loginFacts) ]
+          map (\l => ((loginConnections l).value, (loginSlaMillis l).value)) (declarations s DeclLoginRole) == loginFacts) ]
     _ => [("the fixture's Item, Tag and taggedItem have slots", False)]
 
 -- Item's attributes as the description opens them, and the same with an attribute `at` of the given type and writing

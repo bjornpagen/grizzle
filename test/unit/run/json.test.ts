@@ -94,7 +94,7 @@ const read = (text: string) => {
 			count: k.int8(k.member(o, "count", []), ["count"]),
 			active: k.bool(k.member(o, "active", []), ["active"]),
 			at: k.timestamp(k.member(o, "at", []), ["at"]),
-			blob: k.bytea(k.member(o, "blob", []), 100, ["blob"]),
+			blob: k.bytea(k.member(o, "blob", []), 100, "opaque", ["blob"]),
 			scores: k.array(k.member(o, "scores", []), ["scores"], (e, kk) => kk.int4(e, ["scores"])),
 			plan: k.sum(k.member(o, "plan", []), ["plan"], {
 				paid: (p, kk): Plan => ({

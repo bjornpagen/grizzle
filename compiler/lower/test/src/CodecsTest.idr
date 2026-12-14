@@ -3,6 +3,7 @@
 module CodecsTest
 
 import Grizzle.Types
+import Grizzle.Desc.Ast
 import Grizzle.Emit.TsAst
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
@@ -19,8 +20,10 @@ textChecksNfcAndBound = Refl
 
 ||| Bytes as a parameter go binary (`c.bytea`), inside a literal as their `\x` text (`c.byteaText`).
 0 byteaBySite :
-  ( writeParam AsParam (Bytea 32) (local "v") (Static ["b"]) = EKit {k = EncodeKit} MBytea [local "v", EInteger 32, EArray [EString "b"]]
-  , writeParam InLiteral (Bytea 32) (local "v") (Static ["b"]) = EKit MByteaText [local "v", EInteger 32, EArray [EString "b"]] )
+  ( writeParam AsParam (Bytea 32 ContentOpaque) (local "v") (Static ["b"])
+      = EKit {k = EncodeKit} MBytea [local "v", EInteger 32, EString "opaque", EArray [EString "b"]]
+  , writeParam InLiteral (Bytea 32 ContentUtf8) (local "v") (Static ["b"])
+      = EKit MByteaText [local "v", EInteger 32, EString "utf8", EArray [EString "b"]] )
 byteaBySite = (Refl, Refl)
 
 ||| A numeric(p,s) checks its column's typmod, precision and scale before the path (`c.numeric(v, 5, 2, path)`), so a

@@ -386,6 +386,15 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "packages/cli/src/engine.ts", phrase: "scoped", why: scopeWord },
 	{ file: ".fallowrc.json", phrase: "unit", why: unitWord },
 	{ file: "test/unit/cli/generate.fixtures.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/unit/run/roles.fixtures.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/unit/run/roles.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/pg/admin/module.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/admin/module.test.ts", phrase: "unit", why: unitWord },
+	{ file: "packages/run/src/calendar.ts", phrase: "scope", why: scopeWord },
+	{ file: "packages/run/src/calendar.ts", phrase: "unit", why: unitWord },
+	{ file: "test/pg/run/calendar.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/run/calendar.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/pg/run/calendar.test.ts", phrase: "series", why: generateSeries },
 	{ file: "test/unit/cli/engine.fixtures.ts", phrase: "scoped", why: scopeWord },
 	{ file: "test/e2e/harness.ts", phrase: "unit", why: boundTag },
 	{ file: "test/e2e/harness.ts", phrase: "scope", why: boundTags },
@@ -426,6 +435,61 @@ const allowances: ReadonlyArray<Allowance> = [
 		file: "compiler/ddl/src/Grizzle/Ddl/Drop.idr",
 		phrase: "row level security",
 		why: rowSecurity
+	},
+	{
+		file: "compiler/lower/test/golden/lock-pair/shelves.ddl.sql",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+		file: "compiler/lower/test/golden/pantry-packageof/pantry.ddl.sql",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+		file: "compiler/lower/test/golden/qti-media/timeback.ddl.sql",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+		file: "compiler/lower/test/golden/qti-modulepaths/timeback.ddl.sql",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+		file: "compiler/lower/test/golden/qti-media-whole/timeback.ddl.sql",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+		file: "compiler/lower/test/golden/qti-media-given/timeback.ddl.sql",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+		file: "compiler/lower/test/golden/shop/shop.ddl.sql",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+		file: "compiler/lower/test/golden/guard/guard.ddl.sql",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+		file: "compiler/lower/test/golden/put/guard.ddl.sql",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+		file: "compiler/lower/test/golden/put/guard.ddl.sql",
+		phrase: "step",
+		why: "the put fixture's declared tuple constraint RevisionStep (QTI's CurrentDocument), its own name, never a transition constraint"
+	},
+	{
+		file: "compiler/lower/test/golden/put/guard.schema.g.ts",
+		phrase: "step",
+		why: "the put fixture's declared tuple constraint RevisionStep (QTI's CurrentDocument), its own name, never a transition constraint"
 	},
 	{
 		file: "compiler/ddl/src/Grizzle/Migrate/Axioms.idr",

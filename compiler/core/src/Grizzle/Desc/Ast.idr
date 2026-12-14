@@ -966,8 +966,8 @@ record LoginRoleDesc where
   name : Name
   ||| A set.
   principals : NonEmpty Name
-  connections : SafeInt
-  slaMillis : SafeInt
+  connections : PositiveInt
+  slaMillis : PositiveInt
 
 ||| A psql login: a login role a person reads through psql with, holding the reads of its principals (a set).
 public export

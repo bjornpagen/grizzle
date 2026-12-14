@@ -13,6 +13,7 @@ import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
+import Grizzle.Sql.PlPgSql
 import Grizzle.Logical.Write
 import Grizzle.Analysis.Index
 import Grizzle.Plan.Node
@@ -117,11 +118,6 @@ record Stmt (plan : IndexPlan) where
   params : List StmtParam
   occurrences : List (Occurrence plan)
   binds : List GroupBinding
-
-||| The native error a probe explains: a foreign key's (23503) or a unique key's (23505). STUB until N-EMIT's
-||| Sql.PlPgSql.NativeCondition lands; then imported from there and this one deleted.
-public export
-data NativeCondition = ForeignKeyViolation | UniqueViolation
 
 ||| A native constraint's probe, its condition a type index: the violation it names (its spelled constraint) and one
 ||| SELECT whose select list is the caller's submitted projection that violates it, labelled as a commit probe's.

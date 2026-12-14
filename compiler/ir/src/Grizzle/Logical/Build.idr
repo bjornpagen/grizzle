@@ -1216,6 +1216,11 @@ export
 schemaOf : LogicalSet -> CheckedSchema
 schemaOf = setSchema
 
+||| The admitted programs a logical set was built from (each query's and update program's node as admitted).
+export
+admittedOf : (ls : LogicalSet) -> AdmittedPrograms (schemaOf ls)
+admittedOf = setAdmitted
+
 export
 bindingsOf : (ls : LogicalSet) -> CheckedBindings (setSchema ls) (setPolicyCheck ls) (setAdmitted ls)
 bindingsOf = setBindings

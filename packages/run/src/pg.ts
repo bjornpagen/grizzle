@@ -1,7 +1,7 @@
 /**
  * The runtime's one contact with node-postgres: a Connection over a pg client, which sends named prepared statements
  * and unnamed utility statements with text results, and COPY streams, and classifies every rejection pg gives into
- * a server error (its SQLSTATE, constraint and DETAIL) or a lost connection. Nothing past this module sees pg's types,
+ * a server error (its SQLSTATE, schema, data type, constraint and DETAIL) or a lost connection. Nothing past this module sees pg's types,
  * whose rows and values are `any`.
  */
 import { Array as Arr, Data, type Effect, String as Str } from "effect"
@@ -19,6 +19,8 @@ export type Failure =
 	| {
 			readonly tag: "Server"
 			readonly code: string
+			readonly schema: string
+			readonly dataType: string
 			readonly constraint: string
 			readonly detail: string
 			readonly message: string
@@ -65,6 +67,8 @@ export const failureOf = (cause: unknown): Failure => {
 			? {
 					tag: "Server",
 					code,
+					schema: textField(cause, "schema"),
+					dataType: textField(cause, "dataType"),
 					constraint: textField(cause, "constraint"),
 					detail: textField(cause, "detail"),
 					message: cause.message,

@@ -1,8 +1,9 @@
 /**
- * The interpreter's protocols (packages/run/src/run.ts read, write) against a fake pg connection whose replies are
- * drawn: each of a call's four messages (BEGIN, the prologue, the statement, COMMIT) answers ordinarily or fails (a
- * refusal's SQLSTATE and constraint, a domain CHECK, the fence, a catalog change, a server timeout, a session the
- * server ended (FATAL), another server error, a lost connection, silence). Every call ends as the contract's "Errors" table states, sends its messages in
+ * The interpreter's protocols (packages/run/src/run.ts read, write) against a fake pg connection, over every pipeline
+ * the contract tells apart: a call's four messages (BEGIN, the prologue, the statement, COMMIT) all answer ordinarily,
+ * or one of them fails (a refusal's SQLSTATE and constraint, a domain CHECK named by its schema, data type and
+ * constraint, a table's or another schema's CHECK of the same name, the fence, a catalog change, a server timeout, a
+ * session the server ended (FATAL), another server error, a lost connection, silence). Every call ends as the contract's "Errors" table states, sends its messages in
  * protocol order, gives its client back clean only after a success, and asks a cancellation exactly when the server
  * fell silent past the deadline.
  *
@@ -18,6 +19,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import {
 	deadlineMillis,
+	runShared,
 	drawingGen,
 	modelOf,
 	ordinary,
@@ -32,7 +34,7 @@ import {
 
 /** Every call ends as the contract states, in protocol order, its client clean only after a success, cancelled only after silence. */
 export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAfterASuccessCancelledOnlyAfterSilence =
-	property.explore(drawingGen, {
+	property.exhaust(finite(drawingGen), {
 		needs: {},
 		situations: situations satisfies ReadonlyArray<Reached<Situation>>,
 		check: (_, c: Case<Situation>) => (drawing) =>
@@ -43,7 +45,7 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 					scriptOf(drawing),
 					deadlineMillis
 				)
-				c.note(situationOf(outcome))
+				c.note(situationOf(outcome, drawing))
 				assert.deepEqual(outcome, expected.outcome, "the outcome the contract states")
 				const pipeline = Arr.map(
 					Arr.take(
@@ -78,12 +80,15 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 			kind: "second-implementation",
 			name: "the contract's Errors classification restated over the drawn replies"
 		},
+		box: "a read and a write, each with its pipeline answered ordinarily or with one failure (each server error, a lost connection or silence) at one of its four messages",
 		kept: [],
 		kills: [
 			{
 				file: "packages/run/src/run.ts",
-				original: 'const settledUnknown = failure.tag === "Lost" || (failure.fatal && atCommit)',
-				replacement: 'const settledUnknown = failure.tag === "Server" && failure.fatal && atCommit',
+				original:
+					'\t\treturn Effect.fail(new CommitUnknown({ retry: "never", phase: "connection" }))',
+				replacement:
+					'\t\treturn Effect.fail(\n\t\t\tfailure.tag === "Lost"\n\t\t\t\t? unavailable("connection", failure.message)\n\t\t\t\t: new CommitUnknown({ retry: "never", phase: "connection" })\n\t\t)',
 				why: "A write whose connection was lost after its pipeline left reads as retry-safe, and a retry commits it twice."
 			},
 			{
@@ -94,8 +99,10 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 			},
 			{
 				file: "packages/run/src/run.ts",
-				original: "\t\tdriftCodes.has(failure.code) ||",
-				replacement: "",
+				original:
+					"\t((failure.code === session.login.fence.sqlstate &&\n\t\tfailure.constraint === session.login.fence.constraint) ||\n\t\tdriftCodes.has(failure.code))",
+				replacement:
+					"\tfailure.code === session.login.fence.sqlstate && failure.constraint === session.login.fence.constraint",
 				why: "A catalog change under the client reads as an unavailable server, never as the stale binding it is."
 			},
 			{
@@ -123,6 +130,8 @@ export const aLeaseTheInstallationRefusesAtTheHandshakeIsStaleWithTheDiagnosis =
 						? {
 								tag: "Server",
 								code: "GZ001",
+								schema: "",
+								dataType: "",
 								constraint: "grizzle__fence",
 								detail: "",
 								fatal: false
@@ -144,11 +153,52 @@ export const aLeaseTheInstallationRefusesAtTheHandshakeIsStaleWithTheDiagnosis =
 		kills: [
 			{
 				file: "packages/run/src/run.ts",
-				original:
-					'\t\t\t\t\t\t? diagnose(session)\n\t\t\t\t\t\t: Effect.fail(unavailable("handshake", f.message))',
+				original: '\t).pipe(Effect.catchTag("NotAnswered", () => diagnose(session)))',
 				replacement:
-					'\t\t\t\t\t\t? Effect.fail(unavailable("handshake", f.message))\n\t\t\t\t\t\t: Effect.fail(unavailable("handshake", f.message))',
+					'\t).pipe(Effect.catchTag("NotAnswered", () => Effect.fail(unavailable("handshake", "the lease was refused"))))',
 				why: "A lease the installation refuses reads as an unavailable server, never as the stale binding it is."
+			}
+		]
+	}
+)
+
+/** The leader's deadline in the shared-handshake cases: longer than every follower's. */
+const leaderMillis = 10_000
+
+/**
+ * A cold session's follower waiting on the handshake another call sent ends at its own deadline, Unavailable past the
+ * deadline, while the leader still waits on its own, and sends nothing; the leader then ends at its own.
+ */
+export const aFollowerWaitingOnAnotherCallsHandshakeEndsAtItsOwnDeadline = property.exhaust(
+	finite((source) => source.draw(element([1, 200, 5_000] as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (followerMillis) =>
+			Effect.gen(function* () {
+				const run = yield* runShared(leaderMillis, followerMillis)
+				assert.deepEqual(
+					run.follower,
+					{ tag: "Error", error: "Unavailable", detail: "deadline" },
+					"the follower's end"
+				)
+				assert.ok(run.followerFirst, "the follower ends while the leader still waits")
+				assert.equal(run.followerSent, 0, "the follower sends nothing")
+				assert.equal(run.leader.tag, "Error", "the leader's handshake is never answered")
+			}),
+		oracle: {
+			kind: "specification",
+			name: "packages/run's deadline: each call keeps its own, including while another call opens the session"
+		},
+		box: "two reads on one cold session whose handshake the server never answers, the follower's deadline 1, 200 or 5,000 ms, the leader's 10,000 ms",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/run.ts",
+				original:
+					'\t\t\t\treturn waitWithin(\n\t\t\t\t\tDeferred.await(learned.answer),\n\t\t\t\t\t"the handshake did not finish by the deadline"\n\t\t\t\t)',
+				replacement: "\t\t\t\treturn Deferred.await(learned.answer)",
+				why: "A follower waits on another call's handshake past its own deadline, until the leader's ends."
 			}
 		]
 	}

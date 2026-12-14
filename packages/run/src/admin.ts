@@ -1,8 +1,8 @@
 /**
- * The admin module's types (docs/admin-module.md, lane C-MAIN): what a generated `admin/<root>.ts` holds for the
- * deploy verbs, every statement the engine's, run by the command line over a non-pipelined client.
+ * The admin module's types: what a generated `admin/<root>.ts` holds for the deploy verbs, every statement the
+ * engine's, run by the command line over a non-pipelined client.
  */
-import type { Statement, VerifyCase } from "#run/program.ts"
+import type { Statement } from "#run/program.ts"
 
 /**
  * A utility statement: its text alone, run as itself (`utility`), never prepared, since PostgreSQL cannot PREPARE it
@@ -19,8 +19,6 @@ export interface AdminHistory {
 	 * registered meanwhile waits for the folder's COMMIT, so `live` read under it is every lease there is.
 	 */
 	readonly lock: UtilityStatement
-	/** After a refused lock: per table, a waiting SHARE UPDATE EXCLUSIVE request; a row names each table still held. */
-	readonly autovacuumProbe: Statement
 	/** Every applied file: its folder (`text`), file (`text`) and digest (`bytea`), in application order. */
 	readonly applied: Statement
 	/**
@@ -83,30 +81,15 @@ export interface AdminHistory {
 	readonly generations: Statement
 }
 
-/** `grizzle verify`: the server's plan-advice mode and every statement's plan case. */
-export interface AdminVerify {
-	readonly adviceMode: Statement
-	readonly cases: ReadonlyArray<VerifyCase>
-}
-
-/** `grizzle gc`: the objects no live binding references, and their drop. */
-export interface AdminGc {
-	readonly mark: Statement
-	readonly sweep: Statement
-}
-
-/** A generated admin module's one export. */
+/**
+ * A generated admin module's one export (`admin/<root>.ts`): the installation's root and internals schema, and the
+ * statements of every deploy verb the engine implements, all the engine's. A verb the engine does not implement yet
+ * has no member, never a placeholder.
+ */
 export interface Admin {
 	readonly format: "grizzle.admin"
 	readonly version: 1
 	readonly root: string
 	readonly internals: string
-	/** The digest of the schema description this module was generated from. */
-	readonly description: string
-	readonly serverChecks: Statement
 	readonly history: AdminHistory
-	readonly drift: Statement
-	readonly verify: AdminVerify
-	readonly gc: AdminGc
-	readonly uninstall: Statement
 }

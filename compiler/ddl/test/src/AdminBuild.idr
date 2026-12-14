@@ -42,7 +42,7 @@ statements r =
   , ("connectGrantable", historyConnectGrantable), ("installation", historyInstallation r), ("accepted", historyAccepted r), ("generations", historyGenerations r) ]
 
 stmtLine : (String, AdminStmt) -> String
-stmtLine (n, s) = n ++ "\t" ++ joinBy "," (map printType s.params) ++ "\t" ++ printSql s.statement
+stmtLine (n, s) = n ++ "\t" ++ joinBy "," (map printType s.params) ++ "\t" ++ printBody s.statement
 
 resultText : LoginResult -> String
 resultText (OneValue ty) = printType ty
@@ -123,7 +123,7 @@ framedLines r = map (\(l, ps) => joinBy "\t" ["vector", l, joinBy "," (map hex p
 checks : RootName -> List (String, Bool)
 checks r =
   let tables = concat (ddl r)
-      stmt = \n => maybe "" (\s => printSql s.statement) (lookup n (statements r))
+      stmt = \n => maybe "" (\s => printBody s.statement) (lookup n (statements r))
       lock = printSql (historyLock r).statement
       fns = map fnLine (loginFunctions r ++ migrateFunctions r) in
   [ ("eight internals tables, each with its own primary key", length (internalTables r) == 8 && isInfixOf "generation__pkey" tables)

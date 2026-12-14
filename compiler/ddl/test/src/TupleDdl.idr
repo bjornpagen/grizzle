@@ -13,6 +13,8 @@ import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Name
 import Grizzle.Scalar.Sql
+import Grizzle.Desc.History
+import Grizzle.Check.Codebook
 import Grizzle.Check.Schema
 import Grizzle.Check.Program
 import Grizzle.Check.Access
@@ -39,8 +41,8 @@ import System.File
 %default total
 
 -- The installation's names under root `r`: a refinement's type in its layer's schema (this driver's inputs declare none).
-names : RootName -> SqlNames
-names r = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r))
+names : RootName -> Codebook -> SqlNames
+names r book = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r)) (enumCodeOf book)
 
 -- What the driver prints: the tables alone (tuple/tuple.sh creates the schema itself), or the whole install in creation
 -- order, its schemas, domains (the enumerations' and the refinements') and tables.
@@ -64,12 +66,13 @@ tables what i =
   let r = schemaRoot cs in
   case sumFree cs of
     SumFree free =>
-      andThen (baseRender cs (names r) (NoSums free)) (\render =>
+      andThen (nextCodebook emptyCodebook cs) (\book =>
+      andThen (baseRender cs (names r book) (NoSums free)) (\render =>
       andThen (tupleChecks render (relationsIR ls)) (\tc =>
       andThen (entailConstraints cs ls) (\plans =>
       andThen (decideStorage cs plans ls) (\sp =>
       mapOutcome (printed what)
-        (schemaObjects cs render tc (MkIndexPlan []) sp)))))
+        (schemaObjects cs book render tc (MkIndexPlan []) sp))))))
     HoldsSums => Internal (MkIce "this driver's inputs declare no sum type"))))))
 
 refusalLine : Refusal -> String

@@ -68,7 +68,14 @@ export const listItems: R.Read<Record<string, never>, ReadonlyArray<Item>, "auth
 	decode: () => []
 }
 
-export const insertItem: R.Write<Item, { readonly inserted: Item }, "Item.key", "author"> = {
+/** Item's key: the refusals of Item.key name the violating item by its id. */
+type ItemKeys = { readonly "Item.key": { readonly id: string } }
+
+/** An Item.key violating key's JSON. */
+export const itemKeyJson = (key: { readonly id: string }) =>
+	R.json.object([["id", R.json.of.text(key.id)]])
+
+export const insertItem: R.Write<Item, { readonly inserted: Item }, ItemKeys, "author"> = {
 	tag: "Write",
 	name: "Item.insert",
 	roles: ["author"],

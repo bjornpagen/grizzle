@@ -47,6 +47,15 @@ export interface MeasureRow {
 	readonly copies: bigint;
 }
 
+export interface ByKindInput {
+	readonly kind: "draft" | "published";
+}
+
+export interface ByKindRow {
+	readonly kind: "draft" | "published";
+	readonly title: string;
+}
+
 export interface LoadItemsInput {
 	readonly items: ReadonlyArray<{ readonly id: ItemId; readonly rank: bigint }>;
 }
@@ -68,10 +77,12 @@ export declare const nested: R.Read<NestedInput, ReadonlyArray<NestedRow>, "auth
 
 export declare const itemsAt: R.Page<ItemsAtInput, ItemsAtRow, "Positioned", "reader">;
 
-export declare const tagItem: R.Write<TagItemInput, TagItemRow, "Tag.key", "author">;
+export declare const tagItem: R.Write<TagItemInput, TagItemRow, { readonly "Tag.key": { readonly item: ItemId; readonly tag: string } }, "author">;
 
 export declare const measure: R.Read<MeasureInput, MeasureRow, "reader">;
 
-export declare const loadItems: R.Load<LoadItemsInput, LoadItemsRow, never, "author">;
+export declare const byKind: R.Read<ByKindInput, ReadonlyArray<ByKindRow>, "reader">;
 
-export declare const web: R.Login<"web", { readonly author: R.Role<"author", Web_AuthorClaims>; readonly reader: R.Role<"reader", Web_ReaderClaims> }>;
+export declare const loadItems: R.Load<LoadItemsInput, LoadItemsRow, Readonly<Record<string, never>>, "author">;
+
+export declare const web: R.Login<"l__qti__web", { readonly author: R.Role<"author", Web_AuthorClaims>; readonly reader: R.Role<"reader", Web_ReaderClaims> }>;

@@ -144,13 +144,15 @@ anyPrincipalName : AnyPrincipal -> Outcome Name
 anyPrincipalName (MkAnyPrincipal p) = principalName p
 
 export
-loginRole : {sn : SchemaName} -> Layer sn -> String -> NonEmpty AnyPrincipal -> Nat -> Nat -> LoginRole sn
-loginRole _ s ps conns sla =
-  let at = MkDeclPath DeclLoginRole (MkQualName sn s)
-      n = nameOf at "a login role" s in
-  MkLoginRoleDecl n
-    (lift3 (\nm, pns, (c, m) => MkLoginRole nm pns c m) n (gatherNE anyPrincipalName ps)
-      (both (safeOf at "connection budget" (natToInteger conns)) (safeOf at "SLA in milliseconds" (natToInteger sla))))
+loginRole : {sn : SchemaName} -> Layer sn -> String -> NonEmpty AnyPrincipal ->
+            (connections, slaMillis : Integer) ->
+            {auto 0 pool : isPositiveSafe connections = True} ->
+            {auto 0 latency : isPositiveSafe slaMillis = True} -> LoginRole sn
+loginRole _ s ps connections slaMillis {pool} {latency} =
+  let n = nameOf (MkDeclPath DeclLoginRole (MkQualName sn s)) "a login role" s in
+  MkLoginRoleDecl n (mapOutcome (\(nm, pns) => MkLoginRole nm pns
+                       (MkPositiveInt connections pool) (MkPositiveInt slaMillis latency))
+                       (both n (gatherNE anyPrincipalName ps)))
 
 ||| A program an endpoint runs: a query or an update program.
 public export

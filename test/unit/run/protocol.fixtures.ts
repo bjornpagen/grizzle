@@ -1,4 +1,4 @@
-import { Deadline, QueryDb, principal, read, write } from "@bjornpagen/grizzle-run"
+import { Deadline, json, QueryDb, principal, read, write } from "@bjornpagen/grizzle-run"
 import type {
 	Encoded,
 	Login,
@@ -14,7 +14,7 @@ import type {
  * "Program data"), a fake pg connection whose every reply a drawing scripts, the drawings, and the model of
  * the outcome the contract's "Errors" table states for each.
  */
-import { constant, element, type Gen, weighted } from "@bjornpagen/testing/gen"
+import { element, type Gen } from "@bjornpagen/testing/gen"
 import {
 	Array as Arr,
 	Cause,
@@ -62,7 +62,7 @@ const login: Login<"web", { readonly author: typeof author }> = {
 		constraint: "grizzle__fence",
 		diagnose: statement("s_diagnose", "SELECT diagnose($1)", "")
 	},
-	domains: [{ constraint: "ItemId_check", domain: "ItemId" }],
+	domains: [{ schema: "qti", domain: "ItemId", constraint: "ItemId_check" }],
 	prologue: statement("s_prologue", "SELECT prologue($1, $2, $3, $4, $5)", ""),
 	cacheProbe: {
 		read: statement("s_probe_read", "SELECT n FROM probe", ""),
@@ -95,13 +95,16 @@ const titles: Read<{ readonly standard: string }, ReadonlyArray<string>, "author
 	decode: (rows) => Arr.map(rows, (cells) => cells[0] ?? "")
 }
 
+/** Each refusal's violating key: the item it names, typed by its constraint's key column. */
+type AlignKeys = {
+	readonly "Alignment.key": { readonly item: string }
+	readonly "Alignment.item": { readonly item: string }
+}
+
+const itemJson = (key: { readonly item: string }) => json.object([["item", json.of.text(key.item)]])
+
 /** A write whose function can be refused for `Alignment.key` (a Detail violating) or `Alignment.item` (a Read violating). */
-const align: Write<
-	{ readonly item: string },
-	string,
-	"Alignment.key" | "Alignment.item",
-	"author"
-> = {
+const align: Write<{ readonly item: string }, string, AlignKeys, "author"> = {
 	tag: "Write",
 	name: "align",
 	roles: ["author"],
@@ -117,7 +120,8 @@ const align: Write<
 			sqlstate: "23505",
 			constraint: "alignment_pkey",
 			id: "Alignment.key",
-			violating: { tag: "Detail", decode: (detail) => [detail] }
+			violating: { tag: "Detail", decode: (detail) => [{ item: detail }] },
+			keyJson: itemJson
 		},
 		{
 			sqlstate: "23503",
@@ -129,8 +133,9 @@ const align: Write<
 					statement: statement("s_violating", "SELECT item FROM alignment WHERE item = $1", ""),
 					encode: (i) => encodedOf([i.item])
 				},
-				decode: (cells) => cells[0] ?? ""
-			}
+				decode: (cells) => ({ item: cells[0] ?? "" })
+			},
+			keyJson: itemJson
 		}
 	]
 }
@@ -145,6 +150,8 @@ export type Reply =
 	| {
 			readonly tag: "Server"
 			readonly code: string
+			readonly schema: string
+			readonly dataType: string
 			readonly constraint: string
 			readonly detail: string
 			readonly fatal: boolean
@@ -176,6 +183,8 @@ export const ordinary = (sent: Sent): Reply => {
 	switch (sent.name) {
 		case "s_handshake":
 			return { tag: "Ok", command: "SELECT", rows: [handshakeRow] }
+		case "s_lease":
+			return { tag: "Ok", command: "SELECT", rows: [[text("t")]] }
 		case "s_titles":
 			return { tag: "Ok", command: "SELECT", rows: [[text("a")], [text("b")]] }
 		case "s_align":
@@ -210,6 +219,8 @@ const promised = (reply: Reply): Promise<Answer> => {
 					failure: {
 						tag: "Server",
 						code: reply.code,
+						schema: reply.schema,
+						dataType: reply.dataType,
 						constraint: reply.constraint,
 						detail: reply.detail,
 						message: reply.code,
@@ -291,11 +302,8 @@ export const runScripted = (
 		const record: Trace = { sent: [], silences: [], releases: [], cancels: [], background: [] }
 		const session = scripted(script, record)
 		const who = principal(author, { sub: "user_1" })
-		const effect: Effect.Effect<
-			unknown,
-			WriteError<"Alignment.key" | "Alignment.item">,
-			QueryDb | Deadline
-		> = call === "read"
+		const effect: Effect.Effect<unknown, WriteError<AlignKeys>, QueryDb | Deadline> = call ===
+		"read"
 			? read(titles, { standard: "S.1" }, who)
 			: write(align, { item: "i_1" }, who)
 		const fiber = yield* effect.pipe(
@@ -309,28 +317,90 @@ export const runScripted = (
 				: Effect.yieldNow
 		}
 		const exit = yield* Fiber.await(fiber)
-		const outcome: Outcome = Exit.match(exit, {
-			onSuccess: (value): Outcome => ({ tag: "Value", value }),
-			onFailure: (cause): Outcome =>
-				cause.pipe(
-					Cause.findErrorOption,
-					Option.match({
-						onNone: (): Outcome => ({ tag: "Error", error: "Defect", detail: String(cause) }),
-						onSome: (error): Outcome => ({
-							tag: "Error",
-							error: error._tag,
-							detail: detailOf(error)
-						})
-					})
-				)
-		})
+		const outcome = outcomeOfExit(exit)
 		return { outcome, record }
 	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)
 
-const violatingText = (violating: ViolatingRows): string =>
-	violating.tag === "Confirmed" ? `Confirmed ${Arr.join(violating.keys, ",")}` : "ConcurrentChange"
+/** The leader's and the follower's ends, and whether the follower ended while the leader still waited. */
+interface SharedRun {
+	readonly leader: Outcome
+	readonly follower: Outcome
+	readonly followerFirst: boolean
+	readonly followerSent: number
+}
 
-const detailOf = (error: WriteError<"Alignment.key" | "Alignment.item">): string => {
+/** A call's outcome, as the runs read it. */
+const outcomeOfExit = (exit: Exit.Exit<unknown, WriteError<AlignKeys>>): Outcome =>
+	Exit.match(exit, {
+		onSuccess: (value): Outcome => ({ tag: "Value", value }),
+		onFailure: (cause): Outcome =>
+			cause.pipe(
+				Cause.findErrorOption,
+				Option.match({
+					onNone: (): Outcome => ({ tag: "Error", error: "Defect", detail: String(cause) }),
+					onSome: (error): Outcome => ({
+						tag: "Error",
+						error: error._tag,
+						detail: detailOf(error)
+					})
+				})
+			)
+	})
+
+/**
+ * Two reads on one cold session whose handshake the server never answers: the leader, of `leaderMillis`, sends the
+ * handshake; the follower, of `followerMillis` (shorter), joins it while it is pending. The test clock moves to the
+ * follower's deadline, then on until the leader ends.
+ */
+export const runShared = (leaderMillis: number, followerMillis: number): Effect.Effect<SharedRun> =>
+	Effect.gen(function* () {
+		const record: Trace = { sent: [], silences: [], releases: [], cancels: [], background: [] }
+		const session = scripted(
+			(sent) => (sent.name === "s_handshake" ? { tag: "Silent" } : ordinary(sent)),
+			record
+		)
+		const who = principal(author, { sub: "user_1" })
+		const call = (millis: number) =>
+			read(titles, { standard: "S.1" }, who).pipe(
+				Deadline.within(Duration.millis(millis)),
+				Effect.provideService(QueryDb, session),
+				Effect.exit,
+				Effect.forkChild
+			)
+		const leader = yield* call(leaderMillis)
+		while (record.silences.length === 0) {
+			yield* Effect.yieldNow
+		}
+		const sentBefore = record.sent.length
+		const follower = yield* call(followerMillis)
+		yield* TestClock.adjust(Duration.millis(followerMillis))
+		while (follower.pollUnsafe() === undefined && leader.pollUnsafe() === undefined) {
+			yield* TestClock.adjust(Duration.millis(1))
+		}
+		const followerFirst = follower.pollUnsafe() !== undefined && leader.pollUnsafe() === undefined
+		const followerSent = record.sent.length - sentBefore
+		while (leader.pollUnsafe() === undefined || follower.pollUnsafe() === undefined) {
+			yield* TestClock.adjust(Duration.millis(leaderMillis))
+		}
+		const leaderExit = yield* Fiber.join(leader)
+		const followerExit = yield* Fiber.join(follower)
+		return {
+			leader: outcomeOfExit(leaderExit),
+			follower: outcomeOfExit(followerExit),
+			followerFirst,
+			followerSent
+		}
+	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)
+
+const violatingText = (violating: ViolatingRows<{ readonly item: string }>): string =>
+	violating.tag === "Confirmed"
+		? `Confirmed ${Arr.join(
+				Arr.map(violating.keys, (key) => key.item),
+				","
+			)}`
+		: "ConcurrentChange"
+
+const detailOf = (error: WriteError<AlignKeys>): string => {
 	switch (error._tag) {
 		case "Stale":
 			return error.reason
@@ -339,7 +409,7 @@ const detailOf = (error: WriteError<"Alignment.key" | "Alignment.item">): string
 		case "CommitUnknown":
 			return error.phase
 		case "DomainRefused":
-			return error.domain
+			return `${error.schema}.${error.domain}`
 		case "Refused":
 			return `${error.constraint} ${violatingText(error.violating)}`
 		case "InputRefused":
@@ -351,16 +421,114 @@ const detailOf = (error: WriteError<"Alignment.key" | "Alignment.item">): string
 type Drawn = { readonly tag: "Ordinary" } | Reply
 
 const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
-	{ tag: "Server", code: "23505", constraint: "alignment_pkey", detail: "i_1", fatal: false },
-	{ tag: "Server", code: "23503", constraint: "alignment_item_fkey", detail: "", fatal: false },
-	{ tag: "Server", code: "23514", constraint: "ItemId_check", detail: "", fatal: false },
-	{ tag: "Server", code: "23514", constraint: "some_table_check", detail: "", fatal: false },
-	{ tag: "Server", code: "GZ001", constraint: "grizzle__fence", detail: "", fatal: false },
-	{ tag: "Server", code: "42883", constraint: "", detail: "", fatal: false },
-	{ tag: "Server", code: "57014", constraint: "", detail: "", fatal: false },
-	{ tag: "Server", code: "25P04", constraint: "", detail: "", fatal: true },
-	{ tag: "Server", code: "57P01", constraint: "", detail: "", fatal: true },
-	{ tag: "Server", code: "42501", constraint: "", detail: "", fatal: false },
+	{
+		tag: "Server",
+		code: "23505",
+		schema: "qti",
+		dataType: "",
+		constraint: "alignment_pkey",
+		detail: "i_1",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "23503",
+		schema: "qti",
+		dataType: "",
+		constraint: "alignment_item_fkey",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "23514",
+		schema: "qti",
+		dataType: "ItemId",
+		constraint: "ItemId_check",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "23514",
+		schema: "qti",
+		dataType: "",
+		constraint: "ItemId_check",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "23514",
+		schema: "web",
+		dataType: "ItemId",
+		constraint: "ItemId_check",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "23514",
+		schema: "qti",
+		dataType: "",
+		constraint: "some_table_check",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "GZ001",
+		schema: "",
+		dataType: "",
+		constraint: "grizzle__fence",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "42883",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "57014",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "25P04",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: true
+	},
+	{
+		tag: "Server",
+		code: "57P01",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: true
+	},
+	{
+		tag: "Server",
+		code: "42501",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: false
+	},
 	{ tag: "Lost" },
 	{ tag: "Silent" }
 ]
@@ -368,23 +536,34 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 /** One drawn case: the call and the reply to each of its four messages (BEGIN, the prologue, the statement, COMMIT). */
 interface Drawing {
 	readonly call: Call
-	readonly replies: readonly [Drawn, Drawn, Drawn, Drawn]
+	readonly replies: Replies
 }
 
-const drawnGen: Gen<Drawn> = weighted([
-	[3, constant<Drawn>({ tag: "Ordinary" })],
-	[1, element(failing)]
-])
+type Replies = readonly [Drawn, Drawn, Drawn, Drawn]
 
-/** The call and its replies, mostly ordinary. */
+const ordinaryReply: Drawn = { tag: "Ordinary" }
+
+/** The replies with `at`'s replaced by `failure`. */
+const failingAt = (at: 0 | 1 | 2 | 3, failure: Drawn): Replies => [
+	at === 0 ? failure : ordinaryReply,
+	at === 1 ? failure : ordinaryReply,
+	at === 2 ? failure : ordinaryReply,
+	at === 3 ? failure : ordinaryReply
+]
+
+/**
+ * Every pipeline's replies the contract tells apart: all ordinary, or one failure at one of its four messages (the
+ * first failure decides the outcome, so the replies after it are ordinary).
+ */
+const replyings: ReadonlyArray<Replies> & Readonly<{ 0: Replies }> = [
+	[ordinaryReply, ordinaryReply, ordinaryReply, ordinaryReply],
+	...Arr.flatMap([0, 1, 2, 3] as const, (at) => Arr.map(failing, (f) => failingAt(at, f)))
+]
+
+/** The call and its replies: every call with every pipeline's replies. */
 export const drawingGen: Gen<Drawing> = (source) => ({
 	call: source.draw(element(["read", "write"] as const)),
-	replies: [
-		source.draw(drawnGen),
-		source.draw(drawnGen),
-		source.draw(drawnGen),
-		source.draw(drawnGen)
-	]
+	replies: source.draw(element(replyings))
 })
 
 /** The position of a message in the call's pipeline, or -1 for a message outside it (handshake, diagnosis, violating). */
@@ -459,8 +638,13 @@ export const modelOf = (
 			if (write && f.code === "23503" && f.constraint === "alignment_item_fkey") {
 				return { tag: "Error", error: "Refused", detail: "Alignment.item ConcurrentChange" }
 			}
-			if (f.code === "23514" && f.constraint === "ItemId_check") {
-				return { tag: "Error", error: "DomainRefused", detail: "ItemId" }
+			if (
+				f.code === "23514" &&
+				f.schema === "qti" &&
+				f.dataType === "ItemId" &&
+				f.constraint === "ItemId_check"
+			) {
+				return { tag: "Error", error: "DomainRefused", detail: "qti.ItemId" }
 			}
 			if (f.code === "GZ001" || driftCodes.has(f.code) || Str.startsWith("23")(f.code)) {
 				return { tag: "Error", error: "Stale", detail: "Migrated" }
@@ -484,6 +668,7 @@ export type Situation =
 	| "unavailable, the connection lost"
 	| "unavailable, the server refused"
 	| "commit unknown, the connection lost"
+	| "commit unknown, the server ended at COMMIT"
 	| "commit unknown past the deadline"
 
 /** Every situation, for the property's required list. */
@@ -497,11 +682,24 @@ export const situations: ReadonlyArray<Situation> & Readonly<{ 0: Situation }> =
 	"unavailable, the connection lost",
 	"unavailable, the server refused",
 	"commit unknown, the connection lost",
+	"commit unknown, the server ended at COMMIT",
 	"commit unknown past the deadline"
 ]
 
-/** The situation an outcome is. */
-export const situationOf = (outcome: Outcome): Situation => {
+/** Whether a drawing's pipeline answered ordinarily until the server ended its session at COMMIT. */
+const endedAtCommit = (drawing: Drawing): boolean => {
+	const [begin, prologue, statement, commit] = drawing.replies
+	return (
+		begin.tag === "Ordinary" &&
+		prologue.tag === "Ordinary" &&
+		statement.tag === "Ordinary" &&
+		commit.tag === "Server" &&
+		commit.fatal
+	)
+}
+
+/** The situation a drawing's outcome is. */
+export const situationOf = (outcome: Outcome, drawing: Drawing): Situation => {
 	if (outcome.tag === "Value") {
 		return "a value"
 	}
@@ -517,7 +715,9 @@ export const situationOf = (outcome: Outcome): Situation => {
 		case "CommitUnknown":
 			return outcome.detail === "deadline"
 				? "commit unknown past the deadline"
-				: "commit unknown, the connection lost"
+				: endedAtCommit(drawing)
+					? "commit unknown, the server ended at COMMIT"
+					: "commit unknown, the connection lost"
 		default:
 			return outcome.detail === "deadline"
 				? "unavailable past the deadline"

@@ -37,6 +37,8 @@ import Grizzle.Ddl.TupleCheck
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Ddl.Print
+import Grizzle.Desc.History
+import Grizzle.Check.Codebook
 
 %default total
 
@@ -78,14 +80,20 @@ checkedOf ks = case decodeInputBytes (bytesFromUtf8 (desc ks)) of
   Decoded i => mapOutcome fst (checkSchema i)
 
 -- The installation's names under its root.
-names : RootName -> SqlNames
-names r = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r))
+names : RootName -> Codebook -> SqlNames
+names r book = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r)) (enumCodeOf book)
+
+-- A described schema's objects, built over its checked catalogue as Pipeline builds them.
+inputObjects : String -> String -> Outcome SchemaObjects
+inputObjects what input = case decodeInputBytes (bytesFromUtf8 input) of
+  NotDecoded u => Internal (MkIce ("the " ++ what ++ " case does not decode: " ++ printJsonPath u.path ++ " " ++ u.message))
+  Decoded i => andThen (mapOutcome fst (checkSchema i)) (\s => case sumFree s of
+    SumFree free => andThen (nextCodebook emptyCodebook s) (\book => andThen (baseRender s (names (schemaRoot s) book) (NoSums free)) (\render =>
+      schemaObjects s book render emptyMap (MkIndexPlan []) (MkStoragePlan [] [])))
+    HoldsSums => Internal (MkIce ("the " ++ what ++ " case declares no sum type")))
 
 objectsOf : List Decl -> Outcome SchemaObjects
-objectsOf ks = andThen (checkedOf ks) (\s => case sumFree s of
-  SumFree free => andThen (baseRender s (names (schemaRoot s)) (NoSums free)) (\render =>
-    schemaObjects s render emptyMap (MkIndexPlan []) (MkStoragePlan [] []))
-  HoldsSums => Internal (MkIce "the case declares no sum type"))
+objectsOf ks = inputObjects "inclusion" (desc ks)
 
 -- The name constraintIdent gives a declaration and the name its built object carries, side by side.
 identOf : List Decl -> DeclKind -> String -> Outcome SqlIdent
@@ -159,15 +167,6 @@ digestInput =
     ++ "{\"name\":\"note\",\"type\":" ++ text ++ ",\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"digest\"],\"name\":\"Blob\"}"
     ++ "],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":5}"
 
--- A described schema's objects, built over its checked catalogue as Pipeline builds them.
-inputObjects : String -> String -> Outcome SchemaObjects
-inputObjects what input = case decodeInputBytes (bytesFromUtf8 input) of
-  NotDecoded u => Internal (MkIce ("the " ++ what ++ " case does not decode: " ++ printJsonPath u.path ++ " " ++ u.message))
-  Decoded i => andThen (mapOutcome fst (checkSchema i)) (\s => case sumFree s of
-    SumFree free => andThen (baseRender s (names (schemaRoot s)) (NoSums free)) (\render =>
-      schemaObjects s render emptyMap (MkIndexPlan []) (MkStoragePlan [] []))
-    HoldsSums => Internal (MkIce ("the " ++ what ++ " case declares no sum type")))
-
 digestObjects : Outcome SchemaObjects
 digestObjects = inputObjects "digest" digestInput
 
@@ -229,6 +228,76 @@ mediaFileChecks (Done os) = case os.tables of
   _ => False
 mediaFileChecks _ = False
 
+-- An enumeration and a relation over it: the enumeration is its codebook's smallint domain, admitting its live codes,
+-- and the column is of that domain; a column admitting only some handles (`only`) also carries their codes' CHECK.
+enumInput : String -> String
+enumInput only =
+  "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],"
+    ++ "\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"live\",\"gone\"]}}],"
+    ++ "\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"queries\":[],\"refinements\":[],\"relations\":["
+    ++ "{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},"
+    ++ "{\"name\":\"mode\",\"type\":{\"kind\":\"enum\",\"name\":\"Mode\",\"only\":" ++ only ++ "},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"id\"],\"name\":\"Item\"}"
+    ++ "],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":5}"
+
+export
+enumObjects : Outcome SchemaObjects
+enumObjects = inputObjects "enumeration" (enumInput "{\"kind\":\"every\"}")
+
+-- Item.mode admits only draft and gone: codes 0 and 2 of Mode (ordered: draft 0, live 1, gone 2).
+export
+enumSomeObjects : Outcome SchemaObjects
+enumSomeObjects = inputObjects "enumeration subset" (enumInput "{\"kind\":\"some\",\"values\":[\"draft\",\"gone\"]}")
+
+-- Item.mode's one CHECK, `only`, over exactly codes 0 and 2.
+enumSomeIsOnly : Outcome SchemaObjects -> Bool
+enumSomeIsOnly (Done os) = case os.tables of
+  [t] => map (\c => case c of
+                      ColumnCheck _ col _ (PredCheck (EEqAny EDomainValue (EArray _ cs))) =>
+                        (identText col, map (\e => case e of { ELit (LitInt n) => n; _ => -1 }) cs)
+                      _ => ("other", [])) (filter isColumnCheck t.constraints)
+         == [("mode", [0, 2])]
+  _ => False
+  where
+    isColumnCheck : TableConstraint -> Bool
+    isColumnCheck (ColumnCheck _ _ _ _) = True
+    isColumnCheck _ = False
+enumSomeIsOnly _ = False
+
+-- One domain, Mode, of one CHECK; Item's mode column is of it.
+enumIsDomain : Outcome SchemaObjects -> Bool
+enumIsDomain (Done os) =
+  map (\d => (identText d.name.name, length d.checks)) os.domains == [("Mode", 1)]
+  && (case os.tables of
+        [t] => any (\c => case c of { StoredColumn n (TyNamed q) _ _ => identText n == "mode" && identText q.name == "Mode"; _ => False }) (neToList t.columns)
+        _ => False)
+enumIsDomain _ = False
+
+export
+enumSql : Outcome (List String)
+enumSql = mapOutcome (\os => concatMap (neToList . printDdl {lockEv = \_, _ => ()})
+                                (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables)) enumSomeObjects
+
+-- MediaFile.extension's checked text, and its parameter domain: built twice it is one domain (its name the content of
+-- its checks' body), over text, with exactly the column's checks (textChecks), each check named apart.
+parameterDomainHolds : Bool
+parameterDomainHolds = case decodeInputBytes (bytesFromUtf8 mediaFileInput) of
+  NotDecoded _ => False
+  Decoded i => case checkSchema i of
+    Done (s ** _) => case lookupDecl s DeclRelation "MediaFile" of
+      Found r => case filter (\c => columnName c == "extension") (neToList (columns r)) of
+        [c] => case columnFacts c of
+          TextFacts t =>
+            let d1 = parameterDomain (schemaRoot s) t
+                d2 = parameterDomain (schemaRoot s) t
+                names = map (identText . (.name)) d1.checks in
+            identText d1.name.name == identText d2.name.name
+              && length d1.checks == length (textChecks t)
+              && length (nub names) == length names && length names == 3
+          _ => False
+        _ => False
+      Missing => False
+    _ => False
+
 export
 utf8Sql : Outcome (List String)
 utf8Sql = mapOutcome (\os => concatMap (neToList . printDdl {lockEv = \_, _ => ()})
@@ -252,6 +321,11 @@ inclusionChecks =
   [ ("a SHA-256 column is a bytea of exactly 32 bytes (CHECK octet_length = 32), never refused", digestIsExactBytea digestObjects)
   , ("a UTF-8 bytea is one validity CHECK, on its domain and on each column; an opaque bytea has none", utf8IsOneCheck utf8Objects)
   , ("a UTF-8 bytea of no byte bound is refused", case utf8Unbounded of { Refused _ => True; _ => False })
+  , ("an enumeration is its codebook's domain, and a column of it is of that domain", enumIsDomain enumObjects)
+  , ("a column admitting only some of an enumeration's handles carries a CHECK of exactly their codes, never widened",
+      enumSomeIsOnly enumSomeObjects)
+  , ("a typed parameter's domain is one per text type, over text, with exactly its column's checks, each named apart",
+      parameterDomainHolds)
   , ("a text pattern some text fails is its column's CHECK, and a natural is an int8 with its floor",
       mediaFileChecks (inputObjects "media file" mediaFileInput))
   , ("an inclusion onto a target holding no key is no native foreign key (its writes' commit probes enforce it)", noForeignKey (objectsOf [Incl "itemModeDocument" ["package"]]))

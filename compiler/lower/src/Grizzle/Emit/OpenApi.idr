@@ -37,7 +37,7 @@ inputRefused : Json
 inputRefused = errorArm "InputRefused" [("path", JObject [("type", JString "array"), ("items", string)]), ("fault", string)]
 
 domainRefused : Json
-domainRefused = errorArm "DomainRefused" [("domain", string)]
+domainRefused = errorArm "DomainRefused" [("schema", string), ("domain", string)]
 
 refused : Json
 refused =

@@ -37,11 +37,14 @@ import Grizzle.Json
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Sql.Ast
+import Grizzle.Sql.PlPgSql
 import Grizzle.Sql.Print
 import Grizzle.Sql.Advice
 import Grizzle.Analysis.Index
 import Grizzle.Plan.Project
 import Grizzle.Scalar.Sql
+import Grizzle.Desc.History
+import Grizzle.Check.Codebook
 import Grizzle.Logical.Sql
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
@@ -87,7 +90,8 @@ spellingOf cs cat = MkSpelling cat stmt (indexName cs) constraintName Grizzle.Dd
 renderOf : CheckedSchema -> Outcome CatalogRender
 renderOf cs = andThen (user "timeback") (\root =>
   case sumFree cs of
-    SumFree p => baseRender cs (MkSqlNames root (\_ => spellIn (UserSchema root) (UserRelation root))) (NoSums p)
+    SumFree p => andThen (nextCodebook emptyCodebook cs) (\book =>
+      baseRender cs (MkSqlNames root (\_ => spellIn (UserSchema root) (UserRelation root)) (enumCodeOf book)) (NoSums p))
     HoldsSums => Internal (MkIce "the fixture declares no sum"))
 
 record Read where

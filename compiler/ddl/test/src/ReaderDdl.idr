@@ -9,6 +9,8 @@ module ReaderDdl
 
 import Data.List
 import Data.String
+import Grizzle.Desc.History
+import Grizzle.Check.Codebook
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Base.Collections
@@ -41,8 +43,8 @@ import System.File
 %default total
 
 -- The installation's names under root `r`: a named type (a refinement's domain) in its layer's schema, by its name.
-names : RootName -> SqlNames
-names r = MkSqlNames r named
+names : RootName -> Codebook -> SqlNames
+names r book = MkSqlNames r named (enumCodeOf book)
   where
     named : QualName -> QualIdent
     named q = case (userName q.schema.schemaText, userName q.name) of
@@ -67,17 +69,18 @@ ddl installer i =
       r = schemaRoot s in
   case sumFree s of
     SumFree free =>
-      andThen (baseRender s (names r) (NoSums free)) (\render =>
+      andThen (nextCodebook emptyCodebook s) (\book =>
+      andThen (baseRender s (names r book) (NoSums free)) (\render =>
       andThen (tupleChecks render (relationsIR ls)) (\tc =>
       andThen (entailConstraints s ls) (\plans =>
       andThen (decideStorage s plans ls) (\sp =>
-      andThen (schemaObjects s render tc (MkIndexPlan []) sp) (\os =>
+      andThen (schemaObjects s book render tc (MkIndexPlan []) sp) (\os =>
       andThen (buildViews ls) (\views =>
       mapOutcome (\reader =>
           concatMap statements (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables
                                 ++ map DbForeignKey os.foreignKeys)
           ++ concatMap statements reader)
-        (readerObjects s installer render (relationsIR ls) views)))))))
+        (readerObjects s installer render (relationsIR ls) views))))))))
     HoldsSums => Internal (MkIce "this driver's inputs declare no sum type"))
 
 refusalLine : Refusal -> String

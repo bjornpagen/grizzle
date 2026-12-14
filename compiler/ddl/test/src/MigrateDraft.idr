@@ -32,6 +32,8 @@ import Grizzle.Check.Access
 import Grizzle.Logical.Build
 import Grizzle.Logical.Sql
 import Grizzle.Scalar.Sql
+import Grizzle.Desc.History
+import Grizzle.Check.Codebook
 import Grizzle.Encoding.Sha256
 import Grizzle.Analysis.Index
 import Grizzle.Analysis.Entails
@@ -61,8 +63,8 @@ import System.File
 NoLocks _ _ = ()
 
 -- The installation's names under root `r`.
-names : RootName -> SqlNames
-names r = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r))
+names : RootName -> Codebook -> SqlNames
+names r book = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r)) (enumCodeOf book)
 
 -- The schema's objects, as the tuple driver builds them (TupleDdl), with no program's index demand.
 schemaOf : CompileInput -> Outcome (RootName, SchemaObjects)
@@ -75,11 +77,12 @@ schemaOf i =
   let r = schemaRoot cs in
   case sumFree cs of
     SumFree free =>
-      andThen (baseRender cs (names r) (NoSums free)) (\render =>
+      andThen (nextCodebook emptyCodebook cs) (\book =>
+      andThen (baseRender cs (names r book) (NoSums free)) (\render =>
       andThen (tupleChecks render (relationsIR ls)) (\tc =>
       andThen (entailConstraints cs ls) (\plans =>
       andThen (decideStorage cs plans ls) (\sp =>
-      mapOutcome (\os => (r, os)) (schemaObjects cs render tc (MkIndexPlan []) sp)))))
+      mapOutcome (\os => (r, os)) (schemaObjects cs book render tc (MkIndexPlan []) sp))))))
     HoldsSums => Internal (MkIce "this driver's inputs declare no sum type"))))))
 
 -- The draft's target: the schema's objects, no program (an empty catalogue, its coarse lock plan), no contract.

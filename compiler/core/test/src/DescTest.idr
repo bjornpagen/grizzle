@@ -636,7 +636,7 @@ schema n bases =
     [ MkPrincipal (nm "P") [nm "C", nm "C0"] [nm "Q0", nm "B"] [nm "U"]
                   [MkRelease (nm "D") ReleaseGuarded, MkRelease (nm "D2") ReleaseInteractive] [nm "I"]
     , MkPrincipal (nm "A") [] [] [] [] [] ]
-    [MkLoginRole (nm "web") (ne (nm "P") [nm "A"]) (si 20) (si 5000)]
+    [MkLoginRole (nm "web") (ne (nm "P") [nm "A"]) (pos 20) (pos 5000)]
     [MkPsqlLogin (nm "ops") (ne (nm "P") [nm "A"]), MkPsqlLogin (nm "audit") (ne (nm "A") [])]
     [ EndpointMcp (nm "m") "M" (nm "web") (nm "P") "an endpoint" AppsReads
         (ne (MkTool (nm "Q0") "q0" ConfirmNone UiNone)
@@ -675,7 +675,13 @@ sinkRoundTrip t =
       t2 = check "every arm, every set reversed, writes the same text" (encodeInput (permuted sink) == text) t1
       t3 = check "the sink's checked literals are all in it"
                  (andB (length sink.emit.exports == 14) (andB (length sink.spans.files == 2) (length values == 7))) t2
-  in t3
+      noPool = replaceFirst "\"connections\":20" "\"connections\":0" text
+      noSla = replaceFirst "\"slaMillis\":5000" "\"slaMillis\":-1" text
+      wide = replaceFirst "\"connections\":20" "\"connections\":4294967296"
+           (replaceFirst "\"slaMillis\":5000" "\"slaMillis\":9007199254740991" text)
+      t4 = check "a zero connection pool is refused" (refusedWith NonCanonical (decodeText noPool)) t3
+      t5 = check "a negative deadline is refused" (refusedWith NonCanonical (decodeText noSla)) t4
+  in check "login settings round-trip above 32 bits" (wide /= text && readsAs wide) t5
   where
     readsAs : String -> Bool
     readsAs s = case decodeText s of

@@ -5,7 +5,7 @@
  * installation's state: loads COPY items through the staging table and apply them, writes align items by calling the
  * installed function, reads and keyset pages read them back, and a stale installation (its contract dropped) refuses
  * every call after it. Each outcome is the one docs/generated-module.md "Errors" states: a value, Refused with its
- * constraint (Item.key, Alignment.key, Alignment.item), DomainRefused naming the domain whose CHECK refused the input,
+ * constraint (Item.key, Alignment.key, Alignment.item), DomainRefused naming the schema and domain whose CHECK refused the input,
  * or Stale.
  *
  * Oracle: a model, the installation's items and alignments as sets, and the contract's classification of each call.
@@ -175,7 +175,7 @@ const expect = (
 			for (const i of call.items) {
 				if (!validId(i.id)) {
 					return {
-						outcome: { tag: "Error", error: "DomainRefused", detail: "ItemId" },
+						outcome: { tag: "Error", error: "DomainRefused", detail: "qti.ItemId" },
 						situation: "a domain refusal"
 					}
 				}
@@ -198,7 +198,7 @@ const expect = (
 		case "Align": {
 			if (!validId(call.item)) {
 				return {
-					outcome: { tag: "Error", error: "DomainRefused", detail: "ItemId" },
+					outcome: { tag: "Error", error: "DomainRefused", detail: "qti.ItemId" },
 					situation: "a domain refusal"
 				}
 			}
@@ -223,7 +223,7 @@ const expect = (
 		case "Titles": {
 			if (call.standard === "bad standard") {
 				return {
-					outcome: { tag: "Error", error: "DomainRefused", detail: "StandardId" },
+					outcome: { tag: "Error", error: "DomainRefused", detail: "qti.StandardId" },
 					situation: "a domain refusal"
 				}
 			}
@@ -253,8 +253,8 @@ const detailOf = (error: { readonly _tag: string }): string =>
 		? error.reason
 		: "constraint" in error && typeof error.constraint === "string"
 			? error.constraint
-			: "domain" in error && typeof error.domain === "string"
-				? error.domain
+			: "domain" in error && typeof error.domain === "string" && "schema" in error
+				? `${String(error.schema)}.${error.domain}`
 				: "phase" in error && typeof error.phase === "string"
 					? `${error.phase}${"detail" in error && typeof error.detail === "string" ? ` ${error.detail}` : ""}`
 					: ""

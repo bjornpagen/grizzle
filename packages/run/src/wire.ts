@@ -7,7 +7,9 @@
  * format (docs, COPY, "Binary Format"). A reader throws WireUnreadable only on text the server cannot have sent for the
  * type, which the runtime reports as a defect.
  */
+import { regex } from "arkregex"
 import { Array as Arr, Data, Number as Num, Option, String as Str } from "effect"
+import * as calendar from "#run/calendar.ts"
 
 /** Bytes a reader cannot have been sent for its type: a defect of the generated module or of the server. */
 export class WireUnreadable extends Data.TaggedError("WireUnreadable")<{
@@ -74,6 +76,15 @@ export const int4 = (cell: string): number => Number(integerText(cell, "int4"))
 /** An `int8`, exact. */
 export const int8 = (cell: string): bigint => BigInt(integerText(cell, "int8"))
 
+/** A natural: an `int8` of the column's CHECK, at least 0 (a negative cell is unreadable). */
+export const natural = (cell: string): bigint => {
+	const value = int8(cell)
+	if (value < 0n) {
+		throw unreadable(`a natural is at least 0, not ${cell}`)
+	}
+	return value
+}
+
 /** An integral `numeric` (scale 0), exact at any size. */
 export const numericIntegral = (cell: string): bigint => BigInt(integerText(cell, "numeric"))
 
@@ -136,48 +147,17 @@ export const numeric = (cell: string): string => {
 	return cell
 }
 
-/** A two-digit or four-digit field of a date or time text, at `from`. */
-const field = (cell: string, from: number, width: number): number => {
-	const part = Str.slice(from, from + width)(cell)
-	if (part.length !== width || !isDigits(part)) {
-		throw unreadable(`not an ISO date or time: ${cell}`)
-	}
-	return Number(part)
-}
-
-/**
- * Days since 1970-01-01 of a proleptic Gregorian civil date (Howard Hinnant's days-from-civil): exact for every year,
- * where Date.UTC reads years 0 to 99 as 1900 to 1999.
- */
-const daysFromCivil = (year: bigint, month: bigint, day: bigint): bigint => {
-	const y = month <= 2n ? year - 1n : year
-	const era = (y >= 0n ? y : y - 399n) / 400n
-	const yoe = y - era * 400n
-	const doy = (153n * (month > 2n ? month - 3n : month + 9n) + 2n) / 5n + day - 1n
-	const doe = yoe * 365n + yoe / 4n - yoe / 100n + doy
-	return era * 146_097n + doe - 719_468n
-}
-
-const fieldOf = (cell: string, from: number, width: number): bigint =>
-	BigInt(field(cell, from, width))
-
-/** A `date` (ISO, `YYYY-MM-DD`) as days since the Unix epoch. */
+/** A finite PostgreSQL date, in days since 1970-01-01. */
 export const date = (cell: string): number =>
-	Number(daysFromCivil(fieldOf(cell, 0, 4), fieldOf(cell, 5, 2), fieldOf(cell, 8, 2)))
+	Option.getOrThrowWith(calendar.dateFromText(cell), () => unreadable(`not an ISO date: ${cell}`))
 
-/**
- * A `timestamp` (ISO, `YYYY-MM-DD HH:MM:SS[.ffffff]`, no time zone) as microseconds since the Unix epoch: grizzle's
- * transaction-time timestamps.
- */
-export const timestamp = (cell: string): bigint => {
-	const days = daysFromCivil(fieldOf(cell, 0, 4), fieldOf(cell, 5, 2), fieldOf(cell, 8, 2))
-	const seconds = fieldOf(cell, 11, 2) * 3600n + fieldOf(cell, 14, 2) * 60n + fieldOf(cell, 17, 2)
-	const fraction = cell.length > 19 ? Str.padEnd(6, "0")(Str.slice(20)(cell)) : "0"
-	if (!isDigits(fraction)) {
-		throw unreadable(`not an ISO timestamp: ${cell}`)
-	}
-	return (days * 86_400n + seconds) * 1_000_000n + BigInt(fraction)
-}
+/** A timestamptz result includes +00 under the login's UTC setting. Cursor text omits it. */
+const utcSuffix = regex("([0-9])\\+00( BC)?$")
+
+export const timestamp = (cell: string): bigint =>
+	Option.getOrThrowWith(calendar.timestampFromText(Str.replace(utcSuffix, "$1$2")(cell)), () =>
+		unreadable(`not a UTC timestamp: ${cell}`)
+	)
 
 /**
  * The items of a composite's or an array's text form between `open` and `close`, split at its outermost commas, each

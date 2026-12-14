@@ -24,6 +24,9 @@ record SqlNames where
   constructor MkSqlNames
   root : RootName
   namedType : QualName -> QualIdent
+  ||| A handle's live code in its enumerated type (Grizzle.Check.Codebook, gaps left by retired codes kept), the
+  ||| value a literal of the enumeration is printed as; a handle no live code holds is missing.
+  enumCode : QualName -> String -> Lookup Nat
 
 rangeTypeOf : ScalarTy -> BuiltinType
 rangeTypeOf TyInt4 = TInt4Range

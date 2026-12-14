@@ -1,4 +1,4 @@
-import { utf8Text } from "@bjornpagen/grizzle-text/decode"
+import { utf8Chunks, utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { isArray, isObject, type Json, readJson, writeJson } from "@bjornpagen/grizzle-text/json"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 /**
@@ -9,7 +9,8 @@ import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
  * pattern.
  */
 import type { regex } from "arkregex"
-import { Array as Arr, Data, Option, String as Str } from "effect"
+import { Array as Arr, Data, Option, Record as Rec, String as Str } from "effect"
+import * as calendar from "#run/calendar.ts"
 import type {
 	BidirectionalFrom,
 	Cells,
@@ -55,6 +56,15 @@ export const narrow = <T extends string>(text: string, domain: (text: string) =>
 	throw wire.unreadable("a domain column's text is its domain's")
 }
 
+/**
+ * An enumeration's handle, by its enumeration code's text (`names` the enumerated type's live handles by their codes' texts): a code
+ * no live handle holds is a defect (the enumerated type's domain admits only live codes).
+ */
+export const handleOf = <H extends string>(cell: string, names: Readonly<Record<string, H>>): H =>
+	Option.getOrThrowWith(Rec.get(names, cell), () =>
+		wire.unreadable(`the enumeration code ${cell} names no live handle`)
+	)
+
 /** The one row of a read of cardinality One, decoded: no row or more than one is a defect of the module. */
 export const one = <A>(rows: ReadonlyArray<Cells>, decode: (row: Cells) => A): A => {
 	const [first, ...rest] = rows
@@ -93,39 +103,6 @@ export const refuse = (path: ReadonlyArray<string>, fault: string): never => {
 /** Whether `text` is NFC: its own normal form (well-formed first; never normalized, only refused). */
 const isNfc = (text: string): boolean => text.isWellFormed() && text === Str.normalize("NFC")(text)
 
-const microsPerDay = 86_400_000_000n
-
-/**
- * The civil date of a day count since 1970-01-01 (Howard Hinnant's days-to-civil, proleptic Gregorian): exact for
- * every day an int8 timestamp can name.
- */
-const civil = (days: bigint): readonly [bigint, bigint, bigint] => {
-	const z = days + 719_468n
-	const era = (z >= 0n ? z : z - 146_096n) / 146_097n
-	const doe = z - era * 146_097n
-	const yoe = (doe - doe / 1460n + doe / 36_524n - doe / 146_096n) / 365n
-	const doy = doe - (365n * yoe + yoe / 4n - yoe / 100n)
-	const mp = (5n * doy + 2n) / 153n
-	const day = doy - (153n * mp + 2n) / 5n + 1n
-	const month = mp < 10n ? mp + 3n : mp - 9n
-	return [yoe + era * 400n + (month <= 2n ? 1n : 0n), month, day]
-}
-
-const padded = (n: bigint, width: number): string => Str.padStart(width, "0")(n.toString())
-
-const dateOf = (days: bigint): string => {
-	const [year, month, day] = civil(days)
-	return `${padded(year, 4)}-${padded(month, 2)}-${padded(day, 2)}`
-}
-
-/** Microseconds since the Unix epoch as `YYYY-MM-DD HH:MM:SS.ffffff` (UTC, no time zone). */
-const isoOf = (micros: bigint): string => {
-	const days = (micros >= 0n ? micros : micros - microsPerDay + 1n) / microsPerDay
-	const inDay = micros - days * microsPerDay
-	const seconds = inDay / 1_000_000n
-	return `${dateOf(days)} ${padded(seconds / 3600n, 2)}:${padded((seconds / 60n) % 60n, 2)}:${padded(seconds % 60n, 2)}.${padded(inDay % 1_000_000n, 6)}`
-}
-
 const floatText = (value: number): string =>
 	Number.isNaN(value)
 		? "NaN"
@@ -153,13 +130,14 @@ export const keyPart = Object.freeze({
 	int2: (value: number): string => String(value),
 	int4: (value: number): string => String(value),
 	int8: (value: bigint): string => value.toString(),
+	natural: (value: bigint): string => value.toString(),
 	float4: floatText,
 	float8: floatText,
 	numeric: (value: string): string => value,
 	numericIntegral: (value: bigint): string => value.toString(),
 	bool: (value: boolean): string => (value ? "t" : "f"),
-	date: (days: number): string => dateOf(BigInt(days)),
-	timestamp: isoOf,
+	date: calendar.dateOf,
+	timestamp: calendar.timestampOf,
 	uuid: (value: string): string => value,
 	inet: (value: string): string => value,
 	cidr: (value: string): string => value,
@@ -168,6 +146,22 @@ export const keyPart = Object.freeze({
 	sha256: (value: Uint8Array): string => `\\x${value.toHex()}`
 })
 
+export type ByteContent = "opaque" | "utf8"
+
+/** Raw UTF-8 excludes U+0000. The strict reader carries incomplete scalars across chunks.
+ * Discard each decoded chunk so validating a large value never keeps a second copy of it. */
+const validUtf8Bytes = (bytes: Uint8Array): boolean => {
+	const reader = utf8Chunks()
+	const size = 64 * 1024
+	for (let i = 0; i < bytes.length; i += size) {
+		const part = bytes.subarray(i, i + size)
+		if (part.includes(0) || reader.chunk(part) === undefined) {
+			return false
+		}
+	}
+	return reader.end() !== undefined
+}
+
 /** The checks of one scalar, the same for a parameter and a COPY field: each returns the checked value. */
 export interface Checked {
 	readonly text: (value: string, maxBytes: number, path: ReadonlyArray<string>) => string
@@ -175,6 +169,8 @@ export interface Checked {
 	readonly int2: (value: number, path: ReadonlyArray<string>) => number
 	readonly int4: (value: number, path: ReadonlyArray<string>) => number
 	readonly int8: (value: bigint, path: ReadonlyArray<string>) => bigint
+	/** A natural: an int8 at least 0. */
+	readonly natural: (value: bigint, path: ReadonlyArray<string>) => bigint
 	readonly float4: (value: number, path: ReadonlyArray<string>) => number
 	readonly float8: (value: number, path: ReadonlyArray<string>) => number
 	readonly numeric: (
@@ -193,7 +189,12 @@ export interface Checked {
 	readonly inet: (value: string, path: ReadonlyArray<string>) => string
 	readonly cidr: (value: string, path: ReadonlyArray<string>) => string
 	readonly money: (value: string, path: ReadonlyArray<string>) => string
-	readonly bytea: (value: Uint8Array, maxBytes: number, path: ReadonlyArray<string>) => Uint8Array
+	readonly bytea: (
+		value: Uint8Array,
+		maxBytes: number,
+		content: ByteContent,
+		path: ReadonlyArray<string>
+	) => Uint8Array
 	readonly sha256: (value: Uint8Array, path: ReadonlyArray<string>) => Uint8Array
 	/** Charges `bytes` against the budget at `path`. */
 	readonly charge: (bytes: number, path: ReadonlyArray<string>) => void
@@ -276,6 +277,10 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 			spend(integerIn(-2_147_483_648, 2_147_483_647, "an int4")(value, path), 4, path),
 		int8: (value, path) =>
 			value < -(2n ** 63n) || value >= 2n ** 63n ? refuse(path, "an int8") : spend(value, 8, path),
+		natural: (value, path) =>
+			value < 0n || value >= 2n ** 63n
+				? refuse(path, "a natural, at least 0")
+				: spend(value, 8, path),
 		float4: (value, path) => spend(value, 4, path),
 		float8: (value, path) => spend(value, 8, path),
 		numeric: (value, precision, scale, path) =>
@@ -286,17 +291,23 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 		numericIntegral: (value, path) => spend(value, value.toString().length, path),
 		bool: (value, path) => spend(value, 1, path),
 		date: (value, path) =>
-			spend(integerIn(-2_147_483_648, 2_147_483_647, "a day count")(value, path), 4, path),
-		timestamp: (value, path) => spend(value, 8, path),
+			spend(integerIn(calendar.firstDay, calendar.lastDay, "a finite date")(value, path), 4, path),
+		timestamp: (value, path) =>
+			calendar.finiteTimestamp(value) ? spend(value, 8, path) : refuse(path, "a finite timestamp"),
 		uuid: (value, path) =>
 			uuidShape(value) ? spend(value, 16, path) : refuse(path, "a lower-case hyphenated uuid"),
 		inet: (value, path) => sized(value, path),
 		cidr: (value, path) => sized(value, path),
 		money: (value, path) => sized(value, path),
-		bytea: (value, maxBytes, path) =>
-			value.length > maxBytes
-				? refuse(path, `at most ${maxBytes} bytes`)
-				: spend(value, value.length, path),
+		bytea: (value, maxBytes, content, path) => {
+			if (value.length > maxBytes) {
+				return refuse(path, `at most ${maxBytes} bytes`)
+			}
+			const bytes = spend(value, value.length, path)
+			return content === "opaque" || validUtf8Bytes(bytes)
+				? bytes
+				: refuse(path, "UTF-8 bytes without U+0000")
+		},
 		sha256: (value, path) =>
 			value.length === 32 ? spend(value, 32, path) : refuse(path, "a 32-byte SHA-256 digest")
 	}
@@ -310,6 +321,7 @@ export interface Check {
 	readonly int2: (value: number, path: ReadonlyArray<string>) => string
 	readonly int4: (value: number, path: ReadonlyArray<string>) => string
 	readonly int8: (value: bigint, path: ReadonlyArray<string>) => string
+	readonly natural: (value: bigint, path: ReadonlyArray<string>) => string
 	readonly float4: (value: number, path: ReadonlyArray<string>) => string
 	readonly float8: (value: number, path: ReadonlyArray<string>) => string
 	readonly numeric: (
@@ -328,10 +340,24 @@ export interface Check {
 	readonly cidr: (value: string, path: ReadonlyArray<string>) => string
 	readonly money: (value: string, path: ReadonlyArray<string>) => string
 	/** Bytes, at most `maxBytes`, bound in binary. */
-	readonly bytea: (value: Uint8Array, maxBytes: number, path: ReadonlyArray<string>) => Uint8Array
+	readonly bytea: Checked["bytea"]
 	readonly sha256: (value: Uint8Array, path: ReadonlyArray<string>) => Uint8Array
+	/**
+	 * An enumeration's handle as its enumeration code's text (`codes` its live handles' codes), refused unless it is one of
+	 * them.
+	 */
+	readonly handle: <H extends string>(
+		value: H,
+		codes: Readonly<Record<H, number>>,
+		path: ReadonlyArray<string>
+	) => string
 	/** Bytes as their text form (`\x` hex), for a field of a literal. */
-	readonly byteaText: (value: Uint8Array, maxBytes: number, path: ReadonlyArray<string>) => string
+	readonly byteaText: (
+		value: Uint8Array,
+		maxBytes: number,
+		content: ByteContent,
+		path: ReadonlyArray<string>
+	) => string
 	/** A digest as its text form (`\x` hex), for a field of a literal. */
 	readonly sha256Text: (value: Uint8Array, path: ReadonlyArray<string>) => string
 	/** A composite literal of its fields' texts. */
@@ -352,12 +378,17 @@ export interface Check {
 			) => ReadonlyArray<string>
 		}
 	) => string
-	/** A relation input: the composite-array literal of its rows' fields. */
-	readonly rows: <A>(
+	/**
+	 * A relation input as its field arrays: one array literal a field, in the order `fields` gives them, each element
+	 * the field's text in a row; a row equal to an earlier one refused (a relation input is a set). The statement
+	 * unnests the arrays together, so every array holds one element a row.
+	 */
+	readonly columns: <A>(
 		rows: ReadonlyArray<A>,
 		path: ReadonlyArray<string>,
+		width: number,
 		fields: (row: A, c: Check, path: ReadonlyArray<string>) => ReadonlyArray<string>
-	) => string
+	) => ReadonlyArray<string>
 	/** A page's row limit: its size and one more, so the runtime knows whether more follow. */
 	readonly limit: (size: number) => string
 	/** Part `k` of an After or Before page's cursor; a page start without a cursor is refused at `from`. */
@@ -388,6 +419,52 @@ const armFields = (
 	})
 }
 
+/**
+ * A relation input is a set: the first row (in input order) equal to an earlier one is refused at its index, naming the
+ * first row it equals, before any call. Rows are equal exactly when their canonical forms are (each field's parameter
+ * text, or its binary COPY form), so one sort of the k rows' forms (ties by index) and one pass over each run of equal
+ * forms decide it: O(k log k) comparisons.
+ */
+const refuseRepeated = <F>(
+	forms: ReadonlyArray<F>,
+	order: (a: F, b: F) => number,
+	path: ReadonlyArray<string>
+): void => {
+	const sorted = Arr.map(forms, (form, i) => ({ form, i })).sort(
+		(a, b) => order(a.form, b.form) || a.i - b.i
+	)
+	let first = { later: forms.length, earliest: 0 }
+	let head = sorted[0]
+	for (const row of sorted.slice(1)) {
+		if (head !== undefined && order(head.form, row.form) === 0) {
+			if (row.i < first.later) {
+				first = { later: row.i, earliest: head.i }
+			}
+		} else {
+			head = row
+		}
+	}
+	if (first.later < forms.length) {
+		refuse(
+			Arr.append(path, String(first.later)),
+			`a row equal to row ${first.earliest} (a relation input is a set)`
+		)
+	}
+}
+
+const textOrder = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
+
+const bytesOrder = (a: Uint8Array, b: Uint8Array): number => {
+	const n = Math.min(a.length, b.length)
+	for (let i = 0; i < n; i++) {
+		const d = (a[i] ?? 0) - (b[i] ?? 0)
+		if (d !== 0) {
+			return d
+		}
+	}
+	return a.length - b.length
+}
+
 const checkWithin = (budget: { spent: number; readonly max: number }): Check => {
 	const v = checkedWithin(budget)
 	/**
@@ -409,6 +486,7 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 		int2: (value, path) => keyPart.int2(v.int2(value, path)),
 		int4: (value, path) => keyPart.int4(v.int4(value, path)),
 		int8: (value, path) => keyPart.int8(v.int8(value, path)),
+		natural: (value, path) => keyPart.natural(v.natural(value, path)),
 		float4: (value, path) => keyPart.float4(v.float4(value, path)),
 		float8: (value, path) => keyPart.float8(v.float8(value, path)),
 		numeric: v.numeric,
@@ -423,7 +501,16 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 		money: v.money,
 		bytea: v.bytea,
 		sha256: v.sha256,
-		byteaText: (value, maxBytes, path) => keyPart.bytea(v.bytea(value, maxBytes, path)),
+		handle: (value, codes, path) => {
+			const text = Option.match(Rec.get(codes, value), {
+				onNone: () => refuse(path, "one of its enumeration's handles"),
+				onSome: (code) => String(code)
+			})
+			v.charge(text.length, path)
+			return text
+		},
+		byteaText: (value, maxBytes, content, path) =>
+			keyPart.bytea(v.bytea(value, maxBytes, content, path)),
 		sha256Text: (value, path) => keyPart.sha256(v.sha256(value, path)),
 		record: (fields) => literal(wire.recordLiteral, fields, []),
 		array: (values, path, element) =>
@@ -438,12 +525,21 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 				Arr.prepend(armFields(arms, value, c), c.textNfc(value.tag, Number.MAX_SAFE_INTEGER, [])),
 				[]
 			),
-		rows: (rows, path, fields) =>
-			literal(
-				wire.arrayLiteral,
-				Arr.map(rows, (row, i) => c.record(fields(row, c, Arr.append(path, String(i))))),
-				path
-			),
+		columns: (rows, path, width, fields) => {
+			const cells = Arr.map(rows, (row, i) => fields(row, c, Arr.append(path, String(i))))
+			refuseRepeated(Arr.map(cells, wire.recordLiteral), textOrder, path)
+			return Array.from({ length: width }, (_, j) =>
+				literal(
+					wire.arrayLiteral,
+					Arr.map(cells, (row) =>
+						Option.getOrThrowWith(Arr.get(row, j), () =>
+							wire.unreadable(`a relation input's row holds no field ${j}`)
+						)
+					),
+					path
+				)
+			)
+		},
 		limit: (size) => String(size + 1),
 		after: (from, k) =>
 			from.tag === "After" || from.tag === "Before"
@@ -489,6 +585,7 @@ export interface CopyCheck {
 	readonly int2: (value: number, path: ReadonlyArray<string>) => Uint8Array
 	readonly int4: (value: number, path: ReadonlyArray<string>) => Uint8Array
 	readonly int8: (value: bigint, path: ReadonlyArray<string>) => Uint8Array
+	readonly natural: (value: bigint, path: ReadonlyArray<string>) => Uint8Array
 	readonly float4: (value: number, path: ReadonlyArray<string>) => Uint8Array
 	readonly float8: (value: number, path: ReadonlyArray<string>) => Uint8Array
 	readonly numeric: (
@@ -503,7 +600,7 @@ export interface CopyCheck {
 	readonly date: (value: number, path: ReadonlyArray<string>) => Uint8Array
 	readonly timestamp: (value: bigint, path: ReadonlyArray<string>) => Uint8Array
 	readonly uuid: (value: string, path: ReadonlyArray<string>) => Uint8Array
-	readonly bytea: (value: Uint8Array, maxBytes: number, path: ReadonlyArray<string>) => Uint8Array
+	readonly bytea: Checked["bytea"]
 	readonly sha256: (value: Uint8Array, path: ReadonlyArray<string>) => Uint8Array
 }
 
@@ -515,6 +612,7 @@ const copyCheckWithin = (budget: { spent: number; readonly max: number }): CopyC
 		int2: (value, path) => wire.writeInt2(v.int2(value, path)),
 		int4: (value, path) => wire.writeInt4(v.int4(value, path)),
 		int8: (value, path) => wire.writeInt8(v.int8(value, path)),
+		natural: (value, path) => wire.writeInt8(v.natural(value, path)),
 		float4: (value, path) => wire.writeFloat4(v.float4(value, path)),
 		float8: (value, path) => wire.writeFloat8(v.float8(value, path)),
 		numeric: (value, precision, scale, path) =>
@@ -531,21 +629,21 @@ const copyCheckWithin = (budget: { spent: number; readonly max: number }): CopyC
 	}
 }
 
-/** The PGCOPY stream of `rows` a load COPYs in, each row's fields checked and bound in binary by `cells`. */
+/**
+ * The PGCOPY stream of `rows` (the relation input at `path`) a load COPYs in, each row's fields checked and bound in binary by `cells`, a row equal to an
+ * earlier one refused (a relation input is a set).
+ */
 export const copy = <A>(
 	rows: Iterable<A>,
+	path: ReadonlyArray<string>,
 	maxBytes: number,
 	cells: (row: A, c: CopyCheck) => ReadonlyArray<Uint8Array>
 ): Encoded<Iterable<Uint8Array>> =>
-	refusing(maxBytes, copyCheckWithin, (c): Iterable<Uint8Array> =>
-		Arr.append(
-			Arr.prepend(
-				Arr.map(Arr.fromIterable(rows), (row) => wire.copyTuple(cells(row, c))),
-				wire.copyHeader
-			),
-			wire.copyTrailer
-		)
-	)
+	refusing(maxBytes, copyCheckWithin, (c): Iterable<Uint8Array> => {
+		const tuples = Arr.map(Arr.fromIterable(rows), (row) => wire.copyTuple(cells(row, c)))
+		refuseRepeated(tuples, bytesOrder, path)
+		return Arr.append(Arr.prepend(tuples, wire.copyHeader), wire.copyTrailer)
+	})
 
 /** A positioned page's cursor after the row at `position`: the next position to read. */
 export const nextPosition = (position: bigint): string => cursor([(position + 1n).toString()])

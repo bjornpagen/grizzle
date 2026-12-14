@@ -39,8 +39,8 @@ importSpecifier Edge    = "@bjornpagen/grizzle/edge"
 ||| of a declared typmod its precision and scale).
 public export
 data FixedTag
-  = TagBool | TagInt2 | TagInt4 | TagInt8 | TagFloat4 | TagFloat8 | TagNumeric | TagNumericIntegral | TagTimestamp
-  | TagDate | TagUuid | TagInet | TagCidr | TagMoney | TagSha256
+  = TagBool | TagInt2 | TagInt4 | TagInt8 | TagNatural | TagFloat4 | TagFloat8 | TagNumeric | TagNumericIntegral
+  | TagTimestamp | TagDate | TagUuid | TagInet | TagCidr | TagMoney | TagSha256
 
 ||| A wire type's one name in every kit: a fixed scalar, a text, or bytes.
 public export
@@ -52,6 +52,7 @@ fixedName TagBool      = "bool"
 fixedName TagInt2      = "int2"
 fixedName TagInt4      = "int4"
 fixedName TagInt8      = "int8"
+fixedName TagNatural   = "natural"
 fixedName TagFloat4    = "float4"
 fixedName TagFloat8    = "float8"
 fixedName TagNumeric   = "numeric"
@@ -73,8 +74,8 @@ readName ReadBytea = "bytea"
 export
 allFixed : List FixedTag
 allFixed =
-  [ TagBool, TagInt2, TagInt4, TagInt8, TagFloat4, TagFloat8, TagNumeric, TagNumericIntegral, TagTimestamp, TagDate
-  , TagUuid, TagInet, TagCidr, TagMoney, TagSha256 ]
+  [ TagBool, TagInt2, TagInt4, TagInt8, TagNatural, TagFloat4, TagFloat8, TagNumeric, TagNumericIntegral, TagTimestamp
+  , TagDate, TagUuid, TagInet, TagCidr, TagMoney, TagSha256 ]
 
 export
 allRead : List ReadTag
@@ -101,7 +102,7 @@ data RMember : Nat -> Type where
   ||| `R.kit.encode(maxBytes, build)`: an encoder under the input's byte budget.
   KitEncode       : RMember 2
   ||| `R.kit.copy(rows, maxBytes, cells)`: a load's PGCOPY stream.
-  KitCopy         : RMember 3
+  KitCopy         : RMember 4
   ||| `R.kit.cursor(parts)`: a keyset page's cursor.
   KitCursor       : RMember 1
   ||| `R.kit.keyText(parts)`: a violating row's key text.
@@ -112,6 +113,8 @@ data RMember : Nat -> Type where
   KitNextPosition : RMember 1
   ||| `R.kit.verdictOf(expected)`: a verifier case's judgement of an EXPLAIN document.
   KitVerdictOf    : RMember 1
+  ||| `R.kit.handleOf(cell, names)`: an enumeration code's handle, by the code's text (a code no live handle holds is a defect).
+  KitHandleOf     : RMember 2
   ||| `R.wire.<tag>(cell)`: a cell's text as its value.
   WireRead        : ReadTag -> RMember 1
   ||| `R.wire.array(cell)`: an array's elements' texts.
@@ -161,6 +164,7 @@ memberRef KitKeyText      = (Runtime, ["kit", "keyText"])
 memberRef (KitKeyPart t)  = (Runtime, ["kit", "keyPart", readName t])
 memberRef KitNextPosition = (Runtime, ["kit", "nextPosition"])
 memberRef KitVerdictOf    = (Runtime, ["kit", "verdictOf"])
+memberRef KitHandleOf     = (Runtime, ["kit", "handleOf"])
 memberRef (WireRead t)    = (Runtime, ["wire", readName t])
 memberRef WireArray       = (Runtime, ["wire", "array"])
 memberRef JsonDecode      = (Runtime, ["json", "decode"])
@@ -203,6 +207,7 @@ data BinaryWriter : FixedTag -> Type where
   BinInt2      : BinaryWriter TagInt2
   BinInt4      : BinaryWriter TagInt4
   BinInt8      : BinaryWriter TagInt8
+  BinNatural   : BinaryWriter TagNatural
   BinFloat4    : BinaryWriter TagFloat4
   BinFloat8    : BinaryWriter TagFloat8
   BinNumeric   : BinaryWriter TagNumeric
@@ -224,6 +229,7 @@ binaryWriter TagBool      = Writes BinBool
 binaryWriter TagInt2      = Writes BinInt2
 binaryWriter TagInt4      = Writes BinInt4
 binaryWriter TagInt8      = Writes BinInt8
+binaryWriter TagNatural   = Writes BinNatural
 binaryWriter TagFloat4    = Writes BinFloat4
 binaryWriter TagFloat8    = Writes BinFloat8
 binaryWriter TagNumeric   = Writes BinNumeric
@@ -252,14 +258,17 @@ data Method : Kit -> Nat -> Type where
   MText       : Method k 3
   ||| `c.textNfc(value, maxBytes, path)`: a text the compiler proved NFC, its bound alone.
   MTextNfc    : Method k 3
-  ||| `c.bytea(value, maxBytes, path)`.
-  MBytea      : Method k 3
+  ||| `c.bytea(value, maxBytes, content, path)`.
+  MBytea      : Method k 4
   ||| `c.<tag>(value, path)`, on a kit that checks it; a numeric's is `c.numericAny`, a numeric of no declared typmod.
   MScalar     : (t : FixedTag) -> (0 _ : Checks k t) -> Method k 2
   ||| `c.numeric(value, precision, scale, path)`: a numeric of a declared typmod.
   MNumeric    : Method k 4
-  ||| `c.byteaText(value, maxBytes, path)`: bytes inside a literal, as `\x` text.
-  MByteaText  : Method EncodeKit 3
+  ||| `c.handle(value, codes, path)`: an enumeration's handle, refused unless one of `codes`' keys; an encoder answers
+  ||| its code's text, a JSON reader the handle.
+  MHandle     : (0 _ : NotCopy k) -> Method k 3
+  ||| `c.byteaText(value, maxBytes, content, path)`: bytes inside a literal, as `\x` text.
+  MByteaText  : Method EncodeKit 4
   ||| `c.sha256Text(value, path)`.
   MSha256Text : Method EncodeKit 2
   ||| `c.record(fields)`: a composite literal.
@@ -268,8 +277,9 @@ data Method : Kit -> Nat -> Type where
   MArray      : Method EncodeKit 3
   ||| `c.sumOf(value, arms)`.
   MSumOf      : Method EncodeKit 2
-  ||| `c.rows(rows, path, fields)`: a relation input's composite-array literal.
-  MRows       : Method EncodeKit 3
+  ||| `c.columns(rows, path, width, fields)`: a relation input's `width` field arrays, one array literal a field in its
+  ||| heading's order, a row equal to an earlier one refused (a relation input is a set).
+  MColumns    : Method EncodeKit 4
   ||| `c.limit(size)`: a page's size plus one.
   MLimit      : Method EncodeKit 1
   ||| `c.after(from, k)`: part k of a page's cursor.
@@ -299,12 +309,13 @@ methodName MBytea             = "bytea"
 methodName (MScalar TagNumeric _) = "numericAny"
 methodName (MScalar t _)      = fixedName t
 methodName MNumeric           = "numeric"
+methodName (MHandle _)        = "handle"
 methodName MByteaText         = "byteaText"
 methodName MSha256Text        = "sha256Text"
 methodName MRecord            = "record"
 methodName MArray             = "array"
 methodName MSumOf             = "sumOf"
-methodName MRows              = "rows"
+methodName MColumns           = "columns"
 methodName MLimit             = "limit"
 methodName MAfter             = "after"
 methodName MPosition          = "position"
@@ -395,15 +406,16 @@ export
 allMembers : List SurfaceEntry
 allMembers =
   [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitSum, member KitComposite, member KitEncode
-  , member KitCopy, member KitCursor, member KitKeyText, member KitNextPosition, member KitVerdictOf, member WireArray
+  , member KitCopy, member KitCursor, member KitKeyText, member KitNextPosition, member KitVerdictOf, member KitHandleOf, member WireArray
   , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCanonical, member JsonPage
   , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, value DetailKeys ]
   ++ map (member . KitKeyPart) allRead ++ map (member . WireRead) allRead ++ map (member . JsonOf) allRead
+  ++ [method EncodeKit (MHandle EncodeNotCopy), method JsonKit (MHandle JsonNotCopy)]
   ++ bounded EncodeKit ++ map (\t => method EncodeKit (MScalar t (EveryScalar EncodeNotCopy))) allFixed
   ++ bounded JsonKit ++ map (\t => method JsonKit (MScalar t (EveryScalar JsonNotCopy))) allFixed
   ++ bounded CopyKit ++ copyScalars
   ++ [ method EncodeKit MByteaText, method EncodeKit MSha256Text, method EncodeKit MRecord, method EncodeKit MArray
-     , method EncodeKit MSumOf, method EncodeKit MRows, method EncodeKit MLimit, method EncodeKit MAfter
+     , method EncodeKit MSumOf, method EncodeKit MColumns, method EncodeKit MLimit, method EncodeKit MAfter
      , method EncodeKit MPosition, method JsonKit JAt, method JsonKit JMember, method JsonKit JRecord
      , method JsonKit JArray, method JsonKit JSum, method JsonKit JPage, method JsonKit JPageBidirectional ]
   ++ [ type TyRead, type TyPage, type TyWrite, type TyLoad, type TyLogin, type TyRole, type TyPattern

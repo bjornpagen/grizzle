@@ -50,7 +50,7 @@ namedRecord n fs = DInterface n fs
 
 programInterfaces : ProgramSpec -> List TsDecl
 programInterfaces p =
-  [ namedRecord (inputTypeName p) (fieldTypes (input p))
+  [ namedRecord (inputTypeName p) (fieldTypes (inputFields (input p)))
   , namedRecord (rowTypeName p) (fieldTypes (output p)) ]
 
 claimsInterfaces : LoginSpec -> List TsDecl
@@ -69,7 +69,7 @@ claimsInterfaces l = map claimsInterface (mapToList (loginRoles l))
 export
 moduleTypes : List ProgramSpec -> List LoginSpec -> Outcome (List TsDecl)
 moduleTypes ps ls =
-  if any (\p => fieldsShadowTag (input p) || fieldsShadowTag (output p)) ps
+  if any (\p => fieldsShadowTag (inputFields (input p)) || fieldsShadowTag (output p)) ps
     then Internal (MkIce "Emit.Dts: a sum arm has a field named tag, which would overwrite its discriminant")
     else declared
   where

@@ -1,12 +1,14 @@
 module Grizzle.Ddl.Objects
 
--- The schema's DDL objects: a schema per layer, a NOT NULL domain per refinement type (the type of write-function
--- parameters and composite fields), a heap table per base relation with its primary key, keys, the CHECKs of its
--- columns' types (named from the column and the check, so a column or a refinement changes online), a native foreign
--- key per inclusion dependency onto a key, and an index per planned index. A sha256 is a bytea of exactly 32 bytes, a
--- natural an int8 of at least 0, a text pattern some text fails its column's CHECK `VALUE ~ '<ARE>'`. What it does not
--- build yet it refuses at its node (NotImplemented), never a partial object: inclusions onto non-key targets,
--- fixed-precision numerics, stored derived relations, sum, enumeration, range, vector, search types, functions.
+-- The schema's DDL objects: a schema per layer, a NOT NULL domain per enumeration (its live codes, from the
+-- installation's codebook: Ddl.EnumCodes) and per refinement type (the type of write-function parameters and composite
+-- fields), a heap table per base relation with its primary key, keys, the CHECKs of its columns' types (named from the
+-- column and the check, so a column or a refinement changes online), a native foreign key per inclusion dependency onto
+-- a key, and an index per planned index. A sha256 is a bytea of exactly 32 bytes, a natural an int8 of at least 0, a
+-- text pattern some text fails its column's CHECK `VALUE ~ '<ARE>'`, and a column admitting only some of an
+-- enumeration's handles is of its domain and carries a CHECK `only` admitting exactly those handles' codes. What it
+-- does not build yet it refuses at its node (NotImplemented), never a partial object: inclusions onto non-key targets,
+-- fixed-precision numerics, stored derived relations, sum, set, range, vector, search types, functions.
 
 import Data.List
 import Data.List1
@@ -34,6 +36,11 @@ import Grizzle.Ddl.Object
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Ddl.TupleCheck
 import Grizzle.Ddl.Computed
+import Grizzle.Ddl.EnumCodes
+import Grizzle.Desc.History
+import Grizzle.Check.Codebook
+import Grizzle.Json
+import Grizzle.Base.Bytes
 import Grizzle.Ddl.Outcomes
 
 %default total
@@ -99,6 +106,25 @@ textChecks t =
 -- A natural is an int8 of at least 0: VALUE >= 0.
 naturalFloor : CheckPred
 naturalFloor = PredCheck (EBinOp OpGte EDomainValue (ELit (LitInt 0)))
+
+||| A typed parameter's domain: an internals domain over text whose checks are its CheckedText's (textChecks, the one
+||| source of a text's checks). Its name is the content of its root, its byte bound and its patterns' AREs, so two
+||| parameters of one text type share one domain; each check is named by the content of its tag and that body.
+export
+parameterDomain : RootName -> CheckedText -> DomainObj
+parameterDomain root t =
+  let body = printJson (JArray (JString (userNameText root) :: bound t.bytes :: map asText t.patterns))
+      name = spellIn (InternalsSchema root) (Content ParameterDomain (contentOf ParameterDomain (bytesFromUtf8 body))) in
+  MkDomainObj name (TyBuiltin TText) (map (named body) (textChecks t))
+  where
+    bound : ByteBound -> Json
+    bound NoByteBound = JString "unbounded"
+    bound (AtMostBytes n) = JInt (cast n)
+    asText : CheckedPattern -> Json
+    asText p = let (are ** _) = patternAre p in JString are
+    named : String -> (String, CheckPred) -> NamedCheck
+    named body (tag, pr) =
+      MkNamedCheck (spell (Content ParameterCheck (contentOf ParameterCheck (bytesFromUtf8 (tag ++ "\n" ++ body))))) pr
 
 -- One UTF-8 scalar value per arm, over the lowercase hex of the bytes as they are: no NUL, no overlong form, no
 -- surrogate, nothing above U+10FFFF. The bytes are never normalized.
@@ -224,14 +250,14 @@ refinementResolved render d = andThen (resolveBase (declAt d ++ [AtKey "base"]) 
 -- A column's type. A refinement resolves through its declaration, its checks named for the refinement; if the
 -- refinement is not built (domainOf refuses it at its own node) the column adds no refusal of its own, so each fault
 -- is reported once.
-resolve : {s : CheckedSchema} -> CatalogRender -> JsonPath -> ScalarTy -> TypeFacts -> Outcome Resolved
-resolve render p (TyRefinement q) _ = case lookupDecl s DeclRefinement q.name of
+resolve : {s : CheckedSchema} -> Codebook -> CatalogRender -> JsonPath -> ScalarTy -> TypeFacts -> Outcome Resolved
+resolve _ render p (TyRefinement q) _ = case lookupDecl s DeclRefinement q.name of
   Found d => case refinementResolved render d of
     Done res => mapOutcome (\qi => { origin := FromRefinement qi } res) (refinementQual (schemaText q.schema) q.name)
     Internal e => Internal e
     _ => Done (MkResolved (TyBuiltin TText) [] FromAttributeType)
   Missing => ice ("a checked refinement type not declared: " ++ q.name)
-resolve render p (TyRange (TyRefinement q)) _ = case lookupDecl s DeclRefinement q.name of
+resolve _ render p (TyRange (TyRefinement q)) _ = case lookupDecl s DeclRefinement q.name of
   Found d => andThen (builtinRange p (refinementBaseTy d)) (\b =>
     andThen (rangeChecks b (refinementCheck d)) (\cs =>
     mapOutcome (\qi => MkResolved (TyBuiltin b) cs (FromRefinement qi)) (refinementQual (schemaText q.schema) q.name)))
@@ -257,7 +283,22 @@ resolve render p (TyRange (TyRefinement q)) _ = case lookupDecl s DeclRefinement
     rangeChecks b (ValuesChecked _ (IsInterval (MkNonEmpty x xs))) =
       andThen (within b x) (\w => mapOutcome (\ws => [("predicate", PredCheck (foldl (EBinOp OpAnd) w ws))]) (traverseO (within b) xs))
     rangeChecks _ (ValuesChecked _ NotInterval) = ice ("a range of " ++ q.name ++ ", whose predicate is no interval, admitted")
-resolve _ p t facts = resolveBase p t facts
+resolve cb _ p (TyEnum q _) facts =
+  andThen (refinementQual (schemaText q.schema) q.name) (\qi => case facts of
+    SomeHandles hs => mapOutcome (\codes => MkResolved (TyNamed qi) [("only", onlyCodes codes)] FromAttributeType)
+                        (traverseO (codeIn q) (neToList hs))
+    _ => Done (MkResolved (TyNamed qi) [] FromAttributeType))
+  where
+    -- A handle's code in its enumeration's codes; the checker admits only declared handles, and the codebook holds
+    -- every declared one live, so a miss is an internal error.
+    codeIn : QualName -> String -> Outcome Nat
+    codeIn q h = case enumCodeOf cb q h of
+      Found c => Done c
+      Missing => ice ("the handle " ++ h ++ " of " ++ q.name ++ " has no live code in the installation's codebook")
+    -- The column admits exactly the codes of its handles, beside its domain's live codes.
+    onlyCodes : List Nat -> CheckPred
+    onlyCodes cs = PredCheck (EEqAny EDomainValue (EArray (TyBuiltin TInt2) (map (\c => ELit (LitInt (natToInteger c))) cs)))
+resolve _ _ p t facts = resolveBase p t facts
 
 -- Domains -------------------------------------------------------------------------------------------------------------
 
@@ -297,10 +338,10 @@ filling _ p _ (Position _) = notYet p "a position attribute"
 filling _ p _ (ClockStamp _) = notYet p "a stamp column"
 filling _ _ c Maintained = ice ("a maintained column of a base relation: " ++ columnName c)
 
-columnOf : {s : CheckedSchema} -> {r : Decl s DeclRelation} -> CatalogRender -> UserName -> (c : Column s r) -> Outcome TableColumn
-columnOf render t c =
+columnOf : {s : CheckedSchema} -> {r : Decl s DeclRelation} -> Codebook -> CatalogRender -> UserName -> (c : Column s r) -> Outcome TableColumn
+columnOf cb render t c =
   let p = declAt r ++ [AtKey "definition", AtKey "attributes"] in
-  andThen (userAt p (columnName c)) (\cu => andThen (resolve {s} render p (columnType c) (columnFacts c)) (\res =>
+  andThen (userAt p (columnName c)) (\cu => andThen (resolve {s} cb render p (columnType c) (columnFacts c)) (\res =>
     let col = spell (UserColumn cu)
         nn  = notNullIdent t cu in
     andThen (traverseO (\(tag, pr) => mapOutcome (\g => ColumnCheck (columnCheckIdent t cu g) col res.origin pr) (user tag)) res.checks) (\cks =>
@@ -360,13 +401,13 @@ constraintsOf tc r t tq =
       Missing => ice ("tuple constraint " ++ declKey (declPath k) ++ " has no built check")
 
 -- A base relation's table and foreign keys, its columns in the author's order (writtenColumns).
-baseTable : {s : CheckedSchema} -> CatalogRender -> TupleChecks -> (r : Decl s DeclRelation) -> Outcome (TableObj, List ForeignKeyObj)
-baseTable render tc r =
+baseTable : {s : CheckedSchema} -> Codebook -> CatalogRender -> TupleChecks -> (r : Decl s DeclRelation) -> Outcome (TableObj, List ForeignKeyObj)
+baseTable cb render tc r =
   let q = declName r
       p = declAt r in
   andThen (user (schemaText q.schema)) (\l => andThen (userAt (p ++ [AtKey "name"]) q.name) (\t =>
     let tq = spellIn (UserSchema l) (UserRelation t) in
-    andThen (gatherAll (columnOf render t) (neToList (writtenColumns r))) (\cols =>
+    andThen (gatherAll (columnOf cb render t) (neToList (writtenColumns r))) (\cols =>
     andThen (case map (.colObj) cols of { [] => ice "a relation of no attributes"; (c :: cs) => Done (MkNonEmpty c cs) }) (\objs =>
     andThen (columnIdents (primaryKey r)) (\pkCols => andThen (keyShape pkCols) (\pkShape =>
     mapOutcome (\(keys, fks) =>
@@ -446,32 +487,31 @@ record SchemaObjects where
 
 -- A relation's objects: a base relation's table and foreign keys; a derived relation computed or elided has none (a
 -- computed one's view comes from lowering).
-relationObjects : {s : CheckedSchema} -> CatalogRender -> TupleChecks -> StoragePlan -> Decl s DeclRelation
+relationObjects : {s : CheckedSchema} -> Codebook -> CatalogRender -> TupleChecks -> StoragePlan -> Decl s DeclRelation
                -> Outcome (List TableObj, List ForeignKeyObj)
-relationObjects render tc sp r = case definition r of
+relationObjects cb render tc sp r = case definition r of
   DerivedBody _ => case storageOf sp (declName r) of
     Found (Stored _)   => notYet (declAt r) "a stored derived relation"
     Found (Computed _) => Done ([], [])
     Found (Elided _)   => Done ([], [])
     Missing            => ice ("a derived relation storage did not decide: " ++ (declName r).name)
-  _ => mapOutcome (\(t, fks) => ([t], fks)) (baseTable render tc r)
+  _ => mapOutcome (\(t, fks) => ([t], fks)) (baseTable cb render tc r)
 
 -- What the catalogue declares that this module does not build yet, refused at its node.
 unbuilt : CheckedSchema -> List (Outcome ())
 unbuilt s =
-  map (\d => notYet (declAt d) "an enumeration type") (declarations s DeclEnumeration)
-    ++ map (\d => notYet (declAt d) "a sum type") (declarations s DeclSum)
+  map (\d => notYet (declAt d) "a sum type") (declarations s DeclSum)
     ++ map (\d => notYet (declAt d) "a declared function") (declarations s DeclFunction)
 
-||| Every DDL object of the schema itself, typed by kind, read from the checked catalogue; a construct not built yet is
-||| refused at its node.
+||| Every DDL object of the schema itself, typed by kind, read from the checked catalogue and the installation's
+||| codebook (its enumerations' domains, first among the domains); a construct not built yet is refused at its node.
 export
-schemaObjects : CheckedSchema -> CatalogRender -> TupleChecks -> IndexPlan -> StoragePlan -> Outcome SchemaObjects
-schemaObjects cs render tc ip sp =
+schemaObjects : CheckedSchema -> Codebook -> CatalogRender -> TupleChecks -> IndexPlan -> StoragePlan -> Outcome SchemaObjects
+schemaObjects cs cb render tc ip sp =
   let unbuiltO = gather (map (mapOutcome (const (the (List ()) []))) (unbuilt cs))
       schemasO = traverseO (\d => mapOutcome (spell . UserSchema) (userAt (declAt d ++ [AtKey "name"]) (declName d).name)) (declarations cs DeclSchema)
-      domainsO = traverseO (domainOf render) (declarations cs DeclRefinement)
-      relsO = traverseO (relationObjects render tc sp) (declarations cs DeclRelation) in
+      domainsO = mapOutcome (\(es, rs) => es ++ rs) (both (enumDomains cb) (traverseO (domainOf render) (declarations cs DeclRefinement)))
+      relsO = traverseO (relationObjects cb render tc sp) (declarations cs DeclRelation) in
   andThen (both unbuiltO (both schemasO (both domainsO relsO))) (\(_, schs, ds, rels) =>
   mapOutcome (\ixs => MkSchemaObjects schs ds (concatMap fst rels) (concatMap snd rels) (concat ixs))
     (traverseO (indexOf cs) ip.indexes))

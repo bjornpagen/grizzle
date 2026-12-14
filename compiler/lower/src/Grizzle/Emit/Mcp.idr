@@ -59,7 +59,7 @@ data ConfirmField : Type where
 ||| A tool's confirmation before it runs: none, or a form elicitation, only on a route whose program writes (the index
 ||| is the route's case).
 public export
-data Confirm : CaseSpec -> Type where
+data Confirm : CaseSpec k -> Type where
   NoConfirm : Confirm c
   Elicit    : (message : String) -> (fields : List ConfirmField) -> Confirm (WriteCase rs)
 
@@ -245,7 +245,7 @@ checkMcp m =
     confirmOk : Tool -> Bool
     confirmOk t = case confirmView (confirm t) of
       Unconfirmed => True
-      Elicits msg fs => msg /= "" && all (\f => elem (fieldNameOf f) (map fst (input (program (route t))))) fs
+      Elicits msg fs => msg /= "" && all (\f => elem (fieldNameOf f) (map memberName (input (program (route t))))) fs
 
     resourceOk : Tool -> Bool
     resourceOk t = case ui t of

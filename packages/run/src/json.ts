@@ -16,7 +16,15 @@ import {
 	writeJson
 } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
-import { type Checked, checkedWithin, keyPart, refuse, refusing } from "#run/kit.ts"
+import * as calendar from "#run/calendar.ts"
+import {
+	type ByteContent,
+	type Checked,
+	checkedWithin,
+	keyPart,
+	refuse,
+	refusing
+} from "#run/kit.ts"
 import type { BidirectionalFrom, Edge, Encoded, PageOf, PageRequest } from "#run/program.ts"
 import * as wire from "#run/wire.ts"
 
@@ -33,6 +41,7 @@ export interface JsonCheck {
 	readonly int2: (json: Json, path: Path) => number
 	readonly int4: (json: Json, path: Path) => number
 	readonly int8: (json: Json, path: Path) => bigint
+	readonly natural: (json: Json, path: Path) => bigint
 	readonly float4: (json: Json, path: Path) => number
 	readonly float8: (json: Json, path: Path) => number
 	readonly numeric: (json: Json, precision: number, scale: number, path: Path) => string
@@ -45,8 +54,14 @@ export interface JsonCheck {
 	readonly inet: (json: Json, path: Path) => string
 	readonly cidr: (json: Json, path: Path) => string
 	readonly money: (json: Json, path: Path) => string
-	readonly bytea: (json: Json, maxBytes: number, path: Path) => Uint8Array
+	readonly bytea: (json: Json, maxBytes: number, content: ByteContent, path: Path) => Uint8Array
 	readonly sha256: (json: Json, path: Path) => Uint8Array
+	/** An enumeration's handle, refused unless one of `codes`' keys. */
+	readonly handle: <H extends string>(
+		json: Json,
+		codes: Readonly<Record<H, number>>,
+		path: Path
+	) => H
 	readonly record: <A>(json: Json, path: Path, read: (e: JsonObject, c: JsonCheck) => A) => A
 	readonly array: <A>(
 		json: Json,
@@ -101,6 +116,12 @@ const base64Of = (json: Json, path: Path): Uint8Array => {
 	return bytes.toBase64() === text ? bytes : refuse(path, "base64 in its one spelling")
 }
 
+/** Whether a text is one of an enumeration's handles (a key of its codes). */
+const isHandleOf = <H extends string>(
+	codes: Readonly<Record<H, number>>,
+	text: string
+): text is H => Arr.some(Rec.keys(codes), (key) => key === text)
+
 const readerOf = (v: Checked): JsonCheck => {
 	const c: JsonCheck = {
 		at: (payload, path) =>
@@ -111,6 +132,7 @@ const readerOf = (v: Checked): JsonCheck => {
 		int2: (json, path) => v.int2(integerOf(json, path), path),
 		int4: (json, path) => v.int4(integerOf(json, path), path),
 		int8: (json, path) => v.int8(exactInteger(json, path), path),
+		natural: (json, path) => v.natural(exactInteger(json, path), path),
 		float4: (json, path) => v.float4(Number(numberText(json, path)), path),
 		float8: (json, path) => v.float8(Number(numberText(json, path)), path),
 		numeric: (json, precision, scale, path) =>
@@ -119,26 +141,31 @@ const readerOf = (v: Checked): JsonCheck => {
 		numericIntegral: (json, path) => v.numericIntegral(exactInteger(json, path), path),
 		bool: (json, path) =>
 			v.bool(typeof json === "boolean" ? json : refuse(path, "a boolean"), path),
-		date: (json, path) => {
-			try {
-				return v.date(wire.date(stringOf(json, path)), path)
-			} catch {
-				return refuse(path, "a date, YYYY-MM-DD")
-			}
-		},
-		timestamp: (json, path) => {
-			try {
-				return v.timestamp(wire.timestamp(stringOf(json, path)), path)
-			} catch {
-				return refuse(path, "a timestamp, YYYY-MM-DD HH:MM:SS[.ffffff]")
-			}
-		},
+		date: (json, path) =>
+			v.date(
+				Option.getOrElse(calendar.dateFromText(stringOf(json, path)), () =>
+					refuse(path, "a date, YYYY-MM-DD")
+				),
+				path
+			),
+		timestamp: (json, path) =>
+			v.timestamp(
+				Option.getOrElse(calendar.timestampFromText(stringOf(json, path)), () =>
+					refuse(path, "a timestamp, YYYY-MM-DD HH:MM:SS[.ffffff]")
+				),
+				path
+			),
 		uuid: (json, path) => v.uuid(stringOf(json, path), path),
 		inet: (json, path) => v.inet(stringOf(json, path), path),
 		cidr: (json, path) => v.cidr(stringOf(json, path), path),
 		money: (json, path) => v.money(stringOf(json, path), path),
-		bytea: (json, maxBytes, path) => v.bytea(base64Of(json, path), maxBytes, path),
+		bytea: (json, maxBytes, content, path) =>
+			v.bytea(base64Of(json, path), maxBytes, content, path),
 		sha256: (json, path) => v.sha256(base64Of(json, path), path),
+		handle: <H extends string>(json: Json, codes: Readonly<Record<H, number>>, path: Path): H => {
+			const text = stringOf(json, path)
+			return isHandleOf(codes, text) ? text : refuse(path, "one of its enumeration's handles")
+		},
 		record: (json, path, read) => read(objectOf(json, path), c),
 		array: (json, path, read) =>
 			isArray(json) ? Arr.map(json.items, (e) => read(e, c)) : refuse(path, "an array"),
@@ -206,6 +233,7 @@ export const of = Object.freeze({
 	int2: (value: number): Json => jsonNumber(String(value)),
 	int4: (value: number): Json => jsonNumber(String(value)),
 	int8: (value: bigint): Json => jsonNumber(value.toString()),
+	natural: (value: bigint): Json => jsonNumber(value.toString()),
 	float4: (value: number): Json => jsonNumber(String(value)),
 	float8: (value: number): Json => jsonNumber(String(value)),
 	numeric: (value: string): Json => jsonNumber(value),

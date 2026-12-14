@@ -20,7 +20,8 @@
 		"#oxlint.config.ts": "./oxlint.config.ts",
 		"#toolchain.config.ts": "./toolchain.config.ts",
 		"#run/*": "./packages/run/src/*",
-		"#run-fixtures/*": "./packages/run/test/fixtures/*"
+		"#run-fixtures/*": "./packages/run/test/fixtures/*",
+		"#lower-golden/*": "./compiler/lower/test/golden/*"
 	},
 	"scripts": {
 		"prepare": "effect-tsgo patch",

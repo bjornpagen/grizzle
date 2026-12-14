@@ -745,7 +745,7 @@ loginRole : Here -> Json -> Reading LoginRoleDesc
 loginRole h j = do
   ms <- object h j
   [| MkLoginRole (field ms h "name" name) (field ms h "principals" (elementsNE name))
-                 (field ms h "connections" safeInt) (field ms h "slaMillis" safeInt) |]
+                 (field ms h "connections" positiveInt) (field ms h "slaMillis" positiveInt) |]
 
 psqlLogin : Here -> Json -> Reading PsqlLoginDesc
 psqlLogin h j = do

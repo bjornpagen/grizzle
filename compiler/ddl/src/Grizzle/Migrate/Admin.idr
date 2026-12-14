@@ -38,7 +38,7 @@ record UtilityStmt where
 public export
 record AdminStmt where
   constructor MkAdminStmt
-  statement : SqlStmt
+  statement : SqlBody
   params    : List SqlType
   columns   : List Column
 
@@ -283,7 +283,7 @@ select items from w order = MkSelectStmt False [] (BodySingle (MkSelectCore Sele
 readOf : RootName -> InternalTable -> List1 (InternalColumn, SqlType) -> List OrderItem -> AdminStmt
 readOf r t cols order =
   MkAdminStmt
-    (StmtSelect (select (map (\(c, _) => item alias c) cols) [FromTable (tableOf r t) alias] NoWhere order))
+    (BodySelect (select (map (\(c, _) => item alias c) cols) [FromTable (tableOf r t) alias] NoWhere order))
     [] (map (\(c, ty) => MkColumn (identText (colOf c)) ty) (forget cols))
 
 ascBy : InternalColumn -> OrderItem
@@ -316,14 +316,14 @@ historyApplied r =
 export
 historyReceipt : RootName -> AdminStmt
 historyReceipt r =
-  MkAdminStmt (StmtInsert (insertOf r TableMigrationHistory (ColOrdinal ::: [ColFolder, ColFile, ColDigest]) (EParam 0 ::: [EParam 1, EParam 2, EParam 3])))
+  MkAdminStmt (BodyInsert (insertOf r TableMigrationHistory (ColOrdinal ::: [ColFolder, ColFile, ColDigest]) (EParam 0 ::: [EParam 1, EParam 2, EParam 3])))
     [int8, text, text, bytea] []
 
 ||| The first folder's installation row: ready, under the advice mode ($1). A second meets the key (23505).
 export
 historyInstall : RootName -> AdminStmt
 historyInstall r =
-  MkAdminStmt (StmtInsert (insertOf r TableInstallation (ColId ::: [ColState, ColAdviceMode]) (ELit (LitBool True) ::: [stateLit Ready, EParam 0])))
+  MkAdminStmt (BodyInsert (insertOf r TableInstallation (ColId ::: [ColState, ColAdviceMode]) (ELit (LitBool True) ::: [stateLit Ready, EParam 0])))
     [text] []
 
 -- `transition(from, to)` for one move: its states from moveStates, so no caller can state an edge the machine lacks.
@@ -331,7 +331,7 @@ moveCall : RootName -> Move -> AdminStmt
 moveCall r m =
   let (from, to) = moveStates m in
   MkAdminStmt
-    (StmtSelect (select (SelectExpr (EFnCall (Installed (spellIn (internalsOf r) (Fixed TransitionFn))) [stateLit from, stateLit to]) DerivedLabel ::: [])
+    (BodySelect (select (SelectExpr (EFnCall (Installed (spellIn (internalsOf r) (Fixed TransitionFn))) [stateLit from, stateLit to]) DerivedLabel ::: [])
                         [] NoWhere []))
     [] [MkColumn (identText (spell (Fixed TransitionFn))) (TyBuiltin TBool)]
 
@@ -356,29 +356,29 @@ export
 historyAdviceMode : RootName -> AdminStmt
 historyAdviceMode r =
   MkAdminStmt
-    (StmtUpdate (MkUpdateStmt [] (tableOf r TableInstallation) alias (MkSetAssign (colOf ColAdviceMode) (EParam 0) ::: []) [] DmlNoWhere NoReturning))
+    (BodyUpdate (MkUpdateStmt [] (tableOf r TableInstallation) alias (MkSetAssign (colOf ColAdviceMode) (EParam 0) ::: []) [] DmlNoWhere NoReturning))
     [text] []
 
 ||| Every accepted contract withdrawn, before the folder accepts its set.
 export
 historyWithdraw : RootName -> AdminStmt
-historyWithdraw r = MkAdminStmt (StmtDelete (MkDeleteStmt [] (tableOf r TableAcceptedContract) alias [] DmlNoWhere NoRowsReturned)) [] []
+historyWithdraw r = MkAdminStmt (BodyDelete (MkDeleteStmt [] (tableOf r TableAcceptedContract) alias [] DmlNoWhere NoRowsReturned)) [] []
 
 ||| One installation contract ($1, its id) accepted; one the internals hold. Accepting it again changes nothing.
 export
 historyAccept : RootName -> AdminStmt
-historyAccept r = MkAdminStmt (StmtInsert (insertKept r TableAcceptedContract (ColContract ::: []) (EParam 0 ::: []) (ColContract ::: []))) [bytea] []
+historyAccept r = MkAdminStmt (BodyInsert (insertKept r TableAcceptedContract (ColContract ::: []) (EParam 0 ::: []) (ColContract ::: []))) [bytea] []
 
 ||| One installation contract ($1, its id) held; holding it again changes nothing.
 export
 historyContract : RootName -> AdminStmt
-historyContract r = MkAdminStmt (StmtInsert (insertKept r TableContract (ColId ::: []) (EParam 0 ::: []) (ColId ::: []))) [bytea] []
+historyContract r = MkAdminStmt (BodyInsert (insertKept r TableContract (ColId ::: []) (EParam 0 ::: []) (ColId ::: []))) [bytea] []
 
 ||| One member of an installation contract held: contract ($1), login ($2), member ($3); holding it again changes nothing.
 export
 historyMember : RootName -> AdminStmt
 historyMember r =
-  MkAdminStmt (StmtInsert (insertKept r TableContractMember (ColContract ::: [ColLogin, ColMember]) (EParam 0 ::: [EParam 1, EParam 2]) (ColContract ::: [ColLogin])))
+  MkAdminStmt (BodyInsert (insertKept r TableContractMember (ColContract ::: [ColLogin, ColMember]) (EParam 0 ::: [EParam 1, EParam 2]) (ColContract ::: [ColLogin])))
     [bytea, text, bytea] []
 
 ||| Every lease row as it stands (deployment, login, member), in key order: never joined, never inferred.
@@ -399,7 +399,7 @@ export
 historyDrain : RootName -> AdminStmt
 historyDrain r =
   MkAdminStmt
-    (StmtDelete (MkDeleteStmt [] (tableOf r TableBindingLease) alias []
+    (BodyDelete (MkDeleteStmt [] (tableOf r TableBindingLease) alias []
        (DmlWhereExpr (EBinOp OpEq (ECol alias (colOf ColDeployment)) (EParam 0))) NoRowsReturned))
     [text] []
 
@@ -409,7 +409,7 @@ export
 historyConnectGrantable : AdminStmt
 historyConnectGrantable =
   MkAdminStmt
-    (StmtSelect (select (SelectExpr (EFnCall (Catalog FnHasDatabasePrivilege)
+    (BodySelect (select (SelectExpr (EFnCall (Catalog FnHasDatabasePrivilege)
                            [EFnCall (Catalog FnCurrentDatabase) [], lit "CONNECT WITH GRANT OPTION"]) (Labelled (spell (Alias 0))) ::: [])
                         [] NoWhere []))
     [] [MkColumn (identText (spell (Alias 0))) (TyBuiltin TBool)]
@@ -428,7 +428,7 @@ historyAccepted r = readOf r TableAcceptedContract ((ColContract, bytea) ::: [])
 export
 historyGeneration : RootName -> AdminStmt
 historyGeneration r =
-  MkAdminStmt (StmtInsert (insertOf r TableGeneration (ColOrdinal ::: [ColFolder, ColContract]) (EParam 0 ::: [EParam 1, EParam 2])))
+  MkAdminStmt (BodyInsert (insertOf r TableGeneration (ColOrdinal ::: [ColFolder, ColContract]) (EParam 0 ::: [EParam 1, EParam 2])))
     [int8, text, bytea] []
 
 ||| Every generation in ordinal order: contract, folder, ordinal.

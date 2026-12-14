@@ -43,6 +43,7 @@ import Grizzle.Plan.Select
 import Grizzle.Plan.Project
 import Grizzle.Plan.Rel
 import Grizzle.Plan.Statement
+import Grizzle.Sql.PlPgSql
 import Grizzle.Plan.WriteFacts
 import Grizzle.Plan.Dml
 import Grizzle.Opt.Rules.Region
@@ -736,7 +737,7 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
         -- KeyOrder), a computed key column by its term over the written row; one row needs none
         andThen (insertOrder row (neToList key) region) $ \(term, order) =>
         andThen (demandsOfRel deps path at term) $ \ds =>
-        andThen (gatherAll (foreignKey arrivals) checks) $ \fks =>
+        andThen (gatherAll (foreignKey key arrivals) checks) $ \fks =>
         andThen (tupleFailures cs q row) $ \rules =>
         let given = map (\(a, e) => (SuppliedComputed a, e)) row.differs in
         andThen (gatherAll (inputCheck atoms sel through row (neToList key)) (given ++ rules)) $ \ccs =>
@@ -786,11 +787,12 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
     readyProbe what Missing = Internal (MkIce ("Plan.Catalogue: " ++ what ++ "'s columns past its headings"))
 
     -- the submitted foreign-key columns no parent row holds
-    foreignKey : Rel [] [] c.targetHeading -> NativeFk -> Outcome ForeignKeyReady
-    foreignKey arrivals inc =
+    -- The pairs find a parent. The child's primary key identifies each violating row.
+    foreignKey : NonEmpty Nat -> Rel [] [] c.targetHeading -> NativeFk -> Outcome ForeignKeyReady
+    foreignKey key arrivals inc =
       mapOutcome (MkForeignKeyReady inc)
         (readyProbe ("the foreign key " ++ inc.fkPath.declName.name)
-           (probeTerm NoParentHolds c.targetHeading arrivals inc.fkParentHeading inc.fkParentRef inc.fkPairs [] (map fst inc.fkPairs)))
+           (probeTerm NoParentHolds c.targetHeading arrivals inc.fkParentHeading inc.fkParentRef inc.fkPairs [] (neToList key)))
 
     -- the submitted keys whose stored row differs on some column beyond the key
     -- a replay is identical where every column the caller gives is: a computed column follows them, and the

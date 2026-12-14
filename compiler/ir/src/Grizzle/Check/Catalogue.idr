@@ -196,10 +196,11 @@ record CheckedBytea where
   bytes : ByteBound
   content : ByteContent
 
-||| A type's own facts beyond its scalar type: a text's, a byte string's, or none (every other type, and a refinement
-||| type, whose facts are its declaration's).
+||| A type's own facts beyond its scalar type: a text's, a byte string's, an enumeration's admitting only some of its
+||| handles (those handles), or none (every other type, an enumeration admitting every handle, and a refinement type,
+||| whose facts are its declaration's).
 public export
-data TypeFacts = TextFacts CheckedText | ByteaFacts CheckedBytea | NoFacts
+data TypeFacts = TextFacts CheckedText | ByteaFacts CheckedBytea | SomeHandles (NonEmpty String) | NoFacts
 
 --------------------------------------------------------------------------------
 -- The header record: every slot's identity, and the refinements a column's type and stamp domain name
@@ -434,8 +435,8 @@ data RawRead : Counts -> Type where
 record LoginEntry (c : Counts) where
   constructor MkLoginEntry
   principals : NonEmpty (Fin c.nPrincipals)
-  connections : SafeInt
-  slaMillis : SafeInt
+  connections : PositiveInt
+  slaMillis : PositiveInt
 
 -- A watch: its query's slot and its freshness in milliseconds, held as one less than the count so it is positive by
 -- construction.
@@ -1118,13 +1119,13 @@ loginPrincipals (MkDecl s DeclLoginRole i) = neMap (MkDecl s DeclPrincipal) (ind
 
 ||| A login role's most connections, as declared.
 export
-loginConnections : Decl s DeclLoginRole -> Integer
-loginConnections (MkDecl s DeclLoginRole i) = (index i s.logins).connections.value
+loginConnections : Decl s DeclLoginRole -> PositiveInt
+loginConnections (MkDecl s DeclLoginRole i) = (index i s.logins).connections
 
 ||| A login role's calls' deadline in milliseconds, as declared.
 export
-loginSlaMillis : Decl s DeclLoginRole -> Integer
-loginSlaMillis (MkDecl s DeclLoginRole i) = (index i s.logins).slaMillis.value
+loginSlaMillis : Decl s DeclLoginRole -> PositiveInt
+loginSlaMillis (MkDecl s DeclLoginRole i) = (index i s.logins).slaMillis
 
 ||| The catalogue's psql logins, in slot order.
 export
@@ -1473,9 +1474,12 @@ typeOf sc p (TypeRefinement n) =
              (known sc p DeclRefinement n)
 typeOf sc p (TypeSum n) =
   closeWith (gathered (known sc p DeclSum n) <+> refusing [refuseAt p (NotImplemented "a sum-typed value")]) (Done (plainTyped TyBool))
-typeOf sc p (TypeEnum n _) =
-  mapOutcome (\d => plainTyped (TyEnum (MkQualName d.dLayer n.text) (orderOf d))) (known sc p DeclEnumeration n)
+typeOf sc p (TypeEnum n only) =
+  mapOutcome (\d => MkTyped (TyEnum (MkQualName d.dLayer n.text) (orderOf d)) NoByteBound (handles only)) (known sc p DeclEnumeration n)
   where
+    handles : EnumSubsetDesc -> TypeFacts
+    handles SubsetEvery = NoFacts
+    handles (SubsetSome vs) = SomeHandles (neMap (.text) vs)
     orderOf : Declared -> OrderState
     orderOf d = case indexList d.dSlot sc.enumerations of
       Found e => case e.lDesc.values of { ValuesOrdered _ => Ordered; ValuesUnordered _ => Unordered }

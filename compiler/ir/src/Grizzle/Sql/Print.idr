@@ -178,6 +178,19 @@ rowFnText : RowFn -> String
 rowFnText SrfUnnest = "unnest"
 rowFnText (InstalledRows q) = printQual q
 
+windowFnText : WindowFn -> String
+windowFnText WinRowNumber = "row_number()"
+
+-- `WITH ORDINALITY`, when a FROM function's rows carry their ordinal.
+ordinalityText : FnColumns -> String
+ordinalityText (FnCols _) = ""
+ordinalityText (FnColsOrdinal _ _) = " WITH ORDINALITY"
+
+-- A FROM function's column aliases, the ordinal's last.
+fnAliases : FnColumns -> List SqlIdent
+fnAliases (FnCols cs) = cs
+fnAliases (FnColsOrdinal cs o) = forget cs ++ [o]
+
 dirText : SortDir -> String
 dirText SortAsc = ""
 dirText SortDesc = " DESC"
@@ -227,287 +240,316 @@ settingLit s = printTextLiteral (settingName s)
 -- The printers, one mutual block: an expression holds SELECTs (ARRAY, EXISTS, a FROM subquery), a SELECT holds
 -- expressions, and a WITH list holds data-changing statements, each printed by structural recursion on its node.
 
-mutual
+-- `param i` is the text of `$<i+1>`: bare, or cast to its declared type in a statement sent unprepared by type
+-- (printTypedBody).
+parameters (param : Nat -> String)
+  mutual
 
-  -- An expression at its own precedence, with the precedence it binds at.
-  expr : SqlExpr n -> (String, Nat)
-  expr (ELit l@(LitTyped _ _ _)) = (printLit l, 15)
-  expr (ELit l@(LitBytes _)) = (printLit l, 15)
-  expr (ELit l@(LitEmptyArray _)) = (printLit l, 15)
-  expr (ELit l@(LitNumeric _ _ Z)) = (printLit l, 15)
-  expr (ELit l) = (printLit l, 16)
-  expr (EParam i) = ("$" ++ show (S i), 16)
-  expr (ECol a c) = (printIdent a ++ "." ++ printIdent c, 16)
-  expr (EUnqualCol c) = (printIdent c, 16)
-  expr (EVar v) = (printIdent v, 16)
-  expr EDomainValue = ("VALUE", 16)
-  expr ESessionUser = ("session_user", 16)
-  expr (EExcluded c) = ("excluded." ++ printIdent c, 16)
-  expr (EFieldAccess e f) = ("(" ++ fst (expr e) ++ ")." ++ printIdent f, 16)
-  expr (EUnOp OpNot e) = ("NOT " ++ at 3 e, 3)
-  expr (EUnOp OpNeg e) = ("-" ++ at 15 e, 14)
-  expr (EBinOp op a b) = (at (leftNeed op) a ++ " " ++ opSym op ++ " " ++ at (S (opPrecedence op)) b, opPrecedence op)
-  expr (ECast e t) = (at 16 e ++ "::" ++ printType t, 15)
-  expr (EFnCall f as) = (fnRefText f ++ "(" ++ commaSep (args as) ++ ")", 16)
-  expr (ESetConfig s _ v) = ("set_config(" ++ settingLit s ++ ", " ++ fst (expr v) ++ ", true)", 16)
-  expr (ECurrentSetting s) = ("current_setting(" ++ settingLit s ++ ")", 16)
-  expr (ECurrentSettingMissingOk s) = ("current_setting(" ++ settingLit s ++ ", true)", 16)
-  expr EAggCountStar = ("count(*)", 16)
-  expr (EAggCount d e) = ("count(" ++ distinctWord d ++ fst (expr e) ++ ")", 16)
-  expr (EAggGrouped c) = (aggCall c, 16)
-  expr (EAggNullable c) = (aggCall c, 16)
-  expr (ECoalesce a b) = ("coalesce(" ++ fst (expr a) ++ ", " ++ fst (expr b) ++ ")", 16)
-  expr (ECase ((c, v) ::: ws) e) =
-    ("CASE WHEN " ++ fst (expr c) ++ " THEN " ++ fst (expr v) ++ whens ws ++ " ELSE " ++ fst (expr e)
-      ++ " END", 16)
-  expr (ECaseSimple x ((c, v) ::: ws) e) =
-    ("CASE " ++ fst (expr x) ++ " WHEN " ++ fst (expr c) ++ " THEN " ++ fst (expr v) ++ whens ws
-      ++ " ELSE " ++ fst (expr e) ++ " END", 16)
-  expr (EArray t []) = (printLit (LitEmptyArray t), 15)
-  expr (EArray t (e :: es)) = ("ARRAY[" ++ commaSep (fst (expr e) :: args es) ++ "]::" ++ printType (TyArray t), 15)
-  expr (ERow (f ::: fs)) = ("ROW(" ++ commaSep (fst (expr f) :: args fs) ++ ")", 16)
-  expr (EArraySubquery q) = ("ARRAY(" ++ selectWith q ++ ")", 16)
-  expr (EExists q) = ("EXISTS (" ++ selectWith q ++ ")", 16)
-  expr (ENotExists q) = ("NOT EXISTS (" ++ selectWith q ++ ")", 3)
-  expr (EEqAny a b) = (at 6 a ++ " = ANY (" ++ fst (expr b) ++ ")", 5)
-  expr (EInList a (b ::: bs)) = (at 8 a ++ " IN (" ++ commaSep (fst (expr b) :: args bs) ++ ")", 6)
-  expr (EBetween a lo hi) = (at 8 a ++ " BETWEEN " ++ at 8 lo ++ " AND " ++ at 8 hi, 6)
-  expr (EIsNfc e) = (at 6 e ++ " IS NFC NORMALIZED", 4)
+    -- An expression at its own precedence, with the precedence it binds at.
+    expr : SqlExpr n -> (String, Nat)
+    expr (ELit l@(LitTyped _ _ _)) = (printLit l, 15)
+    expr (ELit l@(LitBytes _)) = (printLit l, 15)
+    expr (ELit l@(LitEmptyArray _)) = (printLit l, 15)
+    expr (ELit l@(LitNumeric _ _ Z)) = (printLit l, 15)
+    expr (ELit l) = (printLit l, 16)
+    expr (EParam i) = (param i, 16)
+    expr (ECol a c) = (printIdent a ++ "." ++ printIdent c, 16)
+    expr (EUnqualCol c) = (printIdent c, 16)
+    expr (EVar v) = (printIdent v, 16)
+    expr EDomainValue = ("VALUE", 16)
+    expr (EExcluded c) = ("excluded." ++ printIdent c, 16)
+    expr (EFieldAccess e f) = ("(" ++ fst (expr e) ++ ")." ++ printIdent f, 16)
+    expr (EUnOp OpNot e) = ("NOT " ++ at 3 e, 3)
+    expr (EUnOp OpNeg e) = ("-" ++ at 15 e, 14)
+    expr (EBinOp op a b) = (at (leftNeed op) a ++ " " ++ opSym op ++ " " ++ at (S (opPrecedence op)) b, opPrecedence op)
+    expr (ECast e t) = (at 16 e ++ "::" ++ printType t, 15)
+    expr (EFnCall f as) = (fnRefText f ++ "(" ++ commaSep (args as) ++ ")", 16)
+    expr (ESetConfig s _ v) = ("set_config(" ++ settingLit s ++ ", " ++ fst (expr v) ++ ", true)", 16)
+    expr (ECurrentSetting s) = ("current_setting(" ++ settingLit s ++ ")", 16)
+    expr (ECurrentSettingMissingOk s) = ("current_setting(" ++ settingLit s ++ ", true)", 16)
+    expr EAggCountStar = ("count(*)", 16)
+    expr ESessionUser = ("session_user", 16)
+    expr (EAggCount d e) = ("count(" ++ distinctWord d ++ fst (expr e) ++ ")", 16)
+    expr (EAggGrouped c) = (aggCall c, 16)
+    expr (EAggNullable c) = (aggCall c, 16)
+    expr (ECoalesce a b) = ("coalesce(" ++ fst (expr a) ++ ", " ++ fst (expr b) ++ ")", 16)
+    expr (ECase ((c, v) ::: ws) e) =
+      ("CASE WHEN " ++ fst (expr c) ++ " THEN " ++ fst (expr v) ++ whens ws ++ " ELSE " ++ fst (expr e)
+        ++ " END", 16)
+    expr (ECaseSimple x ((c, v) ::: ws) e) =
+      ("CASE " ++ fst (expr x) ++ " WHEN " ++ fst (expr c) ++ " THEN " ++ fst (expr v) ++ whens ws
+        ++ " ELSE " ++ fst (expr e) ++ " END", 16)
+    expr (EArray t []) = (printLit (LitEmptyArray t), 15)
+    expr (EArray t (e :: es)) = ("ARRAY[" ++ commaSep (fst (expr e) :: args es) ++ "]::" ++ printType (TyArray t), 15)
+    expr (ERow (f ::: fs)) = ("ROW(" ++ commaSep (fst (expr f) :: args fs) ++ ")", 16)
+    expr (EArraySubquery q) = ("ARRAY(" ++ selectWith q ++ ")", 16)
+    expr (EExists q) = ("EXISTS (" ++ selectWith q ++ ")", 16)
+    expr (ENotExists q) = ("NOT EXISTS (" ++ selectWith q ++ ")", 3)
+    expr (EEqAny a b) = (at 6 a ++ " = ANY (" ++ fst (expr b) ++ ")", 5)
+    expr (EInList a (b ::: bs)) = (at 8 a ++ " IN (" ++ commaSep (fst (expr b) :: args bs) ++ ")", 6)
+    expr (EBetween a lo hi) = (at 8 a ++ " BETWEEN " ++ at 8 lo ++ " AND " ++ at 8 hi, 6)
+    expr (EIsNfc e) = (at 6 e ++ " IS NFC NORMALIZED", 4)
+    expr (EWindow f ps (o ::: os)) =
+      (windowFnText f ++ " OVER (" ++ partitionText ps ++ "ORDER BY " ++ commaSep (orderItem o :: orderItems os) ++ ")",
+       16)
 
-  -- An operand that must bind at least as tightly as `need`.
-  at : Nat -> SqlExpr n -> String
-  at need e = parenBelow need (expr e)
+    partitionText : List (SqlExpr NotNull) -> String
+    partitionText [] = ""
+    partitionText ps = "PARTITION BY " ++ commaSep (sortKeys ps) ++ " "
 
-  args : List (SqlExpr NotNull) -> List String
-  args [] = []
-  args (e :: es) = fst (expr e) :: args es
+    -- An operand that must bind at least as tightly as `need`.
+    at : Nat -> SqlExpr n -> String
+    at need e = parenBelow need (expr e)
 
-  whens : List (SqlExpr NotNull, SqlExpr NotNull) -> String
-  whens [] = ""
-  whens ((c, v) :: rest) = " WHEN " ++ fst (expr c) ++ " THEN " ++ fst (expr v) ++ whens rest
+    args : List (SqlExpr NotNull) -> List String
+    args [] = []
+    args (e :: es) = fst (expr e) :: args es
 
-  orderItem : OrderItem -> String
-  orderItem (MkOrderItem e d) = sortKey e ++ dirText d
+    whens : List (SqlExpr NotNull, SqlExpr NotNull) -> String
+    whens [] = ""
+    whens ((c, v) :: rest) = " WHEN " ++ fst (expr c) ++ " THEN " ++ fst (expr v) ++ whens rest
 
-  -- An integer constant in ORDER BY or GROUP BY is a column ordinal; written as a cast it is the constant.
-  sortKey : SqlExpr NotNull -> String
-  sortKey (ELit (LitInt n)) = "CAST(" ++ show n ++ " AS int8)"
-  sortKey e = fst (expr e)
+    orderItem : OrderItem -> String
+    orderItem (MkOrderItem e d) = sortKey e ++ dirText d
 
-  sortKeys : List (SqlExpr NotNull) -> List String
-  sortKeys [] = []
-  sortKeys (e :: es) = sortKey e :: sortKeys es
+    -- An integer constant in ORDER BY or GROUP BY is a column ordinal; written as a cast it is the constant.
+    sortKey : SqlExpr NotNull -> String
+    sortKey (ELit (LitInt n)) = "CAST(" ++ show n ++ " AS int8)"
+    sortKey e = fst (expr e)
 
-  orderItems : List OrderItem -> List String
-  orderItems [] = []
-  orderItems (o :: rest) = orderItem o :: orderItems rest
+    sortKeys : List (SqlExpr NotNull) -> List String
+    sortKeys [] = []
+    sortKeys (e :: es) = sortKey e :: sortKeys es
 
-  orderBy : List OrderItem -> String
-  orderBy [] = ""
-  orderBy (o :: os) = " ORDER BY " ++ commaSep (orderItem o :: orderItems os)
+    orderItems : List OrderItem -> List String
+    orderItems [] = []
+    orderItems (o :: rest) = orderItem o :: orderItems rest
 
-  aggCall : AggCall -> String
-  aggCall (AggUnary op d a os) = aggName op ++ "(" ++ distinctWord d ++ fst (expr a) ++ orderBy os ++ ")"
-  aggCall (AggStringCall d v sep os) =
-    "string_agg(" ++ distinctWord d ++ fst (expr v) ++ ", " ++ fst (expr sep) ++ orderBy os ++ ")"
+    orderBy : List OrderItem -> String
+    orderBy [] = ""
+    orderBy (o :: os) = " ORDER BY " ++ commaSep (orderItem o :: orderItems os)
 
-  exprText : SqlExpr NotNull -> String
-  exprText e = fst (expr e)
+    aggCall : AggCall -> String
+    aggCall (AggUnary op d a os) = aggName op ++ "(" ++ distinctWord d ++ fst (expr a) ++ orderBy os ++ ")"
+    aggCall (AggStringCall d v sep os) =
+      "string_agg(" ++ distinctWord d ++ fst (expr v) ++ ", " ++ fst (expr sep) ++ orderBy os ++ ")"
 
-  args1 : List1 (SqlExpr NotNull) -> List String
-  args1 (e ::: es) = exprText e :: args es
+    exprText : SqlExpr NotNull -> String
+    exprText e = fst (expr e)
 
-  item : SelectItem -> String
-  item (SelectExpr e (Labelled l)) = exprText e ++ " AS " ++ printIdent l
-  item (SelectExpr e DerivedLabel) = exprText e
-  item SelectStar = "*"
-  item (SelectStarOf a) = printIdent a ++ ".*"
+    args1 : List1 (SqlExpr NotNull) -> List String
+    args1 (e ::: es) = exprText e :: args es
 
-  items1 : List1 SelectItem -> List String
-  items1 (i ::: is) = item i :: items is
+    item : SelectItem -> String
+    item (SelectExpr e (Labelled l)) = exprText e ++ " AS " ++ printIdent l
+    item (SelectExpr e DerivedLabel) = exprText e
+    item SelectStar = "*"
+    item (SelectStarOf a) = printIdent a ++ ".*"
 
-  items : List SelectItem -> List String
-  items [] = []
-  items (i :: is) = item i :: items is
+    items1 : List1 SelectItem -> List String
+    items1 (i ::: is) = item i :: items is
 
-  whereText : WhereClause -> String
-  whereText NoWhere = ""
-  whereText (WhereExpr e) = " WHERE " ++ exprText e
+    items : List SelectItem -> List String
+    items [] = []
+    items (i :: is) = item i :: items is
 
-  valuesRows1 : List1 (List1 (SqlExpr NotNull)) -> List String
-  valuesRows1 (r ::: rs) = valuesRow r :: valuesRows rs
+    whereText : WhereClause -> String
+    whereText NoWhere = ""
+    whereText (WhereExpr e) = " WHERE " ++ exprText e
 
-  valuesRow : List1 (SqlExpr NotNull) -> String
-  valuesRow r = "(" ++ commaSep (args1 r) ++ ")"
+    valuesRows1 : List1 (List1 (SqlExpr NotNull)) -> List String
+    valuesRows1 (r ::: rs) = valuesRow r :: valuesRows rs
 
-  valuesRows : List (List1 (SqlExpr NotNull)) -> List String
-  valuesRows [] = []
-  valuesRows (r :: rs) = valuesRow r :: valuesRows rs
+    valuesRow : List1 (SqlExpr NotNull) -> String
+    valuesRow r = "(" ++ commaSep (args1 r) ++ ")"
 
-  ------------------------------------------------------------------------------------------------------------------------
-  -- FROM lists and SELECT blocks
+    valuesRows : List (List1 (SqlExpr NotNull)) -> List String
+    valuesRows [] = []
+    valuesRows (r :: rs) = valuesRow r :: valuesRows rs
 
-  fromItem : FromItem -> String
-  fromItem (FromTable t a) = printQual t ++ " AS " ++ printIdent a
-  fromItem (FromCte c a) = printIdent c ++ " AS " ++ printIdent a
-  fromItem (FromSubquery l q a) = lateral l ++ "(" ++ selectWith q ++ ") AS " ++ printIdent a
-  fromItem (FromFn l f as a cs) =
-    lateral l ++ rowFnText f ++ "(" ++ commaSep (args as) ++ ") AS " ++ printIdent a ++ colAliases cs
-  fromItem (FromValues rs a cs) =
-    "(VALUES " ++ commaSep (valuesRows1 rs) ++ ") AS " ++ printIdent a ++ "(" ++ identList (forget cs) ++ ")"
-  fromItem (FromJoin k l r) = fromItem l ++ joinText k (joinRight r)
+    ------------------------------------------------------------------------------------------------------------------------
+    -- FROM lists and SELECT blocks
 
-  -- A join's right side is parenthesized when it is itself a join, so joins associate as the AST states.
-  joinRight : FromItem -> String
-  joinRight (FromJoin k l r) = "(" ++ fromItem l ++ joinText k (joinRight r) ++ ")"
-  joinRight r = fromItem r
+    fromItem : FromItem -> String
+    fromItem (FromTable t a) = printQual t ++ " AS " ++ printIdent a
+    fromItem (FromCte c a) = printIdent c ++ " AS " ++ printIdent a
+    fromItem (FromSubquery l q a) = lateral l ++ "(" ++ selectWith q ++ ") AS " ++ printIdent a
+    fromItem (FromFn l f as a cs) =
+      lateral l ++ rowFnText f ++ "(" ++ commaSep (args as) ++ ")" ++ ordinalityText cs ++ " AS " ++ printIdent a
+        ++ colAliases (fnAliases cs)
+    fromItem (FromValues rs a cs) =
+      "(VALUES " ++ commaSep (valuesRows1 rs) ++ ") AS " ++ printIdent a ++ "(" ++ identList (forget cs) ++ ")"
+    fromItem (FromJoin k l r) = fromItem l ++ joinText k (joinRight r)
 
-  joinText : JoinKind -> String -> String
-  joinText (InnerJoin on) r = " JOIN " ++ r ++ " ON " ++ exprText on
-  joinText CrossJoin r = " CROSS JOIN " ++ r
+    -- A join's right side is parenthesized when it is itself a join, so joins associate as the AST states.
+    joinRight : FromItem -> String
+    joinRight (FromJoin k l r) = "(" ++ fromItem l ++ joinText k (joinRight r) ++ ")"
+    joinRight r = fromItem r
 
-  fromText : String -> List FromItem -> String
-  fromText _ [] = ""
-  fromText kw fs = kw ++ commaSep (fromItems fs)
+    joinText : JoinKind -> String -> String
+    joinText (InnerJoin on) r = " JOIN " ++ r ++ " ON " ++ exprText on
+    joinText CrossJoin r = " CROSS JOIN " ++ r
 
-  fromItems : List FromItem -> List String
-  fromItems [] = []
-  fromItems (f :: fs) = fromItem f :: fromItems fs
+    fromText : String -> List FromItem -> String
+    fromText _ [] = ""
+    fromText kw fs = kw ++ commaSep (fromItems fs)
 
-  distinctText : SelectDistinct -> String
-  distinctText SelectAll = ""
-  distinctText SelectDistinctAll = "DISTINCT "
-  distinctText (SelectDistinctOn es) = "DISTINCT ON (" ++ commaSep (args1 es) ++ ") "
+    fromItems : List FromItem -> List String
+    fromItems [] = []
+    fromItems (f :: fs) = fromItem f :: fromItems fs
 
-  groupText : List (SqlExpr NotNull) -> String
-  groupText [] = ""
-  groupText es = " GROUP BY " ++ commaSep (sortKeys es)
+    distinctText : SelectDistinct -> String
+    distinctText SelectAll = ""
+    distinctText SelectDistinctAll = "DISTINCT "
+    distinctText (SelectDistinctOn es) = "DISTINCT ON (" ++ commaSep (args1 es) ++ ") "
 
-  havingText : HavingClause -> String
-  havingText NoHaving = ""
-  havingText (HavingExpr e) = " HAVING " ++ exprText e
+    groupText : List (SqlExpr NotNull) -> String
+    groupText [] = ""
+    groupText es = " GROUP BY " ++ commaSep (sortKeys es)
 
-  core : SelectCore -> String
-  core (MkSelectCore d is fr wh gb hv) =
-    "SELECT " ++ distinctText d ++ commaSep (items1 is) ++ fromText " FROM " fr ++ whereText wh
-      ++ groupText gb ++ havingText hv
+    havingText : HavingClause -> String
+    havingText NoHaving = ""
+    havingText (HavingExpr e) = " HAVING " ++ exprText e
 
-  selectBody : SelectBody -> String
-  selectBody (BodySingle c) = core c
-  selectBody (BodyUnion kind c (d ::: ds)) =
-    joinBy (case kind of { UnionDistinct => " UNION "; UnionAll => " UNION ALL " }) (core c :: core d :: cores ds)
+    core : SelectCore -> String
+    core (MkSelectCore d is fr wh gb hv) =
+      "SELECT " ++ distinctText d ++ commaSep (items1 is) ++ fromText " FROM " fr ++ whereText wh
+        ++ groupText gb ++ havingText hv
 
-  cores : List SelectCore -> List String
-  cores [] = []
-  cores (c :: cs) = core c :: cores cs
+    selectBody : SelectBody -> String
+    selectBody (BodySingle c) = core c
+    selectBody (BodyUnion kind c (d ::: ds)) =
+      joinBy (case kind of { UnionDistinct => " UNION "; UnionAll => " UNION ALL " }) (core c :: core d :: cores ds)
 
-  limitText : LimitClause -> String
-  limitText NoLimit = ""
-  limitText (LimitExpr e) = " LIMIT " ++ exprText e
+    cores : List SelectCore -> List String
+    cores [] = []
+    cores (c :: cs) = core c :: cores cs
 
-  ------------------------------------------------------------------------------------------------------------------------
-  -- WITH lists and data-changing statements (recursive through CTE bodies, which may hold their own WITH)
+    limitText : LimitClause -> String
+    limitText NoLimit = ""
+    limitText (LimitExpr e) = " LIMIT " ++ exprText e
 
-  returning : ReturningClause -> String
-  returning NoReturning = ""
-  returning (ReturningItems DefaultReturningAliases is) = " RETURNING " ++ commaSep (items1 is)
-  returning (ReturningItems (CustomReturningAliases o n) is) =
-    " RETURNING WITH (OLD AS " ++ printIdent o ++ ", NEW AS " ++ printIdent n ++ ") " ++ commaSep (items1 is)
+    ------------------------------------------------------------------------------------------------------------------------
+    -- WITH lists and data-changing statements (recursive through CTE bodies, which may hold their own WITH)
 
-  rowsReturning : RowsReturning -> String
-  rowsReturning NoRowsReturned = ""
-  rowsReturning (ReturningRows is) = " RETURNING " ++ commaSep (items1 is)
+    returning : ReturningClause -> String
+    returning NoReturning = ""
+    returning (ReturningItems DefaultReturningAliases is) = " RETURNING " ++ commaSep (items1 is)
+    returning (ReturningItems (CustomReturningAliases o n) is) =
+      " RETURNING WITH (OLD AS " ++ printIdent o ++ ", NEW AS " ++ printIdent n ++ ") " ++ commaSep (items1 is)
 
-  setText : SetAssign -> String
-  setText (MkSetAssign c e) = printIdent c ++ " = " ++ exprText e
+    rowsReturning : RowsReturning -> String
+    rowsReturning NoRowsReturned = ""
+    rowsReturning (ReturningRows is) = " RETURNING " ++ commaSep (items1 is)
 
-  sets1 : List1 SetAssign -> List String
-  sets1 (x ::: xs) = setText x :: setTexts xs
+    setText : SetAssign -> String
+    setText (MkSetAssign c e) = printIdent c ++ " = " ++ exprText e
 
-  setTexts : List SetAssign -> List String
-  setTexts [] = []
-  setTexts (x :: xs) = setText x :: setTexts xs
+    sets1 : List1 SetAssign -> List String
+    sets1 (x ::: xs) = setText x :: setTexts xs
 
-  onConflict : OnConflict -> String
-  onConflict NoConflict = ""
-  onConflict (ConflictNothing t) = " ON CONFLICT " ++ conflictTarget t ++ " DO NOTHING"
-  onConflict (ConflictUpdate t ss wh) =
-    " ON CONFLICT " ++ conflictTarget t ++ " DO UPDATE SET " ++ commaSep (sets1 ss) ++ whereText wh
-  onConflict (ConflictDoSelect t k) = " ON CONFLICT " ++ conflictTarget t ++ doSelectText k
+    setTexts : List SetAssign -> List String
+    setTexts [] = []
+    setTexts (x :: xs) = setText x :: setTexts xs
 
-  source : InsertSource -> String
-  source (InsertValues rs) = "VALUES " ++ commaSep (valuesRows1 rs)
-  source (InsertSelect q) = selectWith q
+    onConflict : OnConflict -> String
+    onConflict NoConflict = ""
+    onConflict (ConflictNothing t) = " ON CONFLICT " ++ conflictTarget t ++ " DO NOTHING"
+    onConflict (ConflictUpdate t ss wh) =
+      " ON CONFLICT " ++ conflictTarget t ++ " DO UPDATE SET " ++ commaSep (sets1 ss) ++ whereText wh
+    onConflict (ConflictDoSelect t k) = " ON CONFLICT " ++ conflictTarget t ++ doSelectText k
 
-  dmlWhere : DmlWhere -> String
-  dmlWhere DmlNoWhere = ""
-  dmlWhere (DmlWhereExpr e) = " WHERE " ++ exprText e
-  dmlWhere (DmlWhereCurrentOf c) = " WHERE CURRENT OF " ++ printIdent c
+    source : InsertSource -> String
+    source (InsertValues rs) = "VALUES " ++ commaSep (valuesRows1 rs)
+    source (InsertSelect q) = selectWith q
 
-  bodyWith : SqlBody -> String
-  bodyWith (BodySelect q) = selectWith q
-  bodyWith (BodyInsert q) = insertWith q
-  bodyWith (BodyUpdate q) = updateWith q
-  bodyWith (BodyDelete q) = deleteWith q
+    dmlWhere : DmlWhere -> String
+    dmlWhere DmlNoWhere = ""
+    dmlWhere (DmlWhereExpr e) = " WHERE " ++ exprText e
+    dmlWhere (DmlWhereCurrentOf c) = " WHERE CURRENT OF " ++ printIdent c
 
-  cte : Cte -> String
-  cte (MkCte n cs m b) = printIdent n ++ colAliases cs ++ " AS " ++ matWord m ++ "(" ++ bodyWith b ++ ")"
+    bodyWith : SqlBody -> String
+    bodyWith (BodySelect q) = selectWith q
+    bodyWith (BodyInsert q) = insertWith q
+    bodyWith (BodyUpdate q) = updateWith q
+    bodyWith (BodyDelete q) = deleteWith q
 
-  ctes : List Cte -> List String
-  ctes [] = []
-  ctes (c :: cs) = cte c :: ctes cs
+    cte : Cte -> String
+    cte (MkCte n cs m b) = printIdent n ++ colAliases cs ++ " AS " ++ matWord m ++ "(" ++ bodyWith b ++ ")"
 
-  withText : Bool -> List Cte -> String
-  withText _ [] = ""
-  withText r (c :: cs) = "WITH " ++ recursiveWord r ++ commaSep (cte c :: ctes cs) ++ " "
+    ctes : List Cte -> List String
+    ctes [] = []
+    ctes (c :: cs) = cte c :: ctes cs
 
-  insertWith : InsertStmt -> String
-  insertWith (MkInsertStmt cs t a cols src oc ret) =
-    withText False cs ++ "INSERT INTO " ++ printQual t ++ " AS " ++ printIdent a ++ " (" ++ identList (forget cols)
-      ++ ") " ++ source src ++ onConflict oc ++ rowsReturning ret
+    withText : Bool -> List Cte -> String
+    withText _ [] = ""
+    withText r (c :: cs) = "WITH " ++ recursiveWord r ++ commaSep (cte c :: ctes cs) ++ " "
 
-  updateWith : UpdateStmt -> String
-  updateWith (MkUpdateStmt cs t a ss fr wh ret) =
-    withText False cs ++ "UPDATE " ++ printQual t ++ " AS " ++ printIdent a ++ " SET "
-      ++ commaSep (sets1 ss) ++ fromText " FROM " fr ++ dmlWhere wh ++ returning ret
+    insertWith : InsertStmt -> String
+    insertWith (MkInsertStmt cs t a cols src oc ret) =
+      withText False cs ++ "INSERT INTO " ++ printQual t ++ " AS " ++ printIdent a ++ " (" ++ identList (forget cols)
+        ++ ") " ++ source src ++ onConflict oc ++ rowsReturning ret
 
-  deleteWith : DeleteStmt -> String
-  deleteWith (MkDeleteStmt cs t a us wh ret) =
-    withText False cs ++ "DELETE FROM " ++ printQual t ++ " AS " ++ printIdent a ++ fromText " USING " us
-      ++ dmlWhere wh ++ rowsReturning ret
+    updateWith : UpdateStmt -> String
+    updateWith (MkUpdateStmt cs t a ss fr wh ret) =
+      withText False cs ++ "UPDATE " ++ printQual t ++ " AS " ++ printIdent a ++ " SET "
+        ++ commaSep (sets1 ss) ++ fromText " FROM " fr ++ dmlWhere wh ++ returning ret
 
-  selectWith : SelectStmt -> String
-  selectWith (MkSelectStmt r cs b os l o k) =
-    withText r cs ++ selectBody b ++ orderBy os ++ limitText l ++ offsetText o ++ rowLockText k
+    deleteWith : DeleteStmt -> String
+    deleteWith (MkDeleteStmt cs t a us wh ret) =
+      withText False cs ++ "DELETE FROM " ++ printQual t ++ " AS " ++ printIdent a ++ fromText " USING " us
+        ++ dmlWhere wh ++ rowsReturning ret
+
+    selectWith : SelectStmt -> String
+    selectWith (MkSelectStmt r cs b os l o k) =
+      withText r cs ++ selectBody b ++ orderBy os ++ limitText l ++ offsetText o ++ rowLockText k
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The exported printers
 
+-- `$<i+1>`, its type the context's (a PL/pgSQL body's named parameters, a PREPARE's stated types).
+bare : Nat -> String
+bare i = "$" ++ show (S i)
+
+-- `$<i+1>::<type>`, its type its statement's parameter i's.
+typed : List SqlType -> Nat -> String
+typed ts i = case inBounds i ts of
+  Yes ok => "$" ++ show (S i) ++ "::" ++ printType (index i ts)
+  No _ => bare i
+
 export
 printSelect : SelectStmt -> String
-printSelect = selectWith
+printSelect = selectWith bare
+
+||| A statement's text as the extended protocol sends it, with no parameter types (node-pg's Parse states none): each
+||| `$n` cast to its parameter's type, so the server infers nothing (an `unnest($1)` of an untyped array is 42725). A
+||| parameter past the list is bare; Emit.Codecs' preparedOf refuses any statement whose parameters and types differ
+||| in number, so a program's statement casts every one.
+export
+printTypedBody : List SqlType -> SqlBody -> String
+printTypedBody ts = bodyWith (typed ts)
 
 export
 printInsert : InsertStmt -> String
-printInsert = insertWith
+printInsert = insertWith bare
 
 export
 printUpdate : UpdateStmt -> String
-printUpdate = updateWith
+printUpdate = updateWith bare
 
 export
 printDelete : DeleteStmt -> String
-printDelete = deleteWith
+printDelete = deleteWith bare
 
 ||| A query's or data-changing statement's text (a CTE's, a PREPARE's, a PL/pgSQL statement's).
 export
 printBody : SqlBody -> String
-printBody = bodyWith
+printBody = bodyWith bare
 
 ||| An expression's text. Only NOT NULL expressions print.
 export
 printExpr : SqlExpr NotNull -> String
-printExpr = exprText
+printExpr = exprText bare
 
 lockModeText : TableLockMode -> String
 lockModeText AccessShare = "ACCESS SHARE"
@@ -581,7 +623,7 @@ lift (BodyDelete (MkDeleteStmt cs t a us wh ret)) = MkLifted False cs (BodyDelet
 ||| The lifted WITH list followed by the wrapper's own named bodies.
 withLifted : Lifted -> List String -> String
 withLifted (MkLifted _ [] _) [] = ""
-withLifted (MkLifted r cs _) extra = "WITH " ++ recursiveWord r ++ commaSep (ctes cs ++ extra) ++ " "
+withLifted (MkLifted r cs _) extra = "WITH " ++ recursiveWord r ++ commaSep (ctes bare cs ++ extra) ++ " "
 
 ||| Every row of a SELECT, counted into `target`: the whole query runs, as PERFORM would run it.
 countInto : String -> SelectStmt -> String
@@ -604,19 +646,62 @@ runText s (ExactlyInto vs) = line (printBody s ++ " INTO STRICT " ++ identList (
 runText (BodySelect q) (RowCountInto v) = countInto (printIdent v) q
 runText s (RowCountInto v) = line (printBody s ++ ";") ++ line ("GET DIAGNOSTICS " ++ printIdent v ++ " = ROW_COUNT;")
 
-checkText : CheckSpec -> String
-checkText (MkCheckSpec c ks v a) =
+-- A probe's violating keys gathered into __keys, a set (two violating rows of one key name it once), sorted: each its
+-- key columns' composite text.
+keysInto : List1 SqlIdent -> SelectStmt -> Advice -> String
+keysInto ks v a =
   let row = "ROW(" ++ commaSep (map (\i => "__v." ++ printIdent i) (forget ks)) ++ ")::text" in
   adviceLine a
-    ++ line ("SELECT coalesce(array_agg(" ++ row ++ " ORDER BY " ++ row ++ "), '{}') INTO " ++ keysVar
+    ++ line ("SELECT coalesce(array_agg(DISTINCT " ++ row ++ " ORDER BY " ++ row ++ "), '{}') INTO " ++ keysVar
       ++ " FROM (" ++ printSelect v ++ ") AS __v;")
+
+-- The call's refusal: the SQLSTATE, the constraint by name, and the gathered keys in DETAIL as one array literal of
+-- their texts (packages/run's kit.detailKeys reads exactly that).
+raiseKeys : String -> SqlIdent -> String
+raiseKeys state c =
+  line ("RAISE EXCEPTION USING ERRCODE = '" ++ state ++ "', CONSTRAINT = " ++ printTextLiteral (identText c)
+    ++ ", MESSAGE = " ++ printTextLiteral (identText c) ++ ", DETAIL = " ++ keysVar ++ "::text;")
+
+checkText : CheckSpec -> String
+checkText (MkCheckSpec st c ks v a) =
+  keysInto ks v a
     ++ line ("IF cardinality(" ++ keysVar ++ ") > 0 THEN")
-    ++ line ("\tRAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = " ++ printTextLiteral (identText c)
-      ++ ", MESSAGE = " ++ printTextLiteral (identText c) ++ ", DETAIL = array_to_string(" ++ keysVar ++ ", E'\\n');")
+    ++ "\t" ++ raiseKeys (checkSqlstate st) c
     ++ line "END IF;"
 
 lockReadText : LockRead -> String
 lockReadText r = adviceLine (advice r) ++ appendInto (into r) (rowType r) (BodySelect (query r))
+
+constraintVar : String
+constraintVar = "__constraint"
+
+conditionName : NativeCondition -> String
+conditionName ForeignKeyViolation = "foreign_key_violation"
+conditionName UniqueViolation = "unique_violation"
+
+isNative : PlStmt -> Bool
+isNative (PlNative _ _ _ _) = True
+isNative _ = False
+
+-- A natively checked statement's block: the statement, and on one of its refusals' conditions, the refusal naming the
+-- raised constraint; any other constraint's error re-raised as it came.
+nativeText : String -> List1 NativeRefusal -> String
+nativeText run (r ::: rs) =
+  line "BEGIN"
+    ++ indent run
+    ++ line ("EXCEPTION WHEN " ++ joinBy " OR " (map conditionName (nub (map condition (r :: rs)))) ++ " THEN")
+    ++ line ("\tGET STACKED DIAGNOSTICS " ++ constraintVar ++ " = CONSTRAINT_NAME;")
+    ++ concatMap arm (zip (True :: map (const False) rs) (r :: rs))
+    ++ line "\tEND IF;"
+    ++ line "\tRAISE;"
+    ++ line "END;"
+  where
+    indent : String -> String
+    indent s = concatMap (\l => "\t" ++ l ++ "\n") (lines s)
+    arm : (Bool, NativeRefusal) -> String
+    arm (first, MkNativeRefusal cond c ks v a) =
+      line ("\t" ++ (if first then "IF " else "ELSIF ") ++ constraintVar ++ " = " ++ printTextLiteral (identText c) ++ " THEN")
+        ++ indent (indent (keysInto ks v a ++ raiseKeys (conditionSqlstate cond) c))
 
 stmtText : PlStmt -> String
 stmtText (PlRun a s c) = adviceLine a ++ runText s c
@@ -627,6 +712,8 @@ stmtText (PlUpdateOldNew a u m o p n) =
       ++ " FROM __c), " ++ printIdent p ++ " || ARRAY(SELECT __c." ++ printIdent n ++ " FROM __c) INTO " ++ printIdent m
       ++ ", " ++ printIdent p ++ ";")
 stmtText (PlAssign v e) = line (printIdent v ++ " := " ++ printExpr e ++ ";")
+stmtText (PlNative a s c rs) = nativeText (adviceLine a ++ runText s c) rs
+stmtText (PlCheck c) = checkText c
 
 modeFlag : AdvisoryMode -> String
 modeFlag LockExclusive = "true"
@@ -667,17 +754,19 @@ guardText (MkRowsGuard (a ::: as)) = concatMap (arrayGuard a) (a :: as)
     arrayGuard : SqlIdent -> SqlIdent -> String
     arrayGuard first x =
       line ("IF coalesce(array_ndims(" ++ printIdent x ++ "), 1) <> 1 THEN") ++ line raise ++ line "END IF;"
-        ++ line ("IF cardinality(" ++ printIdent x ++ ") <> cardinality(" ++ printIdent first ++ ") OR array_position("
-             ++ printIdent x ++ ", NULL) IS NOT NULL THEN")
+        -- A NULL element is found by unnesting, never by array_position(x, NULL): that NULL takes the element type, and
+        -- an array of a NOT NULL domain refuses it before comparing anything.
+        ++ line ("IF cardinality(" ++ printIdent x ++ ") <> cardinality(" ++ printIdent first ++ ") OR EXISTS (SELECT FROM "
+             ++ "pg_catalog.unnest(" ++ printIdent x ++ ") AS __e(__v) WHERE __e.__v IS NULL) THEN")
         ++ line raise ++ line "END IF;"
 
 ||| A PL/pgSQL body, `DECLARE … BEGIN … END`: the claims entry and the READ COMMITTED guard (SQLSTATE 25Z01) first,
-||| then the lock statement, the statements, each under its own advice, the set-wise checks, `SET CONSTRAINTS ALL
-||| IMMEDIATE`, and the result.
+||| then the lock statement, the statements, each under its own advice, the set-wise checks, and the result.
 export
 printFnBody : FnBody lockEv dp -> String
 printFnBody (MkFnBody ds gs rs lk ss cs res) =
-  "DECLARE\n" ++ line (keysVar ++ " text[] := '{}';") ++ line "__lock record;" ++ line (discardVar ++ " bigint;") ++ concatMap declText ds
+  "DECLARE\n" ++ line (keysVar ++ " text[] := '{}';") ++ line "__lock record;" ++ line (discardVar ++ " bigint;")
+    ++ (if any isNative ss then line (constraintVar ++ " text;") else "") ++ concatMap declText ds
     ++ "BEGIN\n"
     ++ line "PERFORM set_config('grizzle_w.claims', current_setting('grizzle_r.claims'), true);"
     ++ line "IF current_setting('transaction_isolation') <> 'read committed' THEN"
@@ -688,7 +777,6 @@ printFnBody (MkFnBody ds gs rs lk ss cs res) =
     ++ lockStmtText lk
     ++ concatMap stmtText ss
     ++ concatMap checkText cs
-    ++ line "SET CONSTRAINTS ALL IMMEDIATE;"
     ++ resultText res
     ++ "END"
 
@@ -706,3 +794,23 @@ dollarTag b = go (S (length b)) 0
     -- The tag may not occur anywhere but at the close: not in the body, and not across the body's end (a body
     -- ending in `$g` would close at `$g$`'s second character).
     go (S k) n = let t = tagOf n in if isInfixOf t (b ++ substr 0 (minus (length t) 1) t) then go k (S n) else t
+
+raiseText : InternalRaise -> String
+raiseText r =
+  line ("\tRAISE EXCEPTION USING ERRCODE = " ++ printTextLiteral (raiseSqlstate r) ++ ", CONSTRAINT = "
+        ++ printTextLiteral (identText (spell (Fixed (raiseConstraint r)))) ++ ", MESSAGE = "
+        ++ printTextLiteral (raiseMessage r) ++ ";")
+
+unlessText : InternalRaise -> SelectStmt -> String
+unlessText r q = line ("IF NOT EXISTS (" ++ printSelect q ++ ") THEN") ++ raiseText r ++ line "END IF;"
+
+||| A refusing internals function's PL/pgSQL body, `BEGIN … END`: its statements, each raise `RAISE EXCEPTION USING
+||| ERRCODE, CONSTRAINT, MESSAGE` of its InternalRaise, then `RETURN true;`.
+export
+printRefusing : InternalRaise -> Refusing -> String
+printRefusing r how = "BEGIN\n" ++ body how ++ line "RETURN true;" ++ "END"
+  where
+    body : Refusing -> String
+    body (Fenced q) = unlessText r q
+    body (WriteFenced w q) = line (printInsert w ++ ";") ++ unlessText r q
+    body (Moved u) = line (printUpdate u ++ ";") ++ line "IF NOT FOUND THEN" ++ raiseText r ++ line "END IF;"

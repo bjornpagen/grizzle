@@ -4,10 +4,13 @@
  * write), itemsPage (a keyset page) and loadItems (a load), each a frozen object literal of the program's data and its
  * codecs over the runtime's wire library.
  */
-import { wire } from "@bjornpagen/grizzle-run"
+import { json, wire } from "@bjornpagen/grizzle-run"
 
 /** A value an encoder hands the runtime. */
 const encoded = (value) => Object.freeze({ tag: "Encoded", value })
+
+/** A violating key's JSON: its one text column. */
+const keyJsonOf = (column) => (key) => json.object([[column, json.of.text(key[column])]])
 
 /** A text cell, or the empty text for a cell the row lacks. */
 const text = (cell) => wire.text(cell ?? "")
@@ -61,8 +64,8 @@ export const web = Object.freeze({
 		}
 	}),
 	domains: Object.freeze([
-		{ constraint: "ItemId_check", domain: "ItemId" },
-		{ constraint: "StandardId_check", domain: "StandardId" }
+		{ schema: "qti", domain: "ItemId", constraint: "ItemId_check" },
+		{ schema: "qti", domain: "StandardId", constraint: "StandardId_check" }
 	]),
 	prologue: Object.freeze({
 		name: "s_tekc4xop4xeii7rqko46y4xupropgqidltdjuuh25rg2d5ku7ebq",
@@ -189,7 +192,11 @@ export const align = Object.freeze({
 			sqlstate: "23505",
 			constraint: "Alignment_pkey",
 			id: "Alignment.key",
-			violating: Object.freeze({ tag: "Detail", decode: (detail) => [detail] })
+			violating: Object.freeze({
+				tag: "Detail",
+				decode: (detail) => [Object.freeze({ item: detail })]
+			}),
+			keyJson: keyJsonOf("item")
 		}),
 		Object.freeze({
 			sqlstate: "23503",
@@ -207,8 +214,9 @@ export const align = Object.freeze({
 					}),
 					encode: (input) => encoded([input.item])
 				}),
-				decode: (cells) => text(cells[0])
-			})
+				decode: (cells) => Object.freeze({ item: text(cells[0]) })
+			}),
+			keyJson: keyJsonOf("item")
 		})
 	])
 })
@@ -293,7 +301,11 @@ export const loadItems = Object.freeze({
 			sqlstate: "23505",
 			constraint: "Item_pkey",
 			id: "Item.key",
-			violating: Object.freeze({ tag: "Detail", decode: (detail) => [detail] })
+			violating: Object.freeze({
+				tag: "Detail",
+				decode: (detail) => [Object.freeze({ id: detail })]
+			}),
+			keyJson: keyJsonOf("id")
 		})
 	])
 })

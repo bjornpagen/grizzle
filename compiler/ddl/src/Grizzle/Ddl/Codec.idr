@@ -1,8 +1,9 @@
 module Grizzle.Ddl.Codec
 
 -- An installed object as the snapshot stores it: its key, its kind, the keys its CREATE resolved (so a later drop
--- or rebuild orders by them), the statements that created it (the printed DDL is the one equality between an
--- installed object and a planned one) and the parts a migration diffs by name: a table's persistence, columns
+-- or rebuild orders by them), the statements that created it, what it is attached to and whether its name is its
+-- content (each stated from the typed object, so no reader recovers them from a key's spelling), and the parts a
+-- migration diffs by name (two stored objects are equal member by member, Eq StoredObject): a table's persistence, columns
 -- (type, NOT NULL name, fill), primary key and constraints; a domain's base and checks; a function's signature and
 -- callers, and the statement that drops it. A stored object holds text, never the AST, so nothing read back can enter an install plan.
 
@@ -66,6 +67,17 @@ data StoredParts : Type where
   ||| tell which columns a stored foreign key holds.
   ForeignKeyParts : (cols : List String) -> (targetCols : List String) -> StoredParts
 
+||| What an object lives and goes with, stated when it is stored from its typed object (never recovered from its key's
+||| spelling): itself, or the object it is attached to (a foreign key's, an index's, a policy's or row security's table,
+||| a grant's target).
+public export
+data StoredOwner = OwnObject | OwnedBy ObjKey
+
+||| How an object is named: by its author (a nominal object, diffed under its key) or by the digest of its content (a
+||| table, composite type or function of the internals schema named `t_…`, `st_…`, `d_…`, `w_…` or `a_…`).
+public export
+data StoredNaming = AuthorNamed | ContentNamed
+
 public export
 record StoredObject where
   constructor MkStoredObject
@@ -75,6 +87,46 @@ record StoredObject where
   statements : NonEmpty String
   drop       : String
   parts      : StoredParts
+  owner      : StoredOwner
+  naming     : StoredNaming
+
+-- Structural equality of the stored forms, member by member (a migration compares two objects of one key by these,
+-- never by their printed statements alone).
+export
+Eq StoredPart where
+  a == b = a.name == b.name && a.definition == b.definition
+
+export
+Eq StoredFill where
+  FillSupplied == FillSupplied = True
+  FillGenerated a == FillGenerated b = a == b
+  FillXact == FillXact = True
+  _ == _ = False
+
+export
+Eq StoredColumn where
+  a == b = a.name == b.name && a.type == b.type && a.notNull == b.notNull && a.fill == b.fill
+
+export
+Eq ConstraintKind where
+  UniqueConstraint == UniqueConstraint = True
+  CheckConstraint == CheckConstraint = True
+  RefinementConstraint a == RefinementConstraint b = a == b
+  _ == _ = False
+
+export
+Eq StoredConstraint where
+  a == b = a.kind == b.kind && a.part == b.part
+
+export
+Eq StoredParts where
+  NoParts == NoParts = True
+  TableParts l1 cs1 pk1 ks1 == TableParts l2 cs2 pk2 ks2 =
+    l1 == l2 && neToList cs1 == neToList cs2 && pk1 == pk2 && ks1 == ks2
+  DomainParts b1 cs1 == DomainParts b2 cs2 = b1 == b2 && cs1 == cs2
+  FunctionParts ts1 cs1 == FunctionParts ts2 cs2 = ts1 == ts2 && cs1 == cs2
+  ForeignKeyParts cs1 ts1 == ForeignKeyParts cs2 ts2 = cs1 == cs2 && ts1 == ts2
+  _ == _ = False
 
 ||| A foreign key's column pairs, own and referenced, a PERIOD key's period last.
 export
@@ -123,10 +175,44 @@ kindAndParts (DbRlsEnable _)     = (KRlsEnable, NoParts)
 kindAndParts (DbRlsPolicy _)     = (KPolicy, NoParts)
 kindAndParts (DbPublicRevoke _ _) = (KGrant, NoParts)
 
-||| The stored form of an object; its dependencies sorted and without repeats.
+-- The object an attached object lives and goes with, from its own typed fields.
+ownerOf : DbObject lockEv -> StoredOwner
+ownerOf (DbForeignKey fk) = OwnedBy (typeRelKey fk.table)
+ownerOf (DbIndex i) = OwnedBy (typeRelKey i.table)
+ownerOf (DbRlsEnable t) = OwnedBy (typeRelKey t)
+ownerOf (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ _ _)) = OwnedBy (typeRelKey t)
+ownerOf (DbGrant _ g) = OwnedBy (target g)
+  where
+    target : GrantObj k -> ObjKey
+    target (GrantUsage s _) = schemaKey s
+    target (GrantSelect q _ _) = typeRelKey q
+    target (GrantStagingTableInsert q _ _) = typeRelKey q
+    target (GrantInsert _ q _ _) = typeRelKey q
+    target (GrantUpdate _ q _ _) = typeRelKey q
+    target (GrantDelete _ q _) = typeRelKey q
+    target (GrantConnect r) = roleKey (roleIdent r)
+ownerOf _ = OwnObject
+
+-- Whether an object is named by its content: a table, composite type or function whose own name Grizzle.Name reads
+-- as a content name. (Read from the object's own name once, here, until Ddl.Object's objects carry their Name object.)
+byName : Space -> QualIdent -> StoredNaming
+byName sp q = case (parse SchemaSpace (identText q.schema), parse sp (identText q.name)) of
+  (Found (InternalsSchema _), Found (Content _ _)) => ContentNamed
+  _ => AuthorNamed
+
+namingOf : DbObject lockEv -> StoredNaming
+namingOf (DbTable t) = byName InternalRelationSpace t.name
+namingOf (DbComposite c) = byName InternalRelationSpace c.name
+namingOf (DbFunction f) = byName InternalFunctionSpace (fnName f)
+namingOf (DbWriteFunction w) = byName InternalFunctionSpace (writeSpec w).name
+namingOf _ = AuthorNamed
+
+||| The stored form of an object; its dependencies sorted and without repeats, its owner and naming from its typed fields.
 export
 storedOf : DbObject lockEv -> StoredObject
-storedOf o = let (k, ps) = kindAndParts o in MkStoredObject (objKey o) k (sort (nub (objDeps o))) (printDdl o) (printDrop o) ps
+storedOf o =
+  let (k, ps) = kindAndParts o in
+  MkStoredObject (objKey o) k (sort (nub (objDeps o))) (printDdl o) (printDrop o) ps (ownerOf o) (namingOf o)
 
 -- Text forms of the closed sums, and their inverses by match (no list to drift) ---------------------------------------
 
@@ -173,6 +259,29 @@ kindText KWriteFunction = "writeFunction"
 kindText KGrant = "grant"
 kindText KRlsEnable = "rlsEnable"
 kindText KPolicy = "policy"
+
+export
+Eq ObjKind where
+  a == b = kindText a == kindText b
+
+export
+Eq StoredOwner where
+  OwnObject == OwnObject = True
+  OwnedBy a == OwnedBy b = a == b
+  _ == _ = False
+
+export
+Eq StoredNaming where
+  AuthorNamed == AuthorNamed = True
+  ContentNamed == ContentNamed = True
+  _ == _ = False
+
+||| Two stored objects are one exactly when every member is: key, kind, dependencies, statements, drop, parts, owner
+||| and naming.
+export
+Eq StoredObject where
+  a == b = a.key == b.key && a.kind == b.kind && a.deps == b.deps && neToList a.statements == neToList b.statements
+           && a.drop == b.drop && a.parts == b.parts && a.owner == b.owner && a.naming == b.naming
 
 export
 kindOf : String -> Lookup ObjKind
@@ -235,9 +344,18 @@ partsJson (DomainParts b cs) = JObject [("base", str b), ("checks", JArray (map 
 partsJson (FunctionParts ts cs) = JObject [("callers", strs cs), ("kind", str "function"), ("paramTypes", strs ts)]
 partsJson (ForeignKeyParts cs ts) = JObject [("columns", strs cs), ("kind", str "foreignKey"), ("targetColumns", strs ts)]
 
+ownerJson : StoredOwner -> Json
+ownerJson OwnObject = JObject [("kind", str "own")]
+ownerJson (OwnedBy k) = JObject [("key", keyJson k), ("kind", str "ownedBy")]
+
+namingText : StoredNaming -> String
+namingText AuthorNamed = "author"
+namingText ContentNamed = "content"
+
 ||| A stored object as canonical JSON (members in name order, as printJson prints them).
 export
 storedJson : StoredObject -> Json
 storedJson s =
   JObject [ ("deps", JArray (map keyJson s.deps)), ("drop", str s.drop), ("key", keyJson s.key), ("kind", str (kindText s.kind))
-          , ("parts", partsJson s.parts), ("statements", strs (neToList s.statements)) ]
+          , ("naming", str (namingText s.naming)), ("owner", ownerJson s.owner), ("parts", partsJson s.parts)
+          , ("statements", strs (neToList s.statements)) ]

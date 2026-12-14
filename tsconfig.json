@@ -209,7 +209,18 @@
 						}
 					},
 					{
-						"include": ["compiler/lower/test/golden/boundary/boundary.schema.g.ts"],
+						"include": [
+							"compiler/lower/test/golden/boundary/boundary.schema.g.ts",
+							"compiler/lower/test/golden/lock-pair/shelves.schema.g.ts",
+							"compiler/lower/test/golden/pantry-packageof/pantry.schema.g.ts",
+							"compiler/lower/test/golden/qti-media/timeback.schema.g.ts",
+							"compiler/lower/test/golden/qti-modulepaths/timeback.schema.g.ts",
+							"compiler/lower/test/golden/qti-media-whole/timeback.schema.g.ts",
+							"compiler/lower/test/golden/qti-media-given/timeback.schema.g.ts",
+							"compiler/lower/test/golden/shop/shop.schema.g.ts",
+							"compiler/lower/test/golden/guard/guard.schema.g.ts",
+							"compiler/lower/test/golden/put/guard.schema.g.ts"
+						],
 						"options": {
 							"diagnosticSeverity": {
 								"preferEffectArray": "off"
@@ -217,14 +228,19 @@
 						}
 					},
 					{
-						"include": ["scripts/pack.ts", "scripts/boundary.ts"],
+						"include": [
+							"scripts/pack.ts",
+							"scripts/boundary.ts",
+							"compiler/lower/test/detail-keys.ts"
+						],
 						"options": {
 							"diagnosticSeverity": {
 								"nodeBuiltinImport": "off",
 								"globalJson": "off",
 								"preferEffectArray": "off",
 								"preferEffectString": "off",
-								"preferEffectRecord": "off"
+								"preferEffectRecord": "off",
+								"globalConsole": "off"
 							}
 						}
 					}
@@ -245,8 +261,8 @@
 		"scripts/dev",
 		"scripts/pack.ts",
 		"scripts/boundary.ts",
-		"compiler/lower/test/golden/boundary",
-		"compiler/lower/test/golden/host/transport.g.d.ts",
+		"compiler/lower/test/golden",
+		"compiler/lower/test/detail-keys.ts",
 		"oxlint.config.ts",
 		"oxlint.ast.config.ts",
 		"pg.config.ts",

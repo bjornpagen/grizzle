@@ -13,8 +13,12 @@ opts = "--total"
 sourcedir = "src"
 modules = Grizzle.Emit.Codecs
         , Grizzle.Emit.Dts
+        , Grizzle.Emit.Admin
         , Grizzle.Emit.Js
         , Grizzle.Emit.Http
         , Grizzle.Emit.Mcp
         , Grizzle.Emit.OpenApi
         , Grizzle.Lower.Locks
+        , Grizzle.Lower.Program
+        , Grizzle.Lower.Login
+        , Grizzle.Emit.LoginData

@@ -125,6 +125,19 @@ decimalSql x = case unpack x of
       _ => Internal (MkIce ("Logical.Sql: not a decimal: " ++ x))
 
 sqlLit : SqlNames -> ScalarTy -> Literal -> Outcome (SqlExpr NotNull)
+sqlLit ns t@(TyEnum q _) v = case v of
+    LitText x => handle x
+    LitTyped x => handle x
+    _ => Internal (MkIce "Logical.Sql: a non-handle literal at an enumeration")
+  where
+    -- An enumeration's value is its handle's code in the installation's codebook, cast to its domain: the domain is
+    -- a smallint, so the handle's text would not parse (22P02). The checker admitted the handle as one the description
+    -- declares, and the codebook is carried to this description, so every declared handle holds a live code there: a
+    -- handle with none is an internal error, never the author's.
+    handle : String -> Outcome (SqlExpr NotNull)
+    handle x = case ns.enumCode q x of
+      Found n => Done (ECast (ELit (LitInt (natToInteger n))) (sqlTypeOf ns t))
+      Missing => Internal (MkIce ("Logical.Sql: the handle " ++ x ++ " of " ++ q.name ++ " holds no live code in the codebook"))
 sqlLit ns t (LitText x) = mapOutcome (\l => ECast (ELit l) (sqlTypeOf ns t)) (textSql x)
 sqlLit ns t (LitInteger i) = Done (ECast (ELit (LitInt i)) (sqlTypeOf ns t))
 sqlLit ns t (LitDecimal d) = mapOutcome (\l => ECast (ELit l) (sqlTypeOf ns t)) (decimalSql d)

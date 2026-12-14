@@ -321,7 +321,7 @@ nameTags : List (String, String)
 nameTags =
   [ ("w", "WriteFn"), ("a", "ApplyFn"), ("t", "CompositeType"), ("st", "StagingTable"), ("d", "StoredTable")
   , ("s", "Statement"), ("v", "VerifyPrepared"), ("cr", "ClaimReader"), ("cw", "ClaimWriter"), ("cd", "ClaimDomain")
-  , ("ch", "ChangeTable") ]
+  , ("ch", "ChangeTable"), ("pd", "ParameterDomain"), ("pc", "ParameterCheck") ]
 
 public export
 tagListed : String -> String -> List (String, String) -> Bool
@@ -355,6 +355,7 @@ record NameTag where
 ||| verifier's prepared statements `v_`.
 public export
 data ContentKind = WriteFn | ApplyFn | CompositeType | StagingTable | StoredTable | Statement | VerifyPrepared
+                 | ParameterDomain | ParameterCheck
 
 ||| A content kind's leading tag.
 export
@@ -366,6 +367,8 @@ contentNameTag StagingTable = MkNameTag "st" "StagingTable" Refl
 contentNameTag StoredTable = MkNameTag "d" "StoredTable" Refl
 contentNameTag Statement = MkNameTag "s" "Statement" Refl
 contentNameTag VerifyPrepared = MkNameTag "v" "VerifyPrepared" Refl
+contentNameTag ParameterDomain = MkNameTag "pd" "ParameterDomain" Refl
+contentNameTag ParameterCheck = MkNameTag "pc" "ParameterCheck" Refl
 
 export
 contentPrefix : ContentKind -> String
@@ -373,7 +376,7 @@ contentPrefix k = (contentNameTag k).word
 
 ||| Every content kind, each once.
 allContentKinds : List ContentKind
-allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared]
+allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared, ParameterDomain, ParameterCheck]
 
 ||| The leading tags of the classes of author-named internals objects.
 claimReaderTag, claimWriterTag, claimDomainTag, changeTableTag : NameTag
@@ -390,6 +393,8 @@ contentTag StagingTable = 3
 contentTag StoredTable = 4
 contentTag Statement = 5
 contentTag VerifyPrepared = 6
+contentTag ParameterDomain = 7
+contentTag ParameterCheck = 8
 
 -- Equality by constructor, independent of the spelling, so the round-trip and collision checks test the speller.
 export
@@ -999,6 +1004,8 @@ contentSpace StagingTable = InternalRelationSpace
 contentSpace StoredTable = InternalRelationSpace
 contentSpace Statement = StatementSpace
 contentSpace VerifyPrepared = PreparedSpace
+contentSpace ParameterDomain = InternalRelationSpace
+contentSpace ParameterCheck = ConstraintSpace
 
 derivedSpace : DerivedKind -> Space
 derivedSpace PrimaryKeyName = RelationSpace
@@ -1209,6 +1216,8 @@ contentOf k bs = contentNameOf (sha256Domain (kindDomain k) bs)
     kindDomain StoredTable = digestDomain "grizzle.name.d" Refl
     kindDomain Statement = digestDomain "grizzle.name.s" Refl
     kindDomain VerifyPrepared = digestDomain "grizzle.name.v" Refl
+    kindDomain ParameterDomain = digestDomain "grizzle.name.pd" Refl
+    kindDomain ParameterCheck = digestDomain "grizzle.name.pc" Refl
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Parsing
@@ -1375,7 +1384,7 @@ parse InternalRelationSpace t =
         _ => Missing
       _ => Missing
     internalKeyIn _ = Missing
-parse ConstraintSpace t = fixedIn ConstraintSpace t
+parse ConstraintSpace t = firstFound id [fixedIn ConstraintSpace t, contentIn ConstraintSpace (segments t)]
 parse (TableConstraintSpace on) t = mapLookup (TableConstraint on) (case segments t of
     [d] => mapLookup DeclaredConstraint (userSeg d)
     [c, tag, "check"] => case (userSeg c, userSeg tag) of

@@ -110,7 +110,8 @@ storedGrant : List String -> String -> Json
 storedGrant parts drop =
   JObject [ ("deps", JArray []), ("drop", JString drop)
           , ("key", JObject [("class", JString "grant"), ("parts", JArray (map JString parts))])
-          , ("kind", JString "grant"), ("parts", JObject [("kind", JString "none")]), ("statements", JArray [JString "GRANT"]) ]
+          , ("kind", JString "grant"), ("naming", JString "author"), ("owner", JObject [("kind", JString "own")])
+          , ("parts", JObject [("kind", JString "none")]), ("statements", JArray [JString "GRANT"]) ]
 
 reads : Json -> Bool
 reads j = case readStored [] j of

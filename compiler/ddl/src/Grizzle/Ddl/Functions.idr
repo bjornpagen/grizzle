@@ -6,8 +6,8 @@ module Grizzle.Ddl.Functions
 -- - a write or apply function: Lower.Write's FnSpec, owned by the grizzle role's writer role, callable by its read
 --   role alone (Ddl.Function.mintWriteFunction);
 -- - a claims accessor: one per claim and side, callable by that side's roles;
--- - an installation function a login calls itself (fence, diagnose, handshake, cache probe, lease, plan verdict):
---   owned by the internals role, callable by logins, STABLE when it reads and VOLATILE when it writes;
+-- - an internals function (fence, diagnose, handshake, lease, transition): N-MIGRATE's Migrate.AdminFunctions, minted
+--   by Ddl.Function.mintInternal;
 -- - a declared function: its author's body, never VOLATILE, callable by every read and writer role.
 
 import Grizzle.Base.Prelude
@@ -46,48 +46,6 @@ readAccessor a rs = DbFunction (mintReadAccessor a.name a.domain a.body rs)
 export
 writeAccessor : AccessorSpec -> List (RoleRef WriterRole) -> DbObject lockEv
 writeAccessor a ws = DbFunction (mintWriteAccessor a.name a.domain a.body ws)
-
--- Installation functions --------------------------------------------------------------------------------------------
-
--- The functions a login calls itself. PostgreSQL checks EXECUTE when it plans and initializes a statement, so the
--- prologue's fence is the login's to execute (its set_config('role', ...) takes effect later); the others run as the
--- login outside the prologue. No grizzle role calls them.
-public export
-data AdminFn = Fence | Diagnose | Handshake | CacheProbeBump | LeaseBinding | RecordPlanVerdict
-
--- Each function's body shape, fixed by the function: a read is a SELECT (STABLE), a write any statement (VOLATILE).
-public export
-AdminBodyOf : AdminFn -> Type
-AdminBodyOf Fence             = SelectStmt
-AdminBodyOf Diagnose          = SelectStmt
-AdminBodyOf Handshake         = SelectStmt
-AdminBodyOf CacheProbeBump    = SqlBody
-AdminBodyOf LeaseBinding      = SqlBody
-AdminBodyOf RecordPlanVerdict = SqlBody
-
-adminBody : (fn : AdminFn) -> AdminBodyOf fn -> AdminBody
-adminBody Fence             q = AdminRead q
-adminBody Diagnose          q = AdminRead q
-adminBody Handshake         q = AdminRead q
-adminBody CacheProbeBump    b = AdminWrite b
-adminBody LeaseBinding      b = AdminWrite b
-adminBody RecordPlanVerdict b = AdminWrite b
-
-public export
-record AdminSpec where
-  constructor MkAdminSpec
-  fn        : AdminFn
-  name      : QualIdent
-  params    : List FnParam
-  result    : FnResult
-  0 argsFit : (length params + outColumns result <= 100) = True
-  body      : AdminBodyOf fn
-
-||| An installation function's object, owned by the internals role, callable by every login.
-export
-adminFunction : RoleRef InternalsRole -> List (RoleRef LoginRole) -> AdminSpec -> DbObject lockEv
-adminFunction owner logins a =
-  DbFunction (mintAdmin a.name a.params a.result a.argsFit owner (adminBody a.fn a.body) logins)
 
 -- Declared functions -------------------------------------------------------------------------------------------------
 
