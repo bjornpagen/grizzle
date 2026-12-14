@@ -1,23 +1,22 @@
 /**
- * An installation drafted at grizzle 95f9bdfb, metis production's last reinstall, holding data, is carried to this
- * grizzle by `grizzle generate` and `grizzle migrate`: generate crosses its committed snapshot through every crossing of
- * core/crossing.ts and drafts the migration from it, and migrate applies it. Each case installs the schema at
- * 95f9bdfb's own command line, in its spelling (crossing.fixtures.ts cutoverText), in a tree of that commit
- * (test/support/pg/migrate/previous.ts), writes the case's items into it, then repins: this grizzle's generate over the
- * same migrations directory, the schema as this grizzle states it (test/support/pg/cli/fixture.ts crossing), then
- * check, migrate and drift, which pass. The installation then holds the catalog a fresh installation of the schema at
- * this grizzle holds, loaded with the same items, and every table's rows are that installation's; a follow-up change
- * of the schema generates and migrates. The cutover's record holds a constant of each form a record before constants'
- * bodies held by its header alone (an SQL constant, a literal pack and a PL/pgSQL constant, read apart from the
- * crossing: crossing.fixtures.ts recordedConstantForms), each crossed to a crossed constant, and the record generate
- * commits holds every constant's body, no crossed constant. A second cutover, at b929db05 (crossing.fixtures.ts
- * rowFunctionPin), installs the same schema in that commit's spelling: its record holds Heavy's row function by its
- * header alone under the name this grizzle installs it by, so its crossing holds that crossed PL/pgSQL constant at the
- * target's own identity, the arm 95f9bdfb's renamed row functions never reach ("a crossed PL/pgSQL constant held under
- * its name"). A case may instead install fresh through the crossing ("a fresh installation through the crossing"):
- * the cutover's folder generated but never migrated there, this grizzle migrates the whole history, the cutover's folder
- * and the crossing, on an empty database, each folder recorded in the ledger where the folders before it put it
- * (adapter/migrate/apply.ts ledgerPlaces), and its items are written once it stands.
+ * An installation drafted at a keyless pin after e40af629 (crossing.fixtures.ts crossedCutovers: 2248ec04, PS-1280's,
+ * and 11b84f98, main's last before keys), holding data, is carried to this grizzle by `grizzle generate` and `grizzle
+ * migrate`: generate crosses its committed snapshot through every crossing of core/crossing.ts and drafts the migration
+ * from it, and migrate applies it. Each case installs the schema at the pin's own command line, in its spelling
+ * (crossing.fixtures.ts storedGrantPinText), in a tree of that commit (test/support/pg/migrate/previous.ts), writes the
+ * case's items into it, then repins: this grizzle's generate over the same migrations directory, the schema as this
+ * grizzle states it (test/support/pg/cli/fixture.ts crossing), each judge log the record holds retired by its declared
+ * drop (generatedRetiringJudgeLogs), then check, migrate and drift, which pass. The installation then holds the catalog
+ * a fresh installation of the schema at this grizzle holds, loaded with the same items, and every table's rows are that
+ * installation's; a follow-up change of the schema generates and migrates; and the record generate commits holds every
+ * constant's body, no crossed constant. A case may instead install fresh through the crossing ("a fresh installation
+ * through the crossing"): the pin's folder generated but never migrated there, this grizzle migrates the whole history,
+ * the pin's folder and the crossing, on an empty database, each folder recorded in the ledger where the folders before
+ * it put it (adapter/migrate/apply.ts ledgerPlaces), and its items are written once it stands.
+ *
+ * A cutover at e40af629 or before (95f9bdfb, the kept case) holds Steep by CREATE TABLE AS under a view over its
+ * domain-typed columns, which PostgreSQL alters under no view: generate refuses its crossing, typed, naming the pin to
+ * migrate at first.
  *
  * `grizzle check` holds each committed folder's literal packs to the layout that folder stands at in the chain's history
  * (deploy/ledger/ledger.ts folderPlaces, internalNameAt): the cutover's folders to their former names, the crossing's
@@ -29,10 +28,9 @@
  * `rooted`); and once it ran, no text PostgreSQL keeps of the installation (a function's source or settings, a
  * trigger's arguments) names one by its former name (formerNamesHeld).
  *
- * The login reads the stored derived relation Steep, so it holds privileges on it; the cutover's record holds Steep
- * as a crossedStoredTable (core/crossing.ts), which the crossing drops and creates again, so every privilege the
- * target states on it is granted again (deploy/diff/diff.ts droppedNames, resetObjects), and the crossed catalog, its
- * grants among it, is a fresh installation's, and after the follow-up folder a fresh installation's at the follow-up.
+ * The login reads the stored derived relation Steep, so it holds privileges on it; the crossing carries Steep's table
+ * in place, its grants with it, and the crossed catalog, its grants among it, is a fresh installation's, and after the
+ * follow-up folder a fresh installation's at the follow-up.
  *
  * Oracle: a fresh installation at this grizzle of the same schema and facts (sameCatalog, grants and published tables
  * among it, and the rows of every table of its schemas read as text).
@@ -43,24 +41,15 @@ import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import {
-	Array as Arr,
-	Effect,
-	FileSystem,
-	Option,
-	Order,
-	Record as Rec,
-	String as Str
-} from "effect"
+import { Array as Arr, Effect, FileSystem, Order, Record as Rec, String as Str } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
 import { crossings } from "#compiler/core/crossing.ts"
-import { internalNameOfFormer, internalsSchema } from "#compiler/core/identity.ts"
+import { internalsSchema } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import {
 	type CrossingCase,
 	type CrossingFeature,
 	type CrossingPath,
-	constantForms,
 	crossingCases,
 	crossingPaths,
 	crossingPlanOf,
@@ -69,13 +58,9 @@ import {
 	holdsCrossedConstant,
 	type ItemFact,
 	itemsOf,
-	plConstantNames,
-	recordedConstantForms,
-	rowFunctionPin,
-	rowFunctionPinText,
-	storedGrantPin,
-	storedGrantPinText,
+	crossedCutovers,
 	generatedRetiringJudgeLogs,
+	judgeLogsOf,
 	writtenAtCutover
 } from "#test/pg/migrate/crossing.fixtures.ts"
 import { letterKey } from "#test/pg/migrate/v1-adoption.fixtures.ts"
@@ -97,31 +82,6 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 const cutover = crossings[0].pin
 
 /**
- * The harness's configuration as b929db05's configuration states it (rowFunctionPin): the cutover's members with its
- * plan-advice setting, and its connection's transport whole, its routing and its credential among it, the credential's
- * password and each login's sign-in wrapped again as that commit's.
- */
-const rowFunctionPinMembers: ReadonlyArray<string> = [
-	"\tmigrations: base.migrations,",
-	"\trolePrefixBytes: base.rolePrefixBytes,",
-	"\tplanAdvice: base.planAdvice,",
-	"\tconnection: Effect.map(base.connection, (c) => {",
-	"\t\tconst { credential, ...transport } = c.transport",
-	"\t\treturn {",
-	"\t\t\tdriver: c.driver,",
-	"\t\t\ttransport: {",
-	"\t\t\t\t...transport,",
-	'\t\t\t\tcredential: credential.kind === "password" ? { kind: "password", password: (role) => Effect.map(credential.password(role), own) } : credential',
-	"\t\t\t},",
-	"\t\t\tdatabase: c.database,",
-	"\t\t\troleSpace: c.roleSpace,",
-	"\t\t\trole: c.role,",
-	'\t\t\tsignIn: (role) => Effect.map(c.signIn(role), (s) => (s.kind === "password" ? { ...s, password: own(s.password) } : s))',
-	"\t\t}",
-	"\t}),"
-]
-
-/**
  * Each text PostgreSQL keeps of the installation's schemas $2 that names an object of its internals schema $1 by the name
  * a former layout gave it, `__` and its name (core/identity.ts formerInternalName), as a word of its own: every function's
  * source, every function's settings and every trigger's arguments, the texts PostgreSQL follows no rename into. Each row
@@ -138,28 +98,19 @@ const formerNamesHeld = `WITH formers AS (
 )
 SELECT x.place, '__' || f.name FROM texts AS x, formers AS f WHERE x.text ~ ('(^|[^a-z0-9_])__' || f.name || '($|[^a-z0-9_])') ORDER BY 1, 2`
 
-/** The cutovers a case installs at: 95f9bdfb, the roster's first; b929db05, whose row functions stand under this
- * grizzle's names; and e40af629, whose record grants columns of a stored table it holds by CREATE TABLE AS
- * (storedGrantPin), each with its configuration's members and its spelling of the schema. */
-const cutovers = [
-	{ pin: cutover, members: cutoverMembers, text: cutoverText },
-	{ pin: rowFunctionPin, members: rowFunctionPinMembers, text: rowFunctionPinText },
-	{ pin: storedGrantPin, members: rowFunctionPinMembers, text: storedGrantPinText }
-] as const
-
 /** An installation drafted at the cutover holding data is carried by generate and migrate to a fresh installation's
  * catalog and rows. */
 export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndMigrateToAFreshInstallationsCatalogAndRows =
 	property.exhaust(
 		finite((source) => ({
-			at: source.draw(element(cutovers)),
+			at: source.draw(element(crossedCutovers)),
 			which: source.draw(element(crossingCases)),
 			path: source.draw(element(crossingPaths))
 		})),
 		{
 			needs: { caseSubstrate: Substrate.fresh(baseSubstrate), checkout: Checkout.dir },
-			situations: [...crossingCases, ...crossingPaths, ...constantForms],
-			box: "an installation at 95f9bdfb, b929db05 or e40af629 holding no item, and one holding items of both kinds of its roster, crossed or installed fresh through the crossing",
+			situations: [...crossingCases, ...crossingPaths],
+			box: "an installation at 2248ec04 or 11b84f98 holding no item, and one holding items of both kinds of its roster, crossed or installed fresh through the crossing",
 			check:
 				({ caseSubstrate }, c: Case<CrossingFeature>) =>
 				({
@@ -167,7 +118,7 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 					which,
 					path
 				}: {
-					readonly at: (typeof cutovers)[number]
+					readonly at: (typeof crossedCutovers)[number]
 					readonly which: CrossingCase
 					readonly path: CrossingPath
 				}) =>
@@ -214,17 +165,6 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 							if (path !== "a fresh installation through the crossing") {
 								yield* ran(old.root, before, "migrate", "at the cutover")
 							}
-							const committed = `${before}/migrations/${crossed}`
-							const entries = yield* fs.readDirectory(committed)
-							const init = defined(
-								Arr.findFirst(entries, Str.endsWith("_init")).pipe(Option.getOrUndefined),
-								"the cutover's init folder"
-							)
-							const cutoverManifest = yield* fs.readFileString(`${committed}/manifest.json`)
-							const cutoverSetup = yield* fs.readFileString(`${committed}/${init}/01-setup.sql`)
-							for (const form of recordedConstantForms(cutoverManifest, cutoverSetup)) {
-								c.note(form)
-							}
 							const crossedPlan = yield* crossingPlanOf(crossed, "repinned")
 							if (path !== "a fresh installation through the crossing") {
 								yield* writtenAtCutover(crossedPlan, crossed, items)
@@ -245,24 +185,6 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 								!holdsCrossedConstant(repinnedManifest),
 								"generate commits every constant's body: its record holds no crossed constant"
 							)
-							/** Each PL/pgSQL constant the cutover recorded that the repinned record holds, under its name or the
-							 * one its former lead names in the internals schema (internalNameOfFormer). */
-							const repinnedConstants = plConstantNames(repinnedManifest)
-							const held = Arr.filter([...plConstantNames(cutoverManifest)], (name) =>
-								Arr.some(
-									[name, internalNameOfFormer(name)],
-									(n) => n !== undefined && repinnedConstants.has(n)
-								)
-							)
-							if (Arr.isReadonlyArrayNonEmpty(held)) {
-								c.note("a crossed PL/pgSQL constant held under its name")
-							}
-							if (at.pin === rowFunctionPin) {
-								assert.ok(
-									Arr.isReadonlyArrayNonEmpty(held),
-									"b929db05's record holds Heavy's row function under this grizzle's name: the crossing holds it, never drops it"
-								)
-							}
 							if (path === "a crossing refused at its grant, nothing of it committed") {
 								/** The installation's own state: where its ledger stands, the folders it holds, and whether its
 								 * internals schema exists, as the cluster's superuser reads them. */
@@ -440,29 +362,30 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 	)
 
 /**
- * The cutover's judge log, a state table this grizzle no longer installs, holds the crossing: an installation the
- * cutover installed and migrated, repinned, is refused by `generate` as CrossingRecreates naming its `__judge_log_`
- * table, retired (no object of the target to carry it to), and generate commits nothing: the committed directory is
- * the cutover's, file for file. The crossing never drops the table's rows unseen.
+ * A cutover at e40af629 or before holds its stored derived relation Steep by CREATE TABLE AS under a view over its
+ * domain-typed columns, which PostgreSQL alters under no view, so no crossing carries it in place: an installation the
+ * cutover (95f9bdfb) installed and migrated, repinned with its judge log's drop declared (generatedRetiringJudgeLogs'
+ * declarations), is refused by `generate` as CrossingRecreates naming Steep and the pin to migrate at first, after
+ * e40af629, and generate commits nothing: the committed directory is the cutover's, file for file.
  */
-export const theCutoversJudgeLogIsRefusedTypedByGenerateNamingItAndNothingIsCommitted =
+export const aCutoverAtOrBeforeE40af629IsRefusedTypedAtItsStoredRelationNamingThePinToMigrateAtFirst =
 	property.exhaust(
 		finite(() => cutover),
 		{
 			needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
-			situations: ["the cutover's judge log refused"],
-			box: "one installation at 95f9bdfb holding its judge log, repinned",
+			situations: ["a stored relation no crossing carries, refused"],
+			box: "one installation at 95f9bdfb holding Steep and its judge log, repinned",
 			check:
-				({ caseSubstrate }, c: Case<"the cutover's judge log refused">) =>
+				({ caseSubstrate }, c: Case<"a stored relation no crossing carries, refused">) =>
 				(pin: string) =>
 					Effect.provideServiceEffect(
 						Effect.gen(function* () {
-							c.note("the cutover's judge log refused")
+							c.note("a stored relation no crossing carries, refused")
 							const substrate = yield* Substrate
 							const fs = yield* FileSystem.FileSystem
 							const caFile = substrate.cluster.tls.caFile
 							const old = yield* treeAt(pin, cutoverMembers)
-							const crossed = yield* letterKey("judged")
+							const crossed = yield* letterKey("steep")
 							const connection = ownerOn(substrate.cluster, substrate.database)
 							const spec = {
 								schemas: [
@@ -470,7 +393,7 @@ export const theCutoversJudgeLogIsRefusedTypedByGenerateNamingItAndNothingIsComm
 								],
 								connection
 							}
-							const before = yield* treeWorkspace(old, "judged")
+							const before = yield* treeWorkspace(old, "steep")
 							yield* writeTreeConfig(old, before, spec, cutoverText(crossed))
 							for (const command of ["generate", "migrate"]) {
 								const r = yield* treeBin(old.root, before, [command], caFile)
@@ -480,20 +403,27 @@ export const theCutoversJudgeLogIsRefusedTypedByGenerateNamingItAndNothingIsComm
 									`at the cutover: grizzle ${command}: ${r.stderr}${r.stdout}`
 								)
 							}
-							const after = yield* workspace("judged")
+							const after = yield* workspace("steep")
 							yield* writeConfig(after, spec)
 							yield* fs.copy(`${before}/migrations`, `${after}/migrations`)
 							const committed = yield* fs.readDirectory(`${after}/migrations/${crossed}`)
-							const refused = yield* treeBin(repoRoot, after, ["generate"], caFile)
+							const manifest = yield* fs.readFileString(
+								`${after}/migrations/${crossed}/manifest.json`
+							)
+							const drops = Arr.flatMap(judgeLogsOf(manifest), (log) => [
+								"--drop",
+								`!${crossed}_${crossed}.${log}`
+							])
+							const refused = yield* treeBin(repoRoot, after, ["generate", ...drops], caFile)
 							const said = `${refused.stderr}${refused.stdout}`
 							assert.notEqual(refused.status, 0, `generate refuses the crossing: ${said}`)
 							assert.ok(
-								Str.includes("CrossingRecreates")(said) && Str.includes("__judge_log_")(said),
-								`the refusal is CrossingRecreates naming the judge log: ${said}`
+								Str.includes("CrossingRecreates")(said) && Str.includes(".steep")(said),
+								`the refusal is CrossingRecreates naming Steep: ${said}`
 							)
 							assert.ok(
-								Str.includes("no longer installs")(said),
-								`the judge log is retired, no object of the target to carry it to: ${said}`
+								Str.includes("e40af629")(said),
+								`the refusal names the pin to migrate at first, after e40af629: ${said}`
 							)
 							const left = yield* fs.readDirectory(`${after}/migrations/${crossed}`)
 							assertThat(left, multisetOf(committed), "generate commits nothing")
@@ -503,7 +433,7 @@ export const theCutoversJudgeLogIsRefusedTypedByGenerateNamingItAndNothingIsComm
 					),
 			oracle: {
 				kind: "specification",
-				name: "a state table the target does not install is never dropped by the crossing: generate refuses it, typed, by name"
+				name: "a stored relation PostgreSQL cannot alter in place is never dropped by the crossing: generate refuses it, typed, naming the pin to migrate at first"
 			},
 			kept: [],
 			kills: []

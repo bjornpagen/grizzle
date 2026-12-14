@@ -4,7 +4,7 @@
  * name this grizzle gives it there, no lead `__` (deploy/diff/relocate.ts), in one transaction of the apply runner
  * (adapter/migrate/apply.ts ledgerPlaces, runCrossing).
  *
- * - **Sessions across its commit.** On an installation the cutover (95f9bdfb, crossing.test.ts) installed, holding data,
+ * - **Sessions across its commit.** On an installation the cutover (2248ec04, PS-1280's pin, crossing.fixtures.ts crossedCutovers) installed, holding data,
  *   two READ COMMITTED sessions each end typed and none misresolves a name: one PREPAREs a read of the ledger the
  *   crossing moves before the run, as an old image would, and EXECUTEs it after the commit, refused undefined_table
  *   (42P01) or invalid_schema_name (3F000), never answered from anywhere; the other holds the rooted ledger's fence,
@@ -87,12 +87,13 @@ import {
 	crossingCases,
 	crossingPlanOf,
 	cutoverMembers,
-	cutoverText,
+	laterMembers,
+	storedGrantPinText,
 	itemsOf,
 	generatedRetiringJudgeLogs,
 	writtenAtCutover
 } from "#test/pg/migrate/crossing.fixtures.ts"
-import { letterKey } from "#test/pg/migrate/v1-adoption.fixtures.ts"
+import { letterKey, t1Pin } from "#test/pg/migrate/v1-adoption.fixtures.ts"
 import { bounded, leaseOf } from "#test/support/deadline.ts"
 import { repoRoot } from "#test/support/files.ts"
 import { parsedKey } from "#test/support/kernel/key.ts"
@@ -134,7 +135,7 @@ export const twoReadCommittedSessionsAcrossTheCrossingsCommitEachEndTypedAndNone
 							const substrate = yield* Substrate
 							const fs = yield* FileSystem.FileSystem
 							const caFile = substrate.cluster.tls.caFile
-							const old = yield* treeAt(cutover, cutoverMembers)
+							const old = yield* treeAt(t1Pin, laterMembers)
 							const crossed = yield* letterKey("sessions")
 							const connection = ownerOn(substrate.cluster, substrate.database)
 							const spec = {
@@ -142,7 +143,7 @@ export const twoReadCommittedSessionsAcrossTheCrossingsCommitEachEndTypedAndNone
 								connection
 							} as const
 							const before = yield* treeWorkspace(old, "sessions")
-							yield* writeTreeConfig(old, before, spec, cutoverText(crossed))
+							yield* writeTreeConfig(old, before, spec, storedGrantPinText(crossed))
 							yield* ranOk(old.root, before, "generate", "at the cutover", caFile)
 							yield* ranOk(old.root, before, "migrate", "at the cutover", caFile)
 							const plan = yield* crossingPlanOf(crossed, "repinned")
@@ -256,7 +257,7 @@ export const aSessionTheFormerLayoutSealedAliveIntoTheCrossingRefusesItTypedAndO
 							const substrate = yield* Substrate
 							const fs = yield* FileSystem.FileSystem
 							const caFile = substrate.cluster.tls.caFile
-							const old = yield* treeAt(cutover, cutoverMembers)
+							const old = yield* treeAt(t1Pin, laterMembers)
 							const crossed = yield* letterKey("colour")
 							const connection = ownerOn(substrate.cluster, substrate.database)
 							const spec = {
@@ -264,7 +265,7 @@ export const aSessionTheFormerLayoutSealedAliveIntoTheCrossingRefusesItTypedAndO
 								connection
 							} as const
 							const before = yield* treeWorkspace(old, "colour")
-							yield* writeTreeConfig(old, before, spec, cutoverText(crossed))
+							yield* writeTreeConfig(old, before, spec, storedGrantPinText(crossed))
 							yield* ranOk(old.root, before, "generate", "at the cutover", caFile)
 							yield* ranOk(old.root, before, "migrate", "at the cutover", caFile)
 							const plan = yield* crossingPlanOf(crossed, "repinned")
@@ -393,7 +394,7 @@ export const aDbOfTheTargetBetweenTheCrossingAndTheFolderAfterItReadsMigratingNe
 							const substrate = yield* Substrate
 							const fs = yield* FileSystem.FileSystem
 							const caFile = substrate.cluster.tls.caFile
-							const old = yield* treeAt(cutover, cutoverMembers)
+							const old = yield* treeAt(t1Pin, laterMembers)
 							const crossed = yield* letterKey("between")
 							const connection = ownerOn(substrate.cluster, substrate.database)
 							const spec = {
@@ -401,7 +402,7 @@ export const aDbOfTheTargetBetweenTheCrossingAndTheFolderAfterItReadsMigratingNe
 								connection
 							} as const
 							const before = yield* treeWorkspace(old, "between")
-							yield* writeTreeConfig(old, before, spec, cutoverText(crossed))
+							yield* writeTreeConfig(old, before, spec, storedGrantPinText(crossed))
 							yield* ranOk(old.root, before, "generate", "at the cutover", caFile)
 							yield* ranOk(old.root, before, "migrate", "at the cutover", caFile)
 							const plan = yield* crossingPlanOf(crossed, "repinned")
