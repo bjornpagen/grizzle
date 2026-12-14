@@ -1,4 +1,20 @@
 {
+	"extensionsAbsent": {
+		"name": "s__kd2l4ffp6px37exocexe3ga37kio43erulm4h27vhb2sshgu4ahq",
+		"text": "SELECT g__0.g__1 AS g__1, g__0.g__2 AS g__2 FROM (SELECT __v, E'grizzle__extensions' FROM pg_catalog.unnest('{}'::text[]) AS __v WHERE NOT EXISTS (SELECT FROM pg_catalog.pg_extension AS __e JOIN pg_catalog.pg_namespace AS __ns ON __ns.oid = __e.extnamespace WHERE __e.extname = __v AND __ns.nspname = E'grizzle__extensions')) AS g__0(g__1, g__2) ORDER BY g__0.g__1",
+		"advice": "",
+		"params": [],
+		"columns": [
+			{
+				"name": "g__1",
+				"type": "text"
+			},
+			{
+				"name": "g__2",
+				"type": "text"
+			}
+		]
+	},
 	"ownerForeign": {
 		"name": "s__e4glr5opkwljmsnotnjnyy4x2ywk6sjcyotksmlz6yzuostiqxsa",
 		"text": "SELECT g__0.g__1 AS g__1 FROM (SELECT __ns.nspname FROM pg_catalog.pg_namespace AS __ns WHERE pg_catalog.pg_has_role(CURRENT_USER, __ns.nspowner, 'MEMBER') AND __ns.nspname NOT IN (E'__grizzle__TimebackLists', E'TimebackLists__read', E'TimebackStored', E'TimebackLists') AND NOT pg_catalog.starts_with(__ns.nspname, 'pg_') AND __ns.nspname <> 'information_schema' AND __ns.nspname <> 'public' AND NOT EXISTS (SELECT FROM pg_catalog.pg_extension AS __e WHERE __e.extnamespace = __ns.oid) AND NOT EXISTS (SELECT FROM pg_catalog.pg_depend AS __d WHERE __d.classid = 2615 AND __d.objid = __ns.oid AND __d.deptype IN ('e')) UNION SELECT __ns.nspname FROM pg_catalog.pg_class AS __c JOIN pg_catalog.pg_namespace AS __ns ON __ns.oid = __c.relnamespace WHERE pg_catalog.pg_has_role(CURRENT_USER, __c.relowner, 'MEMBER') AND __c.relkind NOT IN ('i', 'I', 't') AND __ns.nspname NOT IN (E'__grizzle__TimebackLists', E'TimebackLists__read', E'TimebackStored', E'TimebackLists') AND NOT pg_catalog.starts_with(__ns.nspname, 'pg_') AND __ns.nspname <> 'information_schema' AND NOT EXISTS (SELECT FROM pg_catalog.pg_depend AS __d WHERE __d.classid = 1259 AND __d.objid = __c.oid AND __d.deptype IN ('e', 'i', 'a')) UNION SELECT __ns.nspname FROM pg_catalog.pg_proc AS __p JOIN pg_catalog.pg_namespace AS __ns ON __ns.oid = __p.pronamespace WHERE pg_catalog.pg_has_role(CURRENT_USER, __p.proowner, 'MEMBER') AND __ns.nspname NOT IN (E'__grizzle__TimebackLists', E'TimebackLists__read', E'TimebackStored', E'TimebackLists') AND NOT pg_catalog.starts_with(__ns.nspname, 'pg_') AND __ns.nspname <> 'information_schema' AND NOT EXISTS (SELECT FROM pg_catalog.pg_depend AS __d WHERE __d.classid = 1255 AND __d.objid = __p.oid AND __d.deptype IN ('e')) UNION SELECT __ns.nspname FROM pg_catalog.pg_type AS __t JOIN pg_catalog.pg_namespace AS __ns ON __ns.oid = __t.typnamespace WHERE pg_catalog.pg_has_role(CURRENT_USER, __t.typowner, 'MEMBER') AND __t.typrelid = 0 AND __t.typelem = 0 AND __ns.nspname NOT IN (E'__grizzle__TimebackLists', E'TimebackLists__read', E'TimebackStored', E'TimebackLists') AND NOT pg_catalog.starts_with(__ns.nspname, 'pg_') AND __ns.nspname <> 'information_schema' AND NOT EXISTS (SELECT FROM pg_catalog.pg_depend AS __d WHERE __d.classid = 1247 AND __d.objid = __t.oid AND __d.deptype IN ('e', 'i', 'a'))) AS g__0(g__1) ORDER BY g__0.g__1",
