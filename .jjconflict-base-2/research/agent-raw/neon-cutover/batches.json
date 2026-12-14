@@ -1,0 +1,82 @@
+{
+	"b07-write-rows": [
+		"w-insert",
+		"w-put-delete",
+		"w-family-additions",
+		"w-family-removals",
+		"w-family-rest"
+	],
+	"b03-roles": [
+		"mig-admission-roles",
+		"mig-sign-in",
+		"mig-roles-ddl",
+		"mig-role-reach",
+		"mig-planned-graph",
+		"mig-install"
+	],
+	"b01-migrate-data": [
+		"mig-diff-1",
+		"mig-diff-2",
+		"mig-declared",
+		"mig-backfill",
+		"mig-snapshot-build",
+		"mig-snapshot-read"
+	],
+	"b08-write-runtime": [
+		"w-runtime-bind",
+		"w-runtime-fill",
+		"w-runtime-outcome",
+		"w-runtime-flight",
+		"w-adapter-apply",
+		"w-adapter-witness"
+	],
+	"b02-migrate-run": [
+		"mig-render",
+		"mig-ledger",
+		"mig-apply",
+		"mig-input-errors",
+		"mig-drift",
+		"mig-format"
+	],
+	"b09-laws": [
+		"w-rules-ddl-1",
+		"w-rules-ddl-2",
+		"w-ddl-stored",
+		"w-laws-model-1",
+		"w-laws-model-2"
+	],
+	"b11-bind": ["r-bind-1", "r-bind-2", "r-bind-3", "r-bind-4", "r-advice", "r-print"],
+	"b10-served": [
+		"r-served-engine",
+		"r-served-adapter",
+		"r-reader-page",
+		"r-page-lower",
+		"r-http-client",
+		"r-codec"
+	],
+	"b05-write-compile": [
+		"w-frontend-1",
+		"w-frontend-2",
+		"w-frontend-rest",
+		"w-schedule",
+		"w-program",
+		"w-changeset-entry"
+	],
+	"b06-isolation": [
+		"w-borrow",
+		"w-isolation-extract-1",
+		"w-isolation-extract-2",
+		"w-isolation-borrows-1",
+		"w-isolation-borrows-2"
+	],
+	"b12-reads-rest": ["r-decode-order", "r-runtime-lower", "r-optimize"],
+	"b13-connection": ["c-session", "c-batch", "c-pool", "c-config-db", "c-errors"],
+	"b04-text-locks": [
+		"mig-lock-demand",
+		"mig-domains",
+		"t-text-nfc",
+		"t-numeric",
+		"t-values-rest",
+		"t-utf8"
+	]
+}

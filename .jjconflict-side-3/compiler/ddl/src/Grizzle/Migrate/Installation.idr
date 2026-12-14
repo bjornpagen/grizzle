@@ -1,0 +1,359 @@
+||| Every cross-installation read in a candidate database must resolve against that candidate's published relations.
+||| A retained generation in a running database can never justify a missing column in a proposed migration.
+module Grizzle.Migrate.Installation
+
+import Data.DPair
+import Data.List.Elem
+import Data.List.Quantifiers
+import Decidable.Equality
+import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
+import Grizzle.Encoding.Sha256
+import Grizzle.Types
+import Grizzle.Json
+import Grizzle.Name
+import Grizzle.Logical.Rel
+import public Grizzle.Desc.Interface
+
+%default total
+
+||| The contract digest identifies the exact binding at this position in the owner's migration history.
+public export
+record Version where
+  constructor MkVersion
+  root : RootName
+  ordinal : Nat
+  contract : Digest
+
+export
+Eq Version where
+  x == y = x.root == y.root && x.ordinal == y.ordinal && x.contract == y.contract
+
+||| A successor takes its root and position from the exact version it follows.
+public export
+data Predecessor = Initial RootName | Following Version
+
+public export
+record Generation where
+  constructor MkGeneration
+  predecessor : Predecessor
+  contract : Digest
+  published : List PublishedRelation
+  reads : List ReadDependency
+
+export
+versionOf : Generation -> Version
+versionOf g = case g.predecessor of
+  Initial r   => MkVersion r 0 g.contract
+  Following v => MkVersion v.root (S v.ordinal) g.contract
+
+||| Only a successful lookup supplies an edge with both versions and the projection the reader requested.
+export
+data ReadEdge = Matched Version Version PublishedRelation
+
+export
+withReadEdge : ReadEdge -> ((consumer, publisher : Version) -> (principal : UserName) -> (heading : Heading)
+                        -> (definition : Digest) -> a) -> a
+withReadEdge (Matched c p (Publish _ who d (MkRelRef _ h _))) f = f c p who h d
+
+||| Both installations can use this name in their own schemas. Reader generations which need the very same view
+||| share a dependency until the last reader retires. The publisher's version qualifies every named scalar type.
+export
+publicationName : ReadEdge -> ContentName
+publicationName (Matched c p (Publish _ who d (MkRelRef q h keys))) =
+  contentNameOf $ jsonDigest (digestDomain "grizzle.installation.read.v1" Refl) $
+    JArray [ JString (userNameText p.root), JInt (cast p.ordinal), JString (digestHex p.contract)
+           , JString (userNameText c.root), JString (userNameText who), JString (digestHex d)
+           , JString (qualNameKey q), JArray (map column h.attributes), JArray (map key (neToList keys)) ]
+  where
+    column : Attribute -> Json
+    column a = JArray [JString a.attributeName, JString (scalarTyKey a.attributeTy)]
+
+    key : NonEmpty Nat -> Json
+    key k = JArray (map (JInt . cast) (neToList k))
+
+public export
+data Difference
+  = MissingColumn String
+  | ChangedType String ScalarTy ScalarTy
+  | ChangedKeys
+  | ChangedDefinition
+  | WrongRecipient
+
+public export
+data InstallationError
+  = RepeatedRoot RootName
+  | NotAdjacent Version Version
+  | RepeatedPublication Version RootName UserName QualName
+  | InvalidProjection Version QualName
+  | LocalRead Version QualName
+  | Unavailable Version ReadDependency
+  | Incompatible Version Version QualName Difference
+  | UnknownVersion Version
+  | ImplicitRemoval RootName
+
+-- Membership in the map is membership of a current declaration of this owner. No historical index is consulted.
+Address : Type
+Address = (RootName, RootName, UserName, QualName)
+
+Offers : Type
+Offers = TotalMap Address (Version, PublishedRelation)
+
+Owners : Type
+Owners = TotalMap RootName Generation
+
+address : Version -> ReadDependency -> Address
+address c (Reads p (Publish _ who _ ref)) = (p, c.root, who, relRefName ref)
+
+-- Resolve each key by name in its own heading. Inserting a column before a key changes ordinals, never the key.
+keyNames : PublishedRelation -> Lookup (List (List String))
+keyNames (Publish _ _ _ (MkRelRef q h ks)) =
+  if q == h.relation then collect names (neToList ks) else Missing
+  where
+    collect : (a -> Lookup b) -> List a -> Lookup (List b)
+    collect f [] = Found []
+    collect f (x :: xs) = case f x of
+      Missing => Missing
+      Found y => mapLookup (y ::) (collect f xs)
+
+    names : NonEmpty Nat -> Lookup (List String)
+    names k =
+      let ns = neToList k in
+      if mapSize (mapFromList (map (\n => (n, ())) ns)) == length ns
+         then collect (\i => mapLookup attributeName (indexList i h.attributes)) ns
+         else Missing
+
+offer : Version -> Offers -> PublishedRelation -> Either InstallationError Offers
+offer p m pub@(Publish recipient who _ ref) =
+  let q = relRefName ref
+      k = (p.root, recipient, who, q) in
+    case keyNames pub of
+      Missing => Left (InvalidProjection p q)
+      Found _ => if memberMap k m
+                    then Left (RepeatedPublication p recipient who q)
+                    else Right (insertMap k (p, pub) m)
+
+indexWorld : List Generation -> Either InstallationError (Owners, Offers)
+indexWorld = foldlM insertOwner (emptyMap, emptyMap)
+  where
+    insertOwner : (Owners, Offers) -> Generation -> Either InstallationError (Owners, Offers)
+    insertOwner (roots, m) g =
+      let v = versionOf g in
+      if memberMap v.root roots then Left (RepeatedRoot v.root) else do
+        more <- foldlM (offer v) m g.published
+        Right (insertMap v.root g roots, more)
+
+-- A projection preserves attribute order and exact scalar types, including named refinements and their schema.
+data Columns : List Attribute -> List Attribute -> Type where
+  Done : Columns [] ys
+  Keep : (0 same : x = y) -> (0 rest : Columns xs ys) -> Columns (x :: xs) (y :: ys)
+  Skip : (0 rest : Columns xs ys) -> Columns xs (y :: ys)
+
+data Match : (0 claim : Type) -> Type where
+  Fits : (0 prf : claim) -> Match claim
+  Differs : Difference -> Match claim
+
+columns : (xs, ys : List Attribute) -> Match (Columns xs ys)
+columns [] _ = Fits Done
+columns (x :: _) [] = Differs (MissingColumn x.attributeName)
+columns (MkAttribute n t :: xs) (MkAttribute m u :: ys) = case decEq n m of
+  No _ => case columns (MkAttribute n t :: xs) ys of
+    Fits ok => Fits (Skip ok)
+    Differs e => Differs e
+  Yes pn => case sameScalarTy t u of
+    ScalarTysDiffer => Differs (ChangedType n t u)
+    ScalarTysEqual pt => case columns xs ys of
+      Fits ok => Fits (Keep (rewrite pn in rewrite pt in Refl) ok)
+      Differs e => Differs e
+
+-- Ordered key columns must agree. Additional unique keys on the provider impose no new demand on a reader.
+data Keys : Lookup (List (List String)) -> Lookup (List (List String)) -> Type where
+  Preserved : (0 same : primary = other) -> (0 rest : All (\k => Elem k ks) req) ->
+              Keys (Found (primary :: req)) (Found (other :: ks))
+
+keys : (want, held : Lookup (List (List String))) -> Match (Keys want held)
+keys (Found (x :: xs)) (Found (y :: ys)) = case decEq x y of
+  No _ => Differs ChangedKeys
+  Yes prf => case All.all (\k => isElem k ys) xs of
+    Yes rest => Fits (Preserved prf rest)
+    No _ => Differs ChangedKeys
+keys _ _ = Differs ChangedKeys
+
+headingOf : PublishedRelation -> Heading
+headingOf (Publish _ _ _ (MkRelRef _ h _)) = h
+
+recipientOf : PublishedRelation -> RootName
+recipientOf (Publish r _ _ _) = r
+
+definitionOf : PublishedRelation -> Digest
+definitionOf (Publish _ _ d _) = d
+
+data Projection : PublishedRelation -> PublishedRelation -> Type where
+  Projects : (0 name : (headingOf req).relation = (headingOf pub).relation) ->
+             (0 policy : (definitionOf req == definitionOf pub) = True) ->
+             (0 attrs : Columns (headingOf req).attributes (headingOf pub).attributes) ->
+             (0 unique : Keys (keyNames req) (keyNames pub)) -> Projection req pub
+
+project : (req, pub : PublishedRelation) -> Match (Projection req pub)
+project req pub = case sameQualName (headingOf req).relation (headingOf pub).relation of
+  QualNamesDiffer => Differs ChangedDefinition
+  QualNamesEqual n => case checkBool (definitionOf req == definitionOf pub) of
+    IsFalse _ => Differs ChangedDefinition
+    IsTrue d => case columns (headingOf req).attributes (headingOf pub).attributes of
+      Differs e => Differs e
+      Fits attrs => case keys (keyNames req) (keyNames pub) of
+        Differs e => Differs e
+        Fits ks => Fits (Projects n d attrs ks)
+
+Need : Type
+Need = (Version, ReadDependency)
+
+demands : List Generation -> List Need
+demands = concatMap (\g => map (versionOf g,) g.reads)
+
+-- Every occurrence has a provider lookup and an ordered, typed projection. The indices tie the output edges
+-- one for one to the input reads, including every read of owners other than the one being changed.
+data Supported : Offers -> List Need -> List ReadEdge -> Type where
+  End : Supported available [] []
+  Use : {0 c, p : Version} -> {0 dep : ReadDependency} -> {0 pub : PublishedRelation} ->
+        (0 foreignOwner : (c.root == dep.publisher) = False) ->
+        (0 recipient : (recipientOf dep.required == c.root) = True) ->
+        (0 found : lookupMap (address c dep) available = Found (p, pub)) ->
+        (0 exact : Projection dep.required pub) ->
+        (0 rest : Supported available rs es) ->
+        Supported available ((c, dep) :: rs) (Matched c p dep.required :: es)
+
+resolve : (available : Offers) -> (rs : List Need) ->
+          Either InstallationError (Subset (List ReadEdge) (Supported available rs))
+resolve _ [] = Right (Element [] End)
+resolve m ((c, dep) :: rs) with (lookupMap (address c dep) m) proof found
+  _ | Missing = Left (Unavailable c dep)
+  _ | Found (p, pub) =
+    let q = (headingOf pub).relation in
+    case checkBool (c.root == dep.publisher) of
+      IsTrue _ => Left (LocalRead c q)
+      IsFalse apart => case checkBool (recipientOf dep.required == c.root) of
+        IsFalse _ => Left (Incompatible c p q WrongRecipient)
+        IsTrue to => case project dep.required pub of
+          Differs why => Left (Incompatible c p q why)
+          Fits exact => do
+            Element es rest <- resolve m rs
+            Right (Element (Matched c p dep.required :: es) (Use apart to found exact rest))
+
+||| One checked generation per installation in a single proposed database.
+export
+record Candidate where
+  constructor Checked
+  generations : List Generation
+  owners : Owners
+  edges : List ReadEdge
+  0 available : Offers
+  0 indexed : indexWorld generations = Right (owners, available)
+  0 complete : Supported available (demands generations) edges
+
+admitExact : (gs : List Generation) -> Either InstallationError (Subset Candidate (\c => c.generations = gs))
+admitExact gs with (indexWorld gs) proof indexed
+  _ | Left e = Left e
+  _ | Right (roots, m) = do
+    Element es all <- resolve m (demands gs)
+    Right (Element (Checked gs roots es m indexed all) Refl)
+
+export
+admit : List Generation -> Either InstallationError Candidate
+admit gs = do
+  Element c _ <- admitExact gs
+  Right c
+
+export
+readDependencies : Candidate -> List ReadEdge
+readDependencies = edges
+
+-- A migration cannot reuse the identity of a generation while changing a declaration.
+Eq Predecessor where
+  Initial a == Initial b = a == b
+  Following a == Following b = a == b
+  _ == _ = False
+
+Eq PublishedRelation where
+  Publish r a d (MkRelRef q h ks) == Publish s b e (MkRelRef p i ls) =
+    r == s && a == b && d == e && q == p && h == i && ks == ls
+
+Eq ReadDependency where
+  Reads p a == Reads q b = p == q && a == b
+
+Eq Generation where
+  a == b = a.predecessor == b.predecessor && a.contract == b.contract &&
+           a.published == b.published && a.reads == b.reads
+
+data Link : Lookup Generation -> Generation -> Type where
+  Fresh : (0 start : g.predecessor = Initial r) -> Link Missing g
+  Same : (0 unchanged : (g == h) = True) -> Link (Found g) h
+  Next : (0 follows : (h.predecessor == Following (versionOf g)) = True) -> Link (Found g) h
+
+data Links : Owners -> List Generation -> Type where
+  NoMore : Links old []
+  More : (0 link : Link (lookupMap (versionOf g).root old) g) ->
+         (0 rest : Links old gs) -> Links old (g :: gs)
+
+data HistoryCheck : (0 p : Type) -> Type where
+  Linked : (0 prf : p) -> HistoryCheck p
+  Broken : InstallationError -> HistoryCheck p
+
+link : (prior : Lookup Generation) -> (g : Generation) -> HistoryCheck (Link prior g)
+link Missing g with (g.predecessor) proof start
+  _ | Initial r = Linked (Fresh start)
+  _ | Following p = Broken (UnknownVersion p)
+link (Found p) g = case checkBool (p == g) of
+  IsTrue same => Linked (Same same)
+  IsFalse _ => case checkBool (g.predecessor == Following (versionOf p)) of
+    IsFalse _ => Broken (NotAdjacent (versionOf p) (versionOf g))
+    IsTrue ok => Linked (Next ok)
+
+links : (old : Owners) -> (gs : List Generation) -> HistoryCheck (Links old gs)
+links old [] = Linked NoMore
+links old (g :: gs) = case link (lookupMap (versionOf g).root old) g of
+  Broken e => Broken e
+  Linked ok => case links old gs of
+    Broken e => Broken e
+    Linked rest => Linked (More ok rest)
+
+-- A missing owner is an error in a proposed migration. Removal is a distinct operation naming one exact version.
+survivors : Candidate -> Version -> List Generation
+survivors a v = filter (\g => (versionOf g).root /= v.root) a.generations
+
+data Retained : Candidate -> Candidate -> Type where
+  KeepAll : (0 kept : missingFrom (mapKeys a.owners) (mapKeys b.owners) = []) -> Retained a b
+  RemoveOne : {0 v : Version} -> (0 removed : b.generations = survivors a v) -> Retained a b
+
+||| Both endpoints contain their own proofs for every reader. No declaration at the source can satisfy the target.
+export
+data Transition : Type where
+  Changed : (a, b : Candidate) -> (0 retained : Retained a b) -> (0 linked : Links a.owners b.generations) -> Transition
+
+export
+before : Transition -> Candidate
+before (Changed a _ _ _) = a
+
+export
+after : Transition -> Candidate
+after (Changed _ b _ _) = b
+
+checkLinks : (a, b : Candidate) -> (0 kept : Retained a b) -> Either InstallationError Transition
+checkLinks a b kept = case links a.owners b.generations of
+  Broken e => Left e
+  Linked prf => Right (Changed a b kept prf)
+
+export
+checkTransition : Candidate -> Candidate -> Either InstallationError Transition
+checkTransition a b with (missingFrom (mapKeys a.owners) (mapKeys b.owners)) proof kept
+  _ | [] = checkLinks a b (KeepAll kept)
+  _ | (r :: _) = Left (ImplicitRemoval r)
+
+||| The retained installations' declared reads must still have providers after exactly this installation leaves.
+export
+uninstall : Version -> Candidate -> Either InstallationError Transition
+uninstall v a = case lookupMap v.root a.owners of
+  Missing => Left (UnknownVersion v)
+  Found g => if versionOf g /= v then Left (UnknownVersion v) else do
+    Element b removed <- admitExact (survivors a v)
+    checkLinks a b (RemoveOne {v} removed)
