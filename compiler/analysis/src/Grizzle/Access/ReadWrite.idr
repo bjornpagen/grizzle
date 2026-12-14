@@ -16,6 +16,7 @@
 ||| their old images' filter is Lower.Write's, which does not exist yet, so this module never claims it.
 module Grizzle.Access.ReadWrite
 
+import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -26,6 +27,7 @@ import Grizzle.Logical.Write
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 import Grizzle.Check.Catalogue
+import Grizzle.Check.Schema.SetWise
 import Grizzle.Access.Views
 import Grizzle.Access.Terms
 
@@ -100,6 +102,34 @@ readsWhole s v rel heading = case readGrant v rel of
     claimBoundOldImage : String
     claimBoundOldImage = "an update, put or delete of a relation read under a claim-bound policy (its old image's filter is Lower.Write's, not yet built)"
 
+||| Columns of a relation a write's statements read, within the principal's read grant: the write function runs them as
+||| the principal's writer role, whose SELECT is exactly that grant (Ddl.Access), so a column outside it is refused here,
+||| never granted. The rows are the grant's and the key's: Access.ErrorChannel proves a probe's holder rows in view.
+readsColumns : Site -> ViewsFor vs p -> QualName -> List String -> Outcome ()
+readsColumns s v rel cols = case readGrant v rel of
+  NoRead => refuse s (NoReadPolicy rel)
+  ReadGranted granted _ => case missingFrom cols granted of
+    [] => Done ()
+    (a :: as) => refuse s (ReadOutsideView rel (MissingAttributes (MkNonEmpty a as)) 0)
+
+||| What an insert's statements read beside the rows it writes (Plan.Catalogue): its relation whole (ON CONFLICT on its
+||| key, and the replay probe comparing the stored row of a submitted key), and each parent's columns a probe of an
+||| inclusion out of it reads (a native foreign key's paired columns; a set-wise check's, with the parent's
+||| selection), each a read touch.
+insertReads : Site -> (cs : CheckedSchema) -> ViewsFor vs p -> QualName -> List String -> Outcome (List Touch)
+insertReads s cs v rel heading = case lookupDecl cs DeclRelation rel.name of
+  Missing => Internal (MkIce ("an inserted relation the catalogue lacks: " ++ rel.name))
+  Found r =>
+    let reads = (rel, heading) :: concatMap parentReads (inclusionsOut r) in
+    mapOutcome (const (map (\(q, cols) => TouchRead q cols) reads)) (allOf (map (\(q, cols) => readsColumns s v q cols) reads))
+  where
+    selectionReads : SideFilter -> List String
+    selectionReads EveryRowOf = []
+    selectionReads (Filtered _ rs) = map fst (neToList rs)
+    parentReads : CheckedInclusion cs -> List (QualName, List String)
+    parentReads (NativeInclusion i) = [(declName (nativeParent i), map (\pr => columnName pr.parentColumn) (neToList (nativePairs i)))]
+    parentReads (SetWise sw) = [(sw.parent, nub (map snd (neToList sw.columns) ++ selectionReads sw.parentRows))]
+
 oldImageRefused : String
 oldImageRefused = "an update, put or delete under a claim-bound policy (its old image's filter is Lower.Write's, not yet built)"
 
@@ -152,6 +182,7 @@ assignmentCalls s (AssignFilled rest) = assignmentCalls s rest
 assignmentCalls s (AssignChecked e rest) = case effectsOf e of
   CallsFunction => notYet s callRefused
   _ => assignmentCalls s rest
+assignmentCalls s (AssignNow _ rest) = assignmentCalls s rest
 assignmentCalls s (AssignKept rest) = assignmentCalls s rest
 
 ||| One change against its operation's grant, with its touches.
@@ -164,9 +195,11 @@ changeWithin s cs v c =
     rel : QualName
     rel = relRefName (target c)
     bySite : WriteSite -> Outcome (List Touch)
-    bySite (InsertSite _) = mapOutcome (const [TouchInsert rel]) (insertWithin s v rel (newRowPins c))
+    bySite (InsertSite _) = mapOutcome (\(_, reads) => TouchInsert rel :: reads)
+      (both (insertWithin s v rel (newRowPins c)) (insertReads s cs v rel heading))
     -- DO SELECT returns the stored row: Access.ErrorChannel decides that every attribute of it is in view.
-    bySite (InsertOrSelectSite _ _) = mapOutcome (const [TouchInsert rel, TouchRead rel heading]) (insertWithin s v rel (newRowPins c))
+    bySite (InsertOrSelectSite _ _) = mapOutcome (\(_, reads) => TouchInsert rel :: reads)
+      (both (insertWithin s v rel (newRowPins c)) (insertReads s cs v rel heading))
     bySite (PutSite _ _ set) = mapOutcome (const [TouchInsert rel, TouchUpdate rel set])
       (allOf [insertWithin s v rel (newRowPins c), updateWithin s v rel set, readsWhole s v rel heading])
     bySite (UpdateSite _ set _) = mapOutcome (const [TouchUpdate rel set]) (allOf [updateWithin s v rel set, readsWhole s v rel heading])

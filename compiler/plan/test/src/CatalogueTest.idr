@@ -139,14 +139,16 @@ record Planned where
 -- A statement as text: its part, its SQL; a change's native check count; a probe's violation and its occurrences.
 stmtText : List (Index, QualIdent) -> PlannedStmt p -> String
 stmtText _ (SplitReadAt _ st) = "split " ++ printSql st.sql
-stmtText _ (ChangeStmt _ access st checks) =
-  "change " ++ printSql st.sql ++ conflictText access ++ computedText access ++ concatMap (\nc => " fk-probe " ++ printSql nc.probe.probe.sql) checks
+stmtText names (ChangeStmt _ access st checks) =
+  "change " ++ printSql st.sql ++ conflictText access ++ computedText access
+    ++ concatMap (\nc => " fk-probe " ++ printSql nc.probe.probe.sql ++ " fk-occ " ++ show (map (occurrenceText names) nc.probe.probe.occurrences)) checks
     ++ " checks " ++ show (length checks)
   where
     conflictText : WriteAccess p -> String
     conflictText (InsertRows _ _ FirstWriterWins _) = " conflict first-writer-wins"
     conflictText (InsertRows _ _ IdenticalByKey _) = " conflict by-key"
     conflictText (InsertRows _ _ (ReplayIdentical np) _) = " conflict replay-probe " ++ identText np.violation.name ++ " " ++ printSql np.probe.sql
+                                                            ++ " replay-occ " ++ show (map (occurrenceText names) np.probe.occurrences)
     conflictText _ = ""
     computedText : WriteAccess p -> String
     computedText (InsertRows _ _ _ ccs) = concatMap (\cc => " computed-check " ++ identText cc.name ++ " " ++ printSql cc.probe.sql) ccs
@@ -360,6 +362,85 @@ fixtureFailures file checksOf = do
       Refused (MkNonEmpty r rs) => map formatRefusal (r :: rs)
       Internal ice => ["internal: " ++ ice.iceMessage])
 
+-- The written-order case (probe.desc with every base relation's attributes reversed after decoding, as a description
+-- built in memory may list them, den's lowering's: Product (sku, name), Review (sku, productName, body, author)): every probe seeks its relation's key by the key's own index, and the plan
+-- builds no index beyond the keys' (one position space: the heading's, Analysis.Cover's and the checker's alike).
+writtenOrderChecks : Planned -> List String
+writtenOrderChecks (MkPlannedReads _ names ws) =
+  concatMap (\(_, ix) => if isInfixOf "__idx" (identText ix.name) then ["an index beyond the keys: " ++ identText ix.name] else []) names
+  ++ concatMap (\(w, sts) => concatMap (check w) sts) ws
+  where
+    -- after each tag, up to the next part: some seek, and every seek of the key's own index
+    seekTargets : List String -> List String
+    seekTargets ("seek" :: ix :: rest) = ix :: seekTargets rest
+    seekTargets (_ :: rest) = seekTargets rest
+    seekTargets [] = []
+    partOf : List String -> List String
+    partOf = takeWhile (\x => not (elem x ["fk-probe", "conflict", "checks", "computed-check"]))
+    seeksKey : String -> String -> Bool
+    seeksKey tag st = case break (== tag) (words st) of
+      (_, _ :: rest) => case seekTargets (partOf rest) of
+        [] => False
+        ts => all (isInfixOf "__pkey") ts
+      _ => True
+    check : String -> String -> List String
+    check w st =
+      (if seeksKey "replay-occ" st then [] else [w ++ ": its replay probe does not seek its key: " ++ st])
+      ++ (if seeksKey "fk-occ" st then [] else [w ++ ": its foreign-key probe does not seek its parent's key: " ++ st])
+
+-- The stamped case (probe.desc with Review gaining at, its writing transaction's time): addReviews inserts at as the
+-- statement's transaction time, and its replay probe compares the columns the caller gives alone (a replay in a later
+-- transaction is identical).
+stampedChecks : Planned -> List String
+stampedChecks (MkPlannedReads _ _ ws) = case filter (\(w, _) => isSuffixOf "addReviews" w) ws of
+  [(_, [ins])] =>
+    (if isInfixOf "(\"at\", \"author\", \"body\", \"productName\", \"sku\")" ins then [] else ["addReviews does not insert at: " ++ ins])
+    ++ (if isInfixOf "replay-probe" ins && not (isInfixOf "g__1.\"at\" <>" ins) then [] else ["addReviews' replay probe compares the transaction time: " ++ ins])
+  _ => ["addReviews is not planned as one insert: " ++ show ws]
+
+-- A description with every base relation's attributes in reverse order.
+reversedAttributes : SemanticDesc -> SemanticDesc
+reversedAttributes d = { schemas := neMap schema d.schemas } d
+  where
+    rev : Grizzle.Base.Prelude.NonEmpty a -> Grizzle.Base.Prelude.NonEmpty a
+    rev (MkNonEmpty x xs) = case reverse (x :: xs) of
+      (y :: ys) => MkNonEmpty y ys
+      [] => MkNonEmpty x xs
+    relation : RelationDesc -> RelationDesc
+    relation r = case r.definition of
+      DefinitionBase wm as => { definition := DefinitionBase wm (rev as) } r
+      DefinitionDerived _ _ => r
+    schema : SchemaDesc -> SchemaDesc
+    schema s = { relations := map relation s.relations } s
+
+-- One fixture's failures under its checks, its description first transformed.
+covering
+fixtureFailuresWith : (SemanticDesc -> SemanticDesc) -> String -> (Planned -> List String) -> IO (List String)
+fixtureFailuresWith t file checksOf = do
+  Right text <- readFile file
+    | Left e => pure [file ++ " is unreadable: " ++ show e]
+  pure (case decodeInputBytes (bytesFromUtf8 text) of
+    NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
+    Decoded i => case planned (t i.description) of
+      Done rs => checksOf rs
+      Refused (MkNonEmpty r rs) => map formatRefusal (r :: rs)
+      Internal ice => ["internal: " ++ ice.iceMessage])
+
+-- A fixture the pipeline must refuse, each expected text in its refusals: none when it is refused so.
+covering
+refusalFailures : String -> List String -> IO (List String)
+refusalFailures file expected = do
+  Right text <- readFile file
+    | Left e => pure [file ++ " is unreadable: " ++ show e]
+  pure (case decodeInputBytes (bytesFromUtf8 text) of
+    NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
+    Decoded i => case planned i.description of
+      Done _ => [file ++ " is planned, expected refused: " ++ show expected]
+      Refused (MkNonEmpty r rs) =>
+        let texts = map formatRefusal (r :: rs) in
+        concatMap (\e => if any (isInfixOf e) texts then [] else [file ++ ": no refusal names " ++ e ++ ": " ++ show texts]) expected
+      Internal ice => ["internal: " ++ ice.iceMessage])
+
 ||| The fixtures' failures, none when every check holds.
 export covering
 catalogueFailures : IO (List String)
@@ -369,4 +450,9 @@ catalogueFailures = do
   c <- fixtureFailures "fixtures/residual.desc" residualChecks
   d <- fixtureFailures "fixtures/probe.desc" probeChecks
   e <- fixtureFailures "fixtures/media.desc" mediaChecks
-  pure (a ++ b ++ c ++ d ++ e)
+  -- Review's insert compares a stored row's productName (its replay probe), which the clerk's read does not grant: the
+  -- write function, run as the clerk's writer role, could not read it (42501), so the write is refused at compile
+  f <- refusalFailures "fixtures/probe-unread.desc" ["productName"]
+  g <- fixtureFailuresWith reversedAttributes "fixtures/probe.desc" writtenOrderChecks
+  h <- fixtureFailures "fixtures/probe-stamped.desc" stampedChecks
+  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h)

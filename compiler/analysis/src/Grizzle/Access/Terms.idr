@@ -390,6 +390,7 @@ newRowPins (MkChange _ th _ _ input guards asg) =
     go n (f :: fs) (AssignFrom e rest) = pinsOf (attributeName f) e ++ go (S n) fs rest
     go n (_ :: fs) (AssignFilled rest) = go (S n) fs rest
     go n (_ :: fs) (AssignChecked _ rest) = go (S n) fs rest
+    go n (_ :: fs) (AssignNow _ rest) = go (S n) fs rest
     go n (_ :: fs) (AssignKept rest) = go (S n) fs rest
 
 ||| Whether the pins hold a binding (the same attribute equal to the same claim at the same type).

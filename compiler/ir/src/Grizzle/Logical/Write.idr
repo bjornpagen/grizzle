@@ -66,6 +66,8 @@ data Assignment : List Heading -> List Attribute -> Type where
   AssignFrom : Expr ctx (attributeTy f) -> Assignment ctx fs -> Assignment ctx (f :: fs)
   AssignFilled : Assignment ctx fs -> Assignment ctx (f :: fs)
   AssignChecked : Expr ctx (attributeTy f) -> Assignment ctx fs -> Assignment ctx (f :: fs)
+  ||| The writing transaction's time, a stored column the database fills (never the caller): its type is a timestamp.
+  AssignNow : (0 isTime : attributeTy f = TyTimestamp) -> Assignment ctx fs -> Assignment ctx (f :: fs)
   AssignKept : Assignment ctx fs -> Assignment ctx (f :: fs)
 
 ||| The attribute names an assignment writes from the input.
@@ -75,6 +77,7 @@ assignedNames [] AssignNil = []
 assignedNames (f :: fs) (AssignFrom _ rest) = attributeName f :: assignedNames fs rest
 assignedNames (_ :: fs) (AssignFilled rest) = assignedNames fs rest
 assignedNames (_ :: fs) (AssignChecked _ rest) = assignedNames fs rest
+assignedNames (_ :: fs) (AssignNow _ rest) = assignedNames fs rest
 assignedNames (_ :: fs) (AssignKept rest) = assignedNames fs rest
 
 ||| One change: an operation on one relation, its input relation (each row one operation), the guards every input
@@ -184,6 +187,7 @@ setNames fs asg key = go Z fs asg
     go i (f :: gs) (AssignFrom _ rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
     go i (f :: gs) (AssignFilled rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
     go i (f :: gs) (AssignChecked _ rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
+    go i (f :: gs) (AssignNow _ rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
     go i (_ :: gs) (AssignKept rest) = go (S i) gs rest
 
 primaryPositions : RelRef h -> List Nat

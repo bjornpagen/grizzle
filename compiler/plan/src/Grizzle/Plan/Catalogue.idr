@@ -455,12 +455,15 @@ projNamed (f :: fs) at = case at (attributeName f) of
 data Given : List Heading -> Type where
   Written : AnyExpr ctx -> Given ctx
   CheckedGiven : AnyExpr ctx -> Given ctx
+  ||| The writing transaction's time, which the insert writes itself.
+  TransactionNow : Given ctx
   NotGiven : Given ctx
 
 givenOf : (fs : List Attribute) -> Assignment ctx fs -> List (String, Given ctx)
 givenOf [] AssignNil = []
 givenOf (f :: fs) (AssignFrom e rest) = (attributeName f, Written (MkAnyExpr (attributeTy f) e)) :: givenOf fs rest
 givenOf (f :: fs) (AssignChecked e rest) = (attributeName f, CheckedGiven (MkAnyExpr (attributeTy f) e)) :: givenOf fs rest
+givenOf (f :: fs) (AssignNow _ rest) = (attributeName f, TransactionNow) :: givenOf fs rest
 givenOf (f :: fs) (AssignFilled rest) = (attributeName f, NotGiven) :: givenOf fs rest
 givenOf (f :: fs) (AssignKept rest) = (attributeName f, NotGiven) :: givenOf fs rest
 
@@ -497,6 +500,8 @@ record InsertRow (ih : Heading) (th : Heading) where
   full : Proj [ih] (attributes th)
   given : Proj [ih] (attributes th)
   differs : List (String, Expr [ih] TyBool)
+  ||| The attributes the caller gives (written from the input, or given and checked): what an identical replay repeats.
+  callerGiven : List String
 
 -- An insert's rows, or Missing where an attribute is neither written nor computed (the transaction time, a position:
 -- not planned yet).
@@ -506,7 +511,7 @@ insertRow cs q ih th asg = case computedTerms cs q th of
   Missing => Internal (MkIce ("Plan.Catalogue: an insert into a relation of no written rows: " ++ q.name))
   Found (sh ** terms) =>
     let gs = givenOf (attributes th) asg in
-    case projNamed (attributes sh) (\n => case lookupAssoc n gs of { Found (Written e) => Found e; _ => Missing }) of
+    case projNamed (attributes sh) (\n => case lookupAssoc n gs of { Found (Written e) => Found e; Found TransactionNow => Found now; _ => Missing }) of
       Missing => Done Missing
       Found written =>
         let sigma : Subst [sh] [ih]
@@ -514,18 +519,22 @@ insertRow cs q ih th asg = case computedTerms cs q th of
             computedAt : String -> Lookup (AnyExpr [ih])
             computedAt n = mapLookup (\(MkAnyExpr t e) => MkAnyExpr t (substExpr sigma e)) (lookupAssoc n (map (\(a, e, _) => (a, e)) terms))
             fullAt : String -> Lookup (AnyExpr [ih])
-            fullAt n = case lookupAssoc n gs of { Found (Written e) => Found e; _ => computedAt n }
+            fullAt n = case lookupAssoc n gs of { Found (Written e) => Found e; Found TransactionNow => Found now; _ => computedAt n }
             givenAt : String -> Lookup (AnyExpr [ih])
             givenAt n = case lookupAssoc n gs of
               Found (Written e) => Found e
               Found (CheckedGiven e) => Found e
+              Found TransactionNow => Found now
               _ => computedAt n
             checked = concatMap (\(n, g) => case g of { CheckedGiven e => [(n, e)]; _ => [] }) gs in
         Done (case (projNamed (attributes th) fullAt, projNamed (attributes th) givenAt, everyFound (differ computedAt) checked) of
           (Found full, Found given, Found ds) =>
-            Found (MkInsertRow sh written (map (\(a, e, _) => (a, e)) terms) (map (\(a, _, sp) => (a, sp)) terms) full given ds)
+            Found (MkInsertRow sh written (map (\(a, e, _) => (a, e)) terms) (map (\(a, _, sp) => (a, sp)) terms) full given ds
+                     (concatMap (\(n, g) => case g of { Written _ => [n]; CheckedGiven _ => [n]; _ => [] }) gs))
           _ => Missing)
   where
+    now : AnyExpr [ih]
+    now = MkAnyExpr TyTimestamp ETransactionTime
     differ : (String -> Lookup (AnyExpr [ih])) -> (String, AnyExpr [ih]) -> Lookup (String, Expr [ih] TyBool)
     differ computedAt (n, MkAnyExpr t e) = case computedAt n of
       Found c => case applyFn (FnCompare CmpNe t) [MkAnyExpr t e, c] of
@@ -655,7 +664,7 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
   (InsertOp RefuseConflict, [], Join _ atoms sel proj sob _) =>
     let q = relRefName c.target in
     andThen (insertRow cs q c.inputHeading c.targetHeading c.assignment) $ \found => case found of
-      Missing => refuseAt at (NotImplemented "planning an insert into a relation with a filled attribute other than a computed one")
+      Missing => refuseAt at (NotImplemented "planning an insert into a relation with a filled attribute other than a computed one or a timestamp transaction time")
       Found row =>
         let through = throughHead atoms proj
             region = mkJoin row.stored atoms sel (substProj through row.written) sob
@@ -669,7 +678,7 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
         andThen (gatherAll (foreignKey arrivals) checks) $ \fks =>
         andThen (gatherAll (computedCheck atoms sel through row (neToList key)) row.differs) $ \ccs =>
         mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored term arrivals (neToList key) ds fact fks cf ccs order)
-          (conflictOf arrivals (neToList key))
+          (conflictOf row.callerGiven arrivals (neToList key))
   (InsertOp FirstWriterWins, _, _) => refuseAt at (NotImplemented "planning a first-writer-wins insert")
   (InsertOp _, _ :: _, _) => refuseAt at (NotImplemented "planning a guarded insert")
   (InsertOp _, [], _) => refuseAt at (NotImplemented "planning an insert of a term other than one match region")
@@ -725,9 +734,12 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
            (probeTerm NoParentHolds c.targetHeading arrivals inc.fkParentHeading inc.fkParentRef inc.fkPairs [] (map fst inc.fkPairs)))
 
     -- the submitted keys whose stored row differs on some column beyond the key
-    conflictOf : Rel [] [] c.targetHeading -> List Nat -> Outcome ConflictReady
-    conflictOf arrivals key =
-      let others = filter (\p => not (elem p key)) (indexes 0 c.targetHeading.attributes)
+    -- a replay is identical where every column the caller gives is: a computed column follows them, and the
+    -- transaction time is the replay's own
+    conflictOf : List String -> Rel [] [] c.targetHeading -> List Nat -> Outcome ConflictReady
+    conflictOf given arrivals key =
+      let others = map fst (filter (\(p, a) => not (elem p key) && elem (attributeName a) given)
+                                   (zip (indexes 0 c.targetHeading.attributes) c.targetHeading.attributes))
           ref = c.target in
       case pairedWith CmpNe c.targetHeading c.targetHeading (map (\p => (p, p)) others) of
         Missing => Internal (MkIce "Plan.Catalogue: a stored column past its relation's heading")

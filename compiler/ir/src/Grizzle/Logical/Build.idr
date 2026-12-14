@@ -887,6 +887,10 @@ assignmentOf op modes input (f :: fs) = andThen (assignmentOf op modes input fs)
       NotTyped _ => ice ("input attribute " ++ attributeName f ++ " at another type than its relation's")
     ColMissing => case lookupMap (attributeName f) modes of
       Missing => ice ("attribute " ++ attributeName f ++ " has no writing mode")
+      Found TransactionTimestamp => case sameScalarTy (attributeTy f) TyTimestamp of
+        ScalarTysEqual prf => Done (AssignNow prf rest)
+        -- a transaction time held in a refinement (its own domain) is filled by its stamp's rule, not this term
+        ScalarTysDiffer => Done (AssignFilled rest)
       Found md => case (callerWrites md, op) of
         (False, _) => Done (AssignFilled rest)
         (True, InsertOp _) => ice ("an insert gives no " ++ attributeName f)
@@ -1464,6 +1468,7 @@ assignmentKey AssignNil = ["."]
 assignmentKey (AssignFrom e rest) = "f" :: tk (exprKey e) :: assignmentKey rest
 assignmentKey (AssignFilled rest) = "d" :: assignmentKey rest
 assignmentKey (AssignChecked e rest) = "c" :: tk (exprKey e) :: assignmentKey rest
+assignmentKey (AssignNow _ rest) = "n" :: assignmentKey rest
 assignmentKey (AssignKept rest) = "k" :: assignmentKey rest
 
 opKey : Logical.Write.ChangeOp -> String
