@@ -84,14 +84,17 @@ const v1SnapshotOf = (at: string, text: string): Effect.Effect<V1Snapshot, CliEr
 		const rosters = value["rosters"]
 		if (
 			typeof format !== "string" ||
-			!isRecord(levels) ||
+			!Arr.isArray(levels) ||
 			!isRecord(derived) ||
 			!isRecord(rosters)
 		) {
-			return yield* unfit(at, "no v1 snapshot: it states no format, levels, derived and rosters")
+			return yield* unfit(
+				at,
+				"no v1 snapshot: it states no format, levels (an array), derived and rosters"
+			)
 		}
 		const layers = new Map<string, string>()
-		for (const level of Rec.values(levels)) {
+		for (const level of levels) {
 			if (
 				!isRecord(level) ||
 				typeof level["name"] !== "string" ||
