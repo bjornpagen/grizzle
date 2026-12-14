@@ -6,6 +6,11 @@
 ||| bounded, a mutable relation's key led by its lock group's key, and every pattern in grizzle's grammar. What it does
 ||| not decide yet it refuses as NotImplemented at the node (a key over a range, vector, search document, set or sum
 ||| type), and it claims nothing it has not decided.
+|||
+||| Each feature not decided here has its own module under Grizzle.Check.Schema (Side, Temporal, Derived,
+||| TupleConstraint, KeySize, Keys, Inclusion, SetWise, Refinement, Computed, Position), each answering a Verdict: this
+||| module routes every construct to its module, refuses with exactly the refusals it declines with, and stores what it
+||| accepts in the checked schema without reading the result's shape.
 module Grizzle.Check.Schema
 
 import Data.List
@@ -17,15 +22,25 @@ import Grizzle.Desc.Ast
 import Grizzle.Regex.Ir
 import Grizzle.Regex.Automata
 import Grizzle.Regex.Product
+import Grizzle.Check.Schema.Verdict
+import public Grizzle.Check.Schema.KeySize
+import Grizzle.Check.Schema.Side
+import Grizzle.Check.Schema.Temporal
+import Grizzle.Check.Schema.Resolved
+import Grizzle.Check.Schema.Derived
+import Grizzle.Check.Schema.TupleConstraint
+import Grizzle.Check.Schema.Keys
+import Grizzle.Check.Schema.Inclusion
+import Grizzle.Check.Schema.SetWise
+import Grizzle.Check.Schema.Refinement
+import public Grizzle.Check.Schema.Computed
+import Grizzle.Check.Schema.Position
 
 %default total
 
 --------------------------------------------------------------------------------
 -- Paths and refusals
 --------------------------------------------------------------------------------
-
-refuseAt : JsonPath -> RefusalKind -> Refusal
-refuseAt p k = MkRefusal (InDescription p) k
 
 layerPath : Nat -> JsonPath
 layerPath i = [AtKey "schemas", AtIndex i]
@@ -111,106 +126,8 @@ mutual
     Missing => [refuseAt p (UnknownDeclaration k n.text NoNearest)]
 
 --------------------------------------------------------------------------------
--- Keys: their attributes and their btree index entry
+-- Equality as identity (keys are sized by KeySize)
 --------------------------------------------------------------------------------
-
-||| The most bytes a datum of a key column takes in an index entry, and its alignment: PostgreSQL's typlen and
-||| typalign, a varlena counted with its 4-byte header at its longest, uncompressed.
-||| A type's alignment (PostgreSQL's typalign): char, short, int or double.
-data Align = Align1 | Align2 | Align4 | Align8
-
--- The most padding a datum of the alignment takes before it.
-alignPad : Align -> Nat
-alignPad Align1 = 0
-alignPad Align2 = 1
-alignPad Align4 = 3
-alignPad Align8 = 7
-
-data KeyDatum : Type where
-  Datum : (bytes : Nat) -> Align -> KeyDatum
-  ||| A text of no byte bound.
-  UnboundedText : KeyDatum
-  ||| A column the first slice does not size yet.
-  Unsized : String -> KeyDatum
-  ||| A type reference that resolves to nothing: typeRefusals refuses it, so sizing says nothing more.
-  Unresolved : KeyDatum
-
-||| The bound a text type's patterns alone give its values: the longest text all of them match (the product
-||| automaton's, so two patterns unbounded alone may bound their intersection), none, or a refused pattern (refused at
-||| its own node by typeRefusals).
-public export
-data PatternsBound : Type where
-  PatternsAtMost : Nat -> PatternsBound
-  PatternsUnbounded : PatternsBound
-  PatternsRefused : PatternsBound
-
--- The parsed patterns, or Missing when one is refused.
-parsedPatterns : List PatternDesc -> Lookup (List Regex)
-parsedPatterns [] = Found []
-parsedPatterns (pat :: rest) = case parseRegex pat.flags pat.source of
-  RefusedPattern _ => Missing
-  ParsedRegex r => case parsedPatterns rest of
-    Found rs => Found (r :: rs)
-    Missing => Missing
-
-export
-patternsBound : List PatternDesc -> PatternsBound
-patternsBound [] = PatternsUnbounded
-patternsBound pats = case parsedPatterns pats of
-  Missing => PatternsRefused
-  Found rs => case longestBytes rs of
-    LongestAtMost n => PatternsAtMost n
-    NoMember => PatternsAtMost 0
-    NoLongest => PatternsUnbounded
-    LongestUndecided => PatternsUnbounded
-
-mutual
-  plainDatum : TypeDesc -> KeyDatum
-  plainDatum (TypeScalar k) = scalarDatum k
-  plainDatum (TypeNumeric (PrecisionFixed p _)) = Datum (8 + 2 * (cast (p.value `div` 4) + 2)) Align4
-  plainDatum (TypeNumeric PrecisionAny) = Unsized "a numeric of no precision"
-  plainDatum (TypeNumeric PrecisionIntegral) = Unsized "an integral numeric"
-  plainDatum (TypeText patterns bytes) = textDatum patterns bytes
-  plainDatum (TypeRefinement _) = Unsized "a refinement type over a refinement type"
-  plainDatum (TypeEnum _ _) = Datum 4 Align4
-  plainDatum (TypeRange _) = Unsized "a range"
-  plainDatum (TypeVector _) = Unsized "a vector"
-  plainDatum (TypeBytea (BytesAtMost n) _) = Datum (4 + cast n.value) Align4
-  plainDatum (TypeBytea BytesUnbounded _) = Unsized "a bytea of no byte bound"
-  plainDatum (TypeSearch _) = Unsized "a text search document"
-  plainDatum (TypeSum _) = Unsized "a sum type"
-  plainDatum (TypeSet _) = Unsized "a set"
-
-  scalarDatum : ScalarKind -> KeyDatum
-  scalarDatum ScalarBool = Datum 1 Align1
-  scalarDatum ScalarInt2 = Datum 2 Align2
-  scalarDatum ScalarInt4 = Datum 4 Align4
-  scalarDatum ScalarInt8 = Datum 8 Align8
-  scalarDatum ScalarNatural = Datum 8 Align8
-  scalarDatum ScalarFloat4 = Datum 4 Align4
-  scalarDatum ScalarFloat8 = Datum 8 Align8
-  scalarDatum ScalarMoney = Datum 8 Align8
-  scalarDatum ScalarDate = Datum 4 Align4
-  scalarDatum ScalarTimestamp = Datum 8 Align8
-  scalarDatum ScalarUuid = Datum 16 Align1
-  scalarDatum ScalarSha256 = Datum 36 Align4
-  scalarDatum ScalarInet = Datum 23 Align4
-  scalarDatum ScalarCidr = Datum 23 Align4
-
-  -- A text: its stated bound, or the bound its patterns prove, with its varlena header.
-  textDatum : List PatternDesc -> ByteBoundDesc -> KeyDatum
-  textDatum _ (BytesAtMost n) = Datum (4 + cast n.value) Align4
-  textDatum patterns BytesUnbounded = case patternsBound patterns of
-    PatternsAtMost m => Datum (4 + m) Align4
-    PatternsUnbounded => UnboundedText
-    PatternsRefused => Unresolved
-
-
-||| A refinement type's declaration by its name.
-public export
-refinementNamed : String -> List RefinementDesc -> Lookup RefinementDesc
-refinementNamed _ [] = Missing
-refinementNamed n (r :: rs) = if r.name.text == n then Found r else refinementNamed n rs
 
 -- A scalar whose `=` is value identity: not a float, whose `=` holds -0 equal to 0 and so loses a value grizzle keeps.
 public export
@@ -242,80 +159,6 @@ equalityIsIdentity rs (TypeRefinement n) = case refinementNamed n.text rs of
   Missing => False
 equalityIsIdentity _ t = baseIdentity t
 
--- A key column's datum: a refinement type's by its base.
-keyDatum : List RefinementDesc -> TypeDesc -> KeyDatum
-keyDatum rs (TypeRefinement n) = case refinementNamed n.text rs of
-  Found r => plainDatum r.base
-  Missing => Unresolved
-keyDatum _ t = plainDatum t
-
--- The name of the widest sized column.
-widestName : List (Name, Nat, Align) -> String
-widestName xs = go "" 0 xs
-  where
-    go : String -> Nat -> List (Name, Nat, Align) -> String
-    go best _ [] = best
-    go best w ((k, b, _) :: rest) = if b > w then go k.text b rest else go best w rest
-
--- A count as a Bits32, held at the greatest Bits32 past it (so a comparison with a limit stays right).
-saturate : Nat -> Bits32
-saturate n = let i = the Integer (cast n) in if i > 4294967295 then 4294967295 else fromInteger i
-
--- A float, or a refinement type over one.
-isFloat : TypeDesc -> Bool
-isFloat (TypeScalar ScalarFloat4) = True
-isFloat (TypeScalar ScalarFloat8) = True
-isFloat _ = False
-
-isFloatBased : List RefinementDesc -> TypeDesc -> Bool
-isFloatBased rs (TypeRefinement n) = case refinementNamed n.text rs of
-  Found r => isFloat r.base
-  Missing => False
-isFloatBased _ t = isFloat t
-
--- The entry's bytes in its worst column order: the 8-byte index tuple header, each datum after at most its
--- alignment's padding, the whole MAXALIGNed to 8.
-entryBytes : List (Nat, Align) -> Nat
-entryBytes cols =
-  let raw = cast pgIndexTupleHeaderBytes + sum (map (\(b, a) => b + alignPad a) cols)
-      r = (the Integer (cast raw)) `mod` 8
-  in if r == 0 then raw else raw + cast (8 - r)
-
-keyRefusals : List RefinementDesc -> QualName -> JsonPath -> List BaseAttributeDesc -> NonEmpty Name -> List Refusal
-keyRefusals rs rel p attrs key =
-  let keyPath = p ++ [AtKey "key"]
-      found = map (\(j, k) => (j, k, findFirst (\a => a.name.text == k.text) attrs)) (neIndexed key)
-      unknown = concatMap (\(j, k, l) => case l of
-                  Found _ => []
-                  Missing => [refuseAt (keyPath ++ [AtIndex j]) (UnknownAttribute rel k.text NoNearest)]) found
-      repeated = concatMap (\(j, k) => if length (filter (\x => x.text == k.text) (neToList key)) > 1
-                   then [refuseAt (keyPath ++ [AtIndex j]) (KeyRepeatsAttribute rel k.text)] else []) (neIndexed key)
-      count = neLength key
-      tooMany = case checkBool (pgIndexMaxKeys < saturate count) of
-                  IsTrue past => [refuseAt keyPath (KeyTooManyAttributes rel (saturate count) pgIndexMaxKeys past)]
-                  IsFalse _ => []
-      datums = concatMap (\(j, k, l) => case l of
-                 Found a => [(j, k, keyDatum rs a.type)]
-                 Missing => []) found
-      floats = concatMap (\(j, k, l) => case l of
-                 Found a => if isFloatBased rs a.type
-                              then [refuseAt (keyPath ++ [AtIndex j]) (NotImplemented ("a key over the float " ++ k.text ++ " (-0 and 0 are one value of =)"))]
-                              else []
-                 Missing => []) found
-      sizing = concatMap (\(j, k, d) => case d of
-                 UnboundedText => [refuseAt (keyPath ++ [AtIndex j]) (UnboundedKeyText rel k.text)]
-                 Unsized what => [refuseAt (keyPath ++ [AtIndex j]) (NotImplemented ("a key over " ++ what))]
-                 Datum _ _ => []
-                 Unresolved => []) datums
-      sized = concatMap (\(_, k, d) => case d of { Datum b a => [(k, b, a)]; _ => [] }) datums
-      bytes = entryBytes (map (\(_, b, a) => (b, a)) sized)
-      tooWide = if null sizing
-                  then (case checkBool (pgBtreeMaxItemBytes < saturate bytes) of
-                          IsTrue past => [refuseAt keyPath (KeyTooWide rel (widestName sized) (saturate bytes) pgBtreeMaxItemBytes past)]
-                          IsFalse _ => [])
-                  else []
-  in unknown ++ repeated ++ tooMany ++ floats ++ sizing ++ tooWide
-
 --------------------------------------------------------------------------------
 -- Relations
 --------------------------------------------------------------------------------
@@ -336,28 +179,61 @@ lockGroupRefusals ds groups rel p key g =
           keyed = map (.text) (neToList key)
       in if isPrefixOf lead keyed then [] else [refuseAt (p ++ [AtKey "key"]) (KeyOutsideLockGroup rel g.text)]
 
-relationRefusals : List Declared -> List RefinementDesc -> List LockGroupDesc -> SchemaName -> JsonPath -> RelationDesc
-                -> List Refusal
-relationRefusals ds rs groups layer p r =
+||| What checking a relation decided: its refusals, and what each feature module accepted of it.
+record RelationCheck where
+  constructor MkRelationCheck
+  refusals : List Refusal
+  floatKeys : List FloatKeyColumn
+  computed : List ((QualName, String), ComputedAttribute)
+  positions : List ((QualName, String), PositionAttribute)
+  derived : List (QualName, DerivedRelation)
+
+-- Each attribute's writing: a caller's or the transaction time's is decided here, a computed one by Computed, a
+-- position by Position.
+data WritingVerdict
+  = WritingDecided
+  | WritingComputedBy (Verdict ComputedAttribute)
+  | WritingPositionBy (Verdict PositionAttribute)
+
+writingRefusals : WritingVerdict -> List Refusal
+writingRefusals WritingDecided = []
+writingRefusals (WritingComputedBy v) = verdictRefusals v
+writingRefusals (WritingPositionBy v) = verdictRefusals v
+
+relationCheck : List Declared -> List RefinementDesc -> List LockGroupDesc -> SchemaName -> JsonPath -> RelationDesc
+             -> RelationCheck
+relationCheck ds rs groups layer p r =
   let rel = MkQualName layer r.name.text in
   case r.definition of
     DefinitionBase mode attrs =>
-      let as = neToList attrs in
-      attributeRefusals rel p as
-      ++ concatMap (\(j, a) => typeRefusals ds (p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "type"]) a.type)
-                   (indexed as)
-      ++ keyRefusals rs rel p as r.key
-      ++ concatMap (\(j, a) => let at = p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "writing"] in
-                     case a.writing of
-                       WritingCaller => []
-                       WritingTransactionTime => []
-                       WritingComputed _ => [refuseAt at (NotImplemented "a computed attribute")]
-                       WritingPosition _ => [refuseAt at (NotImplemented "a position attribute")])
-                   (indexed as)
-      ++ (case mode of
-            WriteInsertOnly => []
-            WriteMutable g => lockGroupRefusals ds groups rel p r.key g)
-    DefinitionDerived _ _ => [refuseAt (p ++ [AtKey "definition"]) (NotImplemented "a derived relation")]
+      let as = neToList attrs
+          key = keyCheck rs rel (p ++ [AtKey "key"])
+                  (neMap (\k => (k.text, case findFirst (\a => a.name.text == k.text) as of
+                                           Found a => Found a.type
+                                           Missing => Missing)) r.key)
+          writings = map (\(j, a) => let at = p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "writing"] in
+                           (a.name.text, case a.writing of
+                              WritingCaller => WritingDecided
+                              WritingTransactionTime => WritingDecided
+                              WritingComputed e => WritingComputedBy (checkComputed rel a attrs at e)
+                              WritingPosition o => WritingPositionBy (checkPosition rel a attrs r.key at o)))
+                         (indexed as)
+      in MkRelationCheck
+           (attributeRefusals rel p as
+            ++ concatMap (\(j, a) => typeRefusals ds (p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "type"]) a.type)
+                         (indexed as)
+            ++ key.refusals
+            ++ concatMap (\(_, w) => writingRefusals w) writings
+            ++ (case mode of
+                  WriteInsertOnly => []
+                  WriteMutable g => lockGroupRefusals ds groups rel p r.key g))
+           key.floatKeys
+           (concatMap (\(n, w) => case w of { WritingComputedBy v => map (\x => ((rel, n), x)) (acceptedOf v); _ => [] }) writings)
+           (concatMap (\(n, w) => case w of { WritingPositionBy v => map (\x => ((rel, n), x)) (acceptedOf v); _ => [] }) writings)
+           []
+    DefinitionDerived heading body =>
+      let v = checkDerived rel r (p ++ [AtKey "definition"]) heading body in
+      MkRelationCheck (verdictRefusals v) [] [] [] (map (\x => (rel, x)) (acceptedOf v))
 
 --------------------------------------------------------------------------------
 -- Types, compared structurally (a refinement type by its name)
@@ -399,14 +275,6 @@ mutual
 -- Constraints (this slice: keys and inclusion dependencies over attributes)
 --------------------------------------------------------------------------------
 
-sideAttributes : SideDesc -> Lookup (List String)
-sideAttributes s = go (neToList s.terms)
-  where
-    go : List TermDesc -> Lookup (List String)
-    go [] = Found []
-    go (TermAttribute n :: rest) = case go rest of { Found as => Found (n.text :: as); Missing => Missing }
-    go (TermOverlap _ :: _) = Missing
-
 relationIn : List (Nat, SchemaDesc) -> String -> Lookup (QualName, RelationDesc)
 relationIn layers n =
   firstFound (\(_, s) => case findFirst (\r => r.name.text == n) s.relations of
@@ -418,39 +286,57 @@ headingIn r = case r.definition of
   DefinitionBase _ attrs => map (\a => (a.name.text, a.type)) (neToList attrs)
   DefinitionDerived heading _ => map (\a => (a.name.text, a.type)) (neToList heading)
 
-noRepeats : List String -> Bool
-noRepeats [] = True
-noRepeats (x :: xs) = andB (not (elem x xs)) (noRepeats xs)
+-- A side's plain attribute terms, or Missing when one is an overlap term (Temporal's).
+attributeTerms : NonEmpty TermDesc -> Lookup (NonEmpty String)
+attributeTerms (MkNonEmpty t ts) = case (term t, go ts) of
+    (Found a, Found as) => Found (MkNonEmpty a as)
+    _ => Missing
+  where
+    term : TermDesc -> Lookup String
+    term (TermAttribute n) = Found n.text
+    term (TermOverlap _) = Missing
 
--- Whether the attributes are the key's, each once, in some order.
-keyPermutation : List String -> List String -> Bool
-keyPermutation as ks = andB (length as == length ks) (andB (noRepeats as) (all (\a => elem a ks) as))
+    go : List TermDesc -> Lookup (List String)
+    go [] = Found []
+    go (x :: rest) = case (term x, go rest) of { (Found a, Found as) => Found (a :: as); _ => Missing }
 
-sameSet : List String -> List String -> Bool
-sameSet a b = andB (all (\x => elem x b) a) (all (\x => elem x a) b)
-
--- A side's relation, its attributes and their types, or its refusals.
+-- A side resolved, or its refusals.
 data SideCheck : Type where
-  ||| The side's relation, each attribute with its heading position and type, in the side's order.
-  SideOk : QualName -> NonEmpty (String, Bits32, TypeDesc) -> RelationDesc -> SideCheck
+  SideOk : ResolvedSide -> SideCheck
   SideRefused : List Refusal -> SideCheck
 
+-- Each element with its index.
+neIndexedNe : NonEmpty a -> NonEmpty (Nat, a)
+neIndexedNe (MkNonEmpty x xs) = MkNonEmpty (0, x) (map (\(j, y) => (S j, y)) (indexed xs))
+
+-- A side's attribute terms, each with its heading position and type, or each unknown one refused at its term.
+plainColumns : QualName -> RelationDesc -> JsonPath -> NonEmpty String -> Verdict (NonEmpty SideColumn)
+plainColumns rel r p as =
+  let positions = map (\(j, (n, t)) => (n, (the Bits32 (cast j), t))) (indexed (headingIn r)) in
+  allAccepted (neMap (\(j, a) => case lookupAssoc a positions of
+                         Found (k, t) => Accepted (MkSideColumn a k t)
+                         Missing => declinedAt (p ++ [AtKey "terms", AtIndex j]) (UnknownAttribute rel a NoNearest))
+                     (neIndexedNe as))
+
+-- A side: its relation, then its selection (Side), then its terms (attributes here, overlap terms by Temporal).
 sideCheck : List (Nat, SchemaDesc) -> JsonPath -> SideDesc -> SideCheck
 sideCheck layers p s = case relationIn layers s.relation.text of
   Missing => SideRefused [refuseAt (p ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation s.relation.text NoNearest)]
   Found (rel, r) =>
-    if not (null s.whereConjuncts) then SideRefused [refuseAt (p ++ [AtKey "where"]) (NotImplemented "a constraint side's selection")]
-    else case sideAttributes s of
-      Missing => SideRefused [refuseAt (p ++ [AtKey "terms"]) (NotImplemented "a temporal (overlap) term")]
-      Found as =>
-        let heading = headingIn r
-            typed = map (\a => (a, lookupAssoc a (map (\(j, (n, t)) => (n, (the Bits32 (cast j), t))) (indexed heading)))) as
-            unknown = concatMap (\(j, (a, t)) => case t of
-                        Found _ => []
-                        Missing => [refuseAt (p ++ [AtKey "terms", AtIndex j]) (UnknownAttribute rel a NoNearest)]) (indexed typed)
-        in case concatMap (\(a, t) => case t of { Found (j, x) => [(a, j, x)]; Missing => [] }) typed of
-             (c :: cs) => if null unknown then SideOk rel (MkNonEmpty c cs) r else SideRefused unknown
-             [] => SideRefused unknown
+    let rows = case s.whereConjuncts of
+                 [] => Accepted AllRows
+                 (c :: cs) => case checkSelection rel r (p ++ [AtKey "where"]) (MkNonEmpty c cs) of
+                   Accepted sel => Accepted (SelectedRows sel)
+                   Declined rs => Declined rs
+    in case rows of
+         Declined rs => SideRefused (neToList rs)
+         Accepted rows' => case attributeTerms s.terms of
+           Found as => case plainColumns rel r p as of
+             Accepted cols => SideOk (MkResolvedSide rel r cols rows' AttributesOnly)
+             Declined rs => SideRefused (neToList rs)
+           Missing => case checkTemporalTerms rel r (p ++ [AtKey "terms"]) s.terms of
+             Accepted t => SideOk (MkResolvedSide rel r (sideColumns t) rows' (WithOverlap t))
+             Declined rs => SideRefused (neToList rs)
 
 -- An attribute a tuple constraint's predicate reads: one its row holds.
 rowAttribute : QualName -> List String -> JsonPath -> Name -> List Refusal
@@ -582,15 +468,6 @@ typeWithin rs f t =
       PatternsAtMost k => cast k <= m.value
       _ => False
 
--- Whether an index leading with the target's attributes can exist: their btree entry fits, so the inclusion is checked
--- by probing it (FK option 1).
-export
-probeIndexFits : List RefinementDesc -> List TypeDesc -> Bool
-probeIndexFits rs ts =
-  let datums = map (keyDatum rs) ts
-      sized = concatMap (\d => case d of { Datum b a => [(b, a)]; _ => [] }) datums
-  in andB (length sized == length datums) (entryBytes sized <= cast pgBtreeMaxItemBytes)
-
 ||| When an inclusion dependency is enforced: by a native FOREIGN KEY at each statement, or by a set-wise check at
 ||| commit.
 public export
@@ -634,55 +511,97 @@ data ConstraintCheck
   = ConstraintRefused (List Refusal)
   | InclusionAdmitted ResolvedInclusion
   | TupleAdmitted ResolvedTuple
+  | KeyAdmitted DeclaredKey
+  | SetWiseAdmitted SetWiseInclusion
+  | DerivedTupleAdmitted (DeclPath, DerivedTuple)
 
 constraintRefusalsOf : ConstraintCheck -> List Refusal
 constraintRefusalsOf (ConstraintRefused rs) = rs
-constraintRefusalsOf (InclusionAdmitted _) = []
-constraintRefusalsOf (TupleAdmitted _) = []
+constraintRefusalsOf _ = []
 
 admittedOf : ConstraintCheck -> List ResolvedInclusion
-admittedOf (ConstraintRefused _) = []
 admittedOf (InclusionAdmitted i) = [i]
-admittedOf (TupleAdmitted _) = []
+admittedOf _ = []
 
 tupleOf : ConstraintCheck -> List ResolvedTuple
 tupleOf (TupleAdmitted t) = [t]
 tupleOf _ = []
 
-checkConstraint : List (Nat, SchemaDesc) -> SchemaName -> JsonPath -> ConstraintDesc -> ConstraintCheck
-checkConstraint layers l p k =
+declaredKeyOf : ConstraintCheck -> List DeclaredKey
+declaredKeyOf (KeyAdmitted k) = [k]
+declaredKeyOf _ = []
+
+setWiseOf : ConstraintCheck -> List SetWiseInclusion
+setWiseOf (SetWiseAdmitted i) = [i]
+setWiseOf _ = []
+
+derivedTupleOf : ConstraintCheck -> List (DeclPath, DerivedTuple)
+derivedTupleOf (DerivedTupleAdmitted t) = [t]
+derivedTupleOf _ = []
+
+fromVerdict : (a -> ConstraintCheck) -> Verdict a -> ConstraintCheck
+fromVerdict f (Accepted x) = f x
+fromVerdict _ (Declined rs) = ConstraintRefused (neToList rs)
+
+-- A constraint's path, by its layer and name.
+constraintPath : SchemaName -> ConstraintDesc -> DeclPath
+constraintPath l k = MkDeclPath DeclConstraint (MkQualName l k.name.text)
+
+-- A declared key constraint: its side, then Keys.
+checkKeyConstraint : List (Nat, SchemaDesc) -> List RefinementDesc -> SchemaName -> JsonPath -> ConstraintDesc -> SideDesc
+                  -> ConstraintCheck
+checkKeyConstraint layers refs l p k s =
+  let rp = p ++ [AtKey "rule"] in
+  case sideCheck layers (rp ++ [AtKey "side"]) s of
+    SideRefused rs => ConstraintRefused rs
+    SideOk side => fromVerdict KeyAdmitted (declaredKey (constraintPath l k) refs rp side)
+
+-- An inclusion dependency between two plain sides of insert-only base relations: a native FOREIGN KEY when its target
+-- is a key (Inclusion.inclusionTarget), else checked at commit by probing an index leading with its target attributes.
+nativeInclusion : List RefinementDesc -> List DeclaredKey -> DeclPath -> JsonPath -> ResolvedSide -> ResolvedSide
+               -> ConstraintCheck
+nativeInclusion refs keys path rp f t =
+  let fas = map (.attribute) (neToList f.columns)
+      fts = map (.type) (neToList f.columns)
+      tts = map (.type) (neToList t.columns)
+      onKey = case inclusionTarget keys t of
+                TargetPrimaryKey => True
+                TargetDeclaredKey _ => True
+                TargetUnkeyed => False
+      fr = f.relation
+      tr = t.relation
+  in
+  if length fts /= length tts
+    then ConstraintRefused [refuseAt rp (InclusionDependencyArity (length fts) (length tts))]
+  else case concatMap (\(fa, (ft, tt)) => if typeWithin refs ft tt then [] else [refuseAt rp (InclusionDependencyTypes fr tr fa)])
+                 (zip fas (zip fts tts))
+       ++ (if orB onKey (probeIndexFits refs tts) then []
+           else [refuseAt (rp ++ [AtKey "to"]) (InclusionDependencyUnindexed fr tr)]) of
+    [] => InclusionAdmitted (MkResolvedInclusion path fr tr
+                               (zipNe (neMap (.position) f.columns) (neMap (.position) t.columns))
+                               (zipNe (neMap (.attribute) f.columns) (neMap (.attribute) t.columns))
+                               (if onKey then Immediate else AtCommit) RestrictChildren)
+    rs => ConstraintRefused rs
+
+-- Every constraint but a declared key (checkKeyConstraint), given every admitted declared key.
+checkConstraint : List (Nat, SchemaDesc) -> List RefinementDesc -> List DeclaredKey -> SchemaName -> JsonPath
+               -> ConstraintDesc -> ConstraintCheck
+checkConstraint layers refs keys l p k =
   let rp = p ++ [AtKey "rule"] in
   case k.rule of
-    RuleKey s => case sideCheck layers (rp ++ [AtKey "side"]) s of
-      SideRefused rs => ConstraintRefused rs
-      SideOk _ _ _ => ConstraintRefused [refuseAt rp (NotImplemented "a declared key beside the primary key")]
+    RuleKey s => checkKeyConstraint layers refs l p k s
     RuleInclusion f t => case (sideCheck layers (rp ++ [AtKey "from"]) f, sideCheck layers (rp ++ [AtKey "to"]) t) of
-      (SideOk fr fcols frel, SideOk tr tcols trel) =>
-        let fas = map (\(a, _, _) => a) (neToList fcols)
-            fts = map (\(_, _, t) => t) (neToList fcols)
-            tas = map (\(a, _, _) => a) (neToList tcols)
-            tts = map (\(_, _, t) => t) (neToList tcols)
-            onKey = keyPermutation tas (map (.text) (neToList trel.key))
-        in
-        if not (andB (insertOnlyBase frel) (insertOnlyBase trel))
-          then ConstraintRefused [refuseAt rp (NotImplemented "an inclusion dependency over a mutable or derived relation (a set-wise check)")]
-        else if length fts /= length tts
-          then ConstraintRefused [refuseAt rp (InclusionDependencyArity (length fts) (length tts))]
-        else case concatMap (\(fa, (ft, tt)) => if typeWithin refs ft tt then [] else [refuseAt rp (InclusionDependencyTypes fr tr fa)])
-                       (zip fas (zip fts tts))
-             ++ (if orB onKey (probeIndexFits refs tts) then []
-                 else [refuseAt (rp ++ [AtKey "to"]) (InclusionDependencyUnindexed fr tr)]) of
-          [] => InclusionAdmitted (MkResolvedInclusion (MkDeclPath DeclConstraint (MkQualName l k.name.text)) fr tr
-                                     (zipNe (neMap (\(_, j, _) => j) fcols) (neMap (\(_, j, _) => j) tcols))
-                                     (zipNe (neMap (\(a, _, _) => a) fcols) (neMap (\(a, _, _) => a) tcols))
-                                     (if onKey then Immediate else AtCommit) RestrictChildren)
-          rs => ConstraintRefused rs
+      (SideOk fs, SideOk ts) =>
+        if andB (andB (plainSide fs) (insertOnlyBase fs.desc)) (andB (plainSide ts) (insertOnlyBase ts.desc))
+          then nativeInclusion refs keys (constraintPath l k) rp fs ts
+          else fromVerdict SetWiseAdmitted (checkSetWise (constraintPath l k) refs rp fs ts)
       (x, y) => ConstraintRefused (sideRefusals x ++ sideRefusals y)
     RuleTuple r pr => case relationIn layers r.text of
       Missing => ConstraintRefused [refuseAt (rp ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation r.text NoNearest)]
       Found (rel, rd) => case rd.definition of
         DefinitionDerived _ _ =>
-          ConstraintRefused [refuseAt (rp ++ [AtKey "relation"]) (NotImplemented "a tuple constraint over a derived relation")]
+          fromVerdict (\t => DerivedTupleAdmitted (constraintPath l k, t))
+            (checkDerivedTuple (constraintPath l k) rel rd rp (rp ++ [AtKey "relation"]) pr)
         DefinitionBase _ _ =>
           let c = MkQualName l k.name.text in
           case rowLocalRefusals c rel (map fst (headingIn rd)) (rp ++ [AtKey "predicate"]) pr of
@@ -691,12 +610,26 @@ checkConstraint layers l p k =
     RuleDenial _ => ConstraintRefused [refuseAt rp (NotImplemented "denial constraint")]
     _ => ConstraintRefused [refuseAt rp (NotImplemented "a constraint other than a key or an inclusion dependency")]
   where
-    refs : List RefinementDesc
-    refs = concatMap (\(_, s) => s.refinements) layers
-
     sideRefusals : SideCheck -> List Refusal
     sideRefusals (SideRefused rs) = rs
     sideRefusals _ = []
+
+-- A description's constraints, in order: its declared keys first decided (Keys), then every other constraint given
+-- the admitted ones.
+data Pass = KeyDecided ConstraintCheck | Pending SchemaName JsonPath ConstraintDesc
+
+checkConstraints : List (Nat, SchemaDesc) -> List RefinementDesc -> List ConstraintCheck
+checkConstraints layers refs =
+  let firstPass = concatMap (\(i, s) => map (\(j, k) =>
+                      let l = MkSchemaName s.name.text
+                          p = layerPath i ++ [AtKey "constraints", AtIndex j]
+                      in case k.rule of
+                           RuleKey side => KeyDecided (checkKeyConstraint layers refs l p k side)
+                           _ => Pending l p k) (indexed s.constraints)) layers
+      keys = concatMap (\x => case x of { KeyDecided c => declaredKeyOf c; Pending _ _ _ => [] }) firstPass
+  in map (\x => case x of
+             KeyDecided c => c
+             Pending l p k => checkConstraint layers refs keys l p k) firstPass
 
 --------------------------------------------------------------------------------
 -- The checked schema
@@ -744,6 +677,15 @@ record CheckedSchema where
   inclusions : List ResolvedInclusion
   keys : List ResolvedKey
   tuples : List ResolvedTuple
+  -- What each feature module accepted, stored by its node's identity, its shape the module's own.
+  floatKeys : List FloatKeyColumn
+  computed : List ((QualName, String), ComputedAttribute)
+  positions : List ((QualName, String), PositionAttribute)
+  derived : List (QualName, DerivedRelation)
+  declaredKeyList : List DeclaredKey
+  setWise : List SetWiseInclusion
+  derivedTuples : List (DeclPath, DerivedTuple)
+  refinementPredicates : List (QualName, RefinementPredicate)
 
 export
 checkedDesc : CheckedSchema -> SemanticDesc
@@ -760,21 +702,23 @@ checkSchema d =
       ds = concatMap (\(i, s) => declarationsOf i s) layers
       rs = concatMap (\(_, s) => s.refinements) layers
       groups = concatMap (\(_, s) => s.lockGroups) layers
-      constraints = concatMap (\(i, s) => map (\(j, k) =>
-                      checkConstraint layers (MkSchemaName s.name.text) (layerPath i ++ [AtKey "constraints", AtIndex j]) k)
-                      (indexed s.constraints)) layers
+      relations = concatMap (\(i, s) => map (\(j, r) =>
+                    relationCheck ds rs groups (MkSchemaName s.name.text) (layerPath i ++ [AtKey "relations", AtIndex j]) r)
+                    (indexed s.relations)) layers
+      predicates = concatMap (\(i, s) => concatMap (\(j, r) => case r.check of
+                     CheckNone => []
+                     CheckPredicate e =>
+                       let q = MkQualName (MkSchemaName s.name.text) r.name.text in
+                       [(q, checkRefinementPredicate q r (layerPath i ++ [AtKey "refinements", AtIndex j, AtKey "check"]) e)])
+                     (indexed s.refinements)) layers
+      constraints = checkConstraints layers rs
       refusals =
         declaredTwice ds
-        ++ concatMap (\(i, s) => concatMap (\(j, r) =>
-             relationRefusals ds rs groups (MkSchemaName s.name.text) (layerPath i ++ [AtKey "relations", AtIndex j]) r)
-             (indexed s.relations)) layers
+        ++ concatMap (.refusals) relations
         ++ concatMap (\(i, s) => concatMap (\(j, r) =>
              typeRefusals ds (layerPath i ++ [AtKey "refinements", AtIndex j, AtKey "base"]) r.base)
              (indexed s.refinements)) layers
-        ++ concatMap (\(i, s) => concatMap (\(j, r) => case r.check of
-             CheckNone => []
-             CheckPredicate _ => [refuseAt (layerPath i ++ [AtKey "refinements", AtIndex j, AtKey "check"]) (NotImplemented "a refinement type's predicate")])
-             (indexed s.refinements)) layers
+        ++ concatMap (\(_, v) => verdictRefusals v) predicates
         ++ concatMap (\(i, s) => map (\(j, _) =>
              refuseAt (layerPath i ++ [AtKey "sums", AtIndex j]) (NotImplemented "a sum type")) (indexed s.sums)) layers
         ++ concatMap (\(i, s) => concatMap (\(j, g) => concatMap (\(k, a) =>
@@ -784,8 +728,57 @@ checkSchema d =
              refuseAt (layerPath i ++ [AtKey "claims", AtIndex j]) (NotImplemented "a claims declaration")) (indexed s.claims)) layers
         ++ concatMap constraintRefusalsOf constraints
   in case refusals of
-       [] => andThen (resolveKeys layers) (\ks => Done (MkCheckedSchema d ds (concatMap admittedOf constraints) ks (concatMap tupleOf constraints)))
+       [] => andThen (resolveKeys layers) (\ks => Done (MkCheckedSchema d ds (concatMap admittedOf constraints) ks
+                                                          (concatMap tupleOf constraints)
+                                                          (concatMap (.floatKeys) relations)
+                                                          (concatMap (.computed) relations)
+                                                          (concatMap (.positions) relations)
+                                                          (concatMap (.derived) relations)
+                                                          (concatMap declaredKeyOf constraints)
+                                                          (concatMap setWiseOf constraints)
+                                                          (concatMap derivedTupleOf constraints)
+                                                          (concatMap (\(q, v) => map (\x => (q, x)) (acceptedOf v)) predicates)))
        (x :: xs) => Refused (MkNonEmpty x xs)
+
+||| Every key column over a float KeySize admitted.
+export
+floatKeyColumns : CheckedSchema -> List FloatKeyColumn
+floatKeyColumns c = c.floatKeys
+
+||| Every computed attribute Computed admitted, by relation and attribute.
+export
+computedAttributes : CheckedSchema -> List ((QualName, String), ComputedAttribute)
+computedAttributes c = c.computed
+
+||| Every position attribute Position admitted, by relation and attribute.
+export
+positionAttributes : CheckedSchema -> List ((QualName, String), PositionAttribute)
+positionAttributes c = c.positions
+
+||| Every derived relation Derived admitted, by its name.
+export
+derivedRelations : CheckedSchema -> List (QualName, DerivedRelation)
+derivedRelations c = c.derived
+
+||| Every declared key Keys admitted, in declaration order.
+export
+declaredKeys : CheckedSchema -> List DeclaredKey
+declaredKeys c = c.declaredKeyList
+
+||| Every set-wise inclusion dependency SetWise admitted, in declaration order.
+export
+setWiseInclusions : CheckedSchema -> List SetWiseInclusion
+setWiseInclusions c = c.setWise
+
+||| Every tuple constraint over a derived relation TupleConstraint admitted, by its constraint's path.
+export
+derivedTuples : CheckedSchema -> List (DeclPath, DerivedTuple)
+derivedTuples c = c.derivedTuples
+
+||| Every refinement predicate Refinement admitted, by its refinement type's name.
+export
+refinementPredicates : CheckedSchema -> List (QualName, RefinementPredicate)
+refinementPredicates c = c.refinementPredicates
 
 relationOf : CheckedSchema -> QualName -> Lookup RelationDesc
 relationOf c q = firstFound (\s => if s.name.text == q.schema.schemaText
@@ -876,15 +869,20 @@ relationConstraints c q = case relationOf c q of
     side i = (if i.child == q then [InclusionOut i.path i.parent (neToList i.columns)] else [])
              ++ (if i.parent == q then [InclusionIn i.path i.child (map (\(a, b) => (b, a)) (neToList i.columns)) i.action] else [])
 
-||| Whether a computed attribute is SHA-256 over injectively framed columns (this slice proves none).
-public export
-data DigestSources : Type where
-  Sha256Of : (cols : List String) -> DigestSources
-  NotDigest : DigestSources
+-- The computed attribute Computed admitted for a relation's attribute.
+computedOf : CheckedSchema -> QualName -> String -> Lookup ComputedAttribute
+computedOf c q a = lookupBy (\(k, _) => andB (fst k == q) (snd k == a)) c.computed
+  where
+    lookupBy : (((QualName, String), ComputedAttribute) -> Bool) -> List ((QualName, String), ComputedAttribute)
+            -> Lookup ComputedAttribute
+    lookupBy f xs = case findFirst f xs of { Found (_, x) => Found x; Missing => Missing }
 
+||| Whether a column is a computed SHA-256 over injectively framed columns (Computed.digestOf).
 export
 digestSources : CheckedSchema -> QualName -> String -> DigestSources
-digestSources _ _ _ = NotDigest
+digestSources c q a = case computedOf c q a of
+  Found x => digestOf x
+  Missing => NotDigest
 
 ||| A type's refusals in the schema: its references resolved, its patterns in the grammar.
 export
@@ -918,11 +916,12 @@ inclusionEnforcementOf c k = case findFirst (\i => i.path == k) c.inclusions of
   Found i => Found i.enforcement
   Missing => Missing
 
-||| A computed attribute's input attributes, by relation and attribute. The first slice refuses computed attributes, so
-||| every attribute answers Missing (not computed).
+||| A computed attribute's input attributes, by relation and attribute (Computed.inputsOf). Missing: not computed.
 export
 computedInputs : CheckedSchema -> QualName -> String -> Lookup (List String)
-computedInputs _ _ _ = Missing
+computedInputs c q a = case computedOf c q a of
+  Found x => Found (inputsOf x)
+  Missing => Missing
 
 ||| What bounds a column's value in UTF-8 bytes: not a text, a text of at most n bytes (stated, or proved by its
 ||| patterns), or a text of no byte bound (exactly what key sizing refuses as UnboundedKeyText).
