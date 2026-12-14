@@ -23,6 +23,7 @@ import {
 	type Rule,
 	type Schema,
 	type Source,
+	type SumType,
 	type Side,
 	type Type,
 	type Value,
@@ -323,7 +324,7 @@ interface AtomSource {
  * claim and every other binding of it is an equality in the selection.
  */
 type Reading =
-	| { readonly kind: "atom"; readonly source: AtomSource; readonly gates: ReadonlyArray<Expr> }
+	| { readonly kind: "atom"; readonly source: AtomSource }
 	| { readonly kind: "gapped" }
 	| { readonly kind: "claims"; readonly context: Json }
 	| { readonly kind: "gate"; readonly source: Json }
@@ -493,7 +494,7 @@ const ruleOf = (
 	named: Named,
 	headings: Headings,
 	clock: Clock,
-	lift: Lifts,
+	outer: Lifts,
 	rule: Json
 ): {
 	readonly rule: Rule
@@ -502,6 +503,21 @@ const ruleOf = (
 	readonly reads: ReadonlyArray<string>
 	readonly gates: ReadonlyArray<Expr>
 } => {
+	const gates: Array<Expr> = []
+	/**
+	 * The rule's lifts: an inline query it reads, an atom's or a term's source, hoists its gates into the rule's, since
+	 * a read of a gated query refuses the call, never filters (B41).
+	 */
+	const lift: Lifts = {
+		relation: outer.relation,
+		query: (inner) =>
+			Option.map(outer.query(inner), (lifted) => {
+				for (const conjunct of lifted.gates) {
+					gates.push(conjunct)
+				}
+				return { name: lifted.name, gates: noGates }
+			})
+	}
 	const vars = new Map<string, Expr>()
 	const varTypes = new Map<string, Type>()
 	const reads: Array<string> = []
@@ -516,8 +532,7 @@ const ruleOf = (
 					source: {
 						source: { kind: "relation", name: textAt(source, "name") },
 						heading: textAt(source, "name")
-					},
-					gates: noGates
+					}
 				}
 			case "param":
 				return {
@@ -525,8 +540,7 @@ const ruleOf = (
 					source: {
 						source: { kind: "relationParam", name: textAt(source, "name") },
 						heading: paramHeadingKey(textAt(source, "name"))
-					},
-					gates: noGates
+					}
 				}
 			case "query":
 				if (isGate(m)) {
@@ -540,16 +554,14 @@ const ruleOf = (
 								source: {
 									source: { kind: "query", name: lifted.name, bind: [], rows: [] },
 									heading: ""
-								},
-								gates: lifted.gates
+								}
 							})
 						})
 					: Option.match(lift.relation(at(source, "query")), {
 							onNone: (): Reading => ({ kind: "gapped" }),
 							onSome: (name): Reading => ({
 								kind: "atom",
-								source: { source: { kind: "relation", name }, heading: name },
-								gates: noGates
+								source: { source: { kind: "relation", name }, heading: name }
 							})
 						})
 			case "context":
@@ -609,13 +621,7 @@ const ruleOf = (
 	}
 	const leaves: Leaves = { named, vars, clock, lifts: lift }
 	const equalities: Array<Expr> = []
-	const gates: Array<Expr> = []
 	for (const r of reading) {
-		if (r.kind === "atom") {
-			for (const conjunct of r.gates) {
-				gates.push(conjunct)
-			}
-		}
 		if (r.kind === "gate") {
 			const gate = gateOf(g, leaves, r.source)
 			switch (gate.kind) {
@@ -1595,6 +1601,32 @@ export const importDesc = (shared: Json): Imported => {
 	})
 	const order = layerOrder(layers, root)
 	const first = Option.getOrElse(Arr.head(order), () => root)
+	/**
+	 * Each sum's tags, in the first layer beside it: the roster v1's variant names where its labels are exactly the
+	 * arms' tags, else an ordered enumeration `<Sum>Tag` of the arms' tags in v1's arm order, which the import adds.
+	 */
+	const firstEnumerations = enumerations.get(first) ?? []
+	const sums = Arr.map(Arr.fromIterable(named.sums.values()), (sum): SumType => {
+		const armTags = Arr.map(sum.arms, (arm) => arm.tag)
+		const roster = Arr.findFirst(firstEnumerations, (e) => e.value.name === sum.tags)
+		const sameLabels = Option.match(roster, {
+			onNone: () => false,
+			onSome: (e) =>
+				Arr.join(Arr.sort(e.value.values.values, codePoints), "\n") ===
+				Arr.join(Arr.sort(armTags, codePoints), "\n")
+		})
+		if (sameLabels) {
+			return sum
+		}
+		const tags = `${sum.name}Tag`
+		firstEnumerations.push({
+			declaration: `enumeration ${tags}`,
+			value: { name: tags, values: { kind: "ordered", values: armTags } },
+			reads: []
+		})
+		return { ...sum, tags }
+	})
+	enumerations.set(first, firstEnumerations)
 	const schemas = Arr.map(order, (layerName): Schema => {
 		const layer = Option.getOrElse(
 			Arr.findFirst(layers, (l) => textAt(l, "name") === layerName),
@@ -1605,7 +1637,7 @@ export const importDesc = (shared: Json): Imported => {
 			bases: textsAt(layer, "bases"),
 			refinements: layerName === first ? Arr.fromIterable(named.refinements.values()) : [],
 			enumerations: kept(enumerations.get(layerName) ?? []),
-			sums: layerName === first ? Arr.fromIterable(named.sums.values()) : [],
+			sums: layerName === first ? sums : [],
 			relations: kept(relations.get(layerName) ?? []),
 			constraints: kept(constraints.get(layerName) ?? []),
 			lockGroups: kept(lockGroups.get(layerName) ?? []),

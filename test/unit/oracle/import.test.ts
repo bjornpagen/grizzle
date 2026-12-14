@@ -24,6 +24,8 @@
  *   Oracle: N-GATES' mapping.
  * - Property: a v1 query bound to the reader's relation parameter is a query source whose rows bind it.
  *   Oracle: Desc's Source query rows.
+ * - Property: a v1 variant's tags are its roster where the roster's labels are its arms', else its own `<Sum>Tag`.
+ *   Oracle: Desc v20's sum tags.
  * - Property: a refined byte string keeps its byte bound and the encoding it admits. A zero bound or an
  *   unknown refinement excludes the declaration.
  *
@@ -322,6 +324,60 @@ export const anEnumeratedTypesGrantIsNoReadAndNoPolicy = property.exhaust(
 				original: "\t\t\t\tif (schema.enumerated.has(relation)) {",
 				replacement: "\t\t\t\tif (schema.enumerated.size < 0) {",
 				why: "A grant of an enumerated type is carried as a principal read and a read policy over an enumeration, which the checker refuses (GZ0105)."
+			}
+		]
+	}
+)
+
+/**
+ * A v1 variant's tags are the roster it names where the roster's labels are exactly its arms' tags, else an ordered
+ * enumeration `<Sum>Tag` of its arms' tags in v1's arm order, which the import adds beside the sum.
+ */
+export const aVariantsTagsAreItsRosterOrItsOwn = property.exhaust(
+	finite((source) => (source.draw(int(0, 1)) === 0 ? ("matching" as const) : ("wider" as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (roster) =>
+			Effect.sync(() => {
+				const handles = roster === "matching" ? `["pending","paid"]` : `["pending","paid","void"]`
+				const closed = `{"kind":"closed","name":"Status","handles":${handles},"order":"ordered"}`
+				const variant = `{"kind":"variant","name":"State","roster":"Status","arms":[{"handle":"pending","fields":[]},{"handle":"paid","fields":[]}]}`
+				const caller = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
+				const dump = `{"roots":["L"],"logins":[],"layers":[{"name":"L","bases":[],"statements":[],"relations":[${closed},{"kind":"relation","name":"R","fields":{"k":${caller},"state":{"type":${variant},"writing":{"kind":"caller"}}},"primaryKey":["k"]}]}]}`
+				const imported = importDesc(
+					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
+				)
+				const layer = imported.input.description.schemas[0]
+				assert.deepEqual(
+					Arr.map(layer.sums, (sum) => [sum.name, sum.tags]),
+					[["State", roster === "matching" ? "Status" : "StateTag"]],
+					"the sum's tags"
+				)
+				assert.deepEqual(
+					Arr.map(layer.enumerations, (e) => [e.name, e.values]),
+					roster === "matching"
+						? [["Status", { kind: "ordered", values: ["pending", "paid"] }]]
+						: [
+								["Status", { kind: "ordered", values: ["pending", "paid", "void"] }],
+								["StateTag", { kind: "ordered", values: ["pending", "paid"] }]
+							],
+					"a roster of other labels leaves the sum its own tags"
+				)
+			}),
+		show: (roster) => roster,
+		oracle: {
+			kind: "specification",
+			name: "Desc v20: a sum's tags an enumeration each of whose values tags exactly one arm (N-SUMS2's mapping)"
+		},
+		box: "a roster of exactly the arms' tags, and a wider one",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/desc.ts",
+				original: "\t\tif (sameLabels) {",
+				replacement: '\t\tif (sameLabels || roster._tag === "Some") {',
+				why: "A sum takes a roster of more labels than its arms as its tags, which the checker refuses (GZ0242, a value with no arm)."
 			}
 		]
 	}

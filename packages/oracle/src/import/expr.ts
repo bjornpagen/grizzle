@@ -79,7 +79,10 @@ export interface Lifts {
 	readonly query: (query: Json) => Option.Option<LiftedQuery>
 }
 
-/** An inline query lifted as a query of its own: its name, and the gates over claims its rules state. */
+/**
+ * An inline query lifted as a query of its own: its name, and the gates over claims its rules state, which the rule
+ * reading it hoists (none once hoisted).
+ */
 export interface LiftedQuery {
 	readonly name: string
 	readonly gates: ReadonlyArray<Expr>
@@ -257,7 +260,10 @@ const domainType = (g: Gather, named: Named, desc: Json): Type => {
 	return { kind: "refinement", name }
 }
 
-/** A variant: a sum, its arms in v1's order. */
+/**
+ * A variant: a sum, its arms in v1's order, its tag typed by the roster v1's variant names (g.variant(name, tagEnum,
+ * arms)), the enumeration whose labels are its arms' tags, so a sum's tag fills a column of that roster.
+ */
 const sumType = (g: Gather, named: Named, desc: Json): Type => {
 	const name = textAt(desc, "name")
 	const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts }
@@ -275,7 +281,12 @@ const sumType = (g: Gather, named: Named, desc: Json): Type => {
 		gap(g, `the variant ${name} of no arm`)
 		return noType
 	}
-	declare(g, named.sums, { name, arms }, "sum")
+	const tags = textAt(desc, "roster")
+	if (tags === "") {
+		gap(g, `the variant ${name} naming no roster of its tags`)
+		return noType
+	}
+	declare(g, named.sums, { name, tags, arms }, "sum")
 	return { kind: "sum", name }
 }
 
@@ -398,13 +409,7 @@ const sourceOf = (g: Gather, leaves: Leaves, source: Json): Source => {
 			const bind = entriesAt(source, "bind")
 			const bound = Arr.isReadonlyArrayNonEmpty(bind)
 			const name = bound
-				? Option.flatMap(leaves.lifts.query(at(source, "query")), (lifted) => {
-						if (Arr.isReadonlyArrayNonEmpty(lifted.gates)) {
-							gap(g, "a gate of an inline query a term reads (a term states no claim)")
-							return Option.none()
-						}
-						return Option.some(lifted.name)
-					})
+				? Option.map(leaves.lifts.query(at(source, "query")), (lifted) => lifted.name)
 				: leaves.lifts.relation(at(source, "query"))
 			if (Option.isNone(name)) {
 				gap(g, "an inline query source the import cannot carry here")
