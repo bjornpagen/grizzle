@@ -301,24 +301,22 @@ stmtParamsOf = concatMap (\p => case p of
   ScalarParam n t => [ScalarArg n t]
   RowsParam n h => map (RowsField n) h.attributes)
 
--- The $n of each binding, by its position in the read's parameters. A name the read does not bind is unreachable (the
--- statement's terms are the read's own); it is spelled as Logical.Build spells a name its catalogue lacks: a
--- variable no statement declares, which PostgreSQL refuses.
-unbound : SqlExpr NotNull
-unbound = EVar (spell (Variable 4294967295))
-
-scalarAt : List StmtParam -> String -> SqlExpr NotNull
+-- The $n of each binding, by its position in the statement's parameters. A name the statement does not bind is an
+-- internal error: its terms are its program's own, so it binds every name they read.
+export
+scalarAt : List StmtParam -> String -> Outcome (SqlExpr NotNull)
 scalarAt ps n = go 0 ps
   where
-    go : Nat -> List StmtParam -> SqlExpr NotNull
-    go _ [] = unbound
-    go k (ScalarArg m _ :: rest) = if m == n then EParam k else go (S k) rest
+    go : Nat -> List StmtParam -> Outcome (SqlExpr NotNull)
+    go _ [] = Internal (MkIce InPlanCatalogue (Missed (LookupMember MParameter WholeInstallation)))
+    go k (ScalarArg m _ :: rest) = if m == n then Done (EParam k) else go (S k) rest
     go k (_ :: rest) = go (S k) rest
 
-rowsAt : List StmtParam -> String -> Heading -> List1 (SqlExpr NotNull)
+export
+rowsAt : List StmtParam -> String -> Heading -> Outcome (List1 (SqlExpr NotNull))
 rowsAt ps n _ = case go 0 ps of
-  (x :: xs) => x ::: xs
-  [] => unbound ::: []
+  (x :: xs) => Done (x ::: xs)
+  [] => Internal (MkIce InPlanCatalogue (Missed (LookupMember MParameter WholeInstallation)))
   where
     go : Nat -> List StmtParam -> List (SqlExpr NotNull)
     go _ [] = []
@@ -391,29 +389,30 @@ planAll names sp (rd :: rds) ss =
   andThen (planReady names sp rd mine) (\p => mapOutcome (\(ps, left) => (p :: ps, left)) (planAll names sp rds rest))
 
 -- A native foreign key PostgreSQL checks as an insert writes its child: the inclusion's declaration, its child and
--- parent, and its disclosure, projected once from the catalogue's native Immediate inclusion out of the child.
+-- parent, projected once from the catalogue's native Immediate inclusion out of the child.
+export
 record NativeFk where
   constructor MkNativeFk
   fkPath : DeclPath
   fkChild : QualName
   fkParent : QualName
-  fkDisclosure : Disclosure
   ||| Each (child, parent) position pair, in the constraint's order.
   fkPairs : List (Nat, Nat)
   fkParentHeading : Heading
   fkParentRef : RelRef fkParentHeading
 
 -- The native foreign keys out of a relation, in declaration order: each native inclusion the check enforces
--- Immediate (on a key's index); one enforced AtCommit is a commit-time probe, and a set-wise one its own.
-nativeFksOf : CheckedSchema -> QualName -> List NativeFk
+-- Immediate (on a key's index); one enforced AtCommit is a commit-time probe, and a set-wise one its own. A write's
+-- target the catalogue lacks is an internal error, never a relation with no foreign key to check.
+export
+nativeFksOf : CheckedSchema -> QualName -> Outcome (List NativeFk)
 nativeFksOf cs q = case lookupDecl cs DeclRelation q.name of
-  Found r => concatMap native (inclusionsOut r)
-  Missing => []
+  Found r => Done (concatMap native (inclusionsOut r))
+  Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation q))))
   where
     native : CheckedInclusion cs -> List NativeFk
     native (NativeInclusion i) = case nativeEnforcement i of
       Immediate _ => [MkNativeFk (declPath (nativePath i)) (declName (nativeChild i)) (declName (nativeParent i))
-                                 (disclosureOf cs (declPath (nativePath i)))
                                  (map (\p => (childPos p, parentPos p)) (neToList (nativePairs i)))
                                  (heading (nativeParent i)) (relRef (nativeParent i))]
       AtCommit => []
@@ -601,7 +600,7 @@ record ForeignKeyReady where
 
 ||| How an insert meets a stored row of its key: the relation stores nothing beyond its key (a row of the key is the
 ||| submitted row), or the probe of the submitted keys whose stored row differs on some column.
-data ConflictReady = KeyAlone | ReplayProbe Disclosure ProbeTerm | ReplaceProbe (List1 String) ProbeTerm
+data ConflictReady = KeyAlone | ReplayProbe ProbeTerm | ReplaceProbe (List1 String) ProbeTerm
 
 ||| One key column of a spelled order: a written column (its select-list term), or a computed one (its term over them).
 data KeySpelling = WrittenKey SqlIdent | ComputedKey SpellOver
@@ -612,7 +611,7 @@ data KeySpelling = WrittenKey SqlIdent | ComputedKey SpellOver
 ||| btree order is its value's, so the rows lock in the key index's order); one row needs none.
 data InsertOrder = QueryOrdered | SpelledOrder (List1 KeySpelling) | OneRowInsert
 
-data InputRule = SuppliedComputed String | TupleRule DeclPath Disclosure
+data InputRule = SuppliedComputed String | TupleRule DeclPath
 
 record InputCheckReady where
   constructor MkInputCheckReady
@@ -631,7 +630,7 @@ tupleFailures cs q row = case relationEntry cs q of
       let sigma : Subst [th] [ih]
           sigma = SubstRow row.full (SubstThin (Drop ThinId))
           failure : TupleCheck (heading r) -> (InputRule, Expr [ih] TyBool)
-          failure tc = (TupleRule (tupleCheckPath tc) (disclosureOf cs (tupleCheckPath tc)),
+          failure tc = (TupleRule (tupleCheckPath tc),
                         exprNot (substExpr sigma (rewrite sym eq in tupleCheckPred tc))) in
       Done (map (failure . snd) (tupleConstraints r))
 
@@ -704,12 +703,12 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
         let through = throughHead atoms proj
             region = mkJoin row.stored atoms sel (substProj through row.written) sob
             MkNonEmpty key _ = relRefKeys c.target
-            checks = nativeFksOf cs q
             arrivals = mkJoin c.targetHeading atoms sel (substProj through row.full) BagHead in
         -- a batch inserts its rows in its key's order, the order its row locks are taken in (Analysis.Catalogue's
         -- KeyOrder), a computed key column by its term over the written row; one row needs none
         andThen (insertOrder row (neToList key) region) $ \(term, order) =>
         andThen (demandsOfRel deps path at term) $ \ds =>
+        andThen (nativeFksOf cs q) $ \checks =>
         andThen (gatherAll (foreignKey key arrivals) checks) $ \fks =>
         andThen (tupleFailures cs q row) $ \rules =>
         let given = map (\(a, e) => (SuppliedComputed a, e)) row.differs in
@@ -778,7 +777,7 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
       case pairedWith CmpNe c.targetHeading c.targetHeading (map (\p => (p, p)) others) of
         Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName ref))))
         Found [] => Done KeyAlone
-        Found (d :: ds) => mapOutcome (ReplayProbe (disclosureOf cs (MkDeclPath DeclRelation (relRefName ref))))
+        Found (d :: ds) => mapOutcome ReplayProbe
           (readyProbe (SubjectRelation (relRefName ref))
              (probeTerm StoredRowDiffers c.targetHeading arrivals c.targetHeading ref (map (\p => (p, p)) key) [disjoin (MkNonEmpty d ds)] key))
       where
@@ -848,7 +847,6 @@ record ProbeReady where
   constructor MkProbeReady
   inclusion : DeclPath
   child : QualName
-  disclosure : Disclosure
   head : Heading
   term : Rel [] [] head
   demands : List SeekDemand
@@ -897,7 +895,7 @@ probeReady deps cs ls w irs (MkCommitProbe k SeekParentOfArrivals) = case checkO
         case probeTerm NoParentHolds ir.head arrivals (heading (checkParent k)) (relRef (checkParent k)) (neToList (pairedPositions k))
                        (map underArrival parentSel) (neToList key) of
           Found (kh ** term) =>
-            mapOutcome (MkProbeReady path (declName (checkChild k)) (disclosureOf cs path) kh term) (demandsOfRel deps w.path w.at term)
+            mapOutcome (MkProbeReady path (declName (checkChild k)) kh term) (demandsOfRel deps w.path w.at term)
           Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))
       [] => Internal (MkIce InPlanCatalogue (Missed (LookupMember MWrite (SubjectRelation (declName (checkChild k))))))
       _ => refuseAt w.at (NotImplemented "planning a commit-time probe over several inserts into one relation")
@@ -935,7 +933,7 @@ decisionOf deps cs w 1 [MkChange op th target ih
                 term = mkLet (mkDJoin DAnti input parent AntiOut) body
                 n = w.path.declName
                 v = MkViolation (MkConstraintRef ("guard " ++ n.schema.schemaText ++ "." ++ n.name))
-                          (spell (Fixed GuardConstraint)) (declName owner) Hidden in
+                          (spell (Fixed GuardConstraint)) (declName owner) in
             mapOutcome (\ds => (MatchRequired (AC.MkRelRef (relRefName ref)) v (MkProbeTerm kh term ds),
                                  [MkChange op th target ih input [] asg]))
                        (demandsOfRel deps w.path w.at term)
@@ -977,7 +975,7 @@ inputDemands (cc :: ccs) ws = cc.probe.demands ++ inputDemands ccs ws
 
 conflictDemands : ConflictReady -> List SeekDemand -> List SeekDemand
 conflictDemands KeyAlone ws = ws
-conflictDemands (ReplayProbe _ p) ws = p.demands ++ ws
+conflictDemands (ReplayProbe p) ws = p.demands ++ ws
 conflictDemands (ReplaceProbe _ p) ws = p.demands ++ ws
 
 -- An insert's demands, in the order its plan splits them: its query's, each foreign key probe's, its conflict probe's.
@@ -1039,7 +1037,7 @@ nativeCheck names sp inc probe =
   case keyIndexIn inc.fkParent ixp.indexes of
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MIndex (SubjectRelation inc.fkParent))))
     Found (ix ** member) =>
-      let violation = MkViolation (constraintRefFor inc.fkPath) name inc.fkChild inc.fkDisclosure in
+      let violation = MkViolation (constraintRefFor inc.fkPath) name inc.fkChild in
       Done (MkNativeCheck violation
               (MkOccurrence 0 (OwnRelation inc.fkParent (catTable sp.catalogue inc.fkParent))
                  (IndexSeek ix member (nameAt names ix member) KeySeek) KeyShare [])
@@ -1079,12 +1077,12 @@ planConflict : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEn
             -> List StmtParam -> QualName -> (c : ConflictReady) -> {ws : List SeekDemand}
             -> Seeks ixp (conflictDemands c ws) -> Outcome (ConflictRead ixp, Seeks ixp ws)
 planConflict _ _ _ _ _ _ KeyAlone ss = Done (IdenticalByKey, ss)
-planConflict names sp sz w params target (ReplayProbe disclosure p) ss =
+planConflict names sp sz w params target (ReplayProbe p) ss =
   let (mine, rest) = splitSeeks {xs = p.demands} ss
       key = MkDeclPath DeclRelation target in
   andThen (sp.constraintIdent key) $ \name =>
   andThen (planProbeStmt names sp sz w params p mine) $ \st =>
-  Done (ReplayIdentical (MkNativeProbe (MkViolation (constraintRefFor key) name target disclosure) st), rest)
+  Done (ReplayIdentical (MkNativeProbe (MkViolation (constraintRefFor key) name target) st), rest)
 planConflict names sp sz w params target (ReplaceProbe attrs p) ss =
   let (mine, rest) = splitSeeks {xs = p.demands} ss
       key = MkDeclPath DeclRelation target in
@@ -1092,14 +1090,14 @@ planConflict names sp sz w params target (ReplaceProbe attrs p) ss =
   andThen (planProbeStmt names sp sz w params p mine) $ \st =>
   andThen (duplicates st) $ \dup =>
   Done (ReplaceByKey (map (catAttribute sp.catalogue) attrs)
-          (MkNativeProbe (MkViolation (constraintRefFor key) name target Hidden) dup), rest)
+          (MkNativeProbe (MkViolation (constraintRefFor key) name target) dup), rest)
 
 inputViolation : Spelling -> QualName -> InputRule -> Outcome Violation
 inputViolation sp q (SuppliedComputed a) =
   let ref = MkConstraintRef ("computed " ++ q.schema.schemaText ++ "." ++ q.name ++ "." ++ a) in
-  mapOutcome (\n => MkViolation ref n q Hidden) (sp.computedCheckIdent q a)
-inputViolation sp q (TupleRule path d) =
-  mapOutcome (\n => MkViolation (constraintRefFor path) n q d) (sp.constraintIdent path)
+  mapOutcome (\n => MkViolation ref n q) (sp.computedCheckIdent q a)
+inputViolation sp q (TupleRule path) =
+  mapOutcome (\n => MkViolation (constraintRefFor path) n q) (sp.constraintIdent path)
 
 planInputChecks : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR -> List StmtParam -> QualName
               -> (ccs : List InputCheckReady) -> {ws : List SeekDemand} -> Seeks ixp (inputDemands ccs ws)
@@ -1258,7 +1256,7 @@ planProbe : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -
          -> List StmtParam -> (p : ProbeReady) -> Seeks ixp p.demands -> Outcome (PlannedStmt ixp)
 planProbe names sp sz w params p seeks =
   andThen (sp.constraintIdent p.inclusion) $ \name =>
-  mapOutcome (CommitProbeOf (MkViolation (constraintRefFor p.inclusion) name p.child p.disclosure))
+  mapOutcome (CommitProbeOf (MkViolation (constraintRefFor p.inclusion) name p.child))
     (planProbeStmt names sp sz w params (MkProbeTerm p.head p.term p.demands) seeks)
 
 planProbes : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR

@@ -53,15 +53,16 @@ record CatalogRender where
 
 ||| One statement's half of a rendering, the lowering's, complete for every statement (no default to forget):
 ||| `stmtColumn row attr` is attribute `attr` (by position) of the context's row `row`; its parameters, the claims
-||| accessor and the transaction-time stamp as that statement binds them.
+||| accessor and the transaction-time stamp as that statement binds them. Each answers its SQL or an internal error:
+||| a term reading what its statement does not bind is a compiler bug, never a name PostgreSQL is left to refuse.
 public export
 record StatementSpelling where
   constructor MkStatementSpelling
-  stmtColumn : Nat -> Nat -> SqlExpr NotNull
-  stmtParam : String -> ScalarTy -> SqlExpr NotNull
+  stmtColumn : Nat -> Nat -> Outcome (SqlExpr NotNull)
+  stmtParam : String -> ScalarTy -> Outcome (SqlExpr NotNull)
   ||| A claim as the statement reads it: its accessor, named by the claim's checked names (no name is parsed here).
-  stmtClaim : ClaimSpec -> SqlExpr NotNull
-  stmtTransactionTime : SqlExpr NotNull
+  stmtClaim : ClaimSpec -> Outcome (SqlExpr NotNull)
+  stmtTransactionTime : Outcome (SqlExpr NotNull)
 
 ||| How a term is spelled: the installation's catalogue half and the statement's half.
 public export
@@ -70,7 +71,7 @@ record SqlRender where
   catalogue : CatalogRender
   statement : StatementSpelling
 
-renderColumn : SqlRender -> Nat -> Nat -> SqlExpr NotNull
+renderColumn : SqlRender -> Nat -> Nat -> Outcome (SqlExpr NotNull)
 renderColumn r = stmtColumn (statement r)
 
 renderAttribute : SqlRender -> String -> SqlIdent
@@ -82,7 +83,7 @@ renderTable r = catTable (catalogue r)
 renderAlias : SqlRender -> Nat -> SqlIdent
 renderAlias r = catAlias (catalogue r)
 
-withColumns : SqlRender -> (Nat -> Nat -> SqlExpr NotNull) -> SqlRender
+withColumns : SqlRender -> (Nat -> Nat -> Outcome (SqlExpr NotNull)) -> SqlRender
 withColumns r col = MkSqlRender (catalogue r) ({ stmtColumn := col } (statement r))
 
 ||| The renderer under one more row: row 0 is an atom read as `alias` with heading `h`, the caller's rows follow. The
@@ -93,10 +94,10 @@ underAtom r a h = withColumns r col
   where
     byPos : TotalMap Nat SqlIdent
     byPos = mapFromList (zip [0 .. length (attributes h)] (map (renderAttribute r . attributeName) (attributes h)))
-    col : Nat -> Nat -> SqlExpr NotNull
+    col : Nat -> Nat -> Outcome (SqlExpr NotNull)
     col Z p = case lookupMap p byPos of
-      Found i => ECol a i
-      Missing => ECol a (renderAttribute r "")
+      Found i => Done (ECol a i)
+      Missing => Internal (MkIce InLogicalSql (PastItsEnd MAttribute (SubjectRelation h.relation)))
     col (S k) p = renderColumn r k p
 
 ice : Fault -> Outcome a
@@ -192,11 +193,11 @@ mutual
   ||| list disagree, which the term's type rules out.
   export
   exprSql : SqlRender -> Expr ctx tp -> Outcome (SqlExpr NotNull)
-  exprSql r (ECol row c) = Done (renderColumn r (rowPos row) (colPos c))
-  exprSql r (EParam n t) = Done (stmtParam (statement r) n t)
-  exprSql r (EClaim c) = Done (stmtClaim (statement r) c)
+  exprSql r (ECol row c) = renderColumn r (rowPos row) (colPos c)
+  exprSql r (EParam n t) = stmtParam (statement r) n t
+  exprSql r (EClaim c) = stmtClaim (statement r) c
   exprSql r (ELit t v) = sqlLit (sqlNames (catalogue r)) t v
-  exprSql r ETransactionTime = Done (stmtTransactionTime (statement r))
+  exprSql r ETransactionTime = stmtTransactionTime (statement r)
   exprSql r (EApply f as) = andThen (argsSql r as) (\xs => case listVect (fnArity f) xs of
     Found v => Done (scalarSql (sqlNames (catalogue r)) f v)
     Missing => ice (LengthsDiffer PairArguments WholeInstallation))
@@ -255,8 +256,8 @@ existsOver t a conds =
 underLeft : SqlRender -> SqlRender
 underLeft r = withColumns r col
   where
-    col : Nat -> Nat -> SqlExpr NotNull
-    col Z _ = ELit (Sql.Ast.LitBool True)
+    col : Nat -> Nat -> Outcome (SqlExpr NotNull)
+    col Z _ = Internal (MkIce InLogicalSql (PastItsEnd MRow WholeInstallation))
     col (S k) p = renderColumn r k p
 
 mutual

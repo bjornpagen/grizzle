@@ -386,7 +386,7 @@ equiSpell : Nat -> Nat -> Spell
 equiSpell a b =
   let oa = the Bits32 (fromInteger (natToInteger a))
       ob = the Bits32 (fromInteger (natToInteger b))
-   in MkSpell [(oa, [spell (FenceColumn 0)]), (ob, [spell (FenceColumn 0)])] (\cols => Done (EBinOp OpEq (cols oa 0) (cols ob 0)))
+   in MkSpell [(oa, [spell (FenceColumn 0)]), (ob, [spell (FenceColumn 0)])] (\cols => andThen (cols oa 0) (\l => mapOutcome (EBinOp OpEq l) (cols ob 0)))
 
 ||| A chain of `n` relations, equijoin i between i and i + 1.
 chainRegion : Nat -> JoinRegion TestPlan
@@ -395,7 +395,7 @@ chainRegion n = regionOf n (numbered (map (\i => \k => equi k i (S i)) (natsBelo
 ||| The chain's SQL: its equijoins, and relation 0's column as its output.
 chainSql : Nat -> RegionSql
 chainSql n = MkRegionSql (map (\i => equiSpell i (S i)) (natsBelow (minus n 1)))
-                         [(spell (FenceColumn 0), MkSpell [(0, [spell (FenceColumn 0)])] (\cols => Done (cols 0 0)))]
+                         [(spell (FenceColumn 0), MkSpell [(0, [spell (FenceColumn 0)])] (\cols => cols 0 0))]
 
 ||| The chain partitioned, planned and printed: its fence count and SQL with advice, or why not.
 printedChain : Nat -> Either String (Nat, String)
@@ -429,7 +429,7 @@ importsRegion anti =
    in MkJoinRegion (headingOf 0) unbounded (filterMapLookup id [importRel 0 "a", importRel 1 "b"]) [e] [] [] [] AllRows BagRows
 
 importsSql : RegionSql
-importsSql = MkRegionSql [equiSpell 0 1] [(spell (FenceColumn 0), MkSpell [(0, [spell (FenceColumn 0)])] (\cols => Done (cols 0 0)))]
+importsSql = MkRegionSql [equiSpell 0 1] [(spell (FenceColumn 0), MkSpell [(0, [spell (FenceColumn 0)])] (\cols => cols 0 0))]
 
 printedImports : Bool -> Either String String
 printedImports anti =
@@ -439,8 +439,25 @@ printedImports anti =
       ProjectionFailed _ => Left "not printed"
       Projected stmt advice => Right (printSelect stmt ++ "\n" ++ printAdvice advice)
 
+||| A singleton cluster past the region's relations is refused (ClusterPastRegion), never skipped: skipping left its
+||| relation out of every join (N-SWEEP); a cluster of a relation it holds is laid.
+clusterChecks : List String
+clusterChecks =
+  let r = regionOf 2 [equi 0 0 1] in
+  (case layClusters 100 r [single 0, single 1, single 5] 0 [single 0, single 1, single 5] noneLaid of
+     Left (ClusterPastRegion 5) => []
+     Left _ => ["a cluster past the region: refused for another reason"]
+     Right laid => ["a cluster past the region is laid as " ++ show (length laid.rels) ++ " relations, not refused"])
+  ++ (case layClusters 100 r [single 0, single 1] 0 [single 0, single 1] noneLaid of
+        Right laid => if length laid.rels == 2 then [] else ["two singleton clusters lay " ++ show (length laid.rels) ++ " relations"]
+        Left _ => ["two singleton clusters of the region's relations are refused"])
+
 main : IO ()
 main = do
+  case clusterChecks of
+    [] => putStrLn "clusters: every check held"
+    fs => do traverse_ (\f => putStrLn ("clusters: FAIL " ++ f)) fs
+             exitWith (ExitFailure 1)
   case (printedImports False, printedImports True) of
     (Right i, Right a) => do putStrLn ("imports joined:\n" ++ i)
                              putStrLn ("imports anti-joined:\n" ++ a)

@@ -33,6 +33,7 @@ import Grizzle.Scalar.Sql
 import Grizzle.Check.Schema
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Program
+import Grizzle.Logical.Claim
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Sql
 import Grizzle.Logical.Build
@@ -340,10 +341,10 @@ sideOf _ = ReaderClaims
 statementSpelling : RootName -> ClaimSide -> StatementSpelling
 statementSpelling root side =
   MkStatementSpelling
-    (\_, _ => ECol unspellable unspellable)
-    (\_, _ => ECol unspellable unspellable)
-    (accessorCall root side)
-    (EFnCall (Catalog FnNow) [])
+    (\_, _ => Internal (MkIce InLowerProgram (PastItsEnd MRow WholeInstallation)))
+    (\_, _ => Internal (MkIce InLowerProgram (Missed (LookupMember MParameter WholeInstallation))))
+    (\c => Done (accessorCall root side c))
+    (Done (EFnCall (Catalog FnNow) []))
 
 ||| The lowering's spellings the planner reads (Plan.Catalogue.Spelling): the catalogue's names (Logical.Build's
 ||| baseRender), each read's statement half, each index's name (Ddl.Objects.indexName, the name CREATE INDEX gives)

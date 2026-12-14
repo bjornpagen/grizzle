@@ -47,7 +47,7 @@ record PlanInputs (0 ip : IndexPlan) where
   render : SqlRender
   ||| Each index of the plan's name, by its position in the plan (Analysis.Index.seekMember): every seek's index has one.
   indexIdent : (ix : Index) -> Elem ix ip.indexes -> QualIdent
-  rowsArrays : String -> Heading -> List1 (SqlExpr NotNull)
+  rowsArrays : String -> Heading -> Outcome (List1 (SqlExpr NotNull))
   firstFree : Bits32
 
 ||| A planned term: its entry and the next occurrence and plan name number free in the statement.
@@ -142,10 +142,10 @@ atomsReadBy n m = filter (\i => maskHas m (minus n (S i))) (natsBelow n)
 ||| The renderer a region's terms are spelled under once its occurrences are bound: row j below n is atom n - 1 - j
 ||| (atom 0 pushed first, as the rule binds them), read through `cols` at its occurrence; the rows past the region's
 ||| are the statement's own.
-renderBound : SqlRender -> Nat -> (Nat -> Bits32) -> (Bits32 -> Nat -> SqlExpr NotNull) -> SqlRender
+renderBound : SqlRender -> Nat -> (Nat -> Bits32) -> (Bits32 -> Nat -> Outcome (SqlExpr NotNull)) -> SqlRender
 renderBound r n occOf cols = MkSqlRender r.catalogue ({ stmtColumn := col } r.statement)
   where
-    col : Nat -> Nat -> SqlExpr NotNull
+    col : Nat -> Nat -> Outcome (SqlExpr NotNull)
     col j p = if j < n then cols (occOf (minus n (S j))) p else stmtColumn r.statement (minus j n) p
 
 ||| A region term as a Spell: the occurrences it reads (exprMask, exactly), each with its columns' names in its
@@ -318,13 +318,14 @@ addTests inp base n occOf columnsOf rels predBase relBase tests = go 0 relBase t
                 map (\rest => MkTestsAdded (rr :: rest.rels) (termSpell inp.render (S n) occ' columns' whole :: rest.preds)
                                         (edge :: rest.edges) rest.constants) (go (S j) (S ri) ts)
         TestRows param =>
-          let arrays = inp.rowsArrays param t.inner in
-          case paramColumns t.inner of
-             Left why => Left why
-             Right cols => let columns' = \i => if i == n then cols else columnsOf i in case (outer, t.conj) of
+          case (spelled (inp.rowsArrays param t.inner), paramColumns t.inner) of
+             (Left why, _) => Left why
+             (_, Left why) => Left why
+             (Right arrays, Right cols) => let columns' = \i => if i == n then cols else columnsOf i in case (outer, t.conj) of
                ([], _) =>
                  -- its conjuncts read its own row (atom n, here as occurrence occ) and the statement's parameters alone
-                 let own = \o, p => ECol (aliasIdent o) (columnAt (if o == occ then cols else []) p)
+                 let own = \o, p => if o == occ then mapOutcome (ECol (aliasIdent o)) (columnAt cols p)
+                                    else Internal (MkIce InPlanRel (PastItsEnd MAtom (SubjectRelation t.inner.relation)))
                      spell = MkSpell [] (\_ => mapOutcome (\ws => testExpr t.kind (existsBody (paramArraysItem occ arrays cols) ws))
                                                  (gatherAll (exprSql (renderBound inp.render (S n) occ' own)) t.conj)) in
                  map (\rest => { preds := spell :: rest.preds, constants := k :: rest.constants } rest) (go (S j) ri ts)
@@ -337,13 +338,11 @@ addTests inp base n occOf columnsOf rels predBase relBase tests = go 0 relBase t
                  map (\rest => MkTestsAdded (rel :: rest.rels) (termSpell inp.render (S n) occ' columns' whole :: rest.preds)
                                          (edge :: rest.edges) rest.constants) (go (S j) (S ri) ts)
       where
-        -- Column p of the test's own row. Its terms are typed against its heading, so p is always one of its columns;
-        -- past them is unreachable, and spelled as Logical.Build spells a name its catalogue lacks: a variable no
-        -- statement declares, which PostgreSQL refuses, never another column read instead.
-        columnAt : List SqlIdent -> Nat -> SqlIdent
+        -- Column p of the test's own row; its terms are typed against its heading, so a p past it is a compiler bug.
+        columnAt : List SqlIdent -> Nat -> Outcome SqlIdent
         columnAt cs p = case indexList p cs of
-          Found c => c
-          Missing => spell (Variable 4294967295)
+          Found c => Done c
+          Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn (SubjectRelation t.inner.relation)))
         testExpr : JoinType -> SelectStmt -> SqlExpr NotNull
         testExpr JoinAnti q = ENotExists q
         testExpr _ q = EExists q
@@ -510,9 +509,11 @@ planRegionOf inp base facts hd atoms sel proj sob order limit tests =
     relOf f n reads locals conjs occOf (i, RowsRead p h) =
       let occ = occOf i
           visits = boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses
-       in map (\names => MkRegionRel (ParamArrays occ (inp.rowsArrays p h)) h (map (\c => (occ, c)) names)
-                           (MkNonEmpty (MkAccess ValuesScan noRels visits []) []))
-              (paramColumns h)
+       in case spelled (inp.rowsArrays p h) of
+            Left why => Left why
+            Right arrays => map (\names => MkRegionRel (ParamArrays occ arrays) h (map (\c => (occ, c)) names)
+                                    (MkNonEmpty (MkAccess ValuesScan noRels visits []) []))
+                              (paramColumns h)
     relOf _ _ _ _ _ _ (_, OtherRead what) = Left (FormNotPlanned what)
 
     ||| Partition the region into join problems of at most eight relations (Plan.Enumerate.partitionFences, its fences

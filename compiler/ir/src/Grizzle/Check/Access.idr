@@ -431,10 +431,3 @@ export
 policyPrincipals : {s : CheckedSchema} -> CheckedPolicies s -> List (Decl s DeclPrincipal)
 policyPrincipals {s} _ = declarations s DeclPrincipal
 
-||| Whether a constraint's refusals may disclose a row its caller cannot read, as its declaration states.
-export
-disclosureOf : (s : CheckedSchema) -> DeclPath -> Disclosure
-disclosureOf s (MkDeclPath DeclConstraint q) = case lookupDecl s DeclConstraint q.name of
-  Found c => constraintDisclosure c
-  Missing => Hidden
-disclosureOf _ _ = Hidden

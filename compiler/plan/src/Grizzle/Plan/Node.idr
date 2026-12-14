@@ -641,7 +641,7 @@ public export
 record Spell where
   constructor MkSpell
   reads : List (Bits32, List SqlIdent)
-  spelling : (Bits32 -> Nat -> SqlExpr NotNull) -> Outcome (SqlExpr NotNull)
+  spelling : (Bits32 -> Nat -> Outcome (SqlExpr NotNull)) -> Outcome (SqlExpr NotNull)
 
 ||| The SQL a statement prints from, one for its top region and every fence: each predicate by its ordinal (an edge's
 ||| or local predicate's `Predicate k`, wherever partitioning put it) and the output columns, each a Spell.

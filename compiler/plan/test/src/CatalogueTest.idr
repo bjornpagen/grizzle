@@ -84,8 +84,8 @@ spellingOf cs cat = MkSpelling cat stmt (indexName cs) constraintName Grizzle.Dd
       Found d => Grizzle.Ddl.ConstraintName.constraintIdent d
       Missing => Internal (MkIce InTestDriver (Missed (LookupDecl (MkDeclPath DeclConstraint q))))
     stmt : DeclPath -> StatementSpelling
-    stmt _ = MkStatementSpelling (\_, _ => EVar (spell (Variable 0))) (\_, _ => EVar (spell (Variable 1)))
-               (\_ => EVar (spell (Variable 3))) (EVar (spell (Variable 2)))
+    stmt _ = MkStatementSpelling (\_, _ => Done (EVar (spell (Variable 0)))) (\_, _ => Done (EVar (spell (Variable 1))))
+               (\_ => Done (EVar (spell (Variable 3)))) (Done (EVar (spell (Variable 2))))
 
 renderOf : CheckedSchema -> Outcome CatalogRender
 renderOf cs = andThen (user "timeback") (\root =>
@@ -355,6 +355,36 @@ mediaChecks (MkPlannedReads _ _ ws) = case ws of
                 ParentSide => if filtered post && not (filtered pre) then [] else ["probe" ++ suffix ++ ": the parent's selection is not inside its antijoin alone: " ++ st]
       _ => ["no one commit probe of the inclusion" ++ suffix ++ ": " ++ show sts]
 
+-- The planner's lookups over probe.desc's checked schema answer evidence or an internal error, never a default: the
+-- foreign keys out of a relation the catalogue lacks are an ICE (never "none", which would drop their checks), and a
+-- parameter a statement does not bind is an ICE (never a name PostgreSQL is left to refuse); a bound one is its $n.
+lookupChecks : SemanticDesc -> List String
+lookupChecks d = case checkSchema (MkCompileInput d (MkSpanTable [] []) (MkEmitMap [])) of
+  Done (cs ** _) =>
+    let shop = MkSchemaName "Shop" in
+    (case nativeFksOf cs (MkQualName shop "Absent") of
+       Internal _ => []
+       Done fks => ["the foreign keys out of an absent relation answer " ++ show (length fks) ++ ", not an internal error"]
+       Refused _ => ["the foreign keys out of an absent relation are refused, not an internal error"])
+    ++ (case nativeFksOf cs (MkQualName shop "Review") of
+          Done [_] => []
+          _ => ["Review's one native foreign key is not found"])
+    ++ (case scalarAt [RowsField "rows" (MkAttribute "sku" TyInt4), ScalarArg "n" TyInt4] "absent" of
+          Internal _ => []
+          Done e => ["an unbound scalar parameter spells " ++ printExpr e ++ ", not an internal error"]
+          Refused _ => ["an unbound scalar parameter is refused, not an internal error"])
+    ++ (case scalarAt [RowsField "rows" (MkAttribute "sku" TyInt4), ScalarArg "n" TyInt4] "n" of
+          Done e => if printExpr e == "$2" then [] else ["the scalar parameter n spells " ++ printExpr e ++ ", not $2"]
+          _ => ["the bound scalar parameter n is not spelled"])
+    ++ (case lookupDecl cs DeclRelation "Review" of
+          Found r => case rowsAt [ScalarArg "n" TyInt4] "absent" (heading r) of
+            Internal _ => []
+            Done es => ["an unbound relation parameter spells " ++ show (map printExpr (forget es)) ++ ", not an internal error"]
+            Refused _ => ["an unbound relation parameter is refused, not an internal error"]
+          Missing => ["probe.desc declares no Review"])
+  Refused (MkNonEmpty r rs) => map formatRefusal (r :: rs)
+  Internal ice => ["internal: " ++ formatIce ice]
+
 -- One fixture's failures under its checks.
 covering
 fixtureFailures : String -> (Planned -> List String) -> IO (List String)
@@ -487,6 +517,16 @@ fixtureFailuresWith t file checksOf = do
       Refused (MkNonEmpty r rs) => map formatRefusal (r :: rs)
       Internal ice => ["internal: " ++ formatIce ice])
 
+-- One fixture's description under checks of its own.
+covering
+descFailures : String -> (SemanticDesc -> List String) -> IO (List String)
+descFailures file checksOf = do
+  Right text <- readFile file
+    | Left e => pure [file ++ " is unreadable: " ++ show e]
+  pure (case decodeInputBytes (bytesFromUtf8 text) of
+    NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
+    Decoded i => checksOf i.description)
+
 -- A fixture the pipeline must refuse, each expected text in its refusals: none when it is refused so.
 covering
 refusalFailures : String -> List String -> IO (List String)
@@ -521,4 +561,5 @@ catalogueFailures = do
   k <- fixtureFailures "fixtures/keyed.desc" keyedChecks
   l <- fixtureFailures "fixtures/put.desc" putChecks
   m <- refusalFailures "fixtures/put-unguarded.desc" ["a put without its target's full key in the guard"]
-  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m)
+  n <- descFailures "fixtures/probe.desc" lookupChecks
+  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n)

@@ -531,7 +531,13 @@ reAccess f fs a = { needs := fs a.needs, order := map (reKey f) a.order } a
 ||| outside the fence (it needs a lateral fence its boundary edges do not admit); two exposed columns of one name (an
 ||| occurrence exposing one column twice).
 public export
-data FenceRefusal = NoAccessInsideFence Nat | ExposedTwice String
+data FenceRefusal : Type where
+  NoAccessInsideFence : Nat -> FenceRefusal
+  ExposedTwice : String -> FenceRefusal
+  ||| A cluster of one relation whose member is past the region's relations.
+  ClusterPastRegion : Nat -> FenceRefusal
+  ||| Rounds as many as the region's width did not bring its top within the cap: a round that shrank nothing.
+  FencingStalled : Nat -> FenceRefusal
 
 ||| A region partitioned: its problem, whose top region has the region's rows kind and output heading (each round
 ||| builds the parent over the region's own), or the refusal.
@@ -684,6 +690,7 @@ lateralEdge _ _ MaterializedCte = []
 
 ||| The parent's relations, fences, inlined boundary edges and lateral reference edges, laid out from the clusters: a
 ||| singleton cluster keeps its relation, a larger one becomes a fence.
+public export
 record Laid (0 ip : IndexPlan) where
   constructor MkLaid
   fences : List (Fence ip)
@@ -691,6 +698,9 @@ record Laid (0 ip : IndexPlan) where
   inlined : List Edge
   lateral : List Edge
 
+||| The region laid out from its clusters, in order; a cluster naming a relation the region lacks is refused, never
+||| skipped (skipping would leave its relation out of every join).
+export
 layClusters : Bits32 -> JoinRegion ip -> List RelSet -> Nat -> List RelSet -> Laid ip -> Either FenceRefusal (Laid ip)
 layClusters _ _ _ _ [] acc = Right acc
 layClusters firstName r cs fencesBefore (c :: rest) acc =
@@ -702,7 +712,7 @@ layClusters firstName r cs fencesBefore (c :: rest) acc =
         then case relOfCluster of
                Found rr => layClusters firstName r cs fencesBefore rest
                              ({ rels := acc.rels ++ [{ accesses := neMap (reAccess (landing n cs) (landSet n cs)) rr.accesses } rr] } acc)
-               Missing => layClusters firstName r cs fencesBefore rest acc
+               Missing => Left (ClusterPastRegion (lookupOr 0 (leastMember c)))
         else let k = fencesBefore + length acc.fences
               in case buildFence r cs k (firstName + fromInteger (natToInteger k)) c of
                    Left why => Left why
@@ -747,9 +757,14 @@ fenceRound firstName r done =
     singletonLocal : LocalPred -> Bool
     singletonLocal l = any (\c => andB (setSize c == 1) (member l.rel c)) cs
 
+||| Nothing laid yet.
+export
+noneLaid : Laid ip
+noneLaid = MkLaid [] [] [] []
+
 ||| Split a region into join problems of at most eight relations. Each round fences clusters (key chains first) and
-||| shrinks the region, so the region's width bounds the rounds. `firstName` is the first plan name ordinal free in
-||| the statement.
+||| shrinks the region, so the region's width bounds the rounds; a top still too wide when they are spent is refused
+||| (FencingStalled), never returned. `firstName` is the first plan name ordinal free in the statement.
 export
 partitionFences : (firstName : Bits32) -> (r : JoinRegion ip) -> FenceResult r
 partitionFences firstName r0 = rounds (S (regionWidth r0)) r0 []
@@ -760,7 +775,8 @@ partitionFences firstName r0 = rounds (S (regionWidth r0)) r0 []
     carry _ _ (FenceRefused why) = FenceRefused why
 
     rounds : Nat -> (r : JoinRegion ip) -> List (Fence ip) -> FenceResult r
-    rounds Z r fs = Fenced (MkProblem r fs) Refl Refl
+    rounds Z r fs =
+      if regionWidth r <= joinProblemCap then Fenced (MkProblem r fs) Refl Refl else FenceRefused (FencingStalled (regionWidth r))
     rounds (S fuel) r fs =
       if regionWidth r <= joinProblemCap
         then Fenced (MkProblem r fs) Refl Refl

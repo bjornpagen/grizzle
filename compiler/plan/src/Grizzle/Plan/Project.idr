@@ -181,12 +181,13 @@ spellIn fps regions sp =
       Refused rs => Left (TermRefused rs)
       Internal ice => Left (TermInternal ice)
   where
-    cols : List (Bits32, List (SqlExpr NotNull)) -> Bits32 -> Nat -> SqlExpr NotNull
+    -- `reads` names every occurrence the term reads with all its columns, so any other is a compiler bug.
+    cols : List (Bits32, List (SqlExpr NotNull)) -> Bits32 -> Nat -> Outcome (SqlExpr NotNull)
     cols bound o p = case findFirst (\b => fst b == o) bound of
       Found (_, cs) => case indexList p cs of
-        Found e => e
-        Missing => ECol (aliasIdent o) (spell (FenceColumn (fromInteger (natToInteger p))))
-      Missing => ECol (aliasIdent o) (spell (FenceColumn (fromInteger (natToInteger p))))
+        Found e => Done e
+        Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation))
+      Missing => Internal (MkIce InPlanRel (Missed (LookupMember MAtom WholeInstallation)))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- SQL.

@@ -177,10 +177,10 @@ tupleCheck path at p = case rowLocal p of
   IsRowLocal local => Right (MkTupleCheck path at p local)
   NotRowLocal why => Left why
 
--- The spelling of a name no column, parameter or claim has: unreachable for a RowLocal term (it reads none of them).
--- If it were reached, PostgreSQL refuses the CHECK (`x_4294967295` names no column of the table), never a value.
-unreachableName : SqlExpr NotNull
-unreachableName = EUnqualCol (spell (Variable 4294967295))
+-- What a RowLocal term never reads (a position past its row, another row, a parameter, a claim, the stamp): reached,
+-- an internal error about its row's relation.
+notRowLocal : Heading -> Fault -> Outcome (SqlExpr NotNull)
+notRowLocal _ f = Internal (MkIce InLogicalSql f)
 
 ||| A term over one row of `h` that reads that row alone, as SQL with each of the row's columns spelled by `column`
 ||| (given the catalogue's identifier for the attribute): bare in its own table's DDL, or a statement alias's column
@@ -190,17 +190,21 @@ rowTermSqlOver : CatalogRender -> (h : Heading) -> (column : SqlIdent -> SqlExpr
               -> (0 local : RowLocal e) -> Outcome (SqlExpr NotNull)
 rowTermSqlOver cat h spellCol e _ = exprSql (MkSqlRender cat statement) e
   where
+    subject : Subject
+    subject = SubjectRelation h.relation
+
     byPos : List SqlIdent
     byPos = map (catAttribute cat . attributeName) (attributes h)
 
-    column : Nat -> Nat -> SqlExpr NotNull
+    column : Nat -> Nat -> Outcome (SqlExpr NotNull)
     column Z i = case indexList i byPos of
-      Found n => spellCol n
-      Missing => unreachableName
-    column (S _) _ = unreachableName
+      Found n => Done (spellCol n)
+      Missing => notRowLocal h (PastItsEnd MAttribute subject)
+    column (S _) _ = notRowLocal h (PastItsEnd MRow subject)
 
     statement : StatementSpelling
-    statement = MkStatementSpelling column (\_, _ => unreachableName) (\_ => unreachableName) unreachableName
+    statement = MkStatementSpelling column (\_, _ => notRowLocal h (Missed (LookupMember MParameter subject)))
+                  (\_ => notRowLocal h (Missed (LookupMember MClaim subject))) (notRowLocal h (Unproduced ShapeRowPredicate subject))
 
 ||| A row term under bare columns of its own table (attribute i of row 0 is the column the catalogue spells for the
 ||| heading's i-th attribute): a table CHECK's predicate, a generated column's term.

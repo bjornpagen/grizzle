@@ -117,6 +117,8 @@ data Reveal : Type where
 record Item where
   constructor MkItem
   constraint : DeclPath
+  ||| Whether its declaration lets its refusal disclose rows outside its caller's view, read off the declaration itself.
+  disclosure : Disclosure
   relation : QualName
   reveal : Reveal
 
@@ -133,34 +135,38 @@ throughPairs : List (String, String) -> List Pin -> List Pin
 throughPairs pairs pins = concatMap (\(c, p) => map (\pn => { pinAttribute := p } pn) (filter (\pn => pn.pinAttribute == c) pins)) pairs
 
 -- What one relation's constraints are, as this module classifies them: its primary key (at the relation's path), each
--- native inclusion out of it and into it (column names in pair order; into it, (parent, child)), and its tuple
--- constraints. Read from the catalogue's slots.
+-- native inclusion out of it and into it (column names in pair order; into it, (parent, child)) with its declared
+-- disclosure, and its tuple constraints. Read from the catalogue's slots. A primary key declares no disclosure (the
+-- description has none for it), so its refusal discloses nothing outside its caller's view.
 data SchemaConstraint : Type where
   KeyOf : DeclPath -> List String -> SchemaConstraint
-  InclusionOut : DeclPath -> QualName -> List (String, String) -> SchemaConstraint
-  InclusionIn : DeclPath -> QualName -> List (String, String) -> SchemaConstraint
+  InclusionOut : DeclPath -> Disclosure -> QualName -> List (String, String) -> SchemaConstraint
+  InclusionIn : DeclPath -> Disclosure -> QualName -> List (String, String) -> SchemaConstraint
   TupleOf : DeclPath -> SchemaConstraint
 
-relationConstraints : CheckedSchema -> QualName -> List SchemaConstraint
+-- A changed relation the catalogue lacks is an internal error, never a relation with no constraint to violate.
+relationConstraints : CheckedSchema -> QualName -> Outcome (List SchemaConstraint)
 relationConstraints cs q = case lookupDecl cs DeclRelation q.name of
-  Missing => []
-  Found r => KeyOf (declPath r) (map columnName (neToList (primaryKey r)))
-               :: concatMap out (inclusionsOut r) ++ concatMap into (inclusionsIn r)
-               ++ map (\(d, _) => TupleOf (declPath d)) (tupleConstraints r)
+  Missing => Internal (MkIce InAccessErrorChannel (Missed (LookupDecl (MkDeclPath DeclRelation q))))
+  Found r => Done (KeyOf (declPath r) (map columnName (neToList (primaryKey r)))
+                     :: concatMap out (inclusionsOut r) ++ concatMap into (inclusionsIn r)
+                     ++ map (\(d, _) => TupleOf (declPath d)) (tupleConstraints r))
   where
     names : (i : ResolvedInclusion cs) -> List (String, String)
     names i = map (\pr => (columnName pr.childColumn, columnName pr.parentColumn)) (neToList (nativePairs i))
     out : CheckedInclusion cs -> List SchemaConstraint
-    out (NativeInclusion i) = [InclusionOut (declPath (nativePath i)) (declName (nativeParent i)) (names i)]
+    out (NativeInclusion i) = [InclusionOut (declPath (nativePath i)) (constraintDisclosure (nativePath i)) (declName (nativeParent i)) (names i)]
     out (SetWise _) = []
     into : CheckedInclusion cs -> List SchemaConstraint
-    into (NativeInclusion i) = [InclusionIn (declPath (nativePath i)) (declName (nativeChild i)) (map (\(a, b) => (b, a)) (names i))]
+    into (NativeInclusion i) = [InclusionIn (declPath (nativePath i)) (constraintDisclosure (nativePath i)) (declName (nativeChild i)) (map (\(a, b) => (b, a)) (names i))]
     into (SetWise _) = []
 
 ||| The constraints one change can violate. Every change but a delete counts as touching every constraint of its
 ||| relation: a change may recompute filled or computed attributes beside the ones it assigns.
-itemsOf : CheckedSchema -> Change -> List Item
-itemsOf cs c = conflictKeyItems ++ concatMap one (relationConstraints cs rel)
+itemsOf : CheckedSchema -> Change -> Outcome (List Item)
+itemsOf cs c =
+  andThen (relationConstraints cs rel) $ \mine =>
+  mapOutcome (\keyItems => keyItems ++ concatMap one mine) conflictKeyItems
   where
     rel : QualName
     rel = relRefName (target c)
@@ -172,38 +178,39 @@ itemsOf cs c = conflictKeyItems ++ concatMap one (relationConstraints cs rel)
       InsertSite _ => newRowPins c
       InsertOrSelectSite _ _ => newRowPins c
       _ => []
-    item : DeclPath -> Reveal -> List Item
-    item k rv = [MkItem k rel rv]
+    item : DeclPath -> Disclosure -> Reveal -> List Item
+    item k d rv = [MkItem k d rel rv]
 
     one : SchemaConstraint -> List Item
     one (KeyOf k cols) = case site of
       DeleteSite _ _ => []
-      InsertOrSelectSite _ key => if sameNames cols key then item k (SelectedRow rel cols pins) else item k (RowsOf rel cols pins)
+      InsertOrSelectSite _ key => if sameNames cols key then item k Hidden (SelectedRow rel cols pins) else item k Hidden (RowsOf rel cols pins)
       -- DO UPDATE absorbs a conflict on its own key (the existing row is the changed relation's, read in full).
-      PutSite _ key _ => if sameNames cols key then [] else item k (RowsOf rel cols pins)
-      _ => item k (RowsOf rel cols pins)
-    one (InclusionOut k parent pairs) = case site of
+      PutSite _ key _ => if sameNames cols key then [] else item k Hidden (RowsOf rel cols pins)
+      _ => item k Hidden (RowsOf rel cols pins)
+    one (InclusionOut k d parent pairs) = case site of
       DeleteSite _ _ => []
-      _ => item k (RowsOf parent (map snd pairs) (throughPairs pairs pins))
+      _ => item k d (RowsOf parent (map snd pairs) (throughPairs pairs pins))
     -- A delete keeps back children; an update of a parent may too. pairs are (parent, child) here.
-    one (InclusionIn k child pairs) = case site of
+    one (InclusionIn k d child pairs) = case site of
       InsertSite _ => []
       InsertOrSelectSite _ _ => []
-      _ => item k (RowsOf child (map snd pairs) [])
+      _ => item k d (RowsOf child (map snd pairs) [])
     one (TupleOf k) = case site of
       DeleteSite _ _ => []
-      _ => item k OwnRowOnly
+      _ => item k Hidden OwnRowOnly
 
     keyed : List String -> SchemaConstraint -> Bool
     keyed key (KeyOf _ cols) = sameNames cols key
     keyed _ _ = False
 
     -- ON CONFLICT DO SELECT names a key its relation holds; one it does not is the builder's bug.
-    conflictKeyItems : List Item
+    conflictKeyItems : Outcome (List Item)
     conflictKeyItems = case site of
       InsertOrSelectSite r key =>
-        if any (keyed key) (relationConstraints cs r) then [] else [MkItem (MkDeclPath DeclRelation r) r ConflictKeyUnknown]
-      _ => []
+        mapOutcome (\theirs => if any (keyed key) theirs then [] else [MkItem (MkDeclPath DeclRelation r) Hidden r ConflictKeyUnknown])
+          (relationConstraints cs r)
+      _ => Done []
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Classification
@@ -243,7 +250,7 @@ classify s cs v it = case it.reveal of
     within : Outcome (ChannelEntry p)
     within = Done (MkChannelEntry it.constraint revealed (WithinView MkViolWithinView))
     disclosed : QualName -> Outcome (ChannelEntry p)
-    disclosed holder = case disclosureOf cs it.constraint of
+    disclosed holder = case it.disclosure of
       Disclosed => Done (MkChannelEntry it.constraint revealed (Disclosed MkDeclaredChannel))
       Hidden => refuse s (ExistenceChannel it.constraint holder)
 
@@ -253,4 +260,4 @@ errorChannelWithin : Site -> CheckedSchema -> ViewsFor views principal -> (ir : 
                      Outcome (ChannelDecision views principal (programPath (WriteLogical ir)) (programDigest (WriteLogical ir)))
 errorChannelWithin s cs v ir =
   mapOutcome (ChannelsProved MkErrorChannelWithin)
-    (gatherAll (classify s cs v) (concatMap (itemsOf cs) (writeChanges ir)))
+    (andThen (mapOutcome concat (gatherAll (itemsOf cs) (writeChanges ir))) (gatherAll (classify s cs v)))
