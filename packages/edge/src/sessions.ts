@@ -1,12 +1,12 @@
 import type { JsonObject } from "@bjornpagen/grizzle-text/json"
-import { Effect } from "effect"
+import { Effect, Result, String as Str } from "effect"
 import type { Signature } from "effect/crypto"
 import type { HttpClient } from "effect/http"
 import { bearerToken, type ClerkKeys, verifyClerkSession } from "#edge/clerk.ts"
-import type { RequestRefused } from "#edge/errors.ts"
+import { RequestRefused } from "#edge/errors.ts"
 import { attestedMemberships, principalPayload } from "#edge/oauth/attest.ts"
 import type { ClerkBackend } from "#edge/oauth/backend.ts"
-import { grantClaims, verifyGrant } from "#edge/oauth/grant.ts"
+import { grantClaims, opaqueGrantPrefix, verifyGrant } from "#edge/oauth/grant.ts"
 import type { ProtectedResource } from "#edge/oauth/resource.ts"
 
 /**
@@ -36,7 +36,7 @@ export interface ClerkSources {
 /**
  * A Clerk session token's payload as every endpoint's role reads it: the token verified networkless (clerk.ts
  * verifyClerkSession), then its user's memberships attested (oauth/attest.ts). The one reader of a session token: an
- * HTTP endpoint's caller (clerkSessions) and a host's own (mount.ts sessionPrincipal) both pass here.
+ * HTTP endpoint's caller (clerkSessions) and a host's own (mount.ts callerPrincipal) both pass here.
  */
 export const sessionPayload = (
 	sources: ClerkSources,
@@ -53,6 +53,50 @@ export const sessionPayload = (
 	})
 
 /**
+ * A Clerk OAuth grant's payload as every role reads it: the grant verified by the Backend API for `resource` alone
+ * (oauth/grant.ts verifyGrant), then its user's memberships attested. The one reader of a grant: an MCP endpoint's caller
+ * (clerkSessions) and a host's own (mount.ts callerPrincipal) both pass here.
+ */
+export const grantPayload = (
+	sources: ClerkSources,
+	resource: ProtectedResource,
+	token: string
+): Effect.Effect<JsonObject, RequestRefused, HttpClient.HttpClient> =>
+	Effect.gen(function* () {
+		const grant = yield* verifyGrant(sources.backend, resource, token)
+		const memberships = yield* attestedMemberships(
+			sources.backend,
+			sources.organizations,
+			grant.subject
+		)
+		return principalPayload(grantClaims(grant, resource), memberships)
+	})
+
+/**
+ * A presented bearer credential, read once at the boundary by its form: a Clerk session token (a compact JWS, three
+ * base64url segments) or a Clerk OAuth access token (opaque, `oat_` and its body). Each kind has its one verifier
+ * (sessionPayload, grantPayload); nothing else is a credential.
+ */
+export type Credential =
+	| { readonly kind: "session"; readonly token: string }
+	| { readonly kind: "grant"; readonly token: string }
+
+const compactJws = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
+
+/** `token`'s kind of credential, or its refusal as no Clerk credential (401 `unauthenticated`). */
+export const credentialOf = (token: string): Result.Result<Credential, RequestRefused> =>
+	Str.startsWith(opaqueGrantPrefix)(token) && token.length > opaqueGrantPrefix.length
+		? Result.succeed({ kind: "grant", token })
+		: compactJws.test(token)
+			? Result.succeed({ kind: "session", token })
+			: Result.fail(
+					new RequestRefused({
+						kind: "unauthenticated",
+						detail: "the bearer is no Clerk session token and no Clerk OAuth access token (oat_)"
+					})
+				)
+
+/**
  * Clerk's sessions: the request's `Authorization: Bearer` token, verified as its endpoint's credential (a session token
  * networkless, clerk.ts verifyClerkSession; a grant by the Backend API, oauth/grant.ts verifyGrant), then its user's
  * memberships attested (oauth/attest.ts), every call.
@@ -65,14 +109,7 @@ export const clerkSessions = (
 			sessionPayload(sources, token)
 		),
 	mcp: (request, resource) =>
-		Effect.gen(function* () {
-			const token = yield* bearerToken(request.headers.get("authorization"))
-			const grant = yield* verifyGrant(sources.backend, resource, token)
-			const memberships = yield* attestedMemberships(
-				sources.backend,
-				sources.organizations,
-				grant.subject
-			)
-			return principalPayload(grantClaims(grant, resource), memberships)
-		})
+		Effect.flatMap(bearerToken(request.headers.get("authorization")), (token) =>
+			grantPayload(sources, resource, token)
+		)
 })

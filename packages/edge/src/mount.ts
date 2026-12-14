@@ -4,17 +4,27 @@ import type { Signature } from "effect/crypto"
 import { FetchHttpClient, type HttpClient } from "effect/http"
 import { type Caller, callerOf, notRoleClaims, type Query } from "#edge/authorize.ts"
 import { type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
-import type { RequestRefused } from "#edge/errors.ts"
+import { RequestRefused } from "#edge/errors.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import { type Handler, handlerOf, providing, webResponse } from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
 import { plain, refusalAnswer } from "#edge/mcp.ts"
 import { listen } from "#edge/node.ts"
 import { backendConfig } from "#edge/oauth/backend.ts"
-import type { ResourceDeclaration } from "#edge/oauth/resource.ts"
+import {
+	type ProtectedResource,
+	protectedResource,
+	type ResourceDeclaration
+} from "#edge/oauth/resource.ts"
 import { answerProbe, deployAdmitted, probePath, probeRefused } from "#edge/probe.ts"
 import type { Hyperdrive, WorkerContext } from "#edge/runtime.ts"
-import { type ClerkSources, clerkSessions, sessionPayload } from "#edge/sessions.ts"
+import {
+	type ClerkSources,
+	clerkSessions,
+	credentialOf,
+	grantPayload,
+	sessionPayload
+} from "#edge/sessions.ts"
 
 /**
  * Where a module is mounted (Hosts, by kind), each host with what its database service needs (docs/edge.md "Hosts"):
@@ -99,29 +109,63 @@ export const clerkServices: Layer.Layer<Signature.Signature | HttpClient.HttpCli
 )
 
 /**
- * Who a Clerk session token names as `role`, for a caller of the deployment that is no endpoint (a Next.js server
- * action, its token the `__session` cookie's): the token verified and its user attested exactly as an HTTP endpoint's
- * caller is (sessions.ts sessionPayload), under the Clerk configuration `mount` takes, then the role's claims decoded
- * as a generated endpoint's `authorize` decodes them (authorize.ts callerOf), answered as the principal its calls run as beside its claims typed
- * as the role types them, decoded once. Refused as an endpoint refuses: a token
- * Clerk did not issue, an expired one or another party's `unauthenticated` (401), claims not the role's `forbidden`
- * (403). It needs Clerk's services (clerkServices), which the application's runtime provides once, at its entry point. A
- * deployment reads a session in this one way, so no second verifier of the same session stands beside it.
+ * What credentials a caller of the deployment that is no endpoint admits: Clerk session tokens alone (a Next.js server
+ * action, its token the `__session` cookie's), or those and Clerk OAuth grants issued for `resource` (a route an MCP
+ * client reaches with the grant its door's resource holds; `resource` is the declaration `mount`'s mcpResources states).
  */
-export const sessionPrincipal = <Env, Name extends string, C>(
+export type Admits =
+	| { readonly kind: "sessions" }
+	| { readonly kind: "sessionsAndGrants"; readonly resource: ResourceDeclaration }
+
+/**
+ * Who a presented bearer token names as `role`, for a caller of the deployment that is no endpoint. The token is read
+ * once into its kind (sessions.ts credentialOf) and verified by that kind's one verifier, the one its endpoints use: a
+ * session token as an HTTP endpoint's caller is (sessions.ts sessionPayload), a grant as an MCP endpoint's caller is
+ * (sessions.ts grantPayload), each under the Clerk configuration `mount` takes; then the role's claims decoded as a
+ * generated endpoint's `authorize` decodes them (authorize.ts callerOf), answered as the principal its calls run as
+ * beside its claims typed as the role types them, decoded once. Refused as an endpoint refuses: no Clerk credential, a
+ * grant where `admits` takes sessions alone, a token Clerk did not issue, an expired one or another party's
+ * `unauthenticated` (401), claims not the role's `forbidden` (403). A grant resource that is no canonical one is the
+ * deployment's defect, as `mount` throws on it. It needs Clerk's services (clerkServices), which the application's
+ * runtime provides once, at its entry point.
+ */
+export const callerPrincipal = <Env, Name extends string, C>(
 	clerk: ClerkConfig<Env>,
 	env: Env,
 	role: R.Role<Name, C>,
+	admits: Admits,
 	token: string
 ): Effect.Effect<Caller<Name, C>, RequestRefused, Signature.Signature | HttpClient.HttpClient> =>
-	sessionPayload(clerkSources(clerk, env), token).pipe(
-		Effect.flatMap((payload) => {
-			const caller = callerOf(role, payload)
-			return caller.tag === "InputRefused"
-				? Effect.fail(notRoleClaims(role.name, caller.fault))
-				: Effect.succeed(caller.value)
-		})
-	)
+	Effect.gen(function* () {
+		const sources = clerkSources(clerk, env)
+		const credential = yield* Effect.fromResult(credentialOf(token))
+		const payload = yield* credential.kind === "session"
+			? sessionPayload(sources, credential.token)
+			: admits.kind === "sessions"
+				? Effect.fail(
+						new RequestRefused({
+							kind: "unauthenticated",
+							detail: "a Clerk OAuth grant where this caller admits session tokens alone"
+						})
+					)
+				: Effect.flatMap(grantResource(admits.resource, clerk.issuer), (resource) =>
+						grantPayload(sources, resource, credential.token)
+					)
+		const caller = callerOf(role, payload)
+		return caller.tag === "InputRefused"
+			? yield* notRoleClaims(role.name, caller.fault)
+			: caller.value
+	})
+
+/** The protected resource a grant must be issued for, or the deployment's defect where its declaration names none. */
+const grantResource = (
+	declared: ResourceDeclaration,
+	issuer: string
+): Effect.Effect<ProtectedResource> =>
+	Result.match(protectedResource(declared, issuer), {
+		onSuccess: Effect.succeed,
+		onFailure: (fault) => Effect.die(new Error(`grizzle-edge: a grant's resource: ${fault}`))
+	})
 
 const workers = <Env>(
 	module: Endpoints<Query>,

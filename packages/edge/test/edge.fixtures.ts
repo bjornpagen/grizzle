@@ -46,7 +46,7 @@ import { type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import { handlerOf, providing } from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
-import { clerkServices, mount, type Mounted, sessionPrincipal } from "#edge/mount.ts"
+import { type Admits, callerPrincipal, mount, type Mounted } from "#edge/mount.ts"
 import type { McpResources, ResourceDeclaration } from "#edge/oauth/resource.ts"
 import { serveOracle } from "#edge/oracle.ts"
 import type { Hyperdrive } from "#edge/runtime.ts"
@@ -1946,9 +1946,14 @@ const fixtureClerk: ClerkConfig<Env> = {
 	organizations: []
 }
 
-/** A caller of the deployment that is no endpoint (a server action), its session token as each case makes it. */
-export const serverActionCases: ReadonlyArray<{
+/** What a server action admits (session tokens alone) and what a route an MCP client reaches admits (grants for qti too). */
+const sessionsAlone: Admits = { kind: "sessions" }
+const qtiGrants: Admits = { kind: "sessionsAndGrants", resource: qtiDeclared }
+
+/** A caller of the deployment that is no endpoint, its bearer as each case makes it and what it admits. */
+export const callerCases: ReadonlyArray<{
 	readonly name: string
+	readonly admits: Admits
 	readonly token: (k: Keys) => Effect.Effect<string>
 	readonly caller:
 		| { readonly kind: "principal"; readonly claims: string; readonly sub: string }
@@ -1956,33 +1961,73 @@ export const serverActionCases: ReadonlyArray<{
 }> = [
 	{
 		name: "an active session of a user_: the author, its claims the token's sub",
+		admits: sessionsAlone,
 		token: (k) => sessionToken(activeSession, k.current),
 		caller: { kind: "principal", claims: '{"sub":"user_2abc"}', sub: "user_2abc" }
 	},
 	{
 		name: "a session the rotated-from key signed: the author",
+		admits: sessionsAlone,
 		token: (k) => sessionToken(activeSession, k.previous),
 		caller: { kind: "principal", claims: '{"sub":"user_2abc"}', sub: "user_2abc" }
 	},
 	{
+		name: "a session where grants are admitted too: the author",
+		admits: qtiGrants,
+		token: (k) => sessionToken(activeSession, k.current),
+		caller: { kind: "principal", claims: '{"sub":"user_2abc"}', sub: "user_2abc" }
+	},
+	{
 		name: "a token no key of the instance signed: unauthenticated",
+		admits: sessionsAlone,
 		token: (k) => sessionToken(activeSession, k.stranger),
 		caller: { kind: "refused", refusal: "unauthenticated" }
 	},
 	{
 		name: "an ended session: unauthenticated",
+		admits: sessionsAlone,
 		token: (k) => sessionToken({ ...activeSession, sts: "ended" }, k.current),
 		caller: { kind: "refused", refusal: "unauthenticated" }
 	},
 	{
 		name: "a session whose sub is no user_ id: forbidden, not the author's claims",
+		admits: sessionsAlone,
 		token: (k) => sessionToken({ ...activeSession, sub: "org_2abc" }, k.current),
 		caller: { kind: "refused", refusal: "forbidden" }
+	},
+	{
+		name: "a grant for qti where grants for qti are admitted: the author, its claims the grant's sub",
+		admits: qtiGrants,
+		token: () => Effect.succeed(grants.staff),
+		caller: { kind: "principal", claims: '{"sub":"user_2abc"}', sub: "user_2abc" }
+	},
+	{
+		name: "a grant where session tokens alone are admitted: unauthenticated",
+		admits: sessionsAlone,
+		token: () => Effect.succeed(grants.staff),
+		caller: { kind: "refused", refusal: "unauthenticated" }
+	},
+	{
+		name: "a grant Clerk issued for another resource: unauthenticated",
+		admits: qtiGrants,
+		token: () => Effect.succeed(grants.elsewhere),
+		caller: { kind: "refused", refusal: "unauthenticated" }
+	},
+	{
+		name: "a bearer of neither kind (a Clerk secret key): unauthenticated, verified by neither",
+		admits: qtiGrants,
+		token: () => Effect.succeed(clerkApi.secretKey),
+		caller: { kind: "refused", refusal: "unauthenticated" }
 	}
 ]
 
-/** Who `token` names as the author (its principal's claims JSON, and its typed claims' `sub`, decoded once by the edge), read by the edge's one session reader under the fixture's configuration, its Clerk services provided here, the test's entry point (no attestation is fetched: the configuration names no Organization). */
-export const serverActionCaller = (
+/**
+ * Who `token` names as the author (its principal's claims JSON, and its typed claims' `sub`, decoded once by the edge),
+ * read by the edge's one caller reader under the fixture's configuration, its Clerk services provided here, the test's
+ * entry point: Web Crypto, and the model of Clerk's Backend API, which holds the fixture's grants.
+ */
+export const callerAs = (
+	admits: Admits,
 	token: (k: Keys) => Effect.Effect<string>
 ): Effect.Effect<
 	| { readonly kind: "principal"; readonly claims: string; readonly sub: string }
@@ -1992,7 +2037,9 @@ export const serverActionCaller = (
 		const k = yield* keys
 		const text = yield* token(k)
 		const read = yield* Effect.result(
-			sessionPrincipal(fixtureClerk, envOf(k), author, text).pipe(Effect.provide(clerkServices))
+			callerPrincipal(fixtureClerk, envOf(k), author, admits, text).pipe(
+				Effect.provide(Layer.merge(clerkCrypto, Layer.succeed(HttpClient.HttpClient, clerkBackend)))
+			)
 		)
 		return Result.isSuccess(read)
 			? {

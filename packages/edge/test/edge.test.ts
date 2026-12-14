@@ -32,8 +32,8 @@ import {
 	oracleAnswer,
 	oracleCases,
 	requestCases,
-	serverActionCaller,
-	serverActionCases,
+	callerAs,
+	callerCases,
 	type Situation
 } from "#edge-test/edge.fixtures.ts"
 import { isCspOrigin } from "#edge/apps.ts"
@@ -275,34 +275,39 @@ export const aCspOriginIsAnHttpsDnsHostAlone = property.exhaust(
 )
 
 /**
- * A caller that is no endpoint (a Next.js server action) reads its session through the edge's one reader
- * (mount.ts sessionPrincipal): verified and attested as an HTTP endpoint's caller is, its claims decoded as a generated
- * endpoint's `authorize` decodes them, refused as an endpoint refuses.
+ * A caller that is no endpoint (a Next.js server action, or a route an MCP client reaches with its grant) reads its
+ * bearer through the edge's one reader (mount.ts callerPrincipal): read once into its kind, verified by that kind's one
+ * verifier as an HTTP endpoint's session or an MCP endpoint's grant is, its claims decoded as a generated endpoint's
+ * `authorize` decodes them, refused as an endpoint refuses, a grant where sessions alone are admitted included.
  */
-export const aServerActionReadsItsSessionAsAnEndpointDoes = property.exhaust(
-	finite((source) =>
-		Arr.getUnsafe(serverActionCases, source.draw(int(0, serverActionCases.length - 1)))
-	),
+export const aCallerReadsItsCredentialAsAnEndpointDoes = property.exhaust(
+	finite((source) => Arr.getUnsafe(callerCases, source.draw(int(0, callerCases.length - 1)))),
 	{
 		needs: {},
 		situations: [],
 		check: () => (value) =>
-			Effect.map(serverActionCaller(value.token), (caller) =>
+			Effect.map(callerAs(value.admits, value.token), (caller) =>
 				assert.deepEqual(caller, value.caller, value.name)
 			),
 		show: (value) => value.name,
 		oracle: {
 			kind: "specification",
-			name: "Clerk's session token (version 2) and the role's claims, per token"
+			name: "Clerk's session token (version 2), Clerk's OAuth access token (oat_, RFC 8707 audience) and the role's claims, per bearer"
 		},
-		box: "every token of serverActionCases",
+		box: "every bearer of callerCases",
 		kept: [],
 		kills: [
 			{
 				file: "packages/edge/src/mount.ts",
-				original: "? Effect.fail(notRoleClaims(role.name, caller.fault))",
-				replacement: "? Effect.die(caller.fault)",
+				original: "? yield* notRoleClaims(role.name, caller.fault)",
+				replacement: "? yield* Effect.die(caller.fault)",
 				why: "Claims not the role's escape as a defect, not 403 forbidden: the org_ sub case dies."
+			},
+			{
+				file: "packages/edge/src/mount.ts",
+				original: ': admits.kind === "sessions"',
+				replacement: ": admits.kind !== admits.kind",
+				why: "A grant opens a caller that admits session tokens alone: the grant-where-sessions case answers the author."
 			}
 		]
 	}

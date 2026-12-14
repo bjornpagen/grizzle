@@ -22,7 +22,7 @@ export interface Caller<Name extends string, C> {
 /**
  * Who a verified Clerk payload names as `role`: its claims decoded by the role (R.Role claims), then R.principal fixing
  * who calls; refused with the claim's path where the payload holds no claims of the role. Every caller of a role
- * passes here: a generated endpoint's `authorize` and a host's own session reader (mount.ts sessionPrincipal).
+ * passes here: a generated endpoint's `authorize` and a host's own session reader (mount.ts callerPrincipal).
  */
 export const callerOf = <Name extends string, C>(
 	role: R.Role<Name, C>,

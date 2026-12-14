@@ -42,7 +42,7 @@ interface Grant {
  *
  * @see @clerk/backend 3.31.1 tokens/machine.ts `OAUTH_TOKEN_PREFIX`
  */
-const opaqueGrantPrefix = "oat_"
+export const opaqueGrantPrefix = "oat_"
 
 const invalid = (detail: string): RequestRefused =>
 	new RequestRefused({ kind: "unauthenticated", detail })
