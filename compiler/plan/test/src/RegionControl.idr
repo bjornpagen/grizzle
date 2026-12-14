@@ -1,7 +1,7 @@
 ||| Compile-fail control for bug class B23 (PARTIAL-ICE: an internal error a user's program reaches): a rule of no atom
 ||| was made a join problem of no relation, which the enumerator has no plan of (dphyp's frontier is empty: the
 ||| planner's internal error "the planner failed a read", on QTI's floorWrite and mediaSupersedeWrite). A join problem
-||| is built only of a region of at least one relation (Plan.Rel's finishRegion takes `JoinRegion ip 0 (S w)`), and a
+||| is built only of a region of at least one relation (Plan.Rel's finishRegion takes `JoinRegion ip fv (S w)`), and a
 ||| rule of no atom is planned as Plan.Node's OneRow, so the buggy program is not one. The block must fail to type-check
 ||| with the error it names, beside its control, the same program over a region of one relation, which elaborates; the
 ||| Idris gate builds this module.
@@ -57,9 +57,9 @@ NoAtom = MkSomeRel [] [] (MkHeading [] Refl) (mkJoin (MkHeading [] Refl) AtomsNi
 
 ||| A region of one relation is a join problem.
 oneRelation : {0 s : CheckedSchema} -> Either PlanRefusal (Prepared {r} (NoIndexes {s}) Out)
-oneRelation = finishRegion {q = NoAtom} (Over [Delta]) (MkRegionSql []) (MkPlanName 0) RowsMayRepeat
+oneRelation = finishRegion {q = NoAtom} (Over [Delta]) (MkRegionSql []) (MkPlanName 0) RowsMayRepeat Lin
 
 -- bug B23 (control oneRelation): a rule of no atom made a join problem of no relation, which the enumerator has no plan of, so the planner's internal error reached the author ("the planner failed a read")
 failing "Mismatch between: 0 and S ?w."
   noRelation : {0 s : CheckedSchema} -> Either PlanRefusal (Prepared {r} (NoIndexes {s}) Out)
-  noRelation = finishRegion {q = NoAtom} (Over {n = 0} Data.Vect.Nil) (MkRegionSql []) (MkPlanName 0) RowsMayRepeat
+  noRelation = finishRegion {q = NoAtom} (Over {n = 0} Data.Vect.Nil) (MkRegionSql []) (MkPlanName 0) RowsMayRepeat Lin

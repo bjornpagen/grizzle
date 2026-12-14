@@ -706,7 +706,7 @@ buildFence {r} rg cl cs lift nm ms =
               exposes = concatMap exposedOf (toList rels)
            in case checkBool (k <= joinProblemCap) of
                 IsFalse _ => Left (FenceTooWide k)
-                IsTrue fits => Right (MkBuilt (MkFence kind nm region fits exposes) (landSet cs providers)
+                IsTrue fits => Right (MkBuilt (MkFence kind nm (RegionBody region fits) exposes) (landSet cs providers)
                                               (rg.rowsOf c providers) inlined)
   where
     c : RelSet n
@@ -808,7 +808,7 @@ layClusters firstName rg cl cs land env lift ((pos, Together s) :: rest) =
     Right b => case layClusters firstName rg cl cs land (env :< b.fence) (weaken . lift) rest of
       Left why => Left why
       Right l =>
-        let prel = MkRegionRel (FencedRel (sigOf b.fence) (l.liftFrom last)) b.fence.region.output b.fence.exposes
+        let prel = MkRegionRel (FencedRel (sigOf b.fence) (l.liftFrom last)) (fenceOutput b.fence) b.fence.exposes
                      (MkNonEmpty (MkAccess FencedScan b.needs b.visits []) [])
          in Right (MkLaid l.fences (l.liftFrom . weaken) (prel :: l.rels) (b.inlined ++ l.inlined)
                           (lateralEdge pos prel b.fence.kind ++ l.lateral))
@@ -871,10 +871,12 @@ fenceRound firstName rg done =
 
 ||| Split a region into join problems of at most eight relations. Each round fences clusters (key chains first) and
 ||| shrinks the region: the rounds recurse on its width, well-founded, and a round that narrows nothing is refused
-||| (FencingStalled), never returned. `firstName` is the first plan name ordinal free in the statement.
+||| (FencingStalled), never returned. The region reads the fences `laid` before it (a let's body, a statement fence),
+||| fence j named `firstName` + j; each round names the fences it lays after them, so `firstName` is the first plan name
+||| ordinal free in the statement before them.
 export
-partitionFences : {n : Nat} -> (firstName : PlanName) -> (rg : JoinRegion {r} ip 0 n) -> FenceResult {r} rg
-partitionFences {r} firstName r0 = rounds r0 Lin (wellFounded {rel = LT} n)
+partitionFences : {n, fv : Nat} -> (firstName : PlanName) -> (rg : JoinRegion {r} ip fv n) -> (laid : Tele (Fence {r} ip) fv) -> FenceResult {r} rg
+partitionFences {r} firstName r0 laid = rounds r0 laid (wellFounded {rel = LT} n)
   where
     carry : {0 a, b, la, lb : Nat} -> {0 rg : JoinRegion {r} ip la a} -> {0 r' : JoinRegion {r} ip lb b} -> (0 k : r'.rowsKind = rg.rowsKind)
             -> (0 o : r'.output = rg.output) -> FenceResult r' -> FenceResult {r} rg

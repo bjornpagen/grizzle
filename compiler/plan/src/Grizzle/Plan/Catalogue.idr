@@ -683,26 +683,23 @@ mutual
   fenceOccurrences : {fv : Nat} -> (ixp : IndexPlan cs) -> Tele (FencePlan {r} ixp) fv -> Fin fv -> Outcome (List ((Occurrence {r}) ixp))
   fenceOccurrences {fv = Z} _ Lin f = absurd f
   fenceOccurrences {fv = S j} ixp (t :< fp) f = case peel f of
-    LastOne => occurrencesIn ixp t fp.chosen.region fp.chosen.plan
+    LastOne => case fp of
+      MkFencePlan (MkFence _ _ (RegionBody _ _) _) (ChosenRegion rp) => occurrencesIn ixp t rp.region rp.plan
+      -- a statement fence's occurrences are its own problems', which occurrencesOf walks (problemsOf)
+      MkFencePlan (MkFence _ _ (StatementBody _) _) ChosenStatement => Done []
     Earlier e => fenceOccurrences ixp t e
 
--- The occurrences of a planned statement: its one problem's (a grouped statement's inner one, or the set it groups),
--- every arm's, or none (a statement reading no relation); a problem's are its join plan's, then its constant probes'
--- (each its relation's own key seek).
+-- The occurrences of a planned statement: every problem's (its own, each arm's, each statement fence's; none for a
+-- statement reading no relation); a problem's are its join plan's, then its constant probes' (each its relation's own
+-- key seek).
 occurrencesOf : (ixp : IndexPlan cs) -> PlanEntry {r} ixp h -> Outcome (List ((Occurrence {r}) ixp))
-occurrencesOf {r} ixp e = ofNode e.node
+occurrencesOf {r} ixp e = mapOutcome concat (gatherAll (\(_, MkSomeProblem pp) => problemOccurrences pp) (problemsOf e.node))
   where
     probeOccurrence : ConstProbe {r} ixp -> (Occurrence {r}) ixp
     probeOccurrence p = MkOccurrence p.occurrence (OwnRelation p.relation p.table)
                           (IndexSeek p.seek.index p.seek.member p.seek.spelled p.seek.shape) Unlocked [MkScanPredicate p.pred.spell]
     problemOccurrences : ProblemPlan {r} ixp h' -> Outcome (List ((Occurrence {r}) ixp))
     problemOccurrences pp = mapOutcome (++ map probeOccurrence pp.top.region.probes) (occurrencesIn ixp pp.fences pp.top.region pp.top.plan)
-    ofNode : PlanNode {r} ixp h' -> Outcome (List ((Occurrence {r}) ixp))
-    ofNode (OneProblem pp) = problemOccurrences pp
-    ofNode (UnionArms arms _ _ _ _) = mapOutcome concat (gatherAll (\(_, pp) => problemOccurrences pp) (forget arms))
-    ofNode (OneRow _ _ _) = Done []
-    ofNode (Grouped (OverProblem pp) _ _ _) = problemOccurrences pp
-    ofNode (Grouped (OverSet _ node) _ _ _) = ofNode node
 
 -- A keyset page's cursor: the result columns its root region's wanted order reads (Analysis.Closure's, each key
 -- the output column it orders by), in that order; the planner's anchor compares its parts with exactly these keys.
@@ -785,7 +782,7 @@ planReady names sp iv rd seeks =
           (theirs, rest) = splitSeeks {xs = childDemands grand} rest1
           ps = stmtParamsOf rd.ir.readParams ++ map ParentField p.attributes
           statement = paramSpelling sp ReaderClaims ps
-          inputs = MkPlanInputs (Val cs) rd.ref.path rd.ir.readScans ds mine (topSizes rd.sizes) sp.catalogue (nameAt names) 0 WholeResult imports in
+          inputs = MkPlanInputs (Val cs) rd.ref.path rd.ir.readScans ds mine (topSizes rd.sizes) sp.catalogue (nameAt names) 0 WholeResult imports [] in
       andThen (planned rd.at (planRel inputs term)) $ \pr =>
       andThen (occurrencesOf ixp pr.entry) $ \occs =>
       andThen (projected rd.at statement UnderParents pr.entry) $ \printed =>
@@ -796,7 +793,7 @@ planReady names sp iv rd seeks =
            -> Outcome (PrintedSelect (length ps), List ((Occurrence {r = rosterOf (envOf cs)}) ixp), PlannedRel {r = rosterOf (envOf cs)} ixp rd.head)
     planOne imports ps page =
       let statement = paramSpelling sp ReaderClaims ps
-          inputs = MkPlanInputs (Val cs) rd.ref.path rd.ir.readScans rd.rootDemands rootSeeks (topSizes rd.sizes) sp.catalogue (nameAt names) 0 page imports in
+          inputs = MkPlanInputs (Val cs) rd.ref.path rd.ir.readScans rd.rootDemands rootSeeks (topSizes rd.sizes) sp.catalogue (nameAt names) 0 page imports [] in
       andThen (planned rd.at (planRel inputs rd.term)) $ \pr =>
       andThen (occurrencesOf ixp pr.entry) $ \occs =>
       mapOutcome (\p => (p, occs, pr)) (projected rd.at statement AsPlanned pr.entry)
@@ -2089,7 +2086,7 @@ planProbeStmt : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.i
 planProbeStmt names sp sz w params shape p seeks =
   let statement = paramSpelling sp WriterClaims params
       inputs = MkPlanInputs (Val cs) w.path w.scans p.demands seeks (topSizes sz)
-                 sp.catalogue (nameAt names) 0 WholeResult emptyMap in
+                 sp.catalogue (nameAt names) 0 WholeResult emptyMap [] in
   andThen (planned w.at (planRel inputs p.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   mapOutcome (\p => MkStmt (StmtSelect p.statement) p.advice p.advised occs []) (projected w.at statement shape pr.entry)
@@ -2182,8 +2179,8 @@ planAppend names sp sz w params change direction (Appends fa groups fresh) ss =
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MIndex (SubjectRelation fa.owner))))
     Found (ix ** member) =>
       let ixName = nameAt names ix member in
-      andThen (planned w.at (planRel (MkPlanInputs (Val cs) w.path w.scans groups.demands gSeeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap) groups.term)) $ \gp =>
-      andThen (planned w.at (planRel (MkPlanInputs (Val cs) w.path w.scans fresh.demands fSeeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap) fresh.term)) $ \fp =>
+      andThen (planned w.at (planRel (MkPlanInputs (Val cs) w.path w.scans groups.demands gSeeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap []) groups.term)) $ \gp =>
+      andThen (planned w.at (planRel (MkPlanInputs (Val cs) w.path w.scans fresh.demands fSeeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap []) fresh.term)) $ \fp =>
       andThen (occurrencesOf ixp gp.entry) $ \gOccs =>
       andThen (occurrencesOf ixp fp.entry) $ \fOccs =>
       andThen (sp.constraintIdent (ConstraintDecl fa.sequence)) $ \seqName =>
@@ -2215,7 +2212,7 @@ planInsert names sp sz w params ir ss =
   let (seeks, afterQuery) = splitSeeks {xs = ir.demands} ss
       statement = paramSpelling sp WriterClaims params
       inputs = MkPlanInputs (Val cs) w.path w.scans ir.demands seeks (topSizes sz)
-                 sp.catalogue (nameAt names) 0 WholeResult emptyMap in
+                 sp.catalogue (nameAt names) 0 WholeResult emptyMap [] in
   andThen (planned w.at (planRel inputs ir.term)) $ \pr =>
   andThen (columnsOf ir.written.attributes) $ \cols =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
@@ -2290,7 +2287,7 @@ planKeyed names sp sz w params kr ss =
   let (seeks, afterKeyed) = splitSeeks {xs = kr.demands} ss
       statement = paramSpelling sp WriterClaims params
       inputs = MkPlanInputs (Val cs) w.path w.scans kr.demands seeks (topSizes sz)
-                 sp.catalogue (nameAt names) 0 WholeResult emptyMap in
+                 sp.catalogue (nameAt names) 0 WholeResult emptyMap [] in
   andThen (planned w.at (planRel inputs kr.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   andThen (planAppend names sp sz w params kr.change Removing kr.remove afterKeyed) $ \(removes, rest) =>
@@ -2366,7 +2363,7 @@ planReadBack : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.in
 planReadBack names sp w rb seeks =
   let params = stmtParamsOf w.params
       statement = paramSpelling sp ReaderClaims params
-      inputs = MkPlanInputs (Val cs) w.path w.scans rb.demands seeks (topSizes rb.sizes) sp.catalogue (nameAt names) 0 WholeResult emptyMap in
+      inputs = MkPlanInputs (Val cs) w.path w.scans rb.demands seeks (topSizes rb.sizes) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] in
   andThen (planned w.at (planRel inputs rb.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   mapOutcome (\p => MkPlannedReadBack rb.name rb.head params p.statement p.advice p.advised occs) (projected w.at statement AsPlanned pr.entry)
@@ -2471,7 +2468,7 @@ planRelease : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 v : PolicyViews
            -> Outcome (PlannedDerivedRead {r = rosterOf (envOf cs)} v ixp)
 planRelease names sp rr seeks =
   let statement = paramSpelling sp ReaderClaims []
-      inputs = MkPlanInputs (Val cs) rr.path rr.scans rr.demands seeks (topSizes rr.sizes) sp.catalogue (nameAt names) 0 WholeResult emptyMap in
+      inputs = MkPlanInputs (Val cs) rr.path rr.scans rr.demands seeks (topSizes rr.sizes) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] in
   andThen (planned rr.at (planRel inputs rr.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   mapOutcome (\p => MkPlannedDerivedRead rr.released rr.head rr.releaseGates p.statement p.advice p.advised occs pr.entry rr.columnsRead)

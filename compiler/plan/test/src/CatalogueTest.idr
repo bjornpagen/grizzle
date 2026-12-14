@@ -796,12 +796,23 @@ sumsChecks (MkPlannedReads rs _ ws) =
   (if any (\rg => rg.name == "squareSides") rs then [] else ["squareSides was not planned"])
   ++ (case lookup "addItems" ws of { Nothing => ["addItems was not planned"]; Just _ => [] })
 
--- The counted-owner fixture's checks: refresh is planned, two inserts and no UPDATE of any relation.
+-- The counted-owner fixture's checks: refresh is planned, two inserts and no UPDATE of any relation; cohortOf reads the
+-- aggregating derived relation CourseCohort (Let (GroupBy ..) (its reader)) through the statement fence its body is laid as:
+-- the one cohort its key pins grouped inside the fence, its members sought by their key there, the fence read by its columns.
 countedOwnerChecks : Planned -> List String
-countedOwnerChecks (MkPlannedReads _ _ ws) = case lookup "refresh" ws of
-  Nothing => ["refresh was not planned"]
-  Just sts => concatMap (\s => if isInfixOf "UPDATE" s then ["refresh updates: " ++ s] else []) sts
-    ++ (if length (filter (isInfixOf "INSERT INTO") sts) == 2 then [] else ["refresh plans " ++ show (length sts) ++ " statements: " ++ show sts])
+countedOwnerChecks (MkPlannedReads rs _ ws) =
+  (case lookup "refresh" ws of
+    Nothing => ["refresh was not planned"]
+    Just sts => concatMap (\s => if isInfixOf "UPDATE" s then ["refresh updates: " ++ s] else []) sts
+      ++ (if length (filter (isInfixOf "INSERT INTO") sts) == 2 then [] else ["refresh plans " ++ show (length sts) ++ " statements: " ++ show sts]))
+  ++ (case filter (\rg => rg.name == "cohortOf") rs of
+        [rg] => concatMap (\(part, what) => if isInfixOf part rg.sql then [] else ["cohortOf " ++ what ++ ": " ++ rg.sql])
+                  [ ("WITH q__2(c__0, c__1, c__2, c__3, c__4) AS MATERIALIZED (SELECT", "does not lay CourseCohort's body as a statement fence")
+                  , ("WHERE g__0.\"cohort\" = $1 AND g__0.\"course\" = $2 GROUP BY g__0.\"cohort\", g__0.\"course\")", "does not group the one keyed cohort inside its fence")
+                  , (" FROM q__2 AS q__2 WHERE q__2.c__0 = $1 AND q__2.c__1 = $2", "does not read the fence by its columns") ]
+                ++ (if isInfixOf "INDEX_SCAN(g__0@q__2 \"Analytics\".\"CourseCohortMember__pkey\")" rg.advice then []
+                    else ["cohortOf does not seek its members by their key inside the fence: " ++ rg.advice])
+        _ => ["cohortOf is not planned once: " ++ show (map (.name) rs)])
 
 -- The owner's keys in identifier order (qti-history's filter-drivers `owner=` read: LiveOwner keyed (identifier, kind),
 -- read under equality on kind, owner and ownerDigest, its result ordered by identifier; a column its row's key

@@ -505,7 +505,7 @@ parameters (fx : Fixture)
   printedChain n =
     case fixtureRels n of
       Missing => Left "no fixture"
-      Found rels => case partitionFences (MkPlanName 100) (regionWith rels (chainEdges n)) of
+      Found rels => case partitionFences (MkPlanName 100) (regionWith rels (chainEdges n)) Lin of
         FenceRefused _ => Left "refused by the partitioner"
         Fenced p kind _ => case selectPlan p (chainSql n) (replace {p = RowsDistinct chainQuery} (sym kind) RowsMayRepeat) of
           Left _ => Left "no plan"

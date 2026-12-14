@@ -41,7 +41,8 @@ import Grizzle.Desc.Separator
 ||| item naming a column past its inner problem's select list. `AggregateOfNoGroup`: a mean, min or max with no group
 ||| key, which over no input has no value (Check.Program refuses it). `ParentRowsBelowTop`: a nested read child's
 ||| statement whose top region reads no parent rows (they sit under a grouping, a union or a fence, which expose no
-||| ordinal), a form the planner does not plan yet.
+||| ordinal), a form the planner does not plan yet. `StatementFenceLateral`: a lateral read of a fence whose body is a
+||| statement, which is laid only as a materialized CTE.
 public export
 data ProjectionFault
   = ColumnNotExposed OccId
@@ -54,6 +55,7 @@ data ProjectionFault
   | GroupItemPast Nat
   | AggregateOfNoGroup
   | ParentRowsBelowTop
+  | StatementFenceLateral
 
 ||| What a statement's SELECT answers of its select items beyond the plan's rows: the rows as planned; one row per item
 ||| tuple more than one row holds (`GROUP BY` every item `HAVING count(*) > 1`: a replace probe's keys submitted twice);
@@ -418,21 +420,21 @@ mutual
   ||| A fence's sub-select: its exposed columns as c_0, c_1, ..., its relations, its conjuncts (spelled in the fence,
   ||| then in `outer`, the regions enclosing a lateral fence; none for a materialized one), and OFFSET 0 when it is
   ||| lateral.
-  fenceSelect : {lv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) lv -> (RegionSql r) -> List (Enclosing {r} ip) -> FencePlan {r} ip lv
-                -> Out (SelectStmt ar)
-  fenceSelect st env sql outer fp =
-    let rg = fp.chosen.region
+  fenceSelect : {lv, w : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) lv -> (RegionSql r) -> List (Enclosing {r} ip)
+                -> FenceKind -> List (OccId, SqlIdent) -> RegionPlan {r} ip lv w -> Out (SelectStmt ar)
+  fenceSelect st env sql outer kind exposes rp =
+    let rg = rp.region
      in case andThen (constantsIn st (MkEnclosing rg :: outer) rg) (\cs =>
-               map (\iw => (fst iw, snd iw ++ cs)) (fromOf st env sql outer fp.chosen.region fp.chosen.plan)) of
+               map (\iw => (fst iw, snd iw ++ cs)) (fromOf st env sql outer rp.region rp.plan)) of
           Left why => Left why
           Right (item, ws) =>
-            case traverseOut (exposedItem rg) (zip (natsBelow (length fp.fence.exposes)) fp.fence.exposes) of
+            case traverseOut (exposedItem rg) (zip (natsBelow (length exposes)) exposes) of
               Left why => Left why
               Right [] => Left NoOutputColumns
               Right (i :: is) =>
                 Right (MkSelectStmt []
                          (BodySingle (MkSelectCore SelectAll (i ::: is) [item] (whereOf ws) [] NoHaving))
-                         [] NoLimit (if isLateral fp.fence.kind then OffsetFence else NoOffset))
+                         [] NoLimit (if isLateral kind then OffsetFence else NoOffset))
     where
       exposedItem : {w : Nat} -> JoinRegion {r} ip fv w -> (Nat, (OccId, SqlIdent)) -> Out (SelectItem ar)
       exposedItem rg (n, (o, c)) =
@@ -465,7 +467,9 @@ mutual
               -> Out (SelectStmt ar)
   fenceItem {fv = Z} _ Lin _ _ f = absurd f
   fenceItem {fv = S j} st (t :< fp) sql outer f = case peel f of
-    LastOne => fenceSelect st t sql outer fp
+    LastOne => case fp of
+      MkFencePlan (MkFence kind _ (RegionBody _ _) exposes) (ChosenRegion rp) => fenceSelect st t sql outer kind exposes rp
+      MkFencePlan (MkFence _ _ (StatementBody _) _) _ => Left StatementFenceLateral
     Earlier e => fenceItem st t sql outer e
 
   ||| The FROM item of a join plan of region `r` (inside `outer`) and the conjuncts its WHERE takes: each scanned
@@ -528,74 +532,6 @@ parentOccurrence (rr :: rs) = case rr.source of
   ParamArrays o rows => if rows.source == RowsOfParent then Found o else parentOccurrence rs
   _ => parentOccurrence rs
 
-||| One problem's statement: its materialized fences as CTEs, its top region's FROM and WHERE (with the constant
-||| predicates), its output columns and its wanted order (always written: the order is the statement's contract, a sort
-||| the plan avoids is still stated), the shape its caller states over its items, and OFFSET 0 when it is an arm of a
-||| split semijoin.
-problemStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> ProblemPlan {r} ip h -> OffsetClause -> Out (SelectStmt ar)
-problemStatement {r} st shape pp offset =
-  let top = pp.top
-      sql = pp.sql
-   in case ( traverseOut (cteOf sql) (filter isMaterialized (teleItems pp.fences))
-           , andThen (constantsIn st [MkEnclosing top.region] top.region) (\cs =>
-               map (withConstants cs) (fromOf st pp.fences sql [] top.region top.plan))
-           , traverseOut (\k => map (\x => MkOrderItem x k.dir) (sortExpr top.region k.term)) top.region.want
-           , limitOf (MkEnclosing top.region) top.region.limit ) of
-        (Right ctes, Right (item, ws), Right order, Right limit) =>
-          case traverseOut (\lc => map (\e => (e, fst lc)) (spellIn st [MkEnclosing top.region] (snd lc))) sql.select of
-            Left why => Left why
-            Right [] => Left NoOutputColumns
-            Right (t :: ts) => andThen (numbered shape top.region (t ::: ts) order) (\(items, order0, shape0) =>
-                         map (\(gb, hv, order') => MkSelectStmt ctes
-                           (BodySingle (MkSelectCore (distinctOf top.region.rowsKind) (map (\(e, l) => SelectExpr e (Labelled l)) items)
-                              [item] (whereOf ws) gb hv))
-                           order' limit offset)
-                         (shapedOver shape0 (map fst items) order0))
-        (Left why, _, _, _) => Left why
-        (_, Left why, _, _) => Left why
-        (_, _, Left why, _) => Left why
-        (_, _, _, Left why) => Left why
-  where
-    -- A child statement's items led by its parent-row number and its order by it first (the top region's parent-rows
-    -- occurrence's; none there is a form not planned yet), then shaped as planned; any other shape's items as they are.
-    numbered : {w : Nat} -> SelectShape ar -> JoinRegion ip fv w -> List1 (SqlExpr ar NotNull, SqlIdent) -> List (OrderItem ar)
-            -> Out (List1 (SqlExpr ar NotNull, SqlIdent), List (OrderItem ar), SelectShape ar)
-    numbered UnderParents r items order = case parentOccurrence (toList r.rels) of
-      Found o => let n = ECol (aliasIdent o) nestOrdinal in
-                 Right ((n, nestOrdinal) ::: forget items, MkOrderItem n SortAsc :: order, AsPlanned)
-      Missing => Left ParentRowsBelowTop
-    numbered shape _ items order = Right (items, order, shape)
-
-    -- A set head whose region's rows may repeat removes duplicates in its own SELECT, before its LIMIT.
-    distinctOf : RowsKind -> SelectDistinct
-    distinctOf DedupedRows = SelectDistinctAll
-    distinctOf SetRows = SelectAll
-    distinctOf BagRows = SelectAll
-
-    limitOf : Enclosing {r} ip -> (RowLimit r) -> Out (LimitClause ar)
-    limitOf _ AllRows = Right NoLimit
-    limitOf rg (FirstRows sp) = map LimitExpr (spellIn st [rg] sp)
-
-    isMaterialized : TeleAt (FencePlan {r} ip) -> Bool
-    isMaterialized t = not (isLateral t.item.fence.kind)
-
-    withConstants : List (Conjunct ar) -> ((FromItem ar), List (Conjunct ar)) -> ((FromItem ar), List (Conjunct ar))
-    withConstants cs (item, ws) = (item, ws ++ cs)
-
-    cteOf : (RegionSql r) -> TeleAt (FencePlan {r} ip) -> Out (Cte ar)
-    cteOf sql t =
-      map (\q => MkCte (fenceIdent t.item.fence.name) [] CteMaterialized (BodySelect q)) (fenceSelect st t.below sql [] t.item)
-
-||| One arm of a union: `SELECT q_k.l1 AS l1, ... FROM (arm OFFSET 0) AS q_k`, so the arm is planned under its
-||| own plan name q_k (planner.c choose_plan_name keeps a unique subquery alias).
-armCore : {0 ar : Nat} -> (StatementSpelling r) ar -> (PlanName, ProblemPlan {r} ip h) -> Out (SelectCore ar)
-armCore st (nm, pp) =
-  case problemStatement st AsPlanned pp OffsetFence of
-    Left why => Left why
-    Right q => case map (\lc => SelectExpr (ECol (fenceIdent nm) (fst lc)) (Labelled (fst lc))) pp.sql.select of
-      [] => Left NoOutputColumns
-      (i :: is) => Right (MkSelectCore SelectAll (i ::: is) [FromSubquery NonLateral q (fenceIdent nm)] NoWhere [] NoHaving)
-
 ||| The SQL aggregate of a grouped item's function over a group GROUP BY formed: count(*), or sum, avg, min or max of
 ||| the inner term, never NULL there (EAggOfGroup).
 groupAggregate : AggFn -> SqlExpr ar NotNull -> SqlExpr ar NotNull
@@ -624,119 +560,196 @@ scalarAggregate {r} Grizzle.Logical.Rel.AggSum rg x = map (\t => ECoalesce (EAgg
     zeroType _ = Left AggregateOfNoGroup
 scalarAggregate _ _ _ = Left AggregateOfNoGroup
 
-||| A plan's statement by its node (statementOf's), read by a grouped statement over a set (OverSet).
-nodeStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> OffsetClause -> PlanNode {r} ip h -> Out (SelectStmt ar)
 
-||| A grouped statement over its input's rows: an inner problem's statement (CTEs, FROM, WHERE as planned), or a set's
-||| own statement read in FROM as `q_<name>` (OverSet, its terms the set's output labels), with the grouped items as its
-||| select list (each key the inner term at its column, each aggregate over the inner term at its column), GROUP BY the
-||| keys' inner terms, ordered by the output labels `order` (then by the terms the caller's shape builds over the
-||| items), limited by `limit`. With no key it is one row, also over no input, but where it holds a mean, min or max,
-||| which has a value only over some row: then it is that row where the input holds one (HAVING count(*) > 0), none
-||| where it holds none, as an absent value is an absent row.
-groupedStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> {inner : Heading r} -> GroupInput {r} ip inner -> GroupItems {r} inner fs
-                -> List (SqlIdent, SortDir) -> (RowLimit r) -> OffsetClause -> Out (SelectStmt ar)
-groupedStatement _ DuplicateItems _ _ _ _ _ = Left ShapeOverGroups
-groupedStatement _ UnderParents _ _ _ _ _ = Left ParentRowsBelowTop
-groupedStatement {r} st shape {inner} input items order lim offset =
-  case grouping input of
-    Left why => Left why
-    Right (ctes, terms, from, wh) =>
-      let keyed = not (isNil (groupKeyColumns items))
-          -- a mean, min or max of no group key has a value only over some row: its one row stands where one does
-          nonEmpty = keyed || needsRows items
-          having = if keyed || not nonEmpty then NoHaving else HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 0))) in
-      case (traverseOut (termAt terms) (groupKeyColumns items), selectOf terms nonEmpty items, limitOf lim) of
-        (Right keys, Right (t :: ts), Right limit) =>
-          map (\extra => MkSelectStmt ctes
-                (BodySingle (MkSelectCore SelectAll (map (\(e, l) => SelectExpr e (Labelled l)) (t ::: ts)) from wh keys having))
-                (map (\ld => MkOrderItem (EUnqualCol (fst ld)) (snd ld)) order ++ extra) limit offset)
-            (byShape shape (map fst (t ::: ts)))
-        (Right _, Right [], _) => Left NoOutputColumns
-        (Left why, _, _) => Left why
-        (_, Left why, _) => Left why
-        (_, _, Left why) => Left why
-  where
-    needsRows : GroupItems {r} inner gs -> Bool
-    needsRows NoGroupItems = False
-    needsRows (GroupKeyItem _ _ rest) = needsRows rest
-    needsRows (GroupCountItem _ _ rest) = needsRows rest
-    needsRows (GroupAggItem _ fn _ _ rest) = case fn of
-      Grizzle.Logical.Rel.AggCount => needsRows rest
-      Grizzle.Logical.Rel.AggSum => needsRows rest
-      _ => True
+mutual
+  ||| One problem's statement: its materialized fences as CTEs, its top region's FROM and WHERE (with the constant
+  ||| predicates), its output columns and its wanted order (always written: the order is the statement's contract, a sort
+  ||| the plan avoids is still stated), the shape its caller states over its items, and OFFSET 0 when it is an arm of a
+  ||| split semijoin.
+  problemStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> ProblemPlan {r} ip h -> OffsetClause -> Out (SelectStmt ar)
+  problemStatement {r} st shape (MkProblemPlan top heads distinct sql fences) offset =
+       case ( fenceCtes st sql fences
+             , andThen (constantsIn st [MkEnclosing top.region] top.region) (\cs =>
+                 map (withConstants cs) (fromOf st fences sql [] top.region top.plan))
+             , traverseOut (\k => map (\x => MkOrderItem x k.dir) (sortExpr top.region k.term)) top.region.want
+             , limitOf (MkEnclosing top.region) top.region.limit ) of
+          (Right ctes, Right (item, ws), Right order, Right limit) =>
+            case traverseOut (\lc => map (\e => (e, fst lc)) (spellIn st [MkEnclosing top.region] (snd lc))) sql.select of
+              Left why => Left why
+              Right [] => Left NoOutputColumns
+              Right (t :: ts) => andThen (numbered shape top.region (t ::: ts) order) (\(items, order0, shape0) =>
+                           map (\(gb, hv, order') => MkSelectStmt ctes
+                             (BodySingle (MkSelectCore (distinctOf top.region.rowsKind) (map (\(e, l) => SelectExpr e (Labelled l)) items)
+                                [item] (whereOf ws) gb hv))
+                             order' limit offset)
+                           (shapedOver shape0 (map fst items) order0))
+          (Left why, _, _, _) => Left why
+          (_, Left why, _, _) => Left why
+          (_, _, Left why, _) => Left why
+          (_, _, _, Left why) => Left why
+    where
+      -- A child statement's items led by its parent-row number and its order by it first (the top region's parent-rows
+      -- occurrence's; none there is a form not planned yet), then shaped as planned; any other shape's items as they are.
+      numbered : {w : Nat} -> SelectShape ar -> JoinRegion ip fv w -> List1 (SqlExpr ar NotNull, SqlIdent) -> List (OrderItem ar)
+              -> Out (List1 (SqlExpr ar NotNull, SqlIdent), List (OrderItem ar), SelectShape ar)
+      numbered UnderParents rg items order = case parentOccurrence (toList rg.rels) of
+        Found o => let n = ECol (aliasIdent o) nestOrdinal in
+                   Right ((n, nestOrdinal) ::: forget items, MkOrderItem n SortAsc :: order, AsPlanned)
+        Missing => Left ParentRowsBelowTop
+      numbered sh _ items order = Right (items, order, sh)
 
-    itemTerm : SelectItem ar -> Out (SqlExpr ar NotNull)
-    itemTerm (SelectExpr e _) = Right e
-    itemTerm SelectStar = Left NoOutputColumns
+      -- A set head whose region's rows may repeat removes duplicates in its own SELECT, before its LIMIT.
+      distinctOf : RowsKind -> SelectDistinct
+      distinctOf DedupedRows = SelectDistinctAll
+      distinctOf SetRows = SelectAll
+      distinctOf BagRows = SelectAll
 
-    termAt : List (Out (SqlExpr ar NotNull)) -> Nat -> Out (SqlExpr ar NotNull)
-    termAt ts k = case drop k ts of
-      (t :: _) => t
-      [] => Left (GroupItemPast k)
+      limitOf : Enclosing {r} ip -> (RowLimit r) -> Out (LimitClause ar)
+      limitOf _ AllRows = Right NoLimit
+      limitOf rg (FirstRows sp) = map LimitExpr (spellIn st [rg] sp)
 
-    selectOf : List (Out (SqlExpr ar NotNull)) -> Bool -> GroupItems {r} inner gs -> Out (List (SqlExpr ar NotNull, SqlIdent))
-    selectOf _ _ NoGroupItems = Right []
-    selectOf ts keyed (GroupKeyItem l c rest) =
-      andThen (termAt ts (colPos c)) (\e => map ((e, l) ::) (selectOf ts keyed rest))
-    selectOf ts keyed (GroupCountItem l _ rest) = map ((EAggCountStar, l) ::) (selectOf ts keyed rest)
-    selectOf ts keyed (GroupAggItem l fn {a} c _ rest) =
-      andThen (termAt ts (colPos c)) (\x =>
-        andThen (if keyed then Right (groupAggregate fn x) else scalarAggregate fn a x) (\e =>
-          map ((e, l) ::) (selectOf ts keyed rest)))
+      withConstants : List (Conjunct ar) -> ((FromItem ar), List (Conjunct ar)) -> ((FromItem ar), List (Conjunct ar))
+      withConstants cs (item, ws) = (item, ws ++ cs)
 
-    limitOf : (RowLimit r) -> Out (LimitClause ar)
-    limitOf AllRows = Right NoLimit
-    limitOf (FirstRows sp) = map LimitExpr (spellIn {ip = ip} st [] sp)
-
-    byShape : SelectShape ar -> List1 (SqlExpr ar NotNull) -> Out (List (OrderItem ar))
-    byShape (OrderedByItems by) es = map (\bs => map (\b => MkOrderItem b SortAsc) (forget bs)) (by es)
-    byShape _ _ = Right []
-
-    -- the rows grouped: the problem's FROM and WHERE (its terms its select list's), or the set's statement in FROM
-    grouping : GroupInput {r} ip inner -> Out (List (Cte ar), List (Out (SqlExpr ar NotNull)), List (FromItem ar), WhereClause ar)
-    grouping (OverProblem pp) = case problemStatement st AsPlanned pp NoOffset of
+  ||| A grouped statement over its inner problem's rows (its CTEs, FROM and WHERE as planned; a set its read binds is one
+  ||| of the problem's fences), with the grouped items as its
+  ||| select list (each key the inner term at its column, each aggregate over the inner term at its column), GROUP BY the
+  ||| keys' inner terms, ordered by the output labels `order` (then by the terms the caller's shape builds over the
+  ||| items), limited by `limit`. With no key it is one row, also over no input, but where it holds a mean, min or max,
+  ||| which has a value only over some row: then it is that row where the input holds one (HAVING count(*) > 0), none
+  ||| where it holds none, as an absent value is an absent row.
+  groupedStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> {inner : Heading r} -> ProblemPlan {r} ip inner -> GroupItems {r} inner fs
+                  -> List (SqlIdent, SortDir) -> (RowLimit r) -> OffsetClause -> Out (SelectStmt ar)
+  groupedStatement _ DuplicateItems _ _ _ _ _ = Left ShapeOverGroups
+  groupedStatement _ UnderParents _ _ _ _ _ = Left ParentRowsBelowTop
+  groupedStatement {r} st shape {inner} pp items order lim offset =
+    case grouping pp of
       Left why => Left why
-      Right (MkSelectStmt ctes (BodySingle (MkSelectCore _ innerItems from wh _ _)) _ _ _) =>
-        Right (ctes, map itemTerm (forget innerItems), from, wh)
-      Right _ => Left NoOutputColumns
-    grouping (OverSet nm node) = map (\set => ([], map (\a => Right (EUnqualCol (spell (attrColumn a.attributeName)))) (attributes inner),
-                                                 [FromSubquery NonLateral set (fenceIdent nm)], NoWhere))
-                                      (nodeStatement st AsPlanned NoOffset node)
+      Right (ctes, terms, from, wh) =>
+        let keyed = not (isNil (groupKeyColumns items))
+            -- a mean, min or max of no group key has a value only over some row: its one row stands where one does
+            nonEmpty = keyed || needsRows items
+            having = if keyed || not nonEmpty then NoHaving else HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 0))) in
+        case (traverseOut (termAt terms) (groupKeyColumns items), selectOf terms nonEmpty items, limitOf lim) of
+          (Right keys, Right (t :: ts), Right limit) =>
+            map (\extra => MkSelectStmt ctes
+                  (BodySingle (MkSelectCore SelectAll (map (\(e, l) => SelectExpr e (Labelled l)) (t ::: ts)) from wh keys having))
+                  (map (\ld => MkOrderItem (EUnqualCol (fst ld)) (snd ld)) order ++ extra) limit offset)
+              (byShape shape (map fst (t ::: ts)))
+          (Right _, Right [], _) => Left NoOutputColumns
+          (Left why, _, _) => Left why
+          (_, Left why, _) => Left why
+          (_, _, Left why) => Left why
+    where
+      needsRows : GroupItems {r} inner gs -> Bool
+      needsRows NoGroupItems = False
+      needsRows (GroupKeyItem _ _ rest) = needsRows rest
+      needsRows (GroupCountItem _ _ rest) = needsRows rest
+      needsRows (GroupAggItem _ fn _ _ rest) = case fn of
+        Grizzle.Logical.Rel.AggCount => needsRows rest
+        Grizzle.Logical.Rel.AggSum => needsRows rest
+        _ => True
 
-||| The statement: its one problem's, shaped as its caller states over its items, or the union of its arms ordered by
-||| the wanted output labels (a union's items are no one SELECT's, so it takes no shape).
-export
-statementOf : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> OffsetClause -> PlanEntry {r} ip h -> Out (SelectStmt ar)
-statementOf st shape offset e = nodeStatement st shape offset e.node
+      itemTerm : SelectItem ar -> Out (SqlExpr ar NotNull)
+      itemTerm (SelectExpr e _) = Right e
+      itemTerm SelectStar = Left NoOutputColumns
 
-nodeStatement st shape offset node = case node of
-  OneProblem pp => problemStatement st shape pp offset
-  OneRow sql cs lim => oneRowStatement {ip = ip} st shape sql cs lim offset
-  Grouped input items order lim => groupedStatement st shape input items order lim offset
-  UnionArms (a0 ::: as) order lim rk _ => case shape of
-   AsPlanned =>
-    case (armCore st a0, traverseOut (armCore st) as, unionLimit lim) of
+      termAt : List (Out (SqlExpr ar NotNull)) -> Nat -> Out (SqlExpr ar NotNull)
+      termAt ts k = case drop k ts of
+        (t :: _) => t
+        [] => Left (GroupItemPast k)
+
+      selectOf : List (Out (SqlExpr ar NotNull)) -> Bool -> GroupItems {r} inner gs -> Out (List (SqlExpr ar NotNull, SqlIdent))
+      selectOf _ _ NoGroupItems = Right []
+      selectOf ts keyed (GroupKeyItem l c rest) =
+        andThen (termAt ts (colPos c)) (\e => map ((e, l) ::) (selectOf ts keyed rest))
+      selectOf ts keyed (GroupCountItem l _ rest) = map ((EAggCountStar, l) ::) (selectOf ts keyed rest)
+      selectOf ts keyed (GroupAggItem l fn {a} c _ rest) =
+        andThen (termAt ts (colPos c)) (\x =>
+          andThen (if keyed then Right (groupAggregate fn x) else scalarAggregate fn a x) (\e =>
+            map ((e, l) ::) (selectOf ts keyed rest)))
+
+      limitOf : (RowLimit r) -> Out (LimitClause ar)
+      limitOf AllRows = Right NoLimit
+      limitOf (FirstRows sp) = map LimitExpr (spellIn {ip = ip} st [] sp)
+
+      byShape : SelectShape ar -> List1 (SqlExpr ar NotNull) -> Out (List (OrderItem ar))
+      byShape (OrderedByItems by) es = map (\bs => map (\b => MkOrderItem b SortAsc) (forget bs)) (by es)
+      byShape _ _ = Right []
+
+      -- the rows grouped: the problem's FROM and WHERE (its terms its select list's)
+      grouping : ProblemPlan {r} ip inner -> Out (List (Cte ar), List (Out (SqlExpr ar NotNull)), List (FromItem ar), WhereClause ar)
+      grouping p = case problemStatement st AsPlanned p NoOffset of
+        Left why => Left why
+        Right (MkSelectStmt ctes (BodySingle (MkSelectCore _ innerItems from wh _ _)) _ _ _) =>
+          Right (ctes, map itemTerm (forget innerItems), from, wh)
+        Right _ => Left NoOutputColumns
+
+  ||| A statement's fences as CTEs, the first laid first: each materialized region fence's sub-select, each statement
+  ||| fence's own statement, its columns named the fence's (c_0, c_1, ...). A lateral fence is read in its reader's FROM.
+  fenceCtes : {0 ar : Nat} -> {lv : Nat} -> (StatementSpelling r) ar -> (RegionSql r) -> Tele (FencePlan {r} ip) lv -> Out (List (Cte ar))
+  fenceCtes _ _ Lin = Right []
+  fenceCtes st sql (t :< MkFencePlan (MkFence kind nm (RegionBody _ _) exposes) (ChosenRegion rp)) =
+    andThen (fenceCtes st sql t) (\cs =>
+      if isLateral kind then Right cs
+        else map (\q => cs ++ [MkCte (fenceIdent nm) [] CteMaterialized (BodySelect q)]) (fenceSelect st t sql [] kind exposes rp))
+  fenceCtes st sql (t :< MkFencePlan (MkFence _ nm (StatementBody (MkPlanEntry node)) ex) _) =
+    andThen (fenceCtes st sql t) (\cs =>
+      map (\q => cs ++ [MkCte (fenceIdent nm) (map (\n => spell (FenceColumn (fromInteger (natToInteger n)))) (natsBelow (length ex)))
+                          CteMaterialized (BodySelect q)])
+          (nodeStatement st AsPlanned NoOffset node))
+
+  ||| One arm of a union: `SELECT q_k.l1 AS l1, ... FROM (arm OFFSET 0) AS q_k`, so the arm is planned under its
+  ||| own plan name q_k (planner.c choose_plan_name keeps a unique subquery alias).
+  armCore : {0 ar : Nat} -> (StatementSpelling r) ar -> ArmPlan {r} ip h rk -> Out (SelectCore ar)
+  armCore st (MkArmPlan nm pp _) =
+    case problemStatement st AsPlanned pp OffsetFence of
+      Left why => Left why
+      Right q => case map (\lc => SelectExpr (ECol (fenceIdent nm) (fst lc)) (Labelled (fst lc))) pp.sql.select of
+        [] => Left NoOutputColumns
+        (i :: is) => Right (MkSelectCore SelectAll (i ::: is) [FromSubquery NonLateral q (fenceIdent nm)] NoWhere [] NoHaving)
+
+  armCores : {0 ar : Nat} -> (StatementSpelling r) ar -> List (ArmPlan {r} ip h rk) -> Out (List (SelectCore ar))
+  armCores _ [] = Right []
+  armCores st (a :: as) = case (armCore st a, armCores st as) of
+    (Right c, Right cs) => Right (c :: cs)
+    (Left why, _) => Left why
+    (_, Left why) => Left why
+
+  ||| A statement by its plan: its one problem's, shaped as its caller states over its items, or the union of its arms
+  ||| ordered by the wanted output labels (a union's items are no one SELECT's, so it takes no shape).
+  nodeStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> OffsetClause -> PlanNode {r} ip h -> Out (SelectStmt ar)
+  nodeStatement st shape offset (OneProblem pp) = problemStatement st shape pp offset
+  nodeStatement st shape offset (OneRow sql cs lim) = oneRowStatement {ip = ip} st shape sql cs lim offset
+  nodeStatement st shape offset (Grouped pp items order lim) = groupedStatement st shape pp items order lim offset
+  nodeStatement st AsPlanned offset (UnionArms rk (a0 ::: as) order lim) =
+    case (armCore st a0, armCores st as, unionLimit lim) of
       (Right c0, Right cs, Right l) => case cs of
         [] => Right (MkSelectStmt [] (BodySingle (singleArm (unionKind rk) c0)) (orderItems order) l offset)
         (c1 :: cs') => Right (MkSelectStmt [] (BodyUnion (unionKind rk) c0 (c1 ::: cs')) (orderItems order) l offset)
       (Left why, _, _) => Left why
       (_, Left why, _) => Left why
       (_, _, Left why) => Left why
-   DuplicateItems => Left ShapeOverArms
-   OrderedByItems _ => Left ShapeOverArms
-   UnderParents => Left ParentRowsBelowTop
-  where
-    -- a union's limit reads no relation (a literal or a parameter)
-    unionLimit : RowLimit r -> Out (LimitClause ar)
-    unionLimit AllRows = Right NoLimit
-    unionLimit (FirstRows sp) = map LimitExpr (spellIn {ip = ip} st [] sp)
-    singleArm : UnionKind -> SelectCore ar -> SelectCore ar
-    singleArm UnionDistinct (MkSelectCore _ xs fr wh gb hv) = MkSelectCore SelectDistinctAll xs fr wh gb hv
-    singleArm UnionAll c = c
+    where
+      -- a union's limit reads no relation (a literal or a parameter)
+      unionLimit : RowLimit r -> Out (LimitClause ar)
+      unionLimit AllRows = Right NoLimit
+      unionLimit (FirstRows sp) = map LimitExpr (spellIn {ip = ip} st [] sp)
 
-    orderItems : List (SqlIdent, SortDir) -> List (OrderItem ar)
-    orderItems = map (\ld => MkOrderItem (EUnqualCol (fst ld)) (snd ld))
+      singleArm : UnionKind -> SelectCore ar -> SelectCore ar
+      singleArm UnionDistinct (MkSelectCore _ xs fr wh gb hv) = MkSelectCore SelectDistinctAll xs fr wh gb hv
+      singleArm UnionAll c = c
+
+      orderItems : List (SqlIdent, SortDir) -> List (OrderItem ar)
+      orderItems = map (\ld => MkOrderItem (EUnqualCol (fst ld)) (snd ld))
+  nodeStatement _ DuplicateItems _ (UnionArms _ _ _ _) = Left ShapeOverArms
+  nodeStatement _ (OrderedByItems _) _ (UnionArms _ _ _ _) = Left ShapeOverArms
+  nodeStatement _ UnderParents _ (UnionArms _ _ _ _) = Left ParentRowsBelowTop
+
+||| The statement of a plan entry (nodeStatement's).
+export
+statementOf : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> OffsetClause -> PlanEntry {r} ip h -> Out (SelectStmt ar)
+statementOf st shape offset e = nodeStatement st shape offset e.node
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Advice.
@@ -880,14 +893,22 @@ adviceUnder {r} outer e =
   where
     viewsIn : JoinRegion {r} ip fv n -> List String
     viewsIn rg = concatMap (\rr => case rr.source of { ImportView _ _ v _ => [identText v.name]; _ => [] }) (toList rg.rels)
+    fenceViews : TeleAt (FencePlan {r} ip) -> List String
+    fenceViews (MkTeleAt _ (MkFencePlan (MkFence _ _ (RegionBody _ _) _) (ChosenRegion rp))) = viewsIn rp.region
+    fenceViews (MkTeleAt _ (MkFencePlan (MkFence _ _ (StatementBody _) _) ChosenStatement)) = []
     importViews : (ArmName, SomeProblem {r} ip) -> List String
-    importViews (_, MkSomeProblem pp) = viewsIn pp.top.region ++ concatMap (\t => viewsIn t.item.chosen.region) (teleItems pp.fences)
-    -- Fences' constant sublinks, numbered on from `k` in order.
+    importViews (_, MkSomeProblem pp) = viewsIn pp.top.region ++ concatMap fenceViews (teleItems pp.fences)
+    -- A region fence's join advice; a statement fence's own problems are walked by problemsOf, under its fence's name.
+    fenceAdvice : TeleAt (FencePlan {r} ip) -> Out (List AdviceItem)
+    fenceAdvice (MkTeleAt _ (MkFencePlan (MkFence _ nm (RegionBody _ _) _) (ChosenRegion rp))) = problemAdvice (Subplan (fenceIdent nm)) rp
+    fenceAdvice (MkTeleAt _ (MkFencePlan (MkFence _ _ (StatementBody _) _) ChosenStatement)) = Right []
+    -- Region fences' constant sublinks, numbered on from `k` in order (a statement fence's are its own problems').
     fencesSublinks : Bits32 -> List (TeleAt (FencePlan {r} ip)) -> (List AdviceItem, Bits32)
     fencesSublinks k [] = ([], k)
-    fencesSublinks k (t :: ts) =
-      let (a, k1) = sublinksAdvice k t.item.chosen.region
+    fencesSublinks k (MkTeleAt _ (MkFencePlan (MkFence _ _ (RegionBody _ _) _) (ChosenRegion rp)) :: ts) =
+      let (a, k1) = sublinksAdvice k rp.region
           (b, k2) = fencesSublinks k1 ts in (a ++ b, k2)
+    fencesSublinks k (MkTeleAt _ (MkFencePlan (MkFence _ _ (StatementBody _) _) ChosenStatement) :: ts) = fencesSublinks k ts
 
     -- A problem's join advice, then its constant probes', numbered on from `k` in planning order: its materialized
     -- fences' (PostgreSQL plans a CTE before the query reading it), its top region's, its lateral fences'.
@@ -902,7 +923,7 @@ adviceUnder {r} outer e =
           (atTop, k2) = sublinksAdvice k1 pp.top.region
           (afterTop, k') = fencesSublinks k2 (filter (\t => isLateral t.item.fence.kind) fences)
           probed = beforeTop ++ atTop ++ afterTop
-       in case ( traverseOut (\t => problemAdvice (Subplan (fenceIdent t.item.fence.name)) t.item.chosen) fences
+       in case ( traverseOut fenceAdvice fences
                , problemAdvice topPlanOf pp.top
                , problemsFrom k' rest ) of
             (Right fs, Right t, Right more) => Right (concat fs ++ t ++ probed ++ more)
@@ -913,10 +934,10 @@ adviceUnder {r} outer e =
     -- A union's own level: a UNION ALL is an append under PostgreSQL's unnamed_subquery, each arm's subquery a
     -- relation of the plan it is under; a UNION plans each arm as its leaf setop_<i>.
     unionItems : PlanNode {r} ip h -> List AdviceItem
-    unionItems (UnionArms arms _ _ rk _) = case unionKind rk of
+    unionItems (UnionArms rk arms _ _) = case unionKind rk of
       UnionAll => NoGatherItem (MkAdviceTarget (spell UnnamedSubquery) outer)
-                  :: map (\(nm, _) => NoGatherItem (MkAdviceTarget (fenceIdent nm) outer)) (forget arms)
-      UnionDistinct => zipWith (\i, (nm, _) => NoGatherItem (MkAdviceTarget (fenceIdent nm) (Subplan (spell (PlannerPlan SetopPlan i)))))
+                  :: map (\ap => NoGatherItem (MkAdviceTarget (fenceIdent ap.armName) outer)) (forget arms)
+      UnionDistinct => zipWith (\i, ap => NoGatherItem (MkAdviceTarget (fenceIdent ap.armName) (Subplan (spell (PlannerPlan SetopPlan i)))))
                                (numbersFrom 1 (length (forget arms))) (forget arms)
     unionItems _ = []
 

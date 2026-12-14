@@ -867,36 +867,6 @@ public export
 joinProblemCap : Nat
 joinProblemCap = 8
 
-||| A fenced sub-problem. `name` is its statement-unique plan name ordinal (Name spells it; PostgreSQL 19 plans a
-||| CTE under its CTE name and a subquery under its alias, unchanged when unique, planner.c choose_plan_name). It
-||| exposes every column of its relation occurrences, each by its occurrence and name, column n of its select list
-||| spelled by Name's fence column n (two occurrences may share a column name); its region is `width` relations wide.
-public export
-record Fence {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (fv : Nat) where
-  constructor MkFence
-  kind : FenceKind
-  name : PlanName
-  {width : Nat}
-  region : JoinRegion {r} ip fv width
-  0 fits : LeNat width Grizzle.Plan.Node.joinProblemCap
-  exposes : List (OccId, SqlIdent)
-
-||| What a region reading a fence knows of it.
-export
-sigOf : Fence {r} ip fv -> FenceSig
-sigOf f = MkFenceSig f.kind f.name f.exposes
-
-||| A statement's join problems: its fences, a telescope (fence i reading only fences before it), and the top region,
-||| reading any of them.
-public export
-record Problem {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
-  constructor MkProblem
-  {fenceCount : Nat}
-  {width : Nat}
-  top : JoinRegion {r} ip fenceCount width
-  0 topFits : LeNat width Grizzle.Plan.Node.joinProblemCap
-  fences : Tele (Fence {r} ip) fenceCount
-
 -- ---------------------------------------------------------------------------------------------------------------
 -- The plan.
 
@@ -1276,27 +1246,6 @@ record RegionPlan {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (fv 
   rows : CardBound
   cost : PlanCost
 
-||| A fence's chosen plan beside its fence.
-public export
-record FencePlan {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (fv : Nat) where
-  constructor MkFencePlan
-  fence : Fence {r} ip fv
-  chosen : RegionPlan {r} ip fv fence.width
-
-||| One planned problem with output heading h: its top region's plan, its SQL, and its fences' plans.
-public export
-record ProblemPlan {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (h : (Heading r)) where
-  constructor MkProblemPlan
-  {fenceCount : Nat}
-  {width : Nat}
-  top : RegionPlan {r} ip fenceCount width
-  0 heads : top.region.output = h
-  ||| The term this problem was planned from, and the proof its rows are a set where its region's are.
-  {0 query : (SomeRel r)}
-  0 distinct : RowsDistinct {r} query top.region.rowsKind
-  sql : (RegionSql r)
-  fences : Tele (FencePlan {r} ip) fenceCount
-
 ||| One output column of a grouped statement, the attribute `f` of its heading, over the inner problem's output `inner`:
 ||| a group key (a column of the inner output, of the attribute's type), the count of the group's rows, or an aggregate
 ||| of a column of the inner output at a typing PostgreSQL defines whose result is the attribute's type. `label` is the
@@ -1318,38 +1267,73 @@ groupKeyColumns (GroupKeyItem _ c rest) = colPos c :: groupKeyColumns rest
 groupKeyColumns (GroupCountItem _ _ rest) = groupKeyColumns rest
 groupKeyColumns (GroupAggItem _ _ _ _ rest) = groupKeyColumns rest
 
-||| A planned problem of some output heading: a grouped statement's inner problem has its own heading, not the
-||| statement's.
+||| What a union's kind of rows asks of each arm's: a set for a union of disjoint sets, nothing for a deduplicated
+||| union or a bag.
 public export
-record SomeProblem {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
-  constructor MkSomeProblem
-  {0 output : (Heading r)}
-  problem : ProblemPlan {r} ip output
-
-||| An arm whose rows are a set, by its own problem.
-public export
-ArmIsSet : (PlanName, ProblemPlan {r} ip h) -> Type
-ArmIsSet a = (snd a).top.region.rowsKind = SetRows
-
-||| What a union's rows are, by each arm's own proof: all distinct and disjoint (every arm's rows a set), duplicates
-||| removed by the union, or a bag.
-public export
-data ArmsRows : {0 r : Roster} -> {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 h : (Heading r)} -> ArmRows -> List1 (PlanName, ProblemPlan {r} ip h) -> Type where
-  ArmsSets : (0 sets : All ArmIsSet (forget arms)) -> ArmsRows {r} ArmSet arms
-  ArmsDeduped : ArmsRows {r} RuleSet arms
-  ArmsBag : ArmsRows {r} ArmBag arms
+ArmFits : ArmRows -> RowsKind -> Type
+ArmFits ArmSet k = k = SetRows
+ArmFits RuleSet _ = ()
+ArmFits ArmBag _ = ()
 
 mutual
-  ||| What an aggregation groups: one planned problem (its FROM and WHERE read in the grouped SELECT, so a key read stays
-  ||| index-covered), or a set its read binds (a bound query a rule that aggregates reads: Check.Program's set let), that
-  ||| set's own planned statement read in FROM as `q_<name>`, DISTINCT unless its problems prove their rows distinct
-  ||| (RowsKind's SetRows, which only Closure's UniqueOutput builds). OverSet is the interim form of a planned statement
-  ||| read in FROM: the fence whose body is a statement replaces it (R4-WIDTH), so its printing (Plan.Project's
-  ||| groupedStatement), occurrences (Plan.Catalogue's occurrencesOf) and advice (problemsOf) each stand in one place.
+  ||| What a fence is: a part of its statement's join problem, a region of the statement's own relations (Plan.Enumerate's
+  ||| partition, within joinProblemCap), or a statement planned before it, its whole plan (a set a read binds,
+  ||| Check.Program's set let: one problem, union arms, a grouping or one row), read where its region reads it as one
+  ||| relation of the statement's output heading. So a set a read binds is a fence like any other, and a region over it
+  ||| counts its rows.
   public export
-  data GroupInput : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (Heading r) -> Type where
-    OverProblem : ProblemPlan {r} ip inner -> GroupInput {r} ip inner
-    OverSet : (name : PlanName) -> PlanNode {r} ip inner -> GroupInput {r} ip inner
+  data FenceBody : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (fv : Nat) -> Type where
+    RegionBody : {width : Nat} -> (region : JoinRegion {r} ip fv width) -> (0 fits : LeNat width Grizzle.Plan.Node.joinProblemCap)
+              -> FenceBody {r} ip fv
+    StatementBody : {h : Heading r} -> (entry : PlanEntry {r} ip h) -> FenceBody {r} ip fv
+
+  ||| A fenced sub-problem. `name` is its statement-unique plan name ordinal (Name spells it; PostgreSQL 19 plans a
+  ||| CTE under its CTE name and a subquery under its alias, unchanged when unique, planner.c choose_plan_name). It
+  ||| exposes every column of its body, each by its occurrence and name, column n of its select list spelled by Name's
+  ||| fence column n (two occurrences may share a column name).
+  public export
+  record Fence {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (fv : Nat) where
+    constructor MkFence
+    kind : FenceKind
+    name : PlanName
+    body : FenceBody {r} ip fv
+    exposes : List (OccId, SqlIdent)
+
+  ||| A fence body's chosen plan: a region's plan of that very region, or none for a statement (its entry is its plan).
+  public export
+  data ChosenBody : {0 r : Roster} -> {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 fv : Nat} -> FenceBody {r} ip fv -> Type where
+    ChosenRegion : {width : Nat} -> {0 fits : LeNat width Grizzle.Plan.Node.joinProblemCap} -> (rp : RegionPlan {r} ip fv width)
+                -> ChosenBody {r} (RegionBody rp.region fits)
+    ChosenStatement : {h : Heading r} -> {0 entry : PlanEntry {r} ip h} -> ChosenBody {r} (StatementBody entry)
+
+  ||| A fence's chosen plan beside its fence.
+  public export
+  record FencePlan {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (fv : Nat) where
+    constructor MkFencePlan
+    fence : Fence {r} ip fv
+    chosen : ChosenBody {r} fence.body
+
+  ||| One planned problem with output heading h: its top region's plan, its SQL, and its fences' plans.
+  public export
+  record ProblemPlan {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (h : (Heading r)) where
+    constructor MkProblemPlan
+    {fenceCount : Nat}
+    {width : Nat}
+    top : RegionPlan {r} ip fenceCount width
+    0 heads : top.region.output = h
+    ||| The term this problem was planned from, and the proof its rows are a set where its region's are.
+    {0 query : (SomeRel r)}
+    0 distinct : RowsDistinct {r} query top.region.rowsKind
+    sql : (RegionSql r)
+    fences : Tele (FencePlan {r} ip) fenceCount
+
+  ||| One arm of a union, planned under its own plan name, with its rows as the union's kind asks of them (ArmFits).
+  public export
+  record ArmPlan {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (h : Heading r) (0 rk : ArmRows) where
+    constructor MkArmPlan
+    armName : PlanName
+    armProblem : ProblemPlan {r} ip h
+    0 armRows : ArmFits rk armProblem.top.region.rowsKind
 
   ||| A statement's plan with output heading h: one problem, a union of rules, or the disjoint arms of a semijoin (C-OPT's
   ||| split: `σ_p1 L; σ_¬p1∧p2 L; ...; σ_¬p.. (L ⋉ A); σ_¬p.. ((L ▷ A) ⋉ B); ...`, each left row in exactly one arm with
@@ -1359,51 +1343,102 @@ mutual
   public export
   data PlanNode : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (Heading r) -> Type where
     OneProblem : ProblemPlan {r} ip h -> PlanNode {r} ip h
-    UnionArms : (arms : List1 (PlanName, ProblemPlan {r} ip h)) -> (order : List (SqlIdent, SortDir))
-                -> (limit : RowLimit r) -> (rowsKind : ArmRows) -> (0 rows : ArmsRows {r} rowsKind arms) -> PlanNode {r} ip h
+    UnionArms : (rowsKind : ArmRows) -> (arms : List1 (ArmPlan {r} ip h rowsKind)) -> (order : List (SqlIdent, SortDir))
+                -> (limit : RowLimit r) -> PlanNode {r} ip h
     ||| A statement that reads no relation: the one row of its select list's terms (parameters, literals and functions
     ||| of them), kept where its constant conjuncts hold, up to its limit, printed with no FROM. A rule of no atom is
     ||| planned as this, never as a join problem: a problem of no relation has no plan (no Scan of a Fin 0 exists), and
     ||| none is built (Plan.Rel's finishRegion takes a region of at least one relation).
     OneRow : (sql : (RegionSql r)) -> (constants : List (ConstPred r)) -> (limit : (RowLimit r)) -> PlanNode {r} ip h
-    ||| An aggregation (γ) over its input (GroupInput): its rows grouped by the group key items' inner columns (GROUP BY
+    ||| An aggregation (γ) over one planned problem: its rows grouped by the group key items' inner columns (GROUP BY
     ||| them, in the statement's own SELECT over the problem's FROM and WHERE, so a key read stays index-covered), each
-    ||| output column a key, a count or an aggregate, ordered by `order` (output labels) and limited by `limit`. Its rows
+    ||| output column a key, a count or an aggregate, ordered by `order` (output labels) and limited by `limit`. A set a
+    ||| read binds is one of the problem's fences (a statement body), so an aggregation over it counts the set. Its rows
     ||| are distinct by their keys, which GROUP BY forms; with no key it is one row, also over no input, unless it holds a
     ||| mean, min or max, which has a value only over some row (then one row where the input holds one, none elsewhere).
-    Grouped : {inner : (Heading r)} -> (input : GroupInput {r} ip inner) -> (items : GroupItems {r} inner (attributes h))
+    Grouped : {inner : (Heading r)} -> (problem : ProblemPlan {r} ip inner) -> (items : GroupItems {r} inner (attributes h))
            -> (order : List (SqlIdent, SortDir)) -> (limit : (RowLimit r)) -> PlanNode {r} ip h
 
+  ||| A statement's plan entry: its plan, each problem holding the proof its own rows are a set where its region's are.
+  ||| Its index seeks are its scans' own (each an element of `ip`).
+  public export
+  record PlanEntry {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (h : (Heading r)) where
+    constructor MkPlanEntry
+    node : PlanNode {r} ip h
+
+||| What a region reading a fence knows of it.
+export
+sigOf : Fence {r} ip fv -> FenceSig
+sigOf f = MkFenceSig f.kind f.name f.exposes
+
+||| A fence's output heading: its region's or its statement's.
+export
+fenceOutput : Fence {r} ip fv -> Heading r
+fenceOutput f = case f.body of
+  RegionBody region _ => region.output
+  StatementBody {h} _ => h
+
+||| A statement's join problems: its fences, a telescope (fence i reading only fences before it), and the top region,
+||| reading any of them.
+public export
+record Problem {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
+  constructor MkProblem
+  {fenceCount : Nat}
+  {width : Nat}
+  top : JoinRegion {r} ip fenceCount width
+  0 topFits : LeNat width Grizzle.Plan.Node.joinProblemCap
+  fences : Tele (Fence {r} ip) fenceCount
+
+||| A planned problem of some output heading: a grouped statement's inner problem has its own heading, not the
+||| statement's.
+public export
+record SomeProblem {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
+  constructor MkSomeProblem
+  {0 output : (Heading r)}
+  problem : ProblemPlan {r} ip output
+
 ||| Every problem of a plan, each with the plan name it is planned under: none for a single problem, its arm's for an
-||| arm.
+||| arm, a statement fence's for the problems of the statement it fences.
 public export
 data ArmName = NoArm | ArmNamed PlanName
 
-export
-problemsOf : PlanNode {r} ip h -> List (ArmName, SomeProblem {r} ip)
-problemsOf (OneProblem p) = [(NoArm, MkSomeProblem p)]
-problemsOf (UnionArms arms _ _ _ _) = map (\np => (ArmNamed (fst np), MkSomeProblem (snd np))) (forget arms)
-problemsOf (OneRow _ _ _) = []
-problemsOf (Grouped (OverProblem p) _ _ _) = [(NoArm, MkSomeProblem p)]
-problemsOf (Grouped (OverSet nm node) _ _ _) = map (\(a, p) => (underSet a, p)) (problemsOf node)
-  where
-    underSet : ArmName -> ArmName
-    underSet NoArm = ArmNamed nm
-    underSet a = a
+mutual
+  ||| Every problem of a statement, in the order PostgreSQL plans them: each statement fence's first (a CTE is planned
+  ||| before the query reading it), under the fence's plan name, then its own.
+  export
+  problemsOf : PlanNode {r} ip h -> List (ArmName, SomeProblem {r} ip)
+  problemsOf (OneProblem p) = withFences NoArm p
+  problemsOf (UnionArms _ (a ::: as) _ _) = armProblems a ++ armsProblems as
+  problemsOf (OneRow _ _ _) = []
+  problemsOf (Grouped p _ _ _) = withFences NoArm p
+
+  armsProblems : List (ArmPlan {r} ip h rk) -> List (ArmName, SomeProblem {r} ip)
+  armsProblems [] = []
+  armsProblems (a :: rest) = armProblems a ++ armsProblems rest
+
+  armProblems : ArmPlan {r} ip h rk -> List (ArmName, SomeProblem {r} ip)
+  armProblems (MkArmPlan nm p _) = withFences (ArmNamed nm) p
+
+  withFences : ArmName -> ProblemPlan {r} ip h -> List (ArmName, SomeProblem {r} ip)
+  withFences a (MkProblemPlan top heads distinct sql fences) =
+    statementProblems fences ++ [(a, MkSomeProblem (MkProblemPlan top heads distinct sql fences))]
+
+  statementProblems : Tele (FencePlan {r} ip) k -> List (ArmName, SomeProblem {r} ip)
+  statementProblems Lin = []
+  statementProblems (fs :< MkFencePlan (MkFence _ nm (StatementBody (MkPlanEntry node)) _) _) =
+    statementProblems fs ++ map (\(a, p) => (under nm a, p)) (problemsOf node)
+  statementProblems (fs :< MkFencePlan (MkFence _ _ (RegionBody _ _) _) _) = statementProblems fs
+
+  under : PlanName -> ArmName -> ArmName
+  under nm NoArm = ArmNamed nm
+  under _ a = a
 
 ||| The rows kind of a statement: its top region's, its union's, or the split semijoin's left side's.
 public export
 topRowsKind : PlanNode {r} ip h -> RowsKind
 topRowsKind (OneProblem p) = p.top.region.rowsKind
-topRowsKind (UnionArms _ _ _ rk _) = armRowsKind rk
+topRowsKind (UnionArms rk _ _ _) = armRowsKind rk
 topRowsKind (OneRow _ _ _) = BagRows
 topRowsKind (Grouped _ _ _ _) = DedupedRows
-
-||| A statement's plan entry: its plan, each problem holding the proof its own rows are a set where its region's are.
-||| Its index seeks are its scans' own (each an element of `ip`).
-public export
-record PlanEntry {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (h : (Heading r)) where
-  constructor MkPlanEntry
-  node : PlanNode {r} ip h
 
 
