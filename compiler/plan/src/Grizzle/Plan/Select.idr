@@ -101,7 +101,7 @@ data RelReads = OwnOccurrence Bits32 | ThroughFence Nat
 
 relReads : RelSource -> RelReads
 relReads (TableRel o _ _) = OwnOccurrence o
-relReads (ParamArrays o _ _) = OwnOccurrence o
+relReads (ParamArrays o _) = OwnOccurrence o
 relReads (DeltaRows o _) = OwnOccurrence o
 relReads (FencedRel f) = ThroughFence f
 relReads (ImportView o _ _) = OwnOccurrence o
@@ -211,7 +211,7 @@ problemFaults p sql =
     occurrencesOf : {0 w : Nat} -> JoinRegion ip w -> List Bits32
     occurrencesOf r = concatMap (\rr => case rr.source of
                                           TableRel o _ _ => [o]
-                                          ParamArrays o _ _ => [o]
+                                          ParamArrays o _ => [o]
                                           DeltaRows o _ => [o]
                                           ImportView o _ _ => [o]
                                           FencedRel _ => []) (toList r.rels)

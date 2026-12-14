@@ -357,7 +357,6 @@ statementSpelling root side =
   MkStatementSpelling
     (\_, _ => Internal (MkIce InLowerProgram (PastItsEnd MRow WholeInstallation)))
     (\_, _ => Internal (MkIce InLowerProgram (Missed (LookupMember MParameter WholeInstallation))))
-    (\_, _ => Internal (MkIce InLowerProgram (Missed (LookupMember MParameter WholeInstallation))))
     (\c => Done (accessorCall root side c))
     (Done (EFnCall (Catalog FnNow) []))
 

@@ -180,7 +180,7 @@ tupleCheck path at p = case rowLocal p of
 
 -- What a RowLocal term never reads (a position past its row, another row, a parameter, a claim, the stamp): reached,
 -- an internal error about its row's relation.
-notRowLocal : {0 ar : Nat} -> Heading -> Fault -> Outcome (SqlExpr ar NotNull)
+notRowLocal : Heading -> Fault -> Outcome a
 notRowLocal _ f = Internal (MkIce InLogicalSql f)
 
 ||| A term over one row of `h` that reads that row alone, as SQL with each of the row's columns spelled by `column`
@@ -205,7 +205,6 @@ rowTermSqlOver cat h spellCol e _ = exprSql (MkSqlRender cat statement) e
 
     statement : StatementSpelling ar
     statement = MkStatementSpelling column (\_, _ => notRowLocal h (Missed (LookupMember MParameter subject)))
-                  (\_, _ => mapOutcome (\x => x ::: []) (notRowLocal h (Missed (LookupMember MParameter subject))))
                   (\_ => notRowLocal h (Missed (LookupMember MClaim subject))) (notRowLocal h (Unproduced ShapeRowPredicate subject))
 
 ||| A row term under bare columns of its own table (attribute i of row 0 is the column the catalogue spells for the

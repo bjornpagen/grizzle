@@ -304,8 +304,8 @@ stmtParamsOf = concatMap (\p => case p of
 -- A name the statement does not bind, or binds at another type or heading, is an internal error: its terms are its
 -- program's own, typed by the same check that made its parameters.
 export
-scalarAt : (ps : List StmtParam) -> String -> ScalarTy -> Outcome (SqlExpr (length ps) NotNull)
-scalarAt ps n t = mapOutcome EParam (go ps)
+paramAt : (ps : List StmtParam) -> String -> (k : ParamKind) -> Outcome (ParamSql (length ps) k)
+paramAt ps n (ParamScalar t) = mapOutcome EParam (go ps)
   where
     go : (qs : List StmtParam) -> Outcome (Fin (length qs))
     go [] = Internal (MkIce InPlanCatalogue (Missed (LookupMember MParameter WholeInstallation)))
@@ -314,10 +314,7 @@ scalarAt ps n t = mapOutcome EParam (go ps)
         then if t' == t then Done FZ else Internal (MkIce InPlanCatalogue (Mistyping (TermType (spellTy t) (spellTy t'))))
         else mapOutcome FS (go rest)
     go (_ :: rest) = mapOutcome FS (go rest)
-
-export
-rowsAt : (ps : List StmtParam) -> String -> Heading -> Outcome (List1 (SqlExpr (length ps) NotNull))
-rowsAt ps n h = case go ps of
+paramAt ps n (ParamRows h) = case go ps of
   (f :: fs) => if map fst (f :: fs) == h.attributes
                  then Done (map (EParam . snd) (f ::: fs))
                  else Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings WholeInstallation)))
@@ -331,7 +328,7 @@ rowsAt ps n h = case go ps of
 -- A statement's spelling over its parameters: the program's claims and stamp (the lowering's), each parameter the
 -- `$n` its position binds.
 paramSpelling : Spelling -> ClaimSide -> (ps : List StmtParam) -> StatementSpelling (length ps)
-paramSpelling sp side ps = { stmtParam := scalarAt ps, stmtRows := rowsAt ps } (sp.statement side)
+paramSpelling sp side ps = { stmtParam := paramAt ps } (sp.statement side)
 
 -- Every relation occurrence of a region's chosen plan, with its owner, probe and scan predicates; a fence's
 -- occurrences are its chosen plan's. A seek's index is its scan's own element of the installation's index plan.
@@ -354,7 +351,7 @@ occurrencesIn ixp fps (S fuel) region (Scan r k) =
       Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MFence WholeInstallation))
     scanned (TableRel occ rel spelled) acc = case acc.scan of
       IndexScan ts => one occ (OwnRelation rel spelled) (IndexSeek ts.index ts.member ts.spelled ts.shape)
-    scanned (ParamArrays occ _ _) _ = one occ StatementRows RowsScan
+    scanned (ParamArrays occ _) _ = one occ StatementRows RowsScan
     scanned (DeltaRows occ _) _ = one occ StatementRows RowsScan
     scanned (ImportView occ v _) _ = one occ (Imported v) RowsScan
 

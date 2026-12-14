@@ -126,7 +126,7 @@ record Enclosing (0 ip : IndexPlan) where
 relAlias : List (FencePlan ip) -> RegionRel ip n -> Out SqlIdent
 relAlias fps rr = case rr.source of
   TableRel o _ _ => Right (aliasIdent o)
-  ParamArrays o _ _ => Right (aliasIdent o)
+  ParamArrays o _ => Right (aliasIdent o)
   DeltaRows o _ => Right (aliasIdent o)
   FencedRel k => map (\fp => fenceIdent fp.fence.name) (fenceAt fps k)
   ImportView o _ _ => Right (aliasIdent o)
@@ -150,7 +150,7 @@ colExpr fps r c =
           Missing => Left (ColumnNotExposed c.occurrence)
           Found n => Right (ECol (fenceIdent fp.fence.name) (spell (FenceColumn (fromInteger (natToInteger n)))))
       TableRel o _ _ => own o rr
-      ParamArrays o _ _ => own o rr
+      ParamArrays o _ => own o rr
       ImportView o _ _ => own o rr
       DeltaRows o _ => own o rr
   where
@@ -275,7 +275,7 @@ mutual
                    (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: []) [FromTable v (viewPlanName o)] NoWhere [] NoHaving))
                       [] NoLimit OffsetFence)
                    (aliasIdent o))
-        ParamArrays o param h => map (\arrays => paramArraysItem o arrays (map snd rr.columns)) (fromOutcome (st.stmtRows param h))
+        ParamArrays o rows => map (\arrays => paramArraysItem o arrays (map snd rr.columns)) (fromOutcome (rows.arrays st))
         DeltaRows o v => Right (FromUnnest (EVar v ::: []) (aliasIdent o) (FnCols (map snd rr.columns)))
         FencedRel f => case fenceAt fps f of
           Left why => Left why

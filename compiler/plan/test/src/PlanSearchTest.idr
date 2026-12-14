@@ -422,11 +422,15 @@ chainEdges n = numbered (map (\ab => \k => equi k (fst ab) (snd ab)) (consecutiv
 chainSql : Nat -> RegionSql
 chainSql n = MkRegionSql [(spell (FenceColumn 0), MkSpell [(0, [spell (FenceColumn 0)])] (\_, cols => cols 0 0))]
 
+-- A parameter as a placeholder variable: a scalar x__1, a relation parameter's one array x__4.
+placeholderParam : {0 a : Nat} -> (k : ParamKind) -> Outcome (ParamSql a k)
+placeholderParam (ParamScalar _) = Done (EVar (spell (Variable 1)))
+placeholderParam (ParamRows _) = Done (EVar (spell (Variable 4)) ::: [])
+
 ||| The spelling of a statement of no parameters, claims or transaction time (the chain and the imports spell only their
 ||| fences' columns, never these).
 unspelled : StatementSpelling 0
-unspelled = MkStatementSpelling (\_, _ => Done (EVar (spell (Variable 0)))) (\_, _ => Done (EVar (spell (Variable 1))))
-               (\_, _ => Done (EVar (spell (Variable 4)) ::: []))
+unspelled = MkStatementSpelling (\_, _ => Done (EVar (spell (Variable 0)))) (\_, k => placeholderParam k)
                (\_ => Done (EVar (spell (Variable 3)))) (Done (EVar (spell (Variable 2))))
 
 ||| The chain partitioned, planned and printed: its fence count and SQL with advice, or why not.

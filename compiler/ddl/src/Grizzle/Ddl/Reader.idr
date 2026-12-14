@@ -190,7 +190,7 @@ argIndex args b = go (neToList args)
 entrySelect : CatalogRender -> (e : ReaderEntry sch) -> Outcome (SelectStmt (entryArity e.rows))
 entrySelect cat e =
   let alias = catAlias cat 0
-      items = neMap (\a => selectItem alias (attributeName a)) e.columns
+      items = neMap (\a => SelectExpr (col alias (attributeName a)) (Labelled (catAttribute cat (attributeName a)))) e.columns
   in andThen (whereOf alias e.rows) (\w =>
      Done (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (toList1 items) [FromTable (catTable cat (relationName e.relation)) alias]
                                                              w [] NoHaving))
@@ -198,8 +198,6 @@ entrySelect cat e =
   where
     col : {0 a : Nat} -> SqlIdent -> String -> SqlExpr a NotNull
     col alias n = ECol alias (catAttribute cat n)
-    selectItem : {0 a : Nat} -> SqlIdent -> String -> SelectItem a
-    selectItem alias n = SelectExpr (col alias n) (Labelled (catAttribute cat n))
     toList1 : NonEmpty x -> List1 x
     toList1 (MkNonEmpty x xs) = x ::: xs
     whereOf : SqlIdent -> (rows : EntryRows) -> Outcome (WhereClause (entryArity rows))

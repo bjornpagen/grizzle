@@ -413,12 +413,12 @@ addTests inp base n occOf columnsOf rels predBase relBase tests = go 0 relBase t
                  let spell = MkSpell [] (\st, _ =>
                                let own = \o, p => if o == occ then mapOutcome (ECol (aliasIdent o)) (columnAt cols p)
                                                   else Internal (MkIce InPlanRel (PastItsEnd MAtom (SubjectRelation t.inner.relation))) in
-                               andThen (st.stmtRows param t.inner) (\arrays =>
+                               andThen (st.stmtParam param (ParamRows t.inner)) (\arrays =>
                                  mapOutcome (\ws => testExpr t.kind (existsBody (paramArraysItem occ arrays cols) ws))
                                    (gatherAll (exprSql (renderBound (MkSqlRender inp.catalogue st) (S n) occ' own)) t.conj))) in
                  map (\rest => { constants := MkPredRef k spell :: rest.constants } rest) (go (S j) ri ts)
                (_ :: _, _) =>
-                 let rel = MkDraftRel (ParamArrays occ param t.inner) t.inner (map (\c => (occ, c)) cols)
+                 let rel = MkDraftRel (ParamArrays occ (MkRowsSpell (\st => st.stmtParam param (ParamRows t.inner)))) t.inner (map (\c => (occ, c)) cols)
                              (MkNonEmpty (MkDraftAccess ValuesScan [] t.visits []) [])
                      keys = concatMap (keyOf ri occ cols) t.conj
                      keysOnly = length keys == length t.conj
@@ -597,7 +597,7 @@ planRegionOf inp base facts hd atoms sel proj sob order limit tests =
     relOf f n reads locals occOf (i, RowsRead p h) =
       let occ = occOf i
           visits = boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses
-       in map (\names => MkDraftRel (ParamArrays occ p h) h (map (\c => (occ, c)) names)
+       in map (\names => MkDraftRel (ParamArrays occ (MkRowsSpell (\st => st.stmtParam p (ParamRows h)))) h (map (\c => (occ, c)) names)
                              (MkNonEmpty (MkDraftAccess ValuesScan [] visits []) []))
               (paramColumns h)
     relOf _ _ _ _ _ (_, OtherRead what) = Left (FormNotPlanned what)

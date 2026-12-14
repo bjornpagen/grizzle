@@ -51,6 +51,17 @@ record CatalogRender where
   ||| A statement-local alias by its number (a name class no table's name can be).
   catAlias : Nat -> SqlIdent
 
+||| What a parameter of a statement is: a scalar of its type, bound as one `$n`, or a relation parameter of its heading,
+||| bound as one array per attribute of the heading, in order.
+public export
+data ParamKind = ParamScalar ScalarTy | ParamRows Heading
+
+||| The SQL a parameter of its kind is bound as.
+public export
+ParamSql : Nat -> ParamKind -> Type
+ParamSql ar (ParamScalar _) = SqlExpr ar NotNull
+ParamSql ar (ParamRows _) = List1 (SqlExpr ar NotNull)
+
 ||| One statement's half of a rendering, the lowering's, complete for every statement (no default to forget):
 ||| `stmtColumn row attr` is attribute `attr` (by position) of the context's row `row`; its parameters, the claims
 ||| accessor and the transaction-time stamp as that statement binds them. Each answers its SQL or an internal error:
@@ -59,9 +70,8 @@ public export
 record StatementSpelling (ar : Nat) where
   constructor MkStatementSpelling
   stmtColumn : Nat -> Nat -> Outcome (SqlExpr ar NotNull)
-  stmtParam : String -> ScalarTy -> Outcome (SqlExpr ar NotNull)
-  ||| A relation parameter as the statement binds it: one array per attribute of its heading, in order.
-  stmtRows : String -> Heading -> Outcome (List1 (SqlExpr ar NotNull))
+  ||| A parameter, by its name, as the statement binds it (its kind's SQL).
+  stmtParam : String -> (k : ParamKind) -> Outcome (ParamSql ar k)
   ||| A claim as the statement reads it: its accessor, named by the claim's checked names (no name is parsed here).
   stmtClaim : ClaimSpec -> Outcome (SqlExpr ar NotNull)
   stmtTransactionTime : Outcome (SqlExpr ar NotNull)
@@ -170,7 +180,7 @@ mutual
   export
   exprSql : SqlRender ar -> Expr ctx tp -> Outcome (SqlExpr ar NotNull)
   exprSql r (ECol row c) = renderColumn r (rowPos row) (colPos c)
-  exprSql r (EParam n t) = stmtParam (statement r) n t
+  exprSql r (EParam n t) = stmtParam (statement r) n (ParamScalar t)
   exprSql r (EClaim c) = stmtClaim (statement r) c
   exprSql r (ELit t v) = sqlLit (sqlNames (catalogue r)) t v
   exprSql r ETransactionTime = stmtTransactionTime (statement r)

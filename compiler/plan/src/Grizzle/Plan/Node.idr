@@ -279,6 +279,13 @@ isLateral : FenceKind -> Bool
 isLateral LateralOffsetZero = True
 isLateral MaterializedCte = False
 
+||| A relation parameter's column arrays, spelled under the statement that binds them (its `stmtParam`), so a plan
+||| holds no statement's parameter numbering and no parameter name.
+public export
+record RowsSpell where
+  constructor MkRowsSpell
+  arrays : {0 a : Nat} -> StatementSpelling a -> Outcome (List1 (SqlExpr a NotNull))
+
 ||| What a region's relation reads: a table, the rows of a relation parameter (`unnest` of its column arrays, as its
 ||| statement binds them), or a write function's captured
 ||| delta of a relation (`unnest(<variable>)`, Name's delta variable, spelled by the region builder), each a relation
@@ -288,7 +295,7 @@ isLateral MaterializedCte = False
 public export
 data RelSource : Type where
   TableRel : (occurrence : Bits32) -> (relation : QualName) -> (spelled : QualIdent) -> RelSource
-  ParamArrays : (occurrence : Bits32) -> (param : String) -> (heading : Heading) -> RelSource
+  ParamArrays : (occurrence : Bits32) -> (rows : RowsSpell) -> RelSource
   DeltaRows : (occurrence : Bits32) -> (variable : SqlIdent) -> RelSource
   FencedRel : (fence : Nat) -> RelSource
   ||| Another installation's export `view`, read as `(SELECT * FROM view AS q_<occurrence> OFFSET 0) AS g_<occurrence>`:
@@ -334,7 +341,7 @@ record TableSeek (0 ip : IndexPlan) (0 relation : QualName) where
 public export
 data ScanFor : (0 ip : IndexPlan) -> (0 source : RelSource) -> Type where
   IndexScan : TableSeek ip relation -> ScanFor ip (TableRel occurrence relation table)
-  ValuesScan : ScanFor ip (ParamArrays occurrence param heading)
+  ValuesScan : ScanFor ip (ParamArrays occurrence rows)
   DeltaScan : ScanFor ip (DeltaRows occurrence variable)
   FencedScan : ScanFor ip (FencedRel fence)
   ||| Another installation's export view, read whole as a subquery under OFFSET 0 (its own plan, the exporter's).
