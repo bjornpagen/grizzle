@@ -24,7 +24,6 @@ import Grizzle.Logical.Sql
 import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Index
 import Grizzle.Plan.Node
-import Grizzle.Plan.Physical
 
 %default total
 
