@@ -518,7 +518,7 @@ guardClaims (MkRowPred _ (DJoin _ _ _ _ _)) = []
 ||| The attributes a change's new rows equal a claim at, by its assignment from the input row: the input column's
 ||| claim, from the input relation or a guard every input row passes (else the call is refused).
 export
-newRowPins : (Change r) -> List (Pin r)
+newRowPins : (Change r ls) -> List (Pin r)
 newRowPins (MkChange _ th _ _ input guards asg) =
   go (attributes th) asg
   where
@@ -544,7 +544,7 @@ newRowPins (MkChange _ th _ _ input guards asg) =
 ||| since the change reaches only the stored row agreeing with its input row on the key (a delete under a key, on the
 ||| key's lead it assigns; every other attribute an update or a put assigns is its new image's, never the old one's).
 export
-keyPins : (Change r) -> List (Pin r)
+keyPins : (Change r ls) -> List (Pin r)
 keyPins c = filter (\p => elem p.pinAttribute keyAttributes) (newRowPins c)
   where
     keyAttributes : List String

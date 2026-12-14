@@ -672,6 +672,15 @@ data Thin : List (Heading r) -> List (Heading r) -> Type where
   Keep : Thin xs ys -> Thin (x :: xs) (x :: ys)
   Drop : Thin xs ys -> Thin xs (y :: ys)
 
+||| One thinning after another.
+export
+thinTrans : Thin xs ys -> Thin ys zs -> Thin xs zs
+thinTrans t ThinId = t
+thinTrans t (Drop u) = Drop (thinTrans t u)
+thinTrans ThinId (Keep u) = Keep u
+thinTrans (Keep t) (Keep u) = Keep (thinTrans t u)
+thinTrans (Drop t) (Keep u) = Drop (thinTrans t u)
+
 export
 thinRow : Thin xs ys -> RowIx xs h -> RowIx ys h
 thinRow ThinId r = r

@@ -832,10 +832,11 @@ data Unimplemented : Type where
   PutOfFilledAttribute : Unimplemented
   DeleteBeyondKey : Unimplemented
   LoadWrite : Unimplemented
-  ||| An update program's let, or a change of more than one branch (Desc v15 composition).
-  WriteLet : Unimplemented
+  ||| A change of more than one branch (Desc v15 composition).
   ChangeBranches : Unimplemented
   LetRead : Unimplemented
+  ||| A let of an update program reading no relation of the catalogue (its own split read would read nothing stored).
+  LetReadingNoRelation : Unimplemented
   ||| Lowering an update program's outcome arms (checked and planned; their in-function evaluation lands next).
   WriteOutcome : Unimplemented
   ||| A read of the tuples a call added to a relation (Source `added`).

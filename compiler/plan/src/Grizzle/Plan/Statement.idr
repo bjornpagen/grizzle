@@ -220,7 +220,7 @@ data PlannedStmt : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Nat
 public export
 record SplitRead {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s) (ar : Nat) where
   constructor MkSplitRead
-  change : Nat
+  feeds : SplitFeeds
   heading : (Heading r)
   stmt : Stmt {r} plan ar
 

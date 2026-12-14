@@ -1073,8 +1073,8 @@ signatureOf cs ns ps reads =
 ||| change's own, and its refusal, 23503 under the founding table's primary key, keyed by the member's lead columns
 ||| (the group's key, DETAIL's keys in the founding table's order). A change into any other relation founds nothing; one
 ||| whose group key no parameter, claim or input field gives is refused until its key's lowering is built.
-foundingFor : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> {ar : Nat} -> (cs : CheckedSchema) -> WireEnv (rosterOf (envOf cs)) -> RootName -> Signature (rosterOf (envOf cs)) -> DeclPath -> JsonPath
-           -> List (Write.Change (rosterOf (envOf cs))) -> PlannedStmt {r = rosterOf (envOf cs)} p ar -> Outcome (List (PlStmt (installationEvidence rp) ar), List RefusalEntry)
+foundingFor : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> {ar : Nat} -> (cs : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf cs)))} -> WireEnv (rosterOf (envOf cs)) -> RootName -> Signature (rosterOf (envOf cs)) -> DeclPath -> JsonPath
+           -> List (Write.Change (rosterOf (envOf cs)) ls) -> PlannedStmt {r = rosterOf (envOf cs)} p ar -> Outcome (List (PlStmt (installationEvidence rp) ar), List RefusalEntry)
 foundingFor cs env root sig path at changes (ChangeStmt i _ _ _) = case drop i changes of
   [] => ice (PastItsEnd MStatement (SubjectDecl path))
   c :: _ => case relationNamed cs (relRefName c.target) of
@@ -1220,7 +1220,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           andThen (fillsOf {rp} (writeParams w) (writeSplitReads w)) (\(fills, filled) =>
           -- Each fill tagged by the stratum of the change it feeds: the first stratum's lead the function, a later
           -- stratum's run right before that stratum's first statement, after every statement of the strata before it.
-          let tagged = zip (map (\s => stratumOfChange starts s.change) (writeSplitReads w)) (zip fills filled)
+          let tagged = zip (map (\s => stratumOfFill s.feeds) (writeSplitReads w)) (zip fills filled)
               leading = map snd (filter (\(k, _) => k == 0) tagged)
               later = map (\(k, (f, _)) => (k, f)) (filter (\(k, _) => k > 0) tagged)
               body = placed 0 later (map (\(c, ps, _) => (c, ps)) parts) in
@@ -1252,13 +1252,18 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
       [] => []
       (st :: sts) => from (length (stratumChanges st)) sts
       where
-        from : Nat -> List (Stratum (rosterOf (envOf cs))) -> List Nat
+        from : Nat -> List (Stratum (rosterOf (envOf cs)) (writeIR w).letEnv) -> List Nat
         from _ [] = []
         from n (s :: ss) = n :: from (n + length (stratumChanges s)) ss
 
     -- The stratum of change c: how many strata after the first start at or before it.
     stratumOfChange : List Nat -> Nat -> Nat
     stratumOfChange ss c = length (filter (\s => s <= c) ss)
+
+    -- The stratum a fill runs at the start of: its let's, or its change's.
+    stratumOfFill : SplitFeeds -> Nat
+    stratumOfFill (FeedsChange i) = stratumOfChange starts i
+    stratumOfFill (FillsLet k) = foldr (\(j, l), acc => if j == k then l.letStratum else acc) 0 (zip [0 .. letCount (writeIR w).lets] (letsInOrder (writeIR w).lets))
 
     -- The statement a change index stands under, where a planned statement is a change's.
     changeOf : PlannedStmt {r = rosterOf (envOf cs)} p (length (writeParams w)) -> List Nat

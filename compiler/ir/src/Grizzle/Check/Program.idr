@@ -2633,7 +2633,7 @@ resultOrderBy h ByResultKey rel = resultKeyOf h rel
 ||| A root ordered by a result key: a nested child's, its own term's key (resultOrderBy over the child under its
 ||| dependent join), so a grouped child is ordered by its grouping attributes, any other by its whole heading.
 export
-orderedRootBy : {h : (Heading r)} -> ResultKey h -> Rel [] [] h -> Rel [] [] h
+orderedRootBy : {0 renv : List (Heading r)} -> {h : (Heading r)} -> ResultKey h -> Rel renv [] h -> Rel renv [] h
 orderedRootBy _ r@(OrderLimit _ _ _) = r
 orderedRootBy (KeyedBy cs) r = mkOrderLimit r (ExactOrder (orderByOf h cs) Unlimited)
 orderedRootBy AtMostOneRow r = r
@@ -2647,12 +2647,11 @@ unordered q = q
 ||| order and limit (an ordered, taken or nearest read) or holds at most one row. Every NestedPlan root a read or a
 ||| read-back holds is built so; the planner drops the ORDER BY of a root it proves holds at most one row (Opt.Rules).
 export
-orderedRoot : {h : (Heading r)} -> ResultOrder {r} h -> Rel [] [] h -> Outcome (Rel [] [] h)
+orderedRoot : {0 renv : List (Heading r)} -> {h : (Heading r)} -> ResultOrder {r} h -> Rel renv [] h -> Outcome (Rel renv [] h)
 orderedRoot o r = Done (orderedRootBy (resultOrderBy h o r) r)
 
-
 -- A read's shape with its root ordered as it leaves the database.
-orderedShape : {0 r : Roster} -> Shaped {r} [] [] -> Outcome (Shaped {r} [] [])
+orderedShape : {0 r : Roster} -> {0 renv : List (Heading r)} -> Shaped {r} renv [] -> Outcome (Shaped {r} renv [])
 orderedShape sh = mapOutcome (\rel => { shRel := rel } sh) (orderedRoot (shOrder sh) (shRel sh))
 
 -- A count: an int8 literal, or an int8 parameter (the checker types a count's parameter int8).
@@ -2738,14 +2737,15 @@ letLifted env renv cenv (MkLiftedRows (MkStatedRows name valueNode q p v) layer 
             (letLifted ({ envLets $= ((name, 0, h) ::) } (shiftLet env)) (h :: renv) cenv rest body))
     _ => notYet scope RowsBeyondRules
 
--- The arms of a union of rules. A program's arms state no let; each value they state (an atom's relation argument, a
--- test's, at any depth) is a let around them, and so is each value the queries they read state, at each read's
--- binding (liftedStated, letLifted); then the arms are built, placing those queries (unionOf).
+-- The arms of a union of rules. A program's arms read no let but its update program's own (envLets, bound before any
+-- change); each value they state (an atom's relation argument, a test's, at any depth) is a let around them, and so is
+-- each value the queries they read state, at each read's binding (liftedStated, letLifted); then the arms are built,
+-- placing those queries (unionOf).
 buildArms : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (Target (rosterOf (envOf s))) -> NonEmpty RuleDesc
          -> Outcome (RelOut renv cenv)
 buildArms env renv cenv target arms = case envSite env of
   RowRule => unionOf env renv cenv target (numberedArms arms)
-  _ => case filter (\(_, r) => not (null (ruleTerms (const []) letOf r))) (indexed (neToList arms)) of
+  _ => case filter (\(_, r) => any (\l => not (isFound (lookupAssoc (nameText l) env.envLets))) (ruleTerms (const []) letOf r)) (indexed (neToList arms)) of
     (j, _) :: _ => notYet (under env [AtIndex j]) LetRead
     [] => let numbered = numberedArms arms in
           andThen (liftedStated env (remainingIn env) env.envRowsAbs env.envRowsKey numbered) (\lifted =>
@@ -3394,55 +3394,81 @@ assignmentAt sp at rel kind key modes input fs =
 
 -- A relation parameter's rows read as a relation, refused at `at` when the program declares no such relation
 -- parameter.
-rowsOf : {s : CheckedSchema} -> (Env s) -> JsonPath -> Name -> Outcome (RelOut {r = rosterOf (envOf s)} [] [])
+rowsOf : {s : CheckedSchema} -> {0 renv : List (Heading (rosterOf (envOf s)))} -> (Env s) -> JsonPath -> Name -> Outcome (RelOut {r = rosterOf (envOf s)} renv [])
 rowsOf env at p = case lookupMap (nameText p) (envRowsParams env) of
   Found h => Done (MkRelOut h (mkJoin h (AtomsSnoc AtomsNil (AtomRows (RowsOfParam (nameText p)) h)) [] (identityProj {ctx = []} h) BagHead))
   Missing => Refused (MkNonEmpty (refuseAt at (UnknownDeclaration DeclUpdateProgram (nameText p) NoNearest)) [])
 
--- The relation parameters a change reads: its tuples' parameter, or each its relation expression reads as an atom or as
--- the inner side of a semijoin or antijoin of a selection.
+mutual
+  -- The relation parameters a relation expression reads: each its rules read as an atom, as the inner side of a
+  -- semijoin or antijoin of a selection, or as a bound query's rows (the rows it binds a relation parameter of the
+  -- query to, a let around the reading rule).
+  relationParamsRead : RelationExprDesc -> List Name
+  relationParamsRead (RelRules (MkNonEmpty r rs)) = ruleParams r ++ rulesParams rs
+  relationParamsRead _ = []
+
+  ruleParams : RuleDesc -> List Name
+  ruleParams (MkRule atoms sel _) = atomsParams atoms ++ selectedParams sel
+
+  rulesParams : List RuleDesc -> List Name
+  rulesParams [] = []
+  rulesParams (x :: rest) = ruleParams x ++ rulesParams rest
+
+  atomsParams : List AtomDesc -> List Name
+  atomsParams [] = []
+  atomsParams (MkAtom s _ :: rest) = sourceParams s ++ atomsParams rest
+
+  sourceParams : SourceDesc -> List Name
+  sourceParams (SourceRelationParam n) = [n]
+  sourceParams (SourceQuery _ _ rows) = rowsParams rows
+  sourceParams _ = []
+
+  rowsParams : List RowsArgumentDesc -> List Name
+  rowsParams [] = []
+  rowsParams (MkRowsArgument _ v :: rest) = relationParamsRead v ++ rowsParams rest
+
+  selectedParams : List ExprDesc -> List Name
+  selectedParams [] = []
+  selectedParams (x :: xs) = exprParams x ++ selectedParams xs
+
+  exprParams : ExprDesc -> List Name
+  exprParams (ExprSemijoin src _) = sourceParams src
+  exprParams (ExprAntijoin src _) = sourceParams src
+  exprParams (ExprAnd (MkNonEmpty x xs)) = exprParams x ++ selectedParams xs
+  exprParams (ExprOr (MkNonEmpty x xs)) = exprParams x ++ selectedParams xs
+  exprParams (ExprNot x) = exprParams x
+  exprParams _ = []
+
+-- The relation parameters a change reads: its tuples' parameter, or each its relation expression reads.
 paramsRead : ChangeDesc -> List Name
 paramsRead ch = concatMap (\b => tuplesRead b.tuples) (neToList ch.branches)
   where
-    source : SourceDesc -> List Name
-    source (SourceRelationParam n) = [n]
-    source _ = []
-    mutual
-      selected : ExprDesc -> List Name
-      selected (ExprSemijoin src _) = source src
-      selected (ExprAntijoin src _) = source src
-      selected (ExprAnd (MkNonEmpty x xs)) = selected x ++ selectedAll xs
-      selected (ExprOr (MkNonEmpty x xs)) = selected x ++ selectedAll xs
-      selected (ExprNot x) = selected x
-      selected _ = []
-
-      selectedAll : List ExprDesc -> List Name
-      selectedAll [] = []
-      selectedAll (x :: xs) = selected x ++ selectedAll xs
-    rule : RuleDesc -> List Name
-    rule r = concatMap (\a => source a.source) r.atoms ++ selectedAll r.selection
-
     tuplesRead : TuplesDesc -> List Name
     tuplesRead (TuplesParam n) = [n]
     tuplesRead (TuplesLet _) = []
-    tuplesRead (TuplesExpr (RelRules rs)) = concatMap rule (neToList rs)
-    tuplesRead (TuplesExpr _) = []
+    tuplesRead (TuplesExpr e) = relationParamsRead e
 
--- A change's input, at `tuples` (`at`): a relation parameter's rows, refused when the program declares no such relation
--- parameter; or, for an insert, any relation expression of the slice built at its `body` (rules over relations bound by
--- parameters or earlier atoms, over a relation parameter, or none; their selections and heads the program's terms),
--- each head typed at the attribute of its name of the relation it inserts into (`into`), whose heading the assignment
--- matches to the relation's attributes by name and type. An update's or delete's input is a relation parameter.
-inputOf : {s : CheckedSchema} -> (Env s) -> (at : JsonPath) -> (into : (Heading (rosterOf (envOf s)))) -> ChangeKind -> TuplesDesc -> Outcome (RelOut {r = rosterOf (envOf s)} [] [])
-inputOf env at _ _ (TuplesParam p) = rowsOf env at p
-inputOf _ at _ _ (TuplesLet _) = Refused (MkNonEmpty (notYetAt at LetRead) [])
-inputOf env at into InsertingChange (TuplesExpr e) =
-  andThen (buildRelExpr ({ term.at := at ++ [AtKey "body"] } env) [] []
+-- A change's input, at `tuples` (`at`), over the program's lets (`renv`, each read by name through envLets): a relation
+-- parameter's rows, refused when the program declares no such relation parameter; a let's rows (a name the program
+-- binds no let of is no let read yet); or, for an insert or a delete, any relation expression of the slice built at its
+-- `body` (rules over relations bound by parameters or earlier atoms, over a relation parameter, a let, or none; their
+-- selections and heads the program's terms), each head typed at the attribute of its name of the relation it inserts
+-- into (`into`), whose heading the assignment matches to the relation's attributes by name and type. An update's input
+-- is a relation parameter's or a let's rows.
+inputOf : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (at : JsonPath) -> (into : (Heading (rosterOf (envOf s)))) -> ChangeKind -> TuplesDesc -> Outcome (RelOut {r = rosterOf (envOf s)} renv [])
+inputOf env _ at _ _ (TuplesParam p) = rowsOf env at p
+inputOf env renv at _ _ (TuplesLet l) = case lookupAssoc (nameText l) env.envLets of
+  Found (p, _) => case lookupRow renv p of
+    RowFound h (MkRowIx q prf) => Done (MkRelOut h (mkJoin h (AtomsSnoc AtomsNil (AtomLet h (MkLetIx q prf))) [] (identityProj {ctx = []} h) BagHead))
+    RowMissing => ice (Missed (LookupMember MRow (SubjectNode at)))
+  Missing => Refused (MkNonEmpty (notYetAt at LetRead) [])
+inputOf env renv at into InsertingChange (TuplesExpr e) =
+  andThen (buildRelExpr ({ term.at := at ++ [AtKey "body"] } env) renv []
             (Into (MkQualName (MkSchemaName (envLayer env)) "input") into) e) flatRel
-inputOf env at into DeletingChange (TuplesExpr e) =
-  andThen (buildRelExpr ({ term.at := at ++ [AtKey "body"] } env) [] []
+inputOf env renv at into DeletingChange (TuplesExpr e) =
+  andThen (buildRelExpr ({ term.at := at ++ [AtKey "body"] } env) renv []
             (Into (MkQualName (MkSchemaName (envLayer env)) "input") into) e) flatRel
-inputOf _ at _ _ (TuplesExpr _) = Refused (MkNonEmpty (notYetAt at UpdateOfExpression) [])
+inputOf _ _ at _ _ (TuplesExpr _) = Refused (MkNonEmpty (notYetAt at UpdateOfExpression) [])
 
 -- A change's guards, at `guards`: none, or one semijoin of a stored relation on fields of the submitted row, built as
 -- a row predicate over the input at the guard's node.
@@ -3466,15 +3492,16 @@ guardsOf _ at _ _ = Refused (MkNonEmpty (notYetAt at GuardBeyondSemijoin) [])
 ||| One change of an update program, at its node `changes[j]`, checked and built in one walk: its relation resolved
 ||| there, its guard, its operation's gates (a mutable relation for an update, a delete and a put; a put's no other
 ||| unique index or inclusion and every attribute caller-written: a put is an upsert by its key, guarded or not), its
-||| input, and each attribute's assignment.
-buildChange : (c : CheckedSchema) -> NameTable (envOf c) -> (Env c) -> (erasing : Lookup (Decl (envOf c) KLockGroup)) -> JsonPath -> ChangeDesc
-           -> Outcome (Decl (envOf c) KRelation, (Change (rosterOf (envOf c))))
-buildChange c nt env erasing at (MkChange _ _ (MkNonEmpty _ (_ :: _))) =
+||| input over the program's lets (`ls`, read by name through the environment's envLets), and each attribute's
+||| assignment.
+buildChange : (c : CheckedSchema) -> NameTable (envOf c) -> (Env c) -> (ls : List (Heading (rosterOf (envOf c)))) -> (erasing : Lookup (Decl (envOf c) KLockGroup)) -> JsonPath -> ChangeDesc
+           -> Outcome (Decl (envOf c) KRelation, (Change (rosterOf (envOf c)) ls))
+buildChange c nt env ls erasing at (MkChange _ _ (MkNonEmpty _ (_ :: _))) =
   Refused (MkNonEmpty (notYetAt (at ++ [AtKey "branches", AtIndex 1]) ChangeBranches) [])
 -- den's expansion resolves every request target to its relation before the checker reads it
-buildChange c nt env erasing at (MkChange _ (TargetRequest _) _) = ice (Missed (LookupKind DeclFlow))
-buildChange c nt env erasing at (MkChange _ (TargetRequestSequence _ _) _) = ice (Missed (LookupKind DeclFlow))
-buildChange c nt env erasing at (MkChange op (TargetRelation rel) (MkNonEmpty (MkBranchDesc tuples guards) [])) =
+buildChange c nt env ls erasing at (MkChange _ (TargetRequest _) _) = ice (Missed (LookupKind DeclFlow))
+buildChange c nt env ls erasing at (MkChange _ (TargetRequestSequence _ _) _) = ice (Missed (LookupKind DeclFlow))
+buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) (MkNonEmpty (MkBranchDesc tuples guards) [])) =
   case lookupName nt KRelation (nameText rel) of
     Missing => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "target", AtKey "name"]) (UnknownDeclaration DeclRelation (nameText rel) NoNearest)) [])
     Found d => mapOutcome (\ch => (d, ch)) (change d)
@@ -3529,11 +3556,11 @@ buildChange c nt env erasing at (MkChange op (TargetRelation rel) (MkNonEmpty (M
           then Refused (MkNonEmpty (notYetAt at PutOfFilledAttribute) [])
         else Done InsertingChange
 
-    change : Decl (envOf c) KRelation -> Outcome (Change (rosterOf (envOf c)))
+    change : Decl (envOf c) KRelation -> Outcome (Change (rosterOf (envOf c)) ls)
     change d =
       let guarded = guardsOf env (branchAt ++ [AtKey "guards"]) in
       andThen (gates d) (\kind =>
-        andThen (both (inputOf env tuplesAt (heading (envOf c) d) kind tuples) (columnModes c d)) (\(MkRelOut ih irel, modes) =>
+        andThen (both (inputOf env ls tuplesAt (heading (envOf c) d) kind tuples) (columnModes c d)) (\(MkRelOut ih irel, modes) =>
           let key = map (userNameText . columnName c) (neToList (primaryKey c d))
               given = map (attrNameText . attributeName) (attributes ih)
               lead = takeWhile (\k => elem k given) key
@@ -3593,34 +3620,34 @@ inclusionOrderOf s = MkInclusionOrder (map pair (allInclusionsOf s))
     pair (NativeInclusion i) = (qualText (declName (envOf s) (nativeChild i)), qualText (declName (envOf s) (nativeParent i)))
     pair (SetWise {child} {parent} _) = (qualText (declName (envOf s) child), qualText (declName (envOf s) parent))
 
-orderChanges : InclusionOrder -> List (Change r) -> List (Change r)
+orderChanges : InclusionOrder -> List (Change r ls) -> List (Change r ls)
 orderChanges (MkInclusionOrder incl) cs =
   let writes = filter isWrite cs
       updates = filter isUpdate cs
       deletes = filter isDelete cs in
   topo (length writes) writes ++ updates ++ reverse (topo (length deletes) deletes)
   where
-    relOf : (Change r) -> String
+    relOf : (Change r ls) -> String
     relOf c = qualText (relRefName (target c))
-    isWrite : (Change r) -> Bool
+    isWrite : (Change r ls) -> Bool
     isWrite c = case op c of
       InsertOp _ => True
       PutOp => True
       _ => False
-    isUpdate : (Change r) -> Bool
+    isUpdate : (Change r ls) -> Bool
     isUpdate c = case op c of
       UpdateOp => True
       _ => False
-    isDelete : (Change r) -> Bool
+    isDelete : (Change r ls) -> Bool
     isDelete c = case op c of
       DeleteOp => True
       DeleteUnderOp => True
       _ => False
     -- Whether c must wait for another change of the list: its relation includes another's relation.
-    waits : List (Change r) -> (Change r) -> Bool
+    waits : List (Change r ls) -> (Change r ls) -> Bool
     waits rest c = any (\o => relOf o /= relOf c && elem (relOf c, relOf o) incl) rest
     -- Kahn's order by fuel (the list's length); a cycle (mutual inclusion) keeps the remaining order.
-    topo : Nat -> List (Change r) -> List (Change r)
+    topo : Nat -> List (Change r ls) -> List (Change r ls)
     topo Z rest = rest
     topo (S k) rest = case break (\c => not (waits rest c)) rest of
       (before, c :: after) => c :: topo k (before ++ after)
@@ -3628,7 +3655,7 @@ orderChanges (MkInclusionOrder incl) cs =
 
 -- A stratum's changes in statement order (orderChanges, which permutes them: its classes partition the operations, so
 -- it answers none only for none, and the description's order stands there).
-orderStratum : InclusionOrder -> NonEmpty (Change r) -> Stratum r
+orderStratum : InclusionOrder -> NonEmpty (Change r ls) -> Stratum r ls
 orderStratum o (MkNonEmpty c cs) = case orderChanges o (c :: cs) of
   (x :: xs) => MkStratum x xs
   [] => MkStratum c cs
@@ -3700,6 +3727,39 @@ outcomeArmsOf c nt wr pws env at layer expected backNames (a0 :: as0) =
                   map (\x => (x, case authoredAssoc x.attributeName ws of { Found f => f; Missing => NoWireFacts })) (attributes (shHeading sh)))
           _ => Refused (neSingleton (refuseAt (armAt j) (OutcomeArmRefused (armTagName an) ArmNotFlat))))))
 
+||| A stratum's lets built: the environment that reads each by its name, their headings (the latest first), their typed
+||| chain, each body over the lets before it, and the lets before them in theirs.
+record BuiltLets (s : CheckedSchema) (before : List (Heading (rosterOf (envOf s)))) where
+  constructor MkBuiltLets
+  letsEnv : Env s
+  heads : List (Heading (rosterOf (envOf s)))
+  chain : Lets (rosterOf (envOf s)) heads
+  grown : Thin before heads
+
+-- Stratum k's lets, each at its node `lets[j]` under `lat`, in order: its body a flat relation expression of the
+-- program's terms over the lets before it (built at its `body`), bound by its name for every let and change after it.
+letsOf : {s : CheckedSchema} -> Env s -> (k : Nat) -> (lat : JsonPath) -> (ls : List (Heading (rosterOf (envOf s))))
+      -> Lets (rosterOf (envOf s)) ls -> List (Nat, LetDesc) -> Outcome (BuiltLets s ls)
+letsOf env _ _ ls acc [] = Done (MkBuiltLets env ls acc ThinId)
+letsOf env k lat ls acc ((j, MkLetDesc n body) :: rest) =
+  let here = { term.at := lat ++ [AtIndex j] } env in
+  andThen (andThen (buildRelExpr (under here [AtKey "body"]) ls [] (Inferred (MkQualName (MkSchemaName (envLayer env)) (nameText n))) body) flatRel)
+    (\(MkRelOut h rel) =>
+      mapOutcome (\(MkBuiltLets e hs ch t) => MkBuiltLets e hs ch (thinTrans (Drop ThinId) t))
+        (letsOf ({ envLets $= ((nameText n, 0, h) ::) } (shiftLet env)) k lat (h :: ls) (LetThen acc k here.term.at h rel) rest))
+
+||| An update program's strata built, each its lets then its changes, every change under the program's every let (the
+||| lets of the strata after its own it never reads): the environment reading every let by its name, the lets'
+||| headings (the latest first), their chain, each stratum's changes with their relations, and the lets before them in
+||| theirs.
+record BuiltStrata (s : CheckedSchema) (before : List (Heading (rosterOf (envOf s)))) where
+  constructor MkBuiltStrata
+  strataEnv : Env s
+  allLets : List (Heading (rosterOf (envOf s)))
+  allChain : Lets (rosterOf (envOf s)) allLets
+  built : List (NonEmpty (Decl (envOf s) KRelation, Change (rosterOf (envOf s)) allLets))
+  grownTo : Thin before allLets
+
 ||| An update program of s, checked and built in one walk: its mode, its parameters (relation parameters, each read by a
 ||| change), then every stratum in order, each stratum's every change at its node (two changes of one relation in one
 ||| stratum refused at the first; a later stratum may change a relation an earlier one changed), every read-back at its
@@ -3718,28 +3778,26 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
       -- a load stages its relation parameters' rows (Lower.LoadStage): one with none has nothing to stage
       modeGate = gate (at ++ [AtKey "mode"]) (case mode of { ModeCall => True; ModeLoad => any (\x => case x.type of { ParamRelation _ => True; _ => False }) params }) LoadWrite
       irMode = case mode of { ModeCall => CallMode; ModeLoad => LoadMode }
+      lets = concatMap (\st => st.lets) (neToList strata)
       unread = concatMap (\(j, x) => case x.type of
-                 ParamRelation _ => if any (\d => elem x.name (paramsRead d)) changes then []
+                 ParamRelation _ => if any (\d => elem x.name (paramsRead d)) changes || any (\l => elem x.name (relationParamsRead l.body)) lets then []
                                     else [notYetAt (at ++ [AtKey "params", AtIndex j]) ParameterNoChangeReads]
                  _ => []) (indexed params)
-      letted = concatMap (\(k, st) => case st.lets of
-                 [] => []
-                 (_ :: _) => [notYetAt (strataAt k ++ [AtKey "lets", AtIndex 0]) WriteLet]) byStratum
       ps = programParams c nt layer at params in
-  closeWith (modeGate <+> gathered ps <+> refusing unread <+> refusing letted) (andThen ps (\params' =>
+  closeWith (modeGate <+> gathered ps <+> refusing unread) (andThen ps (\params' =>
     let env = paramsEnv c nt qs layer at params' in
-    andThen (both (both (both (gatherAll (stratumOf env) byStratum)
-                              (gatherAll (\(j, r) => readBack (paramWires params'.specs params'.facts) (under env [AtKey "reads", AtIndex j]) r)
-                                         (indexed reads)))
+    andThen (strataOf env [] NoLets byStratum) (\(MkBuiltStrata _ fin chain built _) =>
+    andThen (both (both (gatherAll (\(j, r) => readBack (paramWires params'.specs params'.facts) (under env [AtKey "reads", AtIndex j]) fin r)
+                                   (indexed reads))
                         (outcomeArmsOf c nt wr (paramWires params'.specs params'.facts) env at (layerOf p) (map (.arm) expecteds) (map (.name) reads) arms))
-                  (gatesOf c nt env at gates)) (\(((built, backs), (ans, armWires)), gs) =>
+                  (gatesOf c nt env at gates)) (\((backs, (ans, armWires)), gs) =>
       let strata' = map (\(MkNonEmpty x xs) => orderStratum order (MkNonEmpty (snd x) (map snd xs))) built
           ordered = concatMap stratumChanges strata'
-          w0 = MkWriteIR p at irMode params'.specs strata' (map fst backs) gs scans' wr [] ans in
-      andThen (both (inheritedGatesOf c nt env (namedRelations qs (S qs.remaining) (concatMap changeSources changes ++ concatMap (\r => exprSources r.body) reads ++ concatMap (\a => exprSources a.body) arms)) (WriteLogical w0)) (expectedOf ordered)) (\(igs, es) =>
+          w0 = MkWriteIR p at irMode params'.specs fin chain strata' (map fst backs) gs scans' wr [] ans in
+      andThen (both (inheritedGatesOf c nt env (namedRelations qs (S qs.remaining) (concatMap (\l => exprSources l.body) lets ++ concatMap changeSources changes ++ concatMap (\r => exprSources r.body) reads ++ concatMap (\a => exprSources a.body) arms)) (WriteLogical w0)) (expectedOf ordered)) (\(igs, es) =>
       closeWith (refusing (concatMap (\(k, b) => twice k (indexed (neToList b))) (indexed built)))
-        (Done (MkWriteIR p at irMode params'.specs strata' (map fst backs) (gs ++ igs) scans' wr es ans
-                 ** MkWriteFacts params'.facts (map snd backs) armWires))))))
+        (Done (MkWriteIR p at irMode params'.specs fin chain strata' (map fst backs) (gs ++ igs) scans' wr es ans
+                 ** MkWriteFacts params'.facts (map snd backs) armWires)))))))
   where
     strataAt : Nat -> JsonPath
     strataAt k = at ++ [AtKey "strata", AtIndex k]
@@ -3760,7 +3818,7 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
     movesRows _ = False
 
     -- The changes, by their place in the program's order, that can meet constraint `d`, or why it is no conflict.
-    sitesOf : List (Change (rosterOf (envOf c))) -> Decl (envOf c) KConstraint -> Either ExpectedFault (List Nat)
+    sitesOf : {0 ls : List (Heading (rosterOf (envOf c)))} -> List (Change (rosterOf (envOf c)) ls) -> Decl (envOf c) KConstraint -> Either ExpectedFault (List Nat)
     sitesOf cs d =
       let at' = \rel, ok => map fst (filter (\(_, x) => relRefName x.target == declName (envOf c) rel && ok x.op) (indexed cs)) in
       case constraintRole c d of
@@ -3774,7 +3832,7 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
     -- inclusion), the changes that can meet it (at least one), its arm; a constraint named twice, and an arm answering
     -- two constraints one change can meet alike, refused there. A conflict no entry names is no arm: it stays the
     -- refusal of its own constraint.
-    expectedOf : List (Change (rosterOf (envOf c))) -> Outcome (List (ExpectedConflict (rosterOf (envOf c)) wr))
+    expectedOf : {0 ls : List (Heading (rosterOf (envOf c)))} -> List (Change (rosterOf (envOf c)) ls) -> Outcome (List (ExpectedConflict (rosterOf (envOf c)) wr))
     expectedOf cs = andThen (gatherAll one (indexed expecteds)) (\es =>
         closeWith (refusing (concatMap (clash es) (indexed es))) (Done (map (\(_, _, e) => e) es)))
       where
@@ -3800,13 +3858,14 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
             else []) (take j es)
 
     -- A read-back: a read of the state after every change, built as a query's body is (any relation expression, its
-    -- root ordered as it leaves the database) under the program's parameters. It answers its rows whole: a page has
+    -- root ordered as it leaves the database) under the program's parameters, typed under its lets (`ls`; a read of
+    -- one waits on read-backs inside the write function, refused LetRead until then). It answers its rows whole: a page has
     -- no cursor to resume in a write's one transaction, so a paged read-back is refused at its body. Its result's wire
     -- facts are recorded beside it, as a query's are.
-    readBack : List (ParamWire (rosterOf (envOf c))) -> Env c -> ReadBackDesc -> Outcome (ReadBack (rosterOf (envOf c)), List (Attribute (rosterOf (envOf c)), WireFacts))
-    readBack pws env (Desc.Ast.MkReadBack n body) =
+    readBack : List (ParamWire (rosterOf (envOf c))) -> Env c -> (ls : List (Heading (rosterOf (envOf c)))) -> ReadBackDesc -> Outcome (ReadBack (rosterOf (envOf c)) ls, List (Attribute (rosterOf (envOf c)), WireFacts))
+    readBack pws env ls (Desc.Ast.MkReadBack n body) =
       let benv = under env [AtKey "body"] in
-      andThen (buildRelExpr benv [] [] (Inferred (MkQualName (layerOf p) (nameText n))) body `andThen` orderedShape) (\sh =>
+      andThen (buildRelExpr benv ls [] (Inferred (MkQualName (layerOf p) (nameText n))) body `andThen` orderedShape) (\sh =>
       andThen (resultWires c nt pws body) (\ws =>
         case (shPage sh, toPlan sh) of
           (Unpaged, MkSomePlan ty plan) =>
@@ -3824,20 +3883,32 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
                                   Missing => False) (declarations (envOf c) KLockGroup)
 
     -- two changes of one relation in stratum k: refused at the first
-    twice : Nat -> List (Nat, (Decl (envOf c) KRelation, (Change r))) -> List Refusal
+    twice : Nat -> List (Nat, (Decl (envOf c) KRelation, (Change r ls))) -> List Refusal
     twice _ [] = []
     twice k ((j, (r, _)) :: rest) =
       (if any (\(_, (o, _)) => case decEqDecl o r of { Yes _ => True; No _ => False }) rest
           then [refuseAt (changesAt k ++ [AtIndex j]) (TwoMembersOneKey (declName (envOf c) r))] else [])
       ++ twice k rest
 
-    -- A stratum's every change at its node `strata[k].changes[j]`, in the description's order.
-    stratumOf : Env c -> (Nat, StratumDesc) -> Outcome (NonEmpty (Decl (envOf c) KRelation, Change (rosterOf (envOf c))))
-    stratumOf env (k, st) = case st.changes of
+    -- A stratum's every change at its node `strata[k].changes[j]`, in the description's order, over the lets `ls`.
+    stratumOf : Env c -> (ls : List (Heading (rosterOf (envOf c)))) -> (Nat, StratumDesc) -> Outcome (NonEmpty (Decl (envOf c) KRelation, Change (rosterOf (envOf c)) ls))
+    stratumOf env ls (k, st) = case st.changes of
       MkNonEmpty d ds =>
         mapOutcome (\(x, xs) => MkNonEmpty x xs)
-          (both (buildChange c nt env erasing (changesAt k ++ [AtIndex 0]) d)
-                (gatherAll (\(j, e) => buildChange c nt env erasing (changesAt k ++ [AtIndex (S j)]) e) (indexed ds)))
+          (both (buildChange c nt env ls erasing (changesAt k ++ [AtIndex 0]) d)
+                (gatherAll (\(j, e) => buildChange c nt env ls erasing (changesAt k ++ [AtIndex (S j)]) e) (indexed ds)))
+
+    -- Stratum k and every later one, in order: its lets (at strata[k].lets, each over the lets before it), then its
+    -- changes over them; every change then read under every let of the program.
+    strataOf : Env c -> (ls : List (Heading (rosterOf (envOf c)))) -> Lets (rosterOf (envOf c)) ls -> List (Nat, StratumDesc)
+            -> Outcome (BuiltStrata c ls)
+    strataOf env ls acc [] = Done (MkBuiltStrata env ls acc [] ThinId)
+    strataOf env ls acc ((k, st) :: rest) =
+      andThen (letsOf env k (strataAt k ++ [AtKey "lets"]) ls acc (indexed st.lets)) (\(MkBuiltLets env' ls' acc' grew) =>
+      andThen (stratumOf env' ls' (k, st)) (\here =>
+      mapOutcome (\(MkBuiltStrata e fin ch more t) =>
+                    MkBuiltStrata e fin ch (neMap (\(d, ch1) => (d, weakenChange t ch1)) here :: more) (thinTrans grew t))
+        (strataOf env' ls' acc' rest)))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Admission

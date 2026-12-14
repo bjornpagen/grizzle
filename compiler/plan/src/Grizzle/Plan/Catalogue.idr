@@ -741,6 +741,41 @@ export
 Show SplitRows where
   show (MkSplitRows n) = "#split" ++ show n
 
+||| A relation over the program's lets (`ls`, the latest first) with each let read as its split read's rows (`ns`, each
+||| let's split read's number, aligned with `ls`), so every statement reading a let reads the one fill of its columns,
+||| never its body again.
+export
+closeLets : (ls : List (Heading r)) -> Vect (length ls) Nat -> Rel {r} ls c h -> Rel {r} [] c h
+closeLets [] [] q = q
+closeLets (l :: ls) (n :: ns) q = closeLets ls ns (replaceLetAtom q (ClosedRows (RowsOfParam (show (MkSplitRows n))) l))
+
+||| Each let's split read's number aligned with the lets' relation environment (the latest first), from the catalogue's
+||| numbers (the first let first); lengths that differ are the catalogue disagreeing with the program it was built of.
+export
+letNumbers : (ls : List (Heading r)) -> List Nat -> Outcome (Vect (length ls) Nat)
+letNumbers ls ns = go ls (reverse ns)
+  where
+    go : (xs : List (Heading r)) -> List Nat -> Outcome (Vect (length xs) Nat)
+    go [] [] = Done []
+    go (_ :: xs) (n :: rest) = mapOutcome (n ::) (go xs rest)
+    go _ _ = Internal (MkIce InPlanCatalogue (LengthsDiffer PairSplitReads WholeInstallation))
+
+mutual
+  ||| A nested plan over the program's lets with each let read as its split read's rows (closeLets), at every depth.
+  export
+  closePlan : (ls : List (Heading r)) -> Vect (length ls) Nat -> NestedPlan {r} ls c t -> NestedPlan {r} [] c t
+  closePlan ls ns (MkNestedPlan root o kids) = MkNestedPlan (closeLets ls ns root) o (closeKids ls ns kids)
+
+  closeKids : (ls : List (Heading r)) -> Vect (length ls) Nat -> Children {r} ls c cs -> Children {r} [] c cs
+  closeKids _ _ NoChildren = NoChildren
+  closeKids ls ns (Child n card p ks) = Child n card (closePlan ls ns p) (closeKids ls ns ks)
+
+||| A change over the program's lets with its input read as their split reads' rows (closeLets); its guards and
+||| assignment read the input row alone.
+export
+closeChange : (ls : List (Heading r)) -> Vect (length ls) Nat -> Change r ls -> Change r []
+closeChange ls ns (MkChange op th tref ih input gs asg) = MkChange op th tref ih (closeLets ls ns input) gs asg
+
 -- The $n of each binding, by its position in the statement's parameters: a scalar parameter's one slot, of the type
 -- its term states; a relation parameter's one array per field, exactly its heading's fields in its heading's order.
 -- A name the statement does not bind, or binds at another type or heading, is an internal error: its terms are its
@@ -1512,7 +1547,7 @@ replayedColumns th given key = map fst (filter (\(p, a) => not (elem p key) && e
 
 -- A change made ready to plan as an insert of its input's rows, or its refusal: this slice plans an insert that
 -- refuses a key conflict, of one match region (a relation parameter's rows, its parameters, or a join), unguarded.
-insertReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> JsonPath -> DeclPath -> Nat -> ChangeFact -> (Change (rosterOf (envOf cs)))
+insertReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> JsonPath -> DeclPath -> Nat -> ChangeFact -> (Change (rosterOf (envOf cs)) [])
            -> Outcome (InsertReady {r = rosterOf (envOf cs)} cs)
 insertReady deps sc cs at path i fact c = case (c.op, c.guards, c.input) of
   (InsertOp FirstWriterWins, _, _) => refuseAt at (NotImplemented PlanFirstWriterWins)
@@ -1768,7 +1803,7 @@ record LoadInsert {0 r : Roster} (h : Heading r) where
 ||| its relation input's rows alone, into a relation no family appends to, holding no key WITHOUT OVERLAPS. Any other
 ||| change of a load is refused NotImplemented (LoadWrite) at the program's node, never judged otherwise.
 export
-loadInsertOf : (cs : CheckedSchema) -> JsonPath -> Nat -> Change (rosterOf (envOf cs)) -> Outcome (h ** LoadInsert {r = rosterOf (envOf cs)} h)
+loadInsertOf : (cs : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf cs)))} -> JsonPath -> Nat -> Change (rosterOf (envOf cs)) ls -> Outcome (h ** LoadInsert {r = rosterOf (envOf cs)} h)
 loadInsertOf cs at i c = case (c.op, c.guards, c.input) of
   (InsertOp RefuseConflict, [], Join _ atoms@(AtomsSnoc AtomsNil (AtomRows (RowsOfParam p) h)) sel proj _ _) =>
     let through = throughHead atoms proj in
@@ -1795,7 +1830,7 @@ loadInsertOf cs at i c = case (c.op, c.guards, c.input) of
 
 -- An update or delete by key made ready: its input region over its relation parameter, unguarded, ordered by the key
 -- columns (named alike in the input, Check.Program), the columns an update sets (from its input, by name).
-keyedReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> JsonPath -> DeclPath -> Nat -> ChangeFact -> (Change (rosterOf (envOf cs))) -> KeyedKindOf -> Outcome (KeyedReady {r = rosterOf (envOf cs)} cs)
+keyedReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> JsonPath -> DeclPath -> Nat -> ChangeFact -> (Change (rosterOf (envOf cs)) []) -> KeyedKindOf -> Outcome (KeyedReady {r = rosterOf (envOf cs)} cs)
 keyedReady deps sc cs at path i fact c op = case (c.guards, c.input) of
   ([], input@(Join _ _ _ _ _ _)) =>
     let MkNonEmpty key _ = relRefKeys c.target in
@@ -1872,7 +1907,7 @@ keyedReady deps sc cs at path i fact c op = case (c.guards, c.input) of
         [] => refuseAt at (NotImplemented PlanUpdateSettingNothing)
 
 -- A change made ready by its operation.
-changeReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> JsonPath -> DeclPath -> Nat -> ChangeFact -> (Change (rosterOf (envOf cs))) -> Outcome (ChangeReady {r = rosterOf (envOf cs)} cs)
+changeReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> JsonPath -> DeclPath -> Nat -> ChangeFact -> (Change (rosterOf (envOf cs)) []) -> Outcome (ChangeReady {r = rosterOf (envOf cs)} cs)
 changeReady deps sc cs at path i fact c = case c.op of
   UpdateOp => mapOutcome KeyedChange (keyedReady deps sc cs at path i fact c UpdateOf)
   DeleteOp => mapOutcome KeyedChange (keyedReady deps sc cs at path i fact c DeleteOf)
@@ -2798,7 +2833,7 @@ data GuardReady : {0 r : Roster} -> (0 s : CheckedSchema) -> Type where
   Unguarded : GuardReady {r} s
   MatchRequired : AC.RelRef -> Violation -> ProbeTerm {r} s -> GuardReady {r} s
 
-decisionOf : Dependencies -> (cs : CheckedSchema) -> (WriteIR (rosterOf (envOf cs))) -> Nat -> List (Change (rosterOf (envOf cs))) -> Outcome ((GuardReady {r = rosterOf (envOf cs)} cs), List (Change (rosterOf (envOf cs))))
+decisionOf : Dependencies -> (cs : CheckedSchema) -> (WriteIR (rosterOf (envOf cs))) -> Nat -> List (Change (rosterOf (envOf cs)) []) -> Outcome ((GuardReady {r = rosterOf (envOf cs)} cs), List (Change (rosterOf (envOf cs)) []))
 decisionOf _ _ _ Z changes = Done (Unguarded, changes)
 decisionOf deps cs w 1 [MkChange op th target ih
                          input@(Join _ (AtomsSnoc AtomsNil (AtomRows _ _)) [] _ BagHead _)
@@ -2829,27 +2864,27 @@ decisionOf _ _ w _ _ = refuseAt w.at (NotImplemented SplitReadBeyondSemijoin)
 -- A split change made ready: its index, its input's heading and the read of its stored rows.
 record SplitReady {0 r : Roster} (0 s : CheckedSchema) where
   constructor MkSplitReady
-  change : Nat
+  feeds : SplitFeeds
   read : (ProbeTerm {r} s)
 
--- A change written from stored rows (Analysis.Catalogue's split read): its input read by its own statement, and the
--- change itself fed by that read's rows, as a parameter-fed change is by its parameter's. Only an unguarded change is
+-- A change written from stored rows (Analysis.Catalogue's split read, `split` each such change's split read's number):
+-- its input read by its own statement, and the change itself fed by that read's rows, as a parameter-fed change is by its parameter's. Only an unguarded change is
 -- split this way; a guarded parameter-fed one is the guard decision's (decisionOf).
-splitChanges : Dependencies -> (cs : CheckedSchema) -> (WriteIR (rosterOf (envOf cs))) -> (split : List Nat) -> List (Change (rosterOf (envOf cs)))
-            -> Outcome (List (SplitReady {r = rosterOf (envOf cs)} cs), List (Change (rosterOf (envOf cs))))
-splitChanges deps cs w split changes = go 0 0 changes
+splitChanges : Dependencies -> (cs : CheckedSchema) -> (WriteIR (rosterOf (envOf cs))) -> (split : List (Nat, Nat)) -> List (Change (rosterOf (envOf cs)) [])
+            -> Outcome (List (SplitReady {r = rosterOf (envOf cs)} cs), List (Change (rosterOf (envOf cs)) []))
+splitChanges deps cs w split changes = go 0 changes
   where
-    go : Nat -> Nat -> List (Change (rosterOf (envOf cs))) -> Outcome (List (SplitReady {r = rosterOf (envOf cs)} cs), List (Change (rosterOf (envOf cs))))
-    go _ _ [] = Done ([], [])
-    go i n (c@(MkChange op th target ih input guards asg) :: rest) =
-      if not (elem i split) then mapOutcome (\(ss, cs') => (ss, c :: cs')) (go (S i) n rest)
-      else case guards of
+    go : Nat -> List (Change (rosterOf (envOf cs)) []) -> Outcome (List (SplitReady {r = rosterOf (envOf cs)} cs), List (Change (rosterOf (envOf cs)) []))
+    go _ [] = Done ([], [])
+    go i (c@(MkChange op th target ih input guards asg) :: rest) = case lookupAssoc i split of
+      Missing => mapOutcome (\(ss, cs') => (ss, c :: cs')) (go (S i) rest)
+      Found n => case guards of
         (_ :: _) => refuseAt w.at (NotImplemented GuardedChangeFromStoredRows)
         [] =>
           let fed = mkJoin ih (AtomsSnoc AtomsNil (AtomRows (RowsOfParam (show (MkSplitRows n))) ih)) [] (identityProj {ctx = []} ih) BagHead in
           andThen (demandsOfRel cs deps w.scans w.path w.at input) $ \ds =>
-          mapOutcome (\(ss, cs') => (MkSplitReady i (MkProbeTerm ih input ds) :: ss, MkChange op th target ih fed [] asg :: cs'))
-            (go (S i) (S n) rest)
+          mapOutcome (\(ss, cs') => (MkSplitReady (FeedsChange i) (MkProbeTerm ih input ds) :: ss, MkChange op th target ih fed [] asg :: cs'))
+            (go (S i) rest)
 
 ||| A write's read-back made ready: optimized as a read is (Opt.Passes.optimizeRead), a flat root, its demands read off
 ||| the term that runs.
@@ -2861,9 +2896,9 @@ record ReadBackReady {0 r : Roster} (0 s : CheckedSchema) where
   term : Rel {r} [] [] head
   demands : List (SeekDemand s)
 
-readBackReady : Dependencies -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> (WriteIR (rosterOf (envOf cs))) -> (ReadBack (rosterOf (envOf cs))) -> Outcome (ReadBackReady {r = rosterOf (envOf cs)} cs)
-readBackReady deps cs facts w (MkReadBack n ty plan) =
-  andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params ty plan Unpaged [] w.scans NoPremise)) $ \o =>
+readBackReady : Dependencies -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> (w : WriteIR (rosterOf (envOf cs))) -> Vect (length w.letEnv) Nat -> (ReadBack (rosterOf (envOf cs)) w.letEnv) -> Outcome (ReadBackReady {r = rosterOf (envOf cs)} cs)
+readBackReady deps cs facts w ns (MkReadBack n ty plan) =
+  andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params ty (closePlan w.letEnv ns plan) Unpaged [] w.scans NoPremise)) $ \o =>
   case optimizedRead o of
     MkReadIR path at _ _ _ (MkNestedPlan {h} root _ NoChildren) _ _ _ _ =>
       mapOutcome (MkReadBackReady n (optimizedSizes o) h root) (demandsOfRel cs deps w.scans path at root)
@@ -2903,25 +2938,45 @@ writeReady : Dependencies -> (ls : LogicalSet) -> {0 v : PolicyViews (rosterOf (
           -> ProvedWrite {r = rosterOf (envOf (schemaOf ls))} v
           -> Outcome ((WriteReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) v)
 writeReady deps ls inst cat checks pw =
-  let w = provedWriteIR pw in
+  let w = provedWriteIR pw
+      lets = letsInOrder w.lets in
   case writePartsOf cat w.path of
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl w.path)))
     Found st =>
       if length st.changes /= length (writeChanges w)
         then Internal (MkIce InPlanCatalogue (LengthsDiffer PairChanges (SubjectDecl w.path)))
         else
-          andThen (decided st.splitChanges (writeChanges w)) $ \(admission, splits, changes) =>
+          andThen (letNumbers w.letEnv (letSplitsOf st)) $ \ns =>
+          andThen (gatherAll (letReady (letSplitsOf st)) (zip [0 .. length lets] lets)) $ \fills =>
+          andThen (decided (changeSplitsOf st) (map (closeChange w.letEnv ns) (writeChanges w))) $ \(admission, splits, changes) =>
+          andThen (inOrder st.splitFeeds fills splits) $ \ordered =>
           andThen (gatherAll (\(i, (f, c)) => changeReady deps w.scans (schemaOf ls) w.at w.path i f c)
                              (zip [0 .. length st.changes] (zip st.changes changes))) $ \irs =>
           andThen (callsReady deps ls (storagePlanOf ls) w irs) $ \calls =>
           andThen (mapOutcome concat (gatherAll (probeReady deps ls w (insertsOf irs)) (commitProbesOf (definitionsOf ls) checks (foundedBy (schemaOf ls) w) w))) $ \prs =>
-          andThen (gatherAll (readBackReady deps (schemaOf ls) (atStatement inst (AfterCall (writtenBy w))) w) w.readBacks) $ \rbs =>
-          mapOutcome (MkWriteReady pw admission splits irs calls prs rbs)
+          andThen (gatherAll (readBackReady deps (schemaOf ls) (atStatement inst (AfterCall (writtenBy w))) w ns) w.readBacks) $ \rbs =>
+          mapOutcome (MkWriteReady pw admission ordered irs calls prs rbs)
             (gatherAll (armReady deps (schemaOf ls) (atStatement inst (AfterCall (writtenBy w))) w) (indexed (answerArms w.outcome)))
   where
+    -- each let read once, by its own split read (Lower fills its columns' locals before any statement reading it), its
+    -- body reading the lets before it as their split reads' rows
+    letReady : List Nat -> (Nat, SomeLet (rosterOf (envOf (schemaOf ls)))) -> Outcome (SplitReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
+    letReady nums (i, l) = andThen (letNumbers l.before (take i nums)) $ \ns => let body = closeLets l.before ns l.letBody in
+      mapOutcome (\ds => MkSplitReady (FillsLet i) (MkProbeTerm l.letHeading body ds)) (demandsOfRel (schemaOf ls) deps (provedWriteIR pw).scans (provedWriteIR pw).path l.letAt body)
+    -- the write's split reads in the catalogue's order (split read n its entry n): each let's fill and each split
+    -- change's read; a change's split read the catalogue states and no change answers is the guard decision's
+    inOrder : List SplitFeeds -> List (SplitReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) -> List (SplitReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
+           -> Outcome (List (SplitReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)))
+    inOrder feeds fills splits = mapOutcome concat (gatherAll one feeds)
+      where
+        one : SplitFeeds -> Outcome (List (SplitReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)))
+        one (FillsLet k) = case indexList k fills of
+          Found f => Done [f]
+          Missing => Internal (MkIce InPlanCatalogue (LengthsDiffer PairSplitReads (SubjectDecl (provedWriteIR pw).path)))
+        one (FeedsChange i) = Done (filter (\s => case s.feeds of { FeedsChange j => j == i; FillsLet _ => False }) splits)
     -- the changes the catalogue reads stored rows for: a lone guarded change's read is the guard decision's, every
     -- other such change is written from its split read
-    decided : List Nat -> List (Change (rosterOf (envOf (schemaOf ls)))) -> Outcome ((GuardReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)), List (SplitReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)), List (Change (rosterOf (envOf (schemaOf ls)))))
+    decided : List (Nat, Nat) -> List (Change (rosterOf (envOf (schemaOf ls))) []) -> Outcome ((GuardReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)), List (SplitReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)), List (Change (rosterOf (envOf (schemaOf ls))) []))
     decided split changes = case changes of
       [MkChange _ _ _ _ _ (_ :: _) _] => mapOutcome (\(g, cs') => (g, [], cs')) (decisionOf deps (schemaOf ls) (provedWriteIR pw) (length split) changes)
       _ => mapOutcome (\(ss, cs') => (Unguarded, ss, cs')) (splitChanges deps (schemaOf ls) (provedWriteIR pw) split changes)
@@ -3284,7 +3339,7 @@ planSplits _ _ _ _ _ [] ss = Done ([], ss)
 planSplits names sp sz w params (s :: rest) seeks =
   let (mine, others) = splitSeeks {xs = s.read.demands} seeks in
   andThen (planProbeStmt names sp sz w params AsPlanned s.read mine) $ \st =>
-  mapOutcome (\(rs, left) => (MkSplitRead s.change s.read.head st :: rs, left)) (planSplits names sp sz w params rest others)
+  mapOutcome (\(rs, left) => (MkSplitRead s.feeds s.read.head st :: rs, left)) (planSplits names sp sz w params rest others)
 
 -- One read-back planned against the installation's index plan with its own seeks: a read's SELECT under the reader's
 -- claims, binding the write's call parameters, its facts the plan's occurrences.

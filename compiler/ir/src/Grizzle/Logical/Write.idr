@@ -117,16 +117,17 @@ assignedNames (_ :: fs) (AssignChecked _ rest) = assignedNames fs rest
 assignedNames (_ :: fs) (AssignNow _ rest) = assignedNames fs rest
 assignedNames (_ :: fs) (AssignKept rest) = assignedNames fs rest
 
-||| One change: an operation on one relation, its input relation (each row one operation), the guards every input
-||| row must pass (else the call is refused), and the assignment of the relation's attributes from the input row.
+||| One change: an operation on one relation, its input relation (each row one operation) over the program's lets `ls`
+||| (their headings, the latest first: its relation environment), the guards every input row must pass (else the call
+||| is refused), and the assignment of the relation's attributes from the input row.
 public export
-record Change (0 r : Roster) where
+record Change (0 r : Roster) (0 ls : List (Heading r)) where
   constructor MkChange
   op : ChangeOp
   targetHeading : (Heading r)
   target : RelRef {r} targetHeading
   inputHeading : (Heading r)
-  input : Rel {r} [] [] inputHeading
+  input : Rel {r} ls [] inputHeading
   guards : List (RowPred {r} inputHeading)
   assignment : Assignment {r} [inputHeading] (attributes targetHeading)
 
@@ -135,22 +136,61 @@ record Change (0 r : Roster) where
 ||| before the rows that include them, children deleted before their parents, Check.Program's orderChanges). A later
 ||| stratum reads what every earlier one wrote.
 public export
-record Stratum (0 r : Roster) where
+record Stratum (0 r : Roster) (0 ls : List (Heading r)) where
   constructor MkStratum
-  firstChange : (Change r)
-  laterChanges : List (Change r)
+  firstChange : (Change r ls)
+  laterChanges : List (Change r ls)
+
+||| A change under more lets (a stratum's change read under the lets of the strata after it, which it never reads).
+export
+weakenChange : Thin ls ls' -> Change r ls -> Change r ls'
+weakenChange t (MkChange op th tref ih input gs asg) = MkChange op th tref ih (thinLets t input) gs asg
 
 export
-stratumChanges : (Stratum r) -> List (Change r)
+stratumChanges : (Stratum r ls) -> List (Change r ls)
 stratumChanges (MkStratum c cs) = c :: cs
 
-||| A read-back: a named nested result over the state after every change.
+||| A read-back: a named nested result over the state after every change and the program's lets (`ls`, each its value
+||| at its stratum's start, which the write function keeps for the read-backs that read it).
 public export
-record ReadBack (0 r : Roster) where
+record ReadBack (0 r : Roster) (0 ls : List (Heading r)) where
   constructor MkReadBack
   readName : UserName
   readTy : (OutTy r)
-  readPlan : NestedPlan {r} [] [] readTy
+  readPlan : NestedPlan {r} ls [] readTy
+
+||| An update program's lets, in order, each a relation over the lets before it, evaluated once at its stratum's start
+||| (Lower: one split read filling its columns' locals, which every statement reading it reads): `ls` their headings,
+||| the latest first, the relation environment every change of the program is typed in, so a change reads a let only
+||| through an `AtomLet` whose erased proof places it there, at its own heading.
+public export
+data Lets : (0 r : Roster) -> List (Heading r) -> Type where
+  NoLets : Lets r []
+  ||| The lets before it, then one more: the stratum it is evaluated at the start of, its node in the description, its
+  ||| heading and its body over them.
+  LetThen : {ls : List (Heading r)} -> Lets r ls -> (stratum : Nat) -> (at : JsonPath) -> (h : Heading r) -> Rel {r} ls [] h -> Lets r (h :: ls)
+
+||| A let's body with the lets before it, whatever their headings.
+public export
+record SomeLet (0 r : Roster) where
+  constructor MkSomeLet
+  letStratum : Nat
+  letAt : JsonPath
+  before : List (Heading r)
+  letHeading : Heading r
+  letBody : Rel {r} before [] letHeading
+
+||| The lets, the first first (the order they are evaluated in, and their place among a write's split reads).
+export
+letsInOrder : Lets r ls -> List (SomeLet r)
+letsInOrder NoLets = []
+letsInOrder (LetThen {ls} rest k at h body) = letsInOrder rest ++ [MkSomeLet k at ls h body]
+
+||| How many lets there are: the length of their environment.
+export
+letCount : Lets r ls -> Nat
+letCount NoLets = 0
+letCount (LetThen rest _ _ _ _) = S (letCount rest)
 
 ||| Whether the program is one call of a write function, or COPY into its rows parameters' tables then one call.
 public export
@@ -247,8 +287,11 @@ record WriteIR (0 r : Roster) where
   at : JsonPath
   mode : ProgramMode
   params : List (ParamSpec r)
-  strata : List (Stratum r)
-  readBacks : List (ReadBack r)
+  ||| Its lets' headings, the latest first: the relation environment of every change.
+  letEnv : List (Heading r)
+  lets : Lets r letEnv
+  strata : List (Stratum r letEnv)
+  readBacks : List (ReadBack r letEnv)
   ||| Its gates: predicates over the caller's claims and literals, read before any statement (a row, a column or a
   ||| relation is no term of the empty context they are typed in, so a gate cannot read one). A call failing any is
   ||| refused NotPermitted before its lock is taken.
@@ -264,7 +307,7 @@ record WriteIR (0 r : Roster) where
   outcome : WriteAnswer r writer
 
 export
-writeChanges : (WriteIR r) -> List (Change r)
+writeChanges : (w : WriteIR r) -> List (Change r w.letEnv)
 writeChanges w = concatMap stratumChanges (strata w)
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -322,7 +365,7 @@ primaryPositions ref = case relRefKeys ref of
 
 ||| The site of one change. A program states no count it returns (Desc has none), so every count is unused.
 export
-siteOf : (Change r) -> WriteSite
+siteOf : (Change r ls) -> WriteSite
 siteOf (MkChange op th tref _ _ _ asg) = case op of
   InsertOp RefuseConflict => InsertSite (relRefName tref)
   InsertOp FirstWriterWins => InsertOrSelectSite (relRefName tref) (keyNames th tref)
@@ -335,11 +378,12 @@ export
 writeSites : (WriteIR r) -> List WriteSite
 writeSites w = map siteOf (writeChanges w)
 
-||| The relations a program reads before its changes: each change's input and guards.
+||| The relations a program reads before its changes: each let's body, then each change's input and guards.
 export
 writeReads : (WriteIR r) -> List (SomeRel r)
-writeReads w = concatMap reads (writeChanges w)
+writeReads w = map (\l => MkSomeRel l.before [] l.letHeading l.letBody) (letsInOrder w.lets) ++ concatMap reads (writeChanges w)
   where
-    reads : (Change r) -> List (SomeRel r)
-    reads c = MkSomeRel [] [] (inputHeading c) (input c)
+    reads : (Change r w.letEnv) -> List (SomeRel r)
+    reads c = MkSomeRel w.letEnv [] (inputHeading c) (input c)
            :: map (\g => MkSomeRel [] [inputHeading c] (predHeading g) (predBody g)) (guards c)
+

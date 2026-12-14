@@ -199,7 +199,7 @@ relationConstraints cs r =
 ||| relation: a change may recompute filled or computed attributes beside the ones it assigns. The changed relation is
 ||| found once, by the change's target (relationNamed, the boundary until the IR carries its Decl); one the catalogue
 ||| lacks is an internal error, never a relation with no constraint to violate.
-itemsOf : (cs : CheckedSchema) -> Change (rosterOf (envOf cs)) -> Outcome (List (Item cs))
+itemsOf : (cs : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf cs)))} -> Change (rosterOf (envOf cs)) ls -> Outcome (List (Item cs))
 itemsOf cs c = case relationNamed cs rel of
   Missing => Internal (MkIce InAccessErrorChannel (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
   Found r =>

@@ -230,7 +230,7 @@ data NodeReads : (0 r : Roster) -> Type where
 planReads : ReadIR r -> Outcome (List (NodeReads r))
 planReads rd = mapOutcome snd (traverseProgramRels visit (ReadLogical rd))
   where
-    visit : Visit r (NodeReads r)
+    visit : VisitAll r (NodeReads r)
     visit rel = Done (rel, [MkNodeReads (relScans rel) (relForeign rel)])
 
 --------------------------------------------------------------------------------

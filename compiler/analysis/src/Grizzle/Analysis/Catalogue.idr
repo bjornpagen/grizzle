@@ -520,18 +520,23 @@ readAccess : ReadAccess -> Access
 readAccess (MkReadAccess r (KeyRead a)) = MkAccess r (KeySel a) [] ProgramAccess
 readAccess (MkReadAccess r (PredRead p a)) = MkAccess r (PredSel p a) [] ProgramAccess
 
+||| What a split read's rows feed: one change (its index in Change order), or every statement reading a let (its index
+||| among the program's lets, the first first).
+public export
+data SplitFeeds = FeedsChange Nat | FillsLet Nat
+
 ||| A program of the catalogue. A read (a query, a page, a live start) is one statement at one snapshot in a
 ||| READ ONLY transaction. A write function (a write, or a load's apply function) is its statements in order,
 ||| each with its own snapshot (READ COMMITTED inside a volatile PL/pgSQL function), the lock statement not among
 ||| them: the lock plan adds it before the first.
 ||| A Change's source query run as its own read statement before its stratum's other statements, its rows kept for the
-||| Change. Split reads are numbered across the function, in change order; the first stratum's are its first
-||| statements, the reads a lock key may draw its values from (`KeyFromRead n` names split read n). It locks nothing by
-||| its type.
+||| Change, or a let's body, its rows kept for every statement reading the let. Split reads are numbered across the
+||| function: each stratum's lets', then its changes'; the first stratum's are its first statements, the reads a lock key
+||| may draw its values from (`KeyFromRead n` names split read n). It locks nothing by its type.
 public export
 record SplitRead where
   constructor MkSplitRead
-  change : Nat
+  feeds : SplitFeeds
   splitAccesses : NonEmpty ReadAccess
 
 ||| One stratum of a write function as it runs: its split reads, then its changes' statements, so its changes read the
@@ -765,13 +770,21 @@ readOpJson (PredRead p r) = tagged "predRead" [("pred", attrsJson p), ("read", a
 readAccessJson : ReadAccess -> Json
 readAccessJson r = JObject [("op", readOpJson r.readOp), ("relation", relJson r.readRel)]
 
+splitReadJson : SplitRead -> Json
+splitReadJson r = case r.feeds of
+  FeedsChange c => JObject [("change", natJson c), ("reads", reads)]
+  FillsLet l => JObject [("let", natJson l), ("reads", reads)]
+  where
+    reads : Json
+    reads = JArray (map readAccessJson (neToList r.splitAccesses))
+
 bodyJson : ProgramBody -> Json
 bodyJson (SnapshotRead rs) = tagged "snapshotRead" [("reads", JArray (map readAccessJson (neToList rs)))]
 bodyJson (WriteBody strata closing) =
   tagged "write"
     [ ("closing", JArray (map statementJson closing))
     , ("strata", JArray (map (\b => JObject
-        [ ("splitReads", JArray (map (\r => JObject [("change", natJson r.change), ("reads", JArray (map readAccessJson (neToList r.splitAccesses)))]) b.splitReads))
+        [ ("splitReads", JArray (map splitReadJson b.splitReads))
         , ("statements", JArray (map statementJson (neToList b.statements))) ]) (neToList strata))) ]
   where
     statementJson : Statement -> Json
@@ -1023,7 +1036,12 @@ readBody j = readThen (field "kind" Found j) pick
         statement : Json -> Lookup Statement
         statement x = mapLookup MkStatement (readNonEmpty decodeAccess x)
         split : Json -> Lookup SplitRead
-        split x = readThen (field "change" readNat x) (\c => mapLookup (MkSplitRead c) (field "reads" (readNonEmpty readReadAccess) x))
+        split x = readThen feeds (\f => mapLookup (MkSplitRead f) (field "reads" (readNonEmpty readReadAccess) x))
+          where
+            feeds : Lookup SplitFeeds
+            feeds = case field "change" readNat x of
+              Found c => Found (FeedsChange c)
+              Missing => mapLookup FillsLet (field "let" readNat x)
         stratum : Json -> Lookup StratumBody
         stratum x = readThen (field "splitReads" (readEach split) x) (\rs =>
           mapLookup (MkStratumBody rs) (field "statements" (readNonEmpty statement) x))
@@ -1359,10 +1377,16 @@ onlyRowCol : RowIx {r} [h] h' -> ColIx h' tp -> ColIx h tp
 onlyRowCol (MkRowIx Z Refl) c = c
 onlyRowCol (MkRowIx (S _) Refl) _ impossible
 
--- The lock key term of an input column: what feeds it, where the input states it as a parameter, a claim or a rows
--- parameter's field (a key read by a split read is that read's column).
-inputTerm : {0 t : TypeSpelling} -> (input : Rel {r} [] [] h) -> ColIx h tp -> Lookup (KeyTerm t)
-inputTerm (Join _ atoms _ proj _ _) (MkColIx pos _ prf) = case sourceOf (projAt proj pos prf) of
+-- How a change's input reads its program's lets for a lock key: each by its split read (their numbers, the latest let
+-- first, as the relation environment lists them; the write function's own lock statement reads them), or not at all (a founding's key is read off the call's inputs
+-- alone).
+data LetRows = LetsAsReads (List Nat) | LetsUnread
+
+-- The lock key term of an input column: what feeds it, where the input states it as a parameter, a claim, a rows
+-- parameter's field, or a let's column where the let's rows are a read's (`LetsAsReads ns`: the let at relation position
+-- p is split read p of ns). A key read by a split read of the change's own is that read's column.
+inputTerm : {0 t : TypeSpelling} -> LetRows -> (input : Rel {r} ls [] h) -> ColIx h tp -> Lookup (KeyTerm t)
+inputTerm lets (Join _ atoms _ proj _ _) (MkColIx pos _ prf) = case sourceOf (projAt proj pos prf) of
   SourceParam p => Found (KeyParam p)
   SourceClaim c => Found (claimKey c)
   SourceCol r c => case atomAtRow atoms r of
@@ -1371,12 +1395,14 @@ inputTerm (Join _ atoms _ proj _ _) (MkColIx pos _ prf) = case sourceOf (projAt 
     RowOfAtom (AtomRows RowsOfParent _) => Missing
     RowOfAtom (AtomRel _) => Missing
     RowOfAtom (AtomDerived _) => Missing
-    RowOfAtom (AtomLet _ _) => Missing
+    RowOfAtom (AtomLet hd ix) => case lets of
+      LetsAsReads ns => mapLookup (\n => KeyFromRead n (attrNameText (attributeName (colAttribute hd c)))) (indexList (letPos ix) ns)
+      LetsUnread => Missing
     RowOfAtom (AtomValues _ _) => Missing
     RowOfAtom (AtomCall _ _ _) => Missing
     RowOfBuiltin => Missing
   SourceOther => Missing
-inputTerm _ _ = Missing
+inputTerm _ _ _ = Missing
 
 -- The assignment's term at a target position.
 assignedAt : Assignment {r} ctx fs -> (pos : Nat) -> (0 prf : fieldTyAt fs pos = Found tp) -> TermSource ctx
@@ -1395,21 +1421,21 @@ assignedAt (AssignNow _ rest) (S n) prf = assignedAt rest n prf
 assignedAt (AssignKept rest) (S n) prf = assignedAt rest n prf
 
 -- How a change finds the input row a key term reads: by the input itself, or by its split read.
-data InputRows = ByInput | BySplitRead Nat
+data InputRows = ByInput LetRows | BySplitRead Nat
 
 -- The key term a target column is written from.
-keyTermAt : {0 k : TypeSpelling} -> InputRows -> (c : Write.Change r) -> ColIx {r} c.targetHeading tp -> Lookup (KeyTerm k)
+keyTermAt : {0 k : TypeSpelling} -> InputRows -> (c : Write.Change r ls) -> ColIx {r} c.targetHeading tp -> Lookup (KeyTerm k)
 keyTermAt rows c (MkColIx pos _ prf) = case assignedAt c.assignment pos prf of
   SourceParam p => Found (KeyParam p)
   SourceClaim cl => Found (claimKey cl)
   SourceCol r col => case rows of
     BySplitRead n => Found (KeyFromRead n (attrNameText (attributeName (colAttribute c.inputHeading (onlyRowCol r col)))))
-    ByInput => inputTerm c.input (onlyRowCol r col)
+    ByInput lets => inputTerm lets c.input (onlyRowCol r col)
   SourceOther => Missing
 
 -- A key as a change writes it: the terms its target's columns at `positions` (in order) are written from, at the
 -- slot types `tys`, or Missing where one of them is no parameter, claim or input field.
-keyAt : (s : CheckedSchema) -> InputRows -> (c : Write.Change (rosterOf (envOf s))) -> (tys : NonEmpty TypeSpelling)
+keyAt : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> InputRows -> (c : Write.Change (rosterOf (envOf s)) ls) -> (tys : NonEmpty TypeSpelling)
      -> NonEmpty Nat -> Outcome (Lookup GroupKey)
 keyAt s rows c tys positions = andThen (gatherAll leadCol (neToList positions)) (\cols =>
     mapOutcome (mapLookup (MkGroupKey tys)) (tupleAt (neToList tys) cols))
@@ -1432,7 +1458,7 @@ keyAt s rows c tys positions = andThen (gatherAll leadCol (neToList positions)) 
 
 -- A group's key as a change writes it: the terms its relation's lead columns (the group's key, in its order) are
 -- written from, at the group key's slot types.
-groupKeyOf : (s : CheckedSchema) -> InputRows -> (c : Write.Change (rosterOf (envOf s))) -> (r : Decl (envOf s) KRelation)
+groupKeyOf : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> InputRows -> (c : Write.Change (rosterOf (envOf s)) ls) -> (r : Decl (envOf s) KRelation)
           -> (g : Decl (envOf s) KLockGroup) -> NonEmpty (Column s r) -> Outcome (Lookup GroupKey)
 groupKeyOf s rows c r g lead = keyAt s rows c (neMap (spellTy (envOf s)) (groupKey s g)) (neMap columnPos lead)
 
@@ -1517,7 +1543,7 @@ keyBinding _ Missing = []
 
 -- The checks' keys an insert into a relation their parents' definitions read binds, at the terms it writes their
 -- columns from (`ParentKeying`); any other change binds none (an update or a deletion moves rows between values).
-parentBindings : (s : CheckedSchema) -> List ParentKeying -> InputRows -> Write.Change (rosterOf (envOf s)) -> Outcome (List GroupBinding)
+parentBindings : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> List ParentKeying -> InputRows -> Write.Change (rosterOf (envOf s)) ls -> Outcome (List GroupBinding)
 parentBindings s keyings rows c = case c.op of
   InsertOp _ => mapOutcome concat (gatherAll one [ (k.ref, k.slots, cs) | k <- keyings, (q, cs) <- k.readsAt, q == relRefName c.target ])
   PutOp => Done []
@@ -1531,7 +1557,7 @@ parentBindings s keyings rows c = case c.op of
 -- The lock group a change's rows lie in (its relation's checked definition: a mutable relation's group), bound at the
 -- terms the key columns leading with the group's key are written from: every row it touches lies in the group's
 -- instance at that key. A change no term binds wholly binds nothing.
-bindingOf : (s : CheckedSchema) -> InputRows -> (c : Write.Change (rosterOf (envOf s))) -> (r : Decl (envOf s) KRelation) -> Outcome (List GroupBinding)
+bindingOf : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> InputRows -> (c : Write.Change (rosterOf (envOf s)) ls) -> (r : Decl (envOf s) KRelation) -> Outcome (List GroupBinding)
 bindingOf s rows c r = case definition s r of
   BaseMutable g lead =>
     mapOutcome (\k => case k of { Found key => [MkGroupBinding (Declared (declName (envOf s) g)) key]; Missing => [] })
@@ -1551,21 +1577,21 @@ data Founds : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Type where
   FoundsUnbound : (g : Decl (envOf s) KLockGroup) -> Founds s r
 
 export
-foundingOf : (s : CheckedSchema) -> (c : Write.Change (rosterOf (envOf s))) -> (r : Decl (envOf s) KRelation) -> Outcome (Founds s r)
+foundingOf : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> (c : Write.Change (rosterOf (envOf s)) ls) -> (r : Decl (envOf s) KRelation) -> Outcome (Founds s r)
 foundingOf s c r = case definition s r of
   BaseInsertOnly (ClockedUnder g lead) => case lockGroupFirstInsert s g of
     FirstInsertWriteOnce => mapOutcome (\k => case k of { Found key => FoundsAt g lead key; Missing => FoundsUnbound g })
-                              (groupKeyOf s ByInput c r g lead)
+                              (groupKeyOf s (ByInput LetsUnread) c r g lead)
     FirstInsertAny => Done FoundsNone
   _ => Done FoundsNone
 
 -- Whether a change's input is one row: a region of no atom (its parameters).
-oneRow : Rel {r} [] [] h -> Bool
+oneRow : Rel {r} renv [] h -> Bool
 oneRow (Join _ AtomsNil _ _ _ _) = True
 oneRow _ = False
 
 -- The set positions of a change (by heading position): its assignment's from-input and filled ones, keys aside.
-setPositions : Write.Change r -> List Nat
+setPositions : Write.Change r ls -> List Nat
 setPositions c = go Z c.assignment
   where
     key : List Nat
@@ -1595,7 +1621,7 @@ keyColumns s checks r =
 
 -- An upsert is an insert and a key update in one statement; a first-writer-wins insert reads the stored row back.
 -- Its relation's declared keys beside its primary key are unique indexes an insert also takes a slot in.
-targetAccesses : (s : CheckedSchema) -> List (SetWiseCheck s) -> (r : Decl (envOf s) KRelation) -> List GroupBinding -> Write.Change (rosterOf (envOf s))
+targetAccesses : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> List (SetWiseCheck s) -> (r : Decl (envOf s) KRelation) -> List GroupBinding -> Write.Change (rosterOf (envOf s)) ls
               -> NonEmpty Access
 targetAccesses s checks r bs c =
   let q = MkRelRef (relRefName c.target)
@@ -1617,7 +1643,7 @@ targetAccesses s checks r bs c =
        DeleteUnderOp => MkNonEmpty (one (PredDel KeyOrder (attrsAt c.targetHeading (take (length (attributes c.inputHeading)) (neToList pk))))) []
 
 -- What a change does to its relation, as the delta calculus reads a program's effects.
-changeEffects : Write.Change r -> List WriteEffect
+changeEffects : Write.Change r ls -> List WriteEffect
 changeEffects c = case c.op of
   InsertOp _ => [Inserts]
   PutOp => Inserts :: updates
@@ -1633,7 +1659,7 @@ changeEffects c = case c.op of
 -- What a write's changes do, by relation: each change's own, and each family owner's accumulators (a sequence's or counted
 -- family's count, a fold's end) updated where a change inserts or deletes the family's members (Check.Schema.Fold: the
 -- programs appending members write them).
-effectsOf : (s : CheckedSchema) -> List (Write.Change (rosterOf (envOf s))) -> Effects
+effectsOf : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> List (Write.Change (rosterOf (envOf s)) ls) -> Effects
 effectsOf s changes =
   MkEffects (foldl (\m, c => foldl (\m', (q, es) => insertWithMap (++) q es m') m ((relRefName c.target, changeEffects c) :: advances c)) emptyMap changes)
   where
@@ -1643,14 +1669,14 @@ effectsOf s changes =
         SequenceOf q => if declName (envOf s) q.member == member then [(declName (envOf s) q.owner, columnPos q.count)] else []
         FoldOf f => if declName (envOf s) f.member == member then [(declName (envOf s) f.owner, columnPos f.end)] else []
         _ => []) (declarations (envOf s) KConstraint)
-    movesMembers : Write.Change r -> Bool
+    movesMembers : Write.Change (rosterOf (envOf s)) ls -> Bool
     movesMembers c = case c.op of
       InsertOp _ => True
       PutOp => True
       DeleteOp => True
       DeleteUnderOp => True
       UpdateOp => False
-    advances : Write.Change (rosterOf (envOf s)) -> List (QualName, List WriteEffect)
+    advances : Write.Change (rosterOf (envOf s)) ls -> List (QualName, List WriteEffect)
     advances c = if movesMembers c then map (\(o, p) => (o, [Updates (MkNonEmpty p [])])) (accumulators (relRefName c.target)) else []
 
 ||| How a set-wise check's probes read the parent: a plain read (its rows never leave), or a locking read in a mode.
@@ -1724,7 +1750,7 @@ export
 foundedBy : (s : CheckedSchema) -> WriteIR (rosterOf (envOf s)) -> List (Founded s)
 foundedBy s w = concatMap one (writeChanges w)
   where
-    one : Write.Change (rosterOf (envOf s)) -> List (Founded s)
+    one : Write.Change (rosterOf (envOf s)) w.letEnv -> List (Founded s)
     one c = case (c.op, relationNamed s (relRefName c.target)) of
       (InsertOp _, Found r) => case definition s r of
         BaseInsertOnly (ClockedUnder g lead) => case lockGroupFirstInsert s g of
@@ -1969,7 +1995,7 @@ probeStatement _ _ (DerivedKeyProbe c _ reads) = [definedStatement (PrimaryKeyOf
 
 -- A change's native foreign key checks: each inclusion out of its relation onto a key, probed (FOR KEY SHARE, as
 -- ri_FastPathCheck locks) where the change writes the paired columns.
-foreignKeyChecks : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Write.Change (rosterOf (envOf s)) -> List Access
+foreignKeyChecks : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> (r : Decl (envOf s) KRelation) -> Write.Change (rosterOf (envOf s)) ls -> List Access
 foreignKeyChecks s r c = concatMap check (inclusionsOut s r)
   where
     writesPaired : List Nat -> Bool
@@ -2005,37 +2031,87 @@ closingOf : ReadBackFacts -> List Statement -> List Statement
 closingOf (ReadBackStatement st) probes = st :: probes
 closingOf ReadsNoCatalogue probes = probes
 
--- A write function's facts: each stratum in order, its split reads (each change whose input or guards read the
--- catalogue, in change order, numbered across the function) then one statement per change (its relation's access,
--- then its native checks); then its read-backs' one statement and the commit-time probes of every set-wise check its
--- writes can break. A check locked at its paired values (`ParentKeying`) binds its probe's reads at the terms the
--- write's one insert into its child writes its paired columns from, and an insert into a relation its parent's
--- definition reads at the terms it writes their columns from.
+-- How a write numbers its split reads: each let's (the first first), and each split change's by its index.
+record Numbering where
+  constructor MkNumbering
+  letNumbers : List Nat
+  changeNumbers : List (Nat, Nat)
+
+-- A write function's facts: each stratum in order, its split reads (each of its lets', in order, then each of its changes'
+-- whose input or guards read the catalogue, in change order, numbered across the function: a let reading no relation of
+-- the catalogue is no read of its own yet) then one statement per change (its relation's access, then its native
+-- checks); then its read-backs' one statement and the commit-time probes of every set-wise check its writes can break.
+-- A check locked at its paired values (`ParentKeying`) binds its probe's reads at the terms the write's one insert into
+-- its child writes its paired columns from, and an insert into a relation its parent's definition reads at the terms it
+-- writes their columns from.
 writeFacts : (s : CheckedSchema) -> (Definitions (rosterOf (envOf s))) -> List (SetWiseCheck s) -> List ParentKeying
           -> (WriteIR (rosterOf (envOf s))) -> Outcome ProgramFacts
 writeFacts s defs checks keyings w =
-  andThen (stratumBodies 0 0 (strata w)) (\bodies =>
+  andThen (gatherAll letFill lets) (\fills =>
+  andThen (gatherAll changeReads changes) (\readsPer =>
+  let (MkNumbering letNums changeNums) = numberSplits 0 0 0 [] [] (strata w) (map (not . null) readsPer)
+      rowsOf = \i => case lookupAssoc i changeNums of
+                       Found n => BySplitRead n
+                       Missing => ByInput (LetsAsReads (reverse letNums)) in
+  andThen (gatherAll (\(i, c) => changeStatement (rowsOf i) c) (zip [0 .. length changes] changes)) (\stmts =>
   andThen readBackStatement (\rb =>
-  andThen (andThen (rowsOfChanges 0 (writeChanges w)) (\rows => gatherAll (childKey rows) keyings)) (\childKeys =>
-    let probes = concatMap (probeStatement defs (readerBinds (concat childKeys))) (commitProbesOf defs checks (foundedBy s w) w) in
-    case bodies of
+  andThen (gatherAll (childKey (zip (map rowsOf [0 .. length changes]) changes)) keyings) (\childKeys =>
+    let probes = concatMap (probeStatement defs (readerBinds (concat childKeys))) (commitProbesOf defs checks (foundedBy s w) w)
+        splits = zip [0 .. length changes] readsPer in
+    case bodiesOf 0 0 fills splits stmts (strata w) of
       (b :: bs) => Done (MkProgramFacts w.path (WriteBody (MkNonEmpty b bs) (closingOf rb probes)))
-      [] => Internal (MkIce InAnalysisCatalogue (WasEmpty (EmptyOf MStatement) (SubjectDecl w.path))))))
+      [] => Internal (MkIce InAnalysisCatalogue (WasEmpty (EmptyOf MStatement) (SubjectDecl w.path))))))))
   where
-    changeReads : Write.Change (rosterOf (envOf s)) -> Outcome (List ReadAccess)
-    changeReads c = readAccesses w.at (termsReads (MkSomeRel [] [] c.inputHeading c.input
+    changes : List (Write.Change (rosterOf (envOf s)) w.letEnv)
+    changes = writeChanges w
+
+    lets : List (Nat, SomeLet (rosterOf (envOf s)))
+    lets = let ls = letsInOrder w.lets in zip [0 .. length ls] ls
+
+    -- let i's split read
+    letFill : (Nat, SomeLet (rosterOf (envOf s))) -> Outcome SplitRead
+    letFill (i, l) = andThen (readAccesses w.at (termsReads [MkSomeRel l.before [] l.letHeading l.letBody])) (\rs => case rs of
+      (r :: more) => Done (MkSplitRead (FillsLet i) (MkNonEmpty r more))
+      [] => Refused (MkNonEmpty (MkRefusal (InDescription l.letAt) (NotImplemented LetReadingNoRelation)) []))
+
+    changeReads : Write.Change (rosterOf (envOf s)) w.letEnv -> Outcome (List ReadAccess)
+    changeReads c = readAccesses w.at (termsReads (MkSomeRel w.letEnv [] c.inputHeading c.input
                        :: map (\g => MkSomeRel [] [c.inputHeading] (predHeading g) (predBody g)) c.guards))
 
     -- each change with how its key terms read its input rows: by its split read (numbered across the function from
-    -- n) where its input or guards read the catalogue, else by its input, as stratumBodies numbers them
-    rowsOfChanges : Nat -> List (Write.Change (rosterOf (envOf s))) -> Outcome (List (InputRows, Write.Change (rosterOf (envOf s))))
-    rowsOfChanges _ [] = Done []
-    rowsOfChanges n (c :: cs) = andThen (changeReads c) (\rs => case rs of
-      [] => mapOutcome ((ByInput, c) ::) (rowsOfChanges n cs)
-      (_ :: _) => mapOutcome ((BySplitRead n, c) ::) (rowsOfChanges (S n) cs))
 
-    -- a keyed check's key as the write's one insert into its child writes it (none where it inserts there not once)
-    childKey : List (InputRows, Write.Change (rosterOf (envOf s))) -> ParentKeying -> Outcome (List (ConstraintRef, GroupKey))
+    numbersFrom : Nat -> Nat -> List Nat
+    numbersFrom _ Z = []
+    numbersFrom a (S m) = a :: numbersFrom (S a) m
+
+    -- Each let's and each split change's split read's number, across the function: stratum k's lets' first (in order),
+    -- then its changes' whose input or guards read the catalogue (`reads`, in change order).
+    numberSplits : (k : Nat) -> (i : Nat) -> (n : Nat) -> List Nat -> List (Nat, Nat) -> List (Stratum (rosterOf (envOf s)) w.letEnv)
+                -> List Bool -> Numbering
+    numberSplits _ _ _ ls cs [] _ = MkNumbering ls cs
+    numberSplits k i n ls cs (st :: rest) reads =
+      let m = length (filter (\(_, l) => l.letStratum == k) lets)
+          here = length (stratumChanges st)
+          mine = zip [i .. i + here] (take here reads)
+          split = map fst (filter snd mine)
+          n' = n + m in
+      numberSplits (S k) (i + here) (n' + length split) (ls ++ numbersFrom n m) (cs ++ zip split [n' .. n' + length split])
+        rest (drop here reads)
+
+    -- Each stratum's body: its lets' split reads (in order), its changes' split reads (in change order), then its
+    -- changes' statements.
+    bodiesOf : (k : Nat) -> (i : Nat) -> List SplitRead -> List (Nat, List ReadAccess) -> List Statement
+            -> List (Stratum (rosterOf (envOf s)) w.letEnv) -> List StratumBody
+    bodiesOf _ _ _ _ _ [] = []
+    bodiesOf k i fills splits stmts (st :: rest) =
+      let here = length (stratumChanges st)
+          mine = filter (\f => case f.feeds of { FillsLet j => elem j (map fst (filter (\(_, l) => l.letStratum == k) lets)); FeedsChange _ => False }) fills
+          own = concatMap (\(c, rs) => case rs of { [] => []; (r :: more) => [MkSplitRead (FeedsChange c) (MkNonEmpty r more)] }) (take here splits) in
+      case take here stmts of
+        (x :: xs) => MkStratumBody (mine ++ own) (MkNonEmpty x xs) :: bodiesOf (S k) (i + here) fills (drop here splits) (drop here stmts) rest
+        [] => bodiesOf (S k) (i + here) fills (drop here splits) (drop here stmts) rest
+
+    childKey : List (InputRows, Write.Change (rosterOf (envOf s)) w.letEnv) -> ParentKeying -> Outcome (List (ConstraintRef, GroupKey))
     childKey cs k =
       case filter (\(_, c) => andB (relRefName c.target == k.child) (isInsert c.op)) cs of
         [(rows, c)] => mapOutcome (\found => case found of { Found key => [(k.ref, key)]; Missing => [] })
@@ -2058,7 +2134,7 @@ writeFacts s defs checks keyings w =
 
     -- a change's statement: its relation's access and its native foreign key checks, each read off its relation's
     -- checked declaration (found once by the change's target)
-    changeStatement : InputRows -> Write.Change (rosterOf (envOf s)) -> Outcome Statement
+    changeStatement : InputRows -> Write.Change (rosterOf (envOf s)) w.letEnv -> Outcome Statement
     changeStatement rows c =
       case relationNamed s (relRefName c.target) of
         Found r => andThen (bindingOf s rows c r) (\bs =>
@@ -2067,31 +2143,10 @@ writeFacts s defs checks keyings w =
                                (parentBindings s keyings rows c))
         Missing => Internal (MkIce InAnalysisCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName c.target)))))
 
-    -- change i's split read (split read n) where its input or guards read the catalogue, and its statement, its key
-    -- terms read off that split read's rows
-    changeParts : Nat -> Nat -> Write.Change (rosterOf (envOf s)) -> Outcome (List SplitRead, Statement)
-    changeParts i n c = andThen (changeReads c) (\rs => case rs of
-      [] => mapOutcome (\st => ([], st)) (changeStatement ByInput c)
-      (r :: more) => mapOutcome (\st => ([MkSplitRead i (MkNonEmpty r more)], st)) (changeStatement (BySplitRead n) c))
-
-    -- the changes after a stratum's first, from change i and split read n, with the change and split read after them
-    laterParts : Nat -> Nat -> List (Write.Change (rosterOf (envOf s))) -> Outcome (List SplitRead, List Statement, Nat, Nat)
-    laterParts i n [] = Done ([], [], i, n)
-    laterParts i n (c :: cs) = andThen (changeParts i n c) (\(sp, st) =>
-      mapOutcome (\(sps, sts, i', n') => (sp ++ sps, st :: sts, i', n')) (laterParts (S i) (n + length sp) cs))
-
-    -- each stratum's body, its changes numbered from change i and its split reads from n
-    stratumBodies : Nat -> Nat -> List (Stratum (rosterOf (envOf s))) -> Outcome (List StratumBody)
-    stratumBodies _ _ [] = Done []
-    stratumBodies i n (MkStratum c cs :: rest) =
-      andThen (changeParts i n c) (\(sp, st) =>
-      andThen (laterParts (S i) (n + length sp) cs) (\(sps, sts, i', n') =>
-      mapOutcome (MkStratumBody (sp ++ sps) (MkNonEmpty st sts) ::) (stratumBodies i' n' rest)))
-
     -- the read-backs' one statement: their reads of the catalogue at one snapshot, where they read any
     readBackStatement : Outcome ReadBackFacts
     readBackStatement =
-      let backs = concatMap (\(MkReadBack _ t p) => nestedRoots [] t p) (readBacks w)
+      let backs = concatMap (\(MkReadBack _ t p) => nestedRoots w.letEnv [] t p) (readBacks w)
                   ++ map (\a => MkSomeRel [] [] a.armHead a.armRel) (answerArms w.outcome) in
       andThen (readAccesses w.at (termsReads backs)) (\rs =>
         Done (case rs of

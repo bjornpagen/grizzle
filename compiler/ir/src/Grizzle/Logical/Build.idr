@@ -683,7 +683,7 @@ opKey UpdateOp = "u"
 opKey DeleteOp = "d"
 opKey DeleteUnderOp = "du"
 
-changeKey : RosterSpell r -> (Change r) -> List String
+changeKey : RosterSpell r -> (Change r ls) -> List String
 changeKey sp (MkChange op th tref ih input gs asg) =
   opKey op :: tk (qualNameKey (relRefName tref)) :: tk (headingKey sp th) :: tk (headingKey sp ih) :: relKey sp input
   ++ nk (length gs) :: concatMap (\(MkRowPred ph b) => tk (headingKey sp ih) :: tk (headingKey sp ph) :: relKey sp b) gs
@@ -703,8 +703,12 @@ readKey sp tag (MkReadIR p _ card ps _ plan pg gs _ _) =
 export
 programKey : RosterSpell r -> (LogicalProgram r) -> String
 programKey sp (ReadLogical r) = fastConcat (readKey sp "r" r)
-programKey sp (WriteLogical (MkWriteIR p _ md ps strata rbs gs _ _ es ans)) = fastConcat
+programKey sp (WriteLogical (MkWriteIR p _ md ps le lts strata rbs gs _ _ es ans)) = fastConcat
   ("u" :: pathKey p :: (case md of { CallMode => "c"; LoadMode => "l" }) :: nk (length ps) :: concatMap (paramKey sp) ps
+   -- a program of no let keys as before lets existed, so its digest (and every contract id over it) stands
+   ++ (case letsInOrder lts of
+         [] => []
+         ls@(_ :: _) => "l" :: nk (length ls) :: concatMap (\l => nk l.letStratum :: tk (headingKey sp l.letHeading) :: relKey sp l.letBody) ls)
    ++ strataKey strata
    ++ nk (length rbs) :: concatMap (\(MkReadBack n _ plan) => tk (userNameText n) :: planKey sp plan) rbs
    -- an ungated program's key is its key before gates existed, so its digest (and every contract id over it) stands
@@ -720,11 +724,11 @@ programKey sp (WriteLogical (MkWriteIR p _ md ps strata rbs gs _ _ es ans)) = fa
          AnswersArms as l _ => "o" :: nk (length as) :: concatMap (\a => tk (userNameText (armTagName a.arm)) :: tk (headingKey sp a.armHead) :: relKey sp a.armRel) (as ++ [l])))
   where
     -- each change marked as one statement
-    changesKey : List (Change r) -> List String
+    changesKey : List (Change r le) -> List String
     changesKey = concatMap (\c => nk 1 :: changeKey sp c)
     -- a program of one stratum keys as its changes alone, as before strata were admitted, so its digest (and every
     -- contract id over it) stands; one of more strata states each stratum's count
-    strataKey : List (Stratum r) -> List String
+    strataKey : List (Stratum r le) -> List String
     strataKey [st] = nk (length (stratumChanges st)) :: changesKey (stratumChanges st)
     strataKey sts = "S" :: nk (length sts) :: concatMap (\st => nk (length (stratumChanges st)) :: changesKey (stratumChanges st)) sts
 

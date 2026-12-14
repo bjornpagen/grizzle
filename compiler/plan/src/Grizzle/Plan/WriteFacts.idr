@@ -18,13 +18,23 @@ record ChangeFact where
   binds : List GroupBinding
   oneRow : Bool
 
-||| A write function's statement parts, as its catalogue states them: the changes it reads stored rows for by split
-||| reads (their indices, in change order), and its change statements' facts (in order).
+||| A write function's statement parts, as its catalogue states them: what each of its split reads feeds, in the
+||| function's order (split read n is entry n), and its change statements' facts (in order).
 public export
 record WriteParts where
   constructor MkWriteParts
-  splitChanges : List Nat
+  splitFeeds : List SplitFeeds
   changes : List ChangeFact
+
+||| The changes a write reads stored rows for by split reads of their own, each with its split read's number.
+export
+changeSplitsOf : WriteParts -> List (Nat, Nat)
+changeSplitsOf p = concatMap (\(n, f) => case f of { FeedsChange i => [(i, n)]; FillsLet _ => [] }) (zip [0 .. length p.splitFeeds] p.splitFeeds)
+
+||| Each let's split read's number, the first let first.
+export
+letSplitsOf : WriteParts -> List Nat
+letSplitsOf p = concatMap (\(n, f) => case f of { FillsLet _ => [n]; FeedsChange _ => [] }) (zip [0 .. length p.splitFeeds] p.splitFeeds)
 
 -- A statement's first access is its target: a change's write, or a probe's read.
 isProbe : Statement -> Bool
@@ -50,6 +60,6 @@ writePartsOf cat path = case findFirst (\p => p.path == path) cat.programs of
     let bodies = neToList strata
         all = concatMap (\b => neToList b.statements) bodies ++ closing
         changes = filter (\s => not (isProbe s) && isWrite s) all in
-    Found (MkWriteParts (concatMap (\b => map (.change) b.splitReads) bodies) (map changeFact changes))
+    Found (MkWriteParts (concatMap (\b => map (.feeds) b.splitReads) bodies) (map changeFact changes))
   _ => Missing
 

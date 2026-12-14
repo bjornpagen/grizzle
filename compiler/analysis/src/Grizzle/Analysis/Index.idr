@@ -879,7 +879,7 @@ writeDemands s w = mapOutcome concat (gatherAll keyProbe (writeChanges w))
     keyed DeleteOp = True
     keyed DeleteUnderOp = True
 
-    keyProbe : (Change r) -> Outcome (List (SeekDemand s))
+    keyProbe : (Change r ls) -> Outcome (List (SeekDemand s))
     keyProbe c =
       if keyed c.op
         then case relRefKeys c.target of

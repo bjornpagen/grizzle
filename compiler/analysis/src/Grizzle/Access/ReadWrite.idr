@@ -203,7 +203,7 @@ assignmentCalls eq s (AssignKept rest) = assignmentCalls eq s rest
 ||| One change against its operation's grant, with its touches. Its relation is found once, by the change's target
 ||| (relationNamed, the boundary until the IR carries its Decl); a changed relation the catalogue lacks is the
 ||| pipeline's bug.
-changeWithin : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> ViewsFor vs p -> Change (rosterOf (envOf cs)) -> Outcome (List Touch)
+changeWithin : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> {0 ls : List (Heading (rosterOf (envOf cs)))} -> ViewsFor vs p -> Change (rosterOf (envOf cs)) ls -> Outcome (List Touch)
 changeWithin s cs v c = case relationNamed cs rel of
   Missing => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
   Found r => mapOutcome fst (both (bySite r (siteOf c)) (allOf [assignmentCalls (refinementEqOf (rosterOf (envOf cs))) s (assignment c), noCascade s cs r]))

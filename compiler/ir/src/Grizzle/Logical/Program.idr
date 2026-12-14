@@ -78,32 +78,42 @@ programScans (WriteLogical w) = scans w
 mutual
   ||| Every relation of a nested plan, each under the rows of its ancestors.
   export
-  nestedRoots : (cenv : List (Heading r)) -> (t : (OutTy r)) -> NestedPlan {r} [] cenv t -> List (SomeRel r)
-  nestedRoots cenv (OutNode h cs) (MkNestedPlan root _ kids) = MkSomeRel [] cenv h root :: kidRoots (h :: cenv) cs kids
+  nestedRoots : (renv : List (Heading r)) -> (cenv : List (Heading r)) -> (t : (OutTy r)) -> NestedPlan {r} renv cenv t -> List (SomeRel r)
+  nestedRoots renv cenv (OutNode h cs) (MkNestedPlan root _ kids) = MkSomeRel renv cenv h root :: kidRoots renv (h :: cenv) cs kids
 
-  kidRoots : (ctx : List (Heading r)) -> (cs : List (OutChild r)) -> Children {r} [] ctx cs -> List (SomeRel r)
-  kidRoots _ [] NoChildren = []
-  kidRoots ctx (MkOutChild _ _ t :: cs) (Child _ _ p ks) = nestedRoots ctx t p ++ kidRoots ctx cs ks
+  kidRoots : (renv : List (Heading r)) -> (ctx : List (Heading r)) -> (cs : List (OutChild r)) -> Children {r} renv ctx cs -> List (SomeRel r)
+  kidRoots _ _ [] NoChildren = []
+  kidRoots renv ctx (MkOutChild _ _ t :: cs) (Child _ _ p ks) = nestedRoots renv ctx t p ++ kidRoots renv ctx cs ks
 
 ||| Every relation a program evaluates: a read's plan (every nesting depth), a write's inputs, guards and read-backs, and its outcome arms.
 export
 programTerms : (LogicalProgram r) -> List (SomeRel r)
-programTerms (ReadLogical r) = nestedRoots [] (readTy r) (readPlan r)
+programTerms (ReadLogical r) = nestedRoots [] [] (readTy r) (readPlan r)
 programTerms (WriteLogical w) =
-  writeReads w ++ concatMap (\(MkReadBack _ t p) => nestedRoots [] t p) (readBacks w)
+  writeReads w ++ concatMap (\(MkReadBack _ t p) => nestedRoots w.letEnv [] t p) (readBacks w)
   ++ map (\a => MkSomeRel [] [] a.armHead a.armRel) (answerArms w.outcome)
 
-||| A pass over one relation of a program: the relation replaced, and a log.
+||| A pass over one relation under the lets `renv`: the relation replaced, and a log.
+public export
+0 VisitIn : (r : Roster) -> List (Heading r) -> Type -> Type
+VisitIn r renv a = {0 cenv : List (Heading r)} -> {0 h : (Heading r)} -> Rel renv cenv h -> Outcome (Rel renv cenv h, List a)
+
+||| A pass over one relation of a read: the relation replaced, and a log.
 public export
 0 Visit : Roster -> Type -> Type
-Visit r a = {0 cenv : List (Heading r)} -> {0 h : (Heading r)} -> Rel [] cenv h -> Outcome (Rel [] cenv h, List a)
+Visit r a = VisitIn r [] a
+
+||| A pass over one relation of any program, under any lets (a write's changes read its lets).
+public export
+0 VisitAll : Roster -> Type -> Type
+VisitAll r a = {0 renv, cenv : List (Heading r)} -> {0 h : (Heading r)} -> Rel renv cenv h -> Outcome (Rel renv cenv h, List a)
 
 mutual
-  travPlan : Visit r a -> NestedPlan {r} [] cenv t -> Outcome (NestedPlan [] cenv t, List a)
+  travPlan : VisitIn r renv a -> NestedPlan {r} renv cenv t -> Outcome (NestedPlan renv cenv t, List a)
   travPlan f (MkNestedPlan root o kids) = andThen (f root) (\rr =>
     mapOutcome (\kr => (MkNestedPlan (Builtin.fst rr) o (Builtin.fst kr), Builtin.snd rr ++ Builtin.snd kr)) (travKids f kids))
 
-  travKids : Visit r a -> Children {r} [] ctx cs -> Outcome (Children [] ctx cs, List a)
+  travKids : VisitIn r renv a -> Children {r} renv ctx cs -> Outcome (Children renv ctx cs, List a)
   travKids _ NoChildren = Done (NoChildren, [])
   travKids f (Child n c p ks) = andThen (travPlan f p) (\pr =>
     mapOutcome (\kr => (Child n c (Builtin.fst pr) (Builtin.fst kr), Builtin.snd pr ++ Builtin.snd kr)) (travKids f ks))
@@ -112,7 +122,7 @@ travList : (x -> Outcome (x, List a)) -> List x -> Outcome (List x, List a)
 travList _ [] = Done ([], [])
 travList g (x :: xs) = andThen (g x) (\xr => mapOutcome (\rr => (Builtin.fst xr :: Builtin.fst rr, Builtin.snd xr ++ Builtin.snd rr)) (travList g xs))
 
-travChange : Visit r a -> (Change r) -> Outcome ((Change r), List a)
+travChange : VisitAll r a -> (Change r ls) -> Outcome ((Change r ls), List a)
 travChange f (MkChange op th tref ih irel gs asg) = andThen (f irel) (\ir =>
   mapOutcome (\gr => (MkChange op th tref ih (Builtin.fst ir) (Builtin.fst gr) asg, Builtin.snd ir ++ Builtin.snd gr)) (travList guard gs))
   where
@@ -127,19 +137,24 @@ traverseReadRels f (MkReadIR p at card ps ty plan pg gs sc pr) = mapOutcome (\x 
 ||| Every relation of a program replaced by a pass, in `programTerms`' order: a read's plan at every nesting depth, a
 ||| write's inputs and guards, then its read-backs.
 export
-traverseProgramRels : Visit r a -> (LogicalProgram r) -> Outcome ((LogicalProgram r), List a)
-traverseProgramRels f (ReadLogical r) = mapOutcome (\(r', l) => (ReadLogical r', l)) (traverseReadRels f r)
-traverseProgramRels f (WriteLogical w) =
-  andThen (travList stratum (strata w)) (\(ss', l1) =>
-    andThen (travList readBack (readBacks w)) (\(rbs', l2) =>
-    mapOutcome (\(o', l3) => (WriteLogical ({ strata := ss', readBacks := rbs', outcome := o' } w), l1 ++ l2 ++ l3))
-      (answer w.outcome)))
+traverseProgramRels : VisitAll r a -> (LogicalProgram r) -> Outcome ((LogicalProgram r), List a)
+traverseProgramRels f (ReadLogical r) = mapOutcome (\(r', l) => (ReadLogical r', l)) (traverseReadRels (\q => f q) r)
+traverseProgramRels f (WriteLogical (MkWriteIR p at md ps le lts sts rbs gs sc wr es o)) =
+  andThen (travLets lts) (\(lts', l0) =>
+  andThen (travList stratum sts) (\(sts', l1) =>
+  andThen (travList readBack rbs) (\(rbs', l2) =>
+    mapOutcome (\(o', l3) => (WriteLogical (MkWriteIR p at md ps le lts' sts' rbs' gs sc wr es o'), l0 ++ l1 ++ l2 ++ l3))
+      (answer o))))
   where
-    stratum : (Stratum r) -> Outcome ((Stratum r), List a)
+    travLets : Lets r ls -> Outcome (Lets r ls, List a)
+    travLets NoLets = Done (NoLets, [])
+    travLets (LetThen rest k lat h body) = andThen (travLets rest) (\(rest', l1) =>
+      mapOutcome (\(body', l2) => (LetThen rest' k lat h body', l1 ++ l2)) (f body))
+    stratum : (Stratum r le) -> Outcome ((Stratum r le), List a)
     stratum (MkStratum c cs) = andThen (travChange f c) (\(c', l1) =>
       mapOutcome (\(cs', l2) => (MkStratum c' cs', l1 ++ l2)) (travList (travChange f) cs))
-    readBack : (ReadBack r) -> Outcome ((ReadBack r), List a)
-    readBack (MkReadBack n t p) = mapOutcome (\(p', l) => (MkReadBack n t p', l)) (travPlan f p)
+    readBack : (ReadBack r le) -> Outcome ((ReadBack r le), List a)
+    readBack (MkReadBack n t p) = mapOutcome (\(p', l) => (MkReadBack n t p', l)) (travPlan (\q => f q) p)
     arm : OutcomeArm r w' -> Outcome (OutcomeArm r w', List a)
     arm (MkOutcomeArm n h t) = mapOutcome (\(t', l) => (MkOutcomeArm n h t', l)) (f t)
     -- the last arm rewritten keeps its proof of one row, decided again over the rewritten term
@@ -148,5 +163,5 @@ traverseProgramRels f (WriteLogical w) =
     answer (AnswersArms as l _) = andThen (travList arm as) (\(as', l1) => andThen (arm l) (\(l', l2) =>
       case yieldsOne l'.armRel of
         YieldsOneRow p => Done (AnswersArms as' l' p, l1 ++ l2)
-        MayYieldNone => Internal (MkIce InLogicalBuild (Rejected TotalityLost (SubjectNode w.at)))))
+        MayYieldNone => Internal (MkIce InLogicalBuild (Rejected TotalityLost (SubjectNode at)))))
 

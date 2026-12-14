@@ -264,14 +264,14 @@ export
 lockPointOf : RobustPlan cat -> ProgramIx cat dp -> Nat
 lockPointOf rp ix = pointOf (lockPlacementOf rp ix)
 
-||| The Changes whose source queries a program reads before its lock statement, in Change order: split read n is
-||| Change n of this list. Its length is the program's lock point where that point is late; at lock point 0 the
+||| What each split read a program reads before its lock statement feeds (its lets, then its Changes, in order): split
+||| read n is entry n of this list. Its length is the program's lock point where that point is late; at lock point 0 the
 ||| split reads still run, after the lock statement (the catalogue's statements, and so their positions, never
 ||| depend on the plan).
 export
-splitReadsOf : {cat : Catalogue} -> RobustPlan cat -> ProgramIx cat dp -> List Nat
+splitReadsOf : {cat : Catalogue} -> RobustPlan cat -> ProgramIx cat dp -> List SplitFeeds
 splitReadsOf _ ix = case indexList (programIndexOf ix) cat.programs of
   Found p => case p.body of
-    WriteBody strata _ => map (\r => r.change) (leadingSplitReads strata)
+    WriteBody strata _ => map (.feeds) (leadingSplitReads strata)
     SnapshotRead _ => []
   Missing => []
