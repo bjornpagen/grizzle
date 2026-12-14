@@ -47,6 +47,9 @@ const root = "TimebackLists"
 /** The input naming the archived QTI checkout (a directory holding packages/timeback, as `git archive` of qti-pie wrote it). */
 const archiveInput = "GRIZZLE_QTI_V1_ARCHIVE"
 
+/** The logins next-gate's installation declares, each replacing v1's of the same name. */
+const nextLogins = ["timeback_loader_app", "timeback_reader_app", "timeback_writer_app"] as const
+
 /** The frozen v1 engine at QTI's T1 pin. */
 const t1Pin = "2248ec0478533597a0b77370a3ed01324da669e2"
 
@@ -190,6 +193,8 @@ interface Source {
 	readonly name: "T1" | "C4"
 	readonly media: string
 	readonly renames: ReadonlyArray<string>
+	/** Each Next login and the v1 login it replaces (`<v1 login>=<Next login>`). */
+	readonly logins: (r: Run) => ReadonlyArray<string>
 	/** The directory holding the v1 snapshot.json the crossing reads. */
 	readonly snapshotDir: (r: Run) => string
 	/** v1's own install of the layout, after T1's. */
@@ -225,6 +230,7 @@ const t1Source: Source = {
 	name: "T1",
 	media: "timeback_stored",
 	renames: [],
+	logins: (r) => Arr.map(nextLogins, (l) => `${r.prefix}__timeback_lists__${l}=l__${root}__${l}`),
 	snapshotDir: (r) => `${r.timeback}/migrations/qti`,
 	layout: () => Effect.succeed(held),
 	drift: (r) => t1(r, "drift")
@@ -315,6 +321,8 @@ const c4Source: Source = {
 	name: "C4",
 	media: "qti_history",
 	renames: ["History=TimebackStored", "Lists=TimebackLists"],
+	logins: () =>
+		Arr.map(nextLogins, (l) => `qti__${Str.replace("timeback_", "")(l)}=l__${root}__${l}`),
 	snapshotDir: (r) => `${c4Migrations(r)}/qti`,
 	layout: (r) =>
 		Effect.gen(function* () {
@@ -564,16 +572,6 @@ const phases: ReadonlyArray<Phase> = [
 				yield* rows(
 					r.member,
 					r.database,
-					`ALTER ROLE "${who}" SET createrole_self_grant = 'set, inherit'`
-				)
-				yield* rows(
-					r.member,
-					r.database,
-					`GRANT SET ON PARAMETER grizzle_w.claims, pg_plan_advice.advice TO "${who}"`
-				)
-				yield* rows(
-					r.member,
-					r.database,
 					`DO $$ DECLARE s text; BEGIN FOR s IN SELECT nspname FROM pg_catalog.pg_namespace WHERE nspname !~ '^pg_' AND nspname NOT IN ('information_schema', 'public') LOOP EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', s, '${who}'); EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA %I TO %I', s, '${who}'); END LOOP; END $$`
 				)
 				const drafted = yield* next(r, ["migrate", "new", "grizzle.config.ts", "init"])
@@ -599,7 +597,8 @@ const phases: ReadonlyArray<Phase> = [
 					root,
 					"--from",
 					r.source.snapshotDir(r),
-					...Arr.flatMap(r.source.renames, (n) => ["--rename", n])
+					...Arr.flatMap(r.source.renames, (n) => ["--rename", n]),
+					...Arr.flatMap(r.source.logins(r), (n) => ["--replaces", n])
 				]),
 				(ran) =>
 					ran.status === 0 && Arr.join(ran.lines, "\n") === `migrations/${root}/2_crossing`
@@ -608,15 +607,36 @@ const phases: ReadonlyArray<Phase> = [
 			)
 	},
 	{
-		name: "6. grizzle migrate applies the crossing in its transaction",
+		name: "6. grizzle migrate refuses the crossing while v1's replaced logins reach the moved tables, naming the REVOKEs; run as v1's owner, the crossing applies",
 		run: (r) =>
-			Effect.map(next(r, ["migrate", "grizzle.config.ts", "--lock-wait", "30"]), (ran) =>
-				ran.status === 0 &&
-				Arr.join(ran.lines, "\n") ===
-					`migrations/${root}/1_init already applied\nmigrations/${root}/2_crossing applied`
+			Effect.gen(function* () {
+				const refused = yield* next(r, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
+				const revokes = Arr.filter(
+					Arr.flatMap(refused.lines, (l) => Str.split(l, "\n")),
+					Str.startsWith("REVOKE ")
+				)
+				if (refused.status === 0 || revokes.length === 0) {
+					return failed(`the first migrate: ${linesText(refused)}`)
+				}
+				const none = yield* rows(
+					r.member,
+					r.database,
+					`SELECT count(*) FROM "TimebackStored"."MediaAddress"`
+				)
+				if (Arr.join(none, "") !== "0") {
+					return failed(`a refused crossing left rows: ${Arr.join(none, "")}`)
+				}
+				const revoked = yield* asOwner(r.member, r.database, Arr.join(revokes, "\n"))
+				if (Option.isSome(revoked)) {
+					return failed(`v1's owner running ${Arr.join(revokes, " ")}: ${revoked.value}`)
+				}
+				const ran = yield* next(r, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
+				return ran.status === 0 &&
+					Arr.join(ran.lines, "\n") ===
+						`migrations/${root}/1_init already applied\nmigrations/${root}/2_crossing applied`
 					? held
-					: failed(`migrate: ${linesText(ran)}`)
-			)
+					: failed(`migrate after the revokes (${Arr.join(revokes, " ")}): ${linesText(ran)}`)
+			})
 	},
 	{
 		name: "7. every Next media relation holds exactly v1's rows, both ways",
@@ -645,7 +665,7 @@ const phases: ReadonlyArray<Phase> = [
 			})
 	},
 	{
-		name: "10. a v1 source of a format no declared source reads is refused by the engine (GZ1201)",
+		name: "10. the engine refuses a v1 source of a format no declared source reads (GZ1201), and a replaced login the contract does not hold (GZ1208)",
 		run: (r) =>
 			Effect.scoped(
 				Effect.gen(function* () {
@@ -658,9 +678,23 @@ const phases: ReadonlyArray<Phase> = [
 						Str.replace(format, "14:undeclared")(text)
 					)
 					const ran = yield* next(r, ["migrate", "cross", "grizzle.config.ts", root, "--from", dir])
-					return ran.status === 1 && Arr.some(ran.lines, Str.includes("GZ1201"))
+					if (ran.status !== 1 || !Arr.some(ran.lines, Str.includes("GZ1201"))) {
+						return failed(`migrate cross of an undeclared format: ${linesText(ran)}`)
+					}
+					const unheld = yield* next(r, [
+						"migrate",
+						"cross",
+						"grizzle.config.ts",
+						root,
+						"--from",
+						r.source.snapshotDir(r),
+						...Arr.flatMap(r.source.renames, (n) => ["--rename", n]),
+						"--replaces",
+						"v1_nobody=l__nobody"
+					])
+					return unheld.status === 1 && Arr.some(unheld.lines, Str.includes("GZ1208"))
 						? held
-						: failed(`migrate cross: ${linesText(ran)}`)
+						: failed(`migrate cross naming no login of the contract: ${linesText(unheld)}`)
 				})
 			).pipe(Effect.orDie)
 	},
@@ -764,6 +798,14 @@ const crossesIntoNext = (source: Source) =>
 							const project = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-cross-" })
 							const scratch = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-cross-v1-" })
 							yield* gateProjectAt(checkoutRoot, project)
+							const config = yield* fs.readFileString(`${project}/grizzle.config.ts`)
+							yield* fs.writeFileString(
+								`${project}/grizzle.config.ts`,
+								Str.replace(
+									`installer: "bootstrapSuperuser"`,
+									`installer: "managedAdministrator"`
+								)(config)
+							)
 							const before = yield* rows(clone.member, clone.name, "SELECT rolname FROM pg_roles")
 							const run: Run = {
 								member: clone.member,

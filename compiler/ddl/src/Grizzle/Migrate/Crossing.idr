@@ -22,11 +22,14 @@
 ||| refuses (raising) when a v1 relation without a Next counterpart holds rows or a carried Next relation already holds any, then copies
 ||| each carried relation set-wise (`INSERT INTO next SELECT ... FROM v1`, in foreign-key order, no row leaving the
 ||| server); `02-verify.sql` holds each carried relation equal to its v1 source as multisets, both ways, every column
-||| compared at v1's type (so a cast that loses anything is refused) and each recoded column at Next's codes.
+||| compared at v1's type (so a cast that loses anything is refused) and each recoded column at Next's codes. After them, each
+||| declared v1 login the installation's logins replace must reach no moved table any more, or the crossing is refused
+||| with the REVOKE statements v1's owner runs (loginsEnded): the crossing carries no secret and revokes nothing itself.
 module Grizzle.Migrate.Crossing
 
 import Data.List
 import Data.List.Quantifiers
+import Data.List1
 import Data.String
 import Decidable.Equality
 import Grizzle.Base.Prelude
@@ -139,6 +142,7 @@ record SourceRead where
   constructor MkSourceRead
   format : String
   layers : List String
+  logins : List Rename
   relations : List V1Relation
   renames : List Rename
   rosters : List V1Roster
@@ -223,13 +227,14 @@ readRoster p (JObject [("name", n), ("slots", ss)]) =
   [| MkV1Roster (readText (p ++ [AtKey "name"]) n) (readEach (p ++ [AtKey "slots"]) readSlot ss) |]
 readRoster p _ = bad p "{name, slots}"
 
-||| The request's `source`, its paths from the source's root: `{format, layers, relations, renames, rosters}`.
+||| The request's `source`, its paths from the source's root: `{format, layers, logins, relations, renames, rosters}`;
+||| a login is a `{from, to}` pair: the v1 login role `from` that the installation's login role `to` replaces.
 export
 readSource : Json -> Either SourceUnreadable SourceRead
-readSource (JObject [("format", f), ("layers", ls), ("relations", rs), ("renames", ns), ("rosters", os)]) =
-  [| MkSourceRead (readText [AtKey "format"] f) (readEach [AtKey "layers"] readText ls) (readEach [AtKey "relations"] readRelation rs)
+readSource (JObject [("format", f), ("layers", ls), ("logins", gs), ("relations", rs), ("renames", ns), ("rosters", os)]) =
+  [| MkSourceRead (readText [AtKey "format"] f) (readEach [AtKey "layers"] readText ls) (readEach [AtKey "logins"] readRename gs) (readEach [AtKey "relations"] readRelation rs)
                   (readEach [AtKey "renames"] readRename ns) (readEach [AtKey "rosters"] readRoster os) |]
-readSource _ = bad [] "a crossing source: {format, layers, relations, renames, rosters}"
+readSource _ = bad [] "a crossing source: {format, layers, logins, relations, renames, rosters}"
 
 -- v1's spelling of a name -------------------------------------------------------------------------------------------
 
@@ -400,13 +405,15 @@ record Carry where
   moves : All Move (neToList next.columns)
 
 ||| A drafted crossing: the carries in foreign-key order (each after every relation it references), and the v1
-||| relations that must be empty (Next holds no relation for them).
+||| relations that must be empty (Next holds no relation for them), and the v1 logins the installation's logins replace.
 public export
 record Crossing where
   constructor MkCrossing
   layout : V1Layout
   carries : List Carry
   empty : List V1Relation
+  ||| Each declared replacement: the v1 login, and the installation's login (held in its contract) that replaces it.
+  logins : List Rename
 
 -- Deciding -----------------------------------------------------------------------------------------------------------
 
@@ -519,8 +526,8 @@ crossingOf : Snapshot -> SourceRead -> CrossDecided Crossing
 crossingOf s src = case declaredOf src.format of
   Missing => Left [cross [AtKey "format"] (CrossSourceUndeclared src.format)]
   Found d =>
-    case (renameFaults ++ derivedFaults ++ twice, allOf (map carriedOf next)) of
-      ([], Right cs) => map (\o => MkCrossing (layoutOf d) o (filter mustBeEmpty src.relations)) (ordered (concat cs))
+    case (renameFaults ++ derivedFaults ++ twice ++ loginFaults, allOf (map carriedOf next)) of
+      ([], Right cs) => map (\o => MkCrossing (layoutOf d) o (filter mustBeEmpty src.relations) src.logins) (ordered (concat cs))
       (rs, Left more) => Left (rs ++ more)
       (rs, Right _) => Left rs
   where
@@ -546,6 +553,11 @@ crossingOf s src = case declaredOf src.format of
     derivedFaults =
       map (\q => cross [] (CrossNotCarried (MkQualName (MkSchemaName (catalogText q.schema)) (catalogText q.name)) StoredDerived))
           (storedDerived s)
+    -- Every login a contract the installation accepts holds, by its role name.
+    contractLogins : List String
+    contractLogins = concatMap (\c => map (\m => catalogText m.login) (forget (contractMembers c))) (snapshotAccepted s)
+    loginFaults : List Refusal
+    loginFaults = concatMap (\g => if elem g.to contractLogins then [] else [cross g.at (CrossLoginUnheld g.to)]) src.logins
     twice : List Refusal
     twice = concatMap (\n => case sourcesOf n of { (_ :: v :: _) => [cross v.at (CrossSourceTwice n.name)]; _ => [] }) next
     carriedOf : NextRelation -> CrossDecided (List Carry)
@@ -635,13 +647,51 @@ layoutName : V1Layout -> String
 layoutName T1 = "T1"
 layoutName C4 = "C4"
 
+-- The v1 logins the installation's logins replace: each must reach no moved v1 table any more. A login reaches a table
+-- through a privilege of its own, of a role it is a member of (inherited or by SET ROLE: pg_has_role MEMBER), or of
+-- PUBLIC. While one does, the crossing is refused with the REVOKE statements v1's owner runs to end it, read from the
+-- catalogue: each membership through which it reaches one, each table granted to it directly, each table granted to
+-- PUBLIC. The installer revokes nothing of v1's: it owns nothing outside its installation (the owner fence).
+movedTables : Crossing -> String
+movedTables x =
+  "(VALUES " ++ commas (map (\c => "(" ++ sqlLiteral (sqlQual c.source.table) ++ "::pg_catalog.regclass)") x.carries)
+  ++ ") AS moved(tbl)"
+
+accessEnded : Crossing -> Rename -> String
+accessEnded x g =
+  let l = sqlLiteral g.from
+      self = "(SELECT oid FROM pg_catalog.pg_roles WHERE rolname = " ++ l ++ ")"
+      dml = "'SELECT, INSERT, UPDATE, DELETE'"
+      moved = movedTables x
+      holds = \who => "EXISTS (SELECT FROM pg_catalog.pg_roles r WHERE pg_catalog.pg_has_role(" ++ who ++ ", r.oid, 'MEMBER') AND pg_catalog.has_table_privilege(r.oid, moved.tbl, " ++ dml ++ "))"
+      memberships = "SELECT pg_catalog.format('REVOKE %I FROM %I;', g.rolname, " ++ l ++ ") FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles g ON g.oid = m.roleid CROSS JOIN " ++ moved
+                    ++ " WHERE m.member = " ++ self ++ " AND " ++ holds "g.oid"
+      direct = "SELECT pg_catalog.format('REVOKE ALL ON TABLE %s FROM %I;', moved.tbl, " ++ l ++ ") FROM " ++ moved
+               ++ " CROSS JOIN LATERAL pg_catalog.aclexplode(coalesce((SELECT relacl FROM pg_catalog.pg_class WHERE oid = moved.tbl), pg_catalog.acldefault('r', (SELECT relowner FROM pg_catalog.pg_class WHERE oid = moved.tbl)))) AS a WHERE a.grantee = " ++ self
+      toPublic = "SELECT pg_catalog.format('REVOKE ALL ON TABLE %s FROM PUBLIC;', moved.tbl) FROM " ++ moved
+               ++ " WHERE pg_catalog.has_table_privilege('public', moved.tbl, " ++ dml ++ ")"
+      reach = "SELECT FROM " ++ moved ++ " WHERE " ++ holds l ++ " OR pg_catalog.has_table_privilege('public', moved.tbl, " ++ dml ++ ")"
+      what = "the v1 login " ++ g.from ++ ", which " ++ g.to ++ " replaces" in
+  "  IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = " ++ l ++ ") THEN "
+  ++ raise ("grizzle crossing: no role is named " ++ g.from ++ ", the v1 login " ++ g.to ++ " is declared to replace") ++ " END IF;\n"
+  ++ "  SELECT pg_catalog.string_agg(s, E'\\n' ORDER BY s) INTO fix FROM (" ++ memberships ++ " UNION " ++ direct ++ " UNION " ++ toPublic ++ ") AS fixes(s);\n"
+  ++ "  IF EXISTS (" ++ reach ++ ") THEN RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = "
+  ++ sqlLiteral ("grizzle crossing: " ++ what ++ ", can still read or write the moved v1 tables; as v1's owner, run:")
+  ++ " || E'\\n' || coalesce(fix, " ++ sqlLiteral "(no grant or membership reaches them: it owns them, or is a superuser)" ++ "); END IF;"
+
+||| The access proof of the declared logins, one block: none when nothing moved or no login is declared.
+loginsEnded : Crossing -> List String
+loginsEnded x = case (x.carries, x.logins) of
+  (_ :: _, _ :: _) => ["DO $grizzle$ DECLARE fix text; BEGIN"] ++ map (accessEnded x) x.logins ++ ["END $grizzle$;"]
+  _ => []
+
 ||| The folder's two files, by name: the crossing and its verification.
 export
 crossingFiles : Crossing -> List (String, String)
 crossingFiles x =
   let header = "-- grizzle crossing of a v1 installation (" ++ layoutName x.layout ++ ", " ++ layoutFormat x.layout ++ ") into Next."
       crossing = [header] ++ block (map guardEmpty x.empty ++ map guardFresh x.carries) ++ concatMap insertOf x.carries
-      verify = [header] ++ block (map verifyOf x.carries ++ map guardEmpty x.empty) in
+      verify = [header] ++ block (map verifyOf x.carries ++ map guardEmpty x.empty) ++ loginsEnded x in
   [("01-cross.sql", unlines crossing), ("02-verify.sql", unlines verify)]
 
 -- The snapshot after the folder ------------------------------------------------------------------------------------

@@ -567,6 +567,8 @@ data CrossFault : Type where
   ||| A Next relation the crossing does not fill yet: one whose attribute the database clock fills, a stored derived
   ||| relation, or a cycle of foreign keys among the carried relations (none is deferrable).
   CrossNotCarried : (relation : QualName) -> (why : CrossGap) -> CrossFault
+  ||| A declared replacement naming a login role the installation's contract does not hold.
+  CrossLoginUnheld : (login : String) -> CrossFault
 
 ||| Every refusal of an author's schema description.
 public export
@@ -942,6 +944,7 @@ data RefusalTag : Type where
   TagCrossTypeDiffers : RefusalTag
   TagCrossHandleUnheld : RefusalTag
   TagCrossNotCarried : RefusalTag
+  TagCrossLoginUnheld : RefusalTag
 
 ||| Each tag's code number.
 public export
@@ -1058,6 +1061,7 @@ tagCode TagCrossColumnsDiffer = MkBelow32 1204 Refl
 tagCode TagCrossTypeDiffers = MkBelow32 1205 Refl
 tagCode TagCrossHandleUnheld = MkBelow32 1206 Refl
 tagCode TagCrossNotCarried = MkBelow32 1207 Refl
+tagCode TagCrossLoginUnheld = MkBelow32 1208 Refl
 
 ||| What a code number names: the tag owning it, or no tag.
 public export
@@ -1180,6 +1184,7 @@ codeOwner 1204 = OwnedBy TagCrossColumnsDiffer
 codeOwner 1205 = OwnedBy TagCrossTypeDiffers
 codeOwner 1206 = OwnedBy TagCrossHandleUnheld
 codeOwner 1207 = OwnedBy TagCrossNotCarried
+codeOwner 1208 = OwnedBy TagCrossLoginUnheld
 codeOwner _ = Ownerless
 
 ||| Every tag's code reads back as that tag, so tagCode is injective: no two tags share a code.
@@ -1296,6 +1301,7 @@ codesDistinct TagCrossColumnsDiffer = Refl
 codesDistinct TagCrossTypeDiffers = Refl
 codesDistinct TagCrossHandleUnheld = Refl
 codesDistinct TagCrossNotCarried = Refl
+codesDistinct TagCrossLoginUnheld = Refl
 
 ||| Whether a code lies outside the command line's band, GZ0900 to GZ0999, which packages/cli alone allocates.
 public export
@@ -1416,6 +1422,7 @@ outsideCliBand TagCrossColumnsDiffer = Refl
 outsideCliBand TagCrossTypeDiffers = Refl
 outsideCliBand TagCrossHandleUnheld = Refl
 outsideCliBand TagCrossNotCarried = Refl
+outsideCliBand TagCrossLoginUnheld = Refl
 
 ||| A refusal kind's tag.
 export
@@ -1532,6 +1539,7 @@ refusalTag (CrossRefused (CrossColumnsDiffer _ _ _)) = TagCrossColumnsDiffer
 refusalTag (CrossRefused (CrossTypeDiffers _ _ _ _)) = TagCrossTypeDiffers
 refusalTag (CrossRefused (CrossHandleUnheld _ _)) = TagCrossHandleUnheld
 refusalTag (CrossRefused (CrossNotCarried _ _)) = TagCrossNotCarried
+refusalTag (CrossRefused (CrossLoginUnheld _)) = TagCrossLoginUnheld
 
 ||| A refusal's code number: `GZ` and these four digits.
 export

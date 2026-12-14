@@ -41,6 +41,7 @@ export type Command =
 			readonly root: string
 			readonly from: string
 			readonly renames: ReadonlyArray<{ readonly from: string; readonly to: string }>
+			readonly logins: ReadonlyArray<{ readonly from: string; readonly to: string }>
 	  }
 
 /** How long migrate waits for an installation's history lock: a positive whole number of seconds, in nanoseconds. */
@@ -73,11 +74,13 @@ export const usage = `Usage:
   grizzle plan <config> [--rename <from>=<to>]... [--drop <name>]... [--fill <column>=<value>]...
       whether applying the drafts keeps every object a running binding still uses: one line per
       installation, compatible or breaking with the objects it would break; exit 1 if any is breaking.
-  grizzle migrate cross <config> <key> --from <v1 migrations directory> [--rename <v1 layer>=<layer>]...
+  grizzle migrate cross <config> <key> --from <v1 migrations directory> [--rename <v1 layer>=<layer>]... [--replaces <v1 login>=<login>]...
       draft the crossing of the v1 installation <directory> holds (its snapshot.json, and its tables in the
       database PostgreSQL's environment names) into the installed installation <key>, as
       migrations/<key>/<n>_crossing/: grizzle migrate then carries every row in one transaction, or refuses
-      whatever it cannot carry. A rename maps a v1 layer to the installation's layer of another name.
+      whatever it cannot carry. A rename maps a v1 layer to the installation's layer of another name. Each
+      --replaces names the v1 login role a login role of the installation replaces: the crossing is refused
+      while that v1 login can still read or write a carried table, printing the REVOKE statements to run at v1.
   grizzle migrate <config> --lock-wait <seconds>
       apply each installation's committed folders, in order, to the database PostgreSQL's environment
       names (PGHOST, PGDATABASE, ...): each folder in one transaction under the installation's history
@@ -357,10 +360,10 @@ export const parseCommand = (argv: ReadonlyArray<string>): Parsed => {
 	}
 }
 
-/** `migrate cross`'s arguments after the configuration: the installation's key, `--from <dir>`, then renames. */
+/** `migrate cross`'s arguments after the configuration: the installation's key, `--from <dir>`, then renames and replaced logins. */
 const readCross = (config: string, args: ReadonlyArray<string>): Parsed => {
 	const refused = malformed(
-		"grizzle migrate cross takes its configuration file, the installation's key, --from <v1 migrations directory> and any --rename <v1 layer>=<layer>"
+		"grizzle migrate cross takes its configuration file, the installation's key, --from <v1 migrations directory>, and any --rename <v1 layer>=<layer> and --replaces <v1 login>=<login>"
 	)
 	const [root, flag, from, ...rest] = args
 	if (
@@ -373,11 +376,13 @@ const readCross = (config: string, args: ReadonlyArray<string>): Parsed => {
 		return refused
 	}
 	const renames: Array<{ readonly from: string; readonly to: string }> = []
+	const logins: Array<{ readonly from: string; readonly to: string }> = []
 	for (let i = 0; i < rest.length; i += 2) {
+		const named = rest[i]
 		const value = rest[i + 1]
 		const split = value === undefined ? undefined : splitAt(value, "=")
 		if (
-			rest[i] !== "--rename" ||
+			(named !== "--rename" && named !== "--replaces") ||
 			split === undefined ||
 			split.kind === "whole" ||
 			split.left === "" ||
@@ -385,7 +390,7 @@ const readCross = (config: string, args: ReadonlyArray<string>): Parsed => {
 		) {
 			return refused
 		}
-		renames.push({ from: split.left, to: split.right })
+		;(named === "--rename" ? renames : logins).push({ from: split.left, to: split.right })
 	}
-	return { kind: "command", command: { kind: "migrateCross", config, root, from, renames } }
+	return { kind: "command", command: { kind: "migrateCross", config, root, from, renames, logins } }
 }

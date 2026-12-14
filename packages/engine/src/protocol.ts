@@ -860,6 +860,8 @@ export interface V1Roster {
 export interface CrossSource {
 	readonly format: string
 	readonly layers: ReadonlyArray<string>
+	/** Each Next login and the v1 login it replaces, by role name: the crossing proves the v1 login can no longer reach the moved data. */
+	readonly logins: ReadonlyArray<{ readonly from: string; readonly to: string }>
 	readonly relations: ReadonlyArray<V1Relation>
 	readonly renames: ReadonlyArray<{ readonly from: string; readonly to: string }>
 	readonly rosters: ReadonlyArray<V1Roster>
@@ -872,7 +874,7 @@ const storedText = (s: V1Stored): string =>
 
 /** A crossing source's canonical text. */
 export const crossSourceText = (s: CrossSource): string =>
-	`{"format":${jsonString(s.format)},"layers":[${s.layers.map(jsonString).join(",")}],"relations":[${s.relations
+	`{"format":${jsonString(s.format)},"layers":[${s.layers.map(jsonString).join(",")}],"logins":[${s.logins.map(renameText).join(",")}],"relations":[${s.relations
 		.map(
 			(r) =>
 				`{"columns":[${r.columns.map((c) => `{"column":${jsonString(c.column)},"stored":${storedText(c.stored)}}`).join(",")}],"placement":${r.placement.kind === "layer" ? `{"kind":"layer","name":${jsonString(r.placement.name)}}` : `{"kind":"internals"}`},"relation":${jsonString(r.relation)},"schema":${jsonString(r.schema)},"table":${jsonString(r.table)}}`

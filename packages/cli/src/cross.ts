@@ -228,7 +228,8 @@ export const migrateCross = (
 	engine: Engine,
 	root: string,
 	from: string,
-	renames: ReadonlyArray<{ readonly from: string; readonly to: string }>
+	renames: ReadonlyArray<{ readonly from: string; readonly to: string }>,
+	logins: ReadonlyArray<{ readonly from: string; readonly to: string }>
 ): Effect.Effect<void, CliError, Services> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
@@ -267,6 +268,7 @@ export const migrateCross = (
 		const source: CrossSource = {
 			format: v1.format,
 			layers: v1.layerNames,
+			logins,
 			relations,
 			renames,
 			rosters: v1.rosters

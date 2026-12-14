@@ -264,7 +264,10 @@ const acquire = (
 			h.extensionsAbsent.text,
 			[]
 		)
-		const missing = Arr.map(absent.rows, (row) => ({ extension: row[0] ?? "", schema: row[1] ?? "" }))
+		const missing = Arr.map(absent.rows, (row) => ({
+			extension: row[0] ?? "",
+			schema: row[1] ?? ""
+		}))
 		if (Arr.isReadonlyArrayNonEmpty(missing)) {
 			return yield* cliError(new ExtensionsAbsent({ at: root, missing }))
 		}

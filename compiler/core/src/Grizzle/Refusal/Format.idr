@@ -329,6 +329,7 @@ formatCross (CrossColumnsDiffer r v n) = "v1's " ++ qual r ++ " stores other col
 formatCross (CrossTypeDiffers r a v n) = "the attribute " ++ quoted a ++ " of " ++ qual r ++ " is stored as " ++ quoted v ++ " in v1 and " ++ quoted n ++ " in Next: migrate it to one type first"
 formatCross (CrossHandleUnheld e h) = "v1's enumeration " ++ quoted e ++ " holds " ++ quoted h ++ ", for which the Next codebook holds no live code: declare it in Next, or migrate its rows away at v1, first"
 formatCross (CrossNotCarried r g) = qual r ++ " is not carried: " ++ gapText g
+formatCross (CrossLoginUnheld l) = "the crossing names " ++ quoted l ++ " as a login that replaces a v1 login, and the installation's contract holds no login of that name"
 
 ||| A refusal's message, without its location: what Idris's macros report at their call.
 public export
