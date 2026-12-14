@@ -145,3 +145,24 @@ export const Known = g.derived(
 
 /** A load of the caller's rows of several relations. */
 export const loadOrders = g.ChangeSet.empty(Shop).insertAll({ Order: [], Discontinued: [] })
+
+/** A child read of the parent row and a constant, its parameter typed by the column it is compared to. */
+const ordersAt = (product: { readonly sku: unknown }, when: bigint) =>
+	g.query(Shop).rule((r) => {
+		const { at } = g.v(Order, "order")
+		return r.match(Order, { sku: product.sku, at }).where(g.Logic.ge(at, when)).find({ at })
+	})
+export const productFirstOrders = g
+	.query(Shop)
+	.rule((r) => {
+		const { sku, name } = g.v(Product, "product")
+		return r.match(Product, { sku, name }).find({ sku, name })
+	})
+	.attach("first", (product) => ordersAt(product, 0n), "array")
+
+/** A read declared beside, with a child: a read of its own over it. */
+const listedProducts = g.query(Shop).rule((r) => {
+	const { sku, name } = g.v(Product, "product")
+	return r.match(Product, { sku, name }).find({ sku, name })
+})
+export const listedWithOrders = listedProducts.attach("orders", ordersOf, "array")

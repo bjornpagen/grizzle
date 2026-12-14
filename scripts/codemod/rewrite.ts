@@ -175,6 +175,7 @@ const AWAITS: ReadonlyMap<string, string> = new Map([
 	["query.attach.option", "variant_or_fact_relation_no_optional"],
 	["query.attach", "nest_child_read"],
 	["nest.outer_type", "parent_attribute_type"],
+	["nest.constant_type", "column_the_constant_meets"],
 	["query.orderBy", "orderBy_terms"],
 	["query.name", "query_name"],
 	["query.rule", "rule_body"],
@@ -317,6 +318,9 @@ interface QueryCtx {
 	readonly outer: string
 	/** The parent's attributes a child read reads (`root.snapshot`). */
 	readonly outerFields: Set<string>
+	/** A child read's constant parameters, and the field types of the columns its body compares or binds each to. */
+	readonly extras: ReadonlySet<string>
+	readonly extraTypes: Map<string, Set<string>>
 	conflict: boolean
 }
 
@@ -460,8 +464,32 @@ export const rewrite = (
 	/** The module's child factories (functions of a parent row returning a read, which only attachments name). */
 	const childFactories = new Map<
 		string,
-		{ readonly fn: AstNode; readonly param: string; readonly chain: AstNode }
+		{
+			readonly fn: AstNode
+			readonly param: string
+			readonly extras: ReadonlyArray<string>
+			readonly chain: AstNode
+		}
 	>()
+	/** A child read's chain, by its constant parameters (`under` of `(root, under) => ...`). */
+	const childExtras = new Map<AstNode, ReadonlyArray<string>>()
+	/** The child factory an attachment's child names: itself, or a call of it on the parent row (`(o) => F(o, X)`). */
+	const attachedFactory = (
+		child0: AstNode | undefined
+	): { readonly name: string; readonly args: ReadonlyArray<AstNode> } | undefined => {
+		const direct = identName(child0)
+		if (direct !== undefined) {
+			return { name: direct, args: [] }
+		}
+		const body =
+			child0 !== undefined && isFunction(child0) ? bare(child(child0, "body")) : undefined
+		const row = child0 === undefined ? undefined : identName(childList(child0, "params")[0])
+		const called = body?.type === "CallExpression" ? identName(child(body, "callee")) : undefined
+		const [first, ...rest] = body === undefined ? [] : childList(body, "arguments")
+		return called !== undefined && row !== undefined && identName(first) === row && rest.length > 0
+			? { name: called, args: rest }
+			: undefined
+	}
 	/** Each child read rewritten, by its binding: where its parameters go, and its read's state. */
 	const childReads = new Map<string, { readonly headEnd: number; readonly query: QueryCtx }>()
 	/** Each child read's parent row attributes, the field types each parent projects them at. */
@@ -573,7 +601,7 @@ export const rewrite = (
 					return "query.attach.option"
 				}
 				const fn = args[1]
-				const childName = identName(fn)
+				const childName = attachedFactory(fn)?.name
 				if (
 					childName !== undefined &&
 					childFactories.has(childName) &&
@@ -671,11 +699,12 @@ export const rewrite = (
 			} else if (
 				l.method === "attach" &&
 				property !== undefined &&
-				identName(args[1]) !== undefined &&
-				childFactories.has(identName(args[1]) ?? "")
+				childFactories.has(attachedFactory(args[1])?.name ?? "")
 			) {
 				const [nameArg, fn, delivery] = args
-				const child0 = identName(fn) ?? ""
+				const attached = attachedFactory(fn)
+				const child0 = attached?.name ?? ""
+				const extras = childFactories.get(child0)?.extras ?? []
 				const info = baseReads.get(child0)
 				const read = childReads.get(child0)
 				const key = stringValue(nameArg)
@@ -694,9 +723,25 @@ export const rewrite = (
 						new Map(fields.map((f0) => [f0, query.headTypes.get(f0) ?? (() => undefined)]))
 					)
 					childTypes.set(child0, types)
+					const constants0 = extras.map((e, i) => {
+						const types = [...(read.query.extraTypes.get(e) ?? [])]
+						const [type, ...more] = types
+						const arg = attached?.args[i]
+						if (type === undefined || more.length > 0 || arg === undefined) {
+							const construct = `nest.constant_type.${child0}.${e}`
+							gaps.push({
+								construct,
+								awaits: awaitsOf("nest.constant_type"),
+								line: lineOf(l.call.start)
+							})
+							return `${keyText(e)}: ${gapName(construct, awaitsOf("nest.constant_type"))}()`
+						}
+						return `${keyText(e)}: ${type}.of(${original(arg)})`
+					})
 					const binds = [
 						...fields.map((f0) => `${keyText(f0)}: o.${f0}`),
-						...own.map(([k]) => `${keyText(k)}: p.${k}`)
+						...own.map(([k]) => `${keyText(k)}: p.${k}`),
+						...constants0
 					].join(", ")
 					const heading = info.head.map((h) => `${keyText(h)}: row.${h}`).join(", ")
 					ms.overwrite(property.start, property.end, "nest")
@@ -860,6 +905,8 @@ export const rewrite = (
 			headTypes: new Map(),
 			outer: "",
 			outerFields: new Set(),
+			extras: new Set(childExtras.get(outer) ?? []),
+			extraTypes: new Map(),
 			conflict: false
 		}
 		visit(layer, undefined)
@@ -903,6 +950,79 @@ export const rewrite = (
 		return true
 	}
 
+	/** A chain of nests, orders and takes on a read its module declares (`newestOperated.attach(...)`). */
+	const baseChain = (
+		outer: AstNode
+	): { readonly base: AstNode; readonly links: ReadonlyArray<Link> } | undefined => {
+		const links: Array<Link> = []
+		let at: AstNode | undefined = outer
+		while (at?.type === "CallExpression") {
+			const callee = child(at, "callee")
+			const method = memberName(callee)
+			if (
+				method === undefined ||
+				callee === undefined ||
+				!["attach", "orderBy", "take"].includes(method)
+			) {
+				return undefined
+			}
+			links.unshift({ method, call: at, member: callee })
+			const object = child(callee, "object")
+			if (object?.type === "Identifier") {
+				return baseReads.has(identName(object) ?? "") && unsupportedLink(links) === undefined
+					? { base: object, links }
+					: undefined
+			}
+			at = object
+		}
+		return undefined
+	}
+
+	/**
+	 * A chain on a read its module declares as a read of its own (the lead's ruling (c)): one rule reading the base as
+	 * an atom, its parameters the base's, then the chain's nests, order and take.
+	 */
+	const rewriteBaseChain = (outer: AstNode, base: AstNode, links: ReadonlyArray<Link>): void => {
+		const baseName = identName(base) ?? ""
+		const info = baseReads.get(baseName)
+		const name =
+			factoryNames.get(outer) ??
+			(servedOrBound(outer) === undefined ? undefined : JSON.stringify(servedOrBound(outer)))
+		if (info === undefined || name === undefined) {
+			gap(outer, "query.name")
+			return
+		}
+		const taken = new Set(ruleCallbacks(links).flatMap((fn) => [...namesIn(fn)]))
+		const paramsName = PARAMS_CANDIDATES.find((c) => !taken.has(c)) ?? "$params"
+		const query: QueryCtx = {
+			params: new Map(info.params),
+			paramsName,
+			usesParams: new Set(),
+			clock: clockOf(outer),
+			head: [...info.head],
+			headTypes: new Map(info.headTypes),
+			outer: "",
+			outerFields: new Set(),
+			extras: new Set(),
+			extraTypes: new Map(),
+			conflict: false
+		}
+		ms.overwrite(base.start, base.end, `${G}.query(${name}, ${info.layer})`)
+		rewriteChain([{ method: "query", call: base, member: undefined }, ...links], query, undefined)
+		const binds = [...info.params.keys()].map((k) => `${keyText(k)}: ${paramsName}.${k}`).join(", ")
+		const heading = info.head.map((h) => `${keyText(h)}: row.${h}`).join(", ")
+		if (query.params.size > 0) {
+			ms.appendLeft(
+				base.end,
+				`.params({ ${[...query.params].map(([k, t]) => `${keyText(k)}: ${t}`).join(", ")} })`
+			)
+		}
+		ms.appendLeft(
+			base.end,
+			`.rule((r${info.params.size === 0 ? "" : `, ${paramsName}`}) => { const source = ${baseName}.bind({ ${binds} }); const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) })`
+		)
+	}
+
 	const rewriteQuery = (outer: AstNode, links: ReadonlyArray<Link>): void => {
 		if (links[1]?.method === "reads" && rewriteSnapshot(outer, links)) {
 			return
@@ -944,6 +1064,8 @@ export const rewrite = (
 			headTypes: new Map(),
 			outer: childOuter.get(outer) ?? "",
 			outerFields: new Set(),
+			extras: new Set(childExtras.get(outer) ?? []),
+			extraTypes: new Map(),
 			conflict: false
 		}
 		visit(layer, undefined)
@@ -966,7 +1088,12 @@ export const rewrite = (
 		}
 		const bound = childBindings.get(outer) ?? boundName(outer)
 		if (bound !== undefined) {
-			baseReads.set(bound, { layer: original(layer), params: query.params, head: query.head })
+			baseReads.set(bound, {
+				layer: original(layer),
+				params: query.params,
+				head: query.head,
+				headTypes: query.headTypes
+			})
 		}
 		if (query.outer !== "" && bound !== undefined) {
 			childReads.set(bound, { headEnd: head.call.end, query })
@@ -1443,7 +1570,9 @@ export const rewrite = (
 		const countAttach = (n: AstNode): void => {
 			const callee = n.type === "CallExpression" ? child(n, "callee") : undefined
 			const target =
-				memberName(callee) === "attach" ? identName(childList(n, "arguments")[1]) : undefined
+				memberName(callee) === "attach"
+					? attachedFactory(childList(n, "arguments")[1])?.name
+					: undefined
 			if (target !== undefined) {
 				attachUses.set(target, (attachUses.get(target) ?? 0) + 1)
 			}
@@ -1464,15 +1593,21 @@ export const rewrite = (
 				childrenOf(n).forEach(count)
 			}
 			count(program)
+			const extras = params.slice(1).map(identName)
 			if (
 				fn !== undefined &&
 				param !== undefined &&
-				params.length === 1 &&
+				extras.every((e) => e !== undefined) &&
 				chain !== undefined &&
 				head !== undefined &&
 				refs === uses
 			) {
-				childFactories.set(name, { fn, param, chain })
+				childFactories.set(name, {
+					fn,
+					param,
+					extras,
+					chain
+				})
 			}
 		}
 	}
@@ -1684,6 +1819,8 @@ export const rewrite = (
 			headTypes: new Map(),
 			outer: childOuter.get(outer) ?? "",
 			outerFields: new Set(),
+			extras: new Set(childExtras.get(outer) ?? []),
+			extraTypes: new Map(),
 			conflict: false
 		}
 		visit(layer, undefined)
@@ -1887,6 +2024,7 @@ export const rewrite = (
 			readonly layer: string
 			readonly params: ReadonlyMap<string, string>
 			readonly head: ReadonlyArray<string>
+			readonly headTypes: ReadonlyMap<string, () => string | undefined>
 		}
 	>()
 	/** Programs already rewritten whole, which a visit passes by. */
@@ -2351,6 +2489,8 @@ export const rewrite = (
 					headTypes: new Map(),
 					outer: "",
 					outerFields: new Set(),
+					extras: new Set(),
+					extraTypes: new Map(),
 					conflict: false
 				}
 				rewriteRule(fn, ctx)
@@ -3110,6 +3250,7 @@ export const rewrite = (
 				ms.overwrite(childFactory.fn.start, childFactory.chain.start, "")
 				childOuter.set(childFactory.chain, childFactory.param)
 				childBindings.set(childFactory.chain, declared)
+				childExtras.set(childFactory.chain, childFactory.extras)
 				factoryNames.set(childFactory.chain, JSON.stringify(declared))
 			}
 		}
@@ -3169,6 +3310,11 @@ export const rewrite = (
 					rewriteQuery(n, links)
 					return
 				}
+				const based = baseChain(n)
+				if (based !== undefined) {
+					rewriteBaseChain(n, based.base, based.links)
+					return
+				}
 				const cs = changeSetChain(n)
 				if (cs !== undefined) {
 					rewriteChangeSet(n, cs)
@@ -3178,6 +3324,43 @@ export const rewrite = (
 					return
 				}
 			}
+		}
+		const extra =
+			scope !== undefined && n.type === "Identifier" && isReference(n) ? identName(n) : undefined
+		if (scope !== undefined && extra !== undefined && scope.query.extras.has(extra)) {
+			const parent = parents.get(n)
+			const grand = parent === undefined ? undefined : parents.get(parent)
+			const call0 = grand === undefined ? undefined : parents.get(grand)
+			const column =
+				parent?.type === "Property" && child(parent, "value") === n
+					? (identName(child(parent, "key")) ?? stringValue(child(parent, "key")))
+					: undefined
+			const source0 =
+				call0?.type === "CallExpression" &&
+				["match", "atom", "not", "exists"].includes(memberName(child(call0, "callee")) ?? "")
+					? childList(call0, "arguments")[0]
+					: undefined
+			const sibling =
+				parent?.type === "CallExpression"
+					? childList(parent, "arguments").find(
+							(a) => a !== n && scope.varTypes.has(identName(a) ?? "")
+						)
+					: undefined
+			const type =
+				column !== undefined && source0 !== undefined
+					? `${original(source0)}.heading.${column}`
+					: sibling === undefined
+						? undefined
+						: scope.varTypes.get(identName(sibling) ?? "")
+			if (type !== undefined) {
+				scope.query.extraTypes.set(
+					extra,
+					(scope.query.extraTypes.get(extra) ?? new Set()).add(type)
+				)
+			}
+			scope.query.usesParams.add(scope.fn)
+			ms.overwrite(n.start, n.end, `${scope.query.paramsName}.${extra}`)
+			return
 		}
 		const outerRow =
 			scope === undefined || n.type !== "MemberExpression"
@@ -3283,7 +3466,16 @@ export const rewrite = (
 				})
 			}
 		})
-		const entries = [...typed, ...read.query.params]
+		const constantsTyped = [...read.query.extras].map((e) => {
+			const [type, ...more] = [...(read.query.extraTypes.get(e) ?? [])]
+			return [
+				e,
+				type !== undefined && more.length === 0
+					? type
+					: `${gapName("nest.constant_type", awaitsOf("nest.constant_type"))}()`
+			] as const
+		})
+		const entries = [...typed, ...constantsTyped, ...read.query.params]
 			.map(([k, t]) => `${keyText(k)}: ${t}`)
 			.join(", ")
 		if (entries !== "") {

@@ -134,3 +134,23 @@ export const Known = g.derivedRelation("Known", (r) => { const source = KnownRul
 
 /** A load of the caller's rows of several relations. */
 export const loadOrders = g.updateProgram("loadOrders", Shop, g.call).params({ order: g.tuplesOf(Order), discontinued: g.tuplesOf(Discontinued) }).changes((u, p) => [u.insert(Order, p.order), u.insert(Discontinued, p.discontinued)], [])
+
+/** A child read of the parent row and a constant, its parameter typed by the column it is compared to. */
+const ordersAt = g.query("ordersAt", Shop).params({ sku: Product.heading.sku, when: Order.heading.at }).rule((r, p) => {
+		const { at } = r.vars({ order: Order }).order
+		return r.atom(Order, { sku: p.sku, at }).select(g.ge(at, p.when)).project({ at })
+	})
+export const productFirstOrders = g
+	.query("productFirstOrders", Shop)
+	.rule((r) => {
+		const { sku, name } = r.vars({ product: Product }).product
+		return r.atom(Product, { sku, name }).project({ sku, name })
+	})
+	.nest({ first: (q, o) => q.rule((r) => { const source = ordersAt.bind({ sku: o.sku, when: Order.heading.at.of(0n) }); const { row } = r.vars({ row: source }); return r.atom(source, { at: row.at }).project({ at: row.at }) }) }, g.many)
+
+/** A read declared beside, with a child: a read of its own over it. */
+const listedProducts = g.query("listedProducts", Shop).rule((r) => {
+	const { sku, name } = r.vars({ product: Product }).product
+	return r.atom(Product, { sku, name }).project({ sku, name })
+})
+export const listedWithOrders = g.query("listedWithOrders", Shop).rule((r) => { const source = listedProducts.bind({  }); const { row } = r.vars({ row: source }); return r.atom(source, { sku: row.sku, name: row.name }).project({ sku: row.sku, name: row.name }) }).nest({ orders: (q, o) => q.rule((r) => { const source = ordersOf.bind({ sku: o.sku }); const { row } = r.vars({ row: source }); return r.atom(source, { at: row.at }).project({ at: row.at }) }) }, g.many)
