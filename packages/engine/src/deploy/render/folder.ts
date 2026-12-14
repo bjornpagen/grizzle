@@ -8,6 +8,7 @@ import { catchRefusal, everyProperty, unwrap } from "#compiler/core/canonical.ts
 import {
 	type CompileError,
 	malformedArtifact,
+	type Named,
 	resourceBound,
 	unsupportedMigration
 } from "#compiler/core/errors.ts"
@@ -21,7 +22,7 @@ import { int4Max } from "#compiler/core/integers.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareNumbers, mapInput } from "#compiler/core/order.ts"
 import { trusted } from "#compiler/core/trusted.ts"
-import type { Declarations, DeclaredWrite } from "#compiler/deploy/diff/plan.ts"
+import type { Declarations, DeclaredWrite, Rename } from "#compiler/deploy/diff/plan.ts"
 import { fileNameMaxBytes, folderSeparator } from "#compiler/deploy/ledger/layout.ts"
 import {
 	fitsFileName,
@@ -173,29 +174,45 @@ export interface MetaDeclarations {
 	readonly writes: ReadonlyArray<DeclaredWrite>
 }
 
-/** The kinds of name meta.json records (MetaNamed). */
-const metaNamedKinds: ReadonlySet<string> = new Set<MetaNamed["kind"]>([
-	"relation",
-	"field",
-	"handle",
-	"login"
-])
+/**
+ * A declaration's name as meta.json records it (MetaNamed): a relation, a field, a roster's handle or a login as
+ * itself; a level, nothing, since the crossing folder's own statements carry a level's rename. Exhaustive over Named,
+ * so a name a declaration comes to speak of is decided here, at compile time, never dropped from meta.json unseen.
+ */
+const metaNamedOf = (n: Named): ReadonlyArray<MetaNamed> => {
+	switch (n.kind) {
+		case "relation":
+		case "field":
+		case "handle":
+		case "login":
+			return [n]
+		case "level":
+			return []
+	}
+}
 
-/** Whether a declaration's name is one meta.json records (MetaNamed). */
-const isMetaNamed = (n: Declarations["drops"][number]): n is MetaNamed => metaNamedKinds.has(n.kind)
-
-/** Whether a declaration's rename is one meta.json records (MetaRename). */
-const isMetaRename = (r: Declarations["renames"][number]): r is MetaRename =>
-	isMetaNamed(r.from) && isMetaNamed(r.to)
+/** A declaration's rename as meta.json records it (MetaRename), by the kind of what it renames as metaNamedOf
+ * decides it. */
+const metaRenameOf = (rename: Rename): ReadonlyArray<MetaRename> => {
+	switch (rename.kind) {
+		case "relation":
+		case "field":
+		case "handle":
+		case "login":
+			return [rename]
+		case "level":
+			return []
+	}
+}
 
 /**
- * A draft's declarations as meta.json records them: every rename and drop of a name it records (MetaNamed), and its
- * writes. A declaration of any other name (a level's rename) is recorded nowhere in meta.json: the folder's own
- * statements carry it, and every new fact is derived from the snapshot and the folder's files.
+ * A draft's declarations as meta.json records them: every rename and drop as metaNamedOf and metaRenameOf decide it,
+ * and its writes. A level's rename is recorded nowhere in meta.json: the folder's own statements carry it, and every
+ * new fact is derived from the snapshot and the folder's files.
  */
 export const metaDeclarationsOf = (declared: Declarations): MetaDeclarations => ({
-	renames: declared.renames.filter(isMetaRename),
-	drops: declared.drops.filter(isMetaNamed),
+	renames: declared.renames.flatMap(metaRenameOf),
+	drops: declared.drops.flatMap(metaNamedOf),
 	writes: declared.writes
 })
 
