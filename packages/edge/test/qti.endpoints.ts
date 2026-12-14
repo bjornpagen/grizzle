@@ -99,12 +99,12 @@ const web: R.Login<"web", { readonly author: typeof author }> = {
 	connections: 1,
 	loadConnections: 1,
 	slaMillis: 2000,
-	fence: { sqlstate: "GZ001", constraint: "grizzle_fence", diagnose: statement("s-diagnose") },
+	fence: { sqlstate: "GZ001", constraint: "grizzle__fence", diagnose: statement("s-diagnose") },
 	domains: [],
 	prologue: statement("s-prologue"),
 	handshake: statement("s-handshake"),
 	cacheProbe: { read: statement("s-probe-read"), bump: statement("s-probe-bump") },
-	lease: { statement: statement("s-lease"), ttlMillis: 60_000 },
+	lease: statement("s-lease"),
 	verifier: { lockKey: "1", record: statement("s-record"), cases: [] },
 	roles: { author }
 }

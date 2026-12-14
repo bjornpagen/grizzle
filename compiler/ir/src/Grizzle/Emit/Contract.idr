@@ -195,7 +195,7 @@ loginJson l =
     , ("prologue", statementJson (prologue l))
     , ("handshake", statementJson (handshake l))
     , ("cacheProbe", JObject [("read", statementJson (cacheProbeRead l)), ("bump", statementJson (cacheProbeBump l))])
-    , ("lease", JObject [("statement", statementJson (lease l)), ("ttlMillis", jbits32 (leaseTtlMillis l))])
+    , ("lease", statementJson (lease l))
     , ("verifier", JObject
         [ ("lockKey", jstr (show (verifierLockKey l))), ("record", statementJson (recordVerdict l))
         , ("cases", JArray (map caseJson (cases l))) ])

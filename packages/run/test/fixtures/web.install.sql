@@ -53,7 +53,7 @@ CREATE UNLOGGED TABLE "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5
 CREATE FUNCTION "__grizzle_qti".fence(contract text) RETURNS bool LANGUAGE plpgsql STABLE AS $$
 BEGIN
 	IF NOT EXISTS (SELECT FROM "__grizzle_qti".installation WHERE state = 'ready' AND contract = ANY (contracts)) THEN
-		RAISE EXCEPTION USING ERRCODE = 'GZ001', CONSTRAINT = 'grizzle_fence', MESSAGE = 'the installation does not serve this binding';
+		RAISE EXCEPTION USING ERRCODE = 'GZ001', CONSTRAINT = 'grizzle__fence', MESSAGE = 'the installation does not serve this binding';
 	END IF;
 	RETURN true;
 END $$ SECURITY DEFINER SET search_path = pg_catalog;

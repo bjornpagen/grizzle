@@ -24,7 +24,7 @@
 			{ "constraint": "StandardId_check", "domain": "StandardId" }
 		],
 		"fence": {
-			"constraint": "grizzle_fence",
+			"constraint": "grizzle__fence",
 			"diagnose": {
 				"advice": "",
 				"columns": [{ "name": "diagnose", "type": "text" }],
@@ -54,14 +54,11 @@
 			"text": "SELECT * FROM \"__grizzle_qti\".handshake() AS g_0"
 		},
 		"lease": {
-			"statement": {
-				"advice": "",
-				"columns": [{ "name": "lease_binding", "type": "bool" }],
-				"name": "s_7weg3iguotj6u4yozu6vtqcjtuuncpzrdr3rsars4jee7mwqfyuq",
-				"params": ["text", "text"],
-				"text": "SELECT \"__grizzle_qti\".lease_binding($1, $2)"
-			},
-			"ttlMillis": 86400000
+			"advice": "",
+			"columns": [{ "name": "lease_binding", "type": "bool" }],
+			"name": "s_7weg3iguotj6u4yozu6vtqcjtuuncpzrdr3rsars4jee7mwqfyuq",
+			"params": ["text", "text"],
+			"text": "SELECT \"__grizzle_qti\".lease_binding($1, $2)"
 		},
 		"loadConnections": 1,
 		"name": "l_qti_web",

@@ -59,7 +59,7 @@ const login: Login<"web", { readonly author: typeof author }> = {
 	slaMillis: 20,
 	fence: {
 		sqlstate: "GZ001",
-		constraint: "grizzle_fence",
+		constraint: "grizzle__fence",
 		diagnose: statement("s_diagnose", "SELECT diagnose($1)", "")
 	},
 	domains: [{ constraint: "ItemId_check", domain: "ItemId" }],
@@ -69,10 +69,7 @@ const login: Login<"web", { readonly author: typeof author }> = {
 		bump: statement("s_probe_bump", "SELECT bump()", "")
 	},
 	handshake: statement("s_handshake", "SELECT handshake()", ""),
-	lease: {
-		statement: statement("s_lease", "SELECT lease_binding($1, $2)", ""),
-		ttlMillis: 3_600_000
-	},
+	lease: statement("s_lease", "SELECT lease_binding($1, $2)", ""),
 	verifier: {
 		lockKey: "42",
 		record: statement("s_record", "SELECT record_plan_verdict($1, $2, $3, $4)", ""),
@@ -139,7 +136,7 @@ const align: Write<
 }
 
 /** How the fake server answers one message. */
-type Reply =
+export type Reply =
 	| {
 			readonly tag: "Ok"
 			readonly command: string
@@ -156,7 +153,7 @@ type Reply =
 	| { readonly tag: "Silent" }
 
 /** One message the runtime sent: its statement's name (`""` for an unnamed one) or its utility text. */
-type Sent = { readonly name: string; readonly text: string }
+export type Sent = { readonly name: string; readonly text: string }
 
 const text = (s: string): string => s
 
@@ -175,7 +172,7 @@ const handshakeRow: ReadonlyArray<string> = [
 ]
 
 /** The default reply: each statement's ordinary answer. */
-const ordinary = (sent: Sent): Reply => {
+export const ordinary = (sent: Sent): Reply => {
 	switch (sent.name) {
 		case "s_handshake":
 			return { tag: "Ok", command: "SELECT", rows: [handshakeRow] }
@@ -268,7 +265,7 @@ const scripted = (script: (sent: Sent) => Reply, record: Trace): Session => {
 			background: () => Effect.sync(() => record.background.push("task")),
 			deploymentId: "d_1"
 		},
-		state: { facts: { tag: "Unknown" }, leaseRenewedAt: Number.MAX_SAFE_INTEGER }
+		state: { facts: { tag: "Unknown" } }
 	}
 }
 
@@ -358,7 +355,7 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 	{ tag: "Server", code: "23503", constraint: "alignment_item_fkey", detail: "", fatal: false },
 	{ tag: "Server", code: "23514", constraint: "ItemId_check", detail: "", fatal: false },
 	{ tag: "Server", code: "23514", constraint: "some_table_check", detail: "", fatal: false },
-	{ tag: "Server", code: "GZ001", constraint: "grizzle_fence", detail: "", fatal: false },
+	{ tag: "Server", code: "GZ001", constraint: "grizzle__fence", detail: "", fatal: false },
 	{ tag: "Server", code: "42883", constraint: "", detail: "", fatal: false },
 	{ tag: "Server", code: "57014", constraint: "", detail: "", fatal: false },
 	{ tag: "Server", code: "25P04", constraint: "", detail: "", fatal: true },

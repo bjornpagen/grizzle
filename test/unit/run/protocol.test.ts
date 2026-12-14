@@ -13,13 +13,17 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import {
 	deadlineMillis,
 	drawingGen,
 	modelOf,
+	ordinary,
+	type Reply,
 	runScripted,
+	type Sent,
 	scriptOf,
 	type Situation,
 	situationOf,
@@ -43,7 +47,7 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 				assert.deepEqual(outcome, expected.outcome, "the outcome the contract states")
 				const pipeline = Arr.map(
 					Arr.take(
-						Arr.filter(record.sent, (s) => s.name !== "s_handshake"),
+						Arr.filter(record.sent, (s) => s.name !== "s_handshake" && s.name !== "s_lease"),
 						4
 					),
 					(s) => (s.name === "" ? s.text : s.name)
@@ -102,3 +106,50 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 			}
 		]
 	})
+
+/**
+ * A lease the installation refuses at the handshake (the fence's SQLSTATE and constraint: the binding is not accepted)
+ * ends the call Stale with the fence's diagnosis, as a call the prologue's fence refuses does, never Unavailable.
+ */
+export const aLeaseTheInstallationRefusesAtTheHandshakeIsStaleWithTheDiagnosis = property.exhaust(
+	finite((source) => source.draw(element(["read", "write"] as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (call) =>
+			Effect.gen(function* () {
+				const script = (sent: Sent): Reply =>
+					sent.name === "s_lease"
+						? {
+								tag: "Server",
+								code: "GZ001",
+								constraint: "grizzle__fence",
+								detail: "",
+								fatal: false
+							}
+						: ordinary(sent)
+				const { outcome } = yield* runScripted(call, script, deadlineMillis)
+				assert.deepEqual(
+					outcome,
+					{ tag: "Error", error: "Stale", detail: "Migrated" },
+					"Stale, its reason the diagnosis"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "packages/run's contract: a binding the installation does not accept is Stale"
+		},
+		box: "both calls, read and write, whose session's handshake lease the installation refuses",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/run.ts",
+				original:
+					'\t\t\t\t\t\t? diagnose(session)\n\t\t\t\t\t\t: Effect.fail(unavailable("handshake", f.message))',
+				replacement:
+					'\t\t\t\t\t\t? Effect.fail(unavailable("handshake", f.message))\n\t\t\t\t\t\t: Effect.fail(unavailable("handshake", f.message))',
+				why: "A lease the installation refuses reads as an unavailable server, never as the stale binding it is."
+			}
+		]
+	}
+)

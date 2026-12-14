@@ -8,8 +8,8 @@
  *   from `@vercel/functions`, passed in by the app.
  * - CloudflareDb: a Worker over a caching-disabled Hyperdrive binding (`nodejs_compat`, pg >= 8.16.3), a `pg.Client`
  *   per lease, ended when the lease is given back; QueryDb only, since Hyperdrive serves neither COPY nor replication;
- *   background work goes to the request's `ctx.waitUntil`. What a session learns once (the handshake's facts, the
- *   lease's renewal) lives in an isolate made once at the top of the module, so it is learned once per isolate, not per request.
+ *   background work goes to the request's `ctx.waitUntil`. What a session learns once (the handshake's facts and
+ *   the lease) lives in an isolate made once at the top of the module, so it is learned once per isolate, not per request.
  */
 import { Context, Effect, Layer, type Scope } from "effect"
 import * as Pg from "pg"
@@ -145,7 +145,7 @@ export interface PoolOptions {
 }
 
 /** A session's state, learned nothing yet. */
-const freshState = (): SessionState => ({ facts: { tag: "Unknown" }, leaseRenewedAt: 0 })
+const freshState = (): SessionState => ({ facts: { tag: "Unknown" } })
 
 const poolsLayer = (
 	options: PoolOptions,

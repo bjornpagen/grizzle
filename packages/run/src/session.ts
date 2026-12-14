@@ -1,10 +1,10 @@
 /**
  * The services a call runs against, one per transport capability (QueryDb, CopyDb), each a Session: the login, the
- * deployment's transport, and what the runtime learned once per pool or isolate (the handshake's facts, the lease's
- * last renewal). Deployment layers (node.ts, vercel.ts, cloudflare.ts) build them; nothing else does.
+ * deployment's transport, and what the runtime learned once per pool or isolate (the handshake's facts, the lease
+ * registered with them). Deployment layers (node.ts, vercel.ts, cloudflare.ts) build them; nothing else does.
  */
 import { Context, type Deferred, type Effect } from "effect"
-import { Unavailable } from "#run/errors.ts"
+import { type Stale, Unavailable } from "#run/errors.ts"
 import type { Connection } from "#run/pg.ts"
 import type { Login, PlanAdviceMode } from "#run/program.ts"
 import * as wire from "#run/wire.ts"
@@ -51,8 +51,7 @@ export type Learned<A, E> =
 
 /** What a session learned once and keeps: mutable cells, written only by run.ts. */
 export interface SessionState {
-	facts: Learned<ServerFacts, Unavailable>
-	leaseRenewedAt: number
+	facts: Learned<ServerFacts, Stale | Unavailable>
 }
 
 /** A login's session over a transport. */

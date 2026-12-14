@@ -159,7 +159,7 @@ web =
        (JArray [JObject [("constraint", JString "ItemId_check"), ("domain", JString "ItemId")]])
        (simple "s_prologue") (simple "s_handshake")
        (JObject [("read", simple "s_read"), ("bump", simple "s_bump")])
-       (JObject [("statement", simple "s_lease"), ("ttlMillis", JInt 30000)]))
+       (simple "s_lease"))
     "42" (simple "s_record")
     [MkVerifySpec "s_nested" "PREPARE v_nested AS SELECT 1" "EXPLAIN (FORMAT JSON) EXECUTE v_nested"
        "EXPLAIN (FORMAT JSON, PLAN_ADVICE) EXECUTE v_nested" (JObject [("Node Type", JString "Index Scan")])]

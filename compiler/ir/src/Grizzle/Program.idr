@@ -268,7 +268,6 @@ record Login where
   cacheProbeRead : Stmt
   cacheProbeBump : Stmt
   lease : Stmt
-  leaseTtlMillis : Bits32
   verifierLockKey : Int64
   recordVerdict : Stmt
   cases : List VerifyCase
@@ -377,7 +376,6 @@ record LoginDecl where
   connections : Bits32
   loadConnections : Bits32
   slaMillis : Bits32
-  leaseTtlMillis : Bits32
   verifierLockKey : Int64
   domains : List DomainCheck
   cases : List VerifyCase
@@ -388,5 +386,5 @@ mkLogin : RootName -> LoginDecl -> Login
 mkLogin root d =
   MkLogin (spell (LoginRole root (name d))) (fingerprint d) (contractId d) (connections d) (loadConnections d) (slaMillis d)
     (diagnoseStmt root) (domains d) (prologueStmt root) (handshakeStmt root) (cacheProbeReadStmt root)
-    (cacheProbeBumpStmt root) (leaseStmt root) (leaseTtlMillis d) (verifierLockKey d) (recordVerdictStmt root)
+    (cacheProbeBumpStmt root) (leaseStmt root) (verifierLockKey d) (recordVerdictStmt root)
     (cases d) (map (\r => MkRoleBinding r (spell (ReadRole root r))) (roles d))

@@ -6,7 +6,6 @@
 import {
 	Array as Arr,
 	Cause,
-	Clock,
 	Data,
 	Deferred,
 	Duration,
@@ -297,7 +296,7 @@ export const probeCacheOf: Effect.Effect<void, Unavailable, QueryDb | Deadline> 
 )
 
 /** The server's facts, read once per session; a changed mode is logged and starts the verifier, never refusing. */
-const factsOf = (session: Session): Effect.Effect<ServerFacts, Unavailable, Deadline> =>
+const factsOf = (session: Session): Effect.Effect<ServerFacts, Stale | Unavailable, Deadline> =>
 	Effect.suspend(() => {
 		const learned = session.state.facts
 		switch (learned.tag) {
@@ -306,11 +305,11 @@ const factsOf = (session: Session): Effect.Effect<ServerFacts, Unavailable, Dead
 			case "Learning":
 				return Deferred.await(learned.answer)
 			case "Unknown": {
-				const answer = Deferred.makeUnsafe<ServerFacts, Unavailable>()
+				const answer = Deferred.makeUnsafe<ServerFacts, Stale | Unavailable>()
 				session.state.facts = { tag: "Learning", answer }
 				return handshake(session).pipe(
 					Effect.onExit((exit) => {
-						const settled: Exit.Exit<ServerFacts, Unavailable> = Exit.isSuccess(exit)
+						const settled: Exit.Exit<ServerFacts, Stale | Unavailable> = Exit.isSuccess(exit)
 							? exit
 							: Exit.fail(
 									exit.cause.pipe(
@@ -328,20 +327,41 @@ const factsOf = (session: Session): Effect.Effect<ServerFacts, Unavailable, Dead
 		}
 	})
 
-/** The handshake itself, run by the one call that learns the session's facts (factsOf). */
-const handshake = (session: Session): Effect.Effect<ServerFacts, Unavailable, Deadline> => {
+/**
+ * The handshake itself, run by the one call that learns the session's facts (factsOf), with the binding's lease: both
+ * answered before the session's first call runs, so an installation migrates only past a lease it has seen. The lease
+ * is a row that stands until fenced; it is registered once and never renewed. A lease the installation refuses (the
+ * fence's SQLSTATE and constraint: the binding is not accepted) is Stale, its reason the fence's diagnosis, as a call
+ * the prologue's fence refuses is.
+ */
+const handshake = (session: Session): Effect.Effect<ServerFacts, Stale | Unavailable, Deadline> => {
 	const h = session.login.handshake
+	const l = session.login.lease
 	return leased(session, (lease) =>
 		Effect.flatMap(
-			waitAll([lease.connection.statement(h.name, h.text, [])], Duration.zero),
+			waitAll(
+				[
+					lease.connection.statement(h.name, h.text, []),
+					lease.connection.statement(l.name, l.text, [
+						session.transport.deploymentId,
+						session.login.fingerprint
+					])
+				],
+				Duration.zero
+			),
 			(ran) => {
 				if (ran.tag === "Silent") {
 					return Effect.fail(
-						unavailable("handshake", "the handshake did not answer by the deadline")
+						unavailable("handshake", "the handshake and the lease did not answer by the deadline")
 					)
 				}
 				if (ran.tag === "Failed") {
-					return Effect.fail(unavailable("handshake", ran.failure.message))
+					const f = ran.failure
+					return f.tag === "Server" &&
+						f.code === session.login.fence.sqlstate &&
+						f.constraint === session.login.fence.constraint
+						? diagnose(session)
+						: Effect.fail(unavailable("handshake", f.message))
 				}
 				const row = ran.answers[0]?.rows[0]
 				if (row === undefined) {
@@ -425,29 +445,6 @@ const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void
 	).pipe(Effect.catchCause((cause) => Effect.logWarning("PlanAdviceVerifyFailed", cause)))
 }
 
-/** Renews the binding's lease in the background once a quarter of its lifetime passed since the last renewal. */
-const renewLease = (session: Session): Effect.Effect<void> =>
-	Effect.flatMap(Clock.currentTimeMillis, (now) => {
-		const { lease } = session.login
-		if (now - session.state.leaseRenewedAt < lease.ttlMillis / 4) {
-			return Effect.void
-		}
-		session.state.leaseRenewedAt = now
-		const renewal = leased(session, (l) =>
-			sent(() =>
-				l.connection.statement(lease.statement.name, lease.statement.text, [
-					session.transport.deploymentId,
-					session.login.fingerprint
-				])
-			)
-		).pipe(
-			Effect.asVoid,
-			Deadline.within(Duration.millis(session.login.slaMillis)),
-			Effect.catchCause((cause) => Effect.logWarning("BindingLeaseRenewalFailed", cause))
-		)
-		return session.transport.background(renewal)
-	})
-
 /** Fails a call whose deadline has passed before anything is sent: nothing ran, so a retry is safe. */
 const notPast: Effect.Effect<void, Unavailable, Deadline> = Effect.flatMap(remaining, (left) =>
 	Duration.isZero(left)
@@ -500,7 +497,7 @@ const transact = (
 	begin: "BEGIN" | "BEGIN READ ONLY",
 	statement: Statement,
 	params: ReadonlyArray<Param>
-): Effect.Effect<Ran, Unavailable, Deadline> =>
+): Effect.Effect<Ran, Stale | Unavailable, Deadline> =>
 	Effect.zip(factsOf(session), prologueParams(session, who, statement.advice)).pipe(
 		Effect.tap(() => notPast),
 		Effect.flatMap(([, prologue]) =>
@@ -593,7 +590,6 @@ export const read = <I, O, R extends string>(
 		const params = yield* encoded(program.prepared.encode(input))
 		const rows = yield* readRows(session, who, program.prepared.statement, params)
 		const out = yield* decoded(() => program.decode(rows))
-		yield* renewLease(session)
 		return out
 	})
 
@@ -636,7 +632,6 @@ export const page = <I, Row, F extends PageFormTag, R extends string>(
 		const params = yield* encoded(prepared.encode(call))
 		const rows = yield* readRows(session, who, prepared.statement, params)
 		const decodedRows = yield* decoded(() => Arr.map(rows, (row) => program.decode(row)))
-		yield* renewLease(session)
 		const backward = call.from.tag === "Last" || call.from.tag === "Before"
 		const kept = decodedRows.slice(0, call.size)
 		const inOrder = backward ? Arr.reverse(kept) : kept
@@ -728,7 +723,6 @@ export const write = <I, O, K extends string, R extends string>(
 			case "Answered": {
 				const rows = ran.answers[2]?.rows ?? []
 				const out = yield* decoded(() => program.outcome(rows))
-				yield* renewLease(session)
 				return out
 			}
 			case "Failed":
@@ -839,6 +833,5 @@ export const load = <I, O, K extends string, R extends string>(
 				failedWrite(session, who, program.refusals, ended.failure, input, ended.atCommit)
 			)
 		)
-		yield* renewLease(session)
 		return out
 	})

@@ -51,7 +51,7 @@ export const web = Object.freeze({
 	slaMillis: 2000,
 	fence: Object.freeze({
 		sqlstate: "GZ001",
-		constraint: "grizzle_fence",
+		constraint: "grizzle__fence",
 		diagnose: {
 			name: "s_n5d447kugnbokm32ypngbfxuf7ymkmd3uvsaly7uqwdz4q57yoaa",
 			text: 'SELECT "__grizzle_qti".diagnose($1)',
@@ -113,14 +113,11 @@ export const web = Object.freeze({
 		}
 	}),
 	lease: Object.freeze({
-		statement: {
-			name: "s_7weg3iguotj6u4yozu6vtqcjtuuncpzrdr3rsars4jee7mwqfyuq",
-			text: 'SELECT "__grizzle_qti".lease_binding($1, $2)',
-			advice: "",
-			params: ["text", "text"],
-			columns: [{ name: "lease_binding", type: "bool" }]
-		},
-		ttlMillis: 86400000
+		name: "s_7weg3iguotj6u4yozu6vtqcjtuuncpzrdr3rsars4jee7mwqfyuq",
+		text: 'SELECT "__grizzle_qti".lease_binding($1, $2)',
+		advice: "",
+		params: ["text", "text"],
+		columns: [{ name: "lease_binding", type: "bool" }]
 	}),
 	verifier: Object.freeze({
 		lockKey: "7368",

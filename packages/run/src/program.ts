@@ -242,7 +242,7 @@ export interface Load<I, O, K extends string, R extends string> {
 
 /**
  * The fence. The prologue checks the binding's contract and raises `sqlstate` (GZ001) with `constraint`
- * (`grizzle_fence`) on a mismatch; on that, and on a catalog-drift SQLSTATE, the runtime discards the client and runs
+ * (`grizzle__fence`) on a mismatch; on that, and on a catalog-drift SQLSTATE, the runtime discards the client and runs
  * `diagnose($1 contract)` once on a fresh one, whose one `text` column names the StaleReason.
  */
 export interface Fence {
@@ -320,8 +320,11 @@ export interface Login<Name extends string, Roles> {
 	readonly cacheProbe: { readonly read: Statement; readonly bump: Statement }
 	/** One row of the handshake's facts (docs/generated-module.md section 5.5), run once per pool or isolate. */
 	readonly handshake: Statement
-	/** The binding's lease: `lease_binding($1 deployment, $2 fingerprint)`, renewed when a quarter of `ttlMillis` passed. */
-	readonly lease: { readonly statement: Statement; readonly ttlMillis: number }
+	/**
+	 * Registers the binding's lease, `lease_binding($1 deployment, $2 fingerprint)`, with the handshake: once per session,
+	 * answered before its first call. A lease is a row that stands until fenced: it has no lifetime and is never renewed.
+	 */
+	readonly lease: Statement
 	readonly verifier: {
 		/** The transaction's advisory lock key (a decimal int8) that elects one verifier per installation. */
 		readonly lockKey: string
