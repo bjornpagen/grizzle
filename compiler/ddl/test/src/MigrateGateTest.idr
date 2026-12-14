@@ -53,28 +53,13 @@ export
              -> planFailures [] [] [InOne (MkNonEmpty (addCheck t n e) []) [Refl], InOne (MkNonEmpty (validate t n e) []) [Refl]] = []
 splitPasses t n e = Refl
 
-||| CREATE INDEX CONCURRENTLY runs alone, and passes there.
-export
-0 concurrentlyAlone : (i : IndexObj) -> planFailures {ev = Ev} [] [] [Alone (CreateIndexConcurrently i) Refl] = []
-concurrentlyAlone i = Refl
-
 ||| A NOT VALID CHECK in one transaction (its history row is written in the same one).
 export
 checkInOne : (t : QualIdent) -> (n : SqlIdent) -> (e : SqlExpr 0 NotNull) -> Transaction Ev
 checkInOne t n e = InOne (MkNonEmpty (addCheck t n e) []) [Refl]
 
--- bug B28 (control checkInOne): a NOT VALID CHECK run outside a transaction block (Transaction held no transaction mode; the gate found it after drafting, WrongTxMode)
-failing "Mismatch between: OutsideTransaction and InTransaction"
-  checkAlone : (t : QualIdent) -> (n : SqlIdent) -> (e : SqlExpr 0 NotNull) -> Transaction Ev
-  checkAlone t n e = Alone (addCheck t n e) Refl
-
-||| CREATE INDEX CONCURRENTLY alone.
-export
-indexAlone : (i : IndexObj) -> Transaction Ev
-indexAlone i = Alone (CreateIndexConcurrently i) Refl
-
--- bug B28 (control indexAlone): CREATE INDEX CONCURRENTLY inside a transaction block, which PostgreSQL refuses (PreventInTransactionBlock)
-failing "Mismatch between: InTransaction and OutsideTransaction"
+-- bug B28 (control checkInOne): a folder stated a statement PostgreSQL runs only outside a transaction block (CREATE or DROP INDEX CONCURRENTLY), so a migration dropping an index failed 25001 in its one transaction (N-CROSS, 2026-12-14)
+failing "Mismatch between: DdlOpKind and IndexObj -> DdlChange"
   indexInOne : (i : IndexObj) -> Transaction Ev
   indexInOne i = InOne (MkNonEmpty (CreateIndexConcurrently i) []) [Refl]
 

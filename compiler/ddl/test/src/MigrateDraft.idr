@@ -7,8 +7,10 @@
 |||
 ||| `grizzle-ddl-migrate draft <file.desc> <out> [<snapshot.json>] [--drop <schema.relation>]...` writes the folder's
 ||| files and `snapshot.json` under `<out>` (fresh when no snapshot is given), or prints the refusals, one per line, and
-||| exits 2; `unchanged` when nothing is to be written. `grizzle-ddl-migrate install <file.desc>` prints every object's
-||| statements in install order after the extensions every migration installs first, none CONCURRENTLY (the reference a migrated catalog is compared with). migrate/pg19.sh
+||| exits 2; `unchanged` when nothing is to be written. `grizzle-ddl-migrate index-drop <file.desc> <first>
+||| <second>` writes a fresh folder holding an extra index of ModulePath on its path, then the folder drafted against its snapshot dropping it.
+||| `grizzle-ddl-migrate install <file.desc>` prints every object's statements in install order after the extensions
+||| every migration installs first, none CONCURRENTLY (the reference a migrated catalog is compared with). migrate/pg19.sh
 ||| runs both on PostgreSQL 19.
 module MigrateDraft
 
@@ -44,6 +46,7 @@ import Grizzle.Analysis.Storage
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
 import Grizzle.Sql.Ast
+import Grizzle.UserName
 import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Key
@@ -411,6 +414,15 @@ installText t =
                                            Missing => []) ks)
     Cyclic _ => Internal (MkIce InTestDriver (FuelRanOut (FuelCycle (MkNonEmpty WholeInstallation []))))
 
+-- An index of ModulePath on its path, which the fixture's own plan never builds: a folder installing it with the
+-- slice, then one dropping it while ModulePath stays (index-drop, migrate/pg19.sh).
+pathIndex : DbObject NoLocks
+pathIndex =
+  let layer = userNameLit "TimebackStored"
+      rel = userNameLit "ModulePath" in
+  DbIndex (MkIndexObj (spell (ChangeTableIndex layer rel)) (spellIn (UserSchema layer) (UserRelation rel))
+    (BtreeIndex NonUniqueIndex (MkNonEmpty (KeyColumn (spell (UserColumn (userNameLit "path"))) DefaultOpClass SortAsc) []) [] Refl) AllRows)
+
 covering
 main : IO ()
 main = do
@@ -427,10 +439,15 @@ main = do
     ("slice" :: desc :: rels) => do
       raw <- readJson desc
       putStrLn (printJson (standIn (without (rels ++ accepted) raw)))
+    ["index-drop", desc, first, second] => do
+      i <- inputOf desc
+      let withIndex = andThen ((targetOf pg) emptyCodebook i) (\t => mapOutcome written (draft pg Fresh ({ objects $= (++ [pathIndex]) } t) noAuthorization))
+      emit first withIndex
+      emit second (draftOf pg (after withIndex) i noAuthorization)
     ["install", desc] => do
       i <- inputOf desc
       case andThen ((targetOf pg) emptyCodebook i) installText of
         Done ss => traverse_ putStrLn ss
         Refused rs => do traverse_ (putStrLn . refusalLine) (neToList rs); exitWith (ExitFailure 2)
         Internal m => do putStrLn ("ICE " ++ (renderDoc (iceDoc m))); exitFailure
-    _ => do putStrLn "usage: grizzle-ddl-migrate [draft <file.desc> <out> [<snapshot.json>] [--drop <r>]... | install <file.desc>]"; exitFailure
+    _ => do putStrLn "usage: grizzle-ddl-migrate [draft <file.desc> <out> [<snapshot.json>] [--drop <r>]... | index-drop <file.desc> <out> <out> | install <file.desc>]"; exitFailure

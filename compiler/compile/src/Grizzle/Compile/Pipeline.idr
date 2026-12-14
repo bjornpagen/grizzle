@@ -675,7 +675,6 @@ coordinatedOf pg auth b ps =
       Left (Installations e) => refusedAt ps (transitionRoot firstRoot e) (MkNonEmpty BundleReadsUnresolved [])
       Left (ReadCycle (MkNonEmpty r _)) => refusedAt ps r (MkNonEmpty InstallationsReadEachOther [])
       Left (Locks us) => refusedAt ps firstRoot (neMap (StatementOutsideTransaction . unsafeStatement) us)
-      Left (MustRunAlone ks) => refusedAt ps firstRoot (neMap (\k => StatementOutsideTransaction (OpInWrongTransactionMode (ddlOpNumber k))) ks)
       Left (RetainedReads r) => refusedAt ps r (MkNonEmpty RetainedLoginReadsLess [])
       Left (Views _) => AnswerIce (MkIce InMigrateCoordinated (Rejected ViewIdentityLost WholeInstallation))
       Left (Roles _) => AnswerIce (MkIce InMigrateCoordinated (Rejected RoleBroken WholeInstallation))

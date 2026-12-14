@@ -110,9 +110,7 @@ main = do
   added@(Drafted _ _ _ m) <- required (draft pg (Installed s) middle noAuthorization) | _ => exitFailure
   unless (length (draftFiles added) == 4) (die "expected the extensions, login, grant and membership")
   let SnapshotIs installed = readSnapshot (snapshotJson m) | _ => die "could not roundtrip CONNECT in snapshot"
-  let premature : List (Transaction Ev) = case placement [DropStored user, DropStored held] of
-        AllInTransaction inTx => [InOne (MkNonEmpty (DropStored user) [DropStored held]) inTx]
-        SomeRunAlone _ => []
+  let premature : List (Transaction Ev) = [InOne (MkNonEmpty (DropStored user) [DropStored held]) (allInTransaction [DropStored user, DropStored held])]
   let RolesFail (RoleStillUsed actual) = decideRoles [user, held] [] premature
     | _ => die "accepted a login drop ahead of the revoke"
   unless (actual == user.key && held.deps == [user.key] && opKindOf {ev=Ev} (DropStored held) == RevokeOnDatabase)

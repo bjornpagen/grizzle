@@ -98,8 +98,6 @@ data CoordinationError : Type where
   ||| Each installation's own draft refused, under its root.
   Drafts        : NonEmpty (RootName, NonEmpty Refusal) -> CoordinationError
   Locks         : NonEmpty Unsafety -> CoordinationError
-  ||| Changes PostgreSQL runs only outside a transaction block, which the one transaction cannot hold.
-  MustRunAlone : NonEmpty DdlOpKind -> CoordinationError
   Views         : ViewFailure -> CoordinationError
   Roles         : RoleFault -> CoordinationError
   ||| No installation writes a folder: nothing it installs or serves changes.
@@ -325,11 +323,9 @@ verifiedAll : (0 pg : Pg19Assumed) -> (c : Complete inv) -> (parts : List (Part 
               (0 bindings : All (Bound (checkedTransition c)) parts) -> Either CoordinationError (Coordinated inv ev)
 verifiedAll pg c parts exact bindings with (publishedParts parts) proof written
   _ | [] = Left NothingToApply
-  _ | (_ :: _) = case placement (allChanges parts) of
-    SomeRunAlone cs => Left (MustRunAlone (neMap opKindOf cs))
-    AllInTransaction inTx =>
-     case decideMigration (axiomHolds pg AxDdlLockTable) (allPrevious parts) (allNext parts) Graph.noRenames (oneTransaction (allChanges parts) inTx) of
-      MigrationPasses ok => Right (MkCoordinated c parts exact bindings (rewrite written in IsNonEmpty) inTx ok)
+  _ | (_ :: _) =
+     case decideMigration (axiomHolds pg AxDdlLockTable) (allPrevious parts) (allNext parts) Graph.noRenames (oneTransaction (allChanges parts) (allInTransaction (allChanges parts))) of
+      MigrationPasses ok => Right (MkCoordinated c parts exact bindings (rewrite written in IsNonEmpty) (allInTransaction (allChanges parts)) ok)
       LocksRejected us => Left (Locks us)
       ViewsRejected v => Left (Views v)
       RolesRejected r => Left (Roles r)

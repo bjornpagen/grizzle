@@ -103,11 +103,6 @@ data DdlChange : (0 ev : Evidence) -> Type where
   AddNotValid              : NotValidAdd -> DdlChange ev
   ValidateConstraint       : NotValidAdd -> DdlChange ev
   DropConstraint           : (table : QualIdent) -> (name : SqlIdent) -> DdlChange ev
-  ||| A key's unique index built CONCURRENTLY, then the key added over it (USING INDEX takes it over by name).
-  CreateKeyIndex           : (table : QualIdent) -> (index : SqlIdent) -> (cols : NonEmpty SqlIdent)
-                          -> (0 fits : (neLength cols <= 32) = True) -> DdlChange ev
-  AddKeyUsingIndex         : (table : QualIdent) -> (name : SqlIdent) -> KeyKind -> (index : SqlIdent) -> DdlChange ev
-  CreateIndexConcurrently  : IndexObj -> DdlChange ev
   ||| An index built in the transaction (SHARE on its table while it builds): safe only on a table the same
   ||| transaction created, which no other session sees; the gate refuses it on any other.
   CreateIndexPlain         : IndexObj -> DdlChange ev
@@ -176,13 +171,7 @@ printChange (AddNotValid (NotNullAdd t n c)) =
 printChange (ValidateConstraint a)      = one (alterTable (addedTable a) (kws [KValidate, KConstraint] <~> ident (addedName a)))
 printChange (AlterLoginLimit r l)        = one (kws [KAlter, KRole] <~> ident r.name <~> connectionLimit (loginLimit r l))
 printChange (DropConstraint t n)        = one (alterTable t (kws [KDrop, KConstraint] <~> ident n))
-printChange (CreateKeyIndex t ix cs _)  =
-  one (kws [KCreate, KUnique, KIndex, KConcurrently] <~> ident ix <~> kw KOn <~> qual t <~> parens (identList (neToList cs)))
-printChange (AddKeyUsingIndex t n k ix) =
-  one (alterTable t (kws [KAdd, KConstraint] <~> ident n
-    <~> (case k of { PrimaryKeyKind => kws [KPrimary, KKey]; UniqueKeyKind => kw KUnique }) <~> kws [KUsing, KIndex] <~> ident ix))
-printChange (CreateIndexConcurrently i) = one (indexSql BuildConcurrently i)
-printChange (CreateIndexPlain i)        = one (indexSql BuildInTransaction i)
+printChange (CreateIndexPlain i)        = one (indexSql i)
 printChange (AddForeignKeyValid fk)     = one (foreignKey fk)
 printChange (AddColumn t n ty nn d g)   =
   MkNonEmpty (render (alterTable t (kws [KAdd, KColumn] <~> columnDef (StoredColumn n ty nn Supplied) <~> kw KDefault

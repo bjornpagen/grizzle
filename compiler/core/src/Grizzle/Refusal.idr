@@ -587,7 +587,6 @@ data UnsafeStatement : Type where
   OpNamesNoLockSubject : (op : Bits32) -> UnsafeStatement
   OpLocksUnknownDomainHolders : (op : Bits32) -> UnsafeStatement
   ForeignKeyDroppedAsConstraint : (table : List String) -> UnsafeStatement
-  OpInWrongTransactionMode : (op : Bits32) -> UnsafeStatement
   StopsTrafficTouchingRows : UnsafeStatement
   OpValidatesUnadded : (op : Bits32) -> UnsafeStatement
   OpLeavesNotValid : (op : Bits32) -> UnsafeStatement

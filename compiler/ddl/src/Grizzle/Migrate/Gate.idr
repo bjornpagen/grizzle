@@ -7,15 +7,14 @@
 ||| SQL body reads, the tables a publication drops; and `stateSubjects`, read off the plan so far: a dropped table's
 ||| foreign keys' referenced tables), the relations new in its transaction (those its transaction created before it),
 ||| and the preconditions its row relies on, each established by the change or the plan before it (`holds`, over
-||| the forward pass `Prefix`): a constant missing-value default by the added column's type, a key's index by the
-||| CREATE UNIQUE INDEX CONCURRENTLY the plan ran with no NOT NULL of the table left unvalidated, a dropped column by
-||| the live foreign keys (the previous snapshot's, then the plan's adds and drops); a table the plan renamed, moved,
+||| the forward pass `Prefix`): a constant missing-value default by the added column's type, a dropped column by the live
+||| foreign keys (the previous snapshot's, then the plan's adds and drops); a table the plan renamed, moved,
 ||| renamed a column of or dropped a constraint of has no established fact (fail closed).
 |||
 ||| A plan passes when no statement takes a traffic-stopping lock on an existing table while touching its rows, no
-||| precondition is missing, a statement that must run outside a transaction block runs `Alone` and only it does, no
-||| transaction keeps a traffic-stopping lock while any of its statements touches rows (so an ADD CHECK NOT VALID and
-||| its VALIDATE never share one), and every constraint added NOT VALID is validated in a later transaction of the plan
+||| precondition is missing (every change runs in a transaction block: inTransaction), no transaction keeps a
+||| traffic-stopping lock while any of its statements touches rows (so an ADD CHECK NOT VALID and its VALIDATE never
+||| share one), and every constraint added NOT VALID is validated in a later transaction of the plan
 ||| (new writes enforced from the ADD's commit, old rows verified at the VALIDATE's). A lock on the tables holding a
 ||| domain is not checked: the plan does not know them, so it fails closed. `PlanSafe` is made only by `decidePlan`.
 module Grizzle.Migrate.Gate
@@ -65,6 +64,19 @@ undoGrantKind (LockShareKey _ _)    = RevokeOnTable
 undoGrantKind (ColumnKey _ _ _ _)   = RevokeOnTable
 undoGrantKind (PublicRevokeKey _)   = GrantOnFunction
 
+||| A grant's row: USAGE on a schema, CONNECT on the database, any other privilege on a table (its grantee kind erased, so
+||| the row is decided by the grant alone).
+public export
+grantKind : {0 k : RoleKind} -> GrantObj k -> DdlOpKind
+grantKind (GrantUsage _ _) = GrantOnSchema
+grantKind (GrantConnect _) = GrantOnDatabase
+grantKind (GrantSelect _ _ _) = GrantOnTable
+grantKind (GrantStagingTableInsert _ _ _) = GrantOnTable
+grantKind (GrantInsert _ _ _ _) = GrantOnTable
+grantKind (GrantUpdate _ _ _ _) = GrantOnTable
+grantKind (GrantDelete _ _ _) = GrantOnTable
+grantKind (GrantLockShare _ _) = GrantOnTable
+
 ||| A stored object's drop's row of the lock and rewrite table, by its kind (a grant's by its key).
 public export
 dropKind : StoredObject -> DdlOpKind
@@ -75,7 +87,7 @@ dropKind (MkStoredObject _ KDomain _ _ _ _ _ _ _)        = DropDomain
 dropKind (MkStoredObject _ KComposite _ _ _ _ _ _ _)     = DropCompositeType
 dropKind (MkStoredObject _ KTable _ _ _ _ _ _ _)         = DropTable
 dropKind (MkStoredObject _ KForeignKey _ _ _ _ _ _ _)    = DropForeignKey
-dropKind (MkStoredObject _ KIndex _ _ _ _ _ _ _)         = DropIndexConcurrently
+dropKind (MkStoredObject _ KIndex _ _ _ _ _ _ _)         = DropIndex
 dropKind (MkStoredObject _ KView _ _ _ _ _ _ _)          = DropView
 dropKind (MkStoredObject _ KFunction _ _ _ _ _ _ _)      = DropFunction
 dropKind (MkStoredObject _ KWriteFunction _ _ _ _ _ _ _) = DropFunction
@@ -97,9 +109,7 @@ opKindOf (Create (DbIndex _) Refl) impossible
 opKindOf (Create (DbView _) _)          = CreateView
 opKindOf (Create (DbFunction _) _)      = CreateFunction
 opKindOf (Create (DbWriteFunction _) _) = CreateFunction
-opKindOf (Create (DbGrant _ (GrantUsage _ _)) _) = GrantOnSchema
-opKindOf (Create (DbGrant _ (GrantConnect _)) _) = GrantOnDatabase
-opKindOf (Create (DbGrant _ _) _)       = GrantOnTable
+opKindOf (Create (DbGrant _ g) _)       = grantKind g
 opKindOf (Create (DbRlsEnable _) _)     = EnableRowSecurity
 opKindOf (Create (DbRlsPolicy _) _)     = CreatePolicy
 opKindOf (Create (DbPublicRevoke _ _) _) = GrantOnFunction
@@ -107,11 +117,6 @@ opKindOf (DropStored s) = dropKind s
 opKindOf (AddNotValid a)               = addKind a
 opKindOf (ValidateConstraint a)        = validateKind a
 opKindOf (DropConstraint _ _)           = DropConstraint
-opKindOf (CreateKeyIndex _ _ _ _)       = CreateIndexConcurrently
-opKindOf (AddKeyUsingIndex _ _ k _)     = case k of
-  PrimaryKeyKind => AddPrimaryKeyUsingIndex
-  UniqueKeyKind  => AddUniqueUsingIndex
-opKindOf (CreateIndexConcurrently _)    = CreateIndexConcurrently
 opKindOf (CreateIndexPlain _)           = CreateIndex
 opKindOf (AddForeignKeyValid _)         = AddForeignKey Validated
 opKindOf (AddColumn _ _ _ _ _ _)        = AddColumn MissingValueDefault
@@ -230,9 +235,6 @@ subjectsOf (DropStored s) = droppedSubjects s
 subjectsOf (AddNotValid a)              = constraintSubjects a
 subjectsOf (ValidateConstraint a)       = constraintSubjects a
 subjectsOf (DropConstraint t _)         = on t
-subjectsOf (CreateKeyIndex t _ _ _)     = on t
-subjectsOf (AddKeyUsingIndex t _ _ _)   = on t
-subjectsOf (CreateIndexConcurrently i)  = on i.table
 subjectsOf (CreateIndexPlain i)         = on i.table
 subjectsOf (AddForeignKeyValid fk)      = constraintSubjects (ForeignKeyAdd fk)
 subjectsOf (AddColumn t _ _ _ _ _)      = on t
@@ -273,7 +275,7 @@ withCreated c created = case newRelation c of
 -- The plan so far: a forward pass over its changes
 
 ||| What the plan has done before a change, and what the installation held before the plan: the live foreign keys (the
-||| previous snapshot's, then the plan's adds and drops), the key indexes the plan built CONCURRENTLY, the NOT NULLs it
+||| previous snapshot's, then the plan's adds and drops), the NOT NULLs it
 ||| added NOT VALID and has not validated, the tables it renamed, moved, renamed a column of or dropped a constraint
 ||| of (whose earlier facts no longer speak of them: fail closed), and the domains of the previous snapshot and the
 ||| target (a column type naming one has a domain constraint, so its default is no missing value).
@@ -281,7 +283,6 @@ public export
 record Prefix where
   constructor MkPrefix
   liveFks       : List LiveFk
-  keyIndexes    : List (ObjKey, String)
   notNullsOpen  : List (ObjKey, String)
   reshaped      : List ObjKey
   domains       : List ObjKey
@@ -318,7 +319,6 @@ advance p (AddForeignKeyValid fk)                = { liveFks $= (addedFk fk ::) 
 advance p (AddNotValid (NotNullAdd t n _))       = { notNullsOpen $= (notNullKey t n ::) } p
 advance p (ValidateConstraint (NotNullAdd t n _)) = { notNullsOpen $= filter (/= notNullKey t n) } p
 advance p (DropStored s)                         = { liveFks $= filter (\fk => fk.key /= s.key) } p
-advance p (CreateKeyIndex t ix _ _)              = { keyIndexes $= ((typeRelKey t, identText ix) ::) } p
 advance p (RenameTable t to)                     =
   { liveFks $= map (relocatedFk t (MkQualIdent t.schema to)), reshaped $= (\r => typeRelKey t :: renamedKey t to :: r) } p
 advance p (MoveToSchema t s)                     =
@@ -343,10 +343,7 @@ holds : Prefix -> DdlChange ev -> Precondition -> Bool
 holds p c ConstantDefaultOfUnconstrainedType = case c of
   AddColumn _ _ ty _ _ _ => unconstrained p.domains ty
   _ => False
-holds p c ValidUniqueIndexOnNotNullColumns = case c of
-  AddKeyUsingIndex t _ _ ix =>
-    unreshaped p t && any (== (typeRelKey t, identText ix)) p.keyIndexes && not (any (\nn => fst nn == typeRelKey t) p.notNullsOpen)
-  _ => False
+holds _ _ ValidUniqueIndexOnNotNullColumns = False
 holds p c NoForeignKeyOnColumn = case c of
   DropColumn t col _ => unreshaped p t && not (any (holdsColumn (typeRelKey t) (catalogName col)) p.liveFks)
   _ => False
@@ -505,49 +502,114 @@ public export
 RunsInTransaction : DdlChange ev -> Type
 RunsInTransaction c = (axiomOf (opKindOf c)).txMode = InTransaction
 
-||| A change PostgreSQL refuses inside a transaction block (PreventInTransactionBlock).
-public export
-RunsAlone : DdlChange ev -> Type
-RunsAlone c = (axiomOf (opKindOf c)).txMode = OutsideTransaction
+0 undoGrantInTransaction : (g : GrantKey) -> (axiomOf (undoGrantKind g)).txMode = InTransaction
+undoGrantInTransaction (ConnectKey _) = Refl
+undoGrantInTransaction (UsageKey _ _) = Refl
+undoGrantInTransaction (DeleteKey _ _) = Refl
+undoGrantInTransaction (LockShareKey _ _) = Refl
+undoGrantInTransaction (ColumnKey _ _ _ _) = Refl
+undoGrantInTransaction (PublicRevokeKey _) = Refl
 
-||| What the runner executes as one: changes in one transaction, each one that may run in one, or one change alone
-||| outside any transaction block, one that must.
+0 grantInTransaction : {0 k : RoleKind} -> (g : GrantObj k) -> (axiomOf (grantKind g)).txMode = InTransaction
+grantInTransaction (GrantUsage _ _) = Refl
+grantInTransaction (GrantConnect _) = Refl
+grantInTransaction (GrantSelect _ _ _) = Refl
+grantInTransaction (GrantStagingTableInsert _ _ _) = Refl
+grantInTransaction (GrantInsert _ _ _ _) = Refl
+grantInTransaction (GrantUpdate _ _ _ _) = Refl
+grantInTransaction (GrantDelete _ _ _) = Refl
+grantInTransaction (GrantLockShare _ _) = Refl
+
+0 dropInTransaction : (s : StoredObject) -> (axiomOf (dropKind s)).txMode = InTransaction
+dropInTransaction (MkStoredObject _ KSchema _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject _ KRole _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject _ KMembership _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject _ KDomain _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject _ KComposite _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject _ KTable _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject _ KForeignKey _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject _ KIndex _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject _ KView _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject _ KFunction _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject _ KWriteFunction _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject k KGrant _ _ _ _ _ _ prf) = undoGrantInTransaction (grantOf k prf)
+dropInTransaction (MkStoredObject _ KRlsEnable _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject _ KPolicy _ _ _ _ _ _ _) = Refl
+
+0 addInTransaction : (a : NotValidAdd) -> (axiomOf (addKind a)).txMode = InTransaction
+addInTransaction (CheckAdd _ _ _) = Refl
+addInTransaction (ForeignKeyAdd _) = Refl
+addInTransaction (NotNullAdd _ _ _) = Refl
+
+0 validateInTransaction : (a : NotValidAdd) -> (axiomOf (validateKind a)).txMode = InTransaction
+validateInTransaction (CheckAdd _ _ _) = Refl
+validateInTransaction (ForeignKeyAdd _) = Refl
+validateInTransaction (NotNullAdd _ _ _) = Refl
+
+||| Every change a folder can state runs inside its one transaction: DdlChange has no statement PostgreSQL refuses in
+||| a transaction block (no CREATE or DROP INDEX CONCURRENTLY; an index is built in the transaction, on a table it
+||| creates, and dropped plainly under its table's ACCESS EXCLUSIVE lock), so a folder needs no placement and none of
+||| its statements can fail 25001.
+export
+0 inTransaction : (c : DdlChange ev) -> RunsInTransaction c
+inTransaction (Create (DbSchema _) _) = Refl
+inTransaction (Create (DbRole _) _) = Refl
+inTransaction (Create (DbMembership _) _) = Refl
+inTransaction (Create (DbDomain _) _) = Refl
+inTransaction (Create (DbComposite _) _) = Refl
+inTransaction (Create (DbTable _) _) = Refl
+inTransaction (Create (DbForeignKey _) Refl) impossible
+inTransaction (Create (DbIndex _) Refl) impossible
+inTransaction (Create (DbView _) _) = Refl
+inTransaction (Create (DbFunction _) _) = Refl
+inTransaction (Create (DbWriteFunction _) _) = Refl
+inTransaction (Create (DbGrant _ g) _) = grantInTransaction g
+inTransaction (Create (DbRlsEnable _) _) = Refl
+inTransaction (Create (DbRlsPolicy _) _) = Refl
+inTransaction (Create (DbPublicRevoke _ _) _) = Refl
+inTransaction (DropStored s) = dropInTransaction s
+inTransaction (AddNotValid a) = addInTransaction a
+inTransaction (ValidateConstraint a) = validateInTransaction a
+inTransaction (DropConstraint _ _) = Refl
+inTransaction (CreateIndexPlain _) = Refl
+inTransaction (AddForeignKeyValid _) = Refl
+inTransaction (AddColumn _ _ _ _ _ _) = Refl
+inTransaction (DropDefault _ _) = Refl
+inTransaction (DropColumn _ _ _) = Refl
+inTransaction (RenameTable _ _) = Refl
+inTransaction (RenameColumn _ _ _ _ _) = Refl
+inTransaction (MoveToSchema _ _) = Refl
+inTransaction (ReplaceView _) = Refl
+inTransaction (ReplaceFunction _) = Refl
+inTransaction (RevokeExecute _ _) = Refl
+inTransaction (AlterPolicy _) = Refl
+inTransaction (AlterDomainAddNotValid _ _) = Refl
+inTransaction (AlterDomainValidate _ _) = Refl
+inTransaction (AlterDomainDropCheck _ _) = Refl
+inTransaction (AlterLoginLimit _ _) = Refl
+inTransaction (InstallExtensions _) = Refl
+
+||| Changes in a transaction block, each by inTransaction.
+export
+0 allInTransaction : (cs : List (DdlChange ev)) -> All RunsInTransaction cs
+allInTransaction [] = []
+allInTransaction (c :: cs) = inTransaction c :: allInTransaction cs
+
+||| What the runner executes as one: changes in one transaction.
 public export
 data Transaction : (0 ev : Evidence) -> Type where
   InOne : (changes : NonEmpty (DdlChange ev)) -> (0 inTx : All RunsInTransaction (neToList changes)) -> Transaction ev
-  Alone : (change : DdlChange ev) -> (0 alone : RunsAlone change) -> Transaction ev
 
 public export
 changesOf : Transaction ev -> List (DdlChange ev)
 changesOf (InOne cs _) = neToList cs
-changesOf (Alone c _) = [c]
 
-||| Whether changes may share one transaction: each runs in one, or the ones that must run alone.
-public export
-data Placement : List (DdlChange ev) -> Type where
-  AllInTransaction : (0 inTx : All RunsInTransaction cs) -> Placement cs
-  SomeRunAlone : {0 cs : List (DdlChange ev)} -> NonEmpty (DdlChange ev) -> Placement cs
-
-||| Decide where changes may run, by each one's transaction mode.
-export
-placement : (cs : List (DdlChange ev)) -> Placement cs
-placement [] = AllInTransaction []
-placement (c :: cs) with ((axiomOf (opKindOf c)).txMode) proof eq
-  _ | InTransaction = case placement cs of
-    AllInTransaction rest => AllInTransaction (eq :: rest)
-    SomeRunAlone alone => SomeRunAlone alone
-  _ | OutsideTransaction = case placement cs of
-    AllInTransaction _ => SomeRunAlone (MkNonEmpty c [])
-    SomeRunAlone (MkNonEmpty a as) => SomeRunAlone (MkNonEmpty c (a :: as))
-
-||| One change as the transaction it runs as: in one, or alone where it must.
+||| One change as the transaction it runs as.
 public export
 ownTransaction : DdlChange ev -> Transaction ev
-ownTransaction c with ((axiomOf (opKindOf c)).txMode) proof eq
-  _ | InTransaction = InOne (MkNonEmpty c []) [eq]
-  _ | OutsideTransaction = Alone c eq
+ownTransaction c = InOne (MkNonEmpty c []) [inTransaction c]
 
-||| Changes as one transaction (none for none), each one that may run in one.
+||| Changes as one transaction (none for none).
 public export
 oneTransaction : (cs : List (DdlChange ev)) -> (0 inTx : All RunsInTransaction cs) -> List (Transaction ev)
 oneTransaction [] _ = []
@@ -585,7 +647,7 @@ planWalk p (t :: ts) =
 public export
 planFailures : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> List (Transaction ev)
             -> List Unsafety
-planFailures fks ds = planWalk (MkPrefix (concatMap storedFk fks) [] [] [] ds)
+planFailures fks ds = planWalk (MkPrefix (concatMap storedFk fks) [] [] ds)
 
 -- Validation state
 

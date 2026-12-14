@@ -911,8 +911,7 @@ crossingFiles x =
       ended = \t => t ++ ";"
       crossing = [header] ++ block DeclaresNothing (map guardEmpty x.empty ++ map guardFresh x.carries)
                  ++ map (ended . (.drop)) x.rebuilt.foreignKeys
-                 -- an index's stored drop is CONCURRENTLY, which no transaction runs: the crossing drops it plainly
-                 ++ map (\o => case o.key of { IndexKey q => "DROP INDEX " ++ sqlQual q ++ ";"; _ => ended o.drop }) x.rebuilt.indexes
+                 ++ map (ended . (.drop)) x.rebuilt.indexes
                  ++ concatMap insertOf x.carries
                  ++ concatMap (\o => map ended (neToList o.statements)) x.rebuilt.indexes
                  ++ concatMap (\o => map ended (neToList o.statements)) x.rebuilt.foreignKeys

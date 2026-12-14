@@ -433,10 +433,6 @@ refusedOr (r :: rs) _ = Refused (MkNonEmpty r rs)
 lockRefusal : Unsafety -> Refusal
 lockRefusal u = notYet (InDescription []) (StatementOutsideTransaction (unsafeStatement u))
 
--- A change PostgreSQL runs only outside a transaction block, which the folder's one transaction cannot hold.
-aloneRefusal : DdlChange ev -> Refusal
-aloneRefusal c = notYet (InDescription []) (StatementOutsideTransaction (OpInWrongTransactionMode (ddlOpNumber (opKindOf c))))
-
 -- The plan in dependency order from the previous catalog to the next (Migrate.Sequencing), then verified as the one
 -- transaction it prints: the lock gate, the views' identity and the roles. A lock
 -- refusal is the author's change needing a non-transactional statement; a view or role refusal is the drafter's own fault.
@@ -541,6 +537,5 @@ draft pg previous target auth =
             EffectsOutOfOrder _ => Internal (MkIce InMigrateDraft (Rejected PlanOutOfOrder WholeInstallation))
             EffectsInOrder settled =>
               Done (case decided of { SnapshotUnchanged _ => Unchanged {settled}; SnapshotAdvanced s => Restamped {admitted} {settled} s })
-          HasElements (MkNonEmpty c cs) => let plan = MkNonEmpty (InstallExtensions (objExtensions (targetObjects target))) (c :: cs) in case placement (neToList plan) of
-            AllInTransaction inTx => verified pg previous target admitted plan inTx next
-            SomeRunAlone (MkNonEmpty c cs) => Refused (MkNonEmpty (aloneRefusal c) (map aloneRefusal cs)))))))
+          HasElements (MkNonEmpty c cs) => let plan = MkNonEmpty (InstallExtensions (objExtensions (targetObjects target))) (c :: cs) in
+            verified pg previous target admitted plan (allInTransaction (neToList plan)) next)))))

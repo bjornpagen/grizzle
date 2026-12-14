@@ -265,6 +265,10 @@ checkGrant rp o = case o.key of
   GrantObjKey (ColumnKey _ p _ _) => starts ("REVOKE " ++ privilegeText p ++ " (")
   GrantObjKey (PublicRevokeKey r) =>
     if o.drop == render (publicRevokeDrop r) then StoredIs o else refuse (AtKey "drop" :: rp) ("the grant back " ++ render (publicRevokeDrop r))
+  -- an index drops in the folder's one transaction (Ddl.Drop): never CONCURRENTLY, which no transaction block runs
+  IndexKey _ =>
+    if isPrefixOf "DROP INDEX CONCURRENTLY " o.drop then refuse (AtKey "drop" :: rp) "a plain DROP INDEX, which a transaction runs"
+      else starts "DROP INDEX "
   _ => StoredIs o
   where
     starts : String -> StoredRead StoredObject

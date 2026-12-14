@@ -859,9 +859,6 @@ unimplementedDoc (StatementOutsideTransaction (OpLocksUnknownDomainHolders k)) =
 unimplementedDoc (StatementOutsideTransaction (ForeignKeyDroppedAsConstraint t)) =
   "a migration statement outside one transaction (a foreign key of " <+> joinDocs "." (map (Quote . QName) t)
     <+> " dropped as a constraint)"
-unimplementedDoc (StatementOutsideTransaction (OpInWrongTransactionMode k)) =
-  "a migration statement outside one transaction (op " <+> numBits k
-    <+> " in the wrong transaction mode)"
 unimplementedDoc (StatementOutsideTransaction StopsTrafficTouchingRows) =
   "a migration statement outside one transaction (a transaction stops traffic while it touches rows)"
 unimplementedDoc (StatementOutsideTransaction (OpValidatesUnadded k)) =

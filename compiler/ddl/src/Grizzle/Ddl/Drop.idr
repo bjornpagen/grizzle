@@ -3,7 +3,8 @@ module Grizzle.Ddl.Drop
 -- The statement that drops an installed object, printed from the object itself when it is stored (Ddl.Codec), so a
 -- migration that drops an object no longer in the plan drops it by its own exact name and signature. Never CASCADE:
 -- a dependent still installed refuses the drop, and the migration's order drops dependents first. An index drops
--- CONCURRENTLY (no write blocked), so its drop runs outside a transaction.
+-- plainly, in the folder's one transaction, under its table's ACCESS EXCLUSIVE lock (PostgreSQL 19
+-- RemoveRelations; never CONCURRENTLY, which no transaction block runs: Migrate.Gate.inTransaction).
 
 import Data.Vect
 import Grizzle.Base.Prelude
@@ -57,7 +58,7 @@ dropSql (DbDomain d)        = kws [KDrop, KDomain] <~> qual d.name
 dropSql (DbComposite c)     = kws [KDrop, KType] <~> qual c.name
 dropSql (DbTable t)         = kws [KDrop, KTable] <~> qual t.name
 dropSql (DbForeignKey fk)   = kws [KAlter, KTable] <~> qual fk.table <~> kws [KDrop, KConstraint] <~> ident fk.name
-dropSql (DbIndex i)         = kws [KDrop, KIndex, KConcurrently] <~> qual (MkQualIdent i.table.schema i.name)
+dropSql (DbIndex i)         = kws [KDrop, KIndex] <~> qual (MkQualIdent i.table.schema i.name)
 dropSql (DbView v)          = kws [KDrop, KView] <~> qual v.name
 dropSql (DbFunction f)      = ownedDrop (fnSecurity f) (kws [KDrop, KFunction] <~> signature (fnName f) (fnParams f))
 dropSql (DbWriteFunction w) =

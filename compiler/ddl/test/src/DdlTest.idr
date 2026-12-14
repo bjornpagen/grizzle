@@ -250,11 +250,9 @@ partsChecks =
 0 Ev : Evidence
 Ev = NoBodies
 
--- Changes as one transaction where each may share one.
+-- Changes as one transaction.
 oneOf : List (DdlChange Ev) -> List (Transaction Ev)
-oneOf cs = case placement cs of
-  AllInTransaction inTx => oneTransaction cs inTx
-  SomeRunAlone _ => []
+oneOf cs = oneTransaction cs (allInTransaction cs)
 
 -- The gate follows what a plan has done: a foreign key renamed with its table is still live, a domain the plan creates
 -- constrains a column added after it, and a domain's CHECK added NOT VALID must be validated.

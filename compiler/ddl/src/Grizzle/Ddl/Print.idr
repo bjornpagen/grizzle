@@ -245,15 +245,12 @@ includeWords cs = sp <+> kw KInclude <~> parens (identList cs)
 keysWords : NonEmpty IndexKey -> Sql
 keysWords ks = parens (commaSep (map indexKey (neToList ks)))
 
-||| How an index is built: in the statement's transaction, or CONCURRENTLY (outside a transaction, no write blocked).
-public export
-data IndexBuild = BuildInTransaction | BuildConcurrently
-
+||| An index built in the statement's transaction (never CONCURRENTLY: a folder is one transaction,
+||| Migrate.Gate.inTransaction).
 export
-indexSql : IndexBuild -> IndexObj -> Sql
-indexSql build i =
-  let on = (case build of { BuildInTransaction => neutral; BuildConcurrently => kw KConcurrently <+> sp })
-             <+> ident i.name <~> kw KOn <~> qual i.table
+indexSql : IndexObj -> Sql
+indexSql i =
+  let on = ident i.name <~> kw KOn <~> qual i.table
       rows = case i.rows of { AllRows => neutral; Partial e => sp <+> kw KWhere <~> exprOf e }
       method = \m => sp <+> kw KUsing <~> kw m <+> sp in
   case i.spec of
@@ -511,7 +508,7 @@ ddlSql (DbDomain d)         = neSingleton (domainSql d)
 ddlSql (DbComposite c)      = neSingleton (compositeSql c)
 ddlSql (DbTable t)          = neSingleton (tableSql t)
 ddlSql (DbForeignKey fk)    = neSingleton (foreignKey fk)
-ddlSql (DbIndex i)          = neSingleton (indexSql BuildInTransaction i)
+ddlSql (DbIndex i)          = neSingleton (indexSql i)
 ddlSql (DbView v)           = viewSql CreateNew v
 ddlSql (DbFunction f)       = functionSql CreateNew f
 ddlSql (DbWriteFunction w)  = writeFunctionSql w
