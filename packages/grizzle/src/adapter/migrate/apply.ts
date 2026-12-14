@@ -88,7 +88,8 @@ import {
 	SurveyFailed,
 	type TargetReason,
 	TransactionFailed,
-	FormerRolesUnbound
+	FormerRolesUnbound,
+	SignalUngranted
 } from "#adapter/migrate/errors.ts"
 
 import { bindFormerRoles, type StatedFormerSpace } from "#adapter/migrate/former-roles.ts"
@@ -229,7 +230,8 @@ import {
 	statementOrigin,
 	type StepFile,
 	textArrayParam,
-	textParam
+	textParam,
+	parseFolderName
 } from "#compiler/plan/migrate.ts"
 import type {
 	FolderLaws,
@@ -238,6 +240,7 @@ import type {
 	ProofStatements,
 	RecordedStanding
 } from "#compiler/plan/migration.ts"
+import { crossingMigrationName } from "#compiler/plan/migration.ts"
 import type { DeploySnapshot, LedgerState, LedgerStatements } from "#compiler/plan/serve.ts"
 
 /**
@@ -330,6 +333,9 @@ export interface SchemaApplyReport {
 		readonly files: ReadonlyArray<string>
 		readonly resumed: boolean
 	}>
+	/** Each crossing the apply ran, by its folder, with the logins' other sessions its TerminateLogins ended
+	 * (`grizzle.terminated`, set by its transaction and read on the session once it committed). */
+	readonly crossings: ReadonlyArray<{ readonly folder: string; readonly terminated: number }>
 }
 
 const roleName = ([name]: ReadonlyArray<string>): string | undefined => name
@@ -2054,6 +2060,113 @@ const runCrossing = (
 		}
 	)
 
+/** The sessions a crossing's TerminateLogins ended, as its transaction set `grizzle.terminated` for the session. */
+const terminatedRead: CatalogQuery<number> = {
+	sql: emitCatalog(
+		C.query(
+			[C.asText(C.catalogCall("current_setting", [C.literal("grizzle.terminated", "text")]))],
+			[],
+			[]
+		)
+	),
+	what: "a count of sessions",
+	row: ([count]) => {
+		const n = count === undefined ? Number.NaN : Number(count)
+		return Number.isSafeInteger(n) && n >= 0 ? n : undefined
+	}
+}
+
+/**
+ * The crossing `run` runs, then the count its TerminateLogins recorded, read on the session after its COMMIT (the
+ * setting is the session's from that COMMIT, and a rollback leaves none): its folder's entry of the apply's report.
+ */
+const crossedWith = (
+	session: MigrationSession,
+	key: InstallationKey,
+	of: RunnerFolder,
+	crossings: Array<{ readonly folder: string; readonly terminated: number }>,
+	run: Effect.Effect<void, MigrateError<ApplyReason>>
+): Effect.Effect<void, MigrateError<ApplyReason>> =>
+	Effect.flatMap(run, () =>
+		session.apart([oneShotStatement(terminatedRead.sql, [])]).pipe(
+			Effect.flatMap((answers) =>
+				Effect.fromResult(apartRows(terminatedRead, sentAnswer(answers, 0)))
+			),
+			Effect.mapError((failure) => stopped(new LedgerUnread({ key, failure }))),
+			Effect.flatMap((rows) =>
+				Arr.match(rows, {
+					onEmpty: () => Effect.sync(() => defect("current_setting answers one row")),
+					onNonEmpty: ([terminated]) =>
+						Effect.sync(() => {
+							crossings.push({ folder: of.folder.name, terminated })
+						})
+				})
+			)
+		)
+	)
+
+/** Whether a plan runs its installation's crossing to keys (a folder named `crossing`), which ends its logins' other
+ * sessions and so needs pg_signal_backend (SignalUngranted). */
+const runsCrossing = (plan: ApplyPlan): boolean =>
+	Arr.some(plan.runs, (r) => {
+		const parsed = parseFolderName(r.folder.name)
+		return parsed !== undefined && parsed.migration === crossingMigrationName
+	})
+
+/** Whether the migration identity is a member of pg_signal_backend, and its name. */
+const signalHeld: CatalogQuery<{ readonly held: boolean; readonly role: string }> = {
+	sql: emitCatalog(
+		C.query(
+			[
+				C.asText(
+					C.catalogCall("pg_has_role", [
+						C.currentUser,
+						C.literal("pg_signal_backend", "text"),
+						C.literal("MEMBER", "text")
+					])
+				),
+				C.asText(C.currentUser)
+			],
+			[],
+			[]
+		)
+	),
+	what: "a Boolean and a role's name",
+	row: (cells) => {
+		const held = booleanCell(cells, 0)
+		const role = cells[1]
+		return held === undefined || role === undefined ? undefined : { held, role }
+	}
+}
+
+/**
+ * The prerequisite of an apply whose plans run a crossing: the migration identity holds pg_signal_backend, read once
+ * before any folder runs; else SignalUngranted, naming the role, and nothing runs.
+ */
+const signalGranted = (
+	session: MigrationSession,
+	planned: ReadonlyArray<Planned>
+): Effect.Effect<void, MigrateError<ApplyReason>> => {
+	const crossing = Arr.findFirst(planned, (p) => runsCrossing(p.plan))
+	if (Option.isNone(crossing)) {
+		return Effect.void
+	}
+	const key = crossing.value.plan.key
+	return session.apart([oneShotStatement(signalHeld.sql, [])]).pipe(
+		Effect.flatMap((answers) => Effect.fromResult(apartRows(signalHeld, sentAnswer(answers, 0)))),
+		Effect.mapError((failure) => stopped(new LedgerUnread({ key, failure }))),
+		Effect.flatMap((rows) =>
+			Arr.match(rows, {
+				onEmpty: () => Effect.void,
+				onNonEmpty: ([one]) =>
+					one.held
+						? Effect.void
+						: new SignalUngranted({ key, role: one.role }).pipe(stopped, Effect.fail)
+			})
+		)
+	)
+}
+
 /**
  * A crossing (ledgerPlaces `oneTransaction`) not yet run: its folder and files, run once the rows of the folder after
  * it are known (runCrossing), or with none where it is the plan's last; or none.
@@ -2484,6 +2597,8 @@ const runPlan = Effect.fn("runPlan")(function* (
 	const steps: Array<FolderStep> = []
 	/** The crossing the run before this one is, run once this run's rows are known (runCrossing). */
 	let crossing: PendingCrossing = { kind: "none" }
+	/** Each crossing run, with the sessions it ended. */
+	const crossings: Array<{ readonly folder: string; readonly terminated: number }> = []
 	for (const [i, r] of plan.runs.entries()) {
 		const places = defined(history.runs[i], "the run's ledger places")
 		const statements = at(places.before)
@@ -2497,7 +2612,7 @@ const runPlan = Effect.fn("runPlan")(function* (
 		const entering = crossing
 		if (entering.kind === "pending") {
 			crossing = { kind: "none" }
-			yield* runCrossing(
+			yield* crossedWith(session, plan.key, entering.of, crossings, runCrossing(
 				entering.of,
 				entering.files,
 				r.folder.files.length === 0
@@ -2510,7 +2625,7 @@ const runPlan = Effect.fn("runPlan")(function* (
 							recordOf("folder", folderRecord(statements, r.folder)),
 							recordOf("head", headRecord(statements, r.folder, 0))
 						]
-			)
+			))
 			ledger = "installed"
 		} else if (r.folder.files.length === 0) {
 			yield* recordAlone(
@@ -2565,7 +2680,13 @@ const runPlan = Effect.fn("runPlan")(function* (
 		}
 	}
 	if (crossing.kind === "pending") {
-		yield* runCrossing(crossing.of, crossing.files, [])
+		yield* crossedWith(
+			session,
+			plan.key,
+			crossing.of,
+			crossings,
+			runCrossing(crossing.of, crossing.files, [])
+		)
 	}
 	return {
 		key: plan.key,
@@ -2576,7 +2697,8 @@ const runPlan = Effect.fn("runPlan")(function* (
 			step,
 			files: Arr.map(runFiles(r), (f) => f.name),
 			resumed: r.kind !== "start"
-		}))
+		})),
+		crossings
 	}
 })
 
@@ -2917,6 +3039,7 @@ const applyChecked = Effect.fn("applyChecked")(function* (
 	lockWait: LockWait
 ): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError<ApplyReason>, Scope.Scope> {
 	const { planned, given, signIn, orphans } = yield* surveyAll(session, checked)
+	yield* signalGranted(session, planned)
 	const signIns = yield* resolveSignIns(
 		session,
 		Arr.flatMap(checked, (c) => c.logins),
