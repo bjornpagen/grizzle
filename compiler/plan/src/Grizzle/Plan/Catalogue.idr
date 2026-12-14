@@ -201,7 +201,7 @@ record PlannedCatalogue (ap : AccessProofs) where
   installationIndexes : IndexPlan
   ||| Each index of the plan with its name, spelled once (Spelling.indexName): the names every read's advice holds, the
   ||| ones the DDL creates.
-  indexNames : List (Index, QualIdent)
+  indexNames : IndexNames installationIndexes.indexes
   reads : List (PlannedRead (proofViews ap) installationIndexes)
   ||| The installation's catalogue (Analysis.Catalogue.catalogueOf) and its lock plan (Analysis.Robust.planLocks), built
   ||| once here: every lowering reads them, none derives them again.
@@ -216,8 +216,8 @@ catalogueIndexes = installationIndexes
 
 ||| Each index of the plan with the one name its advice and its DDL spell.
 export
-catalogueIndexNames : PlannedCatalogue ap -> List (Index, QualIdent)
-catalogueIndexNames = indexNames
+catalogueIndexNames : (pc : PlannedCatalogue ap) -> IndexNames (catalogueIndexes pc).indexes
+catalogueIndexNames pc = pc.indexNames
 
 ||| Every planned read, in the catalogue's program order.
 export
@@ -265,25 +265,6 @@ projected shape e = case projectPlan shape e of
 -- The atom sizes of a read's outermost term: no let binding encloses it.
 topSizes : SizeEnv -> AtomSizes
 topSizes sz = MkAtomSizes (const (Unknown UnreadableView)) sz.callRows sz.relationRows
-
--- The installation's index names, each spelled once (Spelling.indexName, Ddl's), aligned with its plan's list, so
--- an index of the plan has its name by its position there (Analysis.Index.seekMember).
-data IndexNames : List Index -> Type where
-  NoNames : IndexNames []
-  NameFirst : QualIdent -> IndexNames ixs -> IndexNames (ix :: ixs)
-
-nameAt : IndexNames ixs -> (ix : Index) -> Elem ix ixs -> QualIdent
-nameAt (NameFirst n _) _ Here = n
-nameAt (NameFirst _ ns) ix (There p) = nameAt ns ix p
-
-namesOf : (Index -> Outcome QualIdent) -> (ixs : List Index) -> Outcome (IndexNames ixs)
-namesOf _ [] = Done NoNames
-namesOf f (ix :: ixs) = andThen (f ix) (\n => mapOutcome (NameFirst n) (namesOf f ixs))
-
-namedList : IndexNames ixs -> List Index -> List (Index, QualIdent)
-namedList NoNames _ = []
-namedList (NameFirst n ns) (ix :: ixs) = (ix, n) :: namedList ns ixs
-namedList (NameFirst _ _) [] = []
 
 -- A read made ready to plan: optimized (its root as Logical.Build ordered it), its keyed reads, its node
 -- and the proofs of every principal serving it.
@@ -1353,7 +1334,7 @@ planCatalogue cs ls ap sp =
   andThen (planIndexes (keyIndexesOf cs) deps (allDemands rds (writesDemands wrs ws))) $ \(MkPlanned ixp seeks) =>
   andThen (namesOf sp.indexName ixp.indexes) $ \names =>
   andThen (planAll names sp rds seeks) $ \(reads, rest) =>
-  mapOutcome (MkPlannedCatalogue ixp (namedList names ixp.indexes) reads cat rp) (planWrites rp names sp sz wrs rest)
+  mapOutcome (MkPlannedCatalogue ixp names reads cat rp) (planWrites rp names sp sz wrs rest)
   where
     -- The catalogue's writes, whose own target reads the index plan serves.
     writes : List LogicalProgram -> List WriteIR

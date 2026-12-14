@@ -458,24 +458,6 @@ indexName cs ix@(MkIndex q cols kind) =
         Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
       PlannedIndex _ => mapOutcome (\us => spellIn (UserSchema l) (Derived IndexName (OnUser t us))) (indexColumns cs ix)))
 
-||| Every planned index's name, spelled once per installation, aligned with the plan's index list.
-public export
-data IndexNames : List Index -> Type where
-  NoNames   : IndexNames []
-  NameFirst : QualIdent -> IndexNames ixs -> IndexNames (ix :: ixs)
-
-||| Spells every index of the plan, or refuses/fails once, before any lowering runs.
-export
-indexNames : CheckedSchema -> (ixs : List Index) -> Outcome (IndexNames ixs)
-indexNames _  []          = Done NoNames
-indexNames cs (ix :: ixs) = andThen (indexName cs ix) (\n => mapOutcome (NameFirst n) (indexNames cs ixs))
-
-||| An index of the plan's name: total, by the index's membership in the plan's list (the proof is its position).
-export
-nameOf : IndexNames ixs -> (ix : Index) -> Elem ix ixs -> QualIdent
-nameOf (NameFirst n _)  _  Here      = n
-nameOf (NameFirst _ ns) ix (There p) = nameOf ns ix p
-
 indexOf : CheckedSchema -> Index -> Outcome (List IndexObj)
 indexOf _ (MkIndex _ _ KeyIndex) = Done []
 indexOf cs ix@(MkIndex q _ (PlannedIndex _)) =

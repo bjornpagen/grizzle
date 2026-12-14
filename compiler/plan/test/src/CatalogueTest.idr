@@ -198,7 +198,7 @@ planned d =
   andThen (decideStorage cs cpl ls) $ \sp =>
   andThen (proveAccess cs cpl sp ls) $ \proofs =>
   andThen (renderOf cs) $ \cat =>
-  mapOutcome (\pc => MkPlannedReads (readsOf (catalogueIndexNames pc) (plannedReads pc)) (catalogueIndexNames pc) (writesOf {c = plannedCatalogueOf pc} (catalogueIndexNames pc) (plannedWrites pc))) (planCatalogue cs ls proofs (spellingOf cs cat))
+  mapOutcome (\pc => MkPlannedReads (readsOf (namedIndexes (catalogueIndexNames pc)) (plannedReads pc)) (namedIndexes (catalogueIndexNames pc)) (writesOf {c = plannedCatalogueOf pc} (namedIndexes (catalogueIndexNames pc)) (plannedWrites pc))) (planCatalogue cs ls proofs (spellingOf cs cat))
 
 constraintName : DeclPath -> String
 constraintName (MkDeclPath _ q) = q.name

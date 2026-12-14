@@ -24,6 +24,7 @@ import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Name
 import Grizzle.Refusal
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Cover
@@ -124,6 +125,31 @@ public export
 record IndexPlan where
   constructor MkIndexPlan
   indexes : List Index
+
+||| Each index of a list with its name, spelled once per installation (Ddl.Objects.indexName), aligned with the list,
+||| so an index of the plan has its name by its membership there (seekMember), never by a search.
+public export
+data IndexNames : List Index -> Type where
+  NoNames : IndexNames []
+  NameFirst : QualIdent -> IndexNames ixs -> IndexNames (ix :: ixs)
+
+||| An index's name, by its membership in the named list.
+export
+nameAt : IndexNames ixs -> (ix : Index) -> Elem ix ixs -> QualIdent
+nameAt (NameFirst n _) _ Here = n
+nameAt (NameFirst _ ns) ix (There p) = nameAt ns ix p
+
+||| Every index of the list named, or the first refusal or internal error of the spelling.
+export
+namesOf : (Index -> Outcome QualIdent) -> (ixs : List Index) -> Outcome (IndexNames ixs)
+namesOf _ [] = Done NoNames
+namesOf f (ix :: ixs) = andThen (f ix) (\n => mapOutcome (NameFirst n) (namesOf f ixs))
+
+||| The named list as pairs, each index beside its name.
+export
+namedIndexes : {ixs : List Index} -> IndexNames ixs -> List (Index, QualIdent)
+namedIndexes {ixs = []} NoNames = []
+namedIndexes {ixs = ix :: _} (NameFirst n ns) = (ix, n) :: namedIndexes ns
 
 ||| One keyed read's index scan: the index of `plan` serving `d`, with its membership in the plan's index list, how it
 ||| serves it, and how many leading columns the equality binds. Its constructor is private: only `planIndexes` makes
