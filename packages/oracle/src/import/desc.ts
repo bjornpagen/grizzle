@@ -593,9 +593,7 @@ const ruleOf = (
 					return { kind: "gapped" }
 				}
 				const relation = textAt(source, "relation")
-				const name = addedLetName(relation)
-				lets.push({ name, value: { kind: "added", relation } })
-				return { kind: "atom", source: { source: { kind: "let", name }, heading: relation } }
+				return { kind: "atom", source: { source: { kind: "added", relation }, heading: relation } }
 			}
 			default:
 				gap(g, `a ${kindOf(source)} source`)

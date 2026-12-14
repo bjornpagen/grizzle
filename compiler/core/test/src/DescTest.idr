@@ -202,11 +202,8 @@ rUpdate u =
     branch b = MkBranchDesc (tuples b.tuples) (reverse (rExprs b.guards))
     change : ChangeDesc -> ChangeDesc
     change c = MkChange c.op c.relation (revNE (mapNE branch c.branches))
-    rLetValue : LetValueDesc -> LetValueDesc
-    rLetValue (LetRows b) = LetRows (rRel b)
-    rLetValue v = v
     stratum : StratumDesc -> StratumDesc
-    stratum s = MkStratumDesc (map (\l => MkLetDesc l.name (rLetValue l.value)) s.lets) (revNE (mapNE change s.changes))
+    stratum s = MkStratumDesc (map (\l => MkLetDesc l.name (rRel l.body)) s.lets) (revNE (mapNE change s.changes))
 
 rEndpoint : EndpointDesc -> EndpointDesc
 rEndpoint (EndpointMcp n t d a ts qs rs) = EndpointMcp n t d a (revNE ts) (reverse qs) (reverse (map res rs))
@@ -664,7 +661,7 @@ exprs =
   , ExprIn ExprValue (ne (ValueBoolean True) [ValueBoolean False]), ExprCast (TypeScalar ScalarInt8) ExprValue
   , ExprSemijoin (SourceRelation (nm "T")) [MkBinding (nm "k") ExprValue, MkBinding (nm "j") (ExprParam (nm "p"))]
   , ExprAntijoin (SourceQuery (nm "Q") [arg "x" ExprValue] [MkRowsArgument (nm "rows") (nm "given")]) []
-  , ExprSemijoin (SourceRelationParam (nm "rows")) [], ExprAntijoin SourceSelf [], ExprSemijoin (SourceLet (nm "rows__1")) []
+  , ExprSemijoin (SourceRelationParam (nm "rows")) [], ExprAntijoin SourceSelf [], ExprSemijoin (SourceLet (nm "rows__1")) [], ExprSemijoin (SourceAdded (nm "B")) []
   , ExprSemijoin (SourceCall (nm "fn") [arg "b" ExprValue, arg "a" ExprValue]) []
   , ExprCall (nm "fn") [arg "x" ExprValue], ExprConstantAt (nm "K") (nm "v") (ne ExprValue [ExprField (nm "k")])
   , ExprConstantHas (nm "K") (ne ExprValue []), ExprSumTag ExprValue, ExprSumAttribute ExprValue (nm "t") (nm "a")
@@ -832,7 +829,7 @@ schema n bases =
     (zipWith (\i, b => MkQuery (nm ("Q" ++ show i)) (if i == 0 then One else Many) params b (if i == 0 then [ExprCompare CompareEq (ExprClaim (nm "C") (nm "a")) (ExprLiteral (ValueText "x"))] else []) (if i == 1 then [nm "B", nm "A"] else [])) [the Nat 0 .. 3] bodies)
     [MkSnapshot (nm "S") params (ne (MkSnapshotBody (nm "y") One body) [MkSnapshotBody (nm "x") Many body])]
     [ MkUpdateProgram (nm "U") ModeCall params
-        (ne (MkStratumDesc [MkLetDesc (nm "rows__1") (LetRows body), MkLetDesc (nm "rows__2") (LetAdded (nm "B"))]
+        (ne (MkStratumDesc [MkLetDesc (nm "rows__1") body, MkLetDesc (nm "rows__2") body]
                (ne (MkChange ChangeInsert (nm "B") (ne (MkBranchDesc (TuplesParam (nm "rows")) [ExprRow (nm "a")])
                                                       [MkBranchDesc (TuplesLet (nm "rows__1")) []]))
                    [ oneBranch ChangePut (nm "B") (TuplesExpr body) [], oneBranch ChangeUpdate (nm "B") (TuplesParam (nm "rows")) []

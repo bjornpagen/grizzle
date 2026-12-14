@@ -44,6 +44,7 @@ sourceRead named c _ p (SourceRelation n) = namedRead named c p DeclRelation n R
 sourceRead named c _ p (SourceQuery n _ _) = namedRead named c p DeclQuery n ReadsRelation
 sourceRead _ c _ p (SourceRelationParam _) = refuseAt p (TupleNotRowLocal c ReadsParameter)
 sourceRead _ c _ p (SourceLet _) = refuseAt p (TupleNotRowLocal c ReadsParameter)
+sourceRead named c _ p (SourceAdded n) = namedRead named c p DeclRelation n ReadsRelation
 sourceRead _ c rel p SourceSelf = refuseAt p (TupleNotRowLocal c (ReadsRelation rel))
 sourceRead named c _ p (SourceCall n _) = namedRead named c p DeclFunction n CallsFunction
 sourceRead _ _ _ p (SourceBuiltin _) = refuseAt p (NotImplemented ExistenceOverBuiltin)

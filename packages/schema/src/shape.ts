@@ -71,6 +71,7 @@ const source = sum({
 	query: { name: str, bind: set(argument), rows: set(rec({ name: str, param: str })) },
 	relationParam: { name: str },
 	let: { name: str },
+	added: { relation: str },
 	self: {},
 	call: { function: str, args: set(argument) },
 	rest: { text: expr, prefix: expr },
@@ -359,12 +360,7 @@ const schema = rec({
 			params: set(param),
 			strata: seq1(
 				rec({
-					lets: seq(
-						rec({
-							name: str,
-							value: sum({ rows: { body: relationExpr }, added: { relation: str } })
-						})
-					),
+					lets: seq(rec({ name: str, body: relationExpr })),
 					changes: set1(
 						rec({
 							op: oneOf(["insert", "put", "update", "delete"]),

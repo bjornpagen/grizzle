@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 24
+export const descVersion = 25
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -748,6 +748,11 @@ export type Source =
 	| { readonly kind: "relationParam"; readonly name: string }
 	| { readonly kind: "let"; readonly name: string }
 	| { readonly kind: "self" }
+	/**
+	 * The tuples of `relation` now that were not in it before the call: in a stratum's changes and lets, now is the
+	 * state the strata before it left; in a read-back, the state after the last.
+	 */
+	| { readonly kind: "added"; readonly relation: string }
 	| { readonly kind: "call"; readonly function: string; readonly args: ReadonlyArray<Argument> }
 	| BuiltinSource
 
@@ -909,16 +914,8 @@ export interface Change {
  */
 export interface Let {
 	readonly name: string
-	readonly value: LetValue
+	readonly body: RelationExpr
 }
-
-/**
- * A let's value: a relational expression's tuples (`rows`), or the tuples the strata before the let's stratum added to
- * `relation` in the call (`added`): those of it after them that were not in it before the call, of its whole heading.
- */
-export type LetValue =
-	| { readonly kind: "rows"; readonly body: RelationExpr }
-	| { readonly kind: "added"; readonly relation: string }
 
 /**
  * A stratum: its lets, in order, each reading the lets before it, then its changes, a set, each reading the state the

@@ -74,20 +74,22 @@ export const refusedLayer = g.updateProgram(
 	[]
 )
 
-/** The tuples an earlier stratum added to a relation of the parameter's heading. */
-export const visitsEntered = g.sequential(
+/** A second stratum entering each sitting the first started: it reads the tuples the first added to Sitting. */
+export const startedThenEntered = g.sequential(
 	start,
-	g
-		.transition(Ledger)
-		.params({ entries: g.tuplesOf(Entry) })
-		.changes((u, p) => [u.insert(Entry, p.entries)])
-		.bind({ entries: g.added(Entry) })
+	g.transition(Ledger).changes((u) => [
+		u.insert(Entry, (r) => {
+			const { s } = r.vars({ s: g.added(Sitting) })
+			return r.atom(g.added(Sitting), { id: s.id }).project({ sitting: s.id, at: s.id })
+		})
+	])
 )
 
-/** Added tuples of another heading. */
-export const refusedAddedOfAnotherHeading = g
-	.transition(Ledger)
-	.params({ entries: g.tuplesOf(Entry) })
-	.changes((u, p) => [u.insert(Entry, p.entries)])
-	// @ts-expect-error Sitting's tuples are not of Entry's heading
-	.bind({ entries: g.added(Sitting) })
+/** The added tuples of a relation are of its own heading. */
+export const refusedAddedAttribute = g.transition(Ledger).changes((u) => [
+	u.insert(Entry, (r) => {
+		const { s } = r.vars({ s: g.added(Sitting) })
+		// @ts-expect-error Sitting has no attribute sitting
+		return r.atom(g.added(Sitting), { sitting: s.id }).project({ sitting: s.id, at: s.id })
+	})
+])

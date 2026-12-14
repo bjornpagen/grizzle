@@ -465,29 +465,42 @@ export const aDeltaSourceIsALetOfItsStratum = property.exhaust(
 				)
 				assert.deepEqual(
 					Arr.map(program0.strata, (stratum) => [
-						Arr.map(stratum.lets, (l) => [l.name, l.value]),
-						Arr.map(stratum.changes, (c) => c.relation)
+						Arr.map(stratum.changes, (c) => c.relation),
+						Arr.flatMap(stratum.changes, (c) =>
+							Arr.flatMap(c.branches, (b) =>
+								b.tuples.kind === "expr" && b.tuples.body.kind === "rules"
+									? Arr.flatMap(b.tuples.body.arms, (arm) => Arr.map(arm.atoms, (a) => a.source))
+									: []
+							)
+						)
 					]),
 					[
-						[[], ["R"]],
-						[read === "delta" ? [["R__added", { kind: "added", relation: "R" }]] : [], ["S"]]
+						[["R"], []],
+						[
+							["S"],
+							[
+								read === "delta"
+									? { kind: "added", relation: "R" }
+									: { kind: "relation", name: "R" }
+							]
+						]
 					],
-					"two strata, the second's let the rows the first added"
+					"two strata, the second's rule reading the rows the first added"
 				)
 			}),
 		show: (read) => read,
 		oracle: {
 			kind: "specification",
-			name: "Desc v24 strata and lets (N-SURFACE): a delta read in stratum k is a let of strata[k]"
+			name: "Desc v25 strata and the added source (N-SURFACE): a delta read in stratum k reads the rows strata before k added"
 		},
 		box: "a second stratum reading the first's added rows, and reading the relation itself",
 		kept: [],
 		kills: [
 			{
-				file: "packages/oracle/src/import/logins.ts",
-				original: "\t\t\t\t\t\t\t\t\t\t\tstratumLets[k]?.push(l)",
-				replacement: "\t\t\t\t\t\t\t\t\t\t\tstratumLets[0]?.push(l)",
-				why: "A stratum's let is stated in the first stratum, where nothing has been added yet, so a delta reads no row."
+				file: "packages/oracle/src/import/desc.ts",
+				original: 'source: { source: { kind: "added", relation }, heading: relation }',
+				replacement: 'source: { source: { kind: "relation", name: relation }, heading: relation }',
+				why: "A delta reads its whole relation instead of the rows the strata before added."
 			}
 		]
 	}

@@ -175,6 +175,7 @@ mutual
   sourceLeaves _ (SourceRelation _) = []
   sourceLeaves _ (SourceRelationParam _) = []
   sourceLeaves _ (SourceLet _) = []
+  sourceLeaves _ (SourceAdded _) = []
   sourceLeaves _ SourceSelf = []
   sourceLeaves p (SourceBuiltin c) = builtinLeaves p c
 

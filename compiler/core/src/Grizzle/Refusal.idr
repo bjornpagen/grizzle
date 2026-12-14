@@ -753,6 +753,8 @@ data Unimplemented : Type where
   WriteLet : Unimplemented
   ChangeBranches : Unimplemented
   LetRead : Unimplemented
+  ||| A read of the tuples a call added to a relation (Source `added`).
+  AddedRead : Unimplemented
   GateReadingParameter : Unimplemented
   PagedReadBack : Unimplemented
   ParameterNoChangeReads : Unimplemented

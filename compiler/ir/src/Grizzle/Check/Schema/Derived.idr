@@ -137,6 +137,7 @@ mutual
   sourceReads p (SourceQuery _ bind _) = argsReads (AtKey "bind" :: p) 0 bind
   sourceReads _ (SourceRelationParam _) = []
   sourceReads _ (SourceLet _) = []
+  sourceReads p (SourceAdded n) = [ReadsRelation (reverse p) n.text]
   sourceReads _ SourceSelf = []
   sourceReads p (SourceCall f args) = CallsFunction f :: argsReads (AtKey "args" :: p) 0 args
   sourceReads p (SourceBuiltin c) = builtinReads p c

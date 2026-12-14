@@ -378,6 +378,7 @@ sourceRead env _ (SourceRelation n) = foreignNamed env DeclRelation n (\q => Rea
 sourceRead env _ (SourceQuery n _ _) = foreignNamed env DeclQuery n (\q => ReadsRelation q)
 sourceRead env _ (SourceRelationParam _) = foreign env ReadsParameter
 sourceRead env _ (SourceLet _) = foreign env ReadsParameter
+sourceRead env _ (SourceAdded r) = foreignNamed env DeclRelation r (\q => ReadsRelation q)
 sourceRead env rel SourceSelf = foreign env (ReadsRelation rel)
 sourceRead env _ (SourceCall n _) = foreignNamed env DeclFunction n (\q => CallsFunction q)
 sourceRead env _ (SourceBuiltin _) = notYet env ExistenceOverBuiltin

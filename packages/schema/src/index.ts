@@ -66,7 +66,6 @@ export {
 	loginRole,
 	mcp,
 	noView,
-	added,
 	parallel,
 	POST,
 	prefersBorder,
@@ -125,7 +124,6 @@ export type {
 	SnapshotReads,
 	SnapshotStart,
 	Transition,
-	Added,
 	Watch
 } from "#schema/program.ts"
 export {
@@ -147,6 +145,7 @@ export type {
 	RelationParam
 } from "#schema/query.ts"
 export {
+	added,
 	anyFirstInsert,
 	attested,
 	bulk,

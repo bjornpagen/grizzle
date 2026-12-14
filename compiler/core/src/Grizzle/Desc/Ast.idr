@@ -646,6 +646,9 @@ mutual
     SourceCall : (function : Name) -> (args : List ArgumentDesc) -> SourceDesc
     ||| A set-returning builtin, its heading fixed by its function, its arguments terms over the atoms before it.
     SourceBuiltin : (call : BuiltinDesc) -> SourceDesc
+    ||| The tuples of a relation now that were not in it before the call: in a stratum's changes and lets, now is the
+    ||| state the strata before it left; in a read-back, the state after the last.
+    SourceAdded : (relation : Name) -> SourceDesc
 
   ||| A set-returning builtin's call. Each heading is its PostgreSQL function's row type: a place `at` int8 (WITH
   ||| ORDINALITY's bigint less 1, generate_series(int8, int8)'s element), a piece of text text.
@@ -1235,17 +1238,12 @@ public export
 oneBranch : ChangeOp -> Name -> TuplesDesc -> List ExprDesc -> ChangeDesc
 oneBranch o r t gs = MkChange o r (MkNonEmpty (MkBranchDesc t gs) [])
 
-||| A let's value: a relational expression's tuples, or the tuples the strata before the let's stratum added to a
-||| relation in the call (those of it after them that were not in it before the call), of its whole heading.
-public export
-data LetValueDesc = LetRows RelationExprDesc | LetAdded Name
-
 ||| A let: a relation, named, evaluated once at its stratum's start, read by name after it.
 public export
 record LetDesc where
   constructor MkLetDesc
   name : Name
-  value : LetValueDesc
+  body : RelationExprDesc
 
 ||| A stratum: its lets in order, then its changes, each reading the state the strata before it left.
 public export
@@ -2106,7 +2104,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 24
+formatVersion = 25
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

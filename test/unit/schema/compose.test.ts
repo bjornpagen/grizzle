@@ -19,7 +19,7 @@ import { repoRoot } from "#test/support/files.ts"
 const cases = [
 	"a sequential composition with a bind",
 	"a parallel composition",
-	"a let of the tuples an earlier stratum added"
+	"a stratum reading the tuples an earlier one added"
 ] as const
 type Case = (typeof cases)[number]
 
@@ -53,21 +53,19 @@ const extra = g
 const Visit = g.relation("Visit", { sitting: g.int8, at: g.int8 }, (v) => [v.sitting, v.at])
 const Visits = g.layer("Visits", [Ledger], [Visit], [])
 
-/** Each tuple entered is visited: its rows are the tuples the stratum before added to Entry. */
-const visit = g
-	.transition(Visits)
-	.params({ entered: g.tuplesOf(Visit) })
-	.changes((u, p) => [u.insert(Visit, p.entered)])
+/** Each tuple entered is visited: its rows are the tuples the strata before added to Entry. */
+const visit = g.transition(Visits).changes((u) => [
+	u.insert(Visit, (r) => {
+		const { e } = r.vars({ e: g.added(Entry) })
+		return r
+			.atom(g.added(Entry), { sitting: e.sitting, at: e.at })
+			.project({ sitting: e.sitting, at: e.at })
+	})
+])
 
 const programs: Readonly<Record<Case, () => unknown>> = {
-	"a let of the tuples an earlier stratum added": () =>
-		g.updateProgram(
-			"enterAndVisit",
-			Visits,
-			g.call,
-			g.sequential(enter, visit.bind({ entered: g.added(Entry) })),
-			[]
-		),
+	"a stratum reading the tuples an earlier one added": () =>
+		g.updateProgram("enterAndVisit", Visits, g.call, g.sequential(enter, visit), []),
 	"a sequential composition with a bind": () =>
 		g.updateProgram(
 			"startAndEnter",
@@ -82,15 +80,23 @@ const programs: Readonly<Record<Case, () => unknown>> = {
 
 /** A stratum with its spans dropped: its lets' names and its changes' operations, relations and branches' tuples. */
 const shapeOf = (s: D.Stratum) => ({
-	lets: Arr.map(s.lets, (l) =>
-		l.value.kind === "added" ? `${l.name} added ${l.value.relation}` : `${l.name} rows`
-	),
+	lets: Arr.map(s.lets, (l) => l.name),
 	changes: Arr.map(s.changes, (c) => ({
 		op: c.op,
 		relation: c.relation,
-		tuples: Arr.map(c.branches, (b) => b.tuples)
+		tuples: Arr.map(c.branches, (b): Read =>
+			b.tuples.kind === "expr" && b.tuples.body.kind === "rules"
+				? {
+						kind: "rules",
+						sources: Arr.flatMap(b.tuples.body.arms, (arm) => Arr.map(arm.atoms, (a) => a.source))
+					}
+				: b.tuples
+		)
 	}))
 })
+
+/** A change's tuples as the test reads them: a parameter's or a let's, or rules by the sources their atoms read. */
+type Read = D.Tuples | { readonly kind: "rules"; readonly sources: ReadonlyArray<D.Source> }
 
 /** A program as the test reads it. */
 interface Shape {
@@ -100,7 +106,7 @@ interface Shape {
 		readonly changes: ReadonlyArray<{
 			readonly op: D.ChangeOp
 			readonly relation: string
-			readonly tuples: ReadonlyArray<D.Tuples>
+			readonly tuples: ReadonlyArray<Read>
 		}>
 	}>
 }
@@ -114,14 +120,14 @@ const expected: Readonly<Record<Case, Shape>> = {
 				changes: [{ op: "insert", relation: "Sitting", tuples: [{ kind: "param", name: "rows" }] }]
 			},
 			{
-				lets: ["sittings__1 rows"],
+				lets: ["sittings__1"],
 				changes: [
 					{ op: "insert", relation: "Entry", tuples: [{ kind: "let", name: "sittings__1" }] }
 				]
 			}
 		]
 	},
-	"a let of the tuples an earlier stratum added": {
+	"a stratum reading the tuples an earlier one added": {
 		params: ["sittings"],
 		strata: [
 			{
@@ -131,9 +137,13 @@ const expected: Readonly<Record<Case, Shape>> = {
 				]
 			},
 			{
-				lets: ["entered__1 added Entry"],
+				lets: [],
 				changes: [
-					{ op: "insert", relation: "Visit", tuples: [{ kind: "let", name: "entered__1" }] }
+					{
+						op: "insert",
+						relation: "Visit",
+						tuples: [{ kind: "rules", sources: [{ kind: "added", relation: "Entry" }] }]
+					}
 				]
 			}
 		]
@@ -216,10 +226,10 @@ export const aCompositionIsDescribedByItsStrata = property.exhaust(
 				why: "A bound relation parameter is read as the caller's parameter, not its let."
 			},
 			{
-				file: "packages/schema/src/program.ts",
-				original: 'lower: () => (l) => ({ kind: "added", relation: l.ref(relation) })',
-				replacement: 'lower: () => (l) => ({ kind: "added", relation: l.ref(relation) + "s" })',
-				why: "A let of added tuples names another relation than the one whose additions it reads."
+				file: "packages/schema/src/schema.ts",
+				original: 'source: (l) => ({ kind: "added", relation: l.ref(relation) })',
+				replacement: 'source: (l) => ({ kind: "relation", name: l.ref(relation) })',
+				why: "A read of the tuples the strata before added reads its whole relation."
 			}
 		]
 	}

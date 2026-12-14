@@ -727,6 +727,10 @@ public export
 sourceTokensA : ArmSpec Inner SourceDesc [ExprDesc]
 sourceTokensA = arm "tokens" (kind $ member "text" (knot KExpr) none) (\[t] => SourceBuiltin (BuiltinTokens t))
 
+public export
+sourceAddedA : ArmSpec Inner SourceDesc [Name]
+sourceAddedA = arm "added" (kind $ member "relation" nameS none) (\[r] => SourceAdded r)
+
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.6 Relation expressions (knots)
 ------------------------------------------------------------------------------------------------------------------------
@@ -869,7 +873,7 @@ KnotArms KRowsArgument = [[Name, Name]]
 KnotArms KCaseArm = [[Name, ExprDesc]]
 KnotArms KSource =
   [ [Name], [List ArgumentDesc, Name, List RowsArgumentDesc], [Name], [Name], [], [List ArgumentDesc, Name], [ExprDesc, ExprDesc], [ExprDesc, ExprDesc]
-  , [Separator, ExprDesc], [Separator, ExprDesc], [ExprDesc] ]
+  , [Separator, ExprDesc], [Separator, ExprDesc], [ExprDesc], [Name] ]
 KnotArms KRelation =
   [ [NonEmpty RuleDesc], [ValuesBody]
   , [NonEmpty RuleDesc, NonEmpty AttributeDesc, NonEmpty RuleDesc], [Cardinality, RelationExprDesc, RelationExprDesc, Name]
@@ -913,7 +917,7 @@ knotShape KRowsArgument = Record rowsArgumentF (\[n, p] => MkRowsArgument n p)
 knotShape KCaseArm = Record caseArmF (\[t, v] => MkCaseArm t v)
 knotShape KSource = Sum $
   ACons sourceRelationA $ ACons sourceQueryA $ ACons sourceRelationParamA $ ACons sourceLetA $ ACons sourceSelfA $ ACons sourceCallA $
-  ACons sourceRestA $ ACons sourceSeriesA $ ACons sourceSplitA $ ACons sourceSplitLastA $ ALast sourceTokensA
+  ACons sourceRestA $ ACons sourceSeriesA $ ACons sourceSplitA $ ACons sourceSplitLastA $ ACons sourceTokensA $ ALast sourceAddedA
 knotShape KRelation = Sum $
   ACons relRulesA $ ACons relValuesA $ ACons relRecursiveA $ ACons relNestA $ ACons relOrderA $ ACons relTakeA $
   ACons relNearestA $ ALast relPageA
@@ -1128,6 +1132,7 @@ mutual
     armNode sourceQueryA [encodeIn (setOf (knot KArgument)) bs, encodeIn nameS n, encodeIn (setOf (knot KRowsArgument)) rs]
   encodeSource (SourceRelationParam n) = armNode sourceRelationParamA [encodeIn nameS n]
   encodeSource (SourceLet n) = armNode sourceLetA [encodeIn nameS n]
+  encodeSource (SourceAdded r) = armNode sourceAddedA [encodeIn nameS r]
   encodeSource SourceSelf = armNode sourceSelfA []
   encodeSource (SourceCall f as) = armNode sourceCallA [encodeIn (setOf (knot KArgument)) as, encodeIn nameS f]
   encodeSource (SourceBuiltin (BuiltinRest t p)) = armNode sourceRestA [encodeExpr p, encodeExpr t]
@@ -1712,27 +1717,9 @@ changeObj =
     (\(MkChange _ _ _) => Refl) Refl
 
 public export
-letValueArms : Arms Outer LetValueDesc [[RelationExprDesc], [Name]]
-letValueArms = ACons (arm "rows" (member "body" (knot KRelation) $ kind none) (\[b] => LetRows b))
-             $ ALast (arm "added" (kind $ member "relation" nameS none) (\[r] => LetAdded r))
-
-public export
-letValueFrom : LetValueDesc -> Choice [[RelationExprDesc], [Name]]
-letValueFrom (LetRows b) = Here [b]
-letValueFrom (LetAdded r) = There (Here [r])
-
-0 letValueInj : (c : Choice [[RelationExprDesc], [Name]]) -> letValueFrom (injectArms letValueArms c) = c
-letValueInj (Here [_]) = Refl
-letValueInj (There (Here [_])) = Refl
-
-0 letValueCovers : (x : LetValueDesc) -> injectArms letValueArms (letValueFrom x) = x
-letValueCovers (LetRows _) = Refl
-letValueCovers (LetAdded _) = Refl
-
-public export
 letObj : Obj LetDesc
-letObj = recordObj (member "name" nameS $ member "value" (obj (sumObj letValueArms letValueFrom letValueInj letValueCovers Refl)) none)
-  (\[n, v] => MkLetDesc n v) (\(MkLetDesc n v) => [n, v]) (\[_, _] => Refl) (\(MkLetDesc _ _) => Refl) Refl
+letObj = recordObj (member "body" (knot KRelation) $ member "name" nameS none)
+  (\[b, n] => MkLetDesc n b) (\(MkLetDesc n b) => [b, n]) (\[_, _] => Refl) (\(MkLetDesc _ _) => Refl) Refl
 
 public export
 stratumObj : Obj StratumDesc
@@ -2669,7 +2656,7 @@ agree KBinding = AgreeRecord (\[x1, x2] => Refl)
 agree KArgument = AgreeRecord (\[x1, x2] => Refl)
 agree KRowsArgument = AgreeRecord (\[x1, x2] => Refl)
 agree KCaseArm = AgreeRecord (\[x1, x2] => Refl)
-agree KSource = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeLast (\[x1] => Refl)
+agree KSource = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeLast (\[x1] => Refl)
 agree KRelation = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[MkValuesBody (MkNonEmpty a as) _ ts] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2, x3, x4] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeLast (\[x1, x2, x3] => Refl)
 agree KRule = AgreeRecord (\[x1, x2, x3] => Refl)
 agree KAtom = AgreeRecord (\[x1, x2] => Refl)

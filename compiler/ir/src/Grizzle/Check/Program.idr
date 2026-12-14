@@ -416,6 +416,7 @@ atomOf env renv cenv src = case envSite env of
     wider _ (SourceRelation n) = refuse env (UnknownDeclaration DeclRelation (nameText n) NoNearest)
     wider _ (SourceRelationParam n) = refuse env (UnknownDeclaration DeclQuery (nameText n) NoNearest)
     wider _ (SourceLet _) = notYet env LetRead
+    wider _ (SourceAdded _) = notYet env AddedRead
 
 -- Every atom of a rule, each refused at its own `source` node, every refusal gathered.
 buildAtoms : Env -> (renv : List Heading) -> (cenv : List Heading) -> List AtomDesc -> Outcome (SomeAtoms renv cenv)

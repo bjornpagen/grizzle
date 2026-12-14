@@ -37,7 +37,7 @@ import {
 	projectionHeading,
 	type Source
 } from "#schema/rule.ts"
-import type { AnyRelation, Claims, Constraint, Mode, Relation } from "#schema/schema.ts"
+import type { AnyRelation, Claims, Constraint, Relation } from "#schema/schema.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	type BaseField,
@@ -698,32 +698,11 @@ type TagsOfHeading<H> = {
 /** A query a relation parameter of heading H may be bound to: of H's heading, of any parameters of its own. */
 type QueryOfHeading<H> = QueryProgram<ParamSpecs> & Bindable<never, TagsOfHeading<H>>
 
-/**
- * `g.added(Package)`: the tuples the strata before a let's stratum added to `relation` in the call, those of it after
- * them that were not before the call (the description's Let value `added`), of its whole heading.
- */
-export interface Added<Tags> {
-	readonly added: AnyRelation
-	readonly tags: Tags
-}
-
-export const added = <H extends Heading>(
-	relation: Relation<string, H, Mode>
-): Added<TagsOfHeading<H>> => ({
-	added: relation,
-	tags: recordAs<TagsOfHeading<H>>(
-		Object.fromEntries(Object.entries(relation.heading).map(([a, f]) => [a, f.ty]))
-	)
-})
-
-/**
- * What `bind` takes: under each relation parameter of P it names, a query of its heading or the tuples an earlier
- * stratum added to a relation of its heading (`g.added`); a scalar parameter or a name of none is never.
- */
+/** What `bind` takes: under each relation parameter of P it names, a query of its heading; a scalar parameter or a name of none is never. */
 type Binds<P, B> = {
 	readonly [K in keyof B]: K extends RelationKeys<P>
 		? P[K] extends RelationParamType<infer H>
-			? QueryOfHeading<H> | Added<TagsOfHeading<H>>
+			? QueryOfHeading<H>
 			: never
 		: never
 }
@@ -740,7 +719,7 @@ type UnionToIntersection<U> = (U extends unknown ? (u: U) => void : never) exten
 
 /** The parameters of the queries a `bind` reads, one record. */
 type QueryParams<B> = UnionToIntersection<
-	{ [K in keyof B]: B[K] extends Program<infer Q> ? Q : NoParams }[keyof B]
+	{ [K in keyof B]: B[K] extends Program<infer Q> ? Q : never }[keyof B]
 >
 
 /** P less the parameters `bind` closed, with the bound queries' own. */
@@ -860,41 +839,21 @@ const queryRows = (q: AnyQueryProgram & Bindable<never, object>): Projected<obje
 	})
 }
 
-/** A binding as a let lowers it: a query's rows, or the rows earlier strata added to a relation. */
+/** A binding as a let lowers it: a query's rows. */
 interface LetBinding {
 	readonly param: string
 	readonly params: ParamSpecs
 	readonly refusals: ReadonlyArray<Refusal>
-	readonly value: Lowering<(l: Lower) => D.LetValue>
+	readonly body: Lowering<D.RelationExpr>
 }
 
-const isAdded = (v: object): v is Added<object> => "added" in v
-
-const boundOf = (
-	param: string,
-	v: (AnyQueryProgram & Bindable<never, object>) | Added<object>
-): LetBinding => {
-	if (isAdded(v)) {
-		const relation = v.added
-		return {
-			param,
-			params: {},
-			refusals: [],
-			value: {
-				kind: "lowers",
-				lower: () => (l) => ({ kind: "added", relation: l.ref(relation) })
-			}
-		}
-	}
-	const rows = queryRows(v)
+const boundOf = (param: string, q: AnyQueryProgram & Bindable<never, object>): LetBinding => {
+	const rows = queryRows(q)
 	return {
 		param,
-		params: v.params,
+		params: q.params,
 		refusals: rows.refusals,
-		value: thenLower(rows.rule, (_, rule) => (): D.LetValue => ({
-			kind: "rows",
-			body: { kind: "rules", arms: [rule] }
-		}))
+		body: thenLower(rows.rule, (_, rule): D.RelationExpr => ({ kind: "rules", arms: [rule] }))
 	}
 }
 
@@ -904,9 +863,7 @@ const bindOf = <N extends string, P extends ParamSpecs, B extends object>(
 ): Transition<N, Rebound<P, B>> => {
 	const span = here()
 	const bound = Object.entries(
-		recordAs<Readonly<Record<string, (AnyQueryProgram & Bindable<never, object>) | Added<object>>>>(
-			bindings
-		)
+		recordAs<Readonly<Record<string, AnyQueryProgram & Bindable<never, object>>>>(bindings)
 	)
 	const bodies = bound.map(([name, v]) => boundOf(name, v))
 	const kept = Object.fromEntries(
@@ -917,7 +874,7 @@ const bindOf = <N extends string, P extends ParamSpecs, B extends object>(
 		span
 	)
 	const lets = bodies.flatMap((b) =>
-		b.value.kind === "lowers" ? [{ param: b.param, value: b.value.lower }] : []
+		b.body.kind === "lowers" ? [{ param: b.param, body: b.body.lower }] : []
 	)
 	const inner = t.lowering
 	const lowering: Lowering<LoweredTransition> =
@@ -928,7 +885,7 @@ const bindOf = <N extends string, P extends ParamSpecs, B extends object>(
 						const named = lets.map((x) => ({
 							param: x.param,
 							name: l.fresh(x.param),
-							value: x.value
+							body: x.body
 						}))
 						const under: Lower = {
 							...l,
@@ -943,7 +900,7 @@ const bindOf = <N extends string, P extends ParamSpecs, B extends object>(
 							strata: [
 								{
 									lets: [
-										...named.map((x) => l.spanned({ name: x.name, value: x.value(l)(l) }, span)),
+										...named.map((x) => l.spanned({ name: x.name, body: x.body(l) }, span)),
 										...first.lets
 									],
 									changes: first.changes

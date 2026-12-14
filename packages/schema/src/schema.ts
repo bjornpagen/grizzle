@@ -664,6 +664,23 @@ const baseRelation = <N extends string, H extends Heading, M extends "insertOnly
 	)
 }
 
+/**
+ * `g.added(Package)`, an update program's atom source: the tuples of `relation` now that were not in it before the
+ * call. In a stratum's changes (and lets), now is the state the strata before it left, so a later stratum reads what an
+ * earlier one wrote; in a read-back, the state after the last stratum, so a read-back answers what the whole call
+ * added. A stored relation's alone: a derived relation is no one's to add to.
+ */
+export const added = <N extends string, H extends Heading>(
+	relation: Relation<N, H, "insertOnly" | "mutable">
+): Source<N, H, never> => ({
+	relations: [relation.name],
+	heading: relation.heading,
+	reads: [],
+	origins: [],
+	refusals: [],
+	source: (l) => ({ kind: "added", relation: l.ref(relation) })
+})
+
 /** `g.relation("Item", { id: ItemId, title: g.str.bytes(200) }, (r) => [r.id])`: insert-only, on its own clock. */
 export const relation = <const N extends string, const H extends StoredHeading>(
 	name: N,
