@@ -23,6 +23,7 @@ module Grizzle.Check.Program
 
 import Decidable.Equality
 import Data.List
+import Data.List.Elem
 import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
@@ -1878,16 +1879,10 @@ resultWires cs nt params body = mapOutcome (map (\(n, f) => (n, factWire f))) (b
     bodyFacts (RelPage input _ _) = bodyFacts input
 
 
-||| The gates a program inherits from the derived relations it reads, directly or through other derived relations:
-||| each gated derived relation once, with its gates (Desc's) and its `definition` node. A derived relation is no
-||| call, so its gate is enforced where it is read: every program reading it meets its gates before its statements
-||| run (the B41 rule), as its own.
-export
-inheritedGates : (c : CheckedSchema) -> NameTable (envOf c) -> (LogicalProgram (rosterOf (envOf c))) -> List (JsonPath, List ExprDesc)
-inheritedGates c nt prog =
-  let roots = concatMap (\(MkSomeRel _ _ _ r) => relationsRead r) (programTerms prog)
-      decls = concatMap (\q => case lookupName nt KRelation q.name of { Found d => [d]; Missing => [] }) roots in
-  go (length (declarations (envOf c) KRelation)) [] decls
+||| The gated derived relations reachable from `decls` (each, and every relation a derived one's body reads,
+||| transitively): each once, with its gates (Desc's) and its `definition` node.
+gatedFrom : (c : CheckedSchema) -> List (Decl (envOf c) KRelation) -> List (JsonPath, List ExprDesc)
+gatedFrom c decls = go (length (declarations (envOf c) KRelation)) [] decls
   where
     seen : List (Decl (envOf c) KRelation) -> Decl (envOf c) KRelation -> Bool
     seen vs d = any (\v => case decEqDecl v d of { Yes _ => True; No _ => False }) vs
@@ -1904,6 +1899,23 @@ inheritedGates c nt prog =
           (case dr.gates of { [] => []; gs@(_ :: _) => [(declAt (envOf c) d ++ [AtKey "definition"], gs)] })
             ++ go k (d :: vs) (reads d ++ ds)
         _ => go k (d :: vs) ds
+
+||| The gates a program inherits from the derived relations it reads, directly or through other derived relations:
+||| each gated derived relation once, with its gates (Desc's) and its `definition` node. A derived relation is no
+||| call, so its gate is enforced where it is read: every program reading it meets its gates before its statements
+||| run (the B41 rule), as its own.
+export
+inheritedGates : (c : CheckedSchema) -> NameTable (envOf c) -> (LogicalProgram (rosterOf (envOf c))) -> List (JsonPath, List ExprDesc)
+inheritedGates c nt prog =
+  let roots = concatMap (\(MkSomeRel _ _ _ r) => relationsRead r) (programTerms prog) in
+  gatedFrom c (concatMap (\q => case lookupName nt KRelation q.name of { Found d => [d]; Missing => [] }) roots)
+
+||| A relation's gates as a release serves it: its own (a derived relation's) and those of every derived relation its body
+||| reads, transitively, each with its `definition` node: the set a program reading it inherits.
+export
+relationGates : (c : CheckedSchema) -> Decl (envOf c) KRelation -> List (JsonPath, List ExprDesc)
+relationGates c r = gatedFrom c [r]
+
 ||| A program's gates, each at `gates[j]`: a boolean term of the empty context, so it reads no row, column or relation (a
 ||| semijoin is refused at its node), only the caller's claims (each declared: whether the caller holds them is its
 ||| binding's, Check.Access's ClaimsCovered over the claims it reads) and literals. A read's and a write's alike: a gate
@@ -1921,6 +1933,29 @@ gatesOf c nt env at gates = gatherAll gateOf (indexed gates)
 inheritedGatesOf : (c : CheckedSchema) -> NameTable (envOf c) -> (Env c) -> (LogicalProgram (rosterOf (envOf c))) -> Outcome (List (Expr {r = rosterOf (envOf c)} [] TyBool))
 inheritedGatesOf c nt env prog =
   mapOutcome concat (gatherAll (\(at, gs) => gatesOf c nt env at gs) (inheritedGates c nt prog))
+
+||| A released relation's gates, typed once (each at its relation's `definition.gates[j]`, as a program's are): the
+||| gates a read of it through its release meets before its statements run (Logical.Build's releasedGates).
+export
+releasedGatesOf : (c : CheckedSchema) -> NameTable (envOf c) -> Decl (envOf c) KRelation -> Outcome (List (Expr {r = rosterOf (envOf c)} [] TyBool))
+releasedGatesOf c nt r =
+  let env = declEnv c nt RowRule (layerOf (declPath (envOf c) r)) (declAt (envOf c) r) in
+  mapOutcome concat (gatherAll (\(at, gs) => gatesOf c nt env at gs) (relationGates c r))
+
+||| Every release whose relation's gates read claims its principal does not hold, refused GZ0713 (ClaimsNotHeld) at the
+||| principal, as a program binding is: no principal reads a gated relation through a release without the claims its
+||| gates read.
+export
+releaseClaimRefusals : (c : CheckedSchema) -> NameTable (envOf c) -> List Refusal
+releaseClaimRefusals c nt = concatMap principal (declarations (envOf c) KPrincipal)
+  where
+    lacking : Decl (envOf c) KPrincipal -> List (Decl (envOf c) KClaims) -> List (Decl (envOf c) KClaims)
+    lacking p = filter (\cl => case elemOfClaims cl (principalClaims c p) of { Found _ => False; Missing => True })
+    principal : Decl (envOf c) KPrincipal -> List Refusal
+    principal p =
+      concatMap (\(r, _) => map (\cl => refuseAt (declAt (envOf c) p) (ClaimsNotHeld (declPath (envOf c) p) (declName (envOf c) cl)))
+                                 (lacking p (programClaimsRead c nt (concatMap snd (relationGates c r)))))
+        (principalReleases c p)
 
 ||| A program's declared scans: each name of its `scans` set resolved to a relation of the schema at its node, an
 ||| unknown name refused there (an author's refusal at the text, never an internal error later).
@@ -2602,7 +2637,8 @@ admitPrograms c adm =
                      (declarations (envOf c) KUpdate)
       ss = gatherAll (\d => let (p, x) = snapshotNode adm d in mapOutcome (MkAdmittedSnapshot d) (snapshotProgram c nt called (declPath (envOf c) d) p x))
                      (declarations (envOf c) KSnapshot) in
-  mapOutcome (\(a, (b, sn)) => MkAdmittedPrograms a b sn (readAsAtoms nt)) (both qs (both ws ss))
+  closeWith (refusing (releaseClaimRefusals c nt))
+    (mapOutcome (\(a, (b, sn)) => MkAdmittedPrograms a b sn (readAsAtoms nt)) (both qs (both ws ss)))
   where
     calledQuery : NameTable (envOf c) -> Name -> Lookup CalledQuery
     calledQuery nt n = mapLookup (\d => let (p, q) = queryNode adm d in MkCalledQuery (layerOf (declPath (envOf c) d)) p q)

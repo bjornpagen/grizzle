@@ -269,6 +269,9 @@ record LogicalSet where
   setPolicies : List (BuiltPolicy (rosterOf (envOf setSchema)))
   ||| Each set-wise inclusion's two sides, typed once, by its constraint's path (Check.Schema's setWiseInclusions).
   setInclusionSides : TotalMap DeclPath (InclusionSidesIR (rosterOf (envOf setSchema)))
+  ||| Each released relation's gates, by its path, typed once (Check.Program.releasedGatesOf): its own and every derived
+  ||| relation's its body reads, transitively, the set a program reading it inherits; a release reads them before its rows.
+  setReleasedGates : TotalMap DeclPath (List (Expr {r = rosterOf (envOf setSchema)} [] TyBool))
 
 ||| The checked schema a logical set was built from.
 export
@@ -321,6 +324,11 @@ export
 builtPolicies : (ls : LogicalSet) -> List (BuiltPolicy (SetRoster ls))
 builtPolicies = setPolicies
 
+||| A released relation's gates, by its path: none for a relation released ungated (and for none released).
+export
+releasedGates : (ls : LogicalSet) -> DeclPath -> List (Expr {r = SetRoster ls} [] TyBool)
+releasedGates ls p = lookupMapOr [] p (setReleasedGates ls)
+
 ||| The admitted programs a logical set was built from (each query's and update program's node as admitted).
 export
 admittedOf : (ls : LogicalSet) -> AdmittedPrograms (schemaOf ls)
@@ -334,8 +342,8 @@ bindingsOf = setBindings
 ||| serves, relations, policies and bindings kept.
 export
 traversePrograms : (ls : LogicalSet) -> (LogicalProgram (SetRoster ls) -> Outcome (LogicalProgram (SetRoster ls))) -> Outcome LogicalSet
-traversePrograms (MkLogicalSet sc pc ad bs rels ps pols sides) f =
-  mapOutcome (\ps' => MkLogicalSet sc pc ad bs rels ps' pols sides) (gatherAll one ps)
+traversePrograms (MkLogicalSet sc pc ad bs rels ps pols sides rg) f =
+  mapOutcome (\ps' => MkLogicalSet sc pc ad bs rels ps' pols sides rg) (gatherAll one ps)
   where
     one : ServedProgram (rosterOf (envOf sc)) -> Outcome (ServedProgram (rosterOf (envOf sc)))
     one (MkServed p who) = mapOutcome (\p' => MkServed p' who) (f p)
@@ -344,7 +352,7 @@ traversePrograms (MkLogicalSet sc pc ad bs rels ps pols sides) f =
 ||| pipeline).
 export
 addPrograms : (ls : LogicalSet) -> List (ServedProgram (SetRoster ls)) -> LogicalSet
-addPrograms (MkLogicalSet sc pc ad bs rels ps pols sides) more = MkLogicalSet sc pc ad bs rels (ps ++ more) pols sides
+addPrograms (MkLogicalSet sc pc ad bs rels ps pols sides rg) more = MkLogicalSet sc pc ad bs rels (ps ++ more) pols sides rg
 
 -- Each declared program's principals, by the program's path: those whose reads or updates name it. A principal's
 -- read of a relation names no program (Logical.Crud's programs carry their granting policies' principals).
@@ -371,8 +379,14 @@ buildLogical s adm pol progs cb =
       nt = admissionNames adm in
   andThen (mapOutcome concat (gatherAll (buildRelation s nt) (declarations (envOf s) KRelation))) (\rels =>
     andThen (gatherAll (buildPolicy s nt) (policies pol)) (\ps =>
-      mapOutcome (\sides => MkLogicalSet s pol progs cb rels (programs serving) ps sides)
-        (buildInclusionSides s (setWiseOf s))))
+      andThen (gatherAll (\r => mapOutcome (\gs => (declPath (envOf s) r, gs)) (releasedGatesOf s nt r)) released) (\rg =>
+      mapOutcome (\sides => MkLogicalSet s pol progs cb rels (programs serving) ps sides (mapFromList rg))
+        (buildInclusionSides s (setWiseOf s)))))
+  where
+    -- every relation some principal releases, each once
+    released : List (Decl (envOf s) KRelation)
+    released = nubBy (\a, b => case decEqDecl a b of { Yes _ => True; No _ => False })
+                 (concatMap (\p => map fst (principalReleases s p)) (declarations (envOf s) KPrincipal))
   where
     served : TotalMap DeclPath (List DeclPath) -> DeclPath -> LogicalProgram (rosterOf (envOf s)) -> ServedProgram (rosterOf (envOf s))
     served serving p prog = MkServed prog (lookupMapOr [] p serving)

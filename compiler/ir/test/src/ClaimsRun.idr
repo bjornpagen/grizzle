@@ -206,6 +206,8 @@ main = do
     | Left e => do putStrLn ("FAIL the claims fixture is unreadable: " ++ show e); exitFailure
   Right gated <- readFile "claims/claims-gated-derived.desc"
     | Left e => do putStrLn ("FAIL the gated derived fixture is unreadable: " ++ show e); exitFailure
+  Right released <- readFile "claims/claims-released-gated.desc"
+    | Left e => do putStrLn ("FAIL the released gated fixture is unreadable: " ++ show e); exitFailure
   let edits =
         [ ("claims a principal does not hold are refused GZ0713 at the claim, never read as no restriction",
             (refusedOnce pg) (replaceFirst readsSub (readsClaim "Attest" "member") text) claimNode "GZ0713")
@@ -243,7 +245,9 @@ main = do
               (Right a, Right b, Right v) => if a == b && a /= v then Right () else Left "not deterministic, or not the principal's"
               _ => Left "a contract is refused") ]
         ++ [ ("a derived relation's gate is inherited by every program reading it: the anonymous visitor's itemsByTag, reading the gated GatedTag, is refused GZ0713 at its principal (it lacks Org), never answered fewer rows",
-               (refusedOnce pg) gated "$.schemas[0].principals[1]" "GZ0713") ]
+               (refusedOnce pg) gated "$.schemas[0].principals[1]" "GZ0713")
+           , ("a release of a gated derived relation reads its gates: the anonymous visitor releasing GatedTag, gated on Org.id, is refused GZ0713 at its principal",
+               (refusedOnce pg) released "$.schemas[0].principals[1]" "GZ0713") ]
       results = (fixtureChecks pg) text ++ edits
   traverse_ (\(l, r) => putStrLn (case r of { Right () => "ok   " ++ l; Left e => "FAIL " ++ l ++ ": " ++ e })) results
   if all (\(_, r) => case r of { Right () => True; Left _ => False }) results
