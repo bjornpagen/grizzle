@@ -481,7 +481,7 @@ patternTypeFlags = shapeStep (knotShape KType)
    There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [fs])
   (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
    ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
-   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast MHere)
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 patternSource : {s : String} -> {f : PatternFlags} -> At (MkPattern s f) -> At s

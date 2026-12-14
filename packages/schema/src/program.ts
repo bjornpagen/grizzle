@@ -298,15 +298,14 @@ const queryScanned = <N extends string>(
 					const scalars = entries.flatMap(([p, v]) => ("expr" in v ? [[p, v] as const] : []))
 					const rows = entries.flatMap(([p, v]) => ("source" in v ? [[p, v] as const] : []))
 					const terms = scalars.map(([, t]) => t)
-					const heading = projectionHeading(first, at, `query ${name}`)
+					const heading = projectionHeading(first)
 					return {
 						relations: [],
-						heading: heading.heading,
+						heading,
 						reads: allReadingAs(terms),
 						origins: [...terms.flatMap((t) => t.origins), ...rows.flatMap(([, r]) => r.origins)],
 						refusals: [
 							...terms.flatMap((t) => t.refusals),
-							...heading.refusals,
 							...Object.entries(specs).flatMap(([p, spec]) => {
 								const v = given[p]
 								return v === undefined

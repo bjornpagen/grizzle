@@ -61,9 +61,10 @@ export const relationParam = <const H extends Heading>(heading: H): RelationPara
 
 export type ParamSpec = FieldType<Ty> | RelationParamType<Heading>
 
-/** A scalar parameter as a term: an expression of its type, naming its parameter. */
+/** A scalar parameter as a term: an expression of its type, naming its parameter, and its declared type. */
 export interface Param<T extends Ty> extends Expr<T, never> {
 	readonly param: string
+	readonly type: (l: Lower) => D.Type
 }
 
 /** A relation parameter as a source, naming its parameter. */
@@ -127,7 +128,8 @@ export const paramsOf = <P extends Readonly<Record<string, ParamSpec>>>(
 			const term: Param<Ty> = {
 				...expr(spec.ty, () => ({ kind: "param", name }), [], [], []),
 				origins: [owner],
-				param: name
+				param: name,
+				type: spec.type
 			}
 			return [name, term]
 		})
@@ -539,11 +541,11 @@ export const recursiveOf = <N extends string, P, Tags extends object, X extends 
 	const span = here()
 	const [firstBody, ...restBodies] = arms.base
 	const first = runRule(scope, firstBody)
-	const columns = projectionHeading(first, span, "a recursive rule")
+	const columns = projectionHeading(first)
 	const owner = {}
 	const self: Source<never, ProjectedHeading<Tags>, never> = {
 		relations: [],
-		heading: columns.heading,
+		heading: columns,
 		reads: [],
 		origins: [owner],
 		refusals: [],
@@ -558,10 +560,9 @@ export const recursiveOf = <N extends string, P, Tags extends object, X extends 
 		runInductive(inductiveBody),
 		...inductiveRest.map(runInductive)
 	]
-	const heading = headingOf(columns.heading, span, "a recursive rule's heading")
+	const heading = headingOf(columns, span, "a recursive rule's heading")
 	const names = attributeNames(first.tags)
 	const refusals = [
-		...columns.refusals,
 		...heading.refusals,
 		...[...base, ...inductive].flatMap((a) => [
 			...a.refusals,

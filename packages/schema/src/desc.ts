@@ -67,7 +67,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 38
+export const descVersion = 39
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -211,6 +211,7 @@ export type Type =
 	| { readonly kind: "enum"; readonly name: string; readonly only: EnumSubset }
 	| { readonly kind: "set"; readonly enumeration: string }
 	| { readonly kind: "pattern"; readonly flags: ReadonlyArray<MatchFlag> }
+	| { readonly kind: "inferred" }
 
 export const scalarKinds = [
 	"bool",

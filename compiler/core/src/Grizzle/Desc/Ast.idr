@@ -413,6 +413,9 @@ mutual
     ||| A regular expression a caller states (PostgreSQL's ARE), matched under `flags` (a set): the type of a parameter or
     ||| of a relation parameter's attribute only, never stored, compared or projected.
     TypePattern : (flags : List MatchFlag) -> TypeDesc
+    ||| The type the engine infers from the term it heads: a derived relation's computed head attribute only (its body's
+    ||| projected term, typed by the one term typer), refused anywhere else.
+    TypeInferred : TypeDesc
 
 public export
 record AttributeDesc where
@@ -1992,7 +1995,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 38
+formatVersion = 39
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

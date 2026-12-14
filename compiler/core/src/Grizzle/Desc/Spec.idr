@@ -767,6 +767,10 @@ typePatternA : ArmSpec Inner TypeDesc [List MatchFlag]
 typePatternA = arm "pattern" (member "flags" (setOf (word matchFlagWords)) $ kind none) (\[f] => TypePattern f)
 
 public export
+typeInferredA : ArmSpec Inner TypeDesc []
+typeInferredA = arm "inferred" (kind none) (\[] => TypeInferred)
+
+public export
 attributeF : Fields Inner NoKind [Name, TypeDesc]
 attributeF = member "name" nameS $ member "type" (knot KType) none
 
@@ -1151,7 +1155,7 @@ KnotArms : Knot -> List (List Type)
 KnotArms KType =
   [ [], [], [], [], [], [], [], [], [], [], [], [], [], []
   , [NumericPrecisionDesc], [ByteBoundDesc, List PatternDesc], [TypeDesc], [SafeInt], [ByteBoundDesc, ByteContent]
-  , [SearchConfig], [Name], [Name], [Name, EnumSubsetDesc], [Name], [List MatchFlag] ]
+  , [SearchConfig], [Name], [Name], [Name, EnumSubsetDesc], [Name], [List MatchFlag], [] ]
 KnotArms KNumericPrecision = [[], [], [SafeInt, SafeInt]]
 KnotArms KByteBound = [[], [SafeInt], [NonEmpty TypeDesc]]
 KnotArms KByteContent = [[], []]
@@ -1195,7 +1199,7 @@ knotShape KType = Sum $
   ACons (scalarA ScalarMoney) $ ACons (scalarA ScalarDate) $ ACons (scalarA ScalarTimestamp) $
   ACons (scalarA ScalarUuid) $ ACons (scalarA ScalarSha256) $ ACons (scalarA ScalarInet) $ ACons (scalarA ScalarCidr) $
   ACons typeNumericA $ ACons typeTextA $ ACons typeRangeA $ ACons typeVectorA $ ACons typeByteaA $ ACons typeSearchA $
-  ACons typeRefinementA $ ACons typeSumA $ ACons typeEnumA $ ACons typeSetA $ ALast typePatternA
+  ACons typeRefinementA $ ACons typeSumA $ ACons typeEnumA $ ACons typeSetA $ ACons typePatternA $ ALast typeInferredA
 knotShape KNumericPrecision = Sum $ ACons precisionAnyA $ ACons precisionIntegralA $ ALast precisionFixedA
 knotShape KByteBound = Sum $ ACons bytesUnboundedA $ ACons bytesAtMostA $ ALast bytesBesideA
 knotShape KByteContent = Sum $ ACons contentOpaqueA $ ALast contentUtf8A
@@ -1411,6 +1415,7 @@ mutual
   encodeType (TypeEnum n o) = armNode typeEnumA [encodeIn nameS n, encodeEnumSubset o]
   encodeType (TypeSet e) = armNode typeSetA [encodeIn nameS e]
   encodeType (TypePattern f) = armNode typePatternA [encodeIn (setOf (word matchFlagWords)) f]
+  encodeType TypeInferred = armNode typeInferredA []
 
   public export
   encodeAttribute : AttributeDesc -> Json
@@ -3619,7 +3624,7 @@ data ShapeAgrees : {0 a : Type} -> {0 tss : List (List Type)} -> (a -> Json) -> 
 ||| place or a value's writer that differed would not reduce to the same node, so this fails to compile.
 public export
 agree : (k : Knot) -> ShapeAgrees (encodeKnot k) (knotShape k)
-agree KType = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeLast (\[x1] => Refl)
+agree KType = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeLast (\[] => Refl)
 agree KNumericPrecision = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeLast (\[x1, x2] => Refl)
 agree KByteBound = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeLast (\[x1] => Refl)
 agree KByteContent = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeLast (\[] => Refl)

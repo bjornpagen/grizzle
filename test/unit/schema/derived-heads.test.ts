@@ -3,7 +3,7 @@
  * description spells by its kind alone (a SHA-256 digest: metis's per-installation pseudonym, the key framed with the
  * learner) is described at that type; a constant (an enumeration's value, `Kind.value.open`) at its declared type,
  * the enumeration's; a computed term of any other type (a text, whose byte bound and patterns no term states) is
- * refused GZ0108.
+ * written `inferred`, typed by the engine from the term.
  *
  * Oracle: the specification, rule.ts projectionHeading over desc.ts's scalarKinds.
  */
@@ -34,7 +34,7 @@ const Pseudonyms = g.derivedRelationKeyed(
 	(h) => [h.pseudonym]
 )
 
-/** A computed text: its byte bound and patterns are no term's to state. */
+/** A computed text: its byte bound and patterns are no term's to state, so the engine infers its type. */
 const Texts = g.derivedRelationKeyed(
 	"Texts",
 	(r) => {
@@ -57,7 +57,7 @@ const Kinds = g.derivedRelationKeyed(
 
 const cases = [
 	"a SHA-256 head is described",
-	"a text head is refused",
+	"a text head is inferred",
 	"a constant head is its declared type"
 ] as const
 
@@ -78,12 +78,23 @@ export const aComputedHeadIsDescribedAtAPrimitiveTypeAndRefusedAtAnyOther = prop
 		situations: [],
 		check: () => (c: (typeof cases)[number]) =>
 			Effect.sync(() => {
-				if (c === "a text head is refused") {
-					const refused = described(Texts)
-					assert.ok(
-						refused.kind === "refused" && Arr.some(refused.refusals, (r) => r.code === "GZ0108"),
-						"the computed text head is refused GZ0108"
+				if (c === "a text head is inferred") {
+					const texts = described(Texts)
+					assert.ok(texts.kind !== "refused", "the computed text head is described, never refused")
+					const input = Option.getOrElse(Arr.head(texts.inputs), () => assert.fail("one installation"))
+					const layer = Option.getOrElse(Arr.head(input.description.schemas), () => assert.fail("the layer"))
+					const relation = Option.getOrElse(
+						Arr.findFirst(layer.relations, (r) => r.name === "Texts"),
+						() => assert.fail("the derived relation")
 					)
+					assert.ok(relation.definition.kind === "derived", "a derived relation")
+					if (relation.definition.kind === "derived") {
+						assert.deepEqual(
+							Arr.map(relation.definition.heading, (a) => [a.name, a.type]),
+							[["text", { kind: "inferred" }]],
+							"its text inferred by the engine"
+						)
+					}
 					return
 				}
 				if (c === "a constant head is its declared type") {
@@ -132,14 +143,20 @@ export const aComputedHeadIsDescribedAtAPrimitiveTypeAndRefusedAtAnyOther = prop
 				)
 			}),
 		oracle: { kind: "specification", name: "rule.ts projectionHeading over desc.ts's scalarKinds" },
-		box: "a derived relation's computed head: a SHA-256 digest described, a constant at its type, a text refused",
+		box: "a derived relation's computed head: a SHA-256 digest described, a constant at its type, a text inferred",
 		kept: [],
 		kills: [
 			{
 				file: "packages/schema/src/rule.ts",
 				original: 'if (ty[0] === "prim" && isScalarKind(ty[1])) {',
 				replacement: "if (false) {",
-				why: "Every computed head is refused: the pseudonym relation cannot be described."
+				why: "A digest head is written inferred: a type the description spells is left to inference."
+			},
+			{
+				file: "packages/schema/src/rule.ts",
+				original: 'return [attribute, { ty: v.ty, refusals: [], type: () => ({ kind: "inferred" }) }]',
+				replacement: 'return [attribute, { ty: v.ty, refusals: [], type: () => ({ kind: "text", patterns: [], bytes: { kind: "unbounded" } }) }]',
+				why: "A computed head is written at a type TS guessed, which the engine's inference may contradict."
 			},
 			{
 				file: "packages/schema/src/rule.ts",

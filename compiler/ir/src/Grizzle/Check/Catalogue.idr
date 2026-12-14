@@ -25,6 +25,7 @@ import Grizzle.PgAxiom
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Encode
+import Grizzle.Desc.Spec
 import Grizzle.Check.Erase
 import Grizzle.Check.Schema.Publication
 import Grizzle.Name
@@ -1993,6 +1994,7 @@ typeOf sc p (TypeEnum n only) =
     handles SubsetEvery = NoFacts
     handles (SubsetSome vs) = SomeHandles (neMap (.text) vs)
 typeOf _ p (TypePattern _) = Refused (MkNonEmpty (refuseAt p PatternOutsideParameter) [])
+typeOf _ p TypeInferred = Refused (MkNonEmpty (refuseAt p (NotImplemented InferredTypeOutsideHead)) [])
 typeOf sc p (TypeSet n) = andThen (known sc p DeclEnumeration n) (\d => mapOutcome (plainTyped . TySet) (sc.slotAt KEnum d.dSlot))
 
 --------------------------------------------------------------------------------
@@ -2021,6 +2023,7 @@ baseIdentity (TypeSearch _) = False
 baseIdentity (TypeSum _) = False
 baseIdentity (TypeSet _) = False
 baseIdentity (TypePattern _) = False
+baseIdentity TypeInferred = False
 
 ||| Whether a type's `=` is value identity, a refinement type by its base's.
 public export
@@ -2553,6 +2556,8 @@ record Ctx (h : EnvBase) where
   sourceKeys : SourceKeys
   ||| Every relation's description by its name (a derived body's rows decided over value tuples, Check.Schema.Derived).
   relations : Relations
+  ||| Every query's description by its name (a derived body's bound query, whose inferred heading it reads).
+  queries : Name -> Lookup QueryDesc
   ||| Every declaration's slot, by its namespace and name (the check's index).
   declared : Declarations
 
@@ -2867,6 +2872,104 @@ orIce (r :: rs) _ = Refused (MkNonEmpty r rs)
 orIce [] f = ice f
 
 -- A relation checked: its refusals in order, else its draft.
+-- Whether a head attribute's type is the one its term infers.
+isInferred : TypeDesc -> Bool
+isInferred TypeInferred = True
+isInferred _ = False
+
+-- The aggregate a head's function names.
+headAgg : AggregateFn -> AggFn
+headAgg AggregateSum = AggSum
+headAgg AggregateMean = AggMean
+headAgg AggregateMin = AggMin
+headAgg AggregateMax = AggMax
+
+mutual
+  -- A relation's heading as the terms of a rule over it read it: each attribute at its stated type, an inferred one at
+  -- the type its own body's head infers (`fuel` the relations left to unfold; a cycle of derived relations is refused
+  -- by derivedCycles, so fuel runs out only past one).
+  readHeading : Ctx h -> Nat -> QualName -> JsonPath -> Name -> Outcome (Heading h.roster)
+  readHeading cx fuel at p n = case cx.relations n of
+    Missing => Refused (MkNonEmpty (refuseAt p (UnknownDeclaration DeclRelation n.text NoNearest)) [])
+    Found rd => andThen (relationAttributes cx fuel (MkQualName at.schema n.text) p rd.definition) (\as =>
+      mapOutcome (\(MkAuthoredHeading hd _) => hd) (headingFrom (MkQualName at.schema rd.name.text) as))
+
+  -- A relation's attributes at their types: stated, or a derived relation's inferred ones over its body.
+  relationAttributes : Ctx h -> Nat -> QualName -> JsonPath -> DefinitionDesc -> Outcome (List (Name, ScalarTy h.roster))
+  relationAttributes cx _ _ p (DefinitionBase _ _ attrs) = outcomes (map (\a => mapOutcome (\x => (a.name, x.ty)) (typeOf cx.typeNames p a.type)) (neToList attrs))
+  relationAttributes cx _ _ p (DefinitionImported _ _ hd) = outcomes (map (\a => mapOutcome (\x => (a.name, x.ty)) (typeOf cx.typeNames p a.type)) (neToList hd))
+  relationAttributes _ Z _ p (DefinitionDerived _ _ _ _) = Refused (MkNonEmpty (refuseAt p (NotImplemented InferredHeadOverBody)) [])
+  relationAttributes cx (S less) at p (DefinitionDerived _ hd body _) =
+    andThen (inferredHead cx less at p emptyMap [] body) (\inferred =>
+      outcomes (map (\a => case a.type of
+        TypeInferred => case lookupAssoc a.name.text (map (\(m, x) => (m.text, x)) inferred) of
+          Found x => Done (a.name, x)
+          Missing => ice (Missed (LookupMember MAttribute (SubjectRelation at)))
+        ty => mapOutcome (\x => (a.name, x.ty)) (typeOf cx.typeNames p ty)) (neToList hd)))
+
+  -- A bound query's heading as a rule reading it sees it: its head's types, inferred over its own atoms with its
+  -- parameters at their declared types (its arguments bind values, never types).
+  queryHeading : Ctx h -> Nat -> QualName -> JsonPath -> Name -> Outcome (Heading h.roster)
+  queryHeading _ Z _ p _ = Refused (MkNonEmpty (refuseAt p (NotImplemented InferredHeadOverBody)) [])
+  queryHeading cx (S less) at p n = case cx.queries n of
+    Missing => Refused (MkNonEmpty (refuseAt p (UnknownDeclaration DeclQuery n.text NoNearest)) [])
+    Found q => andThen (paramsOf q.params) (\(scalars, rows) =>
+      andThen (inferredHead cx less (MkQualName at.schema n.text) p scalars rows q.body) (\inferred =>
+        mapOutcome (\(MkAuthoredHeading hd _) => hd) (headingFrom (MkQualName at.schema n.text) inferred)))
+    where
+      paramsOf : List ParamDesc -> Outcome (TotalMap String (ScalarTy h.roster), List (String, Heading h.roster))
+      paramsOf [] = Done (emptyMap, [])
+      paramsOf (MkParam pn (ParamScalar ty) :: rest) = andThen (typeOf cx.typeNames p ty) (\x =>
+        mapOutcome (\(ss, rs) => (insertMap pn.text x.ty ss, rs)) (paramsOf rest))
+      paramsOf (MkParam pn (ParamRelation hd) :: rest) =
+        andThen (outcomes (map (\a => mapOutcome (\x => (a.name, x.ty)) (typeOf cx.typeNames p a.type)) (neToList hd))) (\as =>
+        andThen (headingFrom (MkQualName at.schema pn.text) as) (\(MkAuthoredHeading phd _) =>
+          mapOutcome (\(ss, rs) => (ss, (pn.text, phd) :: rs)) (paramsOf rest)))
+
+  ||| A derived relation's head attributes' types as its body infers them: its first rule's projected terms, each typed
+  ||| over its atoms by the one term typer (Logical.Typing.inferRaw; an aggregate at Logical.Rel.aggTypingOf, a sum or a
+  ||| mean of a refinement at its base), each atom a relation's, a bound query's or a relation parameter's heading, a
+  ||| parameter at its declared type. What the description states as `inferred` takes this type; every rule's head is
+  ||| then held to the heading by the IR's build (atHeading).
+  inferredHead : Ctx h -> Nat -> QualName -> JsonPath -> TotalMap String (ScalarTy h.roster) -> List (String, Heading h.roster)
+              -> RelationExprDesc -> Outcome (List (Name, ScalarTy h.roster))
+  inferredHead cx fuel rel p scalars rows (RelRules (MkNonEmpty rule _)) =
+    let rp = p ++ [AtKey "body", AtKey "arms", AtIndex 0] in
+    andThen (atomHeadings 0 (rule.atoms)) (\atoms =>
+      let n = length atoms
+          ctx = reverse (map snd atoms)
+          env = MkTermEnv (InProgram ReadsNoClaim) cx.resolver (schemaText rel.schema) (RegionAtoms n 0 atoms NoAtoms) Missing Missing Missing scalars (mapFromList rows) rp [] in
+      outcomes (map (\(j, MkProjected nm hd) => mapOutcome (\x => (nm, x)) (headTy (under env [AtKey "projection", AtIndex j]) ctx hd)) (indexed (neToList rule.projection))))
+    where
+      atomHeadings : Nat -> List AtomDesc -> Outcome (List (QualName, Heading h.roster))
+      atomHeadings _ [] = Done []
+      atomHeadings k (MkAtom (SourceRelation n) _ :: rest) =
+        andThen (readHeading cx fuel rel (p ++ [AtKey "body", AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex k, AtKey "source"]) n) (\hd =>
+          mapOutcome (\hs => (MkQualName rel.schema n.text, hd) :: hs) (atomHeadings (S k) rest))
+      atomHeadings k (MkAtom (SourceQuery n _ _) _ :: rest) =
+        andThen (queryHeading cx fuel rel (p ++ [AtKey "body", AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex k, AtKey "source"]) n) (\hd =>
+          mapOutcome (\hs => (MkQualName rel.schema n.text, hd) :: hs) (atomHeadings (S k) rest))
+      atomHeadings k (MkAtom (SourceRelationParam n) _ :: rest) = case lookupAssoc n.text rows of
+        Found hd => mapOutcome (\hs => (MkQualName rel.schema n.text, hd) :: hs) (atomHeadings (S k) rest)
+        Missing => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "body", AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex k, AtKey "source"]) (UnknownDeclaration DeclQuery n.text NoNearest)) [])
+      atomHeadings k (_ :: _) = Refused (MkNonEmpty (refuseAt (p ++ [AtKey "body", AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex k, AtKey "source"]) (NotImplemented InferredHeadOverBody)) [])
+      baseOf : ScalarTy h.roster -> ScalarTy h.roster
+      baseOf t@(TyRefinement q) = case cx.resolver.typeEntry (cx.resolver.spell.slotName q).name of
+        Found (RefinementType _ _ b _) => b
+        _ => t
+      baseOf t = t
+      headTy : TermEnv h.roster -> (ctx : List (Heading h.roster)) -> HeadDesc -> Outcome (ScalarTy h.roster)
+      headTy env ctx (HeadTerm v) = mapOutcome (\x => termTy cx.resolver x) (inferRaw (under env [AtKey "value"]) ctx v)
+      headTy _ _ HeadCount = Done TyInt8
+      headTy env ctx (HeadAggregate fn a) =
+        let aenv = under env [AtKey "arg"] in
+        andThen (inferRaw aenv ctx a) (\x => andThen (case fn of { AggregateSum => atBase aenv x; AggregateMean => atBase aenv x; _ => Done x }) (\x' =>
+          let t = termTy cx.resolver x' in
+          case aggTypingOf cx.resolver.spell (headAgg fn) t (baseOf t) of
+            AggDefined r _ => Done r
+            AggUndefined => Refused (MkNonEmpty (refuseAt aenv.at (ComputeAtTypes (wireWord aggregateWords fn) [spellIn cx.resolver.spell t])) [])))
+  inferredHead _ _ _ p _ _ _ = Refused (MkNonEmpty (refuseAt (p ++ [AtKey "body"]) (NotImplemented InferredHeadOverBody)) [])
+
 checkRelation : (h : EnvBase) -> Ctx h -> Layered RelationDesc -> Outcome (RelDraft h)
 checkRelation h cx (MkLayered layer p r) =
   let rel = MkQualName layer r.name.text
@@ -2893,7 +2996,14 @@ checkRelation h cx (MkLayered layer p r) =
                                        (RImported (MkImportSource inst (MkQualName (MkSchemaName src.publicationSchema.text) src.publication.text) src.definition)))
                (slotsOfNames hdg (neMap (.text) key)))))))
     DefinitionDerived _ hd body gs =>
-      let typed = map (\(j, a) => typeOf cx.typeNames (p ++ [AtKey "definition", AtKey "heading", AtIndex j, AtKey "type"]) a.type) (neIndexed hd)
+      let inferred = if any (\a => isInferred a.type) (neToList hd)
+                       then inferredHead cx (h.roster.counts.nRelations + h.roster.counts.nQueries) rel (p ++ [AtKey "definition"]) emptyMap [] body
+                       else Done []
+          typed = map (\(j, a) => case a.type of
+                    TypeInferred => andThen inferred (\is => case lookupAssoc a.name.text (map (\(m, x) => (m.text, x)) is) of
+                      Found x => Done (plainTyped x)
+                      Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel))))
+                    ty => typeOf cx.typeNames (p ++ [AtKey "definition", AtKey "heading", AtIndex j, AtKey "type"]) ty) (neIndexed hd)
           v = checkDerived cx.sourceKeys cx.relations rel r (p ++ [AtKey "definition"]) hd body gs
       in closeWith (concatMap gathered typed <+> refusing (verdictRefusals v)) $ case v of
              Declined e => Refused e
@@ -3976,7 +4086,8 @@ checkSchema pg input =
          groups = map (lockGroupOf sc) lGroups
          constraints = checkConstraints (keyLimits pg) (declaredNameIn ds) layers refs lCons
          cx = MkCtx sc lGroups (checkResolver sc lGroups lSums lFns lRels) lCons (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons))
-                   (\n => mapLookup (.lDesc) (findFirst (\l => l.lDesc.name.text == n.text) lRels)) ds
+                   (\n => mapLookup (.lDesc) (findFirst (\l => l.lDesc.name.text == n.text) lRels))
+                   (\n => mapLookup (.lDesc) (findFirst (\l => l.lDesc.name.text == n.text) lQueries)) ds
          principals = map (principalOf h.roster.counts ds) lPrincipals
          logins = map (loginOf h.roster.counts ds) lLogins
          psqls = map (psqlLoginOf h.roster.counts ds) lPsqls
@@ -4070,6 +4181,7 @@ typeIn s nt p t = case t of
   TypeBytea _ _ => Done TyBytea
   TypeSearch c => Done (TySearch c)
   TypePattern fs => Done (TyPattern (MkMatchMode (elem MatchCaseless fs) (elem MatchDotAll fs)))
+  TypeInferred => Refused (MkNonEmpty (refuseAt p (NotImplemented InferredTypeOutsideHead)) [])
   where
     unranged : ScalarTy (rosterOf (envOf s)) -> Outcome (ScalarTy (rosterOf (envOf s)))
     unranged x = Refused (MkNonEmpty (refuseAt (p ++ [AtKey "endpoint"]) (RangeEndpointUnranged (spellTy (envOf s) x))) [])

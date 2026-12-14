@@ -639,6 +639,7 @@ knotSteps KType (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))) FZ impossib
 knotSteps KType (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))))) FZ impossible
 knotSteps KType (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))) FZ impossible
 knotSteps KType (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))))))) FZ impossible
+knotSteps KType (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))))))))))))))))))) FZ impossible
 
 ||| Every member of every arm of every outer object, by its named step, as knotSteps is for the knots.
 0 outerSteps : (o : Outer) -> Exhaustive (outerShape o)

@@ -103,6 +103,8 @@ mutual
   plainDatum beside (TypeSet _) = Unsized KeyOverSet
   -- never a relation's attribute: typeOf refuses it (PatternOutsideParameter)
   plainDatum beside (TypePattern _) = Unresolved
+  -- an inferred head attribute's type: typed from its body by the catalogue, never sized from its description
+  plainDatum _ TypeInferred = Unresolved
 
   -- A built-in range at its widest (both bounds finite): its varlena header, its type's OID, its two bounds and its
   -- flags byte (rangetypes.c range_serialize; PostgreSQL 19's pg_column_size of [1,5)::int8range is 25), aligned as

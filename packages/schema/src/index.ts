@@ -22,6 +22,7 @@ import {
 	type Field,
 	type Free,
 	here,
+	givenTerm,
 	leaf,
 	type Literals,
 	type Lower,
@@ -408,11 +409,12 @@ export const regexDotAll = <const S extends string>(
 ): Pattern<arkRegex.infer<S, "su">> => patternOf(src, ["s", "u"])
 
 /**
- * `g.base64`: RFC 4648's base64 (section 4), the standard alphabet, padded: whole quanta of four characters, the last
- * of two or three characters and `=` padding. A named pattern, read as any other (`g.str.matching(g.base64)`).
+ * `g.base64`: RFC 4648's canonical base64 (sections 4 and 3.5), the standard alphabet, padded: whole quanta of four
+ * characters, the last of two or three characters and `=` padding, whose final character's unused bits are zero, so
+ * one byte string has one text (a key over it holds no two encodings of one value). A named pattern, read as any other (`g.str.matching(g.base64)`).
  */
 export const base64: Pattern<string> = regex(
-	"^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+	"^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$"
 )
 
 const patternTy: PatternTy = ["pattern"]
@@ -919,8 +921,12 @@ const slotTy = (slot: Slot, poly: Ty): Ty =>
 	slot === "poly" ? poly : slot === "int4" ? int4Ty : slot === "int8" ? int8Ty : textTy
 
 /** The term of an argument at its slot. */
-const termAt = <V extends string>(arg: Expr<Ty, V> | Host, slot: Slot, poly: Ty): Expr<Ty, V> =>
-	typeof arg === "object" ? arg : hostTerm(arg, slotTy(slot, poly), slot)
+const termAt = <V extends string>(arg: Expr<Ty, V> | Host, slot: Slot, poly: Ty): Expr<Ty, V> => {
+	const given: unknown = arg
+	return typeof given === "string" || typeof given === "bigint" || typeof given === "boolean"
+		? hostTerm(given, slotTy(slot, poly), slot)
+		: givenTerm<V>(given, here(), "an operand")
+}
 
 /**
  * The catalogue function `fn` applied to `args`, each at its slot, of the tag `ty` (the registry's result type, which

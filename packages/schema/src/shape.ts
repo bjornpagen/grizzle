@@ -446,7 +446,8 @@ export const shapes: Readonly<Record<ShapeName, Shape>> = {
 		sum: { name: str },
 		enum: { name: str, only: ref("enumSubset") },
 		set: { enumeration: str },
-		pattern: { flags: set(oneOf(matchFlags)) }
+		pattern: { flags: set(oneOf(matchFlags)) },
+		inferred: {}
 	}),
 	numericPrecision: sum({
 		any: {},

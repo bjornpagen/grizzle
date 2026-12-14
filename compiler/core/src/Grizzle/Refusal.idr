@@ -762,6 +762,11 @@ data Unimplemented : Type where
   KeyOverSum : Unimplemented
   KeyOverSet : Unimplemented
   KeyOverUnfixedRange : Unimplemented
+  ||| An inferred head attribute over a body other than rules of relation atoms (a recursive rule, values, a nested
+  ||| relation, an atom over a parameter, a bound query or a sum's arm): state its type.
+  InferredHeadOverBody : Unimplemented
+  ||| A type stated as inferred where no head infers it: a derived relation's head attribute alone is.
+  InferredTypeOutsideHead : Unimplemented
   ReorderingKeptHandles : (enumeration : QualName) -> Unimplemented
   HandleBeforeKept : (enumeration : QualName) -> Unimplemented
   ChangingOrderedness : (enumeration : QualName) -> Unimplemented

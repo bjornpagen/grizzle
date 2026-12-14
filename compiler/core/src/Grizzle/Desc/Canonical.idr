@@ -1523,6 +1523,7 @@ mutual
   acceptType lw (TypeEnum n o) = armAccept lw typeEnumA [n, o] (acceptIn lw (nameS) n, (acceptEnumSubset lw o, ()))
   acceptType lw (TypeSet e) = armAccept lw typeSetA [e] (acceptIn lw (nameS) e, ())
   acceptType lw (TypePattern f) = armAccept lw typePatternA [f] (acceptIn lw ((setOf (word matchFlagWords))) f, ())
+  acceptType lw TypeInferred = armAccept lw typeInferredA [] ()
   acceptType lw (TypeScalar ScalarBool) = armAccept lw (scalarA ScalarBool) [] ()
   acceptType lw (TypeScalar ScalarInt2) = armAccept lw (scalarA ScalarInt2) [] ()
   acceptType lw (TypeScalar ScalarInt4) = armAccept lw (scalarA ScalarInt4) [] ()

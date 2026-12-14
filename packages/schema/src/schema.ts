@@ -907,15 +907,15 @@ const derivedValue = <N extends string, Tags extends object, K extends D.Derived
 	key: KeyGiven<ProjectedHeading<Tags>, K>
 ): Derived<N, Tags> => {
 	const [first] = arms
-	const columns = projectionHeading(first, span, `derived relation ${name}`)
-	const h = headingOf(columns.heading, span, `derived relation ${name}`)
+	const columns = projectionHeading(first)
+	const h = headingOf(columns, span, `derived relation ${name}`)
 	const relation = relationValue<N, ProjectedHeading<Tags>, "derived", K>(
 		span,
 		name,
-		columns.heading,
+		columns,
 		"derived",
 		key,
-		[...arms.flatMap((a) => a.refusals), ...columns.refusals, ...h.refusals],
+		[...arms.flatMap((a) => a.refusals), ...h.refusals],
 		h.entries.kind === "nonEmpty"
 			? ((entries: HeadingOf) =>
 					thenLower(armsLowering(arms), (_, rules) => (l: Lower, k: K): D.Definition => ({

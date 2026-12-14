@@ -10,7 +10,7 @@
  * has no lowering (Lowering `refused`), so lowering never meets a malformed value and is total.
  */
 
-import { rowOf } from "#schema/claim.ts"
+import { recordAs, rowOf } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
 import { callSpan, type SourceSpan } from "#schema/span.ts"
 
@@ -166,14 +166,88 @@ export const expr = <T extends Ty, V extends string>(
 	operands: ReadonlyArray<Expr<Ty, V>>,
 	others: ReadonlyArray<Refused>,
 	own: ReadonlyArray<Refusal>
-): Expr<T, V> => ({
-	ty,
-	expr: build,
-	vars: operands.flatMap((o) => o.vars),
-	origins: operands.flatMap((o) => o.origins),
-	fields: operands.flatMap((o) => o.fields),
-	refusals: [...operands.flatMap((p) => p.refusals), ...others.flatMap((p) => p.refusals), ...own]
-})
+): Expr<T, V> => {
+	// The writer's one guard (givenTerm): a JavaScript caller's operand that is no term refuses the whole term here,
+	// at its caller's line, before anything reads a member it lacks.
+	const given: ReadonlyArray<unknown> = operands
+	const strays = given.filter((o) => !isTerm(o))
+	if (strays.length > 0) {
+		const span = here()
+		return {
+			ty,
+			expr: () => ({ kind: "literal", value: { kind: "boolean", boolean: false } }),
+			vars: [],
+			origins: [],
+			fields: [],
+			refusals: strays.flatMap((o) => givenTerm(o, span, "an operand").refusals)
+		}
+	}
+	return {
+		ty,
+		expr: build,
+		vars: operands.flatMap((o) => o.vars),
+		origins: operands.flatMap((o) => o.origins),
+		fields: operands.flatMap((o) => o.fields),
+		refusals: [...operands.flatMap((p) => p.refusals), ...others.flatMap((p) => p.refusals), ...own]
+	}
+}
+
+/**
+ * Whether a caller's value is a term this surface made (an expression: its tag, its lowering, what it reads and its
+ * refusals), as opposed to anything else a JavaScript caller can pass where a term goes: a raw value, a type, a
+ * Decimal, a v1 value.
+ */
+export const isTerm = (value: unknown): value is Expr<Ty, string> =>
+	typeof value === "object" &&
+	value !== null &&
+	typeof Reflect.get(value, "expr") === "function" &&
+	Array.isArray(Reflect.get(value, "ty")) &&
+	Array.isArray(Reflect.get(value, "vars")) &&
+	Array.isArray(Reflect.get(value, "origins")) &&
+	Array.isArray(Reflect.get(value, "fields")) &&
+	Array.isArray(Reflect.get(value, "refusals"))
+
+/**
+ * The one guard at the writer's boundary: a value given where a term goes is that term, or a term refused GZ0102 at
+ * `span`, naming `site` and what was given, never read as one (describe refuses it at its module and line instead
+ * of failing on a member it lacks).
+ */
+export const givenTerm = <V extends string>(
+	value: unknown,
+	span: SourceSpan,
+	site: string
+): Expr<Ty, V> =>
+	isTerm(value)
+		? readingAsTerm<V>(value)
+		: expr(
+				freeTy,
+				() => ({ kind: "literal", value: { kind: "boolean", boolean: false } }),
+				[],
+				[],
+				[
+					{
+						code: "GZ0102",
+						span,
+						message: `${site} is ${givenKind(value)}, no term: write a term (a variable, an attribute, a type's \`of\`, an enumeration's value) or a host literal of its type`
+					}
+				]
+			)
+
+/** What a caller gave, as a refusal names it. */
+const givenKind = (value: unknown): string =>
+	value === null
+		? "null"
+		: typeof value === "number"
+			? "a JavaScript number"
+			: typeof value === "object"
+				? typeof Reflect.get(value, "type") === "function"
+					? "a type"
+					: "an object"
+				: `a ${typeof value}`
+
+/** A term read as reading `V`: its variables are what it read where it was built. */
+const readingAsTerm = <V extends string>(e: Expr<Ty, string>): Expr<Ty, V> =>
+	recordAs<Expr<Ty, V>>(e)
 
 /** A leaf expression of tag `ty`, reading no variable. */
 export const leaf = <T extends Ty>(ty: T, node: D.Expr): Expr<T, never> =>

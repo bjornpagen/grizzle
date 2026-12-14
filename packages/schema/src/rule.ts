@@ -40,6 +40,7 @@ import {
 	foreignOrigins,
 	type FieldType,
 	type Heading,
+	givenTerm,
 	here,
 	type Literals,
 	type Lower,
@@ -119,7 +120,7 @@ export type BindingMap<H extends Heading, M> = {
 type IsUnion<T, U = T> = T extends unknown ? ([U] extends [T] ? false : true) : never
 
 /** The id a slot binds: a variable of one literal id; a union or widened id binds nothing (it is read instead). */
-type MustBind<X> = [X] extends [Var<Ty, infer Id>]
+type MustBind<X> = [X] extends [{ readonly variable: VarRef<infer Id> }]
 	? string extends Id
 		? never
 		: IsUnion<Id> extends true
@@ -127,7 +128,12 @@ type MustBind<X> = [X] extends [Var<Ty, infer Id>]
 			: Id
 	: never
 
-type MayRead<X> = X extends Expr<Ty, infer V> ? V : never
+/**
+ * The ids a slot reads. Matched by its `vars` alone, never by `Expr<Ty, …>`: a term of a type parameter's type (a
+ * column of a generic factory's refinement) is still a term whose variables are known, and a match over its type would
+ * defer the rule's bound check (qti-pie's generic learner levels).
+ */
+type MayRead<X> = X extends { readonly vars: ReadonlyArray<VarRef<infer V>> } ? V : never
 
 type BoundIds<M> = { [K in keyof M]: MustBind<M[K]> }[keyof M]
 type ReadIds<M> = { [K in keyof M]: Exclude<MayRead<M[K]>, MustBind<M[K]>> }[keyof M]
@@ -217,24 +223,19 @@ export type ProjectedHeading<Tags> = {
 const isScalarKind = (kind: string): kind is D.ScalarKind => D.scalarKinds.some((k) => k === kind)
 
 /**
- * Each attribute of a projection as a field type: a variable's, its column's type; a computed term's or an
- * aggregation's, its type where that is a primitive the description spells by its kind alone (a SHA-256 digest, an
- * integer, a date, ...); any other computed type (a text's bound and patterns, a numeric's precision, a byte string,
- * a range, a vector, a refinement, an enumeration or a sum) is refused until the description holds a heading the
- * engine infers.
+ * Each attribute of a projection as a field type: a variable's, its column's type; a constant's, its declared type; a
+ * computed term's or an aggregation's, its type where that is a primitive the description spells by its kind alone (a
+ * SHA-256 digest, an integer, a date, ...), and any other (a numeric's precision, a text's bound, a refinement a cast
+ * or a range bound reads, a sum's result) `inferred`: the engine types it from the term, the one typer, and the
+ * generated module carries that type back.
  */
-export const projectionHeading = <Tags>(
-	projected: Projected<Tags>,
-	span: SourceSpan,
-	what: string
-): { readonly heading: ProjectedHeading<Tags>; readonly refusals: ReadonlyArray<Refusal> } => {
-	const refusals: Array<Refusal> = []
+export const projectionHeading = <Tags>(projected: Projected<Tags>): ProjectedHeading<Tags> => {
 	const heading = Object.fromEntries(
 		Object.entries(projected.head).map(([attribute, v]): readonly [string, FieldType<Ty>] => {
 			if (isVar(v)) {
 				return [attribute, v.type]
 			}
-			if (isValued(v)) {
+			if (isDeclared(v)) {
 				return [attribute, { ty: v.ty, refusals: [], type: v.type }]
 			}
 			const ty: Ty = v.ty
@@ -242,15 +243,10 @@ export const projectionHeading = <Tags>(
 				const kind = ty[1]
 				return [attribute, { ty: v.ty, refusals: [], type: () => ({ kind }) }]
 			}
-			refusals.push({
-				code: "GZ0108",
-				span,
-				message: `${what}'s attribute ${attribute} is computed: its type is inferred by the engine, which the description cannot state yet`
-			})
-			return [attribute, { ty: v.ty, refusals: [], type: () => ({ kind: "bool" }) }]
+			return [attribute, { ty: v.ty, refusals: [], type: () => ({ kind: "inferred" }) }]
 		})
 	)
-	return { heading: recordAs(heading), refusals }
+	return recordAs(heading)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -537,9 +533,11 @@ const termOf = (
 export const isVar = (e: Expr<Ty, string> | Aggregate<Ty, string>): e is Var<Ty, string> =>
 	"variable" in e
 
-/** A constant: a value of a declared type, which a projection of it is. */
-const isValued = (e: Expr<Ty, string> | Aggregate<Ty, string>): e is Valued<Ty> =>
-	"value" in e && "type" in e
+/** A term of a declared type (a constant, a parameter), which a projection of it is. */
+const isDeclared = (
+	e: Expr<Ty, string> | Aggregate<Ty, string>
+): e is Expr<Ty, string> & { readonly type: (l: Lower) => D.Type } =>
+	typeof Reflect.get(e, "type") === "function"
 
 /** The bindings of a record over `heading`, each a term, with the refusals of a name of no column. */
 const bindingsOf = (
@@ -568,6 +566,28 @@ const bindingsOf = (
 	)
 	return { bindings, refusals }
 }
+
+/**
+ * A head as its caller gave it, each attribute a term or an aggregate, or (a JavaScript caller's raw value, a type, a
+ * Decimal) refused GZ0102 at the projection by the writer's one guard (value.ts givenTerm), never read as one.
+ */
+const headGiven = <H extends HeadShape>(head: H, span: SourceSpan): H =>
+	recordAs<H>(
+		Object.fromEntries(
+			Object.entries(head).map(([attribute, v]): readonly [string, unknown] => [
+				attribute,
+				isAggregate(v) ? v : givenTerm(v, span, `head attribute ${attribute}`)
+			])
+		)
+	)
+
+/** Whether a head value is an aggregate (its `head` lowering and what it reads). */
+const isAggregate = (v: unknown): v is Aggregate<Ty, string> =>
+	typeof v === "object" &&
+	v !== null &&
+	typeof Reflect.get(v, "head") === "function" &&
+	Array.isArray(Reflect.get(v, "vars")) &&
+	Array.isArray(Reflect.get(v, "refusals"))
 
 /** A rule's body as the builder collects it, then checked and lowered once (`project`). */
 export const ruleOf = <N extends string>(
@@ -650,8 +670,9 @@ export const ruleOf = <N extends string>(
 		}
 	}
 
-	const projectOf = <H extends HeadShape>(head: H): Projected<TagsOf<H>> => {
+	const projectOf = <H extends HeadShape>(given: H): Projected<TagsOf<H>> => {
 		const at = here()
+		const head = headGiven(given, at)
 		// Defining sites: each variable of this rule at its first atom binding, in atom order.
 		const equalities: Array<{
 			readonly span: SourceSpan
