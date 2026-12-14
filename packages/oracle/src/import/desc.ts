@@ -36,6 +36,7 @@ import {
 	canonicalText,
 	type Clock,
 	isRecord,
+	type LiftedQuery,
 	type Lifts,
 	noLifts,
 	noRows,
@@ -71,7 +72,7 @@ import {
 	unshared,
 	within
 } from "#oracle/import/read.ts"
-import { isArray, isObject, type Json, jsonArray, jsonObject } from "#oracle/json.ts"
+import { canonical, isArray, isObject, type Json, jsonArray, jsonObject } from "#oracle/json.ts"
 
 /** One v1 description carried into v2: the compile input, what it could not carry, and what it carried weaker. */
 export interface Imported {
@@ -872,9 +873,12 @@ const ruleOf = (
 	return {
 		rule: {
 			atoms,
-			selection: Arr.appendAll(
-				Arr.map(listAt(rule, "where"), (w) => exprOf(g, leaves, w)),
-				equalities
+			selection: Arr.dedupeWith(
+				Arr.appendAll(
+					Arr.map(listAt(rule, "where"), (w) => exprOf(g, leaves, w)),
+					equalities
+				),
+				(x, y) => canonicalText(x) === canonicalText(y)
 			),
 			projection: Arr.isReadonlyArrayNonEmpty(projection)
 				? projection
@@ -1422,6 +1426,33 @@ export const importDesc = (shared: Json): Imported => {
 	const gappedSince = (before: number, declaration: string): boolean =>
 		Arr.some(Arr.drop(gaps, before), (x) => x.declaration === declaration)
 	/** The lifts of a declaration's inline queries, each named by the declaration (fresh). */
+	/**
+	 * Each v1 inline query bound to parameters lifted once: v1 builds one query afresh wherever its author calls the
+	 * function that makes it (QTI's filter readers repeat a few hundred queries 3,779 times), so a lift is keyed by the
+	 * query's canonical text and every later reader of an equal query reads the first lift. A lift that gapped is
+	 * lifted again where it is next read, since what it read may be imported by then (a relation it reads still being
+	 * derived).
+	 */
+	const liftedQueryTexts = new Map<string, Result.Result<LiftedQuery, string>>()
+	const once = <A>(
+		cache: Map<string, Result.Result<A, string>>,
+		inner: Json,
+		g: Gather,
+		lift: () => Result.Result<A, string>
+	): Option.Option<A> => {
+		const key = canonical(inner)
+		const outcome = cache.get(key) ?? lift()
+		if (Result.isSuccess(outcome)) {
+			cache.set(key, outcome)
+		}
+		return Result.match(outcome, {
+			onFailure: (construct) => {
+				gap(g, construct)
+				return Option.none()
+			},
+			onSuccess: Option.some
+		})
+	}
 	const liftsFor = (declaration: string, layerName: string, g: Gather): Lifts => ({
 		relation: (inner) => {
 			const liftedName = fresh(declaration)
@@ -1433,51 +1464,53 @@ export const importDesc = (shared: Json): Imported => {
 			}
 			return Option.some(liftedName)
 		},
-		query: (inner) => {
-			const liftedName = fresh(declaration)
-			const qg = within(top, `query ${liftedName}`)
-			const before = gaps.length
-			const params = paramsOf(qg, named, new Map(), inner)
-			const local: Headings = new Map(headings)
-			for (const p of params) {
-				local.set(
-					paramHeadingKey(p.param.name),
-					new Map(Arr.map(p.heading, (a) => [a.name, a.type] as const))
-				)
-			}
-			const rules = stageOf(
-				qg,
-				"untyped",
-				named,
-				local,
-				new Map(),
-				liftsFor(declaration, layerName, qg),
-				at(inner, "stage")
-			)
-			if (gappedSince(before, qg.declaration)) {
-				gap(
-					g,
-					`an inline query with its parameters bound the import cannot carry (lifted as ${liftedName})`
-				)
-				return Option.none()
-			}
-			liftedQueries.push({
-				declaration: qg.declaration,
-				value: {
-					name: liftedName,
-					cardinality: "many",
-					params: Arr.map(params, (p) => p.param),
-					body: rules.body,
-					gates: [],
-					// v1 declared no scan: a whole read the import carries is refused by Next until its author binds a key or declares it
-					scans: [],
-					premise: { kind: "none" }
-				},
-				reads: rules.reads
-			})
-			return Option.some({ name: liftedName, gates: rules.gates })
-		}
+		query: (inner) => once(liftedQueryTexts, inner, g, () => liftQuery(declaration, layerName, inner))
 	})
+	const liftQuery = (
+		declaration: string,
+		layerName: string,
+		inner: Json
+	): Result.Result<LiftedQuery, string> => {
+		const liftedName = fresh(declaration)
+		const qg = within(top, `query ${liftedName}`)
+		const before = gaps.length
+		const params = paramsOf(qg, named, new Map(), inner)
+		const local: Headings = new Map(headings)
+		for (const p of params) {
+			local.set(
+				paramHeadingKey(p.param.name),
+				new Map(Arr.map(p.heading, (a) => [a.name, a.type] as const))
+			)
+		}
+		const rules = stageOf(
+			qg,
+			"untyped",
+			named,
+			local,
+			new Map(),
+			liftsFor(declaration, layerName, qg),
+			at(inner, "stage")
+		)
+		if (gappedSince(before, qg.declaration)) {
+			return Result.fail(
+				`an inline query with its parameters bound the import cannot carry (lifted as ${liftedName})`
+			)
+		}
+		liftedQueries.push({
+			declaration: qg.declaration,
+			value: {
+				name: liftedName,
+				cardinality: "many",
+				params: Arr.map(params, (p) => p.param),
+				body: rules.body,
+				gates: [],
+				scans: [],
+				premise: { kind: "none" }
+			},
+			reads: rules.reads
+		})
+		return Result.succeed({ name: liftedName, gates: rules.gates })
+}
 	for (const [name, [layerName, query]] of derivedNodes) {
 		derive(name, name, layerName, query)
 	}
@@ -1834,7 +1867,6 @@ export const importDesc = (shared: Json): Imported => {
 	})
 	const endpoints = Arr.flatMap(kept(logins.endpoints), (e): ReadonlyArray<Endpoint> => {
 		if (e.kind !== "http") {
-			// an MCP door names no principal: it keeps the tools whose programs it kept
 			const tools = Arr.filter(e.tools, (t) => programs.has(t.program))
 			return Arr.isReadonlyArrayNonEmpty(tools) ? [{ ...e, tools }] : []
 		}

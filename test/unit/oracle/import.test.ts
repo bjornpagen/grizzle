@@ -34,7 +34,7 @@
 
 import { importDesc } from "@bjornpagen/grizzle-oracle/import"
 import { parseJson } from "@bjornpagen/grizzle-oracle/json"
-import type { Expr, Param, PathSegment, Route, Rule, Type } from "@bjornpagen/grizzle-schema/desc"
+import type { Expr, Param, PathSegment, Query, Route, Rule, Type } from "@bjornpagen/grizzle-schema/desc"
 import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, element, finite, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
@@ -997,6 +997,65 @@ export const aPartialKeyIsADeclaredKeyOverItsFilteredRelation = property.exhaust
 				original: "Arr.dedupe([...attributes, ...baseKey])",
 				replacement: "Arr.dedupe([...attributes])",
 				why: "Projecting the partial key alone makes it the whole heading, so the set head merges the duplicates the key must refuse (N-DERIVED2: KeyedByHeading, nothing enforced)."
+			}
+		]
+	}
+)
+
+/**
+ * Two equal v1 inline queries bound to parameters (v1 built afresh by each call of the function that makes it, QTI's
+ * filter readers) are lifted once: both readers read the one lifted query.
+ */
+export const anEqualInlineQueryIsLiftedOnce = property.exhaust(
+	finite((source) => (source.draw(int(0, 1)) === 0 ? ("equal" as const) : ("different" as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (pair) =>
+			Effect.sync(() => {
+				const field = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
+				const inner = (bound: string) =>
+					`{"stage":{"kind":"rules","arms":[{"vars":[],"matches":[{"source":${Str.replace('"name":"clauses"', `"name":"${bound}"`)(clausesParam)},"bindings":{"a":{"kind":"var","var":"x"}}}],"where":[],"head":{"a":{"kind":"var","var":"x"}},"interiors":[],"attach":[]}]}}`
+				const reader = (bound: string) =>
+					`{"kind":"query","query":{"stage":{"kind":"rules","arms":[{"vars":[],"matches":[{"source":{"kind":"query","query":${inner(bound)},"bind":{"${bound}":{"kind":"relationParam","name":"clauses"}}},"bindings":{"a":{"kind":"var","var":"y"}}},{"source":${clausesParam},"bindings":{"a":{"kind":"var","var":"y"}}}],"where":[],"head":{"a":{"kind":"var","var":"y"}},"interiors":[],"attach":[]}]}}}`
+				const second = pair === "equal" ? "filters" : "others"
+				const programs = `{"p":${reader("filters")},"q":${reader(second)}}`
+				const dump = `{"roots":["L"],"layers":[{"name":"L","bases":[],"statements":[],"relations":[{"kind":"relation","name":"R","fields":{"a":${field}},"primaryKey":["a"]}]}],"logins":[{"name":"app","login":{"name":"app","roles":[{"name":"user","relations":[{"kind":"whole","name":"R"}],"insert":[],"write":[],"contexts":[],"scope":[]}],"connections":{"kind":"sessions","count":4},"sla":{"millis":500}},"workloads":[{"over":"user","desc":{"schema":"L","programs":${programs}}}]}]}`
+				const imported = importDesc(
+					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
+				)
+				assert.deepEqual(
+					Arr.map(imported.gaps, (g) => g.construct),
+					[],
+					"no gap"
+				)
+				const queries = imported.input.description.schemas[0].queries
+				const readsOf = (name: string): ReadonlyArray<string> =>
+					Arr.flatMap(queries, (query: Query) =>
+						query.name === name && query.body.kind === "rules"
+							? Arr.flatMap(query.body.arms, (arm) =>
+									Arr.flatMap(arm.atoms, (a) => (a.source.kind === "query" ? [a.source.name] : []))
+								)
+							: []
+					)
+				const [p] = readsOf("p")
+				const [q] = readsOf("q")
+				assert.equal(queries.length, pair === "equal" ? 3 : 4, "the readers and each distinct lifted query")
+				assert.equal(p === q, pair === "equal", "equal inline queries are one lifted query")
+			}),
+		show: (pair) => pair,
+		oracle: {
+			kind: "specification",
+			name: "one lifted query per distinct v1 inline query (QTI timeback: 3,972 queries to 197, its engine run from minutes)"
+		},
+		box: "two readers of equal inline queries, and of two different ones",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/desc.ts",
+				original: "\t\tif (Result.isSuccess(outcome)) {",
+				replacement: "\t\tif (false) {",
+				why: "Each reader lifts its own copy of an equal inline query, so QTI's filter readers import 3,972 queries for 197."
 			}
 		]
 	}
