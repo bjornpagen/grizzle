@@ -1721,9 +1721,18 @@ export const rewrite = (
 	const CHANGE_OPS: ReadonlySet<string> = new Set(["insert", "put", "update", "delete"])
 
 	/** A change's tuples as Next takes them: the caller's (`[]`), or one rule's; undefined where neither. */
-	const tuplesForm = (n: AstNode | undefined): "caller" | AstNode | undefined => {
+	const tuplesForm = (n: AstNode | undefined): "caller" | "read" | AstNode | undefined => {
 		if (n?.type === "ArrayExpression" && childList(n, "elements").length === 0) {
 			return "caller"
+		}
+		const read = identName(n)
+		if (
+			read !== undefined &&
+			n?.type === "Identifier" &&
+			baseReads.get(read)?.head.length !== undefined &&
+			(baseReads.get(read)?.head.length ?? 0) > 0
+		) {
+			return "read"
 		}
 		const chain = n === undefined ? undefined : queryChain(n)
 		const [q, rule, ...rest] = chain ?? []
@@ -1904,6 +1913,24 @@ export const rewrite = (
 						second.start,
 						second.end,
 						`${paramsName}${IDENTIFIER.test(param) ? `.${param}` : `[${JSON.stringify(param)}]`}`
+					)
+				} else if (form === "read") {
+					const read = identName(second) ?? ""
+					const info = baseReads.get(read)
+					const binds = [...(info?.params.keys() ?? [])].map((k) => {
+						const t = info?.params.get(k) ?? ""
+						const had = ctx.params.get(k)
+						if (had !== undefined && had !== t) {
+							ctx.conflict = true
+						}
+						ctx.params.set(k, t)
+						return `${keyText(k)}: ${paramsName}${IDENTIFIER.test(k) ? `.${k}` : `[${JSON.stringify(k)}]`}`
+					})
+					const heading = (info?.head ?? []).map((h) => `${keyText(h)}: row.${h}`).join(", ")
+					ms.overwrite(
+						second.start,
+						second.end,
+						`(r, ${paramsName}) => { const source = ${read}.bind({ ${binds.join(", ")} }); const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) }`
 					)
 				} else if (form !== undefined) {
 					rewriteRule(form, ctx)
@@ -2606,7 +2633,7 @@ export const rewrite = (
 				return true
 			}
 			visit(source0, scope)
-			const sourceText = slice(source0)
+			const sourceText = `${slice(source0)}${isUnboundRead(source0) ? ".bind({})" : ""}`
 			const declarator = parents.get(call)
 			const id = declarator?.type === "VariableDeclarator" ? child(declarator, "id") : undefined
 			const whole = identName(id)
@@ -2638,7 +2665,13 @@ export const rewrite = (
 			ms.overwrite(call.start, call.end, paramRead(scope, n, slice(type)))
 			return true
 		}
-		if (ns0 === "Logic" && ns1 !== undefined && ns1 !== "when" && path.length === 2) {
+		if (
+			ns0 === "Logic" &&
+			ns1 !== undefined &&
+			ns1 !== "when" &&
+			ns1 !== "whenHolds" &&
+			path.length === 2
+		) {
 			if (LOGIC_SAME.has(ns1)) {
 				renameCallee(ns1)
 				visitArgs()
@@ -3044,6 +3077,43 @@ export const rewrite = (
 			visitArgs()
 			return true
 		}
+		if (key === "bit" && args.length === 1 && args[0] !== undefined) {
+			const arg = args[0]
+			visit(arg, scope)
+			ms.overwrite(call.start, call.end, `${slice(arg)}.set`)
+			return true
+		}
+		if (
+			(key === "Bit.subset" || key === "Bit.singleton") &&
+			args.length === (key === "Bit.subset" ? 2 : 1)
+		) {
+			renameCallee(key === "Bit.subset" ? "subset" : "singleton")
+			visitArgs()
+			return true
+		}
+		if (key === "Logic.whenHolds" && args.length === 3) {
+			const [pred, thunk, otherwise] = args
+			const body =
+				thunk !== undefined && isFunction(thunk) && childList(thunk, "params").length === 0
+					? child(thunk, "body")
+					: undefined
+			const literal: unknown =
+				otherwise?.type === "Literal" ? Reflect.get(otherwise, "value") : undefined
+			if (
+				pred !== undefined &&
+				body !== undefined &&
+				body.type !== "BlockStatement" &&
+				otherwise !== undefined
+			) {
+				visit(pred, scope)
+				visit(body, scope)
+				visit(otherwise, scope)
+				const fallback =
+					typeof literal === "boolean" ? `${G}.bool.of(${String(literal)})` : slice(otherwise)
+				ms.overwrite(call.start, call.end, `${G}.cond(${slice(pred)}, ${slice(body)}, ${fallback})`)
+				return true
+			}
+		}
 		if (key === "closedId" && args.length === 1 && args[0] !== undefined) {
 			const arg = args[0]
 			visit(arg, scope)
@@ -3061,7 +3131,7 @@ export const rewrite = (
 					(a) => a.type === "CallExpression" && gPath(child(a, "callee"))?.join(".") === "str.regex"
 				)
 			const [src, flags] = pattern === undefined ? [] : childList(pattern, "arguments")
-			const flag = stringValue(flags)
+			const flag = flags === undefined ? "u" : stringValue(flags)
 			const n0 = bytes === undefined ? undefined : childList(bytes, "arguments")[0]
 			if (n0 !== undefined && src !== undefined && (flag === "u" || flag === "su")) {
 				visit(n0, scope)
@@ -3073,8 +3143,8 @@ export const rewrite = (
 				return true
 			}
 		}
-		if (key === "str.regex" && args.length === 2 && args[0] !== undefined) {
-			const flags = stringValue(args[1])
+		if (key === "str.regex" && (args.length === 1 || args.length === 2) && args[0] !== undefined) {
+			const flags = args.length === 1 ? "u" : stringValue(args[1])
 			if (flags === "u" || flags === "su") {
 				const s = args[0]
 				visit(s, scope)
@@ -3140,6 +3210,12 @@ export const rewrite = (
 				? stringValue(childList(v, "arguments")[0])
 				: undefined
 		return param === undefined ? undefined : () => scope.query.params.get(param)
+	}
+
+	/** Whether a rule source is a read named bare: Next reads a query as a source only bound (`Q.bind({})`). */
+	const isUnboundRead = (n: AstNode | undefined): n is AstNode => {
+		const id = n?.type === "Identifier" ? identName(n) : undefined
+		return id !== undefined && project.kindOf(file, id) === "read"
 	}
 
 	/** Rewrites a call on a rule (`r.match(...)`, `r.not(...)`), or gaps it; true where it was handled. */
@@ -3217,6 +3293,9 @@ export const rewrite = (
 			args.forEach((a) => visit(a, scope))
 			const [first] = args
 			const last = args.at(-1)
+			if ((to === "atom" || to === "antijoin" || to === "semijoin") && isUnboundRead(first)) {
+				ms.appendLeft(first.end, ".bind({})")
+			}
 			if (to === "select" && args.length > 1 && first !== undefined && last !== undefined) {
 				ms.overwrite(first.start, last.end, `${G}.and(${ms.slice(first.start, last.end)})`)
 			}
@@ -3261,6 +3340,50 @@ export const rewrite = (
 	}
 
 	/** Visits a node: the first rule that handles it rewrites it, and otherwise its children are visited. */
+	/**
+	 * A closed relation's lookup by its key, as Next's constant relation states it: `R.has(v)` is
+	 * `g.constantHas(R, { k: v })` and `R.at("c", v)` is `g.constantAt(R, { k: v }, (r) => r.c)`, `k` its one key.
+	 */
+	const constantLookup = (call: AstNode, scope: RuleScopeCtx | undefined): boolean => {
+		const callee = child(call, "callee")
+		const method = callee?.type === "MemberExpression" ? memberName(callee) : undefined
+		const object = callee?.type === "MemberExpression" ? child(callee, "object") : undefined
+		const relation = identName(object)
+		const keys = relation === undefined ? undefined : project.closedKeysOf(file, relation)
+		const [k] = keys ?? []
+		const args = childList(call, "arguments")
+		const [a0, a1] = args
+		if (keys?.length !== 1 || k === undefined || relation === undefined) {
+			return false
+		}
+		if (method === "has" && args.length === 1 && a0 !== undefined) {
+			visit(a0, scope)
+			ms.overwrite(
+				call.start,
+				call.end,
+				`${G}.constantHas(${relation}, { ${keyText(k)}: ${slice(a0)} })`
+			)
+			return true
+		}
+		const column = stringValue(a0)
+		if (
+			method === "at" &&
+			args.length === 2 &&
+			a1 !== undefined &&
+			column !== undefined &&
+			IDENTIFIER.test(column)
+		) {
+			visit(a1, scope)
+			ms.overwrite(
+				call.start,
+				call.end,
+				`${G}.constantAt(${relation}, { ${keyText(k)}: ${slice(a1)} }, (r) => r.${column})`
+			)
+			return true
+		}
+		return false
+	}
+
 	const visit = (n: AstNode, scope: RuleScopeCtx | undefined): void => {
 		if (handled.has(n) || n.type === "ImportDeclaration") {
 			return
@@ -3285,6 +3408,9 @@ export const rewrite = (
 			return
 		}
 		if (n.type === "Property" && pagedEntry(n, scope)) {
+			return
+		}
+		if (n.type === "CallExpression" && constantLookup(n, scope)) {
 			return
 		}
 		if (n.type === "CallExpression" && child(n, "callee")?.type === "Identifier") {

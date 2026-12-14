@@ -32,6 +32,8 @@ export interface Project {
 	readonly servedName: (file: string, binding: string) => string | undefined
 	/** What a module's local name holds, through its imports. */
 	readonly kindOf: (file: string, local: string) => Kind | undefined
+	/** A closed relation's key (`g.closed.relation(name, heading, ["k"], rows)`), by the name a module reads it by. */
+	readonly closedKeysOf: (file: string, local: string) => ReadonlyArray<string> | undefined
 	/** Whether a module's top-level binding is a record of programs a v1 login serves as a workload, by its keys. */
 	readonly isWorkload: (file: string, binding: string) => boolean
 	/**
@@ -139,6 +141,7 @@ export const clockSpec = (spec: AstNode | undefined): ReadonlyMap<string, Clock>
 export const noProject: Project = {
 	servedName: () => undefined,
 	kindOf: () => undefined,
+	closedKeysOf: () => undefined,
 	isWorkload: () => false,
 	clockOf: () => ({ kind: "unclocked" }),
 	factoryOf: () => undefined,
@@ -971,6 +974,23 @@ export const projectOf = (trees: ReadonlyArray<ModuleTree>): Project => {
 			const at = m === undefined ? undefined : declared(file, local, 0)
 			const init = at === undefined ? undefined : modules.get(at[0])?.bindings.get(at[1])
 			return at === undefined || init === undefined ? undefined : kindOfValue(at[0], init, 0)
+		},
+		closedKeysOf: (file, local) => {
+			const at = modules.has(file) ? declared(file, local, 0) : undefined
+			const m = at === undefined ? undefined : modules.get(at[0])
+			const init = at === undefined ? undefined : m?.bindings.get(at[1])
+			const args = init?.type === "CallExpression" ? childList(init, "arguments") : []
+			const keys = args[2]
+			const named =
+				keys?.type === "ArrayExpression" ? childList(keys, "elements").map(stringValue) : []
+			return m === undefined ||
+				init?.type !== "CallExpression" ||
+				gPathOf(m.ns, child(init, "callee")) !== "closed.relation" ||
+				args.length !== 4 ||
+				named.length === 0 ||
+				named.some((k) => k === undefined)
+				? undefined
+				: named.flatMap((k) => (k === undefined ? [] : [k]))
 		},
 		isWorkload: (file, binding) => workloads.has(`${file}\u0000${binding}`),
 		clockOf: (file, binding) => clocks.get(`${file}\u0000${binding}`) ?? { kind: "unclocked" }
