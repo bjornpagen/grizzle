@@ -375,7 +375,7 @@ nextRelationsOf s keys = concatMap one (snapshotObjects s)
     bases : List (Name, Name, Bool)
     bases = relationsOf (snapshotDesc s)
     one : StoredObject -> List NextRelation
-    one (MkStoredObject (TypeRelKey q) KTable _ _ _ (TableParts _ cols _ _) _ AuthorNamed _) =
+    one (MkStoredObject (TypeRelKey q) KTable _ _ _ (TableParts _ cols _ _ _) _ AuthorNamed _) =
       let l = catalogText q.schema
           r = catalogText q.name in
       -- Its key is the checked installation's (CarryFacts.keys): every base relation's table has one, so the

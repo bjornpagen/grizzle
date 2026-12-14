@@ -1011,3 +1011,35 @@ if required "$g/jobs.ddl.sql"; then
 	done
 	echo "pg19-qti: den's Due seeks Requeue, Claim, Result, Root and Resumption by their keys, scanning no table and sorting nothing whole"
 fi
+
+# A stored derived relation and its fill (fixture stored-fill.desc, B1 Half A): Listed, the products not named 'hidden',
+# is stored (listedPage pages it), so its table is created with its definition's rows: CREATE TABLE then INSERT INTO it
+# SELECT its planned definition. Installed over a populated Product (the DDL before Listed's table, Product's rows, then
+# the table, its fill and the rest), Listed's rows are its definition's, EXCEPT both ways empty. A control installs the
+# same DDL with the fill removed: Listed is then empty and the check sees it (the fill is what makes it hold).
+g="$here/golden/stored-fill"
+if required "$g/shop.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	at=$(grep -n '^CREATE TABLE "Shop"."Listed"' "$g/shop.ddl.sql" | cut -d: -f1)
+	[ -n "$at" ] || { echo "pg19-qti: stored-fill's DDL creates no Listed table" >&2; exit 1; }
+	grep -q '^INSERT INTO "Shop"."Listed"' "$g/shop.ddl.sql" || { echo "pg19-qti: stored-fill's DDL fills no Listed table" >&2; exit 1; }
+	split=$(mktemp -d)
+	head -n $((at - 1)) "$g/shop.ddl.sql" > "$split/before.sql"
+	tail -n +"$at" "$g/shop.ddl.sql" > "$split/after.sql"
+	grep -v '^INSERT INTO "Shop"."Listed"' "$split/after.sql" > "$split/unfilled.sql"
+	products="INSERT INTO \"Shop\".\"Product\" (\"name\", \"sku\") VALUES ('Tea', 's1'), ('hidden', 's2'), ('Cake', 's3'), ('hidden', 's4')"
+	differs="SELECT count(*) FROM ((SELECT \"name\", \"sku\" FROM \"Shop\".\"Listed\" EXCEPT SELECT \"name\", \"sku\" FROM \"Shop\".\"Product\" WHERE \"name\" <> 'hidden') UNION ALL (SELECT \"name\", \"sku\" FROM \"Shop\".\"Product\" WHERE \"name\" <> 'hidden' EXCEPT SELECT \"name\", \"sku\" FROM \"Shop\".\"Listed\")) AS d"
+	install stored_fill "$split/before.sql"
+	run "$d" -c "$products" >/dev/null
+	run "$d" -f "$split/after.sql" >/dev/null
+	got=$(run "$d" -c "SELECT \"sku\", \"name\" FROM \"Shop\".\"Listed\" ORDER BY \"sku\"")
+	[ "$got" = "$(printf '%s\n' 's1|Tea' 's3|Cake')" ] || { printf 'pg19-qti: Listed was filled with:\n%s\n' "$got" >&2; exit 1; }
+	[ "$(run "$d" -c "$differs")" = "0" ] || { echo "pg19-qti: Listed's rows are not its definition's" >&2; exit 1; }
+	cleanup; dbs=(); roles=()
+	install stored_unfilled "$split/before.sql"
+	run "$d" -c "$products" >/dev/null
+	run "$d" -f "$split/unfilled.sql" >/dev/null
+	[ "$(run "$d" -c "$differs")" = "2" ] || { echo "pg19-qti: the control without the fill was not caught" >&2; exit 1; }
+	rm -rf "$split"
+	echo "pg19-qti: a stored derived relation created over populated relations holds its definition's rows (its fill); without the fill the check sees two rows missing"
+fi

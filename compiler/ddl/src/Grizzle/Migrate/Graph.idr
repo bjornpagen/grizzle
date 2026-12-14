@@ -310,7 +310,7 @@ relationUses olds news oldCs newCs rs =
                other => other) local
 
 columnsOf : Lookup StoredObject -> Lookup (List CatalogName)
-columnsOf (Found (MkStoredObject _ KTable _ _ _ (TableParts _ cs _ _) _ _ _)) = Found (map (\c => c.name) (neToList cs))
+columnsOf (Found (MkStoredObject _ KTable _ _ _ (TableParts _ cs _ _ _) _ _ _)) = Found (map (\c => c.name) (neToList cs))
 columnsOf _ = Missing
 
 columnUses : TotalMap ObjKey StoredObject -> TotalMap ObjKey StoredObject -> List RelationRename

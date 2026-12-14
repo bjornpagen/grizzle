@@ -229,7 +229,7 @@ data Move : InstallationState -> InstallationState -> Type where
 -- One internal table: its columns (each NOT NULL under its own name), its primary key and its other constraints.
 table : RootName -> InternalTable -> NonEmpty (InternalColumn, SqlType) -> (pk : KeyShape) -> List TableConstraint -> TableObj
 table r t cols pk more =
-  MkTableObj (tableOf r t) Logged (neMap (\(c, ty) => column t c ty) cols) (conName t InternalPrimaryKey, pk) more
+  MkTableObj (tableOf r t) Logged (neMap (\(c, ty) => column t c ty) cols) (conName t InternalPrimaryKey, pk) more Written
 
 unique : InternalTable -> NonEmpty InternalColumn -> KeyShape -> TableConstraint
 unique t cs k = UniqueKey (conName t (InternalUnique cs)) k

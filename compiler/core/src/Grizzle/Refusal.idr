@@ -788,7 +788,6 @@ data Unimplemented : Type where
   ScalarTypeStored : (type : TypeSpelling) -> Unimplemented
   PositionAttributeStored : Unimplemented
   AccumulatedAttributeStored : Unimplemented
-  StoredDerivedRelation : Unimplemented
   DeclaredFunctionStored : Unimplemented
   ReaderEntryTooWide : (entry : String) -> Unimplemented
   -- programs: their check and typing

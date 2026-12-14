@@ -96,6 +96,25 @@ data TableConstraint : Type where
   RowCheck    : (name : SqlIdent) -> SqlExpr 0 NotNull -> TableConstraint
   ColumnCheck : (name : SqlIdent) -> (column : SqlIdent) -> CheckOrigin -> CheckPred -> TableConstraint
 
+||| What fills a table in the transaction that creates it: nothing (its rows are written: a base relation's, an
+||| internal one's), or the rows of a stored derived relation's definition (Analysis.Storage), its planned read of every
+||| row (Plan.Catalogue plannedFills), inserted right after the table is created and after every relation it reads, so a
+||| stored relation created over populated relations holds its definition's rows from its first commit. `reads` are the
+||| tables the statement reads (the table follows them).
+public export
+data TableFill : Type where
+  Written : TableFill
+  FilledBy : (reads : List QualIdent) -> SelectStmt 0 -> TableFill
+
+||| A stored derived relation's fill as the planner planned it (Plan.Catalogue plannedFills): the relation, the
+||| relations its statement reads, and the statement, every row of its definition in heading order.
+public export
+record PlannedFill where
+  constructor MkPlannedFill
+  relation : QualName
+  reads : List QualName
+  select : SelectStmt 0
+
 -- Every table is a heap table (the printer prints USING heap).
 public export
 record TableObj where
@@ -105,6 +124,7 @@ record TableObj where
   columns     : NonEmpty ColumnObj
   primaryKey  : (SqlIdent, KeyShape)
   constraints : List TableConstraint
+  fill        : TableFill
 
 public export
 data OnDelete = NoAction | Cascade

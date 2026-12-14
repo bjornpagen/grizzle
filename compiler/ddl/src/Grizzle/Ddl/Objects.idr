@@ -458,24 +458,31 @@ record TableColumn where
   colChecks : List TableConstraint
 
 -- How a column is filled: by its writer, or generated from its computed term (the check's, Ddl.Computed spells it).
-filling : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> {0 t : ScalarTy (rosterOf (envOf s))} -> CatalogRender (rosterOf (envOf s)) -> JsonPath -> ColumnRole s r t -> Outcome ColumnFill
-filling _ _ _ _ ByCaller = Done Supplied
-filling _ _ _ _ AtTransactionTime = Done Supplied
-filling s r render _ (Computed rt) = mapOutcome GeneratedStored (computedColumnSql s r render rt)
-filling _ _ _ p (Position _) = notYet p PositionAttributeStored
-filling _ _ _ _ Accumulated = Done Supplied
-filling _ _ _ _ (ClockStamp _) = Done Supplied
-filling s r _ _ Maintained = ice (Unproduced ShapeMaintainedBase (SubjectDecl (declPath (envOf s) r)))
-filling s r _ _ ReadFromPublisher = ice (Unproduced ShapeImportedColumn (SubjectDecl (declPath (envOf s) r)))
+-- Which table a relation's is: a base relation's, or a stored derived relation's, filled by its planned definition.
+data TableOf : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Type where
+  BaseTable : TableOf s r
+  StoredTable : (reads : List QualIdent) -> SelectStmt 0 -> TableOf s r
 
-columnOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Codebook -> (CatalogRender (rosterOf (envOf s))) -> UserName -> (c : Column s r) -> Outcome TableColumn
-columnOf s r cb render t c =
+filling : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> {0 t : ScalarTy (rosterOf (envOf s))} -> CatalogRender (rosterOf (envOf s)) -> JsonPath -> TableOf s r -> ColumnRole s r t -> Outcome ColumnFill
+-- a stored derived relation's column is its fill's and its maintenance's to write
+filling _ _ _ _ (StoredTable _ _) Maintained = Done Supplied
+filling s r _ _ BaseTable Maintained = ice (Unproduced ShapeMaintainedBase (SubjectDecl (declPath (envOf s) r)))
+filling _ _ _ _ _ ByCaller = Done Supplied
+filling _ _ _ _ _ AtTransactionTime = Done Supplied
+filling s r render _ _ (Computed rt) = mapOutcome GeneratedStored (computedColumnSql s r render rt)
+filling _ _ _ p _ (Position _) = notYet p PositionAttributeStored
+filling _ _ _ _ _ Accumulated = Done Supplied
+filling _ _ _ _ _ (ClockStamp _) = Done Supplied
+filling s r _ _ _ ReadFromPublisher = ice (Unproduced ShapeImportedColumn (SubjectDecl (declPath (envOf s) r)))
+
+columnOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Codebook -> (CatalogRender (rosterOf (envOf s))) -> TableOf s r -> UserName -> (c : Column s r) -> Outcome TableColumn
+columnOf s r cb render kind t c =
   let p = declAt (envOf s) r ++ [AtKey "definition", AtKey "attributes"] in
   andThen (Done (columnName s c)) (\cu => andThen (resolve s cb render p (columnType s c) (columnFacts s c)) (\res =>
     let col = spell (UserColumn cu)
         nn  = notNullIdent t cu in
     andThen (traverseO (\(tag, pr) => mapOutcome (\g => ColumnCheck (columnCheckIdent t cu g) col res.origin pr) (user tag)) res.checks) (\cks =>
-    mapOutcome (\fill => MkTableColumn (StoredColumn col res.base nn fill) cks) (filling s r render p (columnRole s c)))))
+    mapOutcome (\fill => MkTableColumn (StoredColumn col res.base nn fill) cks) (filling s r render p kind (columnRole s c)))))
 
 pairsShape : NonEmpty (SqlIdent, SqlIdent) -> OnDelete -> Outcome RefShape
 pairsShape ps act with ((neLength ps <= 32)) proof p
@@ -541,18 +548,33 @@ constraintsOf s render r t tq =
 gatherNe : (a -> Outcome b) -> NonEmpty a -> Outcome (NonEmpty b)
 gatherNe f (MkNonEmpty x xs) = mapOutcome (\(y, ys) => MkNonEmpty y ys) (both (f x) (gatherAll f xs))
 
--- A base relation's table and foreign keys, its columns in the author's order (writtenColumns).
-baseTable : (s : CheckedSchema) -> Codebook -> (CatalogRender (rosterOf (envOf s))) -> (r : Decl (envOf s) KRelation) -> Outcome (TableObj, List ForeignKeyObj)
-baseTable s cb render r =
+-- A relation's table and foreign keys: a base relation's, its columns in the author's order (writtenColumns) and its
+-- constraints; or a stored derived relation's, its columns its heading in heading order, its keys (the primary key its
+-- declared key, a UNIQUE for each other) and its definition's fill, no foreign key and no tuple check (its rows are its
+-- definition's, which hold every constraint of the relations it reads).
+
+relationTable : (s : CheckedSchema) -> Codebook -> (CatalogRender (rosterOf (envOf s))) -> (r : Decl (envOf s) KRelation) -> TableOf s r
+             -> Outcome (TableObj, List ForeignKeyObj)
+relationTable s cb render r kind =
   let q = declName (envOf s) r
       p = declAt (envOf s) r in
   andThen (user (schemaText q.schema)) (\l => andThen (userAt (p ++ [AtKey "name"]) q.name) (\t =>
     let tq = spellIn (UserSchema l) (UserRelation t) in
-    andThen (gatherNe (columnOf s r cb render t) (writtenColumns s r)) (\cols =>
+    andThen (gatherNe (columnOf s r cb render kind t) (columnsOf kind)) (\cols =>
     andThen (keyShape (columnIdents s (primaryKey s r))) (\pkShape =>
     mapOutcome (\(keys, fks) =>
-        (MkTableObj tq Logged (neMap (.colObj) cols) (primaryKeyIdent t, pkShape) (keys ++ concatMap (.colChecks) (neToList cols)), fks))
-      (constraintsOf s render r t tq)))))
+        (MkTableObj tq Logged (neMap (.colObj) cols) (primaryKeyIdent t, pkShape) (keys ++ concatMap (.colChecks) (neToList cols)) (fillOf kind), fks))
+      (constraintsFor kind t tq)))))
+  where
+    columnsOf : TableOf s r -> NonEmpty (Column s r)
+    columnsOf BaseTable = writtenColumns s r
+    columnsOf (StoredTable _ _) = columns s r
+    fillOf : TableOf s r -> TableFill
+    fillOf BaseTable = Written
+    fillOf (StoredTable reads sel) = FilledBy reads sel
+    constraintsFor : TableOf s r -> UserName -> QualIdent -> Outcome (List TableConstraint, List ForeignKeyObj)
+    constraintsFor BaseTable t tq = constraintsOf s render r t tq
+    constraintsFor (StoredTable _ _) _ _ = mapOutcome (\us => (us, [])) (traverseO (uniqueConstraint s r) (relationUniques s r))
 
 -- Indexes -------------------------------------------------------------------------------------------------------------
 
@@ -661,20 +683,28 @@ record SchemaObjects where
   foreignKeys : List ForeignKeyObj
   indexes     : List IndexObj
 
--- A relation's objects: a base relation's table and foreign keys; a derived relation computed or elided has none (a
--- computed one's view comes from lowering).
-relationObjects : (s : CheckedSchema) -> Codebook -> (CatalogRender (rosterOf (envOf s))) -> StoragePlan -> Decl (envOf s) KRelation
-               -> Outcome (List TableObj, List ForeignKeyObj)
-relationObjects s cb render sp r = case definition s r of
+-- A relation's table as DDL spells it.
+tableIdentOf : QualName -> Outcome QualIdent
+tableIdentOf q = andThen (user (schemaText q.schema)) (\l => mapOutcome (\t => spellIn (UserSchema l) (UserRelation t)) (user q.name))
+
+-- A relation's objects: a base relation's table and foreign keys; a stored derived relation's table, filled by its
+-- planned definition (`fills`, by relation); a derived relation computed or elided has none.
+relationObjects : (s : CheckedSchema) -> Codebook -> (CatalogRender (rosterOf (envOf s))) -> StoragePlan -> List PlannedFill
+               -> Decl (envOf s) KRelation -> Outcome (List TableObj, List ForeignKeyObj)
+relationObjects s cb render sp fills r = case definition s r of
   DerivedBody _ => case storageOf sp (declName (envOf s) r) of
-    Found (Stored _)   => notYet (declAt (envOf s) r) StoredDerivedRelation
+    Found (Stored _)   => case findFirst (\f => f.relation == declName (envOf s) r) fills of
+      Found f => andThen (traverseO tableIdentOf f.reads) (\reads =>
+        mapOutcome (\(t, fks) => ([t], fks)) (relationTable s cb render r (StoredTable reads f.select)))
+      -- every stored relation's definition is planned (Plan.Catalogue plannedFills): absent is the engine's bug
+      Missing => ice (Missed (LookupDecl (declPath (envOf s) r)))
     Found (Computed _) => Done ([], [])
     Found (Elided _)   => Done ([], [])
     Missing            => ice (Disagreed StorageUndecided (SubjectDecl (declPath (envOf s) r)))
   -- an imported relation is its publisher's: this installation creates none of its objects (the bundle's barrier
   -- views read it)
   ImportedFrom _ => Done ([], [])
-  _ => mapOutcome (\(t, fks) => ([t], fks)) (baseTable s cb render r)
+  _ => mapOutcome (\(t, fks) => ([t], fks)) (relationTable s cb render r BaseTable)
 
 -- What the catalogue declares that this module does not build yet, refused at its node.
 unbuilt : CheckedSchema -> List (Outcome ())
@@ -691,11 +721,12 @@ typeObjects cs cb render =
 ||| Every DDL object of the schema itself, typed by kind, read from the checked catalogue and the installation's
 ||| codebook (its enumerations' domains, first among the domains); a construct not built yet is refused at its node.
 export
-schemaObjects : (cs : CheckedSchema) -> Codebook -> CatalogRender (rosterOf (envOf cs)) -> IndexPlan cs -> StoragePlan -> Outcome SchemaObjects
-schemaObjects cs cb render ip sp =
+schemaObjects : (cs : CheckedSchema) -> Codebook -> CatalogRender (rosterOf (envOf cs)) -> IndexPlan cs -> StoragePlan -> List PlannedFill
+             -> Outcome SchemaObjects
+schemaObjects cs cb render ip sp fills =
   let unbuiltO = gather (map (mapOutcome (const (the (List ()) []))) (unbuilt cs))
       schemasO = traverseO (\d => mapOutcome (spell . UserSchema) (userAt (declAt (envOf cs) d ++ [AtKey "name"]) (declName (envOf cs) d).name)) (declarations (envOf cs) KLayer)
-      relsO = traverseO (relationObjects cs cb render sp) (declarations (envOf cs) KRelation) in
+      relsO = traverseO (relationObjects cs cb render sp fills) (declarations (envOf cs) KRelation) in
   andThen (both unbuiltO (both schemasO (both (typeObjects cs cb render) relsO))) (\(_, schs, types, rels) =>
   mapOutcome (\(ixs, pks) => MkSchemaObjects schs types.domains types.sums (concatMap fst rels) (concatMap snd rels) (concat ixs ++ pks))
     (both (traverseO (indexOf cs) ip.indexes) (partialKeyIndexes cs render)))
@@ -780,7 +811,7 @@ foundingObjects cs names render authority = mapOutcome concat (gatherAll objects
             grants = concatMap (\w => map (\c => DbGrant WriterRole (GrantSelect q c w)) (k0 :: ks ++ [founder])
                                       ++ map (\c => DbGrant WriterRole (GrantInsert WriterWrites q c w)) (k0 :: ks ++ [founder])
                                       ++ [DbGrant WriterRole (GrantUsage (spell (InternalsSchema names.root)) w)]) writers in
-        mapOutcome (\shape => DbTable (MkTableObj q Logged cols (spell (FoundingKey l n), shape) []) :: grants) (keyShape (MkNonEmpty k0 ks))
+        mapOutcome (\shape => DbTable (MkTableObj q Logged cols (spell (FoundingKey l n), shape) [] Written) :: grants) (keyShape (MkNonEmpty k0 ks))
 
 ||| The objects of every clock of the installation (Check.Schema.Stamp's heads): its head table in the internals schema
 ||| (the clock's key, the last stamp taken there and the transaction that took it; its primary key on the clock's key),
@@ -871,7 +902,7 @@ clockObjects cs names render owner authority advice =
           usage = map (\w => DbGrant WriterRole (GrantUsage internals w)) p.writers in
       andThen (keyShape keyIdents) $ \shape =>
       andThen (stampFunction p headQ headC xactC (spell (UserColumn k0)) (map (spell . UserColumn) ks)) $ \fn =>
-      Done (DbTable (MkTableObj headQ Logged cols (spell (ClockHeadKey p.key), shape) []) :: grants ++ usage ++ [DbFunction fn])
+      Done (DbTable (MkTableObj headQ Logged cols (spell (ClockHeadKey p.key), shape) [] Written) :: grants ++ usage ++ [DbFunction fn])
       where
         appendList : NonEmpty a -> List a -> NonEmpty a
         appendList (MkNonEmpty x xs) ys = MkNonEmpty x (xs ++ ys)

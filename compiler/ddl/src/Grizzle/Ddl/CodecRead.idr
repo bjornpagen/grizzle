@@ -173,16 +173,24 @@ readNone p rp v = bind (exactly rp ["kind"] v) (\ms =>
     _ => refuse (AtKey "kind" :: rp) "\"none\": this kind is stored with no parts")
 
 readParts : (k : ObjKind) -> List JsonSegment -> Json -> StoredRead (StoredParts k)
-readParts KTable rp v = bind (exactly rp ["columns", "constraints", "kind", "logged", "primaryKey"] v) (\ms =>
-  case member "kind" ms of
-    Found (JString "table") =>
+readParts KTable rp v = case v of
+  -- a written table ("table"), or a stored derived relation's ("filledTable"), its fill beside its parts
+  JObject ms => case member "kind" ms of
+    Found (JString "table") => bind (exactly rp ["columns", "constraints", "kind", "logged", "primaryKey"] v) (\ms' => tableOf ms' TableWritten)
+    Found (JString "filledTable") =>
+      bind (exactly rp ["columns", "constraints", "fill", "kind", "logged", "primaryKey"] v) (\ms' =>
+      bind (field rp ms' "fill" text) (\f => tableOf ms' (TableFilled f)))
+    _ => refuse (AtKey "kind" :: rp) "\"table\" or \"filledTable\", a table's parts"
+  _ => refuse rp "an object"
+  where
+    tableOf : Members -> StoredTableFill -> StoredRead (StoredParts KTable)
+    tableOf ms fill =
       bind (field rp ms "columns" (elements readColumn)) (\cs =>
       bind (nonEmpty (AtKey "columns" :: rp) "column" cs) (\cs1 =>
       bind (field rp ms "constraints" (elements readConstraint)) (\ks =>
       bind (field rp ms "logged" bool) (\l =>
       bind (field rp ms "primaryKey" readPart) (\pk =>
-        StoredIs (TableParts (if l then Logged else Unlogged) cs1 pk ks))))))
-    _ => refuse (AtKey "kind" :: rp) "\"table\", a table's parts")
+        StoredIs (TableParts (if l then Logged else Unlogged) cs1 pk ks fill))))))
 readParts KDomain rp v = bind (exactly rp ["base", "checks", "kind"] v) (\ms =>
   case member "kind" ms of
     Found (JString "domain") =>

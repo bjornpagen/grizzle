@@ -96,7 +96,7 @@ inputObjects pg what input = case decodeInputBytes (bytesFromUtf8 input) of
   NotDecoded u => Internal (MkIce InTestDriver (Unproduced ShapePassOrder (SubjectNode u.path)))
   Decoded i => andThen (mapOutcome fst ((checkSchema pg) i)) (\s =>
     andThen (nextCodebook emptyCodebook s) (\book => andThen (baseRender s (names (schemaRoot (envOf s)) book)) (\render =>
-      schemaObjects s book render (MkIndexPlan []) (MkStoragePlan [] []))))
+      schemaObjects s book render (MkIndexPlan []) (MkStoragePlan [] []) [])))
 
 objectsOf : (0 pg : Pg19Assumed) -> List Decl -> Outcome SchemaObjects
 objectsOf pg ks = (inputObjects pg) "inclusion" (desc ks)

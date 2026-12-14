@@ -80,7 +80,7 @@ ddl pg installer i =
       andThen (baseRender (schemaOf ls) (names r book)) (\render =>
       andThen (entailConstraints (schemaOf ls) ls) (\plans =>
       andThen (Done (storagePlanOf ls)) (\sp =>
-      andThen (schemaObjects (schemaOf ls) book render (MkIndexPlan []) sp) (\os =>
+      andThen (schemaObjects (schemaOf ls) book render (MkIndexPlan []) sp []) (\os =>
       andThen (buildViews ls (impliedByBase ls)) (\views =>
       mapOutcome (\reader =>
           concatMap statements (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables

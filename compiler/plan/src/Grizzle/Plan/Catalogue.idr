@@ -36,6 +36,9 @@ import Grizzle.Logical.Program
 import Grizzle.Logical.Scan
 import Grizzle.Check.Program
 import Grizzle.Logical.Build
+import Grizzle.Analysis.Storage
+import Grizzle.Analysis.Storage.Decide
+import Grizzle.Ddl.Object
 import Grizzle.Logical.Write
 import Grizzle.Check.Schema
 import Grizzle.Check.Schema.Derived
@@ -174,10 +177,11 @@ record PlannedRead {0 r : Roster} {0 s : CheckedSchema} (0 views : (PolicyViews 
   ||| Each child of a nested read, planned as its own statement over this read's rows (none for a flat read).
   children : List (PlannedChild {r} plan)
 
-||| Who reads a derived relation's every row as its owner: a principal's release (the reader owner's entry, Ddl.Reader), or a
-||| publication of it (its publisher's source view, Ddl.Published).
+||| Who reads a derived relation's every row as its owner: a principal's release (the reader owner's entry, Ddl.Reader), a
+||| publication of it (its publisher's source view, Ddl.Published), or its own stored table's fill (Analysis.Storage: the
+||| rows the table is created with, Ddl.Objects).
 public export
-data ReaderKind = ForRelease | ForPublication
+data ReaderKind = ForRelease | ForPublication | ForFill
 
 ||| A publication of a derived relation: the publication and the derived relation it publishes.
 public export
@@ -191,6 +195,7 @@ public export
 ReaderOf : ReaderKind -> PolicyViews r -> Type
 ReaderOf ForRelease views = Released views
 ReaderOf ForPublication _ = PublishedDerived
+ReaderOf ForFill _ = QualName
 
 ||| A derived relation's every row read as its owner, planned: for a release, the statement the reader owner's entry runs
 ||| (Ddl.Reader); for a publication, the body of its publisher's source view (Ddl.Published). It is the derived
@@ -497,6 +502,8 @@ record PlannedCatalogue {0 r : Roster} (0 s : CheckedSchema) (ap : (AccessProofs
   publicationReads : List (PlannedDerivedRead {r} ForPublication (proofViews ap) installationIndexes)
   ||| Each publication of a derived relation's read at each prefix of its declared key, planned: its advice.
   publicationKeyAdvice : List KeyPrefixAdvice
+  ||| Every stored derived relation's fill (Analysis.Storage), one each: the rows its table is created with.
+  fillReads : List (PlannedDerivedRead {r} ForFill (proofViews ap) installationIndexes)
   ||| The installation's catalogue (Analysis.Catalogue.catalogueOf) and its lock plan (Analysis.Robust.planLocks), built
   ||| once here: every lowering reads them, none derives them again.
   catalogue : AC.Catalogue
@@ -524,6 +531,12 @@ plannedReads pc = pc.reads
 export
 plannedDerivedReads : (pc : (PlannedCatalogue {r} cs) ap) -> List (PlannedDerivedRead {r} ForRelease (proofViews ap) (catalogueIndexes pc))
 plannedDerivedReads pc = pc.derivedReads
+
+||| Every stored derived relation's fill, as the DDL creates its table with it: the relation, the relations its statement
+||| reads, and the statement.
+export
+plannedFills : (PlannedCatalogue {r} cs) ap -> List PlannedFill
+plannedFills pc = map (\d => MkPlannedFill d.released (map fst d.columnsRead) d.statement) pc.fillReads
 
 ||| Every planned publication of a derived relation, one source view body each.
 export
@@ -3481,7 +3494,7 @@ releaseReady deps ls facts k rl reader q =
             scans = declaredScans (map fst (readsOf (definitionsOf ls) body0)) in
         -- a publication's source view leaves its rows in its result key's order, as every read does: the order its plan
         -- walks its key index for, which its reader's advice re-roots (a release's entry orders nothing)
-        andThen (case k of { ForPublication => orderedRoot ByResultKey body0; ForRelease => Done body0 }) $ \body =>
+        andThen (case k of { ForPublication => orderedRoot ByResultKey body0; ForRelease => Done body0; ForFill => Done body0 }) $ \body =>
         andThen (optimizeRead (declaredCallBounds (schemaOf ls)) facts
                    (MkReadIR path at Many [] (OutNode _ []) (MkNestedPlan (bindDerivedReads (definitionsOf ls) body) ByResultKey NoChildren) Unpaged [] scans NoPremise)) $ \o =>
         case optimizedRead o of
@@ -3610,6 +3623,10 @@ planPubKeys names sp (x :: xs) ss =
   andThen (planPubKey names sp x mine) $ \p =>
   mapOutcome (\(ps, left) => (p :: ps, left)) (planPubKeys names sp xs rest)
 
+-- The derived relations the storage plan stores, each filled at its table's creation.
+storedRelations : LogicalSet -> List QualName
+storedRelations ls = map (.name) (filter (\d => case d.storage of { Stored _ => True; _ => False }) (storagePlanOf ls).decisions)
+
 ||| Every proved program of the catalogue planned, every refusal gathered: each read made ready (optimized) and each||| write's statements made ready, then the installation's one index plan over the demands of exactly the terms that
 ||| run (the reads' ready terms, the writes' inserted queries, the writes' own target reads), then each read and each||| write planned against it with the seeks that plan made for it.
 ||| Each stored relation some write maintains (the logical set's storage plan, storagePlanOf) has its maintenance function
@@ -3635,18 +3652,21 @@ planCatalogue ls ap sp indexName iv laws =
   andThen (gatherAll (writeReady deps ls inst cat checks) (provedWrites ap)) $ \wrs =>
   andThen (andThen (provedReleases (proofViews ap)) (gatherAll (\rl => releaseReady deps ls anyTx ForRelease rl (releasedPrincipal rl) (releasedRelation rl)))) $ \rels =>
   andThen (gatherAll (\(p, q) => releaseReady deps ls anyTx ForPublication (MkPublishedDerived p q) (MkDeclPath DeclPublication p) q) derivedPublications) $ \pubs =>
+  -- a fill runs in the migration's transaction, under whatever it wrote before: read as in any transaction
+  andThen (gatherAll (\q => releaseReady deps ls anyTx ForFill q (MkDeclPath DeclRelation q) q) (storedRelations ls)) $ \fls =>
   andThen (mapOutcome concat (gatherAll (pubKeyReady deps ls anyTx) derivedPublications)) $ \keyeds =>
   andThen (gatherAll (\(rel, at) => andThen (storedRel ls rel at) (maintenanceReady deps ls)) (maintainedRelations storage)) $ \mrs =>
   andThen (guardLocks (concatMap (guardSources . admission) wrs) prior) $ \rp =>
   andThen (mapOutcome concat (gatherAll (writeDemands (schemaOf ls)) (writes (logicalPrograms ls)))) $ \ws =>
-  andThen (planIndexes (schemaOf ls) deps (allDemands rds (releaseDemands rels (releaseDemands pubs (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws)))))))) $ \(MkPlanned ixp seeks) =>
+  andThen (planIndexes (schemaOf ls) deps (allDemands rds (releaseDemands rels (releaseDemands pubs (releaseDemands fls (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws))))))))) $ \(MkPlanned ixp seeks) =>
   andThen (namesOf indexName ixp.indexes) $ \names =>
   andThen (planAll names sp iv rds seeks) $ \(reads, afterReads) =>
   andThen (planReleases names sp rels afterReads) $ \(released, afterReleases) =>
   andThen (planReleases names sp pubs afterReleases) $ \(published, afterPublished) =>
-  andThen (planPubKeys names sp keyeds afterPublished) $ \(keyedAdvice, afterKeyed) =>
+  andThen (planReleases names sp fls afterPublished) $ \(filled, afterFilled) =>
+  andThen (planPubKeys names sp keyeds afterFilled) $ \(keyedAdvice, afterKeyed) =>
   andThen (planMaintenances names sp sz mrs afterKeyed) $ \(maintained, rest) =>
-  mapOutcome (\(planned, left) => (MkPlannedCatalogue ixp names reads released published keyedAdvice cat rp maintained planned ** snd (splitSeeks {xs = ws} left)))
+  mapOutcome (\(planned, left) => (MkPlannedCatalogue ixp names reads released published keyedAdvice filled cat rp maintained planned ** snd (splitSeeks {xs = ws} left)))
     (planWrites rp names sp sz (map (\m => (m.relation, m.name)) maintained) wrs rest)
   where
     -- each publication of a derived relation, by its name and its relation's: its source view reads the relation's every

@@ -211,6 +211,13 @@ tableSql t =
     <~> parens (commaSep (map columnDef (neToList t.columns) ++ primaryKey t.primaryKey :: map tableConstraint t.constraints))
     <~> kws [KUsing, KHeap]
 
+||| A stored derived relation's fill: its definition's rows (its planned read of every row) inserted into its table,
+||| every column named in heading order.
+export
+fillInsert : QualIdent -> NonEmpty ColumnObj -> SelectStmt 0 -> Sql
+fillInsert name cols sel =
+  kws [KInsert, KInto] <~> qual name <~> parens (identList (map columnName (neToList cols))) <~> selectSql sel
+
 -- A foreign key's columns, its target's, and its action.
 refColumns : RefShape -> (Sql, Sql, Sql)
 refColumns (PlainRef ps _ act) =
@@ -507,7 +514,9 @@ ddlSql (DbRole r)           = roleSql r
 ddlSql (DbMembership m)     = neSingleton (membershipSql m)
 ddlSql (DbDomain d)         = neSingleton (domainSql d)
 ddlSql (DbComposite c)      = neSingleton (compositeSql c)
-ddlSql (DbTable t)          = neSingleton (tableSql t)
+ddlSql (DbTable t)          = case t.fill of
+  Written => neSingleton (tableSql t)
+  FilledBy _ sel => MkNonEmpty (tableSql t) [fillInsert t.name t.columns sel]
 ddlSql (DbForeignKey fk)    = neSingleton (foreignKey fk)
 ddlSql (DbIndex i)          = neSingleton (indexSql i)
 ddlSql (DbView v)           = viewSql CreateNew v

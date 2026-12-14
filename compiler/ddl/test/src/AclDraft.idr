@@ -47,7 +47,7 @@ target root rel user key title projection =
       field = \u, t => StoredColumn (col u) (TyBuiltin t) (spell (TableConstraint rel (NotNullOf u))) Supplied
       fields = MkNonEmpty (field key TInt4) (case projection of TitleDropped => []; _ => [field title TText])
       pk = (spell (Derived PrimaryKeyName (OnUser rel [])), PlainKey (MkNonEmpty (col key) []) Refl)
-      tableObj = MkTableObj table Logged fields pk []
+      tableObj = MkTableObj table Logged fields pk [] Written
       selection = MkNonEmpty (col key) (case projection of IdOnly => []; IdAndTitle => [col title]; IdAndTitleTwice => [col title, col key, col title]; TitleDropped => [])
       cat = MkCatalogue [] []
       summary = case projection of IdOnly => "id"; IdAndTitle => "id,title"; IdAndTitleTwice => "id,title"; TitleDropped => "id, no title"

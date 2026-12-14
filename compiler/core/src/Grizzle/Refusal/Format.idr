@@ -691,7 +691,6 @@ unimplementedDoc SetTypedValue = "a set-typed value"
 unimplementedDoc (ScalarTypeStored t) = "the scalar type " <+> Quote (QSpelling t)
 unimplementedDoc PositionAttributeStored = "a position attribute"
 unimplementedDoc AccumulatedAttributeStored = "an accumulated attribute"
-unimplementedDoc StoredDerivedRelation = "a stored derived relation"
 unimplementedDoc DeclaredFunctionStored = "a declared function"
 unimplementedDoc (ReaderEntryTooWide e) = "a psql reader entry of more than 100 arguments and columns: " <+> Quote (QName e)
 unimplementedDoc ProjectionNamesTwice = "a projection naming an attribute twice"

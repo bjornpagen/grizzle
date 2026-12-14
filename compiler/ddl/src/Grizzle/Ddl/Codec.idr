@@ -88,12 +88,24 @@ sessionsOf (MkRoleObj _ _ _) = NoSessions
 ||| What a migration diffs an object of a kind by, the kind's own: a table's persistence, columns, primary key and
 ||| constraints; a domain's base and checks; a function's parameter types and callers (a write function's one caller);
 ||| a foreign key's column pairs.
+||| What fills a table at its creation, as a migration diffs it: nothing (its rows are written), or the text of the
+||| statement inserting a stored derived relation's definition (Ddl.Object.TableFill): a changed definition is a
+||| changed table.
+public export
+data StoredTableFill = TableWritten | TableFilled String
+
+export
+Eq StoredTableFill where
+  TableWritten == TableWritten = True
+  TableFilled a == TableFilled b = a == b
+  _ == _ = False
+
 public export
 data StoredParts : ObjKind -> Type where
   NoParts       : (0 _ : Partless k) -> StoredParts k
   RoleParts     : StoredSessions -> StoredParts KRole
   TableParts    : Persistence -> NonEmpty StoredColumn -> (primaryKey : StoredPart) -> List StoredConstraint
-               -> StoredParts KTable
+               -> StoredTableFill -> StoredParts KTable
   DomainParts   : (base : String) -> List StoredPart -> StoredParts KDomain
   FunctionParts : (paramTypes : List String) -> (callers : List CatalogName) -> StoredParts KFunction
   WriteFunctionParts : (paramTypes : List String) -> (caller : CatalogName) -> StoredParts KWriteFunction
@@ -239,8 +251,8 @@ export
 Eq (StoredParts k) where
   NoParts _ == NoParts _ = True
   RoleParts a == RoleParts b = a == b
-  TableParts l1 cs1 pk1 ks1 == TableParts l2 cs2 pk2 ks2 =
-    l1 == l2 && neToList cs1 == neToList cs2 && pk1 == pk2 && ks1 == ks2
+  TableParts l1 cs1 pk1 ks1 f1 == TableParts l2 cs2 pk2 ks2 f2 =
+    l1 == l2 && neToList cs1 == neToList cs2 && pk1 == pk2 && ks1 == ks2 && f1 == f2
   DomainParts b1 cs1 == DomainParts b2 cs2 = b1 == b2 && cs1 == cs2
   FunctionParts ts1 cs1 == FunctionParts ts2 cs2 = ts1 == ts2 && cs1 == cs2
   WriteFunctionParts ts1 c1 == WriteFunctionParts ts2 c2 = ts1 == ts2 && c1 == c2
@@ -291,6 +303,7 @@ partsOf (DbDomain d) =
 partsOf (DbTable t) =
   TableParts t.persistence (neMap storedColumn t.columns)
     (MkStoredPart (catalogName (fst t.primaryKey)) (render (primaryKey t.primaryKey))) (map storedConstraint t.constraints)
+    (case t.fill of { Written => TableWritten; FilledBy _ sel => TableFilled (render (fillInsert t.name t.columns sel)) })
 partsOf (DbForeignKey fk) = ForeignKeyParts (neMap (\(a, b) => (catalogName a, catalogName b)) (refPairs fk.shape))
 partsOf (DbFunction f) =
   FunctionParts (map (\p => printType p.type) (fnParams f)) (map catalogName (fnCallers f))
@@ -547,9 +560,13 @@ partsJson : StoredParts k -> Json
 partsJson (NoParts _) = JObject [("kind", JString "none")]
 partsJson (RoleParts NoSessions) = JObject [("kind", JString "nologin")]
 partsJson (RoleParts (LoginSessions c)) = JObject [("connections", JInt c.value), ("kind", JString "login")]
-partsJson (TableParts l cs pk ks) =
+partsJson (TableParts l cs pk ks TableWritten) =
   JObject [ ("columns", JArray (map columnJson (neToList cs))), ("constraints", JArray (map constraintJson ks))
           , ("kind", JString "table"), ("logged", JBool (case l of { Logged => True; Unlogged => False }))
+          , ("primaryKey", partJson pk) ]
+partsJson (TableParts l cs pk ks (TableFilled f)) =
+  JObject [ ("columns", JArray (map columnJson (neToList cs))), ("constraints", JArray (map constraintJson ks))
+          , ("fill", JString f), ("kind", JString "filledTable"), ("logged", JBool (case l of { Logged => True; Unlogged => False }))
           , ("primaryKey", partJson pk) ]
 partsJson (DomainParts b cs) = JObject [("base", JString b), ("checks", JArray (map partJson cs)), ("kind", JString "domain")]
 partsJson (FunctionParts ts cs) = functionJson ts cs

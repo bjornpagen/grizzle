@@ -77,7 +77,7 @@ tables pg what i =
       andThen (entailConstraints cs ls) (\plans =>
       andThen (Done (storagePlanOf ls)) (\sp =>
       mapOutcome (printed what)
-        (schemaObjects cs book render (MkIndexPlan []) sp))))))
+        (schemaObjects cs book render (MkIndexPlan []) sp []))))))
 
 ||| A CREATE TABLE line's clauses: its columns and constraints, split at the commas between its parentheses (none inside
 ||| a quoted literal or a nested parenthesis).

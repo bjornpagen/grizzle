@@ -143,6 +143,11 @@ ownerRefs GateOwns acc = acc
 ownerRefs (PublisherOwns r reach) acc = OnObject (roleKey (roleIdent r)) :: map (OnObject . GrantObjKey . grantKeyOf) reach ++ acc
 ownerRefs (ImporterOwns r reach) acc = OnObject (roleKey (roleIdent r)) :: map (OnObject . GrantObjKey . grantKeyOf) reach ++ acc
 
+-- A filled table follows every table its fill reads.
+fillRefs : TableFill -> List Ref
+fillRefs Written = []
+fillRefs (FilledBy reads _) = map (OnObject . typeRelKey) reads
+
 -- What an object's CREATE resolves, objects and extensions: every type it names is walked once, by typeRefs.
 objRefs : DbObject ev -> List Ref
 objRefs (DbSchema _)        = []
@@ -151,7 +156,7 @@ objRefs (DbMembership m)    = [OnObject (roleKey (roleIdent m.readRole)), OnObje
 objRefs (DbDomain d)        = OnObject (schemaKey d.name.schema) :: typeRefs d.base (foldr (\c => checkRefs c.pred) [] d.checks)
 objRefs (DbComposite c)     = OnObject (schemaKey c.name.schema) :: fieldsRefs (neToList c.fields) []
 objRefs (DbTable t)         =
-  OnObject (schemaKey t.name.schema) :: columnsRefs (neToList t.columns) (constraintsRefs t.constraints [])
+  OnObject (schemaKey t.name.schema) :: columnsRefs (neToList t.columns) (constraintsRefs t.constraints (fillRefs t.fill))
 objRefs (DbForeignKey fk)   = [OnObject (typeRelKey fk.table), OnObject (typeRelKey fk.target)]
 objRefs (DbIndex i)         = OnObject (typeRelKey i.table) :: indexKeysRefs (specKeys i.spec) (rowsRefs' i.rows [])
 objRefs (DbView v)          = OnObject (schemaKey v.name.schema) :: ownerRefs v.owner (selectRefs v.query [])

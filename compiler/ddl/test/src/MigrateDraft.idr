@@ -90,7 +90,7 @@ schemaOf pg prior i =
       andThen (baseRender cs (names r book)) (\render =>
       andThen (entailConstraints cs ls) (\plans =>
       andThen (Done (storagePlanOf ls)) (\sp =>
-      mapOutcome (\os => (r, book, os)) (schemaObjects cs book render (MkIndexPlan []) sp))))))
+      mapOutcome (\os => (r, book, os)) (schemaObjects cs book render (MkIndexPlan []) sp []))))))
 
 -- The draft's target over the prior codes: the schema's objects, no program (an empty catalogue, its coarse lock plan), no
 -- contract.
