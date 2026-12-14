@@ -19,6 +19,7 @@ import Data.List1
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
+import Grizzle.Encoding.Sha256
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Refusal
@@ -137,28 +138,6 @@ wireOf _ (TypeBytea b ContentOpaque) = Done (Bytea (boundOf b))
 wireOf p (TypeBytea _ ContentUtf8) = notYet p "a UTF-8 bytea's wire"
 wireOf p _ = notYet p "this type's wire"
 
-||| A declared type's SQL type in a composite field or a parameter: Ddl.Objects' column type, its checks left to the
-||| encoder (a read's input is a filter, never stored).
-sqlTypeOfDesc : JsonPath -> TypeDesc -> Outcome SqlType
-sqlTypeOfDesc _ (TypeScalar ScalarBool) = Done (TyBuiltin TBool)
-sqlTypeOfDesc _ (TypeScalar ScalarInt2) = Done (TyBuiltin TInt2)
-sqlTypeOfDesc _ (TypeScalar ScalarInt4) = Done (TyBuiltin TInt4)
-sqlTypeOfDesc _ (TypeScalar ScalarInt8) = Done (TyBuiltin TInt8)
-sqlTypeOfDesc _ (TypeScalar ScalarNatural) = Done (TyBuiltin TInt8)
-sqlTypeOfDesc _ (TypeScalar ScalarFloat4) = Done (TyBuiltin TFloat4)
-sqlTypeOfDesc _ (TypeScalar ScalarFloat8) = Done (TyBuiltin TFloat8)
-sqlTypeOfDesc _ (TypeScalar ScalarMoney) = Done (TyBuiltin TMoney)
-sqlTypeOfDesc _ (TypeScalar ScalarDate) = Done (TyBuiltin TDate)
-sqlTypeOfDesc _ (TypeScalar ScalarTimestamp) = Done (TyBuiltin TTimestamptz)
-sqlTypeOfDesc _ (TypeScalar ScalarUuid) = Done (TyBuiltin TUuid)
-sqlTypeOfDesc _ (TypeScalar ScalarSha256) = Done (TyBuiltin TBytea)
-sqlTypeOfDesc _ (TypeScalar ScalarInet) = Done (TyBuiltin TInet)
-sqlTypeOfDesc _ (TypeScalar ScalarCidr) = Done (TyBuiltin TCidr)
-sqlTypeOfDesc _ (TypeNumeric _) = Done (TyBuiltin TNumeric)
-sqlTypeOfDesc _ (TypeText _ _) = Done (TyBuiltin TText)
-sqlTypeOfDesc _ (TypeBytea _ _) = Done (TyBuiltin TBytea)
-sqlTypeOfDesc p _ = notYet p "this type as a parameter"
-
 -- ---------------------------------------------------------------------------------------------------------------
 -- The declarations a read lowers from
 
@@ -192,12 +171,14 @@ baseAttributes d = mapFromList (concatMap rels (neToList d.schemas))
 -- ---------------------------------------------------------------------------------------------------------------
 -- One read's result wires, from the attributes its projection names
 
-outputWires : TotalMap String (List BaseAttributeDesc) -> JsonPath -> QueryDesc -> Outcome (List (String, Wire))
-outputWires bases p q = case q.body of
+||| A read's declared result types, by result attribute name: each projected attribute's declared type (the attribute it
+||| projects, of a base relation or of a relation parameter). The result's names and order are its heading's (the IR's);
+||| only the byte bounds a wire carries are read here, until the IR's attributes carry them (Types.Attribute).
+outputTypes : TotalMap String (List BaseAttributeDesc) -> JsonPath -> QueryDesc -> Outcome (List (String, TypeDesc))
+outputTypes bases p q = case q.body of
   RelRules (MkNonEmpty r []) =>
     let at = p ++ [AtKey "body", AtKey "arms", AtIndex 0, AtKey "projection"] in
-    andThen (traverseO (column r at) (zip (indices (neToList r.projection)) (neToList r.projection))) (\cs =>
-      Done (sortBy (\x, y => compare (fst x) (fst y)) cs))
+    traverseO (column r at) (zip (indices (neToList r.projection)) (neToList r.projection))
   _ => notYet (p ++ [AtKey "body"]) "a result other than one rule's"
   where
     indices : List a -> List Nat
@@ -206,10 +187,6 @@ outputWires bases p q = case q.body of
         go : Nat -> List a -> List Nat
         go _ [] = []
         go k (_ :: ys) = k :: go (S k) ys
-
-    declared : List (String, TypeDesc) -> String -> Lookup TypeDesc
-    declared [] _ = Missing
-    declared ((n, t) :: rest) a = if n == a then Found t else declared rest a
 
     atomTypes : AtomDesc -> List (String, TypeDesc)
     atomTypes a = case a.source of
@@ -221,16 +198,25 @@ outputWires bases p q = case q.body of
         _ => []
       _ => []
 
-    column : RuleDesc -> JsonPath -> (Nat, ProjectedDesc) -> Outcome (String, Wire)
+    column : RuleDesc -> JsonPath -> (Nat, ProjectedDesc) -> Outcome (String, TypeDesc)
     column r at (j, pr) =
       let here = at ++ [AtIndex j, AtKey "head"] in
       case pr.head of
         HeadTerm (ExprAttribute i a) => case indexList i r.atoms of
-          Found atom => case declared (atomTypes atom) a.text of
-            Found t => mapOutcome (\w => (pr.name.text, w)) (wireOf here t)
-            Missing => notYet here "a result column of an atom this slice does not type"
+          Found atom => case lookup a.text (atomTypes atom) of
+            Just t => Done (pr.name.text, t)
+            Nothing => notYet here "a result column of an atom this slice does not type"
           Missing => ice ("a projection names atom " ++ show i ++ ", which its rule lacks")
         _ => notYet here "a result column that is no attribute of an atom"
+
+||| A heading's wires, in the heading's order (the IR's), each attribute's from its declared type (by its name).
+headingWires : JsonPath -> List (String, TypeDesc) -> Heading -> Outcome (List (String, Wire))
+headingWires at declared h = traverseO one h.attributes
+  where
+    one : Attribute -> Outcome (String, Wire)
+    one a = case lookup a.attributeName declared of
+      Just t => mapOutcome (\w => (a.attributeName, w)) (wireOf at t)
+      Nothing => ice ("the attribute " ++ a.attributeName ++ " of " ++ h.relation.name ++ " has no declared type")
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Relation parameters: one composite-array `$n` each
@@ -341,10 +327,12 @@ record LoweredRead where
   program : ProgramSpec
   composites : List CompositeObj
 
-||| A read's input: each parameter's member and its wire (its declared type's), and where its `$n` reads it.
-inputOf : TotalMap String (List BaseAttributeDesc) -> RootName -> JsonPath -> QueryDesc -> List ParamSpec
+||| A read's input, in its parameters' order (the IR's, the order its statement binds them): each parameter's member and
+||| wire, and where its `$n` reads it. A relation parameter's fields are its heading's, in the heading's order, the order
+||| of its composite's fields (rowsTypeOf), so the encoder and the type agree.
+inputOf : RootName -> JsonPath -> QueryDesc -> List ParamSpec
        -> Outcome (List ((String, Wire), RootParam WholeInput, List CompositeObj))
-inputOf bases root at q ps = traverseO one ps
+inputOf root at q ps = traverseO one ps
   where
     declared : String -> Lookup ParamTypeDesc
     declared n = mapLookup (.type) (findFirst (\x => x.name.text == n) q.params)
@@ -357,7 +345,7 @@ inputOf bases root at q ps = traverseO one ps
         mapOutcome (\fields =>
           let ct = wireTypeText (TyNamed rt.qual) in
           ((n, Array (Record ct fields)), Rows [n] ct fields, [compositeOf rt]))
-          (traverseO (\(MkAttribute an t) => mapOutcome (\w => (an.text, w)) (wireOf at t)) (neToList as))
+          (headingWires at (map (\(MkAttribute an t) => (an.text, t)) (neToList as)) h)
       (_, Missing) => ice ("the relation parameter " ++ n ++ " has an attribute that is no author's name")
       _ => ice ("the read's parameter " ++ n ++ " is no relation parameter of its query")
 
@@ -367,10 +355,12 @@ lowerRead cs ls root pr =
       path = (readRef pr).path in
   case readOfPath path (readsByPath ls) of
     Missing => ice ("a planned read of " ++ path.declName.name ++ " is no read of the logical set")
-    Found r => case (r.readTy, findFirst (\q => q.at == r.readAt) (queriesOf d)) of
+    Found r => if (readRef pr).digest /= Grizzle.Logical.Build.programDigest (ReadLogical r)
+      then ice ("the planned read of " ++ path.declName.name ++ " was planned from another version of the program")
+      else case (r.readTy, findFirst (\q => q.at == r.readAt) (queriesOf d)) of
       (OutNode h _, Found q) =>
-        andThen (inputOf (baseAttributes d) root r.readAt q.desc r.readParams) (\ins =>
-        andThen (outputWires (baseAttributes d) r.readAt q.desc) (\outs =>
+        andThen (inputOf root r.readAt q.desc r.readParams) (\ins =>
+        andThen (andThen (outputTypes (baseAttributes d) r.readAt q.desc) (\ts => headingWires r.readAt ts h)) (\outs =>
         case lookups (paramType root) r.readParams of
           Missing => ice ("a parameter of " ++ path.declName.name ++ " has no SQL type")
           Found types =>
@@ -378,7 +368,7 @@ lowerRead cs ls root pr =
                 stmt = mkStmt (readStatement pr) (readAdvice pr) types (map (\a => MkColumn a.attributeName (sqlTypeOf ns a.attributeTy)) h.attributes)
                 roles = mapFromList (map (\p => (p.principal.declName.name, ())) (neToList (readProofs pr))) in
             Done (MkLoweredRead
-              (MkProgramSpec path (readRef pr).digest q.desc.name.text q.desc.name.text (map (\(i, _, _) => i) ins) outs
+              (MkProgramSpec path (readRef pr).digest path.declName.name path.declName.name (map (\(i, _, _) => i) ins) outs
                  Columns varlenaMax (ReadCase r.readCardinality (MkPreparedSpec stmt (map (\(_, s, _) => s) ins))) roles)
               (concatMap (\(_, _, c) => c) ins))))
       (_, Missing) => ice ("a read at " ++ printJsonPath r.readAt ++ " has no query declaration there")
