@@ -91,7 +91,7 @@ schemaOf prior i =
 targetOf : Codebook -> CompileInput -> Outcome (Target NoLocks)
 targetOf prior i = mapOutcome (\(r, book, os) =>
   let cat = MkCatalogue [] [] in
-  MkTarget r i.description AdviceOff (singleContract (MkMember "l__test__app" (descDigest i.description))) [] (schemaDbObjects os) cat (coarsePlan cat) book) (schemaOf prior i)
+  MkTarget r i.description AdviceOff (singleContract (MkMember "l__test__app" (descDigest i.description))) [] (schemaDbObjects os) cat (plannedOf cat) (committedOwn cat) book) (schemaOf prior i)
 
 -- Whether a JSON value holds a string of `ns`.
 mutual

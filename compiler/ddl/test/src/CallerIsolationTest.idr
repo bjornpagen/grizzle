@@ -127,7 +127,7 @@ shared base bs =
       ++ concatMap (\b => [DbSchema (sourceName b).schema, DbSchema (importName b).schema]) bs)
 
 targetOf : RootName -> List (DbObject Ev) -> Target Ev
-targetOf r os = let cat = MkCatalogue [] [] in MkTarget r testDesc AdviceOff (singleContract (MkMember "l__test__app" (sha256Utf8 "d"))) [] os cat (coarsePlan cat) emptyCodebook
+targetOf r os = let cat = MkCatalogue [] [] in MkTarget r testDesc AdviceOff (singleContract (MkMember "l__test__app" (sha256Utf8 "d"))) [] os cat (plannedOf cat) (committedOwn cat) emptyCodebook
 
 -- The plan's statements, or none.
 planText : Outcome (Draft prior goal) -> List String

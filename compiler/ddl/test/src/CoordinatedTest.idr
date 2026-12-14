@@ -33,6 +33,7 @@ import Grizzle.Migrate.Draft
 import Grizzle.Migrate.Coordinated
 import System
 import TestDesc
+import DraftBeside
 
 %default total
 
@@ -64,7 +65,7 @@ idOf = contractId . serving
 target : RootName -> String -> Target Ev
 target r contract =
   let cat = MkCatalogue [] [] in
-  MkTarget r testDesc AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (coarsePlan cat) emptyCodebook
+  MkTarget r testDesc AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (plannedOf cat) (committedOwn cat) emptyCodebook
 
 grown : RootName -> String -> Target Ev
 grown r contract =
@@ -194,7 +195,7 @@ overlapMatrix pg q a m who =
     service r label = singleContract (MkMember (identText (spell (LoginRole r who))) (sha256Utf8 label))
 
     serve : RootName -> InstallationContract -> List InstallationContract -> Target Ev
-    serve r c held = let cat = MkCatalogue [] [] in MkTarget r testDesc AdviceOff c held [DbSchema (spell (UserSchema r))] cat (coarsePlan cat) emptyCodebook
+    serve r c held = let cat = MkCatalogue [] [] in MkTarget r testDesc AdviceOff c held [DbSchema (spell (UserSchema r))] cat (plannedOf cat) (committedOwn cat) emptyCodebook
 
     expectedOf : (Bool, Bool, Bool, Bool, Bool, Bool) -> Bool
     expectedOf (keeps, title, samePolicy, usesTitle, alsoOld, switch) =
@@ -225,7 +226,7 @@ checkCoordinated = do
   pg <- assumePg19
   case (userName "qti", userName "analytics", userName "read", userName "metis", userName "analyst") of
     (IsUserName q, IsUserName a, IsUserName who, IsUserName m, IsUserName analyst) =>
-      let all = checks pg q a who ++ overlapMatrix pg q a m analyst in
+      let all = checks pg q a who ++ overlapMatrix pg q a m analyst ++ besideChecks pg q ++ columnAddedChecks pg q in
       case filter (not . snd) all of
         [] => putStrLn ("grizzle-ddl: a coordinated migration is one transaction, partial plans refused (" ++ show (length all) ++ " checks)")
         fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure

@@ -205,8 +205,26 @@ generatedOf i =
 changeOf : {0 prior : History Snapshot} -> {0 goal : Target lockEv} -> Draft prior goal -> Change
 changeOf Unchanged = Unchanged
 changeOf (Restamped next) = Folder emptyMap (snapshotJson next) NoExports
-changeOf d@(Drafted _ _ next) =
+changeOf d@(Drafted _ _ _ next) =
   Folder (mapFromList (map (\f => (folderFileName f, folderFileText f)) (draftFiles d))) (snapshotJson next) NoExports
+
+-- The committed generation's lock plan, re-planned from the description its snapshot holds: checked under its own
+-- codebook and lowered again, so a new generation's write functions are checked against the ones still serving
+-- (Migrate.Draft.RunsBeside). A description this compiler no longer checks or lowers is refused at the snapshot.
+committedOf : History Snapshot -> Outcome Committed
+committedOf Fresh = Done NothingCommitted
+committedOf (Installed s) =
+  case checkInstallation (Installed (snapshotCodebook s)) (MkCompileInput (snapshotDesc s) (MkSpanTable [] []) (MkEmitMap [])) of
+    Done c => case lower c of
+      Done lp => Done (CommittedPlan (loweredCatalogue lp) (loweredRobust lp))
+      Refused _ => unplanned
+      Internal ice => Internal ice
+    Refused _ => unplanned
+    Internal ice => Internal ice
+  where
+    unplanned : Outcome Committed
+    unplanned = Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"])
+                   (SnapshotUnreadable "a description this compiler checks and lowers, to plan the generation still serving")) [])
 
 -- On a replay the target includes the exact prior rollback window. Only the
 -- publication decision may change an existing overlap. No double retirement
@@ -231,6 +249,7 @@ draftedOf : (0 pg : Pg19Assumed) -> MigrationAuth -> Installation -> Outcome Cha
 draftedOf pg auth i =
   andThen (checkedOf i) (\(prev, c) =>
   andThen (lower c) (\lp =>
+  andThen (committedOf prev) (\committed =>
   case map (\l => MkMember (identText l.login.name) l.login.contractId) (loweredLogins lp) of
     [] => refuseNotYet [] "migration without a login contract"
     m :: ms => case mkContract (m ::: ms) of
@@ -238,11 +257,11 @@ draftedOf pg auth i =
       ContractIs bundle =>
         let retaining = others prev bundle
             target = MkTarget (schemaRoot (installationSchema c)) i.input.description i.advice
-                      bundle retaining (loweredObjects lp) (loweredCatalogue lp) (loweredRobust lp).plan
+                      bundle retaining (loweredObjects lp) (loweredCatalogue lp) (loweredRobust lp) committed
                       (installationCodebook c) in
         case i.installer of
           BootstrapSuperuser => andThen (draft pg prev target auth) (windowChange retaining)
-          ManagedAdministrator => refuseNotYet [] "managed installer policy"))
+          ManagedAdministrator => refuseNotYet [] "managed installer policy")))
 
 -- A plan's verdict, after the one check: not computed yet, refused at the description, so its outcome holds no value.
 checkedThen : String -> Installation -> Outcome Void

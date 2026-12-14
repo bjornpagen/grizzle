@@ -173,6 +173,8 @@ data IceShape : Type where
   ShapeSplitRead : IceShape
   ShapeNoStatement : IceShape
   ShapeCommitProbe : IceShape
+  ||| An installed generation's migration target stating no committed lock plan.
+  ShapeUncommittedTarget : IceShape
   ShapeNestedRead : IceShape
   ShapeRecursionOutside : IceShape
   ShapeRefusalOutside : IceShape
@@ -493,6 +495,7 @@ shapeText ShapeExistsWithoutRegion = "an existence test without its region"
 shapeText ShapeSplitRead = "a split read's column"
 shapeText ShapeNoStatement = "a statement that is no query and no data-changing statement"
 shapeText ShapeCommitProbe = "a commit-time probe among a write's statements"
+shapeText ShapeUncommittedTarget = "a migration target over an installed generation stating no committed lock plan"
 shapeText ShapeNestedRead = "a nested or paged relation where a flat one is read"
 shapeText ShapeRecursionOutside = "a recursion's own rows outside its recursive relation"
 shapeText ShapeRefusalOutside = "a refusal outside the node that refused"

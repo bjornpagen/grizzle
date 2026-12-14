@@ -1,0 +1,97 @@
+||| Migrate.Draft's RunsBeside: a draft that writes (a restamp or a folder) over an installed generation exists only with
+||| Analysis.Robust.checkAcross's RunsTogether for the committed generation's plan against the target's, so no
+||| migration activates write functions that cannot serve beside the committed ones.
+module DraftBeside
+
+import Data.String
+import Grizzle.Base.Prelude
+import Grizzle.Types
+import Grizzle.Name
+import Grizzle.PgAxiom
+import Grizzle.Refusal
+import Grizzle.Refusal.Format
+import Grizzle.Encoding.Sha256
+import Grizzle.Ddl.Object
+import Grizzle.Ddl.Snapshot
+import Grizzle.Sql.PlPgSql
+import Grizzle.Analysis.Catalogue
+import Grizzle.Analysis.Robust
+import Grizzle.Check.Codebook
+import Grizzle.Migrate.Draft
+import Grizzle.Migrate.Auth
+import TestDesc
+
+%default total
+
+-- bug B19: a migration activated its new write functions beside the committed generation's with no cross-generation lock check (checkAcross had no production caller; R6d, 2026-12-14)
+failing "Can't find an implementation for RunsBeside (Installed s) t"
+  unchecked : {0 lockEv : DeclPath -> List LockKey -> Type} -> (s : Snapshot) -> (t : Target lockEv) -> Snapshot
+           -> Draft (Installed s) t
+  unchecked s t next = Restamped next
+
+sch : SchemaName
+sch = MkSchemaName "t"
+
+-- An update of relation `r` setting attribute `a`, binding lock group g at its key parameter.
+upd : String -> Bits32 -> Access
+upd r a = MkAccess (MkRelRef (MkQualName sch r)) (KeyUpd OneRow NonKeyColumns (attrs [a]) (attrs [a]))
+            [MkGroupBinding (Declared (MkQualName sch "g")) (MkNonEmpty (KeyParam "k") [])] ProgramAccess
+
+writer : String -> (String, Bits32) -> (String, Bits32) -> ProgramFacts
+writer n (a, x) (b, y) = MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch n))
+  (WriteBody [] (MkNonEmpty (MkStatement (MkNonEmpty (upd a x) [])) [MkStatement (MkNonEmpty (upd b y) [])]))
+
+||| The installed generation updates r1 then r2 in f and r2 then r1 in g, so its plan serializes them by group g.
+oldGeneration : Catalogue
+oldGeneration = MkCatalogue [writer "f" ("r1", 1) ("r2", 1), writer "g" ("r2", 1) ("r1", 1)] []
+
+||| The new one keeps only g, which alone needs no lock: beside the installed f it deadlocks.
+newGeneration : Catalogue
+newGeneration = MkCatalogue [writer "g" ("r2", 1) ("r1", 1)] []
+
+||| The installed generation's programs again over relations that gained a column before the one they set, so each
+||| sets the same column at the next ordinal.
+widened : Catalogue
+widened = MkCatalogue [writer "f" ("r1", 2) ("r2", 2), writer "g" ("r2", 2) ("r1", 2)] []
+
+0 Ev : DeclPath -> List LockKey -> Type
+Ev _ _ = ()
+
+targetOf : RootName -> Catalogue -> Committed -> Target Ev
+targetOf r cat c =
+  MkTarget r testDesc AdviceOff (singleContract (MkMember "l__test__app" (sha256Utf8 "beside"))) []
+    [DbSchema (spell (UserSchema r))] cat (plannedOf cat) c emptyCodebook
+
+refusedBeside : Outcome (Draft p t) -> Bool
+refusedBeside (Refused (MkNonEmpty r _)) = isInfixOf "cannot serve beside the committed ones" (formatRefusal r)
+refusedBeside _ = False
+
+admitted : Outcome (Draft p t) -> Bool
+admitted (Done _) = True
+admitted _ = False
+
+||| A draft over an installed generation is refused when the target's write functions cannot serve beside the
+||| committed ones, and drafts when they can.
+export
+besideChecks : (0 pg : Pg19Assumed) -> RootName -> List (String, Bool)
+besideChecks pg r =
+  let committed = committedOwn oldGeneration in
+  case draft pg Fresh (targetOf r oldGeneration NothingCommitted) noAuthorization of
+    Done (Drafted _ _ _ s) =>
+      [ ("a generation whose write functions deadlock beside the committed ones is refused before it is drafted",
+          refusedBeside (draft pg (Installed s) (targetOf r newGeneration committed) noAuthorization))
+      , ("the committed generation again runs beside itself: nothing to write",
+          case draft pg (Installed s) (targetOf r oldGeneration committed) noAuthorization of { Done Unchanged => True; _ => False }) ]
+    _ => [("the installed generation drafts from a fresh installation", False)]
+
+||| A migration whose relations gained a column before the ones its programs set: the same programs at shifted
+||| ordinals run beside the committed ones and are admitted. (checkAcross compares the two catalogues by heading
+||| ordinal until R6d's joint env; this shape does not meet that gap, so it is a check, not a known failure.)
+export
+columnAddedChecks : (0 pg : Pg19Assumed) -> RootName -> List (String, Bool)
+columnAddedChecks pg r = case draft pg Fresh (targetOf r oldGeneration NothingCommitted) noAuthorization of
+  Done (Drafted _ _ _ s) =>
+    [ ("the committed programs over relations that gained a column are admitted beside the committed ones",
+        admitted (draft pg (Installed s) (targetOf r widened (committedOwn oldGeneration)) noAuthorization)) ]
+  _ => [("the installed generation drafts from a fresh installation", False)]
+
