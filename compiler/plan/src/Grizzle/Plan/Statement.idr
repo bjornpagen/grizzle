@@ -158,6 +158,8 @@ record ComputedCheck (plan : IndexPlan) where
 public export
 data WriteAccess : IndexPlan -> Type where
   InsertRows : WriteArity -> Arbiter -> ConflictRead plan -> List (ComputedCheck plan) -> WriteAccess plan
+  ||| An update or a delete by key, one statement (Plan.Catalogue.planKeyed): its rows each a submitted key no stored row
+  ||| held (reason 1) or one submitted twice (reason 2), in (reason, key) order; the lowering refuses the call on any.
   UpdateByKey : WriteArity -> UpdateReach -> WriteAccess plan
   DeleteByKey : WriteArity -> WriteAccess plan
 

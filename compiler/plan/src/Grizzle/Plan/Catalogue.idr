@@ -673,6 +673,30 @@ record InsertReady where
   ||| How its rows are put in its key's order.
   order : InsertOrder
 
+||| What a keyed change does to the stored rows of its submitted keys: sets some of their caller-written columns, or
+||| deletes them.
+data KeyedKind = SetColumns (List1 String) | DeleteRows
+
+||| An update or delete of a mutable relation by its key, made ready: its input rows ordered by the key (the order the
+||| stored rows are reached and row-locked in), the key's columns (named alike in the input and the relation), and what
+||| it does to them.
+-- Which keyed operation a change is.
+data KeyedKindOf = UpdateOf | DeleteOf
+
+record KeyedReady where
+  constructor MkKeyedReady
+  change : Nat
+  target : QualName
+  input : Heading
+  term : Rel [] [] input
+  key : List1 String
+  kind : KeyedKind
+  demands : List SeekDemand
+  fact : ChangeFact
+
+||| A change made ready: an insert, or an update or delete by key.
+data ChangeReady = InsertChange InsertReady | KeyedChange KeyedReady
+
 -- A change made ready to plan as an insert of its input's rows, or its refusal: this slice plans an insert that
 -- refuses a key conflict, of one match region (a relation parameter's rows, its parameters, or a join), unguarded.
 insertReady : Dependencies -> CheckedSchema -> JsonPath -> DeclPath -> Nat -> ChangeFact -> Change
@@ -700,8 +724,8 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
   (InsertOp _, _ :: _, _) => refuseAt at (NotImplemented "planning a guarded insert")
   (InsertOp _, [], _) => refuseAt at (NotImplemented "planning an insert of a term other than one match region")
   (PutOp, _, _) => refuseAt at (NotImplemented "planning a put")
-  (UpdateOp, _, _) => refuseAt at (NotImplemented "planning an update")
-  (DeleteOp, _, _) => refuseAt at (NotImplemented "planning a delete")
+  (UpdateOp, _, _) => Internal (MkIce "Plan.Catalogue: an update reached the insert planner")
+  (DeleteOp, _, _) => Internal (MkIce "Plan.Catalogue: a delete reached the insert planner")
   where
     -- a batch's key order: the planned query's ORDER BY where every key column is written, else its SELECT's ORDER BY
     -- over the select list, a computed key column by its term (the planner orders by output columns alone)
@@ -769,6 +793,46 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
         indexes _ [] = []
         indexes n (_ :: xs) = n :: indexes (S n) xs
 
+-- An update or delete by key made ready: its input region over its relation parameter, unguarded, ordered by the key
+-- columns (named alike in the input, Check.Program), the columns an update sets (from its input, by name).
+keyedReady : Dependencies -> JsonPath -> DeclPath -> Nat -> ChangeFact -> Change -> KeyedKindOf -> Outcome KeyedReady
+keyedReady deps at path i fact c op = case (c.guards, c.input) of
+  ([], input@(Join _ _ _ _ _ _)) =>
+    let MkNonEmpty key _ = relRefKeys c.target in
+    case everyFound (\p => indexList p (attributes c.targetHeading)) (neToList key) of
+      Missing => Internal (MkIce "Plan.Catalogue: a key column past its relation's heading")
+      Found [] => Internal (MkIce "Plan.Catalogue: a key of no column")
+      Found (k :: ks) =>
+        let names = attributeName k ::: map attributeName ks in
+        case everyFound (\n => case lookupColNamed c.inputHeading n of
+                                  ColFound t ix => Found (MkOrderKey (MkAnyExpr t (ECol (MkRowIx 0 Refl) ix)) Asc)
+                                  ColMissing => Missing) (forget names) of
+          Found (o :: os) =>
+            let term = mkOrderLimit ExactOrder input (MkOrderBy o os) Unlimited in
+            andThen (kindOf names) $ \kind =>
+            mapOutcome (\ds => MkKeyedReady i (relRefName c.target) c.inputHeading term names kind ds fact)
+              (demandsOfRel deps path at term)
+          _ => Internal (MkIce "Plan.Catalogue: an update or delete whose input lacks a key column")
+  (_ :: _, _) => refuseAt at (NotImplemented "planning a guarded update or delete")
+  _ => refuseAt at (NotImplemented "planning an update or delete of a term other than one match region")
+  where
+    kindOf : List1 String -> Outcome KeyedKind
+    kindOf names = case op of
+      DeleteOf => Done DeleteRows
+      UpdateOf => case filter (\n => not (elem n (forget names))) (assignedNames (attributes c.targetHeading) c.assignment) of
+        (s :: ss) => Done (SetColumns (s ::: ss))
+        [] => refuseAt at (NotImplemented "planning an update that sets no column")
+
+-- A change made ready by its operation.
+changeReady : Dependencies -> CheckedSchema -> JsonPath -> DeclPath -> Nat -> ChangeFact -> Change -> Outcome ChangeReady
+changeReady deps cs at path i fact c = case c.op of
+  UpdateOp => mapOutcome KeyedChange (keyedReady deps at path i fact c UpdateOf)
+  DeleteOp => mapOutcome KeyedChange (keyedReady deps at path i fact c DeleteOf)
+  _ => mapOutcome InsertChange (insertReady deps cs at path i fact c)
+
+insertsOf : List ChangeReady -> List InsertReady
+insertsOf = concatMap (\cr => case cr of { InsertChange ir => [ir]; KeyedChange _ => [] })
+
 -- A commit-time probe made ready: the inclusion dependency it checks (its constraint and child relation) and its term, the
 -- arrivals no parent row holds: `let a = (arrivals ▷ σ_pairs parent) in π_key a`, the arrivals the insert of the
 -- child's rows reads (Plan.Rel plans the antijoin's inner side by its own planned seek of the parent), each counterexample
@@ -832,7 +896,7 @@ probeReady deps cs ls w irs (MkCommitProbe k SeekParentOfArrivals) = case checkO
       _ => refuseAt w.at (NotImplemented "planning a commit-time probe over several inserts into one relation")
   ProbeBothWays _ => refuseAt w.at (NotImplemented "planning a locking commit-time probe")
 probeReady _ _ _ w _ (MkCommitProbe _ SeekChildrenOfLeavers) =
-  Internal (MkIce "Plan.Catalogue: a probe of leaving parents in a write of inserts")
+  refuseAt w.at (NotImplemented "planning a probe of the children of parent rows a write removes or moves")
 
 -- A semijoin required of every submitted row holds exactly when its antijoin is empty.
 -- Substitute away the predicate's one-row term, retaining every typed equality.
@@ -875,7 +939,7 @@ record WriteReady (0 views : PolicyViews) where
   constructor MkWriteReady
   proved : ProvedWrite views
   admission : GuardReady
-  inserts : List InsertReady
+  changes : List ChangeReady
   probes : List ProbeReady
 
 writeReady : Dependencies -> CheckedSchema -> LogicalSet -> AC.Catalogue -> ProvedWrite v -> Outcome (WriteReady v)
@@ -889,12 +953,12 @@ writeReady deps cs ls cat pw =
         then Internal (MkIce "Plan.Catalogue: a write's changes and its catalogue statements differ")
         else
           andThen (decisionOf deps cs w st.splitReads (writeChanges w)) $ \(admission, changes) =>
-          andThen (gatherAll (\(i, (f, c)) => insertReady deps cs w.at w.path i f c)
+          andThen (gatherAll (\(i, (f, c)) => changeReady deps cs w.at w.path i f c)
                              (zip [0 .. length st.changes] (zip st.changes changes))) $ \irs =>
           andThen (commitProbesOf cs w) $ \cps =>
           if length cps /= st.commitProbes
             then Internal (MkIce "Plan.Catalogue: a write's probes and its catalogue's probe statements differ")
-            else mapOutcome (MkWriteReady pw admission irs) (gatherAll (probeReady deps cs ls w irs) cps)
+            else mapOutcome (MkWriteReady pw admission irs) (gatherAll (probeReady deps cs ls w (insertsOf irs)) cps)
 
 foreignKeyDemands : List ForeignKeyReady -> List SeekDemand -> List SeekDemand
 foreignKeyDemands [] ws = ws
@@ -912,9 +976,13 @@ conflictDemands (ReplayProbe _ p) ws = p.demands ++ ws
 oneInsertDemands : InsertReady -> List SeekDemand -> List SeekDemand
 oneInsertDemands ir ws = ir.demands ++ foreignKeyDemands ir.foreignKeys (conflictDemands ir.conflict (computedDemands ir.computedChecks ws))
 
-insertDemands : List InsertReady -> List SeekDemand -> List SeekDemand
+oneChangeDemands : ChangeReady -> List SeekDemand -> List SeekDemand
+oneChangeDemands (InsertChange ir) ws = oneInsertDemands ir ws
+oneChangeDemands (KeyedChange kr) ws = kr.demands ++ ws
+
+insertDemands : List ChangeReady -> List SeekDemand -> List SeekDemand
 insertDemands [] ws = ws
-insertDemands (ir :: irs) ws = oneInsertDemands ir (insertDemands irs ws)
+insertDemands (ir :: irs) ws = oneChangeDemands ir (insertDemands irs ws)
 
 probeDemands : List ProbeReady -> List SeekDemand -> List SeekDemand
 probeDemands [] ws = ws
@@ -930,7 +998,7 @@ guardSources (MatchRequired src _ _) = [src]
 
 writesDemands : List (WriteReady v) -> List SeekDemand -> List SeekDemand
 writesDemands [] ws = ws
-writesDemands (wr :: wrs) ws = guardDemands wr.admission (insertDemands wr.inserts (probeDemands wr.probes (writesDemands wrs ws)))
+writesDemands (wr :: wrs) ws = guardDemands wr.admission (insertDemands wr.changes (probeDemands wr.probes (writesDemands wrs ws)))
 
 -- The plan's own key index of a relation, with its position: a native foreign key's parent seek.
 keyIndexIn : QualName -> (xs : List Index) -> Lookup (y ** Elem y xs)
@@ -1061,12 +1129,83 @@ planInsert names sp sz w params ir ss =
     columnsOf [] = Internal (MkIce "Plan.Catalogue: an insert of no column")
     columnsOf (a :: as) = Done (catAttribute sp.catalogue a.attributeName ::: map (\b => catAttribute sp.catalogue b.attributeName) as)
 
+-- An update or delete by key planned as ONE statement, one snapshot (the write-breadth design's review): its input rows
+-- materialized once in their key's order, the change reaching each stored row by the relation's key index and
+-- returning the keys it touched, and the submitted keys no stored row held, the statement's rows (the lowering refuses
+-- the call on any):
+--   WITH q_s AS MATERIALIZED (<input ORDER BY key>),
+--        q_t AS (UPDATE <target> AS g SET c = q_s.c ... FROM q_s AS q_s WHERE g.k = q_s.k RETURNING g.k)
+--                | DELETE FROM <target> AS g USING q_s AS q_s WHERE g.k = q_s.k RETURNING g.k)
+--   SELECT q_s.k FROM q_s AS q_s WHERE NOT EXISTS (SELECT 1 FROM q_t AS q_t WHERE q_t.k = q_s.k) ORDER BY q_s.k
+-- Its advice: the input's under q_s, and the change's under q_t (q_s drives, the target the plain nested loop's
+-- inner side by its key index). Names: the target's alias the statement's next free number, q_s and q_t the two after.
+planKeyed : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR -> List StmtParam
+         -> (kr : KeyedReady) -> {ws : List SeekDemand} -> Seeks ixp (kr.demands ++ ws)
+         -> Outcome (PlannedStmt ixp, Seeks ixp ws)
+planKeyed names sp sz w params kr ss =
+  let (seeks, rest) = splitSeeks {xs = kr.demands} ss
+      statement = { stmtParam := \n, _ => scalarAt params n } (sp.statement w.path)
+      inputs = MkPlanInputs w.path kr.demands (MkPlanned ixp seeks) (topSizes sz)
+                 (MkSqlRender sp.catalogue statement) (nameAt names) (rowsAt params) 0 in
+  andThen (planned w.at (planRel inputs kr.term)) $ \pr =>
+  andThen (occurrencesOf ixp pr.entry) $ \occs =>
+  case keyIndexIn kr.target ixp.indexes of
+    Missing => Internal (MkIce ("Plan.Catalogue: an update or delete of " ++ kr.target.name ++ " with no key index in the plan"))
+    Found (ix ** member) =>
+      let target = catTable sp.catalogue kr.target
+          g = aliasIdent pr.nextFree
+          qs = fenceIdent (pr.nextFree + 1)
+          qt = fenceIdent (pr.nextFree + 2)
+          -- the input's rows as the change reads them, an alias of their own (one alias per scan, as advice targets them)
+          qsIn = aliasIdent (pr.nextFree + 3)
+          col = \n => catAttribute sp.catalogue n
+          keyEq = \a, b => conjAll (map (\k => EBinOp OpEq (ECol a (col k)) (ECol b (col k))) (forget kr.key))
+          returning = map (\k => SelectExpr (ECol g (col k)) (Labelled (col k))) kr.key
+          touched = case kr.kind of
+            SetColumns sets => BodyUpdate (MkUpdateStmt [] target g (map (\c => MkSetAssign (col c) (ECol qsIn (col c))) sets)
+                                 [FromCte qs qsIn] (DmlWhereExpr (keyEq g qsIn)) (ReturningItems DefaultReturningAliases returning))
+            DeleteRows => BodyDelete (MkDeleteStmt [] target g [FromCte qs qsIn] (DmlWhereExpr (keyEq g qsIn)) (ReturningRows returning))
+          srcT = MkAdviceTarget qsIn (Subplan qt)
+          tgtT = MkAdviceTarget g (Subplan qt)
+          changeAdvice = [ JoinOrder (OrderRel srcT ::: [OrderRel tgtT]), JoinMethodItem NestedLoopPlainTag (InnerRel tgtT)
+                         , IndexScanItem tgtT (nameAt names ix member), NoGatherItem tgtT ]
+          -- the statement's rows: each submitted key no stored row held (reason 1) or submitted twice (reason 2)
+          keyItems = map (\k => SelectExpr (ECol qs (col k)) (Labelled (col k))) kr.key
+          reasonLabel = spell (FenceColumn 0)
+          reason = \n => SelectExpr (ELit (LitInt n)) (Labelled reasonLabel)
+          unheld = MkSelectCore SelectAll (appendList1 keyItems [reason 1]) [FromCte qs qs]
+                     (WhereExpr (ENotExists (MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
+                        [FromCte qt qt] (WhereExpr (keyEq qt qs)) [] NoHaving)) [] NoLimit NoOffset NoRowLock))) [] NoHaving
+          twice = MkSelectCore SelectAll (appendList1 keyItems [reason 2]) [FromCte qs qs] NoWhere
+                    (map (\k => ECol qs (col k)) (forget kr.key)) (HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 1))))
+          missing = \withs => MkSelectStmt False withs (BodyUnion UnionAll unheld (twice ::: []))
+                      (MkOrderItem (EUnqualCol reasonLabel) SortAsc :: map (\k => MkOrderItem (EUnqualCol (col k)) SortAsc) (forget kr.key))
+                      NoLimit NoOffset NoRowLock in
+      case (statementOf NoOffset pr.entry, adviceUnder (Subplan qs) pr.entry) of
+        (Right src, Right srcAdvice) =>
+          let stmt = StmtSelect (missing [MkCte qs [] CteMaterialized (BodySelect src), MkCte qt [] CteDefault touched])
+              arity = if kr.fact.oneRow then OneRowWritten else InKeyOrder (map col kr.key)
+              access = case kr.kind of
+                SetColumns _ => UpdateByKey arity NonKeyColumns
+                DeleteRows => DeleteByKey arity in
+          Done (ChangeStmt kr.change access (MkStmt stmt (MkAdvice (srcAdvice ++ changeAdvice)) params occs kr.fact.binds) [], rest)
+        _ => Internal (MkIce "Plan.Catalogue: an update or delete's input does not project")
+  where
+    appendList1 : List1 a -> List a -> List1 a
+    appendList1 (x ::: xs) ys = x ::: (xs ++ ys)
+    conjAll : List (SqlExpr NotNull) -> SqlExpr NotNull
+    conjAll [] = ELit (LitBool True)
+    conjAll (e :: es) = foldl (EBinOp OpAnd) e es
+
 planInserts : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR
-           -> List StmtParam -> (irs : List InsertReady) -> {ws : List SeekDemand}
+           -> List StmtParam -> (irs : List ChangeReady) -> {ws : List SeekDemand}
            -> Seeks ixp (insertDemands irs ws) -> Outcome (List (PlannedStmt ixp), Seeks ixp ws)
 planInserts _ _ _ _ _ [] ss = Done ([], ss)
-planInserts names sp sz w params (ir :: irs) ss =
+planInserts names sp sz w params (InsertChange ir :: irs) ss =
   andThen (planInsert names sp sz w params ir ss) $ \(st, rest) =>
+  mapOutcome (\(sts, left) => (st :: sts, left)) (planInserts names sp sz w params irs rest)
+planInserts names sp sz w params (KeyedChange kr :: irs) ss =
+  andThen (planKeyed names sp sz w params kr ss) $ \(st, rest) =>
   mapOutcome (\(sts, left) => (st :: sts, left)) (planInserts names sp sz w params irs rest)
 
 -- One commit-time probe planned against the installation's index plan with its own seeks: its statement the
@@ -1111,7 +1250,7 @@ planWrites rp names sp sz (wr :: wrs) ss =
     Missing => Internal (MkIce ("Plan.Catalogue: a write the catalogue does not hold: " ++ (provedWriteRef wr.proved).path.declName.name))
     Found ix =>
       andThen (planGuard rp ix names sp sz w params wr.admission ss) $ \(decision, afterDecision) =>
-      andThen (planInserts names sp sz w params wr.inserts afterDecision) $ \(sts, afterInserts) =>
+      andThen (planInserts names sp sz w params wr.changes afterDecision) $ \(sts, afterInserts) =>
       andThen (planProbes names sp sz w params wr.probes afterInserts) $ \(probes, rest) =>
       mapOutcome (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) decision (sts ++ probes) ::)
         (planWrites rp names sp sz wrs rest)

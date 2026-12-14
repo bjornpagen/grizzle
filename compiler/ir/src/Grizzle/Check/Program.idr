@@ -266,6 +266,9 @@ guardRefusals c p [ExprSemijoin (SourceRelation src) (b :: bs)] =
     rowField _ = False
 guardRefusals _ p _ = notYet p "a guard other than a single semijoin on row fields"
 
+-- Which keyed change a change is.
+data KeyedChange = UpdateByKeyChange | DeleteByKeyChange
+
 changeRefusals : CheckedSchema -> List ParamDesc -> JsonPath -> ChangeDesc -> Gathered
 changeRefusals c params p ch =
   case lookupDecl c DeclRelation ch.relation.text of
@@ -274,11 +277,46 @@ changeRefusals c params p ch =
       refusing (guardRefusals c (p ++ [AtKey "guards"]) ch.guards)
       <+> (case ch.op of
              ChangeInsert => insertRefusals r
-             _ => refusing (notYet (p ++ [AtKey "op"]) "a change other than an insert"))
+             ChangeUpdate => keyedRefusals r UpdateByKeyChange
+             ChangeDelete => keyedRefusals r DeleteByKeyChange
+             ChangePut => refusing (notYet (p ++ [AtKey "op"]) "a put"))
   where
     -- the relation's columns its caller writes (the catalogue's ByCaller role)
     callerWritten : (r : Decl c DeclRelation) -> List (Column c r)
     callerWritten r = filter (\col => case columnRole col of { ByCaller => True; _ => False }) (neToList (columns r))
+    -- An update or a delete of a mutable relation (written inside its lock group) by its key: its input a relation
+    -- parameter giving every key column, and for an update some of its caller-written columns beside; a closed
+    -- (insert-only) relation is never changed but by insert (RelationNotMutable).
+    keyedRefusals : Decl c DeclRelation -> KeyedChange -> Gathered
+    keyedRefusals r kind = case definition r of
+      BaseMutable _ _ => case ch.tuples of
+        TuplesExpr _ => refusing (notYet (p ++ [AtKey "tuples"]) "an update or delete of a relation expression")
+        TuplesParam n => case findFirst (\q => q.name == n) params of
+          Missing => refusing [refuseAt (p ++ [AtKey "tuples"]) (UnknownDeclaration DeclUpdateProgram n.text NoNearest)]
+          Found q => case q.type of
+            ParamRelation heading =>
+              let given = map (\x => (x.name.text, x.type)) (neToList heading)
+                  key = map columnName (neToList (primaryKey r))
+                  rel = declName r
+                  typed = \name, t, col => case paramScalarTy c t of
+                    Found ty => refusing (if ty == columnType col then [] else notYet (p ++ [AtKey "tuples"]) "an update or delete of another type")
+                    Missing => paramTypeChecked c (p ++ [AtKey "tuples"]) t
+              in refusing (concatMap (\k => case lookupAssoc k given of
+                                         Found _ => []
+                                         Missing => [refuseAt (p ++ [AtKey "tuples"]) (UnknownAttribute rel k NoNearest)]) key)
+                 <+> concatMap (\(name, t) => case findFirst (\col => columnName col == name) (neToList (columns r)) of
+                       Missing => refusing [refuseAt (p ++ [AtKey "tuples"]) (UnknownAttribute rel name NoNearest)]
+                       Found col =>
+                         if elem name key then typed name t col
+                         else case (kind, columnRole col) of
+                           (UpdateByKeyChange, ByCaller) => typed name t col
+                           (UpdateByKeyChange, _) => refusing [refuseAt (p ++ [AtKey "tuples"]) (AttributeNotCallerWritten rel name)]
+                           (DeleteByKeyChange, _) => refusing (notYet (p ++ [AtKey "tuples"]) "a delete given a column beyond its key"))
+                     given
+            _ => refusing (notYet (p ++ [AtKey "tuples"]) "an update or delete of a scalar or pattern parameter")
+      BaseInsertOnly _ => refusing [refuseAt (p ++ [AtKey "relation"]) (RelationNotMutable (declName r))]
+      DerivedBody _ => refusing [refuseAt (p ++ [AtKey "relation"]) (RelationNotMutable (declName r))]
+
     insertRefusals : Decl c DeclRelation -> Gathered
     insertRefusals r = case ch.tuples of
       TuplesExpr _ => refusing (notYet (p ++ [AtKey "tuples"]) "an insert of a relation expression")

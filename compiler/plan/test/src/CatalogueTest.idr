@@ -424,6 +424,24 @@ unionChecks (MkPlannedReads rs _ _) = case filter (\r => isSuffixOf "putForbidde
          else ["putForbidden is not one set union of its rules: " ++ r.sql]
   _ => ["putForbidden is not planned once: " ++ show (map (.name) rs)]
 
+-- The keyed case (probe.desc with Product open in lock group ShopSku, renamed and dropped by its key): each is ONE
+-- statement, its input materialized once, its change a data-modifying CTE reaching the stored rows by Product's key index
+-- and returning the keys it touched, its rows the submitted keys no stored row held.
+keyedChecks : Planned -> List String
+keyedChecks (MkPlannedReads _ _ ws) = concatMap check (filter (\(w, _) => isSuffixOf "renameProducts" w || isSuffixOf "dropProducts" w) ws)
+  ++ (if length (filter (\(w, _) => isSuffixOf "renameProducts" w || isSuffixOf "dropProducts" w) ws) == 2 then [] else ["the keyed writes planned are " ++ show (map fst ws)])
+  where
+    check : (String, List String) -> List String
+    check (w, [st]) =
+      (if isInfixOf " AS MATERIALIZED (" st then [] else [w ++ ": its input is not materialized once: " ++ st])
+      ++ (if isSuffixOf "renameProducts" w
+            then (if isInfixOf "AS (UPDATE \"Shop\".\"Product\"" st && isInfixOf " SET \"name\" = " st then [] else [w ++ ": not an UPDATE of name: " ++ st])
+            else (if isInfixOf "AS (DELETE FROM \"Shop\".\"Product\"" st then [] else [w ++ ": not a DELETE: " ++ st]))
+      ++ (if isInfixOf " RETURNING " st && isInfixOf "WHERE NOT EXISTS (SELECT 1 FROM " st then [] else [w ++ ": does not name the keys no stored row held: " ++ st])
+      ++ (if isInfixOf " HAVING count(*) > 1" st then [] else [w ++ ": does not name the keys submitted twice: " ++ st])
+    check (w, sts) = [w ++ " is not one statement: " ++ show sts]
+
+
 -- A description with every base relation's attributes in reverse order.
 reversedAttributes : SemanticDesc -> SemanticDesc
 reversedAttributes d = { schemas := neMap schema d.schemas } d
@@ -483,5 +501,5 @@ catalogueFailures = do
   h <- fixtureFailures "fixtures/probe-stamped.desc" stampedChecks
   i <- fixtureFailures "fixtures/guard.desc" guardChecks
   j <- fixtureFailures "fixtures/union.desc" unionChecks
-  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j)
-
+  k <- fixtureFailures "fixtures/keyed.desc" keyedChecks
+  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k)
