@@ -71,45 +71,134 @@ taskInputsOf at ns f = gatherAll (taskInputOf at ns f.stem) f.tasks `andThen` \l
     found (Found x) = [x]
     found Missing = []
 
-||| A task kind's output relation (a task's or a finish's): its name, its fields, and its declarations.
+||| One arm of a kind's tagged output field: its tag, its fields (flat), and its relation when it carries any (an arm
+||| of no field has none: the owner's tag says all, Neon's PART 3 review).
+public export
+record OutputArm where
+  constructor MkOutputArm
+  tag : Name
+  fields : List AttributeDesc
+  relation : Lookup Name
+
+||| A kind's tagged output field: its name, its enumeration (the arms' tags), and its arms.
+public export
+record OutputTag where
+  constructor MkOutputTag
+  field : Name
+  enumeration : Name
+  arms : NonEmpty OutputArm
+
+||| A kind's output, when it has any field: its relation `<stem><Kind>Output(root, task, o1..on[, t])` keyed (root,
+||| task) within its results, its flat fields, and at most one tagged field `t` (its tag a column of the owner, its
+||| arms' fields each in the arm's relation). Two tagged fields of one output are refused by name.
 public export
 record TaskOutput where
   constructor MkTaskOutput
-  kind       : Name
-  relation   : Name
-  fields     : List AttributeDesc
-  declared   : RelationDesc
-  inclusion  : ConstraintDesc
+  kind         : Name
+  relation     : Name
+  fields       : List AttributeDesc
+  tagged       : Lookup OutputTag
+  enumerations : List EnumerationDesc
+  relations    : List RelationDesc
+  constraints  : List ConstraintDesc
 
-||| The fields of a value, flat only in this slice.
+flatField : JsonPath -> Name -> String -> PayloadAttribute -> Outcome AttributeDesc
+flatField at k what (MkFlowAttr n (Typed ty)) = Done (MkAttribute n ty)
+flatField at k what (MkFlowAttr n (Handles _)) =
+  refuse at ("den kind " ++ k.text ++ "'s " ++ what ++ " field " ++ n.text ++ " of literal values")
+
+||| The fields of a value, flat only (a value in a task's input or a finish's output that holds a tagged field is
+||| `outputParts`').
 export
 flatFields : JsonPath -> Name -> String -> Value -> Outcome (List AttributeDesc)
 flatFields at k what v = gatherAll field v.fields `andThen` \fs =>
     case filter (\x => any (\f => f.name == x) fs) [aRoot, aTask] of
-      (x :: _) => Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented ("den kind " ++ k.text ++ "'s " ++ what ++ " field named " ++ x.text))) [])
+      (x :: _) => refuse at ("den kind " ++ k.text ++ "'s " ++ what ++ " field named " ++ x.text)
       [] => Done fs
   where
     field : Payload -> Outcome AttributeDesc
-    field (Flat (MkFlowAttr n (Typed ty))) = Done (MkAttribute n ty)
-    field (Flat (MkFlowAttr n (Handles _))) = refuse at ("den kind " ++ k.text ++ "'s " ++ what ++ " field " ++ n.text ++ " of literal values")
+    field (Flat a) = flatField at k what a
     field (Sequence n _) = refuse at ("den kind " ++ k.text ++ "'s " ++ what ++ " sequence field " ++ n.text)
     field (Tagged n _) = refuse at ("den kind " ++ k.text ++ "'s " ++ what ++ " tagged field " ++ n.text)
 
-||| The output relation of a kind of at least one output field, `<stem><Kind>Output(root, task, f1..fn)` keyed
-||| (root, task), in DenRoot, within the kind's results (`<Kind>OutputOfResult`: (root, task) within Result).
+||| An output's flat fields, and its one tagged field's arms (their fields flat).
+outputParts : JsonPath -> Name -> Value -> Outcome (List AttributeDesc, List (Name, NonEmpty Arm))
+outputParts at k v = go v.fields
+  where
+    go : List Payload -> Outcome (List AttributeDesc, List (Name, NonEmpty Arm))
+    go [] = Done ([], [])
+    go (Flat a :: rest) = both (flatField at k "output" a) (go rest) `andThen` \(f, (fs, ts)) => Done (f :: fs, ts)
+    go (Tagged n arms :: rest) = go rest `andThen` \(fs, ts) => Done (fs, (n, arms) :: ts)
+    go (Sequence n _ :: _) = refuse at ("den kind " ++ k.text ++ "'s output sequence field " ++ n.text)
+
+||| The output of a kind of at least one output field. A tagged field `t` of arms a1..an is the owner's column `t` of
+||| the enumeration `<stem><Kind><T>` (the arms' tags, in their order), with `<stem><Kind>Output` keyed again by
+||| (root, task, t) as the arms' reference target; each arm of fields is `<stem><Kind><T><Tag>(root, task, t, f1..fm)`
+||| keyed (root, task), its `t` this arm's tag (`...Tag`, a tuple constraint), within the owner at that tag (`...Of`:
+||| (root, task, t) within the owner's (root, task, t)), and held by every owner of that tag (`...Held`: the owner's
+||| (root, task) where t is this tag, within the arm's), so an owner's arm row exists exactly when its tag names it.
 export
 taskOutputOf : JsonPath -> FlowNames -> Name -> Name -> Value -> Outcome (Lookup TaskOutput)
 taskOutputOf at ns stem k v = case v.fields of
   [] => Done Missing
-  (_ :: _) => flatFields at k "output" v `andThen` \fs => mintTaskOutput at stem k `andThen` \(rel, inc) =>
-    let key = MkNonEmpty aRoot [aTask]
-        attr = \n, ty => MkBaseAttribute n ty WritingCaller
-        sha = TypeScalar ScalarSha256
-        relation = MkRelation rel key (DefinitionBase (WriteMutable rootLockGroup)
-                     (MkNonEmpty (attr aRoot sha) (attr aTask sha :: map (\f => attr f.name f.type) fs)))
-        side = \r => MkSide r (neMap TermAttribute key) []
-        constraint = MkConstraint inc Hidden (RuleInclusion (side rel) (side (ns.relation RResult))) in
-    Done (Found (MkTaskOutput k rel fs relation constraint))
+  (_ :: _) => outputParts at k v `andThen` \(fs, ts) => mintTaskOutput at stem k `andThen` \(rel, inc) =>
+    case filter (\x => any (\f => f.name == x) fs) [aRoot, aTask] of
+      (x :: _) => refuse at ("den kind " ++ k.text ++ "'s output field named " ++ x.text)
+      [] => case ts of
+        [] => Done (Found (owner rel inc fs Missing [] [] []))
+        [(t, arms)] => tagged rel inc fs t arms
+        (_ :: (t, _) :: _) => refuse at ("den kind " ++ k.text ++ "'s second tagged output field " ++ t.text)
+  where
+    key : NonEmpty Name
+    key = MkNonEmpty aRoot [aTask]
+    sha : TypeDesc
+    sha = TypeScalar ScalarSha256
+    attr : Name -> TypeDesc -> BaseAttributeDesc
+    attr n ty = MkBaseAttribute n ty WritingCaller
+    side : Name -> List Name -> List ExprDesc -> SideDesc
+    side r extra w = MkSide r (MkNonEmpty (TermAttribute aRoot) (map TermAttribute (aTask :: extra))) w
+
+    owner : Name -> Name -> List AttributeDesc -> Lookup OutputTag -> List EnumerationDesc -> List RelationDesc
+         -> List ConstraintDesc -> TaskOutput
+    owner rel inc fs tag es rs cs =
+      let tagAttr = lookupElim [] (\t => [attr t.field (TypeEnum t.enumeration SubsetEvery)]) tag
+          relation = MkRelation rel key (DefinitionBase (WriteMutable rootLockGroup)
+                       (MkNonEmpty (attr aRoot sha) (attr aTask sha :: map (\f => attr f.name f.type) fs ++ tagAttr)))
+          ofResult = MkConstraint inc Hidden (RuleInclusion (side rel [] []) (side (ns.relation RResult) [] [])) in
+      MkTaskOutput k rel fs tag es (relation :: rs) (ofResult :: cs)
+
+    tagged : Name -> Name -> List AttributeDesc -> Name -> NonEmpty Arm -> Outcome (Lookup TaskOutput)
+    tagged rel inc fs t arms =
+      let base = k.text ++ capitalised t in
+      both (mintComposed at stem base) (mintComposed at stem (base ++ "Tagged")) `andThen` \(enumName, ownerKey) =>
+      let tagType = TypeEnum enumName SubsetEvery
+          tagValue = \a => ExprLiteral (ValueTyped tagType a.text) in
+      gatherAll (\a => gatherAll (flatField at k "output arm") a.attributes `andThen` \afs =>
+          case filter (\x => any (\f => f.name == x) afs) [aRoot, aTask, t] of
+            (x :: _) => refuse at ("den kind " ++ k.text ++ "'s arm " ++ a.tag.text ++ " field named " ++ x.text)
+            [] => case afs of
+              [] => Done (MkOutputArm a.tag [] Missing, [], [])
+              (_ :: _) =>
+                let armBase = base ++ a.tag.text in
+                gatherAll (mintComposed at stem) [armBase, armBase ++ "Tag", armBase ++ "Of", armBase ++ "Held"] `andThen` \ns' =>
+                case ns' of
+                  [armRel, tagC, ofC, heldC] =>
+                    let relation = MkRelation armRel key (DefinitionBase (WriteMutable rootLockGroup)
+                                     (MkNonEmpty (attr aRoot sha) (attr aTask sha :: attr t tagType :: map (\f => attr f.name f.type) afs)))
+                        isTag = ExprCompare CompareEq (ExprRow t) (tagValue a.tag)
+                        cs = [ MkConstraint tagC Hidden (RuleTuple armRel isTag)
+                             , MkConstraint ofC Hidden (RuleInclusion (side armRel [t] []) (side rel [t] []))
+                             , MkConstraint heldC Hidden (RuleInclusion (side rel [] [isTag]) (side armRel [] [])) ] in
+                    Done (MkOutputArm a.tag afs (Found armRel), [relation], cs)
+                  _ => Internal (MkIce "den minted the wrong number of arm names"))
+        (neToList arms) `andThen` \parts => case parts of
+          [] => Internal (MkIce "den lost a tagged field's arms")
+          (p :: ps) =>
+            let (MkNonEmpty a0 as) = neMap fst (MkNonEmpty p ps)
+                enum = MkEnumeration enumName (ValuesOrdered (neMap (.tag) arms))
+                ownerKeyC = MkConstraint ownerKey Hidden (RuleKey (side rel [t] [])) in
+            Done (Found (owner rel inc fs (Found (MkOutputTag t enumName (MkNonEmpty a0 as))) [enum]
+              (concatMap (\(_, r, _) => r) (p :: ps)) (ownerKeyC :: concatMap (\(_, _, c) => c) (p :: ps))))
 
 ||| Every kind of a flow with its output: each task kind, each group's and each root's finish.
 export
@@ -117,7 +206,7 @@ outputKinds : Flow -> List (Name, Value)
 outputKinds f = map (\t => (t.name, t.output)) f.tasks ++ map (\g => (g.finish.kind, g.finish.output)) f.groups
              ++ map (\r => (r.finish.kind, r.finish.output)) (neToList f.roots)
 
-||| Every output relation of a flow.
+||| Every output of a flow.
 export
 taskOutputsOf : JsonPath -> FlowNames -> Flow -> Outcome (List TaskOutput)
 taskOutputsOf at ns f = gatherAll (\(k, v) => taskOutputOf at ns f.stem k v) (outputKinds f) `andThen` \ls =>

@@ -84,7 +84,7 @@ constraintWord CRootAdmitted = "RootAdmitted"
 ||| den's fixed programs of a flow: claim a task's next attempt, fail the claimed attempt, requeue it: spent (due at
 ||| the retry ladder's rung), or transient, later or fenced (due after the delay asked); lapse an attempt whose lease
 ||| ran out; admit pending requests; and spawn each root's finish once nothing of it is unfinished. A done end is each
-||| task kind's own commit (`mintCommit`), which records its output and spawns its edges.
+||| task kind's own commit (`<stem>Commit<Kind>[<Tag>]`, Programs), which records its output and spawns its edges.
 public export
 data DenProgram = PClaim | PFail | PSpend | PRequeue | PLapse | PAdmit | PFinish
 
@@ -293,7 +293,17 @@ export
 mintTaskOutput : (at : JsonPath) -> (stem : Name) -> (kind : Name) -> Outcome (Name, Name)
 mintTaskOutput at stem k = both (mint at stem (k.text ++ "Output")) (mint at stem (k.text ++ "OutputOfResult"))
 
-||| A task kind's commit program's name, `<stem>Commit<Kind>`: the end that records its output and spawns its edges.
+
+||| A camelCase field name with its first letter upper-cased, so it composes into a PascalCase name.
 export
-mintCommit : (at : JsonPath) -> (stem : Name) -> (kind : Name) -> Outcome Name
-mintCommit at stem k = mint at stem ("Commit" ++ k.text)
+capitalised : Name -> String
+capitalised n = case unpack n.text of
+  [] => ""
+  (c :: cs) => pack (toUpper c :: cs)
+
+||| A name den composes for a flow from an author's kind, field and tag (a tagged field's enumeration, its arm relations
+||| and their constraints), `<stem><parts>`, refused past 63 bytes at the flow's node; two composed names that meet are
+||| refused by the flow's census (Programs.distinctNames).
+export
+mintComposed : (at : JsonPath) -> (stem : Name) -> (parts : String) -> Outcome Name
+mintComposed at stem parts = mint at stem parts

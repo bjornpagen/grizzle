@@ -19,6 +19,7 @@ import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
+import Grizzle.Desc.Encode
 import Grizzle.Check.Installation
 
 import Den.Lower.Programs
@@ -50,7 +51,9 @@ cases =
   , MkCase "fixtures/start-input.desc" "golden/start-input/" "jobs"
   , MkCase "fixtures/task-input-sequence.desc" "golden/task-input-sequence/" "jobs"
   , MkCase "fixtures/edge-output.desc" "golden/edge-output/" "jobs"
-  , MkCase "fixtures/output-sequence.desc" "golden/output-sequence/" "jobs" ]
+  , MkCase "fixtures/output-sequence.desc" "golden/output-sequence/" "jobs"
+  , MkCase "fixtures/tagged-by-arm.desc" "golden/tagged-by-arm/" "jobs"
+  , MkCase "fixtures/two-tagged.desc" "golden/two-tagged/" "jobs" ]
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r
@@ -77,7 +80,7 @@ mapOrigin _ o = o
 ||| Every golden file of a case, or why it has none.
 filesOf : Case -> CompileInput -> Either (List String) (List (String, String))
 filesOf c i0 = case expandFlows i0.description of
-  Done e => expanded e ({ description := e.description } i0)
+  Done e => withExpansion (expanded e ({ description := e.description } i0)) e
   other => Left (failure other)
   where
     -- Each den declaration the expansion appended, by kind and name: what the check admitted.
@@ -85,12 +88,18 @@ filesOf c i0 = case expandFlows i0.description of
     declared d = concatMap (\s => map (\r => "relation " ++ r.name.text) s.relations
                                  ++ map (\p => "updateProgram " ++ p.name.text) s.updatePrograms) (neToList d.schemas)
 
+    withExpansion : Either (List String) (List (String, String)) -> Expanded -> Either (List String) (List (String, String))
+    withExpansion (Left ls) e = Right [("refusals.txt", unlines ls), ("expanded.desc.json", encodeDesc e.description ++ "\n")]
+    withExpansion (Right fs) e = Right (fs ++ [("expanded.desc.json", encodeDesc e.description ++ "\n")])
+
     expanded : Expanded -> CompileInput -> Either (List String) (List (String, String))
     expanded e i = case checkInstallation i of
       Done _ => Right [("checked.txt", unlines (declared e.description))]
       other => Left (failure (mapOrigin e other))
 
-||| A case's golden files: the declarations the check admitted (`checked.txt`), or the refusals it answers, one a line, in
+||| A case's golden files: the description den expanded (`expanded.desc.json`, canonical, so every declaration den
+||| added is held), with the declarations the check admitted (`checked.txt`) or the refusals it answers; or, when den's
+||| expansion itself refuses, the refusals it answers, one a line, in
 ||| `refusals.txt` (a case of a refusal holds its refusal, so a lowering that stops refusing it fails the case).
 outputOf : Either (List String) (List (String, String)) -> List (String, String)
 outputOf (Left lines) = [("refusals.txt", unlines lines)]
