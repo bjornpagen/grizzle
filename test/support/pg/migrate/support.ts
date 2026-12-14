@@ -390,9 +390,10 @@ const byKindAndName: Order.Order<ReadonlyArray<string>> = Order.combine(
  * object of the level nests (a filter function's, a key probe's), or as its schema's installed identifier, which the
  * installation's roles in the cluster are minted from (the live source's, the function owner's: core/identity.ts
  * installationRoleOf). A readable name is its own label: it spells its identity, and one spelling
- * may name several objects (a role, its schema and its policies are all `<schema>__<role>`), so the identifier of the
- * level's schema it starts with is the one placeholder, the level's by its depth, as is each level's display, which its
- * hashed objects' comments hold. A role's view is named by its relation's declared name alone, the same under any
+ * may name several objects, so the identifier of the level's schema it starts with is the one placeholder, the level's
+ * by its depth, as is each level's display, which its hashed objects' comments hold. A login's or a role's PostgreSQL
+ * role is `<key>__<name>` (core/identity.ts roleStemText), so its key-led lead, `<key>__`, is the key's placeholder:
+ * each side's roles map through that side's own key, the rest of the name kept as it is. A role's view is named by its relation's declared name alone, the same under any
  * schema, so it is no such name.
  */
 export const installationAbstraction = (installation: Installation): ((text: string) => string) => {
@@ -443,6 +444,7 @@ export const installationAbstraction = (installation: Installation): ((text: str
 	const entries: ReadonlyArray<readonly [string, string]> = [
 		[`${internals.length}:${internals}`, `${root}:internals`],
 		[internals, `${keyMark}:internals`],
+		[`${key}__`, `${keyMark}__`],
 		...hashed,
 		...Arr.map(levels, ({ at, mark }) => [at.identifier, mark] as const),
 		...Arr.map(levels, ({ at, mark }) => [at.display, mark] as const)
