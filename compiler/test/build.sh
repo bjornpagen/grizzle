@@ -8,17 +8,20 @@
 # missing, fails it. land-push runs it on every landing (turbo task //#idris), so
 # no landing, Idris or TypeScript, leaves next uncompilable.
 #
-# Content-addressed, so a rebase re-gates in seconds: every package (and test package) has a key, the SHA-256 of the
-# idris2 build (the bytes of the pinned Idris 2 and its Chez), its manifest, each source file's path and bytes, and the keys of the packages it depends on. A
-# package whose key has a build under ~/.cache/grizzle/idris-ttc/<key> takes that build, exactly this source's; any other
-# package is built where it stands, its binaries of modules no longer listed deleted first, so Idris re-checks only
-# the modules whose source or imports changed, and its build is then stored under its key. The gate stays complete:
-# every listed module of exactly this source has its .ttc, built --total, and no package cycle.
+# Content-addressed, so a rebase re-gates in seconds: every package (and test package) is built from a private
+# snapshot of its manifest and sources, keyed by the SHA-256 of the idris2 build (the bytes of the pinned Idris 2 and
+# its Chez), the manifest, each source file's path and bytes, and the keys of the packages it depends on. A package
+# whose key has a complete build under ~/.cache/grizzle/idris-ttc/<key> takes that build, exactly this source's; any
+# other is built from its snapshot with the checkout's build (its binaries of modules no longer listed deleted,
+# those of changed sources too), so Idris re-checks only the modules whose source or imports changed, and its build is
+# then stored under its key by one rename (compiler/test/snapshot.sh; snapshot-store.sh holds it). The gate stays
+# complete: every listed module of exactly this source has its .ttc, built --total, and no package cycle.
 #
 # The Idris 2 it runs is the pinned one (compiler/test/idris2.sh).
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 "$compiler/test/structure.sh"
 "$compiler/test/negatives.sh"
+"$compiler/test/snapshot-store.sh"
 # Totality is every manifest's own option (`opts = "--total"`), never a flag of this script (a package's options
 # cannot be overridden from the command line): a manifest without it fails here.
 # A manifest listing no module is refused: a package is its modules.
@@ -54,15 +57,7 @@ build_engine
 while read -r test how <&3 || [ -n "${test:-}" ]; do
 	test="$compiler/$test"
 	dir=$(dirname "$test")
-	k=$(key "$dir" "$test")
-	report "$(basename "$test")" "$dir" "$test" "$k"
-	(cd "$dir" && "$idris2" --build "$(basename "$test")" < /dev/null)
-	for module in $(modules_of "$test"); do
-		if ! ls "$dir"/build/ttc/*/"${module//.//}".ttc > /dev/null 2>&1; then
-			echo "idris: $(basename "$test"): $module was not built" >&2
-			exit 1
-		fi
-	done
+	build_snapshot "$(basename "$test")" "$dir" "$test" --build
 	case "$how" in
 		proved)
 			if [ -n "$(executable_of "$test")" ]; then
@@ -72,12 +67,12 @@ while read -r test how <&3 || [ -n "${test:-}" ]; do
 			;;
 		run)
 			exe=$(executable_of "$test")
-			if [ -z "$exe" ] || [ ! -x "$dir/build/exec/$exe" ]; then
+			if [ -z "$exe" ] || [ ! -x "$snap/build/exec/$exe" ]; then
 				echo "idris: $(basename "$test") is listed run but built no executable" >&2
 				exit 1
 			fi
 			rm -f "$prefix/test.out"
-			if ! (cd "$dir" && "./build/exec/$exe" < /dev/null > "$prefix/test.out" 2>&1); then
+			if ! (cd "$dir" && "$snap/build/exec/$exe" < /dev/null > "$prefix/test.out" 2>&1); then
 				cat "$prefix/test.out" >&2
 				echo "idris: $(basename "$test") failed" >&2
 				exit 1
@@ -87,7 +82,7 @@ while read -r test how <&3 || [ -n "${test:-}" ]; do
 		built)
 			# A tool beside the tests (it takes arguments a gate has none of): built, its executable required, not run.
 			exe=$(executable_of "$test")
-			if [ -z "$exe" ] || [ ! -x "$dir/build/exec/$exe" ]; then
+			if [ -z "$exe" ] || [ ! -x "$snap/build/exec/$exe" ]; then
 				echo "idris: $(basename "$test") is listed built but built no executable" >&2
 				exit 1
 			fi
@@ -95,12 +90,13 @@ while read -r test how <&3 || [ -n "${test:-}" ]; do
 			# own compiler/test/build/tools/<exe> (its launcher and its _app), what a test outside compiler/ runs.
 			mkdir -p "$compiler/test/build/tools"
 			rm -rf "$compiler/test/build/tools/$exe" "$compiler/test/build/tools/${exe}_app"
-			cp -a "$dir/build/exec/$exe" "$dir/build/exec/${exe}_app" "$compiler/test/build/tools/"
+			cp -a "$snap/build/exec/$exe" "$snap/build/exec/${exe}_app" "$compiler/test/build/tools/"
 			;;
 		*) echo "idris: tests.list: $test is neither run, proved nor built" >&2; exit 1 ;;
 	esac
 	# Kept under its key only once it passed.
-	store "$dir" "$k"
+	publish
+	give_back
 	test=
 done 3< <(echo "$held_tests")
 # The Idris API's counterparts, against the packages installed above.
