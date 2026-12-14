@@ -8,7 +8,8 @@
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { element, type Gen, subset } from "@bjornpagen/testing/gen"
-import { Array as Arr } from "effect"
+import { Array as Arr, Record as Rec } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -25,13 +26,22 @@ type Learner = (typeof learners)[number]
 const mostMembers = 8
 
 /** A learner that is a student, the relation every member's test reads at its own learner. */
-export const Student = relation("Student", { learner: int8 }, ["learner"])
+const Student = relation("Student", { learner: int8 }, ["learner"])
 
-/** Member `i`'s relation: a learner's one fact, as LearnerGivenName and LearnerFamilyName hold a name. */
-const memberRelation = (i: number) =>
-	relation(`Fact${String(i)}`, { learner: int8, value: int4 }, ["learner"])
+/** A member relation's heading: a learner and its one fact. */
+const factHeading = { learner: int8, value: int4 } as const
 
-export const Facts = Arr.map(indices(mostMembers), memberRelation)
+/** Each member's relation: a learner's one fact, as LearnerGivenName and LearnerFamilyName hold a name, one per member a call may hold. */
+const Fact0 = relation("Fact0", factHeading, ["learner"])
+const Fact1 = relation("Fact1", factHeading, ["learner"])
+const Fact2 = relation("Fact2", factHeading, ["learner"])
+const Fact3 = relation("Fact3", factHeading, ["learner"])
+const Fact4 = relation("Fact4", factHeading, ["learner"])
+const Fact5 = relation("Fact5", factHeading, ["learner"])
+const Fact6 = relation("Fact6", factHeading, ["learner"])
+const Fact7 = relation("Fact7", factHeading, ["learner"])
+
+export const Facts = [Fact0, Fact1, Fact2, Fact3, Fact4, Fact5, Fact6, Fact7] as const
 
 export const declaredSchema = (name: string) =>
 	schema(
@@ -43,11 +53,15 @@ export const declaredSchema = (name: string) =>
 /** The relation parameter every member reads: the learners the call names (metis's `learners`). */
 const told = { learner: int8 } as const
 
-/** What a member's test asks of its learner: that it is no student, the privacy law's, or that it is one. */
-export type Test = "not a student" | "a student"
+/**
+ * What a member's test asks of its learner: that it is no student, the privacy law's; that it is one; or metis's
+ * studentNames form, that it is no student or the call states no name of it (its relation parameter `stated`, which
+ * every case gives the listed learners, so the second arm keeps none and the test is the first's).
+ */
+type Test = "not a student" | "a student" | "no student or unstated"
 
 /** A member: the relation it deletes from and its test. */
-export interface Member {
+interface Member {
 	readonly at: number
 	readonly test: Test
 }
@@ -68,7 +82,7 @@ export const sharedGen: Gen<SharedCase> = (s) => {
 	return {
 		members: Arr.map(indices(count), (at) => ({
 			at,
-			test: s.draw(element(["not a student", "a student"] as const))
+			test: s.draw(element(["not a student", "a student", "no student or unstated"] as const))
 		})),
 		students: s.draw(learnersGen),
 		stored: Arr.map(indices(count), () => s.draw(learnersGen)),
@@ -83,6 +97,7 @@ export const situations = [
 	"eight members",
 	"not a student",
 	"a student",
+	"no student or unstated",
 	"tests mixed",
 	"a member deletes",
 	"a member deletes nothing"
@@ -111,11 +126,18 @@ const memberQuery = (value: ReturnType<typeof declaredSchema>, m: Member) => {
 		const list = r.relation("learners", told)
 		const { learner, value: stored } = v(fact, "stored")
 		const listed = r.match(list, { learner }).match(fact, { learner, value: stored })
-		return (
-			m.test === "not a student"
-				? listed.where(r.not(Student, { learner }))
-				: listed.where(r.exists(Student, { learner }))
-		).find({ learner, value: stored })
+		switch (m.test) {
+			case "not a student":
+				return listed.where(r.not(Student, { learner })).find({ learner, value: stored })
+			case "a student":
+				return listed.where(r.exists(Student, { learner })).find({ learner, value: stored })
+			case "no student or unstated":
+				return listed
+					.where(
+						Logic.or([r.not(Student, { learner }), r.not(r.relation("stated", told), { learner })])
+					)
+					.find({ learner, value: stored })
+		}
 	})
 }
 
@@ -149,7 +171,9 @@ export const everyOf = (value: ReturnType<typeof declaredSchema>, m: Member) => 
 }
 
 /** The reset's parameters: every learner a case draws. */
-export const everyParams = { every: Arr.map(learners, (learner) => ({ learner: BigInt(learner) })) }
+export const everyParams = () => ({
+	every: Arr.map(learners, (learner) => ({ learner: BigInt(learner) }))
+})
 
 /** The seed's ChangeSet: the students and each member relation's facts, the call's own (seedFactsOf). */
 export const seedOf = (value: ReturnType<typeof declaredSchema>, c: SharedCase): ChangeSetValue =>
@@ -161,22 +185,29 @@ export const seedOf = (value: ReturnType<typeof declaredSchema>, c: SharedCase):
 export const seedFactsOf = (c: SharedCase) => ({
 	insert: {
 		Student: Arr.map(c.students, (learner) => ({ learner: BigInt(learner) })),
-		...Object.fromEntries(
-			Arr.map(c.members, (m) => [
-				Arr.getUnsafe(Facts, m.at).name,
-				Arr.map(Arr.getUnsafe(c.stored, m.at), (learner) => ({
-					learner: BigInt(learner),
-					value: 10 * learner
-				}))
-			])
+		...Rec.fromEntries(
+			Arr.map(
+				c.members,
+				(m) =>
+					[
+						Arr.getUnsafe(Facts, m.at).name,
+						Arr.map(Arr.getUnsafe(c.stored, m.at), (learner) => ({
+							learner: BigInt(learner),
+							value: 10 * learner
+						}))
+					] as const
+			)
 		)
 	}
 })
 
 /** The call's parameters: the learners it names. */
-export const paramsOf = (c: SharedCase) => ({
-	learners: Arr.map(c.listed, (learner) => ({ learner: BigInt(learner) }))
-})
+export const paramsOf = (c: SharedCase, members: ReadonlyArray<Member>) => {
+	const listed = Arr.map(c.listed, (learner) => ({ learner: BigInt(learner) }))
+	return Arr.some(members, (m) => m.test === "no student or unstated")
+		? { learners: listed, stated: listed }
+		: { learners: listed }
+}
 
 /**
  * The model of member `m`'s relation after the call: its stored learners but those the call names whose own learner

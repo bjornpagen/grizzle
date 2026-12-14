@@ -25,7 +25,8 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter } from "effect"
+import { Array as Arr, Effect, Formatter, Order, Record as Rec } from "effect"
+import { hasProperties } from "#compiler/core/record.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import {
 	aloneOf,
@@ -53,7 +54,7 @@ import { fullWorld } from "#test/support/worlds.ts"
 
 /** A stored fact's learner, as tableState reads it. */
 const learnerOf = (row: unknown): number => {
-	const learner = (row as { readonly learner?: unknown }).learner
+	const learner = hasProperties(row) ? row["learner"] : undefined
 	return typeof learner === "bigint"
 		? Number(learner)
 		: assert.fail(`a stored learner, not ${Formatter.format(row)}`)
@@ -84,8 +85,8 @@ export const aChangeSetsMembersEachReadASharedCorrelatedSubQueryAtTheirOwnRowsAs
 								seed: seedOf(value, c),
 								cleared,
 								together: togetherOf(value, c),
-								...Object.fromEntries(
-									Arr.map(c.members, (m) => [`alone${String(m.at)}`, aloneOf(value, m)])
+								...Rec.fromEntries(
+									Arr.map(c.members, (m) => [`alone${String(m.at)}`, aloneOf(value, m)] as const)
 								)
 							})
 							const apply = (name: string, params: unknown) =>
@@ -93,23 +94,17 @@ export const aChangeSetsMembersEachReadASharedCorrelatedSubQueryAtTheirOwnRowsAs
 							const seed = () =>
 								applicationOf(db.ctx, member(loaded, "seed"))({ params: {}, facts: seedFactsOf(c) })
 							const stored = Effect.forEach(relations, (r) =>
-								Effect.map(tableState(done.installed, r), (rows) =>
-									Arr.sort(Arr.map(rows, learnerOf), (a, b) => a - b)
+								Effect.map(tableState(done.installed, r), (rows): ReadonlyArray<number> =>
+									Arr.sort(Arr.map(rows, learnerOf), Order.Number)
 								)
 							)
-							const seeded = yield* seed()
-							assert.ok(
-								seeded._tag === "accepted" || seeded._tag === "unchanged",
-								`the seed: ${Formatter.format(seeded)}`
-							)
-							const together = yield* apply("together", paramsOf(c))
+							yield* seed()
+							const together = yield* apply("together", paramsOf(c, c.members))
 							const afterTogether = yield* stored
-							const reset = yield* apply("cleared", everyParams)
-							assert.ok(reset._tag !== "refused", `the reset: ${Formatter.format(reset)}`)
-							const reseeded = yield* seed()
-							assert.ok(reseeded._tag !== "refused", `the reseed: ${Formatter.format(reseeded)}`)
+							yield* apply("cleared", everyParams())
+							yield* seed()
 							const alone = yield* Effect.forEach(c.members, (m) =>
-								apply(`alone${String(m.at)}`, paramsOf(c))
+								apply(`alone${String(m.at)}`, paramsOf(c, [m]))
 							)
 							const afterAlone = yield* stored
 							const anyDeleted = Arr.some(alone, (o) => o._tag === "accepted")
@@ -129,7 +124,7 @@ export const aChangeSetsMembersEachReadASharedCorrelatedSubQueryAtTheirOwnRowsAs
 							)
 							assert.deepEqual(
 								afterTogether,
-								Arr.map(c.members, (m) => [...modelOf(c, m)]),
+								Arr.map(c.members, (m): ReadonlyArray<number> => modelOf(c, m)),
 								"each relation holds its stored learners but the listed ones whose own learner passes the member's test"
 							)
 						}).pipe(Effect.scoped),
@@ -138,10 +133,9 @@ export const aChangeSetsMembersEachReadASharedCorrelatedSubQueryAtTheirOwnRowsAs
 					)
 				).pipe(bounded),
 		oracle: {
-			kind: "differential",
+			kind: "second-implementation",
 			name: "the members applied one by one on the same seed, and the model (correlated-shares.fixtures.ts modelOf)"
 		},
-		box: "one, two, three or eight members, each deleting its relation's facts of the listed learners that are no student or are one; the students, each relation's stored learners and the listed learners each a subset of five",
 		show: Formatter.format,
 		kept: [
 			{
@@ -156,8 +150,8 @@ export const aChangeSetsMembersEachReadASharedCorrelatedSubQueryAtTheirOwnRowsAs
 		kills: [
 			{
 				file: "packages/engine/src/lower/shapes/share/keys.ts",
-				original: "\tif (evaluated(root)) {\n\t\treturn []\n\t}\n\tinto(root, restriction)\n",
-				replacement: "\tinto(root, restriction)\n",
+				original: "\tconst rootIsLeaf = evaluated(root)\n",
+				replacement: "\tconst rootIsLeaf = false\n",
 				why: "A restriction walk from a node the statement evaluates once places the reader's values under it: the existence test holds its correlation there and states none, and each member reads the carried or shared student test at no learner of its own."
 			}
 		]

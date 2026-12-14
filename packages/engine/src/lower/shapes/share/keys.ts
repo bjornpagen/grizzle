@@ -2186,7 +2186,8 @@ export const restrictionWalk = <V>(
 	 * learner "under" the carried node, so each read the carrier at no learner: any listed student kept every listed
 	 * learner's name).
 	 */
-	if (evaluated(root)) {
+	const rootIsLeaf = evaluated(root)
+	if (rootIsLeaf) {
 		return []
 	}
 	into(root, restriction)
