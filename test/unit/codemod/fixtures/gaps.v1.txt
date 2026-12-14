@@ -24,3 +24,17 @@ export const latest = g
 /** A parameter outside a rule, and a write. */
 const skuParam = () => g.param("sku", Product.fields.sku)
 export const remove = g.ChangeSet.empty(Shop).delete(Order, g.query(Shop).rule((r) => r.match(Order, { sku: skuParam() }).find({ sku: skuParam() })))
+
+/** A workload: its live read becomes a watch, whose freshness v1 never states; its read answered once stays a read. */
+export const clerkWorkload = g.workload(Clerk, {
+	ordersNow: g.query(Shop).rule((r) => {
+		const { sku, at } = g.v(Order, "order")
+		return r.match(Order, { sku, at }).find({ sku, at })
+	}),
+	ordersOnce: g.answered(
+		g.query(Shop).rule((r) => {
+			const { sku } = g.v(Order, "order")
+			return r.match(Order, { sku }).find({ sku })
+		})
+	)
+})

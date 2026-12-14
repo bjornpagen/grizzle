@@ -10,7 +10,9 @@ export const Product = g.relation(
 	{ sku: Sku, name: g.str.bytes(120), kind: Kind.one, price: g.int8 },
 	(r) => [r.sku]
 )
-export const Stock = g.relation("Stock", { sku: Sku, count: g.natural }, (r) => [r.sku])
+const ProductLockGroup = g.lockGroup("Product", { sku: Sku }, g.anyFirstInsert, g.keyed, g.kept)
+
+export const Stock = g.mutable(ProductLockGroup, "Stock", { sku: Sku, count: g.natural }, (r) => [r.sku])
 export const Order = g.relation("Order", { sku: Sku, at: g.natural }, (r) => [r.sku, r.at])
 export const Discontinued = g.relation("Discontinued", { sku: Sku }, (r) => [r.sku])
 
@@ -18,7 +20,9 @@ export const Shop = g.schema(
 	"Shop",
 	[Product, Stock, Order, Discontinued],
 	[
-		g.inclusion("Stock_sku_in_Product_sku", g.hidden, g.on(Stock, (x) => [x.sku]), g.on(Product, (x) => [x.sku])),
+		ProductLockGroup,
+		// source: the catalog
+		g.inclusion("stockedProduct", g.hidden, g.on(Stock, (x) => [x.sku]), g.on(Product, (x) => [x.sku])),
 		g.inclusion("Order_sku_pred_at_in_Order_sku_at", g.hidden, g.on(Order, (x) => [x.sku, g.pred(x.at)]), g.on(Order, (x) => [x.sku, x.at])),
 		g.key("Product_name_key", g.hidden, g.on(Product, (x) => [x.name])),
 		g.tupleConstraint("PricePositive", g.hidden, Product, (p) => g.gt(p.price, 0n)),
@@ -46,3 +50,21 @@ export const inStock = g
 			}) }, g.many
 	)
 	.orderBy((h) => [g.asc(h.price), g.desc(h.sku)])
+
+/** Every product, read once. */
+export const products = g.query("products", Shop).rule((r) => {
+		const { sku, name } = r.vars({ product: Product }).product
+		return r.atom(Product, { sku, name }).project({ sku, name })
+	})
+
+/** Places the caller's orders and restocks a product as another stands, answering with its stock. */
+export const placeOrders = g.updateProgram("placeOrders", Shop, g.call).params({ order: g.tuplesOf(Order), like: Sku }).changes((u, p) => [u.insert(Order, p.order), u.update(Stock,
+		(r, p) => {
+			const { sku, count } = r.vars({ stock: Stock }).stock
+			return r.atom(Stock, { sku: p.like, count }).atom(Stock, { sku }).project({ sku, count })
+		}
+	), u.readBack("stock", (q) => q.rule((r) => {
+			const { sku, count } = r.vars({ stock: Stock }).stock
+			return r.atom(Stock, { sku, count }).project({ sku, count })
+		})
+	)], [])

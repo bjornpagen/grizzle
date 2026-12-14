@@ -37,6 +37,7 @@
 
 import MagicString from "magic-string"
 import { parseSync } from "oxc-parser"
+import type { Project } from "#scripts/codemod/project.ts"
 
 /** A construct the codemod left as a gap: what it is, the Next feature it waits on, and where it stood. */
 export interface Gap {
@@ -54,21 +55,21 @@ export interface Rewritten {
 /** What Next's API exports, by path: `["str", "matching"]` is `g.str.matching`. */
 export type Surface = (path: ReadonlyArray<string>) => boolean
 
-interface AstNode {
+export interface AstNode {
 	readonly type: string
 	readonly start: number
 	readonly end: number
 }
 
-const isNode = (v: unknown): v is AstNode =>
+export const isNode = (v: unknown): v is AstNode =>
 	typeof v === "object" && v !== null && typeof Reflect.get(v, "type") === "string"
 
-const child = (n: AstNode, k: string): AstNode | undefined => {
+export const child = (n: AstNode, k: string): AstNode | undefined => {
 	const v: unknown = Reflect.get(n, k)
 	return isNode(v) ? v : undefined
 }
 
-const childList = (n: AstNode, k: string): ReadonlyArray<AstNode> => {
+export const childList = (n: AstNode, k: string): ReadonlyArray<AstNode> => {
 	const v: unknown = Reflect.get(n, k)
 	return Array.isArray(v) ? v.filter(isNode) : []
 }
@@ -78,24 +79,24 @@ const textOf = (n: AstNode, k: string): string | undefined => {
 	return typeof v === "string" ? v : undefined
 }
 
-const childrenOf = (n: AstNode): ReadonlyArray<AstNode> =>
+export const childrenOf = (n: AstNode): ReadonlyArray<AstNode> =>
 	Object.entries(n).flatMap(([k, v]: readonly [string, unknown]) =>
 		k === "parent" ? [] : Array.isArray(v) ? v.filter(isNode) : isNode(v) ? [v] : []
 	)
 
 /** A string literal's value. */
-const stringValue = (n: AstNode | undefined): string | undefined =>
+export const stringValue = (n: AstNode | undefined): string | undefined =>
 	n?.type === "Literal"
 		? typeof Reflect.get(n, "value") === "string"
 			? textOf(n, "value")
 			: undefined
 		: undefined
 
-const identName = (n: AstNode | undefined): string | undefined =>
+export const identName = (n: AstNode | undefined): string | undefined =>
 	n?.type === "Identifier" ? textOf(n, "name") : undefined
 
 /** A member access's property name, where it is a plain one. */
-const memberName = (n: AstNode | undefined): string | undefined =>
+export const memberName = (n: AstNode | undefined): string | undefined =>
 	n?.type === "MemberExpression" && Reflect.get(n, "computed") === false
 		? identName(child(n, "property"))
 		: undefined
@@ -122,8 +123,21 @@ const AWAITS: ReadonlyMap<string, string> = new Map([
 	["g.unit", "lockGroup_firstInsert_and_retention"],
 	["g.unit.sealed", "lockGroup_firstInsert_and_retention"],
 	["g.mutable", "mutable_relation_under_its_lockGroup"],
-	["g.ChangeSet", "updateProgram_from_changeSet"],
+	["g.ChangeSet", "updateProgram_composition"],
+	["g.ChangeSet.sequence", "change_strata"],
+	["changeSet", "updateProgram_composition"],
+	["changeSet.read", "readBack_over_delta"],
+	["changeSet.insertAll", "insertAll_record_of_relations"],
+	["changeSet.insertAllComputed", "computed_tuples"],
+	["changeSet.putAllComputed", "computed_tuples"],
+	["changeSet.deleteWhere", "delete_by_fields"],
+	["changeSet.name", "program_name"],
+	["changeSet.insert.tuples", "change_tuples_form"],
+	["changeSet.put.tuples", "change_tuples_form"],
+	["changeSet.update.tuples", "change_tuples_form"],
+	["changeSet.delete.tuples", "change_tuples_form"],
 	["g.workload", "principal_reads_and_updates_by_name"],
+	["watch.freshness", "freshness_v1_states_none"],
 	["g.role", "principal_and_policies"],
 	["g.login", "loginRole"],
 	["g.answered", "principal_reads_by_name"],
@@ -289,13 +303,19 @@ interface QueryCtx {
 const PARAMS_CANDIDATES = ["p", "params", "$p", "$params"] as const
 
 /** Rewrites one module. `surface` answers whether Next's API holds a path. */
-export const rewrite = (file: string, source: string, surface: Surface): Rewritten => {
+export const rewrite = (
+	file: string,
+	source: string,
+	surface: Surface,
+	project: Project
+): Rewritten => {
 	const parsed = parseSync(file, source, { lang: file.endsWith(".tsx") ? "tsx" : "ts" })
 	const program: unknown = parsed.program
 	if (!isNode(program) || parsed.errors.length > 0) {
 		return { code: source, gaps: [], changed: false }
 	}
 	const ms = new MagicString(source)
+	const comments: ReadonlyArray<{ readonly start: number; readonly end: number }> = parsed.comments
 	const gaps: Array<Gap> = []
 	const parents = new Map<AstNode, AstNode>()
 	const index = (n: AstNode): void => {
@@ -361,7 +381,10 @@ export const rewrite = (file: string, source: string, surface: Surface): Rewritt
 	const original = (n: AstNode): string => source.slice(n.start, n.end)
 
 	/** Replaces `n` by a gap naming `construct`, the original kept in a comment. */
+	const gapped: Array<AstNode> = []
+	const inGap = (n: AstNode): boolean => gapped.some((g0) => g0.start <= n.start && n.end <= g0.end)
 	const gap = (n: AstNode, construct: string): void => {
+		gapped.push(n)
 		const awaits = awaitsOf(construct)
 		gaps.push({ construct, awaits, line: lineOf(n.start) })
 		ms.overwrite(
@@ -416,6 +439,12 @@ export const rewrite = (file: string, source: string, surface: Surface): Rewritt
 		}
 	}
 
+	/** A program's name: the key its one workload entry serves it under, or the name it is bound at. */
+	const servedOrBound = (n: AstNode): string | undefined => {
+		const bound = boundName(n)
+		return bound === undefined ? undefined : (project.servedName(file, bound) ?? bound)
+	}
+
 	/** The identifiers a subtree names, to pick a parameter name none shadows. */
 	const namesIn = (n: AstNode): ReadonlySet<string> => {
 		const out = new Set<string>()
@@ -447,8 +476,6 @@ export const rewrite = (file: string, source: string, surface: Surface): Rewritt
 		}
 		return undefined
 	}
-
-	// Reads
 
 	interface Link {
 		readonly method: string
@@ -698,7 +725,9 @@ export const rewrite = (file: string, source: string, surface: Surface): Rewritt
 		}
 		const named = links.find((l) => l.method === "named")
 		const name =
-			named === undefined ? boundName(outer) : stringValue(childList(named.call, "arguments")[0])
+			named === undefined
+				? servedOrBound(outer)
+				: stringValue(childList(named.call, "arguments")[0])
 		const head = links[0]
 		const layer = head === undefined ? undefined : childList(head.call, "arguments")[0]
 		if (
@@ -751,7 +780,555 @@ export const rewrite = (file: string, source: string, surface: Surface): Rewritt
 		scope.query.usesParams.add(scope.fn)
 	}
 
-	// Terms and statements
+	/** A parameter declared once and read by rules: `const kind = g.param("kind", T)`. */
+	interface ParamConst {
+		readonly name: string
+		readonly type: AstNode
+		readonly declarator: AstNode
+		typeText: string | undefined
+		refs: number
+		replaced: number
+	}
+	const paramConsts: Array<ParamConst & { readonly id: string; readonly within: AstNode }> = []
+	/** The innermost parameter constant a reference to `id` at `n` reads, its declaration's scope holding `n`. */
+	const paramConstAt = (id: string, n: AstNode): ParamConst | undefined => {
+		const pc = paramConsts
+			.filter((c) => c.id === id && c.within.start <= n.start && n.end <= c.within.end)
+			.toSorted((a, b) => b.within.start - a.within.start)[0]
+		if (pc === undefined) {
+			return undefined
+		}
+		for (let at = parents.get(n); at !== undefined && at !== pc.within; at = parents.get(at)) {
+			if (declares(at, id, pc.declarator)) {
+				return undefined
+			}
+		}
+		return pc
+	}
+	/** The names a binding pattern binds. */
+	const patternNames = (p: AstNode | undefined): ReadonlyArray<string> => {
+		if (p === undefined) {
+			return []
+		}
+		const name = identName(p)
+		if (name !== undefined) {
+			return [name]
+		}
+		switch (p.type) {
+			case "ObjectPattern":
+				return childList(p, "properties").flatMap((q) =>
+					patternNames(q.type === "RestElement" ? child(q, "argument") : child(q, "value"))
+				)
+			case "ArrayPattern":
+				return childList(p, "elements").flatMap(patternNames)
+			case "AssignmentPattern":
+				return patternNames(child(p, "left"))
+			case "RestElement":
+				return patternNames(child(p, "argument"))
+			default:
+				return []
+		}
+	}
+	/** Whether a scope declares `id` itself (a parameter, or a declaration among its statements), but for `except`. */
+	const declares = (scope: AstNode, id: string, except: AstNode): boolean => {
+		if (isFunction(scope)) {
+			return childList(scope, "params").some((p) => patternNames(p).includes(id))
+		}
+		return childList(scope, "body").some(
+			(stmt) =>
+				stmt.type === "VariableDeclaration" &&
+				childList(stmt, "declarations").some(
+					(d) => d !== except && patternNames(child(d, "id")).includes(id)
+				)
+		)
+	}
+	/** The scope a declaration is visible in: the nearest enclosing function body, block or module. */
+	const scopeOf = (n: AstNode): AstNode => {
+		let at = parents.get(n)
+		while (
+			at !== undefined &&
+			!["BlockStatement", "FunctionBody", "Program", "ArrowFunctionExpression"].includes(at.type)
+		) {
+			at = parents.get(at)
+		}
+		return at ?? program
+	}
+
+	/** Whether an identifier stands where it is read: not a property's name, a member's, nor a binding. */
+	const isReference = (n: AstNode): boolean => {
+		const p = parents.get(n)
+		if (p === undefined) {
+			return false
+		}
+		if (
+			p.type === "MemberExpression" &&
+			child(p, "property") === n &&
+			Reflect.get(p, "computed") === false
+		) {
+			return false
+		}
+		if (
+			p.type === "Property" &&
+			child(p, "key") === n &&
+			(Reflect.get(p, "shorthand") !== true || child(p, "value") !== n)
+		) {
+			return false
+		}
+		if (p.type === "Property" && parents.get(p)?.type === "ObjectPattern") {
+			return false
+		}
+		return (
+			!(p.type === "VariableDeclarator" && child(p, "id") === n) &&
+			!p.type.startsWith("Import") &&
+			!["ArrayPattern", "AssignmentPattern", "RestElement"].includes(p.type)
+		)
+	}
+
+	/** A parameter constant's type, as Next spells it. */
+	const paramTypeText = (pc: ParamConst): string => {
+		if (pc.typeText === undefined) {
+			visit(pc.type, undefined)
+			pc.typeText = slice(pc.type)
+		}
+		return pc.typeText
+	}
+
+	interface Unit {
+		readonly call: AstNode
+		readonly name: string
+		readonly heading: AstNode
+		readonly fields: ReadonlyArray<readonly [string, string]>
+		readonly sealed: boolean
+		readonly borrows: string
+		group: string | undefined
+	}
+
+	interface RelationDecl {
+		readonly id: string
+		readonly call: AstNode
+		readonly statement: AstNode
+		readonly keys: ReadonlyArray<string>
+		readonly types: ReadonlyMap<string, string>
+	}
+
+	const units: Array<Unit> = []
+	const relations = new Map<string, RelationDecl>()
+	const mutableOf = new Map<string, Unit>()
+	const lawNames = new Map<AstNode, string>()
+
+	const fieldsOf = (heading: AstNode): ReadonlyArray<readonly [string, string]> | undefined => {
+		if (heading.type !== "ObjectExpression") {
+			return undefined
+		}
+		const out: Array<readonly [string, string]> = []
+		for (const p of childList(heading, "properties")) {
+			const k = child(p, "key")
+			const v = child(p, "value")
+			const name = identName(k) ?? stringValue(k)
+			if (p.type !== "Property" || name === undefined || v === undefined) {
+				return undefined
+			}
+			out.push([name, original(v)])
+		}
+		return out
+	}
+
+	/** The top-level statement a node stands in. */
+	const statementOf = (n: AstNode): AstNode => {
+		let at = n
+		for (let p = parents.get(at); p !== undefined && p.type !== "Program"; p = parents.get(at)) {
+			at = p
+		}
+		return at
+	}
+
+	/** A declaration through a law wrapper: `g.law(entry, d)` is `d`. */
+	const unwrapLaw = (n: AstNode | undefined): AstNode | undefined =>
+		n?.type === "CallExpression" && gPath(child(n, "callee"))?.join(".") === "law"
+			? childList(n, "arguments")[1]
+			: n
+
+	/** The module's top-level constants, by name: a relation's key may be one (`const KEY = ["a"] as const`). */
+	const constants = new Map<string, AstNode>()
+	for (const stmt of childList(program, "body")) {
+		const declaration = stmt.type === "ExportNamedDeclaration" ? child(stmt, "declaration") : stmt
+		for (const d of declaration?.type === "VariableDeclaration"
+			? childList(declaration, "declarations")
+			: []) {
+			const id = identName(child(d, "id"))
+			let init = child(d, "init")
+			while (
+				init !== undefined &&
+				(init.type === "TSAsExpression" || init.type === "TSSatisfiesExpression")
+			) {
+				init = child(init, "expression")
+			}
+			if (id !== undefined && init !== undefined) {
+				constants.set(id, init)
+			}
+		}
+	}
+
+	/** A relation's key attributes: an array literal of their names, or a module constant holding one. */
+	const keyNames = (keys: AstNode | undefined): ReadonlyArray<string | undefined> => {
+		const id = identName(keys)
+		const list = id === undefined ? keys : constants.get(id)
+		return list?.type === "ArrayExpression" ? childList(list, "elements").map(stringValue) : []
+	}
+
+	const plan = (): void => {
+		const walk = (n: AstNode): void => {
+			if (n.type === "CallExpression") {
+				const key = gPath(child(n, "callee"))?.join(".")
+				const args = childList(n, "arguments")
+				if (key === "unit" || key === "unit.sealed") {
+					const [name, heading, borrows] = args
+					const fields = heading === undefined ? undefined : fieldsOf(heading)
+					const n0 = stringValue(name)
+					const b = stringValue(borrows)
+					if (
+						heading !== undefined &&
+						fields !== undefined &&
+						n0 !== undefined &&
+						(b === "keyed" || b === "bulk")
+					) {
+						units.push({
+							call: n,
+							name: n0,
+							heading,
+							fields,
+							sealed: key === "unit.sealed",
+							borrows: b,
+							group: undefined
+						})
+					}
+				}
+				if (key === "law") {
+					const [entry, decl] = args
+					const nameProp =
+						entry === undefined
+							? undefined
+							: childList(entry, "properties").find((p) => identName(child(p, "key")) === "name")
+					const lawName = stringValue(nameProp === undefined ? undefined : child(nameProp, "value"))
+					if (decl !== undefined && lawName !== undefined) {
+						lawNames.set(decl, lawName)
+					}
+				}
+			}
+			if (n.type === "VariableDeclarator") {
+				const id = identName(child(n, "id"))
+				const init = child(n, "init")
+				const call = unwrapLaw(init)
+				const path =
+					call?.type === "CallExpression" ? gPath(child(call, "callee"))?.join(".") : undefined
+				const args = call === undefined ? [] : childList(call, "arguments")
+				if (id !== undefined && call !== undefined && path === "param" && args.length === 2) {
+					const name = stringValue(args[0])
+					const type = args[1]
+					if (name !== undefined && type !== undefined && init === call) {
+						paramConsts.push({
+							id,
+							within: scopeOf(n),
+							name,
+							type,
+							declarator: n,
+							typeText: undefined,
+							refs: 0,
+							replaced: 0
+						})
+					}
+				}
+				if (
+					id !== undefined &&
+					call !== undefined &&
+					(path === "relation" || path === "relation.generated") &&
+					args.length >= 3
+				) {
+					const [, heading, keys] = args
+					const fields = heading === undefined ? undefined : fieldsOf(heading)
+					const k = keyNames(keys)
+					if (fields !== undefined && k.length > 0 && k.every((a) => a !== undefined)) {
+						relations.set(id, {
+							id,
+							call,
+							statement: statementOf(n),
+							keys: k.flatMap((a) => (a === undefined ? [] : [a])),
+							types: new Map(fields)
+						})
+					}
+				}
+			}
+			childrenOf(n).forEach(walk)
+		}
+		walk(program)
+		const refs = (n: AstNode): void => {
+			const name = identName(n)
+			const pc = name === undefined ? undefined : paramConstAt(name, n)
+			if (pc !== undefined && isReference(n)) {
+				pc.refs += 1
+			}
+			childrenOf(n).forEach(refs)
+		}
+		refs(program)
+		const taken = namesIn(program)
+		const walkMutables = (n: AstNode): void => {
+			if (n.type === "CallExpression" && gPath(child(n, "callee"))?.join(".") === "mutable") {
+				const target = identName(childList(n, "arguments")[0])
+				const r = target === undefined ? undefined : relations.get(target)
+				const matching =
+					r === undefined
+						? []
+						: units.filter(
+								(u) =>
+									u.fields.length <= r.keys.length &&
+									u.fields.every(([f, t], i) => r.keys[i] === f && r.types.get(f) === t)
+							)
+				const [u, ...more] = matching
+				if (target !== undefined && u !== undefined && more.length === 0) {
+					if (u.group === undefined) {
+						let g0 = `${u.name.replaceAll(/[^\w$]/gu, "_")}LockGroup`
+						while (taken.has(g0)) {
+							g0 = `${g0}_`
+						}
+						u.group = g0
+					}
+					mutableOf.set(target, u)
+				}
+			}
+			childrenOf(n).forEach(walkMutables)
+		}
+		walkMutables(program)
+	}
+
+	/** A unit's lock group: its name, key, first insert (a sealed unit's is one transaction's), locking, kept. */
+	const lockGroupText = (u: Unit): string => {
+		visit(u.heading, undefined)
+		return `${G}.lockGroup(${JSON.stringify(u.name)}, ${slice(u.heading)}, ${G}.${u.sealed ? "writeOnce" : "anyFirstInsert"}, ${G}.${u.borrows}, ${G}.kept)`
+	}
+
+	/** Declares each lock group a mutable relation is under before the first relation under it. */
+	const declareGroups = (): void => {
+		for (const u of units) {
+			const group = u.group
+			if (group === undefined) {
+				continue
+			}
+			const first = [...mutableOf]
+				.filter(([, v]) => v === u)
+				.flatMap(([id]) => {
+					const r = relations.get(id)
+					return r === undefined ? [] : [r.statement]
+				})
+				.toSorted((a, b) => a.start - b.start)[0]
+			if (first !== undefined) {
+				ms.appendLeft(first.start, `const ${group} = ${lockGroupText(u)}\n\n`)
+			}
+		}
+	}
+
+	/** Removes an element of an array literal with its separator. */
+	const removeElement = (n: AstNode): boolean => {
+		const p = parents.get(n)
+		if (p?.type !== "ArrayExpression") {
+			return false
+		}
+		const elements = childList(p, "elements")
+		const i = elements.indexOf(n)
+		const next = elements[i + 1]
+		const prev = elements[i - 1]
+		if (next !== undefined) {
+			ms.remove(n.start, next.start)
+		} else if (prev !== undefined) {
+			ms.remove(prev.end, n.end)
+		} else {
+			ms.remove(n.start, n.end)
+		}
+		return true
+	}
+
+	interface CsLink {
+		readonly method: string
+		readonly call: AstNode
+	}
+
+	/** The links of a change set chain, `g.ChangeSet.empty(L)` first, or undefined. */
+	const changeSetChain = (outer: AstNode): ReadonlyArray<CsLink> | undefined => {
+		const links: Array<CsLink> = []
+		let at: AstNode | undefined = outer
+		while (at?.type === "CallExpression") {
+			const callee = child(at, "callee")
+			const path = gPath(callee)
+			if (path !== undefined) {
+				if (path.join(".") === "ChangeSet.empty") {
+					links.unshift({ method: "empty", call: at })
+					return links
+				}
+				return undefined
+			}
+			const method = memberName(callee)
+			if (method === undefined || callee === undefined) {
+				return undefined
+			}
+			links.unshift({ method, call: at })
+			at = child(callee, "object")
+		}
+		return undefined
+	}
+
+	const CHANGE_OPS: ReadonlySet<string> = new Set(["insert", "put", "update", "delete"])
+
+	/** A change's tuples as Next takes them: the caller's (`[]`), or one rule's; undefined where neither. */
+	const tuplesForm = (n: AstNode | undefined): "caller" | AstNode | undefined => {
+		if (n?.type === "ArrayExpression" && childList(n, "elements").length === 0) {
+			return "caller"
+		}
+		const chain = n === undefined ? undefined : queryChain(n)
+		const [q, rule, ...rest] = chain ?? []
+		const fn = rule === undefined ? undefined : childList(rule.call, "arguments")[0]
+		return q !== undefined &&
+			rule?.method === "rule" &&
+			rest.length === 0 &&
+			unsupportedLink(chain ?? []) === undefined &&
+			fn !== undefined
+			? fn
+			: undefined
+	}
+
+	/** Why a change set has no mechanical translation, or undefined where it has one. */
+	const changeSetRefusal = (links: ReadonlyArray<CsLink>): string | undefined => {
+		for (const l of links.slice(1)) {
+			const args = childList(l.call, "arguments")
+			if (CHANGE_OPS.has(l.method)) {
+				if (args.length !== 2 || tuplesForm(args[1]) === undefined) {
+					return `changeSet.${l.method}.tuples`
+				}
+				continue
+			}
+			if (l.method === "read") {
+				const [name, fn] = args
+				const body = fn === undefined ? undefined : returned(fn)
+				const param = fn === undefined ? undefined : identName(childList(fn, "params")[0])
+				const inner = body === undefined ? undefined : queryChain(body)
+				if (
+					stringValue(name) === undefined ||
+					!isFunction(fn) ||
+					inner === undefined ||
+					unsupportedLink(inner) !== undefined ||
+					(param !== undefined && body !== undefined && namesIn(body).has(param))
+				) {
+					return "changeSet.read"
+				}
+				continue
+			}
+			return `changeSet.${l.method}`
+		}
+		return undefined
+	}
+
+	const rewriteChangeSet = (outer: AstNode, links: ReadonlyArray<CsLink>): void => {
+		const refusal = changeSetRefusal(links)
+		const name = servedOrBound(outer)
+		const head = links[0]
+		const layer = head === undefined ? undefined : childList(head.call, "arguments")[0]
+		if (refusal !== undefined || name === undefined || head === undefined || layer === undefined) {
+			gap(outer, refusal ?? "changeSet.name")
+			return
+		}
+		const taken = namesIn(outer)
+		const paramsName = PARAMS_CANDIDATES.find((c) => !taken.has(c)) ?? "$$params"
+		const u = ["u", "update", "$u"].find((c) => !taken.has(c)) ?? "$update"
+		const ctx: QueryCtx = { params: new Map(), paramsName, usesParams: new Set(), conflict: false }
+		visit(layer, undefined)
+		ms.overwrite(
+			head.call.start,
+			head.call.end,
+			`${G}.updateProgram(${JSON.stringify(name)}, ${slice(layer)}, ${G}.call)`
+		)
+		let prev = head.call
+		links.slice(1).forEach((l, i) => {
+			const args = childList(l.call, "arguments")
+			const [first, second] = args
+			if (first === undefined || second === undefined) {
+				return
+			}
+			const lead = i === 0 ? "" : ", "
+			if (l.method === "read") {
+				const body = returned(second)
+				const inner = body === undefined ? undefined : queryChain(body)
+				if (body === undefined || inner === undefined) {
+					return
+				}
+				const q = ["q", "read", "$q"].find((c) => !namesIn(second).has(c)) ?? "$read"
+				ms.overwrite(prev.end, first.start, `${lead}${u}.readBack(`)
+				ms.overwrite(second.start, body.start, `(${q}) => `)
+				if (body.end < second.end) {
+					ms.overwrite(body.end, second.end, "")
+				}
+				rewriteChain(inner, ctx, q)
+			} else {
+				ms.overwrite(prev.end, first.start, `${lead}${u}.${l.method}(`)
+				visit(first, undefined)
+				const form = tuplesForm(second)
+				if (form === "caller") {
+					const param = (identName(first) ?? memberName(first) ?? "rows").replace(/^./u, (c) =>
+						c.toLowerCase()
+					)
+					const typeText = `${G}.tuplesOf(${slice(first)})`
+					const had = ctx.params.get(param)
+					if (had !== undefined && had !== typeText) {
+						ctx.conflict = true
+					}
+					ctx.params.set(param, typeText)
+					ms.overwrite(
+						second.start,
+						second.end,
+						`${paramsName}${IDENTIFIER.test(param) ? `.${param}` : `[${JSON.stringify(param)}]`}`
+					)
+				} else if (form !== undefined) {
+					rewriteRule(form, ctx)
+					ms.overwrite(second.start, form.start, "")
+					ms.overwrite(form.end, second.end, "")
+				}
+			}
+			prev = l.call
+		})
+		if (ctx.conflict) {
+			gaps.push({ construct: "g.param", awaits: awaitsOf("g.param"), line: lineOf(outer.start) })
+		}
+		if (ctx.params.size > 0) {
+			const entries = [...ctx.params].map(([k, t]) => `${keyText(k)}: ${t}`).join(", ")
+			ms.appendLeft(head.call.end, `.params({ ${entries} })`)
+		}
+		ms.appendLeft(
+			head.call.end,
+			`.changes((${u}${ctx.params.size > 0 ? `, ${paramsName}` : ""}) => [`
+		)
+		ms.appendLeft(prev.end, "], [])")
+	}
+
+	/** Replaces a wrapper call by a gap whose argument is its first argument rewritten, the rest kept as a comment. */
+	const gapWrapper = (call: AstNode, construct: string, scope: RuleScopeCtx | undefined): void => {
+		const [first, ...rest] = childList(call, "arguments")
+		if (first === undefined) {
+			gap(call, construct)
+			return
+		}
+		const awaits = awaitsOf(construct)
+		gaps.push({ construct, awaits, line: lineOf(call.start) })
+		visit(first, scope)
+		ms.overwrite(call.start, first.start, `${gapName(construct, awaits)}(`)
+		const last = rest.at(-1)
+		ms.overwrite(
+			first.end,
+			call.end,
+			last === undefined
+				? ")"
+				: `, /* v1: ${source
+						.slice(first.end, last.end)
+						.replace(/^\s*,\s*/u, "")
+						.replaceAll("*/", "*\\/")} */)`
+		)
+	}
 
 	/** A side's terms as a callback over its row: `"a"` is `x.a`, `g.pred("b")` is `g.pred(x.b)`. */
 	const sideTerms = (terms: ReadonlyArray<AstNode>, row: string): string | undefined => {
@@ -817,6 +1394,39 @@ export const rewrite = (file: string, source: string, surface: Surface): Rewritt
 	}
 
 	/**
+	 * A v1 workload's record of programs, by the keys it serves them under: each live read (a read not answered once)
+	 * becomes a watch of itself under its key, whose freshness v1 never states, a gap; every other entry is rewritten.
+	 */
+	const workloadEntries = (record: AstNode, scope: RuleScopeCtx | undefined): void => {
+		for (const p of childList(record, "properties")) {
+			const k = child(p, "key")
+			const entry = identName(k) ?? stringValue(k)
+			const value = child(p, "value")
+			if (p.type !== "Property" || entry === undefined || value === undefined) {
+				visit(p, scope)
+				continue
+			}
+			const local = identName(value)
+			const inline = local === undefined ? queryChain(value) : undefined
+			const kind =
+				local === undefined
+					? inline === undefined
+						? undefined
+						: "read"
+					: project.kindOf(file, local)
+			if (Reflect.get(p, "shorthand") !== true) {
+				visit(value, scope)
+			}
+			if (kind === "read") {
+				const fresh = awaitsOf("watch.freshness")
+				gaps.push({ construct: "watch.freshness", awaits: fresh, line: lineOf(value.start) })
+				const watched = `${G}.watch(${JSON.stringify(entry)}, ${local ?? slice(value)}, ${gapName("watch.freshness", fresh)}())`
+				ms.overwrite(p.start, p.end, `${keyText(entry)}: ${watched}`)
+			}
+		}
+	}
+
+	/**
 	 * Rewrites a call whose callee is a v1 path, or gaps it; true where it was handled (its children visited as the
 	 * rewrite needs).
 	 */
@@ -835,6 +1445,149 @@ export const rewrite = (file: string, source: string, surface: Surface): Rewritt
 			}
 		}
 		const [ns0, ns1] = path
+		if (key === "answered" && args.length === 1 && args[0] !== undefined) {
+			const arg = args[0]
+			visit(arg, scope)
+			ms.overwrite(call.start, arg.start, "")
+			ms.overwrite(arg.end, call.end, "")
+			return true
+		}
+		if ((key === "clocked" || key === "paged") && args.length > 0) {
+			gapWrapper(call, `g.${key}`, scope)
+			return true
+		}
+		if (key === "law" && args.length === 2 && args[1] !== undefined) {
+			const [entry, decl] = args
+			const cited =
+				entry === undefined
+					? undefined
+					: childList(entry, "properties").find((p) => identName(child(p, "key")) === "source")
+			const text =
+				cited === undefined
+					? undefined
+					: (stringValue(child(cited, "value")) ?? original(child(cited, "value") ?? cited))
+			const lineStart = source.lastIndexOf("\n", call.start - 1) + 1
+			const indent = source.slice(lineStart, call.start)
+			const note =
+				text === undefined
+					? ""
+					: indent.trim() === ""
+						? `// source: ${text.replaceAll("\n", " ")}\n${indent}`
+						: `/* source: ${text.replaceAll("*/", "*\\/")} */ `
+			ms.overwrite(call.start, decl.start, note)
+			ms.overwrite(decl.end, call.end, "")
+			visit(decl, scope)
+			return true
+		}
+		if ((key === "unit" || key === "unit.sealed") && args.length === 3) {
+			const u = units.find((x) => x.call === call)
+			if (u !== undefined) {
+				ms.overwrite(call.start, call.end, u.group ?? lockGroupText(u))
+				return true
+			}
+		}
+		if (key === "mutable" && args.length === 1) {
+			const target = identName(args[0])
+			if (target !== undefined && mutableOf.has(target) && removeElement(call)) {
+				return true
+			}
+		}
+		if (
+			key === "workload" &&
+			args.length === 2 &&
+			(args[1]?.type === "ObjectExpression" || args[1]?.type === "Identifier")
+		) {
+			const [role, record] = args
+			if (role !== undefined && record !== undefined) {
+				const awaits = awaitsOf("g.workload")
+				gaps.push({ construct: "g.workload", awaits, line: lineOf(call.start) })
+				ms.overwrite(
+					call.start,
+					record.start,
+					`${gapName("g.workload", awaits)}(/* v1 role: ${original(role)} */ `
+				)
+				ms.overwrite(record.end, call.end, ")")
+				if (record.type === "ObjectExpression") {
+					workloadEntries(record, scope)
+				}
+				return true
+			}
+		}
+		if (key === "domain" && (args.length === 3 || args.length === 4)) {
+			const [, name, base, check] = args
+			if (name !== undefined && base !== undefined) {
+				visit(name, scope)
+				visit(base, scope)
+				if (check !== undefined) {
+					visit(check, scope)
+				}
+				ms.overwrite(
+					call.start,
+					call.end,
+					check === undefined
+						? `${G}.refinement(${slice(name)}, ${slice(base)})`
+						: `${G}.checkedRefinement(${slice(name)}, ${slice(base)}, ${slice(check)})`
+				)
+				return true
+			}
+		}
+		if (key === "relation.generated" && args.length === 4) {
+			const [name, stored, keys, extra] = args
+			const attributes = keyNames(keys)
+			if (
+				name !== undefined &&
+				stored !== undefined &&
+				keys !== undefined &&
+				extra !== undefined &&
+				attributes.length > 0 &&
+				attributes.every((a) => a !== undefined)
+			) {
+				args.forEach((a) => visit(a, scope))
+				const declared = [...relations.values()].find((r) => r.call === call)
+				const group = declared === undefined ? undefined : mutableOf.get(declared.id)?.group
+				ms.overwrite(
+					call.start,
+					call.end,
+					`${G}.${group === undefined ? "relation" : "mutable"}(${group === undefined ? "" : `${group}, `}${slice(name)}, ${G}.withComputed(${slice(stored)}, ${slice(extra)}), (r) => [${attributes.map((a) => `r.${a ?? ""}`).join(", ")}])`
+				)
+				return true
+			}
+		}
+		if (key === "generated" && args.length === 2) {
+			renameCallee("computed")
+			visitArgs()
+			return true
+		}
+		if (key === "derived" && args.length === 2 && args[0] !== undefined && args[1] !== undefined) {
+			const [name, body] = args
+			const links = queryChain(body)
+			const [q, rule, ...rest] = links ?? []
+			const fn = rule === undefined ? undefined : childList(rule.call, "arguments")[0]
+			if (
+				q !== undefined &&
+				rule?.method === "rule" &&
+				rest.length === 0 &&
+				fn !== undefined &&
+				unsupportedLink(links ?? []) === undefined
+			) {
+				const ctx: QueryCtx = {
+					params: new Map(),
+					paramsName: "p",
+					usesParams: new Set(),
+					conflict: false
+				}
+				rewriteRule(fn, ctx)
+				if (ctx.params.size === 0) {
+					visit(name, scope)
+					renameCallee("derivedRelation")
+					ms.overwrite(body.start, fn.start, "")
+					ms.overwrite(fn.end, body.end, "")
+					return true
+				}
+			}
+			gap(call, "g.derived")
+			return true
+		}
 		if (key === "query") {
 			const links = queryChain(call)
 			if (links !== undefined) {
@@ -914,7 +1667,7 @@ export const rewrite = (file: string, source: string, surface: Surface): Rewritt
 			ms.overwrite(call.start, call.end, slice(arg))
 			return true
 		}
-		if (ns0 === "Type" && ns1 === "cast" && args.length === 2) {
+		if (ns0 === "Type" && ns1 === "cast" && (args.length === 2 || args.length === 3)) {
 			const [x, to] = args
 			if (x !== undefined && to !== undefined) {
 				visit(x, scope)
@@ -936,8 +1689,7 @@ export const rewrite = (file: string, source: string, surface: Surface): Rewritt
 		}
 		if (key === "relation" && args.length === 3) {
 			const [name, heading, keys] = args
-			const attributes =
-				keys?.type === "ArrayExpression" ? childList(keys, "elements").map(stringValue) : []
+			const attributes = keyNames(keys)
 			if (
 				name === undefined ||
 				heading === undefined ||
@@ -950,6 +1702,12 @@ export const rewrite = (file: string, source: string, surface: Surface): Rewritt
 			}
 			visit(name, scope)
 			visit(heading, scope)
+			const declared = [...relations.values()].find((r) => r.call === call)
+			const group = declared === undefined ? undefined : mutableOf.get(declared.id)?.group
+			if (group !== undefined) {
+				renameCallee("mutable")
+				ms.appendLeft(name.start, `${group}, `)
+			}
 			ms.overwrite(
 				keys.start,
 				keys.end,
@@ -974,7 +1732,7 @@ export const rewrite = (file: string, source: string, surface: Surface): Rewritt
 			return true
 		}
 		if (key === "contained" && args.length === 2) {
-			const name = inclusionName(args[0], args[1])
+			const name = lawNames.get(call) ?? inclusionName(args[0], args[1])
 			if (name === undefined) {
 				gap(call, "g.contained")
 				return true
@@ -1017,12 +1775,19 @@ export const rewrite = (file: string, source: string, surface: Surface): Rewritt
 				gap(call, "g.key")
 				return true
 			}
-			ms.appendLeft(args[0].start, `${JSON.stringify(uniqueName(`${name}_key`))}, ${G}.hidden, `)
+			ms.appendLeft(
+				args[0].start,
+				`${JSON.stringify(lawNames.get(call) ?? uniqueName(`${name}_key`))}, ${G}.hidden, `
+			)
 			visitArgs()
 			return true
 		}
 		if (key === "check" && args.length === 3 && args[0] !== undefined) {
 			renameCallee("tupleConstraint")
+			const named = lawNames.get(call)
+			if (named !== undefined) {
+				ms.overwrite(args[0].start, args[0].end, JSON.stringify(named))
+			}
 			ms.appendLeft(args[0].end, `, ${G}.hidden`)
 			visitArgs()
 			return true
@@ -1127,6 +1892,42 @@ export const rewrite = (file: string, source: string, surface: Surface): Rewritt
 		if (n.type === "ImportDeclaration") {
 			return
 		}
+		if (n.type === "VariableDeclarator" && paramConsts.some((pc) => pc.declarator === n)) {
+			return
+		}
+		if (n.type === "VariableDeclarator") {
+			const id = identName(child(n, "id"))
+			let init = child(n, "init")
+			while (
+				init !== undefined &&
+				(init.type === "TSAsExpression" || init.type === "TSSatisfiesExpression")
+			) {
+				init = child(init, "expression")
+			}
+			if (id !== undefined && init?.type === "ObjectExpression" && project.isWorkload(file, id)) {
+				workloadEntries(init, scope)
+				return
+			}
+		}
+		if (
+			scope !== undefined &&
+			(n.type === "Identifier" || (n.type === "Property" && Reflect.get(n, "shorthand") === true))
+		) {
+			const ref = n.type === "Property" ? child(n, "value") : n
+			const id = identName(ref)
+			const pc = id === undefined || ref === undefined ? undefined : paramConstAt(id, ref)
+			if (
+				ref !== undefined &&
+				pc !== undefined &&
+				(n.type === "Property" ? parents.get(n)?.type === "ObjectExpression" : isReference(n))
+			) {
+				hoist(scope, pc.name, paramTypeText(pc))
+				const read = `${scope.query.paramsName}${IDENTIFIER.test(pc.name) ? `.${pc.name}` : `[${JSON.stringify(pc.name)}]`}`
+				ms.overwrite(n.start, n.end, n.type === "Property" ? `${id ?? ""}: ${read}` : read)
+				pc.replaced += 1
+				return
+			}
+		}
 		if (n.type === "CallExpression") {
 			const callee = child(n, "callee")
 			const path = gPath(callee)
@@ -1139,10 +1940,31 @@ export const rewrite = (file: string, source: string, surface: Surface): Rewritt
 					rewriteQuery(n, links)
 					return
 				}
+				const cs = changeSetChain(n)
+				if (cs !== undefined) {
+					rewriteChangeSet(n, cs)
+					return
+				}
 				if (scope !== undefined && rewriteRuleCall(n, scope)) {
 					return
 				}
 			}
+		}
+		if (n.type === "MemberExpression" && memberName(n) === "fields") {
+			const of = identName(child(n, "object"))
+			const property = child(n, "property")
+			if (
+				of !== undefined &&
+				property !== undefined &&
+				(relations.has(of) || project.kindOf(file, of) === "relation")
+			) {
+				ms.overwrite(property.start, property.end, "heading")
+				return
+			}
+		}
+		if (n.type === "MemberExpression" && gPath(n)?.join(".") === "instant") {
+			ms.overwrite(n.start, n.end, `${G}.transactionTime`)
+			return
 		}
 		if (n.type === "MemberExpression") {
 			const path = gPath(n)
@@ -1172,6 +1994,30 @@ export const rewrite = (file: string, source: string, surface: Surface): Rewritt
 		}
 	}
 
+	plan()
+	declareGroups()
 	visit(program, undefined)
+	for (const pc of paramConsts) {
+		if (inGap(pc.declarator)) {
+			continue
+		}
+		const init = child(pc.declarator, "init")
+		const declaration = parents.get(pc.declarator)
+		const exported = declaration === undefined ? undefined : parents.get(declaration)
+		if (
+			pc.replaced === pc.refs &&
+			declaration?.type === "VariableDeclaration" &&
+			childList(declaration, "declarations").length === 1 &&
+			exported?.type !== "ExportNamedDeclaration"
+		) {
+			const doc = comments.findLast(
+				(c) => c.end <= declaration.start && source.slice(c.end, declaration.start).trim() === ""
+			)
+			const end = source.startsWith("\n", declaration.end) ? declaration.end + 1 : declaration.end
+			ms.remove(doc?.start ?? declaration.start, source.startsWith("\n", end) ? end + 1 : end)
+		} else if (init !== undefined) {
+			gap(init, "g.param")
+		}
+	}
 	return { code: ms.toString(), gaps, changed: ms.hasChanged() }
 }

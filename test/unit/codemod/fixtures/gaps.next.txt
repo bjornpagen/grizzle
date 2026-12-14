@@ -4,7 +4,7 @@ import * as g from "@bjornpagen/grizzle-schema"
 import { Order, Product, Shop } from "./shop.next.ts"
 
 /** A lock group: v1 states neither its first insert nor its retention. */
-export const rules = [__v1_g_unit__awaits_lockGroup_firstInsert_and_retention(/* v1: g.unit("Product", { sku: Product.fields.sku }, "keyed") */), __v1_g_mutable__awaits_mutable_relation_under_its_lockGroup(/* v1: g.mutable(Product) */)]
+export const rules = [g.lockGroup("Product", { sku: Product.fields.sku }, g.anyFirstInsert, g.keyed, g.kept), __v1_g_mutable__awaits_mutable_relation_under_its_lockGroup(/* v1: g.mutable(Product) */)]
 
 /** An aggregate in a head. */
 export const orderCounts = g.query("orderCounts", Shop).rule((r) => {
@@ -23,4 +23,16 @@ export const latest = __v1_query_attach_option__awaits_variant_or_fact_relation_
 
 /** A parameter outside a rule, and a write. */
 const skuParam = () => __v1_g_param__awaits_query_params_in_scope(/* v1: g.param("sku", Product.fields.sku) */)
-export const remove = __v1_g_ChangeSet_empty__awaits_updateProgram_from_changeSet(/* v1: g.ChangeSet.empty(Shop) */).delete(Order, g.query(__v1_query_name__awaits_query_name(), Shop).rule((r) => r.atom(Order, { sku: skuParam() }).project({ sku: skuParam() })))
+export const remove = g.updateProgram("remove", Shop, g.call).changes((u) => [u.delete(Order, (r) => r.atom(Order, { sku: skuParam() }).project({ sku: skuParam() }))], [])
+
+/** A workload: its live read becomes a watch, whose freshness v1 never states; its read answered once stays a read. */
+export const clerkWorkload = __v1_g_workload__awaits_principal_reads_and_updates_by_name(/* v1 role: Clerk */ {
+	ordersNow: g.watch("ordersNow", g.query("ordersNow", Shop).rule((r) => {
+		const { sku, at } = r.vars({ order: Order }).order
+		return r.atom(Order, { sku, at }).project({ sku, at })
+	}), __v1_watch_freshness__awaits_freshness_v1_states_none()),
+	ordersOnce: g.query("ordersOnce", Shop).rule((r) => {
+			const { sku } = r.vars({ order: Order }).order
+			return r.atom(Order, { sku }).project({ sku })
+		})
+})

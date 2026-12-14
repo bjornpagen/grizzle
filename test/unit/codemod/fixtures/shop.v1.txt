@@ -18,13 +18,18 @@ export const Shop = g.schema(
 	"Shop",
 	[Product, Stock, Order, Discontinued],
 	[
-		g.contained(g.on(Stock, "sku"), g.on(Product, "sku")),
+		g.unit("Product", { sku: Sku }, "keyed"),
+		g.mutable(Stock),
+		g.law({ name: "stockedProduct", source: "the catalog" }, g.contained(g.on(Stock, "sku"), g.on(Product, "sku"))),
 		g.contained(g.on(Order, "sku", g.pred("at")), g.on(Order, "sku", "at")),
 		g.key(g.on(Product, "name")),
 		g.check("PricePositive", Product, (p) => g.Logic.gt(p.price, 0n)),
 		g.mirrors(g.on(Discontinued, "sku"), g.on(g.select(Stock, (s) => g.Logic.eq(s.count, 0n)), "sku"))
 	]
 )
+
+/** The kind a read asks for. */
+const kindParam = g.param("kind", g.closedId(Kind))
 
 /** Each product in stock of a kind, cheapest first, with its orders. */
 export const inStock = g
@@ -33,7 +38,7 @@ export const inStock = g
 		const { sku, name, price } = g.v(Product, "product")
 		const { count } = g.v(Stock, "stock")
 		return r
-			.match(Product, { sku, name, kind: g.param("kind", g.closedId(Kind)), price })
+			.match(Product, { sku, name, kind: kindParam, price })
 			.match(Stock, { sku, count })
 			.where(g.Logic.and([g.Logic.gt(count, 0n), r.not(Discontinued, { sku })]))
 			.find({ sku, name, price })
@@ -48,3 +53,28 @@ export const inStock = g
 		"array"
 	)
 	.orderBy(["price", "asc"], ["sku", "desc"])
+
+/** Every product, read once. */
+export const products = g.answered(
+	g.query(Shop).rule((r) => {
+		const { sku, name } = g.v(Product, "product")
+		return r.match(Product, { sku, name }).find({ sku, name })
+	})
+)
+
+/** Places the caller's orders and restocks a product as another stands, answering with its stock. */
+export const placeOrders = g.ChangeSet.empty(Shop)
+	.insert(Order, [])
+	.update(
+		Stock,
+		g.query(Shop).rule((r) => {
+			const { sku, count } = g.v(Stock, "stock")
+			return r.match(Stock, { sku: g.param("like", Sku), count }).match(Stock, { sku }).find({ sku, count })
+		})
+	)
+	.read("stock", () =>
+		g.query(Shop).rule((r) => {
+			const { sku, count } = g.v(Stock, "stock")
+			return r.match(Stock, { sku, count }).find({ sku, count })
+		})
+	)

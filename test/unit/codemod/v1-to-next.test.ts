@@ -17,6 +17,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
+import { noProject } from "#scripts/codemod/project.ts"
 import { rewrite } from "#scripts/codemod/rewrite.ts"
 import { nextSurface } from "#scripts/codemod/surface.ts"
 import { fileText, repoRoot } from "#test/support/files.ts"
@@ -40,10 +41,10 @@ export const eachV1ModuleRewritesToItsFixture = property.exhaust(
 				const c = cases[i] ?? cases[0]
 				const v1 = yield* fileText(fixture(`${c.name}.v1.txt`))
 				const expected = yield* fileText(fixture(c.expected))
-				const out = rewrite(`${c.name}.ts`, v1, nextSurface)
+				const out = rewrite(`${c.name}.ts`, v1, nextSurface, noProject)
 				assert.equal(out.code, expected, `${c.name}: the rewrite is not its fixture`)
 				assert.equal(
-					rewrite(`${c.name}.ts`, out.code, nextSurface).changed,
+					rewrite(`${c.name}.ts`, out.code, nextSurface, noProject).changed,
 					false,
 					`${c.name}: the rewrite of the rewrite changes it`
 				)

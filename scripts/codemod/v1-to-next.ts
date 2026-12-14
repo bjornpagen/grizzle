@@ -1,12 +1,14 @@
 /**
  * `node scripts/codemod/v1-to-next.ts <file or directory>...`: rewrites every TypeScript module under the paths that
- * imports grizzle v1 (`@bjornpagen/grizzle`) into Next's API, in place (rewrite.ts), and prints one line per gap
+ * imports grizzle v1 (`@bjornpagen/grizzle`) into Next's API, in place (rewrite.ts), every module read first so a
+ * program takes the name its workload serves it under (project.ts), and prints one line per gap
  * left, `file:line construct awaits feature`, then the count of each construct's gaps. A directory is walked whole
  * but for `node_modules` and dot-directories. The rewrite is deterministic: run twice, the second run changes nothing.
  */
 
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
+import { projectOf } from "#scripts/codemod/project.ts"
 import { type Gap, rewrite } from "#scripts/codemod/rewrite.ts"
 import { nextSurface } from "#scripts/codemod/surface.ts"
 
@@ -21,12 +23,20 @@ const modulesUnder = (path: string): ReadonlyArray<string> =>
 
 const all: Array<Gap & { readonly file: string }> = []
 let changed = 0
-for (const file of process.argv.slice(2).flatMap(modulesUnder)) {
+const files = process.argv.slice(2).flatMap((p) => modulesUnder(resolve(p)))
+const project = projectOf(files)
+for (const file of files) {
 	const source = readFileSync(file, "utf8")
 	if (!source.includes('@bjornpagen/grizzle"')) {
 		continue
 	}
-	const out = rewrite(file, source, nextSurface)
+	let out: ReturnType<typeof rewrite>
+	try {
+		out = rewrite(file, source, nextSurface, project)
+	} catch (cause) {
+		process.stdout.write(`${file}:1 codemod.failure ${String(cause).split("\n")[0] ?? ""}\n`)
+		continue
+	}
 	if (out.changed) {
 		writeFileSync(file, out.code)
 		changed += 1
