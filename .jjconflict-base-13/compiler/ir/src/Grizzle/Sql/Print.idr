@@ -771,3 +771,16 @@ dollarTag b = go (S (length b)) 0
     -- The tag may not occur anywhere but at the close: not in the body, and not across the body's end (a body
     -- ending in `$g` would close at `$g$`'s second character).
     go (S k) n = let t = tagOf n in if isInfixOf t (b ++ substr 0 (minus (length t) 1) t) then go k (S n) else t
+
+||| A guarded read's PL/pgSQL body, `BEGIN … END`: each guard's IF NOT EXISTS … RAISE, then the RETURN.
+export
+printGuardedRead : GuardedRead -> String
+printGuardedRead (MkGuardedRead gs r) =
+  "BEGIN\n" ++ concatMap guard gs ++ line ("RETURN " ++ printExpr r ++ ";") ++ "END"
+  where
+    guard : RaiseUnless -> String
+    guard g =
+      line ("IF NOT EXISTS (" ++ printSelect g.query ++ ") THEN")
+        ++ line ("\tRAISE EXCEPTION USING ERRCODE = " ++ printTextLiteral g.code.code ++ ", CONSTRAINT = "
+                 ++ printTextLiteral (identText g.constraint) ++ ", MESSAGE = " ++ printTextLiteral g.message ++ ";")
+        ++ line "END IF;"

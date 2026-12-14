@@ -42,10 +42,13 @@ outColumns : FnResult -> Nat
 outColumns (ResultTable fs) = neLength fs
 outColumns _                = 0
 
--- A function other than a write or apply function: its body is SQL, or its author's declared text.
+-- A function other than a write or apply function: its body is SQL, a guarded PL/pgSQL read, or its author's
+-- declared text.
 public export
 data FnSource : Type where
   SqlSource    : SqlBody -> FnSource
+  ||| An installation function that may refuse its call: PL/pgSQL, its guards then its result (Sql.PlPgSql).
+  GuardedSource : GuardedRead -> FnSource
   DeclaredBody : FnLanguage -> (text : String) -> (0 noNul : hasNul text = False) -> FnSource
 
 public export
@@ -85,9 +88,10 @@ export
 mintWriteAccessor : (name : QualIdent) -> (domain : QualIdent) -> SelectStmt -> List (RoleRef WriterRole) -> FunctionObj
 mintWriteAccessor n d q ws = MkFunctionObj n [] (ResultType (TyNamed d)) Refl Stable Invoker (SqlSource (BodySelect q)) (map roleIdent ws)
 
--- An installation function's body: a read is STABLE, a write VOLATILE (PostgreSQL refuses DML in a non-volatile one).
+-- An installation function's body: a read is STABLE, a write VOLATILE (PostgreSQL refuses DML in a non-volatile one),
+-- a guarded read STABLE PL/pgSQL (it reads, then refuses or answers).
 public export
-data AdminBody = AdminRead SelectStmt | AdminWrite SqlBody
+data AdminBody = AdminRead SelectStmt | AdminWrite SqlBody | AdminGuarded GuardedRead
 
 ||| An installation function a login calls itself: SECURITY DEFINER owned by the internals role, callable by logins.
 export
@@ -97,6 +101,8 @@ mintAdmin n ps r fits owner (AdminRead q) ls =
   MkFunctionObj n ps r fits Stable (DefinerOwnedBy (roleIdent owner)) (SqlSource (BodySelect q)) (map roleIdent ls)
 mintAdmin n ps r fits owner (AdminWrite b) ls =
   MkFunctionObj n ps r fits Volatile (DefinerOwnedBy (roleIdent owner)) (SqlSource b) (map roleIdent ls)
+mintAdmin n ps r fits owner (AdminGuarded g) ls =
+  MkFunctionObj n ps r fits Stable (DefinerOwnedBy (roleIdent owner)) (GuardedSource g) (map roleIdent ls)
 
 -- A declared function is never VOLATILE: it can read, never write, so a program or policy calling it adds no effect.
 public export

@@ -232,3 +232,36 @@ record FnSpec (0 lockEv : DeclPath -> List LockKey -> Type) where
 export
 lockKeysOf : FnBody lockEv dp -> List LockKey
 lockKeysOf b = keys (lock b)
+
+-- Installation functions in PL/pgSQL ---------------------------------------------------------------------------------
+
+||| Whether a text is a SQLSTATE: five characters, each a digit or an upper-case ASCII letter.
+public export
+isSqlState : String -> Bool
+isSqlState s = length s == 5 && all (\c => isDigit c || (c >= 'A' && c <= 'Z')) (unpack s)
+
+||| A SQLSTATE a function raises, valid by construction.
+public export
+record SqlState where
+  constructor MkSqlState
+  code : String
+  0 valid : isSqlState code = True
+
+||| A guard of an installation function: `IF NOT EXISTS (<query>) THEN RAISE EXCEPTION USING ERRCODE = <code>, CONSTRAINT
+||| = <constraint>, MESSAGE = <message>; END IF;`, so the call fails, naming its constraint, when the query finds no row.
+public export
+record RaiseUnless where
+  constructor MkRaiseUnless
+  query : SelectStmt
+  code : SqlState
+  constraint : SqlIdent
+  message : String
+  0 noNul : hasNul message = False
+
+||| A PL/pgSQL installation function's body that only reads: its guards in order, then `RETURN <result>;`. It is the
+||| one installation body that can refuse a call (a SQL function's body cannot raise); it writes nothing.
+public export
+record GuardedRead where
+  constructor MkGuardedRead
+  guards : List RaiseUnless
+  result : SqlExpr NotNull

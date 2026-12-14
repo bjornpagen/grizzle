@@ -1,0 +1,11 @@
+package grizzle-lower-admin
+
+-- Lane N-EMIT: the installation functions' printed DDL, held as goldens: the fence, a guarded PL/pgSQL read that refuses
+-- a call (GZ001, naming grizzle__fence) when its query finds no row, owned by the internals role and executable by the
+-- logins alone. `idris2 --build grizzle-lower-admin.ipkg && build/exec/grizzle-lower-admin` (here) checks them.
+depends = grizzle-core, grizzle-ir, grizzle-ddl
+opts = "--total"
+sourcedir = "src"
+main = AdminTest
+executable = grizzle-lower-admin
+modules = AdminTest

@@ -55,10 +55,11 @@ writeAccessor a ws = DbFunction (mintWriteAccessor a.name a.domain a.body ws)
 public export
 data AdminFn = Fence | Diagnose | Handshake | CacheProbeBump | LeaseBinding | RecordPlanVerdict
 
--- Each function's body shape, fixed by the function: a read is a SELECT (STABLE), a write any statement (VOLATILE).
+-- Each function's body shape, fixed by the function: a read is a SELECT (STABLE), a write any statement (VOLATILE), the
+-- fence a guarded PL/pgSQL read (STABLE), the one that refuses a call whose contract no ready installation serves.
 public export
 AdminBodyOf : AdminFn -> Type
-AdminBodyOf Fence             = SelectStmt
+AdminBodyOf Fence             = GuardedRead
 AdminBodyOf Diagnose          = SelectStmt
 AdminBodyOf Handshake         = SelectStmt
 AdminBodyOf CacheProbeBump    = SqlBody
@@ -66,7 +67,7 @@ AdminBodyOf LeaseBinding      = SqlBody
 AdminBodyOf RecordPlanVerdict = SqlBody
 
 adminBody : (fn : AdminFn) -> AdminBodyOf fn -> AdminBody
-adminBody Fence             q = AdminRead q
+adminBody Fence             g = AdminGuarded g
 adminBody Diagnose          q = AdminRead q
 adminBody Handshake         q = AdminRead q
 adminBody CacheProbeBump    b = AdminWrite b
