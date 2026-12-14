@@ -304,10 +304,7 @@ congruenceChecks =
   , ("a numeric division's precision follows its operands' scale", observes (FnArith Div (TyNumeric NumericAny)))
   , ("an integer's text is congruent", not (observes (FnCast TyInt4 TyText)))
   , ("numeric addition is congruent", not (observes (FnArith Add (TyNumeric NumericAny))))
-  , ("integer division is congruent", not (observes (FnArith Div TyInt8)))
-  , ("a dollar tag never closes across the body's end", dollarTag "x $g" == "$g1$")
-  , ("a dollar tag skips one the body holds", dollarTag "a $g$ b" == "$g1$")
-  , ("a plain body takes the first tag", dollarTag "BEGIN END" == "$g$") ]
+  , ("integer division is congruent", not (observes (FnArith Div TyInt8))) ]
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The web fixture

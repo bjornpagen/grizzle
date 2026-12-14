@@ -2,7 +2,6 @@ module Grizzle.Sql.Print
 
 import Data.List
 import Data.List1
-import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Base.Ascii
 import Grizzle.Base.Bytes
@@ -1278,21 +1277,6 @@ printFnBody (MkFnBody ds gs rs lk ss cs res) =
       ++ concatMap checkLines cs
       ++ resultLines res)
     <+> kw KEnd)
-
-||| A dollar-quote tag not occurring in a body, so the body needs no escaping: `$g$`, else `$g1$`, `$g2$`, ….
-export
-dollarTag : String -> String
-dollarTag b = go (S (length b)) 0
-  where
-    tagOf : Nat -> String
-    tagOf Z = "$g$"
-    tagOf n = "$g" ++ show n ++ "$"
-
-    go : Nat -> Nat -> String
-    go Z n = tagOf n
-    -- The tag may not occur anywhere but at the close: not in the body, and not across the body's end (a body
-    -- ending in `$g` would close at `$g$`'s second character).
-    go (S k) n = let t = tagOf n in if isInfixOf t (b ++ substr 0 (minus (length t) 1) t) then go k (S n) else t
 
 raiseLines : InternalRaise -> List Line
 raiseLines r =
