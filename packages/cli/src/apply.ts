@@ -16,7 +16,7 @@
  */
 
 import { registerHooks } from "node:module"
-import { compareText, contractId } from "@bjornpagen/grizzle-engine/protocol"
+import { compareText, contractId, type Installer } from "@bjornpagen/grizzle-engine/protocol"
 import {
 	type Admin,
 	type AdminHistory,
@@ -48,6 +48,10 @@ import {
 	type CliError,
 	ConnectNotGrantable,
 	ExtensionsAbsent,
+	InstallerLacks,
+	type InstallerShortfall,
+	LargeObjectsStored,
+	type StoredLargeObject,
 	OwnerBridges,
 	cliError,
 	DatabaseFault,
@@ -311,6 +315,8 @@ interface Stated {
 	readonly contract: string
 	readonly accepted: ReadonlyArray<Contract>
 	readonly advice: "Off" | "On"
+	/** The roles the snapshot's objects create, by name: the installation's own. */
+	readonly roles: ReadonlyArray<string>
 }
 
 const memberAt = (v: unknown, key: string): unknown =>
@@ -365,6 +371,15 @@ const statedOf = (
 		const listed = memberAt(snapshot, "accepted")
 		const accepted = Arr.isArray(listed) ? Arr.map(listed, contractOf) : []
 		const contracts = Arr.filter(accepted, Predicate.isNotUndefined)
+		const objects = memberAt(snapshot, "objects")
+		const roles = Arr.filterMap(Arr.isArray(objects) ? objects : [], (o) => {
+			const key = memberAt(o, "key")
+			const parts = memberAt(key, "parts")
+			const name = Arr.isArray(parts) ? parts[0] : undefined
+			return memberAt(key, "class") === "role" && typeof name === "string"
+				? Result.succeed(name)
+				: Result.failVoid
+		})
 		return isHex32(contract) &&
 			(advice === "off" || advice === "on") &&
 			Arr.isArray(listed) &&
@@ -381,7 +396,8 @@ const statedOf = (
 					ordinal,
 					contract,
 					accepted: contracts,
-					advice: advice === "off" ? "Off" : "On"
+					advice: advice === "off" ? "Off" : "On",
+					roles
 				}
 			: yield* cliError(
 					new Diverged({
@@ -782,6 +798,92 @@ const publishersFirst = <L extends Loaded>(
 		return placed
 	})
 
+/**
+ * The installer the configuration states, held against the role running the migration before any folder: the bootstrap
+ * superuser must be a superuser (its large-object revoke takes effect only then); a managed administrator must create
+ * roles, create in the database, and hold ADMIN OPTION on every standing role of the installation, which it acts for
+ * (each definer function is created, replaced and dropped acting for its owner). Every lack is named (GZ0927).
+ */
+const installerHolds = (
+	db: Connection,
+	root: string,
+	h: AdminHistory,
+	installer: Installer,
+	roles: ReadonlyArray<string>
+): Effect.Effect<void, CliError> =>
+	Effect.gen(function* () {
+		const read = yield* statement(
+			db,
+			`${root}: reading the installer's standing`,
+			h.installer.text,
+			[]
+		)
+		const [superuser, createRole, createOnDatabase] = read.rows[0] ?? []
+		const unadministered =
+			installer === "managedAdministrator"
+				? yield* Effect.forEach(roles, (role) =>
+						Effect.map(
+							statement(
+								db,
+								`${root}: reading whether the installer administers ${role}`,
+								h.unadministered.text,
+								[role]
+							),
+							(r): ReadonlyArray<InstallerShortfall> =>
+								Arr.map(r.rows, (row) => ({ tag: "NoAdminOption", role: row[0] ?? role }))
+						)
+					)
+				: []
+		const lacks: ReadonlyArray<InstallerShortfall> =
+			installer === "bootstrapSuperuser"
+				? superuser === "t"
+					? []
+					: [{ tag: "NotSuperuser" }]
+				: [
+						...(createRole === "t" ? [] : [{ tag: "NoCreateRole" } as const]),
+						...(createOnDatabase === "t" ? [] : [{ tag: "NoCreateOnDatabase" } as const]),
+						...Arr.flatten(unadministered)
+					]
+		if (Arr.isReadonlyArrayNonEmpty(lacks)) {
+			return yield* cliError(new InstallerLacks({ at: root, installer, lacks }))
+		}
+	})
+
+/**
+ * Every stored large object, removed where the installer can act for its owner and refused either way, naming each
+ * (GZ0928): grizzle writes none, so one is a breach of the read-only surface or of "only grizzle writes", and a person
+ * sees who wrote it. The removal is its own statement, committed before the refusal.
+ */
+const largeObjectsRemoved = (
+	db: Connection,
+	root: string,
+	h: AdminHistory
+): Effect.Effect<void, CliError> =>
+	Effect.gen(function* () {
+		const objectsOf = (
+			rows: ReadonlyArray<ReadonlyArray<string>>
+		): ReadonlyArray<StoredLargeObject> => Arr.map(rows, ([id = "", owner = ""]) => ({ id, owner }))
+		const before = yield* statement(
+			db,
+			`${root}: reading the stored large objects`,
+			h.largeObjects.text,
+			[]
+		)
+		if (Arr.isReadonlyArrayEmpty(before.rows)) {
+			return
+		}
+		yield* utility(db, `${root}: removing the stored large objects`, h.unlinkLargeObjects.utility)
+		const after = yield* statement(
+			db,
+			`${root}: reading the large objects left`,
+			h.largeObjects.text,
+			[]
+		)
+		const kept = objectsOf(after.rows)
+		const removed = Arr.filter(objectsOf(before.rows), (o) => !Arr.some(kept, (k) => k.id === o.id))
+		return yield* cliError(new LargeObjectsStored({ at: root, removed, kept }))
+	})
+
 /** Each installation's folders decided, in order, with what each decision was. */
 type Decided = ReadonlyArray<Readonly<{ at: string; decision: Decision }>>
 
@@ -820,6 +922,15 @@ export const migrate = (
 			)
 			for (const l of byRoot) {
 				yield* extensionsPresent(db, l.root, l.admin.history)
+				const last = Arr.last(l.folders)
+				yield* installerHolds(
+					db,
+					l.root,
+					l.admin.history,
+					project.installer,
+					last._tag === "Some" ? last.value.stated.roles : []
+				)
+				yield* largeObjectsRemoved(db, l.root, l.admin.history)
 			}
 			const now = yield* Clock.monotonicTimeNanos
 			const until = now + lockWait.nanos

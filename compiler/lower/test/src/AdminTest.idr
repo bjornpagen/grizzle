@@ -1,8 +1,8 @@
 ||| Lane N-EMIT: each refusing internals body (Sql.PlPgSql's Refusing), minted by Ddl.Function.mintInternal and printed
 ||| by Ddl.Print, against its golden text: the fence (Fenced, STABLE, GZ001), the lease (WriteFenced, VOLATILE: the
 ||| insert, then the guard, GZ001) and the transition (Moved, VOLATILE: the update, then NOT FOUND raises GZ002, no
-||| callers), each SECURITY DEFINER owned by the internals role with PUBLIC's EXECUTE revoked, its statements run acting
-||| for the owner (Ddl.Print.actingFor).
+||| callers, SECURITY INVOKER: `grizzle migrate` alone runs it, with its own rights), the first two SECURITY DEFINER owned
+||| by the internals role, their statements run acting for the owner (Ddl.Print.actingFor); PUBLIC's EXECUTE revoked on each.
 module AdminTest
 
 import Grizzle.PgAxiom
@@ -89,8 +89,8 @@ printed ns =
            (owner ns) (Refuses FenceRefused (Fenced (accepted ns 0))) [loginOf ns] AdviceOff)
   ++ print (mintInternal (MkQualIdent (internals ns) (spell (Fixed LeaseBindingFn))) [textParam 0, textParam 1]
               (ResultType (TyBuiltin TBool)) Refl (owner ns) (Refuses FenceRefused (WriteFenced (lease ns) (accepted ns 1))) [loginOf ns] AdviceOff)
-  ++ print (mintInternal (MkQualIdent (internals ns) (spell (Fixed TransitionFn))) [textParam 0, textParam 1]
-              (ResultType (TyBuiltin TBool)) Refl (owner ns) (Refuses TransitionRefused (Moved (move ns))) [] AdviceOff)
+  ++ print (mintMigrateInternal (MkQualIdent (internals ns) (spell (Fixed TransitionFn))) [textParam 0, textParam 1]
+              (ResultType (TyBuiltin TBool)) Refl (Refuses TransitionRefused (Moved (move ns))))
 
 golden : List String
 golden =

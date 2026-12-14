@@ -15,6 +15,57 @@
 			}
 		]
 	},
+	"installer": {
+		"name": "s__vybgpfynym5ewc263gymwwicxazcmgypyfsbh4lsj3l73d4svnca",
+		"text": "SELECT g__0.g__1 AS g__1, g__0.g__2 AS g__2, pg_catalog.has_database_privilege(pg_catalog.current_database(), E'CREATE') AS g__3 FROM (SELECT __r.rolsuper, __r.rolcreaterole FROM pg_catalog.pg_roles AS __r WHERE __r.rolname = CURRENT_USER) AS g__0(g__1, g__2)",
+		"advice": "",
+		"params": [],
+		"columns": [
+			{
+				"name": "g__1",
+				"type": "bool"
+			},
+			{
+				"name": "g__2",
+				"type": "bool"
+			},
+			{
+				"name": "g__3",
+				"type": "bool"
+			}
+		]
+	},
+	"unadministered": {
+		"name": "s__gmtsh22xmyzhglypeivh6lfhdxysqepwimtkr3mdl7cotsy3vwia",
+		"text": "SELECT g__0.g__1 AS g__1 FROM (SELECT __r.rolname::text FROM pg_catalog.pg_roles AS __r WHERE __r.rolname = $1::text AND NOT pg_catalog.pg_has_role(CURRENT_USER, __r.oid, 'MEMBER WITH ADMIN OPTION')) AS g__0(g__1)",
+		"advice": "",
+		"params": ["text"],
+		"columns": [
+			{
+				"name": "g__1",
+				"type": "text"
+			}
+		]
+	},
+	"largeObjects": {
+		"name": "s__wo5j7nhmbz7zyk2zbjfzax7ttphfledoy7jaawx7qgyzf3qzeybq",
+		"text": "SELECT g__0.g__1 AS g__1, g__0.g__2 AS g__2 FROM (SELECT __a.oid::int8, pg_catalog.pg_get_userbyid(__a.lomowner)::text FROM pg_catalog.pg_largeobject_metadata AS __a) AS g__0(g__1, g__2) ORDER BY g__0.g__1",
+		"advice": "",
+		"params": [],
+		"columns": [
+			{
+				"name": "g__1",
+				"type": "int8"
+			},
+			{
+				"name": "g__2",
+				"type": "text"
+			}
+		]
+	},
+	"unlinkLargeObjects": {
+		"utility": "DO LANGUAGE plpgsql E'DECLARE __x oid; __l bool; BEGIN FOR __x IN SELECT DISTINCT lomowner FROM pg_catalog.pg_largeobject_metadata WHERE pg_catalog.pg_has_role(CURRENT_USER, lomowner, ''USAGE'') OR pg_catalog.pg_has_role(CURRENT_USER, lomowner, ''MEMBER WITH ADMIN OPTION'') LOOP __l := NOT pg_catalog.pg_has_role(CURRENT_USER, __x, ''USAGE''); IF __l THEN EXECUTE pg_catalog.format(E''GRANT %I TO CURRENT_USER WITH INHERIT TRUE, SET FALSE'', pg_catalog.pg_get_userbyid(__x)); END IF; PERFORM pg_catalog.lo_unlink(oid) FROM pg_catalog.pg_largeobject_metadata WHERE lomowner = __x; IF __l THEN EXECUTE pg_catalog.format(E''REVOKE %I FROM CURRENT_USER'', pg_catalog.pg_get_userbyid(__x)); END IF; END LOOP; END;'"
+	},
 	"ownerForeign": {
 		"name": "s__e4glr5opkwljmsnotnjnyy4x2ywk6sjcyotksmlz6yzuostiqxsa",
 		"text": "SELECT g__0.g__1 AS g__1 FROM (SELECT __ns.nspname FROM pg_catalog.pg_namespace AS __ns WHERE pg_catalog.pg_has_role(CURRENT_USER, __ns.nspowner, 'MEMBER') AND __ns.nspname NOT IN (E'__grizzle__TimebackLists', E'TimebackLists__read', E'TimebackStored', E'TimebackLists') AND NOT pg_catalog.starts_with(__ns.nspname, 'pg_') AND __ns.nspname <> 'information_schema' AND __ns.nspname <> 'public' AND NOT EXISTS (SELECT FROM pg_catalog.pg_extension AS __e WHERE __e.extnamespace = __ns.oid) AND NOT EXISTS (SELECT FROM pg_catalog.pg_depend AS __d WHERE __d.classid = 2615 AND __d.objid = __ns.oid AND __d.deptype IN ('e')) UNION SELECT __ns.nspname FROM pg_catalog.pg_class AS __c JOIN pg_catalog.pg_namespace AS __ns ON __ns.oid = __c.relnamespace WHERE pg_catalog.pg_has_role(CURRENT_USER, __c.relowner, 'MEMBER') AND __c.relkind NOT IN ('i', 'I', 't') AND __ns.nspname NOT IN (E'__grizzle__TimebackLists', E'TimebackLists__read', E'TimebackStored', E'TimebackLists') AND NOT pg_catalog.starts_with(__ns.nspname, 'pg_') AND __ns.nspname <> 'information_schema' AND NOT EXISTS (SELECT FROM pg_catalog.pg_depend AS __d WHERE __d.classid = 1259 AND __d.objid = __c.oid AND __d.deptype IN ('e', 'i', 'a')) UNION SELECT __ns.nspname FROM pg_catalog.pg_proc AS __p JOIN pg_catalog.pg_namespace AS __ns ON __ns.oid = __p.pronamespace WHERE pg_catalog.pg_has_role(CURRENT_USER, __p.proowner, 'MEMBER') AND __ns.nspname NOT IN (E'__grizzle__TimebackLists', E'TimebackLists__read', E'TimebackStored', E'TimebackLists') AND NOT pg_catalog.starts_with(__ns.nspname, 'pg_') AND __ns.nspname <> 'information_schema' AND NOT EXISTS (SELECT FROM pg_catalog.pg_depend AS __d WHERE __d.classid = 1255 AND __d.objid = __p.oid AND __d.deptype IN ('e')) UNION SELECT __ns.nspname FROM pg_catalog.pg_type AS __t JOIN pg_catalog.pg_namespace AS __ns ON __ns.oid = __t.typnamespace WHERE pg_catalog.pg_has_role(CURRENT_USER, __t.typowner, 'MEMBER') AND __t.typrelid = 0 AND __t.typelem = 0 AND __ns.nspname NOT IN (E'__grizzle__TimebackLists', E'TimebackLists__read', E'TimebackStored', E'TimebackLists') AND NOT pg_catalog.starts_with(__ns.nspname, 'pg_') AND __ns.nspname <> 'information_schema' AND NOT EXISTS (SELECT FROM pg_catalog.pg_depend AS __d WHERE __d.classid = 1247 AND __d.objid = __t.oid AND __d.deptype IN ('e', 'i', 'a'))) AS g__0(g__1) ORDER BY g__0.g__1",
@@ -54,21 +105,14 @@
 		"name": "s__3js2fvldfy7oevjhdwelityn3mbjaq6jdyjj2uezj35t55sxev6q",
 		"text": "INSERT INTO \"__grizzle__TimebackLists\".migration_history AS g__0 (ordinal, folder, file, digest) VALUES ($1::int8, $2::text, $3::text, $4::bytea)",
 		"advice": "",
-		"params": [
-			"int8",
-			"text",
-			"text",
-			"bytea"
-		],
+		"params": ["int8", "text", "text", "bytea"],
 		"columns": []
 	},
 	"install": {
 		"name": "s__ryrdmfzzhpi4woibuao4voee337y7obdnq4d7kelsbsihgth657q",
 		"text": "WITH q__1 AS (INSERT INTO \"__grizzle__TimebackLists\".cache_probe AS g__0 (id, n) VALUES (true, 0)) INSERT INTO \"__grizzle__TimebackLists\".installation AS g__0 (id, state, advice_mode) VALUES (true, E'ready', $1::text)",
 		"advice": "",
-		"params": [
-			"text"
-		],
+		"params": ["text"],
 		"columns": []
 	},
 	"fence": {
@@ -123,9 +167,7 @@
 		"name": "s__pdy5h2kjgkfgidllcjj2rruo6l5gwwswvmmwchugh65dezhcphwa",
 		"text": "UPDATE \"__grizzle__TimebackLists\".installation AS g__0 SET advice_mode = $1::text",
 		"advice": "",
-		"params": [
-			"text"
-		],
+		"params": ["text"],
 		"columns": []
 	},
 	"withdraw": {
@@ -139,40 +181,28 @@
 		"name": "s__ighwl6awrphbwyrv2d4kdzh7v6wnlfejsqhul3ietuln4yykotha",
 		"text": "INSERT INTO \"__grizzle__TimebackLists\".accepted_contract AS g__0 (contract) VALUES ($1::bytea) ON CONFLICT (contract) DO NOTHING",
 		"advice": "",
-		"params": [
-			"bytea"
-		],
+		"params": ["bytea"],
 		"columns": []
 	},
 	"contract": {
 		"name": "s__hqryuld7ev3zumfn6g2qshbbjgjraf4wogig47roeg6ypt6fk7sq",
 		"text": "INSERT INTO \"__grizzle__TimebackLists\".contract AS g__0 (id) VALUES ($1::bytea) ON CONFLICT (id) DO NOTHING",
 		"advice": "",
-		"params": [
-			"bytea"
-		],
+		"params": ["bytea"],
 		"columns": []
 	},
 	"member": {
 		"name": "s__7e7omvncnkapn6csm44mlogctnyd6wslt6dmvwoh2qvvyewnia2a",
 		"text": "INSERT INTO \"__grizzle__TimebackLists\".contract_member AS g__0 (contract, login, member) VALUES ($1::bytea, $2::text, $3::bytea) ON CONFLICT (contract, login) DO NOTHING",
 		"advice": "",
-		"params": [
-			"bytea",
-			"text",
-			"bytea"
-		],
+		"params": ["bytea", "text", "bytea"],
 		"columns": []
 	},
 	"generation": {
 		"name": "s__tylxrbtgiw3jfx2ltsp5royjkgllaycys2t3ge24haa4b3kc5b5q",
 		"text": "INSERT INTO \"__grizzle__TimebackLists\".generation AS g__0 (ordinal, folder, contract) VALUES ($1::int8, $2::text, $3::bytea)",
 		"advice": "",
-		"params": [
-			"int8",
-			"text",
-			"bytea"
-		],
+		"params": ["int8", "text", "bytea"],
 		"columns": []
 	},
 	"live": {
@@ -199,9 +229,7 @@
 		"name": "s__224y34jtzjnhrl762776uxhu57ub427wlhbrmducdg2e53wdnyrq",
 		"text": "DELETE FROM \"__grizzle__TimebackLists\".binding_lease AS g__0 WHERE g__0.deployment = $1::text",
 		"advice": "",
-		"params": [
-			"text"
-		],
+		"params": ["text"],
 		"columns": []
 	},
 	"connectGrantable": {

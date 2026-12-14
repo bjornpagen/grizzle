@@ -103,27 +103,38 @@ export
 mintWriteAccessor : (name : QualIdent) -> (domain : QualIdent) -> SelectStmt 0 -> List (RoleRef WriterRole) -> FunctionObj
 mintWriteAccessor n d q ws = MkFunctionObj n [] (ResultType (TyNamed d)) Refl Stable Invoker (SqlSource (BodySelect q) LTEZero) (map roleIdent ws)
 
-||| An internals function (N-MIGRATE's Migrate.AdminFunctions states each): SECURITY DEFINER owned by the internals
-||| role, callable by `callers` (the logins, the watch hub's, or none for one only `grizzle migrate` calls). Its
-||| language and volatility are its body's: an Answer is STABLE SQL; a Writes VOLATILE SQL; a Fenced refusal STABLE
-||| PL/pgSQL; a WriteFenced or Moved one VOLATILE PL/pgSQL (PostgreSQL refuses DML in a non-volatile function).
+-- An internals body's volatility and source: an Answer is STABLE SQL; a Writes VOLATILE SQL; a Fenced refusal STABLE
+-- PL/pgSQL; a WriteFenced or Moved one VOLATILE PL/pgSQL (PostgreSQL refuses DML in a non-volatile function).
+internalVolatility : InternalBody -> Volatility
+internalVolatility (Answer _) = Stable
+internalVolatility (Writes _) = Volatile
+internalVolatility (Refuses _ (Fenced _)) = Stable
+internalVolatility (Refuses _ (WriteFenced _ _)) = Volatile
+internalVolatility (Refuses _ (Moved _)) = Volatile
+
+internalSource : InternalBody -> FnSource n
+internalSource (Answer q) = SqlSource (BodySelect q) LTEZero
+internalSource (Writes w) = SqlSource w LTEZero
+internalSource (Refuses why how) = RefusingSource why how
+
+||| An internals function the logins call (N-MIGRATE's Migrate.AdminFunctions states each): SECURITY DEFINER owned by
+||| the internals role, callable by `callers` (the logins, or the watch hub's). Its language and volatility are its
+||| body's (internalVolatility).
 export
 mintInternal : (n : QualIdent) -> (ps : List FnParam) -> (r : FnResult) -> (0 _ : (length ps + outColumns r <= 100) = True)
             -> RoleRef InternalsRole -> InternalBody -> (callers : List (RoleRef LoginRole)) -> AdviceMode
             -> FunctionObj
 mintInternal n ps r fits owner body ls advice =
-  MkFunctionObj n ps r fits (volatility body) (DefinerOwnedBy (roleIdent owner) advice) (source body) (map roleIdent ls)
-  where
-    volatility : InternalBody -> Volatility
-    volatility (Answer _) = Stable
-    volatility (Writes _) = Volatile
-    volatility (Refuses _ (Fenced _)) = Stable
-    volatility (Refuses _ (WriteFenced _ _)) = Volatile
-    volatility (Refuses _ (Moved _)) = Volatile
-    source : InternalBody -> FnSource (length ps)
-    source (Answer q) = SqlSource (BodySelect q) LTEZero
-    source (Writes w) = SqlSource w LTEZero
-    source (Refuses why how) = RefusingSource why how
+  MkFunctionObj n ps r fits (internalVolatility body) (DefinerOwnedBy (roleIdent owner) advice) (internalSource body)
+    (map roleIdent ls)
+
+||| An internals function only `grizzle migrate` calls (the state transition): SECURITY INVOKER, owned by the installer
+||| that creates it, with PUBLIC's EXECUTE revoked and no caller granted, so it runs with the migrating role's own rights
+||| over the internals tables that role created, whether it is the bootstrap superuser or a managed administrator.
+export
+mintMigrateInternal : (n : QualIdent) -> (ps : List FnParam) -> (r : FnResult)
+                   -> (0 _ : (length ps + outColumns r <= 100) = True) -> InternalBody -> FunctionObj
+mintMigrateInternal n ps r fits body = MkFunctionObj n ps r fits (internalVolatility body) Invoker (internalSource body) []
 
 ||| A clock's stamp function (Ddl.Clock): VOLATILE SQL of its parameters (the transaction time, then the clock key),
 ||| its body the head's upsert returning the stamp, SECURITY DEFINER owned by the internals role (which alone writes the

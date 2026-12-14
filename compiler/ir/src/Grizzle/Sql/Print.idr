@@ -43,7 +43,7 @@ data Kw
   | KJoin | KJson | KKey | KLateral | KLeast | KLevel | KLimit | KLocal | KLock | KLoop | KMaterialized | KMessage
   | KMode | KNew | KNfc | KNormalized | KNot | KNothing | KNowait | KNull | KOff | KOffset | KOld | KOn | KOnly
   | KOperator | KOrder | KOrdinality | KPerform | KPgCatalog | KPgSnapshotXip | KPgLargeobjectMetadata | KLomowner
-  | KPgGetUserbyid | KPlanAdvice | KPrepare
+  | KPgGetUserbyid | KRolsuper | KRolcreaterole | KPlanAdvice | KPrepare
   | KQuery | KRaise | KRead
   | KRecord | KReturn | KReturning | KRollback | KRow | KRowCount | KSelect | KSessionUser | KSet | KSetConfig | KShare
   | KStacked | KStdin | KStrict | KTable | KThen | KTrue | KUnion | KUnnest | KUpdate | KUsing | KValue | KValues
@@ -245,6 +245,8 @@ kwText KPgSnapshotXip = "pg_snapshot_xip"
 kwText KPgLargeobjectMetadata = "pg_largeobject_metadata"
 kwText KLomowner = "lomowner"
 kwText KPgGetUserbyid = "pg_get_userbyid"
+kwText KRolsuper = "rolsuper"
+kwText KRolcreaterole = "rolcreaterole"
 kwText KPlanAdvice = "PLAN_ADVICE"
 kwText KPrepare = "PREPARE"
 kwText KQuery = "QUERY"
@@ -1246,6 +1248,18 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
       kw KPgCatalog <+> pu PDot <+> kw KPgSnapshotXip <+> parens (exprSql s) <~> kw KAs <~> ident a <+> parens (ident c)
     fromItem (FromOwnedOutside own a c) = ownedOutside own a c
     fromItem (FromExtensionsAbsent es a n s) = extensionsAbsent es a n s
+    fromItem (FromInstallerRole a s c) =
+      parens (kw KSelect <~> commaSep [localCol LocalR KRolsuper, localCol LocalR KRolcreaterole]
+              <~> kw KFrom <~> pgCatalog KPgRoles <~> kw KAs <~> local LocalR
+              <~> kw KWhere <~> localCol LocalR KRolname <~> op OpEq <~> kw KCurrentUser)
+        <~> kw KAs <~> ident a <+> parens (commaSep [ident s, ident c])
+    fromItem (FromUnadministered ns a r) =
+      parens (kw KSelect <~> castTo (localCol LocalR KRolname) (TyBuiltin TText)
+              <~> kw KFrom <~> pgCatalog KPgRoles <~> kw KAs <~> local LocalR
+              <~> kw KWhere <~> localCol LocalR KRolname <~> op OpEq <~> exprSql ns
+              <~> kw KAnd <~> kw KNot <~> pgCatalog KPgHasRole
+                    <+> parens (commaSep [kw KCurrentUser, localCol LocalR KOid, plain PlainMemberAdmin]))
+        <~> kw KAs <~> ident a <+> parens (ident r)
     fromItem (FromLargeObjects a i o) =
       parens (kw KSelect <~> commaSep [ castTo (localCol LocalA KOid) (TyBuiltin TInt8)
                                       , castTo (pgCatalog KPgGetUserbyid <+> parens (localCol LocalA KLomowner)) (TyBuiltin TText) ]

@@ -36,13 +36,17 @@ prepared (MkAdminStmt ps q cs {internalsOnly}) = statementJson (preparedStmt {ev
 
 ||| The lock as the runtime's UtilityStatement: run as itself, never prepared.
 utility : UtilityStmt -> Json
-utility (MkUtilityStmt q) = JObject [("utility", JString (printSql q))]
+utility u = JObject [("utility", JString (utilityText u))]
 
 ||| `grizzle migrate`'s statements (packages/run's AdminHistory), each by its verb.
 export
 historyJson : RootName -> List1 SqlIdent -> List Extension -> Json
 historyJson r own es = JObject
   [ ("extensionsAbsent", prepared (historyExtensionsAbsent es))
+  , ("installer", prepared historyInstaller)
+  , ("unadministered", prepared historyUnadministered)
+  , ("largeObjects", prepared historyLargeObjects)
+  , ("unlinkLargeObjects", utility historyUnlinkLargeObjects)
   , ("ownerForeign", prepared (historyOwnerForeign own))
   , ("lock", utility (historyLock r))
   , ("applied", prepared (historyApplied r))

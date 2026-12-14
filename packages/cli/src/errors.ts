@@ -188,6 +188,41 @@ export class ExtensionsAbsent extends Data.TaggedError("ExtensionsAbsent")<{
 }> {}
 
 /**
+ * What an installer lacks of the standing the configuration's `installer` needs, each typed: the bootstrap superuser
+ * is no superuser; a managed administrator may not create roles, may not create in the database, or holds no ADMIN
+ * OPTION on a standing role of the installation.
+ */
+export type InstallerShortfall =
+	| { readonly tag: "NotSuperuser" }
+	| { readonly tag: "NoCreateRole" }
+	| { readonly tag: "NoCreateOnDatabase" }
+	| { readonly tag: "NoAdminOption"; readonly role: string }
+
+/** migrate: the role running it lacks what its configured installer needs, refused before any folder (GZ0927). */
+export class InstallerLacks extends Data.TaggedError("InstallerLacks")<{
+	readonly at: string
+	readonly installer: "bootstrapSuperuser" | "managedAdministrator"
+	readonly lacks: Arr.NonEmptyReadonlyArray<InstallerShortfall>
+}> {}
+
+/** A stored large object: its id and its owner. */
+export interface StoredLargeObject {
+	readonly id: string
+	readonly owner: string
+}
+
+/**
+ * migrate: the database stored large objects, which no grizzle program writes (a psql login that set its read-only
+ * default back, or another role): each the installer could act for was removed, each other kept, and the migration is
+ * refused so a person sees who wrote them (GZ0928).
+ */
+export class LargeObjectsStored extends Data.TaggedError("LargeObjectsStored")<{
+	readonly at: string
+	readonly removed: ReadonlyArray<StoredLargeObject>
+	readonly kept: ReadonlyArray<StoredLargeObject>
+}> {}
+
+/**
  * migrate cross: the v1 source does not read (its snapshot.json missing or no v1 snapshot), the database holds no table
  * the v1 snapshot names for a relation, or the Next installation is not installed yet (GZ0926).
  */
@@ -228,6 +263,8 @@ export type CliReason =
 	| ConnectNotGrantable
 	| OwnerBridges
 	| ExtensionsAbsent
+	| InstallerLacks
+	| LargeObjectsStored
 	| CrossSourceUnfit
 	| DatabaseFault
 
@@ -235,6 +272,20 @@ export type CliReason =
 export interface Diagnostic {
 	readonly lines: ReadonlyArray<string>
 	readonly status: 1 | 2 | 70
+}
+
+/** What an installer lacks, as a diagnostic says it. */
+const shortfallText = (l: InstallerShortfall): string => {
+	switch (l.tag) {
+		case "NotSuperuser":
+			return 'is no superuser: connect as the bootstrap superuser, or state installer: "managedAdministrator"'
+		case "NoCreateRole":
+			return "may not create roles (CREATEROLE)"
+		case "NoCreateOnDatabase":
+			return "may not create in this database (CREATE on it)"
+		case "NoAdminOption":
+			return `holds no ADMIN OPTION on the installation's role ${l.role}, which it acts for`
+	}
 }
 
 const importLine = (i: ImportRefusal): string =>
@@ -264,7 +315,10 @@ const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness
  * confinement (1); GZ0923 a committed migration folder is misnamed, or shares its ordinal with another (1); GZ0924
  * migrate: the migrating role owns schemas or objects outside the installation, naming them (1); GZ0925 migrate: a
  * superuser-only extension the installation's types need is absent, naming it and its schema (1); GZ0926 migrate cross: the v1
- * source does not read, the database holds no table it names, or the Next installation is not installed yet (1).
+ * source does not read, the database holds no table it names, or the Next installation is not installed yet (1);
+ * GZ0927 migrate: the role running it lacks what its configured installer needs, naming each lack (1); GZ0928 migrate:
+ * the database stored large objects, each removed where the installer could act for its owner, each named with its
+ * owner (1).
  */
 export const diagnosticOf = (reason: CliReason): Diagnostic => {
 	switch (reason._tag) {
@@ -410,6 +464,30 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 					(m) =>
 						`${reason.at} GZ0925 the extension ${m.extension} is not installed in ${m.schema}, and only a superuser may create it: as a superuser, run CREATE EXTENSION ${m.extension} SCHEMA ${m.schema} in this database, then migrate again`
 				),
+				status: 1
+			}
+		case "InstallerLacks":
+			return {
+				lines: Arr.map(
+					reason.lacks,
+					(l) => `${reason.at} GZ0927 the ${reason.installer} installer ${shortfallText(l)}`
+				),
+				status: 1
+			}
+		case "LargeObjectsStored":
+			return {
+				lines: [
+					...Arr.map(
+						reason.removed,
+						(o) =>
+							`${reason.at} GZ0928 large object ${o.id} of ${o.owner} was stored, a write no grizzle program makes, and is removed`
+					),
+					...Arr.map(
+						reason.kept,
+						(o) =>
+							`${reason.at} GZ0928 large object ${o.id} of ${o.owner} is stored, a write no grizzle program makes, and the installer cannot act for ${o.owner} to remove it`
+					)
+				],
 				status: 1
 			}
 		case "CrossSourceUnfit":
