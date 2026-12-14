@@ -24,12 +24,12 @@ export const timeback_loader_app_loader_mediaVerdictsWrite = TimebackLists.updat
 	"timeback_loader_app_loader_mediaVerdictsWrite",
 	"call",
 	(u) => [
-		u.insert(MediaAbsent).fromInput("rows0"),
-		u.insert(MediaAddress).fromInput("rows1"),
-		u.insert(MediaContentName).fromInput("rows2"),
-		u.insert(MediaFile).fromInput("rows3"),
-		u.insert(MediaUrl).fromInput("rows4"),
-		u.insert(ModulePath).fromInput("rows5")
+		u.insert(MediaAbsent).fromInput("MediaAbsent"),
+		u.insert(MediaAddress).fromInput("MediaAddress"),
+		u.insert(MediaContentName).fromInput("MediaContentName"),
+		u.insert(MediaFile).fromInput("MediaFile"),
+		u.insert(MediaUrl).fromInput("MediaUrl"),
+		u.insert(ModulePath).fromInput("ModulePath")
 	],
 	[]
 )

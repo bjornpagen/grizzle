@@ -27,7 +27,7 @@ import type { Expr, Rule } from "@bjornpagen/grizzle-schema/desc"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, finite, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Order } from "effect"
+import { Array as Arr, Effect, Option, Order, Record } from "effect"
 
 /** The relation every drawn rule reads: three attributes, each an int8. */
 const fields = ["a", "b", "c"] as const
@@ -312,6 +312,149 @@ export const anEnumeratedTypesGrantIsNoReadAndNoPolicy = property.exhaust(
 				original: "\t\t\t\tif (schema.enumerated.has(relation)) {",
 				replacement: "\t\t\t\tif (schema.enumerated.size < 0) {",
 				why: "A grant of an enumerated type is carried as a principal read and a read policy over an enumeration, which the checker refuses (GZ0105)."
+			}
+		]
+	}
+)
+
+/** A change set's caller-row members, each its operation, relation and authored binding name, in strata. */
+const callerRows = {
+	once: [[["insert", "R", "s"]]],
+	twice: [
+		[
+			["insert", "R", "s"],
+			["insert", "R", "t"]
+		]
+	],
+	twoRelations: [
+		[
+			["insert", "R", "s"],
+			["insert", "S", "t"]
+		]
+	],
+	twoStrata: [[["insert", "R", "s"]], [["insert", "R", "t"]]],
+	oneBindingTwice: [
+		[
+			["insert", "R", "s"],
+			["insert", "R", "s"]
+		]
+	]
+} as const
+
+/** What each change set's import is: a program of these parameters, each read by its change, or one named gap. */
+type CallerRowsImport =
+	| { readonly kind: "named"; readonly params: ReadonlyArray<string> }
+	| { readonly kind: "refused"; readonly gap: string }
+
+const callerRowsNamed: { readonly [K in keyof typeof callerRows]: CallerRowsImport } = {
+	once: { kind: "named", params: ["R"] },
+	twice: { kind: "named", params: ["s", "t"] },
+	twoRelations: { kind: "named", params: ["R", "S"] },
+	twoStrata: { kind: "named", params: ["s", "t"] },
+	oneBindingTwice: {
+		kind: "refused",
+		gap: "the caller's rows of R named s, a name the program already holds"
+	}
+}
+
+/**
+ * A change set's caller rows are named by the relation they are authored for; where one change set writes one
+ * relation's caller rows twice (in any strata), each by its member's authored binding name. No positional name, and a
+ * name the program already holds is a named gap, never renamed.
+ */
+export const callerRowsAreNamedByTheirRelation = property.exhaust(
+	finite((source) => Record.keys(callerRows)[source.draw(int(0, 4))] ?? "once"),
+	{
+		needs: {},
+		situations: [],
+		check: () => (shape: keyof typeof callerRows) =>
+			Effect.sync(() => {
+				const field = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
+				const relation = (name: string) =>
+					`{"kind":"relation","name":"${name}","fields":{"a":${field}},"primaryKey":["a"]}`
+				const strata = Arr.join(
+					Arr.map(
+						callerRows[shape],
+						(members) =>
+							`{"members":[${Arr.join(
+								Arr.map(
+									members,
+									([op, r, slot]) =>
+										`{"op":"${op}","relation":"${r}","member":{"kind":"array","slot":"${slot}"}}`
+								),
+								","
+							)}]}`
+					),
+					","
+				)
+				const program = `{"kind":"changeSet","changeSet":{"strata":[${strata}],"reads":[],"bindings":[],"boundRows":{}}}`
+				const dump = `{"roots":["L"],"layers":[{"name":"L","bases":[],"statements":[],"relations":[${relation("R")},${relation("S")}]}],"logins":[{"name":"app","login":{"name":"app","roles":[{"name":"user","relations":[{"kind":"whole","name":"R"},{"kind":"whole","name":"S"}],"insert":["R","S"],"write":[],"contexts":[],"scope":[]}],"connections":{"kind":"sessions","count":4},"sla":{"millis":500}},"workloads":[{"over":"user","desc":{"schema":"L","programs":{"p":${program}}}}]}]}`
+				const imported = importDesc(
+					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
+				)
+				const expected = callerRowsNamed[shape]
+				if (expected.kind === "refused") {
+					assert.deepEqual(
+						Arr.map(imported.gaps, (g) => g.construct),
+						[expected.gap],
+						"a name the program already holds is the change set's one named gap"
+					)
+					assert.deepEqual(
+						imported.input.description.schemas[0].updatePrograms,
+						[],
+						"and is left out"
+					)
+					return
+				}
+				assert.deepEqual(
+					Arr.map(imported.gaps, (g) => g.construct),
+					[],
+					"no gap"
+				)
+				const program1 = defined(
+					imported.input.description.schemas[0].updatePrograms[0],
+					"the change set is an update program"
+				)
+				assert.deepEqual(
+					Arr.map(program1.params, (p) => p.name),
+					[...expected.params],
+					"the caller's rows are named by their relation, or by their bindings where it is written twice"
+				)
+				assert.deepEqual(
+					Arr.fromIterable(
+						Arr.map(program1.changes, (c) => (c.tuples.kind === "param" ? c.tuples.name : ""))
+					),
+					[...expected.params],
+					"each change reads the parameter of its caller's rows"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "Codex's F1: public loader inputs named by their authored relation"
+		},
+		box: "change sets writing caller rows once, twice, of two relations, in two strata, under one binding twice",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/logins.ts",
+				original:
+					'\t\t\t\t\t\t\t\t\t\tconst slot = repeated.has(relation) ? textAt(source, "slot") : relation',
+				replacement: '\t\t\t\t\t\t\t\t\t\tconst slot = textAt(source, "slot")',
+				why: "The caller's rows are named by an internal binding, not the relation the caller authored them for."
+			},
+			{
+				file: "packages/oracle/src/import/logins.ts",
+				original:
+					'\t\t\t\t\t\t\t\t\t\tconst slot = repeated.has(relation) ? textAt(source, "slot") : relation',
+				replacement:
+					'\t\t\t\t\t\t\t\t\t\tconst slot = members.length > 1 ? textAt(source, "slot") : relation',
+				why: "A change set writing two relations once each names their rows by bindings, not by their relations."
+			},
+			{
+				file: "packages/oracle/src/import/logins.ts",
+				original: "\t\t\t\t\t\t\t\t\t\tif (paramNames.has(slot)) {",
+				replacement: "\t\t\t\t\t\t\t\t\t\tif (false) {",
+				why: "Two members bound to one name become two parameters of one name."
 			}
 		]
 	}

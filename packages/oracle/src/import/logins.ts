@@ -283,6 +283,10 @@ export const nameLogins = (
 	return { principals, programs }
 }
 
+/** Whether a v1 change's operation is one a v2 change states. */
+const isChangeOp = (op: string): op is "insert" | "put" | "update" | "delete" =>
+	op === "insert" || op === "put" || op === "update" || op === "delete"
+
 /** The import of every login of a dump: its roles as principals, policies and claims, its workloads as programs. */
 export const importLogins = (
 	schema: SchemaImport,
@@ -485,7 +489,7 @@ export const importLogins = (
 							}
 							const stated = paramsOf(pg, named, clock, changeSet)
 							const params: Array<Param> = Arr.map(stated, (p) => p.param)
-							const paramNames = new Set([...clock.keys(), ...Arr.map(stated, (p) => p.param.name)])
+							const paramNames = new Set(Arr.map(stated, (p) => p.param.name))
 							const strata = listAt(changeSet, "strata")
 							if (strata.length > 1) {
 								approximate(
@@ -502,25 +506,51 @@ export const importLogins = (
 							}
 							const programReads: Array<string> = []
 							const changes: Array<Change> = []
-							for (const [index, member] of Arr.map(
-								Arr.flatMap(listAt(changeSet, "strata"), (stratum) => listAt(stratum, "members")),
-								(m, i) => [i, m] as const
-							)) {
+							const members = Arr.flatMap(strata, (stratum) => listAt(stratum, "members"))
+							/** The relations the change set's caller-row members write more than once. */
+							const seen = new Set<string>()
+							const repeated = new Set<string>()
+							for (const m of members) {
+								if (kindOf(at(m, "member")) !== "array") {
+									continue
+								}
+								const r = textAt(m, "relation")
+								if (seen.has(r)) {
+									repeated.add(r)
+								}
+								seen.add(r)
+							}
+							for (const [index, member] of members.entries()) {
 								const relation = textAt(member, "relation")
 								const op = textAt(member, "op")
 								programReads.push(relation)
-								if (op !== "insert" && op !== "put" && op !== "update" && op !== "delete") {
+								if (!isChangeOp(op)) {
 									gap(pg, `a change of the operation ${op}`)
 									continue
 								}
 								const source = at(member, "member")
 								switch (kindOf(source)) {
 									case "array": {
-										let slot = `rows${String(index)}`
-										while (paramNames.has(slot)) {
-											slot = `${slot}_`
+										/**
+										 * The caller's rows of a relation are named by the relation it authored them for, or, where the change
+										 * set writes one relation's caller rows twice, by each member's authored binding name; a name the
+										 * program already holds is a named gap, never renamed.
+										 */
+										const slot = repeated.has(relation) ? textAt(source, "slot") : relation
+										if (slot === "") {
+											gap(
+												pg,
+												`caller's rows named by no ${repeated.has(relation) ? "binding" : "relation"}`
+											)
+											continue
 										}
-										paramNames.add(slot)
+										if (paramNames.has(slot)) {
+											gap(
+												pg,
+												`the caller's rows of ${relation} named ${slot}, a name the program already holds`
+											)
+											continue
+										}
 										const attributes = Arr.map(
 											Arr.fromIterable(headings.get(relation) ?? []),
 											([attribute, type]) => ({
@@ -532,6 +562,7 @@ export const importLogins = (
 											gap(pg, `a change of ${relation}, a relation of no known heading`)
 											continue
 										}
+										paramNames.add(slot)
 										params.push({ name: slot, type: { kind: "relation", heading: attributes } })
 										changes.push({
 											op,
