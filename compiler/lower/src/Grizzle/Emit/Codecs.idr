@@ -122,6 +122,10 @@ public export
 keyStrings : List PropKey -> TsExpr
 keyStrings ks = EArray (map (EString . keyText) ks)
 
+||| A sum cell's slots (Logical.SumCell): its arms with fields, in order, by tag.
+sumSlots : List (PropKey, List (PropKey, Wire)) -> TsExpr
+sumSlots arms = keyStrings (map fst (filter (\(_, fs) => not (isNil fs)) arms))
+
 public export
 natExpr : Nat -> TsExpr
 natExpr n = EInteger (natToInteger n)
@@ -308,7 +312,7 @@ mutual
     ERun KitComposite [cell, EArrow [paramFor fs PFields] (EObject (readFields fs (local PFields)))]
   readCell (Array w)        cell =
     EMap (ERun WireArray [cell]) (EArrow [param PElem] (readCell w (local PElem)))
-  readCell (Sum (a ::: as)) cell = ERun KitSum [cell, EObject (armReader a :: armReaders as)]
+  readCell (Sum (a ::: as)) cell = ERun KitSum [cell, sumSlots (a :: as), EObject (armReader a :: armReaders as)]
   readCell (EnumCodes _ hs)    cell = ERun KitHandleOf [cell, handleNames hs]
 
   ||| The members of `fields`, member n read from cell n of `row` (an expression of `Cells`).
@@ -463,7 +467,7 @@ mutual
   writeParam _ (Array w)        v p =
     EKit MArray
       [v, pathExpr p, EKitArrow [param PValue] UsesKit [param PPath] (writeParam InLiteral w (local PValue) (Under (param PPath) []))]
-  writeParam _ (Sum (a ::: as)) v p = EKit MSumOf [v, EObject (armWriter p a :: armWriters p as)]
+  writeParam _ (Sum (a ::: as)) v p = EKit MSumOf [v, sumSlots (a :: as), EObject (armWriter p a :: armWriters p as)]
   writeParam _ (EnumCodes _ hs)    v p = EKit (MHandle EncodeNotCopy) [v, handleCodes hs, pathExpr p]
 
   ||| A composite's fields, each in a literal, its path the composite's and the field's name.

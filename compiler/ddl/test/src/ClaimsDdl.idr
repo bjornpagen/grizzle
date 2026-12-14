@@ -81,10 +81,8 @@ ddl pg i =
   let s = installationSchema c
       ls = installationLogical c
       r = schemaRoot s in
-  case sumFree s of
-    SumFree free =>
       andThen (nextCodebook emptyCodebook s) (\book =>
-      andThen (baseRender s (names r book) (NoSums free)) (\render =>
+      andThen (baseRender s (names r book)) (\render =>
       andThen (tupleChecks render (relationsIR ls)) (\tc =>
       andThen (entailConstraints s ls) (\plans =>
       andThen (decideStorage s plans ls) (\sp =>
@@ -100,8 +98,7 @@ ddl pg i =
           ++ concatMap statements (concatMap (\g => [DbRole (readRoleObj g), DbRole (writerRoleObj g)]) gs)
           ++ concatMap statements accessors
           ++ concatMap statements authority)
-        (authorityObjects render (relationsIR ls) roles views))))))))))
-    HoldsSums => Internal (MkIce InTestDriver (Unproduced ShapeSumOutsideCatalogue WholeInstallation)))
+        (authorityObjects render (relationsIR ls) roles views)))))))))))
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r

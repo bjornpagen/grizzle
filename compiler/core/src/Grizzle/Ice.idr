@@ -167,7 +167,6 @@ data IceShape : Type where
   ShapeRecursionOutside : IceShape
   ShapeRefusalOutside : IceShape
   ShapeDeclarationRefusal : IceShape
-  ShapeSumOutsideCatalogue : IceShape
   ShapeNonHandle : IceShape
   ShapeParentUnnested : IceShape
   ShapeNoRow : IceShape
@@ -465,7 +464,6 @@ shapeText ShapeNestedRead = "a nested or paged relation where a flat one is read
 shapeText ShapeRecursionOutside = "a recursion's own rows outside its recursive relation"
 shapeText ShapeRefusalOutside = "a refusal outside the node that refused"
 shapeText ShapeDeclarationRefusal = "a refusal of an Idris program's declaration in a request"
-shapeText ShapeSumOutsideCatalogue = "a sum term over a catalogue of no sum type"
 shapeText ShapeNonHandle = "a literal that is no handle at an enumeration"
 shapeText ShapeParentUnnested = "a parent attribute outside a nested relation"
 shapeText ShapeNoRow = "a row of no attribute"

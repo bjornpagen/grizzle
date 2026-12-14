@@ -28,6 +28,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Json
 import Grizzle.Desc.Ast
+import Grizzle.Schema.Env
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Scalar.Sql
@@ -194,19 +195,24 @@ bytesOfFacts NoFacts = NoByteBound
 columnWireType : Column s r -> WireType
 columnWireType c = MkWireType (columnType c) (columnBytes c) (contentOfFacts (columnFacts c))
 
-||| What a declared type's wire reads beyond the type: the codebook's enumerated types and the catalogue's refinement
-||| types by their declarations (each its base's wire type).
+||| What a declared type's wire reads beyond the type: the codebook's enumerated types, the catalogue's refinement
+||| types by their declarations (each its base's wire type) and its sums (each arm's tag and fields' wire types).
 public export
 record WireEnv where
   constructor MkWireEnv
   codebook : Codebook
   refinements : TotalMap QualName WireType
+  sums : TotalMap QualName (NonEmpty (Name, List (Name, WireType)))
 
 ||| The catalogue's refinement types by declaration, each with its base's wire type.
 export
 wireEnvOf : Codebook -> CheckedSchema -> WireEnv
-wireEnvOf cb cs = MkWireEnv cb (mapFromList (map one (declarations cs DeclRefinement)))
+wireEnvOf cb cs =
+  MkWireEnv cb (mapFromList (map one (declarations cs DeclRefinement)))
+    (mapFromList (map (\d => (declName d, neMap (\(h, fs) => (h, map (\(n, t) => (n, typedWire t)) fs)) (sumArmFields d))) (declarations cs DeclSum)))
   where
+    typedWire : Typed -> WireType
+    typedWire t = MkWireType t.ty t.bytes (contentOfFacts t.facts)
     one : Decl cs DeclRefinement -> (QualName, WireType)
     one d = let facts = refinementFacts d in
             (declName d, MkWireType (refinementBaseTy d) (bytesOfFacts facts) (contentOfFacts facts))
@@ -257,6 +263,18 @@ wireOf : WireEnv -> JsonPath -> WireType -> Outcome Wire
 wireOf env p (MkWireType (TyRefinement q) _ _) = case lookupMap q env.refinements of
   Found base => mapOutcome (Domain (MkDomainRef q NoPattern)) (plainWire env p base)
   Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement q)))
+wireOf env p (MkWireType (TySum q) _ _) = case lookupMap q env.sums of
+  Found (MkNonEmpty a as) => andThen (arm a) (\a' => mapOutcome (\as' => Sum (a' ::: as')) (gatherAll arm as))
+  Missing => ice (Missed (LookupDecl (MkDeclPath DeclSum q)))
+  where
+    -- An arm's field's wire: a refinement's or its own (a sum inside an arm is refused as plainWire refuses it).
+    field : WireType -> Outcome Wire
+    field t@(MkWireType (TyRefinement r) _ _) = case lookupMap r env.refinements of
+      Found base => mapOutcome (Domain (MkDomainRef r NoPattern)) (plainWire env p base)
+      Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement r)))
+    field t = plainWire env p t
+    arm : (Name, List (Name, WireType)) -> Outcome (PropKey, List (PropKey, Wire))
+    arm (h, fs) = mapOutcome (\ws => (propKey h.text, ws)) (gatherAll (\(n, t) => mapOutcome (\w => (propKey n.text, w)) (field t)) fs)
 wireOf env p t = plainWire env p t
 
 ||| A claim's wire, by its declared type: a scalar, a text (bounded by the verified token it is read from, so by no byte
@@ -377,11 +395,8 @@ export
 spellingOf : CheckedSchema -> Codebook -> Outcome Spelling
 spellingOf cs cb =
   let root = schemaRoot cs in
-  case sumFree cs of
-    SumFree free =>
-      mapOutcome (\render => MkSpelling render (statementSpelling root) (indexName cs) (constraintRefIdent cs) computedCheckIdent)
-        (baseRender cs (sqlNamesOf root cb) (NoSums free))
-    HoldsSums => notYet [] "an installation declaring a sum type"
+  mapOutcome (\render => MkSpelling render (statementSpelling root) (indexName cs) (constraintRefIdent cs) computedCheckIdent)
+    (baseRender cs (sqlNamesOf root cb))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- A planned read's program
@@ -912,7 +927,7 @@ export
 inCreationOrder : InstallationObjects lockEv -> List (DbObject lockEv)
 inCreationOrder o =
   o.roles ++ o.internals ++ o.helpers ++ map DbSchema o.schema.schemas ++ map DbDomain o.schema.domains
-    ++ map DbTable o.schema.tables ++ map DbForeignKey o.schema.foreignKeys ++ map DbIndex o.schema.indexes
+    ++ map DbComposite o.schema.composites ++ map DbDomain o.schema.sumDomains ++ map DbTable o.schema.tables ++ map DbForeignKey o.schema.foreignKeys ++ map DbIndex o.schema.indexes
     ++ o.clocks ++ o.authority ++ o.functions
 
 objectsOf : CheckedSchema -> LogicalSet -> PolicyViews -> StoragePlan -> CatalogRender -> IndexPlan -> Codebook

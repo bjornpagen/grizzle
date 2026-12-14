@@ -86,7 +86,7 @@ record Target (0 lockEv : DeclPath -> List LockKey -> Type) where
 export
 schemaDbObjects : SchemaObjects -> List (DbObject lockEv)
 schemaDbObjects s =
-  map DbSchema s.schemas ++ map DbDomain s.domains ++ map DbTable s.tables
+  map DbSchema s.schemas ++ map DbDomain s.domains ++ map DbComposite s.composites ++ map DbDomain s.sumDomains ++ map DbTable s.tables
     ++ map DbForeignKey s.foreignKeys ++ map DbIndex s.indexes
 
 -- The draft ---------------------------------------------------------------------------------------------------------

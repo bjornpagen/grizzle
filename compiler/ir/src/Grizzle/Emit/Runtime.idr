@@ -102,7 +102,7 @@ data RMember : Nat -> Type where
   ||| `R.kit.one(rows, decode)`: the one row of a read of cardinality One.
   KitOne          : RMember 2
   ||| `R.kit.sum(cell, arms)`: a sum's composite text, by its tag.
-  KitSum          : RMember 2
+  KitSum          : RMember 3
   ||| `R.kit.composite(cell, read)`: a composite's text read into its fields.
   KitComposite    : RMember 2
   ||| `R.kit.encode(maxBytes, build)`: an encoder under the input's byte budget.
@@ -282,7 +282,7 @@ data Method : Kit -> Nat -> Type where
   ||| `c.array(values, path, element)`: an array literal, each element checked by `element(value, c, path)`.
   MArray      : Method EncodeKit 3
   ||| `c.sumOf(value, arms)`.
-  MSumOf      : Method EncodeKit 2
+  MSumOf      : Method EncodeKit 3
   ||| `c.columns(rows, path, width, fields)`: a relation input's `width` field arrays, one array literal a field in its
   ||| heading's order, a row equal to an earlier one refused (a relation input is a set).
   MColumns    : Method EncodeKit 4

@@ -99,6 +99,7 @@ mutual
   substValue : SqlExpr 0 NotNull -> SqlExpr 0 n -> SqlExpr 0 n
   substValue v EDomainValue           = v
   substValue v (EFieldAccess e f)     = EFieldAccess (substValue v e) f
+  substValue v (ESumArm e a)          = ESumArm (substValue v e) a
   substValue v (EUnOp o e)            = EUnOp o (substValue v e)
   substValue v (EBinOp o a b)         = EBinOp o (substValue v a) (substValue v b)
   substValue v (ECast e t)            = ECast (substValue v e) t
@@ -143,6 +144,7 @@ mutual
 
 -- A check's predicate over a subject: VALUE in a domain, the column in a table CHECK, so one check prints the same
 -- predicate in both. A pattern is Regex.Ir's ARE under PostgreSQL's ~ (a search, as a pattern means).
+export
 checkExpr : SqlExpr 0 NotNull -> CheckPred -> SqlExpr 0 NotNull
 checkExpr v (ByteBoundCheck b)    = EBinOp OpLte (EFnCall (Catalog FnOctetLength) [v]) (ELit (LitInt (natToInteger b)))
 checkExpr v (ByteLengthCheck b)   = EBinOp OpEq (EFnCall (Catalog FnOctetLength) [v]) (ELit (LitInt (natToInteger b)))

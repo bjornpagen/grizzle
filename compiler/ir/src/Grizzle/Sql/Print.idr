@@ -1073,6 +1073,8 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     expr EDomainValue = (kw KValue, PAtom)
     expr (EExcluded c) = (kw KExcluded <+> pu PDot <+> ident c, PAtom)
     expr (EFieldAccess e f) = (parens (fst (expr e)) <+> pu PDot <+> ident f, PAtom)
+    expr (ESumArm e a) =
+      (parens (parens (fst (expr e)) <+> pu PDot <+> ident a) <+> pu PLBracket <+> lit (LitInt 1) <+> pu PRBracket, PAtom)
     expr (EUnOp OpNot e) = (kw KNot <~> at PNot e, PNot)
     expr (EUnOp OpNeg e) = (pu PMinus <+> at PCast e, PNeg)
     expr (EBinOp o a b) = (at (leftNeed o) a <~> opSym o <~> at (tighter (opPrec o)) b, opPrec o)

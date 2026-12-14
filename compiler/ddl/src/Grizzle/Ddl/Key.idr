@@ -453,6 +453,7 @@ mutual
   exprRefs ESessionUser                 acc = acc
   exprRefs (EExcluded _)                acc = acc
   exprRefs (EFieldAccess e _)           acc = exprRefs e acc
+  exprRefs (ESumArm e _)                acc = exprRefs e acc
   exprRefs (EUnOp _ e)                  acc = exprRefs e acc
   exprRefs (EBinOp _ a b)               acc = exprRefs a (exprRefs b acc)
   exprRefs (ECast e t)                  acc = exprRefs e (typeRefs t acc)

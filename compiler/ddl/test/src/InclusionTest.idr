@@ -94,10 +94,9 @@ names r book = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r)) (enu
 inputObjects : (0 pg : Pg19Assumed) -> String -> String -> Outcome SchemaObjects
 inputObjects pg what input = case decodeInputBytes (bytesFromUtf8 input) of
   NotDecoded u => Internal (MkIce InTestDriver (Unproduced ShapePassOrder (SubjectNode u.path)))
-  Decoded i => andThen (mapOutcome fst ((checkSchema pg) i)) (\s => case sumFree s of
-    SumFree free => andThen (nextCodebook emptyCodebook s) (\book => andThen (baseRender s (names (schemaRoot s) book) (NoSums free)) (\render =>
-      schemaObjects s book render emptyMap (MkIndexPlan []) (MkStoragePlan [] [])))
-    HoldsSums => Internal (MkIce InTestDriver (Unproduced ShapeSumOutsideCatalogue WholeInstallation)))
+  Decoded i => andThen (mapOutcome fst ((checkSchema pg) i)) (\s =>
+    andThen (nextCodebook emptyCodebook s) (\book => andThen (baseRender s (names (schemaRoot s) book)) (\render =>
+      schemaObjects s book render emptyMap (MkIndexPlan []) (MkStoragePlan [] []))))
 
 objectsOf : (0 pg : Pg19Assumed) -> List Decl -> Outcome SchemaObjects
 objectsOf pg ks = (inputObjects pg) "inclusion" (desc ks)

@@ -22,19 +22,14 @@ import Grizzle.Logical.Write
 -- spelled is the caller's (`SqlRender`): a read's columns are its FROM items' aliases, a policy's are the checked
 -- row's bare columns, a parameter is the prologue's or the function's, a claim the claims accessor's.
 
-||| How a sum type's value is stored (C-DDL's representation): its tag, an arm's field, a made value.
+||| How a sum type's value is spelled (Logical.SumCell's typed cell): its tag, a field of an arm (of the cell's sum
+||| type), a made value of an arm, its fields by name.
 public export
 record SumSpelling where
   constructor MkSumSpelling
   sumTag : {0 a : Nat} -> SqlExpr a NotNull -> SqlExpr a NotNull
-  sumField : {0 a : Nat} -> SqlExpr a NotNull -> (tag : String) -> (field : String) -> SqlExpr a NotNull
-  sumMake : {0 a : Nat} -> ScalarTy -> (tag : String) -> List (String, SqlExpr a NotNull) -> SqlExpr a NotNull
-
-||| The sum spelling of an installation: none (its catalogue holds no sum type, proved where it is built), or C-DDL's.
-public export
-data SumRender : Type where
-  NoSumRender : SumRender
-  SumRendered : SumSpelling -> SumRender
+  sumField : {0 a : Nat} -> ScalarTy -> SqlExpr a NotNull -> (tag : String) -> (field : String) -> Outcome (SqlExpr a NotNull)
+  sumMake : {0 a : Nat} -> ScalarTy -> (tag : String) -> List (String, SqlExpr a NotNull) -> Outcome (SqlExpr a NotNull)
 
 ||| The installation's half of a rendering, built once (Logical.Build's `baseRender`): how catalogue names are
 ||| spelled, so every statement and the DDL spell them alike.
@@ -47,7 +42,7 @@ record CatalogRender where
   catAttribute : UserName -> SqlIdent
   ||| A declared function's call, its arguments by name.
   catCall : {0 a : Nat} -> String -> ScalarTy -> List (String, SqlExpr a NotNull) -> SqlExpr a NotNull
-  catSums : SumRender
+  catSums : SumSpelling
   ||| A statement-local alias by its number (a name class no table's name can be).
   catAlias : Nat -> SqlIdent
 
@@ -138,11 +133,9 @@ sqlLit ns t (LitTyped x) = case typedLit (sqlTypeOf ns t) x of
   IsTextLit l => Done (ELit l)
   TextHasNul => ice (Unadmitted (AdmittedNul WholeInstallation))
 
--- The sum spelling a sum term needs (an installation without sum types has none, and holds no sum term).
-sums : {0 ar : Nat} -> SqlRender ar -> Outcome SumSpelling
-sums r = case catSums (catalogue r) of
-  SumRendered sp => Done sp
-  NoSumRender => ice (Unproduced ShapeSumOutsideCatalogue WholeInstallation)
+-- The installation's sum spelling.
+sums : {0 ar : Nat} -> SqlRender ar -> SumSpelling
+sums r = catSums (catalogue r)
 
 listVect : (n : Nat) -> List a -> Lookup (Vect n a)
 listVect Z [] = Found []
@@ -199,15 +192,15 @@ mutual
   exprSql r (EIn x v vs) = andThen (exprSql r x) (\x' =>
       let t = exprTy x in mapOutcome (\(l, ls) => EInList x' (l ::: ls))
         (both (sqlLit (sqlNames (catalogue r)) t v) (gatherAll (sqlLit (sqlNames (catalogue r)) t) vs)))
-  exprSql r (ESumTag _ x) = andThen (sums r) (\sp => mapOutcome (sumTag sp) (exprSql r x))
-  exprSql r (ESumField x tag f _) = andThen (sums r) (\sp => mapOutcome (\x' => sumField sp x' tag f) (exprSql r x))
-  exprSql r (ESumMake t tag as) = andThen (sums r) (\sp => mapOutcome (sumMake sp t tag) (namedSql r as))
+  exprSql r (ESumTag _ x) = mapOutcome (sumTag (sums r)) (exprSql r x)
+  exprSql r (ESumField x tag f _) = andThen (exprSql r x) (\x' => sumField (sums r) (exprTy x) x' tag f)
+  exprSql r (ESumMake t tag as) = andThen (namedSql r as) (sumMake (sums r) t tag)
   -- A case analysis evaluates its tag once: CASE tag WHEN 'h1' THEN e1 ... ELSE en END (the arms are exhaustive, so the
   -- last is the ELSE).
   -- The typer holds a case's arms as its sum's, each once, in the sum's order (Logical.Typing, GZ0234), so the last
   -- arm, the CASE's ELSE, is the sum's last arm and stands for no other.
   exprSql r (ECases x a as) = andThen (both (exprSql r x) (both (armSql r a) (armsSql r as))) (\(x', v, vs) =>
-    andThen (sums r) (\sp => simpleCase (sumTag sp x') v vs))
+    simpleCase (sumTag (sums r) x') v vs)
 
   argsSql : SqlRender ar -> Args ctx ts -> Outcome (List (SqlExpr ar NotNull))
   argsSql _ ArgNil = Done []

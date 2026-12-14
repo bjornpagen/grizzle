@@ -25,6 +25,7 @@ import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Check.Schema
 import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
 import Grizzle.Regex.Are
 import Grizzle.Nfc
 import Grizzle.Regex.Ir
@@ -34,6 +35,9 @@ import Grizzle.Scalar.Sql
 import Grizzle.Logical.Tuple
 import Grizzle.Logical.Typing
 import Grizzle.Logical.Sql
+import Grizzle.Logical.SumCell
+import Grizzle.Ddl.Print
+import Grizzle.Ddl.Function
 import Grizzle.Analysis.Index
 import Grizzle.Analysis.Storage
 import Grizzle.Analysis.Storage.Decide
@@ -308,6 +312,7 @@ resolve cb _ p (TyEnum q _) facts =
     -- The column admits exactly the codes of its handles, beside its domain's live codes.
     onlyCodes : List Nat -> CheckPred
     onlyCodes cs = PredCheck (EEqAny EDomainValue (EArray (TyBuiltin TInt2) (map (\c => ELit (LitInt (natToInteger c))) cs)))
+resolve _ render _ t@(TySum _) _ = Done (MkResolved (sqlTypeOf render.sqlNames t) [] FromAttributeType)
 resolve _ _ p t facts = resolveBase p t facts
 
 -- Domains -------------------------------------------------------------------------------------------------------------
@@ -322,6 +327,94 @@ domainOf render d =
       mapOutcome (\cs => MkDomainObj qi res.base cs)
         (traverseO (\(tag, pr) => mapOutcome (\t => MkNamedCheck (domainCheckIdent u t) pr) (user tag))
           res.checks)))))
+
+-- Sums ----------------------------------------------------------------------------------------------------------------
+
+-- A sum's objects (Logical.SumCell's cell): one composite per arm with fields, its attributes the fields' base types
+-- in declared order; the cell's composite, its tag a text and one array per arm with fields of that arm's composite;
+-- and the sum's domain over the cell, NOT NULL, whose one CHECK `arms` holds every value to exactly one arm:
+--
+--   num_nulls((VALUE).c_1, …, (VALUE).c_j) = 0
+--   AND CASE (VALUE).c_0
+--         WHEN '<arm with fields>' THEN cardinality(<its array>) = 1
+--                                       AND num_nulls(<each field of ((VALUE).<its array>)[1]>) = 0
+--                                       AND <each field's own checks, over that field>
+--                                       AND <every other array> = '{}'
+--         WHEN '<fieldless arm>' THEN <every array> = '{}'
+--         ELSE false END
+--
+-- PostgreSQL passes a CHECK whose predicate is NULL, so no conjunct may be NULL where the value is not one arm:
+-- `num_nulls` is never NULL, and the arrays it proves present make every `cardinality` and `= '{}'` non-NULL; an absent arm is equal to the
+-- canonical empty array, so no empty array of another shape (a binary input's one dimension of length 0) stands in a
+-- key or a join unequal to it; a NULL tag takes the
+-- ELSE; an array of more than one element, of another lower bound or of two dimensions reads its `[1]` NULL or fails
+-- its cardinality, so the fields' `num_nulls` or the cardinality refuses it; a NULL element or field fails the fields'
+-- `num_nulls`. A value is thus its tag's arm whole, every other arm empty (verified on PostgreSQL 19.0, 2026-12-14).
+-- A field's own checks (a natural's floor, a refinement's predicate, a text's bound and patterns) are its type's,
+-- over the field, as a stored column of its type states them.
+sumObjects : {s : CheckedSchema} -> Codebook -> CatalogRender -> SumCell -> Outcome (List CompositeObj, CompositeObj, DomainObj)
+sumObjects cb render c =
+  andThen (gatherAll armComposite (slots c)) (\arms =>
+  andThen (armWhen (neHead c.arms)) (\w0 =>
+  andThen (gatherAll armWhen (neTail c.arms)) (\ws =>
+  andThen (user c.sum.name) (\sumName => andThen (user "arms") (\armsName =>
+    let cell = MkCompositeObj c.composite (MkNonEmpty (MkCompositeField tagColumn (TyBuiltin TText))
+                 (map (\sl => MkCompositeField sl.slot (TyArray (TyNamed sl.composite))) (slots c)))
+        tagged = ECaseSimple (EFieldAccess EDomainValue tagColumn) (w0 ::: ws) (ELit (LitBool False))
+        pred = case map slotOf (slots c) of
+                 [] => tagged
+                 (x :: xs) => EBinOp OpAnd (EBinOp OpEq (EFnCall (Catalog FnNumNulls) (x :: xs)) (ELit (LitInt 0))) tagged in
+    Done (arms, cell, MkDomainObj c.domain (TyNamed c.composite) [MkNamedCheck (domainCheckIdent sumName armsName) (PredCheck pred)]))))))
+  where
+    at : JsonPath
+    at = [AtKey "sums"]
+
+    numbered : List a -> List (Nat, a)
+    numbered = go 0
+      where
+        go : Nat -> List a -> List (Nat, a)
+        go _ [] = []
+        go i (x :: xs) = (i, x) :: go (S i) xs
+
+    slotOf : ArmSlot -> SqlExpr 0 NotNull
+    slotOf sl = EFieldAccess EDomainValue sl.slot
+
+    empty : ArmSlot -> SqlExpr 0 NotNull
+    empty sl = EBinOp OpEq (slotOf sl) (EArray (TyNamed sl.composite) [])
+
+    fieldAt : ArmSlot -> Nat -> SqlExpr 0 NotNull
+    fieldAt sl i = EFieldAccess (ESumArm EDomainValue sl.slot) (cellColumn i)
+
+    -- A field's base type and its checks, as a stored column of its type has them.
+    fieldResolved : Typed -> Outcome Resolved
+    fieldResolved t = resolve {s} cb render at t.ty t.facts
+
+    armComposite : ArmSlot -> Outcome CompositeObj
+    armComposite sl =
+      andThen (gatherAll (\(i, (_, t)) => mapOutcome (\r => MkCompositeField (cellColumn i) r.base) (fieldResolved t))
+                 (numbered (neToList sl.fields))) (\fs => case fs of
+        [] => ice (WasEmpty (EmptyOf MArm) (SubjectDecl (MkDeclPath DeclSum c.sum)))
+        (f :: rest) => Done (MkCompositeObj sl.composite (MkNonEmpty f rest)))
+
+    conj : SqlExpr 0 NotNull -> List (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
+    conj x xs = foldl (EBinOp OpAnd) x xs
+
+    tagLitOf : Name -> Outcome (SqlExpr 0 NotNull)
+    tagLitOf h = case textLit h.text of
+      IsTextLit l => Done (ELit l)
+      TextHasNul => ice (Unadmitted (AdmittedNul (SubjectDecl (MkDeclPath DeclSum c.sum))))
+
+    armWhen : ArmCell -> Outcome (SqlExpr 0 NotNull, SqlExpr 0 NotNull)
+    armWhen (Fieldless h) = mapOutcome (\tag => (tag, conj (ELit (LitBool True)) (map empty (slots c)))) (tagLitOf h)
+    armWhen (Slotted h own) =
+      andThen (tagLitOf h) (\tag =>
+      andThen (gatherAll (\(i, (_, t)) => mapOutcome (\r => map (checkExpr (fieldAt own i) . snd) r.checks) (fieldResolved t))
+                 (numbered (neToList own.fields))) (\checks =>
+        let fields = map (\(i, _) => fieldAt own i) (numbered (neToList own.fields))
+            one = EBinOp OpEq (EFnCall (Catalog FnCardinality) [slotOf own]) (ELit (LitInt 1))
+            noNulls = EBinOp OpEq (EFnCall (Catalog FnNumNulls) fields) (ELit (LitInt 0))
+            others = map empty (filter (\sl => sl.slot /= own.slot) (slots c)) in
+        Done (tag, conj one (noNulls :: concat checks ++ others))))
 
 -- Tables --------------------------------------------------------------------------------------------------------------
 
@@ -489,6 +582,9 @@ record SchemaObjects where
   constructor MkSchemaObjects
   schemas     : List SqlIdent
   domains     : List DomainObj
+  ||| The sums' cells (Logical.SumCell): each arm's composite, then each cell's composite, then each sum's domain.
+  composites  : List CompositeObj
+  sumDomains  : List DomainObj
   tables      : List TableObj
   foreignKeys : List ForeignKeyObj
   indexes     : List IndexObj
@@ -511,8 +607,7 @@ relationObjects cb render tc sp r = case definition r of
 -- What the catalogue declares that this module does not build yet, refused at its node.
 unbuilt : CheckedSchema -> List (Outcome ())
 unbuilt s =
-  map (\d => notYet (declAt d) "a sum type") (declarations s DeclSum)
-    ++ map (\d => notYet (declAt d) "a declared function") (declarations s DeclFunction)
+  map (\d => notYet (declAt d) "a declared function") (declarations s DeclFunction)
 
 ||| Every DDL object of the schema itself, typed by kind, read from the checked catalogue and the installation's
 ||| codebook (its enumerations' domains, first among the domains); a construct not built yet is refused at its node.
@@ -522,9 +617,11 @@ schemaObjects cs cb render tc ip sp =
   let unbuiltO = gather (map (mapOutcome (const (the (List ()) []))) (unbuilt cs))
       schemasO = traverseO (\d => mapOutcome (spell . UserSchema) (userAt (declAt d ++ [AtKey "name"]) (declName d).name)) (declarations cs DeclSchema)
       domainsO = mapOutcome (\(es, rs) => es ++ rs) (both (enumDomains cb) (traverseO (domainOf render) (declarations cs DeclRefinement)))
-      relsO = traverseO (relationObjects cb render tc sp) (declarations cs DeclRelation) in
-  andThen (both unbuiltO (both schemasO (both domainsO relsO))) (\(_, schs, ds, rels) =>
-  mapOutcome (\ixs => MkSchemaObjects schs ds (concatMap fst rels) (concatMap snd rels) (concat ixs))
+      relsO = traverseO (relationObjects cb render tc sp) (declarations cs DeclRelation)
+      sumsO = traverseO (sumObjects {s = cs} cb render) (sumCells render.sqlNames cs) in
+  andThen (both unbuiltO (both schemasO (both domainsO (both sumsO relsO)))) (\(_, schs, ds, sums, rels) =>
+  mapOutcome (\ixs => MkSchemaObjects schs ds (concatMap (\(as, _, _) => as) sums ++ map (\(_, cell, _) => cell) sums)
+                        (map (\(_, _, d) => d) sums) (concatMap fst rels) (concatMap snd rels) (concat ixs))
     (traverseO (indexOf cs) ip.indexes))
 
 ------------------------------------------------------------------------------------------------------------------------

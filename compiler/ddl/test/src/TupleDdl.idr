@@ -70,16 +70,13 @@ tables pg what i =
   andThen (checkBindings adm cp ap) (\cb =>
   andThen (buildLogical cs cp ap cb) (\ls =>
   let r = schemaRoot cs in
-  case sumFree cs of
-    SumFree free =>
       andThen (nextCodebook emptyCodebook cs) (\book =>
-      andThen (baseRender cs (names r book) (NoSums free)) (\render =>
+      andThen (baseRender cs (names r book)) (\render =>
       andThen (tupleChecks render (relationsIR ls)) (\tc =>
       andThen (entailConstraints cs ls) (\plans =>
       andThen (decideStorage cs plans ls) (\sp =>
       mapOutcome (printed what)
-        (schemaObjects cs book render tc (MkIndexPlan []) sp))))))
-    HoldsSums => Internal (MkIce InTestDriver (Unproduced ShapeSumOutsideCatalogue WholeInstallation)))))))
+        (schemaObjects cs book render tc (MkIndexPlan []) sp)))))))))))
 
 ||| A CREATE TABLE line's clauses: its columns and constraints, split at the commas between its parentheses (none inside
 ||| a quoted literal or a nested parenthesis).

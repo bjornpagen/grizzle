@@ -96,10 +96,8 @@ spellingOf cs cat = MkSpelling cat stmt (indexName cs) (constraintRefIdent cs) G
 
 renderOf : CheckedSchema -> Outcome CatalogRender
 renderOf cs = andThen (user "timeback") (\root =>
-  case sumFree cs of
-    SumFree p => andThen (nextCodebook emptyCodebook cs) (\book =>
-      baseRender cs (MkSqlNames root (\_ => spellIn (UserSchema root) (UserRelation root)) (enumCodeOf book)) (NoSums p))
-    HoldsSums => Internal (MkIce InTestDriver (Unproduced ShapeSumOutsideCatalogue WholeInstallation)))
+  andThen (nextCodebook emptyCodebook cs) (\book =>
+      baseRender cs (MkSqlNames root (\_ => spellIn (UserSchema root) (UserRelation root)) (enumCodeOf book))))
 
 ||| One scan of a read's chosen plan, as the plan states it: the relation it reads (none: a parameter's rows, a fence
 ||| or a view), its index's columns (heading positions), its seek's shape, how many keys of order it delivers, and the

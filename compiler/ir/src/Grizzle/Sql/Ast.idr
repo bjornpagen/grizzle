@@ -347,7 +347,7 @@ data CatalogFn
   | FnConvertTo | FnDiv | FnBoolSend | FnInt2Send | FnInt4Send | FnInt8Send | FnFloat4Send
   | FnNumericSend | FnTrimScale | FnTextSend | FnUuidSend | FnDateSend | FnTimeSend | FnTimestampSend
   | FnTimestamptzSend | FnCurrentDatabase | FnHasDatabasePrivilege | FnJsonbExtractPathText
-  | FnRecordImageNe
+  | FnRecordImageNe | FnNumNulls
 
 export
 catalogFnName : CatalogFn -> String
@@ -423,6 +423,7 @@ catalogFnName FnCurrentDatabase = "current_database"
 catalogFnName FnHasDatabasePrivilege = "has_database_privilege"
 catalogFnName FnJsonbExtractPathText = "jsonb_extract_path_text"
 catalogFnName FnRecordImageNe = "record_image_ne"
+catalogFnName FnNumNulls = "num_nulls"
 
 ||| A function a statement calls: a pg_catalog one (bare; pg_catalog is searched first) or an installed one, qualified
 ||| (grizzle's own functions, each NOT NULL on NOT NULL arguments by its definition).
@@ -554,6 +555,10 @@ mutual
     ||| `excluded.col` of ON CONFLICT DO UPDATE.
     EExcluded : (col : SqlIdent) -> SqlExpr p NotNull
     EFieldAccess : SqlExpr p NotNull -> (field : SqlIdent) -> SqlExpr p NotNull
+    ||| `((cell).arm)[1]`: the one element of a sum cell's arm, read only where the cell's tag is that arm's (a CASE over
+    ||| the tag, or a value made of that arm). The sum's domain CHECK holds the tagged arm's array to exactly one
+    ||| element at index 1, every field present (Ddl.Objects' sum objects), so the element is never NULL there.
+    ESumArm : (cell : SqlExpr p NotNull) -> (arm : SqlIdent) -> SqlExpr p NotNull
     EUnOp : UnOp -> SqlExpr p NotNull -> SqlExpr p NotNull
     EBinOp : BinOp -> SqlExpr p NotNull -> SqlExpr p NotNull -> SqlExpr p NotNull
     ECast : SqlExpr p NotNull -> SqlType -> SqlExpr p NotNull
@@ -777,6 +782,7 @@ mutual
   wExpr ESessionUser = none
   wExpr (EExcluded _) = none
   wExpr (EFieldAccess e _) = wExpr e
+  wExpr (ESumArm e _) = wExpr e
   wExpr (EUnOp _ e) = wExpr e
   wExpr (EBinOp _ a b) = join (wExpr a) (wExpr b)
   wExpr (ECast e _) = wExpr e

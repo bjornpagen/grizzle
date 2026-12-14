@@ -82,15 +82,12 @@ schemaOf pg prior i =
   andThen (checkBindings adm cp ap) (\cb =>
   andThen (buildLogical cs cp ap cb) (\ls =>
   let r = schemaRoot cs in
-  case sumFree cs of
-    SumFree free =>
       andThen (nextCodebook prior cs) (\book =>
-      andThen (baseRender cs (names r book) (NoSums free)) (\render =>
+      andThen (baseRender cs (names r book)) (\render =>
       andThen (tupleChecks render (relationsIR ls)) (\tc =>
       andThen (entailConstraints cs ls) (\plans =>
       andThen (decideStorage cs plans ls) (\sp =>
-      mapOutcome (\os => (r, book, os)) (schemaObjects cs book render tc (MkIndexPlan []) sp))))))
-    HoldsSums => Internal (MkIce InTestDriver (Unproduced ShapeSumOutsideCatalogue WholeInstallation)))))))
+      mapOutcome (\os => (r, book, os)) (schemaObjects cs book render tc (MkIndexPlan []) sp)))))))))))
 
 -- The draft's target over the prior codes: the schema's objects, no program (an empty catalogue, its coarse lock plan), no
 -- contract.

@@ -75,19 +75,38 @@ export const one = <A>(rows: ReadonlyArray<Cells>, decode: (row: Cells) => A): A
 }
 
 /**
- * A sum type's composite text, its field 0 the tag: the arm of the tag, given the remaining fields. Its type is the
- * one its use expects (the sum's union), never inferred from one arm's, so each arm is checked against the whole sum.
+ * A sum type's cell text (the compiler's Logical.SumCell): field 0 the tag, then one array per arm with fields, `slots`
+ * naming those arms in order; the tagged arm's array holds its one element, every other is empty. The arm of the tag,
+ * given its element's fields (none for a fieldless arm). Its type is the one its use expects (the sum's union), never
+ * inferred from one arm's, so each arm is checked against the whole sum. The arrays are the cell's storage alone: no
+ * caller sees one.
  */
 export const sum = <A>(
 	cell: string,
+	slots: ReadonlyArray<string>,
 	arms: Readonly<Record<string, (fields: Cells) => NoInfer<A>>>
 ): A => {
-	const [tag = "", ...fields] = wire.record(cell)
+	const [tag = "", ...held] = wire.record(cell)
 	const arm = arms[tag]
-	if (arm === undefined) {
-		throw wire.unreadable(`no arm ${tag}`)
+	if (arm === undefined || held.length !== slots.length) {
+		throw wire.unreadable(`no arm ${tag} of ${slots.length} slots`)
 	}
-	return arm(fields)
+	const own = slots.indexOf(tag)
+	const elements = Arr.map(held, wire.array)
+	Arr.forEach(elements, (es, i) => {
+		if ((i === own) !== (es.length > 0)) {
+			throw wire.unreadable(`the cell of arm ${tag} holds an arm other than its own`)
+		}
+	})
+	return Option.match(Arr.get(elements, own), {
+		onNone: () => arm([]),
+		onSome: ([element, ...more]) => {
+			if (element === undefined || more.length > 0) {
+				throw wire.unreadable(`the arm ${tag} holds more than one element`)
+			}
+			return arm(wire.record(element))
+		}
+	})
 }
 
 /** A composite value's text read into its fields: `read` takes its fields' texts in order. */
@@ -368,9 +387,14 @@ export interface Check {
 		path: ReadonlyArray<string>,
 		element: (value: A, c: Check, path: ReadonlyArray<string>) => string
 	) => string
-	/** A sum value's composite literal, dispatched by its `tag` to its arm's fields. */
+	/**
+	 * A sum value's cell literal (the compiler's Logical.SumCell), dispatched by its `tag` to its arm's fields: the tag,
+	 * then one array per arm of `slots` (the arms with fields, in order), the tagged arm's of its one element, every
+	 * other empty.
+	 */
 	readonly sumOf: <V extends { readonly tag: string }>(
 		value: V,
+		slots: ReadonlyArray<string>,
 		arms: {
 			readonly [T in V["tag"]]: (
 				arm: Extract<V, { readonly tag: T }>,
@@ -519,12 +543,17 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 				Arr.map(values, (value, i) => element(value, c, Arr.append(path, String(i)))),
 				path
 			),
-		sumOf: (value, arms) =>
-			literal(
+		sumOf: (value, slots, arms) => {
+			const fields = armFields(arms, value, c)
+			const held = Arr.map(slots, (slot) =>
+				literal(wire.arrayLiteral, slot === value.tag ? [literal(wire.recordLiteral, fields, [])] : [], [])
+			)
+			return literal(
 				wire.recordLiteral,
-				Arr.prepend(armFields(arms, value, c), c.textNfc(value.tag, Number.MAX_SAFE_INTEGER, [])),
+				Arr.prepend(held, c.textNfc(value.tag, Number.MAX_SAFE_INTEGER, [])),
 				[]
-			),
+			)
+		},
 		columns: (rows, path, width, fields) => {
 			const cells = Arr.map(rows, (row, i) => fields(row, c, Arr.append(path, String(i))))
 			refuseRepeated(Arr.map(cells, wire.recordLiteral), textOrder, path)

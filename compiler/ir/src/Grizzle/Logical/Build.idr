@@ -24,6 +24,7 @@ import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Logical.Program
 import Grizzle.Logical.Sql
+import Grizzle.Logical.SumCell
 import Grizzle.Logical.Tuple
 import Grizzle.Logical.Typing
 import Grizzle.Logical.Computed
@@ -379,27 +380,6 @@ buildLogical s pol progs cb =
 -- The installation's spelling of catalogue names
 ------------------------------------------------------------------------------------------------------------------------
 
-||| A proof that a catalogue declares no sum type, minted only by `sumFree`.
-export
-data SumFreeProof : CheckedSchema -> Type where
-  MkSumFreeProof : SumFreeProof c
-
-public export
-data SumFreeCheck : CheckedSchema -> Type where
-  SumFree : (0 free : SumFreeProof c) -> SumFreeCheck c
-  HoldsSums : SumFreeCheck c
-
-||| Whether a catalogue declares a sum type.
-export
-sumFree : (cat : CheckedSchema) -> SumFreeCheck cat
-sumFree cat = if isNil (declarations cat DeclSum) then SumFree MkSumFreeProof else HoldsSums
-
-||| The sum spelling an installation renders with: none, for a catalogue proved free of sum types, or C-DDL's.
-public export
-data Sums : CheckedSchema -> Type where
-  NoSums : (0 free : SumFreeProof c) -> Sums c
-  SumsSpelled : SumSpelling -> Sums c
-
 -- An author's name as a UserName (the checker refused every other spelling).
 authorName : String -> Outcome UserName
 authorName s = case userName s of
@@ -421,8 +401,8 @@ missingName _ = spell (Variable 4294967295)
 ||| in their declared order), statement aliases `g_<n>` (a name class no author's name can be: author names hold no
 ||| `_`), and the sum spelling. A statement's half (its rows, parameters, claims, stamp) is its lowering's.
 export
-baseRender : (cat : CheckedSchema) -> SqlNames -> Sums cat -> Outcome CatalogRender
-baseRender cat names sums =
+baseRender : CheckedSchema -> SqlNames -> Outcome CatalogRender
+baseRender cat names =
   let rels = declarations cat DeclRelation
       relNames = map (\r => (declName r).name) rels
       fns = declarations cat DeclFunction
@@ -431,11 +411,8 @@ baseRender cat names sums =
     andThen (nameMap UserSchema layers) (\schemas =>
       andThen (nameMap UserFunction (map (\f => (declName f).name) fns)) (\fnIdents =>
         Done (MkCatalogRender names (table schemas tables) (\a => spell (UserColumn a))
-          (call schemas fnIdents) (sumRender sums) (\n => spell (Alias (cast n)))))))
+          (call schemas fnIdents) (sumSpelling names cat) (\n => spell (Alias (cast n)))))))
   where
-    sumRender : Sums c -> SumRender
-    sumRender (NoSums _) = NoSumRender
-    sumRender (SumsSpelled sp) = SumRendered sp
     ident : TotalMap String SqlIdent -> String -> SqlIdent
     ident m n = lookupMapOr (missingName n) n m
     table : TotalMap String SqlIdent -> TotalMap String SqlIdent -> QualName -> QualIdent
