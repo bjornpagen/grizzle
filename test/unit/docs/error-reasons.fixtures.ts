@@ -43,6 +43,7 @@ const compileReasonTags: { readonly [T in CompileReasonTag]: T } = {
 	RecursionRefused: "RecursionRefused",
 	DerivedRefused: "DerivedRefused",
 	ForeignLevel: "ForeignLevel",
+	CrossingRecreates: "CrossingRecreates",
 	LevelRefused: "LevelRefused",
 	FragmentRefused: "FragmentRefused",
 	GeneratedRefused: "GeneratedRefused",

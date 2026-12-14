@@ -1035,6 +1035,7 @@ const reasonKey = (reason: CompileReason): string => {
 		case "InstantRefused":
 		case "PlaceRefused":
 		case "ForeignLevel":
+		case "CrossingRecreates":
 		case "LevelRefused":
 		case "FragmentRefused":
 			return reason._tag
