@@ -223,7 +223,7 @@ tablesWatched pg text = case (decodeInputBytes (bytesFromUtf8 text), userName "W
       case (readNamed "itemsByTag" ps, readNamed "copies" ps) of
         (Found a, Found b) => case (checkedWatch (installationSchema c) (volatilityOf i) "itemsByTag" a,
                                     checkedWatch (installationSchema c) (volatilityOf i) "copies" b) of
-          (Done wa, Done wb) => case changeTablesOf root (watchedRelations [wa, wb]) of
+          (Done wa, Done wb) => case changeTablesOf (installationSchema c) root (watchedRelations [wa, wb]) of
             Done ts => joinBy "; " (map (\t => printQual t.table ++ "(" ++ joinBy ", " (printIdent t.xidColumn :: map (\c => printIdent c.name) t.route)
                                               ++ ") index " ++ printIdent t.xidIndex) ts)
             _ => "a change table unnamed"
@@ -242,7 +242,7 @@ hubPrinted pg text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web"
       case (readNamed "itemsByTag" ps, readNamed "copies" ps) of
         (Found a, Found b) => case (checkedWatch (installationSchema c) (volatilityOf i) "itemsByTag" a,
                                     checkedWatch (installationSchema c) (volatilityOf i) "copies" b) of
-          (Done wa, Done wb) => case changeTablesOf root (watchedRelations [wa, wb]) of
+          (Done wa, Done wb) => case changeTablesOf (installationSchema c) root (watchedRelations [wa, wb]) of
             Done ts => case polledScans ts [wa, wb] of
               Found scans =>
                 let floor = MkFloor (spellIn (InternalsSchema root) (Fixed InstallationTable)) (spell (UserColumn floorName))

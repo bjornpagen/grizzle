@@ -720,8 +720,8 @@ foundingObjects cs names render authority = mapOutcome concat (gatherAll objects
 ||| (`authority`'s INSERT grants name them).
 export
 clockObjects : (cs : CheckedSchema) -> SqlNames -> CatalogRender -> RoleRef InternalsRole -> (authority : List (DbObject ev))
-            -> Outcome (List (DbObject ev))
-clockObjects cs names render owner authority =
+            -> AdviceMode -> Outcome (List (DbObject ev))
+clockObjects cs names render owner authority advice =
   andThen (checkStamps cs) $ \stamps =>
   andThen (gatherAll (planOf (stampedColumns stamps)) (clockHeads stamps)) $ \plans =>
   mapOutcome concat (gatherAll objectsOf plans)
@@ -778,7 +778,7 @@ clockObjects cs names render owner authority =
       where
         minted : (ps : List FnParam) -> SqlBody 0 -> Outcome FunctionObj
         minted ps b with (length ps + 0 <= 100) proof fits
-          _ | True = Done (mintClockStamp (spellIn (InternalsSchema root) (ClockStamp p.key)) ps fits owner b p.writers)
+          _ | True = Done (mintClockStamp (spellIn (InternalsSchema root) (ClockStamp p.key)) ps fits owner b p.writers advice)
           _ | False = ice (Unadmitted (AdmittedWidth MKey WholeInstallation))
 
         rangeFrom : Nat -> Nat -> List Nat

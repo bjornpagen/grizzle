@@ -18,6 +18,8 @@ import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Json
 import Grizzle.Check.Catalogue
+import Grizzle.Check.Resolve
+import Grizzle.Schema.Env
 import Grizzle.Check.Schema.Stamp
 import Grizzle.Base.Collections
 import Grizzle.Check.Program
@@ -194,9 +196,9 @@ written pg relation column text = case decodeInputBytes (bytesFromUtf8 text) of
   Decoded i => case (checkSchema pg) i of
     Refused rs => "the catalogue refused: " ++ shownRefusals rs
     Internal m => "internal: " ++ (renderDoc (iceDoc m))
-    Done (s ** _) => case lookupDecl s DeclRelation relation of
+    Done (s ** adm) => case lookupName (admissionNames adm) KRelation relation of
       Missing => "no " ++ relation
-      Found r => case columnModes r of
+      Found r => case columnModes s r of
         Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
         Internal m => "internal: " ++ (renderDoc (iceDoc m))
         Done modes => case lookupMap (userNameText column) modes of

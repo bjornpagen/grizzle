@@ -11,6 +11,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Name
 import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
 import Grizzle.Check.Watch
 import Grizzle.Watch.Append
 
@@ -18,7 +19,7 @@ import Grizzle.Watch.Append
 
 ||| One route column of a change table: its name there, and the watched relation's column it copies.
 public export
-record RouteColumn (s : CheckedSchema) (r : Decl s DeclRelation) where
+record RouteColumn (s : CheckedSchema) (r : Decl (envOf s) KRelation) where
   constructor MkRouteColumn
   name : SqlIdent
   copies : Column s r
@@ -27,7 +28,7 @@ record RouteColumn (s : CheckedSchema) (r : Decl s DeclRelation) where
 public export
 record ChangeTable (s : CheckedSchema) where
   constructor MkChangeTable
-  relation : Decl s DeclRelation
+  relation : Decl (envOf s) KRelation
   table : QualIdent
   xidColumn : SqlIdent
   route : List (RouteColumn s relation)
@@ -46,21 +47,21 @@ admitted t = case userName t of
 
 ||| The change table of a relation that carries one, in installation `root`'s internals schema.
 export
-changeTableOf : RootName -> ChangeRelation s -> Outcome (ChangeTable s)
-changeTableOf root (MkChangeRelation r cols) =
-  andThen (admitted (declName r).schema.schemaText) (\layer => andThen (admitted (declName r).name) (\rel =>
+changeTableOf : (s : CheckedSchema) -> RootName -> ChangeRelation s -> Outcome (ChangeTable s)
+changeTableOf s root (MkChangeRelation r cols) =
+  andThen (admitted (declName (envOf s) r).schema.schemaText) (\layer => andThen (admitted (declName (envOf s) r).name) (\rel =>
     mapOutcome (\route => MkChangeTable r (spellIn (InternalsSchema root) (Grizzle.Name.ChangeTable layer rel)) (spell (Fixed XactColumn))
                             route (spell (Grizzle.Name.ChangeTableIndex layer rel)))
-      (each (\c => Done (MkRouteColumn (spell (UserColumn (columnName c))) c)) cols)))
+      (each (\c => Done (MkRouteColumn (spell (UserColumn (columnName s c))) c)) cols)))
 
 ||| The installation's change tables, one per relation that carries one.
 export
-changeTablesOf : RootName -> List (ChangeRelation s) -> Outcome (List (ChangeTable s))
-changeTablesOf root = each (changeTableOf root)
+changeTablesOf : (s : CheckedSchema) -> RootName -> List (ChangeRelation s) -> Outcome (List (ChangeTable s))
+changeTablesOf s root = each (changeTableOf s root)
 
 ||| Where a write of the relation appends: its change table, the transaction column and each route column with the
 ||| watched relation's column of the same name.
 export
-changeTargetOf : RootName -> ChangeRelation s -> Outcome ChangeTarget
-changeTargetOf root cr =
-  mapOutcome (\t => MkChangeTarget t.table t.xidColumn (map (\c => (c.name, c.name)) t.route)) (changeTableOf root cr)
+changeTargetOf : (s : CheckedSchema) -> RootName -> ChangeRelation s -> Outcome ChangeTarget
+changeTargetOf s root cr =
+  mapOutcome (\t => MkChangeTarget t.table t.xidColumn (map (\c => (c.name, c.name)) t.route)) (changeTableOf s root cr)

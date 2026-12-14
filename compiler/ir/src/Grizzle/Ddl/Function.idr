@@ -130,9 +130,9 @@ mintInternal n ps r fits owner body ls advice =
 ||| clock's head table), callable by exactly the writer roles that write a relation stamped on the clock.
 export
 mintClockStamp : (name : QualIdent) -> (ps : List FnParam) -> (0 _ : (length ps + 0 <= 100) = True)
-              -> RoleRef InternalsRole -> SqlBody 0 -> (writers : List (RoleRef WriterRole)) -> FunctionObj
-mintClockStamp n ps fits owner body ws =
-  MkFunctionObj n ps (ResultType (TyBuiltin TInt8)) fits Volatile (DefinerOwnedBy (roleIdent owner)) (SqlSource body LTEZero)
+              -> RoleRef InternalsRole -> SqlBody 0 -> (writers : List (RoleRef WriterRole)) -> AdviceMode -> FunctionObj
+mintClockStamp n ps fits owner body ws advice =
+  MkFunctionObj n ps (ResultType (TyBuiltin TInt8)) fits Volatile (DefinerOwnedBy (roleIdent owner) advice) (SqlSource body LTEZero)
     (map roleIdent ws)
 
 ||| An installed helper (Scalar.Helpers): an IMMUTABLE SQL function, SECURITY INVOKER with no proconfig, its body the

@@ -23,6 +23,7 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Build
 import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
 
 %default total
 
@@ -41,12 +42,9 @@ Definitions = TotalMap QualName DefinitionOf
 ||| Every derived relation's definition of a logical set.
 export
 definitionsOf : LogicalSet -> Definitions
-definitionsOf ls = mapFromList (concatMap one (relationsIR ls))
-  where
-    one : RelationIR s -> List (QualName, DefinitionOf)
-    one r = case r.relDefinition of
-      Intensional body => [(relationName r, MkDefinitionOf (relationHeading r) body)]
-      Extensional _ _ => []
+definitionsOf ls = mapFromList (concatMap (\r => case r.relDefinition of
+    Intensional body => [(relationName r, MkDefinitionOf (relationHeading r) body)]
+    Extensional _ _ => []) (relationsIR ls))
 
 -- How many definitions a read can pass through: a stratified set reads none of its own through itself, so a read
 -- through more definitions than there are is the checker's bug, read opaquely here.

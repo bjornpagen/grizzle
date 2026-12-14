@@ -1021,7 +1021,7 @@ objectsOf : CheckedSchema -> LogicalSet -> PolicyViews -> StoragePlan -> Catalog
 objectsOf cs ls views sp render ip cb advice ps =
   andThen (tupleChecks render (relationsIR ls)) (\tc =>
   andThen (authorityObjects render (relationsIR ls) ps.roles views) (\authority =>
-  andThen (clockObjects cs render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) authority) (\heads =>
+  andThen (clockObjects cs render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) authority advice) (\heads =>
   andThen (foundingObjects cs render.sqlNames render authority) (\foundings =>
   let clocks = heads ++ foundings in
   andThen (claimAccessors cs render.sqlNames ps.roles) (\claims =>

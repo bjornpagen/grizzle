@@ -50,7 +50,7 @@ checkInstallation pg h i = andThen (checkSchema pg i) (\(s ** adm) =>
       progs = admitPrograms s adm
       codes = nextCodebook (previousCodebook h) s
   in andThen (both pol (both progs codes)) (\(cp, (ap, book)) =>
-       andThen (checkBindings adm cp ap) (\cb => andThen (buildLogical s cp ap cb) (\ls =>
+       andThen (checkBindings adm cp ap) (\cb => andThen (buildLogical s adm cp ap cb) (\ls =>
          mapOutcome (\st => MkCheckedInstallation ls st book) (checkStamps (schemaOf ls))))))
 
 export

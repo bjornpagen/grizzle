@@ -19,6 +19,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
 import Grizzle.Check.Schema.Side
 import Grizzle.Check.Schema.SetWise
 
@@ -36,7 +37,7 @@ parentPos pr = columnPos pr.parentColumn
 ||| columns of the side's relation it reads (each once): a write of one moves a row into or out of the side, and every
 ||| probe of the side states the selection. Its constructors are private: rows are read off the checker's admission.
 export
-data CheckRows : (s : CheckedSchema) -> Decl s DeclRelation -> Type where
+data CheckRows : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Type where
   EveryRow : CheckRows s r
   PickedRows : (selection : Selection) -> (reads : NonEmpty (Column s r)) -> CheckRows s r
 
@@ -53,24 +54,24 @@ data Obligation : Type where
 export
 record SetWiseCheck (s : CheckedSchema) where
   constructor MkSetWiseCheck
-  path : Decl s DeclConstraint
-  child : Decl s DeclRelation
+  path : Decl (envOf s) KConstraint
+  child : Decl (envOf s) KRelation
   childRows : CheckRows s child
-  parent : Decl s DeclRelation
+  parent : Decl (envOf s) KRelation
   parentRows : CheckRows s parent
   pairs : NonEmpty (ColumnPair s child parent)
   obligation : Obligation
 
 export
-checkPath : SetWiseCheck s -> Decl s DeclConstraint
+checkPath : SetWiseCheck s -> Decl (envOf s) KConstraint
 checkPath = (.path)
 
 export
-checkChild : SetWiseCheck s -> Decl s DeclRelation
+checkChild : SetWiseCheck s -> Decl (envOf s) KRelation
 checkChild = (.child)
 
 export
-checkParent : SetWiseCheck s -> Decl s DeclRelation
+checkParent : SetWiseCheck s -> Decl (envOf s) KRelation
 checkParent = (.parent)
 
 export
@@ -108,34 +109,34 @@ ice f = Internal (MkIce InLogicalSetWise f)
 
 -- A relation's column the checker named: a name the checker resolved in the relation's heading, so a miss is an
 -- internal error.
-columnNamed : (r : Decl s DeclRelation) -> String -> Outcome (Column s r)
-columnNamed r n = case column r n of
-  Found c => Done c
-  Missing => ice (Missed (LookupMember MAttribute (SubjectRelation (declName r))))
+columnNamed : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> String -> Outcome (Column s r)
+columnNamed s r n = case userName n of
+  IsUserName u => case column s r u of
+    Found c => Done c
+    Missing => ice (Missed (LookupMember MAttribute (SubjectRelation (declName (envOf s) r))))
+  NotUserName _ _ => ice (Unadmitted (AdmittedName (SubjectRelation (declName (envOf s) r))))
 
 neOutcome : (a -> Outcome b) -> NonEmpty a -> Outcome (NonEmpty b)
 neOutcome f (MkNonEmpty x xs) = andThen (f x) (\y => mapOutcome (MkNonEmpty y) (gatherAll f xs))
 
 -- A side's rows: every row, or the admitted selection with the columns it reads.
-rowsOf : (r : Decl s DeclRelation) -> SideFilter -> Outcome (CheckRows s r)
-rowsOf _ EveryRowOf = Done EveryRow
-rowsOf r (Filtered sel reads) = mapOutcome (PickedRows sel) (neOutcome (\(n, _) => columnNamed r n) reads)
+rowsOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> SideFilter -> Outcome (CheckRows s r)
+rowsOf _ _ EveryRowOf = Done EveryRow
+rowsOf s r (Filtered sel reads) = mapOutcome (PickedRows sel) (neOutcome (\(n, _) => columnNamed s r n) reads)
 
 obligationOf : Probes -> Obligation
 obligationOf (ProbeArrivals _) = ProbeArrivals
 obligationOf (ProbeBothWays _ _ lock) = ProbeBothWays lock
 obligationOf ProbeDefinitions = ProbeThroughDefinitions
 
--- The checker's set-wise inclusion of constraint `k` out of `c` as its one checked value.
-fromSetWise : {s : CheckedSchema} -> (k : Decl s DeclConstraint) -> (c : Decl s DeclRelation) -> SetWiseInclusion
+-- The checker's set-wise inclusion of constraint `k` out of `c` onto `p` as its one checked value.
+fromSetWise : (s : CheckedSchema) -> (k : Decl (envOf s) KConstraint) -> (c, p : Decl (envOf s) KRelation) -> SetWiseInclusion
            -> Outcome (SetWiseCheck s)
-fromSetWise k c sw = case relationEntry s sw.parent of
-  Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation sw.parent)))
-  Found p =>
-    andThen (neOutcome (\(a, b) => andThen (columnNamed c a) (\ca => mapOutcome (MkColumnPair ca) (columnNamed p b)))
-                       sw.columns) (\pairs =>
-    andThen (rowsOf c sw.childRows) (\cr =>
-    mapOutcome (\pr => MkSetWiseCheck k c cr p pr pairs (obligationOf sw.probes)) (rowsOf p sw.parentRows)))
+fromSetWise s k c p sw =
+  andThen (neOutcome (\(a, b) => andThen (columnNamed s c a) (\ca => mapOutcome (MkColumnPair ca) (columnNamed s p b)))
+                     sw.columns) (\pairs =>
+  andThen (rowsOf s c sw.childRows) (\cr =>
+  mapOutcome (\pr => MkSetWiseCheck k c cr p pr pairs (obligationOf sw.probes)) (rowsOf s p sw.parentRows)))
 
 ||| A native inclusion's check at commit (one the catalogue enforces AtCommit): its arrivals probed, every row of both
 ||| sides. The one check setWiseChecks holds for it, and the one the catalogue's constraint facts read off its declaration.
@@ -149,11 +150,11 @@ atCommitCheck i = MkSetWiseCheck (nativePath i) (nativeChild i) EveryRow (native
 ||| no set-wise check.
 export
 setWiseChecks : (s : CheckedSchema) -> Outcome (List (SetWiseCheck s))
-setWiseChecks s = mapOutcome concat (gatherAll one (declarations s DeclConstraint))
+setWiseChecks s = mapOutcome concat (gatherAll one (declarations (envOf s) KConstraint))
   where
-    one : Decl s DeclConstraint -> Outcome (List (SetWiseCheck s))
-    one k = case constraintRole k of
-      InclusionOf c (SetWise sw) => mapOutcome (\x => [x]) (fromSetWise k c sw)
+    one : Decl (envOf s) KConstraint -> Outcome (List (SetWiseCheck s))
+    one k = case constraintRole s k of
+      InclusionOf c (SetWise {parent} sw) => mapOutcome (\x => [x]) (fromSetWise s k c parent sw)
       InclusionOf _ (NativeInclusion i) => case nativeEnforcement i of
         AtCommit => Done [atCommitCheck i]
         Immediate _ => Done []

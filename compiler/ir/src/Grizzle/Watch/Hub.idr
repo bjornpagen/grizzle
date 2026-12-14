@@ -18,6 +18,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
 import Grizzle.Check.Watch
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
@@ -90,7 +91,7 @@ s2 : SqlExpr 0 NotNull
 s2 = fn FnPgCurrentSnapshot []
 
 ||| A scan's parameters: its subscriptions' ids, then one array per bound route column, each of the column's type.
-scanParams : (columnType : (r : Decl s DeclRelation) -> Column s r -> SqlType) -> Nat -> PolledScan s -> List FnParam
+scanParams : (columnType : (r : Decl (envOf s) KRelation) -> Column s r -> SqlType) -> Nat -> PolledScan s -> List FnParam
 scanParams ty k (MkPolledScan t bs) =
   MkFnParam (param k) (TyArray (TyBuiltin TInt8))
     :: map (\(j, b) => MkFnParam (param (k + 1 + j)) (TyArray (ty t.relation b.copies))) (numbered 0 bs)
@@ -122,7 +123,7 @@ scanCores k a (MkPolledScan t bs) =
 
 ||| watch_poll over the installation's polled scans, its floor in `floor`.
 export
-watchPoll : (columnType : (r : Decl s DeclRelation) -> Column s r -> SqlType) -> Floor -> List (PolledScan s) -> HubFunction
+watchPoll : (columnType : (r : Decl (envOf s) KRelation) -> Column s r -> SqlType) -> Floor -> List (PolledScan s) -> HubFunction
 watchPoll ty floor scans =
   let firsts = paramStarts 1 scans
       params = MkFnParam (param 0) (TyBuiltin TPgSnapshot) :: concatMap (\(k, sc) => scanParams ty k sc) firsts
@@ -212,7 +213,7 @@ polledScans tables ws = each (concatMap scansOf ws)
       ClosedRowsOnly => []
       Scans ss => neToList ss
 
-    tableOf : (r : Decl s DeclRelation) -> List (ChangeTable s) -> Lookup (t : ChangeTable s ** t.relation = r)
+    tableOf : (r : Decl (envOf s) KRelation) -> List (ChangeTable s) -> Lookup (t : ChangeTable s ** t.relation = r)
     tableOf _ [] = Missing
     tableOf r (t :: ts) = case decEqDecl t.relation r of
       Yes eq => Found (t ** eq)

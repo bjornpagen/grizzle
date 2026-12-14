@@ -33,6 +33,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Scalar.Registry
 import Grizzle.Check.Schema
 import Grizzle.Schema.Env
+import Grizzle.Check.Resolve
 import Grizzle.Check.Schema.Stamp
 import Grizzle.Check.Schema.SetWise
 import Grizzle.Logical.Expr
@@ -125,7 +126,7 @@ callerGives (FilledStamped _) = False
 
 -- How a column gets its value, from its role in the catalogue: a stamp from its clock's head at the row's clock
 -- key (Check.Schema.Stamp.stampFillOf, refused there as the stamp check refuses it).
-writeFillOf : (s : CheckedSchema) -> (r : Decl s DeclRelation) -> (c : Column s r) -> ColumnRole s r t
+writeFillOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> (c : Column s r) -> ColumnRole s r t
            -> Outcome WriteFill
 writeFillOf _ _ _ ByCaller = Done GivenByCaller
 writeFillOf _ _ _ AtTransactionTime = Done FilledNow
@@ -139,36 +140,17 @@ writeFillOf _ _ _ ReadFromPublisher = Done FilledByDatabase
 ||| Each column's fill, by name, from its role (a stamp's from Check.Schema.Stamp.stampFillOf, refused there as the
 ||| stamp check refuses it).
 export
-columnModes : {s : CheckedSchema} -> (r : Decl s DeclRelation) -> Outcome (TotalMap String WriteFill)
-columnModes r = mapOutcome mapFromList (modes (neToList (columns r)))
+columnModes : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Outcome (TotalMap String WriteFill)
+columnModes s r = mapOutcome mapFromList (modes (neToList (columns s r)))
   where
     modes : List (Column s r) -> Outcome (List (String, WriteFill))
     modes [] = Done []
-    modes (c :: cs) = andThen (writeFillOf s r c (columnRole c)) (\m => mapOutcome ((userNameText (columnName c), m) ::) (modes cs))
+    modes (c :: cs) = andThen (writeFillOf s r c (columnRole s c)) (\m => mapOutcome ((userNameText (columnName s c), m) ::) (modes cs))
 
-||| A relation's reference, from its slot.
+||| A relation's reference, from its declaration: its name, heading, keys and the digests it declares.
 export
-relRef : (r : Decl s DeclRelation) -> RelRef (heading r)
-relRef r = MkRelRef (declName r) (heading r) (keyPositions r) (declaredDigests s r)
-
-||| A relation of the catalogue by the name a generated program states; one the check did not declare is an internal
-||| error (an author's name is resolved at its node by the one walk, refused there).
-export
-relationDecl : (s : CheckedSchema) -> String -> Outcome (Decl s DeclRelation)
-relationDecl s n = case lookupDecl s DeclRelation n of
-  Found r => Done r
-  Missing => ice (Missed (LookupKind DeclRelation))
-
-||| A catalogue relation's reference with its heading.
-public export
-record SomeRef where
-  constructor MkSomeRef
-  refHeading : Heading
-  ref : RelRef refHeading
-
-export
-relRefOf : CheckedSchema -> String -> Outcome SomeRef
-relRefOf cat n = mapOutcome (\r => MkSomeRef (heading r) (relRef r)) (relationDecl cat n)
+relRef : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> RelRef (heading (envOf s) r)
+relRef s r = MkRelRef (declName (envOf s) r) (heading (envOf s) r) (keyPositions s r) (declaredDigests s r)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Where a rule stands, and its environment
@@ -211,6 +193,8 @@ record Env where
   constructor MkEnv
   term : TermEnv
   envCat : CheckedSchema
+  ||| The check's name table: every declaration an author's name in a rule names is resolved through it, at its node.
+  envNames : NameTable (envOf envCat)
   envSite : RuleSite
   envLets : List (Nat, Nat)
 
@@ -226,16 +210,16 @@ envParams e = e.term.params
 envRowsParams : Env -> TotalMap String Heading
 envRowsParams e = e.term.rowsParams
 
-mkEnv : CheckedSchema -> RuleSite -> SchemaName -> TotalMap String ScalarTy -> TotalMap String Heading -> JsonPath -> Env
-mkEnv cat site layer ps rps at =
+mkEnv : (cat : CheckedSchema) -> NameTable (envOf cat) -> RuleSite -> SchemaName -> TotalMap String ScalarTy -> TotalMap String Heading -> JsonPath -> Env
+mkEnv cat nt site layer ps rps at =
   MkEnv (MkTermEnv (InProgram ReadsNoClaim) (typeResolver cat) (schemaText layer) NoAtoms Missing Missing Missing ps rps at)
-        cat site []
+        cat nt site []
 
 ||| The environment of a declaration's rules outside any program (a derived relation's body, a policy's rows): its
 ||| layer's, reading no parameter, at its node.
 export
-declEnv : CheckedSchema -> RuleSite -> (layer : SchemaName) -> JsonPath -> Env
-declEnv cat site layer at = mkEnv cat site layer emptyMap emptyMap at
+declEnv : (cat : CheckedSchema) -> NameTable (envOf cat) -> RuleSite -> (layer : SchemaName) -> JsonPath -> Env
+declEnv cat nt site layer at = mkEnv cat nt site layer emptyMap emptyMap at
 
 ||| The environment reading the claims a policy's admission resolved.
 export
@@ -392,14 +376,14 @@ truthHeading = MkHeading [] Refl
 ||| the environment points: a relation of the schema or a relation parameter, in every rule; a function's rows, or the
 ||| relation's own rows inside a recursive arm, in a derived relation's rule and a row predicate's.
 atomOf : Env -> (renv : List Heading) -> (cenv : List Heading) -> SourceDesc -> Outcome (SomeAtom renv cenv)
-atomOf env _ _ (SourceRelation n) = case lookupDecl (envCat env) DeclRelation (nameText n) of
-  Found r => case definition r of
+atomOf env _ _ (SourceRelation n) = case lookupName (envNames env) KRelation (nameText n) of
+  Found r => case definition (envCat env) r of
     -- a read of an imported relation waits on the barrier views and the plan's read of one
     ImportedFrom _ => notYet env ReadOfImported
     -- no table holds a derived relation's rows: it is read through its definition
-    DerivedBody _ => Done (MkSomeAtom (heading r) (AtomDerived (MkDerivedRef (declName r) (heading r) (keyPositions r))))
-    BaseInsertOnly _ => Done (MkSomeAtom (heading r) (AtomRel (relRef r)))
-    BaseMutable _ _ => Done (MkSomeAtom (heading r) (AtomRel (relRef r)))
+    DerivedBody _ => Done (MkSomeAtom (heading (envOf (envCat env)) r) (AtomDerived (MkDerivedRef (declName (envOf (envCat env)) r) (heading (envOf (envCat env)) r) (keyPositions (envCat env) r))))
+    BaseInsertOnly _ => Done (MkSomeAtom (heading (envOf (envCat env)) r) (AtomRel (relRef (envCat env) r)))
+    BaseMutable _ _ => Done (MkSomeAtom (heading (envOf (envCat env)) r) (AtomRel (relRef (envCat env) r)))
   Missing => refuse env (UnknownDeclaration DeclRelation (nameText n) NoNearest)
 atomOf env _ _ (SourceRelationParam n) = case lookupMap (nameText n) (envRowsParams env) of
   Found h => Done (MkSomeAtom h (AtomRows (nameText n) h))
@@ -414,10 +398,11 @@ atomOf env renv cenv src = case envSite env of
       RowFound h (MkRowIx q prf) => Done (MkSomeAtom h (AtomLet h (MkLetIx q prf)))
       RowMissing => ice (Unproduced ShapeRecursionOutside (SubjectNode env.term.at))
     wider NotRecursive SourceSelf = notYet env OwnRowsOutsideRecursion
-    wider _ (SourceCall fn args) = case (typeResolver (envCat env)).functionOf (nameText fn) of
-      Found (MkFunctionSig ps (ReturnsRows h)) =>
-        mapOutcome (\as => MkSomeAtom h (AtomCall (nameText fn) h as)) (namedArgs env.term cenv ps args)
-      Found _ => notYet env (ScalarFunctionAsRows fn)
+    wider _ (SourceCall fn args) = case lookupName (envNames env) KFunction (nameText fn) of
+      Found d => case fnSig (envOf (envCat env)) d of
+        MkFunctionSig ps (ReturnsRows h) =>
+          mapOutcome (\as => MkSomeAtom h (AtomCall (nameText fn) h as)) (namedArgs env.term cenv ps args)
+        MkFunctionSig _ (ReturnsScalarTy _) => notYet env (ScalarFunctionAsRows fn)
       Missing => refuse env (UnknownDeclaration DeclFunction (nameText fn) NoNearest)
     wider _ (SourceQuery n _) = notYet env (NamedQueryAsAtom n)
     wider _ (SourceBuiltin _) = notYet env BuiltinRows
@@ -1029,7 +1014,7 @@ argumentsOf at envA ctx cq bind =
         Missing => refuse (under at [AtKey "bind"]) (NothingGiven (QueryArgument n cq.desc.name))
         Found (k, MkArgument _ v) =>
           let atArg = under envA [AtKey "bind", AtIndex k] in
-          andThen (both (typeIn (envCat at) (cq.at ++ [AtKey "params", AtIndex j, AtKey "type", AtKey "type"]) t)
+          andThen (both (typeIn (envCat at) (envNames at) (cq.at ++ [AtKey "params", AtIndex j, AtKey "type", AtKey "type"]) t)
                         (bindingValue atArg ctx v)) (\(ty, term) =>
             mapOutcome (\e => (n, MkAnyExpr ty e)) (termFor (under atArg [AtKey "value"]).term ty term))
     param (_, MkParam n _) = notYet at (QueryAtomBindingParameter cq.desc.name n)
@@ -1086,7 +1071,7 @@ mutual
     (S k, Found cq) => case cq.desc.body of
       RelRules (MkNonEmpty rule []) =>
         andThen (argumentsOf at ({ term.atoms := NoAtoms } at) cenv cq bind) (\_ =>
-          let qenv = mkEnv (envCat at) (ProgramRule ({ remaining := k } qs)) cq.layer (envParams at) emptyMap
+          let qenv = mkEnv (envCat at) (envNames at) (ProgramRule ({ remaining := k } qs)) cq.layer (envParams at) emptyMap
                            (cq.at ++ [AtKey "body", AtKey "arms", AtIndex 0])
               args = concatMap (\(MkArgument p v) => [(p, v)]) bind in
           -- remaining decreases: the walk ends
@@ -1155,7 +1140,7 @@ mutual
             andThen (andThen (columnsNamed (b :: cenv) 0 AsHeld) (\kept => projFrom (attributes ba) (kept ++ argCols))) (\pa =>
               let argued = mkLet cur (mkJoin ba (AtomsSnoc AtomsNil (AtomLet b (MkLetIx 0 Refl))) [] pa BagHead)
                   qenv = { term.outer := Found 0 }
-                           (mkEnv (envCat at) (ProgramRule ({ remaining := k } qs)) cq.layer emptyMap emptyMap
+                           (mkEnv (envCat at) (envNames at) (ProgramRule ({ remaining := k } qs)) cq.layer emptyMap emptyMap
                                   (cq.at ++ [AtKey "body", AtKey "arms", AtIndex 0]))
                   outer = map (\(p, _) => (p, ExprOuter p)) args in
               -- the query's rule, read with one query fewer left to read: the walk ends (remaining decreases)
@@ -1479,10 +1464,10 @@ declaredWire (TypeBytea b c) = ByteaWire (declaredBytes b) c
 declaredWire _ = NoWireFacts
 
 -- A column's wire facts, from the checked catalogue.
-columnWire : Column s r -> WireFacts
-columnWire c = case columnFacts c of
-  ByteaFacts b => ByteaWire (columnBytes c) b.content
-  _ => case columnBytes c of
+columnWire : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> Column s r -> WireFacts
+columnWire s c = case columnFacts s c of
+  ByteaFacts b => ByteaWire (columnBytes s c) b.content
+  _ => case columnBytes s c of
     NoByteBound => NoWireFacts
     b => TextWire b
 
@@ -1526,10 +1511,10 @@ record Params where
 -- facts. A pattern parameter is not in the slice.
 data ProgramKind = QueryProgram | WriteProgram
 
-paramOf : CheckedSchema -> ProgramKind -> SchemaName -> JsonPath -> ParamDesc -> Outcome (p : ParamSpec ** OneFacts p)
-paramOf c kind layer at (MkParam n t) = case (kind, t) of
+paramOf : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramKind -> SchemaName -> JsonPath -> ParamDesc -> Outcome (p : ParamSpec ** OneFacts p)
+paramOf c nt kind layer at (MkParam n t) = case (kind, t) of
   (_, ParamScalar ty) =>
-    mapOutcome (\sty => (ScalarParam (nameText n) sty ** declaredWire ty)) (typeIn c (at ++ [AtKey "type", AtKey "type"]) ty)
+    mapOutcome (\sty => (ScalarParam (nameText n) sty ** declaredWire ty)) (typeIn c nt (at ++ [AtKey "type", AtKey "type"]) ty)
   (QueryProgram, ParamPattern) => Refused (MkNonEmpty (notYetAt at PatternParameterOfQuery) [])
   (WriteProgram, ParamPattern) => Refused (MkNonEmpty (notYetAt at PatternParameterOfUpdate) [])
   (_, ParamRelation heading) => relation heading
@@ -1539,7 +1524,7 @@ paramOf c kind layer at (MkParam n t) = case (kind, t) of
         let hp = at ++ [AtKey "type", AtKey "heading"]
             as = neToList heading
             twice = map (\k => notYetAt (hp ++ [AtIndex k]) HeadingNamesTwice) (repeatedNames (map (.name.text) as))
-            attrs = gatherAll (\(k, a) => andThen (attrName (nameText a.name)) (\u => mapOutcome (\ty => (MkAttribute u ty, declaredWire a.type)) (typeIn c (hp ++ [AtIndex k, AtKey "type"]) a.type)))
+            attrs = gatherAll (\(k, a) => andThen (attrName (nameText a.name)) (\u => mapOutcome (\ty => (MkAttribute u ty, declaredWire a.type)) (typeIn c nt (hp ++ [AtIndex k, AtKey "type"]) a.type)))
                               (indexed as)
             -- each attribute's declared facts, read at its own position of the heading the names sort into
             factOf : List (Attribute, WireFacts) -> Attribute -> Outcome WireFacts
@@ -1551,9 +1536,9 @@ paramOf c kind layer at (MkParam n t) = case (kind, t) of
              mapOutcome (\fs => (RowsParam (nameText n) h ** fs)) (factsAlong (attributes h) (factOf ws)))))
 
 -- Every parameter of a program, each at its node, and each name repeated refused there; every refusal gathered.
-programParams : CheckedSchema -> ProgramKind -> SchemaName -> JsonPath -> List ParamDesc -> Outcome Params
-programParams c kind layer at ps =
-  let specs = gatherAll (\(j, x) => paramOf c kind layer (at ++ [AtKey "params", AtIndex j]) x) (indexed ps)
+programParams : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramKind -> SchemaName -> JsonPath -> List ParamDesc -> Outcome Params
+programParams c nt kind layer at ps =
+  let specs = gatherAll (\(j, x) => paramOf c nt kind layer (at ++ [AtKey "params", AtIndex j]) x) (indexed ps)
       twice = map (\j => refuseAt (at ++ [AtKey "params", AtIndex j]) (NotImplemented ParametersOfOneName))
                   (repeatedNames (map (.name.text) ps)) in
   closeWith (gathered specs <+> refusing twice) (mapOutcome params specs)
@@ -1568,8 +1553,8 @@ programParams c kind layer at ps =
         rows (RowsParam n h) = [(n, h)]
         rows _ = []
 
-paramsEnv : CheckedSchema -> ProgramQueries -> SchemaName -> JsonPath -> Params -> Env
-paramsEnv c qs layer at ps = mkEnv c (ProgramRule qs) layer (mapFromList ps.scalars) (mapFromList ps.relations) at
+paramsEnv : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> SchemaName -> JsonPath -> Params -> Env
+paramsEnv c nt qs layer at ps = mkEnv c nt (ProgramRule qs) layer (mapFromList ps.scalars) (mapFromList ps.relations) at
 
 ||| The layer (schema) a declaration's path names.
 export
@@ -1620,8 +1605,8 @@ joinFact _ _ = Computed
 -- A read's result facts, by attribute name, read off its whole relation expression: an order, a take, a nearest, a
 -- page and a nest answer their input's columns; a union of rules one per attribute, the arms' joined; a values or
 -- recursive body its declared heading's.
-resultWires : CheckedSchema -> List ParamWire -> RelationExprDesc -> Outcome (List (UserName, WireFacts))
-resultWires cs params body = mapOutcome (map (\(n, f) => (n, factWire f))) (bodyFacts body)
+resultWires : (cs : CheckedSchema) -> NameTable (envOf cs) -> List ParamWire -> RelationExprDesc -> Outcome (List (UserName, WireFacts))
+resultWires cs nt params body = mapOutcome (map (\(n, f) => (n, factWire f))) (bodyFacts body)
   where
     factWire : ResultFact -> WireFacts
     factWire (Stated _ w) = w
@@ -1634,8 +1619,8 @@ resultWires cs params body = mapOutcome (map (\(n, f) => (n, factWire f))) (body
 
     atomFacts : AtomDesc -> List (UserName, ResultFact)
     atomFacts a = case a.source of
-      SourceRelation n => case lookupDecl cs DeclRelation n.text of
-        Found rel => map (\col => (columnName col, Stated (columnType col) (columnWire col))) (neToList (columns rel))
+      SourceRelation n => case lookupName nt KRelation n.text of
+        Found rel => map (\col => (columnName cs col, Stated (columnType cs col) (columnWire cs col))) (neToList (columns cs rel))
         Missing => []
       SourceRelationParam n => concatMap (rowsFacts n.text) params
       _ => []
@@ -1660,7 +1645,7 @@ resultWires cs params body = mapOutcome (map (\(n, f) => (n, factWire f))) (body
 
     stated : NonEmpty AttributeDesc -> Outcome (List (UserName, ResultFact))
     stated h = gatherAll (\(MkAttribute an t) => andThen (attrName an.text) (\u =>
-      mapOutcome (\ty => (u, Stated ty (declaredWire t))) (typeIn cs [] t))) (neToList h)
+      mapOutcome (\ty => (u, Stated ty (declaredWire t))) (typeIn cs nt [] t))) (neToList h)
 
     bodyFacts : RelationExprDesc -> Outcome (List (UserName, ResultFact))
     bodyFacts (RelRules (MkNonEmpty r rs)) = andThen (arm r) (\first => foldlOutcome first rs)
@@ -1679,15 +1664,15 @@ resultWires cs params body = mapOutcome (map (\(n, f) => (n, factWire f))) (body
 ||| A query of s, checked and built in one walk: its cardinality, its parameters and its body at their nodes, then its
 ||| body (any relation expression) built under the parameters, its root ordered as it leaves the database (its own
 ||| order where it states one), and its parameters' and result's wire facts recorded beside it.
-queryProgram : CheckedSchema -> ProgramQueries -> DeclPath -> JsonPath -> QueryDesc -> Outcome BuiltRead
-queryProgram c qs p at (MkQuery n card params body) =
+queryProgram : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> DeclPath -> JsonPath -> QueryDesc -> Outcome BuiltRead
+queryProgram c nt qs p at (MkQuery n card params body) =
   let layer = layerOf p
       cardinality = gate (at ++ [AtKey "cardinality"]) (case card of { One => False; Many => True }) QueryOfExactlyOne
-      ps = programParams c QueryProgram layer at params in
+      ps = programParams c nt QueryProgram layer at params in
   closeWith (cardinality <+> gathered ps) (andThen ps (\params' =>
-    let env = under (paramsEnv c qs layer at params') [AtKey "body"] in
+    let env = under (paramsEnv c nt qs layer at params') [AtKey "body"] in
     andThen (buildRelExpr env [] [] (Inferred (MkQualName layer (nameText n))) body `andThen` orderedShape) (\sh =>
-      andThen (resultWires c (paramWires params'.specs params'.facts) body) (\ws => case toPlan sh of
+      andThen (resultWires c nt (paramWires params'.specs params'.facts) body) (\ws => case toPlan sh of
         MkSomePlan (OutNode h kids) plan =>
           mapOutcome (\rf => MkBuiltRead (MkReadIR p at card params'.specs (OutNode h kids) plan (shPage sh)) params'.facts rf)
             (factsAlong (attributes h) (\a => case lookupAssoc a.attributeName ws of
@@ -1701,11 +1686,11 @@ queryProgram c qs p at (MkQuery n card params body) =
 ||| The change a description's operation is, its insert's conflict rule its relation's (a first writer wins where the
 ||| catalogue says so).
 export
-changeOpOf : Decl s DeclRelation -> Desc.Ast.ChangeOp -> Logical.Write.ChangeOp
-changeOpOf r ChangeInsert = InsertOp (if firstWriterWins r then FirstWriterWins else RefuseConflict)
-changeOpOf _ ChangePut = PutOp
-changeOpOf _ ChangeUpdate = UpdateOp
-changeOpOf _ ChangeDelete = DeleteOp
+changeOpOf : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Desc.Ast.ChangeOp -> Logical.Write.ChangeOp
+changeOpOf s r ChangeInsert = InsertOp (if firstWriterWins s r then FirstWriterWins else RefuseConflict)
+changeOpOf _ _ ChangePut = PutOp
+changeOpOf _ _ ChangeUpdate = UpdateOp
+changeOpOf _ _ ChangeDelete = DeleteOp
 
 ||| Which change an assignment is built for: an insert (a put's input is an insert's), or an update or a delete by key.
 public export
@@ -1832,9 +1817,9 @@ inputOf _ at _ _ (TuplesExpr _) = Refused (MkNonEmpty (notYetAt at UpdateOfExpre
 guardsOf : Env -> JsonPath -> (ih : Heading) -> List ExprDesc -> Outcome (List (RowPred ih))
 guardsOf _ _ _ [] = Done []
 guardsOf env at ih [g@(ExprSemijoin (SourceRelation src) (b :: bs))] =
-  case lookupDecl (envCat env) DeclRelation (nameText src) of
+  case lookupName (envNames env) KRelation (nameText src) of
     Missing => Refused (MkNonEmpty (refuseAt (at ++ [AtIndex 0, AtKey "source"]) (UnknownDeclaration DeclRelation (nameText src) NoNearest)) [])
-    Found r => case definition r of
+    Found r => case definition (envCat env) r of
       DerivedBody _ => Refused (MkNonEmpty (notYetAt at GuardOnDerived) [])
       ImportedFrom _ => Refused (MkNonEmpty (notYetAt at ReadOfImported) [])
       _ => if all rowField (b :: bs)
@@ -1850,21 +1835,21 @@ guardsOf _ at _ _ = Refused (MkNonEmpty (notYetAt at GuardBeyondSemijoin) [])
 ||| there, its guard, its operation's gates (a mutable relation for an update, a delete and a put; a put's no other
 ||| unique index or inclusion and every attribute caller-written: a put is an upsert by its key, guarded or not), its
 ||| input, and each attribute's assignment.
-buildChange : (c : CheckedSchema) -> Env -> (erasing : Lookup (Decl c DeclLockGroup)) -> JsonPath -> ChangeDesc
-           -> Outcome (Decl c DeclRelation, Change)
-buildChange c env erasing at (MkChange op rel tuples guards) =
-  case lookupDecl c DeclRelation (nameText rel) of
+buildChange : (c : CheckedSchema) -> NameTable (envOf c) -> Env -> (erasing : Lookup (Decl (envOf c) KLockGroup)) -> JsonPath -> ChangeDesc
+           -> Outcome (Decl (envOf c) KRelation, Change)
+buildChange c nt env erasing at (MkChange op rel tuples guards) =
+  case lookupName nt KRelation (nameText rel) of
     Missing => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation (nameText rel) NoNearest)) [])
-    Found d => mapOutcome (\c => (d, c)) (change d)
+    Found d => mapOutcome (\ch => (d, ch)) (change d)
   where
     tuplesAt : JsonPath
     tuplesAt = at ++ [AtKey "tuples"]
 
-    notMutable : Decl c DeclRelation -> Outcome a
-    notMutable d = Refused (MkNonEmpty (refuseAt (at ++ [AtKey "relation"]) (RelationNotMutable (declName d))) [])
+    notMutable : Decl (envOf c) KRelation -> Outcome a
+    notMutable d = Refused (MkNonEmpty (refuseAt (at ++ [AtKey "relation"]) (RelationNotMutable (declName (envOf c) d))) [])
 
-    mutable : Decl c DeclRelation -> Bool
-    mutable d = case definition d of
+    mutable : Decl (envOf c) KRelation -> Bool
+    mutable d = case definition c d of
       BaseMutable _ _ => True
       _ => False
 
@@ -1872,34 +1857,34 @@ buildChange c env erasing at (MkChange op rel tuples guards) =
     isErasing : Bool
     isErasing = case erasing of { Found _ => True; Missing => False }
 
-    erases : Decl c DeclRelation -> Bool
-    erases d = case (erasing, erasableGroupOf d) of
+    erases : Decl (envOf c) KRelation -> Bool
+    erases d = case (erasing, erasableGroupOf c d) of
       (Found g, Found h) => case decEqDecl g h of { Yes _ => True; No _ => False }
       _ => False
 
     -- the operation's own gates, decided before its input and assignments; an imported relation is written by its
     -- publisher alone
-    gates : Decl c DeclRelation -> Outcome ChangeKind
-    gates d = case definition d of
-     ImportedFrom _ => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "relation"]) (ImportNotHeld (declName d) WrittenTo)) [])
+    gates : Decl (envOf c) KRelation -> Outcome ChangeKind
+    gates d = case definition c d of
+     ImportedFrom _ => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "relation"]) (ImportNotHeld (declName (envOf c) d) WrittenTo)) [])
      _ => case op of
       ChangeInsert => Done InsertingChange
       ChangeUpdate => if mutable d then Done UpdatingChange else notMutable d
       ChangeDelete => if mutable d || erases d then Done DeletingChange else notMutable d
       ChangePut =>
         if not (mutable d) then notMutable d
-        else if not (null (relationUniques d) && null (inclusionsIn d) && null (inclusionsOut d))
+        else if not (null (relationUniques c d) && null (inclusionsIn c d) && null (inclusionsOut c d))
           then Refused (MkNonEmpty (notYetAt at PutBesideOtherConstraint) [])
-        else if not (all (\col => case columnRole col of { ByCaller => True; _ => False }) (neToList (columns d)))
+        else if not (all (\col => case columnRole c col of { ByCaller => True; _ => False }) (neToList (columns c d)))
           then Refused (MkNonEmpty (notYetAt at PutOfFilledAttribute) [])
         else Done InsertingChange
 
-    change : Decl c DeclRelation -> Outcome Change
+    change : Decl (envOf c) KRelation -> Outcome Change
     change d =
       let guarded = guardsOf env (at ++ [AtKey "guards"]) in
       andThen (gates d) (\kind =>
-        andThen (both (inputOf env tuplesAt (heading d) kind tuples) (columnModes d)) (\(MkRelOut ih irel, modes) =>
-          let key = map (userNameText . columnName) (neToList (primaryKey d))
+        andThen (both (inputOf env tuplesAt (heading (envOf c) d) kind tuples) (columnModes c d)) (\(MkRelOut ih irel, modes) =>
+          let key = map (userNameText . columnName c) (neToList (primaryKey c d))
               given = map (userNameText . attributeName) (attributes ih)
               lead = takeWhile (\k => elem k given) key
               -- a delete whose input names a proper lead of the key, and nothing else, deletes every row under it; an
@@ -1909,9 +1894,9 @@ buildChange c env erasing at (MkChange op rel tuples guards) =
                 DeletingChange => andB (not (null lead)) (andB (all (\n => elem n lead) given)
                                     (length lead < length key || isErasing))
                 _ => False
-              op' = if under then DeleteUnderOp else changeOpOf d op in
-            (andThen (both (guarded ih guards) (assignmentAt tuplesAt (declName d) kind (if under then lead else key) modes ih (attributes (heading d))))
-              (\(gs, asg) => Done (MkChange op' (heading d) (relRef d) ih irel gs asg)))))
+              op' = if under then DeleteUnderOp else changeOpOf c d op in
+            (andThen (both (guarded ih guards) (assignmentAt tuplesAt (declName (envOf c) d) kind (if under then lead else key) modes ih (attributes (heading (envOf c) d))))
+              (\(gs, asg) => Done (MkChange op' (heading (envOf c) d) (relRef c d) ih irel gs asg)))))
 
 -- Changes in statement order: inserts and puts with every relation before the relations that include it, then
 -- updates, then deletes with every relation after the relations that include it.
@@ -1931,24 +1916,32 @@ waitsFor = (.waitsForOf)
 ||| Every inclusion dependency of the catalogue, native or set-wise, each once (by its child).
 export
 allInclusionsOf : (s : CheckedSchema) -> List (CheckedInclusion s)
-allInclusionsOf s = concatMap inclusionsOut (declarations s DeclRelation)
+allInclusionsOf s = concatMap (inclusionsOut s) (declarations (envOf s) KRelation)
+
+||| A set-wise inclusion with its child and its parent.
+public export
+record SetWiseOf (0 s : CheckedSchema) where
+  constructor MkSetWiseOf
+  swChild : Decl (envOf s) KRelation
+  swParent : Decl (envOf s) KRelation
+  swInclusion : SetWiseInclusion
 
 ||| The set-wise inclusions of the catalogue.
 export
-setWiseOf : (s : CheckedSchema) -> List SetWiseInclusion
+setWiseOf : (s : CheckedSchema) -> List (SetWiseOf s)
 setWiseOf s = concatMap one (allInclusionsOf s)
   where
-    one : CheckedInclusion s -> List SetWiseInclusion
-    one (SetWise i) = [i]
+    one : CheckedInclusion s -> List (SetWiseOf s)
+    one (SetWise {child} {parent} i) = [MkSetWiseOf child parent i]
     one (NativeInclusion _) = []
 
 export
-inclusionOrderOf : CheckedSchema -> InclusionOrder
+inclusionOrderOf : (s : CheckedSchema) -> InclusionOrder
 inclusionOrderOf s = MkInclusionOrder (map pair (allInclusionsOf s))
   where
     pair : CheckedInclusion s -> (String, String)
-    pair (NativeInclusion i) = (qualText (declName (nativeChild i)), qualText (declName (nativeParent i)))
-    pair (SetWise i) = (qualText i.child, qualText i.parent)
+    pair (NativeInclusion i) = (qualText (declName (envOf s) (nativeChild i)), qualText (declName (envOf s) (nativeParent i)))
+    pair (SetWise {child} {parent} _) = (qualText (declName (envOf s) child), qualText (declName (envOf s) parent))
 
 orderChanges : InclusionOrder -> List Change -> List Change
 orderChanges (MkInclusionOrder incl) cs =
@@ -1987,9 +1980,9 @@ orderChanges (MkInclusionOrder incl) cs =
 ||| change), then every change at its node, two changes of one relation refused at the first, every read-back at its
 ||| node (a read of the state after the changes, built as a query's body is), and every gate at its node; its
 ||| parameters' wire facts recorded beside it.
-writeProgram : CheckedSchema -> ProgramQueries -> InclusionOrder -> DeclPath -> JsonPath -> UpdateProgramDesc
+writeProgram : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> InclusionOrder -> DeclPath -> JsonPath -> UpdateProgramDesc
             -> Outcome (w : WriteIR ** (ParamFacts w.params, List (List (Attribute, WireFacts))))
-writeProgram c qs order p at (MkUpdateProgram name mode params (MkNonEmpty ch chs) reads _ gates) =
+writeProgram c nt qs order p at (MkUpdateProgram name mode params (MkNonEmpty ch chs) reads _ gates) =
   let layer = layerOf p
       changes = ch :: chs
       modeGate = gate (at ++ [AtKey "mode"]) (case mode of { ModeCall => True; ModeLoad => False }) LoadWrite
@@ -1997,10 +1990,10 @@ writeProgram c qs order p at (MkUpdateProgram name mode params (MkNonEmpty ch ch
                  ParamRelation _ => if any (\d => elem x.name (paramsRead d)) changes then []
                                     else [notYetAt (at ++ [AtKey "params", AtIndex j]) ParameterNoChangeReads]
                  _ => []) (indexed params)
-      ps = programParams c WriteProgram layer at params in
+      ps = programParams c nt WriteProgram layer at params in
   closeWith (modeGate <+> gathered ps <+> refusing unread) (andThen ps (\params' =>
-    let env = paramsEnv c qs layer at params' in
-    andThen (both (both (gatherAll (\(j, d) => buildChange c env erasing (at ++ [AtKey "changes", AtIndex j]) d) (indexed changes))
+    let env = paramsEnv c nt qs layer at params' in
+    andThen (both (both (gatherAll (\(j, d) => buildChange c nt env erasing (at ++ [AtKey "changes", AtIndex j]) d) (indexed changes))
                         (gatherAll (\(j, r) => readBack (paramWires params'.specs params'.facts) (under env [AtKey "reads", AtIndex j]) r)
                                    (indexed reads)))
                   (gatherAll (gateOf env) (indexed gates))) (\((built, backs), gs) =>
@@ -2016,7 +2009,7 @@ writeProgram c qs order p at (MkUpdateProgram name mode params (MkNonEmpty ch ch
     readBack pws env (Desc.Ast.MkReadBack n body) =
       let benv = under env [AtKey "body"] in
       andThen (buildRelExpr benv [] [] (Inferred (MkQualName (layerOf p) (nameText n))) body `andThen` orderedShape) (\sh =>
-      andThen (resultWires c pws body) (\ws =>
+      andThen (resultWires c nt pws body) (\ws =>
         case (shPage sh, toPlan sh) of
           (Unpaged, MkSomePlan ty plan) =>
             mapOutcome (\u => (Logical.Write.MkReadBack u ty plan,
@@ -2027,24 +2020,24 @@ writeProgram c qs order p at (MkUpdateProgram name mode params (MkNonEmpty ch ch
 
     -- the erasable group whose erase program this is (Check.Erase names it erase<group>; an author's program of that
     -- name collides with it and is refused by name), or none
-    erasing : Lookup (Decl c DeclLockGroup)
-    erasing = findFirst (\g => case eraserOf g of
-                                  Found _ => "erase" ++ (declName g).name == name.text
-                                  Missing => False) (declarations c DeclLockGroup)
+    erasing : Lookup (Decl (envOf c) KLockGroup)
+    erasing = findFirst (\g => case eraserOf c g of
+                                  Found _ => "erase" ++ (declName (envOf c) g).name == name.text
+                                  Missing => False) (declarations (envOf c) KLockGroup)
 
     -- A gate at `gates[j]`: a boolean term of the empty context, so it reads no row, column or relation (a semijoin is
     -- refused at its node), only the caller's claims (each declared: whether the caller holds them is its binding's,
     -- Check.Access's ClaimsCovered over the claims it reads) and literals.
     gateOf : Env -> (Nat, ExprDesc) -> Outcome (Expr [] TyBool)
     gateOf env (j, g) =
-      typeTerm ({ context := InProgram (programTermClaims {s = c}), atoms := NoAtoms, row := Missing, outer := Missing
+      typeTerm ({ context := InProgram (programTermClaims c nt), atoms := NoAtoms, row := Missing, outer := Missing
                 , at := at ++ [AtKey "gates", AtIndex j] } env.term) [] TyBool g
     -- two changes of one relation: refused at the first
-    twice : List (Nat, (Decl c DeclRelation, Change)) -> List Refusal
+    twice : List (Nat, (Decl (envOf c) KRelation, Change)) -> List Refusal
     twice [] = []
     twice ((j, (r, _)) :: rest) =
       (if any (\(_, (o, _)) => case decEqDecl o r of { Yes _ => True; No _ => False }) rest
-          then [refuseAt (at ++ [AtKey "changes", AtIndex j]) (TwoMembersOneKey (declName r))] else [])
+          then [refuseAt (at ++ [AtKey "changes", AtIndex j]) (TwoMembersOneKey (declName (envOf c) r))] else [])
       ++ twice rest
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -2056,7 +2049,7 @@ writeProgram c qs order p at (MkUpdateProgram name mode params (MkNonEmpty ch ch
 export
 record AdmittedQuery (s : CheckedSchema) where
   constructor MkAdmittedQuery
-  decl : Decl s DeclQuery
+  decl : Decl (envOf s) KQuery
   built : BuiltRead
 
 ||| An admitted update program of s: its declaration and its write program with its parameters' wire facts, built by
@@ -2064,21 +2057,21 @@ record AdmittedQuery (s : CheckedSchema) where
 export
 record AdmittedWrite (s : CheckedSchema) where
   constructor MkAdmittedWrite
-  decl : Decl s DeclUpdateProgram
+  decl : Decl (envOf s) KUpdate
   program : WriteIR
   params : ParamFacts program.params
   ||| Each read-back's result attributes with their wire facts, in the program's order.
   backs : List (List (Attribute, WireFacts))
   ||| The claims declarations its gates read (Check.Claims.programClaimsRead), each once: what each binding's
   ||| ClaimsCovered proves its principal holds.
-  claimsRead : List (Decl s DeclClaims)
+  claimsRead : List (Decl (envOf s) KClaims)
 
 export
-queryDecl : AdmittedQuery s -> Decl s DeclQuery
+queryDecl : AdmittedQuery s -> Decl (envOf s) KQuery
 queryDecl = (.decl)
 
 export
-writeDecl : AdmittedWrite s -> Decl s DeclUpdateProgram
+writeDecl : AdmittedWrite s -> Decl (envOf s) KUpdate
 writeDecl = (.decl)
 
 ||| An admitted query's read program.
@@ -2115,11 +2108,11 @@ writeParamWires w = paramWires w.program.params w.params
 ||| since a read's slice types no claim leaf (refused NotImplemented at its node); an update program's, those its gates
 ||| read.
 export
-queryClaims : AdmittedQuery s -> List (Decl s DeclClaims)
+queryClaims : AdmittedQuery s -> List (Decl (envOf s) KClaims)
 queryClaims _ = []
 
 export
-writeClaims : AdmittedWrite s -> List (Decl s DeclClaims)
+writeClaims : AdmittedWrite s -> List (Decl (envOf s) KClaims)
 writeClaims = (.claimsRead)
 
 ||| Every query and update program of s, admitted.
@@ -2162,21 +2155,15 @@ export
 admittedWrites : AdmittedPrograms s -> List (AdmittedWrite s)
 admittedWrites = (.writes)
 
--- Whether two declarations of a kind are one.
-sameDecl : Decl s k -> Decl s k -> Bool
-sameDecl a b = case decEqDecl a b of
-  Yes _ => True
-  No _ => False
-
 ||| A declared query's admission, by its declaration.
 export
-admittedQuery : AdmittedPrograms s -> Decl s DeclQuery -> Lookup (AdmittedQuery s)
-admittedQuery ap d = findFirst (\q => sameDecl q.decl d) ap.queries
+admittedQuery : AdmittedPrograms s -> Decl (envOf s) KQuery -> Lookup (AdmittedQuery s)
+admittedQuery ap d = findFirst (\q => q.decl == d) ap.queries
 
 ||| A declared update program's admission, by its declaration.
 export
-admittedWrite : AdmittedPrograms s -> Decl s DeclUpdateProgram -> Lookup (AdmittedWrite s)
-admittedWrite ap d = findFirst (\w => sameDecl w.decl d) ap.writes
+admittedWrite : AdmittedPrograms s -> Decl (envOf s) KUpdate -> Lookup (AdmittedWrite s)
+admittedWrite ap d = findFirst (\w => w.decl == d) ap.writes
 
 ||| Every program refusal of s, or its admitted programs: each declared query and update program checked and built
 ||| once, in one walk through its declaration and its node (Admission s: only checkInstallation runs this, before it
@@ -2184,20 +2171,21 @@ admittedWrite ap d = findFirst (\w => sameDecl w.decl d) ap.writes
 export
 admitPrograms : (s : CheckedSchema) -> Admission s -> Outcome (AdmittedPrograms s)
 admitPrograms c adm =
-  let order = inclusionOrderOf c
-      called = MkProgramQueries calledQuery (length (declarations c DeclQuery))
-      qs = gatherAll (\d => let (p, q) = queryNode adm d in mapOutcome (MkAdmittedQuery d) (queryProgram c called (declPath d) p q))
-                     (declarations c DeclQuery)
-      ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\(x ** (f, bs)) => MkAdmittedWrite d x f bs (programClaimsRead {s = c} w.gates)) (writeProgram c called order (declPath d) p w))
-                     (declarations c DeclUpdateProgram) in
-  mapOutcome (\(a, b) => MkAdmittedPrograms a b readAsAtoms) (both qs ws)
+  let nt = admissionNames adm
+      order = inclusionOrderOf c
+      called = MkProgramQueries (calledQuery nt) (length (declarations (envOf c) KQuery))
+      qs = gatherAll (\d => let (p, q) = queryNode adm d in mapOutcome (MkAdmittedQuery d) (queryProgram c nt called (declPath (envOf c) d) p q))
+                     (declarations (envOf c) KQuery)
+      ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\(x ** (f, bs)) => MkAdmittedWrite d x f bs (programClaimsRead c nt w.gates)) (writeProgram c nt called order (declPath (envOf c) d) p w))
+                     (declarations (envOf c) KUpdate) in
+  mapOutcome (\(a, b) => MkAdmittedPrograms a b (readAsAtoms nt)) (both qs ws)
   where
-    calledQuery : Name -> Lookup CalledQuery
-    calledQuery n = mapLookup (\d => let (p, q) = queryNode adm d in MkCalledQuery (layerOf (declPath d)) p q)
-                              (lookupDecl c DeclQuery (nameText n))
-    readAsAtoms : List DeclPath
-    readAsAtoms = concatMap (\d => concatMap (\n => case lookupDecl c DeclQuery (nameText n) of
-                                                       Found q => [declPath q]
-                                                       Missing => [])
-                                             (atomQueries (snd (queryNode adm d)).body))
-                            (declarations c DeclQuery)
+    calledQuery : NameTable (envOf c) -> Name -> Lookup CalledQuery
+    calledQuery nt n = mapLookup (\d => let (p, q) = queryNode adm d in MkCalledQuery (layerOf (declPath (envOf c) d)) p q)
+                                 (lookupName nt KQuery (nameText n))
+    readAsAtoms : NameTable (envOf c) -> List DeclPath
+    readAsAtoms nt = concatMap (\d => concatMap (\n => case lookupName nt KQuery (nameText n) of
+                                                          Found q => [declPath (envOf c) q]
+                                                          Missing => [])
+                                                (atomQueries (snd (queryNode adm d)).body))
+                               (declarations (envOf c) KQuery)

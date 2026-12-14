@@ -352,4 +352,4 @@ sideChecks = do
     logicalOf : (0 pg : Pg19Assumed) -> List ConstraintDesc -> Outcome LogicalSet
     logicalOf pg cs = andThen ((checkSchema pg) (inputOf (describe cs))) (\(c ** adm) =>
                      andThen (checkPolicies c adm) (\cp => andThen (admitPrograms c adm) (\ap =>
-                       andThen (checkBindings adm cp ap) (\cb => buildLogical c cp ap cb))))
+                       andThen (checkBindings adm cp ap) (\cb => buildLogical c adm cp ap cb))))

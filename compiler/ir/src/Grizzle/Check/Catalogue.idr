@@ -1061,11 +1061,12 @@ export
 nativeAction : ResolvedInclusion s -> InclusionAction
 nativeAction _ = RestrictChildren
 
-||| An inclusion dependency: native or set-wise.
+||| An inclusion dependency: native or set-wise. A set-wise one carries its child and its parent as declarations, so no
+||| reader finds either by the names its inclusion states.
 public export
 data CheckedInclusion : CheckedSchema -> Type where
   NativeInclusion : ResolvedInclusion s -> CheckedInclusion s
-  SetWise : SetWiseInclusion -> CheckedInclusion s
+  SetWise : {child, parent : Decl (envOf s) KRelation} -> SetWiseInclusion -> CheckedInclusion s
 
 pairsOf : (c : Decl (envOf s) KRelation) -> (p : Decl (envOf s) KRelation)
        -> NonEmpty (Fin (Arity (relEntry s c).heading), Fin (Arity (relEntry s p).heading)) -> NonEmpty (ColumnPair s c p)
@@ -1142,7 +1143,7 @@ nativeTarget i = case i.target of
 
 inclusionOf : (s : CheckedSchema) -> Fin s.envBase.roster.counts.nConstraints -> RawInclusion s.envBase s.relations s.uniques -> CheckedInclusion s
 inclusionOf s k (RNative c p pairs t e) = NativeInclusion (MkResolvedInclusion (slotDecl k) (slotDecl c) (slotDecl p) pairs t e)
-inclusionOf s k (RSetWise c p sw) = SetWise sw
+inclusionOf s k (RSetWise c p sw) = SetWise {child = slotDecl c} {parent = slotDecl p} sw
 
 ||| A sequence, checked: its member's group onto its owner's key (a native inclusion the database enforces), its
 ||| member's drawn position and its owner's count, which the program appending a member writes (the count before the

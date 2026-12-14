@@ -274,12 +274,12 @@ programClaimsOf (BoundWrite w) = writeClaims w
 
 ||| Every claims declaration a program reads is one its principal holds.
 public export
-data ClaimsCovered : (program : List (Decl (envOf s) KClaims)) -> (principal : List (Decl (envOf s) KClaims)) -> Type where
-  NoClaimsLeft : ClaimsCovered [] held
-  ClaimHeld : Elem c held -> ClaimsCovered cs held -> ClaimsCovered (c :: cs) held
+data ClaimsCovered : (0 s : CheckedSchema) -> (program : List (Decl (envOf s) KClaims)) -> (principal : List (Decl (envOf s) KClaims)) -> Type where
+  NoClaimsLeft : ClaimsCovered s [] held
+  ClaimHeld : Elem c held -> ClaimsCovered s cs held -> ClaimsCovered s (c :: cs) held
 
 -- The program's claims covered, or the first one its principal lacks.
-covered : (cs : List (Decl (envOf s) KClaims)) -> (held : List (Decl (envOf s) KClaims)) -> Either (Decl (envOf s) KClaims) (ClaimsCovered cs held)
+covered : (cs : List (Decl (envOf s) KClaims)) -> (held : List (Decl (envOf s) KClaims)) -> Either (Decl (envOf s) KClaims) (ClaimsCovered s cs held)
 covered [] _ = Right NoClaimsLeft
 covered (c :: cs) held = case elemOfClaims c held of
   Missing => Left c
@@ -292,7 +292,7 @@ record Binding (s : CheckedSchema) (pol : CheckedPolicies s) (progs : AdmittedPr
   constructor MkBinding
   principal : Decl (envOf s) KPrincipal
   program : BoundProgram s progs
-  claims : ClaimsCovered (programClaimsOf program) (principalClaims s principal)
+  claims : ClaimsCovered s (programClaimsOf program) (principalClaims s principal)
 
 export
 bindingPrincipal : Binding s pol progs -> Decl (envOf s) KPrincipal
@@ -303,7 +303,7 @@ bindingProgram : Binding s pol progs -> BoundProgram s progs
 bindingProgram = (.program)
 
 export
-bindingClaims : (b : Binding s pol progs) -> ClaimsCovered (programClaimsOf (bindingProgram b)) (principalClaims s (bindingPrincipal b))
+bindingClaims : (b : Binding s pol progs) -> ClaimsCovered s (programClaimsOf (bindingProgram b)) (principalClaims s (bindingPrincipal b))
 bindingClaims = (.claims)
 
 ||| How an endpoint reaches a program.
