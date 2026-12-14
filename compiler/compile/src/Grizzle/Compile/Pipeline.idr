@@ -1,159 +1,376 @@
 ||| The stub of grizzle-compile's pipeline: it answers every request the protocol admits with what the engine can
-||| already decide, until lane C-MAIN replaces this module with the whole pipeline (architecture v6 section 3).
+||| already decide, until the whole pipeline lands (architecture v6 section 3).
 |||
-||| What it decides: every refusal of the one check (Check.Installation.checkInstallation over each installation's
-||| input), at the innermost node of its path; and, for an installation refused nothing, its admin module, documents and reports at the description itself, and each
-||| export of its EmitMap at the node of the declaration it exports, refused GZ0090 (this engine generates no output
-||| yet). So every generate request is answered refused: the stub never answers an output it did not compute.
-||| migrateNew and plan are checked alike, and an installation the checks refuse nothing is refused GZ0090 at its
-||| description. Each installation's input arrives decoded (Grizzle.Compile.Cli); the committed snapshot is not read.
+||| One elaboration of each installation supplies both its checked declarations and their paths: the checker (Check.Schema)
+||| owns declaration identity, namespaces, paths and collisions (GZ0104), and this module consumes those same facts,
+||| never a second scan of the description. A refusal's path is located on the ORIGINAL canonical description the request
+||| carried (Grizzle.Compile.Cli binds Desc.Encode.sourceNodes over it at decode time), never on a re-encoded checked value.
+|||
+||| What it decides: every refusal of the one check (Check.Installation.checkInstallation: Check.Schema, then the
+||| policies, programs, bindings and logical IR, once per installation), each at the object holding its path; for
+||| generate, the lowering (loweredOf) and the emitted
+||| schema modules, and what it does not compute yet refused GZ0090 at its declaration (notComputed), so it never answers
+||| an output it did not compute; migrateNew and plan are checked alike, and an installation the checks accept is refused
+||| GZ0090 at its description. The committed snapshot is not read.
 module Grizzle.Compile.Pipeline
 
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
+import Data.List1
+import Grizzle.Name
+import Grizzle.Encoding.Sha256
+import Grizzle.Check.Catalogue
 import Grizzle.Types
 import Grizzle.PgAxiom
 import Grizzle.Json
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
-import Grizzle.Desc.Encode
 import Grizzle.Check.Schema
 import Grizzle.Check.Installation
+import Grizzle.Check.Access
+import Grizzle.Logical.Build
+import Grizzle.Emit.Admin
+import Grizzle.Emit.Dts
+import Grizzle.Emit.Js
+import Grizzle.Emit.Codecs
+import Grizzle.Emit.TsAst
+import Grizzle.Lower.Program
+import Grizzle.Migrate.Draft
+import Grizzle.Migrate.Auth
+import Grizzle.Ddl.Snapshot
+import Grizzle.Ddl.Object
+import Grizzle.Desc.Encode
+import Grizzle.Sql.PlPgSql
+import Grizzle.Program
+import Grizzle.Analysis.Robust
+import Grizzle.Analysis.LockId
 import Grizzle.Compile.Cli
 import Grizzle.Compile.Answer
 
 %default total
 
--- A construct this engine does not compute yet, refused at one path of the description: the one site such a refusal
--- is made, so its path and its `at` are one value.
-notImplementedAt : JsonPath -> String -> (JsonPath, Refusal)
-notImplementedAt path construct = (path, MkRefusal (InDescription path) (NotImplemented construct))
+-- A refusal of the description and the path it stands at, one value: its `at` is that path by construction, so no
+-- refusal is answered at a node its own `at` does not name.
+record Described where
+  constructor MkDescribed
+  path : JsonPath
+  refusal : Refusal
+  0 atPath : refusal.at = InDescription path
 
--- A refusal of the description, at its path. The checks refuse only nodes of the description; a refusal anywhere else
--- is an internal error of this stub, which reads nothing else.
-describedAt : Refusal -> Either Ice (JsonPath, Refusal)
-describedAt r = case r.at of
-  InDescription p => Right (p, r)
-  _ => Left (MkIce "Compile.Pipeline: a checker's refusal stands outside the description")
+-- A refusal of the description, at its path; none for a refusal standing elsewhere (the history's snapshot, the
+-- authorization).
+descriptionOf : Refusal -> List Described
+descriptionOf r with (r.at) proof atPath
+  _ | InDescription p = [MkDescribed p r atPath]
+  _ | _ = []
 
--- An export the stub cannot generate: refused at its declaration's path, as the checker declared it
--- (installationDeclarationPath). Every export names a declaration of its installation, so one of none is an internal
--- error.
-unimplemented : CheckedInstallation -> Export -> Either Ice (JsonPath, Refusal)
-unimplemented c e = case installationDeclarationPath c e.kind e.name.text of
-  Found p => Right (notImplementedAt p ("generating the schema module " ++ e.modulePath.text))
-  Missing => Left (MkIce ("Compile.Pipeline: the export " ++ e.exportName.text ++ " names no declaration the checker declared"))
+||| What generate emits from the one lowering of a checked installation (Lower.Program.lower, lane N-EMIT): its
+||| lowered programs and its logins.
+export
+record Lowered where
+  constructor MkLowered
+  programs : List ProgramSpec
+  logins   : List LoginSpec
 
--- What a request computes for an installation the checks refused nothing, which this stub does not compute yet: a
--- generate's outputs, a migrateNew's draft, or a plan's verdict.
-data Pending : Type where
-  Outputs  : Pending
-  Drafting : Pending
-  Planning : Pending
+export
+loweredOf : CheckedInstallation -> Outcome Lowered
+loweredOf c = mapOutcome (\lp => MkLowered (loweredPrograms lp) (loweredLogins lp)) (lower c)
 
--- What the stub refuses for a pending computation, never none: a generate's admin module, documents and reports at the
--- description (node 0) and every export of its EmitMap at its declaration, so the stub answers no generated output at
--- all; a migrateNew's draft or a plan's verdict at the description.
-pendingRefusals : Pending -> Installation -> CheckedInstallation -> Either Ice (NonEmpty (JsonPath, Refusal))
-pendingRefusals Outputs i c = do
-  exports <- traverse (unimplemented c) i.input.emit.exports
-  Right (MkNonEmpty
-    (notImplementedAt [] ("generating installation " ++ installationRoot i ++ "'s admin module, documents and reports"))
-    exports)
-pendingRefusals Drafting _ _ = Right (MkNonEmpty (notImplementedAt [] "grizzle migrate new (drafting a migration)") [])
-pendingRefusals Planning _ _ =
-  Right (MkNonEmpty (notImplementedAt [] "grizzle plan (deciding the drafts against the running bindings)") [])
+-- The kinds of declaration whose generated module value is a program's (Emit.Js's ProgramSpec).
+isProgram : DeclKind -> Bool
+isProgram DeclQuery         = True
+isProgram DeclUpdateProgram = True
+isProgram _                 = False
 
--- An installation's refusals, each at its path, never none: the one check's (Check.Installation.checkInstallation over
--- the installation's input, the one mint of a CheckedInstallation); else, the installation refused nothing, what the
--- request would compute for it.
-installationRefusals : Pending -> Installation -> Either Ice (NonEmpty (JsonPath, Refusal))
-installationRefusals pending i = case checkInstallation i.input of
-  Internal ice => Left ice
-  Refused (MkNonEmpty r rs) => do
-    first <- describedAt r
-    rest <- traverse describedAt rs
-    Right (MkNonEmpty first rest)
-  Done c => pendingRefusals pending i c
+-- A program's key under the EmitMap: its kind and its name, so a query and an update program of one name, which the
+-- checker refuses (GZ0104), can still never stand for each other here.
+programKey : DeclKind -> String -> (DeclKind, String)
+programKey k n = (k, n)
 
--- Whether `path` names a value of `json`.
-reaches : Json -> JsonPath -> Bool
-reaches _            []               = True
-reaches (JObject ms) (AtKey k :: p)   = case member k ms of
-  Found v => reaches v p
-  Missing => False
-reaches (JArray xs)  (AtIndex n :: p) = case indexList n xs of
-  Found v => reaches v p
-  Missing => False
-reaches _            _                = False
+-- Each exported program's and login role's schema module (an export's module path), by its key.
+modulesByProgram : List Export -> TotalMap (DeclKind, String) String
+modulesByProgram es =
+  foldl (\m, e => if isProgram e.kind || e.kind == DeclLoginRole then insertMap (programKey e.kind e.name.text) e.modulePath.text m else m) emptyMap es
 
--- Each refusal at the innermost node of its path: the deepest prefix of the path that names an object of the
--- installation's description. A node is an object (the protocol's At, which the command line locates through the
--- input's SpanTable at the TypeScript line that built it), so a refusal of a member that is no object (a relation's
--- key, one name of it) is answered at the object holding it; the description itself, node 0, holds every path. A path
--- naming no value of the description is an internal error. Every prefix of every path is indexed in one pass over the
--- description (Desc.Encode.nodeIndexes).
-prefixesLongest : JsonPath -> List JsonPath
-prefixesLongest p = go (reverse p)
+-- The generated pair of every schema module the EmitMap names, each holding the lowered programs it exports (Emit.Dts's
+-- types and Emit.Js's values, merged and printed); a module that exports no program has the empty pair. Logins are
+-- lowered by N-EMIT next, and until then refused at their declarations (notComputed).
+modulesOf : List Export -> Lowered -> Outcome (TotalMap String ModulePair)
+modulesOf es lw =
+  let byKey = modulesByProgram es
+      empty : TotalMap String (List ProgramSpec, List LoginSpec)
+      empty = foldl (\m, e => insertWithMap (\_, old => old) e.modulePath.text ([], []) m) emptyMap es
+      withPrograms = foldl (\m, p => case lookupMap (programKey p.programPath.declKind p.programPath.declName.name) byKey of
+                                        Found mo => insertWithMap (\_, (ps, ls) => (ps ++ [p], ls)) mo ([p], []) m
+                                        Missing  => m) empty lw.programs
+      grouped = foldl (\m, l => case lookupMap (programKey DeclLoginRole (loginExport l)) byKey of
+                                   Found mo => insertWithMap (\_, (ps, ls) => (ps, ls ++ [l])) mo ([], [l]) m
+                                   Missing  => m) withPrograms lw.logins in
+  mapOutcome mapFromList (gatherAll pair (mapToList grouped))
   where
-    go : List JsonSegment -> List JsonPath
-    go []          = [[]]
-    go (s :: rest) = reverse (s :: rest) :: go rest
+    pair : (String, (List ProgramSpec, List LoginSpec)) -> Outcome (String, ModulePair)
+    -- The types and the values read the programs and logins alone and are emitted side by side, each refusal of either
+    -- answered.
+    pair (mo, (ps, ls)) = case (moduleTypes ps ls, moduleValues ps ls) of
+      (Done types, Done values) =>
+        mapOutcome (\ds => let m = MkTsModule ds in (mo, MkModulePair (printTs Js m) (printTs Dts m))) (mergeDecls [types, values])
+      (Internal ice, _)      => Internal ice
+      (_, Internal ice)      => Internal ice
+      (Refused a, Refused b) => Refused (a <+> b)
+      (Refused a, Done _)    => Refused a
+      (Done _, Refused b)    => Refused b
 
--- The innermost node among a path's `k` prefixes' indices (longest first), and the indices after them.
-innermost : Lookup Nat -> Nat -> List (Lookup Nat) -> Either Ice (Lookup Nat, List (Lookup Nat))
-innermost got       Z     ns        = Right (got, ns)
-innermost _         (S _) []        = Left (MkIce "Compile.Pipeline: nodeIndexes answered fewer indices than paths")
-innermost Missing   (S k) (n :: ns) = innermost n k ns
-innermost (Found m) (S k) (_ :: ns) = innermost (Found m) k ns
+-- An export's declaration's path, as the checker declared it (Check.Schema.declarationPath). Every export names a
+-- declaration of its installation (the command line's description), so an export of none is an internal error.
+exportPath : CheckedInstallation -> Export -> Either Ice JsonPath
+exportPath c e = case installationDeclarationPath c e.kind e.name.text of
+  Found p => Right p
+  Missing => Left (MkIce ("Compile.Pipeline: the export " ++ e.exportName.text ++ " names no " ++ declKindText e.kind
+                          ++ " " ++ e.name.text ++ " the checker declared"))
 
-locate : SemanticDesc -> Json -> String -> NonEmpty (JsonPath, Refusal) -> Either Ice (NonEmpty Located)
-locate d json root (MkNonEmpty r rs) = do
-  (l, after) <- one r (nodeIndexes d (concatMap (prefixesLongest . fst) (r :: rs)))
+-- A construct this engine does not compute yet, refused at one path of the description.
+notYet : JsonPath -> String -> Refusal
+notYet path construct = MkRefusal (InDescription path) (NotImplemented construct)
+
+refuseNotYet : JsonPath -> String -> Outcome a
+refuseNotYet path construct = Refused (MkNonEmpty (notYet path construct) [])
+
+-- What one installation generates: its schema modules' pairs, its admin module's text, its reports and its documents.
+record Emitted where
+  constructor MkEmitted
+  modules   : TotalMap String ModulePair
+  admin     : String
+  reports   : TotalMap String String
+  documents : TotalMap DocumentKey Json
+
+-- The documents, by file: none when the checker bound no endpoint; else not computed yet, refused at the description.
+documentsOf : Installation -> CheckedInstallation -> Outcome (TotalMap DocumentKey Json)
+documentsOf i c =
+  if null (Grizzle.Check.Access.endpoints (Grizzle.Logical.Build.bindingsOf (installationLogical c)))
+    then Done emptyMap
+    else refuseNotYet [] ("generating installation " ++ installationRoot i ++ "'s documents")
+
+-- Every export's value is in its module: a login role's module value is not computed yet (N-EMIT's LoginSpec), and a
+-- program the lowering did not lower is refused, each at its declaration.
+exportsComputed : Installation -> CheckedInstallation -> Lowered -> Outcome ()
+exportsComputed i c lw = mapOutcome (const ()) (gatherAll computed i.input.emit.exports)
+  where
+    lowered : TotalMap (DeclKind, String) ()
+    lowered = foldl (\m, l => insertMap (programKey DeclLoginRole (loginExport l)) () m)
+                (foldl (\m, p => insertMap (programKey p.programPath.declKind p.programPath.declName.name) () m) emptyMap lw.programs)
+                lw.logins
+    at : Export -> String -> Outcome ()
+    at e construct = case exportPath c e of
+      Left ice => Internal ice
+      Right p  => refuseNotYet p construct
+    computed : Export -> Outcome ()
+    computed e =
+      if (isProgram e.kind || e.kind == DeclLoginRole) && not (memberMap (programKey e.kind e.name.text) lowered)
+        then at e ("lowering the " ++ declKindText e.kind ++ " " ++ e.name.text)
+        else Done ()
+
+-- One installation's generated outputs, from its one check: the lowering, then the emitted modules, the admin module,
+-- the documents and every export's value, each decided on its own so every refusal is answered together.
+generatedOf : Installation -> Outcome Emitted
+generatedOf i =
+  andThen (checkInstallation i.input) (\c =>
+  andThen (loweredOf c) (\lw =>
+  mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs)
+    (both (modulesOf i.input.emit.exports lw)
+          (both (adminText (schemaRoot (installationSchema c))) (both (documentsOf i c) (exportsComputed i c lw))))))
+
+-- What an installation held before this migration: nothing, or its committed snapshot, read once (Ddl.Snapshot's
+-- readSnapshot); a snapshot that does not read is refused at its failing node there (GZ1013).
+previousOf : RootName -> Installation -> Outcome Previous
+previousOf root i = case i.history of
+  Fresh => Done FreshInstallation
+  Installed j => case readSnapshot j of
+    SnapshotIs s =>
+      if snapshotRoot s == root then Done (Installed s)
+      else Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "root"]) (SnapshotUnreadable "the requested installation root")) [])
+    SnapshotUnreadable p why => Refused (MkNonEmpty (MkRefusal (InSnapshot p) (SnapshotUnreadable why)) [])
+
+-- A draft's answer: its folder's files by name and the snapshot after it. A description declares no publication, so
+-- an installation publishes nothing by construction: its interface record is none.
+changeOf : {0 prior : Previous} -> {0 goal : Target lockEv} -> Draft prior goal -> Change
+changeOf Unchanged = Unchanged
+changeOf (Restamped next) = Folder emptyMap (snapshotJson next) NoExports
+changeOf d@(Drafted _ _ next) =
+  Folder (mapFromList (map (\f => (folderFileName f, folderFileText f)) (draftFiles d))) (snapshotJson next) NoExports
+
+-- On a replay the target includes the exact prior rollback window. Only the
+-- publication decision may change an existing overlap. No double retirement
+-- can be inferred from compiling the latest source.
+others : Previous -> InstallationContract -> List InstallationContract
+others FreshInstallation _ = []
+others (Installed old) bundle =
+  case snapshotAccepted old of
+    [_] => []
+    accepted => filter (\c => contractId c /= contractId bundle) accepted
+
+windowChange : {0 prior : Previous} -> {0 goal : Target lockEv} ->
+               List InstallationContract -> Draft prior goal -> Outcome Change
+windowChange [] d = Done (changeOf d)
+windowChange (_ :: _) Unchanged = Done Unchanged
+windowChange (_ :: _) _ = refuseNotYet [] "changing a live rollback window without a coordinated plan"
+
+-- An installation's next migration (Migrate.Draft), from its one check and its one lowering: its target is the
+-- objects, catalogue and lock plan the lowering installs, the contracts its logins serve, its description's digest and
+-- the project's plan-advice switch; then its answer: unchanged, or the folder of the draft's files and its snapshot.
+draftedOf : (0 pg : Pg19Assumed) -> MigrationAuth -> Installation -> Outcome Change
+draftedOf pg auth i =
+  andThen (checkInstallation i.input) (\c =>
+  andThen (lower c) (\lp =>
+  andThen (previousOf (schemaRoot (installationSchema c)) i) (\prev =>
+  case map (\l => MkMember (identText l.login.name) l.login.contractId) (loweredLogins lp) of
+    [] => refuseNotYet [] "migration without a login contract"
+    m :: ms => case mkContract (m ::: ms) of
+      RepeatedLogin n => refuseNotYet [] ("repeated login " ++ n)
+      ContractIs bundle =>
+        let retaining = others prev bundle
+            target = MkTarget (schemaRoot (installationSchema c)) (descDigest i.input.description) i.advice
+                      bundle retaining (loweredObjects lp) (loweredCatalogue lp) (loweredRobust lp).plan in
+        case i.installer of
+          BootstrapSuperuser => andThen (draft pg prev target auth) (windowChange retaining)
+          ManagedAdministrator => refuseNotYet [] "managed installer policy")))
+
+-- A plan's verdict, after the one check: not computed yet, refused at the description, so its outcome holds no value.
+checkedThen : String -> Installation -> Outcome Void
+checkedThen construct i = andThen (checkInstallation i.input) (\_ => refuseNotYet [] construct)
+
+-- Each refusal at the object holding its path in the description the request carried (the installation's
+-- locateNodes, Desc.Encode.sourceNodes over the original canonical value): one walk for all of an installation's
+-- refusals. A path naming nothing of the description, or a count of answers other than the paths', is an ICE.
+locate : Installation -> NonEmpty Described -> Either Ice (NonEmpty Located)
+locate i (MkNonEmpty r rs) = do
+  (l, after) <- one r (i.locateNodes (map (.path) (r :: rs)))
   (ls, rest) <- many rs after
   case rest of
     [] => Right (MkNonEmpty l ls)
-    _  => Left (MkIce "Compile.Pipeline: nodeIndexes answered more indices than paths")
+    _  => Left (MkIce "Compile.Pipeline: more source nodes than refusals")
   where
-    one : (JsonPath, Refusal) -> List (Lookup Nat) -> Either Ice (Located, List (Lookup Nat))
-    one (p, x) ns =
-      if not (reaches json p)
-        then Left (MkIce ("Compile.Pipeline: a refusal's path names nothing of its description: " ++ printJsonPath p))
-        else do
-          (node, later) <- innermost Missing (length (prefixesLongest p)) ns
-          case node of
-            Found n => Right (MkLocated (AtNode root n) x, later)
-            Missing => Left (MkIce ("Compile.Pipeline: no node holds the refusal at " ++ printJsonPath p))
-    many : List (JsonPath, Refusal) -> List (Lookup Nat) -> Either Ice (List Located, List (Lookup Nat))
+    one : Described -> List (Lookup Nat) -> Either Ice (Located, List (Lookup Nat))
+    one d (Found n :: ns) = Right (MkLocated (AtNode (installationRoot i) n) d.refusal, ns)
+    one d (Missing :: _)  =
+      Left (MkIce ("Compile.Pipeline: a refusal's path names nothing of its description: " ++ printJsonPath d.path))
+    one _ []              = Left (MkIce "Compile.Pipeline: fewer source nodes than refusals")
+    many : List Described -> List (Lookup Nat) -> Either Ice (List Located, List (Lookup Nat))
     many []        ns = Right ([], ns)
     many (y :: ys) ns = do
       (l, after) <- one y ns
       (ls, rest) <- many ys after
       Right (l :: ls, rest)
 
--- One installation's refusals, each at its node.
-refusedOf : Pending -> Installation -> Either Ice (NonEmpty Located)
-refusedOf pending i =
-  let described = i.input.description
-      json = encodeDescJson described in
-  installationRefusals pending i >>= locate described json (installationRoot i)
-
--- Every installation's refusals, in the request's order, as an answer.
-checkAll : Pending -> NonEmpty Installation -> Answer
-checkAll pending (MkNonEmpty i is) = case go of
-  Left ice => AnswerIce ice
-  Right rs => AnswerRefused rs
+-- Each refusal where it stands, in order: one of the description at its node (locate, one walk for all of them), one of
+-- the installation's committed snapshot at its path there, one of the request's authorization at its path there. A
+-- refusal of a declaration of an Idris program stands nowhere in a request: an internal error.
+locatedIn : Installation -> NonEmpty Refusal -> Either Ice (NonEmpty Located)
+locatedIn i (MkNonEmpty r rs) = do
+  located <- case concatMap descriptionOf (r :: rs) of
+    []        => Right []
+    (d :: ds) => map (\(MkNonEmpty l ls) => l :: ls) (locate i (MkNonEmpty d ds))
+  (first, after) <- one r located
+  (others, rest) <- many rs after
+  case rest of
+    [] => Right (MkNonEmpty first others)
+    _  => Left (MkIce "Compile.Pipeline: more located refusals than refusals of the description")
   where
-    go : Either Ice (NonEmpty Located)
-    go = do
-      first <- refusedOf pending i
-      others <- traverse (refusedOf pending) is
-      Right (neConcat (MkNonEmpty first others))
+    one : Refusal -> List Located -> Either Ice (Located, List Located)
+    one x ls = case x.at of
+      InDescription _ => case ls of
+        (l :: more) => Right (l, more)
+        []          => Left (MkIce "Compile.Pipeline: fewer located refusals than refusals of the description")
+      InSnapshot p    => Right (MkLocated (AtSnapshot (installationRoot i) p) x, ls)
+      InAuthorization p => Right (MkLocated (AtAuthorization p) x, ls)
+      InDeclaration _ => Left (MkIce "Compile.Pipeline: a refusal of an Idris program's declaration in a request")
+    many : List Refusal -> List Located -> Either Ice (List Located, List Located)
+    many []        ls = Right ([], ls)
+    many (y :: ys) ls = do
+      (l, after) <- one y ls
+      (more, rest) <- many ys after
+      Right (l :: more, rest)
 
-||| The answer to one request: every request kind is checked alike (Check.Installation.checkInstallation), and an
-||| installation the checks refuse nothing is refused what the request would compute, which the stub does not yet.
+-- One installation's outcome: its value, or its refusals each at its node.
+data Decided : Type -> Type where
+  Computed : a -> Decided a
+  Refusing : NonEmpty Located -> Decided a
+
+decide : (Installation -> Outcome a) -> Installation -> Either Ice (Decided a)
+decide f i = case f i of
+  Done x => Right (Computed x)
+  Internal ice => Left ice
+  Refused rs => map Refusing (locatedIn i rs)
+
+-- Every installation's outcome, in the request's order: every refusal of every installation when any refuses, else each
+-- one's value.
+decideAll : (Installation -> Outcome a) -> NonEmpty Installation -> Either Ice (Either (NonEmpty Located) (NonEmpty (Installation, a)))
+decideAll f (MkNonEmpty i is) = do
+  d <- decide f i
+  ds <- traverse (\j => map (\x => (j, x)) (decide f j)) is
+  Right (collect (MkNonEmpty (i, d) ds))
+  where
+    refusals : List (Installation, Decided a) -> List Located
+    refusals = concatMap (\(_, d) => case d of
+                                         Refusing (MkNonEmpty l ls) => l :: ls
+                                         Computed _ => [])
+    computed : List (Installation, Decided a) -> List (Installation, a)
+    computed = concatMap (\(j, d) => case d of
+                                        Computed x => [(j, x)]
+                                        Refusing _ => [])
+    collect : NonEmpty (Installation, Decided a) -> Either (NonEmpty Located) (NonEmpty (Installation, a))
+    collect (MkNonEmpty (j, d) rest) = case (d, refusals rest) of
+      (Refusing ls, more) => Left (appendNE ls more)
+      (Computed _, l :: ls) => Left (MkNonEmpty l ls)
+      (Computed x, []) => Right (MkNonEmpty (j, x) (computed rest))
+      where
+        appendNE : NonEmpty Located -> List Located -> NonEmpty Located
+        appendNE (MkNonEmpty l ls) more = MkNonEmpty l (ls ++ more)
+
+-- Every installation's outputs, merged into the run's: each schema module, document and report once across the run; a
+-- second installation emitting one is an internal error.
+outputsOf : NonEmpty (Installation, Emitted) -> Either Ice Outputs
+outputsOf es = foldlM add (MkOutputs emptyMap emptyMap emptyMap emptyMap) (neToList es)
+  where
+    once : Ord k => String -> TotalMap k v -> List (k, v) -> Either Ice (TotalMap k v)
+    once what m kvs = foldlM (\acc, (k, v) => if memberMap k acc
+                                                 then Left (MkIce ("Compile.Pipeline: two installations emit one " ++ what))
+                                                 else Right (insertMap k v acc)) m kvs
+    add : Outputs -> (Installation, Emitted) -> Either Ice Outputs
+    add o (i, e) = do
+      ms <- once "schema module" o.modules (mapToList e.modules)
+      ds <- once "document" o.documents (mapToList e.documents)
+      as <- once "admin module" o.admin [(installationRoot i, e.admin)]
+      rs <- once "report" o.reports (map (\(n, t) => ((installationRoot i, n), t)) (mapToList e.reports))
+      Right (MkOutputs ms ds as rs)
+
+-- A request that computes nothing yet after the check: every installation's refusals.
+refusedOnly : (Installation -> Outcome Void) -> NonEmpty Installation -> Answer
+refusedOnly f is = case decideAll f is of
+  Left ice => AnswerIce ice
+  Right (Left rs) => AnswerRefused rs
+  Right (Right (MkNonEmpty (_, v) _)) => absurd v
+
+||| The answer to one request: each installation is checked once (Check.Installation.checkInstallation) and its
+||| CheckedInstallation carried to what the request computes: a generate lowers and emits it and answers every
+||| installation's outputs; what is not computed yet, and every request a migrateNew or a plan makes, is refused at its
+||| declaration or description.
 export
 answer : (0 pg : Pg19Assumed) -> Request -> Answer
-answer _ (Generate is)     = checkAll Outputs is
-answer _ (MigrateNew ds _) = checkAll Drafting (neMap (.installation) ds)
-answer _ (Plan ps _)       = checkAll Planning ps
+answer _ (Generate is) = case decideAll generatedOf is of
+  Left ice => AnswerIce ice
+  Right (Left rs) => AnswerRefused rs
+  Right (Right es) => either AnswerIce AnswerGenerated (outputsOf es)
+answer pg (MigrateNew ds auth) = case decodeAuthorization auth.value of
+  Internal ice => AnswerIce ice
+  Refused rs   => case traverse (\x => case x.at of
+                                        InAuthorization p => Right (MkLocated (AtAuthorization p) x)
+                                        _ => Left (MkIce "Compile.Pipeline: an authorization's refusal stands outside it")) (neToList rs) of
+    Left ice        => AnswerIce ice
+    Right []        => AnswerIce (MkIce "Compile.Pipeline: an authorization refused with no refusal")
+    Right (l :: ls) => AnswerRefused (MkNonEmpty l ls)
+  Done ma      => case decideAll (draftedOf pg ma) (neMap (.installation) ds) of
+    Left ice => AnswerIce ice
+    Right (Left rs) => AnswerRefused rs
+    Right (Right drafted) => AnswerMigrations (neMap (\(i, c) => (installationRoot i, c)) drafted)
+
+answer _ (Plan ps _) = refusedOnly (checkedThen "grizzle plan (deciding the drafts against the running bindings)") ps

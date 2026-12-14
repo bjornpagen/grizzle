@@ -21,12 +21,10 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
-import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem, Stream, String as Str } from "effect"
-import { ChildProcess, ChildProcessSpawner } from "effect/process"
-import * as Pg from "pg"
+import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
+import { copied, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -61,74 +59,6 @@ const reader = `l__${root}__timeback_reader_app`
 /** A member no contract holds. */
 const stray = "00000000000000000000000000000000000000000000000000000000000000ff"
 
-const config = (member: PgMember, database: string): Pg.ClientConfig => ({
-	host: member.socket,
-	port: member.port,
-	user: bootstrapSuperuser(),
-	database,
-	types: { getTypeParser: () => (text: string) => text }
-})
-
-/** Each row's cells joined by `|`, of a statement run as the superuser on the database. */
-const rows = (member: PgMember, database: string, sql: string) =>
-	Effect.scoped(
-		Effect.acquireRelease(
-			Effect.promise(() => {
-				const client = new Pg.Client(config(member, database))
-				return client.connect().then(() => client)
-			}),
-			(client) => Effect.promise(() => client.end())
-		).pipe(
-			Effect.flatMap((client) =>
-				Effect.promise(() => client.query({ text: sql, rowMode: "array" }))
-			),
-			Effect.map((result) =>
-				Arr.map(result.rows, (row: ReadonlyArray<unknown>) =>
-					Arr.join(
-						Arr.map(row, (c) => String(c)),
-						"|"
-					)
-				)
-			)
-		)
-	)
-
-/**
- * The roles an installation of the root creates, dropped where they stand (a role is the cluster's): what each owns or
- * is granted in the case's database dropped first, the one database they hold anything in.
- */
-const dropRoles = (member: PgMember, database: string) =>
-	Effect.flatMap(
-		rows(
-			member,
-			database,
-			`SELECT rolname FROM pg_catalog.pg_roles WHERE rolname LIKE '%${root}%'`
-		),
-		(roles) =>
-			Effect.forEach(
-				roles,
-				(role) =>
-					Effect.andThen(
-						rows(member, database, `DROP OWNED BY "${role}" CASCADE`),
-						rows(member, database, `DROP ROLE "${role}"`)
-					),
-				{ discard: true }
-			)
-	)
-
-/** What one run of the command line answered: its exit status and every line it printed, out then err. */
-interface Ran {
-	readonly status: number
-	readonly lines: ReadonlyArray<string>
-}
-
-/** A file's text written at `to`, a file of the case's own: the checkout's are read-only. */
-const copied = Effect.fn("copied")(function* (from: string, to: string) {
-	const fs = yield* FileSystem.FileSystem
-	const text = yield* fs.readFileString(from)
-	yield* fs.writeFileString(to, text)
-})
-
 /** The project a case migrates: gate one's configuration and schemas, and a's folder and snapshot committed. */
 const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: string) {
 	const fs = yield* FileSystem.FileSystem
@@ -152,53 +82,9 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
 	return folders
 })
 
-/**
- * `grizzle migrate grizzle.config.ts --lock-wait 2`, the checkout's bin.ts run by this process's own Node, in `dir`,
- * against the database: its environment exactly the member's PostgreSQL variables and nothing of the run's, so the case
- * runs alike from a shell, a unit or a worker.
- */
+/** `grizzle migrate grizzle.config.ts --lock-wait 2` in `dir`, against the database (cli.fixtures.ts grizzle). */
 const migrate = (checkoutRoot: string, dir: string, member: PgMember, database: string) =>
-	Effect.scoped(
-		Effect.gen(function* () {
-			const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-			const handle = yield* spawner.spawn(
-				ChildProcess.make(
-					process.execPath,
-					[
-						`${checkoutRoot}/packages/cli/src/bin.ts`,
-						"migrate",
-						"grizzle.config.ts",
-						"--lock-wait",
-						"2"
-					],
-					{
-						cwd: dir,
-						extendEnv: false,
-						env: {
-							PGHOST: member.socket,
-							PGPORT: String(member.port),
-							PGUSER: bootstrapSuperuser(),
-							PGDATABASE: database
-						},
-						stdin: "ignore"
-					}
-				)
-			)
-			const [out, err, status] = yield* Effect.all(
-				[
-					handle.stdout.pipe(Stream.decodeText, Stream.mkString),
-					handle.stderr.pipe(Stream.decodeText, Stream.mkString),
-					handle.exitCode
-				],
-				{ concurrency: "unbounded" }
-			)
-			const ran: Ran = {
-				status: Number(status),
-				lines: Arr.filter(Str.split(`${out}${err}`, "\n"), Str.isNonEmpty)
-			}
-			return ran
-		})
-	)
+	grizzle(checkoutRoot, dir, ["migrate", "grizzle.config.ts", "--lock-wait", "2"], member, database)
 
 const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 	Effect.scoped(
@@ -354,9 +240,9 @@ export const migrateAppliesEachFolderOnce = property.exhaust(
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
-						yield* dropRoles(clone.member, clone.name)
+						yield* dropRoles(clone.member, clone.name, root)
 						yield* sequence(checkoutRoot, clone.member, clone.name).pipe(
-							Effect.ensuring(dropRoles(clone.member, clone.name))
+							Effect.ensuring(dropRoles(clone.member, clone.name, root))
 						)
 					})
 				),

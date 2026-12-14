@@ -357,6 +357,19 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test/pg/admin/admin.test.ts", phrase: "scope", why: scopeWord },
 	{ file: "test/pg/cli/apply.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/pg/cli/apply.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/cli/gate-one.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/pg/cli/gate-one.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/cli/cli.fixtures.ts", phrase: "scope", why: scopeWord },
+	{
+		file: "test/fixtures/next-gate/golden.json",
+		phrase: "law",
+		why: "Bjorn's golden of QTI's v1 media write, as qti-pie's generated v1 states each failure's kind, verbatim"
+	},
+	{
+		file: "test/pg/cli/gate-one.test.ts",
+		phrase: "law",
+		why: "the golden's own name for each failure's kind, which the test reads as the golden states it"
+	},
 	{ file: "test/pg/axioms/pg-axioms.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/pg/axioms/pg-axioms.test.ts", phrase: "scope", why: scopeWord },
 	{ file: "test/pg/migrate/lock-probes.test.ts", phrase: "unit", why: unitWord },

@@ -19,12 +19,14 @@ import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Desc.Encode
+import Grizzle.Ddl.Snapshot
 import Grizzle.Ddl.Object
 
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The request
+
 
 ||| An installation's history: no folder `migrations/<root>/` yet, or the value of its committed `snapshot.json`
 ||| (the engine's own format, read by the pipeline).
@@ -33,22 +35,19 @@ data History : Type where
   Fresh     : History
   Installed : (snapshot : Json) -> History
 
-||| The project's plan-advice switch, as its configuration states it: whether pg_plan_advice holds every plan.
-public export
-data PlanAdvice = PlanAdviceOff | PlanAdviceOn
-
 ||| One installation of a request, at its position in the request's sequence: its CompileInput as
-||| Grizzle.Desc.Decode read it, the path of that input in the request line, its history, the project's installer and
-||| its plan-advice switch, every request kind carrying all of them.
+||| Grizzle.Desc.Decode read it, the path of that input in the request line, its history (its committed snapshot holds
+||| the codebook every generated codec prints) and the project's plan-advice switch, stated, never defaulted.
 public export
 record Installation where
   constructor MkInstallation
   ordinal : Nat
   inputAt : JsonPath
   input   : CompileInput
+  locateNodes : List JsonPath -> List (Lookup Nat)
   history : History
   installer : InstallerPrivilege
-  advice  : PlanAdvice
+  advice  : AdviceMode
 
 ||| An installation of `migrateNew`: the installation and the folder its draft is written as (`<n>_<name>`).
 public export
@@ -57,15 +56,13 @@ record Drafting where
   installation : Installation
   folder       : String
 
-||| What the author declares that no schema can state, request-wide, for `migrateNew` and `plan`: renames, drops and
-||| fills (an attribute's value for the tuples a relation already holds; the value a Desc Value's canonical value).
-||| Each a set in canonical order.
+||| What the author declares that no schema can state, request-wide, for `migrateNew` and `plan`: the request's
+||| `authorization` member, its sets in canonical order (checked here), decoded once by Migrate.Auth.decodeAuthorization,
+||| whose refusals stand at their paths in it.
 public export
 record Authorization where
   constructor MkAuthorization
-  renames : List (String, String)
-  drops   : List String
-  fills   : List (String, Json)
+  value : Json
 
 ||| A request: `generate` (every installation's input), `migrateNew` (each with its history and folder) or `plan`
 ||| (each with its history), the latter two with the request's authorization; every installation of the project,
@@ -182,25 +179,16 @@ setOf at one (JArray (x :: xs)) = do
       each (S i) here ys (v :: acc)
 setOf at _ _ = nonCanonical at "not an array"
 
-rename : JsonPath -> Json -> Reading (String, String)
-rename at (JObject [("from", f), ("to", t)]) = do
-  from <- readText (at ++ [AtKey "from"]) f
-  to <- readText (at ++ [AtKey "to"]) t
-  Ok (from, to)
-rename at _ = nonCanonical at "not a rename: {from, to}"
-
-fill : JsonPath -> Json -> Reading (String, Json)
-fill at (JObject [("column", c), ("value", v)]) = do
-  column <- readText (at ++ [AtKey "column"]) c
-  Ok (column, v)
-fill at _ = nonCanonical at "not a fill: {column, value}"
+-- A set of canonical texts: its elements in ascending order of their canonical texts, each once.
+canonicalSet : JsonPath -> Json -> Reading ()
+canonicalSet at j = map (const ()) (setOf at (\_, _ => Ok ()) j)
 
 authorization : JsonPath -> Json -> Reading Authorization
-authorization at (JObject [("drops", d), ("fills", f), ("renames", r)]) = do
-  drops <- setOf (at ++ [AtKey "drops"]) readText d
-  fills <- setOf (at ++ [AtKey "fills"]) fill f
-  renames <- setOf (at ++ [AtKey "renames"]) rename r
-  Ok (MkAuthorization renames drops fills)
+authorization at j@(JObject [("drops", d), ("fills", f), ("renames", r)]) = do
+  canonicalSet (at ++ [AtKey "drops"]) d
+  canonicalSet (at ++ [AtKey "fills"]) f
+  canonicalSet (at ++ [AtKey "renames"]) r
+  Ok (MkAuthorization j)
 authorization at _ = nonCanonical at "not an authorization: {drops, fills, renames}"
 
 -- Where the installations' order stands: before the first, no root to follow; after one, its root.
@@ -225,8 +213,8 @@ rawRoot (JObject ms) = case member descriptionMember ms of
 rawRoot _ = Missing
 
 -- An input at its path: its root held against the installation before it, then decoded where it stands.
-readInput : After -> Nat -> JsonPath -> History -> InstallerPrivilege -> PlanAdvice -> Json -> Reading Installation
-readInput after i at hist installer advice raw = do
+readInput : After -> Nat -> JsonPath -> History -> InstallerPrivilege -> AdviceMode -> Json -> Reading Installation
+readInput after i at hist installer advice raw@(JObject ms) = do
   case rawRoot raw of
     Found r =>
       if follows after r then Ok ()
@@ -235,7 +223,10 @@ readInput after i at hist installer advice raw = do
     Missing => Ok ()
   case decodeDesc raw of
     NotDecoded (MkUnreadable code path message) => Stop (MkUnreadable code (at ++ path) message)
-    Decoded decoded => Ok (MkInstallation i at decoded hist installer advice)
+    Decoded decoded => do
+      src <- required at descriptionMember ms
+      Ok (MkInstallation i at decoded (sourceNodes src) hist installer advice)
+readInput _ _ at _ _ _ _ = nonCanonical at "not a compile input: an object"
 
 -- The elements of a request's sequence of installations, each read by `one` (given the order so far, its ordinal and
 -- its path), each after the one before it by root.
@@ -262,9 +253,9 @@ readInstaller _ (JString "managedAdministrator") = Ok ManagedAdministrator
 readInstaller at _ = nonCanonical at "not an installer: \"bootstrapSuperuser\" or \"managedAdministrator\""
 
 -- The plan-advice switch: "off" or "on".
-readAdvice : JsonPath -> Json -> Reading PlanAdvice
-readAdvice _ (JString "off") = Ok PlanAdviceOff
-readAdvice _ (JString "on")  = Ok PlanAdviceOn
+readAdvice : JsonPath -> Json -> Reading AdviceMode
+readAdvice _ (JString "off") = Ok AdviceOff
+readAdvice _ (JString "on")  = Ok AdviceOn
 readAdvice at _ = nonCanonical at "not a plan-advice switch: \"off\" or \"on\""
 
 -- An installation's members beside its input, each read at its path, then its input.
