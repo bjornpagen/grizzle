@@ -665,6 +665,27 @@ const phases: ReadonlyArray<Phase> = [
 			})
 	},
 	{
+		name: "9. the two installations are isolated: no Next login reaches a v1 schema, no v1 role a Next schema, and Next's installer owns nothing of v1's",
+		run: (r) =>
+			Effect.gen(function* () {
+				const crossings = yield* rows(
+					r.member,
+					r.database,
+					`WITH next AS (SELECT nspname FROM pg_catalog.pg_namespace WHERE nspname IN ('TimebackStored', 'TimebackLists', '__grizzle__${root}')),
+					      v1 AS (SELECT nspname FROM pg_catalog.pg_namespace WHERE nspname !~ '^pg_' AND nspname NOT IN ('information_schema', 'public') AND nspname NOT IN (SELECT nspname FROM next)),
+					      nextRoles AS (SELECT rolname FROM pg_catalog.pg_roles WHERE rolname LIKE '%${root}%'),
+					      v1Roles AS (SELECT rolname FROM pg_catalog.pg_roles WHERE rolname NOT LIKE '%${root}%' AND rolname <> '${installerOf(r)}' AND NOT rolsuper AND rolname !~ '^pg_' AND rolname <> '${r.member.owner}')
+					 SELECT 'next role ' || n.rolname || ' reaches v1 schema ' || s.nspname FROM nextRoles n, v1 s WHERE pg_catalog.has_schema_privilege(n.rolname, s.nspname, 'USAGE')
+					 UNION ALL
+					 SELECT 'v1 role ' || v.rolname || ' reaches Next schema ' || s.nspname FROM v1Roles v, next s WHERE pg_catalog.has_schema_privilege(v.rolname, s.nspname, 'USAGE')
+					 UNION ALL
+					 SELECT 'the installer owns v1 schema ' || s.nspname FROM v1 s JOIN pg_catalog.pg_namespace n ON n.nspname = s.nspname WHERE pg_catalog.pg_has_role('${installerOf(r)}', n.nspowner, 'MEMBER')
+					 ORDER BY 1`
+				)
+				return crossings.length === 0 ? held : failed(Arr.join(crossings, "\n"))
+			})
+	},
+	{
 		name: "10. the engine refuses a v1 source of a format no declared source reads (GZ1201), and a replaced login the contract does not hold (GZ1208)",
 		run: (r) =>
 			Effect.scoped(
@@ -699,7 +720,55 @@ const phases: ReadonlyArray<Phase> = [
 			).pipe(Effect.orDie)
 	},
 	{
-		name: "11. v1's drift is unchanged after the crossing",
+		name: "11. the next revision (a new relation, MediaNote) drafts and applies on the crossed installation, its rows kept",
+		run: (r) =>
+			Effect.gen(function* () {
+				const fs = yield* FileSystem.FileSystem
+				const before = yield* imagesOf(r, nextImages)
+				const module = `${r.project}/qti/TimebackStored.schema.ts`
+				const text = yield* fs.readFileString(module).pipe(Effect.orDie)
+				const revised = Str.replace(
+					"[MediaAddress, MediaUrl, MediaAbsent, MediaContentName, MediaFile, ModulePath],",
+					"[MediaAddress, MediaUrl, MediaAbsent, MediaContentName, MediaFile, ModulePath, MediaNote],"
+				)(text)
+				const note = `\n/** The next revision's relation: a note on an address. */\nexport const MediaNote = g.relation(\n\t"MediaNote",\n\t{ note: anyWithin(256), urlDigest: g.sha256 },\n\t(n) => [n.urlDigest]\n)\n`
+				yield* fs
+					.writeFileString(
+						module,
+						Str.replace("\nconst files = ", `${note}\nconst files = `)(revised)
+					)
+					.pipe(Effect.orDie)
+				const drafted = yield* next(r, ["migrate", "new", "grizzle.config.ts", "note"])
+				if (drafted.status !== 0 || Arr.join(drafted.lines, "\n") !== `migrations/${root}/3_note`) {
+					return failed(`migrate new: ${linesText(drafted)}`)
+				}
+				const generated = yield* next(r, ["generate", "grizzle.config.ts"])
+				if (generated.status !== 0) {
+					return failed(`generate: ${linesText(generated)}`)
+				}
+				const applied = yield* next(r, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
+				if (
+					applied.status !== 0 ||
+					Arr.join(applied.lines, "\n") !==
+						`migrations/${root}/1_init already applied\nmigrations/${root}/2_crossing already applied\nmigrations/${root}/3_note applied`
+				) {
+					return failed(`migrate: ${linesText(applied)}`)
+				}
+				const after = yield* imagesOf(r, nextImages)
+				const notes = yield* rows(
+					r.member,
+					r.database,
+					`SELECT count(*) FROM "TimebackStored"."MediaNote"`
+				)
+				return Arr.join(before, "\n") === Arr.join(after, "\n") && Arr.join(notes, "") === "0"
+					? held
+					: failed(
+							`rows before:\n${Arr.join(before, "\n")}\nafter:\n${Arr.join(after, "\n")}\nMediaNote: ${Arr.join(notes, "")}`
+						)
+			})
+	},
+	{
+		name: "12. v1's drift is unchanged after the crossing and the next revision",
 		run: (r) =>
 			Effect.map(r.source.drift(r), (ran) =>
 				ran.exit === 0 && ran.stdout === r.v1Drift.value
