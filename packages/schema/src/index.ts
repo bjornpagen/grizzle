@@ -410,7 +410,9 @@ export const regexDotAll = <const S extends string>(
  * `g.base64`: RFC 4648's base64 (section 4), the standard alphabet, padded: whole quanta of four characters, the last
  * of two or three characters and `=` padding. A named pattern, read as any other (`g.str.matching(g.base64)`).
  */
-export const base64 = regex("^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$")
+export const base64: Pattern<string> = regex(
+	"^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+)
 
 const patternTy: PatternTy = ["pattern"]
 
