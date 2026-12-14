@@ -52,6 +52,8 @@ import Grizzle.Migrate.Draft
 import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Crossing
 import Grizzle.Migrate.Coordinated
+import Grizzle.Migrate.Kinds
+import Grizzle.Migrate.Gate
 import Grizzle.Migrate.Installation
 import Grizzle.Ddl.Published
 import Data.List
@@ -272,6 +274,15 @@ fenceOf b root =
       [] => Internal (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
       (x :: xs) => Done (x ::: xs))
 
+-- One publication's pin entry, by its layer-qualified name: its definition digest, its name and its relation's.
+pinEntry : (s : CheckedSchema) -> Decl (envOf s) KPublication -> (String, Json)
+pinEntry s p =
+  let dotted = \q : QualName => q.schema.schemaText ++ "." ++ q.name
+      name = dotted (declName (envOf s) p) in
+  (name, JObject [ ("definition", JString (digestHex (publicationDefinition s p)))
+                 , ("publication", JString name)
+                 , ("relation", JString (dotted (declName (envOf s) (publicationRelation s p)))) ])
+
 -- An installation's publication pins, the text of `publications/<root>.json` keyed by its root (Answer's publications;
 -- none for an installation that publishes nothing): each publication by its layer-qualified name, ascending, with the
 -- relation it projects and its definition digest (Check.Catalogue.publicationDefinition), exactly the pin an importer
@@ -280,11 +291,7 @@ pinsOf : CheckedInstallation -> TotalMap String String
 pinsOf c =
   let s = installationSchema c
       e = envOf s
-      dotted = \q : QualName => q.schema.schemaText ++ "." ++ q.name
-      entry = \p => (dotted (declName e p), JObject [ ("definition", JString (digestHex (publicationDefinition s p)))
-                                                     , ("publication", JString (dotted (declName e p)))
-                                                     , ("relation", JString (dotted (declName e (publicationRelation s p)))) ])
-      entries = sortBy (\a, b => compare (fst a) (fst b)) (map entry (declarations e KPublication)) in
+      entries = sortBy (\a, b => compare (fst a) (fst b)) (map (pinEntry s) (declarations (envOf s) KPublication)) in
   case entries of
     [] => emptyMap
     _ :: _ =>
@@ -497,7 +504,7 @@ record Prepared where
   root : RootName
   contract : InstallationContract
   retaining : List InstallationContract
-  goal : Committed -> Target bundleEvidence
+  goal : Committed -> Target Grizzle.Lower.Locks.bundleEvidence
 
 -- An installation's part prepared, from its one check and its one lowering under the current bundle: its target is the
 -- objects its lowering installs (each write function under its own plan, carried to the bundle's evidence) and its
@@ -619,7 +626,7 @@ transitionRoot first (TargetRootsDiffer _ _) = first
 -- Each installation's answer, in the request's order (ascending by root, as the protocol answers): its part's folder
 -- (or none), under the rollback window it keeps (windowChange), each refusal at its node. Every installation has its
 -- part (coordinate drafts every request), so one without is the engine's own fault.
-partChanges : NonEmpty Prepared -> List (Part bundleEvidence) -> Answer
+partChanges : NonEmpty Prepared -> List (Part Grizzle.Lower.Locks.bundleEvidence) -> Answer
 partChanges ps parts = case decideAll (.checked.installation) changed ps of
     Left ice => AnswerIce ice
     Right (Left rs) => AnswerRefused rs
