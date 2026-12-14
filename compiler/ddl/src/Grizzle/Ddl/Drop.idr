@@ -46,6 +46,7 @@ printDrop (DbTable t)         = "DROP TABLE " ++ printQual t.name
 printDrop (DbForeignKey fk)   = "ALTER TABLE " ++ printQual fk.table ++ " DROP CONSTRAINT " ++ printIdent fk.name
 printDrop (DbIndex i)         = "DROP INDEX CONCURRENTLY " ++ printQual (MkQualIdent i.table.schema i.name)
 printDrop (DbView v)          = "DROP VIEW " ++ printQual v.name
+printDrop (DbProviderView v)  = "DROP VIEW " ++ printQual v.name
 printDrop (DbFunction f)      = "DROP FUNCTION " ++ signatureOf (fnName f) (fnParams f)
 printDrop (DbWriteFunction w) = "DROP FUNCTION " ++ signatureOf (writeSpec w).name (writeSpec w).params
 printDrop (DbGrant _ g)       = revokeGrant g

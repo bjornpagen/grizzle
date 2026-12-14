@@ -253,6 +253,7 @@ qualText q = identText q.schema ++ "." ++ identText q.name
 relationKind : ObjKind -> Bool
 relationKind KTable = True
 relationKind KView  = True
+relationKind KProviderView = True
 relationKind _      = False
 
 ||| The previous name of a relation an applied binding renamed to `t`, when one did.

@@ -9,6 +9,7 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Encoding.Sha256
 import Grizzle.Name
+import Grizzle.Refusal
 import Grizzle.Sql.Ast
 import Grizzle.Ddl.Role
 import Grizzle.Ddl.Object
@@ -19,7 +20,7 @@ import Grizzle.Migrate.Installation
 public export
 data PublicationError
   = EmptyProjection QualName
-  | InvalidColumn QualName String UserNameFault
+  | InvalidColumn QualName String NameFault
   | InvalidSpelling Obj
   | ConflictingNames Obj Obj
 

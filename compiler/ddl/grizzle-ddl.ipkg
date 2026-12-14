@@ -11,6 +11,7 @@ opts = "--total"
 sourcedir = "src"
 modules = Grizzle.Migrate.Auth
         , Grizzle.Ddl.TupleCheck
+        , Grizzle.Ddl.Computed
         , Grizzle.Ddl.Outcomes
         , Grizzle.Migrate.Kinds
         , Grizzle.Migrate.Locks

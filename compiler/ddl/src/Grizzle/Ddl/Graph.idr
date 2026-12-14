@@ -73,6 +73,7 @@ objKey (DbTable t)         = typeRelKey t.name
 objKey (DbForeignKey fk)   = MkObjKey KeyConstraint (qualParts fk.table ++ [identText fk.name])
 objKey (DbIndex i)         = MkObjKey KeyIndex [identText i.table.schema, identText i.name]
 objKey (DbView v)          = typeRelKey v.name
+objKey (DbProviderView v)  = typeRelKey v.name
 objKey (DbFunction f)      = fnKey (fnName f)
 objKey (DbWriteFunction w) = fnKey (writeSpec w).name
 objKey (DbGrant _ g)       = grantKey g
@@ -157,6 +158,7 @@ objDeps (DbTable t)         =
 objDeps (DbForeignKey fk)   = [typeRelKey fk.table, typeRelKey fk.target]
 objDeps (DbIndex i)         = typeRelKey i.table :: indexKeysRefs (specKeys i.spec) (rowsRefs' i.rows [])
 objDeps (DbView v)          = schemaKey v.name.schema :: selectRefs v.query []
+objDeps (DbProviderView v)  = schemaKey v.name.schema :: roleKey (roleIdent v.owner) :: selectRefs v.query []
 objDeps (DbFunction f)      =
   schemaKey (fnName f).schema :: paramsRefs (fnParams f) (resultRefs (fnResult f) (sourceRefs (fnSource f)
     (securityRefs (fnSecurity f) (map roleKey (fnCallers f)))))

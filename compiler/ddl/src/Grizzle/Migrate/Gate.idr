@@ -77,6 +77,7 @@ opKindOf (Create (DbTable _) _)         = CreateTable
 opKindOf (Create (DbForeignKey _) Refl) impossible
 opKindOf (Create (DbIndex _) Refl) impossible
 opKindOf (Create (DbView _) _)          = CreateView
+opKindOf (Create (DbProviderView _) _)  = CreateView
 opKindOf (Create (DbFunction _) _)      = CreateFunction
 opKindOf (Create (DbWriteFunction _) _) = CreateFunction
 opKindOf (Create (DbGrant _ (GrantUsage _ _)) _) = GrantOnSchema
@@ -93,6 +94,7 @@ opKindOf (DropStored s) = case s.kind of
   KForeignKey    => DropForeignKey
   KIndex         => DropIndexConcurrently
   KView          => DropView
+  KProviderView  => DropView
   KFunction      => DropFunction
   KWriteFunction => DropFunction
   KGrant         => if any isSchema s.deps then RevokeOnSchema else RevokeOnTable
@@ -189,6 +191,7 @@ subjectsOf (Create o@(DbTable t) _)     = on t.name
 subjectsOf (Create (DbForeignKey _) Refl) impossible
 subjectsOf (Create (DbIndex _) Refl) impossible
 subjectsOf (Create o@(DbView v) _)      = (Target, typeRelKey v.name) :: map (\k => (Source, k)) (reads (typeRelKey v.name) o)
+subjectsOf (Create o@(DbProviderView v) _) = (Target, typeRelKey v.name) :: map (\k => (Source, k)) (reads (typeRelKey v.name) o)
 subjectsOf (Create o@(DbFunction _) _)  = map (\k => (Source, k)) (reads (objKey o) o)
 subjectsOf (Create o@(DbWriteFunction _) _) = map (\k => (Source, k)) (reads (objKey o) o)
 subjectsOf (Create o@(DbRlsEnable t) _) = on t
@@ -199,6 +202,7 @@ subjectsOf (Create _ _)                 = []
 subjectsOf (DropStored s) = case s.kind of
   KTable      => [(Target, s.key)]
   KView       => [(Target, s.key)]
+  KProviderView => [(Target, s.key)]
   KIndex      => map (\k => (Target, k)) (filter isRelation s.deps)
   KForeignKey => concatMap (\fk => [(Target, fk.own), (Referenced, fk.target)]) (storedFk s)
   KPolicy     => [(Target, MkObjKey KeyTypeRel (take 2 s.key.parts))]
@@ -232,6 +236,7 @@ public export
 creates : DdlChange lockEv -> List ObjKey
 creates (Create (DbTable t) _) = [typeRelKey t.name]
 creates (Create (DbView v) _)  = [typeRelKey v.name]
+creates (Create (DbProviderView v) _) = [typeRelKey v.name]
 creates _ = []
 
 -- The plan so far: a forward pass over its changes
