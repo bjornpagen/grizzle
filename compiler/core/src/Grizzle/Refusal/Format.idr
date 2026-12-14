@@ -523,6 +523,8 @@ formatRefusalKind (TupleNotRowLocal c reads) =
     ++ ", which its row does not hold; a tuple constraint is an immutable predicate over its own row's attributes"
 formatRefusalKind (KeyOutsideLockGroup r g) =
   "the key of " ++ qual r ++ " does not lead with the key of its lock group " ++ quoted g ++ "; lead the key with the lock group's key"
+formatRefusalKind (MutableUnderWriteOnceGroup r g) =
+  qual r ++ " is mutable under the write-once lock group " ++ qual g ++ ", whose first insert of a key is its only one; declare it insert-only"
 formatRefusalKind (ErasureRefused (IdentityNotOneKeyColumn g i)) =
   "the erasable lock group " ++ qual g ++ " names " ++ qual i ++ " its identity, which types no column of its key or more than one; type exactly one key column by it"
 formatRefusalKind (ErasureRefused (IdentityClaimedTwice i a b)) =

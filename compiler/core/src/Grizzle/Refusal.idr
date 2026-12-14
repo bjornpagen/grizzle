@@ -718,6 +718,9 @@ data RefusalKind : Type where
   TupleNotRowLocal : (constraint : QualName) -> (reads : RowForeign) -> RefusalKind
   ||| A mutable relation's key that does not lead with its lock group's key.
   KeyOutsideLockGroup : (relation : QualName) -> (lockGroup : String) -> RefusalKind
+  ||| A mutable relation under a write-once lock group: its rows at a key are its group's founding's alone, never
+  ||| changed, so no write of a member updates or deletes.
+  MutableUnderWriteOnceGroup : (relation : QualName) -> (lockGroup : QualName) -> RefusalKind
   ||| A schema breaking an erasable lock group's rule.
   ErasureRefused : ErasureFault -> RefusalKind
   -- GZ05xx: queries
@@ -873,6 +876,7 @@ data RefusalTag : Type where
   TagInclusionDependencyUnindexed : RefusalTag
   TagInclusionDependencyTypes : RefusalTag
   TagKeyOutsideLockGroup : RefusalTag
+  TagMutableUnderWriteOnceGroup : RefusalTag
   TagErasureRefused : RefusalTag
   TagInclusionDependencyArity : RefusalTag
   TagConstraintCheckNotIncremental : RefusalTag
@@ -982,6 +986,7 @@ tagCode TagUndigestedText = MkBelow32 305 Refl
 tagCode TagInclusionDependencyUnindexed = MkBelow32 401 Refl
 tagCode TagInclusionDependencyTypes = MkBelow32 402 Refl
 tagCode TagKeyOutsideLockGroup = MkBelow32 403 Refl
+tagCode TagMutableUnderWriteOnceGroup = MkBelow32 405 Refl
 tagCode TagErasureRefused = MkBelow32 408 Refl
 tagCode TagInclusionDependencyArity = MkBelow32 404 Refl
 tagCode TagConstraintCheckNotIncremental = MkBelow32 406 Refl
@@ -1098,6 +1103,7 @@ codeOwner 401 = OwnedBy TagInclusionDependencyUnindexed
 codeOwner 402 = OwnedBy TagInclusionDependencyTypes
 codeOwner 403 = OwnedBy TagKeyOutsideLockGroup
 codeOwner 404 = OwnedBy TagInclusionDependencyArity
+codeOwner 405 = OwnedBy TagMutableUnderWriteOnceGroup
 codeOwner 406 = OwnedBy TagConstraintCheckNotIncremental
 codeOwner 407 = OwnedBy TagTupleNotRowLocal
 codeOwner 408 = OwnedBy TagErasureRefused
@@ -1206,6 +1212,7 @@ codesDistinct TagUndigestedText = Refl
 codesDistinct TagInclusionDependencyUnindexed = Refl
 codesDistinct TagInclusionDependencyTypes = Refl
 codesDistinct TagKeyOutsideLockGroup = Refl
+codesDistinct TagMutableUnderWriteOnceGroup = Refl
 codesDistinct TagErasureRefused = Refl
 codesDistinct TagInclusionDependencyArity = Refl
 codesDistinct TagConstraintCheckNotIncremental = Refl
@@ -1319,6 +1326,7 @@ outsideCliBand TagUndigestedText = Refl
 outsideCliBand TagInclusionDependencyUnindexed = Refl
 outsideCliBand TagInclusionDependencyTypes = Refl
 outsideCliBand TagKeyOutsideLockGroup = Refl
+outsideCliBand TagMutableUnderWriteOnceGroup = Refl
 outsideCliBand TagErasureRefused = Refl
 outsideCliBand TagInclusionDependencyArity = Refl
 outsideCliBand TagConstraintCheckNotIncremental = Refl
@@ -1428,6 +1436,7 @@ refusalTag (UndigestedText _ _) = TagUndigestedText
 refusalTag (InclusionDependencyUnindexed _ _) = TagInclusionDependencyUnindexed
 refusalTag (InclusionDependencyTypes _ _ _) = TagInclusionDependencyTypes
 refusalTag (KeyOutsideLockGroup _ _) = TagKeyOutsideLockGroup
+refusalTag (MutableUnderWriteOnceGroup _ _) = TagMutableUnderWriteOnceGroup
 refusalTag (ErasureRefused _) = TagErasureRefused
 refusalTag (InclusionDependencyArity _ _) = TagInclusionDependencyArity
 refusalTag (ConstraintCheckNotIncremental _ _) = TagConstraintCheckNotIncremental
