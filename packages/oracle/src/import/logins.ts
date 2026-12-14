@@ -222,40 +222,77 @@ const claimsOf = (g: Gather, named: Named, context: Json): Option.Option<Claims>
 	}
 }
 
-/** A login role's principal name: its login's and its role's v1 names, joined. */
-const principalName = (loginName: string, roleName: string): string => `${loginName}_${roleName}`
-
-/** A program's name: its principal's and its v1 name, joined. */
-const programNameOf = (principal: string, programName: string): string =>
-	`${principal}_${programName}`
-
 /**
- * Every name the logins declare (each principal and each of its programs), as importLogins names them, so a name the
- * import mints (a lifted query's) is chosen outside them before the logins are imported.
+ * The names the logins declare, decided in one pass before anything is imported: each principal by its login's and its
+ * role's ordinals in the dump, each program by its principal's, its workload's and its own v1 name. A name already in the
+ * installation's namespace (a relation's, or one an earlier login's declaration took) is a gap, its declaration never
+ * imported; every other name is taken into the namespace, so a name the import mints later (a lift's) is chosen outside
+ * it.
  */
-export const declaredNames = (logins: ReadonlyArray<Json>): ReadonlySet<string> => {
-	const names = new Set<string>()
-	for (const entry of logins) {
+interface LoginNames {
+	/** Each principal's name, by `<login ordinal>/<role ordinal>`. */
+	readonly principals: ReadonlyMap<string, string>
+	/** Each program's name, by `<login ordinal>/<role ordinal>/<workload ordinal>/<v1 name>`. */
+	readonly programs: ReadonlyMap<string, string>
+}
+
+const principalOrdinals = (login: number, role: number): string =>
+	`${String(login)}/${String(role)}`
+
+const programOrdinals = (
+	login: number,
+	role: number,
+	workload: number,
+	programName: string
+): string => `${principalOrdinals(login, role)}/${String(workload)}/${programName}`
+
+export const nameLogins = (
+	top: Gather,
+	logins: ReadonlyArray<Json>,
+	namespace: Set<string>
+): LoginNames => {
+	const principals = new Map<string, string>()
+	const programs = new Map<string, string>()
+	const take = (g: Gather, name: string): boolean => {
+		if (namespace.has(name)) {
+			gap(g, `the name ${name}, given twice (two v1 names join to it, or it names a relation)`)
+			return false
+		}
+		namespace.add(name)
+		return true
+	}
+	for (const [li, entry] of logins.entries()) {
 		const loginName = textAt(entry, "name")
 		const workloads = listAt(entry, "workloads")
-		for (const role of listAt(at(entry, "login"), "roles")) {
+		for (const [ri, role] of listAt(at(entry, "login"), "roles").entries()) {
 			const roleName = textAt(role, "name")
-			const principal = principalName(loginName, roleName)
-			names.add(principal)
-			for (const workload of workloads) {
-				if (textAt(workload, "over") === roleName) {
-					for (const [programName] of entriesAt(at(workload, "desc"), "programs")) {
-						names.add(programNameOf(principal, programName))
+			const principal = `${loginName}_${roleName}`
+			if (!take(within(top, `principal ${principal}`), principal)) {
+				continue
+			}
+			principals.set(principalOrdinals(li, ri), principal)
+			for (const [wi, workload] of workloads.entries()) {
+				if (textAt(workload, "over") !== roleName) {
+					continue
+				}
+				for (const [programName] of entriesAt(at(workload, "desc"), "programs")) {
+					const name = `${principal}_${programName}`
+					if (take(within(top, `program ${name}`), name)) {
+						programs.set(programOrdinals(li, ri, wi, programName), name)
 					}
 				}
 			}
 		}
 	}
-	return names
+	return { principals, programs }
 }
 
 /** The import of every login of a dump: its roles as principals, policies and claims, its workloads as programs. */
-export const importLogins = (schema: SchemaImport, logins: ReadonlyArray<Json>): Logins => {
+export const importLogins = (
+	schema: SchemaImport,
+	logins: ReadonlyArray<Json>,
+	names: LoginNames
+): Logins => {
 	const { top, named, headings } = schema
 	const claims = new Map<string, Built<Claims>>()
 	const principals: Array<Built<Principal>> = []
@@ -264,17 +301,7 @@ export const importLogins = (schema: SchemaImport, logins: ReadonlyArray<Json>):
 	const updatePrograms: Array<Built<UpdateProgram>> = []
 	const loginRoles: Array<Built<LoginRole>> = []
 	const endpoints: Array<Built<Endpoint>> = []
-	/** Every name this import gives, so two v1 names that join to one v2 name are a gap, never one declaration. */
-	const given = new Set<string>(headings.keys())
-	const giveName = (g: Gather, name: string): boolean => {
-		if (given.has(name)) {
-			gap(g, `the name ${name}, given twice (two v1 names join to it, or it names a relation)`)
-			return false
-		}
-		given.add(name)
-		return true
-	}
-	for (const entry of logins) {
+	for (const [li, entry] of logins.entries()) {
 		const login = at(entry, "login")
 		const loginName = textAt(entry, "name")
 		if (kindOf(at(entry, "endpoint")) === "mcp") {
@@ -289,13 +316,13 @@ export const importLogins = (schema: SchemaImport, logins: ReadonlyArray<Json>):
 		}
 		const workloads = listAt(entry, "workloads")
 		const roleNames: Array<string> = []
-		for (const role of listAt(login, "roles")) {
+		for (const [ri, role] of listAt(login, "roles").entries()) {
 			const roleName = textAt(role, "name")
-			const principal = principalName(loginName, roleName)
-			const g = within(top, `principal ${principal}`)
-			if (!giveName(g, principal)) {
+			const principal = names.principals.get(principalOrdinals(li, ri))
+			if (principal === undefined) {
 				continue
 			}
+			const g = within(top, `principal ${principal}`)
 			roleNames.push(principal)
 			const contexts = listAt(role, "contexts")
 			for (const c of contexts) {
@@ -383,13 +410,13 @@ export const importLogins = (schema: SchemaImport, logins: ReadonlyArray<Json>):
 			const reads: Array<string> = [...relationsRead]
 			const updates: Array<string> = []
 			const routes: Array<Route> = []
-			for (const workload of workloads) {
+			for (const [wi, workload] of workloads.entries()) {
 				if (textAt(workload, "over") !== roleName) {
 					continue
 				}
 				for (const [programName, program] of entriesAt(at(workload, "desc"), "programs")) {
-					const name = programNameOf(principal, programName)
-					if (!giveName(within(top, `program ${name}`), name)) {
+					const name = names.programs.get(programOrdinals(li, ri, wi, programName))
+					if (name === undefined) {
 						continue
 					}
 					const clocked = kindOf(program) === "clocked"

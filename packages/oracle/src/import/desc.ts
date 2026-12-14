@@ -43,8 +43,8 @@ import {
 import {
 	type Built,
 	type Headings,
-	declaredNames,
 	importLogins,
+	nameLogins,
 	paramsOf
 } from "#oracle/import/logins.ts"
 import {
@@ -1001,7 +1001,11 @@ export const importDesc = (shared: Json): Imported => {
 	}
 	const visiting = new Set<string>()
 	let lifted = 0
-	const derive = (name: string, layerName: string, query: Json): void => {
+	/**
+	 * A derived relation's import, its inline queries lifted under `declaration`: its own name, or the declaration a lift
+	 * it was lifted to belongs to.
+	 */
+	const derive = (name: string, declaration: string, layerName: string, query: Json): void => {
 		if (headings.has(name) || visiting.has(name)) {
 			return
 		}
@@ -1010,10 +1014,10 @@ export const importDesc = (shared: Json): Imported => {
 		for (const relation of relationsRead(query)) {
 			const node = derivedNodes.get(relation)
 			if (node !== undefined) {
-				derive(relation, node[0], node[1])
+				derive(relation, relation, node[0], node[1])
 			}
 		}
-		const lift = liftsFor(name, layerName, g)
+		const lift = liftsFor(declaration, layerName, g)
 		const rules = stageOf(g, "typed", named, headings, new Set(), lift, at(query, "stage"))
 		const heading = headingOf(g, rules.heading)
 		headings.set(name, new Map(Arr.map(heading, (a) => [a.name, a.type] as const)))
@@ -1038,37 +1042,35 @@ export const importDesc = (shared: Json): Imported => {
 		visiting.delete(name)
 	}
 	const liftedQueries: Array<Built<Query>> = []
-	/** Each lifted name's declaration, the program or relation whose inline query it was lifted from, at any depth. */
-	const liftedFrom = new Map<string, string>()
+	/**
+	 * The installation's one namespace: its relations' names, then every name its logins declare (nameLogins, one pass
+	 * before any program is imported), then each lift's as it is minted.
+	 */
+	const namespace = new Set<string>([...headings.keys(), ...derivedNodes.keys()])
+	const loginNames = nameLogins(top, listAt(dump, "logins"), namespace)
 	/**
 	 * A lifted query's or relation's name: its declaration's name and the lift's ordinal among the installation's lifts,
 	 * `<declaration>_<n>`, never the path of lifts between them (a lift inside a lift is named by the same declaration),
-	 * so every SQL name derived from it stays as short as its declaration's.
+	 * so every SQL name derived from it stays as short as its declaration's; never a name the namespace holds.
 	 */
-	const declared = declaredNames(listAt(dump, "logins"))
-	const fresh = (owner: string): string => {
-		const declaration = liftedFrom.get(owner) ?? owner
+	const fresh = (declaration: string): string => {
 		let liftedName = ""
 		do {
 			lifted += 1
 			liftedName = `${declaration}_${String(lifted)}`
-		} while (
-			headings.has(liftedName) ||
-			derivedNodes.has(liftedName) ||
-			visiting.has(liftedName) ||
-			declared.has(liftedName)
-		)
-		liftedFrom.set(liftedName, declaration)
+		} while (namespace.has(liftedName))
+		namespace.add(liftedName)
 		return liftedName
 	}
 	/** Whether the import noted a gap of `declaration` since the gaps numbered `before`. */
 	const gappedSince = (before: number, declaration: string): boolean =>
 		Arr.some(Arr.drop(gaps, before), (x) => x.declaration === declaration)
-	const liftsFor = (owner: string, layerName: string, g: Gather): Lifts => ({
+	/** The lifts of a declaration's inline queries, each named by the declaration (fresh). */
+	const liftsFor = (declaration: string, layerName: string, g: Gather): Lifts => ({
 		relation: (inner) => {
-			const liftedName = fresh(owner)
+			const liftedName = fresh(declaration)
 			const before = gaps.length
-			derive(liftedName, layerName, inner)
+			derive(liftedName, declaration, layerName, inner)
 			if (gappedSince(before, `relation ${liftedName}`)) {
 				gap(g, `an inline query the import cannot carry (lifted as ${liftedName})`)
 				return Option.none()
@@ -1076,7 +1078,7 @@ export const importDesc = (shared: Json): Imported => {
 			return Option.some(liftedName)
 		},
 		query: (inner) => {
-			const liftedName = fresh(owner)
+			const liftedName = fresh(declaration)
 			const qg = within(top, `query ${liftedName}`)
 			const before = gaps.length
 			const params = paramsOf(qg, named, new Set(), inner)
@@ -1093,7 +1095,7 @@ export const importDesc = (shared: Json): Imported => {
 				named,
 				local,
 				new Set(),
-				liftsFor(liftedName, layerName, qg),
+				liftsFor(declaration, layerName, qg),
 				at(inner, "stage")
 			)
 			if (gappedSince(before, qg.declaration)) {
@@ -1117,7 +1119,7 @@ export const importDesc = (shared: Json): Imported => {
 		}
 	})
 	for (const [name, [layerName, query]] of derivedNodes) {
-		derive(name, layerName, query)
+		derive(name, name, layerName, query)
 	}
 	const logins = importLogins(
 		{
@@ -1131,7 +1133,8 @@ export const importDesc = (shared: Json): Imported => {
 				return { body: rules.body, reads: rules.reads }
 			}
 		},
-		listAt(dump, "logins")
+		listAt(dump, "logins"),
+		loginNames
 	)
 
 	const constraints = new Map<string, Array<Built<Constraint>>>()
