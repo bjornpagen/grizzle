@@ -601,7 +601,9 @@ readyChildren cs deps scans facts path at p above (Child n card (MkNestedPlan {h
           let joined = orderedRootBy (resultOrderBy ch order own) (mkDJoin DInner (parentRowsRel sent) own (InnerOut ch (identityProj {ctx = [sent]} ch))) in
           andThen (optimizeRel facts joined) $ \o =>
           let term = optimizedTerm o in
-          andThen (demandsOfRel cs deps scans path at term) $ \ds =>
+          -- its seeks are demanded of the regions its plan reads (a grouped child's one fused region, Plan.Rel)
+          andThen (planned at (plannedRegions term)) $ \(RegionsOf regions) =>
+          andThen (demandsOfRel cs deps scans path at regions) $ \ds =>
           andThen (readyChildren cs deps scans facts path at ch (p :: above) grand) $ \grandkids =>
           mapOutcome (\others => MkReadyChild n card sent read ch term ds grandkids :: others)
             (readyChildren cs deps scans facts path at p above more)
@@ -1515,7 +1517,7 @@ keyedReady deps sc cs at path i fact c op = case (c.guards, c.input) of
           Found (o :: os) =>
             let term = mkOrderLimit input (ExactOrder (MkOrderBy o os) Unlimited) in
             andThen (kindOf names) $ \kind =>
-            andThen (removeOf term) $ \remove =>
+            andThen (removeOf input) $ \remove =>
             mapOutcome (\ds => MkKeyedReady i (relRefName c.target) c.inputHeading term names kind ds fact remove)
               (demandsOfRel cs deps sc path at term)
           _ => Internal (MkIce InPlanCatalogue (Missed (LookupMember MColumn (SubjectDecl path))))
@@ -1525,7 +1527,8 @@ keyedReady deps sc cs at path i fact c op = case (c.guards, c.input) of
     -- the family its member relation removes from: none; a counted family whose every fold counts, its stored members
     -- of the submitted keys (the input semijoin the relation, by its key) the owners it locks and undoes, each count
     -- less their number (a group, Check.Schema.Fold.Maintains MonoidCount RemoveMember). A sequence's member, a member
-    -- a fold reads a value of, and a delete under a key are refused at the change, never guessed.
+    -- a fold reads a value of, and a delete under a key are refused at the change, never guessed. The submitted keys are
+    -- read unordered: the probe's members are counted per owner, never ordered; the delete alone locks rows in key order.
     removeOf : Rel {r = rosterOf (envOf cs)} [] [] c.inputHeading -> Outcome (AppendReady {r = rosterOf (envOf cs)} cs)
     removeOf term = case relationNamed cs (relRefName c.target) of
       Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName c.target)))))

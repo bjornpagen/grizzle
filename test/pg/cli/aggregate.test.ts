@@ -5,8 +5,9 @@
  * (the whole relation as one group: a count and a sum, zero over no row) and `greatest` (a max with no group key: one
  * row where some row holds, none where none does), `amountsCounted` (a count over a bound query projecting away `id`:
  * each (group, amount) once however many rows hold it) and `groupsByRows` (a count over a grouped bound query: the
- * two-tier form). Each answer equals the model's: the same aggregates computed over
- * the rows in JavaScript, at PostgreSQL's result types (a sum of int4 an int8, of int8 a numeric, a mean of int4 a
+ * two-tier form), and `groupAmounts`' nested child (a grouped child: each parent row's amounts counted under it alone,
+ * one statement over every parent row, reading Tally once, never once per parent row: its plan contract). Each answer
+ * equals the model's: the same aggregates computed over the rows in JavaScript, at PostgreSQL's result types (a sum of int4 an int8, of int8 a numeric, a mean of int4 a
  * numeric, of float8 a float8, a min of a refinement its value).
  *
  * Oracle: a second implementation, the rows aggregated in JavaScript, each mean compared rounded to six places.
@@ -54,9 +55,10 @@ const empty = Template.database({
 
 const root = "Tallies"
 
-/** A read of the generated module: its prepared statement's text. */
+/** A read of the generated module: its prepared statement's text, and each nested child's, in its nesting's order. */
 interface Prepared {
 	readonly prepared: { readonly statement: { readonly text: string } }
+	readonly children: ReadonlyArray<Prepared>
 }
 
 /** One drawn row of Tally. */
@@ -207,6 +209,22 @@ const groupsByRows = (rs: ReadonlyArray<Row>): ReadonlyArray<string> => {
 	)
 }
 
+/**
+ * The model of groupAmounts' child over the parent rows `parents` (numbered from 1, as the runtime sends them): each
+ * parent's distinct amounts in ascending order, each `ordinal|count|value` (its parent-row number, then its heading's
+ * label order), counting the parent group's rows of that amount.
+ */
+const amountsOf = (parents: ReadonlyArray<string>, rs: ReadonlyArray<Row>): ReadonlyArray<string> =>
+	Arr.flatMap(parents, (g, i) => {
+		const members = Arr.filter(rs, (r) => r.grp === g)
+		return Arr.map(Arr.sort(Arr.dedupe(Arr.map(members, (r) => r.amount)), Num.Order), (a) =>
+			Arr.join(
+				[String(i + 1), String(Arr.filter(members, (r) => r.amount === a).length), String(a)],
+				"|"
+			)
+		)
+	})
+
 const insertOf = (r: Row): string =>
 	`(${r.id}, '${r.grp}', ${r.amount}, ${r.big}, ${r.ratio}, ${r.score}, timestamptz '2026-01-01 00:00:00+00' + ${r.at} * interval '1 second')`
 
@@ -281,7 +299,9 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, d: D
 			for (const name of ["amountsCounted", "groupsByRows"]) {
 				const explained = yield* q(`EXPLAIN (COSTS OFF) ${statement(name, 0)}`)
 				const plan = Arr.join(explained, "\n")
-				const dedups = Arr.filter(Str.split(plan, "\n"), (line) => /(Aggregate|Unique)/.test(line)).length
+				const dedups = Arr.filter(Str.split(plan, "\n"), (line) =>
+					/(Aggregate|Unique)/.test(line)
+				).length
 				assert.ok(dedups >= 2, `${name} groups a deduplicated set: ${plan}`)
 			}
 			const tiersRead = yield* q(statement("groupsByRows", 0))
@@ -289,6 +309,63 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, d: D
 				tiersRead,
 				[...groupsByRows(d.rows)],
 				"a count over a grouped bound query: each group once, by its row count"
+			)
+			const child = Arr.match(
+				Option.getOrElse(Rec.get(module, "groupAmounts"), () =>
+					assert.fail("the read groupAmounts")
+				).children,
+				{
+					onEmpty: () => assert.fail("groupAmounts nests amounts"),
+					onNonEmpty: (cs) => cs[0].prepared.statement.text
+				}
+			)
+			const childOrder = Option.match(Str.lastIndexOf("ORDER BY")(child), {
+				onNone: () => assert.fail(`groupAmounts' child is ordered: ${child}`),
+				onSome: (at) => Str.slice(at)(child)
+			})
+			assert.match(
+				childOrder,
+				/"value"/,
+				"a grouped child is ordered by its result key, its grouping attribute"
+			)
+			assert.doesNotMatch(
+				childOrder,
+				/"count"/,
+				"a grouped child is not ordered by its whole heading"
+			)
+			const parents = Arr.dedupe(
+				Arr.sort(
+					Arr.map(d.rows, (r) => r.grp),
+					Str.Order
+				)
+			)
+			const childStatement = Str.replaceAll(
+				"$1",
+				`(ARRAY[${Arr.join(
+					Arr.map(parents, (g) => `'${g}'`),
+					", "
+				)}]::text[])`
+			)(child)
+			const childRead = yield* q(childStatement)
+			assert.deepEqual(
+				childRead,
+				[...amountsOf(parents, d.rows)],
+				"each parent's amounts, each counted under it alone"
+			)
+			const explainedChild = yield* q(`EXPLAIN (COSTS OFF) ${childStatement}`)
+			const childPlan = Arr.join(explainedChild, "\n")
+			const tallyReads = Arr.filter(Str.split(childPlan, "\n"), (line) =>
+				/Scan.* on "Tally"/.test(line)
+			).length
+			assert.equal(
+				tallyReads,
+				1,
+				`groupAmounts' child reads Tally once, for every parent row together: ${childPlan}`
+			)
+			assert.doesNotMatch(
+				childPlan,
+				/SubPlan/,
+				`groupAmounts' child reads Tally once per parent row: ${childPlan}`
 			)
 		})
 	)
@@ -313,7 +390,7 @@ export const aGroupedReadAnswersItsAggregatesOnPostgres = property.exhaust(
 					})
 				),
 		oracle: { kind: "second-implementation", name: "the rows aggregated in JavaScript" },
-		box: "a grouped read of every aggregate, a key-less count and sum, a key-less max, a count over a bound projection and over a grouped bound query, over a group of one row, groups of several, no row, a threshold above every amount and amounts repeated in a group",
+		box: "a grouped read of every aggregate, a key-less count and sum, a key-less max, a count over a bound projection and over a grouped bound query, a grouped nested child over its parent rows, over a group of one row, groups of several, no row, a threshold above every amount and amounts repeated in a group",
 		kept: [],
 		kills: [
 			{
@@ -324,11 +401,27 @@ export const aGroupedReadAnswersItsAggregatesOnPostgres = property.exhaust(
 			},
 			{
 				file: "compiler/plan/src/Grizzle/Plan/Project.idr",
-				original:
-					"(BodySingle (MkSelectCore SelectAll (map (\\(e, l) => SelectExpr e (Labelled l)) (t ::: ts)) from wh keys having))",
-				replacement:
-					"(BodySingle (MkSelectCore SelectAll (map (\\(e, l) => SelectExpr e (Labelled l)) (t ::: ts)) from wh [] having))",
+				original: "                     (groupedBy over keys) having))",
+				replacement: "                     (groupedBy over []) having))",
 				why: "The keys are dropped from GROUP BY: PostgreSQL refuses the statement (42803), every grouped read fails."
+			},
+			{
+				file: "compiler/plan/src/Grizzle/Plan/Project.idr",
+				original: "      groupedBy (OverParents n) ks = n :: ks\n",
+				replacement: "      groupedBy (OverParents n) ks = ks\n",
+				why: "A grouped child's groups no longer group by the parent-row number: PostgreSQL refuses its statement (42803), the number being no grouped term."
+			},
+			{
+				file: "compiler/plan/src/Grizzle/Plan/Project.idr",
+				original: "      orderedBy (OverParents n) os = MkOrderItem n SortAsc :: os\n",
+				replacement: "      orderedBy (OverParents n) os = os\n",
+				why: "A grouped child's rows are ordered by value alone, the parents' groups interleaved, where the runtime reads each parent's rows in turn."
+			},
+			{
+				file: "compiler/plan/src/Grizzle/Plan/Catalogue.idr",
+				original: "let joined = orderedRootBy (resultOrderBy ch order own) (mkDJoin",
+				replacement: "let joined = orderedRootBy (wholeHeadingKey ch) (mkDJoin",
+				why: "A grouped nested child is ordered by its whole heading in label order (count before value), not by its result key."
 			},
 			{
 				file: "compiler/ir/src/Grizzle/Check/Program.idr",

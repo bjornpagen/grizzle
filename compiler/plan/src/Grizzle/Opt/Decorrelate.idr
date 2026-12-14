@@ -120,27 +120,52 @@ oneRowPerBinding hd atoms sel p SetHead m =
     Refused _ => Broken (MkIce InOptDecorrelate (Rejected RegionRefused WholeInstallation))
     Internal i => Broken i
 
-||| Lateral region fusion: left djoin R(left) = one region over the left side and R's atoms, R's selection, and the
-||| dependent join's projection read through R's head. For each left row the region's bindings with that row are R's
-||| bindings under it, so the bag of projected rows is the same, given R has one row per binding (`oneRowPerBinding`; a
-||| set-headed R that could merge two bindings is left) and both sides are total (`LateralSidesTotal`: over an empty
-||| left side the dependent join evaluated R at no row, the region may evaluate its atoms; and the region may skip the
-||| left side where R's atoms are empty).
+||| `left djoin R(left)` as the body of a let of its left side, where that is exact: R a region of one row per binding
+||| (`oneRowPerBinding`; a set-headed R that could merge two bindings has none), both sides total, and no call of R
+||| reading the left row. The body is one region over the left side (its first atom, the let) and R's atoms, R's
+||| selection, and the dependent join's projection read through R's head; a bag, one row per binding.
+public export
+data Lifting : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 l, rh : Heading r}
+            -> Rel {r} renv cenv l -> Rel {r} renv (l :: cenv) rh -> (hd : Heading r) -> Type where
+  LiftsTo : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 l, rh, hd : Heading r}
+         -> {0 left : Rel {r} renv cenv l} -> {0 right : Rel {r} renv (l :: cenv) rh}
+         -> (0 lt : relGrade left = Total) -> (0 rt : relGrade right = Total) -> (body : Rel {r} (l :: renv) cenv hd)
+         -> (0 bag : rowsOf body = BagHead) -> Lifting left right hd
+  NoLift : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 l, rh, hd : Heading r}
+        -> {0 left : Rel {r} renv cenv l} -> {0 right : Rel {r} renv (l :: cenv) rh} -> Lifting left right hd
+  ||| The closure refused a region Logical.Rel built: an internal error.
+  LiftBroken : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 l, rh, hd : Heading r}
+            -> {0 left : Rel {r} renv cenv l} -> {0 right : Rel {r} renv (l :: cenv) rh} -> Ice -> Lifting left right hd
+
+export
+lateralLift : (left : Rel {r} renv cenv l) -> (right : Rel renv (l :: cenv) rh) -> (hd : Heading r)
+           -> Proj (rh :: l :: cenv) (attributes hd) -> Lifting left right hd
+lateralLift left (Join rh atoms sel rhead sb m) hd p =
+  case (graded (relGrade left), graded (relGrade (Join rh atoms sel rhead sb m))) of
+    (IsTotal lt, IsTotal rt) => case oneRowPerBinding rh atoms sel rhead sb m of
+      MayRepeat => NoLift
+      Broken i => LiftBroken i
+      OneRowPerBinding => case liftAtoms (headingOfRel left) atoms of
+        LiftedTo atoms' =>
+          LiftsTo lt rt (mkJoin hd atoms' sel (substProj (SubstRow rhead (SubstThin (atomsThin atoms))) p) BagHead) Refl
+        CallReadsLeft => NoLift
+    _ => NoLift
+lateralLift _ _ _ _ = NoLift
+
+||| Lateral region fusion: left djoin R(left) = one region over the left side and R's atoms (`lateralLift`). For each
+||| left row the region's bindings with that row are R's bindings under it, so the bag of projected rows is the same,
+||| given R has one row per binding and both sides are total (`LateralSidesTotal`: over an empty left side the
+||| dependent join evaluated R at no row, the region may evaluate its atoms; and the region may skip the left side
+||| where R's atoms are empty). Left under a proved outer cap (a correlated loop of indexed probes).
 export
 decorrelateLateral : (sizes : SizeEnv) -> (lets : Bindings {r} renv) -> (q : Rel renv cenv h)
                   -> Contract DecorrelateLateral q
-decorrelateLateral sizes lets (DJoin DInner left (Join rh atoms sel rhead sb m) (InnerOut hd p) _) =
+decorrelateLateral sizes lets (DJoin DInner left right (InnerOut hd p) _) =
   case outerCap sizes lets left of
     ProvedCap _ => NoRedex
-    NoCap => case (graded (relGrade left), graded (relGrade (Join rh atoms sel rhead sb m))) of
-      (IsTotal lt, IsTotal rt) => case oneRowPerBinding rh atoms sel rhead sb m of
-        MayRepeat => NoRedex
-        Broken i => Inconsistent i
-        OneRowPerBinding => case liftAtoms (headingOfRel left) atoms of
-          LiftedTo atoms' =>
-            linked (mkLet left (mkJoin hd atoms' sel (substProj (SubstRow rhead (SubstThin (atomsThin atoms))) p)
-                                           BagHead))
-                       (LateralSidesTotal lt rt) (SameRows Refl) (EntailedKeys Refl)
-          CallReadsLeft => NoRedex
-      _ => NoRedex
+    NoCap => case lateralLift left right hd p of
+      LiftsTo lt rt body bag =>
+        linked (mkLet left body) (LateralSidesTotal lt rt) (SameRows bag) (EntailedKeys Refl)
+      NoLift => NoRedex
+      LiftBroken i => Inconsistent i
 decorrelateLateral _ _ _ = NoRedex

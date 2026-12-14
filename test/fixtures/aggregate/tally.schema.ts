@@ -93,11 +93,31 @@ export const groupsByRows = g.query("groupsByRows", Tallies).scans(Tally).rule((
 	return r.atom(sized, { grp: s.grp, rows: s.rows }).project({ rows: s.rows, groups: r.count() })
 })
 
+export const groupAmounts = g
+	.query("groupAmounts", Tallies)
+	.scans(Tally)
+	.rule((r) => {
+		const { t } = r.vars({ t: Tally })
+		return r.atom(Tally, { id: t.id, grp: t.grp }).project({ grp: t.grp })
+	})
+	.nest(
+		{
+			amounts: (q, o) =>
+				q.rule((r) => {
+					const { t } = r.vars({ t: Tally })
+					return r
+						.atom(Tally, { id: t.id, grp: o.grp, amount: t.amount })
+						.project({ value: t.amount, count: r.count() })
+				})
+		},
+		g.many
+	)
+
 export const reader = g.principal(
 	"tally_reader",
 	Tallies,
 	[],
-	[Tally, tallied, counted, greatest, pairs, amountsCounted, groupRows, groupsByRows],
+	[Tally, tallied, counted, greatest, pairs, amountsCounted, groupRows, groupsByRows, groupAmounts],
 	[],
 	[],
 	[]

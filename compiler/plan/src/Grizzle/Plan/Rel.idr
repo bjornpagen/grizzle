@@ -33,7 +33,9 @@ import Grizzle.Plan.Node
 import Grizzle.Plan.Enumerate
 import Grizzle.Plan.Select
 import Grizzle.Plan.Project
+import Grizzle.Opt.Rewrite
 import Grizzle.Opt.Rules.Region
+import Grizzle.Opt.Decorrelate
 
 %default total
 
@@ -1737,26 +1739,117 @@ groupItems (_ :: _) (GroupAgg _ _ _ _) = Left (FormNotPlanned AggregateTermBeyon
 ||| its head the grouped items, ordered by the output labels `order` and limited by `limit`. Its rows are distinct by
 ||| their keys, which its GROUP BY forms; its bound and cost are its inner problem's (one more pass groups its rows).
 planGrouped : PlanInputs {r} ip -> (hd : (Heading r)) -> Rel {r} renv cenv inner
-           -> Grouping {r} (inner :: cenv) (attributes hd) -> List (SqlIdent, SortDir) -> (RowLimit r)
+           -> GroupItems {r} inner (attributes hd) -> List (SqlIdent, SortDir) -> (RowLimit r)
            -> Either PlanRefusal (PlannedRel {r} ip hd)
-planGrouped inp hd input g order limit = case headingOfRel input of
+planGrouped inp hd input items order limit = case headingOfRel input of
  MkHeadingOf _ => do
   (sh, _) <- prepareRegion inp 0 input
   case sh of
     OneRegion (MkPrepared (MkArmInput next p out sql d)) => do
       entry <- selectPlan p sql d
       let entry' = replace {p = PlanEntry ip} out entry
-      items <- groupItems (attributes hd) g
       case entry'.node of
         OneProblem pp => Right (MkPlannedRel (MkPlanEntry (Grouped pp items order limit)) next.planNumber)
         _ => Left (FormNotPlanned AggregationOverSplitSemijoin)
     Split _ _ _ _ => Left (FormNotPlanned AggregationOverSplitSemijoin)
+
+||| One grouped item, the item at some position of a grouping's head: a key's inner column, a count, or an aggregate
+||| of an inner column, each of the type that position holds.
+data ItemAt : {0 r : Roster} -> (inner : Heading r) -> ScalarTy r -> Type where
+  KeyAt : ColIx {r} inner tp -> ItemAt inner tp
+  CountAt : (0 isInt8 : tp = TyInt8) -> ItemAt {r} inner tp
+  AggAt : (fn : AggFn) -> {a : ScalarTy r} -> ColIx {r} inner a -> (0 typing : AggTyping {r} fn a tp) -> ItemAt inner tp
+
+itemAt : GroupItems {r} inner fs -> (pos : Nat) -> (0 prf : fieldTyAt fs pos = Found tp) -> ItemAt inner tp
+itemAt NoGroupItems _ Refl impossible
+itemAt (GroupKeyItem _ c _) Z Refl = KeyAt c
+itemAt (GroupCountItem _ i _) Z Refl = CountAt i
+itemAt (GroupAggItem _ fn c t _) Z Refl = AggAt fn c t
+itemAt (GroupKeyItem _ _ rest) (S n) prf = itemAt rest n prf
+itemAt (GroupCountItem _ _ rest) (S n) prf = itemAt rest n prf
+itemAt (GroupAggItem _ _ _ _ rest) (S n) prf = itemAt rest n prf
+
+||| A grouping's items read through a projection of its head (a dependent join's output over its grouped right side,
+||| row 0): each projected field the item at the head column it names, labelled the field's own name. A field that is
+||| no head column is a grouping term beyond a column.
+itemsThrough : (fs : List (Attribute r)) -> GroupItems {r} inner (attributes hd) -> Proj {r} (hd :: ctx) fs
+            -> Either PlanRefusal (GroupItems {r} inner fs)
+itemsThrough [] _ ProjNil = Right NoGroupItems
+itemsThrough (f :: fs) items (ProjCons (ECol (MkRowIx Z prf) (MkColIx pos _ cprf)) rest) =
+  let label = columnIdent f.attributeName in
+  map (\more => case itemAt items pos (replace {p = \x => fieldTyAt (attributes x) pos = Found (attributeTy f)} (rowZero prf) cprf) of
+         KeyAt c => GroupKeyItem label c more
+         CountAt i => GroupCountItem label i more
+         AggAt fn c t => GroupAggItem label fn c t more)
+    (itemsThrough fs items rest)
+itemsThrough (_ :: _) _ (ProjCons _ _) = Left (FormNotPlanned GroupingTermBeyondColumn)
+
+||| A nested child's groups: `parents djoin γ(R(parent))`, each parent row's groups of R's rows under it. The parent
+||| rows are a nested child's (an AtomRows of RowsOfParent, the one left side whose statement is printed under parents,
+||| Plan.Project's UnderParents, which groups by the parent-row number before the keys, so each parent's groups stay its
+||| own). Its order is by output labels after the parent-row number, and it keeps every row (a limit would be per
+||| parent, which one statement over all parents does not give).
+public export
+data GroupedChild : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 h : Heading r} -> Rel {r} renv cenv h -> Type where
+  ||| `parents djoin_p γ_g(input)`, ordered by `order` (its output labels).
+  MkGroupedChild : {0 renv, cenv : List (Heading r)} -> (ch : Heading r) -> {0 q : Rel {r} renv cenv ch} -> (left : Rel {r} renv cenv l)
+                -> (hd : Heading r) -> (input : Rel renv (l :: cenv) inner) -> Grouping (inner :: l :: cenv) (attributes hd)
+                -> Proj (hd :: l :: cenv) (attributes ch) -> (order : List (OrderKey {r} (ch :: cenv))) -> GroupedChild q
+  ||| Any other term.
+  NotGroupedChild : GroupedChild q
+
+export
+groupedChild : (q : Rel {r} renv cenv h) -> GroupedChild q
+groupedChild (DJoin DInner left@(Join _ (AtomsSnoc AtomsNil (AtomRows RowsOfParent _)) [] _ BagHead _) (GroupBy hd input g _) (InnerOut ch p) _) =
+  MkGroupedChild ch left hd input g p []
+groupedChild (OrderLimit (DJoin DInner left@(Join _ (AtomsSnoc AtomsNil (AtomRows RowsOfParent _)) [] _ BagHead _) (GroupBy hd input g _) (InnerOut ch p) _) (ExactOrder ob Unlimited) _) =
+  MkGroupedChild ch left hd input g p (ob.firstKey :: ob.laterKeys)
+groupedChild _ = NotGroupedChild
+
+||| A grouped child's one region: its grouped input lifted under the parent rows (Opt.Decorrelate's `lateralLift`) and
+||| fused with them (`regionFusion`), so its groups read one join of the parent rows and the input's atoms, never the
+||| input once per parent. Its seeks are demanded of this region (Plan.Catalogue readyChildren, `plannedRegions`), the
+||| region the plan reads.
+fusedUnder : Rel {r} renv cenv l -> Rel renv (l :: cenv) inner -> Either PlanRefusal (Rel {r} renv cenv inner)
+fusedUnder left input = case headingOfRel input of
+  MkHeadingOf inner => case lateralLift left input inner (identityProj inner) of
+    LiftsTo _ _ body _ => case regionFusion (mkLet left body) of
+      Contractum fused _ _ _ _ => Right fused
+      NoRedex => Left (FormNotPlanned OrderBeyondOneRegion)
+      Inconsistent ice => Left (TermBroken ice)
+    NoLift => Left (FormNotPlanned OrderBeyondOneRegion)
+    LiftBroken ice => Left (TermBroken ice)
+
+||| The term whose regions a term's plan reads, and so whose seeks it demands: a grouped child's fused region; any
+||| other term itself.
+public export
+data PlannedRegions : {0 r : Roster} -> Type where
+  RegionsOf : Rel {r} renv cenv h -> PlannedRegions {r}
+
+export
+plannedRegions : Rel {r} renv cenv h -> Either PlanRefusal (PlannedRegions {r})
+plannedRegions q = case groupedChild q of
+  MkGroupedChild _ left _ input _ _ _ => map RegionsOf (fusedUnder left input)
+  NotGroupedChild => Right (RegionsOf q)
+
 
 export
 planRel : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedRel {r} ip h)
 
 ||| A term planned as its regions (Closure's): one match region, or the arms of a split.
 planRegions : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedRel {r} ip h)
+
+||| A dependent join planned: a grouped child (`groupedChild`) as one Grouped over its fused region; any other as its
+||| regions.
+groupedOr : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedRel {r} ip h)
+groupedOr inp q = case groupedChild q of
+  MkGroupedChild ch left hd input g p keys => do
+    fused <- fusedUnder left input
+    order <- traverseE (unionOrder ch) keys
+    items <- groupItems (attributes hd) g
+    shown <- itemsThrough (attributes ch) items p
+    planGrouped inp ch fused shown order AllRows
+  NotGroupedChild => planRegions inp q
 
 ||| The inputs of a let's body: its bound planned (`set`), the body's let 0, its names after the bound's.
 underLet : PlanInputs {r} ip -> Rel {r} renv cenv l -> PlannedRel {r} ip l -> PlanInputs {r} ip
@@ -1773,22 +1866,31 @@ planRel inp (OrderLimit (FacetUnion a b rest _) (ExactOrder ob Unlimited) _) =
   planUnion inp a b rest (ob.firstKey :: ob.laterKeys)
 planRel inp (Join hd AtomsNil sel proj _ _) = oneRow inp hd sel proj AllRows
 planRel inp (OrderLimit (Join hd AtomsNil sel proj _ _) (ExactOrder _ lim) _) = oneRow inp hd sel proj (rowLimitOf inp.catalogue lim)
-planRel inp (GroupBy hd input g _) = planGrouped inp hd input g [] AllRows
+planRel inp (GroupBy hd input g _) = do
+  items <- groupItems (attributes hd) g
+  planGrouped inp hd input items [] AllRows
 planRel inp (OrderLimit (GroupBy hd input g _) (ExactOrder ob lim) _) = do
   order <- traverseE (unionOrder hd) (ob.firstKey :: ob.laterKeys)
-  planGrouped inp hd input g order (rowLimitOf inp.catalogue lim)
+  items <- groupItems (attributes hd) g
+  planGrouped inp hd input items order (rowLimitOf inp.catalogue lim)
+-- a nested child's groups over its parent rows (Plan.Catalogue readyChildren); any other dependent join is planned as
+-- its regions
+planRel inp q@(DJoin DInner _ _ _ _) = groupedOr inp q
+planRel inp q@(OrderLimit (DJoin DInner _ _ _ _) _ _) = groupedOr inp q
 -- a let its reader does not inline: the bound planned as its own statement, laid as the statement fence every region
 -- reading the let reads it through (PlanInputs.lets). A rule that aggregates over a set its read binds (Check.Program's
 -- set let) groups the region reading it; any other bound but a binding region (a match region of a bag, or one under its
 -- existence tests, which planTested inlines) is read by its body: an aggregating derived relation, a union, a set's
 -- region.
 planRel inp (Let bound (GroupBy hd input g _) _) = do
+  items <- groupItems (attributes hd) g
   set <- planRel inp bound
-  planGrouped (underLet inp bound set) hd input g [] AllRows
+  planGrouped (underLet inp bound set) hd input items [] AllRows
 planRel inp (OrderLimit (Let bound (GroupBy hd input g _) _) (ExactOrder ob lim) _) = do
   order <- traverseE (unionOrder hd) (ob.firstKey :: ob.laterKeys)
+  items <- groupItems (attributes hd) g
   set <- planRel inp bound
-  planGrouped (underLet inp bound set) hd input g order (rowLimitOf inp.catalogue lim)
+  planGrouped (underLet inp bound set) hd input items order (rowLimitOf inp.catalogue lim)
 planRel inp q@(Let (Join _ _ _ _ BagHead _) _ _) = planRegions inp q
 planRel inp q@(Let (DJoin DSemi _ _ SemiOut _) _ _) = planRegions inp q
 planRel inp q@(Let (DJoin DAnti _ _ AntiOut _) _ _) = planRegions inp q

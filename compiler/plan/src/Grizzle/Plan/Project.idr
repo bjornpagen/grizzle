@@ -40,9 +40,9 @@ import Grizzle.Desc.Separator
 ||| row per repeated item tuple asked of a grouped statement, whose GROUP BY is its own. `GroupItemPast`: a grouped
 ||| item naming a column past its inner problem's select list. `AggregateOfNoGroup`: a mean, min or max with no group
 ||| key, which over no input has no value (Check.Program refuses it). `ParentRowsBelowTop`: a nested read child's
-||| statement whose top region reads no parent rows (they sit under a grouping, a union or a fence, which expose no
-||| ordinal), a form the planner does not plan yet. `StatementFenceLateral`: a lateral read of a fence whose body is a
-||| statement, which is laid only as a materialized CTE.
+||| statement whose top region reads no parent rows (they sit under a union or a fence, which expose no
+||| ordinal), or a grouping of no key under parent rows: a form the planner does not plan yet. `StatementFenceLateral`:
+||| a lateral read of a fence whose body is a statement, which is laid only as a materialized CTE.
 public export
 data ProjectionFault
   = ColumnNotExposed OccId
@@ -69,6 +69,12 @@ data SelectShape : (ar : Nat) -> Type where
   ||| A nested read child's statement: its rows led by the ordinal of the parent row each belongs to (its top region's
   ||| parent-rows occurrence's `nestOrdinal`) and ordered by it first, then as planned.
   UnderParents : SelectShape ar
+
+||| What a grouped statement's groups are over: its inner rows, or a nested child's parent rows, each parent row's
+||| groups its own (grouped by its parent-row number, the term given).
+data GroupedOver : (ar : Nat) -> Type where
+  OverRows : GroupedOver ar
+  OverParents : SqlExpr ar NotNull -> GroupedOver ar
 
 public export
 data Projection : {0 r : Roster} -> (ar : Nat) -> Type where
@@ -640,11 +646,10 @@ mutual
   groupedStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> {inner : Heading r} -> ProblemPlan {r} ip inner -> GroupItems {r} inner fs
                   -> List (SqlIdent, SortDir) -> (RowLimit r) -> OffsetClause -> Out (SelectStmt ar)
   groupedStatement _ DuplicateItems _ _ _ _ _ = Left ShapeOverGroups
-  groupedStatement _ UnderParents _ _ _ _ _ = Left ParentRowsBelowTop
   groupedStatement {r} st shape {inner} pp items order lim offset =
     case grouping pp of
       Left why => Left why
-      Right (ctes, terms, from, wh) =>
+      Right (ctes, over, terms, from, wh) =>
         let keyed = not (isNil (groupKeyColumns items))
             -- a mean, min or max of no group key has a value only over some row: its one row stands where one does
             nonEmpty = keyed || needsRows items
@@ -652,8 +657,9 @@ mutual
         case (traverseOut (termAt terms) (groupKeyColumns items), selectOf terms nonEmpty items, limitOf lim) of
           (Right keys, Right (t :: ts), Right limit) =>
             map (\extra => MkSelectStmt ctes
-                  (BodySingle (MkSelectCore SelectAll (map (\(e, l) => SelectExpr e (Labelled l)) (t ::: ts)) from wh keys having))
-                  (map (\ld => MkOrderItem (EUnqualCol (fst ld)) (snd ld)) order ++ extra) limit offset)
+                  (BodySingle (MkSelectCore SelectAll (led over (map (\(e, l) => SelectExpr e (Labelled l)) (t ::: ts))) from wh
+                     (groupedBy over keys) having))
+                  (orderedBy over (map (\ld => MkOrderItem (EUnqualCol (fst ld)) (snd ld)) order ++ extra)) limit offset)
               (byShape shape (map fst (t ::: ts)))
           (Right _, Right [], _) => Left NoOutputColumns
           (Left why, _, _) => Left why
@@ -696,13 +702,38 @@ mutual
       byShape (OrderedByItems by) es = map (\bs => map (\b => MkOrderItem b SortAsc) (forget bs)) (by es)
       byShape _ _ = Right []
 
-      -- the rows grouped: the problem's FROM and WHERE (its terms its select list's)
-      grouping : ProblemPlan {r} ip inner -> Out (List (Cte ar), List (Out (SqlExpr ar NotNull)), List (FromItem ar), WhereClause ar)
-      grouping p = case problemStatement st AsPlanned p NoOffset of
-        Left why => Left why
-        Right (MkSelectStmt ctes (BodySingle (MkSelectCore _ innerItems from wh _ _)) _ _ _) =>
-          Right (ctes, map itemTerm (forget innerItems), from, wh)
-        Right _ => Left NoOutputColumns
+      -- A nested child's groups are each parent row's own: led by the parent-row number, grouped by it, then the
+      -- keys, and ordered by it first.
+      led : GroupedOver ar -> List1 (SelectItem ar) -> List1 (SelectItem ar)
+      led OverRows is = is
+      led (OverParents n) is = SelectExpr n (Labelled nestOrdinal) ::: forget is
+
+      groupedBy : GroupedOver ar -> List (SqlExpr ar NotNull) -> List (SqlExpr ar NotNull)
+      groupedBy OverRows ks = ks
+      groupedBy (OverParents n) ks = n :: ks
+
+      orderedBy : GroupedOver ar -> List (OrderItem ar) -> List (OrderItem ar)
+      orderedBy OverRows os = os
+      orderedBy (OverParents n) os = MkOrderItem n SortAsc :: os
+
+      -- the rows grouped: the problem's FROM and WHERE (its terms its select list's); a nested child's (UnderParents)
+      -- led by its parent-row number, which it groups by. A grouping of no key under parents would be one row per
+      -- parent also over no row of its own, which a join over the parent rows does not give: a form not planned.
+      grouping : ProblemPlan {r} ip inner
+              -> Out (List (Cte ar), GroupedOver ar, List (Out (SqlExpr ar NotNull)), List (FromItem ar), WhereClause ar)
+      grouping p = case shape of
+        UnderParents =>
+          if isNil (groupKeyColumns items) then Left ParentRowsBelowTop else
+          case problemStatement st UnderParents p NoOffset of
+            Right (MkSelectStmt ctes (BodySingle (MkSelectCore _ (n ::: innerItems) from wh _ _)) _ _ _) =>
+              map (\o => (ctes, OverParents o, map itemTerm innerItems, from, wh)) (itemTerm n)
+            Right _ => Left NoOutputColumns
+            Left why => Left why
+        _ => case problemStatement st AsPlanned p NoOffset of
+          Right (MkSelectStmt ctes (BodySingle (MkSelectCore _ innerItems from wh _ _)) _ _ _) =>
+            Right (ctes, OverRows, map itemTerm (forget innerItems), from, wh)
+          Right _ => Left NoOutputColumns
+          Left why => Left why
 
   ||| A statement's fences as CTEs, the first laid first: each materialized region fence's sub-select, each statement
   ||| fence's own statement, its columns named the fence's (c_0, c_1, ...). A lateral fence is read in its reader's FROM.
