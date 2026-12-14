@@ -948,7 +948,10 @@ export const aPartialKeyIsADeclaredKeyOverItsFilteredRelation = property.exhaust
 						{
 							kind: "derived",
 							key: { kind: "declared", attributes: ["a"] },
-							heading: [{ name: "a", type: { kind: "int8" } }],
+							heading: [
+								{ name: "a", type: { kind: "int8" } },
+								{ name: "f", type: { kind: "int8" } }
+							],
 							body: {
 								kind: "rules",
 								arms: [
@@ -963,7 +966,8 @@ export const aPartialKeyIsADeclaredKeyOverItsFilteredRelation = property.exhaust
 											}
 										],
 										projection: [
-											{ name: "a", head: { kind: "term", value: { kind: "attribute", atom: 0, attribute: "a" } } }
+											{ name: "a", head: { kind: "term", value: { kind: "attribute", atom: 0, attribute: "a" } } },
+											{ name: "f", head: { kind: "term", value: { kind: "attribute", atom: 0, attribute: "f" } } }
 										]
 									}
 								]
@@ -971,7 +975,7 @@ export const aPartialKeyIsADeclaredKeyOverItsFilteredRelation = property.exhaust
 							gates: []
 						}
 					],
-					"R under the selection, its key declared"
+					"R under the selection, projecting the key and R's own key, the partial key declared"
 				)
 			}),
 		show: (key) => key,
@@ -987,6 +991,12 @@ export const aPartialKeyIsADeclaredKeyOverItsFilteredRelation = property.exhaust
 				original: 'vars.set(id, { kind: "attribute", atom: 0, attribute })',
 				replacement: 'vars.set(id, { kind: "field", attribute })',
 				why: "A partial key's selection reads its relation's fields, which a rule over the relation has no row for; the filter reads atom 0."
+			},
+			{
+				file: "packages/oracle/src/import/desc.ts",
+				original: "Arr.dedupe([...attributes, ...baseKey])",
+				replacement: "Arr.dedupe([...attributes])",
+				why: "Projecting the partial key alone makes it the whole heading, so the set head merges the duplicates the key must refuse (N-DERIVED2: KeyedByHeading, nothing enforced)."
 			}
 		]
 	}

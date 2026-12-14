@@ -1505,8 +1505,9 @@ export const importDesc = (shared: Json): Imported => {
 
 	/**
 	 * A v1 partial key (a key side under a selection) as Next states it: a derived relation, one rule reading the base
-	 * relation under the selection and projecting the key's attributes (a set), with the key declared on it, which the
-	 * engine proves of the body or checks at commit by a keyed probe of each write's arrivals. No constraint beside it.
+	 * relation under the selection and projecting the key's attributes and the base relation's own key, so no two base
+	 * rows merge in its set head, with the partial key declared on it, fewer attributes than its heading, which the
+	 * engine checks at commit by a keyed probe of each write's arrivals. No constraint beside it.
 	 */
 	const filteredKey = (side: Json, layerName: string): void => {
 		const relation = textAt(side, "relation")
@@ -1520,8 +1521,15 @@ export const importDesc = (shared: Json): Imported => {
 			}
 			return [textAt(t, "field")]
 		})
+		const baseKey = Arr.flatMap(Arr.flatten(Arr.fromIterable(relations.values())), (b) =>
+			b.value.name === relation && b.value.definition.kind === "base" ? b.value.definition.key : []
+		)
+		if (!Arr.isReadonlyArrayNonEmpty(baseKey)) {
+			gap(g, `a partial key over ${relation}, of no base key`)
+		}
+		const projectedAttributes = Arr.dedupe([...attributes, ...baseKey])
 		const heading = Arr.map(
-			attributes,
+			projectedAttributes,
 			(attribute): Attribute => ({
 				name: attribute,
 				type:
@@ -1541,7 +1549,8 @@ export const importDesc = (shared: Json): Imported => {
 			)
 		)
 		const [first, ...rest] = attributes
-		if (first === undefined) {
+		const [head, ...tail] = projectedAttributes
+		if (first === undefined || head === undefined) {
 			gap(g, "a partial key of no term")
 			return
 		}
@@ -1564,7 +1573,7 @@ export const importDesc = (shared: Json): Imported => {
 							{
 								atoms: [{ source: { kind: "relation", name: relation }, bindings: [] }],
 								selection: where,
-								projection: [projected(first), ...Arr.map(rest, projected)]
+								projection: [projected(head), ...Arr.map(tail, projected)]
 							}
 						]
 					},
