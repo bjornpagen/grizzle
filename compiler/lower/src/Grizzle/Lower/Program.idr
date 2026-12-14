@@ -703,10 +703,13 @@ refusalsOf cs env sts probes =
       Missing => mapOutcome (MkRefusalSpec s n i ks ViolatingFromDetail ::) (go (e :: seen) es)
 
 ||| A write function's signature as its lock statement reads it (Lower.Locks): each input by name, a scalar its `p__k`,
-||| a relation input its field arrays, each its `p__k`, in its heading's order. No claim and no read before the lock
-||| point is lowered yet: a lock key reading one is an internal error at the lock statement, never a weaker lock.
-signatureOf : SqlNames -> List StmtParam -> Outcome Signature
-signatureOf ns ps = mapOutcome (\ins => MkSignature ins [] (\_ => Missing) ns []) (andThen (runsOf ps) (go 1))
+||| a relation input its field arrays, each its `p__k`, in its heading's order; a refinement type its checked base (a
+||| lock key over a refinement-typed column frames its base's value). No claim and no read before the lock point is
+||| lowered yet: a lock key reading one is an internal error at the lock statement, never a weaker lock.
+signatureOf : CheckedSchema -> SqlNames -> List StmtParam -> Outcome Signature
+signatureOf cs ns ps =
+  mapOutcome (\ins => MkSignature ins [] (\q => mapLookup refinementBaseTy (lookupDecl cs DeclRefinement q.name)) ns [])
+    (andThen (runsOf ps) (go 1))
   where
     upTo : Nat -> List Nat
     upTo Z = []
@@ -758,7 +761,7 @@ lowerWrite cs admitted env root rs rp w =
           andThen (refusalsOf {k = length members} cs env sts probes) (\refusals =>
           andThen (fnParamsOf ns params) (\fps =>
           andThen (rootParamsOf members params) (\rps =>
-          andThen (signatureOf ns params) (\sig =>
+          andThen (signatureOf cs ns params) (\sig =>
           andThen (case lockStatement rp (writeProgramIx w) sig of { Right l => Done l; Left e => Internal e }) (\lock =>
           andThen (traverseO (perRole params members rps fps body checks lock) (neToList (writeProofs w))) (\calls =>
             mapOutcome (\roles =>
