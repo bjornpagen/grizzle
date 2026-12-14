@@ -80,7 +80,7 @@ aliasIdent o = spell (Alias o)
 ||| A relation parameter's rows as a FROM item: `unnest(arrays) AS g_<o>(columns)`.
 export
 paramArraysItem : Bits32 -> List1 (SqlExpr NotNull) -> List SqlIdent -> FromItem
-paramArraysItem o arrays cols = FromFn False SrfUnnest (forget arrays) (aliasIdent o) cols
+paramArraysItem o arrays cols = FromFn False SrfUnnest (forget arrays) (aliasIdent o) (FnCols cols)
 
 ||| The plan name an export view read as occurrence `o` is planned under: its alias inside the consumer's fence,
 ||| `q_<o>` (a security_barrier view stays a subquery, so PostgreSQL names its plan by that alias). Occurrences and
@@ -263,7 +263,7 @@ mutual
                       [] NoLimit OffsetFence NoRowLock)
                    (aliasIdent o))
         ParamArrays o arrays => Right (paramArraysItem o arrays (map snd rr.columns))
-        DeltaRows o v => Right (FromFn False SrfUnnest [EVar v] (aliasIdent o) (map snd rr.columns))
+        DeltaRows o v => Right (FromFn False SrfUnnest [EVar v] (aliasIdent o) (FnCols (map snd rr.columns)))
         FencedRel f => case fenceAt fps f of
           Left why => Left why
           Right fp => case fp.fence.kind of
