@@ -1640,6 +1640,10 @@ export class Transform {
 				const name = this.name(s.name, objectSpace(s.object))
 				return name === s.name ? s : { ...s, name }
 			}
+			case "dropRetiredTable": {
+				const table = this.name(s.table, "relation")
+				return table === s.table ? s : { ...s, table }
+			}
 			case "dropFunction": {
 				const name = this.functionName(s.name)
 				return name === s.name ? s : { ...s, name }
