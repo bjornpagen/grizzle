@@ -1,5 +1,5 @@
 ||| The plans of an installation's proved reads: every read program the access proofs hold, optimized
-||| (Opt.Passes.optimizeProgram; Logical.Build hands every root already ordered as its result leaves the database, and
+||| (Opt.Passes.optimizeRead; Logical.Build hands every root already ordered as its result leaves the database, and
 ||| the optimizer drops the order of a root proved to hold at most one row), and planned (Plan.Rel.planRel) against the installation's one index plan
 ||| (Analysis.Index.planIndexes over every program's demands, so a read seeks only an index the DDL creates), then
 ||| projected to its statement and its plan advice (Plan.Project.projectPlan).
@@ -283,15 +283,13 @@ record Ready (0 views : PolicyViews) where
 -- (so the installation's index plan serves exactly what runs). Its proofs are its own by their type.
 ready : Dependencies -> CheckedSchema -> LogicalSet -> ProvedRead v -> Outcome (Ready v)
 ready deps cs ls pr =
-  andThen (optimizeProgram (declaredCallBounds cs) (map extentOf (relationsIR ls)) (ReadLogical (provedReadIR pr))) $ \o =>
-  case (optimizedProgram o, optimizedRelations o) of
-    (ReadLogical ir@(MkReadIR path at _ _ _ (MkNestedPlan {h} root order NoChildren) Unpaged), r :: _) =>
-      mapOutcome (\ds => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes r) h root ds)
+  andThen (optimizeRead (declaredCallBounds cs) (map extentOf (relationsIR ls)) (provedReadIR pr)) $ \o =>
+  case optimizedRead o of
+    ir@(MkReadIR path at _ _ _ (MkNestedPlan {h} root order NoChildren) Unpaged) =>
+      mapOutcome (\ds => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes o) h root ds)
         (demandsOfRel deps path at root)
-    (ReadLogical (MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) _), _) =>
-      refuseAt at (NotImplemented "planning a nested read")
-    (ReadLogical (MkReadIR _ at _ _ _ _ (Paged _)), _) => refuseAt at (NotImplemented "planning a paged read")
-    _ => Internal (MkIce InPlanCatalogue (Rejected ReadKindChanged (SubjectDecl (provedReadRef pr).path)))
+    MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) _ => refuseAt at (NotImplemented "planning a nested read")
+    MkReadIR _ at _ _ _ _ (Paged _) => refuseAt at (NotImplemented "planning a paged read")
 
 -- A read's parameters in $n order: each scalar parameter one, each field of a relation parameter one array.
 stmtParamsOf : List ParamSpec -> List StmtParam

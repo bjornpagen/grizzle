@@ -99,14 +99,16 @@ travChange f (MkChange op th tref ih irel gs asg) = andThen (f irel) (\ir =>
     guard : RowPred ih -> Outcome (RowPred ih, List a)
     guard (MkRowPred ph body) = mapOutcome (\br => (MkRowPred ph (Builtin.fst br), Builtin.snd br)) (f body)
 
-travRead : Visit a -> ReadIR -> Outcome (ReadIR, List a)
-travRead f (MkReadIR p at card ps ty plan pg) = mapOutcome (\pr => (MkReadIR p at card ps ty (Builtin.fst pr) pg, Builtin.snd pr)) (travPlan f plan)
+||| Every relation of a read replaced by a pass, at every nesting depth: the read stays a read.
+export
+traverseReadRels : Visit a -> ReadIR -> Outcome (ReadIR, List a)
+traverseReadRels f (MkReadIR p at card ps ty plan pg) = mapOutcome (\pr => (MkReadIR p at card ps ty (Builtin.fst pr) pg, Builtin.snd pr)) (travPlan f plan)
 
 ||| Every relation of a program replaced by a pass, in `programTerms`' order: a read's plan at every nesting depth, a
 ||| write's inputs and guards, then its read-backs.
 export
 traverseProgramRels : Visit a -> LogicalProgram -> Outcome (LogicalProgram, List a)
-traverseProgramRels f (ReadLogical r) = mapOutcome (\(r', l) => (ReadLogical r', l)) (travRead f r)
+traverseProgramRels f (ReadLogical r) = mapOutcome (\(r', l) => (ReadLogical r', l)) (traverseReadRels f r)
 traverseProgramRels f (WriteLogical w) =
   andThen (travList stratum (strata w)) (\(ss', l1) =>
     mapOutcome (\(rbs', l2) => (WriteLogical ({ strata := ss', readBacks := rbs' } w), l1 ++ l2))

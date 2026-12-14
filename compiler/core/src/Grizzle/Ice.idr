@@ -266,7 +266,6 @@ data IceVerdict : Type where
   PlanFailed : IceVerdict
   PlanNotProjecting : IceVerdict
   ||| The optimizer changed a read's kind or dropped its relation.
-  ReadKindChanged : IceVerdict
   ||| A scan predicate the statement does not spell.
   PredicateUnspelt : IceVerdict
   ||| The lock plan left a dangerous cycle, took row locks out of rank order, or is malformed.
@@ -561,7 +560,6 @@ verdictText EndpointLogin = "an endpoint of another login"
 verdictText ProgramRole = "a program run as a role that may not run it"
 verdictText PlanFailed = "the planner failed a read"
 verdictText PlanNotProjecting = "a selected plan does not project"
-verdictText ReadKindChanged = "the optimizer changed a read's kind or dropped its relation"
 verdictText PredicateUnspelt = "a scan predicate the statement does not spell"
 verdictText DangerousCycleLeft = "the lock plan left a dangerous cycle"
 verdictText RowLocksUnordered = "the lock plan takes exposed row locks out of rank order"

@@ -54,8 +54,8 @@ failing "MkOptimizing"
 
 -- So is a program's record of one.
 failing "MkOptimizedRel"
-  forgedRel : OptimizedRel
-  forgedRel = MkOptimizedRel bounds _ _ q q' NoPass
+  forgedRel : OptimizedRel ForgeControl.bounds
+  forgedRel = MkOptimizedRel _ _ q q' NoPass
 
 -- An instance of a replay holds its contraction, so one is no free pairing of a rule with a result either.
 ||| The control: the instance of a contraction someone holds.

@@ -570,62 +570,58 @@ callsFor cb prog =
       Found n => resolve (insertMap fn n declared) fns
       Missing => Internal (MkIce InOptPasses (Rejected CallWithoutRowBound WholeInstallation))
 
-||| One relation of a program, optimized: its original term and the passes that made its result, under the
-||| installation's call bounds and catalogue sizes, from which `replayPassed` recomputes the result and lists every instance.
+||| One relation of a read, optimized under the read's one size environment: its original term and the passes that
+||| made its result, from which `replayPassed` recomputes the result and lists every instance.
 export
-record OptimizedRel where
+record OptimizedRel (sizes : SizeEnv) where
   constructor MkOptimizedRel
-  relSizes  : SizeEnv
   0 relCenv : List Heading
   0 relHead : Heading
   original  : Rel [] relCenv relHead
   0 result  : Rel [] relCenv relHead
-  script    : Passed relSizes Passes.passSequence original result
-
-||| The sizes a relation was optimized under: the installation's call bounds and catalogue sizes, which its plan reads.
-export
-optimizedSizes : OptimizedRel -> SizeEnv
-optimizedSizes = relSizes
+  script    : Passed sizes Passes.passSequence original result
 
 ||| A relation's original term, the passes replayed from it (provably its result), and the instances they met.
 export
-replayRel : (r : OptimizedRel) -> (Subset (Rel [] r.relCenv r.relHead) (\x => x = r.result), List Instance)
-replayRel r = replayPassed r.relSizes r.original r.script
+replayRel : {sizes : SizeEnv} -> (r : OptimizedRel sizes)
+         -> (Subset (Rel [] r.relCenv r.relHead) (\x => x = r.result), List Instance)
+replayRel r = replayPassed sizes r.original r.script
 
-||| An optimized program and its relations' derivations, in program order (`traverseProgramRels` concatenates each
-||| relation's list left to right). Only `optimizeProgram` builds one: each relation's derivation is made where it is
-||| checked (`optimizeRel`), and the pairing of a relation's result with its position in the program is
-||| `traverseProgramRels`', so this constructor is the trust boundary between them.
+||| A read optimized: the size environment its passes read (the installation's call bounds and catalogue sizes, which
+||| its plan reads too), the read with every relation at its result, and each relation's derivation in the read's order.
+||| A read stays a read: `traverseReadRels` rebuilds the one it is given.
 export
-record Optimized where
-  constructor MkOptimized
-  program   : LogicalProgram
-  relations : List OptimizedRel
+record OptimizedRead where
+  constructor MkOptimizedRead
+  sizes     : SizeEnv
+  read      : ReadIR
+  relations : List (OptimizedRel sizes)
 
+||| The sizes its passes read, which its plan reads.
 export
-optimizedProgram : Optimized -> LogicalProgram
-optimizedProgram = program
+optimizedSizes : OptimizedRead -> SizeEnv
+optimizedSizes = sizes
 
-||| Each relation's original term and derivation.
+||| The optimized read.
 export
-optimizedRelations : Optimized -> List OptimizedRel
-optimizedRelations = relations
+optimizedRead : OptimizedRead -> ReadIR
+optimizedRead = read
 
-||| The PostgreSQL facts the optimized program rests on: its fired rules' footprints, read off the derivations, never
+||| The PostgreSQL facts the optimized read rests on: its fired rules' footprints, read off the derivations, never
 ||| stored beside them.
 export
-optimizedAxioms : Optimized -> List PgAxiomId
+optimizedAxioms : OptimizedRead -> List PgAxiomId
 optimizedAxioms o = concatMap (\r => concatMap ruleAxioms (passedRules r.script)) o.relations
 
-||| Every relation of a program optimized where it stands (`Logical.Build.traverseProgramRels`). The rules read everything
+||| Every relation of a read optimized where it stands (`Logical.Program.traverseReadRels`). The rules read everything
 ||| they decide from the term, the analyses of the term (`Analysis.Closure`, `Analysis.Bounds`), the installation's
 ||| declared call bounds (`Check.Schema.declaredCallBounds`) and its catalogue (`Logical.Build.relationsIR`), which
 ||| sizes each relation an atom reads (a derived one by its definition, never as a table). An internal compiler error
-||| of a pass is the program's.
+||| of a pass is the read's.
 export
-optimizeProgram : CallBounds -> (catalogue : List CatalogueExtent) -> LogicalProgram -> Outcome Optimized
-optimizeProgram cb catalogue prog =
-  andThen (callsFor cb prog) (\calls => let sizes = catalogueSizes calls catalogue in
-    mapOutcome (\(prog', rels) => MkOptimized prog' rels)
-      (traverseProgramRels (\q => mapOutcome (\(MkOptimizing q' d) => (q', [MkOptimizedRel sizes _ _ q q' d]))
-                                              (optimizeRel sizes q)) prog))
+optimizeRead : CallBounds -> (catalogue : List CatalogueExtent) -> ReadIR -> Outcome OptimizedRead
+optimizeRead cb catalogue r =
+  andThen (callsFor cb (ReadLogical r)) (\calls => let sizes = catalogueSizes calls catalogue in
+    mapOutcome (\(r', rels) => MkOptimizedRead sizes r' rels)
+      (traverseReadRels (\q => mapOutcome (\(MkOptimizing q' d) => (q', [MkOptimizedRel _ _ q q' d]))
+                                           (optimizeRel sizes q)) r))
