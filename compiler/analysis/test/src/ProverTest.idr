@@ -283,6 +283,9 @@ entailChecks =
                  , ByImplication (cpath "d2") StatementEnd (map (\p => MkHop p [0]) p1) ]
       cascadeIncs = decl "child" (single 1 0) StatementEnd CascadeChildren ++ decl "grand" (single 2 1) StatementEnd RestrictChildren
       restrictIncs = decl "child" (single 1 0) StatementEnd RestrictChildren ++ decl "grand" (single 2 1) StatementEnd RestrictChildren
+      -- r0's delete cascades to r1 and on to r2, whose loss the restricting r3 -> r2 inclusion must check
+      deepIncs = decl "c1" (single 1 0) StatementEnd CascadeChildren ++ decl "c2" (single 2 1) StatementEnd CascadeChildren
+                 ++ decl "deep" (single 3 2) StatementEnd RestrictChildren
       plansFor = \incs, sites, ds => andThen (effectsOf (depsOf 4 2 incs) ds wpath sites) (\w =>
                                        constraintPlans (depsOf 4 2 incs) (map constraintOf incs) [w])
       tuple = MkDeclaredConstraint (cpath "tupleD") (TupleConstraint (rel 3) [0, 1])
@@ -315,6 +318,11 @@ entailChecks =
       (planIs (plansFor cascadeIncs [DeleteSite (rel 0) CountUnused] []) wpath (cpath "grand") True)
   , MkCheck "a restricting delete does not reach the grandchild's inclusion: untouched"
       (planIs (plansFor restrictIncs [DeleteSite (rel 0) CountUnused] []) wpath (cpath "grand") False)
+  , MkCheck "a cascade two deep is followed to its end beside the write's other deletes: checked"
+      (planIs (andThen (effectsOf (depsOf 5 2 deepIncs) [] wpath
+                          (replicate 3 (DeleteSite (rel 4) CountUnused) ++ [DeleteSite (rel 0) CountUnused])) (\w =>
+                 constraintPlans (depsOf 5 2 deepIncs) (map constraintOf deepIncs) [w]))
+              wpath (cpath "deep") True)
   , MkCheck "a cascade is never eliminated; a restricting parallel declaration is, by it"
       (eliminatedPaths (eliminate (depsOf 3 1 (decl "c1" (single 0 1) StatementEnd CascadeChildren ++ d2))
                                   (map constraintOf (decl "c1" (single 0 1) StatementEnd CascadeChildren ++ d2))) == ["d2"])

@@ -173,22 +173,20 @@ relSet : List QualName -> TotalMap QualName ()
 relSet qs = mapFromList (map (\q => (q, ())) qs)
 
 ||| The relations a cascade deletes once `start` loses rows: every child of a deleted relation whose inclusion cascades,
-||| transitively. Each relation enters once, so the inclusions' count of rounds suffices.
+||| transitively. A round fires every pending cascading inclusion whose parent is deleted, deleting its child, and drops
+||| it from the pending ones; a round that fires none is the fixpoint. Every round before it fires at least one, so the
+||| cascading inclusions' count of rounds reaches it whatever `start` holds.
 cascades : List Inclusion -> List QualName -> List QualName
-cascades incs start = mapKeys (go (S (length incs)) start (relSet start))
+cascades incs start = mapKeys (rounds (length cascading) cascading (relSet start))
   where
-    go : Nat -> List QualName -> TotalMap QualName () -> TotalMap QualName ()
-    go Z _ seen = seen
-    go _ [] seen = seen
-    go (S k) (r :: rest) seen =
-      let children = map (\d => d.incDep.from)
-                         (filter (\d => d.incDep.to == r && isCascade d.incAction) incs)
-          new = filter (\q => not (memberMap q seen)) children
-       in go k (rest ++ new) (foldl (\m, q => insertMap q () m) seen new)
-      where
-        isCascade : InclusionAction -> Bool
-        isCascade CascadeChildren = True
-        isCascade RestrictChildren = False
+    cascading : List Inclusion
+    cascading = filter (\d => case d.incAction of { CascadeChildren => True; RestrictChildren => False }) incs
+
+    rounds : Nat -> List Inclusion -> TotalMap QualName () -> TotalMap QualName ()
+    rounds Z _ deleted = deleted
+    rounds (S k) pending deleted = case partition (\d => memberMap d.incDep.to deleted) pending of
+      ([], _) => deleted
+      (fired, rest) => rounds k rest (foldl (\m, d => insertMap d.incDep.from () m) deleted fired)
 
 ||| The derived relations a change to `changed` reaches, transitively.
 derivedReached : Derivations -> List QualName -> List QualName
