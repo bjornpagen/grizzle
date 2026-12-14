@@ -395,6 +395,7 @@ fixedText HelperUtcHour = "utc_hour"
 -- every installation in it shares this schema, which no uninstall drops
 fixedText ExtensionsSchema = "grizzle_extensions"
 
+export
 allFixed : List FixedObj
 allFixed =
   [ FenceFn, DiagnoseFn, HandshakeFn, CacheProbeBumpFn, LeaseBindingFn, RecordPlanVerdictFn, InstallationTable

@@ -126,6 +126,9 @@ data RowForeign : Type where
   ReadsRelation : (relation : String) -> RowForeign
   ||| A built-in function PostgreSQL holds stable, not immutable (a cast through the session's time zone).
   CallsStable : (function : String) -> RowForeign
+  ||| Another computed attribute of the row: PostgreSQL computes a generated column from the row's stored columns
+  ||| alone (42P17), so a computed attribute reads no computed attribute.
+  ReadsComputed : (attribute : String) -> RowForeign
   ||| An attribute of a row, by name: a refinement type's predicate reads its checked value, and no row.
   ReadsRowAttribute : (attribute : String) -> RowForeign
 
@@ -137,6 +140,18 @@ public export
 data PatternCost : Type where
   PastStackFloor : (depth : Integer) -> (limit : Integer) -> PatternCost
   PastCompileBudget : (compileNs : Integer) -> (budgetNs : Integer) -> PatternCost
+
+||| Why a position attribute is refused: it is not its relation's primary key's last attribute, or no attribute stands
+||| before it there (it has no group), or it is no natural; or the order a migration numbers its group by names the
+||| position itself, or an attribute that, with the group, is no key (the key it would need).
+public export
+data PositionRule : Type where
+  PositionOutsideKey : PositionRule
+  PositionNotLast : PositionRule
+  PositionGroupless : PositionRule
+  PositionNotNatural : PositionRule
+  PositionByItself : PositionRule
+  PositionByUnkeyed : (key : NonEmpty String) -> PositionRule
 
 ||| Why a program of a role is refused by the access proofs.
 public export
@@ -338,6 +353,10 @@ data RefusalKind : Type where
   NumericTypmodOutOfRange : (precision : Bits32) -> (scale : Int32) -> RefusalKind
   ||| A `vector(dimensions)` outside 1..16000.
   VectorDimensionsOutOfRange : (dimensions : Bits32) -> RefusalKind
+  ||| A computed attribute's expression reading what its own row's stored attributes do not hold.
+  ComputedNotRowLocal : (relation : QualName) -> (attribute : String) -> (reads : RowForeign) -> RefusalKind
+  ||| A position attribute its relation's key or type does not hold (PositionRule).
+  PositionRefused : (relation : QualName) -> (attribute : String) -> (rule : PositionRule) -> RefusalKind
   ||| A pattern whose CHECK a write cannot compile within PostgreSQL's limits (Grizzle.Regex.Are's areFit).
   PatternTooCostly : (pattern : String) -> (cost : PatternCost) -> RefusalKind
   ||| A refinement type's predicate reading what its checked value is not: it is the type's domain CHECK, an
@@ -495,6 +514,8 @@ refusalCodes =
   , (208, "PatternRefused")
   , (209, "NumericTypmodOutOfRange")
   , (210, "VectorDimensionsOutOfRange")
+  , (211, "ComputedNotRowLocal")
+  , (214, "PositionRefused")
   , (212, "RefinementNotValueLocal")
   , (215, "PatternTooCostly")
   , (216, "TransactionTimeNotTimestamp")
@@ -605,6 +626,8 @@ refusalCodeNumber (LiteralNotNfc _) = coded 207 "LiteralNotNfc" Refl Refl
 refusalCodeNumber (PatternRefused _ _) = coded 208 "PatternRefused" Refl Refl
 refusalCodeNumber (NumericTypmodOutOfRange _ _) = coded 209 "NumericTypmodOutOfRange" Refl Refl
 refusalCodeNumber (VectorDimensionsOutOfRange _) = coded 210 "VectorDimensionsOutOfRange" Refl Refl
+refusalCodeNumber (ComputedNotRowLocal _ _ _) = coded 211 "ComputedNotRowLocal" Refl Refl
+refusalCodeNumber (PositionRefused _ _ _) = coded 214 "PositionRefused" Refl Refl
 refusalCodeNumber (RefinementNotValueLocal _ _) = coded 212 "RefinementNotValueLocal" Refl Refl
 refusalCodeNumber (PatternTooCostly _ _) = coded 215 "PatternTooCostly" Refl Refl
 refusalCodeNumber (TransactionTimeNotTimestamp _ _) = coded 216 "TransactionTimeNotTimestamp" Refl Refl
