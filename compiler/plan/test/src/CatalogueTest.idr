@@ -125,7 +125,15 @@ record Planned where
 -- A statement as text: its part, its SQL; a change's native check count; a probe's violation and its occurrences.
 stmtText : List (Index, QualIdent) -> PlannedStmt p -> String
 stmtText _ (SplitReadAt _ st) = "split " ++ printSql st.sql
-stmtText _ (ChangeStmt _ _ st checks) = "change " ++ printSql st.sql ++ " checks " ++ show (length checks)
+stmtText _ (ChangeStmt _ access st checks) =
+  "change " ++ printSql st.sql ++ conflictText access ++ concatMap (\nc => " fk-probe " ++ printSql nc.probe.probe.sql) checks
+    ++ " checks " ++ show (length checks)
+  where
+    conflictText : WriteAccess p -> String
+    conflictText (InsertRows _ _ FirstWriterWins) = " conflict first-writer-wins"
+    conflictText (InsertRows _ _ IdenticalByKey) = " conflict by-key"
+    conflictText (InsertRows _ _ (ReplayIdentical np)) = " conflict replay-probe " ++ identText np.violation.name ++ " " ++ printSql np.probe.sql
+    conflictText _ = ""
 stmtText _ (ReadBackStmt st) = "readback " ++ printSql st.sql
 stmtText names (CommitProbeOf v st) =
   "probe " ++ identText v.name ++ " " ++ printSql st.sql ++ " occurrences " ++ show (map (occurrenceText names) st.occurrences)
@@ -215,6 +223,9 @@ writeChecks ws = case ws of
             && isInfixOf " ORDER BY " st then []
          else [rel ++ ": not a key-ordered INSERT from its parameter's rows: " ++ st])
       ++ (if isSuffixOf (" checks " ++ nChecks) st then [] else [rel ++ ": its native checks are not " ++ nChecks ++ ": " ++ st])
+      ++ (if isInfixOf " ON CONFLICT (" st && isInfixOf ") DO NOTHING" st then [] else [rel ++ ": not ON CONFLICT DO NOTHING: " ++ st])
+      ++ (if nChecks == "0" || isInfixOf " fk-probe SELECT " st && isInfixOf "WHERE NOT EXISTS (SELECT 1 FROM " st then []
+          else [rel ++ ": its foreign key has no probe of the submitted keys no parent holds: " ++ st])
 
 checks : Planned -> List String
 checks (MkPlannedReads rs names ws) =
@@ -276,7 +287,11 @@ probeChecks (MkPlannedReads _ _ ws) = case ws of
   [(products, [p]), (reviews, [ins])] =>
     (if isSuffixOf "addProducts" products && isSuffixOf "addReviews" reviews then [] else ["the writes planned are " ++ show (map fst ws)])
     ++ (if isPrefixOf "change INSERT INTO " p && isSuffixOf " checks 0" p then [] else ["addProducts: " ++ p])
+    ++ (if isInfixOf " conflict replay-probe " p && isInfixOf "WHERE EXISTS (SELECT 1 FROM " p && isInfixOf " <> " p then []
+        else ["addProducts: a stored Product differing from a submitted one is not probed: " ++ p])
     ++ (if isPrefixOf "change INSERT INTO " ins && isSuffixOf " checks 1" ins then [] else ["addReviews' insert is not checked natively once: " ++ ins])
+    ++ (if isInfixOf " fk-probe SELECT " ins && isInfixOf "WHERE NOT EXISTS (SELECT 1 FROM \"Shop\".\"Product\"" ins then []
+        else ["addReviews' foreign key has no probe of the submitted keys no Product holds: " ++ ins])
   _ => ["the writes planned are " ++ show ws]
 
 -- One fixture's failures under its checks.

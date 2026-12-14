@@ -97,17 +97,6 @@ data WriteArity = OneRowWritten | InKeyOrder (List1 SqlIdent)
 public export
 data Arbiter = OnPrimaryKey | OnUnique ConstraintRef (List1 SqlIdent)
 
-||| Whether an insert reads its stored row back where its key already holds one (a first-writer-wins insert).
-public export
-data ConflictRead = FirstWriterWins | NoReadBack
-
-||| What a change's statement does to its relation.
-public export
-data WriteAccess : Type where
-  InsertRows : WriteArity -> Arbiter -> ConflictRead -> WriteAccess
-  UpdateByKey : WriteArity -> UpdateReach -> WriteAccess
-  DeleteByKey : WriteArity -> WriteAccess
-
 ||| A constraint a probe enforces, as a refusal names it: its identity, its spelled name, the relation it belongs to,
 ||| and whether its violation may disclose a row the caller cannot read.
 public export
@@ -129,18 +118,51 @@ record Stmt (plan : IndexPlan) where
   occurrences : List (Occurrence plan)
   binds : List GroupBinding
 
-||| A native foreign key PostgreSQL checks as a change writes (ri_FastPathCheck, FOR KEY SHARE on the parent): no
-||| statement of grizzle's own, only its facts, the parent occurrence it locks and the refusal it raises.
+||| The native error a probe explains: a foreign key's (23503) or a unique key's (23505). STUB until N-EMIT's
+||| Sql.PlPgSql.NativeCondition lands; then imported from there and this one deleted.
+public export
+data NativeCondition = ForeignKeyViolation | UniqueViolation
+
+||| A native constraint's probe, its condition a type index: the violation it names (its spelled constraint) and one
+||| SELECT whose select list is the caller's submitted projection that violates it, labelled as a commit probe's.
+public export
+record NativeProbe (0 condition : NativeCondition) (plan : IndexPlan) where
+  constructor MkNativeProbe
+  violation : Violation
+  probe : Stmt plan
+
+||| What an insert does with a submitted row whose key the relation already holds. A first-writer-wins insert reads the
+||| stored row back. Every other insert skips it (ON CONFLICT DO NOTHING) and then accepts it only where the stored row
+||| is identical: by its key alone where the relation stores nothing beyond its key, else by the probe of the submitted
+||| keys whose stored row differs on some column, a unique violation (a replay of an identical row is accepted, a
+||| different row under an existing key, or two submitted rows of one key, is refused whole).
+public export
+data ConflictRead : IndexPlan -> Type where
+  FirstWriterWins : ConflictRead plan
+  IdenticalByKey : ConflictRead plan
+  ReplayIdentical : NativeProbe UniqueViolation plan -> ConflictRead plan
+
+||| What a change's statement does to its relation.
+public export
+data WriteAccess : IndexPlan -> Type where
+  InsertRows : WriteArity -> Arbiter -> ConflictRead plan -> WriteAccess plan
+  UpdateByKey : WriteArity -> UpdateReach -> WriteAccess plan
+  DeleteByKey : WriteArity -> WriteAccess plan
+
+||| A native foreign key PostgreSQL checks as a change writes (ri_FastPathCheck, FOR KEY SHARE on the parent): its
+||| facts, the parent occurrence it locks, the refusal it raises, and its probe, which names the submitted rows it refuses.
 public export
 record NativeCheck (plan : IndexPlan) where
   constructor MkNativeCheck
   violation : Violation
   parent : Occurrence plan
+  ||| The submitted foreign-key projection no parent row holds: the counterexamples a 23503 names.
+  probe : NativeProbe ForeignKeyViolation plan
 
 ||| One statement of a write function, by its part.
 public export
 data PlannedStmt : IndexPlan -> Type where
   SplitReadAt : (change : Nat) -> Stmt plan -> PlannedStmt plan
-  ChangeStmt : (change : Nat) -> WriteAccess -> Stmt plan -> (checks : List (NativeCheck plan)) -> PlannedStmt plan
+  ChangeStmt : (change : Nat) -> WriteAccess plan -> Stmt plan -> (checks : List (NativeCheck plan)) -> PlannedStmt plan
   ReadBackStmt : Stmt plan -> PlannedStmt plan
   CommitProbeOf : Violation -> Stmt plan -> PlannedStmt plan
