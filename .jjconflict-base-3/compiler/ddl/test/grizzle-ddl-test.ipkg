@@ -1,0 +1,22 @@
+package grizzle-ddl-test
+
+-- grizzle-ddl's own checks: `idris2 --build grizzle-ddl-test.ipkg && build/exec/grizzle-ddl-test` (run here, in
+-- compiler/ddl/test).
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-ddl
+opts = "--total"
+sourcedir = "src"
+main = DdlTest
+executable = grizzle-ddl-test
+modules = DdlTest
+        , MigrateDemandTest
+        , MigrateGateTest
+        , MigrateProbes
+        , InclusionTest
+        , InstallationTest
+        , PublishedTest
+        , PublicationNameTest
+        , ViewIdentityTest
+        , VerifiedTest
+        , CoordinatedTest
+        , CallerIsolationTest
+        , LiveReaderTest
