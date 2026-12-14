@@ -10,6 +10,8 @@
  * 3. Runs scripts/boundary/surface.mjs (every surface entry, Emit.Runtime's allMembers, a function of its arity on the
  *    packed runtime's loaded JavaScript) and scripts/boundary/consumer.mjs (each case's codecs: limits, field
  *    positions, invalid text, sums, keys, refusals, claims) under the toolchain's hardened Node flags.
+ *    The frozen host interface (compiler/lower/test/golden/host/transport.g.d.ts: pg transport and Effect, what every
+ *    generated login module consumes) type-checks there too, against the Effect the app installs.
  * 4. The dependency closure (CUTOVER-3 T2): removes every @bjornpagen package from the consumer's node_modules and
  *    runs consumer.mjs again; it must hold, so a deployed app needs no grizzle package. Red until the erasure lands.
  *
@@ -95,6 +97,10 @@ copyFileSync(join(golden, "boundary.schema.g.ts"), join(consumer, "ts/boundary.s
 copyFileSync(join(golden, "boundary.schema.g.js"), join(consumer, "js/boundary.schema.g.js"))
 copyFileSync(join(golden, "boundary.schema.g.d.ts"), join(consumer, "js/boundary.schema.g.d.ts"))
 copyFileSync(join(golden, "surface.json"), join(consumer, "surface.json"))
+copyFileSync(
+	join(root, "compiler/lower/test/golden/host/transport.g.d.ts"),
+	join(consumer, "ts/transport.g.d.ts")
+)
 copyFileSync(join(root, "scripts/boundary/consumer.mjs"), join(consumer, "consumer.mjs"))
 copyFileSync(join(root, "scripts/boundary/surface.mjs"), join(consumer, "surface.mjs"))
 writeFileSync(
@@ -119,7 +125,7 @@ writeFileSync(
 			rootDir: "ts",
 			outDir: "out"
 		},
-		files: ["ts/boundary.schema.g.ts"]
+		files: ["ts/boundary.schema.g.ts", "ts/transport.g.d.ts"]
 	})
 )
 run(join(root, "node_modules/.bin/tsc"), ["-p", "tsconfig.json"], consumer)
