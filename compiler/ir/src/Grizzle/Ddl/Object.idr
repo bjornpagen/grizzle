@@ -190,13 +190,17 @@ data GrantObj : RoleKind -> Type where
   ||| CONNECT on the installation's database (the one the statement runs in), to a login and to nothing else: a
   ||| database whose PUBLIC lost CONNECT (an earlier installation's least privilege) admits exactly the declared logins.
   GrantConnect            : RoleRef LoginRole -> GrantObj LoginRole
+  ||| SELECT on the call gate (a view of no rows, Migrate.AdminFunctions), to a login, for its LOCK ... IN ACCESS SHARE MODE
+  ||| (PostgreSQL 19 lockcmds.c: SELECT permits ACCESS SHARE; a column grant does not), which every call takes right
+  ||| after BEGIN, before its prologue (Program.callGate). Never a table's.
+  GrantLockShare          : QualIdent -> RoleRef LoginRole -> GrantObj LoginRole
 
 ||| A view's security (Neon barrier-1 verdict Q1.3): an invoker view reads as its caller (security_invoker, and
 ||| security_barrier so no caller's leaky qual runs before its own); a barrier view reads as its owner (security_barrier
 ||| alone), its owner the one role holding SELECT on what it reads: a publisher's source view over its own relation,
 ||| or a consumer's barrier view over a publisher's source view.
 public export
-data ViewSecurity = InvokerView | SourceBarrierView | ConsumerBarrierView
+data ViewSecurity = InvokerView | SourceBarrierView | ConsumerBarrierView | CallGateView
 
 ||| Who owns a view of each security: an invoker view is the installer's (its reads are its caller's); a source view
 ||| its installation's publisher role; a consumer barrier view its installation's import role. A barrier view is
@@ -207,6 +211,10 @@ data ViewOwner : ViewSecurity -> Type where
   InstallerOwns : ViewOwner InvokerView
   PublisherOwns : RoleRef PublisherRole -> (reach : List (GrantObj PublisherRole)) -> ViewOwner SourceBarrierView
   ImporterOwns  : RoleRef ImportRole -> (reach : List (GrantObj ImportRole)) -> ViewOwner ConsumerBarrierView
+  ||| The call gate (Migrate.AdminFunctions.callGate): the installer's, as the accepted contracts it reads over are, so a
+  ||| login's LOCK of it in ACCESS SHARE mode locks the accepted contracts with the owner's reach (PostgreSQL 19
+  ||| lockcmds.c LockViewRecurse checks a view's base relations as its owner unless it is security_invoker).
+  GateOwns      : ViewOwner CallGateView
 
 public export
 record ViewObj where

@@ -91,6 +91,8 @@ data GrantKey : Type where
   ConnectKey : (login : CatalogName) -> GrantKey
   UsageKey : (grantee : CatalogName) -> (schema : CatalogName) -> GrantKey
   DeleteKey : (grantee : CatalogName) -> (table : QualCatalog) -> GrantKey
+  ||| A whole-table SELECT to a login, for its LOCK of the table in ACCESS SHARE mode.
+  LockShareKey : (login : CatalogName) -> (table : QualCatalog) -> GrantKey
   ColumnKey : (grantee : CatalogName) -> ColumnPrivilege -> (table : QualCatalog) -> (column : CatalogName) -> GrantKey
   ||| A revoke from PUBLIC (Ddl.Object's DbPublicRevoke): no grizzle role is its grantee.
   PublicRevokeKey : PublicRevoke -> GrantKey
@@ -162,6 +164,7 @@ Eq GrantKey where
   ConnectKey a == ConnectKey b = a == b
   UsageKey r1 s1 == UsageKey r2 s2 = r1 == r2 && s1 == s2
   DeleteKey r1 t1 == DeleteKey r2 t2 = r1 == r2 && t1 == t2
+  LockShareKey r1 t1 == LockShareKey r2 t2 = r1 == r2 && t1 == t2
   ColumnKey r1 p1 t1 c1 == ColumnKey r2 p2 t2 c2 = r1 == r2 && p1 == p2 && t1 == t2 && c1 == c2
   PublicRevokeKey LargeObjectWrites == PublicRevokeKey LargeObjectWrites = True
   _ == _ = False
@@ -187,6 +190,7 @@ granteeOrder : GrantKey -> CatalogName
 granteeOrder (ConnectKey l)        = l
 granteeOrder (UsageKey r _)        = r
 granteeOrder (DeleteKey r _)       = r
+granteeOrder (LockShareKey r _)    = r
 granteeOrder (ColumnKey r _ _ _)   = r
 granteeOrder (PublicRevokeKey _)   = MkCatalogName "PUBLIC"
 
@@ -196,8 +200,9 @@ wordRank (DeleteKey _ _)              = 1
 wordRank (ColumnKey _ PrivInsert _ _) = 2
 wordRank (PublicRevokeKey _)          = 3
 wordRank (ColumnKey _ PrivSelect _ _) = 4
-wordRank (ColumnKey _ PrivUpdate _ _) = 5
-wordRank (UsageKey _ _)               = 6
+wordRank (LockShareKey _ _)           = 5
+wordRank (ColumnKey _ PrivUpdate _ _) = 6
+wordRank (UsageKey _ _)               = 7
 
 export
 Ord GrantKey where
@@ -205,6 +210,7 @@ Ord GrantKey where
     (case (a, b) of
        (UsageKey _ s1, UsageKey _ s2) => compare s1 s2
        (DeleteKey _ t1, DeleteKey _ t2) => compare t1 t2
+       (LockShareKey _ t1, LockShareKey _ t2) => compare t1 t2
        (ColumnKey _ _ t1 c1, ColumnKey _ _ t2 c2) => thenCompare (compare t1 t2) (compare c1 c2)
        _ => EQ))
 
@@ -248,6 +254,7 @@ keyParts (FunctionKey q) = [catalogText q.schema, catalogText q.name]
 keyParts (GrantObjKey (ConnectKey r)) = [catalogText r, "CONNECT"]
 keyParts (GrantObjKey (UsageKey r s)) = [catalogText r, "USAGE", "0", catalogText s]
 keyParts (GrantObjKey (DeleteKey r t)) = [catalogText r, "DELETE", "3", catalogText t.schema, catalogText t.name]
+keyParts (GrantObjKey (LockShareKey r t)) = [catalogText r, "SELECT TABLE", "3", catalogText t.schema, catalogText t.name]
 keyParts (GrantObjKey (ColumnKey r p t c)) =
   [catalogText r, privilegeText p, "3", catalogText t.schema, catalogText t.name, catalogText c]
 keyParts (GrantObjKey (PublicRevokeKey LargeObjectWrites)) = ["PUBLIC", "REVOKE EXECUTE", "largeObjectWrites"]
@@ -274,6 +281,9 @@ grantFromParts [r, "USAGE", "0", s] = case readNames [r, s] of
   _ => Missing
 grantFromParts [r, "DELETE", "3", s, t] = case readNames [r, s, t] of
   Found [r', s', t'] => Found (DeleteKey r' (MkQualCatalog s' t'))
+  _ => Missing
+grantFromParts [r, "SELECT TABLE", "3", s, t] = case (parse RoleSpace r, readNames [r, s, t]) of
+  (Found (Name.LoginRole _ _), Found [r', s', t']) => Found (LockShareKey r' (MkQualCatalog s' t'))
   _ => Missing
 grantFromParts [r, p, "3", s, t, c] = case (p, readNames [r, s, t, c]) of
   ("SELECT", Found [r', s', t', c']) => Found (ColumnKey r' PrivSelect (MkQualCatalog s' t') c')

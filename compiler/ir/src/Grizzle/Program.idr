@@ -210,6 +210,13 @@ record Login where
   slaMillis : PositiveInt
   diagnose : Stmt NoBodies
   domains : List DomainCheck
+  ||| The call gate every call locks right after BEGIN, before its prologue: `LOCK <internals>.call_gate IN ACCESS SHARE
+  ||| MODE` (a view of no rows over the accepted contracts, owned as they are, so the lock reaches them). LOCK sets no snapshot (PostgreSQL 19 pquery.c PlannedStmtRequiresSnapshot), so the prologue's fence reads
+  ||| the accepted contracts in a snapshot taken after the lock is held, in every transaction form: READ COMMITTED takes
+  ||| a statement snapshot after it, REPEATABLE READ READ ONLY its transaction snapshot at the prologue, after it. A
+  ||| retirement holds ACCESS EXCLUSIVE on the accepted contracts until it commits, so a call either sees the retirement
+  ||| or blocks it (and a retirement's NOWAIT refuses while a call holds the gate).
+  callGate : String
   prologue : Stmt NoBodies
   handshake : Stmt NoBodies
   cacheProbeRead : Stmt NoBodies
@@ -370,6 +377,11 @@ recordVerdictStmt root =
       [param 0, param 1, param 2, param 3]) DerivedLabel ::: []))
     [text, text, text, TyArray text] [MkColumn (fixedColumn RecordPlanVerdictFn) (TyBuiltin TBool)]
 
+||| The call gate's lock statement (Login.callGate).
+export
+callGateText : RootName -> String
+callGateText root = printSql (StmtLockTable (spellIn (InternalsSchema root) (Fixed CallGateView) ::: []) AccessShare Wait)
+
 ||| What a login's declaration states; the rest of the Login is made from the installation's root.
 public export
 record LoginDecl where
@@ -394,7 +406,7 @@ mkLogin : RootName -> LoginDecl -> Login
 mkLogin root d =
   MkLogin (name d) (spell (LoginRole root (name d))) (fingerprint d) (contractId d) (connections d) (loadConnections d)
     (slaMillis d)
-    (diagnoseStmt root) (domains d) (prologueStmt root) (handshakeStmt root) (cacheProbeReadStmt root)
+    (diagnoseStmt root) (domains d) (callGateText root) (prologueStmt root) (handshakeStmt root) (cacheProbeReadStmt root)
     (cacheProbeBumpStmt root) (leaseStmt root) (verifierLockKey d) (recordVerdictStmt root)
     (cases d) (map (roleBindingOf root) (roles d))
 

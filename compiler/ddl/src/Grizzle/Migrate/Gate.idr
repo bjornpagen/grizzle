@@ -61,6 +61,7 @@ undoGrantKind : GrantKey -> DdlOpKind
 undoGrantKind (ConnectKey _)        = RevokeOnDatabase
 undoGrantKind (UsageKey _ _)        = RevokeOnSchema
 undoGrantKind (DeleteKey _ _)       = RevokeOnTable
+undoGrantKind (LockShareKey _ _)    = RevokeOnTable
 undoGrantKind (ColumnKey _ _ _ _)   = RevokeOnTable
 undoGrantKind (PublicRevokeKey _)   = GrantOnFunction
 
@@ -185,6 +186,7 @@ constraintSubjects (NotNullAdd t _ _) = on t
 public export
 grantTables : GrantKey -> List (LockSubject, ObjKey)
 grantTables (DeleteKey _ t)       = [(Target, TypeRelKey t)]
+grantTables (LockShareKey _ t)    = [(Target, TypeRelKey t)]
 grantTables (ColumnKey _ _ t _)   = [(Target, TypeRelKey t)]
 grantTables (ConnectKey _)        = []
 grantTables (UsageKey _ _)        = []

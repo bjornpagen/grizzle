@@ -237,15 +237,24 @@ internalsGrants r owner =
 ||| lowering makes their roles): the internals schema; the internals role, with USAGE on it and its column grants; the
 ||| internals tables and their foreign keys; the internals functions (the six login ones callable by every login, the
 ||| transition by none); and each login's USAGE on the schema, so its handshake, fence, lease, diagnosis, cache probe
-||| and verdict resolve, and its SELECT of the cache probe's counter, which it reads itself.
+||| and verdict resolve, its SELECT of the cache probe's counter, which it reads itself, and its SELECT of the call gate, the view
+||| every call locks in ACCESS SHARE mode right after BEGIN (Program.callGate).
+||| The call gate's name: `<internals>.call_gate`.
+export
+callGateName : RootName -> QualIdent
+callGateName r = spellIn (InternalsSchema r) (Fixed CallGateView)
+
 export
 internalsObjects : (root : RootName) -> (logins : List (RoleRef LoginRole)) -> AdviceMode -> List (DbObject ev)
 internalsObjects r logins advice =
   let schema = spell (InternalsSchema r)
       roleObj = MkRoleObj (spell (InternalsRole r)) InternalsRole ()
-      owner = the (RoleRef InternalsRole) (roleRef (MkRoleObj (spell (InternalsRole r)) InternalsRole ())) in
+      owner = the (RoleRef InternalsRole) (roleRef (MkRoleObj (spell (InternalsRole r)) InternalsRole ()))
+      callGate = MkViewObj (callGateName r) CallGateView GateOwns
+        (selectWhere (trueItem ::: []) [from r TableAcceptedContract g0] (WhereExpr (Holds (ELit (LitBool False)) ::: []))) in
   [DbSchema schema, DbRole roleObj, DbGrant InternalsRole (GrantUsage schema owner)]
     ++ map DbTable (internalTables r) ++ map DbForeignKey (internalForeignKeys r)
     ++ internalsGrants r owner
     ++ map (DbFunction . functionObject r owner logins advice) (internalFunctions r)
-    ++ concatMap (\l => [DbGrant LoginRole (GrantUsage schema l), DbGrant LoginRole (GrantSelect (tableOf r TableCacheProbe) (colOf ColCount) l)]) logins
+    ++ [DbView callGate]
+    ++ concatMap (\l => [DbGrant LoginRole (GrantUsage schema l), DbGrant LoginRole (GrantSelect (tableOf r TableCacheProbe) (colOf ColCount) l), DbGrant LoginRole (GrantLockShare (callGateName r) l)]) logins

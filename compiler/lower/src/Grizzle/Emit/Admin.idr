@@ -48,6 +48,7 @@ historyJson r own es = JObject
   , ("largeObjects", prepared historyLargeObjects)
   , ("ownerForeign", prepared (historyOwnerForeign own))
   , ("lock", utility (historyLock r))
+  , ("retirement", JObject [("lock", utility (historyRetirementLock r))])
   , ("applied", prepared (historyApplied r))
   , ("receipt", prepared (historyReceipt r))
   , ("install", prepared (historyInstall r))

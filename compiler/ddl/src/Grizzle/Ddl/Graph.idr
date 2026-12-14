@@ -28,6 +28,7 @@ grantKeyOf (GrantStagingTableInsert t c r) = ColumnKey (catalogName (roleIdent r
 grantKeyOf (GrantInsert _ t c r)           = ColumnKey (catalogName (roleIdent r)) PrivInsert (catalogQual t) (catalogName c)
 grantKeyOf (GrantUpdate _ t c r)           = ColumnKey (catalogName (roleIdent r)) PrivUpdate (catalogQual t) (catalogName c)
 grantKeyOf (GrantDelete _ t r)             = DeleteKey (catalogName (roleIdent r)) (catalogQual t)
+grantKeyOf (GrantLockShare t r)            = LockShareKey (catalogName (roleIdent r)) (catalogQual t)
 
 -- The current database is already present. Only the login must precede its CONNECT.
 grantDeps : GrantKey -> List ObjKey
@@ -35,6 +36,7 @@ grantDeps (ConnectKey r) = [RoleKey r]
 grantDeps (UsageKey r s) = [SchemaKey s, RoleKey r]
 grantDeps (ColumnKey r _ t _) = [TypeRelKey t, RoleKey r]
 grantDeps (DeleteKey r t) = [TypeRelKey t, RoleKey r]
+grantDeps (LockShareKey r t) = [TypeRelKey t, RoleKey r]
 grantDeps (PublicRevokeKey _) = []
 
 clausesRefs : RlsClauses c -> Acc
@@ -128,6 +130,7 @@ securityRefs Invoker            acc = acc
 -- A barrier view's owner role, which creates it, and the grants its creation relies on.
 ownerRefs : ViewOwner s -> List Ref -> List Ref
 ownerRefs InstallerOwns acc = acc
+ownerRefs GateOwns acc = acc
 ownerRefs (PublisherOwns r reach) acc = OnObject (roleKey (roleIdent r)) :: map (OnObject . GrantObjKey . grantKeyOf) reach ++ acc
 ownerRefs (ImporterOwns r reach) acc = OnObject (roleKey (roleIdent r)) :: map (OnObject . GrantObjKey . grantKeyOf) reach ++ acc
 

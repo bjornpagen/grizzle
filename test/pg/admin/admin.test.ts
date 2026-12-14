@@ -686,8 +686,8 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 							return `${cells[1] ?? ""}|${String(cells.length)}`
 						})[0] ?? ""
 				),
-				"Off|10",
-				"the handshake statement answers its ten facts, the recorded mode Off"
+				"Off|11",
+				"the handshake statement answers its eleven facts, the recorded mode Off"
 			)
 			yield* is(
 				sh(w, stmt(p, "cacheProbeRead"), []),
@@ -851,6 +851,92 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 	)
 
 /** Bjorn's recovery sequence on its own database: only a rollback or the fixed retry leaves a committed Migrating. */
+/** Each form a call's transaction opens in (packages/run's beginOf): a write, a plain read, a snapshot read. */
+const callForms = [
+	["READ COMMITTED write", "BEGIN"],
+	["plain read", "BEGIN READ ONLY"],
+	["REPEATABLE READ read", "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"]
+] as const
+
+/**
+ * The call gate against a retirement, both ways, in every form a call opens (MG's PG19 race): a call locks the gate
+ * right after BEGIN, before any snapshot. Admin first: the retirement holds its barrier, a call's gate waits for its
+ * COMMIT, and the call's fence then refuses the retired contract A (GZ001), never answering from a snapshot taken before
+ * the retirement. Call first: a call holding the gate makes the retirement's barrier fail at once (55P03).
+ */
+const gateRace = (p: Printed, member: PgMember, database: string) =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const c = yield* session(member, database)
+			const observer = yield* session(member, database)
+			yield* installed(p, c)
+			yield* is(
+				folderOn(
+					p,
+					c,
+					{
+						move: "install",
+						ordinal: 0,
+						folder: "1_init",
+						contract: "A",
+						accepted: ["A", "C"],
+						receipts: [],
+						ddl: []
+					},
+					Effect.void
+				),
+				"committed",
+				"A and C accepted"
+			)
+			const w = yield* loginSession(member, database)
+			const pid = yield* pidOf(w)
+			const accept = (label: Label) =>
+				Effect.forEach(["BEGIN", p.lock], (sql) => rows(c, sql, [], sql), {
+					discard: true
+				}).pipe(
+					Effect.andThen(rows(c, stmt(p, "accept"), [idOf(p, label)], "accept")),
+					Effect.andThen(rows(c, "COMMIT", [], "COMMIT"))
+				)
+			for (const [form, begin] of callForms) {
+				// admin first: the retirement of A holds its barrier, uncommitted
+				yield* Effect.forEach(
+					["BEGIN", stmt(p, "retirementLock"), stmt(p, "withdraw")],
+					(sql) => rows(c, sql, [], `${form}: ${sql}`),
+					{ discard: true }
+				)
+				yield* rows(c, stmt(p, "accept"), [idOf(p, "C")], `${form}: accept C`)
+				yield* rows(w, begin, [], `${form}: ${begin}`)
+				const gated = yield* Effect.forkScoped(ran(w, stmt(p, "callGate"), []))
+				yield* waits(observer, pid, `${form}: the call's gate behind the retirement`)
+				yield* rows(c, "COMMIT", [], `${form}: the retirement commits`)
+				yield* is(
+					Effect.map(Fiber.join(gated), shown),
+					"",
+					`${form}: the gate taken after the retirement commits`
+				)
+				yield* is(
+					call(w, "fence", [memberOf(p, "A")]),
+					"fails GZ001",
+					`${form}: a call gated after A's retirement is refused A, never answered from an earlier snapshot`
+				)
+				yield* ran(w, "ROLLBACK", [])
+				yield* accept("A")
+				// call first: a call holding the gate refuses the retirement's barrier at once
+				yield* rows(w, begin, [], `${form}: ${begin}`)
+				yield* is(sh(w, stmt(p, "callGate"), []), "", `${form}: the call takes the gate`)
+				yield* rows(c, "BEGIN", [], `${form}: BEGIN`)
+				yield* is(
+					sh(c, stmt(p, "retirementLock"), []),
+					"fails 55P03",
+					`${form}: the retirement refuses while a call holds the gate`
+				)
+				yield* ran(c, "ROLLBACK", [])
+				yield* is(call(w, "fence", [memberOf(p, "A")]), "t", `${form}: the call still serves A`)
+				yield* ran(w, "ROLLBACK", [])
+			}
+		})
+	)
+
 const recovery = (p: Printed, member: PgMember, database: string) =>
 	Effect.scoped(
 		Effect.gen(function* () {
@@ -993,12 +1079,24 @@ export const internalsHold = property.exhaust(
 							`${clone.name}_recovery`,
 							recovery(p, clone.member, `${clone.name}_recovery`)
 						).pipe(Effect.ensuring(dropRoles(p, clone.member, clone.name)))
+						yield* onDatabase(
+							clone.member,
+							clone.name,
+							`${clone.name}_gate`,
+							gateRace(p, clone.member, `${clone.name}_gate`)
+						).pipe(Effect.ensuring(dropRoles(p, clone.member, clone.name)))
 					})
 				),
 		oracle: { kind: "specification", name: "Grizzle.Migrate.Admin's and AdminFunctions' specs" },
 		box: "the internals of one installation (root Shop) on a fresh database: every state move, the internals functions, both registration orders, and Bjorn's recovery sequence on a database of its own",
 		kept: [],
 		kills: [
+			{
+				file: "compiler/ddl/test/golden/admin.Shop.sql",
+				original: 'callGate\t\tLOCK TABLE "__grizzle__Shop".call_gate IN ACCESS SHARE MODE',
+				replacement: "callGate\t\tSHOW server_version",
+				why: "A call takes no gate before its snapshot: its fence answers a retired contract from a snapshot taken before the retirement committed."
+			},
 			{
 				file: "compiler/ddl/test/golden/admin.Shop.sql",
 				original:

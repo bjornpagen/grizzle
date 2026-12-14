@@ -37,6 +37,11 @@ export interface AdminHistory {
 	 * registered meanwhile waits for the folder's COMMIT, so `live` read under it is every lease there is.
 	 */
 	readonly lock: UtilityStatement
+	/**
+	 * The retirement barrier: `LOCK TABLE` the accepted contracts and the leases `IN ACCESS EXCLUSIVE MODE NOWAIT`, run first
+	 * in a folder's transaction when the folder retires a contract; 55P03 while any call holds the call gate.
+	 */
+	readonly retirement: { readonly lock: UtilityStatement }
 	/** Every applied file: its folder (`text`), file (`text`) and digest (`bytea`), in application order. */
 	readonly applied: Statement
 	/**

@@ -323,6 +323,7 @@ ownerOf (DbGrant _ g) = OwnedBy AttachedGrant (target g)
     target (GrantInsert _ q _ _) = typeRelKey q
     target (GrantUpdate _ q _ _) = typeRelKey q
     target (GrantDelete _ q _) = typeRelKey q
+    target (GrantLockShare q _) = typeRelKey q
     target (GrantConnect r) = roleKey (roleIdent r)
 ownerOf (DbSchema _)         = OwnObject StandaloneSchema
 ownerOf (DbRole _)           = OwnObject StandaloneRole

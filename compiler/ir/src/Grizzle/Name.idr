@@ -379,6 +379,8 @@ data FixedObj
   | NestOrdinal
   -- a read's gate (Lower.Program): the internals function its gate statement calls, and the constraint it raises under
   | GateFn | GateConstraint
+  -- the call gate every call locks before its prologue (Migrate.AdminFunctions.callGate)
+  | CallGateView
 
 public export
 fixedText : FixedObj -> String
@@ -465,6 +467,7 @@ fixedText LargeObjectConstraint = "grizzle__large_object"
 fixedText NestOrdinal = "__ordinal"
 fixedText GateFn = "gate"
 fixedText GateConstraint = "grizzle__gate"
+fixedText CallGateView = "call_gate"
 
 ||| Every fixed object, each once.
 public export
@@ -481,7 +484,7 @@ allFixed =
   , GenerationTable, AcceptedContractTable, TransitionFn, TransitionConstraint, ContractTable, ContractMemberTable
   , LoginColumn, GuardConstraint
   , LocalKeys, LocalTwice, LocalDiscard, LocalConstraint, LocalLock, LocalC, LocalV, LocalK, LocalL, LocalE, LocalId
-  , LocalX, LocalD, LocalA, LocalR, LocalN, LocalP, LocalT, LargeObjectGuardFn, LargeObjectConstraint, NestOrdinal, GateFn, GateConstraint ]
+  , LocalX, LocalD, LocalA, LocalR, LocalN, LocalP, LocalT, LargeObjectGuardFn, LargeObjectConstraint, NestOrdinal, GateFn, GateConstraint, CallGateView ]
 
 -- Whether no fixed name is `tag`, or begins with `tag` and `__`.
 public export
@@ -572,6 +575,7 @@ fixedTag ClockHeadColumn = 78
 fixedTag NestOrdinal = 79
 fixedTag GateFn = 80
 fixedTag GateConstraint = 81
+fixedTag CallGateView = 82
 
 export
 Eq FixedObj where
@@ -1103,6 +1107,7 @@ fixedSpace LargeObjectGuardFn = InternalFunctionSpace
 fixedSpace LargeObjectConstraint = ConstraintSpace
 fixedSpace GateFn = InternalFunctionSpace
 fixedSpace GateConstraint = ConstraintSpace
+fixedSpace CallGateView = InternalRelationSpace
 fixedSpace XactColumn = ColumnSpace
 fixedSpace MultiplicityColumn = ColumnSpace
 fixedSpace ClockHeadColumn = ColumnSpace
@@ -1495,6 +1500,7 @@ fixedLead LargeObjectGuardFn = ByFixed LargeObjectGuardFn Refl
 fixedLead LargeObjectConstraint = ByFixed LargeObjectConstraint Refl
 fixedLead GateFn = ByFixed GateFn Refl
 fixedLead GateConstraint = ByFixed GateConstraint Refl
+fixedLead CallGateView = ByFixed CallGateView Refl
 fixedLead XactColumn = ByFixed XactColumn Refl
 fixedLead MultiplicityColumn = ByFixed MultiplicityColumn Refl
 fixedLead ClockHeadColumn = ByFixed ClockHeadColumn Refl

@@ -261,6 +261,7 @@ checkGrant rp o = case o.key of
     _ => refuse (AtKey "key" :: rp) "a login role's CONNECT grant"
   GrantObjKey (UsageKey _ _) => starts "REVOKE USAGE ON SCHEMA "
   GrantObjKey (DeleteKey _ _) => starts "REVOKE DELETE ON TABLE "
+  GrantObjKey (LockShareKey _ _) => starts "REVOKE SELECT ON TABLE "
   GrantObjKey (ColumnKey _ p _ _) => starts ("REVOKE " ++ privilegeText p ++ " (")
   GrantObjKey (PublicRevokeKey r) =>
     if o.drop == render (publicRevokeDrop r) then StoredIs o else refuse (AtKey "drop" :: rp) ("the grant back " ++ render (publicRevokeDrop r))

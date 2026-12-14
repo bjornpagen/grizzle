@@ -343,6 +343,15 @@ historyLock r =
   MkUtilityStmt (StmtLockTable (map (tableOf r) (TableMigrationHistory ::: [TableGeneration, TableContract, TableContractMember, TableInstallation, TableAcceptedContract, TableBindingLease]))
                                ShareRowExclusive NoWait)
 
+||| The retirement barrier: `LOCK TABLE <internals>.accepted_contract, <internals>.binding_lease IN ACCESS EXCLUSIVE MODE
+||| NOWAIT`, run first in a folder's transaction when the folder retires a contract (its accepted set loses one). A call
+||| holding the call gate (Program.callGate) or a lease registration in flight makes it fail at once (55P03), never wait;
+||| once held, every call after it locks the gate after its COMMIT and reads the retirement.
+export
+historyRetirementLock : RootName -> UtilityStmt
+historyRetirementLock r =
+  MkUtilityStmt (StmtLockTable (map (tableOf r) (TableAcceptedContract ::: [TableBindingLease])) AccessExclusive NoWait)
+
 ||| Every receipt, in application order: folder, file, digest.
 export
 historyApplied : RootName -> AdminStmt

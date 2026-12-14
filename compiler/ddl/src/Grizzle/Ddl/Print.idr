@@ -282,6 +282,7 @@ viewSql mode (MkViewObj name _ owner query) = case owner of
   InstallerOwns => neSingleton (create (commaSep [assign (kw KSecurityInvoker) (kw KTrue), barrier]))
   PublisherOwns r _ => asOwner (roleIdent r)
   ImporterOwns r _ => asOwner (roleIdent r)
+  GateOwns => neSingleton (create barrier)
   where
     barrier : Sql
     barrier = assign (kw KSecurityBarrier) (kw KTrue)
@@ -459,6 +460,7 @@ grantSql (GrantStagingTableInsert t c r)  = columnGrant PrivInsert t c (roleIden
 grantSql (GrantInsert _ t c r)            = columnGrant PrivInsert t c (roleIdent r)
 grantSql (GrantUpdate _ t c r)            = columnGrant PrivUpdate t c (roleIdent r)
 grantSql (GrantDelete _ t r)              = kws [KGrant, KDelete, KOn, KTable] <~> qual t <~> kw KTo <~> ident (roleIdent r)
+grantSql (GrantLockShare t r)             = kws [KGrant, KSelect, KOn, KTable] <~> qual t <~> kw KTo <~> ident (roleIdent r)
 
 commandWord : PolicyCommand -> Kw
 commandWord ForSelect = KSelect

@@ -32,6 +32,7 @@ revokeGrant (GrantStagingTableInsert t c r) = revokeColumn PrivInsert t c (roleI
 revokeGrant (GrantInsert _ t c r)           = revokeColumn PrivInsert t c (roleIdent r)
 revokeGrant (GrantUpdate _ t c r)           = revokeColumn PrivUpdate t c (roleIdent r)
 revokeGrant (GrantDelete _ t r)             = kws [KRevoke, KDelete, KOn, KTable] <~> qual t <~> kw KFrom <~> ident (roleIdent r)
+revokeGrant (GrantLockShare t r)            = kws [KRevoke, KSelect, KOn, KTable] <~> qual t <~> kw KFrom <~> ident (roleIdent r)
 
 ||| The undoing of a revoke from PUBLIC: the grant back. Its text alone names it (no installer appears in it).
 export
