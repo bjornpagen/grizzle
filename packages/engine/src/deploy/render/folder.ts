@@ -15,12 +15,13 @@ import { sealAt } from "#compiler/core/fingerprint.ts"
 import { formatOf } from "#compiler/core/format-version.ts"
 import { formatKey } from "#compiler/core/format.ts"
 import type { Formatted } from "#compiler/core/formatted.ts"
+import type { DeclaredName } from "#compiler/core/identity.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { int4Max } from "#compiler/core/integers.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareNumbers, mapInput } from "#compiler/core/order.ts"
 import { trusted } from "#compiler/core/trusted.ts"
-import type { Declarations } from "#compiler/deploy/diff/plan.ts"
+import type { Declarations, DeclaredWrite } from "#compiler/deploy/diff/plan.ts"
 import { fileNameMaxBytes, folderSeparator } from "#compiler/deploy/ledger/layout.ts"
 import {
 	fitsFileName,
@@ -143,11 +144,66 @@ export type RecordedFiles = ReadonlyArray<MetaFile> & { readonly [recordedFilesB
 
 const recordedFiles = nominal<ReadonlyArray<MetaFile>, RecordedFiles>()
 
+/**
+ * A name meta.json records a declaration speaking of: a relation, a field of one, a roster's handle or a login, the
+ * names a draft's `--rename` and `--drop` spoke of when meta.json's shape was fixed (core/format-version.ts
+ * recordShapes `meta`). Its own type, never the declarations' Named, so a name a declaration comes to speak of (a level)
+ * moves no recorded shape: what meta.json does not record, the folder's own files and the snapshot state.
+ */
+type MetaNamed =
+	| { readonly kind: "relation"; readonly relation: DeclaredName }
+	| { readonly kind: "field"; readonly relation: DeclaredName; readonly field: DeclaredName }
+	| { readonly kind: "handle"; readonly roster: DeclaredName; readonly handle: string }
+	| { readonly kind: "login"; readonly login: DeclaredName }
+
+/** A rename meta.json records: two MetaNamed of one kind. */
+type MetaRename = {
+	readonly [K in MetaNamed["kind"]]: {
+		readonly kind: K
+		readonly from: Extract<MetaNamed, { readonly kind: K }>
+		readonly to: Extract<MetaNamed, { readonly kind: K }>
+	}
+}[MetaNamed["kind"]]
+
+/** A draft's declarations as meta.json records them (metaDeclarationsOf): its renames and drops of MetaNamed, and its
+ * writes. */
+export interface MetaDeclarations {
+	readonly renames: ReadonlyArray<MetaRename>
+	readonly drops: ReadonlyArray<MetaNamed>
+	readonly writes: ReadonlyArray<DeclaredWrite>
+}
+
+/** The kinds of name meta.json records (MetaNamed). */
+const metaNamedKinds: ReadonlySet<string> = new Set<MetaNamed["kind"]>([
+	"relation",
+	"field",
+	"handle",
+	"login"
+])
+
+/** Whether a declaration's name is one meta.json records (MetaNamed). */
+const isMetaNamed = (n: Declarations["drops"][number]): n is MetaNamed => metaNamedKinds.has(n.kind)
+
+/** Whether a declaration's rename is one meta.json records (MetaRename). */
+const isMetaRename = (r: Declarations["renames"][number]): r is MetaRename =>
+	isMetaNamed(r.from) && isMetaNamed(r.to)
+
+/**
+ * A draft's declarations as meta.json records them: every rename and drop of a name it records (MetaNamed), and its
+ * writes. A declaration of any other name (a level's rename) is recorded nowhere in meta.json: the folder's own
+ * statements carry it, and every new fact is derived from the snapshot and the folder's files.
+ */
+export const metaDeclarationsOf = (declared: Declarations): MetaDeclarations => ({
+	renames: declared.renames.filter(isMetaRename),
+	drops: declared.drops.filter(isMetaNamed),
+	writes: declared.writes
+})
+
 /** What a folder the generator drafted was drafted under, as `--rename`, `--drop` and `--writes` declared them,
- * `declared`: `{ renames, drops, writes }`, each list empty where its flag was not given. */
+ * `declared`: `{ renames, drops, writes }`, each list empty where its flag was not given (MetaDeclarations). */
 interface DraftedFields extends MetaFields, DraftedPath {
 	readonly kind: "drafted"
-	readonly declared: Declarations
+	readonly declared: MetaDeclarations
 }
 
 /** The meta of a folder the generator drafted: what it was drafted under (DraftedFields), and its decision record,
