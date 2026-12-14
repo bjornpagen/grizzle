@@ -559,7 +559,7 @@ insertRow cs q ih th asg through = case computedTerms cs q th of
   Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation q))))
   Found (sh ** terms) =>
     let gs = givenOf (attributes th) asg in
-    case projNamed (attributes sh) (\n => case lookupAssoc n gs of { Found (Written e) => Found e; Found TransactionNow => Found now; _ => Missing }) of
+    case projNamed (attributes sh) (\n => case lookupAssoc n gs of { Found (Written e) => Found e; Found TransactionNow => Found now; Found (StampFilled f) => stampAt gs n f; _ => Missing }) of
       Missing => Done Missing
       Found written =>
         let sigma : Subst [sh] [ih]
@@ -567,12 +567,13 @@ insertRow cs q ih th asg through = case computedTerms cs q th of
             computedAt : UserName -> Lookup (AnyExpr [ih])
             computedAt n = mapLookup (\(MkAnyExpr t e) => MkAnyExpr t (substExpr sigma e)) (lookupAssoc n (map (\(a, e, _) => (a, e)) terms))
             fullAt : UserName -> Lookup (AnyExpr [ih])
-            fullAt n = case lookupAssoc n gs of { Found (Written e) => Found e; Found TransactionNow => Found now; _ => computedAt n }
+            fullAt n = case lookupAssoc n gs of { Found (Written e) => Found e; Found TransactionNow => Found now; Found (StampFilled f) => stampAt gs n f; _ => computedAt n }
             givenAt : UserName -> Lookup (AnyExpr [ih])
             givenAt n = case lookupAssoc n gs of
               Found (Written e) => Found e
               Found (CheckedGiven e) => Found e
               Found TransactionNow => Found now
+              Found (StampFilled f) => stampAt gs n f
               _ => computedAt n
             checked = concatMap (\(n, g) => case g of { CheckedGiven e => the (List _) [(n, e)]; _ => [] }) gs in
         Done (case (projNamed (attributes th) fullAt, projNamed (attributes th) givenAt, everyFound (differ computedAt) checked) of
@@ -587,6 +588,25 @@ insertRow cs q ih th asg through = case computedTerms cs q th of
 
     now : AnyExpr [ih]
     now = MkAnyExpr TyTimestamp ETransactionTime
+
+    argsOfAny : List (AnyExpr [ih]) -> (ts ** Args [ih] ts)
+    argsOfAny [] = ([] ** ArgNil)
+    argsOfAny (MkAnyExpr t e :: rest) = let (ts ** as) = argsOfAny rest in (t :: ts ** ArgCons e as)
+
+    -- The stamp of attribute `n`: its clock's stamp at the clock key the row's caller-written key columns hold.
+    stampAt : List (UserName, Given [ih]) -> UserName -> StampFill -> Lookup (AnyExpr [ih])
+    stampAt gs n (MkStampFill clk key) =
+      case (clockKeyOf clk, everyFound keyAt (neToList key), find (\a => attributeName a == n) (attributes th)) of
+        (Found k, Found es, Just a) => let (_ ** as) = argsOfAny es in Found (MkAnyExpr (attributeTy a) (EStamp k (attributeTy a) as))
+        _ => Missing
+      where
+        keyAt : String -> Lookup (AnyExpr [ih])
+        keyAt c = case userName c of
+          NotUserName _ _ => Missing
+          IsUserName u => case lookupAssoc u gs of
+            Found (Written e) => Found e
+            Found (CheckedGiven e) => Found e
+            _ => Missing
     differ : (UserName -> Lookup (AnyExpr [ih])) -> (UserName, AnyExpr [ih]) -> Lookup (UserName, Expr [ih] TyBool)
     differ computedAt (n, MkAnyExpr t e) = case computedAt n of
       Found c => case applyFn (FnCompare CmpNe t) [MkAnyExpr t e, c] of
@@ -793,12 +813,18 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
       if fact.oneRow then Done (r, OneRowInsert)
       else case everyFound (\p => indexList p (attributes c.targetHeading)) cols of
         Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
-        Found as => case everyFound written as of
+        -- a stamp is no order key: its clock's key leads the key before it, and one call stamps a clock key alike, so
+        -- the columns before it order the rows (and their locks) already
+        Found as' => let as = filter (not . stamped) as' in case everyFound written as of
           Found (k :: ks) => Done (mkOrderLimit r (ExactOrder (MkOrderBy k ks) Unlimited), BatchInsert QueryOrdered)
           _ => case everyFound spelled as of
             Found (k :: ks) => Done (r, BatchInsert (SpelledOrder (k ::: ks)))
             _ => Internal (MkIce InPlanCatalogue (Missed (LookupMember MColumn (SubjectRelation (relRefName c.target)))))
       where
+        stamped : Attribute -> Bool
+        stamped a = case lookupAssoc (attributeName a) (givenOf (attributes c.targetHeading) c.assignment) of
+          Found (StampFilled _) => True
+          _ => False
         written : Attribute -> Lookup (OrderKey [row.stored])
         written a = case lookupColNamed row.stored (attributeName a) of
           ColFound t ix => Found (MkOrderKey (ECol (MkRowIx 0 Refl) ix) Asc)

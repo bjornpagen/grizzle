@@ -5,6 +5,7 @@ import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Name
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 
@@ -61,6 +62,17 @@ public export
 data ClockName : Type where
   GroupClockName : (group : QualName) -> ClockName
   ChildClockName : (relation : QualName) -> (clock : String) -> ClockName
+
+||| A clock as the installation names its head table and stamp function: a lock group's by its layer and name, an own
+||| stamp's by its relation's layer and name and its column. Every name here is an author's the catalogue admitted.
+export
+clockKeyOf : ClockName -> Lookup ClockKey
+clockKeyOf (GroupClockName g) = case (userName (schemaText g.schema), userName g.name) of
+  (IsUserName l, IsUserName n) => Found (GroupClockKey l n)
+  _ => Missing
+clockKeyOf (ChildClockName r c) = case (userName (schemaText r.schema), userName r.name, userName c) of
+  (IsUserName l, IsUserName n, IsUserName cn) => Found (ColumnClockKey l n cn)
+  _ => Missing
 
 ||| Where a stamp takes its value (Check.Schema.Stamp.stampFillOf): its clock's one head, at the value the row's `key`
 ||| columns hold (the clock key, in its order). One call takes one stamp per clock and key, greatest(the database clock

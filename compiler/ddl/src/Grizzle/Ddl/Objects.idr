@@ -12,6 +12,7 @@ module Grizzle.Ddl.Objects
 
 import Data.List
 import Data.List1
+import Data.Vect
 import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Base.Ascii
@@ -46,6 +47,12 @@ import Grizzle.Check.Codebook
 import Grizzle.Json
 import Grizzle.Base.Bytes
 import Grizzle.Ddl.Outcomes
+import Grizzle.Ddl.Role
+import Grizzle.Ddl.Function
+import Grizzle.Sql.PlPgSql
+import Grizzle.Scalar.Registry
+import Grizzle.Logical.Write
+import Grizzle.Check.Schema.Stamp
 
 %default total
 
@@ -343,7 +350,7 @@ filling render p c (Computed _) = case computedColumnSql render c of
   Found o => mapOutcome GeneratedStored o
   Missing => ice (Missed (LookupMember MTerm (SubjectDecl (declPath r))))
 filling _ p _ (Position _) = notYet p "a position attribute"
-filling _ p _ (ClockStamp _) = notYet p "a stamp column"
+filling _ _ _ (ClockStamp _) = Done Supplied
 filling _ _ c Maintained = ice (Unproduced ShapeMaintainedBase (SubjectDecl (declPath r)))
 filling _ _ c ReadFromPublisher = ice (Unproduced ShapeImportedColumn (SubjectDecl (declPath r)))
 
@@ -519,3 +526,112 @@ schemaObjects cs cb render tc ip sp =
   andThen (both unbuiltO (both schemasO (both domainsO relsO))) (\(_, schs, ds, rels) =>
   mapOutcome (\ixs => MkSchemaObjects schs ds (concatMap fst rels) (concatMap snd rels) (concat ixs))
     (traverseO (indexOf cs) ip.indexes))
+
+------------------------------------------------------------------------------------------------------------------------
+-- Clocks
+
+-- One clock's head and stamp function, as the clock's stamped columns and their writers state them.
+record ClockPlan where
+  constructor MkClockPlan
+  key : ClockKey
+  keyColumns : NonEmpty (UserName, SqlType)
+  writers : List (RoleRef WriterRole)
+
+||| The objects of every clock of the installation (Check.Schema.Stamp's heads): its head table in the internals schema
+||| (the clock's key, the last stamp taken there and the transaction that took it; its primary key on the clock's key),
+||| the internals role's privileges on it, and its stamp function: SECURITY DEFINER of the internals role, VOLATILE SQL,
+||| `stamp(t, key...)` inserting the key's head at the transaction time `t` in microseconds or, where the key holds a
+||| head, setting it to greatest(t in microseconds, head + 1) unless this transaction set it (then keeping it, so a
+||| call's every statement stamps alike), and returning it; the head's row lock serializes the key's writers until
+||| commit. EXECUTE on it, and USAGE on the internals schema, to the writer roles of the clock's stamped relations
+||| (`authority`'s INSERT grants name them).
+export
+clockObjects : (cs : CheckedSchema) -> SqlNames -> CatalogRender -> RoleRef InternalsRole -> (authority : List (DbObject lockEv))
+            -> Outcome (List (DbObject lockEv))
+clockObjects cs names render owner authority =
+  andThen (checkStamps cs) $ \stamps =>
+  andThen (gatherAll (planOf (stampedColumns stamps)) (clockHeads stamps)) $ \plans =>
+  mapOutcome concat (gatherAll objectsOf plans)
+  where
+    root : RootName
+    root = names.root
+
+    keyOfStamp : Stamped cs -> Lookup ClockKey
+    keyOfStamp st = clockKeyOf (clockNameOf (stampClock st))
+
+    writersOn : Stamped cs -> List (RoleRef WriterRole)
+    writersOn st = concatMap writer authority
+      where
+        table : QualIdent
+        table = render.catTable (declName (stampRelation st))
+        writer : DbObject lockEv -> List (RoleRef WriterRole)
+        writer (DbGrant WriterRole (GrantInsert _ q _ w)) = if q == table then [w] else []
+        writer _ = []
+
+    planOf : List (Stamped cs) -> (clk : Clock cs ** ClockHead cs clk) -> Outcome ClockPlan
+    planOf sts (clk ** h) = case clockKeyOf (clockNameOf clk) of
+      Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation (MkQualName (MkSchemaName "") ""))))
+      Found k => case filter (\st => keyOfStamp st == Found k) sts of
+        [] => ice (Unproduced ShapeMaintainedBase WholeInstallation)
+        (st :: more) =>
+          let cols = map (\c => Check.Catalogue.columnName c) (neToList (stampKey st)) in
+          case zip cols (map (sqlTypeOf names) (neToList (headKeyTypes h))) of
+            (c :: cs') => Done (MkClockPlan k (MkNonEmpty c cs')
+                                 (nubBy (\a, b => roleIdent a == roleIdent b) (concatMap writersOn (st :: more))))
+            [] => ice (Unproduced ShapeMaintainedBase WholeInstallation)
+
+    keyShapeOf : NonEmpty SqlIdent -> Outcome KeyShape
+    keyShapeOf cols with ((neLength cols <= 32)) proof p
+      _ | True = Done (PlainKey cols p)
+      _ | False = ice (Unadmitted (AdmittedWidth MKey WholeInstallation))
+
+    stampFunction : ClockPlan -> QualIdent -> SqlIdent -> SqlIdent -> SqlIdent -> List SqlIdent -> Outcome FunctionObj
+    stampFunction p headQ headC xactC k0 ks =
+      let params = MkFnParam (spell (ParamName 0)) (TyBuiltin TTimestamptz)
+                     :: map (\(i, (_, ty)) => MkFnParam (spell (ParamName (cast (S i)))) ty) (zip (rangeFrom 0 (neLength p.keyColumns)) (neToList p.keyColumns))
+          h = spell (Alias 1)
+          xact : SqlExpr 0 NotNull
+          xact = EFnCall (Catalog FnPgCurrentXactId) []
+          now : SqlExpr 0 NotNull
+          now = scalarSql names (FnTime (Epoch ResolutionMicros)) (the (Vect 1 (SqlExpr 0 NotNull)) [EVar (spell (ParamName 0))])
+          values = (EVar (spell (ParamName 1)) ::: (map (\(i, _) => EVar (spell (ParamName (cast (2 + i))))) (zip (rangeFrom 0 (length ks)) ks)
+                    ++ [now, xact]))
+          advanced = ECase ((EBinOp OpEq (ECol h xactC) xact, ECol h headC) ::: [])
+                       (EFnCall (Catalog FnGreatest) [EExcluded headC, EBinOp OpAdd (ECol h headC) (ELit (LitInt 1))])
+          body = BodyInsert (MkInsertStmt [] headQ h (k0 ::: (ks ++ [headC, xactC])) (InsertValues (values ::: []))
+                   (ConflictUpdate (ConflictCols (k0 ::: ks)) (MkSetAssign headC advanced ::: [MkSetAssign xactC xact]) NoWhere)
+                   (ReturningRows (SelectExpr (ECol h headC) DerivedLabel ::: []))) in
+      minted params body
+      where
+        minted : (ps : List FnParam) -> SqlBody 0 -> Outcome FunctionObj
+        minted ps b with (length ps + 0 <= 100) proof fits
+          _ | True = Done (mintClockStamp (spellIn (InternalsSchema root) (ClockStamp p.key)) ps fits owner b p.writers)
+          _ | False = ice (Unadmitted (AdmittedWidth MKey WholeInstallation))
+
+        rangeFrom : Nat -> Nat -> List Nat
+        rangeFrom _ Z = []
+        rangeFrom i (S n) = i :: rangeFrom (S i) n
+
+    objectsOf : ClockPlan -> Outcome (List (DbObject lockEv))
+    objectsOf p =
+      let MkNonEmpty k0 ks = neMap fst p.keyColumns
+          keyIdents = MkNonEmpty (spell (UserColumn k0)) (map (spell . UserColumn) ks)
+          headQ = spellIn (InternalsSchema root) (ClockHead p.key)
+          headC = spell (Fixed ClockHeadColumn)
+          xactC = spell (Fixed XactColumn)
+          keyCols = neMap (\(u, ty) => StoredColumn (spell (UserColumn u)) ty (spell (ClockHeadNotNull p.key (HeadKeyColumn u))) Supplied)
+                        p.keyColumns
+          cols = appendList keyCols [ StoredColumn headC (TyBuiltin TInt8) (spell (ClockHeadNotNull p.key HeadValueColumn)) Supplied
+                                    , XactColumn xactC (spell (ClockHeadNotNull p.key HeadXactColumn)) ]
+          allCols = neToList keyIdents ++ [headC, xactC]
+          internals = spell (InternalsSchema root)
+          grants = map (\c => DbGrant InternalsRole (GrantSelect headQ c owner)) allCols
+                   ++ map (\c => DbGrant InternalsRole (GrantInsert InternalsWrites headQ c owner)) allCols
+                   ++ map (\c => DbGrant InternalsRole (GrantUpdate InternalsWrites headQ c owner)) [headC, xactC]
+          usage = map (\w => DbGrant WriterRole (GrantUsage internals w)) p.writers in
+      andThen (keyShapeOf keyIdents) $ \shape =>
+      andThen (stampFunction p headQ headC xactC (spell (UserColumn k0)) (map (spell . UserColumn) ks)) $ \fn =>
+      Done (DbTable (MkTableObj headQ Logged cols (spell (ClockHeadKey p.key), shape) []) :: grants ++ usage ++ [DbFunction fn])
+      where
+        appendList : NonEmpty a -> List a -> NonEmpty a
+        appendList (MkNonEmpty x xs) ys = MkNonEmpty x (xs ++ ys)

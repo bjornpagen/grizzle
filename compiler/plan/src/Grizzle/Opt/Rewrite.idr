@@ -298,6 +298,7 @@ mutual
   exprGrade (EClaim _)          = Total
   exprGrade (ELit _ _)          = Total
   exprGrade ETransactionTime    = Total
+  exprGrade (EStamp _ _ _)      = MayRaise
   exprGrade (EApply _ as)       = argsGrade as
   exprGrade (ECall _ _ _)       = MayRaise
   exprGrade (EAnd x y ys)       = alsoRaise (exprGrade x) (alsoRaise (exprGrade y) (exprsGrade ys))

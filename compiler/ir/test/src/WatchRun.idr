@@ -154,8 +154,8 @@ itemTag item tag = "\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":" ++ 
 -- A derived relation (item, tag) keyed by both, over the given atoms and projection.
 derived : String -> String -> String
 derived name rule = "{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[" ++ rule ++ ",\"heading\":[{\"name\":\"item\",\"type\":"
-  ++ "{\"kind\":\"refinement\",\"name\":\"ItemId\"}},{\"name\":\"tag\",\"type\":" ++ text32 ++ "}],\"kind\":\"derived\"},"
-  ++ "\"key\":[\"item\",\"tag\"],\"name\":\"" ++ name ++ "\"}"
+  ++ "{\"kind\":\"refinement\",\"name\":\"ItemId\"}},{\"name\":\"tag\",\"type\":" ++ text32 ++ "}],"
+  ++ "\"key\":{\"attributes\":[\"item\",\"tag\"],\"kind\":\"declared\"},\"kind\":\"derived\"},\"name\":\"" ++ name ++ "\"}"
 
 -- The function echo(t) returning its text as a relation, of the given volatility.
 echoFunction : String -> String
@@ -172,8 +172,8 @@ withCopies =
       rule = relationAtom "TagCopy2" ++ "]," ++ itemTag (attr 0 "item") (attr 0 "tag")
       query = "{\"body\":{\"arms\":[{\"atoms\":[" ++ rule
               ++ ",\"cardinality\":\"many\",\"name\":\"copies\",\"params\":[]}" in
-  replaceFirst "\"key\":[\"item\",\"tag\"],\"name\":\"Tag\"}]"
-    ("\"key\":[\"item\",\"tag\"],\"name\":\"Tag\"}," ++ derived "TagCopy" copy ++ "," ++ derived "TagCopy2" copy2 ++ "]")
+  replaceFirst "\"kind\":\"insertOnly\"}},\"name\":\"Tag\"}]"
+    ("\"kind\":\"insertOnly\"}},\"name\":\"Tag\"}," ++ derived "TagCopy" copy ++ "," ++ derived "TagCopy2" copy2 ++ "]")
   . replaceFirst "\"patterns\":[]}}}]}],\"refinements\"" ("\"patterns\":[]}}}]}," ++ query ++ "],\"refinements\"")
   . replaceFirst "\"watches\":[" "\"watches\":[{\"freshnessMillis\":1000,\"name\":\"copiesWatch\",\"query\":\"copies\"},"
 

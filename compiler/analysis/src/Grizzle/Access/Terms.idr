@@ -82,6 +82,7 @@ mutual
   effectsOf (EClaim _) = Pure
   effectsOf (ELit _ _) = Pure
   effectsOf ETransactionTime = Pure
+  effectsOf (EStamp _ _ _) = CallsFunction
   effectsOf (EApply f as) = joinEffects (raisesUnless (leakproofFn f)) (argsEffects as)
   effectsOf (ECall _ _ _) = CallsFunction
   effectsOf (EAnd x y ys) = joinEffects (effectsOf x) (joinEffects (effectsOf y) (listEffects ys))

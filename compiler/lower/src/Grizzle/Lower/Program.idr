@@ -902,6 +902,8 @@ record InstallationObjects (0 lockEv : DeclPath -> List LockKey -> Type) where
   internals : List (DbObject lockEv)
   helpers : List (DbObject lockEv)
   schema : SchemaObjects
+  ||| Every clock's head table, its privileges and its stamp function (Ddl.Objects.clockObjects).
+  clocks : List (DbObject lockEv)
   authority : List (DbObject lockEv)
   functions : List (DbObject lockEv)
 
@@ -911,17 +913,18 @@ inCreationOrder : InstallationObjects lockEv -> List (DbObject lockEv)
 inCreationOrder o =
   o.roles ++ o.internals ++ o.helpers ++ map DbSchema o.schema.schemas ++ map DbDomain o.schema.domains
     ++ map DbTable o.schema.tables ++ map DbForeignKey o.schema.foreignKeys ++ map DbIndex o.schema.indexes
-    ++ o.authority ++ o.functions
+    ++ o.clocks ++ o.authority ++ o.functions
 
 objectsOf : CheckedSchema -> LogicalSet -> PolicyViews -> StoragePlan -> CatalogRender -> IndexPlan -> Codebook
          -> (ps : Parts) -> Outcome (InstallationObjects (InstallationLocks ps.robust))
 objectsOf cs ls views sp render ip cb ps =
   andThen (tupleChecks render (relationsIR ls)) (\tc =>
   andThen (authorityObjects render (relationsIR ls) ps.roles views) (\authority =>
+  andThen (clockObjects cs render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole)) authority) (\clocks =>
   mapOutcome (\os =>
       MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins) (helperObjects cs render ps.root authority)
-        os authority ps.functions)
-    (schemaObjects cs cb render tc ip sp)))
+        os clocks authority ps.functions)
+    (schemaObjects cs cb render tc ip sp))))
 
 ||| What generating one checked installation writes, lowered from it once: every program's spec (its module value and
 ||| its prepared statements), every login's spec (its module value and data file), and every DDL object in creation

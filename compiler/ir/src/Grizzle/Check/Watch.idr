@@ -47,6 +47,7 @@ mutual
   exprForeign (EClaim _) = []
   exprForeign (ELit _ _) = []
   exprForeign ETransactionTime = [AtClock]
+  exprForeign (EStamp _ _ _) = [AtClock]
   exprForeign (EApply _ as) = argsForeign as
   exprForeign (ECall f _ as) = Calls f :: namedForeign as
   exprForeign (EAnd x y ys) = exprForeign x ++ exprForeign y ++ listForeign ys

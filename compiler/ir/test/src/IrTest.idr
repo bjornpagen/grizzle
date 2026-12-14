@@ -63,7 +63,7 @@ generatedObjs : List Obj
 generatedObjs =
   map Fixed [ FenceFn, DiagnoseFn, HandshakeFn, CacheProbeBumpFn, LeaseBindingFn, RecordPlanVerdictFn, InstallationTable
             , CacheProbeTable, BindingLeaseTable, PlanVerdictTable, BindingManifestTable, MigrationHistoryTable
-            , FenceConstraint, XactColumn, MultiplicityColumn, WeightColumn, CacheProbeCount, HelperCollapse
+            , FenceConstraint, XactColumn, MultiplicityColumn, WeightColumn, CacheProbeCount, ClockHeadColumn, HelperCollapse
             , HelperResolveReference, HelperIsXsdPattern, HelperUtf16Length, HelperCutBefore, HelperCutFrom, HelperAllen
             , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text
             , HelperShardOf, HelperPlusMillis, HelperUtcHour, ExtensionsSchema
@@ -108,6 +108,11 @@ generatedObjs =
      , ChangeTable (user "Ops") (user "Item"), ChangeTableIndex (user "Ops") (user "Item")
      , ChangeTable (user "Qti") (user "a_b_c"), ChangeTableIndex (user "Qti") (user "ZZ")
      , ChangeTable (user "Qti") (user "installation"), ChangeTable (user "cd") (user "Session")
+     , ClockHead (GroupClockKey (user "Qti") (user "TimebackKey")), ClockStamp (GroupClockKey (user "Qti") (user "TimebackKey"))
+     , ClockHead (ColumnClockKey (user "Qti") (user "Change") (user "at")), ClockStamp (ColumnClockKey (user "Qti") (user "g") (user "c")), ClockHeadKey (GroupClockKey (user "Qti") (user "TimebackKey"))
+     , ClockHeadNotNull (GroupClockKey (user "Qti") (user "TimebackKey")) (HeadKeyColumn (user "identifier"))
+     , ClockHeadNotNull (GroupClockKey (user "Qti") (user "TimebackKey")) HeadValueColumn
+     , ClockHeadNotNull (ColumnClockKey (user "Qti") (user "Change") (user "at")) HeadXactColumn
      , ClaimDomain (user "Session") (user "changed")
      , ReadRole (user "qti") (user "reader"), ReaderOwnerRole (user "reader"), MaintainerRole (user "reader")
      , PsqlLoginRole (user "qti") (user "maintainer"), UserSchema (user "read"), ReaderSchema (user "grizzle") ]

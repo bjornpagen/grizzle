@@ -79,6 +79,7 @@ mutual
   rowLocal (EParam _ _) = NotRowLocal ReadsParameter
   rowLocal (EClaim _) = NotRowLocal ReadsClaim
   rowLocal ETransactionTime = NotRowLocal ReadsTransactionTime
+  rowLocal (EStamp _ _ _) = NotRowLocal ReadsTransactionTime
   rowLocal (ECall fn _ _) = NotRowLocal (CallsFunction fn)
   rowLocal (EApply f as) with (fnVolatility f) proof immutable
     _ | Stable = NotRowLocal (CallsStable (fnKey f))

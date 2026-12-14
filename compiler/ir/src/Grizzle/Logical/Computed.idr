@@ -150,6 +150,7 @@ mutual
   factOf _ (ELit t (LitInteger n)) = (MkArgFact (if integral t then point n else tyInterval t) True, [])
   factOf _ (ELit t _) = (MkArgFact (tyInterval t) True, [])
   factOf env ETransactionTime = (MkArgFact unbounded False, [])
+  factOf env (EStamp _ t as) = (MkArgFact (tyInterval t) False, snd (argsFacts env as))
   factOf env (EApply f as) =
     let (facts, inner) = argsFacts env as
         result = applyInterval f (map argInterval facts)

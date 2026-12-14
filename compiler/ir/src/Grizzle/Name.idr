@@ -256,7 +256,8 @@ nameTags : List (String, String)
 nameTags =
   [ ("w", "WriteFn"), ("a", "ApplyFn"), ("t", "CompositeType"), ("st", "StagingTable"), ("d", "StoredTable")
   , ("s", "Statement"), ("v", "VerifyPrepared"), ("cr", "ClaimReader"), ("cw", "ClaimWriter"), ("cd", "ClaimDomain")
-  , ("ch", "ChangeTable"), ("pd", "ParameterDomain"), ("pc", "ParameterCheck") ]
+  , ("ch", "ChangeTable"), ("pd", "ParameterDomain"), ("pc", "ParameterCheck"), ("kh", "ClockHead")
+  , ("ks", "ClockStamp") ]
 
 public export
 tagListed : String -> String -> List (String, String) -> Bool
@@ -320,6 +321,11 @@ claimWriterTag = MkNameTag "cw" "ClaimWriter" Refl
 claimDomainTag = MkNameTag "cd" "ClaimDomain" Refl
 changeTableTag = MkNameTag "ch" "ChangeTable" Refl
 
+||| The leading tags of a clock's head table and of its stamp function.
+clockHeadTag, clockStampTag : NameTag
+clockHeadTag = MkNameTag "kh" "ClockHead" Refl
+clockStampTag = MkNameTag "ks" "ClockStamp" Refl
+
 contentTag : ContentKind -> Nat
 contentTag WriteFn = 0
 contentTag ApplyFn = 1
@@ -344,6 +350,8 @@ data FixedObj
   = FenceFn | DiagnoseFn | HandshakeFn | CacheProbeBumpFn | LeaseBindingFn | RecordPlanVerdictFn | TransitionFn
   | InstallationTable | CacheProbeTable | BindingLeaseTable | PlanVerdictTable | BindingManifestTable
   | MigrationHistoryTable | GenerationTable | AcceptedContractTable | ContractTable | ContractMemberTable | FenceConstraint | TransitionConstraint | GuardConstraint | XactColumn | MultiplicityColumn | WeightColumn | CacheProbeCount
+  -- a clock head's last stamp (Name.ClockHead)
+  | ClockHeadColumn
   | HelperCollapse | HelperResolveReference | HelperIsXsdPattern | HelperUtf16Length | HelperCutBefore
   | HelperCutFrom | HelperAllen | HelperWall | HelperSetUnion | HelperSetIntersection | HelperSetDifference
   | HelperUtf8Bytes | HelperUtf8Text | HelperShardOf | HelperPlusMillis | HelperUtcHour
@@ -383,6 +391,7 @@ fixedText TransitionConstraint = "grizzle__transition"
 fixedText GuardConstraint = "grizzle__guard"
 fixedText XactColumn = "__xact"
 fixedText MultiplicityColumn = "__cnt"
+fixedText ClockHeadColumn = "__head"
 fixedText WeightColumn = "__w"
 fixedText CacheProbeCount = "n"
 fixedText HelperCollapse = "collapse"
@@ -447,7 +456,7 @@ allFixed : List FixedObj
 allFixed =
   [ FenceFn, DiagnoseFn, HandshakeFn, CacheProbeBumpFn, LeaseBindingFn, RecordPlanVerdictFn, InstallationTable
   , CacheProbeTable, BindingLeaseTable, PlanVerdictTable, BindingManifestTable, MigrationHistoryTable
-  , FenceConstraint, XactColumn, MultiplicityColumn, WeightColumn, CacheProbeCount, HelperCollapse
+  , FenceConstraint, XactColumn, MultiplicityColumn, WeightColumn, CacheProbeCount, ClockHeadColumn, HelperCollapse
   , HelperResolveReference, HelperIsXsdPattern, HelperUtf16Length, HelperCutBefore, HelperCutFrom, HelperAllen
   , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text, HelperShardOf, HelperPlusMillis
   , HelperUtcHour, ExtensionsSchema
@@ -543,6 +552,7 @@ fixedTag LocalP = 74
 fixedTag LocalT = 75
 fixedTag LargeObjectGuardFn = 76
 fixedTag LargeObjectConstraint = 77
+fixedTag ClockHeadColumn = 78
 
 export
 Eq FixedObj where
@@ -764,6 +774,49 @@ Eq DeltaSign where
   DeltaPlus == DeltaPlus = True
   _ == _ = False
 
+||| Whose clock a head table or a stamp function serves: a lock group's (its layer and name), whose stamps every
+||| relation clocked under the group shares, or one stamped column's own (its relation's layer and name, and the
+||| column).
+public export
+data ClockKey : Type where
+  GroupClockKey : (layer : UserName) -> (group : UserName) -> ClockKey
+  ColumnClockKey : (layer : UserName) -> (relation : UserName) -> (column : UserName) -> ClockKey
+
+export
+Eq ClockKey where
+  GroupClockKey l g == GroupClockKey m h = andB (l == m) (g == h)
+  ColumnClockKey l r c == ColumnClockKey m q d = andB (l == m) (andB (r == q) (c == d))
+  _ == _ = False
+
+-- A clock key's segments after its class's tag: `g`, the layer and the group; or `c`, the layer, the relation and
+-- the column (two shapes of two lengths, so each reads back as one).
+export
+clockSegments : ClockKey -> List String
+clockSegments (GroupClockKey l g) = ["g", userNameText l, userNameText g]
+clockSegments (ColumnClockKey l r c) = ["c", userNameText l, userNameText r, userNameText c]
+
+||| A clock head table's columns: each column of the clock's key (the stamped relation's, by name), the head (its last
+||| stamp, Fixed ClockHeadColumn) and the transaction that took it (Fixed XactColumn).
+public export
+data HeadColumn : Type where
+  HeadKeyColumn : UserName -> HeadColumn
+  HeadValueColumn : HeadColumn
+  HeadXactColumn : HeadColumn
+
+export
+Eq HeadColumn where
+  HeadKeyColumn a == HeadKeyColumn b = a == b
+  HeadValueColumn == HeadValueColumn = True
+  HeadXactColumn == HeadXactColumn = True
+  _ == _ = False
+
+-- A head column's NOT NULL's segments after the head's tag, in its table's own constraint namespace: `kh__nk__<column>`,
+-- `kh__nh`, `kh__nx`.
+headNotNullSegments : HeadColumn -> List String
+headNotNullSegments (HeadKeyColumn c) = ["nk", userNameText c]
+headNotNullSegments HeadValueColumn = ["nh"]
+headNotNullSegments HeadXactColumn = ["nx"]
+
 ||| Every object grizzle names.
 public export
 data Obj : Type where
@@ -855,6 +908,17 @@ data Obj : Type where
   ||| schema's relation namespace, where an index lives. A change table has no key: it is insert-only, two statements
   ||| of one transaction may append one route, and a route's text may have no byte bound.
   ChangeTableIndex : (layer : UserName) -> (relation : UserName) -> Obj
+  ||| A clock's head table, in the internals schema: its key columns (the clock's key) and the last stamp taken there
+  ||| with the transaction that took it, one row per key: `kh__g__<layer>__<group>` or `kh__c__<layer>__<relation>__<column>`.
+  ClockHead : ClockKey -> Obj
+  ||| A clock's stamp function, in the internals schema: the stamp a write takes at a key, greatest(the transaction
+  ||| time in microseconds, the head + 1), the head advanced to it; a transaction that stamped there already takes its
+  ||| own stamp again: `ks__g__...` or `ks__c__...`.
+  ClockStamp : ClockKey -> Obj
+  ||| A clock head table's primary key (and its index), on the clock's key: `kh__...__pkey`.
+  ClockHeadKey : ClockKey -> Obj
+  ||| A clock head table's NOT NULL of one column, in that table's own constraint namespace.
+  ClockHeadNotNull : ClockKey -> HeadColumn -> Obj
   ||| A write function's delta of a relation, a statement-local name numbered by the function: `dm_<n>` (Δ⁻),
   ||| `dp_<n>` (Δ⁺); a number, not the relation's name, so relations of one name in two schema layers never collide.
   DeltaOf : DeltaSign -> Bits32 -> Obj
@@ -899,6 +963,10 @@ Eq Obj where
   ClaimDomain c f == ClaimDomain d g = andB (c == d) (f == g)
   ChangeTable l a == ChangeTable m b = andB (l == m) (a == b)
   ChangeTableIndex l a == ChangeTableIndex m b = andB (l == m) (a == b)
+  ClockHead k == ClockHead j = k == j
+  ClockStamp k == ClockStamp j = k == j
+  ClockHeadKey k == ClockHeadKey j = k == j
+  ClockHeadNotNull k c == ClockHeadNotNull j d = andB (k == j) (c == d)
   DeltaOf s r == DeltaOf t q = andB (s == t) (r == q)
   _ == _ = False
 
@@ -912,6 +980,8 @@ data Space
   | TableConstraintSpace UserName
   -- one internals table's own constraint namespace
   | InternalTableConstraintSpace InternalTable
+  -- one clock head table's own constraint namespace
+  | ClockHeadConstraintSpace ClockKey
   -- the handshake function's result columns
   | HandshakeResultSpace
   -- the reader schema's views and functions (one entry per principal and relation, a view or a function)
@@ -937,6 +1007,7 @@ Eq Space where
   InternalFunctionSpace == InternalFunctionSpace = True
   TableConstraintSpace a == TableConstraintSpace b = a == b
   InternalTableConstraintSpace a == InternalTableConstraintSpace b = a == b
+  ClockHeadConstraintSpace a == ClockHeadConstraintSpace b = a == b
   HandshakeResultSpace == HandshakeResultSpace = True
   ReaderSpace == ReaderSpace = True
   PublishedSpace == PublishedSpace = True
@@ -970,6 +1041,7 @@ fixedSpace LargeObjectGuardFn = InternalFunctionSpace
 fixedSpace LargeObjectConstraint = ConstraintSpace
 fixedSpace XactColumn = ColumnSpace
 fixedSpace MultiplicityColumn = ColumnSpace
+fixedSpace ClockHeadColumn = ColumnSpace
 fixedSpace WeightColumn = ColumnSpace
 fixedSpace CacheProbeCount = InternalColumnSpace
 fixedSpace HelperCollapse = InternalFunctionSpace
@@ -1085,6 +1157,10 @@ spaceOf (ClaimAccessor _ _ _) = InternalFunctionSpace
 spaceOf (ClaimDomain _ _) = InternalRelationSpace
 spaceOf (ChangeTable _ _) = InternalRelationSpace
 spaceOf (ChangeTableIndex _ _) = InternalRelationSpace
+spaceOf (ClockHead _) = InternalRelationSpace
+spaceOf (ClockStamp _) = InternalFunctionSpace
+spaceOf (ClockHeadKey _) = InternalRelationSpace
+spaceOf (ClockHeadNotNull k _) = ClockHeadConstraintSpace k
 spaceOf (DeltaOf _ _) = LocalSpace
 
 ||| Whether a namespace holds tag-led names (the installation's internals relations, functions and columns, and the
@@ -1348,6 +1424,7 @@ fixedLead LargeObjectGuardFn = ByFixed LargeObjectGuardFn Refl
 fixedLead LargeObjectConstraint = ByFixed LargeObjectConstraint Refl
 fixedLead XactColumn = ByFixed XactColumn Refl
 fixedLead MultiplicityColumn = ByFixed MultiplicityColumn Refl
+fixedLead ClockHeadColumn = ByFixed ClockHeadColumn Refl
 fixedLead WeightColumn = ByFixed WeightColumn Refl
 fixedLead CacheProbeCount = ByFixed CacheProbeCount Refl
 fixedLead HelperCollapse = ByFixed HelperCollapse Refl
@@ -1453,6 +1530,10 @@ leadOf (ClaimAccessor WriterClaims _ _) = ByTag claimWriterTag Refl
 leadOf (ClaimDomain _ _) = ByTag claimDomainTag Refl
 leadOf (ChangeTable _ _) = ByTag changeTableTag Refl
 leadOf (ChangeTableIndex _ _) = ByTag changeTableTag Refl
+leadOf (ClockHead _) = ByTag clockHeadTag Refl
+leadOf (ClockStamp _) = ByTag clockStampTag Refl
+leadOf (ClockHeadKey _) = ByTag clockHeadTag Refl
+leadOf (ClockHeadNotNull _ _) = ByTag clockHeadTag Refl
 leadOf (DeltaOf _ _) = Untagged Refl
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -1524,6 +1605,10 @@ spelling (ClaimAccessor WriterClaims c f) = (Quoted, underscored [claimWriterTag
 spelling (ClaimDomain c f) = (Quoted, underscored [claimDomainTag.word, userNameText c, userNameText f])
 spelling (ChangeTable l r) = (Quoted, underscored [changeTableTag.word, userNameText l, userNameText r])
 spelling (ChangeTableIndex l r) = (Quoted, underscored [changeTableTag.word, userNameText l, userNameText r, "xid"])
+spelling (ClockHead k) = (Quoted, underscored (clockHeadTag.word :: clockSegments k))
+spelling (ClockStamp k) = (Quoted, underscored (clockStampTag.word :: clockSegments k))
+spelling (ClockHeadKey k) = (Quoted, underscored (clockHeadTag.word :: clockSegments k ++ ["pkey"]))
+spelling (ClockHeadNotNull _ c) = (Quoted, underscored (clockHeadTag.word :: headNotNullSegments c))
 spelling (DeltaOf DeltaMinus n) = (Bare, underscored ["dm", show n])
 spelling (DeltaOf DeltaPlus n) = (Bare, underscored ["dp", show n])
 
@@ -1681,6 +1766,28 @@ localIn ["dm", n] = mapLookup (DeltaOf DeltaMinus) (parseBits32 n)
 localIn ["dp", n] = mapLookup (DeltaOf DeltaPlus) (parseBits32 n)
 localIn _ = Missing
 
+-- A clock's head or stamp function read back from its segments, under its class's tag.
+clockIn : NameTag -> (ClockKey -> Obj) -> List String -> Lookup Obj
+clockIn tag k [t, "g", l, g] = if t == tag.word
+  then case (userSeg l, userSeg g) of
+    (Found lu, Found gu) => Found (k (GroupClockKey lu gu))
+    _ => Missing
+  else Missing
+clockIn tag k [t, "c", l, r, c] = if t == tag.word
+  then case (userSeg l, userSeg r, userSeg c) of
+    (Found lu, Found ru, Found cu) => Found (k (ColumnClockKey lu ru cu))
+    _ => Missing
+  else Missing
+clockIn _ _ _ = Missing
+
+-- A clock head's primary key read back: its head's segments and `pkey`.
+clockKeyIn : List String -> Lookup Obj
+clockKeyIn segs = case reverse segs of
+  "pkey" :: rest => case clockIn clockHeadTag ClockHead (reverse rest) of
+    Found (ClockHead k) => Found (ClockHeadKey k)
+    _ => Missing
+  _ => Missing
+
 accessorIn : List String -> Lookup Obj
 accessorIn [t, c, f] = case (userSeg c, userSeg f) of
   (Found cu, Found fu) =>
@@ -1719,7 +1826,8 @@ parse RoleSpace t = firstFound id
 parse RelationSpace t = firstFound id [derivedIn RelationSpace (segments t), mapLookup UserRelation (userSeg t)]
 parse InternalRelationSpace t =
   firstFound id [ fixedIn InternalRelationSpace t, contentIn InternalRelationSpace (segments t), internalKeyIn (segments t)
-                , claimDomainIn (segments t), changeIn (segments t) ]
+                , claimDomainIn (segments t), changeIn (segments t), clockIn clockHeadTag ClockHead (segments t)
+                , clockKeyIn (segments t) ]
   where
     both : (UserName -> UserName -> Obj) -> String -> String -> Lookup Obj
     both k a b = case (userSeg a, userSeg b) of
@@ -1754,6 +1862,11 @@ parse (TableConstraintSpace on) t = mapLookup (TableConstraint on) (case segment
       (Found pu, Found ou) => Found (PolicyOf pu ou)
       _ => Missing
     _ => Missing)
+parse (ClockHeadConstraintSpace k) t = case segments t of
+  ["kh", "nk", c] => mapLookup (ClockHeadNotNull k . HeadKeyColumn) (userSeg c)
+  ["kh", "nh"] => Found (ClockHeadNotNull k HeadValueColumn)
+  ["kh", "nx"] => Found (ClockHeadNotNull k HeadXactColumn)
+  _ => Missing
 parse (InternalTableConstraintSpace tb) t = case segments t of
   [c, "not_null"] => mapLookup (InternalConstraint tb . InternalNotNull) (columnNamed c)
   [t', c, "check"] => if t' == tableText tb then mapLookup (InternalConstraint tb . InternalCheck) (columnNamed c) else Missing
@@ -1767,7 +1880,8 @@ parse (InternalTableConstraintSpace tb) t = case segments t of
   _ => Missing
 parse FunctionSpace t = mapLookup UserFunction (userSeg t)
 parse InternalFunctionSpace t =
-  firstFound id [fixedIn InternalFunctionSpace t, contentIn InternalFunctionSpace (segments t), accessorIn (segments t)]
+  firstFound id [ fixedIn InternalFunctionSpace t, contentIn InternalFunctionSpace (segments t), accessorIn (segments t)
+                , clockIn clockStampTag ClockStamp (segments t) ]
 parse ColumnSpace t = firstFound id [fixedIn ColumnSpace t, mapLookup UserColumn (userSeg t)]
 parse LocalSpace t = firstFound id [fixedIn LocalSpace t, localIn (segments t)]
 parse StatementSpace t = contentIn StatementSpace (segments t)
@@ -1845,11 +1959,13 @@ spaceRank HandshakeResultSpace = 14
 spaceRank ReaderSpace = 15
 spaceRank PublishedSpace = 16
 spaceRank ImportsSpace = 17
+spaceRank (ClockHeadConstraintSpace _) = 18
 
 -- A namespace's identity: its rank, and the table it belongs to (empty for a database- or schema-wide one).
 spaceKey : Space -> (Nat, String)
 spaceKey (TableConstraintSpace t) = (spaceRank (TableConstraintSpace t), userNameText t)
 spaceKey (InternalTableConstraintSpace t) = (spaceRank (InternalTableConstraintSpace t), tableText t)
+spaceKey (ClockHeadConstraintSpace k) = (spaceRank (ClockHeadConstraintSpace k), joinBy "__" (clockSegments k))
 spaceKey sp = (spaceRank sp, "")
 
 keyed : Obj -> (((Nat, String), String), Obj)

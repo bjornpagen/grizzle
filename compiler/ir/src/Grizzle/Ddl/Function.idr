@@ -115,6 +115,16 @@ mintInternal n ps r fits owner body ls =
     source (Writes w) = SqlSource w LTEZero
     source (Refuses why how) = RefusingSource why how
 
+||| A clock's stamp function (Ddl.Clock): VOLATILE SQL of its parameters (the transaction time, then the clock key),
+||| its body the head's upsert returning the stamp, SECURITY DEFINER owned by the internals role (which alone writes the
+||| clock's head table), callable by exactly the writer roles that write a relation stamped on the clock.
+export
+mintClockStamp : (name : QualIdent) -> (ps : List FnParam) -> (0 _ : (length ps + 0 <= 100) = True)
+              -> RoleRef InternalsRole -> SqlBody 0 -> (writers : List (RoleRef WriterRole)) -> FunctionObj
+mintClockStamp n ps fits owner body ws =
+  MkFunctionObj n ps (ResultType (TyBuiltin TInt8)) fits Volatile (DefinerOwnedBy (roleIdent owner)) (SqlSource body LTEZero)
+    (map roleIdent ws)
+
 ||| An installed helper (Scalar.Helpers): an IMMUTABLE SQL function, SECURITY INVOKER with no proconfig, its body the
 ||| helper's one-row SELECT, callable by exactly `writers`: the roles that evaluate a term calling it. PostgreSQL checks
 ||| EXECUTE as the role computing a stored generated column (and a write's check of a supplied computed value runs in
