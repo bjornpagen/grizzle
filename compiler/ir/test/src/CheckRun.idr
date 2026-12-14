@@ -18,6 +18,8 @@ import Grizzle.Desc.Interface
 import Grizzle.Check.Published
 import Grizzle.Check.Schema.Resolved
 import ElabRun
+import SideRun
+import DerivedRun
 
 %default total
 
@@ -191,4 +193,6 @@ main = do
   sw <- traverse (\(what, ok) => check what ok) setWiseAlignChecks
   pb <- traverse (\(what, ok) => check what ok) publishedChecks
   el <- elabChecks
-  if all id ([b, t1, t2, e1, e2, i1, i2, el] ++ pb ++ sw) then exitSuccess else exitWith (ExitFailure 1)
+  sd <- sideChecks
+  dr <- derivedChecks
+  if all id ([b, t1, t2, e1, e2, i1, i2, el, sd, dr] ++ pb ++ sw) then exitSuccess else exitWith (ExitFailure 1)
