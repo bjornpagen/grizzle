@@ -484,7 +484,8 @@ putChecks (MkPlannedReads _ _ ws) = case ws of
     (if isSuffixOf "publish" w then [] else ["the write planned is " ++ w])
     ++ (if isPrefixOf "guard " g then [] else ["its first statement is not the guard decision: " ++ g])
     ++ (case filter (isPrefixOf "change ") rest of
-          [ch] => if isInfixOf " ON CONFLICT (" ch && isInfixOf " DO UPDATE SET " ch then [] else ["its change is not an upsert: " ++ ch]
+          [ch] => (if isInfixOf " ON CONFLICT (" ch && isInfixOf " DO UPDATE SET " ch then [] else ["its change is not an upsert: " ++ ch])
+                  ++ (if isInfixOf " WHERE pg_catalog.record_image_ne(ROW(" ch && isInfixOf "), ROW(excluded." ch then [] else ["an identical replay rewrites its row: " ++ ch])
           other => ["it is not one change: " ++ show rest])
   _ => ["the writes planned are " ++ show ws]
 

@@ -79,8 +79,13 @@ projectDml (DmlInsert target occ cols conflict returning) e =
     conflictOf : InsertConflict -> OnConflict
     conflictOf RefuseConflict = NoConflict
     conflictOf (SkipConflict cols') = ConflictNothing (ConflictCols cols')
+    -- a put rewrites a stored row only where its values differ from the submitted ones, so an identical replay
+    -- leaves the row (no new row version, no change a watcher sees); record_image_ne compares stored images, so a
+    -- type whose = is not identity (-0 and +0, numeric scale) still counts as a change, and json, xml and point,
+    -- which have no <>, compare
     conflictOf (ReplaceConflict key values) =
-      ConflictUpdate (ConflictCols key) (map (\c => MkSetAssign c (EExcluded c)) values) NoWhere
+      ConflictUpdate (ConflictCols key) (map (\c => MkSetAssign c (EExcluded c)) values)
+        (WhereExpr (EFnCall (Catalog FnRecordImageNe) [ERow (map (\c => ECol (aliasIdent occ) c) values), ERow (map EExcluded values)]))
 projectDml (DmlUpdate target occ _ keyIdent _ key sets guard srcName returning) e =
   case (statementOf OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
     (Right q, Right items) =>
