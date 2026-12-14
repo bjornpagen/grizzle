@@ -726,6 +726,21 @@ pageChecks (MkPlannedReads rs _ _) = case filter (\r => isSuffixOf "pageOwnerIde
             _ => [which ++ " scans more than LiveOwner"])
     scanOnce which _ ps = [which ++ " is " ++ show (length ps) ++ " problems"]
 
+-- A result column the head computes (R6's GZ0090: a read projecting a sum's `cases` over Item.shape, or
+-- lowerAscii(title)), ordered by the canonical whole-heading order. fixtures/computed-after-key.desc (squareSides:
+-- id, then the cases term): the computed column follows Item's key, which determines it, so it breaks no tie and is
+-- dropped from the order: ORDER BY id, delivered by Item's key index, no sort. fixtures/computed-first.desc
+-- (squareSides as `fold`, lowerAscii(title), then id): the computed column leads, no scan delivers it, so the region
+-- sorts its output once, by the output column's label then id. Never a refusal.
+computedChecks : (sorts : Bool) -> (order : String) -> Planned -> List String
+computedChecks sorts order (MkPlannedReads rs _ _) = case filter (\r => isSuffixOf "squareSides" r.name) rs of
+  [r] =>
+    (if isSuffixOf (" ORDER BY " ++ order) r.sql then [] else [r.name ++ ": does not order by " ++ order ++ ": " ++ r.sql])
+    ++ (case r.plan of
+          [p] => if p.sorted == sorts then [] else [r.name ++ (if sorts then ": does not sort its output" else ": sorts its output")]
+          ps => [r.name ++ ": is " ++ show (length ps) ++ " problems"])
+  _ => ["squareSides is not planned once: " ++ show (map (.name) rs)]
+
 -- One fixture's failures under its checks.
 covering
 fixtureFailures : (0 pg : Pg19Assumed) -> String -> (Planned -> List String) -> IO (List String)
@@ -1018,4 +1033,7 @@ catalogueFailures = do
   dr2 <- (refusalFailures pg) "fixtures/door-two-logins.desc" ["under two logins"]
   -- a tool whose program no login's principal serves: refused at the tool
   dr3 <- (refusalFailures pg) "fixtures/door-unserved.desc" ["calls a program no login's principal serves"]
-  pure (dr1 ++ dr2 ++ dr3 ++ r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ oe ++ zp)
+  -- computed result columns: dropped from the order behind a key that determines them, else sorted by once
+  ca <- (fixtureFailures pg) "fixtures/computed-after-key.desc" (computedChecks False "g__0.\"id\"")
+  cf <- (fixtureFailures pg) "fixtures/computed-first.desc" (computedChecks True "\"fold\", g__0.\"id\"")
+  pure (dr1 ++ dr2 ++ dr3 ++ r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ oe ++ zp ++ ca ++ cf)

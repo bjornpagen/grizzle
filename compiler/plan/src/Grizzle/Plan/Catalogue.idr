@@ -496,7 +496,7 @@ occurrencesOf ixp e = case e.node of
 cursorOf : JsonPath -> (h : Heading) -> Rel [] [] h -> Outcome (List1 Attribute)
 cursorOf at h r = andThen (decompose r) (\rs => case rs.regions of
   (e :: _) => case e.want of
-    Wants ks => andThen (gatherAll (\k => case indexList k.output h.attributes of
+    Wants ks => andThen (gatherAll (\k => case indexList (keyOutput k) h.attributes of
                                             Found a => Done a
                                             Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectNode at)))) ks) (\as =>
       case as of

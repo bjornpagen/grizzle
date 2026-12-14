@@ -46,7 +46,7 @@ Wanting want = MkJoinRegion (MkHeading [] Refl) (\_, _ => atMost 1) [Delta] [] [
 ||| A key of order over the delta's column.
 public export
 ByColumn : SortKey 1
-ByColumn = MkSortKey (MkColRef FZ (MkOccId 0) Column) SortAsc
+ByColumn = MkSortKey (SortColumn (MkColRef FZ (MkOccId 0) Column)) SortAsc
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- A plan states no sort only where its scans deliver the wanted order.

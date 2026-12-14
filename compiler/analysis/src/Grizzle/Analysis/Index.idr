@@ -522,14 +522,17 @@ demandsOfRegion deps origin node region want f = mapOutcome concat (gatherAll at
     -- the atom's columns in the wanted order, when its scan alone delivers it
     orderOf : (Bits32 -> Bool) -> AtomAt q at -> List Bits32
     orderOf isText a = case want of
-      Wants ks =>
-        if all (\k => andB (k.atom == atomPosition a) (andB (isAsc k.dir) (not (isText k.column)))) ks
-          then map (.column) ks else []
+      Wants ks => case gatherOn ks of
+        Found cs => cs
+        Missing => []
       _ => []
       where
-        isAsc : Direction -> Bool
-        isAsc Asc = True
-        isAsc Desc = False
+        -- each key an ascending column of this atom, no text of no byte bound: its columns in order
+        gatherOn : List WantedKey -> Lookup (List Bits32)
+        gatherOn [] = Found []
+        gatherOn (ColumnKey b c _ Asc :: rest) =
+          if andB (b == atomPosition a) (not (isText c)) then mapLookup (c ::) (gatherOn rest) else Missing
+        gatherOn _ = Missing
 
     atomDemands : AtomAt q at -> Outcome (List SeekDemand)
     atomDemands a =

@@ -234,7 +234,7 @@ mergesOrdered r (Join m _ _ o i) =
     si = relsOf i
 
     asc : List (ColRef n) -> List (SortKey n)
-    asc = map (\c => MkSortKey c SortAsc)
+    asc = map (\c => MkSortKey (SortColumn c) SortAsc)
 
     ordered : Edge n -> Bool
     ordered e = case e.equi of

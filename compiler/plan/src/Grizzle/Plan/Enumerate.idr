@@ -295,7 +295,7 @@ joinCost r plan m sh probed rows o i =
     (planKey plan)
 
 ascending : List (ColRef n) -> List (SortKey n)
-ascending = map (\c => MkSortKey c SortAsc)
+ascending = map (\c => MkSortKey (SortColumn c) SortAsc)
 
 ||| A join shape the edges between `o` (outer) and `i` (inner) admit, with the predicates it applies and the relations
 ||| it consumes. A semijoin or antijoin runs only with its whole inner side as the join's inner side; a semijoin whose
@@ -566,7 +566,9 @@ reCol : Renumber n m -> ColRef n -> Either FenceRefusal (ColRef m)
 reCol f c = map (\r => MkColRef r c.occurrence c.col) (f c.rel)
 
 reKey : Renumber n m -> SortKey n -> Either FenceRefusal (SortKey m)
-reKey f k = map (\c => MkSortKey c k.dir) (reCol f k.column)
+reKey f k = case k.term of
+  SortColumn c => map (\c' => MkSortKey (SortColumn c') k.dir) (reCol f c)
+  SortOutput l => Right (MkSortKey (SortOutput l) k.dir)
 
 reSide : Renumber n m -> (RelSet n -> RelSet m) -> Side n -> Either FenceRefusal (Side m)
 reSide f fs s = map (\a => MkSide a (fs s.rest)) (f s.first)

@@ -270,15 +270,28 @@ sortDirEq SortAsc SortAsc = True
 sortDirEq SortDesc SortDesc = True
 sortDirEq _ _ = False
 
+||| What a key of order sorts by: a column of a region's relation (which an index scan can deliver), or an output column
+||| of the statement by its label (a term the statement computes, which no scan delivers).
+public export
+data SortTerm : Nat -> Type where
+  SortColumn : ColRef n -> SortTerm n
+  SortOutput : SqlIdent -> SortTerm n
+
+export
+Eq (SortTerm n) where
+  SortColumn a == SortColumn b = a == b
+  SortOutput a == SortOutput b = a == b
+  _ == _ = False
+
 public export
 record SortKey (n : Nat) where
   constructor MkSortKey
-  column : ColRef n
+  term : SortTerm n
   dir : SortDir
 
 export
 Eq (SortKey n) where
-  a == b = andB (a.column == b.column) (sortDirEq a.dir b.dir)
+  a == b = andB (a.term == b.term) (sortDirEq a.dir b.dir)
 
 ||| `isOrderPrefix want have`: rows ordered by `have` are ordered by `want`.
 public export
@@ -1131,8 +1144,8 @@ topSortOf r p with (isOrderPrefix r.want (deliveredOrder r p)) proof delivers
 inKeyOrderOf : (r : JoinRegion ip fv n) -> JoinPlan r -> JoinPlan r -> RelSet n -> Edge n -> List1 (ColRef n, ColRef n) -> Bool
 inKeyOrderOf r o i so e keys =
   let ks = if subsetOf e.left so then forget keys else map (\kv => (snd kv, fst kv)) (forget keys)
-   in andB (isOrderPrefix (map (\c => MkSortKey c SortAsc) (map fst ks)) (deliveredOrder r o))
-           (isOrderPrefix (map (\c => MkSortKey c SortAsc) (map snd ks)) (deliveredOrder r i))
+   in andB (isOrderPrefix (map (\c => MkSortKey (SortColumn c) SortAsc) (map fst ks)) (deliveredOrder r o))
+           (isOrderPrefix (map (\c => MkSortKey (SortColumn c) SortAsc) (map snd ks)) (deliveredOrder r i))
 
 ||| The viability of a method, the one test the enumeration generates by and the validator checks by: no made-unique
 ||| inner side is probed (PostgreSQL never parameterizes one); a probed inner side only below a plain or memoizing

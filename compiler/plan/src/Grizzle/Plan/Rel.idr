@@ -43,7 +43,7 @@ data PageStmt = WholeResult | FirstPage | AfterAnchor
 -- A page's anchor in a region: none, or on atom `atom` over the order's keys (each a column of it, one direction).
 data Anchor : Type where
   NoAnchor : Anchor
-  AnchorOn : (atom : Nat) -> List1 WantedKey -> Anchor
+  AnchorOn : (atom : Nat) -> (columns : List1 Bits32) -> Direction -> Anchor
 
 sameDirection : Direction -> Direction -> Bool
 sameDirection Asc Asc = True
@@ -204,6 +204,9 @@ record DraftCol where
   occurrence : OccId
   col : SqlIdent
 
+||| A key of the region's wanted order: a column of one of its relations, or an output column by its label.
+data DraftKey = DraftColumn DraftCol | DraftOutput SqlIdent
+
 ||| A planned access, the relations its probes read and the order it delivers by position.
 record DraftAccess (0 ip : IndexPlan) (0 source : RelSource 0) where
   constructor MkDraftAccess
@@ -244,11 +247,11 @@ finBelow (S _) Z = Found FZ
 finBelow (S k) (S i) = mapLookup FS (finBelow k i)
 
 ||| Every position of a draft region as its Fin, refused (an internal error) past the region's relations.
-atWidth : (ds : List (DraftRel ip)) -> List DraftEdge -> List (PredRef, Nat) -> List (DraftCol, SortDir)
+atWidth : (ds : List (DraftRel ip)) -> List DraftEdge -> List (PredRef, Nat) -> List (DraftKey, SortDir)
         -> Either PlanRefusal (AtWidth ip (length ds))
 atWidth ds es ls ks =
   [| MkAtWidth (traverse rel (fromList ds)) (traverseE edge es)
-              (traverseE (\pr => map (MkLocalPred (fst pr)) (at (snd pr))) ls) (traverseE key ks) |]
+              (traverseE (\pr => map (MkLocalPred (fst pr)) (at (snd pr))) ls) (traverseE wantKey ks) |]
   where
     at : Nat -> Either PlanRefusal (Fin (length ds))
     at i = case finBelow (length ds) i of
@@ -262,7 +265,11 @@ atWidth ds es ls ks =
     col c = map (\f => MkColRef f c.occurrence c.col) (at c.rel)
 
     key : (DraftCol, SortDir) -> Either PlanRefusal (SortKey (length ds))
-    key (c, d) = map (\x => MkSortKey x d) (col c)
+    key (c, d) = map (\x => MkSortKey (SortColumn x) d) (col c)
+
+    wantKey : (DraftKey, SortDir) -> Either PlanRefusal (SortKey (length ds))
+    wantKey (DraftColumn c, d) = key (c, d)
+    wantKey (DraftOutput l, d) = Right (MkSortKey (SortOutput l) d)
 
     edge : DraftEdge -> Either PlanRefusal (Edge (length ds))
     side : List1 Nat -> Either PlanRefusal (Side (length ds))
@@ -288,7 +295,7 @@ atWidth ds es ls ks =
 
 ||| A draft region of at least one relation at its width (`S w`): a region of none is no join problem (Plan.Node's
 ||| OneRow plans a rule of no atom; inside a union or beside an existence test one is not planned yet).
-regionAtWidth : List (DraftRel ip) -> List DraftEdge -> List (PredRef, Nat) -> List (DraftCol, SortDir)
+regionAtWidth : List (DraftRel ip) -> List DraftEdge -> List (PredRef, Nat) -> List (DraftKey, SortDir)
               -> Either PlanRefusal (w : Nat ** AtWidth ip (S w))
 regionAtWidth [] _ _ _ = Left (FormNotPlanned "a rule reading no relation inside a union or beside an existence test")
 regionAtWidth (d :: ds) es ls ks = map (\a => (length ds ** a)) (atWidth (d :: ds) es ls ks)
@@ -612,21 +619,30 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
         Missing => Missing
       Missing => Missing
 
+    -- The keys after the first, each a column of atom `a` in direction `d`: their columns.
+    columnsOn : Bits32 -> Direction -> List WantedKey -> Lookup (List Bits32)
+    columnsOn _ _ [] = Found []
+    columnsOn a d (ColumnKey b c _ e :: rest) =
+      if andB (a == b) (sameDirection d e) then mapLookup (c ::) (columnsOn a d rest) else Missing
+    columnsOn _ _ _ = Missing
+
     -- An after-anchor page's anchor: the region's wanted order, every key a column of one atom in one direction (one
     -- row comparison; a page over keys of two atoms or two directions is not planned yet).
     anchor : Either PlanRefusal Anchor
     anchor = case (inp.page, want) of
-      (AfterAnchor, Wants (k :: ks)) =>
-        if all (\x => andB (x.atom == k.atom) (sameDirection x.dir k.dir)) ks then Right (AnchorOn (toNat k.atom) (k ::: ks))
-          else Left (FormNotPlanned "a page whose order spans two relations or two directions")
+      (AfterAnchor, Wants (ColumnKey a c _ d :: ks)) => case columnsOn a d ks of
+        Found cs => Right (AnchorOn (toNat a) (c ::: cs) d)
+        Missing => Left (FormNotPlanned "a page whose order spans two relations, two directions or a computed column")
+      (AfterAnchor, Wants (ComputedKey _ _ _ :: _)) => Left (FormNotPlanned "a page ordered by a computed column")
       (AfterAnchor, Wants []) => Left (FormNotPlanned "a page of a read of at most one row")
       _ => Right NoAnchor
 
     -- The anchor's columns on atom `i`, in the order's order: none off its atom.
     anchorCols : Nat -> List Bits32
     anchorCols i = case anchor of
-      Right (AnchorOn a ks) => if a == i then map (.column) (forget ks) else []
+      Right (AnchorOn a cs _) => if a == i then forget cs else []
       _ => []
+
 
     -- The anchor as a predicate of its atom (ordinal `ord`, after the region's conjuncts and tests): the order's
     -- columns as one row past the anchor's parts (greater ascending, less descending), each part at its column's type.
@@ -634,19 +650,19 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
     anchorLocal ord occOf columnsOf = case anchor of
       Left why => Left why
       Right NoAnchor => Right []
-      Right (AnchorOn a ks) => case (indexList a (atomReads atoms), mapLookup snd (indexList a columnsOf)) of
+      Right (AnchorOn a cs dir) => case (indexList a (atomReads atoms), mapLookup snd (indexList a columnsOf)) of
         (Found (TableRead rel h), Found names) =>
           let occ = occOf a
-              op = case (head ks).dir of
+              op = case dir of
                      Asc => OpGt
                      Desc => OpLt
-              parts = zip (natsBelow (length (forget ks))) (forget ks)
-              partOf : {0 ar : Nat} -> StatementSpelling ar -> (Nat, WantedKey) -> Outcome (SqlExpr ar NotNull)
-              partOf st (j, k) = case indexList (toNat k.column) h.attributes of
+              parts = zip (natsBelow (length (forget cs))) (forget cs)
+              partOf : {0 ar : Nat} -> StatementSpelling ar -> (Nat, Bits32) -> Outcome (SqlExpr ar NotNull)
+              partOf st (j, c) = case indexList (toNat c) h.attributes of
                 Found at => st.stmtParam "" (ParamPage (AnchorPart j at.attributeTy))
                 Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn (SubjectRelation rel)))
               spell = MkSpell [(occ, names)] (\st, cols =>
-                        andThen (gatherAll (\k => cols occ (toNat k.column)) (forget ks)) (\lhs =>
+                        andThen (gatherAll (\c => cols occ (toNat c)) (forget cs)) (\lhs =>
                         andThen (gatherAll (partOf st) parts) (\rhs =>
                         case (lhs, rhs) of
                           ([l], [r]) => Done (EBinOp op l r)
@@ -655,18 +671,24 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
            in Right [(MkPredRef ord spell, a)]
         _ => Left (TermBroken (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)))
 
-    -- The region's wanted order (Analysis.Closure's), each key its atom's column; an order key no plan delivers is
-    -- not planned.
-    wantOf : List (DraftRel ip) -> Either PlanRefusal (List (DraftCol, SortDir))
+    -- The region's wanted order (Analysis.Closure's): each column key its atom's column, each computed key its output
+    -- column's label (sorted by, never delivered by a scan); an order key no plan orders by is not planned.
+    wantOf : List (DraftRel ip) -> Either PlanRefusal (List (DraftKey, SortDir))
     wantOf rels = case want of
       WantUnplanned KeyNotOutputColumn => Left (FormNotPlanned "an order key that is not an output column")
-      WantUnplanned KeyNotProjectedColumn => Left (FormNotPlanned "an order key that is not a projected column")
       WantUnplanned KeyOverCorrelationRow => Left (FormNotPlanned "an order key over a correlation row")
-      Wants ks => traverseE (\k => case colRefAt rels (toNat k.atom) (toNat k.column) of
-                                     Found c => Right (c, case k.dir of
-                                                           Asc => SortAsc
-                                                           Desc => SortDesc)
-                                     Missing => Left (FormNotPlanned "an order key past its relation's columns")) ks
+      Wants ks => traverseE draftKey ks
+      where
+        sortDir : Direction -> SortDir
+        sortDir Asc = SortAsc
+        sortDir Desc = SortDesc
+        draftKey : WantedKey -> Either PlanRefusal (DraftKey, SortDir)
+        draftKey (ColumnKey a c _ d) = case colRefAt rels (toNat a) (toNat c) of
+          Found col => Right (DraftColumn col, sortDir d)
+          Missing => Left (FormNotPlanned "an order key past its relation's columns")
+        draftKey (ComputedKey _ o d) = case indexList o hd.attributes of
+          Found at => Right (DraftOutput (columnIdent at.attributeName), sortDir d)
+          Missing => Left (TermBroken (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation)))
 
     ||| A conjunct over two or more atoms as an inner edge: its last atom on the right, the others on the left; an
     ||| equality of one left and one right column its hashable and mergeable key (btree equality is both).

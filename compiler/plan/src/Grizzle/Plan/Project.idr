@@ -187,6 +187,12 @@ colExpr r c =
                  then Right (ECol (aliasIdent o) c.col)
                  else Left (ColumnNotExposed c.occurrence)
 
+||| What a key of order sorts by as the statement spells it: a column as the region reads it (colExpr), or an output
+||| column by its label, which ORDER BY reads off the select list.
+sortExpr : {0 ar : Nat} -> JoinRegion ip fv n -> SortTerm n -> Out (SqlExpr ar NotNull)
+sortExpr r (SortColumn c) = colExpr r c
+sortExpr _ (SortOutput l) = Right (EUnqualCol l)
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- Binding occurrences to the regions that read them.
 
@@ -405,7 +411,7 @@ problemStatement st shape pp offset =
    in case ( traverseOut (cteOf sql) (filter isMaterialized (teleItems pp.fences))
            , andThen (constantsIn st [MkEnclosing top.region] top.region) (\cs =>
                map (withConstants cs) (fromOf st pp.fences sql [] top.region top.plan))
-           , traverseOut (\k => map (\x => MkOrderItem x k.dir) (colExpr top.region k.column)) top.region.want
+           , traverseOut (\k => map (\x => MkOrderItem x k.dir) (sortExpr top.region k.term)) top.region.want
            , limitOf (MkEnclosing top.region) top.region.limit ) of
         (Right ctes, Right (item, ws), Right order, Right limit) =>
           case traverseOut (\lc => map (\e => (e, fst lc)) (spellIn st [MkEnclosing top.region] (snd lc))) sql.select of
