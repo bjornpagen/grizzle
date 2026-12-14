@@ -158,9 +158,32 @@ export const evidence = agreement(
 				reason:
 					"an approximate search over Slot's embedding, Item matched at its id and owner at tag.item, its n at tag.label and its m at item.n, and Slot at its item at tag.item, under `slot.during = p1 or tag.label < 0`: Item's own variables are read by that disjunction alone, which joins Item to Slot, so the semi-join rewrite takes Item out as an existence test, the disjunction its semi-join's own condition; RED-D2's change split the test there into two semi-joins and their union, which the lowering's trace of the search stopped at, refusing a search the checker admitted (StrayRefusal, UnsupportedOperation: the ranked vector from a union of rules); the semi-join stays one, the region one rule's, and the lowering spells the disjunction as an EXISTS for each side of it (lower/conservative/semi-join/exists.ts existenceOf; rotating seed 0x0ef571dd, case 550, shrunk, red on RED-D2's change while it split the test in the IR)",
 				since: "2026-12-04"
+			},
+			{
+				token: ReplayToken(
+					"test/types/evidence/agreement.test.ts#evidence:-:3.0.0.1.1.0.0.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.0.0.0.1.1.0.2.0.0.0.1.0.0.2.4.0.1.0.0.1.0.0"
+				),
+				reason:
+					"Item read beside a relation parameter's rows that equate their column with Item's computed key m + 1: the rows bind the read only through its computed key, so a driven order that judged Item by its stored columns alone left it whole before them, a missed index (sql/bind.ts #drivenOrder, readFrom)",
+				since: "2026-12-14"
+			},
+			{
+				token: ReplayToken(
+					"test/types/evidence/agreement.test.ts#evidence:-:0.0.0.0.1.1.1.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.3.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.5.0.0.1.0.0.0.0.0.0"
+				),
+				reason:
+					"Item read beside a relation parameter's rows that equate their column with Item's computed key m + 1: the rows bind the read only through its computed key, so a driven order that judged Item by its stored columns alone left it whole before them, a missed index (sql/bind.ts #drivenOrder, readFrom)",
+				since: "2026-12-14"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					"\t\t\tconst read = withComputedKeys(table, written, where, { before: binds, fixed }, this.#catalog)",
+				replacement: "\t\t\tconst read = table",
+				why: "The driven order judges a read by its stored columns alone again: the kept cases' Item, bound by the parameter rows only through its computed key m + 1, stays whole before them, a missed index the binding refuses."
+			},
 			{
 				file: "packages/engine/src/lower/shapes/catalog/rewrite.ts",
 				original: "\t\tconst searched = searchBases(dag)\n",

@@ -6995,17 +6995,32 @@ class Binder {
 		const crosswise = (e: Entry): boolean => e.join === "item" || e.join === "cross"
 		const tableOf = (e: Entry) =>
 			e.source.kind === "table" && crosswise(e) ? this.#stored(e.source.table) : undefined
-		/** The columns of `written`'s `table` the level's equalities bind from values reading only `from`'s aliases. */
-		const boundFrom = (
+		const fixed = fixedIn(here)
+		/**
+		 * `written`'s stored `table` as its read binds it placed after `from`'s entries, and the columns the level's
+		 * equalities bind there: the table with a column for each computed key the level's conjuncts compare at values
+		 * those entries or the enclosing levels bind (`withComputedKeys`, under the scan scope its read, tableEntry,
+		 * takes at that place), so the order judges a read by the bindings its read binds, a computed key's among them,
+		 * never by its stored columns alone (an equality of `m + 1` with a relation parameter's rows binds a key of the
+		 * read only through its computed key).
+		 */
+		const readFrom = (
 			table: BindTable,
 			written: string,
 			from: (alias: string) => boolean
-		): ReadonlySet<string> =>
-			new Set(
-				btreeBindings(where, written, table)
-					.filter((b) => b.op === "=" && fixedBy((a) => from(a) || enclosing(a))(b.value))
-					.map((b) => b.column)
-			)
+		): { readonly table: BindTable; readonly bound: ReadonlySet<string> } => {
+			const binds = (e: Expr): boolean =>
+				fixed(e) || [...freeQualifiersOf(e)].every((a) => from(a) || enclosing(a))
+			const read = withComputedKeys(table, written, where, { before: binds, fixed }, this.#catalog)
+			return {
+				table: read,
+				bound: new Set(
+					btreeBindings(where, written, read)
+						.filter((b) => b.op === "=" && fixedBy((a) => from(a) || enclosing(a))(b.value))
+						.map((b) => b.column)
+				)
+			}
+		}
 		/** Whether an entry is rows no stored table holds that read no entry of the level (`parameterRows`): free to lead. */
 		const freeRows = (e: Entry): boolean => {
 			const levelAliases = new Set(out.flatMap((o) => writtenOf(o.source) ?? []))
@@ -7036,17 +7051,23 @@ class Binder {
 				t: BindTable,
 				w: string
 			): { readonly reach: Reach; readonly rows: ReadonlyArray<number> } => {
-				const fixed = boundFrom(t, w, beforeAt)
+				const already = readFrom(t, w, beforeAt).bound
 				const byRows = out.slice(at + 1, end).flatMap((e, i) => {
 					const r = writtenOf(e.source)
-					const gained =
-						r === undefined || !freeRows(e)
-							? []
-							: [...boundFrom(t, w, (a) => beforeAt(a) || a === r)].filter((c) => !fixed.has(c))
-					return isNonEmpty(gained) ? [{ at: at + 1 + i, gained }] : []
+					if (r === undefined || !freeRows(e)) {
+						return []
+					}
+					const gained = [...readFrom(t, w, (a) => beforeAt(a) || a === r).bound].filter(
+						(c) => !already.has(c)
+					)
+					return isNonEmpty(gained) ? [{ at: at + 1 + i, gained, rows: r }] : []
 				})
+				const led = new Set(byRows.map((b) => b.rows))
 				return {
-					reach: reachOf(t, [...fixed, ...byRows.flatMap((b) => b.gained)]),
+					reach: reachOf(readFrom(t, w, (a) => beforeAt(a) || led.has(a)).table, [
+						...already,
+						...byRows.flatMap((b) => b.gained)
+					]),
 					rows: byRows.map((b) => b.at)
 				}
 			}
@@ -7095,10 +7116,11 @@ class Binder {
 				) {
 					return false
 				}
-				return btreeBindings(where, written, table).some(
+				const read = readFrom(table, written, (a) => a === nextWritten).table
+				return btreeBindings(where, written, read).some(
 					(b) =>
 						b.op === "=" &&
-						btreeColumn(table, b.column)?.holds === "many" &&
+						btreeColumn(read, b.column)?.holds === "many" &&
 						fixedBy((a) => a === nextWritten || enclosing(a))(b.value) &&
 						freeQualifiersOf(b.value).has(nextWritten)
 				)
@@ -7121,7 +7143,8 @@ class Binder {
 				(upTo: number) =>
 				(a: string): boolean =>
 					out.some((e, p) => p < upTo && p !== at && writtenOf(e.source) === a)
-			if (holdsKey(table, boundFrom(table, written, before(at)))) {
+			const standing = readFrom(table, written, before(at))
+			if (holdsKey(standing.table, standing.bound)) {
 				continue
 			}
 			for (let past = at + 1; past < out.length; past += 1) {
@@ -7139,7 +7162,8 @@ class Binder {
 				) {
 					break
 				}
-				if (holdsKey(table, boundFrom(table, written, before(past + 1)))) {
+				const moved = readFrom(table, written, before(past + 1))
+				if (holdsKey(moved.table, moved.bound)) {
 					out.splice(at, 1)
 					out.splice(past, 0, entry)
 					at -= 1
