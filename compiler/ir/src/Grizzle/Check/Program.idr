@@ -453,7 +453,7 @@ bindingValue at out v = case envSite at of
 bindingEquality : Env -> AnyExpr out -> Term out -> Outcome (Expr out TyBool)
 bindingEquality at lhs rhs =
   let bound = case rhs of
-                Typed b => if anyTy b == anyTy lhs || (numericTy (anyTy b) && numericTy (anyTy lhs)) then comparedAt at.term CmpEq (Typed lhs) rhs
+                Typed b => if isFound (comparisonMeet (anyTy lhs) (anyTy b)) then comparedAt at.term CmpEq (Typed lhs) rhs
                            else notYet at "a binding of two types"
                 Untyped _ => comparedAt at.term CmpEq (Typed lhs) rhs in
   andThen bound (\t => compareAtTy CmpEq t (Typed lhs) rhs)
@@ -1836,20 +1836,10 @@ guardsOf env at ih [g@(ExprSemijoin (SourceRelation src) (b :: bs))] =
     rowField _ = False
 guardsOf _ at _ _ = Refused (MkNonEmpty (notYetAt at "a guard other than a single semijoin on row fields") [])
 
--- Whether a put's guard requires its own target row at the submitted key: one semijoin of the target relation binding
--- every primary-key column to the submitted field of its name.
-requiresTarget : (r : Decl s DeclRelation) -> Name -> List ExprDesc -> Bool
-requiresTarget r rel [ExprSemijoin (SourceRelation src) bs] =
-  src == rel && all (\col => any (matches (userNameText (columnName col))) bs) (neToList (primaryKey r))
-  where
-    matches : String -> BindingDesc -> Bool
-    matches n (MkBinding a (ExprRow f)) = a.text == n && f.text == n
-    matches _ _ = False
-requiresTarget _ _ _ = False
-
 ||| One change of an update program, at its node `changes[j]`, checked and built in one walk: its relation resolved
-||| there, its guard, its operation's gates (a mutable relation for an update, a delete and a put; a put's target guard,
-||| no other unique index or inclusion, every attribute caller-written), its input, and each attribute's assignment.
+||| there, its guard, its operation's gates (a mutable relation for an update, a delete and a put; a put's no other
+||| unique index or inclusion and every attribute caller-written: a put is an upsert by its key, guarded or not), its
+||| input, and each attribute's assignment.
 buildChange : (c : CheckedSchema) -> Env -> (erasing : Lookup (Decl c DeclLockGroup)) -> JsonPath -> ChangeDesc
            -> Outcome (Decl c DeclRelation, Change)
 buildChange c env erasing at (MkChange op rel tuples guards) =
@@ -1888,7 +1878,6 @@ buildChange c env erasing at (MkChange op rel tuples guards) =
       ChangeDelete => if mutable d || erases d then Done DeletingChange else notMutable d
       ChangePut =>
         if not (mutable d) then notMutable d
-        else if not (requiresTarget d rel guards) then Refused (MkNonEmpty (notYetAt at "a put without its target's full key in the guard") [])
         else if not (null (relationUniques d) && null (inclusionsIn d) && null (inclusionsOut d))
           then Refused (MkNonEmpty (notYetAt at "a put with another unique index or an inclusion dependency") [])
         else if not (all (\col => case columnRole col of { ByCaller => True; _ => False }) (neToList (columns d)))

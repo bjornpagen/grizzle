@@ -835,7 +835,8 @@ keyedChecks (MkPlannedReads _ _ ws) = concatMap check (filter (\(w, _) => isSuff
 
 -- The put case (Codex directput942: QTI's CurrentDocument replaced under a guard on its own stored row): the write's
 -- first statement is its guard decision; its change one INSERT ... ON CONFLICT (key) DO UPDATE of the declared
--- columns, never a plain insert of the key; an unguarded put is refused (put-unguarded).
+-- columns, never a plain insert of the key. An unguarded put (put-unguarded) is the same upsert with no guard decision
+-- before it.
 putChecks : Planned -> List String
 putChecks (MkPlannedReads _ _ ws) = case ws of
   [(w, g :: rest)] =>
@@ -845,6 +846,14 @@ putChecks (MkPlannedReads _ _ ws) = case ws of
           [ch] => (if isInfixOf " ON CONFLICT (" ch && isInfixOf " DO UPDATE SET " ch then [] else ["its change is not an upsert: " ++ ch])
                   ++ (if isInfixOf " WHERE pg_catalog.record_image_ne(ROW(" ch && isInfixOf "), ROW(excluded." ch then [] else ["an identical replay rewrites its row: " ++ ch])
           other => ["it is not one change: " ++ show rest])
+  _ => ["the writes planned are " ++ show ws]
+
+-- The unguarded put: its one statement the upsert, no guard decision before it.
+putUnguardedChecks : Planned -> List String
+putUnguardedChecks (MkPlannedReads _ _ ws) = case ws of
+  [(w, [ch])] =>
+    (if isPrefixOf "change " ch then [] else [w ++ "'s one statement is not its change: " ++ ch])
+    ++ (if isInfixOf " ON CONFLICT (" ch && isInfixOf " DO UPDATE SET " ch then [] else ["its change is not an upsert: " ++ ch])
   _ => ["the writes planned are " ++ show ws]
 
 -- A description with every base relation's attributes in reverse order.
@@ -920,7 +929,7 @@ catalogueFailures = do
   j <- (fixtureFailures pg) "fixtures/union.desc" unionChecks
   k <- (fixtureFailures pg) "fixtures/keyed.desc" keyedChecks
   l <- (fixtureFailures pg) "fixtures/put.desc" putChecks
-  m <- (refusalFailures pg) "fixtures/put-unguarded.desc" ["a put without its target's full key in the guard"]
+  m <- (fixtureFailures pg) "fixtures/put-unguarded.desc" putUnguardedChecks
   n <- descFailures "fixtures/probe.desc" (lookupChecks pg)
   -- Slot's overlap key SlotsApart (span, during WITHOUT OVERLAPS, violated as 23P01) reveals whether a stored Slot
   -- agrees with the written one on span with an overlapping during: addSlots plans, and its proved channels name it

@@ -338,6 +338,29 @@ joinOf a b = firstJoin [b, a, TyInt8, TyNumeric NumericAny, TyFloat8]
       (Found pa, Found pb) => Found (JoinAt t pa pb)
       _ => firstJoin ts
 
+||| Whether `a` reaches `t` with no coercion of its value: a natural is an int8 in SQL, and numeric of no typmod is
+||| every numeric's carrier (`x::numeric` drops a typmod and keeps an index of x). Every other widening converts (int4
+||| to int8 is int48's call), which would hide an index of the side it widens.
+export
+relabels : (a, t : ScalarTy) -> Bool
+relabels a t = case widens a t of
+  Found NaturalInt8 => True
+  Found (NumericFits _) => t == TyNumeric NumericAny
+  _ => False
+
+||| The type two types compare at: the first of `b`, `a` and numeric of no typmod the other reaches by a relabel
+||| (`relabels`), so a comparison converts neither side and every index of either serves it. Two types of no such meet
+||| (int4 beside int8, whose cross-type operator PostgreSQL resolves) are not compared here.
+export
+comparisonMeet : (a, b : ScalarTy) -> Lookup ScalarTy
+comparisonMeet a b = firstMeet [b, a, TyNumeric NumericAny]
+  where
+    reaches : ScalarTy -> ScalarTy -> Bool
+    reaches x t = x == t || relabels x t
+    firstMeet : List ScalarTy -> Lookup ScalarTy
+    firstMeet [] = Missing
+    firstMeet (t :: ts) = if reaches a t && reaches b t then Found t else firstMeet ts
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Signatures
 

@@ -545,20 +545,15 @@ cmpOf CompareLe = CmpLe
 cmpOf CompareGt = CmpGt
 cmpOf CompareGe = CmpGe
 
-||| Whether a type is a numeric, of any typmod.
-export
-numericTy : ScalarTy -> Bool
-numericTy (TyNumeric _) = True
-numericTy _ = False
 
--- A numeric of a typmod as numeric of no typmod, where that is the type it is compared at: dropping a typmod changes
--- no value (`x::numeric` is no coercion, so an index of x still serves the comparison; a cast to another typmod would
--- round and hide the index). Any other term as it is.
+-- A term at the type it is compared at, where its own type reaches it by a relabel (Scalar.Registry.relabels: a
+-- natural at int8, a numeric of a typmod at numeric of no typmod), which changes no value and keeps an index of the
+-- term serving the comparison; a cast to another typmod would round and hide the index. Any other term as it is.
 carriedTo : (t : ScalarTy) -> Term ctx -> Outcome (Term ctx)
-carriedTo (TyNumeric NumericAny) x@(Typed (MkAnyExpr (TyNumeric p) _)) =
-  if p == NumericAny then Done x
-  else let f = FnCast (TyNumeric p) (TyNumeric NumericAny) in
-    mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) [x])
+carriedTo t x@(Typed (MkAnyExpr ty _)) =
+  if ty /= t && relabels ty t
+    then let f = FnCast ty t in mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) [x])
+    else Done x
 carriedTo _ x = Done x
 
 -- `op` applied to two terms at one type (a numeric of a typmod carried to numeric of no typmod, where that is it).
@@ -603,9 +598,9 @@ isEquality _ = False
 export
 comparedAt : TermEnv -> CmpOp -> Term ctx -> Term ctx -> Outcome ScalarTy
 comparedAt env op l r = case (l, r) of
-    (Typed a, Typed b) => if anyTy a == anyTy b then decide (anyTy a) else case (anyTy a, anyTy b) of
-      (TyNumeric _, TyNumeric _) => decide (TyNumeric NumericAny)
-      _ => notYet env "a comparison of two types"
+    (Typed a, Typed b) => case comparisonMeet (anyTy a) (anyTy b) of
+      Found t => decide t
+      Missing => notYet env "a comparison of two types"
     _ => let t = unifyTy (env.resolver) [l, r] in andThen (fits t l) (\_ => andThen (fits t r) (\_ => decide t))
   where
     -- A refinement is ordered as its base is: its domain keeps its base's operators (a stamp's time, an int8 under its
@@ -1098,7 +1093,7 @@ mutual
   armAt : TermEnv -> Guards -> (t : ScalarTy) -> Term ctx -> Outcome (Expr ctx t)
   armAt env g t x@(Typed (MkAnyExpr ty e)) =
     if ty == t then termAt t x
-    else if t == TyNumeric NumericAny && numericTy ty then andThen (carriedTo t x) (termAt t)
+    else if relabels ty t then andThen (carriedTo t x) (termAt t)
     else if integral ty && integral t && within (intervalUnder g e) (tyInterval t)
       then let f = FnCast ty t in
            andThen (argsAt (paramList (scalarSig f)) [x]) (\as => termAt t (Typed (MkAnyExpr _ (EApply f as))))
