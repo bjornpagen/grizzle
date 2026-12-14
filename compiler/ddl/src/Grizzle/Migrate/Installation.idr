@@ -3,6 +3,7 @@
 module Grizzle.Migrate.Installation
 
 import Data.DPair
+import Data.List
 import Data.List.Elem
 import Data.List.Quantifiers
 import Decidable.Equality
@@ -105,6 +106,8 @@ data InstallationError
   | Incompatible Version Version QualName Difference
   | UnknownVersion Version
   | ImplicitRemoval RootName
+  | InstalledRootsDiffer (List RootName) (List RootName)
+  | TargetRootsDiffer (List RootName) (List RootName)
 
 -- Membership in the map is membership of a current declaration of this owner. No historical index is consulted.
 Address : Type
@@ -362,6 +365,42 @@ checkTransition : Candidate -> Candidate -> Either InstallationError Transition
 checkTransition a b with (missingFrom (mapKeys a.owners) (mapKeys b.owners)) proof kept
   _ | [] = checkLinks a b (KeepAll kept)
   _ | (r :: _) = Left (ImplicitRemoval r)
+
+||| Supplied independently of the candidate, from the database's installations and the declared additions.
+public export
+record Inventory where
+  constructor MkInventory
+  installed : List RootName
+  fresh : List RootName
+
+-- The index lists each name once in ascending order. Sorting the expected list preserves repeats, so a repeated
+-- declaration or an installation also declared fresh cannot equal the index.
+Roots : List RootName -> Candidate -> Type
+Roots expected c = map userNameText (sort expected) = map userNameText (mapKeys c.owners)
+
+checkRoots : (expected : List RootName) -> (c : Candidate) -> Dec (Roots expected c)
+checkRoots expected c = decEq (map userNameText (sort expected)) (map userNameText (mapKeys c.owners))
+
+||| Both sides of this transition account for exactly the given inventory.
+export
+data Complete : Inventory -> Type where
+  Exact : (t : Transition) -> (0 source : Roots inv.installed (before t)) ->
+          (0 target : Roots (inv.installed ++ inv.fresh) (after t)) -> Complete inv
+
+export
+checkedTransition : Complete expected -> Transition
+checkedTransition (Exact t _ _) = t
+
+export
+checkInventory : (expected : Inventory) -> Candidate -> List Generation -> Either InstallationError (Complete expected)
+checkInventory expected prior incoming = do
+  target <- admit incoming
+  t <- checkTransition prior target
+  case checkRoots expected.installed (before t) of
+    No _ => Left (InstalledRootsDiffer expected.installed (mapKeys (before t).owners))
+    Yes src => case checkRoots (expected.installed ++ expected.fresh) (after t) of
+      No _ => Left (TargetRootsDiffer (expected.installed ++ expected.fresh) (mapKeys (after t).owners))
+      Yes dst => Right (Exact t src dst)
 
 ||| The retained installations' declared reads must still have providers after exactly this installation leaves.
 export

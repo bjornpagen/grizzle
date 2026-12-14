@@ -162,6 +162,34 @@ checkIdentity p owner reader other =
              _ => False
            Left _ => False)
 
+-- No reads or publications can reveal a missing owner here. Exhaust the independent before and after inputs
+-- against the separately supplied inventory. The oracle counts occurrences for each owner.
+inventories : Project -> List RootName -> Bool
+inventories p owners =
+  let sets = subsets owners
+      lists = sets ++ [[r, r] | r <- owners] in
+    all id [check prior installed fresh proposed | prior <- sets, installed <- lists,
+             fresh <- lists, proposed <- lists]
+  where
+    countIn : RootName -> List RootName -> Nat
+    countIn r rs = length (filter (== r) rs)
+
+    check : (prior, installed, fresh, proposed : List RootName) -> Bool
+    check prior installed fresh proposed =
+      let required = installed ++ fresh
+          exact = \r => countIn r installed == countIn r prior &&
+                         countIn r required == countIn r proposed && countIn r proposed <= 1
+          inv = MkInventory installed fresh in
+      case admit (graph p prior [] []) of
+        Left _ => False
+        Right old => case checkInventory inv old (graph p proposed [] []) of
+          Right done => all exact owners && null (readDependencies (after (checkedTransition done)))
+          Left (RepeatedRoot r) => countIn r proposed > 1
+          Left (ImplicitRemoval r) => elem r prior && not (elem r proposed)
+          Left (InstalledRootsDiffer want got) => want == installed && sort got == sort prior && sort want /= sort got
+          Left (TargetRootsDiffer want got) => want == required && sort got == sort proposed && sort want /= sort got
+          Left _ => False
+
 assert : String -> Bool -> IO ()
 assert label True = pure ()
 assert label False = do
@@ -182,6 +210,8 @@ checkInstallations = case (userName "QTI", userName "Metis", userName "Analytics
            more <- [False, True], rev <- [False, True]])
     assert "one owner per installation, linked successors and permission for the requesting principal"
       (all id [checkIdentity p x y z | x <- owners, y <- owners, z <- owners, x /= y, y /= z, x /= z])
+    assert "the installed roots and declared additions appear exactly once, including owners without reads"
+      (inventories p owners)
   _ => assert "valid installation and principal names" False
 
 main : IO ()
