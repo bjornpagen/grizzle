@@ -113,8 +113,15 @@ data InstallationError
 Address : Type
 Address = (RootName, RootName, UserName, QualName)
 
-Offers : Type
-Offers = TotalMap Address (Version, PublishedRelation)
+record Offer (0 gs : List Generation) where
+  constructor Offered
+  owner : Generation
+  declaration : PublishedRelation
+  0 present : Elem owner gs
+  0 grants : Elem declaration owner.published
+
+Offers : List Generation -> Type
+Offers gs = TotalMap Address (Offer gs)
 
 Owners : Type
 Owners = TotalMap RootName Generation
@@ -140,24 +147,38 @@ keyNames (Publish _ _ _ (MkRelRef q h ks)) =
          then collect (\i => mapLookup attributeName (indexList i h.attributes)) ns
          else Missing
 
-offer : Version -> Offers -> PublishedRelation -> Either InstallationError Offers
-offer p m pub@(Publish recipient who _ ref) =
-  let q = relRefName ref
+-- Index a list without losing membership of its elements.
+indexMembers : (xs : List a) -> (s -> (x : a) -> (0 pos : Elem x xs) -> Either InstallationError s) ->
+               s -> Either InstallationError s
+indexMembers xs f = go xs (\i => i)
+  where
+    go : (ys : List a) -> (0 weaken : {0 y : a} -> Elem y ys -> Elem y xs) -> s -> Either InstallationError s
+    go [] _ state = Right state
+    go (y :: ys) weaken state = do
+      next <- f state y (weaken Here)
+      go ys (\pos => weaken (There pos)) next
+
+offer : (g : Generation) -> (0 pos : Elem g gs) -> Offers gs -> (pub : PublishedRelation) ->
+        (0 grant : Elem pub g.published) -> Either InstallationError (Offers gs)
+offer g pos m (Publish recipient who d ref) grant =
+  let p = versionOf g
+      q = relRefName ref
       k = (p.root, recipient, who, q) in
-    case keyNames pub of
+    case keyNames (Publish recipient who d ref) of
       Missing => Left (InvalidProjection p q)
       Found _ => if memberMap k m
                     then Left (RepeatedPublication p recipient who q)
-                    else Right (insertMap k (p, pub) m)
+                    else Right (insertMap k (Offered g (Publish recipient who d ref) pos grant) m)
 
-indexWorld : List Generation -> Either InstallationError (Owners, Offers)
-indexWorld = foldlM insertOwner (emptyMap, emptyMap)
+indexWorld : (gs : List Generation) -> Either InstallationError (Owners, Offers gs)
+indexWorld gs = indexMembers gs insertOwner (emptyMap, emptyMap)
   where
-    insertOwner : (Owners, Offers) -> Generation -> Either InstallationError (Owners, Offers)
-    insertOwner (roots, m) g =
+    insertOwner : (Owners, Offers gs) -> (g : Generation) -> (0 pos : Elem g gs) ->
+                  Either InstallationError (Owners, Offers gs)
+    insertOwner (roots, m) g pos =
       let v = versionOf g in
       if memberMap v.root roots then Left (RepeatedRoot v.root) else do
-        more <- foldlM (offer v) m g.published
+        more <- indexMembers g.published (offer g pos) m
         Right (insertMap v.root g roots, more)
 
 -- A projection preserves attribute order and exact scalar types, including named refinements and their schema.
@@ -166,11 +187,11 @@ data Columns : List Attribute -> List Attribute -> Type where
   Keep : (0 same : x = y) -> (0 rest : Columns xs ys) -> Columns (x :: xs) (y :: ys)
   Skip : (0 rest : Columns xs ys) -> Columns xs (y :: ys)
 
-data Match : (0 claim : Type) -> Type where
-  Fits : (0 prf : claim) -> Match claim
-  Differs : Difference -> Match claim
+data Match : Type -> (0 claim : Type) -> Type where
+  Fits : (0 prf : claim) -> Match err claim
+  Differs : err -> Match err claim
 
-columns : (xs, ys : List Attribute) -> Match (Columns xs ys)
+columns : (xs, ys : List Attribute) -> Match Difference (Columns xs ys)
 columns [] _ = Fits Done
 columns (x :: _) [] = Differs (MissingColumn x.attributeName)
 columns (MkAttribute n t :: xs) (MkAttribute m u :: ys) = case decEq n m of
@@ -188,7 +209,7 @@ data Keys : Lookup (List (List String)) -> Lookup (List (List String)) -> Type w
   Preserved : (0 same : primary = other) -> (0 rest : All (\k => Elem k ks) req) ->
               Keys (Found (primary :: req)) (Found (other :: ks))
 
-keys : (want, held : Lookup (List (List String))) -> Match (Keys want held)
+keys : (want, held : Lookup (List (List String))) -> Match Difference (Keys want held)
 keys (Found (x :: xs)) (Found (y :: ys)) = case decEq x y of
   No _ => Differs ChangedKeys
   Yes prf => case All.all (\k => isElem k ys) xs of
@@ -211,7 +232,7 @@ data Projection : PublishedRelation -> PublishedRelation -> Type where
              (0 attrs : Columns (headingOf req).attributes (headingOf pub).attributes) ->
              (0 unique : Keys (keyNames req) (keyNames pub)) -> Projection req pub
 
-project : (req, pub : PublishedRelation) -> Match (Projection req pub)
+project : (req, pub : PublishedRelation) -> Match Difference (Projection req pub)
 project req pub = case sameQualName (headingOf req).relation (headingOf pub).relation of
   QualNamesDiffer => Differs ChangedDefinition
   QualNamesEqual n => case checkBool (definitionOf req == definitionOf pub) of
@@ -230,32 +251,32 @@ demands = concatMap (\g => map (versionOf g,) g.reads)
 
 -- Every occurrence has a provider lookup and an ordered, typed projection. The indices tie the output edges
 -- one for one to the input reads, including every read of owners other than the one being changed.
-data Supported : Offers -> List Need -> List ReadEdge -> Type where
+data Supported : Offers gs -> List Need -> List ReadEdge -> Type where
   End : Supported available [] []
-  Use : {0 c, p : Version} -> {0 dep : ReadDependency} -> {0 pub : PublishedRelation} ->
+  Use : {0 c : Version} -> {0 dep : ReadDependency} -> {0 pub : Offer gs} ->
         (0 foreignOwner : (c.root == dep.publisher) = False) ->
         (0 recipient : (recipientOf dep.required == c.root) = True) ->
-        (0 found : lookupMap (address c dep) available = Found (p, pub)) ->
-        (0 exact : Projection dep.required pub) ->
+        (0 found : lookupMap (address c dep) available = Found pub) ->
+        (0 exact : Projection dep.required pub.declaration) ->
         (0 rest : Supported available rs es) ->
-        Supported available ((c, dep) :: rs) (Matched c p dep.required :: es)
+        Supported available ((c, dep) :: rs) (Matched c (versionOf pub.owner) dep.required :: es)
 
-resolve : (available : Offers) -> (rs : List Need) ->
+resolve : (available : Offers gs) -> (rs : List Need) ->
           Either InstallationError (Subset (List ReadEdge) (Supported available rs))
 resolve _ [] = Right (Element [] End)
 resolve m ((c, dep) :: rs) with (lookupMap (address c dep) m) proof found
   _ | Missing = Left (Unavailable c dep)
-  _ | Found (p, pub) =
-    let q = (headingOf pub).relation in
+  _ | Found pub =
+    let q = (headingOf pub.declaration).relation in
     case checkBool (c.root == dep.publisher) of
       IsTrue _ => Left (LocalRead c q)
       IsFalse apart => case checkBool (recipientOf dep.required == c.root) of
-        IsFalse _ => Left (Incompatible c p q WrongRecipient)
-        IsTrue to => case project dep.required pub of
-          Differs why => Left (Incompatible c p q why)
+        IsFalse _ => Left (Incompatible c (versionOf pub.owner) q WrongRecipient)
+        IsTrue to => case project dep.required pub.declaration of
+          Differs why => Left (Incompatible c (versionOf pub.owner) q why)
           Fits exact => do
             Element es rest <- resolve m rs
-            Right (Element (Matched c p dep.required :: es) (Use apart to found exact rest))
+            Right (Element (Matched c (versionOf pub.owner) dep.required :: es) (Use apart to found exact rest))
 
 ||| One checked generation per installation in a single proposed database.
 export
@@ -264,7 +285,7 @@ record Candidate where
   generations : List Generation
   owners : Owners
   edges : List ReadEdge
-  0 available : Offers
+  0 available : Offers generations
   0 indexed : indexWorld generations = Right (owners, available)
   0 complete : Supported available (demands generations) edges
 
@@ -307,32 +328,26 @@ data Link : Lookup Generation -> Generation -> Type where
   Same : (0 unchanged : (g == h) = True) -> Link (Found g) h
   Next : (0 follows : (h.predecessor == Following (versionOf g)) = True) -> Link (Found g) h
 
-data Links : Owners -> List Generation -> Type where
-  NoMore : Links old []
-  More : (0 link : Link (lookupMap (versionOf g).root old) g) ->
-         (0 rest : Links old gs) -> Links old (g :: gs)
+Links : Owners -> List Generation -> Type
+Links old = All (\g => Link (lookupMap (versionOf g).root old) g)
 
-data HistoryCheck : (0 p : Type) -> Type where
-  Linked : (0 prf : p) -> HistoryCheck p
-  Broken : InstallationError -> HistoryCheck p
-
-link : (prior : Lookup Generation) -> (g : Generation) -> HistoryCheck (Link prior g)
+link : (prior : Lookup Generation) -> (g : Generation) -> Match InstallationError (Link prior g)
 link Missing g with (g.predecessor) proof start
-  _ | Initial r = Linked (Fresh start)
-  _ | Following p = Broken (UnknownVersion p)
+  _ | Initial r = Fits (Fresh start)
+  _ | Following p = Differs (UnknownVersion p)
 link (Found p) g = case checkBool (p == g) of
-  IsTrue same => Linked (Same same)
+  IsTrue same => Fits (Same same)
   IsFalse _ => case checkBool (g.predecessor == Following (versionOf p)) of
-    IsFalse _ => Broken (NotAdjacent (versionOf p) (versionOf g))
-    IsTrue ok => Linked (Next ok)
+    IsFalse _ => Differs (NotAdjacent (versionOf p) (versionOf g))
+    IsTrue ok => Fits (Next ok)
 
-links : (old : Owners) -> (gs : List Generation) -> HistoryCheck (Links old gs)
-links old [] = Linked NoMore
+links : (old : Owners) -> (gs : List Generation) -> Match InstallationError (Links old gs)
+links old [] = Fits []
 links old (g :: gs) = case link (lookupMap (versionOf g).root old) g of
-  Broken e => Broken e
-  Linked ok => case links old gs of
-    Broken e => Broken e
-    Linked rest => Linked (More ok rest)
+  Differs e => Differs e
+  Fits ok => case links old gs of
+    Differs e => Differs e
+    Fits rest => Fits (ok :: rest)
 
 -- A missing owner is an error in a proposed migration. Removal is a distinct operation naming one exact version.
 survivors : Candidate -> Version -> List Generation
@@ -357,8 +372,8 @@ after (Changed _ b _ _) = b
 
 checkLinks : (a, b : Candidate) -> (0 kept : Retained a b) -> Either InstallationError Transition
 checkLinks a b kept = case links a.owners b.generations of
-  Broken e => Left e
-  Linked prf => Right (Changed a b kept prf)
+  Differs e => Left e
+  Fits prf => Right (Changed a b kept prf)
 
 export
 checkTransition : Candidate -> Candidate -> Either InstallationError Transition
