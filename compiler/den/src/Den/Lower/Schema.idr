@@ -430,10 +430,12 @@ composed s n k w h fs =
   let MkNonEmpty a as = headingOf specAttr h in
   MkRelation n (DefinitionBase (neMap colOfName k) w (MkNonEmpty a (as ++ fs)))
 
-||| The writing of every relation of a root's graph: mutable, under the root's lock group.
+||| The writing of every relation of a root's graph: insert-only (den never updates or deletes a row: an attempt, an end, a
+||| result is a new row), its clock the root's lock group's, whose key (the root) leads its key. Its rows never leave, so
+||| an inclusion into it is probed only for arrivals, locking nothing.
 export
 inRoot : WriteModeDesc
-inRoot = WriteMutable rootLockGroup
+inRoot = WriteInsertOnly (ClockUnderGroup rootLockGroup)
 
 ||| The kinds of den's enumerations of kinds: a task kind (each finish's among them), a root kind, a group kind.
 public export

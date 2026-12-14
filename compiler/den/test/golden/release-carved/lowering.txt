@@ -6,9 +6,3 @@ GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[5]) this eng
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[6]) this engine does not implement planning a write's read-back yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[7]) this engine does not implement planning a write's read-back yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[8]) this engine does not implement planning a write's read-back yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[9]) this engine does not implement planning a locking commit-time probe yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[11]) this engine does not implement planning a locking commit-time probe yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[11]) this engine does not implement planning a locking commit-time probe yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[11]) this engine does not implement planning a locking commit-time probe yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[11]) this engine does not implement planning a locking commit-time probe yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[11]) this engine does not implement planning a locking commit-time probe yet
