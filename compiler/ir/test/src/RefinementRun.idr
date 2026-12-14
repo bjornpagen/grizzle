@@ -39,6 +39,19 @@ withBase base = replaceFirst "\"check\":{\"kind\":\"none\"},\"name\":\"ItemId\"}
 fixedNumeric : String -> String -> String
 fixedNumeric p s = "{\"kind\":\"numeric\",\"precision\":{\"kind\":\"fixed\",\"precision\":" ++ p ++ ",\"scale\":" ++ s ++ "}}"
 
+-- The e2e fixture with a refinement Wide after ItemId over `base`, its predicate `check`.
+withRefined : String -> String -> String -> String
+withRefined base check = replaceFirst "\"check\":{\"kind\":\"none\"},\"name\":\"ItemId\"}]"
+  ("\"check\":{\"kind\":\"none\"},\"name\":\"ItemId\"},{\"base\":" ++ base ++ ",\"check\":{\"kind\":\"check\",\"predicate\":"
+   ++ check ++ "},\"name\":\"Wide\"}]")
+
+-- A literal typed by `type`, of the text `text`.
+typedLiteral : String -> String -> String
+typedLiteral type text = "{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"" ++ text ++ "\",\"type\":" ++ type ++ "}}"
+
+anyNumeric : String
+anyNumeric = "{\"kind\":\"numeric\",\"precision\":{\"kind\":\"any\"}}"
+
 vectorOfDims : String -> String
 vectorOfDims d = "{\"dimensions\":" ++ d ++ ",\"kind\":\"vector\"}"
 
@@ -96,7 +109,15 @@ main = do
             (answer pg) (withBase (fixedNumeric "5" "1001") text), "GZ0209 " ++ base)
         , ("vector(0) is refused GZ0210 at its type: dimensions are 1 to 16000",
             (answer pg) (withBase (vectorOfDims "0") text), "GZ0210 " ++ base)
-        , ("vector(16001) is refused GZ0210", (answer pg) (withBase (vectorOfDims "16001") text), "GZ0210 " ++ base) ]
+        , ("vector(16001) is refused GZ0210", (answer pg) (withBase (vectorOfDims "16001") text), "GZ0210 " ++ base)
+        , ("numeric(14, 3) compares with numeric of no typmod at numeric (analytics' ActiveSeconds: value <> NaN)",
+            (answer pg) (withRefined (fixedNumeric "14" "3") (compareTo value "ne" (typedLiteral anyNumeric "NaN")) text), "admitted")
+        , ("numeric(14, 3) compares with numeric(4, 2) at numeric (a finite guard: value > -99.99 and value < 99.99)",
+            (answer pg) (withRefined (fixedNumeric "14" "3") ("{\"args\":[" ++ compareTo value "gt" (typedLiteral (fixedNumeric "4" "2") "-99.99") ++ ","
+                                ++ compareTo value "lt" (typedLiteral (fixedNumeric "4" "2") "99.99") ++ "],\"kind\":\"and\"}") text), "admitted")
+        , ("negative control: numeric(14, 3) beside a float8 is no comparison PostgreSQL makes exactly, refused GZ0090",
+            (answer pg) (withRefined (fixedNumeric "14" "3") (compareTo value "lt" (typedLiteral "{\"kind\":\"float8\"}" "Infinity")) text),
+            "GZ0090 " ++ at) ]
   results <- traverse (\(l, got, want) => do
                let ok = got == want
                putStrLn ((if ok then "ok   " else "FAIL ") ++ l ++ (if ok then "" else "\n     want " ++ want ++ "\n     got  " ++ got))

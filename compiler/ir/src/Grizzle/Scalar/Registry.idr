@@ -259,9 +259,23 @@ integerTy TyInt8 = Found IsInt8
 integerTy TyNatural = Found IsNatural
 integerTy _ = Missing
 
+||| Whether every value of a numeric of `from`'s precision is a value of `to`'s unrounded and in range, so storing it
+||| (PostgreSQL's assignment to a typmod, apply_typmod) neither rounds nor refuses (AxNumericResultScale): every numeric
+||| fits numeric of no typmod; numeric(p', s') fits numeric(p, s) where s' <= s (its values are multiples of 10^-s') and
+||| p' - s' <= p - s (they are under 10^(p' - s')), and an integral numeric where s' <= 0; numeric of no typmod and an
+||| integral numeric fit no typmod (their values have no bound).
+public export
+numericFits : (from : NumericPrecision) -> (to : NumericPrecision) -> Bool
+numericFits _ NumericAny = True
+numericFits NumericIntegral NumericIntegral = True
+numericFits (NumericFixed _ s' _) NumericIntegral = s' <= 0
+numericFits (NumericFixed p' s' _) (NumericFixed p s _) =
+  s' <= s && cast {to = Integer} p' - cast s' <= cast {to = Integer} p - cast s
+numericFits _ _ = False
+
 ||| A cast PostgreSQL 19 applies implicitly (pg_cast castcontext 'i') from `a` to `t` that never raises: an integer to
-||| a wider integer (a natural is an int8), any integer to numeric or to float8, float4 to float8, and a numeric of a
-||| precision to numeric of any. The one table of total widenings: operator resolution reads it (`joinOf`) and so does a
+||| a wider integer (a natural is an int8), any integer to numeric or to float8, float4 to float8, and a numeric to a
+||| numeric it fits unrounded (numericFits: numeric(p, s) to numeric of no typmod, or to a typmod as wide in each part). The one table of total widenings: operator resolution reads it (`joinOf`) and so does a
 ||| cast's totality (Logical.Computed). numeric to float8 is implicit in PostgreSQL but raises past float8's range, so it
 ||| is no widening, and int4 to a natural can be negative.
 public export
@@ -273,7 +287,7 @@ data Widens : ScalarTy -> ScalarTy -> Type where
   IntegerNumeric : (0 isInt : IntegerTy a) -> Widens a (TyNumeric NumericAny)
   IntegerFloat8 : (0 isInt : IntegerTy a) -> Widens a TyFloat8
   Float4Float8 : Widens TyFloat4 TyFloat8
-  NumericAnyPrecision : Widens (TyNumeric p) (TyNumeric NumericAny)
+  NumericFits : (0 fits : numericFits p q = True) -> Widens (TyNumeric p) (TyNumeric q)
 
 ||| Whether `a` widens to `t`, with the widening.
 export
@@ -283,7 +297,11 @@ widens TyInt2 TyInt8 = Found Int2Int8
 widens TyInt4 TyInt8 = Found Int4Int8
 widens TyNatural TyInt8 = Found NaturalInt8
 widens TyFloat4 TyFloat8 = Found Float4Float8
-widens (TyNumeric _) (TyNumeric NumericAny) = Found NumericAnyPrecision
+widens (TyNumeric p) (TyNumeric q) = fitting (numericFits p q) Refl
+  where
+    fitting : (b : Bool) -> (0 _ : numericFits p q = b) -> Lookup (Widens (TyNumeric p) (TyNumeric q))
+    fitting True fits = Found (NumericFits fits)
+    fitting False _ = Missing
 widens a (TyNumeric NumericAny) = mapLookup (\i => IntegerNumeric i) (integerTy a)
 widens a TyFloat8 = mapLookup (\i => IntegerFloat8 i) (integerTy a)
 widens _ _ = Missing
@@ -417,19 +435,6 @@ fixedOf p s = if 1 <= p && p <= cast pgNumericMaxPrecision && cast pgNumericMinS
   then let p' = the Bits32 (cast p); s' = the Int32 (cast s) in fixedOrAny p' s' (validTypmod p' s') Refl
   else NumericAny
 
-||| Whether every value of a numeric of `from`'s precision is a value of `to`'s unrounded and in range, so storing it
-||| (PostgreSQL's assignment to a typmod, apply_typmod) neither rounds nor refuses (AxNumericResultScale): every numeric
-||| fits numeric of no typmod; numeric(p', s') fits numeric(p, s) where s' <= s (its values are multiples of 10^-s') and
-||| p' - s' <= p - s (they are under 10^(p' - s')), and an integral numeric where s' <= 0; numeric of no typmod and an
-||| integral numeric fit no typmod (their values have no bound).
-public export
-numericFits : (from : NumericPrecision) -> (to : NumericPrecision) -> Bool
-numericFits _ NumericAny = True
-numericFits NumericIntegral NumericIntegral = True
-numericFits (NumericFixed _ s' _) NumericIntegral = s' <= 0
-numericFits (NumericFixed p' s' _) (NumericFixed p s _) =
-  s' <= s && cast {to = Integer} p' - cast s' <= cast {to = Integer} p - cast s
-numericFits _ _ = False
 ||| The numeric an operation answers on numeric(p, s) operands, by numeric.c's own result rules (AxNumericResultScale):
 ||| a value of numeric(p, s) has fewer than 10^(p - s) in magnitude and display scale exactly max(s, 0), and
 ||| + and - answer the larger display scale (add_var), * the sum of the two (mul_var, exact), - and abs and % keep it,
@@ -636,24 +641,32 @@ canOverflow _ = False
 overflowOn : ScalarTy -> List Precondition
 overflowOn t = if canOverflow t then [NoOverflow t] else []
 
+-- On numeric(p, s) operands an operation fixedResult types answers a value of numeric(p', s'), at most 1000 digits, far
+-- inside numeric's format, so it cannot overflow (AxNumericResultScale): no precondition; any other, overflowOn's.
+overflowAt : ArithOp -> ScalarTy -> List Precondition
+overflowAt op t@(TyNumeric (NumericFixed p s _)) = case fixedResult op p s of
+  NumericFixed _ _ _ => []
+  _ => overflowOn t
+overflowAt _ t = overflowOn t
+
 arithPre : ArithOp -> ScalarTy -> List Precondition
-arithPre Add t = overflowOn t
+arithPre Add t = overflowAt Add t
 arithPre Sub TyNatural = [NoOverflow TyInt8]
-arithPre Sub t = overflowOn t
-arithPre Mul t = overflowOn t
+arithPre Sub t = overflowAt Sub t
+arithPre Mul t = overflowAt Mul t
 arithPre Neg TyNatural = [NoOverflow TyInt8]
-arithPre Neg t = overflowOn t
-arithPre Abs t = overflowOn t
+arithPre Neg t = overflowAt Neg t
+arithPre Abs t = overflowAt Abs t
 arithPre Div t = NonZeroDivisor 1 :: overflowOn t
 arithPre Mod _ = [NonZeroDivisor 1]
 arithPre Quot t = NonZeroDivisor 1 :: NoOverflow TyInt8 :: overflowOn t
 arithPre Round t = IntLiteralArg 1 :: overflowOn t
 arithPre Trunc t = IntLiteralArg 1 :: overflowOn t
-arithPre Ceil t = overflowOn t
-arithPre Floor t = overflowOn t
+arithPre Ceil t = overflowAt Ceil t
+arithPre Floor t = overflowAt Floor t
 arithPre Sqrt _ = [NonNegativeArg 0]
 arithPre Power t = ValidPowerArgs :: overflowOn t
-arithPre Gcd t = overflowOn t
+arithPre Gcd t = overflowAt Gcd t
 arithPre Lcm t = overflowOn t
 arithPre WidthBucket _ = [ValidBuckets]
 arithPre MinScale _ = [FiniteNumeric 0]

@@ -44,6 +44,25 @@ natural n = "{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"" ++
 position : String
 position = "{\"attribute\":\"position\",\"kind\":\"row\"}"
 
+-- numeric(p, s) as the description writes it.
+fixed : String -> String -> String
+fixed p s = "{\"kind\":\"numeric\",\"precision\":{\"kind\":\"fixed\",\"precision\":" ++ p ++ ",\"scale\":" ++ s ++ "}}"
+
+-- prior-sub with `position` of numeric(4, 2) and `prior` of `priorType` computed as `expr`.
+numericSeq : String -> String -> String -> String
+numericSeq priorType expr text =
+  replaceFirst "{\"name\":\"position\",\"type\":{\"kind\":\"natural\"}" ("{\"name\":\"position\",\"type\":" ++ fixed "4" "2")
+    (replaceFirst "{\"name\":\"prior\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"expr\":{\"args\":[{\"attribute\":\"position\",\"kind\":\"row\"},{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"1\",\"type\":{\"kind\":\"natural\"}}}],\"fn\":\"sub\",\"kind\":\"compute\"}"
+      ("{\"name\":\"prior\",\"type\":" ++ priorType ++ ",\"writing\":{\"expr\":" ++ expr) text)
+
+-- `fn` of position and `other`.
+numericOf : String -> String -> String
+numericOf fn other = "{\"args\":[" ++ position ++ "," ++ other ++ "],\"fn\":\"" ++ fn ++ "\",\"kind\":\"compute\"}"
+
+-- A literal of numeric(p, s).
+fixedLiteral : String -> String -> String -> String
+fixedLiteral p s text = "{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"" ++ text ++ "\",\"type\":" ++ fixed p s ++ "}}"
+
 covering
 main : IO ()
 main = do
@@ -70,7 +89,21 @@ main = do
         , ("a sum's tag of a natural is refused GZ0238 at its argument, never an internal error",
             (answer pg) (replaceFirst theCond ("{\"arg\":" ++ position ++ ",\"kind\":\"sumTag\"}") (trim cond)), "GZ0238")
         , ("a between whose bound is a bool beside a natural is refused, never an internal error",
-            refusedOnly ((answer pg) (replaceFirst theCond (condOf (between position (cmp position "eq" (natural "0")) (natural "5")) (natural "0") (natural "1")) (trim cond))), "refused") ]
+            refusedOnly ((answer pg) (replaceFirst theCond (condOf (between position (cmp position "eq" (natural "0")) (natural "5")) (natural "0") (natural "1")) (trim cond))), "refused")
+        , ("numeric(4, 2) + numeric(4, 2) is numeric(5, 2): stored in numeric(5, 2), admitted",
+            (answer pg) (numericSeq (fixed "5" "2") (numericOf "add" position) (trim sub)), "admitted")
+        , ("and in numeric(6, 3), which holds it unrounded (a cast that neither rounds nor raises), admitted",
+            (answer pg) (numericSeq (fixed "6" "3") (numericOf "add" position) (trim sub)), "admitted")
+        , ("never in numeric(4, 2): 99.99 + 99.99 would raise 22003, refused GZ0205",
+            (answer pg) (numericSeq (fixed "4" "2") (numericOf "add" position) (trim sub)), "GZ0205")
+        , ("never in numeric(5, 1): 0.01 + 0.01 would round, refused GZ0205",
+            (answer pg) (numericSeq (fixed "5" "1") (numericOf "add" position) (trim sub)), "GZ0205")
+        , ("numeric(4, 2) * numeric(4, 2) is numeric(8, 4), admitted there",
+            (answer pg) (numericSeq (fixed "8" "4") (numericOf "mul" position) (trim sub)), "admitted")
+        , ("numeric(4, 2) + numeric(12, 3) meet at numeric(12, 3) (numeric(4, 2) fits it): numeric(13, 3), admitted there",
+            (answer pg) (numericSeq (fixed "13" "3") (numericOf "add" (fixedLiteral "12" "3" "1.000")) (trim sub)), "admitted")
+        , ("a quotient's display scale its values decide (numeric of no typmod): never in numeric(10, 2), refused GZ0205",
+            (answer pg) (numericSeq (fixed "10" "2") (numericOf "div" (fixedLiteral "4" "2" "2.00")) (trim sub)), "GZ0205") ]
   results <- traverse (\(l, got, want) => do
                let ok = got == want
                putStrLn ((if ok then "ok   " else "FAIL ") ++ l ++ (if ok then "" else "\n     want " ++ want ++ "\n     got  " ++ got))

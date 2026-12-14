@@ -444,10 +444,12 @@ litFits (UDecimal _) t = isFractional t
 litFits (UText _) t = not (t == TyBool || isIntegerTy t || isFractional t)
 
 -- The type the terms meet at: the first typed term's a literal fits; with no typed term, the widest literal's default
--- (a decimal beside integers is numeric). Order-independent for literals.
+-- (a decimal beside integers is numeric); numerics of two typmods meet at numeric of no typmod. Order-independent for
+-- literals.
 export
 unifyTy : TypeResolver -> List (Term ctx) -> ScalarTy
 unifyTy cat ts = case typed ts of
+    Found t@(TyNumeric p) => if any (otherTypmod p) ts then TyNumeric NumericAny else t
     Found t => t
     Missing => if any isDecimal ts then TyNumeric NumericAny else case ts of
       [] => TyBool
@@ -460,6 +462,9 @@ unifyTy cat ts = case typed ts of
     isDecimal : Term ctx -> Bool
     isDecimal (Untyped (UDecimal _)) = True
     isDecimal _ = False
+    otherTypmod : NumericPrecision -> Term ctx -> Bool
+    otherTypmod p (Typed (MkAnyExpr (TyNumeric q) _)) = p /= q
+    otherTypmod _ _ = False
 
 export
 termAt : (t : ScalarTy) -> Term ctx -> Outcome (Expr ctx t)
@@ -470,23 +475,36 @@ termAt t (Typed a) = case asTyped t a of
   IsTyped e => Done e
   NotTyped found => ice (Mistyping (TermType (spellTy t) (spellTy found)))
 
-||| A term at a type its author's context demands: one of another type is refused at the environment's node.
-export
-termFor : TermEnv -> (t : ScalarTy) -> Term ctx -> Outcome (Expr ctx t)
-termFor env t x = let found = termTy (env.resolver) x in case x of
-  Untyped v => if litFits v t then termAt t x else refuse env (TypeMismatch (spellTy t) (spellTy found))
-  Typed a => if anyTy a == t then termAt t x else refuse env (TypeMismatch (spellTy t) (spellTy found))
-
-export
-termAny : TypeResolver -> Term ctx -> AnyExpr ctx
-termAny _ (Typed a) = a
-termAny cat (Untyped v) = MkAnyExpr (defaultTy cat v) (ELit (defaultTy cat v) (untypedLiteral v))
-
 export
 argsAt : (ts : List ScalarTy) -> List (Term ctx) -> Outcome (Args ctx ts)
 argsAt [] [] = Done ArgNil
 argsAt (t :: ts) (a :: as) = andThen (termAt t a) (\x => mapOutcome (ArgCons x) (argsAt ts as))
 argsAt _ _ = ice (LengthsDiffer PairArguments WholeInstallation)
+
+||| A numeric term at a numeric type its values fit unrounded (Scalar.Registry's numericFits, a `Widens`): cast to it,
+||| a cast that neither rounds nor raises; a numeric(p, s) column takes no value PostgreSQL would round to fit it.
+export
+numericInto : (t : ScalarTy) -> AnyExpr ctx -> Lookup (Outcome (Expr ctx t))
+numericInto (TyNumeric q) (MkAnyExpr (TyNumeric p) e) = if numericFits p q
+  then let f = FnCast (TyNumeric p) (TyNumeric q) in
+    Found (andThen (argsAt (paramList (scalarSig f)) [Typed (MkAnyExpr _ e)]) (\as => termAt (TyNumeric q) (Typed (MkAnyExpr _ (EApply f as)))))
+  else Missing
+numericInto _ _ = Missing
+
+||| A term at a type its author's context demands: one of another type is refused at the environment's node.
+||| (A numeric fitting it is cast to it, numericInto.)
+export
+termFor : TermEnv -> (t : ScalarTy) -> Term ctx -> Outcome (Expr ctx t)
+termFor env t x = let found = termTy (env.resolver) x in case x of
+  Untyped v => if litFits v t then termAt t x else refuse env (TypeMismatch (spellTy t) (spellTy found))
+  Typed a => if anyTy a == t then termAt t x else case numericInto t a of
+    Found e => e
+    Missing => refuse env (TypeMismatch (spellTy t) (spellTy found))
+
+export
+termAny : TypeResolver -> Term ctx -> AnyExpr ctx
+termAny _ (Typed a) = a
+termAny cat (Untyped v) = MkAnyExpr (defaultTy cat v) (ELit (defaultTy cat v) (untypedLiteral v))
 
 ||| A term at its refinement's base, when it is of a refinement type (FnAtBase); any other term as it is.
 export
@@ -506,14 +524,30 @@ cmpOf CompareLe = CmpLe
 cmpOf CompareGt = CmpGt
 cmpOf CompareGe = CmpGe
 
--- `op` applied to two terms at one type.
+||| Whether a type is a numeric, of any typmod.
+export
+numericTy : ScalarTy -> Bool
+numericTy (TyNumeric _) = True
+numericTy _ = False
+
+-- A numeric of a typmod as numeric of no typmod, where that is the type it is compared at: dropping a typmod changes
+-- no value (`x::numeric` is no coercion, so an index of x still serves the comparison; a cast to another typmod would
+-- round and hide the index). Any other term as it is.
+carriedTo : (t : ScalarTy) -> Term ctx -> Outcome (Term ctx)
+carriedTo (TyNumeric NumericAny) x@(Typed (MkAnyExpr (TyNumeric p) _)) =
+  if p == NumericAny then Done x
+  else let f = FnCast (TyNumeric p) (TyNumeric NumericAny) in
+    mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) [x])
+carriedTo _ x = Done x
+
+-- `op` applied to two terms at one type (a numeric of a typmod carried to numeric of no typmod, where that is it).
 export
 compareAtTy : CmpOp -> (t : ScalarTy) -> Term ctx -> Term ctx -> Outcome (Expr ctx TyBool)
 compareAtTy op t l r =
   let f = FnCompare op t in
-  andThen (argsAt (paramList (scalarSig f)) [l, r]) (\as => case asTyped TyBool (MkAnyExpr _ (EApply f as)) of
+  andThen (both (carriedTo t l) (carriedTo t r)) (\(l', r') => andThen (argsAt (paramList (scalarSig f)) [l', r']) (\as => case asTyped TyBool (MkAnyExpr _ (EApply f as)) of
     IsTyped e => Done e
-    NotTyped found => ice (Mistyping (NotBool (spellTy found))))
+    NotTyped found => ice (Mistyping (NotBool (spellTy found)))))
 
 -- `op` applied to two terms at the type they meet at.
 export
@@ -542,13 +576,15 @@ isEquality CmpEq = True
 isEquality CmpNe = True
 isEquality _ = False
 
-||| The type two operands are compared at: one type (two typed operands of two types are refused), where `=` is
-||| identity for an equality, and where PostgreSQL defines the ordering (Scalar.Registry's `fnDefined`, the one rule);
+||| The type two operands are compared at: one type (two typed operands of two types are refused, but two numerics of
+||| two typmods meet at numeric of no typmod: PostgreSQL has one numeric `=` and `<`), where `=` is identity for an equality, and where PostgreSQL defines the ordering (Scalar.Registry's `fnDefined`, the one rule);
 ||| a literal operand must fit it.
 export
 comparedAt : TermEnv -> CmpOp -> Term ctx -> Term ctx -> Outcome ScalarTy
 comparedAt env op l r = case (l, r) of
-    (Typed a, Typed b) => if anyTy a == anyTy b then decide (anyTy a) else notYet env "a comparison of two types"
+    (Typed a, Typed b) => if anyTy a == anyTy b then decide (anyTy a) else case (anyTy a, anyTy b) of
+      (TyNumeric _, TyNumeric _) => decide (TyNumeric NumericAny)
+      _ => notYet env "a comparison of two types"
     _ => let t = unifyTy (env.resolver) [l, r] in andThen (fits t l) (\_ => andThen (fits t r) (\_ => decide t))
   where
     decide : ScalarTy -> Outcome ScalarTy
@@ -1005,6 +1041,7 @@ mutual
   armAt : TermEnv -> Guards -> (t : ScalarTy) -> Term ctx -> Outcome (Expr ctx t)
   armAt env g t x@(Typed (MkAnyExpr ty e)) =
     if ty == t then termAt t x
+    else if t == TyNumeric NumericAny && numericTy ty then andThen (carriedTo t x) (termAt t)
     else if integral ty && integral t && within (intervalUnder g e) (tyInterval t)
       then let f = FnCast ty t in
            andThen (argsAt (paramList (scalarSig f)) [x]) (\as => termAt t (Typed (MkAnyExpr _ (EApply f as))))

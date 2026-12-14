@@ -417,12 +417,12 @@ bindingValue at out v = case envSite at of
     SlicePredicate _ => notYet at "a binding to a predicate")
   _ => inferRaw (under at [AtKey "value"]).term out v
 
--- A binding as an equality of an attribute and a term: one of two types, at a type whose `=` is not identity, or to a
+-- A binding as an equality of an attribute and a term (two numerics of two typmods at numeric of no typmod): one of two types, at a type whose `=` is not identity, or to a
 -- literal that does not fit, is refused at the binding's node (`comparedAt`, as a selection's equality).
 bindingEquality : Env -> AnyExpr out -> Term out -> Outcome (Expr out TyBool)
 bindingEquality at lhs rhs =
   let bound = case rhs of
-                Typed b => if anyTy b == anyTy lhs then comparedAt at.term CmpEq (Typed lhs) rhs
+                Typed b => if anyTy b == anyTy lhs || (numericTy (anyTy b) && numericTy (anyTy lhs)) then comparedAt at.term CmpEq (Typed lhs) rhs
                            else notYet at "a binding of two types"
                 Untyped _ => comparedAt at.term CmpEq (Typed lhs) rhs in
   andThen bound (\t => compareAtTy CmpEq t (Typed lhs) rhs)
@@ -1055,7 +1055,9 @@ assignmentAt at rel kind key modes input fs =
     given f md a =
       let typed = \mk => case asTyped (attributeTy f) a of
                     IsTyped e => Done (mk e)
-                    NotTyped found => refusedAt (TypeMismatch (spellTy (attributeTy f)) (spellTy found)) in
+                    NotTyped found => case numericInto (attributeTy f) a of
+                      Found e => mapOutcome mk e
+                      Missing => refusedAt (TypeMismatch (spellTy (attributeTy f)) (spellTy found)) in
       case (kind, md) of
         (InsertingChange, GivenByCaller) => typed AssignFrom
         (InsertingChange, FilledComputed) => typed AssignChecked
