@@ -506,6 +506,13 @@ export const str: {
 	readonly bytes: (bytes: number) => Typed<Text, string>
 	readonly matching: <P extends string>(pattern: Pattern<P>) => Typed<Text, P>
 	readonly matchingWithin: <P extends string>(pattern: Pattern<P>, bytes: number) => Typed<Text, P>
+	/** A text every one of `patterns` (two or more) matches, its literals of every pattern's type. */
+	readonly matchingAll: <const Ps extends Patterns>(patterns: Ps) => Typed<Text, LiteralOfAll<Ps>>
+	/** A text every one of `patterns` matches, within `bytes` bytes. */
+	readonly matchingAllWithin: <const Ps extends Patterns>(
+		patterns: Ps,
+		bytes: number
+	) => Typed<Text, LiteralOfAll<Ps>>
 } = {
 	any: textType([], { kind: "unbounded" }, [], textLiteral),
 	bytes: (bytes) => {
@@ -516,8 +523,37 @@ export const str: {
 	matchingWithin: (pattern, bytes) => {
 		const b = atMost(bytes, here())
 		return textType([pattern.pattern], b.bound, b.refusals, pattern.of)
+	},
+	matchingAll: (patterns) =>
+		textType(
+			patterns.map((p) => p.pattern),
+			{ kind: "unbounded" },
+			[],
+			textLiteral
+		),
+	matchingAllWithin: (patterns, bytes) => {
+		const b = atMost(bytes, here())
+		return textType(
+			patterns.map((p) => p.pattern),
+			b.bound,
+			b.refusals,
+			textLiteral
+		)
 	}
 }
+
+/** Two or more patterns a text type conjoins. */
+type Patterns = readonly [PatternOf, PatternOf, ...ReadonlyArray<PatternOf>]
+
+/** A pattern whatever its literals' type (Pattern is invariant in them). */
+type PatternOf = { readonly pattern: D.Pattern }
+
+/** The literals every one of `Ps` matches: the intersection of their inferred types. */
+type LiteralOfAll<Ps extends Patterns> = (
+	Ps[number] extends infer Q ? (Q extends Pattern<infer P> ? (p: P) => void : never) : never
+) extends (p: infer I) => void
+	? I & string
+	: never
 
 /**
  * The endpoint types PostgreSQL 19 has built-in range types of (int4range, int8range, numrange, daterange, tstzrange),
