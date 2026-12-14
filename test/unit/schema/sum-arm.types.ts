@@ -31,3 +31,11 @@ export const points = g.query("points", L).rule((r) => {
 		.atom(QtiValue.arm(c.value, "point"), { x: p.x })
 		.project({ id: c.id, x: p.x })
 })
+
+/** A sum's value as the host holds it (v1's VariantValueOf): a tagged union of its arms' host values. */
+export const pair: g.SumValueOf<typeof QtiValue> = { tag: "pair", least: 1n, greatest: 2n }
+export const point: g.SumValueOf<typeof QtiValue> = { tag: "point", x: 3n }
+// @ts-expect-error a point holds no least
+export const mixed: g.SumValueOf<typeof QtiValue> = { tag: "point", least: 1n }
+// @ts-expect-error a tag of no arm
+export const stray: g.SumValueOf<typeof QtiValue> = { tag: "line", x: 3n }

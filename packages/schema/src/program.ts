@@ -37,7 +37,14 @@ import {
 	projectionHeading,
 	type Source
 } from "#schema/rule.ts"
-import type { AnyRelation, Claims, Constraint, HoldsRelations, Relation } from "#schema/schema.ts"
+import type {
+	AnyRelation,
+	Claims,
+	Constraint,
+	HoldsRelations,
+	Relation,
+	TagTy
+} from "#schema/schema.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	attributesOf,
@@ -558,6 +565,25 @@ export type LiteralTuple<H extends Heading> = {
 
 type HostLiteral<F> = F extends { readonly of: (value: infer V) => unknown } ? V : never
 
+/** A host value of an attribute of type F: a sum's tagged union (SumValueOf), any other type's host literal. */
+type HostValue<F> = F extends SumOf<infer A> ? ArmsValue<A> : HostLiteral<F>
+
+/** A sum by its arms (its tag and arms alone: a sum's methods are generic, so it is matched by these members). */
+type SumOf<A> = { readonly ty: readonly ["sum", string, TagTy]; readonly arms: A }
+
+/** One of `A`'s arms as the host holds it: its tag under `tag`, each of its attributes' host values under its name. */
+type ArmsValue<A> = {
+	readonly [K in keyof A & string]: { readonly tag: K } & {
+		readonly [F in keyof A[K]]: HostValue<A[K][F]>
+	}
+}[keyof A & string]
+
+/**
+ * `g.SumValueOf<typeof QtiValue>`: a value of a sum as the host holds it (v1's VariantValueOf), a tagged union: one arm's
+ * tag under `tag`, and that arm's attributes' host values (`{ tag: "pair", least: "A", greatest: "B" }`).
+ */
+export type SumValueOf<S> = S extends SumOf<infer A> ? ArmsValue<A> : never
+
 /**
  * `g.CallerRow<typeof Product>`: one row its caller writes to a relation, as the host holds it: the host value of each
  * attribute the caller writes (every attribute but those the database writes). The host arm of `g.tuples`' row, so a
@@ -565,7 +591,7 @@ type HostLiteral<F> = F extends { readonly of: (value: infer V) => unknown } ? V
  */
 export type CallerRow<R> =
 	R extends Relation<string, infer H, Writable>
-		? { readonly [K in keyof CallerHeading<H>]: HostLiteral<CallerHeading<H>[K]> }
+		? { readonly [K in keyof CallerHeading<H>]: HostValue<CallerHeading<H>[K]> }
 		: never
 
 /** `g.CallerRows<typeof Qti>`: each relation a layer (and its bases) holds that its caller writes, by name, its CallerRow. */
@@ -595,15 +621,12 @@ export const tuples = <H extends Heading>(
 	rows: readonly [LiteralTuple<H>, ...ReadonlyArray<LiteralTuple<H>>]
 ): LiteralTuples<H> => {
 	const span = here()
-	const heading = Object.fromEntries(
-		Object.entries(relation.heading)
-			.filter(([, spec]) => !isBaseField(spec))
-			.toSorted(([a], [b]) => compareCodePoints(a, b))
-	)
-	const attributes = Object.keys(heading)
+	const written = Object.entries(relation.heading)
+		.filter(([, spec]) => !isBaseField(spec))
+		.toSorted(([a], [b]) => compareCodePoints(a, b))
+	const heading = Object.fromEntries(written)
 	const cells = rows.map((row) =>
-		attributes.map((a): Valued<Ty> => {
-			const spec = heading[a]
+		written.map(([a, spec]): Valued<Ty> => {
 			const v: unknown = Reflect.get(row, a)
 			return isValued(v) ? v : literalOf(spec, v, span, a)
 		})
@@ -636,12 +659,12 @@ const isValued = (v: unknown): v is Valued<Ty> =>
 
 /** A host value as its attribute type's literal, or refused where the type has none. */
 const literalOf = (
-	spec: FieldType<Ty> | undefined,
+	spec: FieldType<Ty>,
 	value: unknown,
 	span: SourceSpan,
 	attribute: string
 ): Valued<Ty> => {
-	if (spec !== undefined && "of" in spec && typeof spec.of === "function") {
+	if ("of" in spec && typeof spec.of === "function") {
 		const made: unknown = spec.of(value)
 		if (isValued(made)) {
 			return made

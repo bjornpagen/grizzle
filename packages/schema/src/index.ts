@@ -130,6 +130,7 @@ export type {
 	Transition,
 	CallerRow,
 	CallerRows,
+	SumValueOf,
 	LiteralTuple,
 	LiteralTuples,
 	OutcomeArm,
