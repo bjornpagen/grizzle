@@ -435,6 +435,38 @@ if required "$g/shop.ddl.sql"; then
 	grep -q 'tagColour' <<<"$direct" || { printf 'pg19-qti: the CHECK did not refuse a direct write:\n%s\n' "$direct" >&2; exit 1; }
 	echo "pg19-qti: an inclusion into a VALUES list is the child's CHECK: valid tags accepted, others refused, no probe"
 fi
+# A derived relation read and probed through its definition (lane N-DERIVED2; fixture derived-probes.desc). reviewers
+# reads the derived Reviewer: its statement reads Review (no Reviewer table exists) and answers the body's rows.
+# reviewerNotAnon, a tuple constraint over Reviewer its body does not prove, and ReviewedName's key (sku) over Review,
+# which the body does not prove, are probed at commit by each insert into Review: a violating write is refused whole,
+# 23514 under the constraint's name with its keys in DETAIL; a valid one is accepted; the key probe seeks Review by its
+# key's sku prefix.
+g="$here/golden/derived-probes"
+if required "$g/shop.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install derived_probes "$g/shop.ddl.sql"
+	run "$d" -c "INSERT INTO \"Shop\".\"Product\" VALUES ('Tea', 's1'), ('Cake', 's2')"
+	review=$(write_of "$g" Review)
+	out=$(derived_call "$review" "'{\"ann\",\"bob\"}', '{\"good\",\"fine\"}', '{\"Tea\",\"Tea\"}', '{\"s1\",\"s1\"}'")
+	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: valid reviews were refused:\n%s\n' "$out" >&2; exit 1; }
+	derived_seeks "ReviewedName's key probe" "$out" Review Review__pkey
+	out=$(derived_call "$review" "'{\"anon\"}', '{\"meh\"}', '{\"Cake\"}', '{\"s2\"}'" || true)
+	derived_refused "an anonymous review" "$out" reviewerNotAnon '{"(anon,s2)"}'
+	out=$(derived_call "$review" "'{\"cat\"}', '{\"odd\"}', '{\"Teapot\"}', '{\"s1\"}'" || true)
+	derived_refused "a second name for s1" "$out" ReviewedName__pkey '{(s1)}'
+	[ "$(run "$d" -c "SELECT author FROM \"Shop\".\"Review\" ORDER BY 1")" = "$(printf '%s\n' ann bob)" ] \
+		|| { echo "pg19-qti: a refused review left rows behind" >&2; exit 1; }
+	reviewers=$(grep "AS \"author\", g__0.\"sku\"" "$g/shop.statements.sql" | grep -v '("Shop"."Sku")' | head -1)
+	name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$reviewers")
+	got=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$reviewers" -c "EXECUTE $name")
+	[ "$got" = "$(printf '%s\n' 'ann|s1' 'bob|s1')" ] || { printf 'pg19-qti: reviewers answered:\n%s\n' "$got" >&2; exit 1; }
+	plan=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$reviewers" -c "EXPLAIN (COSTS OFF) EXECUTE $name")
+	grep -q "on \"\{0,1\}Reviewer\"\{0,1\} " <<<"$plan" && { printf 'pg19-qti: reviewers reads a Reviewer table:\n%s\n' "$plan" >&2; exit 1; }
+	# a declared scan: Review read whole (reviewers declares its scan through Reviewer)
+	grep -q " on \"\{0,1\}Review\"\{0,1\} " <<<"$plan" || { printf 'pg19-qti: reviewers does not read Review:\n%s\n' "$plan" >&2; exit 1; }
+	echo "pg19-qti: reviewers answers Reviewer's rows, read off Review:"; echo "$plan"
+	echo "pg19-qti: a derived relation is read through its definition, and its tuple constraint and key are probed at commit, valid writes accepted, violating ones refused"
+fi
 
 # Sums (fixtures/sums.desc, N-SUMS): Person holds an ExtendedTime (fixedMinutes {minutes: Minutes}, none, multiplier
 # {factor}, unlimited) and a Validity (invalid {change, note}, valid), each one typed cell (Logical.SumCell). As the
