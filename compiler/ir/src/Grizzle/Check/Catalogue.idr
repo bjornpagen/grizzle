@@ -24,6 +24,7 @@ import Grizzle.TypeSpelling
 import Grizzle.PgAxiom
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Encode
 import Grizzle.Check.Erase
 import Grizzle.Check.Schema.Publication
 import Grizzle.Name

@@ -688,18 +688,17 @@ readingHolds (Bad _ _) prf = absurd prf
               -> spanList nodes files i prev rs = Holds ss
               -> map Grizzle.Desc.Encode.nodeSpanJson ss = encodeOutList Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Decode.rawSpanObj) rs
 spansWritten nodes files i prev [] [] Refl = Refl
-spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf with (finBelow nodes n.value) proof en
-  spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf | Missing = absurd prf
-  spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf | Found node with (finBelow files f.value) proof ef
-    spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf | Found node | Missing = absurd prf
-    spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf | Found node | Found file with (spanFollows prev n.value)
-      spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf | Found node | Found file | False = absurd prf
-      spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf | Found node | Found file | True with (spanList nodes files (S i) (Found n.value) rest) proof more
-        spansWritten nodes files i prev (MkRawSpan c f l n :: rest) _ Refl | Found node | Found file | True | Holds ss' =
-          rewrite finBelowIs nodes n.value node en in rewrite finBelowIs files f.value file ef in
+spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf with (checkBool (n.value < nodes))
+  spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf | IsFalse _ = absurd prf
+  spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf | IsTrue nb with (checkBool (f.value < files))
+    spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf | IsTrue nb | IsFalse _ = absurd prf
+    spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf | IsTrue nb | IsTrue fb with (spanFollows prev n.value)
+      spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf | IsTrue nb | IsTrue fb | False = absurd prf
+      spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf | IsTrue nb | IsTrue fb | True with (spanList nodes files (S i) (Found n.value) rest) proof more
+        spansWritten nodes files i prev (MkRawSpan c f l n :: rest) _ Refl | IsTrue nb | IsTrue fb | True | Holds ss' =
           cong (encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Decode.rawSpanObj) (MkRawSpan c f l n) ::)
                (spansWritten nodes files (S i) (Found n.value) rest ss' more)
-        spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf | Found node | Found file | True | Fails _ _ = absurd prf
+        spansWritten nodes files i prev (MkRawSpan c f l n :: rest) ss prf | IsTrue nb | IsTrue fb | True | Fails _ _ = absurd prf
 
 ||| The files as their set's writer writes them.
 0 fileNodesOut : (fs : List ProjectPath) -> fileNodes fs = encodeOutList Grizzle.Desc.Spec.encodeKnot (SLeaf LProjectPath) fs
@@ -822,20 +821,20 @@ inputWritten l [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] i prf
   inputWritten l [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] i prf | True =
     let MkBoundHolds raw rawHold rest = bindHolds (fromReading (decode KnotArms Grizzle.Desc.Spec.knotShape (SObj Grizzle.Desc.Spec.descriptionObj) [AtKey descriptionMember] dj)) _ prf
         MkBoundHolds e eHold rest' = bindHolds (fromReading (decode KnotArms Grizzle.Desc.Spec.knotShape (SObj Grizzle.Desc.Spec.emitMapObj) [AtKey "emit"] ej)) _ rest
-        MkBoundHolds t tHold rest'' = bindHolds (spanTable (objectCount dj) [AtKey "spans"] sj) _ rest'
-        MkBoundHolds d dHold built = bindHolds (stackDesc raw) _ rest''
+        MkBoundHolds d dHold rest'' = bindHolds (stackDesc raw) _ rest'
+        MkBoundHolds t tHold built = bindHolds (spanTable (descNodes d) [AtKey "spans"] sj) _ rest''
         iIs = holdsInjective built
         rawWritten = canonOut l (SObj Grizzle.Desc.Spec.descriptionObj) [AtKey descriptionMember] dj raw (readingHolds _ rawHold)
         dWritten = trans (descAs d) (trans (cong (encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.descriptionObj)) (stackedRaw l raw d dHold)) rawWritten)
         eWritten = canonOut l (SObj Grizzle.Desc.Spec.emitMapObj) [AtKey "emit"] ej e (readingHolds _ eHold)
-        tWritten = spanTableWritten l (objectCount dj) [AtKey "spans"] sj t tHold
+        tWritten = spanTableWritten l (descNodes d) [AtKey "spans"] sj t tHold
         k1Is = l.textEq k1 "description" (andBLeft keys)
         k2Is = l.textEq k2 "emit" (andBLeft (andBRight keys))
         k3Is = l.textEq k3 "format" (andBLeft (andBRight (andBRight keys)))
         k4Is = l.textEq k4 "spans" (andBLeft (andBRight (andBRight (andBRight keys))))
         k5Is = l.textEq k5 "version" (andBRight (andBRight (andBRight (andBRight keys)))) in
     replace {p = MembersWritten [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)]} iIs
-      (the (MembersWritten [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] (MkCompileInput d (objectCount dj) t e)) $ MkMembersWritten fj vj
+      (the (MembersWritten [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] (MkCompileInput d t e)) $ MkMembersWritten fj vj
         (rewrite k1Is in rewrite k2Is in rewrite k3Is in rewrite k4Is in rewrite k5Is in
          rewrite dWritten in rewrite trans (emitAs e) eWritten in rewrite tWritten in Refl))
   inputWritten l [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] i prf | False = absurd prf

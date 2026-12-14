@@ -284,10 +284,13 @@ rSchema s =
       v => e
 
 ||| The compile input with every set of the description and the emit map reversed, its layers given in reverse to
-||| stackLayers (which stacks them in their one order). The span table is typed in its one order, so it stands as it is.
+||| stackLayers (which stacks them in their one order). The span table, in its one order already, is carried to the
+||| description stacked again (spansWithin: written alike, so every node it names is there).
 permuted : CompileInput -> Lookup CompileInput
 permuted i = case stackLayers (revNE (mapNE rSchema (layerList i.description))) of
-  Right d => Found (MkCompileInput d i.nodes i.spans (MkEmitMap (reverse i.emit.exports)))
+  Right d => case spansWithin i.spans of
+    Found t => Found (MkCompileInput d t (MkEmitMap (reverse i.emit.exports)))
+    Missing => Missing
   Left _ => Missing
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -367,7 +370,7 @@ roundTrip file text digest t =
           t5 = check (file ++ ": the sidecars are never hashed")
                      (andB (descDigestHex bare.description == descDigestHex i.description)
                            (encodeDesc bare.description == encodeDesc i.description)) t4
-          spanned = map (\s => finToNat s.node) i.spans.spans
+          spanned = map (\s => s.node.value) i.spans.spans
           t6 = check (file ++ ": every span names a node nodeIndex reaches") (all (< objectCount (encodeDescJson i.description)) spanned) t5
       in t6
 
@@ -860,16 +863,16 @@ schema n bases =
 sinkSpans : (n : Nat) -> SpanTable n
 sinkSpans n =
   let files = paths ["../x/a.ts", "src/b.ts"] in
-  case (finBelow n 0, finBelow n 3, finBelow (length files) 0, finBelow (length files) 1) of
-    (Found a, Found b, Found f0, Found f1) => case mkSpanTable files [MkNodeSpan a f0 (pos 1) (pos 1), MkNodeSpan b f1 (pos 9) (pos 2)] of
+  case (mkNodeSpan {nodes = n} {files = length files} (safeNat 0) (safeNat 0) (pos 1) (pos 1),
+        mkNodeSpan {nodes = n} {files = length files} (safeNat 3) (safeNat 1) (pos 9) (pos 2)) of
+    (Found a, Found b) => case mkSpanTable files [a, b] of
       IsSpanTable t => t
       _ => noSpans
     _ => noSpans
 
 sink : Lookup CompileInput
 sink = case stackLayers (ne (schema "Top" ["Base"]) [schema "Base" []]) of
-  Right d => let n = objectCount (encodeDescJson d) in
-             Found (MkCompileInput d n (sinkSpans n) (MkEmitMap (concatMap exports (paths ["src/a.ts"]))))
+  Right d => Found (MkCompileInput d (sinkSpans (descNodes d)) (MkEmitMap (concatMap exports (paths ["src/a.ts"]))))
   Left _ => Missing
   where
     ex : String -> (k : DeclKind) -> (0 _ : isExportKind k = True) -> ProjectPath -> Export

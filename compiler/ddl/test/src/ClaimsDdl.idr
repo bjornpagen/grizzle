@@ -22,6 +22,7 @@ import Grizzle.Json
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Encode
 import Grizzle.Desc.Decode
 import Grizzle.Name
 import Grizzle.Scalar.Sql

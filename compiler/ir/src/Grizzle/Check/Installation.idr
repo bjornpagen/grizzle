@@ -8,6 +8,7 @@ import Grizzle.Types
 import Grizzle.PgAxiom
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Encode
 import Grizzle.Check.Schema
 import Grizzle.Check.Program
 import Grizzle.Check.Access

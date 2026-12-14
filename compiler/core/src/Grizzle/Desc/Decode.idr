@@ -158,19 +158,6 @@ rawSpanObj =
     (\[c, f, l, n] => MkRawSpan c f l n) (\(MkRawSpan c f l n) => [c, f, l, n]) (\[_, _, _, _] => Refl)
     (\(MkRawSpan _ _ _ _) => Refl) Refl
 
-||| A Fin found below a bound, one bound higher.
-public export
-succFound : Lookup (Fin b) -> Lookup (Fin (S b))
-succFound (Found i) = Found (FS i)
-succFound Missing = Missing
-
-||| An index below a bound, as a Fin of it.
-public export
-finBelow : (bound : Nat) -> Nat -> Lookup (Fin bound)
-finBelow Z _ = Missing
-finBelow (S _) Z = Found FZ
-finBelow (S b) (S k) = succFound (finBelow b k)
-
 ||| Whether a span of node `n` follows the span of node `previous`.
 public export
 spanFollows : Lookup Nat -> Nat -> Bool
@@ -183,59 +170,43 @@ mutual
   public export
   spanList : (nodes, files : Nat) -> Nat -> Lookup Nat -> List RawSpan -> Checked (List (NodeSpan nodes files))
   spanList _ _ _ _ [] = Holds []
-  spanList nodes files i previous (r :: rest) = spanAt nodes files i previous r (finBelow nodes r.node.value) (finBelow files r.file.value) rest
+  spanList nodes files i previous (r :: rest) =
+    spanAt nodes files i previous r (checkBool (r.node.value < nodes)) (checkBool (r.file.value < files)) rest
 
   ||| The `i`th span, its node and file bounded, then the spans after it.
   public export
-  spanAt : (nodes, files : Nat) -> Nat -> Lookup Nat -> RawSpan -> Lookup (Fin nodes) -> Lookup (Fin files) -> List RawSpan
-        -> Checked (List (NodeSpan nodes files))
-  spanAt nodes _ i _ _ Missing _ _ = Fails [AtKey "spans", AtKey "spans", AtIndex i, AtKey "node"] (SpanNodeOutside nodes)
-  spanAt _ files i _ _ (Found _) Missing _ = Fails [AtKey "spans", AtKey "spans", AtIndex i, AtKey "file"] (SpanFileOutside files)
-  spanAt nodes files i previous (MkRawSpan c f l n) (Found node) (Found file) rest =
+  spanAt : (nodes, files : Nat) -> Nat -> Lookup Nat -> (r : RawSpan) -> BoolCheck (r.node.value < nodes)
+        -> BoolCheck (r.file.value < files) -> List RawSpan -> Checked (List (NodeSpan nodes files))
+  spanAt nodes _ i _ _ (IsFalse _) _ _ = Fails [AtKey "spans", AtKey "spans", AtIndex i, AtKey "node"] (SpanNodeOutside nodes)
+  spanAt _ files i _ _ (IsTrue _) (IsFalse _) _ = Fails [AtKey "spans", AtKey "spans", AtIndex i, AtKey "file"] (SpanFileOutside files)
+  spanAt nodes files i previous (MkRawSpan c f l n) (IsTrue nb) (IsTrue fb) rest =
     if spanFollows previous n.value
-      then bindC (spanList nodes files (S i) (Found n.value) rest) (\ss => Holds (MkNodeSpan node file l c :: ss))
+      then bindC (spanList nodes files (S i) (Found n.value) rest) (\ss => Holds (MkNodeSpan n nb f fb l c :: ss))
       else Fails [AtKey "spans", AtKey "spans", AtIndex i, AtKey "node"] SpansNotAscending
 
 export
 Uninhabited (Fails p e = Holds x) where
   uninhabited Refl impossible
 
-||| A Fin found below a bound is the index it was found for.
-public export
-0 finBelowIs : (b, k : Nat) -> (x : Fin b) -> finBelow b k = Found x -> finToNat x = k
-finBelowIs Z _ _ prf = absurd prf
-finBelowIs (S _) Z FZ Refl = Refl
-finBelowIs (S b) (S k) x prf with (finBelow b k) proof e
-  finBelowIs (S b) (S k) (FS y) Refl | Found y = cong S (finBelowIs b k y e)
-  finBelowIs (S b) (S k) x prf | Missing = absurd prf
-
-0 ascFirst : (node : Fin m) -> (v : Nat) -> finToNat node = v -> (file : Fin f) -> (l, c : PositiveInt) -> (ss : List (NodeSpan m f))
-          -> spansAscend (Found v) ss = True -> spansAscend Missing (MkNodeSpan node file l c :: ss) = True
-ascFirst node _ Refl file l c ss rest = rest
-
-0 ascNext : (p : Nat) -> (node : Fin m) -> (v : Nat) -> finToNat node = v -> (p < v) = True -> (file : Fin f) -> (l, c : PositiveInt)
-         -> (ss : List (NodeSpan m f)) -> spansAscend (Found v) ss = True -> spansAscend (Found p) (MkNodeSpan node file l c :: ss) = True
-ascNext p node _ Refl lt file l c ss rest = rewrite lt in rest
-
 ||| Spans the reader admitted ascend by node.
 public export
 0 spanListAscends : (nodes, files, i : Nat) -> (prev : Lookup Nat) -> (rs : List RawSpan) -> (ss : List (NodeSpan nodes files))
                  -> spanList nodes files i prev rs = Holds ss -> spansAscend prev ss = True
 spanListAscends nodes files i prev [] [] Refl = Refl
-spanListAscends nodes files i prev (MkRawSpan c f l n :: rest) ss prf with (finBelow nodes n.value) proof en
-  spanListAscends nodes files i prev (MkRawSpan c f l n :: rest) ss prf | Missing = absurd prf
-  spanListAscends nodes files i prev (MkRawSpan c f l n :: rest) ss prf | Found node with (finBelow files f.value)
-    spanListAscends nodes files i prev (MkRawSpan c f l n :: rest) ss prf | Found node | Missing = absurd prf
-    spanListAscends nodes files i Missing (MkRawSpan c f l n :: rest) ss prf | Found node | Found file with (spanList nodes files (S i) (Found n.value) rest) proof more
-      spanListAscends nodes files i Missing (MkRawSpan c f l n :: rest) _ Refl | Found node | Found file | Holds ss' =
-        ascFirst node n.value (finBelowIs nodes n.value node en) file l c ss' (spanListAscends nodes files (S i) (Found n.value) rest ss' more)
-      spanListAscends nodes files i Missing (MkRawSpan c f l n :: rest) ss prf | Found node | Found file | Fails _ _ = absurd prf
-    spanListAscends nodes files i (Found p) (MkRawSpan c f l n :: rest) ss prf | Found node | Found file with (p < n.value) proof lt
-      spanListAscends nodes files i (Found p) (MkRawSpan c f l n :: rest) ss prf | Found node | Found file | True with (spanList nodes files (S i) (Found n.value) rest) proof more
-        spanListAscends nodes files i (Found p) (MkRawSpan c f l n :: rest) _ Refl | Found node | Found file | True | Holds ss' =
-          ascNext p node n.value (finBelowIs nodes n.value node en) lt file l c ss' (spanListAscends nodes files (S i) (Found n.value) rest ss' more)
-        spanListAscends nodes files i (Found p) (MkRawSpan c f l n :: rest) ss prf | Found node | Found file | True | Fails _ _ = absurd prf
-      spanListAscends nodes files i (Found p) (MkRawSpan c f l n :: rest) ss prf | Found node | Found file | False = absurd prf
+spanListAscends nodes files i prev (MkRawSpan c f l n :: rest) ss prf with (checkBool (n.value < nodes))
+  spanListAscends nodes files i prev (MkRawSpan c f l n :: rest) ss prf | IsFalse _ = absurd prf
+  spanListAscends nodes files i prev (MkRawSpan c f l n :: rest) ss prf | IsTrue nb with (checkBool (f.value < files))
+    spanListAscends nodes files i prev (MkRawSpan c f l n :: rest) ss prf | IsTrue nb | IsFalse _ = absurd prf
+    spanListAscends nodes files i Missing (MkRawSpan c f l n :: rest) ss prf | IsTrue nb | IsTrue fb with (spanList nodes files (S i) (Found n.value) rest) proof more
+      spanListAscends nodes files i Missing (MkRawSpan c f l n :: rest) _ Refl | IsTrue nb | IsTrue fb | Holds ss' =
+        spanListAscends nodes files (S i) (Found n.value) rest ss' more
+      spanListAscends nodes files i Missing (MkRawSpan c f l n :: rest) ss prf | IsTrue nb | IsTrue fb | Fails _ _ = absurd prf
+    spanListAscends nodes files i (Found p) (MkRawSpan c f l n :: rest) ss prf | IsTrue nb | IsTrue fb with (p < n.value) proof lt
+      spanListAscends nodes files i (Found p) (MkRawSpan c f l n :: rest) ss prf | IsTrue nb | IsTrue fb | True with (spanList nodes files (S i) (Found n.value) rest) proof more
+        spanListAscends nodes files i (Found p) (MkRawSpan c f l n :: rest) _ Refl | IsTrue nb | IsTrue fb | True | Holds ss' =
+          rewrite lt in spanListAscends nodes files (S i) (Found n.value) rest ss' more
+        spanListAscends nodes files i (Found p) (MkRawSpan c f l n :: rest) ss prf | IsTrue nb | IsTrue fb | True | Fails _ _ = absurd prf
+      spanListAscends nodes files i (Found p) (MkRawSpan c f l n :: rest) ss prf | IsTrue nb | IsTrue fb | False = absurd prf
 
 ||| The span table from its files and its spans as written: each span bounded and the spans ascending (spanList), the
 ||| files' order the one their set's reading held.
@@ -317,7 +288,7 @@ input [(k1, dj), (k2, ej), (k3, _), (k4, sj), (k5, _)] =
   if andB (k1 == "description") (andB (k2 == "emit") (andB (k3 == "format") (andB (k4 == "spans") (k5 == "version")))) then
   bindC (fromReading (decode KnotArms knotShape (SObj descriptionObj) [AtKey descriptionMember] dj)) (\raw =>
   bindC (fromReading (decode KnotArms knotShape (SObj emitMapObj) [AtKey "emit"] ej)) (\e =>
-  bindC (spanTable (objectCount dj) [AtKey "spans"] sj) (\t => bindC (stackDesc raw) (\d => Holds (MkCompileInput d (objectCount dj) t e)))))
+  bindC (stackDesc raw) (\d => bindC (spanTable (descNodes d) [AtKey "spans"] sj) (\t => Holds (MkCompileInput d t e)))))
   else Fails [] (InNode (MissingMember (missingOf ["description", "emit", "format", "spans", "version"] [k1, k2, k3, k4, k5])))
   where
     missingOf : List String -> List String -> String

@@ -84,8 +84,8 @@ descDigestHex d = digestHex (descDigest d)
 public export
 nodeSpanJson : NodeSpan n f -> Json
 nodeSpanJson s =
-  JObject [ ("column", JInt s.column.value), ("file", JInt (natToInteger (finToNat s.file))), ("line", JInt s.line.value)
-          , ("node", JInt (natToInteger (finToNat s.node))) ]
+  JObject [ ("column", JInt s.column.value), ("file", JInt (natToInteger s.file.value)), ("line", JInt s.line.value)
+          , ("node", JInt (natToInteger s.node.value)) ]
 
 ||| The span table: its files and spans, each already in its one order.
 export
@@ -96,6 +96,38 @@ spanTable t = JObject [("files", JArray (fileNodes t.files)), ("spans", JArray (
 export
 emitMap : EmitMap -> Json
 emitMap = encodeOut encodeKnot (SObj emitMapObj)
+
+mutual
+  ||| The objects a value holds, itself included: the preorder indices it spans.
+  export
+  objectCount : Json -> Nat
+  objectCount (JObject ms) = S (memberObjects ms)
+  objectCount (JArray js) = elementObjects js
+  objectCount _ = Z
+
+  memberObjects : List (String, Json) -> Nat
+  memberObjects [] = Z
+  memberObjects ((_, j) :: ms) = objectCount j + memberObjects ms
+
+  elementObjects : List Json -> Nat
+  elementObjects [] = Z
+  elementObjects (j :: js) = objectCount j + elementObjects js
+
+
+||| A description's count of nodes: the objects its canonical value holds, in preorder (objectCount), which its span
+||| table's node indices are below.
+export
+descNodes : SemanticDesc -> Nat
+descNodes d = objectCount (encodeDescJson d)
+
+||| One installation's compile input: the description, alone hashed, and its two sidecars, its span table's nodes those
+||| of the description itself (descNodes): no table names a node the description does not hold.
+public export
+record CompileInput where
+  constructor MkCompileInput
+  description : SemanticDesc
+  spans : SpanTable (descNodes description)
+  emit : EmitMap
 
 ||| The compile input's member holding the description.
 public export
@@ -118,23 +150,6 @@ encodeInput i = printJson (encodeInputJson i)
 -- Preorder indices
 ------------------------------------------------------------------------------------------------------------------------
 
-mutual
-  ||| The objects a value holds, itself included: the preorder indices it spans.
-  export
-  objectCount : Json -> Nat
-  objectCount (JObject ms) = S (memberObjects ms)
-  objectCount (JArray js) = elementObjects js
-  objectCount _ = Z
-
-  memberObjects : List (String, Json) -> Nat
-  memberObjects [] = Z
-  memberObjects ((_, j) :: ms) = objectCount j + memberObjects ms
-
-  elementObjects : List Json -> Nat
-  elementObjects [] = Z
-  elementObjects (j :: js) = objectCount j + elementObjects js
-
-||| A request for a node's preorder index: its position among the requests, and the rest of its path.
 Request : Type
 Request = (Nat, JsonPath)
 
@@ -273,4 +288,4 @@ inputAs i = Refl
 ||| description's count of nodes, erased, so never counted.
 public export
 unspanned : SemanticDesc -> EmitMap -> CompileInput
-unspanned d e = MkCompileInput d (objectCount (encodeDescJson d)) noSpans e
+unspanned d e = MkCompileInput d noSpans e

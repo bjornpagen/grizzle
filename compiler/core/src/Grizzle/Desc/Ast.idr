@@ -2091,21 +2091,31 @@ record EmitMap where
   exports : List Export
 
 ||| Where one node was built, in a description of `nodes` nodes and a span table of `files` files: the node's preorder
-||| index, its file, and a 1-based line and column.
+||| index, below `nodes`, its file's, below `files`, and a 1-based line and column. Each index is a count of the format
+||| (a SafeNat), so every span written is read: an index the writer writes is never outside the reader's safe range.
 public export
 record NodeSpan (nodes : Nat) (files : Nat) where
   constructor MkNodeSpan
-  node : Fin nodes
-  file : Fin files
+  node : SafeNat
+  0 nodeBelow : (node.value < nodes) = True
+  file : SafeNat
+  0 fileBelow : (file.value < files) = True
   line : PositiveInt
   column : PositiveInt
+
+||| A span from its indices, when each is below its bound.
+public export
+mkNodeSpan : {nodes, files : Nat} -> (node, file : SafeNat) -> PositiveInt -> PositiveInt -> Lookup (NodeSpan nodes files)
+mkNodeSpan node file line column = case (checkBool (node.value < nodes), checkBool (file.value < files)) of
+  (IsTrue nb, IsTrue fb) => Found (MkNodeSpan node nb file fb line column)
+  _ => Missing
 
 ||| Whether spans ascend strictly by node, after the node `previous`.
 public export
 spansAscend : Lookup Nat -> List (NodeSpan n f) -> Bool
 spansAscend _ [] = True
-spansAscend Missing (MkNodeSpan node _ _ _ :: rest) = spansAscend (Found (finToNat node)) rest
-spansAscend (Found p) (MkNodeSpan node _ _ _ :: rest) = if p < finToNat node then spansAscend (Found (finToNat node)) rest else False
+spansAscend Missing (s :: rest) = spansAscend (Found s.node.value) rest
+spansAscend (Found p) (s :: rest) = if p < s.node.value then spansAscend (Found s.node.value) rest else False
 
 ||| The files of a span table as their set writes them.
 public export
@@ -2144,12 +2154,19 @@ mkSpanTable files spans = case (checkBool (ascendingFrom AtFirst (fileNodes file
   (IsFalse _, _) => FilesOutOfOrder
   (_, IsFalse _) => SpansOutOfOrder
 
-||| One installation's compile input: the description, alone hashed, and its two sidecars, its span table indexed by
-||| the description's count of nodes (its objects in preorder).
+||| A span table's spans for a description of `m` nodes, when each span's node is below `m` (a table carried to a
+||| description written alike, whose count its type does not show).
 public export
-record CompileInput where
-  constructor MkCompileInput
-  description : SemanticDesc
-  0 nodes : Nat
-  spans : SpanTable nodes
-  emit : EmitMap
+spansWithin : {m : Nat} -> SpanTable n -> Lookup (SpanTable m)
+spansWithin (MkSpanTable files spans _ _) = case respan spans of
+    Found spans' => case mkSpanTable files spans' of
+      IsSpanTable t => Found t
+      _ => Missing
+    Missing => Missing
+  where
+    respan : List (NodeSpan n (length files)) -> Lookup (List (NodeSpan m (length files)))
+    respan [] = Found []
+    respan (s :: ss) = case (mkNodeSpan {nodes = m} {files = length files} s.node s.file s.line s.column, respan ss) of
+      (Found x, Found xs) => Found (x :: xs)
+      _ => Missing
+
