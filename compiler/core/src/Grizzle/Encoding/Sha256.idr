@@ -4,6 +4,8 @@ module Grizzle.Encoding.Sha256
 
 import Data.List
 import Data.Bits
+import Data.Nat
+import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 
@@ -114,11 +116,6 @@ compress hv@(MkDigest a b c d e f g h) block =
 word : Bits8 -> Bits8 -> Bits8 -> Bits8 -> Bits32
 word a b c d = shiftL (cast a) 24 .|. shiftL (cast b) 16 .|. shiftL (cast c) 8 .|. cast d
 
-||| The first 64 bytes as a block, and the bytes after them; fewer than 64 bytes are no block.
-data Block : Type where
-  FullBlock : Window -> List Bits8 -> Block
-  Partial : Block
-
 ||| A word entering the window at its end.
 shiftIn : Window -> Bits32 -> Window
 shiftIn (MkWindow _ w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15) x =
@@ -127,14 +124,13 @@ shiftIn (MkWindow _ w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15) x =
 emptyWindow : Window
 emptyWindow = MkWindow 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
 
-||| Sixteen big-endian words read into the window, one at a time.
-takeBlock : List Bits8 -> Block
-takeBlock = go 16 emptyWindow
+||| Sixteen big-endian words of a block of exactly 64 bytes, read into the window one at a time.
+blockWindow : Vect 64 Bits8 -> Window
+blockWindow = go 16 emptyWindow
   where
-    go : Nat -> Window -> List Bits8 -> Block
-    go Z w rest = FullBlock w rest
+    go : (k : Nat) -> Window -> Vect (k * 4) Bits8 -> Window
+    go Z w [] = w
     go (S k) w (a :: b :: c :: d :: rest) = go k (shiftIn w (word a b c d)) rest
-    go (S _) _ _ = Partial
 
 ||| The padding after a message's last partial block (0x80, zeros to 56 mod 64, the length in bits as 64 bits
 ||| big-endian), given the message's length in bytes: the partial block and the padding make one or two blocks.
@@ -145,37 +141,38 @@ padding byteCount =
       bits = byteCount * 8
    in 0x80 :: replicate zeros 0 ++ map (\i => cast (prim__shr_Bits64 bits (56 - 8 * i))) [0, 1, 2, 3, 4, 5, 6, 7]
 
-||| SHA-256's running state: the hash value after the whole blocks so far, the bytes of the current partial block
-||| (fewer than 64, reversed) and the length so far.
+||| The bytes of the current block so far (reversed) and the room left in it: the bytes and the room after one more
+||| make 64, so a block completes exactly when its 64th byte arrives.
+data Pending : Type where
+  MkPending : {0 n : Nat} -> (free : Nat) -> (0 fits : plus n (S free) = 64) -> Vect n Bits8 -> Pending
+
+||| SHA-256's running state: the hash value after the whole blocks so far, the current block's bytes, and the length
+||| so far.
 record Hashing where
   constructor MkHashing
   hashValue : Digest
-  pending : List Bits8
-  pendingCount : Nat
+  pending : Pending
   byteCount : Bits64
 
 start : Hashing
-start = MkHashing initial [] 0 0
+start = MkHashing initial (MkPending 63 Refl []) 0
 
-||| Feed bytes: each full block is compressed as soon as it is complete.
+||| One byte more: the block it completes compressed, or the block it extends.
+push : Bits8 -> Digest -> Pending -> (Digest, Pending)
+push b hv (MkPending {n} Z fits v) =
+  let full : Vect 64 Bits8 = rewrite sym (trans (plusCommutative 1 n) fits) in b :: v
+   in (compress hv (blockWindow (reverse full)), MkPending 63 Refl [])
+push b hv (MkPending {n} (S f) fits v) = (hv, MkPending f (trans (plusSuccRightSucc n (S f)) fits) (b :: v))
+
+||| Feed bytes: each block is compressed as soon as its 64th byte arrives.
 feed : List Bits8 -> Hashing -> Hashing
 feed [] st = st
-feed (b :: bs) (MkHashing hv part n len) =
-  if n == 63
-    then case takeBlock (reverse (b :: part)) of
-      FullBlock w _ => feed bs (MkHashing (compress hv w) [] 0 (len + 1))
-      Partial => feed bs (MkHashing hv (b :: part) (S n) (len + 1))
-    else feed bs (MkHashing hv (b :: part) (S n) (len + 1))
+feed (b :: bs) (MkHashing hv part len) = let (hv', part') = push b hv part in feed bs (MkHashing hv' part' (len + 1))
 
-||| The digest: the partial block, padded, compressed as one or two blocks.
+||| The digest: the padding fed after the message, which completes its last block (the padding is as long as makes
+||| the length a multiple of 64).
 finish : Hashing -> Digest
-finish (MkHashing hv part _ len) = blocks (reverse part ++ padding len) hv 2
-  where
-    blocks : List Bits8 -> Digest -> Nat -> Digest
-    blocks _ v Z = v
-    blocks ys v (S k) = case takeBlock ys of
-      FullBlock w rest => blocks rest (compress v w) k
-      Partial => v
+finish st = hashValue (feed (padding st.byteCount) st)
 
 ||| The SHA-256 digest of bytes.
 export
@@ -198,16 +195,17 @@ export
 record DigestDomain where
   constructor MkDigestDomain
   domainText : String
+  0 holdsNoNul : noNul domainText = True
 
 export
 digestDomain : (s : String) -> (0 _ : noNul s = True) -> DigestDomain
-digestDomain s _ = MkDigestDomain s
+digestDomain s ok = MkDigestDomain s ok
 
 ||| A domain-separated digest: SHA-256 of the domain's UTF-8 bytes, one 0x00 byte, then the payload, fed in order
 ||| without joining them.
 export
 sha256Domain : DigestDomain -> Bytes -> Digest
-sha256Domain (MkDigestDomain dom) payload =
+sha256Domain (MkDigestDomain dom _) payload =
   finish (feed (bytesToList payload) (feed [0] (feed (bytesToList (bytesFromUtf8 dom)) start)))
 
 ||| The digest's 32 bytes, most significant first.
