@@ -75,10 +75,8 @@ ddl pg installer i =
   let s = installationSchema c
       ls = installationLogical c
       r = schemaRoot s in
-  case sumFree s of
-    SumFree free =>
       andThen (nextCodebook emptyCodebook s) (\book =>
-      andThen (baseRender s (names r book) (NoSums free)) (\render =>
+      andThen (baseRender s (names r book)) (\render =>
       andThen (tupleChecks render (relationsIR ls)) (\tc =>
       andThen (entailConstraints s ls) (\plans =>
       andThen (decideStorage s plans ls) (\sp =>
@@ -90,8 +88,7 @@ ddl pg installer i =
           concatMap statements (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables
                                 ++ map DbForeignKey os.foreignKeys)
           ++ concatMap statements reader ++ concatMap statements tools)
-        (sqlToolObjects r entries (endpoints (bindingsOf ls))))))))))))
-    HoldsSums => Internal (MkIce InTestDriver (Unproduced ShapeSumOutsideCatalogue WholeInstallation)))
+        (sqlToolObjects r entries (endpoints (bindingsOf ls)))))))))))))
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r
