@@ -40,6 +40,8 @@ roleAttributes MaintainerRole   = kws [KNologin, KNoinherit, KNobypassrls]
 roleAttributes PolicyReaderRole = kws [KNologin, KNoinherit, KNobypassrls]
 roleAttributes InternalsRole    = kws [KNologin, KNoinherit, KNobypassrls]
 roleAttributes ReaderOwnerRole  = kws [KNologin, KNoinherit, KNobypassrls]
+roleAttributes PublisherRole    = kws [KNologin, KNoinherit, KNobypassrls]
+roleAttributes ImportRole       = kws [KNologin, KNoinherit, KNobypassrls]
 
 ||| The text form of every value that crosses the wire, as the runtime's codecs read it: UTC timestamps, ISO dates
 ||| read year-month-day, postgres intervals, shortest exact floats. A closed set, each with its one setting and value,

@@ -852,6 +852,21 @@ data Obj : Type where
   ||| One principal's read of one relation in the reader schema (a view, or a function of its claims):
   ||| `<principal>__<relation>`.
   ReaderEntry : (principal : UserName) -> (relation : UserName) -> Obj
+  ||| The role owning an installation's source views, holding SELECT on the columns its publications project:
+  ||| `<root>__publisher`.
+  PublisherRole : RootName -> Obj
+  ||| The role owning an installation's barrier views over its imports, holding SELECT on the source views offered to
+  ||| it: `<root>__importer`.
+  ImportRole : RootName -> Obj
+  ||| The schema holding a publisher's source views, one per publication: `<root>__published`.
+  PublishedSchema : RootName -> Obj
+  ||| The schema holding a consumer's barrier views, one per principal and imported relation: `<root>__imports`.
+  ImportsSchema : RootName -> Obj
+  ||| One publication's source view in its publisher's published schema, named by the publication.
+  SourceView : (publication : UserName) -> Obj
+  ||| One principal's barrier view over one imported relation in the consumer's imports schema:
+  ||| `<principal>__<relation>`.
+  BarrierView : (principal : UserName) -> (relation : UserName) -> Obj
   Fixed : FixedObj -> Obj
   Content : ContentKind -> ContentName -> Obj
   Derived : DerivedKind -> DerivedOn -> Obj
@@ -914,6 +929,12 @@ Eq Obj where
   ReaderOwnerRole a == ReaderOwnerRole b = a == b
   ReaderSchema a == ReaderSchema b = a == b
   ReaderEntry p r == ReaderEntry q s = andB (p == q) (r == s)
+  PublisherRole a == PublisherRole b = a == b
+  ImportRole a == ImportRole b = a == b
+  PublishedSchema a == PublishedSchema b = a == b
+  ImportsSchema a == ImportsSchema b = a == b
+  SourceView a == SourceView b = a == b
+  BarrierView p r == BarrierView q s = andB (p == q) (r == s)
   Fixed a == Fixed b = a == b
   Content k a == Content l b = andB (k == l) (a == b)
   Derived k a == Derived l b = andB (k == l) (a == b)
@@ -947,6 +968,10 @@ data Space
   | HandshakeResultSpace
   -- the reader schema's views and functions (one entry per principal and relation, a view or a function)
   | ReaderSpace
+  -- a publisher's published schema: its source views, one per publication
+  | PublishedSpace
+  -- a consumer's imports schema: its barrier views, one per principal and imported relation
+  | ImportsSpace
 
 export
 Eq Space where
@@ -966,6 +991,8 @@ Eq Space where
   InternalTableConstraintSpace a == InternalTableConstraintSpace b = a == b
   HandshakeResultSpace == HandshakeResultSpace = True
   ReaderSpace == ReaderSpace = True
+  PublishedSpace == PublishedSpace = True
+  ImportsSpace == ImportsSpace = True
   _ == _ = False
 
 -- Internals live in their own schema, so their namespaces are their own: an author's table may be named
@@ -1081,6 +1108,12 @@ spaceOf (PsqlLoginRole _ _) = RoleSpace
 spaceOf (ReaderOwnerRole _) = RoleSpace
 spaceOf (ReaderSchema _) = SchemaSpace
 spaceOf (ReaderEntry _ _) = ReaderSpace
+spaceOf (PublisherRole _) = RoleSpace
+spaceOf (ImportRole _) = RoleSpace
+spaceOf (PublishedSchema _) = SchemaSpace
+spaceOf (ImportsSchema _) = SchemaSpace
+spaceOf (SourceView _) = PublishedSpace
+spaceOf (BarrierView _ _) = ImportsSpace
 spaceOf (Fixed f) = fixedSpace f
 spaceOf (Content k _) = contentSpace k
 spaceOf (Derived k _) = derivedSpace k
@@ -1119,7 +1152,7 @@ tagLed _ = False
 public export
 data ShapeWord
   = WLogin | WReadRole | WWriterRole | WPsqlLogin | WMaintainer | WPolicyReader | WInternals | WReaderOwner
-  | WInternalsLead | WGrizzle | WReadSchema | WExtensions
+  | WInternalsLead | WGrizzle | WReadSchema | WExtensions | WPublisher | WImporter | WPublished | WImports
 
 ||| A shape word's text: the one place it is spelled.
 public export
@@ -1136,6 +1169,10 @@ wordText WInternalsLead = ""
 wordText WGrizzle = "grizzle"
 wordText WReadSchema = "read"
 wordText WExtensions = "extensions"
+wordText WPublisher = "publisher"
+wordText WImporter = "importer"
+wordText WPublished = "published"
+wordText WImports = "imports"
 
 ||| A shaped name's spelling, its parts joined by `__`, indexed by how many authors' names it holds.
 public export
@@ -1150,7 +1187,7 @@ public export
 data ShapeClass
   = LoginRoleShape | ReadRoleShape | WriterRoleShape | PsqlLoginRoleShape | MaintainerRoleShape | PolicyReaderRoleShape
   | InternalsRoleShape | ReaderOwnerRoleShape | UserSchemaShape | InternalsSchemaShape | ReaderSchemaShape
-  | ExtensionsSchemaShape
+  | ExtensionsSchemaShape | PublisherRoleShape | ImportRoleShape | PublishedSchemaShape | ImportsSchemaShape
 
 public export
 shapeCode : ShapeClass -> Nat
@@ -1166,6 +1203,10 @@ shapeCode UserSchemaShape = 8
 shapeCode InternalsSchemaShape = 9
 shapeCode ReaderSchemaShape = 10
 shapeCode ExtensionsSchemaShape = 11
+shapeCode PublisherRoleShape = 12
+shapeCode ImportRoleShape = 13
+shapeCode PublishedSchemaShape = 14
+shapeCode ImportsSchemaShape = 15
 
 ||| How many authors' names a class's spelling holds.
 public export
@@ -1182,6 +1223,10 @@ authorsOf UserSchemaShape = 1
 authorsOf InternalsSchemaShape = 1
 authorsOf ReaderSchemaShape = 1
 authorsOf ExtensionsSchemaShape = 0
+authorsOf PublisherRoleShape = 1
+authorsOf ImportRoleShape = 1
+authorsOf PublishedSchemaShape = 1
+authorsOf ImportsSchemaShape = 1
 
 ||| A class's shape: what `spelling` renders and `parse` matches, so the spelling is the shape by construction.
 public export
@@ -1198,6 +1243,10 @@ shapeOf UserSchemaShape = SAuthor SEnd
 shapeOf InternalsSchemaShape = SWord WInternalsLead (SWord WGrizzle (SAuthor SEnd))
 shapeOf ReaderSchemaShape = SAuthor (SWord WReadSchema SEnd)
 shapeOf ExtensionsSchemaShape = SWord WGrizzle (SWord WExtensions SEnd)
+shapeOf PublisherRoleShape = SAuthor (SWord WPublisher SEnd)
+shapeOf ImportRoleShape = SAuthor (SWord WImporter SEnd)
+shapeOf PublishedSchemaShape = SAuthor (SWord WPublished SEnd)
+shapeOf ImportsSchemaShape = SAuthor (SWord WImports SEnd)
 
 ||| One part of a shape, for the disjointness proofs: a fixed word, or an author's name.
 public export
@@ -1259,12 +1308,12 @@ public export
 roleShapes : List ShapeClass
 roleShapes =
   [ LoginRoleShape, ReadRoleShape, WriterRoleShape, PsqlLoginRoleShape, MaintainerRoleShape, PolicyReaderRoleShape
-  , InternalsRoleShape, ReaderOwnerRoleShape ]
+  , InternalsRoleShape, ReaderOwnerRoleShape, PublisherRoleShape, ImportRoleShape ]
 
 ||| Every class of the database's schema namespace.
 public export
 schemaShapes : List ShapeClass
-schemaShapes = [UserSchemaShape, InternalsSchemaShape, ReaderSchemaShape, ExtensionsSchemaShape]
+schemaShapes = [UserSchemaShape, InternalsSchemaShape, ReaderSchemaShape, ExtensionsSchemaShape, PublishedSchemaShape, ImportsSchemaShape]
 
 ||| Whether a shape's words join unambiguously by `__`: each word is empty, or holds no `__` and neither begins nor ends
 ||| with `_` (an author's name never does either, by the name rule), so every `__` of a spelling is a joint.
@@ -1423,6 +1472,12 @@ leadOf (PsqlLoginRole _ _) = ByShape PsqlLoginRoleShape Refl
 leadOf (ReaderOwnerRole _) = ByShape ReaderOwnerRoleShape Refl
 leadOf (ReaderSchema _) = ByShape ReaderSchemaShape Refl
 leadOf (ReaderEntry _ _) = Untagged Refl
+leadOf (PublisherRole _) = ByShape PublisherRoleShape Refl
+leadOf (ImportRole _) = ByShape ImportRoleShape Refl
+leadOf (PublishedSchema _) = ByShape PublishedSchemaShape Refl
+leadOf (ImportsSchema _) = ByShape ImportsSchemaShape Refl
+leadOf (SourceView _) = Untagged Refl
+leadOf (BarrierView _ _) = Untagged Refl
 leadOf (Fixed f) = fixedLead f
 leadOf (Content k _) = contentLead k
 leadOf (Derived k _) = derivedLead k
@@ -1483,6 +1538,12 @@ spelling (PsqlLoginRole r u) = (Quoted, underscored (render (shapeOf PsqlLoginRo
 spelling (ReaderOwnerRole r) = (Quoted, underscored (render (shapeOf ReaderOwnerRoleShape) [r]))
 spelling (ReaderSchema r) = (Quoted, underscored (render (shapeOf ReaderSchemaShape) [r]))
 spelling (ReaderEntry p r) = (Quoted, underscored [userNameText p, userNameText r])
+spelling (PublisherRole r) = (Quoted, underscored (render (shapeOf PublisherRoleShape) [r]))
+spelling (ImportRole r) = (Quoted, underscored (render (shapeOf ImportRoleShape) [r]))
+spelling (PublishedSchema r) = (Quoted, underscored (render (shapeOf PublishedSchemaShape) [r]))
+spelling (ImportsSchema r) = (Quoted, underscored (render (shapeOf ImportsSchemaShape) [r]))
+spelling (SourceView p) = (Quoted, userNameText p)
+spelling (BarrierView p r) = (Quoted, underscored [userNameText p, userNameText r])
 spelling (Fixed f) = (Bare, fixedText f)
 spelling (Content k n) = (Bare, underscored [contentPrefix k, contentText n])
 spelling (Derived k on) = (Quoted, underscored [derivedOnText on, derivedSuffix k])
@@ -1683,7 +1744,9 @@ parse SchemaSpace t =
   else firstFound id
     [ mapLookup (\[u] => UserSchema u) (matchShape (shapeOf UserSchemaShape) (segments t))
     , mapLookup (\[r] => InternalsSchema r) (matchShape (shapeOf InternalsSchemaShape) (segments t))
-    , mapLookup (\[r] => ReaderSchema r) (matchShape (shapeOf ReaderSchemaShape) (segments t)) ]
+    , mapLookup (\[r] => ReaderSchema r) (matchShape (shapeOf ReaderSchemaShape) (segments t))
+    , mapLookup (\[r] => PublishedSchema r) (matchShape (shapeOf PublishedSchemaShape) (segments t))
+    , mapLookup (\[r] => ImportsSchema r) (matchShape (shapeOf ImportsSchemaShape) (segments t)) ]
 parse RoleSpace t = firstFound id
     [ mapLookup (\[r, u] => LoginRole r u) (matchShape (shapeOf LoginRoleShape) segs)
     , mapLookup (\[r, u] => ReadRole r u) (matchShape (shapeOf ReadRoleShape) segs)
@@ -1692,7 +1755,9 @@ parse RoleSpace t = firstFound id
     , mapLookup (\[r] => MaintainerRole r) (matchShape (shapeOf MaintainerRoleShape) segs)
     , mapLookup (\[r] => PolicyReaderRole r) (matchShape (shapeOf PolicyReaderRoleShape) segs)
     , mapLookup (\[r] => InternalsRole r) (matchShape (shapeOf InternalsRoleShape) segs)
-    , mapLookup (\[r] => ReaderOwnerRole r) (matchShape (shapeOf ReaderOwnerRoleShape) segs) ]
+    , mapLookup (\[r] => ReaderOwnerRole r) (matchShape (shapeOf ReaderOwnerRoleShape) segs)
+    , mapLookup (\[r] => PublisherRole r) (matchShape (shapeOf PublisherRoleShape) segs)
+    , mapLookup (\[r] => ImportRole r) (matchShape (shapeOf ImportRoleShape) segs) ]
   where
     segs : List String
     segs = segments t
@@ -1759,6 +1824,12 @@ parse ReaderSpace t = case segments t of
     (Found pu, Found ru) => Found (ReaderEntry pu ru)
     _ => Missing
   _ => Missing
+parse PublishedSpace t = mapLookup SourceView (userSeg t)
+parse ImportsSpace t = case segments t of
+  [p, r] => case (userSeg p, userSeg r) of
+    (Found pu, Found ru) => Found (BarrierView pu ru)
+    _ => Missing
+  _ => Missing
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The left inverse and distinctness, decided
@@ -1817,6 +1888,8 @@ spaceRank (TableConstraintSpace _) = 12
 spaceRank (InternalTableConstraintSpace _) = 13
 spaceRank HandshakeResultSpace = 14
 spaceRank ReaderSpace = 15
+spaceRank PublishedSpace = 16
+spaceRank ImportsSpace = 17
 
 -- A namespace's identity: its rank, and the table it belongs to (empty for a database- or schema-wide one).
 spaceKey : Space -> (Nat, String)

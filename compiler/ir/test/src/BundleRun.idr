@@ -5,6 +5,7 @@ module BundleRun
 
 import Grizzle.PgAxiom
 import Data.List
+import Data.List.Elem
 import Data.String
 import System
 import System.File
@@ -78,12 +79,38 @@ qualText q = q.schema.schemaText ++ "." ++ q.name
 -- The bundle's one contract, as text.
 contractText : Either String BundleCheck -> String
 contractText (Right (Bundled b)) = case bundleContracts b of
-  [k] => userNameText k.consumer ++ " " ++ qualText k.relation ++ " <- " ++ userNameText k.publisher ++ " " ++ qualText k.publication
-         ++ " to " ++ joinBy "," (map userNameText (neToList k.offeredTo)) ++ " by " ++ joinBy "," (map (.attributeName) (neToList k.binding))
+  [k] => userNameText (contractConsumer k) ++ " " ++ qualText (contractRelation k) ++ " <- " ++ userNameText (contractPublisher k) ++ " " ++ qualText (contractPublication k)
+         ++ " to " ++ joinBy "," (map userNameText (neToList (contractOfferedTo k))) ++ " by " ++ joinBy "," (map (.attributeName) (neToList (contractBinding k)))
   _ => "not one contract"
 contractText (Right (BundleRefused rs)) = "refused: " ++ joinBy "; " (map (\r => refusalCode r.refusal) (neToList rs))
 contractText (Right (BundleIce ice)) = formatIce ice
 contractText (Left e) = e
+
+-- The bundle's one contract's barrier views, as text: each view's schema and name.
+viewsText : Either String BundleCheck -> String
+viewsText (Right (Bundled b)) = case bundleContracts b of
+  [k] => case barrierViews k of
+    Right vs => joinBy "," (map (\(_ ** v) => identText (barrierViewName v).schema ++ "." ++ identText (barrierViewName v).name) vs)
+    Left ice => formatIce ice
+  _ => "not one contract"
+viewsText _ = "not bundled"
+
+-- The barrier views of an import, minted by the checker's contract alone.
+offeredViews : (imp : ImportContract) -> Either Ice (List (u ** BarrierViewRef u imp))
+offeredViews = barrierViews
+
+-- bug B24 (control offeredViews): a principal's barrier view over an import built outside the checker, so a view
+-- names a principal the publication is not offered to
+failing "MkBarrierViewRef is private"
+  forgedView : (imp : ImportContract) -> (u : UserName) -> QualIdent -> (0 p : Elem u (neToList (contractOfferedTo imp))) -> BarrierViewRef u imp
+  forgedView _ _ q p = MkBarrierViewRef q p
+
+-- bug B24 (control offeredViews): an import's contract built outside checkBundle, so its offered principals and key
+-- are no checked publication's
+failing "MkImportContract is private"
+  forgedContract : ImportContract -> ImportContract
+  forgedContract k = MkImportContract (contractConsumer k) (contractRelation k) (contractPublisher k) (contractPublication k)
+                                      (contractDefinition k) (contractOfferedTo k) (contractHeading k) (contractBinding k)
 
 -- The bundle refused once, at `p` of `root`'s description, with `code`.
 refusedOnce : Either String BundleCheck -> String -> JsonPath -> String -> Bool
@@ -107,6 +134,8 @@ bundleChecks = do
       results =
         [ ("an import of a publication offered to its principal is one contract, keyed by the publication's key",
             contractText ((bundle pg) [publisher "Web", web]) == "Web Web.Zone <- Qti Qti.items to visitor by id")
+        , ("an import's barrier views are one per principal it is offered to, in the consumer's imports schema",
+            viewsText ((bundle pg) [publisher "Web", web]) == "Web__imports.visitor__Zone")
         , ("an import whose publisher the request does not hold is refused GZ1109 at its source's installation",
             refusedOnce ((bundle pg) [web]) "Web" (zoneAt [AtKey "definition", AtKey "source", AtKey "installation"]) "GZ1109")
         , ("an import of a publication offered to another installation is refused GZ1101 at its source's publication",

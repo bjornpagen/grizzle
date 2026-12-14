@@ -211,9 +211,9 @@ describe (Failed m) = "failed: " ++ m
 -- The fixture importing `Zone` (id int4, keyed by id) from Qti's publication Qti.items.
 withZone : String -> String
 withZone = replaceFirst "\"name\":\"Tag\"}],\"sums\":"
-  ("\"name\":\"Tag\"},{\"definition\":{\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}],\"kind\":\"imported\","
+  ("\"name\":\"Tag\"},{\"definition\":{\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}],\"key\":[\"id\"],\"kind\":\"imported\","
     ++ "\"source\":{\"installation\":\"Qti\",\"publication\":\"items\",\"publicationSchema\":\"Qti\"}},"
-    ++ "\"key\":[\"id\"],\"name\":\"Zone\"}],\"sums\":")
+    ++ "\"name\":\"Zone\"}],\"sums\":")
 
 -- An imported relation in a program: each edit of the fixture importing Zone, and the node a refusal stands at with a
 -- text its message holds.

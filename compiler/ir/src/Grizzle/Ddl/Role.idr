@@ -20,10 +20,12 @@ import Grizzle.Name
 -- the installation functions a login calls and holds privileges on the internals tables alone. The psql login is the
 -- installation's read-only login for one-off reads: LOGIN, a member of no role (a membership names a LoginRole), its
 -- privileges SELECT on the reader views and EXECUTE on the reader functions alone; the reader owner owns those views
--- and functions and holds SELECT on the tables they read, nothing else.
+-- and functions and holds SELECT on the tables they read, nothing else. The publisher role owns the source views of
+-- the installation's publications, holding SELECT on the columns they project; the import role owns the barrier views
+-- over its imports, holding SELECT on the source views offered to it (Neon barrier-1 verdicts Q1, Q2).
 public export
 data RoleKind = LoginRole | ReadRole | WriterRole | MaintainerRole | PolicyReaderRole | InternalsRole
-              | PsqlLoginRole | ReaderOwnerRole
+              | PsqlLoginRole | ReaderOwnerRole | PublisherRole | ImportRole
 
 public export
 record RoleObj where
@@ -44,6 +46,34 @@ roleRef r = MkRoleRef r.name
 export
 roleIdent : RoleRef k -> SqlIdent
 roleIdent (MkRoleRef n) = n
+
+||| An installation's publisher role and import role, each one object per installation, spelled from its root.
+export
+publisherRoleObj : RootName -> RoleObj
+publisherRoleObj root = MkRoleObj (spell (Grizzle.Name.PublisherRole root)) PublisherRole
+
+export
+importRoleObj : RootName -> RoleObj
+importRoleObj root = MkRoleObj (spell (Grizzle.Name.ImportRole root)) ImportRole
+
+||| A principal's role of kind k in installation `root` (Neon barrier-1 verdict Q1.1): minted only from the root and the
+||| principal's name by the spelling the install creates that role under, so a grant or a barrier view naming it names
+||| that principal's role of that installation, never another's.
+export
+data PrincipalRoleRef : (0 root : RootName) -> (0 u : UserName) -> RoleKind -> Type where
+  MkPrincipalRoleRef : RoleRef k -> PrincipalRoleRef root u k
+
+export
+principalRead : (root : RootName) -> (u : UserName) -> PrincipalRoleRef root u ReadRole
+principalRead root u = MkPrincipalRoleRef (MkRoleRef (spell (Grizzle.Name.ReadRole root u)))
+
+export
+principalWriter : (root : RootName) -> (u : UserName) -> PrincipalRoleRef root u WriterRole
+principalWriter root u = MkPrincipalRoleRef (MkRoleRef (spell (Grizzle.Name.WriterRole root u)))
+
+export
+principalRole : PrincipalRoleRef root u k -> RoleRef k
+principalRole (MkPrincipalRoleRef r) = r
 
 -- A login reaches a read role by SET ROLE only (GRANT r TO login WITH INHERIT FALSE, SET TRUE); the kinds differ, so
 -- no role is a member of itself and no login enters a writer, maintainer or internals role.

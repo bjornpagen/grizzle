@@ -1423,7 +1423,8 @@ nameRefusals d layers =
   let root = asUser d.root.text in
   (case root of
      Found r => derivedAt [AtKey "root"] d.root.text [InternalsSchema r, MaintainerRole r, PolicyReaderRole r, InternalsRole r,
-                                                      ReaderOwnerRole r, ReaderSchema r]
+                                                      ReaderOwnerRole r, ReaderSchema r, PublisherRole r, ImportRole r,
+                                                      PublishedSchema r, ImportsSchema r]
      Missing => [])
   ++ concatMap (\(i, s) => layerNames root i s) layers
   where

@@ -7,6 +7,7 @@
 module Grizzle.Check.Published
 
 import Data.List
+import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -163,8 +164,8 @@ resolveRead at c o =
 ||| One import resolved against its publisher's catalogue: the consumer and its imported relation, the publisher and
 ||| its publication, the digest of the definition it was checked against, the consumer's principals the publication is
 ||| offered to, the import's heading (each attribute at the publication's exact domain) and the publication's key it
-||| binds.
-public export
+||| binds. Minted only by checkBundle (Neon barrier-1 verdict Q1.5): its constructor is this module's.
+export
 record ImportContract where
   constructor MkImportContract
   consumer : RootName
@@ -175,6 +176,64 @@ record ImportContract where
   offeredTo : NonEmpty UserName
   heading : List Attribute
   binding : NonEmpty Attribute
+
+export
+contractConsumer : ImportContract -> RootName
+contractConsumer = (.consumer)
+
+export
+contractRelation : ImportContract -> QualName
+contractRelation = (.relation)
+
+export
+contractPublisher : ImportContract -> RootName
+contractPublisher = (.publisher)
+
+export
+contractPublication : ImportContract -> QualName
+contractPublication = (.publication)
+
+export
+contractDefinition : ImportContract -> Digest
+contractDefinition = (.definition)
+
+export
+contractOfferedTo : ImportContract -> NonEmpty UserName
+contractOfferedTo = (.offeredTo)
+
+export
+contractHeading : ImportContract -> List Attribute
+contractHeading = (.heading)
+
+export
+contractBinding : ImportContract -> NonEmpty Attribute
+contractBinding = (.binding)
+
+||| The barrier view B(u, I) (Neon barrier-1 verdicts Q1.1, Q5): the one relation principal `u` of the consumer reads
+||| import `imp` by, in the consumer's imports schema, named by `u` and the imported relation. Minted only for a
+||| principal the publication is offered to (`offered`), so a read of an import by any other principal names no view.
+export
+data BarrierViewRef : (0 u : UserName) -> (0 imp : ImportContract) -> Type where
+  MkBarrierViewRef : QualIdent -> (0 offered : Elem u (neToList (contractOfferedTo imp))) -> BarrierViewRef u imp
+
+export
+barrierViewName : BarrierViewRef u imp -> QualIdent
+barrierViewName (MkBarrierViewRef q _) = q
+
+-- Every element of a list with the proof it is one.
+elemsOf : (xs : List a) -> List (x ** Elem x xs)
+elemsOf [] = []
+elemsOf (x :: xs) = (x ** Here) :: map (\(y ** p) => (y ** There p)) (elemsOf xs)
+
+||| Every barrier view of an import, one per principal the publication is offered to. The imported relation's name is
+||| an author's (the checker admitted it), so a name that is none is an internal error.
+export
+barrierViews : (imp : ImportContract) -> Either Ice (List (u ** BarrierViewRef u imp))
+barrierViews imp = case userName imp.relation.name of
+  NotUserName _ _ => Left (MkIce InCheckPublished (Unadmitted (AdmittedName (SubjectRelation imp.relation))))
+  IsUserName rel =>
+    Right (map (\(u ** offered) => (u ** MkBarrierViewRef (spellIn (ImportsSchema imp.consumer) (BarrierView u rel)) offered))
+               (elemsOf (neToList imp.offeredTo)))
 
 ||| A request's installations checked together: each installation once by its root, each publisher's catalog, and every
 ||| import's contract. Built only by checkBundle.
