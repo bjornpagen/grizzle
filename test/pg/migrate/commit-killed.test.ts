@@ -13,13 +13,18 @@
  *
  * Oracle: specification, PostgreSQL's (a transaction whose COMMIT never arrives is rolled back at its connection's end)
  * and the ledger's (a folder is recorded in its own transaction): the COMMIT left only after the body's answers; the
- * killed run ends typed; the ledger holds the first folder alone, complete, no folder partial; the rerun records both
- * folders, once each, and reaches the fresh install's catalog.
+ * killed run ends typed; the killed file's transaction rolled back whole (its table absent, no file partial within
+ * itself), the ledger's last complete folder the first, the killed folder at most partial between files; the rerun
+ * resumes and records both folders, once each, and reaches the fresh install's catalog.
+ *
+ * A third point, a lost COMMIT reply: the folder's COMMIT reaches the server and applies, the server's answer to it held
+ * from the client, then the connection cut: the run is refused FileCommitLost, typed, its outcome unknown to the client,
+ * and the rerun, a reconnect, reads what committed from the ledger and records every folder once.
  *
  * Features: each kill point.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -42,22 +47,58 @@ export const aMigrateKilledBeforeAFoldersCommitReachesTheServerRollsTheFolderBac
 						Effect.gen(function* () {
 							c.note(point)
 							const run = yield* runKilled(point)
+							assert.ok(
+								run.hookFired,
+								"the fault fired: the backend was seen waiting in the event trigger"
+							)
 							assert.equal(
 								run.commitBeforeAnswers,
 								false,
 								"the folder's COMMIT leaves only after its body has answered, in a flight of its own (wire/batch.ts two-flight commit)"
 							)
-							assert.notEqual(
-								run.killed,
-								"applied",
-								"the killed run does not report the folder applied"
-							)
-							assert.equal(run.partialAfterKill, false, "no folder stands partial after the kill")
-							assert.deepEqual(
-								run.afterKill,
-								Arr.take(run.folders, 1),
-								"the killed folder rolled back whole: the ledger's head at the folder before it, complete"
-							)
+							if (point === "between body and COMMIT") {
+								assert.ok(
+									run.commitHeld,
+									"the fault fired at the byte: the client's COMMIT was written while the tap held it, and the cut dropped it"
+								)
+							}
+							if (point === "lost COMMIT reply") {
+								assert.ok(
+									run.replyLost,
+									"the fault fired: the folder's COMMIT applied on the server while its answer was held from the client, then the connection was cut"
+								)
+								assert.equal(
+									run.killed,
+									"FileCommitLost",
+									"a COMMIT whose answer is lost is refused typed, its outcome unknown to the client, never guessed"
+								)
+								assert.equal(run.addedAfterKill, true, "the file the lost answer was of committed")
+								assert.ok(
+									Arr.contains(run.afterKill, defined(run.folders[0], "the first folder")),
+									"the ledger, which a reconnect reads, records what committed"
+								)
+							} else {
+								assert.notEqual(
+									run.killed,
+									"applied",
+									"the killed run does not report the folder applied"
+								)
+								assert.notEqual(
+									run.stoppedAfterKill,
+									"withinFile",
+									"no file stands half-applied after the kill: the killed file's transaction rolled back whole"
+								)
+								assert.equal(
+									run.addedAfterKill,
+									false,
+									"the killed file's CREATE TABLE rolled back with it"
+								)
+								assert.deepEqual(
+									run.afterKill,
+									Arr.take(run.folders, 1),
+									"the ledger's last complete folder is the one before the killed folder"
+								)
+							}
 							assert.deepEqual(
 								run.afterRerun,
 								run.folders,

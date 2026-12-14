@@ -6,7 +6,7 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, Fiber, String as Str } from "effect"
+import { Array as Arr, Effect, Exit, Fiber, String as Str } from "effect"
 import { applyOnSession } from "#adapter/migrate/apply.ts"
 import { committedInput } from "#adapter/migrate/input.ts"
 import { openMigrationSession } from "#adapter/migrate/session.ts"
@@ -27,7 +27,7 @@ import { openMigrator, parsedTarget } from "#test/support/pg/migrate/support.ts"
 import { exploreEnv } from "#test/support/schedules/interleave.ts"
 import { awaitBlockedBy } from "#test/support/substrate/barrier.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
-import { makeTap, type WireWindow } from "#test/support/wire-tap.ts"
+import { makeTap } from "#test/support/wire-tap.ts"
 
 const Kept = relation("Kept", { id: int4 }, ["id"])
 const Added = relation("Added", { id: int4, n: int4 }, ["id"])
@@ -61,17 +61,24 @@ const commitText = regex("^\\s*COMMIT\\b", "i")
 const isCommit = (text: string): boolean => commitText.test(text)
 
 /**
- * Where the client is killed: once the folder's body has answered and before its COMMIT is sent (`between body and
- * COMMIT`); or while the server's backend is inside the body's statement, held in a ddl_command_start event trigger
- * that waits on an advisory lock a stray session holds, every message the client wrote after it already in the
- * backend's input (`mid-statement`).
+ * Where the client is killed, each point held on the server by an event trigger on the body's CREATE TABLE that waits
+ * on an advisory lock a stray session holds: at the statement's end (ddl_command_end), the tap then holds every byte
+ * the client writes, the stray lets the body answer, and the client is cut once it has written the folder's COMMIT
+ * (`between body and COMMIT`); or at its start (ddl_command_start), the client cut while the backend is inside the
+ * statement, every message it wrote after it already in the backend's input (`mid-statement`).
  */
-export const killPoints = ["between body and COMMIT", "mid-statement"] as const
+export const killPoints = ["between body and COMMIT", "mid-statement", "lost COMMIT reply"] as const
 
 export type KillPoint = (typeof killPoints)[number]
 
 /** What a case observed. */
 export interface KilledRun {
+	/** Whether the folder's COMMIT applied on the server while its answer was held from the client, then the cut. */
+	readonly replyLost: boolean
+	/** Whether the event trigger's wait was seen on the server: the fault's point reached. */
+	readonly hookFired: boolean
+	/** Whether the client's COMMIT was written while the tap held its bytes, so the cut dropped it at the byte. */
+	readonly commitHeld: boolean
 	/** Whether the folder's COMMIT had left for the server before its body's answers came back. */
 	readonly commitBeforeAnswers: boolean
 	/** The killed run's outcome tag. */
@@ -79,30 +86,13 @@ export interface KilledRun {
 	/** The ledger's complete folders after the kill, and after the rerun, by name. */
 	readonly afterKill: ReadonlyArray<string>
 	readonly afterRerun: ReadonlyArray<string>
-	/** Whether the ledger stood partial after the kill (a folder entered and not finished). */
-	readonly partialAfterKill: boolean
+	/** Where the killed folder stood after the kill: no folder partial, or partial between two files (each recorded file
+	 * a whole transaction's), never within one. */
+	readonly stoppedAfterKill: "no folder partial" | "betweenFiles" | "withinFile"
+	/** Whether Added's table, the killed file's, stood after the kill. */
+	readonly addedAfterKill: boolean
 	/** Each folder of the history, by name. */
 	readonly folders: ReadonlyArray<string>
-}
-
-/** The messages of `window`'s frontend events, in order, each with whether a backend ReadyForQuery came after it. */
-const commitLeftBeforeAnswer = (window: WireWindow, bodyMarker: string): boolean => {
-	let bodySent = false
-	for (const event of window.events) {
-		if (event.side === "frontend") {
-			for (const m of event.messages) {
-				if (Str.includes(bodyMarker)(m.text)) {
-					bodySent = true
-				}
-				if (bodySent && isCommit(m.text)) {
-					return true
-				}
-			}
-		} else if (bodySent && event.message.type === "Z") {
-			return false
-		}
-	}
-	return false
 }
 
 /**
@@ -140,7 +130,6 @@ export const runKilled = (point: KillPoint) =>
 			)
 		)
 		const target = yield* targetAt(1)
-		const addedTable = defined(second.plan.tables["Added"], "Added's table").name.name
 
 		const tap = makeTap(substrate.cluster)
 		const direct = clusterConnection(
@@ -157,74 +146,127 @@ export const runKilled = (point: KillPoint) =>
 		/** The advisory lock the mid-statement point's event trigger waits on, a stray holding it. */
 		const holdKey = 727_272
 		const stray = yield* substrate.session({ ...ownerSession(), label: "stray" })
-		if (point === "mid-statement") {
-			yield* stray.values(`SELECT pg_catalog.pg_advisory_lock(${holdKey})`, [])
-			yield* substrate.superuser(
-				`CREATE FUNCTION public.killed_hold() RETURNS pg_catalog.event_trigger LANGUAGE plpgsql AS $$BEGIN PERFORM pg_catalog.pg_advisory_lock(${holdKey}); PERFORM pg_catalog.pg_advisory_unlock(${holdKey}); END$$`
-			)
-			yield* substrate.superuser(
-				"CREATE EVENT TRIGGER killed_hold ON ddl_command_start WHEN TAG IN ('CREATE TABLE') EXECUTE FUNCTION public.killed_hold()"
-			)
-		}
+		yield* stray.values(`SELECT pg_catalog.pg_advisory_lock(${holdKey})`, [])
+		yield* substrate.superuser(
+			`CREATE FUNCTION public.killed_hold() RETURNS pg_catalog.event_trigger LANGUAGE plpgsql AS $$BEGIN PERFORM pg_catalog.pg_advisory_lock(${holdKey}); PERFORM pg_catalog.pg_advisory_unlock(${holdKey}); END$$`
+		)
+		yield* substrate.superuser(
+			`CREATE EVENT TRIGGER killed_hold ON ${point === "mid-statement" ? "ddl_command_start" : "ddl_command_end"} WHEN TAG IN ('CREATE TABLE') EXECUTE FUNCTION public.killed_hold()`
+		)
 		const run = yield* Effect.scoped(
 			openMigrationSession(connection).pipe(
-				Effect.flatMap((m) => applyOnSession(m, [target], noLockWait))
+				Effect.flatMap((m) => applyOnSession(m, [target], { millis: 3_600_000 }))
 			)
 		).pipe(Effect.result, Effect.forkChild)
-		/** Whether the folder's COMMIT left before the body answered, read off the wire once the client is killed. */
-		let commitBeforeAnswers = false
-		if (point === "between body and COMMIT") {
-			yield* tap.until(() =>
-				Arr.some(tap.since(mark).frontend, (m) => Str.includes(addedTable)(m.text))
+		/**
+		 * `wait`, or the run's end first: a run that ends before the fact the case waits for is the setup's failure,
+		 * reported with how it ended, never a wait without end.
+		 */
+		const before = <A, E>(what: string, wait: Effect.Effect<A, E>) =>
+			Effect.raceFirst(
+				wait.pipe(Effect.as({ kind: "reached" as const })),
+				Fiber.await(run).pipe(Effect.map((exit) => ({ kind: "ended" as const, exit })))
+			).pipe(
+				Effect.flatMap((reached) =>
+					reached.kind === "reached"
+						? Effect.void
+						: Effect.die(
+								new Error(
+									`the killed run ended before ${what}: ${Exit.isSuccess(reached.exit) ? (reached.exit.value._tag === "Success" ? "applied" : `refused ${reached.exit.value.failure.message}`) : "interrupted"}`
+								)
+							)
+				)
 			)
+		const strayPid = Number(
+			defined(
+				defined((yield* stray.values("SELECT pg_catalog.pg_backend_pid()", []))[0], "row")[0],
+				"pid"
+			)
+		)
+		const env = yield* exploreEnv(substrate)
+		yield* before(
+			"its backend waited in the event trigger at the body's CREATE TABLE",
+			awaitBlockedBy(env.observer, strayPid, substrate.owner.role)
+		)
+		const hookFired = true
+		const addedTable = defined(second.plan.tables["Added"], "Added's table").name.name
+		/** Whether the client has written a COMMIT after the body's CREATE TABLE of Added: the folder's own. */
+		const committed = () =>
+			Arr.some(
+				Arr.dropWhile(tap.since(mark).frontend, (m) => !Str.includes(addedTable)(m.text)),
+				(m) => isCommit(m.text)
+			)
+		const commitBeforeAnswers = committed()
+		/** Whether the server's answer to the folder's COMMIT was held from the client once the COMMIT had applied. */
+		let replyLost = false
+		if (point === "mid-statement") {
 			tap.sent.hold()
-			yield* tap.until(() => {
-				const window = tap.since(mark)
-				const bodyAt = Arr.findFirstIndex(
-					window.events,
-					(e) =>
-						e.side === "frontend" && Arr.some(e.messages, (m) => Str.includes(addedTable)(m.text))
-				)
-				return (
-					bodyAt._tag === "Some" &&
-					Arr.some(
-						Arr.drop(window.events, bodyAt.value + 1),
-						(e) => e.side === "backend" && e.message.type === "Z"
-					)
-				)
-			})
-			commitBeforeAnswers = commitLeftBeforeAnswer(tap.since(mark), addedTable)
-			tap.sent.cut()
-		} else {
-			const strayPid = Number(
-				defined(
-					defined((yield* stray.values("SELECT pg_catalog.pg_backend_pid()", []))[0], "row")[0],
-					"pid"
-				)
-			)
-			const env = yield* exploreEnv(substrate)
-			yield* awaitBlockedBy(env.observer, strayPid, substrate.owner.role)
-			commitBeforeAnswers = Arr.some(tap.since(mark).frontend, (m) => isCommit(m.text))
 			tap.sent.cut()
 			yield* stray.values(`SELECT pg_catalog.pg_advisory_unlock(${holdKey})`, [])
-			for (;;) {
-				const left = yield* env.observer.queryValues(
-					"SELECT pg_catalog.count(*)::int4 FROM pg_catalog.pg_stat_activity AS a WHERE a.datname = pg_catalog.current_database() AND a.usename = $1::name AND a.pid <> pg_catalog.pg_backend_pid() AND a.pid <> $2::int4 AND a.state <> 'idle'",
-					[substrate.owner.role, strayPid]
-				)
-				if (Number(defined(defined(left[0], "row")[0], "count")) === 0) {
-					break
-				}
-			}
-			yield* substrate.superuser("DROP EVENT TRIGGER killed_hold")
-			yield* substrate.superuser("DROP FUNCTION public.killed_hold()")
+		} else if (point === "between body and COMMIT") {
+			tap.sent.hold()
+			yield* stray.values(`SELECT pg_catalog.pg_advisory_unlock(${holdKey})`, [])
+			yield* before(
+				"its client wrote the folder's COMMIT",
+				tap.until(() => committed())
+			)
+			tap.sent.cut()
+		} else {
+			const window = tap.since(mark)
+			/** The body's ReadyForQuery messages still to come: its queries sent (each Sync or simple Query) less those
+			 * answered, the session's startup's ReadyForQuery, which answers no query, aside; all of them let through, every
+			 * byte after them held: the COMMIT's answer among them. */
+			const outstanding =
+				Arr.filter(window.frontend, (m) => m.type === "S" || m.type === "Q").length -
+				(Arr.filter(window.backend, (m) => m.type === "Z").length -
+					Arr.filter(window.frontend, (m) => m.type === "startup").length)
+			tap.gate.hold(outstanding, { kind: "type", type: "Z" })
+			yield* stray.values(`SELECT pg_catalog.pg_advisory_unlock(${holdKey})`, [])
+			yield* before(
+				"its client wrote the folder's COMMIT",
+				tap.until(() => committed())
+			)
+			yield* before(
+				"the folder's COMMIT applied on the server",
+				Effect.gen(function* () {
+					for (;;) {
+						const rows = yield* env.observer.queryValues(
+							"SELECT pg_catalog.count(*)::int4 FROM pg_catalog.pg_class AS c WHERE c.relname = $1 AND c.relkind = 'r'",
+							[addedTable]
+						)
+						if (Number(defined(defined(rows[0], "row")[0], "count")) > 0) {
+							return
+						}
+					}
+				})
+			)
+			replyLost = tap.gate.delivered("Z") > 0 && committed()
+			tap.sever({ kind: "cut" })
 		}
+		/** Whether the client's COMMIT was written while the tap held every byte, so the cut dropped it. */
+		const commitHeld = point !== "lost COMMIT reply" && !commitBeforeAnswers && committed()
+		for (;;) {
+			const left = yield* env.observer.queryValues(
+				"SELECT pg_catalog.count(*)::int4 FROM pg_catalog.pg_stat_activity AS a WHERE a.datname = pg_catalog.current_database() AND a.usename = $1::name AND a.pid <> pg_catalog.pg_backend_pid() AND a.pid <> $2::int4 AND a.state <> 'idle'",
+				[substrate.owner.role, strayPid]
+			)
+			if (Number(defined(defined(left[0], "row")[0], "count")) === 0) {
+				break
+			}
+		}
+		yield* substrate.superuser("DROP EVENT TRIGGER killed_hold")
+		yield* substrate.superuser("DROP FUNCTION public.killed_hold()")
 		const killed = yield* Fiber.join(run)
 
 		const ledgerNow = Effect.scoped(
 			openMigrator(substrate, substrate.owner).pipe(Effect.flatMap((m) => observedLedger(m, at)))
 		)
 		const afterKillState = yield* ledgerNow
+		const addedRows = yield* substrate.admin.queryValues(
+			"SELECT pg_catalog.count(*)::int4 FROM pg_catalog.pg_class AS c WHERE c.relname = $1 AND c.relkind = 'r'",
+			[addedTable]
+		)
+		const addedAfterKill = Number(defined(defined(addedRows[0], "row")[0], "count")) > 0
 		yield* Effect.scoped(
 			openMigrator(substrate, substrate.owner).pipe(
 				Effect.flatMap((m) => applyOnSession(m, [target], noLockWait))
@@ -235,11 +277,16 @@ export const runKilled = (point: KillPoint) =>
 			Effect.map(generatedHistory(versions, fresh, noPlaceholders), (h) => Arr.lastNonEmpty(h).plan)
 		)
 		return {
+			hookFired,
+			replyLost,
+			commitHeld,
 			commitBeforeAnswers,
 			killed: killed._tag === "Success" ? "applied" : killed.failure.reason._tag,
 			afterKill: Arr.map(afterKillState.complete, (f) => f.folder),
 			afterRerun: Arr.map(afterRerunState.complete, (f) => f.folder),
-			partialAfterKill: afterKillState.kind === "partial",
+			stoppedAfterKill:
+				afterKillState.kind === "partial" ? afterKillState.partial.stopped : "no folder partial",
+			addedAfterKill,
 			folders: Arr.map(folders, (f) => f.name)
 		} satisfies KilledRun
 	}).pipe(Effect.scoped)
