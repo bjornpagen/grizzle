@@ -1237,14 +1237,17 @@ sameCol (MkColIx p _ at) (MkColIx q _ at') = case decEq p q of
   No _ => Missing
 
 -- A digest link of one row of a context.
+export
 data RowLink : List Heading -> Type where
   MkRowLink : RowIx ctx h -> DigestOf h -> RowLink ctx
 
 -- The same link one row deeper.
+export
 deeper : RowLink ctx -> RowLink (x :: ctx)
 deeper (MkRowLink (MkRowIx p at) d) = MkRowLink (MkRowIx (S p) at) d
 
 -- The links a region's atoms carry, each at its atom's row (the last atom is row 0).
+export
 atomsLinks : Atoms renv cenv out -> List (RowLink out)
 atomsLinks AtomsNil = []
 atomsLinks (AtomsSnoc rest (AtomRel ref)) = map (MkRowLink (MkRowIx 0 Refl)) (relRefDigests ref) ++ map deeper (atomsLinks rest)
@@ -1255,6 +1258,7 @@ data FieldAt : List Attribute -> ScalarTy -> Type where
   MkFieldAt : (pos : Nat) -> (0 at : fieldTyAt fs pos = Found tp) -> FieldAt fs tp
 
 -- A head field that copies a column of a row of the context.
+export
 data HeadCopy : List Heading -> List Attribute -> Type where
   MkHeadCopy : FieldAt fs tp -> RowIx ctx h -> ColIx h tp -> HeadCopy ctx fs
 
@@ -1267,10 +1271,12 @@ copyOf : Expr ctx (attributeTy f) -> List (HeadCopy ctx (f :: fs))
 copyOf (ECol r c) = [MkHeadCopy (MkFieldAt 0 Refl) r c]
 copyOf _ = []
 
+export
 projCopies : Proj ctx fs -> List (HeadCopy ctx fs)
 projCopies ProjNil = []
 projCopies (ProjCons e rest) = copyOf e ++ map later (projCopies rest)
 
+export
 groupCopies : Grouping ctx fs -> List (HeadCopy ctx fs)
 groupCopies GroupNil = []
 groupCopies (GroupKey e rest) = copyOf e ++ map later (groupCopies rest)
@@ -1296,14 +1302,17 @@ carried copies (MkRowLink r (MkDigestOf {tp} src d s)) =
       Missing => []
       Found fs => [MkDigestOf src (headCol TySha256 fd) (headCol tp fs)]) copies) copies
 
+export
 mint : List (HeadCopy ctx (attributes hd)) -> List (RowLink ctx) -> List (DigestOf hd)
 mint copies = concatMap (carried copies)
 
 -- The links both lists hold.
+export
 common : List (DigestOf h) -> List (DigestOf h) -> List (DigestOf h)
 common xs ys = filter (\l => elem l ys) xs
 
 -- The links of a term's head as row 0 of its context.
+export
 asRow : List (DigestOf h) -> List (RowLink (h :: ctx))
 asRow = map (MkRowLink (MkRowIx 0 Refl))
 
@@ -1312,7 +1321,7 @@ mutual
   ||| the field it digests, both copied from one row of a relation that declares the link. A union or a recursion
   ||| carries the links every arm carries; a let-bound relation, a rows parameter, a constant relation and a call
   ||| carry none.
-  export
+  public export
   headDigests : Rel renv cenv h -> List (DigestOf h)
   headDigests (Join hd atoms _ p _ _) = mint (projCopies p) (atomsLinks atoms)
   headDigests (GroupBy hd input g _) = mint (groupCopies g) (asRow (headDigests input))
@@ -1326,6 +1335,7 @@ mutual
     mint (projCopies p) (asRow (headDigests right) ++ map deeper (asRow (headDigests left)))
 
   -- The links of `acc` every arm carries too.
+  public export
   armsDigests : List (Rel renv' cenv h) -> List (DigestOf h) -> List (DigestOf h)
   armsDigests [] acc = acc
   armsDigests (x :: xs) acc = armsDigests xs (common acc (headDigests x))
