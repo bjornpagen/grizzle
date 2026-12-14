@@ -19,7 +19,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, finite, int, type Space } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
 import { formerInternalName } from "#compiler/core/identity.ts"
 import { manifestUnderRoles } from "#compiler/deploy/diff/declared.ts"
 import { draftedStatements } from "#compiler/deploy/diff/plan.ts"
@@ -41,8 +41,9 @@ import {
 import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
-import { relation, schema } from "#compiler/public/schema.ts"
-import type { ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
+import { check, derived, relation, schema } from "#compiler/public/schema.ts"
+import { nameKey, type ObjectName, type SqlStatement } from "#compiler/sql/ast.ts"
+import { wholeViewAlias } from "#compiler/sql/naming.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { type AstHooks, identityHooks, transformStatements } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
@@ -95,6 +96,21 @@ const inFormerLayout = (
 ): InstallationState => {
 	const schema = layout === "rooted" ? root : internals
 	const former = formerOf(internals, schema)
+	/** A whole view's alias of each table of the internals schema (sql/naming.ts wholeViewAlias) under its former name,
+	 * as a former layout's whole view read it. */
+	const aliases = new Map(
+		Arr.flatMap(state.manifest.objects, (o) => {
+			const g = parseIdent(o.ident)
+			return g.kind === "table" && "schema" in g && g.schema === internals
+				? [
+						[
+							String(wholeViewAlias({ schema: internals, name: g.name })),
+							String(wholeViewAlias(former({ schema: internals, name: g.name })))
+						] as const
+					]
+				: []
+		})
+	)
 	const hooks: AstHooks = {
 		...identityHooks,
 		objectName: (q) => former(q),
@@ -102,7 +118,15 @@ const inFormerLayout = (
 			t.kind === "named" && t.schema === internals
 				? { ...t, schema: installedTypes(schema), name: former(t).name }
 				: t,
-		functionRef: (f) => (f.schema === internals ? { ...f, ...former(f) } : f)
+		functionRef: (f) => (f.schema === internals ? { ...f, ...former(f) } : f),
+		fromSource: (source) => {
+			const to = source.kind === "table" ? aliases.get(source.alias) : undefined
+			return source.kind === "table" && to !== undefined ? { ...source, alias: to } : source
+		},
+		expr: (e) => {
+			const to = e.kind === "column" && e.table !== undefined ? aliases.get(e.table) : undefined
+			return e.kind === "column" && to !== undefined ? { ...e, table: to } : e
+		}
 	}
 	const ident = (id: string): string => {
 		const g = parseIdent(id)
@@ -248,6 +272,181 @@ export const aRecordOfAFormerLayoutRelocatesToTheTargetsOwnRecordMovingAndRenami
 		]
 	})
 
+/** A whole view over a stored derived relation's table of the internals schema, its record restated in the rooted
+ * layout, where its table and its alias stand under the former lead. */
+export const aWholeViewOverACarriedTableIsTheTargetsOwnOnceRelocated = property.exhaust(
+	finite((source) => source.draw(element(["a rooted record"] as const))),
+	{
+		box: "Item(id, weight, step), a rule over Steep judged, the served login holding Item whole; a stored table of the internals schema and its whole view standing in for a stored derived relation's; the record restated in the rooted layout",
+		needs: {},
+		situations: [],
+		check: () => () =>
+			Effect.sync(() => {
+				const Item = relation("Item", { id: int4, weight: int4, step: int4 }, ["id"])
+				const base = schema("Steeped", [Item], [])
+				const Steep = derived(
+					"Steep",
+					query(base).rule((r) => {
+						const { id, weight, step } = v(Item, "item")
+						return r.match(Item, { id, weight, step }).where(Logic.ge(weight, step)).find({ id, weight })
+					})
+				)
+				const s = schema.extend(
+					[base],
+					"Steeped_1",
+					[Steep],
+					[check("Steep_weighed", Steep, (d) => Logic.ge(d.weight, 0))]
+				)
+				const weighed = query(s).rule((r) => {
+					const { weight } = v(Steep, "steep")
+					return r.match(Steep, { id: param("id", int4), weight }).find({ weight })
+				})
+				const installation = compile(s, {
+					...asDrafted,
+					...servedOver(s, { weighed }),
+					schema: atKey("relocate")
+				})
+				const internals = installation.names.schema
+				const compiled = succeeded(
+					targetState({ installation, checks: lawChecks(installation) }),
+					"the installation's content"
+				)
+				const compiledState = installedState(succeeded(finishSnapshot(compiled), "the snapshot"))
+				/**
+				 * A stored table of the internals schema and its whole view, as a stored derived relation's stand (QTI's
+				 * `stored_<digest>` and its views, live_owner's among them): the sealed sessions' table restated as
+				 * `stored_steep`, and Item's whole view restated over it, read under its alias (sql/naming.ts wholeViewAlias).
+				 */
+				const item = Arr.findFirst(compiled.manifest.objects, (o) =>
+					Arr.some(o.ddl, (st) => st.kind === "createView" && st.name.name === "item")
+				).pipe(Option.getOrUndefined)
+				const sessions = Arr.findFirst(compiled.manifest.objects, (o) => o.kind === "sessions").pipe(
+					Option.getOrUndefined
+				)
+				const [itemView] = item?.ddl ?? []
+				const [sessionsTable] = sessions?.ddl ?? []
+				if (
+					item === undefined ||
+					sessions === undefined ||
+					itemView?.kind !== "createView" ||
+					sessionsTable?.kind !== "createTable"
+				) {
+					return assert.fail("the installation holds Item's whole view and the sealed sessions' table")
+				}
+				const stored: ObjectName = { schema: internals, name: "stored_steep" }
+				const itemTable = Arr.findFirst(compiled.manifest.objects, (o) => o.kind === "table").pipe(
+					Option.getOrUndefined
+				)
+				const [itemCreate] = itemTable?.ddl ?? []
+				if (itemCreate?.kind !== "createTable") {
+					return assert.fail("the installation holds Item's table")
+				}
+				const itemAlias = String(wholeViewAlias(itemCreate.table))
+				const storedAlias = String(wholeViewAlias(stored))
+				const standIn: AstHooks = {
+					...identityHooks,
+					objectName: (q) =>
+						nameKey(q) === nameKey(sessionsTable.table) || nameKey(q) === nameKey(itemCreate.table)
+							? stored
+							: nameKey(q) === nameKey(itemView.name)
+								? { ...q, name: stored.name }
+								: q,
+					fromSource: (src) => (src.kind === "table" && src.alias === itemAlias ? { ...src, alias: storedAlias } : src),
+					expr: (e) => (e.kind === "column" && e.table === itemAlias ? { ...e, table: storedAlias } : e)
+				}
+				const viewIdent = qualifiedIdent("view", itemView.name.schema, stored.name)
+				const tableIdent = qualifiedIdent("table", internals, stored.name)
+				const content = {
+					...compiled,
+					manifest: {
+						...compiled.manifest,
+						objects: [
+							...compiled.manifest.objects,
+							{ ...sessions, ident: tableIdent, ddl: transformStatements(sessions.ddl, standIn) },
+							{ ...item, ident: viewIdent, ddl: transformStatements(item.ddl, standIn) }
+						]
+					}
+				}
+				const recordOf = (ident: string, to: string) => {
+					const o = defined(
+						Arr.findFirst(compiledState.manifest.objects, (x) => x.ident === ident).pipe(
+							Option.getOrUndefined
+						),
+						ident
+					)
+					return { ...o, ident: to, ddl: transformRecorded(o.ddl, standIn), unnamed: [] }
+				}
+				const state: InstallationState = {
+					...compiledState,
+					manifest: {
+						...compiledState.manifest,
+						objects: [
+							...compiledState.manifest.objects,
+							recordOf(sessions.ident, tableIdent),
+							recordOf(item.ident, viewIdent)
+						]
+					}
+				}
+				const overInternals = Arr.filter(content.manifest.objects, (o) => o.ident === viewIdent)
+				const carried = relocated(
+					inFormerLayout(state, internals, installation.names.key, "rooted"),
+					content,
+					internals,
+					new Map()
+				)
+				const marker = Arr.findFirst(state.manifest.objects, (o) => o.kind === "judgeMarker").pipe(
+					Option.getOrUndefined
+				)
+				if (marker === undefined) {
+					return assert.fail("the target holds the judge's marker, its rule over Steep judged")
+				}
+				assert.deepEqual(
+					Arr.findFirst(carried.previous.manifest.objects, (o) => o.ident === marker.ident).pipe(
+						Option.getOrUndefined
+					)?.ddl,
+					marker.ddl,
+					"the judge's marker, its trigger under the former name `__judge` in the rooted record, is the target's once relocated"
+				)
+				assert.ok(
+					Arr.some(
+						carried.restated,
+						(st) => st.kind === "dropTrigger" && st.table.name === "judge_marker" && st.name === "__judge"
+					) &&
+						Arr.every(
+							[...carried.carried, ...carried.restated],
+							(st) => !(st.kind === "drop" && (st.object === "TABLE" || st.object === "VIEW"))
+						),
+					"the crossing drops the marker's trigger by its former name and no table or view"
+				)
+				for (const view of overInternals) {
+					const got = Arr.findFirst(carried.previous.manifest.objects, (o) => o.ident === view.ident).pipe(
+						Option.getOrUndefined
+					)
+					assert.deepEqual(
+						got?.ddl,
+						Arr.findFirst(state.manifest.objects, (o) => o.ident === view.ident).pipe(
+							Option.getOrUndefined
+						)?.ddl,
+						`${view.ident} reads its carried table under the alias its new name gives, as the target's does, so the folder after the crossing drafts no statement of it`
+					)
+				}
+			}),
+		oracle: {
+			kind: "second-implementation",
+			name: "the target's own record of the whole view, against the one relocated from the rooted layout"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/deploy/diff/relocate.ts",
+				original: "\t\t\t\t\taliases.set(wholeViewAlias(from), wholeViewAlias(to))\n",
+				replacement: "",
+				why: "A whole view over a carried table keeps the alias its former name gave (`__STORED_…`): the diff after the crossing drops it and creates it again, its OID lost (QTI's live_owner among ten)."
+			}
+		]
+	}
+)
+
 /** The box of the crossing's split: T read by its id first; then also by its b, which builds T's index of b
  * concurrently, outside a transaction, T a relation that may hold rows. */
 const splitServing = (version: "first" | "second") => {
@@ -343,25 +542,6 @@ export const aDraftThatRelocatesAndBuildsAnIndexIsTwoFoldersTheCrossingAllTransa
 					assert.ok(
 						carriesFormerLedger(root, Arr.map(crossingStatements, printStatement)),
 						"the crossing carries the former ledger"
-					)
-					assert.ok(
-						Arr.some(rooted.manifest.objects, (o) => o.kind === "judgeMarker"),
-						"the record holds the judge's marker, its trigger under the former name"
-					)
-					assert.deepEqual(
-						Arr.filter(
-							[...crossingStatements, ...after],
-							(s) => s.kind === "drop" && (s.object === "TABLE" || s.object === "SCHEMA")
-						),
-						[],
-						"the crossing and the folder after it drop no table and no schema: the judge's marker is carried, its trigger restated"
-					)
-					assert.ok(
-						Arr.some(
-							crossingStatements,
-							(s) => s.kind === "dropTrigger" && s.table.name === "judge_marker" && s.name === "__judge"
-						),
-						"the crossing drops the marker's trigger by its former name and creates the target's"
 					)
 					const usage = (s: SqlStatement, schemaName: string): ReadonlyArray<string> =>
 						s.kind === "grant" &&
