@@ -188,6 +188,17 @@ data ConflictSelectReason : Type where
 public export
 data CaseArmFault = UnknownArm String | RepeatedArm String | MissingArms (NonEmpty String)
 
+||| Why an update program's expected conflict is no arm it can answer: the constraint is named by two entries; it is
+||| no key or inclusion (a tuple check, a sequence, a fold, a proved or dense constraint is a refusal or holds by
+||| construction, never a conflict a write meets); no change of the program writes where it can be met; or its arm also
+||| answers another constraint one change can meet beside it, so the arm would not say which was met.
+public export
+data ExpectedFault : Type where
+  ExpectedTwice : ExpectedFault
+  NoConflict : ExpectedFault
+  NoChangeMeets : ExpectedFault
+  ArmOverlaps : (arm : Name) -> (other : QualName) -> (change : Nat) -> ExpectedFault
+
 ||| Why a program's lookup in a constant relation is refused: the relation it names is no constant (a derived relation
 ||| of a values body), its key is stated by another count of terms than the constant's key has attributes, or (for
 ||| `constantAt`, which yields the attribute of the one tuple of its key) the checker cannot prove a tuple of that key
@@ -1252,6 +1263,9 @@ data RefusalKind : Type where
   -- GZ06xx: writes
   ||| Two members of one write over one relation's key.
   TwoMembersOneKey : (relation : QualName) -> RefusalKind
+  ||| An update program's expected conflict (its `expected` entry naming `constraint`) that cannot be answered as its
+  ||| arm: see ExpectedFault.
+  ExpectedConflictRefused : (constraint : QualName) -> ExpectedFault -> RefusalKind
   ||| A catalogue of writes the engine cannot prove robust against READ COMMITTED.
   NotRobust : (writes : NonEmpty QualName) -> RefusalKind
   -- GZ07xx: access
@@ -1431,6 +1445,7 @@ data RefusalTag : Type where
   TagConstraintCheckNotIncremental : RefusalTag
   TagTupleNotRowLocal : RefusalTag
   TagTwoMembersOneKey : RefusalTag
+  TagExpectedConflictRefused : RefusalTag
   TagNotRobust : RefusalTag
   TagReadOutsideView : RefusalTag
   TagNoReadPolicy : RefusalTag
@@ -1558,6 +1573,7 @@ tagCode TagInclusionDependencyArity = MkBelow32 404 Refl
 tagCode TagConstraintCheckNotIncremental = MkBelow32 406 Refl
 tagCode TagTupleNotRowLocal = MkBelow32 407 Refl
 tagCode TagTwoMembersOneKey = MkBelow32 601 Refl
+tagCode TagExpectedConflictRefused = MkBelow32 603 Refl
 tagCode TagNotRobust = MkBelow32 602 Refl
 tagCode TagReadOutsideView = MkBelow32 701 Refl
 tagCode TagNoReadPolicy = MkBelow32 702 Refl
@@ -1693,6 +1709,7 @@ codeOwner 408 = OwnedBy TagErasureRefused
 codeOwner 501 = OwnedBy TagBoundQueryRefused
 codeOwner 601 = OwnedBy TagTwoMembersOneKey
 codeOwner 602 = OwnedBy TagNotRobust
+codeOwner 603 = OwnedBy TagExpectedConflictRefused
 codeOwner 701 = OwnedBy TagReadOutsideView
 codeOwner 702 = OwnedBy TagNoReadPolicy
 codeOwner 703 = OwnedBy TagNoWritePolicy
@@ -1818,6 +1835,7 @@ codesDistinct TagInclusionDependencyArity = Refl
 codesDistinct TagConstraintCheckNotIncremental = Refl
 codesDistinct TagTupleNotRowLocal = Refl
 codesDistinct TagTwoMembersOneKey = Refl
+codesDistinct TagExpectedConflictRefused = Refl
 codesDistinct TagNotRobust = Refl
 codesDistinct TagReadOutsideView = Refl
 codesDistinct TagNoReadPolicy = Refl
@@ -1949,6 +1967,7 @@ outsideCliBand TagInclusionDependencyArity = Refl
 outsideCliBand TagConstraintCheckNotIncremental = Refl
 outsideCliBand TagTupleNotRowLocal = Refl
 outsideCliBand TagTwoMembersOneKey = Refl
+outsideCliBand TagExpectedConflictRefused = Refl
 outsideCliBand TagNotRobust = Refl
 outsideCliBand TagReadOutsideView = Refl
 outsideCliBand TagNoReadPolicy = Refl
@@ -2077,6 +2096,7 @@ refusalTag (InclusionDependencyArity _ _) = TagInclusionDependencyArity
 refusalTag (ConstraintCheckNotIncremental _ _) = TagConstraintCheckNotIncremental
 refusalTag (TupleNotRowLocal _ _) = TagTupleNotRowLocal
 refusalTag (TwoMembersOneKey _) = TagTwoMembersOneKey
+refusalTag (ExpectedConflictRefused _ _) = TagExpectedConflictRefused
 refusalTag (NotRobust _) = TagNotRobust
 refusalTag (AccessRefused _ _ (ReadOutsideView _ _ _)) = TagReadOutsideView
 refusalTag (AccessRefused _ _ (NoReadPolicy _)) = TagNoReadPolicy

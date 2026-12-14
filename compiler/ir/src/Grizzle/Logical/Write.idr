@@ -161,6 +161,17 @@ data ParamSpec : (0 r : Roster) -> Type where
   ScalarParam : (name : String) -> (ScalarTy r) -> (ParamSpec r)
   RowsParam : (name : String) -> (Heading r) -> (ParamSpec r)
 
+||| A conflict an update program answers as one of its outcomes: its arm, the key or inclusion that is met, and the
+||| changes (by their place in the program's change order) that can meet it, at least one. Built only by Check.Program,
+||| which refuses a constraint named twice, one no change can meet, and an arm answering two constraints one change can
+||| meet alike, so an arm always says which constraint was met.
+public export
+record ExpectedConflict (0 r : Roster) where
+  constructor MkExpectedConflict
+  arm : UserName
+  constraint : Slot r KConstraint
+  sites : NonEmpty Nat
+
 ||| An update program's logical IR.
 public export
 record WriteIR (0 r : Roster) where
@@ -178,6 +189,9 @@ record WriteIR (0 r : Roster) where
   gates : List (Expr {r} [] TyBool)
   ||| The relations the program declares it reads whole (Logical.Scan).
   scans : DeclaredScans
+  ||| The conflicts it answers as outcomes, never as refusals (every other conflict it can meet stays a refusal of its
+  ||| own, its constraint named): each arm with the key or inclusion it answers and the changes that can meet it.
+  expected : List (ExpectedConflict r)
 
 export
 writeChanges : (WriteIR r) -> List (Change r)

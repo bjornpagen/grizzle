@@ -1120,6 +1120,14 @@ refusalDoc (TupleNotRowLocal c reads) =
 refusalDoc (KeyOutsideLockGroup r g) =
   "the key of " <+> qual r <+> " does not lead with the key of its lock group " <+> quoted g <+> "; lead the key with the lock group's key"
 refusalDoc (TwoMembersOneKey r) = "two members of this write write " <+> qual r <+> " by its key; make them one"
+refusalDoc (ExpectedConflictRefused c ExpectedTwice) = "the expected conflict " <+> qual c <+> " is named twice; name it once"
+refusalDoc (ExpectedConflictRefused c NoConflict) =
+  "the expected conflict " <+> qual c <+> " is no key or inclusion, so no write meets it as a conflict; expect a key or an inclusion"
+refusalDoc (ExpectedConflictRefused c NoChangeMeets) =
+  "no change of this program writes where " <+> qual c <+> " can be met; drop its expected entry"
+refusalDoc (ExpectedConflictRefused c (ArmOverlaps arm other j)) =
+  "the arm " <+> named arm <+> " answers both " <+> qual c <+> " and " <+> qual other
+    <+> ", which change " <+> Shown (show j) <+> " can meet alike; give each its own arm"
 refusalDoc (NotRobust ws) =
   "these writes are not robust against READ COMMITTED (a dangerous cycle in their summary graph): " <+> joinDocs ", " (map qual (neToList ws))
     <+> "; put their relations in one lock group"

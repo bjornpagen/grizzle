@@ -2125,7 +2125,7 @@ writeProgram _ _ _ _ _ at (MkUpdateProgram _ _ _ (MkNonEmpty _ (_ :: _)) _ _ _ _
   Refused (MkNonEmpty (notYetAt (at ++ [AtKey "strata", AtIndex 1]) WriteStrata) [])
 writeProgram _ _ _ _ _ at (MkUpdateProgram _ _ _ (MkNonEmpty (MkStratumDesc (_ :: _) _) []) _ _ _ _) =
   Refused (MkNonEmpty (notYetAt (at ++ [AtKey "strata", AtIndex 0, AtKey "lets", AtIndex 0]) WriteLet) [])
-writeProgram c nt qs order p at (MkUpdateProgram name mode params (MkNonEmpty (MkStratumDesc [] (MkNonEmpty ch chs)) []) reads _ gates scans) =
+writeProgram c nt qs order p at (MkUpdateProgram name mode params (MkNonEmpty (MkStratumDesc [] (MkNonEmpty ch chs)) []) reads expecteds gates scans) =
   andThen (scansAt c nt at scans) $ \scans' =>
   let layer = layerOf p
       changes = ch :: chs
@@ -2141,13 +2141,67 @@ writeProgram c nt qs order p at (MkUpdateProgram name mode params (MkNonEmpty (M
                         (gatherAll (\(j, r) => readBack (paramWires params'.specs params'.facts) (under env [AtKey "reads", AtIndex j]) r)
                                    (indexed reads)))
                   (gatesOf c nt env at gates)) (\((built, backs), gs) =>
-      let w0 = MkWriteIR p at CallMode params'.specs (map (\x => MkStratum x []) (orderChanges order (map snd built))) (map fst backs) gs scans' in
-      andThen (inheritedGatesOf c nt env (WriteLogical w0)) (\igs =>
+      let ordered = orderChanges order (map snd built)
+          w0 = MkWriteIR p at CallMode params'.specs (map (\x => MkStratum x []) ordered) (map fst backs) gs scans' [] in
+      andThen (both (inheritedGatesOf c nt env (WriteLogical w0)) (expectedOf ordered)) (\(igs, es) =>
       closeWith (refusing (twice (indexed built)))
-        (Done (MkWriteIR p at CallMode params'.specs (map (\x => MkStratum x []) (orderChanges order (map snd built))) (map fst backs) (gs ++ igs) scans' ** (params'.facts, map snd backs)))))))
+        (Done (MkWriteIR p at CallMode params'.specs (map (\x => MkStratum x []) ordered) (map fst backs) (gs ++ igs) scans' es
+                 ** (params'.facts, map snd backs)))))))
   where
     changesAt : JsonPath
     changesAt = at ++ [AtKey "strata", AtIndex 0, AtKey "changes"]
+
+    -- Whether a change can meet a conflict on a relation's key (it writes rows of it) or on an inclusion out of a child
+    -- into a parent (it writes rows of the child, or moves or removes rows of the parent).
+    writesRows : Logical.Write.ChangeOp -> Bool
+    writesRows DeleteOp = False
+    writesRows (DeleteUnderOp) = False
+    writesRows _ = True
+    movesRows : Logical.Write.ChangeOp -> Bool
+    movesRows UpdateOp = True
+    movesRows DeleteOp = True
+    movesRows DeleteUnderOp = True
+    movesRows _ = False
+
+    -- The changes, by their place in the program's order, that can meet constraint `d`, or why it is no conflict.
+    sitesOf : List (Change (rosterOf (envOf c))) -> Decl (envOf c) KConstraint -> Either ExpectedFault (List Nat)
+    sitesOf cs d =
+      let at' = \rel, ok => map fst (filter (\(_, x) => relRefName x.target == declName (envOf c) rel && ok x.op) (indexed cs)) in
+      case constraintRole c d of
+        KeyOf r _ => Right (at' r writesRows)
+        OverlapKeyOf r _ => Right (at' r writesRows)
+        InclusionOf child (NativeInclusion i) => Right (at' child writesRows ++ at' (nativeParent i) movesRows)
+        InclusionOf child (SetWise {parent} _) => Right (at' child writesRows ++ at' parent movesRows)
+        _ => Left NoConflict
+
+    -- The program's expected conflicts, each at its node `expected[j]`: its constraint resolved (a key or an
+    -- inclusion), the changes that can meet it (at least one), its arm; a constraint named twice, and an arm answering
+    -- two constraints one change can meet alike, refused there. A conflict no entry names is no arm: it stays the
+    -- refusal of its own constraint.
+    expectedOf : List (Change (rosterOf (envOf c))) -> Outcome (List (ExpectedConflict (rosterOf (envOf c))))
+    expectedOf cs = andThen (gatherAll one (indexed expecteds)) (\es =>
+        closeWith (refusing (concatMap (clash es) (indexed es))) (Done (map (\(_, _, e) => e) es)))
+      where
+        refuseExpected : Nat -> QualName -> ExpectedFault -> Refusal
+        refuseExpected j q f = refuseAt (at ++ [AtKey "expected", AtIndex j]) (ExpectedConflictRefused q f)
+        one : (Nat, ExpectedDesc) -> Outcome (Name, QualName, ExpectedConflict (rosterOf (envOf c)))
+        one (j, MkExpected cn arm) =
+          let ea = at ++ [AtKey "expected", AtIndex j] in
+          case lookupName nt KConstraint cn.text of
+            Missing => Refused (MkNonEmpty (refuseAt (ea ++ [AtKey "constraint"]) (UnknownDeclaration DeclConstraint cn.text NoNearest)) [])
+            Found d => let q = declName (envOf c) d in case sitesOf cs d of
+              Left f => Refused (MkNonEmpty (refuseExpected j q f) [])
+              Right [] => Refused (MkNonEmpty (refuseExpected j q NoChangeMeets) [])
+              Right (x :: xs) => mapOutcome (\u => (arm, q, MkExpectedConflict u d.declSlot (MkNonEmpty x xs))) (attrName (nameText arm))
+        -- a constraint named again, or an arm whose constraints one change meets alike, refused at the later entry
+        clash : List (Name, QualName, ExpectedConflict (rosterOf (envOf c))) -> (Nat, (Name, QualName, ExpectedConflict (rosterOf (envOf c))))
+             -> List Refusal
+        clash es (j, (arm, q, e)) = concatMap (\(_, oq, o) =>
+            if o.constraint.slotIx == e.constraint.slotIx then [refuseExpected j q ExpectedTwice]
+            else if o.arm == e.arm then case filter (\x => elem x (neToList o.sites)) (neToList e.sites) of
+              (x :: _) => [refuseExpected j q (ArmOverlaps arm oq x)]
+              [] => []
+            else []) (take j es)
 
     -- A read-back: a read of the state after every change, built as a query's body is (any relation expression, its
     -- root ordered as it leaves the database) under the program's parameters. It answers its rows whole: a page has
