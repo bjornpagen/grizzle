@@ -1,0 +1,143 @@
+{
+	"slice": "h-oracle-core",
+	"status": "stop",
+	"usd": 2.06,
+	"findings": [
+		{
+			"n": 1,
+			"title": "Runner and comparator share production delivery and canonicalization code on both sides",
+			"location": "test/support/oracle/runner.ts :: runProgram; test/support/oracle/compare.ts :: canonicalCell",
+			"verdict": "DISPROVED",
+			"disposition": "Drop",
+			"files": [],
+			"evidence": "The reference side shares no delivery code: reference/render.ts renderExpected builds its rows directly, never through adapter/reader/execution.ts partRuns or codec/delivery.ts, so a partRuns/assembled fault shows as a conservative-vs-reference difference. The one shared step is the canonicalizer applied to both sides (strictReader, test-owned, then values/identity.ts admittedText); its injectivity is held on its own by test/unit/values/identity.test.ts (FactIdentity: two spellings of one fact one identity, a changed fact another). A comparison must canonicalize both sides by one function; that is not a shared path with the system under test's output."
+		},
+		{
+			"n": 2,
+			"title": "Unstated collapses per-cell unstatedness to statement-wide columns, so stated cells of partial rows are never compared",
+			"location": "test/support/oracle/compare.ts :: Unstated, readStatement, compareRead",
+			"verdict": "PROVED",
+			"disposition": "Land",
+			"files": [
+				"test/support/oracle/compare.ts",
+				"test/support/oracle/reference/render.ts",
+				"test/unit/oracle-runner/compare.fixtures.ts"
+			],
+			"evidence": "origin/main compare.ts: Unstated is {columns, complete}; compareRead projects both runs onto the columns no row of either run leaves unstated (projectOnto(l, stated)) and checks only fully stated rows (complete) besides. render.ts (renderExpected, slot === \"unstated\") knows unstatedness per cell and collapses it: columns = any row unstated, complete = rows stating every column. So a reference row that leaves column a unstated but states b has its b never compared unless every row states b; with rows (1,<u>,ok),(2,ok,<u>) neither stated non-key cell is judged and a wrong database row of the same count passes. The comparison is weaker than what the reference states. Sub-claims 2.3 (repeats only on complete rows) and 2.4 (both-unstated throw) are harmless: a database run is always complete, so its repeats are all checked; the throw is the one illegal pairing.",
+			"fix": "Carry unstatedness per cell (a reference cell is stated(text) | unstated, a database row is all stated), and compare each reference row against the database by every cell it states: for each stated-column mask M, the multiset of projections onto M of the reference rows stating at least M must be contained in the database rows' projections onto M (a necessary condition, so no lawful run fails), plus the existing whole-row check; delete Unstated's statement-wide columns/complete side table and the projection onto the globally stated columns."
+		},
+		{
+			"n": 3,
+			"title": "Proof kernel judges premises as given, never grounding them in the operand expressions",
+			"location": "test/support/oracle/proof.ts :: proofHolds; test/support/oracle/dag-validate.ts :: proofProblems, nativeProblems",
+			"verdict": "PROVED",
+			"disposition": "Land",
+			"files": ["test/support/oracle/proof.ts", "test/support/oracle/dag-validate.ts"],
+			"evidence": "dag-validate.ts proofProblems/nativeProblems receive args but pass only { type, operand: args[0]?.type } to operationProofHolds/nativeProofHolds. proof.ts then accepts: for domain, any premise of kind \"checked\" (Arr.some(premises, p => p.kind === \"checked\"), no operand or source check); for language, { kind: \"checked\", operand: 0 }; for lexical, { kind: \"checked\", by: \"literal\", operand: 0 } without checking args[0] is a literal; and every interval/fact premise's bounds as stated. Nothing re-derives that an interval, a fact (with its FactSource literal/domain/guard/type) or a checked-by-literal premise is true of the operand expression, so a pass that stamps a fabricated premise passes validateDag and validatedAfter. Not part of this finding: sharing scalar/compute/lower.ts's arithmetic (fitRange, domainHolds, ...) is the stated one-place design (proof.ts doc 'the one place it is written'), and samePrecondition's property-presence checks are a minor exhaustiveness nit.",
+			"fix": "Pass each node's args and scope to the kernel and make each premise kind carry or point to its ground (a literal premise checked against the literal arg, a type/domain fact against the operand's type, a guard fact against the enclosing Logic.when, an interval re-derived from the operand's type and literal), so an ungrounded premise is refused; a checked premise's `by` decided by the operand's kind (literal arg, parameter, written value), never accepted on its own word."
+		},
+		{
+			"n": 4,
+			"title": "DAG validator does not type op/cast arguments against their overload, and skips variant/closed*/call kinds",
+			"location": "test/support/oracle/dag-validate.ts :: Checker.kindProblems",
+			"verdict": "PROVED",
+			"disposition": "Land",
+			"files": ["test/support/oracle/dag-validate.ts"],
+			"evidence": "kindProblems returns [] for variant, closedAt, closedRow, closedHas and call; for op/cast it checks only proof presence/coverage (proofProblems: an \"everywhere\" overload with no proof returns []), and the DagRule roster holds no rule that an operation's arguments and result are its overload's types. Refuted parts: dangling roots/ExprIds are caught (rule 'a data input or argument names an entry of the table, through no cycle'; liveOf's defined(table.exprs[id]) / nodes.of(id); validateDag reads a live DAG of direct references, where nothing dangles); KeyProof/card are verified by the separate key kernel test/support/keys/kernel.ts (check(proof, held)).",
+			"fix": "Add one rule 'an operation's or cast's arguments and result are its overload's types', checked against the registry's signature for every op/cast (including everywhere-defined ones), and give variant/closedAt/closedRow/closedHas their typing rules, so kindProblems' switch has no kind that returns [] unconditionally."
+		},
+		{
+			"n": 5,
+			"title": "DAG validator's recompute uses the compiler's own extractors despite claiming independence",
+			"location": "test/support/oracle/dag-validate.ts :: recompute, outerOf",
+			"verdict": "OPEN",
+			"disposition": "Owner decision",
+			"files": ["test/support/oracle/dag-validate.ts"],
+			"evidence": "recompute's doc says it recomputes 'independently of its records and of the compiler's own walks', yet it calls rel.ts fieldParams, exprsOf, inputsOf, scopeExprs, the same extractors ir/dag.ts relNode and nodeScopes call (dag.ts imports exprsOf, fieldParams, inputsOf, scopeExprs). An omission inside one of those extractors is shared.",
+			"options": "(a) Validator-local exhaustive walkers per node kind: independent of rel.ts, so an extractor omission is caught; cost: a second implementation of each walk to maintain with every node kind, against the one-implementation-per-concept rule. (b) Keep the shared extractors, correct the doc's independence claim, and hold the extractors complete by construction from the node shape (dagTableShape already enumerates every field of each kind: a check that every ExprId/NodeId-typed field the shape declares is one exprsOf/inputsOf/scopeExprs returns); cost: the semantic predicates (exprEffects, literalProblem, subsumes) stay shared and are judged only by their own tests."
+		},
+		{
+			"n": 6,
+			"title": "compareRead never compares parentKeyWidth",
+			"location": "test/support/oracle/compare.ts :: compareRead, StructuralDifference",
+			"verdict": "PROVED",
+			"disposition": "Land",
+			"files": ["test/support/oracle/compare.ts"],
+			"evidence": "compareRead checks labels, sameColumns (names) and typeDifferences, never l.statement.parentKeyWidth vs r.statement.parentKeyWidth, though compareRuns' doc says 'an attachment whose parent key columns differ' is a structural mismatch. The two sides set it independently: runner.ts runProgram keyColumns(part.role).length (the lowering's role), reference/deliver.ts keyHeading.length (the query). A lowering that stitches by a different key width with the same column names and types compares equal. The rewrite harness already checks it (test/support/unit/lower/rewrite/support.ts: 'a parent key of N columns is not one of M').",
+			"fix": "Make the parent key part of the heading the structural check compares (a StructuralDifference for a differing parentKeyWidth, or the heading as (parent key columns, other columns)), so two statements stitching by different keys cannot align."
+		},
+		{
+			"n": 7,
+			"title": "Candidate-side failures are lumped with harness failures in OracleFailure",
+			"location": "test/support/oracle/runner.ts :: OracleFailure, KillVerdict, unfused",
+			"verdict": "DISPROVED",
+			"disposition": "Drop",
+			"files": [],
+			"evidence": "No caller discards an OracleFailure: the only catchers (test/pg/oracle/mutants/support.ts catchTag(\"OracleFailure\", harnessFailure)) record it in harnessErrors, and test/pg/oracle/mutants/invalid.test.ts asserts harnessErrors is empty, so a lowering that raises or emits NULL fails the test loudly. unfused fails a fused-attachment program as SideFailed (a loud failure), never a silent skip."
+		},
+		{
+			"n": 8,
+			"title": "compareRuns ignores row order",
+			"location": "test/support/oracle/compare.ts :: compareRuns",
+			"verdict": "DISPROVED",
+			"disposition": "Drop",
+			"files": [],
+			"evidence": "Statement-level set comparison is stated by design ('Row order is ignored: ordering is a delivery concern the comparison does not judge'). Delivered order is judged by the public oracle: test/support/oracle/public/answer.ts answerEquivalence compares rows ordered(...) where the root delivers in an order and each attachment ending in orderBy().take() in order (inOrder)."
+		},
+		{
+			"n": 9,
+			"title": "addwins keys by admittedText rather than PostgreSQL key equality",
+			"location": "test/support/oracle/addwins.ts :: keyIdentity, selectedBy",
+			"verdict": "DISPROVED",
+			"disposition": "Drop",
+			"files": [],
+			"evidence": "values/identity.ts keyText differs from the canonical text only for float4/float8 zeros (canonicalKeyText). The write oracle never keys by a float: write/domain.ts typeInfo marks float8 keyable false (and memo), schema.ts maps every key column to a keyable type, and the projected key's selector is a bool (schema.ts where: { field: k.selector, value: true }). So for every reachable key admittedText equals keyText. factIdentity's injectivity is tested on its own (test/unit/values/identity.test.ts)."
+		},
+		{
+			"n": 10,
+			"title": "perturbedContext skips non-BEGIN pipelines, drops set_config's answer; multiplyFacts offsets can collide",
+			"location": "test/support/oracle/perturb.ts :: plannedSession, multiplyFacts",
+			"verdict": "DISPROVED",
+			"disposition": "Drop",
+			"files": [],
+			"evidence": "Every Db transaction's first flight begins with BEGIN (adapter/wire/batch.ts beginStep; reads begin readOnly), and a later flight of one transaction needs no setting since set_config(..., true) holds for the transaction. A refused set_config aborts the transaction, so the next statement fails (25P02): loud, not silent. Generated integer keys are the intClasses (gen/domain.ts: 0, 1, -1, 2, 3, min, max, and 2^53+1 for int8) and ranks count distinct values, so copies 1000*j+rank (j <= maxMultiplier-1 = 2) never meet a generated value and fit int2. Left as a nit only: plannerSettings re-parsed by splitting 'name = value'."
+		},
+		{
+			"n": 11,
+			"title": "binding oracle's proposalOf falls back to \"every\" on a missing stratum or action",
+			"location": "test/support/oracle/binding.ts :: proposalOf, fillCovers, membersAgree",
+			"verdict": "PROVED",
+			"disposition": "Land",
+			"files": ["test/support/oracle/binding.ts"],
+			"evidence": "proposalOf reads frontend.ir.strata[stratum]?.actions ?? [] and returns \"every\" when Option.isNone(action), so a slot whose stratum or action is missing gets the default the binding most likely holds too, and membersAgree passes on a broken front end. Refuted parts: rowLayout/endColumns are the definition of a row layout (write/family/statements.ts), not a decision decide.ts makes, and the module's stated independence is from decide.ts, which it never calls; fillCovers checking key sets matches what it states (the layouts met).",
+			"fix": "Read the stratum and the slot's action with defined(...) (a missing one a defect), and decide the proposal only from an action found, deleting the `?? []` and the isNone branch."
+		},
+		{
+			"n": 12,
+			"title": "killSearched keys verdicts by printed text, shares one seat, runs unperturbed",
+			"location": "test/support/oracle/runner.ts :: killSearched",
+			"verdict": "DISPROVED",
+			"disposition": "Drop",
+			"files": [],
+			"evidence": "The printed text is showConditioned (the case whole and its conditions, which together draw it), so equal text is one draw; a witness that died keeps nothing (doc). The inline evaluator runs evaluations in turn (vendor/toolchain 436562a4 packages/testing/src/runner/inline.ts inlineEvaluator: 'Evaluations take turns', Semaphore turn of 1, batches in turn), the same one-seat-per-process pattern every oracle property uses. Unperturbed is deliberate and stated (test/pg/oracle/mutants/support.ts: 'Unperturbed, as the kill populations always ran: a kill's listed shape rests on the facts as drawn')."
+		},
+		{
+			"n": 13,
+			"title": "refinedMember returns a bare boolean, so refusal law is not matched",
+			"location": "test/support/oracle/refinement.ts :: refinedMember",
+			"verdict": "DISPROVED",
+			"disposition": "Drop",
+			"files": [],
+			"evidence": "test/pg/input/differential.test.ts runs each lookup over one refinement (Slug pattern, Tag pattern, Cents domain, Rate domain) and asserts PostgreSQL's sqlstate 23514, the reported data type the domain it cast to, and the classifier's reading (ParamRejected at the place, or LawRejected naming the domain's law); the law is fixed by the lookup, so the boolean is the whole host verdict needed. The oracle there is PostgreSQL; refinedMember is the deleted host check kept as the second side."
+		},
+		{
+			"n": 14,
+			"title": "Allen oracle's entryHolds reads the compiler's own mask tables",
+			"location": "test/support/oracle/allen.ts :: entryHolds, disjunctHolds, everyDisjunctIndexable",
+			"verdict": "DISPROVED",
+			"disposition": "Drop",
+			"files": [],
+			"evidence": "test/unit/allen/table.test.ts verifies the tables entryHolds composes on their own: 'Atom sets' (each atom's relation set against operators transcribed from rangetypes.c), 'Key literal sets' (lower(), upper(), range_cmp transcribed), 'Entries over the universe' (each entry against the pair's relation), every mask and pair exhausted; and test/pg/ranges/allen/oracle.test.ts runs Allen reads against PostgreSQL."
+		}
+	]
+}
