@@ -108,12 +108,9 @@ refusals pg cs = case (checkSchema pg) (inputOf (describe cs)) of
   Refused (MkNonEmpty r rs) => map (.kind) (r :: rs)
   _ => []
 
-selectionText : String
-selectionText = "a constraint side's selection"
-
-notImplemented : String -> RefusalKind -> Bool
-notImplemented s (NotImplemented t) = s == t
-notImplemented _ _ = False
+notImplemented : RefusalKind -> Bool
+notImplemented (NotImplemented _) = True
+notImplemented _ = False
 
 notRowLocal : RefusalKind -> Bool
 notRowLocal (TupleNotRowLocal _ ReadsParameter) = True
@@ -131,7 +128,7 @@ inT _ n = Found (MkQualName (MkSchemaName "T") n.text)
 
 -- A selection of Child, checked directly.
 selectionOf : List ExprDesc -> Verdict Selection
-selectionOf [] = Declined (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented "no conjunct")) [])
+selectionOf [] = Declined (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented SetWiseSelectionReadsNothing)) [])
 selectionOf (w :: ws) = checkSelection inT childRel childRel childDesc [] (MkNonEmpty w ws)
 
 pinned : List ExprDesc -> Lookup String
@@ -279,10 +276,10 @@ sideChecks = do
           ((nativeImmediate pg) [inclusion (MkName "Plain" Refl) (side child [pid] []) (side parent [key] [])] == [True])
   s2 <- check "a child selection is admitted: its inclusion is SetWise's to decide, never refused for its selection"
           (let ks = (refusals pg) [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind a]) (side parent [key] [])] in
-           not (any (notImplemented selectionText) ks) && not (any notRowLocal ks))
+           not (any notImplemented ks) && not (any notRowLocal ks))
   s3 <- check "a parent selection is admitted: its inclusion is SetWise's to decide, never refused for its selection"
           (let ks = (refusals pg) [inclusion (MkName "ParentWhere" Refl) (side child [pid] []) (side parent [key] [isTrue flag])] in
-           not (any (notImplemented selectionText) ks) && not (any notRowLocal ks))
+           not (any notImplemented ks) && not (any notRowLocal ks))
   s4 <- check "a selection reading a parameter is refused as not row-local"
           (any notRowLocal ((refusals pg) [inclusion (MkName "Param" Refl) (side child [pid] [ExprCompare CompareEq (ExprField kind) (ExprParam a)]) (side parent [key] [])]))
   s5 <- check "a selection naming no attribute of its row is refused as unknown"

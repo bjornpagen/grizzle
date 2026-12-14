@@ -98,13 +98,10 @@ readsWhole s v rel heading = case readGrant v rel of
   ReadGranted cols EveryRow => case missingFrom heading cols of
     [] => Done ()
     (a :: as) => refuse s (ReadOutsideView rel (MissingAttributes (MkNonEmpty a as)) 0)
-  ReadGranted _ (ClaimBound _) => notYet s claimBoundOldImage
+  ReadGranted _ (ClaimBound _) => notYet s ClaimBoundReadOldImage
   ReadThroughBody cols => case missingFrom heading cols of
     [] => Done ()
     (a :: as) => refuse s (ReadOutsideView rel (MissingAttributes (MkNonEmpty a as)) 0)
-  where
-    claimBoundOldImage : String
-    claimBoundOldImage = "an update, put or delete of a relation read under a claim-bound policy (its old image's filter is Lower.Write's, not yet built)"
 
 ||| Columns of a relation a write's statements read, within the principal's read grant: the write function runs them as
 ||| the principal's writer role, whose SELECT is exactly that grant (Ddl.Access), so a column outside it is refused here,
@@ -137,9 +134,6 @@ insertReads s cs v rel heading = case lookupDecl cs DeclRelation rel.name of
     parentReads (NativeInclusion i) = [(declName (nativeParent i), map (\pr => userNameText (columnName pr.parentColumn)) (neToList (nativePairs i)))]
     parentReads (SetWise sw) = [(sw.parent, nub (map snd (neToList sw.columns) ++ selectionReads sw.parentRows))]
 
-oldImageRefused : String
-oldImageRefused = "an update, put or delete under a claim-bound policy (its old image's filter is Lower.Write's, not yet built)"
-
 ||| An insert's new rows in the Insert view: every binding pinned to its claim.
 insertWithin : Site -> ViewsFor vs p -> QualName -> List Pin -> Outcome ()
 insertWithin s v rel pins = case insertGrant v rel of
@@ -156,13 +150,13 @@ updateWithin s v rel set = case updateGrant v rel of
   UpdateGranted (MkUpdateView cols EveryRow EveryRow) => case missingFrom set cols of
     [] => Done ()
     (a :: as) => refuse s (AttributesOutside rel UpdateAttributes (MkNonEmpty a as))
-  UpdateGranted _ => notYet s oldImageRefused
+  UpdateGranted _ => notYet s ClaimBoundOldImage
 
 deleteWithin : Site -> ViewsFor vs p -> QualName -> Outcome ()
 deleteWithin s v rel = case deleteGrant v rel of
   NoDelete => refuse s (NoWritePolicy rel WriteDelete)
   DeleteGranted EveryRow => Done ()
-  DeleteGranted (ClaimBound _) => notYet s oldImageRefused
+  DeleteGranted (ClaimBound _) => notYet s ClaimBoundOldImage
 
 ||| A change of a relation some inclusion dependency cascades from (a delete, or an update of the referenced
 ||| attributes): refused (the check decides RestrictChildren for every inclusion today; a cascade's children are not
@@ -175,7 +169,7 @@ noCascade s cs rel = case lookupDecl cs DeclRelation rel.name of
   where
     one : CheckedInclusion cs -> Outcome ()
     one (NativeInclusion i) = case nativeAction i of
-      CascadeChildren => notYet s "a change under a cascading inclusion dependency"
+      CascadeChildren => notYet s ChangeUnderCascade
       RestrictChildren => Done ()
     one (SetWise _) = Done ()
 
@@ -184,13 +178,13 @@ noCascade s cs rel = case lookupDecl cs DeclRelation rel.name of
 assignmentCalls : Site -> Assignment ctx fs -> Outcome ()
 assignmentCalls _ AssignNil = Done ()
 assignmentCalls s (AssignFrom e rest) = case effectsOf e of
-  CallsFunction => notYet s callRefused
+  CallsFunction => notYet s CallWhereAccessProofReads
   MayRaise => assignmentCalls s rest
   Pure => assignmentCalls s rest
 assignmentCalls s (AssignFilled rest) = assignmentCalls s rest
 assignmentCalls s (AssignStamped _ rest) = assignmentCalls s rest
 assignmentCalls s (AssignChecked e rest) = case effectsOf e of
-  CallsFunction => notYet s callRefused
+  CallsFunction => notYet s CallWhereAccessProofReads
   MayRaise => assignmentCalls s rest
   Pure => assignmentCalls s rest
 assignmentCalls s (AssignNow _ rest) = assignmentCalls s rest

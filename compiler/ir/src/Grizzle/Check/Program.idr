@@ -60,7 +60,7 @@ ice f = Internal (MkIce InCheckProgram f)
 refuseAt : JsonPath -> RefusalKind -> Refusal
 refuseAt p k = MkRefusal (InDescription p) k
 
-notYetAt : JsonPath -> String -> Refusal
+notYetAt : JsonPath -> Unimplemented -> Refusal
 notYetAt p what = refuseAt p (NotImplemented what)
 
 safeInteger : SafeInt -> Integer
@@ -259,7 +259,7 @@ refuse : Env -> RefusalKind -> Outcome a
 refuse env k = Typing.refuse env.term k
 
 ||| A construct of the author's this builder does not lower yet: refused at its node (GZ0090), never guessed.
-notYet : Env -> String -> Outcome a
+notYet : Env -> Unimplemented -> Outcome a
 notYet env c = Typing.notYet env.term c
 
 ||| The environment at a node below its own: its refusals point there.
@@ -302,7 +302,7 @@ mutual
       case lr of
         (SliceOperand _ a, SliceOperand _ b) =>
           andThen (comparedAt env (cmpOf op) a b) (\t => mapOutcome SlicePredicate (compareAtTy (cmpOf op) t a b))
-        _ => Typing.notYet env "a comparison of predicates")
+        _ => Typing.notYet env ComparisonOfPredicates)
   sliceTerm env ctx (ExprAnd (MkNonEmpty x xs)) =
     let at = under env [AtKey "args"] in
     mapOutcome (\(x', xs') => SlicePredicate (conjoin (x' :: xs'))) (both (conjunct (under at [AtIndex 0]) ctx x) (conjuncts at 1 ctx xs))
@@ -311,16 +311,16 @@ mutual
     mapOutcome (\(x', xs') => SlicePredicate (disjoin (MkNonEmpty x' xs'))) (both (conjunct (under at [AtIndex 0]) ctx x) (conjuncts at 1 ctx xs))
   sliceTerm env ctx (ExprNot x) = andThen (sliceTerm (under env [AtKey "arg"]) ctx x) (\x' => case x' of
     SlicePredicate p => Done (SlicePredicate (ENot p))
-    SliceOperand _ _ => Typing.notYet env "a negation of a term")
-  sliceTerm env _ (ExprSemijoin _ _) = Typing.notYet env "a semijoin inside a predicate (only a selection conjunct)"
-  sliceTerm env _ (ExprAntijoin _ _) = Typing.notYet env "an antijoin inside a predicate (only a selection conjunct)"
-  sliceTerm env _ _ = Typing.notYet env "this expression"
+    SliceOperand _ _ => Typing.notYet env NegationOfTerm)
+  sliceTerm env _ (ExprSemijoin _ _) = Typing.notYet env SemijoinInPredicate
+  sliceTerm env _ (ExprAntijoin _ _) = Typing.notYet env AntijoinInPredicate
+  sliceTerm env _ _ = Typing.notYet env ExpressionUnchecked
 
   -- A conjunct of a conjunction or disjunction: a predicate; an operand there is refused at its node.
   conjunct : TermEnv -> (ctx : List Heading) -> ExprDesc -> Outcome (Expr ctx TyBool)
   conjunct env ctx x = andThen (sliceTerm env ctx x) (\t => case t of
     SlicePredicate p => Done p
-    SliceOperand _ _ => Typing.notYet env "a term as a conjunct")
+    SliceOperand _ _ => Typing.notYet env TermAsConjunct)
 
   conjuncts : TermEnv -> Nat -> (ctx : List Heading) -> List ExprDesc -> Outcome (List (Expr ctx TyBool))
   conjuncts _ _ _ [] = Done []
@@ -395,7 +395,7 @@ atomOf : Env -> (renv : List Heading) -> (cenv : List Heading) -> SourceDesc -> 
 atomOf env _ _ (SourceRelation n) = case lookupDecl (envCat env) DeclRelation (nameText n) of
   Found r => case definition r of
     -- a read of an imported relation waits on the barrier views and the plan's read of one
-    ImportedFrom _ => notYet env "a read of an imported relation"
+    ImportedFrom _ => notYet env ReadOfImported
     -- no table holds a derived relation's rows: it is read through its definition
     DerivedBody _ => Done (MkSomeAtom (heading r) (AtomDerived (MkDerivedRef (declName r) (heading r) (keyPositions r))))
     BaseInsertOnly _ => Done (MkSomeAtom (heading r) (AtomRel (relRef r)))
@@ -405,7 +405,7 @@ atomOf env _ _ (SourceRelationParam n) = case lookupMap (nameText n) (envRowsPar
   Found h => Done (MkSomeAtom h (AtomRows (nameText n) h))
   Missing => refuse env (UnknownDeclaration DeclQuery (nameText n) NoNearest)
 atomOf env renv cenv src = case envSite env of
-  ProgramRule _ => notYet env "an atom over a pattern parameter, the rule itself or a function, or an existence test over a query"
+  ProgramRule _ => notYet env AtomOverOther
   DerivedRule rec => wider rec src
   RowRule => wider NotRecursive src
   where
@@ -413,13 +413,13 @@ atomOf env renv cenv src = case envSite env of
     wider (RecursiveArm p) SourceSelf = case lookupRow renv p of
       RowFound h (MkRowIx q prf) => Done (MkSomeAtom h (AtomLet h (MkLetIx q prf)))
       RowMissing => ice (Unproduced ShapeRecursionOutside (SubjectNode env.term.at))
-    wider NotRecursive SourceSelf = notYet env "the relation's own rows outside a recursive body"
+    wider NotRecursive SourceSelf = notYet env OwnRowsOutsideRecursion
     wider _ (SourceCall fn args) = case (typeResolver (envCat env)).functionOf (nameText fn) of
       Found (MkFunctionSig ps (ReturnsRows h)) =>
         mapOutcome (\as => MkSomeAtom h (AtomCall (nameText fn) h as)) (namedArgs env.term cenv ps args)
-      Found _ => notYet env ("the scalar function " ++ nameText fn ++ " read as rows")
+      Found _ => notYet env (ScalarFunctionAsRows fn)
       Missing => refuse env (UnknownDeclaration DeclFunction (nameText fn) NoNearest)
-    wider _ (SourceQuery n _) = notYet env ("the named query " ++ nameText n ++ " read as an atom")
+    wider _ (SourceQuery n _) = notYet env (NamedQueryAsAtom n)
     -- a relation and a relation parameter are read above, in every rule
     wider _ (SourceRelation n) = refuse env (UnknownDeclaration DeclRelation (nameText n) NoNearest)
     wider _ (SourceRelationParam n) = refuse env (UnknownDeclaration DeclQuery (nameText n) NoNearest)
@@ -446,7 +446,7 @@ bindingValue : Env -> (out : List Heading) -> ExprDesc -> Outcome (Term out)
 bindingValue at out v = case envSite at of
   ProgramRule _ => andThen (sliceTerm (under at [AtKey "value"]).term out v) (\t => case t of
     SliceOperand _ x => Done x
-    SlicePredicate _ => notYet at "a binding to a predicate")
+    SlicePredicate _ => notYet at BindingToPredicate)
   _ => inferRaw (under at [AtKey "value"]).term out v
 
 -- A binding as an equality of an attribute and a term (two numerics of two typmods at numeric of no typmod): one of two types, at a type whose `=` is not identity, or to a
@@ -455,7 +455,7 @@ bindingEquality : Env -> AnyExpr out -> Term out -> Outcome (Expr out TyBool)
 bindingEquality at lhs rhs =
   let bound = case rhs of
                 Typed b => if isFound (comparisonMeet (anyTy lhs) (anyTy b)) then comparedAt at.term CmpEq (Typed lhs) rhs
-                           else notYet at "a binding of two types"
+                           else notYet at BindingOfTwoTypes
                 Untyped _ => comparedAt at.term CmpEq (Typed lhs) rhs in
   andThen bound (\t => compareAtTy CmpEq t (Typed lhs) rhs)
 
@@ -574,7 +574,7 @@ mutual
   testDisjuncts env p at (ExprNot x) = disjuncts env (flipPolarity p) (at ++ [AtKey "arg"]) x
   testDisjuncts env AsWritten at (ExprOr (MkNonEmpty x xs)) = argsDisjuncts env AsWritten at x xs
   testDisjuncts env Negated at (ExprAnd (MkNonEmpty x xs)) = argsDisjuncts env Negated at x xs
-  testDisjuncts env _ at _ = notYet (under env at) "a disjunct that is a conjunction naming a semijoin or an antijoin"
+  testDisjuncts env _ at _ = notYet (under env at) DisjunctNamingSemijoin
 
   argsDisjuncts : Env -> Polarity -> List JsonSegment -> ExprDesc -> List ExprDesc -> Outcome (List Disjunct)
   argsDisjuncts env p at x xs =
@@ -616,7 +616,7 @@ predicate at out e = case envSite at of
   ProgramRule _ => andThen (sliceTerm at.term out e) (\t => case t of
     SlicePredicate p => Done p
     SliceOperand ComputedOperand _ => boolTerm at.term out e
-    SliceOperand _ _ => notYet at "a term as a predicate")
+    SliceOperand _ _ => notYet at TermAsPredicate)
   _ => boolTerm at.term out e
 
 -- A plain conjunct as a predicate at its own node, under its polarity.
@@ -697,7 +697,7 @@ headItems env target out j (MkProjected n h :: rest) = mapOutcome (\(i, is) => i
     -- is not a term
     item u (ProgramRule _) (HeadTerm v) = andThen (sliceTerm (under at [AtKey "value"]).term out v) (\t => case t of
       SliceOperand _ x => mapOutcome (KeyItem u) (headTerm (under at [AtKey "value"]) target u x)
-      SlicePredicate _ => notYet at "a predicate as a term")
+      SlicePredicate _ => notYet at PredicateAsTerm)
     item u _ (HeadTerm v) = let vat = under at [AtKey "value"] in
       mapOutcome (KeyItem u) (andThen (inferRaw vat.term out v) (headTerm vat target u))
     item u _ HeadCount = mapOutcome (\_ => CountItem u) (declaredAt u TyInt8)
@@ -713,13 +713,13 @@ headItems env target out j (MkProjected n h :: rest) = mapOutcome (\(i, is) => i
         argument : RuleSite -> Env -> Outcome (Term out)
         argument (ProgramRule _) aat = andThen (sliceTerm aat.term out a) (\t => case t of
           SliceOperand _ x => Done x
-          SlicePredicate _ => notYet aat "an aggregate of a predicate")
+          SlicePredicate _ => notYet aat AggregateOfPredicate)
         argument _ aat = inferRaw aat.term out a
 
 -- A program's projection names each attribute once: each repeat refused at its node.
 projectionNames : Env -> List ProjectedDesc -> Outcome ()
 projectionNames env ps = case envSite env of
-  ProgramRule _ => case map (\j => notYetAt (env.term.at ++ [AtKey "projection", AtIndex j]) "a projection naming an attribute twice")
+  ProgramRule _ => case map (\j => notYetAt (env.term.at ++ [AtKey "projection", AtIndex j]) ProjectionNamesTwice)
                          (repeatedNames (map (.name.text) ps)) of
     [] => Done ()
     (r :: rs) => Refused (MkNonEmpty r rs)
@@ -1023,7 +1023,7 @@ argumentsOf at envA ctx cq bind =
           andThen (both (typeIn (envCat at) (cq.at ++ [AtKey "params", AtIndex j, AtKey "type", AtKey "type"]) t)
                         (bindingValue atArg ctx v)) (\(ty, term) =>
             mapOutcome (\e => (n, MkAnyExpr ty e)) (termFor (under atArg [AtKey "value"]).term ty term))
-    param (_, MkParam n _) = notYet at ("the query " ++ nameText cq.desc.name ++ " read as an atom binding its relation or pattern parameter " ++ nameText n)
+    param (_, MkParam n _) = notYet at (QueryAtomBindingParameter cq.desc.name n)
 
 mutual
   ||| A rule as a relation. With no semijoin or antijoin conjunct it is one region; otherwise the region's bindings are
@@ -1036,7 +1036,7 @@ mutual
     -- a query's rows are a bag where a rule reads them, so an aggregate over them would count a row its bindings
     -- repeat once per repetition: refused at the head
     (ProgramRule qs, True) =>
-      if isAggregating (neToList projection) then notYet (under env [AtKey "projection"]) "an aggregate over a named query's rows"
+      if isAggregating (neToList projection) then notYet (under env [AtKey "projection"]) AggregateOverNamedQuery
       else if all boundByProgram ads then letRule qs env renv cenv target rule sb else calledRule qs env renv cenv target rule sb
     _ => regionRule env renv cenv target rule sb
 
@@ -1073,7 +1073,7 @@ mutual
            -> Outcome (RelOut renv cenv)
   queryRule qs at renv cenv n bind = case (qs.remaining, qs.queryNamed n) of
     (_, Missing) => refuse at (UnknownDeclaration DeclQuery (nameText n) NoNearest)
-    (Z, Found _) => notYet at ("the query " ++ nameText n ++ " read again through the queries it reads")
+    (Z, Found _) => notYet at (QueryReadAgain n)
     (S k, Found cq) => case cq.desc.body of
       RelRules (MkNonEmpty rule []) =>
         andThen (argumentsOf at ({ term.atoms := NoAtoms } at) cenv cq bind) (\_ =>
@@ -1082,7 +1082,7 @@ mutual
               args = concatMap (\(MkArgument p v) => [(p, v)]) bind in
           -- remaining decreases: the walk ends
           assert_total (buildRule qenv renv cenv (Inferred (MkQualName cq.layer (nameText cq.desc.name))) (argRule args rule) BagHead))
-      _ => notYet at ("the query " ++ nameText n ++ ", not one rule, read as an atom")
+      _ => notYet at (QueryNotOneRuleAsAtom n)
 
   ||| A program's rule reading named queries as atoms: its other atoms one region read as its binding row (`i:a`), each
   ||| query atom in rule order an inner dependent join of the rows so far with the query's one rule, built under them, its
@@ -1133,7 +1133,7 @@ mutual
       callAt : Env -> Nat -> Name -> List ArgumentDesc -> Called renv cenv -> Outcome (Called renv cenv)
       callAt at j n bind (MkCalled b cur held) = case (qs.remaining, qs.queryNamed n) of
         (_, Missing) => refuse at (UnknownDeclaration DeclQuery (nameText n) NoNearest)
-        (Z, Found _) => notYet at ("the query " ++ nameText n ++ " read again through the queries it reads")
+        (Z, Found _) => notYet at (QueryReadAgain n)
         (S k, Found cq) => case cq.desc.body of
           RelRules (MkNonEmpty rule []) =>
             -- the arguments, typed over the rows bound so far (an atom not yet bound holds no attribute here)
@@ -1157,7 +1157,7 @@ mutual
                   andThen (both (columnsNamed (qh :: ba :: cenv) 1 AsHeld) (columnsNamed (qh :: ba :: cenv) 0 (OfAtom j))) (\(kept, read) =>
                     mapOutcome (\p => MkCalled b' (mkDJoin DInner argued q (InnerOut b' p)) added)
                       (projFrom (attributes b') (kept ++ read)))))))))
-          _ => notYet at ("the query " ++ nameText n ++ ", not one rule, read as an atom")
+          _ => notYet at (QueryNotOneRuleAsAtom n)
 
       -- Each query atom in rule order, at its `source` node, over the rows bound so far.
       calls : List (Nat, AtomDesc) -> Called renv cenv -> Outcome (Called renv cenv)
@@ -1314,7 +1314,7 @@ buildArms env renv cenv target (MkNonEmpty r rs) = andThen (buildRule (under env
         -- A union of rules is a set union: its rows are deduplicated by `=`, sound only where `=` is value identity.
         if all (\a => eqIdentity env.term.resolver (attributeTy a)) (attributes (outHeading first))
           then Done (MkRelOut (outHeading first) (mkFacetUnion (outRel first) b bs))
-          else notYet env "a rule union whose output equality is not value identity"))
+          else notYet env UnionBeyondValueIdentity))
   where
     -- Every later arm is built at the first arm's heading (Declared), so its heads type at that heading's attributes
     -- (headTerm: a literal takes the attribute's type, a term of another type is refused at its head).
@@ -1322,7 +1322,7 @@ buildArms env renv cenv target (MkNonEmpty r rs) = andThen (buildRule (under env
     rest _ _ [] = Done []
     rest h j (x :: xs) = andThen (buildRule (under env [AtIndex j]) renv cenv (Declared (targetName target) h) x SetHead) (\o => case atHeading h o of
       Found r' => mapOutcome (r' ::) (rest h (S j) xs)
-      Missing => notYet (under env [AtIndex j, AtKey "projection"]) "rules with different result headings")
+      Missing => notYet (under env [AtIndex j, AtKey "projection"]) RulesOfDifferentHeadings)
 
 -- A heading from attribute descriptions, in the order of their names' bytes.
 headingOf : CheckedSchema -> QualName -> List AttributeDesc -> Outcome Heading
@@ -1521,15 +1521,15 @@ paramOf : CheckedSchema -> ProgramKind -> SchemaName -> JsonPath -> ParamDesc ->
 paramOf c kind layer at (MkParam n t) = case (kind, t) of
   (_, ParamScalar ty) =>
     mapOutcome (\sty => (ScalarParam (nameText n) sty ** declaredWire ty)) (typeIn c (at ++ [AtKey "type", AtKey "type"]) ty)
-  (QueryProgram, ParamPattern) => Refused (MkNonEmpty (notYetAt at "a pattern parameter of a query") [])
-  (WriteProgram, ParamPattern) => Refused (MkNonEmpty (notYetAt at "a pattern parameter of an update program") [])
+  (QueryProgram, ParamPattern) => Refused (MkNonEmpty (notYetAt at PatternParameterOfQuery) [])
+  (WriteProgram, ParamPattern) => Refused (MkNonEmpty (notYetAt at PatternParameterOfUpdate) [])
   (_, ParamRelation heading) => relation heading
   where
     relation : NonEmpty AttributeDesc -> Outcome (p : ParamSpec ** OneFacts p)
     relation heading =
         let hp = at ++ [AtKey "type", AtKey "heading"]
             as = neToList heading
-            twice = map (\k => notYetAt (hp ++ [AtIndex k]) "a heading naming an attribute twice") (repeatedNames (map (.name.text) as))
+            twice = map (\k => notYetAt (hp ++ [AtIndex k]) HeadingNamesTwice) (repeatedNames (map (.name.text) as))
             attrs = gatherAll (\(k, a) => andThen (attrName (nameText a.name)) (\u => mapOutcome (\ty => (MkAttribute u ty, declaredWire a.type)) (typeIn c (hp ++ [AtIndex k, AtKey "type"]) a.type)))
                               (indexed as)
             -- each attribute's declared facts, read at its own position of the heading the names sort into
@@ -1545,7 +1545,7 @@ paramOf c kind layer at (MkParam n t) = case (kind, t) of
 programParams : CheckedSchema -> ProgramKind -> SchemaName -> JsonPath -> List ParamDesc -> Outcome Params
 programParams c kind layer at ps =
   let specs = gatherAll (\(j, x) => paramOf c kind layer (at ++ [AtKey "params", AtIndex j]) x) (indexed ps)
-      twice = map (\j => refuseAt (at ++ [AtKey "params", AtIndex j]) (NotImplemented "two parameters of one name"))
+      twice = map (\j => refuseAt (at ++ [AtKey "params", AtIndex j]) (NotImplemented ParametersOfOneName))
                   (repeatedNames (map (.name.text) ps)) in
   closeWith (gathered specs <+> refusing twice) (mapOutcome params specs)
   where
@@ -1568,7 +1568,7 @@ layerOf : DeclPath -> SchemaName
 layerOf (MkDeclPath _ q) = q.schema
 
 -- A gate a node's own field decides, refused at that field's node.
-gate : JsonPath -> Bool -> String -> Gathered
+gate : JsonPath -> Bool -> Unimplemented -> Gathered
 gate at holds what = if holds then neutral else refusing [notYetAt at what]
 
 ||| A read's result heading: its root's.
@@ -1673,7 +1673,7 @@ resultWires cs params body = mapOutcome (map (\(n, f) => (n, factWire f))) (body
 queryProgram : CheckedSchema -> ProgramQueries -> DeclPath -> JsonPath -> QueryDesc -> Outcome BuiltRead
 queryProgram c qs p at (MkQuery n card params body) =
   let layer = layerOf p
-      cardinality = gate (at ++ [AtKey "cardinality"]) (case card of { One => False; Many => True }) "a query of exactly one tuple"
+      cardinality = gate (at ++ [AtKey "cardinality"]) (case card of { One => False; Many => True }) QueryOfExactlyOne
       ps = programParams c QueryProgram layer at params in
   closeWith (cardinality <+> gathered ps) (andThen ps (\params' =>
     let env = under (paramsEnv c qs layer at params') [AtKey "body"] in
@@ -1741,7 +1741,7 @@ assignmentAt at rel kind key modes input fs =
         (UpdatingChange, _) => if isKey (userNameText (attributeName f)) then typed AssignFrom
                                else refusedAt (AttributeNotCallerWritten rel (userNameText (attributeName f)))
         (DeletingChange, _) => if isKey (userNameText (attributeName f)) then typed AssignFrom
-                               else refusedAt (NotImplemented "a delete given a column beyond its key")
+                               else refusedAt (NotImplemented DeleteBeyondKey)
 
     absent : (f : Attribute) -> WriteFill -> Outcome (Assignment [input] gs -> Assignment [input] (f :: gs))
     absent f md = case (kind, md) of
@@ -1816,7 +1816,7 @@ inputOf env at into InsertingChange (TuplesExpr e) =
 inputOf env at into DeletingChange (TuplesExpr e) =
   andThen (buildRelExpr ({ term.at := at ++ [AtKey "body"] } env) [] []
             (Into (MkQualName (MkSchemaName (envLayer env)) "input") into) e) flatRel
-inputOf _ at _ _ (TuplesExpr _) = Refused (MkNonEmpty (notYetAt at "an update of a relation expression") [])
+inputOf _ at _ _ (TuplesExpr _) = Refused (MkNonEmpty (notYetAt at UpdateOfExpression) [])
 
 -- A change's guards, at `guards`: none, or one semijoin of a stored relation on fields of the submitted row, built as
 -- a row predicate over the input at the guard's node.
@@ -1826,16 +1826,16 @@ guardsOf env at ih [g@(ExprSemijoin (SourceRelation src) (b :: bs))] =
   case lookupDecl (envCat env) DeclRelation (nameText src) of
     Missing => Refused (MkNonEmpty (refuseAt (at ++ [AtIndex 0, AtKey "source"]) (UnknownDeclaration DeclRelation (nameText src) NoNearest)) [])
     Found r => case definition r of
-      DerivedBody _ => Refused (MkNonEmpty (notYetAt at "a guard on a derived relation") [])
-      ImportedFrom _ => Refused (MkNonEmpty (notYetAt at "a read of an imported relation") [])
+      DerivedBody _ => Refused (MkNonEmpty (notYetAt at GuardOnDerived) [])
+      ImportedFrom _ => Refused (MkNonEmpty (notYetAt at ReadOfImported) [])
       _ => if all rowField (b :: bs)
              then mapOutcome (\pr => [pr]) (buildRowPred ({ envSite := RowRule } (under env [AtKey "guards", AtIndex 0])) ih g)
-             else Refused (MkNonEmpty (notYetAt at "a guard binding other than a row field") [])
+             else Refused (MkNonEmpty (notYetAt at GuardBindingBeyondRowField) [])
   where
     rowField : BindingDesc -> Bool
     rowField (MkBinding _ (ExprRow _)) = True
     rowField _ = False
-guardsOf _ at _ _ = Refused (MkNonEmpty (notYetAt at "a guard other than a single semijoin on row fields") [])
+guardsOf _ at _ _ = Refused (MkNonEmpty (notYetAt at GuardBeyondSemijoin) [])
 
 ||| One change of an update program, at its node `changes[j]`, checked and built in one walk: its relation resolved
 ||| there, its guard, its operation's gates (a mutable relation for an update, a delete and a put; a put's no other
@@ -1880,9 +1880,9 @@ buildChange c env erasing at (MkChange op rel tuples guards) =
       ChangePut =>
         if not (mutable d) then notMutable d
         else if not (null (relationUniques d) && null (inclusionsIn d) && null (inclusionsOut d))
-          then Refused (MkNonEmpty (notYetAt at "a put with another unique index or an inclusion dependency") [])
+          then Refused (MkNonEmpty (notYetAt at PutBesideOtherConstraint) [])
         else if not (all (\col => case columnRole col of { ByCaller => True; _ => False }) (neToList (columns d)))
-          then Refused (MkNonEmpty (notYetAt at "a put with a database-filled attribute") [])
+          then Refused (MkNonEmpty (notYetAt at PutOfFilledAttribute) [])
         else Done InsertingChange
 
     change : Decl c DeclRelation -> Outcome Change
@@ -1983,10 +1983,10 @@ writeProgram : CheckedSchema -> ProgramQueries -> InclusionOrder -> DeclPath -> 
 writeProgram c qs order p at (MkUpdateProgram name mode params (MkNonEmpty ch chs) reads _ gates) =
   let layer = layerOf p
       changes = ch :: chs
-      modeGate = gate (at ++ [AtKey "mode"]) (case mode of { ModeCall => True; ModeLoad => False }) "a load"
+      modeGate = gate (at ++ [AtKey "mode"]) (case mode of { ModeCall => True; ModeLoad => False }) LoadWrite
       unread = concatMap (\(j, x) => case x.type of
                  ParamRelation _ => if any (\d => elem x.name (paramsRead d)) changes then []
-                                    else [notYetAt (at ++ [AtKey "params", AtIndex j]) "a parameter no change reads"]
+                                    else [notYetAt (at ++ [AtKey "params", AtIndex j]) ParameterNoChangeReads]
                  _ => []) (indexed params)
       ps = programParams c WriteProgram layer at params in
   closeWith (modeGate <+> gathered ps <+> refusing unread) (andThen ps (\params' =>
@@ -2014,7 +2014,7 @@ writeProgram c qs order p at (MkUpdateProgram name mode params (MkNonEmpty ch ch
                                 map (\a => (a, case lookupAssoc a.attributeName ws of { Found f => f; Missing => NoWireFacts }))
                                     (attributes (rootHeading ty))))
               (attrName (nameText n))
-          (Paged _, _) => notYet benv "a paged read-back"))
+          (Paged _, _) => notYet benv PagedReadBack))
 
     -- the erasable group whose erase program this is (Check.Erase names it erase<group>; an author's program of that
     -- name collides with it and is refused by name), or none

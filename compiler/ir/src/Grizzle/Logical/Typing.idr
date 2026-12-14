@@ -144,7 +144,7 @@ refuse env k = Refused (MkNonEmpty (MkRefusal (InDescription env.at) k) [])
 
 ||| A construct of the author's the typer does not lower yet: refused at its node (GZ0090), never guessed.
 export
-notYet : TermEnv -> String -> Outcome a
+notYet : TermEnv -> Unimplemented -> Outcome a
 notYet env c = refuse env (NotImplemented c)
 
 ||| A leaf reading what its context does not hold, in any scope: refused as its construct says on a row or a value; in
@@ -152,7 +152,7 @@ notYet env c = refuse env (NotImplemented c)
 foreign : TermEnv -> ({0 s : LocalScope} -> ForeignRead s) -> Outcome a
 foreign env f = case env.context of
   OnRow _ _ faults => refuse env (faults.foreignLeaf f)
-  InProgram _ => notYet env "a term reading what its program does not hold"
+  InProgram _ => notYet env TermReadingUnheld
 
 ||| A leaf naming a declaration of kind `k` by `n`: read foreign as `read` says of its qualified name, or refused as no
 ||| declaration.
@@ -608,7 +608,7 @@ comparedAt : TermEnv -> CmpOp -> Term ctx -> Term ctx -> Outcome ScalarTy
 comparedAt env op l r = case (l, r) of
     (Typed a, Typed b) => case comparisonMeet (anyTy a) (anyTy b) of
       Found t => decide t
-      Missing => notYet env "a comparison of two types"
+      Missing => notYet env ComparisonOfTwoTypes
     _ => let t = unifyTy (env.resolver) [l, r] in andThen (fits t l) (\_ => andThen (fits t r) (\_ => decide t))
   where
     -- A refinement is ordered as its base is: its domain keeps its base's operators (a stamp's time, an int8 under its
@@ -621,8 +621,8 @@ comparedAt env op l r = case (l, r) of
 
     decide : ScalarTy -> Outcome ScalarTy
     decide t = if isEquality op
-      then (if eqIdentity (env.resolver) t then Done t else notYet env "an equality of this type")
-      else (if ordered t then Done t else notYet env "an ordering of this type")
+      then (if eqIdentity (env.resolver) t then Done t else notYet env EqualityOfType)
+      else (if ordered t then Done t else notYet env OrderingOfType)
     fits : ScalarTy -> Term ctx -> Outcome ()
     fits t (Untyped v) = if litFits v t then Done () else refuse env (TypeMismatch (spellTy t) (spellTy (defaultTy (env.resolver) v)))
     fits _ (Typed _) = Done ()
@@ -658,7 +658,7 @@ colNamedAt ctx row a = andThen (attrName a) (colAt ctx row)
 ||| atom i, or its atom (the relation it reads) lacks the attribute.
 atomAttr : TermEnv -> List (QualName, Heading) -> Nat -> String -> Outcome (UserName, Nat)
 atomAttr env hs i a = case indexList i hs of
-  Missing => notYet env "an attribute of an atom the rule does not hold"
+  Missing => notYet env AttributeOfUnheldAtom
   Found (q, h) => case userName a of
     IsUserName u => case positionOf u Z (attributes h) of
       Found j => Done (u, j)
@@ -848,11 +848,11 @@ mutual
    InProgram _ => case lookupMap (nameText n) (env.params) of
     Found t => Done (Typed (MkAnyExpr t (EParam (nameText n) t)))
     Missing => case lookupMap (nameText n) (env.rowsParams) of
-      Found _ => notYet env "a relation or pattern parameter as a term"
+      Found _ => notYet env ParameterAsTerm
       Missing => refuse env (UnknownDeclaration DeclQuery (nameText n) NoNearest)
   inferRaw env ctx (ExprClaim c a) = case env.context of
    OnRow _ _ _ => foreign env ReadsClaim
-   InProgram ReadsNoClaim => notYet env "a claim read by a program"
+   InProgram ReadsNoClaim => notYet env ClaimReadByProgram
    InProgram (HeldClaims held) => case held (nameText c) (nameText a) of
     ClaimHeld spec => Done (Typed (MkAnyExpr (claimType spec) (EClaim spec)))
     ClaimRefused k => refuse env k
@@ -1003,10 +1003,10 @@ mutual
         [] => ice (WasEmpty (EmptyOf MArm) (SubjectNode env.at))))))
   inferRaw env _ (ExprSemijoin src _) = case env.context of
     OnRow rel _ _ => sourceRead env rel src
-    InProgram _ => notYet env "a semijoin inside a scalar term (only a conjunct is lowered)"
+    InProgram _ => notYet env SemijoinInScalar
   inferRaw env _ (ExprAntijoin src _) = case env.context of
     OnRow rel _ _ => sourceRead env rel src
-    InProgram _ => notYet env "an antijoin inside a scalar term (only a conjunct is lowered)"
+    InProgram _ => notYet env AntijoinInScalar
   -- The attribute of the constant's one tuple of a key, accepted only where the key is proved held (GZ0235 else): a
   -- literal key is matched against the constant's tuples here (the tuple's value is the term), and a key bound by one
   -- atom over the constant reads that atom's attribute.
@@ -1037,7 +1037,7 @@ mutual
       OnRow _ StoredRowScope faults => refuse env (faults.foreignLeaf ReadsRefinementValue)
       -- a value scope holds its value (typeValuePredicate's row 0)
       OnRow _ ValueScope _ => ice (Missed (LookupMember MRow (SubjectNode env.at)))
-      InProgram _ => notYet env "a term reading what its program does not hold"
+      InProgram _ => notYet env TermReadingUnheld
   inferRaw env _ (ExprInput _) = foreign env ReadsFlowTerm
   inferRaw env _ (ExprOutput _) = foreign env ReadsFlowTerm
   inferRaw env _ ExprElement = foreign env ReadsFlowTerm
@@ -1095,7 +1095,7 @@ mutual
         t = attributeTy (index' fs slot) in
     if eqIdentity (env.resolver) t
       then andThen (inferRaw at ctx x) (\x' => mapOutcome (MkKeyedTerm slot) (termFor at (attributeTy (index' fs slot)) x'))
-      else notYet at "a constant lookup by a key whose equality is not value identity"
+      else notYet at ConstantLookupBeyondValueIdentity
 
   keyTermsAt : {fs : List Attribute} -> TermEnv -> Nat -> (ctx : List Heading) -> List (Fin (length fs)) -> List ExprDesc
             -> Outcome (List (KeyedTerm fs ctx))

@@ -61,10 +61,6 @@ renameTargets : RenameTarget -> (AnyTarget, AnyTarget)
 renameTargets (RenameRelationTo f t) = (MkTarget (RelTarget f), MkTarget (RelTarget t))
 renameTargets (RenameColumnTo r f t) = (MkTarget (AttrTarget r f), MkTarget (AttrTarget r t))
 
-||| The binding's two names' texts, as the author wrote them.
-export
-renameTexts : RenameTarget -> (String, String)
-renameTexts r = let (f, t) = renameTargets r in (targetText f, targetText t)
 
 public export
 record RenameEntry where

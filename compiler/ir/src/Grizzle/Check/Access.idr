@@ -192,7 +192,7 @@ ruleOf s p r relAt at rule =
    -- an imported relation is written by its publisher alone, and read through the per-principal barrier views, which
    -- have not landed: a read policy over one is refused until they do
    ImportedFrom _ => case rule of
-     RuleRead _ _ => Refused (neSingleton (refuseAt relAt (NotImplemented "a read of an imported relation")))
+     RuleRead _ _ => Refused (neSingleton (refuseAt relAt (NotImplemented ReadOfImported)))
      _ => Refused (neSingleton (refuseAt relAt (ImportNotHeld (declName r) WrittenTo)))
    _ => case rule of
     RuleRead as u => andThen (columnsOf r (at ++ [AtKey "attributes"]) as) $ \cs =>

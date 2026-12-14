@@ -416,5 +416,5 @@ checkDerivedTuple named rels c rel r rule at p = case r.definition of
     case rowLocalRefusals named c.declName rel (map (\a => a.name.text) (neToList hd)) (rule ++ [AtKey "predicate"]) p of
       (x :: xs) => Declined (MkNonEmpty x xs)
       [] => if bodyProves rels p body then Accepted (MkDerivedTuple rel p)
-              else declinedAt at (NotImplemented "a tuple constraint over a derived relation")
-  _ => declinedAt at (NotImplemented "a tuple constraint over a derived relation")
+              else declinedAt at (NotImplemented TupleConstraintOverDerived)
+  _ => declinedAt at (NotImplemented TupleConstraintOverDerived)

@@ -63,7 +63,7 @@ import Grizzle.Check.Schema.Stamp
 
 -- Outcomes ------------------------------------------------------------------------------------------------------------
 
-notYet : JsonPath -> String -> Outcome a
+notYet : JsonPath -> Unimplemented -> Outcome a
 notYet p what = Refused (neSingleton (MkRefusal (InDescription p) (NotImplemented what)))
 
 ice : Fault -> Outcome a
@@ -177,10 +177,10 @@ utf8MaxBytes = integerToNat ((maxVarlenaBytes `div` 4 - 1) `div` 2)
 -- The byte bound a UTF-8 bytea is admitted at, the one its CHECK and its wire (Lower.Program, through utf8ByteBound)
 -- both read: a bound of 1..utf8MaxBytes. No bound, or one past it, is refused at its node.
 utf8Bound : JsonPath -> ByteBound -> Outcome Nat
-utf8Bound p NoByteBound = notYet p "a UTF-8 bytea without a byte bound"
+utf8Bound p NoByteBound = notYet p Utf8ByteaUnbounded
 utf8Bound p (AtMostBytes n) =
   if n > utf8MaxBytes || n == 0
-    then notYet p ("a UTF-8 bytea with a byte bound outside 1.." ++ show utf8MaxBytes)
+    then notYet p (Utf8ByteaBoundOutside utf8MaxBytes)
     else Done n
 
 ||| A UTF-8 bytea's admitted byte bound, from its description: the wire's (Lower.Program), the same as its CHECK's.
@@ -232,16 +232,16 @@ resolveBase p ty facts = case ty of
   -- numeric(p, s): PostgreSQL rounds an input to s digits and refuses (22003) one of more than p - s integer digits;
   -- the codecs admit only values that fit unrounded (kit `numeric`), so no write rounds
   TyNumeric (NumericFixed pr sc _) => Done (MkResolved (Sql.Ast.TyNumeric pr sc) [] FromAttributeType)
-  TyRefinement _ => notYet p "a refinement type over a refinement type"
+  TyRefinement _ => notYet p NestedRefinement
   -- a range is its base's built-in range, Scalar.Sql's one rangeBuiltin (PostgreSQL's canonical ranges: int4range,
   -- int8range and daterange are discrete, so [1,5] and [1,6) are one value); a refinement's is checked in resolve
   TyRange o => plain (rangeBuiltin (rangeBaseOf o))
   TyVector d _ => Done (MkResolved (Sql.Ast.TyVector d) [] FromAttributeType)
-  TySearch _ => notYet p "a text search type"
-  TySum _ => notYet p "a sum-typed value"
-  TyEnum _ _ => notYet p "an enumeration-typed value"
-  TySet _ => notYet p "a set-typed value"
-  t => notYet p ("the scalar type " ++ spellingText (spellTy t))
+  TySearch _ => notYet p TextSearchTyped
+  TySum _ => notYet p SumTypedValue
+  TyEnum _ _ => notYet p EnumerationTypedValue
+  TySet _ => notYet p SetTypedValue
+  t => notYet p (ScalarTypeStored (spellTy t))
   where
     plain : BuiltinType -> Outcome Resolved
     plain b = Done (MkResolved (TyBuiltin b) [] FromAttributeType)
@@ -442,8 +442,8 @@ filling _ _ _ AtTransactionTime = Done Supplied
 filling render p c (Computed _) = case computedColumnSql render c of
   Found o => mapOutcome GeneratedStored o
   Missing => ice (Missed (LookupMember MTerm (SubjectDecl (declPath r))))
-filling _ p _ (Position _) = notYet p "a position attribute"
-filling _ p _ Accumulated = notYet p "an accumulated attribute"
+filling _ p _ (Position _) = notYet p PositionAttributeStored
+filling _ p _ Accumulated = notYet p AccumulatedAttributeStored
 filling _ _ _ (ClockStamp _) = Done Supplied
 filling _ _ c Maintained = ice (Unproduced ShapeMaintainedBase (SubjectDecl (declPath r)))
 filling _ _ c ReadFromPublisher = ice (Unproduced ShapeImportedColumn (SubjectDecl (declPath r)))
@@ -596,7 +596,7 @@ relationObjects : {s : CheckedSchema} -> Codebook -> CatalogRender -> TupleCheck
                -> Outcome (List TableObj, List ForeignKeyObj)
 relationObjects cb render tc sp r = case definition r of
   DerivedBody _ => case storageOf sp (declName r) of
-    Found (Stored _)   => notYet (declAt r) "a stored derived relation"
+    Found (Stored _)   => notYet (declAt r) StoredDerivedRelation
     Found (Computed _) => Done ([], [])
     Found (Elided _)   => Done ([], [])
     Missing            => ice (Disagreed StorageUndecided (SubjectDecl (declPath r)))
@@ -608,7 +608,7 @@ relationObjects cb render tc sp r = case definition r of
 -- What the catalogue declares that this module does not build yet, refused at its node.
 unbuilt : CheckedSchema -> List (Outcome ())
 unbuilt s =
-  map (\d => notYet (declAt d) "a declared function") (declarations s DeclFunction)
+  map (\d => notYet (declAt d) DeclaredFunctionStored) (declarations s DeclFunction)
 
 ||| Every DDL object of the schema itself, typed by kind, read from the checked catalogue and the installation's
 ||| codebook (its enumerations' domains, first among the domains); a construct not built yet is refused at its node.

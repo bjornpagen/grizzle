@@ -147,10 +147,10 @@ exportPath c e = case installationDeclarationPath c e.kind e.name.text of
   Missing => Left (MkIce InCompilePipeline (Missed (LookupKind e.kind)))
 
 -- A construct this engine does not compute yet, refused at one path of the description.
-notYet : JsonPath -> String -> Refusal
+notYet : JsonPath -> Unimplemented -> Refusal
 notYet path construct = MkRefusal (InDescription path) (NotImplemented construct)
 
-refuseNotYet : JsonPath -> String -> Outcome a
+refuseNotYet : JsonPath -> Unimplemented -> Outcome a
 refuseNotYet path construct = Refused (MkNonEmpty (notYet path construct) [])
 
 -- What one installation generates: its schema modules' pairs, its admin module's text, its reports and its documents.
@@ -182,14 +182,14 @@ exportsComputed i c lw = mapOutcome (const ()) (gatherAll computed i.input.emit.
     lowered = foldl (\m, l => insertMap (programKey DeclLoginRole (loginExport l)) () m)
                 (foldl (\m, p => insertMap (programKey p.programPath.declKind p.programPath.declName.name) () m) emptyMap lw.programs)
                 lw.logins
-    at : Export -> String -> Outcome ()
+    at : Export -> Unimplemented -> Outcome ()
     at e construct = case exportPath c e of
       Left ice => Internal ice
       Right p  => refuseNotYet p construct
     computed : Export -> Outcome ()
     computed e =
       if (isProgram e.kind || e.kind == DeclLoginRole) && not (memberMap (programKey e.kind e.name.text) lowered)
-        then at e ("lowering the " ++ declKindText e.kind ++ " " ++ e.name.text)
+        then at e (LoweringExport e.kind (the Name e.name))
         else Done ()
 
 -- What an installation held before this request: nothing, or its committed snapshot, read once (Ddl.Snapshot's
@@ -294,7 +294,7 @@ windowChange : {0 prior : History Snapshot} -> {0 goal : Target ev} ->
                List InstallationContract -> Draft prior goal -> Outcome Change
 windowChange [] d = Done (changeOf d)
 windowChange (_ :: _) Unchanged = Done Unchanged
-windowChange (_ :: _) _ = refuseNotYet [] "changing a live rollback window without a coordinated plan"
+windowChange (_ :: _) _ = refuseNotYet [] LiveWindowChange
 
 -- What a migration cannot install yet: an installation's publications and its imports (Ddl.Published's objects), whose
 -- offers and bindings cross installations and install only in the bundle's one coordinated transaction, ordered over
@@ -309,11 +309,8 @@ crossInstallation b c =
     ([], []) => Done ()
     (p :: _, _) => refuseNotYet (declAt e p) construct
     ([], k :: _) => case installationDeclarationPath c DeclRelation (contractRelation k).name of
-      Found path => refuseNotYet path construct
+      Found path => refuseNotYet path CrossInstallationMigration
       Missing => Internal (MkIce InCompilePipeline (Missed (LookupKind DeclRelation)))
-  where
-    construct : String
-    construct = "a migration of a publication or an import (its offers and bindings install in the bundle's one coordinated transaction)"
 
 -- An installation's next migration (Migrate.Draft), from its one check and its one lowering: its target is the
 -- objects, catalogue and lock plan the lowering installs, the contracts its logins serve, its description's digest and
@@ -324,9 +321,9 @@ draftedOf pg auth b (MkChecked i prev c _) =
   andThen (lower i.advice c) (\lp =>
   andThen (committedOf pg prev) (\committed =>
   case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
-    [] => refuseNotYet [] "migration without a login contract"
+    [] => refuseNotYet [] MigrationWithoutLoginContract
     m :: ms => case mkContract (m ::: ms) of
-      RepeatedLogin n => refuseNotYet [] ("repeated login " ++ catalogText n)
+      RepeatedLogin n => refuseNotYet [] (LoginRepeated (catalogText n))
       ContractIs bundle =>
         let retaining = others prev bundle
             target = MkTarget (schemaRoot (envOf (installationSchema c))) i.input.description i.advice
@@ -335,7 +332,7 @@ draftedOf pg auth b (MkChecked i prev c _) =
         andThen (draft pg prev target auth) (windowChange retaining))))
 
 -- A plan's verdict, after the one check: not computed yet, refused at the description, so its outcome holds no value.
-checkedThen : (0 pg : Pg19Assumed) -> String -> Installation -> Outcome Void
+checkedThen : (0 pg : Pg19Assumed) -> Unimplemented -> Installation -> Outcome Void
 checkedThen pg construct i = andThen (checkedOf pg i) (\_ => refuseNotYet [] construct)
 
 -- Each refusal at the object holding its path in the description the request carried (the installation's
@@ -553,5 +550,5 @@ answer pg (MigrateNew ds auth) = case decodeAuthorization auth.value of
       Right (Left rs) => AnswerRefused rs
       Right (Right drafted) => AnswerMigrations (neMap (\(i, c) => (installationRoot i, c)) drafted)
 
-answer pg (Plan ps _) = refusedOnly (checkedThen pg "grizzle plan (deciding the drafts against the running bindings)") ps
+answer pg (Plan ps _) = refusedOnly (checkedThen pg PlanCommand) ps
 answer _ (Cross x) = crossed x

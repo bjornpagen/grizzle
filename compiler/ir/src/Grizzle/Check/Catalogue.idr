@@ -1942,7 +1942,7 @@ sumEntryOf sc x =
                   then [refuseAt (armAt j ++ [AtKey "attributes"]) (SumFieldNamedTag q a.tag)] else []) arms
       checked = concatMap (\(j, a) => case a.check of
                   CheckNone => []
-                  CheckPredicate _ => [refuseAt (armAt j ++ [AtKey "check"]) (NotImplemented "a sum arm's check")]) arms
+                  CheckPredicate _ => [refuseAt (armAt j ++ [AtKey "check"]) (NotImplemented SumArmCheck)]) arms
       field = \j, (k, f) => mapOutcome (\t => (f.name, t))
                               (typeOf sc (armAt j ++ [AtKey "attributes", AtIndex k, AtKey "type"]) f.type)
       arm = \(j, a) => mapOutcome (\fs => (a.tag, fs)) (outcomes (map (field j) (indexed a.attributes)))
@@ -2802,7 +2802,7 @@ checkConstraint kl declared layers refs keyed sequences l p k =
             [] => Done (DTuple rel.name c (rp ++ [AtKey "predicate"]) pr)
             rs => refuse rs
         DefinitionImported _ _ _ => ice (Unproduced ShapeImportedColumn (SubjectNode p))
-    RuleDenial _ => refuse [refuseAt rp (NotImplemented "denial constraint")]
+    RuleDenial _ => refuse [refuseAt rp (NotImplemented DenialConstraintDeclared)]
     -- a dense sequence owning a position: the relation's check decides the position by its order (positionOwners)
     RuleDenseSequence r a (SequencePosition _) => case relationIn layers r.text of
       Missing => refuse [refuseAt (rp ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation r.text NoNearest)]
@@ -2812,7 +2812,7 @@ checkConstraint kl declared layers refs keyed sequences l p k =
             WritingPosition => Done (DDenseSequence rel a)
             _ => refuse [refuseAt (rp ++ [AtKey "writing"]) (PositionOwnership rel PositionOwnerOverUnpositioned)]
           Missing => refuse [refuseAt (rp ++ [AtKey "attribute"]) (UnknownAttribute rel a.text NoNearest)]
-        _ => refuse [refuseAt (rp ++ [AtKey "relation"]) (NotImplemented "a dense sequence over a derived or imported relation")]
+        _ => refuse [refuseAt (rp ++ [AtKey "relation"]) (NotImplemented DenseSequenceOverDerivedOrImported)]
     RuleSequence m slots w => case checkSequence typeEq layers (MkQualName l k.name.text) rp m slots w of
       Accepted sq => Done (DSequence sq)
       Declined rs => Refused rs
@@ -2820,7 +2820,7 @@ checkConstraint kl declared layers refs keyed sequences l p k =
       case checkFold layers (sequences l) (MkQualName l k.name.text) rp family monoid step end of
         Accepted fd => Done (DFold fd)
         Declined rs => Refused rs
-    _ => refuse [refuseAt rp (NotImplemented "a constraint other than a key or an inclusion dependency")]
+    _ => refuse [refuseAt rp (NotImplemented ConstraintOtherThanKeyOrInclusion)]
 
 -- The relations a constraint's rule names, each at its node under the rule.
 -- The relations a constraint's rule names on its sides, each at its node under the rule (a denial's body is refused
@@ -3210,7 +3210,7 @@ publicationRefusals layers root (MkLayered l p pub) =
          DefinitionImported _ _ _ => [refuseAt (p ++ [AtKey "relation"]) (CannotRepublishImport q rq)]
          -- a derived relation's rows are computed from its bases, which a publisher's role would read under their own
          -- policies; until its grants derive from that footprint (Neon barrier-1, other 2), refused at its node
-         DefinitionDerived _ _ _ => [refuseAt (p ++ [AtKey "relation"]) (NotImplemented "a publication of a derived relation")]
+         DefinitionDerived _ _ _ => [refuseAt (p ++ [AtKey "relation"]) (NotImplemented PublicationOfDerived)]
          _ => let names = map fst (headingIn r) in
               concatMap (\(j, a) => if elem a.text names then []
                                     else [refuseAt (p ++ [AtKey "attributes", AtIndex j]) (UnknownAttribute rq a.text NoNearest)])
@@ -3236,11 +3236,11 @@ importRefusals root rels principals =
       derived = concatMap (\x => case x.lDesc.definition of
                   DefinitionDerived _ _ body =>
                     if any imported (derivedReads body)
-                      then [refuseAt (x.lPath ++ [AtKey "definition", AtKey "body"]) (NotImplemented "a read of an imported relation")]
+                      then [refuseAt (x.lPath ++ [AtKey "definition", AtKey "body"]) (NotImplemented ReadOfImported)]
                       else []
                   _ => []) rels
       direct = concatMap (\x => concatMap (\(j, n) =>
-                 if imported n.text then [refuseAt (x.lPath ++ [AtKey "reads", AtIndex j]) (NotImplemented "a read of an imported relation")]
+                 if imported n.text then [refuseAt (x.lPath ++ [AtKey "reads", AtIndex j]) (NotImplemented ReadOfImported)]
                  else []) (indexed x.lDesc.reads)) principals
   in self ++ derived ++ direct
 

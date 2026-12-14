@@ -24,7 +24,7 @@ import Den.Lower.Schema
 
 %default total
 
-refuse : JsonPath -> String -> Outcome a
+refuse : JsonPath -> Unimplemented -> Outcome a
 refuse at what = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented what)) [])
 
 roleWhat : PayloadRole -> String
@@ -143,9 +143,9 @@ inputRow i as gs root key fs = ruleDesc (head i.owner)
 fieldOf : JsonPath -> Name -> Payload -> Outcome AttributeDesc
 fieldOf at t (Flat (MkFlowAttr n (Typed ty))) = Done (MkAttribute n ty)
 fieldOf at t (Flat (MkFlowAttr n (Handles _))) =
-  refuse at ("den kind " ++ t.text ++ "'s input field " ++ n.text ++ " of literal values")
-fieldOf at t (Sequence n _) = refuse at ("den kind " ++ t.text ++ "'s input sequence field " ++ n.text)
-fieldOf at t (Tagged n _) = refuse at ("den kind " ++ t.text ++ "'s input tagged field " ++ n.text)
+  refuse at (DenLiteralValuesField t DenInputField n)
+fieldOf at t (Sequence n _) = refuse at (DenInputSequenceField t n)
+fieldOf at t (Tagged n _) = refuse at (DenInputTaggedField t n)
 
 ||| The input relation of a kind of at least one input field, `<stem><K>Input(root, key, f1..fn)` keyed (root, key),
 ||| within its owner's rows of that kind (`<K>InputOf<Task|Group>`) and held by every one of them (`<K>InputHeld`),
@@ -277,13 +277,13 @@ heldFailure : LoweredFailure x -> List TaskOutput
 heldFailure NoErrorEnd = []
 heldFailure (ErrorEnd v) = heldValue v
 
-flatField : JsonPath -> Name -> String -> PayloadAttribute -> Outcome AttributeDesc
+flatField : JsonPath -> Name -> DenField -> PayloadAttribute -> Outcome AttributeDesc
 flatField at k what (MkFlowAttr n (Typed ty)) = Done (MkAttribute n ty)
 flatField at k what (MkFlowAttr n (Handles _)) =
-  refuse at ("den kind " ++ k.text ++ "'s " ++ what ++ " field " ++ n.text ++ " of literal values")
+  refuse at (DenLiteralValuesField k what n)
 
 ||| A value's flat fields, its tagged fields' arms (their fields flat), and its sequence fields.
-outputParts : JsonPath -> Name -> String -> Value -> Outcome (List AttributeDesc, List (Name, NonEmpty Arm), List (Name, Element))
+outputParts : JsonPath -> Name -> DenField -> Value -> Outcome (List AttributeDesc, List (Name, NonEmpty Arm), List (Name, Element))
 outputParts at k what v = go v.fields
   where
     go : List Payload -> Outcome (List AttributeDesc, List (Name, NonEmpty Arm), List (Name, Element))
@@ -296,9 +296,9 @@ outputParts at k what v = go v.fields
 ||| attributes (flat).
 elementFields : JsonPath -> Name -> Element -> Outcome (NonEmpty AttributeDesc)
 elementFields at k (SeqValue t) =
-  flatField at k "sequence element" (MkFlowAttr (colName ColValue) t) `andThen` \a => Done (MkNonEmpty a [])
+  flatField at k DenSequenceElement (MkFlowAttr (colName ColValue) t) `andThen` \a => Done (MkNonEmpty a [])
 elementFields at k (SeqTuple (MkNonEmpty a as)) =
-  both (flatField at k "sequence element" a) (gatherAll (flatField at k "sequence element") as) `andThen` \(x, xs) =>
+  both (flatField at k DenSequenceElement a) (gatherAll (flatField at k DenSequenceElement) as) `andThen` \(x, xs) =>
   Done (MkNonEmpty x xs)
 
 ||| A value owner's or an arm's key, (root, task).
@@ -350,7 +350,7 @@ seqOf at ns stem s kx role owner (n, e) = let k = kindName s kx in elementFields
 export
 taskOutputOf : JsonPath -> FlowNames -> Name -> (s : FlowSigs) -> KindIx s -> PayloadRole -> (v : Value) -> Outcome (LoweredValue v)
 taskOutputOf at ns stem s kx role (MkValue []) = Done NoValue
-taskOutputOf at ns stem s kx role (MkValue (p :: ps)) = outputParts at k (roleWhat role) (MkValue (p :: ps)) `andThen` \(fs, ts, qs) =>
+taskOutputOf at ns stem s kx role (MkValue (p :: ps)) = outputParts at k (DenRoleField role) (MkValue (p :: ps)) `andThen` \(fs, ts, qs) =>
     case clash (map (.name) fs ++ map fst ts) SValueOwner [] of
       Found x => twice at stem (ItemPayloadAttribute role FlatPart) x
       Missing =>
@@ -360,7 +360,7 @@ taskOutputOf at ns stem s kx role (MkValue (p :: ps)) = outputParts at k (roleWh
             both (gatherAll (seqOf at ns stem s kx role rel) qs) (case ts of
                 [] => Done (owner rel inc held fs Missing [] [] [])
                 [(t, arms)] => tagged rel inc held fs t arms
-                (_ :: (t, _) :: _) => refuse at ("den kind " ++ k.text ++ "'s second tagged " ++ roleWhat role ++ " field " ++ t.text))
+                (_ :: (t, _) :: _) => refuse at (DenSecondTaggedField k role t))
               `andThen` \(sqs, o) => Done (HasValue ({ relations $= (++ map (\(_, r, _) => r) sqs)
                                                   , constraints $= (++ concatMap (\(_, _, c) => c) sqs)
                                                   , sequences := map (\(q, _, _) => q) sqs } o))
@@ -388,7 +388,7 @@ taskOutputOf at ns stem s kx role (MkValue (p :: ps)) = outputParts at k (roleWh
       mintComposed at stem s (TagEnumeration kx role t) `andThen` \enumName =>
       let tagType = TypeEnum enumName SubsetEvery
           tagValue = \a => ExprLiteral (ValueTyped tagType a.text) in
-      gatherNE (\a => gatherAll (flatField at k (roleWhat role ++ " arm")) a.attributes `andThen` \afs =>
+      gatherNE (\a => gatherAll (flatField at k (DenRoleArm role)) a.attributes `andThen` \afs =>
           case clash (map (.name) afs) SArm [t] of
             Found x => twice at stem (ItemPayloadAttribute role ArmPart) x
             Missing => case afs of

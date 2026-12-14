@@ -27,10 +27,6 @@ import Grizzle.Ddl.Drop
 
 %default total
 
-public export
-data ObjKind = KSchema | KRole | KMembership | KDomain | KComposite | KTable | KForeignKey | KIndex | KView
-             | KFunction | KWriteFunction | KGrant | KRlsEnable | KPolicy
-
 ||| A named part of an object: a constraint or check by its name and its printed definition.
 public export
 record StoredPart where
@@ -386,23 +382,6 @@ classOf "grant" = Found KeyGrant
 classOf "rlsEnable" = Found KeyRlsEnable
 classOf "policy" = Found KeyPolicy
 classOf _ = Missing
-
-public export
-kindText : ObjKind -> String
-kindText KSchema = "schema"
-kindText KRole = "role"
-kindText KMembership = "membership"
-kindText KDomain = "domain"
-kindText KComposite = "composite"
-kindText KTable = "table"
-kindText KForeignKey = "foreignKey"
-kindText KIndex = "index"
-kindText KView = "view"
-kindText KFunction = "function"
-kindText KWriteFunction = "writeFunction"
-kindText KGrant = "grant"
-kindText KRlsEnable = "rlsEnable"
-kindText KPolicy = "policy"
 
 ||| Two kinds, the same one (as a proof, so their parts compare at one kind), or not.
 export

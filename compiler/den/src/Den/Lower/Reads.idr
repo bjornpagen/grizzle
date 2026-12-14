@@ -18,7 +18,7 @@ import Den.Lower.Schema
 
 %default total
 
-refuse : JsonPath -> String -> Outcome a
+refuse : JsonPath -> Unimplemented -> Outcome a
 refuse at what = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented what)) [])
 
 -- A read bind's leaf: a field of the task's input row (atom 0).
@@ -29,7 +29,7 @@ readLeaf (FromInput n) = ExprAttribute (safeNat 0) n
 headingOf : JsonPath -> Name -> QueryDesc -> Outcome (NonEmpty Name)
 headingOf at t q = case q.body of
   RelRules (MkNonEmpty r _) => Done (neMap (.name) r.projection)
-  _ => refuse at ("den task " ++ t.text ++ "'s read of the query " ++ q.name.text ++ ", whose body is no union of rules")
+  _ => refuse at (DenReadOfNonUnion t q.name)
 
 ||| A read's atoms, parameters and the query's atom index over the task's input: its input row at the call's root and
 ||| task (atom 0, so the query is atom 1), or nothing for a task of no input field.

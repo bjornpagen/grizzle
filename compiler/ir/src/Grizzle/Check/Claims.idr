@@ -211,7 +211,7 @@ heldTermClaims p hs = HeldClaims (\c, f => case findFirst (\h => (declName h.cla
   Found h => ClaimHeld (heldSpec h)
   Missing => case holdClaim p c f of
     Left k => ClaimRefused k
-    Right _ => ClaimRefused (NotImplemented "a claim its policy's admission did not resolve"))
+    Right _ => ClaimRefused (NotImplemented UnresolvedPolicyClaim))
 
 ||| A claim leaf `claims.field` read by a program's term: its claims declaration and its ClaimSpec, or the refusal its
 ||| node takes (claims not declared, or a field they lack). A program holds no claims of its own: whether each caller

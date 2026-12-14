@@ -270,5 +270,5 @@ export
 unprovedRefusal : JsonPath -> Unproved -> Refusal
 unprovedRefusal at (MkUnproved fn pre) = MkRefusal (InDescription at) (case partialOf pre of
   Found p => PartialOperation fn p
-  Missing => NotImplemented ("a computed attribute applying " ++ fn ++ " where its precondition is proved by no interval"))
+  Missing => NotImplemented (ComputedUnprovedPrecondition fn))
 

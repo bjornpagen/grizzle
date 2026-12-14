@@ -164,3 +164,13 @@ failing "Mismatch between: StoredRowScope and RowScope"
 failing "Can't find an implementation for isValueScope ValueScope = False"
   refinementReadsValue : RefusalKind
   refinementReadsValue = RefinementNotValueLocal (MkQualName (MkSchemaName "t") "t") ReadsRefinementValue
+
+-- Control: an unimplemented construct named by its arm.
+typedUnimplemented : RefusalKind
+typedUnimplemented = NotImplemented PlanPagedRead
+
+-- bug B31 (control typedUnimplemented): a refusal of an unimplemented construct told in prose: NotImplemented takes
+-- an arm of Unimplemented, which no text is.
+failing "Can't find an implementation for FromString Unimplemented"
+  proseConstruct : RefusalKind
+  proseConstruct = NotImplemented "planning a paged read"

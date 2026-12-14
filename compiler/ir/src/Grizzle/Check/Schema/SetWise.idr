@@ -166,22 +166,13 @@ record SetWiseInclusion where
   parentChange : RowChange
   probes : Probes
 
-||| The refusal of an overlap term on a set-wise inclusion's side: a temporal set-wise check is its own obligation.
-export
-overlapConstruct : String
-overlapConstruct = "an overlap term of a set-wise inclusion"
-
--- A predecessor term (pred(a), a natural less one, no tuple at 0): its probe reads a - 1 over a > 0, not yet lowered.
-predecessorConstruct : String
-predecessorConstruct = "a predecessor term of a set-wise inclusion"
-
 -- What the writes the schema allows can do to a side's rows; a derived side's, as its definition's relations change.
 rowChange : JsonPath -> RelationDesc -> Verdict RowChange
 rowChange rule r = case r.definition of
   DefinitionBase _ (WriteInsertOnly _) _ => Accepted OnlyArrive
   DefinitionBase _ (WriteMutable _) _ => Accepted ArriveAndLeave
   DefinitionDerived _ _ _ => Accepted AsDefined
-  DefinitionImported _ _ _ => declinedAt rule (NotImplemented "a constraint side over an imported relation")
+  DefinitionImported _ _ _ => declinedAt rule (NotImplemented ConstraintSideOverImported)
 
 -- The heading positions as a set, ascending, each once.
 positionSet : NonEmpty Bits32 -> NonEmpty Bits32
@@ -228,11 +219,6 @@ probesOfChange OnlyArrive _ p _ = ProbeArrivals p
 probesOfChange ArriveAndLeave l p c = ProbeBothWays p c l
 probesOfChange AsDefined _ _ _ = ProbeDefinitions
 
-||| The refusal of a side's selection that reads none of its row's attributes: it picks every row or none.
-export
-selectionReadsNothingConstruct : String
-selectionReadsNothingConstruct = "a set-wise inclusion's side selection reading none of its attributes"
-
 -- A relation's attributes by name with their heading positions (a base relation's declared attributes, a derived
 -- one's heading).
 declaredPositions : RelationDesc -> List (String, Bits32)
@@ -254,7 +240,7 @@ sideFilter at s = case s.rows of
     let names = selectionReads sel in
     case filter (\(n, _) => elem n names) (declaredPositions s.desc) of
       (r :: rs) => Accepted (Filtered sel (MkNonEmpty r rs))
-      [] => declinedAt (at ++ [AtKey "where"]) (NotImplemented selectionReadsNothingConstruct)
+      [] => declinedAt (at ++ [AtKey "where"]) (NotImplemented SetWiseSelectionReadsNothing)
 
 -- The lock a probe of the parent takes: KEY SHARE only where every write that can move a row away from the probe takes
 -- FOR UPDATE: the paired columns within the primary key, and every row the side's (a selection's columns may be updated
@@ -302,9 +288,9 @@ checkSetWise kl k refs rule c p =
              Declined rs => Declined rs
   where
     overlapAt : String -> Verdict SetWiseInclusion
-    overlapAt side = declinedAt (rule ++ [AtKey side, AtKey "terms"]) (NotImplemented overlapConstruct)
+    overlapAt side = declinedAt (rule ++ [AtKey side, AtKey "terms"]) (NotImplemented SetWiseOverlapTerm)
     predecessorAt : String -> Verdict SetWiseInclusion
-    predecessorAt side = declinedAt (rule ++ [AtKey side, AtKey "terms"]) (NotImplemented predecessorConstruct)
+    predecessorAt side = declinedAt (rule ++ [AtKey side, AtKey "terms"]) (NotImplemented SetWisePredecessorTerm)
 
 -- One conjunct, or the conjunction of several (a conjunction of one is its operand).
 conjunction : NonEmpty ExprDesc -> ExprDesc

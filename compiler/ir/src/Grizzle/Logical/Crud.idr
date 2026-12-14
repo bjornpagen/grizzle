@@ -37,7 +37,7 @@ record CrudLogical where
 
 data Grant = ReadAll | InsertAll
 
-notYet : JsonPath -> String -> Refusal
+notYet : JsonPath -> Unimplemented -> Refusal
 notYet at c = MkRefusal (InDescription at) (NotImplemented c)
 
 ice : Fault -> Outcome a
@@ -52,20 +52,20 @@ grantOf p =
   let who = declPath p.principal
       r = (declName p.relation).name
       at = Check.Catalogue.declAt p.principal
-      refuse : String -> Outcome (DeclPath, String, Grant)
+      refuse : Unimplemented -> Outcome (DeclPath, String, Grant)
       refuse c = Refused (MkNonEmpty (notYet at c) [])
       every : List UserName
       every = map columnName (neToList (columns p.relation))
       grant : PolicyRule s p.principal p.relation o -> Outcome (DeclPath, String, Grant)
       grant (ReadRule cs rows) = case rowsView rows of
         AllOf => if sameNames (map columnName (neToList cs)) every then Done (who, r, ReadAll)
-                 else refuse "generated programs of a read policy over some attributes"
-        Restricted _ _ _ => refuse "generated programs of a read policy restricted by a predicate"
+                 else refuse GeneratedReadOfSomeAttributes
+        Restricted _ _ _ => refuse GeneratedReadRestricted
       grant (InsertRule rows) = case rowsView rows of
         AllOf => Done (who, r, InsertAll)
-        Restricted _ _ _ => refuse "generated programs of an insert policy restricted by a predicate"
-      grant (UpdateRule _ _ _) = refuse "generated update programs"
-      grant (DeleteRule _) = refuse "generated delete programs" in
+        Restricted _ _ _ => refuse GeneratedInsertRestricted
+      grant (UpdateRule _ _ _) = refuse GeneratedUpdatePrograms
+      grant (DeleteRule _) = refuse GeneratedDeletePrograms in
   grant (policyRule p.policy)
 
 -- The principals of each relation's grant, by relation.

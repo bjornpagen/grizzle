@@ -1118,9 +1118,7 @@ readAccesses : JsonPath -> Reads -> Outcome (List ReadAccess)
 readAccesses _ (ReadsRelations m) =
   Done (map (\(q, a) => MkReadAccess (MkRelRef q) (PredRead a a)) (mapToList m))
 readAccesses at (ReadsCall fn) =
-  Refused (MkNonEmpty (MkRefusal (InDescription at)
-    (NotImplemented ("a call of " ++ fn ++ " in a program the concurrency proof reads (its body's reads are not "
-                     ++ "yet known)"))) [])
+  Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented (CallWhereConcurrencyProofReads fn))) [])
 
 -- Constraints ---------------------------------------------------------------------------------------------------
 

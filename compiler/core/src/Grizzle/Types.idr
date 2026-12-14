@@ -1081,3 +1081,26 @@ DecEq Heading where
 export
 Eq Heading where
   a == b = isYes (decEq a b)
+
+||| The kind of an object an installation holds in its database.
+public export
+data ObjKind = KSchema | KRole | KMembership | KDomain | KComposite | KTable | KForeignKey | KIndex | KView
+             | KFunction | KWriteFunction | KGrant | KRlsEnable | KPolicy
+
+||| An object kind's word, as a snapshot spells it and a message names it.
+public export
+kindText : ObjKind -> String
+kindText KSchema = "schema"
+kindText KRole = "role"
+kindText KMembership = "membership"
+kindText KDomain = "domain"
+kindText KComposite = "composite"
+kindText KTable = "table"
+kindText KForeignKey = "foreignKey"
+kindText KIndex = "index"
+kindText KView = "view"
+kindText KFunction = "function"
+kindText KWriteFunction = "writeFunction"
+kindText KGrant = "grant"
+kindText KRlsEnable = "rlsEnable"
+kindText KPolicy = "policy"

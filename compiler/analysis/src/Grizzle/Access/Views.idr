@@ -238,11 +238,8 @@ principalPolicies v = map (\(p, pv) => (p, mapToList pv.relations)) (mapToList v
 -- ---------------------------------------------------------------------------------------------------------------
 -- Building
 
-notYet : JsonPath -> String -> Outcome a
+notYet : JsonPath -> Unimplemented -> Outcome a
 notYet at what = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented what)) [])
-
-outsideClaimEqualities : String
-outsideClaimEqualities = "a policy predicate outside the claim equalities (each conjunct `attribute = claims.field`)"
 
 -- The attribute at a heading position.
 attributeAt : List Attribute -> Nat -> Lookup Attribute
@@ -256,14 +253,14 @@ resolveRows : {h : Heading} -> JsonPath -> PolicyRows h -> Outcome ViewRows
 resolveRows _ AllRows = Done EveryRow
 resolveRows {h = row} at (RowsWhere (MkRowPred _ body)) = case body of
   Join _ AtomsNil sel _ _ _ => case conjuncts sel of
-    [] => notYet at outsideClaimEqualities
+    [] => notYet at PolicyOutsideClaimEqualities
     (c :: cs) => mapOutcome (\(b, bs) => ClaimBound (MkNonEmpty b bs)) (both (binding c) (gatherAll binding cs))
-  _ => notYet at outsideClaimEqualities
+  _ => notYet at PolicyOutsideClaimEqualities
   where
     binding : Expr [row] TyBool -> Outcome ClaimBinding
     binding e = case claimEqOf e of
-      NotClaimEq => notYet at outsideClaimEqualities
-      StatesClaimEq q => if q.eqRow /= 0 then notYet at outsideClaimEqualities else
+      NotClaimEq => notYet at PolicyOutsideClaimEqualities
+      StatesClaimEq q => if q.eqRow /= 0 then notYet at PolicyOutsideClaimEqualities else
         case attributeAt (attributes row) q.eqCol of
           Found a => Done (MkClaimBinding (attributeName a) q.eqTy q.eqClaim)
           Missing => Internal (MkIce InAccessViews (PastItsEnd MColumn (SubjectNode at)))
@@ -317,7 +314,7 @@ resolvePolicy derived bp =
   if andB (isReadArm bp.arm) (memberMap bp.policyRelation derived)
     then andThen (resolveArm bp.policyAt bp.arm) (\a => case a of
       ArmRead (ReadGranted cs EveryRow) => Done (DerivedRead bp.principal bp.policyRelation bp.policyAt (ArmRead (ReadThroughBody cs)))
-      _ => notYet bp.policyAt "a claim-bound Read policy on a derived relation")
+      _ => notYet bp.policyAt ClaimBoundReadPolicyOnDerived)
     else mapOutcome (\a => BaseArm (bp.principal, bp.policyRelation, a)) (resolveArm bp.policyAt bp.arm)
 
 file : TotalMap DeclPath PrincipalViews -> (DeclPath, QualName, Arm) -> Outcome (TotalMap DeclPath PrincipalViews)

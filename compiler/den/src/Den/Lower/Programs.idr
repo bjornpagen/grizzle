@@ -305,9 +305,9 @@ commitProgram at ns f app inputs end output ix arm =
             [MkAtom (SourceRelationParam q) [], atom ns RClaim heldAttempt]
             [ cmp CompareGe (attrOf (Fixed RClaim) (safeNat 1) ColUntil) now, absent ns RAttemptEnd theAttempt, unresulted ns ]
             (neMap (\a => MkProjected a.name (HeadTerm (ExprAttribute (safeNat 0) a.name))) h))))) gs)
-        _ => refuseAt ("den kind " ++ k.text ++ "'s commit through " ++ u.text ++ ", whose change of " ++ rel.text ++ " reads no relation parameter " ++ q.text)
+        _ => refuseAt (DenCommitChangeReadsNoParameter k u rel q)
     guardApp u _ (MkChange _ rel _ _) =
-      refuseAt ("den kind " ++ k.text ++ "'s commit through " ++ u.text ++ ", whose change of " ++ rel.text ++ " den cannot guard by the claim's lease")
+      refuseAt (DenCommitChangeUnguarded k u rel)
 
     -- What a kind's done end writes beside den's facts, through the app's update program of the flow's writer in the
     -- same call: that program's parameters, changes, read-backs and expected conflicts, joined to the end's (Commits
@@ -322,17 +322,16 @@ commitProgram at ns f app inputs end output ix arm =
         Through u clock => case end of
           Fails => Done ([], [], [], [])
           Commits => case (clock, findFirst (\p => p.name == u) app) of
-            (c :: _, _) => refuse' ("den kind " ++ k.text ++ "'s commit binding " ++ c.param.text ++ " to the clock")
+            (c :: _, _) => refuse' (DenCommitBindingClock k c.param)
             ([], Missing) => Refused (one (MkRefusal (InDescription at) (UnknownDeclaration DeclUpdateProgram u.text NoNearest)))
             ([], Found p) => case p.mode of
-              ModeLoad => refuse' ("den kind " ++ k.text ++ "'s commit through the load " ++ u.text)
+              ModeLoad => refuse' (DenCommitThroughLoad k u)
               ModeCall =>
                 let mine = map paramName [PRoot, PTask, PAttempt, PHolder] ++ map (.name) (lookupElim [] (.fields) output)
                              ++ (case arm of { Untagged => []; ArmOf _ a => map (.name) (armFields a) })
                              ++ map (.field) (lookupElim [] (.sequences) output) in
                 case filter (\q => any (\m => caseless m.text == caseless q.name.text) mine) p.params of
-                  (q :: _) => refuse' ("den kind " ++ k.text ++ "'s commit through " ++ u.text ++ ", whose parameter "
-                                       ++ q.name.text ++ " is one of the end's own")
+                  (q :: _) => refuse' (DenCommitParameterOfEnd k u q.name)
                   [] => gatherAll (guardApp u p.params) (neToList p.changes) `andThen` \cs => Done (p.params, cs, p.reads, p.expected)
 
     endArm : CommitArm -> EndArm
@@ -390,18 +389,18 @@ commitProgram at ns f app inputs end output ix arm =
         one' : EdgeSpawn (fieldNames (nodeInput f.sigs e.to))
             -> Outcome (List (List AtomDesc, List ExprDesc, Env (fieldNames (nodeInput f.sigs e.to)) ExprDesc))
         one' (EdgeOne bs) = Done [([], [], mapEnv (lowerProj (edgeLeaf (safeNat 2))) bs)]
-        one' (EdgeEach OfInput sq _ _) = refuseAt ("den edge " ++ e.name.text ++ "'s spawn of each of the input sequence " ++ sq.text)
+        one' (EdgeEach OfInput sq _ _) = refuseAt (DenSpawnEachOfInput e.name sq)
         one' (EdgeEach OfOutput sq ValueElement bs) = each sq `andThen` \q => case q of
-          Missing => refuseAt ("den edge " ++ e.name.text ++ "'s spawn of each of " ++ sq.text ++ ", no sequence of its source's output")
+          Missing => refuseAt (DenSpawnEachOfMissing e.name sq)
           Found _ => let (as, ix) = elemAtom sq in Done [(as, ix, mapEnv (lowerProj (valueLeaf (safeNat 2) elAt)) bs)]
         one' (EdgeEach OfOutput sq TupleElement bs) = each sq `andThen` \q => case q of
-          Missing => refuseAt ("den edge " ++ e.name.text ++ "'s spawn of each of " ++ sq.text ++ ", no sequence of its source's output")
+          Missing => refuseAt (DenSpawnEachOfMissing e.name sq)
           Found _ => let (as, ix) = elemAtom sq in Done [(as, ix, mapEnv (lowerProj (tupleLeaf (safeNat 2) elAt)) bs)]
         one' (EdgeEach OfOutput sq _ _) = Internal (MkIce InDenLower (Unproduced ShapeNoRow (SubjectNode at)))
         one' (EdgeByArm fld armSpawns) = case arm of
-          Untagged => refuseAt ("den edge " ++ e.name.text ++ "'s spawn by arm of an output with no tagged field")
+          Untagged => refuseAt (DenSpawnByArmUntagged e.name)
           ArmOf t a => if fld /= t.field
-            then refuseAt ("den edge " ++ e.name.text ++ "'s spawn by arm of " ++ fld.text ++ ", not the output's tagged field")
+            then refuseAt (DenSpawnByArmOfOther e.name fld)
             else Done (concatMap (\(MkArmSpawn tag bss) => if tag == armTag a
                          then map (\bs => ([], [], mapEnv (lowerProj (armLeaf (safeNat 2))) bs)) (neToList bss) else [])
                        (neToList armSpawns))
@@ -672,7 +671,7 @@ expandLayer i s (f :: fs) =
                            then { updates := p.updates ++ map (.name) d.programs, reads := p.reads ++ map (.name) d.queries } p
                            else p) prs) rest
         else Refused (one (MkRefusal (InDescription d.at)
-               (NotImplemented ("den flow writer " ++ d.writer.text ++ " outside its flow's schema layer"))))
+               (NotImplemented (DenWriterOutsideLayer d.writer))))
 
 ||| Every flow of the description, checked (Den.Check) and lowered to its declarations, appended to its layer: each
 ||| layer's flows are checked with every other layer's (their stems prefix-free across the installation), then each

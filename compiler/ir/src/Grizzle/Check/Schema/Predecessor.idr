@@ -102,7 +102,7 @@ termColumn rel hd refs p (k, t) =
         Found (ty' ** natural) => Accepted (ReadsPredecessor a.text i ty' natural)
         Missing => declinedAt at (PredecessorNotNatural rel a.text)
       Missing => declinedAt at (UnknownAttribute rel a.text NoNearest)
-    TermOverlap _ => declinedAt at (NotImplemented "an overlap term beside a predecessor term")
+    TermOverlap _ => declinedAt at (NotImplemented OverlapBesidePredecessor)
 
 indexedNe : NonEmpty a -> NonEmpty (Nat, a)
 indexedNe (MkNonEmpty x xs) = MkNonEmpty (0, x) (go 1 xs)
@@ -127,4 +127,4 @@ checkPredecessorTerms rel r refs at ts =
     Declined rs => Declined rs
     Accepted cols => case withPredecessor cols of
       Found side => Accepted side
-      Missing => declinedAt at (NotImplemented "a predecessor side reading no predecessor")
+      Missing => declinedAt at (NotImplemented PredecessorSideWithoutPredecessor)

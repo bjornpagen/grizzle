@@ -529,6 +529,277 @@ data PreconditionFault : Type where
   PreconditionOwnFlow : PreconditionFault
   PreconditionCycle : (flow : Name) -> PreconditionFault
 
+||| Where a den kind's field stands: its input, a role's value, a sequence's element, or a role's arm.
+public export
+data DenField : Type where
+  DenInputField : DenField
+  DenRoleField : PayloadRole -> DenField
+  DenSequenceElement : DenField
+  DenRoleArm : PayloadRole -> DenField
+
+||| What makes a migration statement unsafe inside one transaction, each op by its number and a table by its key's
+||| identifier parts.
+public export
+data UnsafeStatement : Type where
+  OpStopsTraffic : (op : Bits32) -> (table : List String) -> UnsafeStatement
+  OpLacksPrecondition : (op : Bits32) -> UnsafeStatement
+  OpNamesNoLockSubject : (op : Bits32) -> UnsafeStatement
+  OpLocksUnknownDomainHolders : (op : Bits32) -> UnsafeStatement
+  ForeignKeyDroppedAsConstraint : (table : List String) -> UnsafeStatement
+  OpInWrongTransactionMode : (op : Bits32) -> UnsafeStatement
+  StopsTrafficTouchingRows : UnsafeStatement
+  OpValidatesUnadded : (op : Bits32) -> UnsafeStatement
+  OpLeavesNotValid : (op : Bits32) -> UnsafeStatement
+
+||| Why a new generation's write functions cannot serve beside the committed ones: a dangerous cycle through a
+||| counterflow link on a relation, or row locks taken in a cycle over relations.
+public export
+data BesideConflict : Type where
+  BesideNotRobust : (relation : String) -> BesideConflict
+  BesideRowCycle : (relations : NonEmpty String) -> BesideConflict
+
+||| A construct this engine does not implement yet, one arm each, carrying what its message names.
+public export
+data Unimplemented : Type where
+  -- access proofs and endpoints
+  ReadNoPrincipalServes : Unimplemented
+  WriteNoPrincipalServes : Unimplemented
+  StoredMaintenanceWriteAccess : Unimplemented
+  UnresolvedPolicyClaim : Unimplemented
+  CallWhereAccessProofReads : Unimplemented
+  RaisingTermOverHiddenRow : Unimplemented
+  UndecidedOrderOverHiddenRow : Unimplemented
+  ClaimBoundReadOldImage : Unimplemented
+  ClaimBoundOldImage : Unimplemented
+  ChangeUnderCascade : Unimplemented
+  PolicyOutsideClaimEqualities : Unimplemented
+  ClaimBoundReadPolicyOnDerived : Unimplemented
+  CallWhereConcurrencyProofReads : (function : String) -> Unimplemented
+  GeneratedReadOfSomeAttributes : Unimplemented
+  GeneratedReadRestricted : Unimplemented
+  GeneratedInsertRestricted : Unimplemented
+  GeneratedUpdatePrograms : Unimplemented
+  GeneratedDeletePrograms : Unimplemented
+  -- derived relations, keys and constraints
+  DerivedOverShapedBody : Unimplemented
+  DerivedReadsItself : Unimplemented
+  TupleConstraintOverDerived : Unimplemented
+  ConstraintSideOverImported : Unimplemented
+  ReadOfImported : Unimplemented
+  OwnRowsOutsideRecursion : Unimplemented
+  ScalarFunctionAsRows : (function : Name) -> Unimplemented
+  PublicationOfDerived : Unimplemented
+  DenseSequenceOverDerivedOrImported : Unimplemented
+  DenialConstraintDeclared : Unimplemented
+  ConstraintOtherThanKeyOrInclusion : Unimplemented
+  SetWiseOverlapTerm : Unimplemented
+  SetWisePredecessorTerm : Unimplemented
+  SetWiseSelectionReadsNothing : Unimplemented
+  PredecessorBesideOverlap : Unimplemented
+  TemporalSideWithoutOverlap : Unimplemented
+  OverlapBesidePredecessor : Unimplemented
+  PredecessorSideWithoutPredecessor : Unimplemented
+  KeyOverSelectedRows : Unimplemented
+  KeyOverlapBeforeLast : Unimplemented
+  KeyOfOverlapAlone : Unimplemented
+  KeyOfTwoOverlaps : Unimplemented
+  KeyOverPredecessors : Unimplemented
+  DerivedKeyBeyondOwn : Unimplemented
+  KeyOverFloat : (attribute : String) -> Unimplemented
+  KeyOverUnprecisedNumeric : Unimplemented
+  KeyOverIntegralNumeric : Unimplemented
+  KeyOverNestedRefinement : Unimplemented
+  KeyOverVector : Unimplemented
+  KeyOverUnboundedBytea : Unimplemented
+  KeyOverSearchDocument : Unimplemented
+  KeyOverSum : Unimplemented
+  KeyOverSet : Unimplemented
+  KeyOverUnfixedRange : Unimplemented
+  ReorderingKeptHandles : (enumeration : QualName) -> Unimplemented
+  HandleBeforeKept : (enumeration : QualName) -> Unimplemented
+  ChangingOrderedness : (enumeration : QualName) -> Unimplemented
+  EnumerationPastCodes : (enumeration : QualName) -> Unimplemented
+  ComputedUnprovedPrecondition : (function : String) -> Unimplemented
+  ComputedCallingHelper : (helper : String) -> Unimplemented
+  ComputedTypeInDerived : (attribute : String) -> Unimplemented
+  -- types and their storage
+  SumTypedValue : Unimplemented
+  SumArmCheck : Unimplemented
+  Utf8ByteaUnbounded : Unimplemented
+  Utf8ByteaBoundOutside : (most : Nat) -> Unimplemented
+  NestedRefinement : Unimplemented
+  TextSearchTyped : Unimplemented
+  EnumerationTypedValue : Unimplemented
+  SetTypedValue : Unimplemented
+  ScalarTypeStored : (type : TypeSpelling) -> Unimplemented
+  PositionAttributeStored : Unimplemented
+  AccumulatedAttributeStored : Unimplemented
+  StoredDerivedRelation : Unimplemented
+  DeclaredFunctionStored : Unimplemented
+  ReaderEntryTooWide : (entry : String) -> Unimplemented
+  -- programs: their check and typing
+  ProjectionNamesTwice : Unimplemented
+  HeadingNamesTwice : Unimplemented
+  ParametersOfOneName : Unimplemented
+  ComparisonOfPredicates : Unimplemented
+  NegationOfTerm : Unimplemented
+  SemijoinInPredicate : Unimplemented
+  DisjunctNamingSemijoin : Unimplemented
+  UpdateOfExpression : Unimplemented
+  AntijoinInPredicate : Unimplemented
+  ExpressionUnchecked : Unimplemented
+  TermAsConjunct : Unimplemented
+  AtomOverOther : Unimplemented
+  QueryAtomBindingParameter : (query : Name) -> (parameter : Name) -> Unimplemented
+  QueryReadAgain : (query : Name) -> Unimplemented
+  QueryNotOneRuleAsAtom : (query : Name) -> Unimplemented
+  BindingToPredicate : Unimplemented
+  TermAsPredicate : Unimplemented
+  PredicateAsTerm : Unimplemented
+  AggregationRead : Unimplemented
+  AggregateOfPredicate : Unimplemented
+  AggregateOverNamedQuery : Unimplemented
+  QueryOfExactlyOne : Unimplemented
+  PatternParameterOfQuery : Unimplemented
+  GuardOnDerived : Unimplemented
+  GuardBindingBeyondRowField : Unimplemented
+  GuardBeyondSemijoin : Unimplemented
+  PutBesideOtherConstraint : Unimplemented
+  PutOfFilledAttribute : Unimplemented
+  DeleteBeyondKey : Unimplemented
+  LoadWrite : Unimplemented
+  GateReadingParameter : Unimplemented
+  PagedReadBack : Unimplemented
+  ParameterNoChangeReads : Unimplemented
+  PatternParameterOfUpdate : Unimplemented
+  ConstantLookupBeyondValueIdentity : Unimplemented
+  ComparisonOfTwoTypes : Unimplemented
+  EqualityOfType : Unimplemented
+  OrderingOfType : Unimplemented
+  AttributeOfUnheldAtom : Unimplemented
+  ParameterAsTerm : Unimplemented
+  ClaimReadByProgram : Unimplemented
+  SemijoinInScalar : Unimplemented
+  AntijoinInScalar : Unimplemented
+  TermReadingUnheld : Unimplemented
+  NamedQueryAsAtom : (query : Name) -> Unimplemented
+  BindingOfTwoTypes : Unimplemented
+  UnionBeyondValueIdentity : Unimplemented
+  RulesOfDifferentHeadings : Unimplemented
+  -- planning
+  PlanUnclosedSelection : Unimplemented
+  PlanNestedRead : Unimplemented
+  PlanPagedRead : Unimplemented
+  PlanBidirectionalPage : Unimplemented
+  PlanPositionedPage : Unimplemented
+  PageOfAtMostOneRow : Unimplemented
+  PageOrderOfNoColumn : Unimplemented
+  PageOrderAcrossRelations : Unimplemented
+  PageOrderedByComputed : Unimplemented
+  PageOrderOfNonScalar : (kind : String) -> Unimplemented
+  PlanNestedReadBack : Unimplemented
+  PlanFirstWriterWins : Unimplemented
+  PlanInsertOtherFill : Unimplemented
+  WriteUnplannedGuards : Unimplemented
+  WriteBeyondOneRegion : Unimplemented
+  PutOfNoValues : Unimplemented
+  PlanUpdate : Unimplemented
+  PlanDelete : Unimplemented
+  PlanGuardedUpdateOrDelete : Unimplemented
+  PlanUpdateOrDeleteBeyondOneRegion : Unimplemented
+  PlanUpdateSettingNothing : Unimplemented
+  PlanProbeOverSeveralInserts : Unimplemented
+  PlanLockingProbe : Unimplemented
+  PlanChildrenProbe : Unimplemented
+  GuardOnUnsubmittedKey : Unimplemented
+  SplitReadBeyondSemijoin : Unimplemented
+  GuardWithoutSourceLock : Unimplemented
+  ||| A set-wise check over a derived side whose selection the probe would test on the definition's rows.
+  ProbeSelectedDerivedSide : Unimplemented
+  ||| A derived child's arrivals no one match region (under its existence tests) holds: a union of arms each reading
+  ||| the inserted relation, a grouping, an order, a lateral join.
+  ProbeUnfusedDerivedArrivals : Unimplemented
+  ||| A derived parent whose definition, bound by an arrival, is no union of arms each one relation's rows.
+  ProbeJoinedDerivedParent : Unimplemented
+  ProbeDerivedRowsOtherwise : Unimplemented
+  SequenceOverDerivedOrImported : Unimplemented
+  FoldOverDerivedOrImported : Unimplemented
+  LimitOverDisjointArms : Unimplemented
+  GuardedChangeFromStoredRows : Unimplemented
+  OrderKeyPastColumns : Unimplemented
+  OrderKeyOverCorrelation : Unimplemented
+  OrderKeyNotOutput : Unimplemented
+  ExistenceOverSetHead : Unimplemented
+  ExistenceOverOtherTerm : Unimplemented
+  ExistenceBeyondOneRegion : Unimplemented
+  LetBindingPlanned : Unimplemented
+  LetBindingRows : Unimplemented
+  ValuesListRead : Unimplemented
+  CallRead : (function : String) -> Unimplemented
+  OrderBeyondOneRegion : Unimplemented
+  NearestFirstOrder : Unimplemented
+  NestedUnionPlanned : Unimplemented
+  RecursiveRulePlanned : Unimplemented
+  DependentJoinPlanned : Unimplemented
+  DerivedReadByName : Unimplemented
+  GroupingTermBeyondColumn : Unimplemented
+  AggregateTermBeyondColumn : Unimplemented
+  AggregationOverSplitSemijoin : Unimplemented
+  RuleReadingNoRelation : Unimplemented
+  UnionOrderKeyPastOutput : Unimplemented
+  UnionOrderKeyNotOutput : Unimplemented
+  -- lowering
+  TypeWireUnlowered : Unimplemented
+  LoginPrincipalServesNothing : (login : QualName) -> (principal : QualName) -> Unimplemented
+  ClaimOfNonScalarType : (kind : String) -> (claims : String) -> (field : String) -> Unimplemented
+  FirstWriterWinsReadBack : Unimplemented
+  WriteSplitRead : Unimplemented
+  WriteReadBack : Unimplemented
+  WriteOverParameterLimit : Unimplemented
+  LoginServingLoad : Unimplemented
+  LoadServedByRoute : Unimplemented
+  LoadServedByTool : Unimplemented
+  McpDoorTwoPrincipals : Unimplemented
+  LoadAuditingSqlTool : Unimplemented
+  PageServedByGet : Unimplemented
+  WriteServedByGet : Unimplemented
+  -- the pipeline and migrations
+  LoweringExport : (kind : DeclKind) -> (name : Name) -> Unimplemented
+  LiveWindowChange : Unimplemented
+  MigrationWithoutLoginContract : Unimplemented
+  LoginRepeated : (login : String) -> Unimplemented
+  CrossInstallationMigration : Unimplemented
+  PlanCommand : Unimplemented
+  ApplyingRelationRename : (from : QualName) -> (to : QualName) -> Unimplemented
+  ApplyingColumnRename : (relation : QualName) -> (from : String) -> (to : String) -> Unimplemented
+  ChangingInstalled : (kind : ObjKind) -> (key : List String) -> Unimplemented
+  ReplacingInstalled : (kind : ObjKind) -> (key : List String) -> Unimplemented
+  DroppingRetainedDependency : (kind : ObjKind) -> (key : List String) -> (keptKind : ObjKind) -> (kept : List String) -> Unimplemented
+  StatementOutsideTransaction : (why : UnsafeStatement) -> Unimplemented
+  GenerationBesideCommitted : (why : BesideConflict) -> Unimplemented
+  -- den flows
+  DenExclusiveSeatAtAdmission : (root : Name) -> Unimplemented
+  DenIdleAtAdmission : (root : Name) -> Unimplemented
+  DenReadOfNonUnion : (task : Name) -> (query : Name) -> Unimplemented
+  DenSpawnEachOfInput : (edge : Name) -> (sequence : Name) -> Unimplemented
+  DenSpawnEachOfMissing : (edge : Name) -> (sequence : Name) -> Unimplemented
+  DenSpawnByArmUntagged : (edge : Name) -> Unimplemented
+  DenSpawnByArmOfOther : (edge : Name) -> (field : Name) -> Unimplemented
+  DenRequestLiteralField : (root : Name) -> (field : Name) -> Unimplemented
+  DenGivenSequenceField : (root : Name) -> (field : Name) -> Unimplemented
+  DenGivenTaggedField : (root : Name) -> (field : Name) -> Unimplemented
+  DenStartSpawningEach : (kind : Name) -> Unimplemented
+  DenLiteralValuesField : (kind : Name) -> (at : DenField) -> (field : Name) -> Unimplemented
+  DenInputSequenceField : (kind : Name) -> (field : Name) -> Unimplemented
+  DenInputTaggedField : (kind : Name) -> (field : Name) -> Unimplemented
+  DenSecondTaggedField : (kind : Name) -> (role : PayloadRole) -> (field : Name) -> Unimplemented
+  DenCommitBindingClock : (kind : Name) -> (parameter : Name) -> Unimplemented
+  DenCommitThroughLoad : (kind : Name) -> (program : Name) -> Unimplemented
+  DenCommitParameterOfEnd : (kind : Name) -> (program : Name) -> (parameter : Name) -> Unimplemented
+  DenCommitChangeReadsNoParameter : (kind : Name) -> (program : Name) -> (relation : Name) -> (parameter : Name) -> Unimplemented
+  DenCommitChangeUnguarded : (kind : Name) -> (program : Name) -> (relation : Name) -> Unimplemented
+  DenWriterOutsideLayer : (writer : Name) -> Unimplemented
+
 ||| What den refuses of a flow, each naming the declaration it is about. A name that resolved to nothing is the
 ||| author's text, which the message shows escaped.
 public export
@@ -660,7 +931,7 @@ public export
 data RefusalKind : Type where
   -- GZ00xx: the engine's own limits
   ||| A construct this engine does not implement yet, refused at its node: never compiled to an unproved claim.
-  NotImplemented : (construct : String) -> RefusalKind
+  NotImplemented : (construct : Unimplemented) -> RefusalKind
   -- GZ01xx: declarations and names
   ||| Nothing given where at least one is needed: an empty name, a key, heading or tool list with no member.
   NothingGiven : (what : String) -> RefusalKind

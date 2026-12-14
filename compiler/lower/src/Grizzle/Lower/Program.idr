@@ -89,7 +89,7 @@ import Grizzle.Lower.Endpoints
 -- ---------------------------------------------------------------------------------------------------------------
 -- Outcomes
 
-notYet : JsonPath -> String -> Outcome a
+notYet : JsonPath -> Unimplemented -> Outcome a
 notYet p what = Refused (neSingleton (MkRefusal (InDescription p) (NotImplemented what)))
 
 ice : Fault -> Outcome a
@@ -233,9 +233,9 @@ plainWire _ _ (MkWireType (TyNumeric pr) _ _) = Done (Scalar (WNumeric pr))
 plainWire _ _ (MkWireType TyText b _) = Done (Text (MkTextFacts (boundOfBytes b) CheckNfc))
 plainWire _ _ (MkWireType TyBytea b ContentOpaque) = Done (Bytea (boundOfBytes b) ContentOpaque)
 plainWire _ p (MkWireType TyBytea b ContentUtf8) = case b of
-  NoByteBound => notYet p "a UTF-8 bytea without a byte bound"
+  NoByteBound => notYet p Utf8ByteaUnbounded
   AtMostBytes n => if n >= 1 && n <= 134217727 then Done (Bytea (cast n) ContentUtf8)
-                   else notYet p "a UTF-8 bytea with a byte bound outside 1..134217727"
+                   else notYet p (Utf8ByteaBoundOutside 134217727)
 plainWire env _ (MkWireType (TyEnum q _) _ _) = case enumCodesOf env.codebook q of
   Found r => case liveHandles r of
     (h :: hs) => case (author q.schema.schemaText, author q.name) of
@@ -243,8 +243,8 @@ plainWire env _ (MkWireType (TyEnum q _) _ _) = case enumCodesOf env.codebook q 
       _ => ice (Unadmitted (AdmittedName (SubjectDecl (MkDeclPath DeclEnumeration q))))
     [] => ice (WasEmpty (EmptyOf MCodebookEntry) (SubjectDecl (MkDeclPath DeclEnumeration q)))
   Missing => ice (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration q))))
-plainWire _ p (MkWireType (TyRefinement _) _ _) = notYet p "a refinement type over a refinement type"
-plainWire _ p _ = notYet p "this type's wire"
+plainWire _ p (MkWireType (TyRefinement _) _ _) = notYet p NestedRefinement
+plainWire _ p _ = notYet p TypeWireUnlowered
 
 ||| A wire type's wire: its scalar, its text with its byte bound (NFC checked by the encoder), its bytes with theirs and
 ||| its content, an enumeration's enumerated type, a refinement type's domain over its base's wire; every other type is
@@ -275,7 +275,7 @@ export
 claimWireOf : WireEnv -> ClaimSpec -> Outcome ScalarWire
 claimWireOf env c = andThen (wireOf env [] (MkWireType (claimType c) NoByteBound ContentOpaque)) (\w => case readScalar w of
   IsScalar sw => Done sw
-  NotScalar k => notYet [] ("a claim of " ++ k ++ " type (" ++ claimsText c ++ "." ++ userNameText (claimField c) ++ ")"))
+  NotScalar k => notYet [] (ClaimOfNonScalarType k (claimsText c) (userNameText (claimField c))))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- One read's result wires, from the attributes its projection names
@@ -436,7 +436,7 @@ lowerRead cs admitted env root pr =
         one a = case findFirst (\kw => keyText (fst kw) == userNameText a.attributeName) outs of
           Found (k, w) => case readScalar w of
             IsScalar sw => Done (k, sw)
-            NotScalar kind => notYet (readIR pr).readAt ("a page whose order reads a " ++ kind ++ " column")
+            NotScalar kind => notYet (readIR pr).readAt (PageOrderOfNonScalar kind)
           Missing => ice (Missed (LookupMember MColumn WholeInstallation))
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -474,7 +474,7 @@ loginObjects cs root rs =
         member : RoleRef LoginRole -> Decl (envOf cs) KPrincipal -> Outcome (DbObject ev)
         member lr p = case rolesOf rs (declPath (envOf cs) p) of
           Found (r, _) => Done (DbMembership (MkMembershipObj r lr))
-          Missing => notYet (declAt (envOf cs) l) ("the login " ++ (declName (envOf cs) l).name ++ "'s principal " ++ (declName (envOf cs) p).name ++ ", which serves no program")
+          Missing => notYet (declAt (envOf cs) l) (LoginPrincipalServesNothing (declName (envOf cs) l) (declName (envOf cs) p))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- A planned write's program: one write function a principal, its statements the planner's
@@ -519,7 +519,7 @@ plannedChange : JsonPath -> WriteAccess p ar -> Outcome ()
 plannedChange _ (InsertRows _ _ IdenticalByKey _) = Done ()
 plannedChange _ (InsertRows _ _ (ReplayIdentical _) _) = Done ()
 plannedChange _ (InsertRows _ _ (ReplaceByKey _ _) _) = Done ()
-plannedChange at (InsertRows _ _ FirstWriterWins _) = notYet at "a first-writer-wins insert's read-back"
+plannedChange at (InsertRows _ _ FirstWriterWins _) = notYet at FirstWriterWinsReadBack
 plannedChange _ (UpdateByKey _ _ _) = Done ()
 plannedChange _ (DeleteByKey _ _) = Done ()
 
@@ -576,7 +576,7 @@ plStmtOf at (ChangeStmt _ access st checks) =
 plStmtOf _ (GuardBeforeEffects v st) =
   mapOutcome (\(q, ks) => [PlCheck (MkCheckSpec CheckViolation v.name ks q (planned st.advice))])
     (probeKeys "a required row's guard" st)
-plStmtOf at (ReadBackStmt _) = notYet at "a write's read-back"
+plStmtOf at (ReadBackStmt _) = notYet at WriteReadBack
 
 ||| The body's set-wise checks, run after every statement, each raising when its SELECT answers any row, every violating
 ||| row's key (its select list's columns, named by the planner) in DETAIL, so the whole call aborts and the caller learns
@@ -737,10 +737,10 @@ lowerWrite cs admitted env root cr rs advice rp w =
       params = writeParams w in
   -- a write whose changes read stored rows by split reads (Plan.Catalogue's splitReads) is refused until their
   -- lowering (their locals, filled before the lock statement where its lock point is late) is built
-  andThen (case writeSplitReads w of { [] => Done (); (_ :: _) => notYet ir.at "a write's split read" }) $ \_ =>
+  andThen (case writeSplitReads w of { [] => Done (); (_ :: _) => notYet ir.at WriteSplitRead }) $ \_ =>
   -- a write whose changes read stored rows by split reads (Plan.Catalogue's splitReads) is refused until their
   -- lowering (their locals, filled before the lock statement where its lock point is late) is built
-  andThen (case writeSplitReads w of { [] => Done (); (_ :: _) => notYet ir.at "a write's split read" }) $ \_ =>
+  andThen (case writeSplitReads w of { [] => Done (); (_ :: _) => notYet ir.at WriteSplitRead }) $ \_ =>
   case (findFirst (\u => declAt (envOf cs) (writeDecl u) == ir.at) (admittedWrites admitted), sts) of
     (Missing, _) => ice (Missed (LookupDecl path))
     (_, []) => ice (WasEmpty (EmptyOf MStatement) (SubjectDecl path))
@@ -792,7 +792,7 @@ lowerWrite cs admitted env root cr rs advice rp w =
         Missing => ice (Missed (LookupMember MPrincipal (SubjectDecl principal)))
         Found (readRole, writerRole) =>
           case (decEq (length params <= 100) True, guardsOf params) of
-            (No _, _) => notYet (writeIR w).at "a write of more than 100 parameters"
+            (No _, _) => notYet (writeIR w).at WriteOverParameterLimit
             (_, Refused e) => Refused e
             (_, Internal e) => Internal e
             (Yes fits, Done guards) =>
@@ -818,7 +818,7 @@ lowerWrite cs admitted env root cr rs advice rp w =
     gateSql : {0 ar : Nat} -> JsonPath -> Expr [] TyBool -> Outcome (SqlExpr ar NotNull)
     gateSql at g = exprSql (MkSqlRender cr (MkStatementSpelling
         (\_, _ => ice (PastItsEnd MRow (SubjectNode at)))
-        (\_, _ => notYet at "a gate reading a parameter")
+        (\_, _ => notYet at GateReadingParameter)
         (\c => Done (accessorCall root WriterClaims c))
         (Done (EFnCall (Catalog FnNow) [])))) g
     rolesMap : List (String, a) -> Outcome (TotalMap String a)

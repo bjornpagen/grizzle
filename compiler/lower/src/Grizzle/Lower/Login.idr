@@ -44,7 +44,7 @@ import Grizzle.Logical.Claim
 
 %default total
 
-notYet : JsonPath -> String -> Outcome a
+notYet : JsonPath -> Unimplemented -> Outcome a
 notYet p what = Refused (neSingleton (MkRefusal (InDescription p) (NotImplemented what)))
 
 ice : Fault -> Outcome a
@@ -136,7 +136,7 @@ loginSpecsOf cs wireOfClaim domains programs = traverseO login (declarations (en
           principals = neToList (loginPrincipals cs l)
           names = map (\p => (declName (envOf cs) p).name) principals
           programs' = programsOfPrincipals names programs in
-      if any isLoad programs' then notYet at "a login serving a load, whose load connections its declaration does not state"
+      if any isLoad programs' then notYet at LoginServingLoad
       else
         andThen (author at (declName (envOf cs) l).name) (\u =>
         andThen (traverseO (held at) principals) (\hs =>

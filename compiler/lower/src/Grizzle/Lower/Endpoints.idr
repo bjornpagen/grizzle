@@ -111,9 +111,9 @@ routeOf s specs r =
   let prog = boundPath s (bindingProgram (binding r))
       at = InDescription (boundAt s (bindingProgram (binding r))) in
   andThen (specOf specs prog) $ \spec => case (routable (shape spec), methodOf (routeCheckedPath r), shape spec) of
-    (IsLoad, _, _) => Refused (neSingleton (MkRefusal at (NotImplemented "a load served by an HTTP route")))
-    (IsRoute _, MethodGet, PageCase _) => Refused (neSingleton (MkRefusal at (NotImplemented "a page served by a GET route")))
-    (IsRoute _, MethodGet, WriteCase _ _) => Refused (neSingleton (MkRefusal at (NotImplemented "a write served by a GET route")))
+    (IsLoad, _, _) => Refused (neSingleton (MkRefusal at (NotImplemented LoadServedByRoute)))
+    (IsRoute _, MethodGet, PageCase _) => Refused (neSingleton (MkRefusal at (NotImplemented PageServedByGet)))
+    (IsRoute _, MethodGet, WriteCase _ _) => Refused (neSingleton (MkRefusal at (NotImplemented WriteServedByGet)))
     (IsRoute ok, m, _) =>
       mapOutcome (\segs => MkRoute spec ok (Declared m segs))
         (gatherNE (segmentOf (routeParams r) (input spec) prog) (segmentsOf (routeCheckedPath r)))
@@ -213,7 +213,7 @@ toolOf : (s : CheckedSchema) -> List ProgramSpec -> DeclPath -> JsonPath -> (vs 
 toolOf s specs ep at vs (j, ((b, _), t)) =
   let tat = at ++ [AtKey "tools", AtIndex j] in
   andThen (specOf specs (boundPath s (bindingProgram b))) $ \spec => case routable (shape spec) of
-    IsLoad => Refused (neSingleton (MkRefusal (InDescription tat) (NotImplemented "a load served by an MCP tool")))
+    IsLoad => Refused (neSingleton (MkRefusal (InDescription tat) (NotImplemented LoadServedByTool)))
     IsRoute ok =>
       andThen (uiOf ep tat t.program vs t.ui) $ \u =>
         mapOutcome (\c => Grizzle.Emit.Mcp.MkTool (MkRoute spec ok ToolRoute) t.title u c)
@@ -244,7 +244,7 @@ sqlToolOf s specs ep at (j, q, audit) =
              IsUserName u => Done u
              NotUserName _ _ => ice (Unadmitted (AdmittedName (SubjectDecl (declPath (envOf s) q.login))))) $ \u =>
   andThen (specOf specs (boundPath s (bindingProgram audit))) $ \spec => case routable (shape spec) of
-    IsLoad => Refused (neSingleton (MkRefusal (InDescription qat) (NotImplemented "a load auditing an SQL tool")))
+    IsLoad => Refused (neSingleton (MkRefusal (InDescription qat) (NotImplemented LoadAuditingSqlTool)))
     IsRoute ok => case (isItSucc (integerToNat q.budget.value), spec.input) of
       (Yes pos, [RowsInput rows [(statement, _)]]) =>
         Done (MkMcpSqlTool u (spell (PsqlLoginRole root u)) (spellIn (ReaderSchema root) (SqlToolFn u))
@@ -328,7 +328,7 @@ loginEndpointsOf ls proofs specs logins = gatherAll forLogin logins
                                                (auditsOn (schemaOf ls) pe sqls))
       [] => Done []
     doorOn at _ _ _ _ (_ :: _ :: _) =
-      Refused (neSingleton (MkRefusal (InDescription at) (NotImplemented "an MCP door serving two principals on one login")))
+      Refused (neSingleton (MkRefusal (InDescription at) (NotImplemented McpDoorTwoPrincipals)))
     forLogin : LoginSpec -> Outcome LoginEndpoints
     forLogin l =
       let es = endpoints (bindingsOf ls) in

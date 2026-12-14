@@ -246,7 +246,7 @@ checkSequence sameType layers c rp m slots w = case (relationNamed layers m.rela
                 (True, TypeScalar ScalarNatural, TypeScalar ScalarNatural, Found 0) => Accepted (MkSequenceAt mq oq pairs pos slots.count.text)
                 _ => refused SequenceSlotsMiswritten
       (_, _, Missing) => refused FoldSideNotPlain
-      _ => declinedAt rp (NotImplemented "a sequence over a derived or imported relation")
+      _ => declinedAt rp (NotImplemented SequenceOverDerivedOrImported)
   where
     -- the position written as its sequence states: by its caller, or as its position
     positionWritten : SequenceWritingDesc -> WritingDesc -> Bool
@@ -323,7 +323,7 @@ checkFold layers sequences f rp family m step end = case lookupAssoc family.text
             (_, Missing) => refused FoldEndNotKeyed
         (_, _, Missing, _) => refused FoldSideNotPlain
         (_, _, _, Missing) => refused FoldSideNotPlain
-        _ => declinedAt rp (NotImplemented "a fold over a derived or imported relation")
+        _ => declinedAt rp (NotImplemented FoldOverDerivedOrImported)
       _ => refused FoldStepNotMember
   where
     refused : FamilyRule -> Verdict FoldAt

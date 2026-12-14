@@ -12,6 +12,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Refusal
+import Grizzle.Refusal.Format
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Confluence
 import Grizzle.Analysis.SummaryGraph
@@ -418,7 +419,7 @@ newGeneration = MkCatalogue [writer "g" (stmt (upd "r2" "k") []) [stmt (upd "r1"
 
 acrossName : AcrossCheck -> String
 acrossName RunsTogether = "runs together"
-acrossName (Conflicts (MkNonEmpty r _)) = renderConflict r
+acrossName (Conflicts (MkNonEmpty r _)) = renderDoc (refusalDoc (NotImplemented (GenerationBesideCommitted (besideConflict r))))
 
 expectAcross : String -> Catalogue -> Catalogue -> Bool -> List Outcome
 expectAcross name old new together = case (planLocks old, planLocks new) of

@@ -252,19 +252,19 @@ declaredKey kl rs rule derivedKey side =
       sizing = (keyCheck kl rs side.relation termsAt (neMap (\c => (c.attribute, Found c.type)) side.columns)).refusals
       rowsAndTerms = case (side.rows, side.terms) of
         (AllRows, AttributesOnly) => []
-        (SelectedRows _, _) => [refuseAt (sideAt ++ [AtKey "where"]) (NotImplemented "a key over selected rows (a partial unique index)")]
+        (SelectedRows _, _) => [refuseAt (sideAt ++ [AtKey "where"]) (NotImplemented KeyOverSelectedRows)]
         -- PostgreSQL holds one overlap term, last, after at least one equality column (WITHOUT OVERLAPS); its GiST index
         -- holds a non-range equality column by btree_gist's operator class, which every installation installs (Ddl.Alter
         -- InstallExtensions)
         (AllRows, WithOverlap t) => case (t.overlaps, length names) of
           (MkNonEmpty o [], S (S n)) => if o == S n then []
-            else [refuseAt (termsAt ++ [AtIndex o]) (NotImplemented "a key's overlap term before its last term")]
-          (MkNonEmpty _ [], _) => [refuseAt termsAt (NotImplemented "a key of its overlap term alone")]
-          (MkNonEmpty _ (o :: _), _) => [refuseAt (termsAt ++ [AtIndex o]) (NotImplemented "a key of two overlap terms")]
-        (AllRows, WithPredecessor _) => [refuseAt termsAt (NotImplemented "a key over predecessor terms")]
+            else [refuseAt (termsAt ++ [AtIndex o]) (NotImplemented KeyOverlapBeforeLast)]
+          (MkNonEmpty _ [], _) => [refuseAt termsAt (NotImplemented KeyOfOverlapAlone)]
+          (MkNonEmpty _ (o :: _), _) => [refuseAt (termsAt ++ [AtIndex o]) (NotImplemented KeyOfTwoOverlaps)]
+        (AllRows, WithPredecessor _) => [refuseAt termsAt (NotImplemented KeyOverPredecessors)]
       overDerived = case derivedKey of
         Found own => if all (\k => elem k names) (neToList own) then []
-                     else [refuseAt termsAt (NotImplemented "a declared key over a derived relation, beyond its own key's attributes")]
+                     else [refuseAt termsAt (NotImplemented DerivedKeyBeyondOwn)]
         Missing => []
   in case sizing ++ rowsAndTerms ++ overDerived of
        [] => Accepted side.columns

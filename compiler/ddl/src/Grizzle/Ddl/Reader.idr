@@ -260,7 +260,7 @@ entryFunction _ advice root cat logins e =
        Yes fits => Done (mintReader name (entryParams (sqlNames cat) e.rows) result fits (roleRef (ownerObj root))
                           (replace {p = SelectStmt} (sym (entryParamsLength (sqlNames cat) e.rows)) q) cs advice)
        No _ => Refused (MkNonEmpty (MkRefusal (InDescription (relationAt e.relation))
-                 (NotImplemented ("a psql reader entry of more than 100 arguments and columns: " ++ identText name.name))) [])))))
+                 (NotImplemented (ReaderEntryTooWide (identText name.name)))) [])))))
   where
     callers : List PsqlReader -> Outcome (NonEmpty (RoleRef PsqlLoginRole))
     callers (l :: ls) = Done (neMap (\x => loginRef root x) (MkNonEmpty l ls))

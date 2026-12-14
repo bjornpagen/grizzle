@@ -89,11 +89,11 @@ atomRead : Atom renv cenv h -> AtomRead
 atomRead (AtomRel ref) = TableRead ref
 -- a derived relation has no table: a program reads its body unfolded into its own rule (Check.Unfold), so one read by
 -- name here is refused, never printed as a table
-atomRead (AtomDerived _) = OtherRead "a derived relation read by its name"
+atomRead (AtomDerived _) = OtherRead DerivedReadByName
 atomRead (AtomRows p hd) = RowsRead p hd
-atomRead (AtomLet _ _) = OtherRead "a let binding's rows"
-atomRead (AtomValues _ _) = OtherRead "a VALUES list"
-atomRead (AtomCall fn _ _) = OtherRead ("a call of " ++ fn)
+atomRead (AtomLet _ _) = OtherRead LetBindingRows
+atomRead (AtomValues _ _) = OtherRead ValuesListRead
+atomRead (AtomCall fn _ _) = OtherRead (CallRead fn)
 
 export
 atomReads : Atoms renv cenv out -> List AtomRead
@@ -297,7 +297,7 @@ atWidth ds es ls ks =
 ||| OneRow plans a rule of no atom; inside a union or beside an existence test one is not planned yet).
 regionAtWidth : List (DraftRel ip) -> List DraftEdge -> List (PredRef, Nat) -> List (DraftKey, SortDir)
               -> Either PlanRefusal (w : Nat ** AtWidth ip (S w))
-regionAtWidth [] _ _ _ = Left (FormNotPlanned "a rule reading no relation inside a union or beside an existence test")
+regionAtWidth [] _ _ _ = Left (FormNotPlanned RuleReadingNoRelation)
 regionAtWidth (d :: ds) es ls ks = map (\a => (length ds ** a)) (atWidth (d :: ds) es ls ks)
 
 ||| The accesses of a table atom (atom `atom` of region `region`, relation `i` of the planned region, relation `rel`,
@@ -632,9 +632,9 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
     anchor = case (inp.page, want) of
       (AfterAnchor, Wants (ColumnKey a c _ d :: ks)) => case columnsOn a d ks of
         Found cs => Right (AnchorOn (toNat a) (c ::: cs) d)
-        Missing => Left (FormNotPlanned "a page whose order spans two relations, two directions or a computed column")
-      (AfterAnchor, Wants (ComputedKey _ _ _ :: _)) => Left (FormNotPlanned "a page ordered by a computed column")
-      (AfterAnchor, Wants []) => Left (FormNotPlanned "a page of a read of at most one row")
+        Missing => Left (FormNotPlanned PageOrderAcrossRelations)
+      (AfterAnchor, Wants (ComputedKey _ _ _ :: _)) => Left (FormNotPlanned PageOrderedByComputed)
+      (AfterAnchor, Wants []) => Left (FormNotPlanned PageOfAtMostOneRow)
       _ => Right NoAnchor
 
     -- The anchor's columns on atom `i`, in the order's order: none off its atom.
@@ -675,8 +675,8 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
     -- column's label (sorted by, never delivered by a scan); an order key no plan orders by is not planned.
     wantOf : List (DraftRel ip) -> Either PlanRefusal (List (DraftKey, SortDir))
     wantOf rels = case want of
-      WantUnplanned KeyNotOutputColumn => Left (FormNotPlanned "an order key that is not an output column")
-      WantUnplanned KeyOverCorrelationRow => Left (FormNotPlanned "an order key over a correlation row")
+      WantUnplanned KeyNotOutputColumn => Left (FormNotPlanned OrderKeyNotOutput)
+      WantUnplanned KeyOverCorrelationRow => Left (FormNotPlanned OrderKeyOverCorrelation)
       Wants ks => traverseE draftKey ks
       where
         sortDir : Direction -> SortDir
@@ -685,7 +685,7 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
         draftKey : WantedKey -> Either PlanRefusal (DraftKey, SortDir)
         draftKey (ColumnKey a c _ d) = case colRefAt rels (toNat a) (toNat c) of
           Found col => Right (DraftColumn col, sortDir d)
-          Missing => Left (FormNotPlanned "an order key past its relation's columns")
+          Missing => Left (FormNotPlanned OrderKeyPastColumns)
         draftKey (ComputedKey _ o d) = case indexList o hd.attributes of
           Found at => Right (DraftOutput (columnIdent at.attributeName), sortDir d)
           Missing => Left (TermBroken (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation)))
@@ -760,7 +760,7 @@ negated t = { kind $= negateTest } t
 innerTest : TestKind -> Nat -> Rel renv (b :: cenv) r -> Either PlanRefusal (RawTest cenv b)
 innerTest k reg (Join _ (AtomsSnoc AtomsNil (AtomRows p h)) conj _ _ _) = Right (MkRawTest k (TestRows p) h conj reg)
 innerTest k reg (Join _ (AtomsSnoc AtomsNil (AtomRel (MkRelRef rel h _))) conj _ _ _) = Right (MkRawTest k (TestTable rel) h conj reg)
-innerTest _ _ _ = Left (FormNotPlanned "an existence test over a term other than one relation or relation parameter")
+innerTest _ _ _ = Left (FormNotPlanned ExistenceOverOtherTerm)
 
 ||| A union arm under the binding's row, read as what it states of that row when it holds a row: a predicate (a region
 ||| of no relation under its selection), or a test (a region of no relation under a semijoin or antijoin of an inner
@@ -831,10 +831,10 @@ mutual
   -- The binding region under its chain of existence tests, innermost (first applied) first, and the regions it holds.
   tested : Rel renv cenv b -> Either PlanRefusal (Base renv cenv b, List (Step cenv b), Nat)
   tested (Join b atoms sel proj BagHead _) = Right (MkBase _ atoms sel proj, [], 1)
-  tested (Join _ _ _ _ SetHead _) = Left (FormNotPlanned "existence tests over a set-headed binding")
+  tested (Join _ _ _ _ SetHead _) = Left (FormNotPlanned ExistenceOverSetHead)
   tested (DJoin DSemi l r SemiOut _) = testedUnder MustExist l r
   tested (DJoin DAnti l r AntiOut _) = testedUnder MustNotExist l r
-  tested _ = Left (FormNotPlanned "existence tests over a term other than one match region")
+  tested _ = Left (FormNotPlanned ExistenceBeyondOneRegion)
 
   testedUnder : TestKind -> Rel renv cenv b -> Rel renv (b :: cenv) r -> Either PlanRefusal (Base renv cenv b, List (Step cenv b), Nat)
   testedUnder k l r = case tested l of
@@ -936,13 +936,13 @@ planTested :
   -> Either PlanRefusal (Shape ip hd)
 planTested inp base facts visits bound hd selB projB sob want limit = case tested bound of
   Left why => Left why
-  Right (_, [], _) => Left (FormNotPlanned "a let binding")
+  Right (_, [], _) => Left (FormNotPlanned LetBindingPlanned)
   Right (MkBase _ atoms sel proj, steps, _) =>
     let s = throughHead atoms proj in
     case expand steps of
       a ::: [] => map OneRegion (region atoms sel s inp a want limit)
       a ::: (a' :: as) => case limit of
-        FirstRows _ => Left (FormNotPlanned "a limit over the disjoint arms of a disjunction of existence tests")
+        FirstRows _ => Left (FormNotPlanned LimitOverDisjointArms)
         AllRows => map (splitOf sob) (planArms atoms sel s inp (a ::: a' :: as))
   where
     -- A test as its region's edge: its conjuncts through the binding's head, its visits its inner region's.
@@ -975,8 +975,8 @@ unionOrder : (hd : Heading) -> OrderKey (hd :: cenv) -> Either PlanRefusal (SqlI
 unionOrder hd (MkOrderKey e dir) = case plainCols e of
   [(Z, k)] => case indexList k hd.attributes of
     Found attr => Right (columnIdent attr.attributeName, case dir of { Asc => SortAsc; Desc => SortDesc })
-    Missing => Left (FormNotPlanned "a union order key past its output columns")
-  _ => Left (FormNotPlanned "a union order key other than an output column")
+    Missing => Left (FormNotPlanned UnionOrderKeyPastOutput)
+  _ => Left (FormNotPlanned UnionOrderKeyNotOutput)
 
 -- An ordered (and limited) term: one match region, or a rule with existence tests.
 planOrdered :
@@ -985,7 +985,7 @@ planOrdered :
 planOrdered inp base facts _ (Join hd atoms sel proj sob _) o l = map OneRegion (planRegionOf inp base facts hd atoms sel proj sob o l [])
 planOrdered inp base facts vs (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sob _) _) o l =
   planTested inp base facts vs bound hd selB projB sob o l
-planOrdered _ _ _ _ _ _ _ = Left (FormNotPlanned "an order over a term other than one match region")
+planOrdered _ _ _ _ _ _ _ = Left (FormNotPlanned OrderBeyondOneRegion)
 
 -- A split ordered by the order its term is wanted in, as its output labels; one region orders itself.
 orderedBy : Rel renv cenv h -> OrderBy (h :: cenv) -> Shape ip h -> Either PlanRefusal (Shape ip h)
@@ -1023,12 +1023,12 @@ planShape inp base facts vs want (OrderLimit r (ExactOrder ob lim) _) =
   case lim of
     Unlimited => planOrdered inp base facts vs r want (pageLimit inp.page) >>= orderedBy r ob
     LimitTo e => planOrdered inp base facts vs r want (FirstRows (MkSpell [] (\st, _ => exprSql (MkSqlRender inp.catalogue st) e)))
-planShape _ _ _ _ _ (OrderLimit _ (NearestFirst _ _) _) = Left (FormNotPlanned "a nearest-first order")
-planShape _ _ _ _ _ (GroupBy _ _ _ _) = Left (FormNotPlanned "an aggregation")
-planShape _ _ _ _ _ (FacetUnion _ _ _ _) = Left (FormNotPlanned "a nested union")
-planShape _ _ _ _ _ (Fix _ _ _) = Left (FormNotPlanned "a recursive rule")
-planShape _ _ _ _ _ (Let _ _ _) = Left (FormNotPlanned "a let binding")
-planShape _ _ _ _ _ (DJoin _ _ _ _ _) = Left (FormNotPlanned "a dependent join")
+planShape _ _ _ _ _ (OrderLimit _ (NearestFirst _ _) _) = Left (FormNotPlanned NearestFirstOrder)
+planShape _ _ _ _ _ (GroupBy _ _ _ _) = Left (FormNotPlanned AggregationRead)
+planShape _ _ _ _ _ (FacetUnion _ _ _ _) = Left (FormNotPlanned NestedUnionPlanned)
+planShape _ _ _ _ _ (Fix _ _ _) = Left (FormNotPlanned RecursiveRulePlanned)
+planShape _ _ _ _ _ (Let _ _ _) = Left (FormNotPlanned LetBindingPlanned)
+planShape _ _ _ _ _ (DJoin _ _ _ _ _) = Left (FormNotPlanned DependentJoinPlanned)
 
 ||| Closure enumerates every region of one arm before the next, including the body of a let.
 prepareRegion : PlanInputs ip -> Nat -> Rel renv cenv h -> Either PlanRefusal (Shape ip h, Nat)
@@ -1086,13 +1086,13 @@ groupItems [] GroupNil = Right NoGroupItems
 groupItems (f :: fs) (GroupKey (ECol (MkRowIx Z prf) c) rest) =
   map (GroupKeyItem (columnIdent f.attributeName) (replace {p = \x => ColIx x (attributeTy f)} (rowZero prf) c))
     (groupItems fs rest)
-groupItems (_ :: _) (GroupKey _ _) = Left (FormNotPlanned "a grouping term other than a column of its input")
+groupItems (_ :: _) (GroupKey _ _) = Left (FormNotPlanned GroupingTermBeyondColumn)
 groupItems (f :: fs) (GroupAgg AggCount _ typing rest) =
   map (GroupCountItem (columnIdent f.attributeName) (countIsInt8 typing)) (groupItems fs rest)
 groupItems (f :: fs) (GroupAgg fn {a} (ECol (MkRowIx Z prf) c) typing rest) =
   map (GroupAggItem (columnIdent f.attributeName) fn (replace {p = \x => ColIx x a} (rowZero prf) c) typing)
     (groupItems fs rest)
-groupItems (_ :: _) (GroupAgg _ _ _ _) = Left (FormNotPlanned "an aggregate of a term other than a column of its input")
+groupItems (_ :: _) (GroupAgg _ _ _ _) = Left (FormNotPlanned AggregateTermBeyondColumn)
 
 ||| An aggregation (γ) over one region: the region planned as its inner problem (its seeks and fences as any read's),
 ||| its head the grouped items, ordered by the output labels `order` and limited by `limit`. Its rows are distinct by
@@ -1109,7 +1109,7 @@ planGrouped inp hd input g order limit = case headingOfRel input of
   case entry'.node of
     OneProblem pp => Right (MkPlannedRel (MkPlanEntry (Grouped pp items order limit) entry'.bound entry'.cost RowsDeduped)
                                          next.planNumber)
-    _ => Left (FormNotPlanned "an aggregation over a split semijoin's arms")
+    _ => Left (FormNotPlanned AggregationOverSplitSemijoin)
 
 ||| A limit as the rows a plan keeps.
 rowLimitOf : CatalogRender -> Limit cenv -> RowLimit

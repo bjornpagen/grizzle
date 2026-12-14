@@ -319,7 +319,7 @@ projectedTypes at (hd :: rest) = lift2 (::) (typeOfHead hd) (projectedTypes at r
     typeOfHead : Head sc ps n t -> Outcome (FieldType t)
     typeOfHead (MkHead _ (HeadOf (MkVariable _ ft))) = ft
     typeOfHead (MkHead nm _) =
-      refuseAt at (NotImplemented ("the type of the computed attribute " ++ nm ++ " of a derived relation"))
+      refuseAt at (NotImplemented (ComputedTypeInDerived nm))
 
 -- Each variable at its first atom binding, in atom order: the sites, and each atom's other bindings.
 sitesOf : Nat -> Sites -> List AtomState -> (Sites, List (List (Name, Built)))

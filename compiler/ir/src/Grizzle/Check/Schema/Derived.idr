@@ -92,7 +92,7 @@ checkDerived keys rel r at heading body =
                 (numbered 0 ks)
       shape = if flatSet body then []
                 else [refuseAt (at ++ [AtKey "body"])
-                        (NotImplemented "a derived relation over a nested, ordered, limited, nearest or paged body")]
+                        (NotImplemented DerivedOverShapedBody)]
       group = groupByOf body
       proved = MkNonEmpty (neMap (.name) heading) (case group of { [] => []; (g :: gs) => [MkNonEmpty g gs] })
       why = if all (\h => elem h ks) hs then Found KeyedByHeading
@@ -248,5 +248,5 @@ derivedCycles ds = concatMap one ds
     one : DerivedReads -> List Refusal
     one d = if reaches (S (length ds)) d.name emptyMap d.reads
               then [refuseAt (d.at ++ [AtKey "definition", AtKey "body"])
-                      (NotImplemented "a derived relation that reads itself through derived relations (a recursive body reads itself as self)")]
+                      (NotImplemented DerivedReadsItself)]
               else []

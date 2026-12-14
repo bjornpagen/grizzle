@@ -707,20 +707,11 @@ data AcrossCheck : Type where
   RunsTogether : AcrossCheck
   Conflicts : (reasons : NonEmpty ConflictReason) -> AcrossCheck
 
-relNames : List RelRef -> String
-relNames [] = ""
-relNames [r] = r.relName.name
-relNames (r :: rs) = r.relName.name ++ ", " ++ relNames rs
-
-||| A conflict between two generations, as the migration plan prints it.
+||| A conflict between two generations, as the facts its refusal names.
 export
-renderConflict : ConflictReason -> String
-renderConflict (AcrossNotRobust c) =
-  "the old and the new write functions together are not robust under READ COMMITTED: a counterflow link on "
-    ++ c.writerLinks.neHead.linkFrom.ofClass.sample.rel.relName.name ++ " lies on a dangerous cycle"
-renderConflict (AcrossRowOrder rs) =
-  "the old and the new write functions together take row locks of " ++ relNames (neToList rs)
-    ++ " in a cycle, so they can deadlock"
+besideConflict : ConflictReason -> BesideConflict
+besideConflict (AcrossNotRobust c) = BesideNotRobust c.writerLinks.neHead.linkFrom.ofClass.sample.rel.relName.name
+besideConflict (AcrossRowOrder rs) = BesideRowCycle (neMap (\r => r.relName.name) rs)
 
 shiftHoldings : Nat -> Holdings -> Holdings
 shiftHoldings n h = MkHoldings (foldl (\m, (p, xs) => insertMap (n + p) xs m) emptyMap (mapToList h.held))

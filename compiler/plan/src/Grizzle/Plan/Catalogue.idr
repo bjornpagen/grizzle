@@ -344,7 +344,7 @@ planned _ (Right x) = Done x
 planned at (Left (FormNotPlanned what)) = refuseAt at (NotImplemented what)
 planned _ (Left (TermRefused rs)) = Refused rs
 planned _ (Left (TermBroken ice)) = Internal ice
-planned at (Left RegionUnclosed) = refuseAt at (NotImplemented "planning a read whose selection admits no row")
+planned at (Left RegionUnclosed) = refuseAt at (NotImplemented PlanUnclosedSelection)
 planned at (Left _) = Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode at)))
 
 -- A term Logical.Sql refuses to spell is the author's (its refusals); every other fault is the planner's own error.
@@ -388,9 +388,9 @@ ready deps cs ls pr =
     ir@(MkReadIR path at _ _ _ (MkNestedPlan {h} root order NoChildren) (Paged PageKeyset)) =>
       mapOutcome (\ds => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes o) h root ds KeysetRead)
         (demandsOfRel deps path at root)
-    MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) _ => refuseAt at (NotImplemented "planning a nested read")
-    MkReadIR _ at _ _ _ _ (Paged PageBidirectional) => refuseAt at (NotImplemented "planning a bidirectional page")
-    MkReadIR _ at _ _ _ _ (Paged PagePositioned) => refuseAt at (NotImplemented "planning a positioned page")
+    MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) _ => refuseAt at (NotImplemented PlanNestedRead)
+    MkReadIR _ at _ _ _ _ (Paged PageBidirectional) => refuseAt at (NotImplemented PlanBidirectionalPage)
+    MkReadIR _ at _ _ _ _ (Paged PagePositioned) => refuseAt at (NotImplemented PlanPositionedPage)
 
 -- A read's parameters in $n order: each scalar parameter one, each field of a relation parameter one array.
 stmtParamsOf : List ParamSpec -> List StmtParam
@@ -501,8 +501,8 @@ cursorOf at h r = andThen (decompose r) (\rs => case rs.regions of
                                             Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectNode at)))) ks) (\as =>
       case as of
         (a :: rest) => Done (a ::: rest)
-        [] => refuseAt at (NotImplemented "a page of a read of at most one row"))
-    WantUnplanned _ => refuseAt at (NotImplemented "a page whose order is no column of its relations")
+        [] => refuseAt at (NotImplemented PageOfAtMostOneRow))
+    WantUnplanned _ => refuseAt at (NotImplemented PageOrderOfNoColumn)
   [] => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MRegion) WholeInstallation)))
 
 -- One ready read planned against the installation's index plan with its own seeks there: its statement and advice
@@ -920,7 +920,7 @@ data ChangeReady = InsertChange InsertReady | KeyedChange KeyedReady
 insertReady : Dependencies -> CheckedSchema -> JsonPath -> DeclPath -> Nat -> ChangeFact -> Change
            -> Outcome InsertReady
 insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
-  (InsertOp FirstWriterWins, _, _) => refuseAt at (NotImplemented "planning a first-writer-wins insert")
+  (InsertOp FirstWriterWins, _, _) => refuseAt at (NotImplemented PlanFirstWriterWins)
   (UpdateOp, _, _) => Internal (MkIce InPlanCatalogue (Unproduced (ShapeWriteOp Update) (SubjectDecl path)))
   (DeleteOp, _, _) => Internal (MkIce InPlanCatalogue (Unproduced (ShapeWriteOp Delete) (SubjectDecl path)))
   (DeleteUnderOp, _, _) => Internal (MkIce InPlanCatalogue (Unproduced (ShapeWriteOp Delete) (SubjectDecl path)))
@@ -929,7 +929,7 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
     let q = relRefName c.target
         through = throughHead atoms proj in
     andThen (insertRow cs q c.inputHeading c.targetHeading c.assignment through) $ \found => case found of
-      Missing => refuseAt at (NotImplemented "planning an insert into a relation with a filled attribute other than a computed one or a timestamp transaction time")
+      Missing => refuseAt at (NotImplemented PlanInsertOtherFill)
       Found row =>
         let region = mkJoin row.stored atoms sel (substProj through row.written) sob
             MkNonEmpty key _ = relRefKeys c.target
@@ -945,8 +945,8 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
         andThen (gatherAll (inputCheck atoms sel through row (neToList key)) (given ++ rules)) $ \ccs =>
         mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored term arrivals (neToList key) ds fact fks cf ccs arity)
           (conflictOf row.callerGiven arrivals (neToList key))
-  (_, _ :: _, _) => refuseAt at (NotImplemented "a write with unplanned guards")
-  (_, [], _) => refuseAt at (NotImplemented "a write of a term other than one match region")
+  (_, _ :: _, _) => refuseAt at (NotImplemented WriteUnplannedGuards)
+  (_, [], _) => refuseAt at (NotImplemented WriteBeyondOneRegion)
   where
     -- a batch's key order: the planned query's ORDER BY where every key column is written, else its SELECT's ORDER BY
     -- over the select list, a computed key column by its term (the planner orders by output columns alone)
@@ -1023,15 +1023,15 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
     conflictOf : List UserName -> Rel [] [] c.targetHeading -> List Nat -> Outcome ConflictReady
     conflictOf given arrivals key = case siteOf c of
       InsertSite _ => replayOf given arrivals key
-      InsertOrSelectSite _ _ => refuseAt at (NotImplemented "planning a first-writer-wins insert")
-      PutSite _ _ [] => refuseAt at (NotImplemented "a put of a key with no values")
+      InsertOrSelectSite _ _ => refuseAt at (NotImplemented PlanFirstWriterWins)
+      PutSite _ _ [] => refuseAt at (NotImplemented PutOfNoValues)
       PutSite _ _ (f :: fs) => case (arrivals, keyHeadOf c.targetHeading key) of
         (Join _ atoms sel proj BagHead _, Found (kh ** keys)) =>
           let term = mkJoin kh atoms sel (substProj (throughHead atoms proj) keys) BagHead in
           mapOutcome (\ds => ReplaceProbe (f ::: fs) (MkProbeTerm kh term ds)) (demandsOfRel deps path at term)
         _ => Internal (MkIce InPlanCatalogue (Unproduced ShapeBag (SubjectRelation (relRefName c.target))))
-      UpdateSite _ _ _ => refuseAt at (NotImplemented "planning an update")
-      DeleteSite _ _ => refuseAt at (NotImplemented "planning a delete")
+      UpdateSite _ _ _ => refuseAt at (NotImplemented PlanUpdate)
+      DeleteSite _ _ => refuseAt at (NotImplemented PlanDelete)
 
 -- An update or delete by key made ready: its input region over its relation parameter, unguarded, ordered by the key
 -- columns (named alike in the input, Check.Program), the columns an update sets (from its input, by name).
@@ -1055,8 +1055,8 @@ keyedReady deps cs at path i fact c op = case (c.guards, c.input) of
             mapOutcome (\ds => MkKeyedReady i (relRefName c.target) c.inputHeading term names kind ds fact)
               (demandsOfRel deps path at term)
           _ => Internal (MkIce InPlanCatalogue (Missed (LookupMember MColumn (SubjectDecl path))))
-  (_ :: _, _) => refuseAt at (NotImplemented "planning a guarded update or delete")
-  _ => refuseAt at (NotImplemented "planning an update or delete of a term other than one match region")
+  (_ :: _, _) => refuseAt at (NotImplemented PlanGuardedUpdateOrDelete)
+  _ => refuseAt at (NotImplemented PlanUpdateOrDeleteBeyondOneRegion)
   where
     kindOf : List1 UserName -> Outcome KeyedKind
     kindOf names = case op of
@@ -1064,7 +1064,7 @@ keyedReady deps cs at path i fact c op = case (c.guards, c.input) of
       DeleteUnderOf => Done DeleteUnderRows
       UpdateOf => case filter (\n => not (elem n (forget names))) (assignedNames (attributes c.targetHeading) c.assignment) of
         (s :: ss) => Done (SetColumns (s ::: ss))
-        [] => refuseAt at (NotImplemented "planning an update that sets no column")
+        [] => refuseAt at (NotImplemented PlanUpdateSettingNothing)
 
 -- A change made ready by its operation.
 changeReady : Dependencies -> CheckedSchema -> JsonPath -> DeclPath -> Nat -> ChangeFact -> Change -> Outcome ChangeReady
@@ -1194,7 +1194,7 @@ definedArrivals deps cs ls w irs k =
                             Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path))))
                    (concat arrivals)
        -- a selection the probe would test on a definition's rows
-       _ => refuseAt w.at (NotImplemented "planning a commit-time probe of a set-wise check whose derived side is selected")
+       _ => refuseAt w.at (NotImplemented ProbeSelectedDerivedSide)
   where
     -- the parent rows an arrival (correlation row 0) is tested against, as existence tests of one relation each: a
     -- table's by its paired columns; a derived one's definition restricted to the arrival's values, each arm of it
@@ -1211,7 +1211,7 @@ definedArrivals deps cs ls w irs k =
                 Missing => Missing) of
           Found (t :: ts) => Done (MkNonEmpty t ts)
           -- an arm joining several relations, or under an existence test, a grouping, an order, a recursion, a VALUES list
-          _ => refuseAt w.at (NotImplemented "planning a commit-time probe of a derived parent whose definition is no union of arms each one table's rows")
+          _ => refuseAt w.at (NotImplemented ProbeJoinedDerivedParent)
     -- the child rows an insert makes arrive: its rows where the child is the relation inserted into, else each term of
     -- the child definition's arrivals, fused into one match region
     arrivalsOf : Definitions -> QualName -> (ch : Heading) -> InsertReady -> Outcome (List (Rel [] [] ch))
@@ -1224,7 +1224,7 @@ definedArrivals deps cs ls w irs k =
         gatherAll (\t => case fused t of
                            Found r => Done (asBag r)
                            -- a union of arms each reading the inserted relation, a grouping, an order, a lateral join
-                           Missing => refuseAt w.at (NotImplemented "planning a commit-time probe of a derived child whose arrivals no one match region holds"))
+                           Missing => refuseAt w.at (NotImplemented ProbeUnfusedDerivedArrivals))
                   (arrivalsThrough d ir.target ir.head ir.arrivals body)
 
 probeReady : Dependencies -> (cs : CheckedSchema) -> LogicalSet -> WriteIR -> List InsertReady -> CommitProbe cs
@@ -1251,12 +1251,12 @@ probeReady deps cs ls w irs (MkCommitProbe k SeekParentOfArrivals) = case checkO
             mapOutcome (MkProbeReady (declaredRef (checkPath k)) (declName (checkChild k)) kh term) (demandsOfRel deps w.path w.at term)
           Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))
       [] => Internal (MkIce InPlanCatalogue (Missed (LookupMember MWrite (SubjectRelation (declName (checkChild k))))))
-      _ => refuseAt w.at (NotImplemented "planning a commit-time probe over several inserts into one relation")
-  ProbeBothWays _ => refuseAt w.at (NotImplemented "planning a locking commit-time probe")
+      _ => refuseAt w.at (NotImplemented PlanProbeOverSeveralInserts)
+  ProbeBothWays _ => refuseAt w.at (NotImplemented PlanLockingProbe)
 probeReady _ _ _ w _ (MkCommitProbe k SeekChildrenOfLeavers) = case checkObligation k of
   ProbeThroughDefinitions =>
-    refuseAt w.at (NotImplemented "planning a probe of the rows a write removes from a derived parent, or adds to a derived child otherwise than by an insert")
-  _ => refuseAt w.at (NotImplemented "planning a probe of the children of parent rows a write removes or moves")
+    refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
+  _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
 
 -- A semijoin required of every submitted row holds exactly when its antijoin is empty.
 -- Substitute away the predicate's one-row term, retaining every typed equality.
@@ -1279,7 +1279,7 @@ decisionOf deps cs w 1 [MkChange op th target ih
           inputKey : Column cs owner -> Lookup Nat
           inputKey c = indexWhere (\a => a.attributeName == columnName c) ih.attributes in
       case everyFound inputKey (neToList (primaryKey owner)) of
-        Missing => refuseAt w.at (NotImplemented "a guard on an insert whose key is not submitted")
+        Missing => refuseAt w.at (NotImplemented GuardOnUnsubmittedKey)
         Found ks => case keyHeadOf ih ks of
           Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MKey (SubjectDecl w.path)))
           Found (kh ** proj) =>
@@ -1290,7 +1290,7 @@ decisionOf deps cs w 1 [MkChange op th target ih
             mapOutcome (\ds => (MatchRequired (AC.MkRelRef (relRefName ref)) v (MkProbeTerm kh term ds),
                                  [MkChange op th target ih input [] asg]))
                        (demandsOfRel deps w.path w.at term)
-decisionOf _ _ w _ _ = refuseAt w.at (NotImplemented "a split read other than a single parameter-fed change's required semijoin")
+decisionOf _ _ w _ _ = refuseAt w.at (NotImplemented SplitReadBeyondSemijoin)
 
 -- A split change made ready: its index, its input's heading and the read of its stored rows.
 record SplitReady where
@@ -1309,7 +1309,7 @@ splitChanges deps w split cs = go 0 0 cs
     go i n (c@(MkChange op th target ih input guards asg) :: rest) =
       if not (elem i split) then mapOutcome (\(ss, cs') => (ss, c :: cs')) (go (S i) n rest)
       else case guards of
-        (_ :: _) => refuseAt w.at (NotImplemented "a guarded change written from stored rows")
+        (_ :: _) => refuseAt w.at (NotImplemented GuardedChangeFromStoredRows)
         [] =>
           let fed = mkJoin ih (AtomsSnoc AtomsNil (AtomRows (show (MkSplitRows n)) ih)) [] (identityProj {ctx = []} ih) BagHead in
           andThen (demandsOfRel deps w.path w.at input) $ \ds =>
@@ -1332,7 +1332,7 @@ readBackReady deps cs ls w (MkReadBack n ty plan) =
   case optimizedRead o of
     MkReadIR path at _ _ _ (MkNestedPlan {h} root _ NoChildren) _ =>
       mapOutcome (MkReadBackReady n (optimizedSizes o) h root) (demandsOfRel deps path at root)
-    _ => refuseAt w.at (NotImplemented "planning a nested read-back")
+    _ => refuseAt w.at (NotImplemented PlanNestedReadBack)
 
 readBackDemands : List ReadBackReady -> List SeekDemand -> List SeekDemand
 readBackDemands [] ws = ws
@@ -1683,7 +1683,7 @@ planGuard : {ixp : IndexPlan} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat) -
          -> Outcome (Decision ixp rp ix (length params), Seeks ixp ws)
 planGuard _ _ _ _ _ _ _ Unguarded ss = Done (Direct, ss)
 planGuard rp ix names sp sz w params (MatchRequired src v p) ss with (lockedAtEntry rp ix src) proof ok
-  _ | False = refuseAt w.at (NotImplemented "a guard without its source lock before the first read")
+  _ | False = refuseAt w.at (NotImplemented GuardWithoutSourceLock)
   _ | True =
     let (mine, rest) = splitSeeks {xs = p.demands} ss in
     mapOutcome (\st => (Require src ok v st, rest)) (planProbeStmt names sp sz w params AsPlanned p mine)

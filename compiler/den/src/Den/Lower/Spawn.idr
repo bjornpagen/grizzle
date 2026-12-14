@@ -31,7 +31,7 @@ public export
 Rows : Type
 Rows = List (Name, RuleDesc)
 
-refuse : JsonPath -> String -> Outcome a
+refuse : JsonPath -> Unimplemented -> Outcome a
 refuse at what = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented what)) [])
 
 ||| A start's child: named by its group, its kind and its position in the start.
@@ -104,7 +104,7 @@ mutual
     where
       go : Nat -> List (StartSpawn f.sigs) -> Outcome Rows
       go _ [] = Done []
-      go i (StartEach _ _ t _ :: _) = refuse at ("den start spawning each of a sequence into " ++ (nodeName f.sigs t).text)
+      go i (StartEach _ _ t _ :: _) = refuse at (DenStartSpawningEach (nodeName f.sigs t))
       go i (StartOne t bs :: rest) =
         traverseEnv (startTerm resolve) bs `andThen` \binds =>
         both (spawnNode at ns f inputs site fuel group (startChild ns group (nodeName f.sigs t) i) t binds) (go (S i) rest)

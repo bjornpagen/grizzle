@@ -26,7 +26,7 @@ import Den.Check
 
 %default total
 
-refuse : JsonPath -> String -> Outcome a
+refuse : JsonPath -> Unimplemented -> Outcome a
 refuse at what = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented what)) [])
 
 ||| The guards a root kind's window adds: none always; else the call's UTC hour in `[opens, closes)`.
@@ -42,8 +42,8 @@ rowsOf : JsonPath -> FlowNames -> (f : Flow) -> FlowInputs f.sigs -> Request f.s
 rowsOf at ns f inputs q =
   let r = q.rootKind in
   case (r.exclusive, r.precondition) of
-    (ExclusiveBy _ _, _) => refuse at ("den root " ++ r.name.text ++ "'s exclusive seat at admission")
-    (_, Idle _) => refuse at ("den root " ++ r.name.text ++ "'s idle precondition at admission")
+    (ExclusiveBy _ _, _) => refuse at (DenExclusiveSeatAtAdmission r.name)
+    (_, Idle _) => refuse at (DenIdleAtAdmission r.name)
     (NotExclusive, Unconditional) =>
       let root = requestRoot q
           pending = MkAtom (SourceRelation q.relation.name) []

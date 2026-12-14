@@ -26,6 +26,7 @@ module Grizzle.Migrate.Graph
 import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
+import Grizzle.Types
 import Grizzle.Sql.Ast
 import Grizzle.Name
 import Grizzle.Ddl.Key

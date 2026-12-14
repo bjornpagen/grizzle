@@ -48,7 +48,7 @@ data KeyDatum : Type where
   ||| A text of no byte bound.
   UnboundedText : KeyDatum
   ||| A column the first slice does not size yet.
-  Unsized : String -> KeyDatum
+  Unsized : Unimplemented -> KeyDatum
   ||| A type reference that resolves to nothing: typeRefusals refuses it, so sizing says nothing more.
   Unresolved : KeyDatum
 
@@ -86,18 +86,18 @@ mutual
   plainDatum : TypeDesc -> KeyDatum
   plainDatum (TypeScalar k) = scalarDatum k
   plainDatum (TypeNumeric (PrecisionFixed p _)) = Datum (8 + 2 * (cast (p.value `div` 4) + 2)) Align4
-  plainDatum (TypeNumeric PrecisionAny) = Unsized "a numeric of no precision"
-  plainDatum (TypeNumeric PrecisionIntegral) = Unsized "an integral numeric"
+  plainDatum (TypeNumeric PrecisionAny) = Unsized KeyOverUnprecisedNumeric
+  plainDatum (TypeNumeric PrecisionIntegral) = Unsized KeyOverIntegralNumeric
   plainDatum (TypeText patterns bytes) = textDatum patterns bytes
-  plainDatum (TypeRefinement _) = Unsized "a refinement type over a refinement type"
+  plainDatum (TypeRefinement _) = Unsized KeyOverNestedRefinement
   plainDatum (TypeEnum _ _) = Datum 4 Align4
   plainDatum (TypeRange e) = rangeDatum e
-  plainDatum (TypeVector _) = Unsized "a vector"
+  plainDatum (TypeVector _) = Unsized KeyOverVector
   plainDatum (TypeBytea (BytesAtMost n) _) = Datum (4 + cast n.value) Align4
-  plainDatum (TypeBytea BytesUnbounded _) = Unsized "a bytea of no byte bound"
-  plainDatum (TypeSearch _) = Unsized "a text search document"
-  plainDatum (TypeSum _) = Unsized "a sum type"
-  plainDatum (TypeSet _) = Unsized "a set"
+  plainDatum (TypeBytea BytesUnbounded _) = Unsized KeyOverUnboundedBytea
+  plainDatum (TypeSearch _) = Unsized KeyOverSearchDocument
+  plainDatum (TypeSum _) = Unsized KeyOverSum
+  plainDatum (TypeSet _) = Unsized KeyOverSet
 
   -- A built-in range at its widest (both bounds finite): its varlena header, its type's OID, its two bounds and its
   -- flags byte (rangetypes.c range_serialize; PostgreSQL 19's pg_column_size of [1,5)::int8range is 25), aligned as
@@ -107,7 +107,7 @@ mutual
   rangeDatum (TypeScalar ScalarDate) = Datum 17 Align4
   rangeDatum (TypeScalar ScalarInt8) = Datum 25 Align8
   rangeDatum (TypeScalar ScalarTimestamp) = Datum 25 Align8
-  rangeDatum _ = Unsized "a range of no fixed-width endpoint"
+  rangeDatum _ = Unsized KeyOverUnfixedRange
 
   scalarDatum : ScalarKind -> KeyDatum
   scalarDatum ScalarBool = Datum 1 Align1
@@ -188,7 +188,7 @@ record FloatKeyColumn where
 ||| A key's column over a float (or a refinement type over one), `at` its node in the key.
 export
 floatKeyColumn : (relation : QualName) -> (at : JsonPath) -> (attribute : String) -> (index : Nat) -> Verdict FloatKeyColumn
-floatKeyColumn _ at a _ = declinedAt at (NotImplemented ("a key over the float " ++ a ++ " (-0 and 0 are one value of =)"))
+floatKeyColumn _ at a _ = declinedAt at (NotImplemented (KeyOverFloat a))
 
 ||| What a key's sizing decided: its refusals, and the float columns floatKeyColumn admitted.
 public export
@@ -221,7 +221,7 @@ keyCheck _ rs rel at key =
       floats = concatMap verdictRefusals floatVerdicts
       sizing = concatMap (\(j, k, d) => case d of
                  UnboundedText => [refuseAt (at ++ [AtIndex j]) (UnboundedKeyText rel k)]
-                 Unsized what => [refuseAt (at ++ [AtIndex j]) (NotImplemented ("a key over " ++ what))]
+                 Unsized what => [refuseAt (at ++ [AtIndex j]) (NotImplemented what)]
                  Datum _ _ => []
                  Unresolved => []) datums
       sized = concatMap (\(_, k, d) => case d of { Datum b a => [(k, b, a)]; _ => [] }) datums

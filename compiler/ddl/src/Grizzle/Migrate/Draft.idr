@@ -234,11 +234,8 @@ draftFiles _ = []
 
 -- Building the plan -------------------------------------------------------------------------------------------------
 
-notYet : RefusalAt -> String -> Refusal
+notYet : RefusalAt -> Unimplemented -> Refusal
 notYet at construct = MkRefusal at (NotImplemented construct)
-
-keyText : ObjKey -> String
-keyText k = joinBy "." (keyParts k)
 
 -- A stored relation's name, as the author's refusals spell it.
 relationOf : QualCatalog -> QualName
@@ -269,39 +266,39 @@ usedBy dropped d = any (\o => case o of
 -- The authorization's entries the plan never uses, and the renames it does not apply yet.
 authorizationRefusals : MigrationAuth -> List StoredObject -> List Refusal
 authorizationRefusals auth dropped =
-  map (\r => notYet (InAuthorization r.renameAt) ("applying the rename " ++ fst (renameTexts r.target) ++ " to "
-                                                  ++ snd (renameTexts r.target)))
-      auth.renames
+  map (\r => notYet (InAuthorization r.renameAt) (renaming r.target)) auth.renames
     ++ map (\d => MkRefusal (InAuthorization d.dropAt) (DropUnused d.name))
            (filter (not . usedBy dropped) auth.drops)
     ++ map (\f => MkRefusal (InAuthorization f.fillAt) (FillUnused (fillTarget f))) auth.fills
+  where
+    renaming : RenameTarget -> Unimplemented
+    renaming (RenameRelationTo f t) = ApplyingRelationRename f t
+    renaming (RenameColumnTo r f t) = ApplyingColumnRename r f t
 
 -- An object changed under its own key: not drafted yet.
 changedRefusal : StoredObject -> Refusal
-changedRefusal o = notYet (InDescription []) ("changing the installed " ++ kindText o.kind ++ " " ++ keyText o.key ++ " under its own key")
+changedRefusal o = notYet (InDescription []) (ChangingInstalled o.kind (keyParts o.key))
 
 -- An object replaced under its key by one of another kind: its drop would leave the key empty while the plan runs.
 replacedRefusal : StoredObject -> Refusal
-replacedRefusal o =
-  notYet (InDescription []) ("replacing the installed " ++ kindText o.kind ++ " " ++ keyText o.key ++ " by an object of another kind")
+replacedRefusal o = notYet (InDescription []) (ReplacingInstalled o.kind (keyParts o.key))
 
 -- A drop a retained content-addressed object (kept for `grizzle gc`) depends on: PostgreSQL refuses it (no CASCADE).
 retainedRefusals : List StoredObject -> StoredObject -> List Refusal
 retainedRefusals retained o =
-  map (\r => notYet (InDescription []) ("dropping the installed " ++ kindText o.kind ++ " " ++ keyText o.key
-               ++ " while " ++ kindText r.kind ++ " " ++ keyText r.key ++ ", kept for grizzle gc, depends on it"))
+  map (\r => notYet (InDescription []) (DroppingRetainedDependency o.kind (keyParts o.key) r.kind (keyParts r.key)))
       (filter (\r => any (== o.key) r.deps) retained)
 
--- What the gate refused, in words.
-unsafetyText : Unsafety -> String
-unsafetyText (LockStopsTraffic t k _)         = "op " ++ show (ddlOpNumber k) ++ " stops traffic on " ++ keyText t
-unsafetyText (PreconditionNotHeld k _)        = "op " ++ show (ddlOpNumber k) ++ " lacks a precondition"
-unsafetyText (SubjectNotNamed k _)            = "op " ++ show (ddlOpNumber k) ++ " names no table for a lock subject"
-unsafetyText (DomainHoldersUnknown k)         = "op " ++ show (ddlOpNumber k) ++ " locks the unknown holders of a domain"
-unsafetyText (DropsForeignKeyAsConstraint t)  = "a foreign key of " ++ keyText t ++ " dropped as a constraint"
-unsafetyText (StopsTrafficWhileTouchingRows _ _) = "a transaction stops traffic while it touches rows"
-unsafetyText (ValidatesUnadded k)             = "op " ++ show (ddlOpNumber k) ++ " validates a constraint never added"
-unsafetyText (LeftNotValid k)                 = "op " ++ show (ddlOpNumber k) ++ " leaves a constraint NOT VALID"
+-- What the gate refused, as the facts its refusal names.
+unsafeStatement : Unsafety -> UnsafeStatement
+unsafeStatement (LockStopsTraffic t k _)            = OpStopsTraffic (ddlOpNumber k) (keyParts t)
+unsafeStatement (PreconditionNotHeld k _)           = OpLacksPrecondition (ddlOpNumber k)
+unsafeStatement (SubjectNotNamed k _)               = OpNamesNoLockSubject (ddlOpNumber k)
+unsafeStatement (DomainHoldersUnknown k)            = OpLocksUnknownDomainHolders (ddlOpNumber k)
+unsafeStatement (DropsForeignKeyAsConstraint t)     = ForeignKeyDroppedAsConstraint (keyParts t)
+unsafeStatement (StopsTrafficWhileTouchingRows _ _) = StopsTrafficTouchingRows
+unsafeStatement (ValidatesUnadded k)                = OpValidatesUnadded (ddlOpNumber k)
+unsafeStatement (LeftNotValid k)                    = OpLeavesNotValid (ddlOpNumber k)
 
 -- The objects of `os` in an order where each follows every object of `os` it depends on, or a dependency cycle (an
 -- internal error: the engine's objects never form one).
@@ -385,13 +382,11 @@ refusedOr (r :: rs) _ = Refused (MkNonEmpty r rs)
 
 -- What the gate refused, as the author's refusal: the change needs a statement this folder cannot run in one transaction.
 lockRefusal : Unsafety -> Refusal
-lockRefusal u = notYet (InDescription []) ("a migration statement outside one transaction (" ++ unsafetyText u ++ ")")
+lockRefusal u = notYet (InDescription []) (StatementOutsideTransaction (unsafeStatement u))
 
 -- A change PostgreSQL runs only outside a transaction block, which the folder's one transaction cannot hold.
 aloneRefusal : DdlChange ev -> Refusal
-aloneRefusal c =
-  notYet (InDescription []) ("a migration statement outside one transaction (op " ++ show (ddlOpNumber (opKindOf c))
-                             ++ " in the wrong transaction mode)")
+aloneRefusal c = notYet (InDescription []) (StatementOutsideTransaction (OpInWrongTransactionMode (ddlOpNumber (opKindOf c))))
 
 -- The plan in dependency order from the previous catalog to the next (Migrate.Sequencing), then verified as the one
 -- transaction it prints: the lock gate, the views' identity and the roles. A lock
@@ -418,7 +413,7 @@ sameRoot (Installed s) t = snapshotRoot s == t.root
 -- bindings are drained, which no migration does yet.
 besideRefusal : ConflictReason -> Refusal
 besideRefusal c =
-  notYet (InDescription []) ("activating a generation whose write functions cannot serve beside the committed ones (drain the old bindings first): " ++ renderConflict c)
+  notYet (InDescription []) (GenerationBesideCommitted (besideConflict c))
 
 -- The decision of Beside over a committed plan.
 besideOf : {cat : Catalogue} -> (c : Committed) -> (np : RobustPlan cat) -> Outcome (Beside c np)

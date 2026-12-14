@@ -65,7 +65,7 @@ requestRoot q = root q.heading
     root (GivenHeading _) = attrOf (Composed SGivenRequest) (safeNat 0) ColRoot
     root (DerivedHeading _) = attrOf (Composed SDerivedRequest) (safeNat 0) ColRoot
 
-refuse : JsonPath -> String -> Outcome a
+refuse : JsonPath -> Unimplemented -> Outcome a
 refuse at what = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented what)) [])
 
 ||| A field of a root kind's identity, at its declared type. A field of literal values (den's derived enumeration of a
@@ -74,12 +74,12 @@ refuse at what = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplement
 fieldOf : JsonPath -> RootKind -> PayloadAttribute -> Outcome AttributeDesc
 fieldOf at r (MkFlowAttr n (Typed t)) = Done (MkAttribute n t)
 fieldOf at r (MkFlowAttr n (Handles _)) =
-  refuse at ("den root " ++ r.name.text ++ "'s request field " ++ n.text ++ " of literal values")
+  refuse at (DenRequestLiteralField r.name n)
 
 payloadField : JsonPath -> RootKind -> Payload -> Outcome AttributeDesc
 payloadField at r (Flat a) = fieldOf at r a
-payloadField at r (Sequence n _) = refuse at ("den root " ++ r.name.text ++ "'s given sequence field " ++ n.text)
-payloadField at r (Tagged n _) = refuse at ("den root " ++ r.name.text ++ "'s given tagged field " ++ n.text)
+payloadField at r (Sequence n _) = refuse at (DenGivenSequenceField r.name n)
+payloadField at r (Tagged n _) = refuse at (DenGivenTaggedField r.name n)
 
 ||| A commanded root's request heading, by its source.
 headingOf : JsonPath -> RootKind -> Source -> Outcome RequestHeading

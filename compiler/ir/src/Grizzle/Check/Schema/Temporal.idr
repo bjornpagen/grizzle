@@ -49,7 +49,7 @@ termAt rel cols at (j, t) = case t of
     Found (_, TypeRange _) => column a.text (\_ => True)
     Found _ => declinedAt (at ++ [AtIndex j]) (OverlapNotRange rel a.text)
     Missing => column a.text (\_ => True)
-  TermPred _ => declinedAt (at ++ [AtIndex j]) (NotImplemented "a predecessor term beside an overlap term")
+  TermPred _ => declinedAt (at ++ [AtIndex j]) (NotImplemented PredecessorBesideOverlap)
   where
     column : String -> (() -> Bool) -> Verdict (SideColumn, Bool)
     column a overlap = case lookupAssoc a cols of
@@ -66,7 +66,7 @@ checkTemporalTerms rel r at ts =
     Declined rs => Declined rs
     Accepted cs => case overlapsOf 0 (neToList cs) of
       (o :: os) => Accepted (MkTemporalSide (neMap fst cs) (MkNonEmpty o os))
-      [] => declinedAt at (NotImplemented "a temporal side with no overlap term")
+      [] => declinedAt at (NotImplemented TemporalSideWithoutOverlap)
   where
     numbered : NonEmpty TermDesc -> NonEmpty (Verdict (SideColumn, Bool))
     numbered (MkNonEmpty t rest) = MkNonEmpty (termAt rel (positioned r) at (0, t)) (go 1 rest)

@@ -72,7 +72,7 @@ data PlanRefusal
   | ProblemMalformed (List1 ProblemFault)
   | NoCompletePlan ProblemSpot
   | PlanInvalid ProblemSpot (List1 Mismatch)
-  | FormNotPlanned String
+  | FormNotPlanned Unimplemented
   | RegionUnclosed
   | SeekNotPlanned Nat
   | IndexColumnOutside QualName

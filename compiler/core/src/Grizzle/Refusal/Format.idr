@@ -498,10 +498,322 @@ familyDoc f (FoldNotAccumulated a) = "the attribute " <+> quoted a <+> " the fol
 familyDoc f (FoldStartNotIdentity a) =
   "the accumulator " <+> quoted a <+> " of the fold " <+> qual f <+> " does not start at its monoid's identity on its type"
 
+||| What an unimplemented construct is, as its message names it.
+public export
+unimplementedDoc : Unimplemented -> Doc
+unimplementedDoc ReadNoPrincipalServes = "a read no principal serves"
+unimplementedDoc WriteNoPrincipalServes = "a write no principal serves"
+unimplementedDoc StoredMaintenanceWriteAccess = "a stored relation's maintenance write (its access proof)"
+unimplementedDoc UnresolvedPolicyClaim = "a claim its policy's admission did not resolve"
+unimplementedDoc CallWhereAccessProofReads =
+  "a function call where an access proof reads (its body's reads are not yet known to the access proofs)"
+unimplementedDoc RaisingTermOverHiddenRow =
+  "a term that can raise an error in a program reading a claim-bound relation (PostgreSQL may evaluate it on a hidden row)"
+unimplementedDoc UndecidedOrderOverHiddenRow =
+  "an order that does not decide every row in a program reading a claim-bound relation (ties are broken by the rows' physical layout, which a hidden row changes)"
+unimplementedDoc ClaimBoundReadOldImage =
+  "an update, put or delete of a relation read under a claim-bound policy (its old image's filter is Lower.Write's, not yet built)"
+unimplementedDoc ClaimBoundOldImage =
+  "an update, put or delete under a claim-bound policy (its old image's filter is Lower.Write's, not yet built)"
+unimplementedDoc ChangeUnderCascade = "a change under a cascading inclusion dependency"
+unimplementedDoc PolicyOutsideClaimEqualities =
+  "a policy predicate outside the claim equalities (each conjunct " <+> Quote (QName "attribute = claims.field") <+> ")"
+unimplementedDoc ClaimBoundReadPolicyOnDerived = "a claim-bound Read policy on a derived relation"
+unimplementedDoc (CallWhereConcurrencyProofReads fn) =
+  "a call of " <+> Quote (QName fn) <+> " in a program the concurrency proof reads (its body's reads are not yet known)"
+unimplementedDoc GeneratedReadOfSomeAttributes = "generated programs of a read policy over some attributes"
+unimplementedDoc GeneratedReadRestricted = "generated programs of a read policy restricted by a predicate"
+unimplementedDoc GeneratedInsertRestricted = "generated programs of an insert policy restricted by a predicate"
+unimplementedDoc GeneratedUpdatePrograms = "generated update programs"
+unimplementedDoc GeneratedDeletePrograms = "generated delete programs"
+unimplementedDoc DerivedOverShapedBody = "a derived relation over a nested, ordered, limited, nearest or paged body"
+unimplementedDoc DerivedReadsItself =
+  "a derived relation that reads itself through derived relations (a recursive body reads itself as self)"
+unimplementedDoc TupleConstraintOverDerived = "a tuple constraint over a derived relation"
+unimplementedDoc ConstraintSideOverImported = "a constraint side over an imported relation"
+unimplementedDoc ReadOfImported = "a read of an imported relation"
+unimplementedDoc OwnRowsOutsideRecursion = "the relation's own rows outside a recursive body"
+unimplementedDoc (ScalarFunctionAsRows fn) = "the scalar function " <+> Quote (QName fn.text) <+> " read as rows"
+unimplementedDoc PublicationOfDerived = "a publication of a derived relation"
+unimplementedDoc DenseSequenceOverDerivedOrImported = "a dense sequence over a derived or imported relation"
+unimplementedDoc DenialConstraintDeclared = "denial constraint"
+unimplementedDoc ConstraintOtherThanKeyOrInclusion = "a constraint other than a key or an inclusion dependency"
+unimplementedDoc SetWiseOverlapTerm = "an overlap term of a set-wise inclusion"
+unimplementedDoc SetWisePredecessorTerm = "a predecessor term of a set-wise inclusion"
+unimplementedDoc SetWiseSelectionReadsNothing = "a set-wise inclusion's side selection reading none of its attributes"
+unimplementedDoc PredecessorBesideOverlap = "a predecessor term beside an overlap term"
+unimplementedDoc TemporalSideWithoutOverlap = "a temporal side with no overlap term"
+unimplementedDoc OverlapBesidePredecessor = "an overlap term beside a predecessor term"
+unimplementedDoc PredecessorSideWithoutPredecessor = "a predecessor side reading no predecessor"
+unimplementedDoc KeyOverSelectedRows = "a key over selected rows (a partial unique index)"
+unimplementedDoc KeyOverlapBeforeLast = "a key's overlap term before its last term"
+unimplementedDoc KeyOfOverlapAlone = "a key of its overlap term alone"
+unimplementedDoc KeyOfTwoOverlaps = "a key of two overlap terms"
+unimplementedDoc KeyOverPredecessors = "a key over predecessor terms"
+unimplementedDoc DerivedKeyBeyondOwn = "a declared key over a derived relation, beyond its own key's attributes"
+unimplementedDoc (KeyOverFloat a) = "a key over the float " <+> Quote (QName a) <+> " (-0 and 0 are one value of =)"
+unimplementedDoc KeyOverUnprecisedNumeric = "a key over a numeric of no precision"
+unimplementedDoc KeyOverIntegralNumeric = "a key over an integral numeric"
+unimplementedDoc KeyOverNestedRefinement = "a key over a refinement type over a refinement type"
+unimplementedDoc KeyOverVector = "a key over a vector"
+unimplementedDoc KeyOverUnboundedBytea = "a key over a bytea of no byte bound"
+unimplementedDoc KeyOverSearchDocument = "a key over a text search document"
+unimplementedDoc KeyOverSum = "a key over a sum type"
+unimplementedDoc KeyOverSet = "a key over a set"
+unimplementedDoc KeyOverUnfixedRange = "a key over a range of no fixed-width endpoint"
+unimplementedDoc (ReorderingKeptHandles q) = "reordering the kept handles of the ordered enumeration " <+> Quote (QName q.name)
+unimplementedDoc (HandleBeforeKept q) = "a handle of the ordered enumeration " <+> Quote (QName q.name) <+> " declared before a kept one"
+unimplementedDoc (ChangingOrderedness q) = "changing whether the enumeration " <+> Quote (QName q.name) <+> " is ordered"
+unimplementedDoc (EnumerationPastCodes q) = "the enumeration " <+> Quote (QName q.name) <+> " past 32768 codes, retired ones included"
+unimplementedDoc (ComputedUnprovedPrecondition fn) =
+  "a computed attribute applying " <+> Quote (QName fn) <+> " where its precondition is proved by no interval"
+unimplementedDoc (ComputedCallingHelper h) = "a computed attribute calling the installed helper " <+> Quote (QName h)
+unimplementedDoc (ComputedTypeInDerived a) = "the type of the computed attribute " <+> Quote (QName a) <+> " of a derived relation"
+unimplementedDoc SumTypedValue = "a sum-typed value"
+unimplementedDoc SumArmCheck = "a sum arm's check"
+unimplementedDoc Utf8ByteaUnbounded = "a UTF-8 bytea without a byte bound"
+unimplementedDoc (Utf8ByteaBoundOutside most) = "a UTF-8 bytea with a byte bound outside 1.." <+> numNat most
+unimplementedDoc NestedRefinement = "a refinement type over a refinement type"
+unimplementedDoc TextSearchTyped = "a text search type"
+unimplementedDoc EnumerationTypedValue = "an enumeration-typed value"
+unimplementedDoc SetTypedValue = "a set-typed value"
+unimplementedDoc (ScalarTypeStored t) = "the scalar type " <+> Quote (QSpelling t)
+unimplementedDoc PositionAttributeStored = "a position attribute"
+unimplementedDoc AccumulatedAttributeStored = "an accumulated attribute"
+unimplementedDoc StoredDerivedRelation = "a stored derived relation"
+unimplementedDoc DeclaredFunctionStored = "a declared function"
+unimplementedDoc (ReaderEntryTooWide e) = "a psql reader entry of more than 100 arguments and columns: " <+> Quote (QName e)
+unimplementedDoc ProjectionNamesTwice = "a projection naming an attribute twice"
+unimplementedDoc HeadingNamesTwice = "a heading naming an attribute twice"
+unimplementedDoc ParametersOfOneName = "two parameters of one name"
+unimplementedDoc ComparisonOfPredicates = "a comparison of predicates"
+unimplementedDoc NegationOfTerm = "a negation of a term"
+unimplementedDoc SemijoinInPredicate = "a semijoin inside a predicate (only a selection conjunct)"
+unimplementedDoc DisjunctNamingSemijoin = "a disjunct that is a conjunction naming a semijoin or an antijoin"
+unimplementedDoc UpdateOfExpression = "an update of a relation expression"
+unimplementedDoc AntijoinInPredicate = "an antijoin inside a predicate (only a selection conjunct)"
+unimplementedDoc ExpressionUnchecked = "this expression"
+unimplementedDoc TermAsConjunct = "a term as a conjunct"
+unimplementedDoc AtomOverOther = "an atom over a pattern parameter, the rule itself or a function, or an existence test over a query"
+unimplementedDoc (QueryAtomBindingParameter q p) = "the query " <+> Quote (QName q.text) <+> " read as an atom binding its relation or pattern parameter " <+> Quote (QName p.text)
+unimplementedDoc (QueryReadAgain q) = "the query " <+> Quote (QName q.text) <+> " read again through the queries it reads"
+unimplementedDoc (QueryNotOneRuleAsAtom q) = "the query " <+> Quote (QName q.text) <+> ", not one rule, read as an atom"
+unimplementedDoc BindingToPredicate = "a binding to a predicate"
+unimplementedDoc TermAsPredicate = "a term as a predicate"
+unimplementedDoc PredicateAsTerm = "a predicate as a term"
+unimplementedDoc AggregationRead = "an aggregation"
+unimplementedDoc AggregateOfPredicate = "an aggregate of a predicate"
+unimplementedDoc AggregateOverNamedQuery = "an aggregate over a named query's rows"
+unimplementedDoc QueryOfExactlyOne = "a query of exactly one tuple"
+unimplementedDoc PatternParameterOfQuery = "a pattern parameter of a query"
+unimplementedDoc GuardOnDerived = "a guard on a derived relation"
+unimplementedDoc GuardBindingBeyondRowField = "a guard binding other than a row field"
+unimplementedDoc GuardBeyondSemijoin = "a guard other than a single semijoin on row fields"
+unimplementedDoc PutBesideOtherConstraint = "a put with another unique index or an inclusion dependency"
+unimplementedDoc PutOfFilledAttribute = "a put with a database-filled attribute"
+unimplementedDoc DeleteBeyondKey = "a delete given a column beyond its key"
+unimplementedDoc LoadWrite = "a load"
+unimplementedDoc GateReadingParameter = "a gate reading a parameter"
+unimplementedDoc PagedReadBack = "a paged read-back"
+unimplementedDoc ParameterNoChangeReads = "a parameter no change reads"
+unimplementedDoc PatternParameterOfUpdate = "a pattern parameter of an update program"
+unimplementedDoc ConstantLookupBeyondValueIdentity = "a constant lookup by a key whose equality is not value identity"
+unimplementedDoc ComparisonOfTwoTypes = "a comparison of two types"
+unimplementedDoc EqualityOfType = "an equality of this type"
+unimplementedDoc OrderingOfType = "an ordering of this type"
+unimplementedDoc AttributeOfUnheldAtom = "an attribute of an atom the rule does not hold"
+unimplementedDoc ParameterAsTerm = "a relation or pattern parameter as a term"
+unimplementedDoc ClaimReadByProgram = "a claim read by a program"
+unimplementedDoc SemijoinInScalar = "a semijoin inside a scalar term (only a conjunct is lowered)"
+unimplementedDoc AntijoinInScalar = "an antijoin inside a scalar term (only a conjunct is lowered)"
+unimplementedDoc TermReadingUnheld = "a term reading what its program does not hold"
+unimplementedDoc (NamedQueryAsAtom q) = "the named query " <+> Quote (QName q.text) <+> " read as an atom"
+unimplementedDoc BindingOfTwoTypes = "a binding of two types"
+unimplementedDoc UnionBeyondValueIdentity = "a rule union whose output equality is not value identity"
+unimplementedDoc RulesOfDifferentHeadings = "rules with different result headings"
+unimplementedDoc PlanUnclosedSelection = "planning a read whose selection admits no row"
+unimplementedDoc PlanNestedRead = "planning a nested read"
+unimplementedDoc PlanPagedRead = "planning a paged read"
+unimplementedDoc PlanBidirectionalPage = "planning a bidirectional page"
+unimplementedDoc PlanPositionedPage = "planning a positioned page"
+unimplementedDoc PageOfAtMostOneRow = "a page of a read of at most one row"
+unimplementedDoc PageOrderOfNoColumn = "a page whose order is no column of its relations"
+unimplementedDoc PageOrderAcrossRelations = "a page whose order spans two relations, two directions or a computed column"
+unimplementedDoc PageOrderedByComputed = "a page ordered by a computed column"
+unimplementedDoc (PageOrderOfNonScalar k) = "a page whose order reads a " <+> EngineText k <+> " column"
+unimplementedDoc PlanNestedReadBack = "planning a nested read-back"
+unimplementedDoc PlanFirstWriterWins = "planning a first-writer-wins insert"
+unimplementedDoc PlanInsertOtherFill =
+  "planning an insert into a relation with a filled attribute other than a computed one or a timestamp transaction time"
+unimplementedDoc WriteUnplannedGuards = "a write with unplanned guards"
+unimplementedDoc WriteBeyondOneRegion = "a write of a term other than one match region"
+unimplementedDoc PutOfNoValues = "a put of a key with no values"
+unimplementedDoc PlanUpdate = "planning an update"
+unimplementedDoc PlanDelete = "planning a delete"
+unimplementedDoc PlanGuardedUpdateOrDelete = "planning a guarded update or delete"
+unimplementedDoc PlanUpdateOrDeleteBeyondOneRegion = "planning an update or delete of a term other than one match region"
+unimplementedDoc PlanUpdateSettingNothing = "planning an update that sets no column"
+unimplementedDoc PlanProbeOverSeveralInserts = "planning a commit-time probe over several inserts into one relation"
+unimplementedDoc PlanLockingProbe = "planning a locking commit-time probe"
+unimplementedDoc PlanChildrenProbe = "planning a probe of the children of parent rows a write removes or moves"
+unimplementedDoc GuardOnUnsubmittedKey = "a guard on an insert whose key is not submitted"
+unimplementedDoc SplitReadBeyondSemijoin = "a split read other than a single parameter-fed change's required semijoin"
+unimplementedDoc GuardWithoutSourceLock = "a guard without its source lock before the first read"
+unimplementedDoc ProbeSelectedDerivedSide = "planning a commit-time probe of a set-wise check whose derived side is selected"
+unimplementedDoc ProbeUnfusedDerivedArrivals = "planning a commit-time probe of a derived child whose arrivals no one match region holds"
+unimplementedDoc ProbeJoinedDerivedParent = "planning a commit-time probe of a derived parent whose definition is no union of arms each one table's rows"
+unimplementedDoc ProbeDerivedRowsOtherwise = "planning a probe of the rows a write removes from a derived parent, or adds to a derived child otherwise than by an insert"
+unimplementedDoc SequenceOverDerivedOrImported = "a sequence over a derived or imported relation"
+unimplementedDoc FoldOverDerivedOrImported = "a fold over a derived or imported relation"
+unimplementedDoc LimitOverDisjointArms = "a limit over the disjoint arms of a disjunction of existence tests"
+unimplementedDoc GuardedChangeFromStoredRows = "a guarded change written from stored rows"
+unimplementedDoc OrderKeyPastColumns = "an order key past its relation's columns"
+unimplementedDoc OrderKeyOverCorrelation = "an order key over a correlation row"
+unimplementedDoc OrderKeyNotOutput = "an order key that is not an output column"
+unimplementedDoc ExistenceOverSetHead = "existence tests over a set-headed binding"
+unimplementedDoc ExistenceOverOtherTerm = "an existence test over a term other than one relation or relation parameter"
+unimplementedDoc ExistenceBeyondOneRegion = "existence tests over a term other than one match region"
+unimplementedDoc LetBindingPlanned = "a let binding"
+unimplementedDoc LetBindingRows = "a let binding's rows"
+unimplementedDoc ValuesListRead = "a VALUES list"
+unimplementedDoc (CallRead fn) = "a call of " <+> Quote (QName fn)
+unimplementedDoc OrderBeyondOneRegion = "an order over a term other than one match region"
+unimplementedDoc NearestFirstOrder = "a nearest-first order"
+unimplementedDoc NestedUnionPlanned = "a nested union"
+unimplementedDoc RecursiveRulePlanned = "a recursive rule"
+unimplementedDoc DependentJoinPlanned = "a dependent join"
+unimplementedDoc DerivedReadByName = "a derived relation read by its name"
+unimplementedDoc GroupingTermBeyondColumn = "a grouping term other than a column of its input"
+unimplementedDoc AggregateTermBeyondColumn = "an aggregate of a term other than a column of its input"
+unimplementedDoc AggregationOverSplitSemijoin = "an aggregation over a split semijoin's arms"
+unimplementedDoc RuleReadingNoRelation = "a rule reading no relation inside a union or beside an existence test"
+unimplementedDoc UnionOrderKeyPastOutput = "a union order key past its output columns"
+unimplementedDoc UnionOrderKeyNotOutput = "a union order key other than an output column"
+unimplementedDoc TypeWireUnlowered = "this type's wire"
+unimplementedDoc (LoginPrincipalServesNothing l p) = "the login " <+> Quote (QName l.name) <+> "'s principal " <+> Quote (QName p.name) <+> ", which serves no program"
+unimplementedDoc (ClaimOfNonScalarType k cs f) = "a claim of " <+> EngineText k <+> " type (" <+> Quote (QName (cs ++ "." ++ f)) <+> ")"
+unimplementedDoc FirstWriterWinsReadBack = "a first-writer-wins insert's read-back"
+unimplementedDoc WriteSplitRead = "a write's split read"
+unimplementedDoc WriteReadBack = "a write's read-back"
+unimplementedDoc WriteOverParameterLimit = "a write of more than 100 parameters"
+unimplementedDoc LoginServingLoad = "a login serving a load, whose load connections its declaration does not state"
+unimplementedDoc LoadServedByRoute = "a load served by an HTTP route"
+unimplementedDoc LoadServedByTool = "a load served by an MCP tool"
+unimplementedDoc McpDoorTwoPrincipals = "an MCP door serving two principals on one login"
+unimplementedDoc LoadAuditingSqlTool = "a load auditing an SQL tool"
+unimplementedDoc PageServedByGet = "a page served by a GET route"
+unimplementedDoc WriteServedByGet = "a write served by a GET route"
+unimplementedDoc (LoweringExport k n) = "lowering the " <+> KindWord k <+> " " <+> Quote (QName n.text)
+unimplementedDoc LiveWindowChange = "changing a live rollback window without a coordinated plan"
+unimplementedDoc MigrationWithoutLoginContract = "migration without a login contract"
+unimplementedDoc (LoginRepeated n) = "repeated login " <+> Quote (QName n)
+unimplementedDoc CrossInstallationMigration = "a migration of a publication or an import (its offers and bindings install in the bundle's one coordinated transaction)"
+unimplementedDoc PlanCommand = "grizzle plan (deciding the drafts against the running bindings)"
+unimplementedDoc (ApplyingRelationRename f t) =
+  "applying the rename " <+> Quote (QQual f) <+> " to " <+> Quote (QQual t)
+unimplementedDoc (ApplyingColumnRename r f t) =
+  "applying the rename " <+> Quote (QAttr r f) <+> " to " <+> Quote (QAttr r t)
+unimplementedDoc (ChangingInstalled k key) =
+  "changing the installed " <+> EngineText (kindText k) <+> " " <+> joinDocs "." (map (Quote . QName) key) <+> " under its own key"
+unimplementedDoc (ReplacingInstalled k key) =
+  "replacing the installed " <+> EngineText (kindText k) <+> " " <+> joinDocs "." (map (Quote . QName) key) <+> " by an object of another kind"
+unimplementedDoc (DroppingRetainedDependency k key rk r) =
+  "dropping the installed " <+> EngineText (kindText k) <+> " " <+> joinDocs "." (map (Quote . QName) key) <+> " while " <+> EngineText (kindText rk) <+> " "
+    <+> joinDocs "." (map (Quote . QName) r) <+> ", kept for grizzle gc, depends on it"
+unimplementedDoc (StatementOutsideTransaction (OpStopsTraffic k t)) =
+  "a migration statement outside one transaction (op " <+> numBits k <+> " stops traffic on "
+    <+> joinDocs "." (map (Quote . QName) t) <+> ")"
+unimplementedDoc (StatementOutsideTransaction (OpLacksPrecondition k)) =
+  "a migration statement outside one transaction (op " <+> numBits k <+> " lacks a precondition)"
+unimplementedDoc (StatementOutsideTransaction (OpNamesNoLockSubject k)) =
+  "a migration statement outside one transaction (op " <+> numBits k
+    <+> " names no table for a lock subject)"
+unimplementedDoc (StatementOutsideTransaction (OpLocksUnknownDomainHolders k)) =
+  "a migration statement outside one transaction (op " <+> numBits k
+    <+> " locks the unknown holders of a domain)"
+unimplementedDoc (StatementOutsideTransaction (ForeignKeyDroppedAsConstraint t)) =
+  "a migration statement outside one transaction (a foreign key of " <+> joinDocs "." (map (Quote . QName) t)
+    <+> " dropped as a constraint)"
+unimplementedDoc (StatementOutsideTransaction (OpInWrongTransactionMode k)) =
+  "a migration statement outside one transaction (op " <+> numBits k
+    <+> " in the wrong transaction mode)"
+unimplementedDoc (StatementOutsideTransaction StopsTrafficTouchingRows) =
+  "a migration statement outside one transaction (a transaction stops traffic while it touches rows)"
+unimplementedDoc (StatementOutsideTransaction (OpValidatesUnadded k)) =
+  "a migration statement outside one transaction (op " <+> numBits k
+    <+> " validates a constraint never added)"
+unimplementedDoc (StatementOutsideTransaction (OpLeavesNotValid k)) =
+  "a migration statement outside one transaction (op " <+> numBits k
+    <+> " leaves a constraint NOT VALID)"
+unimplementedDoc (GenerationBesideCommitted (BesideNotRobust r)) =
+  "activating a generation whose write functions cannot serve beside the committed ones "
+    <+> "(drain the old bindings first): the old and the new write functions together are not robust under READ COMMITTED: "
+    <+> "a counterflow link on " <+> Quote (QName r) <+> " lies on a dangerous cycle"
+unimplementedDoc (GenerationBesideCommitted (BesideRowCycle rs)) =
+  "activating a generation whose write functions cannot serve beside the committed ones "
+    <+> "(drain the old bindings first): the old and the new write functions together take row locks of "
+    <+> joinDocs ", " (map (Quote . QName) (neToList rs)) <+> " in a cycle, so they can deadlock"
+unimplementedDoc (DenExclusiveSeatAtAdmission r) =
+  "den root " <+> Quote (QName r.text) <+> "'s exclusive seat at admission"
+unimplementedDoc (DenIdleAtAdmission r) =
+  "den root " <+> Quote (QName r.text) <+> "'s idle precondition at admission"
+unimplementedDoc (DenReadOfNonUnion t q) =
+  "den task " <+> Quote (QName t.text) <+> "'s read of the query " <+> Quote (QName q.text) <+> ", whose body is no union of rules"
+unimplementedDoc (DenSpawnEachOfInput e sq) =
+  "den edge " <+> Quote (QName e.text) <+> "'s spawn of each of the input sequence " <+> Quote (QName sq.text)
+unimplementedDoc (DenSpawnEachOfMissing e sq) =
+  "den edge " <+> Quote (QName e.text) <+> "'s spawn of each of " <+> Quote (QName sq.text) <+> ", no sequence of its source's output"
+unimplementedDoc (DenSpawnByArmUntagged e) =
+  "den edge " <+> Quote (QName e.text) <+> "'s spawn by arm of an output with no tagged field"
+unimplementedDoc (DenSpawnByArmOfOther e f) =
+  "den edge " <+> Quote (QName e.text) <+> "'s spawn by arm of " <+> Quote (QName f.text) <+> ", not the output's tagged field"
+unimplementedDoc (DenRequestLiteralField r f) =
+  "den root " <+> Quote (QName r.text) <+> "'s request field " <+> Quote (QName f.text) <+> " of literal values"
+unimplementedDoc (DenGivenSequenceField r f) =
+  "den root " <+> Quote (QName r.text) <+> "'s given sequence field " <+> Quote (QName f.text)
+unimplementedDoc (DenGivenTaggedField r f) =
+  "den root " <+> Quote (QName r.text) <+> "'s given tagged field " <+> Quote (QName f.text)
+unimplementedDoc (DenStartSpawningEach k) =
+  "den start spawning each of a sequence into " <+> Quote (QName k.text)
+unimplementedDoc (DenLiteralValuesField k DenInputField f) =
+  "den kind " <+> Quote (QName k.text) <+> "'s input field " <+> Quote (QName f.text) <+> " of literal values"
+unimplementedDoc (DenLiteralValuesField k (DenRoleField PayloadOutput) f) =
+  "den kind " <+> Quote (QName k.text) <+> "'s output field " <+> Quote (QName f.text) <+> " of literal values"
+unimplementedDoc (DenLiteralValuesField k (DenRoleField PayloadError) f) =
+  "den kind " <+> Quote (QName k.text) <+> "'s error field " <+> Quote (QName f.text) <+> " of literal values"
+unimplementedDoc (DenLiteralValuesField k DenSequenceElement f) =
+  "den kind " <+> Quote (QName k.text) <+> "'s sequence element field " <+> Quote (QName f.text) <+> " of literal values"
+unimplementedDoc (DenLiteralValuesField k (DenRoleArm PayloadOutput) f) =
+  "den kind " <+> Quote (QName k.text) <+> "'s output arm field " <+> Quote (QName f.text) <+> " of literal values"
+unimplementedDoc (DenLiteralValuesField k (DenRoleArm PayloadError) f) =
+  "den kind " <+> Quote (QName k.text) <+> "'s error arm field " <+> Quote (QName f.text) <+> " of literal values"
+unimplementedDoc (DenInputSequenceField k f) =
+  "den kind " <+> Quote (QName k.text) <+> "'s input sequence field " <+> Quote (QName f.text)
+unimplementedDoc (DenInputTaggedField k f) =
+  "den kind " <+> Quote (QName k.text) <+> "'s input tagged field " <+> Quote (QName f.text)
+unimplementedDoc (DenSecondTaggedField k PayloadOutput f) =
+  "den kind " <+> Quote (QName k.text) <+> "'s second tagged output field " <+> Quote (QName f.text)
+unimplementedDoc (DenSecondTaggedField k PayloadError f) =
+  "den kind " <+> Quote (QName k.text) <+> "'s second tagged error field " <+> Quote (QName f.text)
+unimplementedDoc (DenCommitBindingClock k p) =
+  "den kind " <+> Quote (QName k.text) <+> "'s commit binding " <+> Quote (QName p.text) <+> " to the clock"
+unimplementedDoc (DenCommitThroughLoad k u) =
+  "den kind " <+> Quote (QName k.text) <+> "'s commit through the load " <+> Quote (QName u.text)
+unimplementedDoc (DenCommitChangeReadsNoParameter k u r q) =
+  "den kind " <+> Quote (QName k.text) <+> "'s commit through " <+> Quote (QName u.text) <+> ", whose change of " <+> Quote (QName r.text) <+> " reads no relation parameter " <+> Quote (QName q.text)
+unimplementedDoc (DenCommitChangeUnguarded k u r) =
+  "den kind " <+> Quote (QName k.text) <+> "'s commit through " <+> Quote (QName u.text) <+> ", whose change of " <+> Quote (QName r.text) <+> " den cannot guard by the claim's lease"
+unimplementedDoc (DenCommitParameterOfEnd k u q) =
+  "den kind " <+> Quote (QName k.text) <+> "'s commit through " <+> Quote (QName u.text) <+> ", whose parameter " <+> Quote (QName q.text)
+    <+> " is one of the end's own"
+unimplementedDoc (DenWriterOutsideLayer w) =
+  "den flow writer " <+> Quote (QName w.text) <+> " outside its flow's schema layer"
+
+
 ||| A refusal's message, without its location: what Idris's macros report at their call.
 public export
 refusalDoc : RefusalKind -> Doc
-refusalDoc (NotImplemented construct) = "this engine does not implement " <+> EngineText construct <+> " yet"
+refusalDoc (NotImplemented construct) = "this engine does not implement " <+> unimplementedDoc construct <+> " yet"
 refusalDoc (NothingGiven what) = "nothing is given for " <+> EngineText what <+> "; it needs at least one"
 refusalDoc (InvalidLiteral what (IntegerOutsideSafeRange v)) =
   "the " <+> EngineText what <+> " " <+> Numeral v <+> " is outside the safe integer range -(2^53 - 1) to 2^53 - 1; write it as an exact value"

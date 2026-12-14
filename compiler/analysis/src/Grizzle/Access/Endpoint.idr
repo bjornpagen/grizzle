@@ -190,11 +190,11 @@ proveProgram : CheckedSchema -> (views : PolicyViews) -> ServedProgram -> Outcom
 proveProgram cs views (MkServed (ReadLogical ir) who) =
   andThen (gatherAll (\p => proveReadFor cs views p ir) who) $ \ps => case ps of
     (p :: rest) => Done (ProvedReadOf (MkProvedRead ir (refOf (ReadLogical ir)) (MkNonEmpty p rest)))
-    [] => Refused (MkNonEmpty (MkRefusal (InDescription (programAt (ReadLogical ir))) (NotImplemented "a read no principal serves")) [])
+    [] => Refused (MkNonEmpty (MkRefusal (InDescription (programAt (ReadLogical ir))) (NotImplemented ReadNoPrincipalServes)) [])
 proveProgram cs views (MkServed (WriteLogical ir) who) =
   andThen (gatherAll (\p => proveWriteFor cs views p ir) who) $ \ps => case ps of
     (p :: rest) => Done (ProvedWriteOf (MkProvedWrite ir (refOf (WriteLogical ir)) (MkNonEmpty p rest)))
-    [] => Refused (MkNonEmpty (MkRefusal (InDescription (programAt (WriteLogical ir))) (NotImplemented "a write no principal serves")) [])
+    [] => Refused (MkNonEmpty (MkRefusal (InDescription (programAt (WriteLogical ir))) (NotImplemented WriteNoPrincipalServes)) [])
 
 -- The program proof of `path` for `principal`, among a catalogue's.
 proofFor : TotalMap DeclPath (List (ProvedProgram views)) -> DeclPath -> DeclPath -> Lookup (ProvedProgram views)
@@ -277,4 +277,4 @@ proveAccess cs _ sp ls =
     noMaintenance : List (DeclPath, m) -> Outcome ()
     noMaintenance [] = Done ()
     noMaintenance (_ :: _) =
-      Refused (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented "a stored relation's maintenance write (its access proof)")) [])
+      Refused (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented StoredMaintenanceWriteAccess)) [])

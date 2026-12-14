@@ -85,8 +85,8 @@ kinds pg rs = case (checkSchema pg) (inputOf $ describeAll rs) of
   Refused qs => map (.kind) (neToList qs)
   _ => []
 
-refusedWith : (0 pg : Pg19Assumed) -> String -> RelationDesc -> Bool
-refusedWith pg what r = any (\k => case k of { NotImplemented t => t == what; _ => False }) ((kinds pg) [r])
+refusedWith : (0 pg : Pg19Assumed) -> (Unimplemented -> Bool) -> RelationDesc -> Bool
+refusedWith pg what r = any (\k => case k of { NotImplemented t => what t; _ => False }) ((kinds pg) [r])
 
 -- Counts(x, n) :- Base(x, _), n = count: one row per x, so (x) is a key of it.
 countName : Name
@@ -105,8 +105,13 @@ isNotImplied _ = False
 notImplied : (0 pg : Pg19Assumed) -> RelationDesc -> Bool
 notImplied pg r = any isNotImplied ((kinds pg) [r])
 
-cycleText : String
-cycleText = "a derived relation that reads itself through derived relations (a recursive body reads itself as self)"
+cycle : RefusalKind -> Bool
+cycle (NotImplemented DerivedReadsItself) = True
+cycle _ = False
+
+shapedBody : Unimplemented -> Bool
+shapedBody DerivedOverShapedBody = True
+shapedBody _ = False
 
 check : String -> Bool -> IO Bool
 check what ok = do
@@ -161,7 +166,7 @@ derivedChecks = do
           (any (\k => case k of { SumFieldNamedTag _ a => a.text == "circle"; _ => False })
              ((sumKinds pg) (shape [MkSumArm (MkName "circle" Refl) [MkAttribute (MkName "tag" Refl) boolT] CheckNone])))
   d3 <- check "a derived relation over an ordered body is refused"
-          ((refusedWith pg) "a derived relation over a nested, ordered, limited, nearest or paged body"
+          ((refusedWith pg) shapedBody
              (derived (MkNonEmpty x [y]) (RelOrder (RelRules (MkNonEmpty rule [])) (MkNonEmpty (MkOrdering x Ascending) []))))
   d4 <- check "a key naming an attribute the heading lacks is refused as unknown, never as narrower"
           (case (kinds pg) [derived (MkNonEmpty x [z]) (RelRules (MkNonEmpty rule []))] of
@@ -171,7 +176,7 @@ derivedChecks = do
           (any (\k => case k of { KeyRepeatsAttribute _ "x" => True; _ => False })
              ((kinds pg) [derived (MkNonEmpty x [y, x]) (RelRules (MkNonEmpty rule []))]))
   d6 <- check "two derived relations reading each other are both refused as a cycle"
-          (length (filter (\k => case k of { NotImplemented t => t == cycleText; _ => False })
+          (length (filter cycle
              ((kinds pg) [derivedNamed view (MkNonEmpty x [y]) (RelRules (MkNonEmpty (ruleOver other) [])),
                      derivedNamed other (MkNonEmpty x [y]) (RelRules (MkNonEmpty (ruleOver view) []))])) == 2)
   d7 <- check "a derived relation reading another derived relation is admitted"
@@ -196,7 +201,7 @@ derivedChecks = do
   d13 <- check "a tuple constraint over a derived relation is refused, never a table CHECK (Build's internal error unreachable)"
           (case (checkSchema pg) (inputOf $ describeWith [derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty rule []))]
                                [MkConstraint (MkName "ViewCheck" Refl) Hidden (RuleTuple view (ExprField x))]) of
-             Refused rs => any (\q => case q.kind of { NotImplemented t => t == "a tuple constraint over a derived relation"; _ => False }) (neToList rs)
+             Refused rs => any (\q => case q.kind of { NotImplemented TupleConstraintOverDerived => True; _ => False }) (neToList rs)
              _ => False)
   d14 <- check "control: the same tuple constraint over the base relation is admitted"
           (case (checkSchema pg) (inputOf $ describeWith [derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty rule []))]
@@ -228,7 +233,7 @@ derivedChecks = do
   pure (all id (the (List Bool) [d1, d2, k1, k2, k3, k4, k5, k6, k7, k8, g1, g2, s1, s2, s3, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, t1, t2, t3, t4, t5, t6, t7]))
   where
     cycles : (0 pg : Pg19Assumed) -> List RelationDesc -> Nat
-    cycles pg rs = length (filter (\k => case k of { NotImplemented t => t == cycleText; _ => False }) ((kinds pg) rs))
+    cycles pg rs = length (filter cycle ((kinds pg) rs))
 
     -- View(x, y) :- Base(x, y), not from(x, y).
     antiOver : Name -> RuleDesc

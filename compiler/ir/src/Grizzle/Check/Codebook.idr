@@ -114,17 +114,17 @@ nextEnumCodes at q prev e =
       case (st, r.order) of
         (Ordered, Ordered) =>
           if keptNow /= filter (\h => elem h hs) kept
-            then refuseAt at (NotImplemented ("reordering the kept handles of the ordered enumeration " ++ q.name))
+            then refuseAt at (NotImplemented (ReorderingKeptHandles q))
             else if not (suffixOfDeclared hs new)
-              then refuseAt at (NotImplemented ("a handle of the ordered enumeration " ++ q.name ++ " declared before a kept one"))
+              then refuseAt at (NotImplemented (HandleBeforeKept q))
               else fits (MkEnumCodes q st (slots ++ map Live new))
         (Unordered, Unordered) => fits (MkEnumCodes q st (slots ++ map Live new))
-        _ => refuseAt at (NotImplemented ("changing whether the enumeration " ++ q.name ++ " is ordered"))
+        _ => refuseAt at (NotImplemented (ChangingOrderedness q))
   where
     -- A code is a smallint, never reused: an enumeration's slots, retired ones included, number at most 32768.
     fits : EnumCodes -> Outcome EnumCodes
     fits r = if length r.slots <= maxSlots then Done r
-               else refuseAt at (NotImplemented ("the enumeration " ++ q.name ++ " past 32768 codes, retired ones included"))
+               else refuseAt at (NotImplemented (EnumerationPastCodes q))
     -- Every new handle stands after every kept one in the declared order: the new ones are a suffix of it.
     suffixOfDeclared : List String -> List String -> Bool
     suffixOfDeclared hs new = drop (minus (length hs) (length new)) hs == new

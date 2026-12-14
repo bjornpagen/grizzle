@@ -44,7 +44,7 @@ refuse : Site -> AccessReason -> Outcome a
 refuse s why = Refused (MkNonEmpty (MkRefusal (InDescription s.siteAt) (AccessRefused s.sitePrincipal s.siteProgram why)) [])
 
 export
-notYet : Site -> String -> Outcome a
+notYet : Site -> Unimplemented -> Outcome a
 notYet s what = Refused (MkNonEmpty (MkRefusal (InDescription s.siteAt) (NotImplemented what)) [])
 
 export
@@ -210,10 +210,6 @@ occurrence s v eqs used i q hd =
         ([], c :: cs) => refuse s (ReadOutsideView q (MissingConditions (MkNonEmpty c cs)) 0)
         (a :: as, c :: cs) => refuse s (ReadOutsideView q (MissingAttributesAndConditions (MkNonEmpty a as) (MkNonEmpty c cs)) 0)
 
-export
-callRefused : String
-callRefused = "a function call where an access proof reads (its body's reads are not yet known to the access proofs)"
-
 ||| A region's atoms, each with its row (the last atom is row 0).
 atomsAt : Site -> (QualName -> ReadGrant) -> List ClaimEq -> List (Nat, Nat) -> Nat -> Atoms renv cenv out -> Outcome Reading
 atomsAt _ _ _ _ _ AtomsNil = Done nothingRead
@@ -234,7 +230,7 @@ atomsAt s v eqs used i (AtomsSnoc rest a) =
 ||| term that may raise is recorded wherever it stands, since PostgreSQL may move it next to a hidden row (a subquery
 ||| pulled up turns a projected term into a qual; a qual over grouping columns is pushed below the grouping).
 conditionsOf : Site -> Effects -> Outcome Conditions
-conditionsOf s CallsFunction = notYet s callRefused
+conditionsOf s CallsFunction = notYet s CallWhereAccessProofReads
 conditionsOf _ MayRaise = Done SomeMayRaise
 conditionsOf _ Pure = Done AllLeakproof
 
@@ -316,9 +312,9 @@ readingWith s grants terms =
   andThen (mapOutcome joinAll (gatherAll (\(MkSomeRel _ _ _ r) => termReading s grants r) terms)) $ \r =>
   case (r.claimBound, r.conditions, r.ordering) of
     (_ :: _, SomeMayRaise, _) =>
-      notYet s "a term that can raise an error in a program reading a claim-bound relation (PostgreSQL may evaluate it on a hidden row)"
+      notYet s RaisingTermOverHiddenRow
     (_ :: _, _, TiesByLayout) =>
-      notYet s "an order that does not decide every row in a program reading a claim-bound relation (ties are broken by the rows' physical layout, which a hidden row changes)"
+      notYet s UndecidedOrderOverHiddenRow
     _ => Done r
 
 ||| The terms checked against the principal's own views.
