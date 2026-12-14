@@ -132,17 +132,17 @@ framedDigest (t ::: ts) a as = around (\e => cat FnSha256 [e]) (go (frameOf (t, 
     go acc (x :: xs) = go (concat2 acc (frameOf x)) xs
 
 text : (s : String) -> {auto 0 noNul : hasNul s = False} -> SqlExpr NotNull
-text s = ELit (LitText s noNul)
+text s = ELit (LitText (MkPgText s noNul))
 
 int : Integer -> SqlExpr NotNull
 int n = ELit (LitInt n)
 
 regconfig : SearchConfig -> SqlExpr NotNull
-regconfig SearchSimple = ELit (LitTyped (TyBuiltin TRegconfig) "simple" Refl)
-regconfig SearchEnglish = ELit (LitTyped (TyBuiltin TRegconfig) "english" Refl)
+regconfig SearchSimple = ELit (LitTyped (TyBuiltin TRegconfig) (pgText "simple"))
+regconfig SearchEnglish = ELit (LitTyped (TyBuiltin TRegconfig) (pgText "english"))
 
 epoch : SqlExpr NotNull
-epoch = ELit (LitTyped (TyBuiltin TDate) "1970-01-01" Refl)
+epoch = ELit (LitTyped (TyBuiltin TDate) (pgText "1970-01-01"))
 
 isIntegralTy : ScalarTy -> Bool
 isIntegralTy TyInt2 = True

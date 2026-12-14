@@ -172,7 +172,7 @@ bytea = TyBuiltin TBytea
 -- A text literal the code itself states.
 export
 lit : (s : String) -> {auto 0 ok : hasNul s = False} -> SqlExpr NotNull
-lit s = ELit (LitText s ok)
+lit s = ELit (LitText (MkPgText s ok))
 
 ||| An installation's state: ready (serving its accepted contracts) or migrating (fenced before a breaking change).
 ||| Each is written as its one literal, never a text a caller supplies.

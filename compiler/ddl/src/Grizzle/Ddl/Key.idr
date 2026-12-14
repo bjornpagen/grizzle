@@ -408,7 +408,7 @@ typeRefs (TyArray t) acc = typeRefs t acc
 typeRefs _           acc = acc
 
 litRefs : SqlLit -> Acc
-litRefs (LitTyped t _ _)  acc = typeRefs t acc
+litRefs (LitTyped t _)  acc = typeRefs t acc
 litRefs (LitEmptyArray t) acc = typeRefs t acc
 litRefs _                 acc = acc
 

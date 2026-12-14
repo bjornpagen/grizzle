@@ -235,18 +235,31 @@ public export
 hasNul : String -> Bool
 hasNul s = elem '\0' (unpack s)
 
+||| A text PostgreSQL can hold: no U+0000 (a text column, a literal, a setting's value). Minted by `pgText` for a constant
+||| (its proof by evaluation) or by `textLit`/`typedLit` for a run-time text, which refuse U+0000.
+public export
+record PgText where
+  constructor MkPgText
+  raw : String
+  0 noNul : hasNul raw = False
+
+||| A constant's text, its U+0000-freedom proved by evaluation.
+public export
+pgText : (s : String) -> {auto 0 ok : hasNul s = False} -> PgText
+pgText s = MkPgText s ok
+
 public export
 data SqlLit : Type where
   LitBool : Bool -> SqlLit
   LitInt : Integer -> SqlLit
   -- an exact decimal: its sign, its digits as one natural number, and how many of them follow the point
   LitNumeric : (negative : Bool) -> (unscaled : Nat) -> (scale : Nat) -> SqlLit
-  LitText : (s : String) -> (0 noNul : hasNul s = False) -> SqlLit
+  LitText : PgText -> SqlLit
   -- a text the compiler prints of printable ASCII alone (a pattern's ARE): no U+0000 by its type
   LitAscii : AsciiText -> SqlLit
   LitBytes : Bytes -> SqlLit
   -- PostgreSQL's input text of a type: 'text'::type
-  LitTyped : SqlType -> (s : String) -> (0 noNul : hasNul s = False) -> SqlLit
+  LitTyped : SqlType -> PgText -> SqlLit
   -- the empty array of a type: '{}'::type[]
   LitEmptyArray : SqlType -> SqlLit
 
@@ -257,14 +270,14 @@ data TextLit = IsTextLit SqlLit | TextHasNul
 export
 textLit : String -> TextLit
 textLit s with (hasNul s) proof p
-  _ | False = IsTextLit (LitText s p)
+  _ | False = IsTextLit (LitText (MkPgText s p))
   _ | True = TextHasNul
 
 ||| A typed literal of a run-time input text, or the U+0000 that refuses it.
 export
 typedLit : SqlType -> String -> TextLit
 typedLit t s with (hasNul s) proof p
-  _ | False = IsTextLit (LitTyped t s p)
+  _ | False = IsTextLit (LitTyped t (MkPgText s p))
   _ | True = TextHasNul
 
 ------------------------------------------------------------------------------------------------------------------------

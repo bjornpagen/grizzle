@@ -38,7 +38,7 @@ data HelperDefinition : Type where
 -- so convert_to and convert_from over it depend on no setting, and the helper is IMMUTABLE where pg_proc holds the
 -- two STABLE.
 utf8 : SqlExpr NotNull
-utf8 = ELit (LitText "UTF8" Refl)
+utf8 = ELit (LitText (pgText "UTF8"))
 
 ||| Each fixed object's helper definition (Undefined for every fixed object that is no helper defined here).
 export

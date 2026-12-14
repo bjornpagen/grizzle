@@ -60,7 +60,7 @@ data Plain = PlainState SqlState | PlainSetting Setting | PlainMessage Message |
 
 ||| An escaped string constant, `E'…'`, by where its text comes from.
 data Esc
-  = EscText String
+  = EscText PgText
   | EscAscii AsciiText
   | EscBytes Bytes
   | EscIdent SqlIdent
@@ -338,7 +338,7 @@ tokChars (TPlain p) = '\'' :: doubling '\'' (unpack (case p of
   PlainReadCommitted => "read committed"
   PlainEmptyArray => "{}")) ++ ['\'']
 tokChars (TEsc e) = unpack (printTextLiteral (case e of
-  EscText s => s
+  EscText s => raw s
   EscAscii t => pack (map character t)
   EscBytes b => pack ('\\' :: 'x' :: concatMap hexByte (bytesToList b))
   EscIdent i => identText i
@@ -459,10 +459,10 @@ lit (LitNumeric True u Z) = castTo (parens (pu PMinus <+> nat u)) (TyBuiltin TNu
 lit (LitNumeric False u Z) = castTo (nat u) (TyBuiltin TNumeric)
 lit (LitNumeric True u sc) = parens (pu PMinus <+> STok (TDecimal u sc))
 lit (LitNumeric False u sc) = STok (TDecimal u sc)
-lit (LitText s _) = esc (EscText s)
+lit (LitText s) = esc (EscText s)
 lit (LitAscii t) = esc (EscAscii t)
 lit (LitBytes b) = castTo (esc (EscBytes b)) (TyBuiltin TBytea)
-lit (LitTyped t s _) = castTo (esc (EscText s)) t
+lit (LitTyped t s) = castTo (esc (EscText s)) t
 lit (LitEmptyArray t) = castTo (plain PlainEmptyArray) (TyArray t)
 
 export
@@ -672,7 +672,7 @@ parameters (param : Nat -> (Sql, SqlPrec))
 
     -- An expression at its own precedence, with the precedence it binds at.
     expr : SqlExpr n -> (Sql, SqlPrec)
-    expr (ELit l@(LitTyped _ _ _)) = (lit l, PCast)
+    expr (ELit l@(LitTyped _ _)) = (lit l, PCast)
     expr (ELit l@(LitBytes _)) = (lit l, PCast)
     expr (ELit l@(LitEmptyArray _)) = (lit l, PCast)
     expr (ELit l@(LitNumeric _ _ Z)) = (lit l, PCast)

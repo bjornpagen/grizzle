@@ -261,15 +261,15 @@ data AdviceText = AdviceOffText | AdviceOnText
 
 export
 adviceLit : AdviceText -> SqlExpr NotNull
-adviceLit AdviceOffText = ELit (LitText "Off" Refl)
-adviceLit AdviceOnText = ELit (LitText "On" Refl)
+adviceLit AdviceOffText = ELit (LitText (pgText "Off"))
+adviceLit AdviceOnText = ELit (LitText (pgText "On"))
 
 -- Each handshake fact read where the handshake statement runs, as the calling session: a SECURITY DEFINER function
 -- runs under its own pinned settings (its plan_cache_mode among them), so a session's settings are never read inside
 -- one. Only the installation's recorded advice mode needs the internals function (the definer reads its row).
 fact : HandshakeFact -> (SqlExpr NotNull, SqlType)
 fact HandshakeMode =
-  (ECase ((EBinOp OpEq (ECoalesce (ECurrentSettingMissingOk FeedbackWarnings) (ELit (LitText "" Refl))) (ELit (LitText "" Refl)), adviceLit AdviceOffText) ::: [])
+  (ECase ((EBinOp OpEq (ECoalesce (ECurrentSettingMissingOk FeedbackWarnings) (ELit (LitText (pgText "")))) (ELit (LitText (pgText ""))), adviceLit AdviceOffText) ::: [])
          (adviceLit AdviceOnText), text)
 fact HandshakeRecorded = (ECol (spell (Alias 0)) (spell (HandshakeColumn HandshakeRecorded)), text)
 fact HandshakeServerVersionNum = (ECast (ECurrentSetting ServerVersionNum) (TyBuiltin TInt4), TyBuiltin TInt4)
@@ -279,7 +279,7 @@ fact HandshakeGeqo = (ECast (ECurrentSetting Geqo) (TyBuiltin TBool), TyBuiltin 
 fact HandshakeGeqoThreshold = (ECast (ECurrentSetting GeqoThreshold) (TyBuiltin TInt4), TyBuiltin TInt4)
 fact HandshakeJoinCollapseLimit = (ECast (ECurrentSetting JoinCollapseLimit) (TyBuiltin TInt4), TyBuiltin TInt4)
 fact HandshakeFromCollapseLimit = (ECast (ECurrentSetting FromCollapseLimit) (TyBuiltin TInt4), TyBuiltin TInt4)
-fact HandshakeStash = (ECoalesce (ECurrentSettingMissingOk StashName) (ELit (LitText "" Refl)), text)
+fact HandshakeStash = (ECoalesce (ECurrentSettingMissingOk StashName) (ELit (LitText (pgText ""))), text)
 
 ||| The handshake's one row, every column one of allHandshakeFacts in its order, from one list: the projection and the
 ||| wire columns cannot differ. The session's settings are read as the calling session; the recorded advice mode is the

@@ -175,7 +175,7 @@ utf8ByteBound p (BytesAtMost n) = if n.value < 1 then mapOutcome cast (utf8Bound
 utf8Checks : JsonPath -> ByteBound -> Outcome (List (String, CheckPred))
 utf8Checks p b = mapOutcome (\n =>
     let fits = EBinOp OpLte (EFnCall (Catalog FnOctetLength) [EDomainValue]) (ELit (LitInt (natToInteger n)))
-        hex = EFnCall (Catalog FnEncode) [EDomainValue, ELit (LitText "hex" Refl)]
+        hex = EFnCall (Catalog FnEncode) [EDomainValue, ELit (LitText (pgText "hex"))]
         valid = EBinOp OpRegexMatch hex (ELit (LitAscii (printAre utf8Hex)))
     in [("utf8", PredCheck (ECase ((fits, valid) ::: []) (ELit (LitBool False))))]) (utf8Bound p b)
 

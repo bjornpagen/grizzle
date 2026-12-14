@@ -170,7 +170,7 @@ qtiNames = MkSqlNames (user "qti") (\_ => spellIn (UserSchema (user "qti")) (Use
 printerGoldens : List (String, String, String)
 printerGoldens =
   [ ("a shard frames each argument and reads its digest",
-      printExpr (scalarSql qtiNames (FnShard 4 Refl (SendText ::: [SendInt4])) [ELit (LitText "a" Refl), ELit (LitInt 7)]),
+      printExpr (scalarSql qtiNames (FnShard 4 Refl (SendText ::: [SendInt4])) [ELit (LitText (pgText "a")), ELit (LitInt 7)]),
       "\"__grizzle__qti\".shard_of(4, pg_catalog.sha256(pg_catalog.int8send(pg_catalog.octet_length(\"__grizzle__qti\".utf8_bytes(E'a'))::int8) || \"__grizzle__qti\".utf8_bytes(E'a') || (pg_catalog.int8send(pg_catalog.octet_length(pg_catalog.int4send(7))::int8) || pg_catalog.int4send(7))))")
   , ("a digest frames each argument's binary send form, never its text: numeric by trim_scale, a timestamp by its send",
       printExpr (scalarSql qtiNames (FnFramedSha256 (SendNumeric NumericAny ::: [SendTimestamp])) [p 0, p 1]),
@@ -179,7 +179,7 @@ printerGoldens =
       printExpr (EBinOp OpCosineDistance (ECast (p 0) (TyVector 3)) (ECast (p 1) (TyVector 3))),
       "$1::grizzle__extensions.vector(3) OPERATOR(grizzle__extensions.<=>) $2::grizzle__extensions.vector(3)")
   , ("a text digest reads the UTF-8 bytes through the installed helper",
-      printExpr (scalarSql qtiNames (FnText Sha256Text) (the (Vect 1 (SqlExpr NotNull)) [ELit (LitText "a" Refl)])),
+      printExpr (scalarSql qtiNames (FnText Sha256Text) (the (Vect 1 (SqlExpr NotNull)) [ELit (LitText (pgText "a"))])),
       "pg_catalog.sha256(\"__grizzle__qti\".utf8_bytes(E'a'))")
   , ("OR under AND", printExpr (EBinOp OpAnd (EBinOp OpOr (col 0 "a1") (col 0 "x")) (col 0 "ZZ")), "(g__0.\"a1\" OR g__0.\"x\") AND g__0.\"ZZ\"")
   , ("AND under OR", printExpr (EBinOp OpOr (EBinOp OpAnd (col 0 "a1") (col 0 "x")) (col 0 "ZZ")), "g__0.\"a1\" AND g__0.\"x\" OR g__0.\"ZZ\"")
@@ -192,13 +192,13 @@ printerGoldens =
   , ("cast of a sum", printExpr (ECast (EBinOp OpAdd (p 0) (p 1)) (TyBuiltin TInt8)), "($1 + $2)::int8")
   , ("concatenation under equality", printExpr (EBinOp OpEq (EBinOp OpConcat (p 0) (p 1)) (p 2)), "$1 || $2 = $3")
   , ("multiplication over addition", printExpr (EBinOp OpMul (EBinOp OpAdd (p 0) (p 1)) (p 2)), "($1 + $2) * $3")
-  , ("text literal escaping", printExpr (ELit (LitText "it's a \\ test" Refl)), "E'it''s a \\\\ test'")
+  , ("text literal escaping", printExpr (ELit (LitText (pgText "it's a \\ test"))), "E'it''s a \\\\ test'")
   , ("quoted identifier", printQual (spellIn (UserSchema (user "qti")) (UserRelation (user "Item"))), "\"qti\".\"Item\"")
   , ("internals schema", printIdent (spell (InternalsSchema (user "qti"))), "\"__grizzle__qti\"")
   , ("total CASE", printExpr (ECase ((p 0, p 1) ::: []) (p 2)), "CASE WHEN $1 THEN $2 ELSE $3 END")
   , ("empty array", printExpr (EArray (TyBuiltin TText) []), "'{}'::text[]")
   , ("coalesce of a missing-ok setting",
-      printExpr (ECoalesce (ECurrentSettingMissingOk StashName) (ELit (LitText "" Refl))),
+      printExpr (ECoalesce (ECurrentSettingMissingOk StashName) (ELit (LitText (pgText "")))),
       "coalesce(current_setting(E'pg_stash_advice.stash_name', true), E'')")
   , ("a negative decimal", printExpr (ELit (LitNumeric True 1205 3)), "(-1.205)")
   , ("a decimal below one", printExpr (ELit (LitNumeric False 5 3)), "0.005")
