@@ -399,6 +399,42 @@ if required "$g/shop.ddl.sql"; then
 	out=$(derived_call "$fan" "'{\"dan\"}', '{\"tea\"}'" || true)
 	derived_refused "a fan of no review" "$out" fanReviews '{"(dan,tea)"}'
 	echo "pg19-qti: set-wise checks into a derived parent admit valid writes and refuse violating ones, each probe seeking Review by its index"
+	# A child arriving while its only parent leaves (lane DERIVED-SIDE-LOCK): Mention's probe of Reviewer reads Review
+	# plainly, so under READ COMMITTED it is the lock statement Analysis.Robust plans that keeps the two apart: Mention's
+	# write holds Review's relation lock shared, every writer of Review holds it exclusive. Session B calls the compiled
+	# Review write (taking that lock exclusive), then removes Review's row (ann, s1), the only parent of Mention (ann, s1),
+	# and holds its transaction open; session A calls the compiled Mention write for (ann, s1), which must wait on the
+	# advisory lock until B commits, then probe, see the parent gone and refuse 23514 mentionReviewed: no orphan commits.
+	# A plan that dropped either lock lets A probe B's uncommitted delete, pass, and commit an orphan once B commits.
+	# (No write removing a derived parent's row compiles yet, ProbeDerivedRowsOtherwise, so B's removal is the owner's.)
+	run "$d" -c "DELETE FROM \"Shop\".\"Mention\"" -c "DELETE FROM \"Shop\".\"Fan\""
+	addReview=$(write_of "$g" Review)
+	as_principal="LOAD 'pg_plan_advice'; SET ROLE \"l__Shop__till\"; SET ROLE \"r__Shop__clerk\"; SET grizzle_r.claims = '{}';"
+	race=$(mktemp -d)
+	coproc B { psql -X -q -A -t -d "$d" -v VERBOSITY=verbose >"$race/B" 2>&1; }
+	echo "BEGIN; $as_principal $addReview; EXECUTE $(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$addReview")('{\"bob\"}', '{\"ok\"}', '{\"Tea\"}', '{\"s1\"}'); RESET ROLE; DELETE FROM \"Shop\".\"Review\" WHERE author = 'ann'; SELECT 'B holds';" >&"${B[1]}"
+	for _ in $(seq 100); do grep -q "B holds" "$race/B" && break; sleep 0.1; done
+	if ! grep -q "B holds" "$race/B"; then
+		echo '\q' >&"${B[1]}"; wait
+		printf 'pg19-qti: the Review writer did not reach its delete:\n%s\n' "$(cat "$race/B")" >&2; exit 1
+	fi
+	coproc A { psql -X -q -A -t -d "$d" -v VERBOSITY=verbose >"$race/A" 2>&1; }
+	echo "BEGIN; $as_principal $mention; EXECUTE $(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$mention")('{\"ann\"}', '{\"s1\"}'); COMMIT; SELECT 'A done';" >&"${A[1]}"
+	# A waits on the advisory lock, or (a plan without it) runs to its end
+	waited=
+	for _ in $(seq 100); do
+		waited=$(run "$d" -c "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = 'advisory'")
+		[ -n "$waited" ] && break; grep -q "A done" "$race/A" && break; sleep 0.1
+	done
+	echo "COMMIT;" >&"${B[1]}"; echo '\q' >&"${B[1]}"; echo '\q' >&"${A[1]}"
+	wait
+	orphans=$(run "$d" -c "SELECT count(*) FROM \"Shop\".\"Mention\" AS m WHERE NOT EXISTS (SELECT 1 FROM \"Shop\".\"Review\" AS r WHERE r.sku = m.sku AND r.author = m.author)")
+	[ "$orphans" = 0 ] || { printf 'pg19-qti: a child arriving while its parent left committed %s orphan mention(s):\n%s\n' "$orphans" "$(cat "$race/A")" >&2; exit 1; }
+	[ -n "$waited" ] || { printf 'pg19-qti: the Mention write did not wait on the Review writer'"'"'s lock:\n%s\n' "$(cat "$race/A")" >&2; exit 1; }
+	grep -q "ERROR:  23514:" "$race/A" && grep -q "CONSTRAINT NAME:  mentionReviewed$" "$race/A" \
+		|| { printf 'pg19-qti: the Mention write was not refused after its parent left:\n%s\n' "$(cat "$race/A")" >&2; exit 1; }
+	rm -r "$race"
+	echo "pg19-qti: a child arriving while its only derived parent leaves waits on the Review writer's lock and is refused: 0 orphans"
 fi
 g="$here/golden/child-derived"
 if required "$g/shop.ddl.sql"; then
