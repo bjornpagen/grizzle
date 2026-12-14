@@ -30,12 +30,8 @@ joinWith sep (x :: xs) = x ++ rest xs
     rest (y :: ys) = sep ++ y ++ rest ys
 
 public export
-quotedList : List String -> String
-quotedList xs = joinWith ", " (map quoted xs)
-
-public export
 quotedNames : NonEmpty String -> String
-quotedNames ne = quotedList (neToList ne)
+quotedNames ne = joinWith ", " (map quoted (neToList ne))
 
 public export
 hexDigit : Int -> Char
@@ -198,53 +194,53 @@ rowForeign (CallsStable f) = "the stable function " ++ quoted f
 rowForeign (ReadsComputed a) = "the computed attribute " ++ quoted a
 rowForeign (ReadsRowAttribute a) = "the attribute " ++ quoted a ++ " of a row"
 
-||| A migration target as the author writes it, quoted as `qual` quotes a relation.
+||| A migration target as the author writes it, `<schema>.<relation>[.<attribute>]`, as a name `qual` quotes.
 public export
-target : MigrationTarget c -> String
-target (RelTarget (MkQualName (MkSchemaName s) n)) = quoted (s ++ "." ++ n)
-target (AttrTarget (MkQualName (MkSchemaName s) n) a) = quoted (s ++ "." ++ n ++ "." ++ a)
+targetName : MigrationTarget c -> QualName
+targetName (RelTarget q) = q
+targetName (AttrTarget (MkQualName sc n) a) = MkQualName sc (n ++ "." ++ a)
 
 public export
-anyTarget : AnyTarget -> String
-anyTarget (MkTarget t) = target t
+anyTargetName : AnyTarget -> QualName
+anyTargetName (MkTarget t) = targetName t
+
+||| The target a member's entry names, as any target.
+public export
+memberTarget : (m : AuthMember) -> AuthMemberTarget m -> AnyTarget
+memberTarget AuthRenames t = t
+memberTarget AuthDrops t = t
+memberTarget AuthFills t = MkTarget t
+
+||| The keys of an authorization's objects: the one table the reader reads them by and the messages name them by.
+public export
+authKey : AuthKey -> String
+authKey KeyRenames = "renames"
+authKey KeyDrops = "drops"
+authKey KeyFills = "fills"
+authKey KeyFrom = "from"
+authKey KeyTo = "to"
+authKey KeyColumn = "column"
+authKey KeyValue = "value"
 
 public export
-memberWord : AuthMember -> String
-memberWord AuthRenames = "renames"
-memberWord AuthDrops = "drops"
-memberWord AuthFills = "fills"
-
-conflictText : AuthConflict -> String
-conflictText (RenamedAndDropped t) = anyTarget t ++ " is both renamed and dropped; give it one of them"
-conflictText (DroppedWithAttributeRenamed r) =
-  target r ++ " is dropped while one of its attributes is renamed; give it one of them"
-conflictText (RenamedAndFilled a) = target a ++ " is both a rename's new name and filled; give it one of them"
-conflictText (DroppedAndFilled a) = target a ++ " is both dropped and filled; give it one of them"
-conflictText (WithinDropped a) = target a ++ " is an attribute of a relation this migration drops; name the relation alone"
+memberKey : AuthMember -> AuthKey
+memberKey AuthRenames = KeyRenames
+memberKey AuthDrops = KeyDrops
+memberKey AuthFills = KeyFills
 
 ||| An authorization entry's string member's key.
 public export
-fieldWord : AuthField -> String
-fieldWord FieldFrom = "from"
-fieldWord FieldTo = "to"
-fieldWord FieldColumn = "column"
+fieldKey : AuthField -> AuthKey
+fieldKey FieldFrom = KeyFrom
+fieldKey FieldTo = KeyTo
+fieldKey FieldColumn = KeyColumn
 
-||| An authorization object's members, by its shape: the reader's keys and the message's words.
+||| An authorization object's members, by its shape, in the shape's order.
 public export
-shapeKeys : AuthShape -> List String
-shapeKeys ShapeAuthorization = [memberWord AuthRenames, memberWord AuthDrops, memberWord AuthFills]
-shapeKeys ShapeRename = [fieldWord FieldFrom, fieldWord FieldTo]
-shapeKeys ShapeFill = [fieldWord FieldColumn, "value"]
-
-malformedText : AuthMalformed -> String
-malformedText (NotShape s) = "an object with exactly the members " ++ joinWith ", " (shapeKeys s)
-malformedText (FieldNotString f) = fieldWord f ++ " is a string"
-malformedText DropNotString = "a drop is a string"
-malformedText (MemberNotArray m) = memberWord m ++ " is an array"
-malformedText (NotQualified t) = shown t ++ " is not <schema>.<table>[.<column>]"
-malformedText (NotIdentifiers t) = shown t ++ " is not <schema>.<table>[.<column>] of identifiers"
-malformedText (FillOfRelation r) = "a fill names a column, not the relation " ++ target r
-malformedText (FillHoldsNul c) = "the fill of " ++ target c ++ " holds NUL, which no text column stores"
+shapeKeys : AuthShape -> List AuthKey
+shapeKeys ShapeAuthorization = [KeyRenames, KeyDrops, KeyFills]
+shapeKeys ShapeRename = [KeyFrom, KeyTo]
+shapeKeys ShapeFill = [KeyColumn, KeyValue]
 
 ||| A refusal's message, without its location: what Idris's macros report at their call.
 public export
@@ -447,21 +443,43 @@ formatRefusalKind (DropNotAuthorized (MkTarget (RelTarget r))) =
   "the next snapshot loses " ++ qual r ++ "; name it with --drop to drop it"
 formatRefusalKind (DropNotAuthorized (MkTarget (AttrTarget r a))) =
   "the next snapshot loses the attribute " ++ quoted a ++ " of " ++ qual r ++ "; name it with --drop to drop it"
-formatRefusalKind (DropUnused t) = "--drop " ++ anyTarget t ++ " names nothing this migration drops; drop the flag"
-formatRefusalKind (FillUnused c) = "--fill " ++ target c ++ " names no attribute this migration adds; drop the flag"
-formatRefusalKind (AuthorizationNameTwice AuthRenames t) = anyTarget t ++ " is given twice among the " ++ memberWord AuthRenames ++ "; give it once"
-formatRefusalKind (AuthorizationNameTwice AuthDrops t) = anyTarget t ++ " is given twice among the " ++ memberWord AuthDrops ++ "; give it once"
-formatRefusalKind (AuthorizationNameTwice AuthFills t) = target t ++ " is given twice among the " ++ memberWord AuthFills ++ "; give it once"
-formatRefusalKind (AuthorizationConflict c) = conflictText c
-formatRefusalKind (RenameToItself t) = "--rename renames " ++ anyTarget t ++ " to itself; drop it"
-formatRefusalKind (AuthorizationMalformed m) = "this authorization is malformed: " ++ malformedText m
+formatRefusalKind (DropUnused t) = "--drop " ++ qual (anyTargetName t) ++ " names nothing this migration drops; drop the flag"
+formatRefusalKind (FillUnused c) = "--fill " ++ qual (targetName c) ++ " names no attribute this migration adds; drop the flag"
+formatRefusalKind (AuthorizationNameTwice m t) = qual (anyTargetName (memberTarget m t)) ++ " is given twice among the "
+  ++ authKey (memberKey m) ++ "; give it once"
+formatRefusalKind (AuthorizationConflict (RenamedAndDropped t)) =
+  qual (anyTargetName t) ++ " is both renamed and dropped; give it one of them"
+formatRefusalKind (AuthorizationConflict (DroppedWithAttributeRenamed r)) =
+  qual (targetName r) ++ " is dropped while one of its attributes is renamed; give it one of them"
+formatRefusalKind (AuthorizationConflict (RenamedAndFilled a)) =
+  qual (targetName a) ++ " is both a rename's new name and filled; give it one of them"
+formatRefusalKind (AuthorizationConflict (DroppedAndFilled a)) =
+  qual (targetName a) ++ " is both dropped and filled; give it one of them"
+formatRefusalKind (AuthorizationConflict (WithinDropped a)) =
+  qual (targetName a) ++ " is an attribute of a relation this migration drops; name the relation alone"
+formatRefusalKind (RenameToItself t) = "--rename renames " ++ qual (anyTargetName t) ++ " to itself; drop it"
+formatRefusalKind (AuthorizationMalformed (NotShape s)) =
+  "this authorization is malformed: an object with exactly the members " ++ joinWith ", " (map authKey (shapeKeys s))
+formatRefusalKind (AuthorizationMalformed (FieldNotString f)) =
+  "this authorization is malformed: " ++ authKey (fieldKey f) ++ " is a string"
+formatRefusalKind (AuthorizationMalformed DropNotString) = "this authorization is malformed: a drop is a string"
+formatRefusalKind (AuthorizationMalformed (MemberNotArray m)) =
+  "this authorization is malformed: " ++ authKey (memberKey m) ++ " is an array"
+formatRefusalKind (AuthorizationMalformed (NotQualified t)) =
+  "this authorization is malformed: " ++ shown t ++ " is not <schema>.<table>[.<column>]"
+formatRefusalKind (AuthorizationMalformed (NotIdentifiers t)) =
+  "this authorization is malformed: " ++ shown t ++ " is not <schema>.<table>[.<column>] of identifiers"
+formatRefusalKind (AuthorizationMalformed (FillOfRelation r)) =
+  "this authorization is malformed: a fill names a column, not the relation " ++ qual (targetName r)
+formatRefusalKind (AuthorizationMalformed (FillHoldsNul c)) =
+  "this authorization is malformed: the fill of " ++ qual (targetName c) ++ " holds NUL, which no text column stores"
 formatRefusalKind (SnapshotUnreadable e) =
   "the committed snapshot does not read here: expected " ++ e ++ "; restore it from the migration that wrote it"
-formatRefusalKind (FillNotScalar c) = "--fill " ++ target c ++ " gives an object or an array; a fill is one string, integer or boolean"
+formatRefusalKind (FillNotScalar c) = "--fill " ++ qual (targetName c) ++ " gives an object or an array; a fill is one string, integer or boolean"
 formatRefusalKind (RenameAcrossClasses from to _) =
-  "--rename " ++ target from ++ "=" ++ target to ++ " renames across classes (a relation and an attribute); rename within one class"
+  "--rename " ++ qual (targetName from) ++ "=" ++ qual (targetName to) ++ " renames across classes (a relation and an attribute); rename within one class"
 formatRefusalKind (RenameAcrossRelations r a s b _) =
-  "--rename " ++ target (AttrTarget r a) ++ "=" ++ target (AttrTarget s b)
+  "--rename " ++ qual (targetName (AttrTarget r a)) ++ "=" ++ qual (targetName (AttrTarget s b))
     ++ " renames an attribute into another relation; rename it within its relation"
 
 ||| A refusal's message.

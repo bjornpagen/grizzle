@@ -74,6 +74,10 @@ data AuthShape = ShapeAuthorization | ShapeRename | ShapeFill
 public export
 data AuthField = FieldFrom | FieldTo | FieldColumn
 
+||| A key of an authorization's objects: its members and its entries' members.
+public export
+data AuthKey = KeyRenames | KeyDrops | KeyFills | KeyFrom | KeyTo | KeyColumn | KeyValue
+
 ||| What an authorization's malformed node fails to be.
 public export
 data AuthMalformed : Type where

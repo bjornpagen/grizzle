@@ -125,9 +125,9 @@ lookupMember _ [] = Missing
 lookupMember k ((n, v) :: ms) = if n == k then Found v else lookupMember k ms
 
 ||| Each key's value among the members, in the keys' order.
-valuesOf : List (String, Json) -> Vect n String -> Lookup (Vect n Json)
+valuesOf : List (String, Json) -> Vect n AuthKey -> Lookup (Vect n Json)
 valuesOf _ [] = Found []
-valuesOf ms (k :: ks) = case lookupMember k ms of
+valuesOf ms (k :: ks) = case lookupMember (authKey k) ms of
   Found v => case valuesOf ms ks of
     Found vs => Found (v :: vs)
     Missing => Missing
@@ -145,7 +145,7 @@ exactly p s _ = malformed p (NotShape s)
 
 stringAt : JsonPath -> AuthField -> Json -> Outcome String
 stringAt _ _ (JString s) = Done s
-stringAt p f _ = malformed (p ++ [AtKey (fieldWord f)]) (FieldNotString f)
+stringAt p f _ = malformed (p ++ [AtKey (authKey (fieldKey f))]) (FieldNotString f)
 
 ||| Whether a name part is an author's name as Name spells one (letters, digits and '_', within PostgreSQL's
 ||| identifier length, no reserved prefix).
@@ -195,8 +195,8 @@ renameEntry : (JsonPath, Json) -> Outcome RenameEntry
 renameEntry (p, j) =
   exactly p ShapeRename j `andThen` \vs => case vs of
     [from, to] =>
-      both (stringAt p FieldFrom from `andThen` nameAt (p ++ [AtKey (fieldWord FieldFrom)]))
-           (stringAt p FieldTo to `andThen` nameAt (p ++ [AtKey (fieldWord FieldTo)])) `andThen` \(f, t) =>
+      both (stringAt p FieldFrom from `andThen` nameAt (p ++ [AtKey (authKey KeyFrom)]))
+           (stringAt p FieldTo to `andThen` nameAt (p ++ [AtKey (authKey KeyTo)])) `andThen` \(f, t) =>
       renameOf p f t
 
 dropEntry : (JsonPath, Json) -> Outcome DropEntry
@@ -215,7 +215,7 @@ fillEntry : (JsonPath, Json) -> Outcome FillEntry
 fillEntry (p, j) =
   exactly p ShapeFill j `andThen` \vs => case vs of
     [column, v] =>
-      let at = p ++ [AtKey (fieldWord FieldColumn)] in
+      let at = p ++ [AtKey (authKey KeyColumn)] in
       (stringAt p FieldColumn column `andThen` nameAt at) `andThen` \q => case q of
         MkTarget (AttrTarget r c) => mapOutcome (MkFillEntry p r c) (fillValue (p ++ [AtKey "value"]) (AttrTarget r c) v)
         MkTarget (RelTarget r) => malformed at (FillOfRelation (RelTarget r))
@@ -305,9 +305,9 @@ decodeAuthorization j =
   let p = the JsonPath [] in
   exactly p ShapeAuthorization j `andThen` \vs => case vs of
     [renames, drops, fills] =>
-      both (arrayAt (p ++ [AtKey (memberWord AuthRenames)]) AuthRenames renames `andThen` gatherAll renameEntry)
-           (both (arrayAt (p ++ [AtKey (memberWord AuthDrops)]) AuthDrops drops `andThen` gatherAll dropEntry)
-                 (arrayAt (p ++ [AtKey (memberWord AuthFills)]) AuthFills fills `andThen` gatherAll fillEntry)) `andThen` \(rs, (ds, fs)) =>
+      both (arrayAt (p ++ [AtKey (authKey KeyRenames)]) AuthRenames renames `andThen` gatherAll renameEntry)
+           (both (arrayAt (p ++ [AtKey (authKey KeyDrops)]) AuthDrops drops `andThen` gatherAll dropEntry)
+                 (arrayAt (p ++ [AtKey (authKey KeyFills)]) AuthFills fills `andThen` gatherAll fillEntry)) `andThen` \(rs, (ds, fs)) =>
       let a = MkMigrationAuth rs ds fs
           problems = twice AuthRenames (map (\e => (e.renameAt ++ [AtKey "from"], fst (renameTargets e.target))) rs)
                      ++ twice AuthRenames (map (\e => (e.renameAt ++ [AtKey "to"], snd (renameTargets e.target))) rs)
