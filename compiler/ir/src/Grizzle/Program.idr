@@ -36,7 +36,7 @@ data Stmt : Type where
   MkStmt : (content : ContentName) -> (text : String) -> Advice -> (params : List SqlType) -> (columns : List Column)
         -> Stmt
 
-||| The statement's protocol name: `s_` and its content name.
+||| The statement's protocol name: `s__` and its content name.
 export
 stmtName : Stmt -> SqlIdent
 stmtName (MkStmt c _ _ _ _) = spell (Content Statement c)
@@ -82,7 +82,7 @@ stmtContent text advice params columns =
       ++ [framed (show (length columns))]
       ++ concatMap (\c => [framed (name c), framed (wireTypeText (type c))]) columns)
 
-||| The one way to make a Stmt: its text printed, its name `s_` and the base32 SHA-256 of its text, parameter types,
+||| The one way to make a Stmt: its text printed, its name `s__` and the base32 SHA-256 of its text, parameter types,
 ||| columns and advice (domain-separated), so one name never denotes two statements.
 export
 mkStmt : SelectStmt -> Advice -> List SqlType -> List Column -> Stmt
@@ -90,7 +90,7 @@ mkStmt q advice params columns =
   let text = printSelect q in
   MkStmt (contentNameOf (sha256Domain (digestDomain "grizzle.statement.v1" Refl) (stmtContent text advice params columns))) text advice params columns
 
--- The verifier's prepared name of a statement: `v_` and the statement's own content name.
+-- The verifier's prepared name of a statement: `v__` and the statement's own content name.
 verifyName : Stmt -> SqlIdent
 verifyName (MkStmt c _ _ _ _) = spell (Content VerifyPrepared c)
 
@@ -120,7 +120,7 @@ record RoleCall where
   role : UserName
   call : Stmt
 
-||| A staging table a load fills: `COPY "__grizzle_<root>".st_… (columns) FROM STDIN (FORMAT binary)`.
+||| A staging table a load fills: `COPY "__grizzle__<root>".st__… (columns) FROM STDIN (FORMAT binary)`.
 public export
 record StagingTableCopy where
   constructor MkStagingTableCopy
@@ -201,7 +201,7 @@ programStmts (LoadProgram _ _ cs rs) = map call (forget cs) ++ readAfters rs
 ------------------------------------------------------------------------------------------------------------------------
 -- The login
 
-||| One statement the elected verifier plans: PREPARE under its `v_` name with its parameter types, then EXPLAIN
+||| One statement the elected verifier plans: PREPARE under its `v__` name with its parameter types, then EXPLAIN
 ||| EXECUTE with typed literals (planning only), one text per plan-advice mode (PLAN_ADVICE is an EXPLAIN option only
 ||| with pg_plan_advice loaded); the runtime runs the server's mode's.
 public export
@@ -235,7 +235,7 @@ verifyCase s args =
     paramList [] = ""
     paramList ts = "(" ++ joinBy ", " (map printType ts) ++ ")"
 
-||| A grizzle role a login may enter: its name and the PostgreSQL read role its calls run as (`r_<role>`).
+||| A grizzle role a login may enter: its name and the PostgreSQL read role its calls run as (`r__<root>__<role>`).
 public export
 record RoleBinding where
   constructor MkRoleBinding

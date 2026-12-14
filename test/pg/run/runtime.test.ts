@@ -320,7 +320,7 @@ export const everyDrawnSequenceOfCallsAnswersWhatTheContractStatesOverTheModelsS
 						const clone = yield* db
 						const member = clone.member
 						const connection: Pg.ClientConfig = {
-							user: "l_qti_web",
+							user: "l__qti__web",
 							password: "web",
 							database: clone.name,
 							port: member.port,
@@ -332,7 +332,7 @@ export const everyDrawnSequenceOfCallsAnswersWhatTheContractStatesOverTheModelsS
 							Effect.promise(() => superuserClient(member, clone.name)),
 							(client) =>
 								Effect.promise(() =>
-									client.query(`UPDATE "__grizzle_qti".installation SET contracts = '{}'`)
+									client.query(`UPDATE "__grizzle__qti".installation SET contracts = '{}'`)
 								),
 							(client) => Effect.promise(() => client.end())
 						).pipe(Effect.asVoid)

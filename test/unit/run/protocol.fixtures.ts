@@ -40,10 +40,10 @@ const statement = (name: string, text: string, advice: string): Statement => ({
 
 const encodedOf = <A>(value: A): Encoded<A> => ({ tag: "Encoded", value })
 
-/** The fixture's role: claims `{ sub }`, run as `r_author`. */
+/** The fixture's role: claims `{ sub }`, run as `r__qti__author`. */
 const author: Role<"author", { readonly sub: string }> = {
 	name: "author",
-	dbRole: "r_author",
+	dbRole: "r__qti__author",
 	claims: () => encodedOf({ sub: "user_1" }),
 	json: (claims) => `{"sub":"${claims.sub}"}`
 }
@@ -59,23 +59,23 @@ const login: Login<"web", { readonly author: typeof author }> = {
 	slaMillis: 20,
 	fence: {
 		sqlstate: "GZ001",
-		constraint: "grizzle_fence",
-		diagnose: statement("s_diagnose", "SELECT diagnose($1)", "")
+		constraint: "grizzle__fence",
+		diagnose: statement("s__diagnose", "SELECT diagnose($1)", "")
 	},
-	domains: [{ constraint: "ItemId_check", domain: "ItemId" }],
-	prologue: statement("s_prologue", "SELECT prologue($1, $2, $3, $4, $5)", ""),
+	domains: [{ constraint: "pattern__check", domain: "ItemId" }],
+	prologue: statement("s__prologue", "SELECT prologue($1, $2, $3, $4, $5)", ""),
 	cacheProbe: {
-		read: statement("s_probe_read", "SELECT n FROM probe", ""),
-		bump: statement("s_probe_bump", "SELECT bump()", "")
+		read: statement("s__probe_read", "SELECT n FROM probe", ""),
+		bump: statement("s__probe_bump", "SELECT bump()", "")
 	},
-	handshake: statement("s_handshake", "SELECT handshake()", ""),
+	handshake: statement("s__handshake", "SELECT handshake()", ""),
 	lease: {
-		statement: statement("s_lease", "SELECT lease_binding($1, $2)", ""),
+		statement: statement("s__lease", "SELECT lease_binding($1, $2)", ""),
 		ttlMillis: 3_600_000
 	},
 	verifier: {
 		lockKey: "42",
-		record: statement("s_record", "SELECT record_plan_verdict($1, $2, $3, $4)", ""),
+		record: statement("s__record", "SELECT record_plan_verdict($1, $2, $3, $4)", ""),
 		cases: []
 	},
 	roles: { author }
@@ -88,9 +88,9 @@ const titles: Read<{ readonly standard: string }, ReadonlyArray<string>, "author
 	roles: ["author"],
 	prepared: {
 		statement: statement(
-			"s_titles",
+			"s__titles",
 			'SELECT title FROM items WHERE standard = $1::"qti"."StandardId"',
-			"INDEX_SCAN(i items_standard)"
+			"INDEX_SCAN(i items__standard__idx)"
 		),
 		encode: (i) => encodedOf([i.standard])
 	},
@@ -110,7 +110,7 @@ const align: Write<
 	roles: ["author"],
 	calls: {
 		author: {
-			statement: statement("s_align", "SELECT * FROM w_align($1)", ""),
+			statement: statement("s__align", "SELECT * FROM w__align($1)", ""),
 			encode: (i) => encodedOf([i.item])
 		}
 	},
@@ -118,7 +118,7 @@ const align: Write<
 	refusals: [
 		{
 			sqlstate: "23505",
-			constraint: "alignment_pkey",
+			constraint: "alignment__pkey",
 			id: "Alignment.key",
 			violating: { tag: "Detail", decode: (detail) => [detail] }
 		},
@@ -129,7 +129,7 @@ const align: Write<
 			violating: {
 				tag: "Read",
 				prepared: {
-					statement: statement("s_violating", "SELECT item FROM alignment WHERE item = $1", ""),
+					statement: statement("s__violating", "SELECT item FROM alignment WHERE item = $1", ""),
 					encode: (i) => encodedOf([i.item])
 				},
 				decode: (cells) => cells[0] ?? ""
@@ -177,15 +177,15 @@ const handshakeRow: ReadonlyArray<string> = [
 /** The default reply: each statement's ordinary answer. */
 const ordinary = (sent: Sent): Reply => {
 	switch (sent.name) {
-		case "s_handshake":
+		case "s__handshake":
 			return { tag: "Ok", command: "SELECT", rows: [handshakeRow] }
-		case "s_titles":
+		case "s__titles":
 			return { tag: "Ok", command: "SELECT", rows: [[text("a")], [text("b")]] }
-		case "s_align":
+		case "s__align":
 			return { tag: "Ok", command: "SELECT", rows: [[text("aligned")]] }
-		case "s_diagnose":
+		case "s__diagnose":
 			return { tag: "Ok", command: "SELECT", rows: [[text("Migrated")]] }
-		case "s_violating":
+		case "s__violating":
 			return { tag: "Ok", command: "SELECT", rows: [] }
 		case "":
 			return {
@@ -354,11 +354,11 @@ const detailOf = (error: WriteError<"Alignment.key" | "Alignment.item">): string
 type Drawn = { readonly tag: "Ordinary" } | Reply
 
 const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
-	{ tag: "Server", code: "23505", constraint: "alignment_pkey", detail: "i_1", fatal: false },
+	{ tag: "Server", code: "23505", constraint: "alignment__pkey", detail: "i_1", fatal: false },
 	{ tag: "Server", code: "23503", constraint: "alignment_item_fkey", detail: "", fatal: false },
-	{ tag: "Server", code: "23514", constraint: "ItemId_check", detail: "", fatal: false },
-	{ tag: "Server", code: "23514", constraint: "some_table_check", detail: "", fatal: false },
-	{ tag: "Server", code: "GZ001", constraint: "grizzle_fence", detail: "", fatal: false },
+	{ tag: "Server", code: "23514", constraint: "pattern__check", detail: "", fatal: false },
+	{ tag: "Server", code: "23514", constraint: "some_table__check", detail: "", fatal: false },
+	{ tag: "Server", code: "GZ001", constraint: "grizzle__fence", detail: "", fatal: false },
 	{ tag: "Server", code: "42883", constraint: "", detail: "", fatal: false },
 	{ tag: "Server", code: "57014", constraint: "", detail: "", fatal: false },
 	{ tag: "Server", code: "25P04", constraint: "", detail: "", fatal: true },
@@ -398,9 +398,9 @@ const positionOf = (sent: Sent): number =>
 			: sent.text === "COMMIT"
 				? 3
 				: -1
-		: sent.name === "s_prologue"
+		: sent.name === "s__prologue"
 			? 1
-			: sent.name === "s_titles" || sent.name === "s_align"
+			: sent.name === "s__titles" || sent.name === "s__align"
 				? 2
 				: -1
 
@@ -456,13 +456,13 @@ export const modelOf = (
 			if (write && f.fatal && Option.exists(at, (i) => i === 3)) {
 				return commitUnknown
 			}
-			if (write && f.code === "23505" && f.constraint === "alignment_pkey") {
+			if (write && f.code === "23505" && f.constraint === "alignment__pkey") {
 				return { tag: "Error", error: "Refused", detail: "Alignment.key Confirmed i_1" }
 			}
 			if (write && f.code === "23503" && f.constraint === "alignment_item_fkey") {
 				return { tag: "Error", error: "Refused", detail: "Alignment.item ConcurrentChange" }
 			}
-			if (f.code === "23514" && f.constraint === "ItemId_check") {
+			if (f.code === "23514" && f.constraint === "pattern__check") {
 				return { tag: "Error", error: "DomainRefused", detail: "ItemId" }
 			}
 			if (f.code === "GZ001" || driftCodes.has(f.code) || Str.startsWith("23")(f.code)) {

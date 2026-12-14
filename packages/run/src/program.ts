@@ -204,7 +204,7 @@ export interface PageOf<Row> {
 }
 
 /**
- * A write: one call of its installed SECURITY DEFINER function (`SELECT * FROM "__grizzle_<root>".w_…(…)`), owned by
+ * A write: one call of its installed SECURITY DEFINER function (`SELECT * FROM "__grizzle__<root>".w__…(…)`), owned by
  * the role's writer role. Its locks, strata, maintenance, constraint checks and per-statement advice are the
  * function's; its one row is the read-back, a content-addressed composite. Needs QueryDb.
  */
@@ -236,7 +236,7 @@ export interface Load<I, O, K extends string, R extends string> {
 
 /**
  * The fence. The prologue checks the binding's contract and raises `sqlstate` (GZ001) with `constraint`
- * (`grizzle_fence`) on a mismatch; on that, and on a catalog-drift SQLSTATE, the runtime discards the client and runs
+ * (`grizzle__fence`) on a mismatch; on that, and on a catalog-drift SQLSTATE, the runtime discards the client and runs
  * `diagnose($1 contract)` once on a fresh one, whose one `text` column names the StaleReason.
  */
 export interface Fence {

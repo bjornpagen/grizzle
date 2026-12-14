@@ -5,32 +5,32 @@
 			"bump": {
 				"advice": "",
 				"columns": [{ "name": "cache_probe_bump", "type": "int8" }],
-				"name": "s_7cynf2tvitydkirnqjop4g6eeb4d7fbj3agsis6ljqfazvmlki6q",
+				"name": "s__zyeugkki3rhwbmp2rc3lyqbe7jxadebqzzymcwyotyzb3mnsuuaq",
 				"params": [],
-				"text": "SELECT \"__grizzle_qti\".cache_probe_bump()"
+				"text": "SELECT \"__grizzle__qti\".cache_probe_bump()"
 			},
 			"read": {
 				"advice": "",
 				"columns": [{ "name": "n", "type": "int8" }],
-				"name": "s_47zexgmyrgmdx7yg5onhau5rfy2ru3rh4wgoy76hga6sjmjjemta",
+				"name": "s__ayp63alglkawdpjlixp2t2v6c5ue5yrb5rje7bo5egj4iltrheya",
 				"params": [],
-				"text": "SELECT g_0.n FROM \"__grizzle_qti\".cache_probe AS g_0"
+				"text": "SELECT g__0.n FROM \"__grizzle__qti\".cache_probe AS g__0"
 			}
 		},
 		"connections": 2,
 		"contractId": "ae0441790229890a6f78821490becdd1792035b06232752c2c0b7b55035bb2e7",
 		"domains": [
-			{ "constraint": "ItemId_check", "domain": "ItemId" },
-			{ "constraint": "StandardId_check", "domain": "StandardId" }
+			{ "constraint": "pattern__check", "domain": "ItemId" },
+			{ "constraint": "pattern__check", "domain": "StandardId" }
 		],
 		"fence": {
-			"constraint": "grizzle_fence",
+			"constraint": "grizzle__fence",
 			"diagnose": {
 				"advice": "",
 				"columns": [{ "name": "diagnose", "type": "text" }],
-				"name": "s_n5d447kugnbokm32ypngbfxuf7ymkmd3uvsaly7uqwdz4q57yoaa",
+				"name": "s__5bzertjohxg4lkcqe6g6ekmesqg7dacpy5j7rixv5uofvgcs6iva",
 				"params": ["text"],
-				"text": "SELECT \"__grizzle_qti\".diagnose($1)"
+				"text": "SELECT \"__grizzle__qti\".diagnose($1)"
 			},
 			"sqlstate": "GZ001"
 		},
@@ -49,22 +49,22 @@
 				{ "name": "from_collapse_limit", "type": "int4" },
 				{ "name": "stash", "type": "text" }
 			],
-			"name": "s_dcrn7o6hamnxyvbgmzchhxvtqeoqzzexjolwmzr3c4oqvbhdegkq",
+			"name": "s__edeerzl3mfxop53wdvd6gpow3zbuws24y5j63bru55wcl73kywvq",
 			"params": [],
-			"text": "SELECT * FROM \"__grizzle_qti\".handshake() AS g_0"
+			"text": "SELECT * FROM \"__grizzle__qti\".handshake() AS g__0"
 		},
 		"lease": {
 			"statement": {
 				"advice": "",
 				"columns": [{ "name": "lease_binding", "type": "bool" }],
-				"name": "s_7weg3iguotj6u4yozu6vtqcjtuuncpzrdr3rsars4jee7mwqfyuq",
+				"name": "s__njvce33xvoqkh34kl55p6s64nm7nool7bpfk47vquw36in7lcaoa",
 				"params": ["text", "text"],
-				"text": "SELECT \"__grizzle_qti\".lease_binding($1, $2)"
+				"text": "SELECT \"__grizzle__qti\".lease_binding($1, $2)"
 			},
 			"ttlMillis": 86400000
 		},
 		"loadConnections": 1,
-		"name": "l_qti_web",
+		"name": "l__qti__web",
 		"prologue": {
 			"advice": "",
 			"columns": [
@@ -75,30 +75,30 @@
 				{ "name": "set_config", "type": "text" },
 				{ "name": "fence", "type": "bool" }
 			],
-			"name": "s_tekc4xop4xeii7rqko46y4xupropgqidltdjuuh25rg2d5ku7ebq",
+			"name": "s__tw25d7o7ytmnymo5l6x5hey7l4pmrka2gypr62fygxgctltz5u2q",
 			"params": ["text", "text", "text", "text", "text"],
-			"text": "SELECT set_config(E'role', $1, true), set_config(E'statement_timeout', $2, true), set_config(E'lock_timeout', $2, true), set_config(E'grizzle_r.claims', $3, true), set_config(E'pg_plan_advice.advice', $4, true), \"__grizzle_qti\".fence($5)"
+			"text": "SELECT set_config(E'role', $1, true), set_config(E'statement_timeout', $2, true), set_config(E'lock_timeout', $2, true), set_config(E'grizzle_r.claims', $3, true), set_config(E'pg_plan_advice.advice', $4, true), \"__grizzle__qti\".fence($5)"
 		},
-		"roles": { "author": { "dbRole": "r_qti_author", "name": "author" } },
+		"roles": { "author": { "dbRole": "r__qti__author", "name": "author" } },
 		"slaMillis": 2000,
 		"verifier": {
 			"cases": [
 				{
 					"explain": {
-						"Off": "EXPLAIN (COSTS OFF, FORMAT JSON) EXECUTE v_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa(E'S.1')",
-						"On": "EXPLAIN (COSTS OFF, FORMAT JSON, PLAN_ADVICE) EXECUTE v_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa(E'S.1')"
+						"Off": "EXPLAIN (COSTS OFF, FORMAT JSON) EXECUTE v__odmqfqwo3qpduccyvnwpliqzwdotfootmedshhmd4sic3kergysa(E'S.1')",
+						"On": "EXPLAIN (COSTS OFF, FORMAT JSON, PLAN_ADVICE) EXECUTE v__odmqfqwo3qpduccyvnwpliqzwdotfootmedshhmd4sic3kergysa(E'S.1')"
 					},
-					"prepare": "PREPARE v_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa(\"qti\".\"StandardId\") AS SELECT g_0.\"title\" FROM \"qti\".\"Item\" AS g_0 WHERE g_0.\"standard\" = $1::\"qti\".\"StandardId\" ORDER BY g_0.\"id\"",
-					"statement": "s_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa"
+					"prepare": "PREPARE v__odmqfqwo3qpduccyvnwpliqzwdotfootmedshhmd4sic3kergysa(\"qti\".\"StandardId\") AS SELECT g__0.\"title\" FROM \"qti\".\"Item\" AS g__0 WHERE g__0.\"standard\" = $1::\"qti\".\"StandardId\" ORDER BY g__0.\"id\"",
+					"statement": "s__odmqfqwo3qpduccyvnwpliqzwdotfootmedshhmd4sic3kergysa"
 				}
 			],
 			"lockKey": "7368",
 			"record": {
 				"advice": "",
 				"columns": [{ "name": "record_plan_verdict", "type": "bool" }],
-				"name": "s_puq5m4xhhdl6awacgy7v7b7kvlb37lfpah2t5pbvss5ausxyximq",
+				"name": "s__ctdkwnxeg2zn5kf2jy7piv2t4lga7yqyebddtq6gajimqf5celka",
 				"params": ["text", "text", "text", "text[]"],
-				"text": "SELECT \"__grizzle_qti\".record_plan_verdict($1, $2, $3, $4::text[])"
+				"text": "SELECT \"__grizzle__qti\".record_plan_verdict($1, $2, $3, $4::text[])"
 			}
 		}
 	},
@@ -108,11 +108,11 @@
 			"name": "titles",
 			"prepared": {
 				"statement": {
-					"advice": "NO_GATHER(g_0)",
+					"advice": "NO_GATHER(g__0)",
 					"columns": [{ "name": "title", "type": "text" }],
-					"name": "s_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa",
+					"name": "s__odmqfqwo3qpduccyvnwpliqzwdotfootmedshhmd4sic3kergysa",
 					"params": ["\"qti\".\"StandardId\""],
-					"text": "SELECT g_0.\"title\" FROM \"qti\".\"Item\" AS g_0 WHERE g_0.\"standard\" = $1::\"qti\".\"StandardId\" ORDER BY g_0.\"id\""
+					"text": "SELECT g__0.\"title\" FROM \"qti\".\"Item\" AS g__0 WHERE g__0.\"standard\" = $1::\"qti\".\"StandardId\" ORDER BY g__0.\"id\""
 				}
 			},
 			"roles": ["author"],
@@ -127,24 +127,24 @@
 							{ "name": "item", "type": "\"qti\".\"ItemId\"" },
 							{ "name": "standard", "type": "\"qti\".\"StandardId\"" }
 						],
-						"name": "s_p5v266tbli2xtnh6iy67nwvgfwpzo45qbo2wgturf25dx5jqqera",
+						"name": "s__p2ugvnjhu7banj7xyfq2kbjot2qw6vkm7impyt3xzpl75pywgg7q",
 						"params": [
-							"\"__grizzle_qti\".\"t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa\"[]"
+							"\"__grizzle__qti\".\"t__hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa\"[]"
 						],
-						"text": "SELECT * FROM \"__grizzle_qti\".w_tharyyryh23o4bvfubqzqwlmizpd4fwd57jbfhcyt2kg7roleacq($1::\"__grizzle_qti\".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa[]) AS g_0"
+						"text": "SELECT * FROM \"__grizzle__qti\".w__tharyyryh23o4bvfubqzqwlmizpd4fwd57jbfhcyt2kg7roleacq($1::\"__grizzle__qti\".t__hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa[]) AS g__0"
 					}
 				}
 			},
 			"name": "align",
 			"refusals": [
 				{
-					"constraint": "Alignment_pkey",
+					"constraint": "Alignment__pkey",
 					"id": "Alignment.key",
 					"sqlstate": "23505",
 					"violating": { "tag": "Detail" }
 				},
 				{
-					"constraint": "Alignment_item_fkey",
+					"constraint": "item",
 					"id": "Alignment.item",
 					"sqlstate": "23503",
 					"violating": {
@@ -152,9 +152,9 @@
 							"statement": {
 								"advice": "",
 								"columns": [{ "name": "item", "type": "\"qti\".\"ItemId\"" }],
-								"name": "s_y2cagt53476cbmiho37uoqfwb6t4rhrg55jzfugog4dvrg52qwlq",
+								"name": "s__s6njjkzgs5nwjkifdzrfrwa6x7bc3ticlby6vczk22koilxnyrpq",
 								"params": ["\"qti\".\"ItemId\""],
-								"text": "SELECT g_0.\"item\" FROM \"qti\".\"Alignment\" AS g_0 WHERE g_0.\"item\" = $1::\"qti\".\"ItemId\""
+								"text": "SELECT g__0.\"item\" FROM \"qti\".\"Alignment\" AS g__0 WHERE g__0.\"item\" = $1::\"qti\".\"ItemId\""
 							}
 						},
 						"tag": "Read"
@@ -168,26 +168,26 @@
 			"form": {
 				"after": {
 					"statement": {
-						"advice": "NO_GATHER(g_0)",
+						"advice": "NO_GATHER(g__0)",
 						"columns": [
 							{ "name": "id", "type": "\"qti\".\"ItemId\"" },
 							{ "name": "title", "type": "text" }
 						],
-						"name": "s_augbaizixptdimgzacluabrd6pzmkk6kcbe2olqpolvt3qkbqpiq",
+						"name": "s__segssns4jy6awntgmnr2fa44o7vefja25vviz3tvsepc4xl4i3ha",
 						"params": ["\"qti\".\"ItemId\"", "int8"],
-						"text": "SELECT g_0.\"id\", g_0.\"title\" FROM \"qti\".\"Item\" AS g_0 WHERE g_0.\"id\" > $1::\"qti\".\"ItemId\" ORDER BY g_0.\"id\" LIMIT $2::int8"
+						"text": "SELECT g__0.\"id\", g__0.\"title\" FROM \"qti\".\"Item\" AS g__0 WHERE g__0.\"id\" > $1::\"qti\".\"ItemId\" ORDER BY g__0.\"id\" LIMIT $2::int8"
 					}
 				},
 				"first": {
 					"statement": {
-						"advice": "NO_GATHER(g_0)",
+						"advice": "NO_GATHER(g__0)",
 						"columns": [
 							{ "name": "id", "type": "\"qti\".\"ItemId\"" },
 							{ "name": "title", "type": "text" }
 						],
-						"name": "s_yc2o25bi6jo3eaztpwiymh7w3qowe5qio3o2w72gws4a2umrgq3q",
+						"name": "s__6qvsajld5sb7qarexlkz2ck6bapttvvyw2aqqxuh4z2dnlfduoqa",
 						"params": ["int8"],
-						"text": "SELECT g_0.\"id\", g_0.\"title\" FROM \"qti\".\"Item\" AS g_0 ORDER BY g_0.\"id\" LIMIT $1::int8"
+						"text": "SELECT g__0.\"id\", g__0.\"title\" FROM \"qti\".\"Item\" AS g__0 ORDER BY g__0.\"id\" LIMIT $1::int8"
 					}
 				},
 				"tag": "Keyset"
@@ -202,18 +202,18 @@
 					"statement": {
 						"advice": "",
 						"columns": [
-							{ "name": "a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq", "type": "int8" }
+							{ "name": "a__zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq", "type": "int8" }
 						],
-						"name": "s_d6hj7xycisyqkizbplstbhrzl7b4gsez5peaupusmjusho53yoma",
+						"name": "s__dkcfst5536m47vvnyi5xkyfulrwflq4k7lpar2c3tywaaelyyjja",
 						"params": [],
-						"text": "SELECT \"__grizzle_qti\".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq()"
+						"text": "SELECT \"__grizzle__qti\".a__zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq()"
 					}
 				}
 			},
 			"name": "loadItems",
 			"refusals": [
 				{
-					"constraint": "Item_pkey",
+					"constraint": "Item__pkey",
 					"id": "Item.key",
 					"sqlstate": "23505",
 					"violating": { "tag": "Detail" }
@@ -227,7 +227,7 @@
 						{ "name": "title", "type": "text" },
 						{ "name": "standard", "type": "text" }
 					],
-					"copy": "COPY \"__grizzle_qti\".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq (\"id\", \"title\", \"standard\") FROM STDIN (FORMAT binary)"
+					"copy": "COPY \"__grizzle__qti\".st__o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq (\"id\", \"title\", \"standard\") FROM STDIN (FORMAT binary)"
 				}
 			],
 			"tag": "Load"

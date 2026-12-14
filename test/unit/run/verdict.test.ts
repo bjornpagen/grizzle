@@ -24,14 +24,14 @@ type Feature =
 	| "mode On"
 
 interface PlanPair {
-	readonly index: "items_pkey" | "items_standard"
-	readonly actualIndex: "items_pkey" | "items_standard"
+	readonly index: "items__pkey" | "items__standard__idx"
+	readonly actualIndex: "items__pkey" | "items__standard__idx"
 	readonly extra: boolean
 	readonly child: boolean
 	readonly on: boolean
 }
 
-const indexes = ["items_pkey", "items_standard"] as const
+const indexes = ["items__pkey", "items__standard__idx"] as const
 
 const planPairGen: Gen<PlanPair> = (source) => ({
 	index: source.draw(element(indexes)),

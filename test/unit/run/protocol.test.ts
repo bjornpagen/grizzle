@@ -43,17 +43,17 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 				assert.deepEqual(outcome, expected.outcome, "the outcome the contract states")
 				const pipeline = Arr.map(
 					Arr.take(
-						Arr.filter(record.sent, (s) => s.name !== "s_handshake"),
+						Arr.filter(record.sent, (s) => s.name !== "s__handshake"),
 						4
 					),
 					(s) => (s.name === "" ? s.text : s.name)
 				)
-				const statement = drawing.call === "read" ? "s_titles" : "s_align"
+				const statement = drawing.call === "read" ? "s__titles" : "s__align"
 				assert.deepEqual(
 					pipeline,
 					[
 						drawing.call === "read" ? "BEGIN READ ONLY" : "BEGIN",
-						"s_prologue",
+						"s__prologue",
 						statement,
 						"COMMIT"
 					],
