@@ -29,6 +29,7 @@ import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema
 import Grizzle.Check.Installation
+import Grizzle.Check.Published
 import Grizzle.Check.Access
 import Grizzle.Logical.Program
 import Grizzle.Logical.Build
@@ -198,6 +199,13 @@ historyOf i = case i.history of
       else Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "root"]) (SnapshotUnreadable "the requested installation root")) [])
     SnapshotUnreadable p why => Refused (MkNonEmpty (MkRefusal (InSnapshot p) (SnapshotUnreadable why)) [])
 
+-- One installation as the bundle checked it: the request's installation, its committed history and its one check.
+record Checked where
+  constructor MkChecked
+  installation : Installation
+  history : History Snapshot
+  checked : CheckedInstallation
+
 -- The installation's one check, under the codebook its history holds, with that history. A history that does not
 -- read hides none of the description's refusals: the check runs beside it, under no codes, and both are answered.
 checkedOf : (0 pg : Pg19Assumed) -> Installation -> Outcome (History Snapshot, CheckedInstallation)
@@ -207,13 +215,12 @@ checkedOf pg i = case historyOf i of
 
 -- One installation's generated outputs, from its one check: the lowering, then the emitted modules, the admin module,
 -- the documents and every export's value, each decided on its own so every refusal is answered together.
-generatedOf : (0 pg : Pg19Assumed) -> Installation -> Outcome Emitted
-generatedOf pg i =
-  andThen (checkedOf pg i) (\(_, c) =>
+generatedOf : Checked -> Outcome Emitted
+generatedOf (MkChecked i _ c) =
   andThen (loweredOf c) (\lw =>
   mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs)
     (both (modulesOf i.input.emit.exports lw)
-          (both (mapOutcome (\own => adminText (schemaRoot (installationSchema c)) own lw.extensions) (ownSchemas (installationSchema c))) (both (documentsOf i lw) (exportsComputed i c lw))))))
+          (both (mapOutcome (\own => adminText (schemaRoot (installationSchema c)) own lw.extensions) (ownSchemas (installationSchema c))) (both (documentsOf i lw) (exportsComputed i c lw)))))
 
 -- A draft's answer: its folder's files by name and the snapshot after it. A description declares no publication, so
 -- an installation publishes nothing by construction: its interface record is none.
@@ -257,12 +264,30 @@ windowChange [] d = Done (changeOf d)
 windowChange (_ :: _) Unchanged = Done Unchanged
 windowChange (_ :: _) _ = refuseNotYet [] "changing a live rollback window without a coordinated plan"
 
+-- What a migration cannot install yet: an installation's publications and its imports (Ddl.Published's objects), whose
+-- offers and bindings cross installations and install only in the bundle's one coordinated transaction, ordered over
+-- the object-dependency graph (Migrate.Coordinated, N-MIGRATE2's schedule). Until it lands, such a migration is refused
+-- at its first publication, or at its first imported relation, so nothing installs half a bundle.
+crossInstallation : CheckedBundle -> CheckedInstallation -> Outcome ()
+crossInstallation b c =
+  let root = schemaRoot (installationSchema c)
+      imports = filter (\k => contractConsumer k == root) (bundleContracts b) in
+  case (publications (installationSchema c), imports) of
+    ([], []) => Done ()
+    (p :: _, _) => refuseNotYet (declAt p) construct
+    ([], k :: _) => case installationDeclarationPath c DeclRelation (contractRelation k).name of
+      Found path => refuseNotYet path construct
+      Missing => Internal (MkIce InCompilePipeline (Missed (LookupKind DeclRelation)))
+  where
+    construct : String
+    construct = "a migration of a publication or an import (its offers and bindings install in the bundle's one coordinated transaction)"
+
 -- An installation's next migration (Migrate.Draft), from its one check and its one lowering: its target is the
 -- objects, catalogue and lock plan the lowering installs, the contracts its logins serve, its description's digest and
 -- the project's plan-advice switch; then its answer: unchanged, or the folder of the draft's files and its snapshot.
-draftedOf : (0 pg : Pg19Assumed) -> MigrationAuth -> Installation -> Outcome Change
-draftedOf pg auth i =
-  andThen (checkedOf pg i) (\(prev, c) =>
+draftedOf : (0 pg : Pg19Assumed) -> MigrationAuth -> CheckedBundle -> Checked -> Outcome Change
+draftedOf pg auth b (MkChecked i prev c) =
+  andThen (crossInstallation b c) (\() =>
   andThen (lower c) (\lp =>
   andThen (committedOf pg prev) (\committed =>
   case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
@@ -339,19 +364,19 @@ data Decided : Type -> Type where
   Computed : a -> Decided a
   Refusing : NonEmpty Located -> Decided a
 
-decide : (Installation -> Outcome a) -> Installation -> Either Ice (Decided a)
-decide f i = case f i of
-  Done x => Right (Computed x)
+decide : (x -> Installation) -> (x -> Outcome a) -> x -> Either Ice (Decided a)
+decide inst f x = case f x of
+  Done v => Right (Computed v)
   Internal ice => Left ice
-  Refused rs => map Refusing (locatedIn i rs)
+  Refused rs => map Refusing (locatedIn (inst x) rs)
 
 -- Every installation's outcome, in the request's order: every refusal of every installation when any refuses, else each
 -- one's value.
-decideAll : (Installation -> Outcome a) -> NonEmpty Installation -> Either Ice (Either (NonEmpty Located) (NonEmpty (Installation, a)))
-decideAll f (MkNonEmpty i is) = do
-  d <- decide f i
-  ds <- traverse (\j => map (\x => (j, x)) (decide f j)) is
-  Right (collect (MkNonEmpty (i, d) ds))
+decideAll : (x -> Installation) -> (x -> Outcome a) -> NonEmpty x -> Either Ice (Either (NonEmpty Located) (NonEmpty (Installation, a)))
+decideAll inst f (MkNonEmpty i is) = do
+  d <- decide inst f i
+  ds <- traverse (\j => map (\x => (inst j, x)) (decide inst f j)) is
+  Right (collect (MkNonEmpty (inst i, d) ds))
   where
     refusals : List (Installation, Decided a) -> List Located
     refusals = concatMap (\(_, d) => case d of
@@ -369,6 +394,35 @@ decideAll f (MkNonEmpty i is) = do
       where
         appendNE : NonEmpty Located -> List Located -> NonEmpty Located
         appendNE (MkNonEmpty l ls) more = MkNonEmpty l (ls ++ more)
+
+-- Each bundle refusal at the installation it names: a root the request does not hold is an internal error.
+bundleLocated : NonEmpty Checked -> NonEmpty BundleRefusal -> Either Ice (NonEmpty Located)
+bundleLocated ks (MkNonEmpty r rs) = do
+  MkNonEmpty l ls <- at r
+  more <- traverse at rs
+  Right (MkNonEmpty l (ls ++ concatMap neToList more))
+  where
+    at : BundleRefusal -> Either Ice (NonEmpty Located)
+    at x = case filter (\k => installationRoot k.installation == userNameText x.installation) (neToList ks) of
+      k :: _ => locatedIn k.installation (MkNonEmpty x.refusal [])
+      [] => Left (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
+
+-- Every installation checked once, under the codebook its own history holds (checkedOf), then the request's
+-- installations checked together (Check.Published.checkBundle: each import against its publisher's publication,
+-- GZ1101-GZ1110). The bundle check reads checked installations, so it runs only once every installation's own check
+-- passes: an installation's own refusals are answered beside the others' outcomes, never with a bundle refusal invented
+-- for it.
+checkedAll : (0 pg : Pg19Assumed) -> NonEmpty Installation
+          -> Either Ice (Either (NonEmpty Located) (NonEmpty Checked, CheckedBundle))
+checkedAll pg is = case decideAll id (checkedOf pg) is of
+  Left ice => Left ice
+  Right (Left rs) => Right (Left rs)
+  Right (Right cs) =>
+    let ks = neMap (\(i, (h, c)) => MkChecked i h c) cs in
+    case checkBundle (neMap (.checked) ks) of
+      Bundled b => Right (Right (ks, b))
+      BundleIce ice => Left ice
+      BundleRefused rs => map Left (bundleLocated ks rs)
 
 -- Every installation's outputs, merged into the run's: each schema module, document and report once across the run; a
 -- second installation emitting one is an internal error.
@@ -389,21 +443,25 @@ outputsOf es = foldlM add (MkOutputs emptyMap emptyMap emptyMap emptyMap) (neToL
 
 -- A request that computes nothing yet after the check: every installation's refusals.
 refusedOnly : (Installation -> Outcome Void) -> NonEmpty Installation -> Answer
-refusedOnly f is = case decideAll f is of
+refusedOnly f is = case decideAll id f is of
   Left ice => AnswerIce ice
   Right (Left rs) => AnswerRefused rs
   Right (Right (MkNonEmpty (_, v) _)) => absurd v
 
-||| The answer to one request: each installation is checked once (Check.Installation.checkInstallation) and its
+||| The answer to one request: each installation is checked once (Check.Installation.checkInstallation), then the
+||| request's installations together (checkedAll: Check.Published.checkBundle, once every installation checks), and its
 ||| CheckedInstallation carried to what the request computes: a generate lowers and emits it and answers every
 ||| installation's outputs; what is not computed yet, and every request a migrateNew or a plan makes, is refused at its
 ||| declaration or description.
 export
 answer : (0 pg : Pg19Assumed) -> Request -> Answer
-answer pg (Generate is) = case decideAll (generatedOf pg) is of
+answer pg (Generate is) = case checkedAll pg is of
   Left ice => AnswerIce ice
   Right (Left rs) => AnswerRefused rs
-  Right (Right es) => either AnswerIce AnswerGenerated (outputsOf es)
+  Right (Right (ks, _)) => case decideAll (.installation) generatedOf ks of
+    Left ice => AnswerIce ice
+    Right (Left rs) => AnswerRefused rs
+    Right (Right es) => either AnswerIce AnswerGenerated (outputsOf es)
 answer pg (MigrateNew ds auth) = case decodeAuthorization auth.value of
   Internal ice => AnswerIce ice
   Refused rs   => case traverse (\x => case x.at of
@@ -412,9 +470,12 @@ answer pg (MigrateNew ds auth) = case decodeAuthorization auth.value of
     Left ice        => AnswerIce ice
     Right []        => AnswerIce (MkIce InCompilePipeline (WasEmpty NoRefusal WholeInstallation))
     Right (l :: ls) => AnswerRefused (MkNonEmpty l ls)
-  Done ma      => case decideAll (draftedOf pg ma) (neMap (.installation) ds) of
+  Done ma      => case checkedAll pg (neMap (.installation) ds) of
     Left ice => AnswerIce ice
     Right (Left rs) => AnswerRefused rs
-    Right (Right drafted) => AnswerMigrations (neMap (\(i, c) => (installationRoot i, c)) drafted)
+    Right (Right (ks, b)) => case decideAll (.installation) (draftedOf pg ma b) ks of
+      Left ice => AnswerIce ice
+      Right (Left rs) => AnswerRefused rs
+      Right (Right drafted) => AnswerMigrations (neMap (\(i, c) => (installationRoot i, c)) drafted)
 
 answer pg (Plan ps _) = refusedOnly (checkedThen pg "grizzle plan (deciding the drafts against the running bindings)") ps

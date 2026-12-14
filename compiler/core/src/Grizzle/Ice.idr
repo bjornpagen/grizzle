@@ -113,6 +113,7 @@ data IceMember : Type where
   MPrincipal : IceMember
   MClaim : IceMember
   MProgram : IceMember
+  MInstallation : IceMember
 
 ||| What a lookup missed: a declaration of the checked schema, or a member of one.
 public export
@@ -423,6 +424,7 @@ memberText MDependency = "dependency"
 memberText MPrincipal = "principal"
 memberText MClaim = "claim"
 memberText MProgram = "program"
+memberText MInstallation = "installation"
 
 lookupText : IceSought -> String
 lookupText (LookupDecl p) = "no " ++ subjectText (SubjectDecl p) ++ " in the checked schema"
