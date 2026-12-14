@@ -127,6 +127,30 @@ bindingRefusals p bs = concatMap check (indexed bs)
         LiteralShape => []
         x => refusalsOf x ++ notYet at "a binding to a predicate"
 
+-- A projected clock reading can be shifted or scaled by integer constants. The registry
+-- types the timestamp and integer arguments. Keep division to positive literal divisors.
+data Reading = FromTransaction Resolution | FromValue | NoReading
+
+clockHead : ExprDesc -> Reading
+clockHead (ExprCompute (FnEpoch res) [ExprTransactionTime]) = FromTransaction res
+clockHead (ExprCompute (FnEpoch _) [ExprParam _]) = FromValue
+clockHead (ExprCompute (FnEpoch _) [ExprAttribute _ _]) = FromValue
+clockHead (ExprCompute FnAdd [x, ExprLiteral (ValueInteger _)]) = clockHead x
+clockHead (ExprCompute FnMul [x, ExprLiteral (ValueInteger _)]) = clockHead x
+clockHead (ExprCompute FnDiv [x, ExprLiteral (ValueInteger (MkIntegerText n _))]) =
+  if the Integer (cast n) > 0 then clockHead x else NoReading
+clockHead _ = NoReading
+
+projectionRefusals : JsonPath -> ExprDesc -> List Refusal
+projectionRefusals at e = case clockHead e of
+  FromTransaction _ => []
+  FromValue => []
+  NoReading => case shapeOf (at ++ [AtKey "value"]) e of
+    LeafShape => []
+    LiteralShape => notYet at "a literal as a projection head"
+    PredicateShape => notYet at "a predicate as a term"
+    Outside rs => rs
+
 ruleRefusals : CheckedSchema -> List String -> JsonPath -> RuleDesc -> List Refusal
 ruleRefusals c rows p r =
   let atomRs = concatMap (atomRefusals c rows (p ++ [AtKey "atoms"])) (indexed r.atoms) in
@@ -145,11 +169,7 @@ ruleRefusals c rows p r =
        ++ map (\j => refuseAt (p ++ [AtKey "projection", AtIndex j]) (NotImplemented "a projection naming an attribute twice"))
               (repeatedNames (map (.name.text) (neToList r.projection)))
        ++ concatMap (\(j, h) => let at = p ++ [AtKey "projection", AtIndex j, AtKey "head"] in case h.head of
-                       HeadTerm e => case shapeOf (at ++ [AtKey "value"]) e of
-                         LeafShape => []
-                         LiteralShape => notYet at "a literal as a projection head"
-                         PredicateShape => notYet at "a predicate as a term"
-                         Outside rs => rs
+                       HeadTerm e => projectionRefusals at e
                        _ => notYet at "an aggregation")
                     (indexed (neToList r.projection))
   where
@@ -266,6 +286,28 @@ guardRefusals c p [ExprSemijoin (SourceRelation src) (b :: bs)] =
     rowField _ = False
 guardRefusals _ p _ = notYet p "a guard other than a single semijoin on row fields"
 
+-- A write may extend its rows with transaction readings. One atom, no filters or
+-- bindings, and every input attribute passed through by name keep the input intact.
+data InsertInput = Whole | Extended (List String) (List (String, Resolution))
+
+extension : List ProjectedDesc -> Lookup (List String, List (String, Resolution))
+extension [] = Found ([], [])
+extension (MkProjected n (HeadTerm (ExprAttribute Z a)) :: ps) =
+  if a == n then mapLookup (\(ns, ts) => (n.text :: ns, ts)) (extension ps) else Missing
+extension (MkProjected n (HeadTerm e) :: ps) = case clockHead e of
+  FromTransaction res => mapLookup (\(ns, ts) => (ns, (n.text, res) :: ts)) (extension ps)
+  _ => Missing
+extension _ = Missing
+
+insertInput : TuplesDesc -> Lookup (Name, InsertInput)
+insertInput (TuplesParam n) = Found (n, Whole)
+insertInput (TuplesExpr (RelRules (MkNonEmpty (MkRule [MkAtom (SourceRelationParam n) []] [] ps) []))) =
+  case extension (neToList ps) of
+    Found (ns, clocks@(_ :: _)) =>
+      if null (repeatedNames (ns ++ map fst clocks)) then Found (n, Extended ns clocks) else Missing
+    _ => Missing
+insertInput _ = Missing
+
 -- Which keyed change a change is.
 data KeyedChange = UpdateByKeyChange | DeleteByKeyChange
 
@@ -336,13 +378,23 @@ changeRefusals c params p ch =
       DerivedBody _ => refusing [refuseAt (p ++ [AtKey "relation"]) (RelationNotMutable (declName r))]
 
     insertRefusals : Decl c DeclRelation -> Gathered
-    insertRefusals r = case ch.tuples of
-      TuplesExpr _ => refusing (notYet (p ++ [AtKey "tuples"]) "an insert of a relation expression")
-      TuplesParam n => case findFirst (\q => q.name == n) params of
+    insertRefusals r = case insertInput ch.tuples of
+      Missing => refusing (notYet (p ++ [AtKey "tuples"]) "an insert other than rows optionally extended by transaction time")
+      Found (n, source) => case findFirst (\q => q.name == n) params of
         Missing => refusing [refuseAt (p ++ [AtKey "tuples"]) (UnknownDeclaration DeclUpdateProgram n.text NoNearest)]
         Found q => case q.type of
-          ParamRelation heading =>
-            let given = map (\x => (x.name.text, x.type)) (neToList heading)
+          ParamRelation heading => case source of
+            Whole => check r (neToList heading) []
+            Extended names clocks =>
+              if not (null ch.guards) then refusing (notYet (p ++ [AtKey "guards"]) "a guard on a projected insert")
+              else if sort names == sort (map (.name.text) (neToList heading))
+                then check r (neToList heading) clocks
+                else refusing (notYet (p ++ [AtKey "tuples"]) "a projection that drops or replaces an input column")
+          _ => refusing (notYet (p ++ [AtKey "tuples"]) "an insert of a scalar or pattern parameter")
+      where
+        check : (r : Decl c DeclRelation) -> List AttributeDesc -> List (String, Resolution) -> Gathered
+        check r fields clocks =
+            let given = map (\x => (x.name.text, x.type)) fields
                 written = callerWritten r
                 -- a computed column the input may also give: the write checks the given value against the computed one
                 givable = filter (\col => case columnRole col of { ByCaller => True; Computed _ => True; _ => False }) (neToList (columns r))
@@ -352,11 +404,13 @@ changeRefusals c params p ch =
                               Found ty => refusing (if ty == columnType col then [] else notYet (p ++ [AtKey "tuples"]) "an insert of another type")
                               Missing => paramTypeChecked c (p ++ [AtKey "tuples"]) t
                             Missing => refusing [refuseAt (p ++ [AtKey "tuples"]) (AttributeNotCallerWritten rel name)]) given
-               <+> refusing (concatMap (\col => case lookupAssoc (columnName col) given of
-                               Found _ => []
-                               Missing => [refuseAt (p ++ [AtKey "tuples"]) (UnknownAttribute rel (columnName col) NoNearest)])
+               <+> refusing (concatMap (\(name, res) => case findFirst (\col => columnName col == name) written of
+                                Found col => if columnType col == sigReturn (scalarSig (FnTime (Epoch res)))
+                                  then [] else notYet (p ++ [AtKey "tuples"]) "an insert of another type"
+                                Missing => [refuseAt (p ++ [AtKey "tuples"]) (AttributeNotCallerWritten rel name)]) clocks)
+               <+> refusing (concatMap (\col => if elem (columnName col) (map fst given ++ map fst clocks) then []
+                               else [refuseAt (p ++ [AtKey "tuples"]) (UnknownAttribute rel (columnName col) NoNearest)])
                             written)
-          _ => refusing (notYet (p ++ [AtKey "tuples"]) "an insert of a scalar or pattern parameter")
 
 writeRefusals : CheckedSchema -> JsonPath -> UpdateProgramDesc -> Gathered
 writeRefusals c p w =
@@ -369,7 +423,7 @@ writeRefusals c p w =
   <+> concatMap (\(j, x) => let at = p ++ [AtKey "params", AtIndex j] in case x.type of
                    ParamRelation heading =>
                      headingRefusals c (at ++ [AtKey "type", AtKey "heading"]) heading
-                     <+> refusing (if any (\ch => case ch.tuples of { TuplesParam n => n == x.name; _ => False }) (neToList w.changes)
+                     <+> refusing (if any (\ch => case insertInput ch.tuples of { Found (n, _) => n == x.name; Missing => False }) (neToList w.changes)
                                      then [] else notYet at "a parameter no change reads")
                    _ => refusing (notYet at "a scalar or pattern parameter of an update program"))
                 (indexed w.params)

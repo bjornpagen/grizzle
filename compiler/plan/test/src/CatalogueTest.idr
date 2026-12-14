@@ -464,6 +464,31 @@ stampedChecks (MkPlannedReads _ _ ws) = case filter (\(w, _) => isSuffixOf "addR
     ++ (if isInfixOf "replay-probe" ins && not (isInfixOf "g__1.\"at\" <>" ins) then [] else ["addReviews' replay probe compares the transaction time: " ++ ins])
   _ => ["addReviews is not planned as one insert: " ++ show ws]
 
+-- The clocked case (Codex's epoch proof): addReviews extends its rows by atMillis = epochMillis(transactionTime), a
+-- caller-written int8 the input does not carry. The insert writes it from the transaction's own reading, and its replay
+-- probe compares neither it nor at: a retry in a later transaction repeats the caller's values alone.
+clockedChecks : Planned -> List String
+clockedChecks (MkPlannedReads _ _ ws) = case filter (\(w, _) => isSuffixOf "addReviews" w) ws of
+  [(_, [ins])] =>
+    (if isInfixOf "(\"at\", \"atMillis\", \"author\", \"body\", \"productName\", \"sku\")" ins then [] else ["addReviews does not insert atMillis: " ++ ins])
+    ++ (if isInfixOf "SELECT x__2 AS \"at\", pg_catalog.floor(pg_catalog.timestamptz_send(x__2)::int8 * 0.001)::int8 + 946684800000 AS \"atMillis\"" ins then []
+        else ["atMillis is not the reading of the transaction-time timestamp: " ++ ins])
+    ++ (if isInfixOf "replay-probe" ins && not (isInfixOf "\"atMillis\" <>" ins) && not (isInfixOf "\"at\" <>" ins) then []
+        else ["addReviews' replay probe compares a transaction reading: " ++ ins])
+  _ => ["addReviews is not planned as one insert: " ++ show ws]
+
+-- The clocked case with the reading in Review's key (sku, author, atMillis): the batch orders by the caller's key
+-- columns alone (the reading is one value throughout the statement, so it breaks no tie), and the replay probe seeks
+-- the stored row at the transaction's own reading, so a retry in a later transaction is a new key, not a replay.
+clockedKeyChecks : Planned -> List String
+clockedKeyChecks (MkPlannedReads _ _ ws) = case filter (\(w, _) => isSuffixOf "addReviews" w) ws of
+  [(_, [ins])] =>
+    (if isInfixOf "ORDER BY g__0.\"sku\", g__0.\"author\" ON CONFLICT (\"sku\", \"author\", \"atMillis\") DO NOTHING" ins then []
+        else ["addReviews' batch is not ordered by its caller key alone: " ++ ins])
+    ++ (if isInfixOf "g__1.\"atMillis\" = pg_catalog.floor(pg_catalog.timestamptz_send(x__2)::int8 * 0.001)::int8 + 946684800000 AND (" ins then []
+        else ["addReviews' replay probe does not seek the transaction's own reading: " ++ ins])
+  _ => ["addReviews is not planned as one insert: " ++ show ws]
+
 -- The guard case (QTI's recordFollow: an insert of Follow proposals each of which must match a stored ChangeRevision):
 -- the write's first statement is its one guard decision, the submitted keys no ChangeRevision matches (an antijoin over
 -- ChangeRevision's key seek), refused under grizzle__guard before any change; its insert then follows unguarded.
@@ -597,4 +622,6 @@ catalogueFailures = do
   -- agrees with the written one on span with an overlapping during: addSlots plans, and its proved channels name it
   x <- fixtureFailures "fixtures/exclusion.desc" (\_ => [])
   y <- channelFailures "fixtures/exclusion.desc" ["SlotsApart"]
-  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y)
+  o <- fixtureFailures "fixtures/clocked.desc" clockedChecks
+  p <- fixtureFailures "fixtures/clocked-key.desc" clockedKeyChecks
+  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p)

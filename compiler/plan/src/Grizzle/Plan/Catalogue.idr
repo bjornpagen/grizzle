@@ -16,6 +16,7 @@ module Grizzle.Plan.Catalogue
 
 import Decidable.Equality
 import Data.List
+import Data.Vect
 import Data.List1
 import Data.List.Elem
 import Grizzle.Base.Prelude
@@ -493,11 +494,31 @@ record InsertRow (ih : Heading) (th : Heading) where
   ||| The attributes the caller gives (written from the input, or given and checked): what an identical replay repeats.
   callerGiven : List String
 
--- An insert's rows, or Missing where an attribute is neither written nor computed (the transaction time, a position:
--- not planned yet).
+-- A projected transaction reading is new on replay even when the caller's rows are
+-- identical. Only the transaction time itself through immutable operations with
+-- literal operands qualifies. A parameter, claim, row or call remains compared.
+literalArgs : Args ctx ts -> Bool
+literalArgs ArgNil = True
+literalArgs (ArgCons (ELit _ _) rest) = literalArgs rest
+literalArgs _ = False
+
+mutual
+  transactionTerm : Expr ctx t -> Bool
+  transactionTerm ETransactionTime = True
+  transactionTerm (EApply f args) = case fnVolatility f of
+    Immutable => transactionArgs args
+    Stable => False
+  transactionTerm _ = False
+
+  transactionArgs : Args ctx ts -> Bool
+  transactionArgs ArgNil = False
+  transactionArgs (ArgCons x xs) = transactionTerm x && literalArgs xs
+
+-- Read the given term through its input projection before deciding replay identity.
 insertRow : (cs : CheckedSchema) -> QualName -> (ih : Heading) -> (th : Heading) -> Assignment [ih] (attributes th)
+         -> Subst [ih] ctx
          -> Outcome (Lookup (InsertRow ih th))
-insertRow cs q ih th asg = case computedTerms cs q th of
+insertRow cs q ih th asg through = case computedTerms cs q th of
   Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation q))))
   Found (sh ** terms) =>
     let gs = givenOf (attributes th) asg in
@@ -516,13 +537,19 @@ insertRow cs q ih th asg = case computedTerms cs q th of
               Found (CheckedGiven e) => Found e
               Found TransactionNow => Found now
               _ => computedAt n
+            checked : List (String, AnyExpr [ih])
             checked = concatMap (\(n, g) => case g of { CheckedGiven e => [(n, e)]; _ => [] }) gs in
         Done (case (projNamed (attributes th) fullAt, projNamed (attributes th) givenAt, everyFound (differ computedAt) checked) of
           (Found full, Found given, Found ds) =>
             Found (MkInsertRow sh written (map (\(a, e, _) => (a, e)) terms) (map (\(a, _, sp) => (a, sp)) terms) full given ds
-                     (concatMap (\(n, g) => case g of { Written _ => [n]; CheckedGiven _ => [n]; _ => [] }) gs))
+                     (concatMap callerField gs))
           _ => Missing)
   where
+    callerField : (String, Given [ih]) -> List String
+    callerField (n, Written (MkAnyExpr _ e)) = if transactionTerm (substExpr through e) then [] else [n]
+    callerField (n, CheckedGiven _) = [n]
+    callerField _ = []
+
     now : AnyExpr [ih]
     now = MkAnyExpr TyTimestamp ETransactionTime
     differ : (String -> Lookup (AnyExpr [ih])) -> (String, AnyExpr [ih]) -> Lookup (String, Expr [ih] TyBool)
@@ -696,12 +723,12 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
   (DeleteOp, _, _) => Internal (MkIce InPlanCatalogue (Unproduced (ShapeWriteOp Delete) (SubjectDecl path)))
   -- an insert, or a put (INSERT ... ON CONFLICT (key) DO UPDATE, its guarded write's decision taken before it)
   (_, [], Join _ atoms sel proj sob _) =>
-    let q = relRefName c.target in
-    andThen (insertRow cs q c.inputHeading c.targetHeading c.assignment) $ \found => case found of
+    let q = relRefName c.target
+        through = throughHead atoms proj in
+    andThen (insertRow cs q c.inputHeading c.targetHeading c.assignment through) $ \found => case found of
       Missing => refuseAt at (NotImplemented "planning an insert into a relation with a filled attribute other than a computed one or a timestamp transaction time")
       Found row =>
-        let through = throughHead atoms proj
-            region = mkJoin row.stored atoms sel (substProj through row.written) sob
+        let region = mkJoin row.stored atoms sel (substProj through row.written) sob
             MkNonEmpty key _ = relRefKeys c.target
             arrivals = mkJoin c.targetHeading atoms sel (substProj through row.full) BagHead in
         -- a batch inserts its rows in its key's order, the order its row locks are taken in (Analysis.Catalogue's

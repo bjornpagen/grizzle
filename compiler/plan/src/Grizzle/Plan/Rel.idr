@@ -203,29 +203,32 @@ tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered =
                                     needs (visitsOf d.eqCols) order)
                 (traverseE (\c => map (\r => MkSortKey r SortAsc) (colRef c)) (drop (eqPrefix s) (neToList (seekIndex s).indexCols)))
 
-||| The SortKeys of an order over a region's output, each key a plain column of the output that the projection takes
-||| from an atom's column; anything else this slice refuses.
+data ProjectedKey = FixedKey | AtomKey Nat Nat
+
+||| A projection independent of every row is equal throughout the statement and never breaks a tie.
+||| Each remaining key must still be a plain projected column of an atom.
 export
 orderKeys : Nat -> List (RegionRel ip) -> Proj out fs -> OrderBy (hd :: cenv) -> Either PlanRefusal (List SortKey)
-orderKeys n rels proj ob = traverseE keyOf (ob.firstKey :: ob.laterKeys)
+orderKeys n rels proj ob = map concat (traverseE keyOf (ob.firstKey :: ob.laterKeys))
   where
-    projCol : Nat -> Proj ctx gs -> Lookup (Nat, Nat)
+    projCol : Nat -> Proj ctx gs -> Lookup ProjectedKey
     projCol _ ProjNil = Missing
     projCol Z (ProjCons e _) = case plainCols e of
-      [rc] => Found rc
-      _ => Missing
+      [(row, col)] => Found (AtomKey row col)
+      _ => if maskIsEmpty (exprMask e) then Found FixedKey else Missing
     projCol (S k) (ProjCons _ rest) = projCol k rest
 
-    keyOf : OrderKey (hd :: cenv) -> Either PlanRefusal SortKey
+    keyOf : OrderKey (hd :: cenv) -> Either PlanRefusal (List SortKey)
     keyOf (MkOrderKey (MkAnyExpr _ e) dir) = case plainCols e of
       [(Z, k)] => case projCol k proj of
-        Found (row, col) =>
+        Found FixedKey => Right []
+        Found (AtomKey row col) =>
           let atom = minus n (S row) in
           case indexList atom rels of
             Found rr => case indexList col rr.columns of
-              Found (occ, ident) => Right (MkSortKey (MkColRef atom occ ident) (case dir of
-                                                                                Asc => SortAsc
-                                                                                Desc => SortDesc))
+              Found (occ, ident) => Right [MkSortKey (MkColRef atom occ ident) (case dir of
+                                                                                  Asc => SortAsc
+                                                                                  Desc => SortDesc)]
               Missing => Left (FormNotPlanned "an order key past its relation's columns")
             Missing => Left (FormNotPlanned "an order key over a correlation row")
         Missing => Left (FormNotPlanned "an order key that is not a projected column")
