@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 26
+export const descVersion = 27
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -716,10 +716,14 @@ export interface Argument {
 	readonly value: Expr
 }
 
-/** A bound query's relation parameter `name` bound to the reading program's relation parameter `param`. A set, by name. */
+/**
+ * A bound query's relation parameter `name` bound to rows `value`, a relation expression in the reading rule's scope
+ * (a reader's own relation parameter is the one-atom rule over it), whose heading is the parameter's, exactly:
+ * evaluated once per call. A set, by name.
+ */
 export interface RowsArgument {
 	readonly name: string
-	readonly param: string
+	readonly value: RelationExpr
 }
 
 export interface CaseArm {

@@ -51,6 +51,8 @@ export interface Leaves {
 	readonly clock: Clock
 	/** How an inline query this term reads (a semijoin's or an antijoin's source) is carried. */
 	readonly lifts: Lifts
+	/** The attributes of a relation parameter the program declares, by its name: none where it declares none. */
+	readonly heading: (param: string) => ReadonlyArray<string>
 }
 
 /** The resolution a v1 clocked parameter counts the database's clock in, since the epoch. */
@@ -266,7 +268,7 @@ const domainType = (g: Gather, named: Named, desc: Json): Type => {
 		return { kind: "natural" }
 	}
 	const predicate = at(desc, "predicate")
-	const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts }
+	const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [] }
 	const refinement: Refinement = {
 		name,
 		base: typeOf(g, named, at(desc, "base")),
@@ -284,7 +286,7 @@ const domainType = (g: Gather, named: Named, desc: Json): Type => {
  */
 const sumType = (g: Gather, named: Named, desc: Json): Type => {
 	const name = textAt(desc, "name")
-	const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts }
+	const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [] }
 	const arms = Arr.map(listAt(desc, "arms"), (arm): SumArm => ({
 		tag: textAt(arm, "handle"),
 		attributes: Arr.map(listAt(arm, "fields"), (f) => ({
@@ -400,8 +402,9 @@ const bindingsOf = (g: Gather, leaves: Leaves, node: Json, key: string): Readonl
 
 /**
  * A v1 query's `bind`, as v2's query source binds it: each scalar parameter to a term (`bind`), each relation parameter
- * to one of the reader's own (`rows`, v1's `.bind({ clauses: p.clauses })`); a parameter bound to rows the reader
- * writes out is a named gap.
+ * to one of the reader's own (`rows`, v1's `.bind({ clauses: p.clauses })`), the one-atom rule over it projecting its
+ * heading (the reader's relation parameter's attributes); a parameter bound to rows the reader writes out,
+ * or to a relation parameter of no known heading, is a named gap.
  */
 export const boundArguments = (
 	g: Gather,
@@ -415,10 +418,38 @@ export const boundArguments = (
 		}
 		return kindOf(term) === "relationParam" ? [] : [{ name, value: exprOf(g, leaves, term) }]
 	}),
-	rows: Arr.flatMap(bind, ([name, term]): ReadonlyArray<RowsArgument> =>
-		kindOf(term) === "relationParam" ? [{ name, param: textAt(term, "name") }] : []
-	)
+	rows: Arr.flatMap(bind, ([name, term]): ReadonlyArray<RowsArgument> => {
+		if (kindOf(term) !== "relationParam") {
+			return []
+		}
+		const param = textAt(term, "name")
+		const [first, ...rest] = Arr.sort(leaves.heading(param), Str.Order)
+		if (first === undefined) {
+			gap(g, `a query bound to a relation parameter of no known heading (${name})`)
+			return []
+		}
+		const projected = (attribute: string) => ({
+			name: attribute,
+			head: { kind: "term" as const, value: { kind: "attribute" as const, atom: 0, attribute } }
+		})
+		return [
+			{
+				name,
+				value: {
+					kind: "rules",
+					arms: [
+						{
+							atoms: [{ source: { kind: "relationParam", name: param }, bindings: [] }],
+							selection: [],
+							projection: [projected(first), ...rest.map(projected)]
+						}
+					]
+				}
+			}
+		]
+	})
 })
+
 
 /** A source a term reads (a semijoin's or an antijoin's): a relation or a relation parameter. */
 const sourceOf = (g: Gather, leaves: Leaves, source: Json): Source => {

@@ -47,7 +47,7 @@ publisher recipient =
   ++ "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],"
   ++ "\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"}],"
   ++ "\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\","
-  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":26}"
+  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":27}"
 
 -- The digest of Qti.items' definition (Check.Schema.Publication.publicationDigest), which the consumer pins.
 pinned : String

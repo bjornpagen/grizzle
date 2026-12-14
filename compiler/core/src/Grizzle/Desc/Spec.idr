@@ -682,8 +682,8 @@ caseArmF : Fields Inner NoKind [Name, ExprDesc]
 caseArmF = member "tag" nameS $ member "value" (knot KExpr) none
 
 public export
-rowsArgumentF : Fields Inner NoKind [Name, Name]
-rowsArgumentF = member "name" nameS $ member "param" nameS none
+rowsArgumentF : Fields Inner NoKind [Name, RelationExprDesc]
+rowsArgumentF = member "name" nameS $ member "value" (knot KRelation) none
 
 public export
 sourceRelationA : ArmSpec Inner SourceDesc [Name]
@@ -882,7 +882,7 @@ KnotArms KExpr =
   , [List ArgumentDesc, Name, Name], [NonEmpty CaseArmDesc, ExprDesc] ]
 KnotArms KBinding = [[Name, ExprDesc]]
 KnotArms KArgument = [[Name, ExprDesc]]
-KnotArms KRowsArgument = [[Name, Name]]
+KnotArms KRowsArgument = [[Name, RelationExprDesc]]
 KnotArms KCaseArm = [[Name, ExprDesc]]
 KnotArms KSource =
   [ [Name], [List ArgumentDesc, Name, List RowsArgumentDesc], [Name], [Name], [], [List ArgumentDesc, Name], [ExprDesc, ExprDesc], [ExprDesc, ExprDesc]
@@ -926,7 +926,7 @@ knotShape KExpr = Sum $
   ACons exprSumTagA $ ACons exprSumAttributeA $ ACons exprSumMakeA $ ALast exprCasesA
 knotShape KBinding = Record bindingF (\[a, v] => MkBinding a v)
 knotShape KArgument = Record argumentF (\[n, v] => MkArgument n v)
-knotShape KRowsArgument = Record rowsArgumentF (\[n, p] => MkRowsArgument n p)
+knotShape KRowsArgument = Record rowsArgumentF (\[n, v] => MkRowsArgument n v)
 knotShape KCaseArm = Record caseArmF (\[t, v] => MkCaseArm t v)
 knotShape KSource = Sum $
   ACons sourceRelationA $ ACons sourceQueryA $ ACons sourceRelationParamA $ ACons sourceLetA $ ACons sourceSelfA $ ACons sourceCallA $
@@ -1133,7 +1133,7 @@ mutual
 
   public export
   encodeRowsArgument : RowsArgumentDesc -> Json
-  encodeRowsArgument (MkRowsArgument n p) = recordNode rowsArgumentF [encodeIn nameS n, encodeIn nameS p]
+  encodeRowsArgument (MkRowsArgument n v) = recordNode rowsArgumentF [encodeIn nameS n, encodeRelation v]
 
   public export
   encodeCaseArm : CaseArmDesc -> Json

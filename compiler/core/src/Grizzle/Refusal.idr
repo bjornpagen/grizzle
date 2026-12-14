@@ -764,6 +764,14 @@ data Unimplemented : Type where
   LetRead : Unimplemented
   ||| A read of the tuples a call added to a relation (Source `added`).
   AddedRead : Unimplemented
+  ||| A bound query's relation parameter bound to rows other than a relation parameter's own where no let binds them: at
+  ||| a bound query's own atoms, or inside rows a reader binds (a reader's rule let-binds the rows it states, and those
+  ||| its bound queries' tests state).
+  RowsNotLetBound : Unimplemented
+  ||| Rows a reader binds stated by a relation expression other than a union of rules.
+  RowsBeyondRules : Unimplemented
+  ||| Rows a bound query's rules state reading one of its scalar parameters.
+  RowsReadingParameter : Unimplemented
   GateReadingParameter : Unimplemented
   PagedReadBack : Unimplemented
   ParameterNoChangeReads : Unimplemented
@@ -927,8 +935,8 @@ data BoundQueryFault : Type where
   LacksParam : (param : Name) -> BoundQueryFault
   ||| A binding of a parameter it does not declare, or of a scalar one as tuples or a relation one as a term.
   StrayParam : (param : Name) -> BoundQueryFault
-  ||| A relation parameter bound to one the reading program does not declare, or declares of another heading.
-  RowsOfAnotherHeading : (param : Name) -> (given : Name) -> BoundQueryFault
+  ||| A relation parameter bound to rows whose heading is not the heading it declares, exactly.
+  RowsOfAnotherHeading : (param : Name) -> BoundQueryFault
   ||| An argument of a scalar parameter of another type than it declares.
   ArgumentOfAnotherType : (param : Name) -> BoundQueryFault
   ||| An argument reading an attribute of the atom it binds (of any atom of the rule, where the query is bound as a set

@@ -536,8 +536,8 @@ knotSteps KRelation (FS (FS (FS (FS (FS (FS FZ)))))) (FS (FS FZ)) = \[by, c, i] 
 knotSteps KRelation (FS (FS (FS (FS (FS (FS (FS FZ))))))) FZ = \[by, f, i] => pageBy {by} {f} {i}
 knotSteps KRelation (FS (FS (FS (FS (FS (FS (FS FZ))))))) (FS FZ) = \[by, f, i] => pageFormOf {by} {f} {i}
 knotSteps KRelation (FS (FS (FS (FS (FS (FS (FS FZ))))))) (FS (FS FZ)) = \[by, f, i] => pageInput {by} {f} {i}
-knotSteps KRowsArgument FZ FZ = \[n, p] => rowsArgumentName {n} {p}
-knotSteps KRowsArgument FZ (FS FZ) = \[n, p] => rowsArgumentParam {n} {p}
+knotSteps KRowsArgument FZ FZ = \[n, v] => rowsArgumentName {n} {v}
+knotSteps KRowsArgument FZ (FS FZ) = \[n, v] => rowsArgumentValue {n} {v}
 knotSteps KRule FZ FZ = \[as, p, s] => ruleAtoms {as} {p} {s}
 knotSteps KRule FZ (FS FZ) = \[as, p, s] => ruleProjection {as} {p} {s}
 knotSteps KRule FZ (FS (FS FZ)) = \[as, p, s] => ruleSelection {as} {p} {s}

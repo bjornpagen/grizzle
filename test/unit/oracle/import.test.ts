@@ -774,7 +774,23 @@ export const aQueryBoundToRowsBindsTheReadersParameter = property.exhaust(
 					reader.body.kind === "rules" ? Arr.flatMap(reader.body.arms, (arm) => arm.atoms) : []
 				assert.deepEqual(
 					Arr.flatMap(atoms, (atom) => (atom.source.kind === "query" ? atom.source.rows : [])),
-					[{ name: callee, param: "clauses" }],
+					[
+						{
+							name: callee,
+							value: {
+								kind: "rules",
+								arms: [
+									{
+										atoms: [{ source: { kind: "relationParam", name: "clauses" }, bindings: [] }],
+										selection: [],
+										projection: [
+											{ name: "a", head: { kind: "term", value: { kind: "attribute", atom: 0, attribute: "a" } } }
+										]
+									}
+								]
+							}
+						}
+					],
 					"the callee's relation parameter is bound to the reader's"
 				)
 			}),
@@ -788,9 +804,9 @@ export const aQueryBoundToRowsBindsTheReadersParameter = property.exhaust(
 		kills: [
 			{
 				file: "packages/oracle/src/import/expr.ts",
-				original: 'kindOf(term) === "relationParam" ? [{ name, param: textAt(term, "name") }] : []',
-				replacement: "[]",
-				why: "A query bound to the reader's relation parameter reads no rows of it, so QTI's filter drivers (2,438 bound queries) read nothing the caller passes."
+				original: 'atoms: [{ source: { kind: "relationParam", name: param }, bindings: [] }],',
+				replacement: 'atoms: [{ source: { kind: "relationParam", name: name }, bindings: [] }],',
+				why: "A query bound to the reader's relation parameter under another name reads a relation parameter the reader does not declare, the callee's own name for it, so QTI's filter drivers read no rows the caller passes."
 			}
 		]
 	}

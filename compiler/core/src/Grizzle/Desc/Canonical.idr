@@ -1606,7 +1606,7 @@ mutual
   acceptArgument lw (MkArgument n v) = recordAccept lw argumentF _ [n, v] (acceptIn lw (nameS) n, (acceptExpr lw v, ()))
 
   0 acceptRowsArgument : PrimLaws -> (x : RowsArgumentDesc) -> Accepts (SKnot {v = Inner} KRowsArgument) (encodeRowsArgument x)
-  acceptRowsArgument lw (MkRowsArgument n p) = recordAccept lw rowsArgumentF _ [n, p] (acceptIn lw (nameS) n, (acceptIn lw (nameS) p, ()))
+  acceptRowsArgument lw (MkRowsArgument n v) = recordAccept lw rowsArgumentF _ [n, v] (acceptIn lw (nameS) n, (acceptRelation lw v, ()))
 
   0 acceptCaseArm : PrimLaws -> (x : CaseArmDesc) -> Accepts (SKnot {v = Inner} KCaseArm) (encodeCaseArm x)
   acceptCaseArm lw (MkCaseArm t v) = recordAccept lw caseArmF _ [t, v] (acceptIn lw (nameS) t, (acceptExpr lw v, ()))

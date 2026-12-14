@@ -319,7 +319,31 @@ const sourceOutcomes: Readonly<Record<SourceCase, SourceOutcome>> = {
 		query: "driven",
 		shape: {
 			rules: [
-				[{ kind: "query", name: "sentPairs", bind: [], rows: [{ name: "given", param: "mine" }] }]
+				[
+					{
+						kind: "query",
+						name: "sentPairs",
+						bind: [],
+						rows: [
+							{
+								name: "given",
+								value: {
+									kind: "rules",
+									arms: [
+										{
+											atoms: [{ source: { kind: "relationParam", name: "mine" }, bindings: [] }],
+											selection: [],
+											projection: [
+												{ name: "from", head: { kind: "term", value: { kind: "attribute", atom: 0, attribute: "from" } } },
+												{ name: "to", head: { kind: "term", value: { kind: "attribute", atom: 0, attribute: "to" } } }
+											]
+										}
+									]
+								}
+							}
+						]
+					}
+				]
 			]
 		}
 	},
@@ -385,7 +409,7 @@ export const aBoundQueryOrARecursiveRuleIsDescribedAsTheSourcesItsAtomsRead = pr
 			},
 			{
 				file: "packages/schema/src/program.ts",
-				original: "rows: rows.map(([p, r]) => ({ name: p, param: r.param }))",
+				original: "rows: rows.flatMap(([p, r]) => wholeRows(p, r.source(l), r.heading))",
 				replacement: "rows: []",
 				why: "A filter driver's relation parameter is dropped: its bound query reads no rows of the reader's."
 			},

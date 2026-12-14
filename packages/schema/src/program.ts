@@ -300,7 +300,7 @@ const queryScanned = <N extends string>(
 							kind: "query",
 							name: l.ref(program),
 							bind: scalars.map(([p, t]) => ({ name: p, value: t.expr(l) })),
-							rows: rows.map(([p, r]) => ({ name: p, param: r.param }))
+							rows: rows.flatMap(([p, r]) => wholeRows(p, r.source(l), r.heading))
 						})
 					}
 				}
@@ -855,6 +855,36 @@ const boundOf = (param: string, q: AnyQueryProgram & Bindable<never, object>): L
 		refusals: rows.refusals,
 		body: thenLower(rows.rule, (_, rule): D.RelationExpr => ({ kind: "rules", arms: [rule] }))
 	}
+}
+
+/**
+ * A bound query's relation parameter `name` bound to the reading program's relation parameter read as `source`: the
+ * one-atom rule over it projecting its whole heading. A heading of no attribute binds nothing: its declaration is
+ * refused (query.ts headingOf).
+ */
+const wholeRows = (name: string, source: D.Source, heading: Heading): ReadonlyArray<D.RowsArgument> => {
+	const attributes = nonEmptyOf(Object.keys(heading).toSorted())
+	const projected = (attribute: string): D.Projected => ({
+		name: attribute,
+		head: { kind: "term", value: { kind: "attribute", atom: 0, attribute } }
+	})
+	return attributes.kind === "nonEmpty"
+		? [
+				{
+					name,
+					value: {
+						kind: "rules",
+						arms: [
+							{
+								atoms: [{ source, bindings: [] }],
+								selection: [],
+								projection: [projected(attributes.items[0]), ...attributes.items.slice(1).map(projected)]
+							}
+						]
+					}
+				}
+			]
+		: []
 }
 
 const bindOf = <N extends string, P extends ParamSpecs, B extends object>(

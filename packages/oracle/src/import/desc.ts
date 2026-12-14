@@ -714,7 +714,13 @@ const ruleOf = (
 			}
 		}
 	}
-	const leaves: Leaves = { named, vars, clock, lifts: lift }
+	const leaves: Leaves = {
+		named,
+		vars,
+		clock,
+		lifts: lift,
+		heading: (param) => Arr.fromIterable(headings.get(paramHeadingKey(param))?.keys() ?? [])
+	}
 	const equalities: Array<Expr> = []
 	for (const r of reading) {
 		if (r.kind === "gate") {
@@ -1166,7 +1172,7 @@ export const importDesc = (shared: Json): Imported => {
 		for (const r of listAt(layer, "relations")) {
 			const name = textAt(r, "name")
 			const g = within(top, `relation ${name}`)
-			const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts }
+			const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [] }
 			if (kindOf(r) === "relation") {
 				for (const [field, f] of entriesAt(r, "fields")) {
 					const writing = at(f, "writing")
@@ -1461,7 +1467,7 @@ export const importDesc = (shared: Json): Imported => {
 			listAt(layer, "statements"),
 			(statement, n) => [n, statement] as const
 		)) {
-			const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts }
+			const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [] }
 			const i = first + j
 			/**
 			 * A statement's constraint name: its kind and its ordinal among the installation's statements, unique among the

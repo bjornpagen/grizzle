@@ -97,6 +97,7 @@ public export
 noNames : NameSet
 noNames = MkNameSet [] Refl
 
+
 mutual
   ||| Names after `x`, each kept only when after the last kept: ascending from `x` by construction.
   chainFrom : (x : Name) -> List Name -> (ys : List Name ** keysAscend (nameTexts (x :: ys)) = True)
@@ -566,12 +567,46 @@ computeFnText FnUtcHour = "utcHour"
 computeFnText FnFramedSha256 = "framedSha256"
 computeFnText FnShard = "shard"
 
-||| A bound query's relation parameter `name` bound to the reading program's relation parameter `param`.
 public export
-record RowsArgumentDesc where
-  constructor MkRowsArgument
-  name : Name
-  param : Name
+data Direction = Ascending | Descending
+
+public export
+directionText : Direction -> String
+directionText Ascending = "asc"
+directionText Descending = "desc"
+
+public export
+record OrderingDesc where
+  constructor MkOrdering
+  attribute : Name
+  direction : Direction
+
+public export
+data CountDesc = CountLiteral SafeInt | CountParam Name
+
+public export
+data PageForm = PageKeyset | PageBidirectional | PagePositioned
+
+public export
+pageFormText : PageForm -> String
+pageFormText PageKeyset = "keyset"
+pageFormText PageBidirectional = "bidirectional"
+pageFormText PagePositioned = "positioned"
+
+public export
+cardinalityText : Cardinality -> String
+cardinalityText Many = "many"
+cardinalityText One = "one"
+
+public export
+data AggregateFn = AggregateSum | AggregateMean | AggregateMin | AggregateMax
+
+public export
+aggregateFnText : AggregateFn -> String
+aggregateFnText AggregateSum = "sum"
+aggregateFnText AggregateMean = "mean"
+aggregateFnText AggregateMin = "min"
+aggregateFnText AggregateMax = "max"
 
 mutual
   ||| A term or predicate. Leaves name what a context binds.
@@ -672,6 +707,66 @@ mutual
     ||| {at}: each integer from low to high, both included, none where low lies above high.
     BuiltinSeries : (low : ExprDesc) -> (high : ExprDesc) -> BuiltinDesc
 
+  ||| A bound query's relation parameter `name` bound to rows `value`, a relation expression in the reading rule's scope
+  ||| (its parameters and relation parameters the reading program's; a reader's own relation parameter is the one-atom
+  ||| rule over it), whose heading is the parameter's, exactly: evaluated once per call.
+  public export
+  record RowsArgumentDesc where
+    constructor MkRowsArgument
+    name : Name
+    value : RelationExprDesc
+
+  public export
+  data HeadDesc : Type where
+    HeadTerm : (value : ExprDesc) -> HeadDesc
+    HeadCount : HeadDesc
+    HeadAggregate : (fn : AggregateFn) -> (arg : ExprDesc) -> HeadDesc
+
+  public export
+  record ProjectedDesc where
+    constructor MkProjected
+    name : Name
+    head : HeadDesc
+
+  public export
+  record AtomDesc where
+    constructor MkAtom
+    source : SourceDesc
+    ||| A set.
+    bindings : List BindingDesc
+
+  ||| A Datalog rule: its atoms (a sequence; `attribute` leaves index it), its selection's conjuncts (a set), and its
+  ||| projection (a set).
+  public export
+  record RuleDesc where
+    constructor MkRule
+    atoms : List AtomDesc
+    selection : List ExprDesc
+    projection : NonEmpty ProjectedDesc
+
+  public export
+  data RelationExprDesc : Type where
+    ||| The union of its rules: a set.
+    RelRules : (arms : NonEmpty RuleDesc) -> RelationExprDesc
+    ||| `heading` a set held in its one order: ascending by its attributes' names' keys (`ordered`, which makes the names
+    ||| distinct, and is the order of their canonical texts: Grizzle.Json.namedCompare), so the writer writes it as built.
+    ||| `tuples` a set of sequences, each a value per heading attribute in the heading's order, as long as the heading: a
+    ||| tuple of another length is unwritable. Built from a heading in any order by `relValues`.
+    RelValues : (heading : NonEmpty AttributeDesc) -> (0 ordered : keysAscend (attributeKeys (neToList heading)) = True)
+             -> (tuples : List (Vect (neLength heading) ValueDesc)) -> RelationExprDesc
+    ||| The least fixpoint; `heading`, `base` and `inductive` sets.
+    RelRecursive : (heading : NonEmpty AttributeDesc) -> (base : NonEmpty RuleDesc) -> (inductive : NonEmpty RuleDesc)
+                -> RelationExprDesc
+    ||| A nested relation.
+    RelNest : (input : RelationExprDesc) -> (name : Name) -> (cardinality : Cardinality) -> (child : RelationExprDesc)
+           -> RelationExprDesc
+    ||| `by` a sequence.
+    RelOrder : (input : RelationExprDesc) -> (by : NonEmpty OrderingDesc) -> RelationExprDesc
+    RelTake : (input : RelationExprDesc) -> (count : CountDesc) -> RelationExprDesc
+    RelNearest : (input : RelationExprDesc) -> (by : Name) -> (count : CountDesc) -> RelationExprDesc
+    ||| `by` a sequence.
+    RelPage : (input : RelationExprDesc) -> (by : NonEmpty OrderingDesc) -> (form : PageForm) -> RelationExprDesc
+
 public export
 data CheckDesc = CheckNone | CheckPredicate ExprDesc
 
@@ -720,98 +815,6 @@ record SumTypeDesc where
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.6 Queries: relation expressions
 ------------------------------------------------------------------------------------------------------------------------
-
-public export
-data AggregateFn = AggregateSum | AggregateMean | AggregateMin | AggregateMax
-
-public export
-aggregateFnText : AggregateFn -> String
-aggregateFnText AggregateSum = "sum"
-aggregateFnText AggregateMean = "mean"
-aggregateFnText AggregateMin = "min"
-aggregateFnText AggregateMax = "max"
-
-public export
-data HeadDesc : Type where
-  HeadTerm : (value : ExprDesc) -> HeadDesc
-  HeadCount : HeadDesc
-  HeadAggregate : (fn : AggregateFn) -> (arg : ExprDesc) -> HeadDesc
-
-public export
-record ProjectedDesc where
-  constructor MkProjected
-  name : Name
-  head : HeadDesc
-
-public export
-record AtomDesc where
-  constructor MkAtom
-  source : SourceDesc
-  ||| A set.
-  bindings : List BindingDesc
-
-||| A Datalog rule: its atoms (a sequence; `attribute` leaves index it), its selection's conjuncts (a set), and its
-||| projection (a set).
-public export
-record RuleDesc where
-  constructor MkRule
-  atoms : List AtomDesc
-  selection : List ExprDesc
-  projection : NonEmpty ProjectedDesc
-
-public export
-data Direction = Ascending | Descending
-
-public export
-directionText : Direction -> String
-directionText Ascending = "asc"
-directionText Descending = "desc"
-
-public export
-record OrderingDesc where
-  constructor MkOrdering
-  attribute : Name
-  direction : Direction
-
-public export
-data CountDesc = CountLiteral SafeInt | CountParam Name
-
-public export
-data PageForm = PageKeyset | PageBidirectional | PagePositioned
-
-public export
-pageFormText : PageForm -> String
-pageFormText PageKeyset = "keyset"
-pageFormText PageBidirectional = "bidirectional"
-pageFormText PagePositioned = "positioned"
-
-public export
-cardinalityText : Cardinality -> String
-cardinalityText Many = "many"
-cardinalityText One = "one"
-
-public export
-data RelationExprDesc : Type where
-  ||| The union of its rules: a set.
-  RelRules : (arms : NonEmpty RuleDesc) -> RelationExprDesc
-  ||| `heading` a set held in its one order: ascending by its attributes' names' keys (`ordered`, which makes the names
-  ||| distinct, and is the order of their canonical texts: Grizzle.Json.namedCompare), so the writer writes it as built.
-  ||| `tuples` a set of sequences, each a value per heading attribute in the heading's order, as long as the heading: a
-  ||| tuple of another length is unwritable. Built from a heading in any order by `relValues`.
-  RelValues : (heading : NonEmpty AttributeDesc) -> (0 ordered : keysAscend (attributeKeys (neToList heading)) = True)
-           -> (tuples : List (Vect (neLength heading) ValueDesc)) -> RelationExprDesc
-  ||| The least fixpoint; `heading`, `base` and `inductive` sets.
-  RelRecursive : (heading : NonEmpty AttributeDesc) -> (base : NonEmpty RuleDesc) -> (inductive : NonEmpty RuleDesc)
-              -> RelationExprDesc
-  ||| A nested relation.
-  RelNest : (input : RelationExprDesc) -> (name : Name) -> (cardinality : Cardinality) -> (child : RelationExprDesc)
-         -> RelationExprDesc
-  ||| `by` a sequence.
-  RelOrder : (input : RelationExprDesc) -> (by : NonEmpty OrderingDesc) -> RelationExprDesc
-  RelTake : (input : RelationExprDesc) -> (count : CountDesc) -> RelationExprDesc
-  RelNearest : (input : RelationExprDesc) -> (by : Name) -> (count : CountDesc) -> RelationExprDesc
-  ||| `by` a sequence.
-  RelPage : (input : RelationExprDesc) -> (by : NonEmpty OrderingDesc) -> (form : PageForm) -> RelationExprDesc
 
 ||| A list as a Vect of its length.
 public export
@@ -2109,7 +2112,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 26
+formatVersion = 27
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

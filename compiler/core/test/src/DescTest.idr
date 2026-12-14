@@ -660,7 +660,7 @@ exprs =
   , ExprBetween ExprValue (int "1") (int "9")
   , ExprIn ExprValue (ne (ValueBoolean True) [ValueBoolean False]), ExprCast (TypeScalar ScalarInt8) ExprValue
   , ExprSemijoin (SourceRelation (nm "T")) [MkBinding (nm "k") ExprValue, MkBinding (nm "j") (ExprParam (nm "p"))]
-  , ExprAntijoin (SourceQuery (nm "Q") [arg "x" ExprValue] [MkRowsArgument (nm "rows") (nm "given")]) []
+  , ExprAntijoin (SourceQuery (nm "Q") [arg "x" ExprValue] [MkRowsArgument (nm "rows") (RelRules (ne (MkRule [MkAtom (SourceRelationParam (nm "given")) []] [] (ne (MkProjected (nm "a") (HeadTerm ExprValue)) [])) []))]) []
   , ExprSemijoin (SourceRelationParam (nm "rows")) [], ExprAntijoin SourceSelf [], ExprSemijoin (SourceLet (nm "rows__1")) [], ExprSemijoin (SourceAdded (nm "B")) []
   , ExprSemijoin (SourceCall (nm "fn") [arg "b" ExprValue, arg "a" ExprValue]) []
   , ExprCall (nm "fn") [arg "x" ExprValue], ExprConstantAt (nm "K") (nm "v") (ne ExprValue [ExprField (nm "k")])

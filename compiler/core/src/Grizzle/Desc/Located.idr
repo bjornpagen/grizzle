@@ -985,12 +985,12 @@ sourceQueryRows = shapeStep (knotShape KSource)
   (InArm $ ArmThere $ ArmHere $ MThere $ MKind $ MThere MHere)
 
 export
-rowsArgumentName : {n, p : Name} -> At (MkRowsArgument n p) -> At n
-rowsArgumentName = shapeStep (knotShape KRowsArgument) (Here [n, p]) (InRecord MHere)
+rowsArgumentName : {n : Name} -> {v : RelationExprDesc} -> At (MkRowsArgument n v) -> At n
+rowsArgumentName = shapeStep (knotShape KRowsArgument) (Here [n, v]) (InRecord MHere)
 
 export
-rowsArgumentParam : {n, p : Name} -> At (MkRowsArgument n p) -> At p
-rowsArgumentParam = shapeStep (knotShape KRowsArgument) (Here [n, p]) (InRecord (MThere MHere))
+rowsArgumentValue : {n : Name} -> {v : RelationExprDesc} -> At (MkRowsArgument n v) -> At v
+rowsArgumentValue = shapeStep (knotShape KRowsArgument) (Here [n, v]) (InRecord (MThere MHere))
 
 ||| A set-returning builtin's members stand on its source's own node (the wire flattens the call into the source's arm).
 export

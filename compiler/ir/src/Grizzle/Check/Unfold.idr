@@ -18,9 +18,17 @@ module Grizzle.Check.Unfold
 import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Spec
+import Grizzle.Json
 import Grizzle.Refusal
 
 %default total
+
+||| How a renaming reads the rows a bound query's relation arguments state: renamed into the scope it maps (a bound
+||| query's rules unfolded into its reader's), or each, but a relation parameter's or a let's own, read as the let it is
+||| bound by (letRowsOf: a reader's rule let-binds every value it states, Check.Program).
+public export
+data RowsMode = RowsRenamed | RowsLetBound
 
 ||| How a term of one rule is read in another: its atom leaves, its parameters and its relation parameters.
 public export
@@ -28,7 +36,10 @@ record Renaming where
   constructor MkRenaming
   atom : Nat -> Name -> Outcome ExprDesc
   param : Name -> Outcome ExprDesc
-  rows : Name -> Name
+  ||| Each relation parameter as the source reading its rows: the reader's own relation parameter, or the let of the rows
+  ||| the reader binds it to.
+  rows : Name -> SourceDesc
+  values : RowsMode
 
 ||| The attribute leaf of atom `i`, its index one the description writes.
 export
@@ -42,6 +53,63 @@ lift2 f x y = mapOutcome (\(p, q) => f p q) (both x y)
 
 lift3 : (a -> b -> c -> d) -> Outcome a -> Outcome b -> Outcome c -> Outcome d
 lift3 f x y z = mapOutcome (\(p, (q, r)) => f p q r) (both x (both y z))
+
+||| A relation argument's value that reads a relation parameter's or a let's own rows: one rule of one atom over it,
+||| binding nothing, selecting nothing and projecting each attribute it names as itself. The source, and those names.
+export
+rowsOwn : RelationExprDesc -> Lookup (SourceDesc, List String)
+rowsOwn (RelRules (MkNonEmpty (MkRule [MkAtom s []] [] proj) [])) = case (ownSource s, selfProjected (neToList proj)) of
+  (True, Found ns) => Found (s, ns)
+  _ => Missing
+  where
+    ownSource : SourceDesc -> Bool
+    ownSource (SourceRelationParam _) = True
+    ownSource (SourceLet _) = True
+    ownSource _ = False
+    selfProjected : List ProjectedDesc -> Lookup (List String)
+    selfProjected [] = Found []
+    selfProjected (MkProjected n (HeadTerm (ExprAttribute i a)) :: rest) =
+      if i.value == 0 && a == n then (case selfProjected rest of
+                                        Found ns => Found (n.text :: ns)
+                                        Missing => Missing)
+                                else Missing
+    selfProjected _ = Missing
+rowsOwn _ = Missing
+
+||| The let a stated value is bound by: named by the value's own text (one let for one value, however often a rule
+||| states it).
+export
+letName : RelationExprDesc -> String
+letName v = "rows " ++ printJson (encodeRelation v)
+
+||| The names of the attributes a relation expression's rows hold, as it states them: its first rule's projection, its
+||| declared heading, or its input's.
+valueNames : RelationExprDesc -> NonEmpty Name
+valueNames (RelRules (MkNonEmpty r _)) = neMap (\(MkProjected n _) => n) r.projection
+valueNames (RelValues h _ _) = neMap (\a => a.name) h
+valueNames (RelRecursive h _ _) = neMap (\a => a.name) h
+valueNames (RelNest i _ _ _) = valueNames i
+valueNames (RelOrder i _) = valueNames i
+valueNames (RelTake i _) = valueNames i
+valueNames (RelNearest i _ _) = valueNames i
+valueNames (RelPage i _ _) = valueNames i
+
+||| A stated value read as the let that binds it (letName): the one rule reading the let whole. A relation parameter's or
+||| a let's own rows stand as they are.
+letRowsOf : RelationExprDesc -> Outcome RelationExprDesc
+letRowsOf v = case rowsOwn v of
+  Found _ => Done v
+  Missing => case mkName (letName v) of
+    IsName l => let MkNonEmpty a as = valueNames v in
+      mapOutcome (\(p, ps) => RelRules (MkNonEmpty (MkRule [MkAtom (SourceLet l) []] [] (MkNonEmpty p ps)) []))
+        (lift2 (\x, xs => (x, xs)) (projected a) (go as))
+    EmptyName => Internal (MkIce InCheckProgram (Missed (LookupMember MRow WholeInstallation)))
+  where
+    projected : Name -> Outcome ProjectedDesc
+    projected n = mapOutcome (\e => MkProjected n (HeadTerm e)) (attributeAt 0 n)
+    go : List Name -> Outcome (List ProjectedDesc)
+    go [] = Done []
+    go (n :: ns) = lift2 (::) (projected n) (go ns)
 
 mutual
   ||| A term read under a renaming: every leaf it names, mapped; every other node, itself.
@@ -94,15 +162,70 @@ mutual
   ||| parameters mapped, a function's arguments mapped.
   export
   renameSource : Renaming -> SourceDesc -> Outcome SourceDesc
-  renameSource r (SourceRelationParam n) = Done (SourceRelationParam (r.rows n))
+  renameSource r (SourceRelationParam n) = Done (r.rows n)
   renameSource r (SourceQuery n bs rs) =
-    mapOutcome (\bs' => SourceQuery n bs' (map (\x => MkRowsArgument x.name (r.rows x.param)) rs)) (renameArguments r bs)
+    lift2 (SourceQuery n) (renameArguments r bs) (renameRowsArguments r rs)
   renameSource r (SourceCall f args) = mapOutcome (SourceCall f) (renameArguments r args)
   renameSource r (SourceBuiltin b) = mapOutcome SourceBuiltin (renameBuiltin r b)
   renameSource _ (SourceRelation n) = Done (SourceRelation n)
   renameSource _ (SourceLet n) = Done (SourceLet n)
   renameSource _ (SourceAdded n) = Done (SourceAdded n)
   renameSource _ SourceSelf = Done SourceSelf
+  renameSource _ (SourceLet n) = Done (SourceLet n)
+  renameSource _ (SourceAdded n) = Done (SourceAdded n)
+
+  ||| A bound query's relation arguments read under a renaming: each value stands in the scope `r` maps, so its own atoms
+  ||| stand where they are and its parameters and relation parameters are mapped.
+  renameRowsArguments : Renaming -> List RowsArgumentDesc -> Outcome (List RowsArgumentDesc)
+  renameRowsArguments _ [] = Done []
+  renameRowsArguments r (MkRowsArgument n v :: rest) =
+    lift2 (\w, ws => MkRowsArgument n w :: ws) (valueOf r v) (renameRowsArguments r rest)
+
+  valueOf : Renaming -> RelationExprDesc -> Outcome RelationExprDesc
+  valueOf r v = case r.values of
+    RowsRenamed => renameRows r v
+    RowsLetBound => letRowsOf v
+
+  ||| A relation argument's value read under a renaming: a union of rules, each rule's own atoms where they stand. Any
+  ||| other expression stands as it is: a value is renamed only where a test or a bound query's rules bind it, and there
+  ||| only a relation parameter's own rows (one rule) are bound (Check.Program refuses any other,
+  ||| RowsNotLetBound); the rows the reader's own atoms bind are let-bound before any query is unfolded.
+  renameRows : Renaming -> RelationExprDesc -> Outcome RelationExprDesc
+  renameRows r (RelRules (MkNonEmpty a as)) = lift2 (\x, xs => RelRules (MkNonEmpty x xs)) (renameOwnRule r a) (renameOwnRules r as)
+  renameRows _ v = Done v
+
+  renameOwnRules : Renaming -> List RuleDesc -> Outcome (List RuleDesc)
+  renameOwnRules _ [] = Done []
+  renameOwnRules r (x :: xs) = lift2 (::) (renameOwnRule r x) (renameOwnRules r xs)
+
+  ||| A rule of the scope `r` maps: its own atoms stand, its parameters and relation parameters as `r` maps them.
+  renameOwnRule : Renaming -> RuleDesc -> Outcome RuleDesc
+  renameOwnRule r (MkRule atoms sel proj) =
+    let own = MkRenaming (\i, a => attributeAt i a) r.param r.rows RowsRenamed in
+    lift3 MkRule (renameAtoms own atoms) (renameExprs own sel) (renameProjection own proj)
+
+  ||| An atom read under a renaming.
+  export
+  renameAtom : Renaming -> AtomDesc -> Outcome AtomDesc
+  renameAtom r (MkAtom s bs) = lift2 MkAtom (renameSource r s) (renameBindings r bs)
+
+  renameAtoms : Renaming -> List AtomDesc -> Outcome (List AtomDesc)
+  renameAtoms _ [] = Done []
+  renameAtoms r (a :: as) = lift2 (::) (renameAtom r a) (renameAtoms r as)
+
+  ||| A projected attribute read under a renaming.
+  export
+  renameProjected : Renaming -> ProjectedDesc -> Outcome ProjectedDesc
+  renameProjected r (MkProjected n (HeadTerm v)) = mapOutcome (\w => MkProjected n (HeadTerm w)) (renameExpr r v)
+  renameProjected r (MkProjected n (HeadAggregate f v)) = mapOutcome (\w => MkProjected n (HeadAggregate f w)) (renameExpr r v)
+  renameProjected _ p@(MkProjected _ HeadCount) = Done p
+
+  renameProjection : Renaming -> NonEmpty ProjectedDesc -> Outcome (NonEmpty ProjectedDesc)
+  renameProjection r (MkNonEmpty p ps) = lift2 MkNonEmpty (renameProjected r p) (go ps)
+    where
+      go : List ProjectedDesc -> Outcome (List ProjectedDesc)
+      go [] = Done []
+      go (x :: xs) = lift2 (::) (renameProjected r x) (go xs)
 
   ||| A set-returning builtin read under a renaming: each of its terms renamed.
   renameBuiltin : Renaming -> BuiltinDesc -> Outcome BuiltinDesc
@@ -112,36 +235,14 @@ mutual
   renameBuiltin r (BuiltinTokens t) = mapOutcome BuiltinTokens (renameExpr r t)
   renameBuiltin r (BuiltinSeries l h) = lift2 BuiltinSeries (renameExpr r l) (renameExpr r h)
 
-||| An atom read under a renaming.
-export
-renameAtom : Renaming -> AtomDesc -> Outcome AtomDesc
-renameAtom r (MkAtom s bs) = lift2 MkAtom (renameSource r s) (renameBindings r bs)
-
-renameAtoms : Renaming -> List AtomDesc -> Outcome (List AtomDesc)
-renameAtoms _ [] = Done []
-renameAtoms r (a :: as) = lift2 (::) (renameAtom r a) (renameAtoms r as)
-
-||| A projected attribute read under a renaming.
-export
-renameProjected : Renaming -> ProjectedDesc -> Outcome ProjectedDesc
-renameProjected r (MkProjected n (HeadTerm v)) = mapOutcome (\w => MkProjected n (HeadTerm w)) (renameExpr r v)
-renameProjected r (MkProjected n (HeadAggregate f v)) = mapOutcome (\w => MkProjected n (HeadAggregate f w)) (renameExpr r v)
-renameProjected _ p@(MkProjected _ HeadCount) = Done p
-
-renameProjection : Renaming -> NonEmpty ProjectedDesc -> Outcome (NonEmpty ProjectedDesc)
-renameProjection r (MkNonEmpty p ps) = lift2 MkNonEmpty (renameProjected r p) (go ps)
-  where
-    go : List ProjectedDesc -> Outcome (List ProjectedDesc)
-    go [] = Done []
-    go (x :: xs) = lift2 (::) (renameProjected r x) (go xs)
 
 mutual
   ||| What a term's leaves name, by `leaf` (a node's own answer, then its subterms'): every node visited once.
   export
-  leafReads : (ExprDesc -> List String) -> ExprDesc -> List String
+  leafReads : {0 a : Type} -> (ExprDesc -> List a) -> ExprDesc -> List a
   leafReads f e = f e ++ leafChildren f e
 
-  leafChildren : (ExprDesc -> List String) -> ExprDesc -> List String
+  leafChildren : {0 a : Type} -> (ExprDesc -> List a) -> ExprDesc -> List a
   leafChildren f (ExprCompute _ args) = leafReadsAll f args
   leafChildren f (ExprCompare _ x y) = leafReads f x ++ leafReads f y
   leafChildren f (ExprAnd (MkNonEmpty x xs)) = leafReads f x ++ leafReadsAll f xs
@@ -162,23 +263,24 @@ mutual
   leafChildren f (ExprCases x (MkNonEmpty (MkCaseArm _ v) as)) = leafReads f x ++ leafReads f v ++ armLeaves f as
   leafChildren _ _ = []
 
-  leafReadsAll : (ExprDesc -> List String) -> List ExprDesc -> List String
+  leafReadsAll : {0 a : Type} -> (ExprDesc -> List a) -> List ExprDesc -> List a
   leafReadsAll _ [] = []
   leafReadsAll f (x :: xs) = leafReads f x ++ leafReadsAll f xs
 
-  armLeaves : (ExprDesc -> List String) -> List CaseArmDesc -> List String
+  armLeaves : {0 a : Type} -> (ExprDesc -> List a) -> List CaseArmDesc -> List a
   armLeaves _ [] = []
   armLeaves f (MkCaseArm _ v :: rest) = leafReads f v ++ armLeaves f rest
 
-  argumentLeaves : (ExprDesc -> List String) -> List ArgumentDesc -> List String
+  export
+  argumentLeaves : {0 a : Type} -> (ExprDesc -> List a) -> List ArgumentDesc -> List a
   argumentLeaves _ [] = []
   argumentLeaves f (MkArgument _ v :: rest) = leafReads f v ++ argumentLeaves f rest
 
-  bindingLeaves : (ExprDesc -> List String) -> List BindingDesc -> List String
+  bindingLeaves : {0 a : Type} -> (ExprDesc -> List a) -> List BindingDesc -> List a
   bindingLeaves _ [] = []
   bindingLeaves f (MkBinding _ v :: rest) = leafReads f v ++ bindingLeaves f rest
 
-  sourceLeaves : (ExprDesc -> List String) -> SourceDesc -> List String
+  sourceLeaves : {0 a : Type} -> (ExprDesc -> List a) -> SourceDesc -> List a
   sourceLeaves f (SourceQuery _ bs _) = argumentLeaves f bs
   sourceLeaves f (SourceCall _ args) = argumentLeaves f args
   sourceLeaves f (SourceBuiltin b) = builtinLeaves f b
@@ -187,8 +289,10 @@ mutual
   sourceLeaves _ (SourceLet _) = []
   sourceLeaves _ (SourceAdded _) = []
   sourceLeaves _ SourceSelf = []
+  sourceLeaves _ (SourceLet _) = []
+  sourceLeaves _ (SourceAdded _) = []
 
-  builtinLeaves : (ExprDesc -> List String) -> BuiltinDesc -> List String
+  builtinLeaves : {0 a : Type} -> (ExprDesc -> List a) -> BuiltinDesc -> List a
   builtinLeaves f (BuiltinRest t p) = leafReads f t ++ leafReads f p
   builtinLeaves f (BuiltinSplit t _) = leafReads f t
   builtinLeaves f (BuiltinSplitLast t _) = leafReads f t
@@ -245,7 +349,7 @@ public export
 record Arguments where
   constructor MkArguments
   scalars : List (String, ExprDesc)
-  rows : List (String, Name)
+  rows : List (String, SourceDesc)
 
 ||| The arm's terms: its atom `j` at `offset + j`, its parameters the reader's arguments as `reader` reads them, its
 ||| relation parameters the reader's. The caller has refused a parameter the arguments lack, so none survives.
@@ -256,8 +360,9 @@ armRenaming offset args reader =
                       Found v => renameExpr reader v
                       Missing => Internal (MkIce InCheckProgram (Missed (LookupMember MParameter WholeInstallation))))
              (\p => case lookupAssoc p.text args.rows of
-                      Found n => n
-                      Missing => p)
+                      Found s => s
+                      Missing => SourceRelationParam p)
+             RowsRenamed
 
 ||| An attribute of the bound atom its query does not project: refused before the unfolding (UnknownAttribute), so
 ||| reaching one is the unfolding's internal error.
@@ -282,7 +387,7 @@ unfoldAt k bindings args (MkRule ratoms rsel rproj) (MkRule aatoms asel aproj) =
       moved : Nat -> Nat
       moved i = if i < k then i else minus (i + m) 1
       -- the reader's atoms other than `k`, moved past the arm's
-      movedR = MkRenaming (\i, a => attributeAt (moved i) a) (\p => Done (ExprParam p)) id
+      movedR = MkRenaming (\i, a => attributeAt (moved i) a) (\p => Done (ExprParam p)) SourceRelationParam RowsRenamed
       armR = armRenaming k args movedR
       -- the reader's terms: an attribute of atom `k` the arm's projected term for it, every other atom moved
       readerR = MkRenaming (\i, a => if i == k
@@ -290,7 +395,7 @@ unfoldAt k bindings args (MkRule ratoms rsel rproj) (MkRule aatoms asel aproj) =
                                                 Found v => renameExpr armR v
                                                 Missing => unprojected)
                                         else attributeAt (moved i) a)
-                           (\p => Done (ExprParam p)) id
+                           (\p => Done (ExprParam p)) SourceRelationParam RowsRenamed
       equality = \b => case b of
                          MkBinding a v => lift2 (ExprCompare CompareEq) (readerR.atom k a) (renameExpr readerR v) in
   lift3 (\atoms, sel, proj => MkRule atoms sel proj)
@@ -309,7 +414,7 @@ export
 testedArm : (bindings : List BindingDesc) -> Arguments -> (arm : RuleDesc) -> Outcome RuleDesc
 testedArm bindings args (MkRule aatoms asel aproj) =
   let m = length aatoms
-      outside = MkRenaming (\i, a => attributeAt (m + i) a) (\p => Done (ExprParam p)) id
+      outside = MkRenaming (\i, a => attributeAt (m + i) a) (\p => Done (ExprParam p)) SourceRelationParam RowsRenamed
       armR = armRenaming Z args outside
       projected = \a => case termOf (neToList aproj) a.text of
                           Found v => renameExpr armR v
@@ -337,6 +442,14 @@ anyAtomReads = leafReads anyAtom
 export
 boundArm : Arguments -> (arm : RuleDesc) -> Outcome RuleDesc
 boundArm args (MkRule aatoms asel aproj) =
-  let armR = armRenaming Z args (MkRenaming attributeAt (\p => Done (ExprParam p)) id) in
+  let armR = armRenaming Z args (MkRenaming attributeAt (\p => Done (ExprParam p)) SourceRelationParam RowsRenamed) in
   lift3 (\atoms, sel, proj => MkRule atoms sel proj)
     (renameAtoms armR aatoms) (renameExprs armR asel) (renameProjection armR aproj)
+
+||| A reader's rule with every value its relation arguments state (its atoms' and its tests', at any depth) read as the
+||| let that binds it (letRowsOf): its own atoms, parameters and relation parameters where they stand.
+export
+letBoundRule : RuleDesc -> Outcome RuleDesc
+letBoundRule (MkRule atoms sel proj) =
+  let own = MkRenaming (\i, a => attributeAt i a) (\p => Done (ExprParam p)) SourceRelationParam RowsLetBound in
+  lift3 MkRule (renameAtoms own atoms) (renameExprs own sel) (renameProjection own proj)
