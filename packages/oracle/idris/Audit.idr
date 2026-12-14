@@ -20,6 +20,7 @@ import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Check.Schema
+import Grizzle.PgAxiom
 import Grizzle.Check.Access
 
 detail : RefusalKind -> String
@@ -59,9 +60,10 @@ main = do
     NotDecoded u => do putStrLn ("not decoded " ++ printJsonPath u.path ++ " " ++ u.message); exitWith (ExitFailure 1)
     Decoded input => do
       putStrLn "decoded"
-      case checkSchema input.description of
-        Done checked => do
+      pg <- assumePg19
+      case checkSchema pg input of
+        Done (checked ** admitted) => do
           _ <- printAll "schema" (Done checked)
-          _ <- printAll "policies" (checkPolicies checked)
+          _ <- printAll "policies" (checkPolicies checked admitted)
           pure ()
         other => do _ <- printAll "schema" other; pure ()
