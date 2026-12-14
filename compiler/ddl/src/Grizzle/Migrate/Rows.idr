@@ -54,28 +54,26 @@ record HistoryRow where
   snapshot : Digest
   contract : Digest
 
-||| The plan-advice mode a plan case is verified under (`generation` 0 or 1 in a case or verdict row).
-public export
-data CaseMode = ModeOff | ModeOn
-
 ||| What a manifest row states about its contract (`fact` 'pin', 'case' or 'verdict').
 public export
-data ManifestFact : Type where
-  ||| An import (owner the exporter) or a published export (owner this installation) at a generation, by the digest of
-  ||| its definition.
-  Pin : (owner : InstallationKey) -> (layer, relation : String) -> (generation : Nat) -> (definition : Digest) -> ManifestFact
-  ||| An expected plan case of the contract, written by migrate: the read role, the statement's content name, the mode,
-  ||| the digest of the statement's text and advice.
-  PlanCase : (role, statement : String) -> CaseMode -> (statementDigest : Digest) -> ManifestFact
-  ||| A passing verdict of that case, written by `grizzle verify` only when it passes: the same key and digest.
-  PlanVerdict : (role, statement : String) -> CaseMode -> (statementDigest : Digest) -> ManifestFact
+data ManifestFact = Pin | PlanCase | PlanVerdict
 
-||| `binding_manifest`: what a contract binds.
+||| `binding_manifest`: one meaning per column for every fact (`nameSpace` is the column `namespace`, an Idris keyword). The contract relies on the thing identified by
+||| (owner, namespace, name, version) having content `digest`. A pin: an export (owner the exporter for an import, this
+||| installation for its own published export), namespace its layer, name its relation, version its generation, digest
+||| its definition's. A plan case: owner this installation, namespace the read role, name the statement's content name,
+||| version the advice mode (0 off, 1 on), digest the statement's; written by migrate. A plan verdict: the same identity
+||| and digest, written by `grizzle verify` only when the case passes.
 public export
 record ManifestRow where
   constructor MkManifestRow
   contract : Digest
   fact : ManifestFact
+  owner : InstallationKey
+  nameSpace : String
+  name : String
+  version : Nat
+  digest : Digest
 
 ||| `binding_lease`: a program image's lease of its contract; live until `leasedUntilMillis` (epoch milliseconds).
 public export
