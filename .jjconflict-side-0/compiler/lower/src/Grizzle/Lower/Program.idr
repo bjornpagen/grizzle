@@ -126,26 +126,54 @@ scalarWire _ ScalarSha256 = Done WSha256
 scalarWire _ ScalarInet = Done WInet
 scalarWire _ ScalarCidr = Done WCidr
 
-||| A declared type's wire: its scalar, its text with its byte bound (NFC checked by the encoder), its bytes with
-||| theirs; every other type is refused here until its wire is lowered.
+||| What a declared type's wire reads beyond the type: the codebook's rosters and the schema's refinement types by name
+||| (each with its layer).
+public export
+record WireEnv where
+  constructor MkWireEnv
+  codebook : Codebook
+  refinements : TotalMap String (String, RefinementDesc)
+
+||| The schema's refinement types by name, each with its layer (names are unique across an installation's layers).
 export
-wireOf : Codebook -> JsonPath -> TypeDesc -> Outcome Wire
-wireOf _ p (TypeScalar k) = mapOutcome Scalar (scalarWire p k)
-wireOf _ _ (TypeNumeric PrecisionAny) = Done (Scalar (WNumeric NumericAny))
-wireOf _ _ (TypeNumeric PrecisionIntegral) = Done (Scalar (WNumeric NumericIntegral))
-wireOf _ p (TypeNumeric (PrecisionFixed _ _)) = notYet p "a fixed-precision numeric's wire"
-wireOf _ _ (TypeText _ b) = Done (Text (MkTextFacts (boundOf b) CheckNfc))
-wireOf _ _ (TypeBytea b ContentOpaque) = Done (Bytea (boundOf b))
-wireOf _ p (TypeBytea _ ContentUtf8) = notYet p "a UTF-8 bytea's wire"
-wireOf cb p (TypeEnum n SubsetEvery) = case findFirst (\r => r.name.name == n.text) cb.rosters of
+wireEnvOf : Codebook -> SemanticDesc -> WireEnv
+wireEnvOf cb d = MkWireEnv cb (mapFromList (concatMap (\s => map (\r => (r.name.text, (s.name.text, r))) s.refinements)
+                                                      (neToList d.schemas)))
+
+||| A type's wire other than a refinement type's: a refinement over a refinement is not built (as Ddl.Objects'
+||| resolveBase), so no chain unfolds.
+baseWire : WireEnv -> JsonPath -> TypeDesc -> Outcome Wire
+baseWire _ p (TypeScalar k) = mapOutcome Scalar (scalarWire p k)
+baseWire _ _ (TypeNumeric PrecisionAny) = Done (Scalar (WNumeric NumericAny))
+baseWire _ _ (TypeNumeric PrecisionIntegral) = Done (Scalar (WNumeric NumericIntegral))
+baseWire _ p (TypeNumeric (PrecisionFixed _ _)) = notYet p "a fixed-precision numeric's wire"
+baseWire _ _ (TypeText _ b) = Done (Text (MkTextFacts (boundOf b) CheckNfc))
+baseWire _ _ (TypeBytea b ContentOpaque) = Done (Bytea (boundOf b))
+baseWire _ p (TypeBytea _ ContentUtf8) = notYet p "a UTF-8 bytea's wire"
+baseWire env p (TypeEnum n SubsetEvery) = case findFirst (\r => r.name.name == n.text) env.codebook.rosters of
   Found r => case liveHandles r of
     (h :: hs) => case (author r.name.schema.schemaText, author r.name.name) of
       (Found l, Found e) => Done (Roster (wireTypeText (TyNamed (spellIn (UserSchema l) (UserRelation e)))) (h ::: hs))
       _ => ice ("the enumeration " ++ n.text ++ " reached the lowering under a name the checker refuses")
     [] => ice ("the roster of " ++ n.text ++ " holds no live handle")
   Missing => ice ("the codebook holds no roster for the enumeration " ++ n.text)
-wireOf _ p (TypeEnum _ (SubsetSome _)) = notYet p "the wire of an attribute admitting only some of an enumeration's handles"
-wireOf _ p _ = notYet p "this type's wire"
+baseWire _ p (TypeEnum _ (SubsetSome _)) = notYet p "the wire of an attribute admitting only some of an enumeration's handles"
+baseWire _ p (TypeRefinement _) = notYet p "a refinement type over a refinement type"
+baseWire _ p _ = notYet p "this type's wire"
+
+||| A declared type's wire: its scalar, its text with its byte bound (NFC checked by the encoder), its bytes with
+||| theirs, an enumeration's roster, a refinement type's domain over its base's wire; every other type is refused here
+||| until its wire is lowered.
+export
+wireOf : WireEnv -> JsonPath -> TypeDesc -> Outcome Wire
+-- A refinement type is its domain over its base's wire. Its base's patterns are no wire pattern: Ddl.Objects states
+-- none but those every text matches, which check nothing (a pattern some text fails is refused there and here).
+wireOf env p (TypeRefinement n) = case lookupMap n.text env.refinements of
+  Found (layer, r) => case r.check of
+    CheckNone => mapOutcome (Domain (MkDomainRef layer r.name.text NoPattern)) (baseWire env p r.base)
+    CheckPredicate _ => notYet p "the wire of a refinement type with a predicate"
+  Missing => ice ("a checked refinement type not declared: " ++ n.text)
+wireOf env p t = baseWire env p t
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The declarations a read lowers from
@@ -219,7 +247,7 @@ outputTypes bases p q = case q.body of
         _ => notYet here "a result column that is no attribute of an atom"
 
 ||| A heading's wires, in the heading's order (the IR's), each attribute's from its declared type (by its name).
-headingWires : Codebook -> JsonPath -> List (String, TypeDesc) -> Heading -> Outcome (List (String, Wire))
+headingWires : WireEnv -> JsonPath -> List (String, TypeDesc) -> Heading -> Outcome (List (String, Wire))
 headingWires cb at declared h = traverseO one h.attributes
   where
     one : Attribute -> Outcome (String, Wire)
@@ -359,7 +387,7 @@ record LoweredRead where
 ||| A read's input, in its bindings' order (the IR's parameters', the order its statement binds them): each parameter's
 ||| member and wire. A relation parameter's fields are its heading's, in the heading's order, the order of its
 ||| binding's composite (one RowsType: its name here is the name the statement casts to and the DDL creates).
-inputOf : Codebook -> JsonPath -> QueryDesc -> List Binding -> Outcome (List InputMember)
+inputOf : WireEnv -> JsonPath -> QueryDesc -> List Binding -> Outcome (List InputMember)
 inputOf cb at q bs = traverseO one bs
   where
     declared : String -> Lookup ParamTypeDesc
@@ -382,7 +410,7 @@ compositesOf = concatMap (\b => case b of
 
 ||| A planned read lowered: its parameters, result type and cardinality are the read the planner planned (its ReadIR,
 ||| carried by the PlannedRead), never looked up again.
-lowerRead : CheckedSchema -> Codebook -> RootName -> PlannedRead v -> Outcome LoweredRead
+lowerRead : CheckedSchema -> WireEnv -> RootName -> PlannedRead v -> Outcome LoweredRead
 lowerRead cs cb root pr =
   let d = checkedDesc cs
       path = (readRef pr).path
@@ -437,7 +465,7 @@ lowerPrograms cs ls cb sp pc =
   case author d.root.text of
     Missing => ice ("the root " ++ d.root.text ++ " is no author's name")
     Found root =>
-      andThen (both (gatherAll (lowerRead cs cb root) (plannedReads pc)) (gatherAll writeRefused (logicalPrograms ls))) (\(lowered, _) =>
+      andThen (both (gatherAll (lowerRead cs (wireEnvOf cb d) root) (plannedReads pc)) (gatherAll writeRefused (logicalPrograms ls))) (\(lowered, _) =>
         Done (MkLoweredPrograms (map (.program) lowered) (catalogueIndexes pc) (distinctComposites (concatMap (.composites) lowered)) root sp.catalogue cb))
   where
     writeRefused : LogicalProgram -> Outcome ()
