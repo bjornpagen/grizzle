@@ -296,7 +296,7 @@ export const copyInto = (from: string, to: string): Effect.Effect<void, DevtoolF
 	})
 
 /** The files of `dir` and its subdirectories, by their path inside it, with their bytes' text. */
-export const filesOf = (
+const filesOf = (
 	dir: string
 ): Effect.Effect<ReadonlyArray<readonly [string, string]>, DevtoolFailure, Services> =>
 	Effect.gen(function* () {
@@ -334,7 +334,7 @@ export const filesOf = (
 	})
 
 /** The migration files generate wrote beside the ones before it: at least one new, each a non-empty SQL text. */
-export const newMigrations = (
+const newMigrations = (
 	before: ReadonlyArray<readonly [string, string]>,
 	after: ReadonlyArray<readonly [string, string]>
 ): Effect.Effect<string, DevtoolFailure> => {
@@ -601,6 +601,32 @@ export const migrate = (
 		succeed(run, phase, at(consumer), grizzleOf(consumer), ["migrate", "grizzle.config.ts"]),
 		(ran) => `grizzle migrate grizzle.config.ts: ${oneLine(ran.stdout) || "done"}`
 	)
+
+/**
+ * `grizzle migrate new grizzle.config.ts` in the consumer, required to succeed, and the migration it wrote for a person
+ * to review before it is applied: at least one new non-empty SQL file under migrations/, every file there before it
+ * unchanged. Answers what it observed and every migration file after it, the next migration's `before`.
+ */
+export const migrationWritten = (
+	run: Run,
+	phase: string,
+	consumer: Consumer,
+	before: ReadonlyArray<readonly [string, string]>
+): Effect.Effect<
+	{ readonly detail: string; readonly files: ReadonlyArray<readonly [string, string]> },
+	DevtoolFailure,
+	Services
+> =>
+	Effect.gen(function* () {
+		yield* succeed(run, phase, at(consumer), grizzleOf(consumer), [
+			"migrate",
+			"new",
+			"grizzle.config.ts"
+		])
+		const files = yield* filesOf(`${consumer.dir}/migrations`)
+		const detail = yield* newMigrations(before, files)
+		return { detail: `grizzle migrate new wrote ${detail}`, files }
+	})
 
 /** The consumer's own typecheck, as an external application runs it. */
 export const typecheck = (

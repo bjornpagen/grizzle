@@ -12,13 +12,12 @@ import {
 	at,
 	consumerOf,
 	fail,
-	filesOf,
 	freshDatabase,
 	generate,
 	generatedPair,
 	installConsumer,
 	migrate,
-	newMigrations,
+	migrationWritten,
 	type Phase,
 	type Run,
 	sql,
@@ -72,8 +71,9 @@ export const blueprintPhases = (run: Run): ReadonlyArray<Phase> => {
 			name: "blueprint-migration-written",
 			setup: false,
 			needs: ["blueprint-generate"],
-			body: Effect.flatMap(filesOf(`${blueprint.dir}/migrations`), (after) =>
-				newMigrations([], after)
+			body: Effect.map(
+				migrationWritten(run, "blueprint-migration-written", blueprint, []),
+				(written) => written.detail
 			)
 		},
 		{

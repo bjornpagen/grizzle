@@ -16,14 +16,13 @@ import {
 	consumerOf,
 	copyInto,
 	fail,
-	filesOf,
 	freshDatabase,
 	generate,
 	generatedPair,
 	grizzle,
 	installConsumer,
 	migrate,
-	newMigrations,
+	migrationWritten,
 	oneLine,
 	type Phase,
 	refusedWrite,
@@ -109,7 +108,6 @@ export const shopPhases = (run: Run): ReadonlyArray<Phase> => {
 		populated: string
 		productsBefore: ReadonlyArray<Product>
 	} = { migrationsV1: [], populated: "", productsBefore: [] }
-	const migrations = `${shop.dir}/migrations`
 	return [
 		{
 			name: "install",
@@ -185,10 +183,9 @@ export const shopPhases = (run: Run): ReadonlyArray<Phase> => {
 			setup: false,
 			needs: ["generate"],
 			body: Effect.gen(function* () {
-				const after = yield* filesOf(migrations)
-				const detail = yield* newMigrations([], after)
-				state.migrationsV1 = after
-				return detail
+				const written = yield* migrationWritten(run, "migration-written", shop, [])
+				state.migrationsV1 = written.files
+				return written.detail
 			})
 		},
 		{
@@ -299,7 +296,10 @@ export const shopPhases = (run: Run): ReadonlyArray<Phase> => {
 			name: "v2-migration-written",
 			setup: false,
 			needs: ["v2-generate"],
-			body: Effect.flatMap(filesOf(migrations), (after) => newMigrations(state.migrationsV1, after))
+			body: Effect.map(
+				migrationWritten(run, "v2-migration-written", shop, state.migrationsV1),
+				(written) => written.detail
+			)
 		},
 		{
 			name: "v2-migrate",
