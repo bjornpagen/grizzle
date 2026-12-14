@@ -806,6 +806,7 @@ atomOf env _ cenv (SourceCall fn args) = andThen (fnOf (envCat env) (nameText fn
       mapOutcome (\as => MkSomeAtom h (AtomCall (nameText fn) h as)) (namedArgs env cenv params args))
   _ => ice ("function " ++ nameText fn ++ " returns a scalar, read as rows"))
 atomOf env _ _ (SourceQuery n _) = notYet env ("the named query " ++ nameText n ++ " read as an atom")
+atomOf env _ _ (SourceImport n) = notYet env ("the import " ++ nameText n ++ " read as an atom")
 
 buildAtoms : Env -> (renv : List Heading) -> (cenv : List Heading) -> List AtomDesc -> Outcome (SomeAtoms renv cenv)
 buildAtoms env renv cenv ds = go (MkSomeAtoms cenv AtomsNil) ds

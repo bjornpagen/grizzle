@@ -1161,7 +1161,9 @@ export const importDesc = (shared: Json): Imported => {
 			principals: layerName === root ? principals : [],
 			loginRoles: layerName === root ? loginRoles : [],
 			endpoints: layerName === root ? endpoints : [],
-			flows: []
+			flows: [],
+			exports: [],
+			imports: []
 		}
 	})
 	return {
@@ -1173,7 +1175,8 @@ export const importDesc = (shared: Json): Imported => {
 				schemas: Arr.isReadonlyArrayNonEmpty(schemas) ? schemas : [emptyLayer(root)]
 			},
 			spans: { files: [], spans: [] },
-			emit: { exports: [] }
+			emit: { exports: [] },
+			interfaces: []
 		},
 		gaps,
 		approximations
@@ -1197,7 +1200,9 @@ const emptyLayer = (name: string): Schema => ({
 	principals: [],
 	loginRoles: [],
 	endpoints: [],
-	flows: []
+	flows: [],
+	exports: [],
+	imports: []
 })
 
 /**

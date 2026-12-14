@@ -171,6 +171,8 @@ const schemaOf = (layer: SchemaInfo, lowered: ReadonlyArray<Lowered>): D.Schema 
 	const loginRoles: Array<D.LoginRole> = []
 	const endpoints: Array<D.Endpoint> = []
 	const flows: Array<D.Flow> = []
+	const ownerExports: Array<D.OwnerExport> = []
+	const imports: Array<D.OwnerImport> = []
 	for (const x of lowered) {
 		switch (x.kind) {
 			case "refinement":
@@ -217,6 +219,12 @@ const schemaOf = (layer: SchemaInfo, lowered: ReadonlyArray<Lowered>): D.Schema 
 				break
 			case "flow":
 				flows.push(x.node)
+				break
+			case "export":
+				ownerExports.push(x.node)
+				break
+			case "import":
+				imports.push(x.node)
 		}
 	}
 	return {
@@ -236,7 +244,9 @@ const schemaOf = (layer: SchemaInfo, lowered: ReadonlyArray<Lowered>): D.Schema 
 		principals,
 		loginRoles,
 		endpoints,
-		flows
+		flows,
+		exports: ownerExports,
+		imports
 	}
 }
 
@@ -322,7 +332,8 @@ const inputOf = (
 			version: D.descVersion,
 			description: sorted.description,
 			spans: spanTable(root, sorted.description, spans),
-			emit: emitMap(exported, inLayers)
+			emit: emitMap(exported, inLayers),
+			interfaces: []
 		}
 	]
 }

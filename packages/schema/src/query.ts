@@ -65,6 +65,12 @@ export interface ClaimsOf<S extends string, C extends Heading> extends Decl {
 
 type Binding = readonly [string, Expr<Ty>]
 
+/** The source reading a declaration's tuples: an import of another installation's owner query, or a relation. */
+const sourceOf = (l: Lower, d: Decl): D.Source =>
+	d.decl.kind === "import"
+		? { kind: "import", name: l.ref(d) }
+		: { kind: "relation", name: l.ref(d) }
+
 const filterBindings: unique symbol = Symbol("filterBindings")
 
 /** One equality a filter states: the attribute, its value, and the call that stated it. */
@@ -204,7 +210,7 @@ const joined = (kind: "semijoin" | "antijoin", source: Decl, filter: Filtered): 
 		bool,
 		(l) => ({
 			kind,
-			source: { kind: "relation", name: l.ref(source) },
+			source: sourceOf(l, source),
 			bindings: filter.bindings.map(([attribute, v]) => ({ attribute, value: v.expr(l) }))
 		}),
 		[filter],
@@ -358,7 +364,7 @@ export const ruleExpr = <S extends string>(
 		} else {
 			atoms.push({
 				span: at,
-				source: (l) => ({ kind: "relation", name: l.ref(r) }),
+				source: (l) => sourceOf(l, r),
 				bindings: f.bindings
 			})
 		}

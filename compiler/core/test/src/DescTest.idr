@@ -254,16 +254,32 @@ rSchema s =
     (reverse (map (\p => MkPrincipal p.name (reverse p.claims) (reverse p.reads) (reverse p.updates) (reverse p.releases) (reverse p.hiddenReads)) s.principals))
     (reverse (map (\l => MkLoginRole l.name (revNE l.principals) l.connections l.slaMillis) s.loginRoles))
     (reverse (map rEndpoint s.endpoints)) (reverse (map rFlow s.flows))
+    (reverse (map (\e => MkOwnerExport e.name e.relation (revNE e.roles)) s.exports))
+    (reverse (map (\i => MkOwnerImport i.name i.installation i.exportName (revNE (mapNE rAttr i.heading))) s.imports))
   where
     enum : EnumerationDesc -> EnumerationDesc
     enum e = case e.values of
       ValuesUnordered vs => MkEnumeration e.name (ValuesUnordered (revNE vs))
       v => e
 
+rInterface : InterfaceDesc -> InterfaceDesc
+rInterface i = MkInterface i.installation (window i.window)
+  where
+    ex : ExportInterfaceDesc -> ExportInterfaceDesc
+    ex e = MkExportInterface e.layer e.name (revNE (mapNE rAttr e.heading)) (reverse (map revNE e.keys)) (revNE e.roles)
+                             e.definition e.monotone (reverse e.imports) e.advice
+    gen : GenerationDesc -> GenerationDesc
+    gen (MkGeneration n ok es) = MkGeneration n ok (reverse (map ex es))
+    window : InterfaceWindowDesc -> InterfaceWindowDesc
+    window (WindowSettled c) = WindowSettled (gen c)
+    window (WindowTransition (MkGeneration pn pok pes) (MkGeneration nn nok nes) prf) =
+      WindowTransition (MkGeneration pn pok (reverse (map ex pes))) (MkGeneration nn nok (reverse (map ex nes))) prf
+
 ||| The compile input with every set reversed (and `schemas`, whose order the writer computes).
 permuted : CompileInput -> CompileInput
 permuted i =
   MkCompileInput (MkSemanticDesc i.description.root (revNE (mapNE rSchema i.description.schemas)))
+                 (reverse (map rInterface i.interfaces))
                  (MkSpanTable (reverse i.spans.files) (map flipFile i.spans.spans)) (MkEmitMap (reverse i.emit.exports))
   where
     ||| A span's file index into the reversed files.
@@ -342,7 +358,7 @@ roundTrip file text digest t =
           t3 = check (file ++ ": every set reversed writes the same text" ++ firstDiff (encodeInput p) text) (encodeInput p == text) t2
           t4 = check (file ++ ": every set reversed has the same digest")
                      (descDigestHex p.description == descDigestHex i.description) t3
-          bare = MkCompileInput i.description (MkSpanTable [] []) (MkEmitMap [])
+          bare = MkCompileInput i.description [] (MkSpanTable [] []) (MkEmitMap [])
           t5 = check (file ++ ": the sidecars are never hashed")
                      (andB (descDigestHex bare.description == descDigestHex i.description)
                            (encodeDesc bare.description == encodeDesc i.description)) t4
@@ -581,11 +597,17 @@ flow =
     [MkEdge (nm "e") (nm "T") (nm "G") spawns]
     [MkFlowResource (nm "seat") (si 2)] [nm "pause"]
 
+||| What the sink needs that only a check makes: installation keys and a digest text.
+record Fixtures where
+  constructor MkFixtures
+  keyOf : String -> InstallationKey
+  digestOf : DigestText
+
 csp : CspDesc
 csp = MkCsp ["https://b", "https://a"] [] ["https://f"] ["https://u"]
 
-schema : String -> List String -> SchemaDesc
-schema n bases =
+schema : Fixtures -> String -> List String -> SchemaDesc
+schema fx n bases =
   MkSchema (nm n) (map nm bases)
     [MkRefinement (nm "R") text (CheckPredicate pred), MkRefinement (nm "R0") text CheckNone]
     [MkEnumeration (nm "E") (ValuesOrdered (ne (nm "b") [nm "a"])), MkEnumeration (nm "E2") (ValuesUnordered (ne (nm "b") [nm "a"]))]
@@ -622,11 +644,41 @@ schema n bases =
     , EndpointMcp (nm "m2") "" (nm "web") (nm "P") "" AppsReadsAndWrites (ne (MkTool (nm "U") "" (ConfirmElicit "" []) UiNone) []) []
     , EndpointHttp (nm "h") (nm "web") (nm "P") (ne (MkRoute MethodPost "/u" (nm "U")) [MkRoute MethodGet "/q" (nm "Q0")]) ]
     [flow]
+    [ MkOwnerExport (nm "E1") (nm "D") (ne (MkConsumerRole (fx.keyOf "shop") (nm "P")) [MkConsumerRole (fx.keyOf "analytics") (nm "P")])
+    , MkOwnerExport (nm "E0") (nm "B") (ne (MkConsumerRole (fx.keyOf "analytics") (nm "Q")) []) ]
+    [ MkOwnerImport (nm "I1") (fx.keyOf "metis") (nm "IssuedItem") (ne (attr "z" text) [attr "a" (TypeRefinement (nm "R"))])
+    , MkOwnerImport (nm "I0") (fx.keyOf "metis") (nm "ItemObjective") (ne (attr "a" text) []) ]
+
+||| Every advice arm.
+advice : List AdviceItemDesc
+advice =
+  [ AdviceJoinOrder (ne (OrderRel (target "b")) [OrderFixed (ne (OrderRel (target "c")) [OrderFree (ne (target "e") [target "d"])])])
+  , AdviceJoinMethod MethodHashJoin (InnerRel (target "a")), AdviceJoinMethod MethodNestedLoopPlain (InnerSet (ne (target "b") [target "a"]))
+  , AdviceJoinMethod MethodNestedLoopMaterialize (InnerRel (target "a")), AdviceJoinMethod MethodNestedLoopMemoize (InnerRel (target "a"))
+  , AdviceJoinMethod MethodMergeJoinPlain (InnerRel (target "a")), AdviceJoinMethod MethodMergeJoinMaterialize (InnerRel (target "a"))
+  , AdviceIndexScan (target "a") (MkQualNameDesc (nm "s") (nm "i")), AdviceIndexOnlyScan (target "a") (MkQualNameDesc (nm "s") (nm "j"))
+  , AdviceSeqScan (target "a"), AdviceTidScan (target "a"), AdviceSemijoinUnique (InnerRel (target "a"))
+  , AdviceSemijoinNonUnique (InnerSet (ne (target "a") [])), AdviceNoGather (MkAdviceTarget (nm "a") (PlanSubplan (nm "q_7"))) ]
+  where
+    target : String -> AdviceTargetDesc
+    target a = MkAdviceTarget (nm a) PlanOutermost
+
+||| Two exporters' recorded interfaces, one settled and one in transition, every member filled.
+interfaces : Fixtures -> List InterfaceDesc
+interfaces fx =
+  [ MkInterface (fx.keyOf "metis") (WindowSettled (MkGeneration 3 ItIsAtLeastOne [export' "IssuedItem"]))
+  , MkInterface (fx.keyOf "qti") (WindowTransition (MkGeneration 1 ItIsAtLeastOne [export' "B"]) (MkGeneration 2 ItIsAtLeastOne [export' "B", export' "A"]) Refl) ]
+  where
+    export' : String -> ExportInterfaceDesc
+    export' n =
+      MkExportInterface (nm "Sittings") (nm n) heading [ne (nm "a1") [nm "a0"], ne (nm "z") []]
+        (ne (MkConsumerRole (fx.keyOf "shop") (nm "P")) [MkConsumerRole (fx.keyOf "analytics") (nm "AnalyticsRollup")])
+        fx.digestOf True [MkExportRef (fx.keyOf "qti") (nm "X"), MkExportRef (fx.keyOf "edu") (nm "Y")] advice
 
 ||| Two layers, the base after its extension in the list (the writer orders them), every arm in each.
-sink : CompileInput
-sink =
-  MkCompileInput (MkSemanticDesc (nm "Top") (ne (schema "Top" ["Base"]) [schema "Base" []]))
+sink : Fixtures -> CompileInput
+sink fx =
+  MkCompileInput (MkSemanticDesc (nm "Top") (ne (schema fx "Top" ["Base"]) [schema fx "Base" []])) (interfaces fx)
     (MkSpanTable (paths ["src/b.ts", "../x/a.ts"]) [MkNodeSpan 0 1 1 1 Refl Refl, MkNodeSpan 3 0 9 2 Refl Refl])
     (MkEmitMap (concatMap exports (paths ["src/a.ts"])))
   where
@@ -641,8 +693,8 @@ sink =
 
 ||| Every arm writes, reads back as itself, writes the same text with every set reversed, and is a text the
 ||| TypeScript reader reads as itself (main writes the sink's text where its caller asks, for that check).
-sinkRoundTrip : Tally -> Tally
-sinkRoundTrip t =
+sinkRoundTrip : CompileInput -> Tally -> Tally
+sinkRoundTrip sink t =
   let text = encodeInput sink
       t1 = check ("every arm reads back as itself: " ++ describe (decodeText text)) (readsAs text) t
       t2 = check "every arm, every set reversed, writes the same text" (encodeInput (permuted sink) == text) t1
@@ -654,6 +706,24 @@ sinkRoundTrip t =
     readsAs s = case decodeText s of
       Decoded i => encodeInput i == s
       NotDecoded _ => False
+
+||| The recorded interfaces' structure the writer cannot hold: a second interface of one installation, a second export
+||| of one name in a generation, and a key naming no attribute of its heading are each refused at their node.
+interfaceRefusals : CompileInput -> Tally -> Tally
+interfaceRefusals i t = case i.interfaces of
+  (x@(MkInterface k (WindowSettled (MkGeneration n ok (e :: es)))) :: rest) =>
+    let twice = { interfaces := x :: MkInterface k (WindowSettled (MkGeneration n ok [])) :: rest } i
+        sameName = { interfaces := MkInterface k (WindowSettled (MkGeneration n ok (e :: { layer := nm "Other" } e :: es))) :: rest } i
+        badKey = { interfaces := MkInterface k (WindowSettled (MkGeneration n ok ({ keys := [ne (nm "nowhere") []] } e :: es))) :: rest } i
+        t1 = check "a second interface of one installation is refused" (refused (encodeInput twice)) t
+        t2 = check "a second export of one name in a generation is refused" (refused (encodeInput sameName)) t1
+    in check "a key naming no heading attribute is refused" (refused (encodeInput badKey)) t2
+  _ => check "the every-arm input's first interface is settled with an export" False t
+  where
+    refused : String -> Bool
+    refused s = case decodeText s of
+      NotDecoded _ => True
+      Decoded _ => False
 
 covering
 readCorpus : String -> IO (List (String, String, String))
@@ -678,13 +748,18 @@ main = do
         (_ :: d :: _) => d
         _ => "desc-corpus"
   corpus <- readCorpus dir
+  let hex = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+  everyArm <- case (installationKey "x", checkBool (isDigestText hex)) of
+    (IsKey x0, IsTrue prf) =>
+      pure (sink (MkFixtures (\k => case installationKey k of { IsKey y => y; NotKey _ _ => x0 }) (MkDigestText hex prf)))
+    _ => do putStrLn "the sink's installation key or digest is refused"; exitWith (ExitFailure 2)
   let t0 = MkTally 0 []
       t1 = foldl (\t, (n, text, digest) => refusals n text (roundTrip n text digest t)) t0 corpus
-      t2 = sinkRoundTrip (case filter (\(n, _, _) => isPrefixOf "doc-example" n) corpus of
+      t2 = interfaceRefusals everyArm $ sinkRoundTrip everyArm (case filter (\(n, _, _) => isPrefixOf "doc-example" n) corpus of
         ((_, text, _) :: _) => preorder text t1
         [] => check "the corpus holds the wire's example" False t1)
   case args of
-    (_ :: _ :: out :: _) => ignore (writeFile out (encodeInput sink))
+    (_ :: _ :: out :: _) => ignore (writeFile out (encodeInput everyArm))
     _ => pure ()
   traverse_ (\f => putStrLn ("FAIL " ++ f)) (reverse t2.failed)
   putStrLn (show t2.passed ++ " passed, " ++ show (length t2.failed) ++ " failed, " ++ show (length corpus) ++ " corpus inputs")
