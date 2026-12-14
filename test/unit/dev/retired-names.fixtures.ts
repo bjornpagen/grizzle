@@ -277,8 +277,27 @@ const v1Desc =
 const metisNames =
 	"metis's own constraint names, quoted verbatim as its schema declares them (PersonEmailFolded: an e-mail lowered to ASCII; UserSeriesWithinPlaces), never the retired concepts"
 
+const metisCallers =
+	"metis's own code quoted as a requirement's caller (its paths, levels, declarations and v1 API calls: packages/*/src/level.ts, qti-pie's Ledger and Delivery, g.series, g.place, g.race, g.mirrors, g.contained, g.derived, change sets, drawn seeds) and the oracle importer's gap labels (an interior stage, a take stage), verbatim"
+
 /** Every ordinary use of a retired word in the tree, by file and phrase. */
 const allowances: ReadonlyArray<Allowance> = [
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "ChangeSet", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "closed relation", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "delivery", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "drawn", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "fold", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "g.contained", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "ledger", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "level", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "mirrors", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "place", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "race", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "series", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "transitions", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "variant", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "scope", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "stage", why: metisCallers },
 	{ file: "compiler/ddl/test/tuple/tuple.sh", phrase: "fold", why: metisNames },
 	{ file: "compiler/ddl/test/tuple/tuple.sh", phrase: "series", why: metisNames },
 	{ file: "compiler/ddl/test/tuple/tuple.sh", phrase: "place", why: metisNames },
