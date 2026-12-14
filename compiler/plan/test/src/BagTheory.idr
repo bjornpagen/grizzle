@@ -174,6 +174,10 @@ data Q : List Type -> Type -> Type where
   NotExists : Q env a -> (a -> Q env b) -> Q env a
   ||| A relation bound once and read by the body as relation 0 (`Base Here`).
   Let      : Q env l -> Q (l :: env) a -> Q env a
+  ||| An aggregation grouped by a key: one row per key the input holds, with how many input rows hold it.
+  GroupCount : DecEq k => (a -> k) -> Q env a -> Q env (k, Nat)
+  ||| An aggregation with no grouping term: exactly one row, how many input rows there are.
+  GlobalCount : Q env a -> Q env Nat
 
 public export
 pairs : List a -> List b -> List (a, b)
@@ -200,6 +204,11 @@ holdsRow : List a -> Bool
 holdsRow []      = False
 holdsRow (_ :: _) = True
 
+||| One row per key a bag holds, with how many rows hold it.
+public export
+groups : DecEq k => (a -> k) -> List a -> List (k, Nat)
+groups key xs = map (\k => (k, count k (map key xs))) (dedup (map key xs))
+
 mutual
   ||| The bag a query denotes at a database.
   public export
@@ -216,6 +225,8 @@ mutual
   eval db (Exists l f)   = filter (\x => holdsRow (eval db (f x))) (eval db l)
   eval db (NotExists l f) = filter (\x => not (holdsRow (eval db (f x)))) (eval db l)
   eval db (Let b y)      = eval (ECons (eval db b) db) y
+  eval db (GroupCount key q) = groups key (eval db q)
+  eval db (GlobalCount q) = [length (eval db q)]
 
   ||| Each left row paired with the right side's rows at it.
   public export
@@ -250,6 +261,8 @@ rename r (FlatMap l f)  = FlatMap (rename r l) (\x => rename r (f x))
 rename r (Exists l f)   = Exists (rename r l) (\x => rename r (f x))
 rename r (NotExists l f) = NotExists (rename r l) (\x => rename r (f x))
 rename r (Let b y)      = Let (rename r b) (rename (liftRenaming r) y)
+rename r (GroupCount key q) = GroupCount key (rename r q)
+rename r (GlobalCount q) = GlobalCount (rename r q)
 
 ||| A substitution: each relation of one schema is a query over another.
 public export
@@ -275,6 +288,8 @@ substitute s (FlatMap l f)  = FlatMap (substitute s l) (\x => substitute s (f x)
 substitute s (Exists l f)   = Exists (substitute s l) (\x => substitute s (f x))
 substitute s (NotExists l f) = NotExists (substitute s l) (\x => substitute s (f x))
 substitute s (Let b y)      = Let (substitute s b) (substitute (liftSubstitution s) y)
+substitute s (GroupCount key q) = GroupCount key (substitute s q)
+substitute s (GlobalCount q) = GlobalCount (substitute s q)
 
 ||| A body read with no let: its relations shifted past the binding.
 public export
@@ -376,6 +391,10 @@ data Rewrite : Q env a -> Q env a -> Type where
   LetInline     : Rewrite (Let b y) (inline b y)
   ||| A let its body never reads is the body (the IR's LetDead).
   LetDead       : Rewrite (Let b (weaken y)) y
+  ||| A grouped aggregation over no row is no row; a global one is one row holding 0 (the IR's EmptyInput, and why it
+  ||| needs a grouping term).
+  GroupEmpty    : {auto eq : DecEq k} -> Rewrite (GroupCount @{eq} key (the (Q env a) Empty)) Empty
+  GlobalEmpty   : Rewrite (GlobalCount (the (Q env a) Empty)) (Values [0])
   ||| Bag-equal inputs have one set: the set theorems are built on the bag ones.
   UnderDistinct : {auto eq : DecEq a} -> Rewrite q q' -> Rewrite (Distinct @{eq} q) (Distinct @{eq} q')
   UnderFlatMapL : Rewrite l l' -> Rewrite (FlatMap l f) (FlatMap l' f)
@@ -386,6 +405,8 @@ data Rewrite : Q env a -> Q env a -> Type where
   UnderNotExistsR : ((x : a) -> Rewrite (f x) (g x)) -> Rewrite (NotExists l f) (NotExists l g)
   UnderLetBound : Rewrite b b' -> Rewrite (Let b y) (Let b' y)
   UnderLetBody  : Rewrite y y' -> Rewrite (Let b y) (Let b y')
+  UnderGroup    : {auto eq : DecEq k} -> Rewrite q q' -> Rewrite (GroupCount @{eq} key q) (GroupCount @{eq} key q')
+  UnderGlobal   : Rewrite q q' -> Rewrite (GlobalCount q) (GlobalCount q')
 
 --------------------------------------------------------------------------------------------------------------------
 -- Lemmas over lists
@@ -562,6 +583,13 @@ countFilter f x (z :: zs) with (decEq x z)
     countFilter f x (z :: zs) | No ne | False =
       countFilter f x zs
 
+export
+0 countBag : Perm xs ys -> length xs = length ys
+countBag PNil           = Refl
+countBag (PSkip _ q)    = cong S (countBag q)
+countBag (PSwap _ _ _)  = Refl
+countBag (PTrans q r)   = trans (countBag q) (countBag r)
+
 --------------------------------------------------------------------------------------------------------------------
 -- Sets on bags: a set is a bag of multiplicities at most one, and two bags of one count per row are bag-equal
 
@@ -709,6 +737,8 @@ mutual
   renameEval r db db' h (NotExists l f) =
     rewrite renameEval r db db' h l in
     filterExt (\x => cong (not . holdsRow) (renameEval r db db' h (f x))) (eval db l)
+  renameEval r db db' h (GroupCount key q) = cong (groups key) (renameEval r db db' h q)
+  renameEval r db db' h (GlobalCount q) = cong (\xs => [length xs]) (renameEval r db db' h q)
   renameEval r db db' h (Let b y) =
     rewrite renameEval r db db' h b in
     renameEval (liftRenaming r) (ECons (eval db b) db) (ECons (eval db b) db') (liftHyp h) y
@@ -749,6 +779,8 @@ mutual
   substituteEval s db db' h (NotExists l f) =
     rewrite substituteEval s db db' h l in
     filterExt (\x => cong (not . holdsRow) (substituteEval s db db' h (f x))) (eval db l)
+  substituteEval s db db' h (GroupCount key q) = cong (groups key) (substituteEval s db db' h q)
+  substituteEval s db db' h (GlobalCount q) = cong (\xs => [length xs]) (substituteEval s db db' h q)
   substituteEval s db db' h (Let b y) =
     rewrite substituteEval s db db' h b in
     substituteEval (liftSubstitution s) (ECons (eval db b) db) (ECons (eval db b) db') (liftHyp h) y
@@ -779,6 +811,19 @@ inlineEval db b y = substituteEval (bindHere b) (ECons (eval db b) db) db hyp y
 0 weakenEval : (db : Env env) -> (xs : List l) -> (y : Q env a) -> eval (ECons xs db) (weaken y) = eval db y
 weakenEval db xs y = renameEval There db (ECons xs db) (\_ => Refl) y
 
+0 mapExt : {f, g : a -> b} -> ((x : a) -> f x = g x) -> (xs : List a) -> map f xs = map g xs
+mapExt fg []        = Refl
+mapExt fg (x :: xs) = rewrite fg x in cong (g x ::) (mapExt fg xs)
+
+||| Bag-equal inputs have bag-equal groupings: the same keys, each counted as often.
+0 groupsBag : DecEq k => (key : a -> k) -> Perm xs ys -> Perm (groups key xs) (groups key ys)
+groupsBag key {xs} {ys} p =
+  let keys = permMap key p
+      sets = countPerm (dedup (map key xs)) (dedup (map key ys))
+               (\v => trans (countDedup v (map key xs)) (trans (cong atMostOne (permCount v keys)) (sym (countDedup v (map key ys)))))
+  in PTrans (permOfEq (mapExt (\k => cong (\n => (k, n)) (permCount k keys)) (dedup (map key xs))))
+            (permMap (\k => (k, count k (map key ys))) sets)
+
 -- Two databases holding bag-equal relations give every query bag-equal answers: a let's bound query may be rewritten
 -- under its body.
 mutual
@@ -803,6 +848,8 @@ mutual
   evalBag db db' h (NotExists l f) =
     PTrans (permFilter _ (evalBag db db' h l))
            (permOfEq (filterExt (\x => cong not (holdsRowBag (evalBag db db' h (f x)))) (eval db' l)))
+  evalBag db db' h (GroupCount key q) = groupsBag key (evalBag db db' h q)
+  evalBag db db' h (GlobalCount q) = permOfEq (cong (\n => [n]) (countBag (evalBag db db' h q)))
   evalBag db db' h (Let b y) =
     evalBag (ECons (eval db b) db) (ECons (eval db' b) db') (liftHyp (evalBag db db' h b)) y
     where
@@ -867,6 +914,8 @@ sound db (NotExistsOneRow {l} {p} {u}) =
   permOfEq (filterExt (\x => cong not (oneRowHolds (holds p x) u)) (eval db l))
 sound db (LetInline {b} {y})         = permOfEq (sym (inlineEval db b y))
 sound db (LetDead {b} {y})           = permOfEq (weakenEval db (eval db b) y)
+sound db GroupEmpty                  = PNil
+sound db GlobalEmpty                 = permRefl _
 sound db (SelectIdem {p} {q})        = permOfEq (filterExt (\x => andSelf (holds p x)) (eval db q))
 sound db (UnionComm {a} {b})         = permAppComm (eval db a) (eval db b)
 sound db (UnionAssoc {a} {b} {c})    = permOfEq (appAssoc (eval db a) (eval db b) (eval db c))
@@ -890,6 +939,8 @@ sound db (UnderNotExistsL r)      = permFilter _ (sound db r)
 sound db (UnderNotExistsR {l} h)  = permOfEq (filterExt (\x => cong not (holdsRowBag (sound db (h x)))) (eval db l))
 sound db (UnderLetBound {y} r)       = evalBag _ _ (bindPerm (sound db r)) y
 sound db (UnderLetBody {b} r)        = sound (ECons (eval db b) db) r
+sound db (UnderGroup @{eq} {key} r)  = groupsBag key (sound db r)
+sound db (UnderGlobal r)             = permOfEq (cong (\n => [n]) (countBag (sound db r)))
 
 ||| The milestone: a derivation preserves the multiplicity of every row at every database, so for arbitrary finite
 ||| inputs.
@@ -1011,35 +1062,7 @@ export
 countUnion []        ys = Refl
 countUnion (x :: xs) ys = cong S (countUnion xs ys)
 
-export
-0 countBag : Perm xs ys -> length xs = length ys
-countBag PNil           = Refl
-countBag (PSkip _ q)    = cong S (countBag q)
-countBag (PSwap _ _ _)  = Refl
-countBag (PTrans q r)   = trans (countBag q) (countBag r)
 
-||| A global aggregate (no grouping term) is exactly one row at every input, holding 0 over no input; a grouped one
-||| (one row per distinct key) is no row over no input. So "empty in, empty out" holds of the grouped form only.
-public export
-globalCount : List a -> List Nat
-globalCount xs = [length xs]
-
-public export
-groupedCount : DecEq k => (a -> k) -> List a -> List (k, Nat)
-groupedCount key []        = []
-groupedCount key (x :: xs) = (key x, S (count (key x) (map key xs))) :: groupedCount key xs
-
-export
-0 globalCountOneRow : (xs : List a) -> length (globalCount xs) = 1
-globalCountOneRow _ = Refl
-
-export
-0 globalCountOfNothing : globalCount (the (List a) []) = [0]
-globalCountOfNothing = Refl
-
-export
-0 groupedCountOfNothing : DecEq k => (key : a -> k) -> groupedCount key [] = []
-groupedCountOfNothing _ = Refl
 
 ||| One order-sensitive rule, a sequence equality (not a bag one): a limit of a limit is the smaller limit.
 export
@@ -1134,3 +1157,48 @@ export
 0 selfJoinNeedsKey : Not ((db : Env [Bool]) -> eval db (Select (PEqOn (\b => b)) (Product (Base Here) (Base Here)))
                                             = eval db (Project BagTheory.twice (Base Here)))
 selfJoinNeedsKey f = case cong length (f (ECons [True, True] ENil)) of Refl impossible
+
+--------------------------------------------------------------------------------------------------------------------
+-- Aggregation keyed by a unique key (the theorem behind Opt.Rules.Region.keyedAggregation)
+
+0 countNotElem : DecEq k => (y : k) -> (ys : List k) -> Not (Elem y ys) -> BagTheory.count y ys = 0
+countNotElem y []        _   = Refl
+countNotElem y (z :: zs) out with (decEq y z)
+  countNotElem y (y :: zs) out | Yes Refl = absurd (out Here)
+  countNotElem y (z :: zs) out | No _     = countNotElem y zs (\e => out (There e))
+
+0 dedupNoDup : DecEq k => (ys : List k) -> NoDup ys -> dedup ys = ys
+dedupNoDup []        NoDupNil            = Refl
+dedupNoDup (y :: ys) (NoDupCons out nd)  = rewrite countNotElem y ys out in cong (y ::) (dedupNoDup ys nd)
+
+0 countNoDupElem : DecEq k => (zs : List k) -> NoDup zs -> Elem v zs -> BagTheory.count v zs = 1
+countNoDupElem (v :: zs) (NoDupCons out nd) Here =
+  rewrite bumpYes (decEq v v) (count v zs) in cong S (countNotElem v zs out)
+countNoDupElem (z :: zs) (NoDupCons out nd) (There e) with (decEq v z)
+  countNoDupElem (z :: zs) (NoDupCons out nd) (There e) | Yes eq   = absurd (out (rewrite sym eq in e))
+  countNoDupElem (z :: zs) (NoDupCons out nd) (There e) | No _     = countNoDupElem zs nd e
+
+0 mapOnElems : (xs : List a) -> ((x : a) -> Elem x xs -> f x = g x) -> map f xs = map g xs
+mapOnElems []        _ = Refl
+mapOnElems (x :: xs) h = rewrite h x Here in cong (g x ::) (mapOnElems xs (\y, e => h y (There e)))
+
+0 mapCompose : (f : b -> c) -> (g : a -> b) -> (xs : List a) -> map f (map g xs) = map (\x => f (g x)) xs
+mapCompose f g []        = Refl
+mapCompose f g (x :: xs) = cong (f (g x) ::) (mapCompose f g xs)
+
+||| An aggregation grouped by a key the input holds unique is one row per input row, counting 1: the IR's
+||| KeyedAggregation, which then reads each aggregate at its one row.
+export
+0 groupByKey : DecEq k => (key : a -> k) -> (db : Env env) -> (q : Q env a) -> NoDup (map key (eval db q))
+            -> eval db (GroupCount key q) = eval db (Project (\x => (key x, the Nat 1)) q)
+groupByKey key db q nd =
+  rewrite dedupNoDup (map key (eval db q)) nd in
+  trans (mapCompose (\k => (k, count k (map key (eval db q)))) key (eval db q))
+        (mapOnElems (eval db q) (\x, e => cong (\n => (key x, n)) (countNoDupElem (map key (eval db q)) nd (Data.List.Elem.elemMap key e))))
+
+||| Without the key it is false: True twice grouped by itself is one group of 2, where one row per input row is two
+||| rows of 1.
+export
+0 groupByNeedsKey : Not ((db : Env [Bool]) -> eval db (GroupCount (\b => b) (Base Here))
+                                            = eval db (Project (\x => (x, the Nat 1)) (Base Here)))
+groupByNeedsKey f = case cong length (f (ECons [True, True] ENil)) of Refl impossible
