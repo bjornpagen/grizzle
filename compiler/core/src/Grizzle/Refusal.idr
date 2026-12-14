@@ -427,11 +427,11 @@ public export
 CodeNumber : Type
 CodeNumber = Below32 10000
 
-||| Every refusal code and the one kind that owns it. A kind's code is stated against this roster (`coded`), and the
-||| roster's codes are proved distinct (`codesDistinct`), so two kinds on one code do not compile.
+||| Every refusal code and the one kind that owns it. A kind's code is stated against this table (`coded`), and the
+||| table's codes are proved distinct (`codesDistinct`), so two kinds on one code do not compile.
 public export
-codeRoster : List (Bits32, String)
-codeRoster =
+refusalCodes : List (Bits32, String)
+refusalCodes =
   [ (90, "NotImplemented")
   , (101, "NothingGiven")
   , (102, "InvalidLiteral")
@@ -509,9 +509,9 @@ codeRoster =
   , (1012, "AuthorizationMalformed") ]
 
 public export
-rostered : Bits32 -> String -> List (Bits32, String) -> Bool
-rostered _ _ [] = False
-rostered n k ((m, j) :: rest) = if andB (m == n) (j == k) then True else rostered n k rest
+listedCode : Bits32 -> String -> List (Bits32, String) -> Bool
+listedCode _ _ [] = False
+listedCode n k ((m, j) :: rest) = if andB (m == n) (j == k) then True else listedCode n k rest
 
 public export
 codeFree : Bits32 -> List (Bits32, String) -> Bool
@@ -523,11 +523,11 @@ distinctCodes : List (Bits32, String) -> Bool
 distinctCodes [] = True
 distinctCodes ((n, _) :: rest) = andB (codeFree n rest) (distinctCodes rest)
 
-0 codesDistinct : distinctCodes Grizzle.Refusal.codeRoster = True
+0 codesDistinct : distinctCodes Grizzle.Refusal.refusalCodes = True
 codesDistinct = Refl
 
--- A kind's code, as the roster states it.
-coded : (n : Bits32) -> (kind : String) -> (0 _ : rostered n kind Grizzle.Refusal.codeRoster = True) -> (0 _ : (n < 10000) = True)
+-- A kind's code, as the table of refusal codes states it.
+coded : (n : Bits32) -> (kind : String) -> (0 _ : listedCode n kind Grizzle.Refusal.refusalCodes = True) -> (0 _ : (n < 10000) = True)
      -> Below32 10000
 coded n _ _ lt = MkBelow32 n lt
 

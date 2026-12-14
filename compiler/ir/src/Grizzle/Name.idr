@@ -443,7 +443,7 @@ export
 Eq FixedObj where
   a == b = fixedTag a == fixedTag b
 
-||| Schema-scoped names derived from a table and its parts, by PostgreSQL's own suffixes: the indexes (pg_class) of a
+||| Names in a schema's namespace derived from a table and its parts, by PostgreSQL's own suffixes: the indexes (pg_class) of a
 ||| primary key `<table>__pkey`, a declared key `<table>__<key>__key`, an exclusion constraint `<table>__<name>__excl`
 ||| and a planned index `<table>__<column>...__idx`.
 public export
@@ -466,7 +466,7 @@ export
 Eq DerivedKind where
   a == b = derivedTag a == derivedTag b
 
-||| A name in one table's (or domain's) own namespace, which PostgreSQL scopes to it (pg_constraint's non-index
+||| A name in one table's (or domain's) own namespace, which PostgreSQL keeps per table (pg_constraint's non-index
 ||| constraints, pg_policy): a declared constraint (a foreign key, a tuple CHECK) by its declaration's name alone; a
 ||| column's CHECK `<column>__<tag>__check`; a domain's CHECK `<tag>__check`; a column's NOT NULL `<column>__not_null`;
 ||| a row security policy `<principal>__<operation>__policy`.
@@ -487,7 +487,7 @@ Eq TableConstraintName where
   PolicyOf a x == PolicyOf b y = andB (a == b) (x == y)
   _ == _ = False
 
-||| What a schema-scoped derived name is derived from: an author's table and the parts after it (a declared key's or
+||| What a derived name in a schema's namespace is derived from: an author's table and the parts after it (a declared key's or
 ||| an exclusion constraint's name, an index's columns).
 public export
 data DerivedOn = OnUser UserName (List UserName)
