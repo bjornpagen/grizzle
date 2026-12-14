@@ -74,6 +74,6 @@ failing "is not in Unicode Normalization Form C"
   decomposed : RefinedText ItemId
   decomposed = refinementLit ItemId "i_e\x301"
 
-failing
+failing "Mismatch between: True and False"
   forged : RefinedText ItemId
   forged = MkRefinedText "x_42" Refl

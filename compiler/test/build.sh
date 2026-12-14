@@ -1,5 +1,6 @@
 #!/bin/bash
-# grizzle's Idris gate: the structural rule (compiler/test/structure.sh: no package cycle),
+# grizzle's Idris gate: the structural rule (compiler/test/structure.sh: no package cycle) and the compile-fail tests'
+# rule (compiler/test/negatives.sh: each names its error and its positive control, and holds its bug class),
 # then every package of compiler/ built and installed, in dependency order, into a scratch prefix
 # (`idris2 --install`, every manifest stating `opts = "--total"` and listing at least one module), the engine
 # (grizzle-compile) answering a request, and every test package built and each one with an executable run. Any error,
@@ -39,6 +40,7 @@ export IDRIS2_PREFIX="$prefix"
 # Packages in dependency order (compiler/README.md).
 packages=(core ir edsl analysis plan ddl lower den oracle compile)
 "$compiler/test/structure.sh"
+"$compiler/test/negatives.sh"
 # The modules a manifest lists.
 modules_of() {
 	awk '{sub(/--.*/,"")} /^[ \t]*modules[ \t]*=/{l=1; sub(/^[ \t]*modules[ \t]*=/,"")} l && /^[ \t]*[a-z]+[ \t]*=/ && !/^[ \t]*modules/{l=0} l{gsub(/[ \t,]/," "); for(i=1;i<=NF;i++) print $i}' "$1"
