@@ -815,7 +815,98 @@ export const rewrite = (
 			return []
 		})
 
+	/**
+	 * v1's several reads of one snapshot (`g.query(L).reads({ a: g.query(L).rule(...), ... })`) as Next's snapshot:
+	 * `g.snapshot(name, L).params({...}).bodies((q) => ({ a: q.rule(...), ... }))`, every body's parameters the one
+	 * record's (N-AGG-READS).
+	 */
+	const rewriteSnapshot = (outer: AstNode, links: ReadonlyArray<Link>): boolean => {
+		const [head, reads] = links
+		const layer = head === undefined ? undefined : childList(head.call, "arguments")[0]
+		const record = reads === undefined ? undefined : childList(reads.call, "arguments")[0]
+		const property = reads?.member === undefined ? undefined : child(reads.member, "property")
+		const entries = record?.type === "ObjectExpression" ? childList(record, "properties") : []
+		const named = (p: AstNode): string | undefined => {
+			const id = identName(child(p, "value"))
+			return id !== undefined && baseReads.has(id) ? id : undefined
+		}
+		const bodies = entries.flatMap((p) =>
+			named(p) === undefined ? [queryChain(child(p, "value") ?? p)] : []
+		)
+		const name = servedOrBound(outer)
+		if (
+			head === undefined ||
+			layer === undefined ||
+			record === undefined ||
+			property === undefined ||
+			name === undefined ||
+			links.length !== 2 ||
+			entries.length === 0 ||
+			bodies.some((b) => b === undefined || unsupportedLink(b) !== undefined)
+		) {
+			return false
+		}
+		const taken = new Set(
+			bodies.flatMap((b) => ruleCallbacks(b ?? []).flatMap((fn) => [...namesIn(fn)]))
+		)
+		const paramsName = PARAMS_CANDIDATES.find((c) => !taken.has(c)) ?? "$params"
+		const q = ["q", "read", "$q"].find((c) => !taken.has(c)) ?? "$read"
+		const query: QueryCtx = {
+			params: new Map(),
+			paramsName,
+			usesParams: new Set(),
+			clock: clockOf(outer),
+			head: [],
+			headTypes: new Map(),
+			outer: "",
+			outerFields: new Set(),
+			conflict: false
+		}
+		visit(layer, undefined)
+		ms.overwrite(
+			head.call.start,
+			head.call.end,
+			`${G}.snapshot(${JSON.stringify(name)}, ${slice(layer)})`
+		)
+		bodies.forEach((b) => rewriteChain(b ?? [], query, q))
+		for (const p of entries) {
+			const id = named(p)
+			const info = id === undefined ? undefined : baseReads.get(id)
+			const k = child(p, "key")
+			const key = identName(k) ?? stringValue(k)
+			if (id === undefined || info === undefined || key === undefined) {
+				continue
+			}
+			info.params.forEach((t, k0) => query.params.set(k0, t))
+			const binds = [...info.params.keys()]
+				.map((k0) => `${keyText(k0)}: ${paramsName}.${k0}`)
+				.join(", ")
+			const heading = info.head.map((h) => `${keyText(h)}: row.${h}`).join(", ")
+			ms.overwrite(
+				p.start,
+				p.end,
+				`${keyText(key)}: ${q}.rule((r${info.params.size === 0 ? "" : `, ${paramsName}`}) => { const source = ${id}.bind({ ${binds} }); const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) })`
+			)
+		}
+		ms.overwrite(property.start, property.end, "bodies")
+		ms.appendLeft(record.start, `(${q}) => (`)
+		ms.appendLeft(record.end, ")")
+		if (query.conflict) {
+			gaps.push({ construct: "g.param", awaits: awaitsOf("g.param"), line: lineOf(outer.start) })
+		}
+		if (query.params.size > 0) {
+			ms.appendLeft(
+				head.call.end,
+				`.params({ ${[...query.params].map(([k, t]) => `${keyText(k)}: ${t}`).join(", ")} })`
+			)
+		}
+		return true
+	}
+
 	const rewriteQuery = (outer: AstNode, links: ReadonlyArray<Link>): void => {
+		if (links[1]?.method === "reads" && rewriteSnapshot(outer, links)) {
+			return
+		}
 		const unsupported = unsupportedLink(links)
 		if (unsupported !== undefined) {
 			gap(outer, unsupported)
@@ -2232,6 +2323,37 @@ export const rewrite = (
 				return true
 			}
 			const arms = (links ?? []).filter((l) => l.method === "rule").length
+			const relationName = stringValue(name)
+			if (
+				arms > 1 &&
+				links !== undefined &&
+				relationName !== undefined &&
+				links.every((l) => l.method === "query" || l.method === "rule") &&
+				unsupportedLink(links) === undefined
+			) {
+				const backing = `${relationName.replaceAll(NON_IDENTIFIER, "_")}Rules`
+				factoryNames.set(body, JSON.stringify(backing))
+				childBindings.set(body, backing)
+				visit(body, scope)
+				const backed = baseReads.get(backing)
+				if (backed?.params.size === 0 && backed.head.length > 0) {
+					const heading = backed.head.map((h) => `${keyText(h)}: row.${h}`).join(", ")
+					const statement = statementOf(call)
+					const doc: unknown = Reflect.get(statement, "docStart")
+					ms.appendLeft(
+						typeof doc === "number" ? doc : statement.start,
+						`/** The rules of ${relationName}, one per arm of its union. */\nconst ${backing} = ${slice(body)}\n\n`
+					)
+					ms.overwrite(
+						call.start,
+						call.end,
+						`${G}.derivedRelation(${original(name)}, (r) => { const source = ${backing}.bind({}); const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) })`
+					)
+					return true
+				}
+				gap(call, "derived.parameters")
+				return true
+			}
 			gap(
 				call,
 				arms > 1

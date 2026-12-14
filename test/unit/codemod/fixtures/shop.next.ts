@@ -104,3 +104,30 @@ const stocked = g.query("stocked", Shop).rule((r) => {
 	return r.atom(Stock, { sku, count }).project({ sku, count })
 })
 export const Stocked = g.derivedRelation("Stocked", (r) => { const source = stocked.bind({}); const { row } = r.vars({ row: source }); return r.atom(source, { sku: row.sku, count: row.count }).project({ sku: row.sku, count: row.count }) })
+
+/** Several reads of one snapshot: a product's stock and its orders. */
+export const shelf = g.snapshot("shelf", Shop).params({ sku: Sku }).bodies((q) => ({
+	stock: q.rule((r, p) => {
+		const { count } = r.vars({ stock: Stock }).stock
+		return r.atom(Stock, { sku: p.sku, count }).project({ count })
+	}),
+	orders: q.rule((r, p) => {
+		const { at } = r.vars({ order: Order }).order
+		return r.atom(Order, { sku: p.sku, at }).project({ at })
+	})
+}))
+
+/** The rules of Known, one per arm of its union. */
+const KnownRules = g
+		.query("KnownRules", Shop)
+		.rule((r) => {
+			const { sku } = r.vars({ stock: Stock }).stock
+			return r.atom(Stock, { sku }).project({ sku })
+		})
+		.rule((r) => {
+			const { sku } = r.vars({ order: Order }).order
+			return r.atom(Order, { sku }).project({ sku })
+		})
+
+/** A derived relation over a union: every sku stocked or ordered. */
+export const Known = g.derivedRelation("Known", (r) => { const source = KnownRules.bind({}); const { row } = r.vars({ row: source }); return r.atom(source, { sku: row.sku }).project({ sku: row.sku }) })
