@@ -1010,9 +1010,10 @@ containmentFacts rels k child parent cols cf pf = case (headingIn rels child, he
 -- Every constraint of the checked schema as the concurrency proof reads it.
 constraintsOfSchema : CheckedSchema -> List RelationIR -> Outcome (List ConstraintFacts)
 constraintsOfSchema cs rels =
+  -- a base relation (every definition but a derived one's, whatever stored facts it carries) holds its key natively
   let keys = concatMap (\r => case r.relDefinition of
-               Extensional _ _ => [MkConstraintFacts (constraintRefOf (MkDeclPath DeclRelation r.relName)) NativeKey]
-               Intensional _ => []) rels
+               Intensional _ => []
+               _ => [MkConstraintFacts (constraintRefOf (MkDeclPath DeclRelation r.relName)) NativeKey]) rels
       declared = map (\d => MkConstraintFacts (constraintRefOf d.path) NativeKey) (declaredKeys cs)
       tuples = map (\t => MkConstraintFacts (constraintRefOf t.tuplePath) NativeTuple) (resolvedTuples cs)
   in andThen (gatherAll inclusion (resolvedInclusions cs)) (\incs =>
