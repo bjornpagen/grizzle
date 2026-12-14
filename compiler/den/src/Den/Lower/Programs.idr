@@ -164,8 +164,12 @@ resultChanges : FlowNames -> List ExprDesc -> OutcomeHow -> NonEmpty ChangeDesc
 resultChanges ns extra h =
   let outcome = ExprLiteral (howValue ns (Resulted h))
       result = into RResult [atom ns RClaim heldAttempt, atom ns RTask theTask] ([holds, unresulted ns] ++ extra)
-                 (ofTheTask [Out ColAttempt (param PAttempt), Out ColOutcome outcome, Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind)]) in
-  MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds outcome extra))) [insert ns RResult (one result)]
+                 (ofTheTask [Out ColAttempt (param PAttempt), Out ColOutcome outcome, Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind)])
+      -- the end reads the task's row at atom 1 as the result does, so a guard on the task's kind reads the same atom
+      ended = into RAttemptEnd [atom ns RClaim heldAttempt, atom ns RTask theTask]
+                ([holds, absent ns RAttemptEnd theAttempt] ++ extra)
+                (ofTheTask [Out ColAttempt (param PAttempt), Out ColHow outcome]) in
+  MkNonEmpty (insert ns RAttemptEnd (one ended)) [insert ns RResult (one result)]
 
 ||| The flow's untyped failure, `<stem>FailAttempt`, of the kinds that never fail with a value alone (the task's kind
 ||| one of them: a kind that fails with a value fails through its own typed end, never without its value). None when
@@ -175,7 +179,8 @@ failProgram ns f = case filter untyped (failureKinds f) of
     [] => []
     (k :: ks) =>
       -- the result's rule reads the task's own row (atom 1), so its kind is a selection there: one key seek, no test
-      let guard = ExprIn (attrOf (Fixed RTask) (safeNat 1) ColKind) (neMap (\(n, _) => kindHandle ns TaskKinds n) (MkNonEmpty k ks)) in
+      let isKind = \(n, _) => ExprCompare CompareEq (attrOf (Fixed RTask) (safeNat 1) ColKind) (kindValue ns TaskKinds n)
+          guard = case ks of { [] => isKind k; (k2 :: rest) => ExprOr (MkNonEmpty (isKind k) (map isKind (k2 :: rest))) } in
       [MkUpdateProgram (ns.program PFail) ModeCall (paramsOf ByHolder) (resultChanges ns [guard] Failed_) [endedBack ns]
         [expected ns CResultOfEnd]]
   where
@@ -462,7 +467,7 @@ millis = literalMillis
 
 ||| The rung after `count` prior spent ends, as a term: the ladder's table, its last rung past every arm.
 rungOf : ExprDesc -> ExprDesc
-rungOf count = foldr (\(c, r), rest => ExprCond (cmp CompareEq count (literalNatural c)) (millis r) rest)
+rungOf count = foldr (\(c, r), rest => ExprCond (cmp CompareEq count (literalInt8 (cast c))) (millis r) rest)
                      (millis denLadder.lastMillis) ladderRungs
 
 ||| A spent end: AttemptEnd(spent) and its Requeue, due now plus the ladder's rung for the task's prior spent ends
@@ -475,7 +480,7 @@ spendProgram ns =
       counted = into RRequeue [atom ns RClaim heldAttempt, atom ns RSpent theTask] guards
                   (requeueRow (plusMillis now (rungOf (attrOf (Fixed RSpent) (safeNat 1) ColSpent))))
       first = into RRequeue [atom ns RClaim heldAttempt] (absent ns RSpent theTask :: guards)
-                (requeueRow (plusMillis now (rungOf (literalNatural 0)))) in
+                (requeueRow (plusMillis now (rungOf (literalInt8 0)))) in
   MkUpdateProgram (ns.program PSpend) ModeCall (paramsOf ByHolder)
     (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds (ExprLiteral (howValue ns (Requeued Spent))) [])))
       [insert ns RRequeue (MkNonEmpty counted [first])])

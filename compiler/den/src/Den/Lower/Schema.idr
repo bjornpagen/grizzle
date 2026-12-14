@@ -517,7 +517,7 @@ relations ns =
           [ ExprCompare CompareNe (attrOf (Fixed RGroup) (safeNat 0) ColGroup) (attrOf (Fixed RGroup) (safeNat 0) ColParent)
           , absent ns RResult [Bind ColRoot (attrOf (Fixed RGroup) (safeNat 0) ColRoot), Bind ColTask (attrOf (Fixed RGroup) (safeNat 0) ColFinish)] ]
           (MkNonEmpty (Out ColRoot (attrOf (Fixed RGroup) (safeNat 0) ColRoot)) [Out ColGroup (attrOf (Fixed RGroup) (safeNat 0) ColParent)])])
-  , derived ns RSpent (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColSpent]) (MkHeading sha256 (sha256 :+ natural :+ HNil))
+  , derived ns RSpent (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColSpent]) (MkHeading sha256 (sha256 :+ TypeScalar ScalarInt8 :+ HNil))
       (MkNonEmpty (rule
         [ MkAtom (SourceRelation (ns.relation RAttemptEnd)) []
         , atom ns RRequeue
