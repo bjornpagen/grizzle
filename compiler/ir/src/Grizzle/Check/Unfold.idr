@@ -4,8 +4,10 @@
 ||| selection beside the reader's, every term reading the bound atom's attribute `a` reading the arm's projected term
 ||| for `a`, and the arm's parameters read as the reader's arguments, its relation parameters as the reader's.
 |||
-||| Under set semantics the reader's head is unchanged: π(R ⋈ π(S)) = π(R ⋈ S). A rule that aggregates reads its bag
-||| and is refused (ReaderAggregates) before it reaches here; so is an arm that aggregates (CalleeAggregates).
+||| Under set semantics the reader's head is unchanged: π(R ⋈ π(S)) = π(R ⋈ S). A rule that aggregates reads the bag of
+||| its bindings, which unfolding would change (S's rows its projection merges count apart), and an arm that aggregates
+||| has no atoms to splice: such an atom is never unfolded but bound as a set (`boundArm`, Check.Program's boundSet),
+||| its rows each read once.
 |||
 ||| A reader's term reads the arm's attributes only through `attribute` leaves of the bound atom's index, and the arm's
 ||| atoms land at that index onwards: the one index map and the one term map (`renameExpr`) carry every leaf, so no term
@@ -318,3 +320,23 @@ testedArm bindings args (MkRule aatoms asel aproj) =
     (renameAtoms armR aatoms)
     (lift2 (++) (renameExprs armR asel) (outcomeAll equality bindings))
     (renameProjection armR aproj)
+
+||| The attributes a term reads of any atom.
+export
+anyAtomReads : ExprDesc -> List String
+anyAtomReads = leafReads anyAtom
+  where
+    anyAtom : ExprDesc -> List String
+    anyAtom (ExprAttribute _ a) = [a.text]
+    anyAtom _ = []
+
+||| One arm of a bound query a rule binds as a set (a rule that aggregates over it, or one over an arm that
+||| aggregates), as a rule of the reader's own: its atoms and selection where they stand, its parameters the reader's
+||| arguments and its relation parameters the reader's. The caller has refused a parameter the arguments lack and an
+||| argument reading any atom of the reader or a parent, so every argument reads the reader's parameters alone.
+export
+boundArm : Arguments -> (arm : RuleDesc) -> Outcome RuleDesc
+boundArm args (MkRule aatoms asel aproj) =
+  let armR = armRenaming Z args (MkRenaming attributeAt (\p => Done (ExprParam p)) id) in
+  lift3 (\atoms, sel, proj => MkRule atoms sel proj)
+    (renameAtoms armR aatoms) (renameExprs armR asel) (renameProjection armR aproj)

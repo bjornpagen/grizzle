@@ -663,6 +663,20 @@ rowsOf (DJoin DSemi left _ _ _) = rowsOf left
 rowsOf (DJoin DAnti left _ _ _) = rowsOf left
 rowsOf (DJoin DInner _ _ _ _)   = BagHead
 
+||| A relation its form proves a set (`rowsOf` is SetHead): what a rule that aggregates binds a query it reads as, so
+||| its aggregate reads each of that query's rows once. A bag (a region keeping one row per binding) has no SetRel: its
+||| proof would be `BagHead = SetHead`.
+public export
+record SetRel {0 r : Roster} (renv : List (Heading r)) (cenv : List (Heading r)) (h : Heading r) where
+  constructor MkSetRel
+  setRel : Rel renv cenv h
+  0 isSet : rowsOf setRel = SetHead
+
+||| A set bound once and read by the body as relation 0 (an aggregating rule's bound query): only a SetRel is bound so.
+public export
+mkSetLet : SetRel renv cenv l -> Rel (l :: renv) cenv h -> Rel renv cenv h
+mkSetLet bound body = mkLet bound.setRel body
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Let uses
 ------------------------------------------------------------------------------------------------------------------------

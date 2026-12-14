@@ -358,6 +358,33 @@ record RelOut {0 r : Roster} (renv : List (Heading r)) (cenv : List (Heading r))
   outHeading : (Heading r)
   outRel : Rel {r} renv cenv outHeading
 
+||| A rule's relation with its heading, proved a set by its form: every rule is built so (its head projected as a set, or
+||| aggregated), and a query a rule binds as a set before its region is one.
+public export
+record SetOut {0 r : Roster} (renv : List (Heading r)) (cenv : List (Heading r)) where
+  constructor MkSetOut
+  setHeading : (Heading r)
+  setOut : SetRel {r} renv cenv setHeading
+
+asRelOut : SetOut {r} renv cenv -> RelOut renv cenv
+asRelOut (MkSetOut h s) = MkRelOut h s.setRel
+
+||| A bound query's rows as the atom at `letIndex` of a rule reads them: a let of the relation environment.
+record LetAt {0 r : Roster} (renv : List (Heading r)) where
+  constructor MkLetAt
+  letIndex : Nat
+  letHeading : (Heading r)
+  letIx : LetIx {r} renv letHeading
+
+||| A let read under one more let.
+letUnder : LetAt {r} renv -> LetAt (l :: renv)
+letUnder (MkLetAt j h ix) = MkLetAt j h (letThin (Drop ThinId) ix)
+
+||| The let the atom at index `j` reads, where the rule binds it so.
+letAt : Nat -> List (LetAt {r} renv) -> Lookup (LetAt renv)
+letAt _ [] = Missing
+letAt j (l :: ls) = if l.letIndex == j then Found l else letAt j ls
+
 ||| A rule's head: a heading the description declares (a derived relation's), one read off its projection, or one read
 ||| off its projection whose every head is typed at the attribute of its name of the heading it is written into (an
 ||| insert's input, typed at the relation it inserts into).
@@ -468,10 +495,12 @@ builtinOf env ctx (BuiltinSeries l h) =
 -- after it names an atom that region does not hold, refused at its node), so no builtin reads itself or a later atom.
 -- A builtin is read in a program's rule and in a derived relation's (a program reading the relation reads its body unfolded
 -- into its own rule, Check.Unfold, the builtin's atom with it); a row predicate's is refused (BuiltinRows): a row check
--- reads its row alone.
-buildAtoms : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> List AtomDesc -> Outcome (SomeAtoms {r = (rosterOf (envOf s))} renv cenv)
-buildAtoms env renv cenv ds =
-  andThen (gatherAll (\(j, MkAtom src _) => atomAt (under env [AtKey "atoms", AtIndex j, AtKey "source"]) src) (indexed ds))
+-- reads its row alone. A bound query the rule binds as a set (`lets`) is read at its atom's index as that let.
+buildAtoms : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> List (LetAt {r = rosterOf (envOf s)} renv) -> List AtomDesc -> Outcome (SomeAtoms {r = (rosterOf (envOf s))} renv cenv)
+buildAtoms env renv cenv lets ds =
+  andThen (gatherAll (\(j, MkAtom src _) => case letAt j lets of
+                        Found (MkLetAt _ h ix) => Done (OwnAtom (MkSomeAtom h (AtomLet h ix)))
+                        Missing => atomAt (under env [AtKey "atoms", AtIndex j, AtKey "source"]) src) (indexed ds))
     (folded (MkSomeAtoms cenv AtomsNil))
   where
     -- the headings of the atoms so far, in rule order
@@ -819,10 +848,11 @@ grouping ctx (f :: fs) items = case filter (named (attributeName f)) items of
     named s (CountItem n) = isAuthored n s
     named s (AggItem n _ _ _ _) = isAuthored n s
 
-||| A rule's head over its region, from its typed items: a projection, or an aggregation over the region's bindings.
+||| A rule's head over its region, from its typed items: a projection as a set, or an aggregation over the region's
+||| bindings (one row each: every atom is a set, a bound query bound as a SetRel), both sets by their form.
 buildHead : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (out : List (Heading (rosterOf (envOf s)))) -> Atoms {r = rosterOf (envOf s)} renv cenv out
-         -> List (Expr out TyBool) -> (Target (rosterOf (envOf s))) -> List ProjectedDesc -> List (HeadItem out) -> SetOrBag -> Outcome (RelOut renv cenv)
-buildHead env renv cenv out atoms sel target ps items sb =
+         -> List (Expr out TyBool) -> (Target (rosterOf (envOf s))) -> List ProjectedDesc -> List (HeadItem out) -> Outcome (SetOut renv cenv)
+buildHead env renv cenv out atoms sel target ps items =
   andThen (targetHeading target items) (\hd =>
   if isAggregating ps
     then
@@ -830,25 +860,31 @@ buildHead env renv cenv out atoms sel target ps items sb =
       andThen (headingNamed (MkQualName (MkSchemaName (envLayer env)) "grouped")
                  (map (\(n, a) => MkAttribute n (anyTy a)) named)) (\inner =>
       andThen (projFrom (attributes inner) named) (\p =>
-        mapOutcome (\g => MkRelOut hd (mkGroupBy hd (mkJoin inner atoms sel p BagHead) g))
+        mapOutcome (\g => MkSetOut hd (MkSetRel (mkGroupBy hd (mkJoin inner atoms sel p BagHead) g) Refl))
           (grouping (inner :: cenv) (attributes hd) items)))
-    else mapOutcome (\p => MkRelOut hd (mkJoin hd atoms sel p sb)) (projFrom (attributes hd) (keyed items)))
+    else mapOutcome (\p => MkSetOut hd (MkSetRel (mkJoin hd atoms sel p SetHead) Refl)) (projFrom (attributes hd) (keyed items)))
   where
     keyed : List (HeadItem {r = rosterOf (envOf s)} out) -> List (AttrName, AnyExpr out)
     keyed [] = []
     keyed (KeyItem n a :: rest) = (Authored n, a) :: keyed rest
     keyed (_ :: rest) = keyed rest
 
+||| A test's inner side over its one atom (its source's, or a let a bound query is bound as), its bindings equalities
+||| between the atom's attributes and terms over the current row (`b`), each refused at its binding's node.
+innerOf : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (b : (Heading (rosterOf (envOf s)))) -> SomeAtom {r = rosterOf (envOf s)} renv (b :: cenv) -> List BindingDesc
+       -> Outcome (RelOut renv (b :: cenv))
 ||| A test's inner side under the current row (heading `b`): its source atom, its bindings equalities between the
 ||| source's attributes and terms over that row, each refused at its node under the test's (`at`, the test's own
 ||| node). `at` reads terms over `b :: cenv`.
 innerAtom : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (b : (Heading (rosterOf (envOf s)))) -> SourceDesc -> List BindingDesc
        -> Outcome (RelOut renv (b :: cenv))
 innerAtom at renv cenv b src bindings =
-  andThen (atomOf (under at [AtKey "source"]) renv (b :: cenv) src) (\(MkSomeAtom sh a) =>
+  andThen (atomOf (under at [AtKey "source"]) renv (b :: cenv) src) (\a => innerOf at renv cenv b a bindings)
+
+innerOf at renv cenv b (MkSomeAtom sh a) bindings =
     let envI = shiftRows 1 at in
     mapOutcome (\conj => MkRelOut _ (mkJoin truthHeading (AtomsSnoc AtomsNil a) conj ProjNil SetHead))
-      (binds (under envI [AtKey "bindings"]) (atomSubject (envLayer at) a) sh Z bindings))
+      (binds (under envI [AtKey "bindings"]) (atomSubject (envLayer at) a) sh Z bindings)
   where
     -- each binding names an attribute of the source (the row at 0), refused at the binding when the source lacks it,
     -- and a term over the current row: an equality as an atom's binding is
@@ -946,13 +982,25 @@ remainingIn env = case envSite env of
   ProgramRule qs => qs.remaining
   _ => Z
 
+||| Whether a program's named query aggregates in any of its rules: a rule reading it binds it as a set, never unfolds it.
+aggregatingQuery : {s : CheckedSchema} -> (Env s) -> Name -> Bool
+aggregatingQuery env n = case queryIn env n of
+  Found callee => case callee.desc.body of
+    RelRules arms => any (\r => isAggregating (neToList r.projection)) (neToList arms)
+    _ => False
+  Missing => False
+
 mutual
   -- A program's rule unfolded through every bound query it reads: each atom over one (the last first, so an earlier
   -- atom's index stands) replaced by each arm of that query (those unfolded first, under the query's own relation
-  -- parameters), a rule per combination of arms. `visited` is the chain of queries being unfolded, `fuel` bounds it by
-  -- the installation's query count, so a query reading itself is refused, never followed.
+  -- parameters), a rule per combination of arms. A rule that aggregates unfolds none, and no rule unfolds a query that
+  -- aggregates: buildRule binds each such atom as a set (boundThen). `visited` is the chain of queries being unfolded,
+  -- `fuel` bounds it by the installation's query count, so a query reading itself is refused, never followed.
   unfoldRule : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (visited : List String) -> RuleDesc -> Outcome (NonEmpty RuleDesc)
-  unfoldRule fuel env visited rule@(MkRule atoms _ _) = unfoldAtoms fuel env visited rule (reverse (boundAtoms atoms)) (MkNonEmpty rule [])
+  unfoldRule fuel env visited rule@(MkRule atoms _ proj) =
+    if isAggregating (neToList proj) then Done (MkNonEmpty rule [])
+    else unfoldAtoms fuel env visited rule (reverse (filter (\b => not (aggregatingQuery env b.query)) (boundAtoms atoms)))
+           (MkNonEmpty rule [])
 
   -- The bound atoms of `rule` still to unfold, over the rules unfolded so far.
   unfoldAtoms : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (visited : List String) -> RuleDesc -> List BoundAtom -> NonEmpty RuleDesc
@@ -970,15 +1018,13 @@ mutual
           (both (neOutcome (\a => unfoldAt b.index b.bindings args r a) arms)
                 (outcomeList (\r' => neOutcome (\a => unfoldAt b.index b.bindings args r' a) arms) rest))
 
-  -- One bound atom of a rule checked against its query, and that query's arms, unfolded: its arguments by parameter.
-  -- The rule may not aggregate (its bag would change), an argument may not read the atom it binds, and every attribute
-  -- the rule reads of the atom is one the query projects.
+  -- One bound atom of a rule of terms checked against its query, and that query's arms, unfolded: its arguments by
+  -- parameter. An argument may not read the atom it binds, and every attribute the rule reads of the atom is one the
+  -- query projects.
   calleeArms : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (visited : List String) -> RuleDesc -> BoundAtom
             -> Outcome (Arguments, NonEmpty RuleDesc)
-  calleeArms fuel env visited rule@(MkRule _ _ rproj) b =
-    let at = under env [AtKey "atoms", AtIndex b.index, AtKey "source"] in
-    if isAggregating (neToList rproj) then refuse at (BoundQueryRefused b.query ReaderAggregates)
-    else boundQueryArms fuel at visited b.query b.scalars b.rowsArgs
+  calleeArms fuel env visited rule b =
+    boundQueryArms fuel (under env [AtKey "atoms", AtIndex b.index, AtKey "source"]) visited b.query b.scalars b.rowsArgs
            (\v => not (null (atomReads b.index v) && null (outerReads v))) (ruleReadsOfAtom b.index rule)
 
   -- A bound query, at the node of its source: its arguments checked against its parameters (each scalar one bound to a
@@ -1011,8 +1057,7 @@ mutual
             (_, _, p :: _, _) => no (ArgumentReadsItsAtom p)
             (_, _, _, a :: _) => refuse at (UnknownAttribute (MkQualName callee.layer q) a NoNearest)
             ([], [], [], []) =>
-              if any (\r => isAggregating (neToList r.projection)) (neToList arms) then no CalleeAggregates
-              else andThen (calleeRowsOf s at.envNames callee) (\calleeRows =>
+              andThen (calleeRowsOf s at.envNames callee) (\calleeRows =>
                 andThen (rowsChecked calleeRows rowsArgs) (\_ =>
                   let calleeEnv = mkEnv s at.envNames at.envSite callee.layer emptyMap (mapFromList calleeRows)
                                     (callee.at ++ [AtKey "body", AtKey "arms"])
@@ -1085,10 +1130,17 @@ mutual
   testedQuery Z at _ _ _ q _ _ _ = refuse (under at [AtKey "source"]) (BoundQueryRefused q ReadsItself)
   testedQuery (S fuel) at renv cenv b q bs rs bindings =
     let src = under at [AtKey "source"] in
+    if aggregatingQuery at q
+      -- a query that aggregates has no atoms to test: its rows bound as a set, the test one atom over them
+      then andThen (boundSet fuel src renv (b :: cenv) q bs rs (\v => not (null (anyAtomReads v) && null (outerReads v)))
+                      (map (\(MkBinding a _) => a.text) bindings)) (\(MkSetOut l bound) =>
+             mapOutcome (\(MkRelOut h inner) => MkRelOut h (mkSetLet bound inner))
+               (innerOf (shiftLet at) (l :: renv) cenv b (MkSomeAtom l (AtomLet l (MkLetIx 0 Refl))) bindings))
+    else
     andThen (boundQueryArms (S (remainingIn at)) src [] q bs rs (\v => not (null (outerReads v)))
                (map (\(MkBinding a _) => a.text) bindings)) (\(args, MkNonEmpty a as) =>
       let target = Inferred (MkQualName (MkSchemaName (envLayer at)) (nameText q)) in
-      andThen (andThen (testedArm bindings args a) (\r => buildRule fuel src renv (b :: cenv) target r SetHead)) (\first =>
+      andThen (andThen (testedArm bindings args a) (\r => mapOutcome asRelOut (buildRule fuel src renv (b :: cenv) target r))) (\first =>
         andThen (others fuel src (targetName target) (outHeading first) args as) (\rest =>
           Done (case rest of
                   [] => first
@@ -1097,7 +1149,7 @@ mutual
       others : Nat -> (Env s) -> QualName -> (h : (Heading (rosterOf (envOf s)))) -> Arguments -> List RuleDesc -> Outcome (List (Rel {r = rosterOf (envOf s)} renv (b :: cenv) h))
       others _ _ _ _ _ [] = Done []
       others fuel' src q' h args (x :: xs) =
-        andThen (andThen (testedArm bindings args x) (\r => buildRule fuel' src renv (b :: cenv) (Declared q' h) r SetHead)) (\o =>
+        andThen (andThen (testedArm bindings args x) (\r => mapOutcome asRelOut (buildRule fuel' src renv (b :: cenv) (Declared q' h) r))) (\o =>
           case atHeading h o of
             Found r => mapOutcome (r ::) (others fuel' src q' h args xs)
             Missing => notYet src RulesOfDifferentHeadings)
@@ -1135,15 +1187,69 @@ mutual
               -> Outcome (List (Rel renv cenv b -> Rel renv cenv b))
   correlations fuel envB renv cenv b cs = gatherAll (correlateAt fuel envB renv cenv b) cs
 
-  ||| A rule as a relation. With no semijoin or antijoin conjunct it is one region; otherwise the region's bindings are
-  ||| one row (`i:a`), each correlated conjunct a dependent join over it, and the head a region over that row. After its
-  ||| atoms hold, every part of the rule (its bindings, its conjuncts, its projection) is built at its own node and every
-  ||| refusal gathered. A program's rule reads no named query here: buildArms unfolded each (Check.Unfold). The scopes
-  ||| the environment already reads (a bound query's tested arm under its reader's row) stay beyond the rule's own atoms.
-  buildRule : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (Target (rosterOf (envOf s))) -> RuleDesc -> SetOrBag
-           -> Outcome (RelOut renv cenv)
-  buildRule fuel env renv cenv target (MkRule ads selection projection) sb =
-    andThen (both (buildAtoms env renv cenv ads) (partitionSelection env (selectionAt selection)))
+  ||| A rule as a set. Each query a program's rule still reads after Check.Unfold (where the rule aggregates, or the
+  ||| query does) is bound first, as a set, a let its atom reads (boundThen); then the rule is its region. With no
+  ||| semijoin or antijoin conjunct the region is one match region; otherwise its bindings are one row (`i:a`), each
+  ||| correlated conjunct a dependent join over it, and the head a region over that row. After its atoms hold, every
+  ||| part of the rule (its bindings, its conjuncts, its projection) is built at its own node and every refusal
+  ||| gathered. The scopes the environment already reads (a bound query's tested arm under its reader's row) stay beyond
+  ||| the rule's own atoms.
+  buildRule : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (Target (rosterOf (envOf s))) -> RuleDesc
+           -> Outcome (SetOut renv cenv)
+  buildRule fuel env renv cenv target rule@(MkRule ads _ _) = boundThen fuel env renv cenv target rule [] (case envSite env of
+    ProgramRule _ => boundAtoms ads
+    _ => [])
+
+  -- The rule's bound atoms still to bind, each a set the rule's region reads as a let (`lets`, by atom index): one
+  -- binds no argument reading an atom of the rule or a parent (its rows are the rule's before its region).
+  boundThen : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (Target (rosterOf (envOf s))) -> RuleDesc
+           -> List (LetAt {r = rosterOf (envOf s)} renv) -> List BoundAtom -> Outcome (SetOut renv cenv)
+  boundThen fuel env renv cenv target rule lets [] = regionRule fuel env renv cenv target rule lets
+  boundThen fuel env renv cenv target rule lets (b :: bs) =
+    andThen (boundSet fuel (under env [AtKey "atoms", AtIndex b.index, AtKey "source"]) renv cenv b.query b.scalars b.rowsArgs
+               (\v => not (null (anyAtomReads v) && null (outerReads v))) (ruleReadsOfAtom b.index rule)) (\(MkSetOut l bound) =>
+      mapOutcome (\(MkSetOut h body) => MkSetOut h (MkSetRel (mkSetLet bound body.setRel) body.isSet))
+        (boundThen fuel (shiftLet env) (l :: renv) cenv target rule (MkLetAt b.index l (MkLetIx 0 Refl) :: map letUnder lets) bs))
+
+  ||| A bound query bound as a set, at its source's node: its arms, each with its parameters its reader's arguments
+  ||| (Unfold.boundArm), their union (Check.Unfold's unfolding of each arm through the queries it reads first). Its
+  ||| arguments read none of what `readsItsAtom` names.
+  boundSet : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> Name
+          -> List ArgumentDesc -> List RowsArgumentDesc -> (readsItsAtom : ExprDesc -> Bool) -> (reads : List String)
+          -> Outcome (SetOut renv cenv)
+  boundSet Z at _ _ q _ _ _ _ = refuse at (BoundQueryRefused q ReadsItself)
+  boundSet (S fuel) at renv cenv q bs rs readsItsAtom reads =
+    andThen (boundQueryArms (S (remainingIn at)) at [] q bs rs readsItsAtom reads) (\(args, MkNonEmpty a as) =>
+      andThen (both (boundArm args a) (outcomeList (boundArm args) as)) (\(a', as') =>
+        rulesUnion fuel at renv cenv (Inferred (MkQualName (MkSchemaName (envLayer at)) (nameText q)))
+          (MkNonEmpty (at, a') (map (\x => (at, x)) as'))))
+
+  ||| A union of rules as a set, each rule at its own node, every later one at the first one's heading. A union of rules
+  ||| is a set union: its rows are deduplicated by `=`, sound only where `=` is value identity.
+  rulesUnion : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (Target (rosterOf (envOf s)))
+            -> NonEmpty (Env s, RuleDesc) -> Outcome (SetOut renv cenv)
+  rulesUnion fuel env renv cenv target (MkNonEmpty (e0, r) rs) =
+    andThen (buildRule fuel e0 renv cenv target r) (\first =>
+      andThen (others first.setHeading rs) (\more => case more of
+        [] => Done first
+        (b :: bs) =>
+          if all (\a => eqIdentity env.term.resolver (attributeTy a)) (attributes first.setHeading)
+            then Done (MkSetOut first.setHeading (MkSetRel (mkFacetUnion first.setOut.setRel b bs) Refl))
+            else notYet env UnionBeyondValueIdentity))
+    where
+      -- Every later arm is built at the first arm's heading (Declared), so its heads type at that heading's attributes
+      -- (headTerm: a literal takes the attribute's type, a term of another type is refused at its head).
+      others : (h : (Heading (rosterOf (envOf s)))) -> List (Env s, RuleDesc) -> Outcome (List (Rel {r = rosterOf (envOf s)} renv cenv h))
+      others _ [] = Done []
+      others h ((e, x) :: xs) = andThen (buildRule fuel e renv cenv (Declared (targetName target) h) x) (\o => case atHeading h (asRelOut o) of
+        Found r' => mapOutcome (r' ::) (others h xs)
+        Missing => notYet (under e [AtKey "projection"]) RulesOfDifferentHeadings)
+
+  -- A rule's region over its atoms, its bound queries read as the lets `lets`.
+  regionRule : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (Target (rosterOf (envOf s))) -> RuleDesc
+            -> List (LetAt {r = rosterOf (envOf s)} renv) -> Outcome (SetOut renv cenv)
+  regionRule fuel env renv cenv target (MkRule ads selection projection) lets =
+    andThen (both (buildAtoms env renv cenv lets ads) (partitionSelection env (selectionAt selection)))
       (\(MkSomeAtoms out atoms, MkParts plain corr) =>
       let n = atomsCount atoms
           hs = zip (atomSubjects (envLayer env) atoms) (reverse (atomHeadings out n))
@@ -1153,7 +1259,7 @@ mutual
           region = both (bindingConjuncts envR out ads) (plains envR out plain) in
       case corr of
         [] => andThen (both names (both region (headItems envR target out Z ps))) (\(_, ((bs, cs), items)) =>
-                buildHead envR renv cenv out atoms (bs ++ cs) target ps items sb)
+                buildHead envR renv cenv out atoms (bs ++ cs) target ps items)
         _ => andThen (bindingOf env (map (\(_, i, h) => (i, h)) (rows out n))) (\b =>
             andThen (projFrom (attributes b) (concatMap (\(r, i, _) => placedColumns out r i) (rows out n))) (\pb =>
               let envB = { term.atoms := BindingRow 0 hs (shiftRows 1 env).term.atoms } (shiftRows 1 env)
@@ -1162,8 +1268,8 @@ mutual
               andThen (both names (both region (both (correlations fuel envB renv cenv b corr) (headItems envF target (b :: cenv) Z ps))))
                 (\(_, ((bs, cs), (djs, items))) =>
                   let cur = foldl (\r, dj => dj r) (mkJoin b atoms (bs ++ cs) pb BagHead) djs in
-                  mapOutcome (\(MkRelOut hd body) => MkRelOut hd (mkLet cur body))
-                    (buildHead envF (b :: renv) cenv (b :: cenv) single [] target ps items sb)))))
+                  mapOutcome (\(MkSetOut hd body) => MkSetOut hd (MkSetRel (mkLet cur body.setRel) body.isSet))
+                    (buildHead envF (b :: renv) cenv (b :: cenv) single [] target ps items)))))
     where
       atomHeadings : List (Heading (rosterOf (envOf s))) -> Nat -> List (Heading (rosterOf (envOf s)))
       atomHeadings _ Z = []
@@ -1276,23 +1382,8 @@ countOf env (CountParam p) = case lookupMap (nameText p) (envParams env) of
 -- unfolded into one rule per arm of it (unfoldArms), each built at the arm's own node.
 buildArms : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (Target (rosterOf (envOf s))) -> NonEmpty RuleDesc
          -> Outcome (RelOut renv cenv)
-buildArms env renv cenv target arms = andThen (unfoldArms env arms) (\(MkNonEmpty (j0, r) rs) =>
-  andThen (buildRule (S (remainingIn env)) (under env [AtIndex j0]) renv cenv target r SetHead) (\first =>
-    andThen (rest (outHeading first) rs) (\others => case others of
-      [] => Done first
-      (b :: bs) =>
-        -- A union of rules is a set union: its rows are deduplicated by `=`, sound only where `=` is value identity.
-        if all (\a => eqIdentity env.term.resolver (attributeTy a)) (attributes (outHeading first))
-          then Done (MkRelOut (outHeading first) (mkFacetUnion (outRel first) b bs))
-          else notYet env UnionBeyondValueIdentity)))
-  where
-    -- Every later arm is built at the first arm's heading (Declared), so its heads type at that heading's attributes
-    -- (headTerm: a literal takes the attribute's type, a term of another type is refused at its head).
-    rest : (h : (Heading (rosterOf (envOf s)))) -> List (Nat, RuleDesc) -> Outcome (List (Rel {r = rosterOf (envOf s)} renv cenv h))
-    rest _ [] = Done []
-    rest h ((j, x) :: xs) = andThen (buildRule (S (remainingIn env)) (under env [AtIndex j]) renv cenv (Declared (targetName target) h) x SetHead) (\o => case atHeading h o of
-      Found r' => mapOutcome (r' ::) (rest h xs)
-      Missing => notYet (under env [AtIndex j, AtKey "projection"]) RulesOfDifferentHeadings)
+buildArms env renv cenv target arms = andThen (unfoldArms env arms) (\ps =>
+  mapOutcome asRelOut (rulesUnion (S (remainingIn env)) env renv cenv target (neMap (\(j, r) => (under env [AtIndex j], r)) ps)))
 
 -- A heading from attribute descriptions, in the order of their names' bytes.
 headingOf : (cat : CheckedSchema) -> QualName -> List AttributeDesc -> Outcome (Heading (rosterOf (envOf cat)))

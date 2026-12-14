@@ -904,16 +904,12 @@ data Unimplemented : Type where
   DenCommitChangeUnguarded : (kind : Name) -> (program : Name) -> (relation : Name) -> Unimplemented
   DenWriterOutsideLayer : (writer : Name) -> Unimplemented
 
-||| Why a query read as an atom of another rule (a bound query) is refused, at that atom's source: its rules are
-||| unfolded into the reading rule, so it must be a union of rules over what the reader can bind.
+||| Why a query read as an atom of another rule (a bound query) is refused, at that atom's source: it must be a union
+||| of rules over what the reader can bind (unfolded into a reader of terms, bound as a set where either aggregates).
 public export
 data BoundQueryFault : Type where
   ||| The bound query is a relation expression other than a union of rules (an order, a take, a nesting, a recursion).
   NotRules : BoundQueryFault
-  ||| A rule of it aggregates.
-  CalleeAggregates : BoundQueryFault
-  ||| The rule reading it aggregates: unfolding the bound query's rules there would change the tuples it counts.
-  ReaderAggregates : BoundQueryFault
   ||| It reads itself, through the queries it binds.
   ReadsItself : BoundQueryFault
   ||| A parameter it declares that the binding leaves unbound.
@@ -924,7 +920,8 @@ data BoundQueryFault : Type where
   RowsOfAnotherHeading : (param : Name) -> (given : Name) -> BoundQueryFault
   ||| An argument of a scalar parameter of another type than it declares.
   ArgumentOfAnotherType : (param : Name) -> BoundQueryFault
-  ||| An argument reading an attribute of the atom it binds, or of the parent of a nested relation.
+  ||| An argument reading an attribute of the atom it binds (of any atom of the rule, where the query is bound as a set
+  ||| before the rule's region), or of the parent of a nested relation.
   ArgumentReadsItsAtom : (param : Name) -> BoundQueryFault
 
 ||| What den refuses of a flow, each naming the declaration it is about. A name that resolved to nothing is the

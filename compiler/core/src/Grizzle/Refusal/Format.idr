@@ -256,15 +256,13 @@ bindDoc (BindTwice t f) = " binds the input field " <+> named f <+> " of " <+> n
 ||| A bound query's refusal, after "the bound query `q`".
 public export
 boundQueryDoc : BoundQueryFault -> Doc
-boundQueryDoc NotRules = "is no union of rules (an order, a take, a nesting or a recursion): only rules unfold into the rule reading it"
-boundQueryDoc CalleeAggregates = "aggregates: only rules of terms unfold into the rule reading it"
-boundQueryDoc ReaderAggregates = "is read by a rule that aggregates: its rules unfolded there would change the tuples the aggregate reads"
+boundQueryDoc NotRules = "is no union of rules (an order, a take, a nesting or a recursion): only rules are read as an atom"
 boundQueryDoc ReadsItself = "reads itself through the queries it binds"
 boundQueryDoc (LacksParam p) = "is bound without its parameter " <+> named p
 boundQueryDoc (StrayParam p) = "declares no parameter " <+> named p <+> " of that kind"
 boundQueryDoc (RowsOfAnotherHeading p g) = "has its relation parameter " <+> named p <+> " bound to " <+> named g <+> ", which the reading program does not declare of its heading"
 boundQueryDoc (ArgumentOfAnotherType p) = "has its parameter " <+> named p <+> " bound to a term of another type"
-boundQueryDoc (ArgumentReadsItsAtom p) = "has its parameter " <+> named p <+> " bound to a term reading the atom that binds it, or a parent's attribute"
+boundQueryDoc (ArgumentReadsItsAtom p) = "has its parameter " <+> named p <+> " bound to a term reading the atom that binds it (any atom of a rule that aggregates over it), or a parent's attribute"
 
 ||| A den flow's refusal: a name a flow declares quoted, a name that resolved to nothing shown.
 public export
