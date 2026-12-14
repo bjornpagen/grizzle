@@ -467,6 +467,7 @@ sqlstateChars SqlUniqueViolation = ['2', '3', '5', '0', '5']
 sqlstateChars SqlCheckViolation = ['2', '3', '5', '1', '4']
 sqlstateChars SqlExclusionViolation = ['2', '3', 'P', '0', '1']
 sqlstateChars SqlInvalidParameterValue = ['2', '2', '0', '2', '3']
+sqlstateChars SqlInvalidRegularExpression = ['2', '2', '0', '1', 'B']
 sqlstateChars SqlReadCommittedRequired = ['2', '5', 'Z', '0', '1']
 sqlstateChars SqlFenceRefused = ['G', 'Z', '0', '0', '1']
 sqlstateChars SqlTransitionRefused = ['G', 'Z', '0', '0', '2']
@@ -485,6 +486,7 @@ conditionChars SqlUniqueViolation = unpack "unique_violation"
 conditionChars SqlCheckViolation = unpack "check_violation"
 conditionChars SqlExclusionViolation = unpack "exclusion_violation"
 conditionChars SqlInvalidParameterValue = unpack "invalid_parameter_value"
+conditionChars SqlInvalidRegularExpression = unpack "invalid_regular_expression"
 conditionChars SqlReadCommittedRequired = unpack "read_committed_required"
 conditionChars SqlFenceRefused = unpack "fence_refused"
 conditionChars SqlTransitionRefused = unpack "transition_refused"
@@ -1771,6 +1773,38 @@ guardLines (MkRowsGuard (a ::: as)) = concatMap (arrayGuard a) (a :: as)
              <~> kw KThen)
         ++ refuse ++ endIf
 
+-- A pattern guard's sources, each refused 23514 under its constraint where it restates its options or ARE refuses it.
+eachSource : PatternGuard -> Bool
+eachSource g = case g.shape of { EachSource => True; OneSource => False }
+
+-- A mode's ARE embedded options, as Scalar.Sql's matches sets them before the pattern.
+modeText : MatchMode -> PgText
+modeText (MkMatchMode False False) = pgText "(?cp)"
+modeText (MkMatchMode False True) = pgText "(?cs)"
+modeText (MkMatchMode True False) = pgText "(?ip)"
+modeText (MkMatchMode True True) = pgText "(?is)"
+
+patternCheck : MatchMode -> PgText -> Sql -> List Line
+patternCheck m c x =
+  let refuse = deeper (line (raise [ assign (kw KErrcode) (plain (PlainState SqlCheckViolation))
+                                   , assign (kw KConstraint) (esc (EscText c)), assign (kw KMessage) (esc (EscText c)) ])) in
+  line (kw KIf <~> catalogFn FnStartsWith <+> parens (commaSep [x, esc (EscText (pgText "***"))]) <~> op OpOr
+       <~> catalogFn FnStartsWith <+> parens (commaSep [x, esc (EscText (pgText "(?"))]) <~> kw KThen)
+    ++ refuse ++ endIf
+    ++ line (kw KBegin)
+    ++ deeper (line (kw KPerform <~> esc (EscText (pgText "")) <~> op OpRegexMatch
+         <~> parens (esc (EscText (modeText m)) <~> op OpConcat <~> x) <+> semi))
+    ++ line (kws [KException, KWhen] <~> STok (TCondition SqlInvalidRegularExpression) <~> kw KThen)
+    ++ refuse
+    ++ line (kw KEnd <+> semi)
+
+patternLines : PatternGuard -> List Line
+patternLines (MkPatternGuard v OneSource m c) = patternCheck m c (ident v)
+patternLines (MkPatternGuard v EachSource m c) =
+  line (kw KForeach <~> local LocalX <~> kws [KIn, KArray] <~> ident v <~> kw KLoop)
+    ++ deeper (patternCheck m c (local LocalX))
+    ++ line (kws [KEnd, KLoop] <+> semi)
+
 -- Each gate: unless it holds, the call is refused GZ004 (gate_refused), before any statement and the lock. A gate is
 -- NOT NULL (its claims' accessors raise on a claim missing), so NOT of it is never NULL.
 gateLines : (pr : Fin ar -> (Sql, SqlPrec)) -> List (SqlExpr ar NotNull) -> List Line
@@ -1802,11 +1836,12 @@ localDecls = go id
 ||| then the program's gates (GZ004), then the split reads' fills it runs before the lock statement, the lock statement, the statements, each under its own advice, the set-wise checks, and the result.
 export
 fnBodySql : Vect ar (BodyParam args) -> FnBody ev dp ar -> Sql
-fnBodySql binds (MkFnBody ds gates gs rs lk ss cs res) =
+fnBodySql binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
   kw KDeclare <+> nl
     <+> block (line (local LocalKeys <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
       ++ line (local LocalLock <~> kw KRecord <+> semi) ++ line (local LocalDiscard <~> kw KBigint <+> semi)
       ++ (if any isNative ss then line (local LocalConstraint <~> builtin TText <+> semi) else [])
+      ++ (if any eachSource pgs then line (local LocalX <~> builtin TText <+> semi) else [])
       ++ (if any isKeyed ss then line (local LocalTwice <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi) else [])
       ++ concatMap declLines ds ++ localDecls binds)
     <+> kw KBegin <+> nl
@@ -1820,6 +1855,7 @@ fnBodySql binds (MkFnBody ds gates gs rs lk ss cs res) =
       ++ endIf
       ++ gateLines pr gates
       ++ concatMap guardLines gs
+      ++ concatMap patternLines pgs
       ++ concatMap (fillLines pr) rs
       ++ lockLines lk
       ++ concatMap (stmtLines pr) ss

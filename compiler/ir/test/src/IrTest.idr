@@ -354,7 +354,7 @@ observes f = case fnCongruence f of
 guardedBody : String
 guardedBody =
   printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "align")) 0)
-    (MkFnBody [] [] [MkRowsGuard (spell (ParamName 0) ::: [spell (ParamName 1)])] [] (MkLockStatement [] 3 noAdvice ()) [] []
+    (MkFnBody [] [] [MkRowsGuard (spell (ParamName 0) ::: [spell (ParamName 1)])] [] [] (MkLockStatement [] 3 noAdvice ()) [] []
       ReturnsNothing))
 
 guardChecks : List (String, Bool)
@@ -365,11 +365,30 @@ guardChecks =
       isInfixOf "IF cardinality(p__1) <> cardinality(p__0) OR EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e(__v) WHERE __e.__v IS NULL) THEN" guardedBody)
   , ("the guard raises 22023", isInfixOf "ERRCODE = '22023'" guardedBody) ]
 
+-- A body checking a scalar pattern (case-insensitive) and a relation parameter's pattern column (dot-all) before its lock.
+patternedBody : String
+patternedBody =
+  printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "filter")) 0)
+    (MkFnBody [] [] [] [ MkPatternGuard (spell (ParamName 0)) OneSource (MkMatchMode True False) (pgText "pattern like")
+                       , MkPatternGuard (spell (ParamName 1)) EachSource (MkMatchMode False True) (pgText "pattern clauses.title") ]
+      [] (MkLockStatement [] 3 noAdvice ()) [] [] ReturnsNothing))
+
+patternChecks : List (String, Bool)
+patternChecks =
+  [ ("a pattern restating its options is refused 23514 under its parameter",
+      isInfixOf "IF starts_with(p__0, E'***') OR starts_with(p__0, E'(?') THEN" patternedBody)
+  , ("a pattern is compiled once under its mode, ARE's refusal caught", isInfixOf "PERFORM E'' ~ (E'(?ip)' || p__0);" patternedBody
+      && isInfixOf "EXCEPTION WHEN invalid_regular_expression THEN" patternedBody)
+  , ("a pattern column checks each source", isInfixOf "FOREACH __x IN ARRAY p__1 LOOP" patternedBody
+      && isInfixOf "PERFORM E'' ~ (E'(?cs)' || __x);" patternedBody)
+  , ("the refusal names the parameter and the column", isInfixOf "CONSTRAINT = E'pattern like'" patternedBody
+      && isInfixOf "CONSTRAINT = E'pattern clauses.title'" patternedBody && isInfixOf "ERRCODE = '23514'" patternedBody) ]
+
 -- A body whose lock statement takes one key per element of its one int8 array parameter (`unnest(p__0)`), exclusive.
 lockedBody : String
 lockedBody =
   printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "load")) 0)
-    (MkFnBody [] [] [] [] (MkLockStatement [MkLockKey 0 LockExclusive keys] 3 noAdvice ()) [] [] ReturnsNothing))
+    (MkFnBody [] [] [] [] [] (MkLockStatement [MkLockKey 0 LockExclusive keys] 3 noAdvice ()) [] [] ReturnsNothing))
   where
     keys : SelectStmt 0
     keys = MkSelectStmt []
@@ -494,7 +513,7 @@ runChecks = do
   pg <- assumePg19
   n1 <- report (nameChecks pg)
   n2 <- report (map (\(n, got, want) => (n ++ ": " ++ got, got == want)) printerGoldens)
-  n3 <- report (nfcChecks pg ++ areChecks ++ faultChecks ++ witnessChecks ++ isolationChecks ++ adviceChecks ++ congruenceChecks ++ fixedResultChecks ++ guardChecks ++ lockChecks)
+  n3 <- report (nfcChecks pg ++ areChecks ++ faultChecks ++ witnessChecks ++ isolationChecks ++ adviceChecks ++ congruenceChecks ++ fixedResultChecks ++ guardChecks ++ patternChecks ++ lockChecks)
   n4 <- checkSqlstatesGolden
   finish (n1 + n2 + n3 + n4)
 

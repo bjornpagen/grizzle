@@ -15,6 +15,7 @@ import { Array as Arr, Record as Rec } from "effect"
 export const SqlStateCode = {
 	ProtocolViolation: "08P01",
 	InvalidParameterValue: "22023",
+	InvalidRegularExpression: "2201B",
 	FeatureNotSupported: "0A000",
 	CardinalityViolation: "21000",
 	IntegrityConstraintViolation: "23000",

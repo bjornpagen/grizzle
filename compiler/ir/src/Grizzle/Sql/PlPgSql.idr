@@ -251,6 +251,25 @@ record RowsGuard where
   constructor MkRowsGuard
   arrays : List1 SqlIdent
 
+||| How a caller pattern parameter is sent: one source (a scalar parameter), or each source of a relation parameter's
+||| pattern column (its array).
+public export
+data PatternShape = OneSource | EachSource
+
+||| A caller pattern, checked before any statement (after the relation parameters' guards, so a column's array holds no
+||| NULL): a source beginning `***` (an ARE director) or `(?` (embedded options) would restate the options its mode
+||| sets, and one PostgreSQL's ARE refuses (2201B invalid_regular_expression, caught where the source is compiled once
+||| under its mode: `PERFORM '' ~ (options || source)`) would fail the call mid-statement; either refuses the call
+||| 23514 check_violation under the constraint `constraint` (`pattern <param>`, `pattern <param>.<attribute>` for a
+||| column), before its lock and its first statement.
+public export
+record PatternGuard where
+  constructor MkPatternGuard
+  value : SqlIdent
+  shape : PatternShape
+  mode : MatchMode
+  constraint : PgText
+
 ||| A body, in the order it runs: its variables, its gates (an array variable starts as its type's empty array; any other is
 ||| assigned before use, by INTO STRICT, a row count or an assignment), the split reads' fills the lock keys may read (as many as
 ||| the plan's lock point: all its split reads, or none, when they run as the first statements after the lock, PlFill),
@@ -263,6 +282,7 @@ record FnBody (0 ev : Evidence) (path : DeclPath) (ar : Nat) where
   ||| refused (GZ003 gate_refused) before its first statement and its lock.
   gates : List (SqlExpr ar NotNull)
   guards : List RowsGuard
+  patterns : List PatternGuard
   before : List (SplitFill ev ar)
   lock : LockStatement ev path
   statements : List (PlStmt ev ar)
@@ -367,9 +387,9 @@ carryResult c (ReturnsQuery q adv t) = ReturnsQuery q (carryAdvised c adv) t
 ||| as they are, each proof carried.
 export
 carrySpec : (0 c : Carry a b) -> FnSpec a -> FnSpec b
-carrySpec c (MkFnSpec k p n ps fit binds (MkFnBody d g gs be (MkLockStatement ks res adv o) ss cs r)) =
+carrySpec c (MkFnSpec k p n ps fit binds (MkFnBody d g gs pg be (MkLockStatement ks res adv o) ss cs r)) =
   MkFnSpec k p n ps fit binds
-    (MkFnBody d g gs (map (carryFill c) be) (MkLockStatement ks res adv (c.locks o)) (map (carryStmt c) ss) (map (carryCheck c) cs)
+    (MkFnBody d g gs pg (map (carryFill c) be) (MkLockStatement ks res adv (c.locks o)) (map (carryStmt c) ss) (map (carryCheck c) cs)
        (carryResult c r))
 
 -- Installation functions ------------------------------------------------------------------------------------------

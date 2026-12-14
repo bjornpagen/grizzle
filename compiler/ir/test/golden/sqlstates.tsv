@@ -1,5 +1,6 @@
 code	condition	refusal
 21000	cardinality_violation	yes
+2201B	invalid_regular_expression	no
 22023	invalid_parameter_value	no
 23503	foreign_key_violation	yes
 23505	unique_violation	yes

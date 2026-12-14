@@ -836,6 +836,24 @@ stmtOfPlanned (AppendCheck _ _ s) = s
 guardsOf : List (Fin n, SentParam r) -> List RowsGuard
 guardsOf ps = mapMaybe (\b => case b of { BoundRun _ fs => Just (MkRowsGuard (map snd fs)); _ => Nothing }) (runsOf ps)
 
+||| A write's caller patterns (PlPgSql PatternGuard): each pattern-typed scalar parameter, and each pattern column of a
+||| relation parameter, as its function parameter `p_k`, checked under its mode and refused under `pattern <param>` (a
+||| column's `pattern <param>.<attribute>`). A parameter's and an attribute's names hold no U+0000 (the checker
+||| admitted them as names), so each constraint's text is one.
+patternsOf : List (Fin n, SentParam r) -> List PatternGuard
+patternsOf = concatMap one
+  where
+    guard : SqlIdent -> PatternShape -> MatchMode -> String -> List PatternGuard
+    guard v sh m name = case textLit ("pattern " ++ name) of
+      IsTextLit (LitText t) => [MkPatternGuard v sh m t]
+      _ => []
+    one : (Fin n, SentParam r) -> List PatternGuard
+    one (k, (ScalarArg n (TyPattern m) ** _)) = guard (paramIdent k) OneSource m n
+    one (k, (RowsField n a ** _)) = case a.attributeTy of
+      TyPattern m => guard (paramIdent k) EachSource m (n ++ "." ++ attrNameText a.attributeName)
+      _ => []
+    one _ = []
+
 ||| A write function's parameters: each sent parameter, in `$k` order, `p_k` of its type.
 fnParamsOf : RosterSpell r -> SqlNames -> (ps : List (Fin n, SentParam r)) -> Vect (length ps) FnParam
 fnParamsOf _ _ [] = []
@@ -1156,7 +1174,7 @@ lowerWrite cs admitted env root cr rs advice rp w =
           case decEq (args <= 100) True of
             No _ => notYet (writeIR w).at WriteOverParameterLimit
             Yes fits =>
-              let fbody = MkFnBody [] gates (guardsOf (sentOf (writeParams w))) before lock body checks
+              let fbody = MkFnBody [] gates (guardsOf (sentOf (writeParams w))) (patternsOf (sentOf (writeParams w))) before lock body checks
                             (ReturnsValue (EFnCall (Catalog FnPgCurrentXactId) []) (TyBuiltin TXid8))
                   content = contentOf WriteFn (bytesFromUtf8 (declPathKey (writeRef w).path ++ "\n" ++ digestHex (writeRef w).digest ++ "\n"
                               ++ identText (roleIdent writerRole) ++ "\n"
