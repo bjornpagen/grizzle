@@ -157,13 +157,73 @@ checks pg q a who =
             [ request FreshInstallation (MkGeneration (Initial q) (idOf "q") [offer a who wide] [Reads a (offer q who wide)]) (target q "q")
             , request FreshInstallation (MkGeneration (Initial a) (idOf "a") [offer q who wide] [Reads q (offer a who wide)]) (target a "a") ])) ]
 
+-- Codex's 64-case overlap matrix (results953): qti publishes ItemRevision to analytics' analyst, analytics v0 reads it
+-- whole (revision, title), metis publishes the same; every combination of analytics keeping its old contract, qti
+-- still offering title, qti's policy unchanged, analytics' new read using title, its old read also declared, and its
+-- new read switched to metis. The oracle: the next world must check (current), and a kept old contract must have its
+-- old read among the next reads (covers). 23 accepted, 41 refused.
+overlapMatrix : (0 pg : Pg19Assumed) -> RootName -> RootName -> RootName -> UserName -> List (String, Bool)
+overlapMatrix pg q a m who =
+  let verdicts = [ (keeps, title, samePolicy, usesTitle, alsoOld, switch)
+                 | keeps <- bools, title <- bools, samePolicy <- bools, usesTitle <- bools, alsoOld <- bools, switch <- bools ]
+      results = map (\c => (c, verdict c, expectedOf c)) verdicts in
+  map (\(c, got, want) => ("overlap " ++ bitsOf c, got == want)) results
+    ++ [("the overlap matrix accepts 23 of 64", length (filter (\(_, got, _) => got) results) == 23)]
+  where
+    bools : List Bool
+    bools = [False, True]
+
+    bit : Bool -> String
+    bit b = if b then "1" else "0"
+
+    bitsOf : (Bool, Bool, Bool, Bool, Bool, Bool) -> String
+    bitsOf (k, t, s, u, o, w) = concatMap bit [k, t, s, u, o, w]
+
+    revision : QualName
+    revision = MkQualName (MkSchemaName "questions") "ItemRevision"
+
+    projection : RootName -> Bool -> Bool -> PublishedRelation
+    projection r withTitle policy =
+      Publish r who (sha256Utf8 (show policy))
+        (MkRelRef revision (if withTitle then MkHeading revision [MkAttribute "revision" TyInt4, MkAttribute "title" TyText] Refl
+                                         else MkHeading revision [MkAttribute "revision" TyInt4] Refl) (neSingleton (neSingleton 0)))
+
+    service : RootName -> String -> InstallationContract
+    service r label = singleContract (MkMember (identText (spell (LoginRole r who))) (sha256Utf8 label))
+
+    serve : RootName -> InstallationContract -> List InstallationContract -> Target Ev
+    serve r c held = let cat = MkCatalogue [] [] in MkTarget r (contractId c) AdviceOff c held [DbSchema (spell (UserSchema r))] cat (coarsePlan cat)
+
+    expectedOf : (Bool, Bool, Bool, Bool, Bool, Bool) -> Bool
+    expectedOf (keeps, title, samePolicy, usesTitle, alsoOld, switch) =
+      let current = (switch || title || not usesTitle) && (not alsoOld || (title && samePolicy))
+          covers = alsoOld || (not switch && usesTitle && samePolicy) in
+      current && (not keeps || covers)
+
+    verdict : (Bool, Bool, Bool, Bool, Bool, Bool) -> Bool
+    verdict (keeps, title, samePolicy, usesTitle, alsoOld, switch) =
+      let wide = projection a True True
+          q0 = MkGeneration (Initial q) (contractId (service q "q0")) [wide] []
+          a0 = MkGeneration (Initial a) (contractId (service a "a0")) [] [Reads q wide]
+          m0 = MkGeneration (Initial m) (contractId (service m "m0")) [wide] []
+          q1 = MkGeneration (Following (versionOf q0)) (contractId (service q "q1")) [projection a title samePolicy] []
+          need = if switch then Reads m (projection a usesTitle True) else Reads q (projection a usesTitle samePolicy)
+          a1 = MkGeneration (Following (versionOf a0)) (contractId (service a "a1")) [] (need :: if alsoOld then [Reads q wide] else [])
+          held = if keeps then [service a "a0"] else [] in
+      case coordinate pg (MkInventory [q, a, m] []) [q0, a0, m0]
+             [ request (committedOf pg (serve q (service q "q0") [])) q1 (serve q (service q "q1") [])
+             , request (committedOf pg (serve a (service a "a0") [])) a1 (serve a (service a "a1") held)
+             , request (committedOf pg (serve m (service m "m0") [])) m0 (serve m (service m "m0") []) ] of
+        Right _ => True
+        Left _ => False
+
 export
 checkCoordinated : IO ()
 checkCoordinated = do
   pg <- assumePg19
-  case (userName "qti", userName "analytics", userName "read") of
-    (IsUserName q, IsUserName a, IsUserName who) =>
-      let all = checks pg q a who in
+  case (userName "qti", userName "analytics", userName "read", userName "metis", userName "analyst") of
+    (IsUserName q, IsUserName a, IsUserName who, IsUserName m, IsUserName analyst) =>
+      let all = checks pg q a who ++ overlapMatrix pg q a m analyst in
       case filter (not . snd) all of
         [] => putStrLn ("grizzle-ddl: a coordinated migration is one transaction, partial plans refused (" ++ show (length all) ++ " checks)")
         fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure

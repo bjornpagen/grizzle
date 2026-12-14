@@ -14,6 +14,7 @@
 module Grizzle.Migrate.Coordinated
 
 import Data.List
+import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -106,6 +107,10 @@ data CoordinationError : Type where
   ||| A request's committed snapshot is not its generation's predecessor (another ordinal or contract, or a fresh
   ||| installation where its generation follows one), nor, for a part that writes nothing, the generation itself.
   PredecessorMismatch : (root : RootName) -> CoordinationError
+  ||| A login keeps its binding (a member of its committed contract still accepted) while its next generation no longer
+  ||| reads all its committed reads (a kept old reader would lose a grant), or the request keeps a contract other than
+  ||| its committed generation's, whose reads the database no longer states.
+  RetainedReads : (root : RootName) -> CoordinationError
   ||| A request's generation names another installation than its target.
   RootMismatch  : (generation : RootName) -> (target : RootName) -> CoordinationError
   Fault         : Ice -> CoordinationError
@@ -172,6 +177,37 @@ fits committed p =
     Restamped s => if follows then next s else Left (PredecessorMismatch root)
     Drafted _ _ s => if follows then next s else Left (PredecessorMismatch root)
 
+-- One read dependency stated exactly as another: its publisher, and the publication's owner, principal, policy digest,
+-- relation, heading and keys.
+sameDependency : ReadDependency -> ReadDependency -> Bool
+sameDependency (Reads p (Publish r w d (MkRelRef q h ks))) (Reads p2 (Publish r2 w2 d2 (MkRelRef q2 h2 ks2))) =
+  p == p2 && r == r2 && w == w2 && d == d2 && q == q2 && h == h2 && ks == ks2
+
+-- A login keeps its binding across the migration when a member of any contract the committed snapshot accepts (its
+-- login and member; every one of them holds its reads among the committed generation's, by this check at each
+-- adjacent transition) is still accepted after it, in the part's own contract or a retained one. Its committed reads must then stand in the
+-- next generation's own reads, exactly, so the next checked database grants every one of them: a reader kept serving
+-- never loses a grant its reads need. A retained contract other than the committed generation's is refused: the
+-- database no longer states its reads.
+overlap : List Generation -> Part lockEv -> Either CoordinationError ()
+overlap committed p =
+  let r = p.request
+      root = r.goal.root
+      own = contractId r.goal.contract
+      nextMembers = concatMap (forget . contractMembers) (r.goal.contract :: r.goal.retained) in
+  case r.prior of
+    FreshInstallation => Right ()
+    Installed s =>
+      let v = snapshotVersion s
+          oldMembers = concatMap (forget . contractMembers) (snapshotAccepted s)
+          survives = any (\m => any (\n => n.login == m.login && n.member == m.member) nextMembers) oldMembers
+          foreign = any (\c => c /= own && c /= v.contract) (map contractId r.goal.retained) in
+      if foreign then Left (RetainedReads root) else
+      if not survives then Right () else
+      case findFirst (\g => (versionOf g).root == root) committed of
+        Missing => Left (RetainedReads root)
+        Found g => if all (\old => any (sameDependency old) r.generation.reads) g.reads then Right () else Left (RetainedReads root)
+
 drafted : (0 pg : Pg19Assumed) -> Request lockEv -> Outcome (Part lockEv)
 drafted pg r = mapOutcome (MkPart r) (draft pg r.prior r.goal r.authorization)
 
@@ -212,4 +248,5 @@ coordinate pg inv held rs = do
   order <- ordered rs (readDependencies (after (checkedTransition c)))
   parts <- partsOf pg order
   traverse_ (fits held) parts
+  traverse_ (overlap held) parts
   verifiedAll pg c parts
