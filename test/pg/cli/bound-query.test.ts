@@ -68,7 +68,7 @@ const clientProgram = Arr.join(
 		`import { Effect } from "effect"`,
 		`import * as G from "@bjornpagen/grizzle/run"`,
 		`import * as T from "./qti/FilterReads.schema.g.js"`,
-		`const call = (op) => Effect.runPromise(Effect.result(op).pipe(G.Deadline.within("20 seconds"), Effect.provide(G.NodeDb.layer({ login: T.filters_app, deploymentId: "bound-query", connection: { host: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE, user: T.filters_app.name } }))))`,
+		`const call = (op) => Effect.runPromise(Effect.result(op).pipe(G.Deadline.within("20 seconds"), Effect.provide(G.NodeDb.layer({ login: T.filters_app, deploymentId: "bound-query", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } }))))`,
 		`const p = G.principal(T.filters_app.roles.filters_app_reader, {})`,
 		`const w = await call(G.write(T.filterRowsWrite, { DocumentOwner: [{ identifier: "a", owner: "alice", seq: 1n }, { identifier: "a", owner: "zed", seq: 2n }, { identifier: "b", owner: "bob", seq: 1n }, { identifier: "c", owner: "carol", seq: 3n }], LiveEntry: [{ identifier: "a", hasOwner: true, ownerSeq: 2n }, { identifier: "b", hasOwner: true, ownerSeq: 1n }, { identifier: "c", hasOwner: true, ownerSeq: 3n }, { identifier: "d", hasOwner: false, ownerSeq: 0n }] }, p))`,
 		`const clauses = { "owner eq bob": ["owner", "eq", "bob"], "owner ge c": ["owner", "ge", "c"], "owner eq alice": ["owner", "eq", "alice"], "title eq x": ["title", "eq", "x"] }`,
