@@ -84,6 +84,7 @@ wireMessage EmptyNonEmpty = "is empty, a NonEmpty array"
 wireMessage SetOutOfOrder = "is before the element before it, in a set"
 wireMessage SetRepeats = "repeats the element before it, in a set"
 wireMessage (TupleArity k n) = "holds " ++ show n ++ " values for a heading of " ++ show k
+wireMessage NameRepeated = "names an attribute the attribute before it names"
 
 ||| A fault's message, written once, here at the boundary.
 faultMessage : DescFault -> String

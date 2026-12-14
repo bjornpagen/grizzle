@@ -266,7 +266,7 @@ derivedChecks = do
 
     -- View(x, y) of value tuples, keyed by x.
     valuesKeyed : List (Vect 2 ValueDesc) -> RelationDesc
-    valuesKeyed ts = derived (MkNonEmpty x []) (RelValues heading ts)
+    valuesKeyed ts = derived (MkNonEmpty x []) (RelValues heading Refl ts)
 
     -- A rule reading `from`'s x and y, its atom bound by `bs`, filtered by `sel`, z the literal `tag`.
     armOf : Name -> List BindingDesc -> List ExprDesc -> ValueDesc -> RuleDesc
@@ -308,4 +308,4 @@ derivedChecks = do
 
     -- `n`(x, y) of value tuples keyed by its heading.
     valuesNamed : Name -> List (Vect 2 ValueDesc) -> RelationDesc
-    valuesNamed n ts = derivedNamed n (MkNonEmpty x [y]) (RelValues heading ts)
+    valuesNamed n ts = derivedNamed n (MkNonEmpty x [y]) (RelValues heading Refl ts)

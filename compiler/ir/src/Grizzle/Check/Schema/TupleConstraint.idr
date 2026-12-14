@@ -294,7 +294,7 @@ Relations = Name -> Lookup RelationDesc
 tuplesOf : Relations -> Lookup Name -> Lookup Tuples
 tuplesOf rels (Found n) = case rels n of
   Found r => case r.definition of
-    DefinitionDerived _ _ b@(RelValues hd _) => Found (MkTuples (map (.name) (neToList hd)) (valueRows b))
+    DefinitionDerived _ _ b@(RelValues hd _ _) => Found (MkTuples (map (.name) (neToList hd)) (valueRows b))
     _ => Missing
   Missing => Missing
 tuplesOf _ Missing = Missing
@@ -393,7 +393,7 @@ armProves rels p r = case armRows rels r of
 
 -- The predicate holds of every tuple the body derives.
 bodyProves : Relations -> ExprDesc -> RelationExprDesc -> Bool
-bodyProves _ p b@(RelValues hd _) = tuplesProve p (map (.name) (neToList hd)) (valueRows b)
+bodyProves _ p b@(RelValues hd _ _) = tuplesProve p (map (.name) (neToList hd)) (valueRows b)
 bodyProves rels p (RelRules arms) = all (armProves rels p) (neToList arms)
 bodyProves _ _ _ = False
 

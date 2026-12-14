@@ -123,7 +123,10 @@ rRule r =
 
 rRel : RelationExprDesc -> RelationExprDesc
 rRel (RelRules rs) = RelRules (revNE (mapNE rRule rs))
-rRel (RelValues h ts) = let h' = revNE (mapNE rAttr h) in RelValues h' (reverse (rows h' ts))
+rRel (RelValues h ok ts) = let h' = revNE (mapNE rAttr h) in case relValues h' (reverse (rows h' ts)) of
+    IsValues r => r
+    -- a heading given in reverse is sorted back by relValues: a refusal leaves the tuples out, so the texts differ
+    ValuesNameTwice _ => RelValues h ok []
   where
     rows : (h' : Prelude.NonEmpty AttributeDesc) -> List (Vect n ValueDesc) -> List (Vect (neLength h') ValueDesc)
     rows _ [] = []
@@ -387,6 +390,7 @@ refusals file text t =
                   (andB (refusedWith NonCanonical d) (refusedAt [AtKey "emit", AtKey "exports", AtIndex 1] d)) t10
   in t11
 
+
 -- Only objects take a number. Across nested arrays a scalar still belongs to the nearest enclosing object.
 sourceLocations : Tally -> Tally
 sourceLocations t = case readCanonical (bytesFromUtf8 "{\"a\":[{},[{\"b\":[]},false]],\"c\":{\"d\":[[7],{\"e\":0}]},\"f\":{}}") of
@@ -481,6 +485,27 @@ types =
   , TypeRefinement (nm "R"), TypeSum (nm "S"), TypeEnum (nm "E") SubsetEvery, TypeEnum (nm "E") (SubsetSome (ne (nm "b") [nm "a"]))
   , TypeSet (nm "E") ]
 
+-- A constant relation's heading is held in its one order by construction: one built out of it is unwritable, and
+-- relValues sorts it by its names' keys (each as a JSON string literal, so `a#` stands before `a"`, whose key escapes
+-- its quote), refusing a name given twice.
+failing "Mismatch between: True and False"
+  unordered : RelationExprDesc
+  unordered = RelValues (ne (MkAttribute (MkName "b" Refl) text) [MkAttribute (MkName "a" Refl) text]) Refl []
+
+ordered : RelationExprDesc
+ordered = RelValues (ne (MkAttribute (MkName "a" Refl) text) [MkAttribute (MkName "b" Refl) text]) Refl []
+
+constants : Tally -> Tally
+constants t =
+  let twice = check "a constant relation naming an attribute twice is refused"
+                (case relValues (ne (attr "a" text) [attr "a" (TypeEnum (nm "E") SubsetEvery)]) [] of
+                   ValuesNameTwice _ => True
+                   IsValues _ => False) t
+   in check "a constant relation's heading is sorted by its names' keys, escaped"
+        (case relValues (ne (attr "a\"" text) [attr "a#" text]) [] of
+           IsValues (RelValues h _ _) => map (\a => a.name.text) (neToList h) == ["a#", "a\""]
+           _ => False) twice
+
 heading : Prelude.NonEmpty AttributeDesc
 heading = ne (attr "z" text) (zipWith (\i, t => attr ("a" ++ show i) t) [the Nat 0 .. 40] types)
 
@@ -562,6 +587,13 @@ rules = ne rule [MkRule [] [] (ne (MkProjected (nm "c") HeadCount) [])]
 by : Prelude.NonEmpty OrderingDesc
 by = ne (MkOrdering (nm "b") Descending) [MkOrdering (nm "a") Ascending]
 
+||| The heading's constant relation, built from the heading out of its one order (`z` first): relValues sorts it and moves
+||| each tuple's values with it; a refusal builds another body, so the digests differ.
+constant : RelationExprDesc
+constant = case relValues heading (rowsAt [0, 1, 3]) of
+  IsValues r => r
+  ValuesNameTwice _ => RelRules rules
+
 body : RelationExprDesc
 body =
   RelPage
@@ -569,7 +601,7 @@ body =
       (RelTake
         (RelOrder
           (RelNest (RelRules rules) (nm "kids") Many
-            (RelNest (RelValues heading (rowsAt [0, 1, 3])) (nm "one") One
+            (RelNest constant (nm "one") One
               (RelRecursive heading rules rules)))
           by)
         (CountLiteral (si 10)))
@@ -773,7 +805,7 @@ main = do
         (_ :: d :: _) => d
         _ => "desc-corpus"
   corpus <- readCorpus dir
-  let t0 = sourceLocations (MkTally 0 [])
+  let t0 = constants (sourceLocations (MkTally 0 []))
       t1 = foldl (\t, (n, text, digest) => refusals n text (roundTrip n text digest t)) t0 corpus
       t2 = sinkRoundTrip (case filter (\(n, _, _) => isPrefixOf "doc-example" n) corpus of
         ((_, text, _) :: _) => preorder text t1

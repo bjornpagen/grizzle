@@ -133,10 +133,14 @@ data Leaf : Type -> Type where
 -- Nodes
 ------------------------------------------------------------------------------------------------------------------------
 
-||| A constant relation's heading and its tuples, each as long as the heading.
+||| A constant relation's heading, held in its one order (ascending by its names' keys), and its tuples, each as long as
+||| the heading.
 public export
-ValuesBody : Type
-ValuesBody = (heading : NonEmpty AttributeDesc ** List (Vect (neLength heading) ValueDesc))
+record ValuesBody where
+  constructor MkValuesBody
+  heading : NonEmpty AttributeDesc
+  0 ordered : keysAscend (attributeKeys (neToList heading)) = True
+  tuples : List (Vect (neLength heading) ValueDesc)
 
 ||| An array's order: a sequence (written as built; its order is meaning) or a set (written ascending by its elements'
 ||| canonical texts, each once).

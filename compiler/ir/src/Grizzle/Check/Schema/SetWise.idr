@@ -317,7 +317,7 @@ memberOfConstant c p =
     WithPredecessor _ => Missing
     AttributesOnly => case c.desc.definition of
       DefinitionBase _ _ attrs => case p.desc.definition of
-        DefinitionDerived _ _ (RelValues hd tuples) => valuesRows attrs hd (map toList tuples)
+        DefinitionDerived _ _ (RelValues hd _ tuples) => valuesRows attrs hd (map toList tuples)
         _ => Missing
       _ => Missing
   where

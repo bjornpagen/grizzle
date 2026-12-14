@@ -33,13 +33,16 @@ maxSafeInteger = 9007199254740991
 -- Writing
 ------------------------------------------------------------------------------
 
+public export
 hexDigit : Int -> Char
 hexDigit n = if n < 10 then chr (n + 48) else chr (n + 87)
 
 ||| How JSON.stringify writes a code point inside a string: as itself, as a backslash and its letter, or as \u00xx.
 ||| The one table both the writer and the reader read.
+public export
 data Escape = AsItself | ShortEscape Char | UnicodeEscape
 
+public export
 stringifyEscape : Char -> Escape
 stringifyEscape '"' = ShortEscape '"'
 stringifyEscape '\\' = ShortEscape '\\'
@@ -73,6 +76,7 @@ shortReadsBack c = case stringifyEscape c of
 shortEscapesRoundTrip = Refl
 
 ||| A code point as `JSON.stringify` writes it inside a string, pushed onto reversed output.
+public export
 escapeOnto : Char -> List Char -> List Char
 escapeOnto c acc = case stringifyEscape c of
   AsItself => c :: acc
@@ -461,6 +465,7 @@ member k ((k', v) :: ms) = if k == k' then Found v else member k ms
 ------------------------------------------------------------------------------------------------------------------------
 
 ||| A string literal's characters, quoted and escaped as quoteJson writes them, produced as they are read.
+public export
 quotedChars : List Char -> LazyList Char
 quotedChars [] = ['"']
 quotedChars (c :: cs) = fromList (reverse (escapeOnto c [])) ++ quotedChars cs
@@ -468,7 +473,7 @@ quotedChars (c :: cs) = fromList (reverse (escapeOnto c [])) ++ quotedChars cs
 mutual
   ||| A value's canonical text, its characters produced only as far as they are read: printJson's text for a value whose
   ||| objects hold their members in canonical order, as every writer builds them and the canonical reader reads them.
-  export
+  public export
   canonicalChars : Json -> LazyList Char
   canonicalChars (JString s) = '"' :: quotedChars (unpack s)
   canonicalChars (JInt n) = fromList (unpack (show n))
@@ -479,20 +484,24 @@ mutual
   canonicalChars (JObject []) = ['{', '}']
   canonicalChars (JObject ((k, v) :: ms)) = '{' :: memberChars unpack k v ms
 
+  public export
   elementChars : List Json -> LazyList Char
   elementChars [] = [']']
   elementChars (x :: xs) = ',' :: (canonicalChars x ++ elementChars xs)
 
   ||| A member and the members after it; `chars` spells a member name (generic, so the members' own type is the
   ||| object's).
+  public export
   memberChars : (n -> List Char) -> n -> Json -> List (n, Json) -> LazyList Char
   memberChars chars k v ms = '"' :: (quotedChars (chars k) ++ (':' :: (canonicalChars v ++ restChars chars ms)))
 
+  public export
   restChars : (n -> List Char) -> List (n, Json) -> LazyList Char
   restChars _ [] = ['}']
   restChars chars ((k, v) :: ms) = ',' :: memberChars chars k v ms
 
 ||| Two code point sequences in code point order (compareNames' order), read only as far as they differ.
+public export
 compareChars : LazyList Char -> LazyList Char -> Ordering
 compareChars [] [] = EQ
 compareChars [] (_ :: _) = LT
@@ -526,3 +535,125 @@ ascendingFrom AtFirst (j :: js) = ascendingFrom (AfterNode j) js
 ascendingFrom (AfterNode p) (j :: js) = case compareCanonical p j of
   LT => ascendingFrom (AfterNode j) js
   _ => False
+
+
+------------------------------------------------------------------------------------------------------------------------
+-- Keys: a set ordered by its elements' names
+------------------------------------------------------------------------------------------------------------------------
+
+||| A string literal's characters after its opening quote, escaped as quoteJson writes them (escapeOnto), and its
+||| closing quote: quotedChars' characters, held.
+public export
+escapedChars : List Char -> List Char
+escapedChars [] = ['"']
+escapedChars (c :: cs) = reverse (escapeOnto c []) ++ escapedChars cs
+
+||| A text's key: its canonical text as a JSON string literal, quoted and escaped as JSON.stringify writes it. A string's
+||| canonical text is its key, and a member's value written there begins with it, so two texts whose keys differ
+||| before either ends are in their keys' order wherever they stand alike.
+public export
+textKey : String -> List Char
+textKey s = '"' :: escapedChars (unpack s)
+
+||| Two keys in the order of their first differing code point; EQ when they share every code point the shorter holds
+||| (one a prefix of the other, which no two distinct texts' keys are: each ends at its closing quote, which every
+||| escape of a character before it holds only after a backslash).
+public export
+keyOrder : List Char -> List Char -> Ordering
+keyOrder (x :: xs) (y :: ys) = case compare (ord x) (ord y) of
+  EQ => keyOrder xs ys
+  o => o
+keyOrder _ _ = EQ
+
+||| Two texts in the order of their keys (textKey: each as a JSON string literal); EQ for one text twice.
+public export
+textOrder : String -> String -> Ordering
+textOrder a b = keyOrder (textKey a) (textKey b)
+
+||| Texts strictly ascending by their keys: no two equal, and a set of nodes each led by one of them (an attribute by its
+||| name) is in its one order (keyedAscending).
+public export
+keysAscend : List String -> Bool
+keysAscend (a :: rest@(b :: _)) = case textOrder a b of
+  LT => keysAscend rest
+  _ => False
+keysAscend _ = True
+
+0 appendFromList : (xs : List Char) -> (l, r : LazyList Char) -> (fromList xs ++ l) ++ r = fromList xs ++ (l ++ r)
+appendFromList [] l r = Refl
+appendFromList (x :: xs) l r = cong (x ::) (appendFromList xs l r)
+
+0 fromListAppend : (xs, ys : List Char) -> (r : LazyList Char) -> fromList (xs ++ ys) ++ r = fromList xs ++ (fromList ys ++ r)
+fromListAppend [] ys r = Refl
+fromListAppend (x :: xs) ys r = cong (x ::) (fromListAppend xs ys r)
+
+||| A string literal's characters, produced as read, are its escaped characters, held.
+0 quotedIs : (cs : List Char) -> (r : LazyList Char) -> quotedChars cs ++ r = fromList (escapedChars cs) ++ r
+quotedIs [] r = Refl
+quotedIs (c :: cs) r =
+  trans (appendFromList (reverse (escapeOnto c [])) (quotedChars cs) r)
+        (trans (cong (fromList (reverse (escapeOnto c [])) ++) (quotedIs cs r))
+               (sym (fromListAppend (reverse (escapeOnto c [])) (escapedChars cs) r)))
+
+||| Keys that differ before either ends compare so, whatever follows each.
+0 keyOrderAppended : (xs, ys : List Char) -> (r1, r2 : LazyList Char) -> keyOrder xs ys = LT
+                  -> compareChars (fromList xs ++ r1) (fromList ys ++ r2) = LT
+keyOrderAppended [] _ _ _ Refl impossible
+keyOrderAppended (x :: xs) [] _ _ Refl impossible
+keyOrderAppended (x :: xs) (y :: ys) r1 r2 prf with (compare (ord x) (ord y))
+  keyOrderAppended (x :: xs) (y :: ys) r1 r2 prf | LT = Refl
+  keyOrderAppended (x :: xs) (y :: ys) r1 r2 prf | EQ = keyOrderAppended xs ys r1 r2 prf
+  keyOrderAppended (x :: xs) (y :: ys) r1 r2 Refl | GT impossible
+
+0 fromListSplit : (xs, ys : List Char) -> Data.List.Lazy.fromList (xs ++ ys) = Data.List.Lazy.fromList xs ++ Data.List.Lazy.fromList ys
+fromListSplit [] ys = Refl
+fromListSplit (x :: xs) ys = cong (x ::) (fromListSplit xs ys)
+
+||| A string literal's characters, produced as read, are its escaped characters, held.
+0 quotedAlone : (cs : List Char) -> quotedChars cs = Data.List.Lazy.fromList (escapedChars cs)
+quotedAlone [] = Refl
+quotedAlone (c :: cs) =
+  trans (cong (Data.List.Lazy.fromList (reverse (escapeOnto c [])) ++) (quotedAlone cs))
+        (sym (fromListSplit (reverse (escapeOnto c [])) (escapedChars cs)))
+
+||| Keys that differ before either ends compare so as texts.
+0 keyOrderLess : (xs, ys : List Char) -> keyOrder xs ys = LT -> compareChars (Data.List.Lazy.fromList xs) (Data.List.Lazy.fromList ys) = LT
+keyOrderLess [] _ Refl impossible
+keyOrderLess (x :: xs) [] Refl impossible
+keyOrderLess (x :: xs) (y :: ys) prf with (compare (ord x) (ord y))
+  keyOrderLess (x :: xs) (y :: ys) prf | LT = Refl
+  keyOrderLess (x :: xs) (y :: ys) prf | EQ = keyOrderLess xs ys prf
+  keyOrderLess (x :: xs) (y :: ys) Refl | GT impossible
+
+||| Two strings before one another by their keys are so as canonical texts.
+export
+0 textsCompare : (a, b : String) -> textOrder a b = LT -> compareCanonical (JString a) (JString b) = LT
+textsCompare a b prf =
+  the (compareChars ('"' :: quotedChars (unpack a)) ('"' :: quotedChars (unpack b)) = LT)
+    (rewrite quotedAlone (unpack a) in rewrite quotedAlone (unpack b) in keyOrderLess (textKey a) (textKey b) prf)
+
+||| Two objects whose first member is `name`, its values strings before one another by their keys, are so as canonical
+||| texts, whatever members follow: distinct names compare as their keys inside canonical text, so a heading's
+||| attributes are ordered as their names' keys.
+export
+0 namedCompare : (a, b : String) -> (ma, mb : List (String, Json)) -> textOrder a b = LT
+              -> compareCanonical (JObject (("name", JString a) :: ma)) (JObject (("name", JString b) :: mb)) = LT
+namedCompare a b ma mb prf =
+  the (compareChars ('"' :: (quotedChars (unpack a) ++ restChars unpack ma)) ('"' :: (quotedChars (unpack b) ++ restChars unpack mb)) = LT)
+    (rewrite quotedIs (unpack a) (restChars unpack ma) in rewrite quotedIs (unpack b) (restChars unpack mb) in
+     keyOrderAppended (textKey a) (textKey b) (restChars unpack ma) (restChars unpack mb) prf)
+
+||| Elements whose texts ascend by their keys, each pair ordered as its texts' keys are, written in that order make a set
+||| in its one order.
+export
+0 keyedAscending : (f : a -> Json) -> (k : a -> String) -> ((x, y : a) -> textOrder (k x) (k y) = LT -> compareCanonical (f x) (f y) = LT)
+                -> (xs : List a) -> keysAscend (map k xs) = True -> ascendingFrom AtFirst (map f xs) = True
+keyedAscending f k ord [] _ = Refl
+keyedAscending f k ord (x :: xs) prf = after x xs prf
+  where
+    after : (x : a) -> (ys : List a) -> keysAscend (map k (x :: ys)) = True -> ascendingFrom (AfterNode (f x)) (map f ys) = True
+    after x [] _ = Refl
+    after x (y :: ys) prf with (textOrder (k x) (k y)) proof e
+      after x (y :: ys) prf | LT = rewrite ord x y e in after y ys prf
+      after x (y :: ys) Refl | EQ impossible
+      after x (y :: ys) Refl | GT impossible

@@ -10,5 +10,5 @@ import Grizzle.Desc.Ast
 ||| A body's value tuples as lists, a value per heading attribute; none for any other body.
 export
 valueRows : RelationExprDesc -> List (List ValueDesc)
-valueRows (RelValues _ ts) = map toList ts
+valueRows (RelValues _ _ ts) = map toList ts
 valueRows _ = []

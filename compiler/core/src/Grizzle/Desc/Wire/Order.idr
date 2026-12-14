@@ -4,6 +4,8 @@
 ||| from the comparison's order laws, which the caller supplies (for texts, an assumption of the backend's comparison).
 module Grizzle.Desc.Wire.Order
 
+import Data.Nat
+
 %default total
 
 ||| A strict total order: what the proofs need of a comparison.
@@ -141,3 +143,92 @@ sortSetAscending l xs = fromAsc xs [] RNil
     fromAsc : (ys : List (k, v)) -> (ds : List (Digit k v)) -> Runs cmp ds -> Ascending cmp (sortFrom cmp ys ds)
     fromAsc [] ds rs = collapseAsc l ds [] rs AscNil
     fromAsc (y :: ys) ds rs = fromAsc ys (carry cmp [y] ds) (carryRuns l [y] ds AscOne rs)
+
+------------------------------------------------------------------------------------------------------------------------
+-- A stable sort keeping every element
+------------------------------------------------------------------------------------------------------------------------
+
+mutual
+  ||| Two lists each in order merged, every element kept, of equal elements the left list's first: structural, as `merge`.
+  public export
+  mergeAll : (cmp : a -> a -> Ordering) -> List a -> List a -> List a
+  mergeAll cmp [] ys = ys
+  mergeAll cmp (x :: xs) ys = mergeAllHead cmp x xs ys
+
+  public export
+  mergeAllHead : (cmp : a -> a -> Ordering) -> a -> List a -> List a -> List a
+  mergeAllHead cmp x xs [] = x :: xs
+  mergeAllHead cmp x xs (y :: ys) = case cmp y x of
+    LT => y :: mergeAllHead cmp x xs ys
+    _ => x :: mergeAll cmp xs (y :: ys)
+
+||| Carry one run into a binary counter of runs (each digit none, or a run merged from 2^i elements).
+public export
+carryAll : (cmp : a -> a -> Ordering) -> List a -> List (List a) -> List (List a)
+carryAll cmp r [] = [r]
+carryAll cmp r ([] :: ds) = r :: ds
+carryAll cmp r (older@(_ :: _) :: ds) = [] :: carryAll cmp (mergeAll cmp older r) ds
+
+public export
+collapseAll : (cmp : a -> a -> Ordering) -> List (List a) -> List a -> List a
+collapseAll cmp [] acc = acc
+collapseAll cmp (r :: ds) acc = collapseAll cmp ds (mergeAll cmp r acc)
+
+public export
+sortAllFrom : (cmp : a -> a -> Ordering) -> List a -> List (List a) -> List a
+sortAllFrom cmp [] ds = collapseAll cmp ds []
+sortAllFrom cmp (x :: rest) ds = sortAllFrom cmp rest (carryAll cmp [x] ds)
+
+||| Sorted, stable, every element kept: O(n log n) comparisons. Its length is its input's (sortAllLength).
+public export
+sortAll : (cmp : a -> a -> Ordering) -> List a -> List a
+sortAll cmp xs = sortAllFrom cmp xs []
+
+||| The elements a counter of runs holds.
+public export
+held : List (List a) -> Nat
+held [] = Z
+held (r :: ds) = length r + held ds
+
+mutual
+  export
+  0 mergeAllLength : (cmp : a -> a -> Ordering) -> (xs, ys : List a) -> length (mergeAll cmp xs ys) = length xs + length ys
+  mergeAllLength cmp [] ys = Refl
+  mergeAllLength cmp (x :: xs) ys = mergeAllHeadLength cmp x xs ys
+
+  export
+  0 mergeAllHeadLength : (cmp : a -> a -> Ordering) -> (x : a) -> (xs, ys : List a)
+                      -> length (mergeAllHead cmp x xs ys) = S (length xs + length ys)
+  mergeAllHeadLength cmp x xs [] = cong S (sym (plusZeroRightNeutral (length xs)))
+  mergeAllHeadLength cmp x xs (y :: ys) with (cmp y x)
+    mergeAllHeadLength cmp x xs (y :: ys) | LT =
+      cong S (trans (mergeAllHeadLength cmp x xs ys) (plusSuccRightSucc (length xs) (length ys)))
+    mergeAllHeadLength cmp x xs (y :: ys) | EQ = cong S (mergeAllLength cmp xs (y :: ys))
+    mergeAllHeadLength cmp x xs (y :: ys) | GT = cong S (mergeAllLength cmp xs (y :: ys))
+
+0 carryAllHeld : (cmp : a -> a -> Ordering) -> (r : List a) -> (ds : List (List a)) -> held (carryAll cmp r ds) = length r + held ds
+carryAllHeld cmp r [] = Refl
+carryAllHeld cmp r ([] :: ds) = Refl
+carryAllHeld cmp r ((o :: os) :: ds) =
+  rewrite carryAllHeld cmp (mergeAll cmp (o :: os) r) ds in rewrite mergeAllLength cmp (o :: os) r in
+  trans (cong (\z => z + held ds) (plusCommutative (S (length os)) (length r))) (sym (plusAssociative (length r) (S (length os)) (held ds)))
+
+0 collapseAllLength : (cmp : a -> a -> Ordering) -> (ds : List (List a)) -> (acc : List a)
+                   -> length (collapseAll cmp ds acc) = held ds + length acc
+collapseAllLength cmp [] acc = Refl
+collapseAllLength cmp (r :: ds) acc =
+  rewrite collapseAllLength cmp ds (mergeAll cmp r acc) in rewrite mergeAllLength cmp r acc in
+  rewrite plusCommutative (held ds) (length r + length acc) in
+  rewrite sym (plusAssociative (length r) (length acc) (held ds)) in
+  rewrite plusCommutative (length acc) (held ds) in plusAssociative (length r) (held ds) (length acc)
+
+0 sortAllFromLength : (cmp : a -> a -> Ordering) -> (xs : List a) -> (ds : List (List a))
+                   -> length (sortAllFrom cmp xs ds) = length xs + held ds
+sortAllFromLength cmp [] ds = rewrite collapseAllLength cmp ds [] in plusZeroRightNeutral (held ds)
+sortAllFromLength cmp (x :: rest) ds =
+  rewrite sortAllFromLength cmp rest (carryAll cmp [x] ds) in rewrite carryAllHeld cmp [x] ds in sym (plusSuccRightSucc (length rest) (held ds))
+
+||| A sort keeps its input's length.
+export
+0 sortAllLength : (cmp : a -> a -> Ordering) -> (xs : List a) -> length (sortAll cmp xs) = length xs
+sortAllLength cmp xs = trans (sortAllFromLength cmp xs []) (plusZeroRightNeutral (length xs))

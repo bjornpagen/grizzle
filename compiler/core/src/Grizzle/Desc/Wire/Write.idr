@@ -39,34 +39,12 @@ setJson js = case ascendingFrom AtFirst js of
   True => JArray js
   False => JArray (map snd (sortSet compareCanonical (map (\j => (j, j)) js)))
 
-||| Each element beside its position.
+||| A constant relation's members: its heading's attributes as built (in their one order, which the heading holds by
+||| construction: Grizzle.Desc.Ast.RelValues), and its tuples, a set, each as built. O(n) for the heading, its set's
+||| order checked (and made only when not already held) for the tuples.
 public export
-positioned : Vect n a -> List (a, Fin n)
-positioned [] = []
-positioned (x :: xs) = (x, FZ) :: map (\p => (Builtin.fst p, FS (Builtin.snd p))) (positioned xs)
-
-||| A constant relation's heading as written: as built when in its one order, else sorted (ascending by each attribute's
-||| canonical text, the first of equal attributes kept).
-public export
-valuesHeading : Vect n Json -> Json
-valuesHeading hs = case ascendingFrom AtFirst (vectList hs) of
-  True => JArray (vectList hs)
-  False => JArray (map Builtin.fst (sortSet compareCanonical (positioned hs)))
-
-||| A constant relation's tuples as written: each as built when its heading is in its one order, else each tuple's values
-||| taken at the kept attributes' positions, so every tuple is as long as the heading written. O(n^2) a tuple of n
-||| values (each value read at its position).
-public export
-valuesTuples : Vect n Json -> List (Vect n Json) -> Json
-valuesTuples hs ts = case ascendingFrom AtFirst (vectList hs) of
-  True => setJson (map (\t => JArray (vectList t)) ts)
-  False => setJson (map (\t => JArray (map (\i => index i t) (map Builtin.snd (sortSet compareCanonical (positioned hs))))) ts)
-
-||| A constant relation's members from its heading's attributes and its tuples, each encoded as built and as long as
-||| the heading.
-public export
-valuesMembers : Vect n Json -> List (Vect n Json) -> Vect 2 Json
-valuesMembers hs ts = [valuesHeading hs, valuesTuples hs ts]
+valuesMembers : List Json -> List (Vect n Json) -> Vect 2 Json
+valuesMembers hs ts = [JArray hs, setJson (map (\t => JArray (vectList t)) ts)]
 
 mutual
   ||| The writer of the nodes outside every knot, given the knots' writer: it recurses on the spec, a knot reached only

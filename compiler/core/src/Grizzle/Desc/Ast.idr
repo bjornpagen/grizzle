@@ -17,6 +17,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Encoding.Sha256
 import Grizzle.Json
+import Grizzle.Desc.Wire.Order
 
 %default total
 
@@ -365,6 +366,17 @@ record AttributeDesc where
   constructor MkAttribute
   name : Name
   type : TypeDesc
+
+||| An attribute's name's text: a heading is ordered by these texts' keys (Grizzle.Json.textOrder: each as a JSON string
+||| literal, quoted and escaped as escapeOnto writes it), which is its attributes' canonical order (Grizzle.Json.namedCompare).
+public export
+attributeKey : AttributeDesc -> String
+attributeKey a = a.name.text
+
+||| Attributes' names' texts, in their order.
+public export
+attributeKeys : List AttributeDesc -> List String
+attributeKeys = map attributeKey
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.5 Expressions
@@ -727,9 +739,12 @@ public export
 data RelationExprDesc : Type where
   ||| The union of its rules: a set.
   RelRules : (arms : NonEmpty RuleDesc) -> RelationExprDesc
-  ||| `heading` a set; `tuples` a set of sequences, each a value per heading attribute, as long as the heading: a tuple of
-  ||| another length is unwritable. The writer orders the heading and moves every tuple's values with it.
-  RelValues : (heading : NonEmpty AttributeDesc) -> (tuples : List (Vect (neLength heading) ValueDesc)) -> RelationExprDesc
+  ||| `heading` a set held in its one order: ascending by its attributes' names' keys (`ordered`, which makes the names
+  ||| distinct, and is the order of their canonical texts: Grizzle.Json.namedCompare), so the writer writes it as built.
+  ||| `tuples` a set of sequences, each a value per heading attribute in the heading's order, as long as the heading: a
+  ||| tuple of another length is unwritable. Built from a heading in any order by `relValues`.
+  RelValues : (heading : NonEmpty AttributeDesc) -> (0 ordered : keysAscend (attributeKeys (neToList heading)) = True)
+           -> (tuples : List (Vect (neLength heading) ValueDesc)) -> RelationExprDesc
   ||| The least fixpoint; `heading`, `base` and `inductive` sets.
   RelRecursive : (heading : NonEmpty AttributeDesc) -> (base : NonEmpty RuleDesc) -> (inductive : NonEmpty RuleDesc)
               -> RelationExprDesc
@@ -742,6 +757,97 @@ data RelationExprDesc : Type where
   RelNearest : (input : RelationExprDesc) -> (by : Name) -> (count : CountDesc) -> RelationExprDesc
   ||| `by` a sequence.
   RelPage : (input : RelationExprDesc) -> (by : NonEmpty OrderingDesc) -> (form : PageForm) -> RelationExprDesc
+
+||| A list as a Vect of its length.
+public export
+listVect : (xs : List a) -> (0 len : length xs = n) -> Vect n a
+listVect [] Refl = []
+listVect (x :: xs) Refl = x :: listVect xs Refl
+
+export
+0 vectListLength : (v : Vect n a) -> length (vectList v) = n
+vectListLength [] = Refl
+vectListLength (x :: xs) = cong S (vectListLength xs)
+
+export
+0 vectListLen : (v : Vect n a) -> listLen (vectList v) = n
+vectListLen [] = Refl
+vectListLen (x :: xs) = cong S (vectListLen xs)
+
+||| A NonEmpty's elements as a Vect of its length.
+public export
+headingVect : (h : NonEmpty a) -> Vect (neLength h) a
+headingVect (MkNonEmpty x xs) = x :: vect xs
+  where
+    vect : (ys : List a) -> Vect (listLen ys) a
+    vect [] = []
+    vect (y :: ys) = y :: vect ys
+
+||| A Vect of at least one as a NonEmpty.
+public export
+neOfVect : Vect (S m) a -> NonEmpty a
+neOfVect (x :: xs) = MkNonEmpty x (vectList xs)
+
+export
+0 neOfVectLength : (v : Vect (S m) a) -> neLength (neOfVect v) = S m
+neOfVectLength (x :: xs) = cong S (vectListLen xs)
+
+||| Each element's position, from `i`.
+public export
+positionsFrom : Nat -> Vect n a -> Vect n Nat
+positionsFrom _ [] = []
+positionsFrom i (_ :: xs) = i :: positionsFrom (S i) xs
+
+||| A constant relation built from its heading in any order, or why it is none: its heading names an attribute twice.
+public export
+data ValuesCheck : Type where
+  IsValues : RelationExprDesc -> ValuesCheck
+  ValuesNameTwice : Name -> ValuesCheck
+
+||| The name a heading whose keys do not ascend gives twice: the first attribute not after the one before it (in a
+||| heading sorted by its names' keys, one naming the name before it).
+public export
+twiceIn : (as : List AttributeDesc) -> (0 _ : keysAscend (attributeKeys as) = False) -> Name
+twiceIn [] Refl impossible
+twiceIn [_] Refl impossible
+twiceIn (a :: b :: rest) _ = from a b rest
+  where
+    -- the first pair not ascending; the last pair when every pair before it ascends
+    from : AttributeDesc -> AttributeDesc -> List AttributeDesc -> Name
+    from _ b [] = b.name
+    from a b (c :: more) = case textOrder a.name.text b.name.text of
+      LT => from b c more
+      _ => b.name
+
+||| A Vect sorted, stable: O(n log n) comparisons.
+public export
+sortedVect : (cmp : a -> a -> Ordering) -> Vect n a -> Vect n a
+sortedVect cmp v = listVect (sortAll cmp (vectList v)) (trans (sortAllLength cmp (vectList v)) (vectListLength v))
+
+||| Its heading sorted by its names' keys once (stable, O(n log n) comparisons, n the heading's width), and each tuple's
+||| values sorted by their attributes' ranks there (O(n log n) each); refused when a name is given twice.
+resorted : (hv : Vect (S k) AttributeDesc) -> List (Vect (S k) ValueDesc) -> ValuesCheck
+resorted hv ts =
+  let sv = sortedVect byKey (zip hv (positionsFrom 0 hv))
+      ranks = map snd (sortedVect byRank (zip (map snd sv) (positionsFrom 0 sv)))
+   in case checkBool (keysAscend (attributeKeys (neToList (neOfVect (map fst sv))))) of
+        IsTrue ok => IsValues (RelValues (neOfVect (map fst sv)) ok
+                       (map (\t => replace {p = \m => Vect m ValueDesc} (sym (neOfVectLength (map fst sv))) (map snd (sortedVect byRank (zip ranks t)))) ts))
+        IsFalse twice => ValuesNameTwice (twiceIn (neToList (neOfVect (map fst sv))) twice)
+  where
+    byKey : (AttributeDesc, Nat) -> (AttributeDesc, Nat) -> Ordering
+    byKey x y = compareCanonical (JString (fst x).name.text) (JString (fst y).name.text)
+    byRank : {0 b : Type} -> (Nat, b) -> (Nat, b) -> Ordering
+    byRank x y = compare (fst x) (fst y)
+
+||| A constant relation from its heading in any order and each tuple's values in that order: as given when the heading
+||| already ascends by its names' keys (O(n) comparisons), else sorted once (`resorted`); refused when a name is given
+||| twice.
+public export
+relValues : (heading : NonEmpty AttributeDesc) -> List (Vect (neLength heading) ValueDesc) -> ValuesCheck
+relValues (MkNonEmpty a as) ts = case checkBool (keysAscend (attributeKeys (a :: as))) of
+  IsTrue ok => IsValues (RelValues (MkNonEmpty a as) ok ts)
+  IsFalse _ => resorted (headingVect (MkNonEmpty a as)) ts
 
 public export
 data ParamTypeDesc : Type where

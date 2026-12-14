@@ -257,8 +257,8 @@ vectOfList (S k) (x :: xs) v prf with (exactVect k xs) proof e
 vectOfList Z (_ :: _) _ prf = absurd prf
 vectOfList (S _) [] _ prf = absurd prf
 
-||| A heading's attributes written as a Vect are its attributes written as a list.
-headingList : (as : List AttributeDesc) -> vectList (encodeHeading as) = encodeInList (SKnot KAttribute) as
+||| A heading's attributes written are its attributes written as a list.
+headingList : (as : List AttributeDesc) -> encodeHeading as = encodeInList (SKnot KAttribute) as
 headingList [] = Refl
 headingList (a :: as) = cong (encodeAttribute a ::) (headingList as)
 
@@ -413,15 +413,17 @@ mutual
   canonFields l FValues h tag [] hs prf = absurd prf
   canonFields l FValues h tag ((k, j) :: ms) hs prf with (k == "heading") proof ek
     canonFields l FValues h tag ((k, j) :: ms) hs prf | True with (decode KnotArms Grizzle.Desc.Spec.knotShape {v = Inner} (SList1 Set (SKnot KAttribute)) (AtKey k :: h) j) proof hdGot
-      canonFields l FValues h tag ((k, j) :: ms) hs prf | True | Got (MkNonEmpty a as) with (decodeFields KnotArms Grizzle.Desc.Spec.knotShape {v = Inner} valuesTail h tag ms) proof tailGot
-        canonFields l FValues h tag ((k, j) :: ms) hs prf | True | Got (MkNonEmpty a as) | Got [tup] with (aligned h (S (listLen as)) 0 tup) proof alGot
-          canonFields l FValues h tag ((k, j) :: ms) _ Refl | True | Got (MkNonEmpty a as) | Got [tup] | Got vs =
-            let (isHeading, asc) = canonSet1 l (SKnot KAttribute) (AtKey k :: h) j a as hdGot in
-            rewrite l.textEq k "heading" ek in rewrite headingList as in rewrite asc in rewrite headingList as in rewrite isHeading in
-            rewrite tuplesList h (S (listLen as)) 0 tup vs alGot in
-            rewrite sym (canonFields l valuesTail h tag ms [tup] tailGot) in Refl
-          canonFields l FValues h tag ((k, j) :: ms) hs prf | True | Got (MkNonEmpty a as) | Got [tup] | Bad _ _ = absurd prf
-        canonFields l FValues h tag ((k, j) :: ms) hs prf | True | Got (MkNonEmpty a as) | Bad _ _ = absurd prf
+      canonFields l FValues h tag ((k, j) :: ms) hs prf | True | Got (MkNonEmpty a as) with (checkBool (keysAscend (attributeKeys (a :: as))))
+        canonFields l FValues h tag ((k, j) :: ms) hs prf | True | Got (MkNonEmpty a as) | IsFalse _ = absurd prf
+        canonFields l FValues h tag ((k, j) :: ms) hs prf | True | Got (MkNonEmpty a as) | IsTrue ok with (decodeFields KnotArms Grizzle.Desc.Spec.knotShape {v = Inner} valuesTail h tag ms) proof tailGot
+          canonFields l FValues h tag ((k, j) :: ms) hs prf | True | Got (MkNonEmpty a as) | IsTrue ok | Got [tup] with (aligned h (S (listLen as)) 0 tup) proof alGot
+            canonFields l FValues h tag ((k, j) :: ms) _ Refl | True | Got (MkNonEmpty a as) | IsTrue ok | Got [tup] | Got vs =
+              let (isHeading, asc) = canonSet1 l (SKnot KAttribute) (AtKey k :: h) j a as hdGot in
+              rewrite l.textEq k "heading" ek in rewrite headingList as in rewrite isHeading in
+              rewrite tuplesList h (S (listLen as)) 0 tup vs alGot in
+              rewrite sym (canonFields l valuesTail h tag ms [tup] tailGot) in Refl
+            canonFields l FValues h tag ((k, j) :: ms) hs prf | True | Got (MkNonEmpty a as) | IsTrue ok | Got [tup] | Bad _ _ = absurd prf
+          canonFields l FValues h tag ((k, j) :: ms) hs prf | True | Got (MkNonEmpty a as) | IsTrue ok | Bad _ _ = absurd prf
       canonFields l FValues h tag ((k, j) :: ms) hs prf | True | Bad _ _ = absurd prf
     canonFields l FValues h tag ((k, j) :: ms) hs prf | False with (compareNames k "heading" == LT)
       canonFields l FValues h tag ((k, j) :: ms) hs prf | False | True = absurd prf
@@ -1203,10 +1205,6 @@ seq1Accept s j js (AccCons acc rest) h =
 
 -- Lengths ----------------------------------------------------------------------------------------------------------------
 
-0 vectListLength : (v : Vect n a) -> length (vectList v) = n
-vectListLength [] = Refl
-vectListLength (x :: xs) = cong S (vectListLength xs)
-
 0 mapLength : (f : a -> b) -> (xs : List a) -> length (map f xs) = length xs
 mapLength f [] = Refl
 mapLength f (x :: xs) = cong S (mapLength f xs)
@@ -1214,9 +1212,6 @@ mapLength f (x :: xs) = cong S (mapLength f xs)
 0 listLenLength : (xs : List a) -> listLen xs = length xs
 listLenLength [] = Refl
 listLenLength (x :: xs) = cong S (listLenLength xs)
-
-0 vectCons : (v : Vect (S m) a) -> Inhabited (vectList v)
-vectCons (x :: xs) = IsCons
 
 ||| A set read holds as many values as nodes.
 0 setLength : (s : Spec v a) -> (h : Here) -> (i : Nat) -> (prev : SetPlace) -> (js : List Json) -> (ys : List a)
@@ -1254,62 +1249,38 @@ alignedGot h n i (t :: ts) (ECons len rest) =
       q = alignedGot h n (S i) ts rest in
   (v.fst :: q.fst ** rewrite v.snd in rewrite q.snd in Refl)
 
--- Membership ---------------------------------------------------------------------------------------------------------------
-
-0 indexElem : (i : Fin n) -> (t : Vect n a) -> Elem (index i t) (vectList t)
-indexElem FZ (x :: xs) = Here
-indexElem (FS i) (x :: xs) = There (indexElem i xs)
-
-0 mapIndexElem : (t : Vect n a) -> (is : List (Fin n)) -> Elem y (map (\i => index i t) is) -> Elem y (vectList t)
-mapIndexElem t [] e = absurd e
-mapIndexElem t (i :: is) Here = indexElem i t
-mapIndexElem t (i :: is) (There e) = mapIndexElem t is e
-
-0 shiftedElem : (ps : List (a, Fin n)) -> Elem q (map (\p => (Builtin.fst p, FS (Builtin.snd p))) ps)
-             -> (q' : (a, Fin n) ** (Elem q' ps, Builtin.fst q = Builtin.fst q'))
-shiftedElem [] e = absurd e
-shiftedElem (p :: ps) Here = (p ** (Here, Refl))
-shiftedElem (p :: ps) (There e) = let r = shiftedElem ps e in (r.fst ** (There (Builtin.fst r.snd), Builtin.snd r.snd))
-
-0 positionedElem : (hs : Vect n a) -> Elem q (positioned hs) -> Elem (Builtin.fst q) (vectList hs)
-positionedElem [] e = absurd e
-positionedElem (x :: xs) Here = Here
-positionedElem (x :: xs) (There e) =
-  let r = shiftedElem (positioned xs) e in rewrite Builtin.snd r.snd in There (positionedElem xs (Builtin.fst r.snd))
-
-0 positionedCons : (hs : Vect (S m) a) -> Inhabited (positioned hs)
-positionedCons (x :: xs) = IsCons
-
-0 subAccept : (ys : List Json) -> ((y : Json) -> Elem y ys -> Elem y xs) -> AllAccept s p xs -> AllAccept s p ys
-subAccept [] _ _ = AccNil
-subAccept (y :: ys) f all = AccCons (acceptAt all (f y Here)) (subAccept ys (\z, e => f z (There e)) all)
-
-
 0 bindGotEq : (r : Reading a) -> r = Got x -> (f : a -> Reading b) -> bindR r f = f x
 bindGotEq _ Refl f = Refl
 
 0 mapGotEq : (r : Reading a) -> r = Got x -> (f : a -> b) -> mapR f r = Got (f x)
 mapGotEq _ Refl f = Refl
 
-||| A constant relation's members read: its heading read, its `kind` its tag, its tuples read and aligned.
+0 trueNotFalse : (b : Bool) -> b = True -> b = False -> Void
+trueNotFalse True _ Refl impossible
+trueNotFalse False Refl _ impossible
+
+||| A constant relation's members read: its heading read, its names distinct and in their one order, its `kind` its tag,
+||| its tuples read and aligned.
 0 valuesGot : PrimLaws -> (h : Here) -> (tag : String) -> (hj, tj : Json) -> (hd : Base.Prelude.NonEmpty AttributeDesc)
+           -> keysAscend (attributeKeys (neToList hd)) = True
            -> (tsv : List (List ValueDesc)) -> (vs : List (Vect (neLength hd) ValueDesc))
            -> decode KnotArms Grizzle.Desc.Spec.knotShape {v = Inner} (SList1 Set (SKnot KAttribute)) (AtKey "heading" :: h) hj = Got hd
            -> decode KnotArms Grizzle.Desc.Spec.knotShape {v = Inner} (SList Set (SList Sequence (SKnot KValue))) (AtKey "tuples" :: h) tj = Got tsv
            -> aligned h (neLength hd) 0 tsv = Got vs
-           -> decodeFields KnotArms Grizzle.Desc.Spec.knotShape FValues h tag [("heading", hj), ("kind", JString tag), ("tuples", tj)] = Got [(hd ** vs)]
-valuesGot l h tag hj tj hd tsv vs p q r with (decode KnotArms Grizzle.Desc.Spec.knotShape {v = Inner} (SList1 Set (SKnot KAttribute)) (AtKey "heading" :: h) hj) proof ep
-  valuesGot l h tag hj tj hd tsv vs p q r | Got hd' with (gotInjective p)
-    valuesGot l h tag hj tj hd tsv vs p q r | Got hd | Refl with (tag == tag) proof et
-      valuesGot l h tag hj tj hd tsv vs p q r | Got hd | Refl | True with (decode KnotArms Grizzle.Desc.Spec.knotShape {v = Inner} (SList Set (SList Sequence (SKnot KValue))) (AtKey "tuples" :: h) tj) proof eq
-        valuesGot l h tag hj tj hd tsv vs p q r | Got hd | Refl | True | Got tsv' with (gotInjective q)
-          valuesGot l h tag hj tj hd tsv vs p q r | Got hd | Refl | True | Got tsv | Refl with (aligned h (neLength hd) 0 tsv) proof ea
-            valuesGot l h tag hj tj hd tsv vs p q r | Got hd | Refl | True | Got tsv | Refl | Got vs' with (gotInjective r)
-              valuesGot l h tag hj tj hd tsv vs p q r | Got hd | Refl | True | Got tsv | Refl | Got vs | Refl = Refl
-            valuesGot l h tag hj tj hd tsv vs p q r | Got hd | Refl | True | Got tsv | Refl | Bad _ _ = absurd r
-        valuesGot l h tag hj tj hd tsv vs p q r | Got hd | Refl | True | Bad _ _ = absurd q
-      valuesGot l h tag hj tj hd tsv vs p q r | Got hd | Refl | False = absurd (trans (sym et) (l.textRefl tag))
-  valuesGot l h tag hj tj hd tsv vs p q r | Bad _ _ = absurd p
+           -> IsGot (decodeFields KnotArms Grizzle.Desc.Spec.knotShape FValues h tag [("heading", hj), ("kind", JString tag), ("tuples", tj)])
+valuesGot l h tag hj tj hd asc tsv vs p q r with (decode KnotArms Grizzle.Desc.Spec.knotShape {v = Inner} (SList1 Set (SKnot KAttribute)) (AtKey "heading" :: h) hj) proof ep
+  valuesGot l h tag hj tj hd asc tsv vs p q r | Got hd' with (gotInjective p)
+    valuesGot l h tag hj tj hd asc tsv vs p q r | Got hd | Refl with (checkBool (keysAscend (attributeKeys (neToList hd))))
+      valuesGot l h tag hj tj hd asc tsv vs p q r | Got hd | Refl | IsFalse no = void (trueNotFalse _ asc no)
+      valuesGot l h tag hj tj hd asc tsv vs p q r | Got hd | Refl | IsTrue ok with (tag == tag) proof et
+        valuesGot l h tag hj tj hd asc tsv vs p q r | Got hd | Refl | IsTrue ok | True with (decode KnotArms Grizzle.Desc.Spec.knotShape {v = Inner} (SList Set (SList Sequence (SKnot KValue))) (AtKey "tuples" :: h) tj) proof eq
+          valuesGot l h tag hj tj hd asc tsv vs p q r | Got hd | Refl | IsTrue ok | True | Got tsv' with (gotInjective q)
+            valuesGot l h tag hj tj hd asc tsv vs p q r | Got hd | Refl | IsTrue ok | True | Got tsv | Refl with (aligned h (neLength hd) 0 tsv) proof ea
+              valuesGot l h tag hj tj hd asc tsv vs p q r | Got hd | Refl | IsTrue ok | True | Got tsv | Refl | Got vs' = ([MkValuesBody hd ok vs'] ** Refl)
+              valuesGot l h tag hj tj hd asc tsv vs p q r | Got hd | Refl | IsTrue ok | True | Got tsv | Refl | Bad _ _ = absurd r
+          valuesGot l h tag hj tj hd asc tsv vs p q r | Got hd | Refl | IsTrue ok | True | Bad _ _ = absurd q
+        valuesGot l h tag hj tj hd asc tsv vs p q r | Got hd | Refl | IsTrue ok | False = absurd (trans (sym et) (l.textRefl tag))
+  valuesGot l h tag hj tj hd asc tsv vs p q r | Bad _ _ = absurd p
 
 -- A constant relation's members ------------------------------------------------------------------------------------------
 
@@ -1327,47 +1298,69 @@ rowsAsBuilt (t :: ts) (ECons acc rest) =
   AccCons (\h => let r = rowAccept (vectList t) acc h in (r.fst ** (Builtin.fst r.snd, trans (Builtin.snd r.snd) (vectListLength t))))
           (rowsAsBuilt ts rest)
 
-0 rowsAtKept : (idxs : List (Fin n)) -> (rows : List (Vect n Json)) -> Every (\t => AllAccept (SKnot {v = Inner} KValue) (\_ => ()) (vectList t)) rows
-            -> AllAccept (SList {v = Inner} Sequence (SKnot KValue)) (\y => length y = length idxs) (map (\t => JArray (map (\i => index i t) idxs)) rows)
-rowsAtKept idxs [] ENil = AccNil
-rowsAtKept idxs (t :: ts) (ECons acc rest) =
-  AccCons (\h => let r = rowAccept (map (\i => index i t) idxs) (subAccept _ (\y, e => mapIndexElem t idxs e) acc) h in
-                 (r.fst ** (Builtin.fst r.snd, trans (Builtin.snd r.snd) (mapLength (\i => index i t) idxs))))
-          (rowsAtKept idxs ts rest)
+||| An attribute's written node, its name's text read off it.
+nameOfNode : Json -> String
+nameOfNode (JObject ((_, JString s) :: _)) = s
+nameOfNode _ = ""
 
-0 valuesBranch : PrimLaws -> (tag : String) -> (hs : Vect (S m) Json) -> (rows : List (Vect (S m) Json))
-              -> AllAccept (SKnot {v = Inner} KAttribute) (\_ => ()) (vectList hs) -> Every (\t => AllAccept (SKnot {v = Inner} KValue) (\_ => ()) (vectList t)) rows
-              -> (h : Here) -> (b : Bool) -> ascendingFrom AtFirst (vectList hs) = b
-              -> IsGot (decodeFields KnotArms Grizzle.Desc.Spec.knotShape FValues h tag (membersOf FValues tag (valuesMembers hs rows)))
-valuesBranch l tag hs rows hacc racc h True asc =
-  let hd = set1From (SKnot {v = Inner} KAttribute) (vectList hs) (vectCons hs) asc hacc (AtKey "heading" :: h)
-      hdLen = list1SetLength (SKnot {v = Inner} KAttribute) (AtKey "heading" :: h) (vectList hs) hd.fst (Builtin.fst hd.snd)
+0 namesOfHeading : (as : List AttributeDesc) -> map Canonical.nameOfNode (encodeHeading as) = attributeKeys as
+namesOfHeading [] = Refl
+namesOfHeading (MkAttribute n t :: as) = cong (n.text ::) (namesOfHeading as)
+
+||| Two headings written alike name their attributes alike.
+0 keysWritten : (as, bs : List AttributeDesc) -> encodeHeading as = encodeHeading bs -> attributeKeys as = attributeKeys bs
+keysWritten as bs prf = trans (sym (namesOfHeading as)) (trans (cong (map Canonical.nameOfNode) prf) (namesOfHeading bs))
+
+||| An attribute's node is ordered against another's as their names' keys are.
+0 attributeOrder : (x, y : AttributeDesc) -> textOrder (attributeKey x) (attributeKey y) = LT
+                -> compareCanonical (encodeAttribute x) (encodeAttribute y) = LT
+attributeOrder (MkAttribute n t) (MkAttribute m u) prf = namedCompare n.text m.text [("type", encodeType t)] [("type", encodeType u)] prf
+
+0 headingMap : (as : List AttributeDesc) -> encodeHeading as = map Grizzle.Desc.Spec.encodeAttribute as
+headingMap [] = Refl
+headingMap (a :: as) = cong (encodeAttribute a ::) (headingMap as)
+
+0 encodeHeadingLength : (as : List AttributeDesc) -> length (encodeHeading as) = listLen as
+encodeHeadingLength [] = Refl
+encodeHeadingLength (a :: as) = cong S (encodeHeadingLength as)
+
+||| A constant relation written is read: its heading, ascending by its names' keys, is a set in its one order whose
+||| reading names its attributes as written (so in the same order), and its tuples are each as long as it.
+0 valuesAccepted : PrimLaws -> (tag : String) -> (a : AttributeDesc) -> (as : List AttributeDesc)
+                -> keysAscend (attributeKeys (a :: as)) = True -> (rows : List (Vect (S (listLen as)) Json))
+                -> AllAccept (SKnot {v = Inner} KAttribute) (\_ => ()) (encodeAttribute a :: encodeHeading as)
+                -> Every (\t => AllAccept (SKnot {v = Inner} KValue) (\_ => ()) (vectList t)) rows -> (h : Here)
+                -> IsGot (decodeFields KnotArms Grizzle.Desc.Spec.knotShape FValues h tag (membersOf FValues tag (valuesMembers (encodeAttribute a :: encodeHeading as) rows)))
+valuesAccepted l tag a as ok rows hacc racc h =
+  let asc = the (ascendingFrom AtFirst (encodeAttribute a :: encodeHeading as) = True)
+              (rewrite headingMap as in keyedAscending encodeAttribute attributeKey attributeOrder (a :: as) ok)
+      hd = set1From (SKnot {v = Inner} KAttribute) (encodeAttribute a :: encodeHeading as) IsCons asc hacc (AtKey "heading" :: h)
+      hdLen = list1SetLength (SKnot {v = Inner} KAttribute) (AtKey "heading" :: h) (encodeAttribute a :: encodeHeading as) hd.fst (Builtin.fst hd.snd)
       ts = setJsonAccept l (SList {v = Inner} Sequence (SKnot KValue)) (map (\t => JArray (vectList t)) rows) (rowsAsBuilt rows racc) (AtKey "tuples" :: h)
-      al = alignedGot h (neLength hd.fst) 0 ts.fst (rewrite hdLen in rewrite vectListLength hs in Builtin.snd ts.snd) in
-  ([(hd.fst ** al.fst)] ** rewrite asc in
-     valuesGot l h tag _ _ hd.fst ts.fst al.fst (Builtin.fst hd.snd) (Builtin.fst ts.snd) al.snd)
-valuesBranch l tag hs rows hacc racc h False asc =
-  let hd = set1From (SKnot {v = Inner} KAttribute) (map Builtin.fst (sortSet compareCanonical (positioned hs)))
-             (mapInhabited Builtin.fst _ (sortSetInhabited compareCanonical (positioned hs) (positionedCons hs)))
-             (sortedAscends _ (sortSetAscending l.canonicalOrder (positioned hs)))
-             (sortedAccept _ (\q, e => positionedElem hs (sortSetElem compareCanonical (positioned hs) e)) hacc) (AtKey "heading" :: h)
-      hdLen = list1SetLength (SKnot {v = Inner} KAttribute) (AtKey "heading" :: h) (map Builtin.fst (sortSet compareCanonical (positioned hs))) hd.fst (Builtin.fst hd.snd)
-      ts = setJsonAccept l (SList {v = Inner} Sequence (SKnot KValue))
-             (map (\t => JArray (map (\i => index i t) (map Builtin.snd (sortSet compareCanonical (positioned hs))))) rows)
-             (rowsAtKept (map Builtin.snd (sortSet compareCanonical (positioned hs))) rows racc) (AtKey "tuples" :: h)
-      al = alignedGot h (neLength hd.fst) 0 ts.fst
-             (rewrite hdLen in rewrite mapLength Builtin.fst (sortSet compareCanonical (positioned hs)) in
-              rewrite sym (mapLength Builtin.snd (sortSet compareCanonical (positioned hs))) in Builtin.snd ts.snd) in
-  ([(hd.fst ** al.fst)] ** rewrite asc in
-     valuesGot l h tag _ _ hd.fst ts.fst al.fst (Builtin.fst hd.snd) (Builtin.fst ts.snd) al.snd)
+      al = alignedGot h (neLength hd.fst) 0 ts.fst (rewrite hdLen in rewrite encodeHeadingLength as in Builtin.snd ts.snd)
+      hdOk = headingRead hd.fst (Builtin.fst hd.snd) in
+  valuesGot l h tag (JArray (encodeAttribute a :: encodeHeading as)) (setJson (map (\t => JArray (vectList t)) rows)) hd.fst hdOk ts.fst al.fst
+    (Builtin.fst hd.snd) (Builtin.fst ts.snd) al.snd
+  where
+    -- the heading read names the attributes written, so its keys ascend as theirs do
+    headingRead : (hd : Base.Prelude.NonEmpty AttributeDesc)
+               -> decode KnotArms Grizzle.Desc.Spec.knotShape {v = Inner} (SList1 Set (SKnot KAttribute)) (AtKey "heading" :: h) (JArray (encodeAttribute a :: encodeHeading as)) = Got hd
+               -> keysAscend (attributeKeys (neToList hd)) = True
+    headingRead (MkNonEmpty x xs) got =
+      let (isHeading, _) = canonSet1 l (SKnot KAttribute) (AtKey "heading" :: h) (JArray (encodeAttribute a :: encodeHeading as)) x xs got
+          same = keysWritten (a :: as) (x :: xs) (trans (justArray isHeading) (sym (cong (encodeAttribute x ::) (headingList xs)))) in
+      rewrite sym same in ok
+      where
+        justArray : JArray p = JArray q -> p = q
+        justArray Refl = Refl
 
 -- Objects inside a knot ------------------------------------------------------------------------------------------------
 
 ||| What a constant relation's members need read: its heading's attributes and every tuple's values.
 public export
 0 ValuesAccept : ValuesBody -> Type
-ValuesAccept (MkNonEmpty a as ** ts) =
-  ( AllAccept (SKnot {v = Inner} KAttribute) (\_ => ()) (encodeAttribute a :: vectList (encodeHeading as))
+ValuesAccept (MkValuesBody (MkNonEmpty a as) _ ts) =
+  ( AllAccept (SKnot {v = Inner} KAttribute) (\_ => ()) (encodeAttribute a :: encodeHeading as)
   , Every (\t => AllAccept (SKnot {v = Inner} KValue) (\_ => ()) (vectList (encodeTuple t))) ts )
 
 ||| What each member of an object needs read: its value, written by its member's spec, read back.
@@ -1414,9 +1407,8 @@ fieldsAccept l (FMember n s fs) tag (x :: xs) (acc, rest) h =
       q = fieldsAccept l fs tag xs rest h in
   (r.fst :: q.fst ** memberGot l n s fs h tag _ _ r.fst q.fst r.snd q.snd)
 fieldsAccept l (FKind fs) tag xs rest h = let q = fieldsAccept l fs tag xs rest h in (q.fst ** kindGot l fs h tag _ q.fst q.snd)
-fieldsAccept l FValues tag [(MkNonEmpty a as ** ts)] (hacc, racc) h =
-  valuesBranch l tag (encodeAttribute a :: encodeHeading as) (encodeTuples ts) hacc (tuplesAccept ts racc) h
-    (ascendingFrom AtFirst (vectList (encodeAttribute a :: encodeHeading as))) Refl
+fieldsAccept l FValues tag [MkValuesBody (MkNonEmpty a as) ok ts] (hacc, racc) h =
+  valuesAccepted l tag a as ok (encodeTuples ts) hacc (tuplesAccept ts racc) h
 
 ||| A sum's arm, its members each read, is read.
 0 armAccept : PrimLaws -> (arm : ArmSpec Inner a ts) -> (xs : All ts) -> FieldsAccept arm.fields xs -> (h : Here)
@@ -1471,7 +1463,7 @@ mutual
   acceptKnot l KSpawn x = acceptSpawn l x
   acceptKnot l KArmSpawns x = acceptArmSpawns l x
 
-  0 acceptHeading : PrimLaws -> (as : List AttributeDesc) -> AllAccept (SKnot {v = Inner} KAttribute) (\_ => ()) (vectList (encodeHeading as))
+  0 acceptHeading : PrimLaws -> (as : List AttributeDesc) -> AllAccept (SKnot {v = Inner} KAttribute) (\_ => ()) (encodeHeading as)
   acceptHeading l [] = AccNil
   acceptHeading l (a :: as) = AccCons (plain (acceptAttribute l a)) (acceptHeading l as)
 
@@ -1604,7 +1596,7 @@ mutual
   acceptRelation lw (RelTake i c) = armAccept lw relTakeA [c, i] (acceptCount lw c, (acceptRelation lw i, ()))
   acceptRelation lw (RelNearest i by c) = armAccept lw relNearestA [by, c, i] (acceptIn lw (nameS) by, (acceptCount lw c, (acceptRelation lw i, ())))
   acceptRelation lw (RelPage i by f) = armAccept lw relPageA [by, f, i] (acceptIn lw ((seq1 (knot KOrdering))) by, (acceptIn lw ((word pageFormWords)) f, (acceptRelation lw i, ())))
-  acceptRelation lw (RelValues (MkNonEmpty a as) ts) = armAccept lw relValuesA [(MkNonEmpty a as ** ts)] (AccCons (plain (acceptAttribute lw a)) (acceptHeading lw as), acceptTuples lw ts)
+  acceptRelation lw (RelValues (MkNonEmpty a as) ok ts) = armAccept lw relValuesA [MkValuesBody (MkNonEmpty a as) ok ts] (AccCons (plain (acceptAttribute lw a)) (acceptHeading lw as), acceptTuples lw ts)
 
   0 acceptRule : PrimLaws -> (x : RuleDesc) -> Accepts (SKnot {v = Inner} KRule) (encodeRule x)
   acceptRule lw (MkRule as s p) = recordAccept lw ruleF _ [as, p, s] (acceptIn lw ((seqOf (knot KAtom))) as, (acceptIn lw ((set1 (knot KProjected))) p, (acceptIn lw ((setOf (knot KExpr))) s, ())))

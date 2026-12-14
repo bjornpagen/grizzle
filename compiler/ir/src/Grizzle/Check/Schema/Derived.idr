@@ -57,7 +57,7 @@ numbered n (x :: xs) = (n, x) :: numbered (S n) xs
 -- answers a window a caller moves, so neither is a relation.
 oneSet : RelationExprDesc -> Bool
 oneSet (RelRules _) = True
-oneSet (RelValues _ _) = True
+oneSet (RelValues _ _ _) = True
 oneSet (RelRecursive _ _ _) = True
 oneSet (RelOrder input _) = oneSet input
 oneSet (RelTake input _) = oneSet input
@@ -111,7 +111,7 @@ checkDerived keys rel r at heading body =
     -- The proof the body gives a key of fewer attributes than its heading: its value tuples, or its rules.
     bodyProof : Lookup KeyProof
     bodyProof = case body of
-      RelValues vh _ => if tuplesHoldKey (map (.name) (neToList vh)) (neToList (definedKey r)) (valueRows body) then Found TuplesDistinct else Missing
+      RelValues vh _ _ => if tuplesHoldKey (map (.name) (neToList vh)) (neToList (definedKey r)) (valueRows body) then Found TuplesDistinct else Missing
       RelRules arms => rulesHoldKey keys (neToList (definedKey r)) arms
       _ => Missing
 
@@ -220,7 +220,7 @@ derivedBodyReads = go
   where
     go : RelationExprDesc -> List BodyRead
     go (RelRules arms) = concatMap ruleReads (neToList arms)
-    go (RelValues _ _) = []
+    go (RelValues _ _ _) = []
     go (RelRecursive _ base inductive) = concatMap ruleReads (neToList base) ++ concatMap ruleReads (neToList inductive)
     go (RelNest input _ _ child) = go input ++ go child
     go (RelOrder input _) = go input

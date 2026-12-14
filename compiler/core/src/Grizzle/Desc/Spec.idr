@@ -772,7 +772,7 @@ relRulesA = arm "rules" (member "arms" (set1 (knot KRule)) $ kind none) (\[rs] =
 ||| A constant relation: its heading a set, each tuple's values in the heading's canonical order.
 public export
 relValuesA : ArmSpec Inner RelationExprDesc [ValuesBody]
-relValuesA = arm "values" FValues (\[(h ** ts)] => RelValues h ts)
+relValuesA = arm "values" FValues (\[MkValuesBody h ok ts] => RelValues h ok ts)
 
 public export
 relRecursiveA : ArmSpec Inner RelationExprDesc [NonEmpty RuleDesc, NonEmpty AttributeDesc, NonEmpty RuleDesc]
@@ -1040,9 +1040,9 @@ mutual
   encodeAttribute : AttributeDesc -> Json
   encodeAttribute (MkAttribute n t) = recordNode attributeF [encodeIn nameS n, encodeType t]
 
-  ||| A constant relation's heading after its first attribute, as long as it.
+  ||| A constant relation's heading after its first attribute, as built.
   public export
-  encodeHeading : (as : List AttributeDesc) -> Vect (listLen as) Json
+  encodeHeading : List AttributeDesc -> List Json
   encodeHeading [] = []
   encodeHeading (a :: as) = encodeAttribute a :: encodeHeading as
 
@@ -1159,11 +1159,11 @@ mutual
   encodeCount (CountLiteral n) = armNode countLiteralA [encodeIn intS n]
   encodeCount (CountParam n) = armNode countParamA [encodeIn nameS n]
 
-  ||| A constant relation's heading is written in canonical order and each tuple's values moved with it.
+  ||| A constant relation's heading is written as built: it holds its one order by construction.
   public export
   encodeRelation : RelationExprDesc -> Json
   encodeRelation (RelRules rs) = armNode relRulesA [encodeIn (set1 (knot KRule)) rs]
-  encodeRelation (RelValues (MkNonEmpty a as) ts) =
+  encodeRelation (RelValues (MkNonEmpty a as) _ ts) =
     armNode relValuesA (valuesMembers (encodeAttribute a :: encodeHeading as) (encodeTuples ts))
   encodeRelation (RelRecursive h b i) =
     armNode relRecursiveA [encodeIn (set1 (knot KRule)) b, encodeIn (set1 (knot KAttribute)) h, encodeIn (set1 (knot KRule)) i]
@@ -2589,7 +2589,7 @@ encodeFieldsIn : {0 h : HasKind} -> {0 ts : List Type} -> Fields Inner h ts -> S
 encodeFieldsIn FNil _ [] = []
 encodeFieldsIn (FMember n s fs) tag (x :: xs) = (n.text, encodeIn s x) :: encodeFieldsIn fs tag xs
 encodeFieldsIn (FKind fs) tag xs = ("kind", JString tag) :: encodeFieldsIn fs tag xs
-encodeFieldsIn FValues tag [(MkNonEmpty a as ** ts)] =
+encodeFieldsIn FValues tag [MkValuesBody (MkNonEmpty a as) _ ts] =
   membersOf {v = Inner} FValues tag (valuesMembers (encodeAttribute a :: encodeHeading as) (encodeTuples ts))
 
 ||| A writer agrees with a sum's arms: on every arm's values, it writes the arm's members.
@@ -2627,7 +2627,7 @@ agree KArgument = AgreeRecord (\[x1, x2] => Refl)
 agree KRowsArgument = AgreeRecord (\[x1, x2] => Refl)
 agree KCaseArm = AgreeRecord (\[x1, x2] => Refl)
 agree KSource = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeLast (\[x1] => Refl)
-agree KRelation = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[(MkNonEmpty a as ** ts)] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2, x3, x4] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeLast (\[x1, x2, x3] => Refl)
+agree KRelation = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[MkValuesBody (MkNonEmpty a as) _ ts] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2, x3, x4] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeLast (\[x1, x2, x3] => Refl)
 agree KRule = AgreeRecord (\[x1, x2, x3] => Refl)
 agree KAtom = AgreeRecord (\[x1, x2] => Refl)
 agree KProjected = AgreeRecord (\[x1, x2] => Refl)

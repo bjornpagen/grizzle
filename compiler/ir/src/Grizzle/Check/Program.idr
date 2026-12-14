@@ -1245,7 +1245,7 @@ mutual
               -> Outcome (Shaped renv cenv)
   buildRelExpr env renv cenv target (RelRules arms) =
     mapOutcome (\(MkRelOut h r) => MkShaped h r ByResultKey [] Unpaged) (buildArms (under env [AtKey "arms"]) renv cenv target arms)
-  buildRelExpr env renv cenv target (RelValues heading tuples) = andThen (headingFor env target heading) (\hd =>
+  buildRelExpr env renv cenv target (RelValues heading _ tuples) = andThen (headingFor env target heading) (\hd =>
     andThen (outcomeList (\t => litRowOf (attributes hd) (vectList t)) tuples) (\rows =>
       Done (MkShaped hd (mkJoin hd (AtomsSnoc AtomsNil (AtomValues hd rows)) [] (identityProj {ctx = cenv} hd) SetHead)
         ByResultKey [] Unpaged)))
@@ -1562,7 +1562,7 @@ resultWires cs nt params body = mapOutcome (map (\(n, f) => (n, factWire f))) (b
         foldlOutcome : List (UserName, ResultFact) -> List RuleDesc -> Outcome (List (UserName, ResultFact))
         foldlOutcome acc [] = Done acc
         foldlOutcome acc (x :: xs) = andThen (arm x) (\fs => foldlOutcome (joined acc fs) xs)
-    bodyFacts (RelValues h _) = stated h
+    bodyFacts (RelValues h _ _) = stated h
     bodyFacts (RelRecursive h _ _) = stated h
     bodyFacts (RelNest input _ _ _) = bodyFacts input
     bodyFacts (RelOrder input _) = bodyFacts input
@@ -2075,7 +2075,7 @@ rulesQueries rs = concatMap (\r => concatMap (\(MkAtom src _) => sourceQuery src
 -- The named queries a query's relation expression reads as match atoms, at any depth.
 atomQueries : RelationExprDesc -> List Name
 atomQueries (RelRules arms) = rulesQueries arms
-atomQueries (RelValues _ _) = []
+atomQueries (RelValues _ _ _) = []
 atomQueries (RelRecursive _ b i) = rulesQueries b ++ rulesQueries i
 atomQueries (RelNest input _ _ child) = atomQueries input ++ atomQueries child
 atomQueries (RelOrder input _) = atomQueries input

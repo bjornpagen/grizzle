@@ -343,18 +343,15 @@ specsDescs : DeclPath -> {as : List Attribute} -> TypeSpecs as -> Outcome (Vect 
 specsDescs _ [] = Done []
 specsDescs at {as = MkAttribute nm _ :: _} (t :: rest) = lift2 (::) (attributeDesc at (userNameText nm) t) (specsDescs at rest)
 
--- A Vect's list is as long as the Vect.
-vectListLen : (v : Vect n a) -> listLen (vectList v) = n
-vectListLen [] = Refl
-vectListLen (_ :: xs) = cong S (vectListLen xs)
-
--- A constant relation's heading and rows, each row typed by the heading it is of: one length by construction.
+-- A constant relation's heading and its body: each row typed by the heading it is of (one length by construction), the
+-- heading put in its one order by relValues, which moves each row's values with it.
 valuesOf :
-  DeclPath -> {as : List Attribute} -> TypeSpecs as -> List (Tuple as) ->
-  Outcome (hd : NonEmpty AttributeDesc ** List (Vect (neLength hd) ValueDesc))
+  DeclPath -> {as : List Attribute} -> TypeSpecs as -> List (Tuple as) -> Outcome (NonEmpty AttributeDesc, RelationExprDesc)
 valuesOf at [] _ = refuseAt at (NothingGiven ConstantHeading)
 valuesOf at types@(_ :: _) tuples =
-  lift2 headed (specsDescs at types) (gatherAll (tupleDesc at) tuples)
+  andThen (lift2 headed (specsDescs at types) (gatherAll (tupleDesc at) tuples)) (\(hd ** rows) => case relValues hd rows of
+    IsValues body => Done (hd, body)
+    ValuesNameTwice n => refuseAt at (DuplicateAttribute (declName at) n.text))
   where
     headed : Vect (S k) AttributeDesc -> List (Vect (S k) ValueDesc) -> (hd : NonEmpty AttributeDesc ** List (Vect (neLength hd) ValueDesc))
     headed (x :: xs) rows = (MkNonEmpty x (vectList xs) ** map (rewrite vectListLen xs in id) rows)
@@ -446,7 +443,7 @@ constant h types key tuples =
   let at = relationPath h in
   MkRelationDecl (Done types) [] (colsNames (key TupleRow))
     (MkDecl at
-      (lift2 (\n, (hd ** vs) => NodeRelation (MkRelation n (DefinitionDerived (DerivedKeyDeclared (colsNamesNE (key TupleRow))) hd (RelValues hd vs))))
+      (lift2 (\n, (hd, body) => NodeRelation (MkRelation n (DefinitionDerived (DerivedKeyDeclared (colsNamesNE (key TupleRow))) hd body)))
         (nameOf at BearsRelation (name (headingRelation h))) (valuesOf at types tuples))
       (typesUsed (specsTypes types ++ concatMap tupleTypes tuples)))
 

@@ -2156,7 +2156,7 @@ checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function con
     constant n = case findFirst (\x => x.lDesc.name.text == n.text) rels of
       Missing => Undeclared
       Found x => let q = MkQualName x.lLayer n.text in case x.lDesc.definition of
-        DefinitionDerived _ _ (RelValues hd tuples) => case typedAttrs (neToList hd) of
+        DefinitionDerived _ _ (RelValues hd _ tuples) => case typedAttrs (neToList hd) of
           Found as => case mapLookup mkHeading (attributesNamed as) of
             Found (HeadingOk h) => case (slotsOf h (definedKey x.lDesc), rowsOf (attributes h) (map vectList tuples)) of
               (Found ks, Found rows) => IsConstant (MkConstantEntry q h ks rows)

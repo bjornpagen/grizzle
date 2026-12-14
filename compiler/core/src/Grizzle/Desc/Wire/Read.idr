@@ -56,6 +56,8 @@ data WireFault : Type where
   SetRepeats : WireFault
   ||| A constant relation's tuple of another length than its heading.
   TupleArity : (heading : Nat) -> (tuple : Nat) -> WireFault
+  ||| A constant relation's heading naming one attribute twice.
+  NameRepeated : WireFault
 
 ||| A reading: the value, or the path of the first offending node and its fault.
 public export
@@ -304,7 +306,15 @@ parameters (armsOf : Knot -> List (List Type)) (shapeOf : (k : Knot) -> Shape In
     decodeFields FValues h tag ((k, j) :: ms) =
       if k == "heading" then
         bindR (decode {v = Inner} (SList1 Set (SKnot KAttribute)) (AtKey k :: h) j) (\hd =>
-        bindR (decodeFields {v = Inner} valuesTail h tag ms) (\[ts] =>
-        mapR (\vs => [(hd ** vs)]) (aligned h (neLength hd) 0 ts)))
+        valuesOf hd (checkBool (keysAscend (attributeKeys (neToList hd)))) h tag ms)
       else if compareNames k "heading" == LT then refuse (AtKey k :: h) (ExtraMember k)
       else refuse h (MissingMember "heading")
+
+    ||| A constant relation's tuples after its heading, read once its heading's names are known distinct and in their
+    ||| one order.
+    public export
+    valuesOf : (hd : NonEmpty AttributeDesc) -> BoolCheck (keysAscend (attributeKeys (neToList hd))) -> Here -> String
+            -> List (String, Json) -> Reading (All [ValuesBody])
+    valuesOf hd (IsTrue ok) h tag ms =
+      bindR (decodeFields {v = Inner} valuesTail h tag ms) (\[ts] => mapR (\vs => [MkValuesBody hd ok vs]) (aligned h (neLength hd) 0 ts))
+    valuesOf _ (IsFalse _) h _ _ = refuse (AtKey "heading" :: h) NameRepeated
