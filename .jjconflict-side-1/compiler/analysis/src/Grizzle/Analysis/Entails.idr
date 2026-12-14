@@ -152,7 +152,7 @@ derivationsOf s = map (\r => (relName r, readsOf (relDefinition r))) (derivedRel
   where
     readsOf : Definition h -> List QualName
     readsOf (Intensional q) = relationsRead q
-    readsOf (Extensional _) = []
+    readsOf (Extensional _ _) = []
 
 effectRel : Effect -> QualName
 effectRel (Inserts q) = q
