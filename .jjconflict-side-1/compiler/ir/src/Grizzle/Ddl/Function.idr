@@ -98,6 +98,14 @@ mintAdmin n ps r fits owner (AdminRead q) ls =
 mintAdmin n ps r fits owner (AdminWrite b) ls =
   MkFunctionObj n ps r fits Volatile (DefinerOwnedBy (roleIdent owner)) (SqlSource b) (map roleIdent ls)
 
+||| An installed helper (Scalar.Helpers): IMMUTABLE SQL, run as its caller, callable by every read and writer role
+||| (a generated column or a statement of either calls it).
+export
+mintHelper : (n : QualIdent) -> (ps : List FnParam) -> (r : SqlType) -> (0 _ : (length ps + outColumns (ResultType r) <= 100) = True)
+          -> SelectStmt -> List (RoleRef ReadRole) -> List (RoleRef WriterRole) -> FunctionObj
+mintHelper n ps r fits q rs ws =
+  MkFunctionObj n ps (ResultType r) fits Immutable Invoker (SqlSource (BodySelect q)) (map roleIdent rs ++ map roleIdent ws)
+
 -- A declared function is never VOLATILE: it can read, never write, so a program or policy calling it adds no effect.
 public export
 data DeclaredVolatility = DeclaredStable | DeclaredImmutable

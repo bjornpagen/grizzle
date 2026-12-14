@@ -18,6 +18,9 @@ import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Role
 import Grizzle.Ddl.Function
 import Grizzle.Ddl.Object
+import Grizzle.Scalar.Sql
+import Grizzle.Scalar.Helpers
+import Grizzle.Refusal
 
 %default total
 
@@ -88,6 +91,19 @@ export
 adminFunction : RoleRef InternalsRole -> List (RoleRef LoginRole) -> AdminSpec -> DbObject lockEv
 adminFunction owner logins a =
   DbFunction (mintAdmin a.name a.params a.result a.argsFit owner (adminBody a.fn a.body) logins)
+
+-- Installed helpers --------------------------------------------------------------------------------------------------
+
+||| An installed helper's object (Scalar.Helpers' definition, the single source), callable by every read and writer
+||| role; a helper of more than 100 parameters is the definitions' own bug.
+export
+helperFunction : SqlNames -> List (RoleRef ReadRole) -> List (RoleRef WriterRole) -> HelperDef -> Outcome (DbObject lockEv)
+helperFunction ns rs ws d = fitting (map (\(n, t) => MkFnParam n t) (helperParams d))
+  where
+    fitting : List FnParam -> Outcome (DbObject lockEv)
+    fitting ps with (length ps + outColumns (ResultType d.result) <= 100) proof fits
+      _ | True = Done (DbFunction (mintHelper (helperName ns d.helper) ps d.result fits (helperSelect d) rs ws))
+      _ | False = Internal (MkIce "an installed helper of more than 100 parameters")
 
 -- Declared functions -------------------------------------------------------------------------------------------------
 
