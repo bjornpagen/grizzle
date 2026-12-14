@@ -13,6 +13,7 @@ module Grizzle.Check.Schema.Computed
 import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.Schema.Names
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Name
@@ -38,16 +39,16 @@ import Grizzle.Scalar.Helpers
 ||| The catalogue's `ComputedTerm s r t = RowTerm (storedHeading s r) t` is the column's role (`Computed :
 ||| ComputedTerm s r t -> ColumnRole s r t`), so a term of another type, or over another heading, is ill-typed there.
 public export
-record RowTerm (stored : Heading) (t : ScalarTy) where
+record RowTerm {0 r : Roster} (stored : (Heading r)) (t : (ScalarTy r)) where
   constructor CheckedTerm
-  term : Expr [stored] t
+  term : Expr {r} [stored] t
   0 local : RowLocal term
   0 defined : unprovedOf term = []
 
 -- How a term's leaves are refused: a name the stored heading lacks is the relation's computed column (42P17) or no
 -- column at all; a foreign leaf names what it reads.
 export
-faultsOf : (relation : QualName) -> (heading : Heading) -> (column : String) -> TermFaults StoredRowScope
+faultsOf : (relation : QualName) -> (heading : (Heading r)) -> (column : String) -> TermFaults StoredRowScope
 faultsOf relation heading column = MkTermFaults unknown (ComputedNotRowLocal relation column)
   where
     unknown : String -> RefusalKind
@@ -56,20 +57,20 @@ faultsOf relation heading column = MkTermFaults unknown (ComputedNotRowLocal rel
                   else UnknownAttribute relation a NoNearest
 
 -- Proved total, or every unproved precondition refused at the term's node.
-proving : {stored : Heading} -> {t : ScalarTy} -> JsonPath
+proving : {stored : Heading r} -> {t : ScalarTy r} -> RosterSpell r -> JsonPath
        -> (e : Expr [stored] t) -> (0 local : RowLocal e) -> Outcome (RowTerm stored t)
-proving at e local with (unprovedOf e) proof allProved
+proving sp at e local with (unprovedOf e) proof allProved
   _ | [] = Done (CheckedTerm e local allProved)
-  _ | (u :: us) = Refused (MkNonEmpty (unprovedRefusal at u) (map (unprovedRefusal at) us))
+  _ | (u :: us) = Refused (MkNonEmpty (unprovedRefusal sp at u) (map (unprovedRefusal sp at) us))
 
 ||| The decision on an already-typed, row-local term (`at` its node): every installed helper its SQL calls defined
 ||| (else GZ0090 naming the helper), then every precondition proved (else each refused, PartialOperation where it
 ||| names an operand's bound). checkComputed's second half, exported so it is executed on typed terms directly.
 export
-admitTyped : {stored : Heading} -> {t : ScalarTy} -> (at : JsonPath) -> (e : Expr [stored] t) -> (0 local : RowLocal e)
+admitTyped : {stored : Heading r} -> {t : ScalarTy r} -> RosterSpell r -> (at : JsonPath) -> (e : Expr {r} [stored] t) -> (0 local : RowLocal e)
           -> Outcome (RowTerm stored t)
-admitTyped at e local = case undefinedHelpersOf e of
-    [] => proving at e local
+admitTyped sp at e local = case undefinedHelpersOf e of
+    [] => proving sp at e local
     (h :: hs) => Refused (MkNonEmpty (helperRefusal h) (map helperRefusal hs))
   where
     helperRefusal : FixedObj -> Refusal
@@ -79,10 +80,10 @@ admitTyped at e local = case undefinedHelpersOf e of
 ||| `stored`): its term (at its `writing.expr` node `at`) typed once at exactly the column's type `t` over the stored
 ||| heading, row-local, then admitted (admitTyped); or every refusal of it (an internal error of the typer stays one).
 export
-checkComputed : TypeResolver -> (relation : QualName) -> (heading : Heading) -> (stored : Heading) -> (column : String)
-             -> (t : ScalarTy) -> (at : JsonPath) -> ExprDesc -> Outcome (RowTerm stored t)
+checkComputed : (TypeResolver r) -> (relation : QualName) -> (heading : (Heading r)) -> (stored : (Heading r)) -> (column : String)
+             -> (t : (ScalarTy r)) -> (at : JsonPath) -> ExprDesc -> Outcome (RowTerm stored t)
 checkComputed resolver relation heading stored column t at term =
-  andThen (typeRowTerm resolver (faultsOf relation heading column) relation stored t at term) (\(e ** local) => admitTyped at e local)
+  andThen (typeRowTerm resolver (faultsOf relation heading column) relation stored t at term) (\(e ** local) => admitTyped resolver.spell at e local)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Functions of the typed term
@@ -90,7 +91,7 @@ checkComputed resolver relation heading stored column t at term =
 
 mutual
   -- The stored heading's column positions a term reads, in reading order.
-  colsOf : Expr [h] t -> List Nat
+  colsOf : Expr {r} [h] t -> List Nat
   colsOf (ECol _ c) = [colPos c]
   colsOf (EApply _ as) = argCols as
   colsOf (ECall _ _ as) = namedCols as
@@ -109,53 +110,53 @@ mutual
   colsOf ETransactionTime = []
   colsOf (EStamp _ _ as) = argCols as
 
-  argCols : Args [h] ts -> List Nat
+  argCols : Args {r} [h] ts -> List Nat
   argCols ArgNil = []
   argCols (ArgCons x xs) = colsOf x ++ argCols xs
 
-  namedCols : NamedArgs [h] -> List Nat
+  namedCols : NamedArgs {r} [h] -> List Nat
   namedCols NamedNil = []
   namedCols (NamedCons _ _ x xs) = colsOf x ++ namedCols xs
 
-  listCols : List (Expr [h] TyBool) -> List Nat
+  listCols : List (Expr {r} [h] TyBool) -> List Nat
   listCols [] = []
   listCols (x :: xs) = colsOf x ++ listCols xs
 
-  armCols : List (CaseArm [h] t) -> List Nat
+  armCols : List (CaseArm {r} [h] t) -> List Nat
   armCols [] = []
   armCols (MkCaseArm _ x :: xs) = colsOf x ++ armCols xs
 
 -- The names of a heading's columns at positions.
-namesAt : Heading -> List Nat -> List String
+namesAt : Heading r -> List Nat -> List String
 namesAt h ps = concatMap (\p => case indexList p (attributes h) of { Found a => [attrNameText (attributeName a)]; Missing => [] }) ps
 
 ||| The columns a computed term reads, each once, in reading order: its generated column's inputs (a write of any of
 ||| them recomputes it).
 export
-computedInputs : {stored : Heading} -> RowTerm stored t -> List String
+computedInputs : {stored : (Heading r)} -> RowTerm {r} stored t -> List String
 computedInputs ct = nub (namesAt stored (colsOf ct.term))
 
 ||| Whether a computed column is a digest field: SHA-256 of one stored field (`sha256` of a text's UTF-8 bytes or of a
 ||| bytea), so its relation's references carry the link (Logical.Rel's DigestOf).
 public export
-data DigestSource : Heading -> Type where
-  Sha256Of : Digested tp -> ColIx stored tp -> DigestSource stored
-  NotDigest : DigestSource stored
+data DigestSource : (Heading r) -> Type where
+  Sha256Of : Digested {r} tp -> ColIx stored tp -> DigestSource stored
+  NotDigest : DigestSource {r} stored
 
 -- A call's one argument when it is a column of the row (the digests take one: Registry's sha256Text and sha256Bytes).
-soleColumn : Args [h] ts -> ColLookup h
+soleColumn : Args {r} [h] ts -> ColLookup h
 soleColumn (ArgCons (ECol (MkRowIx Z at) (MkColIx p t ok)) ArgNil) = ColFound t (replace {p = \x => ColIx x t} (sym (foundInjective at)) (MkColIx p t ok))
 soleColumn _ = ColMissing
 
 ||| A computed term's digest source.
 export
-digestOf : RowTerm stored t -> DigestSource stored
+digestOf : RowTerm {r} stored t -> DigestSource stored
 digestOf ct = case ct.term of
     EApply (FnText Sha256Text) as => named DigestsText (soleColumn as)
     EApply (FnText Sha256Bytes) as => named DigestsBytes (soleColumn as)
     _ => NotDigest
   where
-    named : Digested tp -> ColLookup stored -> DigestSource stored
+    named : Digested {r} tp -> ColLookup stored -> DigestSource stored
     named DigestsText (ColFound TyText c) = Sha256Of DigestsText c
     named DigestsBytes (ColFound TyBytea c) = Sha256Of DigestsBytes c
     named _ _ = NotDigest
@@ -163,13 +164,13 @@ digestOf ct = case ct.term of
 ||| A computed column's generated term as SQL, under bare columns of its own table: the `expr` of
 ||| `GENERATED ALWAYS AS (expr) STORED` (Ddl.Object's GeneratedStored), read off the column's role.
 export
-computedSql : {stored : Heading} -> CatalogRender -> RowTerm stored t -> Outcome (SqlExpr 0 NotNull)
+computedSql : {stored : (Heading r)} -> (CatalogRender r) -> RowTerm {r} stored t -> Outcome (SqlExpr 0 NotNull)
 computedSql cat ct = rowTermSql cat stored ct.term ct.local
 
 ||| A computed column's term as SQL over a statement's row (`column` spells each stored column, e.g. an input alias's):
 ||| what a write compares a caller's supplied value against, so a supplied digest is verified, never stored as given
 ||| (generated-input exclusion: the column itself is always PostgreSQL's to compute).
 export
-computedSqlOver : {0 ar : Nat} -> {stored : Heading} -> CatalogRender -> (column : SqlIdent -> SqlExpr ar NotNull) -> RowTerm stored t
+computedSqlOver : {0 ar : Nat} -> {stored : (Heading r)} -> (CatalogRender r) -> (column : SqlIdent -> SqlExpr ar NotNull) -> RowTerm {r} stored t
                -> Outcome (SqlExpr ar NotNull)
 computedSqlOver cat column ct = rowTermSqlOver cat stored column ct.term ct.local

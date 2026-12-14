@@ -19,13 +19,14 @@ import Grizzle.Sql.Ast
 
 ||| A type with a binary form: the types a digest or a lock key frames.
 public export
-data SendTy
-  = SendBool | SendInt2 | SendInt4 | SendInt8 | SendNatural | SendNumeric NumericPrecision | SendText | SendBytea
-  | SendSha256 | SendUuid | SendDate | SendTimestamp | SendEnum QualName OrderState
+data SendTy : (0 r : Roster) -> Type where
+  SendBool, SendInt2, SendInt4, SendInt8, SendNatural, SendText, SendBytea, SendSha256, SendUuid, SendDate, SendTimestamp : SendTy r
+  SendNumeric : NumericPrecision -> SendTy r
+  SendEnum : Slot r KEnum -> SendTy r
 
 ||| A send type as the scalar type it is.
 export
-sendScalar : SendTy -> ScalarTy
+sendScalar : SendTy r -> ScalarTy r
 sendScalar SendBool = TyBool
 sendScalar SendInt2 = TyInt2
 sendScalar SendInt4 = TyInt4
@@ -38,11 +39,11 @@ sendScalar SendSha256 = TySha256
 sendScalar SendUuid = TyUuid
 sendScalar SendDate = TyDate
 sendScalar SendTimestamp = TyTimestamp
-sendScalar (SendEnum q o) = TyEnum q o
+sendScalar (SendEnum d) = TyEnum d
 
 ||| A scalar type's binary form's type, or none: the one admission of a type to a digest or a lock key.
 export
-sendTyOf : ScalarTy -> Lookup SendTy
+sendTyOf : ScalarTy r -> Lookup (SendTy r)
 sendTyOf ty = case ty of
   TyBool => Found SendBool
   TyInt2 => Found SendInt2
@@ -56,7 +57,7 @@ sendTyOf ty = case ty of
   TyUuid => Found SendUuid
   TyDate => Found SendDate
   TyTimestamp => Found SendTimestamp
-  TyEnum q o => Found (SendEnum q o)
+  TyEnum d => Found (SendEnum d)
   TyFloat4 => Missing
   TyFloat8 => Missing
   TyMoney => Missing
@@ -71,13 +72,13 @@ sendTyOf ty = case ty of
 
 ||| Every type of a non-empty list as its send type, or none where one has no binary form.
 export
-sendTys : List ScalarTy -> Lookup (List1 SendTy)
+sendTys : List (ScalarTy r) -> Lookup (List1 (SendTy r))
 sendTys [] = Missing
 sendTys (t :: ts) = case (sendTyOf t, rest ts) of
   (Found s, Found ss) => Found (s ::: ss)
   _ => Missing
   where
-    rest : List ScalarTy -> Lookup (List SendTy)
+    rest : List (ScalarTy r) -> Lookup (List (SendTy r))
     rest [] = Found []
     rest (x :: xs) = case (sendTyOf x, rest xs) of
       (Found s, Found ss) => Found (s :: ss)
@@ -95,7 +96,7 @@ cat f e = EFnCall (Catalog f) [e]
 
 ||| A value's binary form at its send type.
 export
-sendForm : {0 ar : Nat} -> SendTy -> SqlExpr ar NotNull -> SendBytes ar
+sendForm : {0 ar : Nat} -> SendTy r -> SqlExpr ar NotNull -> SendBytes ar
 sendForm SendBool e = Plain (cat FnBoolSend e)
 sendForm SendInt2 e = Plain (cat FnInt2Send e)
 sendForm SendInt4 e = Plain (cat FnInt4Send e)
@@ -108,4 +109,4 @@ sendForm SendSha256 e = Plain e
 sendForm SendUuid e = Plain (cat FnUuidSend e)
 sendForm SendDate e = Plain (cat FnDateSend e)
 sendForm SendTimestamp e = Plain (cat FnTimestamptzSend e)
-sendForm (SendEnum _ _) e = Plain (cat FnInt2Send (ECast e (TyBuiltin TInt2)))
+sendForm (SendEnum _) e = Plain (cat FnInt2Send (ECast e (TyBuiltin TInt2)))

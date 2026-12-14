@@ -6,6 +6,7 @@ import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Schema.Names
 import Grizzle.Refusal
 import Grizzle.Scalar.Registry
 import Grizzle.Name
@@ -26,37 +27,39 @@ import Grizzle.Logical.Write
 ||| compared with (of the sum type, by its handle), a field of an arm (of the cell's sum type), a made value of an arm,
 ||| its fields by name.
 public export
-record SumSpelling where
+record SumSpelling (0 r : Roster) where
   constructor MkSumSpelling
   sumTag : {0 a : Nat} -> SqlExpr a NotNull -> SqlExpr a NotNull
-  sumTagOf : {0 a : Nat} -> ScalarTy -> (tag : String) -> Outcome (SqlExpr a NotNull)
-  sumField : {0 a : Nat} -> ScalarTy -> SqlExpr a NotNull -> (tag : String) -> (field : String) -> Outcome (SqlExpr a NotNull)
-  sumMake : {0 a : Nat} -> ScalarTy -> (tag : String) -> List (String, SqlExpr a NotNull) -> Outcome (SqlExpr a NotNull)
+  sumTagOf : {0 a : Nat} -> ScalarTy r -> (tag : String) -> Outcome (SqlExpr a NotNull)
+  sumField : {0 a : Nat} -> (ScalarTy r) -> SqlExpr a NotNull -> (tag : String) -> (field : String) -> Outcome (SqlExpr a NotNull)
+  sumMake : {0 a : Nat} -> (ScalarTy r) -> (tag : String) -> List (String, SqlExpr a NotNull) -> Outcome (SqlExpr a NotNull)
 
 ||| The installation's half of a rendering, built once (Logical.Build's `baseRender`): how catalogue names are
 ||| spelled, so every statement and the DDL spell them alike.
 public export
-record CatalogRender where
+record CatalogRender (0 r : Roster) where
   constructor MkCatalogRender
   sqlNames : SqlNames
+  ||| Each user type's name and each enumeration's order (the env's).
+  catSpell : RosterSpell r
   ||| The table of a catalogue relation, and the name of one of its attributes.
   catTable : QualName -> QualIdent
   catAttribute : AttrName -> SqlIdent
   ||| A declared function's call, its arguments by name.
-  catCall : {0 a : Nat} -> String -> ScalarTy -> List (String, SqlExpr a NotNull) -> SqlExpr a NotNull
-  catSums : SumSpelling
+  catCall : {0 a : Nat} -> String -> (ScalarTy r) -> List (String, SqlExpr a NotNull) -> SqlExpr a NotNull
+  catSums : (SumSpelling r)
   ||| A statement-local alias by its number (a name class no table's name can be).
   catAlias : Nat -> SqlIdent
 
 ||| A keyset page statement's own parameter, which no term of its read names: the rows it asks (the page's size + 1),
 ||| or part `part` of its anchor, the cursor's value of the page order's column of that position, at the column's type.
 public export
-data PageParam : Type where
-  PageRows : PageParam
-  AnchorPart : (part : Nat) -> ScalarTy -> PageParam
+data PageParam : (0 r : Roster) -> Type where
+  PageRows : (PageParam r)
+  AnchorPart : (part : Nat) -> (ScalarTy r) -> (PageParam r)
 
 export
-Eq PageParam where
+Eq (PageParam r) where
   PageRows == PageRows = True
   AnchorPart i t == AnchorPart j u = andB (i == j) (t == u)
   _ == _ = False
@@ -64,11 +67,14 @@ Eq PageParam where
 ||| What a parameter of a statement is: a scalar of its type, bound as one `$n`; a relation parameter of its heading,
 ||| bound as one array per attribute of the heading, in order; or a page statement's own parameter, one `$n`.
 public export
-data ParamKind = ParamScalar ScalarTy | ParamRows Heading | ParamPage PageParam
+data ParamKind : (0 r : Roster) -> Type where
+  ParamScalar : ScalarTy r -> ParamKind r
+  ParamRows : Heading r -> ParamKind r
+  ParamPage : PageParam r -> ParamKind r
 
 ||| The SQL a parameter of its kind is bound as.
 public export
-ParamSql : Nat -> ParamKind -> Type
+ParamSql : Nat -> ParamKind r -> Type
 ParamSql ar (ParamScalar _) = SqlExpr ar NotNull
 ParamSql ar (ParamRows _) = List1 (SqlExpr ar NotNull)
 ParamSql ar (ParamPage _) = SqlExpr ar NotNull
@@ -96,23 +102,23 @@ rowsKey RowsOfParent = ParentKey
 ||| accessor and the transaction-time stamp as that statement binds them. Each answers its SQL or an internal error:
 ||| a term reading what its statement does not bind is a compiler bug, never a name PostgreSQL is left to refuse.
 public export
-record StatementSpelling (ar : Nat) where
+record StatementSpelling (0 r : Roster) (ar : Nat) where
   constructor MkStatementSpelling
   stmtColumn : Nat -> Nat -> Outcome (SqlExpr ar NotNull)
-  ||| A parameter, by its key, as the statement binds it (its kind's SQL).
-  stmtParam : ParamKey -> (k : ParamKind) -> Outcome (ParamSql ar k)
+  ||| A parameter, by its name, as the statement binds it (its kind's SQL).
+  stmtParam : ParamKey -> (k : ParamKind r) -> Outcome (ParamSql ar k)
   ||| A claim as the statement reads it: its accessor, named by the claim's checked names (no name is parsed here).
-  stmtClaim : ClaimSpec -> Outcome (SqlExpr ar NotNull)
+  stmtClaim : (ClaimSpec r) -> Outcome (SqlExpr ar NotNull)
   stmtTransactionTime : Outcome (SqlExpr ar NotNull)
 
 ||| How a term is spelled: the installation's catalogue half and the statement's half.
 public export
-record SqlRender (ar : Nat) where
+record SqlRender (0 r : Roster) (ar : Nat) where
   constructor MkSqlRender
-  catalogue : CatalogRender
-  statement : StatementSpelling ar
+  catalogue : (CatalogRender r)
+  statement : StatementSpelling r ar
 
-renderColumn : {0 ar : Nat} -> SqlRender ar -> Nat -> Nat -> Outcome (SqlExpr ar NotNull)
+renderColumn : {0 r : Roster} -> {0 ar : Nat} -> SqlRender r ar -> Nat -> Nat -> Outcome (SqlExpr ar NotNull)
 renderColumn r = stmtColumn (statement r)
 
 ice : Fault -> Outcome a
@@ -143,32 +149,32 @@ decimalSql x = case unpack x of
           else ice (Unadmitted (AdmittedDecimal WholeInstallation))
       _ => ice (Unadmitted (AdmittedDecimal WholeInstallation))
 
-sqlLit : {0 ar : Nat} -> SqlNames -> ScalarTy -> Literal -> Outcome (SqlExpr ar NotNull)
-sqlLit ns t@(TyEnum q _) v = case v of
+sqlLit : {0 ar : Nat} -> RosterSpell r -> SqlNames -> ScalarTy r -> Literal -> Outcome (SqlExpr ar NotNull)
+sqlLit sp ns t@(TyEnum d) v = case v of
     LitText x => handle x
     LitTyped x => handle x
-    _ => ice (Unproduced ShapeNonHandle (SubjectDecl (MkDeclPath DeclEnumeration q)))
+    _ => ice (Unproduced ShapeNonHandle (SubjectDecl (MkDeclPath DeclEnumeration (sp.slotName d))))
   where
     -- An enumeration's value is its handle's code in the installation's codebook, cast to its domain: the domain is
     -- a smallint, so the handle's text would not parse (22P02). The checker admitted the handle as one the description
     -- declares, and the codebook is carried to this description, so every declared handle holds a live code there: a
     -- handle with none is an internal error, never the author's.
     handle : String -> Outcome (SqlExpr ar NotNull)
-    handle x = case ns.enumCode q x of
-      Found n => Done (ECast (ELit (LitInt (natToInteger n))) (sqlTypeOf ns t))
-      Missing => ice (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration q))))
-sqlLit ns t (LitText x) = mapOutcome (\l => ECast (ELit l) (sqlTypeOf ns t)) (textSql x)
-sqlLit ns t (LitInteger i) = Done (ECast (ELit (LitInt i)) (sqlTypeOf ns t))
-sqlLit ns t (LitDecimal d) = mapOutcome (\l => ECast (ELit l) (sqlTypeOf ns t)) (decimalSql d)
-sqlLit ns t (LitBool b) = Done (case t of
+    handle x = case ns.enumCode (sp.slotName d) x of
+      Found n => Done (ECast (ELit (LitInt (natToInteger n))) (sqlTypeOf sp ns t))
+      Missing => ice (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration (sp.slotName d)))))
+sqlLit sp ns t (LitText x) = mapOutcome (\l => ECast (ELit l) (sqlTypeOf sp ns t)) (textSql x)
+sqlLit sp ns t (LitInteger i) = Done (ECast (ELit (LitInt i)) (sqlTypeOf sp ns t))
+sqlLit sp ns t (LitDecimal d) = mapOutcome (\l => ECast (ELit l) (sqlTypeOf sp ns t)) (decimalSql d)
+sqlLit sp ns t (LitBool b) = Done (case t of
   TyBool => ELit (Sql.Ast.LitBool b)
-  _ => ECast (ELit (Sql.Ast.LitBool b)) (sqlTypeOf ns t))
-sqlLit ns t (LitTyped x) = case typedLit (sqlTypeOf ns t) x of
+  _ => ECast (ELit (Sql.Ast.LitBool b)) (sqlTypeOf sp ns t))
+sqlLit sp ns t (LitTyped x) = case typedLit (sqlTypeOf sp ns t) x of
   IsTextLit l => Done (ELit l)
   TextHasNul => ice (Unadmitted (AdmittedNul WholeInstallation))
 
 -- The installation's sum spelling.
-sums : {0 ar : Nat} -> SqlRender ar -> SumSpelling
+sums : {0 r : Roster} -> {0 ar : Nat} -> SqlRender r ar -> (SumSpelling r)
 sums r = catSums (catalogue r)
 
 listVect : (n : Nat) -> List a -> Lookup (Vect n a)
@@ -205,17 +211,17 @@ mutual
   ||| A term as SQL. Total over every term; an internal error only where the registry's arity and a term's argument
   ||| list disagree, which the term's type rules out.
   export
-  exprSql : SqlRender ar -> Expr ctx tp -> Outcome (SqlExpr ar NotNull)
+  exprSql : SqlRender r ar -> Expr {r} ctx tp -> Outcome (SqlExpr ar NotNull)
   exprSql r (ECol row c) = renderColumn r (rowPos row) (colPos c)
   exprSql r (EParam n t) = stmtParam (statement r) (ByName n) (ParamScalar t)
   exprSql r (EClaim c) = stmtClaim (statement r) c
-  exprSql r (ELit t v) = sqlLit (sqlNames (catalogue r)) t v
+  exprSql r (ELit t v) = sqlLit (catSpell (catalogue r)) (sqlNames (catalogue r)) t v
   exprSql r ETransactionTime = stmtTransactionTime (statement r)
   exprSql r (EStamp k _ as) =
     mapOutcome (\(t, xs) => EFnCall (Installed (Internals (root (sqlNames (catalogue r))) (ClockStamp k))) (t :: xs))
       (both (stmtTransactionTime (statement r)) (argsSql r as))
   exprSql r (EApply f as) = andThen (argsSql r as) (\xs => case listVect (fnArity f) xs of
-    Found v => Done (scalarSql (sqlNames (catalogue r)) f v)
+    Found v => Done (scalarSql (catSpell (catalogue r)) (sqlNames (catalogue r)) f v)
     Missing => ice (LengthsDiffer PairArguments WholeInstallation))
   exprSql r (ECall fn t as) = mapOutcome (catCall (catalogue r) fn t) (namedSql r as)
   exprSql r (EAnd x y ys) = mapOutcome (\(x', y', ys') => joinWith OpAnd x' (y' :: ys')) (both (exprSql r x) (both (exprSql r y) (listSql r ys)))
@@ -225,7 +231,7 @@ mutual
     mapOutcome (\(c', a', b') => ECase ((c', a') ::: []) b') (both (exprSql r c) (both (exprSql r a) (exprSql r b)))
   exprSql r (EIn x v vs) = andThen (exprSql r x) (\x' =>
       let t = exprTy x in mapOutcome (\(l, ls) => EInList x' (l ::: ls))
-        (both (sqlLit (sqlNames (catalogue r)) t v) (gatherAll (sqlLit (sqlNames (catalogue r)) t) vs)))
+        (both (sqlLit (catSpell (catalogue r)) (sqlNames (catalogue r)) t v) (gatherAll (sqlLit (catSpell (catalogue r)) (sqlNames (catalogue r)) t) vs)))
   exprSql r (ESumTag _ x) = mapOutcome (sumTag (sums r)) (exprSql r x)
   exprSql r (ESumField x tag f _) = andThen (exprSql r x) (\x' => sumField (sums r) (exprTy x) x' tag f)
   exprSql r (ESumMake t tag as) = andThen (namedSql r as) (sumMake (sums r) t tag)
@@ -236,23 +242,23 @@ mutual
   exprSql r (ECases x a as) = andThen (both (exprSql r x) (both (armSql r a) (armsSql r as))) (\(x', v, vs) =>
     simpleCase (sumTagOf (sums r) (exprTy x)) (sumTag (sums r) x') v vs)
 
-  argsSql : SqlRender ar -> Args ctx ts -> Outcome (List (SqlExpr ar NotNull))
+  argsSql : SqlRender r ar -> Args {r} ctx ts -> Outcome (List (SqlExpr ar NotNull))
   argsSql _ ArgNil = Done []
   argsSql r (ArgCons x xs) = mapOutcome (\(x', xs') => x' :: xs') (both (exprSql r x) (argsSql r xs))
 
-  namedSql : SqlRender ar -> NamedArgs ctx -> Outcome (List (String, SqlExpr ar NotNull))
+  namedSql : SqlRender r ar -> NamedArgs {r} ctx -> Outcome (List (String, SqlExpr ar NotNull))
   namedSql _ NamedNil = Done []
   namedSql r (NamedCons n _ x xs) = mapOutcome (\(x', xs') => (n, x') :: xs') (both (exprSql r x) (namedSql r xs))
 
-  listSql : SqlRender ar -> List (Expr ctx tp) -> Outcome (List (SqlExpr ar NotNull))
+  listSql : SqlRender r ar -> List (Expr {r} ctx tp) -> Outcome (List (SqlExpr ar NotNull))
   listSql _ [] = Done []
   listSql r (x :: xs) = mapOutcome (\(x', xs') => x' :: xs') (both (exprSql r x) (listSql r xs))
 
   -- Each arm's tag and value.
-  armSql : SqlRender ar -> CaseArm ctx tp -> Outcome (String, SqlExpr ar NotNull)
+  armSql : SqlRender r ar -> CaseArm {r} ctx tp -> Outcome (String, SqlExpr ar NotNull)
   armSql r (MkCaseArm h v) = mapOutcome (\v' => (h, v')) (exprSql r v)
 
-  armsSql : SqlRender ar -> List (CaseArm ctx tp) -> Outcome (List (String, SqlExpr ar NotNull))
+  armsSql : SqlRender r ar -> List (CaseArm {r} ctx tp) -> Outcome (List (String, SqlExpr ar NotNull))
   armsSql _ [] = Done []
   armsSql r (y :: ys) = mapOutcome (\(y', ys') => y' :: ys') (both (armSql r y) (armsSql r ys))
 

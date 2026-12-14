@@ -13,12 +13,12 @@ import Grizzle.Logical.Rel
 ||| A checked projection offered to one consumer principal. The digest identifies the definition and its policy.
 ||| RelRef carries the qualified heading and all ordered keys, primary key first.
 public export
-data PublishedRelation : Type where
-  Publish : {0 h : Heading} -> (recipient : RootName) -> (principal : UserName) -> (definition : Digest)
-         -> RelRef h -> PublishedRelation
+data PublishedRelation : (0 r : Roster) -> Type where
+  Publish : {0 h : Heading r} -> (recipient : RootName) -> (principal : UserName) -> (definition : Digest)
+         -> RelRef h -> PublishedRelation r
 
 public export
-record ReadDependency where
+record ReadDependency (0 r : Roster) where
   constructor Reads
   publisher : RootName
-  required : PublishedRelation
+  required : PublishedRelation r

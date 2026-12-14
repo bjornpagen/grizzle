@@ -11,6 +11,7 @@ module Grizzle.Check.Schema.Fold
 import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.Schema.Names
 import Grizzle.TypeSpelling
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
@@ -25,20 +26,20 @@ import Grizzle.Check.Schema.Verdict
 ||| The types a monoid's plane is of: count counts into a natural; sum adds an exact integer (its sum past the type
 ||| refuses the write, 22003, never wraps); max keeps the greater integer.
 public export
-data Carries : MonoidDesc -> ScalarTy -> Type where
-  CountNatural : Carries MonoidCount TyNatural
-  SumInt2 : Carries MonoidSum TyInt2
-  SumInt4 : Carries MonoidSum TyInt4
-  SumInt8 : Carries MonoidSum TyInt8
-  SumNatural : Carries MonoidSum TyNatural
-  MaxInt2 : Carries MonoidMax TyInt2
-  MaxInt4 : Carries MonoidMax TyInt4
-  MaxInt8 : Carries MonoidMax TyInt8
-  MaxNatural : Carries MonoidMax TyNatural
+data Carries : MonoidDesc -> (ScalarTy r) -> Type where
+  CountNatural : Carries {r} MonoidCount TyNatural
+  SumInt2 : Carries {r} MonoidSum TyInt2
+  SumInt4 : Carries {r} MonoidSum TyInt4
+  SumInt8 : Carries {r} MonoidSum TyInt8
+  SumNatural : Carries {r} MonoidSum TyNatural
+  MaxInt2 : Carries {r} MonoidMax TyInt2
+  MaxInt4 : Carries {r} MonoidMax TyInt4
+  MaxInt8 : Carries {r} MonoidMax TyInt8
+  MaxNatural : Carries {r} MonoidMax TyNatural
 
 ||| Whether a monoid admits a type, with the proof.
 public export
-carries : (m : MonoidDesc) -> (t : ScalarTy) -> Lookup (Carries m t)
+carries : (m : MonoidDesc) -> (t : (ScalarTy r)) -> Lookup (Carries {r} m t)
 carries MonoidCount TyNatural = Found CountNatural
 carries MonoidSum TyInt2 = Found SumInt2
 carries MonoidSum TyInt4 = Found SumInt4
@@ -53,7 +54,7 @@ carries _ _ = Missing
 ||| A monoid's identity on a type it admits: what its plane holds over no member (count's and sum's 0, max's least
 ||| value of its type).
 public export
-identity : Carries m t -> Integer
+identity : Carries {r} m t -> Integer
 identity CountNatural = 0
 identity SumInt2 = 0
 identity SumInt4 = 0
@@ -145,13 +146,13 @@ record SequenceAt where
 
 ||| A fold admitted: its family, its monoid over its plane's type, its step, its pair and its end.
 public export
-record FoldAt where
+record FoldAt (0 r : Roster) where
   constructor MkFoldAt
   family : String
   sequence : SequenceAt
   monoid : MonoidDesc
-  plane : ScalarTy
-  admits : Carries monoid plane
+  plane : (ScalarTy r)
+  admits : Carries {r} monoid plane
   step : StepAt monoid
   pair : PairAt
   end : Name
@@ -171,7 +172,7 @@ attributeNamed : List BaseAttributeDesc -> String -> Lookup BaseAttributeDesc
 attributeNamed as n = findFirst (\a => a.name.text == n) as
 
 ||| A plane's type from an attribute's: the scalar types a monoid may carry, as themselves.
-planeType : TypeDesc -> Lookup ScalarTy
+planeType : TypeDesc -> Lookup (ScalarTy r)
 planeType (TypeScalar ScalarInt2) = Found TyInt2
 planeType (TypeScalar ScalarInt4) = Found TyInt4
 planeType (TypeScalar ScalarInt8) = Found TyInt8
@@ -269,13 +270,13 @@ checkSequence sameType layers c rp m slots w = case (relationNamed layers m.rela
       _ => False
 
 -- An accumulator's refusals against its plane: none where it is of the plane's type, written as accumulated, from
--- the monoid's identity.
-accumulatorRefusals : (fold : QualName) -> JsonPath -> (plane : ScalarTy) -> Carries m plane -> List BaseAttributeDesc
+-- the monoid's identity. A plane is a built-in integer type (planeType), so its spelling names no slot.
+accumulatorRefusals : (fold : QualName) -> JsonPath -> (plane : (ScalarTy r)) -> Carries {r} m plane -> List BaseAttributeDesc
                    -> Name -> List Refusal
 accumulatorRefusals f rp plane admits as a = case attributeNamed as a.text of
   Missing => [refuseAt rp (FamilyRefused f (FoldNotAccumulated a))]
   Found b =>
-    if not (case planeType b.type of { Found t => t == plane; Missing => False }) then [refuseAt rp (FamilyRefused f (FoldPlaneType a (spellTy plane)))]
+    if not (case planeType b.type of { Found t => t == plane; Missing => False }) then [refuseAt rp (FamilyRefused f (FoldPlaneType a (spellIn slotSpeller plane)))]
     else if not (isAccumulated b.writing) then [refuseAt rp (FamilyRefused f (FoldNotAccumulated a))]
     else if not (case startOf b.writing of { Found v => v == identity admits; Missing => False }) then [refuseAt rp (FamilyRefused f (FoldStartNotIdentity a))]
     else []
@@ -304,7 +305,7 @@ stepShape m rest = case readsValue m of
 export
 checkFold : List (Nat, SchemaDesc) -> (sequences : List (String, Lookup SequenceAt)) -> (fold : QualName)
          -> (rule : JsonPath) -> (family : Name) -> (monoid : MonoidDesc) -> (step : SideDesc) -> (end : SideDesc)
-         -> Verdict FoldAt
+         -> Verdict (FoldAt r)
 checkFold layers sequences f rp family m step end = case lookupAssoc family.text sequences of
   Missing => declinedAt (rp ++ [AtKey "family"]) (FamilyRefused f (FoldFamilyNotSequence family))
   Found Missing => declinedAt (rp ++ [AtKey "family"]) (FamilyRefused f (FoldFamilyRefused family))
@@ -330,17 +331,17 @@ checkFold layers sequences f rp family m step end = case lookupAssoc family.text
         _ => declinedAt rp (NotImplemented FoldOverDerivedOrImported)
       _ => refused FoldStepNotMember
   where
-    refused : FamilyRule -> Verdict FoldAt
+    refused : FamilyRule -> Verdict (FoldAt r)
     refused k = declinedAt rp (FamilyRefused f k)
 
     -- the plane's type: count's natural, else its value's
-    planeOf : {0 m' : MonoidDesc} -> List BaseAttributeDesc -> StepAt m' -> Lookup ScalarTy
+    planeOf : {0 m' : MonoidDesc} -> List BaseAttributeDesc -> StepAt m' -> Lookup (ScalarTy r)
     planeOf _ StepOne = Found TyNatural
     planeOf mas (StepValue _ x) = case attributeNamed mas x.text of
       Found b => planeType b.type
       Missing => Missing
 
-    planed : SequenceAt -> List BaseAttributeDesc -> List BaseAttributeDesc -> StepAt m -> PairAt -> Name -> Verdict FoldAt
+    planed : SequenceAt -> List BaseAttributeDesc -> List BaseAttributeDesc -> StepAt m -> PairAt -> Name -> Verdict (FoldAt r)
     planed sq mas oas st pr e =
       let carrierRefused = refused (FoldCarrier m (case st of { StepOne => e; StepValue _ x => x })) in
       case planeOf mas st of

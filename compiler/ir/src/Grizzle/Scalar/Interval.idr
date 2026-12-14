@@ -41,7 +41,7 @@ bounds Unbounded = Missing
 
 ||| PostgreSQL's integral types' ranges; a natural is an int8 of at least zero (the domain grizzle stores it in).
 export
-tyInterval : ScalarTy -> Interval
+tyInterval : (ScalarTy r) -> Interval
 tyInterval TyInt2 = Between (-32768) 32767
 tyInterval TyInt4 = Between (-2147483648) 2147483647
 tyInterval TyInt8 = Between (-9223372036854775808) 9223372036854775807
@@ -50,7 +50,7 @@ tyInterval _ = Unbounded
 
 ||| Whether a type is integral: its values are the integers of its interval.
 export
-integral : ScalarTy -> Bool
+integral : (ScalarTy r) -> Bool
 integral t = case tyInterval t of
   Between _ _ => True
   Unbounded => False
@@ -116,7 +116,7 @@ narrowExcept _ Unbounded = Unbounded
 ||| integral cast's argument's own, and a text length's bound. Unbounded for every other function, so its overflow is
 ||| never proved by an interval it does not compute.
 export
-applyInterval : ScalarFn -> List Interval -> Interval
+applyInterval : (ScalarFn r) -> List Interval -> Interval
 applyInterval (FnArith Add _) [Between a b, Between c d] = Between (a + c) (b + d)
 applyInterval (FnArith Sub _) [Between a b, Between c d] = Between (a - d) (b - c)
 applyInterval (FnArith Neg _) [Between a b] = Between (negate b) (negate a)
@@ -133,5 +133,5 @@ applyInterval _ _ = Unbounded
 ||| A result's interval once its type holds it (a result that would leave its type raises instead, so a term whose
 ||| preconditions are proved lies within it).
 export
-clampTo : ScalarTy -> Interval -> Interval
+clampTo : (ScalarTy r) -> Interval -> Interval
 clampTo t i = if within i (tyInterval t) then i else tyInterval t

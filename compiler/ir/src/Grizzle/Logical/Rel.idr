@@ -5,6 +5,7 @@ import Decidable.Equality
 import Data.Bits
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.Schema.Names
 import Grizzle.Scalar.Registry
 import Grizzle.Name
 import Grizzle.Logical.Expr
@@ -33,7 +34,7 @@ import Grizzle.Logical.Expr
 
 ||| A relation bound by an enclosing `Let` or `Fix`: its position in the relation environment, proved.
 public export
-data LetIx : List Heading -> Heading -> Type where
+data LetIx : List (Heading r) -> (Heading r) -> Type where
   MkLetIx : (pos : Nat) -> (0 prf : headingAt renv pos = Found h) -> LetIx renv h
 
 export
@@ -42,7 +43,7 @@ letPos (MkLetIx p _) = p
 
 ||| What a digest field digests (Scalar.Registry's sha256Text and sha256Bytes): a text's UTF-8 bytes, or a bytea's own.
 public export
-data Digested : ScalarTy -> Type where
+data Digested : (ScalarTy r) -> Type where
   DigestsText : Digested TyText
   DigestsBytes : Digested TyBytea
 
@@ -50,8 +51,8 @@ data Digested : ScalarTy -> Type where
 ||| relation's own declared field (`generated(sha256, Crypto.sha256(row.text))`), never one grizzle computes; a derived
 ||| head carries it while it copies both fields from one row (`headDigests`).
 public export
-data DigestOf : Heading -> Type where
-  MkDigestOf : {tp : ScalarTy} -> Digested tp -> (digest : ColIx h TySha256) -> (source : ColIx h tp) -> DigestOf h
+data DigestOf : (Heading r) -> Type where
+  MkDigestOf : {tp : (ScalarTy r)} -> Digested {r} tp -> (digest : ColIx h TySha256) -> (source : ColIx h tp) -> DigestOf h
 
 -- Two links of one heading at the same positions are one link (a position's type is the heading's).
 export
@@ -62,8 +63,8 @@ Eq (DigestOf h) where
 ||| attribute positions; the primary key first, then every other key) and its declared digest fields. The builder reads
 ||| all four from the checked schema, so a reference agrees with its declaration.
 public export
-data RelRef : Heading -> Type where
-  MkRelRef : (rel : QualName) -> (hd : Heading) -> (keys : NonEmpty (NonEmpty Nat)) -> (digests : List (DigestOf hd))
+data RelRef : (Heading r) -> Type where
+  MkRelRef : (rel : QualName) -> (hd : (Heading r)) -> (keys : NonEmpty (NonEmpty Nat)) -> (digests : List (DigestOf {r} hd))
           -> RelRef hd
 
 export
@@ -81,8 +82,8 @@ relRefDigests (MkRelRef _ _ _ ds) = ds
 ||| A derived relation of the catalogue: its name, its heading and its keys. No table holds its rows: it is no RelRef,
 ||| so nothing that reads a table by name (Plan.Rel's TableRead holds a RelRef) can be given one.
 public export
-data DerivedRef : Heading -> Type where
-  MkDerivedRef : (rel : QualName) -> (hd : Heading) -> (keys : NonEmpty (NonEmpty Nat)) -> DerivedRef hd
+data DerivedRef : (Heading r) -> Type where
+  MkDerivedRef : (rel : QualName) -> (hd : (Heading r)) -> (keys : NonEmpty (NonEmpty Nat)) -> DerivedRef {r} hd
 
 export
 derivedRefName : DerivedRef h -> QualName
@@ -113,7 +114,7 @@ Ord RowsSource where
   compare (RowsOfParam a) (RowsOfParam b) = compare a b
 
 public export
-data Atom : List Heading -> List Heading -> Heading -> Type where
+data Atom : List (Heading r) -> List (Heading r) -> (Heading r) -> Type where
   ||| A stored relation of the catalogue: a table the installation creates (base or imported), read by its name.
   AtomRel : RelRef h -> Atom renv cenv h
   ||| A derived relation: no table holds its rows, so it is read only through its definition (a program reads its
@@ -121,19 +122,20 @@ data Atom : List Heading -> List Heading -> Heading -> Type where
   ||| planner never reads it by name: Plan.Rel refuses it, never a TableRead.
   AtomDerived : DerivedRef h -> Atom renv cenv h
   ||| A relation an enclosing `Let` or `Fix` binds (the recursion's own rows are `Fix`'s binding).
-  AtomLet : (hd : Heading) -> LetIx renv hd -> Atom renv cenv hd
+  AtomLet : (hd : (Heading r)) -> LetIx {r} renv hd -> Atom renv cenv hd
+  ||| A rows parameter of the program (a load reads the rows COPY wrote).
   ||| Rows a statement binds as arrays: a rows parameter of the program (a load reads the rows COPY wrote), or a nested
   ||| read's parent rows (RowsSource).
-  AtomRows : (source : RowsSource) -> (hd : Heading) -> Atom renv cenv hd
+  AtomRows : (source : RowsSource) -> (hd : (Heading r)) -> Atom {r} renv cenv hd
   ||| A constant relation written inline: its rows, one literal per attribute in the heading's order.
-  AtomValues : (hd : Heading) -> List (LitRow (attributes hd)) -> Atom renv cenv hd
+  AtomValues : (hd : (Heading r)) -> List (LitRow {r} (attributes hd)) -> Atom renv cenv hd
   ||| A declared set-returning function, its arguments over the correlation context.
-  AtomCall : (fn : String) -> (hd : Heading) -> NamedArgs cenv -> Atom renv cenv hd
+  AtomCall : (fn : String) -> (hd : (Heading r)) -> NamedArgs {r} cenv -> Atom renv cenv hd
 
 ||| The atoms of a region, first atom deepest: after atoms h1 .. hn the region's row context is hn :: .. :: h1 :: cenv,
 ||| so atom i (0-based, in the rule's order) is row n - 1 - i and the correlation rows follow at n and above.
 public export
-data Atoms : List Heading -> List Heading -> List Heading -> Type where
+data Atoms : List (Heading r) -> List (Heading r) -> List (Heading r) -> Type where
   AtomsNil : Atoms renv cenv cenv
   AtomsSnoc : Atoms renv cenv mid -> Atom renv cenv h -> Atoms renv cenv (h :: mid)
 
@@ -190,30 +192,32 @@ Eq AggFn where
 ||| timestamptz, text, inet and bytea, an enumeration whose order the author declared), and so whether a min or a max of it
 ||| is defined. A refinement is ordered as its base is (`RefinedExtreme`).
 public export
-hasExtremes : ScalarTy -> Bool
-hasExtremes TyInt2 = True
-hasExtremes TyInt4 = True
-hasExtremes TyInt8 = True
-hasExtremes TyNatural = True
-hasExtremes TyFloat4 = True
-hasExtremes TyFloat8 = True
-hasExtremes (TyNumeric _) = True
-hasExtremes TyMoney = True
-hasExtremes TyDate = True
-hasExtremes TyTimestamp = True
-hasExtremes TyText = True
-hasExtremes TyInet = True
-hasExtremes TyBytea = True
-hasExtremes TySha256 = True
-hasExtremes (TyEnum _ Ordered) = True
-hasExtremes _ = False
+hasExtremes : RosterSpell r -> ScalarTy r -> Bool
+hasExtremes _ TyInt2 = True
+hasExtremes _ TyInt4 = True
+hasExtremes _ TyInt8 = True
+hasExtremes _ TyNatural = True
+hasExtremes _ TyFloat4 = True
+hasExtremes _ TyFloat8 = True
+hasExtremes _ (TyNumeric _) = True
+hasExtremes _ TyMoney = True
+hasExtremes _ TyDate = True
+hasExtremes _ TyTimestamp = True
+hasExtremes _ TyText = True
+hasExtremes _ TyInet = True
+hasExtremes _ TyBytea = True
+hasExtremes _ TySha256 = True
+hasExtremes sp (TyEnum d) = case sp.enumOrder d of
+  Ordered => True
+  Unordered => False
+hasExtremes _ _ = False
 
 ||| The aggregates grizzle writes, at an argument type, with their result type, as PostgreSQL 19 defines them
 ||| (pg_aggregate's sum, avg, min and max over one argument, and count(*), int8 whatever it counts). A min or a max is one
 ||| of its inputs, so it keeps its argument's type (a typmod, a natural, a refinement); a sum and a mean are new values at
 ||| PostgreSQL's result type. No other pair is a typing, so an aggregate PostgreSQL does not define is unwritable.
 public export
-data AggTyping : AggFn -> ScalarTy -> ScalarTy -> Type where
+data AggTyping : AggFn -> (ScalarTy r) -> (ScalarTy r) -> Type where
   CountRows : AggTyping AggCount t TyInt8
   SumInt2 : AggTyping AggSum TyInt2 TyInt8
   SumInt4 : AggTyping AggSum TyInt4 TyInt8
@@ -230,60 +234,60 @@ data AggTyping : AggFn -> ScalarTy -> ScalarTy -> Type where
   MeanNumeric : AggTyping AggMean (TyNumeric p) (TyNumeric NumericAny)
   MeanFloat4 : AggTyping AggMean TyFloat4 TyFloat8
   MeanFloat8 : AggTyping AggMean TyFloat8 TyFloat8
-  MinOf : (0 ordered : hasExtremes t = True) -> AggTyping AggMin t t
-  MaxOf : (0 ordered : hasExtremes t = True) -> AggTyping AggMax t t
+  MinOf : {0 sp : RosterSpell r} -> (0 ordered : hasExtremes sp t = True) -> AggTyping AggMin t t
+  MaxOf : {0 sp : RosterSpell r} -> (0 ordered : hasExtremes sp t = True) -> AggTyping AggMax t t
   ||| A min or a max of a refinement's values: one of them, ordered as its base `b` is.
-  RefinedMin : (0 ordered : hasExtremes b = True) -> AggTyping AggMin (TyRefinement q) (TyRefinement q)
-  RefinedMax : (0 ordered : hasExtremes b = True) -> AggTyping AggMax (TyRefinement q) (TyRefinement q)
+  RefinedMin : {0 sp : RosterSpell r} -> (0 ordered : hasExtremes sp b = True) -> AggTyping AggMin (TyRefinement q) (TyRefinement q)
+  RefinedMax : {0 sp : RosterSpell r} -> (0 ordered : hasExtremes sp b = True) -> AggTyping AggMax (TyRefinement q) (TyRefinement q)
 
 ||| An aggregate's typing at an argument type, when PostgreSQL defines it: its result type and the proof. A refinement's
 ||| min or max is decided on its base (`base`, the refinement's base type the caller read from the schema); a sum or a
 ||| mean of a refinement's values is not one of them, so the caller reads it at the base (`atBase`) first.
 public export
-data AggDecision : AggFn -> ScalarTy -> Type where
-  AggDefined : (result : ScalarTy) -> (0 typing : AggTyping fn t result) -> AggDecision fn t
+data AggDecision : AggFn -> (ScalarTy r) -> Type where
+  AggDefined : (result : (ScalarTy r)) -> (0 typing : AggTyping {r} fn t result) -> AggDecision fn t
   AggUndefined : AggDecision fn t
 
-extremeOf : (fn : AggFn) -> (t : ScalarTy) -> (0 ordered : hasExtremes t = True) -> AggDecision fn t
+extremeOf : {0 r : Roster} -> {0 sp : RosterSpell r} -> (fn : AggFn) -> (t : ScalarTy r) -> (0 ordered : hasExtremes sp t = True) -> AggDecision {r} fn t
 extremeOf AggMin t ok = AggDefined t (MinOf ok)
 extremeOf AggMax t ok = AggDefined t (MaxOf ok)
 extremeOf _ _ _ = AggUndefined
 
 export
-aggTypingOf : (fn : AggFn) -> (t : ScalarTy) -> (base : ScalarTy) -> AggDecision fn t
-aggTypingOf AggCount t _ = AggDefined TyInt8 CountRows
-aggTypingOf AggSum TyInt2 _ = AggDefined TyInt8 SumInt2
-aggTypingOf AggSum TyInt4 _ = AggDefined TyInt8 SumInt4
-aggTypingOf AggSum TyInt8 _ = AggDefined (TyNumeric NumericAny) SumInt8
-aggTypingOf AggSum TyNatural _ = AggDefined (TyNumeric NumericAny) SumNatural
-aggTypingOf AggSum (TyNumeric _) _ = AggDefined (TyNumeric NumericAny) SumNumeric
-aggTypingOf AggSum TyFloat4 _ = AggDefined TyFloat4 SumFloat4
-aggTypingOf AggSum TyFloat8 _ = AggDefined TyFloat8 SumFloat8
-aggTypingOf AggSum TyMoney _ = AggDefined TyMoney SumMoney
-aggTypingOf AggMean TyInt2 _ = AggDefined (TyNumeric NumericAny) MeanInt2
-aggTypingOf AggMean TyInt4 _ = AggDefined (TyNumeric NumericAny) MeanInt4
-aggTypingOf AggMean TyInt8 _ = AggDefined (TyNumeric NumericAny) MeanInt8
-aggTypingOf AggMean TyNatural _ = AggDefined (TyNumeric NumericAny) MeanNatural
-aggTypingOf AggMean (TyNumeric _) _ = AggDefined (TyNumeric NumericAny) MeanNumeric
-aggTypingOf AggMean TyFloat4 _ = AggDefined TyFloat8 MeanFloat4
-aggTypingOf AggMean TyFloat8 _ = AggDefined TyFloat8 MeanFloat8
-aggTypingOf AggMin (TyRefinement q) base with (hasExtremes base) proof ok
+aggTypingOf : (sp : RosterSpell r) -> (fn : AggFn) -> (t : ScalarTy r) -> (base : ScalarTy r) -> AggDecision {r} fn t
+aggTypingOf sp AggCount t _ = AggDefined TyInt8 CountRows
+aggTypingOf sp AggSum TyInt2 _ = AggDefined TyInt8 SumInt2
+aggTypingOf sp AggSum TyInt4 _ = AggDefined TyInt8 SumInt4
+aggTypingOf sp AggSum TyInt8 _ = AggDefined (TyNumeric NumericAny) SumInt8
+aggTypingOf sp AggSum TyNatural _ = AggDefined (TyNumeric NumericAny) SumNatural
+aggTypingOf sp AggSum (TyNumeric _) _ = AggDefined (TyNumeric NumericAny) SumNumeric
+aggTypingOf sp AggSum TyFloat4 _ = AggDefined TyFloat4 SumFloat4
+aggTypingOf sp AggSum TyFloat8 _ = AggDefined TyFloat8 SumFloat8
+aggTypingOf sp AggSum TyMoney _ = AggDefined TyMoney SumMoney
+aggTypingOf sp AggMean TyInt2 _ = AggDefined (TyNumeric NumericAny) MeanInt2
+aggTypingOf sp AggMean TyInt4 _ = AggDefined (TyNumeric NumericAny) MeanInt4
+aggTypingOf sp AggMean TyInt8 _ = AggDefined (TyNumeric NumericAny) MeanInt8
+aggTypingOf sp AggMean TyNatural _ = AggDefined (TyNumeric NumericAny) MeanNatural
+aggTypingOf sp AggMean (TyNumeric _) _ = AggDefined (TyNumeric NumericAny) MeanNumeric
+aggTypingOf sp AggMean TyFloat4 _ = AggDefined TyFloat8 MeanFloat4
+aggTypingOf sp AggMean TyFloat8 _ = AggDefined TyFloat8 MeanFloat8
+aggTypingOf sp AggMin (TyRefinement q) base with (hasExtremes sp base) proof ok
   _ | True = AggDefined (TyRefinement q) (RefinedMin ok)
   _ | False = AggUndefined
-aggTypingOf AggMax (TyRefinement q) base with (hasExtremes base) proof ok
+aggTypingOf sp AggMax (TyRefinement q) base with (hasExtremes sp base) proof ok
   _ | True = AggDefined (TyRefinement q) (RefinedMax ok)
   _ | False = AggUndefined
-aggTypingOf fn t _ with (hasExtremes t) proof ok
+aggTypingOf sp fn t _ with (hasExtremes sp t) proof ok
   _ | True = extremeOf fn t ok
   _ | False = AggUndefined
 
 ||| The output of an aggregation (γ), one column per attribute of its heading: a grouping term, or an aggregate of a
 ||| term over the group's rows at a typing PostgreSQL defines, its result its attribute's type.
 public export
-data Grouping : List Heading -> List Attribute -> Type where
+data Grouping : List (Heading r) -> List (Attribute r) -> Type where
   GroupNil : Grouping ctx []
   GroupKey : Expr ctx (attributeTy f) -> Grouping ctx fs -> Grouping ctx (f :: fs)
-  GroupAgg : (fn : AggFn) -> {a : ScalarTy} -> Expr ctx a -> (0 typing : AggTyping fn a (attributeTy f))
+  GroupAgg : (fn : AggFn) -> {a : (ScalarTy r)} -> Expr {r} ctx a -> (0 typing : AggTyping fn a (attributeTy f))
           -> Grouping ctx fs -> Grouping ctx (f :: fs)
 
 export
@@ -299,13 +303,13 @@ data Direction : Type where
 
 ||| One key of an order: a term over the ordered row, and its direction.
 public export
-data OrderKey : List Heading -> Type where
-  MkOrderKey : {tp : ScalarTy} -> Expr ctx tp -> Direction -> OrderKey ctx
+data OrderKey : List (Heading r) -> Type where
+  MkOrderKey : {tp : (ScalarTy r)} -> Expr {r} ctx tp -> Direction -> OrderKey ctx
 
 ||| An order: at least one key. The builder completes every order a result leaves the database by with the ordered
 ||| relation's key, so ties never decide a row's position.
 public export
-record OrderBy (ctx : List Heading) where
+record OrderBy (ctx : List (Heading r)) where
   constructor MkOrderBy
   firstKey : OrderKey ctx
   laterKeys : List (OrderKey ctx)
@@ -319,7 +323,7 @@ orderMask (MkOrderBy k ks) = maskUnions (map keyMask (k :: ks))
 
 ||| How many rows an order keeps.
 public export
-data Limit : List Heading -> Type where
+data Limit : List (Heading r) -> Type where
   Unlimited : Limit cenv
   ||| At most this many rows (an int8 literal or parameter, or an outer row's term).
   LimitTo : Expr cenv TyInt8 -> Limit cenv
@@ -332,7 +336,7 @@ limitMask (LimitTo e) = exprMask e
 ||| How an order takes its rows: exactly, then at most a limit; or nearest first (a vector distance an approximate index
 ||| answers, whose answer may differ from the exact one), which takes a limit always.
 public export
-data OrderSpec : List Heading -> Heading -> Type where
+data OrderSpec : List (Heading r) -> (Heading r) -> Type where
   ExactOrder : OrderBy (h :: cenv) -> Limit cenv -> OrderSpec cenv h
   NearestFirst : OrderBy (h :: cenv) -> (limit : Expr cenv TyInt8) -> OrderSpec cenv h
 
@@ -376,13 +380,13 @@ Eq DKind where
 
 ||| A dependent join's output: the left heading for ⋉ and ▷, a projection over the pair for ⋈.
 public export
-data DOut : DKind -> List Heading -> Heading -> Heading -> Heading -> Type where
-  SemiOut : DOut DSemi cenv l r l
-  AntiOut : DOut DAnti cenv l r l
-  InnerOut : (hd : Heading) -> Proj (r :: l :: cenv) (attributes hd) -> DOut DInner cenv l r hd
+data DOut : DKind -> List (Heading r) -> (Heading r) -> (Heading r) -> (Heading r) -> Type where
+  SemiOut : DOut DSemi cenv l rh l
+  AntiOut : DOut DAnti cenv l rh l
+  InnerOut : (hd : (Heading r)) -> Proj {r} (rh :: l :: cenv) (attributes hd) -> DOut DInner cenv l rh hd
 
 export
-doutMask : DOut k cenv l r h -> ThinMask
+doutMask : DOut k cenv l rh h -> ThinMask
 doutMask (InnerOut _ p) = maskDrop 2 (projMask p)
 doutMask _ = maskEmpty
 
@@ -409,13 +413,13 @@ mutual
   ||| A relational term. Each node stores its mask (`MaskOf`), its formula a function of its own terms and its
   ||| children's masks; the smart constructors (`mkJoin`, ...) compute it.
   public export
-  data Rel : List Heading -> List Heading -> Heading -> Type where
+  data Rel : List (Heading r) -> List (Heading r) -> (Heading r) -> Type where
     ||| One match region: π_head σ_selection (atom_1 ⋈ .. ⋈ atom_n), its head a set or a bag.
-    Join : (hd : Heading) -> (atoms : Atoms renv cenv out) -> (selection : List (Expr out TyBool))
+    Join : (hd : (Heading r)) -> (atoms : Atoms {r} renv cenv out) -> (selection : List (Expr out TyBool))
         -> (p : Proj out (attributes hd)) -> SetOrBag -> MaskOf (regionMask atoms selection p) -> Rel renv cenv hd
     ||| γ: one row per distinct grouping, its aggregates over the input rows of that grouping. With no grouping term it
     ||| is one row (the builder admits only aggregates defined on no row there: count).
-    GroupBy : (hd : Heading) -> (input : Rel renv cenv l) -> (g : Grouping (l :: cenv) (attributes hd))
+    GroupBy : (hd : (Heading r)) -> (input : Rel {r} renv cenv l) -> (g : Grouping (l :: cenv) (attributes hd))
            -> MaskOf (maskUnion (relMask input) (maskDrop 1 (groupingMask g))) -> Rel renv cenv hd
     ||| The input in an order, then at most a limit of its rows.
     OrderLimit : (input : Rel renv cenv h) -> (spec : OrderSpec cenv h)
@@ -430,7 +434,7 @@ mutual
     Let : (bound : Rel renv cenv l) -> (body : Rel (l :: renv) cenv h)
        -> MaskOf (maskUnion (relMask bound) (relMask body)) -> Rel renv cenv h
     ||| A dependent join: the right side under the left row.
-    DJoin : (k : DKind) -> (left : Rel renv cenv l) -> (right : Rel renv (l :: cenv) r) -> (out : DOut k cenv l r h)
+    DJoin : (k : DKind) -> (left : Rel renv cenv l) -> (right : Rel renv (l :: cenv) rh) -> (out : DOut k cenv l rh h)
          -> MaskOf (maskUnion (relMask left) (maskUnion (maskDrop 1 (relMask right)) (doutMask out)))
          -> Rel renv cenv h
 
@@ -461,12 +465,12 @@ moved : MaskOf f -> (0 same : f = g) -> MaskOf g
 moved (MkMaskOf m prf) same = MkMaskOf m (trans prf same)
 
 public export
-mkJoin : (hd : Heading) -> Atoms renv cenv out -> List (Expr out TyBool) -> Proj out (attributes hd) -> SetOrBag
+mkJoin : (hd : (Heading r)) -> Atoms {r} renv cenv out -> List (Expr out TyBool) -> Proj out (attributes hd) -> SetOrBag
       -> Rel renv cenv hd
 mkJoin hd atoms sel p sb = Join hd atoms sel p sb (freshMask _)
 
 public export
-mkGroupBy : (hd : Heading) -> Rel renv cenv l -> Grouping (l :: cenv) (attributes hd) -> Rel renv cenv hd
+mkGroupBy : (hd : (Heading r)) -> Rel {r} renv cenv l -> Grouping (l :: cenv) (attributes hd) -> Rel renv cenv hd
 mkGroupBy hd input g = GroupBy hd input g (freshMask _)
 
 public export
@@ -486,7 +490,7 @@ mkLet : Rel renv cenv l -> Rel (l :: renv) cenv h -> Rel renv cenv h
 mkLet bound body = Let bound body (freshMask _)
 
 public export
-mkDJoin : (k : DKind) -> Rel renv cenv l -> Rel renv (l :: cenv) r -> DOut k cenv l r h -> Rel renv cenv h
+mkDJoin : (k : DKind) -> Rel renv cenv l -> Rel renv  (l :: cenv) rh -> DOut k cenv l rh h -> Rel renv cenv h
 mkDJoin k left right out = DJoin k left right out (freshMask _)
 
 ||| A term's rows by its form: a set (a set-headed region, an aggregation, a union, a recursion; an order and limit, a
@@ -560,22 +564,22 @@ letUses body = usesOf Z body
 mutual
   ||| A result's type: a flat heading and, per nested relation, its name, its cardinality and its own result type.
   public export
-  data OutTy : Type where
-    OutNode : Heading -> List OutChild -> OutTy
+  data OutTy : (0 r : Roster) -> Type where
+    OutNode : (Heading r) -> List (OutChild r) -> (OutTy r)
 
   public export
-  data OutChild : Type where
-    MkOutChild : (childName : String) -> Cardinality -> OutTy -> OutChild
+  data OutChild : (0 r : Roster) -> Type where
+    MkOutChild : (childName : String) -> Cardinality -> (OutTy r) -> (OutChild r)
 
 ||| A column of a heading a result is ordered by, and its direction.
 public export
-data ColOrder : Heading -> Type where
-  MkColOrder : {tp : ScalarTy} -> ColIx h tp -> Direction -> ColOrder h
+data ColOrder : (Heading r) -> Type where
+  MkColOrder : {tp : (ScalarTy r)} -> ColIx {r} h tp -> Direction -> ColOrder h
 
 ||| The order a result leaves the database in: its result key ascending (the canonical order; the key is the analysis'
 ||| to find), or the columns its author stated, completed by the result key so ties never decide a position.
 public export
-data ResultOrder : Heading -> Type where
+data ResultOrder : (Heading r) -> Type where
   ByResultKey : ResultOrder h
   ByColumns : NonEmpty (ColOrder h) -> ResultOrder h
 
@@ -585,12 +589,12 @@ mutual
   ||| child is ordered by its canonical order (tie-broken by its key); a `One` child holds exactly one row per parent
   ||| row, which the builder proves.
   public export
-  data NestedPlan : List Heading -> List Heading -> OutTy -> Type where
+  data NestedPlan : List (Heading r) -> List (Heading r) -> (OutTy r) -> Type where
     MkNestedPlan : (root : Rel renv cenv h) -> ResultOrder h -> Children renv (h :: cenv) cs
                 -> NestedPlan renv cenv (OutNode h cs)
 
   public export
-  data Children : List Heading -> List Heading -> List OutChild -> Type where
+  data Children : List (Heading r) -> List (Heading r) -> List (OutChild r) -> Type where
     NoChildren : Children renv ctx []
     Child : (childName : String) -> (card : Cardinality) -> NestedPlan renv ctx t -> Children renv ctx cs
          -> Children renv ctx (MkOutChild childName card t :: cs)
@@ -602,23 +606,23 @@ mutual
 ||| What an atom reads, for the closure: a catalogue relation (two occurrences of one relation have one identity), a
 ||| let-bound relation (identified by its environment position), a rows parameter, a constant relation or a call.
 public export
-data AtomIdentity : Type where
-  OfRelation : QualName -> AtomIdentity
+data AtomIdentity : (0 r : Roster) -> Type where
+  OfRelation : QualName -> (AtomIdentity r)
   ||| A derived relation, by its name (two reads of one derived relation have one identity).
-  OfDerived : QualName -> AtomIdentity
-  OfLet : Nat -> AtomIdentity
-  OfRows : RowsSource -> AtomIdentity
+  OfDerived : QualName -> (AtomIdentity r)
+  OfLet : Nat -> (AtomIdentity r)
+  OfRows : RowsSource -> (AtomIdentity r)
   ||| A constant relation, by its rows (two equal constant relations are one); its row count is their length.
-  OfValues : List (List Literal) -> AtomIdentity
+  OfValues : List (List Literal) -> (AtomIdentity r)
   ||| A call, by its function and its arguments' keys.
-  OfCall : (fn : String) -> List NamedKey -> AtomIdentity
+  OfCall : (fn : String) -> List (NamedKey r) -> (AtomIdentity r)
 
 ||| One atom of a region view: its identity, its arity and its declared keys (attribute positions; none for an atom
 ||| that declares none).
 public export
-record ViewAtom where
+record ViewAtom (0 r : Roster) where
   constructor MkViewAtom
-  identity : AtomIdentity
+  identity : (AtomIdentity r)
   arity : Nat
   declaredKeys : List (NonEmpty Nat)
 
@@ -628,18 +632,18 @@ record ViewAtom where
 ||| and its arguments' views; every other term is opaque, by its key (`ViewOpaque`), so equal opaque terms still meet
 ||| in one class.
 public export
-data ViewTerm : Type where
-  ViewSlot : (atom : Nat) -> (col : Nat) -> ViewTerm
-  ViewOuter : (row : Nat) -> (col : Nat) -> ViewTerm
+data ViewTerm : (0 r : Roster) -> Type where
+  ViewSlot : (atom : Nat) -> (col : Nat) -> (ViewTerm r)
+  ViewOuter : (row : Nat) -> (col : Nat) -> (ViewTerm r)
   ||| A literal at its type, and what its key identifies there.
-  ViewConst : LitIdentity -> ScalarTy -> Literal -> ViewTerm
-  ViewParam : (name : String) -> ScalarTy -> ViewTerm
-  ViewClaim : ClaimSpec -> ViewTerm
-  ViewApp : (f : ScalarFn) -> (0 immutable : fnVolatility f = Immutable) -> (0 congruent : fnCongruence f = Congruent)
-         -> List ViewTerm -> ViewTerm
-  ViewOpaque : ExprKey -> ViewTerm
+  ViewConst : LitIdentity -> (ScalarTy r) -> Literal -> (ViewTerm r)
+  ViewParam : (name : String) -> (ScalarTy r) -> (ViewTerm r)
+  ViewClaim : (ClaimSpec r) -> (ViewTerm r)
+  ViewApp : (f : (ScalarFn r)) -> (0 immutable : fnStability f = IsImmutable) -> (0 congruent : fnCongruence f = Congruent)
+         -> List (ViewTerm r) -> (ViewTerm r)
+  ViewOpaque : (ExprKey r) -> (ViewTerm r)
 
-viewTag : ViewTerm -> Nat
+viewTag : (ViewTerm r) -> Nat
 viewTag (ViewSlot _ _) = 0
 viewTag (ViewOuter _ _) = 1
 viewTag (ViewConst _ _ _) = 2
@@ -656,7 +660,7 @@ identityRank SpellingOnly = 1
 mutual
   ||| The structural order of view terms: by constructor, then by each part in order.
   export
-  viewCompare : ViewTerm -> ViewTerm -> Ordering
+  viewCompare : (ViewTerm r) -> (ViewTerm r) -> Ordering
   viewCompare (ViewSlot a c) (ViewSlot b d) = thenCompare (compare a b) (compare c d)
   viewCompare (ViewOuter r c) (ViewOuter s d) = thenCompare (compare r s) (compare c d)
   viewCompare (ViewConst i t v) (ViewConst j u w) =
@@ -668,32 +672,32 @@ mutual
   viewCompare (ViewOpaque k) (ViewOpaque l) = compare k l
   viewCompare x y = compare (viewTag x) (viewTag y)
 
-  viewsCompare : List ViewTerm -> List ViewTerm -> Ordering
+  viewsCompare : List (ViewTerm r) -> List (ViewTerm r) -> Ordering
   viewsCompare [] [] = EQ
   viewsCompare [] (_ :: _) = LT
   viewsCompare (_ :: _) [] = GT
   viewsCompare (x :: xs) (y :: ys) = thenCompare (viewCompare x y) (viewsCompare xs ys)
 
 export
-Eq ViewTerm where
+Eq (ViewTerm r) where
   x == y = viewCompare x y == EQ
 
 export
-Ord ViewTerm where
+Ord (ViewTerm r) where
   compare = viewCompare
 
 ||| A match region as the closure reads it: its atoms, the equalities its selection states (each conjunct, nested conjunctions flattened,
 ||| that is an equality of two terms of one type), and the terms its head mentions.
 public export
-record RegionView where
+record RegionView (0 r : Roster) where
   constructor MkRegionView
-  viewAtoms : List ViewAtom
-  equalities : List (ViewTerm, ViewTerm)
-  mentioned : List ViewTerm
+  viewAtoms : List (ViewAtom r)
+  equalities : List ((ViewTerm r), (ViewTerm r))
+  mentioned : List (ViewTerm r)
 
 ||| One atom as the closure reads it.
 export
-viewAtom : Atom renv cenv h -> ViewAtom
+viewAtom : Atom {r} renv cenv h -> (ViewAtom r)
 viewAtom (AtomRel (MkRelRef q hd ks _)) = MkViewAtom (OfRelation q) (length (attributes hd)) (neToList ks)
 viewAtom (AtomDerived (MkDerivedRef q hd ks)) = MkViewAtom (OfDerived q) (length (attributes hd)) (neToList ks)
 viewAtom (AtomLet hd ix) = MkViewAtom (OfLet (letPos ix)) (length (attributes hd)) []
@@ -703,41 +707,41 @@ viewAtom (AtomCall fn hd args) = MkViewAtom (OfCall fn (namedKeys args)) (length
 
 ||| The atoms of a region as the closure reads them, in rule order.
 export
-viewAtoms : Atoms renv cenv out -> List ViewAtom
+viewAtoms : Atoms {r} renv cenv out -> List (ViewAtom r)
 viewAtoms atoms = reverse (go atoms)
   where
-    go : Atoms renv cenv o -> List ViewAtom
+    go : Atoms {r} renv cenv o -> List (ViewAtom r)
     go AtomsNil = []
     go (AtomsSnoc rest a) = viewAtom a :: go rest
 
 -- Rows below n are the region's atoms (row n - 1 - i is atom i); rows at n and above are correlation rows.
-viewCol : (n : Nat) -> Nat -> Nat -> ViewTerm
+viewCol : (n : Nat) -> Nat -> Nat -> (ViewTerm r)
 viewCol n row col = if row < n then ViewSlot (minus (minus n row) 1) col else ViewOuter (minus row n) col
 
 mutual
   export
-  viewTerm : (n : Nat) -> Expr ctx tp -> ViewTerm
+  viewTerm : (n : Nat) -> Expr {r} ctx tp -> (ViewTerm r)
   viewTerm n (ECol r c) = viewCol n (rowPos r) (colPos c)
   viewTerm _ (ELit t v) = ViewConst (litIdentity t v) t v
   viewTerm _ (EParam nm t) = ViewParam nm t
   viewTerm _ (EClaim c) = ViewClaim c
   -- Congruence closure relates an application by its arguments only where the function is immutable and congruent
   -- under `=` (Registry.fnCongruence): `a = b` says nothing of `a::text` and `b::text` when a is 1.0 and b 1.00.
-  viewTerm n e@(EApply f as) with (fnVolatility f) proof immutable
-    _ | Stable _ = ViewOpaque (exprKey e)
-    _ | Immutable with (fnCongruence f) proof congruent
+  viewTerm n e@(EApply f as) with (fnStability f) proof immutable
+    _ | IsStable _ = ViewOpaque (exprKey e)
+    _ | IsImmutable with (fnCongruence f) proof congruent
       _ | Congruent = ViewApp f immutable congruent (viewArgs n as)
       _ | ObservesRepresentation = ViewOpaque (exprKey e)
   viewTerm _ e = ViewOpaque (exprKey e)
 
-  viewArgs : (n : Nat) -> Args ctx ts -> List ViewTerm
+  viewArgs : (n : Nat) -> Args {r} ctx ts -> List (ViewTerm r)
   viewArgs _ ArgNil = []
   viewArgs n (ArgCons x xs) = viewTerm n x :: viewArgs n xs
 
 ||| A conjunct read as an equality: the registry's `=` at one type with its two operands, or another conjunct.
 public export
-data EqualityRead : List Heading -> Type where
-  EqualityOf    : {0 t : ScalarTy} -> Expr ctx t -> Expr ctx t -> EqualityRead ctx
+data EqualityRead : List (Heading r) -> Type where
+  EqualityOf    : {0 t : (ScalarTy r)} -> Expr {r} ctx t -> Expr ctx t -> EqualityRead ctx
   NotAnEquality : EqualityRead ctx
 
 ||| A conjunct read as an equality (the closure's input, read here where the registry's signatures reduce).
@@ -747,11 +751,11 @@ equalityRead (EApply (FnCompare CmpEq _) (ArgCons a (ArgCons b ArgNil))) = Equal
 equalityRead _ = NotAnEquality
 
 -- An equality conjunct: the registry's `=` at one type, its two operands.
-equalityOf : (n : Nat) -> Expr ctx tp -> Lookup (ViewTerm, ViewTerm)
+equalityOf : (n : Nat) -> Expr {r} ctx tp -> Lookup ((ViewTerm r), (ViewTerm r))
 equalityOf n (EApply (FnCompare CmpEq _) (ArgCons a (ArgCons b ArgNil))) = Found (viewTerm n a, viewTerm n b)
 equalityOf _ _ = Missing
 
-equalitiesOf : (n : Nat) -> List (Expr ctx TyBool) -> List (ViewTerm, ViewTerm)
+equalitiesOf : (n : Nat) -> List (Expr {r} ctx TyBool) -> List ((ViewTerm r), (ViewTerm r))
 equalitiesOf _ [] = []
 equalitiesOf n (c :: cs) = case equalityOf n c of
   Found eq => eq :: equalitiesOf n cs
@@ -759,13 +763,13 @@ equalitiesOf n (c :: cs) = case equalityOf n c of
 
 ||| The view terms of a projection's terms, in attribute order.
 export
-projViewTerms : (n : Nat) -> Proj ctx fs -> List ViewTerm
+projViewTerms : (n : Nat) -> Proj {r} ctx fs -> List (ViewTerm r)
 projViewTerms _ ProjNil = []
 projViewTerms n (ProjCons e rest) = viewTerm n e :: projViewTerms n rest
 
 ||| The region view of a match region's parts (the closure's input).
 export
-regionView : Atoms renv cenv out -> List (Expr out TyBool) -> Proj out fs -> RegionView
+regionView : Atoms {r} renv cenv out -> List (Expr out TyBool) -> Proj out fs -> (RegionView r)
 regionView atoms sel p =
   let n = atomsCount atoms in
   MkRegionView (viewAtoms atoms) (equalitiesOf n (concatMap conjuncts sel)) (projViewTerms n p)
@@ -783,7 +787,7 @@ thinAtom _ (AtomValues hd rows) = AtomValues hd rows
 thinAtom t (AtomCall fn hd args) = AtomCall fn hd (thinNamed t args)
 
 -- A region's atoms moved to a larger correlation context, with the thinning lifted over the region's own rows.
-data ThinnedAtoms : List Heading -> List Heading -> List Heading -> Type where
+data ThinnedAtoms : List (Heading r) -> List (Heading r) -> List (Heading r) -> Type where
   MkThinnedAtoms : Atoms renv c' out' -> Thin out out' -> ThinnedAtoms renv c' out
 
 thinAtoms : Thin c c' -> Atoms renv c out -> ThinnedAtoms renv c' out
@@ -810,7 +814,7 @@ thinSpec : Thin xs ys -> OrderSpec xs h -> OrderSpec ys h
 thinSpec t (ExactOrder o lim) = ExactOrder (thinOrder (Keep t) o) (thinLimit t lim)
 thinSpec t (NearestFirst o n) = NearestFirst (thinOrder (Keep t) o) (thinExpr t n)
 
-thinDOut : Thin c c' -> DOut k c l r h -> DOut k c' l r h
+thinDOut : Thin c c' -> DOut k c l rh h -> DOut k c' l rh h
 thinDOut _ SemiOut = SemiOut
 thinDOut _ AntiOut = AntiOut
 thinDOut t (InnerOut hd p) = InnerOut hd (thinProj (Keep (Keep t)) p)
@@ -833,12 +837,12 @@ mutual
   thinRels t (r :: rs) = thinRel t r :: thinRels t rs
 
 public export
-data StrongRelR : List Heading -> List Heading -> Heading -> Type where
+data StrongRelR : List (Heading r) -> List (Heading r) -> (Heading r) -> Type where
   StrongRel : Rel renv c h -> StrongRelR renv c h
   ||| The term reads a correlation row the smaller context lacks.
   RelReadsDropped : StrongRelR renv c h
 
-data StrongAtomR : List Heading -> List Heading -> Heading -> Type where
+data StrongAtomR : List (Heading r) -> List (Heading r) -> (Heading r) -> Type where
   StrongAtom : Atom renv c h -> StrongAtomR renv c h
   AtomReadsDropped : StrongAtomR renv c h
 
@@ -853,7 +857,7 @@ strengthenAtom t (AtomCall fn hd args) = case strengthenNamed t args of
   NamedReadDropped => AtomReadsDropped
 
 -- A region's atoms moved to a smaller correlation context: the thinning lifted over the region's own rows.
-data StrongAtomsR : List Heading -> List Heading -> List Heading -> Type where
+data StrongAtomsR : List (Heading r) -> List (Heading r) -> List (Heading r) -> Type where
   StrongAtoms : Atoms renv c out -> Thin out out' -> StrongAtomsR renv c out'
   AtomsReadDropped : StrongAtomsR renv c out'
 
@@ -863,7 +867,7 @@ strengthenAtoms t (AtomsSnoc rest a) = case (strengthenAtoms t rest, strengthenA
   (StrongAtoms rest' tl, StrongAtom a') => StrongAtoms (AtomsSnoc rest' a') (Keep tl)
   _ => AtomsReadDropped
 
-data StrongGroupingR : List Heading -> List Attribute -> Type where
+data StrongGroupingR : List (Heading r) -> List (Attribute r) -> Type where
   StrongGrouping : Grouping xs fs -> StrongGroupingR xs fs
   GroupingReadsDropped : StrongGroupingR xs fs
 
@@ -876,7 +880,7 @@ strengthenGrouping t (GroupAgg fn e ty rest) = case (strengthenExpr t e, strengt
   (Strong e', StrongGrouping rest') => StrongGrouping (GroupAgg fn e' ty rest')
   _ => GroupingReadsDropped
 
-data StrongOrderR : List Heading -> Type where
+data StrongOrderR : List (Heading r) -> Type where
   StrongOrder : OrderBy xs -> StrongOrderR xs
   OrderReadsDropped : StrongOrderR xs
 
@@ -895,7 +899,7 @@ strengthenOrder t (MkOrderBy k ks) = case (key k, keys ks) of
       (Found x', Found rest') => Found (x' :: rest')
       _ => Missing
 
-data StrongLimitR : List Heading -> Type where
+data StrongLimitR : List (Heading r) -> Type where
   StrongLimit : Limit xs -> StrongLimitR xs
   LimitReadsDropped : StrongLimitR xs
 
@@ -905,7 +909,7 @@ strengthenLimit t (LimitTo e) = case strengthenExpr t e of
   Strong e' => StrongLimit (LimitTo e')
   ReadsDropped => LimitReadsDropped
 
-data StrongSpecR : List Heading -> Heading -> Type where
+data StrongSpecR : List (Heading r) -> (Heading r) -> Type where
   StrongSpec : OrderSpec xs h -> StrongSpecR xs h
   SpecReadsDropped : StrongSpecR xs h
 
@@ -917,11 +921,11 @@ strengthenSpec t (NearestFirst o n) = case (strengthenOrder (Keep t) o, strength
   (StrongOrder o', Strong n') => StrongSpec (NearestFirst o' n')
   _ => SpecReadsDropped
 
-data StrongDOutR : DKind -> List Heading -> Heading -> Heading -> Heading -> Type where
-  StrongDOut : DOut k c l r h -> StrongDOutR k c l r h
-  DOutReadsDropped : StrongDOutR k c l r h
+data StrongDOutR : DKind -> List (Heading r) -> (Heading r) -> (Heading r) -> (Heading r) -> Type where
+  StrongDOut : DOut k c l rh h -> StrongDOutR k c l rh h
+  DOutReadsDropped : StrongDOutR k c l rh h
 
-strengthenDOut : Thin c c' -> DOut k c' l r h -> StrongDOutR k c l r h
+strengthenDOut : Thin c c' -> DOut k c' l rh h -> StrongDOutR k c l rh h
 strengthenDOut _ SemiOut = StrongDOut SemiOut
 strengthenDOut _ AntiOut = StrongDOut AntiOut
 strengthenDOut t (InnerOut hd p) = case strengthenProj (Keep (Keep t)) p of
@@ -1107,7 +1111,7 @@ mutual
     _ => Missing
 
 public export
-data DropLetR : List Heading -> List Heading -> Heading -> Type where
+data DropLetR : List (Heading r) -> List (Heading r) -> (Heading r) -> Type where
   Dropped : Rel renv cenv h -> DropLetR renv cenv h
   ReadsLet : DropLetR renv cenv h
 
@@ -1158,10 +1162,10 @@ dropLetRows eq with (unlets (Drop ThinId) body) proof e
 
 ||| An atom that reads neither environment: it can stand at any depth of either.
 public export
-data ClosedAtom : Heading -> Type where
+data ClosedAtom : (Heading r) -> Type where
   ClosedRel : RelRef h -> ClosedAtom h
-  ClosedRows : (source : RowsSource) -> (hd : Heading) -> ClosedAtom hd
-  ClosedValues : (hd : Heading) -> List (LitRow (attributes hd)) -> ClosedAtom hd
+  ClosedRows : (source : RowsSource) -> (hd : (Heading r)) -> ClosedAtom {r} hd
+  ClosedValues : (hd : (Heading r)) -> List (LitRow {r} (attributes hd)) -> ClosedAtom hd
 
 closedAtom : ClosedAtom h -> Atom renv cenv h
 closedAtom (ClosedRel ref) = AtomRel ref
@@ -1169,11 +1173,11 @@ closedAtom (ClosedRows p hd) = AtomRows p hd
 closedAtom (ClosedValues hd rows) = AtomValues hd rows
 
 -- A relation-environment substitution: position 0 (under some binders) replaced by a closed atom, the rest kept.
-data LetSub : List Heading -> List Heading -> Type where
+data LetSub : List (Heading r) -> List (Heading r) -> Type where
   LetSubHere : ClosedAtom l -> LetSub (l :: r) r
   LetSubUnder : LetSub r r' -> LetSub (x :: r) (x :: r')
 
-data LetTarget : List Heading -> List Heading -> Heading -> Type where
+data LetTarget : List (Heading r) -> List (Heading r) -> (Heading r) -> Type where
   StillLet : LetIx r' h -> LetTarget r' c h
   ByAtom : Atom r' c h -> LetTarget r' c h
 
@@ -1257,7 +1261,7 @@ sameCol (MkColIx p _ at) (MkColIx q _ at') = case decEq p q of
 
 -- A digest link of one row of a context.
 export
-data RowLink : List Heading -> Type where
+data RowLink : List (Heading r) -> Type where
   MkRowLink : RowIx ctx h -> DigestOf h -> RowLink ctx
 
 -- The same link one row deeper.
@@ -1273,12 +1277,12 @@ atomsLinks (AtomsSnoc rest (AtomRel ref)) = map (MkRowLink (MkRowIx 0 Refl)) (re
 atomsLinks (AtomsSnoc rest _) = map deeper (atomsLinks rest)
 
 -- A field of a head's field list, proved.
-data FieldAt : List Attribute -> ScalarTy -> Type where
+data FieldAt : List (Attribute r) -> (ScalarTy r) -> Type where
   MkFieldAt : (pos : Nat) -> (0 at : fieldTyAt fs pos = Found tp) -> FieldAt fs tp
 
 -- A head field that copies a column of a row of the context.
 export
-data HeadCopy : List Heading -> List Attribute -> Type where
+data HeadCopy : List (Heading r) -> List (Attribute r) -> Type where
   MkHeadCopy : FieldAt fs tp -> RowIx ctx h -> ColIx h tp -> HeadCopy ctx fs
 
 -- The same copy one field further along the head.
@@ -1309,7 +1313,7 @@ copying r c (MkHeadCopy {tp = t2} f r2 c2) = case sameRow r2 r of
     Missing => Missing
     Found (SameAs pt) => Found (replace {p = FieldAt fs} pt f)
 
-headCol : (tp : ScalarTy) -> FieldAt (attributes hd) tp -> ColIx hd tp
+headCol : (tp : (ScalarTy r)) -> FieldAt {r} (attributes hd) tp -> ColIx hd tp
 headCol tp (MkFieldAt p at) = MkColIx p tp at
 
 -- A row's link, carried by every pair of head fields that copy its digest and its source from that row.
@@ -1392,11 +1396,11 @@ relationsRead r = relationsReadOnto r []
 
 ||| A term with its environments and heading, for lists of terms of different shapes.
 public export
-record SomeRel where
+record SomeRel (0 r : Roster) where
   constructor MkSomeRel
-  someRenv : List Heading
-  someCenv : List Heading
-  someHeading : Heading
+  someRenv : List (Heading r)
+  someCenv : List (Heading r)
+  someHeading : (Heading r)
   someRel : Rel someRenv someCenv someHeading
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -1405,8 +1409,8 @@ record SomeRel where
 
 ||| A heading as a value whose type is that heading (the indices of `Rel` are erased).
 public export
-data HeadingOf : Heading -> Type where
-  MkHeadingOf : (h : Heading) -> HeadingOf h
+data HeadingOf : (Heading r) -> Type where
+  MkHeadingOf : (h : (Heading r)) -> HeadingOf {r} h
 
 export
 atomHeadingOf : Atom renv cenv h -> HeadingOf h
@@ -1436,7 +1440,7 @@ mutual
   headingOfRel (Let _ body _) = headingOfRel body
   headingOfRel (DJoin _ left _ out _) = doutHeading left out
 
-  doutHeading : Rel renv cenv l -> DOut k cenv l r h -> HeadingOf h
+  doutHeading : Rel renv cenv l -> DOut k cenv l rh h -> HeadingOf h
   doutHeading left SemiOut = headingOfRel left
   doutHeading left AntiOut = headingOfRel left
   doutHeading _ (InnerOut hd _) = MkHeadingOf hd

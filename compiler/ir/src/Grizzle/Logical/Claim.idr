@@ -36,64 +36,64 @@ Eq ClaimOrigin where
 ||| whose operators a comparison at the refinement prints to; any other type itself). Opaque; minted by Check.Claims
 ||| alone (mintClaimSpec), from a field of claims a principal holds.
 export
-record ClaimSpec where
+record ClaimSpec (0 r : Roster) where
   constructor MkClaimSpec
   declaration : QualName
   claimsName : UserName
   fieldName : UserName
   origin : ClaimOrigin
-  type : ScalarTy
-  base : ScalarTy
+  type : ScalarTy r
+  base : ScalarTy r
 
 ||| The one mint. Check.Claims calls it from a HeldClaim and from nowhere else.
 export
-mintClaimSpec : QualName -> UserName -> UserName -> ClaimOrigin -> ScalarTy -> ScalarTy -> ClaimSpec
+mintClaimSpec : QualName -> UserName -> UserName -> ClaimOrigin -> ScalarTy r -> ScalarTy r -> ClaimSpec r
 mintClaimSpec = MkClaimSpec
 
 export
-claimDeclaration : ClaimSpec -> QualName
+claimDeclaration : ClaimSpec r -> QualName
 claimDeclaration = (.declaration)
 
 export
-claimClaims : ClaimSpec -> UserName
+claimClaims : ClaimSpec r -> UserName
 claimClaims = (.claimsName)
 
 export
-claimField : ClaimSpec -> UserName
+claimField : ClaimSpec r -> UserName
 claimField = (.fieldName)
 
 export
-claimOrigin : ClaimSpec -> ClaimOrigin
+claimOrigin : ClaimSpec r -> ClaimOrigin
 claimOrigin = (.origin)
 
 export
-claimType : ClaimSpec -> ScalarTy
+claimType : ClaimSpec r -> ScalarTy r
 claimType = (.type)
 
 ||| The type a comparison at the claim's type prints its operator at: a refinement type's base, any other type itself.
 export
-claimBase : ClaimSpec -> ScalarTy
+claimBase : ClaimSpec r -> ScalarTy r
 claimBase = (.base)
 
 ||| The claims declaration's checked name as text (a projection of the spec, never resolved back).
 export
-claimsText : ClaimSpec -> String
+claimsText : ClaimSpec r -> String
 claimsText c = userNameText c.claimsName
 
 ||| The field's checked name as text.
 export
-fieldText : ClaimSpec -> String
+fieldText : ClaimSpec r -> String
 fieldText c = userNameText c.fieldName
 
 ||| The claim's member in a role's claims record, `<claims>__<field>`: two checked names joined by `__`, which no
 ||| UserName holds (its `_` stand single, between runs), so the member splits one way and two claims never share one.
 export
-claimMember : ClaimSpec -> String
+claimMember : ClaimSpec r -> String
 claimMember c = userNameText c.claimsName ++ "__" ++ userNameText c.fieldName
 
 ||| Where the edge reads the claim under its origin's member: the field at the payload's top, or under its claim.
 export
-claimJsonPath : ClaimSpec -> List1 String
+claimJsonPath : ClaimSpec r -> List1 String
 claimJsonPath c = case c.origin of
   FromToken AtPayload => userNameText c.fieldName ::: []
   FromToken (AtClaim k) => k ::: [userNameText c.fieldName]
@@ -101,5 +101,5 @@ claimJsonPath c = case c.origin of
 
 ||| Two specs are one claim when they name one field of one declaration (the rest is that field's, decided once).
 export
-Eq ClaimSpec where
+Eq (ClaimSpec r) where
   a == b = a.declaration == b.declaration && a.fieldName == b.fieldName

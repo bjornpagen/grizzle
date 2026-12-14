@@ -18,62 +18,14 @@ import Data.Vect
 import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import public Grizzle.Roster
+import public Grizzle.Schema.Names
 import Grizzle.Name
 import Grizzle.Logical.Claim
 
 %default total
 
-------------------------------------------------------------------------------------------------------------------------
--- Per-kind and per-element tables
-------------------------------------------------------------------------------------------------------------------------
-
-||| One table per slotted kind, each as long as its kind's count: first-order, read by `kindTable`.
-public export
-record KindTables (c : Counts) (a : Type) where
-  constructor MkKindTables
-  layers : Vect c.nLayers a
-  refinements : Vect c.nRefinements a
-  enumerations : Vect c.nEnumerations a
-  sums : Vect c.nSums a
-  relations : Vect c.nRelations a
-  constraints : Vect c.nConstraints a
-  lockGroups : Vect c.nLockGroups a
-  functions : Vect c.nFunctions a
-  claims : Vect c.nClaims a
-  queries : Vect c.nQueries a
-  updates : Vect c.nUpdates a
-  principals : Vect c.nPrincipals a
-  logins : Vect c.nLogins a
-  endpoints : Vect c.nEndpoints a
-  flows : Vect c.nFlows a
-  psqlLogins : Vect c.nPsqlLogins a
-  watches : Vect c.nWatches a
-  publications : Vect c.nPublications a
-  snapshots : Vect c.nSnapshots a
-
-||| A kind's table.
-public export
-kindTable : KindTables c a -> (k : SlotKind) -> Vect (countOf c k) a
-kindTable t KLayer = t.layers
-kindTable t KRefinement = t.refinements
-kindTable t KEnum = t.enumerations
-kindTable t KSum = t.sums
-kindTable t KRelation = t.relations
-kindTable t KConstraint = t.constraints
-kindTable t KLockGroup = t.lockGroups
-kindTable t KFunction = t.functions
-kindTable t KClaims = t.claims
-kindTable t KQuery = t.queries
-kindTable t KUpdate = t.updates
-kindTable t KPrincipal = t.principals
-kindTable t KLogin = t.logins
-kindTable t KEndpoint = t.endpoints
-kindTable t KFlow = t.flows
-kindTable t KPsqlLogin = t.psqlLogins
-kindTable t KWatch = t.watches
-kindTable t KPublication = t.publications
-kindTable t KSnapshot = t.snapshots
 
 ||| One entry per element of a vector of metas, each typed by its own meta (an enumeration's labels by its label count,
 ||| a sum's arms by its arm count).
@@ -92,13 +44,6 @@ perAt (PCons _ ys) (FS i) = perAt ys i
 -- Signatures
 ------------------------------------------------------------------------------------------------------------------------
 
-||| A declaration's identity: its qualified name and where it was written (the print and refusal boundary).
-public export
-record Named where
-  constructor MkNamed
-  namedName : QualName
-  namedAt : JsonPath
-
 ||| What bounds a column's value in UTF-8 bytes (a text's, or a byte string's): at most n bytes, or no bound.
 public export
 data ByteBound = NoByteBound | AtMostBytes Nat
@@ -111,56 +56,58 @@ data EqualityKind = EqualityIsIdentity | EqualityNotIdentity
 ||| A refinement's signature: its base, whether its `=` is value identity, and its base's byte bound. Its predicate is
 ||| typed against the env and held by the checked schema.
 public export
-record RefinementSig where
+record RefinementSig (0 r : Roster) where
   constructor MkRefinementSig
-  baseTy : ScalarTy
+  baseTy : ScalarTy r
   equality : EqualityKind
   bytes : ByteBound
 
 ||| A declared function's result: a scalar, or rows of a heading.
 public export
-data FnReturns = ReturnsScalarTy ScalarTy | ReturnsRows Heading
+data FnReturns : (0 r : Roster) -> Type where
+  ReturnsScalarTy : ScalarTy r -> FnReturns r
+  ReturnsRows : Heading r -> FnReturns r
 
 ||| A declared function's signature, as the checker typed it: its arguments in their declared order, and its result.
 public export
-record FunctionSig where
+record FunctionSig (0 r : Roster) where
   constructor MkFunctionSig
-  args : List (String, ScalarTy)
-  returns : FnReturns
+  args : List (String, ScalarTy r)
+  returns : FnReturns r
 
 ||| A claims field as the check decided it: its checked name, its declared type, and the type it compares by (a
 ||| refinement type's base, any other type itself).
 public export
-record ClaimFieldEntry where
+record ClaimFieldEntry (0 r : Roster) where
   constructor MkClaimFieldEntry
   name : UserName
-  type : ScalarTy
-  base : ScalarTy
+  type : ScalarTy r
+  base : ScalarTy r
 
 ||| A claims declaration as the check decided it: its checked name, its fields, each by its checked name with its type,
 ||| no name twice, in their declared order, and who states them (a token's payload or one of its claims, or the
 ||| server's attestation).
 public export
-record ClaimsEntry where
+record ClaimsEntry (0 r : Roster) where
   constructor MkClaimsEntry
   name : UserName
-  fields : NonEmpty ClaimFieldEntry
+  fields : NonEmpty (ClaimFieldEntry r)
   origin : ClaimOrigin
 
 ||| A sum's arm: its tag and its fields, each by name with its type, in their declared order.
 public export
-record SumArm where
+record SumArm (0 r : Roster) where
   constructor MkSumArm
   tag : String
-  fields : List (String, ScalarTy)
+  fields : List (String, ScalarTy r)
 
 ||| A relation's signature: its heading (every attribute it holds), its stored sub-heading (the attributes that are not
 ||| computed), and its equality keys, each a non-empty list of heading positions, the primary key first.
 public export
-record RelSig where
+record RelSig (0 r : Roster) where
   constructor MkRelSig
-  heading : Heading
-  stored : Heading
+  heading : Heading r
+  stored : Heading r
   keys : NonEmpty (NonEmpty (Fin (length heading.attributes)))
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -175,19 +122,21 @@ record EnvBase where
   roster : Roster
   names : KindTables roster.counts Named
   labels : PerVect (\m => Vect (S m.labelsLess) String) roster.enums
-  refinements : Vect roster.counts.nRefinements RefinementSig
-  functions : Vect roster.counts.nFunctions FunctionSig
-  claims : Vect roster.counts.nClaims ClaimsEntry
-  sums : PerVect (\k => Vect (S k) SumArm) roster.sumArmsLess
+  refinements : Vect roster.counts.nRefinements (RefinementSig roster)
+  functions : Vect roster.counts.nFunctions (FunctionSig roster)
+  claims : Vect roster.counts.nClaims (ClaimsEntry roster)
+  sums : PerVect (\k => Vect (S k) (SumArm roster)) roster.sumArmsLess
 
 ||| A relation's signature while the env is built: known, or pending (a derived relation whose heading is decided
 ||| after the relations it reads).
 public export
-data RelStatus = RelKnown RelSig | RelPending
+data RelStatus : (0 r : Roster) -> Type where
+  RelKnown : RelSig r -> RelStatus r
+  RelPending : RelStatus r
 
 ||| Whether every relation's signature is known.
 public export
-allKnown : Vect n RelStatus -> Bool
+allKnown : Vect n (RelStatus r) -> Bool
 allKnown [] = True
 allKnown (RelKnown _ :: rs) = allKnown rs
 allKnown (RelPending :: _) = False
@@ -197,18 +146,18 @@ public export
 record PartialEnv where
   constructor MkPartialEnv
   base : EnvBase
-  relations : Vect base.roster.counts.nRelations RelStatus
+  relations : Vect base.roster.counts.nRelations (RelStatus base.roster)
 
 ||| The checked schema's signatures: its base and every relation's signature.
 public export
 record SchemaEnv where
   constructor MkSchemaEnv
   base : EnvBase
-  relations : Vect base.roster.counts.nRelations RelSig
+  relations : Vect base.roster.counts.nRelations (RelSig base.roster)
 
 ||| Every relation's signature, once every one is known.
 public export
-knownSigs : (rs : Vect n RelStatus) -> (0 known : allKnown rs = True) -> Vect n RelSig
+knownSigs : (rs : Vect n (RelStatus r)) -> (0 known : allKnown rs = True) -> Vect n (RelSig r)
 knownSigs [] _ = []
 knownSigs (RelKnown s :: rs) k = s :: knownSigs rs k
 knownSigs (RelPending :: _) Refl impossible
@@ -285,17 +234,17 @@ schemaRoot e = e.base.root
 
 ||| A relation's signature.
 public export
-relSig : (e : SchemaEnv) -> Decl e KRelation -> RelSig
+relSig : (e : SchemaEnv) -> Decl e KRelation -> RelSig (rosterOf e)
 relSig e (MkDecl (MkSlot i)) = index i e.relations
 
 ||| A relation's heading: its attributes by name and type, in heading order.
 public export
-heading : (e : SchemaEnv) -> Decl e KRelation -> Heading
+heading : (e : SchemaEnv) -> Decl e KRelation -> Heading (rosterOf e)
 heading e r = (relSig e r).heading
 
 ||| A relation's stored sub-heading: the attributes that are not computed.
 public export
-storedHeading : (e : SchemaEnv) -> Decl e KRelation -> Heading
+storedHeading : (e : SchemaEnv) -> Decl e KRelation -> Heading (rosterOf e)
 storedHeading e r = (relSig e r).stored
 
 ||| A relation's equality keys as heading positions, the primary key first.
@@ -305,17 +254,17 @@ equalityKeys e r = (relSig e r).keys
 
 ||| A refinement's signature.
 export
-refinementSig : (e : SchemaEnv) -> Decl e KRefinement -> RefinementSig
+refinementSig : (e : SchemaEnv) -> Decl e KRefinement -> RefinementSig (rosterOf e)
 refinementSig e (MkDecl (MkSlot i)) = index i e.base.refinements
 
 ||| A function's signature.
 export
-fnSig : (e : SchemaEnv) -> Decl e KFunction -> FunctionSig
+fnSig : (e : SchemaEnv) -> Decl e KFunction -> FunctionSig (rosterOf e)
 fnSig e (MkDecl (MkSlot i)) = index i e.base.functions
 
 ||| A claims declaration's signature: its fields and their origin.
 export
-claimsSig : (e : SchemaEnv) -> Decl e KClaims -> ClaimsEntry
+claimsSig : (e : SchemaEnv) -> Decl e KClaims -> ClaimsEntry (rosterOf e)
 claimsSig e (MkDecl (MkSlot i)) = index i e.base.claims
 
 ||| An enumeration's order.
@@ -331,6 +280,16 @@ enumLabels e (MkDecl (MkSlot i)) = case perAt e.base.labels i of
 
 ||| A sum's arms in their declared order, each its tag and its fields' scalar types.
 export
-sumArms : (e : SchemaEnv) -> Decl e KSum -> NonEmpty (String, List (String, ScalarTy))
+sumArms : (e : SchemaEnv) -> Decl e KSum -> NonEmpty (String, List (String, ScalarTy (rosterOf e)))
 sumArms e (MkDecl (MkSlot i)) = case perAt e.base.sums i of
   (a :: as) => neMap (\x => (x.tag, x.fields)) (MkNonEmpty a (toList as))
+
+||| The env's roster with every declaration's name.
+public export
+rosterNames : SchemaEnv -> RosterNames
+rosterNames e = MkRosterNames e.base.roster e.base.names
+
+||| A type's spelling at the print and refusal boundary.
+public export
+spellTy : (e : SchemaEnv) -> ScalarTy (rosterOf e) -> TypeSpelling
+spellTy e = spellIn (spellerOf (rosterNames e))

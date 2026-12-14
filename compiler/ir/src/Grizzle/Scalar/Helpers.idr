@@ -56,12 +56,12 @@ placeholder = ELit (LitInt 0)
 
 ||| The helpers a registry function's SQL calls, in call order, read off its rendering.
 export
-fnHelpers : ScalarFn -> List FixedObj
+fnHelpers : (ScalarFn r) -> List FixedObj
 fnHelpers f = (scalarRendered {ar = 0} f (replicate (fnArity f) placeholder)).helpers
 
 ||| The helpers a function's SQL calls that no definition here installs.
 export
-undefinedHelpers : ScalarFn -> List FixedObj
+undefinedHelpers : (ScalarFn r) -> List FixedObj
 undefinedHelpers f = filter (\h => case helperDefinition h of { Defined _ => False; Undefined => True }) (fnHelpers f)
 
 -- Parameters named from the i-th on.
@@ -102,7 +102,7 @@ helperSelect d =
 ||| the fixed objects (`allFixed`). A function calling a helper no definition installs was refused where its term was
 ||| admitted (Check.Schema.Computed's admitTyped), so none is dropped here.
 export
-helpersOf : List ScalarFn -> List HelperDef
+helpersOf : List (ScalarFn r) -> List HelperDef
 helpersOf fs =
   let called = concatMap fnHelpers fs in
   concatMap (\h => if elem h called then (case helperDefinition h of { Defined d => [d]; Undefined => [] }) else []) allFixed

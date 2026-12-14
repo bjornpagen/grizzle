@@ -26,14 +26,14 @@ import Grizzle.Logical.Rel
 ||| a policy's rows and an access proof's predicate; a predicate over one heading cannot stand where another's row is
 ||| checked.
 public export
-record RowPred (checked : Heading) where
+record RowPred (checked : (Heading r)) where
   constructor MkRowPred
-  predHeading : Heading
-  predBody : Rel [] [checked] predHeading
+  predHeading : (Heading r)
+  predBody : Rel {r} [] [checked] predHeading
 
 ||| Every catalogue relation a row predicate reads.
 export
-rowPredRelations : RowPred h -> List QualName
+rowPredRelations : RowPred {r} h -> List QualName
 rowPredRelations p = relationsRead (predBody p)
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -92,20 +92,20 @@ record StampFill where
 ||| one, never the given), or kept as stored (an update's unset attributes; a delete keeps every attribute but its key,
 ||| which locates the row).
 public export
-data Assignment : List Heading -> List Attribute -> Type where
-  AssignNil : Assignment ctx []
-  AssignFrom : Expr ctx (attributeTy f) -> Assignment ctx fs -> Assignment ctx (f :: fs)
-  AssignFilled : Assignment ctx fs -> Assignment ctx (f :: fs)
+data Assignment : List (Heading r) -> List (Attribute r) -> Type where
+  AssignNil : Assignment {r} ctx []
+  AssignFrom : Expr {r} ctx (attributeTy f) -> Assignment ctx fs -> Assignment ctx (f :: fs)
+  AssignFilled : Assignment {r} ctx fs -> Assignment ctx (f :: fs)
   ||| A stamp the database fills from its clock's head, its typed source carried intact (its StampFill), so planning and migration read where the value comes from, never a generic fill.
-  AssignStamped : StampFill -> Assignment ctx fs -> Assignment ctx (f :: fs)
-  AssignChecked : Expr ctx (attributeTy f) -> Assignment ctx fs -> Assignment ctx (f :: fs)
+  AssignStamped : StampFill -> Assignment {r} ctx fs -> Assignment ctx (f :: fs)
+  AssignChecked : Expr {r} ctx (attributeTy f) -> Assignment ctx fs -> Assignment ctx (f :: fs)
   ||| The writing transaction's time, a stored column the database fills (never the caller): its type is a timestamp.
-  AssignNow : (0 isTime : attributeTy f = TyTimestamp) -> Assignment ctx fs -> Assignment ctx (f :: fs)
-  AssignKept : Assignment ctx fs -> Assignment ctx (f :: fs)
+  AssignNow : (0 isTime : attributeTy f = TyTimestamp) -> Assignment {r} ctx fs -> Assignment ctx (f :: fs)
+  AssignKept : Assignment {r} ctx fs -> Assignment ctx (f :: fs)
 
 ||| The attribute names an assignment writes from the input.
 export
-assignedNames : (fs : List Attribute) -> Assignment ctx fs -> List AttrName
+assignedNames : (fs : List (Attribute r)) -> Assignment {r} ctx fs -> List AttrName
 assignedNames [] AssignNil = []
 assignedNames (f :: fs) (AssignFrom _ rest) = attributeName f :: assignedNames fs rest
 assignedNames (_ :: fs) (AssignFilled rest) = assignedNames fs rest
@@ -117,36 +117,36 @@ assignedNames (_ :: fs) (AssignKept rest) = assignedNames fs rest
 ||| One change: an operation on one relation, its input relation (each row one operation), the guards every input
 ||| row must pass (else the call is refused), and the assignment of the relation's attributes from the input row.
 public export
-record Change where
+record Change (0 r : Roster) where
   constructor MkChange
   op : ChangeOp
-  targetHeading : Heading
-  target : RelRef targetHeading
-  inputHeading : Heading
-  input : Rel [] [] inputHeading
-  guards : List (RowPred inputHeading)
-  assignment : Assignment [inputHeading] (attributes targetHeading)
+  targetHeading : (Heading r)
+  target : RelRef {r} targetHeading
+  inputHeading : (Heading r)
+  input : Rel {r} [] [] inputHeading
+  guards : List (RowPred {r} inputHeading)
+  assignment : Assignment {r} [inputHeading] (attributes targetHeading)
 
 ||| Changes in statement order: each stratum's changes touch distinct relations and may run in any order among
 ||| themselves; a stratum runs after every stratum before it (parents inserted before the rows that include them,
 ||| children deleted before their parents), the order Logical.Build computes from the inclusion dependencies.
 public export
-record Stratum where
+record Stratum (0 r : Roster) where
   constructor MkStratum
-  firstChange : Change
-  laterChanges : List Change
+  firstChange : (Change r)
+  laterChanges : List (Change r)
 
 export
-stratumChanges : Stratum -> List Change
+stratumChanges : (Stratum r) -> List (Change r)
 stratumChanges (MkStratum c cs) = c :: cs
 
 ||| A read-back: a named nested result over the state after every change.
 public export
-record ReadBack where
+record ReadBack (0 r : Roster) where
   constructor MkReadBack
   readName : UserName
-  readTy : OutTy
-  readPlan : NestedPlan [] [] readTy
+  readTy : (OutTy r)
+  readPlan : NestedPlan {r} [] [] readTy
 
 ||| Whether the program is one call of a write function, or COPY into its rows parameters' tables then one call.
 public export
@@ -156,28 +156,28 @@ data ProgramMode : Type where
 
 ||| A scalar parameter, or a rows parameter (a load's COPY target).
 public export
-data ParamSpec : Type where
-  ScalarParam : (name : String) -> ScalarTy -> ParamSpec
-  RowsParam : (name : String) -> Heading -> ParamSpec
+data ParamSpec : (0 r : Roster) -> Type where
+  ScalarParam : (name : String) -> (ScalarTy r) -> (ParamSpec r)
+  RowsParam : (name : String) -> (Heading r) -> (ParamSpec r)
 
 ||| An update program's logical IR.
 public export
-record WriteIR where
+record WriteIR (0 r : Roster) where
   constructor MkWriteIR
   path : DeclPath
   ||| The program's node in the description it was built from (refusals of later passes point there).
   at : JsonPath
   mode : ProgramMode
-  params : List ParamSpec
-  strata : List Stratum
-  readBacks : List ReadBack
+  params : List (ParamSpec r)
+  strata : List (Stratum r)
+  readBacks : List (ReadBack r)
   ||| Its gates: predicates over the caller's claims and literals, read before any statement (a row, a column or a
   ||| relation is no term of the empty context they are typed in, so a gate cannot read one). A call failing any is
   ||| refused NotPermitted before its lock is taken.
-  gates : List (Expr [] TyBool)
+  gates : List (Expr {r} [] TyBool)
 
 export
-writeChanges : WriteIR -> List Change
+writeChanges : (WriteIR r) -> List (Change r)
 writeChanges w = concatMap stratumChanges (strata w)
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -201,7 +201,7 @@ data WriteSite : Type where
   DeleteSite : QualName -> CountUse -> WriteSite
 
 -- The primary key's attribute names, in the key's order (one pass over the heading, then the key's positions).
-keyNames : (h : Heading) -> RelRef h -> List AttrName
+keyNames : (h : (Heading r)) -> RelRef {r} h -> List AttrName
 keyNames h ref = case relRefKeys ref of
   MkNonEmpty pk _ => namesAt (neToList pk)
   where
@@ -215,12 +215,12 @@ keyNames h ref = case relRefKeys ref of
 
 -- The attributes a change writes: every non-key attribute it does not keep (from the input, or filled by the
 -- database), in one pass over the heading with the key's positions as a set.
-setNames : (fs : List Attribute) -> Assignment ctx fs -> List Nat -> List AttrName
+setNames : (fs : List (Attribute r)) -> Assignment {r} ctx fs -> List Nat -> List AttrName
 setNames fs asg key = go Z fs asg
   where
     keySet : TotalMap Nat ()
     keySet = mapFromList (map (\k => (k, ())) key)
-    go : Nat -> (gs : List Attribute) -> Assignment ctx gs -> List AttrName
+    go : Nat -> (gs : List (Attribute r)) -> Assignment {r} ctx gs -> List AttrName
     go _ [] AssignNil = []
     go i (f :: gs) (AssignFrom _ rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
     go i (f :: gs) (AssignFilled rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
@@ -229,13 +229,13 @@ setNames fs asg key = go Z fs asg
     go i (f :: gs) (AssignNow _ rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
     go i (_ :: gs) (AssignKept rest) = go (S i) gs rest
 
-primaryPositions : RelRef h -> List Nat
+primaryPositions : RelRef {r} h -> List Nat
 primaryPositions ref = case relRefKeys ref of
   MkNonEmpty pk _ => neToList pk
 
 ||| The site of one change. A program states no count it returns (Desc has none), so every count is unused.
 export
-siteOf : Change -> WriteSite
+siteOf : (Change r) -> WriteSite
 siteOf (MkChange op th tref _ _ _ asg) = case op of
   InsertOp RefuseConflict => InsertSite (relRefName tref)
   InsertOp FirstWriterWins => InsertOrSelectSite (relRefName tref) (keyNames th tref)
@@ -245,14 +245,14 @@ siteOf (MkChange op th tref _ _ _ asg) = case op of
   DeleteUnderOp => DeleteSite (relRefName tref) CountUnused
 
 export
-writeSites : WriteIR -> List WriteSite
+writeSites : (WriteIR r) -> List WriteSite
 writeSites w = map siteOf (writeChanges w)
 
 ||| The relations a program reads before its changes: each change's input and guards.
 export
-writeReads : WriteIR -> List SomeRel
+writeReads : (WriteIR r) -> List (SomeRel r)
 writeReads w = concatMap reads (writeChanges w)
   where
-    reads : Change -> List SomeRel
+    reads : (Change r) -> List (SomeRel r)
     reads c = MkSomeRel [] [] (inputHeading c) (input c)
            :: map (\g => MkSomeRel [] [inputHeading c] (predHeading g) (predBody g)) (guards c)

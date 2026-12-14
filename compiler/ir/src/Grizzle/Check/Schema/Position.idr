@@ -44,14 +44,14 @@ initLast (MkNonEmpty x xs) = go x xs
     go x (y :: ys) = let (i, l) = go y ys in (x :: i, l)
 
 -- The heading's column at a position: its name and type.
-colAt : Heading -> Nat -> Lookup Attribute
+colAt : (Heading r) -> Nat -> Lookup (Attribute r)
 colAt h p = indexList p (attributes h)
 
 -- The position of a column by name.
-posOf : Heading -> String -> Lookup Nat
+posOf : (Heading r) -> String -> Lookup Nat
 posOf h n = go 0 (attributes h)
   where
-    go : Nat -> List Attribute -> Lookup Nat
+    go : Nat -> List (Attribute r) -> Lookup Nat
     go _ [] = Missing
     go i (a :: as) = if attrNameText (attributeName a) == n then Found i else go (S i) as
 
@@ -59,7 +59,7 @@ posOf h n = go 0 (attributes h)
 ||| the primary key first, then each declared key; `at` its `writing` node; `o` the order its owning constraint states,
 ||| at `orderAt` (that constraint's `writing` node).
 export
-checkPosition : (relation : QualName) -> (heading : Heading) -> (keys : NonEmpty (NonEmpty Nat)) -> (column : Nat)
+checkPosition : (relation : QualName) -> (heading : (Heading r)) -> (keys : NonEmpty (NonEmpty Nat)) -> (column : Nat)
              -> (at : JsonPath) -> (orderAt : JsonPath) -> PositionOrderDesc -> Verdict PositionAt
 checkPosition relation heading keys column at orderAt o =
   let name = case colAt heading column of { Found a => attrNameText (attributeName a); Missing => show column }

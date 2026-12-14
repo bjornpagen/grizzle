@@ -9,6 +9,7 @@ import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Schema.Names
 import Grizzle.TypeSpelling
 import Grizzle.Desc.Ast
 import Grizzle.Refusal
@@ -29,10 +30,10 @@ import Grizzle.Logical.Tuple
 
 ||| A function's precondition no interval proved, with the function's registry key.
 public export
-record Unproved where
+record Unproved (0 r : Roster) where
   constructor MkUnproved
-  unprovedFn : String
-  unprovedPre : Precondition
+  unprovedFn : ScalarFn r
+  unprovedPre : (Precondition r)
 
 ||| An argument as a precondition reads it: its interval, and whether it is a literal.
 record ArgFact where
@@ -46,11 +47,11 @@ argFactAt (x :: _) Z = Found x
 argFactAt (_ :: xs) (S n) = argFactAt xs n
 
 -- Whether a cast is total by its types alone: to itself, a widening (Scalar.Registry.Widens), or an integer to text.
-castTotalByType : ScalarTy -> ScalarTy -> Bool
+castTotalByType : (ScalarTy r) -> (ScalarTy r) -> Bool
 castTotalByType from to = from == to || isFound (widens from to) || (integral from && to == TyText)
 
 -- Whether a precondition holds of the arguments' facts and the result's unbounded interval.
-proved : List ArgFact -> Interval -> Precondition -> Bool
+proved : List ArgFact -> Interval -> (Precondition r) -> Bool
 proved _ result (NoOverflow t) = integral t && within result (tyInterval t)
 proved args _ (CastTotal from to) = castTotalByType from to || (integral from && integral to && case argFactAt args 0 of
   Found a => within (argInterval a) (tyInterval to)
@@ -109,7 +110,7 @@ flippedCmp op = op
 -- An integer literal's value, or none.
 data LitValue = IsInt Integer | NotInt
 
-litValue : Expr ctx t -> LitValue
+litValue : Expr {r} ctx t -> LitValue
 litValue (ELit t (LitInteger n)) = if integral t then IsInt n else NotInt
 litValue (ELit t (LitTyped s)) = if integral t && isIntegerText s then IsInt (cast s) else NotInt
 litValue _ = NotInt
@@ -118,7 +119,7 @@ mutual
   ||| What a condition states of its row's integer columns where it holds and where it fails: a comparison of a
   ||| column with an integer literal, its negation, and a conjunction where it holds (a disjunction where it fails).
   export
-  guardsOf : Expr ctx TyBool -> (Guards, Guards)
+  guardsOf : Expr {r} ctx TyBool -> (Guards, Guards)
   guardsOf (EApply (FnCompare op t) (ArgCons x (ArgCons y ArgNil))) =
     if integral t then case (x, litValue y, litValue x, y) of
       (ECol r c, IsInt k, _, _) => let (h, f) = compared op k in ([((rowPos r, colPos c), h)], [((rowPos r, colPos c), f)])
@@ -130,11 +131,11 @@ mutual
   guardsOf (EOr x y ys) = ([], snd (guardsOf x) ++ snd (guardsOf y) ++ failsAll ys)
   guardsOf _ = ([], [])
 
-  holdsAll : List (Expr ctx TyBool) -> Guards
+  holdsAll : List (Expr {r} ctx TyBool) -> Guards
   holdsAll [] = []
   holdsAll (x :: xs) = fst (guardsOf x) ++ holdsAll xs
 
-  failsAll : List (Expr ctx TyBool) -> Guards
+  failsAll : List (Expr {r} ctx TyBool) -> Guards
   failsAll [] = []
   failsAll (x :: xs) = snd (guardsOf x) ++ failsAll xs
 
@@ -142,7 +143,7 @@ mutual
   -- A term's interval and every precondition of its functions no interval proves, in reading order: every
   -- constructor read, every subterm walked; each column read within what the conditions guarding it state of it
   -- (`env`, Guards' bounds: an arm of `cond(c, a, b)` is read where c holds, or fails).
-  factOf : Guards -> Expr ctx t -> (ArgFact, List Unproved)
+  factOf : Guards -> Expr {r} ctx t -> (ArgFact, List (Unproved r))
   factOf env (ECol r c) = (MkArgFact (guarded env (rowPos r, colPos c) (tyInterval (colTy c))) False, [])
   factOf _ (EParam _ t) = (MkArgFact (tyInterval t) False, [])
   factOf _ (EClaim c) = (MkArgFact (tyInterval (claimType c)) False, [])
@@ -154,7 +155,7 @@ mutual
   factOf env (EApply f as) =
     let (facts, inner) = argsFacts env as
         result = applyInterval f (map argInterval facts)
-        unproved = map (MkUnproved (fnKey f)) (filter (not . proved facts result) (fnPreconditions f)) in
+        unproved = map (MkUnproved f) (filter (not . proved facts result) (fnPreconditions f)) in
     (MkArgFact (clampTo (sigReturn (scalarSig f)) result) False, inner ++ unproved)
   factOf env (ECall _ t as) = (MkArgFact (tyInterval t) False, namedUnproved env as)
   factOf env (EAnd x y ys) = (MkArgFact unbounded False, snd (factOf env x) ++ snd (factOf env y) ++ listUnproved env ys)
@@ -175,35 +176,35 @@ mutual
         (i, us) = armsFacts env (argInterval fa) as in
     (MkArgFact i False, snd (factOf env x) ++ ua ++ us)
 
-  argsFacts : Guards -> Args ctx ts -> (List ArgFact, List Unproved)
+  argsFacts : Guards -> Args {r} ctx ts -> (List ArgFact, List (Unproved r))
   argsFacts env ArgNil = ([], [])
   argsFacts env (ArgCons x xs) = let (f, u) = factOf env x; (fs, us) = argsFacts env xs in (f :: fs, u ++ us)
 
-  namedUnproved : Guards -> NamedArgs ctx -> List Unproved
+  namedUnproved : Guards -> NamedArgs {r} ctx -> List (Unproved r)
   namedUnproved env NamedNil = []
   namedUnproved env (NamedCons _ _ x xs) = snd (factOf env x) ++ namedUnproved env xs
 
-  listUnproved : Guards -> List (Expr ctx TyBool) -> List Unproved
+  listUnproved : Guards -> List (Expr {r} ctx TyBool) -> List (Unproved r)
   listUnproved env [] = []
   listUnproved env (x :: xs) = snd (factOf env x) ++ listUnproved env xs
 
-  armFact : Guards -> CaseArm ctx t -> (ArgFact, List Unproved)
+  armFact : Guards -> CaseArm {r} ctx t -> (ArgFact, List (Unproved r))
   armFact env (MkCaseArm _ x) = factOf env x
 
   -- The arms' hull, from the first arm's interval, and their unproved preconditions.
-  armsFacts : Guards -> Interval -> List (CaseArm ctx t) -> (Interval, List Unproved)
+  armsFacts : Guards -> Interval -> List (CaseArm {r} ctx t) -> (Interval, List (Unproved r))
   armsFacts env i [] = (i, [])
   armsFacts env i (a :: as) = let (fa, ua) = armFact env a; (j, us) = armsFacts env (hull i (argInterval fa)) as in (j, ua ++ us)
 
 ||| A term's interval where its guards hold.
 export
-intervalUnder : Guards -> Expr ctx t -> Interval
+intervalUnder : Guards -> Expr {r} ctx t -> Interval
 intervalUnder env e = (fst (factOf env e)).argInterval
 
 mutual
   ||| Every registry function a term applies, at every depth.
   export
-  fnsOf : Expr ctx t -> List ScalarFn
+  fnsOf : Expr {r} ctx t -> List (ScalarFn r)
   fnsOf (EApply f as) = f :: argsFns as
   fnsOf (ECall _ _ as) = namedFns as
   fnsOf (EAnd x y ys) = fnsOf x ++ fnsOf y ++ listFns ys
@@ -217,30 +218,30 @@ mutual
   fnsOf (ECases x (MkCaseArm _ a) as) = fnsOf x ++ fnsOf a ++ armsFns as
   fnsOf _ = []
 
-  argsFns : Args ctx ts -> List ScalarFn
+  argsFns : Args {r} ctx ts -> List (ScalarFn r)
   argsFns ArgNil = []
   argsFns (ArgCons x xs) = fnsOf x ++ argsFns xs
 
-  namedFns : NamedArgs ctx -> List ScalarFn
+  namedFns : NamedArgs {r} ctx -> List (ScalarFn r)
   namedFns NamedNil = []
   namedFns (NamedCons _ _ x xs) = fnsOf x ++ namedFns xs
 
-  listFns : List (Expr ctx TyBool) -> List ScalarFn
+  listFns : List (Expr {r} ctx TyBool) -> List (ScalarFn r)
   listFns [] = []
   listFns (x :: xs) = fnsOf x ++ listFns xs
 
-  armsFns : List (CaseArm ctx t) -> List ScalarFn
+  armsFns : List (CaseArm {r} ctx t) -> List (ScalarFn r)
   armsFns [] = []
   armsFns (MkCaseArm _ x :: xs) = fnsOf x ++ armsFns xs
 
 ||| The installed helpers a term's SQL would call that no definition installs (Scalar.Helpers).
 export
-undefinedHelpersOf : Expr ctx t -> List FixedObj
+undefinedHelpersOf : Expr {r} ctx t -> List FixedObj
 undefinedHelpersOf e = concatMap undefinedHelpers (fnsOf e)
 
 ||| Every precondition of a term's functions that no interval proves (empty: no row's value makes the term raise).
 export
-unprovedOf : Expr ctx t -> List Unproved
+unprovedOf : Expr {r} ctx t -> List (Unproved r)
 unprovedOf e = snd (factOf [] e)
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -248,27 +249,27 @@ unprovedOf e = snd (factOf [] e)
 ------------------------------------------------------------------------------------------------------------------------
 
 -- An unproved precondition as the refusal names it: what the operand must be, where a refusal states it.
-partialOf : Precondition -> Lookup PartialPrecondition
-partialOf (NonZeroDivisor _) = Found NonZero
-partialOf (NonNegativeArg _) = Found NonNegative
-partialOf (NoOverflow t) = case bounds (tyInterval t) of
+partialOf : RosterSpell r -> Precondition r -> Lookup PartialPrecondition
+partialOf _ (NonZeroDivisor _) = Found NonZero
+partialOf _ (NonNegativeArg _) = Found NonNegative
+partialOf _ (NoOverflow t) = case bounds (tyInterval t) of
   Found (lo, hi) => Found (Within (show lo) (show hi))
   Missing => Found Finite
-partialOf (CastTotal _ to) = case bounds (tyInterval to) of
+partialOf sp (CastTotal _ to) = case bounds (tyInterval to) of
   Found (lo, hi) => Found (Within (show lo) (show hi))
-  Missing => Found (LexicalForm (spellTy to))
-partialOf (ValidNumberText _ t) = Found (LexicalForm (spellTy t))
-partialOf (ValidBase64Text _) = Found (LexicalForm SpellBytea)
-partialOf (ValidNfcUtf8 _) = Found (LexicalForm SpellText)
-partialOf (FiniteNumeric _) = Found Finite
-partialOf NonZeroVectors = Found NonZero
-partialOf _ = Missing
+  Missing => Found (LexicalForm (spellIn sp to))
+partialOf sp (ValidNumberText _ t) = Found (LexicalForm (spellIn sp t))
+partialOf _ (ValidBase64Text _) = Found (LexicalForm SpellBytea)
+partialOf _ (ValidNfcUtf8 _) = Found (LexicalForm SpellText)
+partialOf _ (FiniteNumeric _) = Found Finite
+partialOf _ NonZeroVectors = Found NonZero
+partialOf _ _ = Missing
 
 ||| An unproved precondition as the refusal at a term's node: what the operand must be, or NotImplemented where no
 ||| refusal names it.
 export
-unprovedRefusal : JsonPath -> Unproved -> Refusal
-unprovedRefusal at (MkUnproved fn pre) = MkRefusal (InDescription at) (case partialOf pre of
-  Found p => PartialOperation fn p
-  Missing => NotImplemented (ComputedUnprovedPrecondition fn))
+unprovedRefusal : RosterSpell r -> JsonPath -> Unproved r -> Refusal
+unprovedRefusal sp at (MkUnproved fn pre) = MkRefusal (InDescription at) (case partialOf sp pre of
+  Found p => PartialOperation (fnKey sp fn) p
+  Missing => NotImplemented (ComputedUnprovedPrecondition (fnKey sp fn)))
 

@@ -6,6 +6,7 @@ import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Schema.Names
 import Grizzle.TypeSpelling
 import Grizzle.Scalar.Registry
 import Grizzle.Name
@@ -13,7 +14,7 @@ import public Grizzle.Logical.Claim
 
 %default total
 
--- The logical IR's scalar terms. A term is typed by its ScalarTy (typmod included, so numeric(10,2) and numeric are
+-- The logical IR's scalar terms. A term is typed by its (ScalarTy r) (typmod included, so numeric(10,2) and numeric are
 -- two types) and indexed by its row context: the headings of the rows it may read, innermost first. A column is a
 -- row position and a field position, each carrying an erased proof that the context holds it, so a term can never
 -- name a row no enclosing operator has bound. Relations never appear inside a term: every correlated construct
@@ -25,27 +26,27 @@ import public Grizzle.Logical.Claim
 
 ||| The heading at a position of a row context (0 is the innermost row).
 public export
-headingAt : List Heading -> Nat -> Lookup Heading
+headingAt : List (Heading r) -> Nat -> Lookup (Heading r)
 headingAt [] _ = Missing
 headingAt (h :: _) Z = Found h
 headingAt (_ :: hs) (S n) = headingAt hs n
 
 ||| The type of the field at a position of a heading's field list.
 public export
-fieldTyAt : List Attribute -> Nat -> Lookup ScalarTy
+fieldTyAt : List (Attribute r) -> Nat -> Lookup (ScalarTy r)
 fieldTyAt [] _ = Missing
 fieldTyAt (f :: _) Z = Found (attributeTy f)
 fieldTyAt (_ :: fs) (S n) = fieldTyAt fs n
 
 ||| A row of the context: its position, and an erased proof that the context holds `h` there.
 public export
-data RowIx : List Heading -> Heading -> Type where
+data RowIx : List (Heading r) -> (Heading r) -> Type where
   MkRowIx : (pos : Nat) -> (0 prf : headingAt ctx pos = Found h) -> RowIx ctx h
 
 ||| A field of a heading: its position and type, and an erased proof that the heading holds that type there.
 public export
-data ColIx : Heading -> ScalarTy -> Type where
-  MkColIx : (pos : Nat) -> (tp : ScalarTy) -> (0 prf : fieldTyAt (attributes h) pos = Found tp) -> ColIx h tp
+data ColIx : (Heading r) -> (ScalarTy r) -> Type where
+  MkColIx : (pos : Nat) -> (tp : (ScalarTy r)) -> (0 prf : fieldTyAt (attributes h) pos = Found tp) -> ColIx {r} h tp
 
 export
 rowPos : RowIx ctx h -> Nat
@@ -56,47 +57,47 @@ colPos : ColIx h tp -> Nat
 colPos (MkColIx p _ _) = p
 
 export
-colTy : ColIx h tp -> ScalarTy
+colTy : ColIx {r} h tp -> (ScalarTy r)
 colTy (MkColIx _ t _) = t
 
 public export
-data RowLookup : List Heading -> Type where
-  RowFound : (h : Heading) -> RowIx ctx h -> RowLookup ctx
+data RowLookup : List (Heading r) -> Type where
+  RowFound : (h : (Heading r)) -> RowIx {r} ctx h -> RowLookup ctx
   RowMissing : RowLookup ctx
 
 ||| The row at a position, with its proof (the one way a RowIx is minted from data).
 export
-lookupRow : (ctx : List Heading) -> (pos : Nat) -> RowLookup ctx
+lookupRow : (ctx : List (Heading r)) -> (pos : Nat) -> RowLookup {r} ctx
 lookupRow ctx pos with (headingAt ctx pos) proof p
   _ | Found h = RowFound h (MkRowIx pos p)
   _ | Missing = RowMissing
 
 public export
-data ColLookup : Heading -> Type where
-  ColFound : (tp : ScalarTy) -> ColIx h tp -> ColLookup h
+data ColLookup : (Heading r) -> Type where
+  ColFound : (tp : (ScalarTy r)) -> ColIx {r} h tp -> ColLookup h
   ColMissing : ColLookup h
 
-fieldPosOf : AttrName -> List Attribute -> Nat -> Lookup Nat
+fieldPosOf : AttrName -> List (Attribute r) -> Nat -> Lookup Nat
 fieldPosOf _ [] _ = Missing
 fieldPosOf target (f :: fs) n = if attributeName f == target then Found n else fieldPosOf target fs (S n)
 
 ||| The field at a position of a heading, with its proof.
 export
-lookupColAt : (h : Heading) -> (pos : Nat) -> ColLookup h
+lookupColAt : (h : (Heading r)) -> (pos : Nat) -> ColLookup {r} h
 lookupColAt h pos with (fieldTyAt (attributes h) pos) proof p
   _ | Found t = ColFound t (MkColIx pos t p)
   _ | Missing = ColMissing
 
 ||| The field of a heading by its name (names are unique within a heading, so the first match is the one).
 export
-lookupColNamed : (h : Heading) -> AttrName -> ColLookup h
+lookupColNamed : (h : (Heading r)) -> AttrName -> ColLookup {r} h
 lookupColNamed h nm = case fieldPosOf nm (attributes h) Z of
   Found pos => lookupColAt h pos
   Missing => ColMissing
 
 ||| The field of a heading by its name as the description spells it: a text that is no author's name names none.
 export
-lookupNamed : (h : Heading) -> String -> ColLookup h
+lookupNamed : (h : (Heading r)) -> String -> ColLookup {r} h
 lookupNamed h s = case userName s of
   IsUserName u => lookupColNamed h (Authored u)
   NotUserName _ _ => ColMissing
@@ -177,25 +178,25 @@ Eq Literal where
 
 mutual
   ||| A scalar term over a row context. Comparisons, arithmetic, casts and every other scalar function are one
-  ||| constructor, EApply over the registry's ScalarFn; conjunction and disjunction are n-ary (a set of conjuncts is
+  ||| constructor, EApply over the registry's (ScalarFn r); conjunction and disjunction are n-ary (a set of conjuncts is
   ||| what the closure and the predicate placement read), of two operands or more: a conjunction of one is its operand,
   ||| so it has one form (`conjoin`, `disjoin`).
   public export
-  data Expr : List Heading -> ScalarTy -> Type where
+  data Expr : List (Heading r) -> (ScalarTy r) -> Type where
     ECol : RowIx ctx h -> ColIx h tp -> Expr ctx tp
-    EParam : (name : String) -> (tp : ScalarTy) -> Expr ctx tp
+    EParam : (name : String) -> (tp : (ScalarTy r)) -> Expr {r} ctx tp
     ||| A field of the caller's verified claims, as the check minted it from claims the principal holds.
-    EClaim : (c : ClaimSpec) -> Expr ctx (claimType c)
-    ELit : (tp : ScalarTy) -> Literal -> Expr ctx tp
+    EClaim : (c : (ClaimSpec r)) -> Expr {r} ctx (claimType c)
+    ELit : (tp : (ScalarTy r)) -> Literal -> Expr {r} ctx tp
     ||| The writing transaction's transaction-time timestamp (one value per transaction, the database's clock).
     ETransactionTime : Expr ctx TyTimestamp
     ||| A stamp a write takes from its clock (Name.ClockStamp: the head of `clock` at the key `key` holds, advanced to
     ||| greatest(the transaction time in microseconds, head + 1), a transaction's second stamp there its first): a
     ||| write's own term, never a read's, of the stamped column's type.
-    EStamp : {keyTys : List ScalarTy} -> (clock : ClockKey) -> (tp : ScalarTy) -> (key : Args ctx keyTys) -> Expr ctx tp
-    EApply : (f : ScalarFn) -> Args ctx (paramList (scalarSig f)) -> Expr ctx (sigReturn (scalarSig f))
+    EStamp : {keyTys : List (ScalarTy r)} -> (clock : ClockKey) -> (tp : (ScalarTy r)) -> (key : Args {r} ctx keyTys) -> Expr ctx tp
+    EApply : (f : (ScalarFn r)) -> Args {r} ctx (paramList (scalarSig f)) -> Expr ctx (sigReturn (scalarSig f))
     ||| A declared function of scalar result, its arguments by name.
-    ECall : (fn : String) -> (tp : ScalarTy) -> NamedArgs ctx -> Expr ctx tp
+    ECall : (fn : String) -> (tp : (ScalarTy r)) -> NamedArgs {r} ctx -> Expr ctx tp
     EAnd : Expr ctx TyBool -> Expr ctx TyBool -> List (Expr ctx TyBool) -> Expr ctx TyBool
     EOr : Expr ctx TyBool -> Expr ctx TyBool -> List (Expr ctx TyBool) -> Expr ctx TyBool
     ENot : Expr ctx TyBool -> Expr ctx TyBool
@@ -203,37 +204,37 @@ mutual
     ECond : Expr ctx TyBool -> Expr ctx tp -> Expr ctx tp -> Expr ctx tp
     EIn : Expr ctx tp -> Literal -> List Literal -> Expr ctx TyBool
     ||| A sum type's tag, as the tag's type.
-    ESumTag : (tagTy : ScalarTy) -> Expr ctx sumTy -> Expr ctx tagTy
+    ESumTag : (tagTy : (ScalarTy r)) -> Expr {r} ctx sumTy -> Expr ctx tagTy
     ||| A field of a sum type's arm (the checker admits it only inside that arm's case).
-    ESumField : Expr ctx sumTy -> (handle : String) -> (field : String) -> (tp : ScalarTy) -> Expr ctx tp
-    ESumMake : (sumTy : ScalarTy) -> (handle : String) -> NamedArgs ctx -> Expr ctx sumTy
+    ESumField : Expr {r} ctx sumTy -> (handle : String) -> (field : String) -> (tp : (ScalarTy r)) -> Expr ctx tp
+    ESumMake : (sumTy : (ScalarTy r)) -> (handle : String) -> NamedArgs {r} ctx -> Expr ctx sumTy
     ||| Case analysis of a sum type: one arm per handle the checker proved exhaustive.
     ECases : Expr ctx sumTy -> CaseArm ctx tp -> List (CaseArm ctx tp) -> Expr ctx tp
 
   public export
-  data Args : List Heading -> List ScalarTy -> Type where
+  data Args : List (Heading r) -> List (ScalarTy r) -> Type where
     ArgNil : Args ctx []
     ArgCons : Expr ctx t -> Args ctx ts -> Args ctx (t :: ts)
 
   public export
-  data NamedArgs : List Heading -> Type where
+  data NamedArgs : List (Heading r) -> Type where
     NamedNil : NamedArgs ctx
-    NamedCons : (name : String) -> (tp : ScalarTy) -> Expr ctx tp -> NamedArgs ctx -> NamedArgs ctx
+    NamedCons : (name : String) -> (tp : (ScalarTy r)) -> Expr {r} ctx tp -> NamedArgs ctx -> NamedArgs ctx
 
   public export
-  data CaseArm : List Heading -> ScalarTy -> Type where
+  data CaseArm : List (Heading r) -> (ScalarTy r) -> Type where
     MkCaseArm : (handle : String) -> Expr ctx tp -> CaseArm ctx tp
 
 ||| A term with its type, the form a decoder returns before a context demands a type.
 public export
-record AnyExpr (ctx : List Heading) where
+record AnyExpr (ctx : List (Heading r)) where
   constructor MkAnyExpr
-  anyTy : ScalarTy
+  anyTy : (ScalarTy r)
   anyExpr : Expr ctx anyTy
 
 ||| A term's type, read from the term (every leaf carries it at run time).
 export
-exprTy : Expr ctx tp -> ScalarTy
+exprTy : Expr {r} ctx tp -> (ScalarTy r)
 exprTy (ECol _ c) = colTy c
 exprTy (EParam _ t) = t
 exprTy (EClaim c) = claimType c
@@ -254,7 +255,7 @@ exprTy (ECases _ (MkCaseArm _ a) _) = exprTy a
 
 ||| Arguments at a signature's parameter types, each decided by its own type.
 export
-argsOf : (ts : List ScalarTy) -> List (AnyExpr ctx) -> Lookup (Args ctx ts)
+argsOf : (ts : List (ScalarTy r)) -> List (AnyExpr {r} ctx) -> Lookup (Args ctx ts)
 argsOf [] [] = Found ArgNil
 argsOf (t :: ts) (MkAnyExpr u e :: rest) = case (decEq u t, argsOf ts rest) of
   (Yes Refl, Found as) => Found (ArgCons e as)
@@ -263,19 +264,19 @@ argsOf _ _ = Missing
 
 ||| A registry function applied to terms, when they meet its signature.
 export
-applyFn : (f : ScalarFn) -> List (AnyExpr ctx) -> Lookup (AnyExpr ctx)
+applyFn : (f : (ScalarFn r)) -> List (AnyExpr {r} ctx) -> Lookup (AnyExpr ctx)
 applyFn f xs = case argsOf (paramList (scalarSig f)) xs of
   Found as => Found (MkAnyExpr (sigReturn (scalarSig f)) (EApply f as))
   Missing => Missing
 
 public export
-data TypedAs : List Heading -> ScalarTy -> Type where
+data TypedAs : List (Heading r) -> (ScalarTy r) -> Type where
   IsTyped : Expr ctx tp -> TypedAs ctx tp
-  NotTyped : (found : ScalarTy) -> TypedAs ctx tp
+  NotTyped : (found : (ScalarTy r)) -> TypedAs {r} ctx tp
 
 ||| A term at a demanded type: the one point where a decoded term meets its context's type.
 export
-asTyped : (tp : ScalarTy) -> AnyExpr ctx -> TypedAs ctx tp
+asTyped : (tp : (ScalarTy r)) -> AnyExpr {r} ctx -> TypedAs ctx tp
 asTyped tp (MkAnyExpr t e) = case decEq t tp of
   Yes Refl => IsTyped e
   No _ => NotTyped t
@@ -293,14 +294,14 @@ public export
 data LitIdentity = ValueClass | SpellingOnly
 
 export
-litIdentity : ScalarTy -> Literal -> LitIdentity
+litIdentity : (ScalarTy r) -> Literal -> LitIdentity
 litIdentity TyBool (LitBool _) = ValueClass
 litIdentity TyInt2 (LitInteger _) = ValueClass
 litIdentity TyInt4 (LitInteger _) = ValueClass
 litIdentity TyInt8 (LitInteger _) = ValueClass
 litIdentity TyNatural (LitInteger _) = ValueClass
 litIdentity TyText (LitText _) = ValueClass
-litIdentity (TyEnum _ _) (LitText _) = ValueClass
+litIdentity (TyEnum _) (LitText _) = ValueClass
 litIdentity _ _ = SpellingOnly
 
 litTag : Literal -> Nat
@@ -325,37 +326,37 @@ mutual
   ||| in it, each part a closed constructor, so two terms of one context are one term exactly when their keys are
   ||| equal. A cast of a type to itself is its argument.
   public export
-  data ExprKey : Type where
-    KCol : (row : Nat) -> (col : Nat) -> ExprKey
-    KParam : (name : String) -> ScalarTy -> ExprKey
-    KClaim : (claims : QualName) -> (field : UserName) -> ScalarTy -> ExprKey
-    KLit : ScalarTy -> Literal -> ExprKey
-    KTransactionTime : ExprKey
-    KStamp : ClockKey -> ScalarTy -> List ExprKey -> ExprKey
-    KApply : ScalarFn -> List ExprKey -> ExprKey
-    KCall : (fn : String) -> ScalarTy -> List NamedKey -> ExprKey
-    KAnd : ExprKey -> ExprKey -> List ExprKey -> ExprKey
-    KOr : ExprKey -> ExprKey -> List ExprKey -> ExprKey
-    KNot : ExprKey -> ExprKey
-    KCond : ExprKey -> ExprKey -> ExprKey -> ExprKey
-    KIn : ExprKey -> Literal -> List Literal -> ExprKey
-    KSumTag : ScalarTy -> ExprKey -> ExprKey
-    KSumField : ExprKey -> (handle : String) -> (field : String) -> ScalarTy -> ExprKey
-    KSumMake : ScalarTy -> (handle : String) -> List NamedKey -> ExprKey
+  data ExprKey : (0 r : Roster) -> Type where
+    KCol : (row : Nat) -> (col : Nat) -> (ExprKey r)
+    KParam : (name : String) -> (ScalarTy r) -> (ExprKey r)
+    KClaim : (claims : QualName) -> (field : UserName) -> (ScalarTy r) -> (ExprKey r)
+    KLit : (ScalarTy r) -> Literal -> (ExprKey r)
+    KTransactionTime : (ExprKey r)
+    KStamp : ClockKey -> (ScalarTy r) -> List (ExprKey r) -> (ExprKey r)
+    KApply : (ScalarFn r) -> List (ExprKey r) -> (ExprKey r)
+    KCall : (fn : String) -> (ScalarTy r) -> List (NamedKey r) -> (ExprKey r)
+    KAnd : (ExprKey r) -> (ExprKey r) -> List (ExprKey r) -> (ExprKey r)
+    KOr : (ExprKey r) -> (ExprKey r) -> List (ExprKey r) -> (ExprKey r)
+    KNot : (ExprKey r) -> (ExprKey r)
+    KCond : (ExprKey r) -> (ExprKey r) -> (ExprKey r) -> (ExprKey r)
+    KIn : (ExprKey r) -> Literal -> List Literal -> (ExprKey r)
+    KSumTag : (ScalarTy r) -> (ExprKey r) -> (ExprKey r)
+    KSumField : (ExprKey r) -> (handle : String) -> (field : String) -> (ScalarTy r) -> (ExprKey r)
+    KSumMake : (ScalarTy r) -> (handle : String) -> List (NamedKey r) -> (ExprKey r)
     ||| A case analysis: its scrutinee and its arms in order (at least one: the term's first arm and the rest).
-    KCases : ExprKey -> List ArmKey -> ExprKey
+    KCases : (ExprKey r) -> List (ArmKey r) -> (ExprKey r)
 
   ||| A named argument's identity: its name, its type and its term's key.
   public export
-  data NamedKey : Type where
-    MkNamedKey : (name : String) -> ScalarTy -> ExprKey -> NamedKey
+  data NamedKey : (0 r : Roster) -> Type where
+    MkNamedKey : (name : String) -> (ScalarTy r) -> (ExprKey r) -> (NamedKey r)
 
   ||| A case arm's identity: its handle and its term's key.
   public export
-  data ArmKey : Type where
-    MkArmKey : (handle : String) -> ExprKey -> ArmKey
+  data ArmKey : (0 r : Roster) -> Type where
+    MkArmKey : (handle : String) -> (ExprKey r) -> (ArmKey r)
 
-keyTag : ExprKey -> Nat
+keyTag : (ExprKey r) -> Nat
 keyTag (KCol _ _) = 0
 keyTag (KParam _ _) = 1
 keyTag (KClaim _ _ _) = 2
@@ -377,7 +378,7 @@ keyTag (KStamp _ _ _) = 16
 mutual
   ||| The structural order of keys: by constructor, then by each part in order.
   export
-  keyCompare : ExprKey -> ExprKey -> Ordering
+  keyCompare : (ExprKey r) -> (ExprKey r) -> Ordering
   keyCompare (KCol r c) (KCol s d) = thenCompare (compare r s) (compare c d)
   keyCompare (KParam n t) (KParam m u) = thenCompare (compare n m) (compare t u)
   keyCompare (KClaim q f t) (KClaim r g u) = thenCompare (compare q r) (thenCompare (compare f g) (compare t u))
@@ -404,48 +405,48 @@ mutual
   keyCompare (KCases x as) (KCases y bs) = thenCompare (keyCompare x y) (armsCompare as bs)
   keyCompare x y = compare (keyTag x) (keyTag y)
 
-  keysCompare : List ExprKey -> List ExprKey -> Ordering
+  keysCompare : List (ExprKey r) -> List (ExprKey r) -> Ordering
   keysCompare [] [] = EQ
   keysCompare [] (_ :: _) = LT
   keysCompare (_ :: _) [] = GT
   keysCompare (x :: xs) (y :: ys) = thenCompare (keyCompare x y) (keysCompare xs ys)
 
-  namedsCompare : List NamedKey -> List NamedKey -> Ordering
+  namedsCompare : List (NamedKey r) -> List (NamedKey r) -> Ordering
   namedsCompare [] [] = EQ
   namedsCompare [] (_ :: _) = LT
   namedsCompare (_ :: _) [] = GT
   namedsCompare (MkNamedKey n t x :: xs) (MkNamedKey m u y :: ys) =
     thenCompare (compare n m) (thenCompare (compare t u) (thenCompare (keyCompare x y) (namedsCompare xs ys)))
 
-  armCompare : ArmKey -> ArmKey -> Ordering
+  armCompare : (ArmKey r) -> (ArmKey r) -> Ordering
   armCompare (MkArmKey h x) (MkArmKey i y) = thenCompare (compare h i) (keyCompare x y)
 
-  armsCompare : List ArmKey -> List ArmKey -> Ordering
+  armsCompare : List (ArmKey r) -> List (ArmKey r) -> Ordering
   armsCompare [] [] = EQ
   armsCompare [] (_ :: _) = LT
   armsCompare (_ :: _) [] = GT
   armsCompare (a :: as) (b :: bs) = thenCompare (armCompare a b) (armsCompare as bs)
 
 export
-Eq ExprKey where
+Eq (ExprKey r) where
   x == y = keyCompare x y == EQ
 
 export
-Ord ExprKey where
+Ord (ExprKey r) where
   compare = keyCompare
 
 export
-Eq NamedKey where
+Eq (NamedKey r) where
   x == y = namedsCompare [x] [y] == EQ
 
 export
-Ord NamedKey where
+Ord (NamedKey r) where
   compare x y = namedsCompare [x] [y]
 
 mutual
   ||| A term's key.
   export
-  exprKey : Expr ctx tp -> ExprKey
+  exprKey : Expr {r} ctx tp -> (ExprKey r)
   exprKey (ECol r c) = KCol (rowPos r) (colPos c)
   exprKey (EParam nm t) = KParam nm t
   exprKey (EClaim c) = KClaim (claimDeclaration c) (claimField c) (claimType c)
@@ -465,24 +466,24 @@ mutual
   exprKey (ESumMake t h as) = KSumMake t h (namedKeys as)
   exprKey (ECases x a as) = KCases (exprKey x) (armKey a :: armsKeys as)
 
-  argsKeys : Args ctx ts -> List ExprKey
+  argsKeys : Args {r} ctx ts -> List (ExprKey r)
   argsKeys ArgNil = []
   argsKeys (ArgCons x xs) = exprKey x :: argsKeys xs
 
   ||| A named argument list's keys, in order (a call atom's identity).
   export
-  namedKeys : NamedArgs ctx -> List NamedKey
+  namedKeys : NamedArgs {r} ctx -> List (NamedKey r)
   namedKeys NamedNil = []
   namedKeys (NamedCons nm t x xs) = MkNamedKey nm t (exprKey x) :: namedKeys xs
 
-  listKeys : List (Expr ctx tp) -> List ExprKey
+  listKeys : List (Expr {r} ctx tp) -> List (ExprKey r)
   listKeys [] = []
   listKeys (x :: xs) = exprKey x :: listKeys xs
 
-  armKey : CaseArm ctx tp -> ArmKey
+  armKey : CaseArm {r} ctx tp -> (ArmKey r)
   armKey (MkCaseArm h x) = MkArmKey h (exprKey x)
 
-  armsKeys : List (CaseArm ctx tp) -> List ArmKey
+  armsKeys : List (CaseArm {r} ctx tp) -> List (ArmKey r)
   armsKeys [] = []
   armsKeys (a :: as) = armKey a :: armsKeys as
 
@@ -512,10 +513,10 @@ Ord ExprToken where
 ||| An interning table over one context: each distinct term (by `exprEq`) gets one token, in order of first
 ||| interning. O(size of the term) to key it, O(log n) comparisons of keys to find it.
 export
-record ExprValues (ctx : List Heading) where
+record ExprValues (ctx : List (Heading r)) where
   constructor MkExprValues
   next : Nat
-  byKey : TotalMap ExprKey ExprToken
+  byKey : TotalMap (ExprKey r) ExprToken
 
 export
 emptyValues : ExprValues ctx
@@ -666,7 +667,7 @@ mutual
 ||| An order-preserving embedding of one row context into a larger one (a thinning): which rows of the larger
 ||| context the smaller one keeps. Weakening under a new row is `Drop ThinId`; moving a term under a binder keeps.
 public export
-data Thin : List Heading -> List Heading -> Type where
+data Thin : List (Heading r) -> List (Heading r) -> Type where
   ThinId : Thin xs xs
   Keep : Thin xs ys -> Thin (x :: xs) (x :: ys)
   Drop : Thin xs ys -> Thin xs (y :: ys)
@@ -681,7 +682,7 @@ thinRow (Drop t) r = case thinRow t r of
   MkRowIx m p => MkRowIx (S m) p
 
 public export
-data RowPre : List Heading -> Heading -> Type where
+data RowPre : List (Heading r) -> (Heading r) -> Type where
   Pre : RowIx xs h -> RowPre xs h
   NotInImage : RowPre xs h
 
@@ -741,30 +742,30 @@ mutual
   thinArms t (a :: as) = thinArm t a :: thinArms t as
 
 public export
-data Strengthened : List Heading -> ScalarTy -> Type where
+data Strengthened : List (Heading r) -> (ScalarTy r) -> Type where
   Strong : Expr xs tp -> Strengthened xs tp
   ||| The term reads a row the smaller context lacks.
   ReadsDropped : Strengthened xs tp
 
-data StrongArgsR : List Heading -> List ScalarTy -> Type where
+data StrongArgsR : List (Heading r) -> List (ScalarTy r) -> Type where
   StrongArgs : Args xs ts -> StrongArgsR xs ts
   ArgsReadDropped : StrongArgsR xs ts
 
 public export
-data StrongNamedR : List Heading -> Type where
+data StrongNamedR : List (Heading r) -> Type where
   StrongNamed : NamedArgs xs -> StrongNamedR xs
   NamedReadDropped : StrongNamedR xs
 
 public export
-data StrongListR : List Heading -> ScalarTy -> Type where
+data StrongListR : List (Heading r) -> (ScalarTy r) -> Type where
   StrongList : List (Expr xs tp) -> StrongListR xs tp
   ListReadDropped : StrongListR xs tp
 
-data StrongArmR : List Heading -> ScalarTy -> Type where
+data StrongArmR : List (Heading r) -> (ScalarTy r) -> Type where
   StrongArm : CaseArm xs tp -> StrongArmR xs tp
   ArmReadDropped : StrongArmR xs tp
 
-data StrongArmsR : List Heading -> ScalarTy -> Type where
+data StrongArmsR : List (Heading r) -> (ScalarTy r) -> Type where
   StrongArms : List (CaseArm xs tp) -> StrongArmsR xs tp
   ArmsReadDropped : StrongArmsR xs tp
 
@@ -861,7 +862,7 @@ mutual
 ||| computed exactly when its projection exists, so a head, a join's output or a grouping can never drop or mistype a
 ||| field.
 public export
-data Proj : List Heading -> List Attribute -> Type where
+data Proj : List (Heading r) -> List (Attribute r) -> Type where
   ProjNil : Proj ctx []
   ProjCons : Expr ctx (attributeTy f) -> Proj ctx fs -> Proj ctx (f :: fs)
 
@@ -879,7 +880,7 @@ projMask (ProjCons e rest) = maskUnion (exprMask e) (projMask rest)
 
 ||| A projection's keys, one per field in the field list's order.
 export
-projKeys : Proj ctx fs -> List ExprKey
+projKeys : Proj {r} ctx fs -> List (ExprKey r)
 projKeys ProjNil = []
 projKeys (ProjCons e rest) = exprKey e :: projKeys rest
 
@@ -889,7 +890,7 @@ thinProj _ ProjNil = ProjNil
 thinProj t (ProjCons e rest) = ProjCons (thinExpr t e) (thinProj t rest)
 
 public export
-data StrongProjR : List Heading -> List Attribute -> Type where
+data StrongProjR : List (Heading r) -> List (Attribute r) -> Type where
   StrongProj : Proj xs fs -> StrongProjR xs fs
   ProjReadsDropped : StrongProjR xs fs
 
@@ -902,20 +903,20 @@ strengthenProj t (ProjCons e rest) = case (strengthenExpr t e, strengthenProj t 
 
 -- A field list without its first n attributes.
 public export
-dropFields : Nat -> List Attribute -> List Attribute
+dropFields : Nat -> List (Attribute r) -> List (Attribute r)
 dropFields Z fs = fs
 dropFields (S _) [] = []
 dropFields (S n) (_ :: fs) = dropFields n fs
 
 -- The attribute after `n` dropped is `f`: then `f` is the attribute at position `n` (erased lemmas, by induction).
-0 dropAt : {0 f : Attribute} -> {0 fs : List Attribute} -> (all : List Attribute) -> (n : Nat)
+0 dropAt : {0 f : (Attribute r)} -> {0 fs : List (Attribute r)} -> (all : List (Attribute r)) -> (n : Nat)
          -> dropFields n all = f :: fs -> fieldTyAt all n = Found (attributeTy f)
 dropAt [] Z Refl impossible
 dropAt [] (S _) Refl impossible
 dropAt (_ :: _) Z Refl = Refl
 dropAt (_ :: as) (S n) prf = dropAt as n prf
 
-0 dropNext : {0 f : Attribute} -> {0 fs : List Attribute} -> (all : List Attribute) -> (n : Nat)
+0 dropNext : {0 f : (Attribute r)} -> {0 fs : List (Attribute r)} -> (all : List (Attribute r)) -> (n : Nat)
            -> dropFields n all = f :: fs -> dropFields (S n) all = fs
 dropNext [] Z Refl impossible
 dropNext [] (S _) Refl impossible
@@ -925,10 +926,10 @@ dropNext (_ :: as) (S n) prf = dropNext as n prf
 ||| The identity projection of a heading over a context whose row 0 is that heading: one pass over its attributes,
 ||| each position proved from the walk itself.
 export
-identityProj : (h : Heading) -> Proj (h :: ctx) (attributes h)
+identityProj : (h : (Heading r)) -> Proj {r} (h :: ctx) (attributes h)
 identityProj h = go Z (attributes h) Refl
   where
-    go : (n : Nat) -> (fs : List Attribute) -> (0 prf : dropFields n (attributes h) = fs) -> Proj (h :: ctx) fs
+    go : (n : Nat) -> (fs : List (Attribute r)) -> (0 prf : dropFields n (attributes h) = fs) -> Proj {r} (h :: ctx) fs
     go _ [] _ = ProjNil
     go n (f :: fs) prf =
       ProjCons (ECol (MkRowIx Z Refl) (MkColIx n (attributeTy f) (dropAt {f} {fs} (attributes h) n prf)))
@@ -937,11 +938,11 @@ identityProj h = go Z (attributes h) Refl
 ||| Every field of a heading with its typed position, in the heading's order: one pass, each position proved from the
 ||| walk itself.
 export
-headingColumns : (h : Heading) -> List (tp : ScalarTy ** ColIx h tp)
+headingColumns : (h : (Heading r)) -> List (tp : (ScalarTy r) ** ColIx {r} h tp)
 headingColumns h = go Z (attributes h) Refl
   where
-    go : (n : Nat) -> (fs : List Attribute) -> (0 prf : dropFields n (attributes h) = fs)
-      -> List (tp : ScalarTy ** ColIx h tp)
+    go : (n : Nat) -> (fs : List (Attribute r)) -> (0 prf : dropFields n (attributes h) = fs)
+      -> List (tp : (ScalarTy r) ** ColIx h tp)
     go _ [] _ = []
     go n (f :: fs) prf =
       (attributeTy f ** MkColIx n (attributeTy f) (dropAt {f} {fs} (attributes h) n prf))
@@ -952,7 +953,7 @@ headingColumns h = go Z (attributes h) Refl
 ||| `SubstRow p (SubstThin ThinId)` reads a term over `h :: ctx` through the projection `p : Proj ctx (attributes h)`: selection
 ||| through projection, and inlining a let-bound relation into a match region.
 public export
-data Subst : List Heading -> List Heading -> Type where
+data Subst : List (Heading r) -> List (Heading r) -> Type where
   SubstThin : Thin xs ys -> Subst xs ys
   SubstRow : Proj ys (attributes h) -> Subst xs ys -> Subst (h :: xs) ys
   ||| Row 0 kept as row 0 of the target, the rest substituted below it (substitution under a binder).
@@ -1026,7 +1027,7 @@ substProj s (ProjCons e rest) = ProjCons (substExpr s e) (substProj s rest)
 ||| A constant row: one literal per attribute of a field list, so its arity is the heading's by construction; each
 ||| literal stands at its attribute's type.
 public export
-data LitRow : List Attribute -> Type where
+data LitRow : List (Attribute r) -> Type where
   LitNil : LitRow []
   LitCons : Literal -> LitRow fs -> LitRow (f :: fs)
 
@@ -1038,7 +1039,7 @@ litRowLiterals (LitCons l rest) = l :: litRowLiterals rest
 ||| A constant row as a projection of literals at its attributes' types: `substExpr (SubstRow p (SubstThin ThinId))`
 ||| then reads a predicate over that row as a closed term (for Scalar.Eval to decide).
 export
-literalRow : {fs : List Attribute} -> LitRow fs -> Proj ctx fs
+literalRow : {fs : List (Attribute r)} -> LitRow {r} fs -> Proj ctx fs
 literalRow {fs = []} LitNil = ProjNil
 literalRow {fs = f :: _} (LitCons l rest) = ProjCons (ELit (attributeTy f) l) (literalRow rest)
 
@@ -1064,56 +1065,56 @@ litTokens (LitBool False) = ["B0"]
 litTokens (LitTyped s) = ["Y", tok s]
 
 mutual
-  keyTokens : ExprKey -> List String -> List String
-  keyTokens (KCol r c) acc = "c" :: natTok r :: natTok c :: acc
-  keyTokens (KParam nm t) acc = "p" :: tok nm :: tok (spellingText (spellTy t)) :: acc
-  keyTokens (KClaim d f t) acc = "m" :: tok (schemaText d.schema) :: tok d.name :: tok (userNameText f) :: tok (spellingText (spellTy t)) :: acc
-  keyTokens (KLit t v) acc = "l" :: tok (spellingText (spellTy t)) :: (litTokens v ++ acc)
-  keyTokens KTransactionTime acc = "t" :: acc
-  keyTokens (KStamp k t as) acc = "z" :: tok (identText (spell (ClockStamp k))) :: tok (spellingText (spellTy t)) :: argsTokens as acc
-  keyTokens (KApply f as) acc = "a" :: tok (fnKey f) :: argsTokens as acc
-  keyTokens (KCall nm t as) acc = "f" :: tok nm :: tok (spellingText (spellTy t)) :: namedTokens as acc
-  keyTokens (KAnd x y ys) acc = "&" :: natTok (S (length ys)) :: keyTokens x (keyTokens y (listTokens ys acc))
-  keyTokens (KOr x y ys) acc = "|" :: natTok (S (length ys)) :: keyTokens x (keyTokens y (listTokens ys acc))
-  keyTokens (KNot x) acc = "!" :: keyTokens x acc
-  keyTokens (KCond c a b) acc = "?" :: keyTokens c (keyTokens a (keyTokens b acc))
-  keyTokens (KIn x v vs) acc = "i" :: natTok (length vs) :: keyTokens x (litTokens v ++ (concatMap litTokens vs ++ acc))
-  keyTokens (KSumTag t x) acc = "g" :: tok (spellingText (spellTy t)) :: keyTokens x acc
-  keyTokens (KSumField x h f t) acc = "s" :: tok h :: tok f :: tok (spellingText (spellTy t)) :: keyTokens x acc
-  keyTokens (KSumMake t h as) acc = "k" :: tok (spellingText (spellTy t)) :: tok h :: namedTokens as acc
-  keyTokens (KCases x as) acc = "w" :: natTok (pred (length as)) :: keyTokens x (armsTokens as acc)
+  keyTokens : (n : RosterSpell r) -> ExprKey r -> List String -> List String
+  keyTokens n (KCol r c) acc = "c" :: natTok r :: natTok c :: acc
+  keyTokens n (KParam nm t) acc = "p" :: tok nm :: tok (spellingText (spellIn n t)) :: acc
+  keyTokens n (KClaim d f t) acc = "m" :: tok (schemaText d.schema) :: tok d.name :: tok (userNameText f) :: tok (spellingText (spellIn n t)) :: acc
+  keyTokens n (KLit t v) acc = "l" :: tok (spellingText (spellIn n t)) :: (litTokens v ++ acc)
+  keyTokens n KTransactionTime acc = "t" :: acc
+  keyTokens n (KStamp k t as) acc = "z" :: tok (identText (spell (ClockStamp k))) :: tok (spellingText (spellIn n t)) :: argsTokens n as acc
+  keyTokens n (KApply f as) acc = "a" :: tok (fnKey n f) :: argsTokens n as acc
+  keyTokens n (KCall nm t as) acc = "f" :: tok nm :: tok (spellingText (spellIn n t)) :: namedTokens n as acc
+  keyTokens n (KAnd x y ys) acc = "&" :: natTok (S (length ys)) :: keyTokens n x (keyTokens n y (listTokens n ys acc))
+  keyTokens n (KOr x y ys) acc = "|" :: natTok (S (length ys)) :: keyTokens n x (keyTokens n y (listTokens n ys acc))
+  keyTokens n (KNot x) acc = "!" :: keyTokens n x acc
+  keyTokens n (KCond c a b) acc = "?" :: keyTokens n c (keyTokens n a (keyTokens n b acc))
+  keyTokens n (KIn x v vs) acc = "i" :: natTok (length vs) :: keyTokens n x (litTokens v ++ (concatMap litTokens vs ++ acc))
+  keyTokens n (KSumTag t x) acc = "g" :: tok (spellingText (spellIn n t)) :: keyTokens n x acc
+  keyTokens n (KSumField x h f t) acc = "s" :: tok h :: tok f :: tok (spellingText (spellIn n t)) :: keyTokens n x acc
+  keyTokens n (KSumMake t h as) acc = "k" :: tok (spellingText (spellIn n t)) :: tok h :: namedTokens n as acc
+  keyTokens n (KCases x as) acc = "w" :: natTok (pred (length as)) :: keyTokens n x (armsTokens n as acc)
 
   -- Argument lists are closed by a terminator, so concatenated keys stay a prefix code.
-  argsTokens : List ExprKey -> List String -> List String
-  argsTokens [] acc = "." :: acc
-  argsTokens (x :: xs) acc = "," :: keyTokens x (argsTokens xs acc)
+  argsTokens : (n : RosterSpell r) -> List (ExprKey r) -> List String -> List String
+  argsTokens n [] acc = "." :: acc
+  argsTokens n (x :: xs) acc = "," :: keyTokens n x (argsTokens n xs acc)
 
-  namedTokens : List NamedKey -> List String -> List String
-  namedTokens [] acc = "." :: acc
-  namedTokens (MkNamedKey nm t x :: xs) acc = "," :: tok nm :: tok (spellingText (spellTy t)) :: keyTokens x (namedTokens xs acc)
+  namedTokens : (n : RosterSpell r) -> List (NamedKey r) -> List String -> List String
+  namedTokens n [] acc = "." :: acc
+  namedTokens n (MkNamedKey nm t x :: xs) acc = "," :: tok nm :: tok (spellingText (spellIn n t)) :: keyTokens n x (namedTokens n xs acc)
 
-  listTokens : List ExprKey -> List String -> List String
-  listTokens [] acc = acc
-  listTokens (x :: xs) acc = keyTokens x (listTokens xs acc)
+  listTokens : (n : RosterSpell r) -> List (ExprKey r) -> List String -> List String
+  listTokens n [] acc = acc
+  listTokens n (x :: xs) acc = keyTokens n x (listTokens n xs acc)
 
-  armsTokens : List ArmKey -> List String -> List String
-  armsTokens [] acc = acc
-  armsTokens (MkArmKey h x :: as) acc = tok h :: keyTokens x (armsTokens as acc)
+  armsTokens : (n : RosterSpell r) -> List (ArmKey r) -> List String -> List String
+  armsTokens n [] acc = acc
+  armsTokens n (MkArmKey h x :: as) acc = tok h :: keyTokens n x (armsTokens n as acc)
 
 ||| A term's spelling (its key's), for a program digest's pre-image.
 export
-exprSpelling : Expr ctx tp -> String
-exprSpelling e = fastConcat (keyTokens (exprKey e) [])
+exprSpelling : (n : RosterSpell r) -> {0 ctx : List (Heading r)} -> {0 tp : ScalarTy r} -> Expr ctx tp -> String
+exprSpelling n e = fastConcat (keyTokens n (exprKey e) [])
 
 ||| A projection's spelling: each field's term, then a terminator.
 export
-projSpelling : Proj ctx fs -> String
-projSpelling p = fastConcat (concatMap (\k => [",", fastConcat (keyTokens k [])]) (projKeys p) ++ ["."])
+projSpelling : (n : RosterSpell r) -> {0 ctx : List (Heading r)} -> {0 fs : List (Attribute r)} -> Proj ctx fs -> String
+projSpelling n p = fastConcat (concatMap (\k => [",", fastConcat (keyTokens n k [])]) (projKeys p) ++ ["."])
 
 ||| A named argument list's spelling: each argument's name, type and term, then a terminator.
 export
-namedSpelling : NamedArgs ctx -> String
-namedSpelling as = fastConcat (namedTokens (namedKeys as) [])
+namedSpelling : (n : RosterSpell r) -> {0 ctx : List (Heading r)} -> NamedArgs ctx -> String
+namedSpelling n as = fastConcat (namedTokens n (namedKeys as) [])
 
 ||| A constant row's spelling: its arity, then each literal.
 export

@@ -6,6 +6,7 @@ import Data.String
 import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.Schema.Names
 import Grizzle.TypeSpelling
 import Grizzle.Refusal
 import Grizzle.PgAxiom
@@ -61,7 +62,7 @@ public export
 data NetTy = NetInet | NetCidr
 
 public export
-netScalarTy : NetTy -> ScalarTy
+netScalarTy : NetTy -> (ScalarTy r)
 netScalarTy NetInet = TyInet
 netScalarTy NetCidr = TyCidr
 
@@ -77,36 +78,36 @@ data TimeOp = Wall | Epoch Resolution | EpochDay | DateOfEpochDay | PlusMillis |
 
 ||| A scalar function, resolved to its argument types (typmods included).
 public export
-data ScalarFn : Type where
-  FnCompare : CmpOp -> ScalarTy -> ScalarFn
-  FnLeast : ScalarTy -> ScalarFn
-  FnGreatest : ScalarTy -> ScalarFn
-  FnArith : ArithOp -> ScalarTy -> ScalarFn
-  FnText : TextOp -> ScalarFn
-  FnSearch : SearchOp -> SearchConfig -> ScalarFn
-  FnSet : SetOp -> (enumeration : QualName) -> ScalarFn
-  FnSingleton : (enumeration : QualName) -> OrderState -> ScalarFn
-  FnNet : NetOp -> NetTy -> NetTy -> ScalarFn
-  FnRange : RangeOp -> RangeOver -> ScalarFn
-  FnTime : TimeOp -> ScalarFn
+data ScalarFn : (0 r : Roster) -> Type where
+  FnCompare : CmpOp -> (ScalarTy r) -> (ScalarFn r)
+  FnLeast : (ScalarTy r) -> (ScalarFn r)
+  FnGreatest : (ScalarTy r) -> (ScalarFn r)
+  FnArith : ArithOp -> (ScalarTy r) -> (ScalarFn r)
+  FnText : TextOp -> (ScalarFn r)
+  FnSearch : SearchOp -> SearchConfig -> (ScalarFn r)
+  FnSet : SetOp -> (enumeration : Slot r KEnum) -> (ScalarFn r)
+  FnSingleton : (enumeration : Slot r KEnum) -> (ScalarFn r)
+  FnNet : NetOp -> NetTy -> NetTy -> (ScalarFn r)
+  FnRange : RangeOp -> (RangeTy r) -> (ScalarFn r)
+  FnTime : TimeOp -> (ScalarFn r)
   ||| A float8's IEEE 754 bits (float8send).
-  FnFloatBits : ScalarFn
+  FnFloatBits : (ScalarFn r)
   ||| pgvector's cosine distance of two vectors of one dimension count.
-  FnCosineDistance : (dimensions : Bits32) -> (0 ok : validDims dimensions = True) -> ScalarFn
-  FnCast : (from : ScalarTy) -> (to : ScalarTy) -> ScalarFn
+  FnCosineDistance : (dimensions : Bits32) -> (0 ok : validDims dimensions = True) -> (ScalarFn r)
+  FnCast : (from : (ScalarTy r)) -> (to : (ScalarTy r)) -> (ScalarFn r)
   ||| A refinement type's value at its base type: total, since a refinement only narrows its base. The typer applies
   ||| it to a function's refinement-typed argument when no function takes the refinement itself.
-  FnAtBase : (refinement : QualName) -> (base : ScalarTy) -> ScalarFn
+  FnAtBase : (refinement : Slot r KRefinement) -> (base : (ScalarTy r)) -> (ScalarFn r)
   ||| The SHA-256 of its arguments in order, each its binary form (Scalar.Send: its type's send output, text's UTF-8
   ||| bytes, numeric trimmed) framed by its byte length as an 8-byte big-endian word, then the form: the framing of
   ||| `framedSha256` over bytes and packages/text's `framed`. Its argument types are send types (Scalar.Send), so a
   ||| digest over a type with no binary form cannot be written.
-  FnFramedSha256 : (args : List1 SendTy) -> ScalarFn
+  FnFramedSha256 : (args : List1 (SendTy r)) -> (ScalarFn r)
   ||| The int4 in [0, count) that is the first eight bytes of the arguments' framed SHA-256, big-endian and
   ||| unsigned, modulo count.
   ||| `shard(count, args)`: the count, 1..2147483647, is part of the function (never a parameter), so a count of 0 or
   ||| past int4 is unrepresentable.
-  FnShard : (count : Bits32) -> (0 inRange : (1 <= count && count <= 2147483647) = True) -> (args : List1 SendTy) -> ScalarFn
+  FnShard : (count : Bits32) -> (0 inRange : (1 <= count && count <= 2147483647) = True) -> (args : List1 (SendTy r)) -> (ScalarFn r)
 
 ||| FnFramedSha256's framing over bytes, its one definition: each part framed by its byte length as int8send writes it
 ||| (eight bytes, big-endian), then its bytes, and the SHA-256 of the frames in order. An installation contract's id is
@@ -126,31 +127,31 @@ framedSha256 parts = sha256 (concatBytesList (concatMap (\p => [bytesFromList (l
 ------------------------------------------------------------------------------------------------------------------------
 -- Where PostgreSQL defines each function
 
-isIntTy : ScalarTy -> Bool
+isIntTy : (ScalarTy r) -> Bool
 isIntTy TyInt2 = True
 isIntTy TyInt4 = True
 isIntTy TyInt8 = True
 isIntTy _ = False
 
-isNumericTy : ScalarTy -> Bool
+isNumericTy : (ScalarTy r) -> Bool
 isNumericTy (TyNumeric _) = True
 isNumericTy _ = False
 
-isFloatTy : ScalarTy -> Bool
+isFloatTy : (ScalarTy r) -> Bool
 isFloatTy TyFloat4 = True
 isFloatTy TyFloat8 = True
 isFloatTy _ = False
 
-isNatural : ScalarTy -> Bool
+isNatural : (ScalarTy r) -> Bool
 isNatural TyNatural = True
 isNatural _ = False
 
-isMoney : ScalarTy -> Bool
+isMoney : (ScalarTy r) -> Bool
 isMoney TyMoney = True
 isMoney _ = False
 
 -- Exact signed numbers: arithmetic on them is a ring short of overflow (int2, int4, int8, numeric, money).
-isExactSigned : ScalarTy -> Bool
+isExactSigned : (ScalarTy r) -> Bool
 isExactSigned t = orB (isIntTy t) (orB (isNumericTy t) (isMoney t))
 
 -- Types whose values a query may order (an unordered enumeration, a set, a sum, a search document and a vector have
@@ -158,54 +159,55 @@ isExactSigned t = orB (isIntTy t) (orB (isNumericTy t) (isMoney t))
 -- Every constructor decides, so a new type is classified where it is added. A range is not ordered: PostgreSQL's
 -- `<` on ranges is the btree operator class's (empty first, then lower bound, then upper bound), which a schema's `<` would read as
 -- precedence; interval relations are allen and pointIn.
-isOrderedTy : ScalarTy -> Bool
-isOrderedTy TyBool = True
-isOrderedTy TyInt2 = True
-isOrderedTy TyInt4 = True
-isOrderedTy TyInt8 = True
-isOrderedTy TyNatural = True
-isOrderedTy TyFloat4 = True
-isOrderedTy TyFloat8 = True
-isOrderedTy TyMoney = True
-isOrderedTy TyDate = True
-isOrderedTy TyTimestamp = True
-isOrderedTy TyUuid = True
-isOrderedTy TyBytea = True
-isOrderedTy TySha256 = True
-isOrderedTy TyInet = True
-isOrderedTy TyCidr = True
-isOrderedTy (TyNumeric _) = True
-isOrderedTy TyText = True
-isOrderedTy (TyRange _) = False
-isOrderedTy (TyVector _ _) = False
-isOrderedTy (TySearch _) = False
-isOrderedTy (TyRefinement _) = False
-isOrderedTy (TySum _) = False
-isOrderedTy (TyEnum _ Ordered) = True
-isOrderedTy (TyEnum _ Unordered) = False
-isOrderedTy (TySet _) = False
+isOrderedTy : RosterSpell r -> ScalarTy r -> Bool
+isOrderedTy _ TyBool = True
+isOrderedTy _ TyInt2 = True
+isOrderedTy _ TyInt4 = True
+isOrderedTy _ TyInt8 = True
+isOrderedTy _ TyNatural = True
+isOrderedTy _ TyFloat4 = True
+isOrderedTy _ TyFloat8 = True
+isOrderedTy _ TyMoney = True
+isOrderedTy _ TyDate = True
+isOrderedTy _ TyTimestamp = True
+isOrderedTy _ TyUuid = True
+isOrderedTy _ TyBytea = True
+isOrderedTy _ TySha256 = True
+isOrderedTy _ TyInet = True
+isOrderedTy _ TyCidr = True
+isOrderedTy _ (TyNumeric _) = True
+isOrderedTy _ TyText = True
+isOrderedTy _ (TyRange _) = False
+isOrderedTy _ (TyVector _ _) = False
+isOrderedTy _ (TySearch _) = False
+isOrderedTy _ (TyRefinement _) = False
+isOrderedTy _ (TySum _) = False
+isOrderedTy sp (TyEnum d) = case sp.enumOrder d of
+  Ordered => True
+  Unordered => False
+isOrderedTy _ (TySet _) = False
 
-isRefinement : ScalarTy -> Bool
+isRefinement : (ScalarTy r) -> Bool
 isRefinement (TyRefinement _) = True
 isRefinement _ = False
 
 -- PostgreSQL 19's overloads of each arithmetic function.
-additive : ScalarTy -> Bool
+additive : (ScalarTy r) -> Bool
 additive t = orB (isIntTy t) (orB (isNumericTy t) (orB (isFloatTy t) (orB (isNatural t) (isMoney t))))
 
-multiplicative : ScalarTy -> Bool
+multiplicative : (ScalarTy r) -> Bool
 multiplicative t = orB (isIntTy t) (orB (isNumericTy t) (orB (isFloatTy t) (isNatural t)))
 
-integral : ScalarTy -> Bool
+integral : (ScalarTy r) -> Bool
 integral t = orB (isIntTy t) (orB (isNumericTy t) (isNatural t))
 
-gcdTy : ScalarTy -> Bool
+gcdTy : (ScalarTy r) -> Bool
 gcdTy t = orB (isNumericTy t) (case t of { TyInt4 => True; TyInt8 => True; TyNatural => True; _ => False })
 
-realTy : ScalarTy -> Bool
+realTy : (ScalarTy r) -> Bool
 realTy t = orB (isNumericTy t) (case t of { TyFloat8 => True; _ => False })
 
-arithDefined : ArithOp -> ScalarTy -> Bool
+arithDefined : ArithOp -> (ScalarTy r) -> Bool
 arithDefined Add t = additive t
 arithDefined Sub t = additive t
 arithDefined Mul t = multiplicative t
@@ -228,32 +230,32 @@ arithDefined MinScale t = isNumericTy t
 
 ||| Whether PostgreSQL 19 defines the function at its argument types; the checker refuses one it does not.
 export
-fnDefined : ScalarFn -> Bool
-fnDefined (FnCompare CmpEq t) = not (isRefinement t)
-fnDefined (FnCompare CmpNe t) = not (isRefinement t)
-fnDefined (FnCompare _ t) = isOrderedTy t
-fnDefined (FnLeast t) = isOrderedTy t
-fnDefined (FnGreatest t) = isOrderedTy t
-fnDefined (FnArith op t) = arithDefined op t
+fnDefined : RosterSpell r -> ScalarFn r -> Bool
+fnDefined sp (FnCompare CmpEq t) = not (isRefinement t)
+fnDefined sp (FnCompare CmpNe t) = not (isRefinement t)
+fnDefined sp (FnCompare _ t) = isOrderedTy sp t
+fnDefined sp (FnLeast t) = isOrderedTy sp t
+fnDefined sp (FnGreatest t) = isOrderedTy sp t
+fnDefined sp (FnArith op t) = arithDefined op t
 -- a timestamp range's width is an interval, no int8
-fnDefined (FnRange Width o) = rangeBaseOf o /= RangeTimestamp
-fnDefined (FnCosineDistance _ _) = True
+fnDefined sp (FnRange Width o) = rangeBase o /= RangeTimestamp
+fnDefined sp (FnCosineDistance _ _) = True
 -- an int4 count of at least 1
-fnDefined _ = True
+fnDefined _ _ = True
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Widening: PostgreSQL's implicit numeric casts that never raise
 
 ||| An integer type: int2, int4, int8, or a natural (an int8 of at least 0).
 public export
-data IntegerTy : ScalarTy -> Type where
+data IntegerTy : (ScalarTy r) -> Type where
   IsInt2 : IntegerTy TyInt2
   IsInt4 : IntegerTy TyInt4
   IsInt8 : IntegerTy TyInt8
   IsNatural : IntegerTy TyNatural
 
 export
-integerTy : (a : ScalarTy) -> Lookup (IntegerTy a)
+integerTy : (a : (ScalarTy r)) -> Lookup (IntegerTy a)
 integerTy TyInt2 = Found IsInt2
 integerTy TyInt4 = Found IsInt4
 integerTy TyInt8 = Found IsInt8
@@ -280,7 +282,7 @@ numericFits _ _ = False
 ||| cast's totality (Logical.Computed). numeric to float8 is implicit in PostgreSQL but raises past float8's range, so it
 ||| is no widening, and int4 to a natural can be negative.
 public export
-data Widens : ScalarTy -> ScalarTy -> Type where
+data Widens : (ScalarTy r) -> (ScalarTy r) -> Type where
   Int2Int4 : Widens TyInt2 TyInt4
   Int2Int8 : Widens TyInt2 TyInt8
   Int4Int8 : Widens TyInt4 TyInt8
@@ -292,7 +294,7 @@ data Widens : ScalarTy -> ScalarTy -> Type where
 
 ||| Whether `a` widens to `t`, with the widening.
 export
-widens : (a, t : ScalarTy) -> Lookup (Widens a t)
+widens : (a, t : (ScalarTy r)) -> Lookup (Widens a t)
 widens TyInt2 TyInt4 = Found Int2Int4
 widens TyInt2 TyInt8 = Found Int2Int8
 widens TyInt4 TyInt8 = Found Int4Int8
@@ -309,7 +311,7 @@ widens _ _ = Missing
 
 ||| How an argument reaches the type an operator resolves at: it is of that type, or it widens to it.
 public export
-data Promote : ScalarTy -> ScalarTy -> Type where
+data Promote : (ScalarTy r) -> (ScalarTy r) -> Type where
   AtOwn : Promote t t
   Widened : (0 w : Widens a t) -> Promote a t
 
@@ -318,21 +320,21 @@ data Promote : ScalarTy -> ScalarTy -> Type where
 ||| integer beside numeric at numeric, an integer or float4 beside a float at float8). Two types of no such type
 ||| (numeric beside a float, anything beside a text) have no join, so no arithmetic of them is written.
 public export
-data Join : ScalarTy -> ScalarTy -> Type where
-  JoinAt : (t : ScalarTy) -> Promote a t -> Promote b t -> Join a b
+data Join : (ScalarTy r) -> (ScalarTy r) -> Type where
+  JoinAt : (t : (ScalarTy r)) -> Promote a t -> Promote b t -> Join a b
 
 -- `a` at `t`: of it, or widened to it.
-promoteTo : (a, t : ScalarTy) -> Lookup (Promote a t)
+promoteTo : (a, t : (ScalarTy r)) -> Lookup (Promote a t)
 promoteTo a t = case decEq a t of
   Yes Refl => Found AtOwn
   No _ => mapLookup (\w => Widened w) (widens a t)
 
 ||| The join of two types, the first of `b`, `a`, int8, numeric and float8 that both reach (in that order the least).
 export
-joinOf : (a, b : ScalarTy) -> Lookup (Join a b)
+joinOf : (a, b : (ScalarTy r)) -> Lookup (Join a b)
 joinOf a b = firstJoin [b, a, TyInt8, TyNumeric NumericAny, TyFloat8]
   where
-    firstJoin : List ScalarTy -> Lookup (Join a b)
+    firstJoin : List (ScalarTy r) -> Lookup (Join a b)
     firstJoin [] = Missing
     firstJoin (t :: ts) = case (promoteTo a t, promoteTo b t) of
       (Found pa, Found pb) => Found (JoinAt t pa pb)
@@ -342,7 +344,7 @@ joinOf a b = firstJoin [b, a, TyInt8, TyNumeric NumericAny, TyFloat8]
 ||| every numeric's carrier (`x::numeric` drops a typmod and keeps an index of x). Every other widening converts (int4
 ||| to int8 is int48's call), which would hide an index of the side it widens.
 export
-relabels : (a, t : ScalarTy) -> Bool
+relabels : (a, t : (ScalarTy r)) -> Bool
 relabels a t = case widens a t of
   Found NaturalInt8 => True
   Found (NumericFits _) => t == TyNumeric NumericAny
@@ -352,12 +354,12 @@ relabels a t = case widens a t of
 ||| (`relabels`), so a comparison converts neither side and every index of either serves it. Two types of no such meet
 ||| (int4 beside int8, whose cross-type operator PostgreSQL resolves) are not compared here.
 export
-comparisonMeet : (a, b : ScalarTy) -> Lookup ScalarTy
+comparisonMeet : (a, b : (ScalarTy r)) -> Lookup (ScalarTy r)
 comparisonMeet a b = firstMeet [b, a, TyNumeric NumericAny]
   where
-    reaches : ScalarTy -> ScalarTy -> Bool
+    reaches : (ScalarTy r) -> (ScalarTy r) -> Bool
     reaches x t = x == t || relabels x t
-    firstMeet : List ScalarTy -> Lookup ScalarTy
+    firstMeet : List (ScalarTy r) -> Lookup (ScalarTy r)
     firstMeet [] = Missing
     firstMeet (t :: ts) = if reaches a t && reaches b t then Found t else firstMeet ts
 
@@ -365,13 +367,13 @@ comparisonMeet a b = firstMeet [b, a, TyNumeric NumericAny]
 -- Signatures
 
 public export
-record ScalarSig (n : Nat) where
+record ScalarSig (0 r : Roster) (n : Nat) where
   constructor MkScalarSig
-  sigParams : Vect n ScalarTy
-  sigReturn : ScalarTy
+  sigParams : Vect n (ScalarTy r)
+  sigReturn : (ScalarTy r)
 
 public export
-paramList : ScalarSig n -> List ScalarTy
+paramList : (ScalarSig r) n -> List (ScalarTy r)
 paramList s = toList (sigParams s)
 
 public export
@@ -425,7 +427,7 @@ rangeArity PointIn = 2
 rangeArity Allen = 3
 
 public export
-fnArity : ScalarFn -> Nat
+fnArity : (ScalarFn r) -> Nat
 fnArity (FnCompare _ _) = 2
 fnArity (FnLeast _) = 2
 fnArity (FnGreatest _) = 2
@@ -433,7 +435,7 @@ fnArity (FnArith op _) = arithArity op
 fnArity (FnText op) = textArity op
 fnArity (FnSearch op _) = searchArity op
 fnArity (FnSet op _) = setArity op
-fnArity (FnSingleton _ _) = 1
+fnArity (FnSingleton _) = 1
 fnArity (FnNet _ _ _) = 2
 fnArity (FnRange op _) = rangeArity op
 fnArity (FnTime PlusMillis) = 2
@@ -489,7 +491,7 @@ fixedResult op p s =
 ||| operands are exactly those of the numeric(p', s') `fixedResult` states; a natural's difference and negation are
 ||| int8, money divided by money is float8.
 public export
-arithResult : ArithOp -> ScalarTy -> ScalarTy
+arithResult : ArithOp -> (ScalarTy r) -> (ScalarTy r)
 -- truncating division prints `(...)::int8` on every type (Scalar.Sql)
 arithResult Quot _ = TyInt8
 arithResult WidthBucket _ = TyInt4
@@ -502,7 +504,7 @@ arithResult Div TyMoney = TyFloat8
 arithResult _ t = t
 
 public export
-arithSig : (op : ArithOp) -> ScalarTy -> ScalarSig (arithArity op)
+arithSig : (op : ArithOp) -> (ScalarTy r) -> (ScalarSig r) (arithArity op)
 arithSig Add t = MkScalarSig [t, t] (arithResult Add t)
 arithSig Sub t = MkScalarSig [t, t] (arithResult Sub t)
 arithSig Mul t = MkScalarSig [t, t] (arithResult Mul t)
@@ -524,7 +526,7 @@ arithSig WidthBucket t = MkScalarSig [t, t, t, TyInt4] (arithResult WidthBucket 
 arithSig MinScale t = MkScalarSig [t] (arithResult MinScale t)
 
 public export
-textSig : (op : TextOp) -> ScalarSig (textArity op)
+textSig : (op : TextOp) -> (ScalarSig r) (textArity op)
 textSig CharLength = MkScalarSig [TyText] TyInt4
 textSig OctetLength = MkScalarSig [TyText] TyInt4
 textSig Utf16Length = MkScalarSig [TyText] TyInt4
@@ -551,7 +553,7 @@ textSig Sha256Text = MkScalarSig [TyText] TySha256
 textSig Sha256Bytes = MkScalarSig [TyBytea] TySha256
 
 public export
-searchSig : (op : SearchOp) -> SearchConfig -> ScalarSig (searchArity op)
+searchSig : (op : SearchOp) -> SearchConfig -> (ScalarSig r) (searchArity op)
 searchSig TextDocument c = MkScalarSig [TyText] (TySearch c)
 searchSig WebsearchMatches c = MkScalarSig [TySearch c, TyText] TyBool
 searchSig PlainMatches c = MkScalarSig [TySearch c, TyText] TyBool
@@ -561,7 +563,7 @@ searchSig WebsearchRankCd c = MkScalarSig [TySearch c, TyText] TyFloat4
 searchSig PlainRankCd c = MkScalarSig [TySearch c, TyText] TyFloat4
 
 public export
-setSig : (op : SetOp) -> QualName -> ScalarSig (setArity op)
+setSig : (op : SetOp) -> Slot r KEnum -> (ScalarSig r) (setArity op)
 setSig Union q = MkScalarSig [TySet q, TySet q] (TySet q)
 setSig Intersection q = MkScalarSig [TySet q, TySet q] (TySet q)
 setSig Difference q = MkScalarSig [TySet q, TySet q] (TySet q)
@@ -571,8 +573,8 @@ setSig Disjoint q = MkScalarSig [TySet q, TySet q] TyBool
 
 ||| A range's width, in its endpoint's difference type (date - date is int4). A tstzrange has none (`fnDefined`).
 public export
-widthTy : RangeOver -> ScalarTy
-widthTy o = case rangeBaseOf o of
+widthTy : (RangeTy r) -> (ScalarTy r)
+widthTy o = case rangeBase o of
   RangeInt4 => TyInt4
   RangeInt8 => TyInt8
   RangeNumeric => TyNumeric NumericAny
@@ -580,7 +582,7 @@ widthTy o = case rangeBaseOf o of
   RangeTimestamp => TyInt8
 
 public export
-rangeSig : (op : RangeOp) -> RangeOver -> ScalarSig (rangeArity op)
+rangeSig : (op : RangeOp) -> (RangeTy r) -> (ScalarSig r) (rangeArity op)
 rangeSig Lower e = MkScalarSig [TyRange e] (rangeElemTy e)
 rangeSig Upper e = MkScalarSig [TyRange e] (rangeElemTy e)
 rangeSig Width e = MkScalarSig [TyRange e] (widthTy e)
@@ -589,7 +591,7 @@ rangeSig Allen e = MkScalarSig [TyRange e, TyInt4, TyRange e] TyBool
 
 ||| Each function's parameter types and result type.
 public export
-scalarSig : (fn : ScalarFn) -> ScalarSig (fnArity fn)
+scalarSig : (fn : (ScalarFn r)) -> (ScalarSig r) (fnArity fn)
 scalarSig (FnCompare _ t) = MkScalarSig [t, t] TyBool
 scalarSig (FnLeast t) = MkScalarSig [t, t] t
 scalarSig (FnGreatest t) = MkScalarSig [t, t] t
@@ -597,7 +599,7 @@ scalarSig (FnArith op t) = arithSig op t
 scalarSig (FnText op) = textSig op
 scalarSig (FnSearch op c) = searchSig op c
 scalarSig (FnSet op q) = setSig op q
-scalarSig (FnSingleton q o) = MkScalarSig [TyEnum q o] (TySet q)
+scalarSig (FnSingleton q) = MkScalarSig [TyEnum q] (TySet q)
 scalarSig (FnNet _ l r) = MkScalarSig [netScalarTy l, netScalarTy r] TyBool
 scalarSig (FnRange op e) = rangeSig op e
 scalarSig (FnTime Wall) = MkScalarSig [TyTimestamp] TyTimestamp
@@ -623,34 +625,34 @@ public export
 data BoundNeed = NeedLower | NeedUpper | NeedBoth
 
 public export
-data Precondition : Type where
-  NonZeroDivisor : (argIdx : Nat) -> Precondition
+data Precondition : (0 r : Roster) -> Type where
+  NonZeroDivisor : (argIdx : Nat) -> (Precondition r)
   ||| The result fits its type (PostgreSQL raises 22003 on integer, money, float and bounded numeric overflow).
-  NoOverflow : ScalarTy -> Precondition
-  NonNegativeArg : (argIdx : Nat) -> Precondition
-  IntLiteralArg : (argIdx : Nat) -> Precondition
-  ValidRegexPattern : (argIdx : Nat) -> Precondition
+  NoOverflow : (ScalarTy r) -> (Precondition r)
+  NonNegativeArg : (argIdx : Nat) -> (Precondition r)
+  IntLiteralArg : (argIdx : Nat) -> (Precondition r)
+  ValidRegexPattern : (argIdx : Nat) -> (Precondition r)
   ||| The text is a finite number of the target type (no NaN, no Infinity, in range).
-  ValidNumberText : (argIdx : Nat) -> ScalarTy -> Precondition
-  ValidBase64Text : (argIdx : Nat) -> Precondition
+  ValidNumberText : (argIdx : Nat) -> (ScalarTy r) -> (Precondition r)
+  ValidBase64Text : (argIdx : Nat) -> (Precondition r)
   ||| The bytes are UTF-8 with no NUL, and NFC, so the text they become is grizzle text.
-  ValidNfcUtf8 : (argIdx : Nat) -> Precondition
-  EpochDayInRange : (argIdx : Nat) -> Precondition
+  ValidNfcUtf8 : (argIdx : Nat) -> (Precondition r)
+  EpochDayInRange : (argIdx : Nat) -> (Precondition r)
   ||| width_bucket's bounds are finite and differ, and its count is between 1 and 2147483646.
-  ValidBuckets : Precondition
+  ValidBuckets : (Precondition r)
   ||| power's base and exponent are in its domain (no 0 to a negative power, no negative base to a fractional power).
-  ValidPowerArgs : Precondition
+  ValidPowerArgs : (Precondition r)
   ||| The range is not empty and has the bounds named, so lower(), upper() or their difference is a value; a width
   ||| also needs both bounds finite (an infinite date bound makes `upper - lower` raise 22008).
-  BoundedNonEmptyRange : BoundNeed -> (argIdx : Nat) -> Precondition
+  BoundedNonEmptyRange : BoundNeed -> (argIdx : Nat) -> (Precondition r)
   ||| The numeric is finite (min_scale of NaN is NULL).
-  FiniteNumeric : (argIdx : Nat) -> Precondition
+  FiniteNumeric : (argIdx : Nat) -> (Precondition r)
   ||| Neither vector is the zero vector (cosine distance would be NaN).
-  NonZeroVectors : Precondition
-  CastTotal : (from : ScalarTy) -> (to : ScalarTy) -> Precondition
+  NonZeroVectors : (Precondition r)
+  CastTotal : (from : (ScalarTy r)) -> (to : (ScalarTy r)) -> (Precondition r)
 
 -- The types whose arithmetic PostgreSQL can overflow (raising 22003).
-canOverflow : ScalarTy -> Bool
+canOverflow : (ScalarTy r) -> Bool
 canOverflow TyInt2 = True
 canOverflow TyInt4 = True
 canOverflow TyInt8 = True
@@ -662,18 +664,18 @@ canOverflow TyFloat8 = True
 canOverflow (TyNumeric _) = True
 canOverflow _ = False
 
-overflowOn : ScalarTy -> List Precondition
+overflowOn : (ScalarTy r) -> List (Precondition r)
 overflowOn t = if canOverflow t then [NoOverflow t] else []
 
 -- On numeric(p, s) operands an operation fixedResult types answers a value of numeric(p', s'), at most 1000 digits, far
 -- inside numeric's format, so it cannot overflow (AxNumericResultScale): no precondition; any other, overflowOn's.
-overflowAt : ArithOp -> ScalarTy -> List Precondition
+overflowAt : ArithOp -> (ScalarTy r) -> List (Precondition r)
 overflowAt op t@(TyNumeric (NumericFixed p s _)) = case fixedResult op p s of
   NumericFixed _ _ _ => []
   _ => overflowOn t
 overflowAt _ t = overflowOn t
 
-arithPre : ArithOp -> ScalarTy -> List Precondition
+arithPre : ArithOp -> (ScalarTy r) -> List (Precondition r)
 arithPre Add t = overflowAt Add t
 arithPre Sub TyNatural = [NoOverflow TyInt8]
 arithPre Sub t = overflowAt Sub t
@@ -696,7 +698,7 @@ arithPre WidthBucket _ = [ValidBuckets]
 arithPre MinScale _ = [FiniteNumeric 0]
 arithPre Sign _ = []
 
-textPre : TextOp -> List Precondition
+textPre : TextOp -> List (Precondition r)
 textPre Matches = [ValidRegexPattern 1]
 textPre ParseFloat8 = [ValidNumberText 0 TyFloat8]
 textPre ParseNumeric = [ValidNumberText 0 (TyNumeric NumericAny)]
@@ -704,7 +706,7 @@ textPre FromBase64 = [ValidBase64Text 0]
 textPre Utf8Text = [ValidNfcUtf8 0]
 textPre _ = []
 
-rangePre : RangeOp -> RangeOver -> List Precondition
+rangePre : RangeOp -> (RangeTy r) -> List (Precondition r)
 rangePre Lower _ = [BoundedNonEmptyRange NeedLower 0]
 rangePre Upper _ = [BoundedNonEmptyRange NeedUpper 0]
 rangePre Width e = BoundedNonEmptyRange NeedBoth 0 :: overflowOn (widthTy e)
@@ -713,7 +715,7 @@ rangePre PointIn _ = []
 
 ||| The preconditions of a function, by argument position (0-based).
 export
-fnPreconditions : ScalarFn -> List Precondition
+fnPreconditions : (ScalarFn r) -> List (Precondition r)
 fnPreconditions (FnArith op t) = arithPre op t
 fnPreconditions (FnText op) = textPre op
 fnPreconditions (FnRange op e) = rangePre op e
@@ -742,13 +744,13 @@ Eq AlgebraFlag where
   Extremum == Extremum = True
   _ == _ = False
 
-addFlags : ScalarTy -> List AlgebraFlag
+addFlags : (ScalarTy r) -> List AlgebraFlag
 addFlags TyNatural = [Linear, MonoidOp]
 addFlags t = if isExactSigned t then [Linear, GroupOp, MonoidOp] else []
 
 ||| The algebraic flags of a function.
 export
-algebraFlags : ScalarFn -> List AlgebraFlag
+algebraFlags : (ScalarFn r) -> List AlgebraFlag
 algebraFlags (FnArith Add t) = addFlags t
 algebraFlags (FnArith Sub t) = if isExactSigned t then [Linear] else []
 algebraFlags (FnArith Neg t) = if isExactSigned t then [Linear] else []
@@ -765,19 +767,19 @@ hasFlag _ [] = False
 hasFlag f (x :: xs) = if f == x then True else hasFlag f xs
 
 export
-isLinear : ScalarFn -> Bool
+isLinear : (ScalarFn r) -> Bool
 isLinear f = hasFlag Linear (algebraFlags f)
 
 export
-isGroupOp : ScalarFn -> Bool
+isGroupOp : (ScalarFn r) -> Bool
 isGroupOp f = hasFlag GroupOp (algebraFlags f)
 
 export
-isMonoidOp : ScalarFn -> Bool
+isMonoidOp : (ScalarFn r) -> Bool
 isMonoidOp f = hasFlag MonoidOp (algebraFlags f)
 
 export
-isExtremum : ScalarFn -> Bool
+isExtremum : (ScalarFn r) -> Bool
 isExtremum f = hasFlag Extremum (algebraFlags f)
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -787,27 +789,63 @@ isExtremum f = hasFlag Extremum (algebraFlags f)
 public export
 data Volatility = Immutable | Stable StableBuiltin
 
--- The casts pg_proc marks STABLE: their result depends on DateStyle, TimeZone or lc_monetary.
-castVolatility : ScalarTy -> ScalarTy -> Volatility
-castVolatility TyTimestamp TyText = Stable CastTimestampText
-castVolatility TyText TyTimestamp = Stable CastTextTimestamp
-castVolatility TyDate TyText = Stable CastDateText
-castVolatility TyText TyDate = Stable CastTextDate
-castVolatility TyTimestamp TyDate = Stable CastTimestampDate
-castVolatility TyDate TyTimestamp = Stable CastDateTimestamp
-castVolatility TyMoney to = Stable (CastFromMoney (spellTy to))
-castVolatility from TyMoney = Stable (CastToMoney (spellTy from))
-castVolatility (TyRange e) TyText = Stable (CastRangeText (spellTy (TyRange e)))
-castVolatility TyText (TyRange e) = Stable (CastTextRange (spellTy (TyRange e)))
-castVolatility _ _ = Immutable
+-- A cast pg_proc marks STABLE (its result depends on DateStyle, TimeZone or lc_monetary), with the types its refusal
+-- names: decided over the roster alone, so a proof that a term is immutable names no declaration.
+public export
+data StableCast : (0 r : Roster) -> Type where
+  SCTimestampText, SCTextTimestamp, SCDateText, SCTextDate, SCTimestampDate, SCDateTimestamp : StableCast r
+  SCFromMoney : (to : ScalarTy r) -> StableCast r
+  SCToMoney : (from : ScalarTy r) -> StableCast r
+  SCRangeText : (range : RangeTy r) -> StableCast r
+  SCTextRange : (range : RangeTy r) -> StableCast r
+
+||| A function's stability: immutable, or the stable cast it is.
+public export
+data Stability : (0 r : Roster) -> Type where
+  IsImmutable : Stability r
+  IsStable : StableCast r -> Stability r
+
+castStability : ScalarTy r -> ScalarTy r -> Stability r
+castStability TyTimestamp TyText = IsStable SCTimestampText
+castStability TyText TyTimestamp = IsStable SCTextTimestamp
+castStability TyDate TyText = IsStable SCDateText
+castStability TyText TyDate = IsStable SCTextDate
+castStability TyTimestamp TyDate = IsStable SCTimestampDate
+castStability TyDate TyTimestamp = IsStable SCDateTimestamp
+castStability TyMoney to = IsStable (SCFromMoney to)
+castStability from TyMoney = IsStable (SCToMoney from)
+castStability (TyRange e) TyText = IsStable (SCRangeText e)
+castStability TyText (TyRange e) = IsStable (SCTextRange e)
+castStability _ _ = IsImmutable
 
 ||| Every function here prints to IMMUTABLE SQL (text search under a fixed regconfig, Wall at UTC), except the casts
 ||| pg_proc marks STABLE (timestamptz, date, money and range to and from text, timestamptz to and from date, money to
 ||| and from numbers).
 export
-fnVolatility : ScalarFn -> Volatility
-fnVolatility (FnCast from to) = castVolatility from to
-fnVolatility _ = Immutable
+fnStability : ScalarFn r -> Stability r
+fnStability (FnCast from to) = castStability from to
+fnStability _ = IsImmutable
+
+||| A stable cast as its refusal names it (the print and refusal boundary).
+export
+stableBuiltin : (n : RosterSpell r) -> StableCast r -> StableBuiltin
+stableBuiltin _ SCTimestampText = CastTimestampText
+stableBuiltin _ SCTextTimestamp = CastTextTimestamp
+stableBuiltin _ SCDateText = CastDateText
+stableBuiltin _ SCTextDate = CastTextDate
+stableBuiltin _ SCTimestampDate = CastTimestampDate
+stableBuiltin _ SCDateTimestamp = CastDateTimestamp
+stableBuiltin n (SCFromMoney to) = CastFromMoney (spellIn n to)
+stableBuiltin n (SCToMoney from) = CastToMoney (spellIn n from)
+stableBuiltin n (SCRangeText e) = CastRangeText (spellIn n (TyRange e))
+stableBuiltin n (SCTextRange e) = CastTextRange (spellIn n (TyRange e))
+
+||| A function's volatility as pg_proc states it, its stable builtin named.
+export
+fnVolatility : (n : RosterSpell r) -> ScalarFn r -> Volatility
+fnVolatility n f = case fnStability f of
+  IsImmutable => Immutable
+  IsStable c => Stable (stableBuiltin n c)
 
 ||| Whether a function maps arguments PostgreSQL's `=` equates to results its `=` equates (a = b implies
 ||| f(a) = f(b)), which congruence closure assumes of every function it relates. Some types' `=` is coarser than their
@@ -820,23 +858,23 @@ data Congruence = Congruent | ObservesRepresentation
 
 -- Whether `=` at a type is coarser than its value. A refinement or sum of one is decided by its base, which the
 -- registry does not see, so it counts as coarse.
-coarseEq : ScalarTy -> Bool
+coarseEq : (ScalarTy r) -> Bool
 coarseEq (TyNumeric _) = True
 coarseEq TyFloat4 = True
 coarseEq TyFloat8 = True
 coarseEq (TyVector _ _) = True
-coarseEq (TyRange (OverBase RangeNumeric)) = True
-coarseEq (TyRange (OverBase _)) = False
-coarseEq (TyRange (OverRefined _ _)) = True
+coarseEq (TyRange (RangeBuiltin RangeNumeric)) = True
+coarseEq (TyRange (RangeBuiltin _)) = False
+coarseEq (TyRange (RangeRefined _ _ _)) = True
 coarseEq (TyRefinement _) = True
 coarseEq (TySum _) = True
 coarseEq _ = False
 
-observesOn : ScalarTy -> Congruence
+observesOn : (ScalarTy r) -> Congruence
 observesOn t = if coarseEq t then ObservesRepresentation else Congruent
 
 export
-fnCongruence : ScalarFn -> Congruence
+fnCongruence : (ScalarFn r) -> Congruence
 fnCongruence FnFloatBits = ObservesRepresentation
 fnCongruence (FnCast from TyText) = observesOn from
 fnCongruence (FnArith Div t) = observesOn t
@@ -851,7 +889,7 @@ public export
 data Leakproof = IsLeakproof | NotLeakproof
 
 -- The built-in types whose comparison operators pg_proc marks leakproof.
-leakproofCmp : ScalarTy -> Bool
+leakproofCmp : (ScalarTy r) -> Bool
 leakproofCmp TyBool = True
 leakproofCmp TyInt2 = True
 leakproofCmp TyInt4 = True
@@ -868,19 +906,19 @@ leakproofCmp TyDate = True
 leakproofCmp TyTimestamp = True
 leakproofCmp TyInet = True
 leakproofCmp TyCidr = True
-leakproofCmp (TyEnum _ _) = True
+leakproofCmp (TyEnum _) = True
 leakproofCmp _ = False
 
 ||| pg_proc.proleakproof of the operator each function prints to (AxLeakproofCatalog): the comparisons of the
 ||| built-in scalar types are leakproof; anything that can raise an error on a value is not.
 export
-fnLeakproof : ScalarFn -> Leakproof
+fnLeakproof : (ScalarFn r) -> Leakproof
 fnLeakproof (FnCompare _ t) = if leakproofCmp t then IsLeakproof else NotLeakproof
 fnLeakproof _ = NotLeakproof
 
 ||| The PostgreSQL facts a function's SQL relies on.
 export
-fnAxioms : ScalarFn -> List PgAxiomId
+fnAxioms : (ScalarFn r) -> List PgAxiomId
 fnAxioms (FnCompare _ TyText) = [AxCUtf8Order, AxBuiltinNullity]
 fnAxioms (FnLeast TyText) = [AxCUtf8Order, AxBuiltinNullity]
 fnAxioms (FnGreatest TyText) = [AxCUtf8Order, AxBuiltinNullity]
@@ -894,8 +932,8 @@ fnAxioms _ = [AxBuiltinNullity]
 framed : String -> String
 framed s = show (length s) ++ ":" ++ s
 
-tyKey : ScalarTy -> String
-tyKey t = framed (spellingText (spellTy t))
+tyKey : (n : RosterSpell r) -> ScalarTy r -> String
+tyKey n t = framed (spellingText (spellIn n t))
 
 cmpKey : CmpOp -> String
 cmpKey CmpEq = "eq"
@@ -1010,24 +1048,24 @@ qualKey (MkQualName (MkSchemaName s) n) = framed s ++ framed n
 ||| The function's canonical key: its name and every type argument (each TypeSpelling's spellingText, length-framed, typmods
 ||| included). Injective.
 export
-fnKey : ScalarFn -> String
-fnKey (FnCompare op t) = "compare." ++ cmpKey op ++ "(" ++ tyKey t ++ ")"
-fnKey (FnLeast t) = "least(" ++ tyKey t ++ ")"
-fnKey (FnGreatest t) = "greatest(" ++ tyKey t ++ ")"
-fnKey (FnArith op t) = "arith." ++ arithKey op ++ "(" ++ tyKey t ++ ")"
-fnKey (FnText op) = "text." ++ textKey op
-fnKey (FnSearch op c) = "search." ++ searchKey op ++ "(" ++ configKey c ++ ")"
-fnKey (FnSet op q) = "set." ++ setKey op ++ "(" ++ qualKey q ++ ")"
-fnKey (FnSingleton q o) = "set.singleton(" ++ qualKey q ++ orderKey o ++ ")"
-fnKey (FnNet op l r) = "net." ++ netKey op ++ "(" ++ netTyKey l ++ "," ++ netTyKey r ++ ")"
-fnKey (FnRange op e) = "range." ++ rangeKey op ++ "(" ++ tyKey (TyRange e) ++ ")"
-fnKey (FnTime op) = "time." ++ timeKey op
-fnKey FnFloatBits = "float.bits"
-fnKey (FnCosineDistance d _) = "vector.cosineDistance(" ++ show d ++ ")"
-fnKey (FnCast from to) = "cast(" ++ tyKey from ++ tyKey to ++ ")"
-fnKey (FnAtBase q base) = "atBase(" ++ qualKey q ++ tyKey base ++ ")"
-fnKey (FnFramedSha256 args) = "framedSha256(" ++ concatMap (tyKey . sendScalar) (forget args) ++ ")"
-fnKey (FnShard n _ args) = "shard(" ++ show n ++ ":" ++ concatMap (tyKey . sendScalar) (forget args) ++ ")"
+fnKey : (n : RosterSpell r) -> ScalarFn r -> String
+fnKey n (FnCompare op t) = "compare." ++ cmpKey op ++ "(" ++ tyKey n t ++ ")"
+fnKey n (FnLeast t) = "least(" ++ tyKey n t ++ ")"
+fnKey n (FnGreatest t) = "greatest(" ++ tyKey n t ++ ")"
+fnKey n (FnArith op t) = "arith." ++ arithKey op ++ "(" ++ tyKey n t ++ ")"
+fnKey n (FnText op) = "text." ++ textKey op
+fnKey n (FnSearch op c) = "search." ++ searchKey op ++ "(" ++ configKey c ++ ")"
+fnKey n (FnSet op q) = "set." ++ setKey op ++ "(" ++ qualKey (n.slotName q) ++ ")"
+fnKey n (FnSingleton q) = "set.singleton(" ++ qualKey (n.slotName q) ++ orderKey (n.enumOrder q) ++ ")"
+fnKey n (FnNet op l r) = "net." ++ netKey op ++ "(" ++ netTyKey l ++ "," ++ netTyKey r ++ ")"
+fnKey n (FnRange op e) = "range." ++ rangeKey op ++ "(" ++ tyKey n (TyRange e) ++ ")"
+fnKey n (FnTime op) = "time." ++ timeKey op
+fnKey n FnFloatBits = "float.bits"
+fnKey n (FnCosineDistance d _) = "vector.cosineDistance(" ++ show d ++ ")"
+fnKey n (FnCast from to) = "cast(" ++ tyKey n from ++ tyKey n to ++ ")"
+fnKey n (FnAtBase q base) = "atBase(" ++ qualKey (n.slotName q) ++ tyKey n base ++ ")"
+fnKey n (FnFramedSha256 args) = "framedSha256(" ++ concatMap (tyKey n . sendScalar) (forget args) ++ ")"
+fnKey n (FnShard c _ args) = "shard(" ++ show c ++ ":" ++ concatMap (tyKey n . sendScalar) (forget args) ++ ")"
 
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -1134,10 +1172,10 @@ timeRank DateOfEpochDay = 4
 timeRank PlusMillis = 5
 timeRank UtcHour = 6
 
-endpointCompare : RangeOver -> RangeOver -> Ordering
+endpointCompare : (RangeTy r) -> (RangeTy r) -> Ordering
 endpointCompare a b = compare (toCode a) (toCode b)
 
-fnTag : ScalarFn -> Nat
+fnTag : (ScalarFn r) -> Nat
 fnTag (FnCompare _ _) = 0
 fnTag (FnLeast _) = 1
 fnTag (FnGreatest _) = 2
@@ -1145,7 +1183,7 @@ fnTag (FnArith _ _) = 3
 fnTag (FnText _) = 4
 fnTag (FnSearch _ _) = 5
 fnTag (FnSet _ _) = 6
-fnTag (FnSingleton _ _) = 7
+fnTag (FnSingleton _) = 7
 fnTag (FnNet _ _ _) = 8
 fnTag (FnRange _ _) = 9
 fnTag (FnTime _) = 10
@@ -1158,15 +1196,15 @@ fnTag (FnShard _ _ _) = 16
 
 ||| The structural order of functions: by constructor, then by each argument (types by Types' structural order).
 export
-fnCompare : ScalarFn -> ScalarFn -> Ordering
+fnCompare : (ScalarFn r) -> (ScalarFn r) -> Ordering
 fnCompare (FnCompare o t) (FnCompare p u) = thenCompare (compare (cmpRank o) (cmpRank p)) (compare t u)
 fnCompare (FnLeast t) (FnLeast u) = compare t u
 fnCompare (FnGreatest t) (FnGreatest u) = compare t u
 fnCompare (FnArith o t) (FnArith p u) = thenCompare (compare (arithRank o) (arithRank p)) (compare t u)
 fnCompare (FnText o) (FnText p) = compare (textRank o) (textRank p)
 fnCompare (FnSearch o c) (FnSearch p d) = thenCompare (compare (searchRank o) (searchRank p)) (compare c d)
-fnCompare (FnSet o q) (FnSet p r) = thenCompare (compare (setRank o) (setRank p)) (compare q r)
-fnCompare (FnSingleton q o) (FnSingleton r p) = thenCompare (compare q r) (compare o p)
+fnCompare (FnSet o q) (FnSet p q') = thenCompare (compare (setRank o) (setRank p)) (compare q q')
+fnCompare (FnSingleton q) (FnSingleton p) = compare q p
 fnCompare (FnNet o a b) (FnNet p c d) =
   thenCompare (compare (netRank o) (netRank p)) (thenCompare (compare (netTyRank a) (netTyRank c)) (compare (netTyRank b) (netTyRank d)))
 fnCompare (FnRange o e) (FnRange p f) = thenCompare (compare (rangeRank o) (rangeRank p)) (endpointCompare e f)
@@ -1174,16 +1212,16 @@ fnCompare (FnTime o) (FnTime p) = compare (timeRank o) (timeRank p)
 fnCompare FnFloatBits FnFloatBits = EQ
 fnCompare (FnCosineDistance a _) (FnCosineDistance b _) = compare a b
 fnCompare (FnCast a b) (FnCast c d) = thenCompare (compare a c) (compare b d)
-fnCompare (FnAtBase q a) (FnAtBase r b) = thenCompare (compare q r) (compare a b)
+fnCompare (FnAtBase q a) (FnAtBase q' b) = thenCompare (compare q q') (compare a b)
 fnCompare (FnFramedSha256 as) (FnFramedSha256 bs) = compare (map sendScalar (forget as)) (map sendScalar (forget bs))
 fnCompare (FnShard n _ as) (FnShard m _ bs) =
   thenCompare (compare n m) (compare (map sendScalar (forget as)) (map sendScalar (forget bs)))
 fnCompare f g = compare (fnTag f) (fnTag g)
 
 export
-Eq ScalarFn where
+Eq (ScalarFn r) where
   f == g = fnCompare f g == EQ
 
 export
-Ord ScalarFn where
+Ord (ScalarFn r) where
   compare = fnCompare
