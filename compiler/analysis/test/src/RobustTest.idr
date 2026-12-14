@@ -40,7 +40,7 @@ acc r op = MkAccess (rel r) op [] ProgramAccess
 
 ||| The access binds lock group `g` at parameter `p`.
 inGroup : String -> String -> Access -> Access
-inGroup g p a = { binds $= (MkGroupBinding (Declared (grp g)) (MkNonEmpty (KeyParam p) []) ::) } a
+inGroup g p a = { binds $= (MkGroupBinding (Declared (grp g)) (MkGroupKey (MkNonEmpty TyInt8 []) (KeyParam p :& KNil)) ::) } a
 
 ||| The access as a check's read of constraint `c` (a read or a locking read; a write stays the program's).
 checkRead : String -> CheckRead -> Access -> Access
@@ -83,7 +83,7 @@ groupName (Declared q) = q.name
 groupName (ConstraintKey c) = (constraintPath c).declName.name
 
 showTarget : LockTarget -> String
-showTarget (GroupAt g (MkNonEmpty k ks)) = "group " ++ groupName g ++ "[" ++ show (length (k :: ks)) ++ "]"
+showTarget (GroupAt g k) = "group " ++ groupName g ++ "[" ++ show (length (neToList k.keyTys)) ++ "]"
 showTarget (RelationLock r) = "relation " ++ r.relName.name
 
 showMode : LockMode -> String
@@ -328,7 +328,7 @@ readOnlyAnomaly = MkCatalogue
 
 ||| The constraint's key binds the access at parameter `p` (a lock per key value).
 atKeyOf : String -> String -> Access -> Access
-atKeyOf c p a = { binds $= (MkGroupBinding (ConstraintKey (con c)) (MkNonEmpty (KeyParam p) []) ::) } a
+atKeyOf c p a = { binds $= (MkGroupBinding (ConstraintKey (con c)) (MkGroupKey (MkNonEmpty TyInt8 []) (KeyParam p :& KNil)) ::) } a
 
 fact : Attrs
 fact = attrs [0]
@@ -429,7 +429,7 @@ factIdentityFromRead = MkCatalogue
               Denial)]
   where
     fromRead : Access -> Access
-    fromRead a = { binds $= (MkGroupBinding (ConstraintKey (con "factIdentity")) (MkNonEmpty (KeyFromRead 0 "fact") []) ::) } a
+    fromRead a = { binds $= (MkGroupBinding (ConstraintKey (con "factIdentity")) (MkGroupKey (MkNonEmpty TyInt8 []) (KeyFromRead 0 "fact" :& KNil)) ::) } a
 
 ||| The read-keyed writer's split read is Change 0 and its lock point is one statement in.
 splitReadsCase : List Outcome
@@ -516,7 +516,7 @@ accessOf s rels =
              3 => KeyUpd OneRow NonKeyColumns a1 a1
              4 => KeyDel OneRow
              _ => PredSel a1 a1
-      grp = MkGroupBinding (Declared (MkQualName bsch ("g" ++ show (modNatNZ r 10 SIsNonZero)))) (MkNonEmpty (KeyParam "org") [])
+      grp = MkGroupBinding (Declared (MkQualName bsch ("g" ++ show (modNatNZ r 10 SIsNonZero)))) (MkGroupKey (MkNonEmpty TyInt8 []) (KeyParam "org" :& KNil))
    in MkAccess (benchRel r) op (if modNatNZ r 3 SIsNonZero == 0 then [] else [grp]) ProgramAccess
 
 accesses : Nat -> Bits64 -> Nat -> (Bits64, List Access)

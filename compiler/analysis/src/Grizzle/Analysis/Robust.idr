@@ -209,7 +209,7 @@ serializeRelation ctx r ns =
               Missing => [wholeNeed]
               Found g => [groupNeed g wholeNeed 0 gs]
       where
-        groupNeed : GroupId -> LockNeed -> Nat -> List (GroupId, NonEmpty KeyTerm) -> LockNeed
+        groupNeed : GroupId -> LockNeed -> Nat -> List (GroupId, GroupKey) -> LockNeed
         groupNeed _ none _ [] = none
         groupNeed g none i ((h, k) :: rest) = if h == g then MkLockNeed c i (GroupAt h k) else groupNeed g none (S i) rest
 

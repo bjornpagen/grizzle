@@ -22,9 +22,9 @@ module Grizzle.Lower.Locks
 --
 -- Upstream surface (the owning lanes' names): Analysis.Robust and Analysis.LockId (C-LOCKS): RobustPlan, ProgramIx cat dp, LockTake,
 -- TakeTarget, TakeSql, orderLocks, InstallationLocks, lockPointOf. Analysis.Catalogue: LockGroupRef, GroupId,
--- ConstraintRef, RelRef, KeyTerm (`KeyParam | KeyBatchField | KeyClaim | KeyConst ScalarTy String | KeyFromRead Nat
+-- ConstraintRef, RelRef, GroupKey and its slot-typed KeyTerm (`KeyParam | KeyBatchField | KeyClaim | KeyConst PgText | KeyFromRead Nat
 -- String`). Analysis.SummaryGraph: LockMode. Sql.PlPgSql (C-DATA): LockKey, LockStatement lockEv dp { keys, 0
--- ordered, advice }. Sql.Ast: the catalog functions the lock ids call, typedLit. Name: Alias, UserColumn, Fixed
+-- ordered, advice }. Sql.Ast: the catalog functions the lock ids call. Name: Alias, UserColumn, Fixed
 -- XactColumn, userName.
 
 import Data.List
@@ -150,12 +150,12 @@ data KeyFrom = NoRows | RowsOf String | ReadOf Nat
 rowsAlias : SqlIdent
 rowsAlias = spell (Alias 0)
 
-termInput : KeyTerm -> KeyFrom
+termInput : KeyTerm t -> KeyFrom
 termInput (KeyBatchField input _) = RowsOf input
 termInput (KeyFromRead n _) = ReadOf n
 termInput (KeyParam _) = NoRows
 termInput (KeyClaim _) = NoRows
-termInput (KeyConst _ _) = NoRows
+termInput (KeyConst _) = NoRows
 
 joinFrom : LockGroupRef -> KeyFrom -> KeyFrom -> Either Ice KeyFrom
 joinFrom _ NoRows k = Right k
@@ -172,37 +172,38 @@ colIdent ref c = case userName c of
   IsUserName u => Right (spell (UserColumn u))
   NotUserName why _ => Left (lockIce ref (Unadmitted . AdmittedName))
 
--- A term's framed binary value.
-termExpr : LockGroupRef -> Signature -> KeyTerm -> Either Ice (SqlExpr NotNull)
-termExpr ref sig term = case term of
-  KeyConst ty text => case typedLit (sqlTypeOf sig.names ty) text of
-    IsTextLit lit => send ty (ELit lit) ("constant " ++ text)
-    TextHasNul => Left (lockIce ref (Unadmitted . AdmittedNul))
+-- A term's framed binary value, framed by its key slot's type: a parameter, a field or a claim of another type is
+-- refused here, never framed by its own type into another lock id.
+termExpr : LockGroupRef -> Signature -> (ty : ScalarTy) -> KeyTerm ty -> Either Ice (SqlExpr NotNull)
+termExpr ref sig ty term = case term of
+  KeyConst lit => send (ELit (LitTyped (sqlTypeOf sig.names ty) lit))
   KeyParam name => case lookupAssoc name sig.inputs of
-    Found (ScalarParam p ty) => send ty (EVar p) name
+    Found (ScalarParam p pty) => slot pty (EVar p)
     Found _ => Left (lockIce ref (Missed . LookupMember MParameter))
     Missing => Left (lockIce ref (Missed . LookupMember MParameter))
   KeyClaim name => case lookupAssoc name sig.claims of
-    Found (accessor, ty) => send ty (EFnCall (Installed accessor) []) ("claim " ++ name)
+    Found (accessor, cty) => slot cty (EFnCall (Installed accessor) [])
     Missing => Left (lockIce ref (Missed . LookupMember MBinding))
   KeyFromRead n col => case lookupAssoc n sig.reads of
-    Found (_, fs) => fieldTerm ("statement " ++ show n) fs col
+    Found (_, fs) => fieldTerm fs col
     Missing => Left (lockIce ref (Missed . LookupMember MRead))
   KeyBatchField input field => case lookupAssoc input sig.inputs of
-    Found (RowsArrays fs) => fieldTerm input (map fst (forget fs)) field
-    Found (StagingTableRows _ fs) => fieldTerm input fs field
+    Found (RowsArrays fs) => fieldTerm (map fst (forget fs)) field
+    Found (StagingTableRows _ fs) => fieldTerm fs field
     Found (ScalarParam _ _) => Left (lockIce ref (Missed . LookupMember MParameter))
     Missing => Left (lockIce ref (Missed . LookupMember MParameter))
   where
-    send : ScalarTy -> SqlExpr NotNull -> String -> Either Ice (SqlExpr NotNull)
-    send ty e what = case keyFrame sig ty e of
+    send : SqlExpr NotNull -> Either Ice (SqlExpr NotNull)
+    send e = case keyFrame sig ty e of
       Found b => Right b
       Missing => Left (lockIce ref (\_ => Mistyping (NoBinaryForm (spellTy ty))))
-    fieldTerm : String -> List Attribute -> String -> Either Ice (SqlExpr NotNull)
-    fieldTerm input fs field = case findFirst (\a => a.attributeName == field) fs of
+    slot : ScalarTy -> SqlExpr NotNull -> Either Ice (SqlExpr NotNull)
+    slot found e = if found == ty then send e else Left (lockIce ref (\_ => Mistyping (TermType (spellTy ty) (spellTy found))))
+    fieldTerm : List Attribute -> String -> Either Ice (SqlExpr NotNull)
+    fieldTerm fs field = case findFirst (\a => a.attributeName == field) fs of
       Found spec => do
         c <- colIdent ref spec.attributeName
-        send spec.attributeTy (ECol rowsAlias c) (input ++ "." ++ field)
+        slot spec.attributeTy (ECol rowsAlias c)
       Missing => Left (lockIce ref (Missed . LookupMember MField))
 
 -- `unnest(p__1, …) AS g__0(f1, …)`, a relation input's arrays unnested together, or the staging table's rows of this
@@ -223,12 +224,12 @@ keyFromItems ref sig (ReadOf n) = case lookupAssoc n sig.reads of
   Missing => Left (lockIce ref (Missed . LookupMember MRead))
 
 -- One binding: `SELECT <id> [FROM <rows>]`.
-bindingCore : LockGroupRef -> Digest -> Signature -> NonEmpty KeyTerm -> Either Ice SelectCore
-bindingCore ref tag sig terms = do
-  let ts = neToList terms
-  from <- foldlM (\acc, t => joinFrom ref acc (termInput t)) NoRows ts
-  p <- termExpr ref sig terms.neHead
-  ps <- traverse (termExpr ref sig) terms.neTail
+bindingCore : LockGroupRef -> Digest -> Signature -> GroupKey -> Either Ice SelectCore
+bindingCore ref tag sig (MkGroupKey (MkNonEmpty k0 ks) (t0 :& rest)) = do
+  let ts = (k0 ** t0) :: keyTermsOf rest
+  from <- foldlM (\acc, (_ ** t) => joinFrom ref acc (termInput t)) NoRows ts
+  p <- termExpr ref sig k0 t0
+  ps <- traverse (\(k ** t) => termExpr ref sig k t) (keyTermsOf rest)
   let parts = MkNonEmpty p ps
   (items, filter) <- keyFromItems ref sig from
   Right (MkSelectCore SelectAll (SelectExpr (lockIdExpr tag parts) DerivedLabel ::: []) items filter [] NoHaving)
@@ -252,8 +253,9 @@ takeSql sig take = case go take.target of
         [] NoWhere [] NoHaving)))
     go (GroupTake g bindings) = do
       let ref = KeyedGroup g
-      let arity = neLength bindings.neHead
-      if all (\b => neLength b == arity) (neToList bindings) then Right () else
+      -- every key of one group at one list of slot types, so the unframed fixed-width parts stay injective
+      let tys = bindings.neHead.keyTys
+      if all (\b => b.keyTys == tys) (neToList bindings) then Right () else
         Left (lockIce ref (LengthsDiffer PairArguments))
       c <- bindingCore ref (groupTag ref) sig bindings.neHead
       cs <- traverse (bindingCore ref (groupTag ref) sig) bindings.neTail

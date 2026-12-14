@@ -15,6 +15,8 @@ import Grizzle.Json
 import Grizzle.Desc.Ast
 import Grizzle.Base.Collections
 import Grizzle.Refusal
+import Grizzle.Sql.Ast
+import Decidable.Equality
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
@@ -195,49 +197,93 @@ Ord LockGroupRef where
   compare (WholeRelation a) (WholeRelation b) = compare a b
   compare a b = compare (lockGroupTag a) (lockGroupTag b)
 
-||| One column of a lock key: a parameter, a field of a batch parameter's rows (one key per row), a claim, a
-||| constant, or a column a read statement of the function found (the function then takes its locks right after
-||| that statement, every statement before being a read that locks nothing).
+||| One column of a lock key, typed by its key slot: a parameter, a field of a batch parameter's rows (one key per
+||| row), a claim, a constant, or a column a read statement of the function found (the function then takes its locks
+||| right after that statement, every statement before being a read that locks nothing). The slot type is the lock
+||| group key's at that position; the lowering frames the term's value by it, so a source of another type is refused
+||| where it is spelled, never hashed into another lock id.
 public export
-data KeyTerm : Type where
-  KeyParam : (param : String) -> KeyTerm
-  KeyBatchField : (batch : String) -> (field : String) -> KeyTerm
+data KeyTerm : ScalarTy -> Type where
+  KeyParam : (param : String) -> KeyTerm t
+  KeyBatchField : (batch : String) -> (field : String) -> KeyTerm t
   ||| A claim, by its member (`<claims>__<field>`, Logical.Claim.claimMember): one key per claim (claimKey).
-  KeyClaim : (claim : String) -> KeyTerm
-  ||| A constant: its key slot's type and its PostgreSQL input text (hashed through the type's send form, as a
-  ||| run-time value of the slot is, so the constant and the value lock one id).
-  KeyConst : (type : ScalarTy) -> (literal : String) -> KeyTerm
-  KeyFromRead : (statement : Nat) -> (column : String) -> KeyTerm
+  KeyClaim : (claim : String) -> KeyTerm t
+  ||| A constant of its slot's type: its PostgreSQL input text, free of U+0000 by its type (hashed through the slot
+  ||| type's send form, as a run-time value of the slot is, so the constant and the value lock one id).
+  KeyConst : (literal : PgText) -> KeyTerm t
+  KeyFromRead : (statement : Nat) -> (column : String) -> KeyTerm t
 
-keyTermTag : KeyTerm -> Bits8
+keyTermTag : KeyTerm t -> Bits8
 keyTermTag (KeyParam _) = 0
 keyTermTag (KeyBatchField _ _) = 1
 keyTermTag (KeyClaim _) = 2
-keyTermTag (KeyConst _ _) = 3
+keyTermTag (KeyConst _) = 3
 keyTermTag (KeyFromRead _ _) = 4
 
-||| The statement a key needs read before its lock can be taken, if any (one past the last such statement).
 export
-keyNeedsRead : NonEmpty KeyTerm -> Nat
-keyNeedsRead k = foldl (\acc, t => case t of { KeyFromRead s _ => max acc (S s); _ => acc }) 0 (neToList k)
-
-export
-Eq KeyTerm where
+Eq (KeyTerm t) where
   KeyParam a == KeyParam b = a == b
   KeyBatchField a f == KeyBatchField b g = andB (a == b) (f == g)
   KeyClaim a == KeyClaim b = a == b
-  KeyConst t a == KeyConst u b = andB (t == u) (a == b)
+  KeyConst a == KeyConst b = a.raw == b.raw
   KeyFromRead a c == KeyFromRead b d = andB (a == b) (c == d)
   _ == _ = False
 
 export
-Ord KeyTerm where
+Ord (KeyTerm t) where
   compare (KeyParam a) (KeyParam b) = compare a b
   compare (KeyBatchField a f) (KeyBatchField b g) = case compare a b of { EQ => compare f g; o => o }
   compare (KeyClaim a) (KeyClaim b) = compare a b
-  compare (KeyConst t a) (KeyConst u b) = case compare t u of { EQ => compare a b; o => o }
+  compare (KeyConst a) (KeyConst b) = compare a.raw b.raw
   compare (KeyFromRead a c) (KeyFromRead b d) = case compare a b of { EQ => compare c d; o => o }
   compare a b = compare (keyTermTag a) (keyTermTag b)
+
+||| A lock key's terms, one per slot of its type list, in the key's order. Its own cons (`:&`), so a key of the wrong
+||| arity, or a term at another slot's type, does not type-check.
+public export
+data KeyTuple : List ScalarTy -> Type where
+  KNil : KeyTuple []
+  (:&) : KeyTerm t -> KeyTuple ts -> KeyTuple (t :: ts)
+
+infixr 5 :&
+
+||| Each term of a key, with its slot type.
+export
+keyTermsOf : {ts : List ScalarTy} -> KeyTuple ts -> List (t ** KeyTerm t)
+keyTermsOf KNil = []
+keyTermsOf {ts = t :: _} (k :& ks) = (t ** k) :: keyTermsOf ks
+
+eqTuple : KeyTuple ts -> KeyTuple ts -> Bool
+eqTuple KNil KNil = True
+eqTuple (a :& as) (b :& bs) = a == b && eqTuple as bs
+
+compareTuple : KeyTuple ts -> KeyTuple ts -> Ordering
+compareTuple KNil KNil = EQ
+compareTuple (a :& as) (b :& bs) = case compare a b of { EQ => compareTuple as bs; o => o }
+
+||| A lock key: its slot types (the lock group key's, in order) and a term at each.
+public export
+record GroupKey where
+  constructor MkGroupKey
+  keyTys : NonEmpty ScalarTy
+  terms : KeyTuple (neToList keyTys)
+
+export
+Eq GroupKey where
+  MkGroupKey ts a == MkGroupKey us b = case decEq (neToList ts) (neToList us) of
+    Yes prf => eqTuple a (replace {p = KeyTuple} (sym prf) b)
+    No _ => False
+
+export
+Ord GroupKey where
+  compare (MkGroupKey ts a) (MkGroupKey us b) = case decEq (neToList ts) (neToList us) of
+    Yes prf => compareTuple a (replace {p = KeyTuple} (sym prf) b)
+    No _ => compare ts us
+
+||| The statement a key needs read before its lock can be taken, if any (one past the last such statement).
+export
+keyNeedsRead : GroupKey -> Nat
+keyNeedsRead k = foldl (\acc, (_ ** t) => case t of { KeyFromRead s _ => max acc (S s); _ => acc }) 0 (keyTermsOf k.terms)
 
 ||| A keyed lock group whose whole key this access's rows hold at these terms (one per key column, in the group
 ||| key's order): every row the access touches lies in the group's instance at that key.
@@ -245,7 +291,7 @@ public export
 record GroupBinding where
   constructor MkGroupBinding
   bindGroup : GroupId
-  bindKey : NonEmpty KeyTerm
+  bindKey : GroupKey
 
 -- ===========================================================================================================
 -- Accesses and statements (EDBT 2023, Figure 5, at grizzle's granularity)
@@ -576,16 +622,16 @@ attrsJson (SomeAttrs xs) = tagged "some" [("ordinals", JArray (map (JInt . cast)
 relJson : RelRef -> Json
 relJson r = qualJson r.relName
 
-termJson : KeyTerm -> Json
-termJson (KeyParam p) = tagged "param" [("param", JString p)]
-termJson (KeyBatchField b f) = tagged "batchField" [("batch", JString b), ("field", JString f)]
-termJson (KeyClaim c) = tagged "claim" [("claim", JString c)]
-termJson (KeyConst t l) = tagged "const" [("literal", JString l), ("type", JString (spellingText (spellTy t)))]
-termJson (KeyFromRead st c) = tagged "read" [("column", JString c), ("statement", natJson st)]
+termJson : (t : ScalarTy) -> KeyTerm t -> Json
+termJson _ (KeyParam p) = tagged "param" [("param", JString p)]
+termJson _ (KeyBatchField b f) = tagged "batchField" [("batch", JString b), ("field", JString f)]
+termJson _ (KeyClaim c) = tagged "claim" [("claim", JString c)]
+termJson t (KeyConst l) = tagged "const" [("literal", JString l.raw), ("type", JString (spellingText (spellTy t)))]
+termJson _ (KeyFromRead st c) = tagged "read" [("column", JString c), ("statement", natJson st)]
 
 export
-keyJson : NonEmpty KeyTerm -> Json
-keyJson k = JArray (map termJson (neToList k))
+keyJson : GroupKey -> Json
+keyJson k = JArray (map (\(t ** term) => termJson t term) (keyTermsOf k.terms))
 
 constraintJson : ConstraintRef -> Json
 constraintJson c = JString (constraintId c)
@@ -898,7 +944,7 @@ data TermSource : List Heading -> Type where
 ||| A claim's lock key term: keyed by its member (`<claims>__<field>`, one per claim), so two claims that share a field
 ||| name (Org.id, Team.id) are two keys, never one.
 export
-claimKey : ClaimSpec -> KeyTerm
+claimKey : ClaimSpec -> KeyTerm t
 claimKey c = KeyClaim (claimMember c)
 
 sourceOf : Expr ctx tp -> TermSource ctx
@@ -931,7 +977,7 @@ onlyRowCol (MkRowIx (S _) Refl) _ impossible
 
 -- The lock key term of an input column: what feeds it, where the input states it as a parameter, a claim or a rows
 -- parameter's field (a key read by a split read is that read's column).
-inputTerm : (input : Rel [] [] h) -> ColIx h tp -> Lookup KeyTerm
+inputTerm : {0 t : ScalarTy} -> (input : Rel [] [] h) -> ColIx h tp -> Lookup (KeyTerm t)
 inputTerm (Join _ atoms _ proj _ _) (MkColIx pos _ prf) = case sourceOf (projAt proj pos prf) of
   SourceParam p => Found (KeyParam p)
   SourceClaim c => Found (claimKey c)
@@ -964,7 +1010,7 @@ assignedAt (AssignKept rest) (S n) prf = assignedAt rest n prf
 data InputRows = ByInput | BySplitRead Nat
 
 -- The key term a target column is written from.
-keyTermAt : InputRows -> (c : Write.Change) -> ColIx c.targetHeading tp -> Lookup KeyTerm
+keyTermAt : InputRows -> (c : Write.Change) -> ColIx c.targetHeading tp -> Lookup (KeyTerm tp)
 keyTermAt rows c (MkColIx pos _ prf) = case assignedAt c.assignment pos prf of
   SourceParam p => Found (KeyParam p)
   SourceClaim cl => Found (claimKey cl)
@@ -973,18 +1019,12 @@ keyTermAt rows c (MkColIx pos _ prf) = case assignedAt c.assignment pos prf of
     ByInput => inputTerm c.input (onlyRowCol r col)
   SourceOther => Missing
 
--- Every element found, or Missing.
-allFound : List (Lookup a) -> Lookup (List a)
-allFound [] = Found []
-allFound (Found x :: rest) = mapLookup (x ::) (allFound rest)
-allFound (Missing :: _) = Missing
-
 -- The lock group a change's rows lie in (its relation's checked definition: a mutable relation's group), bound at the
 -- terms the key columns leading with the group's key are written from: every row it touches lies in the group's
 -- instance at that key. A change no term binds wholly binds nothing.
 bindingOf : InputRows -> (c : Write.Change) -> (r : Decl s DeclRelation) -> Outcome (List GroupBinding)
 bindingOf rows c r = case definition r of
-  BaseMutable g lead => mapOutcome (bound g) (gatherAll leadCol (neToList lead))
+  BaseMutable g lead => andThen (gatherAll leadCol (neToList lead)) (bound g)
   BaseInsertOnly _ => Done []
   DerivedBody _ => Done []
   ImportedFrom _ => Done []
@@ -994,10 +1034,21 @@ bindingOf rows c r = case definition r of
     leadCol col = case lookupColAt c.targetHeading (columnPos col) of
       ColFound t i => Done (t ** i)
       ColMissing => Internal (MkIce InAnalysisCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
-    bound : Decl s DeclLockGroup -> List (tp ** ColIx c.targetHeading tp) -> List GroupBinding
-    bound g cols = case allFound (map (\(_ ** i) => keyTermAt rows c i) cols) of
-      Found (t :: ts) => [MkGroupBinding (Declared (declName g)) (MkNonEmpty t ts)]
-      _ => []
+    -- the key at the group key's slot types, each lead column of its slot's type (the checker typed them alike), or
+    -- none where a lead column's term is no parameter, claim or input field
+    tupleAt : (ks : List ScalarTy) -> List (tp ** ColIx c.targetHeading tp) -> Outcome (Lookup (KeyTuple ks))
+    tupleAt [] [] = Done (Found KNil)
+    tupleAt (k :: ks) ((tp ** i) :: cols) = case decEq tp k of
+      Yes Refl => case keyTermAt rows c i of
+        Found t => mapOutcome (mapLookup (t :&)) (tupleAt ks cols)
+        Missing => Done Missing
+      No _ => Internal (MkIce InAnalysisCatalogue (Mistyping (TermType (spellTy k) (spellTy tp))))
+    tupleAt _ _ = Internal (MkIce InAnalysisCatalogue (LengthsDiffer PairArguments (SubjectRelation (relRefName c.target))))
+    bound : Decl s DeclLockGroup -> List (tp ** ColIx c.targetHeading tp) -> Outcome (List GroupBinding)
+    bound g cols = mapOutcome (\found => case found of
+        Found tuple => [MkGroupBinding (Declared (declName g)) (MkGroupKey (groupKey g) tuple)]
+        Missing => [])
+      (tupleAt (neToList (groupKey g)) cols)
 
 -- Whether a change's input is one row: a region of no atom (its parameters).
 oneRow : Rel [] [] h -> Bool

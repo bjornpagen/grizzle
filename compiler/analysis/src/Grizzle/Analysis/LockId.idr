@@ -39,7 +39,7 @@ programIx _ dp =
 public export
 data TakeTarget : Type where
   RelationTake : (rel : RelRef) -> TakeTarget
-  GroupTake : (group : GroupId) -> (keys : NonEmpty (NonEmpty KeyTerm)) -> TakeTarget
+  GroupTake : (group : GroupId) -> (keys : NonEmpty (GroupKey)) -> TakeTarget
 
 ||| One take of a program's lock statement: one lock group at its rank, in one mode (exclusive where any of its
 ||| locks is held exclusively).
@@ -70,7 +70,7 @@ takeOf held (rank, KeyedGroup gid) = case keyedAt held of
   ((k, x) :: rest) =>
     Found (MkLockTake (GroupTake gid (MkNonEmpty k (nub (filter (/= k) (map fst rest))))) rank (modeOf (x :: map snd rest)))
   where
-    keyedAt : List Held -> List (NonEmpty KeyTerm, Held)
+    keyedAt : List Held -> List (GroupKey, Held)
     keyedAt [] = []
     keyedAt (y :: ys) = case y.target of
       GroupAt g k => if g == gid then (k, y) :: keyedAt ys else keyedAt ys
@@ -94,14 +94,14 @@ record LockCount where
   fixedLocks : Nat
   perRows : List (NonEmpty String, Nat)
 
-batchesOf : NonEmpty KeyTerm -> List String
-batchesOf k = sort (nub (concatMap batch (neToList k)))
+batchesOf : GroupKey -> List String
+batchesOf k = sort (nub (concatMap (\(_ ** t) => batch t) (keyTermsOf k.terms)))
   where
-    batch : KeyTerm -> List String
+    batch : KeyTerm t -> List String
     batch (KeyBatchField b _) = [b]
     batch (KeyParam _) = []
     batch (KeyClaim _) = []
-    batch (KeyConst _ _) = []
+    batch (KeyConst _) = []
     batch (KeyFromRead _ _) = []
 
 addScaled : NonEmpty String -> List (NonEmpty String, Nat) -> List (NonEmpty String, Nat)
@@ -112,7 +112,7 @@ addScaled bs ((cs, n) :: rest) = if bs == cs then (cs, S n) :: rest else (cs, n)
 countTakes : List LockTake -> LockCount
 countTakes ts = foldl add (MkLockCount 0 []) ts
   where
-    addKey : LockCount -> NonEmpty KeyTerm -> LockCount
+    addKey : LockCount -> GroupKey -> LockCount
     addKey c k = case batchesOf k of
       [] => { fixedLocks $= S } c
       (b :: bs) => { perRows $= addScaled (MkNonEmpty b bs) } c

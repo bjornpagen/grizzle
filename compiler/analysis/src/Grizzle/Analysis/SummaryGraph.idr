@@ -313,7 +313,7 @@ Eq LockMode where
 ||| One lock: a keyed lock group at one key, or a whole relation (no key).
 public export
 data LockTarget : Type where
-  GroupAt : (group : GroupId) -> (key : NonEmpty KeyTerm) -> LockTarget
+  GroupAt : (group : GroupId) -> (key : GroupKey) -> LockTarget
   RelationLock : (rel : RelRef) -> LockTarget
 
 export
@@ -357,7 +357,7 @@ modeAt h p t = mapLookup heldMode (findFirst (\x => x.target == t) (holdingsOf h
 ||| serializes any two accesses to its relation.
 public export
 data Serializer : Type where
-  ByGroup : (group : GroupId) -> (srcKey : NonEmpty KeyTerm) -> (dstKey : NonEmpty KeyTerm) -> Serializer
+  ByGroup : (group : GroupId) -> (srcKey : GroupKey) -> (dstKey : GroupKey) -> Serializer
   ByRelation : (rel : RelRef) -> Serializer
 
 export
@@ -395,7 +395,7 @@ serializes h p q s =
 public export
 data ClassTargets : Type where
   BeforeLockPoint : ClassTargets
-  AfterLockPoint : (groups : List (GroupId, NonEmpty KeyTerm)) -> (rel : RelRef) -> ClassTargets
+  AfterLockPoint : (groups : List (GroupId, GroupKey)) -> (rel : RelRef) -> ClassTargets
 
 ||| The targets in their order: the groups, then the relation's lock (at index `length groups`).
 export

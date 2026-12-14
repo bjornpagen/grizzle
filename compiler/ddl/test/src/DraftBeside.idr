@@ -40,7 +40,7 @@ sch = MkSchemaName "t"
 -- An update of relation `r` setting attribute `a`, binding lock group g at its key parameter.
 upd : String -> Bits32 -> Access
 upd r a = MkAccess (MkRelRef (MkQualName sch r)) (KeyUpd OneRow NonKeyColumns (attrs [a]) (attrs [a]))
-            [MkGroupBinding (Declared (MkQualName sch "g")) (MkNonEmpty (KeyParam "k") [])] ProgramAccess
+            [MkGroupBinding (Declared (MkQualName sch "g")) (MkGroupKey (MkNonEmpty TyInt8 []) (KeyParam "k" :& KNil))] ProgramAccess
 
 writer : String -> (String, Bits32) -> (String, Bits32) -> ProgramFacts
 writer n (a, x) (b, y) = MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch n))
