@@ -2382,6 +2382,13 @@ buildChange c nt env erasing at (MkChange op rel (MkNonEmpty (MkBranchDesc tuple
 
     -- the operation's own gates, decided before its input and assignments; an imported relation is written by its
     -- publisher alone
+    -- Whether an inclusion into `d` lands on a column outside its primary key (a set-wise one is not decided here).
+    overNonKey : Decl (envOf c) KRelation -> CheckedInclusion c -> Bool
+    overNonKey d (NativeInclusion i) =
+      let key = map (columnName c) (neToList (primaryKey c d)) in
+      not (all (\pr => elem (columnName c pr.parentColumn) key) (neToList (nativePairs i)))
+    overNonKey _ (SetWise _) = True
+
     gates : Decl (envOf c) KRelation -> Outcome ChangeKind
     gates d = case definition c d of
      ImportedFrom _ => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "relation"]) (ImportNotHeld (declName (envOf c) d) WrittenTo)) [])
@@ -2391,7 +2398,10 @@ buildChange c nt env erasing at (MkChange op rel (MkNonEmpty (MkBranchDesc tuple
       ChangeDelete => if mutable d || erases d then Done DeletingChange else notMutable d
       ChangePut =>
         if not (mutable d) then notMutable d
-        else if not (null (relationUniques c d) && null (inclusionsIn c d) && null (inclusionsOut c d))
+        -- a put keeps its key and removes no row, so an inclusion into it over its key holds; its other unique keys
+        -- and its own inclusions out are met on its insert and its update as any insert's and update's are. Only an
+        -- inclusion into it over columns the put may change is not planned yet.
+        else if any (overNonKey d) (inclusionsIn c d)
           then Refused (MkNonEmpty (notYetAt at PutBesideOtherConstraint) [])
         else if not (all (\col => case columnRole c col of { ByCaller => True; _ => False }) (neToList (columns c d)))
           then Refused (MkNonEmpty (notYetAt at PutOfFilledAttribute) [])
