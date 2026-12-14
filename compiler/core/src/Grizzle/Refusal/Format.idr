@@ -61,15 +61,6 @@ shown t = pack ('"' :: escape (unpack t))
           else '\\' :: 'u' :: '{' :: hexDigit (n `div` 1048576) :: hexDigit ((n `div` 65536) `mod` 16) :: hex4 (n `mod` 65536) ++ '}' :: escape cs
 
 public export
-preconditionText : PartialPrecondition -> String
-preconditionText NonZero = "the operand is not zero"
-preconditionText NonNegative = "the operand is at least zero"
-preconditionText Positive = "the operand is above zero"
-preconditionText Finite = "the operand is finite"
-preconditionText (Within lo hi) = "the operand is within " ++ lo ++ " and " ++ hi
-preconditionText (LexicalForm t) = "the text is of the lexical form of " ++ spellingText t
-
-public export
 nearest : Nearest -> String
 nearest (NearestName n) = "; did you mean " ++ quoted n ++ "?"
 nearest NoNearest = ""
@@ -149,23 +140,7 @@ accessText (ConflictSelectUnsafe con SelectOutsideLockGroup) = "reads the confli
 accessText (AppToolWrites tool) =
   "writes, and " ++ decl tool ++ " lets its apps call it, but its apps may call only reads; declare apps `readsAndWrites`, or drop the tool from the apps"
 
-||| A name a flow declares, as a message names it.
-named : Name -> String
-named n = quoted n.text
-
-||| A name that resolved to nothing: the author's text, escaped.
-unresolved : Name -> String
-unresolved n = shown n.text
-
-roleText : PayloadRole -> String
-roleText PayloadOutput = "output"
-roleText PayloadError = "error"
-
-partText : PayloadPart -> String
-partText FlatPart = "attribute"
-partText SequencePart = "sequence attribute"
-partText ArmPart = "arm attribute"
-
+||| A flow item's kind, as a message names it.
 public export
 flowItemText : FlowItemKind -> String
 flowItemText ItemFlow = "flow"
@@ -186,95 +161,84 @@ flowItemText ItemArm = "arm"
 flowItemText ItemUse = "use"
 flowItemText ItemScheduleMember = "schedule member"
 flowItemText ItemInputAttribute = "input attribute"
-flowItemText (ItemPayloadAttribute r p) = roleText r ++ " " ++ partText p
+flowItemText (ItemPayloadAttribute PayloadOutput FlatPart) = "output attribute"
+flowItemText (ItemPayloadAttribute PayloadOutput SequencePart) = "output sequence attribute"
+flowItemText (ItemPayloadAttribute PayloadOutput ArmPart) = "output arm attribute"
+flowItemText (ItemPayloadAttribute PayloadError FlatPart) = "error attribute"
+flowItemText (ItemPayloadAttribute PayloadError SequencePart) = "error sequence attribute"
+flowItemText (ItemPayloadAttribute PayloadError ArmPart) = "error arm attribute"
 flowItemText ItemDenName = "den name"
 flowItemText ItemRequestAttribute = "request attribute"
 
+||| Where in a flow a refusal stands, as a message names it.
 public export
 flowSiteText : FlowSite -> String
-flowSiteText (SiteTask t) = "the task " ++ named t
-flowSiteText (SiteEdge e) = "the edge " ++ named e
-flowSiteText (SiteGroupStart g) = "the start of the group " ++ named g
-flowSiteText (SiteGroupFinish g) = "the finish of the group " ++ named g
-flowSiteText (SiteRootStart r) = "the start of the root " ++ named r
-flowSiteText (SiteRootFinish r) = "the finish of the root " ++ named r
-flowSiteText (SiteRootExclusive r) = "the exclusive key of the root " ++ named r
+flowSiteText (SiteTask t) = "the task " ++ quoted t.text
+flowSiteText (SiteEdge e) = "the edge " ++ quoted e.text
+flowSiteText (SiteGroupStart g) = "the start of the group " ++ quoted g.text
+flowSiteText (SiteGroupFinish g) = "the finish of the group " ++ quoted g.text
+flowSiteText (SiteRootStart r) = "the start of the root " ++ quoted r.text
+flowSiteText (SiteRootFinish r) = "the finish of the root " ++ quoted r.text
+flowSiteText (SiteRootExclusive r) = "the exclusive key of the root " ++ quoted r.text
 
-public export
-scheduleFieldText : ScheduleField -> String
-scheduleFieldText CronMinute = "minute"
-scheduleFieldText CronHour = "hour"
-scheduleFieldText CronDayOfMonth = "dayOfMonth"
-scheduleFieldText CronMonth = "month"
-scheduleFieldText CronDayOfWeek = "dayOfWeek"
-
-windowText : WindowFault -> String
-windowText WindowHourOutsideDay = "names an hour outside a day's 0 to 24"
-windowText WindowEmpty = "is empty: it opens at or after it closes"
-windowText WindowWholeDay = "is the whole day, 0 to 24: a root of no window runs always"
-
-dueText : DueFault -> String
-dueText (DueNotTimestamp f) = "reads " ++ unresolved f ++ ", no flat timestamp field of its input"
-dueText DueNotPositive = "delays less than a millisecond"
-dueText DuePastLongestDelay = "passes den's longest delay"
-
-armText : ArmFault -> String
-armText (ArmNoTaggedField f) = "the arms of " ++ unresolved f ++ ", no tagged output field"
-armText (ArmNoTag f t) = "the arm " ++ unresolved t ++ " of " ++ named f ++ ", no tag of that field"
-armText (ArmSpawnsNothing f t) = "the arm " ++ named t ++ " of " ++ named f ++ ", which spawns nothing; leave it unlisted"
-
-projectionText : FlowProjectionFault -> String
-projectionText (NoInputField f) = "its input holds no field " ++ unresolved f
-projectionText NoOutput = "it has no output to read"
-projectionText (NoOutputField f) = "no output it may read holds a field " ++ unresolved f
-projectionText NoValueSequence = "it ranges over no sequence of values"
-projectionText NoTupleSequence = "it ranges over no sequence of tuples"
-projectionText (NoElementAttribute a) = "its element holds no attribute " ++ unresolved a
-projectionText NoArmMatched = "it matches no arm"
-projectionText (NoArmAttribute a) = "its arm carries no attribute " ++ unresolved a
-projectionText (NoSequenceField f) = "it ranges over no sequence field " ++ unresolved f
-projectionText StartRangesOutput = "a start has no output to range over"
-projectionText ArmSpawnsMany = "an arm spawns its edge's target once a spawn"
-projectionText NotAProjection = "a projection is an input, output, element or arm field, a literal or a computation"
-
-flowPreconditionText : PreconditionFault -> String
-flowPreconditionText (PreconditionUnknownFlow g) = "names " ++ unresolved g ++ ", no flow of the installation"
-flowPreconditionText PreconditionOwnFlow = "names its own flow"
-flowPreconditionText (PreconditionCycle g) = "names " ++ named g ++ ", whose preconditions lead back to it"
-
+||| A den flow's refusal: a name a flow declares quoted, a name that resolved to nothing escaped (shown).
 public export
 flowText : FlowRefusal -> String
-flowText (BadName what name) = flowItemText what ++ " " ++ unresolved name ++ " is not a name den lowers (letters and digits, at most 63 bytes)"
-flowText (Twice what name) = flowItemText what ++ " " ++ named name ++ " is declared twice"
+flowText (BadName what name) = flowItemText what ++ " " ++ shown name.text ++ " is not a name den lowers (letters and digits, at most 63 bytes)"
+flowText (Twice what name) = flowItemText what ++ " " ++ quoted name.text ++ " is declared twice"
 flowText NoRoot = "no root starts it: a graph begins only at a root"
-flowText (UnknownKind site kind) = flowSiteText site ++ " names " ++ unresolved kind ++ ", which the flow does not declare"
-flowText (SpawnsRoot site root) = flowSiteText site ++ " spawns the root " ++ named root ++ ": only a trigger starts a root"
-flowText (StartsItself g) = "the group " ++ named g ++ " starts itself through its start"
-flowText (DeadEdge e) = "the edge " ++ named e ++ " spawns nothing"
-flowText (EdgeSpawnsOther e k) = "the edge " ++ named e ++ " spawns " ++ named k ++ ", not the kind it leads to"
-flowText (Unowned k) = named k ++ " has no owning group: no start spawns it and no edge spawns it"
-flowText (FinishReadsAlien g k) = "the finish of " ++ named g ++ " reads " ++ named k ++ ", which " ++ named g ++ " never holds"
-flowText (UnknownUse site u) = flowSiteText site ++ " uses " ++ unresolved u ++ ", no resource or pause handle of the flow"
-flowText (NoSeats p) = "the resource " ++ named p ++ " has no seat"
-flowText (BadWindow r w) = "the window of " ++ named r ++ " " ++ windowText w
-flowText (BadCron r f) = "the schedule of " ++ named r ++ " is out of range at " ++ scheduleFieldText f
-flowText (BadScheduleMember r m) = "the schedule of " ++ named r ++ " holds the member " ++ unresolved m ++ ", not letters and digits"
-flowText (ScheduleNotDerived r) = "the scheduled root " ++ named r ++ " derives its input from no schedule key (at, member)"
-flowText (BadDue t d) = "the due of " ++ named t ++ " " ++ dueText d
-flowText (BadProjection site p) = flowSiteText site ++ ": " ++ projectionText p
-flowText (BadArm site a) = flowSiteText site ++ " spawns by " ++ armText a
-flowText (BadAwait t rel) = named t ++ " awaits " ++ named rel ++ " by a key no flat input field binds once"
-flowText (StemsMeet a b) = "the flows " ++ named a ++ " and " ++ named b ++ " would name one relation alike"
-flowText (BadPrecondition r p) = "the precondition of " ++ named r ++ " " ++ flowPreconditionText p
-
-public export
-positionRuleText : PositionRule -> String
-positionRuleText PositionOutsideKey = "is not in its primary key; a position is its primary key's last attribute"
-positionRuleText PositionNotLast = "is not its primary key's last attribute"
-positionRuleText PositionGroupless = "has no group: no attribute stands before it in its primary key"
-positionRuleText PositionNotNatural = "is not a natural"
-positionRuleText PositionByItself = "is ordered by itself; order it by another attribute"
-positionRuleText (PositionByUnkeyed k) = "is ordered by an attribute that, with its group, is no key; declare the key (" ++ joinWith ", " (map quoted (neToList k)) ++ ")"
+flowText (UnknownKind site kind) = flowSiteText site ++ " names " ++ shown kind.text ++ ", which the flow does not declare"
+flowText (SpawnsRoot site root) = flowSiteText site ++ " spawns the root " ++ quoted root.text ++ ": only a trigger starts a root"
+flowText (StartsItself g) = "the group " ++ quoted g.text ++ " starts itself through its start"
+flowText (DeadEdge e) = "the edge " ++ quoted e.text ++ " spawns nothing"
+flowText (EdgeSpawnsOther e k) = "the edge " ++ quoted e.text ++ " spawns " ++ quoted k.text ++ ", not the kind it leads to"
+flowText (Unowned k) = quoted k.text ++ " has no owning group: no start spawns it and no edge spawns it"
+flowText (FinishReadsAlien g k) =
+  "the finish of " ++ quoted g.text ++ " reads " ++ quoted k.text ++ ", which " ++ quoted g.text ++ " never holds"
+flowText (UnknownUse site u) = flowSiteText site ++ " uses " ++ shown u.text ++ ", no resource or pause handle of the flow"
+flowText (NoSeats p) = "the resource " ++ quoted p.text ++ " has no seat"
+flowText (BadWindow r WindowHourOutsideDay) = "the window of " ++ quoted r.text ++ " names an hour outside a day's 0 to 24"
+flowText (BadWindow r WindowEmpty) = "the window of " ++ quoted r.text ++ " is empty: it opens at or after it closes"
+flowText (BadWindow r WindowWholeDay) =
+  "the window of " ++ quoted r.text ++ " is the whole day, 0 to 24: a root of no window runs always"
+flowText (BadCron r CronMinute) = "the schedule of " ++ quoted r.text ++ " is out of range at minute"
+flowText (BadCron r CronHour) = "the schedule of " ++ quoted r.text ++ " is out of range at hour"
+flowText (BadCron r CronDayOfMonth) = "the schedule of " ++ quoted r.text ++ " is out of range at dayOfMonth"
+flowText (BadCron r CronMonth) = "the schedule of " ++ quoted r.text ++ " is out of range at month"
+flowText (BadCron r CronDayOfWeek) = "the schedule of " ++ quoted r.text ++ " is out of range at dayOfWeek"
+flowText (BadScheduleMember r m) =
+  "the schedule of " ++ quoted r.text ++ " holds the member " ++ shown m.text ++ ", not letters and digits"
+flowText (ScheduleNotDerived r) = "the scheduled root " ++ quoted r.text ++ " derives its input from no schedule key (at, member)"
+flowText (BadDue t (DueNotTimestamp f)) =
+  "the due of " ++ quoted t.text ++ " reads " ++ shown f.text ++ ", no flat timestamp field of its input"
+flowText (BadDue t DueNotPositive) = "the due of " ++ quoted t.text ++ " delays less than a millisecond"
+flowText (BadDue t DuePastLongestDelay) = "the due of " ++ quoted t.text ++ " passes den's longest delay"
+flowText (BadProjection site (NoInputField f)) = flowSiteText site ++ ": its input holds no field " ++ shown f.text
+flowText (BadProjection site NoOutput) = flowSiteText site ++ ": it has no output to read"
+flowText (BadProjection site (NoOutputField f)) = flowSiteText site ++ ": no output it may read holds a field " ++ shown f.text
+flowText (BadProjection site NoValueSequence) = flowSiteText site ++ ": it ranges over no sequence of values"
+flowText (BadProjection site NoTupleSequence) = flowSiteText site ++ ": it ranges over no sequence of tuples"
+flowText (BadProjection site (NoElementAttribute a)) = flowSiteText site ++ ": its element holds no attribute " ++ shown a.text
+flowText (BadProjection site NoArmMatched) = flowSiteText site ++ ": it matches no arm"
+flowText (BadProjection site (NoArmAttribute a)) = flowSiteText site ++ ": its arm carries no attribute " ++ shown a.text
+flowText (BadProjection site (NoSequenceField f)) = flowSiteText site ++ ": it ranges over no sequence field " ++ shown f.text
+flowText (BadProjection site StartRangesOutput) = flowSiteText site ++ ": a start has no output to range over"
+flowText (BadProjection site ArmSpawnsMany) = flowSiteText site ++ ": an arm spawns its edge's target once a spawn"
+flowText (BadProjection site NotAProjection) =
+  flowSiteText site ++ ": a projection is an input, output, element or arm field, a literal or a computation"
+flowText (BadArm site (ArmNoTaggedField f)) =
+  flowSiteText site ++ " spawns by the arms of " ++ shown f.text ++ ", no tagged output field"
+flowText (BadArm site (ArmNoTag f t)) =
+  flowSiteText site ++ " spawns by the arm " ++ shown t.text ++ " of " ++ quoted f.text ++ ", no tag of that field"
+flowText (BadArm site (ArmSpawnsNothing f t)) =
+  flowSiteText site ++ " spawns by the arm " ++ quoted t.text ++ " of " ++ quoted f.text ++ ", which spawns nothing; leave it unlisted"
+flowText (BadAwait t rel) = quoted t.text ++ " awaits " ++ quoted rel.text ++ " by a key no flat input field binds once"
+flowText (StemsMeet a b) = "the flows " ++ quoted a.text ++ " and " ++ quoted b.text ++ " would name one relation alike"
+flowText (BadPrecondition r (PreconditionUnknownFlow g)) =
+  "the precondition of " ++ quoted r.text ++ " names " ++ shown g.text ++ ", no flow of the installation"
+flowText (BadPrecondition r PreconditionOwnFlow) = "the precondition of " ++ quoted r.text ++ " names its own flow"
+flowText (BadPrecondition r (PreconditionCycle g)) =
+  "the precondition of " ++ quoted r.text ++ " names " ++ quoted g.text ++ ", whose preconditions lead back to it"
 
 public export
 rowForeign : RowForeign -> String
@@ -349,8 +313,18 @@ formatRefusalKind (InvalidLiteral what (NotADecimal t)) =
 formatRefusalKind (InclusionDependencyArity from to) =
   "the sides of this inclusion dependency name " ++ show from ++ " and " ++ show to ++ " attributes; they need one arity"
 formatRefusalKind (UnknownDeclaration k n near) = "no " ++ declKindWord k ++ " is named " ++ quoted n ++ nearest near
-formatRefusalKind (PartialOperation op pre) =
-  quoted op ++ " is defined only where " ++ preconditionText pre ++ ", which nothing here proves; guard the operand, or give it a type that holds it"
+formatRefusalKind (PartialOperation op NonZero) =
+  quoted op ++ " is defined only where the operand is not zero, which nothing here proves; guard the operand, or give it a type that holds it"
+formatRefusalKind (PartialOperation op NonNegative) =
+  quoted op ++ " is defined only where the operand is at least zero, which nothing here proves; guard the operand, or give it a type that holds it"
+formatRefusalKind (PartialOperation op Positive) =
+  quoted op ++ " is defined only where the operand is above zero, which nothing here proves; guard the operand, or give it a type that holds it"
+formatRefusalKind (PartialOperation op Finite) =
+  quoted op ++ " is defined only where the operand is finite, which nothing here proves; guard the operand, or give it a type that holds it"
+formatRefusalKind (PartialOperation op (Within lo hi)) =
+  quoted op ++ " is defined only where the operand is within " ++ lo ++ " and " ++ hi ++ ", which nothing here proves; guard the operand, or give it a type that holds it"
+formatRefusalKind (PartialOperation op (LexicalForm t)) =
+  quoted op ++ " is defined only where the text is of the lexical form of " ++ spellingText t ++ ", which nothing here proves; guard the operand, or give it a type that holds it"
 formatRefusalKind (NameTooLong n) =
   shown n ++ " is " ++ show (utf8Length n) ++ " bytes; PostgreSQL keeps at most 63 bytes of a name, so shorten it"
 formatRefusalKind (ReservedName (GeneratedProgram n)) = quoted n ++ " is the name of a program generated from a policy; rename the declaration"
@@ -524,8 +498,18 @@ formatRefusalKind (InclusionDependencyTypes from to a) =
   "the inclusion dependency from " ++ qual from ++ " to " ++ qual to ++ " pairs " ++ quoted a ++ " with an attribute of another type; give both one type"
 formatRefusalKind (ConstraintCheckNotIncremental c program) =
   decl program ++ " cannot check " ++ qual c ++ " incrementally: its violation query has no delta in this program; restate the constraint"
-formatRefusalKind (PositionRefused r a rule) =
-  "the position " ++ quoted a ++ " of " ++ qual r ++ " " ++ positionRuleText rule
+formatRefusalKind (PositionRefused r a PositionOutsideKey) =
+  "the position " ++ quoted a ++ " of " ++ qual r ++ " is not in its primary key; a position is its primary key's last attribute"
+formatRefusalKind (PositionRefused r a PositionNotLast) =
+  "the position " ++ quoted a ++ " of " ++ qual r ++ " is not its primary key's last attribute"
+formatRefusalKind (PositionRefused r a PositionGroupless) =
+  "the position " ++ quoted a ++ " of " ++ qual r ++ " has no group: no attribute stands before it in its primary key"
+formatRefusalKind (PositionRefused r a PositionNotNatural) = "the position " ++ quoted a ++ " of " ++ qual r ++ " is not a natural"
+formatRefusalKind (PositionRefused r a PositionByItself) =
+  "the position " ++ quoted a ++ " of " ++ qual r ++ " is ordered by itself; order it by another attribute"
+formatRefusalKind (PositionRefused r a (PositionByUnkeyed k)) =
+  "the position " ++ quoted a ++ " of " ++ qual r ++ " is ordered by an attribute that, with its group, is no key; declare the key ("
+    ++ joinWith ", " (map quoted (neToList k)) ++ ")"
 formatRefusalKind (ComputedNotRowLocal r a reads) =
   "the computed attribute " ++ quoted a ++ " of " ++ qual r ++ " reads " ++ rowForeign reads
     ++ ", which its row's stored attributes do not hold; a computed attribute is an immutable term over its own row's other attributes"
