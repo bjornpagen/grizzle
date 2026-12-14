@@ -22,6 +22,9 @@ import Grizzle.Desc.Encode
 import Grizzle.Ddl.Snapshot
 import Grizzle.Ddl.Object
 import Grizzle.Migrate.Crossing
+import Grizzle.Migrate.Installation
+import Grizzle.Encoding.Sha256
+import Grizzle.Name
 import public Grizzle.Desc.History
 
 %default total
@@ -29,6 +32,10 @@ import public Grizzle.Desc.History
 -- ---------------------------------------------------------------------------------------------------------------
 -- The request
 
+
+||| The head folder, alone for generation zero, otherwise with its immediate predecessor.
+public export
+data Folders = FirstFolder Json | AdjacentFolders Json Json
 
 ||| One installation of a request, at its position in the request's sequence: its CompileInput as
 ||| Grizzle.Desc.Decode read it, the path of that input in the request line, its history (its committed snapshot holds
@@ -40,7 +47,7 @@ record Installation where
   inputAt : JsonPath
   input   : CompileInput
   locateNodes : List JsonPath -> List (Lookup Nat)
-  history : History Json
+  history : History Folders
   installer : InstallerPrivilege
   advice  : AdviceMode
 
@@ -89,6 +96,71 @@ data RequestRead : Type where
 export
 installationRoot : Installation -> String
 installationRoot i = (rootLayer i.input.description).name.text
+
+positionAfter : History Snapshot -> Nat
+positionAfter Fresh = Z
+positionAfter (Installed s) = S (snapshotGeneration s).ordinal
+
+-- Snapshot proves that the current digest occurs exactly once. Every other
+-- accepted digest must come from the previous folder, even after a restamp.
+withinWindow : History Snapshot -> Snapshot -> Bool
+withinWindow previous s = all allowed (snapshotAccepted s)
+  where
+    allowed : InstallationContract -> Bool
+    allowed c =
+      let d = contractId c in d == (snapshotGeneration s).contract ||
+        case previous of
+          Fresh => False
+          Installed p => d == (snapshotGeneration p).contract
+
+||| The head and its immediate predecessor under one root. The preceding contract is read
+||| from its own generation even when the current folder has retired it.
+export
+record Chain where
+  constructor Linked
+  previous : History Snapshot
+  current : Snapshot
+  0 adjacent : ((snapshotGeneration current).ordinal == positionAfter previous) = True
+  0 retained : withinWindow previous current = True
+
+export
+chainCurrent : Chain -> Snapshot
+chainCurrent = current
+
+export
+chainPredecessor : Chain -> Predecessor
+chainPredecessor chain = case chain.previous of
+  Fresh => Initial (snapshotRoot chain.current)
+  Installed p => Following (MkVersion (snapshotRoot p) (snapshotGeneration p).ordinal (snapshotGeneration p).contract)
+
+unreadableFolder : JsonPath -> String -> Outcome a
+unreadableFolder p why = Refused (MkNonEmpty (MkRefusal (InSnapshot p) (SnapshotUnreadable why)) [])
+
+readFolder : String -> JsonPath -> Json -> Outcome Snapshot
+readFolder root path raw = case readSnapshot raw of
+  SnapshotUnreadable p why => unreadableFolder (path ++ p) why
+  SnapshotIs s =>
+    if userNameText (snapshotRoot s) /= root then unreadableFolder (path ++ [AtKey "root"]) "the requested installation root"
+    else if (rootLayer (snapshotDesc s)).name.text /= root
+      then unreadableFolder (path ++ [AtKey "description", AtKey "root"]) "the requested installation root"
+      else Done s
+
+linkFolders : History Snapshot -> Snapshot -> Outcome (History Chain)
+linkFolders previous s = case checkBool ((snapshotGeneration s).ordinal == positionAfter previous) of
+  IsFalse _ => unreadableFolder [AtKey "generation", AtKey "ordinal"] "generation zero or the generation immediately after the previous folder"
+  IsTrue adjacent => case checkBool (withinWindow previous s) of
+    IsFalse _ => unreadableFolder [AtKey "accepted"] "only the current contract and optionally the preceding folder's contract"
+    IsTrue retained => Done (Installed (Linked previous s adjacent retained))
+
+||| Read the requested installation's own window once, before checking its description.
+export
+historyOf : Installation -> Outcome (History Chain)
+historyOf i = case i.history of
+  Fresh => Done Fresh
+  Installed (FirstFolder raw) => andThen (readFolder (installationRoot i) [] raw) (linkFolders Fresh)
+  Installed (AdjacentFolders earlier raw) =>
+    andThen (readFolder (installationRoot i) [AtKey "previous"] earlier) (\p =>
+    andThen (readFolder (installationRoot i) [] raw) (linkFolders (Installed p)))
 
 ||| The path of an installation's `input`, the prefix of every path into its CompileInput.
 export
@@ -151,16 +223,19 @@ envelope ms = do
     JInt _ => unknownFormat [AtKey "version"] "not version 2 of grizzle.engine.request"
     _      => nonCanonical [AtKey "version"] "not an integer"
 
-readHistory : JsonPath -> Json -> Reading (History Json)
+readHistory : JsonPath -> Json -> Reading (History Folders)
 readHistory at (JObject ms) = do
   kind <- required at "kind" ms
   case (kind, ms) of
     (JString "fresh", [("kind", _)]) => Ok Fresh
     (JString "fresh", _) => nonCanonical at "not a fresh history: {kind}"
-    (JString "installed", [("kind", _), ("snapshot", snapshot)]) => Ok (Installed snapshot)
+    (JString "installed", [("kind", _), ("snapshot", snapshot)]) => Ok (Installed (FirstFolder snapshot))
     (JString "installed", _) => nonCanonical at "not an installed history: {kind, snapshot}"
-    _ => nonCanonical (at ++ [AtKey "kind"]) "not a history kind (fresh or installed)"
-readHistory at _ = nonCanonical at "not a history: {kind: fresh} or {kind: installed, snapshot}"
+    (JString "following", [("kind", _), ("previous", earlier), ("snapshot", snapshot)]) =>
+      Ok (Installed (AdjacentFolders earlier snapshot))
+    (JString "following", _) => nonCanonical at "not a following history: {kind, previous, snapshot}"
+    _ => nonCanonical (at ++ [AtKey "kind"]) "not a history kind (fresh, installed or following)"
+readHistory at _ = nonCanonical at "not a history object"
 
 readText : JsonPath -> Json -> Reading String
 readText _  (JString s) = Ok s
@@ -225,7 +300,7 @@ rawRoot (JObject ms) = case member descriptionMember ms of
 rawRoot _ = Missing
 
 -- An input at its path: its root held against the installation before it, then decoded where it stands.
-readInput : After -> Nat -> JsonPath -> History Json -> InstallerPrivilege -> AdviceMode -> Json -> Reading Installation
+readInput : After -> Nat -> JsonPath -> History Folders -> InstallerPrivilege -> AdviceMode -> Json -> Reading Installation
 readInput after i at hist installer advice raw@(JObject ms) = do
   case rawRoot raw of
     Found r =>

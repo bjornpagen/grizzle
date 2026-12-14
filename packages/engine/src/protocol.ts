@@ -43,13 +43,14 @@ export const protocolVersion = 2
 export type NonEmpty<A> = readonly [A, ...Array<A>]
 
 /**
- * An installation's history, read by the command line from the last `migrations/<root>/<folder>/snapshot.json`: none yet (no folder),
- * or the committed snapshot's canonical text, the engine's own format. A folder holding no snapshot, or a snapshot that
- * is no canonical JSON text, is refused by the command line before any request.
+ * An installation's last two committed folders, as canonical snapshot texts. No folders is fresh, the first folder
+ * alone is installed (generation zero), every later folder follows its immediate predecessor. A folder without a
+ * snapshot or out of sequence is refused by the command line before any request.
  */
 export type HistoryText =
 	| { readonly kind: "fresh" }
 	| { readonly kind: "installed"; readonly snapshot: string }
+	| { readonly kind: "following"; readonly previous: string; readonly snapshot: string }
 
 /**
  * What the author declares that no schema can state, for migrateNew and plan, request-wide: renames (`--rename
@@ -790,8 +791,16 @@ export const readAnswer = (line: string): Read<Answer> => {
 const installedMembers = (i: Installed): string =>
 	`"history":${historyText(i.history)},"input":${i.input},"installer":${jsonString(i.installer)},"planAdvice":${jsonString(i.planAdvice)}`
 
-const historyText = (h: HistoryText): string =>
-	h.kind === "fresh" ? `{"kind":"fresh"}` : `{"kind":"installed","snapshot":${h.snapshot}}`
+const historyText = (h: HistoryText): string => {
+	switch (h.kind) {
+		case "fresh":
+			return `{"kind":"fresh"}`
+		case "installed":
+			return `{"kind":"installed","snapshot":${h.snapshot}}`
+		case "following":
+			return `{"kind":"following","previous":${h.previous},"snapshot":${h.snapshot}}`
+	}
+}
 
 /** An authorization entry's canonical text, as the request's sets hold it. */
 export const dropText = (name: string): string => jsonString(name)

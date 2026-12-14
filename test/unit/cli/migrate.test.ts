@@ -45,6 +45,18 @@ export const aDraftWritesItsFolderOnceAndARefusedEntryPrintsAtItsArgument = prop
 		kills: [
 			{
 				file: "packages/cli/src/installations.ts",
+				original: "Arr.get(folders, folders.length - 2)",
+				replacement: "Arr.get(folders, 0)",
+				why: "An installation's first generation is no longer the previous one after its third folder."
+			},
+			{
+				file: "packages/engine/src/protocol.ts",
+				original: "h.previous",
+				replacement: "h.snapshot",
+				why: "A predecessor cannot be recovered by repeating the current snapshot."
+			},
+			{
+				file: "packages/cli/src/installations.ts",
 				original: "generation.ordinal !== index",
 				replacement: "false",
 				why: "A misplaced snapshot reuses an earlier generation's ordinal."
@@ -101,8 +113,8 @@ export const aDraftSnapshotNamesItsInstallationAndGeneration = property.exhaust(
 			},
 			{
 				file: "packages/cli/src/snapshot.ts",
-				original: ' || description.root !== top["root"]',
-				replacement: "",
+				original: 'if (description.root !== top["root"]) {',
+				replacement: "if (false) {",
 				why: "A snapshot's header may not name a different installation from its description."
 			},
 			{

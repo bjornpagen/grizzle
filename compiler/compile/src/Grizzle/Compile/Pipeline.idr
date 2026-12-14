@@ -196,23 +196,16 @@ exportsComputed c lw = mapOutcome (const ()) (gatherAll computed (exports s))
         then refuseNotYet (declAt (envOf s) d) (LoweringExport path)
         else Done ()
 
--- What an installation held before this request: nothing, or its committed snapshot, read once (Ddl.Snapshot's
--- readSnapshot) and held to the installation's root; a snapshot that does not read is refused at its failing node
--- there (GZ1013).
-historyOf : Installation -> Outcome (History Snapshot)
-historyOf i = case i.history of
-  Fresh => Done Fresh
-  Installed j => case readSnapshot j of
-    SnapshotIs s =>
-      if userNameText (snapshotRoot s) == installationRoot i then Done (Installed s)
-      else Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "root"]) (SnapshotUnreadable "the requested installation root")) [])
-    SnapshotUnreadable p why => Refused (MkNonEmpty (MkRefusal (InSnapshot p) (SnapshotUnreadable why)) [])
+-- The committed snapshots of a history: each chain's current folder (Compile.Cli's historyOf reads the chain and
+-- proves its folders adjacent; the previous folder is never derived from the current one).
+snapshotsOf : History Chain -> History Snapshot
+snapshotsOf = map chainCurrent
 
 -- One installation as the bundle checked it: the request's installation, its committed history and its one check.
 record Checked where
   constructor MkChecked
   installation : Installation
-  history : History Snapshot
+  history : History Chain
   checked : CheckedInstallation
   ||| Each den flow's programs, by the declarations its lowering added (Den.Lower.Programs.expandFlows): what the
   ||| emitter writes each flow's manifest from.
@@ -246,7 +239,7 @@ expandedOf pg h i = case expandFlows i.input.description of
 -- answered.
 checkedOf : (0 pg : Pg19Assumed) -> Installation -> Outcome Checked
 checkedOf pg i = case historyOf i of
-  Done h => mapOutcome (\(c, den) => MkChecked i h c den) (expandedOf pg (map snapshotCodebook h) i)
+  Done h => mapOutcome (\(c, den) => MkChecked i h c den) (expandedOf pg (map (snapshotCodebook . chainCurrent) h) i)
   unread => mapOutcome (\(_, (c, den)) => MkChecked i Fresh c den) (both unread (expandedOf pg Fresh i))
 
 -- The installations an installation reads from: the publishers of the bundle's import contracts it consumes, each once.
@@ -495,7 +488,7 @@ preparedOf b k@(MkChecked i prev c _) =
     m :: ms => case mkContract (m ::: ms) of
       RepeatedLogin n => refuseNotYet [] (LoginRepeated (catalogText n))
       ContractIs bundle =>
-        let retaining = others prev bundle
+        let retaining = others (snapshotsOf prev) bundle
             objects = map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing in
         Done (MkPrepared k root bundle retaining
                (\committed => MkTarget root i.input.description i.advice bundle retaining objects (loweredCatalogue lp)
@@ -508,22 +501,8 @@ successorOf : CheckedBundle -> Prepared -> Either Ice Generation
 successorOf b p =
   let pred = case p.checked.history of
         Fresh => Initial p.root
-        Installed s => Following (MkVersion p.root (snapshotGeneration s).ordinal (snapshotGeneration s).contract) in
+        Installed h => Following (MkVersion p.root (snapshotGeneration (chainCurrent h)).ordinal (snapshotGeneration (chainCurrent h)).contract) in
   map generationOfBundle (sealedGeneration b pred (contractId p.contract))
-
--- A committed generation's predecessor, read from the committed folder's own snapshot: none for its first generation;
--- past the first, the position before it and the contract it retains beside its own (the immediate predecessor's,
--- which a window keeps). A snapshot that retains none does not state its predecessor's contract (INTERIM until
--- N-MIGRATE2's S1 GenerationRecord): its own stands there, which nothing reads, since a generation with no retained
--- contract binds an empty window and Migrate.Installation's versionOf reads a predecessor's root and ordinal alone.
-committedPredecessor : Snapshot -> Predecessor
-committedPredecessor s =
-  let g = snapshotGeneration s
-      root = snapshotRoot s
-      retained = filter (\c => contractId c /= g.contract) (snapshotAccepted s) in
-  case g.ordinal of
-    Z => Initial root
-    S n => Following (MkVersion root n (case retained of { c :: _ => contractId c; [] => g.contract }))
 
 -- What the database holds before this request, read from the committed snapshots alone, never from the current
 -- bundle: each installed installation's lock plan (its re-checked description lowered under the COMMITTED bundle's
@@ -542,7 +521,7 @@ planOf h root = case filter (\(r, _) => r == root) h.plans of
 
 -- A committed bundle's refusals, each at the committed snapshot of the installation it names: the database's committed
 -- descriptions no longer resolve against each other.
-unresolvedAt : NonEmpty (Installation, (Snapshot, CheckedInstallation)) -> NonEmpty BundleRefusal -> Either Ice (NonEmpty Located)
+unresolvedAt : NonEmpty (Installation, (Chain, CheckedInstallation)) -> NonEmpty BundleRefusal -> Either Ice (NonEmpty Located)
 unresolvedAt cs (MkNonEmpty r rs) = do
   l <- at r
   ls <- traverse at rs
@@ -562,7 +541,7 @@ unresolvedAt cs (MkNonEmpty r rs) = do
 heldOf : (0 pg : Pg19Assumed) -> List Prepared -> Either Answer Held
 heldOf pg ps = case concatMap installed ps of
   [] => Right (MkHeld [] [])
-  (x :: xs) => case decideAll (\(p, _) => p.checked.installation) (\(_, s) => mapOutcome (\c => (s, c)) (recheck pg s)) (MkNonEmpty x xs) of
+  (x :: xs) => case decideAll (\(p, _) => p.checked.installation) (\(_, h) => mapOutcome (\c => (h, c)) (recheck pg (chainCurrent h))) (MkNonEmpty x xs) of
     Left ice => Left (AnswerIce ice)
     Right (Left rs) => Left (AnswerRefused rs)
     Right (Right cs) => case checkBundle (neMap (\(_, (_, c)) => c) cs) of
@@ -573,15 +552,15 @@ heldOf pg ps = case concatMap installed ps of
         Right (Left rs) => Left (AnswerRefused rs)
         Right (Right plans) =>
           either (Left . AnswerIce) (\gs => Right (MkHeld (map snd (neToList plans)) gs))
-            (traverse (\(_, (s, _)) => map generationOfBundle (sealedGeneration b0 (committedPredecessor s) (snapshotGeneration s).contract))
+            (traverse (\(_, (h, _)) => map generationOfBundle (sealedGeneration b0 (chainPredecessor h) (snapshotGeneration (chainCurrent h)).contract))
                       (neToList cs))
   where
-    installed : Prepared -> List (Prepared, Snapshot)
+    installed : Prepared -> List (Prepared, Chain)
     installed p = case p.checked.history of
       Fresh => []
-      Installed s => [(p, s)]
-    planned : CheckedBundle -> (Installation, (Snapshot, CheckedInstallation)) -> Outcome (RootName, Committed)
-    planned b0 (_, (s, c)) = case lower (snapshotAdviceMode s) c (importsOf b0) of
+      Installed h => [(p, h)]
+    planned : CheckedBundle -> (Installation, (Chain, CheckedInstallation)) -> Outcome (RootName, Committed)
+    planned b0 (_, (h, c)) = let s = (chainCurrent h) in case lower (snapshotAdviceMode s) c (importsOf b0) of
       Done lp => Done (snapshotRoot s, CommittedPlan (loweredCatalogue lp) (loweredRobust lp))
       Refused _ => Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"])
                      (SnapshotUnreadable "a description this compiler checks and lowers, to plan the generation still serving")) [])
@@ -639,7 +618,7 @@ coordinatedOf pg auth b ps =
                         (concatMap (\p => case p.checked.history of { Fresh => [p.root]; Installed _ => [] }) all) in
   case heldOf pg all of
     Left a => a
-    Right held => case traverse (\p => map (\g => MkRequest (p.checked.history) g (p.goal (planOf held p.root)) auth) (successorOf b p)) all of
+    Right held => case traverse (\p => map (\g => MkRequest (snapshotsOf p.checked.history) g (p.goal (planOf held p.root)) auth) (successorOf b p)) all of
      Left ice => AnswerIce ice
      Right rqs => case coordinate pg inv held.generations rqs of
       Right c => partChanges ps (coordinatedParts c)

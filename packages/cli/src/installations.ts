@@ -1,6 +1,6 @@
 /**
  * What every engine request starts from: the project's installations, described by running its schema modules and
- * checked (each root a plain path segment, declared once; every emitting module inside the project), ordered by root;
+ * checked (each root a plain path segment, declared once; each emitting module local or a listed package's), ordered by root;
  * each installation's committed history; and the diagnostic lines of an engine refusal, each at its location (a
  * description node at the TypeScript line that built it, a snapshot node at the snapshot, an authorization entry at the
  * argument it came from).
@@ -25,8 +25,8 @@ import {
 	String as Str
 } from "effect"
 import { isMigrationName } from "#cli/command.ts"
-import { isModulePath, isOwnedSegment } from "#cli/config.ts"
-import { type Described, describe } from "#cli/describe.ts"
+import { isModulePath, isOwnedSegment, isPackageModule } from "#cli/config.ts"
+import { type Described, describe, packageModuleFiles } from "#cli/describe.ts"
 import {
 	type CliError,
 	cliError,
@@ -211,6 +211,17 @@ export const installationsOf = (
 			project.inputs.kind === "modules"
 				? yield* describe(project, project.inputs.modules)
 				: project.inputs.described
+		const packages = new Set<string>()
+		if (project.inputs.kind === "modules" && Arr.some(project.inputs.modules, isPackageModule)) {
+			const path = yield* Path.Path
+			const listed = yield* packageModuleFiles(project, project.inputs.modules)
+			for (const file of listed.values()) {
+				const module = Arr.join(Str.split(path.sep)(path.relative(project.root, file)), "/")
+				if (Str.startsWith("../")(module)) {
+					packages.add(module)
+				}
+			}
+		}
 		const byRoot = Arr.sort(
 			described,
 			Order.mapInput(textOrder, (d: Described) => d.input.description.root)
@@ -222,7 +233,10 @@ export const installationsOf = (
 			if (!isOwnedSegment(root) || seen.has(root)) {
 				return yield* cliError(new RootMalformed({ file: project.configFile, root }))
 			}
-			const [outside] = Arr.filter(d.input.emit.exports, (e) => !isModulePath(e.module))
+			const [outside] = Arr.filter(
+				d.input.emit.exports,
+				(e) => !isModulePath(e.module) && !packages.has(e.module)
+			)
 			if (outside !== undefined) {
 				return yield* cliError(
 					new ModuleOutside({ file: project.configFile, module: outside.module })
@@ -242,10 +256,17 @@ export const installationsOf = (
 			: [first, ...rest]
 	})
 
-/** The last committed folder is the head of the installation. */
-const historyOf = (installation: Installation): HistoryText => {
-	const head = Arr.last(installation.folders)
-	return head._tag === "None" ? { kind: "fresh" } : { kind: "installed", snapshot: head.value.text }
+/** Even a generation that retains no older login contract has a predecessor after the first folder. */
+const historyOf = ({ folders }: Installation): HistoryText => {
+	const head = Arr.last(folders)
+	if (Option.isNone(head)) {
+		return { kind: "fresh" }
+	}
+	const snapshot = head.value.text
+	const previous = Arr.get(folders, folders.length - 2)
+	return Option.isNone(previous)
+		? { kind: "installed", snapshot }
+		: { kind: "following", previous: previous.value.text, snapshot }
 }
 
 /** A located node's text: at its span, or, with no spanned ancestor, at the configuration with its path. */

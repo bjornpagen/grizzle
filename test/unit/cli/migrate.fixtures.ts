@@ -3,6 +3,7 @@
  * project, against the stand-in engine, through the command line's own argument reading.
  */
 
+import { requestLine } from "@bjornpagen/grizzle-engine/protocol"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Gen } from "@bjornpagen/testing/gen"
 import { element } from "@bjornpagen/testing/gen"
@@ -10,6 +11,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
 import { parseCommand } from "#cli/command.ts"
 import { diagnosticOf } from "#cli/errors.ts"
+import { installationsOf, installedOf } from "#cli/installations.ts"
 import { migrateNew, plan } from "#cli/migrate.ts"
 import type { Project } from "#cli/project.ts"
 import { joinPath } from "#test/support/files.ts"
@@ -110,6 +112,17 @@ export const drafted = (d: Draft, c: Case<Draft>) =>
 				const original = yield* fs.readFileString(folder(project, "1_init/snapshot.json"))
 				assert.equal(original, snapshot, "the first snapshot remains unchanged")
 				if (d === "a restamp without SQL") {
+					const previous = yield* fs.readFileString(folder(project, "2_enable/snapshot.json"))
+					const current = yield* fs.readFileString(latest)
+					const described = yield* installationsOf(project)
+					const installations = yield* installedOf(project, described)
+					const line = requestLine({ kind: "generate", installations })
+					assert.ok(
+						Str.includes(
+							`"history":{"kind":"following","previous":${previous},"snapshot":${current}}`
+						)(line),
+						"the engine receives exactly the last two folders, even when neither wrote SQL"
+					)
 					yield* migrateNew(project, engine("generate"), "repeat", declaredOf([]))
 					const repeated = yield* fs.exists(folder(project, "4_repeat"))
 					assert.equal(repeated, false, "the last folder supplies the committed mode")

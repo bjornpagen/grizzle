@@ -3,7 +3,7 @@ import { readV1Snapshot, textOf } from "@bjornpagen/grizzle-engine/protocol"
 import * as g from "@bjornpagen/grizzle-schema"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { assert } from "@bjornpagen/testing/assert"
-import { boolean, element, finite } from "@bjornpagen/testing/gen"
+import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Result, Struct } from "effect"
 import { indexesOf, constraintsOf } from "#cli/snapshot.ts"
@@ -44,7 +44,7 @@ const collection = () => {
 	return input === undefined ? assert.fail("missing installation") : input.description
 }
 
-/** A damaged key must never disappear from an otherwise readable constraint list. */
+/** A committed description keeps every key and every set in the schema writer's order. */
 export const aSnapshotStatesItsIndexesAndConstraints = property.exhaust(
 	finite((source) => {
 		const description = collection()
@@ -54,24 +54,29 @@ export const aSnapshotStatesItsIndexesAndConstraints = property.exhaust(
 		}
 		return {
 			description,
-			target: source.draw(element(layer.relations)),
-			intact: source.draw(boolean)
+			target: source.draw(
+				element(Arr.map(layer.relations, (r, index) => ({ name: r.name, index })))
+			),
+			form: source.draw(element(["stored", "missing key", "reversed"] as const))
 		}
 	}),
 	{
-		box: "each base and derived relation with its key present or missing",
+		box: "each base and derived relation with its key present, missing or in a reversed set",
 		needs: {},
 		situations: [],
 		check:
 			() =>
-			({ description, target, intact }) =>
+			({ description, target, form }) =>
 				Effect.sync(() => {
 					const [layer] = description.schemas
-					const relations = Arr.map(layer.relations, (r) =>
-						r.name === target.name && !intact
-							? { ...r, definition: Struct.omit(r.definition, ["key"]) }
-							: r
-					)
+					const relations =
+						form === "reversed"
+							? Arr.reverse(layer.relations)
+							: Arr.map(layer.relations, (r) =>
+									r.name === target.name && form === "missing key"
+										? { ...r, definition: Struct.omit(r.definition, ["key"]) }
+										: r
+								)
 					const parts = [layer.name, target.name]
 					const index = {
 						kind: "index",
@@ -88,8 +93,16 @@ export const aSnapshotStatesItsIndexesAndConstraints = property.exhaust(
 						objects: [{ kind: "table" }, index]
 					})
 					const constraints = constraintsOf(text)
-					if (!intact) {
-						assert.ok(Result.isFailure(constraints), "a relation without a key is refused")
+					if (form !== "stored") {
+						if (!Result.isFailure(constraints)) {
+							return assert.fail("accepted an altered description")
+						}
+						assert.equal(
+							constraints.failure.detail,
+							form === "reversed"
+								? "$.description has a set out of canonical order"
+								: `$.description.schemas[0].relations[${target.index}].definition.key a member is missing`
+						)
 						return
 					}
 					const indexes = Result.getOrThrow(indexesOf(text))
@@ -117,6 +130,12 @@ export const aSnapshotStatesItsIndexesAndConstraints = property.exhaust(
 		oracle: { kind: "specification", name: "schema relation keys and the index's recorded owner" },
 		kept: [],
 		kills: [
+			{
+				file: "packages/cli/src/snapshot.ts",
+				original: "textOf(value) === written.text",
+				replacement: "textOf(value).length === written.text.length",
+				why: "Checking only the length would admit a permutation of the same relations."
+			},
 			{
 				file: "packages/cli/src/snapshot.ts",
 				original: 'Arr.filter(objects, (o) => o["kind"] === "index")',

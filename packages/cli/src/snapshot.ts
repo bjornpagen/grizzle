@@ -4,7 +4,7 @@
  * integrity constraints, each declared constraint and each relation's key (constraintsOf). Nothing here checks a value:
  * PostgreSQL alone checks every domain, pattern and constraint, and a call one refuses answers DomainRefused or Refused.
  */
-import { type Read, readCanonical } from "@bjornpagen/grizzle-engine/protocol"
+import { type Read, readCanonical, textOf } from "@bjornpagen/grizzle-engine/protocol"
 import type { ConstraintRule, Schema, SemanticDesc } from "@bjornpagen/grizzle-schema/desc"
 import { descShape } from "@bjornpagen/grizzle-schema/shape"
 import { canonical } from "@bjornpagen/grizzle-schema/wire"
@@ -75,11 +75,7 @@ const nodes = (v: unknown, what: string): Result.Result<ReadonlyArray<Node>, Sna
 
 type Snapshot = Node & { readonly root: string; readonly description: SemanticDesc }
 
-/** The description in a migration has the same shape as the one the schema modules send to the compiler. */
-const isDescription = (v: unknown): v is SemanticDesc =>
-	canonical(descShape, v, "$.description").kind === "text"
-
-/** Both inspection and migration read one format and require the installation named by its own description. */
+/** The description's sets must already be in the schema writer's order, under the declared installation. */
 export const readSnapshot = (
 	text: string
 ): Read<Snapshot> | { readonly kind: "misplaced"; readonly detail: string } => {
@@ -92,7 +88,16 @@ export const readSnapshot = (
 		return { kind: "misplaced", detail: "expected a version 4 grizzle snapshot" }
 	}
 	const description = top["description"]
-	if (!isDescription(description) || description.root !== top["root"]) {
+	const written = canonical(descShape, description, "$.description")
+	if (written.kind === "refused") {
+		const { path, message } = written.refusal
+		return { kind: "misplaced", detail: `${path} ${message}` }
+	}
+	const isWritten = (value: unknown): value is SemanticDesc => textOf(value) === written.text
+	if (!isWritten(description)) {
+		return { kind: "misplaced", detail: "$.description has a set out of canonical order" }
+	}
+	if (description.root !== top["root"]) {
 		return { kind: "misplaced", detail: "expected the snapshot's own schema description" }
 	}
 	return { kind: "read", value: { ...top, root: description.root, description } }

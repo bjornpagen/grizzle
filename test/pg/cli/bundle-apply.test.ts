@@ -11,6 +11,9 @@
  * - the visitor reads Pbx's rows through its barrier view, and is refused the source view and the relation (42501);
  * - Pbx dropping the column the offered source view reads is refused (2BP01);
  * - `grizzle migrate` again is a no-op, both folders already applied, and `grizzle migrate new` again writes no folder;
+ * - Cbx advances (its login deadline changes) from its real committed history [W0]; then Pbx advances (a relation of its own
+ *   added) while Cbx, holding [W0, W1], stays; a history with a folder missing between its generations ([W0, W2]) is
+ *   refused, never read with an ordinal assigned by position;
  * - a schema the migrating role owns outside the bundle is refused before any statement (GZ0924, naming it).
  *
  * Oracle: the specification, apply.ts's JSDoc and Ddl.Published's header.
@@ -68,7 +71,7 @@ export const editor = g.principal("editor", Pbx, [], [], [], [], [])
 export const editor_app = g.loginRole("editor_app", Pbx, [editor], 4, 10_000)
 `
 
-const consumer = `import * as g from "@bjornpagen/grizzle-schema"
+const consumer = (slaMillis: number) => `import * as g from "@bjornpagen/grizzle-schema"
 import { items, Pbx } from "./publisher.schema.ts"
 
 export const Zone = g.import(
@@ -79,7 +82,7 @@ export const Zone = g.import(
 )
 export const Cbx = g.schema("Cbx", [Zone], [])
 export const visitor = g.principal("visitor", Cbx, [], [], [], [], [])
-export const visitor_app = g.loginRole("visitor_app", Cbx, [visitor], 4, 10_000)
+export const visitor_app = g.loginRole("visitor_app", Cbx, [visitor], 4, ${slaMillis})
 `
 
 /** The superuser's own session on the database, closed with the scope. */
@@ -118,7 +121,9 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-bundle-" })
 			yield* fs.writeFileString(`${dir}/grizzle.config.ts`, config)
 			yield* fs.writeFileString(`${dir}/publisher.schema.ts`, publisher)
-			yield* fs.writeFileString(`${dir}/consumer.schema.ts`, consumer)
+			const deadline = (millis: number) =>
+				fs.writeFileString(`${dir}/consumer.schema.ts`, consumer(millis))
+			yield* deadline(10_000)
 			yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
 			const run = (argv: ReadonlyArray<string>) =>
 				grizzle(checkoutRoot, dir, argv, member, database, asSuperuser)
@@ -200,6 +205,78 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				const folders = Arr.filter(listed, (name) => name !== "snapshot.json")
 				assert.deepEqual(folders, ["1_init"], `the same bundle again writes ${root} no folder`)
 			}
+
+			const advance = (name: string) =>
+				Effect.gen(function* () {
+					const generated = yield* run(["generate", "grizzle.config.ts"])
+					assert.equal(generated.status, 0, `generate ${name}: ${Arr.join(generated.lines, "; ")}`)
+					const next = yield* run(["migrate", "new", "grizzle.config.ts", name])
+					assert.equal(next.status, 0, `migrate new ${name}: ${Arr.join(next.lines, "; ")}`)
+					return yield* migrate
+				})
+			yield* deadline(10_001)
+			const second = yield* advance("second")
+			assert.deepEqual(
+				[second.status, ...second.lines],
+				[
+					0,
+					"migrations/Pbx/1_init already applied",
+					"migrations/Cbx/1_init already applied",
+					"migrations/Cbx/2_second applied"
+				],
+				"Cbx's second generation, drafted from its real committed history [W0]"
+			)
+			yield* fs.writeFileString(
+				`${dir}/publisher.schema.ts`,
+				Str.replace(
+					'export const Pbx = g.schema("Pbx", [Item], [items])',
+					'export const Extra = g.relation("Extra", { id: g.int4 }, (e) => [e.id])\nexport const Pbx = g.schema("Pbx", [Item, Extra], [items])'
+				)(publisher)
+			)
+			const third = yield* advance("third")
+			assert.deepEqual(
+				[third.status, ...third.lines],
+				[
+					0,
+					"migrations/Pbx/1_init already applied",
+					"migrations/Pbx/2_third applied",
+					"migrations/Cbx/1_init already applied",
+					"migrations/Cbx/2_second already applied"
+				],
+				"the publisher moves while Cbx, holding its real history [W0, W1], stays"
+			)
+			const resumed = yield* stateAs(
+				client,
+				visitor,
+				`SELECT id FROM "Cbx__imports"."visitor__Zone"`
+			)
+			assert.equal(
+				resumed,
+				"ok",
+				"the stationary consumer can still read the publisher through its barrier"
+			)
+			yield* deadline(10_002)
+			const fourth = yield* advance("fourth")
+			assert.deepEqual(
+				[fourth.status, ...fourth.lines],
+				[
+					0,
+					"migrations/Pbx/1_init already applied",
+					"migrations/Pbx/2_third already applied",
+					"migrations/Cbx/1_init already applied",
+					"migrations/Cbx/2_second already applied",
+					"migrations/Cbx/3_fourth applied"
+				],
+				"Cbx's third generation exists before removing the second"
+			)
+			yield* fs.rename(`${dir}/migrations/Cbx/2_second`, `${dir}/2_second`)
+			const gap = yield* run(["migrate", "new", "grizzle.config.ts", "fifth"])
+			assert.deepEqual(
+				[gap.status, ...gap.lines],
+				[1, "migrations/Cbx/3_fourth GZ0917 expected migration folder number 2"],
+				"a missing middle folder is refused at the exact gap"
+			)
+			yield* fs.rename(`${dir}/2_second`, `${dir}/migrations/Cbx/2_second`)
 
 			yield* q(`CREATE SCHEMA "Other"`)
 			const bridged = yield* migrate

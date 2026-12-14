@@ -29,8 +29,9 @@ import {
 	textOf
 } from "@bjornpagen/grizzle-engine/protocol"
 import * as g from "@bjornpagen/grizzle-schema"
+import type { Relation, Schema } from "@bjornpagen/grizzle-schema/desc"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
-import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
+import { decodeInput, encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { type Reached } from "@bjornpagen/testing/features"
@@ -47,16 +48,46 @@ import {
 	String as Str
 } from "effect"
 import { exchange } from "#cli/engine.ts"
-import {
-	bundleExports,
-	pinned,
-	publisherText,
-	zoneText
-} from "#test/unit/schema/publish.fixtures.ts"
+import { bundleExports, pinned, publisherText } from "#test/unit/schema/publish.fixtures.ts"
 
-/** The e2e fixture importing Zone(id int4) keyed by id from Qti's Qti.items, pinned to `definition`. */
-const consumerOf = (e2e: string, definition: string): string =>
-	Str.replace('"name":"Tag"}],"sums":', `"name":"Tag"},${zoneText(definition)}],"sums":`)(e2e)
+/** The fixtures each have one layer. The wire writer orders all its declarations after the change. */
+const withLayer = (text: string, change: (layer: Schema) => Schema): string => {
+	const read = decodeInput(text)
+	if (read.kind === "refused") {
+		return assert.fail(`${read.refusal.path}: ${read.refusal.message}`)
+	}
+	const { input } = read
+	const { schemas } = input.description
+	assert.equal(schemas.length, 1)
+	const written = encodeInput({
+		...input,
+		description: { ...input.description, schemas: [change(schemas[0])] }
+	})
+	return written.kind === "text" ? written.text : assert.fail(written.refusal.message)
+}
+
+/** Import Zone keyed by Qti.items' id, or deliberately request the non-key title. */
+const consumerOf = (e2e: string, definition: string, column: "id" | "title"): string =>
+	withLayer(e2e, (layer) => ({
+		...layer,
+		relations: [
+			...layer.relations,
+			{
+				name: "Zone",
+				definition: {
+					kind: "imported",
+					source: {
+						installation: "Qti",
+						publicationSchema: "Qti",
+						publication: "items",
+						definition
+					},
+					heading: [{ name: column, type: { kind: "int4" } }],
+					key: [column]
+				}
+			}
+		]
+	}))
 
 /**
  * The compile input descOf writes for the installation `name` of publish.fixtures.ts's two, as its text, each
@@ -94,11 +125,21 @@ const writtenInput = (
  * Qti's compile input serving one login (`editor_app`, its principal `editor` reading nothing): an installation
  * migrates only with a login contract its snapshot accepts.
  */
-const served = (publisher: string): string =>
-	Str.replace(
-		'"loginRoles":[],"name":"Qti","policies":[],"principals":[]',
-		'"loginRoles":[{"connections":4,"name":"editor_app","principals":["editor"],"slaMillis":10000}],"name":"Qti","policies":[],"principals":[{"claims":[],"hiddenReads":[],"name":"editor","reads":[],"releases":[],"updates":[]}]'
-	)(publisher)
+const served = (...extra: ReadonlyArray<Relation>): string =>
+	withLayer(publisherText, (layer) => ({
+		...layer,
+		relations: [...layer.relations, ...extra],
+		loginRoles: [{ connections: 4, name: "editor_app", principals: ["editor"], slaMillis: 10000 }],
+		principals: [
+			{ claims: [], hiddenReads: [], name: "editor", reads: [], releases: [], updates: [] }
+		]
+	}))
+
+const deadline = (input: string, slaMillis: number) =>
+	withLayer(input, (layer) => ({
+		...layer,
+		loginRoles: Arr.map(layer.loginRoles, (role) => ({ ...role, slaMillis }))
+	}))
 
 const installed = (input: string): Installed => ({
 	input,
@@ -150,7 +191,7 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 						executable: `${root}/compiler/compile/build/exec/grizzle-compile`,
 						args: []
 					}
-					const consumer = consumerOf(e2e, pinned)
+					const consumer = consumerOf(e2e, pinned, "id")
 					const ask = (line: string) => Effect.orDie(exchange(engine, line))
 					switch (which) {
 						case "plan without publisher": {
@@ -183,10 +224,7 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 							break
 						}
 						case "non-key import": {
-							const nonKey = Str.replace(
-								zoneText(pinned),
-								Str.replaceAll('"id"', '"title"')(zoneText(pinned))
-							)(consumer)
+							const nonKey = consumerOf(e2e, pinned, "title")
 							const a = yield* ask(
 								requestLine({
 									kind: "generate",
@@ -226,7 +264,7 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 							break
 						}
 						case "stale pin": {
-							const stale = consumerOf(e2e, Str.padStart(64, "0")(""))
+							const stale = consumerOf(e2e, Str.padStart(64, "0")(""), "id")
 							const a = yield* ask(
 								requestLine({
 									kind: "generate",
@@ -310,7 +348,7 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 							break
 						}
 						case "migrate both": {
-							const qti = served(publisherText)
+							const qti = served()
 							const a = yield* ask(
 								requestLine({
 									kind: "migrateNew",
@@ -401,16 +439,20 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 								...installed(text),
 								history: { kind: "installed", snapshot }
 							})
+							const following = (text: string, previous: string, snapshot: string): Installed => ({
+								...installed(text),
+								history: { kind: "following", previous, snapshot }
+							})
 							const auth = { renames: [], drops: [], fills: [] }
 							const q0 = snapshotIn(a, "Qti")
 							const w0 = snapshotIn(a, "Web")
-							const relogged = Str.replace('"name":"site"', '"name":"site2"')(consumer)
+							const site2 = deadline(consumer, 1001)
 							const second = yield* ask(
 								requestLine({
 									kind: "migrateNew",
 									installations: [
 										{ installed: at(qti, q0), folder: "2_site2" },
-										{ installed: at(relogged, w0), folder: "2_site2" }
+										{ installed: at(site2, w0), folder: "2_site2" }
 									],
 									authorization: auth
 								})
@@ -432,22 +474,29 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 								Predicate.isObject(c) && Predicate.hasProperty(c, "id") && typeof c.id === "string"
 									? c.id
 									: assert.fail("a contract's id")
-							const windowed = textOf({
-								...parsed(w1),
-								accepted: Arr.sort(
-									[...acceptedOf(w0), ...acceptedOf(w1)],
-									Order.mapInput(Order.String, idOf)
-								)
+							const windowed = (prior: string, current: string) =>
+								textOf({
+									...parsed(current),
+									accepted: Arr.sort(
+										[...acceptedOf(prior), ...acceptedOf(current)],
+										Order.mapInput(Order.String, idOf)
+									)
+								})
+							const moved = served({
+								name: "Extra",
+								definition: {
+									kind: "base",
+									attributes: [{ name: "id", type: { kind: "int4" }, writing: { kind: "caller" } }],
+									key: ["id"],
+									writeMode: { kind: "insertOnly", clock: { kind: "own" } }
+								}
 							})
-							const extra =
-								'{"definition":{"attributes":[{"name":"id","type":{"kind":"int4"},"writing":{"kind":"caller"}}],"key":["id"],"kind":"base","writeMode":{"clock":{"kind":"own"},"kind":"insertOnly"}},"name":"Extra"},'
-							const moved = Str.replace('"relations":[{', `"relations":[${extra}{`)(qti)
 							const third = yield* ask(
 								requestLine({
 									kind: "migrateNew",
 									installations: [
 										{ installed: at(moved, q0), folder: "2_extra" },
-										{ installed: at(relogged, windowed), folder: "3_held" }
+										{ installed: following(site2, w0, windowed(w0, w1)), folder: "3_held" }
 									],
 									authorization: auth
 								})
@@ -458,6 +507,45 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 									: refusedAt(third),
 								["Qti folder", "Web unchanged"],
 								"a reader holding its two adjacent generations keeps both while its publisher moves: its committed predecessor is the contract its own snapshot retains"
+							)
+							const site3 = deadline(consumer, 1002)
+							const fourth = yield* ask(
+								requestLine({
+									kind: "migrateNew",
+									installations: [
+										{ installed: at(qti, q0), folder: "2_site3" },
+										{ installed: following(site3, w0, w1), folder: "3_site3" }
+									],
+									authorization: auth
+								})
+							)
+							const w2 = snapshotIn(fourth, "Web")
+							const held = (previous: string, current: string) =>
+								ask(
+									requestLine({
+										kind: "migrateNew",
+										installations: [
+											{ installed: at(qti, q0), folder: "2_again" },
+											{ installed: following(site3, previous, current), folder: "4_again" }
+										],
+										authorization: auth
+									})
+								)
+							const adjacent = yield* held(w1, windowed(w1, w2))
+							assert.deepEqual(
+								adjacent.kind === "migrations"
+									? Arr.map(adjacent.migrations, (m) => `${m.root} ${m.change.kind}`)
+									: refusedAt(adjacent),
+								["Qti unchanged", "Web unchanged"],
+								"a true [W1, W2] history is read: W2 follows W1"
+							)
+							const gap = yield* held(w0, w2)
+							assert.deepEqual(refusedAt(gap), ["GZ1013 Web"], "W0 cannot immediately precede W2")
+							const stale = yield* held(w1, windowed(w0, w2))
+							assert.deepEqual(
+								refusedAt(stale),
+								["GZ1013 Web"],
+								"W2 cannot keep W0 when its real predecessor is W1"
 							)
 							break
 						}

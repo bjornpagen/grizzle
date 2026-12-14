@@ -40,10 +40,13 @@ export const bundleExports = () => {
 		(z) => [z.id]
 	)
 	const Web = g.schema("Web", [Zone], [])
-	const zones = g.query("zones", Web).rule((r) => {
-		const { z } = r.vars({ z: Zone })
-		return r.atom(Zone, { id: z.id }).project({ id: z.id })
-	})
+	const zones = g
+		.query("zones", Web)
+		.scans(Zone)
+		.rule((r) => {
+			const { z } = r.vars({ z: Zone })
+			return r.atom(Zone, { id: z.id }).project({ id: z.id })
+		})
 	const zone = g
 		.query("zone", Web)
 		.params({ id: g.int4 })
