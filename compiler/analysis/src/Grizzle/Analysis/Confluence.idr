@@ -114,7 +114,6 @@ crossTerms ps atoms =
             go i (q :: rest) = if f q then i :: go (S i) rest else go (S i) rest
 
 ||| How a constraint is held against concurrent writes (architecture section 3.2's `ConcurrencyEnforcement`):
-||| - `ProvedEmpty`: implied by the schema; nothing is checked, nothing can break it.
 ||| - `NativePgLocked`: PostgreSQL enforces it by one of its own mechanisms (`NativeMechanism`), held by an axiom.
 ||| - `IConfluent`: no cross term, so no interleaving breaks the constraint (Bailis et al.: invariant safety). Its
 |||   check's reads still stay in the summary graph: invariant safety is not serializability, and a check read
@@ -135,7 +134,6 @@ data NativeMechanism : Type where
 
 public export
 data ConcurrencyEnforcement : Type where
-  ProvedEmpty : ConcurrencyEnforcement
   NativePgLocked : (by : NativeMechanism) -> ConcurrencyEnforcement
   IConfluent : ConcurrencyEnforcement
   RowLockEPQ : (probe : LockingRead) -> (crossTerms : NonEmpty CrossTerm) -> ConcurrencyEnforcement
@@ -150,13 +148,11 @@ data IsIConfluent : (cat : Catalogue) -> (c : ConstraintRef) -> Type where
 ||| proof term grants (`DecidedConfluent`).
 public export
 data ConstraintHold : Type where
-  HeldProved : ConstraintHold
   HeldNatively : (by : NativeMechanism) -> ConstraintHold
   HeldByRowLock : (probe : LockingRead) -> (crossTerms : NonEmpty CrossTerm) -> ConstraintHold
   HeldByLockGroup : (crossTerms : NonEmpty CrossTerm) -> ConstraintHold
 
 heldEnforcement : ConstraintHold -> ConcurrencyEnforcement
-heldEnforcement HeldProved = ProvedEmpty
 heldEnforcement (HeldNatively m) = NativePgLocked m
 heldEnforcement (HeldByRowLock m ts) = RowLockEPQ m ts
 heldEnforcement (HeldByLockGroup ts) = LockGroupBarrier ts
@@ -225,7 +221,6 @@ decideConstraint cat (MkConstraintFacts c cls) = case cls of
   NativeKey => Decided c (HeldNatively UniqueIndexWait)
   NativeInclusion => Decided c (HeldNatively ForeignKeyProbe)
   NativeTuple => Decided c (HeldNatively TupleCheck)
-  Implied => Decided c HeldProved
   SetWise (MkNonEmpty a as) shape =>
     let atoms = a :: as
         ts = crossTerms cat.programs atoms
@@ -255,7 +250,6 @@ coordinationOf (DecidedConfluent _ _) _ = Uncoordinated
 coordinationOf (Decided _ e) p = case e of
   HeldByRowLock _ ts => inTerms ByRowLock ts
   HeldByLockGroup ts => inTerms ByLockGroup ts
-  HeldProved => Uncoordinated
   HeldNatively _ => Uncoordinated
   where
     inTerms : Coordinates -> NonEmpty CrossTerm -> ProgramCoordination
@@ -285,8 +279,8 @@ promote : RowOrder -> LockingRead -> AccessOp -> AccessOp
 promote o m (KeySel r) = KeyLock o m r
 promote _ _ op = op
 
-||| What becomes of one access in the summary graph: out of it (a check that reads no other row: one proved
-||| empty, or a CHECK on the row's own version), promoted to a locking read (the probe of a `RowLockEPQ`
+||| What becomes of one access in the summary graph: out of it (a CHECK on the row's own version, which reads
+||| no other row), promoted to a locking read (the probe of a `RowLockEPQ`
 ||| constraint), or in it. Every other check read stays in the graph, an I-confluent constraint's and a foreign
 ||| key's among them: a read orders schedules whatever the invariant it guards, and RobustRC is serializability.
 ||| A check read naming a constraint the catalogue does not hold stays in the graph, never out.
@@ -303,7 +297,6 @@ graphAccess co probeRows a = case a.origin of
   ProgramAccess => InGraph a
   CheckAccess c role => case enforcementOf co c of
     Missing => InGraph a
-    Found ProvedEmpty => OutOfGraph a
     Found (NativePgLocked TupleCheck) => OutOfGraph a
     Found (NativePgLocked UniqueIndexWait) => InGraph a
     Found (NativePgLocked ForeignKeyProbe) => InGraph a

@@ -429,14 +429,14 @@ data CheckShape : Type where
   Denial : CheckShape
 
 ||| How a constraint is held, as the checker and the implication proof (`Grizzle.Analysis.Entails`) decided:
-||| PostgreSQL's own enforcement (a key's unique index, a foreign key it checks unplanned, a CHECK), implied by the
-||| schema (no check is emitted), or a set-wise check statement in every write function whose delta can violate it.
+||| PostgreSQL's own enforcement (a key's unique index, a foreign key it checks unplanned, a CHECK), or a set-wise
+||| check statement in every write function whose delta can violate it. A check the implication proof removes is
+||| removed per write (`Grizzle.Analysis.Entails`' Untouched), so no class states it for every write.
 public export
 data ConstraintClass : Type where
   NativeKey : ConstraintClass
   NativeInclusion : ConstraintClass
   NativeTuple : ConstraintClass
-  Implied : ConstraintClass
   SetWise : (atoms : NonEmpty Atom) -> (shape : CheckShape) -> ConstraintClass
 
 public export
@@ -788,7 +788,6 @@ classJson : ConstraintClass -> Json
 classJson NativeKey = tagged "nativeKey" []
 classJson NativeInclusion = tagged "nativeInclusion" []
 classJson NativeTuple = tagged "nativeTuple" []
-classJson Implied = tagged "implied" []
 classJson (SetWise as sh) = tagged "setWise" [("atoms", JArray (map atomJson (neToList as))), ("shape", shapeJson sh)]
 
 readClass : Json -> Lookup ConstraintClass
@@ -798,7 +797,6 @@ readClass j = readThen (kindOf j) pick
     pick "nativeKey" = Found NativeKey
     pick "nativeInclusion" = Found NativeInclusion
     pick "nativeTuple" = Found NativeTuple
-    pick "implied" = Found Implied
     pick "setWise" = readThen (field "atoms" (readNonEmpty readAtom) j) (\as => mapLookup (SetWise as) (field "shape" readShape j))
     pick _ = Missing
 

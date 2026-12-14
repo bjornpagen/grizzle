@@ -149,7 +149,6 @@ expectEnforcement : String -> Catalogue -> String -> String -> List Outcome
 expectEnforcement name cat c want =
   let co = decideCoordination cat
       got = case enforcementOf co (MkConstraintRef c) of
-        Found ProvedEmpty => "proved"
         Found (NativePgLocked _) => "native"
         Found IConfluent => "confluent"
         Found (RowLockEPQ _ _) => "row lock"

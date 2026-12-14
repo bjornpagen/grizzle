@@ -22,7 +22,6 @@ import Grizzle.Analysis.Storage.Input
 public export
 data ElideReason : Type where
   NothingReads : ElideReason
-  OnlyImpliedConstraintsRead : ElideReason
   ||| Equal to another relation, read through its keys wherever that relation is a table.
   EqualsRelation : EqualTarget -> ElideReason
 
@@ -210,7 +209,6 @@ decideOne : StorageInput -> DerivedInput -> OpShape -> Storage
 decideOne input d shape =
   case d.readers of
     ReadNowhere => Elided NothingReads
-    OnlyByImplied => Elided OnlyImpliedConstraintsRead
     ReadSomewhere => case d.identity of
       SameAs t => Elided (EqualsRelation t)
       ItsOwn => case d.benefits shape of

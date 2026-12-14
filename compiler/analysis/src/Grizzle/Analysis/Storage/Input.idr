@@ -32,8 +32,6 @@ public export
 data Readers : Type where
   ||| A query, a write, a checked denial constraint's violation query or a live watch.
   ReadSomewhere : Readers
-  ||| Only the violation queries of constraints proved to hold (implied constraints): nothing runs that reads it.
-  OnlyByImplied : Readers
   ReadNowhere : Readers
 
 ||| Whether a derived relation is proved equal to another relation (same heading, same rows in every state).
@@ -133,8 +131,6 @@ canonicalIdentities ds = map canonical ds
 readersJoin : Readers -> Readers -> Readers
 readersJoin ReadSomewhere _ = ReadSomewhere
 readersJoin _ ReadSomewhere = ReadSomewhere
-readersJoin OnlyByImplied _ = OnlyByImplied
-readersJoin _ OnlyByImplied = OnlyByImplied
 readersJoin ReadNowhere ReadNowhere = ReadNowhere
 
 equalTo : QualName -> DerivedInput -> Bool
