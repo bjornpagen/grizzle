@@ -89,6 +89,7 @@ import {
 	cutoverMembers,
 	cutoverText,
 	itemsOf,
+	generatedRetiringJudgeLogs,
 	writtenAtCutover
 } from "#test/pg/migrate/crossing.fixtures.ts"
 import { letterKey } from "#test/pg/migrate/v1-adoption.fixtures.ts"
@@ -149,7 +150,7 @@ export const twoReadCommittedSessionsAcrossTheCrossingsCommitEachEndTypedAndNone
 							const after = yield* workspace("sessions")
 							yield* writeConfig(after, spec)
 							yield* fs.copy(`${before}/migrations`, `${after}/migrations`)
-							yield* ranOk(repoRoot, after, "generate", "repinned", caFile)
+							yield* generatedRetiringJudgeLogs(after, crossed, "migrated", caFile)
 							yield* ranOk(repoRoot, after, "check", "repinned", caFile)
 
 							/** An object of the internals as the cutover laid it: in the root's schema, under the lead. */
@@ -271,7 +272,7 @@ export const aSessionTheFormerLayoutSealedAliveIntoTheCrossingRefusesItTypedAndO
 							const after = yield* workspace("colour")
 							yield* writeConfig(after, spec)
 							yield* fs.copy(`${before}/migrations`, `${after}/migrations`)
-							yield* ranOk(repoRoot, after, "generate", "repinned", caFile)
+							yield* generatedRetiringJudgeLogs(after, crossed, "migrated", caFile)
 							const [installation] = yield* committedInstallations(`${after}/migrations`)
 							const target = yield* Effect.fromResult(
 								committedInput(targetOf(defined(installation, "the repinned installation")))
@@ -408,7 +409,7 @@ export const aDbOfTheTargetBetweenTheCrossingAndTheFolderAfterItReadsMigratingNe
 							const after = yield* workspace("between")
 							yield* writeConfig(after, spec)
 							yield* fs.copy(`${before}/migrations`, `${after}/migrations`)
-							yield* ranOk(repoRoot, after, "generate", "repinned", caFile)
+							yield* generatedRetiringJudgeLogs(after, crossed, "migrated", caFile)
 							const [installation] = yield* committedInstallations(`${after}/migrations`)
 							const target = yield* Effect.fromResult(
 								committedInput(targetOf(defined(installation, "the repinned installation")))
@@ -617,8 +618,8 @@ export const aReplayedCustomDataStepOfTheCutoverFindsItsLayoutsRecheckRefusedAtI
 						yield* writeTreeConfig(old, before, spec, recheckCutoverText(root))
 						yield* ranOk(old.root, before, "generate", "at the cutover", caFile)
 						const plan = yield* recheckPlanOf(root)
-						const parent = tableIn(plan, "Parent")
-						const child = tableIn(plan, "Child")
+						const parent = tableIn(plan, root, "Parent")
+						const child = tableIn(plan, root, "Child")
 						const directory = `${before}/migrations/${root}`
 						yield* customAtCutover(
 							old.root,
@@ -648,7 +649,7 @@ export const aReplayedCustomDataStepOfTheCutoverFindsItsLayoutsRecheckRefusedAtI
 						const after = yield* workspace("replayed")
 						yield* writeConfig(after, spec)
 						yield* fs.copy(`${before}/migrations`, `${after}/migrations`)
-						yield* ranOk(repoRoot, after, "generate", "repinned", caFile)
+						yield* generatedRetiringJudgeLogs(after, root, "drafted only", caFile)
 						yield* ranOk(repoRoot, after, "check", "repinned", caFile)
 						const [installation] = yield* committedInstallations(`${after}/migrations`)
 						const target = yield* Effect.fromResult(
