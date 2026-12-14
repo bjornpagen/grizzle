@@ -19,6 +19,7 @@ import {
 } from "effect"
 import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
 import * as importModule from "#test/unit/schema/fixtures/import.schema.ts"
+import * as layersModule from "#test/unit/schema/fixtures/layers.schema.ts"
 import * as qtiModule from "#test/unit/schema/fixtures/qti.schema.ts"
 
 const exportsOf = (
@@ -29,6 +30,7 @@ const exportsOf = (
 
 const qti = exportsOf("test/unit/schema/fixtures/qti.schema.ts", qtiModule)
 const flows = exportsOf("test/unit/schema/fixtures/import.schema.ts", importModule)
+const layers = exportsOf("test/unit/schema/fixtures/layers.schema.ts", layersModule)
 
 /** The one compile input of `exports`, its spans' files from the repository's root. */
 const inputOf = (exports: ReadonlyArray<ModuleExport>): CompileInput => {
@@ -59,21 +61,32 @@ const textOf = (input: CompileInput): string => {
 		: assert.fail(`the writer's input is refused at ${w.refusal.path}: ${w.refusal.message}`)
 }
 
-/** A case: whether the exports are listed in the order declared or reversed, and whether the flow module's are in. */
+/**
+ * A case: whether the exports are listed in the order declared or reversed, and which modules: the qti module, with
+ * its den flow module, or the module of a layer over two bases.
+ */
 interface Modules {
 	readonly order: "declared" | "reversed"
-	readonly flows: "with" | "without"
+	readonly modules: "qti" | "qti and its flow" | "layers"
 }
 
 export const moduleSets: Gen<Modules> = (s) => ({
 	order: s.draw(element(["declared", "reversed"] as const)),
-	flows: s.draw(element(["without", "with"] as const))
+	modules: s.draw(element(["qti", "qti and its flow", "layers"] as const))
 })
 
-export type RoundTripSituation = "the exports listed in reverse" | "a den flow"
+export type RoundTripSituation =
+	| "the exports listed in reverse"
+	| "a den flow"
+	| "a layer over two bases"
 
 const listed = (m: Modules): ReadonlyArray<ModuleExport> => {
-	const all = m.flows === "with" ? Arr.appendAll(qti, flows) : qti
+	const all =
+		m.modules === "qti and its flow"
+			? Arr.appendAll(qti, flows)
+			: m.modules === "layers"
+				? layers
+				: qti
 	return m.order === "reversed" ? Arr.reverse(all) : all
 }
 
@@ -86,8 +99,16 @@ export const roundTrips = (m: Modules, c: Case<RoundTripSituation>) =>
 		if (m.order === "reversed") {
 			c.note("the exports listed in reverse")
 		}
-		if (m.flows === "with") {
+		if (m.modules === "qti and its flow") {
 			c.note("a den flow")
+		}
+		if (m.modules === "layers") {
+			c.note("a layer over two bases")
+			assert.deepEqual(
+				Arr.map(inputOf(listed(m)).description.schemas, (s) => s.name),
+				["Ids", "Auth", "Shop"],
+				"each layer once, after its bases, the root last"
+			)
 		}
 		const input = inputOf(listed(m))
 		const text = textOf(input)
@@ -97,7 +118,7 @@ export const roundTrips = (m: Modules, c: Case<RoundTripSituation>) =>
 			assert.equal(textOf(decoded.input), text, "and writes the same bytes")
 			assert.equal(digestOf(decoded.input), digestOf(input), "one digest")
 		}
-		const declared = inputOf(listed({ order: "declared", flows: m.flows }))
+		const declared = inputOf(listed({ order: "declared", modules: m.modules }))
 		assert.equal(textOf(input), textOf(declared), "the listing order is no meaning")
 	})
 
