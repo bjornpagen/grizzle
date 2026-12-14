@@ -154,34 +154,34 @@ export
 Eq DecimalText where
   a == b = a.text == b.text
 
-||| The `/`-separated segments of a path's characters. Each round drops at least one character (the `/`), so fuel of
-||| the text's length always suffices; the fuel only states that bound to the totality checker.
-segmentsFuel : Nat -> List Char -> List (List Char)
-segmentsFuel Z cs = [cs]
-segmentsFuel (S k) cs = case break (== '/') cs of
-  (seg, []) => [seg]
-  (seg, _ :: rest) => seg :: segmentsFuel k rest
+||| Where a path's reading stands: among its leading `..` segments, or past its first plain segment.
+public export
+data PathPhase = Leading | Past
 
-leadingParents : List (List Char) -> Bool
-leadingParents [] = True
-leadingParents (['.', '.'] :: rest) = leadingParents rest
-leadingParents rest = plainSegments rest
-  where
-    plainSegments : List (List Char) -> Bool
-    plainSegments [] = True
-    plainSegments ([] :: _) = False
-    plainSegments (['.'] :: _) = False
-    plainSegments (['.', '.'] :: _) = False
-    plainSegments (_ :: more) = plainSegments more
+||| The segment being read: nothing yet, `.`, `..`, or a plain name.
+public export
+data Segment = Fresh | Dot | DotDot | Plain
+
+||| One pass over a path's characters, structural: each segment ends at a `/` or at the end, where it must be plain,
+||| or `..` while still leading.
+public export
+pathChars : PathPhase -> Segment -> List Char -> Bool
+pathChars _ Plain [] = True
+pathChars _ _ [] = False
+pathChars _ Fresh ('/' :: _) = False
+pathChars _ Dot ('/' :: _) = False
+pathChars Leading DotDot ('/' :: cs) = pathChars Leading Fresh cs
+pathChars Past DotDot ('/' :: _) = False
+pathChars _ Plain ('/' :: cs) = pathChars Past Fresh cs
+pathChars p Fresh ('.' :: cs) = pathChars p Dot cs
+pathChars p Dot ('.' :: cs) = pathChars p DotDot cs
+pathChars p _ (_ :: cs) = pathChars p Plain cs
 
 ||| A path from the directory of `grizzle.config.ts`: `/`-separated non-empty segments, no `.` segment, `..` segments
-||| only first, and at least one segment that is neither.
+||| only first, and at least one segment that is neither (the last one, so no path ends at a `..` or a `/`).
 public export
 isProjectPath : String -> Bool
-isProjectPath s =
-  let cs = unpack s
-      segs = segmentsFuel (length cs) cs
-  in andB (leadingParents segs) (not (all (\seg => seg == ['.', '.']) segs))
+isProjectPath s = pathChars Leading Fresh (unpack s)
 
 public export
 record ProjectPath where
