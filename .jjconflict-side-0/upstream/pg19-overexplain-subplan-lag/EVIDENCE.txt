@@ -1,0 +1,183 @@
+EVIDENCE: pg_overexplain's EXPLAIN (RANGE_TABLE) prints entries a subplan behind after a subplan that added no entry
+to the range table; advancing through subrtinfos in a loop, as pg_plan_advice does, fixes it
+
+Run 2026-12-08 on aarch64-linux (Ubuntu 26.04.1, Linux 7.0, gcc 15.2.0, meson 1.10.1, ninja 1.13.2), 64 cores. Each
+cluster a throwaway one (Unix socket only), psql -X as the bootstrap superuser.
+  19.0            grizzle's pinned build (scripts/pg/pin.env): the release tarball, meson, -O2, no assertions
+  19.0 + fix      contrib/pg_overexplain of the 19.0 tarball with the fix applied, built with PGXS against that 19.0
+                  (make USE_PGXS=1), loaded from its own directory through dynamic_library_path; its three files are
+                  byte-identical to REL_19_STABLE's with REL_19_STABLE/v1-0001 applied, and REL_19_STABLE's
+                  contrib/pg_overexplain before it is byte-identical to 19.0's
+  master          5fb7b34d541 (2026-12-08), PostgreSQL 20devel, from a shallow clone of
+                  https://github.com/postgres/postgres.git; meson -Dcassert=true -Dtap_tests=disabled -Dicu=disabled
+                  -Dssl=none -Dllvm=disabled; with master/v1-0001, and with it but for its pg_overexplain.c change
+  REL_19_STABLE   146be62d9c2 (2026-12-08, 19.0+): REL_19_STABLE/v1-0001 applied with git am; not built (see 4)
+
+1. THE CAUSE IN THE SOURCE (REL_19_STABLE 146be62d9c2, which is 19.0 in these files; master 5fb7b34d541 in brackets)
+   - src/backend/optimizer/plan/setrefs.c, add_rtes_to_flat_rtable(), 402 [397]:
+     - 415-426 [410-421]: every PlannerInfo it visits but the top one appends a SubPlanRTInfo, rtoffset =
+       list_length(glob->finalrtable) (420 [415]) and dummy = recursing (423 [418]), before adding any RTE.
+     - 440-442 [435-437]: when recursing, it adds only RTE_RELATION entries and subquery RTEs that were relations.
+     - 494-499 [489-494]: it recurses into a planned subquery whose final rel is dummy, and, once recursing, into every
+       planned subquery.
+     So a dummy subquery whose range table holds only an unflattened subquery appends a SubPlanRTInfo and adds no
+     entry, and the next SubPlanRTInfo has the same rtoffset.
+   - contrib/pg_overexplain/pg_overexplain.c, overexplain_range_table(), 448 [462]: at each RTI, 465-474 [479-488]
+     advance to the next SubPlanRTInfo if rti > its rtoffset, once: `if (lc_subrtinfo != NULL)`, then
+     `if (rti > next_rtinfo->rtoffset)`. After two SubPlanRTInfos with one rtoffset, it stays one behind.
+   - contrib/pg_plan_advice/pgpa_identifier.c, pgpa_create_identifiers_for_planned_stmt(), 238 [238]: 285 [285]
+     advances in a loop, `while (nextrtinfo != NULL && rti > nextrtinfo->rtoffset)`, which is right; the comment
+     above it, 281-283 [281-283], says the loop "probably shouldn't ever iterate more than once, because that would
+     imply that a subquery was planned but added nothing to the range table".
+   - src/include/nodes/plannodes.h: SubPlanRTInfo (plan_name, rtoffset, dummy) 1849 [1853]; PlannedStmt.subrtinfos
+     132 [132].
+   - History: the subrtinfos and the display came with adbad833f3d "Store information about range-table flattening
+     in the final plan" (Robert Haas, 2026-02-10); the display's `if` is the same there ("Advance to next SubRTInfo,
+     if it's time."). pg_plan_advice came with 5883ff30b02 (2026-03-12).
+
+2. THE REPRODUCTION (repro.sql, psql -X -f, in a fresh database; 19.0 and 19.0 + fix in one cluster, the patched
+   module chosen per session with PGOPTIONS="-c dynamic_library_path=<its directory>:$libdir")
+   a. The SubPlanRTInfo list, from the same statement with debug_print_plan on, 19.0:
+          :subrtinfos ({SUBPLANRTINFO :plan_name setop_2 :rtoffset 2 :dummy true}
+                       {SUBPLANRTINFO :plan_name b :rtoffset 2 :dummy true}
+                       {SUBPLANRTINFO :plan_name setop_1 :rtoffset 3 :dummy false}
+                       {SUBPLANRTINFO :plan_name a :rtoffset 4 :dummy false})
+      The UNION's arms are RTIs 1 and 2. setop_2, the arm WHERE false proves empty, is dummy, so the top level's
+      add_rtes_to_flat_rtable() recurses into it at once: its range table holds only b, a subquery OFFSET 0 keeps,
+      so it adds nothing, and its recursion into b adds b's item as RTI 3. set_plan_references() then reaches
+      setop_1's SubqueryScan and flattens setop_1, adding a as RTI 4, and within it a, adding a's item as RTI 5.
+      - 19.0's loop: RTI 3 takes setop_2 (3 > 2) and stops; RTI 4 takes b (4 > 2); RTI 5 takes setop_1 (5 > 3).
+      - The fixed loop, and pg_plan_advice's: RTI 3 takes setop_2 and b (3 > 2 twice), not setop_1 (3 > 3 fails);
+        RTI 4 takes setop_1; RTI 5 takes a.
+   b. 19.0, as printed (trailing blanks trimmed):
+                       QUERY PLAN
+      ---------------------------------------------
+       HashAggregate
+         Group Key: item.id
+         ->  Bitmap Heap Scan on item
+               Recheck Cond: (kind = 1)
+               Scan RTI: 5
+               Elided Node Type: SubqueryScan
+               Elided Node RTIs: 4
+               Elided Node Type: SubqueryScan
+               Elided Node RTIs: 1
+               Elided Node Type: Append
+               Elided Node RTIs: 1 2
+               Elided Node Child Append RTIs: none
+               ->  Bitmap Index Scan on item_pkey
+                     Index Cond: (kind = 1)
+       RTI 1 (subquery):
+         Eref: unnamed_subquery (id)
+       RTI 2 (subquery):
+         Eref: unnamed_subquery (id)
+       RTI 3 (relation, in-from-clause):
+         Subplan: setop_2 (dummy)
+         Eref: item (kind, id)
+         Relation: item
+         Relation Kind: relation
+         Relation Lock Mode: AccessShareLock
+         Permission Info Index: 1
+       RTI 4 (subquery, in-from-clause):
+         Subplan: b (dummy)
+         Alias: a ()
+         Eref: a (id)
+       RTI 5 (relation, in-from-clause):
+         Subplan: setop_1
+         Eref: item (kind, id)
+         Relation: item
+         Relation Kind: relation
+         Relation Lock Mode: AccessShareLock
+         Permission Info Index: 2
+       Unprunable RTIs: 3 5
+       Generated Plan Advice:
+         BITMAP_HEAP_SCAN(item@a)
+         NO_GATHER(a@setop_1 item@a)
+      (40 rows)
+   c. 19.0 + fix, as printed: the same plan and the same advice; the three Subplan lines of RTIs 3, 4 and 5 differ,
+      and nothing else.
+                       QUERY PLAN
+      ---------------------------------------------
+       HashAggregate
+         Group Key: item.id
+         ->  Bitmap Heap Scan on item
+               Recheck Cond: (kind = 1)
+               Scan RTI: 5
+               Elided Node Type: SubqueryScan
+               Elided Node RTIs: 4
+               Elided Node Type: SubqueryScan
+               Elided Node RTIs: 1
+               Elided Node Type: Append
+               Elided Node RTIs: 1 2
+               Elided Node Child Append RTIs: none
+               ->  Bitmap Index Scan on item_pkey
+                     Index Cond: (kind = 1)
+       RTI 1 (subquery):
+         Eref: unnamed_subquery (id)
+       RTI 2 (subquery):
+         Eref: unnamed_subquery (id)
+       RTI 3 (relation, in-from-clause):
+         Subplan: b (dummy)
+         Eref: item (kind, id)
+         Relation: item
+         Relation Kind: relation
+         Relation Lock Mode: AccessShareLock
+         Permission Info Index: 1
+       RTI 4 (subquery, in-from-clause):
+         Subplan: setop_1
+         Alias: a ()
+         Eref: a (id)
+       RTI 5 (relation, in-from-clause):
+         Subplan: a
+         Eref: item (kind, id)
+         Relation: item
+         Relation Kind: relation
+         Relation Lock Mode: AccessShareLock
+         Permission Info Index: 2
+       Unprunable RTIs: 3 5
+       Generated Plan Advice:
+         BITMAP_HEAP_SCAN(item@a)
+         NO_GATHER(a@setop_1 item@a)
+      (40 rows)
+      Each entry now shows the subplan the advice names it by, a@setop_1 and item@a, and b's item is in b.
+   d. On master the regression test's form of the statement shows the same three lines (3b): it is not 19-only.
+
+3. THE REGRESSION TEST (the new block at the end of contrib/pg_overexplain/sql/pg_overexplain.sql: repro.sql's UNION
+   over the test's own partitioned vegetables table, with the expected output for the fix)
+   a. master with master/v1-0001: meson test --suite pg_overexplain --suite pg_plan_advice: pg_overexplain/regress
+      OK, pg_plan_advice/regress OK (9 subtests), pg_plan_advice/001_foreign_scan skipped (TAP disabled).
+   b. master with master/v1-0001 but 5fb7b34d541's pg_overexplain.c: pg_overexplain/regress fails, and its
+      regression.diffs is exactly
+          @@ -875,18 +875,18 @@
+            RTI 3 (relation, inherited, in-from-clause):
+          -   Subplan: b (dummy)
+          +   Subplan: setop_2 (dummy)
+          ...
+            RTI 4 (subquery, in-from-clause):
+          -   Subplan: setop_1
+          +   Subplan: b (dummy)
+          ...
+            RTI 5 (relation, inherited, in-from-clause):
+          -   Subplan: a
+          +   Subplan: setop_1
+      (RTI 6, the partition daucus scanned under RTI 5, shows "Subplan: a" either way: a has two entries and takes
+      the lag up.)
+   c. 19.0 + fix, make USE_PGXS=1 installcheck against the 19.0 cluster: pg_overexplain passes.
+   d. The stock 19.0 module run on the same test: its results differ from the new expected output in the same three
+      lines and nowhere else (842, 849, 853 of the 19.0 output).
+
+4. THE WHOLE SUITE (master with master/v1-0001, assertions on)
+   - meson test, every suite, TAP disabled: 95 OK, 320 skipped (TAP), and ecpg/ecpg failed under --no-rebuild
+     because its test programs are built only on demand; run again without --no-rebuild, ecpg/ecpg OK (66 subtests).
+     So every suite that runs passes: regress/regress 243 subtests, isolation/isolation 144.
+   - ninja: no warning in pg_overexplain.c or pgpa_identifier.c.
+   - REL_19_STABLE was not built: the patch's pg_overexplain files there equal 19.0 + fix's, which 3c and 2c test,
+     and its pgpa_identifier.c change is a comment.
+
+5. STYLE AND APPLICATION
+   - pgindent, with the in-tree pg_bsd_indent built in the master tree, --diff: no change to pg_overexplain.c or
+     pgpa_identifier.c on master or REL_19_STABLE.
+   - git diff --check: clean on both branches.
+   - git am of each patch file on its base recreates its commit's tree: master ac40733c629, REL_19_STABLE
+     2f04a5ad55d.
+   - master/v1-0001 applies to REL_19_STABLE 146be62d9c2 with git apply (the three pg_overexplain hunks at offsets
+     -36, -14 and -10 lines, pgpa_identifier.c's at none) and gives REL_19_STABLE/v1-0001's change.
