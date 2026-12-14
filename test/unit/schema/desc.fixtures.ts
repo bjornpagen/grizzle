@@ -128,6 +128,7 @@ export type SpanCase =
 	| "claims from a membership"
 	| "a membership role of no value"
 	| "a relation parameter of patterns"
+	| "a gate and a primary key expected"
 
 export const spanCases: Gen<SpanCase> = (s) =>
 	s.draw(
@@ -141,7 +142,8 @@ export const spanCases: Gen<SpanCase> = (s) =>
 			"an import of no installation key",
 			"claims from a membership",
 			"a membership role of no value",
-			"a relation parameter of patterns"
+			"a relation parameter of patterns",
+			"a gate and a primary key expected"
 		] as const)
 	)
 
@@ -158,6 +160,7 @@ const Seen = S.derived("Seen", { sitting: g.int8 }, ["sitting"], (d) => {
 })
 
 const StaffRole = S.enumeration("StaffRole", ["admin", "editor"])
+const open = S.gate("open", () => g.eq(g.integer(1n), g.integer(1n)))
 const staffRoles = g.claimsFrom.membership("STAFF_ORGANIZATION", {
 	"org:admin": "admin",
 	"org:member": "editor"
@@ -190,6 +193,10 @@ const builds: Readonly<Record<SpanCase, () => unknown>> = {
 			q.atom(q.relationParam("filters", { note: g.pattern("i", "u") }))
 			return { id: t.id }
 		}),
+	"a gate and a primary key expected": () =>
+		S.updateProgram("addThing", "call", (u) => [u.insert(Thing).fromInput("things")], [
+			{ target: Thing, arm: "exists" }
+		]),
 	"an import of no installation key": () =>
 		S.import("Metis", "IssuedItem", { name: "bad", heading: { sitting: g.int8 } }),
 	"an owner query over an import": () =>
@@ -207,13 +214,15 @@ const marks: Readonly<Record<SpanCase, string>> = {
 	"an import of no installation key": 'S.import("Metis"',
 	"claims from a membership": '"Staff",',
 	"a membership role of no value": '"BadStaff",',
-	"a relation parameter of patterns": 'q.relationParam("filters"'
+	"a relation parameter of patterns": 'q.relationParam("filters"',
+	"a gate and a primary key expected": 'S.updateProgram("addThing"'
 }
 
 const probes: ReadonlyArray<ModuleExport> = [
 	{ module: here, export: "S", value: S },
 	{ module: here, export: "Thing", value: Thing },
 	{ module: here, export: "Wide", value: Wide },
+	{ module: here, export: "open", value: open },
 	{ module: here, export: "StaffRole", value: StaffRole },
 	{ module: here, export: "issued", value: issued },
 	{ module: here, export: "Seen", value: Seen },
@@ -232,7 +241,8 @@ export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
 			case "a query's atom":
 			case "an owner query over an import":
 			case "claims from a membership":
-			case "a relation parameter of patterns": {
+			case "a relation parameter of patterns":
+			case "a gate and a primary key expected": {
 				const input = inputOf(Arr.append(probes, { module: here, export: "probe", value: built }))
 				const spans = input.spans.spans
 				assert.equal(

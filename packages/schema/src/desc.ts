@@ -169,6 +169,8 @@ export interface Schema {
 	readonly loginRoles: ReadonlyArray<LoginRole>
 	readonly endpoints: ReadonlyArray<Endpoint>
 	readonly flows: ReadonlyArray<Flow>
+	/** Its gates, the nullary predicates over claims a principal's grants may require. */
+	readonly gates: ReadonlyArray<Gate>
 	/** Its owner queries: derived relations of this layer released to named consumer roles of other installations. */
 	readonly exports: ReadonlyArray<OwnerExport>
 	/** Its reads of other installations' owner queries, each by the exporter's installation and export name. */
@@ -771,11 +773,14 @@ export interface UpdateProgram {
 }
 
 /**
- * A key or inclusion constraint the program can name, which one of its changes can raise, answered as the success arm
- * `arm` beside the call's refusals. Every other constraint the program can raise is a refusal.
+ * A constraint the program can name, which one of its changes can raise, answered as the success arm `arm` beside the
+ * call's refusals: a declared key or inclusion constraint, or a relation's primary key (its `key`). Every other
+ * constraint the program can raise is a refusal.
  */
 export interface Expected {
-	readonly constraint: string
+	readonly target:
+		| { readonly kind: "constraint"; readonly name: string }
+		| { readonly kind: "primaryKey"; readonly relation: string }
 	readonly arm: string
 }
 
@@ -860,6 +865,17 @@ export interface Principal {
 	readonly releases: ReadonlyArray<Release>
 	/** The relations its policies read outside its own read policies (through the policy reader's lookups). */
 	readonly hiddenReads: ReadonlyArray<string>
+	/** Its gated grants: each program it may call only where the gate holds of the caller (a set). */
+	readonly gates: ReadonlyArray<{ readonly program: string; readonly gate: string }>
+}
+
+/**
+ * A gate: a named nullary predicate over the caller's claims (claim leaves alone; semijoins and antijoins only over
+ * closed relations), which a principal's grant of a program may require. A call whose gate does not hold is refused.
+ */
+export interface Gate {
+	readonly name: string
+	readonly predicate: Expr
 }
 
 export interface Release {

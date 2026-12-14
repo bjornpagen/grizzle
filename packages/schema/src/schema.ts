@@ -234,8 +234,15 @@ export interface Constraint<S extends string> extends Decl {
 
 /** A key or inclusion constraint a program's changes may raise, answered as the named success arm, not refused. */
 export interface ExpectedOutcome<S extends string> {
-	readonly constraint: Constraint<S>
+	/** A declared key or inclusion constraint, or a relation, whose primary key is meant. */
+	readonly target: Constraint<S> | Relation<S, Heading, WriteMode>
 	readonly arm: string
+}
+
+/** A gate: a named nullary predicate over the caller's claims, which a principal's grant of a program may require. */
+export interface Gate<S extends string> extends Decl {
+	readonly name: string
+	readonly schema: S
 }
 
 /** A relation's attributes, for a key or inclusion dependency: the relation and its attributes, in order. */
@@ -434,8 +441,14 @@ export interface SchemaToken<S extends string> extends Decl {
 			readonly relation: Readable<S, Heading>
 			readonly kind: "guarded" | "interactive"
 		}>,
-		hiddenReads: ReadonlyArray<Readable<S, Heading>>
+		hiddenReads: ReadonlyArray<Readable<S, Heading>>,
+		gates: ReadonlyArray<{ readonly program: Program<S>; readonly gate: Gate<S> }>
 	) => Principal<S>
+	/**
+	 * A gate: a nullary predicate over the caller's claims (claim leaves alone; semijoins and antijoins only over closed
+	 * relations, which the checker holds), named for a principal's grants to require.
+	 */
+	readonly gate: (name: string, predicate: (p: Lookups<S>) => Expr<Bool>) => Gate<S>
 	readonly readPolicy: <H extends Heading>(
 		principal: Principal<S>,
 		r: Relation<S, H, WriteMode>,
@@ -1022,8 +1035,9 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 									(o, j) =>
 										j < i &&
 										(o.arm === e.arm ||
-											(o.constraint.decl.schema.name === e.constraint.decl.schema.name &&
-												o.constraint.decl.name === e.constraint.decl.name))
+											(o.target.decl.kind === e.target.decl.kind &&
+												o.target.decl.schema.name === e.target.decl.schema.name &&
+												o.target.decl.name === e.target.decl.name))
 								),
 								"GZ0104",
 								span,
@@ -1053,7 +1067,10 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 													: []
 											),
 											expected: expected.map((e) => ({
-												constraint: l.ref(e.constraint),
+												target:
+													e.target.decl.kind === "relation"
+														? { kind: "primaryKey" as const, relation: l.ref(e.target) }
+														: { kind: "constraint" as const, name: l.ref(e.target) },
 												arm: e.arm
 											}))
 										},
@@ -1066,7 +1083,23 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 			}
 		},
 
-		principal: (n, claims, reads, updates, releases, hiddenReads) => {
+		gate: (n, predicate) => {
+			const span = here()
+			const p = predicate(lookupsOf<S>())
+			return {
+				name: n,
+				schema: name,
+				decl: declInfo(
+					"gate",
+					info,
+					n,
+					span,
+					p.refusals,
+					lowers((l) => ({ kind: "gate", node: l.spanned({ name: n, predicate: p.expr(l) }, span) }))
+				)
+			}
+		},
+		principal: (n, claims, reads, updates, releases, hiddenReads, gates) => {
 			const span = here()
 			return {
 				name: n,
@@ -1086,7 +1119,8 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 								reads: reads.map((r) => l.ref(r)),
 								updates: updates.map((u) => l.ref(u)),
 								releases: releases.map((r) => ({ relation: l.ref(r.relation), kind: r.kind })),
-								hiddenReads: hiddenReads.map((r) => l.ref(r))
+								hiddenReads: hiddenReads.map((r) => l.ref(r)),
+								gates: gates.map((g) => ({ program: l.ref(g.program), gate: l.ref(g.gate) }))
 							},
 							span
 						)

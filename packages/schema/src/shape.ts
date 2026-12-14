@@ -368,7 +368,12 @@ const schema = rec({
 				})
 			),
 			reads: set(rec({ name: str, body: relationExpr })),
-			expected: set(rec({ arm: str, constraint: str }))
+			expected: set(
+				rec({
+					arm: str,
+					target: sum({ constraint: { name: str }, primaryKey: { relation: str } })
+				})
+			)
 		})
 	),
 	principals: set(
@@ -378,7 +383,8 @@ const schema = rec({
 			reads: set(str),
 			updates: set(str),
 			releases: set(rec({ relation: str, kind: oneOf(["guarded", "interactive"]) })),
-			hiddenReads: set(str)
+			hiddenReads: set(str),
+			gates: set(rec({ program: str, gate: str }))
 		})
 	),
 	loginRoles: set(rec({ name: str, principals: set1(str), connections: int, slaMillis: int })),
@@ -495,6 +501,7 @@ const schema = rec({
 			pauseHandles: set(str)
 		})
 	),
+	gates: set(rec({ name: str, predicate: expr })),
 	exports: set(rec({ name: str, relation: str, roles: set1(consumerRole) })),
 	imports: set(rec({ name: str, installation: str, export: str, heading: set1(attribute) }))
 })

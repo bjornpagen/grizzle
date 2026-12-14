@@ -913,6 +913,7 @@ export const importDesc = (shared: Json): Imported => {
 			loginRoles: [],
 			endpoints: [],
 			flows: [],
+			gates: [],
 			exports: [],
 			imports: []
 		}
@@ -952,6 +953,7 @@ const emptyLayer = (name: string): Schema => ({
 	loginRoles: [],
 	endpoints: [],
 	flows: [],
+	gates: [],
 	exports: [],
 	imports: []
 })

@@ -30,7 +30,7 @@ export const tagItems = Web.updateProgram(
 	[]
 )
 
-export const Visitor = Web.principal("visitor", [], [itemsByTag], [tagItems], [], [])
+export const Visitor = Web.principal("visitor", [], [itemsByTag], [tagItems], [], [], [])
 export const visitorReadsItems = Web.readPolicy(Visitor, Item, ["id", "title"], g.allTuples)
 export const visitorReadsTags = Web.readPolicy(Visitor, Tag, ["item", "tag"], g.allTuples)
 export const visitorTags = Web.insertPolicy(Visitor, Tag, g.allTuples)

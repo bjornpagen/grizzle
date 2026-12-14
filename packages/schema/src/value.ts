@@ -215,9 +215,10 @@ export type Lowered =
 	| { readonly kind: "flow"; readonly node: D.Flow }
 	| { readonly kind: "export"; readonly node: D.OwnerExport }
 	| { readonly kind: "import"; readonly node: D.OwnerImport }
+	| { readonly kind: "gate"; readonly node: D.Gate }
 
 /** A declaration's kind: a kind of the emit map, or a constraint or a policy, which no module exports by name. */
-export type DeclKindOf = D.DeclKind | "constraint" | "policy" | "export" | "import"
+export type DeclKindOf = D.DeclKind | "constraint" | "policy" | "export" | "import" | "gate"
 
 /**
  * What every declaration value holds under `decl`: its kind, its schema layer, its name, where it was built, its
