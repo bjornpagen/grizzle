@@ -21,6 +21,13 @@
 import { type Installer, jsonString, type PlanAdvice } from "@bjornpagen/grizzle-engine/protocol"
 import { Array as Arr, Predicate, Record as Rec, String as Str } from "effect"
 
+/** The specifiers a schema module may import beside other schema modules. */
+export const schemaImports: ReadonlyArray<string> = [
+	"@bjornpagen/grizzle-schema",
+	"@bjornpagen/grizzle-schema/flow",
+	"@bjornpagen/den/flow"
+]
+
 export interface Config {
 	readonly modules: Arr.NonEmptyReadonlyArray<string>
 	readonly planAdvice: PlanAdvice

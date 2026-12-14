@@ -3,9 +3,10 @@
  * the exit status it ends the process with.
  */
 
+import { jsonString } from "@bjornpagen/grizzle-engine/protocol"
 import { Array as Arr, Data } from "effect"
 import type { ConfigFault } from "#cli/config.ts"
-import { faultText } from "#cli/config.ts"
+import { faultText, schemaImports } from "#cli/config.ts"
 
 /** The arguments are no command (GZ0903). */
 export class ArgumentsMalformed extends Data.TaggedError("ArgumentsMalformed")<{
@@ -27,6 +28,71 @@ export class ConfigMalformed extends Data.TaggedError("ConfigMalformed")<{
 /** The author's mistakes, each a diagnostic line at its span: the schema modules' or the engine's refusals. */
 export class Refused extends Data.TaggedError("Refused")<{
 	readonly diagnostics: Arr.NonEmptyReadonlyArray<string>
+}> {}
+
+/** A schema module imported what a schema module may not (GZ0010): `module`, from the project root, imported `specifier`. */
+export interface ImportRefusal {
+	readonly module: string
+	readonly specifier: string
+}
+
+/** Schema modules imported outside their confinement (GZ0010), each import refused. */
+export class ImportsRefused extends Data.TaggedError("ImportsRefused")<{
+	readonly imports: Arr.NonEmptyReadonlyArray<ImportRefusal>
+}> {}
+
+/** A schema module threw while it ran (GZ0904); `detail` is what it threw. */
+export class ModuleFailed extends Data.TaggedError("ModuleFailed")<{
+	readonly file: string
+	readonly detail: string
+}> {}
+
+/** An installation's root is no plain path segment, or two installations declare it (GZ0905). */
+export class RootMalformed extends Data.TaggedError("RootMalformed")<{
+	readonly file: string
+	readonly root: string
+}> {}
+
+/** A schema module lies outside the project root, or in migrations/, node_modules/ or a hidden directory (GZ0905). */
+export class ModuleOutside extends Data.TaggedError("ModuleOutside")<{
+	readonly file: string
+	readonly module: string
+}> {}
+
+/** The schema modules declare no installation (GZ0905). */
+export class NoInstallation extends Data.TaggedError("NoInstallation")<{
+	readonly file: string
+}> {}
+
+/** An installation's committed folder holds no snapshot.json (GZ0906). */
+export class SnapshotMissing extends Data.TaggedError("SnapshotMissing")<{
+	readonly folder: string
+}> {}
+
+/** An installation's committed snapshot is no canonical JSON text (GZ0906). */
+export class SnapshotMalformed extends Data.TaggedError("SnapshotMalformed")<{
+	readonly snapshot: string
+	readonly detail: string
+}> {}
+
+/** migrate new: the folder a draft would write exists (GZ0907). */
+export class FolderExists extends Data.TaggedError("FolderExists")<{
+	readonly folder: string
+}> {}
+
+/** The record of generated files is malformed, or names a path generate may not own (GZ0908). */
+export class ManifestMalformed extends Data.TaggedError("ManifestMalformed")<{
+	readonly file: string
+}> {}
+
+/** generate answers a file on disk the record of generated files does not name (GZ0909). */
+export class NotOwned extends Data.TaggedError("NotOwned")<{
+	readonly path: string
+}> {}
+
+/** A generated file's path passes through a symbolic link (GZ0914). */
+export class Symlinked extends Data.TaggedError("Symlinked")<{
+	readonly path: string
 }> {}
 
 /** What `grizzle check` found out of date. */
@@ -99,6 +165,17 @@ export type CliReason =
 	| ConfigUnloaded
 	| ConfigMalformed
 	| Refused
+	| ImportsRefused
+	| ModuleFailed
+	| RootMalformed
+	| ModuleOutside
+	| NoInstallation
+	| SnapshotMissing
+	| SnapshotMalformed
+	| FolderExists
+	| ManifestMalformed
+	| NotOwned
+	| Symlinked
 	| Stale
 	| Breaking
 	| EngineFault
@@ -115,6 +192,9 @@ export interface Diagnostic {
 	readonly lines: ReadonlyArray<string>
 	readonly status: 1 | 2 | 70
 }
+
+const importLine = (i: ImportRefusal): string =>
+	`${i.module} GZ0010 a schema module imports only ${Arr.join(schemaImports, ", ")} and other *.schema.ts modules inside the project, not ${jsonString(i.specifier)}`
 
 const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness }): string =>
 	`${f.path} ${stalenessCodes[f.staleness].code} ${stalenessCodes[f.staleness].text}; run grizzle generate`
@@ -151,6 +231,70 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 			return { lines: [`${reason.file} GZ0902 ${faultText(reason.fault)}`], status: 2 }
 		case "Refused":
 			return { lines: reason.diagnostics, status: 1 }
+		case "ImportsRefused":
+			return { lines: Arr.map(reason.imports, importLine), status: 1 }
+		case "ModuleFailed":
+			return {
+				lines: [`${reason.file} GZ0904 a schema module failed to run: ${reason.detail}`],
+				status: 1
+			}
+		case "RootMalformed":
+			return {
+				lines: [
+					`${reason.file} GZ0905 the installation ${reason.root} is no plain path segment (no separator, not hidden, not node_modules), or is declared twice`
+				],
+				status: 1
+			}
+		case "ModuleOutside":
+			return {
+				lines: [
+					`${reason.file} GZ0905 the schema module ${reason.module} lies outside the project root, or in migrations/, node_modules/ or a hidden directory`
+				],
+				status: 1
+			}
+		case "NoInstallation":
+			return {
+				lines: [`${reason.file} GZ0905 the schema modules declare no installation`],
+				status: 1
+			}
+		case "SnapshotMissing":
+			return {
+				lines: [`${reason.folder} GZ0906 the installation's folder holds no snapshot.json`],
+				status: 1
+			}
+		case "SnapshotMalformed":
+			return {
+				lines: [
+					`${reason.snapshot} GZ0906 the snapshot is no canonical JSON text: ${reason.detail}`
+				],
+				status: 1
+			}
+		case "FolderExists":
+			return {
+				lines: [`${reason.folder} GZ0907 the folder exists: a draft never rewrites a folder`],
+				status: 1
+			}
+		case "ManifestMalformed":
+			return {
+				lines: [
+					`${reason.file} GZ0908 the record of generated files is malformed; restore it from version control`
+				],
+				status: 1
+			}
+		case "NotOwned":
+			return {
+				lines: [
+					`${reason.path} GZ0909 generate answers a file it does not own; move or delete the file on disk`
+				],
+				status: 1
+			}
+		case "Symlinked":
+			return {
+				lines: [
+					`${reason.path} GZ0914 a generated file's path passes through a symbolic link; replace the link with a directory`
+				],
+				status: 1
+			}
 		case "Stale":
 			return { lines: Arr.map(reason.files, stalenessLine), status: 1 }
 		case "Breaking":

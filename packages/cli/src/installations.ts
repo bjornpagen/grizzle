@@ -18,7 +18,18 @@ import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import { Array as Arr, Effect, FileSystem, Order, Path } from "effect"
 import { isModulePath, isOwnedSegment } from "#cli/config.ts"
 import { type Described, describe } from "#cli/describe.ts"
-import { type CliError, cliError, EngineFault, FileFault, Refused } from "#cli/errors.ts"
+import {
+	type CliError,
+	cliError,
+	EngineFault,
+	FileFault,
+	ModuleOutside,
+	NoInstallation,
+	Refused,
+	RootMalformed,
+	SnapshotMalformed,
+	SnapshotMissing
+} from "#cli/errors.ts"
 import { type Location, locator } from "#cli/locate.ts"
 import type { Project } from "#cli/project.ts"
 
@@ -30,10 +41,6 @@ export const fileFault =
 	(path: string) =>
 	(cause: { readonly message: string }): CliError =>
 		cliError(new FileFault({ path, detail: cause.message }))
-
-/** One refusal line at `at`. */
-export const refusedAt = (at: string, line: string): CliError =>
-	cliError(new Refused({ diagnostics: [`${at} ${line}`] }))
 
 /** The order of texts by their code points, which is the order of their UTF-8 bytes. */
 export const textOrder: Order.Order<string> = Order.make(compareText)
@@ -60,16 +67,12 @@ export const installationsOf = (
 		for (const d of byRoot) {
 			const root = d.input.description.root
 			if (!isOwnedSegment(root) || seen.has(root)) {
-				return yield* refusedAt(
-					project.configFile,
-					`GZ0905 the installation ${root} is no plain path segment (no separator, not hidden, not node_modules), or is declared twice`
-				)
+				return yield* cliError(new RootMalformed({ file: project.configFile, root }))
 			}
 			const [outside] = Arr.filter(d.input.emit.exports, (e) => !isModulePath(e.module))
 			if (outside !== undefined) {
-				return yield* refusedAt(
-					project.configFile,
-					`GZ0905 the schema module ${outside.module} lies outside the project root, or in migrations/, node_modules/ or a hidden directory`
+				return yield* cliError(
+					new ModuleOutside({ file: project.configFile, module: outside.module })
 				)
 			}
 			seen.add(root)
@@ -77,7 +80,7 @@ export const installationsOf = (
 		}
 		const [first, ...rest] = out
 		return first === undefined
-			? yield* refusedAt(project.configFile, "GZ0905 the schema modules declare no installation")
+			? yield* cliError(new NoInstallation({ file: project.configFile }))
 			: [first, ...rest]
 	})
 
@@ -101,17 +104,14 @@ const historyOf = (
 			.exists(path.join(project.root, snapshot))
 			.pipe(Effect.mapError(fileFault(snapshot)))
 		if (!snapshotPresent) {
-			return yield* refusedAt(folder, "GZ0906 the installation's folder holds no snapshot.json")
+			return yield* cliError(new SnapshotMissing({ folder }))
 		}
 		const text = yield* fs
 			.readFileString(path.join(project.root, snapshot))
 			.pipe(Effect.mapError(fileFault(snapshot)))
 		const read = readCanonical(text)
 		if (read.kind === "malformed") {
-			return yield* refusedAt(
-				snapshot,
-				`GZ0906 the snapshot is no canonical JSON text: ${read.detail}`
-			)
+			return yield* cliError(new SnapshotMalformed({ snapshot, detail: read.detail }))
 		}
 		return { kind: "installed", snapshot: text }
 	})
@@ -135,41 +135,36 @@ export const refusedLines = (
 ): Effect.Effect<never, CliError> =>
 	Effect.gen(function* () {
 		const locators = new Map(Arr.map(installations, (i) => [i.root, locator(i.input)] as const))
-		const lines: Array<string> = []
-		for (const r of refusals) {
+		const lineOf = (r: EngineRefusal): Effect.Effect<string, CliError> => {
 			const at = r.at
 			switch (at.kind) {
 				case "node": {
 					const locate = locators.get(at.root)
 					const located = locate === undefined ? undefined : locate(at.node)
-					if (located === undefined) {
-						return yield* internal(`a refusal names no node of the installation ${at.root}`)
-					}
-					lines.push(nodeLine(project, at.root, located, r))
-					break
+					return located === undefined
+						? Effect.fail(internal(`a refusal names no node of the installation ${at.root}`))
+						: Effect.succeed(nodeLine(project, at.root, located, r))
 				}
-				case "snapshot": {
-					if (!locators.has(at.root)) {
-						return yield* internal(`a refusal names the snapshot of no installation, ${at.root}`)
-					}
-					lines.push(`migrations/${at.root}/snapshot.json ${at.path} ${r.code} ${r.message}`)
-					break
-				}
+				case "snapshot":
+					return locators.has(at.root)
+						? Effect.succeed(
+								`migrations/${at.root}/snapshot.json ${at.path} ${r.code} ${r.message}`
+							)
+						: Effect.fail(internal(`a refusal names the snapshot of no installation, ${at.root}`))
 				case "authorization": {
 					const argument = argumentAt(at.path)
-					if (argument === undefined) {
-						return yield* internal(
-							`a refusal names no entry of the request's authorization, ${at.path}`
-						)
-					}
-					lines.push(`grizzle ${argument} ${r.code} ${r.message}`)
+					return argument === undefined
+						? Effect.fail(
+								internal(`a refusal names no entry of the request's authorization, ${at.path}`)
+							)
+						: Effect.succeed(`grizzle ${argument} ${r.code} ${r.message}`)
 				}
 			}
 		}
-		const [first, ...rest] = lines
-		return first === undefined
-			? yield* internal("refused with no refusal")
-			: yield* cliError(new Refused({ diagnostics: [first, ...rest] }))
+		const [first, ...rest] = refusals
+		const head = yield* lineOf(first)
+		const tail = yield* Effect.forEach(rest, lineOf)
+		return yield* cliError(new Refused({ diagnostics: [head, ...tail] }))
 	})
 
 /** Each installation as every request carries it (Installed): its input's text, its history and the plan-advice switch. */

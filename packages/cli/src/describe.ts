@@ -16,16 +16,17 @@ import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
 import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { Array as Arr, Effect, Path, Predicate, Record as Rec, String as Str } from "effect"
-import { isModulePath } from "#cli/config.ts"
-import { type CliError, cliError, EngineFault, Refused } from "#cli/errors.ts"
+import { isModulePath, schemaImports } from "#cli/config.ts"
+import {
+	type CliError,
+	cliError,
+	EngineFault,
+	type ImportRefusal,
+	ImportsRefused,
+	ModuleFailed,
+	Refused
+} from "#cli/errors.ts"
 import type { Project } from "#cli/project.ts"
-
-/** The specifiers a schema module may import beside other schema modules. */
-const schemaImports: ReadonlyArray<string> = [
-	"@bjornpagen/grizzle-schema",
-	"@bjornpagen/grizzle-schema/flow",
-	"@bjornpagen/den/flow"
-]
 
 /**
  * The specifier the modules are loaded by. It resolves to a URL naming the modules it loads, so a run over other
@@ -67,13 +68,12 @@ const schemasSource = (urls: ReadonlyArray<string>): string =>
 const importConfined = (
 	fromRoot: (url: string) => string,
 	urls: ReadonlyArray<string>,
-	refused: Array<string>
+	refused: Array<ImportRefusal>
 ): Promise<unknown> => {
 	const url = `${schemasSpecifier}?${encodeURIComponent(Arr.join(urls, "\n"))}`
 	const refuse = (parent: string, specifier: string): never => {
-		const message = `${fromRoot(parent)} GZ0010 a schema module imports only ${Arr.join(schemaImports, ", ")} and other *.schema.ts modules inside the project, not ${jsonString(specifier)}`
-		refused.push(message)
-		throw new Error(message)
+		refused.push({ module: fromRoot(parent), specifier })
+		throw new Error(`GZ0010 a schema module may not import ${jsonString(specifier)}`)
 	}
 	const hooks = registerHooks({
 		resolve: (specifier, context, nextResolve) => {
@@ -102,9 +102,6 @@ const importConfined = (
 	return import("grizzle:schemas").finally(() => hooks.deregister())
 }
 
-const describedRefusal = (project: Project, line: string): CliError =>
-	cliError(new Refused({ diagnostics: [`${project.configFile} ${line}`] }))
-
 /** Runs the project's schema modules and describes them: every installation's compile input, by root. */
 export const describe = (
 	project: Project
@@ -114,7 +111,7 @@ export const describe = (
 		const toSlashes = (p: string): string => Arr.join(Str.split(path.sep)(p), "/")
 		const modules = project.config.modules
 		const urls = Arr.map(modules, (m) => pathToFileURL(`${project.root}/${m}`).href)
-		const refused: Array<string> = []
+		const refused: Array<ImportRefusal> = []
 		const namespace = yield* Effect.tryPromise({
 			try: () =>
 				importConfined(
@@ -123,15 +120,17 @@ export const describe = (
 					refused
 				),
 			catch: (cause) =>
-				Arr.isArrayNonEmpty(refused)
-					? cliError(new Refused({ diagnostics: refused }))
-					: describedRefusal(
-							project,
-							`GZ0904 a schema module failed to run: ${Error.isError(cause) ? cause.message : String(cause)}`
-						)
+				cliError(
+					Arr.isArrayNonEmpty(refused)
+						? new ImportsRefused({ imports: refused })
+						: new ModuleFailed({
+								file: project.configFile,
+								detail: Error.isError(cause) ? cause.message : String(cause)
+							})
+				)
 		})
 		if (Arr.isArrayNonEmpty(refused)) {
-			return yield* cliError(new Refused({ diagnostics: refused }))
+			return yield* cliError(new ImportsRefused({ imports: refused }))
 		}
 		if (!Predicate.isObject(namespace)) {
 			return yield* cliError(

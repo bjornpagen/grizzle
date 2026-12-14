@@ -17,14 +17,13 @@ import type { ChildProcessSpawner } from "effect/process"
 import { argumentAt, type Declared } from "#cli/command.ts"
 import { isOwnedSegment } from "#cli/config.ts"
 import { type Engine, exchange } from "#cli/engine.ts"
-import { Breaking, type CliError, cliError } from "#cli/errors.ts"
+import { Breaking, type CliError, cliError, FolderExists } from "#cli/errors.ts"
 import {
 	fileFault,
 	installedOf,
 	type Installation,
 	installationsOf,
 	internal,
-	refusedAt,
 	refusedLines
 } from "#cli/installations.ts"
 import type { Project } from "#cli/project.ts"
@@ -217,7 +216,7 @@ export const migrateNew = (
 				.exists(path.join(project.root, target))
 				.pipe(Effect.mapError(fileFault(target)))
 			if (exists) {
-				return yield* refusedAt(target, "GZ0907 the folder exists: a draft never rewrites a folder")
+				return yield* cliError(new FolderExists({ folder: target }))
 			}
 			changed.push({
 				root: m.root,

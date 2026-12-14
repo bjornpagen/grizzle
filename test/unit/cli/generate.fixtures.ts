@@ -21,7 +21,7 @@ import {
 	String as Str
 } from "effect"
 import type { Engine } from "#cli/engine.ts"
-import type { CliError, Staleness } from "#cli/errors.ts"
+import { type CliError, type CliReason, diagnosticOf, type Staleness } from "#cli/errors.ts"
 import { check, generate } from "#cli/generate.ts"
 import { loadProject, type Project } from "#cli/project.ts"
 import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
@@ -154,12 +154,18 @@ const untamper = (project: Project, t: "unowned" | "linked") =>
 		}
 	}).pipe(Effect.orDie)
 
-/** The diagnostic check and generate both refuse a tampering with, before touching any file. */
-const refusedWith: Readonly<Record<"unowned" | "linked", string>> = {
-	unowned:
-		"app.schema.g.js GZ0909 generate answers a file it does not own; move or delete the file on disk",
-	linked:
-		"mcp/Shop/web.json GZ0914 a generated file's path passes through a symbolic link; replace the link with a directory"
+/** The refusal check and generate both fail with on a tampering, before touching any file, and the line it prints. */
+const refusedWith: Readonly<
+	Record<"unowned" | "linked", { readonly tag: CliReason["_tag"]; readonly line: string }>
+> = {
+	unowned: {
+		tag: "NotOwned",
+		line: "app.schema.g.js GZ0909 generate answers a file it does not own; move or delete the file on disk"
+	},
+	linked: {
+		tag: "Symlinked",
+		line: "mcp/Shop/web.json GZ0914 a generated file's path passes through a symbolic link; replace the link with a directory"
+	}
 }
 
 /** What check reports for each tampering: none for a file generate never wrote. */
@@ -200,10 +206,13 @@ export const generateThenCheck = (t: Tamper, c: Case<TamperSituation>) =>
 				c.note(situationOf[t])
 				for (const run of [check, generate]) {
 					const { reason } = yield* Effect.flip(run(project, engine("generate")))
-					assert.equal(reason._tag, "Refused", "the refusal is the author's")
-					if (reason._tag === "Refused") {
-						assert.deepEqual(reason.diagnostics, [refusedWith[t]], "naming the file and why")
-					}
+					const want = refusedWith[t]
+					assert.equal(reason._tag, want.tag, "the refusal names why")
+					assert.deepEqual(
+						diagnosticOf(reason),
+						{ lines: [want.line], status: 1 },
+						"naming the file and why, as the author's mistake"
+					)
 				}
 				yield* untamper(project, t)
 			} else {

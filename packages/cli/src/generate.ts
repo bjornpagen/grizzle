@@ -20,13 +20,20 @@ import { Array as Arr, Effect, FileSystem, Order, Path, Predicate, String as Str
 import type { ChildProcessSpawner } from "effect/process"
 import { isInsidePath, isOwnedSegment } from "#cli/config.ts"
 import { type Engine, exchange } from "#cli/engine.ts"
-import { type CliError, cliError, Stale, type Staleness } from "#cli/errors.ts"
+import {
+	type CliError,
+	cliError,
+	ManifestMalformed,
+	NotOwned,
+	Stale,
+	type Staleness,
+	Symlinked
+} from "#cli/errors.ts"
 import {
 	fileFault,
 	installedOf,
 	installationsOf,
 	internal,
-	refusedAt,
 	refusedLines,
 	textOrder
 } from "#cli/installations.ts"
@@ -198,10 +205,7 @@ const contained = (
 			.realPath(path.join(project.root, prefix))
 			.pipe(Effect.mapError(fileFault(p)))
 		if (real !== path.join(root, prefix)) {
-			return yield* refusedAt(
-				p,
-				"GZ0914 a generated file's path passes through a symbolic link; replace the link with a directory"
-			)
+			return yield* cliError(new Symlinked({ path: p }))
 		}
 	})
 
@@ -232,10 +236,7 @@ const owned = (
 			new Set(paths).size !== paths.length ||
 			!Arr.every(paths, (p) => isOwnedPath(project, p))
 		) {
-			return yield* refusedAt(
-				manifestFile,
-				"GZ0908 the record of generated files is malformed; restore it from version control"
-			)
+			return yield* cliError(new ManifestMalformed({ file: manifestFile }))
 		}
 		return paths
 	})
@@ -260,10 +261,7 @@ const drift = (
 				continue
 			}
 			if (f.path !== manifestFile && !recorded.has(f.path)) {
-				return yield* refusedAt(
-					f.path,
-					"GZ0909 generate answers a file it does not own; move or delete the file on disk"
-				)
+				return yield* cliError(new NotOwned({ path: f.path }))
 			}
 			const onDisk = yield* fs.readFileString(abs).pipe(Effect.mapError(fileFault(f.path)))
 			if (onDisk !== f.text) {
