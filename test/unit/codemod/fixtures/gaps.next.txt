@@ -53,5 +53,9 @@ const recent = (queryName: string, pageForm: g.PageForm) => g.query(queryName, S
 	const { at } = r.vars({ order: Order }).order
 	return r.atom(Order, { at }).project({ at })
 }).page((h) => [g.desc(h.at)], pageForm)
-export const pages = __v1_g_workload__awaits_principal_reads_and_updates_by_name(/* v1 role: Clerk */ { ordersAsc: listingOf("ordersAsc", g.positioned, "asc"), recent: recent("recent", g.positioned) })
+export const pages = __v1_g_workload__awaits_principal_reads_and_updates_by_name(/* v1 role: Clerk */ {
+	ordersAsc: listingOf("ordersAsc", g.positioned, "asc"),
+	recent: recent("recent", g.positioned),
+	listedDesc: g.query("listedDesc", Shop).rule((r) => {const source = listed.bind({  }); const { row } = r.vars({ row: source }); return r.atom(source, { sku: row.sku, at: row.at }).project({ sku: row.sku, at: row.at }) }).page(((order: "asc" | "desc") => (h) => [(order === "asc" ? g.asc : g.desc)(h.at)])("desc"), g.positioned)
+})
 export const caller = (name: string) => db.workload[name].once({ window: { anchor: { kind: "at", position: 2 } } })

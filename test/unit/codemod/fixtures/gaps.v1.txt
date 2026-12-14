@@ -55,5 +55,10 @@ const recent = g.query(Shop).rule((r) => {
 	const { at } = g.v(Order, "order")
 	return r.match(Order, { at }).find({ at })
 }).orderBy(["at", "desc"])
-export const pages = g.workload(Clerk, { ordersAsc: g.answered(g.paged(listingOf("asc"))), recent: g.paged(recent) })
+const orderedOf = (read: typeof listed, order: "asc" | "desc") => read.orderBy(["at", order])
+export const pages = g.workload(Clerk, {
+	ordersAsc: g.answered(g.paged(listingOf("asc"))),
+	recent: g.paged(recent),
+	listedDesc: g.paged(orderedOf(listed, "desc"))
+})
 export const caller = (name: string) => db.workload[name].once({ window: { anchor: { kind: "at", position: 2 } } })

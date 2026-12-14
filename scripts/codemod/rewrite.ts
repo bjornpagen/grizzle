@@ -1531,7 +1531,7 @@ export const rewrite = (
 	 * an atom, its parameters bound to the variant's own, the base's heading projected, then the order or the page.
 	 */
 	const variantText = (
-		call: AstNode,
+		terms: string,
 		base: string,
 		info: {
 			readonly layer: string
@@ -1544,7 +1544,6 @@ export const rewrite = (
 		const params = [...info.params]
 		const binds = params.map(([k]) => `${keyText(k)}: p.${k}`).join(", ")
 		const heading = info.head.map((h) => `${keyText(h)}: row.${h}`).join(", ")
-		const terms = `(h) => [${childList(call, "arguments").map(variantTerm).join(", ")}]`
 		return [
 			`${G}.query(${name}, ${info.layer})`,
 			params.length === 0
@@ -1557,6 +1556,45 @@ export const rewrite = (
 			form === "" ? `.orderBy(${terms})` : `.page(${terms}, ${form})`
 		].join("")
 	}
+
+	/** A variant's order as a callback over its heading. */
+	const orderOf = (call: AstNode): string =>
+		`(h) => [${childList(call, "arguments").map(variantTerm).join(", ")}]`
+
+	/**
+	 * A call of a factory ordering the read it is given (`rangeListingOf(createdInDrivenOf, "createdAt", "asc")`),
+	 * specialized by the read the call gives: that read's variant, its order the factory's under the call's other
+	 * arguments, bound to the factory's other parameters as declared.
+	 */
+	const specializedOrder = (
+		call: AstNode
+	): { readonly base: string; readonly terms: string } | undefined => {
+		const factory = identName(child(call, "callee"))
+		const fn = factory === undefined ? undefined : bare(constants.get(factory))
+		const ordered = fn === undefined || !isFunction(fn) ? undefined : bare(factoryProgram(fn))
+		const callee = ordered?.type === "CallExpression" ? child(ordered, "callee") : undefined
+		const params = fn === undefined ? [] : childList(fn, "params")
+		const at = params.findIndex((p) => identName(p) === identName(child(callee ?? call, "object")))
+		const base = identName(childList(call, "arguments")[at])
+		if (
+			ordered === undefined ||
+			memberName(callee) !== "orderBy" ||
+			at < 0 ||
+			base === undefined ||
+			!baseReads.has(base)
+		) {
+			return undefined
+		}
+		const others = params.filter((_, i) => i !== at)
+		const args = childList(call, "arguments").filter((_, i) => i !== at)
+		return {
+			base,
+			terms: `((${others.map(original).join(", ")}) => ${orderOf(ordered)})(${args.map(original).join(", ")})`
+		}
+	}
+
+	/** The calls of each order factory specialized here, by the factory's name. */
+	const specialized = new Map<string, number>()
 
 	/** A program factory every call of which names its program: it takes the name first, and, paged, the form. */
 	const rewriteFactory = (fn: AstNode, factory: Factory): void => {
@@ -1586,7 +1624,7 @@ export const rewrite = (
 				ms.overwrite(
 					program0.start,
 					program0.end,
-					variantText(program0, factory.base, info, nameParam, paged ? formParam : "")
+					variantText(orderOf(program0), factory.base, info, nameParam, paged ? formParam : "")
 				)
 				handled.add(program0)
 			}
@@ -1659,7 +1697,28 @@ export const rewrite = (
 					inlineForms.length === 1
 						? key0
 						: `${key0}${form.slice(0, 1).toUpperCase()}${form.slice(1)}`
-				return `${keyText(key)}: ${variantText(value, inlineBase, inlineInfo, JSON.stringify(key), `${G}.${form}`)}`
+				return `${keyText(key)}: ${variantText(orderOf(value), inlineBase, inlineInfo, JSON.stringify(key), `${G}.${form}`)}`
+			})
+			ms.overwrite(p.start, p.end, entries.join(", "))
+			return true
+		}
+		const special =
+			value?.type === "CallExpression" && wasPaged ? specializedOrder(value) : undefined
+		const specialInfo = special === undefined ? undefined : baseReads.get(special.base)
+		if (
+			special !== undefined &&
+			specialInfo !== undefined &&
+			key0 !== undefined &&
+			inlineForms !== undefined
+		) {
+			const factory = identName(child(value ?? p, "callee")) ?? ""
+			specialized.set(factory, (specialized.get(factory) ?? 0) + 1)
+			const entries = inlineForms.map((form) => {
+				const key =
+					inlineForms.length === 1
+						? key0
+						: `${key0}${form.slice(0, 1).toUpperCase()}${form.slice(1)}`
+				return `${keyText(key)}: ${variantText(special.terms, special.base, specialInfo, JSON.stringify(key), `${G}.${form}`)}`
 			})
 			ms.overwrite(p.start, p.end, entries.join(", "))
 			return true
@@ -2613,6 +2672,32 @@ export const rewrite = (
 	plan()
 	declareGroups()
 	visit(program, undefined)
+	for (const [factory, calls] of specialized) {
+		let refs = 0
+		const count = (n: AstNode): void => {
+			if (identName(n) === factory && isReference(n)) {
+				refs += 1
+			}
+			childrenOf(n).forEach(count)
+		}
+		count(program)
+		const declarator = [...parents].find(
+			([n, p]) =>
+				p.type === "VariableDeclarator" && child(p, "id") === n && identName(n) === factory
+		)?.[1]
+		const statement = declarator === undefined ? undefined : parents.get(declarator)
+		if (
+			refs === calls &&
+			statement?.type === "VariableDeclaration" &&
+			childList(statement, "declarations").length === 1
+		) {
+			const doc: unknown = Reflect.get(statement, "docStart")
+			ms.remove(
+				typeof doc === "number" ? doc : statement.start,
+				source.startsWith("\n", statement.end) ? statement.end + 1 : statement.end
+			)
+		}
+	}
 	for (const group of project.movedFrom(file)) {
 		for (const moved of group.moved) {
 			ms.remove(moved.start, source.startsWith("\n", moved.end) ? moved.end + 1 : moved.end)
