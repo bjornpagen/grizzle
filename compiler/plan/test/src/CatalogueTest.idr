@@ -56,6 +56,7 @@ import Grizzle.Ddl.Objects
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Plan.Catalogue
 import Grizzle.Analysis.Catalogue
+import Grizzle.Analysis.Robust
 import Grizzle.Plan.Statement
 import Grizzle.Plan.Node
 
@@ -140,6 +141,7 @@ record Planned where
 -- A statement as text: its part, its SQL; a change's native check count; a probe's violation and its occurrences.
 stmtText : List (Index, QualIdent) -> PlannedStmt p -> String
 stmtText _ (SplitReadAt _ st) = "split " ++ printSql st.sql
+stmtText _ (GuardBeforeEffects v st) = "guard " ++ identText v.name ++ " " ++ printSql st.sql
 stmtText names (ChangeStmt _ access st checks) =
   "change " ++ printSql st.sql ++ conflictText access ++ computedText access
     ++ concatMap (\nc => " fk-probe " ++ printSql nc.probe.probe.sql ++ " fk-occ " ++ show (map (occurrenceText names) nc.probe.probe.occurrences)) checks
@@ -158,7 +160,7 @@ stmtText _ (ReadBackStmt st) = "readback " ++ printSql st.sql
 stmtText names (CommitProbeOf v st) =
   "probe " ++ identText v.name ++ " " ++ printSql st.sql ++ " occurrences " ++ show (map (occurrenceText names) st.occurrences)
 
-writesOf : List (Index, QualIdent) -> List (PlannedWrite v p c) -> List (String, List String)
+writesOf : List (Index, QualIdent) -> List (PlannedWrite v p c rp) -> List (String, List String)
 writesOf names = map (\w => (case writeRef w of MkProgramRef (MkDeclPath _ q) _ => q.name, map (stmtText names) (writeStatements w)))
 
 -- Advice items as the planner spells and prints them (Plan.Project.aliasIdent: the Name rule's statement alias), never
@@ -399,6 +401,20 @@ stampedChecks (MkPlannedReads _ _ ws) = case filter (\(w, _) => isSuffixOf "addR
     ++ (if isInfixOf "replay-probe" ins && not (isInfixOf "g__1.\"at\" <>" ins) then [] else ["addReviews' replay probe compares the transaction time: " ++ ins])
   _ => ["addReviews is not planned as one insert: " ++ show ws]
 
+-- The guard case (QTI's recordFollow: an insert of Follow proposals each of which must match a stored ChangeRevision):
+-- the write's first statement is its one guard decision, the submitted keys no ChangeRevision matches (an antijoin over
+-- ChangeRevision's key seek), refused under grizzle__guard before any change; its insert then follows unguarded.
+guardChecks : Planned -> List String
+guardChecks (MkPlannedReads _ _ ws) = case ws of
+  [(w, g :: rest)] =>
+    (if isSuffixOf "recordFollow" w then [] else ["the write planned is " ++ w])
+    ++ (if isPrefixOf "guard grizzle__guard SELECT " g && isInfixOf "NOT EXISTS (SELECT 1 FROM " g && isInfixOf "\"ChangeRevision\"" g then []
+        else ["its first statement is not the guard decision over ChangeRevision: " ++ g])
+    ++ (case rest of
+          [ins] => if isPrefixOf "change INSERT INTO " ins && not (isInfixOf "ChangeRevision" ins) then [] else ["its insert re-reads the guard: " ++ ins]
+          _ => ["it is not one guard then one insert: " ++ show rest])
+  _ => ["the writes planned are " ++ show ws]
+
 -- A description with every base relation's attributes in reverse order.
 reversedAttributes : SemanticDesc -> SemanticDesc
 reversedAttributes d = { schemas := neMap schema d.schemas } d
@@ -456,4 +472,5 @@ catalogueFailures = do
   f <- refusalFailures "fixtures/probe-unread.desc" ["productName"]
   g <- fixtureFailuresWith reversedAttributes "fixtures/probe.desc" writtenOrderChecks
   h <- fixtureFailures "fixtures/probe-stamped.desc" stampedChecks
-  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h)
+  i <- fixtureFailures "fixtures/guard.desc" guardChecks
+  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i)

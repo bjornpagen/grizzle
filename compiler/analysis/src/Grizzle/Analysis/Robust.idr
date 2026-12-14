@@ -645,6 +645,23 @@ export
 planLocks : (cat : Catalogue) -> Outcome (RobustPlan cat)
 planLocks cat = fst (planCounted cat)
 
+||| A guard and the writers of its source synchronize even when the graph needs no lock for
+||| serializability alone. Keep every planned hold and its placement, then recheck the whole plan.
+export
+guardLocks : {cat : Catalogue} -> List RelRef -> RobustPlan cat -> Outcome (RobustPlan cat)
+guardLocks [] rp = Done rp
+guardLocks rels rp =
+  let ctx = contextOf cat (planPoints rp.plan)
+      sources = mapFromList (map (\r => (r, ())) rels)
+      takeFor = \h, es => if es.snapshotRead then h else
+        foldl (\acc, e => if memberMap e.access.rel sources
+                            then hold ctx es.program (RelationLock e.access.rel) acc
+                            else acc) h es.effects
+      plan = finish ctx (foldl takeFor (planHoldings rp.plan) (map snd (mapToList ctx.effects))) in
+  case checkPlan cat plan of
+    PlanHolds r d => Done (MkRobustPlan plan r d)
+    fault => Internal (MkIce (faultOf fault))
+
 ||| What planning a catalogue costs, in the terms of its bound (`PlanWork`), summed over its rounds of lock points.
 export
 planWork : Catalogue -> PlanWork

@@ -347,7 +347,7 @@ public export
 data FixedObj
   = FenceFn | DiagnoseFn | HandshakeFn | CacheProbeBumpFn | LeaseBindingFn | RecordPlanVerdictFn | TransitionFn
   | InstallationTable | CacheProbeTable | BindingLeaseTable | PlanVerdictTable | BindingManifestTable
-  | MigrationHistoryTable | GenerationTable | AcceptedContractTable | ContractTable | ContractMemberTable | FenceConstraint | TransitionConstraint | XactColumn | MultiplicityColumn | WeightColumn | CacheProbeCount
+  | MigrationHistoryTable | GenerationTable | AcceptedContractTable | ContractTable | ContractMemberTable | FenceConstraint | TransitionConstraint | GuardConstraint | XactColumn | MultiplicityColumn | WeightColumn | CacheProbeCount
   | HelperCollapse | HelperResolveReference | HelperIsXsdPattern | HelperUtf16Length | HelperCutBefore
   | HelperCutFrom | HelperAllen | HelperWall | HelperSetUnion | HelperSetIntersection | HelperSetDifference
   | HelperUtf8Bytes | HelperUtf8Text | HelperFrame | HelperShardOf | HelperPlusMillis | HelperUtcHour
@@ -379,6 +379,7 @@ fixedText ContractTable = "contract"
 fixedText ContractMemberTable = "contract_member"
 fixedText FenceConstraint = "grizzle__fence"
 fixedText TransitionConstraint = "grizzle__transition"
+fixedText GuardConstraint = "grizzle__guard"
 fixedText XactColumn = "__xact"
 fixedText MultiplicityColumn = "__cnt"
 fixedText WeightColumn = "__w"
@@ -432,7 +433,7 @@ allFixed =
   , HistoryOrdinal, HistoryFolder, HistoryFile, HistoryDigest, HistoryContract, InstallationId, InstallationState
   , InstallationAdviceMode, LeaseDeployment, MemberColumn, VerdictMode, VerdictStatement, VerdictVerdict, VerdictNotes
   , GenerationTable, AcceptedContractTable, TransitionFn, TransitionConstraint, ContractTable, ContractMemberTable
-  , LoginColumn ]
+  , LoginColumn, GuardConstraint ]
 
 fixedTag : FixedObj -> Nat
 fixedTag FenceFn = 0
@@ -491,6 +492,7 @@ fixedTag TransitionConstraint = 53
 fixedTag ContractTable = 54
 fixedTag ContractMemberTable = 55
 fixedTag LoginColumn = 56
+fixedTag GuardConstraint = 57
 
 export
 Eq FixedObj where
@@ -870,6 +872,7 @@ fixedSpace ContractTable = InternalRelationSpace
 fixedSpace ContractMemberTable = InternalRelationSpace
 fixedSpace FenceConstraint = ConstraintSpace
 fixedSpace TransitionConstraint = ConstraintSpace
+fixedSpace GuardConstraint = ConstraintSpace
 fixedSpace XactColumn = ColumnSpace
 fixedSpace MultiplicityColumn = ColumnSpace
 fixedSpace WeightColumn = ColumnSpace

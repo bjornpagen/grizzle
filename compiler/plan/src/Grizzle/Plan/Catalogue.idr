@@ -10,8 +10,8 @@
 ||| parameters and claims, a relation parameter's arrays, and each index's name (Ddl's), all passed in `Spelling`.
 |||
 ||| This slice plans a flat, unpaged read (one relation, no nested child); a nested or paged read and every
-||| form Plan.Rel does not plan yet are refused NotImplemented at the program's node. A write's statements are its
-||| lowering's (Plan.Dml).
+||| form Plan.Rel does not plan yet are refused NotImplemented at the program's node. A guarded write's decision
+||| precedes its changes under the program's own proved lock plan.
 module Grizzle.Plan.Catalogue
 
 import Data.List
@@ -97,37 +97,50 @@ record PlannedRead (0 views : PolicyViews) (plan : IndexPlan) where
   ||| Each relation occurrence of the chosen plan: its owner, its probe, its lock and its scan predicates.
   occurrences : List (Occurrence plan)
 
+-- A late lock would move a split read across its declared lock point.
+lockedAtEntry : RobustPlan cat -> ProgramIx cat dp -> AC.RelRef -> Bool
+lockedAtEntry rp ix src =
+  lockPointOf rp ix == 0 && any (\t => takeGroup t == WholeRelation src) (lockTakes rp ix)
+
+data Decision : IndexPlan -> RobustPlan cat -> ProgramIx cat dp -> Type where
+  Direct : Decision p rp ix
+  Require : (source : AC.RelRef) -> (0 underLock : lockedAtEntry rp ix source = True)
+         -> Violation -> Stmt p -> Decision p rp ix
+
 ||| A write planned: the program (its reference, its IR), its position in the installation's catalogue (the index its lock
 ||| statement is proved for), the proofs of every principal serving it, and its statements in Analysis.Catalogue's
 ||| order, each its part's typed facts (Plan.Statement.PlannedStmt). Built by the planner alone.
 export
-record PlannedWrite (0 views : PolicyViews) (plan : IndexPlan) (cat : AC.Catalogue) where
+record PlannedWrite (0 views : PolicyViews) (plan : IndexPlan) (cat : AC.Catalogue) (rp : RobustPlan cat) where
   constructor MkPlannedWrite
   ref : ProgramRef
   ir : WriteIR
   ix : ProgramIx cat ref.path
   proved : NonEmpty (WriteProof views ref)
+  decision : Decision plan rp ix
   statements : List (PlannedStmt plan)
 
 export
-writeRef : PlannedWrite v p c -> ProgramRef
+writeRef : PlannedWrite v p c rp -> ProgramRef
 writeRef = (.ref)
 
 export
-writeIR : PlannedWrite v p c -> WriteIR
+writeIR : PlannedWrite v p c rp -> WriteIR
 writeIR = (.ir)
 
 export
-writeProofs : (w : PlannedWrite v p c) -> NonEmpty (WriteProof v (writeRef w))
+writeProofs : (w : PlannedWrite v p c rp) -> NonEmpty (WriteProof v (writeRef w))
 writeProofs w = w.proved
 
 export
-writeStatements : PlannedWrite v p c -> List (PlannedStmt p)
-writeStatements = (.statements)
+writeStatements : PlannedWrite v p c rp -> List (PlannedStmt p)
+writeStatements w = case w.decision of
+  Direct => w.statements
+  Require _ _ v s => GuardBeforeEffects v s :: w.statements
 
 ||| The write's program in the installation's catalogue, the index its lock statement is proved for.
 export
-writeProgramIx : (w : PlannedWrite v p c) -> ProgramIx c (writeRef w).path
+writeProgramIx : (w : PlannedWrite v p c rp) -> ProgramIx c (writeRef w).path
 writeProgramIx w = w.ix
 
 export
@@ -175,7 +188,7 @@ record PlannedCatalogue (ap : AccessProofs) where
   ||| once here: every lowering reads them, none derives them again.
   catalogue : AC.Catalogue
   robust : RobustPlan catalogue
-  writes : List (PlannedWrite (proofViews ap) installationIndexes catalogue)
+  writes : List (PlannedWrite (proofViews ap) installationIndexes catalogue robust)
 
 ||| The installation's index plan: the indexes the DDL creates, the ones every planned read seeks.
 export
@@ -204,7 +217,8 @@ plannedRobust pc = pc.robust
 
 ||| Every planned write, in the catalogue's program order.
 export
-plannedWrites : (pc : PlannedCatalogue ap) -> List (PlannedWrite (proofViews ap) (catalogueIndexes pc) (plannedCatalogueOf pc))
+plannedWrites : (pc : PlannedCatalogue ap) ->
+  List (PlannedWrite (proofViews ap) (catalogueIndexes pc) (plannedCatalogueOf pc) (plannedRobust pc))
 plannedWrites pc = pc.writes
 
 refuseAt : JsonPath -> RefusalKind -> Outcome a
@@ -820,12 +834,47 @@ probeReady deps cs ls w irs (MkCommitProbe k SeekParentOfArrivals) = case checkO
 probeReady _ _ _ w _ (MkCommitProbe _ SeekChildrenOfLeavers) =
   Internal (MkIce "Plan.Catalogue: a probe of leaving parents in a write of inserts")
 
--- A proved write made ready: its catalogue parts (this slice plans a write of inserts and their commit-time probes:
--- no split read, no read-back), each change an insert made ready, then each probe (Analysis.Catalogue.commitProbesOf,
--- in the catalogue's order, as many as its parts count).
+-- A semijoin required of every submitted row holds exactly when its antijoin is empty.
+-- Substitute away the predicate's one-row term, retaining every typed equality.
+data GuardReady = Unguarded | MatchRequired AC.RelRef Violation ProbeTerm
+
+decisionOf : Dependencies -> CheckedSchema -> WriteIR -> Nat -> List Change -> Outcome (GuardReady, List Change)
+decisionOf _ _ _ Z changes = Done (Unguarded, changes)
+decisionOf deps cs w 1 [MkChange (InsertOp RefuseConflict) th target ih
+                         input@(Join _ (AtomsSnoc AtomsNil (AtomRows _ _)) [] _ BagHead _)
+                         [MkRowPred checked _
+                           (DJoin DSemi (Join one AtomsNil [] un SetHead _)
+                             (Join _ (AtomsSnoc AtomsNil (AtomRel ref@(MkRelRef _ ph _))) terms _ SetHead _) SemiOut _)] asg] =
+  case (sameHeading checked ih, relationEntry cs (relRefName target)) of
+    (HeadingsDiffer, _) => Internal (MkIce "a guard is checked under a different input heading")
+    (_, Missing) => Internal (MkIce "a guard's target is absent from the catalogue")
+    (HeadingsEqual Refl, Found owner) =>
+      let under : Subst [ph, one, ih] [ph, ih]
+          under = SubstKeep (SubstRow un (SubstThin ThinId))
+          parent = mkJoin ph (AtomsSnoc AtomsNil (AtomRel ref)) (map (substExpr under) terms)
+                     (identityProj {ctx = [ih]} ph) BagHead
+          inputKey : Column cs owner -> Lookup Nat
+          inputKey c = indexWhere (\a => a.attributeName == columnName c) ih.attributes in
+      case everyFound inputKey (neToList (primaryKey owner)) of
+        Missing => refuseAt w.at (NotImplemented "a guard on an insert whose key is not submitted")
+        Found ks => case keyHeadOf ih ks of
+          Missing => Internal (MkIce "a guard's submitted key has no heading")
+          Found (kh ** proj) =>
+            let body = mkJoin kh (AtomsSnoc AtomsNil (AtomLet ih (MkLetIx 0 Refl))) [] proj BagHead
+                term = mkLet (mkDJoin DAnti input parent AntiOut) body
+                n = w.path.declName
+                v = MkViolation (MkConstraintRef ("guard " ++ n.schema.schemaText ++ "." ++ n.name))
+                          (spell (Fixed GuardConstraint)) (declName owner) Hidden in
+            mapOutcome (\ds => (MatchRequired (AC.MkRelRef (relRefName ref)) v (MkProbeTerm kh term ds),
+                                 [MkChange (InsertOp RefuseConflict) th target ih input [] asg]))
+                       (demandsOfRel deps w.path w.at term)
+decisionOf _ _ w _ _ = refuseAt w.at (NotImplemented "a split read other than a single parameter-fed insert's required semijoin")
+
+-- A proved write made ready: the post-lock decision, its changes, then the commit-time probes.
 record WriteReady (0 views : PolicyViews) where
   constructor MkWriteReady
   proved : ProvedWrite views
+  admission : GuardReady
   inserts : List InsertReady
   probes : List ProbeReady
 
@@ -835,17 +884,17 @@ writeReady deps cs ls cat pw =
   case writePartsOf cat w.path of
     Missing => Internal (MkIce "Plan.Catalogue: a write the catalogue does not hold")
     Found st =>
-      if st.splitReads > 0 then refuseAt w.at (NotImplemented "planning a write's split reads")
-      else if st.readsBack then refuseAt w.at (NotImplemented "planning a write's read-back")
+      if st.readsBack then refuseAt w.at (NotImplemented "planning a write's read-back")
       else if length st.changes /= length (writeChanges w)
         then Internal (MkIce "Plan.Catalogue: a write's changes and its catalogue statements differ")
         else
+          andThen (decisionOf deps cs w st.splitReads (writeChanges w)) $ \(admission, changes) =>
           andThen (gatherAll (\(i, (f, c)) => insertReady deps cs w.at w.path i f c)
-                             (zip [0 .. length st.changes] (zip st.changes (writeChanges w)))) $ \irs =>
+                             (zip [0 .. length st.changes] (zip st.changes changes))) $ \irs =>
           andThen (commitProbesOf cs w) $ \cps =>
           if length cps /= st.commitProbes
             then Internal (MkIce "Plan.Catalogue: a write's probes and its catalogue's probe statements differ")
-            else mapOutcome (MkWriteReady pw irs) (gatherAll (probeReady deps cs ls w irs) cps)
+            else mapOutcome (MkWriteReady pw admission irs) (gatherAll (probeReady deps cs ls w irs) cps)
 
 foreignKeyDemands : List ForeignKeyReady -> List SeekDemand -> List SeekDemand
 foreignKeyDemands [] ws = ws
@@ -871,9 +920,17 @@ probeDemands : List ProbeReady -> List SeekDemand -> List SeekDemand
 probeDemands [] ws = ws
 probeDemands (p :: ps) ws = p.demands ++ probeDemands ps ws
 
+guardDemands : GuardReady -> List SeekDemand -> List SeekDemand
+guardDemands Unguarded ws = ws
+guardDemands (MatchRequired _ _ p) ws = p.demands ++ ws
+
+guardSources : GuardReady -> List AC.RelRef
+guardSources Unguarded = []
+guardSources (MatchRequired src _ _) = [src]
+
 writesDemands : List (WriteReady v) -> List SeekDemand -> List SeekDemand
 writesDemands [] ws = ws
-writesDemands (wr :: wrs) ws = insertDemands wr.inserts (probeDemands wr.probes (writesDemands wrs ws))
+writesDemands (wr :: wrs) ws = guardDemands wr.admission (insertDemands wr.inserts (probeDemands wr.probes (writesDemands wrs ws)))
 
 -- The plan's own key index of a relation, with its position: a native foreign key's parent seek.
 keyIndexIn : QualName -> (xs : List Index) -> Lookup (y ** Elem y xs)
@@ -1032,19 +1089,32 @@ planProbes names sp sz w params (p :: ps) ss =
   andThen (planProbe names sp sz w params p mine) $ \st =>
   mapOutcome (\(sts, left) => (st :: sts, left)) (planProbes names sp sz w params ps rest)
 
-planWrites : {ixp : IndexPlan} -> {cat : AC.Catalogue} -> RobustPlan cat -> IndexNames ixp.indexes -> Spelling
+planGuard : {ixp : IndexPlan} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat) -> (ix : ProgramIx cat dp)
+         -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR -> List StmtParam
+         -> (g : GuardReady) -> {ws : List SeekDemand} -> Seeks ixp (guardDemands g ws)
+         -> Outcome (Decision ixp rp ix, Seeks ixp ws)
+planGuard _ _ _ _ _ _ _ Unguarded ss = Done (Direct, ss)
+planGuard rp ix names sp sz w params (MatchRequired src v p) ss with (lockedAtEntry rp ix src) proof ok
+  _ | False = refuseAt w.at (NotImplemented "a guard without its source lock before the first read")
+  _ | True =
+    let (mine, rest) = splitSeeks {xs = p.demands} ss in
+    mapOutcome (\st => (Require src ok v st, rest)) (planProbeStmt names sp sz w params p mine)
+
+planWrites : {ixp : IndexPlan} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat) -> IndexNames ixp.indexes -> Spelling
           -> SizeEnv -> (wrs : List (WriteReady v)) -> {ws : List SeekDemand}
-          -> Seeks ixp (writesDemands wrs ws) -> Outcome (List (PlannedWrite v ixp cat))
+          -> Seeks ixp (writesDemands wrs ws) -> Outcome (List (PlannedWrite v ixp cat rp))
 planWrites _ _ _ _ [] _ = Done []
 planWrites rp names sp sz (wr :: wrs) ss =
   let w = provedWriteIR wr.proved
       params = stmtParamsOf w.params in
-  andThen (planInserts names sp sz w params wr.inserts ss) $ \(sts, afterInserts) =>
-  andThen (planProbes names sp sz w params wr.probes afterInserts) $ \(probes, rest) =>
   case programIx rp (provedWriteRef wr.proved).path of
     Missing => Internal (MkIce ("Plan.Catalogue: a write the catalogue does not hold: " ++ (provedWriteRef wr.proved).path.declName.name))
-    Found ix => mapOutcome (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) (sts ++ probes) ::)
-                  (planWrites rp names sp sz wrs rest)
+    Found ix =>
+      andThen (planGuard rp ix names sp sz w params wr.admission ss) $ \(decision, afterDecision) =>
+      andThen (planInserts names sp sz w params wr.inserts afterDecision) $ \(sts, afterInserts) =>
+      andThen (planProbes names sp sz w params wr.probes afterInserts) $ \(probes, rest) =>
+      mapOutcome (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) decision (sts ++ probes) ::)
+        (planWrites rp names sp sz wrs rest)
 
 ||| Every proved program of the catalogue planned, every refusal gathered: each read made ready (optimized) and each
 ||| write's statements made ready, then the installation's one index plan over the demands of exactly the terms that
@@ -1056,9 +1126,10 @@ planCatalogue : CheckedSchema -> LogicalSet -> (ap : AccessProofs) -> Spelling
 planCatalogue cs ls ap sp =
   andThen (dependenciesOf cs) $ \deps =>
   andThen (catalogueOf cs ls) $ \cat =>
-  andThen (planLocks cat) $ \rp =>
+  andThen (planLocks cat) $ \prior =>
   andThen (gatherAll (ready deps cs ls) (provedReads ap)) $ \rds =>
   andThen (gatherAll (writeReady deps cs ls cat) (provedWrites ap)) $ \wrs =>
+  andThen (guardLocks (concatMap (guardSources . admission) wrs) prior) $ \rp =>
   let ws = concatMap writeDemands (writes (logicalPrograms ls))
       sz = catalogueSizes (\_, _ => NoRowBound) (relationsIR ls) in
   andThen (planIndexes (keyIndexesOf cs) deps (allDemands rds (writesDemands wrs ws))) $ \(MkPlanned ixp seeks) =>

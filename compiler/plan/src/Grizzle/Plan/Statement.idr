@@ -175,6 +175,8 @@ record NativeCheck (plan : IndexPlan) where
 public export
 data PlannedStmt : IndexPlan -> Type where
   SplitReadAt : (change : Nat) -> Stmt plan -> PlannedStmt plan
+  ||| Returns violating keys. Any row refuses the call before its first change.
+  GuardBeforeEffects : Violation -> Stmt plan -> PlannedStmt plan
   ChangeStmt : (change : Nat) -> WriteAccess plan -> Stmt plan -> (checks : List (NativeCheck plan)) -> PlannedStmt plan
   ReadBackStmt : Stmt plan -> PlannedStmt plan
   CommitProbeOf : Violation -> Stmt plan -> PlannedStmt plan

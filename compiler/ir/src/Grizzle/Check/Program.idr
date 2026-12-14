@@ -4,8 +4,9 @@
 ||| This is the first slice (the generate spine's). A query is a union of Datalog rules over base and derived relations and its
 ||| relation parameters, its selection's conjuncts comparisons of attributes, parameters and literals, or semijoins and
 ||| antijoins over such a source, its projection terms; an update program is a call whose changes insert a relation
-||| parameter's tuples, one change a relation. Everything else is refused NotImplemented at its node (an ordering, a
-||| nested relation, a recursive rule, a literal as a projection head, an aggregation, `one` cardinality, guards, read-backs, loads), so an admission claims only what it decided. Types
+||| parameter's tuples, one change a relation. A single insert can require a semijoin over its submitted fields.
+||| Everything else is refused NotImplemented at its node (an ordering, a nested relation, a recursive rule, a
+||| literal as a projection head, an aggregation, `one` cardinality, other guards, read-backs, loads). Types
 ||| are not decided here: Logical.Build elaborates each admitted program, the one typing, and refuses a term's type at
 ||| its node.
 module Grizzle.Check.Program
@@ -250,12 +251,27 @@ queryRefusals c p q =
 -- Update programs
 --------------------------------------------------------------------------------
 
+-- A required match in one stored relation. Logical.Build decides the binding equalities and their types.
+guardRefusals : CheckedSchema -> JsonPath -> List ExprDesc -> List Refusal
+guardRefusals _ _ [] = []
+guardRefusals c p [ExprSemijoin (SourceRelation src) (b :: bs)] =
+  case lookupDecl c DeclRelation src.text of
+    Missing => [refuseAt (p ++ [AtIndex 0, AtKey "source"]) (UnknownDeclaration DeclRelation src.text NoNearest)]
+    Found r => case definition r of
+      DerivedBody _ => notYet p "a guard on a derived relation"
+      _ => if all rowField (b :: bs) then [] else notYet p "a guard binding other than a row field"
+  where
+    rowField : BindingDesc -> Bool
+    rowField (MkBinding _ (ExprRow _)) = True
+    rowField _ = False
+guardRefusals _ p _ = notYet p "a guard other than a single semijoin on row fields"
+
 changeRefusals : CheckedSchema -> List ParamDesc -> JsonPath -> ChangeDesc -> Gathered
 changeRefusals c params p ch =
   case lookupDecl c DeclRelation ch.relation.text of
     Missing => refusing [refuseAt (p ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation ch.relation.text NoNearest)]
     Found r =>
-      refusing (if null ch.guards then [] else notYet (p ++ [AtKey "guards"]) "a change's guards")
+      refusing (guardRefusals c (p ++ [AtKey "guards"]) ch.guards)
       <+> (case ch.op of
              ChangeInsert => insertRefusals r
              _ => refusing (notYet (p ++ [AtKey "op"]) "a change other than an insert"))
