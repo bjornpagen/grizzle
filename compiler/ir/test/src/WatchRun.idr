@@ -21,8 +21,10 @@ import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Check.Watch
 import Grizzle.Name
+import Grizzle.Sql.Ast
 import Grizzle.Sql.Print
 import Grizzle.Watch.Tables
+import Grizzle.Watch.Hub
 import WatchAppendCases
 
 %default total
@@ -217,6 +219,31 @@ tablesWatched text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web"
     _ => "the installation refused"
   _ => "the description or the root name"
 
+||| The hub's two functions over the two e2e watches (itemsByTag routed by tag, copies whole), in the root `Web`:
+||| `poll`, `gc` lines of name, parameters, result and body, which test/pg/watch/hub runs on PostgreSQL 19. The
+||| floor stands in a `"watchFloor"` column of the internals installation table; route columns are text (Tag.tag).
+hubPrinted : String -> Either String (List String)
+hubPrinted text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web", userName "watchFloor") of
+  (Decoded i, IsUserName root, IsUserName floorName) => case checkInstallation i of
+    Done c => let ps = logicalPrograms (installationLogical c) in
+      case (readNamed "itemsByTag" ps, readNamed "copies" ps) of
+        (Found a, Found b) => case (checkedWatch (installationSchema c) (volatilityOf i) "itemsByTag" a,
+                                    checkedWatch (installationSchema c) (volatilityOf i) "copies" b) of
+          (Done wa, Done wb) => case changeTablesOf root (watchedRelations [wa, wb]) of
+            Done ts => case polledScans ts [wa, wb] of
+              Found scans =>
+                let floor = MkFloor (spellIn (InternalsSchema root) (Fixed InstallationTable)) (spell (UserColumn floorName))
+                    poll = watchPoll (\_, _ => TyBuiltin TText) floor scans
+                    gc = watchGc floor ts
+                    line = \n, f => let (ps, r, b) = hubText f in n ++ "\t" ++ ps ++ "\t" ++ r ++ "\t" ++ b
+                 in Right [line "poll" poll, line "gc" gc]
+              Missing => Left "a scan's change table missing"
+            _ => Left "a change table unnamed"
+          _ => Left "a watch refused"
+        _ => Left "a read missing"
+    _ => Left "the installation refused"
+  _ => Left "the description or a name"
+
 covering
 main : IO ()
 main = do
@@ -228,6 +255,12 @@ main = do
     (["print-appends"], Left why) => do
       putStrLn ("FAIL " ++ why)
       exitFailure
+    (["print-hub"], _) => do
+      Right t <- readFile "../../core/test/desc-corpus/e2e-v1-0.desc"
+        | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); exitFailure
+      case hubPrinted (withCopies (withWatches t)) of
+        Right ls => do traverse_ putStrLn ls; exitSuccess
+        Left why => do putStrLn ("FAIL " ++ why); exitFailure
     _ => pure ()
   Right raw <- readFile "../../core/test/desc-corpus/e2e-v1-0.desc"
     | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); exitFailure

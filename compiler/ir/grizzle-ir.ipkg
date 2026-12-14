@@ -67,4 +67,5 @@ modules = Grizzle.Name,
           Grizzle.Check.Watch,
           Grizzle.Watch.Append,
           Grizzle.Watch.Tables,
+          Grizzle.Watch.Hub,
           Grizzle.Check.Published
