@@ -283,6 +283,7 @@ stampRole c = roleOf (columnRole c)
     roleOf AtTransactionTime = Missing
     roleOf (Computed _) = Missing
     roleOf (Position _) = Missing
+    roleOf Accumulated = Missing
     roleOf Maintained = Missing
     roleOf ReadFromPublisher = Missing
 

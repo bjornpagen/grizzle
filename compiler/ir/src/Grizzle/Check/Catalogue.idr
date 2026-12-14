@@ -38,6 +38,7 @@ import Grizzle.Check.Schema.Computed
 import Grizzle.Check.Schema.Position
 import Grizzle.Roster
 import Grizzle.Schema.Env
+import public Grizzle.Check.Schema.Fold
 import Grizzle.Check.Schema.SetWise
 import Grizzle.Check.Schema.Verdict
 import public Grizzle.Check.Schema.KeySize
@@ -291,6 +292,8 @@ data RawRole : EnvBase -> Nat -> Heading -> ScalarTy -> Type where
   RComputed : RowTerm st t -> RawRole h n st t
   ||| A position: its group (the primary key's columns before it) and its order.
   RPosition : NonEmpty (Fin n) -> RawOrder n -> RawRole h n st TyNatural
+  ||| An accumulator of the one sequence or fold that names it, written by the program appending its members.
+  RAccumulated : RawRole h n st t
   ||| A derived relation's column, maintained from its body.
   RMaintained : RawRole h n st t
   ||| An imported relation's column, its publisher's, read through the publication.
@@ -415,6 +418,22 @@ data RawInclusion : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (Re
   RSetWise : (child : Fin h.roster.counts.nRelations) -> (parent : Fin h.roster.counts.nRelations) -> SetWiseInclusion
           -> RawInclusion h rels us
 
+-- A column of a relation entry at a plane's type, its type proved.
+record PlaneSlot (e : RelEntry h) (t : ScalarTy) where
+  constructor MkPlaneSlot
+  slot : Fin (Arity e.heading)
+  0 typed : attributeTy (atSlot (attributes e.heading) slot) = t
+
+-- A fold's step over its member's entry: one per member (count), or a value at the plane's type.
+data RawStep : RelEntry h -> MonoidDesc -> ScalarTy -> Type where
+  RStepOne : RawStep e MonoidCount t
+  RStepValue : (0 reads : ReadsValue m) -> PlaneSlot e t -> RawStep e m t
+
+-- A fold's running values on its member's entry: none, or (before, after) at the plane's type.
+data RawPair : RelEntry h -> ScalarTy -> Type where
+  RPairNone : RawPair e t
+  RPairOf : (before : PlaneSlot e t) -> (after : PlaneSlot e t) -> RawPair e t
+
 data RawConstraint : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (RelEntry h)) -> PerRel h rels -> Type where
   RKey : (r : Fin h.roster.counts.nRelations) -> (k : Fin (length (index r rels).declared)) -> RawConstraint h rels us
   ROverlapKey : (r : Fin h.roster.counts.nRelations) -> (k : Fin (length (index r rels).overlapKeys)) -> RawConstraint h rels us
@@ -426,6 +445,20 @@ data RawConstraint : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (R
   ||| A tuple constraint over a derived relation its body proves (Check.Schema.TupleConstraint): no write breaks it, so
   ||| nothing checks it.
   RProvedTuple : (r : Fin h.roster.counts.nRelations) -> RawConstraint h rels us
+  ||| A sequence: its member's group onto its owner's key (a native inclusion), its member's drawn position and its
+  ||| owner's count, both naturals.
+  RSequence : (member : Fin h.roster.counts.nRelations) -> (owner : Fin h.roster.counts.nRelations)
+           -> (position : PlaneSlot (index member rels) TyNatural) -> (count : PlaneSlot (index owner rels) TyNatural)
+           -> (pairs : NonEmpty (Fin (Arity (index member rels).heading), Fin (Arity (index owner rels).heading)))
+           -> TargetKey (neToList (index owner rels).primary) (keyeds (index owner rels)) (parentSlots pairs)
+           -> RawEnforcement (neToList (index owner rels).primary) (uniquesAt us owner) (parentSlots pairs)
+           -> RawConstraint h rels us
+  ||| A fold over its family (a sequence constraint) by its monoid over its plane's type: its step and pair over the
+  ||| member, its end over the owner, every accumulator at the plane's type.
+  RFold : (family : Fin h.roster.counts.nConstraints) -> (member : Fin h.roster.counts.nRelations) -> (owner : Fin h.roster.counts.nRelations)
+       -> (monoid : MonoidDesc) -> (plane : ScalarTy) -> Carries monoid plane
+       -> RawStep (index member rels) monoid plane -> RawPair (index member rels) plane -> PlaneSlot (index owner rels) plane
+       -> RawConstraint h rels us
 
 record ConstraintEntry (h : EnvBase) (rels : Vect h.roster.counts.nRelations (RelEntry h)) (us : PerRel h rels) where
   constructor MkConstraintEntry
@@ -725,6 +758,9 @@ data ColumnRole : (s : CheckedSchema) -> (r : Decl s DeclRelation) -> ScalarTy -
   ClockStamp : (d : StampDomain s t) -> ColumnRole s r t
   Computed : ComputedTerm s r t -> ColumnRole s r t
   Position : PositionSpec s r -> ColumnRole s r TyNatural
+  ||| An accumulator of the one sequence or fold that names it (a sequence's count, a fold's end, before or after),
+  ||| written by the program appending the family's members, never by its caller.
+  Accumulated : ColumnRole s r t
   ||| A derived relation's column: maintained from its body, never written.
   Maintained : ColumnRole s r t
   ||| An imported relation's column: its publisher's, read through the publication, never written here.
@@ -743,6 +779,7 @@ roleOf _ (RComputed rt) = Computed rt
 roleOf r (RPosition g o) = Position (MkPositionSpec (neMap (MkColumn r) g) (case o of
   RUnordered => Unordered
   ROrderedBy c => OrderedBy (MkColumn r c)))
+roleOf _ RAccumulated = Accumulated
 roleOf _ RMaintained = Maintained
 roleOf _ RReadFromPublisher = ReadFromPublisher
 
@@ -1057,6 +1094,45 @@ inclusionOf : (s : CheckedSchema) -> Fin s.base.roster.counts.nConstraints -> Ra
 inclusionOf s k (RNative c p pairs t e) = NativeInclusion (MkResolvedInclusion (MkDecl s DeclConstraint k) (MkDecl s DeclRelation c) (MkDecl s DeclRelation p) pairs t e)
 inclusionOf s k (RSetWise c p sw) = SetWise sw
 
+||| A sequence, checked: its member's group onto its owner's key (a native inclusion the database enforces), its
+||| member's drawn position and its owner's count, which the program appending a member writes (the count before the
+||| member its position, the count after it its owner's).
+public export
+record CheckedSequence (s : CheckedSchema) where
+  constructor MkCheckedSequence
+  member : Decl s DeclRelation
+  owner : Decl s DeclRelation
+  position : Column s member
+  count : Column s owner
+  inclusion : ResolvedInclusion s
+
+||| A fold's step over its member: one per member (count), or a column (every other monoid).
+public export
+data FoldStep : (s : CheckedSchema) -> Decl s DeclRelation -> MonoidDesc -> Type where
+  StepOneEach : FoldStep s r MonoidCount
+  StepOf : (0 reads : ReadsValue m) -> Column s r -> FoldStep s r m
+
+||| A fold's running values on its member: none, or each member's (before, after).
+public export
+data FoldPair : (s : CheckedSchema) -> Decl s DeclRelation -> Type where
+  NoRunning : FoldPair s r
+  Running : (before : Column s r) -> (after : Column s r) -> FoldPair s r
+
+||| A fold, checked: its family (a sequence constraint), its member and owner, its monoid over its plane's type (every
+||| accumulator of that type, starting at `identity admits`), its step, its pair and its end.
+public export
+record CheckedFold (s : CheckedSchema) where
+  constructor MkCheckedFold
+  family : Decl s DeclConstraint
+  member : Decl s DeclRelation
+  owner : Decl s DeclRelation
+  monoid : MonoidDesc
+  plane : ScalarTy
+  admits : Carries monoid plane
+  step : FoldStep s member monoid
+  pair : FoldPair s member
+  end : Column s owner
+
 ||| What a constraint is, with the checked value it was minted as.
 public export
 data ConstraintRole : CheckedSchema -> Type where
@@ -1069,6 +1145,10 @@ data ConstraintRole : CheckedSchema -> Type where
   DenseSequenceOf : (r : Decl s DeclRelation) -> Column s r -> ConstraintRole s
   ||| A tuple constraint over a derived relation its body proves: no write breaks it, so nothing checks it.
   ProvedTupleOf : (r : Decl s DeclRelation) -> ConstraintRole s
+  ||| A sequence: the native inclusion of its member's group onto its owner's key, and its drawn slots.
+  SequenceOf : CheckedSequence s -> ConstraintRole s
+  ||| A fold, written by the program appending its family's members.
+  FoldOf : CheckedFold s -> ConstraintRole s
 
 export
 constraintRole : Decl s DeclConstraint -> ConstraintRole s
@@ -1080,6 +1160,15 @@ constraintRole d@(MkDecl s DeclConstraint i) = case (index i s.constraints).role
   RTuple r t => TupleOf (MkDecl s DeclRelation r) t
   RDenseSequence r c => DenseSequenceOf (MkDecl s DeclRelation r) (MkColumn (MkDecl s DeclRelation r) c)
   RProvedTuple r => ProvedTupleOf (MkDecl s DeclRelation r)
+  RSequence m o p c pairs t e =>
+    SequenceOf (MkCheckedSequence (MkDecl s DeclRelation m) (MkDecl s DeclRelation o) (MkColumn (MkDecl s DeclRelation m) p.slot)
+                  (MkColumn (MkDecl s DeclRelation o) c.slot)
+                  (MkResolvedInclusion (MkDecl s DeclConstraint i) (MkDecl s DeclRelation m) (MkDecl s DeclRelation o) pairs t e))
+  RFold f m o mo pl ad st pr e =>
+    FoldOf (MkCheckedFold (MkDecl s DeclConstraint f) (MkDecl s DeclRelation m) (MkDecl s DeclRelation o) mo pl ad
+              (case st of { RStepOne => StepOneEach; RStepValue rd v => StepOf rd (MkColumn (MkDecl s DeclRelation m) v.slot) })
+              (case pr of { RPairNone => NoRunning; RPairOf b a => Running (MkColumn (MkDecl s DeclRelation m) b.slot) (MkColumn (MkDecl s DeclRelation m) a.slot) })
+              (MkColumn (MkDecl s DeclRelation o) e.slot))
 
 ||| A constraint's disclosure (whether its violation is disclosed to the writer).
 export
@@ -1104,8 +1193,10 @@ allInclusions s = concatMap one (toList (zip (allSlots s.base.roster.counts.nCon
       RTuple _ _ => []
       RDenseSequence _ _ => []
       RProvedTuple _ => []
+      RSequence m o _ _ pairs t e => [(m, o, inclusionOf s k (RNative m o pairs t e))]
+      RFold _ _ _ _ _ _ _ _ _ => []
 
-||| Inclusion dependencies out of the relation (it is the child), in declaration order.
+||| Inclusion dependencies out of the relation) (it is the child), in declaration order.
 export
 inclusionsOut : Decl s DeclRelation -> List (CheckedInclusion s)
 inclusionsOut r@(MkDecl s _ _) = map (\(_, _, i) => i) (filter (\(c, _, _) => c == declSlot r) (allInclusions s))
@@ -1114,6 +1205,50 @@ inclusionsOut r@(MkDecl s _ _) = map (\(_, _, i) => i) (filter (\(c, _, _) => c 
 export
 inclusionsIn : Decl s DeclRelation -> List (CheckedInclusion s)
 inclusionsIn r@(MkDecl s _ _) = map (\(_, _, i) => i) (filter (\(_, p, _) => p == declSlot r) (allInclusions s))
+
+||| Every sequence of the schema, in declaration order.
+export
+checkedSequences : (s : CheckedSchema) -> List (CheckedSequence s)
+checkedSequences s = concatMap (\d => case constraintRole d of { SequenceOf q => [q]; _ => [] }) (declarations s DeclConstraint)
+
+||| Every fold of the schema, in declaration order.
+export
+checkedFolds : (s : CheckedSchema) -> List (CheckedFold s)
+checkedFolds s = concatMap (\d => case constraintRole d of { FoldOf f => [f]; _ => [] }) (declarations s DeclConstraint)
+
+||| Where an accumulated column stands: an owner's (a sequence's count or a fold's end), which an insert of the owner
+||| writes as its monoid's identity, the value over no member; or a member's running value (a fold's before or after),
+||| which the program appending the member writes.
+public export
+data AccumulatorAt = OwnerAccumulator Integer | MemberAccumulator
+
+||| An accumulated column's place, read off the sequences and folds that name it (the check gave it exactly one).
+export
+accumulatorAt : {s : CheckedSchema} -> {r : Decl s DeclRelation} -> Column s r -> Lookup AccumulatorAt
+accumulatorAt c =
+  firstFound id (map (\q => if same q.count then Found (OwnerAccumulator 0) else Missing) (checkedSequences s)
+                 ++ map fold (checkedFolds s))
+  where
+    same : {r' : Decl s DeclRelation} -> Column s r' -> Bool
+    same c' = declPath r' == declPath r && columnPos c' == columnPos c
+    fold : CheckedFold s -> Lookup AccumulatorAt
+    fold f =
+      if same f.end then Found (OwnerAccumulator (identity f.admits))
+      else case f.pair of
+        Running b a => if same b || same a then Found MemberAccumulator else Missing
+        NoRunning => Missing
+
+||| The sequence a relation is the member relation of, if any: a relation is the member of at most one family its
+||| inserts append to.
+export
+sequenceOf : (r : Decl s DeclRelation) -> Lookup (CheckedSequence s)
+sequenceOf r@(MkDecl s _ _) = findFirst (\q => declPath q.member == declPath r) (checkedSequences s)
+
+||| The folds over a sequence (its constraint), in declaration order.
+export
+foldsOver : (q : CheckedSequence s) -> List (CheckedFold s)
+foldsOver q@(MkCheckedSequence m _ _ _ _) = case m of
+  MkDecl s _ _ => filter (\f => declPath f.family == declPath q.inclusion.path) (checkedFolds s)
 
 --------------------------------------------------------------------------------
 -- Types
@@ -2127,6 +2262,7 @@ lockGroupRefusals groups rel keyAt named attrs key g =
     beforeLock WritingTransactionTime = False
     beforeLock WritingStamp = False
     beforeLock WritingPosition = False
+    beforeLock (WritingAccumulated _) = False
 
     leads : List AttributeDesc -> List Name -> Bool
     leads [] _ = True
@@ -2156,6 +2292,7 @@ writingRefusals rs rel p (j, a) =
     WritingStamp => if stampDomainDesc rs a.type then [] else [refuseAt at (StampNotMicros rel a.name.text)]
     WritingComputed _ => []
     WritingPosition => []
+    WritingAccumulated _ => []
 
 decEqSchema : (a, b : SchemaName) -> Dec (a = b)
 decEqSchema (MkSchemaName a) (MkSchemaName b) = case decEq a b of
@@ -2215,20 +2352,24 @@ positionOwners rel attribute = concatMap owner
 -- position decided over every key and its one owning constraint's order (checkPosition); the first pass refused every
 -- other mismatch, so a miss here is the checker's own bug.
 roleAt : (h : EnvBase) -> TypeResolver -> (rel : QualName) -> (hd : Heading) -> (st : Heading) -> NonEmpty (NonEmpty Nat)
-      -> (name : String) -> (t : ScalarTy) -> (at : JsonPath) -> (owners : List (JsonPath, PositionOrderDesc)) -> WritingDesc
-      -> Outcome (RawRole h (Arity hd) st t)
-roleAt _ _ _ _ _ _ _ _ _ _ WritingCaller = Done RByCaller
-roleAt _ _ _ _ _ _ _ TyTimestamp _ _ WritingTransactionTime = Done RAtTransactionTime
-roleAt _ _ rel _ _ _ _ _ _ _ WritingTransactionTime = ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
-roleAt _ _ _ _ _ _ _ TyInt8 _ _ WritingStamp = Done RStampInt8
-roleAt h _ rel _ _ _ _ (TyRefinement q) _ _ WritingStamp = case refinementSlot h q of
+      -> (name : String) -> (t : ScalarTy) -> (at : JsonPath) -> (owners : List (JsonPath, PositionOrderDesc))
+      -> (accumulating : Nat) -> WritingDesc -> Outcome (RawRole h (Arity hd) st t)
+roleAt _ _ _ _ _ _ _ _ _ _ _ WritingCaller = Done RByCaller
+roleAt _ _ _ _ _ _ _ TyTimestamp _ _ _ WritingTransactionTime = Done RAtTransactionTime
+roleAt _ _ rel _ _ _ _ _ _ _ _ WritingTransactionTime = ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
+roleAt _ _ _ _ _ _ _ TyInt8 _ _ _ WritingStamp = Done RStampInt8
+roleAt h _ rel _ _ _ _ (TyRefinement q) _ _ _ WritingStamp = case refinementSlot h q of
   Found (d ** prf) => case isInt8 (index d h.refinements).baseTy of
     Found base => Done (rewrite sym prf in RStampRefined d base)
     Missing => ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
   Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement q)))
-roleAt _ _ rel _ _ _ _ _ _ _ WritingStamp = ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
-roleAt _ res rel hd st _ name t at _ (WritingComputed e) = mapOutcome RComputed (checkComputed res rel hd st name t (at ++ [AtKey "writing", AtKey "expr"]) e)
-roleAt h _ rel hd st keys name t at owners WritingPosition =
+roleAt _ _ rel _ _ _ _ _ _ _ _ WritingStamp = ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
+roleAt _ res rel hd st _ name t at _ _ (WritingComputed e) = mapOutcome RComputed (checkComputed res rel hd st name t (at ++ [AtKey "writing", AtKey "expr"]) e)
+roleAt _ _ rel _ _ _ name _ at _ accumulating (WritingAccumulated _) = case accumulating of
+  Z => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "writing"]) (AccumulatorOwnership rel name AccumulatorUnowned)) [])
+  S Z => Done RAccumulated
+  S (S _) => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "writing"]) (AccumulatorOwnership rel name AccumulatorOwnedTwice)) [])
+roleAt h _ rel hd st keys name t at owners _ WritingPosition =
   case owners of
     [] => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "writing"]) (PositionOwnership rel PositionUnowned)) [])
     (_ :: _ :: _) => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "writing"]) (PositionOwnership rel PositionOwnedTwice)) [])
@@ -2360,7 +2501,9 @@ checkRelation h cx (MkLayered layer p r) =
                                   then mapOutcome (\role => (t, role))
                                          (roleAt h cx.resolver rel hdg st ks a.name.text (attributeTy at)
                                             (p ++ [AtKey "definition", AtKey "attributes", AtIndex j])
-                                            (positionOwners r.name a.name layerConstraints) a.writing)
+                                            (positionOwners r.name a.name layerConstraints)
+                                            (length (filter (== (r.name.text, a.name.text)) (concatMap (\c => accumulatorsNamed c.lDesc.rule) layerConstraints)))
+                                            a.writing)
                                   else ice (Unproduced ShapeRefusalLost (SubjectRelation rel))
                               Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel))))
                  in case keyed.refusals ++ writings of
@@ -2493,6 +2636,10 @@ data Decided : Type where
   DDenseSequence : (relation : QualName) -> (attribute : Name) -> Decided
   ||| A tuple constraint over a derived relation its body proves.
   DProvedTuple : (relation : QualName) -> Decided
+  ||| A sequence (an ordered family): its member's group onto its owner's key, a native inclusion, and its drawn slots.
+  DSequence : SequenceAt -> Decided
+  ||| A fold over a sequence of its layer.
+  DFold : FoldAt -> Decided
 
 -- A list of at least two as its first ones and its last, or a list of one.
 data LastSplit a = SplitAt (NonEmpty a) a | NoSplit
@@ -2595,9 +2742,10 @@ nativeInclusion kl refs keyed rp f t aligned =
        (x :: xs) => Refused (MkNonEmpty x xs)
 
 -- Every constraint but a declared key, given every admitted declared key.
-checkConstraint : (0 kl : KeyLimits) -> List (Nat, SchemaDesc) -> List RefinementDesc -> List Decided -> SchemaName -> JsonPath -> ConstraintDesc
+checkConstraint : (0 kl : KeyLimits) -> List (Nat, SchemaDesc) -> List RefinementDesc -> List Decided
+               -> (sequences : SchemaName -> List (String, Lookup SequenceAt)) -> SchemaName -> JsonPath -> ConstraintDesc
                -> Outcome Decided
-checkConstraint kl layers refs keyed l p k =
+checkConstraint kl layers refs keyed sequences l p k =
   let rp = p ++ [AtKey "rule"]
       refuse : List Refusal -> Outcome Decided
       refuse rs = case rs of { (x :: xs) => Refused (MkNonEmpty x xs); [] => ice (WasEmpty NoRefusal (SubjectNode p)) }
@@ -2639,6 +2787,13 @@ checkConstraint kl layers refs keyed l p k =
             _ => refuse [refuseAt (rp ++ [AtKey "writing"]) (PositionOwnership rel PositionOwnerOverUnpositioned)]
           Missing => refuse [refuseAt (rp ++ [AtKey "attribute"]) (UnknownAttribute rel a.text NoNearest)]
         _ => refuse [refuseAt (rp ++ [AtKey "relation"]) (NotImplemented "a dense sequence over a derived or imported relation")]
+    RuleSequence m slots w => case checkSequence typeEq layers (MkQualName l k.name.text) rp m slots w of
+      Accepted sq => Done (DSequence sq)
+      Declined rs => Refused rs
+    RuleFold family monoid step end =>
+      case checkFold layers (sequences l) (MkQualName l k.name.text) rp family monoid step end of
+        Accepted fd => Done (DFold fd)
+        Declined rs => Refused rs
     _ => refuse [refuseAt rp (NotImplemented "a constraint other than a key or an inclusion dependency")]
 
 -- The relations a constraint's rule names, each at its node under the rule.
@@ -2653,6 +2808,7 @@ ruleRelations (RuleFirstWriterWinsKey r) = [([AtKey "relation"], r)]
 ruleRelations (RuleDenseSequence r _ _) = [([AtKey "relation"], r)]
 ruleRelations (RuleSequence m _ _) = [([AtKey "member", AtKey "relation"], m.relation)]
 ruleRelations (RuleHierarchy m _ _ _) = [([AtKey "member", AtKey "relation"], m.relation)]
+ruleRelations (RuleFold _ _ s e) = [([AtKey "step", AtKey "relation"], s.relation), ([AtKey "end", AtKey "relation"], e.relation)]
 
 -- A constraint over an imported relation, refused at each side naming one (ImportNotHeld Constrained): its rows are
 -- its publisher's, so no constraint of this installation holds over them.
@@ -2676,9 +2832,18 @@ checkConstraints kl layers refs cs =
                            RuleKey side => Left (checkKeyConstraint kl layers refs (MkQualName c.lLayer c.lDesc.name.text) c.lPath side)
                            _ => Right c) cs
       keyed = concatMap (\x => case x of { Left (Done d) => [d]; _ => [] }) firstPass
+      -- each layer's sequences, by name, each with its verdict: what a fold of the layer names as its family
+      sequences = \l => concatMap (\c => case c.lDesc.rule of
+                      RuleSequence m slots w =>
+                        if c.lLayer == l
+                          then [(c.lDesc.name.text, case checkSequence typeEq layers (MkQualName c.lLayer c.lDesc.name.text) (c.lPath ++ [AtKey "rule"]) m slots w of
+                                                     Accepted sq => Found sq
+                                                     Declined _ => Missing)]
+                          else []
+                      _ => []) cs
   in map (\x => case x of
              Left o => o
-             Right c => checkConstraint kl layers refs keyed c.lLayer c.lPath c.lDesc) firstPass
+             Right c => checkConstraint kl layers refs keyed sequences c.lLayer c.lPath c.lDesc) firstPass
 
 --------------------------------------------------------------------------------
 -- Assembly: the header, then the relations over it, then their keys, uniques and inclusions over the relations
@@ -2799,6 +2964,11 @@ nativesOf h ds rels decided = outcomes (concatMap one decided)
       DTuple _ _ _ _ => []
       DDenseSequence _ _ => []
       DProvedTuple _ => []
+      DFold _ => []
+      -- a sequence's member group onto its owner's primary key: a native inclusion onto a key
+      DSequence sq =>
+        [andThen (relationSlot h ds sq.member.name) (\ci => andThen (relationSlot h ds sq.owner.name) (\pi =>
+           mapOutcome (\ps => MkNativeAt x.slot ci pi ps True) (pairsAt ci pi sq.group)))]
       DNative c p pairs unique =>
         [andThen (relationSlot h ds c) (\ci => andThen (relationSlot h ds p) (\pi =>
            mapOutcome (\ps => MkNativeAt x.slot ci pi ps unique) (pairsAt ci pi pairs)))]
@@ -2810,6 +2980,18 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
   where
     relQ : Fin h.roster.counts.nRelations -> QualName
     relQ ri = (index ri h.names.relations).namedName
+
+    -- an attribute's slot at the plane's type, its type proved (the fold's check decided both)
+    planeSlot : (e : RelEntry h) -> (t : ScalarTy) -> String -> Outcome (PlaneSlot e t)
+    planeSlot e t a = andThen (slotOf e.heading a) (\j => case decEq (attributeTy (atSlot (attributes e.heading) j)) t of
+      Yes prf => Done (MkPlaneSlot j prf)
+      No _ => ice (Mistyping (TwoHeadings WholeInstallation)))
+    stepAt : (e : RelEntry h) -> (t : ScalarTy) -> StepAt m -> Outcome (RawStep e m t)
+    stepAt _ _ StepOne = Done RStepOne
+    stepAt e t (StepValue rd a) = mapOutcome (RStepValue rd) (planeSlot e t a)
+    pairAt : (e : RelEntry h) -> (t : ScalarTy) -> PairAt -> Outcome (RawPair e t)
+    pairAt _ _ PairNone = Done RPairNone
+    pairAt e t (PairOf b a) = andThen (planeSlot e t b) (\pb => mapOutcome (RPairOf pb) (planeSlot e t a))
 
     one : DecidedAt h -> Outcome (ConstraintEntry h rels us)
     one x = case x.decided of
@@ -2833,7 +3015,25 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
       DDenseSequence r a => andThen (relationSlot h ds r.name) (\ri =>
         mapOutcome (\c => MkConstraintEntry (RDenseSequence ri c) x.disclosure) (slotOf (index ri rels).heading a.text))
       DProvedTuple r => mapOutcome (\ri => MkConstraintEntry (RProvedTuple ri) x.disclosure) (relationSlot h ds r.name)
-
+      DSequence sq => case findFirst (\n => n.constraint == x.slot) natives of
+        Missing => ice (Missed (LookupMember MInclusion WholeInstallation))
+        Found n => andThen (planeSlot (index n.child rels) TyNatural sq.position) (\p =>
+          mapOutcome (\c => MkConstraintEntry
+                              (RSequence n.child n.parent p c n.pairs
+                                 (targetKeyOf (index n.parent rels).primary (keyeds (index n.parent rels)) (neMap parentOf n.pairs))
+                                 (case nativeIndexOf (index n.parent rels).primary (uniquesAt us n.parent) (neMap parentOf n.pairs) of
+                                    Found ni => RImmediate ni
+                                    Missing => RAtCommit))
+                              x.disclosure)
+            (planeSlot (index n.parent rels) TyNatural sq.count))
+      DFold fd => case lookupKind DeclConstraint fd.family ds of
+        Missing => ice (Missed (LookupKind DeclConstraint))
+        Found fam => andThen (finOf h.roster.counts.nConstraints fam.dSlot) (\fi =>
+          andThen (relationSlot h ds fd.sequence.member.name) (\mi => andThen (relationSlot h ds fd.sequence.owner.name) (\oi =>
+          andThen (stepAt (index mi rels) fd.plane fd.step) (\st =>
+          andThen (pairAt (index mi rels) fd.plane fd.pair) (\pr =>
+          mapOutcome (\e => MkConstraintEntry (RFold fi mi oi fd.monoid fd.plane fd.admits st pr e) x.disclosure)
+            (planeSlot (index oi rels) fd.plane fd.end))))))
 --------------------------------------------------------------------------------
 -- The other tables
 --------------------------------------------------------------------------------

@@ -119,6 +119,11 @@ constraintIdent d = case constraintRole d of
     DenseSequenceOf r _ => primaryKeyOf r
     -- a tuple constraint over a derived relation its body proves is never violated; its name is a CHECK's, never emitted
     ProvedTupleOf r => andThen (user (declName r).name) (\t => mapOutcome (tupleCheckIdent t) (user (declName d).name))
+    -- a sequence's member group onto its owner's key: its foreign key, on the member's table
+    SequenceOf q => andThen (user (declName q.member).name) (\t => mapOutcome (foreignKeyIdent t) (user (declName d).name))
+    -- a fold is held by the program appending its members, its accumulators no caller writes: the owner's primary key
+    -- names it, the row its end stands in
+    FoldOf f => primaryKeyOf f.owner
   where
     enforcedBy : (r : Decl s DeclRelation) -> Decl s DeclConstraint -> Outcome SqlIdent
     enforcedBy r k = case uniqueHolding r k of

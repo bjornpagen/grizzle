@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 11
+export const descVersion = 12
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -363,7 +363,8 @@ export interface BaseAttribute {
 /**
  * How a base attribute is written: by the update program's caller; as the transaction-time timestamp; as a stamp (the
  * call's time on its clock, microseconds since the Unix epoch); computed from the tuple's own attributes;
- * or as a position, one past its group's greatest, by the insert that adds the tuple.
+ * as a position, one past its group's greatest, by the insert that adds the tuple; or as an accumulator of the one
+ * sequence or fold that names it, from `start` (its monoid's identity), by the program appending the family's members.
  */
 export type Writing =
 	| { readonly kind: "caller" }
@@ -371,6 +372,7 @@ export type Writing =
 	| { readonly kind: "stamp" }
 	| { readonly kind: "computed"; readonly expr: Expr }
 	| { readonly kind: "position" }
+	| { readonly kind: "accumulated"; readonly start: Value }
 
 /** How a migration that adds positions numbers the tuples it finds in each group: none may share one, or by an attribute. */
 export type PositionOrder =
@@ -414,7 +416,9 @@ export interface Constraint {
 /**
  * A constraint's rule: a key; an inclusion dependency; a tuple constraint; a denial constraint (its violations, a
  * relational expression, are empty); a first-writer-wins key; a dense sequence (an attribute numbering 0, 1, 2, ...
- * with no gap); a sequence (each owner's members at positions 0 ... n-1); a hierarchy.
+ * with no gap); a sequence (each owner's members at positions 0 ... n-1); a hierarchy; a fold (the
+ * members of a sequence combined by a monoid in slot order: its step over the member, its group then its value, none
+ * for count, then none or one (before, after) pair; its end over the owner, its key then one accumulated attribute).
  */
 export type ConstraintRule =
 	| { readonly kind: "key"; readonly side: Side }
@@ -441,6 +445,16 @@ export type ConstraintRule =
 			readonly root: NonEmpty<string>
 			readonly writing: SequenceWriting
 	  }
+	| {
+			readonly kind: "fold"
+			readonly family: string
+			readonly monoid: Monoid
+			readonly step: Side
+			readonly end: Side
+	  }
+
+/** The closed monoids a fold combines by: count adds one per member, sum its value, max keeps the greater. */
+export type Monoid = "count" | "sum" | "max"
 
 /**
  * How a dense sequence's, a sequence's or a hierarchy's positions are written: by the caller (the constraint checks

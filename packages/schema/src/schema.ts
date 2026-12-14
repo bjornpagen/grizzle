@@ -1422,6 +1422,45 @@ export const sequence = <H extends Heading>(
 	)
 }
 
+/** The closed monoids a fold combines by: count adds one per member, sum its value, max keeps the greater. */
+export const Monoid: { readonly [M in D.Monoid]: M } = { count: "count", sum: "sum", max: "max" }
+
+/**
+ * A fold: the members of the sequence `family` combined by `monoid` in slot order, each owner's result in its end.
+ * `step` is over the family's member: its group's attributes, then the value (none for count), then none or one
+ * (before, after) pair of `g.accumulated` attributes; `end` is over the family's owner: its key's attributes, then one
+ * `g.accumulated` attribute. The program appending a member writes them all, one keyed update of each owner per call.
+ */
+export const fold = <HS extends Heading, HE extends Heading>(
+	name: string,
+	disclosure: Disclosure,
+	family: Constraint,
+	monoid: D.Monoid,
+	step: Side<HS, ReadonlyArray<Ty>>,
+	end: Side<HE, ReadonlyArray<Ty>>
+): Constraint => {
+	const s = sideLower(step)
+	const e = sideLower(end)
+	return constraintValue(
+		name,
+		disclosure,
+		here(),
+		[...step.refusals, ...end.refusals],
+		s.kind === "lowers" && e.kind === "lowers"
+			? ((ss: (l: Lower) => (l: Lower) => D.Side, ee: (l: Lower) => (l: Lower) => D.Side) => ({
+					kind: "lowers" as const,
+					lower: (l: Lower) => (): D.ConstraintRule => ({
+						kind: "fold",
+						family: family.name,
+						monoid,
+						step: ss(l)(l),
+						end: ee(l)(l)
+					})
+				}))(s.lower, e.lower)
+			: { kind: "refused" }
+	)
+}
+
 /**
  * A hierarchy: a rooted, ordered, acyclic tree whose members are `member`'s tuples, each owner's children at 0 ... n-1,
  * partitioned by `root`, attributes of the member's relation (`(n) => [n.package, n.path]`).

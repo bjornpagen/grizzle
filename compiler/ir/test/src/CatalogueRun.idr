@@ -17,6 +17,7 @@ import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
+import Grizzle.Json
 import Grizzle.Check.Catalogue
 import Grizzle.Regex.Ir
 import Grizzle.Regex.Are
@@ -110,6 +111,21 @@ failing "Mismatch between: s1 and s2"
   otherCatalogue : (s1, s2 : CheckedSchema) -> Decl s1 DeclRelation -> Decl s2 DeclRelation
   otherCatalogue s1 s2 d = d
 
+-- Control: a sum fold's removed member is undone by its inverse, in O(1).
+sumRemoval : Maintains MonoidSum RemoveMember
+sumRemoval = ByInverse SumIsGroup
+
+-- bug F01 (control sumRemoval): a member removed from a max fold, whose monoid has no inverse: its end cannot be
+-- maintained without reading the family again, so no removal of one is maintained.
+failing "Mismatch between: MonoidSum and MonoidMax"
+  maxRemoval : Maintains MonoidMax RemoveMember
+  maxRemoval = ByInverse SumIsGroup
+
+-- bug F01 (control sumRemoval): nor by any group's inverse: max is no group.
+failing "Mismatch between: MonoidCount and MonoidMax"
+  maxRemovalByCount : Maintains MonoidMax RemoveMember
+  maxRemovalByCount = ByInverse CountIsGroup
+
 ||| The control of the controls: the same column, relation and catalogue elaborate.
 sameColumn : (r : Decl s DeclRelation) -> Column s r -> Column s r
 sameColumn _ c = c
@@ -137,7 +153,7 @@ pathsOf rs = map (\r => case r of
 
 checked : (0 pg : Pg19Assumed) -> String -> Either String (s : CheckedSchema ** Admission s)
 checked pg text = case decodeInputBytes (bytesFromUtf8 text) of
-  NotDecoded _ => Left "the description does not decode"
+  NotDecoded u => Left ("the description does not decode: " ++ u.message)
   Decoded i => case (checkSchema pg) i of
     Done sa => Right sa
     Refused rs => Left ("refused: " ++ shownRefusals rs)
@@ -164,6 +180,7 @@ roleText (ClockStamp MicrosInt8) = "stamp int8"
 roleText (ClockStamp (MicrosRefined _ _)) = "stamp refined"
 roleText (Computed _) = "computed"
 roleText (Position _) = "position"
+roleText Accumulated = "accumulated"
 roleText Maintained = "maintained"
 roleText ReadFromPublisher = "from its publisher"
 
@@ -257,15 +274,15 @@ taggedEnforcement pg text = case (checked pg) text of
 
 -- A principal reading an enumeration by name: refused at that read, its refusal never lost to an internal error.
 principalReadsEnum : String
-principalReadsEnum = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"live\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"reader\",\"reads\":[\"Item\",\"Mode\"],\"releases\":[],\"updates\":[]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"draft\"}}},\"name\":\"mode\"}],\"selection\":[]}],\"kind\":\"rules\"},\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"mode\",\"type\":{\"kind\":\"enum\",\"name\":\"Mode\",\"only\":{\"kind\":\"every\"}}}],\"key\":{\"attributes\":[\"id\",\"mode\"],\"kind\":\"declared\"},\"kind\":\"derived\"},\"name\":\"Drafts\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":11}"
+principalReadsEnum = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"live\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"reader\",\"reads\":[\"Item\",\"Mode\"],\"releases\":[],\"updates\":[]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"draft\"}}},\"name\":\"mode\"}],\"selection\":[]}],\"kind\":\"rules\"},\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"mode\",\"type\":{\"kind\":\"enum\",\"name\":\"Mode\",\"only\":{\"kind\":\"every\"}}}],\"key\":{\"attributes\":[\"id\",\"mode\"],\"kind\":\"declared\"},\"kind\":\"derived\"},\"name\":\"Drafts\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":12}"
 
 -- Child (id, kind) onto Parent (id, kind), kind an enumeration of handles a and b: Child's kind admits both, Parent's
 -- only a. With the child side selected to kind = 'a' the pairing holds; without it Child's b has no parent.
 childSelectedOntoNarrowParent : String
-childSelectedOntoNarrowParent = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"childInParent\",\"rule\":{\"from\":{\"relation\":\"Child\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[{\"kind\":\"compare\",\"left\":{\"attribute\":\"kind\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"a\"}}}]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[]}}}],\"endpoints\":[],\"enumerations\":[{\"name\":\"Kind\",\"values\":{\"kind\":\"unordered\",\"values\":[\"a\",\"b\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"every\"}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Child\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"some\",\"values\":[\"a\"]}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Parent\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":11}"
+childSelectedOntoNarrowParent = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"childInParent\",\"rule\":{\"from\":{\"relation\":\"Child\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[{\"kind\":\"compare\",\"left\":{\"attribute\":\"kind\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"a\"}}}]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[]}}}],\"endpoints\":[],\"enumerations\":[{\"name\":\"Kind\",\"values\":{\"kind\":\"unordered\",\"values\":[\"a\",\"b\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"every\"}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Child\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"some\",\"values\":[\"a\"]}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Parent\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":12}"
 
 childWholeOntoNarrowParent : String
-childWholeOntoNarrowParent = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"childInParent\",\"rule\":{\"from\":{\"relation\":\"Child\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[]}}}],\"endpoints\":[],\"enumerations\":[{\"name\":\"Kind\",\"values\":{\"kind\":\"unordered\",\"values\":[\"a\",\"b\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"every\"}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Child\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"some\",\"values\":[\"a\"]}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Parent\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":11}"
+childWholeOntoNarrowParent = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"childInParent\",\"rule\":{\"from\":{\"relation\":\"Child\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[]}}}],\"endpoints\":[],\"enumerations\":[{\"name\":\"Kind\",\"values\":{\"kind\":\"unordered\",\"values\":[\"a\",\"b\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"every\"}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Child\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"some\",\"values\":[\"a\"]}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Parent\"}],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":12}"
 
 admitted : (0 pg : Pg19Assumed) -> String -> Bool
 admitted pg text = case (checked pg) text of
@@ -392,6 +409,97 @@ withDense name = replaceFirst "\"constraints\":["
 stepWriting : JsonPath
 stepWriting = webAt "relations" 1 ++ [AtKey "definition", AtKey "attributes", AtIndex 1, AtKey "writing"]
 
+-- An accumulated writing from `start`, an integer.
+accumulated : String -> String
+accumulated start = "{\"kind\":\"accumulated\",\"start\":{\"integer\":\"" ++ start ++ "\",\"kind\":\"integer\"}}"
+
+-- The e2e fixture with a member Line (item, at, its weight w and its running before and after, accumulated from
+-- `start`; its at written `atW`) and an owner Bag (item; its count n from 0 and its total from `start`), in the
+-- relations' canonical order: Line, Item, Bag, Tag.
+withFamily : (start : String) -> (atW : String) -> String -> String
+withFamily start atW = replaceFirst ",{\"definition\":{\"attributes\":[{\"name\":\"item\""
+    (",{\"definition\":{\"attributes\":[{\"name\":\"item\",\"type\":{\"kind\":\"refinement\",\"name\":\"ItemId\"},\"writing\":{\"kind\":\"caller\"}}"
+     ++ ",{\"name\":\"n\",\"type\":{\"kind\":\"natural\"},\"writing\":" ++ accumulated "0"
+     ++ "},{\"name\":\"total\",\"type\":{\"kind\":\"int4\"},\"writing\":" ++ accumulated start
+     ++ "}],\"key\":[\"item\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Bag\"}"
+     ++ ",{\"definition\":{\"attributes\":[{\"name\":\"item\"")
+  . replaceFirst "\"relations\":[{"
+    ("\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"after\",\"type\":{\"kind\":\"int4\"},\"writing\":" ++ accumulated start
+     ++ "},{\"name\":\"at\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"kind\":\"" ++ atW ++ "\"}}"
+     ++ ",{\"name\":\"before\",\"type\":{\"kind\":\"int4\"},\"writing\":" ++ accumulated start
+     ++ "},{\"name\":\"item\",\"type\":{\"kind\":\"refinement\",\"name\":\"ItemId\"},\"writing\":{\"kind\":\"caller\"}}"
+     ++ ",{\"name\":\"w\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"item\",\"at\"],\"kind\":\"base\""
+     ++ ",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Line\"},{")
+
+-- A side over `relation` naming `attributes`.
+sideOf : String -> List String -> String
+sideOf relation attributes =
+  "{\"relation\":\"" ++ relation ++ "\",\"terms\":[" ++ joinBy "," (map (\a => "{\"attribute\":\"" ++ a ++ "\",\"kind\":\"attribute\"}") attributes)
+  ++ "],\"where\":[]}"
+
+-- The fixture's constraints with the fold lineSum by `monoid` stepping over `step` into Bag's `end`, and the sequence
+-- lines (Line's item then at, owned by Bag counting in n), first.
+withFold : (monoid : String) -> (step : List String) -> (end : String) -> String -> String
+withFold monoid step end = replaceFirst "\"constraints\":["
+  ("\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"lineSum\",\"rule\":{\"end\":" ++ sideOf "Bag" ["item", end]
+   ++ ",\"family\":\"lines\",\"kind\":\"fold\",\"monoid\":\"" ++ monoid ++ "\",\"step\":" ++ sideOf "Line" ("item" :: step) ++ "}}"
+   ++ ",{\"disclosure\":\"hidden\",\"name\":\"lines\",\"rule\":{\"kind\":\"sequence\",\"member\":" ++ sideOf "Line" ["item", "at"]
+   ++ ",\"slots\":{\"count\":\"n\",\"owner\":\"Bag\"},\"writing\":{\"kind\":\"position\",\"order\":{\"kind\":\"unordered\"}}}},")
+
+-- A fold's step, as text.
+stepText : FoldStep s r m -> String
+stepText StepOneEach = "one"
+stepText (StepOf _ c) = userNameText (columnName c)
+
+-- The fold lineSum's and the sequence lines' checked roles, as text.
+familyOfText : (0 pg : Pg19Assumed) -> String -> String
+familyOfText pg text = case (checked pg) text of
+  Left e => e
+  Right (s ** _) => case (lookupDecl s DeclConstraint "lines", lookupDecl s DeclConstraint "lineSum") of
+    (Found l, Found f) => case (constraintRole l, constraintRole f) of
+      (SequenceOf q, FoldOf fd) =>
+        joinBy " " [ (declName q.member).name, (declName q.owner).name, userNameText (columnName q.position), userNameText (columnName q.count)
+                   , (declName fd.family).name, monoidText fd.monoid, show (identity fd.admits)
+                   , stepText fd.step
+                   , case fd.pair of { NoRunning => "-"; Running b a => userNameText (columnName b) ++ "," ++ userNameText (columnName a) }
+                   , userNameText (columnName fd.end)
+                   , show (length (checkedFolds s)), show (length (checkedSequences s))
+                   , case lookupDecl s DeclRelation "Line" of
+                       Found r => show (length (inclusionsOut r))
+                       Missing => "?" ]
+      _ => "not a sequence and a fold"
+    _ => "no lines or lineSum"
+
+-- The fold lineSum's rule node, the first constraint.
+foldRule : JsonPath
+foldRule = webAt "constraints" 0 ++ [AtKey "rule"]
+
+-- Every occurrence replaced.
+replaceAll : String -> String -> String -> String
+replaceAll old new s = pack (go (unpack s))
+  where
+    pre : List Char
+    pre = unpack old
+    go : List Char -> List Char
+    go [] = []
+    go cs@(c :: rest) = if isPrefixOf pre cs then unpack new ++ go (assert_smaller cs (drop (length pre) cs)) else c :: go rest
+
+-- The family's int4 accumulators made naturals (a count's plane).
+asNaturals : String -> String
+asNaturals = replaceAll "\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"accumulated\"" "\"type\":{\"kind\":\"natural\"},\"writing\":{\"kind\":\"accumulated\""
+
+-- Refused, every refusal at `p` with `code`.
+refusedOnlyAt : (0 pg : Pg19Assumed) -> String -> JsonPath -> String -> Bool
+refusedOnlyAt pg text p code = case (refusedAt pg) text of
+  Right rs@(_ :: _) => all (\(q, c) => andB (q == p) (c == code)) rs
+  _ => False
+
+-- Refused, one refusal at `p` with `code`.
+refusesAt : (0 pg : Pg19Assumed) -> String -> JsonPath -> String -> Bool
+refusesAt pg text p code = case (refusedAt pg) text of
+  Right rs => any (\(q, c) => andB (q == p) (c == code)) rs
+  _ => False
+
 refusedOnce : (0 pg : Pg19Assumed) -> String -> JsonPath -> String -> Bool
 refusedOnce pg text p code = case (refusedAt pg) text of
   Right [(q, c)] => andB (q == p) (c == code)
@@ -472,6 +580,41 @@ main = do
             (refusedOnce pg) (withDense "denseN" (withDense "denseN2" (withStep "position" text))) stepWriting "GZ0236")
         , ("a dense sequence written as a position over a caller-written attribute is refused GZ0236 at its writing",
             (refusedOnce pg) (withDense "denseN" (withStep "caller" text)) (webAt "constraints" 0 ++ [AtKey "rule", AtKey "writing"]) "GZ0236")
+        , ("a sequence with drawn slots and a sum fold with a running pair over it hold their typed columns",
+            (familyOfText pg) (withFold "sum" ["w", "before", "after"] "total" (withFamily "0" "position" text))
+              == "Line Bag at n lines sum 0 w before,after total 1 1 1")
+        , ("a count fold steps one per member, its accumulators naturals",
+            (familyOfText pg) (withFold "count" ["before", "after"] "total" (asNaturals (withFamily "0" "position" text)))
+              == "Line Bag at n lines count 0 one before,after total 1 1 1")
+        , ("a max fold over an int4 starts at the least int4",
+            (familyOfText pg) (withFold "max" ["w", "before", "after"] "total" (withFamily "-2147483648" "position" text))
+              == "Line Bag at n lines max -2147483648 w before,after total 1 1 1")
+        , ("a max fold over an int4 starting at 0 is refused GZ0252 at the fold, at each accumulator",
+            (refusedOnlyAt pg) (withFold "max" ["w", "before", "after"] "total" (withFamily "0" "position" text)) foldRule "GZ0252")
+        , ("a sum fold starting at 1 is refused GZ0252 at the fold",
+            (refusedOnlyAt pg) (withFold "sum" ["w", "before", "after"] "total" (withFamily "1" "position" text)) foldRule "GZ0252")
+        , ("a count fold naming a step value is refused GZ0252 at the fold",
+            (refusedOnce pg) (withFold "count" ["w", "before", "after"] "total" (withFamily "0" "position" text)) foldRule "GZ0252")
+        , ("a fold whose step does not lead with the family's group is refused GZ0252 at the fold",
+            (refusedOnce pg) (replaceFirst "\"step\":{\"relation\":\"Line\",\"terms\":[{\"attribute\":\"item\"" "\"step\":{\"relation\":\"Line\",\"terms\":[{\"attribute\":\"at\""
+                                (withFold "sum" ["w", "before", "after"] "total" (withFamily "0" "position" text))) foldRule "GZ0252")
+        , ("a fold whose family is no sequence is refused GZ0252 at its family",
+            (refusedOnce pg) (replaceFirst "\"family\":\"lines\"" "\"family\":\"taggedItem\"" (withFold "sum" ["w", "before", "after"] "total" (withFamily "0" "position" text)))
+                        (foldRule ++ [AtKey "family"]) "GZ0252")
+        , ("accumulated attributes no fold names are refused GZ0251, each at its writing",
+            (refusedAt pg) (withFold "sum" ["w"] "total" (withFamily "0" "position" text))
+              == Right [ (webAt "relations" 0 ++ [AtKey "definition", AtKey "attributes", AtIndex 0, AtKey "writing"], "GZ0251")
+                       , (webAt "relations" 0 ++ [AtKey "definition", AtKey "attributes", AtIndex 2, AtKey "writing"], "GZ0251") ])
+        , ("an accumulator a sequence and a fold both name is refused GZ0251 at its writing",
+            (refusesAt pg) (withFold "count" ["before", "after"] "n" (asNaturals (withFamily "0" "position" text)))
+                        (webAt "relations" 2 ++ [AtKey "definition", AtKey "attributes", AtIndex 1, AtKey "writing"]) "GZ0251")
+        , ("a sequence whose caller writes its positions holds them as its caller's",
+            (familyOfText pg) (replaceFirst "\"writing\":{\"kind\":\"position\",\"order\":{\"kind\":\"unordered\"}}}}," "\"writing\":{\"kind\":\"caller\"}}},"
+                                (withFold "sum" ["w", "before", "after"] "total" (withFamily "0" "caller" text)))
+              == "Line Bag at n lines sum 0 w before,after total 1 1 1")
+        , ("a sequence drawing its positions over a caller-written position is refused GZ0252 at its rule, its fold at its family",
+            (refusedAt pg) (withFold "sum" ["w", "before", "after"] "total" (withFamily "0" "caller" text))
+              == Right [(webAt "constraints" 0 ++ [AtKey "rule", AtKey "family"], "GZ0252"), (webAt "constraints" 1 ++ [AtKey "rule"], "GZ0252")])
         , ("control: a position attribute one dense sequence owns is admitted",
             (admitted pg) (withDense "denseN" (withStep "position" text)))
         , ("a watch fresh every 0 milliseconds is refused GZ0230 at its freshness",

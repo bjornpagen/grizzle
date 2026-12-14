@@ -179,6 +179,16 @@ disclosureWords = MkWords [Hidden, Disclosed] disclosureText rt
     rt Hidden = Refl
     rt Disclosed = Refl
 
+||| MonoidDesc's words.
+public export
+monoidWords : Words MonoidDesc
+monoidWords = MkWords [MonoidCount, MonoidSum, MonoidMax] monoidText rt
+  where
+    0 rt : (x : MonoidDesc) -> findWord monoidText [MonoidCount, MonoidSum, MonoidMax] (monoidText x) = Found x
+    rt MonoidCount = Refl
+    rt MonoidSum = Refl
+    rt MonoidMax = Refl
+
 ||| FirstInsert's words.
 public export
 firstInsertWords : Words FirstInsert
@@ -1293,27 +1303,30 @@ positionOrderCovers PositionUnordered = Refl
 positionOrderCovers (PositionBy _) = Refl
 
 public export
-writingArms : Arms Outer WritingDesc [[], [], [], [ExprDesc], []]
+writingArms : Arms Outer WritingDesc [[], [], [], [ExprDesc], [], [ValueDesc]]
 writingArms = ACons (arm "caller" (kind none) (\[] => WritingCaller))
             $ ACons (arm "transactionTime" (kind none) (\[] => WritingTransactionTime))
             $ ACons (arm "stamp" (kind none) (\[] => WritingStamp))
             $ ACons (arm "computed" (member "expr" (knot KExpr) $ kind none) (\[e] => WritingComputed e))
-            $ ALast (arm "position" (kind none) (\[] => WritingPosition))
+            $ ACons (arm "position" (kind none) (\[] => WritingPosition))
+            $ ALast (arm "accumulated" (kind $ member "start" (knot KValue) none) (\[v] => WritingAccumulated v))
 
 public export
-writingFrom : WritingDesc -> Choice [[], [], [], [ExprDesc], []]
+writingFrom : WritingDesc -> Choice [[], [], [], [ExprDesc], [], [ValueDesc]]
 writingFrom WritingCaller = Here []
 writingFrom WritingTransactionTime = There (Here [])
 writingFrom WritingStamp = There (There (Here []))
 writingFrom (WritingComputed e) = There (There (There (Here [e])))
 writingFrom WritingPosition = There (There (There (There (Here []))))
+writingFrom (WritingAccumulated v) = There (There (There (There (There (Here [v])))))
 
-0 writingInj : (c : Choice [[], [], [], [ExprDesc], []]) -> writingFrom (injectArms writingArms c) = c
+0 writingInj : (c : Choice [[], [], [], [ExprDesc], [], [ValueDesc]]) -> writingFrom (injectArms writingArms c) = c
 writingInj (Here []) = Refl
 writingInj (There (Here [])) = Refl
 writingInj (There (There (Here []))) = Refl
 writingInj (There (There (There (Here [_])))) = Refl
 writingInj (There (There (There (There (Here []))))) = Refl
+writingInj (There (There (There (There (There (Here [_])))))) = Refl
 
 0 writingCovers : (x : WritingDesc) -> injectArms writingArms (writingFrom x) = x
 writingCovers WritingCaller = Refl
@@ -1321,6 +1334,7 @@ writingCovers WritingTransactionTime = Refl
 writingCovers WritingStamp = Refl
 writingCovers (WritingComputed _) = Refl
 writingCovers WritingPosition = Refl
+writingCovers (WritingAccumulated _) = Refl
 
 public export
 sequenceWritingArms : Arms Outer SequenceWritingDesc [[], [PositionOrderDesc]]
@@ -1464,7 +1478,8 @@ public export
 ConstraintRuleArms : List (List Type)
 ConstraintRuleArms =
   [ [SideDesc], [SideDesc, SideDesc], [ExprDesc, Name], [RelationExprDesc], [Name], [Name, Name, SequenceWritingDesc]
-  , [SideDesc, SlotsDesc, SequenceWritingDesc], [SideDesc, NonEmpty Name, SlotsDesc, SequenceWritingDesc] ]
+  , [SideDesc, SlotsDesc, SequenceWritingDesc], [SideDesc, NonEmpty Name, SlotsDesc, SequenceWritingDesc]
+  , [SideDesc, Name, MonoidDesc, SideDesc] ]
 
 public export
 constraintRuleArms : Arms Outer ConstraintRuleDesc ConstraintRuleArms
@@ -1478,9 +1493,12 @@ constraintRuleArms =
             (\[a, r, w] => RuleDenseSequence r a w))
   $ ACons (arm "sequence" (kind $ member "member" (obj sideObj) $ member "slots" (obj slotsObj) $ member "writing" sequenceWritingS none)
             (\[m, s, w] => RuleSequence m s w))
-  $ ALast (arm "hierarchy" (kind $ member "member" (obj sideObj) $ member "root" (seq1 nameS) $ member "slots" (obj slotsObj) $
+  $ ACons (arm "hierarchy" (kind $ member "member" (obj sideObj) $ member "root" (seq1 nameS) $ member "slots" (obj slotsObj) $
                             member "writing" sequenceWritingS none)
             (\[m, r, s, w] => RuleHierarchy m s r w))
+  $ ALast (arm "fold" (member "end" (obj sideObj) $ member "family" nameS $ kind $ member "monoid" (word monoidWords) $
+                       member "step" (obj sideObj) none)
+            (\[e, f, m, s] => RuleFold f m s e))
 
 public export
 constraintRuleFrom : ConstraintRuleDesc -> Choice ConstraintRuleArms
@@ -1492,6 +1510,7 @@ constraintRuleFrom (RuleFirstWriterWinsKey r) = There (There (There (There (Here
 constraintRuleFrom (RuleDenseSequence r a w) = There (There (There (There (There (Here [a, r, w])))))
 constraintRuleFrom (RuleSequence m s w) = There (There (There (There (There (There (Here [m, s, w]))))))
 constraintRuleFrom (RuleHierarchy m s r w) = There (There (There (There (There (There (There (Here [m, r, s, w])))))))
+constraintRuleFrom (RuleFold f m s e) = There (There (There (There (There (There (There (There (Here [e, f, m, s]))))))))
 
 0 constraintRuleInj : (c : Choice ConstraintRuleArms) -> constraintRuleFrom (injectArms constraintRuleArms c) = c
 constraintRuleInj (Here [_]) = Refl
@@ -1502,6 +1521,7 @@ constraintRuleInj (There (There (There (There (Here [_]))))) = Refl
 constraintRuleInj (There (There (There (There (There (Here [_, _, _])))))) = Refl
 constraintRuleInj (There (There (There (There (There (There (Here [_, _, _]))))))) = Refl
 constraintRuleInj (There (There (There (There (There (There (There (Here [_, _, _, _])))))))) = Refl
+constraintRuleInj (There (There (There (There (There (There (There (There (Here [_, _, _, _]))))))))) = Refl
 
 0 constraintRuleCovers : (x : ConstraintRuleDesc) -> injectArms constraintRuleArms (constraintRuleFrom x) = x
 constraintRuleCovers (RuleKey _) = Refl
@@ -1512,6 +1532,7 @@ constraintRuleCovers (RuleFirstWriterWinsKey _) = Refl
 constraintRuleCovers (RuleDenseSequence _ _ _) = Refl
 constraintRuleCovers (RuleSequence _ _ _) = Refl
 constraintRuleCovers (RuleHierarchy _ _ _ _) = Refl
+constraintRuleCovers (RuleFold _ _ _ _) = Refl
 
 public export
 constraintObj : Obj ConstraintDesc

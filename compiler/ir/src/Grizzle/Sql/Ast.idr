@@ -537,6 +537,13 @@ mutual
   data AggCall : (p : Nat) -> Type where
     AggUnary : (op : AggOp) -> AggQuantifier -> (arg : SqlExpr p NotNull) -> (orderBy : List (OrderItem p)) -> AggCall p
 
+  ||| What a running aggregate accumulates over its window's rows: how many, the sum of a value, or the greatest of one.
+  public export
+  data RunningAgg : (p : Nat) -> Type where
+    RunCount : RunningAgg p
+    RunSum : SqlExpr p NotNull -> RunningAgg p
+    RunMax : SqlExpr p NotNull -> RunningAgg p
+
   ||| An SQL expression of a statement binding `p` parameters, indexed by its nullity.
   public export
   data SqlExpr : (p : Nat) -> Nullity -> Type where
@@ -588,6 +595,12 @@ mutual
     EBetween : SqlExpr p NotNull -> SqlExpr p NotNull -> SqlExpr p NotNull -> SqlExpr p NotNull
     ||| `x IS NFC NORMALIZED`: a test of the value's form, never of NULL.
     EIsNfc : SqlExpr p NotNull -> SqlExpr p NotNull
+    ||| A running aggregate through this row: `agg OVER (PARTITION BY … ORDER BY … ROWS BETWEEN UNBOUNDED PRECEDING AND
+    ||| CURRENT ROW)`. Its frame holds this row, so over a NOT NULL value it is never NULL.
+    ERunning : RunningAgg p -> (partition : List (SqlExpr p NotNull)) -> (order : List1 (OrderItem p)) -> SqlExpr p NotNull
+    ||| A running aggregate of the rows before this one (`... AND 1 PRECEDING`): NULL at a partition's first row, so it
+    ||| prints only through `ECoalesce`.
+    ERunningBefore : RunningAgg p -> (partition : List (SqlExpr p NotNull)) -> (order : List1 (OrderItem p)) -> SqlExpr p Nullable
 
   public export
   data SelectItem : (p : Nat) -> Type where
@@ -805,6 +818,13 @@ mutual
   wExpr (EInList a (b ::: bs)) = join (wExpr a) (join (wExpr b) (wExprs bs))
   wExpr (EBetween a b c) = join (wExpr a) (join (wExpr b) (wExpr c))
   wExpr (EIsNfc e) = wExpr e
+  wExpr (ERunning a ps (MkOrderItem e _ ::: os)) = join (wRunning a) (join (wExprs ps) (join (wExpr e) (wOrder os)))
+  wExpr (ERunningBefore a ps (MkOrderItem e _ ::: os)) = join (wRunning a) (join (wExprs ps) (join (wExpr e) (wOrder os)))
+
+  wRunning : RunningAgg p -> Widths
+  wRunning RunCount = none
+  wRunning (RunSum e) = join (MkWidths 1 0) (wExpr e)
+  wRunning (RunMax e) = join (MkWidths 1 0) (wExpr e)
 
   wExprs : List (SqlExpr p NotNull) -> Widths
   wExprs [] = none

@@ -475,6 +475,13 @@ mutual
   exprRefs (EInList a (b ::: bs))       acc = exprRefs a (exprRefs b (exprsRefs bs acc))
   exprRefs (EBetween a b c)             acc = exprRefs a (exprRefs b (exprRefs c acc))
   exprRefs (EIsNfc e)                   acc = exprRefs e acc
+  exprRefs (ERunning a ps (MkOrderItem e _ ::: os)) acc = runningRefs a (exprsRefs ps (exprRefs e (ordersRefs os acc)))
+  exprRefs (ERunningBefore a ps (MkOrderItem e _ ::: os)) acc = runningRefs a (exprsRefs ps (exprRefs e (ordersRefs os acc)))
+
+  runningRefs : RunningAgg ar -> Acc
+  runningRefs RunCount   acc = acc
+  runningRefs (RunSum e) acc = exprRefs e acc
+  runningRefs (RunMax e) acc = exprRefs e acc
 
   exprsRefs : List (SqlExpr ar NotNull) -> Acc
   exprsRefs []        acc = acc

@@ -158,6 +158,7 @@ rConstraint c = MkConstraint c.name c.disclosure (rule c.rule)
     rule (RuleDenial v) = RuleDenial (rRel v)
     rule (RuleSequence m s w) = RuleSequence (rSide m) s w
     rule (RuleHierarchy m s r w) = RuleHierarchy (rSide m) s r w
+    rule (RuleFold f m s e) = RuleFold f m (rSide s) (rSide e)
     rule r = r
 
 rRelation : RelationDesc -> RelationDesc
@@ -567,10 +568,11 @@ slots = MkSlots (nm "O") (nm "n")
 
 constraints : List ConstraintDesc
 constraints =
-  zipWith (\i, r => MkConstraint (nm ("c" ++ show i)) (if i == 0 then Disclosed else Hidden) r) [the Nat 0 .. 10]
+  zipWith (\i, r => MkConstraint (nm ("c" ++ show i)) (if i == 0 then Disclosed else Hidden) r) [the Nat 0 .. 13]
     [ RuleKey side, RuleInclusion side side, RuleTuple (nm "T") pred, RuleDenial body, RuleFirstWriterWinsKey (nm "T")
     , RuleDenseSequence (nm "T") (nm "n") SequenceCaller, RuleSequence side slots (SequencePosition PositionUnordered)
-    , RuleHierarchy side slots (ne (nm "b") [nm "a"]) (SequencePosition (PositionBy (nm "a"))) ]
+    , RuleHierarchy side slots (ne (nm "b") [nm "a"]) (SequencePosition (PositionBy (nm "a")))
+    , RuleFold (nm "c6") MonoidCount side side, RuleFold (nm "c6") MonoidSum side side, RuleFold (nm "c6") MonoidMax side side ]
 
 relations : List RelationDesc
 relations =
@@ -581,7 +583,8 @@ relations =
             , MkBaseAttribute (nm "c") (TypeScalar ScalarInt4) (WritingComputed pred)
             , MkBaseAttribute (nm "d") (TypeScalar ScalarInt4) WritingPosition
             , MkBaseAttribute (nm "e") (TypeScalar ScalarInt4) WritingPosition
-            , MkBaseAttribute (nm "f") (TypeScalar ScalarInt8) WritingStamp ]))
+            , MkBaseAttribute (nm "f") (TypeScalar ScalarInt8) WritingStamp
+            , MkBaseAttribute (nm "g") (TypeScalar ScalarInt4) (WritingAccumulated (ValueBoolean False)) ]))
   , MkRelation (nm "I") (DefinitionBase (ne (nm "a") []) (WriteInsertOnly (ClockUnderGroup (nm "G"))) (ne (MkBaseAttribute (nm "a") text WritingCaller) []))
   , MkRelation (nm "D") (DefinitionDerived DerivedKeyInferred heading body)
   , MkRelation (nm "K") (DefinitionDerived (DerivedKeyDeclared (ne (nm "b") [nm "a"])) heading body)

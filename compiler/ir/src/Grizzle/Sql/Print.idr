@@ -68,6 +68,8 @@ data Kw
   -- an SQL tool's cursor function
   | KForeach | KOpen | KNo | KScroll | KFetch | KExit | KMove | KForward | KClose | KNext | KRefcursor | KJsonEachText
   | KRowToJson | KArrayToJson | KArrayAppend | KBoolean
+  -- a running aggregate's window
+  | KOver | KPartition | KRows | KUnbounded | KPreceding | KCurrent
 
 ||| Punctuation.
 public export
@@ -379,6 +381,12 @@ kwText KRowToJson = "row_to_json"
 kwText KArrayToJson = "array_to_json"
 kwText KArrayAppend = "array_append"
 kwText KBoolean = "boolean"
+kwText KOver = "OVER"
+kwText KPartition = "PARTITION"
+kwText KRows = "ROWS"
+kwText KUnbounded = "UNBOUNDED"
+kwText KPreceding = "PRECEDING"
+kwText KCurrent = "CURRENT"
 kwText KPgDatabase = "pg_database"
 kwText KPgRoles = "pg_roles"
 kwText KDatacl = "datacl"
@@ -1104,6 +1112,27 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     expr (EInList a (b ::: bs)) = (at POp a <~> kw KIn <~> parens (commaSep (fst (expr b) :: args bs)), PBetween)
     expr (EBetween a lo hi) = (at POp a <~> kw KBetween <~> at POp lo <~> kw KAnd <~> at POp hi, PBetween)
     expr (EIsNfc e) = (at PBetween e <~> kws [KIs, KNfc, KNormalized], PIs)
+    expr (ERunning a ps (o ::: os)) = (running a <~> window ps o os [KCurrent, KRow], PAtom)
+    expr (ERunningBefore a ps (o ::: os)) = (running a <~> window ps o os [], PAtom)
+
+    -- a running aggregate's call
+    running : RunningAgg p -> Sql
+    running RunCount = kw KCount <+> parens (pu PStar)
+    running (RunSum e) = STok (TAgg AggSum) <+> parens (fst (expr e))
+    running (RunMax e) = STok (TAgg AggMax) <+> parens (fst (expr e))
+
+    -- `OVER (PARTITION BY … ORDER BY … ROWS BETWEEN UNBOUNDED PRECEDING AND <end>)`: through this row (CURRENT ROW), or
+    -- before it (1 PRECEDING, for an empty `end`)
+    window : List (SqlExpr p NotNull) -> OrderItem p -> List (OrderItem p) -> List Kw -> Sql
+    window ps o os end =
+      kw KOver <~> parens ((case ps of
+                              [] => neutral
+                              (q :: qs) => kws [KPartition, KBy] <~> commaSep (sortKey q :: sortKeys qs) <+> sp)
+                           <+> kws [KOrder, KBy] <~> commaSep (orderItem o :: orderItems os)
+                           <~> kws [KRows, KBetween, KUnbounded, KPreceding, KAnd]
+                           <~> (case end of
+                                  [] => STok (TInteger 1) <~> kw KPreceding
+                                  ks => kws ks))
 
     -- An operand that must bind at least as tightly as `need`.
     at : SqlPrec -> SqlExpr p n -> Sql

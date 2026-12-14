@@ -442,6 +442,7 @@ filling render p c (Computed _) = case computedColumnSql render c of
   Found o => mapOutcome GeneratedStored o
   Missing => ice (Missed (LookupMember MTerm (SubjectDecl (declPath r))))
 filling _ p _ (Position _) = notYet p "a position attribute"
+filling _ p _ Accumulated = notYet p "an accumulated attribute"
 filling _ _ _ (ClockStamp _) = Done Supplied
 filling _ _ c Maintained = ice (Unproduced ShapeMaintainedBase (SubjectDecl (declPath r)))
 filling _ _ c ReadFromPublisher = ice (Unproduced ShapeImportedColumn (SubjectDecl (declPath r)))

@@ -76,8 +76,9 @@ export interface FieldType<T extends Ty> extends Refused {
 	readonly type: (l: Lower) => D.Type
 }
 
-/** How a base attribute is written other than by its caller: a database stamp, a computed attribute, a position. */
-export type WriteKind = "transactionTime" | "stamp" | "computed" | "position"
+/** How a base attribute is written other than by its caller: a database stamp, a computed attribute, a position, an
+ * accumulator of a sequence or fold. */
+export type WriteKind = "transactionTime" | "stamp" | "computed" | "position" | "accumulated"
 
 /** A base attribute's type and how it is written: an attribute its caller writes is its FieldType alone. */
 export interface BaseField<T extends Ty, W extends WriteKind> extends FieldType<T> {

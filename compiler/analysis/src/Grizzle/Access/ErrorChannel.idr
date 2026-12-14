@@ -177,8 +177,15 @@ relationConstraints cs q = case lookupDecl cs DeclRelation q.name of
       DenseSequenceOf _ _ => []
       -- a tuple constraint over a derived relation its body proves: no write violates it
       ProvedTupleOf _ => []
+      -- a sequence's member group onto its owner's key is a native inclusion, violated as its foreign key; its slots are
+      -- written by the program appending a member, which no caller states
+      SequenceOf q => let i = q.inclusion in
+        (if mine r (nativeChild i) then [InclusionOut (declPath d) (constraintDisclosure d) (declName (nativeParent i)) (names i)] else [])
+        ++ (if mine r (nativeParent i) then [InclusionIn (declPath d) (constraintDisclosure d) (declName (nativeChild i)) (map (\(a, b) => (b, a)) (names i))] else [])
+      -- a fold's accumulators are written by the program appending its members: no write violates it
+      FoldOf _ => []
 
-||| The constraints one change can violate. Every change but a delete counts as touching every constraint of its
+||| The constraints one change can violate). Every change but a delete counts as touching every constraint of its
 ||| relation: a change may recompute filled or computed attributes beside the ones it assigns.
 itemsOf : CheckedSchema -> Change -> Outcome (List Item)
 itemsOf cs c =

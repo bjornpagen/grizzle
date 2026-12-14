@@ -131,6 +131,7 @@ writeFillOf _ _ _ AtTransactionTime = Done FilledNow
 writeFillOf s r c (ClockStamp _) = mapOutcome FilledStamped (stampFillOf s r c)
 writeFillOf _ _ _ (Computed _) = Done FilledComputed
 writeFillOf _ _ _ (Position _) = Done FilledByDatabase
+writeFillOf _ _ _ Accumulated = Done FilledByDatabase
 writeFillOf _ _ _ Maintained = Done FilledByDatabase
 writeFillOf _ _ _ ReadFromPublisher = Done FilledByDatabase
 

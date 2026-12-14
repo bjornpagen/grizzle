@@ -162,3 +162,7 @@ setWiseChecks s = mapOutcome concat (gatherAll one (declarations s DeclConstrain
       TupleOf _ _ => Done []
       DenseSequenceOf _ _ => Done []
       ProvedTupleOf _ => Done []
+      SequenceOf q => case nativeEnforcement q.inclusion of
+        AtCommit => Done [atCommitCheck q.inclusion]
+        Immediate _ => Done []
+      FoldOf _ => Done []

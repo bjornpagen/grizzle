@@ -41,6 +41,8 @@ classifiesEvery (InclusionOf _ _) = [()]
 classifiesEvery (TupleOf _ _) = [()]
 classifiesEvery (DenseSequenceOf _ _) = [()]
 classifiesEvery (ProvedTupleOf _) = [()]
+classifiesEvery (SequenceOf _) = [()]
+classifiesEvery (FoldOf _) = [()]
 
 -- bug B31 (control classifiesEvery): the error channel's hand-kept list of constraint kinds left out the overlap key (23P01), its channel unproved
 failing "forgetsOverlap is not covering"

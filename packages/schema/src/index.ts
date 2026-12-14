@@ -172,6 +172,8 @@ export {
 	select,
 	sequence,
 	slots,
+	fold,
+	Monoid,
 	sql,
 	stable,
 	sum,
@@ -517,6 +519,17 @@ export const position: BaseField<Prim<"natural">, "position"> = written(
 	() => ({ kind: "position" }),
 	[]
 )
+
+/**
+ * An accumulator of the one sequence or fold that names it (a sequence's count, a fold's end, before or after), written
+ * by the program appending the family's members, never by its caller, from `start`: its monoid's identity on its type
+ * (0 for count and sum, the type's least value for max), the value it holds over no member.
+ */
+export const accumulated = <T extends Prim<"int2" | "int4" | "int8" | "natural">>(
+	type: FieldType<T>,
+	start: bigint
+): BaseField<T, "accumulated"> =>
+	written(type, "accumulated", () => ({ kind: "accumulated", start: { kind: "integer", integer: start.toString() } }), [])
 
 /**
  * A computed attribute (a generated column): its type and its expression over the tuple's stored attributes, the row

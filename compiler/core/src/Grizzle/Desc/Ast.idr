@@ -763,6 +763,10 @@ data WritingDesc : Type where
   WritingComputed : (expr : ExprDesc) -> WritingDesc
   ||| A position its sequence constraint owns (SequencePosition).
   WritingPosition : WritingDesc
+  ||| An accumulator of the one fold that names it (RuleFold): an owner's end, or a member's before or after, written
+  ||| by the program that appends the fold's members, never by its caller. `start` is the value it holds over no
+  ||| member, the fold's monoid's identity on its type, which the checker requires it to be.
+  WritingAccumulated : (start : ValueDesc) -> WritingDesc
 
 public export
 record BaseAttributeDesc where
@@ -846,6 +850,17 @@ record SlotsDesc where
   owner : Name
   count : Name
 
+||| The closed monoids a fold combines by: count adds one per member and reads no step value, sum adds the step value,
+||| max keeps the greater. count and sum are groups (a step has an inverse), max is a monoid only.
+public export
+data MonoidDesc = MonoidCount | MonoidSum | MonoidMax
+
+public export
+monoidText : MonoidDesc -> String
+monoidText MonoidCount = "count"
+monoidText MonoidSum = "sum"
+monoidText MonoidMax = "max"
+
 public export
 data ConstraintRuleDesc : Type where
   RuleKey : (side : SideDesc) -> ConstraintRuleDesc
@@ -861,6 +876,12 @@ data ConstraintRuleDesc : Type where
   ||| `root` a sequence.
   RuleHierarchy : (member : SideDesc) -> (slots : SlotsDesc) -> (root : NonEmpty Name) -> (writing : SequenceWritingDesc)
                -> ConstraintRuleDesc
+  ||| A fold: the members of `family` (a sequence constraint of the layer) combined by `monoid` in slot order, each
+  ||| owner's result in its end. `step` is over the family's member relation: its group's attributes (the family's
+  ||| member terms before the position), then the step value (none for count), then none or one (before, after) pair
+  ||| of accumulated attributes; `end` is over the family's owner: its primary key's attributes, then one accumulated
+  ||| attribute.
+  RuleFold : (family : Name) -> (monoid : MonoidDesc) -> (step : SideDesc) -> (end : SideDesc) -> ConstraintRuleDesc
 
 ||| Whether a write the constraint refuses may disclose that a tuple its caller cannot read exists: `Disclosed` is the
 ||| author's declaration; `Hidden` the engine proves of every write.
@@ -1726,7 +1747,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 11
+formatVersion = 12
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

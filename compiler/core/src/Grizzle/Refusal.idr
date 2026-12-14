@@ -266,6 +266,49 @@ data PositionRule : Type where
   PositionByItself : PositionRule
   PositionByUnkeyed : (key : NonEmpty String) -> PositionRule
 
+||| What is wrong with who owns an accumulated attribute: no fold names it, or two do.
+public export
+data AccumulatorFault = AccumulatorUnowned | AccumulatorOwnedTwice
+
+||| Why a sequence or a fold is refused: the rule of its family, its sides or its accumulators it breaks. A sequence is
+||| the count fold of its members: its owner's count accumulates one per member, each member's position the count
+||| before it.
+public export
+data FamilyRule : Type where
+  ||| A sequence's member terms do not end with a position after a group that pairs, in order and type, with its
+  ||| owner's primary key.
+  SequenceGroupNotOwnerKey : FamilyRule
+  ||| A sequence's position is no natural written as the sequence states, or its count no natural written as accumulated
+  ||| from 0.
+  SequenceSlotsMiswritten : FamilyRule
+  ||| Its `family` names no sequence constraint of its layer.
+  FoldFamilyNotSequence : (family : String) -> FamilyRule
+  ||| Its `family` names a sequence of its layer that is refused.
+  FoldFamilyRefused : (family : String) -> FamilyRule
+  ||| Its step is over another relation than its family's member.
+  FoldStepNotMember : FamilyRule
+  ||| Its end is over another relation than its family's owner.
+  FoldEndNotOwner : FamilyRule
+  ||| A side term other than a plain attribute, or a side filtered by a `where`.
+  FoldSideNotPlain : FamilyRule
+  ||| Its step does not lead with its family's group, in the family's order.
+  FoldStepNotGrouped : FamilyRule
+  ||| Its end does not lead with its owner's primary key, in the key's order.
+  FoldEndNotKeyed : FamilyRule
+  ||| Its step names a value where its monoid reads none (count) or none where it reads one, or after the value names
+  ||| other than nothing or one (before, after) pair.
+  FoldStepShape : (monoid : MonoidDesc) -> FamilyRule
+  ||| Its end names other than one attribute after its owner's key.
+  FoldEndShape : FamilyRule
+  ||| Its monoid admits no plane of its step value's type.
+  FoldCarrier : (monoid : MonoidDesc) -> (value : String) -> FamilyRule
+  ||| An accumulator of another type than its plane's.
+  FoldPlaneType : (attribute : String) -> (plane : TypeSpelling) -> FamilyRule
+  ||| An accumulator not written as accumulated.
+  FoldNotAccumulated : (attribute : String) -> FamilyRule
+  ||| An accumulator whose start is not its monoid's identity on its type.
+  FoldStartNotIdentity : (attribute : String) -> FamilyRule
+
 ||| Why a program of a role is refused by the access proofs.
 public export
 data AccessReason : Type where
@@ -601,6 +644,10 @@ data RefusalKind : Type where
   ||| A position attribute of a relation with no owner, two owners, or an owner over an attribute not written as a
   ||| position: refused at the attribute's writing (none, two) or at the owner's writing (over another writing).
   PositionOwnership : (relation : QualName) -> (fault : PositionFault) -> RefusalKind
+  ||| An accumulated attribute no fold names, or two do: refused at its writing.
+  AccumulatorOwnership : (relation : QualName) -> (attribute : String) -> (fault : AccumulatorFault) -> RefusalKind
+  ||| A sequence or fold its family, sides or accumulators do not admit (FamilyRule): refused at its rule.
+  FamilyRefused : (constraint : QualName) -> (rule : FamilyRule) -> RefusalKind
   ||| A schema layer extending a layer the description does not hold.
   UnknownBaseLayer : (base : String) -> RefusalKind
   ||| A layer the installation lists that its root does not reach through bases.
@@ -842,6 +889,8 @@ data RefusalTag : Type where
   TagDeclaredTwice : RefusalTag
   TagTypeNameShared : RefusalTag
   TagPositionOwnership : RefusalTag
+  TagAccumulatorOwnership : RefusalTag
+  TagFamilyRefused : RefusalTag
   TagUnknownDeclaration : RefusalTag
   TagNameTooLong : RefusalTag
   TagPartialOperation : RefusalTag
@@ -960,6 +1009,8 @@ tagCode TagUnknownAttribute = MkBelow32 103 Refl
 tagCode TagDeclaredTwice = MkBelow32 104 Refl
 tagCode TagTypeNameShared = MkBelow32 120 Refl
 tagCode TagPositionOwnership = MkBelow32 236 Refl
+tagCode TagAccumulatorOwnership = MkBelow32 251 Refl
+tagCode TagFamilyRefused = MkBelow32 252 Refl
 tagCode TagUnknownDeclaration = MkBelow32 105 Refl
 tagCode TagNameTooLong = MkBelow32 106 Refl
 tagCode TagPartialOperation = MkBelow32 520 Refl
@@ -1140,6 +1191,8 @@ codeOwner 222 = OwnedBy TagStampClockDisagrees
 codeOwner 223 = OwnedBy TagWatchReadsClock
 codeOwner 224 = OwnedBy TagWatchCallsFunction
 codeOwner 236 = OwnedBy TagPositionOwnership
+codeOwner 251 = OwnedBy TagAccumulatorOwnership
+codeOwner 252 = OwnedBy TagFamilyRefused
 codeOwner 301 = OwnedBy TagKeyTooWide
 codeOwner 302 = OwnedBy TagUnboundedKeyText
 codeOwner 303 = OwnedBy TagKeyRepeatsAttribute
@@ -1202,6 +1255,8 @@ codesDistinct TagUnknownAttribute = Refl
 codesDistinct TagDeclaredTwice = Refl
 codesDistinct TagTypeNameShared = Refl
 codesDistinct TagPositionOwnership = Refl
+codesDistinct TagAccumulatorOwnership = Refl
+codesDistinct TagFamilyRefused = Refl
 codesDistinct TagUnknownDeclaration = Refl
 codesDistinct TagNameTooLong = Refl
 codesDistinct TagPartialOperation = Refl
@@ -1324,6 +1379,8 @@ outsideCliBand TagUnknownAttribute = Refl
 outsideCliBand TagDeclaredTwice = Refl
 outsideCliBand TagTypeNameShared = Refl
 outsideCliBand TagPositionOwnership = Refl
+outsideCliBand TagAccumulatorOwnership = Refl
+outsideCliBand TagFamilyRefused = Refl
 outsideCliBand TagUnknownDeclaration = Refl
 outsideCliBand TagNameTooLong = Refl
 outsideCliBand TagPartialOperation = Refl
@@ -1442,6 +1499,8 @@ refusalTag (UnknownAttribute _ _ _) = TagUnknownAttribute
 refusalTag (DeclaredTwice _ _ _) = TagDeclaredTwice
 refusalTag (TypeNameShared _ _ _) = TagTypeNameShared
 refusalTag (PositionOwnership _ _) = TagPositionOwnership
+refusalTag (AccumulatorOwnership _ _ _) = TagAccumulatorOwnership
+refusalTag (FamilyRefused _ _) = TagFamilyRefused
 refusalTag (UnknownDeclaration _ _ _) = TagUnknownDeclaration
 refusalTag (NameTooLong _) = TagNameTooLong
 refusalTag (PartialOperation _ _) = TagPartialOperation

@@ -361,6 +361,42 @@ formatRefusalKind (ReservedName (GeneratedProgram n)) = quoted n ++ " is the nam
 formatRefusalKind (ReservedName (SystemColumn c)) = quoted (systemColumnName c) ++ " is a PostgreSQL system column's name, which no attribute may take; rename the attribute"
 formatRefusalKind (DeclaredTwice k n first) =
   declKindWord k ++ " " ++ qual n ++ " is declared twice: first in schema layer " ++ quoted (schemaText first) ++ "; rename one"
+formatRefusalKind (AccumulatorOwnership r a AccumulatorUnowned) =
+  "the accumulated attribute " ++ quoted a ++ " of " ++ qual r ++ " is named by no fold; name it in its fold's step or end, or write it otherwise"
+formatRefusalKind (AccumulatorOwnership r a AccumulatorOwnedTwice) =
+  "the accumulated attribute " ++ quoted a ++ " of " ++ qual r ++ " is named by two folds; an accumulator holds one fold's running value"
+formatRefusalKind (FamilyRefused f SequenceGroupNotOwnerKey) =
+  "the sequence " ++ qual f ++ "'s member terms are not its group then its position, its group pairing in order and type with its owner's primary key"
+formatRefusalKind (FamilyRefused f SequenceSlotsMiswritten) =
+  "the sequence " ++ qual f ++ "'s slots are not its: its position a natural written as the sequence states, its count a natural written as accumulated from 0"
+formatRefusalKind (FamilyRefused f (FoldFamilyNotSequence family)) =
+  "the fold " ++ qual f ++ " names the family " ++ quoted family ++ ", which is no sequence constraint of its layer"
+formatRefusalKind (FamilyRefused f (FoldFamilyRefused family)) =
+  "the fold " ++ qual f ++ " is over the sequence " ++ quoted family ++ ", which is refused; admit the sequence first"
+formatRefusalKind (FamilyRefused f FoldStepNotMember) =
+  "the fold " ++ qual f ++ " steps over another relation than its family's member"
+formatRefusalKind (FamilyRefused f FoldEndNotOwner) =
+  "the fold " ++ qual f ++ " ends in another relation than its family's owner"
+formatRefusalKind (FamilyRefused f FoldSideNotPlain) =
+  "the fold " ++ qual f ++ " has a side term other than a plain attribute, or a side filtered by a where: a fold's sides name attributes alone"
+formatRefusalKind (FamilyRefused f FoldStepNotGrouped) =
+  "the fold " ++ qual f ++ "'s step does not lead with its family's group, in the family's order"
+formatRefusalKind (FamilyRefused f FoldEndNotKeyed) =
+  "the fold " ++ qual f ++ "'s end does not lead with its owner's primary key, in the key's order"
+formatRefusalKind (FamilyRefused f (FoldStepShape m)) =
+  "the fold " ++ qual f ++ "'s step is not its group, then " ++ (case m of { MonoidCount => "no value (count reads none)"; _ => "its value" })
+    ++ ", then none or one (before, after) pair of accumulated attributes"
+formatRefusalKind (FamilyRefused f FoldEndShape) =
+  "the fold " ++ qual f ++ "'s end is not its owner's key then one accumulated attribute"
+formatRefusalKind (FamilyRefused f (FoldCarrier m v)) =
+  "the fold " ++ qual f ++ "'s monoid " ++ quoted (monoidText m) ++ " admits no value of the type of its step value " ++ quoted v
+    ++ ": count counts into a natural, sum adds an exact integer, max keeps the greater integer"
+formatRefusalKind (FamilyRefused f (FoldPlaneType a t)) =
+  "the accumulator " ++ quoted a ++ " of the fold " ++ qual f ++ " is not of its plane's type " ++ quoted (spellingText t)
+formatRefusalKind (FamilyRefused f (FoldNotAccumulated a)) =
+  "the attribute " ++ quoted a ++ " the fold " ++ qual f ++ " accumulates in is not written as accumulated"
+formatRefusalKind (FamilyRefused f (FoldStartNotIdentity a)) =
+  "the accumulator " ++ quoted a ++ " of the fold " ++ qual f ++ " does not start at its monoid's identity on its type"
 formatRefusalKind (PositionOwnership r PositionUnowned) =
   "a position attribute of " ++ qual r ++ " that no dense sequence, sequence or hierarchy written as its position owns; declare its owner"
 formatRefusalKind (PositionOwnership r PositionOwnedTwice) =

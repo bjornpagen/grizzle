@@ -229,7 +229,8 @@ const relation = rec({
 						transactionTime: {},
 						stamp: {},
 						computed: { expr },
-						position: {}
+						position: {},
+						accumulated: { start: value }
 					})
 				})
 			)
@@ -263,7 +264,8 @@ const constraint = rec({
 		firstWriterWinsKey: { relation: str },
 		denseSequence: { relation: str, attribute: str, writing: sequenceWriting },
 		sequence: { member: side, slots, writing: sequenceWriting },
-		hierarchy: { member: side, slots, root: seq1(str), writing: sequenceWriting }
+		hierarchy: { member: side, slots, root: seq1(str), writing: sequenceWriting },
+		fold: { family: str, monoid: oneOf(["count", "sum", "max"]), step: side, end: side }
 	})
 })
 
