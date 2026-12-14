@@ -562,14 +562,42 @@ const placeOf = (crossing: CrossingAt, ordinal: FolderOrdinal): "before" | "cros
 }
 
 /**
- * How each folder names its roles (core/identity.ts RoleNaming), by its name: the folders up to and including the
- * installation's crossing to keys name them as a grizzle before keys did, under the leads its renames read, a fact of
- * the folder's own files, never of a pattern; every folder after it, and every folder of a history with no such
- * crossing, by the key (`keyed`).
+ * How a committed history names its roles, folder by folder (core/identity.ts RoleNaming), the one decision `grizzle
+ * migrate` and `grizzle check` read committed statements by: `crossed`, a history at this grizzle's format, whose folders
+ * up to and including its crossing to keys (CrossingAt) name their roles as a grizzle before keys did, under the leads
+ * the crossing's own renames read, and every later folder, or every folder of a history with no crossing, by the key;
+ * or `beforeKeys`, a history whose committed snapshot is still at a format before keys and so holds no crossing yet,
+ * every folder of which names its roles under `leads`, the lead its record's installed level gave them (the lead the
+ * crossing generate drafts reads too), never one read off the folders' text.
  */
+export type HistoryNaming =
+	| { readonly kind: "crossed"; readonly crossing: CrossingAt }
+	| { readonly kind: "beforeKeys"; readonly leads: Arr.NonEmptyReadonlyArray<string> }
+
+/** The naming of a history at this grizzle's format, by its folders (HistoryNaming `crossed`). */
+export const historyNamingOf = (sources: ReadonlyArray<FolderSource>): HistoryNaming => ({
+	kind: "crossed",
+	crossing: crossingAtOf(sources)
+})
+
+/**
+ * The naming of a history whose committed snapshot is at a format before keys (HistoryNaming `beforeKeys`), by its
+ * record as crossed to this grizzle's (deploy/snapshot/read.ts crossSnapshot): every folder names its roles under the
+ * record's installed level's schema, the last of its levels, the lead a grizzle before keys gave every role.
+ */
+export const beforeKeysNaming = (crossed: DeploySnapshot): HistoryNaming => ({
+	kind: "beforeKeys",
+	leads: [Arr.lastNonEmpty(crossed.levels).schema]
+})
+
+/** How the folder named `name` of a history of naming `naming` names its roles. */
 const folderNaming =
-	(crossing: CrossingAt) =>
+	(naming: HistoryNaming) =>
 	(name: string): RoleNaming => {
+		if (naming.kind === "beforeKeys") {
+			return { kind: "former", leads: naming.leads }
+		}
+		const { crossing } = naming
 		const parsed = parseFolderName(name)
 		return crossing.kind === "at" && parsed !== undefined && placeOf(crossing, parsed.ordinal) !== "after"
 			? { kind: "former", leads: crossing.leads }
@@ -578,17 +606,18 @@ const folderNaming =
 
 /**
  * A schema's committed folders, as the command line read them, parsed once, offline, under the schema `owner` their
- * meta.json must be the meta of, in ordinal order, which is the chain's order: each folder as committedFolder parses it, or
- * every fault of every folder. It is the one parse of committed files, which `grizzle check` reports every fault of
- * (cli/files-check.ts) and committedTarget proves a target by.
+ * meta.json must be the meta of and the history's naming `naming`, in ordinal order, which is the chain's order: each
+ * folder as committedFolder parses it, or every fault of every folder. It is the one parse of committed files, which
+ * `grizzle check` reports every fault of (cli/files-check.ts) and committedTarget proves a target by.
  */
 export const committedFolders = (
 	owner: MetaOwner,
-	sources: ReadonlyArray<FolderSource>
+	sources: ReadonlyArray<FolderSource>,
+	naming: HistoryNaming
 ): Parsed<ReadonlyArray<FolderOf<VariableStatement>>> => {
 	const seen = new Set<string>()
 	const folders: Array<Parsed<FolderOf<VariableStatement>>> = []
-	const namingOf = folderNaming(crossingAtOf(sources))
+	const namingOf = folderNaming(naming)
 	for (const source of sources) {
 		folders.push(committedFolder(owner, source, seen.has(source.name), namingOf(source.name)))
 		seen.add(source.name)
@@ -606,7 +635,7 @@ export const committedTarget = (
 	target: MigrationTarget
 ): Result.Result<CommittedTarget, Arr.NonEmptyReadonlyArray<FileFault>> => {
 	const key = targetKey(target)
-	return Result.map(committedFolders({ key }, target.folders), (folders) =>
+	return Result.map(committedFolders({ key }, target.folders, historyNamingOf(target.folders)), (folders) =>
 		committed({ key, snapshot: target.snapshot, folders, crossing: crossingAtOf(target.folders) })
 	)
 }

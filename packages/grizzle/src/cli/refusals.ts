@@ -135,6 +135,11 @@ export const refusalText = {
 		fix: "restore them from git"
 	},
 	snapshotFormat: formatRefusal.snapshot,
+	snapshotNeedsCrossing: {
+		problem:
+			"snapshot.json records a format before installation keys, which grizzle generate crosses: the crossing to keys is not drafted yet",
+		fix: "run grizzle generate, which crosses the committed snapshot to this grizzle's format and drafts the migration that carries the installation and its data, with --rename for each level and login the keys rename, then grizzle check"
+	},
 	metaFormat: formatRefusal.meta,
 	unreadableMeta: {
 		problem: "meta.json does not decode as a migration's meta.json, or names another schema",
