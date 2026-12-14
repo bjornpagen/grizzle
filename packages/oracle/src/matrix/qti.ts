@@ -2,6 +2,8 @@ import type { Requirement } from "#oracle/matrix/types.ts"
 
 /** The QTI database's checkout: qti-pie at its tip, its timeback installation the database QTI-service runs. */
 const q = "qti-pie@59868524"
+/** qti-pie T1, what QTI-service serves (metis 3e6661a83d vendors it byte for byte). */
+const t1 = "qti-pie@1e9f4c6a"
 /** QTI-service's checkout: metis main at the hub. */
 const s = "metis@720154cd"
 /** The construct audit the schema rows (QTI-001..QTI-033) cite: qti-pie@59868524's three configurations dumped by
@@ -410,6 +412,90 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		coverage: {
 			kind: "open",
 			status: `missing: Desc's query source binds scalar arguments alone, so the importer leaves 212 timeback declarations out (2,438 entries of its gap list, ${programsAudit}); NEXT-API ruled RelationArgument (Source query gains relations [{ name, body }]), landing with C-DESC's Idris side; then the importer, Check.Schema's binding checks, Lower.Read, and QTI-036 for the pattern columns it forwards`
+		}
+	},
+	{
+		id: "QTI-038",
+		consumer: "qti",
+		need: "A rule tests a stored key against the caller's set: a semijoin or antijoin whose source is the program's own relation parameter, refused for another program's.",
+		caller: `${t1}:packages/timeback/src/filters.ts:2765 filterIdentifiersCountOf`,
+		owner: "NEXT-API",
+		coverage: {
+			kind: "tested",
+			proof: "finite search",
+			tests: ["test/unit/schema/qti.test.ts#aRelationParameterIsCheckedAgainstItsDeclaration"]
+		}
+	},
+	{
+		id: "QTI-039",
+		consumer: "qti",
+		need: "A query or derived relation is a union of rules (several arms), each arm with its own atoms, selection and head.",
+		caller: `${t1}:packages/timeback/src/logins.ts:1154 mediaUrlsOf`,
+		owner: "NEXT-API",
+		coverage: {
+			kind: "open",
+			status:
+				"missing: the public API builds one rule a program (427 timeback declarations left out by the port at next 27c1dd99)"
+		}
+	},
+	{
+		id: "QTI-040",
+		consumer: "qti",
+		need: "An attribute's type is a subset of an enumeration (v1 closedId(DocumentRoot, { only: [\"item\"] })), its values the subset's.",
+		caller: `${t1}:packages/pantry/src/qti/declarations.ts:146 ItemMode.root`,
+		owner: "NEXT-API",
+		coverage: {
+			kind: "open",
+			status:
+				"missing: Enumeration offers .one and .set only (25 declarations, and 113 atoms and 80 constraints over them, left out by the port)"
+		}
+	},
+	{
+		id: "QTI-041",
+		consumer: "qti",
+		need: "A key or inclusion side is a selection of its relation (Side.where), as typedDeclarations is DeclarationName where cardinality <> 'record'.",
+		caller: `${t1}:packages/pantry/src/qti/declarations.ts:170 typedDeclarations`,
+		owner: "NEXT-API",
+		coverage: {
+			kind: "open",
+			status:
+				"missing: g.cols has no where (59 constraints left out by the port); NEXT-API's g.colsWhere is in progress"
+		}
+	},
+	{
+		id: "QTI-042",
+		consumer: "qti",
+		need: "A transaction-time attribute may be of an int8 refinement in microseconds (DocumentChange.at, v1 microseconds), strictly rising per lock group key, and may be read as an expression.",
+		caller: `${t1}:packages/timeback/src/schema.ts:620 DocumentChange.at`,
+		owner: "NEXT-API",
+		coverage: {
+			kind: "open",
+			status:
+				"missing: g.transactionTime is a timestamp field only and no expression reads the transaction time (the port prints DocumentChange.at as timestamp; 3 declarations left out)"
+		}
+	},
+	{
+		id: "QTI-043",
+		consumer: "qti",
+		need: "Every Expr a builder makes is usable only in the program, policy or guard whose callback made it, refused at the consuming call elsewhere.",
+		caller: `${t1}:packages/timeback/src/filters.ts:2765 filterIdentifiersCountOf`,
+		owner: "NEXT-API",
+		coverage: {
+			kind: "open",
+			status:
+				"missing: an Expr leaked by a closure lowers in another program unrefused (Neon, research CONSUMER-QTI/neon/semijoin-param); NEXT-API marks each Expr with the callback that made it"
+		}
+	},
+	{
+		id: "QTI-044",
+		consumer: "qti",
+		need: "QTI's whole timeback configuration states through next's public schema API, each declaration equal to the one v1 describes.",
+		caller: `${t1}:packages/timeback/grizzle.config.ts:1 config`,
+		owner: "NEXT-API",
+		coverage: {
+			kind: "open",
+			status:
+				"open: 2,163 of 2,909 declarations print at next 163e0d58, every printed node equal to oracle import's but three; the rest wait on QTI-036, 037 and 039-042"
 		}
 	}
 ]
