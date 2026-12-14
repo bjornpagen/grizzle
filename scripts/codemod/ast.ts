@@ -48,3 +48,50 @@ export const memberName = (n: AstNode | undefined): string | undefined =>
 	n?.type === "MemberExpression" && Reflect.get(n, "computed") === false
 		? identName(child(n, "property"))
 		: undefined
+
+/** Through `as` and `satisfies`: the expression they type. */
+export const bare = (n: AstNode | undefined): AstNode | undefined =>
+	n !== undefined && (n.type === "TSAsExpression" || n.type === "TSSatisfiesExpression")
+		? bare(child(n, "expression"))
+		: n
+
+/**
+ * An object literal's fields, by name, each its value: through a module constant it names (`courseFields`) and the
+ * spreads of constants it holds (`{ ...section, at }`), `constant` resolving a name; none where a field is computed.
+ */
+export const objectFields = (
+	n: AstNode | undefined,
+	constant: (name: string) => AstNode | undefined
+): ReadonlyArray<readonly [string, AstNode]> | undefined => {
+	const id = identName(n)
+	const object = bare(id === undefined ? n : constant(id))
+	if (object?.type !== "ObjectExpression") {
+		return undefined
+	}
+	const out: Array<readonly [string, AstNode]> = []
+	for (const p of childList(object, "properties")) {
+		if (p.type === "SpreadElement") {
+			const spread = objectFields(child(p, "argument"), constant)
+			if (spread === undefined) {
+				return undefined
+			}
+			for (const field of spread) {
+				out.push(field)
+			}
+			continue
+		}
+		const k = child(p, "key")
+		const name = identName(k) ?? stringValue(k)
+		const value = child(p, "value")
+		if (
+			p.type !== "Property" ||
+			Reflect.get(p, "computed") === true ||
+			name === undefined ||
+			value === undefined
+		) {
+			return undefined
+		}
+		out.push([name, value])
+	}
+	return out
+}

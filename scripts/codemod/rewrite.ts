@@ -44,6 +44,7 @@ import {
 	childrenOf,
 	identName,
 	memberName,
+	objectFields,
 	stringValue
 } from "#scripts/codemod/ast.ts"
 import { editsOf } from "#scripts/codemod/edits.ts"
@@ -934,22 +935,8 @@ export const rewrite = (
 	const mutableOf = new Map<string, Unit>()
 	const lawNames = new Map<AstNode, string>()
 
-	const fieldsOf = (heading: AstNode): ReadonlyArray<readonly [string, string]> | undefined => {
-		if (heading.type !== "ObjectExpression") {
-			return undefined
-		}
-		const out: Array<readonly [string, string]> = []
-		for (const p of childList(heading, "properties")) {
-			const k = child(p, "key")
-			const v = child(p, "value")
-			const name = identName(k) ?? stringValue(k)
-			if (p.type !== "Property" || name === undefined || v === undefined) {
-				return undefined
-			}
-			out.push([name, original(v)])
-		}
-		return out
-	}
+	const fieldsOf = (heading: AstNode): ReadonlyArray<readonly [string, string]> | undefined =>
+		objectFields(heading, (name) => constants.get(name))?.map(([k, v]) => [k, original(v)] as const)
 
 	/** The top-level statement a node stands in. */
 	const statementOf = (n: AstNode): AstNode => {
@@ -1159,25 +1146,32 @@ export const rewrite = (
 		}
 	}
 
-	/** Imports a lock group module's group into this module, once, after its last import. */
+	/** Imports (or re-exports) names of another module, once each, after this module's last import. */
 	const imported = new Set<string>()
-	const importGroup = (group: GroupRef): void => {
-		if (imported.has(group.name)) {
+	const importFrom = (
+		module: string,
+		names: ReadonlyArray<string>,
+		how: "import" | "export"
+	): void => {
+		const fresh = names.filter((n) => !imported.has(`${how}:${n}`))
+		if (fresh.length === 0) {
 			return
 		}
-		imported.add(group.name)
+		fresh.forEach((n) => imported.add(`${how}:${n}`))
 		const last = childList(program, "body")
 			.filter((d) => d.type === "ImportDeclaration")
 			.at(-1)
-		const path = relative(dirname(file), group.module)
+		const path = relative(dirname(file), module)
 		const specifier = path.startsWith(".") ? path : `./${path}`
-		ms.appendLeft(
-			last?.end ?? 0,
-			`${last === undefined ? "" : "\n"}import { ${group.name} } from ${JSON.stringify(specifier)}${last === undefined ? "\n" : ""}`
-		)
+		const line = `${how} { ${fresh.join(", ")} } from ${JSON.stringify(specifier)}`
+		ms.appendLeft(last?.end ?? 0, last === undefined ? `${line}\n` : `\n${line}`)
+	}
+	/** Imports a lock group module's group. */
+	const importGroup = (group: GroupRef): void => {
+		importFrom(group.module, [group.name], "import")
 	}
 
-	/** Removes an element of an array literal with its separator. */
+	/** Removes an element of an array literal with the separator after it (the last leaves a trailing comma). */
 	const removeElement = (n: AstNode): boolean => {
 		const p = parents.get(n)
 		if (p?.type !== "ArrayExpression") {
@@ -1186,14 +1180,7 @@ export const rewrite = (
 		const elements = childList(p, "elements")
 		const i = elements.indexOf(n)
 		const next = elements[i + 1]
-		const prev = elements[i - 1]
-		if (next !== undefined) {
-			ms.remove(n.start, next.start)
-		} else if (prev !== undefined) {
-			ms.remove(prev.end, n.end)
-		} else {
-			ms.remove(n.start, n.end)
-		}
+		ms.remove(n.start, next === undefined ? n.end : next.start)
 		return true
 	}
 
@@ -2361,6 +2348,15 @@ export const rewrite = (
 	plan()
 	declareGroups()
 	visit(program, undefined)
+	for (const group of project.movedFrom(file)) {
+		for (const moved of group.moved) {
+			ms.remove(moved.start, source.startsWith("\n", moved.end) ? moved.end + 1 : moved.end)
+			importFrom(group.module, moved.names, "import")
+			if (moved.exported) {
+				importFrom(group.module, moved.names, "export")
+			}
+		}
+	}
 	for (const pc of paramConsts) {
 		if (inGap(pc.declarator)) {
 			continue

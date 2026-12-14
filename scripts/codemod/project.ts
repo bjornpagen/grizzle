@@ -16,7 +16,8 @@ import {
 	childrenOf,
 	identName,
 	memberName,
-	stringValue
+	stringValue,
+	objectFields
 } from "#scripts/codemod/ast.ts"
 import { resolveImport } from "#scripts/codemod/resolve.ts"
 import type { ModuleTree } from "#scripts/codemod/syntax.ts"
@@ -44,6 +45,8 @@ export interface Project {
 	readonly groupOfRelation: (file: string, binding: string) => GroupRef | undefined
 	/** Whether a `g.mutable(local)` here names a relation a lock group module holds. */
 	readonly isGrouped: (file: string, local: string) => boolean
+	/** The lock group module a module's unit moved its key types into, with the declarations moved. */
+	readonly movedFrom: (file: string) => ReadonlyArray<GroupModule>
 	/** Each lock group module to write: its path, its export, and the v1 unit it is written from (as a module). */
 	readonly groupModules: ReadonlyArray<GroupModule>
 }
@@ -56,6 +59,13 @@ export interface GroupRef {
 
 export interface GroupModule extends GroupRef {
 	readonly v1: string
+	/** The unit module's declarations the group module now holds (its key types and what they read), by their range. */
+	readonly moved: ReadonlyArray<{
+		readonly start: number
+		readonly end: number
+		readonly names: ReadonlyArray<string>
+		readonly exported: boolean
+	}>
 }
 
 /** A parameter bound to the database's clock: in milliseconds or microseconds, typed by a domain or not. */
@@ -107,6 +117,7 @@ export const noProject: Project = {
 	clockOf: () => ({ kind: "unclocked" }),
 	groupOfUnit: () => undefined,
 	groupOfRelation: () => undefined,
+	movedFrom: () => [],
 	isGrouped: () => false,
 	groupModules: []
 }
@@ -138,6 +149,8 @@ interface Module {
 	readonly mutables: ReadonlyArray<string>
 	readonly ns: ReadonlySet<string>
 	readonly bindings: ReadonlyMap<string, AstNode>
+	/** Each top-level binding's statement (an exported one's `export` among it). */
+	readonly statements: ReadonlyMap<string, AstNode>
 	readonly imports: ReadonlyMap<string, { readonly from: string; readonly name: string }>
 	readonly entries: ReadonlyArray<{ readonly key: string; readonly value: AstNode }>
 	readonly loginWorkloads: ReadonlyArray<string>
@@ -148,6 +161,7 @@ const moduleOf = (file: string, text: string, program: AstNode): Module => {
 	const ns = new Set<string>()
 	const imports = new Map<string, { readonly from: string; readonly name: string }>()
 	const bindings = new Map<string, AstNode>()
+	const statements = new Map<string, AstNode>()
 	for (const decl of childList(program, "body")) {
 		if (decl.type === "ImportDeclaration") {
 			const from = stringValue(child(decl, "source"))
@@ -186,6 +200,7 @@ const moduleOf = (file: string, text: string, program: AstNode): Module => {
 				const id = identName(child(d, "id"))
 				const init = child(d, "init")
 				if (id !== undefined && init !== undefined) {
+					statements.set(id, decl)
 					bindings.set(id, init)
 				}
 			}
@@ -211,22 +226,14 @@ const moduleOf = (file: string, text: string, program: AstNode): Module => {
 		}
 		const names =
 			list?.type === "ArrayExpression" ? childList(list, "elements").map(stringValue) : []
+		const fields = heading === undefined ? undefined : objectFields(heading, (n) => bindings.get(n))
 		if (
 			(path === "relation" || path === "relation.generated") &&
-			heading?.type === "ObjectExpression" &&
+			fields !== undefined &&
 			names.length > 0 &&
 			names.every((k) => k !== undefined)
 		) {
-			relations.set(id, {
-				keys: names,
-				types: new Map(
-					childList(heading, "properties").flatMap((p) => {
-						const k = identName(child(p, "key")) ?? stringValue(child(p, "key"))
-						const v = child(p, "value")
-						return k === undefined || v === undefined ? [] : [[k, v] as const]
-					})
-				)
-			})
+			relations.set(id, { keys: names, types: new Map(fields) })
 		}
 	}
 	const walk = (n: AstNode): void => {
@@ -298,6 +305,7 @@ const moduleOf = (file: string, text: string, program: AstNode): Module => {
 		mutables,
 		ns,
 		bindings,
+		statements,
 		imports,
 		entries,
 		loginWorkloads
@@ -522,8 +530,12 @@ export const projectOf = (trees: ReadonlyArray<ModuleTree>): Project => {
 			}
 		}
 	}
-	/** The units one of whose mutable relations another module declares, and whose key types the group module can import. */
+	/**
+	 * The units one of whose mutable relations another module declares. A key type the unit's module declares moves
+	 * into the group module, with every declaration of that module it reads, and the unit's module imports them back.
+	 */
 	const groups = new Map<AstNode, GroupModule>()
+	const claimed = new Set<string>()
 	for (const { file, unit } of mutableRelations.values()) {
 		if (file === unit.file || groups.has(unit.u.call)) {
 			continue
@@ -547,15 +559,59 @@ export const projectOf = (trees: ReadonlyArray<ModuleTree>): Project => {
 		unit.u.fields.forEach(([, t]) => {
 			refs(t)
 		})
-		const imports = [...names].map((id) => {
-			const s0 = m.specifiers.get(id)
-			return s0 === undefined
-				? undefined
-				: `import { ${s0.imported === id ? id : `${s0.imported} as ${id}`} } from ${JSON.stringify(s0.specifier)}`
-		})
-		if (imports.some((i) => i === undefined)) {
+		const moving = new Set<string>()
+		const work = [...names].filter((id) => m.statements.has(id))
+		for (let id = work.pop(); id !== undefined; id = work.pop()) {
+			const statement = m.statements.get(id)
+			if (moving.has(id) || statement === undefined) {
+				continue
+			}
+			moving.add(id)
+			const before = names.size
+			refs(statement)
+			if (names.size !== before) {
+				for (const n of names) {
+					if (m.statements.has(n) && !moving.has(n)) {
+						work.push(n)
+					}
+				}
+			}
+		}
+		const local = [...names].filter((id) => m.statements.has(id))
+		if (local.some((id) => claimed.has(`${unit.file}\u0000${id}`))) {
 			continue
 		}
+		local.forEach((id) => claimed.add(`${unit.file}\u0000${id}`))
+		const imports = [...names].flatMap((id) => {
+			const s0 = m.specifiers.get(id)
+			return s0 === undefined
+				? []
+				: [
+						`import { ${s0.imported === id ? id : `${s0.imported} as ${id}`} } from ${JSON.stringify(s0.specifier)}`
+					]
+		})
+		const movedStatements = [
+			...new Set(
+				local.flatMap((id) => {
+					const st = m.statements.get(id)
+					return st === undefined ? [] : [st]
+				})
+			)
+		].toSorted((a, b) => a.start - b.start)
+		const moved = movedStatements.map((st) => {
+			const doc: unknown = Reflect.get(st, "docStart")
+			const start = typeof doc === "number" ? doc : st.start
+			const text = m.text.slice(start, st.end)
+			return {
+				start,
+				end: st.end,
+				text:
+					st.type === "ExportNamedDeclaration"
+						? text
+						: `${m.text.slice(start, st.start)}export ${m.text.slice(st.start, st.end)}`,
+				exported: st.type === "ExportNamedDeclaration"
+			}
+		})
 		const ns0 = [...m.ns][0] ?? "g"
 		const name = `${unit.u.name.replaceAll(NON_WORD, "_")}LockGroup`
 		const module = join(dirname(unit.file), `${unit.u.name}.group.ts`)
@@ -567,9 +623,19 @@ export const projectOf = (trees: ReadonlyArray<ModuleTree>): Project => {
 				`import * as ${ns0} from "@bjornpagen/grizzle"`,
 				...imports,
 				"",
+				...moved.map((x) => `${x.text}\n`),
 				`export const ${name} = ${call}`,
 				""
-			].join("\n")
+			].join("\n"),
+			moved: moved.map((x) => ({
+				start: x.start,
+				end: x.end,
+				names: local.filter((id) => {
+					const st = m.statements.get(id)
+					return st !== undefined && x.end === st.end
+				}),
+				exported: x.exported
+			}))
 		})
 	}
 	return {
@@ -587,6 +653,10 @@ export const projectOf = (trees: ReadonlyArray<ModuleTree>): Project => {
 			return r !== undefined && groups.has(r.unit.u.call)
 		},
 		groupModules: [...groups.values()],
+		movedFrom: (file) =>
+			[...groups]
+				.filter(([call]) => units.some((u) => u.file === file && u.u.call === call))
+				.map(([, g]) => g),
 		servedName: (file, binding) => {
 			const names = served.get(`${file}\u0000${binding}`)
 			const [only, ...more] = names === undefined ? [] : [...names]
