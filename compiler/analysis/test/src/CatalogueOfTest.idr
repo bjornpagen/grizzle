@@ -1,7 +1,7 @@
 ||| Analysis.Catalogue's catalogueOf against hand-checked catalogues. Each case is a description of the corpus, checked
 ||| whole by checkInstallation (the catalogue, policies, programs, bindings and logical set), and its catalogue: printed in the
-||| snapshot's canonical JSON, it must equal the case's expected catalogue as catalogueFromJson reads it (so the
-||| expected text is itself a catalogue the snapshot can hold), and Analysis.Robust must plan its locks. The expected
+||| canonical JSON, it must equal the case's expected catalogue printed canonically, and Analysis.Robust must plan its
+||| locks. The expected
 ||| catalogues are written by hand from the descriptions, never from catalogueOf's output.
 module CatalogueOfTest
 
@@ -38,12 +38,10 @@ catalogueOfText text = case decodeInputBytes (bytesFromUtf8 text) of
     phase what (Refused rs) _ = Left (what ++ " refused: " ++ joinBy "; " (map formatRefusal (neToList rs)))
     phase what (Internal m) _ = Left (what ++ " failed: " ++ (formatIce m))
 
--- The expected catalogue, as the snapshot's reader reads it, printed canonically.
+-- The expected catalogue's text, printed canonically.
 expectedText : String -> Either String String
 expectedText text = case readCanonical (bytesFromUtf8 text) of
-  Canonical j => case catalogueFromJson j of
-    Found c => Right (printJson (catalogueJson c))
-    Missing => Left "the expected text is no catalogue"
+  Canonical j => Right (printJson j)
   NotCanonical _ _ => Left "the expected text is not canonical JSON"
 
 record Case where

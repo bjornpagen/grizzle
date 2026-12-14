@@ -27,7 +27,6 @@ modules = Grizzle.Access.Endpoint
         , Grizzle.Analysis.Entails
         , Grizzle.Analysis.Index
         , Grizzle.Analysis.LockId
-        , Grizzle.Analysis.LockPlanJson
         , Grizzle.Analysis.Robust
         , Grizzle.Analysis.RowOrder
         , Grizzle.Analysis.Storage

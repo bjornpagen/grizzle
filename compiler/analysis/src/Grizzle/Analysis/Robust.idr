@@ -687,11 +687,11 @@ planWork cat = snd (planCounted cat)
 -- Two generations at once
 -- ===========================================================================================================
 
-||| A recorded plan (the snapshot's), whose locks the installed write functions take. It holds no proof term:
-||| only `checkPlan` or `checkAcross` decide anything of it.
+||| A plan of these holdings and lock points, as given: no proof term, so only `checkPlan` decides anything of it (its
+||| negative controls build malformed plans with it).
 export
-recordedPlan : Holdings -> TotalMap Nat Nat -> LockPlan
-recordedPlan h lps = MkLockPlan h lps (rankTableOf h) (RanksRows [])
+planOf : Holdings -> TotalMap Nat Nat -> LockPlan
+planOf h lps = MkLockPlan h lps (rankTableOf h) (RanksRows [])
 
 ||| Why two generations of write functions cannot run side by side.
 public export

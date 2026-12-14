@@ -12,14 +12,12 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Refusal
-import Grizzle.Json
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Confluence
 import Grizzle.Analysis.SummaryGraph
 import Grizzle.Analysis.Cycles
 import Grizzle.Analysis.Robust
 import Grizzle.Analysis.LockId
-import Grizzle.Analysis.LockPlanJson
 
 %default total
 
@@ -432,27 +430,6 @@ splitReadsCase = case planLocks factIdentityFromRead of
     Missing => [MkOutcome "split reads: named Changes and lock point" False "no program"]
   _ => [MkOutcome "split reads: named Changes and lock point" False "not planned"]
 
-constKeyed : Catalogue
-constKeyed = MkCatalogue
-  [writer "touch" (stmt ({ binds := [MkGroupBinding (Declared (grp "tenant")) (MkNonEmpty (KeyConst TyInt8 "1") [])] }
-                          (acc "acct" (KeyUpd OneRow NonKeyColumns v v))) []) []] []
-
-||| The snapshot codecs read back what they write.
-codecRoundTrips : List Outcome
-codecRoundTrips =
-  [ MkOutcome "codec: catalogue round trip" (sameText (mapLookup catalogueJson (catalogueFromJson (catalogueJson factIdentityFromRead)))
-                                                       (printJson (catalogueJson factIdentityFromRead))) ""
-  , MkOutcome "codec: typed constant key round trip"
-      (sameText (mapLookup catalogueJson (catalogueFromJson (catalogueJson constKeyed))) (printJson (catalogueJson constKeyed))) ""
-  , case planLocks transfer of
-      Done rp => MkOutcome "codec: lock plan round trip"
-                   (sameText (mapLookup lockPlanJson (lockPlanFromJson (lockPlanJson rp.plan))) (printJson (lockPlanJson rp.plan))) ""
-      _ => MkOutcome "codec: lock plan round trip" False "not planned" ]
-  where
-    sameText : Lookup Json -> String -> Bool
-    sameText (Found j) t = printJson j == t
-    sameText Missing _ = False
-
 cases : List Outcome
 cases =
   expectPlan "counter" counter []
@@ -462,17 +439,17 @@ cases =
   ++ expectPlan "write skew, no group" writeSkewNoGroup [(0, "relation oncall")]
   ++ expectEnforcement "inclusion" inclusion "fk" "row lock"
   ++ expectPlan "inclusion" inclusion []
-  ++ expectMalformed "a point past the programs" counter (recordedPlan noHoldings (insertMap 5 1 emptyMap))
-  ++ expectMalformed "a late point without split reads" counter (recordedPlan noHoldings (insertMap 0 1 emptyMap))
+  ++ expectMalformed "a point past the programs" counter (planOf noHoldings (insertMap 5 1 emptyMap))
+  ++ expectMalformed "a late point without split reads" counter (planOf noHoldings (insertMap 0 1 emptyMap))
   ++ expectMalformed "a snapshot read holding a lock" writeSkew
-       (recordedPlan (MkHoldings (insertMap 1 [MkHeld (RelationLock (rel "oncall")) SharedLock] emptyMap)) emptyMap)
+       (planOf (MkHoldings (insertMap 1 [MkHeld (RelationLock (rel "oncall")) SharedLock] emptyMap)) emptyMap)
   ++ expectUnlockedRefused "joined update keeps its joined row at its snapshot" joinedUpdate
   ++ expectNoReaderLock "a kind's total read" countTotal [1]
   ++ expectUnlockedRefused "a stored join's two maintaining writers" storedJoin
   ++ expectPlan "a stored join's two maintaining writers" storedJoin
        [(0, "group joinF[1]"), (1, "group joinF[1]")]
   ++ expectMalformed "a kind's total read given a shared lock on its counter" countTotal
-       (recordedPlan (MkHoldings (insertMap 1 [MkHeld (RelationLock (rel "kindCount")) SharedLock] emptyMap)) emptyMap)
+       (planOf (MkHoldings (insertMap 1 [MkHeld (RelationLock (rel "kindCount")) SharedLock] emptyMap)) emptyMap)
   ++ expectProbe "inclusion" inclusion "fk" "for key share"
   ++ expectProbe "inclusion into open parents" inclusionOpen "fk" "for share"
   ++ expectEnforcement "confluent read orders" confluentReadOrders "fk" "confluent"
@@ -497,7 +474,6 @@ cases =
   ++ expectPlan "fact identity from a read" factIdentityFromRead [(0, "group factIdentity[1]"), (1, "group factIdentity[1]")]
   ++ expectUnlockedRefused "fact identity from a read" factIdentityFromRead
   ++ splitReadsCase
-  ++ codecRoundTrips
   ++ expectPlan "old generation" oldGeneration [(0, "group g[1]"), (1, "group g[1]")]
   ++ expectAcross "dropped lock group" oldGeneration newGeneration False
   ++ expectAcross "same generation" oldGeneration oldGeneration True

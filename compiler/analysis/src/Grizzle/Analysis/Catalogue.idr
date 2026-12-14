@@ -140,25 +140,11 @@ constraintPath (ConstraintDecl q) = MkDeclPath DeclConstraint q
 
 ||| A constraint's identity text, its kind's word then its qualified name (`key s.r`, `constraint s.c`): the
 ||| catalogue's wire form of it, and the frame a constraint key's lock tag hashes, so it never changes for a
-||| declaration that stays. `readConstraintId` reads it back.
+||| declaration that stays.
 export
 constraintId : ConstraintRef -> String
 constraintId (PrimaryKeyOf q) = "key " ++ q.schema.schemaText ++ "." ++ q.name
 constraintId (ConstraintDecl q) = "constraint " ++ q.schema.schemaText ++ "." ++ q.name
-
--- A qualified name's `s.n` text, split at its one `.` (no name holds one: Grizzle.Name's naming rule).
-readQualText : List Char -> Lookup QualName
-readQualText cs = case break (== '.') cs of
-  (s@(_ :: _), '.' :: n@(_ :: _)) => if elem '.' n then Missing else Found (MkQualName (MkSchemaName (pack s)) (pack n))
-  _ => Missing
-
-||| A constraint by its identity text (`constraintId`'s), or Missing for any other text.
-export
-readConstraintId : String -> Lookup ConstraintRef
-readConstraintId t = case break (== ' ') (unpack t) of
-  (['k', 'e', 'y'], ' ' :: q) => mapLookup PrimaryKeyOf (readQualText q)
-  (['c', 'o', 'n', 's', 't', 'r', 'a', 'i', 'n', 't'], ' ' :: q) => mapLookup ConstraintDecl (readQualText q)
-  _ => Missing
 
 ||| A lock group taken at a key: a declared one (the rows under one key prefix, taken as one), or a constraint's
 ||| own key (one lock per key value of a key or an inclusion dependency whose atoms lie in several declared
@@ -542,7 +528,7 @@ record Catalogue where
   constraints : List ConstraintFacts
 
 -- ===========================================================================================================
--- The catalogue in the snapshot (canonical JSON, C-CORE's Json; embedded by Ddl.Snapshot as `catalogue`)
+-- The catalogue printed as canonical JSON (the catalogue test's oracle compares it)
 -- ===========================================================================================================
 
 export
@@ -553,84 +539,18 @@ export
 natJson : Nat -> Json
 natJson n = JInt (natToInteger n)
 
-||| Read on from what was read; Missing stays Missing.
-export
-readThen : Lookup a -> (a -> Lookup b) -> Lookup b
-readThen x f = lookupElim Missing f x
-
-||| Read a list through a reader of its elements; Missing where any element is unreadable.
-export
-readEach : (Json -> Lookup a) -> Json -> Lookup (List a)
-readEach f (JArray xs) = go xs
-  where
-    go : List Json -> Lookup (List a)
-    go [] = Found []
-    go (y :: ys) = readThen (f y) (\v => mapLookup (v ::) (go ys))
-readEach _ _ = Missing
-
-readNonEmpty : (Json -> Lookup a) -> Json -> Lookup (NonEmpty a)
-readNonEmpty f j = readThen (readEach f j) (\xs => case neFromList xs of { HasElements ne => Found ne; EmptyList => Missing })
-
-export
-readString : Json -> Lookup String
-readString (JString t) = Found t
-readString _ = Missing
-
-export
-readNat : Json -> Lookup Nat
-readNat (JInt i) = if i >= 0 then Found (integerToNat i) else Missing
-readNat _ = Missing
-
-readBits32 : Json -> Lookup Bits32
-readBits32 (JInt i) = if andB (i >= 0) (i <= 4294967295) then Found (fromInteger i) else Missing
-readBits32 _ = Missing
-
-at : String -> Json -> Lookup Json
-at k (JObject ms) = member k ms
-at _ _ = Missing
-
-export
-kindOf : Json -> Lookup String
-kindOf j = readThen (at "kind" j) readString
-
-export
-field : String -> (Json -> Lookup a) -> Json -> Lookup a
-field k f j = readThen (at k j) f
-
 qualJson : QualName -> Json
 qualJson q = JObject [("name", JString q.name), ("schema", JString q.schema.schemaText)]
 
-readQual : Json -> Lookup QualName
-readQual j = readThen (field "schema" readString j) (\sc =>
-  mapLookup (MkQualName (MkSchemaName sc)) (field "name" readString j))
-
 pathJson : DeclPath -> Json
 pathJson d = JObject [("kind", JInt (cast (declKindIndex d.declKind))), ("name", qualJson d.declName)]
-
-readPath : Json -> Lookup DeclPath
-readPath j = readThen (field "kind" readKindIndex j) (\k => mapLookup (MkDeclPath k) (field "name" readQual j))
-  where
-    readKindIndex : Json -> Lookup DeclKind
-    readKindIndex (JInt i) = if andB (i >= 0) (i <= 255) then declKindFromIndex (fromInteger i) else Missing
-    readKindIndex _ = Missing
 
 attrsJson : Attrs -> Json
 attrsJson AllAttrs = tagged "all" []
 attrsJson (SomeAttrs xs) = tagged "some" [("ordinals", JArray (map (JInt . cast) xs))]
 
-readAttrs : Json -> Lookup Attrs
-readAttrs j = readThen (kindOf j) pick
-  where
-    pick : String -> Lookup Attrs
-    pick "all" = Found AllAttrs
-    pick "some" = mapLookup attrs (field "ordinals" (readEach readBits32) j)
-    pick _ = Missing
-
 relJson : RelRef -> Json
 relJson r = qualJson r.relName
-
-readRel : Json -> Lookup RelRef
-readRel j = mapLookup MkRelRef (readQual j)
 
 termJson : KeyTerm -> Json
 termJson (KeyParam p) = tagged "param" [("param", JString p)]
@@ -640,31 +560,11 @@ termJson (KeyConst t l) = tagged "const" [("literal", JString l), ("type", JStri
 termJson (KeyFromRead st c) = tagged "read" [("column", JString c), ("statement", natJson st)]
 
 export
-readTerm : Json -> Lookup KeyTerm
-readTerm j = readThen (kindOf j) pick
-  where
-    pick : String -> Lookup KeyTerm
-    pick "param" = mapLookup KeyParam (field "param" readString j)
-    pick "batchField" = readThen (field "batch" readString j) (\b => mapLookup (KeyBatchField b) (field "field" readString j))
-    pick "claim" = mapLookup KeyClaim (field "claim" readString j)
-    pick "const" = readThen (field "type" (\x => readThen (readString x) (\s => mapLookup typeOfSpelling (readSpellingText s))) j) (\t =>
-                     mapLookup (KeyConst t) (field "literal" readString j))
-    pick "read" = readThen (field "statement" readNat j) (\st => mapLookup (KeyFromRead st) (field "column" readString j))
-    pick _ = Missing
-
-export
 keyJson : NonEmpty KeyTerm -> Json
 keyJson k = JArray (map termJson (neToList k))
 
-export
-readKey : Json -> Lookup (NonEmpty KeyTerm)
-readKey = readNonEmpty readTerm
-
 constraintJson : ConstraintRef -> Json
 constraintJson c = JString (constraintId c)
-
-readConstraint : Json -> Lookup ConstraintRef
-readConstraint j = readThen (readString j) readConstraintId
 
 export
 groupIdJson : GroupId -> Json
@@ -672,65 +572,28 @@ groupIdJson (Declared q) = tagged "declared" [("group", qualJson q)]
 groupIdJson (ConstraintKey c) = tagged "constraintKey" [("constraint", constraintJson c)]
 
 export
-readGroupId : Json -> Lookup GroupId
-readGroupId j = readThen (kindOf j) pick
-  where
-    pick : String -> Lookup GroupId
-    pick "declared" = mapLookup Declared (field "group" readQual j)
-    pick "constraintKey" = mapLookup ConstraintKey (field "constraint" readConstraint j)
-    pick _ = Missing
-
-export
 relJsonOf : RelRef -> Json
 relJsonOf = relJson
 
-export
-readRelOf : Json -> Lookup RelRef
-readRelOf = readRel
-
 bindingJson : GroupBinding -> Json
 bindingJson b = JObject [("group", groupIdJson b.bindGroup), ("key", keyJson b.bindKey)]
-
-readBinding : Json -> Lookup GroupBinding
-readBinding j = readThen (field "group" readGroupId j) (\g => mapLookup (MkGroupBinding g) (field "key" readKey j))
 
 rowsWord : RowOrder -> String
 rowsWord OneRow = "one"
 rowsWord KeyOrder = "key"
 rowsWord ScanOrder = "scan"
 
-readRows : Json -> Lookup RowOrder
-readRows (JString "one") = Found OneRow
-readRows (JString "key") = Found KeyOrder
-readRows (JString "scan") = Found ScanOrder
-readRows _ = Missing
-
 reachJson : UpdateReach -> Json
 reachJson NonKeyColumns = JString "nonKey"
 reachJson KeyColumns = JString "key"
-
-readReach : Json -> Lookup UpdateReach
-readReach (JString "nonKey") = Found NonKeyColumns
-readReach (JString "key") = Found KeyColumns
-readReach _ = Missing
 
 lockingJson : LockingRead -> Json
 lockingJson ForKeyShare = JString "forKeyShare"
 lockingJson ForShare = JString "forShare"
 
-readLocking : Json -> Lookup LockingRead
-readLocking (JString "forKeyShare") = Found ForKeyShare
-readLocking (JString "forShare") = Found ForShare
-readLocking _ = Missing
-
 slotsJson : UniqueSlots -> Json
 slotsJson KeySlotOnly = JString "key"
 slotsJson WithSecondaryUnique = JString "secondary"
-
-readSlots : Json -> Lookup UniqueSlots
-readSlots (JString "key") = Found KeySlotOnly
-readSlots (JString "secondary") = Found WithSecondaryUnique
-readSlots _ = Missing
 
 opJson : AccessOp -> Json
 opJson (KeySel r) = tagged "keySel" [("read", attrsJson r)]
@@ -746,72 +609,22 @@ opJson (PredDel o p) = tagged "predDel" [("rows", JString (rowsWord o)), ("pred"
 opJson (KeyLock o m r) = tagged "keyLock" [("rows", JString (rowsWord o)), ("mode", lockingJson m), ("read", attrsJson r)]
 opJson (PredLock o m p) = tagged "predLock" [("rows", JString (rowsWord o)), ("mode", lockingJson m), ("pred", attrsJson p)]
 
-readOp : Json -> Lookup AccessOp
-readOp j = readThen (kindOf j) pick
-  where
-    a : String -> Lookup Attrs
-    a k = field k readAttrs j
-    pick : String -> Lookup AccessOp
-    pick "keySel" = mapLookup KeySel (a "read")
-    pick "predSel" = readThen (a "pred") (\p => mapLookup (PredSel p) (a "read"))
-    pick "ins" = readThen (field "rows" readRows j) (\o => mapLookup (Ins o) (field "slots" readSlots j))
-    pick "keyUpd" = readThen (field "rows" readRows j) (\o => readThen (field "reach" readReach j) (\c =>
-                      readThen (a "read") (\r => mapLookup (KeyUpd o c r) (a "write"))))
-    pick "predUpd" = readThen (field "rows" readRows j) (\o => readThen (field "reach" readReach j) (\c =>
-                       readThen (a "pred") (\p => readThen (a "read") (\r => mapLookup (PredUpd o c p r) (a "write")))))
-    pick "keyDel" = mapLookup KeyDel (field "rows" readRows j)
-    pick "predDel" = readThen (field "rows" readRows j) (\o => mapLookup (PredDel o) (a "pred"))
-    pick "keyLock" = readThen (field "rows" readRows j) (\o => readThen (field "mode" readLocking j) (\m => mapLookup (KeyLock o m) (a "read")))
-    pick "predLock" = readThen (field "rows" readRows j) (\o => readThen (field "mode" readLocking j) (\m => mapLookup (PredLock o m) (a "pred")))
-    pick _ = Missing
-
 originJson : AccessOrigin -> Json
 originJson ProgramAccess = tagged "program" []
 originJson (CheckAccess c ParentProbe) = tagged "check" [("constraint", constraintJson c), ("read", JString "parentProbe")]
 originJson (CheckAccess c ViolationRead) = tagged "check" [("constraint", constraintJson c), ("read", JString "violation")]
-
-readOrigin : Json -> Lookup AccessOrigin
-readOrigin j = readThen (kindOf j) pick
-  where
-    role : Json -> Lookup CheckRead
-    role (JString "parentProbe") = Found ParentProbe
-    role (JString "violation") = Found ViolationRead
-    role _ = Missing
-    pick : String -> Lookup AccessOrigin
-    pick "program" = Found ProgramAccess
-    pick "check" = readThen (field "constraint" readConstraint j) (\c =>
-                     mapLookup (CheckAccess c) (field "read" role j))
-    pick _ = Missing
 
 accessJson : Access -> Json
 accessJson a = JObject
   [ ("binds", JArray (map bindingJson a.binds)), ("op", opJson a.op), ("origin", originJson a.origin)
   , ("relation", relJson a.rel) ]
 
-decodeAccess : Json -> Lookup Access
-decodeAccess j =
-  readThen (field "relation" readRel j) (\r =>
-  readThen (field "op" readOp j) (\o =>
-  readThen (field "binds" (readEach readBinding) j) (\bs =>
-  mapLookup (MkAccess r o bs) (field "origin" readOrigin j))))
-
 readOpJson : ReadOp -> Json
 readOpJson (KeyRead r) = tagged "keyRead" [("read", attrsJson r)]
 readOpJson (PredRead p r) = tagged "predRead" [("pred", attrsJson p), ("read", attrsJson r)]
 
-readReadOp : Json -> Lookup ReadOp
-readReadOp j = readThen (kindOf j) pick
-  where
-    pick : String -> Lookup ReadOp
-    pick "keyRead" = mapLookup KeyRead (field "read" readAttrs j)
-    pick "predRead" = readThen (field "pred" readAttrs j) (\p => mapLookup (PredRead p) (field "read" readAttrs j))
-    pick _ = Missing
-
 readAccessJson : ReadAccess -> Json
 readAccessJson r = JObject [("op", readOpJson r.readOp), ("relation", relJson r.readRel)]
-
-readReadAccess : Json -> Lookup ReadAccess
-readReadAccess j = readThen (field "relation" readRel j) (\r => mapLookup (MkReadAccess r) (field "op" readReadOp j))
 
 bodyJson : ProgramBody -> Json
 bodyJson (SnapshotRead rs) = tagged "snapshotRead" [("reads", JArray (map readAccessJson (neToList rs)))]
@@ -820,24 +633,8 @@ bodyJson (WriteBody rs ss) =
     [ ("splitReads", JArray (map (\r => JObject [("change", natJson r.change), ("reads", JArray (map readAccessJson (neToList r.splitAccesses)))]) rs))
     , ("statements", JArray (map (\s => JArray (map accessJson (neToList s.accesses))) (neToList ss))) ]
 
-readBody : Json -> Lookup ProgramBody
-readBody j = readThen (kindOf j) pick
-  where
-    pick : String -> Lookup ProgramBody
-    pick "snapshotRead" = mapLookup SnapshotRead (field "reads" (readNonEmpty readReadAccess) j)
-    pick "write" =
-      readThen (field "splitReads" (readEach split) j) (\rs =>
-        mapLookup (WriteBody rs) (field "statements" (readNonEmpty (\x => mapLookup MkStatement (readNonEmpty decodeAccess x))) j))
-      where
-        split : Json -> Lookup SplitRead
-        split x = readThen (field "change" readNat x) (\c => mapLookup (MkSplitRead c) (field "reads" (readNonEmpty readReadAccess) x))
-    pick _ = Missing
-
 programJson : ProgramFacts -> Json
 programJson p = JObject [("body", bodyJson p.body), ("path", pathJson p.path)]
-
-readProgram : Json -> Lookup ProgramFacts
-readProgram j = readThen (field "path" readPath j) (\d => mapLookup (MkProgramFacts d) (field "body" readBody j))
 
 roleJson : AtomRole -> Json
 roleJson PositiveAtom = JString "positive"
@@ -847,33 +644,12 @@ roleJson AggregateGrows = JString "aggregateGrows"
 roleJson AggregateShrinks = JString "aggregateShrinks"
 roleJson AggregateEither = JString "aggregateEither"
 
-readRole : Json -> Lookup AtomRole
-readRole (JString "positive") = Found PositiveAtom
-readRole (JString "negativeOne") = Found (NegativeAtom AtMostOneMatch)
-readRole (JString "negativeMany") = Found (NegativeAtom ManyMatches)
-readRole (JString "aggregateGrows") = Found AggregateGrows
-readRole (JString "aggregateShrinks") = Found AggregateShrinks
-readRole (JString "aggregateEither") = Found AggregateEither
-readRole _ = Missing
-
 atomJson : Atom -> Json
 atomJson a = JObject [("attrs", attrsJson a.atomAttrs), ("relation", relJson a.atomRel), ("role", roleJson a.role)]
-
-readAtom : Json -> Lookup Atom
-readAtom j = readThen (field "relation" readRel j) (\r =>
-  readThen (field "role" readRole j) (\o => mapLookup (MkAtom r o) (field "attrs" readAttrs j)))
 
 shapeJson : CheckShape -> Json
 shapeJson (KeyedInclusion c p) = tagged "keyedInclusion" [("child", natJson c), ("parent", natJson p)]
 shapeJson Denial = tagged "denial" []
-
-readShape : Json -> Lookup CheckShape
-readShape j = readThen (kindOf j) pick
-  where
-    pick : String -> Lookup CheckShape
-    pick "keyedInclusion" = readThen (field "child" readNat j) (\c => mapLookup (KeyedInclusion c) (field "parent" readNat j))
-    pick "denial" = Found Denial
-    pick _ = Missing
 
 classJson : ConstraintClass -> Json
 classJson NativeKey = tagged "nativeKey" []
@@ -882,35 +658,14 @@ classJson NativeInclusion = tagged "nativeInclusion" []
 classJson NativeTuple = tagged "nativeTuple" []
 classJson (SetWise as sh) = tagged "setWise" [("atoms", JArray (map atomJson (neToList as))), ("shape", shapeJson sh)]
 
-readClass : Json -> Lookup ConstraintClass
-readClass j = readThen (kindOf j) pick
-  where
-    pick : String -> Lookup ConstraintClass
-    pick "nativeKey" = Found NativeKey
-    pick "nativeExclusion" = Found NativeExclusion
-    pick "nativeInclusion" = Found NativeInclusion
-    pick "nativeTuple" = Found NativeTuple
-    pick "setWise" = readThen (field "atoms" (readNonEmpty readAtom) j) (\as => mapLookup (SetWise as) (field "shape" readShape j))
-    pick _ = Missing
-
 constraintFactsJson : ConstraintFacts -> Json
 constraintFactsJson c = JObject [("class", classJson c.cls), ("constraint", constraintJson c.ref)]
 
-readConstraintFacts : Json -> Lookup ConstraintFacts
-readConstraintFacts j = readThen (field "constraint" readConstraint j) (\c =>
-  mapLookup (MkConstraintFacts c) (field "class" readClass j))
-
-||| The catalogue as the snapshot holds it.
+||| The catalogue as canonical JSON.
 export
 catalogueJson : Catalogue -> Json
 catalogueJson c = JObject
   [ ("constraints", JArray (map constraintFactsJson c.constraints)), ("programs", JArray (map programJson c.programs)) ]
-
-||| The catalogue a snapshot holds; Missing where the member is not one this encoder writes.
-export
-catalogueFromJson : Json -> Lookup Catalogue
-catalogueFromJson j = readThen (field "programs" (readEach readProgram) j) (\ps =>
-  mapLookup (MkCatalogue ps) (field "constraints" (readEach readConstraintFacts) j))
 
 ||| What an access is for the summary graph and the row order, as one canonical text: its relation, statement type
 ||| with attribute sets, and bound groups (its origin aside). Accesses of one text are alike everywhere the
