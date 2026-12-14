@@ -116,14 +116,14 @@ record Violation where
   name : SqlIdent
   owner : QualName
 
-||| One statement's text and facts: its SQL and plan advice, the parameters it binds in $n order, the facts of
-||| each occurrence it touches, and the lock groups whose key its terms bind.
+||| One statement's text and facts: its SQL and plan advice, the facts of each occurrence it touches, and the lock
+||| groups whose key its terms bind. The parameters it binds are its write's, one list for every statement of the write
+||| (Plan.Catalogue's PlannedWrite), never a statement's own.
 public export
 record Stmt (plan : IndexPlan) where
   constructor MkStmt
   sql : SqlStmt
   advice : Advice
-  params : List StmtParam
   occurrences : List (Occurrence plan)
   binds : List GroupBinding
 
@@ -184,7 +184,8 @@ record NativeCheck (plan : IndexPlan) where
   ||| The submitted foreign-key projection no parent row holds: the counterexamples a 23503 names.
   probe : NativeProbe ForeignKeyViolation plan
 
-||| One statement of a write function, by its part.
+||| One statement of a write function's body, by its part, in the order it runs. A commit-time probe is no body
+||| statement: it is the write's PlannedProbe, a check run after the body.
 public export
 data PlannedStmt : IndexPlan -> Type where
   SplitReadAt : (change : Nat) -> Stmt plan -> PlannedStmt plan
@@ -192,4 +193,10 @@ data PlannedStmt : IndexPlan -> Type where
   GuardBeforeEffects : Violation -> Stmt plan -> PlannedStmt plan
   ChangeStmt : (change : Nat) -> WriteAccess plan -> Stmt plan -> (checks : List (NativeCheck plan)) -> PlannedStmt plan
   ReadBackStmt : Stmt plan -> PlannedStmt plan
-  CommitProbeOf : Violation -> Stmt plan -> PlannedStmt plan
+
+||| A commit-time probe: one SELECT, run after the write's body, every row it answers a counterexample of its violation.
+public export
+record PlannedProbe (plan : IndexPlan) where
+  constructor MkPlannedProbe
+  violation : Violation
+  probe : Stmt plan

@@ -113,8 +113,9 @@ data Decision : IndexPlan -> RobustPlan cat -> ProgramIx cat dp -> Type where
          -> Violation -> Stmt p -> Decision p rp ix
 
 ||| A write planned: the program (its reference, its IR), its position in the installation's catalogue (the index its lock
-||| statement is proved for), the proofs of every principal serving it, and its statements in Analysis.Catalogue's
-||| order, each its part's typed facts (Plan.Statement.PlannedStmt). Built by the planner alone.
+||| statement is proved for), the proofs of every principal serving it, the parameters every statement of it binds (one
+||| list, in $n order), its body's statements in Analysis.Catalogue's order, each its part's typed facts
+||| (Plan.Statement.PlannedStmt), and its commit-time probes. Built by the planner alone.
 export
 record PlannedWrite (0 views : PolicyViews) (plan : IndexPlan) (cat : AC.Catalogue) (rp : RobustPlan cat) where
   constructor MkPlannedWrite
@@ -123,7 +124,9 @@ record PlannedWrite (0 views : PolicyViews) (plan : IndexPlan) (cat : AC.Catalog
   ix : ProgramIx cat ref.path
   proved : NonEmpty (WriteProof views ref)
   decision : Decision plan rp ix
+  params : List StmtParam
   statements : List (PlannedStmt plan)
+  probes : List (PlannedProbe plan)
 
 export
 writeRef : PlannedWrite v p c rp -> ProgramRef
@@ -142,6 +145,16 @@ writeStatements : PlannedWrite v p c rp -> List (PlannedStmt p)
 writeStatements w = case w.decision of
   Direct => w.statements
   Require _ _ v s => GuardBeforeEffects v s :: w.statements
+
+||| The parameters every statement of the write binds, in $n order.
+export
+writeParams : PlannedWrite v p c rp -> List StmtParam
+writeParams = (.params)
+
+||| The write's commit-time probes, run after its body.
+export
+writeProbes : PlannedWrite v p c rp -> List (PlannedProbe p)
+writeProbes = (.probes)
 
 ||| The write's program in the installation's catalogue, the index its lock statement is proved for.
 export
@@ -1054,7 +1067,7 @@ planProbeStmt names sp sz w params shape p seeks =
                  (MkSqlRender sp.catalogue statement) (nameAt names) (rowsAt params) 0 in
   andThen (planned w.at (planRel inputs p.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
-  mapOutcome (\(st, adv) => MkStmt (StmtSelect st) adv params occs []) (projected shape pr.entry)
+  mapOutcome (\(st, adv) => MkStmt (StmtSelect st) adv occs []) (projected shape pr.entry)
 
 -- A native foreign key's facts: its violation (its DDL name, its relation, its disclosure), the parent's key seek
 -- PostgreSQL's ri_FastPathCheck makes, FOR KEY SHARE, and its probe.
@@ -1149,7 +1162,7 @@ planInsert names sp sz w params ir ss =
     DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
     DmlProjected stmt advice =>
       Done (ChangeStmt ir.change (InsertRows (arityOf keys ir.arity) OnPrimaryKey conflict inputChecks)
-              (MkStmt stmt advice params occs ir.fact.binds) checks, rest)
+              (MkStmt stmt advice occs ir.fact.binds) checks, rest)
   where
     keyIdents : Heading -> List Nat -> Outcome (List1 SqlIdent)
     keyIdents h ks = case everyFound (\k => mapLookup (\a => catAttribute sp.catalogue a.attributeName) (indexList k h.attributes)) ks of
@@ -1259,7 +1272,7 @@ planKeyed names sp sz w params kr ss =
               access = case kr.kind of
                 SetColumns _ => UpdateByKey arity NonKeyColumns refusals
                 DeleteRows => DeleteByKey arity refusals in
-          Done (ChangeStmt kr.change access (MkStmt stmt (MkAdvice (srcAdvice ++ changeAdvice)) params occs kr.fact.binds) [], rest)
+          Done (ChangeStmt kr.change access (MkStmt stmt (MkAdvice (srcAdvice ++ changeAdvice)) occs kr.fact.binds) [], rest)
         _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
   where
     appendList1 : List1 a -> List a -> List1 a
@@ -1283,15 +1296,15 @@ planInserts names sp sz w params (KeyedChange kr :: irs) ss =
 -- parameters as its insert does; its facts the plan's occurrences (the parent's seek unlocked: a plain probe), and
 -- the violation a returned row is a counterexample of.
 planProbe : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR
-         -> List StmtParam -> (p : ProbeReady) -> Seeks ixp p.demands -> Outcome (PlannedStmt ixp)
+         -> List StmtParam -> (p : ProbeReady) -> Seeks ixp p.demands -> Outcome (PlannedProbe ixp)
 planProbe names sp sz w params p seeks =
   andThen (sp.constraintIdent p.inclusion) $ \name =>
-  mapOutcome (CommitProbeOf (MkViolation (ViolatesConstraint p.inclusion) name p.child))
+  mapOutcome (MkPlannedProbe (MkViolation (ViolatesConstraint p.inclusion) name p.child))
     (planProbeStmt names sp sz w params AsPlanned (MkProbeTerm p.head p.term p.demands) seeks)
 
 planProbes : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR
           -> List StmtParam -> (ps : List ProbeReady) -> {ws : List SeekDemand}
-          -> Seeks ixp (probeDemands ps ws) -> Outcome (List (PlannedStmt ixp), Seeks ixp ws)
+          -> Seeks ixp (probeDemands ps ws) -> Outcome (List (PlannedProbe ixp), Seeks ixp ws)
 planProbes _ _ _ _ _ [] ss = Done ([], ss)
 planProbes names sp sz w params (p :: ps) ss =
   let (mine, rest) = splitSeeks {xs = p.demands} ss in
@@ -1322,7 +1335,7 @@ planWrites rp names sp sz (wr :: wrs) ss =
       andThen (planGuard rp ix names sp sz w params wr.admission ss) $ \(decision, afterDecision) =>
       andThen (planInserts names sp sz w params wr.changes afterDecision) $ \(sts, afterInserts) =>
       andThen (planProbes names sp sz w params wr.probes afterInserts) $ \(probes, rest) =>
-      mapOutcome (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) decision (sts ++ probes) ::)
+      mapOutcome (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) decision params sts probes ::)
         (planWrites rp names sp sz wrs rest)
 
 ||| Every proved program of the catalogue planned, every refusal gathered: each read made ready (optimized) and each

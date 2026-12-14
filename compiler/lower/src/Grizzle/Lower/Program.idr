@@ -595,39 +595,28 @@ plStmtOf _ (GuardBeforeEffects v st) =
     (probeKeys "a required row's guard" st)
 plStmtOf at (SplitReadAt _ _) = notYet at "a write's split read"
 plStmtOf at (ReadBackStmt _) = notYet at "a write's read-back"
-plStmtOf at (CommitProbeOf _ _) = ice (Unproduced ShapeCommitProbe (SubjectNode at))
-
-||| A statement of the body: every planned statement but a commit-time probe, which is a check (checksOf).
-isBodyStmt : PlannedStmt p -> Bool
-isBodyStmt (CommitProbeOf _ _) = False
-isBodyStmt _ = True
 
 ||| The body's set-wise checks, run after every statement, each raising when its SELECT answers any row, every violating
 ||| row's key (its select list's columns, named by the planner) in DETAIL, so the whole call aborts and the caller learns
 ||| its violating rows without another read: each commit-time probe (23514, naming the violated constraint), and each
 ||| replayed insert's probe (23505, naming the key: a submitted row its key already holds with another row).
-checksOf : List (PlannedStmt p) -> Outcome (List CheckSpec)
-checksOf sts = mapOutcome concat (traverseO one sts)
+checksOf : List (PlannedStmt p) -> List (PlannedProbe p) -> Outcome (List CheckSpec)
+checksOf sts probes =
+  andThen (traverseO one sts) (\xs => mapOutcome (\ys => concat xs ++ concat ys) (traverseO probe probes))
   where
+    probe : PlannedProbe p -> Outcome (List CheckSpec)
+    probe pr =
+      mapOutcome (\(q, ks) => [MkCheckSpec CheckViolation pr.violation.name ks q pr.probe.advice]) (probeKeys "a commit-time probe" pr.probe)
     one : PlannedStmt p -> Outcome (List CheckSpec)
-    one (CommitProbeOf v st) =
-      mapOutcome (\(q, ks) => [MkCheckSpec CheckViolation v.name ks q st.advice]) (probeKeys "a commit-time probe" st)
     one (ChangeStmt _ (InsertRows _ _ (ReplayIdentical pr) _) _ _) =
       mapOutcome (\(q, ks) => [MkCheckSpec KeyConflict pr.violation.name ks q pr.probe.advice]) (probeKeys "a replayed insert's probe" pr.probe)
     one _ = Done []
-
--- A statement parameter's identity: what it binds, by kind and name.
-paramKey : StmtParam -> String
-paramKey (ScalarArg n _) = "s " ++ n
-paramKey (RowsField n a) = "r " ++ n ++ " " ++ a.attributeName
-paramKey (SplitColumn k a) = "x " ++ show k ++ " " ++ a.attributeName
 
 stmtOfPlanned : PlannedStmt p -> Grizzle.Plan.Statement.Stmt p
 stmtOfPlanned (SplitReadAt _ s) = s
 stmtOfPlanned (GuardBeforeEffects _ s) = s
 stmtOfPlanned (ChangeStmt _ _ s _) = s
 stmtOfPlanned (ReadBackStmt s) = s
-stmtOfPlanned (CommitProbeOf _ s) = s
 
 ||| A relation input's guard: its field arrays, each the function's parameter of its `$n`, checked before any statement
 ||| (one-dimensional, of one cardinality, holding no NULL).
@@ -664,8 +653,9 @@ violatedId (ViolatesComputed q a) = "computed " ++ q.schema.schemaText ++ "." ++
 ||| probe's): each commit-time probe (23514), each native foreign key (23503) and each replayed insert's key (23505). A
 ||| constraint reachable from two statements is one refusal; one name under two SQLSTATEs, identities or keys is an
 ||| internal error, so every case names one constraint unambiguously.
-refusalsOf : (cs : CheckedSchema) -> WireEnv -> List (PlannedStmt p) -> Outcome (List (RefusalSpec k))
-refusalsOf cs env sts = andThen (mapOutcome concat (traverseO one sts)) (go [])
+refusalsOf : (cs : CheckedSchema) -> WireEnv -> List (PlannedStmt p) -> List (PlannedProbe p) -> Outcome (List (RefusalSpec k))
+refusalsOf cs env sts probes =
+  andThen (traverseO one sts) (\xs => andThen (traverseO probe probes) (\ys => go [] (concat xs ++ ys)))
   where
     Entry : Type
     Entry = (SqlState, String, String, List1 (String, Wire))
@@ -701,8 +691,9 @@ refusalsOf cs env sts = andThen (mapOutcome concat (traverseO one sts)) (go [])
     input (InsertRows _ _ _ ccs) =
       traverseO (\cc => entry "an input check" (checkSqlstate CheckViolation) cc.violation cc.probe) ccs
     input _ = Done []
+    probe : PlannedProbe p -> Outcome Entry
+    probe pr = entry "a commit-time probe" (checkSqlstate CheckViolation) pr.violation pr.probe
     one : PlannedStmt p -> Outcome (List Entry)
-    one (CommitProbeOf v st) = mapOutcome (\e => [e]) (entry "a commit-time probe" (checkSqlstate CheckViolation) v st)
     one (GuardBeforeEffects v st) = mapOutcome (\e => [e]) (entry "a required row's guard" (checkSqlstate CheckViolation) v st)
     one (ChangeStmt _ access _ checks) =
       andThen (traverseO (\c => entry "a foreign key's probe" (conditionSqlstate ForeignKeyViolation) c.probe.violation c.probe.probe) checks)
@@ -754,23 +745,21 @@ lowerWrite cs admitted env root rs rp w =
   let ir = writeIR w
       path = (writeRef w).path
       ns = sqlNamesOf root env.codebook
-      sts = writeStatements w in
+      sts = writeStatements w
+      probes = writeProbes w
+      params = writeParams w in
   case (findFirst (\u => declAt (writeDecl u) == ir.at) (admittedWrites admitted), sts) of
     (Missing, _) => ice (Missed (LookupDecl path))
     (_, []) => ice (WasEmpty (EmptyOf MStatement) (SubjectDecl path))
     -- Each statement the lowering cannot take yet is refused at the write first (Neon, shop-v1 finding 3): its
     -- parameters, which may bind what no lowered statement binds, are read only of a write every statement of which
     -- is lowered.
-    (Found u, s0 :: _) =>
-      andThen (traverseO (\st => withinLimits ir.at (stmtOfPlanned st).sql) sts) (\_ =>
-      andThen (mapOutcome concat (traverseO (plStmtOf ir.at) (filter isBodyStmt sts))) (\body =>
-      andThen (checksOf sts) (\checks =>
-      let params = (stmtOfPlanned s0).params in
-      if any (\s => map paramKey (stmtOfPlanned s).params /= map paramKey params) sts
-        then ice (LengthsDiffer PairStatementParameters (SubjectDecl path))
-        else
+    (Found u, _ :: _) =>
+      andThen (traverseO (\st => withinLimits ir.at st.sql) (map stmtOfPlanned sts ++ map (.probe) probes)) (\_ =>
+      andThen (mapOutcome concat (traverseO (plStmtOf ir.at) sts)) (\body =>
+      andThen (checksOf sts probes) (\checks =>
           andThen (inputOf cs env ir.at (writeDesc u).params ir.params) (\members =>
-          andThen (refusalsOf {k = length members} cs env sts) (\refusals =>
+          andThen (refusalsOf {k = length members} cs env sts probes) (\refusals =>
           andThen (fnParamsOf ns params) (\fps =>
           andThen (rootParamsOf members params) (\rps =>
           andThen (signatureOf ns params) (\sig =>

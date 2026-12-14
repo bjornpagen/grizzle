@@ -154,11 +154,13 @@ stmtText names (ChangeStmt _ access st checks) =
     computedText (InsertRows _ _ _ ccs) = concatMap (\cc => " computed-check " ++ identText cc.violation.name ++ " " ++ printSql cc.probe.sql) ccs
     computedText _ = ""
 stmtText _ (ReadBackStmt st) = "readback " ++ printSql st.sql
-stmtText names (CommitProbeOf v st) =
-  "probe " ++ identText v.name ++ " " ++ printSql st.sql ++ " occurrences " ++ show (map (occurrenceText names) st.occurrences)
+-- A commit-time probe as text: its violation, its SQL and its occurrences.
+probeText : List (Index, QualIdent) -> PlannedProbe p -> String
+probeText names pr =
+  "probe " ++ identText pr.violation.name ++ " " ++ printSql pr.probe.sql ++ " occurrences " ++ show (map (occurrenceText names) pr.probe.occurrences)
 
 writesOf : List (Index, QualIdent) -> List (PlannedWrite v p c rp) -> List (String, List String)
-writesOf names = map (\w => (case writeRef w of MkProgramRef (MkDeclPath _ q) _ => q.name, map (stmtText names) (writeStatements w)))
+writesOf names = map (\w => (case writeRef w of MkProgramRef (MkDeclPath _ q) _ => q.name, map (stmtText names) (writeStatements w) ++ map (probeText names) (writeProbes w)))
 
 -- Advice items as the planner spells and prints them (Plan.Project.aliasIdent: the Name rule's statement alias), never
 -- literals: occurrence n's target, the join order of occurrences 0 then 1, occurrence 1 nested-loop inner, and
