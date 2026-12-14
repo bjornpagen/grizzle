@@ -12,6 +12,7 @@ import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Print
 import Grizzle.Sql.PlPgSql
+import Grizzle.Ddl.Function
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Print
 import Grizzle.Ddl.Drop
@@ -44,9 +45,11 @@ statements r =
 stmtLine : (String, AdminStmt) -> String
 stmtLine (n, s) = n ++ "\t" ++ joinBy "," (map printType s.params) ++ "\t" ++ printBody s.statement
 
-resultText : LoginResult -> String
-resultText (OneValue ty) = printType ty
-resultText (Rows cs) = "TABLE (" ++ joinBy ", " (map (\(n, ty) => identText n ++ " " ++ printType ty) (forget cs)) ++ ")"
+resultText : FnResult -> String
+resultText ResultVoid = "void"
+resultText (ResultType ty) = printType ty
+resultText (ResultSetOf q) = "SETOF " ++ printQual q
+resultText (ResultTable cs) = "TABLE (" ++ joinBy ", " (map (\c => identText c.name ++ " " ++ printType c.type) (neToList cs)) ++ ")"
 
 raiseFields : InternalRaise -> List String
 raiseFields x = [raiseSqlstate x, identText (spell (Fixed (raiseConstraint x)))]
@@ -54,15 +57,15 @@ raiseFields x = [raiseSqlstate x, identText (spell (Fixed (raiseConstraint x)))]
 -- An internals function as one line for test/pg/admin/admin.test.ts, which states it as N-EMIT's printer will (a SQL function for an
 -- answer, PL/pgSQL for a refusing one): `fn <name> <param name type,...> <result> answer <select>`,
 -- `fn ... fenced <code> <constraint> <guard select> <write first, or empty>` or `fn ... moved <code> <constraint> <update>`.
-fnLine : LoginFn -> String
+fnLine : InternalFn -> String
 fnLine f =
   joinBy "\t" ([ "fn", identText (spell (Fixed f.fn))
                 , joinBy "," (map (\p => identText p.name ++ " " ++ printType p.type) f.params), resultText f.result ] ++
     case f.body of
       Answer q => ["answer", printSql (StmtSelect q)]
-      Fenced x g => ["fenced"] ++ raiseFields x ++ [printSql (StmtSelect g), ""]
-      WriteFenced x i g => ["fenced"] ++ raiseFields x ++ [printSql (StmtSelect g), printSql (StmtInsert i)]
-      Moved x u => ["moved"] ++ raiseFields x ++ [printSql (StmtUpdate u)])
+      Refuses x (Fenced g) => ["fenced"] ++ raiseFields x ++ [printSql (StmtSelect g), ""]
+      Refuses x (WriteFenced i g) => ["fenced"] ++ raiseFields x ++ [printSql (StmtSelect g), printSql (StmtInsert i)]
+      Refuses x (Moved u) => ["moved"] ++ raiseFields x ++ [printSql (StmtUpdate u)])
 
 -- The utility lock: its line has no parameter types, and the PG test runs it unprepared.
 lockLine : RootName -> String
@@ -125,7 +128,7 @@ checks r =
   let tables = concat (ddl r)
       stmt = \n => maybe "" (\s => printBody s.statement) (lookup n (statements r))
       lock = printSql (historyLock r).statement
-      fns = map fnLine (loginFunctions r ++ migrateFunctions r) in
+      fns = map fnLine (internalFunctions r) in
   [ ("eight internals tables, each with its own primary key", length (internalTables r) == 8 && isInfixOf "generation__pkey" tables)
   , ("a generation's ordinal is its key and its folder unique; its contract is not, so a folder may keep or return to a contract",
       isInfixOf "generation__folder__key" tables && not (isInfixOf "generation__contract__key" tables))
@@ -184,11 +187,11 @@ checks r =
   , ("the fence and the lease refuse with the fence's code, the transition with its own",
       length (filter (isInfixOf "\tGZ001\tgrizzle__fence\t") fns) == 2 && length (filter (isInfixOf "\tGZ002\t") fns) == 1)
   , ("lease_binding writes its lease before its guard reads, so a lease contending with a migration is checked after its COMMIT",
-      case (leaseBinding r).body of { WriteFenced FenceRefused _ _ => True; _ => False }
+      case (leaseBinding r).body of { Refuses FenceRefused (WriteFenced _ _) => True; _ => False }
         && any (\l => isInfixOf "\tlease_binding\t" l && isInfixOf "INSERT INTO" l && isInfixOf "ON CONFLICT" l) fns)
   , ("the fence reads only, and the transition moves the row from its source state or raises",
-      (case (fence r).body of { Fenced FenceRefused _ => True; _ => False })
-        && (case (transition r).body of { Moved TransitionRefused _ => True; _ => False }))
+      (case (fence r).body of { Refuses FenceRefused (Fenced _) => True; _ => False })
+        && (case (transition r).body of { Refuses TransitionRefused (Moved _) => True; _ => False }))
   , ("every move leaves or reaches ready: migrating to migrating is no edge",
       all (\m => case moveStates m of { (Migrating, Migrating) => False; _ => True }) [Fence, Apply, Retry, Rollback])
   , ("a login's CONNECT is granted and revoked by name on the database the statement runs in, through a DO block that first refuses an installer without the grant option",
@@ -207,7 +210,7 @@ checks r =
 
 -- Everything `sql <root>` prints, one line each.
 printed : RootName -> List String
-printed q = ddl q ++ ["-- statements", lockLine q, "revokeConnect\t\t" ++ printDrop {lockEv = Ev} (connectGrant q), "handshake\t\t" ++ stmtText (handshakeStmt q)] ++ map fnLine (loginFunctions q ++ migrateFunctions q) ++ map stmtLine (statements q) ++ contractLines q ++ framedLines q
+printed q = ddl q ++ ["-- statements", lockLine q, "revokeConnect\t\t" ++ printDrop {lockEv = Ev} (connectGrant q), "handshake\t\t" ++ stmtText (handshakeStmt q)] ++ map fnLine (internalFunctions q) ++ map stmtLine (statements q) ++ contractLines q ++ framedLines q
 
 goldenPath : String
 goldenPath = "golden/admin.Shop.sql"

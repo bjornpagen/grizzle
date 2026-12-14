@@ -70,6 +70,7 @@ import Grizzle.Ddl.EnumCodes
 import Grizzle.Ddl.Role
 import Grizzle.Ddl.Functions
 import Grizzle.Ddl.Access
+import Grizzle.Migrate.AdminFunctions
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
 
@@ -811,7 +812,7 @@ objectsOf cs ls views sp render ip cb ps =
   andThen (tupleChecks render (relationsIR ls)) (\tc =>
   andThen (authorityObjects render (relationsIR ls) ps.roles views) (\authority =>
   mapOutcome (\os =>
-      ps.roleObjects ++ [DbSchema (spell (InternalsSchema ps.root))] ++ map DbSchema os.schemas
+      ps.roleObjects ++ internalsObjects ps.root ps.logins ++ map DbSchema os.schemas
         ++ map DbDomain os.domains ++ map DbTable os.tables
         ++ map DbForeignKey os.foreignKeys ++ map DbIndex os.indexes ++ authority ++ ps.functions)
     (schemaObjects cs cb render tc ip sp)))

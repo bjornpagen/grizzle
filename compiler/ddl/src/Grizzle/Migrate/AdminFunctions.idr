@@ -1,7 +1,8 @@
 ||| The internals functions, as typed specs over the internals tables (Migrate.Admin): those a login calls itself (the
 ||| fence, its diagnosis, the handshake and the binding's lease) and the one `grizzle migrate` moves the installation's
-||| state by (`transition`). N-EMIT's Ddl.Functions prints each (its AdminPl for a guarded one): the specs
-||| state what each reads, writes and refuses, and nothing else states it.
+||| state by (`transition`), each a FunctionObj minted by Ddl.Function.mintInternal over its Sql.PlPgSql.InternalBody, and
+||| internalsObjects, every object an installation's internals are: the specs state what each reads, writes and refuses,
+||| and nothing else states it.
 |||
 ||| A binding is accepted exactly when the installation is ready and accepts an installation contract that has the calling
 ||| login (`session_user`) as a member with the binding's member (its contract id). The fence refuses any other
@@ -16,6 +17,10 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Sql.Ast
+import Grizzle.Sql.PlPgSql
+import Grizzle.Ddl.Role
+import Grizzle.Ddl.Function
+import Grizzle.Ddl.Object
 import Grizzle.Migrate.Admin
 import Data.List1
 
@@ -40,15 +45,8 @@ reasonLit Migrating = lit "Migrating"
 reasonLit Migrated = lit "Migrated"
 reasonLit NotInstalled = lit "NotInstalled"
 
-||| A function's parameter: its name (`p_<n>`) and type.
-public export
-record LoginParam where
-  constructor MkLoginParam
-  name : SqlIdent
-  type : SqlType
-
-param : Bits32 -> SqlType -> LoginParam
-param n ty = MkLoginParam (spell (ParamName n)) ty
+param : Bits32 -> SqlType -> FnParam
+param n ty = MkFnParam (spell (ParamName n)) ty
 
 var : Bits32 -> SqlExpr NotNull
 var n = EVar (spell (ParamName n))
@@ -58,34 +56,6 @@ text = TyBuiltin TText
 
 bytea : SqlType
 bytea = TyBuiltin TBytea
-
-||| A function's body. A refusing one raises its InternalRaise (its SQLSTATE and constraint, Name.raiseSqlstate and
-||| raiseConstraint, from the one value) and otherwise answers true.
-||| - `Answer q`: a read (STABLE), its one value `q`'s, or its rows for a function returning rows;
-||| - `Fenced raise guard`: when the guard answers no row, raise (STABLE);
-||| - `WriteFenced raise write guard`: the write first, then the guard (VOLATILE). The write waits for a migration
-|||   holding the internals lock, and the guard, a later statement, reads in a snapshot taken after it: so a write contending with
-|||   a migration is checked against what the migration committed, and a refusal rolls the write back with its call;
-||| - `Moved raise update`: the update; when it moved no row, raise (VOLATILE), rolling back its whole transaction.
-public export
-data LoginBody
-  = Answer SelectStmt
-  | Fenced InternalRaise SelectStmt
-  | WriteFenced InternalRaise InsertStmt SelectStmt
-  | Moved InternalRaise UpdateStmt
-
-||| What a function answers: one value of a type, or rows of named, typed columns (`RETURNS TABLE`).
-public export
-data LoginResult = OneValue SqlType | Rows (List1 (SqlIdent, SqlType))
-
-||| An internals function: its fixed name, parameters, result and body.
-public export
-record LoginFn where
-  constructor MkLoginFn
-  fn     : FixedObj
-  params : List LoginParam
-  result : LoginResult
-  body   : LoginBody
 
 g0 : SqlIdent
 g0 = spell (Alias 0)
@@ -129,61 +99,101 @@ acceptedWhileReady r c =
   selectWhere (trueItem ::: []) [from r TableInstallation g0]
     (WhereExpr (EBinOp OpAnd (EBinOp OpEq (col g0 ColState) (stateLit Ready)) (accepts r c)))
 
+||| An internals function's spec: its name, parameters, result and body, and whether logins call it.
+public export
+record InternalFn where
+  constructor MkInternalFn
+  fn       : FixedObj
+  params   : List FnParam
+  result   : FnResult
+  0 fits   : (length params + outColumns result <= 100) = True
+  body     : InternalBody
+  byLogins : Bool
+
 ||| `fence(p_0 member)`: true when the binding is accepted, else GZ001. The prologue calls it last.
 export
-fence : RootName -> LoginFn
-fence r = MkLoginFn FenceFn [param 0 bytea] (OneValue bool) (Fenced FenceRefused (acceptedWhileReady r (var 0)))
+fence : RootName -> InternalFn
+fence r = MkInternalFn FenceFn [param 0 bytea] (ResultType bool) Refl (Refuses FenceRefused (Fenced (acceptedWhileReady r (var 0)))) True
 
 ||| `lease_binding(p_0 deployment, p_1 member)`: registers the binding's lease under the calling login, then refuses it
 ||| (GZ001, the write rolled back) unless the binding is accepted; a lease already standing is left as it is. It has no
 ||| lifetime: it stands until drained.
 export
-leaseBinding : RootName -> LoginFn
+leaseBinding : RootName -> InternalFn
 leaseBinding r =
-  MkLoginFn LeaseBindingFn [param 0 text, param 1 bytea] (OneValue bool)
-    (WriteFenced FenceRefused (leaseInsert r (var 0) (var 1)) (acceptedWhileReady r (var 1)))
+  MkInternalFn LeaseBindingFn [param 0 text, param 1 bytea] (ResultType bool) Refl
+    (Refuses FenceRefused (WriteFenced (leaseInsert r (var 0) (var 1)) (acceptedWhileReady r (var 1)))) True
 
 ||| `diagnose(p_0 member)`: why the installation does not accept the calling login's binding of that member, read from
 ||| the installation's one row, the accepted contracts and the generations' (StaleReason, in that order of precedence).
 export
-diagnose : RootName -> LoginFn
+diagnose : RootName -> InternalFn
 diagnose r =
   let reason = ECase ((EBinOp OpEq (col g0 ColState) (stateLit Migrating), reasonLit Migrating)
                        ::: [ (accepts r (var 0), reasonLit Behind)
                            , (holds r TableGeneration (var 0), reasonLit Migrated) ])
                      (reasonLit NotInstalled) in
-  MkLoginFn DiagnoseFn [param 0 bytea] (OneValue text)
-    (Answer (selectWhere (SelectExpr reason DerivedLabel ::: []) [from r TableInstallation g0] NoWhere))
+  MkInternalFn DiagnoseFn [param 0 bytea] (ResultType text) Refl
+    (Answer (selectWhere (SelectExpr reason DerivedLabel ::: []) [from r TableInstallation g0] NoWhere)) True
 
 ||| `handshake()`: the installation's recorded advice mode, the one handshake fact that needs the internals row. Every
 ||| other fact describes the calling session and is read where Program.handshakeStmt runs, never inside this definer.
 export
-handshake : RootName -> LoginFn
+handshake : RootName -> InternalFn
 handshake r =
   let recorded = spell (HandshakeColumn HandshakeRecorded) in
-  MkLoginFn HandshakeFn [] (Rows ((recorded, text) ::: []))
-    (Answer (selectWhere (SelectExpr (col g0 ColAdviceMode) (Labelled recorded) ::: []) [from r TableInstallation g0] NoWhere))
+  MkInternalFn HandshakeFn [] (ResultTable (MkNonEmpty (MkCompositeField recorded text) [])) Refl
+    (Answer (selectWhere (SelectExpr (col g0 ColAdviceMode) (Labelled recorded) ::: []) [from r TableInstallation g0] NoWhere)) True
 
 ||| `transition(p_0 from, p_1 to)`: the installation's state moved from `from` to `to` along one of the machine's three
 ||| edges (from or to ready: never migrating to migrating, whatever text a caller passes), or GZ002 (TransitionRefused),
 ||| rolling back the transaction that called it: `grizzle migrate`'s fence, rollback and both serving moves, never a
 ||| login's.
 export
-transition : RootName -> LoginFn
+transition : RootName -> InternalFn
 transition r =
-  MkLoginFn TransitionFn [param 0 text, param 1 text] (OneValue bool)
-    (Moved TransitionRefused
+  MkInternalFn TransitionFn [param 0 text, param 1 text] (ResultType bool) Refl
+    (Refuses TransitionRefused (Moved
       (MkUpdateStmt [] (tableOf r TableInstallation) g0 (MkSetAssign (colOf ColState) (var 1) ::: []) []
         (DmlWhereExpr (EBinOp OpAnd (EBinOp OpEq (col g0 ColState) (var 0))
                                     (EBinOp OpOr (EBinOp OpEq (var 0) (stateLit Ready)) (EBinOp OpEq (var 1) (stateLit Ready)))))
-        NoReturning))
+        NoReturning))) False
 
-||| The functions a login calls itself (EXECUTE granted to logins).
+||| Every internals function: the four a login calls itself, and the transition `grizzle migrate` alone calls.
 export
-loginFunctions : RootName -> List LoginFn
-loginFunctions r = [fence r, leaseBinding r, diagnose r, handshake r]
+internalFunctions : RootName -> List InternalFn
+internalFunctions r = [fence r, leaseBinding r, diagnose r, handshake r, transition r]
 
-||| The functions `grizzle migrate` calls (no login's EXECUTE).
+||| An internals function's object: SECURITY DEFINER owned by the internals role, EXECUTE to every login when logins
+||| call it, to none otherwise.
 export
-migrateFunctions : RootName -> List LoginFn
-migrateFunctions r = [transition r]
+functionObject : RootName -> RoleRef InternalsRole -> List (RoleRef LoginRole) -> InternalFn -> FunctionObj
+functionObject r owner logins f =
+  mintInternal (spellIn (InternalsSchema r) (Fixed f.fn)) f.params f.result f.fits owner f.body (if f.byLogins then logins else [])
+
+-- The internals role's privileges on the tables its functions read and write: SELECT on every column of installation,
+-- accepted_contract, generation and binding_lease; INSERT on a lease's columns; UPDATE of the state.
+internalsGrants : RootName -> RoleRef InternalsRole -> List (DbObject lockEv)
+internalsGrants r owner =
+  let sel : InternalTable -> List InternalColumn -> List (DbObject lockEv)
+      sel t cs = map (\c => DbGrant InternalsRole (GrantSelect (tableOf r t) (colOf c) owner)) cs in
+  sel TableInstallation [ColState, ColAdviceMode] ++ sel TableAcceptedContract [ColContract]
+  ++ sel TableContractMember [ColContract, ColLogin, ColMember] ++ sel TableGeneration [ColContract] ++ sel TableBindingLease [ColDeployment, ColLogin, ColMember]
+  ++ map (\c => DbGrant InternalsRole (GrantInsert InternalsWrites (tableOf r TableBindingLease) (colOf c) owner)) [ColDeployment, ColLogin, ColMember]
+  ++ [DbGrant InternalsRole (GrantUpdate InternalsWrites (tableOf r TableInstallation) (colOf ColState) owner)]
+
+||| Every object an installation's internals are, from its root and its logins (the installation's, as the
+||| lowering makes their roles): the internals schema; the internals role, with USAGE on it and its column grants; the
+||| internals tables and their foreign keys; the internals functions (the four login ones callable by every login, the
+||| transition by none); and each login's USAGE on the schema, so its handshake, fence, lease and diagnosis resolve.
+export
+internalsObjects : (root : RootName) -> (logins : List (RoleRef LoginRole)) -> List (DbObject lockEv)
+internalsObjects r logins =
+  let schema = spell (InternalsSchema r)
+      roleObj = MkRoleObj (spell (InternalsRole r)) InternalsRole
+      owner = the (RoleRef InternalsRole) (roleRef (MkRoleObj (spell (InternalsRole r)) InternalsRole)) in
+  [DbSchema schema, DbRole roleObj, DbGrant InternalsRole (GrantUsage schema owner)]
+    ++ map DbTable (internalTables r) ++ map DbForeignKey (internalForeignKeys r)
+    ++ internalsGrants r owner
+    ++ map (DbFunction . functionObject r owner logins) (internalFunctions r)
+    ++ map (\l => DbGrant LoginRole (GrantUsage schema l)) logins
