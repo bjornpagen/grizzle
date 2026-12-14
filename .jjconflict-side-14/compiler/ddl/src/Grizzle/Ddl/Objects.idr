@@ -34,6 +34,7 @@ import Grizzle.Ddl.Computed
 import Grizzle.Ddl.Outcomes
 import Grizzle.Regex.Ir
 import Grizzle.Regex.Automata
+import Grizzle.Regex.Are
 
 %default total
 
@@ -95,18 +96,23 @@ sha256Width = PredCheck (EBinOp OpEq (EFnCall (Catalog FnOctetLength) [EDomainVa
 naturalFloor : CheckPred
 naturalFloor = PredCheck (EBinOp OpGte EDomainValue (ELit (LitInt 0)))
 
--- A text type's patterns: each one every text matches states nothing and is no CHECK; one some text fails needs its
--- ARE (Regex.Are, not built yet), refused at the pattern. A pattern reaching DDL unparsed is an internal error
--- (Check.Schema refuses every pattern outside the grammar at its node).
-patternChecks : JsonPath -> List PatternDesc -> Outcome ()
-patternChecks p pats = mapOutcome (const ()) (gather (map one (indexed pats)))
+-- A text type's patterns: one every text matches states nothing and is no CHECK; one some text fails is the CHECK
+-- `VALUE ~ '<ARE>'`, a search as the pattern's own test is, its text Regex.Are's printAre alone. Its tag is `pattern`,
+-- the next `pattern2`, … in declaration order. A pattern reaching DDL unparsed is an internal error (Check.Schema refuses
+-- every pattern outside the grammar at its node, and one PostgreSQL could not compile, PatternTooCostly).
+patternChecks : JsonPath -> List PatternDesc -> Outcome (List (String, CheckPred))
+patternChecks p pats = gather (map one (indexed pats))
   where
-    one : (Nat, PatternDesc) -> Outcome (List ())
+    tag : Nat -> String
+    tag Z = "pattern"
+    tag (S k) = "pattern" ++ show (S (S k))
+    one : (Nat, PatternDesc) -> Outcome (List (String, CheckPred))
     one (j, pat) = case parseRegex pat.flags pat.source of
       RefusedPattern _ => ice ("a pattern Check.Schema refuses reached DDL: " ++ pat.source)
       ParsedRegex r => case includedIn Eps r of
         Included => Done []
-        _ => notYet (p ++ [AtKey "patterns", AtIndex j]) "a text pattern some text does not match"
+        _ => mapOutcome (\(are ** noNul) => [(tag j, PredCheck (EBinOp OpRegexMatch EDomainValue (ELit (LitText are noNul))))])
+               (printAre r)
 
 -- Text is NFC always; its byte bound, when it has one, is a CHECK too.
 textChecks : ByteBoundDesc -> List (String, CheckPred)
@@ -135,7 +141,7 @@ resolveBase _ (TypeNumeric PrecisionAny)     = Done (MkResolved (TyBuiltin TNume
 resolveBase _ (TypeNumeric PrecisionIntegral) = Done (MkResolved (TyBuiltin TNumeric) [("integral", IntegralCheck)] FromAttributeType)
 resolveBase p (TypeNumeric (PrecisionFixed _ _)) = notYet p "a fixed-precision numeric"
 resolveBase p (TypeText pats b)              =
-  mapOutcome (const (MkResolved (TyBuiltin TText) (textChecks b) FromAttributeType)) (patternChecks p pats)
+  mapOutcome (\pcs => MkResolved (TyBuiltin TText) (textChecks b ++ pcs) FromAttributeType) (patternChecks p pats)
 resolveBase p (TypeRefinement _)             = notYet p "a refinement type over a refinement type"
 resolveBase p (TypeRange _)                  = notYet p "a range type"
 resolveBase p (TypeVector _)                 = notYet p "a vector type"

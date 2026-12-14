@@ -37,13 +37,13 @@ run() { local d=$1; shift; psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 "$@"; }
 # expect <case> <db> <statement line> <execute args> <expected rows> <index>: the rows, then the generic plan's scan.
 expect() {
 	local c=$1 d=$2 prepare=$3 args=$4 want=$5 index=$6 name got plan
-	name=$(sed -n 's/^PREPARE \([^( ]*\).*/\1/p' <<<"$prepare")
-	got=$(run "$d" -c "SET plan_cache_mode = force_generic_plan" -c "$prepare" -c "EXECUTE $name($args)")
+	name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$prepare")
+	got=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$prepare" -c "EXECUTE $name($args)")
 	if [ "$got" != "$want" ]; then
 		printf 'pg19-qti: %s answered:\n%s\nexpected:\n%s\n' "$c" "$got" "$want" >&2
 		exit 1
 	fi
-	plan=$(run "$d" -c "SET plan_cache_mode = force_generic_plan" -c "$prepare" -c "EXPLAIN (COSTS OFF) EXECUTE $name($args)")
+	plan=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$prepare" -c "EXPLAIN (COSTS OFF) EXECUTE $name($args)")
 	if grep -q "Seq Scan" <<<"$plan" || ! grep -q "Index.*Scan using \"\{0,1\}$index\"\{0,1\} " <<<"$plan"; then
 		printf 'pg19-qti: %s does not seek %s:\n%s\n' "$c" "$index" "$plan" >&2
 		exit 1
@@ -69,9 +69,15 @@ if [ -f "$g/timeback.ddl.sql" ]; then
 	run "$d" -c "INSERT INTO \"TimebackStored\".\"MediaFile\" VALUES ('json', '$(hex 1)'::bytea), ('json', '$(hex 2)'::bytea), ('json', '$(hex 3)'::bytea)" \
 		-c "INSERT INTO \"TimebackStored\".\"ModulePath\" VALUES ('$(hex 1)'::bytea, 'b', '/b'), ('$(hex 1)'::bytea, 'a', '/a'), ('$(hex 2)'::bytea, 'c', '/c'), ('$(hex 3)'::bytea, 'z', '/z')"
 	prepare=$(sed -n 1p "$g/timeback.statements.sql")
-	type=$(sed -n 's/^PREPARE [^(]*(\([^)]*\)).*/\1/p' <<<"$prepare")
-	expect "timeback_reader_app_reader_modulePathsOf" "$d" "$prepare" "ARRAY[ROW('$(hex 2)'::bytea), ROW('$(hex 1)'::bytea)]::$type" \
+	expect "timeback_reader_app_reader_modulePathsOf" "$d" "$prepare" "ARRAY['$(hex 2)'::bytea, '$(hex 1)'::bytea]" \
 		"$(printf '%s\n' "$(hex 1)|a|/a" "$(hex 1)|b|/b" "$(hex 2)|c|/c")" "ModulePath__pkey"
+	# MediaFile's extension is a text of a pattern some text fails: its CHECK (VALUE ~ its ARE) refuses one outside it.
+	bad=$(run "$d" -c "INSERT INTO \"TimebackStored\".\"MediaFile\" VALUES ('JSON!', '$(hex 4)'::bytea)" 2>&1 || true)
+	if ! grep -q 'extension__pattern__check' <<<"$bad"; then
+		printf 'pg19-qti: an extension outside its pattern was not refused by its CHECK:\n%s\n' "$bad" >&2
+		exit 1
+	fi
+	echo "pg19-qti: timeback's pattern CHECK refuses an extension outside it"
 fi
 
 # Shop v1 (the e2e consumer, test/e2e/consumer/v1): the generated DDL installs whole, roles and authority included; the
@@ -83,10 +89,10 @@ if [ -f "$g/shop.ddl.sql" ]; then
 	install shop "$g/shop.ddl.sql"
 	read=$(sed -n 1p "$g/shop.statements.sql")
 	call=$(sed -n 2p "$g/shop.statements.sql")
-	rname=$(sed -n 's/^PREPARE \([^( ]*\).*/\1/p' <<<"$read")
-	cname=$(sed -n 's/^PREPARE \([^( ]*\).*/\1/p' <<<"$call")
+	rname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$read")
+	cname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$call")
 	# As the runtime's prologue leaves a call: its role the principal's read role, its claims (none) in grizzle_r.claims.
-	as=(-c 'SET ROLE "l__Shop__till"' -c 'SET ROLE "r__Shop__clerk"' -c "SET plan_cache_mode = force_generic_plan"
+	as=(-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Shop__till"' -c 'SET ROLE "r__Shop__clerk"' -c "SET plan_cache_mode = force_generic_plan"
 		-c "SET grizzle_r.claims = '{}'")
 	run "$d" "${as[@]}" -c "$call" -c "EXECUTE $cname('{\"Tea\",\"Cake\"}', '{\"s2\",\"s1\"}')" >/dev/null
 	got=$(run "$d" "${as[@]}" -c "$read" -c "EXECUTE $rname")

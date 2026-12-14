@@ -33,6 +33,8 @@ import Grizzle.Access.Views
 import Grizzle.Ddl.Roster
 import Grizzle.Program
 import Grizzle.Sql.Ast
+import Grizzle.Sql.Advice
+import Grizzle.Sql.Print
 import Grizzle.Name
 import Grizzle.Analysis.Entails
 import Grizzle.Analysis.Storage
@@ -51,6 +53,7 @@ record Case where
 cases : List Case
 cases =
   [ MkCase "fixtures/pantry-packageOf.desc" "golden/pantry-packageof/" "pantry"
+  , MkCase "fixtures/qti-modulePathsOf.desc" "golden/qti-modulepaths/" "timeback"
   , MkCase "fixtures/shop.desc" "golden/shop/" "shop" ]
 
 refusalLine : Refusal -> String
@@ -65,17 +68,20 @@ failure (Done _) = []
 failure (Refused rs) = map refusalLine (neToList rs)
 failure (Internal (MkIce m)) = ["ICE " ++ m]
 
-||| Each read's statement and each write's call (one a role, in role order) as psql prepares it:
-||| `PREPARE <name>(<params>) AS <text>;`, what the PG19 proof (pg19-qti.sh) runs against the installed DDL.
+||| Each read's statement and each write's call (one a role, in role order) as psql prepares it, each once (two programs
+||| may run one statement), under its plan advice as the runtime's prologue sets it: `SET pg_plan_advice.advice =
+||| <advice>; PREPARE <name>(<params>) AS <text>;`, what the PG19 proof (pg19-qti.sh) runs against the installed DDL, in
+||| a session that loaded pg_plan_advice (as the server's preload does for the runtime).
 prepares : List ProgramSpec -> List String
-prepares ps = concatMap prepare ps
+prepares ps = nub (concatMap prepare ps)
   where
     -- PostgreSQL refuses an empty parameter list: a statement of none prepares without one.
     types : List SqlType -> String
     types [] = ""
     types ts = "(" ++ joinBy ", " (map wireTypeText ts) ++ ")"
     line : Stmt -> String
-    line st = "PREPARE " ++ identText (stmtName st) ++ types (stmtParams st) ++ " AS " ++ stmtText st ++ ";"
+    line st = "SET pg_plan_advice.advice = " ++ printTextLiteral (printAdvice (stmtAdvice st)) ++ "; PREPARE "
+              ++ identText (stmtName st) ++ types (stmtParams st) ++ " AS " ++ stmtText st ++ ";"
     prepare : ProgramSpec -> List String
     prepare (MkProgramSpec _ _ _ _ _ _ _ (ReadCase _ sp) _) = [line sp.statement]
     prepare (MkProgramSpec _ _ _ _ _ _ _ (WriteCase _) roles) = map (\(_, sp) => line sp.statement) (mapToList roles)
