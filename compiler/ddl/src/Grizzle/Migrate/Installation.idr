@@ -17,6 +17,9 @@ import Grizzle.Name
 import Grizzle.Logical.Rel
 import public Grizzle.Desc.Interface
 import public Grizzle.Check.Projection
+import Grizzle.Ice
+import Grizzle.Check.Published
+import Grizzle.Check.Dependencies
 
 %default total
 
@@ -49,6 +52,24 @@ versionOf : Generation -> Version
 versionOf g = case g.predecessor of
   Initial r   => MkVersion r 0 g.contract
   Following v => MkVersion v.root (S v.ordinal) g.contract
+
+predecessorRoot : Predecessor -> RootName
+predecessorRoot (Initial r) = r
+predecessorRoot (Following v) = v.root
+
+||| A production generation takes both lists from its own bundle. A raw candidate can be studied by the
+||| transition algebra, but cannot supply the evidence of origin needed for a migration.
+export
+data SealedGeneration : (0 b : CheckedBundle) -> Type where
+  SealGeneration : (p : Predecessor) -> Digest -> Dependencies b (predecessorRoot p) -> SealedGeneration b
+
+export
+sealedGeneration : (b : CheckedBundle) -> Predecessor -> Digest -> Either Ice (SealedGeneration b)
+sealedGeneration b p d = map (SealGeneration p d) (dependencies b (predecessorRoot p))
+
+export
+generationOfBundle : SealedGeneration b -> Generation
+generationOfBundle (SealGeneration p d deps) = MkGeneration p d (publicationsOf deps) (requirementsOf deps)
 
 ||| Only a successful lookup supplies an edge with both versions and the projection the reader requested.
 export

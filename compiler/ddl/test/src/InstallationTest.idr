@@ -10,6 +10,14 @@ import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Logical.Rel
 import Grizzle.Desc.Interface
+import Grizzle.Desc.Ast
+import Grizzle.Desc.Encode
+import Grizzle.Desc.History
+import Grizzle.PgAxiom
+import Grizzle.Refusal
+import Grizzle.Refusal.Format
+import Grizzle.Check.Installation
+import Grizzle.Check.Published
 import Grizzle.Migrate.Installation
 
 %default total
@@ -191,6 +199,72 @@ inventories p owners =
           Left (TargetRootsDiffer want got) => want == required && sort got == sort proposed && sort want /= sort got
           Left _ => False
 
+-- Build real catalogues. The publisher offers two columns, the reader binds just its key.
+-- Obtain the definition from the checker, so no test holds a second spelling of the pin.
+checkedPair : (0 pg : Pg19Assumed) -> Name -> Name -> Either String CheckedBundle
+checkedPair pg owner reader = do
+  let field = MkName "id" Refl
+      title = MkName "title" Refl
+      item = MkName "Item" Refl
+      items = MkName "items" Refl
+      visitor = MkName "visitor" Refl
+      ty = TypeScalar ScalarInt4
+      base = MkRelation item (DefinitionBase (neSingleton field) (WriteInsertOnly ClockOwnRows)
+                            (MkNonEmpty (MkBaseAttribute field ty WritingCaller) [MkBaseAttribute title ty WritingCaller]))
+      offer = MkPublication items item (MkNonEmpty field [title]) (neSingleton (MkRecipient reader visitor))
+  source <- checked owner base [] [offer]
+  Done (Publishes (MkNonEmpty p [])) <- pure (installationPublishes source)
+    | _ => Left "publisher did not make exactly one offer"
+  let fromOwner = MkImportSource owner owner items (publishedDefinition p)
+      imported = MkRelation (MkName "Zone" Refl)
+                    (DefinitionImported (neSingleton field) fromOwner (neSingleton (MkAttribute field ty)))
+  target <- checked reader imported [MkPrincipal visitor [] [] [] [] []] []
+  case checkBundle (MkNonEmpty source [target]) of
+    Bundled b => Right b
+    BundleRefused (MkNonEmpty r _) => Left (renderDoc (refusalMessage r.refusal))
+    BundleIce e => Left (renderDoc (iceDoc e))
+  where
+    checked : Name -> RelationDesc -> List PrincipalDesc -> List PublicationDesc -> Either String CheckedInstallation
+    checked root r users offers =
+      let d = oneLayer (MkSchema root [] [] [] [] [r] [] [] [] [] [] [] [] [] users [] [] offers [] [] []) in
+      case (checkInstallation pg) Fresh (unspanned d (MkEmitMap [])) of
+        Done c => Right c
+        Refused (MkNonEmpty r _) => Left (renderDoc (refusalMessage r))
+        Internal e => Left (renderDoc (iceDoc e))
+
+failing "Mismatch between: source and target"
+  rebind : (source, target : CheckedBundle) -> SealedGeneration source -> SealedGeneration target
+  rebind source target sealed = sealed
+
+failing "SealGeneration is private"
+  unseal : SealedGeneration b -> Predecessor
+  unseal (SealGeneration p _ _) = p
+
+-- Each installation can advance independently. A third root cannot claim either side's evidence.
+sealedPair : Project -> CheckedBundle -> (owner, reader, absent : RootName) -> List RootName -> Bool
+sealedPair p b owner reader absent advanced =
+  case (generation owner, generation reader, generation absent) of
+    (Right source, Right target, Left _) => case (bundleContracts b, source.published, admit [source, target]) of
+      ([bound], [offer], Right c) =>
+        let h = MkHeading [MkAttribute (userNameLit "id") TyInt4] Refl
+            name = MkQualName (MkSchemaName (userNameText owner)) "items"
+            requested = Publish reader (userNameLit "visitor") (contractDefinition bound)
+                          (MkRelRef name h (neSingleton (neSingleton 0)) []) in
+        versionOf source == expected owner && versionOf target == expected reader &&
+        publishedAttributes offer == h.attributes ++ [MkAttribute (userNameLit "title") TyInt4] &&
+        null source.reads && null target.published &&
+        target.reads == [Reads owner requested] && length (readDependencies c) == 1
+      _ => False
+    _ => False
+  where
+    generation : RootName -> Either Ice Generation
+    generation r =
+      let prior = if elem r advanced then Following (MkVersion r 0 p.first) else Initial r in
+      map generationOfBundle (sealedGeneration b prior p.next)
+
+    expected : RootName -> Version
+    expected r = MkVersion r (if elem r advanced then 1 else 0) p.next
+
 assert : String -> Bool -> IO ()
 assert label True = putStrLn ("grizzle-ddl: holds: " ++ label)
 assert label False = do
@@ -201,9 +275,14 @@ export
 checkInstallations : IO ()
 checkInstallations = case (userName "QTI", userName "Metis", userName "Analytics", userName "Analyst") of
   (IsUserName q, IsUserName m, IsUserName a, IsUserName role) => do
+    pg <- assumePg19
+    Right b <- pure ((checkedPair pg) (MkName "QTI" Refl) (MkName "Analytics" Refl))
+      | Left reason => assert reason False
     let p = MkProject role (sha256Utf8 "visible") (sha256Utf8 "first") (sha256Utf8 "next")
         owners = [q, m, a]
         graphs = subsets [(c, o) | c <- owners, o <- owners, c /= o]
+    assert "a checked bundle seals each member's exact projection and refuses an absent owner"
+      (all (sealedPair p b q a m) (subsets owners))
     assert "every simultaneous read resolves in this candidate and prevents removal of its publisher"
       (all (\grants => all (checkGraph p owners grants) graphs) graphs)
     assert "only the current QTI projection can satisfy Analytics, irrespective of Metis or a retained QTI version"
@@ -213,7 +292,7 @@ checkInstallations = case (userName "QTI", userName "Metis", userName "Analytics
       (all id [checkIdentity p x y z | x <- owners, y <- owners, z <- owners, x /= y, y /= z, x /= z])
     assert "the installed roots and declared additions appear exactly once, including owners without reads"
       (inventories p owners)
-    putStrLn "grizzle-ddl: 4 installation checks hold"
+    putStrLn "grizzle-ddl: 5 installation checks hold"
   _ => assert "valid installation and principal names" False
 
 main : IO ()

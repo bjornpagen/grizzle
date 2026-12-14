@@ -101,9 +101,14 @@ export
 catalogPublisher : TargetCatalog -> RootName
 catalogPublisher = (.publisher)
 
+||| All offers of this checked catalogue, once per recipient, in catalogue order.
+export
+catalogOffers : TargetCatalog -> List PublishedRelation
+catalogOffers c = map snd (mapToList c.offers)
+
 -- The catalog's offers of a publication, to any recipient.
 offersOf : TargetCatalog -> QualName -> List PublishedRelation
-offersOf c q = filter (\p => publishedName p == q) (map snd (mapToList c.offers))
+offersOf c q = filter (\p => publishedName p == q) (catalogOffers c)
 
 -- The attributes of `wanted` the offer does not hold at the domain wanted.
 changedDomains : PublishedRelation -> List Attribute -> List Attribute
@@ -255,12 +260,31 @@ export
 barrierViewName : BarrierViewRef u imp -> QualIdent
 barrierViewName (MkBarrierViewRef q _) = q
 
+-- The same dependency for a single view and for the whole installation. Grant selection erases.
+licensedRead : (imp : ImportContract) -> (u : UserName) ->
+               (0 grant : (p ** (Elem p imp.offers, Projection (demand imp u) p))) -> ReadDependency
+licensedRead imp u _ = Reads imp.publisher (demand imp u)
+
+0 licence : BarrierViewRef u imp -> (p ** (Elem p imp.offers, Projection (demand imp u) p))
+licence (MkBarrierViewRef _ granted) = granted
+
 ||| A migration demands the import's columns and key positions, never every column the publisher offered.
 ||| The erased view binds the exact contract and the principal entitled to use it.
 export
 barrierRead : (imp : ImportContract) -> (u : UserName) -> (0 view : BarrierViewRef u imp) -> ReadDependency
-barrierRead imp u _ =
-  Reads imp.publisher (demand imp u)
+barrierRead imp u view = licensedRead imp u (licence view)
+
+||| Every principal in the checked grant spine contributes exactly its own read.
+export
+contractReads : ImportContract -> List ReadDependency
+contractReads imp = go (neToList imp.offeredTo) (\p => p)
+  where
+    go : (xs : List UserName) ->
+         (0 member : {0 u : UserName} -> Elem u xs -> Elem u (neToList imp.offeredTo)) ->
+         List ReadDependency
+    go [] _ = []
+    go (u :: us) member =
+      licensedRead imp u (grantFor imp.exact (member Here)) :: go us (\p => member (There p))
 
 ||| Every barrier view of an import, one per principal the publication is offered to. The imported relation's name is
 ||| an author's (the checker admitted it), so a name that is none is an internal error.
