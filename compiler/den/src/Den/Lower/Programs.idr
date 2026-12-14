@@ -568,7 +568,7 @@ record FlowDecls where
 ||| from an author's kind (a request's, a task input's) is checked here, refused as Twice at the flow.
 distinctNames : JsonPath -> Name -> List Name -> Outcome ()
 distinctNames at stem ns = case twice ns of
-    Found n => Refused (MkNonEmpty (denRefusal at stem (DTwice "den name" n)) [])
+    Found n => Refused (MkNonEmpty (denRefusal at stem (Twice ItemDenName n)) [])
     Missing => Done ()
   where
     twice : List Name -> Lookup Name

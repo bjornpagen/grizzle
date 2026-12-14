@@ -28,25 +28,20 @@ import Den.Lower.Schema
 refuse : JsonPath -> String -> Outcome a
 refuse at what = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented what)) [])
 
-||| Which value of a kind a relation holds: its output (written by its done ends) or its typed failure (by its failed
-||| ends).
 public export
-data Role = OutputRole | ErrorRole
+roleWord : PayloadRole -> String
+roleWord PayloadOutput = "Output"
+roleWord PayloadError = "Error"
 
-public export
-roleWord : Role -> String
-roleWord OutputRole = "Output"
-roleWord ErrorRole = "Error"
-
-roleWhat : Role -> String
-roleWhat OutputRole = "output"
-roleWhat ErrorRole = "error"
+roleWhat : PayloadRole -> String
+roleWhat PayloadOutput = "output"
+roleWhat PayloadError = "error"
 
 ||| The end whose result a role's row stands beside.
 export
-roleHow : Role -> OutcomeHow
-roleHow OutputRole = Done_
-roleHow ErrorRole = Failed_
+roleHow : PayloadRole -> OutcomeHow
+roleHow PayloadOutput = Done_
+roleHow PayloadError = Failed_
 
 ||| The first of the columns a composed shape reserves (den's own, beside the author's) some field takes, as
 ||| PostgreSQL compares unquoted identifiers (case aside), and any more the site names.
@@ -55,8 +50,8 @@ clash names s more = findFirst (\x => any (\n => caseless n.text == caseless x.t
                        (map colName (neToList (composedCols s)) ++ more)
 
 ||| A field taking a column den reserves, refused as Twice at the flow (an author's error, never an unlowered form).
-twice : JsonPath -> Name -> String -> Name -> Outcome a
-twice at stem what x = Refused (MkNonEmpty (denRefusal at stem (DTwice what x)) [])
+twice : JsonPath -> Name -> FlowItemKind -> Name -> Outcome a
+twice at stem what x = Refused (MkNonEmpty (denRefusal at stem (Twice what x)) [])
 
 -- Inputs ------------------------------------------------------------------------------------------------------------
 
@@ -165,7 +160,7 @@ inputOf : JsonPath -> FlowNames -> Name -> Name -> (o : InputOwner) -> (v : Valu
 inputOf at ns stem k o (MkValue []) = Done NoInput
 inputOf at ns stem k o (MkValue (p :: ps)) = gatherAll (fieldOf at k) (p :: ps) `andThen` \fs =>
     case clash (map (.name) fs) (inputShape o) [] of
-      Found x => twice at stem "input attribute" x
+      Found x => twice at stem ItemInputAttribute x
       Missing => gatherAll (mintComposed at stem) [k.text ++ "Input", k.text ++ "InputOf" ++ ownerWord o, k.text ++ "InputHeld"]
         `andThen` \names => case names of
           [rel, ofC, heldC] =>
@@ -321,11 +316,11 @@ ownerKey' = MkNonEmpty (MkCol ColRoot) [MkCol ColTask]
 ||| zero-rooted chain is every owner's). `prior` is its writer's, held to the position before by `...Prior` (0 at 0,
 ||| else position - prior = 1, an int8 difference of naturals, which never overflows), until the typer states that
 ||| position - 1 under position > 0 is a natural (N-CONSTR2), when it becomes a computed column.
-seqOf : JsonPath -> FlowNames -> Name -> Role -> Name -> Name -> (Name, Element)
+seqOf : JsonPath -> FlowNames -> Name -> PayloadRole -> Name -> Name -> (Name, Element)
      -> Outcome (OutputSeq, RelationDesc, List ConstraintDesc)
 seqOf at ns stem role k owner (n, e) = elementFields at k e `andThen` \es =>
   case clash (map (.name) (neToList es)) SSeq [] of
-    Found x => twice at stem (roleWhat role ++ " sequence attribute") x
+    Found x => twice at stem (ItemPayloadAttribute role SequencePart) x
     Missing =>
       let base = k.text ++ roleWord role ++ capitalised n in
       gatherAll (mintComposed at stem) [base, base ++ "Of", base ++ "Dense", base ++ "Prior"] `andThen` \names => case names of
@@ -358,11 +353,11 @@ seqOf at ns stem role k owner (n, e) = elementFields at k e `andThen` \es =>
 ||| owner's arm row exists exactly when its tag names it. A field (flat, tagged or an arm's) taking a reserved column
 ||| (`root`, `task`, or an arm's tag `t`, case aside) is refused as Twice.
 export
-taskOutputOf : JsonPath -> FlowNames -> Name -> Role -> Name -> (v : Value) -> Outcome (LoweredValue v)
+taskOutputOf : JsonPath -> FlowNames -> Name -> PayloadRole -> Name -> (v : Value) -> Outcome (LoweredValue v)
 taskOutputOf at ns stem role k (MkValue []) = Done NoValue
 taskOutputOf at ns stem role k (MkValue (p :: ps)) = outputParts at k (roleWhat role) (MkValue (p :: ps)) `andThen` \(fs, ts, qs) =>
     case clash (map (.name) fs ++ map fst ts) SValueOwner [] of
-      Found x => twice at stem (roleWhat role ++ " attribute") x
+      Found x => twice at stem (ItemPayloadAttribute role FlatPart) x
       Missing =>
         gatherAll (mintComposed at stem) [k.text ++ roleWord role, k.text ++ roleWord role ++ "OfResult", k.text ++ roleWord role ++ "Held"]
         `andThen` \names => case names of
@@ -399,7 +394,7 @@ taskOutputOf at ns stem role k (MkValue (p :: ps)) = outputParts at k (roleWhat 
           tagValue = \a => ExprLiteral (ValueTyped tagType a.text) in
       gatherAll (\a => gatherAll (flatField at k (roleWhat role ++ " arm")) a.attributes `andThen` \afs =>
           case clash (map (.name) afs) SArm [t] of
-            Found x => twice at stem (roleWhat role ++ " arm attribute") x
+            Found x => twice at stem (ItemPayloadAttribute role ArmPart) x
             Missing => case afs of
               [] => Done (BareArm a.tag, the (List RelationDesc) [], the (List ConstraintDesc) [])
               (f0 :: frest) =>
@@ -467,7 +462,7 @@ failureKinds f = map (\k => (kindName f.sigs k, kindFailure f.sigs k)) (kinds f.
 export
 taskOutputsOf : JsonPath -> FlowNames -> (f : Flow) -> Outcome (FlowOutputs f.sigs)
 taskOutputsOf at ns f =
-  let out = \k, v => taskOutputOf at ns f.stem OutputRole k v in
+  let out = \k, v => taskOutputOf at ns f.stem PayloadOutput k v in
   both (both (gatherFinVect (\i => out (taskAt f.sigs i).name (taskAt f.sigs i).output))
              (both (gatherFinVect (\i => out (groupAt f.sigs i).finish.kind (groupAt f.sigs i).finish.output))
                    (gatherFinVect (\i => out (rootAt f.sigs i).finish.kind (rootAt f.sigs i).finish.output))))
@@ -478,4 +473,4 @@ taskOutputsOf at ns f =
   where
     errorOf : Name -> (x : Failure) -> Outcome (LoweredFailure x)
     errorOf _ NeverFails = Done NoErrorEnd
-    errorOf k (FailsWith v) = mapOutcome ErrorEnd (taskOutputOf at ns f.stem ErrorRole k v)
+    errorOf k (FailsWith v) = mapOutcome ErrorEnd (taskOutputOf at ns f.stem PayloadError k v)

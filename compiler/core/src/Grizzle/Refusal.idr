@@ -15,6 +15,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.PgAxiom
 import Grizzle.TypeSpelling
+import Grizzle.Desc.Ast
 import public Grizzle.Ice
 
 %default total
@@ -274,30 +275,141 @@ data PositionFault : Type where
   PositionOwnedTwice : PositionFault
   PositionOwnerOverUnpositioned : PositionFault
 
-||| What den refuses of a flow, each naming the declaration it is about.
+||| Which of a kind's ends a payload relation holds.
+public export
+data PayloadRole = PayloadOutput | PayloadError
+
+||| Where in a payload an attribute stands: a flat field, a sequence's element, or a tagged field's arm.
+public export
+data PayloadPart = FlatPart | SequencePart | ArmPart
+
+||| The kind of declaration a flow's name names, as a flow refusal names it.
+public export
+data FlowItemKind : Type where
+  ItemFlow : FlowItemKind
+  ItemTask : FlowItemKind
+  ItemGroup : FlowItemKind
+  ItemRoot : FlowItemKind
+  ItemEdge : FlowItemKind
+  ItemResource : FlowItemKind
+  ItemPauseHandle : FlowItemKind
+  ||| A group's or root's finish, the task kind `<Join>Finish`.
+  ItemFinish : FlowItemKind
+  ||| A task, group, root or finish: the kinds of one flow share a namespace.
+  ItemKind : FlowItemKind
+  ||| A resource, pause handle or root: an operator pauses each by its name.
+  ItemPauseTarget : FlowItemKind
+  ItemRead : FlowItemKind
+  ||| A literal union's handle.
+  ItemHandle : FlowItemKind
+  ItemField : FlowItemKind
+  ItemTag : FlowItemKind
+  ||| A `byArm` spawn's arm.
+  ItemArm : FlowItemKind
+  ItemUse : FlowItemKind
+  ItemScheduleMember : FlowItemKind
+  ||| An attribute of a task's or group's input relation.
+  ItemInputAttribute : FlowItemKind
+  ||| An attribute of a kind's output or error relation: of a flat field, of a sequence's element, of a tagged arm.
+  ItemPayloadAttribute : PayloadRole -> PayloadPart -> FlowItemKind
+  ||| A relation or program name den composes for the flow.
+  ItemDenName : FlowItemKind
+  ||| An attribute of a commanded root's request relation.
+  ItemRequestAttribute : FlowItemKind
+
+||| The declaration of a flow a refusal stands at.
+public export
+data FlowSite : Type where
+  SiteTask : (task : Name) -> FlowSite
+  SiteEdge : (edge : Name) -> FlowSite
+  SiteGroupStart : (group : Name) -> FlowSite
+  SiteGroupFinish : (group : Name) -> FlowSite
+  SiteRootStart : (root : Name) -> FlowSite
+  SiteRootFinish : (root : Name) -> FlowSite
+  ||| A root's exclusive key.
+  SiteRootExclusive : (root : Name) -> FlowSite
+
+||| The five fields of a schedule's cron.
+public export
+data ScheduleField = CronMinute | CronHour | CronDayOfMonth | CronMonth | CronDayOfWeek
+
+||| Why a root's UTC window is none: an hour outside a day's 0 to 24, opening at or after it closes, or the whole day
+||| (which is no window: a root of no window runs always).
+public export
+data WindowFault = WindowHourOutsideDay | WindowEmpty | WindowWholeDay
+
+||| Why a task's due is none: a field that is no flat timestamp field of its input, a delay below a millisecond, or
+||| one past den's longest.
+public export
+data DueFault : Type where
+  DueNotTimestamp : (field : Name) -> DueFault
+  DueNotPositive : DueFault
+  DuePastLongestDelay : DueFault
+
+||| Why a `byArm` spawn is none: its field is no tagged output field, the tag is none of the field's, or a listed arm
+||| spawns nothing (an arm that spawns nothing is left unlisted).
+public export
+data ArmFault : Type where
+  ArmNoTaggedField : (field : Name) -> ArmFault
+  ArmNoTag : (field : Name) -> (tag : Name) -> ArmFault
+  ArmSpawnsNothing : (field : Name) -> (tag : Name) -> ArmFault
+
+||| Why a projection reaches outside its context.
+public export
+data FlowProjectionFault : Type where
+  NoInputField : (field : Name) -> FlowProjectionFault
+  NoOutput : FlowProjectionFault
+  NoOutputField : (field : Name) -> FlowProjectionFault
+  NoValueSequence : FlowProjectionFault
+  NoTupleSequence : FlowProjectionFault
+  NoElementAttribute : (attribute : Name) -> FlowProjectionFault
+  NoArmMatched : FlowProjectionFault
+  NoArmAttribute : (attribute : Name) -> FlowProjectionFault
+  NoSequenceField : (field : Name) -> FlowProjectionFault
+  ||| A start ranging over an output: a start has none.
+  StartRangesOutput : FlowProjectionFault
+  ||| An arm whose spawn is not one spawn of its edge's target.
+  ArmSpawnsMany : FlowProjectionFault
+  ||| A leaf of the description's expressions den's projections do not have.
+  NotAProjection : FlowProjectionFault
+
+||| Why a root's precondition is none: it names no flow of the installation, its own flow, or a flow whose
+||| preconditions lead back to it.
+public export
+data PreconditionFault : Type where
+  PreconditionUnknownFlow : (flow : Name) -> PreconditionFault
+  PreconditionOwnFlow : PreconditionFault
+  PreconditionCycle : (flow : Name) -> PreconditionFault
+
+||| What den refuses of a flow, each naming the declaration it is about. A name that resolved to nothing is the
+||| author's text, which the message shows escaped.
 public export
 data FlowRefusal : Type where
-  BadName : (what : String) -> (name : String) -> FlowRefusal
-  Twice : (what : String) -> (name : String) -> FlowRefusal
+  BadName : (what : FlowItemKind) -> (name : Name) -> FlowRefusal
+  Twice : (what : FlowItemKind) -> (name : Name) -> FlowRefusal
   NoRoot : FlowRefusal
-  UnknownKind : (site : String) -> (kind : String) -> FlowRefusal
-  SpawnsRoot : (site : String) -> (root : String) -> FlowRefusal
-  StartsItself : (group : String) -> FlowRefusal
-  DeadEdge : (edge : String) -> FlowRefusal
-  EdgeSpawnsOther : (edge : String) -> (kind : String) -> FlowRefusal
-  Unowned : (kind : String) -> FlowRefusal
-  FinishReadsAlien : (group : String) -> (kind : String) -> FlowRefusal
-  UnknownUse : (kind : String) -> (use : String) -> FlowRefusal
-  NoSeats : (resource : String) -> FlowRefusal
-  BadWindow : (root : String) -> FlowRefusal
-  BadCron : (root : String) -> (field : String) -> FlowRefusal
-  ScheduleNotDerived : (root : String) -> FlowRefusal
-  BadDue : (task : String) -> FlowRefusal
-  BadProjection : (site : String) -> (what : String) -> FlowRefusal
-  BadArm : (site : String) -> (field : String) -> FlowRefusal
-  BadAwait : (task : String) -> (relation : String) -> FlowRefusal
-  StemsMeet : (a : String) -> (b : String) -> FlowRefusal
-  BadPrecondition : (root : String) -> (flow : String) -> FlowRefusal
+  UnknownKind : (site : FlowSite) -> (kind : Name) -> FlowRefusal
+  SpawnsRoot : (site : FlowSite) -> (root : Name) -> FlowRefusal
+  StartsItself : (group : Name) -> FlowRefusal
+  DeadEdge : (edge : Name) -> FlowRefusal
+  EdgeSpawnsOther : (edge : Name) -> (kind : Name) -> FlowRefusal
+  Unowned : (kind : Name) -> FlowRefusal
+  FinishReadsAlien : (join : Name) -> (kind : Name) -> FlowRefusal
+  UnknownUse : (site : FlowSite) -> (use : Name) -> FlowRefusal
+  NoSeats : (resource : Name) -> FlowRefusal
+  BadWindow : (root : Name) -> (fault : WindowFault) -> FlowRefusal
+  BadCron : (root : Name) -> (field : ScheduleField) -> FlowRefusal
+  ||| A schedule member that is not letters and digits.
+  BadScheduleMember : (root : Name) -> (member : Name) -> FlowRefusal
+  ScheduleNotDerived : (root : Name) -> FlowRefusal
+  BadDue : (task : Name) -> (fault : DueFault) -> FlowRefusal
+  BadProjection : (site : FlowSite) -> (fault : FlowProjectionFault) -> FlowRefusal
+  BadArm : (site : FlowSite) -> (fault : ArmFault) -> FlowRefusal
+  ||| An awaited relation's key field bound by no flat input field. The relation is the author's name, which den
+  ||| resolves at lowering, in the flow's layer.
+  BadAwait : (task : Name) -> (relation : Name) -> FlowRefusal
+  StemsMeet : (flow : Name) -> (other : Name) -> FlowRefusal
+  BadPrecondition : (root : Name) -> (fault : PreconditionFault) -> FlowRefusal
 
 ||| Why a text is not an author's name under the one naming rule, [A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)* of at most 63
 ||| bytes.
@@ -556,7 +668,7 @@ data RefusalKind : Type where
   ClaimsNotHeld : (holder : DeclPath) -> (claims : QualName) -> RefusalKind
   -- GZ08xx: endpoints and flows
   ||| A den flow refused.
-  FlowRefused : (flow : String) -> (refusal : FlowRefusal) -> RefusalKind
+  FlowRefused : (flow : Name) -> (refusal : FlowRefusal) -> RefusalKind
   ||| A route or tool calling a program its endpoint's principal does not name (no read or update entry of it).
   EndpointProgramOutsidePrincipal : (endpoint : DeclPath) -> (principal : DeclPath) -> (program : DeclPath) -> RefusalKind
   ||| An endpoint whose login role does not hold its principal.

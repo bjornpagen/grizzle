@@ -8,6 +8,7 @@ import Grizzle.Types
 import Grizzle.TypeSpelling
 import Grizzle.Refusal
 import Grizzle.PgAxiom
+import Grizzle.Desc.Ast
 
 %default total
 
@@ -148,29 +149,123 @@ accessText (ConflictSelectUnsafe con SelectOutsideLockGroup) = "reads the confli
 accessText (AppToolWrites tool) =
   "writes, and " ++ decl tool ++ " lets its apps call it, but its apps may call only reads; declare apps `readsAndWrites`, or drop the tool from the apps"
 
+||| A name a flow declares, as a message names it.
+named : Name -> String
+named n = quoted n.text
+
+||| A name that resolved to nothing: the author's text, escaped.
+unresolved : Name -> String
+unresolved n = shown n.text
+
+roleText : PayloadRole -> String
+roleText PayloadOutput = "output"
+roleText PayloadError = "error"
+
+partText : PayloadPart -> String
+partText FlatPart = "attribute"
+partText SequencePart = "sequence attribute"
+partText ArmPart = "arm attribute"
+
+public export
+flowItemText : FlowItemKind -> String
+flowItemText ItemFlow = "flow"
+flowItemText ItemTask = "task"
+flowItemText ItemGroup = "group"
+flowItemText ItemRoot = "root"
+flowItemText ItemEdge = "edge"
+flowItemText ItemResource = "resource"
+flowItemText ItemPauseHandle = "pause handle"
+flowItemText ItemFinish = "finish"
+flowItemText ItemKind = "kind"
+flowItemText ItemPauseTarget = "pause target"
+flowItemText ItemRead = "read"
+flowItemText ItemHandle = "handle"
+flowItemText ItemField = "field"
+flowItemText ItemTag = "tag"
+flowItemText ItemArm = "arm"
+flowItemText ItemUse = "use"
+flowItemText ItemScheduleMember = "schedule member"
+flowItemText ItemInputAttribute = "input attribute"
+flowItemText (ItemPayloadAttribute r p) = roleText r ++ " " ++ partText p
+flowItemText ItemDenName = "den name"
+flowItemText ItemRequestAttribute = "request attribute"
+
+public export
+flowSiteText : FlowSite -> String
+flowSiteText (SiteTask t) = "the task " ++ named t
+flowSiteText (SiteEdge e) = "the edge " ++ named e
+flowSiteText (SiteGroupStart g) = "the start of the group " ++ named g
+flowSiteText (SiteGroupFinish g) = "the finish of the group " ++ named g
+flowSiteText (SiteRootStart r) = "the start of the root " ++ named r
+flowSiteText (SiteRootFinish r) = "the finish of the root " ++ named r
+flowSiteText (SiteRootExclusive r) = "the exclusive key of the root " ++ named r
+
+public export
+scheduleFieldText : ScheduleField -> String
+scheduleFieldText CronMinute = "minute"
+scheduleFieldText CronHour = "hour"
+scheduleFieldText CronDayOfMonth = "dayOfMonth"
+scheduleFieldText CronMonth = "month"
+scheduleFieldText CronDayOfWeek = "dayOfWeek"
+
+windowText : WindowFault -> String
+windowText WindowHourOutsideDay = "names an hour outside a day's 0 to 24"
+windowText WindowEmpty = "is empty: it opens at or after it closes"
+windowText WindowWholeDay = "is the whole day, 0 to 24: a root of no window runs always"
+
+dueText : DueFault -> String
+dueText (DueNotTimestamp f) = "reads " ++ unresolved f ++ ", no flat timestamp field of its input"
+dueText DueNotPositive = "delays less than a millisecond"
+dueText DuePastLongestDelay = "passes den's longest delay"
+
+armText : ArmFault -> String
+armText (ArmNoTaggedField f) = "the arms of " ++ unresolved f ++ ", no tagged output field"
+armText (ArmNoTag f t) = "the arm " ++ unresolved t ++ " of " ++ named f ++ ", no tag of that field"
+armText (ArmSpawnsNothing f t) = "the arm " ++ named t ++ " of " ++ named f ++ ", which spawns nothing; leave it unlisted"
+
+projectionText : FlowProjectionFault -> String
+projectionText (NoInputField f) = "its input holds no field " ++ unresolved f
+projectionText NoOutput = "it has no output to read"
+projectionText (NoOutputField f) = "no output it may read holds a field " ++ unresolved f
+projectionText NoValueSequence = "it ranges over no sequence of values"
+projectionText NoTupleSequence = "it ranges over no sequence of tuples"
+projectionText (NoElementAttribute a) = "its element holds no attribute " ++ unresolved a
+projectionText NoArmMatched = "it matches no arm"
+projectionText (NoArmAttribute a) = "its arm carries no attribute " ++ unresolved a
+projectionText (NoSequenceField f) = "it ranges over no sequence field " ++ unresolved f
+projectionText StartRangesOutput = "a start has no output to range over"
+projectionText ArmSpawnsMany = "an arm spawns its edge's target once a spawn"
+projectionText NotAProjection = "a projection is an input, output, element or arm field, a literal or a computation"
+
+flowPreconditionText : PreconditionFault -> String
+flowPreconditionText (PreconditionUnknownFlow g) = "names " ++ unresolved g ++ ", no flow of the installation"
+flowPreconditionText PreconditionOwnFlow = "names its own flow"
+flowPreconditionText (PreconditionCycle g) = "names " ++ named g ++ ", whose preconditions lead back to it"
+
 public export
 flowText : FlowRefusal -> String
-flowText (BadName what name) = what ++ " " ++ quoted name ++ " is not a name den lowers (letters and digits, at most 63 bytes)"
-flowText (Twice what name) = what ++ " " ++ quoted name ++ " is declared twice"
+flowText (BadName what name) = flowItemText what ++ " " ++ unresolved name ++ " is not a name den lowers (letters and digits, at most 63 bytes)"
+flowText (Twice what name) = flowItemText what ++ " " ++ named name ++ " is declared twice"
 flowText NoRoot = "no root starts it: a graph begins only at a root"
-flowText (UnknownKind site kind) = site ++ " names " ++ quoted kind ++ ", which the flow does not declare"
-flowText (SpawnsRoot site root) = site ++ " spawns the root " ++ quoted root ++ ": only a trigger starts a root"
-flowText (StartsItself g) = "the group " ++ quoted g ++ " starts itself through its start"
-flowText (DeadEdge e) = "the edge " ++ quoted e ++ " spawns nothing"
-flowText (EdgeSpawnsOther e k) = "the edge " ++ quoted e ++ " spawns " ++ quoted k ++ ", not the kind it leads to"
-flowText (Unowned k) = quoted k ++ " has no owning group: no start spawns it and no edge spawns it"
-flowText (FinishReadsAlien g k) = "the finish of " ++ quoted g ++ " reads " ++ quoted k ++ ", which " ++ quoted g ++ " never holds"
-flowText (UnknownUse k u) = quoted k ++ " uses " ++ quoted u ++ ", no resource or pause handle of the flow"
-flowText (NoSeats p) = "the resource " ++ quoted p ++ " has no seat"
-flowText (BadWindow r) = "the window of " ++ quoted r ++ " is empty, passes a day, or holds no census tick"
-flowText (BadCron r f) = "the schedule of " ++ quoted r ++ " is out of range at " ++ f
-flowText (ScheduleNotDerived r) = "the scheduled root " ++ quoted r ++ " derives its input from no schedule key (at, member)"
-flowText (BadDue t) = "the due of " ++ quoted t ++ " is no timestamp field of its input, or passes den's longest delay"
-flowText (BadProjection site what) = site ++ ": " ++ what
-flowText (BadArm site f) = site ++ " spawns by the arms of " ++ quoted f ++ ", no such tagged output field or tag"
-flowText (BadAwait t rel) = quoted t ++ " awaits " ++ quoted rel ++ " by a key no flat input field binds once"
-flowText (StemsMeet a b) = "the flows " ++ quoted a ++ " and " ++ quoted b ++ " would name one relation alike"
-flowText (BadPrecondition r g) = "the precondition of " ++ quoted r ++ " names " ++ quoted g ++ ", no other flow or a cycle"
+flowText (UnknownKind site kind) = flowSiteText site ++ " names " ++ unresolved kind ++ ", which the flow does not declare"
+flowText (SpawnsRoot site root) = flowSiteText site ++ " spawns the root " ++ named root ++ ": only a trigger starts a root"
+flowText (StartsItself g) = "the group " ++ named g ++ " starts itself through its start"
+flowText (DeadEdge e) = "the edge " ++ named e ++ " spawns nothing"
+flowText (EdgeSpawnsOther e k) = "the edge " ++ named e ++ " spawns " ++ named k ++ ", not the kind it leads to"
+flowText (Unowned k) = named k ++ " has no owning group: no start spawns it and no edge spawns it"
+flowText (FinishReadsAlien g k) = "the finish of " ++ named g ++ " reads " ++ named k ++ ", which " ++ named g ++ " never holds"
+flowText (UnknownUse site u) = flowSiteText site ++ " uses " ++ unresolved u ++ ", no resource or pause handle of the flow"
+flowText (NoSeats p) = "the resource " ++ named p ++ " has no seat"
+flowText (BadWindow r w) = "the window of " ++ named r ++ " " ++ windowText w
+flowText (BadCron r f) = "the schedule of " ++ named r ++ " is out of range at " ++ scheduleFieldText f
+flowText (BadScheduleMember r m) = "the schedule of " ++ named r ++ " holds the member " ++ unresolved m ++ ", not letters and digits"
+flowText (ScheduleNotDerived r) = "the scheduled root " ++ named r ++ " derives its input from no schedule key (at, member)"
+flowText (BadDue t d) = "the due of " ++ named t ++ " " ++ dueText d
+flowText (BadProjection site p) = flowSiteText site ++ ": " ++ projectionText p
+flowText (BadArm site a) = flowSiteText site ++ " spawns by " ++ armText a
+flowText (BadAwait t rel) = named t ++ " awaits " ++ named rel ++ " by a key no flat input field binds once"
+flowText (StemsMeet a b) = "the flows " ++ named a ++ " and " ++ named b ++ " would name one relation alike"
+flowText (BadPrecondition r p) = "the precondition of " ++ named r ++ " " ++ flowPreconditionText p
 
 public export
 positionRuleText : PositionRule -> String
@@ -438,7 +533,7 @@ formatRefusalKind (EndpointProgramOutsidePrincipal e pr p) =
   decl e ++ " calls " ++ decl p ++ ", which its principal " ++ decl pr ++ " does not name; name it in the principal's reads or updates, or call another"
 formatRefusalKind (EndpointPrincipalNotInLogin e pr l) =
   decl e ++ " answers for " ++ decl pr ++ ", which its login role " ++ decl l ++ " does not hold; grant the principal to the login, or use one it holds"
-formatRefusalKind (FlowRefused flow r) = "the flow " ++ quoted flow ++ ": " ++ flowText r
+formatRefusalKind (FlowRefused flow r) = "the flow " ++ quoted flow.text ++ ": " ++ flowText r
 formatRefusalKind (DropNotAuthorized (MkTarget (RelTarget r))) =
   "the next snapshot loses " ++ qual r ++ "; name it with --drop to drop it"
 formatRefusalKind (DropNotAuthorized (MkTarget (AttrTarget r a))) =

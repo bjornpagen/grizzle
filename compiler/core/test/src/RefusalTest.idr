@@ -6,6 +6,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.PgAxiom
+import Grizzle.Desc.Ast
 
 %default total
 
@@ -115,3 +116,24 @@ renameAcross = RenameAcrossClasses (RelTarget authRelation) (AttrTarget authRela
 failing "Mismatch between: ClassAttribute and ClassRelation"
   renameWithin : RefusalKind
   renameWithin = RenameAcrossClasses (RelTarget authRelation) (RelTarget authRelation) relationIsNotAttribute
+
+
+-- Control: a flow refusal at a site of the closed sum, naming the kind that resolved to nothing.
+flowSite : FlowRefusal
+flowSite = UnknownKind (SiteEdge (MkName "Retry" Refl)) (MkName "Sacn" Refl)
+
+-- bug B31 (control flowSite): a flow refusal whose site is prose the checker built ("Retry names `Sacn`" left the
+-- site unquoted and unnamed): a site is a FlowSite, never a text.
+failing "Can't find an implementation for FromString FlowSite"
+  proseSite : FlowRefusal
+  proseSite = UnknownKind "the edge Retry" (MkName "Sacn" Refl)
+
+-- Control: a schedule refused at one of its cron's five fields.
+cronField : FlowRefusal
+cronField = BadCron (MkName "Sweep" Refl) CronDayOfWeek
+
+-- bug B31 (control cronField): a cron field outside the five (the schedule's members were refused as the field
+-- "members"): a field is a ScheduleField.
+failing "Can't find an implementation for FromString ScheduleField"
+  membersField : FlowRefusal
+  membersField = BadCron (MkName "Sweep" Refl) "members"
