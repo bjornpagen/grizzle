@@ -712,6 +712,27 @@ record ConstProbe (0 ip : IndexPlan) where
   seek : TableSeek ip relation
   pred : PredRef
 
+||| An existence test over a relation parameter's rows that reads no relation of its region (an uncorrelated EXISTS,
+||| which PostgreSQL runs once): its predicate ordinal, whether a row must exist, and its sub-select, spelled under the
+||| statement that prints it.
+public export
+record ConstTest where
+  constructor MkConstTest
+  ord : Nat
+  probed : Probed
+  body : {0 a : Nat} -> StatementSpelling a -> Outcome (SelectStmt a)
+
+||| A predicate over no relation, applied in the outermost WHERE: a condition, or an existence test (a sublink, which a
+||| WHERE alone holds, as a conjunct).
+public export
+data ConstPred = Holding PredRef | Testing ConstTest
+
+||| A constant predicate's ordinal in its statement.
+public export
+constOrd : ConstPred -> Nat
+constOrd (Holding p) = p.ord
+constOrd (Testing t) = t.ord
+
 ||| One join problem over `n` relations. `rels` holds at most eight relations once fenced (Plan.Enumerate.partitionFences); `want` is the
 ||| order the statement must deliver, empty for none; `constants` are the predicates over no relation (parameters
 ||| alone), applied in the outermost WHERE. `probes` are its existence tests over a relation that reads none of its
@@ -727,7 +748,7 @@ record JoinRegion (0 ip : IndexPlan) (fv : Nat) (n : Nat) where
   rels : Vect n (RegionRel ip fv n)
   edges : List (Edge n)
   locals : List (LocalPred n)
-  constants : List PredRef
+  constants : List ConstPred
   probes : List (ConstProbe ip)
   want : List (SortKey n)
   limit : RowLimit
@@ -1252,7 +1273,7 @@ data PlanNode : (0 ip : IndexPlan) -> Heading -> Type where
   ||| of them), kept where its constant conjuncts hold, up to its limit, printed with no FROM. A rule of no atom is
   ||| planned as this, never as a join problem: a problem of no relation has no plan (no Scan of a Fin 0 exists), and
   ||| none is built (Plan.Rel's finishRegion takes a region of at least one relation).
-  OneRow : (sql : RegionSql) -> (constants : List PredRef) -> (limit : RowLimit) -> PlanNode ip h
+  OneRow : (sql : RegionSql) -> (constants : List ConstPred) -> (limit : RowLimit) -> PlanNode ip h
   ||| An aggregation (γ) over one planned problem: its rows grouped by the group key items' inner columns (GROUP BY
   ||| them, in the statement's own SELECT over the problem's FROM and WHERE, so a key read stays index-covered), each
   ||| output column a key, a count or an aggregate, ordered by `order` (output labels) and limited by `limit`. Its rows

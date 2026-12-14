@@ -422,7 +422,7 @@ record TestsAdded (0 ip : IndexPlan) where
   constructor MkTestsAdded
   rels : List (DraftRel ip)
   edges : List DraftEdge
-  constants : List PredRef
+  constants : List ConstPred
   probes : List (ConstProbe ip)
 
 ||| The region's existence tests added: test j at occurrence `occOf (n + j)` and predicate ordinal `predBase + j`; a
@@ -480,13 +480,13 @@ addTests inp n occOf columnsOf rels predBase relBase tests = go 0 relBase tests
              Right cols => let columns' = columnsOf ++ [(n, cols)] in case (outer, t.conj) of
                ([], _) =>
                  -- its conjuncts read its own row (atom n, here as occurrence occ) and the statement's parameters alone
-                 let spell = MkSpell [] (\st, _ =>
+                 let test = MkConstTest k (probedBy t.kind) (\st =>
                                let own = \o, p => if o == occ then mapOutcome (ECol (aliasIdent o)) (columnAt cols p)
                                                   else Internal (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)) in
                                andThen (st.stmtParam (rowsKey param) (ParamRows t.inner)) (\arrays =>
-                                 mapOutcome (\ws => testExpr t.kind (existsBody (paramRowsItem (sqlNames inp.catalogue) t.inner arrays (aliasIdent occ) cols) ws))
+                                 mapOutcome (\ws => existsBody (paramRowsItem (sqlNames inp.catalogue) t.inner arrays (aliasIdent occ) cols) (map Holds ws))
                                    (gatherAll (exprSql (renderBound (MkSqlRender inp.catalogue st) (S n) occ' own)) t.conj))) in
-                 map (\rest => { constants := MkPredRef k spell :: rest.constants } rest) (go (S j) ri ts)
+                 map (\rest => { constants := Testing test :: rest.constants } rest) (go (S j) ri ts)
                (o :: os, _) =>
                  let rel = MkDraftRel (ParamArrays occ (MkRowsSpell (\st, al, cs => mapOutcome (\arrays => paramRowsItem (sqlNames inp.catalogue) t.inner arrays al cs) (st.stmtParam (rowsKey param) (ParamRows t.inner))))) t.inner (map (\c => (occ, c)) cols)
                              (MkNonEmpty (MkDraftAccess ValuesScan [] t.visits []) [])
@@ -500,9 +500,6 @@ addTests inp n occOf columnsOf rels predBase relBase tests = go 0 relBase tests
         columnAt cs p = case indexList p cs of
           Found c => Done c
           Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation))
-        testExpr : TestKind -> SelectStmt ar -> SqlExpr ar NotNull
-        testExpr MustNotExist q = ENotExists q
-        testExpr MustExist q = EExists q
         probedBy : TestKind -> Probed
         probedBy MustExist = ProbeHolds
         probedBy MustNotExist = ProbeAbsent
@@ -630,8 +627,8 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
       [i] => [(k, c, i)]
       _ => []
 
-    constantsOf : Nat -> (Expr out TyBool -> Spell) -> List (Nat, Expr out TyBool) -> List PredRef
-    constantsOf n sp kcs = map (\kc => MkPredRef (fst kc) (sp (snd kc))) (filter (\kc => isNil (atomsReadBy n (exprMask (snd kc)))) kcs)
+    constantsOf : Nat -> (Expr out TyBool -> Spell) -> List (Nat, Expr out TyBool) -> List ConstPred
+    constantsOf n sp kcs = map (\kc => Holding (MkPredRef (fst kc) (sp (snd kc)))) (filter (\kc => isNil (atomsReadBy n (exprMask (snd kc)))) kcs)
 
     colRefAt : List (DraftRel ip) -> Nat -> Nat -> Lookup DraftCol
     colRefAt rels atom col = case indexList atom rels of
@@ -1043,7 +1040,7 @@ oneRow : PlanInputs ip -> (hd : Heading) -> List (Expr out TyBool) -> Proj out (
 oneRow inp hd sel proj limit =
   let occOf = \i => MkOccId (inp.firstFree + toB32 i)
       conjs = concatMap conjuncts sel
-      constants = zipWith (\k, c => MkPredRef k (termSpell inp.catalogue 0 occOf [] c)) (natsBelow (length conjs)) conjs in
+      constants = zipWith (\k, c => Holding (MkPredRef k (termSpell inp.catalogue 0 occOf [] c))) (natsBelow (length conjs)) conjs in
   map (\select => MkPlannedRel (MkPlanEntry (OneRow (MkRegionSql select) constants limit) RowsMayRepeat) inp.firstFree)
       (selectList inp.catalogue 0 occOf [] hd proj)
 

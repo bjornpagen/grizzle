@@ -418,7 +418,7 @@ historyDrain : RootName -> AdminStmt
 historyDrain r =
   MkAdminStmt [text]
     (BodyDelete (MkDeleteStmt [] (tableRef r TableBindingLease) alias []
-       (DmlWhereExpr (EBinOp OpEq (ECol alias (colOf ColDeployment)) (EParam 0))) NoRowsReturned))
+       (dmlHolds (EBinOp OpEq (ECol alias (colOf ColDeployment)) (EParam 0))) NoRowsReturned))
     []
 
 ||| The schemas outside the installation's own (`own`) that the migrating role owns, or holds an object it owns in,

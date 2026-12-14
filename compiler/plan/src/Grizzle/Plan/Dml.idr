@@ -129,7 +129,7 @@ keyedJoin targetOcc sourceName keyIndexIdent key guard =
       eqs = map (\ks => EBinOp OpEq (ECol ta (fst ks)) (ECol sa (snd ks))) (forget key)
       tgt = MkAdviceTarget ta Outermost
       src = MkAdviceTarget sa Outermost
-   in ( DmlWhereExpr (conj (eqs ++ guard))
+   in ( dmlHolds (conj (eqs ++ guard))
       , [ JoinOrder (OrderRel src ::: [OrderRel tgt])
         , JoinMethodItem NestedLoopPlainTag (InnerRel tgt)
         , IndexScanItem tgt keyIndexIdent
@@ -212,7 +212,7 @@ projectDml st (DmlInsert target occ cols conflict returning order) e =
     -- which have no <>, compare
     conflictOf (ReplaceConflict key values) =
       ConflictUpdate (ConflictCols key) (map (\c => MkSetAssign c (EExcluded c)) values)
-        (WhereExpr (EFnCall (Catalog FnRecordImageNe) [ERow (map (\c => ECol (aliasIdent occ) c) values), ERow (map EExcluded values)]))
+        (whereHolds (EFnCall (Catalog FnRecordImageNe) [ERow (map (\c => ECol (aliasIdent occ) c) values), ERow (map EExcluded values)]))
 projectDml st (DmlUpdate target occ _ keyIdent _ key sets guard srcName returning) e =
   case (statementOf st AsPlanned OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
     (Right q, Right items) =>
@@ -268,9 +268,9 @@ projectDml st (DmlKeyed target occ _ keyIdent _ key change) e =
     touched : SqlBody ar
     touched = case change of
       SetKeyed sets => BodyUpdate (MkUpdateStmt [] (Named target) g (map (\c => MkSetAssign c (ECol qsIn c)) sets)
-                         [FromCte qs qsIn] (DmlWhereExpr (keyEq g qsIn)) (ReturningItems DefaultReturningAliases returning))
-      DeleteKeyed => BodyDelete (MkDeleteStmt [] (Named target) g [FromCte qs qsIn] (DmlWhereExpr (keyEq g qsIn)) (ReturningRows returning))
-      DeleteUnderKeyed => BodyDelete (MkDeleteStmt [] (Named target) g [FromCte qs qsIn] (DmlWhereExpr (keyEq g qsIn)) (ReturningRows returning))
+                         [FromCte qs qsIn] (dmlHolds (keyEq g qsIn)) (ReturningItems DefaultReturningAliases returning))
+      DeleteKeyed => BodyDelete (MkDeleteStmt [] (Named target) g [FromCte qs qsIn] (dmlHolds (keyEq g qsIn)) (ReturningRows returning))
+      DeleteUnderKeyed => BodyDelete (MkDeleteStmt [] (Named target) g [FromCte qs qsIn] (dmlHolds (keyEq g qsIn)) (ReturningRows returning))
     changeAdvice : List AdviceItem
     changeAdvice =
       let srcT = MkAdviceTarget qsIn (Subplan qt)
@@ -287,8 +287,8 @@ projectDml st (DmlKeyed target occ _ keyIdent _ key change) e =
     appendList1 (x ::: xs) ys = x ::: (xs ++ ys)
     unheld : SelectCore ar
     unheld = MkSelectCore SelectAll (appendList1 keyItems [reason KeyUnheld]) [FromCte qs qs]
-               (WhereExpr (ENotExists (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
-                  [FromCte qt qt] (WhereExpr (keyEq qt qs)) [] NoHaving)) [] NoLimit NoOffset))) [] NoHaving
+               (WhereExpr (NotExistsIn (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
+                  [FromCte qt qt] (whereHolds (keyEq qt qs)) [] NoHaving)) [] NoLimit NoOffset) ::: [])) [] NoHaving
     twice : SelectCore ar
     twice = MkSelectCore SelectAll (appendList1 keyItems [reason KeyTwice]) [FromCte qs qs] NoWhere
               (map (\k => ECol qs k) (forget key)) (HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 1))))
@@ -326,8 +326,8 @@ projectDml st (DmlAppendCheck owner occ _ keyIdent _ group position count) e =
                      (BodySingle (MkSelectCore SelectAll (appendList1 (map (\(m, _) => SelectExpr (ECol r m) (Labelled m)) group)
                                                             [SelectExpr (ECol r position) (Labelled position)])
                                    [FromSubquery NonLateral stats qd, FromCte qs r]
-                                   (WhereExpr (EBinOp OpAnd (conjAll1 (map (\(m, k) => EBinOp OpEq (ECol r m) (ECol qd k)) group))
-                                                (ENotExists continued)))
+                                   (WhereExpr (Holds (conjAll1 (map (\(m, k) => EBinOp OpEq (ECol r m) (ECol qd k)) group))
+                                                ::: [NotExistsIn continued]))
                                    [] NoHaving))
                      [] NoLimit NoOffset))
                    (MkAdvice (srcAdvice ++ outer)) FromItsPlan
@@ -354,7 +354,7 @@ projectDml st (DmlAppendCheck owner occ _ keyIdent _ group position count) e =
     continued : SelectStmt ar
     continued = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (map (\(_, k) => SelectExpr (ECol g k) (Labelled k)) group)
                   [FromTable (Named owner) g]
-                  (WhereExpr (EBinOp OpAnd (conjAll1 (map (\(_, k) => EBinOp OpEq (ECol g k) (ECol qd k)) group))
+                  (whereHolds (EBinOp OpAnd (conjAll1 (map (\(_, k) => EBinOp OpEq (ECol g k) (ECol qd k)) group))
                                (EBinOp OpAnd (EBinOp OpGte (ECol r position) (ECol g count))
                                   (EBinOp OpLt (ECol r position) (EBinOp OpAdd (ECol g count) (ECol qd nLabel))))))
                   [] NoHaving))

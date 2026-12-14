@@ -209,7 +209,7 @@ keyFromItems ref sig (RowsOf input) = case lookupAssoc input sig.inputs of
     Right ([FromUnnest (map (\(_, p) => EVar p) fs) rowsAlias (FnCols cols)], NoWhere)
   Found (StagingTableRows t _) =>
     Right ( [FromTable (Named t) rowsAlias]
-          , WhereExpr (EBinOp OpEq (ECol rowsAlias (spell (Fixed XactColumn)))
+          , whereHolds (EBinOp OpEq (ECol rowsAlias (spell (Fixed XactColumn)))
                                    (EFnCall (Catalog FnPgCurrentXactId) [])) )
   _ => Left (lockIce ref (Missed . LookupMember MParameter))
 keyFromItems ref sig (ReadOf n) = case lookupAssoc n sig.reads of

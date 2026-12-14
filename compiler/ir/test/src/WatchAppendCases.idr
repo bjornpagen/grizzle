@@ -39,9 +39,9 @@ build app tagRel tagCol itemCol =
       insertBack : Write 2
       insertBack = WriteInsert [] table a (itemC ::: [tagC]) (InsertSelect src) (ConflictNothing (ConflictCols (itemC ::: []))) [ECol a itemC]
       update : Write 2
-      update = WriteUpdate [] table a (MkSetAssign tagC (EParam 1) ::: []) [] (DmlWhereExpr (EBinOp OpEq (ECol a tagC) (EParam 0))) []
+      update = WriteUpdate [] table a (MkSetAssign tagC (EParam 1) ::: []) [] (dmlHolds (EBinOp OpEq (ECol a tagC) (EParam 0))) []
       delete : Write 2
-      delete = WriteDelete [] table a [] (DmlWhereExpr (EBinOp OpEq (ECol a tagC) (EParam 0))) []
+      delete = WriteDelete [] table a [] (dmlHolds (EBinOp OpEq (ECol a tagC) (EParam 0))) []
       printed : ChangeTarget -> Write 2 -> String
       printed = \ct, w => printSql (fst (appendChanges namesOf ct w noAdvice))
       -- A keyed write as N-PLANAUTH plans it (planKeyed): its input as the CTE q_s (q__1), the write as the CTE q_t
@@ -56,7 +56,7 @@ build app tagRel tagCol itemCol =
       input = MkCte qs [] CteMaterialized (BodySelect (MkSelectStmt []
                 (BodySingle (MkSelectCore SelectAll (SelectExpr (ECast (EParam 0) (TyBuiltin TInt8)) (Labelled (spell (FenceColumn 0)))
                    ::: [SelectExpr (ECast (EParam 1) (TyBuiltin TInt8)) (Labelled (spell (FenceColumn 1)))]) [] NoWhere [] NoHaving)) [] NoLimit NoOffset))
-      byKey = DmlWhereExpr (EBinOp OpEq (ECol a itemC) (ECol sa (spell (FenceColumn 0))))
+      byKey = dmlHolds (EBinOp OpEq (ECol a itemC) (ECol sa (spell (FenceColumn 0))))
       keyedOut = SelectExpr (ECol (spell (LowerAlias 10)) (spell (FenceColumn 0))) DerivedLabel ::: []
       keyed = \cte, w => printSql (StmtSelect (MkSelectStmt [input, MkCte qt [] CteDefault w, cte]
                 (BodySingle (MkSelectCore SelectAll keyedOut [FromCte qt (spell (LowerAlias 10))] NoWhere [] NoHaving))

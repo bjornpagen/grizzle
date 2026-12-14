@@ -250,9 +250,9 @@ conj : {0 ar : Nat} -> List (SqlExpr ar NotNull) -> SqlExpr ar NotNull
 conj [] = trueExpr
 conj (e :: es) = foldl (\acc, x => EBinOp OpAnd acc x) e es
 
-whereOf : {0 ar : Nat} -> List (SqlExpr ar NotNull) -> WhereClause ar
+whereOf : {0 ar : Nat} -> List (Conjunct ar) -> WhereClause ar
 whereOf [] = NoWhere
-whereOf es = WhereExpr (conj es)
+whereOf (c :: cs) = WhereExpr (c ::: cs)
 
 ||| A predicate, spelled in `regions` (the region applying it first).
 predExpr : {0 ar : Nat} -> StatementSpelling ar -> List (Enclosing ip) -> PredRef -> Out (SqlExpr ar NotNull)
@@ -266,7 +266,7 @@ scanPredicates region rel = map (\l => l.pred.spell) (filter (\l => l.rel == rel
 
 ||| `SELECT 1 FROM <item> WHERE <conjuncts>`: the body of an EXISTS.
 export
-existsBody : {0 ar : Nat} -> FromItem ar -> List (SqlExpr ar NotNull) -> SelectStmt ar
+existsBody : {0 ar : Nat} -> FromItem ar -> List (Conjunct ar) -> SelectStmt ar
 existsBody item ws =
   MkSelectStmt []
     (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: []) [item] (whereOf ws) [] NoHaving))
@@ -274,23 +274,34 @@ existsBody item ws =
 
 ||| A constant probe: `[NOT] EXISTS (SELECT 1 FROM (SELECT 1 FROM t AS g_o WHERE pred OFFSET 0) AS q_o)`, its relation
 ||| planned under q_<its occurrence> (ConstProbe).
-probeExpr : {0 ar : Nat} -> StatementSpelling ar -> ConstProbe ip -> Out (SqlExpr ar NotNull)
+probeExpr : {0 ar : Nat} -> StatementSpelling ar -> ConstProbe ip -> Out (Conjunct ar)
 probeExpr st p = case p.pred.spell.spelling st (\_, _ => Internal (MkIce InPlanRel (Missed (LookupMember MAtom WholeInstallation)))) of
   Done w =>
     let seek = MkSelectStmt []
                  (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
-                                [FromTable (Named p.table) (aliasIdent p.occurrence)] (whereOf [w]) [] NoHaving))
+                                [FromTable (Named p.table) (aliasIdent p.occurrence)] (whereOf [Holds w]) [] NoHaving))
                  [] NoLimit OffsetFence
         body = existsBody (FromSubquery NonLateral seek (viewPlanName p.occurrence)) []
      in Right (case p.probed of
-                 ProbeHolds => EExists body
-                 ProbeAbsent => ENotExists body)
+                 ProbeHolds => ExistsIn body
+                 ProbeAbsent => NotExistsIn body)
+  Refused rs => Left (TermRefused rs)
+  Internal ice => Left (TermInternal ice)
+
+||| A constant predicate as its WHERE conjunct: a condition, spelled in `regions`, or an existence test, its sub-select
+||| spelled under the statement.
+constConjunct : {0 ar : Nat} -> StatementSpelling ar -> List (Enclosing ip) -> ConstPred -> Out (Conjunct ar)
+constConjunct st regions (Holding p) = map Holds (predExpr st regions p)
+constConjunct st _ (Testing t) = case t.body st of
+  Done q => Right (case t.probed of
+                     ProbeHolds => ExistsIn q
+                     ProbeAbsent => NotExistsIn q)
   Refused rs => Left (TermRefused rs)
   Internal ice => Left (TermInternal ice)
 
 ||| A region's constant predicates, spelled in `regions` (the region first), then its constant probes.
-constantsIn : {0 ar : Nat} -> StatementSpelling ar -> List (Enclosing ip) -> JoinRegion ip fv n -> Out (List (SqlExpr ar NotNull))
-constantsIn st regions r = case (traverseOut (predExpr st regions) r.constants, traverseOut (probeExpr st) r.probes) of
+constantsIn : {0 ar : Nat} -> StatementSpelling ar -> List (Enclosing ip) -> JoinRegion ip fv n -> Out (List (Conjunct ar))
+constantsIn st regions r = case (traverseOut (constConjunct st regions) r.constants, traverseOut (probeExpr st) r.probes) of
   (Right cs, Right ps) => Right (cs ++ ps)
   (Left why, _) => Left why
   (_, Left why) => Left why
@@ -351,21 +362,21 @@ mutual
   ||| The FROM item of a join plan of region `r` (inside `outer`) and the conjuncts its WHERE takes: each scanned
   ||| relation's own predicates and each semijoin's EXISTS and antijoin's NOT EXISTS, each spelled in `r`.
   fromOf : {n, fv : Nat} -> StatementSpelling ar -> Tele (FencePlan ip) fv -> RegionSql -> List (Enclosing ip) -> (r : JoinRegion ip fv n) -> JoinPlan r ->
-           Out ((FromItem ar), List (SqlExpr ar NotNull))
+           Out ((FromItem ar), List (Conjunct ar))
   fromOf st env sql outer r (Scan k _) =
     case relItem st env sql outer r k of
       Left why => Left why
-      Right item => map (\ws => (item, ws))
+      Right item => map (\ws => (item, map Holds ws))
                       (traverseOut (predExpr st (MkEnclosing r :: outer)) (map (.pred) (filter (\l => l.rel == k) r.locals)))
   fromOf st env sql outer r (Join _ sh ps o i) =
     case (fromOf st env sql outer r o, fromOf st env sql outer r i, traverseOut (predExpr st (MkEnclosing r :: outer)) ps) of
       (Right (fo, wo), Right (fi, wi), Right pe) =>
         Right (case sh of
                  ShapeInner => (FromJoin (InnerJoin (conj pe)) fo fi, wo ++ wi)
-                 ShapeAnti => (fo, wo ++ [ENotExists (existsBody fi (wi ++ pe))])
-                 ShapeSemi => (fo, wo ++ [EExists (existsBody fi (wi ++ pe))])
-                 ShapeSemiUniqueInner => (fo, wo ++ [EExists (existsBody fi (wi ++ pe))])
-                 ShapeSemiUniqueOuter => (fi, wi ++ [EExists (existsBody fo (wo ++ pe))]))
+                 ShapeAnti => (fo, wo ++ [NotExistsIn (existsBody fi (wi ++ map Holds pe))])
+                 ShapeSemi => (fo, wo ++ [ExistsIn (existsBody fi (wi ++ map Holds pe))])
+                 ShapeSemiUniqueInner => (fo, wo ++ [ExistsIn (existsBody fi (wi ++ map Holds pe))])
+                 ShapeSemiUniqueOuter => (fi, wi ++ [ExistsIn (existsBody fo (wo ++ map Holds pe))]))
       (Left why, _, _) => Left why
       (_, Left why, _) => Left why
       (_, _, Left why) => Left why
@@ -379,11 +390,11 @@ shapedOver (OrderedByItems by) items order = map (\es => ([], NoHaving, order ++
 
 ||| A statement reading no relation (OneRow): its select list over no FROM, its constant conjuncts as its WHERE, its
 ||| limit, and the shape its caller states over its items.
-oneRowStatement : {0 ip : IndexPlan} -> {0 ar : Nat} -> StatementSpelling ar -> SelectShape ar -> RegionSql -> List PredRef
+oneRowStatement : {0 ip : IndexPlan} -> {0 ar : Nat} -> StatementSpelling ar -> SelectShape ar -> RegionSql -> List ConstPred
                -> RowLimit -> OffsetClause
                -> Out (SelectStmt ar)
 oneRowStatement st shape sql cs lim offset =
-  case ( traverseOut (predExpr {ip = ip} st []) cs
+  case ( traverseOut (constConjunct {ip = ip} st []) cs
        , traverseOut (\lc => map (\e => (e, fst lc)) (spellIn {ip = ip} st [] (snd lc))) sql.select
        , limitOf lim ) of
     (Right ws, Right (t :: ts), Right limit) =>
@@ -440,7 +451,7 @@ problemStatement st shape pp offset =
     isMaterialized : TeleAt (FencePlan ip) -> Bool
     isMaterialized t = not (isLateral t.item.fence.kind)
 
-    withConstants : List (SqlExpr ar NotNull) -> ((FromItem ar), List (SqlExpr ar NotNull)) -> ((FromItem ar), List (SqlExpr ar NotNull))
+    withConstants : List (Conjunct ar) -> ((FromItem ar), List (Conjunct ar)) -> ((FromItem ar), List (Conjunct ar))
     withConstants cs (item, ws) = (item, ws ++ cs)
 
     cteOf : RegionSql -> TeleAt (FencePlan ip) -> Out (Cte ar)

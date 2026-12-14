@@ -1124,8 +1124,6 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
       (castTo (kw KArray <+> pu PLBracket <+> commaSep (fst (expr e) :: args es) <+> pu PRBracket) (TyArray t), PCast)
     expr (ERow (f ::: fs)) = (kw KRow <+> parens (commaSep (fst (expr f) :: args fs)), PAtom)
     expr (EArraySubquery q) = (kw KArray <+> parens (selectWith q), PAtom)
-    expr (EExists q) = (kw KExists <~> parens (selectWith q), PAtom)
-    expr (ENotExists q) = (kws [KNot, KExists] <~> parens (selectWith q), PNot)
     expr (EEqAny a b) = (at PBetween a <~> op OpEq <~> kw KAny <~> parens (fst (expr b)), PCmp)
     expr (EInList a (b ::: bs)) = (at POp a <~> kw KIn <~> parens (commaSep (fst (expr b) :: args bs)), PBetween)
     expr (EBetween a lo hi) = (at POp a <~> kw KBetween <~> at POp lo <~> kw KAnd <~> at POp hi, PBetween)
@@ -1207,7 +1205,23 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
 
     whereSql : WhereClause p -> Sql
     whereSql NoWhere = neutral
-    whereSql (WhereExpr e) = sp <+> kw KWhere <~> exprSql e
+    whereSql (WhereExpr cs) = sp <+> kw KWhere <~> conjuncts cs
+
+    -- A conjunct at its own precedence: a condition, or a sublink.
+    conjunct : Conjunct p -> (Sql, SqlPrec)
+    conjunct (Holds e) = expr e
+    conjunct (ExistsIn q) = (kw KExists <~> parens (selectWith q), PAtom)
+    conjunct (NotExistsIn q) = (kws [KNot, KExists] <~> parens (selectWith q), PNot)
+
+    -- Conjuncts AND-ed, as `c1 AND c2 AND ...` groups to the left: one bare, else the first at AND's left operand's
+    -- class and each after it at its right operand's.
+    conjuncts : List1 (Conjunct p) -> Sql
+    conjuncts (c ::: []) = fst (conjunct c)
+    conjuncts (c ::: cs) = parenBelow (leftNeed OpAnd) (conjunct c) <+> andThe cs
+
+    andThe : List (Conjunct p) -> Sql
+    andThe [] = neutral
+    andThe (c :: cs) = sp <+> opSym OpAnd <~> parenBelow (tighter (opPrec OpAnd)) (conjunct c) <+> andThe cs
 
     valuesRows1 : List1 (List1 (SqlExpr p NotNull)) -> List Sql
     valuesRows1 (r ::: rs) = valuesRow r :: valuesRows rs
@@ -1329,7 +1343,7 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
 
     dmlWhere : DmlWhere p -> Sql
     dmlWhere DmlNoWhere = neutral
-    dmlWhere (DmlWhereExpr e) = sp <+> kw KWhere <~> exprSql e
+    dmlWhere (DmlWhereExpr cs) = sp <+> kw KWhere <~> conjuncts cs
 
     bodyWith : SqlBody p -> Sql
     bodyWith (BodySelect q) = selectWith q

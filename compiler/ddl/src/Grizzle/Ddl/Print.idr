@@ -135,8 +135,6 @@ mutual
   substValue _ (EAggNullable a)       = EAggNullable a
   substValue _ (EAggOfGroup a)        = EAggOfGroup a
   substValue _ (EArraySubquery q)     = EArraySubquery q
-  substValue _ (EExists q)            = EExists q
-  substValue _ (ENotExists q)         = ENotExists q
   substValue _ (ERunning a ps os)      = ERunning a ps os
   substValue _ (ERunningBefore a ps os) = ERunningBefore a ps os
 

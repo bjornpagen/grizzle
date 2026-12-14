@@ -470,8 +470,6 @@ mutual
   exprRefs (EArray t es)                acc = typeRefs t (exprsRefs es acc)
   exprRefs (ERow (e ::: es))            acc = exprRefs e (exprsRefs es acc)
   exprRefs (EArraySubquery q)           acc = selectRefs q acc
-  exprRefs (EExists q)                  acc = selectRefs q acc
-  exprRefs (ENotExists q)               acc = selectRefs q acc
   exprRefs (EEqAny a b)                 acc = exprRefs a (exprRefs b acc)
   exprRefs (EInList a (b ::: bs))       acc = exprRefs a (exprRefs b (exprsRefs bs acc))
   exprRefs (EBetween a b c)             acc = exprRefs a (exprRefs b (exprRefs c acc))
@@ -497,7 +495,13 @@ mutual
 
   whereRefs : WhereClause ar -> Acc
   whereRefs NoWhere       acc = acc
-  whereRefs (WhereExpr e) acc = exprRefs e acc
+  whereRefs (WhereExpr cs) acc = conjunctsRefs (forget cs) acc
+
+  conjunctsRefs : List (Conjunct ar) -> Acc
+  conjunctsRefs []                      acc = acc
+  conjunctsRefs (Holds e :: cs)         acc = exprRefs e (conjunctsRefs cs acc)
+  conjunctsRefs (ExistsIn q :: cs)      acc = selectRefs q (conjunctsRefs cs acc)
+  conjunctsRefs (NotExistsIn q :: cs)   acc = selectRefs q (conjunctsRefs cs acc)
 
   aggRefs : AggCall ar -> Acc
   aggRefs (AggUnary _ _ a os)      acc = exprRefs a (ordersRefs os acc)
@@ -586,7 +590,7 @@ mutual
   conflictRefs _                                             acc = acc
 
   dmlWhereRefs : DmlWhere ar -> Acc
-  dmlWhereRefs (DmlWhereExpr e) acc = exprRefs e acc
+  dmlWhereRefs (DmlWhereExpr cs) acc = conjunctsRefs (forget cs) acc
   dmlWhereRefs DmlNoWhere       acc = acc
 
   insertRefs : InsertStmt ar -> Acc

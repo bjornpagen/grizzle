@@ -173,7 +173,7 @@ guardFunction : RootName -> CatalogRender -> FunctionObj
 guardFunction root cat =
   let stored = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (trueItem ::: []) [FromLargeObjects (catAlias cat 0) (spell (Alias 1)) (spell (Alias 2))]
                                                          NoWhere [] NoHaving)) [] NoLimit NoOffset
-      unbreached = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (trueItem ::: []) [] (WhereExpr (ENotExists stored))
+      unbreached = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (trueItem ::: []) [] (WhereExpr (NotExistsIn stored ::: []))
                                                              [] NoHaving)) [] NoLimit NoOffset
   in mintReaderGuard (guardName root) unbreached (roleRef (ownerObj root))
   where
@@ -238,9 +238,9 @@ entrySelect root cat e =
     toList1 : NonEmpty x -> List1 x
     toList1 (MkNonEmpty x xs) = x ::: xs
     whereOf : SqlIdent -> (rows : EntryRows) -> Outcome (WhereClause (entryArity rows))
-    whereOf _ AllRows = Done (WhereExpr (guardCall root))
+    whereOf _ AllRows = Done (whereHolds (guardCall root))
     whereOf alias (ByClaims args (MkNonEmpty b bs)) =
-      andThen (eq b) (\first => mapOutcome (\rest => WhereExpr (foldl (EBinOp OpAnd) (guardCall root) (first :: rest)))
+      andThen (eq b) (\first => mapOutcome (\rest => whereHolds (foldl (EBinOp OpAnd) (guardCall root) (first :: rest)))
                                             (gatherAll eq bs))
       where
         eq : ClaimBinding -> Outcome (SqlExpr (length (neToList args)) NotNull)

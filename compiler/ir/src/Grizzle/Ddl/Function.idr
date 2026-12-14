@@ -191,7 +191,7 @@ mintGate : (n : QualIdent) -> List (RoleRef ReadRole) -> FunctionObj
 mintGate n readers =
   let p = spell (ParamName 0)
       holds = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitBool True)) DerivedLabel ::: []) []
-                                                       (WhereExpr (EVar p)) [] NoHaving)) [] NoLimit NoOffset in
+                                                       (whereHolds (EVar p)) [] NoHaving)) [] NoLimit NoOffset in
   MkFunctionObj n [MkFnParam p (TyBuiltin TBool)] (ResultType (TyBuiltin TBool)) Refl Stable Invoker
     (RefusingSource GateRefused (Fenced holds)) (map roleIdent readers)
 

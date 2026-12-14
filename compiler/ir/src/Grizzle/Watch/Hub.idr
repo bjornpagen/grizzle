@@ -79,7 +79,7 @@ numbered _ [] = []
 numbered n (x :: xs) = (n, x) :: numbered (S n) xs
 
 core : List1 (SelectItem 0) -> List (FromItem 0) -> SqlExpr 0 NotNull -> SelectCore 0
-core items from w = MkSelectCore SelectAll items from (WhereExpr w) [] NoHaving
+core items from w = MkSelectCore SelectAll items from (whereHolds w) [] NoHaving
 
 selectOf : SelectBody 0 -> SelectStmt 0
 selectOf b = MkSelectStmt [] b [] NoLimit NoOffset
@@ -129,13 +129,17 @@ watchPoll ty floor scans =
       params = MkFnParam (param 0) (TyBuiltin TPgSnapshot) :: concatMap (\(k, sc) => scanParams ty k sc) firsts
       cores = concatMap (\(i, (k, sc)) => scanCores k (cast (10 * i)) sc) (numbered 1 firsts)
       fa = alias 1
-      exceeded = EExists (selectOf (BodySingle (core (SelectExpr (ELit (LitBool True)) DerivedLabel ::: [])
-                   [FromTable (Named floor.table) fa] (EBinOp OpLt (fn FnPgSnapshotXmin [s1]) (ECol fa floor.column)))))
+      -- whether the floor passed the snapshot, one row of its own (`count(*) > 0`), read beside the head
+      fx = alias 4
+      exceeded = FromSubquery NonLateral
+                   (selectOf (BodySingle (core (SelectExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 0))) (Labelled (label 0)) ::: [])
+                      [FromTable (Named floor.table) fa] (EBinOp OpLt (fn FnPgSnapshotXmin [s1]) (ECol fa floor.column)))))
+                   fx
       result = ResultTable (MkNonEmpty (MkCompositeField (label 0) (TyBuiltin TPgSnapshot))
                  [ MkCompositeField (label 1) (TyBuiltin TBool)
                  , MkCompositeField (label 2) (TyArray (TyBuiltin TInt8))
                  , MkCompositeField (label 3) (TyArray (TyBuiltin TXid8)) ])
-   in MkHubFunction params result (Answers (polled exceeded cores))
+   in MkHubFunction params result (Answers (polled (ECol fx (label 0)) exceeded cores))
   where
     paramStarts : Nat -> List (PolledScan s) -> List (Nat, PolledScan s)
     paramStarts _ [] = []
@@ -158,11 +162,11 @@ watchPoll ty floor scans =
                                              , SelectExpr matched (Labelled (label 2))
                                              , SelectExpr xids (Labelled (label 3)) ]
 
-    polled : SqlExpr 0 NotNull -> List (SelectCore 0) -> SelectStmt 0
-    polled exceeded [] =
+    polled : SqlExpr 0 NotNull -> FromItem 0 -> List (SelectCore 0) -> SelectStmt 0
+    polled exceeded over [] =
       selectOf (BodySingle (MkSelectCore SelectAll
-        (headOf exceeded (EArray (TyBuiltin TInt8) []) (EArray (TyBuiltin TXid8) [])) [] NoWhere [] NoHaving))
-    polled exceeded (c :: cs) =
+        (headOf exceeded (EArray (TyBuiltin TInt8) []) (EArray (TyBuiltin TXid8) [])) [over] NoWhere [] NoHaving))
+    polled exceeded over (c :: cs) =
       let u = alias 3
           distinct = MkSelectStmt []
                        (BodySingle (MkSelectCore SelectDistinctAll
@@ -170,7 +174,7 @@ watchPoll ty floor scans =
                           [FromSubquery NonLateral (selectOf (bodyOf c cs)) u] NoWhere [] NoHaving))
                        [] NoLimit NoOffset
        in MkSelectStmt [MkCte matchedName [] CteMaterialized (BodySelect distinct)]
-            (BodySingle (MkSelectCore SelectAll (headOf exceeded (arrayOf 0) (arrayOf 1)) [] NoWhere [] NoHaving))
+            (BodySingle (MkSelectCore SelectAll (headOf exceeded (arrayOf 0) (arrayOf 1)) [over] NoWhere [] NoHaving))
             [] NoLimit NoOffset
       where
         bodyOf : SelectCore 0 -> List (SelectCore 0) -> SelectBody 0
@@ -191,7 +195,7 @@ watchGc floor tables =
       deleteOf = \(i, t) =>
         let ca = alias (cast (10 + i))
             fr = alias (cast (11 + i))
-         in MkDeleteStmt [] (Named t.table) ca [FromCte raisedName fr] (DmlWhereExpr (EBinOp OpLt (ECol ca t.xidColumn) (ECol fr (label 0)))) NoRowsReturned
+         in MkDeleteStmt [] (Named t.table) ca [FromCte raisedName fr] (dmlHolds (EBinOp OpLt (ECol ca t.xidColumn) (ECol fr (label 0)))) NoRowsReturned
       deletes = map deleteOf (numbered 0 tables)
       raisedCte = MkCte raisedName [] CteDefault (BodyUpdate raised)
       body = case deletes of

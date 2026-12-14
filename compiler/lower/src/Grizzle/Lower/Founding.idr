@@ -66,7 +66,7 @@ foundingStmts root sig q l n columns key@(MkGroupKey (MkNonEmpty k0 ks) (t0 :& r
                 (ConflictNothing (ConflictCols cols1)) NoRowsReturned
       violation = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (map (\c => SelectExpr (ECol f c) (Labelled c)) cols1)
                     [FromTable (Named table) f, FromSubquery NonLateral keys nw]
-                    (WhereExpr (EBinOp OpAnd (keyJoin f nw columns) (EBinOp OpNeq (ECol f founder) thisTransaction))) [] NoHaving))
+                    (whereHolds (EBinOp OpAnd (keyJoin f nw columns) (EBinOp OpNeq (ECol f founder) thisTransaction))) [] NoHaving))
                     [] NoLimit NoOffset
   Right [ PlRun noAdvice (BodyInsert found) NoCapture
         , PlCheck (MkCheckSpec KeyFoundedElsewhere (spell (FoundingKey l n)) cols1 violation noAdvice) ]

@@ -81,15 +81,21 @@ bool = TyBuiltin TBool
 g2 : SqlIdent
 g2 = spell (Alias 2)
 
--- Whether a contract of `t` (accepted_contract or generation) has the calling login as a member with `member`.
-holds : RootName -> InternalTable -> SqlExpr 0 NotNull -> SqlExpr 0 NotNull
-holds r t m =
-  EExists (selectWhere (trueItem ::: []) [from r t g1, from r TableContractMember g2]
-    (WhereExpr (EBinOp OpAnd (EBinOp OpEq (col g2 ColContract) (col g1 ColContract))
-                (EBinOp OpAnd (EBinOp OpEq (col g2 ColLogin) (ECast ESessionUser text)) (EBinOp OpEq (col g2 ColMember) m)))))
+-- The contracts of `t` (accepted_contract or generation) that have the calling login as a member with `member`, each
+-- read as `select` states.
+membership : RootName -> InternalTable -> SqlExpr 0 NotNull -> List1 (SelectItem 0) -> SelectStmt 0
+membership r t m select =
+  selectWhere select [from r t g1, from r TableContractMember g2]
+    (whereHolds (EBinOp OpAnd (EBinOp OpEq (col g2 ColContract) (col g1 ColContract))
+                (EBinOp OpAnd (EBinOp OpEq (col g2 ColLogin) (ECast ESessionUser text)) (EBinOp OpEq (col g2 ColMember) m))))
 
-accepts : RootName -> SqlExpr 0 NotNull -> SqlExpr 0 NotNull
-accepts r m = holds r TableAcceptedContract m
+-- Whether a contract of `t` has the calling login as a member with `member`, as one row of one boolean column
+-- (`count(*) > 0`, an aggregate, so the row is there whatever the contracts hold).
+held : RootName -> InternalTable -> SqlExpr 0 NotNull -> SelectStmt 0
+held r t m = membership r t m (SelectExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 0))) (Labelled heldColumn) ::: [])
+  where
+    heldColumn : SqlIdent
+    heldColumn = spell (FenceColumn 0)
 
 ||| The guard of an accepted binding: the installation's row, ready, accepting a contract that has the calling login
 ||| with the member.
@@ -97,7 +103,8 @@ export
 acceptedWhileReady : RootName -> (member : SqlExpr 0 NotNull) -> SelectStmt 0
 acceptedWhileReady r c =
   selectWhere (trueItem ::: []) [from r TableInstallation g0]
-    (WhereExpr (EBinOp OpAnd (EBinOp OpEq (col g0 ColState) (stateLit Ready)) (accepts r c)))
+    (WhereExpr (Holds (EBinOp OpEq (col g0 ColState) (stateLit Ready))
+                ::: [ExistsIn (membership r TableAcceptedContract c (trueItem ::: []))]))
 
 ||| An internals function's spec: its name, parameters, result and body, and whether logins call it.
 public export
@@ -126,15 +133,22 @@ leaseBinding r =
 
 ||| `diagnose(p_0 member)`: why the installation does not accept the calling login's binding of that member, read from
 ||| the installation's one row, the accepted contracts and the generations' (StaleReason, in that order of precedence).
+||| Each membership is one row of its own beside the installation's (`held`, a count, so a sublink stands only as a
+||| WHERE conjunct).
 export
 diagnose : RootName -> InternalFn
 diagnose r =
-  let reason = ECase ((EBinOp OpEq (col g0 ColState) (stateLit Migrating), reasonLit Migrating)
-                       ::: [ (accepts r (var 0), reasonLit Behind)
-                           , (holds r TableGeneration (var 0), reasonLit Migrated) ])
+  let accepted = spell (Alias 3)
+      generated = spell (Alias 4)
+      reason = ECase ((EBinOp OpEq (col g0 ColState) (stateLit Migrating), reasonLit Migrating)
+                       ::: [ (ECol accepted (spell (FenceColumn 0)), reasonLit Behind)
+                           , (ECol generated (spell (FenceColumn 0)), reasonLit Migrated) ])
                      (reasonLit NotInstalled) in
   MkInternalFn DiagnoseFn [param 0 bytea] (ResultType text) Refl
-    (Answer (selectWhere (SelectExpr reason DerivedLabel ::: []) [from r TableInstallation g0] NoWhere)) True
+    (Answer (selectWhere (SelectExpr reason DerivedLabel ::: [])
+               [ from r TableInstallation g0
+               , FromSubquery NonLateral (held r TableAcceptedContract (var 0)) accepted
+               , FromSubquery NonLateral (held r TableGeneration (var 0)) generated ] NoWhere)) True
 
 ||| `handshake()`: the installation's recorded advice mode, the one handshake fact that needs the internals row. Every
 ||| other fact describes the calling session and is read where Program.handshakeStmt runs, never inside this definer.
@@ -155,7 +169,7 @@ transition r =
   MkInternalFn TransitionFn [param 0 text, param 1 text] (ResultType bool) Refl
     (Refuses TransitionRefused (Moved
       (MkUpdateStmt [] (tableRef r TableInstallation) g0 (MkSetAssign (colOf ColState) (var 1) ::: []) []
-        (DmlWhereExpr (EBinOp OpAnd (EBinOp OpEq (col g0 ColState) (var 0))
+        (dmlHolds (EBinOp OpAnd (EBinOp OpEq (col g0 ColState) (var 0))
                                     (EBinOp OpOr (EBinOp OpEq (var 0) (stateLit Ready)) (EBinOp OpEq (var 1) (stateLit Ready)))))
         NoReturning))) False
 

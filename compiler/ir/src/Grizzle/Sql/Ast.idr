@@ -532,10 +532,20 @@ data ExplainAdvice = ExplainPlain | ExplainWithAdvice
 -- A subquery shares its statement's parameters.
 
 mutual
+  ||| One conjunct of a WHERE: a condition, or a sublink. PostgreSQL pulls an EXISTS up into a semi or anti join only
+  ||| where it is an AND-ed conjunct of a WHERE (pull_up_sublinks recurses through AND alone), so a sublink is written
+  ||| nowhere else: never under OR or NOT, in a CASE, a select list or an ON.
+  public export
+  data Conjunct : (p : Nat) -> Type where
+    Holds : SqlExpr p NotNull -> Conjunct p
+    ExistsIn : SelectStmt p -> Conjunct p
+    NotExistsIn : SelectStmt p -> Conjunct p
+
+  ||| A WHERE: its conjuncts, AND-ed.
   public export
   data WhereClause : (p : Nat) -> Type where
     NoWhere : WhereClause p
-    WhereExpr : SqlExpr p NotNull -> WhereClause p
+    WhereExpr : List1 (Conjunct p) -> WhereClause p
 
   public export
   data HavingClause : (p : Nat) -> Type where
@@ -608,8 +618,6 @@ mutual
     ERow : (fields : List1 (SqlExpr p NotNull)) -> SqlExpr p NotNull
     ||| `ARRAY(query)`: the empty array on no rows, never NULL.
     EArraySubquery : SelectStmt p -> SqlExpr p NotNull
-    EExists : SelectStmt p -> SqlExpr p NotNull
-    ENotExists : SelectStmt p -> SqlExpr p NotNull
     ||| `x = ANY (array)`
     EEqAny : SqlExpr p NotNull -> SqlExpr p NotNull -> SqlExpr p NotNull
     EInList : SqlExpr p NotNull -> List1 (SqlExpr p NotNull) -> SqlExpr p NotNull
@@ -732,7 +740,7 @@ mutual
   public export
   data DmlWhere : (p : Nat) -> Type where
     DmlNoWhere : DmlWhere p
-    DmlWhereExpr : SqlExpr p NotNull -> DmlWhere p
+    DmlWhereExpr : List1 (Conjunct p) -> DmlWhere p
 
   public export
   data UpdateStmt : (p : Nat) -> Type where
@@ -859,8 +867,6 @@ mutual
   wExpr (EArray _ es) = wExprs es
   wExpr (ERow (f ::: fs)) = join (widths 0 (S (length fs))) (join (wExpr f) (wExprs fs))
   wExpr (EArraySubquery q) = wSelect q
-  wExpr (EExists q) = wSelect q
-  wExpr (ENotExists q) = wSelect q
   wExpr (EEqAny a b) = join (wExpr a) (wExpr b)
   wExpr (EInList a (b ::: bs)) = join (wExpr a) (join (wExpr b) (wExprs bs))
   wExpr (EBetween a b c) = join (wExpr a) (join (wExpr b) (wExpr c))
@@ -896,7 +902,18 @@ mutual
   public export
   wWhere : WhereClause p -> Walk
   wWhere NoWhere = none
-  wWhere (WhereExpr e) = wExpr e
+  wWhere (WhereExpr (c ::: cs)) = join (wConj c) (wConjs cs)
+
+  public export
+  wConj : Conjunct p -> Walk
+  wConj (Holds e) = wExpr e
+  wConj (ExistsIn q) = wSelect q
+  wConj (NotExistsIn q) = wSelect q
+
+  public export
+  wConjs : List (Conjunct p) -> Walk
+  wConjs [] = none
+  wConjs (c :: cs) = join (wConj c) (wConjs cs)
 
   public export
   wItem : SelectItem p -> Walk
@@ -1012,7 +1029,7 @@ mutual
 
   public export
   wDml : DmlWhere p -> Walk
-  wDml (DmlWhereExpr e) = wExpr e
+  wDml (DmlWhereExpr (c ::: cs)) = join (wConj c) (wConjs cs)
   wDml DmlNoWhere = none
 
   public export
@@ -1048,6 +1065,16 @@ wStmt (StmtBegin _ _) = none
 wStmt StmtCommit = none
 wStmt StmtRollback = none
 wStmt (StmtLockTable ts _ _) = none
+
+||| A WHERE of one condition.
+public export
+whereHolds : SqlExpr p NotNull -> WhereClause p
+whereHolds e = WhereExpr (Holds e ::: [])
+
+||| A data-changing statement's filter of one condition.
+public export
+dmlHolds : SqlExpr p NotNull -> DmlWhere p
+dmlHolds e = DmlWhereExpr (Holds e ::: [])
 
 ||| Every relation and installed function a statement body names, read or written, through every FROM item, CTE,
 ||| subquery and call, in tree order.

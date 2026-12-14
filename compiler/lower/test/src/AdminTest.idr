@@ -56,7 +56,7 @@ accepted ns k =
   MkSelectStmt []
     (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitBool True)) DerivedLabel ::: [])
       [FromTable (Named (table ns TableAcceptedContract)) g0]
-      (WhereExpr (EBinOp OpEq (ECol g0 (col ColContract)) (param k))) [] NoHaving))
+      (whereHolds (EBinOp OpEq (ECol g0 (col ColContract)) (param k))) [] NoHaving))
     [] NoLimit NoOffset
 
 -- The lease's insert: (p__0, p__1), a standing lease left as it is.
@@ -69,7 +69,7 @@ lease ns =
 move : Names -> UpdateStmt 0
 move ns =
   MkUpdateStmt [] (Named (table ns TableInstallation)) g0 (MkSetAssign (col ColState) (param 1) ::: []) []
-    (DmlWhereExpr (EBinOp OpEq (ECol g0 (col ColState)) (param 0))) NoReturning
+    (dmlHolds (EBinOp OpEq (ECol g0 (col ColState)) (param 0))) NoReturning
 
 textParam : Bits32 -> FnParam
 textParam n = MkFnParam (spell (ParamName n)) (TyBuiltin TText)
