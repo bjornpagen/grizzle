@@ -136,7 +136,6 @@ export const mountedResource = (
 		const listing = jsonObject([
 			["uri", uri],
 			["name", resource.name],
-			["description", resource.description],
 			["mimeType", "text/plain"]
 		])
 		return Result.succeed({
@@ -180,7 +179,6 @@ export const mountedResource = (
 		const listing = jsonObject([
 			["uri", uri],
 			["name", resource.name],
-			["description", resource.description],
 			["mimeType", appMimeType],
 			["_meta", jsonObject([["ui", ui]])]
 		])

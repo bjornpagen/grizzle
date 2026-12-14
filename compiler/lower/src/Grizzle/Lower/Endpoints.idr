@@ -6,6 +6,10 @@ module Grizzle.Lower.Endpoints
 
 import Data.Fin
 import Data.List
+import Data.List1
+import Data.List.Quantifiers
+import Data.Either
+import Grizzle.Check.Schema.Keys
 import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -120,25 +124,161 @@ httpRoutesOf specs pe rs =
         Yes counted => Done (MkEndpointRoutes pe routes counted)
         No _ => ice (LengthsDiffer PairNames (SubjectDecl (provedEndpointPath pe)))
 
+-- An MCP endpoint's refusal at a node.
+mcpRefuse : JsonPath -> DeclPath -> McpFault -> Outcome a
+mcpRefuse at ep f = Refused (neSingleton (MkRefusal (InDescription at) (McpRefused ep f)))
+
+-- A resource's name as a user name.
+resourceName : DeclPath -> JsonPath -> Name -> Outcome UserName
+resourceName ep at n = case userName n.text of
+  IsUserName u => Done u
+  NotUserName _ _ => mcpRefuse at ep (ResourceUnnamed n)
+
+-- One resource: a text, or an MCP Apps view (no device permission asked: the description states none).
+resourceOf : DeclPath -> JsonPath -> (Nat, McpResourceDesc) -> Outcome (Either TextResource AppResource)
+resourceOf ep at (j, ResourceText n t) =
+  mapOutcome (\u => Left (MkTextResource u t)) (resourceName ep (at ++ [AtKey "resources", AtIndex j]) n)
+resourceOf ep at (j, ResourceApp n h c b) =
+  mapOutcome
+    (\u => Right (MkAppResource u h
+                    (Grizzle.Emit.Mcp.MkCsp (map OriginSource c.connect) (map OriginSource c.resource) (map OriginSource c.frame)
+                                            (map OriginSource c.baseUri))
+                    (MkPermissions False False False False)
+                    (case b of { BorderPrefers => Visible; BorderNone => NoBorder })))
+    (resourceName ep (at ++ [AtKey "resources", AtIndex j]) n)
+
+-- A resource's name.
+descName : McpResourceDesc -> Name
+descName (ResourceText n _) = n
+descName (ResourceApp n _ _ _) = n
+
+-- The first resource name a list holds twice.
+firstTwice : List Name -> Lookup Name
+firstTwice [] = Missing
+firstTwice (n :: ns) = if any (\m => m.text == n.text) ns then Found n else firstTwice ns
+
+-- A view by its name, by position.
+viewAt : (vs : List AppResource) -> Name -> Lookup (Fin (length vs))
+viewAt [] _ = Missing
+viewAt (v :: vs) n = if userNameText v.appName == n.text then Found FZ else mapLookup FS (viewAt vs n)
+
+-- A member by the name a confirmation field gives, by position.
+memberNamed : (ms : List InputMember) -> Name -> Lookup (Fin (length ms))
+memberNamed [] _ = Missing
+memberNamed (m :: ms) n = if keyText (memberName m) == n.text then Found FZ else mapLookup FS (memberNamed ms n)
+
+-- Desc's visibility as a tool's.
+visibilityOf : Grizzle.Desc.Ast.Visibility -> Grizzle.Emit.Mcp.Visibility
+visibilityOf VisibleModel = ModelOnly
+visibilityOf VisibleApp = AppOnly
+visibilityOf VisibleBoth = ModelAndApp
+
+-- A tool's confirmation field, its member by position.
+fieldOf : DeclPath -> JsonPath -> Name -> (ms : List InputMember) -> ConfirmFieldDesc -> Outcome (ConfirmField (length ms))
+fieldOf ep at tool ms f = case f of
+  FieldBoolean n t d => withMember n (\i => MkConfirmField i t d AskYesNo)
+  FieldText n t d => withMember n (\i => MkConfirmField i t d AskText)
+  FieldChoice n t d (MkNonEmpty o os) =>
+    withMember n (\i => MkConfirmField i t d (AskChoice (map (\x => Grizzle.Emit.Mcp.MkConfirmOption x.value x.title) (o ::: os))))
+  where
+    withMember : Name -> (Fin (length ms) -> ConfirmField (length ms)) -> Outcome (ConfirmField (length ms))
+    withMember n k = case memberNamed ms n of
+      Found i => Done (k i)
+      Missing => mcpRefuse at ep (ConfirmFieldUnknown tool n)
+
+-- A tool's confirmation: none, or a form of its write's input members under a message.
+confirmOf : DeclPath -> JsonPath -> Name -> (ms : List InputMember) -> (c : CaseSpec (length ms)) -> ConfirmDesc
+         -> Outcome (Confirm (length ms) c)
+confirmOf _ _ _ _ _ ConfirmNone = Done NoConfirm
+confirmOf ep at tool ms (WriteCase rs) (ConfirmElicit m fs) = case checkBool (m == "") of
+  IsTrue _ => mcpRefuse at ep (MessageEmpty tool)
+  IsFalse said => mapOutcome (Elicit (MkMessage m said)) (gatherAll (fieldOf ep at tool ms) fs)
+confirmOf ep at tool _ _ (ConfirmElicit _ _) = mcpRefuse at ep (ConfirmOfRead tool)
+
+-- A tool's view: none, one of its endpoint's views by name, or none of its own.
+uiOf : DeclPath -> JsonPath -> Name -> (vs : List AppResource) -> ToolUiDesc -> Outcome (ToolUi (length vs))
+uiOf _ _ _ _ UiNone = Done NoUi
+uiOf ep at tool vs (UiApp v vis) = case viewAt vs v of
+  Found i => Done (AppUi i (visibilityOf vis))
+  Missing => mcpRefuse at ep (ViewUnknown tool v)
+uiOf _ _ _ _ (UiViewless vis) = Done (Viewless (visibilityOf vis))
+
+-- One program tool: its route (the tool's POST, as the endpoint's principal), title, view and confirmation.
+toolOf : List ProgramSpec -> DeclPath -> JsonPath -> (vs : List AppResource)
+      -> (Nat, ((Binding s pol progs, EndpointUse), ToolDesc)) -> Outcome (Tool (length vs))
+toolOf specs ep at vs (j, ((b, _), t)) =
+  let tat = at ++ [AtKey "tools", AtIndex j] in
+  andThen (specOf specs (boundPath (bindingProgram b))) $ \spec => case routable (shape spec) of
+    IsLoad => Refused (neSingleton (MkRefusal (InDescription tat) (NotImplemented "a load served by an MCP tool")))
+    IsRoute ok =>
+      andThen (uiOf ep tat t.program vs t.ui) $ \u =>
+        mapOutcome (\c => Grizzle.Emit.Mcp.MkTool (MkRoute spec ok ToolRoute) t.title u c)
+          (confirmOf ep tat t.program (input spec) (shape spec) t.confirm)
+
+-- Whether a tool's apps may call it: proved from what the endpoint's proof decided (an app-callable write under
+-- `apps: reads` was refused by Access.Endpoint before this).
+legalOf : DeclPath -> (a : McpApps e) -> (u : ToolUi n) -> (c : CaseSpec k) -> Outcome (AppLegal a u c)
+legalOf _ AppsReadsAndWrites _ _ = Done UnderReadsAndWrites
+legalOf _ (AppsReadsOnly ok) (AppUi _ ModelOnly) _ = Done ModelViewOnly
+legalOf _ (AppsReadsOnly ok) (Viewless ModelOnly) _ = Done ModelViewlessOnly
+legalOf ep (AppsReadsOnly ok) u c with (caseWrites c) proof reads
+  _ | False = Done (ReadsOnly reads)
+  _ | True = ice (Disagreed AdmissionAccess (SubjectDecl ep))
+
+legalAll : DeclPath -> (a : McpApps e) -> (ts : List (Tool n)) -> Outcome (ToolsLegal a ts)
+legalAll _ _ [] = Done []
+legalAll ep a (t :: ts) = andThen (legalOf ep a (ui t) (shape (program (route t)))) (\p => mapOutcome (p ::) (legalAll ep a ts))
+
+-- An MCP endpoint under its proof: its resources (texts and views, each name once), its tools in its proof's order.
+mcpOf : List ProgramSpec -> ProvedEndpoint -> JsonPath -> (node : EndpointDesc) -> (0 _ : IsMcp node)
+     -> NonEmpty (Binding s pol progs, EndpointUse) -> Outcome (McpEndpoint lg)
+mcpOf specs pe at (EndpointMcp _ _ _ _ about _ tools _ resources) ItIsMcp ms =
+  let ep = provedEndpointPath pe in
+  case provedEndpointApps pe of
+    HttpRoutes => ice (Disagreed AdmissionAccess (SubjectDecl ep))
+    McpTools apps => case firstTwice (map descName resources) of
+      Found n => mcpRefuse at ep (ResourceTwice n)
+      Missing =>
+        andThen (gatherAll (resourceOf ep at) (zip [0 .. length resources] resources)) $ \rs =>
+          let texts = lefts rs
+              views = rights rs in
+          case distinctCols (map userNameText (map textName texts ++ map appName views)) of
+            No _ => ice (TwoWhereOne TwiceArtifact (SubjectDecl ep))
+            Yes distinct =>
+              andThen (gatherAll (toolOf specs ep at views) (zip [0 .. length (neToList tools)] (zip (neToList ms) (neToList tools)))) $ \ts =>
+                if length ts /= length (neToList tools) || map (\t => programPath (program (route t))) ts /= map (.path) (provedEndpointPrograms pe)
+                  then ice (LengthsDiffer PairNames (SubjectDecl ep))
+                  else case decEq (length ts) (length (provedEndpointPrograms pe)) of
+                    No _ => ice (LengthsDiffer PairNames (SubjectDecl ep))
+                    Yes counted =>
+                      mapOutcome (\legal => MkMcpEndpoint pe about apps texts views distinct ts legal counted) (legalAll ep apps ts)
+mcpOf _ _ _ (EndpointHttp _ _ _ _) ItIsMcp _ impossible
+
 -- Whether an endpoint is a login's.
 mine : LoginSpec -> CheckedEndpoint s pol progs -> Bool
 mine l e = (declName (endpointLogin e)).name == userNameText l.login.declared
 
--- One endpoint of a login lowered under its proof.
-endpointOf : List ProgramSpec -> AccessProofs -> (l : LoginSpec) -> CheckedEndpoint s pol progs
-          -> Outcome (EndpointRoutes l.login.declared)
-endpointOf specs proofs l e =
+-- An endpoint's proof.
+proofOf : AccessProofs -> CheckedEndpoint s pol progs -> Outcome ProvedEndpoint
+proofOf proofs e =
   let path = declPath (endpointDecl e) in
   case findFirst (\pe => provedEndpointPath pe == path) (provedEndpoints proofs) of
     Missing => ice (Missed (LookupDecl path))
-    Found pe => case endpointKind e of
-      HttpEndpoint => httpRoutesOf specs pe (endpointRoutes e)
-      _ => Refused (neSingleton (MkRefusal (InDescription (declAt (endpointDecl e))) (NotImplemented "an MCP endpoint's tools")))
+    Found pe => Done pe
 
-||| Each login's endpoints: its HTTP endpoints' routes under their proofs. An MCP endpoint is refused as not lowered yet
-||| (its tools' views and confirmations reach the lowering next), at its declaration.
+||| Each login's endpoints: its HTTP endpoints' routes and its MCP endpoints, each under its proof.
 export
 loginEndpointsOf : (ls : LogicalSet) -> AccessProofs -> List ProgramSpec -> List LoginSpec -> Outcome (List LoginEndpoints)
-loginEndpointsOf ls proofs specs logins =
-  gatherAll (\l => mapOutcome (\hs => MkLoginEndpoints l hs []) (gatherAll (endpointOf specs proofs l) (filter (mine l) (endpoints (bindingsOf ls)))))
-            logins
+loginEndpointsOf ls proofs specs logins = gatherAll forLogin logins
+  where
+    forLogin : LoginSpec -> Outcome LoginEndpoints
+    forLogin l =
+      let es = filter (mine l) (endpoints (bindingsOf ls)) in
+      mapOutcome (\(hs, mcps) => MkLoginEndpoints l (concat hs) (concat mcps))
+        (both (gatherAll (\e => case endpointBody e of
+                                  HttpBody rs => andThen (proofOf proofs e) (\pe => mapOutcome (\r => [r]) (httpRoutesOf specs pe (neToList rs)))
+                                  McpBody _ _ _ _ => Done []) es)
+              (gatherAll (\e => case endpointBody e of
+                                  HttpBody _ => Done []
+                                  McpBody node mcp ms _ =>
+                                    andThen (proofOf proofs e) (\pe => mapOutcome (\m => [m]) (mcpOf specs pe (declAt (endpointDecl e)) node mcp ms))) es))

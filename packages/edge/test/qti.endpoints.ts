@@ -301,7 +301,6 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<S> => ({
 				{
 					kind: "app",
 					name: "items",
-					description: "The items, as a list.",
 					html: "<!doctype html><html><body><ul id=items></ul></body></html>",
 					csp: {
 						connectDomains: [],
@@ -323,7 +322,6 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<S> => ({
 				{
 					kind: "text",
 					name: "guide",
-					description: "How items are written.",
 					text: "Write each item once."
 				}
 			]

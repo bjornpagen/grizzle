@@ -41,6 +41,7 @@ import Grizzle.Lower.Program
 import Grizzle.Lower.Endpoints
 import Grizzle.Emit.Http
 import Grizzle.Emit.OpenApi
+import Grizzle.Emit.Mcp
 import Grizzle.Migrate.Draft
 import Grizzle.Migrate.Auth
 import Grizzle.Ddl.Snapshot
@@ -124,7 +125,7 @@ modulesOf es lw =
     endpointsIn : List LoginSpec -> Outcome (List TsDecl)
     endpointsIn ls =
       mapOutcome concat
-        (gatherAll (\e => endpointsDecls e.spec e.http []) (filter (\e => elem (loginExport e.spec) (map loginExport ls)) lw.endpoints))
+        (gatherAll (\e => endpointsOf e.spec e.http e.mcp) (filter (\e => elem (loginExport e.spec) (map loginExport ls)) lw.endpoints))
     -- The types, the values and the endpoints read the programs and logins alone and are emitted side by side, each
     -- refusal of any answered.
     pair : (String, (List ProgramSpec, List LoginSpec)) -> Outcome (String, ModulePair)
@@ -155,13 +156,15 @@ record Emitted where
   documents : TotalMap DocumentKey Json
 
 -- The documents, by file: each login's OpenAPI document (`openapi/<root>/<login>.json`), from its HTTP endpoints'
--- routes (a login with none has no document).
+-- routes, and its MCP catalogue (`mcp/<root>/<login>.json`), from its MCP endpoints (a login with none of either has
+-- no such document).
 documentsOf : Installation -> Lowered -> Outcome (TotalMap DocumentKey Json)
 documentsOf i lw = mapOutcome (mapFromList . concat) (gatherAll document lw.endpoints)
   where
     document : LoginEndpoints -> Outcome (List (DocumentKey, Json))
     document e =
-      mapOutcome (map (\d => (MkDocumentKey OpenApi (installationRoot i) (loginExport e.spec), d)))
+      mapOutcome (\ds => map (\d => (MkDocumentKey OpenApi (installationRoot i) (loginExport e.spec), d)) ds
+                       ++ map (\d => (MkDocumentKey Mcp (installationRoot i) (loginExport e.spec), d)) (mcpCatalogue e.spec e.mcp))
         (openApiDocument e.spec e.spec.login.contractId e.http)
 
 -- Every export's value is in its module: a login role's module value is not computed yet (N-EMIT's LoginSpec), and a

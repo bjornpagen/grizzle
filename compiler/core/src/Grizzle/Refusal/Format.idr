@@ -555,6 +555,18 @@ formatRefusalKind (RoutePath e p (PathParamTwice n)) =
   decl e ++ "'s path binds " ++ shown n.text ++ " of " ++ decl p ++ " twice; bind each parameter once"
 formatRefusalKind (RoutePath e p (GetParamUnbound n)) =
   decl e ++ "'s GET leaves " ++ shown n.text ++ " of " ++ decl p ++ " unbound, and a GET has no body; bind it in the path, or use a POST"
+formatRefusalKind (McpRefused e (ViewUnknown t v)) =
+  decl e ++ "'s tool " ++ shown t.text ++ " renders in " ++ shown v.text ++ ", which is no app resource of the endpoint; name one of its apps"
+formatRefusalKind (McpRefused e (ConfirmFieldUnknown t f)) =
+  decl e ++ "'s tool " ++ shown t.text ++ " asks " ++ shown f.text ++ ", which is no member of its input; ask a member of its program's input"
+formatRefusalKind (McpRefused e (ConfirmOfRead t)) =
+  decl e ++ "'s tool " ++ shown t.text ++ " asks a confirmation of a read; confirm only a tool whose program writes"
+formatRefusalKind (McpRefused e (ResourceTwice r)) =
+  decl e ++ " holds two resources named " ++ shown r.text ++ "; name each resource once"
+formatRefusalKind (McpRefused e (MessageEmpty t)) =
+  decl e ++ "'s tool " ++ shown t.text ++ " asks a confirmation of no message; state what the person confirms"
+formatRefusalKind (McpRefused e (ResourceUnnamed r)) =
+  decl e ++ "'s resource " ++ shown r.text ++ " is no name of the naming rule; name it as a declaration is named"
 formatRefusalKind (SqlToolRefused e t SqlToolNamedTwice) =
   decl e ++ "'s SQL tool " ++ shown t.text ++ " has another tool's name; name each tool of an endpoint once"
 formatRefusalKind (SqlToolRefused e t (SqlToolClaimBound p r)) =

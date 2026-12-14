@@ -154,19 +154,17 @@ export type McpVisibility = readonly ["model"] | readonly ["app"] | readonly ["m
 /**
  * A resource of an MCP endpoint, by name: a `text` (`grizzle://<login>/<name>`, plain text), or an `app`, an MCP Apps
  * view (`ui://<login>/<name>`, `text/html;profile=mcp-app`): its HTML5 document, its content security policy's four
- * lists of sources, the permissions it asks, and its border.
+ * lists of sources, the permissions it asks, and its border. A resource states no description: the schema gives it none.
  */
 export type McpResource =
 	| {
 			readonly kind: "text"
 			readonly name: string
-			readonly description: string
 			readonly text: string
 	  }
 	| {
 			readonly kind: "app"
 			readonly name: string
-			readonly description: string
 			readonly html: string
 			readonly csp: McpCsp
 			readonly permissions: McpPermissions

@@ -136,7 +136,6 @@ public export
 record TextResource where
   constructor MkTextResource
   textName : UserName
-  textDescription : String
   body : String
 
 ||| An MCP Apps view of an MCP endpoint (edge `McpResource`'s `app`).
@@ -144,7 +143,6 @@ public export
 record AppResource where
   constructor MkAppResource
   appName : UserName
-  appDescription : String
   html : String
   csp : Csp
   permissions : Permissions
@@ -253,13 +251,13 @@ borderText HostBorder = "host"
 
 textValue : TextResource -> TsExpr
 textValue r =
-  EObject [("kind", EString "text"), ("name", EString (userNameText r.textName)), ("description", EString r.textDescription), ("text", EString r.body)]
+  EObject [("kind", EString "text"), ("name", EString (userNameText r.textName)), ("text", EString r.body)]
 
 appValue : AppResource -> TsExpr
 appValue r =
   let c = r.csp
       p = r.permissions in
-  EObject [ ("kind", EString "app"), ("name", EString (userNameText r.appName)), ("description", EString r.appDescription)
+  EObject [ ("kind", EString "app"), ("name", EString (userNameText r.appName))
           , ("html", EString r.html)
           , ("csp", EObject [ ("connectDomains", EArray (map sourceValue (connectDomains c)))
                             , ("resourceDomains", EArray (map sourceValue (resourceDomains c)))
@@ -269,20 +267,27 @@ appValue r =
                                     , ("geolocation", EBool (geolocation p)), ("clipboardWrite", EBool (clipboardWrite p)) ])
           , ("border", EString (borderText r.border)) ]
 
+||| The most bytes a JSON-RPC request's envelope around a tool's arguments may hold, which the edge reads a request to
+||| beside its largest arguments: its fixed members (`jsonrpc`, `id`, `method`, `params`' `name`) and the client's
+||| `_meta` (its protocol version and declared capabilities), which MCP leaves unbounded and grizzle bounds here.
+export
+envelopeBytes : Bits64
+envelopeBytes = 16384
+
 ||| The most bytes one JSON-RPC request to the endpoint may hold: its largest tool body bound and the envelope around it
 ||| (`envelopeBytes`, the JSON-RPC wrapper's bound, which the edge enforces) with the longest tool name (tool names
 ||| are programs' names, ASCII identifiers by Check.Schema, so a character is a byte and needs no escape).
 export
-maxRequestBytes : (envelopeBytes : Bits64) -> McpEndpoint lg -> Bits64
-maxRequestBytes envelopeBytes m =
+maxRequestBytes : McpEndpoint lg -> Bits64
+maxRequestBytes m =
   envelopeBytes + foldl max 0 (map (\t => cast (length (toolName t)) + bodyBytesOf (program (route t))) (tools m))
 
 ||| An MCP endpoint's value in the login's endpoints export (Emit.Http's `endpointsDecls` takes the list): its text
 ||| resources, then its app views.
-mcpValue : (envelopeBytes : Bits64) -> LoginSpec -> McpEndpoint lg -> TsExpr
-mcpValue envelopeBytes l m =
+mcpValue : LoginSpec -> McpEndpoint lg -> TsExpr
+mcpValue l m =
   EObject [ ("name", EString (mcpName m)), ("description", EString (description m))
-          , ("appAccess", EString (appsText (apps m))), ("maxRequestBytes", EInteger (cast (maxRequestBytes envelopeBytes m)))
+          , ("appAccess", EString (appsText (apps m))), ("maxRequestBytes", EInteger (cast (maxRequestBytes m)))
           , ("tools", EArray (map (toolValue l m) (tools m)))
           , ("resources", EArray (map textValue (texts m) ++ map appValue (views m))) ]
 
@@ -323,6 +328,6 @@ toolRoutes l m =
 ||| A login's endpoints export: its HTTP endpoints' routes and its MCP endpoints' tool routes (each path once, Emit.Http)
 ||| and its MCP endpoints; nothing when the login has no endpoint.
 export
-endpointsOf : (envelopeBytes : Bits64) -> (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> List (McpEndpoint l.login.declared) -> Outcome (List TsDecl)
-endpointsOf envelopeBytes l es ms =
-  endpointsDecls l (es ++ map (toolRoutes l) ms) (map (mcpValue envelopeBytes l) ms)
+endpointsOf : (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> List (McpEndpoint l.login.declared) -> Outcome (List TsDecl)
+endpointsOf l es ms =
+  endpointsDecls l (es ++ map (toolRoutes l) ms) (map (mcpValue l) ms)

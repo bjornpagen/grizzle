@@ -377,12 +377,19 @@ public export
 routeCheckedPath : (r : CheckedRoute s pol progs) -> CheckedPath (routeParams r)
 routeCheckedPath r = r.path
 
-||| What an endpoint serves: an HTTP endpoint its routes, an MCP endpoint its tools (each with how an app reaches it),
-||| under what its apps may call.
+||| An endpoint node that is an MCP endpoint's.
+public export
+data IsMcp : EndpointDesc -> Type where
+  ItIsMcp : IsMcp (EndpointMcp n t l p d a ts qs rs)
+
+||| What an endpoint serves: an HTTP endpoint its routes; an MCP endpoint its node (its apps, description, tools' titles,
+||| views and confirmations and its resources, as checked), its tools (each with how an app reaches it, in its node's
+||| order) and its SQL tools.
 public export
 data EndpointBody : (s : CheckedSchema) -> (pol : CheckedPolicies s) -> (progs : AdmittedPrograms s) -> Type where
   HttpBody : NonEmpty (CheckedRoute s pol progs) -> EndpointBody s pol progs
-  McpBody  : Apps -> NonEmpty (Binding s pol progs, EndpointUse) -> List (CheckedSqlTool s) -> EndpointBody s pol progs
+  McpBody  : (node : EndpointDesc) -> (0 mcp : IsMcp node) -> NonEmpty (Binding s pol progs, EndpointUse)
+          -> List (CheckedSqlTool s) -> EndpointBody s pol progs
 
 ||| A checked endpoint: its declaration, its login (which holds its principal) and what it serves, each member one of
 ||| its principal's bindings.
@@ -405,29 +412,35 @@ export
 endpointKind : CheckedEndpoint s pol progs -> EndpointKind
 endpointKind e = case e.body of
   HttpBody _ => HttpEndpoint
-  McpBody AppsReads _ _ => McpReadsOnly
-  McpBody AppsReadsAndWrites _ _ => McpReadsAndWrites
+  McpBody (EndpointMcp _ _ _ _ _ AppsReads _ _ _) _ _ _ => McpReadsOnly
+  McpBody (EndpointMcp _ _ _ _ _ AppsReadsAndWrites _ _ _) _ _ _ => McpReadsAndWrites
+  McpBody (EndpointHttp _ _ _ _) ItIsMcp _ _ impossible
 
 ||| Each member of an endpoint: a route's binding, or a tool's with how an app reaches it.
 export
 endpointMembers : CheckedEndpoint s pol progs -> NonEmpty (Binding s pol progs, EndpointUse)
 endpointMembers e = case e.body of
   HttpBody rs => neMap (\r => (r.binding, RouteUse)) rs
-  McpBody _ ms _ => ms
+  McpBody _ _ ms _ => ms
 
 ||| An HTTP endpoint's routes, each with its checked path; an MCP endpoint has none.
 export
 endpointRoutes : CheckedEndpoint s pol progs -> List (CheckedRoute s pol progs)
 endpointRoutes e = case e.body of
   HttpBody rs => neToList rs
-  McpBody _ _ _ => []
+  McpBody _ _ _ _ => []
 
 ||| An MCP endpoint's SQL tools; an HTTP endpoint has none.
 export
 endpointSqlTools : CheckedEndpoint s pol progs -> List (CheckedSqlTool s)
 endpointSqlTools e = case e.body of
   HttpBody _ => []
-  McpBody _ _ qs => qs
+  McpBody _ _ _ qs => qs
+
+||| What an endpoint serves.
+export
+endpointBody : CheckedEndpoint s pol progs -> EndpointBody s pol progs
+endpointBody = (.body)
 
 ||| Every binding and endpoint checked against s, pol and progs.
 export
@@ -615,12 +628,12 @@ checkEndpoint s adm bs e =
           (pathOf epath (programPath b.program) (rat ++ [AtKey "path"]) r.method (boundParams b.program) r.path)
     bodyOf : DeclPath -> DeclPath -> Decl s DeclPrincipal -> JsonPath -> EndpointDesc -> Outcome (EndpointBody s pol progs)
     bodyOf epath ppath p at (EndpointHttp _ _ _ routes) = mapOutcome HttpBody (gatherNE (route epath ppath p at) (numbered routes))
-    bodyOf epath ppath p at (EndpointMcp _ _ _ _ _ apps tools sqls _) =
+    bodyOf epath ppath p at (EndpointMcp nm ttl lr pr dsc apps tools sqls rs) =
       andThen (both (gatherNE (\(j, t) => member epath ppath p (at ++ [AtKey "tools", AtIndex j, AtKey "program"], t.program, toolUse t.ui))
                               (numbered tools))
                     (gatherAll (sqlTool epath at (map (.program) (neToList tools)) (map (.login) sqls))
                                (zip [0 .. length sqls] sqls))) $ \(ms, qs) =>
-        Done (McpBody apps ms qs)
+        Done (McpBody (EndpointMcp nm ttl lr pr dsc apps tools sqls rs) ItIsMcp ms qs)
       where
         -- An SQL tool: its name, its login's, no other tool's (a program tool's, or another SQL tool's), its login a
         -- declared psql login.

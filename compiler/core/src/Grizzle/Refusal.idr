@@ -294,6 +294,18 @@ data PathFault : Type where
   PathParamTwice : (param : Name) -> PathFault
   GetParamUnbound : (param : Name) -> PathFault
 
+||| How an MCP endpoint's tools and resources fail to fit: a tool rendered in a view no app resource of its endpoint
+||| names; a confirmation field naming no member of its tool's input; a confirmation of a tool whose program does not
+||| write; two resources of one name; a confirmation of no message; a resource name outside the naming rule.
+public export
+data McpFault : Type where
+  ViewUnknown : (tool : Name) -> (view : Name) -> McpFault
+  ConfirmFieldUnknown : (tool : Name) -> (field : Name) -> McpFault
+  ConfirmOfRead : (tool : Name) -> McpFault
+  ResourceTwice : (resource : Name) -> McpFault
+  MessageEmpty : (tool : Name) -> McpFault
+  ResourceUnnamed : (resource : Name) -> McpFault
+
 ||| Why an MCP endpoint's SQL tool is refused: its name is another tool's of the endpoint (a program's, or another SQL
 ||| tool's); or its login reads a relation by a claim-bound read, whose claims an agent's statement would choose itself
 ||| (an SQL tool's statement passes any argument, so a read bound to the caller's claims is no boundary under it).
@@ -719,6 +731,9 @@ data RefusalKind : Type where
   EndpointPrincipalNotInLogin : (endpoint : DeclPath) -> (principal : DeclPath) -> (login : DeclPath) -> RefusalKind
   ||| A route whose path does not bind its program's parameters as its method demands (Desc v7 RouteDesc.path).
   RoutePath : (endpoint : DeclPath) -> (program : DeclPath) -> (fault : PathFault) -> RefusalKind
+  ||| An MCP endpoint whose tools or resources do not fit together (a view of no app resource, a confirmation field of
+  ||| no input member, a confirmation of a read, two resources of one name, an empty message, a name that is no name).
+  McpRefused : (endpoint : DeclPath) -> (fault : McpFault) -> RefusalKind
   ||| An MCP endpoint's SQL tool (Desc v9 SqlToolDesc) that cannot be served as declared.
   SqlToolRefused : (endpoint : DeclPath) -> (tool : Name) -> (fault : SqlToolFault) -> RefusalKind
   -- GZ10xx: migrations
@@ -866,6 +881,7 @@ data RefusalTag : Type where
   TagEndpointProgramOutsidePrincipal : RefusalTag
   TagEndpointPrincipalNotInLogin : RefusalTag
   TagRoutePath : RefusalTag
+  TagMcpRefused : RefusalTag
   TagSqlToolRefused : RefusalTag
   TagFlowRefused : RefusalTag
   TagDropNotAuthorized : RefusalTag
@@ -974,6 +990,7 @@ tagCode TagClaimsNotHeld = MkBelow32 713 Refl
 tagCode TagEndpointProgramOutsidePrincipal = MkBelow32 802 Refl
 tagCode TagEndpointPrincipalNotInLogin = MkBelow32 803 Refl
 tagCode TagRoutePath = MkBelow32 804 Refl
+tagCode TagMcpRefused = MkBelow32 806 Refl
 tagCode TagSqlToolRefused = MkBelow32 805 Refl
 tagCode TagFlowRefused = MkBelow32 810 Refl
 tagCode TagDropNotAuthorized = MkBelow32 1001 Refl
@@ -1089,6 +1106,7 @@ codeOwner 802 = OwnedBy TagEndpointProgramOutsidePrincipal
 codeOwner 803 = OwnedBy TagEndpointPrincipalNotInLogin
 codeOwner 804 = OwnedBy TagRoutePath
 codeOwner 805 = OwnedBy TagSqlToolRefused
+codeOwner 806 = OwnedBy TagMcpRefused
 codeOwner 810 = OwnedBy TagFlowRefused
 codeOwner 1001 = OwnedBy TagDropNotAuthorized
 codeOwner 1003 = OwnedBy TagDropUnused
@@ -1196,6 +1214,7 @@ codesDistinct TagClaimsNotHeld = Refl
 codesDistinct TagEndpointProgramOutsidePrincipal = Refl
 codesDistinct TagEndpointPrincipalNotInLogin = Refl
 codesDistinct TagRoutePath = Refl
+codesDistinct TagMcpRefused = Refl
 codesDistinct TagSqlToolRefused = Refl
 codesDistinct TagFlowRefused = Refl
 codesDistinct TagDropNotAuthorized = Refl
@@ -1308,6 +1327,7 @@ outsideCliBand TagClaimsNotHeld = Refl
 outsideCliBand TagEndpointProgramOutsidePrincipal = Refl
 outsideCliBand TagEndpointPrincipalNotInLogin = Refl
 outsideCliBand TagRoutePath = Refl
+outsideCliBand TagMcpRefused = Refl
 outsideCliBand TagSqlToolRefused = Refl
 outsideCliBand TagFlowRefused = Refl
 outsideCliBand TagDropNotAuthorized = Refl
@@ -1416,6 +1436,7 @@ refusalTag (ClaimsNotHeld _ _) = TagClaimsNotHeld
 refusalTag (EndpointProgramOutsidePrincipal _ _ _) = TagEndpointProgramOutsidePrincipal
 refusalTag (EndpointPrincipalNotInLogin _ _ _) = TagEndpointPrincipalNotInLogin
 refusalTag (RoutePath _ _ _) = TagRoutePath
+refusalTag (McpRefused _ _) = TagMcpRefused
 refusalTag (SqlToolRefused _ _ _) = TagSqlToolRefused
 refusalTag (FlowRefused _ _) = TagFlowRefused
 refusalTag (DropNotAuthorized _) = TagDropNotAuthorized
