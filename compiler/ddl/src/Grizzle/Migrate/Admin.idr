@@ -102,6 +102,10 @@ record AdminHistory where
   ||| Every generation (contract `bytea`, folder, ordinal) in ordinal order: the latest is the one the committed
   ||| snapshot holds.
   generations     : AdminStmt
+  ||| Every member of every installation contract the internals hold (contract `bytea`, login `text`, member `bytea`),
+  ||| in key order: read under the lock after a folder's contract and member inserts, which leave a row already held
+  ||| as it is, so the CLI confirms the rows are exactly the snapshot's members before it treats a repeat as verified.
+  members         : AdminStmt
 
 ||| `grizzle verify`: the server's plan-advice mode, and every planned statement's case (Program.VerifyCase, built from
 ||| N-PLANAUTH's planned statements).
@@ -435,6 +439,12 @@ historyGeneration r =
 export
 historyGenerations : RootName -> AdminStmt
 historyGenerations r = readOf r TableGeneration ((ColContract, bytea) ::: [(ColFolder, text), (ColOrdinal, int8)]) [ascBy ColOrdinal]
+
+||| Every contract member as it stands, in key order: contract, login, member.
+export
+historyMembers : RootName -> AdminStmt
+historyMembers r =
+  readOf r TableContractMember ((ColContract, bytea) ::: [(ColLogin, text), (ColMember, bytea)]) [ascBy ColContract, ascBy ColLogin]
 
 -- Resolving what is live ----------------------------------------------------------------------------------------------
 

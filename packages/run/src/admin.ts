@@ -79,6 +79,11 @@ export interface AdminHistory {
 	 * the committed snapshot holds.
 	 */
 	readonly generations: Statement
+	/**
+	 * Every member of every installation contract the internals hold, contract (`bytea`), login (`text`) and member
+	 * (`bytea`), in key order: read under the lock to confirm a folder installed exactly its snapshot's members.
+	 */
+	readonly members: Statement
 }
 
 /**

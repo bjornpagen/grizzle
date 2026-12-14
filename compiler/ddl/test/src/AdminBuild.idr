@@ -40,7 +40,7 @@ statements r =
   , ("adviceMode", historyAdviceMode r), ("withdraw", historyWithdraw r), ("accept", historyAccept r)
   , ("contract", historyContract r), ("member", historyMember r)
   , ("generation", historyGeneration r), ("live", historyLive r), ("drain", historyDrain r)
-  , ("connectGrantable", historyConnectGrantable), ("installation", historyInstallation r), ("accepted", historyAccepted r), ("generations", historyGenerations r) ]
+  , ("connectGrantable", historyConnectGrantable), ("installation", historyInstallation r), ("accepted", historyAccepted r), ("generations", historyGenerations r), ("members", historyMembers r) ]
 
 stmtLine : (String, AdminStmt) -> String
 stmtLine (n, s) = n ++ "\t" ++ joinBy "," (map printType s.params) ++ "\t" ++ printBody s.statement

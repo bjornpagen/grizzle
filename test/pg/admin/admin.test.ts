@@ -610,6 +610,22 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 			yield* is(folder(f2), "committed", "the zero-file restamp C")
 			yield* is(state(c), "ready|{A,C,X}", "ready, accepting A, C and X")
 			yield* is(
+				Effect.map(rows(c, stmt(p, "members"), [], "members"), (r) =>
+					Arr.join(
+						Arr.sort(
+							Arr.map(r, (row) => {
+								const [contract, login = "", member = ""] = Str.split(row, "|")
+								return `${labelOf(p, contract)}:${login}:${labelOf(p, member)}`
+							}),
+							Order.String
+						),
+						","
+					)
+				),
+				"A:l__Shop__web:A,C:l__Shop__web:C,X:l__Shop__other:X",
+				"the members read back under the lock are exactly the accepted contracts', each written once"
+			)
+			yield* is(
 				sh(c, stmt(p, "accept"), [idOf(p, "Q")]),
 				"fails 23503",
 				"an accepted contract the internals do not hold"

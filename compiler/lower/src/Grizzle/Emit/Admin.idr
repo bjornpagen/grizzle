@@ -54,7 +54,8 @@ historyJson r = JObject
   , ("connectGrantable", prepared historyConnectGrantable)
   , ("installation", prepared (historyInstallation r))
   , ("accepted", prepared (historyAccepted r))
-  , ("generations", prepared (historyGenerations r)) ]
+  , ("generations", prepared (historyGenerations r))
+  , ("members", prepared (historyMembers r)) ]
 
 ||| The admin module's data: its format and version, the installation's root and internals schema, and its history.
 export

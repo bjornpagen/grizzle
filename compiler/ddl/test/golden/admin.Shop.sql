@@ -46,6 +46,7 @@ connectGrantable		SELECT pg_catalog.has_database_privilege(pg_catalog.current_da
 installation		SELECT g__0.state AS state, g__0.advice_mode AS advice_mode FROM "__grizzle__Shop".installation AS g__0
 accepted		SELECT g__0.contract AS contract FROM "__grizzle__Shop".accepted_contract AS g__0 ORDER BY g__0.contract
 generations		SELECT g__0.contract AS contract, g__0.folder AS folder, g__0.ordinal AS ordinal FROM "__grizzle__Shop".generation AS g__0 ORDER BY g__0.ordinal
+members		SELECT g__0.contract AS contract, g__0.login AS login, g__0.member AS member FROM "__grizzle__Shop".contract_member AS g__0 ORDER BY g__0.contract, g__0.login
 fixture	A	459e5dc6b2c36d82473a0be742cb67cc97d5d55ec87d2f7a582235e13105ee89	l__Shop__web	9aa07e66ed352e3ecb85f251233820b7ef59046fca56c553dcc2d78b0452ab70
 fixture	C	00a39497afdb177c17f80ef7e9d1f8a916fbfa3dcdffef44612ddc236f829f43	l__Shop__web	c610cf339bdcb4c7c28039030f03882594dd30cf858f05d35f22f8c4d74c380f
 fixture	D	0af74883a0db713150709b37979e4bedefe66c7f36f664dcd840fed101806add	l__Shop__web	5f5992ef774180413e277d4442d424f5cd710a7777c901ffab64958c8467db9d
