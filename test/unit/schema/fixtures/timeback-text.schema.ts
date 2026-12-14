@@ -24,10 +24,16 @@ export const AnalyticsText = g.schema("AnalyticsText", [TextRow], [])
 
 /** A stand-in for each of the app's text programs (studentNames, orgText, ..., suppress): rows by a relation parameter. */
 const textProgram = <const N extends string>(name: N) =>
-	g
-		.updateProgram(name, AnalyticsText, g.call)
-		.params({ rows: g.tuplesOf(TextRow) })
-		.changes((u, p) => [u.insert(TextRow, p.rows)], [])
+	g.updateProgram(
+		name,
+		AnalyticsText,
+		g.call,
+		g
+			.transition(AnalyticsText)
+			.params({ rows: g.tuplesOf(TextRow) })
+			.changes((u, p) => [u.insert(TextRow, p.rows)]),
+		[]
+	)
 
 export const studentNames = textProgram("studentNames")
 export const orgText = textProgram("orgText")

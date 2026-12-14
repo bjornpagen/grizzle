@@ -643,8 +643,7 @@ export const importLogins = (
 										changes.push({
 											op,
 											relation,
-											tuples: { kind: "param", name: slot },
-											guards: []
+											branches: [{ tuples: { kind: "param", name: slot }, guards: [] }]
 										})
 										break
 									}
@@ -663,8 +662,7 @@ export const importLogins = (
 										changes.push({
 											op,
 											relation,
-											tuples: { kind: "expr", body: translated.body },
-											guards: []
+											branches: [{ tuples: { kind: "expr", body: translated.body }, guards: [] }]
 										})
 										break
 									}
@@ -716,7 +714,7 @@ export const importLogins = (
 									name,
 									mode: "call",
 									params,
-									changes: distinct,
+									strata: [{ lets: [], changes: distinct }],
 									reads: once(readBacks),
 									expected: [],
 									gates: Arr.dedupeWith(gates, (a, b) => canonicalText(a) === canonicalText(b))

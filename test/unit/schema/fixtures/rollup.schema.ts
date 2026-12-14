@@ -25,10 +25,16 @@ export const AnalyticsRollup = g.schema("AnalyticsRollup", [Rolled], [])
 
 /** A stand-in for each of the app's rollup programs: rows by a relation parameter. */
 const rollupProgram = <const N extends string>(name: N) =>
-	g
-		.updateProgram(name, AnalyticsRollup, g.call)
-		.params({ rows: g.tuplesOf(Rolled) })
-		.changes((u, p) => [u.insert(Rolled, p.rows)], [])
+	g.updateProgram(
+		name,
+		AnalyticsRollup,
+		g.call,
+		g
+			.transition(AnalyticsRollup)
+			.params({ rows: g.tuplesOf(Rolled) })
+			.changes((u, p) => [u.insert(Rolled, p.rows)]),
+		[]
+	)
 
 export const learnerReplaceOf = rollupProgram("learnerReplaceOf")
 export const learnerMarksOf = rollupProgram("learnerMarksOf")

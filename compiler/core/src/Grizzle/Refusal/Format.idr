@@ -711,6 +711,10 @@ unimplementedDoc PutBesideOtherConstraint = "a put with another unique index or 
 unimplementedDoc PutOfFilledAttribute = "a put with a database-filled attribute"
 unimplementedDoc DeleteBeyondKey = "a delete given a column beyond its key"
 unimplementedDoc LoadWrite = "a load"
+unimplementedDoc WriteStrata = "an update program of two strata"
+unimplementedDoc WriteLet = "an update program's let"
+unimplementedDoc ChangeBranches = "a change of two branches"
+unimplementedDoc LetRead = "a read of an update program's let"
 unimplementedDoc GateReadingParameter = "a gate reading a parameter"
 unimplementedDoc PagedReadBack = "a paged read-back"
 unimplementedDoc ParameterNoChangeReads = "a parameter no change reads"
@@ -902,6 +906,8 @@ unimplementedDoc (DenCommitBindingClock k p) =
   "den kind " <+> Quote (QName k.text) <+> "'s commit binding " <+> Quote (QName p.text) <+> " to the clock"
 unimplementedDoc (DenCommitThroughLoad k u) =
   "den kind " <+> Quote (QName k.text) <+> "'s commit through the load " <+> Quote (QName u.text)
+unimplementedDoc (DenCommitStrata k u) =
+  "den kind " <+> Quote (QName k.text) <+> "'s commit through " <+> Quote (QName u.text) <+> ", a program of strata or lets"
 unimplementedDoc (DenCommitChangeReadsNoParameter k u r q) =
   "den kind " <+> Quote (QName k.text) <+> "'s commit through " <+> Quote (QName u.text) <+> ", whose change of " <+> Quote (QName r.text) <+> " reads no relation parameter " <+> Quote (QName q.text)
 unimplementedDoc (DenCommitChangeUnguarded k u r) =

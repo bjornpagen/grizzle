@@ -38,7 +38,10 @@ export const theModulePathsRequestMatchesTheQtiProject = property.exhaust(
 				const load = named(schema.updatePrograms, "loadModulePaths")
 				assert.equal(load.mode, "call")
 				unorderedEqual(
-					Arr.map(load.changes, ({ op, relation, tuples }) => ({ op, relation, tuples })),
+					Arr.map(
+						Arr.flatMap(load.strata, (s) => s.changes),
+						({ op, relation, branches }) => ({ op, relation, tuples: branches[0].tuples })
+					),
 					[
 						{ op: "insert", relation: "MediaFile", tuples: { kind: "param", name: "mediaFiles" } },
 						{ op: "insert", relation: "ModulePath", tuples: { kind: "param", name: "modulePaths" } }

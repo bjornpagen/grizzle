@@ -169,11 +169,11 @@ requestProgram ns p rel r h seqs =
       own : AttributeDesc -> ProjectedDesc
       own f = MkProjected f.name (HeadTerm (ExprAttribute (safeNat 0) f.name))
       change : RuleDesc -> ChangeDesc
-      change rule = MkChange ChangeInsert rel (TuplesExpr (RelRules (MkNonEmpty rule []))) []
+      change rule = oneBranch ChangeInsert rel (TuplesExpr (RelRules (MkNonEmpty rule []))) []
       fs = case h of
         GivenHeading carried _ => MkNonEmpty (MkAttribute (colName ColKey) keyType) carried
         DerivedHeading identity _ => identity in
-  MkUpdateProgram p ModeCall (MkParam (paramName PRequests) (ParamRelation fs) :: map seqParam seqs)
+  oneStratumProgram p ModeCall (MkParam (paramName PRequests) (ParamRelation fs) :: map seqParam seqs)
     (MkNonEmpty (change (MkRule [MkAtom (SourceRelationParam (paramName PRequests)) []] [] (MkNonEmpty kind (map own (neToList fs))))) (map (seqChange kindLit) seqs))
     [] [] []
   where
@@ -185,7 +185,7 @@ requestProgram ns p rel r h seqs =
     seqChange : ExprDesc -> RequestSeq -> ChangeDesc
     seqChange kindLit q =
       let at0 = \n => ExprAttribute (safeNat 0) n in
-      MkChange ChangeInsert q.relation (TuplesExpr (RelRules (MkNonEmpty (MkRule [MkAtom (SourceRelationParam q.field) []] []
+      oneBranch ChangeInsert q.relation (TuplesExpr (RelRules (MkNonEmpty (MkRule [MkAtom (SourceRelationParam q.field) []] []
         (MkNonEmpty (MkProjected (colName ColRoot) (HeadTerm (ExprCompute FnFramedSha256 [kindLit, at0 (colName ColKey)])))
           ([ MkProjected (colName ColPosition) (HeadTerm (at0 (colName ColPosition)))
            , MkProjected (colName ColPrior) (HeadTerm (at0 (colName ColPrior))) ]

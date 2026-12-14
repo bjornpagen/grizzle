@@ -32,17 +32,20 @@ const programs: Readonly<Record<Case, () => unknown>> = {
 				.project({ id: l.id })
 		}),
 	"a change's guard": () =>
-		g
-			.updateProgram("beat", L, g.call)
-			.params({ beats: g.tuplesOf(Beat) })
-			.changes(
-				(u, p) => [
+		g.updateProgram(
+			"beat",
+			L,
+			g.call,
+			g
+				.transition(L)
+				.params({ beats: g.tuplesOf(Beat) })
+				.changes((u, p) => [
 					u
 						.insert(Beat, p.beats)
 						.where((b) => g.le(b.atMillis, g.epochMillis(g.transactionTimestamp)))
-				],
-				[]
-			)
+				]),
+			[]
+		)
 }
 
 /** How many clock leaves a description node holds, at any depth. */

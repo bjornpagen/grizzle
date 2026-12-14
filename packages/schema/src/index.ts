@@ -65,6 +65,7 @@ export {
 	loginRole,
 	mcp,
 	noView,
+	parallel,
 	POST,
 	prefersBorder,
 	principal,
@@ -74,10 +75,12 @@ export {
 	readPolicy,
 	snapshot,
 	route,
+	sequential,
 	sqlTool,
 	textField,
 	textResource,
 	tool,
+	transition,
 	tuplesOf,
 	tuplesWhere,
 	unconfirmed,
@@ -99,6 +102,7 @@ export type {
 	Policy,
 	Principal,
 	AnyProgram,
+	AnyTransition,
 	AnyQueryProgram,
 	Bindable,
 	BindArgs,
@@ -118,6 +122,7 @@ export type {
 	SnapshotProgram,
 	SnapshotReads,
 	SnapshotStart,
+	Transition,
 	Watch
 } from "#schema/program.ts"
 export {

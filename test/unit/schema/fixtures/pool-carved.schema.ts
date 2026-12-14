@@ -32,14 +32,26 @@ export const drawGate = g
 			.atom(CannotTest, { blueprint: p.blueprint, cell: p.cell, reason: c.reason })
 			.project({ reason: c.reason })
 	})
-export const cannotTestOf = g
-	.updateProgram("cannotTestOf", Jobs, g.call)
-	.params({ cannotTestRows: g.tuplesOf(CannotTest) })
-	.changes((u, p) => [u.insert(CannotTest, p.cannotTestRows)], [])
-export const pooledOf = g
-	.updateProgram("pooledOf", Jobs, g.call)
-	.params({ poolTaskRows: g.tuplesOf(PoolTask) })
-	.changes((u, p) => [u.insert(PoolTask, p.poolTaskRows)], [])
+export const cannotTestOf = g.updateProgram(
+	"cannotTestOf",
+	Jobs,
+	g.call,
+	g
+		.transition(Jobs)
+		.params({ cannotTestRows: g.tuplesOf(CannotTest) })
+		.changes((u, p) => [u.insert(CannotTest, p.cannotTestRows)]),
+	[]
+)
+export const pooledOf = g.updateProgram(
+	"pooledOf",
+	Jobs,
+	g.call,
+	g
+		.transition(Jobs)
+		.params({ poolTaskRows: g.tuplesOf(PoolTask) })
+		.changes((u, p) => [u.insert(PoolTask, p.poolTaskRows)]),
+	[]
+)
 
 export const PoolWriter = g.principal(
 	"poolWriter",

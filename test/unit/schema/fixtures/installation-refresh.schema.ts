@@ -42,10 +42,7 @@ export const refreshKeyOf = g
 	})
 
 const refreshProgram = <const N extends string>(name: N) =>
-	g
-		.updateProgram(name, AnalyticsSnapshots, g.call)
-		.params({ rows: g.tuplesOf(Row) })
-		.changes((u, p) => [u.insert(Row, p.rows)], [])
+	g.updateProgram(name, AnalyticsSnapshots, g.call, g.transition(AnalyticsSnapshots).params({ rows: g.tuplesOf(Row) }).changes((u, p) => [u.insert(Row, p.rows)]), [])
 
 export const headerOf = refreshProgram("headerOf")
 export const publishOf = refreshProgram("publishOf")

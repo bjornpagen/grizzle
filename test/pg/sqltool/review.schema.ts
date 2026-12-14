@@ -34,18 +34,22 @@ const ReviewLearner = g.derivedRelationKeyed(
 export const Review = g.schema("Review", [Item, Secret, ReviewRead, Learner, ReviewKey, ReviewLearner], [])
 
 /** Every item, the door's one program tool. */
-export const items = g
-	.query("items", Review)
-	.rule((r) => {
-		const { i } = r.vars({ i: Item })
-		return r.atom(Item, { id: i.id, body: i.body }).project({ id: i.id, body: i.body })
-	})
+export const items = g.query("items", Review).rule((r) => {
+	const { i } = r.vars({ i: Item })
+	return r.atom(Item, { id: i.id, body: i.body }).project({ id: i.id, body: i.body })
+})
 
 /** The audit of one SQL tool call: its statements. */
-export const auditRead = g
-	.updateProgram("auditRead", Review, g.call)
-	.params({ statements: g.relationParam({ statement: g.str.bytes(2_000) }) })
-	.changes((u, p) => [u.insert(ReviewRead, p.statements)], [])
+export const auditRead = g.updateProgram(
+	"auditRead",
+	Review,
+	g.call,
+	g
+		.transition(Review)
+		.params({ statements: g.relationParam({ statement: g.str.bytes(2_000) }) })
+		.changes((u, p) => [u.insert(ReviewRead, p.statements)]),
+	[]
+)
 
 export const staff = g.principal("staff", Review, [], [items], [auditRead], [], [])
 export const reviewer = g.principal("reviewer", Review, [], [], [], [g.guarded(ReviewLearner)], [])

@@ -50,10 +50,16 @@ export const copiedAs = g
 			.project({ copiedTo: c.digest, type: o.type })
 	})
 
-export const copiedOf = g
-	.updateProgram("copiedOf", MediaCopied, g.call)
-	.params({ objects: g.tuplesOf(MediaObject), sources: g.tuplesOf(CopiedSource) })
-	.changes((u, p) => [u.insert(MediaObject, p.objects), u.insert(CopiedSource, p.sources)], [])
+export const copiedOf = g.updateProgram(
+	"copiedOf",
+	MediaCopied,
+	g.call,
+	g
+		.transition(MediaCopied)
+		.params({ objects: g.tuplesOf(MediaObject), sources: g.tuplesOf(CopiedSource) })
+		.changes((u, p) => [u.insert(MediaObject, p.objects), u.insert(CopiedSource, p.sources)]),
+	[]
+)
 
 export const MediaCopier = g.principal(
 	"mediaCopier",

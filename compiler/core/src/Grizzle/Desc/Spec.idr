@@ -687,6 +687,10 @@ sourceRelationParamA : ArmSpec Inner SourceDesc [Name]
 sourceRelationParamA = arm "relationParam" (kind $ member "name" nameS none) (\[n] => SourceRelationParam n)
 
 public export
+sourceLetA : ArmSpec Inner SourceDesc [Name]
+sourceLetA = arm "let" (kind $ member "name" nameS none) (\[n] => SourceLet n)
+
+public export
 sourceSelfA : ArmSpec Inner SourceDesc []
 sourceSelfA = arm "self" (kind none) (\[] => SourceSelf)
 
@@ -864,7 +868,7 @@ KnotArms KArgument = [[Name, ExprDesc]]
 KnotArms KRowsArgument = [[Name, Name]]
 KnotArms KCaseArm = [[Name, ExprDesc]]
 KnotArms KSource =
-  [ [Name], [List ArgumentDesc, Name, List RowsArgumentDesc], [Name], [], [List ArgumentDesc, Name], [ExprDesc, ExprDesc], [ExprDesc, ExprDesc]
+  [ [Name], [List ArgumentDesc, Name, List RowsArgumentDesc], [Name], [Name], [], [List ArgumentDesc, Name], [ExprDesc, ExprDesc], [ExprDesc, ExprDesc]
   , [Separator, ExprDesc], [Separator, ExprDesc], [ExprDesc] ]
 KnotArms KRelation =
   [ [NonEmpty RuleDesc], [ValuesBody]
@@ -908,7 +912,7 @@ knotShape KArgument = Record argumentF (\[n, v] => MkArgument n v)
 knotShape KRowsArgument = Record rowsArgumentF (\[n, p] => MkRowsArgument n p)
 knotShape KCaseArm = Record caseArmF (\[t, v] => MkCaseArm t v)
 knotShape KSource = Sum $
-  ACons sourceRelationA $ ACons sourceQueryA $ ACons sourceRelationParamA $ ACons sourceSelfA $ ACons sourceCallA $
+  ACons sourceRelationA $ ACons sourceQueryA $ ACons sourceRelationParamA $ ACons sourceLetA $ ACons sourceSelfA $ ACons sourceCallA $
   ACons sourceRestA $ ACons sourceSeriesA $ ACons sourceSplitA $ ACons sourceSplitLastA $ ALast sourceTokensA
 knotShape KRelation = Sum $
   ACons relRulesA $ ACons relValuesA $ ACons relRecursiveA $ ACons relNestA $ ACons relOrderA $ ACons relTakeA $
@@ -1123,6 +1127,7 @@ mutual
   encodeSource (SourceQuery n bs rs) =
     armNode sourceQueryA [encodeIn (setOf (knot KArgument)) bs, encodeIn nameS n, encodeIn (setOf (knot KRowsArgument)) rs]
   encodeSource (SourceRelationParam n) = armNode sourceRelationParamA [encodeIn nameS n]
+  encodeSource (SourceLet n) = armNode sourceLetA [encodeIn nameS n]
   encodeSource SourceSelf = armNode sourceSelfA []
   encodeSource (SourceCall f as) = armNode sourceCallA [encodeIn (setOf (knot KArgument)) as, encodeIn nameS f]
   encodeSource (SourceBuiltin (BuiltinRest t p)) = armNode sourceRestA [encodeExpr p, encodeExpr t]
@@ -1671,30 +1676,50 @@ fnObj =
 -- 2.7 Update programs
 
 public export
-tuplesArms : Arms Outer TuplesDesc [[Name], [RelationExprDesc]]
+tuplesArms : Arms Outer TuplesDesc [[Name], [Name], [RelationExprDesc]]
 tuplesArms = ACons (arm "param" (kind $ member "name" nameS none) (\[n] => TuplesParam n))
+           $ ACons (arm "let" (kind $ member "name" nameS none) (\[n] => TuplesLet n))
            $ ALast (arm "expr" (member "body" (knot KRelation) $ kind none) (\[b] => TuplesExpr b))
 
 public export
-tuplesFrom : TuplesDesc -> Choice [[Name], [RelationExprDesc]]
+tuplesFrom : TuplesDesc -> Choice [[Name], [Name], [RelationExprDesc]]
 tuplesFrom (TuplesParam n) = Here [n]
-tuplesFrom (TuplesExpr b) = There (Here [b])
+tuplesFrom (TuplesLet n) = There (Here [n])
+tuplesFrom (TuplesExpr b) = There (There (Here [b]))
 
-0 tuplesInj : (c : Choice [[Name], [RelationExprDesc]]) -> tuplesFrom (injectArms tuplesArms c) = c
+0 tuplesInj : (c : Choice [[Name], [Name], [RelationExprDesc]]) -> tuplesFrom (injectArms tuplesArms c) = c
 tuplesInj (Here [_]) = Refl
 tuplesInj (There (Here [_])) = Refl
+tuplesInj (There (There (Here [_]))) = Refl
 
 0 tuplesCovers : (x : TuplesDesc) -> injectArms tuplesArms (tuplesFrom x) = x
 tuplesCovers (TuplesParam _) = Refl
+tuplesCovers (TuplesLet _) = Refl
 tuplesCovers (TuplesExpr _) = Refl
+
+public export
+branchObj : Obj BranchDesc
+branchObj =
+  recordObj (member "guards" (setOf (knot KExpr)) $
+             member "tuples" (obj (sumObj tuplesArms tuplesFrom tuplesInj tuplesCovers Refl)) none)
+    (\[g, t] => MkBranchDesc t g) (\(MkBranchDesc t g) => [g, t]) (\[_, _] => Refl) (\(MkBranchDesc _ _) => Refl) Refl
 
 public export
 changeObj : Obj ChangeDesc
 changeObj =
-  recordObj (member "guards" (setOf (knot KExpr)) $ member "op" (word changeOpWords) $ member "relation" nameS $
-             member "tuples" (obj (sumObj tuplesArms tuplesFrom tuplesInj tuplesCovers Refl)) none)
-    (\[g, o, r, t] => MkChange o r t g) (\(MkChange o r t g) => [g, o, r, t]) (\[_, _, _, _] => Refl)
-    (\(MkChange _ _ _ _) => Refl) Refl
+  recordObj (member "branches" (set1 (obj branchObj)) $ member "op" (word changeOpWords) $ member "relation" nameS none)
+    (\[b, o, r] => MkChange o r b) (\(MkChange o r b) => [b, o, r]) (\[_, _, _] => Refl)
+    (\(MkChange _ _ _) => Refl) Refl
+
+public export
+letObj : Obj LetDesc
+letObj = recordObj (member "body" (knot KRelation) $ member "name" nameS none)
+  (\[b, n] => MkLetDesc n b) (\(MkLetDesc n b) => [b, n]) (\[_, _] => Refl) (\(MkLetDesc _ _) => Refl) Refl
+
+public export
+stratumObj : Obj StratumDesc
+stratumObj = recordObj (member "changes" (set1 (obj changeObj)) $ member "lets" (seqOf (obj letObj)) none)
+  (\[c, l] => MkStratumDesc l c) (\(MkStratumDesc l c) => [c, l]) (\[_, _] => Refl) (\(MkStratumDesc _ _) => Refl) Refl
 
 public export
 readBackObj : Obj ReadBackDesc
@@ -1709,10 +1734,10 @@ expectedObj = recordObj (member "arm" nameS $ member "constraint" nameS none)
 public export
 updateProgramObj : Obj UpdateProgramDesc
 updateProgramObj =
-  recordObj (member "changes" (set1 (obj changeObj)) $ member "expected" (setOf (obj expectedObj)) $
+  recordObj (member "expected" (setOf (obj expectedObj)) $
              member "gates" (setOf (knot KExpr)) $ member "mode" (word programModeWords) $ member "name" nameS $ member "params" (setOf (obj paramObj)) $
-             member "reads" (setOf (obj readBackObj)) none)
-    (\[c, e, g, m, n, p, r] => MkUpdateProgram n m p c r e g) (\(MkUpdateProgram n m p c r e g) => [c, e, g, m, n, p, r])
+             member "reads" (setOf (obj readBackObj)) $ member "strata" (seq1 (obj stratumObj)) none)
+    (\[e, g, m, n, p, r, c] => MkUpdateProgram n m p c r e g) (\(MkUpdateProgram n m p c r e g) => [e, g, m, n, p, r, c])
     (\[_, _, _, _, _, _, _] => Refl) (\(MkUpdateProgram _ _ _ _ _ _ _) => Refl) Refl
 
 -- 2.8 Access
@@ -2626,7 +2651,7 @@ agree KBinding = AgreeRecord (\[x1, x2] => Refl)
 agree KArgument = AgreeRecord (\[x1, x2] => Refl)
 agree KRowsArgument = AgreeRecord (\[x1, x2] => Refl)
 agree KCaseArm = AgreeRecord (\[x1, x2] => Refl)
-agree KSource = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeLast (\[x1] => Refl)
+agree KSource = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeLast (\[x1] => Refl)
 agree KRelation = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[MkValuesBody (MkNonEmpty a as) _ ts] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2, x3, x4] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeLast (\[x1, x2, x3] => Refl)
 agree KRule = AgreeRecord (\[x1, x2, x3] => Refl)
 agree KAtom = AgreeRecord (\[x1, x2] => Refl)

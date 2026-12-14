@@ -40,16 +40,28 @@ export const reviewsOf = g
 	})
 
 /** Adds products; a product whose sku is taken is refused by Product's key. */
-export const addProducts = g
-	.updateProgram("addProducts", Shop, g.call)
-	.params({ products: g.tuplesOf(Product) })
-	.changes((u, p) => [u.insert(Product, p.products)], [])
+export const addProducts = g.updateProgram(
+	"addProducts",
+	Shop,
+	g.call,
+	g
+		.transition(Shop)
+		.params({ products: g.tuplesOf(Product) })
+		.changes((u, p) => [u.insert(Product, p.products)]),
+	[]
+)
 
 /** Adds reviews; a review of no product is refused by reviewedProduct. */
-export const addReviews = g
-	.updateProgram("addReviews", Shop, g.call)
-	.params({ reviews: g.tuplesOf(Review) })
-	.changes((u, p) => [u.insert(Review, p.reviews)], [])
+export const addReviews = g.updateProgram(
+	"addReviews",
+	Shop,
+	g.call,
+	g
+		.transition(Shop)
+		.params({ reviews: g.tuplesOf(Review) })
+		.changes((u, p) => [u.insert(Review, p.reviews)]),
+	[]
+)
 
 export const clerk = g.principal(
 	"clerk",

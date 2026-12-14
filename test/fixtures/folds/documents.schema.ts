@@ -40,22 +40,13 @@ export const totalOf = g
 	})
 
 /** Opens the kinds' totals. */
-export const openTotals = g
-	.updateProgram("openTotals", Documents, g.call)
-	.params({ totals: g.tuplesOf(DocumentTotal) })
-	.changes((u, p) => [u.insert(DocumentTotal, p.totals)], [])
+export const openTotals = g.updateProgram("openTotals", Documents, g.call, g.transition(Documents).params({ totals: g.tuplesOf(DocumentTotal) }).changes((u, p) => [u.insert(DocumentTotal, p.totals)]), [])
 
 /** Publishes documents: a new key joins its kind's total, a republished one replaces its row. */
-export const publish = g
-	.updateProgram("publish", Documents, g.call)
-	.params({ documents: g.tuplesOf(CurrentDocument) })
-	.changes((u, p) => [u.put(CurrentDocument, p.documents)], [])
+export const publish = g.updateProgram("publish", Documents, g.call, g.transition(Documents).params({ documents: g.tuplesOf(CurrentDocument) }).changes((u, p) => [u.put(CurrentDocument, p.documents)]), [])
 
 /** Retires documents by their keys: each leaves its kind's total. */
-export const retire = g
-	.updateProgram("retire", Documents, g.call)
-	.params({ documents: g.keysOf(CurrentDocument) })
-	.changes((u, p) => [u.delete(CurrentDocument, p.documents)], [])
+export const retire = g.updateProgram("retire", Documents, g.call, g.transition(Documents).params({ documents: g.keysOf(CurrentDocument) }).changes((u, p) => [u.delete(CurrentDocument, p.documents)]), [])
 
 export const librarian = g.principal("librarian", Documents, [], [totalOf], [openTotals, publish, retire], [], [])
 export const policies = [

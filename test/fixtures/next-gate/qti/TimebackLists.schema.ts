@@ -21,27 +21,30 @@ import {
 export const TimebackLists = g.layer("TimebackLists", [TimebackStored], [], [])
 
 /** logins.ts:2090 the loader's statement of MEDIA-CRAWL's verdicts, every row the caller's. */
-export const mediaVerdictsWrite = g
-	.updateProgram("mediaVerdictsWrite", TimebackLists, g.call)
-	.params({
-		MediaAbsent: g.tuplesOf(MediaAbsent),
-		MediaAddress: g.tuplesOf(MediaAddress),
-		MediaContentName: g.tuplesOf(MediaContentName),
-		MediaFile: g.tuplesOf(MediaFile),
-		MediaUrl: g.tuplesOf(MediaUrl),
-		ModulePath: g.tuplesOf(ModulePath)
-	})
-	.changes(
-		(u, p) => [
+export const mediaVerdictsWrite = g.updateProgram(
+	"mediaVerdictsWrite",
+	TimebackLists,
+	g.call,
+	g
+		.transition(TimebackLists)
+		.params({
+			MediaAbsent: g.tuplesOf(MediaAbsent),
+			MediaAddress: g.tuplesOf(MediaAddress),
+			MediaContentName: g.tuplesOf(MediaContentName),
+			MediaFile: g.tuplesOf(MediaFile),
+			MediaUrl: g.tuplesOf(MediaUrl),
+			ModulePath: g.tuplesOf(ModulePath)
+		})
+		.changes((u, p) => [
 			u.insert(MediaAbsent, p.MediaAbsent),
 			u.insert(MediaAddress, p.MediaAddress),
 			u.insert(MediaContentName, p.MediaContentName),
 			u.insert(MediaFile, p.MediaFile),
 			u.insert(MediaUrl, p.MediaUrl),
 			u.insert(ModulePath, p.ModulePath)
-		],
-		[]
-	)
+		]),
+	[]
+)
 
 /** logins.ts:1256 each module path stored under the given configuration digests. */
 export const modulePathsOf = g

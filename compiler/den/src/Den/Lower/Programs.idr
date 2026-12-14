@@ -92,7 +92,7 @@ ofTheTask cs = MkNonEmpty (Out ColRoot (param PRoot)) (Out ColTask (param PTask)
 
 claimProgram : FlowNames -> UpdateProgramDesc
 claimProgram ns =
-  MkUpdateProgram (ns.program PClaim) ModeCall
+  oneStratumProgram (ns.program PClaim) ModeCall
     [typed sha256 PRoot, typed sha256 PTask, typed sha256 PHolder, typed natural PLease]
     (one (insert ns RClaim (MkNonEmpty first [again])))
     [ MkReadBack (claimChannelName RbClaimed) (RelRules (one mine))
@@ -230,7 +230,7 @@ failProgram : FlowNames -> Flow -> List UpdateProgramDesc
 failProgram ns f = case filter untyped (failureKinds f) of
     [] => []
     (k :: ks) =>
-      [MkUpdateProgram (ns.program PFail) ModeCall (paramsOf ByHolder) (resultChanges ns (OfKinds (MkNonEmpty (fst k) (map fst ks))) (releasingOf f (map fst (k :: ks))) Failed_) [endedBack ns]
+      [oneStratumProgram (ns.program PFail) ModeCall (paramsOf ByHolder) (resultChanges ns (OfKinds (MkNonEmpty (fst k) (map fst ks))) (releasingOf f (map fst (k :: ks))) Failed_) [endedBack ns]
         [expected ns CResultOfEnd] []]
   where
     untyped : (Name, Failure) -> Bool
@@ -314,7 +314,7 @@ commitProgram at ns f app inputs end output ix arm =
       seqs = lookupElim [] (.sequences) output
       seqParams = map (\q => MkParam q.field (ParamRelation (MkNonEmpty (MkAttribute (colName ColPosition) natural)
                     (MkAttribute (colName ColPrior) natural :: neToList q.elements)))) seqs in
-  Done (MkUpdateProgram name ModeCall
+  Done (oneStratumProgram name ModeCall
     (paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) (outFields ++ armFields') ++ seqParams ++ appParams)
     (MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned) ++ appChanges)) (endedBack ns :: appReads)
     (expected ns CResultOfEnd :: appExpected) [])
@@ -331,8 +331,8 @@ commitProgram at ns f app inputs end output ix arm =
     -- was lost writes none of the app's rows either. A change of the call's rows (a relation parameter) becomes one
     -- rule over them; a change of another form, which no claim can guard, is refused by name.
     guardApp : Name -> List ParamDesc -> ChangeDesc -> Outcome ChangeDesc
-    guardApp u ps (MkChange ChangeInsert rel (TuplesExpr (RelRules rules)) gs) =
-      Done (MkChange ChangeInsert rel (TuplesExpr (RelRules (neMap guardRule rules))) gs)
+    guardApp u ps (MkChange ChangeInsert rel (MkNonEmpty (MkBranchDesc (TuplesExpr (RelRules rules)) gs) [])) =
+      Done (oneBranch ChangeInsert rel (TuplesExpr (RelRules (neMap guardRule rules))) gs)
       where
         guardRule : RuleDesc -> RuleDesc
         guardRule (MkRule as sel proj) = case mkSafeNat (length as) of
@@ -340,15 +340,15 @@ commitProgram at ns f app inputs end output ix arm =
             (sel ++ [ cmp CompareGe (attrOf (Fixed RClaim) i ColUntil) now, absent ns RAttemptEnd theAttempt, unresulted ns ])
             proj
           TooLarge => MkRule as sel proj
-    guardApp u ps (MkChange ChangeInsert rel (TuplesParam q) gs) =
+    guardApp u ps (MkChange ChangeInsert rel (MkNonEmpty (MkBranchDesc (TuplesParam q) gs) [])) =
       case findFirst (\p => p.name == q) ps of
         Found (MkParam _ (ParamRelation h)) =>
-          Done (MkChange ChangeInsert rel (TuplesExpr (RelRules (one (MkRule
+          Done (oneBranch ChangeInsert rel (TuplesExpr (RelRules (one (MkRule
             [MkAtom (SourceRelationParam q) [], atom ns RClaim heldAttempt]
             [ cmp CompareGe (attrOf (Fixed RClaim) (safeNat 1) ColUntil) now, absent ns RAttemptEnd theAttempt, unresulted ns ]
             (neMap (\a => MkProjected a.name (HeadTerm (ExprAttribute (safeNat 0) a.name))) h))))) gs)
         _ => refuseAt (DenCommitChangeReadsNoParameter k u rel q)
-    guardApp u _ (MkChange _ rel _ _) =
+    guardApp u _ (MkChange _ rel _) =
       refuseAt (DenCommitChangeUnguarded k u rel)
 
     -- What a kind's done end writes beside den's facts, through the app's update program of the flow's writer in the
@@ -374,7 +374,10 @@ commitProgram at ns f app inputs end output ix arm =
                              ++ map (.field) (lookupElim [] (.sequences) output) in
                 case filter (\q => any (\m => caseless m.text == caseless q.name.text) mine) p.params of
                   (q :: _) => refuse' (DenCommitParameterOfEnd k u q.name)
-                  [] => gatherAll (guardApp u p.params) (neToList p.changes) `andThen` \cs => Done (p.params, cs, p.reads, p.expected)
+                  [] => case p.strata of
+                    MkNonEmpty (MkStratumDesc [] pcs) [] =>
+                      gatherAll (guardApp u p.params) (neToList pcs) `andThen` \cs => Done (p.params, cs, p.reads, p.expected)
+                    _ => refuse' (DenCommitStrata k u)
 
     endArm : CommitArm -> EndArm
     endArm Untagged = WholeValue
@@ -523,14 +526,14 @@ finishProgram ns f =
           (MkNonEmpty (Out ColRoot (own RGroup ColRoot))
             [Out ColTask (own RGroup ColFinish), Out ColKind (kindValue ns TaskKinds fk), Out ColDue now])
       groups = neMap (\g => (groupKindName f.sigs g, groupFinishName f.sigs g)) (groupKinds f.sigs) in
-  MkUpdateProgram (ns.program PFinish) ModeCall [] (one (insert ns RTask (neMap arm groups))) [] [] []
+  oneStratumProgram (ns.program PFinish) ModeCall [] (one (insert ns RTask (neMap arm groups))) [] [] []
 
 ||| A requeueing end: AttemptEnd(how) and its Requeue, due `due`, under the guard `lease` of the claim `e` names.
 requeueing : FlowNames -> DenProgram -> Ender -> List ParamDesc -> ExprDesc -> ExprDesc -> ExprDesc -> UpdateProgramDesc
 requeueing ns p e ps lease how due =
   let requeue = into RRequeue [atom ns RClaim (claimOf e)] [lease, absent ns RRequeue theAttempt, unresulted ns]
                   (ofTheTask [Out ColAttempt (param PAttempt), Out ColDue due]) in
-  MkUpdateProgram (ns.program p) ModeCall (paramsOf e ++ ps)
+  oneStratumProgram (ns.program p) ModeCall (paramsOf e ++ ps)
     (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns e lease how AnyKind))) [insert ns RRequeue (one requeue)])
     [endedBack ns]
     [expected ns CRequeueOfEnd] []
@@ -568,7 +571,7 @@ spendProgram ns =
                   (requeueRow (plusMillis now (rungOf (attrOf (Fixed RSpent) (safeNat 1) ColSpent))))
       first = into RRequeue [atom ns RClaim heldAttempt] (absent ns RSpent theTask :: guards)
                 (requeueRow (plusMillis now (rungOf (literalInt8 0)))) in
-  MkUpdateProgram (ns.program PSpend) ModeCall (paramsOf ByHolder)
+  oneStratumProgram (ns.program PSpend) ModeCall (paramsOf ByHolder)
     (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds (ExprLiteral (howValue ns (Requeued Spent))) AnyKind)))
       [insert ns RRequeue (MkNonEmpty counted [first])])
     [endedBack ns]

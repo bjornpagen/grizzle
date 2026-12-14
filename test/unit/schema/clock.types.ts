@@ -30,11 +30,14 @@ export const stamped = g.query("stamped", L).rule((r) => {
 })
 
 /** A beat stamped at the call's instant, its tuples a rule's, and a guard over the clock. */
-export const beat = g
-	.updateProgram("beat", L, g.call)
-	.params({ id: g.int8 })
-	.changes(
-		(u, p) => [
+export const beat = g.updateProgram(
+	"beat",
+	L,
+	g.call,
+	g
+		.transition(L)
+		.params({ id: g.int8 })
+		.changes((u, p) => [
 			u
 				.insert(Beat, (r) =>
 					r.atom(Lease, { id: p.id }).project({
@@ -43,9 +46,9 @@ export const beat = g
 					})
 				)
 				.where((b) => g.ge(b.atMillis, g.epochMillis(g.transactionTimestamp)))
-		],
-		[]
-	)
+		]),
+	[]
+)
 
 /** A tuple constraint holds of one tuple, under no transaction. */
 export const refusedInATupleConstraint = g.tupleConstraint(

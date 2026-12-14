@@ -201,4 +201,4 @@ changesOf rows = go (nub (map fst rows))
     go [] = []
     go (r :: rs) = case map snd (filter (\x => fst x == r) rows) of
       [] => go rs
-      (x :: xs) => MkChange ChangeInsert r (TuplesExpr (RelRules (MkNonEmpty x xs))) [] :: go rs
+      (x :: xs) => oneBranch ChangeInsert r (TuplesExpr (RelRules (MkNonEmpty x xs))) [] :: go rs

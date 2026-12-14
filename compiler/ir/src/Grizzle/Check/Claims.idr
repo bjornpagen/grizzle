@@ -174,6 +174,7 @@ mutual
   sourceLeaves p (SourceCall _ args) = argLeaves (p ++ [AtKey "args"]) 0 args
   sourceLeaves _ (SourceRelation _) = []
   sourceLeaves _ (SourceRelationParam _) = []
+  sourceLeaves _ (SourceLet _) = []
   sourceLeaves _ SourceSelf = []
   sourceLeaves p (SourceBuiltin c) = builtinLeaves p c
 

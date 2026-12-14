@@ -20,7 +20,13 @@ import * as g from "@bjornpagen/grizzle-schema"
 import * as den from "@bjornpagen/grizzle-schema/flow"
 
 const SpeechName = g.str.bytes(128)
-const SpokenTextUnit = g.lockGroup("SpokenTextUnit", { text: g.sha256 }, g.anyFirstInsert, g.keyed, g.kept)
+const SpokenTextUnit = g.lockGroup(
+	"SpokenTextUnit",
+	{ text: g.sha256 },
+	g.anyFirstInsert,
+	g.keyed,
+	g.kept
+)
 const SpokenText = g.mutable(
 	SpokenTextUnit,
 	"SpokenText",
@@ -36,16 +42,32 @@ export const recordedAs = g
 	.params({ text: g.sha256 })
 	.rule((r, p) => {
 		const { s } = r.vars({ s: SpokenText })
-		return r.atom(SpokenText, { text: p.text, recording: s.recording }).project({ recording: s.recording })
+		return r
+			.atom(SpokenText, { text: p.text, recording: s.recording })
+			.project({ recording: s.recording })
 	})
 
 /** The spoken text a Speak recorded, inserted beside its result. */
-export const spokenOf = g
-	.updateProgram("spokenOf", Spoken, g.call)
-	.params({ spoken: g.tuplesOf(SpokenText) })
-	.changes((u, p) => [u.insert(SpokenText, p.spoken)], [])
+export const spokenOf = g.updateProgram(
+	"spokenOf",
+	Spoken,
+	g.call,
+	g
+		.transition(Spoken)
+		.params({ spoken: g.tuplesOf(SpokenText) })
+		.changes((u, p) => [u.insert(SpokenText, p.spoken)]),
+	[]
+)
 
-export const SpeechVoicer = g.principal("speechVoicer", Spoken, [], [recordedAs], [spokenOf], [], [])
+export const SpeechVoicer = g.principal(
+	"speechVoicer",
+	Spoken,
+	[],
+	[recordedAs],
+	[spokenOf],
+	[],
+	[]
+)
 
 /** ElevenLabs's concurrency for the plan metis holds (v1's `ElevenLabsSeats`, its evidence there). */
 export const ElevenLabsSeats = den.resource("ElevenLabs", 10)
@@ -90,7 +112,12 @@ const sentence = den.payload({ script: den.flat(g.str.any) })
 export const Check = den.task("Check", {
 	input: den.payload({ script: den.flat(g.str.any), admitted: den.flat(g.bool) }),
 	output: den.payload({
-		verdict: den.tagged({ Present: { recording: g.str.any }, Unsayable: {}, Ready: {}, Unvoiced: {} })
+		verdict: den.tagged({
+			Present: { recording: g.str.any },
+			Unsayable: {},
+			Ready: {},
+			Unvoiced: {}
+		})
 	}),
 	reads: (input) => [den.read("recorded", recordedAs, { text: g.sha256Of(input.script) })],
 	retry: den.untilSettled,

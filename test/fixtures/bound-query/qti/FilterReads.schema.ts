@@ -76,13 +76,7 @@ export const ownedBy = g
 	})
 
 /** The loader's write of the rows the reads read, every row the caller's. */
-export const filterRowsWrite = g
-	.updateProgram("filterRowsWrite", FilterReads, g.call)
-	.params({ DocumentOwner: g.tuplesOf(DocumentOwner), LiveEntry: g.tuplesOf(LiveEntry) })
-	.changes(
-		(u, p) => [u.insert(DocumentOwner, p.DocumentOwner), u.insert(LiveEntry, p.LiveEntry)],
-		[]
-	)
+export const filterRowsWrite = g.updateProgram("filterRowsWrite", FilterReads, g.call, g.transition(FilterReads).params({ DocumentOwner: g.tuplesOf(DocumentOwner), LiveEntry: g.tuplesOf(LiveEntry) }).changes((u, p) => [u.insert(DocumentOwner, p.DocumentOwner), u.insert(LiveEntry, p.LiveEntry)]), [])
 
 const reads = [DocumentOwner, LiveEntry, ownerMeets, ownedMeeting, ownerIs, ownedBy] as const
 

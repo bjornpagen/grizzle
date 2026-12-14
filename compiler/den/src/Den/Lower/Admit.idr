@@ -122,7 +122,7 @@ admissionOf _ _ _ _ [] = Done []
 admissionOf at ns f inputs (q :: qs) = gatherAll (rowsOf at ns f inputs) (q :: qs) `andThen` \rss =>
   case changesOf (concat rss) of
     [] => Internal (MkIce InDenLower (WasEmpty (EmptyOf MWrite) (SubjectNode at)))
-    (c :: cs) => Done [MkUpdateProgram (ns.program PAdmit) ModeCall [] (MkNonEmpty c cs) [] (seatTaken (seatingOf f)) []]
+    (c :: cs) => Done [oneStratumProgram (ns.program PAdmit) ModeCall [] (MkNonEmpty c cs) [] (seatTaken (seatingOf f)) []]
   where
     seatTaken : Seating -> List ExpectedDesc
     seatTaken Unseated = []

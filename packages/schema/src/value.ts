@@ -56,6 +56,13 @@ export interface Lower {
 	readonly foreign: (root: SchemaInfo, decl: Decl) => Foreign
 	/** Notes where `node` was built, returning the node to put in the description (a fresh object, so each occurrence has its own). */
 	readonly spanned: <N extends object>(node: N, span: SourceSpan) => N
+	/**
+	 * What a relation parameter named `name` reads where this node is lowered: the program's parameter, or the let a
+	 * transition's `bind` bound it to (program.ts), so a part's relation parameter lowers to the let its program binds.
+	 */
+	readonly rows: (name: string) => Rows
+	/** A let's name, `base__n`, no other let's of the description and no declared name (none holds `__`). */
+	readonly fresh: (base: string) => string
 }
 
 /** A declaration of another installation, by that installation's root and the layer holding it. */
@@ -63,6 +70,9 @@ export interface Foreign {
 	readonly root: string
 	readonly layer: string
 }
+
+/** What a relation parameter reads: the update program's parameter, or a let of it. */
+export type Rows = { readonly kind: "param"; readonly name: string } | { readonly kind: "let"; readonly name: string }
 
 /** Whatever holds refusals. */
 export interface Refused {
@@ -454,3 +464,7 @@ export const foreignOrigins = (
 				}
 			]
 		: []
+
+/** An atom's source over a relation parameter's rows: the parameter, or the let bound to it. */
+export const sourceOfRows = (rows: Rows): D.Source =>
+	rows.kind === "param" ? { kind: "relationParam", name: rows.name } : { kind: "let", name: rows.name }

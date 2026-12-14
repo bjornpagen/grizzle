@@ -651,7 +651,10 @@ export const callerRowsAreNamedByTheirRelation = property.exhaust(
 				)
 				assert.deepEqual(
 					Arr.fromIterable(
-						Arr.map(program1.changes, (c) => (c.tuples.kind === "param" ? c.tuples.name : ""))
+						Arr.map(
+							Arr.flatMap(program1.strata, (s) => s.changes),
+							(c) => (c.branches[0].tuples.kind === "param" ? c.branches[0].tuples.name : "")
+						)
 					),
 					[...expected.params],
 					"each change reads the parameter of its caller's rows"
@@ -1244,7 +1247,10 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 					const program = defined(layer.updatePrograms[0], "the change set is an update program")
 					assert.deepEqual(principal.updates, ["p"])
 					assert.deepEqual(
-						Arr.map(program.changes, (c) => [c.op, c.relation, c.tuples.kind]),
+						Arr.map(
+							Arr.flatMap(program.strata, (s) => s.changes),
+							(c) => [c.op, c.relation, c.branches[0].tuples.kind]
+						),
 						[["insert", "R", "param"]]
 					)
 				} else {

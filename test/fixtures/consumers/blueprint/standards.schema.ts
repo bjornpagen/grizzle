@@ -514,19 +514,27 @@ export const LearningCommons = g.schema(
 const isAdmin = g.eq(ClerkRole.claim.role, StaffRole.value.admin)
 
 /** metis standards src (logins module) line 115: a pinned release's load asked for. */
-export const loadRelease = g
-	.updateProgram("loadRelease", LearningCommons, g.call)
-	.params({ release })
-	.changes(
-		(u) => [u.insert(LoadRequested, (r, p) => r.select(isAdmin).project({ release: p.release }))],
-		[]
-	)
+export const loadRelease = g.updateProgram(
+	"loadRelease",
+	LearningCommons,
+	g.call,
+	g
+		.transition(LearningCommons)
+		.params({ release })
+		.changes((u) => [
+			u.insert(LoadRequested, (r, p) => r.select(isAdmin).project({ release: p.release }))
+		]),
+	[]
+)
 /** metis standards src (logins module) line 139: a loaded release made current at the transaction's timestamp, where the caller is an admin. */
-export const cutOver = g
-	.updateProgram("cutOver", LearningCommons, g.call)
-	.params({ release })
-	.changes(
-		(u) => [
+export const cutOver = g.updateProgram(
+	"cutOver",
+	LearningCommons,
+	g.call,
+	g
+		.transition(LearningCommons)
+		.params({ release })
+		.changes((u) => [
 			u.insert(ReleaseActivation, (r, p) => {
 				const { l } = r.vars({ l: ReleaseLoaded })
 				return r
@@ -534,9 +542,9 @@ export const cutOver = g
 					.select(isAdmin)
 					.project({ graph: l.graph, release: p.release, loaded: l.at })
 			})
-		],
-		[g.expected(ActivationsMoveOn, "rollsBack")]
-	)
+		]),
+	[g.expected(ActivationsMoveOn, "rollsBack")]
+)
 /** metis standards src (logins module) line 152: every loaded release with its load's timestamp. */
 export const releases = g.query("releases", LearningCommons).rule((r) => {
 	const { l } = r.vars({ l: ReleaseLoaded })
@@ -589,24 +597,27 @@ export const standards_admin = g.loginRole(
  * (roles module line 11), loaded by COPY. A release committed twice is refused by ReleaseLoaded's key (graph,
  * release).
  */
-export const commitRelease = g
-	.updateProgram("commitRelease", LearningCommons, g.load)
-	.params({
-		sources: g.tuplesOf(Source),
-		standards: g.tuplesOf(Standard),
-		edges: g.tuplesOf(StandardChild),
-		frameworks: g.tuplesOf(Framework),
-		items: g.tuplesOf(StandardItem),
-		descriptions: g.tuplesOf(StandardItemDescription),
-		codes: g.tuplesOf(StandardItemCode),
-		outlines: g.tuplesOf(Outline),
-		members: g.tuplesOf(OutlineMember),
-		placements: g.tuplesOf(Placement),
-		frameworkStandards: g.tuplesOf(FrameworkStandard),
-		loaded: g.tuplesOf(ReleaseLoaded)
-	})
-	.changes(
-		(u, p) => [
+export const commitRelease = g.updateProgram(
+	"commitRelease",
+	LearningCommons,
+	g.load,
+	g
+		.transition(LearningCommons)
+		.params({
+			sources: g.tuplesOf(Source),
+			standards: g.tuplesOf(Standard),
+			edges: g.tuplesOf(StandardChild),
+			frameworks: g.tuplesOf(Framework),
+			items: g.tuplesOf(StandardItem),
+			descriptions: g.tuplesOf(StandardItemDescription),
+			codes: g.tuplesOf(StandardItemCode),
+			outlines: g.tuplesOf(Outline),
+			members: g.tuplesOf(OutlineMember),
+			placements: g.tuplesOf(Placement),
+			frameworkStandards: g.tuplesOf(FrameworkStandard),
+			loaded: g.tuplesOf(ReleaseLoaded)
+		})
+		.changes((u, p) => [
 			u.insert(Source, p.sources),
 			u.insert(Standard, p.standards),
 			u.insert(StandardChild, p.edges),
@@ -619,9 +630,9 @@ export const commitRelease = g
 			u.insert(Placement, p.placements),
 			u.insert(FrameworkStandard, p.frameworkStandards),
 			u.insert(ReleaseLoaded, p.loaded)
-		],
-		[g.expected(loadedOnce, "loadedTwice")]
-	)
+		]),
+	[g.expected(loadedOnce, "loadedTwice")]
+)
 /** The load's role: den's service, which states no claims. */
 export const standardsLoader = g.principal(
 	"standardsLoader",

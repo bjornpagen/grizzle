@@ -748,6 +748,11 @@ data Unimplemented : Type where
   PutOfFilledAttribute : Unimplemented
   DeleteBeyondKey : Unimplemented
   LoadWrite : Unimplemented
+  ||| An update program of more than one stratum, a let, or a change of more than one branch (Desc v15 composition).
+  WriteStrata : Unimplemented
+  WriteLet : Unimplemented
+  ChangeBranches : Unimplemented
+  LetRead : Unimplemented
   GateReadingParameter : Unimplemented
   PagedReadBack : Unimplemented
   ParameterNoChangeReads : Unimplemented
@@ -891,6 +896,7 @@ data Unimplemented : Type where
   DenSecondTaggedField : (kind : Name) -> (role : PayloadRole) -> (field : Name) -> Unimplemented
   DenCommitBindingClock : (kind : Name) -> (parameter : Name) -> Unimplemented
   DenCommitThroughLoad : (kind : Name) -> (program : Name) -> Unimplemented
+  DenCommitStrata : (kind : Name) -> (program : Name) -> Unimplemented
   DenCommitParameterOfEnd : (kind : Name) -> (program : Name) -> (parameter : Name) -> Unimplemented
   DenCommitChangeReadsNoParameter : (kind : Name) -> (program : Name) -> (relation : Name) -> (parameter : Name) -> Unimplemented
   DenCommitChangeUnguarded : (kind : Name) -> (program : Name) -> (relation : Name) -> Unimplemented

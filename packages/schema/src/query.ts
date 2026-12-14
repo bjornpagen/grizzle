@@ -40,6 +40,7 @@ import {
 	type SchemaInfo,
 	refusedWhen,
 	ruleScope,
+	sourceOfRows,
 	thenLower,
 	type Ty
 } from "#schema/value.ts"
@@ -119,7 +120,7 @@ export const paramsOf = <P extends Readonly<Record<string, ParamSpec>>>(
 					reads: [],
 					origins: [owner],
 					refusals: [],
-					source: () => ({ kind: "relationParam", name })
+					source: (l) => sourceOfRows(l.rows(name))
 				}
 				return [name, source]
 			}

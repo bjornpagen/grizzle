@@ -47,6 +47,7 @@ import {
 	declInfo,
 	type DeclKindOf,
 	type Expr,
+	expr,
 	type Field,
 	type FieldType,
 	type Heading,
@@ -553,22 +554,6 @@ export type ProgramBody<N extends string, P> = (
 	p: ParamsOf<P>
 ) => ReadonlyArray<Change | ReadBack>
 
-/** An update program's start: its parameters, then its changes; or its changes, with no parameters. */
-export interface UpdateStart<N extends string> {
-	readonly params: <const P extends ParamSpecs>(
-		params: P
-	) => {
-		readonly changes: (
-			body: ProgramBody<N, P>,
-			expected: ReadonlyArray<ExpectedOutcome>
-		) => Program<P>
-	}
-	readonly changes: (
-		body: ProgramBody<N, NoParams>,
-		expected: ReadonlyArray<ExpectedOutcome>
-	) => Program<NoParams>
-}
-
 const isChange = (item: Change | ReadBack): item is Change => "change" in item
 
 const updateOf = <N extends string, P>(scope: ReadScope<P>): Update<N, P> => {
@@ -580,7 +565,7 @@ const updateOf = <N extends string, P>(scope: ReadScope<P>): Update<N, P> => {
 				"param" in tuples
 					? {
 							refusals: foreignOrigins([tuples], scope.allowed, span, `a change of ${r.name}`),
-							tuples: { kind: "lowers", lower: () => ({ kind: "param", name: tuples.param }) }
+							tuples: { kind: "lowers", lower: (l) => l.rows(tuples.param) }
 						}
 					: ((p) => ({
 							refusals: p.refusals,
@@ -597,7 +582,11 @@ const updateOf = <N extends string, P>(scope: ReadScope<P>): Update<N, P> => {
 				refusals: [...t.refusals, ...guards.flatMap((g) => g.refusals), ...guardRefusals],
 				change: thenLower(t.tuples, (l, ts) =>
 					l.spanned(
-						{ op, relation: l.ref(r), tuples: ts, guards: guards.map((g) => g.expr(l)) },
+						{
+							op,
+							relation: l.ref(r),
+							branches: [{ tuples: ts, guards: guards.map((g) => g.expr(l)) }]
+						},
 						span
 					)
 				),
@@ -624,19 +613,304 @@ const updateOf = <N extends string, P>(scope: ReadScope<P>): Update<N, P> => {
 	}
 }
 
-const updateStart = <N extends string>(
-	name: string,
-	layer: ReadLayer<N>,
-	mode: ProgramMode
-): UpdateStart<N> => {
+// ---------------------------------------------------------------------------------------------------------------
+// Transitions: what an update program applies, composed
+
+/** A stratum as a transition lowers it: its lets in order, then its changes (each of one branch until a program merges them). */
+interface LoweredStratum {
+	readonly lets: ReadonlyArray<D.Let>
+	readonly changes: D.NonEmpty<D.Change>
+}
+
+/** A transition lowered: its strata in order, and its read-backs. */
+interface LoweredTransition {
+	readonly strata: D.NonEmpty<LoweredStratum>
+	readonly reads: ReadonlyArray<D.ReadBack>
+}
+
+/**
+ * A transition over the layers whose relations `N` names, of the free parameters `P`: strata of changes, each stratum
+ * a transition from the state the one before it left, its changes reading that state and never each other's writes,
+ * and read-backs over the state after the last. `g.transition(L).params({...}).changes((u, p) => [...])` is one
+ * stratum; `g.parallel` runs transitions side by side, stratum by stratum; `g.sequential` runs them one after another;
+ * `t.bind({ r: q })` binds the relation parameter `r` to the query `q`, read once where `t` starts. An update program
+ * is a transition, named and served (`g.updateProgram`).
+ */
+export interface Transition<N extends string, P extends ParamSpecs> {
+	/** The layers its relations belong to, so a program over a layer reaching none of them is refused by tsc. */
+	readonly layers: ReadonlyArray<ReadLayer<N>>
+	readonly params: P
+	readonly refusals: ReadonlyArray<Refusal>
+	readonly lowering: Lowering<LoweredTransition>
+	/**
+	 * `t.bind({ sittings: ownOpenSitting })`: each relation parameter named bound to a query of its heading, read once
+	 * before `t`'s first stratum, after every stratum before `t` (a let); the query's own parameters become `t`'s, a
+	 * parameter of one name one parameter.
+	 */
+	readonly bind: <const B extends Binds<P, B>>(
+		bindings: B & NonEmptyBinds<B>
+	) => Transition<N, Rebound<P, B>>
+}
+
+/** Any transition, whatever its layers and parameters. */
+export type AnyTransition = Transition<string, ParamSpecs>
+
+type RelationKeys<P> = {
+	[K in keyof P]: P[K] extends RelationParamType<Heading> ? K : never
+}[keyof P]
+
+/** A relation parameter's heading as a query's projection states it: each attribute's type tag. */
+type TagsOfHeading<H> = {
+	readonly [A in keyof H]: H[A] extends FieldType<infer T> ? T : never
+}
+
+/** A query a relation parameter of heading H may be bound to: of H's heading, of any parameters of its own. */
+type QueryOfHeading<H> = QueryProgram<ParamSpecs> & Bindable<never, TagsOfHeading<H>>
+
+/** What `bind` takes: under each relation parameter of P it names, a query of its heading; a scalar parameter or a name of none is never. */
+type Binds<P, B> = {
+	readonly [K in keyof B]: K extends RelationKeys<P>
+		? P[K] extends RelationParamType<infer H>
+			? QueryOfHeading<H>
+			: never
+		: never
+}
+
+type NonEmptyBinds<B> = [keyof B] extends [never]
+	? { readonly "bind names at least one relation parameter": never }
+	: unknown
+
+type UnionToIntersection<U> = (U extends unknown ? (u: U) => void : never) extends (
+	i: infer I
+) => void
+	? I
+	: never
+
+/** The parameters of the queries a `bind` reads, one record. */
+type QueryParams<B> = UnionToIntersection<
+	{ [K in keyof B]: B[K] extends Program<infer Q> ? Q : never }[keyof B]
+>
+
+/** P less the parameters `bind` closed, with the bound queries' own. */
+type Rebound<P, B> =
+	Flat<Omit<P, keyof B> & QueryParams<B>> extends infer X extends ParamSpecs ? X : never
+
+type Flat<T> = { readonly [K in keyof T]: T[K] }
+
+type ParamsOfAll<Ts extends ReadonlyArray<AnyTransition>> =
+	Flat<UnionToIntersection<Ts[number]["params"]>> extends infer X extends ParamSpecs ? X : never
+type LayersOfAll<Ts extends ReadonlyArray<AnyTransition>> =
+	Ts[number] extends Transition<infer N, ParamSpecs> ? N : never
+
+/** Two parameters of one name are one: of one type, or of one relation heading's tags. */
+type SameSpec<A, B> = [A, B] extends [RelationParamType<infer HA>, RelationParamType<infer HB>]
+	? [TagsOfHeading<HA>, TagsOfHeading<HB>] extends [TagsOfHeading<HB>, TagsOfHeading<HA>]
+		? true
+		: false
+	: [A, B] extends [FieldType<infer TA>, FieldType<infer TB>]
+		? [TA, TB] extends [TB, TA]
+			? true
+			: false
+		: false
+
+type Conflicts<Ts extends ReadonlyArray<AnyTransition>> = {
+	[I in keyof Ts]: {
+		[J in keyof Ts]: {
+			[K in keyof Ts[I]["params"] & keyof Ts[J]["params"]]: SameSpec<
+				Ts[I]["params"][K],
+				Ts[J]["params"][K]
+			> extends true
+				? never
+				: K
+		}[keyof Ts[I]["params"] & keyof Ts[J]["params"]]
+	}[number]
+}[number]
+
+/** Transitions composed: a parameter of one name in two of them is of one type in both. */
+type Compatible<Ts extends ReadonlyArray<AnyTransition>> = [Conflicts<Ts>] extends [never]
+	? unknown
+	: { readonly "a parameter of two types": Conflicts<Ts> }
+
+type Transitions = readonly [AnyTransition, AnyTransition, ...ReadonlyArray<AnyTransition>]
+
+/** The tag of a parameter's spec, compared when two transitions name one parameter. */
+const specKey = (spec: ParamSpec): string =>
+	JSON.stringify(
+		"relationParam" in spec
+			? Object.entries(spec.relationParam)
+					.map(([a, t]) => [a, t.ty])
+					.toSorted(([a], [b]) => (String(a) < String(b) ? -1 : 1))
+			: spec.ty
+	)
+
+/** The parameters of transitions composed, one record, a name of two specs refused. */
+const mergedParams = (
+	parts: ReadonlyArray<{ readonly params: ParamSpecs }>,
+	span: SourceSpan
+): { readonly params: ParamSpecs; readonly refusals: ReadonlyArray<Refusal> } => {
+	const params: Record<string, ParamSpec> = {}
+	const refusals: Array<Refusal> = []
+	for (const part of parts) {
+		for (const [name, spec] of Object.entries(part.params)) {
+			const held = params[name]
+			if (held === undefined) {
+				params[name] = spec
+			} else if (specKey(held) !== specKey(spec)) {
+				refusals.push({
+					code: "GZ0104",
+					span,
+					message: `the parameter ${name} is of two types in the transitions composed`
+				})
+			}
+		}
+	}
+	return { params, refusals }
+}
+
+/** The lowerings of parts, all of them, or refused where any is. */
+const allLowered = <T>(xs: ReadonlyArray<Lowering<T>>): Lowering<ReadonlyArray<T>> =>
+	xs.every((x) => x.kind === "lowers")
+		? {
+				kind: "lowers",
+				lower: (l) => xs.flatMap((x) => (x.kind === "lowers" ? [x.lower(l)] : []))
+			}
+		: { kind: "refused" }
+
+const transitionOf = <N extends string, P extends ParamSpecs>(
+	layers: ReadonlyArray<ReadLayer<N>>,
+	params: P,
+	refusals: ReadonlyArray<Refusal>,
+	lowering: Lowering<LoweredTransition>
+): Transition<N, P> => ({
+	layers,
+	params,
+	refusals,
+	lowering,
+	// bind's record is its parameter's, B, which the signature's refinements (Binds, NonEmptyBinds) only check: claim.ts recordAs.
+	bind: (bindings) => recordAs(bindOf(transitionOf(layers, params, refusals, lowering), bindings))
+})
+
+/** The identity rule over a query read with its own parameters, every attribute of its projection: a let's body. */
+const queryRows = (q: AnyQueryProgram & Bindable<never, object>): Projected<object> => {
+	const args = recordAs<never>(
+		Object.fromEntries(
+			Object.entries(q.params).flatMap(([name, spec]) =>
+				"relationParam" in spec
+					? []
+					: [[name, expr(spec.ty, () => ({ kind: "param", name }), [], [], [])]]
+			)
+		)
+	)
+	const source = recordAs<Source<never, Heading, never>>(q.bind(args))
+	return runRule(noParams.scope, (r) => {
+		const { rows: vars } = r.vars({ rows: source })
+		return r.atom(source, recordAs<never>(vars)).project(recordAs<never>(vars))
+	})
+}
+
+/** A let of the rows a rule projects. */
+const letOf = (name: string, rule: D.Rule): D.Let => ({
+	name,
+	body: { kind: "rules", arms: [rule] }
+})
+
+const bindOf = <N extends string, P extends ParamSpecs, B extends object>(
+	t: Transition<N, P>,
+	bindings: B
+): Transition<N, Rebound<P, B>> => {
 	const span = here()
-	const program =
+	const bound = Object.entries(
+		recordAs<Readonly<Record<string, AnyQueryProgram & Bindable<never, object>>>>(bindings)
+	)
+	const bodies = bound.map(([name, q]) => ({ name, rows: queryRows(q) }))
+	const kept = Object.fromEntries(
+		Object.entries(t.params).filter(([name]) => !Object.hasOwn(bindings, name))
+	)
+	const merged = mergedParams(
+		[{ params: kept }, ...bound.map(([, q]) => ({ params: q.params }))],
+		span
+	)
+	const lets = bodies.flatMap((b) =>
+		b.rows.rule.kind === "lowers" ? [{ param: b.name, rule: b.rows.rule.lower }] : []
+	)
+	const inner = t.lowering
+	const lowering: Lowering<LoweredTransition> =
+		inner.kind === "lowers" && lets.length === bodies.length
+			? {
+					kind: "lowers",
+					lower: (l) => {
+						const named = lets.map((x) => ({
+							param: x.param,
+							name: l.fresh(x.param),
+							rule: x.rule
+						}))
+						const under: Lower = {
+							...l,
+							rows: (name) => {
+								const found = named.find((x) => x.param === name)
+								return found === undefined ? l.rows(name) : { kind: "let", name: found.name }
+							}
+						}
+						const lowered = inner.lower(under)
+						const [first, ...rest] = lowered.strata
+						return {
+							strata: [
+								{
+									lets: [
+										...named.map((x) => l.spanned(letOf(x.name, x.rule(l)), span)),
+										...first.lets
+									],
+									changes: first.changes
+								},
+								...rest
+							],
+							reads: lowered.reads
+						}
+					}
+				}
+			: { kind: "refused" }
+	return transitionOf(
+		t.layers,
+		recordAs<Rebound<P, B>>(merged.params),
+		[
+			...t.refusals,
+			...merged.refusals,
+			...bodies.flatMap((b) => b.rows.refusals),
+			...bound.flatMap(([name]) => {
+				const spec = t.params[name]
+				return refusedWhen(
+					spec === undefined || !("relationParam" in spec),
+					"GZ0103",
+					span,
+					`bind names ${name}, no relation parameter of the transition`
+				)
+			})
+		],
+		lowering
+	)
+}
+
+/** A transition's start: its parameters, then its changes; or its changes, with no parameters. */
+export interface TransitionStart<N extends string> {
+	readonly params: <const P extends ParamSpecs>(
+		params: P
+	) => { readonly changes: (body: ProgramBody<N, P>) => Transition<N, P> }
+	readonly changes: (body: ProgramBody<N, NoParams>) => Transition<N, NoParams>
+}
+
+/**
+ * `g.transition(Qti).params({ tuples: g.tuplesOf(Alignment) }).changes((u, p) => [u.insert(Alignment, p.tuples)])`:
+ * one stratum of changes over `layer`, and its read-backs.
+ */
+export const transition = <N extends string>(layer: ReadLayer<N>): TransitionStart<N> => {
+	const span = here()
+	const stratum =
 		<P extends ParamSpecs>(specs: P, params: Params<P>) =>
-		(body: ProgramBody<N, P>, expected: ReadonlyArray<ExpectedOutcome>): Program<P> => {
+		(body: ProgramBody<N, P>): Transition<N, P> => {
 			const items = body(updateOf<N, P>(params.scope), params.scope.terms)
 			const changes = items.filter(isChange)
 			const readBacks = items.filter((i): i is ReadBack => !isChange(i))
-			const lowered = nonEmptyOf(
+			const changesLowered = nonEmptyOf(
 				changes.flatMap((c) => (c.change.kind === "lowers" ? [c.change.lower] : []))
 			)
 			const readsLowered = readBacks.flatMap((r) =>
@@ -644,77 +918,186 @@ const updateStart = <N extends string>(
 					? [{ name: r.name, span: r.span, lower: r.readBack.body.lower }]
 					: []
 			)
-			return {
-				name,
-				layer: layer.info,
-				params: specs,
-				decl: reads(
-					"updateProgram",
-					layer.info,
-					name,
-					span,
-					[
-						...items.flatMap((i) => (isChange(i) ? i.refusals : i.readBack.refusals)),
-						...params.refusals,
-						...refusedWhen(
-							changes.length === 0,
-							"GZ0101",
-							span,
-							`update program ${name} needs at least one change`
-						),
-						...expected.flatMap((e, i) =>
-							refusedWhen(
-								expected.some(
-									(o, j) => j < i && (o.arm === e.arm || o.constraint === e.constraint)
-								),
-								"GZ0104",
-								span,
-								`update program ${name} names the arm ${JSON.stringify(e.arm)} or its constraint twice`
-							)
-						)
-					],
-					lowered.kind === "nonEmpty"
-						? lowers((l) => {
-								const [first, ...rest] = lowered.items
+			return transitionOf(
+				[layer],
+				specs,
+				[
+					...items.flatMap((i) => (isChange(i) ? i.refusals : i.readBack.refusals)),
+					...params.refusals,
+					...refusedWhen(
+						changes.length === 0,
+						"GZ0101",
+						span,
+						"a transition needs at least one change"
+					)
+				],
+				changesLowered.kind === "nonEmpty"
+					? {
+							kind: "lowers",
+							lower: (l) => {
+								const [first, ...rest] = changesLowered.items
 								return {
-									kind: "updateProgram",
-									node: l.spanned(
-										{
-											name,
-											mode: mode.mode,
-											params: params.lower(l),
-											changes: [first(l), ...rest.map((c) => c(l))],
-											reads: readsLowered.map((r) =>
-												l.spanned({ name: r.name, body: r.lower(l) }, r.span)
-											),
-											expected: expected.map((e) => ({
-												constraint: l.ref(e.constraint),
-												arm: e.arm
-											})),
-											gates: []
-										},
-										span
+									strata: [{ lets: [], changes: [first(l), ...rest.map((c) => c(l))] }],
+									reads: readsLowered.map((r) =>
+										l.spanned({ name: r.name, body: r.lower(l) }, r.span)
 									)
 								}
-							})
-						: refusedLowering
-				)
-			}
+							}
+						}
+					: { kind: "refused" }
+			)
 		}
 	const none: NoParams = {}
 	return {
-		params: (p) => ({ changes: program(p, paramsOf(p, span)) }),
-		changes: program(none, noParams)
+		params: (p) => ({ changes: stratum(p, paramsOf(p, span)) }),
+		changes: stratum(none, noParams)
 	}
 }
 
-/** `g.updateProgram("align", Qti, g.call)`: a write over `layer`. */
-export const updateProgram = <N extends string>(
+/** Transitions composed by `combine` over their lowerings, their parameters merged. */
+const composed = <const Ts extends Transitions>(
+	parts: Ts,
+	combine: (lowered: D.NonEmpty<LoweredTransition>) => LoweredTransition
+): Transition<LayersOfAll<Ts>, ParamsOfAll<Ts>> => {
+	const span = here()
+	const merged = mergedParams(parts, span)
+	const lowerings = allLowered(parts.map((p) => p.lowering))
+	return transitionOf(
+		parts.flatMap((p): ReadonlyArray<ReadLayer<LayersOfAll<Ts>>> => recordAs(p.layers)),
+		recordAs<ParamsOfAll<Ts>>(merged.params),
+		[...parts.flatMap((p) => p.refusals), ...merged.refusals],
+		thenLower(lowerings, (_, ls) => {
+			const [first, ...rest] = ls
+			return first === undefined
+				? { strata: [{ lets: [], changes: [] as never }], reads: [] }
+				: combine([first, ...rest])
+		})
+	)
+}
+
+/**
+ * `g.parallel(a, b, ...)`, their parallel composition: the transitions side by side, stratum by stratum: the k-th stratum of the union holds the
+ * k-th of each (its lets, then its changes), a transition of fewer strata adding none to the later ones. Two changes
+ * of one operation on one relation in one stratum are one, of both's branches.
+ */
+export const parallel = <const Ts extends Transitions>(
+	...parts: Ts & Compatible<Ts>
+): Transition<LayersOfAll<Ts>, ParamsOfAll<Ts>> =>
+	composed(parts, (ls) => {
+		const height = Math.max(...ls.map((x) => x.strata.length))
+		const strata = Array.from({ length: height }, (_, k) =>
+			ls.flatMap((x) => {
+				const s = x.strata[k]
+				return s === undefined ? [] : [s]
+			})
+		)
+		const [first, ...rest] = strata.map((ss): LoweredStratum => {
+			const [c, ...cs] = ss.flatMap((s) => s.changes)
+			return {
+				lets: ss.flatMap((s) => s.lets),
+				changes: c === undefined ? ls[0].strata[0].changes : [c, ...cs]
+			}
+		})
+		return {
+			strata: [first ?? ls[0].strata[0], ...rest],
+			reads: ls.flatMap((x) => x.reads)
+		}
+	})
+
+/**
+ * `g.sequential(a, b, ...)`, their sequential composition: the transitions one after another: every stratum of `a`, then every stratum of `b`, each
+ * reading the state the one before it left; their read-backs read the state after the last.
+ */
+export const sequential = <const Ts extends Transitions>(
+	...parts: Ts & Compatible<Ts>
+): Transition<LayersOfAll<Ts>, ParamsOfAll<Ts>> =>
+	composed(parts, (ls) => {
+		const [first, ...rest] = ls.flatMap((x) => x.strata)
+		return { strata: [first ?? ls[0].strata[0], ...rest], reads: ls.flatMap((x) => x.reads) }
+	})
+
+/**
+ * A lowered stratum's changes as the program states them: the changes of one operation on one relation one change, of
+ * every branch they hold.
+ */
+const mergedChanges = (changes: D.NonEmpty<D.Change>): D.NonEmpty<D.Change> => {
+	const merged: Array<D.Change> = []
+	for (const c of changes) {
+		const i = merged.findIndex((m) => m.op === c.op && m.relation === c.relation)
+		const held = merged[i]
+		if (held === undefined) {
+			merged.push(c)
+		} else {
+			merged[i] = { ...held, branches: [...held.branches, ...c.branches] }
+		}
+	}
+	const [first, ...rest] = merged
+	return first === undefined ? changes : [first, ...rest]
+}
+
+/**
+ * `g.updateProgram("align", Qti, g.call, t, [])`: the transition `t`, served as the update program `name` over
+ * `layer`, its parameters `t`'s; a transition over a layer `layer` does not reach does not type-check.
+ */
+export const updateProgram = <N extends string, P extends ParamSpecs>(
 	name: string,
 	layer: ReadLayer<N>,
-	mode: ProgramMode
-): UpdateStart<N> => updateStart(name, layer, mode)
-
+	mode: ProgramMode,
+	body: Transition<NoInfer<N>, P>,
+	expected: ReadonlyArray<ExpectedOutcome>
+): Program<P> => {
+	const span = here()
+	const params = paramsOf(body.params, span)
+	const lowering = body.lowering
+	return {
+		name,
+		layer: layer.info,
+		params: body.params,
+		decl: reads(
+			"updateProgram",
+			layer.info,
+			name,
+			span,
+			[
+				...body.refusals,
+				...params.refusals,
+				...expected.flatMap((e, i) =>
+					refusedWhen(
+						expected.some((o, j) => j < i && (o.arm === e.arm || o.constraint === e.constraint)),
+						"GZ0104",
+						span,
+						`update program ${name} names the arm ${JSON.stringify(e.arm)} or its constraint twice`
+					)
+				)
+			],
+			lowering.kind === "lowers"
+				? lowers((l) => {
+						const lowered = lowering.lower(l)
+						const [first, ...rest] = lowered.strata
+						const stratumOf = (s: LoweredStratum): D.Stratum => ({
+							lets: s.lets,
+							changes: mergedChanges(s.changes)
+						})
+						return {
+							kind: "updateProgram",
+							node: l.spanned(
+								{
+									name,
+									mode: mode.mode,
+									params: params.lower(l),
+									strata: [stratumOf(first), ...rest.map(stratumOf)],
+									reads: lowered.reads,
+									expected: expected.map((e) => ({ constraint: l.ref(e.constraint), arm: e.arm })),
+									gates: []
+								},
+								span
+							)
+						}
+					})
+				: refusedLowering
+		)
+	}
+}
 // ---------------------------------------------------------------------------------------------------------------
 // Principals and policies
 

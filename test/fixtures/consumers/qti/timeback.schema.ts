@@ -74,10 +74,16 @@ export const mediaExtensionsOf = g
 	})
 
 /** The loader's mediaVerdictsWrite restricted to files and their module paths. */
-export const loadModulePaths = g
-	.updateProgram("loadModulePaths", TimebackStored, g.call)
-	.params({ mediaFiles: g.tuplesOf(MediaFile), modulePaths: g.tuplesOf(ModulePath) })
-	.changes((u, p) => [u.insert(MediaFile, p.mediaFiles), u.insert(ModulePath, p.modulePaths)], [])
+export const loadModulePaths = g.updateProgram(
+	"loadModulePaths",
+	TimebackStored,
+	g.call,
+	g
+		.transition(TimebackStored)
+		.params({ mediaFiles: g.tuplesOf(MediaFile), modulePaths: g.tuplesOf(ModulePath) })
+		.changes((u, p) => [u.insert(MediaFile, p.mediaFiles), u.insert(ModulePath, p.modulePaths)]),
+	[]
+)
 
 /** The reader executes both lookups. Only the loader writes the two relations. */
 export const reader = g.principal(

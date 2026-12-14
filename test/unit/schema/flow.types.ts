@@ -18,10 +18,16 @@ const byCode = g
 		const { s } = r.vars({ s: Shelf })
 		return r.atom(Shelf, { code: p.code, at: s.at }).project({ at: s.at })
 	})
-const stamp = g
-	.updateProgram("flowStamp", Shelves, g.call)
-	.params({ at: g.timestamp, code: Code, rows: g.tuplesOf(Shelf) })
-	.changes((u, p) => [u.insert(Shelf, p.rows)], [])
+const stamp = g.updateProgram(
+	"flowStamp",
+	Shelves,
+	g.call,
+	g
+		.transition(Shelves)
+		.params({ at: g.timestamp, code: Code, rows: g.tuplesOf(Shelf) })
+		.changes((u, p) => [u.insert(Shelf, p.rows)]),
+	[]
+)
 
 const settled = {
 	error: den.never,
@@ -342,10 +348,16 @@ export const noRoot = den.flow("FlowFirst", Shelves, {
 	pauseHandles: [reaper]
 })
 
-const other = g
-	.updateProgram("flowOther", Shelves, g.call)
-	.params({ when: g.timestamp, rows: g.tuplesOf(Shelf) })
-	.changes((u, p) => [u.insert(Shelf, p.rows)], [])
+const other = g.updateProgram(
+	"flowOther",
+	Shelves,
+	g.call,
+	g
+		.transition(Shelves)
+		.params({ when: g.timestamp, rows: g.tuplesOf(Shelf) })
+		.changes((u, p) => [u.insert(Shelf, p.rows)]),
+	[]
+)
 /** A commit binding its own program's timestamp parameter: the control of the foreign clock case. */
 export const ownClock = den.commitsThrough(stamp, (p) => [den.millis(p.at)])
 

@@ -595,6 +595,8 @@ mutual
     ||| each of its relation parameters to a relation parameter of the program reading it.
     SourceQuery : (name : Name) -> (bind : List ArgumentDesc) -> (rows : List RowsArgumentDesc) -> SourceDesc
     SourceRelationParam : (name : Name) -> SourceDesc
+    ||| An update program's let, by its name.
+    SourceLet : (name : Name) -> SourceDesc
     SourceSelf : SourceDesc
     ||| `args` a set.
     SourceCall : (function : Name) -> (args : List ArgumentDesc) -> SourceDesc
@@ -1160,16 +1162,51 @@ changeOpText ChangeUpdate = "update"
 changeOpText ChangeDelete = "delete"
 
 public export
-data TuplesDesc = TuplesParam Name | TuplesExpr RelationExprDesc
+data TuplesDesc = TuplesParam Name | TuplesLet Name | TuplesExpr RelationExprDesc
 
+||| One branch of a change: its tuples and its guards over each of them.
+public export
+record BranchDesc where
+  constructor MkBranchDesc
+  tuples : TuplesDesc
+  ||| A set.
+  guards : List ExprDesc
+
+||| One change of a stratum: one statement of `op` on `relation` over the union of its branches' tuples, each branch
+||| guarded by its own guards.
 public export
 record ChangeDesc where
   constructor MkChange
   op : ChangeOp
   relation : Name
-  tuples : TuplesDesc
   ||| A set.
-  guards : List ExprDesc
+  branches : NonEmpty BranchDesc
+
+||| A change of one branch.
+public export
+oneBranch : ChangeOp -> Name -> TuplesDesc -> List ExprDesc -> ChangeDesc
+oneBranch o r t gs = MkChange o r (MkNonEmpty (MkBranchDesc t gs) [])
+
+||| A let: a relation, named, evaluated once at its stratum's start, read by name after it.
+public export
+record LetDesc where
+  constructor MkLetDesc
+  name : Name
+  body : RelationExprDesc
+
+||| A stratum: its lets in order, then its changes, each reading the state the strata before it left.
+public export
+record StratumDesc where
+  constructor MkStratumDesc
+  ||| A sequence.
+  lets : List LetDesc
+  ||| A set.
+  changes : NonEmpty ChangeDesc
+
+||| One stratum of `changes` and no let: a program written as one transition.
+public export
+oneStratum : NonEmpty ChangeDesc -> NonEmpty StratumDesc
+oneStratum cs = MkNonEmpty (MkStratumDesc [] cs) []
 
 public export
 record ReadBackDesc where
@@ -1200,8 +1237,8 @@ record UpdateProgramDesc where
   mode : ProgramMode
   ||| A set.
   params : List ParamDesc
-  ||| A set.
-  changes : NonEmpty ChangeDesc
+  ||| A sequence, run in order.
+  strata : NonEmpty StratumDesc
   ||| A set.
   reads : List ReadBackDesc
   ||| A set (no two of one arm or one constraint: the checker's).
@@ -1209,6 +1246,12 @@ record UpdateProgramDesc where
   ||| A set of predicates every call must meet before any statement runs, else the call is refused (NotPermitted):
   ||| each reads the caller's claims and literals alone (none: every caller its principals grant may call).
   gates : List ExprDesc
+
+||| An update program of one stratum of `changes` and no let.
+public export
+oneStratumProgram : Name -> ProgramMode -> List ParamDesc -> NonEmpty ChangeDesc -> List ReadBackDesc -> List ExpectedDesc
+                    -> List ExprDesc -> UpdateProgramDesc
+oneStratumProgram n m ps cs rs es gs = MkUpdateProgram n m ps (oneStratum cs) rs es gs
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.8 Access
@@ -1928,7 +1971,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 21
+formatVersion = 22
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

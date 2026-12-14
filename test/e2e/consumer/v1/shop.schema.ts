@@ -14,10 +14,16 @@ export const products = g.query("products", Shop).rule((r) => {
 })
 
 /** Adds products; a product whose sku is taken is refused by Product's key. */
-export const addProducts = g
-	.updateProgram("addProducts", Shop, g.call)
-	.params({ products: g.tuplesOf(Product) })
-	.changes((u, p) => [u.insert(Product, p.products)], [])
+export const addProducts = g.updateProgram(
+	"addProducts",
+	Shop,
+	g.call,
+	g
+		.transition(Shop)
+		.params({ products: g.tuplesOf(Product) })
+		.changes((u, p) => [u.insert(Product, p.products)]),
+	[]
+)
 
 export const clerk = g.principal("clerk", Shop, [], [products], [addProducts], [], [])
 export const policies = [

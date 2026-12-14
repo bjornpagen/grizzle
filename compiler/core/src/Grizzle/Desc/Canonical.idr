@@ -1580,6 +1580,7 @@ mutual
   acceptSource lw (SourceRelation n) = armAccept lw sourceRelationA [n] (acceptIn lw (nameS) n, ())
   acceptSource lw (SourceQuery n bs rs) = armAccept lw sourceQueryA [bs, n, rs] (acceptIn lw ((setOf (knot KArgument))) bs, (acceptIn lw (nameS) n, (acceptIn lw ((setOf (knot KRowsArgument))) rs, ())))
   acceptSource lw (SourceRelationParam n) = armAccept lw sourceRelationParamA [n] (acceptIn lw (nameS) n, ())
+  acceptSource lw (SourceLet n) = armAccept lw sourceLetA [n] (acceptIn lw (nameS) n, ())
   acceptSource lw SourceSelf = armAccept lw sourceSelfA [] ()
   acceptSource lw (SourceCall f as) = armAccept lw sourceCallA [as, f] (acceptIn lw ((setOf (knot KArgument))) as, (acceptIn lw (nameS) f, ()))
   acceptSource lw (SourceBuiltin (BuiltinRest t p)) = armAccept lw sourceRestA [p, t] (acceptExpr lw p, (acceptExpr lw t, ()))

@@ -46,7 +46,7 @@ memberDelete groupKey r = case baseOf r of
   Found _ =>
     let head = neMap (\g => MkProjected g.name (HeadTerm (ExprParam g.name))) groupKey
         rule = MkRule [] [] head in
-    Found (MkChange ChangeDelete r.name (TuplesExpr (RelRules (MkNonEmpty rule []))) [])
+    Found (oneBranch ChangeDelete r.name (TuplesExpr (RelRules (MkNonEmpty rule []))) [])
   Missing => Missing
 
 -- Every member of the group `g` among the installation's relations.
@@ -68,7 +68,7 @@ addedOf all g = case g.retention of
     (Found n, ms@(_ :: _)) => case everyDelete ms of
       Found (c :: cs) =>
         let params = map (\a => MkParam a.name (ParamScalar a.type)) (neToList g.key) in
-        Found (MkAdded (MkUpdateProgram n ModeCall params (MkNonEmpty c cs) [] [] [])
+        Found (MkAdded (oneStratumProgram n ModeCall params (MkNonEmpty c cs) [] [] [])
                        (map (\m => MkPolicy by m.name (RuleDelete PolicyAll)) ms) by)
       _ => Missing
     _ => Missing

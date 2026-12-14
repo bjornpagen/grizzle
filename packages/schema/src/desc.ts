@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 21
+export const descVersion = 22
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -725,7 +725,7 @@ export interface Param {
 	readonly type: ParamType
 }
 
-/** What an atom reads: a relation, a query with its parameters bound, a relation parameter, the recursion's own tuples, or a function's. */
+/** What an atom reads: a relation, a query with its parameters bound, a relation parameter, an update program's let, the recursion's own tuples, or a function's. */
 export type Source =
 	| { readonly kind: "relation"; readonly name: string }
 	| {
@@ -735,6 +735,7 @@ export type Source =
 			readonly rows: ReadonlyArray<RowsArgument>
 	  }
 	| { readonly kind: "relationParam"; readonly name: string }
+	| { readonly kind: "let"; readonly name: string }
 	| { readonly kind: "self" }
 	| { readonly kind: "call"; readonly function: string; readonly args: ReadonlyArray<Argument> }
 	| BuiltinSource
@@ -859,20 +860,49 @@ export interface Snapshot {
 /** A change's tuples: a relation parameter of the update program, or a relational expression's. */
 export type Tuples =
 	| { readonly kind: "param"; readonly name: string }
+	| { readonly kind: "let"; readonly name: string }
 	| { readonly kind: "expr"; readonly body: RelationExpr }
 
 export type ChangeOp = "insert" | "put" | "update" | "delete"
 
 /**
- * One change of an update program: its operation on a relation, its tuples, and its guards over each `row` (the call
- * is refused unless every guard holds of every tuple). An update program's changes are a set: the engine orders their
- * statements inside its one function, and refuses two changes over one relation's key.
+ * One branch of a change: its tuples and its guards over each `row` (the call is refused unless every guard holds of
+ * every tuple of the branch). A set.
+ */
+export interface Branch {
+	readonly tuples: Tuples
+	readonly guards: ReadonlyArray<Expr>
+}
+
+/**
+ * One change of a stratum: its operation on a relation, written as one statement over the union of its branches'
+ * tuples, each branch keeping its own guards (a union of two programs' changes of one operation on one relation, whose
+ * guards differ). A stratum's changes are a set: the engine orders their statements, and refuses two changes over one
+ * relation's key.
  */
 export interface Change {
 	readonly op: ChangeOp
 	readonly relation: string
-	readonly tuples: Tuples
-	readonly guards: ReadonlyArray<Expr>
+	readonly branches: NonEmpty<Branch>
+}
+
+/**
+ * A let: a relation, named, evaluated once at its stratum's start (after every earlier stratum's changes), which the
+ * stratum's and every later stratum's changes, lets after it and read-backs read by its name (a `let` source or
+ * tuples), its value fixed though later changes write what it read. A relation parameter bound by `bind`.
+ */
+export interface Let {
+	readonly name: string
+	readonly body: RelationExpr
+}
+
+/**
+ * A stratum: its lets, in order, each reading the lets before it, then its changes, a set, each reading the state the
+ * strata before it left (never another change of its own stratum).
+ */
+export interface Stratum {
+	readonly lets: ReadonlyArray<Let>
+	readonly changes: NonEmpty<Change>
 }
 
 export interface ReadBack {
@@ -882,14 +912,16 @@ export interface ReadBack {
 
 /**
  * An update program: one SECURITY DEFINER PL/pgSQL function, called once (`call`), or its relation parameters copied
- * by COPY into tables of its own and applied in one call (`load`). Its parameters, changes, read-backs, expected
- * constraints and gates are sets; no two expected entries share an arm or a constraint.
+ * by COPY into tables of its own and applied in one call (`load`). Its strata run in order, each a transition from the
+ * state the one before it left; its read-backs read the state after the last, and every let. Its parameters,
+ * read-backs, expected constraints and gates are sets; no two expected entries share an arm or a constraint; a let's name is
+ * no parameter's and no other let's.
  */
 export interface UpdateProgram {
 	readonly name: string
 	readonly mode: "call" | "load"
 	readonly params: ReadonlyArray<Param>
-	readonly changes: NonEmpty<Change>
+	readonly strata: NonEmpty<Stratum>
 	readonly reads: ReadonlyArray<ReadBack>
 	readonly expected: ReadonlyArray<Expected>
 	/** Predicates over the caller's claims and literals every call must meet before any statement, else it is refused (NotPermitted); none for a program every bound caller may call. */

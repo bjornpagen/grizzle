@@ -96,7 +96,7 @@ change : ChangeOp -> ChangeTuples a ps => Relation m h -> a -> Guards h ps -> St
 change op r tuples guards =
   let gs = guards WrittenRow GuardParams in
   ChangeStep
-    (\at => lift3 (\rn, ts, g => MkChange op rn ts g) (relationName r) (tuplesDesc tuples at) (gatherAll (exprDesc at) gs))
+    (\at => lift3 (\rn, ts, g => oneBranch op rn ts g) (relationName r) (tuplesDesc tuples at) (gatherAll (exprDesc at) gs))
     (MkUses [] [] [relationQual r] <+> tuplesUses {ps} tuples <+> concatMap (\e => uses (built e)) gs)
 
 ||| `insert Alignment tuples (\t, p => [semijoin Item ...])` (`u.insert(R, tuples).where(...)`).
@@ -168,7 +168,7 @@ stepUses (ChangeStep _ u) = u
 stepUses (ReadBackStep _ u) = u
 
 ||| `align = updateProgram Qti call (params NoParams [] [MkAnyRelationParam tuples]) [insert ...] [expected ...]`
-||| (`g.updateProgram(name, layer, g.call).params({...}).changes((u, p) => [...], [...])`): at least one change.
+||| (`g.updateProgram(name, layer, g.call, g.transition(layer).params({...}).changes((u, p) => [...]), [...])`): at least one change.
 export
 updateProgram :
   {q : QualName} -> Layer (schema q) -> ProgramMode -> {ps : RelHeading} -> Params' ps -> List (Step ps) ->
@@ -184,6 +184,6 @@ updateProgram _ mode ps steps outcomes =
       outcomes' = andThen (gatherAll (expectedDesc at) outcomes) (distinctExpected at) in
   MkUpdateProgramDecl n
     (MkDecl at
-      (Done (\nm, pd, cs, rbs, es => NodeUpdateProgram (MkUpdateProgram nm mode pd cs rbs es []))
+      (Done (\nm, pd, cs, rbs, es => NodeUpdateProgram (oneStratumProgram nm mode pd cs rbs es []))
         <**> n <**> paramDescs at ps <**> changes <**> readBacks <**> outcomes')
       (paramsUses ps <+> concatMap stepUses steps))

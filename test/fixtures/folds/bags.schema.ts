@@ -62,16 +62,28 @@ export const bagOf = g
 	})
 
 /** Opens bags. */
-export const openBags = g
-	.updateProgram("openBags", Bags, g.call)
-	.params({ bags: g.tuplesOf(Bag) })
-	.changes((u, p) => [u.insert(Bag, p.bags)], [])
+export const openBags = g.updateProgram(
+	"openBags",
+	Bags,
+	g.call,
+	g
+		.transition(Bags)
+		.params({ bags: g.tuplesOf(Bag) })
+		.changes((u, p) => [u.insert(Bag, p.bags)]),
+	[]
+)
 
 /** Appends lines to their bags. */
-export const appendLines = g
-	.updateProgram("appendLines", Bags, g.call)
-	.params({ lines: g.tuplesOf(Line) })
-	.changes((u, p) => [u.insert(Line, p.lines)], [])
+export const appendLines = g.updateProgram(
+	"appendLines",
+	Bags,
+	g.call,
+	g
+		.transition(Bags)
+		.params({ lines: g.tuplesOf(Line) })
+		.changes((u, p) => [u.insert(Line, p.lines)]),
+	[]
+)
 
 export const packer = g.principal("packer", Bags, [], [bagOf], [openBags, appendLines], [], [])
 export const policies = [

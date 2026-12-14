@@ -414,6 +414,7 @@ atomOf env renv cenv src = case envSite env of
     -- a relation and a relation parameter are read above, in every rule
     wider _ (SourceRelation n) = refuse env (UnknownDeclaration DeclRelation (nameText n) NoNearest)
     wider _ (SourceRelationParam n) = refuse env (UnknownDeclaration DeclQuery (nameText n) NoNearest)
+    wider _ (SourceLet _) = notYet env LetRead
 
 -- Every atom of a rule, each refused at its own `source` node, every refusal gathered.
 buildAtoms : Env -> (renv : List Heading) -> (cenv : List Heading) -> List AtomDesc -> Outcome (SomeAtoms renv cenv)
@@ -1735,10 +1736,7 @@ rowsOf env at p = case lookupMap (nameText p) (envRowsParams env) of
 -- The relation parameters a change reads: its tuples' parameter, or each its relation expression reads as an atom or as
 -- the inner side of a semijoin or antijoin of a selection.
 paramsRead : ChangeDesc -> List Name
-paramsRead ch = case ch.tuples of
-  TuplesParam n => [n]
-  TuplesExpr (RelRules rs) => concatMap rule (neToList rs)
-  TuplesExpr _ => []
+paramsRead ch = concatMap (\b => tuplesRead b.tuples) (neToList ch.branches)
   where
     source : SourceDesc -> List Name
     source (SourceRelationParam n) = [n]
@@ -1758,6 +1756,12 @@ paramsRead ch = case ch.tuples of
     rule : RuleDesc -> List Name
     rule r = concatMap (\a => source a.source) r.atoms ++ selectedAll r.selection
 
+    tuplesRead : TuplesDesc -> List Name
+    tuplesRead (TuplesParam n) = [n]
+    tuplesRead (TuplesLet _) = []
+    tuplesRead (TuplesExpr (RelRules rs)) = concatMap rule (neToList rs)
+    tuplesRead (TuplesExpr _) = []
+
 -- A change's input, at `tuples` (`at`): a relation parameter's rows, refused when the program declares no such relation
 -- parameter; or, for an insert, any relation expression of the slice built at its `body` (rules over relations bound by
 -- parameters or earlier atoms, over a relation parameter, or none; their selections and heads the program's terms),
@@ -1765,6 +1769,7 @@ paramsRead ch = case ch.tuples of
 -- matches to the relation's attributes by name and type. An update's or delete's input is a relation parameter.
 inputOf : Env -> (at : JsonPath) -> (into : Heading) -> ChangeKind -> TuplesDesc -> Outcome (RelOut [] [])
 inputOf env at _ _ (TuplesParam p) = rowsOf env at p
+inputOf _ at _ _ (TuplesLet _) = Refused (MkNonEmpty (notYetAt at LetRead) [])
 inputOf env at into InsertingChange (TuplesExpr e) =
   andThen (buildRelExpr ({ term.at := at ++ [AtKey "body"] } env) [] []
             (Into (MkQualName (MkSchemaName (envLayer env)) "input") into) e) flatRel
@@ -1798,13 +1803,18 @@ guardsOf _ at _ _ = Refused (MkNonEmpty (notYetAt at GuardBeyondSemijoin) [])
 ||| input, and each attribute's assignment.
 buildChange : (c : CheckedSchema) -> NameTable (envOf c) -> Env -> (erasing : Lookup (Decl (envOf c) KLockGroup)) -> JsonPath -> ChangeDesc
            -> Outcome (Decl (envOf c) KRelation, Change)
-buildChange c nt env erasing at (MkChange op rel tuples guards) =
+buildChange c nt env erasing at (MkChange _ _ (MkNonEmpty _ (_ :: _))) =
+  Refused (MkNonEmpty (notYetAt (at ++ [AtKey "branches", AtIndex 1]) ChangeBranches) [])
+buildChange c nt env erasing at (MkChange op rel (MkNonEmpty (MkBranchDesc tuples guards) [])) =
   case lookupName nt KRelation (nameText rel) of
     Missing => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation (nameText rel) NoNearest)) [])
     Found d => mapOutcome (\ch => (d, ch)) (change d)
   where
+    branchAt : JsonPath
+    branchAt = at ++ [AtKey "branches", AtIndex 0]
+
     tuplesAt : JsonPath
-    tuplesAt = at ++ [AtKey "tuples"]
+    tuplesAt = branchAt ++ [AtKey "tuples"]
 
     notMutable : Decl (envOf c) KRelation -> Outcome a
     notMutable d = Refused (MkNonEmpty (refuseAt (at ++ [AtKey "relation"]) (RelationNotMutable (declName (envOf c) d))) [])
@@ -1842,7 +1852,7 @@ buildChange c nt env erasing at (MkChange op rel tuples guards) =
 
     change : Decl (envOf c) KRelation -> Outcome Change
     change d =
-      let guarded = guardsOf env (at ++ [AtKey "guards"]) in
+      let guarded = guardsOf env (branchAt ++ [AtKey "guards"]) in
       andThen (gates d) (\kind =>
         andThen (both (inputOf env tuplesAt (heading (envOf c) d) kind tuples) (columnModes c d)) (\(MkRelOut ih irel, modes) =>
           let key = map (userNameText . columnName c) (neToList (primaryKey c d))
@@ -1943,7 +1953,11 @@ orderChanges (MkInclusionOrder incl) cs =
 ||| parameters' wire facts recorded beside it.
 writeProgram : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> InclusionOrder -> DeclPath -> JsonPath -> UpdateProgramDesc
             -> Outcome (w : WriteIR ** (ParamFacts w.params, List (List (Attribute, WireFacts))))
-writeProgram c nt qs order p at (MkUpdateProgram name mode params (MkNonEmpty ch chs) reads _ gates) =
+writeProgram _ _ _ _ _ at (MkUpdateProgram _ _ _ (MkNonEmpty _ (_ :: _)) _ _ _) =
+  Refused (MkNonEmpty (notYetAt (at ++ [AtKey "strata", AtIndex 1]) WriteStrata) [])
+writeProgram _ _ _ _ _ at (MkUpdateProgram _ _ _ (MkNonEmpty (MkStratumDesc (_ :: _) _) []) _ _ _) =
+  Refused (MkNonEmpty (notYetAt (at ++ [AtKey "strata", AtIndex 0, AtKey "lets", AtIndex 0]) WriteLet) [])
+writeProgram c nt qs order p at (MkUpdateProgram name mode params (MkNonEmpty (MkStratumDesc [] (MkNonEmpty ch chs)) []) reads _ gates) =
   let layer = layerOf p
       changes = ch :: chs
       modeGate = gate (at ++ [AtKey "mode"]) (case mode of { ModeCall => True; ModeLoad => False }) LoadWrite
@@ -1954,7 +1968,7 @@ writeProgram c nt qs order p at (MkUpdateProgram name mode params (MkNonEmpty ch
       ps = programParams c nt WriteProgram layer at params in
   closeWith (modeGate <+> gathered ps <+> refusing unread) (andThen ps (\params' =>
     let env = paramsEnv c nt qs layer at params' in
-    andThen (both (both (gatherAll (\(j, d) => buildChange c nt env erasing (at ++ [AtKey "changes", AtIndex j]) d) (indexed changes))
+    andThen (both (both (gatherAll (\(j, d) => buildChange c nt env erasing (changesAt ++ [AtIndex j]) d) (indexed changes))
                         (gatherAll (\(j, r) => readBack (paramWires params'.specs params'.facts) (under env [AtKey "reads", AtIndex j]) r)
                                    (indexed reads)))
                   (gatesOf c nt env at gates)) (\((built, backs), gs) =>
@@ -1963,6 +1977,9 @@ writeProgram c nt qs order p at (MkUpdateProgram name mode params (MkNonEmpty ch
       closeWith (refusing (twice (indexed built)))
         (Done ({ gates := gs ++ igs } w0 ** (params'.facts, map snd backs)))))))
   where
+    changesAt : JsonPath
+    changesAt = at ++ [AtKey "strata", AtIndex 0, AtKey "changes"]
+
     -- A read-back: a read of the state after every change, built as a query's body is (any relation expression, its
     -- root ordered as it leaves the database) under the program's parameters. It answers its rows whole: a page has
     -- no cursor to resume in a write's one transaction, so a paged read-back is refused at its body. Its result's wire
@@ -1992,7 +2009,7 @@ writeProgram c nt qs order p at (MkUpdateProgram name mode params (MkNonEmpty ch
     twice [] = []
     twice ((j, (r, _)) :: rest) =
       (if any (\(_, (o, _)) => case decEqDecl o r of { Yes _ => True; No _ => False }) rest
-          then [refuseAt (at ++ [AtKey "changes", AtIndex j]) (TwoMembersOneKey (declName (envOf c) r))] else [])
+          then [refuseAt (changesAt ++ [AtIndex j]) (TwoMembersOneKey (declName (envOf c) r))] else [])
       ++ twice rest
 
 ------------------------------------------------------------------------------------------------------------------------

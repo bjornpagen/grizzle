@@ -296,7 +296,7 @@ intoComposed _ = rule
 ||| Rows inserted into a relation den composes, named `n`, of shape `s`, one rule an arm.
 export
 insertComposed : (s : ComposedShape) -> Name -> NonEmpty (RuleOf (Composed s)) -> ChangeDesc
-insertComposed _ n arms = MkChange ChangeInsert n (TuplesExpr (RelRules (neMap ruleDesc arms))) []
+insertComposed _ n arms = oneBranch ChangeInsert n (TuplesExpr (RelRules (neMap ruleDesc arms))) []
 
 ||| A projected column of a read-back's heading, den's column of the same name.
 export
@@ -331,7 +331,7 @@ present ns r bs = ExprSemijoin (SourceRelation (ns.relation r)) (map bindingOf b
 ||| Rows inserted into one of den's relations, one rule an arm.
 export
 insert : FlowNames -> (r : DenRelation) -> NonEmpty (RuleOf (Fixed r)) -> ChangeDesc
-insert ns r arms = MkChange ChangeInsert (ns.relation r) (TuplesExpr (RelRules (neMap ruleDesc arms))) []
+insert ns r arms = oneBranch ChangeInsert (ns.relation r) (TuplesExpr (RelRules (neMap ruleDesc arms))) []
 
 ||| An author's field of a composed relation's row.
 export

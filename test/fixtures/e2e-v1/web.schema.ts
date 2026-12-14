@@ -28,10 +28,16 @@ export const itemsByTag = g
 	})
 
 /** Tags items. */
-export const tagItems = g
-	.updateProgram("tagItems", Web, g.call)
-	.params({ tags: g.tuplesOf(Tag) })
-	.changes((u, p) => [u.insert(Tag, p.tags)], [])
+export const tagItems = g.updateProgram(
+	"tagItems",
+	Web,
+	g.call,
+	g
+		.transition(Web)
+		.params({ tags: g.tuplesOf(Tag) })
+		.changes((u, p) => [u.insert(Tag, p.tags)]),
+	[]
+)
 
 export const visitor = g.principal("visitor", Web, [], [itemsByTag], [tagItems], [], [])
 export const policies = [

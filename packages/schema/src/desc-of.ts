@@ -305,6 +305,7 @@ const inputOf = (
 	const refuse = (code: string, span: SourceSpan, message: string): void => {
 		refusals.push({ code, span, message })
 	}
+	let letCount = 0
 	const lower: Lower = {
 		ref: (target) => {
 			const info = target.decl
@@ -393,6 +394,11 @@ const inputOf = (
 			const own = { ...node }
 			spans.set(own, span)
 			return own
+		},
+		rows: (name) => ({ kind: "param", name }),
+		fresh: (base) => {
+			letCount += 1
+			return `${base}__${letCount}`
 		}
 	}
 	const lowerIn = (holder: Holder): ReadonlyArray<Lowered> => {

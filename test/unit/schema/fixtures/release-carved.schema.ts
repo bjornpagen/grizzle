@@ -16,10 +16,16 @@ const ReleaseLoaded = g.relation(
 
 export const Jobs = g.schema("Jobs", [ReleaseLoaded], [])
 
-export const releaseRowsOf = g
-	.updateProgram("releaseRowsOf", Jobs, g.call)
-	.params({ releaseLoadedRows: g.tuplesOf(ReleaseLoaded) })
-	.changes((u, p) => [u.insert(ReleaseLoaded, p.releaseLoadedRows)], [])
+export const releaseRowsOf = g.updateProgram(
+	"releaseRowsOf",
+	Jobs,
+	g.call,
+	g
+		.transition(Jobs)
+		.params({ releaseLoadedRows: g.tuplesOf(ReleaseLoaded) })
+		.changes((u, p) => [u.insert(ReleaseLoaded, p.releaseLoadedRows)]),
+	[]
+)
 
 export const StandardsLoader = g.principal("standardsLoader", Jobs, [], [], [releaseRowsOf], [], [])
 export const loaderPolicies = [

@@ -80,17 +80,20 @@ export const itemsByStandard = g
 	})
 
 /** An author aligns their own item to a standard. */
-export const align = g
-	.updateProgram("align", Qti, g.call)
-	.params({ tuples: g.tuplesOf(Alignment) })
-	.changes(
-		(u, p) => [
+export const align = g.updateProgram(
+	"align",
+	Qti,
+	g.call,
+	g
+		.transition(Qti)
+		.params({ tuples: g.tuplesOf(Alignment) })
+		.changes((u, p) => [
 			u
 				.insert(Alignment, p.tuples)
 				.where((t, j) => j.semijoin(Item, { id: t.item, author: Session.claim.sub }))
-		],
-		[g.expected(alignedItem, "unknownItem")]
-	)
+		]),
+	[g.expected(alignedItem, "unknownItem")]
+)
 
 export const author = g.principal(
 	"author",

@@ -192,14 +192,18 @@ rPolicy p = MkPolicy p.principal p.relation (rule p.rule)
 
 rUpdate : UpdateProgramDesc -> UpdateProgramDesc
 rUpdate u =
-  MkUpdateProgram u.name u.mode (reverse (map rParam u.params)) (revNE (mapNE change u.changes))
+  MkUpdateProgram u.name u.mode (reverse (map rParam u.params)) (mapNE stratum u.strata)
                   (reverse (map (\r => MkReadBack r.name (rRel r.body)) u.reads)) (reverse u.expected) (reverse u.gates)
   where
     tuples : TuplesDesc -> TuplesDesc
     tuples (TuplesExpr b) = TuplesExpr (rRel b)
     tuples t = t
+    branch : BranchDesc -> BranchDesc
+    branch b = MkBranchDesc (tuples b.tuples) (reverse (rExprs b.guards))
     change : ChangeDesc -> ChangeDesc
-    change c = MkChange c.op c.relation (tuples c.tuples) (reverse (rExprs c.guards))
+    change c = MkChange c.op c.relation (revNE (mapNE branch c.branches))
+    stratum : StratumDesc -> StratumDesc
+    stratum s = MkStratumDesc (map (\l => MkLetDesc l.name (rRel l.body)) s.lets) (revNE (mapNE change s.changes))
 
 rEndpoint : EndpointDesc -> EndpointDesc
 rEndpoint (EndpointMcp n t d a ts qs rs) = EndpointMcp n t d a (revNE ts) (reverse qs) (reverse (map res rs))
@@ -654,7 +658,7 @@ exprs =
   , ExprIn ExprValue (ne (ValueBoolean True) [ValueBoolean False]), ExprCast (TypeScalar ScalarInt8) ExprValue
   , ExprSemijoin (SourceRelation (nm "T")) [MkBinding (nm "k") ExprValue, MkBinding (nm "j") (ExprParam (nm "p"))]
   , ExprAntijoin (SourceQuery (nm "Q") [arg "x" ExprValue] [MkRowsArgument (nm "rows") (nm "given")]) []
-  , ExprSemijoin (SourceRelationParam (nm "rows")) [], ExprAntijoin SourceSelf []
+  , ExprSemijoin (SourceRelationParam (nm "rows")) [], ExprAntijoin SourceSelf [], ExprSemijoin (SourceLet (nm "rows__1")) []
   , ExprSemijoin (SourceCall (nm "fn") [arg "b" ExprValue, arg "a" ExprValue]) []
   , ExprCall (nm "fn") [arg "x" ExprValue], ExprConstantAt (nm "K") (nm "v") (ne ExprValue [ExprField (nm "k")])
   , ExprConstantHas (nm "K") (ne ExprValue []), ExprSumTag ExprValue, ExprSumAttribute ExprValue (nm "t") (nm "a")
@@ -822,12 +826,15 @@ schema n bases =
     (zipWith (\i, b => MkQuery (nm ("Q" ++ show i)) (if i == 0 then One else Many) params b (if i == 0 then [ExprCompare CompareEq (ExprClaim (nm "C") (nm "a")) (ExprLiteral (ValueText "x"))] else [])) [the Nat 0 .. 3] bodies)
     [MkSnapshot (nm "S") params (ne (MkSnapshotBody (nm "y") One body) [MkSnapshotBody (nm "x") Many body])]
     [ MkUpdateProgram (nm "U") ModeCall params
-        (ne (MkChange ChangeInsert (nm "B") (TuplesParam (nm "rows")) [ExprRow (nm "a")])
-            [ MkChange ChangePut (nm "B") (TuplesExpr body) [], MkChange ChangeUpdate (nm "B") (TuplesParam (nm "rows")) []
-            , MkChange ChangeDelete (nm "B") (TuplesParam (nm "rows")) [] ])
+        (ne (MkStratumDesc [MkLetDesc (nm "rows__1") body, MkLetDesc (nm "rows__2") body]
+               (ne (MkChange ChangeInsert (nm "B") (ne (MkBranchDesc (TuplesParam (nm "rows")) [ExprRow (nm "a")])
+                                                      [MkBranchDesc (TuplesLet (nm "rows__1")) []]))
+                   [ oneBranch ChangePut (nm "B") (TuplesExpr body) [], oneBranch ChangeUpdate (nm "B") (TuplesParam (nm "rows")) []
+                   , oneBranch ChangeDelete (nm "B") (TuplesParam (nm "rows")) [] ]))
+            [MkStratumDesc [] (ne (oneBranch ChangeInsert (nm "B") (TuplesLet (nm "rows__2")) []) [])])
         [MkReadBack (nm "back") body] [MkExpected (nm "c1") (nm "taken"), MkExpected (nm "c0") (nm "missing")]
         [ExprCompare CompareEq (ExprClaim (nm "C") (nm "a")) (ExprLiteral (ValueText "x"))]
-    , MkUpdateProgram (nm "L") ModeLoad [] (ne (MkChange ChangeInsert (nm "I") (TuplesParam (nm "rows")) []) []) [] [] [] ]
+    , oneStratumProgram (nm "L") ModeLoad [] (ne (oneBranch ChangeInsert (nm "I") (TuplesParam (nm "rows")) []) []) [] [] [] ]
     [ MkPrincipal (nm "P") [nm "C", nm "C0"] [nm "Q0", nm "B"] [nm "U"]
                   [MkRelease (nm "D") ReleaseGuarded, MkRelease (nm "D2") ReleaseInteractive] [nm "I"]
     , MkPrincipal (nm "A") [] [] [] [] [] ]

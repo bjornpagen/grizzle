@@ -265,10 +265,16 @@ const exportsOf = (c: RelationParamCase): Record<string, unknown> => {
 		case "one handle written by two changes":
 			return {
 				L,
-				u: g
-					.updateProgram("u", L, g.call)
-					.params({ p: rows })
-					.changes((u, p) => [u.insert(R, p.p), u.insert(S, p.p)], [])
+				u: g.updateProgram(
+					"u",
+					L,
+					g.call,
+					g
+						.transition(L)
+						.params({ p: rows })
+						.changes((u, p) => [u.insert(R, p.p), u.insert(S, p.p)]),
+					[]
+				)
 			}
 		case "another program's handle written by a change": {
 			const leaked: Array<
@@ -284,13 +290,16 @@ const exportsOf = (c: RelationParamCase): Record<string, unknown> => {
 						const { a } = r.vars({ a: p.p })
 						return r.atom(p.p, { k: a.k }).project({ k: a.k })
 					}),
-				u: g.updateProgram("u", L, g.call).changes(
-					(u) => [
+				u: g.updateProgram(
+					"u",
+					L,
+					g.call,
+					g.transition(L).changes((u) => [
 						u.insert(
 							R,
 							Option.getOrElse(Arr.head(leaked), () => assert.fail("q1's parameter"))
 						)
-					],
+					]),
 					[]
 				)
 			}
@@ -365,7 +374,10 @@ export const theWriterChecks = (c: RelationParamCase) =>
 						"one parameter p, declared once by its handle"
 					)
 					assert.deepEqual(
-						Arr.map(program.changes, (c) => c.tuples),
+						Arr.map(
+							Arr.flatMap(program.strata, (s) => s.changes),
+							(c) => c.branches[0].tuples
+						),
 						[
 							{ kind: "param", name: "p" },
 							{ kind: "param", name: "p" }
