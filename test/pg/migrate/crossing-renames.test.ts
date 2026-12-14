@@ -16,6 +16,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Clock, Effect, Option, Result } from "effect"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { notNullNames } from "#compiler/deploy/diff/relocate.ts"
 import type { ObjectName } from "#compiler/sql/ast.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { baseSubstrate, ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
@@ -375,5 +376,77 @@ export const aViewDeparseUnderTheSessionsLockTimeoutIsRefusedAtOnceNotStalled = 
 		},
 		kept: [],
 		kills: []
+	}
+)
+
+/** Tables whose NOT NULL constraints' names PostgreSQL 19 chooses, by their names and their columns' names: short; a
+ * table's name long enough to be cut; a column's name long enough to be cut; and two columns whose cut names meet. */
+const namedShapes = [
+	{ table: "ledger_files", columns: ["folder", "file", "ordinal", "digest"] },
+	{ table: "drift_proofs_of_every_installation_and_more", columns: ["description", "object", "ddl"] },
+	{ table: "t", columns: ["a_column_whose_name_is_long_enough_to_be_cut_by_postgres_itself"] },
+	{
+		table: "a_table_name_that_takes_most_of_the_sixty_three",
+		columns: ["shared_prefix_of_a_long_column_one", "shared_prefix_of_a_long_column_two"]
+	}
+] as const
+
+/**
+ * The NOT NULL constraints' names a crossing renames with a carried table (deploy/diff/relocate.ts notNullNames) are
+ * PostgreSQL 19's own choice (pg_constraint.c ChooseConstraintName, indexcmds.c makeObjectName): for each table of
+ * `namedShapes`, created with its columns NOT NULL, each column's NOT NULL constraint in pg_constraint is named as
+ * notNullNames names it, cut names and a meeting of two included.
+ *
+ * Oracle: PostgreSQL 19's pg_constraint. Features: one box.
+ */
+export const notNullNamesAreTheNamesPostgresChooses = property.exhaust(
+	finite((source) => source.draw(element(["every shape"] as const))),
+	{
+		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		situations: ["every shape"],
+		box: "four tables: short names, a long table name, a long column name, two long columns whose cut names meet",
+		check:
+			({ substrate }, c: Case<"every shape">) =>
+			(box) =>
+				Effect.gen(function* () {
+					c.note(box)
+					const s = yield* Substrate
+					const schema = yield* s.schema({ create: true, label: "notnull" })
+					for (const shape of namedShapes) {
+						const table = `${quoteIdent(schema)}.${quoteIdent(shape.table)}`
+						yield* s.admin.query(
+							`CREATE TABLE ${table} (${Arr.join(
+								Arr.map(shape.columns, (col) => `${quoteIdent(col)} integer NOT NULL`),
+								", "
+							)})`,
+							[]
+						)
+						const chosen = yield* s.admin.queryValues(
+							"SELECT k.conname::text FROM pg_catalog.pg_constraint AS k JOIN pg_catalog.pg_attribute AS a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] WHERE k.conrelid = $1::pg_catalog.regclass AND k.contype = 'n' ORDER BY a.attnum",
+							[table]
+						)
+						assert.deepEqual(
+							Arr.map(chosen, (r) => String(r[0])),
+							[...notNullNames(shape.table, shape.columns)],
+							`${shape.table}'s NOT NULL constraints are named as notNullNames names them`
+						)
+					}
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
+				),
+		oracle: { kind: "postgresql", name: "PostgreSQL 19's own choice of each NOT NULL constraint's name" },
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/deploy/diff/relocate.ts",
+				original: "\t\tif (chars1 > chars2) {\n",
+				replacement: "\t\tif (chars1 >= chars2) {\n",
+				why: "Two names of one length are cut from the table's first, where PostgreSQL cuts the column's: a crossing renames a constraint to a name no fresh installation gives it."
+			}
+		]
 	}
 )

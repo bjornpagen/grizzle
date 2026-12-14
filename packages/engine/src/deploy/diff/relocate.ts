@@ -61,6 +61,7 @@ import {
 	type SetSchema,
 	type SqlStatement,
 	type CreateView,
+	type RenameConstraint,
 	type StoredTableColumn,
 	type TerminateLogins
 } from "#compiler/sql/ast.ts"
@@ -159,6 +160,8 @@ interface Carried {
 	readonly to: ObjectName
 	readonly move: ReadonlyArray<SetSchema>
 	readonly rename: ReadonlyArray<RenameObject>
+	/** Its NOT NULL constraints renamed with it, a table's whose name the carry changes (notNullRenames). */
+	readonly notNulls: ReadonlyArray<RenameConstraint>
 }
 
 /**
@@ -238,7 +241,8 @@ export const relocated = (
 			from,
 			to,
 			move: g.schema === internals ? [] : [moveOf(o, kind, from, internals)],
-			rename: name === g.name ? [] : [renameOf(o, kind, { schema: internals, name: g.name }, name)]
+			rename: name === g.name ? [] : [renameOf(o, kind, { schema: internals, name: g.name }, name)],
+			notNulls: kind === "table" && name !== g.name ? notNullRenames(o, g.name, { schema: internals, name }) : []
 		})
 		switch (kind) {
 			case "table":
@@ -767,6 +771,117 @@ const readsCarried = (view: CreateView, moved: ReadonlyMap<NameKey, ObjectName>)
 	return reads
 }
 
+/** PostgreSQL's NAMEDATALEN less its terminator: the most bytes a name holds (pg_config_manual.h). */
+const nameBytes = 63
+
+/** `text` cut to at most `bytes` bytes of UTF-8, never inside a character (mbutils.c pg_mbcliplen). */
+const clipped = (text: string, bytes: number): string => {
+	let out = ""
+	for (const ch of text) {
+		if (new TextEncoder().encode(out + ch).length > bytes) {
+			break
+		}
+		out += ch
+	}
+	return out
+}
+
+/**
+ * The name PostgreSQL 19 chooses for a constraint of `name1` and `name2` under `label` (indexcmds.c makeObjectName):
+ * `<name1>_<name2>_<label>`, the longer of the two names cut a byte at a time until the whole fits a name's 63 bytes,
+ * each cut at a character's boundary.
+ */
+const objectName = (name1: string, name2: string, label: string): string => {
+	const length = (t: string): number => new TextEncoder().encode(t).length
+	const available = nameBytes - (length(label) + 1) - 1
+	let chars1 = length(name1)
+	let chars2 = length(name2)
+	while (chars1 + chars2 > available) {
+		if (chars1 > chars2) {
+			chars1--
+		} else {
+			chars2--
+		}
+	}
+	return `${clipped(name1, chars1)}_${clipped(name2, chars2)}_${label}`
+}
+
+/**
+ * The names PostgreSQL 19 gives the NOT NULL constraints of table `table`, its NOT NULL columns `columns` in the order
+ * it makes them (pg_constraint.c ChooseConstraintName under `not_null`, tablecmds.c AddRelationNotNullConstraints):
+ * each objectName(table, column, `not_null`), and where that name is taken already by one before it, the label numbered
+ * from 1 (`not_null1`, …) until it is free.
+ */
+export const notNullNames = (table: string, columns: ReadonlyArray<string>): ReadonlyArray<string> => {
+	const taken = new Set<string>()
+	return columns.map((column) => {
+		let pass = 0
+		let name = objectName(table, column, "not_null")
+		while (taken.has(name)) {
+			pass++
+			name = objectName(table, column, `not_null${pass}`)
+		}
+		taken.add(name)
+		return name
+	})
+}
+
+/**
+ * The NOT NULL columns of the table the record object `o` creates, in the order PostgreSQL makes their constraints: its
+ * CREATE TABLE's columns but a partial projection's (sql/ast.ts ColumnDef), then each column a SET NOT NULL or a primary
+ * key of its statements makes NOT NULL after, each once.
+ */
+const notNullColumns = (o: RecordedObject): ReadonlyArray<string> => {
+	const out: Array<string> = []
+	const add = (column: string): void => {
+		if (!out.includes(column)) {
+			out.push(column)
+		}
+	}
+	for (const st of o.ddl) {
+		if (st.kind === "createTable") {
+			for (const c of st.columns) {
+				if (c.generated.kind !== "partial") {
+					add(c.name)
+				}
+			}
+			for (const c of st.primaryKey.columns) {
+				add(c.column)
+			}
+		}
+		if (st.kind === "alterTable") {
+			for (const a of st.actions) {
+				if (a.kind === "setNotNull") {
+					add(a.column)
+				}
+				if (a.kind === "addConstraint" && a.constraint.kind === "primaryKey") {
+					for (const c of a.constraint.columns) {
+						add(c.column)
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+/**
+ * The renames of the NOT NULL constraints of the table the record object `o` creates, named `former` before the carry
+ * and standing at `to` after it: PostgreSQL named each after the table as it was (notNullNames), and a fresh
+ * installation names it after the table as the target names it; a carry renames the table, never its constraints, so
+ * it renames each whose name the two differ in, ALTER TABLE ... RENAME CONSTRAINT, after the table's own rename, so the
+ * catalog the crossing leaves is a fresh installation's to the constraint's name.
+ */
+const notNullRenames = (o: RecordedObject, former: string, to: ObjectName): ReadonlyArray<RenameConstraint> => {
+	const columns = notNullColumns(o)
+	const before = notNullNames(former, columns)
+	const after = notNullNames(to.name, columns)
+	return before.flatMap((from, i) => {
+		const now = defined(after[i], "a NOT NULL constraint's name after the carry")
+		return from === now ? [] : [{ kind: "renameConstraint", table: to, from, to: now }]
+	})
+}
+
 /** The functions a Db's session calls before the snapshot guard admits it: the seal of its session, then the guard. */
 const admitting: ReadonlySet<string> = new Set([
 	identifierOf(identity.sessionSeal()),
@@ -810,7 +925,9 @@ const upFront = (
  * each moved and then renamed by the signature it names its argument types by where they still stand, then the tables,
  * then the types and domains, whose moves and renames each function's and table's dependence follows by OID.
  */
-const carriedInOrder = (carried: ReadonlyArray<Carried>): ReadonlyArray<SetSchema | RenameObject> =>
+const carriedInOrder = (
+	carried: ReadonlyArray<Carried>
+): ReadonlyArray<SetSchema | RenameObject | RenameConstraint> =>
 	[["function"], ["table"], ["type", "domain"]].flatMap((kinds) =>
-		carried.flatMap((c) => (kinds.includes(c.kind) ? [...c.move, ...c.rename] : []))
+		carried.flatMap((c) => (kinds.includes(c.kind) ? [...c.move, ...c.rename, ...c.notNulls] : []))
 	)
