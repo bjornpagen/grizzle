@@ -556,28 +556,41 @@ fnParamsOf ns ps = go 1 ps
     go _ [] = Done []
     go k (p :: rest) = andThen (stmtParamType ns p) (\t => mapOutcome (MkFnParam (spell (ParamName k)) t ::) (go (k + 1) rest))
 
-||| A write's refusals, one per constraint its call can raise, each its SQLSTATE, the constraint's name and identity,
-||| and its violating keys from DETAIL (its probe's): each commit-time probe (23514), each native foreign key (23503)
-||| and each replayed insert's key (23505). A constraint reachable from two statements is one refusal; one name under two
-||| SQLSTATEs is an internal error, so every case names one constraint unambiguously.
-refusalsOf : List (PlannedStmt p) -> Outcome (List (RefusalSpec k))
-refusalsOf sts = go [] (concatMap one sts)
+||| A write's refusals, one per constraint its call can raise, each its SQLSTATE, the constraint's name and identity, its
+||| key (its probe's columns, each typed by its relation's attribute's wire) and its violating keys from DETAIL (its
+||| probe's): each commit-time probe (23514), each native foreign key (23503) and each replayed insert's key (23505). A
+||| constraint reachable from two statements is one refusal; one name under two SQLSTATEs, identities or keys is an
+||| internal error, so every case names one constraint unambiguously.
+refusalsOf : CheckedSchema -> WireEnv -> List (PlannedStmt p) -> Outcome (List (RefusalSpec k))
+refusalsOf cs env sts = andThen (mapOutcome concat (traverseO one sts)) (go [])
   where
-    spec : String -> Violation -> (String, String, String)
-    spec s v = (s, identText v.name, v.ref.constraintId)
-    replay : WriteAccess p -> List (String, String, String)
-    replay (InsertRows _ _ (ReplayIdentical pr)) = [spec (checkSqlstate KeyConflict) pr.violation]
-    replay _ = []
-    one : PlannedStmt p -> List (String, String, String)
-    one (CommitProbeOf v _) = [spec (checkSqlstate CheckViolation) v]
-    one (ChangeStmt _ access _ checks) = map (\c => spec (conditionSqlstate ForeignKeyViolation) c.probe.violation) checks ++ replay access
-    one _ = []
-    go : List (String, String, String) -> List (String, String, String) -> Outcome (List (RefusalSpec k))
+    Entry : Type
+    Entry = (String, String, String, List1 (String, Wire))
+    column : RelationDesc -> QualName -> SqlIdent -> Outcome (String, Wire)
+    column r q l = case findFirst (\(n, _) => n == identText l) (headingOf r) of
+      Found (n, t) => mapOutcome (\w => (n, w)) (wireOf env [] t)
+      Missing => ice ("a refusal's key column " ++ identText l ++ " is no attribute of " ++ q.name)
+    entry : String -> String -> Violation -> Grizzle.Plan.Statement.Stmt p -> Outcome Entry
+    entry what s v st = andThen (probeKeys what st) (\(_, l ::: ls) => case relationNamed cs v.owner.name of
+      Missing => ice ("the relation " ++ v.owner.name ++ " a refusal names is not checked")
+      Found (_, r) => andThen (column r v.owner l) (\c => mapOutcome (\cs' => (s, identText v.name, v.ref.constraintId, c ::: cs'))
+                   (traverseO (column r v.owner) ls)))
+    replay : WriteAccess p -> Outcome (List Entry)
+    replay (InsertRows _ _ (ReplayIdentical pr)) =
+      mapOutcome (\e => [e]) (entry "a replayed insert's probe" (checkSqlstate KeyConflict) pr.violation pr.probe)
+    replay _ = Done []
+    one : PlannedStmt p -> Outcome (List Entry)
+    one (CommitProbeOf v st) = mapOutcome (\e => [e]) (entry "a commit-time probe" (checkSqlstate CheckViolation) v st)
+    one (ChangeStmt _ access _ checks) =
+      andThen (traverseO (\c => entry "a foreign key's probe" (conditionSqlstate ForeignKeyViolation) c.probe.violation c.probe.probe) checks)
+        (\fks => mapOutcome (fks ++) (replay access))
+    one _ = Done []
+    go : List Entry -> List Entry -> Outcome (List (RefusalSpec k))
     go _ [] = Done []
-    go seen (r@(s, n, i) :: rs) = case findFirst (\(_, m, _) => m == n) seen of
-      Found (s', _, i') => if s == s' && i == i' then go seen rs
-                           else ice ("the constraint " ++ n ++ " is raised under two SQLSTATEs or identities")
-      Missing => mapOutcome (MkRefusalSpec s n i ViolatingFromDetail ::) (go (r :: seen) rs)
+    go seen (e@(s, n, i, ks) :: es) = case findFirst (\(_, m, _, _) => m == n) seen of
+      Found (s', _, i', ks') => if s == s' && i == i' && map fst ks == map fst ks' then go seen es
+                                else ice ("the constraint " ++ n ++ " is raised under two SQLSTATEs, identities or keys")
+      Missing => mapOutcome (MkRefusalSpec s n i ks ViolatingFromDetail ::) (go (e :: seen) es)
 
 ||| A write function's signature as its lock statement reads it (Lower.Locks): each input by name, a scalar its `p__k`,
 ||| a relation input its field arrays, each its `p__k`, in its heading's order. No claim and no read before the lock
@@ -634,7 +647,7 @@ lowerWrite cs env root rs rp w =
         then ice ("the statements of " ++ path.declName.name ++ " bind different parameters")
         else
           andThen (inputOf env ir.at u.params ir.params) (\members =>
-          andThen (refusalsOf {k = length members} sts) (\refusals =>
+          andThen (refusalsOf {k = length members} cs env sts) (\refusals =>
           andThen (fnParamsOf ns params) (\fps =>
           andThen (rootParamsOf members params) (\rps =>
           andThen (signatureOf ns params) (\sig =>

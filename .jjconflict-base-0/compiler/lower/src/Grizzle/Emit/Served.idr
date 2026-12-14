@@ -34,12 +34,12 @@ formJson (PositionedSpec at _ _ _) = JObject [("tag", jstr "Positioned"), ("at",
 
 violatingJson : ViolatingSpec k -> Json
 violatingJson ViolatingFromDetail = JObject [("tag", jstr "Detail")]
-violatingJson (ViolatingFromRead sp _) = JObject [("tag", jstr "Read"), ("prepared", prepared sp)]
+violatingJson (ViolatingFromRead sp) = JObject [("tag", jstr "Read"), ("prepared", prepared sp)]
 
 refusalJson : RefusalSpec k -> Json
 refusalJson r =
   JObject [ ("sqlstate", jstr r.sqlstate), ("constraint", jstr r.constraintName), ("id", jstr r.constraintId)
-          , ("violating", violatingJson r.violating) ]
+          , ("key", JArray (map (jstr . fst) (forget r.key))), ("violating", violatingJson r.violating) ]
 
 stagingTableJson : CopySpec k -> Json
 stagingTableJson c = JObject [("copy", jstr (copyText c.table)), ("columns", stagingColumnsJson c.table)]

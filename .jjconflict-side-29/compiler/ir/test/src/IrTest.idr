@@ -286,6 +286,84 @@ item n = SelectExpr (itemCol n) DerivedLabel
 noGather : Advice
 noGather = MkAdvice [NoGatherItem (MkAdviceTarget g0 Outermost)]
 
+meta : String -> ProgramMeta
+meta n = MkProgramMeta n (user "author" ::: []) 65536
+
+titles : Stmt
+titles =
+  mkStmt (select (item "title" ::: []) [FromTable (table "Item") g0]
+           (WhereExpr (EBinOp OpEq (itemCol "standard") (ECast (p 0) (domainType "StandardId"))))
+           [MkOrderItem (itemCol "id") SortAsc] NoLimit)
+    noGather [domainType "StandardId"] [MkColumn "title" text]
+
+internal : FixedObj -> QualIdent
+internal f = spellIn (InternalsSchema qti) (Fixed f)
+
+fnIn : ContentKind -> String -> QualIdent
+fnIn k s = spellIn (InternalsSchema qti) (Content k (content k s))
+
+callOf : QualIdent -> List (SqlExpr NotNull) -> List SqlType -> List Column -> Stmt
+callOf f as ps cs =
+  mkStmt (select (SelectStar ::: []) [FromFn False (InstalledRows f) as g0 (FnCols [])] NoWhere [] NoLimit) noAdvice ps cs
+
+-- The logical IR digest the test's programs are indexed by (one for all: the test builds no IR).
+testIr : Digest
+testIr = sha256 emptyBytes
+
+align : Program (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "align")) testIr CapWrite
+align =
+  WriteProgram (meta "align")
+    (MkRoleCall (user "author") (callOf (fnIn WriteFn "align") [ECast (p 0) (TyArray (TyNamed (fnIn CompositeType "alignRow")))]
+       [TyArray (TyNamed (fnIn CompositeType "alignRow"))] [MkColumn "item" (domainType "ItemId"), MkColumn "standard" (domainType "StandardId")]) ::: [])
+    [ MkRefusalEntry "23505" (spell (Derived PrimaryKeyName (OnUser (user "Alignment") []))) "Alignment.key" InDetail
+    , MkRefusalEntry "23503" (spell (TableConstraint (user "Alignment") (DeclaredConstraint (user "item")))) "Alignment.item"
+        (ReadAfter (mkStmt (select (item "item" ::: []) [FromTable (table "Alignment") g0]
+                              (WhereExpr (EBinOp OpEq (itemCol "item") (ECast (p 0) (domainType "ItemId")))) [] NoLimit)
+                      noAdvice [domainType "ItemId"] [MkColumn "item" (domainType "ItemId")])) ]
+
+titlesProgram : Program (MkDeclPath DeclQuery (MkQualName (MkSchemaName "qti") "titles")) testIr CapRead
+titlesProgram = ReadProgram (meta "titles") titles Many
+
+pageOf : WhereClause -> LimitClause -> List SqlType -> Stmt
+pageOf wh l ps =
+  mkStmt (select (item "id" ::: [item "title"]) [FromTable (table "Item") g0] wh [MkOrderItem (itemCol "id") SortAsc] l)
+    noGather ps [MkColumn "id" (domainType "ItemId"), MkColumn "title" text]
+
+itemsPage : Program (MkDeclPath DeclQuery (MkQualName (MkSchemaName "qti") "itemsPage")) testIr CapPage
+itemsPage =
+  PageProgram (meta "itemsPage")
+    (Keyset (pageOf NoWhere (LimitExpr (ECast (p 0) (TyBuiltin TInt8))) [TyBuiltin TInt8])
+            (pageOf (WhereExpr (EBinOp OpGt (itemCol "id") (ECast (p 0) (domainType "ItemId"))))
+                    (LimitExpr (ECast (p 1) (TyBuiltin TInt8))) [domainType "ItemId", TyBuiltin TInt8]))
+
+loadItems : Program (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "loadItems")) testIr CapLoad
+loadItems =
+  LoadProgram (meta "loadItems")
+    (MkStagingTableCopy (fnIn StagingTable "items") ((c "id", text) ::: [(c "title", text), (c "standard", text)]) ::: [])
+    (MkRoleCall (user "author")
+       (mkStmt (select (SelectExpr (EFnCall (Installed (fnIn ApplyFn "items")) []) DerivedLabel ::: []) [] NoWhere [] NoLimit)
+          noAdvice [] [MkColumn (identText (QualIdent.name (fnIn ApplyFn "items"))) (TyBuiltin TInt8)]) ::: [])
+    [MkRefusalEntry "23505" (spell (Derived PrimaryKeyName (OnUser (user "Item") []))) "Item.key" InDetail]
+
+webCase : List VerifyCase
+webCase = case verifyCase titles [LitText "S.1" Refl] of
+  CaseOk vc => [vc]
+  ArgumentsDiffer _ _ => []
+
+webLogin : Login
+webLogin =
+  mkLogin qti
+    (MkLoginDecl (user "web") "f_1" (sha256 (bytesFromUtf8 "web contract")) 2 1 2000 86400000 7368
+      [ MkDomainCheck (spell (TableConstraint (user "ItemId") (DomainCheck (user "pattern")))) (spell (UserRelation (user "ItemId")))
+      , MkDomainCheck (spell (TableConstraint (user "StandardId") (DomainCheck (user "pattern")))) (spell (UserRelation (user "StandardId"))) ]
+      webCase [user "author"])
+
+webJson : String
+webJson =
+  printJson (moduleJson webLogin
+    [ MkAnyProgram _ testIr CapRead titlesProgram, MkAnyProgram _ testIr CapWrite align
+    , MkAnyProgram _ testIr CapPage itemsPage, MkAnyProgram _ testIr CapLoad loadItems ])
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Running
 

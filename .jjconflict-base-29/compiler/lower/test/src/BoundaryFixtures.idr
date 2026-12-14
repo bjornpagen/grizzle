@@ -147,7 +147,7 @@ tagItem =
   mapOutcome (\call =>
     MkProgramSpec (path DeclUpdateProgram "tagItem") ir "tagItem" input
       [("item", itemIdWire), ("tags", Array (text 1))]
-      OneRecord 64 (WriteCase [MkRefusalSpec "23505" "Tag__pkey" "Tag.key" ViolatingFromDetail])
+      OneRecord 64 (WriteCase [MkRefusalSpec "23505" "Tag__pkey" "Tag.key" (("item", itemIdWire) ::: [("tag", text 1)]) ViolatingFromDetail])
       (singletonMap "author" call))
     (prepared [(qtiType "ItemId"), (TyArray tText)] [col "tagItem" (qtiType "tagItemRow")] input (everyMember input))
 

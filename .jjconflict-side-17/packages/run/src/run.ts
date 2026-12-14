@@ -21,6 +21,7 @@ import {
 	DomainRefused,
 	InputRefused,
 	type ReadError,
+	type RefusalKeys,
 	type RefusedFor,
 	refused,
 	Stale,
@@ -44,7 +45,7 @@ import type {
 	Param,
 	Principal,
 	Read,
-	Refusal,
+	RefusalOf,
 	Role,
 	Statement,
 	StaleReason,
@@ -655,18 +656,21 @@ export const page = <I, Row, F extends PageFormTag, R extends string>(
 	})
 
 /** A refusal's violating: the keys its DETAIL carries, or the post-rollback read's (none left: a concurrent change). */
-const refusedFor = <I, K extends string>(
+const refusedFor = <I, Ks extends RefusalKeys>(
 	session: Session,
 	who: Principal<string>,
-	refusal: Refusal<I, K>,
+	refusal: RefusalOf<I, Ks>,
 	detail: string,
 	input: I
 ): Effect.Effect<
 	never,
-	RefusedFor<K> | InputRefused | DomainRefused | Stale | Unavailable,
+	RefusedFor<Ks> | InputRefused | DomainRefused | Stale | Unavailable,
 	Deadline
 > => {
-	const refusedWith = (violating: ViolatingRows) => Effect.fail(refused(refusal.id, violating))
+	// One refusal is one constraint's, its keys decoded by that constraint's own key: the id and the keys belong to
+	// the same member of the union RefusalOf<I, Ks>, which TypeScript cannot correlate by itself.
+	const refusedWith = (violating: ViolatingRows<Ks[keyof Ks & string]>) =>
+		Effect.fail(refused(refusal.id, violating, refusal.keyJson) as RefusedFor<Ks>)
 	const w = refusal.violating
 	if (w.tag === "Detail") {
 		// The keys the call's own probe answered after the statement's rollback: none left means a concurrent change
@@ -686,14 +690,14 @@ const refusedFor = <I, K extends string>(
 }
 
 /** A write's or load's failure: its refusal with its violating, or what no refusal claims. */
-const failedWrite = <I, K extends string>(
+const failedWrite = <I, Ks extends RefusalKeys>(
 	session: Session,
 	who: Principal<string>,
-	refusals: ReadonlyArray<Refusal<I, K>>,
+	refusals: ReadonlyArray<RefusalOf<I, Ks>>,
 	failure: Failure,
 	input: I,
 	atCommit: boolean
-): Effect.Effect<never, WriteError<K>, Deadline> => {
+): Effect.Effect<never, WriteError<Ks>, Deadline> => {
 	const settledUnknown = failure.tag === "Lost" || (failure.fatal && atCommit)
 	if (settledUnknown) {
 		return Effect.fail(new CommitUnknown({ retry: "never", phase: "connection" }))
@@ -715,11 +719,11 @@ const failedWrite = <I, K extends string>(
  * proves a rollback; a lost connection or silence past the deadline's grace, once the pipeline holding COMMIT was
  * handed to pg, is CommitUnknown.
  */
-export const write = <I, O, K extends string, R extends string>(
-	program: Write<I, O, K, R>,
+export const write = <I, O, Ks extends RefusalKeys, R extends string>(
+	program: Write<I, O, Ks, R>,
 	input: I,
 	who: Principal<R>
-): Effect.Effect<O, WriteError<K>, QueryDb | Deadline> =>
+): Effect.Effect<O, WriteError<Ks>, QueryDb | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* QueryDb
 		const call = program.calls[who.role]
@@ -777,11 +781,11 @@ class LoadEnded extends Data.TaggedError("LoadEnded")<{
  * `COMMIT`, each awaited. Before COMMIT is sent every failure rolled back (retry safe); after it, silence or a lost
  * connection is CommitUnknown.
  */
-export const load = <I, O, K extends string, R extends string>(
-	program: Load<I, O, K, R>,
+export const load = <I, O, Ks extends RefusalKeys, R extends string>(
+	program: Load<I, O, Ks, R>,
 	input: I,
 	who: Principal<R>
-): Effect.Effect<O, WriteError<K>, CopyDb | Deadline> =>
+): Effect.Effect<O, WriteError<Ks>, CopyDb | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* CopyDb
 		const call = program.calls[who.role]

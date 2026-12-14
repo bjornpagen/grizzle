@@ -541,20 +541,19 @@ export
 positionCursor : (member : String) -> (w : ScalarWire) -> (0 _ : PositionWire w) -> TsExpr
 positionCursor member _ _ = EArrow [param "r"] (ERun KitNextPosition [EProp (local "r") member])
 
-||| Violating keys from DETAIL: the keys a checked constraint raised in its error's DETAIL (one array literal).
+||| Violating keys from DETAIL, each typed by its key's columns: `(d) => R.kit.detailKeys(d).map((t) => R.kit.composite(t, …))`,
+||| the keys a refusal raised in its error's DETAIL (one array literal of their composite texts), each read as a composite
+||| of its columns by their wires.
 export
-violatingDetail : TsExpr
-violatingDetail = ERunValue DetailKeys
+violatingDetail : List1 (String, Wire) -> TsExpr
+violatingDetail ks =
+  EArrow [param "d"] (ECall (EProp (ECall (ERunValue DetailKeys) [local "d"]) "map")
+    [EArrow [param "t"] (readCell (Record (forget ks)) (local "t"))])
 
-||| Violating keys from a read: one key, the composite literal of the violating row's key cells (already their
-||| texts), one per key column, at least one by type.
+||| Violating keys from a read: one key per row, its key columns' cells read by their wires.
 export
-violatingRow : List1 a -> TsExpr
-violatingRow (_ ::: cols) = EArrow [param "r"] (ERun KitKeyText [EArray (go 0 (() :: map (const ()) cols))])
-  where
-    go : Nat -> List () -> List TsExpr
-    go _ [] = []
-    go i (_ :: rest) = cellOf (local "r") i :: go (S i) rest
+violatingRow : List1 (String, Wire) -> TsExpr
+violatingRow ks = rowDecoder Columns (forget ks)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- JSON: claims, and an endpoint's body and answer
@@ -791,7 +790,7 @@ record CopySpec (k : Nat) where
 public export
 data ViolatingSpec : Nat -> Type where
   ViolatingFromDetail : ViolatingSpec k
-  ViolatingFromRead   : PreparedSpec k WholeInput -> (keyColumns : List1 (String, Wire)) -> ViolatingSpec k
+  ViolatingFromRead   : PreparedSpec k WholeInput -> ViolatingSpec k
 
 public export
 record RefusalSpec (k : Nat) where
@@ -799,6 +798,8 @@ record RefusalSpec (k : Nat) where
   sqlstate : String
   constraintName : String
   constraintId : String
+  ||| The constraint's key: the columns a violating row is named by, each with its wire.
+  key : List1 (String, Wire)
   violating : ViolatingSpec k
 
 ||| What a program is, by its case, with what each case alone holds.
@@ -932,14 +933,14 @@ claimsTypeName l r = typeNameOf (loginExport l) ("_" ++ capitalized r ++ "Claims
 named : TsName -> TsType
 named n = TRef n []
 
-||| A union of string literals, `never` when empty (a write no constraint can refuse has `K = never`).
+||| A union of string literals, `never` when empty.
 export
 literals : List String -> TsType
 literals [] = TNever
 literals (x :: xs) = TUnion (TLitString x ::: map TLitString xs)
 
-||| The type of a program's export: `R.Read<I, O, R>`, `R.Page<I, Row, F, R>`, `R.Write<I, O, K, R>`,
-||| `R.Load<I, O, K, R>`, with `I = <Prog>Input`, `Row = <Prog>Row`, a read's `O` its row or
+||| The type of a program's export: `R.Read<I, O, R>`, `R.Page<I, Row, F, R>`, `R.Write<I, O, Ks, R>`,
+||| `R.Load<I, O, Ks, R>` (Ks each refusal's constraint id with its key's type), with `I = <Prog>Input`, `Row = <Prog>Row`, a read's `O` its row or
 ||| a readonly array of rows by cardinality, a write's and a load's `O` the read-back row.
 export
 programType : ProgramSpec -> TsType
@@ -953,8 +954,12 @@ programType p =
        PageCase (KeysetSpec _ _ _) => TRun TyPage [i, row, TLitString "Keyset", rs]
        PageCase (BidirectionalSpec _ _ _ _ _) => TRun TyPage [i, row, TLitString "Bidirectional", rs]
        PageCase (PositionedSpec _ _ _ _) => TRun TyPage [i, row, TLitString "Positioned", rs]
-       WriteCase refusals     => TRun TyWrite [i, row, literals (map constraintId refusals), rs]
-       LoadCase _ refusals    => TRun TyLoad [i, row, literals (map constraintId refusals), rs]
+       WriteCase refusals     => TRun TyWrite [i, row, refusalKeys refusals, rs]
+       LoadCase _ refusals    => TRun TyLoad [i, row, refusalKeys refusals, rs]
+  where
+    -- Each refusal's constraint id with its key's type: `{ readonly "<id>": { readonly <column>: <type>; ... }; ... }`.
+    refusalKeys : List (RefusalSpec k) -> TsType
+    refusalKeys rs = TRecord (map (\r => MkTsField r.constraintId (TRecord (map (\(c, w) => MkTsField c (wireType w)) (forget r.key)))) rs)
 
 ||| The type of a login's export: `R.Login<"name", { readonly role: R.Role<"role", <Login><Role>Claims>; ... }>`.
 export

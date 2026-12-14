@@ -1,9 +1,10 @@
 /**
  * The errors a call can answer, each a tagged Effect error. A read or page answers ReadError; a write or load of
- * constraints K answers WriteError<K>. Anything else (a broken generated module, a row a decoder cannot read) is a
+ * constraints Ks answers WriteError<Ks>. Anything else (a broken generated module, a row a decoder cannot read) is a
  * defect, never an error a caller handles.
  */
-import { Data } from "effect"
+import type { Json } from "@bjornpagen/grizzle-text/json"
+import { Array as Arr, Data } from "effect"
 import type { InputFault, StaleReason } from "#run/program.ts"
 
 /** The input broke a check its types cannot state (NFC, a byte bound, a domain's pattern); nothing was sent. */
@@ -50,28 +51,55 @@ export class CommitUnknown extends Data.TaggedError("CommitUnknown")<{
 }> {}
 
 /**
- * What a refusal's violating found: the violating rows' keys, or, for a native constraint read after the rollback, none
- * left because a concurrent change removed them.
+ * Each constraint a program can be refused for, by its id, with the key its violating rows are named by: the key's
+ * columns, each typed by its wire (a generated module states it per program).
  */
-export type ViolatingRows =
-	| { readonly tag: "Confirmed"; readonly keys: ReadonlyArray<string> }
+export type RefusalKeys = { readonly [id: string]: object }
+
+/**
+ * What a refusal's violating found: the violating rows' keys, each typed by its constraint's key, or none left because a
+ * concurrent change supplied what was missing.
+ */
+export type ViolatingRows<Key> =
+	| { readonly tag: "Confirmed"; readonly keys: ReadonlyArray<Key> }
 	| { readonly tag: "ConcurrentChange" }
 
 /** A write or load was refused for one of its constraints; nothing was committed. */
 export class Refused extends Data.TaggedError("Refused")<{
 	readonly constraint: string
-	readonly violating: ViolatingRows
+	readonly violating: ViolatingRows<object>
+	/** Each violating key's JSON, each column by its wire, in the keys' order (none for a concurrent change). */
+	readonly keysJson: ReadonlyArray<Json>
 }> {}
 
-/** A refusal for one of the constraints K a program can break. */
-export type RefusedFor<K extends string> = Refused & { readonly constraint: K }
+/** A refusal for constraint K, its violating keys typed by its key. */
+// Refused's own `constraint` and `violating` are omitted, not intersected: an intersection keeps Refused's `object` keys, so a
+// caller reading a typed key's column would not typecheck.
+export type RefusedOf<K extends string, Key extends object> = Omit<Refused, "constraint" | "violating"> & {
+	readonly constraint: K
+	readonly violating: ViolatingRows<Key>
+}
 
-/** The refusal for constraint `constraint`, typed by it. */
-export const refused = <K extends string>(constraint: K, violating: ViolatingRows): RefusedFor<K> =>
-	Object.assign(new Refused({ constraint, violating }), { constraint })
+/** A refusal for one of the constraints Ks a program can break, each with its own key type. */
+export type RefusedFor<Ks extends RefusalKeys> = { [K in keyof Ks & string]: RefusedOf<K, Ks[K]> }[keyof Ks & string]
+
+/** The refusal for constraint `constraint`, typed by it and by its key. */
+export const refused = <K extends string, Key extends object>(
+	constraint: K,
+	violating: ViolatingRows<Key>,
+	keyJson: (key: Key) => Json
+): RefusedOf<K, Key> =>
+	Object.assign(
+		new Refused({
+			constraint,
+			violating,
+			keysJson: violating.tag === "Confirmed" ? Arr.map(violating.keys, keyJson) : []
+		}),
+		{ constraint, violating }
+	)
 
 /** Every error a read or page can answer. */
 export type ReadError = InputRefused | DomainRefused | Stale | Unavailable
 
-/** Every error a write or load of constraints K can answer. */
-export type WriteError<K extends string> = ReadError | CommitUnknown | RefusedFor<K>
+/** Every error a write or load of constraints Ks can answer. */
+export type WriteError<Ks extends RefusalKeys> = ReadError | CommitUnknown | RefusedFor<Ks>

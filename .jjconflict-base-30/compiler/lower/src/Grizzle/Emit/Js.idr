@@ -100,17 +100,18 @@ programValue p = valueOf (shape p) (roles p)
               , ("last", prepared m ms last), ("before", prepared m ms before) ]
     pageForm (PositionedSpec at _ _ _) = EObject [("tag", str "Positioned"), ("at", prepared m ms at)]
 
-    ||| A refusal: `{ sqlstate, constraint, id, violating }`, its violating keys from DETAIL or by a read after the
-    ||| rollback under the same principal.
+    ||| A refusal: `{ sqlstate, constraint, id, violating, keyJson }`, its violating keys, typed by its key's columns, from
+    ||| DETAIL or by a read after the rollback under the same principal, and its key's JSON (each column by its wire).
     refusal : RefusalSpec (length (input p)) -> TsExpr
     refusal r =
       EObject [ ("sqlstate", str (sqlstate r)), ("constraint", str (constraintName r))
-              , ("id", str (constraintId r)), ("violating", violatingExpr (violating r)) ]
+              , ("id", str (constraintId r)), ("violating", violatingExpr (violating r))
+              , ("keyJson", jsonRecordEncoder (forget r.key)) ]
       where
         violatingExpr : ViolatingSpec (length (input p)) -> TsExpr
-        violatingExpr ViolatingFromDetail = EObject [("tag", str "Detail"), ("decode", violatingDetail)]
-        violatingExpr (ViolatingFromRead ps key) =
-          EObject [("tag", str "Read"), ("prepared", prepared m ms ps), ("decode", violatingRow key)]
+        violatingExpr ViolatingFromDetail = EObject [("tag", str "Detail"), ("decode", violatingDetail r.key)]
+        violatingExpr (ViolatingFromRead ps) =
+          EObject [("tag", str "Read"), ("prepared", prepared m ms ps), ("decode", violatingRow r.key)]
 
     ||| A load's COPY: `{ copy, columns, encode }`.
     ||| The fields a COPY streams: its relation input's, each a scalar wire, named as its staging table's columns in
