@@ -16,3 +16,4 @@ modules = DdlTest
         , PublishedTest
         , PublicationNameTest
         , ViewIdentityTest
+        , VerifiedTest
