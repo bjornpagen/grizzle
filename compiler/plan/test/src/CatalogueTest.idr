@@ -991,6 +991,32 @@ mixedChecks (MkPlannedReads rs names _) = case filter (\rg => isSuffixOf "recent
           ps => [rg.name ++ ": is " ++ show (length ps) ++ " problems"])
   _ => ["recentOwnerKeys is not planned once: " ++ show (map (.name) rs)]
 
+-- QTI's firstVisible arm `Entry{kind=$k} ⋉ EntryOwner{identifier, owner=$o}`, by representation (fixtures/owned-kind.desc):
+-- EntryOwner carries its entry's kind and references Entry by (identifier, kind) (the inclusion ownedEntryOfItsKind),
+-- so an owner's entries of one kind are EntryOwner's rows of (kind, owner), each an Entry of that kind by the
+-- inclusion, and the read takes the first k of them by identifier. The bound, by construction: one descent on
+-- (kind, owner, identifier), at most k rows read, each output (no filter, no join, no sort). The plan holds it: one
+-- problem, unsorted, one scan of EntryOwner, a prefix seek of (kind, owner, identifier) delivering identifier, under
+-- LIMIT 3. A plan that walks Entry by kind and filters by owner (the 100,000-row read) fails it.
+ownedKindChecks : Planned -> List String
+ownedKindChecks (MkPlannedReads rs _ _) = case filter (\r => isSuffixOf "firstOwnedOfKind" r.name) rs of
+  [r] =>
+    (if isSuffixOf " ORDER BY g__0.\"identifier\" LIMIT 3::int8" r.sql then [] else [r.name ++ ": is not its order cut to 3: " ++ r.sql])
+    ++ (case r.plan of
+          [p] =>
+            (if p.sorted then [r.name ++ ": sorts its rows"] else [])
+            ++ (if p.fences == 0 then [] else [r.name ++ ": fences its region"])
+            ++ (case p.scans of
+                  [s] =>
+                    (if s.relation == "EntryOwner" && s.indexCols == [1, 2, 0] && s.ordered == 1 then []
+                       else [r.name ++ ": does not read EntryOwner by (kind, owner, identifier) in order: " ++ s.relation ++ " " ++ show s.indexCols])
+                    ++ (case s.shape of
+                          Found PrefixSeek => []
+                          _ => [r.name ++ ": its scan is not one prefix seek"])
+                  ss => [r.name ++ ": scans " ++ show (length ss) ++ " relations, not EntryOwner alone"])
+          ps => [r.name ++ ": is " ++ show (length ps) ++ " problems"])
+  _ => ["firstOwnedOfKind is not planned once: " ++ show (map (.name) rs)]
+
 -- One fixture's failures under its checks.
 covering
 fixtureFailures : (0 pg : Pg19Assumed) -> String -> (Planned -> List String) -> IO (List String)
@@ -1390,4 +1416,7 @@ catalogueFailures = do
           , "`Cardinality.heldOther` claims exactly one row but no chain of inclusions from the row its call holds reaches `Cardinality.CardOther`"
           , "`Cardinality.heldOtherSome` claims at least one row but no chain of inclusions" ]
           ["`Cardinality.heldClaim`", "`Cardinality.heldSome`"]
-  pure (cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su')
+  -- QTI's firstVisible arm by representation: EntryOwner carries kind, so the owner's first k of a kind are one
+  -- prefix seek of EntryOwner cut to k, every row read output
+  ok <- (fixtureFailures pg) "fixtures/owned-kind.desc" ownedKindChecks
+  pure (ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su')
