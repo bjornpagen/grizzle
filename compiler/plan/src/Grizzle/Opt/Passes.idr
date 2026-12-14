@@ -456,16 +456,16 @@ data Scheduled : List PassId -> Type where
 ||| environment over the installation's call bounds and the proof (erased) that its result is the pass's fixed point
 ||| (a sweep of it keeps it), in sequence order, every pass of the schedule once.
 public export
-data Passed : (facts : OptFacts r) -> List PassId -> Rel {r} [] cenv h -> Rel [] cenv h -> Type where
-  NoPass   : Passed {r} facts [] q q
+data Passed : (facts_ : OptFacts r) -> List PassId -> Rel {r} [] cenv h -> Rel [] cenv h -> Type where
+  NoPass   : Passed {r} facts_ [] q q
   ThenPass : {0 cenv : List (Heading r)} -> {0 h : (Heading r)} -> {0 q, q', q'' : Rel {r} [] cenv h} -> {0 ps : List PassId}
-          -> (p : PassId) -> Derivation (passEnv facts p) q q'
-          -> (0 fixed : sweep p (passEnv facts p) q' = Sound Kept) -> Passed facts ps q' q''
-          -> Passed facts (p :: ps) q q''
+          -> (p : PassId) -> Derivation (passEnv facts_ p) q q'
+          -> (0 fixed : sweep p (passEnv facts_ p) q' = Sound Kept) -> Passed facts_ ps q' q''
+          -> Passed facts_ (p :: ps) q q''
 
 ||| The rules a relation's passes fired, in firing order.
 export
-passedRules : Passed facts ps q q' -> List RuleId
+passedRules : Passed facts_ ps q q' -> List RuleId
 passedRules NoPass           = []
 passedRules (ThenPass _ d _ rest) = rulesFired d ++ passedRules rest
 
@@ -486,23 +486,23 @@ replayPassed calls q d = replayFrom q Refl d
 ||| A relation optimized: the term and the passes of its schedule that made it, the one record of what fired where.
 ||| Only this module builds one.
 export
-data Optimizing : (facts : OptFacts r) -> Rel {r} [] cenv h -> Type where
-  MkOptimizing : (q' : Rel {r} [] cenv h) -> (ps : List PassId) -> (0 sched : Scheduled ps) -> (d : Passed facts ps q q')
-              -> Optimizing facts q
+data Optimizing : (facts_ : OptFacts r) -> Rel {r} [] cenv h -> Type where
+  MkOptimizing : (q' : Rel {r} [] cenv h) -> (ps : List PassId) -> (0 sched : Scheduled ps) -> (d : Passed facts_ ps q q')
+              -> Optimizing facts_ q
 
 ||| The optimized term.
 export
-optimizedTerm : Optimizing {cenv} {h} facts q -> Rel {r} [] cenv h
+optimizedTerm : Optimizing {cenv} {h} facts_ q -> Rel {r} [] cenv h
 optimizedTerm (MkOptimizing q' _ _ _) = q'
 
 ||| The schedule that made it.
 export
-optimizedSchedule : Optimizing facts q -> List PassId
+optimizedSchedule : Optimizing facts_ q -> List PassId
 optimizedSchedule (MkOptimizing _ ps _ _) = ps
 
 ||| The passes that made it.
 export
-optimizedPasses : (o : Optimizing facts q) -> Passed facts (optimizedSchedule o) q (optimizedTerm o)
+optimizedPasses : (o : Optimizing facts_ q) -> Passed facts_ (optimizedSchedule o) q (optimizedTerm o)
 optimizedPasses (MkOptimizing _ _ _ d) = d
 
 ||| One pass's result: the term, its derivation under the pass's environment, and the proof (erased) that a sweep of

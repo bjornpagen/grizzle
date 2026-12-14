@@ -300,7 +300,7 @@ resolve s _ render p (TyRange (RangeRefined sl rb _)) _ =
 
     -- A range of the refinement holds only its values: it lies within each bound its interval states (an empty range
     -- lies within every one). A predicate that is no interval the catalogue refused at the range.
-    rangeChecks : QualName -> BuiltinType -> RefinementCheck {r = rosterOf (envOf s)} base -> Outcome (List (String, CheckPred))
+    rangeChecks : QualName -> BuiltinType -> RefinementCheck {r = rosterOf (envOf s)} base_ -> Outcome (List (String, CheckPred))
     rangeChecks _ _ ValuesUnchecked = Done []
     rangeChecks q b (ValuesChecked _ (IsInterval (MkNonEmpty x xs))) =
       andThen (within q b x) (\w => mapOutcome (\ws => [("predicate", PredCheck (foldl (EBinOp OpAnd) w ws))]) (traverseO (within q b) xs))

@@ -44,8 +44,8 @@ data ViolWithinView : (principal : DeclPath) -> (constraint : DeclPath) -> Type 
 
 ||| The schema declares the constraint's violation disclosed. Constructed here alone.
 export
-data DeclaredChannel : (constraint : DeclPath) -> Type where
-  MkDeclaredChannel : DeclaredChannel constraint
+data DeclaredChannel : (constraint_ : DeclPath) -> Type where
+  MkDeclaredChannel : DeclaredChannel constraint_
 
 public export
 data ConstraintChannel : (principal : DeclPath) -> (constraint : DeclPath) -> Type where
@@ -297,8 +297,8 @@ classify s cs v it = case it.reveal of
 
 ||| Proves a write's error channel over the constraints its changes can violate, every refusal gathered.
 export
-errorChannelWithin : Site -> (cs : CheckedSchema) -> {0 views : PolicyViews (rosterOf (envOf cs))} -> ViewsFor views principal -> (ir : WriteIR (rosterOf (envOf cs))) ->
-                     Outcome (ChannelDecision views principal (programPath (WriteLogical ir)) (programDigest (spellerOf (rosterNames (envOf cs))) (WriteLogical ir)))
+errorChannelWithin : Site -> (cs : CheckedSchema) -> {0 views : PolicyViews (rosterOf (envOf cs))} -> ViewsFor views principal_ -> (ir : WriteIR (rosterOf (envOf cs))) ->
+                     Outcome (ChannelDecision views principal_ (programPath (WriteLogical ir)) (programDigest (spellerOf (rosterNames (envOf cs))) (WriteLogical ir)))
 errorChannelWithin s cs v ir =
   mapOutcome (ChannelsProved MkErrorChannelWithin)
     (andThen (mapOutcome concat (gatherAll (itemsOf cs) (writeChanges ir))) (gatherAll (classify s cs v)))

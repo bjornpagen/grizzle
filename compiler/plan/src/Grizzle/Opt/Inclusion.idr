@@ -196,8 +196,8 @@ unwritten reads wrote = all (\q => not (elem q wrote)) reads
 public export
 data HoldsAt : Prior -> Enforced -> Type where
   AtEveryStatement : HoldsAt w EachStatement
-  InReadCall : HoldsAt ReadCall (AtCommit why reads)
-  Unwritten : (0 none : unwritten reads wrote = True) -> HoldsAt (AfterCall wrote) (AtCommit why reads)
+  InReadCall : HoldsAt ReadCall (AtCommit why reads_)
+  Unwritten : (0 none : unwritten reads_ wrote = True) -> HoldsAt (AfterCall wrote) (AtCommit why reads_)
 
 ||| An inclusion with the proof that it holds at the statement.
 public export
@@ -381,8 +381,8 @@ data Eliminates : List (Holding r w) -> Rel {r} renv cenv h -> Type where
               -> (inner : OnInner r hR cenv hd)
               -> (0 read : onInner (neToList pairs) pb selL selR selB projB = Found inner)
               -> (0 correlated : all (\c => elem c (pairPositions (neToList pairs))) inner.correlation = True)
-              -> (0 leftKeyed : keyWithin (neToList ksL) (map snd inner.correlation) = True)
-              -> (0 innerUnique : keyWithin (neToList ksR) (map fst inner.correlation ++ inner.pinned) = True)
+              -> (0 leftKeyed : keyWithin (neToList ksL) (map snd_ inner.correlation) = True)
+              -> (0 innerUnique : keyWithin (neToList ksR) (map fst_ inner.correlation ++ inner.pinned) = True)
               -> Eliminates incs
                    (Let (DJoin DSemi (Join b (AtomsSnoc AtomsNil (AtomRel (MkRelRef nL hL ksL dsL))) selL pb BagHead lm)
                                      (Join rh (AtomsSnoc AtomsNil (AtomRel (MkRelRef nR hR ksR dsR))) selR pR sbR rm) SemiOut dm)

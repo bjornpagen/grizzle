@@ -462,14 +462,14 @@ public export
 data CheckOp : AccessOp -> Type where
   ReadsByKey : CheckOp (KeySel read)
   ReadsByPredicate : CheckOp (PredSel pred read)
-  LocksByKey : CheckOp (KeyLock rows mode read)
-  LocksByPredicate : CheckOp (PredLock rows mode pred)
+  LocksByKey : CheckOp (KeyLock rows_ mode_ read)
+  LocksByPredicate : CheckOp (PredLock rows_ mode_ pred)
 
 ||| Which operations an access of an origin may make: a program's, any; a check's, a read or a locking read alone.
 public export
 data OriginOp : AccessOrigin -> AccessOp -> Type where
-  ProgramOp : OriginOp ProgramAccess op
-  CheckReads : CheckOp op -> OriginOp (CheckAccess constraint read) op
+  ProgramOp : OriginOp ProgramAccess op_
+  CheckReads : CheckOp op_ -> OriginOp (CheckAccess constraint_ read) op_
 
 ||| One access: its relation, what it does there, the lock groups whose key its terms bind, and why it is there, with
 ||| the erased proof that its operation is one its origin may make (found by the constructor's auto search wherever the

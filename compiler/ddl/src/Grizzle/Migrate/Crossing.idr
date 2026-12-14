@@ -603,7 +603,7 @@ tableOf cs r =
     (Found s, Found n) => Found (MkQualCatalog s n)
     _ => Missing
 
-ownClock : StampSource s r c clk key -> Bool
+ownClock : StampSource s r c clk key_ -> Bool
 ownClock (OwnClock _) = True
 ownClock (Reference _ _ _ _) = False
 

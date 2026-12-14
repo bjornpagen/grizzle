@@ -97,7 +97,8 @@ descriptionOf r with (r.at) proof atPath
 export
 record Lowered where
   constructor MkLowered
-  programs : List (ProgramSpec ev)
+  {0 loweredEvidence : Evidence}
+  programs : List (ProgramSpec loweredEvidence)
   logins   : List LoginSpec
   endpoints : List LoginEndpoints
   ||| The extensions its objects' types live in (Ddl.Graph objExtensions): what the admin module's extensionsAbsent reads.
@@ -143,7 +144,7 @@ modulesByProgram es =
 modulesOf : List Export -> List FlowManifest -> Lowered -> Outcome (TotalMap ProjectPath ModulePair)
 modulesOf es den lw =
   let byKey = foldl withFlow (modulesByProgram es) den
-      empty : TotalMap ProjectPath (List (ProgramSpec ev), List LoginSpec)
+      empty : TotalMap ProjectPath (List (ProgramSpec ev_), List LoginSpec)
       empty = foldl (\m, e => insertWithMap (\_, old => old) e.modulePath ([], []) m) emptyMap es
       withPrograms = foldl (\m, p => case lookupMap (programKey p.programPath.declKind p.programPath.declName.name) byKey of
                                         Found mo => insertWithMap (\_, (ps, ls) => (ps ++ [p], ls)) mo ([p], []) m
@@ -162,7 +163,7 @@ modulesOf es den lw =
       Found e => foldl (\acc, (k, n) => insertMap (programKey k n.text) e.modulePath acc) m fm.declared
       Missing => m
     -- The manifests of the flows a module exports, each named by the flow's export (Den.Emit).
-    manifestsIn : ProjectPath -> List (ProgramSpec ev) -> Outcome (List TsDecl)
+    manifestsIn : ProjectPath -> List (ProgramSpec ev_) -> Outcome (List TsDecl)
     manifestsIn mo ps = andThen (gatherAll (servedBy lw.logins) ps) $ \ss => gatherAll (\(e, fm) => manifestDecl ss e.exportName fm)
       (concatMap (\fm => case flowExport fm of { Found e => if e.modulePath == mo then [(e, fm)] else []; Missing => [] }) den)
     -- A module's logins' endpoints exports (Emit.Http), each login's beside its value.
@@ -172,7 +173,7 @@ modulesOf es den lw =
         (gatherAll (\e => endpointsOf e.spec e.http e.mcp) (filter (\e => elem (loginExport e.spec) (map loginExport ls)) lw.endpoints))
     -- The types, the values, the endpoints and the flows' manifests read the programs and logins alone and are emitted
     -- side by side, each refusal of any answered.
-    pair : (ProjectPath, (List (ProgramSpec ev), List LoginSpec)) -> Outcome (ProjectPath, ModulePair)
+    pair : (ProjectPath, (List (ProgramSpec ev_), List LoginSpec)) -> Outcome (ProjectPath, ModulePair)
     pair (mo, (ps, ls)) =
       andThen (both (moduleTypes ps ls) (both (moduleValues (servedBy lw.logins) ps ls) (both (endpointsIn ls) (manifestsIn mo ps)))) $ \(types, (values, (eps, flows))) =>
         mapOutcome (\ds => let m = MkTsModule ds in (mo, MkModulePair (printTs Js m) (printTs Dts m))) (mergeDecls [types, values, eps, flows])

@@ -586,8 +586,8 @@ reEdge f fs (AntiEdge l rg p k) = [| AntiEdge (reSide f fs l) (reSide f fs rg) (
 reEdge f fs (LateralEdge l rg) = [| LateralEdge (reSide f fs l) (reSide f fs rg) |]
 reEdge f fs (CrossEdge l rg) = [| CrossEdge (reSide f fs l) (reSide f fs rg) |]
 
-reAccess : (g : Fin a -> Fin b) -> Renumber n m -> (RelSet n -> RelSet m) -> Access {r} ip n source
-           -> Either FenceRefusal (Access {r} ip m (liftSource g source))
+reAccess : (g : Fin a -> Fin b) -> Renumber n m -> (RelSet n -> RelSet m) -> Access {r} ip n source_
+           -> Either FenceRefusal (Access {r} ip m (liftSource g source_))
 reAccess g f fs x = map (MkAccess (liftScan g x.scan) (fs x.needs) x.visits) (traverse (reKey f) x.order)
 
 neTraverse : (a -> Either e b) -> NonEmpty a -> Either e (NonEmpty b)
@@ -614,7 +614,7 @@ record Round {0 r : Roster} {0 s : CheckedSchema} {0 ip : IndexPlan s} (rg : Joi
   {width : Nat}
   parent : JoinRegion {r} ip laid width
   0 kind : parent.rowsKind = rg.rowsKind
-  0 out : parent.output = rg.output
+  0 sameOutput : parent.output = rg.output
   fences : Tele (Fence {r} ip) laid
 
 ||| A fence's output attributes: each exposed column named by its occurrence and its position in the occurrence's
@@ -761,7 +761,7 @@ buildFence {r} rg cl cs lift nm ms =
                              (forget ps))
       MaterializedForm => Right []
 
-    keepAccess : Access {r} ip n source -> Bool
+    keepAccess : Access {r} ip n source_ -> Bool
     keepAccess a = subsetOf a.needs (union c providers)
 
     innerRel : Fin n -> Either FenceRefusal (RegionRel {r} ip lv k)
@@ -894,5 +894,5 @@ partitionFences {r} firstName r0 laid = rounds r0 laid (wellFounded {rel = LT} n
         IsFalse _ => case fenceRound firstName rg fs of
                Left why => FenceRefused why
                Right rd => case isLT rd.width w of
-                 Yes lt => carry rd.kind rd.out (rounds rd.parent rd.fences (narrower rd.width lt))
+                 Yes lt => carry rd.kind rd.sameOutput (rounds rd.parent rd.fences (narrower rd.width lt))
                  No _ => FenceRefused (FencingStalled w)

@@ -1253,7 +1253,7 @@ parseTokens (TQuant at span m x lazy :: ts) cur stack = case cur.items of
 ||| What a pattern's flags make of `.`: under `s` every code point, else every code point but a line terminator.
 public export
 dotOfFlags : PatternFlags -> CharSet
-dotOfFlags f = if f.s then textUniverse else dotSet
+dotOfFlags f = if f.dotAll then textUniverse else dotSet
 
 ||| Reads a pattern of grizzle's grammar under its flags into its IR, or refuses the first construct outside it.
 public export

@@ -562,18 +562,18 @@ planIndexes s deps ds =
 ||| visibility remain wherever a page is not all-visible; that is a cost, never a wrong row. Minted only by
 ||| `indexOnlyCovers`, for the seek it is given.
 export
-data IndexOnlyCovers : PlannedSeek plan d -> Type where
+data IndexOnlyCovers : PlannedSeek plan_ d -> Type where
   MkIndexOnlyCovers : IndexOnlyCovers seek
 
 public export
-data IndexOnlyDecision : PlannedSeek plan d -> Type where
+data IndexOnlyDecision : PlannedSeek plan_ d -> Type where
   IndexOnly : IndexOnlyCovers seek -> IndexOnlyDecision seek
   ||| A column the demand binds, orders by or returns is not a key column of the index, or the demand fetches a write's
   ||| target row: the scan visits the heap.
   VisitsHeap : IndexOnlyDecision seek
 
 export
-indexOnlyCovers : {d : SeekDemand s} -> (seek : PlannedSeek plan d) -> IndexOnlyDecision seek
+indexOnlyCovers : {d : SeekDemand s} -> (seek : PlannedSeek plan_ d) -> IndexOnlyDecision seek
 indexOnlyCovers seek =
   case d.fetch of
     TargetRow => VisitsHeap
@@ -634,12 +634,12 @@ tableOf s deps q = case (relationNamed s q, lookupMap q deps.relations) of
 ||| equality prefix), so it dominates it; the other atoms keep their probes. A walk binding no column asks none: it would
 ||| add an index beside its keys' for a read of every row.
 export
-demandsOfRegion : {0 r : Roster} -> {0 q, sub : SomeRel r} -> {0 at : RegionAt q sub} -> (s : CheckedSchema) -> Dependencies -> DeclPath -> JsonPath -> (region : Nat) -> Want WantedKey -> Facts {r} q at
+demandsOfRegion : {0 r : Roster} -> {0 q, sub : SomeRel r} -> {0 at_ : RegionAt q sub} -> (s : CheckedSchema) -> Dependencies -> DeclPath -> JsonPath -> (region : Nat) -> Want WantedKey -> Facts {r} q at_
                -> Outcome (List (SeekDemand s))
 demandsOfRegion s deps origin node region want f = mapOutcome concat (gatherAll atomDemands (atomsOf f))
   where
     -- the atom's columns in the wanted order, when its scan alone delivers it
-    orderOf : (Bits32 -> Bool) -> AtomAt {r} q at -> List (Bits32, Bool)
+    orderOf : (Bits32 -> Bool) -> AtomAt {r} q at_ -> List (Bits32, Bool)
     orderOf isText a = case want of
       Wants (ColumnKey b c o d :: ks) => case gatherOn d (ColumnKey b c o d :: ks) of
         Found cs => cs
@@ -660,7 +660,7 @@ demandsOfRegion s deps origin node region want f = mapOutcome concat (gatherAll 
           if andB (b == atomPosition a) (not (isText c)) then mapLookup ((c, not (sameDir d e)) ::) (gatherOn d rest) else Missing
         gatherOn _ _ = Missing
 
-    atomDemands : AtomAt {r} q at -> Outcome (List (SeekDemand s))
+    atomDemands : AtomAt {r} q at_ -> Outcome (List (SeekDemand s))
     atomDemands a =
       case (atomOf a).atomSource of
         Table rel => andThen (tableOf s deps rel) (\(rg, rd) => case rd.storage of
@@ -728,12 +728,12 @@ demandsOfRegion s deps origin node region want f = mapOutcome concat (gatherAll 
 ||| after one), so it reaches nothing. Of the atoms left, the first in region order is one a plan must walk: it is
 ||| named, taken as reached and the rest closed again, so a join of two unbound tables names the first alone.
 export
-wholeReads : {0 r : Roster} -> {0 q, sub : SomeRel r} -> {0 at : RegionAt q sub} -> Dependencies -> Facts {r} q at -> List (Bits32, QualName)
+wholeReads : {0 r : Roster} -> {0 q, sub : SomeRel r} -> {0 at_ : RegionAt q sub} -> Dependencies -> Facts {r} q at_ -> List (Bits32, QualName)
 wholeReads deps f = go (length (atomsOf f)) (close (length (atomsOf f)) (filter (bindsFrom []) (atomsOf f)))
   where
     -- whether the region's bound classes and `given` fix a seek column of the atom (every atom but a table: its rows
     -- are bounded by its input)
-    bindsFrom : List (ClassAt {r} q at) -> AtomAt q at -> Bool
+    bindsFrom : List (ClassAt {r} q at_) -> AtomAt q at_ -> Bool
     bindsFrom given a = case (atomOf a).atomSource of
       Table rel => case lookupMap rel deps.relations of
         Found rd => let fixed = fixedColumns f given a in case rd.storage of
@@ -745,14 +745,14 @@ wholeReads deps f = go (length (atomsOf f)) (close (length (atomsOf f)) (filter 
       _ => True
 
     -- the reached atoms closed under probes from a reached atom's row, one round per atom at most
-    close : Nat -> List (AtomAt {r} q at) -> List (AtomAt q at)
+    close : Nat -> List (AtomAt {r} q at_) -> List (AtomAt q at_)
     close Z reached = reached
     close (S k) reached =
       case filter (\a => andB (not (elem a reached)) (any (\b => bindsFrom (columnClasses f b) a) reached)) (atomsOf f) of
         [] => reached
         more => close k (reached ++ more)
 
-    go : Nat -> List (AtomAt {r} q at) -> List (Bits32, QualName)
+    go : Nat -> List (AtomAt {r} q at_) -> List (Bits32, QualName)
     go Z _ = []
     go (S k) reached = case filter (\a => not (elem a reached)) (atomsOf f) of
       [] => []
@@ -806,8 +806,8 @@ demandsOfRel s deps scans origin at rg =
 ||| A region's probes of one atom and their planned seeks, in the demands' order: each demand whose probe is the
 ||| region's of that atom, with its probe and its seek. The planner takes an atom's accesses from these alone.
 export
-probesOf : (ds : List (SeekDemand s)) -> Seeks plan ds -> (region : Nat) -> (atom : Bits32)
-        -> List (d : SeekDemand s ** (ReadProbe, PlannedSeek plan d))
+probesOf : (ds : List (SeekDemand s)) -> Seeks plan_ ds -> (region : Nat) -> (atom : Bits32)
+        -> List (d : SeekDemand s ** (ReadProbe, PlannedSeek plan_ d))
 probesOf [] [] _ _ = []
 probesOf (d :: ds) (sk :: ss) region atom =
   let rest = probesOf ds ss region atom in

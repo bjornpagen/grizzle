@@ -341,22 +341,22 @@ sizeLimit n s =
 
 ||| A variable of the region's hypergraph: a class, or an atom's private row (for an atom that can repeat a row).
 public export
-data Var : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> Type where
-  ClassVar : ClassAt {r} q at -> Var {r} q at
-  RowVar : AtomAt {r} q at -> Var {r} q at
+data Var : (0 q : (SomeRel r)) -> (0 at_ : RegionAt {r} q sub_) -> Type where
+  ClassVar : ClassAt {r} q at_ -> Var {r} q at_
+  RowVar : AtomAt {r} q at_ -> Var {r} q at_
 
-compareVar : Var {r} q at -> Var {r} q at -> Ordering
+compareVar : Var {r} q at_ -> Var {r} q at_ -> Ordering
 compareVar (ClassVar a) (ClassVar b) = compare a b
 compareVar (RowVar a) (RowVar b) = compare a b
 compareVar (ClassVar _) (RowVar _) = LT
 compareVar (RowVar _) (ClassVar _) = GT
 
 export
-Eq (Var {r} q at) where
+Eq (Var {r} q at_) where
   x == y = compareVar x y == EQ
 
 export
-Ord (Var {r} q at) where
+Ord (Var {r} q at_) where
   compare = compareVar
 
 ||| An atom's edge: the variables its rows determine within the joined atoms (a set: each once), and its size.
@@ -372,7 +372,7 @@ record EdgeWeight where
   bound : CardBound
   unproved : List Unproved
 
-weightOf : Edge {r} q at -> EdgeWeight
+weightOf : Edge {r} q at_ -> EdgeWeight
 weightOf e = case e.size of
   Proved c => MkEdgeWeight c.value []
   Estimated b rs => MkEdgeWeight b (neToList rs)
@@ -380,15 +380,15 @@ weightOf e = case e.size of
 
 ||| Why a proposed cover is refused: a weight list of the wrong length, a weight outside [0, 1], or a variable whose
 ||| edges' weights sum below 1.
-data CoverRefusal : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> Type where
-  WrongLength : CoverRefusal {r} q at
-  OutOfRange : CoverRefusal {r} q at
-  Uncovered : Var {r} q at -> CoverRefusal {r} q at
+data CoverRefusal : (0 q : (SomeRel r)) -> (0 at_ : RegionAt {r} q sub_) -> Type where
+  WrongLength : CoverRefusal {r} q at_
+  OutOfRange : CoverRefusal {r} q at_
+  Uncovered : Var {r} q at_ -> CoverRefusal {r} q at_
 
 ||| Accepts a fractional edge cover `xs` (one weight per edge, in order) and computes its bound: N to sum e_a x_a, the
 ||| factors and arrays of the edges it weighs positively, proved when every such edge is. An edge weighed 0 enters
 ||| nothing, not even its unproved size. One pass over the incidences, exact arithmetic, no search.
-checkCover : List (Edge {r} q at) -> List Q -> Either (CoverRefusal {r} q at) Size
+checkCover : List (Edge {r} q at_) -> List Q -> Either (CoverRefusal {r} q at_) Size
 checkCover es xs =
   if length es /= length xs then Left WrongLength
     else if not (all inRange xs) then Left OutOfRange
@@ -401,10 +401,10 @@ checkCover es xs =
     inRange : Q -> Bool
     inRange x = x.qDen > 0 && not (qNegative x) && qCompare x qOne /= GT
 
-    addEdge : TotalMap (Var {r} q at) Q -> (Edge {r} q at, Q) -> TotalMap (Var {r} q at) Q
+    addEdge : TotalMap (Var {r} q at_) Q -> (Edge {r} q at_, Q) -> TotalMap (Var {r} q at_) Q
     addEdge m (e, x) = foldl (\acc, v => insertWithMap qAdd v x acc) m (mapKeys e.vars)
 
-    sizeOf : List (Edge {r} q at, Q) -> Size
+    sizeOf : List (Edge {r} q at_, Q) -> Size
     sizeOf used =
       let ws = map (\(e, x) => (weightOf e, x)) used
           expo = foldl (\acc, (w, x) => qAdd acc (qMul (exponentQ w.bound.tables) x)) qZero ws
@@ -497,12 +497,12 @@ simplex fuel t = case entering t.objective of
 
 ||| The cover the simplex proposes for edges over `vars`: the reduced costs of the slack columns of the optimal dual
 ||| tableau (max sum y_v subject to, per edge, sum over its variables of y_v <= its N exponent).
-propose : List (Var {r} q at) -> List (Edge {r} q at) -> Lookup (List Q)
+propose : List (Var {r} q at_) -> List (Edge {r} q at_) -> Lookup (List Q)
 propose vars es =
   let nv = length vars
       m = length es
       slacks = map fst (indexed es)
-      row : (Nat, Edge {r} q at) -> (List Q, Q)
+      row : (Nat, Edge {r} q at_) -> (List Q, Q)
       row (i, e) = ( map (\v => if memberMap v e.vars then qOne else qZero) vars
                      ++ map (\j => if j == i then qOne else qZero) slacks
                    , exponentQ (weightOf e).bound.tables )
@@ -578,7 +578,7 @@ rowsAreValues sizes atom = case (atom.distinctRows, atom.atomSource) of
   (Distinct, _) => readsBaseTable sizes atom
   (Duplicates, _) => False
 
-boundFrom : Seed -> AtomSizes -> Facts {r} q at -> (atoms : List (AtomAt {r} q at)) -> (given : ClassesAt {r} q at) -> Size
+boundFrom : Seed -> AtomSizes -> Facts {r} q at_ -> (atoms : List (AtomAt {r} q at_)) -> (given : ClassesAt {r} q at_) -> Size
 boundFrom seedMode sizes f atoms0 given =
   let atoms = mapKeys (mapFromList (map (\a => (a, ())) atoms0))
       known = determinedWithinAtoms seedMode f atoms (classesToList given)
@@ -588,7 +588,7 @@ boundFrom seedMode sizes f atoms0 given =
         Found e => emptyJoin e.size
         Missing => certify vars es
   where
-    edgeOf : List (AtomAt {r} q at) -> ClassesAt {r} q at -> AtomAt {r} q at -> Edge {r} q at
+    edgeOf : List (AtomAt {r} q at_) -> ClassesAt {r} q at_ -> AtomAt {r} q at_ -> Edge {r} q at_
     edgeOf atoms known a =
       let atom = atomOf a
           own = determinedWithinAtoms seedMode f atoms (columnClasses f a ++ classesToList given)
@@ -609,7 +609,7 @@ boundFrom seedMode sizes f atoms0 given =
     emptyJoin (Estimated _ rs) = Estimated (atMost 0) rs
     emptyJoin (Unknown why) = Unknown why
 
-    certify : List (Var {r} q at) -> List (Edge {r} q at) -> Size
+    certify : List (Var {r} q at_) -> List (Edge {r} q at_) -> Size
     certify vars es =
       let integral = map (const qOne) es
           proposal = case propose vars es of
@@ -625,28 +625,28 @@ boundFrom seedMode sizes f atoms0 given =
 ||| The size of the join of `atoms` (positions in the region), given the classes `given` and the region's bound
 ||| classes (its constants, parameters, claims and outer columns).
 export
-regionSizeOf : AtomSizes -> Facts {r} q at -> (atoms : List (AtomAt {r} q at)) -> (given : ClassesAt {r} q at) -> Size
+regionSizeOf : AtomSizes -> Facts {r} q at_ -> (atoms : List (AtomAt {r} q at_)) -> (given : ClassesAt {r} q at_) -> Size
 regionSizeOf = boundFrom WithBound
 
 ||| A proof that the join of some atoms holds at most one row for each value of the given classes: a certified bound
 ||| of a constant at most 1. Minted only here.
 export
-data OneRowPer : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> (0 atoms : List (AtomAt {r} q at))
-             -> (0 given : ClassesAt {r} q at) -> Type where
-  MkOneRowPer : Certified -> OneRowPer {r} q at atoms given
+data OneRowPer : (0 q : (SomeRel r)) -> (0 at_ : RegionAt {r} q sub_) -> (0 atoms_ : List (AtomAt {r} q at_))
+             -> (0 given_ : ClassesAt {r} q at_) -> Type where
+  MkOneRowPer : Certified -> OneRowPer {r} q at_ atoms_ given_
 
 ||| Whether the join of `atoms` holds at most one row per value of `given` (and the region's bound classes), decided from
 ||| the region's certified size, never from an estimate: the proof, or the size that does not give it. A planner's key
 ||| edge.
 public export
-data OneRowDecision : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> (0 atoms : List (AtomAt {r} q at))
-                  -> (0 given : ClassesAt {r} q at) -> Type where
-  IsOneRowPer : OneRowPer {r} q at atoms given -> OneRowDecision {r} q at atoms given
-  NotOneRowPer : Size -> OneRowDecision {r} q at atoms given
+data OneRowDecision : (0 q : (SomeRel r)) -> (0 at_ : RegionAt {r} q sub_) -> (0 atoms_ : List (AtomAt {r} q at_))
+                  -> (0 given_ : ClassesAt {r} q at_) -> Type where
+  IsOneRowPer : OneRowPer {r} q at_ atoms_ given_ -> OneRowDecision {r} q at_ atoms_ given_
+  NotOneRowPer : Size -> OneRowDecision {r} q at_ atoms_ given_
 
 export
-oneRowPer : AtomSizes -> Facts {r} q at -> (atoms : List (AtomAt {r} q at)) -> (given : ClassesAt {r} q at)
-         -> OneRowDecision {r} q at atoms given
+oneRowPer : AtomSizes -> Facts {r} q at_ -> (atoms : List (AtomAt {r} q at_)) -> (given : ClassesAt {r} q at_)
+         -> OneRowDecision {r} q at_ atoms given
 oneRowPer sizes f atoms given = case regionSizeOf sizes f atoms given of
   Proved c => case constantCap (certifiedValue c) of
                 Found k => if k <= 1 then IsOneRowPer (MkOneRowPer c) else NotOneRowPer (Proved c)
@@ -655,7 +655,7 @@ oneRowPer sizes f atoms given = case regionSizeOf sizes f atoms given of
 
 ||| The size of a whole region, given its bound classes alone.
 export
-regionSize : AtomSizes -> Facts {r} q at -> Size
+regionSize : AtomSizes -> Facts {r} q at_ -> Size
 regionSize sizes f = regionSizeOf sizes f (atomsOf f) noClasses
 
 -- A ranking value for a planner: the size's value; an unknown size ranks as each atom read in full.
@@ -667,7 +667,7 @@ rankOf atoms (Unknown _) = MkCardBound 1 [] (exponentNat atoms)
 ||| The planner's ranking value for the join of `atoms` given the classes `given`: the proved bound, or the estimate
 ||| (never a guarantee; `regionSizeOf` says which).
 export
-boundOf : AtomSizes -> Facts {r} q at -> (atoms : List (AtomAt {r} q at)) -> (given : ClassesAt {r} q at) -> CardBound
+boundOf : AtomSizes -> Facts {r} q at_ -> (atoms : List (AtomAt {r} q at_)) -> (given : ClassesAt {r} q at_) -> CardBound
 boundOf sizes f atoms given = rankOf (length atoms) (regionSizeOf sizes f atoms given)
 
 ||| The planner's ranking value for the rows one probe of atom `a` visits when only the columns `bound` are bound (an
@@ -675,7 +675,7 @@ boundOf sizes f atoms given = rankOf (length atoms) (regionSizeOf sizes f atoms 
 ||| the atom's size otherwise. Residual equalities the closure merged into those columns filter after the visit, so
 ||| the key test reads the columns themselves, never their classes.
 export
-seekVisits : AtomSizes -> Facts {r} q at -> AtomAt {r} q at -> (bound : List Bits32) -> CardBound
+seekVisits : AtomSizes -> Facts {r} q at_ -> AtomAt {r} q at_ -> (bound : List Bits32) -> CardBound
 seekVisits sizes f a bound =
   if any (\k => all (\c => elem c bound) (neToList k)) (atomOf a).keys
     then atMost 1

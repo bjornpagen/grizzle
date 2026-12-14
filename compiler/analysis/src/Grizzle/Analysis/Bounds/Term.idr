@@ -49,7 +49,7 @@ bindingAt (Binds s _) Z = s
 bindingAt (Binds _ rest) (S k) = bindingAt rest k
 
 -- A region's size from its closure at its path.
-regionAt : SizeEnv -> Bindings {r} renv -> Outcome (Closure {r} q at) -> Size
+regionAt : SizeEnv -> Bindings {r} renv -> Outcome (Closure {r} q at_) -> Size
 regionAt sz env (Done (Consistent f)) = regionSize (MkAtomSizes (bindingAt env) sz.callRows sz.relationRows) f
 -- two distinct canonical constants in one class: the region has no row
 regionAt _ _ (Done (EmptyRegion _)) = noRows

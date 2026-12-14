@@ -45,8 +45,8 @@ record ProvedProgram {0 r : Roster} (0 views : (PolicyViews r)) where
 ||| An endpoint whose every program, in its members' order, is proved for its principal. Minted by `proveEndpoint`
 ||| alone, from the program proofs.
 export
-data EndpointProof : (endpoint : DeclPath) -> (principal : DeclPath) -> (0 programs : List ProgramRef) -> Type where
-  MkEndpointProof : EndpointProof endpoint principal programs
+data EndpointProof : (endpoint : DeclPath) -> (principal_ : DeclPath) -> (0 programs_ : List ProgramRef) -> Type where
+  MkEndpointProof : EndpointProof endpoint principal_ programs_
 
 ||| Every app-callable tool of an MCP endpoint whose apps may only read serves a read. Minted by `proveEndpoint` alone.
 export
@@ -213,7 +213,7 @@ proofFor proved principal path = case lookupMap path proved of
   Found ps => findFirst (\pp => pp.principal == principal) ps
   Missing => Missing
 
-isWrite : ProgramAccess vs p ref -> Bool
+isWrite : ProgramAccess vs p ref_ -> Bool
 isWrite access = case payloadOf access of
   ReadPayload _ => False
   WritePayload _ _ => True

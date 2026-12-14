@@ -1823,16 +1823,16 @@ gateLines pr = concatMap one
         ++ endIf
 
 -- A body parameter as its statements read it: the function's own parameter `$j`, or a split read's local by its name.
-bodyParam : Vect ar (BodyParam args) -> Fin ar -> (Sql, SqlPrec)
+bodyParam : Vect ar (BodyParam args_) -> Fin ar -> (Sql, SqlPrec)
 bodyParam bs k = case index k bs of
   FromArg j => (dollar j, PAtom)
   FromLocal _ => (paramVar k, PAtom)
 
 -- Each split read's local, declared as its array type's empty array.
-localDecls : Vect ar (BodyParam args) -> List Line
+localDecls : Vect ar (BodyParam args_) -> List Line
 localDecls = go id
   where
-    go : (Fin n -> Fin ar) -> Vect n (BodyParam args) -> List Line
+    go : (Fin n -> Fin ar) -> Vect n (BodyParam args_) -> List Line
     go _ [] = []
     go at (FromLocal t :: bs) = line (paramVar (at FZ) <~> sqlType t <~> pu PAssign <~> plain PlainEmptyArray <+> semi) ++ go (at . FS) bs
     go at (FromArg _ :: bs) = go (at . FS) bs
@@ -1840,7 +1840,7 @@ localDecls = go id
 ||| A PL/pgSQL body, `DECLARE … BEGIN … END`: the claims entry and the READ COMMITTED guard (SQLSTATE 25Z01) first,
 ||| then the program's gates (GZ004), then the split reads' fills it runs before the lock statement, the lock statement, the statements, each under its own advice, the set-wise checks, and the result.
 export
-fnBodySql : Vect ar (BodyParam args) -> FnBody ev dp ar -> Sql
+fnBodySql : Vect ar (BodyParam args_) -> FnBody ev dp ar -> Sql
 fnBodySql binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
   kw KDeclare <+> nl
     <+> block (line (local LocalKeys <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
@@ -1873,7 +1873,7 @@ fnBodySql binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
     pr = bodyParam binds
 
 export
-printFnBody : Vect ar (BodyParam args) -> FnBody ev dp ar -> String
+printFnBody : Vect ar (BodyParam args_) -> FnBody ev dp ar -> String
 printFnBody binds b = render (fnBodySql binds b)
 
 raiseLines : InternalRaise -> List Line

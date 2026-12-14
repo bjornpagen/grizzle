@@ -48,10 +48,10 @@ data Visibility : Type where
 ||| apps); rendered in one of them, by position; or no view of its own, callable as its visibility says (edge
 ||| `McpToolUi`).
 public export
-data ToolUi : (0 apps : Nat) -> Type where
-  NoUi     : ToolUi apps
-  AppUi    : Fin apps -> Visibility -> ToolUi apps
-  Viewless : Visibility -> ToolUi apps
+data ToolUi : (0 apps_ : Nat) -> Type where
+  NoUi     : ToolUi apps_
+  AppUi    : Fin apps_ -> Visibility -> ToolUi apps_
+  Viewless : Visibility -> ToolUi apps_
 
 ||| One option of a choice field: the value it answers and its title.
 public export
@@ -87,7 +87,7 @@ record Message where
 ||| A tool's confirmation before it runs: none, or a form elicitation, only on a route whose program writes (the index
 ||| is the route's case), asking fields of that program's input.
 public export
-data Confirm : (k : Nat) -> CaseSpec ev k -> Type where
+data Confirm : (k : Nat) -> CaseSpec ev_ k -> Type where
   NoConfirm : Confirm k c
   Elicit    : Grizzle.Emit.Mcp.Message -> (fields : List (ConfirmField k)) -> Confirm k (WriteCase rs bs fp)
 
@@ -103,7 +103,7 @@ record Tool (0 apps : Nat) where
   confirm : Confirm (length (input (program route))) (shape (program route))
 
 ||| A tool's name: its program's.
-toolName : Tool apps -> String
+toolName : Tool apps_ -> String
 toolName t = programName (program (route t))
 
 ||| One source of a CSP list: an origin as the schema wrote it, or a setting the mount binds at deploy, by its name.
@@ -153,15 +153,15 @@ record AppResource where
 ||| Whether an app may call a tool under the endpoint's apps (C-ACCESS's decision): any tool when apps read and write;
 ||| under `apps: reads`, a tool only the model calls, or one whose program reads.
 public export
-data AppLegal : McpApps e -> ToolUi apps -> CaseSpec ev k -> Type where
-  UnderReadsAndWrites : AppLegal AppsReadsAndWrites ui c
+data AppLegal : McpApps e -> ToolUi apps_ -> CaseSpec ev_ k -> Type where
+  UnderReadsAndWrites : AppLegal AppsReadsAndWrites ui_ c
   ModelViewOnly       : AppLegal (AppsReadsOnly ok) (AppUi r ModelOnly) c
   ModelViewlessOnly   : AppLegal (AppsReadsOnly ok) (Viewless ModelOnly) c
-  ReadsOnly           : (0 reads : caseWrites c = False) -> AppLegal (AppsReadsOnly ok) ui c
+  ReadsOnly           : (0 reads : caseWrites c = False) -> AppLegal (AppsReadsOnly ok) ui_ c
 
 ||| A tool legal under its endpoint's apps.
 public export
-ToolLegal : McpApps e -> Tool apps -> Type
+ToolLegal : McpApps e -> Tool apps_ -> Type
 ToolLegal a t = AppLegal a (ui t) (shape (program (route t)))
 
 ||| An endpoint's resources, its texts and its views, of distinct names.
@@ -171,7 +171,7 @@ ResourcesDistinct texts views = Distinct (map userNameText (map textName texts +
 
 ||| Every tool of an endpoint legal under its apps.
 public export
-ToolsLegal : McpApps e -> List (Tool apps) -> Type
+ToolsLegal : McpApps e -> List (Tool apps_) -> Type
 ToolsLegal a tools = All (ToolLegal a) tools
 
 ||| An MCP endpoint's read-only SQL tool as the export states it (edge `McpSqlTool`): its name (its psql login's), the
@@ -251,7 +251,7 @@ fieldValue ms f =
   EObject ([ ("kind", askKind f.ask), ("name", EString (keyText (memberName (index' ms f.member))))
            , ("title", EString f.title), ("description", EString f.fieldDescription) ] ++ askOptions f.ask)
 
-confirmValue : (ms : List InputMember) -> {0 c : CaseSpec ev (length ms)} -> Confirm (length ms) c -> TsExpr
+confirmValue : (ms : List InputMember) -> {0 c : CaseSpec ev_ (length ms)} -> Confirm (length ms) c -> TsExpr
 confirmValue _ NoConfirm = EObject [("kind", EString "none")]
 confirmValue ms (Elicit msg fs) =
   EObject [("kind", EString "elicit"), ("message", EString msg.text), ("fields", EArray (map (fieldValue ms) fs))]
@@ -348,7 +348,7 @@ mcpValue l m =
 
 ||| One tool as the catalogue states it: its name, its title, its input and output schemas (the
 ||| route's own, a page's request included) and whether it writes.
-toolDoc : McpEndpoint lg -> Tool apps -> Json
+toolDoc : McpEndpoint lg -> Tool apps_ -> Json
 toolDoc m t =
   let p = program (route t) in
   JObject [ ("name", JString (toolName t)), ("description", JString t.title)

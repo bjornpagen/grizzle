@@ -146,8 +146,8 @@ record AfterAnchorStmt {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s)
 ||| columns the page's order reads, in that order, each anchor part one of them.
 public export
 data PlannedPage : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Type where
-  NoPage : PlannedPage {r} plan
-  KeysetPage : (after : AfterAnchorStmt {r} plan) -> (cursor : List1 (Attribute r)) -> PlannedPage {r} plan
+  NoPage : PlannedPage {r} plan_
+  KeysetPage : (after : AfterAnchorStmt {r} plan_) -> (cursor : List1 (Attribute r)) -> PlannedPage {r} plan_
 
 export
 record PlannedRead {0 r : Roster} {0 s : CheckedSchema} (0 views : (PolicyViews r)) (plan : IndexPlan s) where
@@ -2884,14 +2884,14 @@ planInputChecks names sp sz w params target (cc :: ccs) ss =
 -- and DmlAdvance), each over its own planned rows: the arrivals' groups, or the new members (the arrivals the member
 -- relation does not hold by its key, read after the locks, so a replay advances nothing). One keyed update an owner,
 -- each member read once: O(1) work per appended member, whatever its family holds.
-planAppend : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
+planAppend : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params_ : List (StmtParam (rosterOf (envOf cs))))
           -> (change : Nat) -> AdvanceDirection -> (a : (AppendReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (appendDemands a ws)
-          -> Outcome (List (PlannedStmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
+          -> Outcome (List (PlannedStmt {r = rosterOf (envOf cs)} ixp (length params_)), Seeks ixp ws)
 planAppend _ _ _ _ _ _ _ NoAppend ss = Done ([], ss)
-planAppend names sp sz w params change direction (Appends fa groups fresh) ss =
+planAppend names sp sz w params_ change direction (Appends fa groups fresh) ss =
   let (gSeeks, rest1) = splitSeeks {xs = groups.demands} ss
       (fSeeks, rest) = splitSeeks {xs = fresh.demands} rest1
-      statement = paramSpelling sp WriterClaims params
+      statement = paramSpelling sp WriterClaims params_
       col = catAttribute sp.catalogue . Authored
       owner = catTable sp.catalogue fa.owner
       group = map (\(m, o) => (col m, col o)) fa.group
@@ -2915,7 +2915,7 @@ planAppend names sp sz w params change direction (Appends fa groups fresh) ss =
       mapOutcome (\advance => (AppendRun change lock :: checks ++ [AppendRun change advance], rest))
         (projected (projectDml statement (DmlAdvance owner (MkOccId fp.nextFree) ix ixName member group (map endOf fa.ends) direction) fp.entry) fOccs)
   where
-    projected : DmlProjection (length params) -> List ((Occurrence {r = rosterOf (envOf cs)}) ixp) -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params))
+    projected : DmlProjection (length params_) -> List ((Occurrence {r = rosterOf (envOf cs)}) ixp) -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params_))
     projected (DmlProjected s a adv) occs = Done (MkStmt s a adv occs [])
     projected (DmlFailed (TermRefused rs)) _ = Refused rs
     projected (DmlFailed (TermInternal ice)) _ = Internal ice
@@ -2927,20 +2927,20 @@ planAppend names sp sz w params change direction (Appends fa groups fresh) ss =
       (_, StepValued v) => AdvanceSum (catAttribute sp.catalogue (Authored v)))
 
 planInsert : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
-          -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (ir : (InsertReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (oneInsertDemands ir ws)
-          -> Outcome (List (PlannedStmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
-planInsert names sp sz w params ir ss =
+          -> (params_ : List (StmtParam (rosterOf (envOf cs)))) -> (ir : (InsertReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (oneInsertDemands ir ws)
+          -> Outcome (List (PlannedStmt {r = rosterOf (envOf cs)} ixp (length params_)), Seeks ixp ws)
+planInsert names sp sz w params_ ir ss =
   let (seeks, afterQuery) = splitSeeks {xs = ir.demands} ss
-      statement = paramSpelling sp WriterClaims params
+      statement = paramSpelling sp WriterClaims params_
       inputs = MkPlanInputs (Val cs) w.path w.scans ir.demands seeks (topSizes sz)
                  sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 in
   andThen (planned w.at (planRel inputs ir.term)) $ \pr =>
   andThen (columnsOf ir.written.attributes) $ \cols =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
-  andThen (planForeignKeys names sp sz w params ir.foreignKeys afterQuery) $ \(checks, afterKeys) =>
-  andThen (planConflict names sp sz w params ir.target ir.conflict afterKeys) $ \(conflict, afterConflict) =>
-  andThen (planInputChecks names sp sz w params ir.target ir.inputChecks afterConflict) $ \(inputChecks, afterChecks) =>
-  andThen (planAppend names sp sz w params ir.change Appending ir.append afterChecks) $ \(appends, rest) =>
+  andThen (planForeignKeys names sp sz w params_ ir.foreignKeys afterQuery) $ \(checks, afterKeys) =>
+  andThen (planConflict names sp sz w params_ ir.target ir.conflict afterKeys) $ \(conflict, afterConflict) =>
+  andThen (planInputChecks names sp sz w params_ ir.target ir.inputChecks afterConflict) $ \(inputChecks, afterChecks) =>
+  andThen (planAppend names sp sz w params_ ir.change Appending ir.append afterChecks) $ \(appends, rest) =>
   andThen (keyIdents ir.head ir.keyColumns) $ \keys =>
   let onKey = case conflict of
         ReplaceByKey attrs _ => ReplaceConflict keys attrs
@@ -2963,17 +2963,17 @@ planInsert names sp sz w params ir ss =
     arityOf keys (BatchInsert _) = InKeyOrder keys
     -- a spelled order's terms over the SELECT's items, given in the written columns' order: a written key column its
     -- item, a computed one its term over the items (each written column by its item)
-    spelledOrder : List1 SqlIdent -> List1 (KeySpelling (rosterOf (envOf cs))) -> List1 (SqlExpr (length params) NotNull) -> Either ProjectionFault (List1 (SqlExpr (length params) NotNull))
+    spelledOrder : List1 SqlIdent -> List1 (KeySpelling (rosterOf (envOf cs))) -> List1 (SqlExpr (length params_) NotNull) -> Either ProjectionFault (List1 (SqlExpr (length params_) NotNull))
     spelledOrder cols (k ::: ks) items = case (keyTerm k, traverseKeys ks) of
         (Right e, Right es) => Right (e ::: es)
         (Left why, _) => Left why
         (_, Left why) => Left why
       where
-        itemOf : SqlIdent -> SqlExpr (length params) NotNull
+        itemOf : SqlIdent -> SqlExpr (length params_) NotNull
         itemOf n = case lookupAssoc n (zip (forget cols) (forget items)) of
           Found e => e
           Missing => EUnqualCol n
-        keyTerm : (KeySpelling (rosterOf (envOf cs))) -> Either ProjectionFault (SqlExpr (length params) NotNull)
+        keyTerm : (KeySpelling (rosterOf (envOf cs))) -> Either ProjectionFault (SqlExpr (length params_) NotNull)
         keyTerm (WrittenKey p) = case indexList p (forget items) of
           Found e => Right e
           Missing => Left (WrittenKeyPast p)
@@ -2981,14 +2981,14 @@ planInsert names sp sz w params ir ss =
           Done e => Right e
           Refused rs => Left (TermRefused rs)
           Internal ice => Left (TermInternal ice)
-        traverseKeys : List (KeySpelling (rosterOf (envOf cs))) -> Either ProjectionFault (List (SqlExpr (length params) NotNull))
+        traverseKeys : List (KeySpelling (rosterOf (envOf cs))) -> Either ProjectionFault (List (SqlExpr (length params_) NotNull))
         traverseKeys [] = Right []
         traverseKeys (x :: xs) = case (keyTerm x, traverseKeys xs) of
           (Right e, Right es) => Right (e :: es)
           (Left why, _) => Left why
           (_, Left why) => Left why
     -- the SELECT's shape: as planned for one row or a query that orders itself, else ordered by its spelled key terms
-    shapeOf : List1 SqlIdent -> (InsertArity (rosterOf (envOf cs))) -> SelectShape (length params)
+    shapeOf : List1 SqlIdent -> (InsertArity (rosterOf (envOf cs))) -> SelectShape (length params_)
     shapeOf _ OneRowInsert = AsPlanned
     shapeOf _ (BatchInsert QueryOrdered) = AsPlanned
     shapeOf cols (BatchInsert (SpelledOrder ks)) = OrderedByItems (spelledOrder cols ks)

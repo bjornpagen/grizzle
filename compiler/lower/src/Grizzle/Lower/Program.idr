@@ -447,11 +447,11 @@ record OwnParams (0 r : Roster) (k : Nat) (root : InputRoot) where
 ||| member, a relation parameter's run of field arrays its relation member (every field, in its heading's order;
 ||| anything else is an internal error, the planner having bound them so), a page's own and a child's parent rows
 ||| (its run of `ParentField`s) as `own` binds them.
-rootParamsOf : (ms : List InputMember) -> (own : OwnParams r (length ms) root) -> List (Fin n, SentParam r)
-            -> Outcome (List (RootParam (length ms) root))
+rootParamsOf : (ms : List InputMember) -> (own : OwnParams r (length ms) root_) -> List (Fin n, SentParam r)
+            -> Outcome (List (RootParam (length ms) root_))
 rootParamsOf ms own ps = traverseO one (runsOf ps)
   where
-    one : Bound r -> Outcome (RootParam (length ms) root)
+    one : Bound r -> Outcome (RootParam (length ms) root_)
     one (BoundScalar n _) = case memberAt ms n of
       Found i => case index' ms i of
         FieldInput _ _ => Done (FromInput i)
@@ -468,7 +468,7 @@ rootParamsOf ms own ps = traverseO one (runsOf ps)
     one BoundParents = own.parents
 
 -- A parameter a statement's root has none of: the planner's error.
-noOwn : Outcome (RootParam k root)
+noOwn : Outcome (RootParam k root_)
 noOwn = ice (Missed (LookupMember MParameter WholeInstallation))
 
 ||| A page's own parameters as a page statement binds them (Codecs' RootParam): its rows the page's size + 1, an

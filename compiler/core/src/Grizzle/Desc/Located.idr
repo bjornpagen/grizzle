@@ -103,9 +103,9 @@ data Member : {0 v : Stratum} -> {0 h : HasKind} -> {0 ts : List Type} -> Fields
 ||| A member of the arm a choice picks, by the arm's position among the sum's arms.
 public export
 data ArmMember : Arms v a tss -> Choice tss -> Type -> Type where
-  ArmLast : {0 arm : ArmSpec v a ts} -> Member arm.fields t -> ArmMember (ALast arm) (Here hs) t
-  ArmHere : {0 arm : ArmSpec v a ts} -> Member arm.fields t -> ArmMember (ACons arm rest) (Here hs) t
-  ArmThere : ArmMember rest c t -> ArmMember (ACons arm rest) (There c) t
+  ArmLast : {0 arm_ : ArmSpec v a ts} -> Member arm_.fields t -> ArmMember (ALast arm_) (Here hs) t
+  ArmHere : {0 arm_ : ArmSpec v a ts} -> Member arm_.fields t -> ArmMember (ACons arm_ rest) (Here hs) t
+  ArmThere : ArmMember rest c t -> ArmMember (ACons arm_ rest) (There c) t
 
 ||| A member of a shape: of a record's fields, or of the arm a choice picks.
 public export

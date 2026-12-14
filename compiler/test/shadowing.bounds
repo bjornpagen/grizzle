@@ -1,0 +1,10 @@
+# Each module's bound on global names it binds implicitly in a type (compiler/test/shadowing.sh): every module not
+# named here holds none. A bound only falls: the owner's commit that renames a binder lowers its line in the same
+# commit, and deletes it at 0.
+# Reserved for their owners' cutovers (MG's ROOT-CUT files; R3-UNFOLD's and N-WRITES' Check.Program).
+Grizzle.Check.Catalogue 7
+Grizzle.Check.Program 4
+Grizzle.Name 1
+Grizzle.Schema.Env 1
+# R4-OPT's BoundsTest, not yet ported to slice 4.
+BoundsTest 3

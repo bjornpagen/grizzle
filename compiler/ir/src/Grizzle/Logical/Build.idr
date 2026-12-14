@@ -519,19 +519,19 @@ missingName _ = spell (Variable 4294967295)
 ||| in their declared order), statement aliases `g_<n>` (a name class no author's name can be: author names hold no
 ||| `_`), and the sum spelling. A statement's half (its rows, parameters, claims, stamp) is its lowering's.
 export
-baseRender : (cat : CheckedSchema) -> SqlNames -> Outcome (CatalogRender (rosterOf (envOf cat)))
-baseRender cat names =
-  let rels = declarations (envOf cat) KRelation
-      relNames = map (\r => (declName (envOf cat) r).name) rels
-      fns = declarations (envOf cat) KFunction
+baseRender : (cat_ : CheckedSchema) -> SqlNames -> Outcome (CatalogRender (rosterOf (envOf cat_)))
+baseRender cat_ names =
+  let rels = declarations (envOf cat_) KRelation
+      relNames = map (\r => (declName (envOf cat_) r).name) rels
+      fns = declarations (envOf cat_) KFunction
       -- each declared function by its name: its layer and its arguments' declared order
-      fnDecls = mapFromList (map (\f => ((declName (envOf cat) f).name, (schemaText (declName (envOf cat) f).schema, map fst (fnSig (envOf cat) f).args))) fns)
-      layers = nub (map (\r => schemaText (declName (envOf cat) r).schema) rels ++ map (\f => schemaText (declName (envOf cat) f).schema) fns) in
+      fnDecls = mapFromList (map (\f => ((declName (envOf cat_) f).name, (schemaText (declName (envOf cat_) f).schema, map fst (fnSig (envOf cat_) f).args))) fns)
+      layers = nub (map (\r => schemaText (declName (envOf cat_) r).schema) rels ++ map (\f => schemaText (declName (envOf cat_) f).schema) fns) in
   andThen (nameMap UserRelation relNames) (\tables =>
     andThen (nameMap UserSchema layers) (\schemas =>
-      andThen (nameMap UserFunction (map (\f => (declName (envOf cat) f).name) fns)) (\fnIdents =>
-        Done (MkCatalogRender names (spellerOf (rosterNames (envOf cat))) (table schemas tables) (\a => spell (attrColumn a))
-          (call fnDecls schemas fnIdents) (sumSpelling names cat) (\n => spell (Alias (cast n)))))))
+      andThen (nameMap UserFunction (map (\f => (declName (envOf cat_) f).name) fns)) (\fnIdents =>
+        Done (MkCatalogRender names (spellerOf (rosterNames (envOf cat_))) (table schemas tables) (\a => spell (attrColumn a))
+          (call fnDecls schemas fnIdents) (sumSpelling names cat_) (\n => spell (Alias (cast n)))))))
   where
     ident : TotalMap String SqlIdent -> String -> SqlIdent
     ident m n = lookupMapOr (missingName n) n m
@@ -539,7 +539,7 @@ baseRender cat names =
     table schemas tables (MkQualName (MkSchemaName l) n) = MkQualIdent (ident schemas l) (ident tables n)
     argNamed : List (String, SqlExpr ar NotNull) -> String -> List (SqlExpr ar NotNull)
     argNamed named a = map Builtin.snd (filter (\p => Builtin.fst p == a) named)
-    call : TotalMap String (String, List String) -> TotalMap String SqlIdent -> TotalMap String SqlIdent -> String -> ScalarTy (rosterOf (envOf cat))
+    call : TotalMap String (String, List String) -> TotalMap String SqlIdent -> TotalMap String SqlIdent -> String -> ScalarTy (rosterOf (envOf cat_))
         -> List (String, SqlExpr ar NotNull) -> SqlExpr ar NotNull
     call fnDecls schemas fnIdents f _ named =
       let (layer, order) = lookupMapOr ("", []) f fnDecls

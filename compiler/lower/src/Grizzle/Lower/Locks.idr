@@ -280,7 +280,7 @@ takeSql sig take = case go take.target of
 ||| function's own variables: no relation, so nothing for a plan to choose), and every other statement's advice is its
 ||| plan's (Plan.Dml.PlanAdvised, minted only by the planner's projections; bug class B10).
 public export
-installationEvidence : RobustPlan cat -> Evidence
+installationEvidence : RobustPlan cat_ -> Evidence
 installationEvidence rp = MkEvidence (\dp, ks, a => (InstallationLocks rp dp ks, a = noAdvice)) PlanAdvised
 
 ||| A bundle's evidence (Compile.Pipeline's coordinated migration): every write function of its installations ordered by
@@ -292,7 +292,7 @@ bundleEvidence = MkEvidence (\dp, ks, a => (BundleLocks dp ks, a = noAdvice)) Pl
 
 ||| An installation's evidence carried to its bundle's: each lock proof kept as its own plan's.
 export
-toBundle : (0 rp : RobustPlan cat) -> Carry (installationEvidence rp) Grizzle.Lower.Locks.bundleEvidence
+toBundle : (0 rp : RobustPlan cat_) -> Carry (installationEvidence rp) Grizzle.Lower.Locks.bundleEvidence
 toBundle rp = MkCarry (\(o, none) => (OwnPlan o, none)) (\u => u)
 
 ||| A program's lock statement. Robust's `orderLocks` builds every LockKey itself from this module's SELECT for exactly
@@ -302,7 +302,7 @@ toBundle rp = MkCarry (\(o, none) => (OwnPlan o, none)) (\u => u)
 ||| id collisions (a collision costs a false wait). Every write and apply function has one; its keys are empty when the
 ||| plan needs no lock for the program. An unresolved take is an ICE.
 export
-lockStatement : (rp : RobustPlan cat) -> {dp : DeclPath} -> (ix : ProgramIx cat dp) -> Signature r
+lockStatement : (rp : RobustPlan cat_) -> {dp : DeclPath} -> (ix : ProgramIx cat_ dp) -> Signature r
              -> Either Ice (PlPgSql.LockStatement (installationEvidence rp) dp)
 lockStatement rp ix sig =
   if all (\r => fst r < lockPointOf rp ix) sig.reads

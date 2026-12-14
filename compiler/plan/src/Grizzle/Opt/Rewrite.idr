@@ -485,14 +485,14 @@ data RaiseSafe : {0 p : PassId} -> RuleOf p -> Rel {r} renv cenv h -> Rel renv c
   DropsTotalArms   : {0 kept : List (Rel {r} renv cenv h)} -> (0 dropped : DroppedTotal (a :: b :: rest) kept)
                   -> RaiseSafe EmptyArm (FacetUnion a b rest m) q'
   AntiRightTotal   : (0 isTot : relGrade right = Total) -> RaiseSafe {r} EmptyDependentJoin (DJoin DAnti left right AntiOut m) q'
-  EmptyBoundTotal  : (0 isTot : relGrade bound = Total) -> RaiseSafe {r} EmptyBinding (Let bound body m) q'
-  DeadBoundTotal   : (0 isTot : relGrade bound = Total) -> RaiseSafe {r} LetDead (Let bound body m) q'
+  EmptyBoundTotal  : (0 isTot : relGrade bound_ = Total) -> RaiseSafe {r} EmptyBinding (Let bound_ body m) q'
+  DeadBoundTotal   : (0 isTot : relGrade bound_ = Total) -> RaiseSafe {r} LetDead (Let bound_ body m) q'
   FusedHeadTotal   : (0 isTot : projGrade bhead = Total)
                   -> RaiseSafe {r} RegionFusion (Let (Join l batoms bsel bhead bsb bm) body m) q'
   OrderKeysTotal   : (0 isTot : orderGrade (specOrder spec) = Total) -> RaiseSafe {r} OrderOfOneRow (OrderLimit input spec m) q'
   CountArgsTotal   : (0 isTot : countArgsGrade g = Total) -> RaiseSafe {r} KeyedAggregation (GroupBy hd input g m) q'
-  ArmPredicateTotal : (0 isTot : exprsGrade {r} {ctx = l :: cenv} {tp = TyBool} sel = Total) -> (0 fate : LeftFate {r} left)
-                   -> RaiseSafe {r} SemijoinOneRow (DJoin k left (Join rh AtomsNil sel p sb rm) out m) q'
+  ArmPredicateTotal : (0 isTot : exprsGrade {r} {ctx = l :: cenv} {tp = TyBool} sel_ = Total) -> (0 fate : LeftFate {r} left)
+                   -> RaiseSafe {r} SemijoinOneRow (DJoin k left (Join rh AtomsNil sel_ p sb rm) out m) q'
   ArmsPredicateTotal : (0 isTot : armsPredicateGrade (a :: b :: rest) = Total) -> (0 fate : LeftFate {r} left)
                     -> RaiseSafe {r} SemijoinOverArms (DJoin k left (FacetUnion a b rest um) out m) q'
   GateRegionTotal  : (0 isTot : relGrade {r} right = Total) -> (0 fate : LeftFate {r} left)
@@ -505,12 +505,12 @@ data RaiseSafe : {0 p : PassId} -> RuleOf p -> Rel {r} renv cenv h -> Rel renv c
   ||| let's bound term is total (the read no longer evaluates L's rows R holds no row for, nor R's rows under them),
   ||| and so are the body's selection and head (the read evaluates them under R's filters). The body's read of the let
   ||| is the bound term itself, in view.
-  ReadsInnerByInclusion : {0 renv, cenv : List (Heading r)} -> {0 l, h : Heading r} -> {0 bound : Rel {r} renv cenv l}
-                       -> {0 body : Rel {r} (l :: renv) cenv h} -> {0 m : MaskOf (maskUnion (relMask bound) (relMask body))}
+  ReadsInnerByInclusion : {0 renv, cenv : List (Heading r)} -> {0 l, h : Heading r} -> {0 bound_ : Rel {r} renv cenv l}
+                       -> {0 body : Rel {r} (l :: renv) cenv h} -> {0 m : MaskOf (maskUnion (relMask bound_) (relMask body))}
                        -> {0 w : Prior} -> {0 incs : List (Holding r w)}
-                       -> (0 ev : Eliminates incs (Let bound body m))
-                       -> (0 boundTot : relGrade {r} bound = Total) -> (0 bodyTot : regionTermsGrade body = Total)
-                       -> RaiseSafe {r} SemijoinByInclusion (Let bound body m) (eliminated ev)
+                       -> (0 ev : Eliminates incs (Let bound_ body m))
+                       -> (0 boundTot : relGrade {r} bound_ = Total) -> (0 bodyTot : regionTermsGrade body = Total)
+                       -> RaiseSafe {r} SemijoinByInclusion (Let bound_ body m) (eliminated ev)
 
 ||| The empty relation of a heading: a region over one constant atom of no row, with the identity head (a bag
 ||| head: no row to remove).
@@ -636,7 +636,7 @@ data KeysKept : Rel {r} renv cenv h -> Rel renv cenv h -> Type where
   EmptiedKeys  : {0 renv, cenv : List (Heading r)} -> {0 hd : (Heading r)} -> {0 q : Rel {r} renv cenv hd}
               -> KeysKept q (emptyOf {renv} {cenv} hd)
   ClosureKeyed : {0 sq : SomeRel r} -> {0 sub : SomeRel r} -> {0 at : RegionAt {r} sq sub} -> {0 outs : List (RegionTerm sq at)}
-              -> (0 unique : UniqueOutput sq at outs) -> KeysKept {r} (GroupBy hd (Join l atoms sel p sb rm) g gm) q'
+              -> (0 unique : UniqueOutput sq at outs) -> KeysKept {r} (GroupBy hd (Join l atoms_ sel_ p sb rm) g gm) q'
 
 ||| Whether every digest link of `ls` is one of `ls'`.
 public export

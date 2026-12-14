@@ -49,11 +49,11 @@ outColumns _                = 0
 -- (`$1` … `$arity`; a body naming its parameters states none), an internals function's refusing PL/pgSQL, or its
 -- author's declared text.
 public export
-data FnSource : (arity : Nat) -> Type where
-  SqlSource    : SqlBody k -> (0 within : LTE k arity) -> FnSource arity
+data FnSource : (arity_ : Nat) -> Type where
+  SqlSource    : SqlBody k -> (0 within : LTE k arity_) -> FnSource arity_
   ||| An internals function that may refuse its call: PL/pgSQL, raising its InternalRaise as its Refusing says.
-  RefusingSource : InternalRaise -> Refusing -> FnSource arity
-  DeclaredBody : FnLanguage -> (text : String) -> (0 noNul : hasNul text = False) -> FnSource arity
+  RefusingSource : InternalRaise -> Refusing -> FnSource arity_
+  DeclaredBody : FnLanguage -> (text : String) -> (0 noNul : hasNul text = False) -> FnSource arity_
   ||| An MCP endpoint's SQL tool's cursor body (Sql.Print.cursorSql), of one parameter, its statements: PL/pgSQL whose
   ||| one variable is its answer's budget in characters.
   CursorSource : (budget : Nat) -> (0 positive : IsSucc budget) -> FnSource 1

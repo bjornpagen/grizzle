@@ -174,8 +174,8 @@ record Entry {0 r : Roster} {0 renv, cenv, out : List (Heading r)} (atoms : Atom
 
 ||| Every atom of a region as an entry, in rule order, in one walk: each atom's index is its place below the top
 ||| atoms (`w`), composed, not rebuilt, per level.
-entriesOf : {0 top : Atoms {r} renv cenv tout} -> (atoms : Atoms renv cenv out) -> AtomsAt q at atoms
-         -> ({0 h : (Heading r)} -> AtomIx atoms h -> AtomIx top h) -> List (Entry top q at) -> List (Entry top q at)
+entriesOf : {0 top : Atoms {r} renv cenv tout} -> (atoms : Atoms renv cenv out) -> AtomsAt q at_ atoms
+         -> ({0 h : (Heading r)} -> AtomIx atoms h -> AtomIx top h) -> List (Entry top q at_) -> List (Entry top q at_)
 entriesOf AtomsNil NoAtomsAt _ acc = acc
 entriesOf (AtomsSnoc rest x) (AtomsAtSnoc t ax) w acc = case atomHeadingOf x of
   MkHeadingOf hx => entriesOf rest t (\ix => w (AtomThere ix)) (MkEntry hx (delay (w AtomHere)) ax :: acc)
@@ -184,8 +184,8 @@ entriesOf (AtomsBuiltin rest _ hd) (AtomsAtBuiltin t _) w acc = entriesOf rest t
 
 ||| The pair found, or none.
 data PairFound : Atoms {r} renv cenv out -> Type where
-  Paired : AtomPair atoms -> PairFound {r} atoms
-  NoPair : PairFound {r} atoms
+  Paired : AtomPair atoms_ -> PairFound {r} atoms_
+  NoPair : PairFound {r} atoms_
 
 ||| The pair of a region's atoms that are one row, the later merged into the earlier, read off their indices: the
 ||| later is the snoc where they part (an index at the top is the outer one). One atom with itself is no pair.
@@ -211,26 +211,26 @@ record Candidate {0 r : Roster} {0 renv, cenv, out : List (Heading r)} (atoms : 
 
 ||| A source's first pair, or none.
 data Found : Atoms {r} renv cenv out -> Type where
-  HasCandidate : Candidate atoms -> Found {r} atoms
-  NoCandidate  : Found {r} atoms
+  HasCandidate : Candidate atoms_ -> Found {r} atoms_
+  NoCandidate  : Found {r} atoms_
 
 ||| The first pair (the later atom ascending in rule order, then the earlier ascending) the closure proves one row. Two
 ||| atoms that are one row read one source, so the atoms are sorted by source (then rule order), O(n log n), and the
 ||| closure is asked only of pairs within a source; a pair is a merge only where its two headings decide equal (two
 ||| reads of one source share a heading; a pair of two headings is none).
-firstSameRow : Facts {r} q at -> (atoms : Atoms renv cenv out) -> AtomsAt q at atoms -> PairFound atoms
-firstSameRow f atoms table =
-  let entries = entriesOf atoms table id []
+firstSameRow : Facts {r} q at_ -> (atoms_ : Atoms renv cenv out) -> AtomsAt q at_ atoms_ -> PairFound atoms_
+firstSameRow f atoms_ table =
+  let entries = entriesOf atoms_ table id []
       sorted = sortBy (\x, y => compare (sourceOf x, atomPosition x.atomAt) (sourceOf y, atomPosition y.atomAt)) entries
   in case foldl earliest NoCandidate (map (\g => scan [] (forget g)) (groupBy (\x, y => sourceOf x == sourceOf y) sorted)) of
-       HasCandidate c => pairOf atoms (force c.later) (force c.earlier)
+       HasCandidate c => pairOf atoms_ (force c.later) (force c.earlier)
        NoCandidate    => NoPair
   where
-    sourceOf : Entry atoms q at -> (AtomSource r)
+    sourceOf : Entry atoms_ q at_ -> (AtomSource r)
     sourceOf e = (atomOf e.atomAt).atomSource
 
     -- the first earlier atom (ascending) one row with `b`, of `b`'s heading
-    tryEarlier : List (Entry atoms q at) -> Entry atoms q at -> Found atoms
+    tryEarlier : List (Entry atoms_ q at_) -> Entry atoms_ q at_ -> Found atoms_
     tryEarlier [] _ = NoCandidate
     tryEarlier (MkEntry ha ia aa :: as) b@(MkEntry hb ib bb) = case sameRowOf f aa bb of
       IsSameRow _ => case decEq ha hb of
@@ -239,14 +239,14 @@ firstSameRow f atoms table =
       _ => tryEarlier as b
 
     -- within one source, in rule order: each later atom against the atoms before it
-    scan : List (Entry atoms q at) -> List (Entry atoms q at) -> Found atoms
+    scan : List (Entry atoms_ q at_) -> List (Entry atoms_ q at_) -> Found atoms_
     scan _ [] = NoCandidate
     scan seen (b :: bs) = case tryEarlier seen b of
       HasCandidate c => HasCandidate c
       NoCandidate    => scan (seen ++ [b]) bs
 
     -- the earlier of two sources' first pairs (by the later atom, then the earlier)
-    earliest : Found atoms -> Found atoms -> Found atoms
+    earliest : Found atoms_ -> Found atoms_ -> Found atoms_
     earliest NoCandidate y = y
     earliest x NoCandidate = x
     earliest (HasCandidate c) (HasCandidate d) =
@@ -329,11 +329,11 @@ groupHead (f :: fs) s (GroupAgg fn e typing rest) =
 
 ||| The grouping terms of an aggregation, as the region over its input holds them: every one (in order), or one the
 ||| region does not hold (a term composed over the region's), which fixes nothing.
-data RegionTerms : (0 q : (SomeRel r)) -> (0 at : RegionAt q sub) -> Type where
-  AllInRegion     : List (RegionTerm q at) -> RegionTerms {r} q at
-  HasComposedTerm : RegionTerms {r} q at
+data RegionTerms : (0 q : (SomeRel r)) -> (0 at_ : RegionAt q sub_) -> Type where
+  AllInRegion     : List (RegionTerm q at_) -> RegionTerms {r} q at_
+  HasComposedTerm : RegionTerms {r} q at_
 
-regionTerms : Facts {r} q at -> List (ViewTerm r) -> RegionTerms q at
+regionTerms : Facts {r} q at_ -> List (ViewTerm r) -> RegionTerms q at_
 regionTerms _ [] = AllInRegion []
 regionTerms f (v :: vs) = case viewTermIn f v of
   NotInRegion => HasComposedTerm

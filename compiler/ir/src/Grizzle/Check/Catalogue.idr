@@ -1261,7 +1261,7 @@ record CheckedFold (s : CheckedSchema) where
   member : Decl (envOf s) KRelation
   owner : Decl (envOf s) KRelation
   monoid : MonoidDesc
-  plane : (ScalarTy r)
+  plane : ScalarTy (rosterOf (envOf s))
   admits : Carries monoid plane
   step : FoldStep s member monoid
   pair : FoldPair s member

@@ -298,9 +298,9 @@ viewPlanName o = spell (SubplanName o.occNumber)
 public export
 record Enclosing {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
   constructor MkEnclosing
-  {0 fv : Nat}
-  {width : Nat}
-  region : JoinRegion {r} ip fv width
+  {0 enclosedFv : Nat}
+  {enclosedWidth : Nat}
+  region : JoinRegion {r} ip enclosedFv enclosedWidth
 
 ||| The alias a region relation is read under: its occurrence's, or its fence's plan name.
 relAlias : RegionRel {r} ip fv n -> Out SqlIdent
@@ -353,18 +353,18 @@ sortExpr _ (SortOutput l) = Right (EUnqualCol l)
 ||| enclosing the fence (the next of `regions`), which the LATERAL subquery reads by its own alias.
 occurrenceColumn : {0 ar : Nat} -> List (Enclosing {r} ip) -> OccId -> SqlIdent -> Out (SqlExpr ar NotNull)
 occurrenceColumn [] o _ = Left (ColumnNotExposed o)
-occurrenceColumn {r} (MkEnclosing {fv} {width} rg :: outer) o c =
-  case holderOf (everyRel width) of
+occurrenceColumn {r} (MkEnclosing {enclosedFv = fv} {enclosedWidth = width_} rg :: outer) o c =
+  case holderOf (everyRel width_) of
     Left why => Left why
     Right (Found k) => colExpr rg (MkColRef k o c)
     Right Missing => occurrenceColumn outer o c
   where
-    exposedBy : RegionRel {r} ip fv width -> Out (List (OccId, SqlIdent))
+    exposedBy : RegionRel {r} ip fv width_ -> Out (List (OccId, SqlIdent))
     exposedBy rr = case rr.source of
       FencedRel sig _ => Right sig.exposes
       _ => Right rr.columns
 
-    holderOf : List (Fin width) -> Out (Lookup (Fin width))
+    holderOf : List (Fin width_) -> Out (Lookup (Fin width_))
     holderOf [] = Right Missing
     holderOf (k :: ks) = case exposedBy (index k rg.rels) of
       Left why => Left why
@@ -660,10 +660,10 @@ mutual
   ||| items), limited by `limit`. With no key it is one row, also over no input, but where it holds a mean, min or max,
   ||| which has a value only over some row: then it is that row where the input holds one (HAVING count(*) > 0), none
   ||| where it holds none, as an absent value is an absent row.
-  groupedStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> {inner : Heading r} -> ProblemPlan {r} ip inner -> GroupItems {r} inner fs
+  groupedStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> {inner_ : Heading r} -> ProblemPlan {r} ip inner_ -> GroupItems {r} inner_ fs
                   -> List (SqlIdent, SortDir) -> (RowLimit r) -> OffsetClause -> Out (SelectStmt ar)
   groupedStatement _ DuplicateItems _ _ _ _ _ = Left ShapeOverGroups
-  groupedStatement {r} st shape {inner} pp items order lim offset =
+  groupedStatement {r} st shape {inner_} pp items order lim offset =
     case grouping pp of
       Left why => Left why
       Right (ctes, over, terms, from, wh) =>
@@ -683,7 +683,7 @@ mutual
           (_, Left why, _) => Left why
           (_, _, Left why) => Left why
     where
-      needsRows : GroupItems {r} inner gs -> Bool
+      needsRows : GroupItems {r} inner_ gs -> Bool
       needsRows NoGroupItems = False
       needsRows (GroupKeyItem _ _ rest) = needsRows rest
       needsRows (GroupCountItem _ _ rest) = needsRows rest
@@ -701,7 +701,7 @@ mutual
         (t :: _) => t
         [] => Left (GroupItemPast k)
 
-      selectOf : List (Out (SqlExpr ar NotNull)) -> Bool -> GroupItems {r} inner gs -> Out (List (SqlExpr ar NotNull, SqlIdent))
+      selectOf : List (Out (SqlExpr ar NotNull)) -> Bool -> GroupItems {r} inner_ gs -> Out (List (SqlExpr ar NotNull, SqlIdent))
       selectOf _ _ NoGroupItems = Right []
       selectOf ts keyed (GroupKeyItem l c rest) =
         andThen (termAt ts (colPos c)) (\e => map ((e, l) ::) (selectOf ts keyed rest))
@@ -736,7 +736,7 @@ mutual
       -- the rows grouped: the problem's FROM and WHERE (its terms its select list's); a nested child's (UnderParents)
       -- led by its parent-row number, which it groups by. A grouping of no key under parents would be one row per
       -- parent also over no row of its own, which a join over the parent rows does not give: a form not planned.
-      grouping : ProblemPlan {r} ip inner
+      grouping : ProblemPlan {r} ip inner_
               -> Out (List (Cte ar), GroupedOver ar, List (Out (SqlExpr ar NotNull)), List (FromItem ar), WhereClause ar)
       grouping p = case shape of
         UnderParents =>
@@ -945,7 +945,7 @@ nodeItems {r} rg tgt (Scan k ak) =
         DerivedImport items _ => NoGatherItem view :: map (rerootItem v.name) items
         KeyedDerivedImport items => NoGatherItem view :: map (rerootItem v.name) items
     importItems _ _ = []
-    scanItem : AdviceTarget -> ScanFor {r} ip source -> List AdviceItem
+    scanItem : AdviceTarget -> ScanFor {r} ip source_ -> List AdviceItem
     scanItem t (IndexScan ts) = [IndexScanItem t ts.spelled]
     scanItem t (WholeScan _) = [SeqScanItem t]
     scanItem _ ValuesScan = []

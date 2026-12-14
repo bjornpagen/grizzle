@@ -178,7 +178,7 @@ routeMethod r = case r.at of
 
 ||| The JSON reader of a page request (`R.PageRequest<I, F>`): its input, its size, where it starts, under the input's
 ||| byte budget (`c.page` for keyset and positioned pages, `c.pageBidirectional` for bidirectional ones).
-pageRequestDecoder : PageSpec ev k -> Bits64 -> List (PropKey, Wire) -> TsExpr
+pageRequestDecoder : PageSpec ev_ k -> Bits64 -> List (PropKey, Wire) -> TsExpr
 pageRequestDecoder form maxBytes fs =
   EArrow [param PJson]
     (ERun JsonDecode
@@ -187,13 +187,13 @@ pageRequestDecoder form maxBytes fs =
            (EKit (reader form)
               [local PJson, EKitArrow [paramFor fs PElem] (kitUseFor fs) [] (EObject (jsonMembers ["input"] fs))]) ])
   where
-    reader : PageSpec ev k -> Method JsonKit 2
+    reader : PageSpec ev_ k -> Method JsonKit 2
     reader (BidirectionalSpec _ _ _ _ _) = JPageBidirectional
     reader _ = JPage
 
 ||| A route's input JSON Schema: the program's input; a page's request around it.
 export
-inputSchemaOf : (ProgramSpec ev) -> Json
+inputSchemaOf : (ProgramSpec ev_) -> Json
 inputSchemaOf p = case shape p of
   PageCase f =>
     obj [ ("type", JString "object")
@@ -210,23 +210,23 @@ inputSchemaOf p = case shape p of
           , ("required", JArray (JString "tag" :: map (JString . fst) ms)), ("additionalProperties", JBool False) ]
     cursor : List (String, Json)
     cursor = [("cursor", obj [("type", JString "string")])]
-    fromSchema : PageSpec ev k -> Json
+    fromSchema : PageSpec ev_ k -> Json
     fromSchema (BidirectionalSpec _ _ _ _ _) =
       obj [("oneOf", JArray [start "First" [], start "After" cursor, start "Last" [], start "Before" cursor])]
     fromSchema _ = obj [("oneOf", JArray [start "First" [], start "After" cursor])]
 
 ||| A nested read's row schema: its fields, then each child's, a Many child an array of its rows, a One child its row;
 ||| every member required, no other.
-nestedSchema : List (PropKey, Wire) -> List (ChildSpec ev k) -> Json
+nestedSchema : List (PropKey, Wire) -> List (ChildSpec ev_ k) -> Json
 nestedSchema fs [] = objectSchema fs
 nestedSchema fs kids@(_ :: _) =
   obj [ ("type", JString "object"), ("properties", obj (propertySchemas fs ++ kidSchemas kids))
       , ("required", JArray (map (JString . keyText . fst) fs ++ kidNames kids)), ("additionalProperties", JBool False) ]
   where
-    kidNames : List (ChildSpec ev k) -> List Json
+    kidNames : List (ChildSpec ev_ k) -> List Json
     kidNames [] = []
     kidNames (MkChildSpec key _ _ _ _ :: rest) = JString (keyText key) :: kidNames rest
-    kidSchemas : List (ChildSpec ev k) -> List (String, Json)
+    kidSchemas : List (ChildSpec ev_ k) -> List (String, Json)
     kidSchemas [] = []
     kidSchemas (MkChildSpec key One _ out grand :: rest) = (keyText key, nestedSchema out grand) :: kidSchemas rest
     kidSchemas (MkChildSpec key Many _ out grand :: rest) =
@@ -236,7 +236,7 @@ nestedSchema fs kids@(_ :: _) =
 
 ||| A route's output JSON Schema: a read's row or rows, a page of rows with its edges, a write's read-back.
 export
-outputSchemaOf : (ProgramSpec ev) -> Json
+outputSchemaOf : (ProgramSpec ev_) -> Json
 outputSchemaOf p = case shape p of
   ReadCase One _ kids  => nestedSchema (output p) kids
   ReadCase Many _ kids => obj [("type", JString "array"), ("items", nestedSchema (output p) kids)]
@@ -261,7 +261,7 @@ outputSchemaOf p = case shape p of
 
 ||| A route's `authorize`: the edge's typed helper for its case over the program, its role and its JSON codecs. The
 ||| case is the route's (`routable`), so a load or a watch has no clause.
-authorizeOf : LoginSpec -> String -> (p : (ProgramSpec ev)) -> (0 _ : RouteCase (shape p)) -> TsExpr
+authorizeOf : LoginSpec -> String -> (p : (ProgramSpec ev_)) -> (0 _ : RouteCase (shape p)) -> TsExpr
 authorizeOf l role p routable = go (shape p) routable
   where
     prog : TsExpr
@@ -274,10 +274,10 @@ authorizeOf l role p routable = go (shape p) routable
     rowOut = jsonRecordEncoder (output p)
 
     ||| A read's row as JSON, its children nested.
-    readOut : List (ChildSpec ev k) -> TsExpr
+    readOut : List (ChildSpec ev_ k) -> TsExpr
     readOut kids = nestedJsonEncoder (output p) kids
 
-    go : (c : CaseSpec ev k) -> (0 _ : RouteCase c) -> TsExpr
+    go : (c : CaseSpec ev_ k) -> (0 _ : RouteCase c) -> TsExpr
     go (ReadCase One _ kids) RouteRead =
       ERun AuthorizeRead [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), readOut kids]
     go (ReadCase Many _ kids) RouteRead =
@@ -308,12 +308,12 @@ authorizeOf l role p routable = go (shape p) routable
 ||| page's request envelope around it (Codecs' `maxBodyBytes`), so the edge's 413 never refuses a body the encoder
 ||| admits.
 export
-bodyBytesOf : (ProgramSpec ev) -> Bits64
+bodyBytesOf : (ProgramSpec ev_) -> Bits64
 bodyBytesOf p = case shape p of
   PageCase f => maxBodyBytes (maxInputBytes p) (inputFields (input p)) (pageEnvelopeBytes (cursorOf f))
   _ => maxBodyBytes (maxInputBytes p) (inputFields (input p)) 0
   where
-    cursorOf : PageSpec ev k -> List (PropKey, ScalarWire)
+    cursorOf : PageSpec ev_ k -> List (PropKey, ScalarWire)
     cursorOf (KeysetSpec _ _ k) = forget k
     cursorOf (BidirectionalSpec _ _ _ _ k) = forget k
     cursorOf (PositionedSpec _ m w _) = [(m, w)]

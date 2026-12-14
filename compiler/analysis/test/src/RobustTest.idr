@@ -115,11 +115,11 @@ showLocks : List (Nat, Held) -> String
 showLocks [] = "no locks"
 showLocks hs = concat (intersperse ", " (map showHeld hs))
 
-holdsOk : PlanCheck cat plan -> Bool
+holdsOk : PlanCheck cat plan_ -> Bool
 holdsOk (PlanHolds _ _) = True
 holdsOk _ = False
 
-checkName : PlanCheck cat plan -> String
+checkName : PlanCheck cat plan_ -> String
 checkName (PlanHolds _ _) = "holds"
 checkName (NotRobust _) = "not robust"
 checkName (RowOrderBroken _ _) = "row order broken"

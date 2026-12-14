@@ -371,12 +371,12 @@ Eq MatchFlag where
 public export
 record PatternFlags where
   constructor MkPatternFlags
-  s : Bool
+  dotAll : Bool
 
 ||| The flags' wire texts, in their canonical order.
 public export
 patternFlagTexts : PatternFlags -> List String
-patternFlagTexts f = if f.s then ["s", "u"] else ["u"]
+patternFlagTexts f = if f.dotAll then ["s", "u"] else ["u"]
 
 ||| An arkregex pattern: its source and its flags (a set).
 public export
@@ -2129,15 +2129,15 @@ mkSpanTable files spans = case (checkBool (ascendingFrom AtFirst (fileNodes file
 ||| description written alike, whose count its type does not show).
 public export
 spansWithin : {m : Nat} -> SpanTable n -> Lookup (SpanTable m)
-spansWithin (MkSpanTable files spans _ _) = case respan spans of
-    Found spans' => case mkSpanTable files spans' of
+spansWithin (MkSpanTable fs spans _ _) = case respan spans of
+    Found spans' => case mkSpanTable fs spans' of
       IsSpanTable t => Found t
       _ => Missing
     Missing => Missing
   where
-    respan : List (NodeSpan n (length files)) -> Lookup (List (NodeSpan m (length files)))
+    respan : List (NodeSpan n (length fs)) -> Lookup (List (NodeSpan m (length fs)))
     respan [] = Found []
-    respan (s :: ss) = case (mkNodeSpan {nodes = m} {files = length files} s.node s.file s.line s.column, respan ss) of
+    respan (s :: ss) = case (mkNodeSpan {nodes = m} {files = length fs} s.node s.file s.line s.column, respan ss) of
       (Found x, Found xs) => Found (x :: xs)
       _ => Missing
 

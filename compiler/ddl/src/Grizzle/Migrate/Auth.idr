@@ -232,14 +232,14 @@ memberKey AuthFills t = targetText (MkTarget t)
 
 ||| A name given twice within one member's `names` (each with its path), the later one refused. O(n log n).
 twice : (m : AuthMember) -> List (JsonPath, AuthMemberTarget m) -> List Refusal
-twice member = go emptyMap
+twice member_ = go emptyMap
   where
-    go : TotalMap String () -> List (JsonPath, AuthMemberTarget member) -> List Refusal
+    go : TotalMap String () -> List (JsonPath, AuthMemberTarget member_) -> List Refusal
     go _ [] = []
     go seen ((p, n) :: rest) =
-      let k = memberKey member n in
+      let k = memberKey member_ n in
       if memberMap k seen
-         then MkRefusal (InAuthorization p) (AuthorizationNameTwice member n) :: go seen rest
+         then MkRefusal (InAuthorization p) (AuthorizationNameTwice member_ n) :: go seen rest
          else go (insertMap k () seen) rest
 
 setOf : List String -> TotalMap String ()

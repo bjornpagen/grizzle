@@ -63,7 +63,7 @@ kindOf ps k = both (both (programIn ps k.due) (programIn ps k.expired)) (both (e
   `andThen` \((q, x), (d, f)) => Done (propKey k.kind.text, record' [("due", q), ("expired", x), ("done", d), ("failed", f)])
 
 ||| A cron field's mask, its bit `v` the value `v` (a bigint: a minute's mask passes 2^53).
-maskOf : CronField valid -> Typed
+maskOf : CronField valid_ -> Typed
 maskOf f = (EBigint (cast f.mask), TBigint)
 
 ||| A scheduled root: its name, its request program, its cron's masks and its members.
