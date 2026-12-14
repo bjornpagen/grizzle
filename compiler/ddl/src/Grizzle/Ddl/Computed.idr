@@ -13,6 +13,8 @@ import Grizzle.Logical.Sql
 import Grizzle.Logical.Tuple
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Schema.Computed
+import Grizzle.Logical.Computed
+import Grizzle.Scalar.Registry
 
 %default total
 
@@ -27,3 +29,14 @@ export
 computedColumnSql : {s : CheckedSchema} -> {r : Decl s DeclRelation} -> CatalogRender -> (c : Column s r)
                  -> Lookup (Outcome (SqlExpr NotNull))
 computedColumnSql render c = roleSql render (columnRole c)
+
+||| The registry functions a relation's computed columns apply, every one at every depth (Logical.Computed's fnsOf over
+||| each column's checked term): what the installation's helpers are read from (Scalar.Helpers' helpersOf).
+export
+computedFns : {s : CheckedSchema} -> (r : Decl s DeclRelation) -> List ScalarFn
+computedFns r = concatMap fnsIn (neToList (columns r))
+  where
+    fnsIn : Column s r -> List ScalarFn
+    fnsIn c = case columnRole c of
+      Computed rt => fnsOf rt.term
+      _ => []

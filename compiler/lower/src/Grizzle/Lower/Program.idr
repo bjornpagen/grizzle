@@ -68,6 +68,8 @@ import Grizzle.Desc.History
 import Grizzle.Check.Codebook
 import Grizzle.Ddl.EnumCodes
 import Grizzle.Ddl.Role
+import Grizzle.Scalar.Registry
+import Grizzle.Scalar.Helpers
 import Grizzle.Ddl.Functions
 import Grizzle.Ddl.Access
 import Grizzle.Migrate.AdminFunctions
@@ -800,8 +802,28 @@ lowerParts ls cb sp pc =
                          Missing => [])
         (nub (concatMap (\w => map writePrincipal (neToList (writeProofs w))) (plannedWrites pc)))
 
+-- The writer roles granted INSERT or UPDATE on a table, each once: the roles that compute its generated columns.
+writersOf : QualIdent -> List (DbObject lockEv) -> List (RoleRef WriterRole)
+writersOf t os = nubBy (\a, b => roleIdent a == roleIdent b) (concatMap writer os)
+  where
+    writer : DbObject lockEv -> List (RoleRef WriterRole)
+    writer (DbGrant WriterRole (GrantInsert _ q _ w)) = if q == t then [w] else []
+    writer (DbGrant WriterRole (GrantUpdate _ q _ w)) = if q == t then [w] else []
+    writer _ = []
+
+||| The installation's helpers (Scalar.Helpers' helpersOf over every computed term's functions), each minted in its
+||| internals schema (Ddl.Function.mintHelper), EXECUTE to the writer roles of every relation whose computed term calls
+||| it (`authority`'s INSERT and UPDATE grants name them).
+helperObjects : CheckedSchema -> CatalogRender -> RootName -> (authority : List (DbObject lockEv)) -> List (DbObject lockEv)
+helperObjects cs render root authority =
+  let rels = map (\r => (computedFns r, writersOf (render.catTable (declName r)) authority)) (declarations cs DeclRelation)
+      callers = \h => nubBy (\a, b => roleIdent a == roleIdent b)
+                        (concatMap (\(fs, ws) => if elem h (concatMap fnHelpers fs) then ws else []) rels) in
+  map (\d => DbFunction (mintHelper (spellIn (InternalsSchema root) (Fixed d.helper)) d (callers d.helper)))
+    (helpersOf (concatMap fst rels))
+
 -- The objects of an installation, in creation order: its roles and logins, its internals (Migrate.AdminFunctions'
--- internalsObjects: the internals schema, role, tables, functions and each login's USAGE), its layers' objects (Ddl.Objects, over the
+-- internalsObjects: the internals schema, role, tables, functions and each login's USAGE), the helpers its computed terms call, its layers' objects (Ddl.Objects, over the
 -- planner's index plan and the storage decided once), the enumerated types' domains, their authority
 -- (Ddl.Access: row security, grants and policies, from the policy views the access proofs hold) and the write
 -- functions: the roles and memberships, the internals, the schemas, the domains, the tables, the foreign keys, the
@@ -812,7 +834,7 @@ objectsOf cs ls views sp render ip cb ps =
   andThen (tupleChecks render (relationsIR ls)) (\tc =>
   andThen (authorityObjects render (relationsIR ls) ps.roles views) (\authority =>
   mapOutcome (\os =>
-      ps.roleObjects ++ internalsObjects ps.root ps.logins ++ map DbSchema os.schemas
+      ps.roleObjects ++ internalsObjects ps.root ps.logins ++ helperObjects cs render ps.root authority ++ map DbSchema os.schemas
         ++ map DbDomain os.domains ++ map DbTable os.tables
         ++ map DbForeignKey os.foreignKeys ++ map DbIndex os.indexes ++ authority ++ ps.functions)
     (schemaObjects cs cb render tc ip sp)))

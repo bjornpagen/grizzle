@@ -249,12 +249,14 @@ data Refusing : Type where
   Moved       : UpdateStmt -> Refusing
 
 ||| An internals function's body (N-MIGRATE's Migrate.AdminFunctions builds each): `Answer q`, a read (SQL, STABLE),
-||| `q`'s value or its rows; or `Refuses r how`, which raises `r` (under Name.raiseSqlstate and Name.raiseConstraint of
-||| that one value) as `how` says and otherwise answers true. Its language and volatility follow from its arms
-||| (Ddl.Function's mintInternal), never stated beside them.
+||| `q`'s value or its rows; `Writes w`, one statement that writes (SQL, VOLATILE), its RETURNING the function's value
+||| (none for a void function); or `Refuses r how`, which raises `r` (under Name.raiseSqlstate and
+||| Name.raiseConstraint of that one value) as `how` says and otherwise answers true. Its language and volatility
+||| follow from its arms (Ddl.Function's mintInternal), never stated beside them.
 public export
 data InternalBody : Type where
   Answer  : SelectStmt -> InternalBody
+  Writes  : SqlBody -> InternalBody
   Refuses : InternalRaise -> Refusing -> InternalBody
 
 ||| The message an internals refusal is raised with (its SQLSTATE and constraint identify it; this is for people).

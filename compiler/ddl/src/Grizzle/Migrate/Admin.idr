@@ -237,7 +237,9 @@ digestLength t c = check t c (EBinOp OpEq (EFnCall (Catalog FnOctetLength) [unqu
 ||| - `installation`: one row (its key `true`, by CHECK), its state (ready or migrating) and advice mode (Off or On);
 ||| - `accepted_contract`: the installation contracts the installation accepts;
 ||| - `binding_lease`: one row per leased binding (deployment, login, member), live while it exists;
-||| - `plan_verdict`: the verifier's verdict per mode and statement.
+||| - `plan_verdict`: the verifier's verdict per mode and statement;
+||| - `cache_probe`: one row (its key `true`, by CHECK), the counter `n` the cache probe reads and `cache_probe_bump`
+|||   moves, written at install and by nothing else, so a binding that answers the same `n` across a bump caches reads.
 export
 internalTables : RootName -> List TableObj
 internalTables r =
@@ -258,7 +260,8 @@ internalTables r =
   , table r TableBindingLease (MkNonEmpty (ColDeployment, text) [(ColLogin, text), (ColMember, bytea)])
       (PlainKey (MkNonEmpty (colOf ColDeployment) [colOf ColLogin, colOf ColMember]) Refl) []
   , table r TablePlanVerdict (MkNonEmpty (ColMode, text) [(ColStatement, text), (ColVerdict, text), (ColNotes, TyArray text)])
-      (PlainKey (MkNonEmpty (colOf ColMode) [colOf ColStatement]) Refl) [] ]
+      (PlainKey (MkNonEmpty (colOf ColMode) [colOf ColStatement]) Refl) [] 
+  , table r TableCacheProbe (MkNonEmpty (ColId, TyBuiltin TBool) [(ColCount, int8)]) (one ColId) [check TableCacheProbe ColId (unqual ColId)] ]
 
 fkey : RootName -> InternalTable -> InternalColumn -> InternalTable -> InternalColumn -> ForeignKeyObj
 fkey r t c target tc =
@@ -323,11 +326,15 @@ historyReceipt r =
   MkAdminStmt (BodyInsert (insertOf r TableMigrationHistory (ColOrdinal ::: [ColFolder, ColFile, ColDigest]) (EParam 0 ::: [EParam 1, EParam 2, EParam 3])))
     [int8, text, text, bytea] []
 
-||| The first folder's installation row: ready, under the advice mode ($1). A second meets the key (23505).
+||| The first folder's installation row, ready, under the advice mode ($1), and the cache probe's one row at 0, in one
+||| statement. A second meets either key (23505).
 export
 historyInstall : RootName -> AdminStmt
 historyInstall r =
-  MkAdminStmt (BodyInsert (insertOf r TableInstallation (ColId ::: [ColState, ColAdviceMode]) (ELit (LitBool True) ::: [stateLit Ready, EParam 0])))
+  let probe = MkCte (spell (SubplanName 1)) [] CteDefault
+                (BodyInsert (insertOf r TableCacheProbe (ColId ::: [ColCount]) (ELit (LitBool True) ::: [ELit (LitInt 0)]))) in
+  MkAdminStmt (BodyInsert (MkInsertStmt [probe] (tableOf r TableInstallation) alias (map colOf (ColId ::: [ColState, ColAdviceMode]))
+    (InsertValues ((ELit (LitBool True) ::: [stateLit Ready, EParam 0]) ::: [])) NoConflict NoRowsReturned))
     [text] []
 
 -- `transition(from, to)` for one move: its states from moveStates, so no caller can state an edge the machine lacks.

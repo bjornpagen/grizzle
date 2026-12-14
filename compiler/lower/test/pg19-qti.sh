@@ -195,6 +195,32 @@ if [ -f "$g/timeback.ddl.sql" ]; then
 	echo "pg19-qti: modulePathsOf answers exactly the requested configuration's paths, as its reader"
 fi
 
+# An installed helper (Scalar.Helpers, minted by Lower.Program's helperObjects): MediaAddress's urlDigest is computed
+# from a text url, sha256 over the helper utf8_bytes, which PostgreSQL runs as the role writing the row and checks
+# EXECUTE on. The loader's writer role writes a row and its digest is SHA-256 of the url's UTF-8 bytes; the same write
+# with the writer's EXECUTE revoked is refused 42501, so the grant the lowering minted is the one the write needs.
+g="$here/golden/helper"
+if [ -f "$g/timeback.ddl.sql" ]; then
+	# The media cases hold the same installation's roles (cluster-wide): they are retired first.
+	cleanup; dbs=(); roles=()
+	install helper "$g/timeback.ddl.sql"
+	writer='SET ROLE "w__TimebackLists__timeback_loader_app_loader"'
+	add() { psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -c "$writer" -c "INSERT INTO \"TimebackStored\".\"MediaAddress\" (url, verdict) VALUES ('$1', 0)" 2>&1; }
+	add 'https://example.test/é' >/dev/null
+	got=$(run "$d" -c "SELECT (\"urlDigest\" = sha256(convert_to(url, 'UTF8')))::text FROM \"TimebackStored\".\"MediaAddress\"")
+	if [ "$got" != "true" ]; then
+		printf 'pg19-qti: the writer wrote no row whose digest is its url'"'"'s SHA-256: %s\n' "$got" >&2
+		exit 1
+	fi
+	run "$d" -c 'REVOKE EXECUTE ON FUNCTION "__grizzle__TimebackLists".utf8_bytes(text) FROM "w__TimebackLists__timeback_loader_app_loader"'
+	out=$(add 'https://example.test/b' || true)
+	if ! grep -q "permission denied for function utf8_bytes" <<<"$out"; then
+		printf 'pg19-qti: a writer without EXECUTE on the helper was not refused:\n%s\n' "$out" >&2
+		exit 1
+	fi
+	echo "pg19-qti: the loader's writer computes a text url's digest through the installed helper, and needs its EXECUTE"
+fi
+
 # A refusal's DETAIL round trip: the keys a write function gathers (Sql.Print's keysInto, its composite texts sorted,
 # raised as `__keys::text`), one row and six rows holding bytea, commas, quotes, a newline, a backslash, parentheses and
 # braces, read by packages/run's kit.detailKeys exactly as PostgreSQL reads that array back (unnest).

@@ -200,7 +200,8 @@ intervalUnder : Guards -> Expr ctx t -> Interval
 intervalUnder env e = (fst (factOf env e)).argInterval
 
 mutual
-  -- Every registry function a term applies, at every depth.
+  ||| Every registry function a term applies, at every depth.
+  export
   fnsOf : Expr ctx t -> List ScalarFn
   fnsOf (EApply f as) = f :: argsFns as
   fnsOf (ECall _ _ as) = namedFns as

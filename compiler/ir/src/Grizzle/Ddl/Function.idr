@@ -5,6 +5,7 @@ module Grizzle.Ddl.Function
 
 import Data.List
 import Data.List1
+import Data.Nat
 import Grizzle.Base.Prelude
 import Grizzle.PgAxiom
 import Grizzle.Types
@@ -12,6 +13,7 @@ import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Name
 import Grizzle.Ddl.Role
+import Grizzle.Scalar.Helpers
 
 %default total
 
@@ -89,9 +91,9 @@ mintWriteAccessor : (name : QualIdent) -> (domain : QualIdent) -> SelectStmt -> 
 mintWriteAccessor n d q ws = MkFunctionObj n [] (ResultType (TyNamed d)) Refl Stable Invoker (SqlSource (BodySelect q)) (map roleIdent ws)
 
 ||| An internals function (N-MIGRATE's Migrate.AdminFunctions states each): SECURITY DEFINER owned by the internals
-||| role, callable by `callers` (the logins, or none for one only `grizzle migrate` calls). Its language and volatility
-||| are its body's: an Answer is STABLE SQL; a Fenced refusal STABLE PL/pgSQL; a WriteFenced or Moved one VOLATILE
-||| PL/pgSQL (PostgreSQL refuses DML in a non-volatile function).
+||| role, callable by `callers` (the logins, the watch hub's, or none for one only `grizzle migrate` calls). Its
+||| language and volatility are its body's: an Answer is STABLE SQL; a Writes VOLATILE SQL; a Fenced refusal STABLE
+||| PL/pgSQL; a WriteFenced or Moved one VOLATILE PL/pgSQL (PostgreSQL refuses DML in a non-volatile function).
 export
 mintInternal : (n : QualIdent) -> (ps : List FnParam) -> (r : FnResult) -> (0 _ : (length ps + outColumns r <= 100) = True)
             -> RoleRef InternalsRole -> InternalBody -> (callers : List (RoleRef LoginRole)) -> FunctionObj
@@ -100,12 +102,33 @@ mintInternal n ps r fits owner body ls =
   where
     volatility : InternalBody -> Volatility
     volatility (Answer _) = Stable
+    volatility (Writes _) = Volatile
     volatility (Refuses _ (Fenced _)) = Stable
     volatility (Refuses _ (WriteFenced _ _)) = Volatile
     volatility (Refuses _ (Moved _)) = Volatile
     source : InternalBody -> FnSource
     source (Answer q) = SqlSource (BodySelect q)
+    source (Writes w) = SqlSource w
     source (Refuses why how) = RefusingSource why how
+
+||| An installed helper (Scalar.Helpers): an IMMUTABLE SQL function, SECURITY INVOKER with no proconfig, its body the
+||| helper's one-row SELECT, callable by exactly `writers`: the roles that evaluate a term calling it. PostgreSQL checks
+||| EXECUTE as the role computing a stored generated column (and a write's check of a supplied computed value runs in
+||| the same writer's function), so they are the writer roles granted INSERT or UPDATE on a relation whose computed
+||| term calls it.
+export
+mintHelper : (name : QualIdent) -> (d : HelperDef) -> (writers : List (RoleRef WriterRole)) -> FunctionObj
+mintHelper n d ws =
+  MkFunctionObj n (map helperParam (helperParams d)) (ResultType d.result) fits Immutable Invoker
+    (SqlSource (BodySelect (helperSelect d))) (map roleIdent ws)
+  where
+    helperParam : (SqlIdent, SqlType) -> FnParam
+    helperParam (p, t) = MkFnParam p t
+
+    0 fits : (length (map helperParam (helperParams d)) + outColumns (ResultType d.result) <= 100) = True
+    fits = rewrite plusZeroRightNeutral (length (map helperParam (helperParams d))) in
+           rewrite lengthMap {f = helperParam} (helperParams d) in
+           rewrite helperParamsLength d in d.fits
 
 -- A declared function is never VOLATILE: it can read, never write, so a program or policy calling it adds no effect.
 public export

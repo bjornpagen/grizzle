@@ -45,28 +45,6 @@ statements r =
 stmtLine : (String, AdminStmt) -> String
 stmtLine (n, s) = n ++ "\t" ++ joinBy "," (map printType s.params) ++ "\t" ++ printBody s.statement
 
-resultText : FnResult -> String
-resultText ResultVoid = "void"
-resultText (ResultType ty) = printType ty
-resultText (ResultSetOf q) = "SETOF " ++ printQual q
-resultText (ResultTable cs) = "TABLE (" ++ joinBy ", " (map (\c => identText c.name ++ " " ++ printType c.type) (neToList cs)) ++ ")"
-
-raiseFields : InternalRaise -> List String
-raiseFields x = [raiseSqlstate x, identText (spell (Fixed (raiseConstraint x)))]
-
--- An internals function as one line for test/pg/admin/admin.test.ts, which states it as N-EMIT's printer will (a SQL function for an
--- answer, PL/pgSQL for a refusing one): `fn <name> <param name type,...> <result> answer <select>`,
--- `fn ... fenced <code> <constraint> <guard select> <write first, or empty>` or `fn ... moved <code> <constraint> <update>`.
-fnLine : InternalFn -> String
-fnLine f =
-  joinBy "\t" ([ "fn", identText (spell (Fixed f.fn))
-                , joinBy "," (map (\p => identText p.name ++ " " ++ printType p.type) f.params), resultText f.result ] ++
-    case f.body of
-      Answer q => ["answer", printSql (StmtSelect q)]
-      Refuses x (Fenced g) => ["fenced"] ++ raiseFields x ++ [printSql (StmtSelect g), ""]
-      Refuses x (WriteFenced i g) => ["fenced"] ++ raiseFields x ++ [printSql (StmtSelect g), printSql (StmtInsert i)]
-      Refuses x (Moved u) => ["moved"] ++ raiseFields x ++ [printSql (StmtUpdate u)])
-
 -- The utility lock: its line has no parameter types, and the PG test runs it unprepared.
 lockLine : RootName -> String
 lockLine r = "lock\t\t" ++ printSql (historyLock r).statement
@@ -79,11 +57,19 @@ webLogin r = MkRoleObj (spell (LoginRole r (case userName "web" of { IsUserName 
 connectGrant : RootName -> DbObject Ev
 connectGrant r = DbGrant LoginRole (GrantConnect (roleRef (webLogin r)))
 
+webRef : RootName -> RoleRef LoginRole
+webRef r = roleRef (webLogin r)
+
+-- The internals functions as the installation prints them (CREATE, PUBLIC revoked, EXECUTE, owner), each one line.
+functionsDdl : RootName -> List String
+functionsDdl r =
+  let owner = the (RoleRef InternalsRole) (roleRef (MkRoleObj (spell (InternalsRole r)) InternalsRole)) in
+  map (\f => joinBy "; " (neToList (printDdl {lockEv = Ev} (DbFunction (functionObject r owner [webRef r] f))))) (internalFunctions r)
+
+-- The test installation's DDL: its login, the login's CONNECT, then every object of its internals, as an installation
+-- creates them (Migrate.AdminFunctions.internalsObjects), one statement a line.
 ddl : RootName -> List String
-ddl r = map (++ ";") (neToList (printDdl {lockEv = Ev} (DbSchema (spell (InternalsSchema r))))) ++
-  concatMap (\o => map (++ ";") (neToList (printDdl {lockEv = Ev} o))) [DbRole (webLogin r), connectGrant r] ++
-  concatMap (\t => map (++ ";") (neToList (printDdl {lockEv = Ev} (DbTable t)))) (internalTables r) ++
-  concatMap (\k => map (++ ";") (neToList (printDdl {lockEv = Ev} (DbForeignKey k)))) (internalForeignKeys r)
+ddl r = concatMap (\o => map (++ ";") (neToList (printDdl {lockEv = Ev} o))) ([DbRole (webLogin r), connectGrant r] ++ internalsObjects r [webRef r])
 
 -- The test's members: each label's, the SHA-256 of `member <label>`.
 memberOf : String -> Digest
@@ -128,8 +114,8 @@ checks r =
   let tables = concat (ddl r)
       stmt = \n => maybe "" (\s => printBody s.statement) (lookup n (statements r))
       lock = printSql (historyLock r).statement
-      fns = map fnLine (internalFunctions r) in
-  [ ("eight internals tables, each with its own primary key", length (internalTables r) == 8 && isInfixOf "generation__pkey" tables)
+      fns = functionsDdl r in
+  [ ("nine internals tables, each with its own primary key", length (internalTables r) == 9 && isInfixOf "generation__pkey" tables)
   , ("a generation's ordinal is its key and its folder unique; its contract is not, so a folder may keep or return to a contract",
       isInfixOf "generation__folder__key" tables && not (isInfixOf "generation__contract__key" tables))
   , ("a contract's id and every member are SHA-256's 32 bytes, by CHECK",
@@ -160,7 +146,7 @@ checks r =
         && isInfixOf "contract_member" lock)
   , ("every state move is one transition call, which raises GZ002 under its own constraint",
       all (\n => isInfixOf "transition(" (stmt n)) ["fence", "rollback", "serveFromReady", "serveRetry"]
-        && any (\l => isInfixOf "\tmoved\tGZ002\tgrizzle__transition\t" l) fns)
+        && any (\l => isInfixOf ".transition(" l && isInfixOf (raised "GZ002" "grizzle__transition") l && isInfixOf "IF NOT FOUND THEN" l) fns)
   , ("install is the one insert of the installation's row", isInfixOf "INSERT" (stmt "install") && not (isInfixOf "ON CONFLICT" (stmt "install")))
   , ("live reads every lease as it stands: no join, no window",
       let s = stmt "live" in isInfixOf "binding_lease" s && not (isInfixOf "WHERE" s) && not (isInfixOf "JOIN" s))
@@ -183,12 +169,12 @@ checks r =
       (case readInstallation "half" ["A"] of { Left (UnknownState "half") => True; _ => False }) &&
       (case readInstallation "ready" [] of { Left AcceptsNothing => True; _ => False }))
   , ("diagnose names a contract no generation holds NotInstalled, never a judgment it cannot make",
-      any (\l => isInfixOf "\tdiagnose\t" l && isInfixOf "NotInstalled" l && not (isInfixOf "Incompatible" l)) fns)
+      any (\l => isInfixOf ".diagnose(" l && isInfixOf "NotInstalled" l && not (isInfixOf "Incompatible" l)) fns)
   , ("the fence and the lease refuse with the fence's code, the transition with its own",
-      length (filter (isInfixOf "\tGZ001\tgrizzle__fence\t") fns) == 2 && length (filter (isInfixOf "\tGZ002\t") fns) == 1)
+      length (filter (isInfixOf (raised "GZ001" "grizzle__fence")) fns) == 2 && length (filter (isInfixOf "GZ002") fns) == 1)
   , ("lease_binding writes its lease before its guard reads, so a lease contending with a migration is checked after its COMMIT",
       case (leaseBinding r).body of { Refuses FenceRefused (WriteFenced _ _) => True; _ => False }
-        && any (\l => isInfixOf "\tlease_binding\t" l && isInfixOf "INSERT INTO" l && isInfixOf "ON CONFLICT" l) fns)
+        && any (\l => isInfixOf ".lease_binding(" l && isInfixOf "INSERT INTO" l && isInfixOf "ON CONFLICT" l) fns)
   , ("the fence reads only, and the transition moves the row from its source state or raises",
       (case (fence r).body of { Refuses FenceRefused (Fenced _) => True; _ => False })
         && (case (transition r).body of { Refuses TransitionRefused (Moved _) => True; _ => False }))
@@ -199,18 +185,33 @@ checks r =
         && isInfixOf "format(E''GRANT CONNECT ON DATABASE %I TO %I'', pg_catalog.current_database(), E''l__Shop__web'')" tables
         && isInfixOf "format(E''REVOKE CONNECT ON DATABASE %I FROM %I'', pg_catalog.current_database(), E''l__Shop__web'')" (printDrop {lockEv = Ev} (connectGrant r)))
   , ("the internals handshake() answers the recorded advice mode alone: a definer cannot read the session's settings",
-      any (\l => isInfixOf "\thandshake\t" l && isInfixOf "TABLE (recorded text)" l) fns)
+      any (\l => isInfixOf ".handshake()" l && isInfixOf "RETURNS TABLE (recorded text)" l) fns)
   , ("the handshake statement reads every fact as the calling session, in the order packages/run reads, from one list",
       let h = stmtText (handshakeStmt r) in
       isInfixOf "current_setting(E'plan_cache_mode')" h && isInfixOf "AS recorded" h && isInfixOf "AS stash" h
-        && map name (stmtColumns (handshakeStmt r)) == map handshakeText (forget allHandshakeFacts)) ]
+        && map name (stmtColumns (handshakeStmt r)) == map handshakeText (forget allHandshakeFacts))
+  , ("the cache probe is one row, written by install in the installation row's own statement, its counter moved only by cache_probe_bump (VOLATILE SQL, one UPDATE answering the new count) and read by the login itself, which may SELECT that column alone",
+      isInfixOf "cache_probe__id__check" tables && isInfixOf "\"__grizzle__Shop\".cache_probe" (stmt "install")
+        && any (\l => isInfixOf ".cache_probe_bump()" l && isInfixOf "RETURNS int8 LANGUAGE sql VOLATILE SECURITY DEFINER" l
+                      && isInfixOf "RETURNING g__0.n" l && isInfixOf "TO \"l__Shop__web\"" l) fns
+        && isInfixOf "GRANT SELECT (n) ON TABLE \"__grizzle__Shop\".cache_probe TO \"l__Shop__web\"" tables
+        && isInfixOf "FROM \"__grizzle__Shop\".cache_probe" (stmtText (cacheProbeReadStmt r)))
+  , ("record_plan_verdict replaces the verdict a mode and statement hold (VOLATILE SQL, one upsert), callable by the logins",
+      any (\l => isInfixOf ".record_plan_verdict(" l && isInfixOf "LANGUAGE sql VOLATILE" l
+                   && isInfixOf "ON CONFLICT (mode, statement) DO UPDATE SET verdict = excluded.verdict, notes = excluded.notes" l
+                   && isInfixOf "TO \"l__Shop__web\"" l) fns)
+  , ("only grizzle migrate calls transition: no login holds EXECUTE on it",
+      any (\l => isInfixOf ".transition(" l && not (isInfixOf "GRANT EXECUTE" l)) fns) ]
   where
+    raised : String -> String -> String
+    raised code constraint = "ERRCODE = E''" ++ code ++ "'', CONSTRAINT = E''" ++ constraint ++ "''"
+
     lease : String -> String -> String -> LeaseRow
     lease d l m = MkLeaseRow (MkDeployment d) l (digestHex (memberOf m))
 
 -- Everything `sql <root>` prints, one line each.
 printed : RootName -> List String
-printed q = ddl q ++ ["-- statements", lockLine q, "revokeConnect\t\t" ++ printDrop {lockEv = Ev} (connectGrant q), "handshake\t\t" ++ stmtText (handshakeStmt q)] ++ map fnLine (internalFunctions q) ++ map stmtLine (statements q) ++ contractLines q ++ framedLines q
+printed q = ddl q ++ ["-- statements", lockLine q, "revokeConnect\t\t" ++ printDrop {lockEv = Ev} (connectGrant q), "handshake\t\t" ++ stmtText (handshakeStmt q)] ++ ["cacheProbeRead\t\t" ++ stmtText (cacheProbeReadStmt q), "cacheProbeBump\t\t" ++ stmtText (cacheProbeBumpStmt q), "recordVerdict\t" ++ joinBy "," (map printType (stmtParams (recordVerdictStmt q))) ++ "\t" ++ stmtText (recordVerdictStmt q)] ++ map stmtLine (statements q) ++ contractLines q ++ framedLines q
 
 goldenPath : String
 goldenPath = "golden/admin.Shop.sql"

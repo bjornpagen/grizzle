@@ -520,6 +520,11 @@ const allowances: ReadonlyArray<Allowance> = [
 		why: rowSecurity
 	},
 	{
+		file: "compiler/lower/test/golden/helper/timeback.ddl.sql",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
 		file: "compiler/lower/test/golden/guard/guard.ddl.sql",
 		phrase: "row level security",
 		why: rowSecurity

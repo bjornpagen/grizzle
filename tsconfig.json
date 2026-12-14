@@ -219,7 +219,8 @@
 							"compiler/lower/test/golden/qti-media-given/timeback.schema.g.ts",
 							"compiler/lower/test/golden/shop/shop.schema.g.ts",
 							"compiler/lower/test/golden/guard/guard.schema.g.ts",
-							"compiler/lower/test/golden/put/guard.schema.g.ts"
+							"compiler/lower/test/golden/put/guard.schema.g.ts",
+							"compiler/lower/test/golden/helper/timeback.schema.g.ts"
 						],
 						"options": {
 							"diagnosticSeverity": {

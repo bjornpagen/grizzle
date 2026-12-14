@@ -159,10 +159,33 @@ transition r =
                                     (EBinOp OpOr (EBinOp OpEq (var 0) (stateLit Ready)) (EBinOp OpEq (var 1) (stateLit Ready)))))
         NoReturning))) False
 
-||| Every internals function: the four a login calls itself, and the transition `grizzle migrate` alone calls.
+||| `cache_probe_bump()`: the cache probe's counter moved by one, its new value answered (one UPDATE ... RETURNING). The
+||| login reads the counter itself (Program.cacheProbeReadStmt), so a binding answering one value on both sides of a
+||| bump caches reads.
+export
+cacheProbeBump : RootName -> InternalFn
+cacheProbeBump r =
+  MkInternalFn CacheProbeBumpFn [] (ResultType (TyBuiltin TInt8)) Refl
+    (Writes (BodyUpdate (MkUpdateStmt [] (tableOf r TableCacheProbe) g0
+      (MkSetAssign (colOf ColCount) (EBinOp OpAdd (col g0 ColCount) (ELit (LitInt 1))) ::: []) [] DmlNoWhere
+      (ReturningItems DefaultReturningAliases (SelectExpr (col g0 ColCount) (Labelled (colOf ColCount)) ::: []))))) True
+
+||| `record_plan_verdict(p_0 mode, p_1 statement, p_2 verdict, p_3 notes)`: the verifier's verdict on one statement
+||| under one advice mode, replacing the one it stands over (one upsert, answering true).
+export
+recordPlanVerdict : RootName -> InternalFn
+recordPlanVerdict r =
+  let replaced = \c => MkSetAssign (colOf c) (EExcluded (colOf c)) in
+  MkInternalFn RecordPlanVerdictFn [param 0 text, param 1 text, param 2 text, param 3 (TyArray text)] (ResultType bool) Refl
+    (Writes (BodyInsert (MkInsertStmt [] (tableOf r TablePlanVerdict) g0 (map colOf (ColMode ::: [ColStatement, ColVerdict, ColNotes]))
+      (InsertValues ((var 0 ::: [var 1, var 2, var 3]) ::: []))
+      (ConflictUpdate (ConflictCols (map colOf (ColMode ::: [ColStatement]))) (replaced ColVerdict ::: [replaced ColNotes]) NoWhere)
+      (ReturningRows (trueItem ::: []))))) True
+
+||| Every internals function: the six a login calls itself, and the transition `grizzle migrate` alone calls.
 export
 internalFunctions : RootName -> List InternalFn
-internalFunctions r = [fence r, leaseBinding r, diagnose r, handshake r, transition r]
+internalFunctions r = [fence r, leaseBinding r, diagnose r, handshake r, cacheProbeBump r, recordPlanVerdict r, transition r]
 
 ||| An internals function's object: SECURITY DEFINER owned by the internals role, EXECUTE to every login when logins
 ||| call it, to none otherwise.
@@ -172,20 +195,30 @@ functionObject r owner logins f =
   mintInternal (spellIn (InternalsSchema r) (Fixed f.fn)) f.params f.result f.fits owner f.body (if f.byLogins then logins else [])
 
 -- The internals role's privileges on the tables its functions read and write: SELECT on every column of installation,
--- accepted_contract, generation and binding_lease; INSERT on a lease's columns; UPDATE of the state.
+-- accepted_contract, generation and binding_lease it reads; INSERT on a lease's columns; UPDATE of the state; the
+-- cache probe's counter read and moved; a verdict's columns inserted and its verdict and notes replaced, each column
+-- read too: PostgreSQL 19 requires SELECT of the upsert's arbiter columns and of every column its EXCLUDED reads.
 internalsGrants : RootName -> RoleRef InternalsRole -> List (DbObject lockEv)
 internalsGrants r owner =
   let sel : InternalTable -> List InternalColumn -> List (DbObject lockEv)
-      sel t cs = map (\c => DbGrant InternalsRole (GrantSelect (tableOf r t) (colOf c) owner)) cs in
+      sel t cs = map (\c => DbGrant InternalsRole (GrantSelect (tableOf r t) (colOf c) owner)) cs
+      ins : InternalTable -> List InternalColumn -> List (DbObject lockEv)
+      ins t cs = map (\c => DbGrant InternalsRole (GrantInsert InternalsWrites (tableOf r t) (colOf c) owner)) cs
+      upd : InternalTable -> List InternalColumn -> List (DbObject lockEv)
+      upd t cs = map (\c => DbGrant InternalsRole (GrantUpdate InternalsWrites (tableOf r t) (colOf c) owner)) cs in
   sel TableInstallation [ColState, ColAdviceMode] ++ sel TableAcceptedContract [ColContract]
   ++ sel TableContractMember [ColContract, ColLogin, ColMember] ++ sel TableGeneration [ColContract] ++ sel TableBindingLease [ColDeployment, ColLogin, ColMember]
-  ++ map (\c => DbGrant InternalsRole (GrantInsert InternalsWrites (tableOf r TableBindingLease) (colOf c) owner)) [ColDeployment, ColLogin, ColMember]
-  ++ [DbGrant InternalsRole (GrantUpdate InternalsWrites (tableOf r TableInstallation) (colOf ColState) owner)]
+  ++ ins TableBindingLease [ColDeployment, ColLogin, ColMember]
+  ++ upd TableInstallation [ColState]
+  ++ sel TableCacheProbe [ColCount] ++ upd TableCacheProbe [ColCount]
+  ++ sel TablePlanVerdict [ColMode, ColStatement, ColVerdict, ColNotes] ++ ins TablePlanVerdict [ColMode, ColStatement, ColVerdict, ColNotes]
+  ++ upd TablePlanVerdict [ColVerdict, ColNotes]
 
 ||| Every object an installation's internals are, from its root and its logins (the installation's, as the
 ||| lowering makes their roles): the internals schema; the internals role, with USAGE on it and its column grants; the
-||| internals tables and their foreign keys; the internals functions (the four login ones callable by every login, the
-||| transition by none); and each login's USAGE on the schema, so its handshake, fence, lease and diagnosis resolve.
+||| internals tables and their foreign keys; the internals functions (the six login ones callable by every login, the
+||| transition by none); and each login's USAGE on the schema, so its handshake, fence, lease, diagnosis, cache probe
+||| and verdict resolve, and its SELECT of the cache probe's counter, which it reads itself.
 export
 internalsObjects : (root : RootName) -> (logins : List (RoleRef LoginRole)) -> List (DbObject lockEv)
 internalsObjects r logins =
@@ -196,4 +229,4 @@ internalsObjects r logins =
     ++ map DbTable (internalTables r) ++ map DbForeignKey (internalForeignKeys r)
     ++ internalsGrants r owner
     ++ map (DbFunction . functionObject r owner logins) (internalFunctions r)
-    ++ map (\l => DbGrant LoginRole (GrantUsage schema l)) logins
+    ++ concatMap (\l => [DbGrant LoginRole (GrantUsage schema l), DbGrant LoginRole (GrantSelect (tableOf r TableCacheProbe) (colOf ColCount) l)]) logins

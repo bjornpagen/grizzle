@@ -17,13 +17,14 @@ import Grizzle.Scalar.Sql
 
 %default total
 
-||| A helper's definition: its parameters' types, its result type, and its body over `$1 .. $n`, IMMUTABLE (PostgreSQL
-||| runs it in a generated column or an index expression only so).
+||| A helper's definition: its parameters' types (at most FUNC_MAX_ARGS, 100), its result type, and its body over
+||| `$1 .. $n`, IMMUTABLE (PostgreSQL runs it in a generated column or an index expression only so).
 public export
 record HelperDef where
   constructor MkHelperDef
   helper : FixedObj
   params : List SqlType
+  0 fits : (length params <= 100) = True
   result : SqlType
   body : SqlExpr NotNull
 
@@ -43,9 +44,9 @@ utf8 = ELit (LitText "UTF8" Refl)
 export
 helperDefinition : FixedObj -> HelperDefinition
 helperDefinition HelperUtf8Bytes =
-  Defined (MkHelperDef HelperUtf8Bytes [TyBuiltin TText] (TyBuiltin TBytea) (EFnCall (Catalog FnConvertTo) [EParam 0, utf8]))
+  Defined (MkHelperDef HelperUtf8Bytes [TyBuiltin TText] Refl (TyBuiltin TBytea) (EFnCall (Catalog FnConvertTo) [EParam 0, utf8]))
 helperDefinition HelperUtf8Text =
-  Defined (MkHelperDef HelperUtf8Text [TyBuiltin TBytea] (TyBuiltin TText) (EFnCall (Catalog FnConvertFrom) [EParam 0, utf8]))
+  Defined (MkHelperDef HelperUtf8Text [TyBuiltin TBytea] Refl (TyBuiltin TText) (EFnCall (Catalog FnConvertFrom) [EParam 0, utf8]))
 helperDefinition _ = Undefined
 
 -- A placeholder argument: what a function's SQL calls does not depend on its arguments.
@@ -62,10 +63,24 @@ export
 undefinedHelpers : ScalarFn -> List FixedObj
 undefinedHelpers f = filter (\h => case helperDefinition h of { Defined _ => False; Undefined => True }) (fnHelpers f)
 
+-- Parameters named from the i-th on.
+namedFrom : Nat -> List SqlType -> List (SqlIdent, SqlType)
+namedFrom _ [] = []
+namedFrom i (t :: ts) = (spell (Variable (cast i)), t) :: namedFrom (S i) ts
+
+namedFromLength : (i : Nat) -> (ts : List SqlType) -> length (namedFrom i ts) = length ts
+namedFromLength _ [] = Refl
+namedFromLength i (_ :: ts) = cong S (namedFromLength (S i) ts)
+
 ||| A helper's parameters, each named and typed (the body reads them positionally, `$1 .. $n`).
 export
 helperParams : HelperDef -> List (SqlIdent, SqlType)
-helperParams d = map (\(i, t) => (spell (Variable (cast i)), t)) (zip [0 .. length d.params] d.params)
+helperParams d = namedFrom 0 d.params
+
+||| A helper has as many parameters as its definition's types.
+export
+helperParamsLength : (d : HelperDef) -> length (helperParams d) = length d.params
+helperParamsLength d = namedFromLength 0 d.params
 
 ||| A helper's body as the one-row SELECT its SQL function returns.
 export
@@ -74,8 +89,11 @@ helperSelect d =
   MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (singleton (SelectExpr d.body DerivedLabel)) [] NoWhere [] NoHaving))
     [] NoLimit NoOffset
 
-||| Every helper defined here, in Name's order of the fixed objects (`allFixed`): what an installation installs, each
-||| once.
+||| The helpers an installation installs: each one the functions it applies call, defined here, once, in Name's order of
+||| the fixed objects (`allFixed`). A function calling a helper no definition installs was refused where its term was
+||| admitted (Check.Schema.Computed's admitTyped), so none is dropped here.
 export
-helperObjects : List HelperDef
-helperObjects = concatMap (\h => case helperDefinition h of { Defined d => [d]; Undefined => [] }) allFixed
+helpersOf : List ScalarFn -> List HelperDef
+helpersOf fs =
+  let called = concatMap fnHelpers fs in
+  concatMap (\h => if elem h called then (case helperDefinition h of { Defined d => [d]; Undefined => [] }) else []) allFixed
