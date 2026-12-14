@@ -166,6 +166,12 @@ data Q : List Type -> Type -> Type where
   Values   : List a -> Q env a
   ||| Duplicates removed (a set head; a set union is the distinct of a union-all).
   Distinct : DecEq a => Q env a -> Q env a
+  ||| A dependent join (LATERAL): each left row paired with every row of the right side evaluated at it.
+  FlatMap  : Q env a -> (a -> Q env b) -> Q env (a, b)
+  ||| A semijoin (EXISTS): the left rows at which the right side holds a row, each kept as often as it is held.
+  Exists   : Q env a -> (a -> Q env b) -> Q env a
+  ||| An antijoin (NOT EXISTS): the left rows at which the right side holds none.
+  NotExists : Q env a -> (a -> Q env b) -> Q env a
 
 public export
 pairs : List a -> List b -> List (a, b)
@@ -186,17 +192,33 @@ dedup : DecEq a => List a -> List a
 dedup []        = []
 dedup (x :: xs) = keepIf (count x xs) x (dedup xs)
 
-||| The bag a query denotes at a database.
+||| Whether a bag holds a row.
 public export
-eval : Env env -> Q env a -> List a
-eval db (Base i)       = lookupEnv i db
-eval db (Select p q)   = filter (holds p) (eval db q)
-eval db (Project f q)  = map f (eval db q)
-eval db (Product a b)  = pairs (eval db a) (eval db b)
-eval db (UnionAll a b) = eval db a ++ eval db b
-eval db Empty          = []
-eval db (Values xs)    = xs
-eval db (Distinct q)   = dedup (eval db q)
+holdsRow : List a -> Bool
+holdsRow []      = False
+holdsRow (_ :: _) = True
+
+mutual
+  ||| The bag a query denotes at a database.
+  public export
+  eval : Env env -> Q env a -> List a
+  eval db (Base i)       = lookupEnv i db
+  eval db (Select p q)   = filter (holds p) (eval db q)
+  eval db (Project f q)  = map f (eval db q)
+  eval db (Product a b)  = pairs (eval db a) (eval db b)
+  eval db (UnionAll a b) = eval db a ++ eval db b
+  eval db Empty          = []
+  eval db (Values xs)    = xs
+  eval db (Distinct q)   = dedup (eval db q)
+  eval db (FlatMap l f)  = lateral db f (eval db l)
+  eval db (Exists l f)   = filter (\x => holdsRow (eval db (f x))) (eval db l)
+  eval db (NotExists l f) = filter (\x => not (holdsRow (eval db (f x)))) (eval db l)
+
+  ||| Each left row paired with the right side's rows at it.
+  public export
+  lateral : Env env -> (a -> Q env b) -> List a -> List (a, b)
+  lateral db f []        = []
+  lateral db f (x :: xs) = map (\y => (x, y)) (eval db (f x)) ++ lateral db f xs
 
 --------------------------------------------------------------------------------------------------------------------
 -- Derivations
@@ -261,8 +283,30 @@ data Rewrite : Q env a -> Q env a -> Type where
   UnderProductR : Rewrite b b' -> Rewrite (Product a b) (Product a b')
   UnderUnionL   : Rewrite a a' -> Rewrite (UnionAll a b) (UnionAll a' b)
   UnderUnionR   : Rewrite b b' -> Rewrite (UnionAll a b) (UnionAll a b')
+  ||| A dependent join whose right side reads nothing of the left row is the product (the IR's DecorrelateIndependent).
+  FlatMapConst  : Rewrite (FlatMap l (\_ => r)) (Product l r)
+  ||| A dependent join over no left row, or with no right row at any, is empty (the IR's EmptyDependentJoin).
+  FlatMapEmptyL : Rewrite (FlatMap Empty f) Empty
+  FlatMapEmptyR : Rewrite (FlatMap l (\_ => Empty)) Empty
+  ||| Lateral region fusion: a right side that is a selection, by a predicate of the pair, of a relation reading no
+  ||| left row, is that selection of the product (the IR's DecorrelateLateral, its bag equation).
+  FlatMapSelect : Rewrite (FlatMap l (\x => Select (PComap (\y => (x, y)) p) r)) (Select p (Product l r))
+  ||| A test over no right row (the IR's EmptyDependentJoin on semijoins and antijoins).
+  ExistsEmpty    : Rewrite (Exists l (\_ => Empty)) Empty
+  NotExistsEmpty : Rewrite (NotExists l (\_ => Empty)) l
+  ||| A test whose right side holds one row exactly where p holds of the left row is the selection by p, or by its
+  ||| negation (the IR's SemijoinOneRow).
+  ExistsOneRow    : Rewrite (Exists l (\x => Select (PAtom (\_ => holds p x)) (Values [u]))) (Select p l)
+  NotExistsOneRow : Rewrite (NotExists l (\x => Select (PAtom (\_ => holds p x)) (Values [u])))
+                            (Select (PAtom (\x => not (holds p x))) l)
   ||| Bag-equal inputs have one set: the set theorems are built on the bag ones.
   UnderDistinct : {auto eq : DecEq a} -> Rewrite q q' -> Rewrite (Distinct @{eq} q) (Distinct @{eq} q')
+  UnderFlatMapL : Rewrite l l' -> Rewrite (FlatMap l f) (FlatMap l' f)
+  UnderFlatMapR : ((x : a) -> Rewrite (f x) (g x)) -> Rewrite (FlatMap l f) (FlatMap l g)
+  UnderExistsL  : Rewrite l l' -> Rewrite (Exists l f) (Exists l' f)
+  UnderExistsR  : ((x : a) -> Rewrite (f x) (g x)) -> Rewrite (Exists l f) (Exists l g)
+  UnderNotExistsL : Rewrite l l' -> Rewrite (NotExists l f) (NotExists l' f)
+  UnderNotExistsR : ((x : a) -> Rewrite (f x) (g x)) -> Rewrite (NotExists l f) (NotExists l g)
 
 --------------------------------------------------------------------------------------------------------------------
 -- Lemmas over lists
@@ -523,6 +567,47 @@ keepAtMostOne True  n = Refl
 keepAtMostOne False n = Refl
 
 --------------------------------------------------------------------------------------------------------------------
+-- Dependent joins and tests
+
+0 lateralConst : (db : Env env) -> (r : Q env b) -> (xs : List a) -> lateral db (\_ => r) xs = pairs xs (eval db r)
+lateralConst db r []        = Refl
+lateralConst db r (x :: xs) = cong (map (\y => (x, y)) (eval db r) ++) (lateralConst db r xs)
+
+0 lateralEmpty : (db : Env env) -> (xs : List a) -> lateral db (\_ => the (Q env b) Empty) xs = []
+lateralEmpty db []        = Refl
+lateralEmpty db (x :: xs) = lateralEmpty db xs
+
+0 lateralSelect : (db : Env env) -> (p : Pred (a, b)) -> (r : Q env b) -> (xs : List a)
+               -> lateral db (\x => Select (PComap (\y => (x, y)) p) r) xs = filter (holds p) (pairs xs (eval db r))
+lateralSelect db p r []        = Refl
+lateralSelect db p r (x :: xs) =
+  rewrite filterApp (holds p) (map (\y => (x, y)) (eval db r)) (pairs xs (eval db r)) in
+  rewrite filterMap (holds p) (\y => (x, y)) (eval db r) in
+  cong (map (\y => (x, y)) (filter (\y => holds p (x, y)) (eval db r)) ++) (lateralSelect db p r xs)
+
+0 permLateralLeft : (db : Env env) -> (f : a -> Q env b) -> Perm xs ys -> Perm (lateral db f xs) (lateral db f ys)
+permLateralLeft db f PNil = PNil
+permLateralLeft db f (PSkip x q) = permAppRight (map (\y => (x, y)) (eval db (f x))) (permLateralLeft db f q)
+permLateralLeft db f (PSwap x z ws) =
+  swapBlocks (map (\y => (x, y)) (eval db (f x))) (map (\y => (z, y)) (eval db (f z))) (lateral db f ws)
+permLateralLeft db f (PTrans q r) = PTrans (permLateralLeft db f q) (permLateralLeft db f r)
+
+0 permLateralRight : (db : Env env) -> (xs : List a) -> ((x : a) -> Perm (eval db (f x)) (eval db (g x)))
+                  -> Perm (lateral db f xs) (lateral db g xs)
+permLateralRight db []        h = PNil
+permLateralRight db (x :: xs) h = permApp (permMap (\y => (x, y)) (h x)) (permLateralRight db xs h)
+
+0 holdsRowBag : Perm xs ys -> holdsRow xs = holdsRow ys
+holdsRowBag PNil          = Refl
+holdsRowBag (PSkip _ _)   = Refl
+holdsRowBag (PSwap _ _ _) = Refl
+holdsRowBag (PTrans p q)  = trans (holdsRowBag p) (holdsRowBag q)
+
+0 oneRowHolds : (b : Bool) -> (u : c) -> holdsRow (filter (\_ => b) [u]) = b
+oneRowHolds True  u = Refl
+oneRowHolds False u = Refl
+
+--------------------------------------------------------------------------------------------------------------------
 -- Soundness
 
 ||| Every derivation preserves the bag its query denotes, at every database.
@@ -558,6 +643,15 @@ sound db (SelectDistinct @{eq} {p} {q}) =
                        (trans (keepAtMostOne (holds p v) (count v (eval db q)))
                        (trans (cong atMostOne (sym (countFilter (holds p) v (eval db q))))
                               (sym (countDedup v (filter (holds p) (eval db q))))))))
+sound db (FlatMapConst {l} {r})      = permOfEq (lateralConst db r (eval db l))
+sound db FlatMapEmptyL               = PNil
+sound db (FlatMapEmptyR {l})         = permOfEq (lateralEmpty db (eval db l))
+sound db (FlatMapSelect {l} {p} {r}) = permOfEq (lateralSelect db p r (eval db l))
+sound db (ExistsEmpty {l})           = permOfEq (filterFalse (eval db l))
+sound db (NotExistsEmpty {l})        = permOfEq (filterTrue (eval db l))
+sound db (ExistsOneRow {l} {p} {u})  = permOfEq (filterExt (\x => oneRowHolds (holds p x) u) (eval db l))
+sound db (NotExistsOneRow {l} {p} {u}) =
+  permOfEq (filterExt (\x => cong not (oneRowHolds (holds p x) u)) (eval db l))
 sound db (SelectIdem {p} {q})        = permOfEq (filterExt (\x => andSelf (holds p x)) (eval db q))
 sound db (UnionComm {a} {b})         = permAppComm (eval db a) (eval db b)
 sound db (UnionAssoc {a} {b} {c})    = permOfEq (appAssoc (eval db a) (eval db b) (eval db c))
@@ -573,6 +667,12 @@ sound db (UnderUnionR {a} r)         = permAppRight (eval db a) (sound db r)
 sound db (UnderDistinct @{eq} {q} {q'} r) =
   countPerm _ _ (\v => trans (countDedup v (eval db q))
                        (trans (cong atMostOne (permCount v (sound db r))) (sym (countDedup v (eval db q')))))
+sound db (UnderFlatMapL {f} r)    = permLateralLeft db f (sound db r)
+sound db (UnderFlatMapR {l} h)    = permLateralRight db (eval db l) (\x => sound db (h x))
+sound db (UnderExistsL r)         = permFilter _ (sound db r)
+sound db (UnderExistsR {l} h)     = permOfEq (filterExt (\x => holdsRowBag (sound db (h x))) (eval db l))
+sound db (UnderNotExistsL r)      = permFilter _ (sound db r)
+sound db (UnderNotExistsR {l} h)  = permOfEq (filterExt (\x => cong not (holdsRowBag (sound db (h x)))) (eval db l))
 
 ||| The milestone: a derivation preserves the multiplicity of every row at every database, so for arbitrary finite
 ||| inputs.
