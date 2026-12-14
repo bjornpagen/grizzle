@@ -625,6 +625,8 @@ viewAtom (AtomRows p hd) = MkViewAtom (OfRows p) (length (attributes hd)) []
 viewAtom (AtomValues hd rows) = MkViewAtom (OfValues (map litRowLiterals rows)) (length (attributes hd)) []
 viewAtom (AtomCall fn hd args) = MkViewAtom (OfCall fn (namedKeys args)) (length (attributes hd)) []
 
+||| The atoms of a region as the closure reads them, in rule order.
+export
 viewAtoms : Atoms renv cenv out -> List ViewAtom
 viewAtoms atoms = reverse (go atoms)
   where
@@ -655,6 +657,18 @@ mutual
   viewArgs : (n : Nat) -> Args ctx ts -> List ViewTerm
   viewArgs _ ArgNil = []
   viewArgs n (ArgCons x xs) = viewTerm n x :: viewArgs n xs
+
+||| A conjunct read as an equality: the registry's `=` at one type with its two operands, or another conjunct.
+public export
+data EqualityRead : List Heading -> Type where
+  EqualityOf    : {0 t : ScalarTy} -> Expr ctx t -> Expr ctx t -> EqualityRead ctx
+  NotAnEquality : EqualityRead ctx
+
+||| A conjunct read as an equality (the closure's input, read here where the registry's signatures reduce).
+export
+equalityRead : Expr ctx tp -> EqualityRead ctx
+equalityRead (EApply (FnCompare CmpEq _) (ArgCons a (ArgCons b ArgNil))) = EqualityOf a b
+equalityRead _ = NotAnEquality
 
 -- An equality conjunct: the registry's `=` at one type, its two operands.
 equalityOf : (n : Nat) -> Expr ctx tp -> Lookup (ViewTerm, ViewTerm)

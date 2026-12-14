@@ -18,7 +18,7 @@
 ||| (Beeri and Bernstein 1979) what a set of classes determines; `UniqueOutput`, key shrinking and
 ||| `sameRow` are read from that. Every proof term here has a private constructor: only this module mints it.
 |||
-||| The region is this module's input contract; `closeView` reads Logical.Rel's region views into it.
+||| The region is this module's input contract; `regionOf` reads a Join's typed atoms, selection and head into it.
 module Grizzle.Analysis.Closure
 
 import Data.List
@@ -62,18 +62,22 @@ Ord Constant where
   compare (Syntactic t a) (Syntactic u b) = thenCompare (compare t u) (compare a b)
   compare x y = compare (constTag x) (constTag y)
 
-||| Column `slotCol` of the `slotAtom`-th atom of the region.
+||| Column `slotCol` of the `slotAtom`-th atom of the region, and its node: the atom's first node (its earlier atoms'
+||| columns, counted in rule order) plus the column, the node interning gives it (`internAtoms` numbers the slots first,
+||| in that order), so a slot is interned without a lookup. A slot is made only from a typed column of the region's
+||| own atoms (`slotTerm`), so it names a column the region has.
 public export
 record Slot where
   constructor MkSlot
   slotAtom : Bits32
   slotCol : Bits32
+  slotNode : Bits32
 
 Eq Slot where
-  MkSlot a c == MkSlot b d = a == b && c == d
+  s == t = s.slotAtom == t.slotAtom && s.slotCol == t.slotCol
 
 Ord Slot where
-  compare (MkSlot a c) (MkSlot b d) = thenCompare (compare a b) (compare c d)
+  compare s t = thenCompare (compare s.slotAtom t.slotAtom) (compare s.slotCol t.slotCol)
 
 ||| What fixes a term to one value for one evaluation of the region: a constant, a program parameter (by its name and
 ||| type), a claim (its claims' qualified name and its field) or column `col` of the correlated outer row `row`. A
@@ -306,14 +310,6 @@ record Interner where
   nextNode : Bits32
   nodeOf : TotalMap Term Bits32
 
-data Interned : Type where
-  InternedAt : Bits32 -> Interner -> Interned
-  BadSlotAt : Slot -> Interned
-
-data InternedAll : Type where
-  InternedNodes : List (Term, Bits32) -> Interner -> InternedAll
-  BadSlotIn : Slot -> InternedAll
-
 fresh : Term -> Interner -> (Bits32, Interner)
 fresh k it =
   case mapGet k it.nodeOf of
@@ -322,23 +318,18 @@ fresh k it =
       let n = it.nextNode
        in (n, MkInterner (n + 1) (insertMap k n it.nodeOf))
 
--- A slot is interned with its atom; any other term on first sight.
-intern : Term -> Interner -> Interned
-intern (TSlot s) it =
-  case mapGet (TSlot s) it.nodeOf of
-    Found n => InternedAt n it
-    Missing => BadSlotAt s
-intern t it = let (n, it') = fresh t it in InternedAt n it'
+-- A slot is interned with its atom, at the node it carries; any other term on first sight.
+intern : Term -> Interner -> (Bits32, Interner)
+intern (TSlot s) it = (s.slotNode, it)
+intern t it = fresh t it
 
-internAll : List Term -> Interner -> InternedAll
-internAll [] it = InternedNodes [] it
+-- Each term with its node.
+internAll : List Term -> Interner -> (List (Term, Bits32), Interner)
+internAll [] it = ([], it)
 internAll (t :: ts) it =
-  case intern t it of
-    BadSlotAt s => BadSlotIn s
-    InternedAt n it' =>
-      case internAll ts it' of
-        BadSlotIn s => BadSlotIn s
-        InternedNodes ns it'' => InternedNodes ((t, n) :: ns) it''
+  let (n, it') = intern t it
+      (ns, it'') = internAll ts it' in
+  ((t, n) :: ns, it'')
 
 -- The node of a term already interned, without interning anything.
 nodeOfTerm : TotalMap Term Bits32 -> Term -> Lookup Bits32
@@ -357,7 +348,7 @@ internAtoms atoms = go 0 atoms [] (MkInterner 0 emptyMap)
   where
     addSlots : Bits32 -> List Bits32 -> Interner -> Interner
     addSlots _ [] it = it
-    addSlots a (c :: cs) it = addSlots a cs (snd (fresh (TSlot (MkSlot a c)) it))
+    addSlots a (c :: cs) it = addSlots a cs (snd (fresh (TSlot (MkSlot a c it.nextNode)) it))
 
     go : Bits32 -> List RegionAtom -> List AtomInfo -> Interner -> (List AtomInfo, Interner)
     go _ [] acc it = (reverse acc, it)
@@ -487,11 +478,12 @@ record RegionFacts where
   rulesOn : TotalMap Bits32 (List Nat)
 
 ||| The outcome of closing a region: its facts; or proof that it has no row, two distinct canonical constants in one class; or a
-||| slot naming no column of the region (a producer's bug, reported, never dropped).
+||| key of an atom naming a column past its arity (a producer's bug, reported, never dropped: keys are positions until the
+||| schema types them).
 data Closed : Type where
   ClosedFacts : RegionFacts -> Closed
   ClosedEmpty : (left : Constant) -> (right : Constant) -> Closed
-  ClosedBad : Slot -> Closed
+  KeyPastArity : (atom : Bits32) -> (col : Bits32) -> Closed
 
 data BoundsOutcome : Type where
   BoundsOk : TotalMap Bits32 Fixed -> BoundsOutcome
@@ -535,22 +527,13 @@ indexRules rs = go 0 rs emptyMap emptyMap
     go _ [] byIx on = (byIx, on)
     go i (r :: rest) byIx on = go (S i) rest (insertMap i r byIx) (addOn i r.ruleDeps on)
 
-data PairsOutcome : Type where
-  Pairs : List (Bits32, Bits32) -> Interner -> PairsOutcome
-  BadPairs : Slot -> PairsOutcome
-
-internPairs : List (Term, Term) -> Interner -> PairsOutcome
-internPairs [] it = Pairs [] it
+internPairs : List (Term, Term) -> Interner -> (List (Bits32, Bits32), Interner)
+internPairs [] it = ([], it)
 internPairs ((l, r) :: rest) it =
-  case intern l it of
-    BadSlotAt s => BadPairs s
-    InternedAt a it' =>
-      case intern r it' of
-        BadSlotAt s => BadPairs s
-        InternedAt b it'' =>
-          case internPairs rest it'' of
-            BadPairs s => BadPairs s
-            Pairs ps itN => Pairs ((a, b) :: ps) itN
+  let (a, it') = intern l it
+      (b, it'') = intern r it'
+      (ps, itN) = internPairs rest it'' in
+  ((a, b) :: ps, itN)
 
 ||| Every key of every atom, once.
 keyUsers : List AtomInfo -> List User
@@ -585,27 +568,24 @@ closeInterned reg infos heads pairs it =
 closeRegion : Region -> Closed
 closeRegion reg =
   case keyPastArity 0 reg.atoms of
-    Found s => ClosedBad s
+    Found (a, c) => KeyPastArity a c
     Missing => closeValid
   where
     -- a key column at or past its atom's column count names another atom's slot: the producer's bug, reported
-    keyPastArity : Bits32 -> List RegionAtom -> Lookup Slot
+    keyPastArity : Bits32 -> List RegionAtom -> Lookup (Bits32, Bits32)
     keyPastArity _ [] = Missing
     keyPastArity i (a :: rest) =
       case findFirst (\c => c >= a.arity) (concatMap neToList a.keys) of
-        Found c => Found (MkSlot i c)
+        Found c => Found (i, c)
         Missing => keyPastArity (i + 1) rest
 
     -- slots, then the head's terms, then the equalities' others
     closeValid : Closed
     closeValid =
       let (infos, it0) = internAtoms reg.atoms
-       in case internAll reg.mentioned it0 of
-            BadSlotIn s => ClosedBad s
-            InternedNodes heads it1 =>
-              case internPairs reg.equalities it1 of
-                BadPairs s => ClosedBad s
-                Pairs pairs it2 => closeInterned reg infos heads pairs it2
+          (heads, it1) = internAll reg.mentioned it0
+          (pairs, it2) = internPairs reg.equalities it1 in
+      closeInterned reg infos heads pairs it2
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Reading the facts
@@ -733,20 +713,70 @@ available f start = classSetFromList (start ++ boundClasses f)
 cast32 : Nat -> Bits32
 cast32 = cast
 
-||| A view term as the closure's term.
-termOfView : ViewTerm -> Term
-termOfView (ViewSlot a c) = TSlot (MkSlot (cast32 a) (cast32 c))
-termOfView (ViewOuter r c) = TFixed (FOuter (cast32 r) (cast32 c))
-termOfView (ViewConst ValueClass t v) = TFixed (FConst (Canonical t v))
-termOfView (ViewConst SpellingOnly t v) = TFixed (FConst (Syntactic t v))
-termOfView (ViewParam n t) = TFixed (FParam n t)
-termOfView (ViewClaim c) = TFixed (FClaim (claimDeclaration c) (claimField c))
--- An application is an opaque term, by its function and its arguments' views: one application of one function to the
--- same argument terms is one value, but congruence (equal arguments, equal values) fails under PostgreSQL's `=` for
--- functions that see more than a type's equality (numeric 1.0 = 1.00, yet their text and scale differ), so no
--- application joins a class through its arguments until the registry states which functions respect `=`.
-termOfView v@(ViewApp _ _ _ _) = TOpaque v
-termOfView v@(ViewOpaque _) = TOpaque v
+||| A literal at its type as the closure's constant, by what its key identifies there.
+constantOf : ScalarTy -> Literal -> Constant
+constantOf t v = case litIdentity t v of
+  ValueClass   => Canonical t v
+  SpellingOnly => Syntactic t v
+
+||| A view term read as the closure reads a term given from outside the region's own walk (`viewTermIn`): a column of
+||| an atom, by its rule position and column, which the region's atoms decide; or any other term.
+data ViewRead : Type where
+  SlotRead : (atom : Nat) -> (col : Nat) -> ViewRead
+  TermRead : Term -> ViewRead
+
+||| A view term as the closure reads it. An application is an opaque term, by its function and its arguments' views:
+||| one application of one function to the same argument terms is one value, but congruence (equal arguments, equal
+||| values) fails under PostgreSQL's `=` for functions that see more than a type's equality (numeric 1.0 = 1.00, yet
+||| their text and scale differ), so no application joins a class through its arguments until the registry states
+||| which functions respect `=`.
+readView : ViewTerm -> ViewRead
+readView (ViewSlot a c) = SlotRead a c
+readView (ViewOuter r c) = TermRead (TFixed (FOuter (cast32 r) (cast32 c)))
+readView (ViewConst ValueClass t v) = TermRead (TFixed (FConst (Canonical t v)))
+readView (ViewConst SpellingOnly t v) = TermRead (TFixed (FConst (Syntactic t v)))
+readView (ViewParam n t) = TermRead (TFixed (FParam n t))
+readView (ViewClaim c) = TermRead (TFixed (FClaim (claimDeclaration c) (claimField c)))
+readView v@(ViewApp _ _ _ _) = TermRead (TOpaque v)
+readView v@(ViewOpaque _) = TermRead (TOpaque v)
+
+||| The columns of a region's atoms, counted: the first node of the next atom (rule order).
+atomsWidth : Atoms renv cenv out -> Bits32
+atomsWidth AtomsNil = 0
+atomsWidth (AtomsSnoc rest a) = atomsWidth rest + atomWidth (atomHeadingOf a)
+  where
+    atomWidth : HeadingOf h -> Bits32
+    atomWidth (MkHeadingOf h) = cast32 (length (attributes h))
+
+||| The term of row `pos`, column `col` of a region's row context: a column of one of its atoms (row 0 is the last
+||| atom in rule order), with the node its atom's earlier atoms place it at, or a column of a correlated outer row.
+||| Walked on the atoms themselves, so a row of the context is an atom or an outer row, never neither.
+slotTerm : Atoms renv cenv out -> (pos : Nat) -> (col : Nat) -> Term
+slotTerm AtomsNil           pos   col = TFixed (FOuter (cast32 pos) (cast32 col))
+slotTerm (AtomsSnoc rest _) Z     col =
+  TSlot (MkSlot (cast32 (atomsCount rest)) (cast32 col) (atomsWidth rest + cast32 col))
+slotTerm (AtomsSnoc rest _) (S k) col = slotTerm rest k col
+
+||| A typed scalar term of a region as the closure's term: a column by its row in the region's row context, a literal,
+||| a parameter and a claim as fixed terms, any other term opaque by its view.
+termOfExpr : Atoms renv cenv out -> Expr out tp -> Term
+termOfExpr atoms (ECol r c)    = slotTerm atoms (rowPos r) (colPos c)
+termOfExpr _     (ELit t v)    = TFixed (FConst (constantOf t v))
+termOfExpr _     (EParam nm t) = TFixed (FParam nm t)
+termOfExpr _     (EClaim c)    = TFixed (FClaim (claimDeclaration c) (claimField c))
+termOfExpr atoms e             = TOpaque (viewTerm (atomsCount atoms) e)
+
+||| The equalities a region's conjuncts state (`Logical.Rel.equalityRead`), in order.
+equalitiesOf : Atoms renv cenv out -> List (Expr out TyBool) -> List (Term, Term)
+equalitiesOf _ [] = []
+equalitiesOf atoms (c :: cs) = case equalityRead c of
+  EqualityOf a b => (termOfExpr atoms a, termOfExpr atoms b) :: equalitiesOf atoms cs
+  NotAnEquality  => equalitiesOf atoms cs
+
+||| The terms a region's head states, in attribute order.
+headTermsOf : Atoms renv cenv out -> Proj out fs -> List Term
+headTermsOf _ ProjNil = []
+headTermsOf atoms (ProjCons e rest) = termOfExpr atoms e :: headTermsOf atoms rest
 
 -- Every column of an atom of `n` columns, as one key (none for no column).
 wholeHeading : Nat -> List (NonEmpty Bits32)
@@ -771,36 +801,7 @@ atomOfView v =
         OfValues rows => MkRegionAtom (ConstantRows rows) (cast32 v.arity) keys Duplicates (Rows (length rows))
         OfCall fn args => MkRegionAtom (CallRows fn args) (cast32 v.arity) keys Duplicates (DeclaredRows fn)
 
--- The largest position Bits32 holds is 2^32 - 1; a view naming a position past it (never one Logical.Rel builds) is
--- refused, never wrapped onto another column.
-past32 : Nat -> Bool
-past32 n = n >= 4294967296
 
-mutual
-  termPast32 : ViewTerm -> Bool
-  termPast32 (ViewSlot a c) = past32 a || past32 c
-  termPast32 (ViewOuter r c) = past32 r || past32 c
-  termPast32 (ViewApp _ _ _ args) = termsPast32 args
-  termPast32 _ = False
-
-  termsPast32 : List ViewTerm -> Bool
-  termsPast32 [] = False
-  termsPast32 (t :: ts) = termPast32 t || termsPast32 ts
-
-viewPast32 : RegionView -> Bool
-viewPast32 v =
-  past32 (length v.viewAtoms)
-    || any (\a => past32 a.arity || any (\k => any past32 (neToList k)) a.declaredKeys) v.viewAtoms
-    || termsPast32 (concatMap (\(a, b) => [a, b]) v.equalities ++ v.mentioned)
-
-||| Closes a region view (Logical.Rel's `regionView` of a Join's parts); atom positions are the view's. A view naming
-||| a position past Bits32 is refused at the last position.
-closeView : RegionView -> Closed
-closeView v =
-  if viewPast32 v
-    then ClosedBad (MkSlot 4294967295 4294967295)
-    else closeRegion (MkRegion (map atomOfView v.viewAtoms) (map (\(a, b) => (termOfView a, termOfView b)) v.equalities)
-                               (map termOfView v.mentioned))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The regions of a term, and their facts indexed by the term and the region's path
@@ -863,7 +864,7 @@ termOf (MkRegionTerm t _) = t
 ||| The atom's columns, in column order.
 export
 atomColumns : AtomAt q at -> List (RegionTerm q at)
-atomColumns (MkAtomAt a _ off n) = map (\c => MkRegionTerm (TSlot (MkSlot a c)) (off + c)) (range32 0 n)
+atomColumns (MkAtomAt a _ off n) = map (\c => MkRegionTerm (TSlot (MkSlot a c (off + c))) (off + c)) (range32 0 n)
 
 ||| The closed facts of the region at `at` in `q`: its closure, the terms its head states and its atoms. Made only by
 ||| `decompose` and `closureAt`.
@@ -886,11 +887,21 @@ data ViewTermIn : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> Type where
 
 export
 viewTermIn : Facts q at -> ViewTerm -> ViewTermIn q at
-viewTermIn (MkFacts f _ _) v =
-  let t = termOfView v in
-  case nodeOfTerm f.nodeIndex t of
-    Found n => InRegion (MkRegionTerm t n)
-    Missing => NotInRegion
+viewTermIn (MkFacts f _ _) v = case readView v of
+    SlotRead a c => slotIn f.atomInfos (cast32 a) (cast32 c)
+    TermRead t => case nodeOfTerm f.nodeIndex t of
+      Found n => InRegion (MkRegionTerm t n)
+      Missing => NotInRegion
+  where
+    -- a column of an atom the region has, at the node its atom's columns start at; any other is no term of it
+    slotIn : List AtomInfo -> Bits32 -> Bits32 -> ViewTermIn q at
+    slotIn [] _ _ = NotInRegion
+    slotIn (info :: infos) a c =
+      if info.atomPos == a
+        then (if c < info.infoArity
+                then InRegion (MkRegionTerm (TSlot (MkSlot a c (info.offset + c))) (info.offset + c))
+                else NotInRegion)
+        else slotIn infos a c
 
 ||| The terms the region's head states, in head order.
 export
@@ -986,11 +997,14 @@ closureOf f =
 closedOf : List RegionAtom -> Closed -> Outcome (Closure q at)
 closedOf _ (ClosedFacts f) = Done (Consistent (closureOf f))
 closedOf atoms (ClosedEmpty l r) = Done (EmptyRegion (MkEmptyFacts atoms (MkContradiction l r)))
-closedOf _ (ClosedBad sl) =
+closedOf _ (KeyPastArity _ _) =
   Internal (MkIce InAnalysisClosure (PastItsEnd MSlot WholeInstallation))
 
-closeJoinView : RegionView -> Outcome (Closure q at)
-closeJoinView v = closedOf (map atomOfView v.viewAtoms) (closeView v)
+||| A Join's typed parts as the closure's region: its atoms in rule order, the equalities its selection states and the
+||| terms its head states, every column read off the atoms themselves (`slotTerm`).
+regionOf : Atoms renv cenv out -> List (Expr out TyBool) -> Proj out fs -> Region
+regionOf atoms sel p =
+  MkRegion (map atomOfView (viewAtoms atoms)) (equalitiesOf atoms (concatMap conjuncts sel)) (headTermsOf atoms p)
 
 ||| The closure of one match region of `q`, at its path: for a pass that walks `q` itself (a Join where a rule stands,
 ||| at `AtRoot` of the Join's own term, or a region a structural walk reaches). The same facts `decompose` gives there.
@@ -998,7 +1012,7 @@ export
 closureAt : (0 hd : Heading) -> (atoms : Atoms renv cenv out) -> (sel : List (Expr out TyBool))
          -> (p : Proj out (attributes hd)) -> (0 sb : SetOrBag) -> (0 m : MaskOf (regionMask atoms sel p))
          -> (0 at : RegionAt q (MkSomeRel renv cenv hd (Join hd atoms sel p sb m))) -> Outcome (Closure q at)
-closureAt hd atoms sel p sb m _ = closeJoinView (regionView atoms sel p)
+closureAt hd atoms sel p sb m _ = let reg = regionOf atoms sel p in closedOf reg.atoms (closeRegion reg)
 
 mutual
   regionsUnder : (0 q : SomeRel) -> (sub : Rel r' c' h') -> RegionAt q (MkSomeRel r' c' h' sub) -> Outcome (List (RegionEntry q))
