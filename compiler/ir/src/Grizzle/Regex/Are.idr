@@ -93,7 +93,7 @@ atMostWithin x 1 = x ++ "?"
 atMostWithin x j = x ++ "{0," ++ show j ++ "}"
 
 -- An operand repeated exactly k times, any k up to 2^53: k div 255 repetitions of `x{255}` (nested the same way
--- while past DUPMAX), then k mod 255. Each nesting divides k by 255, so 8 nestings reach 2^53's (255^7 > 2^53).
+-- while past DUPMAX), then k mod 255. Each level divides k by 255, so 8 levels reach 2^53's (255^7 > 2^53).
 repeatExactly : (fuel : Nat) -> String -> Count -> Lookup String
 repeatExactly fuel x k =
   if k <= dupMax then Found (exactly x k)
@@ -316,15 +316,17 @@ optionalsPastEdge = Refl
 -- A checked pattern: the one way to a pattern CHECK
 --------------------------------------------------------------------------------
 
-||| A pattern the checker admitted: its source and flags as written, its IR, the proof that a write compiles its ARE
-||| within PostgreSQL's limits, and that ARE, printed once. Minted only by `checkPattern` (the constructor is this
-||| module's), so no pattern reaches a CHECK unparsed, unfitted, or printed twice.
+||| A pattern the checker admitted: its source and flags as written, its IR with the parse receipt tying it to exactly
+||| that source (parseRegex flags source = ParsedRegex regex), the proof that a write compiles its ARE within
+||| PostgreSQL's limits, and that ARE, printed once. Minted only by `checkPattern` (the constructor is this module's),
+||| so no pattern reaches a CHECK unparsed, unfitted, printed twice, or with a source beside another source's regex.
 export
 record CheckedPattern where
   constructor MkCheckedPattern
   source : String
   flags : PatternFlags
   regex : Regex
+  0 parsed : parseRegex flags source = ParsedRegex regex
   0 fits : areFit regex = AreFits
   are : String
   noNul : hasNul are = False
@@ -338,6 +340,21 @@ patternSource p = p.source
 export
 patternRegex : CheckedPattern -> Regex
 patternRegex p = p.regex
+
+||| The pattern's flags as written.
+export
+patternFlags : CheckedPattern -> PatternFlags
+patternFlags p = p.flags
+
+||| The parse receipt: the pattern's regex is exactly what its source parses to under its flags.
+export
+0 patternParsed : (p : CheckedPattern) -> parseRegex (patternFlags p) (patternSource p) = ParsedRegex (patternRegex p)
+patternParsed p = p.parsed
+
+||| The fit receipt: a write compiles the pattern's ARE within PostgreSQL's limits.
+export
+0 patternFits : (p : CheckedPattern) -> areFit (patternRegex p) = AreFits
+patternFits p = p.fits
 
 ||| The pattern's ARE as PostgreSQL's `~` reads it, with the proof it holds no U+0000.
 export
@@ -357,12 +374,12 @@ data PatternVerdict : Type where
 ||| U+0000 it cannot print (see printAre).
 export
 checkPattern : PatternDesc -> Outcome PatternVerdict
-checkPattern pat = case parseRegex pat.flags pat.source of
-  RefusedPattern f => Done (PatternMalformed f)
-  ParsedRegex r => fitted r
+checkPattern pat with (parseRegex pat.flags pat.source) proof parsed
+  _ | RefusedPattern f = Done (PatternMalformed f)
+  _ | ParsedRegex r = fitted r parsed
   where
-    fitted : Regex -> Outcome PatternVerdict
-    fitted r with (areFit r) proof fit
+    fitted : (r : Regex) -> (0 _ : parseRegex pat.flags pat.source = ParsedRegex r) -> Outcome PatternVerdict
+    fitted r parsedR with (areFit r) proof fit
       _ | AreTooDeep d = Done (PatternTooDeep d)
       _ | AreTooCostly n = Done (PatternTooCostly n)
-      _ | AreFits = mapOutcome (\(s ** ok) => PatternAdmitted (MkCheckedPattern pat.source pat.flags r fit s ok)) (printAre r)
+      _ | AreFits = mapOutcome (\(s ** ok) => PatternAdmitted (MkCheckedPattern pat.source pat.flags r parsedR fit s ok)) (printAre r)
