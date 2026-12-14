@@ -347,6 +347,8 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test/unit/oracle/report.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/oracle/workload.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/oracle/workload.test.ts", phrase: "roster", why: testingWords },
+	{ file: "test/unit/cli/qti.test.ts", phrase: "variant", why: testingWords },
+	{ file: "test/unit/run/qti.test.ts", phrase: "variant", why: testingWords },
 	{ file: "test/unit/oracle/workload.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/pg/run/runtime.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/pg/run/runtime.test.ts", phrase: "unit", why: unitWord },
