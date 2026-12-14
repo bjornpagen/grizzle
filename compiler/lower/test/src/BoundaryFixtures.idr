@@ -245,7 +245,7 @@ files =
   andThen programs (\ps =>
   andThen web (\w =>
   andThen (moduleTypes ps [w]) (\types =>
-    andThen (moduleValues ps [w]) (\values =>
+    andThen (moduleValues (servedBy [w]) ps [w]) (\values =>
       andThen (mergeDecls [types, values]) (\decls =>
       andThen (author "Shop") (\root =>
         let admin = adminText root [] (spell (InternalsSchema root) ::: [spell (UserSchema root)]) [BtreeGist]
@@ -276,10 +276,27 @@ checkAll n ((f, t) :: rest) = do
     Right golden => if golden == t then checkAll n rest else do putStrLn ("DIFFERS " ++ f); checkAll (S n) rest
     Left e => do putStrLn ("MISSING " ++ f ++ ": " ++ show e); checkAll (S n) rest
 
+||| A program's serving logins, held: served by the one login whose role it names, that login's name alone; served by
+||| none (no login given), an ICE, never an empty `logins`. A fault is the case's line.
+servedCases : List String
+servedCases =
+  case (programs, web) of
+    (Done (p :: _), Done w) =>
+      (case servedBy [w] p of
+         Done s => if forget s.logins == [loginName w] then [] else ["one login: logins " ++ show (forget s.logins)]
+         _ => ["one login: refused"])
+      ++ (case servedBy [] p of
+            Internal _ => []
+            _ => ["no login: not an ICE"])
+    _ => ["the boundary programs or login did not lower"]
+
 covering
 main : IO ()
 main = do
   args <- getArgs
+  case servedCases of
+    [] => pure ()
+    faults => die ("servedBy: " ++ show faults)
   case files of
     Done fs => if drop 1 args == ["write"] then writeAll fs else checkAll 0 fs
     Refused _ => die "the emitters refused the boundary cases"

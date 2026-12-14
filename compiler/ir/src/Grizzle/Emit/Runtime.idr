@@ -363,19 +363,19 @@ methodName JPageBidirectional = "pageBidirectional"
 ||| A type of `R` or `E`, by its number of type arguments.
 public export
 data RType : Nat -> Type where
-  TyRead      : RType 3
-  TyRoleRead  : RType 3
-  TyPage      : RType 4
-  TyWrite     : RType 4
-  TyLoad      : RType 4
-  TySnapshot  : RType 3
+  TyRead      : RType 4
+  TyRoleRead  : RType 4
+  TyPage      : RType 5
+  TyWrite     : RType 5
+  TyLoad      : RType 5
+  TySnapshot  : RType 4
   TyLogin     : RType 2
-  TyRole      : RType 2
+  TyRole      : RType 3
   TyPattern   : RType 1
   TyNonEmpty  : RType 1
-  TyQuery     : RType 0
+  TyQuery     : RType 1
   TyAdmin     : RType 0
-  TyEndpoints : RType 1
+  TyEndpoints : RType 2
 
 export
 typeRef : RType n -> (Import, String)

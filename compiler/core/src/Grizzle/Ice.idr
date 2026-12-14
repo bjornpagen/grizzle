@@ -117,6 +117,8 @@ data IceMember : Type where
   MClaim : IceMember
   MProgram : IceMember
   MInstallation : IceMember
+  ||| A login serving a program (a program no login serves).
+  MLogin : IceMember
   ||| A layer of the description (a stack the layers' writer built from layers that do not stack).
   MLayer : IceMember
 
@@ -445,6 +447,7 @@ memberDoc MLayer = "schema layer"
 memberDoc MClaim = "claim"
 memberDoc MProgram = "program"
 memberDoc MInstallation = "installation"
+memberDoc MLogin = "login"
 
 lookupDoc : IceSought -> Doc
 lookupDoc (LookupDecl p) = "no " <+> subjectDoc (SubjectDecl p) <+> " in the checked schema"

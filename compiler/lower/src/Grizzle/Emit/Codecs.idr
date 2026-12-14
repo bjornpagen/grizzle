@@ -1188,42 +1188,44 @@ literals : List String -> TsType
 literals [] = TNever
 literals (x :: xs) = TUnion (TLitString x ::: map TLitString xs)
 
-||| The type of a program's export: `R.Read<I, O, R>`, `R.Page<I, Row, F, R>`, `R.Write<I, O, Ks, R>`,
-||| `R.Load<I, O, Ks, R>` (Ks each refusal's constraint id with its key's type), `R.Snapshot<I, O, R>` (O its bodies' results by
+||| The type of a program's export: `R.Read<I, O, L, R>`, `R.Page<I, Row, F, L, R>`, `R.Write<I, O, Ks, L, R>`,
+||| `R.Load<I, O, Ks, L, R>` (Ks each refusal's constraint id with its key's type), `R.Snapshot<I, O, L, R>`, L the logins
+||| that serve it, by name (O its bodies' results by
 ||| name, its Row), with `I = <Prog>Input`, `Row = <Prog>Row`, a read's `O` its row or
 ||| a readonly array of rows by cardinality, a write's and a load's `O` the read-back row.
 export
-programType : (ProgramSpec ev) -> TsType
-programType p =
+programType : (ProgramSpec ev) -> List1 String -> TsType
+programType p logins =
   let i = named (inputTypeName p)
       row = named (rowTypeName p)
+      ls = literals (forget logins)
       rs = literals (roleNames p)
   in case shape p of
-       ReadCase One _ _       => TRun TyRead [i, row, rs]
-       ReadCase Many _ _      => TRun TyRead [i, TArray row, rs]
-       ReadCase AtLeastOne _ _ => TRun TyRead [i, TRun TyNonEmpty [row], rs]
-       RoleReadCase One       => TRun TyRoleRead [i, row, rs]
-       RoleReadCase Many      => TRun TyRoleRead [i, TArray row, rs]
-       RoleReadCase AtLeastOne => TRun TyRoleRead [i, TRun TyNonEmpty [row], rs]
-       PageCase (KeysetSpec _ _ _) => TRun TyPage [i, row, TLitString "Keyset", rs]
-       PageCase (BidirectionalSpec _ _ _ _ _) => TRun TyPage [i, row, TLitString "Bidirectional", rs]
-       PageCase (PositionedSpec _ _ _ _) => TRun TyPage [i, row, TLitString "Positioned", rs]
-       WriteCase refusals _ _ => TRun TyWrite [i, row, refusalKeys refusals, rs]
-       LoadCase _ refusals _  => TRun TyLoad [i, row, refusalKeys refusals, rs]
-       SnapshotCase _         => TRun TySnapshot [i, row, rs]
+       ReadCase One _ _       => TRun TyRead [i, row, ls, rs]
+       ReadCase Many _ _      => TRun TyRead [i, TArray row, ls, rs]
+       ReadCase AtLeastOne _ _ => TRun TyRead [i, TRun TyNonEmpty [row], ls, rs]
+       RoleReadCase One       => TRun TyRoleRead [i, row, ls, rs]
+       RoleReadCase Many      => TRun TyRoleRead [i, TArray row, ls, rs]
+       RoleReadCase AtLeastOne => TRun TyRoleRead [i, TRun TyNonEmpty [row], ls, rs]
+       PageCase (KeysetSpec _ _ _) => TRun TyPage [i, row, TLitString "Keyset", ls, rs]
+       PageCase (BidirectionalSpec _ _ _ _ _) => TRun TyPage [i, row, TLitString "Bidirectional", ls, rs]
+       PageCase (PositionedSpec _ _ _ _) => TRun TyPage [i, row, TLitString "Positioned", ls, rs]
+       WriteCase refusals _ _ => TRun TyWrite [i, row, refusalKeys refusals, ls, rs]
+       LoadCase _ refusals _  => TRun TyLoad [i, row, refusalKeys refusals, ls, rs]
+       SnapshotCase _         => TRun TySnapshot [i, row, ls, rs]
   where
     -- Each refusal's constraint id with its key's type: `{ readonly "<id>": { readonly <column>: <type>; ... }; ... }`.
     refusalKeys : List (RefusalSpec ev k) -> TsType
     refusalKeys rs = TRecord (map (\r => MkTsField (propKey r.constraintId) (TRecord (map (\(c, w) => MkTsField c (wireType w)) (forget r.key)))) rs)
 
-||| The type of a login's export: `R.Login<"name", { readonly role: R.Role<"role", <Login><Role>Claims>; ... }>`.
+||| The type of a login's export: `R.Login<"name", { readonly role: R.Role<"name", "role", <Login><Role>Claims>; ... }>`.
 export
 loginType : LoginSpec -> TsType
 loginType l =
   TRun TyLogin [TLitString (loginName l), TRecord (map roleField (mapKeys (loginRoles l)))]
   where
     roleField : String -> TsField
-    roleField r = MkTsField (propKey r) (TRun TyRole [TLitString r, named (claimsTypeName l r)])
+    roleField r = MkTsField (propKey r) (TRun TyRole [TLitString (loginName l), TLitString r, named (claimsTypeName l r)])
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Refinement types a module names
