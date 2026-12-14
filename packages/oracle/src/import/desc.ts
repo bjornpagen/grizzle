@@ -83,13 +83,18 @@ const codePoints: Order.Order<string> = Order.make((a: string, b: string) => {
 
 const byName = Order.mapInput(codePoints, (a: { readonly name: string }) => a.name)
 
-/** A side of a key or inclusion dependency. */
+/**
+ * A side of a key or inclusion dependency: each term an attribute; any other term (v1's `pred`, an attribute's
+ * predecessor) is a named gap, never read as another construct.
+ */
 const sideOf = (g: Gather, leaves: Leaves, side: Json): Side => {
-	const terms = Arr.map(listAt(side, "terms"), (t) =>
-		kindOf(t) === "field"
-			? { kind: "attribute" as const, attribute: textAt(t, "field") }
-			: { kind: "overlap" as const, attribute: textAt(t, "field") }
-	)
+	const terms = Arr.flatMap(listAt(side, "terms"), (t) => {
+		if (kindOf(t) === "field") {
+			return [{ kind: "attribute" as const, attribute: textAt(t, "field") }]
+		}
+		gap(g, `a ${kindOf(t)} term of ${textAt(side, "relation")}.${textAt(t, "field")} in a side`)
+		return []
+	})
 	return {
 		relation: textAt(side, "relation"),
 		terms: Arr.isReadonlyArrayNonEmpty(terms)

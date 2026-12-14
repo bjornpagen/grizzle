@@ -15,6 +15,9 @@
  *   description's writings (caller, transactionTime, computed, position), a drawn position held by its family's
  *   sequence or hierarchy.
  *
+ * - Property: a refined byte string keeps its byte bound and the encoding it admits. A zero bound or an
+ *   unknown refinement excludes the declaration.
+ *
  * Features: none.
  */
 
@@ -216,6 +219,101 @@ export const theLayersComeEachAfterItsBasesTheLeastNameFirst = property.explore(
 		}
 	]
 })
+
+/** A side's predecessor term (v1's `pred`) is a named gap, never another construct: its statement is left out. */
+export const aPredecessorTermIsANamedGap = property.exhaust(
+	finite((source) => source.draw(int(0, 1)) === 1),
+	{
+		needs: {},
+		situations: [],
+		check: () => (pred: boolean) =>
+			Effect.sync(() => {
+				const field = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
+				const relation = (name: string) =>
+					`{"kind":"relation","name":"${name}","fields":{"a":${field},"b":${field}},"primaryKey":["a","b"]}`
+				const term = pred ? `{"kind":"pred","field":"b"}` : `{"kind":"field","field":"b"}`
+				const side = (name: string, last: string) =>
+					`{"relation":"${name}","terms":[{"kind":"field","field":"a"},${last}],"selection":{"conjuncts":[]}}`
+				const statement = `{"kind":"contained","left":${side("R", term)},"right":${side("S", `{"kind":"field","field":"b"}`)}}`
+				const dump = `{"roots":["L"],"logins":[],"layers":[{"name":"L","bases":[],"statements":[${statement}],"relations":[${relation("R")},${relation("S")}]}]}`
+				const imported = importDesc(
+					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
+				)
+				const constraints = imported.input.description.schemas[0].constraints
+				const inclusions = Arr.filter(constraints, (c) => c.rule.kind === "inclusion")
+				assert.deepEqual(
+					Arr.map(imported.gaps, (g) => g.construct),
+					pred ? ["a pred term of R.b in a side"] : [],
+					"a pred term is its one named gap"
+				)
+				assert.equal(inclusions.length, pred ? 0 : 1, "a gapped side's inclusion is left out")
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a side's terms are attributes; anything else is a named gap"
+		},
+		box: "one inclusion whose left side ends in a predecessor term, or in an attribute",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/desc.ts",
+				original: '\t\tif (kindOf(t) === "field") {',
+				replacement: '\t\tif (kindOf(t) !== "") {',
+				why: "A predecessor term is read as the attribute it names, so its inclusion states equality where v1 states the predecessor."
+			}
+		]
+	}
+)
+
+/** Importing a byte string may neither introduce a text restriction nor lose one. */
+export const byteRefinementsPreserveTheirBoundsAndContent = property.exhaust(
+	finite((source) => ({
+		kind: source.draw(int(0, 2)),
+		bytes: source.draw(int(0, 2))
+	})),
+	{
+		needs: {},
+		situations: [],
+		check:
+			() =>
+			({ kind, bytes }) =>
+				Effect.sync(() => {
+					const tag = kind === 0 ? "within" : kind === 1 ? "utf8" : "unknown"
+					const key = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
+					const field = `{"type":{"kind":"refinedBytea","refinement":{"kind":"${tag}","octets":${String(bytes)}}},"writing":{"kind":"caller"}}`
+					const dump = `{"roots":["L"],"logins":[],"layers":[{"name":"L","bases":[],"statements":[],"relations":[{"kind":"relation","name":"R","fields":{"k":${key},"data":${field}},"primaryKey":["k"]}]}]}`
+					const imported = importDesc(
+						defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
+					)
+					const relations = imported.input.description.schemas[0].relations
+					if (kind === 2 || bytes === 0) {
+						assert.ok(imported.gaps.length > 0, "the refinement is a named gap")
+						assert.equal(relations.length, 0)
+						return
+					}
+					assert.equal(imported.gaps.length, 0)
+					const r = defined(relations[0], "the base relation is imported")
+					assert.ok(r.definition.kind === "base", "the relation is a base relation")
+					const data = Arr.findFirst(r.definition.attributes, (a) => a.name === "data")
+					assert.deepEqual(Option.getOrUndefined(data)?.type, {
+						kind: "bytea",
+						bytes: { kind: "atMost", bytes },
+						content: { kind: kind === 0 ? "opaque" : "utf8" }
+					})
+				}),
+		oracle: { kind: "specification", name: "the byte bound and the admitted encoding" },
+		box: "both refinements and an unknown one, from a zero bound through two bytes",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/expr.ts",
+				original: '\t\t\t\tcontent: kind === "utf8" ? { kind: "utf8" } : { kind: "opaque" }',
+				replacement: '\t\t\t\tcontent: { kind: "opaque" }',
+				why: "A UTF-8 byte string is imported as opaque bytes, so invalid UTF-8 is admitted where v1 refuses it."
+			}
+		]
+	}
+)
 
 /** A v1 attribute written by its caller or drawn is one its caller writes; a drawn one is one noted approximation. */
 export const aDrawnPositionIsWrittenByItsCaller = property.exhaust(

@@ -130,6 +130,25 @@ export const typeOf = (g: Gather, named: Named, desc: Json): Type => {
 			return { kind: "uuid" }
 		case "bytea":
 			return { kind: "bytea", bytes: { kind: "unbounded" }, content: { kind: "opaque" } }
+		case "refinedBytea": {
+			const refinement = at(desc, "refinement")
+			const kind = kindOf(refinement)
+			const octets = at(refinement, "octets")
+			if (kind !== "within" && kind !== "utf8") {
+				gap(g, `a bytea refinement of kind ${kind}`)
+				return noType
+			}
+			const bytes = Number(numberText(octets))
+			if (!Number.isSafeInteger(bytes) || bytes < 1) {
+				gap(g, "a bytea refinement without a positive byte bound")
+				return noType
+			}
+			return {
+				kind: "bytea",
+				bytes: { kind: "atMost", bytes },
+				content: kind === "utf8" ? { kind: "utf8" } : { kind: "opaque" }
+			}
+		}
 		case "sha256":
 			return { kind: "sha256" }
 		case "text": {
