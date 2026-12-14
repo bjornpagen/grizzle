@@ -8,8 +8,9 @@
 ||| wait ends, then refuses typed), so no lease is registered while it runs; reads the applied receipts (`applied`), the
 ||| leases (`live`), the installation (`installation`, `accepted`) and the generations (`generations`) under it; moves the
 ||| installation's state through `transition` (raising GZ002 from any state but the move's own); holds the folder's
-||| generation (`generation`), runs the folder's files, writes one receipt per file (`receipt`: ordinal, folder, file,
-||| SHA-256 of the text), and states the contracts it accepts (`withdraw`, `accept`), all before COMMIT. The leases are
+||| installation contract and its members (`contract`, `member`) and its generation (`generation`), runs the folder's
+||| files, writes one receipt per file (`receipt`: ordinal, folder, file, SHA-256 of the text), and states the contracts
+||| it accepts (`withdraw`, `accept`), all before COMMIT. The leases are
 ||| what the engine's admission re-checks against the next publications before any file runs.
 module Grizzle.Migrate.Admin
 
@@ -20,6 +21,7 @@ import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Program
 import Grizzle.Ddl.Object
+import Grizzle.Ddl.Snapshot
 import Data.List1
 import Grizzle.Base.Collections
 
@@ -70,12 +72,21 @@ record AdminHistory where
   adviceMode      : AdminStmt
   ||| Withdraws every accepted contract, in the folder's transaction, before `accept` states the new set.
   withdraw        : AdminStmt
-  ||| Accepts one contract (`text`), which a generation must record (its foreign key).
+  ||| Accepts one installation contract (its id, `bytea`), one the internals hold (its foreign key); accepting it again
+  ||| changes nothing.
   accept          : AdminStmt
-  ||| Writes the folder's generation (ordinal, folder, contract) in the transaction that applies it: one row per folder,
-  ||| a folder of no file included. The contract is the key, so a contract has exactly one generation (a repeat 23505).
+  ||| Holds one installation contract (its id, `bytea`): an id is the digest of its members, so holding it again (a
+  ||| return to a prior contract, or a generation that changes no login's member) changes nothing.
+  contract        : AdminStmt
+  ||| Holds one member of an installation contract (its id `bytea`, the login `text`, its member `bytea`), after the
+  ||| contract; holding it again changes nothing.
+  member          : AdminStmt
+  ||| Writes the folder's generation (ordinal `int8`, folder `text`, contract `bytea`) in the transaction that applies
+  ||| it: one row per folder, a folder of no file included. The ordinal is the key and the folder unique; the contract is
+  ||| not, so a folder that changes no contract, or returns to a prior one, is a generation of its own.
   generation      : AdminStmt
-  ||| Every lease row (deployment, fingerprint), read as it stands: no join, no window. A lease is live while its row exists.
+  ||| Every lease row (deployment `text`, login `text`, member `bytea`), read as it stands: no join, no window. A lease is
+  ||| live while its row exists.
   live            : AdminStmt
   ||| Ends a deployment's leases (`$1` its id, `text`): the one explicit drain, run when the deployment is gone. A lease
   ||| ends here and nowhere else.
@@ -86,9 +97,10 @@ record AdminHistory where
   ||| The installation's one row: its state (`text`) and advice mode (`text`). readInstallation types it with the
   ||| accepted contracts; a committed Migrating left by a failed folder reads as itself.
   installation    : AdminStmt
-  ||| Every accepted contract (`text`), in order: a rollback-eligible one with no lease included.
+  ||| Every accepted installation contract's id (`bytea`), in order: a rollback-eligible one with no lease included.
   accepted        : AdminStmt
-  ||| Every generation (contract, folder, ordinal) in order: what each lease or accepted contract resolves to, exactly.
+  ||| Every generation (contract `bytea`, folder, ordinal) in ordinal order: the latest is the one the committed
+  ||| snapshot holds.
   generations     : AdminStmt
 
 ||| `grizzle verify`: the server's plan-advice mode, and every planned statement's case (Program.VerifyCase, built from
@@ -150,6 +162,9 @@ text = TyBuiltin TText
 int8 : SqlType
 int8 = TyBuiltin TInt8
 
+bytea : SqlType
+bytea = TyBuiltin TBytea
+
 -- A text literal the code itself states.
 export
 lit : (s : String) -> {auto 0 ok : hasNul s = False} -> SqlExpr NotNull
@@ -202,22 +217,32 @@ nonNegative t = check t ColOrdinal (EBinOp OpGte (unqual ColOrdinal) (ELit (LitI
 one : InternalColumn -> KeyShape
 one c = PlainKey (MkNonEmpty (colOf c) []) Refl
 
+-- A digest column holds exactly SHA-256's 32 bytes.
+digestLength : InternalTable -> InternalColumn -> TableConstraint
+digestLength t c = check t c (EBinOp OpEq (EFnCall (Catalog FnOctetLength) [unqual c]) (ELit (LitInt 32)))
+
 ||| The installation's internals tables, created by its first folder:
-||| - `generation`: one row per applied folder, a folder of no file included; the contract the key, ordinal and folder
-|||   each unique, the ordinal never negative: the one record a lease or accepted contract resolves to;
+||| - `contract`: one row per installation contract the installation has held, its id (32 bytes, the framed SHA-256 of
+|||   its members, Ddl.Snapshot.contractId);
+||| - `contract_member`: each contract's members, one per login (contract, login), each the login's own contract id (32
+|||   bytes); a contract's members are fixed by its id, so its rows are written once and never changed;
+||| - `generation`: one row per applied folder, a folder of no file included: its ordinal the key (never negative), its
+|||   folder unique, its installation contract (not unique: a folder may keep or return to a contract);
 ||| - `migration_history`: one receipt per applied file, in order (ordinal, never negative), its folder (a generation's)
 |||   and file unique together, and the SHA-256 digest of its text;
 ||| - `installation`: one row (its key `true`, by CHECK), its state (ready or migrating) and advice mode (Off or On);
-||| - `accepted_contract`: the contracts the installation accepts, each a generation's;
-||| - `binding_lease`: one row per leased binding (deployment, fingerprint = the contract's hex), live while it exists;
+||| - `accepted_contract`: the installation contracts the installation accepts;
+||| - `binding_lease`: one row per leased binding (deployment, login, member), live while it exists;
 ||| - `plan_verdict`: the verifier's verdict per mode and statement.
 export
 internalTables : RootName -> List TableObj
 internalTables r =
-  [ table r TableGeneration (MkNonEmpty (ColOrdinal, int8) [(ColFolder, text), (ColContract, text)]) (one ColContract)
-      [ unique TableGeneration (MkNonEmpty ColOrdinal []) (one ColOrdinal), unique TableGeneration (MkNonEmpty ColFolder []) (one ColFolder)
-      , nonNegative TableGeneration ]
-  , table r TableMigrationHistory (MkNonEmpty (ColOrdinal, int8) [(ColFolder, text), (ColFile, text), (ColDigest, TyBuiltin TBytea)])
+  [ table r TableContract (MkNonEmpty (ColId, bytea) []) (one ColId) [digestLength TableContract ColId]
+  , table r TableContractMember (MkNonEmpty (ColContract, bytea) [(ColLogin, text), (ColMember, bytea)])
+      (PlainKey (MkNonEmpty (colOf ColContract) [colOf ColLogin]) Refl) [digestLength TableContractMember ColMember]
+  , table r TableGeneration (MkNonEmpty (ColOrdinal, int8) [(ColFolder, text), (ColContract, bytea)]) (one ColOrdinal)
+      [ unique TableGeneration (MkNonEmpty ColFolder []) (one ColFolder), nonNegative TableGeneration ]
+  , table r TableMigrationHistory (MkNonEmpty (ColOrdinal, int8) [(ColFolder, text), (ColFile, text), (ColDigest, bytea)])
       (one ColOrdinal)
       [ unique TableMigrationHistory (MkNonEmpty ColFolder [ColFile]) (PlainKey (MkNonEmpty (colOf ColFolder) [colOf ColFile]) Refl)
       , nonNegative TableMigrationHistory ]
@@ -225,23 +250,24 @@ internalTables r =
       [ check TableInstallation ColId (unqual ColId)
       , check TableInstallation ColState (EInList (unqual ColState) (stateLit Ready ::: [stateLit Migrating]))
       , check TableInstallation ColAdviceMode (EInList (unqual ColAdviceMode) (adviceLit AdviceOffText ::: [adviceLit AdviceOnText])) ]
-  , table r TableAcceptedContract (MkNonEmpty (ColContract, text) []) (one ColContract) []
-  , table r TableBindingLease (MkNonEmpty (ColDeployment, text) [(ColFingerprint, text)])
-      (PlainKey (MkNonEmpty (colOf ColDeployment) [colOf ColFingerprint]) Refl) []
+  , table r TableAcceptedContract (MkNonEmpty (ColContract, bytea) []) (one ColContract) []
+  , table r TableBindingLease (MkNonEmpty (ColDeployment, text) [(ColLogin, text), (ColMember, bytea)])
+      (PlainKey (MkNonEmpty (colOf ColDeployment) [colOf ColLogin, colOf ColMember]) Refl) []
   , table r TablePlanVerdict (MkNonEmpty (ColMode, text) [(ColStatement, text), (ColVerdict, text), (ColNotes, TyArray text)])
       (PlainKey (MkNonEmpty (colOf ColMode) [colOf ColStatement]) Refl) [] ]
 
-fkey : RootName -> InternalTable -> InternalColumn -> InternalTable -> ForeignKeyObj
-fkey r t c target =
+fkey : RootName -> InternalTable -> InternalColumn -> InternalTable -> InternalColumn -> ForeignKeyObj
+fkey r t c target tc =
   MkForeignKeyObj (conName t (InternalForeignKey (MkNonEmpty c []))) (tableOf r t) (tableOf r target)
-    (PlainRef (MkNonEmpty (colOf c, colOf c) []) Refl NoAction)
+    (PlainRef (MkNonEmpty (colOf c, colOf tc) []) Refl NoAction)
 
-||| The internals' foreign keys, created after their tables: a receipt's folder is a generation's, and an accepted
-||| contract is a generation's.
+||| The internals' foreign keys, created after their tables: a member's, a generation's and an accepted contract are
+||| contracts the internals hold, and a receipt's folder is a generation's.
 export
 internalForeignKeys : RootName -> List ForeignKeyObj
 internalForeignKeys r =
-  [ fkey r TableMigrationHistory ColFolder TableGeneration, fkey r TableAcceptedContract ColContract TableGeneration ]
+  [ fkey r TableContractMember ColContract TableContract ColId, fkey r TableGeneration ColContract TableContract ColId
+  , fkey r TableMigrationHistory ColFolder TableGeneration ColFolder, fkey r TableAcceptedContract ColContract TableContract ColId ]
 
 alias : SqlIdent
 alias = spell (Alias 0)
@@ -266,27 +292,32 @@ ascBy c = MkOrderItem (ECol alias (colOf c)) SortAsc
 insertOf : RootName -> InternalTable -> List1 InternalColumn -> List1 (SqlExpr NotNull) -> InsertStmt
 insertOf r t cs vs = MkInsertStmt [] (tableOf r t) alias (map colOf cs) (InsertValues (vs ::: [])) NoConflict NoRowsReturned
 
+-- An insert that leaves a row already standing under the key `k` as it is.
+insertKept : RootName -> InternalTable -> List1 InternalColumn -> List1 (SqlExpr NotNull) -> (k : List1 InternalColumn) -> InsertStmt
+insertKept r t cs vs k =
+  MkInsertStmt [] (tableOf r t) alias (map colOf cs) (InsertValues (vs ::: [])) (ConflictNothing (ConflictCols (map colOf k))) NoRowsReturned
+
 ||| LOCK every internals table the folder reads or writes SHARE ROW EXCLUSIVE NOWAIT, in one statement and one order: a
 ||| held lock answers 55P03 at once (the CLI retries in a fresh transaction until its bounded wait ends), and a lease's
 ||| registration (ROW EXCLUSIVE) waits for the folder's COMMIT, so the leases read under it are every lease there is.
 export
 historyLock : RootName -> UtilityStmt
 historyLock r =
-  MkUtilityStmt (StmtLockTable (map (tableOf r) (TableMigrationHistory ::: [TableGeneration, TableInstallation, TableAcceptedContract, TableBindingLease]))
+  MkUtilityStmt (StmtLockTable (map (tableOf r) (TableMigrationHistory ::: [TableGeneration, TableContract, TableContractMember, TableInstallation, TableAcceptedContract, TableBindingLease]))
                                ShareRowExclusive NoWait)
 
 ||| Every receipt, in application order: folder, file, digest.
 export
 historyApplied : RootName -> AdminStmt
 historyApplied r =
-  readOf r TableMigrationHistory ((ColFolder, text) ::: [(ColFile, text), (ColDigest, TyBuiltin TBytea)]) [ascBy ColOrdinal]
+  readOf r TableMigrationHistory ((ColFolder, text) ::: [(ColFile, text), (ColDigest, bytea)]) [ascBy ColOrdinal]
 
 ||| One receipt: ordinal, folder, file, digest ($1..$4), in the transaction that applies the file.
 export
 historyReceipt : RootName -> AdminStmt
 historyReceipt r =
   MkAdminStmt (StmtInsert (insertOf r TableMigrationHistory (ColOrdinal ::: [ColFolder, ColFile, ColDigest]) (EParam 0 ::: [EParam 1, EParam 2, EParam 3])))
-    [int8, text, text, TyBuiltin TBytea] []
+    [int8, text, text, bytea] []
 
 ||| The first folder's installation row: ready, under the advice mode ($1). A second meets the key (23505).
 export
@@ -333,30 +364,35 @@ export
 historyWithdraw : RootName -> AdminStmt
 historyWithdraw r = MkAdminStmt (StmtDelete (MkDeleteStmt [] (tableOf r TableAcceptedContract) alias [] DmlNoWhere NoRowsReturned)) [] []
 
-||| One contract ($1) accepted; a generation must record it.
+||| One installation contract ($1, its id) accepted; one the internals hold. Accepting it again changes nothing.
 export
 historyAccept : RootName -> AdminStmt
-historyAccept r = MkAdminStmt (StmtInsert (insertOf r TableAcceptedContract (ColContract ::: []) (EParam 0 ::: []))) [text] []
+historyAccept r = MkAdminStmt (StmtInsert (insertKept r TableAcceptedContract (ColContract ::: []) (EParam 0 ::: []) (ColContract ::: []))) [bytea] []
 
-||| Every lease row as it stands (deployment, fingerprint), in key order: never joined, never inferred.
+||| One installation contract ($1, its id) held; holding it again changes nothing.
+export
+historyContract : RootName -> AdminStmt
+historyContract r = MkAdminStmt (StmtInsert (insertKept r TableContract (ColId ::: []) (EParam 0 ::: []) (ColId ::: []))) [bytea] []
+
+||| One member of an installation contract held: contract ($1), login ($2), member ($3); holding it again changes nothing.
+export
+historyMember : RootName -> AdminStmt
+historyMember r =
+  MkAdminStmt (StmtInsert (insertKept r TableContractMember (ColContract ::: [ColLogin, ColMember]) (EParam 0 ::: [EParam 1, EParam 2]) (ColContract ::: [ColLogin])))
+    [bytea, text, bytea] []
+
+||| Every lease row as it stands (deployment, login, member), in key order: never joined, never inferred.
 export
 historyLive : RootName -> AdminStmt
-historyLive r = readOf r TableBindingLease ((ColDeployment, text) ::: [(ColFingerprint, text)]) [ascBy ColDeployment, ascBy ColFingerprint]
+historyLive r =
+  readOf r TableBindingLease ((ColDeployment, text) ::: [(ColLogin, text), (ColMember, bytea)]) [ascBy ColDeployment, ascBy ColLogin, ascBy ColMember]
 
-||| The lease insert of a deployment and a fingerprint, whatever binds them: `leaseRegister`'s `$1`, `$2`, or
-||| `lease_binding`'s parameters (Migrate.AdminFunctions). A lease already standing is left as it is.
+||| The lease of a deployment's binding, its login the session's (`session_user`, never a value the caller states) and
+||| its member: `lease_binding`'s body (Migrate.AdminFunctions). A lease already standing is left as it is.
 export
-leaseInsert : RootName -> (deployment : SqlExpr NotNull) -> (fingerprint : SqlExpr NotNull) -> InsertStmt
-leaseInsert r d f =
-  MkInsertStmt [] (tableOf r TableBindingLease) alias (colOf ColDeployment ::: [colOf ColFingerprint])
-    (InsertValues ((d ::: [f]) ::: []))
-    (ConflictNothing (ConflictCols (colOf ColDeployment ::: [colOf ColFingerprint]))) NoRowsReturned
-
-||| A binding's lease: deployment ($1), fingerprint ($2), registered once and standing until drained; registering it
-||| again changes nothing. The body of the login-facing `lease_binding`.
-export
-leaseRegister : RootName -> AdminStmt
-leaseRegister r = MkAdminStmt (StmtInsert (leaseInsert r (EParam 0) (EParam 1))) [text, text] []
+leaseInsert : RootName -> (deployment : SqlExpr NotNull) -> (member : SqlExpr NotNull) -> InsertStmt
+leaseInsert r d m =
+  insertKept r TableBindingLease (ColDeployment ::: [ColLogin, ColMember]) (d ::: [ECast ESessionUser text, m]) (ColDeployment ::: [ColLogin, ColMember])
 
 ||| Every lease of the deployment ($1) ended.
 export
@@ -383,22 +419,22 @@ export
 historyInstallation : RootName -> AdminStmt
 historyInstallation r = readOf r TableInstallation ((ColState, text) ::: [(ColAdviceMode, text)]) []
 
-||| Every accepted contract, in order.
+||| Every accepted installation contract's id, in order.
 export
 historyAccepted : RootName -> AdminStmt
-historyAccepted r = readOf r TableAcceptedContract ((ColContract, text) ::: []) [ascBy ColContract]
+historyAccepted r = readOf r TableAcceptedContract ((ColContract, bytea) ::: []) [ascBy ColContract]
 
-||| One generation row: ordinal ($1), folder ($2), contract ($3).
+||| One generation row: ordinal ($1), folder ($2), installation contract ($3, its id).
 export
 historyGeneration : RootName -> AdminStmt
 historyGeneration r =
   MkAdminStmt (StmtInsert (insertOf r TableGeneration (ColOrdinal ::: [ColFolder, ColContract]) (EParam 0 ::: [EParam 1, EParam 2])))
-    [int8, text, text] []
+    [int8, text, bytea] []
 
-||| Every generation in order: contract, folder, ordinal.
+||| Every generation in ordinal order: contract, folder, ordinal.
 export
 historyGenerations : RootName -> AdminStmt
-historyGenerations r = readOf r TableGeneration ((ColContract, text) ::: [(ColFolder, text), (ColOrdinal, int8)]) [ascBy ColOrdinal]
+historyGenerations r = readOf r TableGeneration ((ColContract, bytea) ::: [(ColFolder, text), (ColOrdinal, int8)]) [ascBy ColOrdinal]
 
 -- Resolving what is live ----------------------------------------------------------------------------------------------
 
@@ -422,68 +458,27 @@ record Deployment where
   constructor MkDeployment
   id : String
 
-||| One lease row as `live` reads it.
+||| One lease row as `live` reads it: its deployment, its login and its member (the member's hex digest).
 public export
 record LeaseRow where
   constructor MkLeaseRow
   deployment : Deployment
-  contract   : Contract
+  login      : String
+  member     : String
 
-||| A generation as `generations` reads it: its contract, folder and ordinal.
-public export
-record GenerationRow where
-  constructor MkGenerationRow
-  contract : Contract
-  folder   : String
-  ordinal  : Nat
+-- Whether an installation contract has the lease's login with the lease's member.
+covers : LeaseRow -> InstallationContract -> Bool
+covers l c = any (\m => m.login == l.login && digestHex m.member == l.member) (forget (contractMembers c))
 
-||| The generations keyed by contract, each contract at most once (indexGenerations).
+||| Every live lease covered by an installation contract the folder accepts (its snapshot's `accepted`): a lease whose
+||| login and member no accepted contract holds would lose its binding, so each such lease is refused, never guessed. A
+||| prior contract stays accepted only where the folder's snapshot keeps it; no withdrawn contract is read.
 export
-record GenerationIndex where
-  constructor MkGenerationIndex
-  byContract : TotalMap Contract GenerationRow
-
-||| Two generations of one contract: the table's key refuses it, so a read that answers it is not of the internals.
-public export
-data IndexFault = RepeatedContract Contract
-
-||| The generations as read, keyed by contract, or every contract that appears twice, refused.
-export
-indexGenerations : List GenerationRow -> Either (NonEmpty IndexFault) GenerationIndex
-indexGenerations gens =
-  case go emptyMap [] gens of
-    (_, f :: fs) => Left (MkNonEmpty f fs)
-    (m, []) => Right (MkGenerationIndex m)
-  where
-    go : TotalMap Contract GenerationRow -> List IndexFault -> List GenerationRow -> (TotalMap Contract GenerationRow, List IndexFault)
-    go m faults [] = (m, faults)
-    go m faults (g :: gs) = case lookupMap g.contract m of
-      Found _ => go m (faults ++ [RepeatedContract g.contract]) gs
-      Missing => go (insertMap g.contract g m) faults gs
-
-||| A contract that must stay accepted: a lease's (by deployment) or an accepted one with no lease (rollback-eligible).
-public export
-data Holder = Leased Deployment | AcceptedOnly
-
-||| Why a held contract does not resolve: no generation holds it (a missing manifest), never guessed.
-public export
-data Unresolved = NoGeneration Holder Contract
-
-||| Every lease and every accepted contract (an installed installation accepts at least one) resolved to its exact
-||| generation, or every one that resolves to none, refused. Leases are read as they stand, never inferred from receipts.
-export
-resolveLive : (leases : List LeaseRow) -> (accepted : NonEmpty Contract) -> GenerationIndex
-           -> Either (NonEmpty Unresolved) (List (Holder, GenerationRow))
-resolveLive leases accepted gens =
-  let held = map (\l => (Leased l.deployment, l.contract)) leases
-               ++ map (\c => (AcceptedOnly, c)) (filter (\c => not (any (\l => l.contract == c) leases)) (neToList accepted))
-      one = \(h, c) => case lookupMap c gens.byContract of
-                         Found g => Right (h, g)
-                         Missing => Left (NoGeneration h c)
-      results = map one held in
-  case concatMap (\x => case x of { Left u => [u]; Right _ => [] }) results of
+resolveLive : (leases : List LeaseRow) -> (accepted : List InstallationContract) -> Either (NonEmpty LeaseRow) ()
+resolveLive leases accepted =
+  case filter (\l => not (any (covers l) accepted)) leases of
+    [] => Right ()
     (u :: us) => Left (MkNonEmpty u us)
-    [] => Right (concatMap (\x => case x of { Right r => [r]; Left _ => [] }) results)
 
 -- The installation's state, typed --------------------------------------------------------------------------------------
 

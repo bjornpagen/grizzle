@@ -176,10 +176,7 @@ const diagnose = (session: Session): Effect.Effect<never, Stale | Unavailable, D
 	const d = session.login.fence.diagnose
 	return leased(session, (lease) =>
 		Effect.flatMap(
-			waitAll(
-				[lease.connection.statement(d.name, d.text, [session.login.contractId])],
-				Duration.zero
-			),
+			waitAll([lease.connection.statement(d.name, d.text, [memberOf(session)])], Duration.zero),
 			(ran): Effect.Effect<never, Stale | Unavailable> => {
 				switch (ran.tag) {
 					case "Answered": {
@@ -344,7 +341,7 @@ const handshake = (session: Session): Effect.Effect<ServerFacts, Stale | Unavail
 					lease.connection.statement(h.name, h.text, []),
 					lease.connection.statement(l.name, l.text, [
 						session.transport.deploymentId,
-						session.login.fingerprint
+						memberOf(session)
 					])
 				],
 				Duration.zero
@@ -452,7 +449,10 @@ const notPast: Effect.Effect<void, Unavailable, Deadline> = Effect.flatMap(remai
 		: Effect.void
 )
 
-/** The prologue's parameters: the role, the remaining deadline in whole milliseconds (at least 1), claims, advice, contract. */
+/** The login's member, its contract id's 32 bytes: what the fence, the diagnosis and the lease each check it by. */
+const memberOf = (session: Session): Uint8Array => Uint8Array.fromHex(session.login.contractId)
+
+/** The prologue's parameters: the role, the remaining deadline in whole milliseconds (at least 1), claims, advice, member. */
 const prologueParams = (
 	session: Session,
 	who: Principal<string>,
@@ -463,7 +463,7 @@ const prologueParams = (
 		String(Math.max(1, Math.floor(Duration.toMillis(left)))),
 		who.claims,
 		advice,
-		session.login.contractId
+		memberOf(session)
 	])
 
 /** The position of COMMIT in a call's pipeline: BEGIN, the prologue, the statement, COMMIT. */

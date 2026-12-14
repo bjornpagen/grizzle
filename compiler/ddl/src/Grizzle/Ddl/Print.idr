@@ -105,6 +105,7 @@ mutual
   substValue _ (ECurrentSetting st)   = ECurrentSetting st
   substValue _ (ECurrentSettingMissingOk st) = ECurrentSettingMissingOk st
   substValue _ EAggCountStar          = EAggCountStar
+  substValue _ ESessionUser           = ESessionUser
   -- A CHECK holds no aggregate and no subquery (PostgreSQL refuses both), so these keep their terms.
   substValue _ (EAggGrouped a)        = EAggGrouped a
   substValue _ (EAggNullable a)       = EAggNullable a

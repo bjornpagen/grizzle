@@ -60,9 +60,9 @@ generatedObjs =
             , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text
             , HelperFrame, HelperShardOf, HelperPlusMillis, HelperUtcHour, ExtensionsSchema
             , HistoryOrdinal, HistoryFolder, HistoryFile, HistoryDigest, HistoryContract, InstallationId
-            , InstallationState, InstallationAdviceMode, LeaseDeployment, LeaseFingerprint
+            , InstallationState, InstallationAdviceMode, LeaseDeployment, MemberColumn, LoginColumn
             , VerdictMode, VerdictStatement, VerdictVerdict, VerdictNotes, GenerationTable, AcceptedContractTable
-            , TransitionFn, TransitionConstraint ]
+            , TransitionFn, TransitionConstraint, ContractTable, ContractMemberTable ]
   ++ concatMap (\t => InternalConstraint t InternalPrimaryKey
                       :: map (InternalConstraint t . InternalNotNull) allInternalColumns
                       ++ map (InternalConstraint t . InternalCheck) allInternalColumns)

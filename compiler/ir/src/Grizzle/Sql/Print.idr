@@ -241,6 +241,7 @@ mutual
   expr (EUnqualCol c) = (printIdent c, 16)
   expr (EVar v) = (printIdent v, 16)
   expr EDomainValue = ("VALUE", 16)
+  expr ESessionUser = ("session_user", 16)
   expr (EExcluded c) = ("excluded." ++ printIdent c, 16)
   expr (EFieldAccess e f) = ("(" ++ fst (expr e) ++ ")." ++ printIdent f, 16)
   expr (EUnOp OpNot e) = ("NOT " ++ at 3 e, 3)

@@ -296,7 +296,8 @@ internalFn root f = Installed (spellIn (InternalsSchema root) (Fixed f))
 ||| role), `$2` the remaining deadline in whole milliseconds (statement and lock timeouts: no transaction_timeout,
 ||| because PostgreSQL 19 arms the statement timer only below the transaction's, and the transaction's expiry is a FATAL
 ||| that kills the pooled connection where the statement's is a 57014 cancel), `$3` the
-||| claims' JSON, `$4` the statement's advice, `$5` the contract id, which the fence (last) checks, raising GZ001.
+||| claims' JSON, `$4` the statement's advice, `$5` the login's member (its contract id's 32 bytes), which the fence
+||| (last) checks against the accepted installation contracts' members for the calling login, raising GZ001.
 ||| A plain SELECT of set_config calls, never one SECURITY DEFINER function: PostgreSQL refuses SET ROLE inside one.
 export
 prologueStmt : RootName -> Stmt
@@ -308,16 +309,16 @@ prologueStmt root =
         , setConfig LockTimeout AssignLockTimeout (param 1)
         , setConfig ClaimsRead AssignClaimsRead (param 2), setConfig PlanAdvice AssignPlanAdvice (param 3)
         , SelectExpr (EFnCall (internalFn root FenceFn) [param 4]) DerivedLabel ]))
-    noAdvice [text, text, text, text, text]
+    noAdvice [text, text, text, text, TyBuiltin TBytea]
     [ MkColumn "set_config" text, MkColumn "set_config" text, MkColumn "set_config" text, MkColumn "set_config" text
     , MkColumn "set_config" text, MkColumn (fixedColumn FenceFn) (TyBuiltin TBool) ]
 
-||| `diagnose($1 contract)`: one text column, Behind | Migrating | Migrated | Incompatible.
+||| `diagnose($1 member)`: one text column, Behind | Migrating | Migrated | NotInstalled.
 export
 diagnoseStmt : RootName -> Stmt
 diagnoseStmt root =
   mkStmt (selectOnly (SelectExpr (EFnCall (internalFn root DiagnoseFn) [param 0]) DerivedLabel ::: []))
-    noAdvice [text] [MkColumn (fixedColumn DiagnoseFn) text]
+    noAdvice [TyBuiltin TBytea] [MkColumn (fixedColumn DiagnoseFn) text]
 
 ||| The plan-advice mode an installation holds, as the handshake answers it.
 public export
@@ -375,12 +376,12 @@ cacheProbeBumpStmt root =
   mkStmt (selectOnly (SelectExpr (EFnCall (internalFn root CacheProbeBumpFn) []) DerivedLabel ::: []))
     noAdvice [] [MkColumn (fixedColumn CacheProbeBumpFn) (TyBuiltin TInt8)]
 
-||| `lease_binding($1 deployment id, $2 fingerprint)`.
+||| `lease_binding($1 deployment id, $2 member)`: the login's member, its contract id's 32 bytes.
 export
 leaseStmt : RootName -> Stmt
 leaseStmt root =
   mkStmt (selectOnly (SelectExpr (EFnCall (internalFn root LeaseBindingFn) [param 0, param 1]) DerivedLabel ::: []))
-    noAdvice [text, text] [MkColumn (fixedColumn LeaseBindingFn) (TyBuiltin TBool)]
+    noAdvice [text, TyBuiltin TBytea] [MkColumn (fixedColumn LeaseBindingFn) (TyBuiltin TBool)]
 
 ||| `record_plan_verdict($1 mode, $2 statement name, $3 verdict tag, $4 notes)`.
 export

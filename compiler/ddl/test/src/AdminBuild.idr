@@ -19,6 +19,11 @@ import Grizzle.Ddl.Role
 import Grizzle.Migrate.Admin
 import Grizzle.Program
 import Grizzle.Migrate.AdminFunctions
+import Grizzle.Ddl.Snapshot
+import Grizzle.Encoding.Sha256
+import Grizzle.Encoding.Text
+import Grizzle.Base.Bytes
+import Grizzle.Scalar.Registry
 import System
 import System.File
 
@@ -32,7 +37,8 @@ statements r =
   [ ("applied", historyApplied r), ("receipt", historyReceipt r), ("install", historyInstall r), ("fence", historyFence r)
   , ("rollback", historyRollback r), ("serveFromReady", historyServeFromReady r), ("serveRetry", historyServeRetry r)
   , ("adviceMode", historyAdviceMode r), ("withdraw", historyWithdraw r), ("accept", historyAccept r)
-  , ("generation", historyGeneration r), ("live", historyLive r), ("drain", historyDrain r), ("lease", leaseRegister r)
+  , ("contract", historyContract r), ("member", historyMember r)
+  , ("generation", historyGeneration r), ("live", historyLive r), ("drain", historyDrain r)
   , ("connectGrantable", historyConnectGrantable), ("installation", historyInstallation r), ("accepted", historyAccepted r), ("generations", historyGenerations r) ]
 
 stmtLine : (String, AdminStmt) -> String
@@ -76,47 +82,93 @@ ddl r = map (++ ";") (neToList (printDdl {lockEv = Ev} (DbSchema (spell (Interna
   concatMap (\t => map (++ ";") (neToList (printDdl {lockEv = Ev} (DbTable t)))) (internalTables r) ++
   concatMap (\k => map (++ ";") (neToList (printDdl {lockEv = Ev} (DbForeignKey k)))) (internalForeignKeys r)
 
+-- The test's members: each label's, the SHA-256 of `member <label>`.
+memberOf : String -> Digest
+memberOf l = sha256Utf8 ("member " ++ l)
+
+webName : RootName -> String
+webName r = identText (roleIdent (roleRef (webLogin r)))
+
+-- One installation contract of the given (login, member label) pairs.
+contractOf : List1 (String, String) -> InstallationContract
+contractOf ps = case mkContract (map (\(l, m) => MkMember l (memberOf m)) ps) of
+  ContractIs c => c
+  RepeatedLogin l => assert_total (idris_crash ("a test contract repeats " ++ l))
+
+-- The test's contracts by label: A, C, D, W and Q each the web login's own member, X another login's member.
+fixtures : RootName -> List (String, InstallationContract)
+fixtures r =
+  map (\l => (l, contractOf ((webName r, l) ::: []))) ["A", "C", "D", "W", "Q"]
+    ++ [("X", contractOf (("l__Shop__other", "X") ::: []))]
+
+-- `fixture <label> <id> <login> <member>`, one line per member, for test/pg/admin/admin.test.ts.
+contractLines : RootName -> List String
+contractLines r =
+  concatMap (\(l, c) => map (\m => joinBy "\t" ["fixture", l, digestHex (contractId c), m.login, digestHex m.member]) (forget (contractMembers c))) (fixtures r)
+
+-- The framing's vectors, `vector <label> <part hex,...> <digest hex>`: no part, a multi-byte login and a member, and a
+-- contract of two members (its parts, in login order), which test/pg/admin/admin.test.ts recomputes in PostgreSQL.
+framedVectors : RootName -> List (String, List Bytes)
+framedVectors r =
+  [ ("empty", [])
+  , ("multibyte", [bytesFromUtf8 "l__Shop__w\233b\10003", digestBytes (memberOf "A")])
+  , ("contract", concatMap (\m => [bytesFromUtf8 m.login, digestBytes m.member]) (forget (contractMembers pair))) ]
+  where
+    pair : InstallationContract
+    pair = contractOf ((webName r, "A") ::: [("l__Shop__other", "C")])
+
+framedLines : RootName -> List String
+framedLines r = map (\(l, ps) => joinBy "\t" ["vector", l, joinBy "," (map hex ps), digestHex (framedSha256 ps)]) (framedVectors r)
+
 checks : RootName -> List (String, Bool)
 checks r =
   let tables = concat (ddl r)
       stmt = \n => maybe "" (\s => printSql s.statement) (lookup n (statements r))
       lock = printSql (historyLock r).statement
       fns = map fnLine (loginFunctions r ++ migrateFunctions r) in
-  [ ("six internals tables, each with its own primary key", length (internalTables r) == 6 && isInfixOf "generation__pkey" tables)
-  , ("a generation's ordinal and its folder are each unique under their own names",
-      isInfixOf "generation__ordinal__key" tables && isInfixOf "generation__folder__key" tables)
+  [ ("eight internals tables, each with its own primary key", length (internalTables r) == 8 && isInfixOf "generation__pkey" tables)
+  , ("a generation's ordinal is its key and its folder unique; its contract is not, so a folder may keep or return to a contract",
+      isInfixOf "generation__folder__key" tables && not (isInfixOf "generation__contract__key" tables))
+  , ("a contract's id and every member are SHA-256's 32 bytes, by CHECK",
+      isInfixOf "contract__id__check" tables && isInfixOf "contract_member__member__check" tables)
+  , ("a member, a generation and an accepted contract each name a contract the internals hold",
+      isInfixOf "contract_member__contract__fkey" tables && isInfixOf "generation__contract__fkey" tables && isInfixOf "accepted_contract__contract__fkey" tables)
+  , ("holding a contract, a member or an acceptance again changes nothing",
+      all (\n => isInfixOf "ON CONFLICT" (stmt n) && isInfixOf "DO NOTHING" (stmt n)) ["contract", "member", "accept"])
+  , ("a contract's id is the framed digest of its members in login order, whatever order they are given in",
+      case (mkContract (MkMember "b" (memberOf "1") ::: [MkMember "a" (memberOf "2")]), mkContract (MkMember "a" (memberOf "2") ::: [MkMember "b" (memberOf "1")])) of
+        (ContractIs x, ContractIs y) => contractId x == contractId y
+          && contractId x == framedSha256 [bytesFromUtf8 "a", digestBytes (memberOf "2"), bytesFromUtf8 "b", digestBytes (memberOf "1")]
+        _ => False)
+  , ("a login is one member of a contract: given twice, it is refused, never dropped",
+      case mkContract (MkMember "a" (memberOf "1") ::: [MkMember "a" (memberOf "2")]) of { RepeatedLogin "a" => True; _ => False })
+  , ("two logins with one member are two members, and the id is the login's too",
+      contractId (contractOf (("a", "1") ::: [("b", "1")])) /= contractId (contractOf (("a", "1") ::: []))
+        && contractId (contractOf (("a", "1") ::: [])) /= contractId (contractOf (("b", "1") ::: [])))
   , ("a receipt's folder and file are unique together, its folder a generation's, and it holds no copy of the contract",
       isInfixOf "migration_history__folder__file__key" tables && isInfixOf "migration_history__folder__fkey" tables
         && not (isInfixOf "contract" (stmt "receipt")))
-  , ("an accepted contract is a generation's", isInfixOf "accepted_contract__contract__fkey" tables)
   , ("the installation holds one row in a state and an advice mode no statement can leave",
       isInfixOf "installation__id__check" tables && isInfixOf "installation__state__check" tables && isInfixOf "installation__advice_mode__check" tables)
   , ("no ordinal is negative", isInfixOf "generation__ordinal__check" tables && isInfixOf "migration_history__ordinal__check" tables)
-  , ("every column is NOT NULL under its own name", isInfixOf "contract__not_null" tables && isInfixOf "fingerprint__not_null" tables)
+  , ("every column is NOT NULL under its own name", isInfixOf "contract__not_null" tables && isInfixOf "member__not_null" tables && isInfixOf "login__not_null" tables)
   , ("the lock is NOWAIT over every internals table the folder reads or writes, the leases included",
-      isInfixOf "NOWAIT" lock && isInfixOf "binding_lease" lock && isInfixOf "installation" lock && isInfixOf "accepted_contract" lock)
+      isInfixOf "NOWAIT" lock && isInfixOf "binding_lease" lock && isInfixOf "installation" lock && isInfixOf "accepted_contract" lock
+        && isInfixOf "contract_member" lock)
   , ("every state move is one transition call, which raises GZ002 under its own constraint",
       all (\n => isInfixOf "transition(" (stmt n)) ["fence", "rollback", "serveFromReady", "serveRetry"]
         && any (\l => isInfixOf "\tmoved\tGZ002\tgrizzle__transition\t" l) fns)
   , ("install is the one insert of the installation's row", isInfixOf "INSERT" (stmt "install") && not (isInfixOf "ON CONFLICT" (stmt "install")))
   , ("live reads every lease as it stands: no join, no window",
       let s = stmt "live" in isInfixOf "binding_lease" s && not (isInfixOf "WHERE" s) && not (isInfixOf "JOIN" s))
-  , ("two leases, a zero-file restamp and a rollback-only contract each resolve to exactly their generation",
-      case indexGenerations gens of
-        Right ix => case resolveLive [lease "prior" "A", lease "restamped" "C"] (MkNonEmpty (c "A") [c "C", c "R"]) ix of
-          Right rs => map (\(_, g) => g.folder) rs == ["1_init", "2_restamp", "3_rollback"]
-          Left _ => False
-        Left _ => False)
-  , ("a lease of a contract no generation holds is refused, never guessed",
-      case indexGenerations gens of
-        Right ix => case resolveLive [lease "stray" "Z"] (MkNonEmpty (c "A") []) ix of
-          Left (MkNonEmpty (NoGeneration (Leased d) z) []) => d.id == "stray" && z.hex == "Z"
-          _ => False
-        Left _ => False)
-  , ("two generations of one contract are refused, never one kept",
-      case indexGenerations (MkGenerationRow (c "A") "9_again" 9 :: gens) of
-        Left (MkNonEmpty (RepeatedContract a) []) => a.hex == "A"
-        _ => False)
+  , ("a live lease is covered by an accepted contract holding its login with its member, else refused, never guessed",
+      let accepted = map snd (filter (\(l, _) => l == "A" || l == "C") (fixtures r))
+          web = webName r in
+      (case resolveLive [lease "prior" web "A", lease "restamped" web "C"] accepted of { Right () => True; _ => False })
+        && (case resolveLive [lease "stray" web "D", lease "prior" web "A"] accepted of
+              Left (MkNonEmpty l []) => l.deployment.id == "stray"
+              _ => False)
+        && (case resolveLive [lease "moved" "l__Shop__other" "C"] accepted of { Left _ => True; _ => False }))
   , ("a committed Migrating reads as itself, and only a retry or a rollback leaves it",
       case readInstallation "migrating" ["A", "C"] of
         Right row => case (decide row.state Fence, decide row.state Apply, decide row.state Retry, decide row.state Rollback) of
@@ -150,16 +202,12 @@ checks r =
       isInfixOf "current_setting(E'plan_cache_mode')" h && isInfixOf "AS recorded" h && isInfixOf "AS stash" h
         && map name (stmtColumns (handshakeStmt r)) == map handshakeText (forget allHandshakeFacts)) ]
   where
-    c : String -> Contract
-    c = MkContract
-    lease : String -> String -> LeaseRow
-    lease d k = MkLeaseRow (MkDeployment d) (MkContract k)
-    gens : List GenerationRow
-    gens = [MkGenerationRow (c "A") "1_init" 0, MkGenerationRow (c "C") "2_restamp" 1, MkGenerationRow (c "R") "3_rollback" 2]
+    lease : String -> String -> String -> LeaseRow
+    lease d l m = MkLeaseRow (MkDeployment d) l (digestHex (memberOf m))
 
 -- Everything `sql <root>` prints, one line each.
 printed : RootName -> List String
-printed q = ddl q ++ ["-- statements", lockLine q, "revokeConnect\t\t" ++ printDrop {lockEv = Ev} (connectGrant q), "handshake\t\t" ++ stmtText (handshakeStmt q)] ++ map fnLine (loginFunctions q ++ migrateFunctions q) ++ map stmtLine (statements q)
+printed q = ddl q ++ ["-- statements", lockLine q, "revokeConnect\t\t" ++ printDrop {lockEv = Ev} (connectGrant q), "handshake\t\t" ++ stmtText (handshakeStmt q)] ++ map fnLine (loginFunctions q ++ migrateFunctions q) ++ map stmtLine (statements q) ++ contractLines q ++ framedLines q
 
 goldenPath : String
 goldenPath = "golden/admin.Shop.sql"

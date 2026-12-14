@@ -56,7 +56,7 @@ export const web = Object.freeze({
 			name: "s_n5d447kugnbokm32ypngbfxuf7ymkmd3uvsaly7uqwdz4q57yoaa",
 			text: 'SELECT "__grizzle_qti".diagnose($1)',
 			advice: "",
-			params: ["text"],
+			params: ["bytea"],
 			columns: [{ name: "diagnose", type: "text" }]
 		}
 	}),
@@ -68,7 +68,7 @@ export const web = Object.freeze({
 		name: "s_tekc4xop4xeii7rqko46y4xupropgqidltdjuuh25rg2d5ku7ebq",
 		text: "SELECT set_config(E'role', $1, true), set_config(E'statement_timeout', $2, true), set_config(E'lock_timeout', $2, true), set_config(E'grizzle_r.claims', $3, true), set_config(E'pg_plan_advice.advice', $4, true), \"__grizzle_qti\".fence($5)",
 		advice: "",
-		params: ["text", "text", "text", "text", "text"],
+		params: ["text", "text", "text", "text", "bytea"],
 		columns: [
 			{ name: "set_config", type: "text" },
 			{ name: "set_config", type: "text" },
@@ -116,7 +116,7 @@ export const web = Object.freeze({
 		name: "s_7weg3iguotj6u4yozu6vtqcjtuuncpzrdr3rsars4jee7mwqfyuq",
 		text: 'SELECT "__grizzle_qti".lease_binding($1, $2)',
 		advice: "",
-		params: ["text", "text"],
+		params: ["text", "bytea"],
 		columns: [{ name: "lease_binding", type: "bool" }]
 	}),
 	verifier: Object.freeze({

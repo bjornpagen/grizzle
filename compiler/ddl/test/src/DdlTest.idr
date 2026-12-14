@@ -48,8 +48,20 @@ contract s = sha256 (bytesFromUtf8 ("contract " ++ s))
 digest : Digest
 digest = sha256 (bytesFromUtf8 "desc")
 
+-- An installation contract of one login's member.
+installed : String -> InstallationContract
+installed s = singleContract (MkMember "l__q__app" (contract s))
+
 built : UserName -> LockPlan -> List StoredObject -> SnapshotBuild
-built r lp os = mkSnapshot r digest AdviceOff [contract "b", contract "a"] os (MkCatalogue [] []) lp
+built r lp os = mkSnapshot r digest AdviceOff 3 (installed "b") [installed "a"] os (MkCatalogue [] []) lp
+
+-- The accepted contracts' JSON with the first one's members replaced.
+withMembers : Json -> Json -> Json
+withMembers ms (JArray (JObject c :: rest)) = JArray (JObject (map (\(k, x) => if k == "members" then (k, ms) else (k, x)) c) :: rest)
+withMembers _ j = j
+
+memberJson : String -> Digest -> Json
+memberJson l m = JObject [("login", JString l), ("member", JString (digestHex m))]
 
 readsBack : Snapshot -> Bool
 readsBack s = case readSnapshot (snapshotJson s) of
@@ -77,18 +89,29 @@ snapshotChecks q lp z a = case built q lp [z, a] of
   Built s =>
     let j = snapshotJson s in
     [ ("a snapshot reads back as itself", readsBack s)
-    , ("contract ids are put in order", map digestHex (snapshotContracts s) == sort (map digestHex [contract "a", contract "b"]))
+    , ("accepted contracts are put in id order", map (digestHex . contractId) (snapshotAccepted s) == sort (map (digestHex . contractId) [installed "a", installed "b"]))
+    , ("the generation holds its ordinal and its own contract", (snapshotGeneration s).ordinal == 3
+        && digestHex (snapshotGeneration s).contract == digestHex (contractId (installed "b")))
     , ("objects are put in key order", map (\o => o.key) (snapshotObjects s) == sort (map (\o => o.key) (snapshotObjects s)))
     , ("objects out of key order are refused",
         refused (withMember "objects" (JArray (reverse (map storedJson (snapshotObjects s)))) j))
-    , ("contract ids out of order are refused",
-        refused (withMember "contracts" (JArray (reverse (map (JString . digestHex) (snapshotContracts s)))) j))
+    , ("contracts out of id order are refused",
+        refused (withMember "accepted" (JArray (reverse (map contractJson (snapshotAccepted s)))) j))
+    , ("a generation whose contract the snapshot does not accept is refused",
+        refused (withMember "generation" (JObject [("contract", JString (digestHex (contract "z"))), ("ordinal", JInt 3)]) j))
+    , ("a negative ordinal is refused",
+        refused (withMember "generation" (JObject [("contract", JString (digestHex (contractId (installed "b")))), ("ordinal", JInt (-1))]) j))
+    , ("a contract whose id is not its members' framed digest is refused",
+        refused (withMember "accepted" (withMembers (JArray [memberJson "l__q__app" (contract "z")]) (JArray (map contractJson (snapshotAccepted s)))) j))
+    , ("a contract of no member is refused",
+        refused (withMember "accepted" (withMembers (JArray []) (JArray (map contractJson (snapshotAccepted s)))) j))
+    , ("a version 1 snapshot is refused, naming its regeneration", refused (withMember "version" (JInt 1) j))
     , ("an uppercase digest is refused", refused (withMember "description" (JString (toUpper (digestHex digest))) j))
-    , ("a repeated contract id is refused when built", case mkSnapshot q digest AdviceOff [contract "a", contract "a"] [z] (MkCatalogue [] []) lp of
+    , ("a repeated contract id is refused when built", case mkSnapshot q digest AdviceOff 0 (installed "a") [installed "a"] [z] (MkCatalogue [] []) lp of
         DuplicateContract _ => True
         _ => False)
     , ("another format is refused", refused (withMember "format" (JString "grizzle.snapshot.v0") j))
-    , ("another version is refused", refused (withMember "version" (JInt 2) j))
+    , ("another version is refused", refused (withMember "version" (JInt 3) j))
     , ("a digest that is not 32 bytes is refused", refused (withMember "description" (JString "abcd") j))
     , ("a catalogue that is none is refused", refused (withMember "catalogue" (JString "none") j))
     , ("a lock plan that is none is refused", refused (withMember "locks" (JArray []) j))

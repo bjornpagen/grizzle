@@ -34,6 +34,7 @@ import Grizzle.Migrate.Verified
 import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Installation
 import Grizzle.Migrate.Draft
+import Grizzle.Ddl.Snapshot
 
 %default total
 
@@ -74,6 +75,17 @@ public export
 allChanges : List (Part lockEv) -> List (DdlChange lockEv)
 allChanges = concatMap partChanges
 
+||| The parts that write a folder: a drafted change or a restamp (a new generation with no statement).
+public export
+publishedParts : List (Part lockEv) -> List (Part lockEv)
+publishedParts = filter (\p => case p.draft of { Unchanged => False; _ => True })
+
+||| The one transaction of the parts' changes, or none when no part changes an installed object.
+public export
+transactionOf : List (DdlChange lockEv) -> List (Transaction lockEv)
+transactionOf [] = []
+transactionOf (x :: xs) = [InOne (MkNonEmpty x xs)]
+
 ||| Why a coordinated migration is refused: the installations do not form a valid transition (a reader's read no longer
 ||| resolves against its publisher's next publications, a root missing or repeated, a successor not adjacent), an
 ||| installation's own draft is refused, or the one transaction does not verify.
@@ -86,8 +98,14 @@ data CoordinationError : Type where
   Locks         : NonEmpty Unsafety -> CoordinationError
   Views         : ViewFailure -> CoordinationError
   Roles         : RoleFault -> CoordinationError
-  ||| No installation's schema changes any installed object: there is no transaction to run.
+  ||| No installation writes a folder: nothing it installs or serves changes.
   NothingToApply : CoordinationError
+  ||| A request's drafted snapshot is not the generation it states: another installation contract than its target
+  ||| serves, or another position than one past its committed snapshot.
+  GenerationMismatch : (root : RootName) -> CoordinationError
+  ||| A request's committed snapshot is not its generation's predecessor (another ordinal or contract, or a fresh
+  ||| installation where its generation follows one), nor, for a part that writes nothing, the generation itself.
+  PredecessorMismatch : (root : RootName) -> CoordinationError
   ||| A request's generation names another installation than its target.
   RootMismatch  : (generation : RootName) -> (target : RootName) -> CoordinationError
   Fault         : Ice -> CoordinationError
@@ -98,19 +116,20 @@ data CoordinationError : Type where
 export
 data Coordinated : Inventory -> (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
   MkCoordinated : (complete : Complete inv) -> (parts : List (Part lockEv))
-               -> (0 plan : NonEmpty (DdlChange lockEv)) -> (0 same : allChanges parts = neToList plan)
-               -> (0 ok : Verified (allPrevious parts) (allNext parts) Graph.noRenames [InOne plan])
+               -> (0 publishes : NonEmpty (publishedParts parts))
+               -> (0 ok : Verified (allPrevious parts) (allNext parts) Graph.noRenames (transactionOf (allChanges parts)))
                -> Coordinated inv lockEv
 
 ||| The transition a coordinated migration carries.
 export
 transition : Coordinated inv lockEv -> Transition
-transition (MkCoordinated c _ _ _ _) = checkedTransition c
+transition (MkCoordinated c _ _ _) = checkedTransition c
 
-||| Each installation's folder files, publishers before readers; an installation whose draft writes no folder has none.
+||| Each folder the migration writes, publishers before readers, with its files: a restamp's has none, and an
+||| installation that writes nothing has no folder.
 export
 folders : Coordinated inv lockEv -> List (RootName, List FolderFile)
-folders (MkCoordinated _ parts _ _ _) = map (\p => (p.request.goal.root, draftFiles p.draft)) parts
+folders (MkCoordinated _ parts _ _) = map (\p => (p.request.goal.root, draftFiles p.draft)) (publishedParts parts)
 
 -- Publishers before readers: the order of the target candidate's read edges (publisher -> reader), least root first
 -- among the ready, or the cycle.
@@ -122,6 +141,37 @@ ordered rs edges =
     Ordered roots => Right (concatMap (\k => case lookupMap k byRoot of { Found r => [r]; Missing => [] }) roots)
     Cyclic c => Left (ReadCycle c)
 
+-- A snapshot's own version: its installation, its generation's ordinal and contract.
+snapshotVersion : Snapshot -> Version
+snapshotVersion s = MkVersion (snapshotRoot s) (snapshotGeneration s).ordinal (snapshotGeneration s).contract
+
+-- A part's draft is exactly its request's generation, from exactly its installation's committed one: its committed
+-- snapshot is the committed candidate's generation of its root (fresh when the candidate has none); a part that writes
+-- a folder follows that snapshot (a fresh one starts its installation) and its next snapshot is the generation, contract and ordinal; a part that writes
+-- nothing stays at its committed snapshot, which is the generation itself.
+fits : List Generation -> Part lockEv -> Either CoordinationError ()
+fits committed p =
+  let r = p.request
+      held = findFirst (\g => (versionOf g).root == r.goal.root) committed
+      atCommitted = case (r.prior, held) of
+        (FreshInstallation, Missing) => True
+        (Installed s, Found g) => snapshotVersion s == versionOf g
+        _ => False
+      v = versionOf r.generation
+      root = r.goal.root
+      next = \s => if snapshotVersion s == v then Right () else Left (GenerationMismatch root)
+      follows = case (r.prior, r.generation.predecessor) of
+        (FreshInstallation, Initial _) => True
+        (Installed s, Following w) => snapshotVersion s == w
+        _ => False in
+  if not atCommitted then Left (PredecessorMismatch root) else
+  case p.draft of
+    Unchanged => case r.prior of
+      Installed s => if snapshotVersion s == v then Right () else Left (PredecessorMismatch root)
+      FreshInstallation => Left (PredecessorMismatch root)
+    Restamped s => if follows then next s else Left (PredecessorMismatch root)
+    Drafted _ _ s => if follows then next s else Left (PredecessorMismatch root)
+
 drafted : (0 pg : Pg19Assumed) -> Request lockEv -> Outcome (Part lockEv)
 drafted pg r = mapOutcome (MkPart r) (draft pg r.prior r.goal r.authorization)
 
@@ -132,30 +182,34 @@ partsOf pg rs = case gatherAll (drafted pg) rs of
   Refused fs => Left (Drafts fs)
   Internal ice => Left (Fault ice)
 
--- The one transaction verified; a database whose installations all write nothing has no transaction to verify.
+-- The one transaction verified (none when the parts only restamp); a database whose installations all write nothing
+-- has no migration.
 verifiedAll : (0 pg : Pg19Assumed) -> Complete inv -> (parts : List (Part lockEv)) -> Either CoordinationError (Coordinated inv lockEv)
-verifiedAll pg c parts with (allChanges parts) proof same
+verifiedAll pg c parts with (publishedParts parts) proof written
   _ | [] = Left NothingToApply
-  _ | (x :: xs) =
-    case decideMigration (axiomHolds pg AxDdlLockTable) (allPrevious parts) (allNext parts) Graph.noRenames [InOne (MkNonEmpty x xs)] of
-      MigrationPasses ok => Right (MkCoordinated c parts (MkNonEmpty x xs) same ok)
+  _ | (_ :: _) =
+    case decideMigration (axiomHolds pg AxDdlLockTable) (allPrevious parts) (allNext parts) Graph.noRenames (transactionOf (allChanges parts)) of
+      MigrationPasses ok => Right (MkCoordinated c parts (rewrite written in IsNonEmpty) ok)
       LocksRejected us => Left (Locks us)
       ViewsRejected v => Left (Views v)
       RolesRejected r => Left (Roles r)
 
-||| A coordinated migration of one database, or why it is refused: the committed candidate (every installation's
-||| committed generation; `admit []` for a fresh database), the inventory the database supplies, and every
+||| A coordinated migration of one database, or why it is refused: every installation's committed generation (none for
+||| a fresh database), admitted here as the committed candidate, which each request's committed snapshot must match, the
+||| inventory the database supplies, and every
 ||| installation's request (each installed root and each declared addition once). The requests' generations are
 ||| admitted and checked as the transition from the committed candidate, which re-resolves every reader's reads against
 ||| the next publications; then each installation drafts its part, and all the parts' changes, publishers first, are
 ||| verified as one transaction.
 export
-coordinate : (0 pg : Pg19Assumed) -> (inv : Inventory) -> (committed : Candidate) -> List (Request lockEv)
+coordinate : (0 pg : Pg19Assumed) -> (inv : Inventory) -> (committed : List Generation) -> List (Request lockEv)
           -> Either CoordinationError (Coordinated inv lockEv)
-coordinate pg inv committed rs = do
+coordinate pg inv held rs = do
+  committed <- either (Left . Installations) Right (admit held)
   traverse_ (\r => let g = (versionOf r.generation).root in
                      if g == r.goal.root then Right () else Left (RootMismatch g r.goal.root)) rs
   c <- either (Left . Installations) Right (checkInventory inv committed (map (.generation) rs))
   order <- ordered rs (readDependencies (after (checkedTransition c)))
   parts <- partsOf pg order
+  traverse_ (fits held) parts
   verifiedAll pg c parts

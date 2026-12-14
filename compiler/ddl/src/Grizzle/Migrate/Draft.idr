@@ -59,14 +59,16 @@ data Previous : Type where
   Installed         : Snapshot -> Previous
 
 ||| What the accepted schema compiles to: the installation's root, the digest of its description, the plan-advice mode,
-||| the contract ids it serves, every object it installs, its program catalogue and its lock plan.
+||| its installation contract (every login's member), the prior contracts it keeps accepting (the rollback-eligible ones),
+||| every object it installs, its program catalogue and its lock plan.
 public export
 record Target (0 lockEv : DeclPath -> List LockKey -> Type) where
   constructor MkTarget
   root        : RootName
   description : Digest
   adviceMode  : AdviceMode
-  contracts   : List Digest
+  contract    : InstallationContract
+  retained    : List InstallationContract
   objects     : List (DbObject lockEv)
   catalogue   : Catalogue
   locks       : LockPlan
@@ -313,18 +315,32 @@ changes drops creates =
   let gone = mapFromList (map (\o => (o.key, ())) (filter (\o => case o.kind of { KTable => True; _ => False }) drops)) in
   map createChange creates ++ map DropStored (filter (not . ofDroppedTable gone) drops)
 
--- The next snapshot, or the engine's own fault (a contract id or an object key given twice).
-nextSnapshot : Previous -> Target lockEv -> Outcome Snapshot
-nextSnapshot prior t =
-  case mkSnapshot t.root t.description t.adviceMode t.contracts (nextObjects prior t) t.catalogue t.locks of
+-- The next snapshot at an ordinal, or the engine's own fault (a contract id or an object key given twice).
+snapshotAt : Nat -> Previous -> Target lockEv -> Outcome Snapshot
+snapshotAt n prior t =
+  case mkSnapshot t.root t.description t.adviceMode n t.contract t.retained (nextObjects prior t) t.catalogue t.locks of
     Built s => Done s
-    DuplicateContract _ => Internal (MkIce "Migrate.Draft: the target serves one contract id twice")
+    DuplicateContract _ => Internal (MkIce "Migrate.Draft: the target accepts one installation contract twice")
     DuplicateObject k => Internal (MkIce ("Migrate.Draft: the target installs two objects under " ++ keyText k))
+
+-- The committed snapshot's generation ordinal, kept when nothing changes: a fresh installation's first is 0.
+committedOrdinal : Previous -> Nat
+committedOrdinal FreshInstallation = 0
+committedOrdinal (Installed s) = (snapshotGeneration s).ordinal
 
 -- Whether the next snapshot's text is the committed one's.
 sameSnapshot : Previous -> Snapshot -> Bool
 sameSnapshot FreshInstallation _ = False
 sameSnapshot (Installed s) n = printJson (snapshotJson s) == printJson (snapshotJson n)
+
+-- The next snapshot: the committed one itself when the target changes nothing (no new generation), else the next
+-- generation's, one ordinal past the committed one's (0 for a fresh installation's first folder).
+nextSnapshot : Previous -> Target lockEv -> Outcome Snapshot
+nextSnapshot prior t =
+  andThen (snapshotAt (committedOrdinal prior) prior t) (\same =>
+    case prior of
+      FreshInstallation => Done same
+      Installed _ => if sameSnapshot prior same then Done same else snapshotAt (S (committedOrdinal prior)) prior t)
 
 refusedOr : List Refusal -> Outcome a -> Outcome a
 refusedOr [] o = o

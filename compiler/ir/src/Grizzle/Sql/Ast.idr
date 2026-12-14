@@ -365,6 +365,8 @@ mutual
     EVar : SqlIdent -> SqlExpr NotNull
     ||| `VALUE` in a domain's CHECK.
     EDomainValue : SqlExpr NotNull
+    ||| `session_user`: the role the session connected as (a SECURITY DEFINER function's caller, never its owner).
+    ESessionUser : SqlExpr NotNull
     ||| `excluded.col` of ON CONFLICT DO UPDATE.
     EExcluded : (col : SqlIdent) -> SqlExpr NotNull
     EFieldAccess : SqlExpr NotNull -> (field : SqlIdent) -> SqlExpr NotNull
@@ -576,6 +578,7 @@ mutual
   wExpr (EUnqualCol _) = none
   wExpr (EVar _) = none
   wExpr EDomainValue = none
+  wExpr ESessionUser = none
   wExpr (EExcluded _) = none
   wExpr (EFieldAccess e _) = wExpr e
   wExpr (EUnOp _ e) = wExpr e

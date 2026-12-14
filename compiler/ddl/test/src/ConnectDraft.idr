@@ -42,7 +42,7 @@ Ev _ _ = ()
 target : RootName -> String -> List (DbObject Ev) -> Target Ev
 target r tag objs =
   let cat = MkCatalogue [] [] in
-  MkTarget r (sha256Utf8 tag) AdviceOff [] objs cat (coarsePlan cat)
+  MkTarget r (sha256Utf8 tag) AdviceOff (singleContract (MkMember "l__test__app" (sha256Utf8 tag))) [] objs cat (coarsePlan cat)
 
 required : Outcome a -> IO a
 required (Done x) = pure x
@@ -95,6 +95,7 @@ main = do
   unless (actual == user.key && held.deps == [user.key] && opKindOf {lockEv=Ev} (DropStored held) == RevokeOnDatabase)
     (die "wrong database dependency")
   removed@(Drafted _ _ back) <- required (draft pg (Installed installed) start noAuthorization) | _ => exitFailure
-  unless (length (draftFiles removed) == 3 && printJson (snapshotJson back) == printJson (snapshotJson s))
+  unless (length (draftFiles removed) == 3 && printJson (JArray (map storedJson (snapshotObjects back))) == printJson (JArray (map storedJson (snapshotObjects s)))
+            && (snapshotGeneration back).ordinal == 2 && digestHex (snapshotGeneration back).contract == digestHex (snapshotGeneration s).contract)
     (die "wrong withdrawal result")
   putStrLn "grizzle-ddl-connect: every check holds"

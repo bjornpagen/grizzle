@@ -6,7 +6,10 @@
 |||   (Incompatible): the partial plan cannot be expressed;
 ||| - the same change with the reader's repair in the same request is drafted, both folders in one transaction;
 ||| - an inventory naming an installation no request carries is refused (TargetRootsDiffer);
-||| - two installations reading each other cannot be ordered: ReadCycle.
+||| - two installations reading each other cannot be ordered: ReadCycle;
+||| - a generation stating another contract than its target serves is refused (GenerationMismatch), and so is a committed
+|||   snapshot that is not the generation's predecessor (PredecessorMismatch);
+||| - a zero-DDL restamp to another contract publishes its generation as one folder of no file.
 module CoordinatedTest
 
 import Data.List
@@ -47,11 +50,19 @@ narrow = MkHeading item [MkAttribute "id" TyInt4] Refl
 offer : RootName -> UserName -> Heading -> PublishedRelation
 offer reader who h = Publish reader who (sha256Utf8 "visible") (MkRelRef item h (neSingleton (neSingleton 0)))
 
+-- The installation contract a test generation serves: one login's member, named.
+serving : String -> InstallationContract
+serving contract = singleContract (MkMember "l__test__app" (sha256Utf8 contract))
+
+-- Its id, as a generation states it.
+idOf : String -> Digest
+idOf = contractId . serving
+
 -- An installation's objects: its own schema, `extra` beside it when its schema grows.
 target : RootName -> String -> Target Ev
 target r contract =
   let cat = MkCatalogue [] [] in
-  MkTarget r (sha256Utf8 contract) AdviceOff [] [DbSchema (spell (UserSchema r))] cat (coarsePlan cat)
+  MkTarget r (sha256Utf8 contract) AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (coarsePlan cat)
 
 grown : RootName -> String -> Target Ev
 grown r contract =
@@ -80,6 +91,19 @@ cycle : Either CoordinationError (Coordinated inv Ev) -> Bool
 cycle (Left (ReadCycle _)) = True
 cycle _ = False
 
+mismatched : Either CoordinationError (Coordinated inv Ev) -> Bool
+mismatched (Left (GenerationMismatch _)) = True
+mismatched _ = False
+
+wrongPredecessor : Either CoordinationError (Coordinated inv Ev) -> Bool
+wrongPredecessor (Left (PredecessorMismatch _)) = True
+wrongPredecessor _ = False
+
+-- Each folder's root and its file count.
+fileCounts : Either CoordinationError (Coordinated inv Ev) -> List (RootName, Nat)
+fileCounts (Right c) = map (\(r, fs) => (r, length fs)) (folders c)
+fileCounts _ = []
+
 -- The snapshot a fresh installation of `t` commits.
 committedOf : (0 pg : Pg19Assumed) -> Target Ev -> Previous
 committedOf pg t = case draft pg FreshInstallation t noAuthorization of
@@ -89,16 +113,24 @@ committedOf pg t = case draft pg FreshInstallation t noAuthorization of
 
 checks : (0 pg : Pg19Assumed) -> RootName -> RootName -> UserName -> List (String, Bool)
 checks pg q a who =
-  let pub0 = MkGeneration (Initial q) (sha256Utf8 "qti-0") [offer a who wide] []
-      read0 = MkGeneration (Initial a) (sha256Utf8 "analytics-0") [] [Reads q (offer a who wide)]
+  let pub0 = MkGeneration (Initial q) (idOf "qti-0") [offer a who wide] []
+      read0 = MkGeneration (Initial a) (idOf "analytics-0") [] [Reads q (offer a who wide)]
       fresh = \w => coordinate pg (MkInventory [] [q, a]) w
                 [request FreshInstallation read0 (target a "analytics-0"), request FreshInstallation pub0 (target q "qti-0")]
-      pub1 = MkGeneration (Following (versionOf pub0)) (sha256Utf8 "qti-1") [offer a who narrow] []
-      read1 = MkGeneration (Following (versionOf read0)) (sha256Utf8 "analytics-1") [] [Reads q (offer a who narrow)]
+      pub1 = MkGeneration (Following (versionOf pub0)) (idOf "qti-1") [offer a who narrow] []
+      read1 = MkGeneration (Following (versionOf read0)) (idOf "analytics-1") [] [Reads q (offer a who narrow)]
       qPrev = committedOf pg (target q "qti-0")
-      aPrev = committedOf pg (target a "analytics-0") in
-  case (admit [], admit [pub0, read0]) of
-    (Right emptyWorld, Right committed) =>
+      aPrev = committedOf pg (target a "analytics-0")
+      alone = MkGeneration (Initial q) (idOf "qti-0") [] []
+      restamp = MkGeneration (Following (versionOf alone)) (idOf "qti-1") [] []
+      emptyWorld = the (List Generation) []
+      committed = [pub0, read0]
+      qOnly = [alone]
+      advanced = case qPrev of
+        Installed s => case draft pg (Installed s) (target q "qti-1") noAuthorization of
+          Done (Restamped s1) => Installed s1
+          _ => FreshInstallation
+        FreshInstallation => FreshInstallation in
       [ ("a fresh database drafts both installations, the publisher first", firstFolder (fresh emptyWorld) == [q, a])
       , ("the publisher narrowing what its unchanged reader requires is refused (Incompatible)",
           incompatible (coordinate pg (MkInventory [q, a] []) committed
@@ -108,11 +140,22 @@ checks pg q a who =
             [request qPrev pub1 (grown q "qti-1"), request aPrev read1 (grown a "analytics-1")]))
       , ("an inventory naming an installation no request carries is refused",
           rootsDiffer (coordinate pg (MkInventory [] [q, a]) emptyWorld [request FreshInstallation pub0 (target q "qti-0")]))
+      , ("a generation stating another contract than its target serves is refused",
+          mismatched (coordinate pg (MkInventory [] [q]) emptyWorld
+            [request FreshInstallation (MkGeneration (Initial q) (idOf "qti-1") [] []) (target q "qti-0")]))
+      , ("a committed snapshot that is not the generation's predecessor is refused",
+          wrongPredecessor (coordinate pg (MkInventory [q] []) qOnly
+            [request (committedOf pg (target q "other-0")) restamp (target q "qti-1")]))
+      , ("a committed snapshot already at the advancing generation is refused: it is not the committed candidate's",
+          wrongPredecessor (coordinate pg (MkInventory [q] []) qOnly [request advanced restamp (target q "qti-1")]))
+      , ("a fresh installation's request for a root the database holds is refused",
+          wrongPredecessor (coordinate pg (MkInventory [q] []) qOnly [request FreshInstallation alone (target q "qti-0")]))
+      , ("a zero-DDL restamp to another contract publishes its generation in one folder of no file",
+          fileCounts (coordinate pg (MkInventory [q] []) qOnly [request qPrev restamp (target q "qti-1")]) == [(q, 0)])
       , ("installations reading each other cannot be ordered",
           cycle (coordinate pg (MkInventory [] [q, a]) emptyWorld
-            [ request FreshInstallation (MkGeneration (Initial q) (sha256Utf8 "q") [offer a who wide] [Reads a (offer q who wide)]) (target q "q")
-            , request FreshInstallation (MkGeneration (Initial a) (sha256Utf8 "a") [offer q who wide] [Reads q (offer a who wide)]) (target a "a") ])) ]
-    _ => [("the empty and the committed database admit", False)]
+            [ request FreshInstallation (MkGeneration (Initial q) (idOf "q") [offer a who wide] [Reads a (offer q who wide)]) (target q "q")
+            , request FreshInstallation (MkGeneration (Initial a) (idOf "a") [offer q who wide] [Reads q (offer a who wide)]) (target a "a") ])) ]
 
 export
 checkCoordinated : IO ()

@@ -86,7 +86,7 @@ schemaOf i =
 targetOf : CompileInput -> Outcome (Target NoLocks)
 targetOf i = mapOutcome (\(r, os) =>
   let cat = MkCatalogue [] [] in
-  MkTarget r (descDigest i.description) AdviceOff [] (schemaDbObjects os) cat (coarsePlan cat)) (schemaOf i)
+  MkTarget r (descDigest i.description) AdviceOff (singleContract (MkMember "l__test__app" (descDigest i.description))) [] (schemaDbObjects os) cat (coarsePlan cat)) (schemaOf i)
 
 -- Whether a JSON value holds a string of `ns`.
 mutual

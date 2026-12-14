@@ -3,7 +3,8 @@
 ||| state by (`transition`). N-EMIT's Ddl.Functions prints each (its AdminPl for a guarded one): the specs
 ||| state what each reads, writes and refuses, and nothing else states it.
 |||
-||| A binding is accepted exactly when the installation is ready and accepts its contract. The fence refuses any other
+||| A binding is accepted exactly when the installation is ready and accepts an installation contract that has the calling
+||| login (`session_user`) as a member with the binding's member (its contract id). The fence refuses any other
 ||| call, and the lease refuses to register a binding that is not accepted, both raising GZ001 under the fence's
 ||| constraint, so the runtime's one diagnosis covers both. Registration and migration are safe in either order: a lease
 ||| registered first stands in `live` under the migration's lock; one arriving during a migration waits for its COMMIT
@@ -21,11 +22,13 @@ import Data.List1
 %default total
 
 ||| Why the installation does not serve a binding, as `diagnose` answers it (packages/run's StaleReason, arm for arm).
-||| - Behind: its contract is accepted while ready, but the catalog it prepared against changed (reconnect);
+||| - Behind: an accepted contract has the calling login with its member while ready, but the catalog it prepared against
+|||   changed (reconnect);
 ||| - Migrating: the installation is fenced for a migration;
-||| - Migrated: a generation holds its contract, which the installation no longer accepts (deploy the newer binding);
-||| - NotInstalled: no generation holds its contract: its migration has not run here, or it is another
-|||   installation's binding. The database cannot tell which, so the reason claims neither.
+||| - Migrated: a generation's contract has the calling login with its member, and no accepted one does (deploy the newer
+|||   binding);
+||| - NotInstalled: no generation's contract has the calling login with its member: its migration has not run here, or it
+|||   is another installation's binding. The database cannot tell which, so the reason claims neither.
 public export
 data StaleReason = Behind | Migrating | Migrated | NotInstalled
 
@@ -52,6 +55,9 @@ var n = EVar (spell (ParamName n))
 
 text : SqlType
 text = TyBuiltin TText
+
+bytea : SqlType
+bytea = TyBuiltin TBytea
 
 ||| A function's body. A refusing one raises its InternalRaise (its SQLSTATE and constraint, Name.raiseSqlstate and
 ||| raiseConstraint, from the one value) and otherwise answers true.
@@ -102,42 +108,51 @@ trueItem = SelectExpr (ELit (LitBool True)) DerivedLabel
 bool : SqlType
 bool = TyBuiltin TBool
 
-accepts : RootName -> SqlExpr NotNull -> SqlExpr NotNull
-accepts r c = EExists (selectWhere (trueItem ::: []) [from r TableAcceptedContract g1] (WhereExpr (EBinOp OpEq (col g1 ColContract) c)))
+g2 : SqlIdent
+g2 = spell (Alias 2)
 
-||| The guard of an accepted binding: the installation's row, ready, accepting the contract.
+-- Whether a contract of `t` (accepted_contract or generation) has the calling login as a member with `member`.
+holds : RootName -> InternalTable -> SqlExpr NotNull -> SqlExpr NotNull
+holds r t m =
+  EExists (selectWhere (trueItem ::: []) [from r t g1, from r TableContractMember g2]
+    (WhereExpr (EBinOp OpAnd (EBinOp OpEq (col g2 ColContract) (col g1 ColContract))
+                (EBinOp OpAnd (EBinOp OpEq (col g2 ColLogin) (ECast ESessionUser text)) (EBinOp OpEq (col g2 ColMember) m)))))
+
+accepts : RootName -> SqlExpr NotNull -> SqlExpr NotNull
+accepts r m = holds r TableAcceptedContract m
+
+||| The guard of an accepted binding: the installation's row, ready, accepting a contract that has the calling login
+||| with the member.
 export
-acceptedWhileReady : RootName -> (contract : SqlExpr NotNull) -> SelectStmt
+acceptedWhileReady : RootName -> (member : SqlExpr NotNull) -> SelectStmt
 acceptedWhileReady r c =
   selectWhere (trueItem ::: []) [from r TableInstallation g0]
     (WhereExpr (EBinOp OpAnd (EBinOp OpEq (col g0 ColState) (stateLit Ready)) (accepts r c)))
 
-||| `fence(p_0 contract)`: true when the binding is accepted, else GZ001. The prologue calls it last.
+||| `fence(p_0 member)`: true when the binding is accepted, else GZ001. The prologue calls it last.
 export
 fence : RootName -> LoginFn
-fence r = MkLoginFn FenceFn [param 0 text] (OneValue bool) (Fenced FenceRefused (acceptedWhileReady r (var 0)))
+fence r = MkLoginFn FenceFn [param 0 bytea] (OneValue bool) (Fenced FenceRefused (acceptedWhileReady r (var 0)))
 
-||| `lease_binding(p_0 deployment, p_1 fingerprint)`: registers the binding's lease, then refuses it (GZ001, the write
-||| rolled back) unless the binding is accepted; a lease already standing is left as it is. It has no lifetime: it stands
-||| until drained.
+||| `lease_binding(p_0 deployment, p_1 member)`: registers the binding's lease under the calling login, then refuses it
+||| (GZ001, the write rolled back) unless the binding is accepted; a lease already standing is left as it is. It has no
+||| lifetime: it stands until drained.
 export
 leaseBinding : RootName -> LoginFn
 leaseBinding r =
-  MkLoginFn LeaseBindingFn [param 0 text, param 1 text] (OneValue bool)
+  MkLoginFn LeaseBindingFn [param 0 text, param 1 bytea] (OneValue bool)
     (WriteFenced FenceRefused (leaseInsert r (var 0) (var 1)) (acceptedWhileReady r (var 1)))
 
-||| `diagnose(p_0 contract)`: why the installation does not accept it, read from the installation's one row, the
-||| accepted contracts and the generations (StaleReason, in that order of precedence).
+||| `diagnose(p_0 member)`: why the installation does not accept the calling login's binding of that member, read from
+||| the installation's one row, the accepted contracts and the generations' (StaleReason, in that order of precedence).
 export
 diagnose : RootName -> LoginFn
 diagnose r =
-  let recorded = selectWhere (trueItem ::: []) [from r TableGeneration g1]
-                   (WhereExpr (EBinOp OpEq (col g1 ColContract) (var 0)))
-      reason = ECase ((EBinOp OpEq (col g0 ColState) (stateLit Migrating), reasonLit Migrating)
+  let reason = ECase ((EBinOp OpEq (col g0 ColState) (stateLit Migrating), reasonLit Migrating)
                        ::: [ (accepts r (var 0), reasonLit Behind)
-                           , (EExists recorded, reasonLit Migrated) ])
+                           , (holds r TableGeneration (var 0), reasonLit Migrated) ])
                      (reasonLit NotInstalled) in
-  MkLoginFn DiagnoseFn [param 0 text] (OneValue text)
+  MkLoginFn DiagnoseFn [param 0 bytea] (OneValue text)
     (Answer (selectWhere (SelectExpr reason DerivedLabel ::: []) [from r TableInstallation g0] NoWhere))
 
 ||| `handshake()`: the installation's recorded advice mode, the one handshake fact that needs the internals row. Every

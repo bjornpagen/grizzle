@@ -321,7 +321,7 @@ export interface Login<Name extends string, Roles> {
 	/** One row of the handshake's facts (docs/generated-module.md section 5.5), run once per pool or isolate. */
 	readonly handshake: Statement
 	/**
-	 * Registers the binding's lease, `lease_binding($1 deployment, $2 fingerprint)`, with the handshake: once per session,
+	 * Registers the binding's lease, `lease_binding($1 deployment, $2 member)` (the login's contract id's bytes), with the handshake: once per session,
 	 * answered before its first call. A lease is a row that stands until fenced: it has no lifetime and is never renewed.
 	 */
 	readonly lease: Statement

@@ -165,6 +165,7 @@ mutual
   exprRefs (EUnqualCol _)               acc = acc
   exprRefs (EVar _)                     acc = acc
   exprRefs EDomainValue                 acc = acc
+  exprRefs ESessionUser                 acc = acc
   exprRefs (EExcluded _)                acc = acc
   exprRefs (EFieldAccess e _)           acc = exprRefs e acc
   exprRefs (EUnOp _ e)                  acc = exprRefs e acc

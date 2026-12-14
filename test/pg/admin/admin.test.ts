@@ -4,9 +4,14 @@
  * internals tables and their foreign keys installed on a fresh database (its printed text the checkout's
  * compiler/ddl/test/golden/admin.Shop.sql, which the gate's run of grizzle-ddl-admin holds equal to the print), the internals functions stated from their
  * specs as their printer states them, the lock run as itself and every other statement with its parameters, as `grizzle
- * migrate` runs them. No row is written by hand: install writes the installation's row, accept the accepted contracts,
- * lease_binding each lease, drain ends one, and the state moves only through transition.
+ * migrate` runs them. No row is written by hand: install writes the installation's row, contract and member each
+ * installation contract (the printed fixtures, ids as grizzle derives them), accept the accepted ones, lease_binding
+ * each lease as the login itself, drain ends one, and the state moves only through transition.
  *
+ * - Membership: the fence, the lease and the diagnosis check the calling login (session_user) with its member, so a
+ *   member an accepted contract holds for another login, or another role's session, is refused (GZ001); a folder that
+ *   returns to a prior contract is a generation of its own (A, C, D, A); ids and members are 32 bytes (23514).
+ * - The id's framing: PostgreSQL's sha256 over int8send frames is grizzle's framed digest for every printed vector.
  * - Every wrong-state move (a fence of no row or of a migrating installation, serveRetry or rollback of a ready one,
  *   serveFromReady of a migrating one) raises GZ002 and its folder's transaction commits nothing: its table, its
  *   generation and its receipts are gone.
@@ -27,7 +32,16 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Deferred, Effect, Fiber, FileSystem, Option, String as Str } from "effect"
+import {
+	Array as Arr,
+	Deferred,
+	Effect,
+	Fiber,
+	FileSystem,
+	Option,
+	Order,
+	String as Str
+} from "effect"
 import * as Pg from "pg"
 
 /**
@@ -36,13 +50,32 @@ import * as Pg from "pg"
  */
 const golden = new URL("../../../compiler/ddl/test/golden/admin.Shop.sql", import.meta.url).pathname
 
-/** What the printer prints: the DDL, each statement by name, the lock, and each internals function's create. */
+/** One installation contract of the test's, by label: its id and its one member's login and member, each hex. */
+interface Fixture {
+	readonly id: string
+	readonly login: string
+	readonly member: string
+}
+
+/** One vector of the contract id's framing: its parts and the digest grizzle computes, each hex. */
+interface Vector {
+	readonly label: string
+	readonly parts: ReadonlyArray<string>
+	readonly digest: string
+}
+
+/**
+ * What the printer prints: the DDL, each statement by name, the lock, each internals function's create, the test's
+ * contracts and the framing's vectors.
+ */
 interface Printed {
 	readonly ddl: ReadonlyArray<string>
 	readonly statements: ReadonlyMap<string, string>
 	readonly lock: string
 	readonly roles: ReadonlyArray<string>
 	readonly functions: ReadonlyArray<string>
+	readonly fixtures: ReadonlyMap<string, Fixture>
+	readonly vectors: ReadonlyArray<Vector>
 }
 
 const printed: Effect.Effect<Printed, never, FileSystem.FileSystem> = Effect.gen(function* () {
@@ -53,6 +86,8 @@ const printed: Effect.Effect<Printed, never, FileSystem.FileSystem> = Effect.gen
 	assert.ok(cut > 0, `${golden} holds no statements`)
 	const statements = new Map<string, string>()
 	const functions: Array<string> = []
+	const fixtures = new Map<string, Fixture>()
+	const vectors: Array<Vector> = []
 	let lock = ""
 	for (const line of Arr.drop(lines, cut + 1)) {
 		const fields = Str.split(line, "\t")
@@ -62,6 +97,12 @@ const printed: Effect.Effect<Printed, never, FileSystem.FileSystem> = Effect.gen
 		}
 		if (name === "fn") {
 			functions.push(functionSql(fields))
+		} else if (name === "fixture") {
+			const [, label = "", id = "", login = "", member = ""] = fields
+			fixtures.set(label, { id, login, member })
+		} else if (name === "vector") {
+			const [, label = "", parts = "", digest = ""] = fields
+			vectors.push({ label, parts: parts === "" ? [] : Str.split(parts, ","), digest })
 		} else if (name === "lock") {
 			lock = text ?? ""
 		} else {
@@ -78,7 +119,7 @@ const printed: Effect.Effect<Printed, never, FileSystem.FileSystem> = Effect.gen
 		const rest = Str.slice(head.length)(line)
 		return [Str.slice(0, Str.indexOf('"')(rest).pipe(Option.getOrElse(() => 0)))(rest)]
 	})
-	return { ddl, statements, lock, roles, functions }
+	return { ddl, statements, lock, roles, functions, fixtures, vectors }
 })
 
 const schema = '"__grizzle__Shop"'
@@ -233,10 +274,35 @@ interface Folder {
 	readonly move: "install" | "serveFromReady" | "serveRetry"
 	readonly ordinal: number
 	readonly folder: string
-	readonly contract: string
-	readonly accepted: ReadonlyArray<string>
+	readonly contract: Label
+	readonly accepted: ReadonlyArray<Label>
 	readonly receipts: ReadonlyArray<readonly [number, string, number]>
 	readonly ddl: ReadonlyArray<string>
+}
+
+/** A contract of the test's, by its label in the printed fixtures. */
+type Label = "A" | "C" | "D" | "W" | "Q" | "X"
+
+const fixture = (p: Printed, label: Label): Fixture => {
+	const f = p.fixtures.get(label)
+	assert.ok(f !== undefined, `${golden} holds no contract ${label}`)
+	return f
+}
+
+/** A contract's id, as its bytes. */
+const idOf = (p: Printed, label: Label): Buffer => Buffer.from(fixture(p, label).id, "hex")
+
+/** A contract's one member, as its bytes. */
+const memberOf = (p: Printed, label: Label): Buffer => Buffer.from(fixture(p, label).member, "hex")
+
+/** A `bytea` cell as read back (`\\x<hex>`): the label of the contract whose id or member it is. */
+const labelOf = (p: Printed, cell: string): string => {
+	const hex = Str.slice(2)(cell)
+	const found = Arr.findFirst(
+		Arr.fromIterable(p.fixtures.entries()),
+		([, f]) => f.id === hex || f.member === hex
+	)
+	return Option.match(found, { onNone: () => cell, onSome: ([label]) => label })
 }
 
 const checkInstallation = (p: Printed) => (client: Pg.Client) =>
@@ -246,7 +312,13 @@ const checkInstallation = (p: Printed) => (client: Pg.Client) =>
 		return `${Arr.join(
 			Arr.map(state, (s) => Str.split(s, "|")[0]),
 			""
-		)}|{${Arr.join(accepted, ",")}}`
+		)}|{${Arr.join(
+			Arr.sort(
+				Arr.map(accepted, (a) => labelOf(p, a)),
+				Order.String
+			),
+			","
+		)}}`
 	})
 
 const stmt = (p: Printed, name: string): string => {
@@ -266,7 +338,14 @@ const folderOn = <R>(
 		const moves: Array<readonly [string, ReadonlyArray<unknown>]> = [
 			["BEGIN", []],
 			[p.lock, []],
-			[stmt(p, "generation"), [f.ordinal, f.folder, f.contract]],
+			...Arr.flatMap(
+				Arr.dedupe([f.contract, ...f.accepted]),
+				(c): ReadonlyArray<readonly [string, ReadonlyArray<unknown>]> => [
+					[stmt(p, "contract"), [idOf(p, c)]],
+					[stmt(p, "member"), [idOf(p, c), fixture(p, c).login, memberOf(p, c)]]
+				]
+			),
+			[stmt(p, "generation"), [f.ordinal, f.folder, idOf(p, f.contract)]],
 			...Arr.map(f.ddl, (d): readonly [string, ReadonlyArray<unknown>] => [d, []]),
 			...Arr.map(f.receipts, ([o, file, byte]): readonly [string, ReadonlyArray<unknown>] => [
 				stmt(p, "receipt"),
@@ -278,7 +357,7 @@ const folderOn = <R>(
 			[stmt(p, "withdraw"), []],
 			...Arr.map(f.accepted, (c): readonly [string, ReadonlyArray<unknown>] => [
 				stmt(p, "accept"),
-				[c]
+				[idOf(p, c)]
 			])
 		]
 		for (const [sql, values] of moves) {
@@ -295,6 +374,31 @@ const folderOn = <R>(
 
 const fn = (client: Pg.Client, call: string) =>
 	Effect.map(ran(client, `SELECT ${schema}.${call}`, []), shown)
+
+/** PostgreSQL's SHA-256 over a vector's parts, each framed by int8send of its length: hex. */
+const framed = (client: Pg.Client, v: Vector) => {
+	const frames = Arr.map(
+		v.parts,
+		(_, i) => `int8send(octet_length($${String(i + 1)}::bytea)::int8) || $${String(i + 1)}::bytea`
+	)
+	const bytes = frames.length === 0 ? "''::bytea" : Arr.join(frames, " || ")
+	return sh(
+		client,
+		`SELECT encode(sha256(${bytes}), 'hex')`,
+		Arr.map(v.parts, (h) => Buffer.from(h, "hex"))
+	)
+}
+
+/** An internals function called with its arguments as parameters, by whoever `client` connected as. */
+const call = (client: Pg.Client, name: string, values: ReadonlyArray<unknown>) =>
+	sh(
+		client,
+		`SELECT ${schema}.${name}(${Arr.join(
+			Arr.map(values, (_, i) => `$${String(i + 1)}`),
+			", "
+		)})`,
+		values
+	)
 
 /** What a statement did, shown: its rows joined by `,`, or `fails <SQLSTATE>`. */
 const sh = (client: Pg.Client, sql: string, values: ReadonlyArray<unknown>) =>
@@ -325,10 +429,26 @@ const onDatabase = <A>(member: PgMember, database: string, own: string, run: Eff
 		)
 	)
 
+/**
+ * The internals installed, and the login's USAGE on their schema, which Migrate.AdminFunctions.internalsObjects grants
+ * an installation's logins.
+ */
 const installed = (p: Printed, client: Pg.Client) =>
-	Effect.forEach([...p.ddl, ...p.functions], (sql) => rows(client, sql, [], `install: ${sql}`), {
-		discard: true
-	})
+	Effect.forEach(
+		[...p.ddl, ...p.functions, `GRANT USAGE ON SCHEMA ${schema} TO "l__Shop__web"`],
+		(sql) => rows(client, sql, [], `install: ${sql}`),
+		{ discard: true }
+	)
+
+/** A session as the installation's login, on `database`. */
+const loginSession = (member: PgMember, database: string) =>
+	Effect.acquireRelease(
+		Effect.promise(() => {
+			const client = new Pg.Client({ ...superuser(member, database), user: "l__Shop__web" })
+			return client.connect().then(() => client)
+		}),
+		(client) => Effect.promise(() => client.end())
+	)
 
 const tables = (client: Pg.Client, name: string) =>
 	Effect.map(
@@ -341,7 +461,14 @@ const generations = (p: Printed, client: Pg.Client) =>
 		Arr.map(r, (g) => Str.split(g, "|")[1] ?? "")
 	)
 
-const leases = (p: Printed, client: Pg.Client) => rows(client, stmt(p, "live"), [], "live")
+/** Every lease, `<deployment>|<its member's label>`, the login another than the web login's named before it. */
+const leases = (p: Printed, client: Pg.Client) =>
+	Effect.map(rows(client, stmt(p, "live"), [], "live"), (r) =>
+		Arr.map(r, (row) => {
+			const [deployment, login = "", member = ""] = Str.split(row, "|")
+			return `${deployment}|${login === "l__Shop__web" ? "" : `${login}:`}${labelOf(p, member)}`
+		})
+	)
 
 /** The internals' rules on one database: the moves, the functions, both registration orders. */
 const rules = (p: Printed, member: PgMember, database: string) =>
@@ -427,6 +554,23 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 				"PUBLIC's CONNECT revoked again"
 			)
 			yield* is(
+				sh(c, `GRANT CONNECT ON DATABASE "${database}" TO "l__Shop__web"`, []),
+				"",
+				"the login connects again"
+			)
+			const w = yield* loginSession(member, database)
+			const w2 = yield* loginSession(member, database)
+			yield* Effect.forEach(
+				p.vectors,
+				(v) =>
+					is(
+						framed(c, v),
+						v.digest,
+						`PostgreSQL's sha256 over int8send frames is grizzle's framed digest (${v.label})`
+					),
+				{ discard: true }
+			)
+			yield* is(
 				sh(c, stmt(p, "fence"), []),
 				"fails GZ002",
 				"a fence of an installation with no row"
@@ -459,16 +603,21 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 				ordinal: 1,
 				folder: "2_restamp",
 				contract: "C",
-				accepted: ["A", "C"],
+				accepted: ["A", "C", "X"],
 				receipts: [],
 				ddl: []
 			}
 			yield* is(folder(f2), "committed", "the zero-file restamp C")
-			yield* is(state(c), "ready|{A,C}", "ready, accepting A and C")
+			yield* is(state(c), "ready|{A,C,X}", "ready, accepting A, C and X")
 			yield* is(
-				sh(c, stmt(p, "accept"), ["Q"]),
+				sh(c, stmt(p, "accept"), [idOf(p, "Q")]),
 				"fails 23503",
-				"an accepted contract no generation holds"
+				"an accepted contract the internals do not hold"
+			)
+			yield* is(
+				sh(c, stmt(p, "contract"), [Buffer.from([1, 2, 3])]),
+				"fails 23514",
+				"a contract id that is not 32 bytes"
 			)
 			yield* is(
 				sh(c, stmt(p, "receipt"), [9, "9_ghost", "x.sql", Buffer.from([9])]),
@@ -476,30 +625,70 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 				"a receipt of no generation"
 			)
 			yield* is(
-				sh(c, stmt(p, "generation"), [2, "3_again", "A"]),
+				sh(c, stmt(p, "generation"), [1, "3_again", idOf(p, "A")]),
 				"fails 23505",
-				"a repeated contract"
+				"a repeated ordinal"
 			)
+			yield* is(
+				sh(c, stmt(p, "generation"), [2, "2_restamp", idOf(p, "A")]),
+				"fails 23505",
+				"a repeated folder"
+			)
+
 			yield* is(
 				sh(c, `UPDATE ${schema}.installation SET state = 'half'`, []),
 				"fails 23514",
 				"a state no statement writes"
 			)
-			yield* is(fn(c, "lease_binding('prior', 'A')"), "t", "a lease of an accepted contract")
-			yield* is(fn(c, "lease_binding('restamped', 'C')"), "t", "a lease of the restamp")
-			yield* is(fn(c, "lease_binding('restamped', 'C')"), "t", "registering it again")
-			yield* is(live, "prior|A,restamped|C", "both leases stand, once each")
+			yield* is(
+				call(w, "lease_binding", ["prior", memberOf(p, "A")]),
+				"t",
+				"a lease of an accepted member"
+			)
+			yield* is(
+				call(w, "lease_binding", ["restamped", memberOf(p, "C")]),
+				"t",
+				"a lease of the restamp"
+			)
+			yield* is(
+				call(w, "lease_binding", ["restamped", memberOf(p, "C")]),
+				"t",
+				"registering it again"
+			)
+			yield* is(
+				live,
+				"prior|A,restamped|C",
+				"both leases stand, once each, under the calling login"
+			)
 			yield* is(sh(c, stmt(p, "drain"), ["prior"]), "", "drain")
 			yield* is(live, "restamped|C", "a drain ends the deployment's leases alone")
 			yield* is(
-				fn(c, "lease_binding('stray', 'Z')"),
+				call(w, "lease_binding", ["stray", memberOf(p, "Q")]),
 				"fails GZ001",
-				"a lease of a contract not accepted"
+				"a lease of a member no accepted contract holds"
 			)
-			yield* is(fn(c, "diagnose('Z')"), "NotInstalled", "diagnose: no generation holds it")
-			yield* is(fn(c, "diagnose('C')"), "Behind", "diagnose: accepted while ready")
-			yield* is(fn(c, "fence('C')"), "t", "the fence passes an accepted contract")
-			yield* is(fn(c, "fence('Z')"), "fails GZ001", "the fence refuses one not accepted")
+			yield* is(
+				call(w, "diagnose", [memberOf(p, "Q")]),
+				"NotInstalled",
+				"diagnose: no generation's contract holds it"
+			)
+			yield* is(call(w, "diagnose", [memberOf(p, "C")]), "Behind", "diagnose: accepted while ready")
+			yield* is(call(w, "fence", [memberOf(p, "C")]), "t", "the fence passes an accepted member")
+			yield* is(
+				call(w, "fence", [memberOf(p, "Q")]),
+				"fails GZ001",
+				"the fence refuses one not accepted"
+			)
+			yield* is(
+				call(w, "fence", [memberOf(p, "X")]),
+				"fails GZ001",
+				"the fence refuses a member an accepted contract holds for another login: it checks session_user"
+			)
+			yield* is(
+				call(c, "fence", [memberOf(p, "C")]),
+				"fails GZ001",
+				"a session of another role is refused the web login's member"
+			)
 			yield* is(
 				Effect.map(
 					rows(c, stmt(p, "handshake"), [], "the handshake"),
@@ -537,13 +726,13 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 			yield* is(sh(c, "ROLLBACK", []), "", "rollback")
 			yield* is(sh(other, "COMMIT", []), "", "commit")
 			yield* is(sh(c, stmt(p, "fence"), []), "t", "fence: Ready to Migrating")
-			yield* is(fn(c, "diagnose('C')"), "Migrating", "diagnose: fenced")
+			yield* is(call(w, "diagnose", [memberOf(p, "C")]), "Migrating", "diagnose: fenced")
 			yield* is(
-				fn(c, "fence('C')"),
+				call(w, "fence", [memberOf(p, "C")]),
 				"fails GZ001",
 				"the fence refuses every binding while migrating"
 			)
-			const otherPid = yield* pidOf(other)
+			const otherPid = yield* pidOf(w2)
 			const f3: Folder = {
 				move: "serveRetry",
 				ordinal: 2,
@@ -554,7 +743,7 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 				ddl: []
 			}
 			const pendingLease = yield* Deferred.make<Fiber.Fiber<string>>()
-			const during = fn(other, "lease_binding('during', 'C')").pipe(
+			const during = call(w2, "lease_binding", ["during", memberOf(p, "C")]).pipe(
 				Effect.forkScoped,
 				Effect.flatMap((fiber) => Deferred.succeed(pendingLease, fiber)),
 				Effect.andThen(waits(observer, otherPid, "a lease during the folder"))
@@ -571,10 +760,17 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 				"false",
 				"its write is rolled back with it"
 			)
-			yield* is(fn(c, "diagnose('C')"), "Migrated", "diagnose: applied and no longer accepted")
+			yield* is(
+				call(w, "diagnose", [memberOf(p, "C")]),
+				"Migrated",
+				"diagnose: applied and no longer accepted"
+			)
 			yield* is(sh(c, "BEGIN", []), "", "begin")
 			yield* is(sh(c, p.lock, []), "", "the lock")
-			const pending = yield* Effect.forkScoped(fn(other, "lease_binding('late', 'D')"))
+			const pending = yield* Effect.forkScoped(
+				call(w2, "lease_binding", ["late", memberOf(p, "D")])
+			)
+
 			yield* waits(observer, otherPid, "a lease during the lock")
 			yield* is(
 				Effect.map(leases(p, c), (l) => String(Arr.some(l, Str.startsWith("late|")))),
@@ -588,6 +784,31 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 				"true",
 				"and stands"
 			)
+			const back: Folder = {
+				move: "serveFromReady",
+				ordinal: 3,
+				folder: "4_back",
+				contract: "A",
+				accepted: ["A", "D"],
+				receipts: [],
+				ddl: []
+			}
+			yield* is(
+				folder(back),
+				"committed",
+				"a folder returning to a prior contract is a generation of its own"
+			)
+			yield* is(
+				Effect.map(rows(c, stmt(p, "generations"), [], "generations"), (r) =>
+					Arr.join(
+						Arr.map(r, (g) => labelOf(p, Str.split(g, "|")[0])),
+						","
+					)
+				),
+				"A,C,D,A",
+				"A, C, D and A again, each generation its own"
+			)
+			yield* is(call(w, "fence", [memberOf(p, "A")]), "t", "A's binding is accepted again")
 		})
 	)
 
@@ -669,8 +890,8 @@ const recovery = (p: Printed, member: PgMember, database: string) =>
 					move: "serveFromReady",
 					ordinal: 2,
 					folder: "3_other",
-					contract: "O",
-					accepted: ["O"],
+					contract: "Q",
+					accepted: ["Q"],
 					receipts: [],
 					ddl: ["CREATE TABLE public.other_move (x int)"]
 				}),
@@ -682,7 +903,9 @@ const recovery = (p: Printed, member: PgMember, database: string) =>
 				"0|migrating|{A,C}",
 				"and it commits nothing"
 			)
-			yield* is(fn(c, "fence('C')"), "fails GZ001", "the fence stays")
+			const w = yield* loginSession(member, database)
+			yield* is(call(w, "fence", [memberOf(p, "C")]), "fails GZ001", "the fence stays")
+
 			yield* is(sh(c, stmt(p, "rollback"), []), "t", "rollback: Migrating to Ready")
 			yield* is(state(c), "ready|{A,C}", "accepting what it accepted before")
 			yield* is(sh(c, stmt(p, "fence"), []), "t", "fenced again")
@@ -737,6 +960,14 @@ export const internalsHold = property.exhaust(
 		oracle: { kind: "specification", name: "Grizzle.Migrate.Admin's and AdminFunctions' specs" },
 		box: "the internals of one installation (root Shop) on a fresh database: every state move, the internals functions, both registration orders, and Bjorn's recovery sequence on a database of its own",
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "compiler/ddl/test/golden/admin.Shop.sql",
+				original:
+					"WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0))\t",
+				replacement: "WHERE g__2.contract = g__1.contract AND (g__2.member = p__0))\t",
+				why: "The fence checks the member alone, not the calling login, so a login passes with a member an accepted contract holds for another login."
+			}
+		]
 	}
 )

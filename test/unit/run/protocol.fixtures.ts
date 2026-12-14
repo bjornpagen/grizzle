@@ -53,7 +53,7 @@ const login: Login<"web", { readonly author: typeof author }> = {
 	name: "web",
 	bindingFormatVersion: 1,
 	fingerprint: "f_1",
-	contractId: "c_1",
+	contractId: "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
 	connections: 2,
 	loadConnections: 1,
 	slaMillis: 20,

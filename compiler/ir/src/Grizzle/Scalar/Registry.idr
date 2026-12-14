@@ -6,6 +6,8 @@ import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.PgAxiom
+import Grizzle.Base.Bytes
+import Grizzle.Encoding.Sha256
 
 %default total
 
@@ -111,6 +113,21 @@ data ScalarFn : Type where
   ||| `shard(count, args)`: the count, 1..2147483647, is part of the function (never a parameter), so a count of 0 or
   ||| past int4 is unrepresentable.
   FnShard : (count : Bits32) -> (0 inRange : (1 <= count && count <= 2147483647) = True) -> (args : List1 ScalarTy) -> ScalarFn
+
+||| FnFramedSha256's framing over bytes, its one definition: each part framed by its byte length as int8send writes it
+||| (eight bytes, big-endian), then its bytes, and the SHA-256 of the frames in order. An installation contract's id is
+||| this over its members' parts, each login's UTF-8 name then its member's 32 bytes (Ddl.Snapshot); grizzle-ddl-admin
+||| prints vectors of it that test/pg/admin/admin.test.ts holds equal to PostgreSQL's sha256 over int8send frames.
+export
+framedSha256 : List Bytes -> Digest
+framedSha256 parts = sha256 (concatBytesList (concatMap (\p => [bytesFromList (lengthFrame (byteLen p)), p]) parts))
+  where
+    bigEndian : Nat -> Integer -> List Bits8 -> List Bits8
+    bigEndian Z _ acc = acc
+    bigEndian (S k) x acc = bigEndian k (x `div` 256) (cast (x `mod` 256) :: acc)
+
+    lengthFrame : Nat -> List Bits8
+    lengthFrame n = bigEndian 8 (natToInteger n) []
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Where PostgreSQL defines each function

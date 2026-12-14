@@ -45,35 +45,40 @@ export interface AdminHistory {
 	readonly adviceMode: Statement
 	/** Withdraws every accepted contract, in the folder's transaction, before `accept` states the new set. */
 	readonly withdraw: Statement
-	/** Accepts one contract (`text`), which a generation must record (23503 otherwise). */
+	/** Accepts one installation contract (its id, `bytea`), one the internals hold (23503 otherwise); again, nothing. */
 	readonly accept: Statement
+	/** Holds one installation contract (its id, `bytea`); holding it again changes nothing. */
+	readonly contract: Statement
+	/** Holds one member of a contract: its id (`bytea`), the login (`text`), its member (`bytea`); again, nothing. */
+	readonly member: Statement
 	/**
-	 * Writes the folder's generation (ordinal `int8`, folder `text`, contract `text`) in the transaction that applies it:
-	 * one row per folder, a folder of no file included. The contract is its key: a repeated contract is refused (23505).
+	 * Writes the folder's generation (ordinal `int8`, folder `text`, contract `bytea`) in the transaction that applies it:
+	 * one row per folder, a folder of no file included. The ordinal is its key and the folder unique; a contract may
+	 * stand in several generations.
 	 */
 	readonly generation: Statement
 	/**
-	 * Every lease row, deployment (`text`) and fingerprint (`text`), ordered by both, as it stands: no join, no window. A
-	 * lease is live while its row exists.
+	 * Every lease row, deployment (`text`), login (`text`) and member (`bytea`), in key order, as it stands: no join, no
+	 * window. A lease is live while its row exists.
 	 */
 	readonly live: Statement
 	/** Ends every lease of a deployment (`text`): the one explicit drain, when the deployment is gone. */
 	readonly drain: Statement
 	/**
-	 * The installation's one row: its state (`text`, ready or migrating) and advice mode (`text`). A Migrating left
-	 * committed by a failed folder reads as itself.
-	 */
-	/**
 	 * Whether the installer may grant CONNECT on the database (one `bool`): read before a folder that installs or retires
 	 * a login, whose CONNECT it grants or revokes; false refuses the migration, naming the database.
 	 */
 	readonly connectGrantable: Statement
+	/**
+	 * The installation's one row: its state (`text`, ready or migrating) and advice mode (`text`). A Migrating left
+	 * committed by a failed folder reads as itself.
+	 */
 	readonly installation: Statement
-	/** Every accepted contract (`text`), in order: a rollback-eligible one with no lease included. */
+	/** Every accepted installation contract's id (`bytea`), in order: a rollback-eligible one with no lease included. */
 	readonly accepted: Statement
 	/**
-	 * Every generation, contract (`text`), folder (`text`) and ordinal (`int8`), in ordinal order: what each lease or
-	 * accepted contract resolves to, exactly.
+	 * Every generation, contract (`bytea`), folder (`text`) and ordinal (`int8`), in ordinal order: the latest is the one
+	 * the committed snapshot holds.
 	 */
 	readonly generations: Statement
 }

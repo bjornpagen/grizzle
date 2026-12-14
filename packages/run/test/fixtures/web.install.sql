@@ -50,16 +50,16 @@ CREATE UNLOGGED TABLE "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5
 
 -- The fence the prologue calls last, after its set_configs took the role: SET ROLE cannot run inside a SECURITY
 -- DEFINER function, so the prologue is a plain SELECT of set_config calls and this check.
-CREATE FUNCTION "__grizzle_qti".fence(contract text) RETURNS bool LANGUAGE plpgsql STABLE AS $$
+CREATE FUNCTION "__grizzle_qti".fence(member bytea) RETURNS bool LANGUAGE plpgsql STABLE AS $$
 BEGIN
-	IF NOT EXISTS (SELECT FROM "__grizzle_qti".installation WHERE state = 'ready' AND contract = ANY (contracts)) THEN
+	IF NOT EXISTS (SELECT FROM "__grizzle_qti".installation WHERE state = 'ready' AND encode(member, 'hex') = ANY (contracts)) THEN
 		RAISE EXCEPTION USING ERRCODE = 'GZ001', CONSTRAINT = 'grizzle__fence', MESSAGE = 'the installation does not serve this binding';
 	END IF;
 	RETURN true;
 END $$ SECURITY DEFINER SET search_path = pg_catalog;
 
-CREATE FUNCTION "__grizzle_qti".diagnose(contract text) RETURNS text LANGUAGE sql STABLE AS $$
-	SELECT CASE WHEN state = 'migrating' THEN 'Migrating' WHEN contract = ANY (contracts) THEN 'Behind' ELSE 'Migrated' END
+CREATE FUNCTION "__grizzle_qti".diagnose(member bytea) RETURNS text LANGUAGE sql STABLE AS $$
+	SELECT CASE WHEN state = 'migrating' THEN 'Migrating' WHEN encode(member, 'hex') = ANY (contracts) THEN 'Behind' ELSE 'Migrated' END
 	FROM "__grizzle_qti".installation
 $$ SECURITY DEFINER SET search_path = pg_catalog;
 
@@ -84,8 +84,8 @@ CREATE FUNCTION "__grizzle_qti".cache_probe_bump() RETURNS int8 LANGUAGE sql AS 
 	UPDATE "__grizzle_qti".cache_probe SET n = n + 1 RETURNING n
 $$ SECURITY DEFINER SET search_path = pg_catalog;
 
-CREATE FUNCTION "__grizzle_qti".lease_binding(deployment text, fingerprint text) RETURNS bool LANGUAGE sql AS $$
-	INSERT INTO "__grizzle_qti".binding_lease VALUES (deployment, fingerprint, localtimestamp)
+CREATE FUNCTION "__grizzle_qti".lease_binding(deployment text, member bytea) RETURNS bool LANGUAGE sql AS $$
+	INSERT INTO "__grizzle_qti".binding_lease VALUES (deployment, encode(member, 'hex'), localtimestamp)
 	ON CONFLICT (deployment, fingerprint) DO UPDATE SET renewed = excluded.renewed
 	RETURNING true
 $$ SECURITY DEFINER SET search_path = pg_catalog;
@@ -124,9 +124,9 @@ GRANT SELECT ON qti."Item", qti."Alignment" TO r_qti_author;
 GRANT INSERT ON qti."Alignment", qti."Item" TO w_qti_author;
 GRANT SELECT ON qti."Item", qti."Alignment" TO w_qti_author;
 GRANT SELECT, DELETE ON "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq TO w_qti_author;
-GRANT EXECUTE ON FUNCTION "__grizzle_qti".fence(text) TO l_qti_web;
-GRANT EXECUTE ON FUNCTION "__grizzle_qti".diagnose(text), "__grizzle_qti".handshake(), "__grizzle_qti".cache_probe_bump(),
-	"__grizzle_qti".lease_binding(text, text), "__grizzle_qti".record_plan_verdict(text, text, text, text[]) TO l_qti_web;
+GRANT EXECUTE ON FUNCTION "__grizzle_qti".fence(bytea) TO l_qti_web;
+GRANT EXECUTE ON FUNCTION "__grizzle_qti".diagnose(bytea), "__grizzle_qti".handshake(), "__grizzle_qti".cache_probe_bump(),
+	"__grizzle_qti".lease_binding(text, bytea), "__grizzle_qti".record_plan_verdict(text, text, text, text[]) TO l_qti_web;
 GRANT SELECT ON "__grizzle_qti".cache_probe TO l_qti_web;
 GRANT EXECUTE ON FUNCTION "__grizzle_qti".w_tharyyryh23o4bvfubqzqwlmizpd4fwd57jbfhcyt2kg7roleacq("__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa[]), "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq() TO r_qti_author;
 GRANT INSERT (id, title, standard) ON "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq TO r_qti_author;

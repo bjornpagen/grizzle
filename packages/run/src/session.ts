@@ -30,7 +30,7 @@ export interface Transport {
 	readonly acquire: Effect.Effect<Lease, Unavailable>
 	/** Runs `work` after the response, without delaying it (Vercel's and Workers' `waitUntil`, a daemon on Node). */
 	readonly background: (work: Effect.Effect<void>) => Effect.Effect<void>
-	/** The deployment's id, the lease's key beside the binding's fingerprint. */
+	/** The deployment's id, the lease's key beside the calling login and its member. */
 	readonly deploymentId: string
 }
 

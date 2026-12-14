@@ -347,7 +347,7 @@ public export
 data FixedObj
   = FenceFn | DiagnoseFn | HandshakeFn | CacheProbeBumpFn | LeaseBindingFn | RecordPlanVerdictFn | TransitionFn
   | InstallationTable | CacheProbeTable | BindingLeaseTable | PlanVerdictTable | BindingManifestTable
-  | MigrationHistoryTable | GenerationTable | AcceptedContractTable | FenceConstraint | TransitionConstraint | XactColumn | MultiplicityColumn | WeightColumn | CacheProbeCount
+  | MigrationHistoryTable | GenerationTable | AcceptedContractTable | ContractTable | ContractMemberTable | FenceConstraint | TransitionConstraint | XactColumn | MultiplicityColumn | WeightColumn | CacheProbeCount
   | HelperCollapse | HelperResolveReference | HelperIsXsdPattern | HelperUtf16Length | HelperCutBefore
   | HelperCutFrom | HelperAllen | HelperWall | HelperSetUnion | HelperSetIntersection | HelperSetDifference
   | HelperUtf8Bytes | HelperUtf8Text | HelperFrame | HelperShardOf | HelperPlusMillis | HelperUtcHour
@@ -355,7 +355,7 @@ data FixedObj
   -- the internals tables' own columns: migration_history, installation, binding_lease, plan_verdict
   | HistoryOrdinal | HistoryFolder | HistoryFile | HistoryDigest | HistoryContract
   | InstallationId | InstallationState | InstallationAdviceMode
-  | LeaseDeployment | LeaseFingerprint
+  | LeaseDeployment | MemberColumn | LoginColumn
   | VerdictMode | VerdictStatement | VerdictVerdict | VerdictNotes
 
 export
@@ -375,6 +375,8 @@ fixedText BindingManifestTable = "binding_manifest"
 fixedText MigrationHistoryTable = "migration_history"
 fixedText GenerationTable = "generation"
 fixedText AcceptedContractTable = "accepted_contract"
+fixedText ContractTable = "contract"
+fixedText ContractMemberTable = "contract_member"
 fixedText FenceConstraint = "grizzle__fence"
 fixedText TransitionConstraint = "grizzle__transition"
 fixedText XactColumn = "__xact"
@@ -410,7 +412,8 @@ fixedText InstallationId = "id"
 fixedText InstallationState = "state"
 fixedText InstallationAdviceMode = "advice_mode"
 fixedText LeaseDeployment = "deployment"
-fixedText LeaseFingerprint = "fingerprint"
+fixedText MemberColumn = "member"
+fixedText LoginColumn = "login"
 fixedText VerdictMode = "mode"
 fixedText VerdictStatement = "statement"
 fixedText VerdictVerdict = "verdict"
@@ -427,8 +430,9 @@ allFixed =
   , HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text, HelperFrame, HelperShardOf, HelperPlusMillis
   , HelperUtcHour, ExtensionsSchema
   , HistoryOrdinal, HistoryFolder, HistoryFile, HistoryDigest, HistoryContract, InstallationId, InstallationState
-  , InstallationAdviceMode, LeaseDeployment, LeaseFingerprint, VerdictMode, VerdictStatement, VerdictVerdict, VerdictNotes
-  , GenerationTable, AcceptedContractTable, TransitionFn, TransitionConstraint ]
+  , InstallationAdviceMode, LeaseDeployment, MemberColumn, VerdictMode, VerdictStatement, VerdictVerdict, VerdictNotes
+  , GenerationTable, AcceptedContractTable, TransitionFn, TransitionConstraint, ContractTable, ContractMemberTable
+  , LoginColumn ]
 
 fixedTag : FixedObj -> Nat
 fixedTag FenceFn = 0
@@ -475,7 +479,7 @@ fixedTag InstallationId = 40
 fixedTag InstallationState = 41
 fixedTag InstallationAdviceMode = 43
 fixedTag LeaseDeployment = 44
-fixedTag LeaseFingerprint = 45
+fixedTag MemberColumn = 45
 fixedTag VerdictMode = 46
 fixedTag VerdictStatement = 47
 fixedTag VerdictVerdict = 48
@@ -484,6 +488,9 @@ fixedTag GenerationTable = 50
 fixedTag AcceptedContractTable = 51
 fixedTag TransitionFn = 52
 fixedTag TransitionConstraint = 53
+fixedTag ContractTable = 54
+fixedTag ContractMemberTable = 55
+fixedTag LoginColumn = 56
 
 export
 Eq FixedObj where
@@ -555,14 +562,14 @@ raiseConstraint TransitionRefused = TransitionConstraint
 public export
 data InternalTable
   = TableMigrationHistory | TableInstallation | TableBindingLease | TablePlanVerdict | TableGeneration
-  | TableAcceptedContract | TableCacheProbe | TableBindingManifest
+  | TableAcceptedContract | TableCacheProbe | TableBindingManifest | TableContract | TableContractMember
 
 ||| Every internals table.
 export
 allInternalTables : List InternalTable
 allInternalTables =
   [ TableMigrationHistory, TableInstallation, TableBindingLease, TablePlanVerdict, TableGeneration, TableAcceptedContract
-  , TableCacheProbe, TableBindingManifest ]
+  , TableCacheProbe, TableBindingManifest, TableContract, TableContractMember ]
 
 ||| The fixed object an internals table is.
 export
@@ -575,6 +582,8 @@ internalTable TableGeneration = GenerationTable
 internalTable TableAcceptedContract = AcceptedContractTable
 internalTable TableCacheProbe = CacheProbeTable
 internalTable TableBindingManifest = BindingManifestTable
+internalTable TableContract = ContractTable
+internalTable TableContractMember = ContractMemberTable
 
 export
 Eq InternalTable where
@@ -584,14 +593,14 @@ Eq InternalTable where
 public export
 data InternalColumn
   = ColOrdinal | ColFolder | ColFile | ColDigest | ColContract | ColId | ColState | ColAdviceMode
-  | ColDeployment | ColFingerprint | ColMode | ColStatement | ColVerdict | ColNotes | ColCount
+  | ColDeployment | ColMember | ColLogin | ColMode | ColStatement | ColVerdict | ColNotes | ColCount
 
 ||| Every internals column.
 export
 allInternalColumns : List InternalColumn
 allInternalColumns =
   [ ColOrdinal, ColFolder, ColFile, ColDigest, ColContract, ColId, ColState, ColAdviceMode, ColDeployment
-  , ColFingerprint, ColMode, ColStatement, ColVerdict, ColNotes, ColCount ]
+  , ColMember, ColLogin, ColMode, ColStatement, ColVerdict, ColNotes, ColCount ]
 
 ||| The fixed object an internals column is.
 export
@@ -605,7 +614,8 @@ internalColumn ColId = InstallationId
 internalColumn ColState = InstallationState
 internalColumn ColAdviceMode = InstallationAdviceMode
 internalColumn ColDeployment = LeaseDeployment
-internalColumn ColFingerprint = LeaseFingerprint
+internalColumn ColMember = MemberColumn
+internalColumn ColLogin = LoginColumn
 internalColumn ColMode = VerdictMode
 internalColumn ColStatement = VerdictStatement
 internalColumn ColVerdict = VerdictVerdict
@@ -841,6 +851,8 @@ fixedSpace BindingManifestTable = InternalRelationSpace
 fixedSpace MigrationHistoryTable = InternalRelationSpace
 fixedSpace GenerationTable = InternalRelationSpace
 fixedSpace AcceptedContractTable = InternalRelationSpace
+fixedSpace ContractTable = InternalRelationSpace
+fixedSpace ContractMemberTable = InternalRelationSpace
 fixedSpace FenceConstraint = ConstraintSpace
 fixedSpace TransitionConstraint = ConstraintSpace
 fixedSpace XactColumn = ColumnSpace
@@ -874,7 +886,8 @@ fixedSpace InstallationId = InternalColumnSpace
 fixedSpace InstallationState = InternalColumnSpace
 fixedSpace InstallationAdviceMode = InternalColumnSpace
 fixedSpace LeaseDeployment = InternalColumnSpace
-fixedSpace LeaseFingerprint = InternalColumnSpace
+fixedSpace MemberColumn = InternalColumnSpace
+fixedSpace LoginColumn = InternalColumnSpace
 fixedSpace VerdictMode = InternalColumnSpace
 fixedSpace VerdictStatement = InternalColumnSpace
 fixedSpace VerdictVerdict = InternalColumnSpace
