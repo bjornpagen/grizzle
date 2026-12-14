@@ -43,11 +43,11 @@ bytesOfHex s = case fromHex s of
   ReadBytes b => b
   _ => emptyBytes
 
-readsAs : TextRead -> Bytes -> Bool
+readsAs : TextRead e -> Bytes -> Bool
 readsAs (ReadBytes b) e = b == e
 readsAs _ _ = False
 
-refusedRead : TextRead -> Bool
+refusedRead : TextRead e -> Bool
 refusedRead (ReadBytes _) = False
 refusedRead _ = True
 

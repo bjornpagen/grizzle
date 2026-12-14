@@ -5,6 +5,7 @@ module Unwritable
 
 import Grizzle.Types
 import Grizzle.Base.Ascii
+import Grizzle.Encoding.Text
 
 %default total
 
@@ -56,3 +57,13 @@ failing "Can't find an implementation for False = True"
 failing "Mismatch between: True and False"
   nulMinted : AsciiChar
   nulMinted = MkAsciiChar '\0' Refl
+
+-- Control: a base32 read whose final character's spare bits are not zero.
+base32Spare : TextRead Base32
+base32Spare = NonZeroSpareBits
+
+-- bug B15 (control base32Spare): a hexadecimal read could report spare bits (TextRead was one type for both encodings,
+-- so every reader of a hexadecimal spelling matched an arm it cannot meet); a read is indexed by its encoding.
+failing "Mismatch between: Base32 and Hex"
+  hexSpare : TextRead Hex
+  hexSpare = NonZeroSpareBits
