@@ -958,19 +958,38 @@ holdsKey keys ps = any (\k => all (\c => elem c ps) (neToList k)) (neToList keys
 isPrimaryKey : NonEmpty (NonEmpty Nat) -> List Nat -> Bool
 isPrimaryKey (MkNonEmpty k _) ps = andB (all (\c => elem c ps) (neToList k)) (all (\c => elem c (neToList k)) ps)
 
+-- The positions a side's selection reads.
+selectionCols : SideSelection -> List Nat
+selectionCols Unselected = []
+selectionCols (SelectedOn cs) = neToList cs
+
+-- A side's selection by the positions, in the logical heading, of the attributes it reads; Missing where the heading
+-- holds none of them (the checker's and the builder's headings disagree: an internal error, never an unselected side).
+selectionOf : Heading -> SideFilter -> Lookup SideSelection
+selectionOf _ EveryRowOf = Found Unselected
+selectionOf h (Filtered _ reads) =
+  let names = map fst (neToList reads) in
+  case positionsOf h names of
+    (c :: cs) => if length (c :: cs) == length names then Found (SelectedOn (MkNonEmpty c cs)) else Missing
+    [] => Missing
+
 -- A containment's constraint facts: the child's paired positions a positive atom, the parent's a negative one that one
 -- row answers where they hold a key; probed by its whole key, a keyed inclusion.
-containmentFacts : List RelationIR -> DeclPath -> QualName -> QualName -> List (String, String)
-                -> Lookup ConstraintFacts
-containmentFacts rels k child parent cols = case (headingIn rels child, headingIn rels parent) of
-  (Found c, Found p) =>
+containmentFacts : List RelationIR -> DeclPath -> QualName -> QualName -> List (String, String) -> SideFilter
+                -> SideFilter -> Lookup ConstraintFacts
+containmentFacts rels k child parent cols cf pf = case (headingIn rels child, headingIn rels parent) of
+  (Found c, Found p) => case (selectionOf c.relHeading cf, selectionOf p.relHeading pf) of
+   (Found csel, Found psel) =>
     let cps = positionsOf c.relHeading (map fst cols)
         pps = positionsOf p.relHeading (map snd cols)
+        cread = nub (cps ++ selectionCols csel)
+        pread = nub (pps ++ selectionCols psel)
         matches = if holdsKey p.relKeys pps then AtMostOneMatch else ManyMatches
         shape = if isPrimaryKey p.relKeys pps then KeyedInclusion 0 1 else Denial
     in Found (MkConstraintFacts (constraintRefOf k)
-                (SetWise (MkNonEmpty (MkAtom (MkRelRef child) PositiveAtom (attrsOf cps))
-                                     [MkAtom (MkRelRef parent) (NegativeAtom matches) (attrsOf pps)]) shape))
+                (SetWise (MkNonEmpty (MkAtom (MkRelRef child) PositiveAtom (attrsOf cread))
+                                     [MkAtom (MkRelRef parent) (NegativeAtom matches) (attrsOf pread)]) shape))
+   _ => Missing
   _ => Missing
 
 -- Every constraint of the checked schema as the concurrency proof reads it.
@@ -990,12 +1009,12 @@ constraintsOfSchema cs rels =
     inclusion : ResolvedInclusion -> Outcome ConstraintFacts
     inclusion i = case i.enforcement of
       Immediate => Done (MkConstraintFacts (constraintRefOf i.path) NativeInclusion)
-      AtCommit => case containmentFacts rels i.path i.child i.parent (neToList i.columns) of
+      AtCommit => case containmentFacts rels i.path i.child i.parent (neToList i.columns) EveryRowOf EveryRowOf of
         Found f => Done f
         Missing => unresolved i.child
 
     setWise : SetWiseInclusion -> Outcome ConstraintFacts
-    setWise s = case containmentFacts rels s.path s.child s.parent (neToList s.columns) of
+    setWise s = case containmentFacts rels s.path s.child s.parent (neToList s.columns) s.childRows s.parentRows of
       Found f => Done f
       Missing => unresolved s.child
 
@@ -1145,13 +1164,16 @@ record Checked where
   child : RelationIR
   parent : RelationIR
   pairs : NonEmpty (Nat, Nat)
+  ||| The rows of each side it names, by the positions its selection reads: every probe of a side states them.
+  childRows : SideSelection
+  parentRows : SideSelection
   parentRead : ParentRead
 
--- A probe of the parent at its paired positions: by its primary key, one row; else a predicate.
+-- A probe of the parent at its paired positions, its selection stated: by its primary key, one row; else a predicate.
 parentProbe : Checked -> Access
 parentProbe k =
   let ps = map snd (neToList k.pairs)
-      a = attrsOf ps
+      a = attrsOf (ps ++ selectionCols k.parentRows)
       keyed = isPrimaryKey k.parent.relKeys ps
       op = case (k.parentRead, keyed) of
              (PlainRead, True) => KeySel a
@@ -1163,8 +1185,9 @@ parentProbe k =
 -- The statements a program's commit-time check of a containment runs: one per probe its violation delta needs.
 probeStatements : Effects -> Checked -> List Statement
 probeStatements effects k =
-  let shape = containmentViolation k.child.relName k.child.relKeys k.parent.relName k.parent.relKeys k.pairs
-      childAttrs = attrsOf (map fst (neToList k.pairs))
+  let shape = containmentViolation k.child.relName k.child.relKeys k.childRows k.parent.relName k.parent.relKeys
+                                   k.parentRows k.pairs
+      childAttrs = attrsOf (map fst (neToList k.pairs) ++ selectionCols k.childRows)
   in map (statementOf childAttrs) (containmentProbes effects shape)
   where
     statementOf : Attrs -> ContainmentProbe -> Statement
@@ -1182,12 +1205,15 @@ checkedContainments cs rels =
     isAtCommit : ResolvedInclusion -> Bool
     isAtCommit i = case i.enforcement of { AtCommit => True; Immediate => False }
 
-    checked : DeclPath -> QualName -> QualName -> List (String, String) -> ParentRead -> Outcome Checked
-    checked k c p cols pr = case (headingIn rels c, headingIn rels p) of
+    checked : DeclPath -> QualName -> QualName -> List (String, String) -> SideFilter -> SideFilter -> ParentRead
+           -> Outcome Checked
+    checked k c p cols cf pf pr = case (headingIn rels c, headingIn rels p) of
       (Found cr, Found prr) =>
         let pairs = zip (positionsOf' cr.relHeading (map fst cols)) (positionsOf' prr.relHeading (map snd cols)) in
         case pairs of
-          (x :: xs) => Done (MkChecked (constraintRefOf k) cr prr (MkNonEmpty x xs) pr)
+          (x :: xs) => case (selectionOf cr.relHeading cf, selectionOf prr.relHeading pf) of
+            (Found cs, Found ps) => Done (MkChecked (constraintRefOf k) cr prr (MkNonEmpty x xs) cs ps pr)
+            _ => Internal (MkIce ("a selection over attributes the logical set's heading lacks: " ++ k.declName.name))
           [] => Internal (MkIce ("a containment of no column: " ++ k.declName.name))
       _ => Internal (MkIce ("a containment over a relation the logical set does not hold: " ++ k.declName.name))
       where
@@ -1197,10 +1223,10 @@ checkedContainments cs rels =
                                                          (zip [0 .. length (attributes h)] (attributes h)))) ns
 
     atCommit : ResolvedInclusion -> Outcome Checked
-    atCommit i = checked i.path i.child i.parent (neToList i.columns) PlainRead
+    atCommit i = checked i.path i.child i.parent (neToList i.columns) EveryRowOf EveryRowOf PlainRead
 
     setWise : SetWiseInclusion -> Outcome Checked
-    setWise s = checked s.path s.child s.parent (neToList s.columns) (case s.probes of
+    setWise s = checked s.path s.child s.parent (neToList s.columns) s.childRows s.parentRows (case s.probes of
       ProbeArrivals _ => PlainRead
       ProbeBothWays _ _ KeyShareLock => LockingProbe ForKeyShare
       ProbeBothWays _ _ ShareLock => LockingProbe ForShare)

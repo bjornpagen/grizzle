@@ -399,7 +399,8 @@ shapes =
   , ("let x = R in x join x", Bind 0 (leafR 1) (Join 2 [[ref 3 1, ref 4 0]] [Use 3 0 [0, 1], Use 4 0 [0, 1]]))
   , ("let x = R in distinct of (x join S)'s first column",
       Bind 0 (leafR 1) (Distinct 2 [(0, [ref 3 0])] (Join 5 [[ref 3 1, ref 4 0]] [Use 3 0 [0, 1], leafS 4])))
-  ] ++ map (\(n, pairs) => (n ++ ", its violation query", containmentViolation relR keys01 relS keys01 pairs)) containments
+  ] ++ map (\(n, pairs) => (n ++ ", its violation query", containmentViolation relR keys01 Unselected relS keys01 Unselected
+                                                               pairs)) containments
 
 -- The search ------------------------------------------------------------------------------------------------
 
@@ -439,7 +440,7 @@ probeSearch : NonEmpty (Col, Col) -> ProbeTally
 probeSearch pairs = foldl one (MkProbeTally 0 0 0 0 0) (filter (\db => isNil (orphans pairs db.oldR db.oldS)) databases)
   where
     shape : OpShape
-    shape = containmentViolation relR keys01 relS keys01 pairs
+    shape = containmentViolation relR keys01 Unselected relS keys01 Unselected pairs
 
     count : Bool -> Nat
     count b = if b then 1 else 0
@@ -489,6 +490,111 @@ predSearch = foldl one (MkPredTally 0 0 0) (filter admitted databases)
           early = any (lacks db.oldR) arrived
       in MkPredTally (S t.cases) (t.failures + count (found /= violated)) (t.beforeCommitFails + count (early /= violated))
 
+-- Selected sides ----------------------------------------------------------------------------------------------
+
+||| Relations keyed by their first column (each a partial function of it), so an update is expressible: a row whose
+||| key stays and whose second column changes. A side's selection is "its second column is 1".
+keyed0 : NonEmpty (NonEmpty Col)
+keyed0 = MkNonEmpty (MkNonEmpty 0 []) []
+
+||| Every state of a relation keyed by its first column over {0, 1}.
+keyedStates : List (List (List Integer))
+keyedStates = do
+  a <- [[], [[0, 0]], [[0, 1]]]
+  b <- [[], [[1, 0]], [[1, 1]]]
+  pure (a ++ b)
+
+keyedDatabases : List DB
+keyedDatabases = do
+  oR <- keyedStates
+  nR <- keyedStates
+  oS <- keyedStates
+  nS <- keyedStates
+  pure (MkDB oR oS nR nS)
+
+||| A program's effects on relations keyed by their first column: a new key inserts, a gone key deletes, a key whose
+||| second column changed is an update of that column.
+keyedEffectsOf : DB -> Effects
+keyedEffectsOf db = MkEffects (mapFromList [(relR, one db.oldR db.newR), (relS, one db.oldS db.newS)])
+  where
+    keyOf : List Integer -> List Integer
+    keyOf r = take 1 r
+    one : List (List Integer) -> List (List Integer) -> List WriteEffect
+    one o n = (if any (\r => not (elem (keyOf r) (map keyOf o))) n then [Inserts] else [])
+              ++ (if any (\r => not (elem (keyOf r) (map keyOf n))) o then [Deletes] else [])
+              ++ (if any (\r => andB (elem (keyOf r) (map keyOf o)) (not (elem r o))) n then [Updates (MkNonEmpty 1 [])] else [])
+
+||| The leaf of a shape with an id: the columns its selection fixes.
+leafFixed : NodeId -> OpShape -> List Col
+leafFixed n s = case nodeOf n s of
+  [Leaf _ _ _ fixed] => fixed
+  _ => []
+
+||| A side's rows, picked by the selection the shape states for its leaf (none stated: every row).
+pickedBy : List Col -> List (List Integer) -> List (List Integer)
+pickedBy fixed rows = if elem 1 fixed then filter (\r => cellAt 1 r == [1]) rows else rows
+
+||| The rows a selection picks, as the case declares it.
+picked : Bool -> List (List Integer) -> List (List Integer)
+picked True rows = filter (\r => cellAt 1 r == [1]) rows
+picked False rows = rows
+
+||| One containment with selections, over every pair of keyed states whose old state holds it: the probes the code's
+||| shape gives, each evaluated with the selections the shape states, must find exactly the new violations. `stated`
+||| builds the shape (the code's, with each side's selection, or the control's, which drops them).
+record SelectedCase where
+  constructor MkSelectedCase
+  label : String
+  pairs : NonEmpty (Col, Col)
+  childSelected : Bool
+  parentSelected : Bool
+
+selection : Bool -> SideSelection
+selection True = SelectedOn (MkNonEmpty 1 [])
+selection False = Unselected
+
+selectedFailures : (stateSelections : Bool) -> SelectedCase -> (Nat, Nat)
+selectedFailures stateSelections c =
+  foldl one (0, 0) (filter holdsBefore keyedDatabases)
+  where
+    sel : Bool -> SideSelection
+    sel b = if stateSelections then selection b else Unselected
+
+    shape : OpShape
+    shape = containmentViolation relR keyed0 (sel c.childSelected) relS keyed0 (sel c.parentSelected) c.pairs
+
+    orphansIn : List (List Integer) -> List (List Integer) -> List (List Integer)
+    orphansIn r s = orphans c.pairs (picked c.childSelected r) (picked c.parentSelected s)
+
+    holdsBefore : DB -> Bool
+    holdsBefore db = isNil (orphansIn db.oldR db.oldS)
+
+    found : DB -> List ContainmentProbe -> Bool
+    found db ps =
+      let cf = leafFixed containmentChild shape
+          pf = leafFixed containmentParent shape
+          childNew = pickedBy cf db.newR
+          parentNew = pickedBy pf db.newS
+          orphan = \r => not (any (holds c.pairs r) parentNew)
+      in orB (andB (elem SeekParentOfArrivals ps)
+                   (any (\r => andB (not (elem r (pickedBy cf db.oldR))) (orphan r)) childNew))
+             (andB (elem SeekChildrenOfLeavers ps)
+                   (any (\p => andB (not (elem p parentNew)) (any (\r => andB (holds c.pairs r p) (orphan r)) childNew))
+                        (pickedBy pf db.oldS)))
+
+    one : (Nat, Nat) -> DB -> (Nat, Nat)
+    one (n, f) db =
+      let violated = not (isNil (orphansIn db.newR db.newS)) in
+      (S n, if found db (containmentProbes (keyedEffectsOf db) shape) == violated then f else S f)
+
+selectedCases : List SelectedCase
+selectedCases =
+  [ MkSelectedCase "R[0] in S[0] where S[1] = 1" (MkNonEmpty (0, 0) []) False True
+  , MkSelectedCase "R[0] where R[1] = 1 in S[0]" (MkNonEmpty (0, 0) []) True False
+  , MkSelectedCase "R[0] where R[1] = 1 in S[0] where S[1] = 1" (MkNonEmpty (0, 0) []) True True
+  , MkSelectedCase "R[0] in S[1] where S[1] = 1 (a non-key target)" (MkNonEmpty (0, 1) []) False True
+  ]
+
 main : IO ()
 main = do
   results <- traverse (\e => do
@@ -514,4 +620,11 @@ main = do
   putStrLn ("R(k, pred(n)) in R(k, n): " ++ show pt.cases ++ " insert-only state pairs holding it before, probe failures "
             ++ show pt.failures ++ ", control failing: sought before commit " ++ show pt.beforeCommitFails)
   let predOk = andB (pt.failures == 0) (pt.beforeCommitFails > 0)
-  if equationFailures == 0 && allNewCaught > 0 && laterOldCaught > 0 && probesOk && predOk then exitSuccess else exitFailure
+  selected <- traverse (\c => do
+                let (n, f) = selectedFailures True c
+                    (_, dropped) = selectedFailures False c
+                putStrLn (c.label ++ ": " ++ show n ++ " keyed state pairs holding it before, probe failures " ++ show f
+                          ++ ", control failing: selections dropped " ++ show dropped)
+                pure (andB (f == 0) (dropped > 0))) selectedCases
+  let selectedOk = all id selected
+  if equationFailures == 0 && allNewCaught > 0 && laterOldCaught > 0 && probesOk && predOk && selectedOk then exitSuccess else exitFailure

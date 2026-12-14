@@ -309,18 +309,32 @@ numbered = go 0
     go _ [] = []
     go n (x :: xs) = (n, x) :: go (S n) xs
 
+||| Which rows of a containment's side it names: every one, or those its selection picks, by the columns the selection
+||| reads. A write of a selected column moves a row into or out of the side, so it changes the side as an insert and a
+||| delete do; and every probe of the side states the selection.
+public export
+data SideSelection : Type where
+  Unselected : SideSelection
+  SelectedOn : (cols : NonEmpty Col) -> SideSelection
+
+selectedCols : SideSelection -> List Col
+selectedCols Unselected = []
+selectedCols (SelectedOn cs) = neToList cs
+
 ||| A containment child[cs] ⊆ parent[ps] (Check.Schema.SetWise) as its violation query, child ▷ parent: the child at
-||| `containmentChild` reading its paired columns, the parent at `containmentParent` reading its, each pair equal. Where
+||| `containmentChild` reading its paired columns, the parent at `containmentParent` reading its, each pair equal, each
+||| side's leaf fixed by its selection's columns (a write of one moves rows in or out of the side). Where
 ||| the parent's paired columns hold none of its keys, many parent rows may hold one value, so the antijoin's right is
 ||| their distinct values (`containmentParentValues`, column j the j-th pair's): a parent row leaving changes it only
-||| where no other row still holds its value. A write of other columns changes neither leaf.
+||| where no other row still holds its value. A write of any other column changes neither leaf.
 export
-containmentViolation : (child : QualName) -> (childKeys : NonEmpty (NonEmpty Col)) -> (parent : QualName)
-                    -> (parentKeys : NonEmpty (NonEmpty Col)) -> (pairs : NonEmpty (Col, Col)) -> OpShape
-containmentViolation c ck p pk pairs =
+containmentViolation : (child : QualName) -> (childKeys : NonEmpty (NonEmpty Col)) -> (childRows : SideSelection)
+                    -> (parent : QualName) -> (parentKeys : NonEmpty (NonEmpty Col)) -> (parentRows : SideSelection)
+                    -> (pairs : NonEmpty (Col, Col)) -> OpShape
+containmentViolation c ck cs p pk psel pairs =
   let ps = neToList pairs
-      parentLeaf = Leaf containmentParent (Table p pk) (map snd ps) []
-      childLeaf = Leaf containmentChild (Table c ck) (map fst ps) []
+      parentLeaf = Leaf containmentParent (Table p pk) (map snd ps) (selectedCols psel)
+      childLeaf = Leaf containmentChild (Table c ck) (map fst ps) (selectedCols cs)
   in if keyWithin pk (map snd ps)
        then Anti 0 (map (\(a, b) => [MkColRef containmentChild a, MkColRef containmentParent b]) ps) childLeaf parentLeaf
        else Anti 0 (map (\(j, (a, _)) => [MkColRef containmentChild a, MkColRef containmentParentValues j]) (numbered ps))

@@ -59,6 +59,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Check.Schema.Verdict
 import Grizzle.Check.Schema.Resolved
 import Grizzle.Check.Schema.KeySize
+import Grizzle.Check.Schema.Side
 
 %default total
 
@@ -127,10 +128,19 @@ containmentDemands : Containment -> NonEmpty IndexDemand
 containmentDemands (ProbeArrivals p) = MkNonEmpty p []
 containmentDemands (ProbeBothWays p c _) = MkNonEmpty p [c]
 
+||| Which rows of a side a containment names: every one, or those its selection picks, with the attributes the
+||| selection reads (by name and heading position, each once): a write of one moves a row into or out of the side.
+public export
+data SideFilter : Type where
+  EveryRowOf : SideFilter
+  Filtered : (selection : Selection) -> (reads : NonEmpty (String, Bits32)) -> SideFilter
+
 ||| An admitted set-wise inclusion dependency: its constraint, its sides, each child attribute's heading position
 ||| paired with the parent attribute's it lands on (in the constraint's declared order, repeats kept), the same pairs by
-||| attribute name, which rows of each side it names (every one, or a selection's), what the writes can do to each
-||| side's rows, and its probes.
+||| attribute name, which rows of each side it names (every one, or a selection's, with the attributes it reads), what
+||| the writes can do to each side's rows, and its probes. A probe of a selected side states its selection: an arriving
+||| child row is one the child's selection picks (inserted, or moved into it by an update of a column it reads), and a
+||| parent row holds a child only where the parent's selection picks it (a row an update moves out of it leaves).
 public export
 record SetWiseInclusion where
   constructor MkSetWiseInclusion
@@ -139,8 +149,8 @@ record SetWiseInclusion where
   parent : QualName
   pairs : NonEmpty (Bits32, Bits32)
   columns : NonEmpty (String, String)
-  childRows : SideRows
-  parentRows : SideRows
+  childRows : SideFilter
+  parentRows : SideFilter
   childChange : RowChange
   parentChange : RowChange
   probes : Containment
@@ -206,6 +216,32 @@ containmentOf : RowChange -> ParentLock -> (parent : IndexDemand) -> (child : In
 containmentOf OnlyArrive _ p _ = ProbeArrivals p
 containmentOf ArriveAndLeave l p c = ProbeBothWays p c l
 
+||| The refusal of a side's selection that reads none of its row's attributes: it picks every row or none.
+export
+selectionReadsNothingConstruct : String
+selectionReadsNothingConstruct = "a set-wise inclusion's side selection reading none of its attributes"
+
+-- A base relation's attributes by name with their declared positions.
+declaredPositions : RelationDesc -> List (String, Bits32)
+declaredPositions r = case r.definition of
+  DefinitionBase _ attrs => go 0 (neToList attrs)
+  DefinitionDerived _ _ => []
+  where
+    go : Bits32 -> List BaseAttributeDesc -> List (String, Bits32)
+    go _ [] = []
+    go i (a :: as) = (a.name.text, i) :: go (i + 1) as
+
+-- Which rows of a side the containment names (Side admitted its selection row-local), refused at the side's `where`
+-- where the selection reads none of its attributes.
+sideFilter : JsonPath -> ResolvedSide -> Verdict SideFilter
+sideFilter at s = case s.rows of
+  AllRows => Accepted EveryRowOf
+  SelectedRows sel =>
+    let names = selectionReads sel in
+    case concatMap (\(n, p) => if elem n names then [(n, p)] else []) (declaredPositions s.desc) of
+      (r :: rs) => Accepted (Filtered sel (MkNonEmpty r rs))
+      [] => declinedAt (at ++ [AtKey "where"]) (NotImplemented selectionReadsNothingConstruct)
+
 -- The lock a probe of the parent takes: KEY SHARE only where every write that can move a row away from the probe takes
 -- FOR UPDATE: the paired columns within the primary key, and every row the side's (a selection's columns may be updated
 -- under FOR NO KEY UPDATE).
@@ -232,10 +268,11 @@ checkSetWise k refs rule c p =
             childDemand = case pc of
               OnlyArrive => Accepted (indexDemandOf c.relation (neMap (.position) c.columns))
               ArriveAndLeave => demandOf refs (rule ++ [AtKey "from"]) c.relation p.relation c
-        in case both parentDemand childDemand of
-             Accepted (pd, cd) =>
+            filters = both (sideFilter (rule ++ [AtKey "from"]) c) (sideFilter (rule ++ [AtKey "to"]) p)
+        in case both filters (both parentDemand childDemand) of
+             Accepted ((cf, pf), (pd, cd)) =>
                Accepted (MkSetWiseInclusion k c.relation p.relation
                            (zipNe (neMap (.position) c.columns) (neMap (.position) p.columns))
                            (zipNe (neMap (.attribute) c.columns) (neMap (.attribute) p.columns))
-                           c.rows p.rows cc pc (containmentOf pc (parentLock p) pd cd))
+                           cf pf cc pc (containmentOf pc (parentLock p) pd cd))
              Declined rs => Declined rs
