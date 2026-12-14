@@ -12,6 +12,7 @@ analysis/test/grizzle-index-test.ipkg run
 analysis/test/grizzle-prover-test.ipkg run
 core/test/grizzle-core-desc-test.ipkg run
 core/test/grizzle-core-axioms.ipkg built
+core/test/grizzle-core-refusal-test.ipkg proved
 ddl/test/grizzle-ddl-acl.ipkg run
 ddl/test/grizzle-ddl-connect.ipkg run
 ddl/test/grizzle-ddl-admin.ipkg run

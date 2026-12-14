@@ -513,242 +513,546 @@ public export
 CodeNumber : Type
 CodeNumber = Below32 10000
 
-||| Every refusal code and the one kind that owns it. A kind's code is stated against this table (`coded`), and the
-||| table's codes are proved distinct (`codesDistinct`), so two kinds on one code do not compile.
+||| A refusal code's owner: one tag per code, so per refusal kind, with each reason of AccessRefused its own.
 public export
-refusalCodes : List (Bits32, String)
-refusalCodes =
-  [ (90, "NotImplemented")
-  , (101, "NothingGiven")
-  , (102, "InvalidLiteral")
-  , (103, "UnknownAttribute")
-  , (104, "DeclaredTwice")
-  , (105, "UnknownDeclaration")
-  , (106, "NameTooLong")
-  , (120, "IdentifierCollision")
-  , (91, "ResourceBound")
-  , (520, "PartialOperation")
-  , (521, "UnstatedKey")
-  , (522, "MissingDiscriminant")
-  , (523, "AggregateOverProjection")
-  , (107, "ReservedName")
-  , (108, "UnknownBaseLayer")
-  , (109, "LayerCycle")
-  , (110, "UnreachableLayer")
-  , (111, "NotAUserName")
-  , (901, "PrivateAcrossInstallations")
-  , (902, "NotARecipient")
-  , (903, "PublishedDomainChanged")
-  , (904, "PublishedKeyUnused")
-  , (112, "DerivedNameTooLong")
-  , (201, "DuplicateAttribute")
-  , (202, "AttributeNotCallerWritten")
-  , (203, "AttributeNotUpdatable")
-  , (204, "RelationNotMutable")
-  , (205, "TypeMismatch")
-  , (206, "LiteralOutsideRefinement")
-  , (207, "LiteralNotNfc")
-  , (208, "PatternRefused")
-  , (209, "NumericTypmodOutOfRange")
-  , (210, "VectorDimensionsOutOfRange")
-  , (211, "ComputedNotRowLocal")
-  , (225, "ComputeAtTypes")
-  , (226, "ShardCountNotLiteral")
-  , (227, "ShardCountOutOfRange")
-  , (228, "ShardNothingToShard")
-  , (229, "UnavailableUnderInstaller")
-  , (230, "WatchFreshnessNotPositive")
-  , (212, "RefinementNotValueLocal")
-  , (231, "RangeOverNonInterval")
-  , (232, "OverlapNotRange")
-  , (214, "PositionRefused")
-  , (215, "PatternTooCostly")
-  , (216, "TransactionTimeNotTimestamp")
-  , (217, "StampNotMicros")
-  , (218, "PredecessorNotNatural")
-  , (219, "StampOutsideKey")
-  , (220, "StampChildless")
-  , (221, "StampUnreached")
-  , (222, "StampClockDisagrees")
-  , (223, "WatchReadsClock")
-  , (224, "WatchCallsFunction")
-  , (301, "KeyTooWide")
-  , (302, "UnboundedKeyText")
-  , (303, "KeyRepeatsAttribute")
-  , (304, "KeyTooManyAttributes")
-  , (305, "UndigestedText")
-  , (306, "KeyOverFloat")
-  , (401, "InclusionDependencyUnindexed")
-  , (402, "InclusionDependencyTypes")
-  , (403, "KeyOutsideLockGroup")
-  , (404, "InclusionDependencyArity")
-  , (405, "ConstraintCheckScans")
-  , (406, "ConstraintCheckNotIncremental")
-  , (407, "TupleNotRowLocal")
-  , (501, "NotStratified")
-  , (502, "NotExactlyOne")
-  , (503, "EmptyGroup")
-  , (601, "TwoMembersOneKey")
-  , (602, "NotRobust")
-  , (701, "AccessRefused.ReadOutsideView")
-  , (702, "AccessRefused.NoReadPolicy")
-  , (703, "AccessRefused.NoWritePolicy")
-  , (704, "AccessRefused.ImageOutside")
-  , (705, "AccessRefused.AttributesOutside")
-  , (706, "AccessRefused.CascadeOutside")
-  , (707, "AccessRefused.ExistenceChannel")
-  , (708, "AccessRefused.ConflictSelectUnsafe")
-  , (709, "AccessRefused.AppToolWrites")
-  , (710, "AccessRefused.UndeclaredRelease")
-  , (711, "AccessRefused.UnguardedRelease")
-  , (712, "ClaimNotDeclared")
-  , (713, "ClaimsNotHeld")
-  , (801, "EndpointPathTwice")
-  , (802, "EndpointProgramOutsidePrincipal")
-  , (803, "EndpointPrincipalNotInLogin")
-  , (810, "FlowRefused")
-  , (1001, "DropNotAuthorized")
-  , (1002, "RenameUnused")
-  , (1003, "DropUnused")
-  , (1004, "FillUnused")
-  , (1005, "AttributeNeedsFill")
-  , (1006, "RenameAcrossClasses")
-  , (1007, "ChangeNotOnline")
-  , (1008, "FillNotScalar")
-  , (1009, "AuthorizationNameTwice")
-  , (1010, "AuthorizationConflict")
-  , (1011, "RenameToItself")
-  , (1012, "AuthorizationMalformed")
-  , (1013, "SnapshotUnreadable") ]
+data RefusalTag : Type where
+  TagNotImplemented : RefusalTag
+  TagNothingGiven : RefusalTag
+  TagInvalidLiteral : RefusalTag
+  TagUnknownAttribute : RefusalTag
+  TagDeclaredTwice : RefusalTag
+  TagUnknownDeclaration : RefusalTag
+  TagNameTooLong : RefusalTag
+  TagIdentifierCollision : RefusalTag
+  TagResourceBound : RefusalTag
+  TagPartialOperation : RefusalTag
+  TagUnstatedKey : RefusalTag
+  TagMissingDiscriminant : RefusalTag
+  TagAggregateOverProjection : RefusalTag
+  TagReservedName : RefusalTag
+  TagUnknownBaseLayer : RefusalTag
+  TagLayerCycle : RefusalTag
+  TagUnreachableLayer : RefusalTag
+  TagNotAUserName : RefusalTag
+  TagPrivateAcrossInstallations : RefusalTag
+  TagNotARecipient : RefusalTag
+  TagPublishedDomainChanged : RefusalTag
+  TagPublishedKeyUnused : RefusalTag
+  TagDerivedNameTooLong : RefusalTag
+  TagDuplicateAttribute : RefusalTag
+  TagAttributeNotCallerWritten : RefusalTag
+  TagAttributeNotUpdatable : RefusalTag
+  TagRelationNotMutable : RefusalTag
+  TagTypeMismatch : RefusalTag
+  TagLiteralOutsideRefinement : RefusalTag
+  TagLiteralNotNfc : RefusalTag
+  TagPatternRefused : RefusalTag
+  TagNumericTypmodOutOfRange : RefusalTag
+  TagVectorDimensionsOutOfRange : RefusalTag
+  TagComputedNotRowLocal : RefusalTag
+  TagComputeAtTypes : RefusalTag
+  TagShardCountNotLiteral : RefusalTag
+  TagShardCountOutOfRange : RefusalTag
+  TagShardNothingToShard : RefusalTag
+  TagUnavailableUnderInstaller : RefusalTag
+  TagWatchFreshnessNotPositive : RefusalTag
+  TagRefinementNotValueLocal : RefusalTag
+  TagRangeOverNonInterval : RefusalTag
+  TagOverlapNotRange : RefusalTag
+  TagPositionRefused : RefusalTag
+  TagPatternTooCostly : RefusalTag
+  TagTransactionTimeNotTimestamp : RefusalTag
+  TagStampNotMicros : RefusalTag
+  TagPredecessorNotNatural : RefusalTag
+  TagStampOutsideKey : RefusalTag
+  TagStampChildless : RefusalTag
+  TagStampUnreached : RefusalTag
+  TagStampClockDisagrees : RefusalTag
+  TagWatchReadsClock : RefusalTag
+  TagWatchCallsFunction : RefusalTag
+  TagKeyTooWide : RefusalTag
+  TagUnboundedKeyText : RefusalTag
+  TagKeyRepeatsAttribute : RefusalTag
+  TagKeyTooManyAttributes : RefusalTag
+  TagUndigestedText : RefusalTag
+  TagKeyOverFloat : RefusalTag
+  TagInclusionDependencyUnindexed : RefusalTag
+  TagInclusionDependencyTypes : RefusalTag
+  TagKeyOutsideLockGroup : RefusalTag
+  TagInclusionDependencyArity : RefusalTag
+  TagConstraintCheckScans : RefusalTag
+  TagConstraintCheckNotIncremental : RefusalTag
+  TagTupleNotRowLocal : RefusalTag
+  TagNotStratified : RefusalTag
+  TagNotExactlyOne : RefusalTag
+  TagEmptyGroup : RefusalTag
+  TagTwoMembersOneKey : RefusalTag
+  TagNotRobust : RefusalTag
+  TagReadOutsideView : RefusalTag
+  TagNoReadPolicy : RefusalTag
+  TagNoWritePolicy : RefusalTag
+  TagImageOutside : RefusalTag
+  TagAttributesOutside : RefusalTag
+  TagCascadeOutside : RefusalTag
+  TagExistenceChannel : RefusalTag
+  TagConflictSelectUnsafe : RefusalTag
+  TagAppToolWrites : RefusalTag
+  TagUndeclaredRelease : RefusalTag
+  TagUnguardedRelease : RefusalTag
+  TagClaimNotDeclared : RefusalTag
+  TagClaimsNotHeld : RefusalTag
+  TagEndpointPathTwice : RefusalTag
+  TagEndpointProgramOutsidePrincipal : RefusalTag
+  TagEndpointPrincipalNotInLogin : RefusalTag
+  TagFlowRefused : RefusalTag
+  TagDropNotAuthorized : RefusalTag
+  TagRenameUnused : RefusalTag
+  TagDropUnused : RefusalTag
+  TagFillUnused : RefusalTag
+  TagAttributeNeedsFill : RefusalTag
+  TagRenameAcrossClasses : RefusalTag
+  TagChangeNotOnline : RefusalTag
+  TagFillNotScalar : RefusalTag
+  TagAuthorizationNameTwice : RefusalTag
+  TagAuthorizationConflict : RefusalTag
+  TagRenameToItself : RefusalTag
+  TagAuthorizationMalformed : RefusalTag
+  TagSnapshotUnreadable : RefusalTag
 
+||| Each tag's code number.
 public export
-listedCode : Bits32 -> String -> List (Bits32, String) -> Bool
-listedCode _ _ [] = False
-listedCode n k ((m, j) :: rest) = if andB (m == n) (j == k) then True else listedCode n k rest
+tagCode : RefusalTag -> CodeNumber
+tagCode TagNotImplemented = MkBelow32 90 Refl
+tagCode TagNothingGiven = MkBelow32 101 Refl
+tagCode TagInvalidLiteral = MkBelow32 102 Refl
+tagCode TagUnknownAttribute = MkBelow32 103 Refl
+tagCode TagDeclaredTwice = MkBelow32 104 Refl
+tagCode TagUnknownDeclaration = MkBelow32 105 Refl
+tagCode TagNameTooLong = MkBelow32 106 Refl
+tagCode TagIdentifierCollision = MkBelow32 120 Refl
+tagCode TagResourceBound = MkBelow32 91 Refl
+tagCode TagPartialOperation = MkBelow32 520 Refl
+tagCode TagUnstatedKey = MkBelow32 521 Refl
+tagCode TagMissingDiscriminant = MkBelow32 522 Refl
+tagCode TagAggregateOverProjection = MkBelow32 523 Refl
+tagCode TagReservedName = MkBelow32 107 Refl
+tagCode TagUnknownBaseLayer = MkBelow32 108 Refl
+tagCode TagLayerCycle = MkBelow32 109 Refl
+tagCode TagUnreachableLayer = MkBelow32 110 Refl
+tagCode TagNotAUserName = MkBelow32 111 Refl
+tagCode TagPrivateAcrossInstallations = MkBelow32 901 Refl
+tagCode TagNotARecipient = MkBelow32 902 Refl
+tagCode TagPublishedDomainChanged = MkBelow32 903 Refl
+tagCode TagPublishedKeyUnused = MkBelow32 904 Refl
+tagCode TagDerivedNameTooLong = MkBelow32 112 Refl
+tagCode TagDuplicateAttribute = MkBelow32 201 Refl
+tagCode TagAttributeNotCallerWritten = MkBelow32 202 Refl
+tagCode TagAttributeNotUpdatable = MkBelow32 203 Refl
+tagCode TagRelationNotMutable = MkBelow32 204 Refl
+tagCode TagTypeMismatch = MkBelow32 205 Refl
+tagCode TagLiteralOutsideRefinement = MkBelow32 206 Refl
+tagCode TagLiteralNotNfc = MkBelow32 207 Refl
+tagCode TagPatternRefused = MkBelow32 208 Refl
+tagCode TagNumericTypmodOutOfRange = MkBelow32 209 Refl
+tagCode TagVectorDimensionsOutOfRange = MkBelow32 210 Refl
+tagCode TagComputedNotRowLocal = MkBelow32 211 Refl
+tagCode TagComputeAtTypes = MkBelow32 225 Refl
+tagCode TagShardCountNotLiteral = MkBelow32 226 Refl
+tagCode TagShardCountOutOfRange = MkBelow32 227 Refl
+tagCode TagShardNothingToShard = MkBelow32 228 Refl
+tagCode TagUnavailableUnderInstaller = MkBelow32 229 Refl
+tagCode TagWatchFreshnessNotPositive = MkBelow32 230 Refl
+tagCode TagRefinementNotValueLocal = MkBelow32 212 Refl
+tagCode TagRangeOverNonInterval = MkBelow32 231 Refl
+tagCode TagOverlapNotRange = MkBelow32 232 Refl
+tagCode TagPositionRefused = MkBelow32 214 Refl
+tagCode TagPatternTooCostly = MkBelow32 215 Refl
+tagCode TagTransactionTimeNotTimestamp = MkBelow32 216 Refl
+tagCode TagStampNotMicros = MkBelow32 217 Refl
+tagCode TagPredecessorNotNatural = MkBelow32 218 Refl
+tagCode TagStampOutsideKey = MkBelow32 219 Refl
+tagCode TagStampChildless = MkBelow32 220 Refl
+tagCode TagStampUnreached = MkBelow32 221 Refl
+tagCode TagStampClockDisagrees = MkBelow32 222 Refl
+tagCode TagWatchReadsClock = MkBelow32 223 Refl
+tagCode TagWatchCallsFunction = MkBelow32 224 Refl
+tagCode TagKeyTooWide = MkBelow32 301 Refl
+tagCode TagUnboundedKeyText = MkBelow32 302 Refl
+tagCode TagKeyRepeatsAttribute = MkBelow32 303 Refl
+tagCode TagKeyTooManyAttributes = MkBelow32 304 Refl
+tagCode TagUndigestedText = MkBelow32 305 Refl
+tagCode TagKeyOverFloat = MkBelow32 306 Refl
+tagCode TagInclusionDependencyUnindexed = MkBelow32 401 Refl
+tagCode TagInclusionDependencyTypes = MkBelow32 402 Refl
+tagCode TagKeyOutsideLockGroup = MkBelow32 403 Refl
+tagCode TagInclusionDependencyArity = MkBelow32 404 Refl
+tagCode TagConstraintCheckScans = MkBelow32 405 Refl
+tagCode TagConstraintCheckNotIncremental = MkBelow32 406 Refl
+tagCode TagTupleNotRowLocal = MkBelow32 407 Refl
+tagCode TagNotStratified = MkBelow32 501 Refl
+tagCode TagNotExactlyOne = MkBelow32 502 Refl
+tagCode TagEmptyGroup = MkBelow32 503 Refl
+tagCode TagTwoMembersOneKey = MkBelow32 601 Refl
+tagCode TagNotRobust = MkBelow32 602 Refl
+tagCode TagReadOutsideView = MkBelow32 701 Refl
+tagCode TagNoReadPolicy = MkBelow32 702 Refl
+tagCode TagNoWritePolicy = MkBelow32 703 Refl
+tagCode TagImageOutside = MkBelow32 704 Refl
+tagCode TagAttributesOutside = MkBelow32 705 Refl
+tagCode TagCascadeOutside = MkBelow32 706 Refl
+tagCode TagExistenceChannel = MkBelow32 707 Refl
+tagCode TagConflictSelectUnsafe = MkBelow32 708 Refl
+tagCode TagAppToolWrites = MkBelow32 709 Refl
+tagCode TagUndeclaredRelease = MkBelow32 710 Refl
+tagCode TagUnguardedRelease = MkBelow32 711 Refl
+tagCode TagClaimNotDeclared = MkBelow32 712 Refl
+tagCode TagClaimsNotHeld = MkBelow32 713 Refl
+tagCode TagEndpointPathTwice = MkBelow32 801 Refl
+tagCode TagEndpointProgramOutsidePrincipal = MkBelow32 802 Refl
+tagCode TagEndpointPrincipalNotInLogin = MkBelow32 803 Refl
+tagCode TagFlowRefused = MkBelow32 810 Refl
+tagCode TagDropNotAuthorized = MkBelow32 1001 Refl
+tagCode TagRenameUnused = MkBelow32 1002 Refl
+tagCode TagDropUnused = MkBelow32 1003 Refl
+tagCode TagFillUnused = MkBelow32 1004 Refl
+tagCode TagAttributeNeedsFill = MkBelow32 1005 Refl
+tagCode TagRenameAcrossClasses = MkBelow32 1006 Refl
+tagCode TagChangeNotOnline = MkBelow32 1007 Refl
+tagCode TagFillNotScalar = MkBelow32 1008 Refl
+tagCode TagAuthorizationNameTwice = MkBelow32 1009 Refl
+tagCode TagAuthorizationConflict = MkBelow32 1010 Refl
+tagCode TagRenameToItself = MkBelow32 1011 Refl
+tagCode TagAuthorizationMalformed = MkBelow32 1012 Refl
+tagCode TagSnapshotUnreadable = MkBelow32 1013 Refl
 
+||| What a code number names: the tag owning it, or no tag.
 public export
-codeFree : Bits32 -> List (Bits32, String) -> Bool
-codeFree _ [] = True
-codeFree n ((m, _) :: rest) = andB (m /= n) (codeFree n rest)
+data CodeOwner : Type where
+  OwnedBy : RefusalTag -> CodeOwner
+  Ownerless : CodeOwner
 
+||| The tag owning a code number: tagCode's left inverse.
 public export
-distinctCodes : List (Bits32, String) -> Bool
-distinctCodes [] = True
-distinctCodes ((n, _) :: rest) = andB (codeFree n rest) (distinctCodes rest)
+codeOwner : Bits32 -> CodeOwner
+codeOwner 90 = OwnedBy TagNotImplemented
+codeOwner 101 = OwnedBy TagNothingGiven
+codeOwner 102 = OwnedBy TagInvalidLiteral
+codeOwner 103 = OwnedBy TagUnknownAttribute
+codeOwner 104 = OwnedBy TagDeclaredTwice
+codeOwner 105 = OwnedBy TagUnknownDeclaration
+codeOwner 106 = OwnedBy TagNameTooLong
+codeOwner 120 = OwnedBy TagIdentifierCollision
+codeOwner 91 = OwnedBy TagResourceBound
+codeOwner 520 = OwnedBy TagPartialOperation
+codeOwner 521 = OwnedBy TagUnstatedKey
+codeOwner 522 = OwnedBy TagMissingDiscriminant
+codeOwner 523 = OwnedBy TagAggregateOverProjection
+codeOwner 107 = OwnedBy TagReservedName
+codeOwner 108 = OwnedBy TagUnknownBaseLayer
+codeOwner 109 = OwnedBy TagLayerCycle
+codeOwner 110 = OwnedBy TagUnreachableLayer
+codeOwner 111 = OwnedBy TagNotAUserName
+codeOwner 901 = OwnedBy TagPrivateAcrossInstallations
+codeOwner 902 = OwnedBy TagNotARecipient
+codeOwner 903 = OwnedBy TagPublishedDomainChanged
+codeOwner 904 = OwnedBy TagPublishedKeyUnused
+codeOwner 112 = OwnedBy TagDerivedNameTooLong
+codeOwner 201 = OwnedBy TagDuplicateAttribute
+codeOwner 202 = OwnedBy TagAttributeNotCallerWritten
+codeOwner 203 = OwnedBy TagAttributeNotUpdatable
+codeOwner 204 = OwnedBy TagRelationNotMutable
+codeOwner 205 = OwnedBy TagTypeMismatch
+codeOwner 206 = OwnedBy TagLiteralOutsideRefinement
+codeOwner 207 = OwnedBy TagLiteralNotNfc
+codeOwner 208 = OwnedBy TagPatternRefused
+codeOwner 209 = OwnedBy TagNumericTypmodOutOfRange
+codeOwner 210 = OwnedBy TagVectorDimensionsOutOfRange
+codeOwner 211 = OwnedBy TagComputedNotRowLocal
+codeOwner 225 = OwnedBy TagComputeAtTypes
+codeOwner 226 = OwnedBy TagShardCountNotLiteral
+codeOwner 227 = OwnedBy TagShardCountOutOfRange
+codeOwner 228 = OwnedBy TagShardNothingToShard
+codeOwner 229 = OwnedBy TagUnavailableUnderInstaller
+codeOwner 230 = OwnedBy TagWatchFreshnessNotPositive
+codeOwner 212 = OwnedBy TagRefinementNotValueLocal
+codeOwner 231 = OwnedBy TagRangeOverNonInterval
+codeOwner 232 = OwnedBy TagOverlapNotRange
+codeOwner 214 = OwnedBy TagPositionRefused
+codeOwner 215 = OwnedBy TagPatternTooCostly
+codeOwner 216 = OwnedBy TagTransactionTimeNotTimestamp
+codeOwner 217 = OwnedBy TagStampNotMicros
+codeOwner 218 = OwnedBy TagPredecessorNotNatural
+codeOwner 219 = OwnedBy TagStampOutsideKey
+codeOwner 220 = OwnedBy TagStampChildless
+codeOwner 221 = OwnedBy TagStampUnreached
+codeOwner 222 = OwnedBy TagStampClockDisagrees
+codeOwner 223 = OwnedBy TagWatchReadsClock
+codeOwner 224 = OwnedBy TagWatchCallsFunction
+codeOwner 301 = OwnedBy TagKeyTooWide
+codeOwner 302 = OwnedBy TagUnboundedKeyText
+codeOwner 303 = OwnedBy TagKeyRepeatsAttribute
+codeOwner 304 = OwnedBy TagKeyTooManyAttributes
+codeOwner 305 = OwnedBy TagUndigestedText
+codeOwner 306 = OwnedBy TagKeyOverFloat
+codeOwner 401 = OwnedBy TagInclusionDependencyUnindexed
+codeOwner 402 = OwnedBy TagInclusionDependencyTypes
+codeOwner 403 = OwnedBy TagKeyOutsideLockGroup
+codeOwner 404 = OwnedBy TagInclusionDependencyArity
+codeOwner 405 = OwnedBy TagConstraintCheckScans
+codeOwner 406 = OwnedBy TagConstraintCheckNotIncremental
+codeOwner 407 = OwnedBy TagTupleNotRowLocal
+codeOwner 501 = OwnedBy TagNotStratified
+codeOwner 502 = OwnedBy TagNotExactlyOne
+codeOwner 503 = OwnedBy TagEmptyGroup
+codeOwner 601 = OwnedBy TagTwoMembersOneKey
+codeOwner 602 = OwnedBy TagNotRobust
+codeOwner 701 = OwnedBy TagReadOutsideView
+codeOwner 702 = OwnedBy TagNoReadPolicy
+codeOwner 703 = OwnedBy TagNoWritePolicy
+codeOwner 704 = OwnedBy TagImageOutside
+codeOwner 705 = OwnedBy TagAttributesOutside
+codeOwner 706 = OwnedBy TagCascadeOutside
+codeOwner 707 = OwnedBy TagExistenceChannel
+codeOwner 708 = OwnedBy TagConflictSelectUnsafe
+codeOwner 709 = OwnedBy TagAppToolWrites
+codeOwner 710 = OwnedBy TagUndeclaredRelease
+codeOwner 711 = OwnedBy TagUnguardedRelease
+codeOwner 712 = OwnedBy TagClaimNotDeclared
+codeOwner 713 = OwnedBy TagClaimsNotHeld
+codeOwner 801 = OwnedBy TagEndpointPathTwice
+codeOwner 802 = OwnedBy TagEndpointProgramOutsidePrincipal
+codeOwner 803 = OwnedBy TagEndpointPrincipalNotInLogin
+codeOwner 810 = OwnedBy TagFlowRefused
+codeOwner 1001 = OwnedBy TagDropNotAuthorized
+codeOwner 1002 = OwnedBy TagRenameUnused
+codeOwner 1003 = OwnedBy TagDropUnused
+codeOwner 1004 = OwnedBy TagFillUnused
+codeOwner 1005 = OwnedBy TagAttributeNeedsFill
+codeOwner 1006 = OwnedBy TagRenameAcrossClasses
+codeOwner 1007 = OwnedBy TagChangeNotOnline
+codeOwner 1008 = OwnedBy TagFillNotScalar
+codeOwner 1009 = OwnedBy TagAuthorizationNameTwice
+codeOwner 1010 = OwnedBy TagAuthorizationConflict
+codeOwner 1011 = OwnedBy TagRenameToItself
+codeOwner 1012 = OwnedBy TagAuthorizationMalformed
+codeOwner 1013 = OwnedBy TagSnapshotUnreadable
+codeOwner _ = Ownerless
 
-0 codesDistinct : distinctCodes Grizzle.Refusal.refusalCodes = True
-codesDistinct = Refl
+||| Every tag's code reads back as that tag, so tagCode is injective: no two tags share a code.
+0 codesDistinct : (t : RefusalTag) -> codeOwner (value (tagCode t)) = OwnedBy t
+codesDistinct TagNotImplemented = Refl
+codesDistinct TagNothingGiven = Refl
+codesDistinct TagInvalidLiteral = Refl
+codesDistinct TagUnknownAttribute = Refl
+codesDistinct TagDeclaredTwice = Refl
+codesDistinct TagUnknownDeclaration = Refl
+codesDistinct TagNameTooLong = Refl
+codesDistinct TagIdentifierCollision = Refl
+codesDistinct TagResourceBound = Refl
+codesDistinct TagPartialOperation = Refl
+codesDistinct TagUnstatedKey = Refl
+codesDistinct TagMissingDiscriminant = Refl
+codesDistinct TagAggregateOverProjection = Refl
+codesDistinct TagReservedName = Refl
+codesDistinct TagUnknownBaseLayer = Refl
+codesDistinct TagLayerCycle = Refl
+codesDistinct TagUnreachableLayer = Refl
+codesDistinct TagNotAUserName = Refl
+codesDistinct TagPrivateAcrossInstallations = Refl
+codesDistinct TagNotARecipient = Refl
+codesDistinct TagPublishedDomainChanged = Refl
+codesDistinct TagPublishedKeyUnused = Refl
+codesDistinct TagDerivedNameTooLong = Refl
+codesDistinct TagDuplicateAttribute = Refl
+codesDistinct TagAttributeNotCallerWritten = Refl
+codesDistinct TagAttributeNotUpdatable = Refl
+codesDistinct TagRelationNotMutable = Refl
+codesDistinct TagTypeMismatch = Refl
+codesDistinct TagLiteralOutsideRefinement = Refl
+codesDistinct TagLiteralNotNfc = Refl
+codesDistinct TagPatternRefused = Refl
+codesDistinct TagNumericTypmodOutOfRange = Refl
+codesDistinct TagVectorDimensionsOutOfRange = Refl
+codesDistinct TagComputedNotRowLocal = Refl
+codesDistinct TagComputeAtTypes = Refl
+codesDistinct TagShardCountNotLiteral = Refl
+codesDistinct TagShardCountOutOfRange = Refl
+codesDistinct TagShardNothingToShard = Refl
+codesDistinct TagUnavailableUnderInstaller = Refl
+codesDistinct TagWatchFreshnessNotPositive = Refl
+codesDistinct TagRefinementNotValueLocal = Refl
+codesDistinct TagRangeOverNonInterval = Refl
+codesDistinct TagOverlapNotRange = Refl
+codesDistinct TagPositionRefused = Refl
+codesDistinct TagPatternTooCostly = Refl
+codesDistinct TagTransactionTimeNotTimestamp = Refl
+codesDistinct TagStampNotMicros = Refl
+codesDistinct TagPredecessorNotNatural = Refl
+codesDistinct TagStampOutsideKey = Refl
+codesDistinct TagStampChildless = Refl
+codesDistinct TagStampUnreached = Refl
+codesDistinct TagStampClockDisagrees = Refl
+codesDistinct TagWatchReadsClock = Refl
+codesDistinct TagWatchCallsFunction = Refl
+codesDistinct TagKeyTooWide = Refl
+codesDistinct TagUnboundedKeyText = Refl
+codesDistinct TagKeyRepeatsAttribute = Refl
+codesDistinct TagKeyTooManyAttributes = Refl
+codesDistinct TagUndigestedText = Refl
+codesDistinct TagKeyOverFloat = Refl
+codesDistinct TagInclusionDependencyUnindexed = Refl
+codesDistinct TagInclusionDependencyTypes = Refl
+codesDistinct TagKeyOutsideLockGroup = Refl
+codesDistinct TagInclusionDependencyArity = Refl
+codesDistinct TagConstraintCheckScans = Refl
+codesDistinct TagConstraintCheckNotIncremental = Refl
+codesDistinct TagTupleNotRowLocal = Refl
+codesDistinct TagNotStratified = Refl
+codesDistinct TagNotExactlyOne = Refl
+codesDistinct TagEmptyGroup = Refl
+codesDistinct TagTwoMembersOneKey = Refl
+codesDistinct TagNotRobust = Refl
+codesDistinct TagReadOutsideView = Refl
+codesDistinct TagNoReadPolicy = Refl
+codesDistinct TagNoWritePolicy = Refl
+codesDistinct TagImageOutside = Refl
+codesDistinct TagAttributesOutside = Refl
+codesDistinct TagCascadeOutside = Refl
+codesDistinct TagExistenceChannel = Refl
+codesDistinct TagConflictSelectUnsafe = Refl
+codesDistinct TagAppToolWrites = Refl
+codesDistinct TagUndeclaredRelease = Refl
+codesDistinct TagUnguardedRelease = Refl
+codesDistinct TagClaimNotDeclared = Refl
+codesDistinct TagClaimsNotHeld = Refl
+codesDistinct TagEndpointPathTwice = Refl
+codesDistinct TagEndpointProgramOutsidePrincipal = Refl
+codesDistinct TagEndpointPrincipalNotInLogin = Refl
+codesDistinct TagFlowRefused = Refl
+codesDistinct TagDropNotAuthorized = Refl
+codesDistinct TagRenameUnused = Refl
+codesDistinct TagDropUnused = Refl
+codesDistinct TagFillUnused = Refl
+codesDistinct TagAttributeNeedsFill = Refl
+codesDistinct TagRenameAcrossClasses = Refl
+codesDistinct TagChangeNotOnline = Refl
+codesDistinct TagFillNotScalar = Refl
+codesDistinct TagAuthorizationNameTwice = Refl
+codesDistinct TagAuthorizationConflict = Refl
+codesDistinct TagRenameToItself = Refl
+codesDistinct TagAuthorizationMalformed = Refl
+codesDistinct TagSnapshotUnreadable = Refl
 
--- A kind's code, as the table of refusal codes states it.
-coded : (n : Bits32) -> (kind : String) -> (0 _ : listedCode n kind Grizzle.Refusal.refusalCodes = True) -> (0 _ : (n < 10000) = True)
-     -> Below32 10000
-coded n _ _ lt = MkBelow32 n lt
+||| A refusal kind's tag.
+export
+refusalTag : RefusalKind -> RefusalTag
+refusalTag (NotImplemented _) = TagNotImplemented
+refusalTag (NothingGiven _) = TagNothingGiven
+refusalTag (InvalidLiteral _ _) = TagInvalidLiteral
+refusalTag (UnknownAttribute _ _ _) = TagUnknownAttribute
+refusalTag (DeclaredTwice _ _ _) = TagDeclaredTwice
+refusalTag (UnknownDeclaration _ _ _) = TagUnknownDeclaration
+refusalTag (NameTooLong _) = TagNameTooLong
+refusalTag (IdentifierCollision _ _ _) = TagIdentifierCollision
+refusalTag (ResourceBound _ _ _ _ _) = TagResourceBound
+refusalTag (PartialOperation _ _) = TagPartialOperation
+refusalTag (UnstatedKey _ _) = TagUnstatedKey
+refusalTag (MissingDiscriminant _) = TagMissingDiscriminant
+refusalTag (AggregateOverProjection _ _ _) = TagAggregateOverProjection
+refusalTag (ReservedName _ _) = TagReservedName
+refusalTag (UnknownBaseLayer _) = TagUnknownBaseLayer
+refusalTag (LayerCycle _) = TagLayerCycle
+refusalTag (UnreachableLayer _) = TagUnreachableLayer
+refusalTag (NotAUserName _ _) = TagNotAUserName
+refusalTag (PrivateAcrossInstallations _ _ _) = TagPrivateAcrossInstallations
+refusalTag (NotARecipient _ _ _ _) = TagNotARecipient
+refusalTag (PublishedDomainChanged _ _ _ _) = TagPublishedDomainChanged
+refusalTag (PublishedKeyUnused _ _ _) = TagPublishedKeyUnused
+refusalTag (DerivedNameTooLong _ _) = TagDerivedNameTooLong
+refusalTag (DuplicateAttribute _ _) = TagDuplicateAttribute
+refusalTag (AttributeNotCallerWritten _ _) = TagAttributeNotCallerWritten
+refusalTag (AttributeNotUpdatable _ _) = TagAttributeNotUpdatable
+refusalTag (RelationNotMutable _) = TagRelationNotMutable
+refusalTag (TypeMismatch _ _) = TagTypeMismatch
+refusalTag (LiteralOutsideRefinement _ _) = TagLiteralOutsideRefinement
+refusalTag (LiteralNotNfc _) = TagLiteralNotNfc
+refusalTag (PatternRefused _ _) = TagPatternRefused
+refusalTag (NumericTypmodOutOfRange _ _) = TagNumericTypmodOutOfRange
+refusalTag (VectorDimensionsOutOfRange _) = TagVectorDimensionsOutOfRange
+refusalTag (ComputedNotRowLocal _ _ _) = TagComputedNotRowLocal
+refusalTag (ComputeAtTypes _ _) = TagComputeAtTypes
+refusalTag ShardCountNotLiteral = TagShardCountNotLiteral
+refusalTag (ShardCountOutOfRange _) = TagShardCountOutOfRange
+refusalTag ShardNothingToShard = TagShardNothingToShard
+refusalTag (UnavailableUnderInstaller _ _) = TagUnavailableUnderInstaller
+refusalTag (WatchFreshnessNotPositive _) = TagWatchFreshnessNotPositive
+refusalTag (PositionRefused _ _ _) = TagPositionRefused
+refusalTag (RefinementNotValueLocal _ _) = TagRefinementNotValueLocal
+refusalTag (RangeOverNonInterval _) = TagRangeOverNonInterval
+refusalTag (OverlapNotRange _ _) = TagOverlapNotRange
+refusalTag (PatternTooCostly _ _) = TagPatternTooCostly
+refusalTag (TransactionTimeNotTimestamp _ _) = TagTransactionTimeNotTimestamp
+refusalTag (StampNotMicros _ _) = TagStampNotMicros
+refusalTag (PredecessorNotNatural _ _) = TagPredecessorNotNatural
+refusalTag (StampOutsideKey _ _) = TagStampOutsideKey
+refusalTag (StampChildless _ _) = TagStampChildless
+refusalTag (StampUnreached _ _) = TagStampUnreached
+refusalTag (StampClockDisagrees _ _) = TagStampClockDisagrees
+refusalTag (WatchReadsClock _) = TagWatchReadsClock
+refusalTag (WatchCallsFunction _ _) = TagWatchCallsFunction
+refusalTag (KeyTooWide _ _ _ _ _) = TagKeyTooWide
+refusalTag (UnboundedKeyText _ _) = TagUnboundedKeyText
+refusalTag (KeyRepeatsAttribute _ _) = TagKeyRepeatsAttribute
+refusalTag (KeyTooManyAttributes _ _ _ _) = TagKeyTooManyAttributes
+refusalTag (UndigestedText _ _) = TagUndigestedText
+refusalTag (KeyOverFloat _ _) = TagKeyOverFloat
+refusalTag (InclusionDependencyUnindexed _ _) = TagInclusionDependencyUnindexed
+refusalTag (InclusionDependencyTypes _ _ _) = TagInclusionDependencyTypes
+refusalTag (KeyOutsideLockGroup _ _) = TagKeyOutsideLockGroup
+refusalTag (InclusionDependencyArity _ _) = TagInclusionDependencyArity
+refusalTag (ConstraintCheckScans _ _ _) = TagConstraintCheckScans
+refusalTag (ConstraintCheckNotIncremental _ _) = TagConstraintCheckNotIncremental
+refusalTag (TupleNotRowLocal _ _) = TagTupleNotRowLocal
+refusalTag (NotStratified _) = TagNotStratified
+refusalTag (NotExactlyOne _) = TagNotExactlyOne
+refusalTag (EmptyGroup _) = TagEmptyGroup
+refusalTag (TwoMembersOneKey _) = TagTwoMembersOneKey
+refusalTag (NotRobust _) = TagNotRobust
+refusalTag (AccessRefused _ _ (ReadOutsideView _ _ _)) = TagReadOutsideView
+refusalTag (AccessRefused _ _ (NoReadPolicy _)) = TagNoReadPolicy
+refusalTag (AccessRefused _ _ (NoWritePolicy _ _)) = TagNoWritePolicy
+refusalTag (AccessRefused _ _ (ImageOutside _ _ _)) = TagImageOutside
+refusalTag (AccessRefused _ _ (AttributesOutside _ _ _)) = TagAttributesOutside
+refusalTag (AccessRefused _ _ (CascadeOutside _ _ _)) = TagCascadeOutside
+refusalTag (AccessRefused _ _ (ExistenceChannel _ _)) = TagExistenceChannel
+refusalTag (AccessRefused _ _ (ConflictSelectUnsafe _ _)) = TagConflictSelectUnsafe
+refusalTag (AccessRefused _ _ (AppToolWrites _)) = TagAppToolWrites
+refusalTag (AccessRefused _ _ (UndeclaredRelease _)) = TagUndeclaredRelease
+refusalTag (AccessRefused _ _ (UnguardedRelease _)) = TagUnguardedRelease
+refusalTag (ClaimNotDeclared _ _) = TagClaimNotDeclared
+refusalTag (ClaimsNotHeld _ _) = TagClaimsNotHeld
+refusalTag (EndpointPathTwice _) = TagEndpointPathTwice
+refusalTag (EndpointProgramOutsidePrincipal _ _ _) = TagEndpointProgramOutsidePrincipal
+refusalTag (EndpointPrincipalNotInLogin _ _ _) = TagEndpointPrincipalNotInLogin
+refusalTag (FlowRefused _ _) = TagFlowRefused
+refusalTag (DropNotAuthorized _ _) = TagDropNotAuthorized
+refusalTag (RenameUnused _ _) = TagRenameUnused
+refusalTag (DropUnused _) = TagDropUnused
+refusalTag (FillUnused _) = TagFillUnused
+refusalTag (AttributeNeedsFill _ _) = TagAttributeNeedsFill
+refusalTag (RenameAcrossClasses _ _) = TagRenameAcrossClasses
+refusalTag (ChangeNotOnline _ _ _) = TagChangeNotOnline
+refusalTag (FillNotScalar _) = TagFillNotScalar
+refusalTag (AuthorizationNameTwice _ _) = TagAuthorizationNameTwice
+refusalTag (AuthorizationConflict _) = TagAuthorizationConflict
+refusalTag (RenameToItself _) = TagRenameToItself
+refusalTag (AuthorizationMalformed _) = TagAuthorizationMalformed
+refusalTag (SnapshotUnreadable _) = TagSnapshotUnreadable
 
 ||| A refusal's code number: `GZ` and these four digits.
 export
 refusalCodeNumber : RefusalKind -> CodeNumber
-refusalCodeNumber (NotImplemented _) = coded 90 "NotImplemented" Refl Refl
-refusalCodeNumber (NothingGiven _) = coded 101 "NothingGiven" Refl Refl
-refusalCodeNumber (InvalidLiteral _ _) = coded 102 "InvalidLiteral" Refl Refl
-refusalCodeNumber (UnknownAttribute _ _ _) = coded 103 "UnknownAttribute" Refl Refl
-refusalCodeNumber (DeclaredTwice _ _ _) = coded 104 "DeclaredTwice" Refl Refl
-refusalCodeNumber (UnknownDeclaration _ _ _) = coded 105 "UnknownDeclaration" Refl Refl
-refusalCodeNumber (NameTooLong _) = coded 106 "NameTooLong" Refl Refl
-refusalCodeNumber (IdentifierCollision _ _ _) = coded 120 "IdentifierCollision" Refl Refl
-refusalCodeNumber (ResourceBound _ _ _ _ _) = coded 91 "ResourceBound" Refl Refl
-refusalCodeNumber (PartialOperation _ _) = coded 520 "PartialOperation" Refl Refl
-refusalCodeNumber (UnstatedKey _ _) = coded 521 "UnstatedKey" Refl Refl
-refusalCodeNumber (MissingDiscriminant _) = coded 522 "MissingDiscriminant" Refl Refl
-refusalCodeNumber (AggregateOverProjection _ _ _) = coded 523 "AggregateOverProjection" Refl Refl
-refusalCodeNumber (ReservedName _ _) = coded 107 "ReservedName" Refl Refl
-refusalCodeNumber (UnknownBaseLayer _) = coded 108 "UnknownBaseLayer" Refl Refl
-refusalCodeNumber (LayerCycle _) = coded 109 "LayerCycle" Refl Refl
-refusalCodeNumber (UnreachableLayer _) = coded 110 "UnreachableLayer" Refl Refl
-refusalCodeNumber (NotAUserName _ _) = coded 111 "NotAUserName" Refl Refl
-refusalCodeNumber (PrivateAcrossInstallations _ _ _) = coded 901 "PrivateAcrossInstallations" Refl Refl
-refusalCodeNumber (NotARecipient _ _ _ _) = coded 902 "NotARecipient" Refl Refl
-refusalCodeNumber (PublishedDomainChanged _ _ _ _) = coded 903 "PublishedDomainChanged" Refl Refl
-refusalCodeNumber (PublishedKeyUnused _ _ _) = coded 904 "PublishedKeyUnused" Refl Refl
-refusalCodeNumber (DerivedNameTooLong _ _) = coded 112 "DerivedNameTooLong" Refl Refl
-refusalCodeNumber (DuplicateAttribute _ _) = coded 201 "DuplicateAttribute" Refl Refl
-refusalCodeNumber (AttributeNotCallerWritten _ _) = coded 202 "AttributeNotCallerWritten" Refl Refl
-refusalCodeNumber (AttributeNotUpdatable _ _) = coded 203 "AttributeNotUpdatable" Refl Refl
-refusalCodeNumber (RelationNotMutable _) = coded 204 "RelationNotMutable" Refl Refl
-refusalCodeNumber (TypeMismatch _ _) = coded 205 "TypeMismatch" Refl Refl
-refusalCodeNumber (LiteralOutsideRefinement _ _) = coded 206 "LiteralOutsideRefinement" Refl Refl
-refusalCodeNumber (LiteralNotNfc _) = coded 207 "LiteralNotNfc" Refl Refl
-refusalCodeNumber (PatternRefused _ _) = coded 208 "PatternRefused" Refl Refl
-refusalCodeNumber (NumericTypmodOutOfRange _ _) = coded 209 "NumericTypmodOutOfRange" Refl Refl
-refusalCodeNumber (VectorDimensionsOutOfRange _) = coded 210 "VectorDimensionsOutOfRange" Refl Refl
-refusalCodeNumber (ComputedNotRowLocal _ _ _) = coded 211 "ComputedNotRowLocal" Refl Refl
-refusalCodeNumber (ComputeAtTypes _ _) = coded 225 "ComputeAtTypes" Refl Refl
-refusalCodeNumber ShardCountNotLiteral = coded 226 "ShardCountNotLiteral" Refl Refl
-refusalCodeNumber (ShardCountOutOfRange _) = coded 227 "ShardCountOutOfRange" Refl Refl
-refusalCodeNumber ShardNothingToShard = coded 228 "ShardNothingToShard" Refl Refl
-refusalCodeNumber (UnavailableUnderInstaller _ _) = coded 229 "UnavailableUnderInstaller" Refl Refl
-refusalCodeNumber (WatchFreshnessNotPositive _) = coded 230 "WatchFreshnessNotPositive" Refl Refl
-refusalCodeNumber (PositionRefused _ _ _) = coded 214 "PositionRefused" Refl Refl
-refusalCodeNumber (RefinementNotValueLocal _ _) = coded 212 "RefinementNotValueLocal" Refl Refl
-refusalCodeNumber (RangeOverNonInterval _) = coded 231 "RangeOverNonInterval" Refl Refl
-refusalCodeNumber (OverlapNotRange _ _) = coded 232 "OverlapNotRange" Refl Refl
-refusalCodeNumber (PatternTooCostly _ _) = coded 215 "PatternTooCostly" Refl Refl
-refusalCodeNumber (TransactionTimeNotTimestamp _ _) = coded 216 "TransactionTimeNotTimestamp" Refl Refl
-refusalCodeNumber (StampNotMicros _ _) = coded 217 "StampNotMicros" Refl Refl
-refusalCodeNumber (PredecessorNotNatural _ _) = coded 218 "PredecessorNotNatural" Refl Refl
-refusalCodeNumber (StampOutsideKey _ _) = coded 219 "StampOutsideKey" Refl Refl
-refusalCodeNumber (StampChildless _ _) = coded 220 "StampChildless" Refl Refl
-refusalCodeNumber (StampUnreached _ _) = coded 221 "StampUnreached" Refl Refl
-refusalCodeNumber (StampClockDisagrees _ _) = coded 222 "StampClockDisagrees" Refl Refl
-refusalCodeNumber (WatchReadsClock _) = coded 223 "WatchReadsClock" Refl Refl
-refusalCodeNumber (WatchCallsFunction _ _) = coded 224 "WatchCallsFunction" Refl Refl
-refusalCodeNumber (KeyTooWide _ _ _ _ _) = coded 301 "KeyTooWide" Refl Refl
-refusalCodeNumber (UnboundedKeyText _ _) = coded 302 "UnboundedKeyText" Refl Refl
-refusalCodeNumber (KeyRepeatsAttribute _ _) = coded 303 "KeyRepeatsAttribute" Refl Refl
-refusalCodeNumber (KeyTooManyAttributes _ _ _ _) = coded 304 "KeyTooManyAttributes" Refl Refl
-refusalCodeNumber (UndigestedText _ _) = coded 305 "UndigestedText" Refl Refl
-refusalCodeNumber (KeyOverFloat _ _) = coded 306 "KeyOverFloat" Refl Refl
-refusalCodeNumber (InclusionDependencyUnindexed _ _) = coded 401 "InclusionDependencyUnindexed" Refl Refl
-refusalCodeNumber (InclusionDependencyTypes _ _ _) = coded 402 "InclusionDependencyTypes" Refl Refl
-refusalCodeNumber (KeyOutsideLockGroup _ _) = coded 403 "KeyOutsideLockGroup" Refl Refl
-refusalCodeNumber (InclusionDependencyArity _ _) = coded 404 "InclusionDependencyArity" Refl Refl
-refusalCodeNumber (ConstraintCheckScans _ _ _) = coded 405 "ConstraintCheckScans" Refl Refl
-refusalCodeNumber (ConstraintCheckNotIncremental _ _) = coded 406 "ConstraintCheckNotIncremental" Refl Refl
-refusalCodeNumber (TupleNotRowLocal _ _) = coded 407 "TupleNotRowLocal" Refl Refl
-refusalCodeNumber (NotStratified _) = coded 501 "NotStratified" Refl Refl
-refusalCodeNumber (NotExactlyOne _) = coded 502 "NotExactlyOne" Refl Refl
-refusalCodeNumber (EmptyGroup _) = coded 503 "EmptyGroup" Refl Refl
-refusalCodeNumber (TwoMembersOneKey _) = coded 601 "TwoMembersOneKey" Refl Refl
-refusalCodeNumber (NotRobust _) = coded 602 "NotRobust" Refl Refl
-refusalCodeNumber (AccessRefused _ _ (ReadOutsideView _ _ _)) = coded 701 "AccessRefused.ReadOutsideView" Refl Refl
-refusalCodeNumber (AccessRefused _ _ (NoReadPolicy _)) = coded 702 "AccessRefused.NoReadPolicy" Refl Refl
-refusalCodeNumber (AccessRefused _ _ (NoWritePolicy _ _)) = coded 703 "AccessRefused.NoWritePolicy" Refl Refl
-refusalCodeNumber (AccessRefused _ _ (ImageOutside _ _ _)) = coded 704 "AccessRefused.ImageOutside" Refl Refl
-refusalCodeNumber (AccessRefused _ _ (AttributesOutside _ _ _)) = coded 705 "AccessRefused.AttributesOutside" Refl Refl
-refusalCodeNumber (AccessRefused _ _ (CascadeOutside _ _ _)) = coded 706 "AccessRefused.CascadeOutside" Refl Refl
-refusalCodeNumber (AccessRefused _ _ (ExistenceChannel _ _)) = coded 707 "AccessRefused.ExistenceChannel" Refl Refl
-refusalCodeNumber (AccessRefused _ _ (ConflictSelectUnsafe _ _)) = coded 708 "AccessRefused.ConflictSelectUnsafe" Refl Refl
-refusalCodeNumber (AccessRefused _ _ (AppToolWrites _)) = coded 709 "AccessRefused.AppToolWrites" Refl Refl
-refusalCodeNumber (AccessRefused _ _ (UndeclaredRelease _)) = coded 710 "AccessRefused.UndeclaredRelease" Refl Refl
-refusalCodeNumber (AccessRefused _ _ (UnguardedRelease _)) = coded 711 "AccessRefused.UnguardedRelease" Refl Refl
-refusalCodeNumber (ClaimNotDeclared _ _) = coded 712 "ClaimNotDeclared" Refl Refl
-refusalCodeNumber (ClaimsNotHeld _ _) = coded 713 "ClaimsNotHeld" Refl Refl
-refusalCodeNumber (EndpointPathTwice _) = coded 801 "EndpointPathTwice" Refl Refl
-refusalCodeNumber (EndpointProgramOutsidePrincipal _ _ _) = coded 802 "EndpointProgramOutsidePrincipal" Refl Refl
-refusalCodeNumber (EndpointPrincipalNotInLogin _ _ _) = coded 803 "EndpointPrincipalNotInLogin" Refl Refl
-refusalCodeNumber (FlowRefused _ _) = coded 810 "FlowRefused" Refl Refl
-refusalCodeNumber (DropNotAuthorized _ _) = coded 1001 "DropNotAuthorized" Refl Refl
-refusalCodeNumber (RenameUnused _ _) = coded 1002 "RenameUnused" Refl Refl
-refusalCodeNumber (DropUnused _) = coded 1003 "DropUnused" Refl Refl
-refusalCodeNumber (FillUnused _) = coded 1004 "FillUnused" Refl Refl
-refusalCodeNumber (AttributeNeedsFill _ _) = coded 1005 "AttributeNeedsFill" Refl Refl
-refusalCodeNumber (RenameAcrossClasses _ _) = coded 1006 "RenameAcrossClasses" Refl Refl
-refusalCodeNumber (ChangeNotOnline _ _ _) = coded 1007 "ChangeNotOnline" Refl Refl
-refusalCodeNumber (FillNotScalar _) = coded 1008 "FillNotScalar" Refl Refl
-refusalCodeNumber (AuthorizationNameTwice _ _) = coded 1009 "AuthorizationNameTwice" Refl Refl
-refusalCodeNumber (AuthorizationConflict _) = coded 1010 "AuthorizationConflict" Refl Refl
-refusalCodeNumber (RenameToItself _) = coded 1011 "RenameToItself" Refl Refl
-refusalCodeNumber (AuthorizationMalformed _) = coded 1012 "AuthorizationMalformed" Refl Refl
-refusalCodeNumber (SnapshotUnreadable _) = coded 1013 "SnapshotUnreadable" Refl Refl
+refusalCodeNumber k = tagCode (refusalTag k)
 
 digitChar : Bits32 -> Char
 digitChar d = chr (cast d + 48)
@@ -836,48 +1140,46 @@ both (Refused rs) (Done _) = Refused rs
 both (Done _) (Refused rs) = Refused rs
 both (Refused rs) (Refused ss) = Refused (rs <+> ss)
 
-||| The refusals and internal errors of several checks, gathered: the one way to collect them. Opaque, so nothing reads
-||| a gather's refusals apart from its internal errors; closing it answers the first internal error if there is one,
-||| else every refusal in order, else the continuation. An internal error is never dropped because another node was
-||| refused.
-export
-record Gathered where
-  constructor MkGathered
-  ices : List Ice
-  refusals : List Refusal
+||| The refusals and internal errors of several checks, gathered: the one way to collect them. Nothing gathered, the
+||| refusals gathered in order, or the first internal error, which wins: an internal error is never dropped because
+||| another node was refused, and nothing gathers after it.
+public export
+data Gathered : Type where
+  Clear : Gathered
+  GatheredRefusals : NonEmpty Refusal -> Gathered
+  GatheredIce : Ice -> Gathered
 
 export
 Semigroup Gathered where
-  MkGathered a r <+> MkGathered b q = MkGathered (a ++ b) (r ++ q)
+  Clear <+> g = g
+  GatheredIce i <+> _ = GatheredIce i
+  GatheredRefusals rs <+> Clear = GatheredRefusals rs
+  GatheredRefusals rs <+> GatheredRefusals ss = GatheredRefusals (rs <+> ss)
+  GatheredRefusals _ <+> GatheredIce i = GatheredIce i
 
 export
 Monoid Gathered where
-  neutral = MkGathered [] []
+  neutral = Clear
 
 ||| An outcome's refusals or internal error (a Done one gathers nothing).
 export
 gathered : Outcome a -> Gathered
-gathered (Done _) = MkGathered [] []
-gathered (Refused (MkNonEmpty r rs)) = MkGathered [] (r :: rs)
-gathered (Internal i) = MkGathered [i] []
+gathered (Done _) = Clear
+gathered (Refused rs) = GatheredRefusals rs
+gathered (Internal i) = GatheredIce i
 
 ||| Refusals decided outside any outcome.
 export
 refusing : List Refusal -> Gathered
-refusing rs = MkGathered [] rs
+refusing [] = Clear
+refusing (r :: rs) = GatheredRefusals (MkNonEmpty r rs)
 
-||| Whether a gather holds nothing: no internal error and no refusal.
-export
-isClear : Gathered -> Bool
-isClear (MkGathered [] []) = True
-isClear _ = False
-
-||| A gather closed: its first internal error, else its refusals, else the continuation.
+||| A gather closed: its internal error, else its refusals, else the continuation.
 export
 closeWith : Gathered -> Lazy (Outcome a) -> Outcome a
-closeWith (MkGathered (i :: _) _) _ = Internal i
-closeWith (MkGathered [] (r :: rs)) _ = Refused (MkNonEmpty r rs)
-closeWith (MkGathered [] []) k = k
+closeWith (GatheredIce i) _ = Internal i
+closeWith (GatheredRefusals rs) _ = Refused rs
+closeWith Clear k = k
 
 ||| A pass over every element: each runs (until an internal error, which wins), every refusal is gathered in order.
 export

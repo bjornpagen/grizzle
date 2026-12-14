@@ -1974,8 +1974,10 @@ checkRelation h cx (MkLayered layer p r) =
                               lockGroupRefusals cx.lockGroups rel p (p ++ [AtKey "definition", AtKey "writeMode", AtKey "clock", AtKey "lockGroup"]) as r.key g
                             WriteMutable g =>
                               lockGroupRefusals cx.lockGroups rel p (p ++ [AtKey "definition", AtKey "writeMode", AtKey "lockGroup"]) as r.key g
-      in if not (isClear first) then closeWith (first <+> refusing (key.refusals ++ writings ++ groupRefusals)) (ice "a relation refused with no refusal")
-         else andThen (outcomes typed) (\tys =>
+      in case first of
+         GatheredRefusals (MkNonEmpty r rs') => Refused (MkNonEmpty r (rs' ++ key.refusals ++ writings ++ groupRefusals))
+         GatheredIce i => Internal i
+         Clear => andThen (outcomes typed) (\tys =>
              let pairs = zip (indexed as) tys in
              andThen (headingFrom rel (map (\((_, a), t) => MkAttribute a.name.text t.ty) pairs)) (\hdg =>
              andThen (headingFrom rel (concatMap (\((_, a), t) => case a.writing of
