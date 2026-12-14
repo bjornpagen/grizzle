@@ -1,0 +1,108 @@
+{
+	"slice": "write-program",
+	"status": "exhausted",
+	"usd": 0.91,
+	"findings": [
+		{
+			"n": 1,
+			"title": "[a] Program form split across four phases, pass order load-bearing but unenforced",
+			"location": "packages/engine/src/write/program/compile.ts :: optimizedArtifact; admission.ts :: admittedFlight; slot-carriers.ts :: withStagedSlots",
+			"verdict": "DISPROVED",
+			"evidence": "One function fixes the order: compile.ts::optimizedArtifact `flight` runs withStagedSlots, then borrowsLead, then admittedFlight; the conservative `finish` runs admittedFlight alone. Neon's \"carrier fill absorbs the admission\" case is the real order and is correct: a staged fill's step is `carrier`, which runtime/write/steps.ts::sentWhere sends in every call (bind.ts::sentFormOf agrees), so it is a valid lead and needs no widening. ReadBackAdmission `own` is set only when no statement is placed yet (compile.ts::readBackAdmission), and read-backs come after the writes.",
+			"disposition": "Drop",
+			"files": [
+				"packages/engine/src/write/program/compile.ts",
+				"packages/engine/src/write/program/admission.ts",
+				"packages/engine/src/write/program/slot-carriers.ts"
+			]
+		},
+		{
+			"n": 2,
+			"title": "[a] Flat products in OwnPlaced/ArtifactStatement/WriteArtifact allow impossible combinations",
+			"location": "packages/engine/src/write/program/artifact.ts :: PlacedStatement, ArtifactStatement, WriteArtifact, settledArtifact; admission.ts :: widenedStep",
+			"verdict": "PROVED",
+			"evidence": "artifact.ts::PlacedStatement `own` holds `step: OwnStep`, `text: FormText` and `riders` independently, so `single` + `whole`, `write` + `parted` and riders on a write/check/carrier/borrow can all be written. Only placeFamily and the single statement put riders (compile.ts::placeStatement passes `[]`). admission.ts::widenedStep's `single` arm is dead: widened calls it only for whole texts, and a single statement is always parted. That sub-claim repeats round-1 write-runtime.4 #1 (ADAPTED, not landed: steps.ts::sentWhere still has its `single` arm). WriteArtifact `specs` and `steps` are copies of `statements[i].spec/step` (settledArtifact), read once each (compile.ts `optimized: optimized.specs`, served.ts:203 `artifact.steps.some`), and `index` repeats the position. Wrong: the readBack-before-own ordering is already refused by compile.ts::borrowsLead for the borrow prefix, and placement order makes it unreachable.",
+			"disposition": "Land",
+			"fix": "make an own statement a union by form. `whole` holds a WholeStep (Exclude<OwnStep, single>, round-1 write-runtime.4 #1) and riders only on its familyWrite arm. `parted` holds the `single` step, its units, a Select and its riders. This deletes widenedStep's and sentWhere's `single` arms and the `ast.kind !== \"select\"` defect in boundForm. Drop WriteArtifact `specs`, `steps` and ArtifactStatement `index`; the two readers read `statements`.",
+			"files": [
+				"packages/engine/src/write/program/artifact.ts",
+				"packages/engine/src/write/program/admission.ts",
+				"packages/engine/src/write/program/compile.ts",
+				"packages/engine/src/write/program/served.ts",
+				"packages/engine/src/runtime/write/steps.ts"
+			]
+		},
+		{
+			"n": 3,
+			"title": "[a] Eager binding at placement plus later rewrites binds a statement twice, against UnboundStatement's own invariant",
+			"location": "packages/engine/src/write/program/artifact.ts :: OwnPlaced, UnboundStatement, rewritten, settledArtifact; single.ts :: ridingFamilyStatement",
+			"verdict": "PROVED",
+			"evidence": "writeStatementSpec takes `statement.sql.text/plan`, emitted under the transaction's binding at build time (insert/statement.ts StatementWriting `text` = emitText). ridingFamilyStatement and family/written.ts call emitText at placement. admission.ts::admittedIn/widened and slot-carriers.ts::withStagedSlots then rewrite such an `own` statement via artifact.ts::rewritten, which drops its bound form (shapeOf), and settledArtifact::boundStatement binds it again. So the first bind (alias minting in the shared AdviceScope, plan, role admission, print) is thrown away. This contradicts UnboundStatement's doc (\"never twice, and never before a rewrite of it\"). Nothing between placement and settledArtifact reads spec.sql, spec.plan or text.bound: sentFlightOf reads only step, ast and paramSlots.",
+			"disposition": "Land",
+			"fix": "placement keeps every own statement as AST, names and an unbound spec, its builders writing unprinted text as Lowering.parts already does (unprintedText). settledArtifact is the one place a statement is bound. This deletes OwnPlaced from SettlingStatement, the FormText | FormShape unions in the passes, shapeOf, and the placement-time emitText in ridingFamilyStatement and the family statement.",
+			"files": [
+				"packages/engine/src/write/program/artifact.ts",
+				"packages/engine/src/write/program/admission.ts",
+				"packages/engine/src/write/program/slot-carriers.ts",
+				"packages/engine/src/write/program/single.ts",
+				"packages/engine/src/write/program/compile.ts",
+				"packages/engine/src/write/family/written.ts",
+				"packages/engine/src/write/insert/statement.ts"
+			]
+		},
+		{
+			"n": 4,
+			"title": "[a] insertOnly scrapes SQL in an emitter callback, with a two-world bypass and a loose place-head check",
+			"location": "packages/engine/src/write/program/insert-only.ts :: insertOnly",
+			"verdict": "DISPROVED",
+			"evidence": "Emission is the one gate every statement passes, grizzle's own included, and that is the point (insert-only.ts doc). The thrown Refusal is the repo-wide catchRefusal path that PreparedWrite.compile returns as a Result. The bypass cannot happen: bindingOf calls insertOnly only for `role` worlds, and preparedOver defects when the front end's world differs from options.world. No statement UPDATEs a head (the only head write is stamp.ts placeReleases' DELETE), and DELETE is a table privilege. Right but minor: `typeof table === \"string\"` is dead (sql/ast.ts::ObjectName is always schema-qualified, and carriers are settings, not tables), and `world.kind === \"reality\"` inside insertOnly cannot be reached. Both can go in passing.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/write/program/insert-only.ts"]
+		},
+		{
+			"n": 5,
+			"title": "[a] UnitShape flattens unit structure to counts, mixes the preamble with riders, and partedOf lexes printed SQL again",
+			"location": "packages/engine/src/write/program/single.ts :: UnitShape, partedOf, cutTexts, ridingFamilyStatement; admission.ts :: unitSends, admittedText",
+			"verdict": "PROVED",
+			"evidence": "single.ts::UnitShape `always {ctes, arms}` stands for both shared CTEs (arms 0) and riders (arms > 0), so admission.ts::unitSends branches on `arms > 0`. admittedText prepends `{always, ctes: 1, arms: 0}`, which assumes admissionCte makes exactly one CTE. widenedUnits defects when there is no part, because NonEmpty<UnitShape> allows that. partedOf runs printedUnits twice, walks the arms (readsCte), slices by counters and runs lexemesOf backwards over the printed text (cutTexts) to find placeholders, guarded by about 10 defects. Its one caller is served.ts. settledArtifact keeps `{parted, units, bound}` uncut. ridingFamilyStatement repeats openSingleStatement's riding-part build (shift, freshNames, pad, CTE).",
+			"disposition": "Land",
+			"fix": "UnitShape gets three arms that carry their CTE names: `shared` (an admission's entry among them), `part {needs}`, and `riding {arms: NonEmpty}`. The parts are a NonEmpty field, so \"no part\" cannot be written and widenedUnits' defect goes. settledArtifact cuts the units from the bound AST, with the printer emitting each unit's CutText holes at its Param nodes. This deletes cutTexts' lexer pass, the second printedUnits and the count arithmetic in admission.ts. One riding-part builder serves both openSingleStatement and ridingFamilyStatement.",
+			"files": [
+				"packages/engine/src/write/program/single.ts",
+				"packages/engine/src/write/program/admission.ts",
+				"packages/engine/src/write/program/artifact.ts",
+				"packages/engine/src/write/program/served.ts",
+				"packages/engine/src/sql/print.ts",
+				"packages/engine/src/runtime/write/parted.ts"
+			]
+		},
+		{
+			"n": 6,
+			"title": "[a] Slot staging is not coordinated with share drawing; reader preconditions are found only during AST surgery; fills are unconditional",
+			"location": "packages/engine/src/write/program/slot-carriers.ts :: withStagedSlots, fillOf; decide.ts :: decideBinding, shareDrawOf",
+			"verdict": "DISPROVED",
+			"evidence": "Each share is a call of its own facts and runs the whole flight (decide.ts::shareDrawOf doc, binding.ts::ShareDraw), so a staged carrier filled once per share is sound; no hazard. Right but minor: a staged fill's step has no needs (slot-carriers.ts::fillOf), so it is sent even when its slot is empty and every reader skips. Making it conditional needs its readers' needs joined, since a replace's exact deletion reads the slot unconditionally, plus admission.ts::widenedStep learning `carrier`. decideBinding calls drawableShape twice (sharedChecksBacked, then shareDrawOf), which is trivial. restaged's defects check builder invariants (one source, unordered); they are not reachable input.",
+			"disposition": "Drop",
+			"files": [
+				"packages/engine/src/write/program/slot-carriers.ts",
+				"packages/engine/src/write/program/decide.ts"
+			]
+		},
+		{
+			"n": 7,
+			"title": "[a] Rewriters find the relation counter by scanning the AST (relationsPast) but read columns from NameMap",
+			"location": "packages/engine/src/write/program/slot-carriers.ts :: relationsPast; admission.ts :: admittedIn",
+			"verdict": "PROVED",
+			"evidence": "admission.ts::admittedIn builds its NameSupply from `relationsPast(p.ast)` for relations and `namesPast(p.names, ownStatement).columnStart` for columns. slot-carriers.ts::restaged uses relationsPast with `columnStart: 1`. relationsPast/relationNames/relationNumber/sourceNames/cteNames walk the whole AST and parse `r<digits>`, while sql/naming.ts::NameCursor and OpenSingleStatement.end already carry the cursor. That is two sources for one fact. Whether every builder's NameMap holds every r<n> it defines was not established cheaply; the cutover must check that first.",
+			"disposition": "Land",
+			"fix": "every own statement carries its builder's NameSupplyStart end, as OpenSingleStatement.end does. Each rewrite names past that end and advances it. This deletes relationsPast, relationNames, relationNumber, sourceNames and cteNames, and the mix of two sources in admittedIn. First prove at each builder that its NameMap holds every r<n> its AST defines.",
+			"files": [
+				"packages/engine/src/write/program/admission.ts",
+				"packages/engine/src/write/program/slot-carriers.ts",
+				"packages/engine/src/write/program/artifact.ts",
+				"packages/engine/src/write/program/compile.ts",
+				"packages/engine/src/sql/naming.ts"
+			]
+		}
+	]
+}
