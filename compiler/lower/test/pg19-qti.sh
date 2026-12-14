@@ -5,6 +5,10 @@
 # under a generic plan that reads its table by the planned index (no sequential scan). Usage (after grizzle-lower-qti
 # built and its goldens hold), with PGHOST/PGPORT naming a PostgreSQL 19 server: `pg19-qti.sh`.
 set -euo pipefail
+# Only the server PGHOST, PGPORT, PGUSER and PGDATABASE name is spoken to, as itself: no other libpq setting, startup
+# file or locale from the caller's environment reaches a connection or the output this script compares.
+unset PGHOSTADDR PGOPTIONS PGSERVICE PGSERVICEFILE PGSSLMODE PGTARGETSESSIONATTRS PGCLIENTENCODING PGDATESTYLE PGTZ PSQLRC CDPATH
+export LC_ALL=C.UTF-8
 here=$(cd "$(dirname "$0")" && pwd)
 hex() { printf '\\x'; printf "$1%.0s" $(seq 64); }
 
@@ -33,6 +37,8 @@ install() {
 	run "$d" -f "$2" >/dev/null
 }
 run() { local d=$1; shift; psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 "$@"; }
+# required <file>: a case's golden must exist; a missing one fails the run, never skips its case.
+required() { [ -f "$1" ] || { echo "pg19-qti: $1 is missing" >&2; exit 1; }; }
 
 # expect <case> <db> <statement line> <execute args> <expected rows> <index>: the rows, then the generic plan's scan.
 expect() {
@@ -54,7 +60,7 @@ expect() {
 
 # pantry's author_app_author_packageOf: a seek by the whole key, so at most one row and no ORDER BY.
 g="$here/golden/pantry-packageof"
-if [ -f "$g/pantry.ddl.sql" ]; then
+if required "$g/pantry.ddl.sql"; then
 	install pantry "$g/pantry.ddl.sql"
 	run "$d" -c "INSERT INTO \"Qti\".\"Package\" VALUES ('$(hex a)'::bytea, '$(hex 1)'::bytea), ('$(hex b)'::bytea, '$(hex 2)'::bytea)"
 	prepare=$(sed -n 1p "$g/pantry.statements.sql")
@@ -64,7 +70,7 @@ fi
 
 # timeback's modulePathsOf: a key set, unnested, each key sought in ModulePath's key; the rows by the whole heading.
 g="$here/golden/qti-modulepaths"
-if [ -f "$g/timeback.ddl.sql" ]; then
+if required "$g/timeback.ddl.sql"; then
 	install timeback "$g/timeback.ddl.sql"
 	run "$d" -c "INSERT INTO \"TimebackStored\".\"MediaFile\" VALUES ('json', '$(hex 1)'::bytea), ('json', '$(hex 2)'::bytea), ('json', '$(hex 3)'::bytea)" \
 		-c "INSERT INTO \"TimebackStored\".\"ModulePath\" VALUES ('$(hex 1)'::bytea, 'b', '/b'), ('$(hex 1)'::bytea, 'a', '/a'), ('$(hex 2)'::bytea, 'c', '/c'), ('$(hex 3)'::bytea, 'z', '/z')"
@@ -85,7 +91,7 @@ fi
 # generated read, in the canonical order; a duplicate sku is refused by Product__pkey inside the function; the read
 # role cannot insert directly.
 g="$here/golden/shop"
-if [ -f "$g/shop.ddl.sql" ]; then
+if required "$g/shop.ddl.sql"; then
 	install shop "$g/shop.ddl.sql"
 	read=$(sed -n 1p "$g/shop.statements.sql")
 	call=$(sed -n 2p "$g/shop.statements.sql")
@@ -120,7 +126,7 @@ fi
 # is its own program's write function (two functions, never one name installed twice), each locking as the robust plan
 # orders for its own program, and each, called as the login's principal, writes its own rows.
 g="$here/golden/lock-pair"
-if [ -f "$g/shelves.ddl.sql" ]; then
+if required "$g/shelves.ddl.sql"; then
 	install shelves "$g/shelves.ddl.sql"
 	fns=$(run "$d" -c "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = '__grizzle__Shelves' AND p.proname LIKE 'w\_\_%'")
 	if [ "$fns" != 2 ]; then
@@ -146,9 +152,9 @@ fi
 # a write is accepted; its identical replay with a fresh sibling is accepted and adds only the sibling; a different
 # path under a stored (configDigest, module) is refused whole (23505 ModulePath__pkey, its key in DETAIL, the call's
 # fresh MediaFile absent); a ModulePath with no MediaFile is refused whole (23503 under the inclusion's own constraint,
-# exactly the orphan's key in DETAIL, nothing written); the reader answers exactly the requested configuration's paths.
+# exactly the orphan's whole child key in DETAIL, nothing written); the reader answers exactly the requested configuration's paths.
 g="$here/golden/qti-media"
-if [ -f "$g/timeback.ddl.sql" ]; then
+if required "$g/timeback.ddl.sql"; then
 	# The modulePaths case holds the same installation's roles (cluster-wide): it is retired first.
 	cleanup; dbs=(); roles=()
 	install media "$g/timeback.ddl.sql"
@@ -183,7 +189,7 @@ if [ -f "$g/timeback.ddl.sql" ]; then
 	[ "$(rows)" = "$before" ] || { echo "pg19-qti: the refused conflict left rows behind" >&2; exit 1; }
 	echo "pg19-qti: a different path under a stored key is refused whole by ModulePath__pkey, its key in DETAIL"
 	out=$(call "ARRAY['json'], ARRAY[$(b e)::bytea], ARRAY[$a::bytea, $z::bytea], ARRAY['table', 'bad'], ARRAY['modules/table', 'modules/bad']" || true)
-	refused "an orphan ModulePath" "$out" 23503 TimebackStored_in_ModulePath_112 '{"(\"\\\\x'"$(printf '9%.0s' $(seq 64))"'\")"}'
+	refused "an orphan ModulePath" "$out" 23503 TimebackStored_in_ModulePath_112 '{"(\"\\\\x'"$(printf '9%.0s' $(seq 64))"'\",bad)"}'
 	[ "$(rows)" = "$before" ] || { echo "pg19-qti: the refused orphan left rows behind" >&2; exit 1; }
 	echo "pg19-qti: an orphan ModulePath is refused whole under TimebackStored_in_ModulePath_112, exactly its key in DETAIL"
 	got=$(run "$d" "${reader[@]}" -c "EXECUTE $rn(ARRAY[$a::bytea, $c::bytea, $z::bytea])" | sort)

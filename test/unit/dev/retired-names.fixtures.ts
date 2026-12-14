@@ -401,6 +401,8 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test/unit/cli/generate.fixtures.ts", phrase: "scope", why: scopeWord },
 	{ file: "test/unit/run/roles.fixtures.ts", phrase: "scope", why: scopeWord },
 	{ file: "test/unit/run/roles.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/pg/lower/pg19-qti.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/lower/pg19-qti.test.ts", phrase: "unit", why: unitWord },
 	{
 		file: "packages/run/src/run.ts",
 		phrase: "level",
