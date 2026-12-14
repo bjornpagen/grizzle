@@ -1135,6 +1135,22 @@ const hashedStem = (name: string, lead: string): string | undefined => {
 export const stemOf = (identifier: string): string =>
 	hashedStem(identifier, hashedLead) ?? hashedStem(identifier, "") ?? identifier
 
+/** What an installed identifier's digest is (identifierDigest): a hashed one's, the digestChars characters its identity
+ * minted it with, or none for a readable one. */
+export type IdentifierDigest =
+	| { readonly kind: "hashed"; readonly digest: string }
+	| { readonly kind: "readable" }
+
+/**
+ * The digest an installed identifier ends in, under either lead (stemOf's companion): the cross-check a crossing pairs a
+ * recorded identity with its target by, beside the recorded identity itself (deploy/diff/relocate.ts), so a stem changed
+ * around one digest is the same object and no two digests are.
+ */
+export const identifierDigest = (identifier: string): IdentifierDigest =>
+	hashedStem(identifier, hashedLead) === undefined && hashedStem(identifier, "") === undefined
+		? { kind: "readable" }
+		: { kind: "hashed", digest: identifier.slice(identifier.length - digestChars) }
+
 /**
  * A login's or role's stem, `<key>__<conversion>`: its installation's key and its declared name's conversion joined by
  * their one `__`, the one spelling loginOf and roleOf mint and readRoleStem reads back.
