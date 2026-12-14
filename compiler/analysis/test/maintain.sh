@@ -12,7 +12,7 @@ trap 'rm -rf "$out"; dropdb --if-exists grizzle_maintain_$$ >/dev/null 2>&1 || t
 "$test/build/exec/grizzle-maintain-test" "$out" "$count"
 createdb grizzle_maintain_$$
 status=0
-for script in "$out"/case-*.sql; do
+for script in "$out"/case-*[0-9].sql "$out"/case-*-control.sql; do
 	name=$(basename "$script" .sql)
 	if psql -X -q -d grizzle_maintain_$$ -f "$script" > "$out/$name.log" 2>&1; then verdict=pass; else verdict=fail; fi
 	case "$name:$verdict" in

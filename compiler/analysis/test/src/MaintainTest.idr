@@ -211,7 +211,16 @@ record Case where
 
 ||| The script of one case: its tables, then `count` transactions of random writes, each with its maintenance and
 ||| checks.
-script : RootName -> Nat -> Reading -> Case -> Either String String
+||| A case's script, and its parts for the two-session schedules (maintain-concurrent.sh): the tables, the
+||| maintenance statement and the delta equation.
+record Script where
+  constructor MkScript
+  run : String
+  tables : String
+  maintenance : String
+  equation : String
+
+script : RootName -> Nat -> Reading -> Case -> Either String Script
 script root count reading c = case admit (map fst base) c.definition of
   NotAdmitted _ => Left (c.label ++ ": not admitted")
   Admitted region =>
@@ -228,7 +237,9 @@ script root count reading c = case admit (map fst base) c.definition of
             tables = MkChangeTables (map (\w => (fst (snd w), cast (fst w))) c.writes)
                        (\sign, n, a => FromCte (spell (DeltaOf sign n)) a)
         in case (maintenanceStatement (render root) tables stored m d, equationHolds (render root) stored m) of
-          (Done ins, Done eq) => Right (unlines (setup region.key ++ concatMap (transaction (printInsert ins) (printSelect eq)) [1 .. count]))
+          (Done ins, Done eq) =>
+            Right (MkScript (unlines (setup region.key ++ concatMap (transaction (printInsert ins) (printSelect eq)) [1 .. count]))
+                            (unlines (setup region.key)) (printInsert ins ++ ";") (printSelect eq ++ ";"))
           (Internal ice, _) => Left (c.label ++ ": " ++ ice.iceMessage)
           (_, Internal ice) => Left (c.label ++ ": " ++ ice.iceMessage)
           _ => Left (c.label ++ ": a maintenance statement was refused")
@@ -297,10 +308,12 @@ cases =
 write : String -> Nat -> RootName -> (Nat, Case) -> (String, Reading) -> IO Bool
 write dir count root (i, c) (suffix, reading) = case script root count reading c of
   Left err => do putStrLn err; pure False
-  Right text => do
-    Right () <- writeFile (dir ++ "/case-" ++ show i ++ suffix ++ ".sql") text
-      | Left err => do putStrLn (show err); pure False
-    pure True
+  Right parts => do
+    let name = dir ++ "/case-" ++ show i ++ suffix
+    oks <- traverse (\f => map (either (const False) (const True)) (writeFile (name ++ fst f) (snd f)))
+                    [(".sql", parts.run), (".tables.sql", parts.tables), (".maintain.sql", parts.maintenance),
+                     (".equation.sql", parts.equation)]
+    if all id oks then pure True else do putStrLn (name ++ ": not written"); pure False
 
 ||| Every name the scripts spell.
 allNames : List String
