@@ -76,10 +76,12 @@ const stageOf = (body: D.RelationExpr): Option.Option<Stage> => {
 	}
 }
 
-const describe = (c: Case) =>
+const describe = (c: Case) => describeExports({ L, read: reads[c]() })
+
+const describeExports = (exports: Readonly<Record<string, unknown>>) =>
 	descOf(
 		repoRoot,
-		Arr.map(Rec.toEntries({ L, read: reads[c]() }), ([name, value]) => ({
+		Arr.map(Rec.toEntries(exports), ([name, value]) => ({
 			module: "reads.schema.ts",
 			export: name,
 			value
@@ -140,6 +142,219 @@ export const aSearchOrAPageIsDescribedOverItsReadByItsOwnAttributes = property.e
 					'l.spanned({ kind: "nearest", input, by: attribute, count: countOf(count) }, span)',
 				replacement: 'l.spanned({ kind: "take", input, count: countOf(count) }, span)',
 				why: "A search lowers as a take: its result is the first k in the canonical order, not the nearest."
+			}
+		]
+	}
+)
+
+const sourceCases = [
+	"a bound query",
+	"a bound query no module exports",
+	"a bound query lacking its parameter",
+	"a recursive rule",
+	"a recursive rule's arms of two headings"
+] as const
+type SourceCase = (typeof sourceCases)[number]
+
+const Edge = g.relation("Edge", { from: g.int8, to: g.int8 }, (e) => [e.from, e.to])
+const Walks = g.schema("Walks", [Edge], [])
+
+/** The nodes one edge from `node`. */
+const neighboursOf = () =>
+	g
+		.query("neighbours", Walks)
+		.params({ node: g.int8 })
+		.rule((r, p) => {
+			const { e } = r.vars({ e: Edge })
+			return r.atom(Edge, { from: p.node, to: e.to }).project({ to: e.to })
+		})
+
+/** Each edge's source with the nodes one hop past its target, the hop read through the bound query. */
+const twoHopsOver = (q: ReturnType<typeof neighboursOf>) =>
+	g.query("twoHops", Walks).rule((r) => {
+		const { e } = r.vars({ e: Edge })
+		const { h } = r.vars({ h: q.bind({ node: e.to }) })
+		return r
+			.atom(Edge, { from: e.from, to: e.to })
+			.atom(q.bind({ node: e.to }), { to: h.to })
+			.project({ from: e.from, to: h.to })
+	})
+
+const neighbours = neighboursOf()
+
+/** The transitive closure of Edge, its inductive arm projecting `extra` beside the heading where asked. */
+const reachableOf = (extra: boolean) =>
+	g.query("reachable", Walks).recursiveRule({
+		base: [
+			(r) => {
+				const { e } = r.vars({ e: Edge })
+				return r.atom(Edge, { from: e.from, to: e.to }).project({ from: e.from, to: e.to })
+			}
+		],
+		inductive: [
+			(r, _, self) => {
+				const { w } = r.vars({ w: self })
+				const { e } = r.vars({ e: Edge })
+				const atoms = r.atom(self, { from: w.from, to: w.to }).atom(Edge, { from: w.to, to: e.to })
+				return extra
+					? atoms.project({ from: w.from, to: e.to, via: w.to })
+					: atoms.project({ from: w.from, to: e.to })
+			}
+		]
+	})
+
+const sourceExports: Readonly<Record<SourceCase, () => Readonly<Record<string, unknown>>>> = {
+	"a bound query": () => ({ Walks, neighbours, twoHops: twoHopsOver(neighbours) }),
+	"a bound query no module exports": () => ({ Walks, twoHops: twoHopsOver(neighboursOf()) }),
+	"a bound query lacking its parameter": () => ({
+		Walks,
+		neighbours,
+		lacking: g.query("lacking", Walks).rule((r) => {
+			const { h } = r.vars({ h: neighbours.bind({ node: g.int8.of(1n) }) })
+			// @ts-expect-error neighbours takes node: refused when built too
+			return r.atom(neighbours.bind({}), { to: h.to }).project({ to: h.to })
+		})
+	}),
+	"a recursive rule": () => ({ Walks, reachable: reachableOf(false) }),
+	"a recursive rule's arms of two headings": () => ({ Walks, reachable: reachableOf(true) })
+}
+
+/** A rule's atoms' sources, an arm of a read's rules. */
+const sourcesOf = (rule: D.Rule): ReadonlyArray<D.Source> => Arr.map(rule.atoms, (a) => a.source)
+
+/** What a read's body states of its sources: each arm's, and a recursion's heading. */
+const shapeOf = (body: D.RelationExpr): unknown => {
+	switch (body.kind) {
+		case "rules":
+			return { rules: Arr.map(body.arms, sourcesOf) }
+		case "recursive":
+			return {
+				heading: Arr.map(body.heading, (a) => a.name),
+				base: Arr.map(body.base, sourcesOf),
+				inductive: Arr.map(body.inductive, sourcesOf)
+			}
+		case "values":
+		case "nest":
+		case "order":
+		case "take":
+		case "nearest":
+		case "page":
+			return body.kind
+	}
+}
+
+const edge: D.Source = { kind: "relation", name: "Edge" }
+
+type SourceOutcome =
+	| { readonly kind: "described"; readonly query: string; readonly shape: unknown }
+	| { readonly kind: "refused"; readonly code: string; readonly message: string }
+
+const sourceOutcomes: Readonly<Record<SourceCase, SourceOutcome>> = {
+	"a bound query": {
+		kind: "described",
+		query: "twoHops",
+		shape: {
+			rules: [
+				[
+					edge,
+					{
+						kind: "query",
+						name: "neighbours",
+						bind: [{ name: "node", value: { kind: "attribute", atom: 0, attribute: "to" } }]
+					}
+				]
+			]
+		}
+	},
+	"a bound query no module exports": {
+		kind: "refused",
+		code: "GZ0105",
+		message: "query neighbours is referenced but no schema module exports it"
+	},
+	"a bound query lacking its parameter": {
+		kind: "refused",
+		code: "GZ0103",
+		message: "the bound query neighbours lacks its parameter node"
+	},
+	"a recursive rule": {
+		kind: "described",
+		query: "reachable",
+		shape: { heading: ["from", "to"], base: [[edge]], inductive: [[{ kind: "self" }, edge]] }
+	},
+	"a recursive rule's arms of two headings": {
+		kind: "refused",
+		code: "GZ0103",
+		message: `a recursive rule's arms project one heading: ["from","to","via"] beside ["from","to"]`
+	}
+}
+
+export const aBoundQueryOrARecursiveRuleIsDescribedAsTheSourcesItsAtomsRead = property.exhaust(
+	finite((source) => source.draw(element(sourceCases))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (c: SourceCase) =>
+			Effect.sync(() => {
+				const described = describeExports(sourceExports[c]())
+				const outcome = sourceOutcomes[c]
+				if (outcome.kind === "refused") {
+					assert.ok(
+						described.kind === "refused" &&
+							Arr.some(
+								described.refusals,
+								(r) => r.code === outcome.code && r.message === outcome.message
+							),
+						`${c} is refused ${outcome.code}: ${outcome.message}`
+					)
+					return
+				}
+				assert.ok(described.kind !== "refused", `${c} is described`)
+				const queries = Arr.flatMap(described.inputs, (i) =>
+					Arr.flatMap(i.description.schemas, (s) => s.queries)
+				)
+				const query = Option.getOrElse(
+					Arr.findFirst(queries, (q) => q.name === outcome.query),
+					() => assert.fail(`the query ${outcome.query}`)
+				)
+				assert.deepEqual(shapeOf(query.body), outcome.shape, "the sources its atoms read")
+			}),
+		oracle: {
+			kind: "specification",
+			name: "desc.ts's Source query and self and RelationExpr recursive, program.ts Bindable, query.ts recursiveOf"
+		},
+		box: "a bound query (exported, unexported, lacking a parameter) and a recursive rule (one heading, two)",
+		kept: [],
+		kills: [
+			{
+				file: "packages/schema/src/program.ts",
+				original: "bind: args.map(([p, t]) => ({ name: p, value: t.expr(l) }))",
+				replacement: "bind: []",
+				why: "A bound query's arguments are dropped: it reads every tuple of the query, its parameters unbound."
+			},
+			{
+				file: "packages/schema/src/program.ts",
+				original: "name: l.ref(program),",
+				replacement: "name,",
+				why: "A bound query names its query by a string: one no module exports is described, and refused by the engine alone."
+			},
+			{
+				file: "packages/schema/src/program.ts",
+				original: "`the bound query ${name} lacks its parameter ${p}`",
+				replacement: "`the bound query ${name} lacks its parameter`",
+				why: "A missing parameter's refusal names no parameter."
+			},
+			{
+				file: "packages/schema/src/query.ts",
+				original:
+					"const inner: ReadScope<P> = { terms: scope.terms, allowed: [...scope.allowed, owner] }",
+				replacement: "const inner: ReadScope<P> = { terms: scope.terms, allowed: scope.allowed }",
+				why: "An inductive arm may not read its own tuples: every recursion is refused as a foreign context."
+			},
+			{
+				file: "packages/schema/src/query.ts",
+				original: "attributeNames(a.tags) !== names,",
+				replacement: "false,",
+				why: "An arm projecting another heading is described, which the engine meets as rules of two headings."
 			}
 		]
 	}

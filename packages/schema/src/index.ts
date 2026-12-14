@@ -96,10 +96,13 @@ export type {
 	Principal,
 	AnyProgram,
 	AnyQueryProgram,
+	Bindable,
+	BindArgs,
 	NoParams,
 	ParamSpecs,
 	Program,
 	PsqlLogin,
+	QueryBody,
 	QueryProgram,
 	Watch
 } from "#schema/program.ts"
@@ -113,7 +116,14 @@ export {
 	positioned,
 	relationParam
 } from "#schema/query.ts"
-export type { PageForm, Param, RelationParam } from "#schema/query.ts"
+export type {
+	InductiveBody,
+	PageForm,
+	Param,
+	RecursiveArms,
+	RuleBody,
+	RelationParam
+} from "#schema/query.ts"
 export {
 	anyFirstInsert,
 	attested,

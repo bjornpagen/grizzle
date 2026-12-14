@@ -13,6 +13,8 @@ import {
 	type HeadShape,
 	type Joins,
 	type Projected,
+	type ProjectedHeading,
+	projectionHeading,
 	type Rule,
 	ruleOf,
 	type Source,
@@ -29,6 +31,7 @@ import {
 	type FieldType,
 	type Heading,
 	headingOf,
+	type HeadingOf,
 	here,
 	type Lower,
 	type Lowering,
@@ -249,9 +252,12 @@ export const keyset: PageForm = { pageForm: "keyset" }
 export const bidirectional: PageForm = { pageForm: "bidirectional" }
 export const positioned: PageForm = { pageForm: "positioned" }
 
-/** Starts a read: its first rule. */
+/** Starts a read: its first rule, or a recursive rule. */
 export interface Read<N extends string, P> {
 	readonly rule: <Tags extends object>(body: RuleBody<N, P, Tags>) => Rules<N, P, Tags, object>
+	readonly recursiveRule: <Tags extends object>(
+		arms: RecursiveArms<N, P, Tags>
+	) => Nested<N, P, Tags, object>
 }
 
 /** The stages of a read, each holding `X` beside it (a query's declaration): rules, nested relations, order, take. */
@@ -466,42 +472,122 @@ const bothLower = <A, B, C>(
 		? { kind: "refused" }
 		: { kind: "lowers", lower: (l) => f(l, x.lower(l), y.lower(l)) }
 
+/** Rules as one lowering of their nonempty list: refused where any arm is. */
+const armsLowering = (arms: D.NonEmpty<Projected<object>>): Lowering<D.NonEmpty<D.Rule>> => {
+	const [head, ...tail] = arms
+	return tail.reduce<Lowering<D.NonEmpty<D.Rule>>>(
+		(acc, a) =>
+			bothLower(acc, a.rule, (_, [r, ...rs], next): D.NonEmpty<D.Rule> => [r, ...rs, next]),
+		thenLower(head.rule, (_, r): D.NonEmpty<D.Rule> => [r])
+	)
+}
+
 /** A union of rules, its first arm `first`, each stage holding what `finish` builds of it. */
 export const rulesOf = <N extends string, P, Tags extends object, X extends object>(
 	scope: ReadScope<P>,
 	first: Projected<Tags>,
 	finish: Finish<X>
 ): Rules<N, P, Tags, X> => {
-	const make = (rest: ReadonlyArray<Projected<Tags>>): Rules<N, P, Tags, X> => {
-		const arms = [first, ...rest]
-		const lowered = arms.flatMap((a) => (a.rule.kind === "lowers" ? [a.rule.lower] : []))
-		const [head, ...tail] = lowered
-		const body: Lowering<D.RelationExpr> =
-			head !== undefined && lowered.length === arms.length
-				? {
-						kind: "lowers",
-						lower: (l) => ({ kind: "rules", arms: [head(l), ...tail.map((r) => r(l))] })
-					}
-				: { kind: "refused" }
-		return {
-			...nested(
-				scope,
-				relExprOf(
-					first.tags,
-					arms.flatMap((a) => a.refusals),
-					body
-				),
-				finish
+	const make = (rest: ReadonlyArray<Projected<Tags>>): Rules<N, P, Tags, X> => ({
+		...nested(
+			scope,
+			relExprOf(
+				first.tags,
+				[first, ...rest].flatMap((a) => a.refusals),
+				thenLower(armsLowering([first, ...rest]), (_, arms) => ({ kind: "rules", arms }))
 			),
-			rule: (b) => make([...rest, runRule(scope, b)])
-		}
-	}
+			finish
+		),
+		rule: (b) => make([...rest, runRule(scope, b)])
+	})
 	return make([])
+}
+
+/** A recursive rule's inductive arm: a rule over the layer's relations and its own tuples, `self`. */
+export type InductiveBody<N extends string, P, Tags> = (
+	r: Rule<N, never, never> & Joins<N>,
+	p: ParamsOf<P>,
+	self: Source<never, ProjectedHeading<Tags>, never>
+) => Projected<Tags>
+
+/**
+ * A recursive rule's arms (v1's `{ base, rec }`): its base arms, the first of which fixes its heading, and its
+ * inductive arms, each projecting that heading.
+ */
+export interface RecursiveArms<N extends string, P, Tags> {
+	readonly base: readonly [RuleBody<N, P, Tags>, ...ReadonlyArray<RuleBody<N, P, NoInfer<Tags>>>]
+	readonly inductive: readonly [
+		InductiveBody<N, P, NoInfer<Tags>>,
+		...ReadonlyArray<InductiveBody<N, P, NoInfer<Tags>>>
+	]
+}
+
+/** A heading's attribute names, in code point order: two arms project one heading where they agree. */
+const attributeNames = (tags: object): string => JSON.stringify(Object.keys(tags).toSorted())
+
+/**
+ * A recursive rule (its least fixpoint), each stage holding what `finish` builds of its first base arm: `self` reads
+ * the rule's own tuples in its inductive arms alone (a base arm reading it is refused, an origin foreign to it).
+ */
+export const recursiveOf = <N extends string, P, Tags extends object, X extends object>(
+	scope: ReadScope<P>,
+	arms: RecursiveArms<N, P, Tags>,
+	finish: (first: Projected<Tags>) => Finish<X>
+): Nested<N, P, Tags, X> => {
+	const span = here()
+	const [firstBody, ...restBodies] = arms.base
+	const first = runRule(scope, firstBody)
+	const columns = projectionHeading(first, span, "a recursive rule")
+	const owner = {}
+	const self: Source<never, ProjectedHeading<Tags>, never> = {
+		relations: [],
+		heading: columns.heading,
+		reads: [],
+		origins: [owner],
+		refusals: [],
+		source: () => ({ kind: "self" })
+	}
+	const inner: ReadScope<P> = { terms: scope.terms, allowed: [...scope.allowed, owner] }
+	const base: D.NonEmpty<Projected<Tags>> = [first, ...restBodies.map((b) => runRule(scope, b))]
+	const [inductiveBody, ...inductiveRest] = arms.inductive
+	const runInductive = (body: InductiveBody<N, P, Tags>): Projected<Tags> =>
+		runRule(inner, (r: Rule<N, never, never> & Joins<N>, p: ParamsOf<P>) => body(r, p, self))
+	const inductive: D.NonEmpty<Projected<Tags>> = [
+		runInductive(inductiveBody),
+		...inductiveRest.map(runInductive)
+	]
+	const heading = headingOf(columns.heading, span, "a recursive rule's heading")
+	const names = attributeNames(first.tags)
+	const refusals = [
+		...columns.refusals,
+		...heading.refusals,
+		...[...base, ...inductive].flatMap((a) => [
+			...a.refusals,
+			...refusedWhen(
+				attributeNames(a.tags) !== names,
+				"GZ0103",
+				span,
+				`a recursive rule's arms project one heading: ${attributeNames(a.tags)} beside ${names}`
+			)
+		])
+	]
+	const body: Lowering<D.RelationExpr> =
+		heading.entries.kind === "nonEmpty"
+			? ((items: HeadingOf) =>
+					bothLower(armsLowering(base), armsLowering(inductive), (l, b, i) =>
+						l.spanned(
+							{ kind: "recursive", heading: attributesOf(items, l), base: b, inductive: i },
+							span
+						)
+					))(heading.entries.items)
+			: { kind: "refused" }
+	return nested(scope, relExprOf(first.tags, refusals, body), finish(first))
 }
 
 /** A read with no declaration of its own (a nested relation's child), in `scope`. */
 export const readOf = <N extends string, P>(scope: ReadScope<P>): Read<N, P> => ({
-	rule: (body) => rulesOf(scope, runRule(scope, body), () => ({}))
+	rule: (body) => rulesOf(scope, runRule(scope, body), () => ({})),
+	recursiveRule: (arms) => recursiveOf(scope, arms, () => () => ({}))
 })
 
 export type { Aggregate, HeadShape, TagsOf }

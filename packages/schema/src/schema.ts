@@ -16,7 +16,8 @@ import type * as D from "#schema/desc.ts"
 import { noParams, type ReadLayer, type RuleBody, runRule } from "#schema/query.ts"
 import {
 	type HeadShape,
-	isVar,
+	projectionHeading,
+	type ProjectedHeading,
 	type Joins,
 	joinsOf,
 	type Projected,
@@ -535,50 +536,18 @@ export const mutable = <const N extends string, const H extends Heading>(
 		baseLowering((l) => ({ kind: "mutable", lockGroup: l.ref(group) }))
 	)
 
-/** A derived relation's heading: each projected attribute a field type of its tag. */
-export type DerivedHeading<Tags> = {
-	readonly [K in keyof Tags]: FieldType<Tags[K] extends Ty ? Tags[K] : never>
-}
-
-/**
- * Each attribute of a derived relation's projection as a field type: a variable's, its column's type; a computed term's
- * or an aggregation's, refused until the description holds a derived relation whose heading the engine infers.
- */
-const derivedColumns = (
-	head: HeadShape,
-	span: SourceSpan,
-	name: string
-): { readonly heading: Heading; readonly refusals: ReadonlyArray<Refusal> } => {
-	const refusals: Array<Refusal> = []
-	const heading = Object.fromEntries(
-		Object.entries(head).map(([attribute, v]): readonly [string, FieldType<Ty>] => {
-			if (isVar(v)) {
-				return [attribute, v.type]
-			}
-			refusals.push({
-				code: "GZ0108",
-				span,
-				message: `derived relation ${name}'s attribute ${attribute} is computed: its type is inferred by the engine, which the description cannot state yet`
-			})
-			return [attribute, { ty: v.ty, refusals: [], type: () => ({ kind: "bool" }) }]
-		})
-	)
-	return { heading, refusals }
-}
-
 const derivedValue = <N extends string, Tags extends object>(
 	span: SourceSpan,
 	name: N,
 	body: Projected<Tags>,
-	key: (row: Row<DerivedHeading<Tags>>) => ReadonlyArray<Field<Ty, string>>,
+	key: (row: Row<ProjectedHeading<Tags>>) => ReadonlyArray<Field<Ty, string>>,
 	refusals: ReadonlyArray<Refusal>
-): Relation<N, DerivedHeading<Tags>, "derived"> => {
-	const columns = derivedColumns(body.head, span, name)
-	const heading: DerivedHeading<Tags> = recordOf(Object.entries(columns.heading))
+): Relation<N, ProjectedHeading<Tags>, "derived"> => {
+	const columns = projectionHeading(body, span, `derived relation ${name}`)
 	return relationValue(
 		span,
 		name,
-		heading,
+		columns.heading,
 		"derived",
 		key,
 		[...body.refusals, ...columns.refusals, ...refusals],
@@ -604,7 +573,7 @@ type MemberRule<Tags> = RuleBody<string, Record<never, never>, Tags>
 export const derivedRelation = <const N extends string, Tags extends object>(
 	name: N,
 	body: MemberRule<Tags>
-): Relation<N, DerivedHeading<Tags>, "derived"> => {
+): Relation<N, ProjectedHeading<Tags>, "derived"> => {
 	const span = here()
 	return derivedValue(span, name, runRule(noParams.scope, body), () => [], [
 		{
@@ -619,8 +588,8 @@ export const derivedRelation = <const N extends string, Tags extends object>(
 export const derivedRelationKeyed = <const N extends string, Tags extends object>(
 	name: N,
 	body: MemberRule<Tags>,
-	key: KeyOf<DerivedHeading<Tags>>
-): Relation<N, DerivedHeading<Tags>, "derived"> =>
+	key: KeyOf<ProjectedHeading<Tags>>
+): Relation<N, ProjectedHeading<Tags>, "derived"> =>
 	derivedValue(here(), name, runRule(noParams.scope, body), key, [])
 
 /** A constant relation's tuple: each attribute a value of its type. */

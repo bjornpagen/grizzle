@@ -4,10 +4,11 @@
  * psql logins, watches and endpoints. Every option is a value (`g.call`, `g.GET`, `g.guarded`), never a string.
  */
 
-import { recordAs } from "#schema/claim.ts"
+import { allReadingAs, recordAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
 import {
 	type Finish,
+	type Nested,
 	noParams,
 	type ParamSpec,
 	type Params,
@@ -16,6 +17,8 @@ import {
 	paramsOf,
 	type Read,
 	type ReadLayer,
+	type RecursiveArms,
+	recursiveOf,
 	readOf,
 	relationParam,
 	type RelationParamType,
@@ -26,7 +29,14 @@ import {
 	rulesOf,
 	runRule
 } from "#schema/query.ts"
-import { type Joins, joinsOf } from "#schema/rule.ts"
+import {
+	type Joins,
+	joinsOf,
+	type Projected,
+	type ProjectedHeading,
+	projectionHeading,
+	type Source
+} from "#schema/rule.ts"
 import type { AnyRelation, Claims, Constraint, Relation } from "#schema/schema.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
@@ -38,6 +48,7 @@ import {
 	type DeclKindOf,
 	type Expr,
 	type Field,
+	type FieldType,
 	type Heading,
 	here,
 	isBaseField,
@@ -99,18 +110,40 @@ export interface QueryProgram<P extends ParamSpecs> extends Program<P> {
 /** Any query, whatever its parameters. */
 export type AnyQueryProgram = QueryProgram<ParamSpecs>
 
-/** A query's start: its parameters, then its first rule; or its first rule, with no parameters. */
-export interface QueryStart<N extends string> {
-	readonly params: <const P extends ParamSpecs>(
-		params: P
-	) => {
-		readonly rule: <Tags extends object>(
-			body: RuleBody<N, P, Tags>
-		) => Rules<N, P, Tags, QueryProgram<P>>
-	}
+/** A bound query's arguments: a term of each scalar parameter's type. A relation parameter takes none, so a query of one is never bound. */
+export type BindArgs<P extends ParamSpecs> = {
+	readonly [K in keyof P]: P[K] extends FieldType<infer T> ? Expr<T, string> : never
+}
+
+type ArgVars<G> = { [K in keyof G]: G[K] extends Expr<Ty, infer V> ? V : never }[keyof G]
+
+type NoStrayArgs<G, P> = { readonly [K in Exclude<keyof G, keyof P>]: never }
+
+/**
+ * A query as a source an atom reads (`r.atom(itemsOf.bind({ standard: s.id }), { item: i.id })`): its parameters bound
+ * to terms of the reading rule, its tuples the query's, of its projection's heading. The bound terms' variables are
+ * read by the atom, so the rule must bind them.
+ */
+export interface Bindable<P extends ParamSpecs, Tags> {
+	readonly bind: <const G extends BindArgs<P>>(
+		args: G & NoStrayArgs<G, P>
+	) => Source<never, ProjectedHeading<Tags>, ArgVars<G>>
+}
+
+/** A query's first stage over parameters P: a union of rules, or a recursive rule. */
+export interface QueryBody<N extends string, P extends ParamSpecs> {
 	readonly rule: <Tags extends object>(
-		body: RuleBody<N, NoParams, Tags>
-	) => Rules<N, NoParams, Tags, QueryProgram<NoParams>>
+		body: RuleBody<N, P, Tags>
+	) => Rules<N, P, Tags, QueryProgram<P> & Bindable<P, Tags>>
+	/** `g.query("walk", L).recursiveRule({ base: [(r) => ...], inductive: [(r, p, self) => ...] })`: its least fixpoint. */
+	readonly recursiveRule: <Tags extends object>(
+		arms: RecursiveArms<N, P, Tags>
+	) => Nested<N, P, Tags, QueryProgram<P> & Bindable<P, Tags>>
+}
+
+/** A query's start: its parameters, then its first stage; or its first stage, with no parameters. */
+export interface QueryStart<N extends string> extends QueryBody<N, NoParams> {
+	readonly params: <const P extends ParamSpecs>(params: P) => QueryBody<N, P>
 }
 
 const queryStart = <N extends string>(
@@ -120,36 +153,88 @@ const queryStart = <N extends string>(
 ): QueryStart<N> => {
 	const span = here()
 	const finishing =
-		<P extends ParamSpecs>(specs: P, params: Params<P>): Finish<QueryProgram<P>> =>
-		(e) => ({
-			query: true,
-			name,
-			layer: layer.info,
-			params: specs,
-			decl: reads(
-				"query",
-				layer.info,
+		<P extends ParamSpecs, Tags>(
+			specs: P,
+			params: Params<P>,
+			first: Projected<Tags>
+		): Finish<QueryProgram<P> & Bindable<P, Tags>> =>
+		(e) => {
+			const program: QueryProgram<P> & Bindable<P, Tags> = {
+				query: true,
 				name,
-				span,
-				[...params.refusals, ...e.refusals],
-				thenLower(e.body, (l, body) => ({
-					kind: "query",
-					node: l.spanned({ name, cardinality, params: params.lower(l), body }, span)
-				}))
-			)
-		})
-	const start = <P extends ParamSpecs>(specs: P, params: Params<P>) => ({
-		rule: <Tags extends object>(body: RuleBody<N, P, Tags>) =>
-			rulesOf<N, P, Tags, QueryProgram<P>>(
-				params.scope,
-				runRule(params.scope, body),
-				finishing(specs, params)
-			)
+				layer: layer.info,
+				params: specs,
+				decl: reads(
+					"query",
+					layer.info,
+					name,
+					span,
+					[...params.refusals, ...e.refusals],
+					thenLower(e.body, (l, body) => ({
+						kind: "query",
+						node: l.spanned({ name, cardinality, params: params.lower(l), body }, span)
+					}))
+				),
+				bind: (given) => {
+					const at = here()
+					const args: ReadonlyArray<readonly [string, Expr<Ty, string>]> = Object.entries(given)
+					const terms = args.map(([, t]) => t)
+					const heading = projectionHeading(first, at, `query ${name}`)
+					return {
+						relations: [],
+						heading: heading.heading,
+						reads: allReadingAs(terms),
+						origins: [],
+						refusals: [
+							...terms.flatMap((t) => t.refusals),
+							...heading.refusals,
+							...Object.entries(specs).flatMap(([p, spec]) =>
+								"relationParam" in spec
+									? [
+											{
+												code: "GZ0108",
+												span: at,
+												message: `query ${name} reads the relation parameter ${p}: a query bound as a source binds scalar parameters alone`
+											}
+										]
+									: refusedWhen(
+											!Object.hasOwn(given, p),
+											"GZ0103",
+											at,
+											`the bound query ${name} lacks its parameter ${p}`
+										)
+							),
+							...args.flatMap(([p]) =>
+								refusedWhen(
+									!Object.hasOwn(specs, p),
+									"GZ0103",
+									at,
+									`query ${name} takes no parameter ${p}`
+								)
+							)
+						],
+						source: (l) => ({
+							kind: "query",
+							name: l.ref(program),
+							bind: args.map(([p, t]) => ({ name: p, value: t.expr(l) }))
+						})
+					}
+				}
+			}
+			return program
+		}
+	const start = <P extends ParamSpecs>(specs: P, params: Params<P>): QueryBody<N, P> => ({
+		rule: (body) => {
+			const first = runRule(params.scope, body)
+			return rulesOf(params.scope, first, finishing(specs, params, first))
+		},
+		recursiveRule: (arms) =>
+			recursiveOf(params.scope, arms, (first) => finishing(specs, params, first))
 	})
 	const none: NoParams = {}
 	return {
 		params: (p) => start(p, paramsOf(p, span)),
-		rule: (body) => start(none, noParams).rule(body)
+		...start(none, noParams)
 	}
 }
 

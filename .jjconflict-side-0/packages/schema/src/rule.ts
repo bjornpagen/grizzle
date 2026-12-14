@@ -139,6 +139,37 @@ export interface Projected<Tags> extends Refused {
 	readonly rule: Lowering<D.Rule>
 }
 
+/** A projection's heading as a source of its tuples reads it: each attribute a field type of its tag. */
+export type ProjectedHeading<Tags> = {
+	readonly [K in keyof Tags]: FieldType<Tags[K] extends Ty ? Tags[K] : never>
+}
+
+/**
+ * Each attribute of a projection as a field type: a variable's, its column's type; a computed term's or an
+ * aggregation's, refused until the description holds a heading the engine infers.
+ */
+export const projectionHeading = <Tags>(
+	projected: Projected<Tags>,
+	span: SourceSpan,
+	what: string
+): { readonly heading: ProjectedHeading<Tags>; readonly refusals: ReadonlyArray<Refusal> } => {
+	const refusals: Array<Refusal> = []
+	const heading = Object.fromEntries(
+		Object.entries(projected.head).map(([attribute, v]): readonly [string, FieldType<Ty>] => {
+			if (isVar(v)) {
+				return [attribute, v.type]
+			}
+			refusals.push({
+				code: "GZ0108",
+				span,
+				message: `${what}'s attribute ${attribute} is computed: its type is inferred by the engine, which the description cannot state yet`
+			})
+			return [attribute, { ty: v.ty, refusals: [], type: () => ({ kind: "bool" }) }]
+		})
+	)
+	return { heading: recordAs(heading), refusals }
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The rule
 
