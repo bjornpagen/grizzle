@@ -77,8 +77,11 @@ record TypeResolver where
 ||| refusal points.
 public export
 data AttrAt : Type where
-  RegionAtoms : (n : Nat) -> (base : Nat) -> (atoms : List (QualName, Heading)) -> AttrAt
-  BindingRow : (row : Nat) -> (atoms : List (QualName, Heading)) -> AttrAt
+  ||| A region's atoms (each by its relation and heading), a rule's attribute leaves 0 to n - 1; a leaf past them reads
+  ||| `beyond`'s atom n fewer (a bound query's arm under the reading rule's row).
+  RegionAtoms : (n : Nat) -> (base : Nat) -> (atoms : List (QualName, Heading)) -> (beyond : AttrAt) -> AttrAt
+  ||| A rule's atoms flattened into one binding row; a leaf past them reads `beyond`'s atom.
+  BindingRow : (row : Nat) -> (atoms : List (QualName, Heading)) -> (beyond : AttrAt) -> AttrAt
   NoAtoms : AttrAt
 
 ||| How a locally checked term's faults are refused, by the construct it belongs to, at its scope: a leaf naming an
@@ -176,8 +179,8 @@ shiftRows : Nat -> TermEnv -> TermEnv
 shiftRows k e = { atoms := attr e.atoms, outer := shiftPos k e.outer, row := shiftPos k e.row, value := shiftPos k e.value } e
   where
     attr : AttrAt -> AttrAt
-    attr (RegionAtoms n b hs) = RegionAtoms n (k + b) hs
-    attr (BindingRow r hs) = BindingRow (k + r) hs
+    attr (RegionAtoms n b hs beyond) = RegionAtoms n (k + b) hs (attr beyond)
+    attr (BindingRow r hs beyond) = BindingRow (k + r) hs (attr beyond)
     attr NoAtoms = NoAtoms
 
 outcomeList : (a -> Outcome b) -> List a -> Outcome (List b)
@@ -362,7 +365,7 @@ resolveCompute fn args = case candidate fn args of
 -- own relation (`self`), a relation parameter, or a declared function.
 sourceRead : TermEnv -> QualName -> SourceDesc -> Outcome a
 sourceRead env _ (SourceRelation n) = foreignNamed env DeclRelation n (\q => ReadsRelation q)
-sourceRead env _ (SourceQuery n _) = foreignNamed env DeclQuery n (\q => ReadsRelation q)
+sourceRead env _ (SourceQuery n _ _) = foreignNamed env DeclQuery n (\q => ReadsRelation q)
 sourceRead env _ (SourceRelationParam _) = foreign env ReadsParameter
 sourceRead env rel SourceSelf = foreign env (ReadsRelation rel)
 sourceRead env _ (SourceCall n _) = foreignNamed env DeclFunction n (\q => CallsFunction q)
@@ -672,11 +675,22 @@ atomAttr env hs i a = case indexList i hs of
 
 export
 attrRef : TermEnv -> (ctx : List Heading) -> Nat -> String -> Outcome (AnyExpr ctx)
-attrRef env ctx i a = case (env.context, env.atoms) of
-  (OnRow _ _ _, _) => foreign env ReadsRuleTerm
-  (InProgram _,RegionAtoms n b hs) => andThen (atomAttr env hs i a) (\(u, _) => colAt ctx (b + minus (minus n i) 1) u)
-  (InProgram _,BindingRow row hs) => andThen (atomAttr env hs i a) (\(_, j) => andThen (bindingName i j) (colAt ctx row))
-  (InProgram _,NoAtoms) => foreign env ReadsRuleTerm
+attrRef env ctx i a = case env.context of
+  OnRow _ _ _ => foreign env ReadsRuleTerm
+  InProgram _ => at env.atoms i
+  where
+    -- atom i of the innermost scope holding it; a leaf past a scope's atoms reads the scope beyond, that many fewer
+    at : AttrAt -> Nat -> Outcome (AnyExpr ctx)
+    at (RegionAtoms n b hs beyond) j = case (j < n, beyond) of
+      (False, NoAtoms) => andThen (atomAttr env hs j a) (\(u, _) => colAt ctx (b + minus (minus n j) 1) u)
+      (False, _) => at beyond (minus j n)
+      (True, _) => andThen (atomAttr env hs j a) (\(u, _) => colAt ctx (b + minus (minus n j) 1) u)
+    at (BindingRow row hs beyond) j = case (j < length hs, beyond) of
+      (False, NoAtoms) => andThen (atomAttr env hs j a) (\(_, c) => andThen (bindingName j c) (colAt ctx row))
+      (False, _) => at beyond (minus j (length hs))
+      (True, _) => andThen (atomAttr env hs j a) (\(_, c) => andThen (bindingName j c) (colAt ctx row))
+    at NoAtoms _ = foreign env ReadsRuleTerm
+
 
 sumArmAttrs : TermEnv -> ScalarTy -> String -> Outcome (List (String, ScalarTy))
 sumArmAttrs env (TySum q) tag = case env.resolver.typeEntry (qualText q) of
@@ -827,8 +841,8 @@ boundByAtom env c (MkNonEmpty x xs) = case x of
       i == j.value && n.text == userNameText (attributeName (index' (attributes c.heading) k)) && sameAtom i rest ks
     sameAtom _ _ _ = False
     atomsOf : AttrAt -> List (QualName, Heading)
-    atomsOf (RegionAtoms _ _ hs) = hs
-    atomsOf (BindingRow _ hs) = hs
+    atomsOf (RegionAtoms _ _ hs _) = hs
+    atomsOf (BindingRow _ hs _) = hs
     atomsOf NoAtoms = []
     overConstant : Nat -> Bool
     overConstant i = case indexList i (atomsOf env.atoms) of

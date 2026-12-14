@@ -534,7 +534,7 @@ const ruleOf = (
 							onNone: (): Reading => ({ kind: "gapped" }),
 							onSome: (name): Reading => ({
 								kind: "atom",
-								source: { source: { kind: "query", name, bind: [] }, heading: "" }
+								source: { source: { kind: "query", name, bind: [], rows: [] }, heading: "" }
 							})
 						})
 					: Option.match(lift.relation(at(source, "query")), {
@@ -654,7 +654,8 @@ const ruleOf = (
 									return []
 								}
 								return [{ name, value: exprOf(g, leaves, term) }]
-							})
+							}),
+							rows: []
 						}
 					: atomSource.source,
 			bindings: Arr.flatMap(

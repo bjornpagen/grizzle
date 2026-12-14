@@ -504,6 +504,13 @@ computeFnText FnUtcHour = "utcHour"
 computeFnText FnFramedSha256 = "framedSha256"
 computeFnText FnShard = "shard"
 
+||| A bound query's relation parameter `name` bound to the reading program's relation parameter `param`.
+public export
+record RowsArgumentDesc where
+  constructor MkRowsArgument
+  name : Name
+  param : Name
+
 mutual
   ||| A term or predicate. Leaves name what a context binds.
   public export
@@ -572,8 +579,9 @@ mutual
   public export
   data SourceDesc : Type where
     SourceRelation : (name : Name) -> SourceDesc
-    ||| `bind` a set.
-    SourceQuery : (name : Name) -> (bind : List ArgumentDesc) -> SourceDesc
+    ||| A query read as an atom: `bind` (a set) binds its scalar parameters to terms of the reading rule, `rows` (a set)
+    ||| each of its relation parameters to a relation parameter of the program reading it.
+    SourceQuery : (name : Name) -> (bind : List ArgumentDesc) -> (rows : List RowsArgumentDesc) -> SourceDesc
     SourceRelationParam : (name : Name) -> SourceDesc
     SourceSelf : SourceDesc
     ||| `args` a set.
@@ -1800,7 +1808,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 16
+formatVersion = 17
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

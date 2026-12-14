@@ -111,9 +111,61 @@ export interface QueryProgram<P extends ParamSpecs> extends Program<P> {
 /** Any query, whatever its parameters. */
 export type AnyQueryProgram = QueryProgram<ParamSpecs>
 
-/** A bound query's arguments: a term of each scalar parameter's type. A relation parameter takes none, so a query of one is never bound. */
+/**
+ * A bound query's arguments: a term of each scalar parameter's type, and for each relation parameter a relation
+ * parameter of the reading program of the same heading, whose tuples the bound query reads.
+ */
 export type BindArgs<P extends ParamSpecs> = {
-	readonly [K in keyof P]: P[K] extends FieldType<infer T> ? Expr<T, string> : never
+	readonly [K in keyof P]: P[K] extends RelationParamType<infer H>
+		? RelationParam<H>
+		: P[K] extends FieldType<infer T>
+			? Expr<T, string>
+			: never
+}
+
+type BindValue = Expr<Ty, string> | RelationParam<Heading>
+
+/** A column's tag as text: two headings agree where each names the same attributes at the same tags. */
+const tagsText = (h: Heading): string =>
+	JSON.stringify(
+		Object.entries(h)
+			.map(([a, t]) => [a, t.ty] as const)
+			.toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+	)
+
+/** A bound argument of the wrong kind for its parameter, or a relation parameter of another heading. */
+const bindRefusals = (
+	query: string,
+	param: string,
+	spec: ParamSpec,
+	value: BindValue,
+	span: SourceSpan
+): ReadonlyArray<Refusal> => {
+	if ("relationParam" in spec) {
+		return "source" in value
+			? refusedWhen(
+					tagsText(value.heading) !== tagsText(spec.relationParam),
+					"GZ0103",
+					span,
+					`the bound query ${query}'s relation parameter ${param} is of another heading than ${value.param}`
+				)
+			: [
+					{
+						code: "GZ0103",
+						span,
+						message: `the bound query ${query}'s relation parameter ${param} takes a relation parameter of the reading program`
+					}
+				]
+	}
+	return "expr" in value
+		? []
+		: [
+				{
+					code: "GZ0103",
+					span,
+					message: `the bound query ${query}'s parameter ${param} takes a term of its type`
+				}
+			]
 }
 
 type ArgVars<G> = { [K in keyof G]: G[K] extends Expr<Ty, infer V> ? V : never }[keyof G]
@@ -178,34 +230,32 @@ const queryStart = <N extends string>(
 				),
 				bind: (given) => {
 					const at = here()
-					const args: ReadonlyArray<readonly [string, Expr<Ty, string>]> = Object.entries(given)
-					const terms = args.map(([, t]) => t)
+					const entries: ReadonlyArray<readonly [string, BindValue]> = Object.entries(given)
+					const scalars = entries.flatMap(([p, v]) => ("expr" in v ? [[p, v] as const] : []))
+					const rows = entries.flatMap(([p, v]) => ("source" in v ? [[p, v] as const] : []))
+					const terms = scalars.map(([, t]) => t)
 					const heading = projectionHeading(first, at, `query ${name}`)
 					return {
 						relations: [],
 						heading: heading.heading,
 						reads: allReadingAs(terms),
-						origins: [],
+						origins: [...terms.flatMap((t) => t.origins), ...rows.flatMap(([, r]) => r.origins)],
 						refusals: [
 							...terms.flatMap((t) => t.refusals),
 							...heading.refusals,
-							...Object.entries(specs).flatMap(([p, spec]) =>
-								"relationParam" in spec
+							...Object.entries(specs).flatMap(([p, spec]) => {
+								const v = given[p]
+								return v === undefined
 									? [
 											{
-												code: "GZ0108",
+												code: "GZ0103",
 												span: at,
-												message: `query ${name} reads the relation parameter ${p}: a query bound as a source binds scalar parameters alone`
+												message: `the bound query ${name} lacks its parameter ${p}`
 											}
 										]
-									: refusedWhen(
-											!Object.hasOwn(given, p),
-											"GZ0103",
-											at,
-											`the bound query ${name} lacks its parameter ${p}`
-										)
-							),
-							...args.flatMap(([p]) =>
+									: bindRefusals(name, p, spec, v, at)
+							}),
+							...entries.flatMap(([p]) =>
 								refusedWhen(
 									!Object.hasOwn(specs, p),
 									"GZ0103",
@@ -217,7 +267,8 @@ const queryStart = <N extends string>(
 						source: (l) => ({
 							kind: "query",
 							name: l.ref(program),
-							bind: args.map(([p, t]) => ({ name: p, value: t.expr(l) }))
+							bind: scalars.map(([p, t]) => ({ name: p, value: t.expr(l) })),
+							rows: rows.map(([p, r]) => ({ name: p, param: r.param }))
 						})
 					}
 				}

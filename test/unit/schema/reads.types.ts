@@ -41,6 +41,27 @@ const fromRows = g
 		return r.atom(p.rows, { id: x.id }).project({ id: x.id })
 	})
 
+/** A filter driver (v1 QTI's `ownerMeets.bind({ clauses })`): the caller's relation parameter bound to the callee's. */
+const driven = g
+	.query("driven", L)
+	.params({ given: g.relationParam({ id: g.int8 }) })
+	.rule((r, p) => {
+		const { f } = r.vars({ f: fromRows.bind({ rows: p.given }) })
+		return r.atom(fromRows.bind({ rows: p.given }), { id: f.id }).project({ id: f.id })
+	})
+
+/** A relation parameter of another heading bound to fromRows's. */
+const otherHeading = () =>
+	g
+		.query("other", L)
+		.params({ given: g.relationParam({ id: g.int4 }) })
+		.rule((r, p) => {
+			// @ts-expect-error fromRows's rows are of { id: int8 }, given's of { id: int4 }
+			const bound = fromRows.bind({ rows: p.given })
+			const { f } = r.vars({ f: bound })
+			return r.atom(bound, { id: f.id }).project({ id: f.id })
+		})
+
 /** Two hops from each edge's source, the second through the bound query. */
 const twoHops = g.query("twoHops", L).rule((r) => {
 	const { e } = r.vars({ e: Edge })
@@ -89,6 +110,7 @@ export const accepted = {
 	pagePositioned: docs().page((h) => [g.asc(h.id)], g.positioned),
 	paged: paged(),
 	twoHops,
+	driven,
 	reachable,
 	reachableOrdered: reachable.take(5),
 	boundReachable: reachable.bind({})
@@ -107,6 +129,7 @@ const noSuchColumn = () =>
 
 export const refused = {
 	unboundThroughBind,
+	otherHeading,
 	// @ts-expect-error a nearest search ranks by an attribute its read's heading holds; Doc's embedding is no attribute of it
 	nearestElsewhere: docs().nearest(() => Doc.row.embedding, 10),
 	// @ts-expect-error a page's form is a value (g.keyset, g.bidirectional, g.positioned), never a string
@@ -123,7 +146,7 @@ export const refused = {
 	bindStray: neighbours.bind({ node: e8, other: e8 }),
 	// @ts-expect-error a bound parameter is a term of its type: node is an int8, not a text
 	bindMistyped: neighbours.bind({ node: g.str.any.of("x") }),
-	// @ts-expect-error a query reading a relation parameter is never bound: its argument would be tuples, no term
+	// @ts-expect-error a relation parameter is bound to a relation parameter of the reading program, never a term
 	bindRelationParam: fromRows.bind({ rows: e8 }),
 	bindNoSuchColumn: noSuchColumn(),
 	inductiveLacking: g.query("q", L).recursiveRule({

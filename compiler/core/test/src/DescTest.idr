@@ -102,7 +102,7 @@ mutual
   rArms (a :: as) = rArm a :: rArms as
 
   rSource : SourceDesc -> SourceDesc
-  rSource (SourceQuery n bs) = SourceQuery n (reverse (rArgs bs))
+  rSource (SourceQuery n bs rs) = SourceQuery n (reverse (rArgs bs)) (reverse rs)
   rSource (SourceCall f as) = SourceCall f (reverse (rArgs as))
   rSource s = s
 
@@ -508,7 +508,7 @@ exprs =
   , ExprBetween ExprValue (int "1") (int "9")
   , ExprIn ExprValue (ne (ValueBoolean True) [ValueBoolean False]), ExprCast (TypeScalar ScalarInt8) ExprValue
   , ExprSemijoin (SourceRelation (nm "T")) [MkBinding (nm "k") ExprValue, MkBinding (nm "j") (ExprParam (nm "p"))]
-  , ExprAntijoin (SourceQuery (nm "Q") [arg "x" ExprValue]) []
+  , ExprAntijoin (SourceQuery (nm "Q") [arg "x" ExprValue] [MkRowsArgument (nm "rows") (nm "given")]) []
   , ExprSemijoin (SourceRelationParam (nm "rows")) [], ExprAntijoin SourceSelf []
   , ExprSemijoin (SourceCall (nm "fn") [arg "b" ExprValue, arg "a" ExprValue]) []
   , ExprCall (nm "fn") [arg "x" ExprValue], ExprConstantAt (nm "K") (nm "v") (ne ExprValue [ExprField (nm "k")])

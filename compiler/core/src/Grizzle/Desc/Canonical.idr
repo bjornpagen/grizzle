@@ -1458,6 +1458,7 @@ mutual
   acceptKnot l KExpr x = acceptExpr l x
   acceptKnot l KBinding x = acceptBinding l x
   acceptKnot l KArgument x = acceptArgument l x
+  acceptKnot l KRowsArgument x = acceptRowsArgument l x
   acceptKnot l KCaseArm x = acceptCaseArm l x
   acceptKnot l KSource x = acceptSource l x
   acceptKnot l KRelation x = acceptRelation l x
@@ -1577,12 +1578,15 @@ mutual
   0 acceptArgument : PrimLaws -> (x : ArgumentDesc) -> Accepts (SKnot {v = Inner} KArgument) (encodeArgument x)
   acceptArgument lw (MkArgument n v) = recordAccept lw argumentF _ [n, v] (acceptIn lw (nameS) n, (acceptExpr lw v, ()))
 
+  0 acceptRowsArgument : PrimLaws -> (x : RowsArgumentDesc) -> Accepts (SKnot {v = Inner} KRowsArgument) (encodeRowsArgument x)
+  acceptRowsArgument lw (MkRowsArgument n p) = recordAccept lw rowsArgumentF _ [n, p] (acceptIn lw (nameS) n, (acceptIn lw (nameS) p, ()))
+
   0 acceptCaseArm : PrimLaws -> (x : CaseArmDesc) -> Accepts (SKnot {v = Inner} KCaseArm) (encodeCaseArm x)
   acceptCaseArm lw (MkCaseArm t v) = recordAccept lw caseArmF _ [t, v] (acceptIn lw (nameS) t, (acceptExpr lw v, ()))
 
   0 acceptSource : PrimLaws -> (x : SourceDesc) -> Accepts (SKnot {v = Inner} KSource) (encodeSource x)
   acceptSource lw (SourceRelation n) = armAccept lw sourceRelationA [n] (acceptIn lw (nameS) n, ())
-  acceptSource lw (SourceQuery n bs) = armAccept lw sourceQueryA [bs, n] (acceptIn lw ((setOf (knot KArgument))) bs, (acceptIn lw (nameS) n, ()))
+  acceptSource lw (SourceQuery n bs rs) = armAccept lw sourceQueryA [bs, n, rs] (acceptIn lw ((setOf (knot KArgument))) bs, (acceptIn lw (nameS) n, (acceptIn lw ((setOf (knot KRowsArgument))) rs, ())))
   acceptSource lw (SourceRelationParam n) = armAccept lw sourceRelationParamA [n] (acceptIn lw (nameS) n, ())
   acceptSource lw SourceSelf = armAccept lw sourceSelfA [] ()
   acceptSource lw (SourceCall f as) = armAccept lw sourceCallA [as, f] (acceptIn lw ((setOf (knot KArgument))) as, (acceptIn lw (nameS) f, ()))

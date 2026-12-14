@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 16
+export const descVersion = 17
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -693,6 +693,12 @@ export interface Argument {
 	readonly value: Expr
 }
 
+/** A bound query's relation parameter `name` bound to the reading program's relation parameter `param`. A set, by name. */
+export interface RowsArgument {
+	readonly name: string
+	readonly param: string
+}
+
 export interface CaseArm {
 	readonly tag: string
 	readonly value: Expr
@@ -711,7 +717,12 @@ export interface Param {
 /** What an atom reads: a relation, a query with its parameters bound, a relation parameter, the recursion's own tuples, or a function's. */
 export type Source =
 	| { readonly kind: "relation"; readonly name: string }
-	| { readonly kind: "query"; readonly name: string; readonly bind: ReadonlyArray<Argument> }
+	| {
+			readonly kind: "query"
+			readonly name: string
+			readonly bind: ReadonlyArray<Argument>
+			readonly rows: ReadonlyArray<RowsArgument>
+	  }
 	| { readonly kind: "relationParam"; readonly name: string }
 	| { readonly kind: "self" }
 	| { readonly kind: "call"; readonly function: string; readonly args: ReadonlyArray<Argument> }

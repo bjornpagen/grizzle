@@ -633,7 +633,6 @@ data EmptySubject : Type where
   HeadingOfDerived : EmptySubject
   RelationParameterHeading : EmptySubject
   FunctionTuples : EmptySubject
-  QueryArgument : (argument : Name) -> (query : Name) -> EmptySubject
 
 ||| A construct this engine does not implement yet, one arm each, carrying what its message names.
 public export
@@ -730,15 +729,11 @@ data Unimplemented : Type where
   ExpressionUnchecked : Unimplemented
   TermAsConjunct : Unimplemented
   AtomOverOther : Unimplemented
-  QueryAtomBindingParameter : (query : Name) -> (parameter : Name) -> Unimplemented
-  QueryReadAgain : (query : Name) -> Unimplemented
-  QueryNotOneRuleAsAtom : (query : Name) -> Unimplemented
   BindingToPredicate : Unimplemented
   TermAsPredicate : Unimplemented
   PredicateAsTerm : Unimplemented
   AggregationRead : Unimplemented
   AggregateOfPredicate : Unimplemented
-  AggregateOverNamedQuery : Unimplemented
   QueryOfExactlyOne : Unimplemented
   PatternParameterOfQuery : Unimplemented
   GuardOnDerived : Unimplemented
@@ -886,6 +881,29 @@ data Unimplemented : Type where
   DenCommitChangeReadsNoParameter : (kind : Name) -> (program : Name) -> (relation : Name) -> (parameter : Name) -> Unimplemented
   DenCommitChangeUnguarded : (kind : Name) -> (program : Name) -> (relation : Name) -> Unimplemented
   DenWriterOutsideLayer : (writer : Name) -> Unimplemented
+
+||| Why a query read as an atom of another rule (a bound query) is refused, at that atom's source: its rules are
+||| unfolded into the reading rule, so it must be a union of rules over what the reader can bind.
+public export
+data BoundQueryFault : Type where
+  ||| The bound query is a relation expression other than a union of rules (an order, a take, a nesting, a recursion).
+  NotRules : BoundQueryFault
+  ||| A rule of it aggregates.
+  CalleeAggregates : BoundQueryFault
+  ||| The rule reading it aggregates: unfolding the bound query's rules there would change the tuples it counts.
+  ReaderAggregates : BoundQueryFault
+  ||| It reads itself, through the queries it binds.
+  ReadsItself : BoundQueryFault
+  ||| A parameter it declares that the binding leaves unbound.
+  LacksParam : (param : Name) -> BoundQueryFault
+  ||| A binding of a parameter it does not declare, or of a scalar one as tuples or a relation one as a term.
+  StrayParam : (param : Name) -> BoundQueryFault
+  ||| A relation parameter bound to one the reading program does not declare, or declares of another heading.
+  RowsOfAnotherHeading : (param : Name) -> (given : Name) -> BoundQueryFault
+  ||| An argument of a scalar parameter of another type than it declares.
+  ArgumentOfAnotherType : (param : Name) -> BoundQueryFault
+  ||| An argument reading an attribute of the atom it binds, or of the parent of a nested relation.
+  ArgumentReadsItsAtom : (param : Name) -> BoundQueryFault
 
 ||| What den refuses of a flow, each naming the declaration it is about. A name that resolved to nothing is the
 ||| author's text, which the message shows escaped.
@@ -1200,6 +1218,8 @@ data RefusalKind : Type where
   ||| A schema breaking an erasable lock group's rule.
   ErasureRefused : ErasureFault -> RefusalKind
   -- GZ05xx: queries
+  ||| A query read as an atom of another rule, refused at that atom.
+  BoundQueryRefused : (query : Name) -> (fault : BoundQueryFault) -> RefusalKind
   -- GZ06xx: writes
   ||| Two members of one write over one relation's key.
   TwoMembersOneKey : (relation : QualName) -> RefusalKind
@@ -1388,6 +1408,7 @@ data RefusalTag : Type where
   TagSqlToolRefused : RefusalTag
   TagFlowRefused : RefusalTag
   TagReleaseRefused : RefusalTag
+  TagBoundQueryRefused : RefusalTag
   TagDropNotAuthorized : RefusalTag
   TagDropUnused : RefusalTag
   TagFillUnused : RefusalTag
@@ -1510,6 +1531,7 @@ tagCode TagMcpRefused = MkBelow32 806 Refl
 tagCode TagSqlToolRefused = MkBelow32 805 Refl
 tagCode TagFlowRefused = MkBelow32 810 Refl
 tagCode TagReleaseRefused = MkBelow32 714 Refl
+tagCode TagBoundQueryRefused = MkBelow32 501 Refl
 tagCode TagDropNotAuthorized = MkBelow32 1001 Refl
 tagCode TagDropUnused = MkBelow32 1003 Refl
 tagCode TagFillUnused = MkBelow32 1004 Refl
@@ -1619,6 +1641,7 @@ codeOwner 405 = OwnedBy TagMutableUnderWriteOnceGroup
 codeOwner 406 = OwnedBy TagConstraintCheckNotIncremental
 codeOwner 407 = OwnedBy TagTupleNotRowLocal
 codeOwner 408 = OwnedBy TagErasureRefused
+codeOwner 501 = OwnedBy TagBoundQueryRefused
 codeOwner 601 = OwnedBy TagTwoMembersOneKey
 codeOwner 602 = OwnedBy TagNotRobust
 codeOwner 701 = OwnedBy TagReadOutsideView
@@ -1760,6 +1783,7 @@ codesDistinct TagMcpRefused = Refl
 codesDistinct TagSqlToolRefused = Refl
 codesDistinct TagFlowRefused = Refl
 codesDistinct TagReleaseRefused = Refl
+codesDistinct TagBoundQueryRefused = Refl
 codesDistinct TagDropNotAuthorized = Refl
 codesDistinct TagDropUnused = Refl
 codesDistinct TagFillUnused = Refl
@@ -1886,6 +1910,7 @@ outsideCliBand TagMcpRefused = Refl
 outsideCliBand TagSqlToolRefused = Refl
 outsideCliBand TagFlowRefused = Refl
 outsideCliBand TagReleaseRefused = Refl
+outsideCliBand TagBoundQueryRefused = Refl
 outsideCliBand TagDropNotAuthorized = Refl
 outsideCliBand TagDropUnused = Refl
 outsideCliBand TagFillUnused = Refl
@@ -2009,6 +2034,7 @@ refusalTag (McpRefused _ _) = TagMcpRefused
 refusalTag (SqlToolRefused _ _ _) = TagSqlToolRefused
 refusalTag (FlowRefused _ _) = TagFlowRefused
 refusalTag (ReleaseRefused _ _ _) = TagReleaseRefused
+refusalTag (BoundQueryRefused _ _) = TagBoundQueryRefused
 refusalTag (DropNotAuthorized _) = TagDropNotAuthorized
 refusalTag (DropUnused _) = TagDropUnused
 refusalTag (FillUnused _) = TagFillUnused

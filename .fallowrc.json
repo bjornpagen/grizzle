@@ -20,6 +20,9 @@
 		// Gate one's QTI project, which the command line's tests load by path.
 		"test/fixtures/next-gate/grizzle.config.ts",
 		"test/fixtures/next-gate/qti/*.schema.ts",
+		// The bound-query PostgreSQL test's project (test/pg/cli/bound-query.test.ts).
+		"test/fixtures/bound-query/grizzle.config.ts",
+		"test/fixtures/bound-query/qti/*.schema.ts",
 		"oxlint.ast.config.ts",
 		"test.config.ts",
 		// The cluster configuration, which the testing library's toolchain-pg reads by its path.

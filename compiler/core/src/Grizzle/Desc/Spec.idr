@@ -669,13 +669,18 @@ caseArmF : Fields Inner NoKind [Name, ExprDesc]
 caseArmF = member "tag" nameS $ member "value" (knot KExpr) none
 
 public export
+rowsArgumentF : Fields Inner NoKind [Name, Name]
+rowsArgumentF = member "name" nameS $ member "param" nameS none
+
+public export
 sourceRelationA : ArmSpec Inner SourceDesc [Name]
 sourceRelationA = arm "relation" (kind $ member "name" nameS none) (\[n] => SourceRelation n)
 
 public export
-sourceQueryA : ArmSpec Inner SourceDesc [List ArgumentDesc, Name]
-sourceQueryA = arm "query" (member "bind" (setOf (knot KArgument)) $ kind $ member "name" nameS none)
-  (\[bs, n] => SourceQuery n bs)
+sourceQueryA : ArmSpec Inner SourceDesc [List ArgumentDesc, Name, List RowsArgumentDesc]
+sourceQueryA =
+  arm "query" (member "bind" (setOf (knot KArgument)) $ kind $ member "name" nameS $ member "rows" (setOf (knot KRowsArgument)) none)
+    (\[bs, n, rs] => SourceQuery n bs rs)
 
 public export
 sourceRelationParamA : ArmSpec Inner SourceDesc [Name]
@@ -856,9 +861,10 @@ KnotArms KExpr =
   , [List ArgumentDesc, Name, Name], [NonEmpty CaseArmDesc, ExprDesc] ]
 KnotArms KBinding = [[Name, ExprDesc]]
 KnotArms KArgument = [[Name, ExprDesc]]
+KnotArms KRowsArgument = [[Name, Name]]
 KnotArms KCaseArm = [[Name, ExprDesc]]
 KnotArms KSource =
-  [ [Name], [List ArgumentDesc, Name], [Name], [], [List ArgumentDesc, Name], [ExprDesc, ExprDesc], [ExprDesc, ExprDesc]
+  [ [Name], [List ArgumentDesc, Name, List RowsArgumentDesc], [Name], [], [List ArgumentDesc, Name], [ExprDesc, ExprDesc], [ExprDesc, ExprDesc]
   , [Separator, ExprDesc], [Separator, ExprDesc], [ExprDesc] ]
 KnotArms KRelation =
   [ [NonEmpty RuleDesc], [ValuesBody]
@@ -899,6 +905,7 @@ knotShape KExpr = Sum $
   ACons exprSumTagA $ ACons exprSumAttributeA $ ACons exprSumMakeA $ ALast exprCasesA
 knotShape KBinding = Record bindingF (\[a, v] => MkBinding a v)
 knotShape KArgument = Record argumentF (\[n, v] => MkArgument n v)
+knotShape KRowsArgument = Record rowsArgumentF (\[n, p] => MkRowsArgument n p)
 knotShape KCaseArm = Record caseArmF (\[t, v] => MkCaseArm t v)
 knotShape KSource = Sum $
   ACons sourceRelationA $ ACons sourceQueryA $ ACons sourceRelationParamA $ ACons sourceSelfA $ ACons sourceCallA $
@@ -929,6 +936,7 @@ knotsAscend KValue = Refl
 knotsAscend KExpr = Refl
 knotsAscend KBinding = Refl
 knotsAscend KArgument = Refl
+knotsAscend KRowsArgument = Refl
 knotsAscend KCaseArm = Refl
 knotsAscend KSource = Refl
 knotsAscend KRelation = Refl
@@ -976,6 +984,7 @@ mutual
   encodeKnot KExpr x = encodeExpr x
   encodeKnot KBinding x = encodeBinding x
   encodeKnot KArgument x = encodeArgument x
+  encodeKnot KRowsArgument x = encodeRowsArgument x
   encodeKnot KCaseArm x = encodeCaseArm x
   encodeKnot KSource x = encodeSource x
   encodeKnot KRelation x = encodeRelation x
@@ -1101,13 +1110,18 @@ mutual
   encodeArgument (MkArgument n v) = recordNode argumentF [encodeIn nameS n, encodeExpr v]
 
   public export
+  encodeRowsArgument : RowsArgumentDesc -> Json
+  encodeRowsArgument (MkRowsArgument n p) = recordNode rowsArgumentF [encodeIn nameS n, encodeIn nameS p]
+
+  public export
   encodeCaseArm : CaseArmDesc -> Json
   encodeCaseArm (MkCaseArm t v) = recordNode caseArmF [encodeIn nameS t, encodeExpr v]
 
   public export
   encodeSource : SourceDesc -> Json
   encodeSource (SourceRelation n) = armNode sourceRelationA [encodeIn nameS n]
-  encodeSource (SourceQuery n bs) = armNode sourceQueryA [encodeIn (setOf (knot KArgument)) bs, encodeIn nameS n]
+  encodeSource (SourceQuery n bs rs) =
+    armNode sourceQueryA [encodeIn (setOf (knot KArgument)) bs, encodeIn nameS n, encodeIn (setOf (knot KRowsArgument)) rs]
   encodeSource (SourceRelationParam n) = armNode sourceRelationParamA [encodeIn nameS n]
   encodeSource SourceSelf = armNode sourceSelfA []
   encodeSource (SourceCall f as) = armNode sourceCallA [encodeIn (setOf (knot KArgument)) as, encodeIn nameS f]
@@ -2606,8 +2620,9 @@ agree KValue = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) 
 agree KExpr = AgreeSum $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeLast (\[x1, x2] => Refl)
 agree KBinding = AgreeRecord (\[x1, x2] => Refl)
 agree KArgument = AgreeRecord (\[x1, x2] => Refl)
+agree KRowsArgument = AgreeRecord (\[x1, x2] => Refl)
 agree KCaseArm = AgreeRecord (\[x1, x2] => Refl)
-agree KSource = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeLast (\[x1] => Refl)
+agree KSource = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeLast (\[x1] => Refl)
 agree KRelation = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[(MkNonEmpty a as ** ts)] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2, x3, x4] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeLast (\[x1, x2, x3] => Refl)
 agree KRule = AgreeRecord (\[x1, x2, x3] => Refl)
 agree KAtom = AgreeRecord (\[x1, x2] => Refl)

@@ -45,7 +45,7 @@ readQuery at stem s i app input r = let t = taskAt s i in case findFirst (\q => 
     mintComposed at stem s (ReadQuery i r.name) `andThen` \name =>
     let args = map (\b => MkArgument b.field (lowerProj readLeaf b.value)) r.binds
         (atoms, params, qAt) = inputAtoms input
-        rule = MkRule (atoms ++ [MkAtom (SourceQuery r.query args) []]) []
+        rule = MkRule (atoms ++ [MkAtom (SourceQuery r.query args []) []]) []
                  (neMap (\a => MkProjected a (HeadTerm (ExprAttribute qAt a))) heading) in
     case (atoms, any (\b => anyLeaf readsInput b.value) r.binds) of
       ([], True) => Internal (MkIce InDenLower (Missed (LookupMember MField (SubjectNode at))))

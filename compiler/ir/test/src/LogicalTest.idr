@@ -375,7 +375,7 @@ constantResolver = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) constan
 -- types to (a literal's text, a column, or another term), or the internal error.
 inProgram : QualName -> ExprDesc -> String
 inProgram atom x =
-  let env = MkTermEnv (InProgram ReadsNoClaim) constantResolver "Test" (RegionAtoms 1 0 [(atom, ratesOver atom)])
+  let env = MkTermEnv (InProgram ReadsNoClaim) constantResolver "Test" (RegionAtoms 1 0 [(atom, ratesOver atom)] NoAtoms)
               Missing Missing Missing (singletonMap "p" TyText) emptyMap [] in
   case inferRaw env [ratesOver atom] x of
     Done (Typed (MkAnyExpr _ (ELit _ (LitTyped t)))) => "literal " ++ t

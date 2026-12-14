@@ -131,7 +131,7 @@ mutual
   -- The relations a source names, and those its arguments read (a parameter or `self` names none).
   sourceReads : SourceDesc -> List BodyRead
   sourceReads (SourceRelation n) = [ReadsRelation n.text]
-  sourceReads (SourceQuery _ bind) = argsReads bind
+  sourceReads (SourceQuery _ bind _) = argsReads bind
   sourceReads (SourceRelationParam _) = []
   sourceReads SourceSelf = []
   sourceReads (SourceCall f args) = CallsFunction f :: argsReads args

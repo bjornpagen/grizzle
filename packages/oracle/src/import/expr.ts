@@ -385,7 +385,8 @@ const sourceOf = (g: Gather, leaves: Leaves, source: Json): Source => {
 								return []
 							}
 							return [{ name: param, value: exprOf(g, leaves, term) }]
-						})
+						}),
+						rows: []
 					}
 				: { kind: "relation", name: name.value }
 		}

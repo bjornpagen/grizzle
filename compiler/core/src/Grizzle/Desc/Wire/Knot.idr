@@ -9,7 +9,7 @@ import Grizzle.Desc.Ast
 public export
 data Knot
   = KType | KNumericPrecision | KByteBound | KByteContent | KEnumSubset | KPattern | KAttribute | KValue
-  | KExpr | KBinding | KArgument | KCaseArm | KSource
+  | KExpr | KBinding | KArgument | KRowsArgument | KCaseArm | KSource
   | KRelation | KRule | KAtom | KProjected | KHead | KOrdering | KCount
   | KSpawn | KArmSpawns
 
@@ -26,6 +26,7 @@ KnotTy KValue = ValueDesc
 KnotTy KExpr = ExprDesc
 KnotTy KBinding = BindingDesc
 KnotTy KArgument = ArgumentDesc
+KnotTy KRowsArgument = RowsArgumentDesc
 KnotTy KCaseArm = CaseArmDesc
 KnotTy KSource = SourceDesc
 KnotTy KRelation = RelationExprDesc

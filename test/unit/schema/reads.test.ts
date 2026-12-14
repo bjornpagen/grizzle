@@ -151,6 +151,8 @@ const sourceCases = [
 	"a bound query",
 	"a bound query no module exports",
 	"a bound query lacking its parameter",
+	"a filter driver",
+	"a relation parameter of another heading",
 	"a recursive rule",
 	"a recursive rule's arms of two headings"
 ] as const
@@ -203,6 +205,35 @@ const reachableOf = (extra: boolean) =>
 		]
 	})
 
+/** A filter driver's callee: the pairs its caller sends (v1 QTI's ownerMeets over `clauses`). */
+const sentPairs = g
+	.query("sentPairs", Walks)
+	.params({ given: g.relationParam({ from: g.int8, to: g.int8 }) })
+	.rule((r, p) => {
+		const { s } = r.vars({ s: p.given })
+		return r.atom(p.given, { from: s.from, to: s.to }).project({ from: s.from, to: s.to })
+	})
+
+/** Its reader, binding the callee's relation parameter to its own (`sentPairs.bind({ given: p.mine })`). */
+const drivenBy = (heading: "same" | "other") =>
+	heading === "same"
+		? g
+				.query("driven", Walks)
+				.params({ mine: g.relationParam({ from: g.int8, to: g.int8 }) })
+				.rule((r, p) => {
+					const bound = sentPairs.bind({ given: p.mine })
+					const { s } = r.vars({ s: bound })
+					return r.atom(bound, { from: s.from, to: s.to }).project({ from: s.from })
+				})
+		: g
+				.query("driven", Walks)
+				.params({ mine: g.relationParam({ from: g.int8, to: g.int4 }) })
+				.rule((r, p) => {
+					// @ts-expect-error sentPairs's given is of { from: int8, to: int8 }: refused when built too
+					const bound = sentPairs.bind({ given: p.mine })
+					const { s } = r.vars({ s: bound })
+					return r.atom(bound, { from: s.from }).project({ from: s.from })
+				})
 const sourceExports: Readonly<Record<SourceCase, () => Readonly<Record<string, unknown>>>> = {
 	"a bound query": () => ({ Walks, neighbours, twoHops: twoHopsOver(neighbours) }),
 	"a bound query no module exports": () => ({ Walks, twoHops: twoHopsOver(neighboursOf()) }),
@@ -214,6 +245,12 @@ const sourceExports: Readonly<Record<SourceCase, () => Readonly<Record<string, u
 			// @ts-expect-error neighbours takes node: refused when built too
 			return r.atom(neighbours.bind({}), { to: h.to }).project({ to: h.to })
 		})
+	}),
+	"a filter driver": () => ({ Walks, sentPairs, driven: drivenBy("same") }),
+	"a relation parameter of another heading": () => ({
+		Walks,
+		sentPairs,
+		driven: drivenBy("other")
 	}),
 	"a recursive rule": () => ({ Walks, reachable: reachableOf(false) }),
 	"a recursive rule's arms of two headings": () => ({ Walks, reachable: reachableOf(true) })
@@ -260,7 +297,8 @@ const sourceOutcomes: Readonly<Record<SourceCase, SourceOutcome>> = {
 					{
 						kind: "query",
 						name: "neighbours",
-						bind: [{ name: "node", value: { kind: "attribute", atom: 0, attribute: "to" } }]
+						bind: [{ name: "node", value: { kind: "attribute", atom: 0, attribute: "to" } }],
+						rows: []
 					}
 				]
 			]
@@ -275,6 +313,20 @@ const sourceOutcomes: Readonly<Record<SourceCase, SourceOutcome>> = {
 		kind: "refused",
 		code: "GZ0103",
 		message: "the bound query neighbours lacks its parameter node"
+	},
+	"a filter driver": {
+		kind: "described",
+		query: "driven",
+		shape: {
+			rules: [
+				[{ kind: "query", name: "sentPairs", bind: [], rows: [{ name: "given", param: "mine" }] }]
+			]
+		}
+	},
+	"a relation parameter of another heading": {
+		kind: "refused",
+		code: "GZ0103",
+		message: "the bound query sentPairs's relation parameter given is of another heading than mine"
 	},
 	"a recursive rule": {
 		kind: "described",
@@ -327,9 +379,15 @@ export const aBoundQueryOrARecursiveRuleIsDescribedAsTheSourcesItsAtomsRead = pr
 		kills: [
 			{
 				file: "packages/schema/src/program.ts",
-				original: "bind: args.map(([p, t]) => ({ name: p, value: t.expr(l) }))",
-				replacement: "bind: []",
+				original: "bind: scalars.map(([p, t]) => ({ name: p, value: t.expr(l) })),",
+				replacement: "bind: [],",
 				why: "A bound query's arguments are dropped: it reads every tuple of the query, its parameters unbound."
+			},
+			{
+				file: "packages/schema/src/program.ts",
+				original: "rows: rows.map(([p, r]) => ({ name: p, param: r.param }))",
+				replacement: "rows: []",
+				why: "A filter driver's relation parameter is dropped: its bound query reads no rows of the reader's."
 			},
 			{
 				file: "packages/schema/src/program.ts",

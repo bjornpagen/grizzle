@@ -41,7 +41,7 @@ namedRead named c p k n read = case named k n of
 -- What a source reads from the row of `rel` (`self` is the constraint's own relation), refused at `p`.
 sourceRead : DeclaredNames -> QualName -> QualName -> JsonPath -> SourceDesc -> Refusal
 sourceRead named c _ p (SourceRelation n) = namedRead named c p DeclRelation n ReadsRelation
-sourceRead named c _ p (SourceQuery n _) = namedRead named c p DeclQuery n ReadsRelation
+sourceRead named c _ p (SourceQuery n _ _) = namedRead named c p DeclQuery n ReadsRelation
 sourceRead _ c _ p (SourceRelationParam _) = refuseAt p (TupleNotRowLocal c ReadsParameter)
 sourceRead _ c rel p SourceSelf = refuseAt p (TupleNotRowLocal c (ReadsRelation rel))
 sourceRead named c _ p (SourceCall n _) = namedRead named c p DeclFunction n CallsFunction

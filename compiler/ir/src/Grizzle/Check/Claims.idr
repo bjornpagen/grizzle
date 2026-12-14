@@ -170,7 +170,7 @@ mutual
   armLeaf p i (MkCaseArm _ v) = claimLeaves (p ++ [AtIndex i, AtKey "value"]) v
 
   sourceLeaves : JsonPath -> SourceDesc -> List (JsonPath, Name, Name)
-  sourceLeaves p (SourceQuery _ bind) = argLeaves (p ++ [AtKey "bind"]) 0 bind
+  sourceLeaves p (SourceQuery _ bind _) = argLeaves (p ++ [AtKey "bind"]) 0 bind
   sourceLeaves p (SourceCall _ args) = argLeaves (p ++ [AtKey "args"]) 0 args
   sourceLeaves _ (SourceRelation _) = []
   sourceLeaves _ (SourceRelationParam _) = []

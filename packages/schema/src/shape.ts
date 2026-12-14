@@ -67,7 +67,7 @@ const count = sum({ literal: { count: int }, param: { name: str } })
 const ordering = rec({ attribute: str, direction: oneOf(["asc", "desc"]) })
 const source = sum({
 	relation: { name: str },
-	query: { name: str, bind: set(argument) },
+	query: { name: str, bind: set(argument), rows: set(rec({ name: str, param: str })) },
 	relationParam: { name: str },
 	self: {},
 	call: { function: str, args: set(argument) },

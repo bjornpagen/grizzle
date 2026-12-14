@@ -253,6 +253,19 @@ bindDoc (BindUnbound t f) = " spawns " <+> named t <+> " without binding its inp
 bindDoc (BindNoField t f) = " binds " <+> unresolved f <+> ", which the input of " <+> named t <+> " does not hold"
 bindDoc (BindTwice t f) = " binds the input field " <+> named f <+> " of " <+> named t <+> " twice"
 
+||| A bound query's refusal, after "the bound query `q`".
+public export
+boundQueryDoc : BoundQueryFault -> Doc
+boundQueryDoc NotRules = "is no union of rules (an order, a take, a nesting or a recursion): only rules unfold into the rule reading it"
+boundQueryDoc CalleeAggregates = "aggregates: only rules of terms unfold into the rule reading it"
+boundQueryDoc ReaderAggregates = "is read by a rule that aggregates: its rules unfolded there would change the tuples the aggregate reads"
+boundQueryDoc ReadsItself = "reads itself through the queries it binds"
+boundQueryDoc (LacksParam p) = "is bound without its parameter " <+> named p
+boundQueryDoc (StrayParam p) = "declares no parameter " <+> named p <+> " of that kind"
+boundQueryDoc (RowsOfAnotherHeading p g) = "has its relation parameter " <+> named p <+> " bound to " <+> named g <+> ", which the reading program does not declare of its heading"
+boundQueryDoc (ArgumentOfAnotherType p) = "has its parameter " <+> named p <+> " bound to a term of another type"
+boundQueryDoc (ArgumentReadsItsAtom p) = "has its parameter " <+> named p <+> " bound to a term reading the atom that binds it, or a parent's attribute"
+
 ||| A den flow's refusal: a name a flow declares quoted, a name that resolved to nothing shown.
 public export
 flowDoc : FlowRefusal -> Doc
@@ -564,7 +577,6 @@ emptySubjectDoc ClaimsAttributes = "the attributes of a claims record"
 emptySubjectDoc HeadingOfDerived = "the heading of a derived relation"
 emptySubjectDoc RelationParameterHeading = "the heading of a relation parameter"
 emptySubjectDoc FunctionTuples = "the tuples a function returns"
-emptySubjectDoc (QueryArgument a q) = "the argument " <+> Quote (QName a.text) <+> " of the query " <+> Quote (QName q.text)
 
 ||| An installed object's kind, as a message names it.
 public export
@@ -682,15 +694,11 @@ unimplementedDoc AntijoinInPredicate = "an antijoin inside a predicate (only a s
 unimplementedDoc ExpressionUnchecked = "this expression"
 unimplementedDoc TermAsConjunct = "a term as a conjunct"
 unimplementedDoc AtomOverOther = "an atom over a pattern parameter, the rule itself or a function, or an existence test over a query"
-unimplementedDoc (QueryAtomBindingParameter q p) = "the query " <+> Quote (QName q.text) <+> " read as an atom binding its relation or pattern parameter " <+> Quote (QName p.text)
-unimplementedDoc (QueryReadAgain q) = "the query " <+> Quote (QName q.text) <+> " read again through the queries it reads"
-unimplementedDoc (QueryNotOneRuleAsAtom q) = "the query " <+> Quote (QName q.text) <+> ", not one rule, read as an atom"
 unimplementedDoc BindingToPredicate = "a binding to a predicate"
 unimplementedDoc TermAsPredicate = "a term as a predicate"
 unimplementedDoc PredicateAsTerm = "a predicate as a term"
 unimplementedDoc AggregationRead = "an aggregation"
 unimplementedDoc AggregateOfPredicate = "an aggregate of a predicate"
-unimplementedDoc AggregateOverNamedQuery = "an aggregate over a named query's rows"
 unimplementedDoc QueryOfExactlyOne = "a query of exactly one tuple"
 unimplementedDoc PatternParameterOfQuery = "a pattern parameter of a query"
 unimplementedDoc GuardOnDerived = "a guard on a derived relation"
@@ -1118,6 +1126,7 @@ refusalDoc (SqlToolRefused e t (SqlToolAuditUnshaped p)) =
 refusalDoc (MutableUnderWriteOnceGroup r g) =
   qual r <+> " is mutable under the write-once lock group " <+> qual g <+> ", whose first insert of a key is its only one; declare it insert-only"
 refusalDoc (ErasureRefused f) = erasureDoc f
+refusalDoc (BoundQueryRefused q f) = "the bound query " <+> named q <+> " " <+> boundQueryDoc f
 refusalDoc (ReleaseRefused p r ReleaseOfBase) =
   declDoc p <+> " releases " <+> qual r <+> ", a base relation; a base relation is read through a policy, and only a derived relation is released"
 refusalDoc (ReleaseRefused p r ReleaseBesidePolicy) =

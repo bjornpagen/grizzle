@@ -5,6 +5,7 @@
  */
 
 import * as g from "@bjornpagen/grizzle-schema"
+import { descVersion } from "@bjornpagen/grizzle-schema/desc"
 
 /** Qti.items' definition digest (Check.Schema.Publication.publicationDigest), the pin a current consumer states. */
 export const pinned = "62bf8397d69e5277b89dc54e976d0819aca1ee7695197733088bc1b651e1c26b"
@@ -19,7 +20,7 @@ export const publisherText =
 	'"writing":{"kind":"caller"}},{"name":"title","type":{"kind":"int4"},"writing":{"kind":"caller"}}],' +
 	'"key":["id"],"kind":"base","writeMode":{"clock":{"kind":"own"},"kind":"insertOnly"}},"name":"Item"}],' +
 	'"snapshots":[],"sums":[],"updatePrograms":[],"watches":[]}]},"emit":{"exports":[]},"format":"grizzle.desc",' +
-	'"spans":{"files":[],"spans":[]},"version":16}'
+	`"spans":{"files":[],"spans":[]},"version":${descVersion}}`
 
 /** The relation Zone(id int4) keyed by id, imported from Qti's Qti.items pinned to `definition`. */
 export const zoneText = (definition: string): string =>
