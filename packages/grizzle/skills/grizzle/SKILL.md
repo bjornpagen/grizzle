@@ -763,6 +763,7 @@ by what it found: a read the server refused and a lost connection stop at one st
 | advice | have a superuser load pg_plan_advice for the database (ALTER DATABASE <database> SET session_preload_libraries = 'pg_plan_advice') or the server (shared_preload_libraries = 'pg_plan_advice', a restart), with no role setting its own session_preload_libraries, then run grizzle migrate again |
 | blocks | run grizzle migrate against a server built with PostgreSQL's default block_size, 8192 bytes: a server's block size is fixed when it is built |
 | wal | have a superuser set the server's wal_level to replica, its default, or logical, and restart it |
+| signal | grant pg_signal_backend to the migration identity (as a superuser), then run grizzle migrate again |
 | owner | connect as the role that owns the schema |
 | input | run grizzle check and fix what it reports |
 | busy | wait for the other grizzle migrate or uninstall to finish, then run it again |
