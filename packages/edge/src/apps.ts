@@ -1,6 +1,7 @@
 import { type Json, type JsonObject, jsonArray, jsonObject } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Number as Num, Record as Rec, Result, String as Str } from "effect"
 import type { CspSource, McpCsp, McpResource, McpToolUi } from "#edge/generated.ts"
+import { canonicalOrigin } from "#edge/oauth/resource.ts"
 
 /** The MCP Apps view's MIME type (ext-apps specification 2026-01-26). */
 const appMimeType = "text/html;profile=mcp-app"
@@ -19,12 +20,9 @@ export interface MountedResource {
  * its canonical spelling.
  */
 export const isCspOrigin = (text: string): boolean => {
-	if (!URL.canParse(text)) {
-		return false
-	}
-	const url = new URL(text)
+	const origin = canonicalOrigin(text)
 	return (
-		url.protocol === "https:" && url.origin === text && url.port === "" && isDnsHost(url.hostname)
+		Result.isSuccess(origin) && origin.success.port === "" && isDnsHost(origin.success.hostname)
 	)
 }
 

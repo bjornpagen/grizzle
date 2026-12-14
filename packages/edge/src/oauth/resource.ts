@@ -42,19 +42,22 @@ export interface McpResources {
 /** The well-known suffix of a protected resource's metadata (RFC 9728 §3). */
 const metadataPrefix = "/.well-known/oauth-protected-resource"
 
-/** A URL read, or why the text is none. */
-const parsed = (text: string): Result.Result<URL, string> =>
-	URL.canParse(text) ? Result.succeed(new URL(text)) : Result.fail(`${text} is no URL`)
+/** A URL read once, or why the text is none. */
+const parsed = (text: string): Result.Result<URL, string> => {
+	const url = URL.parse(text)
+	return url === null ? Result.fail(`${text} is no URL`) : Result.succeed(url)
+}
 
 /**
  * `text` when it is a canonical https origin: `https`, a host, a port only where it is not 443, no userinfo, no path,
  * no query and no `#` part, written exactly as WHATWG's URL serializes its origin (a lowercase host, no default port,
- * no trailing `/`): a Clerk instance's issuer, its Frontend API origin.
+ * no trailing `/`): a Clerk instance's issuer, its Frontend API origin. Its success is the URL read, parsed once, which
+ * a reader of its port or host (apps.ts isCspOrigin) reads rather than parsing the text again.
  */
-export const canonicalOrigin = (text: string): Result.Result<string, string> =>
+export const canonicalOrigin = (text: string): Result.Result<URL, string> =>
 	Result.flatMap(parsed(text), (url) =>
 		url.protocol === "https:" && url.username === "" && url.password === "" && url.origin === text
-			? Result.succeed(text)
+			? Result.succeed(url)
 			: Result.fail(
 					`${text} is no canonical https origin (https, a lowercase host, no default port, userinfo, path, query or # part)`
 				)
@@ -87,15 +90,17 @@ const canonicalResource = (text: string): Result.Result<string, string> =>
 	})
 
 /**
- * A scope-token's character (RFC 6749 §3.3, `%x21 / %x23-5B / %x5D-7E`): a visible ASCII character but `"` and `\`,
- * so a scope may stand inside a challenge's quoted `scope` parameter as written.
+ * A scope-token (RFC 6749 §3.3): non-empty, each character `%x21 / %x23-5B / %x5D-7E`, a visible ASCII character but
+ * `"` and `\`, never a space, so a scope stands inside a challenge's quoted `scope` parameter as written and a `scope`
+ * claim of several, joined by spaces, reads back alike.
  */
-const isScopeCharacter = (c: string): boolean =>
-	c === "!" || (c >= "#" && c <= "[") || (c >= "]" && c <= "~")
+export const isScopeToken = (scope: string): boolean =>
+	scope !== "" &&
+	Arr.every(Array.from(scope), (c) => c === "!" || (c >= "#" && c <= "[") || (c >= "]" && c <= "~"))
 
 /** `text` as a scope every grant must hold: a scope-token, never `offline_access`. */
 const requiredScope = (text: string): Result.Result<string, string> =>
-	text === "" || !Arr.every(Array.from(text), isScopeCharacter)
+	!isScopeToken(text)
 		? Result.fail(`the scope "${text}" is no OAuth scope-token (RFC 6749 §3.3)`)
 		: text === "offline_access"
 			? Result.fail("offline_access is a client's to ask for, never a resource's to require")
@@ -112,7 +117,7 @@ export const protectedResource = (
 ): Result.Result<ProtectedResource, string> =>
 	Result.gen(function* () {
 		const path = yield* canonicalResource(declared.uri)
-		const server = yield* canonicalOrigin(authorizationServer)
+		const server = (yield* canonicalOrigin(authorizationServer)).origin
 		const [first, ...rest] = declared.scopes
 		const scopes: Arr.NonEmptyReadonlyArray<string> = [
 			yield* requiredScope(first),

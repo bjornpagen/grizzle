@@ -162,8 +162,8 @@ const integerClaim = (payload: JsonObject, claim: string): number | undefined =>
 	return value === undefined ? undefined : safeInteger(value)
 }
 
-/** A claim that must be a text. */
-const textClaim = (payload: JsonObject, claim: string): string | undefined => {
+/** A member that must be a text: a token's claim, or a Backend API answer's member (oauth/grant.ts). */
+export const textClaim = (payload: JsonObject, claim: string): string | undefined => {
 	const value: Json | undefined = payload.members.get(claim)
 	return typeof value === "string" ? value : undefined
 }

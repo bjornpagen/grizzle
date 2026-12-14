@@ -10,6 +10,7 @@ import {
 } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Clock, Effect, Result, String as Str } from "effect"
 import type { HttpClient } from "effect/http"
+import { textClaim } from "#edge/clerk.ts"
 import { RequestRefused } from "#edge/errors.ts"
 import {
 	type BackendAnswer,
@@ -17,7 +18,7 @@ import {
 	type ClerkBackend,
 	verifierUnavailable
 } from "#edge/oauth/backend.ts"
-import type { ProtectedResource } from "#edge/oauth/resource.ts"
+import { isScopeToken, type ProtectedResource } from "#edge/oauth/resource.ts"
 
 /**
  * A person's OAuth grant as Clerk's Backend API verified it and the MCP endpoint held it to its resource: the Clerk user
@@ -48,19 +49,6 @@ const invalid = (detail: string): RequestRefused =>
 
 const expired = (detail: string): RequestRefused =>
 	new RequestRefused({ kind: "tokenExpired", detail })
-
-const text = (body: JsonObject, member: string): string | undefined => {
-	const value = body.members.get(member)
-	return typeof value === "string" ? value : undefined
-}
-
-/** A scope-token's character (RFC 6749 §3.3): a visible ASCII character but `"` and `\\`, never a space. */
-const isScopeCharacter = (c: string): boolean =>
-	c === "!" || (c >= "#" && c <= "[") || (c >= "]" && c <= "~")
-
-/** A scope-token: non-empty, of scope-token characters, so a `scope` claim of them joined by spaces reads back alike. */
-const isScopeToken = (scope: string): boolean =>
-	scope !== "" && Arr.every(Array.from(scope), isScopeCharacter)
 
 /** A member's texts: its array, each item a text; an absent member read as `absent`. */
 const textsAt = (
@@ -133,8 +121,8 @@ const grantOf = (
 	if (active !== undefined) {
 		return Result.fail(verifierUnavailable(operation, "a 200 whose `active` is not Clerk's"))
 	}
-	const subject = text(body, "subject")
-	const clientId = text(body, "client_id")
+	const subject = textClaim(body, "subject")
+	const clientId = textClaim(body, "client_id")
 	const scopes = textsAt(body, "scopes", "malformed")
 	const audiences = textsAt(body, "aud", "empty")
 	const revoked = body.members.get("revoked")
@@ -145,6 +133,7 @@ const grantOf = (
 		subject === undefined ||
 		subject === "" ||
 		clientId === undefined ||
+		clientId === "" ||
 		scopes === undefined ||
 		!Arr.every(scopes, isScopeToken) ||
 		audiences === undefined ||
