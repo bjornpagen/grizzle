@@ -14,18 +14,22 @@
  * - Cbx advances (its login deadline changes) from its real committed history [W0]; then Pbx advances (a relation of its own
  *   added) while Cbx, holding [W0, W1], stays; a history with a folder missing between its generations ([W0, W2]) is
  *   refused, never read with an ordinal assigned by position;
- * - a schema the migrating role owns outside the bundle is refused before any statement (GZ0924, naming it).
+ * - Cbx's import is pinned to the definition `grizzle generate` writes to publications/Pbx.json;
+ * - a schema the migrating role owns outside the bundle is refused before any statement (GZ0924, naming it);
+ * - Pbx changing its publication's definition is refused at its importer's stale pin (GZ1110), naming the stale pin and
+ *   the new definition, which Pbx's own project (a configuration listing its module alone) writes to publications/Pbx.json.
  *
  * Oracle: the specification, apply.ts's JSDoc and Ddl.Published's header.
  */
 
+import { readCanonical } from "@bjornpagen/grizzle-engine/protocol"
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem, Order, String as Str } from "effect"
+import { Array as Arr, Effect, FileSystem, Order, Predicate, Result, String as Str } from "effect"
 import * as Pg from "pg"
 import { asSuperuser, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
 
@@ -85,6 +89,25 @@ export const visitor = g.principal("visitor", Cbx, [], [], [], [], [])
 export const visitor_app = g.loginRole("visitor_app", Cbx, [visitor], 4, ${slaMillis})
 `
 
+/** The definition digests a publications file (`publications/<root>.json`) states for Pbx.items. */
+const definitionIn = (text: string): ReadonlyArray<string> => {
+	const pins = readCanonical(Str.trimEnd(text))
+	return pins.kind === "read" &&
+		Predicate.isObject(pins.value) &&
+		Predicate.hasProperty(pins.value, "publications") &&
+		Arr.isArray(pins.value.publications)
+		? Arr.filterMap(pins.value.publications, (p) =>
+				Predicate.isObject(p) &&
+				Predicate.hasProperty(p, "publication") &&
+				Predicate.hasProperty(p, "definition") &&
+				p.publication === "Pbx.items" &&
+				typeof p.definition === "string"
+					? Result.succeed(p.definition)
+					: Result.failVoid
+			)
+		: assert.fail(`no publications file: ${text}`)
+}
+
 /** The superuser's own session on the database, closed with the scope. */
 const session = (member: PgMember, database: string) =>
 	Effect.acquireRelease(
@@ -132,6 +155,13 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 
 			const generated = yield* run(["generate", "grizzle.config.ts"])
 			assert.equal(generated.status, 0, `generate: ${Arr.join(generated.lines, "; ")}`)
+			const pinsText = yield* fs.readFileString(`${dir}/publications/Pbx.json`)
+			const filed = definitionIn(pinsText)
+			assert.deepEqual(
+				filed,
+				[pinned],
+				"Cbx's import is pinned to the definition publications/Pbx.json states"
+			)
 			const drafted = yield* run(["migrate", "new", "grizzle.config.ts", "init"])
 			assert.equal(drafted.status, 0, `migrate new: ${Arr.join(drafted.lines, "; ")}`)
 
@@ -287,6 +317,51 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 					"Pbx GZ0924 the migrating role owns Other outside this installation, so one owner would bridge two installations: migrate each installation as a role that owns only it"
 				],
 				"a schema the migrating role owns outside the bundle"
+			)
+
+			yield* q(`DROP SCHEMA "Other"`)
+			yield* fs.writeFileString(
+				`${dir}/publisher.schema.ts`,
+				Str.replace("(i) => [i.id, i.title]", "(i) => [i.id]")(publisher)
+			)
+			const repinned = yield* run(["generate", "grizzle.config.ts"])
+			assert.equal(
+				repinned.status,
+				1,
+				`a publisher that changes its definition: ${Arr.join(repinned.lines, "; ")}`
+			)
+			assert.ok(
+				Arr.some(repinned.lines, Str.includes("GZ1110")),
+				`its importer's pin is refused GZ1110: ${Arr.join(repinned.lines, "; ")}`
+			)
+			yield* fs.writeFileString(
+				`${dir}/grizzle.publisher.config.ts`,
+				Str.replace(
+					'modules: ["consumer.schema.ts", "publisher.schema.ts"]',
+					'modules: ["publisher.schema.ts"]'
+				)(config)
+			)
+			const own = yield* run(["generate", "grizzle.publisher.config.ts"])
+			assert.equal(
+				own.status,
+				0,
+				`the publisher's own project generates: ${Arr.join(own.lines, "; ")}`
+			)
+			const ownText = yield* fs.readFileString(`${dir}/publications/Pbx.json`)
+			const ownPin = definitionIn(ownText)
+			assert.ok(
+				ownPin.length === 1 && ownPin[0] !== pinned,
+				`the publisher's own generate rewrites its pin: ${Arr.join(ownPin, ", ")}`
+			)
+			assert.ok(
+				Arr.some(
+					repinned.lines,
+					(line) =>
+						Str.includes("GZ1110")(line) &&
+						Str.includes(pinned)(line) &&
+						Arr.every(ownPin, (d) => Str.includes(d)(line))
+				),
+				`GZ1110 names the stale pin and the definition the publisher's file now states: ${Arr.join(repinned.lines, "; ")}`
 			)
 		})
 	)

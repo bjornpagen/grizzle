@@ -1157,9 +1157,11 @@ data RefusalKind : Type where
   ||| A read of an attribute the publication does not hold at the domain the reader reads it at.
   PublishedDomainChanged : (reader : String) -> (publisher : String) -> (relation : QualName) -> (attribute : String) -> RefusalKind
   ||| An import pinned to a publication definition its publisher no longer has: the reader's and the publisher's roots,
-  ||| the publication, and the definition's digest now, so the author re-pins it (never rebound silently).
+  ||| the publication, the pin the import states and the definition's digest now, so the message names its own fix (the
+  ||| author re-pins it; never rebound silently). The machine channel for the pin is the publisher's
+  ||| publications/<root>.json, which its own generate writes.
   PublishedDefinitionChanged : (reader : SchemaName) -> (publisher : SchemaName) -> (publication : QualName)
-                            -> (current : Digest) -> RefusalKind
+                            -> (pinned : Digest) -> (current : Digest) -> RefusalKind
   ||| A read binding attributes that are no key of the publication.
   PublishedKeyUnused : (reader : String) -> (publisher : String) -> (relation : QualName) -> RefusalKind
   ||| A publication whose attributes hold no key of its relation: a recipient could not tell its rows apart.
@@ -2117,7 +2119,7 @@ refusalTag (NotAUserName _ _) = TagNotAUserName
 refusalTag (PrivateAcrossInstallations _ _ _) = TagPrivateAcrossInstallations
 refusalTag (NotARecipient _ _ _ _) = TagNotARecipient
 refusalTag (PublishedDomainChanged _ _ _ _) = TagPublishedDomainChanged
-refusalTag (PublishedDefinitionChanged _ _ _ _) = TagPublishedDefinitionChanged
+refusalTag (PublishedDefinitionChanged _ _ _ _ _) = TagPublishedDefinitionChanged
 refusalTag (PublishedKeyUnused _ _ _) = TagPublishedKeyUnused
 refusalTag (PublicationHoldsNoKey _ _) = TagPublicationHoldsNoKey
 refusalTag (CannotRepublishImport _ _) = TagCannotRepublishImport

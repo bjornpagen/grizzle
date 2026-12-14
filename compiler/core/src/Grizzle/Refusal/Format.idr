@@ -994,10 +994,10 @@ refusalDoc (NotARecipient r who p rel) =
 refusalDoc (PublishedDomainChanged r p rel a) =
   "the installation " <+> quoted r <+> " reads " <+> quoted a <+> " of " <+> qual rel <+> " published by " <+> quoted p
     <+> ", which the publication does not hold at that domain; repair the read, or the publication, in one plan"
-refusalDoc (PublishedDefinitionChanged r p rel now) =
-  "the installation " <+> Quote (QSchema r) <+> " imports " <+> qual rel <+> " of " <+> Quote (QSchema p)
-    <+> " pinned to a definition it no longer has; its definition is now " <+> quoted (digestHex now)
-    <+> ": re-pin the import to it, once its heading and key read as the consumer needs"
+refusalDoc (PublishedDefinitionChanged r p rel old now) =
+  qual rel <+> " pinned at " <+> quoted (digestHex old) <+> "; " <+> Quote (QSchema p) <+> " publishes " <+> quoted (digestHex now)
+    <+> ": re-pin " <+> Quote (QSchema r) <+> "'s import to it, as " <+> Quote (QSchema p)
+    <+> "'s publications file states it, once its heading and key read as the consumer needs"
 refusalDoc (PublishedKeyUnused r p rel) =
   "the installation " <+> quoted r <+> " binds attributes of " <+> qual rel <+> " published by " <+> quoted p
     <+> " that are no key of the publication; bind a key it publishes"

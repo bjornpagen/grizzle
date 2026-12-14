@@ -387,7 +387,7 @@ contractWith catalogs e r src wanted key =
             Differs (_, ChangedType name _ _) => badColumn name
             Differs (_, ChangedKeys) => refused (at ++ [AtKey "key"]) (PublishedKeyUnused readerText publisherText src.publication)
             Differs (offer, ChangedDefinition) => refused (at ++ [AtKey "source", AtKey "definition"])
-                                          (PublishedDefinitionChanged reader publisher src.publication (publishedDefinition offer))
+                                          (PublishedDefinitionChanged reader publisher src.publication src.definition (publishedDefinition offer))
             Differs (offer, WrongRecipient) => refused (at ++ [AtKey "source", AtKey "publication"])
                                         (NotARecipient readerText (userNameText (beneficiary offer)) publisherText src.publication)
   where
