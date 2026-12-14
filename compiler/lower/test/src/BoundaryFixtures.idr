@@ -226,8 +226,8 @@ web =
                 [au, rd]))) $ \l =>
       let sub = MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc))
           org = MkClaim FromToken ("org" ::: ["id"]) (TextOf (MkTextFacts 64 CheckNfc))
-          claimsOf : RoleBinding -> TotalMap PropKey Claim
-          claimsOf r = if r.role == au then insertMap "sub" sub (singletonMap "org" org) else singletonMap "sub" sub in
+          claimsOf : RoleBinding -> RoleClaimSet
+          claimsOf r = ProductRole (if r.role == au then insertMap "sub" sub (singletonMap "org" org) else singletonMap "sub" sub) in
       Done (MkLoginSpec l (claimsPerRole l.roles claimsOf))
     _ => Internal (MkIce InTestDriver (LengthsDiffer PairNames WholeInstallation)))
 

@@ -783,32 +783,70 @@ export
 clerkTokenBytes : Bits64
 clerkTokenBytes = 4096
 
+||| One arm of a claims sum a role holds: its name (the decoded claims' `tag`) and the claims it alone carries.
+public export
+record ClaimsArm where
+  constructor MkClaimsArm
+  armName : String
+  armClaims : TotalMap PropKey Claim
+
+||| A role's claims: those every call holds, and the arms of its claims sum (none: a product, decoded as one record),
+||| each in the order the decoder tries them (Check.Catalogue's ClaimsArms, the first whose every member reads).
+public export
+data RoleClaimSet = ProductRole (TotalMap PropKey Claim) | SumRole (TotalMap PropKey Claim) (List1 ClaimsArm)
+
+||| Every claim a role may hold, each once: the common ones and every arm's.
+export
+everyClaim : RoleClaimSet -> List (PropKey, Claim)
+everyClaim (ProductRole cs) = mapToList cs
+everyClaim (SumRole cs as) = mapToList cs ++ concatMap (mapToList . (.armClaims)) (forget as)
+
+-- One claim read from the payload, at its source's member and JSON path.
+claimMember : (PropKey, Claim) -> (PropKey, TsExpr)
+claimMember (m, MkClaim src path w) =
+  let at = sourceMember src :: forget path in
+  (m, claimRead w (EKit JAt [local PPayload, keyStrings at]) at)
+
 ||| A role's claims decoder: the edge's principal payload (`JsonObject`, `{ token, attested }`) to the role's typed
 ||| claims, each claim read at its source's member and JSON path by its wire type's reader and refused with that path,
-||| under the token's byte bound.
+||| under the token's byte bound. A sum's claims are decided once (`c.firstArm`): the first arm whose every member reads,
+||| its value `{ tag, ...common, ...its own }` (the kit tags it by the arm's name), so a member of another arm is never
+||| present and none is maybe.
 export
-claimsDecoder : TotalMap PropKey Claim -> TsExpr
-claimsDecoder claims =
+claimsDecoder : RoleClaimSet -> TsExpr
+claimsDecoder (ProductRole claims) =
   let cs = mapToList claims in
   EArrow [paramFor cs PPayload]
     (ERun JsonDecode [bits64Expr clerkTokenBytes, EKitArrow [] (kitUseFor cs) [] (EObject (map claimMember cs))])
+claimsDecoder (SumRole claims arms) =
+  EArrow [param PPayload]
+    (ERun JsonDecode [bits64Expr clerkTokenBytes, EKitArrow [] UsesKit [] (EKit JFirstArm [EArray (map armReader (forget arms))])])
   where
-    claimMember : (PropKey, Claim) -> (PropKey, TsExpr)
-    claimMember (m, MkClaim src path w) =
-      let at = sourceMember src :: forget path in
-      (m, claimRead w (EKit JAt [local PPayload, keyStrings at]) at)
+    armReader : ClaimsArm -> TsExpr
+    armReader a =
+      let cs = mapToList claims ++ mapToList a.armClaims in
+      EArray [EString a.armName, EKitArrow [] (kitUseFor cs) [] (EObject (map claimMember cs))]
+
+-- A claim's canonical JSON entry, read off `v`.
+claimEntry : TsExpr -> (PropKey, Claim) -> TsExpr
+claimEntry v (m, MkClaim _ _ w) = EArray [EString (keyText m), ERun (JsonOf (readTagOf w)) [EProp v m]]
 
 ||| The claims' canonical JSON for the prologue (`grizzle_r.claims`): members in ascending order of their UTF-8 bytes
 ||| (the map's own order, code points ordering as UTF-8 bytes do), as docs/desc.md's canonical JSON
-||| (`R.json.canonical` writes them without whitespace).
+||| (`R.json.canonical` writes them without whitespace). A sum's is its decoded arm's (`R.json.canonicalArm`, dispatched
+||| by `tag`): the common members and that arm's own, never another arm's.
 export
-claimsJson : TotalMap PropKey Claim -> TsExpr
-claimsJson claims =
+claimsJson : RoleClaimSet -> TsExpr
+claimsJson (ProductRole claims) =
   let cs = mapToList claims in
-  EArrow [paramFor cs PClaims] (ERun JsonCanonical [EArray (map entry cs)])
+  EArrow [paramFor cs PClaims] (ERun JsonCanonical [EArray (map (claimEntry (local PClaims)) cs)])
+claimsJson (SumRole claims arms) =
+  EArrow [param PClaims] (ERun JsonCanonicalArm [local PClaims, EObject (map armWriter (forget arms))])
   where
-    entry : (PropKey, Claim) -> TsExpr
-    entry (m, MkClaim _ _ w) = EArray [EString (keyText m), ERun (JsonOf (readTagOf w)) [EProp (local PClaims) m]]
+    armWriter : ClaimsArm -> (PropKey, TsExpr)
+    armWriter a =
+      let cs = mapToList claims ++ mapToList a.armClaims in
+      (propKey a.armName, EArrow [paramFor cs PArm] (EArray (map (claimEntry (local PArm)) cs)))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The program view Emit.Dts and Emit.Js print from
@@ -1102,7 +1140,7 @@ public export
 record RoleSpec where
   constructor MkRoleSpec
   dbRole : SqlIdent
-  claims : TotalMap PropKey Claim
+  claims : RoleClaimSet
 
 ||| A login as the module states it: Program's Login (its declared and PostgreSQL names, its members, its verifier's
 ||| statements and cases, its roles) and each of its roles' claims, in the login's role order (empty for a role that
@@ -1112,11 +1150,11 @@ public export
 record LoginSpec where
   constructor MkLoginSpec
   login : Login
-  roleClaims : Vect (length login.roles) (TotalMap PropKey Claim)
+  roleClaims : Vect (length login.roles) RoleClaimSet
 
 ||| Each of a login's roles' claims, by the role, in the roles' order.
 export
-claimsPerRole : (rs : List RoleBinding) -> (RoleBinding -> TotalMap PropKey Claim) -> Vect (length rs) (TotalMap PropKey Claim)
+claimsPerRole : (rs : List RoleBinding) -> (RoleBinding -> RoleClaimSet) -> Vect (length rs) RoleClaimSet
 claimsPerRole [] _ = []
 claimsPerRole (r :: rs) f = f r :: claimsPerRole rs f
 
@@ -1150,7 +1188,7 @@ export
 loginRoles : LoginSpec -> TotalMap String RoleSpec
 loginRoles l = mapFromList (withClaims l.login.roles l.roleClaims)
   where
-    withClaims : (rs : List RoleBinding) -> Vect (length rs) (TotalMap PropKey Claim) -> List (String, RoleSpec)
+    withClaims : (rs : List RoleBinding) -> Vect (length rs) RoleClaimSet -> List (String, RoleSpec)
     withClaims [] [] = []
     withClaims (r :: rs) (c :: cs) = (userNameText r.role, MkRoleSpec r.dbRole c) :: withClaims rs cs
 
@@ -1282,7 +1320,7 @@ moduleRefinements ps ls = case gathered of
   NameShared => Internal (MkIce InEmitCodecs (TwoWhereOne TwiceRefinementName WholeInstallation))
   where
     roleRefinements : Refinements -> RoleSpec -> Refinements
-    roleRefinements acc r = foldl (\a, (_, c) => refinementsOf a (scalarWire (wire c))) acc (mapToList (claims r))
+    roleRefinements acc r = foldl (\a, (_, c) => refinementsOf a (scalarWire (wire c))) acc (everyClaim (claims r))
 
     gathered : Refinements
     gathered =

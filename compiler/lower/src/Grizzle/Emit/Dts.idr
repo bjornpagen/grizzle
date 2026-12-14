@@ -63,10 +63,15 @@ programInterfaces p =
 claimsInterfaces : LoginSpec -> List TsDecl
 claimsInterfaces l = map claimsInterface (mapToList (loginRoles l))
   where
+    claimField : (PropKey, Claim) -> TsField
+    claimField (m, c) = MkTsField m (wireType (scalarWire (wire c)))
+    -- a product's claims one record; a sum's the tagged union of its arms, each `{ tag, ...common, ...its own }`, so a
+    -- claim of one arm is read only once the arm is narrowed, and no member is maybe
     claimsInterface : (String, RoleSpec) -> TsDecl
-    claimsInterface (name, r) =
-      namedRecord (claimsTypeName l name)
-        (map (\(m, c) => MkTsField m (wireType (scalarWire (wire c)))) (mapToList (claims r)))
+    claimsInterface (name, r) = case claims r of
+      ProductRole cs => namedRecord (claimsTypeName l name) (map claimField (mapToList cs))
+      SumRole cs as => DTypeAlias (claimsTypeName l name)
+        (TUnion (map (\a => TRecord (MkTsField "tag" (TLitString a.armName) :: map claimField (mapToList cs ++ mapToList a.armClaims))) as))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- One module's declarations

@@ -154,6 +154,8 @@ data RMember : Nat -> Type where
   JsonOf          : ReadTag -> RMember 1
   ||| `R.json.canonical(entries)`: claims' canonical JSON.
   JsonCanonical   : RMember 1
+  ||| `R.json.canonicalArm(claims, arms)`: a claims sum's canonical JSON, its decoded arm's entries (dispatched by `tag`).
+  JsonCanonicalArm : RMember 2
   ||| `R.json.page(row)`: a page answered, as JSON.
   JsonPage        : RMember 1
   ||| `E.authorize.read(program, role, input, output)`.
@@ -201,6 +203,7 @@ memberRef JsonList        = (Runtime, ["json", "list"])
 memberRef JsonSumOf       = (Runtime, ["json", "sumOf"])
 memberRef (JsonOf t)      = (Runtime, ["json", "of", readName t])
 memberRef JsonCanonical   = (Runtime, ["json", "canonical"])
+memberRef JsonCanonicalArm = (Runtime, ["json", "canonicalArm"])
 memberRef JsonPage        = (Runtime, ["json", "page"])
 memberRef AuthorizeRead   = (Edge, ["authorize", "read"])
 memberRef AuthorizePage   = (Edge, ["authorize", "page"])
@@ -329,6 +332,8 @@ data Method : Kit -> Nat -> Type where
   JPage       : Method JsonKit 2
   ||| `c.pageBidirectional(json, read)`.
   JPageBidirectional : Method JsonKit 2
+  ||| `c.firstArm(arms)`: a claims sum's value, the first arm (in order) whose every member reads.
+  JFirstArm   : Method JsonKit 1
 
 export
 methodName : Method k n -> String
@@ -356,6 +361,7 @@ methodName JArray             = "array"
 methodName JSum               = "sum"
 methodName JPage              = "page"
 methodName JPageBidirectional = "pageBidirectional"
+methodName JFirstArm          = "firstArm"
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Types of R and E
@@ -460,7 +466,7 @@ allMembers : List SurfaceEntry
 allMembers =
   [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitBack, member KitBody, member KitMany, member KitSingle, member KitNonEmpty, member KitSome, member KitSum, member KitComposite
   , member KitEncode, member KitCopy, member KitCursor, member KitKeyText, member KitNextPosition, member KitVerdictOf, member KitHandleOf, member WireArray
-  , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCanonical, member JsonPage
+  , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCanonical, member JsonCanonicalArm, member JsonPage
   , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, member KitDetailKeys ]
   ++ map (member . KitKeyPart) allRead ++ map (member . WireRead) allRead ++ map (member . JsonOf) allRead
   ++ [method EncodeKit (MHandle EncodeNotCopy), method JsonKit (MHandle JsonNotCopy)]
@@ -470,7 +476,7 @@ allMembers =
   ++ [ method EncodeKit MByteaText, method EncodeKit MSha256Text, method EncodeKit MRecord, method EncodeKit MArray
      , method EncodeKit MSumOf, method EncodeKit MColumns, method EncodeKit MParents, method EncodeKit MLimit, method EncodeKit MAfter
      , method EncodeKit MPosition, method JsonKit JAt, method JsonKit JMember, method JsonKit JRecord
-     , method JsonKit JArray, method JsonKit JSum, method JsonKit JPage, method JsonKit JPageBidirectional ]
+     , method JsonKit JArray, method JsonKit JSum, method JsonKit JPage, method JsonKit JPageBidirectional, method JsonKit JFirstArm ]
   ++ [ type TyRead, type TyRoleRead, type TyPage, type TyWrite, type TyLoad, type TySnapshot, type TyLogin, type TyRole, type TyPattern, type TyNonEmpty
      , type TyQuery, type TyAdmin, type TyEndpoints ]
 

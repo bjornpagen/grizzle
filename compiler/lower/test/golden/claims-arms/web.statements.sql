@@ -1,0 +1,1 @@
+SET pg_plan_advice.advice = E'INDEX_SCAN(g__0 "Web"."EmailHolder__pkey") NO_GATHER(g__0)'; PREPARE s__yyjtqwxwis42zrwnyx5e4ygz3qh3fjmlb5pua7xqj3bqihxxgzna AS SELECT g__0."folded" AS "folded", g__0."person" AS "person" FROM "Web"."EmailHolder" AS g__0 ORDER BY g__0."folded";

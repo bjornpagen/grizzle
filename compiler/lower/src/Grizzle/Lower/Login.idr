@@ -102,10 +102,44 @@ claimOf wireOfClaim c =
     sourceOf FromAttested = Grizzle.Emit.Codecs.FromAttested
 
 ||| Every claim a principal holds (Check.Claims.principalSlice: none for an anonymous one), each under its member.
-principalClaimsOf : (s : CheckedSchema) -> (ClaimSpec (rosterOf (envOf s)) -> Outcome ScalarWire) -> Decl (envOf s) KPrincipal -> Outcome (TotalMap PropKey Claim)
+||| A sum's arm the decoder tries is every combination of the arms of the claims sums a principal holds, in their order
+||| (the first sum's first arm with the next's first arm, ...), named by its arms' names joined by `/`: with one sum, its
+||| own arms. The first combination whose every member reads is the caller's, each sum's first decodable arm.
+principalClaimsOf : (s : CheckedSchema) -> (ClaimSpec (rosterOf (envOf s)) -> Outcome ScalarWire) -> Decl (envOf s) KPrincipal -> Outcome RoleClaimSet
 principalClaimsOf s wireOfClaim p = case principalSlice s p of
-  Anonymous => Done emptyMap
-  Authenticated hs => mapOutcome mapFromList (traverseO (claimOf wireOfClaim . heldSpec s) (neToList hs))
+  Anonymous => Done (ProductRole emptyMap)
+  Authenticated hs =>
+    andThen (traverseO (\h => mapOutcome (\c => (heldSpec s h, c)) (claimOf wireOfClaim (heldSpec s h))) (neToList hs)) $ \pairs =>
+    let common = mapFromList (map snd (filter (\(k, _) => claimPresence k == InEveryArm) pairs))
+        sums = concatMap sumArms (distinctClaims (map heldClaims (neToList hs))) in
+    case sums of
+      [] => Done (ProductRole common)
+      (a :: as) => Done (SumRole common (map (armOf pairs) (combos a as)))
+  where
+    distinctClaims : List (Decl (envOf s) KClaims) -> List (Decl (envOf s) KClaims)
+    distinctClaims = foldl (\acc, d => if elem d acc then acc else acc ++ [d]) []
+    -- a claims declaration's arms, each with its name, when it is a sum
+    sumArms : Decl (envOf s) KClaims -> List (List1 (QualName, UserName))
+    sumArms d = case (claimsSig (envOf s) d).arms of
+      ProductClaims => []
+      SumClaims as => [map (\a => (declName (envOf s) d, a.name)) as]
+    -- every combination of one arm of each sum, in order
+    combos : List1 (QualName, UserName) -> List (List1 (QualName, UserName)) -> List1 (List1 (QualName, UserName))
+    combos a [] = map singleton a
+    combos a (b :: bs) = do
+      x <- a
+      rest <- combos b bs
+      pure (x ::: forget rest)
+    -- a combination's arm: its name and the claims its arms carry alone
+    armOf : List (ClaimSpec (rosterOf (envOf s)), (PropKey, Claim)) -> List1 (QualName, UserName) -> ClaimsArm
+    armOf pairs combo =
+      MkClaimsArm (joinBy "/" (map (\(_, n) => userNameText n) (forget combo)))
+        (mapFromList (map snd (filter (\(k, _) => inCombo k (forget combo)) pairs)))
+      where
+        inCombo : ClaimSpec (rosterOf (envOf s)) -> List (QualName, UserName) -> Bool
+        inCombo k cs = case claimPresence k of
+          InEveryArm => False
+          InArms ns => any (\(q, n) => q == claimDeclaration k && elem n (forget ns)) cs
 
 -- The seconds of a list of pairs, as long as its firsts.
 seconds : (xs : List (a, b)) -> Vect (length (map Builtin.fst xs)) b
@@ -127,7 +161,7 @@ loginSpecsOf cs wireOfClaim domains programs = traverseO login (declarations (en
     root = schemaRoot (envOf cs)
 
     -- A principal's role (named for it) and its claims.
-    held : JsonPath -> Decl (envOf cs) KPrincipal -> Outcome (UserName, TotalMap PropKey Claim)
+    held : JsonPath -> Decl (envOf cs) KPrincipal -> Outcome (UserName, RoleClaimSet)
     held at p = andThen (author at (declName (envOf cs) p).name) (\r => mapOutcome (\c => (r, c)) (principalClaimsOf cs wireOfClaim p))
 
     -- A login's declaration, its roles last: its `roles` is the list given, by reduction.

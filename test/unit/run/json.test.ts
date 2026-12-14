@@ -169,10 +169,6 @@ type ArmCase =
 	| { readonly tag: "Unverified"; readonly sub: string }
 	| { readonly tag: "None" }
 
-type Claimed =
-	| { readonly arm: "Verified"; readonly sub: string; readonly email: string }
-	| { readonly arm: "Unverified"; readonly sub: string }
-
 const armGen: Gen<ArmCase> = (source) => {
 	const sub = source.draw(element(["u1", "user_2abc"] as const))
 	return source.draw(
@@ -198,21 +194,23 @@ const armPayload = (a: ArmCase): Json =>
 const readArms = (payload: Json, maxBytes: number) =>
 	json.decode(maxBytes, (c) =>
 		c.record(payload, [], (o, k) =>
-			k.firstArm<Claimed>([
+			k.firstArm([
 				[
 					"Verified",
 					(kk) => ({
-						arm: "Verified",
 						sub: kk.text(kk.member(o, "sub", []), 64, ["sub"]),
 						email: kk.text(kk.member(o, "email", []), 64, ["email"])
 					})
 				],
-				["Unverified", (kk) => ({ arm: "Unverified", sub: kk.text(kk.member(o, "sub", []), 64, ["sub"]) })]
+				["Unverified", (kk) => ({ sub: kk.text(kk.member(o, "sub", []), 64, ["sub"]) })]
 			])
 		)
 	)
 
-/** A claims sum reads its first arm whose every member reads, charges no refused arm's bytes, and refuses no arm. */
+/**
+ * A claims sum reads its first arm whose every member reads, tagged by the arm's name (a union over the arms), charges no
+ * refused arm's bytes, and refuses when no arm reads.
+ */
 export const aClaimsSumReadsItsFirstArmWhoseEveryMemberReads = property.explore(armGen, {
 	needs: {},
 	situations: [
@@ -234,17 +232,17 @@ export const aClaimsSumReadsItsFirstArmWhoseEveryMemberReads = property.explore(
 			}
 			if (a.tag === "Verified") {
 				c.note("a verified arm")
-				assert.deepEqual(decoded, { tag: "Encoded", value: { arm: "Verified", email: a.email, sub: a.sub } })
+				assert.deepEqual(decoded, { tag: "Encoded", value: { tag: "Verified", email: a.email, sub: a.sub } })
 				return
 			}
 			c.note("an unverified arm")
-			assert.deepEqual(decoded, { tag: "Encoded", value: { arm: "Unverified", sub: a.sub } })
+			assert.deepEqual(decoded, { tag: "Encoded", value: { tag: "Unverified", sub: a.sub } })
 			// the Verified arm read `sub` before it was refused at `email`: under a budget of `sub`'s bytes alone the
 			// Unverified arm still reads, so the refused arm's bytes were not charged
 			c.note("a refused arm's bytes uncharged")
 			assert.deepEqual(readArms(armPayload(a), new TextEncoder().encode(a.sub).length), {
 				tag: "Encoded",
-				value: { arm: "Unverified", sub: a.sub }
+				value: { tag: "Unverified", sub: a.sub }
 			})
 		}),
 	oracle: { kind: "second-implementation", name: "each arm's members, written by hand per case" },

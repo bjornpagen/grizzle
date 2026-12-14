@@ -79,13 +79,18 @@ export interface JsonCheck {
 	 * A claims sum's value: each arm read in order (its name and its reader), the first whose every member reads is the
 	 * value, decided once; the input bytes a refused arm read are not charged. No arm reading is refused, naming them.
 	 */
-	readonly firstArm: <A>(arms: NonEmpty<readonly [string, (c: JsonCheck) => A]>) => A
+	readonly firstArm: <const Arms extends NonEmpty<readonly [string, (c: JsonCheck) => object]>>(arms: Arms) => ArmOf<Arms>
 	/** A bidirectional page's request: its start also `Last` or `Before cursor`. */
 	readonly pageBidirectional: <I>(
 		json: Json,
 		read: (e: Json, c: JsonCheck) => I
 	) => PageRequest<I, "Bidirectional">
 }
+
+/** A claims sum's value: one of its arms' members, tagged by the arm's name (a union over the arms). */
+export type ArmOf<Arms extends ReadonlyArray<readonly [string, (c: JsonCheck) => object]>> = {
+	readonly [K in keyof Arms]: Arms[K] extends readonly [infer T, (c: JsonCheck) => infer V] ? { readonly tag: T } & V : never
+}[number]
 
 const stringOf = (json: Json, path: Path): string =>
 	typeof json === "string" ? json : refuse(path, "a string")
@@ -183,15 +188,17 @@ const readerOf = (budget: { spent: number; readonly max: number }): JsonCheck =>
 				onSome: (arm) => arm(object, c)
 			})
 		},
-		firstArm: <A>(arms: NonEmpty<readonly [string, (c: JsonCheck) => A]>): A => {
-			const tried = (rest: ReadonlyArray<readonly [string, (c: JsonCheck) => A]>): A => {
+		firstArm: <const Arms extends NonEmpty<readonly [string, (c: JsonCheck) => object]>>(arms: Arms): ArmOf<Arms> => {
+			const tried = (rest: ReadonlyArray<readonly [string, (c: JsonCheck) => object]>): ArmOf<Arms> => {
 				const [arm, ...later] = rest
 				if (arm === undefined) {
 					return refuse([], `the claims of one of its arms (${Arr.join(Arr.map(arms, ([name]) => name), ", ")})`)
 				}
 				const spent = budget.spent
 				try {
-					return arm[1](c)
+					const members = arm[1](c)
+					const tagged: unknown = { tag: arm[0], ...members }
+					return tagged as ArmOf<Arms>
 				} catch (thrown) {
 					if (!isRefusal(thrown)) throw thrown
 					budget.spent = spent
@@ -306,6 +313,33 @@ export const canonical = (entries: ReadonlyArray<readonly [string, Json]>): stri
 			)
 		)
 	)
+
+/**
+ * A claims sum's canonical JSON (the prologue's): the entries its decoded arm's writer answers, dispatched by the
+ * claims' `tag` (the arm the decoder chose), sorted as `canonical` sorts them. An arm holds exactly its own members, so
+ * a member of another arm is never written.
+ */
+export const canonicalArm = <V extends { readonly tag: string }>(
+	value: V,
+	arms: {
+		readonly [T in V["tag"]]: (arm: Extract<V, { readonly tag: T }>) => ReadonlyArray<readonly [string, Json]>
+	}
+): string => {
+	const arm: unknown = Reflect.get(arms, value.tag)
+	if (typeof arm !== "function") {
+		throw wire.unreadable(`no claims arm ${value.tag}`)
+	}
+	const written: unknown = Reflect.apply(arm, undefined, [value])
+	if (!isEntries(written)) {
+		throw wire.unreadable(`the claims arm ${value.tag} answered no entries`)
+	}
+	return canonical(written)
+}
+
+/** Whether an arm answered entries: pairs of a key and a JSON value. */
+const isEntries = (value: unknown): value is ReadonlyArray<readonly [string, Json]> =>
+	Arr.isArray(value) &&
+	Arr.every(value, (entry: unknown) => Arr.isArray(entry) && entry.length === 2 && typeof entry[0] === "string" && isJson(entry[1]))
 
 /** A sum value's JSON, dispatched by its `tag` to its arm (generated code holds no conditional). */
 export const sumOf = <V extends { readonly tag: string }>(
