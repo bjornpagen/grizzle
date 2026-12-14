@@ -756,9 +756,98 @@ assemble d s gds rds = do
            (zipWith (\(st, en), es => MkGroupGraph st en es) groupParts groupEdges) rootGraphs pools d.pauseHandles)
 
 ||| Reads and checks one flow of the description: its kinds' signatures, then its graph over them.
+-- Erasure --------------------------------------------------------------------------------------------------------
+
+||| The installation's erasable identities as den reads them: each erasable lock group's identity (a refinement) with
+||| its group, and every sum, whose arms may hold one. A name is one declaration of the installation, so a payload
+||| type's name is the declaration it is.
 export
-checkFlow : (at : JsonPath) -> FlowDesc -> Outcome CheckedFlow
-checkFlow at d = case go of
+record Erasables where
+  constructor MkErasables
+  identities : List (Name, Name)
+  sums : List SumTypeDesc
+
+||| The erasable identities of an installation's layers.
+export
+erasablesOf : NonEmpty SchemaDesc -> Erasables
+erasablesOf ss = MkErasables (concatMap groups (neToList ss)) (concatMap (.sums) (neToList ss))
+  where
+    groups : SchemaDesc -> List (Name, Name)
+    groups s = concatMap (\g => case g.retention of
+                 RetentionErasable i _ => [(i, g.name)]
+                 RetentionKept => []) s.lockGroups
+
+||| The erasable group whose identity a type holds: the identity's refinement, or a sum an arm of which holds it, at
+||| any depth below the sums' count (deeper, a sum would hold itself, which the catalogue refuses).
+heldGroup : Erasables -> TypeDesc -> Lookup Name
+heldGroup es = go (length es.sums)
+  where
+    go : Nat -> TypeDesc -> Lookup Name
+    go _ (TypeRefinement n) = case findFirst (\(i, _) => i == n) es.identities of
+      Found (_, g) => Found g
+      Missing => Missing
+    go (S k) (TypeSum n) = case findFirst (\s => s.name == n) es.sums of
+      Found s => firstFound (firstFound (\a => go k a.type) . (.attributes)) (neToList s.arms)
+      Missing => Missing
+    go _ _ = Missing
+
+attributeGroup : Erasables -> AttributeType -> Lookup Name
+attributeGroup es (Typed t) = heldGroup es t
+attributeGroup _ (Handles _) = Missing
+
+payloadGroup : Erasables -> Payload -> Lookup Name
+payloadGroup es (Flat a) = attributeGroup es a.type
+payloadGroup es (Sequence _ (SeqValue t)) = attributeGroup es t
+payloadGroup es (Sequence _ (SeqTuple as)) = firstFound (attributeGroup es . (.type)) (neToList as)
+payloadGroup es (Tagged _ arms) = firstFound (firstFound (attributeGroup es . (.type)) . (.attributes)) (neToList arms)
+
+||| No field of a value holds an erasable identity: den's rows outlive every erase (they stay in den's own graph), so a
+||| flow carries what names a row of the group's relations, never the identity.
+valueErasure : Erasables -> FlowSite -> Value -> Check ()
+valueErasure es site v = each field v.fields
+  where
+    field : Payload -> Check ()
+    field p = case payloadGroup es p of
+      Found g => refuse (CarriesErasable site (payloadName p) g)
+      Missing => Right ()
+
+failureErasure : Erasables -> FlowSite -> Failure -> Check ()
+failureErasure _ _ NeverFails = Right ()
+failureErasure es site (FailsWith v) = valueErasure es site v
+
+finishErasure : Erasables -> FlowSite -> Finish -> Check ()
+finishErasure es site f = do
+  valueErasure es site f.output
+  failureErasure es site f.failure
+
+||| Every payload of a flow, each kind's input, output and typed failure, a derived root's key, and each finish's:
+||| none holds an erasable identity.
+checkErasure : Erasables -> Flow -> Check ()
+checkErasure es f = do
+    each task (toList f.sigs.tasks)
+    each group (toList f.sigs.groups)
+    each root (toList f.sigs.roots)
+  where
+    task : TaskKind -> Check ()
+    task t = do
+      valueErasure es (SiteTask t.name) t.input
+      valueErasure es (SiteTask t.name) t.output
+      failureErasure es (SiteTask t.name) t.failure
+    group : GroupKind -> Check ()
+    group g = do
+      valueErasure es (SiteGroupStart g.name) g.input
+      finishErasure es (SiteGroupFinish g.name) g.finish
+    root : RootKind -> Check ()
+    root r = do
+      valueErasure es (SiteRootStart r.name) r.input
+      case r.entry of
+        Commanded _ (Derived key _) => valueErasure es (SiteRootStart r.name) (MkValue (map Flat (neToList key)))
+        _ => Right ()
+      finishErasure es (SiteRootFinish r.name) r.finish
+
+export
+checkFlow : Erasables -> (at : JsonPath) -> FlowDesc -> Outcome CheckedFlow
+checkFlow es at d = case go of
     Left r => Refused (MkNonEmpty (denRefusal at d.name r) [])
     Right f => Done (MkCheckedFlow f MkFlowChecked)
   where
@@ -780,6 +869,7 @@ checkFlow at d = case go of
       checkOwnership f
       checkFinishes f
       checkStartsAcyclic f
+      checkErasure es f
       Right f
 
 -- An installation's flows ----------------------------------------------------------------------------------------
@@ -846,8 +936,8 @@ badPrecondition fs = case direct fs of
 ||| Reads and checks an installation's flows: each flow, then that their stems are prefix-free and their
 ||| preconditions acyclic. Each refusal is at the path of the flow it is about.
 export
-checkFlows : List (JsonPath, FlowDesc) -> Outcome CheckedFlows
-checkFlows ds = collect ds []
+checkFlows : Erasables -> List (JsonPath, FlowDesc) -> Outcome CheckedFlows
+checkFlows es ds = collect ds []
   where
     whole : List (JsonPath, CheckedFlow) -> Outcome CheckedFlows
     whole cs =
@@ -859,7 +949,7 @@ checkFlows ds = collect ds []
           Missing => Done (MkCheckedFlows (map snd cs) MkDistinctStems MkPreconditionsAcyclic)
     collect : List (JsonPath, FlowDesc) -> List (JsonPath, CheckedFlow) -> Outcome CheckedFlows
     collect [] acc = whole (reverse acc)
-    collect ((at, d) :: rest) acc = case checkFlow at d of
+    collect ((at, d) :: rest) acc = case checkFlow es at d of
       Done c => collect rest ((at, c) :: acc)
       Refused rs => Refused rs
       Internal ice => Internal ice

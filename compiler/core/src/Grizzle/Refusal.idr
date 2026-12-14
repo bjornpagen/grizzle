@@ -910,6 +910,10 @@ data FlowRefusal : Type where
   BadAwait : (task : Name) -> (relation : Name) -> FlowRefusal
   StemsMeet : (flow : Name) -> (other : Name) -> FlowRefusal
   BadPrecondition : (root : Name) -> (fault : PreconditionFault) -> FlowRefusal
+  ||| A payload field whose type holds an erasable lock group's identity (the identity's refinement, or a sum an arm of
+  ||| which holds it): den keeps its rows past the group's erase, so a flow carries what names a row of the group's
+  ||| relations, read and written through the app's own programs, never the identity.
+  CarriesErasable : (site : FlowSite) -> (field : Name) -> (group : Name) -> FlowRefusal
 
 ||| PostgreSQL 19's system columns: names every table holds, which no attribute of a stored relation may take.
 public export

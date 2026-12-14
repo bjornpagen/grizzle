@@ -94,7 +94,9 @@ cases =
   , MkCase "fixtures/pool-carved.desc" "golden/pool-carved/"
   , MkCase "fixtures/tagged-reserved.desc" "golden/tagged-reserved/"
   , MkCase "fixtures/reserved-caseless.desc" "golden/reserved-caseless/"
-  , MkCase "fixtures/names-meet-composed.desc" "golden/names-meet-composed/" ]
+  , MkCase "fixtures/names-meet-composed.desc" "golden/names-meet-composed/"
+  , MkCase "fixtures/carries-erasable.desc" "golden/carries-erasable/"
+  , MkCase "fixtures/carries-erasable-sum.desc" "golden/carries-erasable-sum/" ]
 
 -- A refusal's line: its code, where it lands (an author's node: where a refusal at a node den inserted is relocated
 -- to, with the inserted node it was raised at), and its message. Every location constructor is spelled.

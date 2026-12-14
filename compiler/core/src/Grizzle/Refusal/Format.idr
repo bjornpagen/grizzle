@@ -277,6 +277,7 @@ flowDoc (BadBind site b) = flowSiteDoc site <+> bindDoc b
 flowDoc (BadAwait t rel) = named t <+> " awaits " <+> named rel <+> " by a key no flat input field binds once"
 flowDoc (StemsMeet a b) = "the flows " <+> named a <+> " and " <+> named b <+> " would name one relation alike"
 flowDoc (BadPrecondition r p) = "the precondition of " <+> named r <+> " " <+> flowPreconditionDoc p
+flowDoc (CarriesErasable site f g) = flowSiteDoc site <+> " carries the identity of the erasable lock group " <+> named g <+> " in its field " <+> named f <+> ", which den would keep past its erase"
 
 ||| A stable builtin, as PostgreSQL spells the cast it is.
 public export

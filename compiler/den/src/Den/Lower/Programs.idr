@@ -717,7 +717,7 @@ export
 expandFlows : SemanticDesc -> Outcome Expanded
 expandFlows d = case flowPaths d of
   [] => Done (MkExpanded d (MkOrigin []) [])
-  (p :: ps) => checkFlows (p :: ps) `andThen` \cs =>
+  (p :: ps) => checkFlows (erasablesOf (layerList d)) (p :: ps) `andThen` \cs =>
     let MkNonEmpty l ls = indexedLayers d in
     layer l cs.flows `andThen` \(((s0, o0), m0), remaining) =>
     layers ls remaining `andThen` \(rest, origin, ms) =>
