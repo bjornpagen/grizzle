@@ -57,60 +57,61 @@ quoteJson s = pack (reverse ('"' :: go (unpack s) ['"']))
     go [] acc = acc
     go (c :: cs) acc = go cs (escapeOnto c acc)
 
-||| A member printed: its name and its value's text pieces, reversed.
-record Printed where
-  constructor MkPrinted
-  memberName : String
-  pieces : List String
+||| Two member names in canonical order: by code point, which is the order of their UTF-8 bytes, whatever order the
+||| backend's own `String` comparison has.
+export
+compareNames : String -> String -> Ordering
+compareNames a b = go (unpack a) (unpack b)
+  where
+    go : List Char -> List Char -> Ordering
+    go [] [] = EQ
+    go [] (_ :: _) = LT
+    go (_ :: _) [] = GT
+    go (x :: xs) (y :: ys) = case compare (ord x) (ord y) of
+      EQ => go xs ys
+      o => o
 
-||| Merge sort of printed members by name (code point order, which is the order of the names' UTF-8 bytes), stable.
-sortMembers : List Printed -> List Printed
-sortMembers xs = mergeAll (length xs) (map (\x => [x]) xs)
-  where
-    merge : Nat -> List Printed -> List Printed -> List Printed
-    merge Z as bs = as ++ bs
-    merge (S f) [] bs = bs
-    merge (S f) as [] = as
-    merge (S f) (a :: as) (b :: bs) =
-      if memberName b < memberName a then b :: merge f (a :: as) bs else a :: merge f as (b :: bs)
-    pairs : List (List Printed) -> List (List Printed)
-    pairs (a :: b :: rest) = merge (length a + length b) a b :: pairs rest
-    pairs rest = rest
-    -- fuel: the number of runs halves each round
-    mergeAll : Nat -> List (List Printed) -> List Printed
-    mergeAll _ [] = []
-    mergeAll _ [run] = run
-    mergeAll Z runs = concat runs
-    mergeAll (S f) runs = mergeAll f (pairs runs)
+mutual
+  ||| A value with every object's members sorted by name: one pass, each object sorted once.
+  canonicalOrder : Json -> Json
+  canonicalOrder (JObject ms) = JObject (sortBy (\a, b => compareNames (fst a) (fst b)) (orderMembers ms))
+  canonicalOrder (JArray xs) = JArray (orderElements xs)
+  canonicalOrder v = v
 
-||| A value's text pieces pushed onto a reversed list of pieces: each piece is written once, then joined once.
-||| An object's members are printed first (structurally), then sorted by name.
-printOnto : Json -> List String -> List String
-printOnto (JString s) acc = quoteJson s :: acc
-printOnto (JInt n) acc = show n :: acc
-printOnto (JBool True) acc = "true" :: acc
-printOnto (JBool False) acc = "false" :: acc
-printOnto (JArray xs) acc = "]" :: elements xs ("[" :: acc)
-  where
-    elements : List Json -> List String -> List String
-    elements [] a = a
-    elements [x] a = printOnto x a
-    elements (x :: rest) a = elements rest ("," :: printOnto x a)
-printOnto (JObject ms) acc = "}" :: joined (sortMembers (printed ms)) ("{" :: acc)
-  where
-    printed : List (String, Json) -> List Printed
-    printed [] = []
-    printed ((k, x) :: rest) = MkPrinted k (printOnto x []) :: printed rest
-    joined : List Printed -> List String -> List String
-    joined [] a = a
-    joined [MkPrinted k t] a = t ++ (":" :: quoteJson k :: a)
-    joined (MkPrinted k t :: rest) a = joined rest ("," :: t ++ (":" :: quoteJson k :: a))
+  orderMembers : List (String, Json) -> List (String, Json)
+  orderMembers [] = []
+  orderMembers ((k, x) :: rest) = (k, canonicalOrder x) :: orderMembers rest
+
+  orderElements : List Json -> List Json
+  orderElements [] = []
+  orderElements (x :: rest) = canonicalOrder x :: orderElements rest
+
+mutual
+  ||| A value in canonical order, its text pieces pushed onto a reversed list: each piece is written once, and the
+  ||| pieces are joined once.
+  printOnto : Json -> List String -> List String
+  printOnto (JString s) acc = quoteJson s :: acc
+  printOnto (JInt n) acc = show n :: acc
+  printOnto (JBool True) acc = "true" :: acc
+  printOnto (JBool False) acc = "false" :: acc
+  printOnto (JArray xs) acc = "]" :: elementsOnto xs ("[" :: acc)
+  printOnto (JObject ms) acc = "}" :: membersOnto ms ("{" :: acc)
+
+  elementsOnto : List Json -> List String -> List String
+  elementsOnto [] a = a
+  elementsOnto [x] a = printOnto x a
+  elementsOnto (x :: rest) a = elementsOnto rest ("," :: printOnto x a)
+
+  membersOnto : List (String, Json) -> List String -> List String
+  membersOnto [] a = a
+  membersOnto [(k, x)] a = printOnto x (":" :: quoteJson k :: a)
+  membersOnto ((k, x) :: rest) a = membersOnto rest ("," :: printOnto x (":" :: quoteJson k :: a))
 
 ||| The canonical text: members sorted by name, no whitespace. An object's member names must be distinct (the reader
 ||| refuses duplicates, and every writer builds objects of distinct names).
 export
 printJson : Json -> String
-printJson v = fastConcat (reverse (printOnto v []))
+printJson v = fastConcat (reverse (printOnto (canonicalOrder v) []))
 
 ||| The canonical text's UTF-8 bytes.
 export
@@ -335,7 +336,7 @@ mutual
   strictMembers (S f) revPath ('"' :: input) off acc = case strictString revPath input (S off) of
     Refuse p m => Refuse p m
     Took k rest o =>
-      if (case acc of { ((p, _) :: _) => k <= p; [] => False })
+      if (case acc of { ((p, _) :: _) => compareNames k p /= GT; [] => False })
         then refuseAt (AtKey k :: revPath) off "a member out of order or repeated (names ascend by their UTF-8 bytes)"
         else case rest of
           (':' :: r) => case strictValue f (AtKey k :: revPath) r (S o) of
