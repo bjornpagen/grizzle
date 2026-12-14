@@ -13,6 +13,7 @@ import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Emit.TsAst
 import Grizzle.Emit.Codecs
+import Grizzle.Emit.Js
 import Den.Lower.Manifest
 import Den.Flow
 
@@ -38,22 +39,22 @@ tagged : String -> List (PropKey, Typed) -> Typed
 tagged tag ms = record' (("tag", (EString tag, TLitString tag)) :: ms)
 
 ||| The module's program named `n`: its export and its type; a program the module does not hold is an ICE.
-programIn : List (ProgramSpec ev) -> Name -> Outcome Typed
-programIn ps n = case findFirst (\p => programName p == n.text) ps of
-  Found p => mapOutcome (\t => (EName t, programType p)) (nameOf (exportName p))
+programIn : List (Served ev) -> Name -> Outcome Typed
+programIn ps n = case findFirst (\s => programName s.spec == n.text) ps of
+  Found s => mapOutcome (\t => (EName t, programType s.spec s.logins)) (nameOf (exportName s.spec))
   Missing => ice (Missed (LookupMember MProgram WholeInstallation))
 
-endOf : List (ProgramSpec ev) -> EndPrograms -> Outcome Typed
+endOf : List (Served ev) -> EndPrograms -> Outcome Typed
 endOf ps (Whole p) = mapOutcome (\x => tagged "Whole" [("program", x)]) (programIn ps p)
 endOf ps (ByArm fld arms) =
   mapOutcome (\xs => tagged "ByArm" [("field", (EString fld.text, TLitString fld.text)), ("arms", record' xs)])
     (gatherAll (\(t, p) => mapOutcome (propKey t.text,) (programIn ps p)) (neToList arms))
 
-failOf : List (ProgramSpec ev) -> FailEnd -> Outcome Typed
+failOf : List (Served ev) -> FailEnd -> Outcome Typed
 failOf ps (Bare p) = mapOutcome (\x => tagged "Bare" [("program", x)]) (programIn ps p)
 failOf ps (Typed e) = mapOutcome (\x => tagged "Typed" [("end", x)]) (endOf ps e)
 
-kindOf : List (ProgramSpec ev) -> KindManifest -> Outcome (PropKey, Typed)
+kindOf : List (Served ev) -> KindManifest -> Outcome (PropKey, Typed)
 kindOf ps k = both (programIn ps k.due) (both (endOf ps k.done) (failOf ps k.failed))
   `andThen` \(q, (d, f)) => Done (propKey k.kind.text, record' [("due", q), ("done", d), ("failed", f)])
 
@@ -62,7 +63,7 @@ maskOf : CronField valid -> Typed
 maskOf f = (EBigint (cast f.mask), TBigint)
 
 ||| A scheduled root: its name, its request program, its cron's masks and its members.
-scheduleOf : List (ProgramSpec ev) -> ScheduleManifest -> Outcome Typed
+scheduleOf : List (Served ev) -> ScheduleManifest -> Outcome Typed
 scheduleOf ps s = mapOutcome (\req => record'
     [ ("root", (EString s.root.text, TString)), ("request", req)
     , ("cron", record' [ ("minute", maskOf s.cron.minute), ("hour", maskOf s.cron.hour)
@@ -73,7 +74,7 @@ scheduleOf ps s = mapOutcome (\req => record'
 
 ||| The manifest of a flow, exported as `exported` (the flow's own export name), over its module's programs.
 export
-manifestDecl : List (ProgramSpec ev) -> (exported : Name) -> FlowManifest -> Outcome TsDecl
+manifestDecl : List (Served ev) -> (exported : Name) -> FlowManifest -> Outcome TsDecl
 manifestDecl ps exported m =
   both (gatherAll (\(k, n) => mapOutcome (propKey k,) (programIn ps n)) fixed) (both (gatherAll (kindOf ps) m.kinds) (gatherAll (scheduleOf ps) m.schedules))
   `andThen` \(fs, (ks, ss)) => let (e, t) = record' (fs ++ [("kinds", record' ks), ("schedules", (frozen (EArray (map fst ss)), TTuple (map snd ss)))]) in
