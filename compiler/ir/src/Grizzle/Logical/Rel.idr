@@ -482,7 +482,7 @@ data ViewTerm : Type where
   ||| A literal by its key, and whether that key is its value's class (`litKeyCanonical`).
   ViewConst : (constKey : String) -> (canonical : Bool) -> ViewTerm
   ViewParam : (name : String) -> (tyKey : String) -> ViewTerm
-  ViewClaim : (claims : String) -> (field : String) -> ViewTerm
+  ViewClaim : ClaimSpec -> ViewTerm
   ViewApp : (fn : String) -> List ViewTerm -> ViewTerm
   ViewOpaque : (key : String) -> ViewTerm
 
@@ -520,7 +520,7 @@ mutual
   viewTerm n (ECol r c) = viewCol n (rowPos r) (colPos c)
   viewTerm _ (ELit t v) = ViewConst (litKey t v) (litKeyCanonical t v)
   viewTerm _ (EParam nm t) = ViewParam nm (scalarTyKey t)
-  viewTerm _ (EClaim c f _) = ViewClaim c f
+  viewTerm _ (EClaim c) = ViewClaim c
   -- Congruence closure relates an application by its arguments only where the function is immutable and congruent
   -- under `=` (Registry.fnCongruence): `a = b` says nothing of `a::text` and `b::text` when a is 1.0 and b 1.00.
   viewTerm n e@(EApply f as) = case (fnVolatility f, fnCongruence f) of

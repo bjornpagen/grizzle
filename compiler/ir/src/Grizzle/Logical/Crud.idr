@@ -53,13 +53,14 @@ grantOf p =
       refuse c = Refused (MkNonEmpty (notYet at c) [])
       every : List String
       every = map columnName (neToList (columns p.relation))
-      grant : PolicyRule s p.relation o -> Outcome (DeclPath, String, Grant)
-      grant (ReadRule cs EveryRow) =
-        if sameNames (map columnName (neToList cs)) every then Done (who, r, ReadAll)
-        else refuse "generated programs of a read policy over some attributes"
-      grant (ReadRule _ (RowsWhere _ _)) = refuse "generated programs of a read policy restricted by a predicate"
-      grant (InsertRule EveryRow) = Done (who, r, InsertAll)
-      grant (InsertRule (RowsWhere _ _)) = refuse "generated programs of an insert policy restricted by a predicate"
+      grant : PolicyRule s p.principal p.relation o -> Outcome (DeclPath, String, Grant)
+      grant (ReadRule cs rows) = case rowsView rows of
+        AllOf => if sameNames (map columnName (neToList cs)) every then Done (who, r, ReadAll)
+                 else refuse "generated programs of a read policy over some attributes"
+        Restricted _ _ _ => refuse "generated programs of a read policy restricted by a predicate"
+      grant (InsertRule rows) = case rowsView rows of
+        AllOf => Done (who, r, InsertAll)
+        Restricted _ _ _ => refuse "generated programs of an insert policy restricted by a predicate"
       grant (UpdateRule _ _ _) = refuse "generated update programs"
       grant (DeleteRule _) = refuse "generated delete programs" in
   grant (policyRule p.policy)

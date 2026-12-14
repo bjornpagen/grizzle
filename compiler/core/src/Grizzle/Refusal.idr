@@ -432,6 +432,8 @@ data RefusalKind : Type where
   AccessRefused : (role : DeclPath) -> (program : DeclPath) -> (reason : AccessReason) -> RefusalKind
   ||| A policy reading a claim its claims declaration does not hold.
   ClaimNotDeclared : (claims : String) -> (claim : String) -> RefusalKind
+  ||| A policy or program reading claims its principal does not hold.
+  ClaimsNotHeld : (holder : DeclPath) -> (claims : QualName) -> RefusalKind
   -- GZ08xx: endpoints and flows
   ||| A den flow refused.
   FlowRefused : (flow : String) -> (refusal : FlowRefusal) -> RefusalKind
@@ -587,6 +589,7 @@ refusalCodes =
   , (710, "AccessRefused.UndeclaredRelease")
   , (711, "AccessRefused.UnguardedRelease")
   , (712, "ClaimNotDeclared")
+  , (713, "ClaimsNotHeld")
   , (801, "EndpointPathTwice")
   , (802, "EndpointProgramOutsidePrincipal")
   , (803, "EndpointPrincipalNotInLogin")
@@ -711,6 +714,7 @@ refusalCodeNumber (AccessRefused _ _ (AppToolWrites _)) = coded 709 "AccessRefus
 refusalCodeNumber (AccessRefused _ _ (UndeclaredRelease _)) = coded 710 "AccessRefused.UndeclaredRelease" Refl Refl
 refusalCodeNumber (AccessRefused _ _ (UnguardedRelease _)) = coded 711 "AccessRefused.UnguardedRelease" Refl Refl
 refusalCodeNumber (ClaimNotDeclared _ _) = coded 712 "ClaimNotDeclared" Refl Refl
+refusalCodeNumber (ClaimsNotHeld _ _) = coded 713 "ClaimsNotHeld" Refl Refl
 refusalCodeNumber (EndpointPathTwice _) = coded 801 "EndpointPathTwice" Refl Refl
 refusalCodeNumber (EndpointProgramOutsidePrincipal _ _ _) = coded 802 "EndpointProgramOutsidePrincipal" Refl Refl
 refusalCodeNumber (EndpointPrincipalNotInLogin _ _ _) = coded 803 "EndpointPrincipalNotInLogin" Refl Refl

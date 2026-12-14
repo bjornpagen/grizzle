@@ -71,7 +71,7 @@ mutual
   factOf : Expr ctx t -> (ArgFact, List Unproved)
   factOf (ECol _ c) = (MkArgFact (tyInterval (colTy c)) False, [])
   factOf (EParam _ t) = (MkArgFact (tyInterval t) False, [])
-  factOf (EClaim _ _ t) = (MkArgFact (tyInterval t) False, [])
+  factOf (EClaim c) = (MkArgFact (tyInterval (claimType c)) False, [])
   factOf (ELit t (LitInteger n)) = (MkArgFact (if integral t then point n else tyInterval t) True, [])
   factOf (ELit t _) = (MkArgFact (tyInterval t) True, [])
   factOf ETransactionTime = (MkArgFact unbounded False, [])

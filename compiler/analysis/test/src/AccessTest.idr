@@ -20,6 +20,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
+import Grizzle.Name
 import Grizzle.Logical.Rel
 import Grizzle.Access.Views
 import Grizzle.Access.Terms
@@ -68,8 +69,13 @@ cmp op a b = applied (FnCompare op TyInt8) TyBool [MkAnyExpr TyInt8 a, MkAnyExpr
 divide : Expr ctx TyInt8 -> Expr ctx TyInt8 -> Expr ctx TyInt8
 divide a b = applied (FnArith Div TyInt8) TyInt8 [MkAnyExpr TyInt8 a, MkAnyExpr TyInt8 b]
 
+-- The claim C.org, an int8 field of a token's payload (a fixture spec: the checker mints real ones from HeldClaims).
 claim : Expr ctx TyInt8
-claim = EClaim "C" "org" TyInt8
+claim = case (userName "C", userName "org") of
+  (IsUserName c, IsUserName f) => case asTyped TyInt8 (MkAnyExpr _ (EClaim (mintClaimSpec (MkQualName (MkSchemaName "S") "C") c f (FromToken AtPayload) TyInt8))) of
+    IsTyped e => e
+    NotTyped _ => ELit TyInt8 (LitInteger 99)
+  _ => ELit TyInt8 (LitInteger 99)
 
 param : Expr ctx TyInt8
 param = EParam "p" TyInt8
@@ -128,7 +134,7 @@ mutual
       Found x => V x
       Missing => Fails
     Missing => Fails
-  eval _ _ (EClaim _ _ _) = V 1
+  eval _ _ (EClaim _) = V 1
   eval e _ (EParam _ _) = V e.p
   eval _ _ (ELit _ (LitInteger i)) = V i
   eval _ _ (ELit _ (LitBool b)) = boolV b

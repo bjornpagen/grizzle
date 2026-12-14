@@ -76,7 +76,7 @@ mutual
   rowLocal (ECol _ _) = IsRowLocal LocalCol
   rowLocal (ELit _ _) = IsRowLocal LocalLit
   rowLocal (EParam _ _) = NotRowLocal ReadsParameter
-  rowLocal (EClaim _ _ _) = NotRowLocal ReadsClaim
+  rowLocal (EClaim _) = NotRowLocal ReadsClaim
   rowLocal ETransactionTime = NotRowLocal ReadsTransactionTime
   rowLocal (ECall fn _ _) = NotRowLocal (CallsFunction fn)
   rowLocal (EApply f as) with (fnVolatility f) proof immutable
@@ -198,7 +198,7 @@ rowTermSqlOver cat h spellCol e _ = exprSql (MkSqlRender cat statement) e
     column (S _) _ = unreachableName
 
     statement : StatementSpelling
-    statement = MkStatementSpelling column (\_, _ => unreachableName) (\_, _, _ => Internal (MkIce "a claim in a row term: rowLocal admits none")) unreachableName
+    statement = MkStatementSpelling column (\_, _ => unreachableName) (\_ => unreachableName) unreachableName
 
 ||| A row term under bare columns of its own table (attribute i of row 0 is the column the catalogue spells for the
 ||| heading's i-th attribute): a table CHECK's predicate, a generated column's term.

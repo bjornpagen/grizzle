@@ -48,7 +48,7 @@ mutual
   exprMayCall : Expr ctx tp -> Bool
   exprMayCall (ECol _ _)           = False
   exprMayCall (EParam _ _)         = False
-  exprMayCall (EClaim _ _ _)       = False
+  exprMayCall (EClaim _)           = False
   exprMayCall (ELit _ _)           = False
   exprMayCall ETransactionTime     = False
   exprMayCall (EApply _ as)        = argsMayCall as

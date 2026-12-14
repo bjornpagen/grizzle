@@ -103,7 +103,7 @@ mutual
   colsOf (ESumMake _ _ as) = namedCols as
   colsOf (ECases x (MkCaseArm _ a) as) = colsOf x ++ colsOf a ++ armCols as
   colsOf (EParam _ _) = []
-  colsOf (EClaim _ _ _) = []
+  colsOf (EClaim _) = []
   colsOf (ELit _ _) = []
   colsOf ETransactionTime = []
 

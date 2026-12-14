@@ -198,8 +198,9 @@ export
 writeDecl : AdmittedWrite s -> Decl s DeclUpdateProgram
 writeDecl = (.decl)
 
-||| The claims declarations a program reads. STUB: none until the typed rules carry their claim terms (N-CONSTR's
-||| typeRules); a binding's ClaimsCovered then holds over them.
+||| The claims declarations a program reads: none, exactly, since a program's slice refuses every claim leaf at its node
+||| (shapeOf: NotImplemented) and Logical.Build types its terms in the scope that reads no claim. When the slice
+||| admits claim leaves, this is the set of claims its typed rules read, and a binding's ClaimsCovered holds over it.
 export
 queryClaims : AdmittedQuery s -> List (Decl s DeclClaims)
 queryClaims _ = []

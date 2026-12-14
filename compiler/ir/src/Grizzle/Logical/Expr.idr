@@ -6,6 +6,8 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Scalar.Registry
+import Grizzle.Name
+import public Grizzle.Logical.Claim
 
 %default total
 
@@ -172,8 +174,8 @@ mutual
   data Expr : List Heading -> ScalarTy -> Type where
     ECol : RowIx ctx h -> ColIx h tp -> Expr ctx tp
     EParam : (name : String) -> (tp : ScalarTy) -> Expr ctx tp
-    ||| A field of the caller's verified claims.
-    EClaim : (claims : String) -> (field : String) -> (tp : ScalarTy) -> Expr ctx tp
+    ||| A field of the caller's verified claims, as the check minted it from claims the principal holds.
+    EClaim : (c : ClaimSpec) -> Expr ctx (claimType c)
     ELit : (tp : ScalarTy) -> Literal -> Expr ctx tp
     ||| The writing transaction's transaction-time timestamp (one value per transaction, the database's clock).
     ETransactionTime : Expr ctx TyTimestamp
@@ -220,7 +222,7 @@ export
 exprTy : Expr ctx tp -> ScalarTy
 exprTy (ECol _ c) = colTy c
 exprTy (EParam _ t) = t
-exprTy (EClaim _ _ t) = t
+exprTy (EClaim c) = claimType c
 exprTy (ELit t _) = t
 exprTy ETransactionTime = TyTimestamp
 exprTy (EApply f _) = sigReturn (scalarSig f)
@@ -310,7 +312,9 @@ mutual
   keyParts : (ScalarTy -> ScalarTy) -> Expr ctx tp -> List String -> List String
   keyParts _ (ECol r c) acc = "c" :: natTok (rowPos r) :: natTok (colPos c) :: acc
   keyParts n (EParam nm t) acc = "p" :: tok nm :: tyTok n t :: acc
-  keyParts n (EClaim c f t) acc = "m" :: tok c :: tok f :: tyTok n t :: acc
+  keyParts n (EClaim c) acc =
+    let d = claimDeclaration c in
+    "m" :: tok (schemaText d.schema) :: tok d.name :: tok (userNameText (claimField c)) :: tyTok n (claimType c) :: acc
   keyParts n (ELit t v) acc = "l" :: tyTok n t :: (litKeyParts v ++ acc)
   keyParts _ ETransactionTime acc = "t" :: acc
   keyParts n (EApply (FnCast a b) as) acc =
@@ -469,7 +473,7 @@ mutual
   exprCols : Expr ctx tp -> List (Nat, Nat)
   exprCols (ECol r c) = [(rowPos r, colPos c)]
   exprCols (EParam _ _) = []
-  exprCols (EClaim _ _ _) = []
+  exprCols (EClaim _) = []
   exprCols (ELit _ _) = []
   exprCols ETransactionTime = []
   exprCols (EApply _ as) = argsCols as
@@ -513,7 +517,7 @@ mutual
   exprMask : Expr ctx tp -> ThinMask
   exprMask (ECol r _) = maskBit (rowPos r)
   exprMask (EParam _ _) = maskEmpty
-  exprMask (EClaim _ _ _) = maskEmpty
+  exprMask (EClaim _) = maskEmpty
   exprMask (ELit _ _) = maskEmpty
   exprMask ETransactionTime = maskEmpty
   exprMask (EApply _ as) = argsMask as
@@ -594,7 +598,7 @@ mutual
   thinExpr ThinId e = e
   thinExpr t (ECol r c) = ECol (thinRow t r) c
   thinExpr _ (EParam n tp) = EParam n tp
-  thinExpr _ (EClaim c f tp) = EClaim c f tp
+  thinExpr _ (EClaim c) = EClaim c
   thinExpr _ (ELit tp v) = ELit tp v
   thinExpr _ ETransactionTime = ETransactionTime
   thinExpr t (EApply f as) = EApply f (thinArgs t as)
@@ -667,7 +671,7 @@ mutual
     Pre r' => Strong (ECol r' c)
     NotInImage => ReadsDropped
   strengthenExpr _ (EParam n tp) = Strong (EParam n tp)
-  strengthenExpr _ (EClaim c f tp) = Strong (EClaim c f tp)
+  strengthenExpr _ (EClaim c) = Strong (EClaim c)
   strengthenExpr _ (ELit tp v) = Strong (ELit tp v)
   strengthenExpr _ ETransactionTime = Strong ETransactionTime
   strengthenExpr t (EApply f as) = case strengthenArgs t as of
@@ -858,7 +862,7 @@ mutual
   substExpr : Subst xs ys -> Expr xs tp -> Expr ys tp
   substExpr s (ECol r c) = substRow s r c
   substExpr _ (EParam n t) = EParam n t
-  substExpr _ (EClaim c f t) = EClaim c f t
+  substExpr _ (EClaim c) = EClaim c
   substExpr _ (ELit t v) = ELit t v
   substExpr _ ETransactionTime = ETransactionTime
   substExpr s (EApply f as) = EApply f (substArgs s as)

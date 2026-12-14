@@ -712,7 +712,7 @@ termOfView (ViewOuter r c) = TOuter (cast32 r) (cast32 c)
 termOfView (ViewConst k True) = TConst (Canonical k)
 termOfView (ViewConst k False) = TConst (Syntactic k)
 termOfView (ViewParam n t) = TParam n t
-termOfView (ViewClaim c f) = TClaim c f
+termOfView (ViewClaim c) = TClaim (claimsText c) (fieldText c)
 -- An application is an opaque term, by its function and its arguments' keys: one application of one function to the
 -- same argument terms is one value, but congruence (equal arguments, equal values) fails under PostgreSQL's `=` for
 -- functions that see more than a type's equality (numeric 1.0 = 1.00, yet their text and scale differ), so no
@@ -726,7 +726,7 @@ termOfView (ViewApp fn args) = TOpaque (termKey (ViewApp fn args))
       termKey (ViewOuter r c) = "o" ++ show r ++ "." ++ show c
       termKey (ViewConst k b) = (if b then "C" else "c") ++ framed k
       termKey (ViewParam n t) = "p" ++ framed n ++ framed t
-      termKey (ViewClaim c f) = "l" ++ framed c ++ framed f
+      termKey (ViewClaim c) = "l" ++ framed (claimsText c) ++ framed (fieldText c)
       termKey (ViewApp g bs) = "a" ++ framed g ++ show (length bs) ++ ":" ++ termKeys bs
       termKey (ViewOpaque k) = "x" ++ framed k
 

@@ -20,6 +20,7 @@ ddl/test/grizzle-ddl-refinement.ipkg run
 ddl/test/grizzle-ddl-tuple.ipkg built
 ir/test/grizzle-catalogue-test.ipkg run
 ir/test/grizzle-check-test.ipkg run
+ir/test/grizzle-claims-test.ipkg run
 ir/test/grizzle-ir-test.ipkg run
 ir/test/grizzle-logical-test.ipkg run
 ir/test/grizzle-refinement-test.ipkg run

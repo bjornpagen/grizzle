@@ -234,7 +234,7 @@ programFaults = MkTermFaults (\a => NotImplemented ("an attribute " ++ a ++ " it
 mkEnv : CheckedSchema -> String -> AttrAt -> Lookup Nat -> Lookup Nat -> TotalMap String ScalarTy -> TotalMap String Heading
      -> Lookup Nat -> JsonPath -> Env
 mkEnv cat layer atoms o r ps rps self at =
-  MkEnv (MkTermEnv InProgram (catalogResolver cat) programFaults layer atoms o r Missing ps rps at) cat self
+  MkEnv (MkTermEnv (InProgram ReadsNoClaim) (catalogResolver cat) programFaults layer atoms o r Missing ps rps at) cat self
 
 shiftPos : Nat -> Lookup Nat -> Lookup Nat
 shiftPos k (Found p) = Found (k + p)
@@ -1042,12 +1042,15 @@ buildPolicy p =
   let h = heading p.relation
       at = Check.Catalogue.declAt p.principal
       env = mkEnv s (schemaText (declName p.principal).schema) NoAtoms Missing Missing emptyMap emptyMap Missing at
-      rows : CheckedRows s p.relation -> Outcome PolicyRows
-      rows EveryRow = Done AllRows
-      rows (RowsWhere w e) = mapOutcome RowsWhere (buildRowPred ({ term.at := w } env) h e)
+      rows : CheckedRows s p.principal p.relation -> Outcome PolicyRows
+      rows cr = case rowsView cr of
+        AllOf => Done AllRows
+        -- typed in the scope of exactly the claims its admission resolved, each p's own
+        Restricted w e hs => mapOutcome RowsWhere
+          (buildRowPred ({ term.at := w, term.context := InProgram (heldScope p.principal hs) } env) h e)
       names : NonEmpty (Column s p.relation) -> List String
       names cs = map columnName (neToList cs)
-      armOf : PolicyRule s p.relation o -> Outcome PolicyArm
+      armOf : PolicyRule s p.principal p.relation o -> Outcome PolicyArm
       armOf (ReadRule cs u) = mapOutcome (ReadArm (names cs)) (rows u)
       armOf (InsertRule c) = mapOutcome InsertArm (rows c)
       armOf (UpdateRule cs u c) = andThen (rows u) (\u' => mapOutcome (UpdateArm (names (neMap callerColumn cs)) u') (rows c))

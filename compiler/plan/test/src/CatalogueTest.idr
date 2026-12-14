@@ -80,7 +80,7 @@ spellingOf cs cat = MkSpelling cat stmt (indexName cs) constraintName Grizzle.Dd
       Missing => Internal (MkIce ("no constraint " ++ q.name))
     stmt : DeclPath -> StatementSpelling
     stmt _ = MkStatementSpelling (\_, _ => EVar (spell (Variable 0))) (\_, _ => EVar (spell (Variable 1)))
-               (\_, _, _ => Internal (MkIce "a claim in the test spelling")) (EVar (spell (Variable 2)))
+               (\_ => EVar (spell (Variable 3))) (EVar (spell (Variable 2)))
 
 renderOf : CheckedSchema -> Outcome CatalogRender
 renderOf cs = andThen (user "timeback") (\root =>

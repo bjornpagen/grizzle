@@ -79,7 +79,7 @@ mutual
   effectsOf : Expr ctx t -> Effects
   effectsOf (ECol _ _) = Pure
   effectsOf (EParam _ _) = Pure
-  effectsOf (EClaim _ _ _) = Pure
+  effectsOf (EClaim _) = Pure
   effectsOf (ELit _ _) = Pure
   effectsOf ETransactionTime = Pure
   effectsOf (EApply f as) = joinEffects (raisesUnless (leakproofFn f)) (argsEffects as)
@@ -341,7 +341,7 @@ projTerms i (ProjCons e rest) = (i, MkProjected e) :: projTerms (S i) rest
 
 ||| The claim a term equals in every row, given the claim equalities its region's selection states.
 claimOfTerm : List ClaimEq -> Expr ctx t -> List (String, String, ScalarTy)
-claimOfTerm _ (EClaim k f t) = [(k, f, t)]
+claimOfTerm _ (EClaim k) = [(claimsText k, fieldText k, claimType k)]
 claimOfTerm eqs (ECol r c) = map (\q => (q.eqClaims, q.eqField, q.eqTy)) (filter (\q => andB (q.eqRow == rowPos r) (q.eqCol == colPos c)) eqs)
 claimOfTerm _ _ = []
 
@@ -380,7 +380,7 @@ newRowPins (MkChange _ th _ _ input guards asg) =
     fromInput = inputClaims input ++ concatMap guardClaims guards
 
     pinsOf : String -> Expr ctx t -> List Pin
-    pinsOf a (EClaim k f t) = [MkPin a k f t]
+    pinsOf a (EClaim k) = [MkPin a (claimsText k) (fieldText k) (claimType k)]
     pinsOf a (ECol r c) = if rowPos r == 0
       then map (\(_, (k, f, t)) => MkPin a k f t) (filter (\(i, _) => i == colPos c) fromInput) else []
     pinsOf _ _ = []

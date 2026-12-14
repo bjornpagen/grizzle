@@ -24,7 +24,7 @@ mutual
   exprCallsOnto : Expr ctx tp -> List String -> List String
   exprCallsOnto (ECol _ _) acc = acc
   exprCallsOnto (EParam _ _) acc = acc
-  exprCallsOnto (EClaim _ _ _) acc = acc
+  exprCallsOnto (EClaim _) acc = acc
   exprCallsOnto (ELit _ _) acc = acc
   exprCallsOnto ETransactionTime acc = acc
   exprCallsOnto (EApply _ as) acc = argsCallsOnto as acc

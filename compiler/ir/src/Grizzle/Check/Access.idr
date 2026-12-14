@@ -14,6 +14,7 @@ import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema
 import Grizzle.Check.Program
+import public Grizzle.Check.Claims
 
 %default total
 
@@ -32,13 +33,26 @@ refused (r :: rs) _ = Refused (MkNonEmpty r rs)
 -- ---------------------------------------------------------------------------------------------------------------
 -- Policies
 
-||| A policy's row condition: every row, or a condition typed over the relation's row and the principal's claims.
+||| A policy's row condition: every row, or a condition over the relation's row and the claims its principal p holds.
+||| Its constructors are private: checkPolicies alone builds one, so the claims a CheckedRows s p r reads are HeldClaims
+||| of that same p (each leaf resolved by Check.Claims.heldBy at admission), never another principal's.
+export
+data CheckedRows : (s : CheckedSchema) -> Decl s DeclPrincipal -> Decl s DeclRelation -> Type where
+  EveryRow : CheckedRows s p r
+  ||| STUB (its predicate's typing): held at its node with the claims it reads until N-CONSTR's Logical.Typing types it
+  ||| here, once; Logical.Build types it today, in the scope of exactly these claims (Check.Claims.heldScope).
+  RowsWhere : (at : JsonPath) -> ExprDesc -> List (HeldClaim s p) -> CheckedRows s p r
+
+||| A CheckedRows as its readers take it apart (they cannot build one).
 public export
-data CheckedRows : (s : CheckedSchema) -> Decl s DeclRelation -> Type where
-  EveryRow : CheckedRows s r
-  ||| STUB (its predicate): held as admitted at its node until N-CONSTR's Logical.Typing types it here, once; Access.Views
-  ||| types it today.
-  RowsWhere : (at : JsonPath) -> ExprDesc -> CheckedRows s r
+data RowsView : (s : CheckedSchema) -> Decl s DeclPrincipal -> Type where
+  AllOf : RowsView s p
+  Restricted : (at : JsonPath) -> ExprDesc -> (claims : List (HeldClaim s p)) -> RowsView s p
+
+export
+rowsView : CheckedRows s p r -> RowsView s p
+rowsView EveryRow = AllOf
+rowsView (RowsWhere at e hs) = Restricted at e hs
 
 ||| A column of r its caller writes: minted only where the catalogue states the column ByCaller.
 export
@@ -57,22 +71,22 @@ asCallerColumn c with (columnRole c) proof eq
   _ | ByCaller = Found (MkCallerColumn c eq)
   _ | _ = Missing
 
-||| What a policy grants, indexed by the operation it answers.
+||| What a policy of p grants, indexed by the operation it answers.
 public export
-data PolicyRule : (s : CheckedSchema) -> Decl s DeclRelation -> Op -> Type where
-  ReadRule : NonEmpty (Column s r) -> CheckedRows s r -> PolicyRule s r Read
-  InsertRule : CheckedRows s r -> PolicyRule s r Insert
-  UpdateRule : NonEmpty (CallerColumn s r) -> (visible : CheckedRows s r) -> (check : CheckedRows s r) -> PolicyRule s r Update
-  DeleteRule : CheckedRows s r -> PolicyRule s r Delete
+data PolicyRule : (s : CheckedSchema) -> Decl s DeclPrincipal -> Decl s DeclRelation -> Op -> Type where
+  ReadRule : NonEmpty (Column s r) -> CheckedRows s p r -> PolicyRule s p r Read
+  InsertRule : CheckedRows s p r -> PolicyRule s p r Insert
+  UpdateRule : NonEmpty (CallerColumn s r) -> (visible : CheckedRows s p r) -> (check : CheckedRows s p r) -> PolicyRule s p r Update
+  DeleteRule : CheckedRows s p r -> PolicyRule s p r Delete
 
 ||| One checked policy, indexed by its principal, relation and operation. Built by checkPolicies alone.
 export
 record Policy (s : CheckedSchema) (p : Decl s DeclPrincipal) (r : Decl s DeclRelation) (op : Op) where
   constructor MkPolicy
-  rule : PolicyRule s r op
+  rule : PolicyRule s p r op
 
 export
-policyRule : Policy s p r op -> PolicyRule s r op
+policyRule : Policy s p r op -> PolicyRule s p r op
 policyRule = (.rule)
 
 ||| A policy with its indices.
@@ -153,29 +167,30 @@ callerColumnsOf r at (MkNonEmpty c cs) =
       Found cc => Done cc
       Missing => Refused (neSingleton (refuseAt (at ++ [AtIndex j]) (AttributeNotCallerWritten (declName r) (columnName col))))
 
--- A rule's condition typed over r's row and the principal's claims.
-rowsOf : (s : CheckedSchema) -> (r : Decl s DeclRelation) -> List (Decl s DeclClaims) -> JsonPath -> PolicyTuplesDesc
-      -> Outcome (CheckedRows s r)
+-- A rule's condition over r's row and the claims p holds: each claim leaf resolved to a HeldClaim of p (Check.Claims),
+-- one not declared, not held or lacking its field refused at its node.
+rowsOf : (s : CheckedSchema) -> (p : Decl s DeclPrincipal) -> (r : Decl s DeclRelation) -> JsonPath -> PolicyTuplesDesc
+      -> Outcome (CheckedRows s p r)
 rowsOf _ _ _ _ PolicyAll = Done EveryRow
-rowsOf s r claims at (PolicyWhere e) = Done (RowsWhere at e)
+rowsOf s p r at (PolicyWhere e) = let here = at ++ [AtKey "predicate"] in mapOutcome (RowsWhere here e) (heldBy p here e)
 
 -- A rule checked at its operation, its relation's mode admitting it.
-ruleOf : (s : CheckedSchema) -> (r : Decl s DeclRelation) -> List (Decl s DeclClaims) -> JsonPath -> JsonPath
-      -> (rule : PolicyRuleDesc) -> Outcome (PolicyRule s r (opOf rule))
-ruleOf s r claims relAt at rule =
+ruleOf : (s : CheckedSchema) -> (p : Decl s DeclPrincipal) -> (r : Decl s DeclRelation) -> JsonPath -> JsonPath
+      -> (rule : PolicyRuleDesc) -> Outcome (PolicyRule s p r (opOf rule))
+ruleOf s p r relAt at rule =
   let mutable = case definition r of { BaseMutable _ _ => True; _ => False }
       notMutable : {0 a : Type} -> Outcome a
       notMutable = Refused (neSingleton (refuseAt relAt (RelationNotMutable (declName r)))) in
   case rule of
     RuleRead as u => andThen (columnsOf r (at ++ [AtKey "attributes"]) as) $ \cs =>
-      mapOutcome (ReadRule cs) (rowsOf s r claims (at ++ [AtKey "using"]) u)
-    RuleInsert k => mapOutcome InsertRule (rowsOf s r claims (at ++ [AtKey "check"]) k)
+      mapOutcome (ReadRule cs) (rowsOf s p r (at ++ [AtKey "using"]) u)
+    RuleInsert k => mapOutcome InsertRule (rowsOf s p r (at ++ [AtKey "check"]) k)
     RuleUpdate as u k => if not mutable then notMutable else
       andThen (columnsOf r (at ++ [AtKey "attributes"]) as) $ \cs =>
       andThen (callerColumnsOf r (at ++ [AtKey "attributes"]) cs) $ \ccs =>
-      andThen (rowsOf s r claims (at ++ [AtKey "using"]) u) $ \vis =>
-      mapOutcome (UpdateRule ccs vis) (rowsOf s r claims (at ++ [AtKey "check"]) k)
-    RuleDelete u => if not mutable then notMutable else mapOutcome DeleteRule (rowsOf s r claims (at ++ [AtKey "using"]) u)
+      andThen (rowsOf s p r (at ++ [AtKey "using"]) u) $ \vis =>
+      mapOutcome (UpdateRule ccs vis) (rowsOf s p r (at ++ [AtKey "check"]) k)
+    RuleDelete u => if not mutable then notMutable else mapOutcome DeleteRule (rowsOf s p r (at ++ [AtKey "using"]) u)
 
 -- One policy node checked: its principal and relation declared, its rule at its operation.
 checkPolicy : (s : CheckedSchema) -> (JsonPath, PolicyDesc) -> Outcome (JsonPath, SomePolicy s)
@@ -183,7 +198,7 @@ checkPolicy s (at, pol) =
   case (lookupDecl s DeclPrincipal pol.principal.text, lookupDecl s DeclRelation pol.relation.text) of
     (Found p, Found r) =>
       mapOutcome (\rule => (at, MkSomePolicy p r (opOf pol.rule) (MkPolicy rule)))
-        (ruleOf s r (principalClaims p) (at ++ [AtKey "relation"]) (at ++ [AtKey "rule"]) pol.rule)
+        (ruleOf s p r (at ++ [AtKey "relation"]) (at ++ [AtKey "rule"]) pol.rule)
     (pl, rl) => Refused' ((case pl of
                    Missing => [refuseAt (at ++ [AtKey "principal"]) (UnknownDeclaration DeclPrincipal pol.principal.text NoNearest)]
                    Found _ => [])
@@ -240,17 +255,10 @@ data ClaimsCovered : (program : List (Decl s DeclClaims)) -> (principal : List (
   NoClaimsLeft : ClaimsCovered [] held
   ClaimHeld : Elem c held -> ClaimsCovered cs held -> ClaimsCovered (c :: cs) held
 
--- Where a claims declaration stands in a list, or Missing.
-elemOf : (c : Decl s DeclClaims) -> (xs : List (Decl s DeclClaims)) -> Lookup (Elem c xs)
-elemOf _ [] = Missing
-elemOf c (x :: xs) = case decEqDecl c x of
-  Yes Refl => Found Here
-  No _ => mapLookup There (elemOf c xs)
-
 -- The program's claims covered, or the first one its principal lacks.
 covered : (cs : List (Decl s DeclClaims)) -> (held : List (Decl s DeclClaims)) -> Either (Decl s DeclClaims) (ClaimsCovered cs held)
 covered [] _ = Right NoClaimsLeft
-covered (c :: cs) held = case elemOf c held of
+covered (c :: cs) held = case elemOfClaims c held of
   Missing => Left c
   Found e => map (ClaimHeld e) (covered cs held)
 
@@ -345,8 +353,7 @@ principalBindings s pol progs p =
     bind : BoundProgram s progs -> DeclPath -> Outcome (Binding s pol progs)
     bind bp path = case covered (programClaimsOf bp) (principalClaimsOf p) of
       Right ok => Done (MkBinding p bp ok)
-      Left c => Refused (neSingleton (refuseAt (declAt p)
-                  (ClaimNotDeclared (declName c).name ("read by " ++ path.declName.name ++ ", not held by " ++ (declName p).name))))
+      Left c => Refused (neSingleton (refuseAt (declAt p) (ClaimsNotHeld (declPath p) (declName c))))
     -- a read of a relation is a policy's, no program's
     queryOf : ReadTarget s -> List (Decl s DeclQuery)
     queryOf (ReadsQuery q) = [q]

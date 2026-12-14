@@ -382,6 +382,8 @@ formatRefusalKind (NotRobust ws) =
     ++ "; put their relations in one lock group"
 formatRefusalKind (AccessRefused role program reason) = decl program ++ " of " ++ decl role ++ " " ++ accessText reason
 formatRefusalKind (ClaimNotDeclared c claim) = "the claims " ++ quoted c ++ " hold no claim " ++ quoted claim ++ "; declare it in " ++ quoted c
+formatRefusalKind (ClaimsNotHeld holder c) =
+  decl holder ++ " reads the claims " ++ qual c ++ ", which it does not hold; name them in its principal's claims, or read claims it holds"
 formatRefusalKind (EndpointPathTwice p) = "two endpoints are at the path " ++ quoted p ++ "; give each its own path"
 formatRefusalKind (EndpointProgramOutsidePrincipal e pr p) =
   decl e ++ " calls " ++ decl p ++ ", which its principal " ++ decl pr ++ " does not name; name it in the principal's reads or updates, or call another"

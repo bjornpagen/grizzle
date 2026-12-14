@@ -72,8 +72,8 @@ export
 claimEqOf : Expr ctx TyBool -> ClaimEqOf
 claimEqOf (EApply (FnCompare CmpEq t) args) =
   if not (isLeakproof (FnCompare CmpEq t)) then NotClaimEq else case argTerms args of
-    [MkArgTerm (ECol r c), MkArgTerm (EClaim k f _)] => StatesClaimEq (MkClaimEq (rowPos r) (colPos c) k f t)
-    [MkArgTerm (EClaim k f _), MkArgTerm (ECol r c)] => StatesClaimEq (MkClaimEq (rowPos r) (colPos c) k f t)
+    [MkArgTerm (ECol r c), MkArgTerm (EClaim k)] => StatesClaimEq (MkClaimEq (rowPos r) (colPos c) (claimsText k) (fieldText k) t)
+    [MkArgTerm (EClaim k), MkArgTerm (ECol r c)] => StatesClaimEq (MkClaimEq (rowPos r) (colPos c) (claimsText k) (fieldText k) t)
     _ => NotClaimEq
   where
     argTerms : Args ctx ts -> List (ArgTerm ctx)

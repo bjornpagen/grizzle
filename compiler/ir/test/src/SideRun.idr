@@ -140,7 +140,7 @@ rowHeading = case mkHeading rowQ [MkAttribute "a" TyInt8, MkAttribute "b" TyText
   _ => Missing
 
 scalarsOnly : TypeResolver
-scalarsOnly = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) (\_ => Missing)
+scalarsOnly = MkTypeResolver scalar (\_ => Missing) (\_ => Missing)
   where
     scalar : TypeDesc -> Outcome ScalarTy
     scalar (TypeScalar ScalarInt8) = Done TyInt8

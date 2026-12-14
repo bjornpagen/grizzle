@@ -1029,7 +1029,7 @@ data TermSource = SourceParam String | SourceClaim String | SourceCol Nat Nat | 
 
 sourceOf : Expr ctx tp -> TermSource
 sourceOf (EParam p _) = SourceParam p
-sourceOf (EClaim _ f _) = SourceClaim f
+sourceOf (EClaim c) = SourceClaim (fieldText c)
 sourceOf (ECol r c) = SourceCol (rowPos r) (colPos c)
 sourceOf _ = SourceOther
 

@@ -394,6 +394,16 @@ record PrincipalEntry (c : Counts) where
   reads : List (RawRead c)
   updates : List (Fin c.nUpdates)
 
+||| A claims declaration as the check decided it: its checked name, its fields, each by its checked name with its type,
+||| no name twice, in their declared order, and who states them (a token's payload or one of its claims, or the
+||| server's attestation).
+public export
+record ClaimsEntry where
+  constructor MkClaimsEntry
+  name : UserName
+  fields : NonEmpty (UserName, ScalarTy)
+  origin : ClaimOrigin
+
 -- An export of the emit map: its module and name, and the declaration's slot.
 record RawExport (c : Counts) where
   constructor MkRawExport
@@ -419,7 +429,7 @@ record CheckedSchema where
   enumerations : Vect header.counts.nEnumerations EnumEntry
   sums : Vect header.counts.nSums (NonEmpty (String, List (String, ScalarTy)))
   lockGroups : Vect header.counts.nLockGroups LockGroupEntry
-  claims : Vect header.counts.nClaims (NonEmpty (String, ScalarTy))
+  claims : Vect header.counts.nClaims ClaimsEntry
   principals : Vect header.counts.nPrincipals (PrincipalEntry header.counts)
   logins : Vect header.counts.nLogins (LoginEntry header.counts)
   psqlLogins : Vect header.counts.nPsqlLogins (NonEmpty (Fin header.counts.nPrincipals))
@@ -1003,9 +1013,10 @@ export
 sumArms : Decl s DeclSum -> NonEmpty (String, List (String, ScalarTy))
 sumArms (MkDecl s DeclSum i) = index i s.sums
 
+||| A claims declaration's entry: its fields and their origin, as the check decided them.
 export
-claimFields : Decl s DeclClaims -> NonEmpty (String, ScalarTy)
-claimFields (MkDecl s DeclClaims i) = index i s.claims
+claimsEntry : Decl s DeclClaims -> ClaimsEntry
+claimsEntry (MkDecl s DeclClaims i) = index i s.claims
 
 --------------------------------------------------------------------------------
 -- Principals and logins
@@ -1270,7 +1281,12 @@ nameRefusals d layers =
               (indexed s.lockGroups)
          ++ held "functions" (map (\(j, x) => (j, x.name)) (indexed s.functions))
          ++ concatMap (\(j, c) => userNameAt (at "claims" j) c.name.text
-              ++ concatMap (\(k, a) => userNameAt (at "claims" j ++ [AtKey "attributes", AtIndex k]) a.name.text) (neIndexed c.attributes))
+              ++ concatMap (\(k, a) => let fp = at "claims" j ++ [AtKey "attributes", AtIndex k] in
+                   userNameAt fp a.name.text
+                   ++ (case (asUser c.name.text, asUser a.name.text) of
+                         (Found cu, Found fu) => derivedAt fp a.name.text [ClaimAccessor ReaderClaims cu fu, ClaimAccessor WriterClaims cu fu]
+                         _ => []))
+                   (neIndexed c.attributes))
               (indexed s.claims)
          ++ concatMap (\(j, x) => let p = at "principals" j in
               userNameAt p x.name.text
@@ -1521,17 +1537,31 @@ sumArmsWith sc d = case d.arms of
       (Found a, Found as) => Found (a :: as)
       _ => Missing
 
--- A claims declaration's typed fields in their order: the one decision both the typer's resolver and the catalogue's
--- claims table read.
-claimFieldsWith : (TypeDesc -> Outcome ScalarTy) -> ClaimsDesc -> Lookup (NonEmpty (String, ScalarTy))
-claimFieldsWith sc d = case d.attributes of
-  MkNonEmpty a as => case (sc a.type, typedAttrsWith sc as) of
-    (Done t, Found ts) => Found (MkNonEmpty (a.name.text, t) ts)
-    _ => Missing
+-- A claims declaration decided: each field's type at its node, its names the checked UserNames the name rules admitted
+-- (refused there, so here a name that is none is an internal error), and its origin. Its fields are a set the reader
+-- holds canonical (strictly ascending), so no field is named twice.
+claimsEntryOf : TypeNames -> Layered ClaimsDesc -> Outcome ClaimsEntry
+claimsEntryOf tn (MkLayered layer p d) =
+  case (outcomes (map field (neIndexed d.attributes)), asUser d.name.text) of
+    (Done (f :: fs), Found u) => Done (MkClaimsEntry u (MkNonEmpty f fs) (originOf d.source))
+    (Done (_ :: _), Missing) => ice ("a claims name the name rules admitted is no UserName: " ++ d.name.text)
+    (Done [], _) => ice "a claims declaration of no field"
+    (Refused rs, _) => Refused rs
+    (Internal e, _) => Internal e
+  where
+    field : (Nat, AttributeDesc) -> Outcome (UserName, ScalarTy)
+    field (k, a) = andThen (typeOf tn (p ++ [AtKey "attributes", AtIndex k, AtKey "type"]) a.type) (\t =>
+      case asUser a.name.text of
+        Found u => Done (u, t.ty)
+        Missing => ice ("a claims field the name rules admitted is no UserName: " ++ a.name.text))
+    originOf : ClaimsSourceDesc -> ClaimOrigin
+    originOf (SourceToken AtPayload) = FromToken AtPayload
+    originOf (SourceToken (AtClaim n)) = FromToken (AtClaim n.text)
+    originOf SourceAttested = FromAttested
 
 -- The typer's resolver at check time, over the descriptions' types: every name it resolves is one the header declared.
-checkResolver : TypeNames -> List (Layered SumTypeDesc) -> List (Layered FnDesc) -> List (Layered ClaimsDesc) -> TypeResolver
-checkResolver tn sums fns claims = MkTypeResolver scalar entry function claimFieldsOf
+checkResolver : TypeNames -> List (Layered SumTypeDesc) -> List (Layered FnDesc) -> TypeResolver
+checkResolver tn sums fns = MkTypeResolver scalar entry function
   where
     scalar : TypeDesc -> Outcome ScalarTy
     scalar t = mapOutcome (.ty) (typeOf tn [] t)
@@ -1568,11 +1598,6 @@ checkResolver tn sums fns claims = MkTypeResolver scalar entry function claimFie
               HeadingOk h => Found (MkFunctionSig args (ReturnsRows h))
               AttributeTwice _ => Missing
             Missing => Missing
-
-    claimFieldsOf : String -> Lookup (List (String, ScalarTy))
-    claimFieldsOf n = case findFirst (\x => x.lDesc.name.text == n) claims of
-      Found x => mapLookup neToList (claimFieldsWith scalar x.lDesc)
-      Missing => Missing
 
 -- A relation's keys as heading positions, primary first: its primary key, then each key its layer declares on it.
 keysAt : Heading -> NonEmpty Name -> List ConstraintDesc -> String -> Lookup (NonEmpty (NonEmpty Nat))
@@ -2332,7 +2357,7 @@ typedAll f what (x :: xs) = case f x of
 
 -- The rest of the catalogue over its relations, once they are built.
 assemble : RootName -> (h : Header) -> TypeResolver -> Declarations -> (rels : Vect h.counts.nRelations (RelEntry h)) -> List (DecidedAt h)
-        -> (enums : List EnumEntry) -> (sums : List SumTypeDesc) -> (groups : List LockGroupEntry) -> (claims : List ClaimsDesc)
+        -> (enums : List EnumEntry) -> (sums : List SumTypeDesc) -> (groups : List LockGroupEntry) -> (claims : List ClaimsEntry)
         -> (principals : List (PrincipalEntry h.counts))
         -> (logins : List (LoginEntry h.counts)) -> (psqls : List (NonEmpty (Fin h.counts.nPrincipals)))
         -> (watched : List (WatchEntry h.counts)) -> (exported : List (RawExport h.counts))
@@ -2347,7 +2372,7 @@ assemble root h res ds rels decided enums sums groups claims principals logins p
       andThen (vectOfLength h.counts.nEnumerations enums) (\es =>
       andThen (andThen (typedAll (sumArmsWith res.scalarOf) "a sum's arms" sums) (vectOfLength h.counts.nSums)) (\ss =>
       andThen (vectOfLength h.counts.nLockGroups groups) (\gs =>
-      andThen (andThen (typedAll (claimFieldsWith res.scalarOf) "a claims declaration's fields" claims) (vectOfLength h.counts.nClaims)) (\cl =>
+      andThen (vectOfLength h.counts.nClaims claims) (\cl =>
       andThen (vectOfLength h.counts.nPrincipals principals) (\ps =>
       andThen (vectOfLength h.counts.nLogins logins) (\ls =>
       andThen (vectOfLength h.counts.nPsqlLogins psqls) (\qs =>
@@ -2413,9 +2438,9 @@ checkSchema input =
       counts = countsOf nm
       refs = map (.lDesc) lRefs
       sc = MkTypeNames ds refs lEnums
-      refinementEntries = map (refinementOf sc (checkResolver sc lSums lFns lClaims)) lRefs
+      refinementEntries = map (refinementOf sc (checkResolver sc lSums lFns)) lRefs
       sums = map (\x => the (Outcome ()) (Refused (MkNonEmpty (refuseAt x.lPath (NotImplemented "a sum type")) []))) lSums
-      claims = map (\x => the (Outcome ()) (Refused (MkNonEmpty (refuseAt x.lPath (NotImplemented "a claims declaration")) []))) lClaims
+      claims = map (claimsEntryOf sc) lClaims
       groups = map (lockGroupOf sc) lGroups
       constraints = checkConstraints layers refs lCons
       rootName = asUser d.root.text
@@ -2423,7 +2448,7 @@ checkSchema input =
               ++ (case rootName of { Found _ => []; Missing => userNameAt [AtKey "root"] d.root.text })
   in andThen (andThen (outcomes refinementEntries) (vectOfLength counts.nRefinements)) (\rv =>
      let h = MkHeader counts (namesOf nm) rv
-         cx = MkCtx sc lGroups (checkResolver sc lSums lFns lClaims) lCons
+         cx = MkCtx sc lGroups (checkResolver sc lSums lFns) lCons
          principals = map (principalOf h.counts ds) lPrincipals
          logins = map (loginOf h.counts ds) lLogins
          psqls = map (psqlLoginOf h.counts ds) lPsqls
@@ -2453,14 +2478,15 @@ checkSchema input =
                                      (zip (toList (allSlotsOf h.counts.nConstraints)) (zip lCons constraints)))) (\decidedAt =>
               andThen (relationsOf h decidedAt drafts) (\rels =>
               andThen (outcomes groups) (\gs =>
+              andThen (outcomes claims) (\cls =>
               andThen (outcomes principals) (\ps =>
               andThen (outcomes logins) (\ls =>
               andThen (outcomes psqls) (\qs =>
               andThen (outcomes watched) (\ws =>
               andThen (outcomes exported) (\ex =>
               andThen (assemble root h cx.resolver ds rels decidedAt (map (enumEntryOf . (.lDesc)) lEnums) (map (.lDesc) lSums) gs
-                                (map (.lDesc) lClaims) ps ls qs ws ex) (\s =>
-                mapOutcome (\a => (s ** a)) (admissionOf s lQueries lUpdates lEndpoints lFns policies)))))))))))))
+                                cls ps ls qs ws ex) (\s =>
+                mapOutcome (\a => (s ** a)) (admissionOf s lQueries lUpdates lEndpoints lFns policies))))))))))))))
   where
     mapV : Verdict a -> Verdict ()
     mapV (Accepted _) = Accepted ()
