@@ -21,6 +21,7 @@ import type {
 	Level,
 	Levels,
 	Nest,
+	NonEmpty,
 	Param,
 	PlanAdviceMode,
 	PlanVerdict
@@ -145,6 +146,46 @@ export const single = <A>(
 		throw new ChildNotOne({ child: j, parent: n, rows: to - from })
 	}
 	return decode(rowAt(nest.level, from), from, nest.level)
+}
+
+/**
+ * The rows of a read of cardinality AtLeastOne, decoded with their positions: the compiler proved at least one, so none
+ * is a defect of the module or the server, never an empty value.
+ */
+export const nonEmpty = <A>(
+	rows: ReadonlyArray<Cells>,
+	decode: (row: Cells, m: number) => A
+): NonEmpty<A> => {
+	const decoded = Arr.map(rows, (row, m) => decode(row, m))
+	if (!Arr.isReadonlyArrayNonEmpty(decoded)) {
+		throw wire.unreadable("a read of AtLeastOne answered no row")
+	}
+	return decoded
+}
+
+/**
+ * A child of cardinality AtLeastOne that holds no row for a parent row: the compiler proved it holds one at least, so
+ * this is a defect of the module or the server, never an empty value.
+ */
+export class ChildEmpty extends Data.TaggedError("ChildEmpty")<{
+	/** The child's position among its parent's children. */
+	readonly child: number
+	/** The parent row's position in its level. */
+	readonly parent: number
+}> {}
+
+/** The rows child `j` of `level` holds for its row `n`, of a child of cardinality AtLeastOne; none is ChildEmpty. */
+export const some = <A>(
+	level: Level,
+	j: number,
+	n: number,
+	decode: (row: Cells, m: number, level: Level) => A
+): NonEmpty<A> => {
+	const rows = many(level, j, n, decode)
+	if (!Arr.isReadonlyArrayNonEmpty(rows)) {
+		throw new ChildEmpty({ child: j, parent: n })
+	}
+	return rows
 }
 
 /**
