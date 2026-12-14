@@ -23,6 +23,8 @@ import Grizzle.Check.Schema.Side
 import Grizzle.Check.Schema.TupleConstraint
 import Grizzle.Check.Schema.Verdict
 import Grizzle.Logical.Build
+import Grizzle.Check.Installation
+import Grizzle.Desc.History
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Tuple
 import Grizzle.Logical.Typing
@@ -356,6 +358,4 @@ sideChecks = do
   pure (all id ([s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17] ++ ty))
   where
     logicalOf : (0 pg : Pg19Assumed) -> List ConstraintDesc -> Outcome LogicalSet
-    logicalOf pg cs = andThen ((checkSchema pg) (inputOf (describe cs))) (\(c ** adm) =>
-                     andThen (checkPolicies c adm) (\cp => andThen (admitPrograms c adm) (\ap =>
-                       andThen (checkBindings adm cp ap) (\cb => buildLogical c adm cp ap cb))))
+    logicalOf pg cs = mapOutcome installationLogical (checkInstallation pg Fresh (inputOf (describe cs)))

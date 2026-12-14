@@ -1524,11 +1524,11 @@ mutual
   planWith fuel i imports k =
     andThen (importViewsOf fuel (schemaOf (installationLogical i)) imports) (\iv =>
     andThen (entailConstraints (schemaOf (installationLogical i)) (installationLogical i)) (\plans =>
-    andThen (decideStorage (schemaOf (installationLogical i)) plans (installationLogical i)) (\sp =>
+    let sp = storagePlanOf (installationLogical i) in
     andThen (proveAccess plans sp (installationLogical i)) (\proofs =>
     andThen (spellingOf (schemaOf (installationLogical i)) (installationCodebook i)) (\spelling =>
     andThen (planCatalogue (installationLogical i) proofs spelling (indexName (schemaOf (installationLogical i))) iv) (\pc =>
-    k plans sp proofs spelling pc))))))
+    k plans sp proofs spelling pc)))))
 ||| The one lowering of a checked installation, the one the CLI's generate answers from and every test lowers by: its
 ||| constraint plans, storage, access proofs, spelling and planned catalogue, each derived once from the installation,
 ||| then its programs, objects and logins. The codebook is read once, before anything is spelled, so the plan's

@@ -23,6 +23,9 @@ import Grizzle.Check.Catalogue
 import Grizzle.Name
 import Grizzle.Logical.Rel
 import Grizzle.Desc.Interface
+import Grizzle.Check.Schema.KeySize
+import Grizzle.Analysis.Storage
+import Grizzle.Analysis.Storage.Input
 
 %default total
 
@@ -42,6 +45,27 @@ previousCodebook : History Codebook -> Codebook
 previousCodebook Fresh = emptyCodebook
 previousCodebook (Installed c) = c
 
+||| Whether a derived relation's whole row fits one btree entry (Check.Schema.KeySize's sizing of its declared heading's
+||| types), as a table keyed by its whole row must.
+rowFitOf : (0 pg : Pg19Assumed) -> SemanticDesc -> QualName -> RowFit
+rowFitOf pg d q =
+  let layers = neToList (layerList d)
+      refs = concatMap (.refinements) layers in
+  case concatMap (\l => if l.name.text == q.schema.schemaText then filter (\r => r.name.text == q.name) l.relations else []) layers of
+    (MkRelation _ (DefinitionDerived _ hd _ _) :: _) =>
+      if probeIndexFits (keyLimits pg) refs (map (.type) (neToList hd)) then RowFits else RowTooWide
+    _ => RowTooWide
+
+||| A checked schema's relations in logical IR and its one storage plan (Analysis.Storage), decided before any program is
+||| checked: each derived definition built first (it reads no program), then the decision over them and the programs'
+||| descriptions.
+export
+planStorage : (0 pg : Pg19Assumed) -> SemanticDesc -> (s : CheckedSchema) -> Admission s
+           -> Outcome (List (RelationIR s), StoragePlan)
+planStorage pg d s adm =
+  andThen (buildRelations s adm) (\rels =>
+    mapOutcome (\sp => (rels, sp)) (decideStorage s adm (rowFitOf pg d) (derivedDefinitions rels)))
+
 ||| Every refusal of the installation, or the installation checked, given its history. Policies, programs and the
 ||| codebook carried from the history are decided side by side, so no refusal of one hides another's; bindings and
 ||| the logical IR follow only when all three hold.
@@ -49,11 +73,11 @@ export
 checkInstallation : (0 pg : Pg19Assumed) -> History Codebook -> CompileInput -> Outcome CheckedInstallation
 checkInstallation pg h i = andThen (checkSchema pg i) (\(s ** adm) =>
   let pol = checkPolicies s adm
-      progs = admitPrograms s adm
       codes = nextCodebook (previousCodebook h) s
-  in andThen (both pol (both progs codes)) (\(cp, (ap, book)) =>
-       andThen (checkBindings adm cp ap) (\cb => andThen (buildLogical s adm cp ap cb) (\ls =>
-         mapOutcome (\st => MkCheckedInstallation ls st book) (checkStamps (schemaOf ls))))))
+  in andThen (planStorage pg i.description s adm) (\(rels, sp) =>
+     andThen (both pol (both (admitPrograms s adm sp) codes)) (\(cp, (ap, book)) =>
+       andThen (checkBindings adm cp ap) (\cb => andThen (buildLogical s adm rels sp cp ap cb) (\ls =>
+         mapOutcome (\st => MkCheckedInstallation ls st book) (checkStamps (schemaOf ls)))))))
 
 export
 installationSchema : CheckedInstallation -> CheckedSchema

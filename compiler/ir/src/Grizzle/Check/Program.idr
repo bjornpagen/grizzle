@@ -50,6 +50,8 @@ import Grizzle.Logical.Typing
 import Grizzle.Check.Claims
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Schema.Derived
+import Grizzle.Analysis.Storage
+import Grizzle.Analysis.Storage.Decide
 
 %default total
 
@@ -191,14 +193,17 @@ record CalledQuery where
   at : JsonPath
   desc : QueryDesc
 
-||| The named queries a program's rules read as atoms, each by its name, and how many more a rule may read through: the
-||| schema's count of queries less those the walk has read through, so a query read again (a cycle through the queries
-||| it reads) runs it out, and the walk ends.
+||| What a program's rules read through: the named queries they read as atoms, each by its name, and how many more a
+||| rule may read through: the schema's count of queries less those the walk has read through, so a query read again
+||| (a cycle through the queries it reads) runs it out, and the walk ends; and the derived relations stored.
 public export
 record ProgramQueries where
   constructor MkProgramQueries
   queryNamed : Name -> Lookup CalledQuery
   remaining : Nat
+  ||| The installation's storage plan (Analysis.Storage, decided once before any program): a derived relation it stores
+  ||| is a table, read as one; any other is read through its definition.
+  storage : StoragePlan
 
 ||| Where a rule stands, which decides the atoms it reads and the terms it writes: a program's rule (the slice: relation,
 ||| relation-parameter and named-query atoms, SliceTerm terms), a derived relation's rule (every term; a function's rows;
@@ -443,6 +448,10 @@ targetName (Into q _) = q
 truthHeading : (Heading r)
 truthHeading = MkHeading [] Refl
 
+-- A derived relation read through its definition: no table holds its rows.
+derivedAtomOf : (s : CheckedSchema) -> {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> (r : Decl (envOf s) KRelation) -> SomeAtom {r = rosterOf (envOf s)} renv cenv
+derivedAtomOf s r = MkSomeAtom (heading (envOf s) r) (AtomDerived (MkDerivedRef (declName (envOf s) r) (heading (envOf s) r) (keyPositions s r)))
+
 ||| What a rule reads rows from (an atom, or a semijoin's or antijoin's inner side), refused at its `source` node where
 ||| the environment points: a relation of the schema or a relation parameter, in every rule; a function's rows, or the
 ||| relation's own rows inside a recursive arm, in a derived relation's rule and a row predicate's.
@@ -454,8 +463,13 @@ atomOf env _ _ (SourceRelation n) = case lookupName (envNames env) KRelation (na
     ImportedFrom _ => case envSite env of
       ProgramRule _ => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))
       _ => notYet env ReadOfImported
-    -- no table holds a derived relation's rows: it is read through its definition
-    DerivedBody _ => Done (MkSomeAtom (heading (envOf s) r) (AtomDerived (MkDerivedRef (declName (envOf s) r) (heading (envOf s) r) (keyPositions s r))))
+    -- a derived relation the storage plan stores is the table holding its rows, which a program's rule reads as one;
+    -- any other has no table: it is read through its definition
+    DerivedBody _ => case envSite env of
+      ProgramRule qs => case storageOf qs.storage (declName (envOf s) r) of
+        Found (Stored _) => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))
+        _ => Done (derivedAtomOf s r)
+      _ => Done (derivedAtomOf s r)
     BaseInsertOnly _ => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))
     BaseMutable _ _ => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))
   Missing => refuse env (UnknownDeclaration DeclRelation (nameText n) NoNearest)
@@ -1075,19 +1089,21 @@ record DerivedAtom where
 -- A rule's atoms over derived relations whose definitions are rules `keep` takes (a program's rule only).
 derivedAtoms : {s : CheckedSchema} -> (Env s) -> (keep : NonEmpty RuleDesc -> Bool) -> List AtomDesc -> List DerivedAtom
 derivedAtoms env keep as = case envSite env of
-  ProgramRule _ => go Z as
+  ProgramRule qs => go qs.storage Z as
   _ => []
   where
-    go : Nat -> List AtomDesc -> List DerivedAtom
-    go _ [] = []
-    go i (MkAtom (SourceRelation n) bnds :: rest) = case lookupName (envNames env) KRelation (nameText n) of
-      Found r => case definition s r of
-        DerivedBody dr => case dr.body of
-          RelRules arms => if keep arms then MkDerivedAtom i n bnds arms :: go (S i) rest else go (S i) rest
-          _ => go (S i) rest
-        _ => go (S i) rest
-      Missing => go (S i) rest
-    go i (_ :: rest) = go (S i) rest
+    -- a stored one is read as its table (atomOf), never unfolded
+    go : StoragePlan -> Nat -> List AtomDesc -> List DerivedAtom
+    go _ _ [] = []
+    go sp i (MkAtom (SourceRelation n) bnds :: rest) = case lookupName (envNames env) KRelation (nameText n) of
+      Found r => case (definition s r, storageOf sp (declName (envOf s) r)) of
+        (_, Found (Stored _)) => go sp (S i) rest
+        (DerivedBody dr, _) => case dr.body of
+          RelRules arms => if keep arms then MkDerivedAtom i n bnds arms :: go sp (S i) rest else go sp (S i) rest
+          _ => go sp (S i) rest
+        _ => go sp (S i) rest
+      Missing => go sp (S i) rest
+    go sp i (_ :: rest) = go sp (S i) rest
 
 -- The terms a rule pins atom `k`'s attributes to that read no atom (a parameter or a literal): its bindings' and its
 -- selection's equality conjuncts, each with the attribute it pins.
@@ -2978,11 +2994,11 @@ admittedWrite ap d = findFirst (\w => w.decl == d) ap.writes
 ||| once, in one walk through its declaration and its node (Admission s: only checkInstallation runs this, before it
 ||| builds the checked installation), every program's refusals gathered.
 export
-admitPrograms : (s : CheckedSchema) -> Admission s -> Outcome (AdmittedPrograms s)
-admitPrograms c adm =
+admitPrograms : (s : CheckedSchema) -> Admission s -> StoragePlan -> Outcome (AdmittedPrograms s)
+admitPrograms c adm sp =
   let nt = admissionNames adm
       order = inclusionOrderOf c
-      called = MkProgramQueries (calledQuery nt) (length (declarations (envOf c) KQuery))
+      called = MkProgramQueries (calledQuery nt) (length (declarations (envOf c) KQuery)) sp
       qs = gatherAll (\d => let (p, q) = queryNode adm d in mapOutcome (\b => MkAdmittedQuery d b (programClaimsRead c nt (q.gates ++ exprClaims q.body ++ concatMap snd (inheritedGates c nt (namedRelations called (S called.remaining) (exprSources q.body)) (ReadLogical b.program))))) (queryProgram c nt called (declPath (envOf c) d) p q))
                      (declarations (envOf c) KQuery)
       ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\(x ** (f, bs)) => MkAdmittedWrite d x f bs (programClaimsRead c nt (w.gates ++ updateClaims w ++ concatMap snd (inheritedGates c nt (namedRelations called (S called.remaining) (updateSources w)) (WriteLogical x))))) (writeProgram c nt called order (declPath (envOf c) d) p w))

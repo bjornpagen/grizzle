@@ -22,16 +22,9 @@ modules = Grizzle.Access.Endpoint
         , Grizzle.Analysis.Confluence
         , Grizzle.Analysis.Cover
         , Grizzle.Analysis.Cycles
-        , Grizzle.Analysis.Delta
-        , Grizzle.Analysis.Delta.Shape
-        , Grizzle.Analysis.Delta.Term
         , Grizzle.Analysis.Entails
         , Grizzle.Analysis.Index
         , Grizzle.Analysis.LockId
         , Grizzle.Analysis.Robust
         , Grizzle.Analysis.RowOrder
-        , Grizzle.Analysis.Storage
-        , Grizzle.Analysis.Storage.Decide
-        , Grizzle.Analysis.Storage.Input
-        , Grizzle.Analysis.Storage.Shape
         , Grizzle.Analysis.SummaryGraph

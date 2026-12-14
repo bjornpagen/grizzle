@@ -19,6 +19,7 @@ import Grizzle.Desc.Decode
 import Grizzle.Name
 import Grizzle.Scalar.Sql
 import Grizzle.Desc.History
+import Grizzle.Check.Installation
 import Grizzle.Check.Codebook
 import Grizzle.Check.Schema
 import Grizzle.Check.Program
@@ -66,18 +67,16 @@ printed WholeInstall os = map (++ ";") (concatMap (neToList . printDdl {ev = NoB
 export
 tables : (0 pg : Pg19Assumed) -> Printed -> CompileInput -> Outcome (List String)
 tables pg what i =
-  andThen ((checkSchema pg) i) (\(cs ** adm) =>
-  andThen (checkPolicies cs adm) (\cp =>
-  andThen (admitPrograms cs adm) (\ap =>
-  andThen (checkBindings adm cp ap) (\cb =>
-  andThen (buildLogical cs adm cp ap cb) (\ls =>
-  let r = schemaRoot (envOf cs) in
+  andThen (checkInstallation pg Fresh i) (\c =>
+  let ls = installationLogical c
+      cs = schemaOf ls
+      r = schemaRoot (envOf cs) in
       andThen (nextCodebook emptyCodebook cs) (\book =>
       andThen (baseRender cs (names r book)) (\render =>
       andThen (entailConstraints cs ls) (\plans =>
-      andThen (decideStorage cs plans ls) (\sp =>
+      andThen (Done (storagePlanOf ls)) (\sp =>
       mapOutcome (printed what)
-        (schemaObjects cs book render (MkIndexPlan []) sp))))))))))
+        (schemaObjects cs book render (MkIndexPlan []) sp))))))
 
 ||| A CREATE TABLE line's clauses: its columns and constraints, split at the commas between its parentheses (none inside
 ||| a quoted literal or a nested parenthesis).

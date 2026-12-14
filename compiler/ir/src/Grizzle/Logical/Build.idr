@@ -22,6 +22,7 @@ import Grizzle.Check.Schema.Derived
 import Grizzle.Check.Schema.TupleConstraint
 import Grizzle.Check.Program
 import Grizzle.Check.Access
+import Grizzle.Analysis.Storage
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
@@ -272,6 +273,9 @@ record LogicalSet where
   ||| Each released relation's gates, by its path, typed once (Check.Program.releasedGatesOf): its own and every derived
   ||| relation's its body reads, transitively, the set a program reading it inherits; a release reads them before its rows.
   setReleasedGates : TotalMap DeclPath (List (Expr {r = rosterOf (envOf setSchema)} [] TyBool))
+  ||| The installation's storage plan (Analysis.Storage), decided once before its programs were checked: every pass after
+  ||| reads this one.
+  setStorage : StoragePlan
 
 ||| The checked schema a logical set was built from.
 export
@@ -342,8 +346,8 @@ bindingsOf = setBindings
 ||| serves, relations, policies and bindings kept.
 export
 traversePrograms : (ls : LogicalSet) -> (LogicalProgram (SetRoster ls) -> Outcome (LogicalProgram (SetRoster ls))) -> Outcome LogicalSet
-traversePrograms (MkLogicalSet sc pc ad bs rels ps pols sides rg) f =
-  mapOutcome (\ps' => MkLogicalSet sc pc ad bs rels ps' pols sides rg) (gatherAll one ps)
+traversePrograms (MkLogicalSet sc pc ad bs rels ps pols sides rg sp) f =
+  mapOutcome (\ps' => MkLogicalSet sc pc ad bs rels ps' pols sides rg sp) (gatherAll one ps)
   where
     one : ServedProgram (rosterOf (envOf sc)) -> Outcome (ServedProgram (rosterOf (envOf sc)))
     one (MkServed p who) = mapOutcome (\p' => MkServed p' who) (f p)
@@ -363,19 +367,40 @@ servingOf s = foldl add emptyMap (concatMap one (declarations (envOf s) KPrincip
     add : TotalMap DeclPath (List DeclPath) -> (DeclPath, DeclPath) -> TotalMap DeclPath (List DeclPath)
     add m (k, v) = insertWithMap (++) k [v] m
 
-||| The logical IR of a checked installation, read from its catalogue, checked policies and admitted programs, its
-||| derived relations' bodies and policies' rows resolved through the admission's name table (only the check holds one).
+||| Every relation of a checked schema in logical IR, its derived relations' bodies resolved through the admission's name
+||| table: built before any program is checked (a definition reads no program), so the storage plan is decided over
+||| them first.
 export
-buildLogical : (s : CheckedSchema) -> Admission s -> (pol : CheckedPolicies s) -> (progs : AdmittedPrograms s) -> CheckedBindings s pol progs
-            -> Outcome LogicalSet
-buildLogical s adm pol progs cb =
+buildRelations : (s : CheckedSchema) -> Admission s -> Outcome (List (RelationIR s))
+buildRelations s adm = mapOutcome concat (gatherAll (buildRelation s (admissionNames adm)) (declarations (envOf s) KRelation))
+
+||| The derived relations' definitions, as the storage decision reads them.
+export
+derivedDefinitions : {s : CheckedSchema} -> List (RelationIR s) -> List (DerivedDefinition s)
+derivedDefinitions = concatMap one
+  where
+    one : RelationIR s -> List (DerivedDefinition s)
+    one rel = case relDefinition rel of
+      Intensional body => [MkDerivedDefinition rel.relDecl body]
+      Extensional _ _ => []
+
+||| The installation's one storage plan.
+export
+storagePlanOf : LogicalSet -> StoragePlan
+storagePlanOf = setStorage
+
+||| The logical IR of a checked installation, read from its relations (buildRelations), storage plan, checked policies
+||| and admitted programs, its policies' rows resolved through the admission's name table (only the check holds one).
+export
+buildLogical : (s : CheckedSchema) -> Admission s -> List (RelationIR s) -> StoragePlan -> (pol : CheckedPolicies s)
+            -> (progs : AdmittedPrograms s) -> CheckedBindings s pol progs -> Outcome LogicalSet
+buildLogical s adm rels sp pol progs cb =
   let serving = servingOf s
       nt = admissionNames adm in
-  andThen (mapOutcome concat (gatherAll (buildRelation s nt) (declarations (envOf s) KRelation))) (\rels =>
     andThen (gatherAll (buildPolicy s nt) (policies pol)) (\ps =>
       andThen (gatherAll (\r => mapOutcome (\gs => (declPath (envOf s) r, gs)) (releasedGatesOf s nt r)) released) (\rg =>
-      mapOutcome (\sides => MkLogicalSet s pol progs cb rels (programs serving) ps sides (mapFromList rg))
-        (buildInclusionSides s (setWiseOf s)))))
+      mapOutcome (\sides => MkLogicalSet s pol progs cb rels (programs serving) ps sides (mapFromList rg) sp)
+        (buildInclusionSides s (setWiseOf s))))
   where
     -- every relation some principal releases, each once
     released : List (Decl (envOf s) KRelation)

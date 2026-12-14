@@ -19,6 +19,8 @@ import Grizzle.Check.Schema
 import Grizzle.Check.Program
 import Grizzle.Check.Access
 import Grizzle.Logical.Build
+import Grizzle.Check.Installation
+import Grizzle.Desc.History
 import Grizzle.Logical.Typing
 import Grizzle.UserName
 
@@ -47,15 +49,10 @@ answer pg text = case decodeInputBytes (bytesFromUtf8 text) of
   Decoded i => case (checkSchema pg) i of
     Refused rs => RefusedWith (shown rs)
     Internal _ => Failed "the schema check failed internally"
-    Done (cs ** adm) => case (checkPolicies cs adm, admitPrograms cs adm) of
-      (Done cp, Done ap) => case checkBindings adm cp ap of
-        Done cb => case buildLogical cs adm cp ap cb of
-          Done _ => Admitted
-          Refused rs => RefusedWith (shown rs)
-          Internal m => Failed (renderDoc (iceDoc m))
-        _ => Failed "the bindings were refused"
-      (_, Refused rs) => RefusedWith (shown rs)
-      _ => Failed "the policies were refused"
+    Done _ => case checkInstallation pg Fresh i of
+      Done _ => Admitted
+      Refused rs => RefusedWith (shown rs)
+      Internal m => Failed (renderDoc (iceDoc m))
   where
     shown : NonEmpty Refusal -> List (JsonPath, String)
     shown rs = map (\r => case r of

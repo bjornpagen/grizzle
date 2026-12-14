@@ -60,6 +60,7 @@ import Grizzle.Check.Schema
 import Grizzle.Schema.Env
 import Grizzle.Check.Program
 import Grizzle.Check.Access
+import Grizzle.Check.Installation
 import Grizzle.Analysis.Entails
 import Grizzle.Analysis.Storage
 import Grizzle.Access.Endpoint
@@ -323,13 +324,11 @@ isKey f = f.key
 -- Every pipeline check in order, the first refusal ending it.
 planned : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome Planned
 planned pg d =
-  andThen ((checkSchema pg) (unspanned d (MkEmitMap []))) $ \(cs ** adm) =>
-  andThen (checkPolicies cs adm) $ \cp =>
-  andThen (admitPrograms cs adm) $ \ap =>
-  andThen (checkBindings adm cp ap) $ \cb =>
-  andThen (buildLogical cs adm cp ap cb) $ \ls =>
+  andThen (checkInstallation pg Fresh (unspanned d (MkEmitMap []))) $ \ci =>
+  let ls = installationLogical ci
+      cs = schemaOf ls
+      sp = storagePlanOf ls in
   andThen (entailConstraints cs ls) $ \cpl =>
-  andThen (decideStorage cs cpl ls) $ \sp =>
   andThen (proveAccess cpl sp ls) $ \proofs =>
   andThen (renderOf (schemaOf ls)) $ \cat =>
   mapOutcome (\pc => MkPlannedReads (readsOf (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedReads pc)) (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (writesOf {c = plannedCatalogueOf pc} (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc))) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))))
@@ -340,26 +339,22 @@ constraintName (MkDeclPath _ q) = q.name
 -- Each write's proved error channels: the constraint names its refusals may carry, every principal's.
 channelsOf : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome (List String)
 channelsOf pg d =
-  andThen ((checkSchema pg) (unspanned d (MkEmitMap []))) $ \(cs ** adm) =>
-  andThen (checkPolicies cs adm) $ \cp =>
-  andThen (admitPrograms cs adm) $ \ap =>
-  andThen (checkBindings adm cp ap) $ \cb =>
-  andThen (buildLogical cs adm cp ap cb) $ \ls =>
+  andThen (checkInstallation pg Fresh (unspanned d (MkEmitMap []))) $ \ci =>
+  let ls = installationLogical ci
+      cs = schemaOf ls
+      sp = storagePlanOf ls in
   andThen (entailConstraints cs ls) $ \cpl =>
-  andThen (decideStorage cs cpl ls) $ \sp =>
   mapOutcome (\proofs => concatMap (\w => concatMap (\wp => map (\e => constraintName (entryConstraint e)) (writeChannels wp)) (neToList (provedWriteProofs w))) (provedWrites proofs))
     (proveAccess cpl sp ls)
 
 -- Each endpoint's proved parts: its name, the login and principal of each, and the programs each serves there.
 doorsOf : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome (List String)
 doorsOf pg d =
-  andThen ((checkSchema pg) (unspanned d (MkEmitMap []))) $ \(cs ** adm) =>
-  andThen (checkPolicies cs adm) $ \cp =>
-  andThen (admitPrograms cs adm) $ \ap =>
-  andThen (checkBindings adm cp ap) $ \cb =>
-  andThen (buildLogical cs adm cp ap cb) $ \ls =>
+  andThen (checkInstallation pg Fresh (unspanned d (MkEmitMap []))) $ \ci =>
+  let ls = installationLogical ci
+      cs = schemaOf ls
+      sp = storagePlanOf ls in
   andThen (entailConstraints cs ls) $ \cpl =>
-  andThen (decideStorage cs cpl ls) $ \sp =>
   mapOutcome (\proofs => map (\pe => constraintName (provedEndpointPath pe) ++ " on " ++ constraintName (provedEndpointLogin pe)
                                       ++ " as " ++ constraintName (provedEndpointPrincipal pe) ++ ": "
                                       ++ joinBy ", " (map (\rg => constraintName rg.path) (provedEndpointPrograms pe)))
@@ -369,13 +364,11 @@ doorsOf pg d =
 -- Each planned release: its principal, its derived relation, and each relation its statement reads with the columns.
 releasesOf : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome (List String)
 releasesOf pg d =
-  andThen ((checkSchema pg) (unspanned d (MkEmitMap []))) $ \(cs ** adm) =>
-  andThen (checkPolicies cs adm) $ \cp =>
-  andThen (admitPrograms cs adm) $ \ap =>
-  andThen (checkBindings adm cp ap) $ \cb =>
-  andThen (buildLogical cs adm cp ap cb) $ \ls =>
+  andThen (checkInstallation pg Fresh (unspanned d (MkEmitMap []))) $ \ci =>
+  let ls = installationLogical ci
+      cs = schemaOf ls
+      sp = storagePlanOf ls in
   andThen (entailConstraints cs ls) $ \cpl =>
-  andThen (decideStorage cs cpl ls) $ \sp =>
   andThen (proveAccess cpl sp ls) $ \proofs =>
   andThen (renderOf (schemaOf ls)) $ \cat =>
   mapOutcome (\pc => map one (plannedDerivedReads pc)) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))))

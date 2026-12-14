@@ -38,6 +38,7 @@ import Grizzle.Logical.Build
 import Grizzle.Logical.Sql
 import Grizzle.Scalar.Sql
 import Grizzle.Desc.History
+import Grizzle.Check.Installation
 import Grizzle.Check.Codebook
 import Grizzle.Encoding.Sha256
 import Grizzle.Analysis.Index
@@ -80,17 +81,15 @@ names r book = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r)) (enu
 -- The schema's objects, as the tuple driver builds them (TupleDdl), with no program's index demand.
 schemaOf : (0 pg : Pg19Assumed) -> Codebook -> CompileInput -> Outcome (RootName, Codebook, SchemaObjects)
 schemaOf pg prior i =
-  andThen ((checkSchema pg) i) (\(cs ** adm) =>
-  andThen (checkPolicies cs adm) (\cp =>
-  andThen (admitPrograms cs adm) (\ap =>
-  andThen (checkBindings adm cp ap) (\cb =>
-  andThen (buildLogical cs adm cp ap cb) (\ls =>
-  let r = schemaRoot (envOf cs) in
+  andThen (checkInstallation pg Fresh i) (\c =>
+  let ls = installationLogical c
+      cs = Grizzle.Logical.Build.schemaOf ls
+      r = schemaRoot (envOf cs) in
       andThen (nextCodebook prior cs) (\book =>
       andThen (baseRender cs (names r book)) (\render =>
       andThen (entailConstraints cs ls) (\plans =>
-      andThen (decideStorage cs plans ls) (\sp =>
-      mapOutcome (\os => (r, book, os)) (schemaObjects cs book render (MkIndexPlan []) sp))))))))))
+      andThen (Done (storagePlanOf ls)) (\sp =>
+      mapOutcome (\os => (r, book, os)) (schemaObjects cs book render (MkIndexPlan []) sp))))))
 
 -- The draft's target over the prior codes: the schema's objects, no program (an empty catalogue, its coarse lock plan), no
 -- contract.

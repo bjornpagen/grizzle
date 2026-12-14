@@ -29,8 +29,9 @@ data ElideReason : Type where
 public export
 data ComputedReason : Type where
   NoBenefit : ComputedReason
-  ||| Not decided (the first run's stub, deleted with it): a computed relation equals its definition in every state.
-  NotDecided : ComputedReason
+  ||| Its definition has a form the delta calculus does not read (Analysis.Storage.Shape: a computed head, a grouping,
+  ||| a recursion, a test over several relations), or reads a derived relation of one: no write could maintain it.
+  NoDeltaForm : ComputedReason
   ||| A distinct at its output would key each row's multiplicity by the whole row, too wide for an index entry.
   RowTooWideForMultiplicity : ComputedReason
   NotIncrementalIn : (program : DeclPath) -> NonEmpty Gap -> ComputedReason
