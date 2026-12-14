@@ -193,6 +193,18 @@ export
 Eq ProjectPath where
   a == b = a.text == b.text
 
+||| Whether a text is a SHA-256 digest as 64 lowercase hexadecimal digits.
+public export
+isDigestText : String -> Bool
+isDigestText s = let cs = unpack s in andB (length cs == 64) (all (\c => orB (isDigit' c) (andB ('a' <= c) (c <= 'f'))) cs)
+
+||| A SHA-256 digest, written as 64 lowercase hexadecimal digits.
+public export
+record DigestText where
+  constructor MkDigestText
+  text : String
+  0 hex : isDigestText text = True
+
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.2 Types
 ------------------------------------------------------------------------------------------------------------------------
@@ -494,6 +506,8 @@ mutual
     ||| `bind` a set.
     SourceQuery : (name : Name) -> (bind : List ArgumentDesc) -> SourceDesc
     SourceRelationParam : (name : Name) -> SourceDesc
+    ||| An import of the layer or a base, by its local name.
+    SourceImport : (name : Name) -> SourceDesc
     SourceSelf : SourceDesc
     ||| `args` a set.
     SourceCall : (function : Name) -> (args : List ArgumentDesc) -> SourceDesc
@@ -1307,6 +1321,197 @@ record FlowDesc where
 ------------------------------------------------------------------------------------------------------------------------
 
 ||| A schema layer. Every list is a set.
+------------------------------------------------------------------------------------------------------------------------
+-- Owner queries: exports, imports and the exporters' recorded interfaces
+------------------------------------------------------------------------------------------------------------------------
+
+||| An installation's declared key: `[a-z][a-z0-9]*`, not `pg` or `grizzle`, at most 53 bytes so `__grizzle_<key>`
+||| fits PostgreSQL's 63-byte names. Made only by `installationKey`.
+lowerOrDigit : Char -> Bool
+lowerOrDigit c = orB (andB (c >= 'a') (c <= 'z')) (andB (c >= '0') (c <= '9'))
+
+||| Whether a text is an installation key: `[a-z][a-z0-9]*`, not `pg` or `grizzle`, at most 53 bytes.
+public export
+isInstallationKey : String -> Bool
+isInstallationKey s = case unpack s of
+  [] => False
+  (c :: cs) => andB (andB ('a' <= c) (c <= 'z')) (andB (all lowerOrDigit cs)
+                 (andB (length s <= 53) (not (orB (s == "pg") (s == "grizzle")))))
+
+export
+data InstallationKey : Type where
+  MkInstallationKey : (text : String) -> (0 valid : isInstallationKey text = True) -> InstallationKey
+
+export
+installationKeyText : InstallationKey -> String
+installationKeyText (MkInstallationKey s _) = s
+
+export
+Eq InstallationKey where
+  a == b = installationKeyText a == installationKeyText b
+
+export
+Ord InstallationKey where
+  compare a b = compare (installationKeyText a) (installationKeyText b)
+
+||| Why a text is not an installation key.
+public export
+data KeyFault = KeyEmpty | KeyNotLowerFirst Char | KeyNotLowerOrDigit Char | KeyTooLong Nat | KeyReserved String
+
+public export
+data KeyCheck = IsKey InstallationKey | NotKey String KeyFault
+
+||| The installation key a text is, or the first rule it breaks.
+export
+installationKey : String -> KeyCheck
+installationKey s = case checkBool (isInstallationKey s) of
+  IsTrue prf => IsKey (MkInstallationKey s prf)
+  IsFalse _ => NotKey s (fault (unpack s))
+  where
+    fault : List Char -> KeyFault
+    fault [] = KeyEmpty
+    fault (c :: cs) =
+      if not (andB ('a' <= c) (c <= 'z')) then KeyNotLowerFirst c
+      else case findFirst (not . lowerOrDigit) cs of
+        Found b => KeyNotLowerOrDigit b
+        Missing => if length s > 53 then KeyTooLong (length s) else KeyReserved s
+
+||| A principal of another installation that may read an export: ACCESS proves the release against its policy, and
+||| every login role holding it is granted the export's view.
+public export
+record ConsumerRoleDesc where
+  constructor MkConsumerRole
+  installation : InstallationKey
+  principal : Name
+
+||| An owner query the layer exports: a relation of the layer, stored or derived, released to `roles` (a set).
+public export
+record OwnerExportDesc where
+  constructor MkOwnerExport
+  name : Name
+  relation : Name
+  roles : NonEmpty ConsumerRoleDesc
+
+||| An export of another installation (by its declared key) the layer reads, under the local `name` its sources read
+||| (`exportName` stands for `export`, which Idris reserves).
+public export
+record OwnerImportDesc where
+  constructor MkOwnerImport
+  name : Name
+  installation : InstallationKey
+  exportName : Name
+  ||| The author's statement of the export's heading (a set), checked equal to the recorded interface's; the import
+  ||| is typed by the recorded interface alone.
+  heading : NonEmpty AttributeDesc
+
+||| An export of an installation, by the installation and the export's name.
+public export
+record ExportRefDesc where
+  constructor MkExportRef
+  installation : InstallationKey
+  exportName : Name
+
+||| Where an advice target sits: the outermost query, or the named subplan.
+public export
+data AdvicePlanDesc = PlanOutermost | PlanSubplan Name
+
+||| An advice target: a relation's statement-unique alias, and its plan.
+public export
+record AdviceTargetDesc where
+  constructor MkAdviceTarget
+  alias : Name
+  plan : AdvicePlanDesc
+
+||| A JOIN_ORDER member: a relation, a fixed inner sub-join (`items` a sequence), or an unordered one (`targets` a set).
+public export
+data JoinOrderDesc : Type where
+  OrderRel : (target : AdviceTargetDesc) -> JoinOrderDesc
+  OrderFixed : (items : NonEmpty JoinOrderDesc) -> JoinOrderDesc
+  OrderFree : (targets : NonEmpty AdviceTargetDesc) -> JoinOrderDesc
+
+||| A join's inner side: one relation, or the relations of a bushy inner sub-join (a set).
+public export
+data InnerSideDesc = InnerRel AdviceTargetDesc | InnerSet (NonEmpty AdviceTargetDesc)
+
+public export
+data JoinMethodDesc = MethodHashJoin | MethodNestedLoopPlain | MethodNestedLoopMaterialize | MethodNestedLoopMemoize
+                    | MethodMergeJoinPlain | MethodMergeJoinMaterialize
+
+public export
+joinMethodText : JoinMethodDesc -> String
+joinMethodText MethodHashJoin = "hashJoin"
+joinMethodText MethodNestedLoopPlain = "nestedLoopPlain"
+joinMethodText MethodNestedLoopMaterialize = "nestedLoopMaterialize"
+joinMethodText MethodNestedLoopMemoize = "nestedLoopMemoize"
+joinMethodText MethodMergeJoinPlain = "mergeJoinPlain"
+joinMethodText MethodMergeJoinMaterialize = "mergeJoinMaterialize"
+
+||| A schema-qualified index name.
+public export
+record QualNameDesc where
+  constructor MkQualNameDesc
+  schema : Name
+  name : Name
+
+||| One pg_plan_advice item, as Grizzle.Sql.Advice holds it: one arm per item grizzle's plans choose.
+public export
+data AdviceItemDesc : Type where
+  ||| `items` a sequence.
+  AdviceJoinOrder : (items : NonEmpty JoinOrderDesc) -> AdviceItemDesc
+  AdviceJoinMethod : (method : JoinMethodDesc) -> (inner : InnerSideDesc) -> AdviceItemDesc
+  AdviceIndexScan : (target : AdviceTargetDesc) -> (index : QualNameDesc) -> AdviceItemDesc
+  AdviceIndexOnlyScan : (target : AdviceTargetDesc) -> (index : QualNameDesc) -> AdviceItemDesc
+  AdviceSeqScan : (target : AdviceTargetDesc) -> AdviceItemDesc
+  AdviceTidScan : (target : AdviceTargetDesc) -> AdviceItemDesc
+  AdviceSemijoinUnique : (inner : InnerSideDesc) -> AdviceItemDesc
+  AdviceSemijoinNonUnique : (inner : InnerSideDesc) -> AdviceItemDesc
+  AdviceNoGather : (target : AdviceTargetDesc) -> AdviceItemDesc
+
+||| One export as its exporter recorded it at a generation: the layer declaring its relation, its heading, its checked
+||| keys (a set of non-empty sets), the roles it is released to (a set), its checked definition's digest, whether it is
+||| monotone, the exports it reads in turn (a set), and the exporter's plan advice for its query (a sequence), its
+||| targets relative to that query's top.
+public export
+record ExportInterfaceDesc where
+  constructor MkExportInterface
+  layer : Name
+  name : Name
+  heading : NonEmpty AttributeDesc
+  keys : List (NonEmpty Name)
+  roles : NonEmpty ConsumerRoleDesc
+  definition : DigestText
+  monotone : Bool
+  imports : List ExportRefDesc
+  advice : List AdviceItemDesc
+
+||| A number of at least 1.
+public export
+data AtLeastOne : Nat -> Type where
+  ItIsAtLeastOne : AtLeastOne (S n)
+
+||| One generation of an exporter's interface: its number, at least 1, and its exports (a set).
+public export
+record GenerationDesc where
+  constructor MkGeneration
+  number : Nat
+  0 positive : AtLeastOne number
+  exports : List ExportInterfaceDesc
+
+||| The generations an exporter serves: one, or a transition from one to its successor (no other change opens while
+||| it is open).
+public export
+data InterfaceWindowDesc : Type where
+  WindowSettled : (current : GenerationDesc) -> InterfaceWindowDesc
+  WindowTransition : (prev, next : GenerationDesc) -> (0 succ : next.number = S prev.number) -> InterfaceWindowDesc
+
+||| An exporter's recorded interface (its `interface.json`, format `grizzle.interface` version 1): written by its
+||| migrate, copied verbatim into its readers' compile inputs, never written by their authors.
+public export
+record InterfaceDesc where
+  constructor MkInterface
+  installation : InstallationKey
+  window : InterfaceWindowDesc
+
 public export
 record SchemaDesc where
   constructor MkSchema
@@ -1327,6 +1532,10 @@ record SchemaDesc where
   loginRoles : List LoginRoleDesc
   endpoints : List EndpointDesc
   flows : List FlowDesc
+  ||| A set.
+  exports : List OwnerExportDesc
+  ||| A set.
+  imports : List OwnerImportDesc
 
 ||| The schema description: the root layer's name and every layer it reaches, each after its bases, the root last.
 public export
@@ -1345,7 +1554,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 3
+formatVersion = 4
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.
@@ -1433,10 +1642,12 @@ record SpanTable where
   ||| A sequence, ascending by `node`, each node once.
   spans : List NodeSpan
 
-||| One installation's compile input: the description, alone hashed, and its two sidecars.
+||| One installation's compile input: the description, alone in its digest; the exporters' recorded interfaces its
+||| imports read (a set, in the compiled program's fingerprint, never the description's digest); and its two sidecars.
 public export
 record CompileInput where
   constructor MkCompileInput
   description : SemanticDesc
+  interfaces : List InterfaceDesc
   spans : SpanTable
   emit : EmitMap

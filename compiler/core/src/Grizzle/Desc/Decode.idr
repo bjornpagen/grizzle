@@ -365,6 +365,7 @@ mutual
       "relation" => SourceRelation <$> field ms h "name" name
       "query" => [| SourceQuery (field ms h "name" name) (field ms h "bind" (elements (argument f))) |]
       "relationParam" => SourceRelationParam <$> field ms h "name" name
+      "import" => SourceImport <$> field ms h "name" name
       "self" => Got SourceSelf
       "call" => [| SourceCall (field ms h "function" name) (field ms h "args" (elements (argument f))) |]
       _ => unknownKind h k
@@ -1041,6 +1042,160 @@ flow f h j = do
 -- 2.1 The description and its schema layers
 ------------------------------------------------------------------------------------------------------------------------
 
+installation : Here -> Json -> Reading InstallationKey
+installation h j = do
+  s <- string h j
+  case installationKey s of
+    IsKey k => Got k
+    NotKey _ _ => bad h "is not an installation key ([a-z][a-z0-9]*, not pg or grizzle, at most 53 bytes)"
+
+consumerRole : Here -> Json -> Reading ConsumerRoleDesc
+consumerRole h j = do
+  ms <- object h j
+  [| MkConsumerRole (field ms h "installation" installation) (field ms h "principal" name) |]
+
+exportDecl : Here -> Json -> Reading OwnerExportDesc
+exportDecl h j = do
+  ms <- object h j
+  [| MkOwnerExport (field ms h "name" name) (field ms h "relation" name) (field ms h "roles" (elementsNE consumerRole)) |]
+
+importDecl : Nat -> Here -> Json -> Reading OwnerImportDesc
+importDecl f h j = do
+  ms <- object h j
+  [| MkOwnerImport (field ms h "name" name) (field ms h "installation" installation) (field ms h "export" name)
+                   (field ms h "heading" (elementsNE (attribute f))) |]
+
+------------------------------------------------------------------------------------------------------------------------
+-- The exporters' recorded interfaces
+------------------------------------------------------------------------------------------------------------------------
+
+digestText : Here -> Json -> Reading DigestText
+digestText h j = do
+  s <- string h j
+  case checkBool (isDigestText s) of
+    IsTrue prf => Got (MkDigestText s prf)
+    IsFalse _ => bad h "is not a SHA-256 digest in 64 lowercase hexadecimal digits"
+
+adviceTarget : Here -> Json -> Reading AdviceTargetDesc
+adviceTarget h j = do
+  ms <- object h j
+  [| MkAdviceTarget (field ms h "alias" name) (field ms h "plan" plan) |]
+  where
+    plan : Here -> Json -> Reading AdvicePlanDesc
+    plan h' j' = do
+      ms' <- object h' j'
+      k <- kindOf h' ms'
+      case k of
+        "outermost" => Got PlanOutermost
+        "subplan" => PlanSubplan <$> field ms' h' "name" name
+        _ => unknownKind h' k
+
+joinOrder : Nat -> Here -> Json -> Reading JoinOrderDesc
+joinOrder Z h _ = deep h
+joinOrder (S f) h j = do
+  ms <- object h j
+  k <- kindOf h ms
+  case k of
+    "rel" => OrderRel <$> field ms h "target" adviceTarget
+    "fixed" => OrderFixed <$> field ms h "items" (elementsNE (joinOrder f))
+    "free" => OrderFree <$> field ms h "targets" (elementsNE adviceTarget)
+    _ => unknownKind h k
+
+innerSide : Here -> Json -> Reading InnerSideDesc
+innerSide h j = do
+  ms <- object h j
+  k <- kindOf h ms
+  case k of
+    "rel" => InnerRel <$> field ms h "target" adviceTarget
+    "set" => InnerSet <$> field ms h "targets" (elementsNE adviceTarget)
+    _ => unknownKind h k
+
+qualName : Here -> Json -> Reading QualNameDesc
+qualName h j = do
+  ms <- object h j
+  [| MkQualNameDesc (field ms h "schema" name) (field ms h "name" name) |]
+
+adviceItem : Nat -> Here -> Json -> Reading AdviceItemDesc
+adviceItem f h j = do
+  ms <- object h j
+  k <- kindOf h ms
+  case k of
+    "joinOrder" => AdviceJoinOrder <$> field ms h "items" (elementsNE (joinOrder f))
+    "joinMethod" =>
+      [| AdviceJoinMethod
+           (field ms h "method" (word [ MethodHashJoin, MethodNestedLoopPlain, MethodNestedLoopMaterialize
+                                      , MethodNestedLoopMemoize, MethodMergeJoinPlain, MethodMergeJoinMaterialize ]
+                                      joinMethodText))
+           (field ms h "inner" innerSide) |]
+    "indexScan" => [| AdviceIndexScan (field ms h "target" adviceTarget) (field ms h "index" qualName) |]
+    "indexOnlyScan" => [| AdviceIndexOnlyScan (field ms h "target" adviceTarget) (field ms h "index" qualName) |]
+    "seqScan" => AdviceSeqScan <$> field ms h "target" adviceTarget
+    "tidScan" => AdviceTidScan <$> field ms h "target" adviceTarget
+    "semijoinUnique" => AdviceSemijoinUnique <$> field ms h "inner" innerSide
+    "semijoinNonUnique" => AdviceSemijoinNonUnique <$> field ms h "inner" innerSide
+    "noGather" => AdviceNoGather <$> field ms h "target" adviceTarget
+    _ => unknownKind h k
+
+exportRef : Here -> Json -> Reading ExportRefDesc
+exportRef h j = do
+  ms <- object h j
+  [| MkExportRef (field ms h "installation" installation) (field ms h "export" name) |]
+
+exportInterface : Nat -> Here -> Json -> Reading ExportInterfaceDesc
+exportInterface f h j = do
+  ms <- object h j
+  [| MkExportInterface (field ms h "layer" name) (field ms h "name" name)
+       (field ms h "heading" (elementsNE (attribute f))) (field ms h "keys" (elements (elementsNE name)))
+       (field ms h "roles" (elementsNE consumerRole)) (field ms h "definition" digestText)
+       (field ms h "monotone" bool) (field ms h "imports" (elements exportRef))
+       (field ms h "advice" (elements (adviceItem f))) |]
+
+||| Whether two numbers are equal, the equal case carrying it.
+data NatEq : Nat -> Nat -> Type where
+  SameNat : NatEq a a
+  OtherNat : NatEq a b
+
+generation : Nat -> Here -> Json -> Reading GenerationDesc
+generation f h j = do
+  ms <- object h j
+  n <- field ms h "number" nat
+  es <- field ms h "exports" (elements (exportInterface f))
+  case n of
+    Z => bad (AtKey "number" :: h) "is 0; a generation is at least 1"
+    S m => Got (MkGeneration (S m) ItIsAtLeastOne es)
+
+interfaceWindow : Nat -> Here -> Json -> Reading InterfaceWindowDesc
+interfaceWindow f h j = do
+  ms <- object h j
+  k <- kindOf h ms
+  case k of
+    "settled" => WindowSettled <$> field ms h "current" (generation f)
+    "transition" => do
+      p <- field ms h "prev" (generation f)
+      n <- field ms h "next" (generation f)
+      transition p n
+    _ => unknownKind h k
+  where
+    sameNat : (a, b : Nat) -> NatEq a b
+    sameNat Z Z = SameNat
+    sameNat (S a) (S b) = case sameNat a b of
+      SameNat => SameNat
+      OtherNat => OtherNat
+    sameNat _ _ = OtherNat
+    transition : GenerationDesc -> GenerationDesc -> Reading InterfaceWindowDesc
+    transition (MkGeneration pn pok pes) (MkGeneration nn ok es) = case sameNat nn (S pn) of
+      SameNat => Got (WindowTransition (MkGeneration pn pok pes) (MkGeneration nn ok es) Refl)
+      OtherNat => bad (AtKey "next" :: h) "is not the generation after prev"
+
+recordedInterface : Nat -> Here -> Json -> Reading InterfaceDesc
+recordedInterface f h j = do
+  ms <- object h j
+  _ <- field ms h "format" (word [interfaceFormat] id)
+  _ <- field ms h "version" (\h', j' => case j' of
+                                  JInt v => if v == interfaceVersion then Got () else bad h' "is not version 1"
+                                  _ => bad h' "is not an integer")
+  [| MkInterface (field ms h "installation" installation) (field ms h "window" (interfaceWindow f)) |]
+
 schema : Nat -> Here -> Json -> Reading SchemaDesc
 schema f h j = do
   ms <- object h j
@@ -1052,7 +1207,8 @@ schema f h j = do
               (field ms h "policies" (elements (policy f))) (field ms h "queries" (elements (query f)))
               (field ms h "updatePrograms" (elements (updateProgram f))) (field ms h "principals" (elements principal))
               (field ms h "loginRoles" (elements loginRole)) (field ms h "endpoints" (elements endpoint))
-              (field ms h "flows" (elements (flow f))) |]
+              (field ms h "flows" (elements (flow f))) (field ms h "exports" (elements exportDecl))
+              (field ms h "imports" (elements (importDecl f))) |]
 
 description : Nat -> Here -> Json -> Reading SemanticDesc
 description f h j = do
@@ -1168,6 +1324,43 @@ cut s = if length s <= 200 then s else substr 0 200 s ++ "..."
 
 ||| The layers' structure: names distinct, each base an earlier layer, the root the last layer and
 ||| reaching every layer. Paths are relative to the compile input.
+||| The recorded interfaces' own structure: one interface per installation, one export per name in a generation, and
+||| every key's attributes in its export's heading.
+interfacesValid : List InterfaceDesc -> Reading ()
+interfacesValid is = go 0 [] is
+  where
+    at : Nat -> Here
+    at i = [AtIndex i, AtKey "interfaces"]
+
+    keysIn : Here -> List String -> Nat -> List (NonEmpty Name) -> Reading ()
+    keysIn _ _ _ [] = Got ()
+    keysIn h hd k (MkNonEmpty a as :: ks) = case filter (\n => not (elem n.text hd)) (a :: as) of
+      (n :: _) => bad (AtIndex k :: AtKey "keys" :: h) ("names no attribute of the heading: " ++ n.text)
+      [] => keysIn h hd (S k) ks
+
+    exportsOf : Here -> Nat -> List String -> List ExportInterfaceDesc -> Reading ()
+    exportsOf _ _ _ [] = Got ()
+    exportsOf h j seen (e :: es) =
+      if elem e.name.text seen then bad (AtKey "name" :: AtIndex j :: AtKey "exports" :: h) ("names a second export " ++ e.name.text)
+      else do
+        keysIn (AtIndex j :: AtKey "exports" :: h) (map (\a => a.name.text) (neToList e.heading)) 0 e.keys
+        exportsOf h (S j) (e.name.text :: seen) es
+
+    generations : Here -> InterfaceWindowDesc -> Reading ()
+    generations h (WindowSettled c) = exportsOf (AtKey "current" :: AtKey "window" :: h) 0 [] c.exports
+    generations h (WindowTransition p n _) = do
+      exportsOf (AtKey "prev" :: AtKey "window" :: h) 0 [] p.exports
+      exportsOf (AtKey "next" :: AtKey "window" :: h) 0 [] n.exports
+
+    go : Nat -> List String -> List InterfaceDesc -> Reading ()
+    go _ _ [] = Got ()
+    go i seen (x :: xs) =
+      let k = installationKeyText x.installation in
+      if elem k seen then bad (AtKey "installation" :: at i) ("names a second interface of " ++ k)
+      else do
+        generations (at i) x.window
+        go (S i) (k :: seen) xs
+
 layers : SemanticDesc -> Reading ()
 layers d = do
   let ss = neToList d.schemas
@@ -1254,8 +1447,9 @@ read j = do
   ms <- object [] j
   d <- field ms [] descriptionMember (description f)
   e <- field ms [] "emit" emitMap
+  i <- field ms [] "interfaces" (elements (recordedInterface f))
   t <- field ms [] "spans" spanTable
-  pure (MkCompileInput d t e)
+  pure (MkCompileInput d i t e)
 
 ||| Reads a compile input from its parsed value: `GZ0002` for another format or version,
 ||| `GZ0001` for anything else that is not the canonical value of a compile input of this version.
@@ -1288,7 +1482,7 @@ decodeDesc j@(JObject ms) =
                let node = nodeOf j p
                in nonCanonical node ("is not canonical; its canonical value is "
                                      ++ cut (canonicalText (valueAt canonical node)))
-             Missing => case layers i.description of
+             Missing => case layers i.description >>= (\_ => interfacesValid i.interfaces) of
                Bad p m => nonCanonical p m
                Got () => case spansValid (objectCount (encodeDescJson i.description)) i.spans of
                  Bad p m => nonCanonical p m

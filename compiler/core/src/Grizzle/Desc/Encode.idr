@@ -203,6 +203,7 @@ mutual
   source (SourceRelation n) = arm "relation" [("name", name n)]
   source (SourceQuery n bs) = arm "query" [("name", name n), ("bind", set (arguments bs))]
   source (SourceRelationParam n) = arm "relationParam" [("name", name n)]
+  source (SourceImport n) = arm "import" [("name", name n)]
   source SourceSelf = arm "self" []
   source (SourceCall f as) = arm "call" [("function", name f), ("args", set (arguments as))]
 
@@ -641,6 +642,19 @@ flow f =
 -- 2.1 The description and its schema layers
 ------------------------------------------------------------------------------------------------------------------------
 
+installation : InstallationKey -> Json
+installation k = JString (installationKeyText k)
+
+consumerRole : ConsumerRoleDesc -> Json
+consumerRole c = obj [("installation", installation c.installation), ("principal", name c.principal)]
+
+exportDecl : OwnerExportDesc -> Json
+exportDecl e = obj [("name", name e.name), ("relation", name e.relation), ("roles", setNE (mapNE consumerRole e.roles))]
+
+importDecl : OwnerImportDesc -> Json
+importDecl i = obj [("name", name i.name), ("installation", installation i.installation), ("export", name i.exportName)
+                    , ("heading", attributesNE i.heading) ]
+
 schema : SchemaDesc -> Json
 schema s =
   obj [ ("name", name s.name), ("bases", names s.bases), ("refinements", set (map refinement s.refinements))
@@ -650,7 +664,8 @@ schema s =
       , ("claims", set (map claims s.claims)), ("policies", set (map policy s.policies))
       , ("queries", set (map query s.queries)), ("updatePrograms", set (map updateProgram s.updatePrograms))
       , ("principals", set (map principal s.principals)), ("loginRoles", set (map loginRole s.loginRoles))
-      , ("endpoints", set (map endpoint s.endpoints)), ("flows", set (map flow s.flows)) ]
+      , ("endpoints", set (map endpoint s.endpoints)), ("flows", set (map flow s.flows))
+      , ("exports", set (map exportDecl s.exports)), ("imports", set (map importDecl s.imports)) ]
 
 ||| A layer with its position as built, so two layers of one name stay two (the reader refuses the second).
 Layer : Type
@@ -714,7 +729,7 @@ encodeDesc d = printJson (encodeDescJson d)
 ||| The domain of the digest: the format and its version (NUL-free, as a domain must be).
 export
 descDigestDomain : DigestDomain
-descDigestDomain = digestDomain "grizzle.desc.v3" Refl
+descDigestDomain = digestDomain "grizzle.desc.v4" Refl
 
 ||| The installation's identity: SHA-256 of `grizzle.desc.v3`, one 0x00 byte, and the
 ||| description's canonical text. The sidecars are never hashed.
@@ -773,12 +788,103 @@ export
 descriptionMember : String
 descriptionMember = "description"
 
+------------------------------------------------------------------------------------------------------------------------
+-- The exporters' recorded interfaces
+------------------------------------------------------------------------------------------------------------------------
+
+adviceTarget : AdviceTargetDesc -> Json
+adviceTarget t = obj [("alias", name t.alias), ("plan", plan t.plan)]
+  where
+    plan : AdvicePlanDesc -> Json
+    plan PlanOutermost = arm "outermost" []
+    plan (PlanSubplan n) = arm "subplan" [("name", name n)]
+
+mutual
+  joinOrder : JoinOrderDesc -> Json
+  joinOrder (OrderRel t) = arm "rel" [("target", adviceTarget t)]
+  joinOrder (OrderFixed (MkNonEmpty i is)) = arm "fixed" [("items", seq (joinOrder i :: joinOrders is))]
+  joinOrder (OrderFree ts) = arm "free" [("targets", setNE (mapNE adviceTarget ts))]
+
+  joinOrders : List JoinOrderDesc -> List Json
+  joinOrders [] = []
+  joinOrders (i :: is) = joinOrder i :: joinOrders is
+
+innerSide : InnerSideDesc -> Json
+innerSide (InnerRel t) = arm "rel" [("target", adviceTarget t)]
+innerSide (InnerSet ts) = arm "set" [("targets", setNE (mapNE adviceTarget ts))]
+
+adviceItem : AdviceItemDesc -> Json
+adviceItem (AdviceJoinOrder (MkNonEmpty i is)) = arm "joinOrder" [("items", seq (joinOrder i :: joinOrders is))]
+adviceItem (AdviceJoinMethod m i) = arm "joinMethod" [("method", str (joinMethodText m)), ("inner", innerSide i)]
+adviceItem (AdviceIndexScan t x) = arm "indexScan" [("target", adviceTarget t), ("index", qual x)]
+  where
+    qual : QualNameDesc -> Json
+    qual q = obj [("schema", name q.schema), ("name", name q.name)]
+adviceItem (AdviceIndexOnlyScan t x) = arm "indexOnlyScan" [("target", adviceTarget t), ("index", qual x)]
+  where
+    qual : QualNameDesc -> Json
+    qual q = obj [("schema", name q.schema), ("name", name q.name)]
+adviceItem (AdviceSeqScan t) = arm "seqScan" [("target", adviceTarget t)]
+adviceItem (AdviceTidScan t) = arm "tidScan" [("target", adviceTarget t)]
+adviceItem (AdviceSemijoinUnique i) = arm "semijoinUnique" [("inner", innerSide i)]
+adviceItem (AdviceSemijoinNonUnique i) = arm "semijoinNonUnique" [("inner", innerSide i)]
+adviceItem (AdviceNoGather t) = arm "noGather" [("target", adviceTarget t)]
+
+exportRef : ExportRefDesc -> Json
+exportRef r = obj [("installation", installation r.installation), ("export", name r.exportName)]
+
+exportInterface : ExportInterfaceDesc -> Json
+exportInterface e =
+  obj [ ("layer", name e.layer), ("name", name e.name), ("heading", attributesNE e.heading)
+      , ("keys", set (map namesNE e.keys)), ("roles", setNE (mapNE consumerRole e.roles))
+      , ("definition", str e.definition.text), ("monotone", JBool e.monotone)
+      , ("imports", set (map exportRef e.imports)), ("advice", seq (map adviceItem e.advice)) ]
+
+generation : GenerationDesc -> Json
+generation g = obj [("number", JInt (natToInteger g.number)), ("exports", set (map exportInterface g.exports))]
+
+interfaceWindow : InterfaceWindowDesc -> Json
+interfaceWindow (WindowSettled c) = arm "settled" [("current", generation c)]
+interfaceWindow (WindowTransition p n _) = arm "transition" [("prev", generation p), ("next", generation n)]
+
+||| The format of an exporter's recorded interface, and its version.
+export
+interfaceFormat : String
+interfaceFormat = "grizzle.interface"
+
+export
+interfaceVersion : Integer
+interfaceVersion = 1
+
+||| An exporter's recorded interface: its `interface.json`, as its migrate writes it.
+export
+recordedInterface : InterfaceDesc -> Json
+recordedInterface i =
+  obj [ ("format", str interfaceFormat), ("version", JInt interfaceVersion), ("installation", installation i.installation)
+      , ("window", interfaceWindow i.window) ]
+
+||| The exporters' recorded interfaces, canonical (a set).
+export
+interfacesJson : List InterfaceDesc -> Json
+interfacesJson is = set (map recordedInterface is)
+
+||| The digest domain of the recorded interfaces: never the description's, so neither digest stands for the other.
+export
+interfacesDigestDomain : DigestDomain
+interfacesDigestDomain = digestDomain "grizzle.interfaces.v4" Refl
+
+||| The recorded interfaces' identity, which the compiled program's fingerprint holds beside the description's digest:
+||| SHA-256 of `grizzle.interfaces.v4`, one 0x00 byte, and their canonical text.
+export
+interfacesDigest : List InterfaceDesc -> Digest
+interfacesDigest is = sha256Domain interfacesDigestDomain (bytesFromUtf8 (printJson (interfacesJson is)))
+
 ||| The compile input's canonical value.
 export
 encodeInputJson : CompileInput -> Json
 encodeInputJson i =
   obj [ ("format", str formatName), ("version", JInt formatVersion), (descriptionMember, encodeDescJson i.description)
-      , ("spans", spanTable i.spans), ("emit", emitMap i.emit) ]
+      , ("interfaces", interfacesJson i.interfaces), ("spans", spanTable i.spans), ("emit", emitMap i.emit) ]
 
 ||| The compile input's canonical text, the wire form.
 export

@@ -123,6 +123,8 @@ export type SpanCase =
 	| "a key naming no field"
 	| "a binding naming no field"
 	| "a call missing an argument"
+	| "an owner query over an import"
+	| "an import of no installation key"
 
 export const spanCases: Gen<SpanCase> = (s) =>
 	s.draw(
@@ -131,7 +133,9 @@ export const spanCases: Gen<SpanCase> = (s) =>
 			"a query's atom",
 			"a key naming no field",
 			"a binding naming no field",
-			"a call missing an argument"
+			"a call missing an argument",
+			"an owner query over an import",
+			"an import of no installation key"
 		] as const)
 	)
 
@@ -140,6 +144,12 @@ const Thing = S.relation("Thing", { id: g.int8, note: g.str.bytes(10) }, ["id"])
 const wide: Readonly<Record<string, g.FieldType<readonly ["prim", "int8"]>>> = { id: g.int8 }
 const Wide = S.relation("Wide", wide, ["id"])
 const spread = S.relationFn("spread", wide, { id: g.int8 }, 1, "sql", "immutable", "select id")
+
+const issued = S.import("metis", "IssuedItem", { name: "issued", heading: { sitting: g.int8 } })
+const Seen = S.derived("Seen", { sitting: g.int8 }, ["sitting"], (d) => {
+	const i = d.atom(issued)
+	return { sitting: i.sitting }
+})
 
 const builds: Readonly<Record<SpanCase, () => unknown>> = {
 	"a relation": () => Thing,
@@ -158,7 +168,11 @@ const builds: Readonly<Record<SpanCase, () => unknown>> = {
 		S.query("bad", (q) => {
 			const t = q.callAtom(spread, {})
 			return { id: t.id }
-		})
+		}),
+	"an import of no installation key": () =>
+		S.import("Metis", "IssuedItem", { name: "bad", heading: { sitting: g.int8 } }),
+	"an owner query over an import": () =>
+		S.export(Seen, { name: "seen", roles: [{ installation: "analytics", principal: "rollup" }] })
 }
 
 /** The code each case's call stands on, found in this file to read its line. */
@@ -167,13 +181,17 @@ const marks: Readonly<Record<SpanCase, string>> = {
 	"a query's atom": "q.atom(Thing)",
 	"a key naming no field": 'S.relation("Bad"',
 	"a binding naming no field": 'm.on("nope"',
-	"a call missing an argument": "q.callAtom(spread"
+	"a call missing an argument": "q.callAtom(spread",
+	"an owner query over an import": "S.export(Seen",
+	"an import of no installation key": 'S.import("Metis"'
 }
 
 const probes: ReadonlyArray<ModuleExport> = [
 	{ module: here, export: "S", value: S },
 	{ module: here, export: "Thing", value: Thing },
 	{ module: here, export: "Wide", value: Wide },
+	{ module: here, export: "issued", value: issued },
+	{ module: here, export: "Seen", value: Seen },
 	{ module: here, export: "spread", value: spread }
 ]
 
@@ -186,7 +204,8 @@ export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
 		const built = builds[kind]()
 		switch (kind) {
 			case "a relation":
-			case "a query's atom": {
+			case "a query's atom":
+			case "an owner query over an import": {
 				const input = inputOf(Arr.append(probes, { module: here, export: "probe", value: built }))
 				const spans = input.spans.spans
 				assert.equal(
@@ -210,7 +229,8 @@ export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
 			}
 			case "a key naming no field":
 			case "a binding naming no field":
-			case "a call missing an argument": {
+			case "a call missing an argument":
+			case "an import of no installation key": {
 				const described = descOf(
 					repoRoot,
 					Arr.append(probes, { module: here, export: "bad", value: built })
@@ -308,7 +328,7 @@ const withRefinements = (f: (items: ReadonlyArray<string>) => ReadonlyArray<stri
 const mutated: Readonly<Record<Mutation, () => string>> = {
 	whitespace: () => swapped(qtiText, '{"description"', '{ "desc"'),
 	"members out of order": () =>
-		`{"version":3,${Str.slice(1)(swapped(qtiText, ',"version":3}', "}"))}`,
+		`{"version":4,${Str.slice(1)(swapped(qtiText, ',"version":4}', "}"))}`,
 	"a set out of order": () => withRefinements(Arr.reverse),
 	"a duplicate set element": () =>
 		withRefinements((items) => Arr.prependAll(items, Arr.take(items, 1))),
@@ -317,7 +337,7 @@ const mutated: Readonly<Record<Mutation, () => string>> = {
 	"an extra member": () => swapped(qtiText, '{"root":', '{"note":"x","root":'),
 	"a string not NFC": () => swapped(qtiText, '"Qti"', '"Qtié"'),
 	"a fraction": () => swapped(qtiText, '"connections":20', '"connections":20.5'),
-	"another version": () => swapped(qtiText, '"version":3', '"version":2'),
+	"another version": () => swapped(qtiText, '"version":4', '"version":3'),
 	"a span past the last node": () =>
 		swapped(qtiText, '}]},"version"', '},{"column":1,"file":0,"line":1,"node":1000000}]},"version"')
 }

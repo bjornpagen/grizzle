@@ -461,6 +461,7 @@ sourceName : QualName -> SourceDesc -> String
 sourceName _ (SourceRelation n) = n.text
 sourceName _ (SourceQuery n _) = n.text
 sourceName _ (SourceRelationParam n) = n.text
+sourceName _ (SourceImport n) = n.text
 sourceName rel SourceSelf = rel.name
 sourceName _ (SourceCall n _) = n.text
 
