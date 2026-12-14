@@ -7,6 +7,8 @@
  * format (docs, COPY, "Binary Format"). A reader throws WireUnreadable only on text the server cannot have sent for the
  * type, which the runtime reports as a defect.
  */
+import { Decimal } from "@bjornpagen/grizzle-text/decimal"
+import { Sha256 } from "@bjornpagen/grizzle-text/digest"
 import { regex } from "arkregex"
 import { Array as Arr, Data, Number as Num, Option, String as Str } from "effect"
 import * as calendar from "#run/calendar.ts"
@@ -121,30 +123,21 @@ export const bytea = (cell: string): Uint8Array => {
 }
 
 /** A SHA-256 digest's `bytea` text: exactly 32 bytes. */
-export const sha256 = (cell: string): Uint8Array => {
-	const bytes = bytea(cell)
-	if (bytes.length !== 32) {
-		throw unreadable(`a SHA-256 digest is 32 bytes, not ${bytes.length}`)
+export const sha256 = (cell: string): Sha256 => {
+	const read = Sha256.fromBytes(bytea(cell))
+	if (read.tag === "Refused") {
+		throw unreadable("a SHA-256 digest is 32 bytes")
 	}
-	return bytes
+	return read.value
 }
 
-/** A `numeric` as numeric_out prints it: its canonical decimal text, checked. */
-export const numeric = (cell: string): string => {
-	const unsigned = Str.startsWith("-")(cell) ? Str.slice(1)(cell) : cell
-	const point = Str.indexOf(".")(unsigned)
-	const whole = Option.match(point, {
-		onNone: () => unsigned,
-		onSome: (at) => Str.slice(0, at)(unsigned)
-	})
-	const fraction = Option.match(point, {
-		onNone: () => "0",
-		onSome: (at) => Str.slice(at + 1)(unsigned)
-	})
-	if (!isDigits(whole) || !isDigits(fraction)) {
-		throw unreadable(`numeric is no finite decimal: ${cell}`)
+/** A `numeric` as numeric_out prints it: a finite Decimal at its display scale. */
+export const numeric = (cell: string): Decimal => {
+	const read = Decimal.fromText(cell)
+	if (read.tag === "Refused") {
+		throw unreadable(`numeric is no finite decimal (${read.fault}): ${cell}`)
 	}
-	return cell
+	return read.value
 }
 
 /** A finite PostgreSQL date, in days since 1970-01-01. */

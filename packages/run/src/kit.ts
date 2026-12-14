@@ -1,4 +1,6 @@
+import { Decimal } from "@bjornpagen/grizzle-text/decimal"
 import { utf8Chunks, utf8Text } from "@bjornpagen/grizzle-text/decode"
+import { Sha256 } from "@bjornpagen/grizzle-text/digest"
 import { isArray, isObject, type Json, readJson, writeJson } from "@bjornpagen/grizzle-text/json"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 /**
@@ -94,7 +96,7 @@ export const sum = <A>(
 	const own = slots.indexOf(tag)
 	const elements = Arr.map(held, wire.array)
 	Arr.forEach(elements, (es, i) => {
-		if ((i === own) !== (es.length > 0)) {
+		if ((i === own) !== es.length > 0) {
 			throw wire.unreadable(`the cell of arm ${tag} holds an arm other than its own`)
 		}
 	})
@@ -197,8 +199,8 @@ export interface Checked {
 		precision: number,
 		scale: number,
 		path: ReadonlyArray<string>
-	) => string
-	readonly numericAny: (value: string, path: ReadonlyArray<string>) => string
+	) => Decimal
+	readonly numericAny: (value: string, path: ReadonlyArray<string>) => Decimal
 	/** An integral numeric: any integer, of no size bound, exact (no typmod; scale 0). */
 	readonly numericIntegral: (value: bigint, path: ReadonlyArray<string>) => bigint
 	readonly bool: (value: boolean, path: ReadonlyArray<string>) => boolean
@@ -214,7 +216,7 @@ export interface Checked {
 		content: ByteContent,
 		path: ReadonlyArray<string>
 	) => Uint8Array
-	readonly sha256: (value: Uint8Array, path: ReadonlyArray<string>) => Uint8Array
+	readonly sha256: (value: Uint8Array, path: ReadonlyArray<string>) => Sha256
 	/** Charges `bytes` against the budget at `path`. */
 	readonly charge: (bytes: number, path: ReadonlyArray<string>) => void
 }
@@ -259,13 +261,10 @@ const fitsNumeric = (value: string, precision: number, scale: number): boolean =
 	)
 }
 
-/** `value` when it is a finite decimal's text, else refused at `path`. */
-const finiteDecimal = (value: string, path: ReadonlyArray<string>): string => {
-	try {
-		return wire.numeric(value)
-	} catch {
-		return refuse(path, "a finite decimal")
-	}
+/** `value` read as a Decimal (numeric_in's spellings, numeric_out's text at its display scale), else refused at `path`. */
+const finiteDecimal = (value: string, path: ReadonlyArray<string>): Decimal => {
+	const read = Decimal.fromText(value)
+	return read.tag === "Read" ? read.value : refuse(path, "a finite decimal")
 }
 
 /** The scalar checks under one budget of input bytes: every byte a value binds counts against it. */
@@ -282,7 +281,7 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 			? refuse(path, `at most ${maxBytes} UTF-8 bytes`)
 			: spend(value, bytes, path)
 	}
-	const sized = (value: string, path: ReadonlyArray<string>): string =>
+	const sized = <A extends string>(value: A, path: ReadonlyArray<string>): A =>
 		spend(value, utf8Length(value), path)
 	const checked: Checked = {
 		charge: (bytes, path) => {
@@ -302,10 +301,12 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 				: spend(value, 8, path),
 		float4: (value, path) => spend(value, 4, path),
 		float8: (value, path) => spend(value, 8, path),
-		numeric: (value, precision, scale, path) =>
-			fitsNumeric(finiteDecimal(value, path), precision, scale)
-				? sized(value, path)
-				: refuse(path, `a numeric(${precision},${scale})`),
+		numeric: (value, precision, scale, path) => {
+			const decimal = finiteDecimal(value, path)
+			return fitsNumeric(decimal, precision, scale)
+				? sized(decimal, path)
+				: refuse(path, `a numeric(${precision},${scale})`)
+		},
 		numericAny: (value, path) => sized(finiteDecimal(value, path), path),
 		numericIntegral: (value, path) => spend(value, value.toString().length, path),
 		bool: (value, path) => spend(value, 1, path),
@@ -327,8 +328,12 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 				? bytes
 				: refuse(path, "UTF-8 bytes without U+0000")
 		},
-		sha256: (value, path) =>
-			value.length === 32 ? spend(value, 32, path) : refuse(path, "a 32-byte SHA-256 digest")
+		sha256: (value, path) => {
+			const read = Sha256.fromBytes(value)
+			return read.tag === "Read"
+				? spend(read.value, 32, path)
+				: refuse(path, "a 32-byte SHA-256 digest")
+		}
 	}
 	return checked
 }
@@ -546,7 +551,11 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 		sumOf: (value, slots, arms) => {
 			const fields = armFields(arms, value, c)
 			const held = Arr.map(slots, (slot) =>
-				literal(wire.arrayLiteral, slot === value.tag ? [literal(wire.recordLiteral, fields, [])] : [], [])
+				literal(
+					wire.arrayLiteral,
+					slot === value.tag ? [literal(wire.recordLiteral, fields, [])] : [],
+					[]
+				)
 			)
 			return literal(
 				wire.recordLiteral,

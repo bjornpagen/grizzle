@@ -38,7 +38,10 @@ export const modulePathsDigestsRoundTripOrNameTheFirstBadRow = property.exhaust(
 				}
 				assertVariant(encoded, "tag", "Encoded")
 				assert.equal(encoded.value.length, 1)
-				const rows = Arr.map(gRun.wire.array(gRun.kit.at(encoded.value, 0)), gRun.wire.sha256)
+				const rows: Array<Uint8Array> = Arr.map(
+					gRun.wire.array(gRun.kit.at(encoded.value, 0)),
+					gRun.wire.sha256
+				)
 				assert.deepEqual(
 					rows,
 					Arr.map(digests, (row) => row.configDigest)
