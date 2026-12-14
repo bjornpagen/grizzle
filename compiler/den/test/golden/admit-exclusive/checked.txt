@@ -9,7 +9,11 @@ Jobs relation SweepsGroup
 Jobs relation SweepsMember
 Jobs relation SweepsPending
 Jobs relation SweepsSpent
+Jobs relation SweepsSeat
+Jobs relation SweepsSeatRelease
+Jobs relation SweepsSeatTip
 Jobs relation SweepsSweepRequest
+Jobs relation SweepsSweepContender
 Jobs updateProgram SweepsClaimAttempt
 Jobs updateProgram SweepsSpendAttempt
 Jobs updateProgram SweepsRequeueAttempt
@@ -19,3 +23,5 @@ Jobs updateProgram SweepsCommitSweepFinish
 Jobs updateProgram SweepsFinishGroups
 Jobs updateProgram SweepsRequestSweep
 Jobs updateProgram SweepsAdmitRoots
+Jobs query SweepsDueSweepFinish
+Jobs query SweepsExpired

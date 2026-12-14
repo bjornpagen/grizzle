@@ -5,13 +5,17 @@ flow Sweeps writer app
   lapse SweepsLapseAttempt
   admit SweepsAdmitRoots
   finishGroups SweepsFinishGroups
+  expired SweepsExpired
   kind Draw
+    due SweepsDueDraw
     done SweepsCommitDraw
     failed bare SweepsFailAttempt
   kind RoundFinish
+    due SweepsDueRoundFinish
     done next.Again SweepsCommitRoundFinishAgain
     done next.Settled SweepsCommitRoundFinishSettled
     failed bare SweepsFailAttempt
   kind SweepFinish
+    due SweepsDueSweepFinish
     done SweepsCommitSweepFinish
     failed bare SweepsFailAttempt

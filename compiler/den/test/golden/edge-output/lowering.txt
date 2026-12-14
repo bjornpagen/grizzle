@@ -1,7 +1,1 @@
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[0]) this engine does not implement planning a write's read-back yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[1]) this engine does not implement planning a write's read-back yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[2]) this engine does not implement planning a write's read-back yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[3]) this engine does not implement planning a write's read-back yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[4]) this engine does not implement planning a write's read-back yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[5]) this engine does not implement planning a write's read-back yet
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[6]) this engine does not implement planning a write's read-back yet
+GZ0307 $.schemas[0].flows[0] (raised at $.schemas[0].queries[2]) `Jobs.SweepsExpired` reads `Jobs.SweepsClaim` whole: it binds no key or index prefix of `Jobs.SweepsClaim`, so every row is read; bind one, or declare `Jobs.SweepsClaim` among the program's scans, which states that cost

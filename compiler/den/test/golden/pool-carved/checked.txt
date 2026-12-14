@@ -42,3 +42,8 @@ Jobs updateProgram BlueprintPoolRequestPool
 Jobs updateProgram BlueprintPoolAdmitRoots
 Jobs query drawGate
 Jobs query BlueprintPoolReadDrawGate
+Jobs query BlueprintPoolDueDraw
+Jobs query BlueprintPoolDueAdmit
+Jobs query BlueprintPoolDueRoundFinish
+Jobs query BlueprintPoolDuePoolFinish
+Jobs query BlueprintPoolExpired

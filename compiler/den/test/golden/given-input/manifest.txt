@@ -5,6 +5,8 @@ flow Sweeps writer app
   lapse SweepsLapseAttempt
   admit SweepsAdmitRoots
   finishGroups SweepsFinishGroups
+  expired SweepsExpired
   kind SweepFinish
+    due SweepsDueSweepFinish
     done SweepsCommitSweepFinish
     failed bare SweepsFailAttempt

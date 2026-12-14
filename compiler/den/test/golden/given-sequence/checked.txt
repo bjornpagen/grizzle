@@ -10,7 +10,7 @@ Jobs relation SweepsMember
 Jobs relation SweepsPending
 Jobs relation SweepsSpent
 Jobs relation SweepsSweepRequest
-Jobs updateProgram startSweeps
+Jobs relation SweepsSweepRequestItems
 Jobs updateProgram SweepsClaimAttempt
 Jobs updateProgram SweepsSpendAttempt
 Jobs updateProgram SweepsRequeueAttempt
@@ -20,3 +20,5 @@ Jobs updateProgram SweepsCommitSweepFinish
 Jobs updateProgram SweepsFinishGroups
 Jobs updateProgram SweepsRequestSweep
 Jobs updateProgram SweepsAdmitRoots
+Jobs query SweepsDueSweepFinish
+Jobs query SweepsExpired

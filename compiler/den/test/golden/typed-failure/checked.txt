@@ -24,3 +24,6 @@ Jobs updateProgram SweepsFailScan
 Jobs updateProgram SweepsFinishGroups
 Jobs updateProgram SweepsRequestSweep
 Jobs updateProgram SweepsAdmitRoots
+Jobs query SweepsDueScan
+Jobs query SweepsDueSweepFinish
+Jobs query SweepsExpired

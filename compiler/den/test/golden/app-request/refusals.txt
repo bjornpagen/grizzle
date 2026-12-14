@@ -1,0 +1,3 @@
+GZ0105 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[9].strata[0].changes[0].branches[0].tuples.body.arms[0].atoms[1].source) no query is named `sweepOf`
+GZ0105 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[9].strata[0].changes[1].branches[0].tuples.body.arms[0].atoms[1].source) no query is named `sweepOf`
+GZ0105 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[9].strata[0].changes[2].branches[0].tuples.body.arms[0].atoms[1].source) no query is named `sweepOf`

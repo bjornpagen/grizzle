@@ -28,3 +28,6 @@ Jobs updateProgram LoadStandardsCommitReleaseFinish
 Jobs updateProgram LoadStandardsFinishGroups
 Jobs updateProgram LoadStandardsRequestRelease
 Jobs updateProgram LoadStandardsAdmitRoots
+Jobs query LoadStandardsDueLoad
+Jobs query LoadStandardsDueReleaseFinish
+Jobs query LoadStandardsExpired
