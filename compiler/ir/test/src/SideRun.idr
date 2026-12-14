@@ -225,11 +225,11 @@ typingChecks =
           Done _ => True
           _ => False
         Missing => False)
-  , ("a refinement's predicate reads its value, and a row attribute there is a foreign leaf, never an internal error",
+  , ("a refinement's predicate reads its value, and a row attribute there is a foreign leaf reading that attribute, never an internal error",
       (case typeValuePredicate scalarsOnly rowFaults rowQ TyInt8 root (ExprCompare CompareGt ExprValue ExprValue) of
          Done _ => True
          _ => False)
-      && isForeign (\w => case w of { ReadsForeignContext => True; _ => False })
+      && isForeign (\w => case w of { ReadsRowAttribute _ => True; _ => False })
            (oneRefusal (typeValuePredicate scalarsOnly rowFaults rowQ TyInt8 root (ExprCompare CompareGt ExprValue fa)))
            (root ++ [AtKey "right"])) ]
 

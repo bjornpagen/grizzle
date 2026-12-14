@@ -205,13 +205,22 @@ data TypeFacts = TextFacts CheckedText | ByteaFacts CheckedBytea | NoFacts
 -- The header record: every slot's identity, and the refinements a column's type and stamp domain name
 --------------------------------------------------------------------------------
 
-||| A refinement type, resolved: its base, whether its `=` is value identity, and its base's own text facts.
+||| What a refinement admits of its base's values: every one, or those its predicate holds of, typed once over its
+||| checked value `[value : base]` with the proof that it reads that value alone (a domain CHECK reads VALUE only).
+public export
+data RefinementCheck : ScalarTy -> Type where
+  ValuesUnchecked : RefinementCheck base
+  ValuesChecked : {q : QualName} -> TupleCheck (valueHeading q base) -> RefinementCheck base
+
+||| A refinement type, resolved: its base, whether its `=` is value identity, its base's own text facts, and what it
+||| admits of its base's values.
 public export
 record RefinementEntry where
   constructor MkRefinementEntry
   base : ScalarTy
   identity : Bool
   facts : TypeFacts
+  check : RefinementCheck base
 
 ||| The header: the slots of every kind with each declaration's identity, and the refinements, decided first so every
 ||| later entry is typed over them (no knot).
@@ -576,6 +585,11 @@ refinementEntry (MkDecl s DeclRefinement i) = index i s.header.refinements
 export
 refinementBaseTy : Decl s DeclRefinement -> ScalarTy
 refinementBaseTy r = (refinementEntry r).base
+
+||| What a refinement admits of its base's values: its typed predicate, or every value.
+export
+refinementCheck : (r : Decl s DeclRefinement) -> RefinementCheck (refinementBaseTy r)
+refinementCheck r = (refinementEntry r).check
 
 ||| The domain a stamp holds, decided from its column's type: microseconds since the Unix epoch on the database's clock,
 ||| int8, or a refinement whose base is int8 (QTI's microsecond time refinement), named by the refinement the proof holds.
@@ -2228,9 +2242,17 @@ lockGroupOf sc (MkLayered _ p g) =
       (Done y, Done ys) => Done (MkNonEmpty y ys)
       (a, b) => closeWith (gathered a <+> gathered b) (ice "a lock group key refused with no refusal")
 
-refinementOf : TypeNames -> Layered RefinementDesc -> Outcome RefinementEntry
-refinementOf sc (MkLayered _ p r) =
-  mapOutcome (\t => MkRefinementEntry t.ty (baseIdentity r.base) t.facts) (typeOf sc (p ++ [AtKey "base"]) r.base)
+-- A refinement resolved: its base typed, and its predicate, if it states one, typed once over its checked value (each
+-- term reading anything else refused GZ0212 at its node, naming what it reads).
+refinementOf : TypeNames -> TypeResolver -> Layered RefinementDesc -> Outcome RefinementEntry
+refinementOf sc res (MkLayered layer p r) = andThen (typeOf sc (p ++ [AtKey "base"]) r.base) (\t =>
+  let entry = MkRefinementEntry t.ty (baseIdentity r.base) t.facts in
+  case r.check of
+    CheckNone => Done (entry ValuesUnchecked)
+    CheckPredicate e =>
+      let q = MkQualName layer r.name.text
+          faults = MkTermFaults (\a => RefinementNotValueLocal q (ReadsRowAttribute a)) (RefinementNotValueLocal q) in
+      mapOutcome (\tc => entry (ValuesChecked tc)) (typeValuePredicate res faults q t.ty (p ++ [AtKey "check", AtKey "predicate"]) e))
 
 -- A principal's claims, reads and updates resolved to their slots, each unknown one refused at its node.
 principalOf : (c : Counts) -> Declarations -> Layered PrincipalDesc -> Outcome (PrincipalEntry c)
@@ -2391,10 +2413,7 @@ checkSchema input =
       counts = countsOf nm
       refs = map (.lDesc) lRefs
       sc = MkTypeNames ds refs lEnums
-      refinementEntries = map (refinementOf sc) lRefs
-      predicates = map (\r => case r.lDesc.check of
-                     CheckNone => Done ()
-                     CheckPredicate _ => predicateRefused (r.lPath ++ [AtKey "check"])) lRefs
+      refinementEntries = map (refinementOf sc (checkResolver sc lSums lFns lClaims)) lRefs
       sums = map (\x => the (Outcome ()) (Refused (MkNonEmpty (refuseAt x.lPath (NotImplemented "a sum type")) []))) lSums
       claims = map (\x => the (Outcome ()) (Refused (MkNonEmpty (refuseAt x.lPath (NotImplemented "a claims declaration")) []))) lClaims
       groups = map (lockGroupOf sc) lGroups
@@ -2413,7 +2432,6 @@ checkSchema input =
          relations = map (\r => mapOutcome (\dr => (r.lDesc.name.text, dr)) (checkRelation h cx r)) lRels
          checked = refusing first
                    <+> concatMap gathered relations
-                   <+> concatMap gathered predicates
                    <+> concatMap gathered sums
                    <+> concatMap gathered groups
                    <+> concatMap gathered claims
@@ -2444,12 +2462,6 @@ checkSchema input =
                                 (map (.lDesc) lClaims) ps ls qs ws ex) (\s =>
                 mapOutcome (\a => (s ** a)) (admissionOf s lQueries lUpdates lEndpoints lFns policies)))))))))))))
   where
-    -- A refinement's predicate is refused NotImplemented at its check node, as next refuses it, until the catalogue
-    -- stores the typed predicate (Check.Schema.Refinement decides it) and the DDL emits its CHECK: admitting it before
-    -- then would drop the domain's constraint.
-    predicateRefused : JsonPath -> Outcome ()
-    predicateRefused at = Refused (MkNonEmpty (refuseAt at (NotImplemented "a refinement type's predicate")) [])
-
     mapV : Verdict a -> Verdict ()
     mapV (Accepted _) = Accepted ()
     mapV (Declined rs) = Declined rs

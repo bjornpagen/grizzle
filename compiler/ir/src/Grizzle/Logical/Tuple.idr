@@ -206,7 +206,14 @@ export
 rowTermSql : CatalogRender -> (h : Heading) -> (e : Expr [h] t) -> (0 local : RowLocal e) -> Outcome (SqlExpr NotNull)
 rowTermSql cat h e local = rowTermSqlOver cat h EUnqualCol e local
 
+||| A tuple check as SQL, each of its row's columns spelled by `column`: a refinement's predicate over VALUE, its one
+||| attribute spelled EDomainValue (a domain CHECK, or a column's CHECK that the printer reads VALUE as the column).
+export
+tupleCheckSqlOver : CatalogRender -> (h : Heading) -> (column : SqlIdent -> SqlExpr NotNull) -> TupleCheck h
+                 -> Outcome (SqlExpr NotNull)
+tupleCheckSqlOver cat h column c = rowTermSqlOver cat h column c.checkPred c.checkLocal
+
 ||| A tuple check as the CHECK's SQL.
 export
 tupleCheckSql : CatalogRender -> (h : Heading) -> TupleCheck h -> Outcome (SqlExpr NotNull)
-tupleCheckSql cat h c = rowTermSql cat h c.checkPred c.checkLocal
+tupleCheckSql cat h c = tupleCheckSqlOver cat h EUnqualCol c

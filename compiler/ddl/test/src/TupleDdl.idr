@@ -44,6 +44,7 @@ names r = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r))
 
 -- What the driver prints: the tables alone (tuple/tuple.sh creates the schema itself), or the whole install in creation
 -- order, its schemas, domains (the enumerations' and the refinements') and tables.
+public export
 data Printed = TablesAlone | WholeInstall
 
 printed : Printed -> SchemaObjects -> List String
@@ -51,7 +52,8 @@ printed TablesAlone os = map (\t => (++ ";") $ neHead (printDdl (the (DbObject (
 printed WholeInstall os = map (++ ";") (concatMap (neToList . printDdl {lockEv = \_, _ => ()})
                                           (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables))
 
--- The schema's objects, printed; or the refusals, each `GZ<code> <path> <message>`.
+||| The schema's objects, printed; or the refusals, each `GZ<code> <path> <message>`.
+export
 tables : Printed -> CompileInput -> Outcome (List String)
 tables what i =
   andThen (checkSchema i) (\(cs ** adm) =>

@@ -25,6 +25,7 @@ import Grizzle.Regex.Ir
 import Grizzle.Regex.Automata
 import Grizzle.Scalar.Interval
 import Grizzle.Logical.Tuple
+import Grizzle.Logical.Typing
 import Grizzle.Logical.Sql
 import Grizzle.Analysis.Index
 import Grizzle.Analysis.Storage
@@ -198,26 +199,38 @@ resolveBase p ty facts = case ty of
 refinementQual : String -> String -> Outcome QualIdent
 refinementQual layer name = andThen (user layer) (\l => mapOutcome (\u => spellIn (UserSchema l) (UserRelation u)) (user name))
 
--- A column's type. A refinement resolves through its declaration, its base's checks named for the refinement; if the
+-- What a refinement's predicate states: nothing for one of every value, else its CHECK over VALUE, tagged `predicate`.
+predicateChecks : {s : CheckedSchema} -> CatalogRender -> (d : Decl s DeclRefinement) -> Outcome (List (String, CheckPred))
+predicateChecks render d = case refinementCheck d of
+  ValuesUnchecked => Done []
+  ValuesChecked {q} tc => mapOutcome (\e => [("predicate", PredCheck e)])
+                            (tupleCheckSqlOver render (valueHeading q (refinementBaseTy d)) (const EDomainValue) tc)
+
+-- A refinement's checks: its base's, then its predicate's.
+refinementResolved : {s : CheckedSchema} -> CatalogRender -> Decl s DeclRefinement -> Outcome Resolved
+refinementResolved render d = andThen (resolveBase (declAt d ++ [AtKey "base"]) (refinementBaseTy d) (refinementFacts d)) (\res =>
+  mapOutcome (\cs => { checks := res.checks ++ cs } res) (predicateChecks render d))
+
+-- A column's type. A refinement resolves through its declaration, its checks named for the refinement; if the
 -- refinement is not built (domainOf refuses it at its own node) the column adds no refusal of its own, so each fault
 -- is reported once.
-resolve : {s : CheckedSchema} -> JsonPath -> ScalarTy -> TypeFacts -> Outcome Resolved
-resolve p (TyRefinement q) _ = case lookupDecl s DeclRefinement q.name of
-  Found d => case resolveBase (declAt d ++ [AtKey "base"]) (refinementBaseTy d) (refinementFacts d) of
+resolve : {s : CheckedSchema} -> CatalogRender -> JsonPath -> ScalarTy -> TypeFacts -> Outcome Resolved
+resolve render p (TyRefinement q) _ = case lookupDecl s DeclRefinement q.name of
+  Found d => case refinementResolved render d of
     Done res => mapOutcome (\qi => { origin := FromRefinement qi } res) (refinementQual (schemaText q.schema) q.name)
     Internal e => Internal e
     _ => Done (MkResolved (TyBuiltin TText) [] FromAttributeType)
   Missing => ice ("a checked refinement type not declared: " ++ q.name)
-resolve p t facts = resolveBase p t facts
+resolve _ p t facts = resolveBase p t facts
 
 -- Domains -------------------------------------------------------------------------------------------------------------
 
-domainOf : {s : CheckedSchema} -> Decl s DeclRefinement -> Outcome DomainObj
-domainOf d =
+domainOf : {s : CheckedSchema} -> CatalogRender -> Decl s DeclRefinement -> Outcome DomainObj
+domainOf render d =
   let p = declAt d
       q = declName d
   in
-    (andThen (userAt (p ++ [AtKey "name"]) q.name) (\u => andThen (resolveBase (p ++ [AtKey "base"]) (refinementBaseTy d) (refinementFacts d)) (\res =>
+    (andThen (userAt (p ++ [AtKey "name"]) q.name) (\u => andThen (refinementResolved render d) (\res =>
      andThen (refinementQual (schemaText q.schema) q.name) (\qi =>
       mapOutcome (\cs => MkDomainObj qi res.base cs)
         (traverseO (\(tag, pr) => mapOutcome (\t => MkNamedCheck (domainCheckIdent u t) pr) (user tag))
@@ -251,7 +264,7 @@ filling _ _ c Maintained = ice ("a maintained column of a base relation: " ++ co
 columnOf : {s : CheckedSchema} -> {r : Decl s DeclRelation} -> CatalogRender -> UserName -> (c : Column s r) -> Outcome TableColumn
 columnOf render t c =
   let p = declAt r ++ [AtKey "definition", AtKey "attributes"] in
-  andThen (userAt p (columnName c)) (\cu => andThen (resolve {s} p (columnType c) (columnFacts c)) (\res =>
+  andThen (userAt p (columnName c)) (\cu => andThen (resolve {s} render p (columnType c) (columnFacts c)) (\res =>
     let col = spell (UserColumn cu)
         nn  = notNullIdent t cu in
     andThen (traverseO (\(tag, pr) => mapOutcome (\g => ColumnCheck (columnCheckIdent t cu g) col res.origin pr) (user tag)) res.checks) (\cks =>
@@ -421,7 +434,7 @@ schemaObjects : CheckedSchema -> CatalogRender -> TupleChecks -> IndexPlan -> St
 schemaObjects cs render tc ip sp =
   let unbuiltO = gather (map (mapOutcome (const (the (List ()) []))) (unbuilt cs))
       schemasO = traverseO (\d => mapOutcome (spell . UserSchema) (userAt (declAt d ++ [AtKey "name"]) (declName d).name)) (declarations cs DeclSchema)
-      domainsO = traverseO domainOf (declarations cs DeclRefinement)
+      domainsO = traverseO (domainOf render) (declarations cs DeclRefinement)
       relsO = traverseO (relationObjects render tc sp) (declarations cs DeclRelation) in
   andThen (both unbuiltO (both schemasO (both domainsO relsO))) (\(_, schs, ds, rels) =>
   mapOutcome (\ixs => MkSchemaObjects schs ds (concatMap fst rels) (concatMap snd rels) (concat ixs))

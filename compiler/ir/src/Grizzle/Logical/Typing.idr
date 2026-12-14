@@ -760,7 +760,8 @@ mutual
                         else refuse (under env [AtKey "attribute"]) (env.faults.unknownAttribute a)
         RowMissing => ice ("row " ++ show row ++ " is outside the row context")
     Missing => case env.context of
-      OnRow _ => foreign env ReadsForeignContext
+      -- a term on a refinement's value holds no row: its attribute is the row it reads
+      OnRow _ => foreign env (ReadsRowAttribute a)
       InProgram => ice ("attribute " ++ a ++ " of a row outside a guard or policy")
 
   export
