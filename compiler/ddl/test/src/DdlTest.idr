@@ -100,14 +100,20 @@ checks = case (userName "qti", userName "zeta", userName "alpha", noLocks) of
 loginDdl : UserName -> List String
 loginDdl u = neToList (printDdl {lockEv = \_, _ => ()} (DbRole (MkRoleObj (spell (UserRelation u)) LoginRole)))
 
--- A login states its own session settings, so a pooler that drops startup options cannot change the wire's text.
+-- A login states its own session settings, exactly these and nothing else, and no other role states any.
 loginChecks : List (String, Bool)
 loginChecks = case userName "probe" of
   IsUserName u =>
-    let ss = loginDdl u in
-    map (\want => ("a login role sets " ++ want, any (isInfixOf want) ss))
-      ["SET plan_cache_mode = force_generic_plan", "SET TimeZone = 'UTC'", "SET DateStyle = 'ISO, YMD'",
-       "SET IntervalStyle = 'postgres'", "SET extra_float_digits = 1"]
+    [ ("a login role is created, then sets exactly its five session settings", loginDdl u ==
+        [ "CREATE ROLE \"probe\" LOGIN NOINHERIT NOBYPASSRLS"
+        , "ALTER ROLE \"probe\" SET plan_cache_mode = force_generic_plan"
+        , "ALTER ROLE \"probe\" SET TimeZone = 'UTC'"
+        , "ALTER ROLE \"probe\" SET DateStyle = 'ISO, YMD'"
+        , "ALTER ROLE \"probe\" SET IntervalStyle = 'postgres'"
+        , "ALTER ROLE \"probe\" SET extra_float_digits = 1" ])
+    , ("no other role kind sets a session setting", all (\k =>
+        length (neToList (printDdl {lockEv = \_, _ => ()} (DbRole (MkRoleObj (spell (UserRelation u)) k)))) == 1)
+        [ReadRole, WriterRole, MaintainerRole, PolicyReaderRole, InternalsRole]) ]
   _ => [("the probe login's name is an author name", False)]
 
 runChecks : IO ()
