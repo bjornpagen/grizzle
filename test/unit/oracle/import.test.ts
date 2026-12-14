@@ -524,6 +524,109 @@ export const aDeltaSourceIsTheAddedSource = property.exhaust(
 	}
 )
 
+/** v1's set-returning builtin sources, each with the Desc source it imports as (none: a named gap). */
+const builtinCases = [
+	{
+		name: "rest",
+		v1: `{"kind":"split","split":{"kind":"rest"},"args":{"text":{"kind":"var","var":"x"},"prefix":{"kind":"var","var":"x"}}}`,
+		binds: "rest",
+		desc: { kind: "rest", text: { kind: "attribute", atom: 0, attribute: "a" }, prefix: { kind: "attribute", atom: 0, attribute: "a" } }
+	},
+	{
+		name: "pieces",
+		v1: `{"kind":"split","split":{"kind":"pieces","separator":","},"args":{"text":{"kind":"var","var":"x"}}}`,
+		binds: "piece",
+		desc: { kind: "split", text: { kind: "attribute", atom: 0, attribute: "a" }, separator: "," }
+	},
+	{
+		name: "splitLast",
+		v1: `{"kind":"split","split":{"kind":"splitLast","separator":"/"},"args":{"text":{"kind":"var","var":"x"}}}`,
+		binds: "after",
+		desc: { kind: "splitLast", text: { kind: "attribute", atom: 0, attribute: "a" }, separator: "/" }
+	},
+	{
+		name: "tokens",
+		v1: `{"kind":"split","split":{"kind":"tokens"},"args":{"text":{"kind":"var","var":"x"}}}`,
+		binds: "token",
+		desc: { kind: "tokens", text: { kind: "attribute", atom: 0, attribute: "a" } }
+	},
+	{
+		name: "series",
+		v1: `{"kind":"series","args":{"low":{"kind":"var","var":"x"},"high":{"kind":"var","var":"x"}}}`,
+		binds: "at",
+		desc: { kind: "series", low: { kind: "attribute", atom: 0, attribute: "a" }, high: { kind: "attribute", atom: 0, attribute: "a" } }
+	},
+	{
+		name: "srcset",
+		v1: `{"kind":"split","split":{"kind":"srcset"},"args":{"text":{"kind":"var","var":"x"}}}`,
+		binds: "url",
+		desc: "a srcset split source"
+	},
+	{
+		name: "wide separator",
+		v1: `{"kind":"split","split":{"kind":"pieces","separator":"::"},"args":{"text":{"kind":"var","var":"x"}}}`,
+		binds: "piece",
+		desc: "a pieces split at a separator of other than one character"
+	}
+] as const
+
+export const aSetReturningBuiltinIsDescsBuiltinSource = property.exhaust(
+	finite((source) => builtinCases[source.draw(int(0, builtinCases.length - 1))] ?? builtinCases[0]),
+	{
+		needs: {},
+		situations: [],
+		check: () => (c) =>
+			Effect.sync(() => {
+				const field = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
+				const rule = `{"vars":[],"matches":[{"source":{"kind":"relation","name":"R"},"bindings":{"a":{"kind":"var","var":"x"}}},{"source":${c.v1},"bindings":{"${c.binds}":{"kind":"var","var":"y"}}}],"where":[],"head":{"a":{"kind":"var","var":"x"}},"interiors":[],"attach":[]}`
+				const program = `{"kind":"changeSet","changeSet":{"strata":[{"members":[{"op":"insert","relation":"R","member":{"kind":"array","slot":"s"}}]}],"reads":[{"name":"pieces","query":{"stage":{"kind":"rules","arms":[${rule}]}}}],"bindings":[],"boundRows":{}}}`
+				const dump = `{"roots":["L"],"layers":[{"name":"L","bases":[],"statements":[],"relations":[{"kind":"relation","name":"R","fields":{"a":${field}},"primaryKey":["a"]}]}],"logins":[{"name":"app","login":{"name":"app","roles":[{"name":"user","relations":[{"kind":"whole","name":"R"}],"insert":["R"],"write":[],"contexts":[],"scope":[]}],"connections":{"kind":"sessions","count":4},"sla":{"millis":500}},"workloads":[{"over":"user","desc":{"schema":"L","programs":{"p":${program}}}}]}]}`
+				const imported = importDesc(
+					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
+				)
+				const gaps = Arr.map(imported.gaps, (g) => g.construct)
+				if (typeof c.desc === "string") {
+					assert.deepEqual(gaps, [c.desc], "a builtin Desc holds no form of is a named gap")
+					return
+				}
+				assert.deepEqual(gaps, [], "no gap")
+				const program0 = defined(
+					imported.input.description.schemas[0].updatePrograms[0],
+					"the program is imported"
+				)
+				const atoms = Arr.flatMap(program0.reads, (r) =>
+					r.body.kind === "rules" ? Arr.flatMap(r.body.arms, (arm) => arm.atoms) : []
+				)
+				assert.deepEqual(
+					Arr.map(atoms, (a) => a.source),
+					[{ kind: "relation", name: "R" }, c.desc],
+					"the builtin is the rule's second atom, its arguments terms over the first"
+				)
+			}),
+		show: (c) => c.name,
+		oracle: {
+			kind: "specification",
+			name: "Desc v15 SourceBuiltin (N-AGG-SET): v1's rest, pieces, splitLast, tokens and series are its rest, split, splitLast, tokens and series"
+		},
+		box: "each of v1's builtins Desc carries, one it does not (srcset), and a separator Desc cannot hold",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/desc.ts",
+				original: 'return separated("split")',
+				replacement: 'return separated("splitLast")',
+				why: "A split at every separator imports as a split at the last."
+			},
+			{
+				file: "packages/oracle/src/import/desc.ts",
+				original: "return scalars.length === 1 &&",
+				replacement: "return scalars.length >= 1 &&",
+				why: "A separator of two characters is carried, which Desc refuses at its reader."
+			}
+		]
+	}
+)
+
 /** v1's gate over the login's context alone: AdminRole's role, a claim object's attribute, the literal "admin". */
 const adminGate = `{"source":{"kind":"query","query":{"stage":{"kind":"rules","arms":[{"vars":[],"matches":[{"source":{"kind":"context","context":{"name":"AdminRole","fields":{"role":{"kind":"text","patterns":[]}},"source":{"kind":"token","at":{"kind":"claimObject","claim":"staff"}}}},"bindings":{"role":{"kind":"literal","value":"admin"}}}],"where":[],"head":{},"interiors":[],"attach":[]}]}},"bind":{}},"bindings":{}}`
 

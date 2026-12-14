@@ -2,6 +2,7 @@ import {
 	type Attribute,
 	type Binding,
 	type BaseAttribute,
+	type BuiltinSource,
 	type Clock as WriteClock,
 	type CompileInput,
 	type Constraint,
@@ -328,6 +329,7 @@ interface AtomSource {
  */
 type Reading =
 	| { readonly kind: "atom"; readonly source: AtomSource }
+	| { readonly kind: "builtin"; readonly source: Json; readonly heading: ReadonlyMap<string, Type> }
 	| { readonly kind: "gapped" }
 	| { readonly kind: "claims"; readonly context: Json }
 	| { readonly kind: "gate"; readonly source: Json }
@@ -481,7 +483,85 @@ type Gate =
 const gappedAtom: AtomSource = { source: { kind: "relation", name: "" }, heading: "" }
 
 /** Whether a match takes an atom of the v2 rule (a gapped one holds its place; a gate and the context take none). */
-const takesAtom = (r: Reading): boolean => r.kind === "atom" || r.kind === "gapped"
+const takesAtom = (r: Reading): boolean => r.kind === "atom" || r.kind === "builtin" || r.kind === "gapped"
+
+const builtinText: Type = { kind: "text", patterns: [], bytes: { kind: "unbounded" } }
+const builtinPlace: Type = { kind: "int8" }
+
+/**
+ * The heading of a v1 set-returning builtin Desc's SourceBuiltin carries (v1's TextSplit `rest`, `pieces`, `splitLast`,
+ * `tokens`, and `series`), each attribute named as v1's heading names it; any other of v1's splits is a named gap.
+ */
+const builtinHeading = (g: Gather, source: Json): Option.Option<ReadonlyMap<string, Type>> => {
+	if (kindOf(source) === "series") {
+		return Option.some(new Map<string, Type>([["at", builtinPlace]]))
+	}
+	const split = kindOf(at(source, "split"))
+	switch (split) {
+		case "rest":
+			return Option.some(new Map<string, Type>([["rest", builtinText]]))
+		case "pieces":
+			return Option.some(
+				new Map<string, Type>([
+					["at", builtinPlace],
+					["piece", builtinText]
+				])
+			)
+		case "splitLast":
+			return Option.some(
+				new Map<string, Type>([
+					["after", builtinText],
+					["before", builtinText]
+				])
+			)
+		case "tokens":
+			return Option.some(
+				new Map<string, Type>([
+					["at", builtinPlace],
+					["token", builtinText]
+				])
+			)
+		default:
+			gap(g, `a ${split} split source`)
+			return Option.none()
+	}
+}
+
+/** One Unicode scalar value but U+0000: the one separator Desc's builtins hold. */
+const isSeparator = (text: string): boolean => {
+	const scalars = Array.from(text)
+	return scalars.length === 1 && text !== "\u0000" && text.isWellFormed()
+}
+
+/** A v1 builtin source as Desc's, its arguments terms over the atoms before it; a separator Desc cannot hold is a gap. */
+const builtinOf = (g: Gather, leaves: Leaves, source: Json): Option.Option<BuiltinSource> => {
+	const args = at(source, "args")
+	const term = (name: string) => exprOf(g, leaves, at(args, name))
+	if (kindOf(source) === "series") {
+		return Option.some({ kind: "series", low: term("low"), high: term("high") })
+	}
+	const split = at(source, "split")
+	const separated = (kind: "split" | "splitLast"): Option.Option<BuiltinSource> => {
+		const separator = textAt(split, "separator")
+		if (!isSeparator(separator)) {
+			gap(g, `a ${kindOf(split)} split at a separator of other than one character`)
+			return Option.none()
+		}
+		return Option.some({ kind, text: term("text"), separator })
+	}
+	switch (kindOf(split)) {
+		case "rest":
+			return Option.some({ kind: "rest", text: term("text"), prefix: term("prefix") })
+		case "pieces":
+			return separated("split")
+		case "splitLast":
+			return separated("splitLast")
+		case "tokens":
+			return Option.some({ kind: "tokens", text: term("text") })
+		default:
+			return Option.none()
+	}
+}
 
 /** Each match's atom in the v2 rule, the matches over the context taking none; their index past the atoms otherwise. */
 const atomIndexes = (reading: ReadonlyArray<Reading>): ReadonlyArray<number> => {
@@ -569,6 +649,12 @@ const ruleOf = (
 						})
 			case "context":
 				return { kind: "claims", context: at(source, "context") }
+			case "split":
+			case "series":
+				return Option.match(builtinHeading(g, source), {
+					onNone: (): Reading => ({ kind: "gapped" }),
+					onSome: (heading): Reading => ({ kind: "builtin", source, heading })
+				})
 			case "delta": {
 				if (textAt(source, "side") !== "added") {
 					gap(g, `a delta source of the side ${textAt(source, "side")}`)
@@ -583,17 +669,7 @@ const ruleOf = (
 		}
 	})
 	const atomIndex = atomIndexes(reading)
-	const sources = Arr.flatMap(reading, (r): ReadonlyArray<AtomSource> => {
-		switch (r.kind) {
-			case "atom":
-				return [r.source]
-			case "gapped":
-				return [gappedAtom]
-			case "claims":
-			case "gate":
-				return []
-		}
-	})
+	const sources = Arr.flatMap(reading, (r): ReadonlyArray<Reading> => (takesAtom(r) ? [r] : []))
 	const atomMatches = Arr.flatMap(matches, (m, i) => {
 		const r = reading[i]
 		return r !== undefined && takesAtom(r) ? [m] : []
@@ -610,7 +686,12 @@ const ruleOf = (
 						)
 					)
 				: undefined
-		const heading = r?.kind === "atom" ? headings.get(r.source.heading) : claimTypes
+		const heading =
+			r?.kind === "atom"
+				? headings.get(r.source.heading)
+				: r?.kind === "builtin"
+					? r.heading
+					: claimTypes
 		for (const [attribute, term] of entriesAt(match, "bindings")) {
 			if (kindOf(term) !== "var") {
 				continue
@@ -668,19 +749,28 @@ const ruleOf = (
 		}
 	}
 	const atoms = Arr.map(atomMatches, (m, i) => {
-		const atomSource = sources[i] ?? gappedAtom
-		if (atomSource.source.kind === "relation" && atomSource.source.name !== "") {
-			reads.push(atomSource.source.name)
+		const placed = sources[i]
+		const atomSource =
+			placed?.kind === "builtin"
+				? Option.match(builtinOf(g, leaves, placed.source), {
+						onNone: () => gappedAtom.source,
+						onSome: (builtin): Source => builtin
+					})
+				: placed?.kind === "atom"
+					? placed.source.source
+					: gappedAtom.source
+		if (atomSource.kind === "relation" && atomSource.name !== "") {
+			reads.push(atomSource.name)
 		}
 		return {
 			source:
-				atomSource.source.kind === "query"
+				atomSource.kind === "query"
 					? {
 							kind: "query" as const,
-							name: atomSource.source.name,
+							name: atomSource.name,
 							...boundArguments(g, leaves, entriesAt(at(m, "source"), "bind"))
 						}
-					: atomSource.source,
+					: atomSource,
 			bindings: Arr.flatMap(
 				entriesAt(m, "bindings"),
 				([attribute, term]): ReadonlyArray<Binding> => {
@@ -991,7 +1081,7 @@ export const importDesc = (shared: Json): Imported => {
 			})
 			headings.set(
 				textAt(r, "name"),
-				new Map([
+				new Map<string, Type>([
 					["id", { kind: "enum", name: textAt(r, "name"), only: { kind: "every" } } as const]
 				])
 			)
