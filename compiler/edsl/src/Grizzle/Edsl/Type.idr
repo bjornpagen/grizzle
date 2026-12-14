@@ -135,11 +135,11 @@ data FieldType : ScalarTy -> Type where
   ||| A numeric holding only integers, of any size (the TypeScript API's `g.integral`).
   FIntegral : FieldType (TyNumeric NumericIntegral)
   ||| numeric(precision, scale).
-  FNumericFixed : (p : Bits32) -> (s : Int32) -> FieldType (TyNumeric (NumericFixed p s))
+  FNumericFixed : (p : Bits32) -> (s : Int32) -> {auto 0 ok : validTypmod p s = True} -> FieldType (TyNumeric (NumericFixed p s ok))
   ||| Text matching every pattern (each a `regexLit`), within the byte bound; NFC always.
   FText : (patterns : List Pattern) -> (bytes : MaxBytes) -> FieldType TyText
   FRange : RangeEndpoint t -> FieldType (TyRange t)
-  FVector : (dims : Bits32) -> FieldType (TyVector dims)
+  FVector : (dims : Bits32) -> {auto 0 ok : validDims dims = True} -> FieldType (TyVector dims ok)
   FSearch : (config : SearchConfig) -> FieldType (TySearch config)
   ||| A refinement, sum or enumerated type, or a set of an enumerated type's values, by its qualified name; the
   ||| description names it by its name alone (names are unique per kind across a description).

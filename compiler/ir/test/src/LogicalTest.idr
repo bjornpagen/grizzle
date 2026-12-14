@@ -192,7 +192,7 @@ termSet =
   ++ [ MkAnyExpr TyInt8 (EParam "x" TyInt8), MkAnyExpr TyInt4 (EParam "x" TyInt4)
      , MkAnyExpr TyInt8 (ELit TyInt8 (LitInteger 1)), MkAnyExpr TyInt4 (ELit TyInt4 (LitInteger 1))
      , MkAnyExpr (TyNumeric NumericAny) (ELit (TyNumeric NumericAny) (LitDecimal "1.0"))
-     , MkAnyExpr (TyNumeric (NumericFixed 10 2)) (ELit (TyNumeric (NumericFixed 10 2)) (LitDecimal "1.0"))
+     , MkAnyExpr (TyNumeric (NumericFixed 10 2 Refl)) (ELit (TyNumeric (NumericFixed 10 2 Refl)) (LitDecimal "1.0"))
      , MkAnyExpr TyText (ELit TyText (LitText "a")), MkAnyExpr TyText (ELit TyText (LitText "1:a"))
      , MkAnyExpr TyTimestamp ETransactionTime ]
   ++ [MkAnyExpr TyBool (eqInt8 a b) | a <- columns ctxPQ, b <- columns ctxPQ]

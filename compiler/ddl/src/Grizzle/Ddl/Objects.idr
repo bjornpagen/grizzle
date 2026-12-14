@@ -219,10 +219,10 @@ resolveBase p ty facts = case ty of
   TySha256 => Done (MkResolved (TyBuiltin TBytea) [("sha256", ByteLengthCheck 32)] FromAttributeType)
   TyNumeric NumericAny => plain TNumeric
   TyNumeric NumericIntegral => Done (MkResolved (TyBuiltin TNumeric) [("integral", IntegralCheck)] FromAttributeType)
-  TyNumeric (NumericFixed _ _) => notYet p "a fixed-precision numeric"
+  TyNumeric (NumericFixed _ _ _) => notYet p "a fixed-precision numeric"
   TyRefinement _ => notYet p "a refinement type over a refinement type"
   TyRange e => mapOutcome (\b => MkResolved (TyBuiltin b) [] FromAttributeType) (builtinRange p e)
-  TyVector _ => notYet p "a vector type"
+  TyVector _ _ => notYet p "a vector type"
   TySearch _ => notYet p "a text search type"
   TySum _ => notYet p "a sum-typed value"
   TyEnum _ _ => notYet p "an enumeration-typed value"

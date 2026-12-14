@@ -371,8 +371,8 @@ sampleQual = MkQualName (MkSchemaName "a(b),c") "d:)e"
 sampleTys : List ScalarTy
 sampleTys =
   [ TyBool, TyInt2, TyInt4, TyInt8, TyNatural, TyFloat4, TyFloat8, TyMoney, TyDate, TyTimestamp, TyUuid, TyBytea
-  , TySha256, TyInet, TyCidr, TyNumeric NumericAny, TyNumeric NumericIntegral, TyNumeric (NumericFixed 1000 (-1000)), TyNumeric (NumericFixed 0 0)
-  , TyText, TyRange TyInt4, TyRange (TyRange (TyNumeric (NumericFixed 12 2))), TyVector 0, TyVector 0xFFFFFFFF
+  , TySha256, TyInet, TyCidr, TyNumeric NumericAny, TyNumeric NumericIntegral, TyNumeric (NumericFixed 1000 (-1000) Refl), TyNumeric (NumericFixed 1 0 Refl)
+  , TyText, TyRange TyInt4, TyRange (TyRange (TyNumeric (NumericFixed 12 2 Refl))), TyVector 1 Refl, TyVector 16000 Refl
   , TySearch SearchSimple, TySearch SearchEnglish, TyRefinement sampleQual, TySum (MkQualName (MkSchemaName "") "")
   , TyEnum sampleQual Ordered, TyEnum sampleQual Unordered, TySet sampleQual, TyRange (TyEnum sampleQual Ordered) ]
 

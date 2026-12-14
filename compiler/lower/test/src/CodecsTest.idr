@@ -29,15 +29,15 @@ byteaBySite = (Refl, Refl)
 ||| A numeric(p,s) checks its column's typmod, precision and scale before the path (`c.numeric(v, 5, 2, path)`), so a
 ||| value past them is refused at the call rather than rounded by PostgreSQL's cast; inside a literal too.
 0 numericChecksTypmod :
-  ( writeParam AsParam (Scalar (WNumeric (NumericFixed 5 2))) (local "v") (Static ["n"])
+  ( writeParam AsParam (Scalar (WNumeric (NumericFixed 5 2 Refl))) (local "v") (Static ["n"])
       = EKit {k = EncodeKit} MNumeric [local "v", EInteger 5, EInteger 2, EArray [EString "n"]]
-  , writeParam InLiteral (Scalar (WNumeric (NumericFixed 5 2))) (local "v") (Static ["n"])
+  , writeParam InLiteral (Scalar (WNumeric (NumericFixed 5 2 Refl))) (local "v") (Static ["n"])
       = EKit {k = EncodeKit} MNumeric [local "v", EInteger 5, EInteger 2, EArray [EString "n"]] )
 numericChecksTypmod = (Refl, Refl)
 
 ||| A negative scale (PostgreSQL 19's numeric(5,-2), rounding to hundreds) is printed as itself.
 0 numericNegativeScale :
-  writeParam AsParam (Scalar (WNumeric (NumericFixed 5 (-2)))) (local "v") (Static ["n"])
+  writeParam AsParam (Scalar (WNumeric (NumericFixed 5 (-2) Refl))) (local "v") (Static ["n"])
     = EKit {k = EncodeKit} MNumeric [local "v", EInteger 5, EInteger (-2), EArray [EString "n"]]
 numericNegativeScale = Refl
 

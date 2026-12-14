@@ -320,9 +320,9 @@ data RefusalKind : Type where
   ||| A watch of a read calling a declared function, whose body's reads are not in the read's plan.
   WatchCallsFunction : (watch : QualName) -> (function : String) -> RefusalKind
   ||| A `numeric(precision, scale)` PostgreSQL refuses: precision outside 1..1000 or scale outside -1000..1000.
-  NumericTypmodOutOfRange : (precision : Bits32) -> (scale : Int32) -> RefusalKind
+  NumericTypmodOutOfRange : (precision : Integer) -> (scale : Integer) -> RefusalKind
   ||| A `vector(dimensions)` outside 1..16000.
-  VectorDimensionsOutOfRange : (dimensions : Bits32) -> RefusalKind
+  VectorDimensionsOutOfRange : (dimensions : Integer) -> RefusalKind
   ||| A compute applied to arguments of types no function of its name takes (`fn` and the argument types, in order).
   ComputeAtTypes : (fn : String) -> (args : List String) -> RefusalKind
   ||| A `shard(count, ...)` whose count is not an integer literal (an int4 literal, or an integer written as one).

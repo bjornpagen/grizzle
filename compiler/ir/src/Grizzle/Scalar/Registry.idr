@@ -102,7 +102,7 @@ data ScalarFn : Type where
   ||| A float8's IEEE 754 bits (float8send).
   FnFloatBits : ScalarFn
   ||| pgvector's cosine distance of two vectors of one dimension count.
-  FnCosineDistance : (dimensions : Bits32) -> ScalarFn
+  FnCosineDistance : (dimensions : Bits32) -> (0 ok : validDims dimensions = True) -> ScalarFn
   FnCast : (from : ScalarTy) -> (to : ScalarTy) -> ScalarFn
   ||| A refinement type's value at its base type: total, since a refinement only narrows its base. The typer applies
   ||| it to a function's refinement-typed argument when no function takes the refinement itself.
@@ -184,7 +184,7 @@ isOrderedTy TyCidr = True
 isOrderedTy (TyNumeric _) = True
 isOrderedTy TyText = True
 isOrderedTy (TyRange _) = False
-isOrderedTy (TyVector _) = False
+isOrderedTy (TyVector _ _) = False
 isOrderedTy (TySearch _) = False
 isOrderedTy (TyRefinement _) = False
 isOrderedTy (TySum _) = False
@@ -244,7 +244,7 @@ fnDefined (FnGreatest t) = isOrderedTy t
 fnDefined (FnArith op t) = arithDefined op t
 fnDefined (FnRange Width EndTimestamp) = False
 fnDefined (FnRange Width (EndRefined _ EndTimestamp)) = False
-fnDefined (FnCosineDistance d) = andB (1 <= d) (d <= pgVectorMaxDimensions)
+fnDefined (FnCosineDistance _ _) = True
 -- an int4 count of at least 1
 fnDefined _ = True
 
@@ -326,7 +326,7 @@ fnArity (FnRange op _) = rangeArity op
 fnArity (FnTime PlusMillis) = 2
 fnArity (FnTime _) = 1
 fnArity FnFloatBits = 1
-fnArity (FnCosineDistance _) = 2
+fnArity (FnCosineDistance _ _) = 2
 fnArity (FnCast _ _) = 1
 fnArity (FnAtBase _ _) = 1
 fnArity (FnFramedSha256 args) = length (forget args)
@@ -452,7 +452,7 @@ scalarSig (FnTime DateOfEpochDay) = MkScalarSig [TyInt4] TyDate
 scalarSig (FnTime PlusMillis) = MkScalarSig [TyTimestamp, TyInt8] TyTimestamp
 scalarSig (FnTime UtcHour) = MkScalarSig [TyTimestamp] TyInt4
 scalarSig FnFloatBits = MkScalarSig [TyFloat8] TyBytea
-scalarSig (FnCosineDistance d) = MkScalarSig [TyVector d, TyVector d] TyFloat8
+scalarSig (FnCosineDistance d ok) = MkScalarSig [TyVector d ok, TyVector d ok] TyFloat8
 scalarSig (FnCast from to) = MkScalarSig [from] to
 scalarSig (FnAtBase q base) = MkScalarSig [TyRefinement q] base
 scalarSig (FnFramedSha256 args) = MkScalarSig (fromList (forget args)) TySha256
@@ -558,7 +558,7 @@ fnPreconditions (FnRange op e) = rangePre op e
 fnPreconditions (FnTime (Epoch ResolutionMicros)) = [NoOverflow TyInt8]
 fnPreconditions (FnTime DateOfEpochDay) = [EpochDayInRange 0]
 fnPreconditions (FnTime PlusMillis) = [NoOverflow TyTimestamp]
-fnPreconditions (FnCosineDistance _) = [NonZeroVectors, NoOverflow TyFloat8]
+fnPreconditions (FnCosineDistance _ _) = [NonZeroVectors, NoOverflow TyFloat8]
 fnPreconditions (FnCast from to) = [CastTotal from to]
 fnPreconditions _ = []
 
@@ -660,7 +660,7 @@ coarseEq : ScalarTy -> Bool
 coarseEq (TyNumeric _) = True
 coarseEq TyFloat4 = True
 coarseEq TyFloat8 = True
-coarseEq (TyVector _) = True
+coarseEq (TyVector _ _) = True
 coarseEq (TyRange t) = coarseEq t
 coarseEq (TyRefinement _) = True
 coarseEq (TySum _) = True
@@ -865,7 +865,7 @@ fnKey (FnNet op l r) = "net." ++ netKey op ++ "(" ++ netTyKey l ++ "," ++ netTyK
 fnKey (FnRange op e) = "range." ++ rangeKey op ++ "(" ++ endpointKey e ++ ")"
 fnKey (FnTime op) = "time." ++ timeKey op
 fnKey FnFloatBits = "float.bits"
-fnKey (FnCosineDistance d) = "vector.cosineDistance(" ++ show d ++ ")"
+fnKey (FnCosineDistance d _) = "vector.cosineDistance(" ++ show d ++ ")"
 fnKey (FnCast from to) = "cast(" ++ tyKey from ++ tyKey to ++ ")"
 fnKey (FnAtBase q base) = "atBase(" ++ qualKey q ++ tyKey base ++ ")"
 fnKey (FnFramedSha256 args) = "framedSha256(" ++ concatMap tyKey (forget args) ++ ")"

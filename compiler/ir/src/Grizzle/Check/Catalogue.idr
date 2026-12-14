@@ -1477,13 +1477,30 @@ known : TypeNames -> JsonPath -> DeclKind -> Name -> Outcome Declared
 known sc p k n = case lookupKind k n.text sc.declared of
   Found d => Done d
   Missing => Refused (MkNonEmpty (refuseAt p (UnknownDeclaration k n.text NoNearest)) [])
+-- A fixed numeric typmod, refused at its node where PostgreSQL's bounds fail (the description's integers, never cast
+-- first: a value past Bits32 would wrap into range).
+fixedAt : JsonPath -> Integer -> Integer -> Outcome NumericPrecision
+fixedAt p pr sc =
+  let refused = Refused (MkNonEmpty (refuseAt p (NumericTypmodOutOfRange pr sc)) []) in
+  if andB (andB (1 <= pr) (pr <= 1000)) (andB (-1000 <= sc) (sc <= 1000))
+    then (case numericFixed (fromInteger pr) (fromInteger sc) of { Found np => Done np; Missing => refused })
+    else refused
+
+-- A vector type, refused at its node where pgvector's bound fails.
+vectorAt : JsonPath -> Integer -> Outcome ScalarTy
+vectorAt p d =
+  let refused = Refused (MkNonEmpty (refuseAt p (VectorDimensionsOutOfRange d)) []) in
+  if andB (1 <= d) (d <= 16000)
+    then (case vectorOf (fromInteger d) of { Found v => Done v; Missing => refused })
+    else refused
+
 
 typeOf : TypeNames -> JsonPath -> TypeDesc -> Outcome Typed
 typeOf _ _ (TypeScalar k) = Done (plainTyped (kindTy k))
 typeOf _ _ (TypeNumeric PrecisionAny) = Done (plainTyped (TyNumeric NumericAny))
 typeOf _ _ (TypeNumeric PrecisionIntegral) = Done (plainTyped (TyNumeric NumericIntegral))
-typeOf _ _ (TypeNumeric (PrecisionFixed pr sc)) =
-  Done (plainTyped (TyNumeric (NumericFixed (fromInteger (cast pr.value)) (fromInteger (cast sc.value)))))
+typeOf _ p (TypeNumeric (PrecisionFixed pr sc)) =
+  mapOutcome (plainTyped . TyNumeric) (fixedAt p pr.value sc.value)
 typeOf _ p t@(TypeText pats _) =
   mapOutcome (\cs => let b = boundOfDesc t in MkTyped TyText b (TextFacts (MkCheckedText cs b))) (checkedPatterns p pats)
 typeOf sc p (TypeRange e) =
@@ -1499,7 +1516,7 @@ typeOf sc p (TypeRange e) =
         CheckNone => Done ()
       _ => Done ()
     rangeOver _ = Done ()
-typeOf _ _ (TypeVector d) = Done (plainTyped (TyVector (fromInteger (cast d.value))))
+typeOf _ p (TypeVector d) = mapOutcome plainTyped (vectorAt p d.value)
 typeOf _ _ t@(TypeBytea _ c) = let b = boundOfDesc t in Done (MkTyped TyBytea b (ByteaFacts (MkCheckedBytea b c)))
 typeOf _ _ (TypeSearch c) = Done (plainTyped (TySearch c))
 typeOf sc p (TypeRefinement n) =
@@ -2714,8 +2731,8 @@ typeIn s p t = case t of
   TypeScalar k => Done (kindTy k)
   TypeNumeric PrecisionAny => Done (TyNumeric NumericAny)
   TypeNumeric PrecisionIntegral => Done (TyNumeric NumericIntegral)
-  TypeNumeric (PrecisionFixed pr sc) => Done (TyNumeric (NumericFixed (fromInteger (cast pr.value)) (fromInteger (cast sc.value))))
-  TypeVector d => Done (TyVector (fromInteger (cast d.value)))
+  TypeNumeric (PrecisionFixed pr sc) => mapOutcome TyNumeric (fixedAt p pr.value sc.value)
+  TypeVector d => vectorAt p d.value
   TypeBytea _ _ => Done TyBytea
   TypeSearch c => Done (TySearch c)
   where

@@ -17,7 +17,7 @@ B12 designed FACT-LOST
 B13 designed ORDER
 B14 designed TEXT-ENCODING
 B15 designed CODEC
-B16 designed PG-LIMIT
+B16 typed PG-LIMIT
 B17 designed VALUE-EQUALITY
 B18 designed STATE-MACHINE
 B19 designed CONCURRENCY

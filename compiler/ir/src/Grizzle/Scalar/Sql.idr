@@ -55,10 +55,10 @@ sqlTypeOf _ TyInet = TyBuiltin TInet
 sqlTypeOf _ TyCidr = TyBuiltin TCidr
 sqlTypeOf _ (TyNumeric NumericAny) = TyBuiltin TNumeric
 sqlTypeOf _ (TyNumeric NumericIntegral) = TyBuiltin TNumeric
-sqlTypeOf _ (TyNumeric (NumericFixed p s)) = TyNumeric p s
+sqlTypeOf _ (TyNumeric (NumericFixed p s _)) = TyNumeric p s
 sqlTypeOf _ TyText = TyBuiltin TText
 sqlTypeOf _ (TyRange t) = TyBuiltin (rangeTypeOf t)
-sqlTypeOf _ (TyVector d) = TyVector d
+sqlTypeOf _ (TyVector d _) = TyVector d
 sqlTypeOf _ (TySearch _) = TyBuiltin TTsvector
 sqlTypeOf ns (TyRefinement q) = TyNamed (namedType ns q)
 sqlTypeOf ns (TySum q) = TyNamed (namedType ns q)
@@ -270,7 +270,7 @@ scalarRendered (FnTime DateOfEpochDay) [a] = done (EBinOp OpAdd epoch a)
 scalarRendered (FnTime PlusMillis) [a, b] = help HelperPlusMillis [a, b]
 scalarRendered (FnTime UtcHour) [a] = help HelperUtcHour [a]
 scalarRendered FnFloatBits [a] = done (cat FnFloat8Send [a])
-scalarRendered (FnCosineDistance _) [a, b] = done (EBinOp OpCosineDistance a b)
+scalarRendered (FnCosineDistance _ _) [a, b] = done (EBinOp OpCosineDistance a b)
 scalarRendered (FnCast _ to) [a] = named (\ns => ECast a (sqlTypeOf ns to))
 scalarRendered (FnAtBase _ base) [a] = named (\ns => ECast a (sqlTypeOf ns base))
 scalarRendered (FnFramedSha256 (_ ::: _)) (a :: as) = framedDigest a (toList as)

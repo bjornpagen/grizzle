@@ -157,7 +157,7 @@ tagItem =
 ||| integral numeric exact past 2^53 both ways.
 measure : Outcome ProgramSpec
 measure =
-  let input = [ FieldInput "shape" shape, FieldInput "factor" (Scalar (WNumeric (NumericFixed 5 2)))
+  let input = [ FieldInput "shape" shape, FieldInput "factor" (Scalar (WNumeric (NumericFixed 5 2 Refl)))
               , FieldInput "copies" (Scalar (WNumeric NumericIntegral)) ] in
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "measure") ir "measure" input

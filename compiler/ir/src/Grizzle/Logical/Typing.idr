@@ -163,9 +163,9 @@ firstSearch [] = Missing
 firstSearch (TySearch c :: _) = Found c
 firstSearch (_ :: ts) = firstSearch ts
 
-firstVector : List ScalarTy -> Lookup Bits32
+firstVector : List ScalarTy -> Lookup ScalarFn
 firstVector [] = Missing
-firstVector (TyVector d :: _) = Found d
+firstVector (TyVector d ok :: _) = Found (Scalar.Registry.FnCosineDistance d ok)
 firstVector (_ :: ts) = firstVector ts
 
 -- The registry's function a Desc compute names, chosen by its argument types (not yet checked against them).
@@ -251,7 +251,7 @@ candidate baseOf fn args =
     FnDateOfEpochDay => Found (FnTime DateOfEpochDay)
     Desc.Ast.FnFloatBits => Found Scalar.Registry.FnFloatBits
     Desc.Ast.FnCosineDistance => case firstVector args of
-      Found d => Found (Scalar.Registry.FnCosineDistance d)
+      Found f => Found f
       Missing => Missing
     FnPlusMillis => Found (FnTime PlusMillis)
     FnUtcHour => Found (FnTime UtcHour)
@@ -524,7 +524,7 @@ eqIdentity : TypeResolver -> ScalarTy -> Bool
 eqIdentity _ TyFloat4 = False
 eqIdentity _ TyFloat8 = False
 eqIdentity _ (TyRange _) = False
-eqIdentity _ (TyVector _) = False
+eqIdentity _ (TyVector _ _) = False
 eqIdentity _ (TySearch _) = False
 eqIdentity _ (TySum _) = False
 eqIdentity _ (TySet _) = False

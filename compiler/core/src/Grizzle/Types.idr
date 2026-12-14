@@ -52,6 +52,11 @@ public export
 resurrect : (0 _ : a = b) -> a = b
 resurrect Refl = Refl
 
+||| Any two proofs that a Bool is True are one.
+public export
+0 trueProofsAgree : (p, q : b = True) -> p = q
+trueProofsAgree Refl Refl = Refl
+
 mutual
   decCode : (a, b : Code) -> Dec (a = b)
   decCode (CNode n xs) (CNode m ys) = case decEq n m of
@@ -227,13 +232,38 @@ Ord PrincipalId where
 public export
 data Resolution = ResolutionMillis | ResolutionMicros
 
-||| A `numeric`'s typmod: none (every numeric value), or a precision and scale.
+||| PostgreSQL's numeric typmod bounds (numeric_typmod_in): a precision of 1 to 1000 digits, a scale of -1000 to 1000.
+public export
+validTypmod : Bits32 -> Int32 -> Bool
+validTypmod p s = 1 <= p && p <= 1000 && -1000 <= s && s <= 1000
+
+||| pgvector's bound on a vector's dimensions: 1 to 16000.
+public export
+validDims : Bits32 -> Bool
+validDims d = 1 <= d && d <= 16000
+
+||| A `numeric`'s typmod: none (every numeric value), or a precision and scale within PostgreSQL's bounds (proved, erased).
 public export
 data NumericPrecision : Type where
   NumericAny : NumericPrecision
   ||| Integers of any size: no typmod, scale 0 (a fraction is refused, never rounded).
   NumericIntegral : NumericPrecision
-  NumericFixed : (precision : Bits32) -> (scale : Int32) -> NumericPrecision
+  NumericFixed : (precision : Bits32) -> (scale : Int32) -> (0 ok : validTypmod precision scale = True) -> NumericPrecision
+
+-- A fixed typmod where its bounds hold, by the decided bounds and their proof.
+fixedWith : (p : Bits32) -> (s : Int32) -> (b : Bool) -> (0 _ : validTypmod p s = b) -> Lookup NumericPrecision
+fixedWith p s True ok = Found (NumericFixed p s ok)
+fixedWith _ _ False _ = Missing
+
+||| A fixed typmod, where PostgreSQL's bounds hold.
+export
+numericFixed : Bits32 -> Int32 -> Lookup NumericPrecision
+numericFixed p s = fixedWith p s (validTypmod p s) Refl
+
+-- A decided fixed typmod is the one its proof makes (any two proofs agree; a False decision contradicts it).
+0 fixedWithHolds : (b : Bool) -> (eq : validTypmod p s = b) -> (ok : validTypmod p s = True) -> fixedWith p s b eq = Found (NumericFixed p s ok)
+fixedWithHolds True eq ok = rewrite trueProofsAgree eq ok in Refl
+fixedWithHolds False eq ok = absurd (trans (sym eq) ok)
 
 ||| The text search configurations a search document is built with.
 public export
@@ -274,7 +304,8 @@ data ScalarTy : Type where
   TyText : ScalarTy
   ||| A range over its endpoint type.
   TyRange : ScalarTy -> ScalarTy
-  TyVector : (dimensions : Bits32) -> ScalarTy
+  ||| A vector of its dimensions, within pgvector's bound (proved, erased).
+  TyVector : (dimensions : Bits32) -> (0 ok : validDims dimensions = True) -> ScalarTy
   TySearch : SearchConfig -> ScalarTy
   ||| A refinement type `{ x : base | p }`, by name; its base and predicate are its declaration's.
   TyRefinement : QualName -> ScalarTy
@@ -289,14 +320,14 @@ export
 Coded NumericPrecision where
   toCode NumericAny = CNode 0 []
   toCode NumericIntegral = CNode 1 []
-  toCode (NumericFixed p s) = CNode 2 [CBits32 p, CInt32 s]
+  toCode (NumericFixed p s _) = CNode 2 [CBits32 p, CInt32 s]
   fromCode (CNode 0 []) = Found NumericAny
   fromCode (CNode 1 []) = Found NumericIntegral
-  fromCode (CNode 2 [CBits32 p, CInt32 s]) = Found (NumericFixed p s)
+  fromCode (CNode 2 [CBits32 p, CInt32 s]) = numericFixed p s
   fromCode _ = Missing
   codeLeftInverse NumericAny = Refl
   codeLeftInverse NumericIntegral = Refl
-  codeLeftInverse (NumericFixed _ _) = Refl
+  codeLeftInverse (NumericFixed p s ok) = fixedWithHolds (validTypmod p s) Refl ok
 
 export
 Coded SearchConfig where
@@ -318,6 +349,20 @@ Coded OrderState where
   codeLeftInverse Ordered = Refl
   codeLeftInverse Unordered = Refl
 
+-- A vector type where pgvector's bound holds, by the decided bound and its proof.
+vectorWith : (d : Bits32) -> (b : Bool) -> (0 _ : validDims d = b) -> Lookup ScalarTy
+vectorWith d True ok = Found (TyVector d ok)
+vectorWith _ False _ = Missing
+
+||| A vector type of its dimensions, where pgvector's bound holds.
+export
+vectorOf : Bits32 -> Lookup ScalarTy
+vectorOf d = vectorWith d (validDims d) Refl
+
+0 vectorWithHolds : (b : Bool) -> (eq : validDims d = b) -> (ok : validDims d = True) -> vectorWith d b eq = Found (TyVector d ok)
+vectorWithHolds True eq ok = rewrite trueProofsAgree eq ok in Refl
+vectorWithHolds False eq ok = absurd (trans (sym eq) ok)
+
 scalarCode : ScalarTy -> Code
 scalarCode TyBool = CNode 0 []
 scalarCode TyInt2 = CNode 1 []
@@ -337,7 +382,7 @@ scalarCode TyCidr = CNode 14 []
 scalarCode (TyNumeric p) = CNode 15 [toCode p]
 scalarCode TyText = CNode 16 []
 scalarCode (TyRange t) = CNode 17 [scalarCode t]
-scalarCode (TyVector n) = CNode 18 [CBits32 n]
+scalarCode (TyVector n _) = CNode 18 [CBits32 n]
 scalarCode (TySearch c) = CNode 19 [toCode c]
 scalarCode (TyRefinement q) = CNode 20 [toCode q]
 scalarCode (TySum q) = CNode 21 [toCode q]
@@ -363,7 +408,7 @@ scalarOfCode (CNode 14 []) = Found TyCidr
 scalarOfCode (CNode 15 [p]) = underFound TyNumeric (fromCode p)
 scalarOfCode (CNode 16 []) = Found TyText
 scalarOfCode (CNode 17 [t]) = underFound TyRange (scalarOfCode t)
-scalarOfCode (CNode 18 [CBits32 n]) = Found (TyVector n)
+scalarOfCode (CNode 18 [CBits32 n]) = vectorOf n
 scalarOfCode (CNode 19 [c]) = underFound TySearch (fromCode c)
 scalarOfCode (CNode 20 [q]) = underFound TyRefinement (fromCode q)
 scalarOfCode (CNode 21 [q]) = underFound TySum (fromCode q)
@@ -392,7 +437,7 @@ scalarLeftInverse TyCidr = Refl
 scalarLeftInverse (TyNumeric p) = rewrite codeLeftInverse p in Refl
 scalarLeftInverse TyText = Refl
 scalarLeftInverse (TyRange t) = rewrite scalarLeftInverse t in Refl
-scalarLeftInverse (TyVector _) = Refl
+scalarLeftInverse (TyVector n ok) = vectorWithHolds (validDims n) Refl ok
 scalarLeftInverse (TySearch c) = rewrite codeLeftInverse c in Refl
 scalarLeftInverse (TyRefinement q) = rewrite codeLeftInverse q in Refl
 scalarLeftInverse (TySum q) = rewrite codeLeftInverse q in Refl
@@ -486,10 +531,10 @@ scalarTyKey TyInet = "inet"
 scalarTyKey TyCidr = "cidr"
 scalarTyKey (TyNumeric NumericAny) = "numeric"
 scalarTyKey (TyNumeric NumericIntegral) = "numeric(integral)"
-scalarTyKey (TyNumeric (NumericFixed p s)) = "numeric(" ++ show p ++ "," ++ show s ++ ")"
+scalarTyKey (TyNumeric (NumericFixed p s _)) = "numeric(" ++ show p ++ "," ++ show s ++ ")"
 scalarTyKey TyText = "text"
 scalarTyKey (TyRange t) = "range(" ++ scalarTyKey t ++ ")"
-scalarTyKey (TyVector n) = "vector(" ++ show n ++ ")"
+scalarTyKey (TyVector n _) = "vector(" ++ show n ++ ")"
 scalarTyKey (TySearch SearchSimple) = "search(simple)"
 scalarTyKey (TySearch SearchEnglish) = "search(english)"
 scalarTyKey (TyRefinement q) = "refinement(" ++ qualNameKey q ++ ")"
@@ -593,7 +638,9 @@ readTy (S f) cs =
           '(' :: 'i' :: 'n' :: 't' :: 'e' :: 'g' :: 'r' :: 'a' :: 'l' :: ')' :: r1 => ReadTy (TyNumeric NumericIntegral) r1
           '(' :: r1 => case numberAt r1 of
             DecimalOf p (',' :: r2) => case numberAt r2 of
-              DecimalOf sc (')' :: r3) => ReadTy (TyNumeric (NumericFixed (cast p) (cast sc))) r3
+              DecimalOf sc (')' :: r3) => case numericFixed (cast p) (cast sc) of
+                Found np => ReadTy (TyNumeric np) r3
+                Missing => NoTy
               _ => NoTy
             _ => NoTy
           _ => ReadTy (TyNumeric NumericAny) rest
@@ -604,7 +651,9 @@ readTy (S f) cs =
           _ => NoTy
         "vector" => case rest of
           '(' :: r1 => case digitsAt r1 of
-            DecimalOf n (')' :: r2) => ReadTy (TyVector (cast n)) r2
+            DecimalOf n (')' :: r2) => case vectorOf (cast n) of
+              Found v => ReadTy v r2
+              Missing => NoTy
             _ => NoTy
           _ => NoTy
         "search" => case afterWord "(simple)" rest of
@@ -1199,9 +1248,6 @@ export
 Eq Attribute where
   a == b = isYes (decCoded a b)
 
-||| Any two proofs that a Bool is True are one.
-0 trueProofsAgree : (p, q : b = True) -> p = q
-trueProofsAgree Refl Refl = Refl
 
 ||| Two headings are one where their qualified names and attributes are (their ascending proofs agree).
 export

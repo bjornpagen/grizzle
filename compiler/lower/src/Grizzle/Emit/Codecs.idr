@@ -346,7 +346,7 @@ scalarCall : ScalarWire -> ScalarCall k
 scalarCall (TextOf (MkTextFacts bytes CheckNfc))  = Bounded MText bytes
 scalarCall (TextOf (MkTextFacts bytes ProvedNfc)) = Bounded MTextNfc bytes
 scalarCall (ByteaOf bytes content) = BytesCall bytes content
-scalarCall (ScalarOf (WNumeric (NumericFixed p sc))) = NumericCall p sc
+scalarCall (ScalarOf (WNumeric (NumericFixed p sc _))) = NumericCall p sc
 scalarCall (ScalarOf s)    = FixedCall (fixedOf s)
 scalarCall (DomainOf _ w)  = scalarCall w
 
