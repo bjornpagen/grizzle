@@ -252,8 +252,9 @@ under env segs = { term := Typing.under env.term segs } env
 -- A program's terms: the slice
 ------------------------------------------------------------------------------------------------------------------------
 
-||| A leaf operand (an attribute or a parameter) or a literal (typed by the term it meets).
-data OperandKind = LeafOperand | LiteralOperand
+||| A leaf operand (an attribute or a parameter), a literal (typed by the term it meets, or by its own type), or a
+||| computed operand: a call of a typed function, a conditional, a cast or the transaction's time, typed by its own term.
+data OperandKind = LeafOperand | LiteralOperand | ComputedOperand
 
 ||| A program's term, typed in the one walk: an operand, or a predicate (a comparison of two operands, or a
 ||| conjunction, disjunction or negation of predicates). Its constructors are the slice: nothing else a program writes
@@ -267,6 +268,10 @@ mutual
   sliceTerm env ctx x@(ExprAttribute _ _) = mapOutcome (SliceOperand LeafOperand) (inferRaw env ctx x)
   sliceTerm env ctx x@(ExprParam _) = mapOutcome (SliceOperand LeafOperand) (inferRaw env ctx x)
   sliceTerm env ctx x@(ExprLiteral _) = mapOutcome (SliceOperand LiteralOperand) (inferRaw env ctx x)
+  sliceTerm env ctx x@(ExprCompute _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
+  sliceTerm env ctx x@(ExprCond _ _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
+  sliceTerm env ctx x@(ExprCast _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
+  sliceTerm env ctx x@ExprTransactionTime = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
   sliceTerm env ctx (ExprCompare op l r) =
     andThen (both (sliceTerm (under env [AtKey "left"]) ctx l) (sliceTerm (under env [AtKey "right"]) ctx r)) (\lr =>
       case lr of
@@ -297,45 +302,6 @@ mutual
   conjuncts env j ctx (x :: xs) =
     mapOutcome (\(x', xs') => x' :: xs') (both (conjunct (under env [AtIndex j]) ctx x) (conjuncts env (S j) ctx xs))
 
-------------------------------------------------------------------------------------------------------------------------
--- A program's clock readings
-------------------------------------------------------------------------------------------------------------------------
-
--- A projected clock reading can be shifted or scaled by integer constants. The registry types the timestamp and
--- integer arguments. Division only by positive literal divisors.
-data Reading = FromTransaction Resolution | FromValue | NoReading
-
-clockHead : ExprDesc -> Reading
-clockHead (ExprCompute (FnEpoch res) [ExprTransactionTime]) = FromTransaction res
-clockHead (ExprCompute (FnEpoch _) [ExprParam _]) = FromValue
-clockHead (ExprCompute (FnEpoch _) [ExprAttribute _ _]) = FromValue
-clockHead (ExprCompute FnAdd [x, ExprLiteral (ValueInteger _)]) = clockHead x
-clockHead (ExprCompute FnMul [x, ExprLiteral (ValueInteger _)]) = clockHead x
-clockHead (ExprCompute FnDiv [x, ExprLiteral (ValueInteger (MkIntegerText n _))]) =
-  if the Integer (cast n) > 0 then clockHead x else NoReading
-clockHead _ = NoReading
-
--- A write may extend its rows with transaction readings. One atom, no filters or bindings, and every input attribute
--- passed through by name keep the input intact.
-data InsertInput = Whole | Extended (List String) (List (String, Resolution))
-
-extension : List ProjectedDesc -> Lookup (List String, List (String, Resolution))
-extension [] = Found ([], [])
-extension (MkProjected n (HeadTerm (ExprAttribute Z a)) :: ps) =
-  if a == n then mapLookup (\(ns, ts) => (n.text :: ns, ts)) (extension ps) else Missing
-extension (MkProjected n (HeadTerm e) :: ps) = case clockHead e of
-  FromTransaction res => mapLookup (\(ns, ts) => (ns, (n.text, res) :: ts)) (extension ps)
-  _ => Missing
-extension _ = Missing
-
-insertInput : TuplesDesc -> Lookup (Name, InsertInput)
-insertInput (TuplesParam n) = Found (n, Whole)
-insertInput (TuplesExpr (RelRules (MkNonEmpty (MkRule [MkAtom (SourceRelationParam n) []] [] ps) []))) =
-  case extension (neToList ps) of
-    Found (ns, clocks@(_ :: _)) =>
-      if null (repeatedNames (ns ++ map fst clocks)) then Found (n, Extended ns clocks) else Missing
-    _ => Missing
-insertInput _ = Missing
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Rules: match regions
@@ -543,13 +509,11 @@ headItems env target out j (MkProjected n h :: rest) = mapOutcome (\(i, is) => i
         Missing => Done ()
       Inferred _ => Done ()
     item : RuleSite -> HeadDesc -> Outcome (HeadItem out)
-    item ProgramRule (HeadTerm v) = case clockHead v of
-      -- a reading of a clock (the transaction's instant or a value's), shifted or scaled by integer literals, is a head
-      NoReading => andThen (sliceTerm (under at [AtKey "value"]).term out v) (\t => case t of
-        SliceOperand LeafOperand x => Done (KeyItem (nameText n) (termAny env.term.resolver x))
-        SliceOperand LiteralOperand _ => notYet at "a literal as a projection head"
-        SlicePredicate _ => notYet at "a predicate as a term")
-      _ => mapOutcome (KeyItem (nameText n) . termAny env.term.resolver) (inferRaw (under at [AtKey "value"]).term out v)
+    -- every operand is a head (an attribute, a parameter, a literal its own type types, a computed term); a predicate
+    -- is not a term
+    item ProgramRule (HeadTerm v) = andThen (sliceTerm (under at [AtKey "value"]).term out v) (\t => case t of
+      SliceOperand _ x => Done (KeyItem (nameText n) (termAny env.term.resolver x))
+      SlicePredicate _ => notYet at "a predicate as a term")
     item ProgramRule _ = notYet at "an aggregation"
     item _ (HeadTerm v) = let vat = under at [AtKey "value"] in
       mapOutcome (KeyItem (nameText n)) (andThen (inferRaw vat.term out v) (headTerm vat target (nameText n)))
@@ -941,7 +905,8 @@ paramOf c kind layer at (MkParam n t) = case (kind, t) of
   (QueryProgram, ParamScalar ty) => mapOutcome (ScalarParam (nameText n)) (typeIn c (at ++ [AtKey "type", AtKey "type"]) ty)
   (QueryProgram, ParamPattern) => Refused (MkNonEmpty (notYetAt at "a pattern parameter of a query") [])
   (WriteProgram, ParamRelation heading) => relation heading
-  (WriteProgram, _) => Refused (MkNonEmpty (notYetAt at "a scalar or pattern parameter of an update program") [])
+  (WriteProgram, ParamScalar ty) => mapOutcome (ScalarParam (nameText n)) (typeIn c (at ++ [AtKey "type", AtKey "type"]) ty)
+  (WriteProgram, ParamPattern) => Refused (MkNonEmpty (notYetAt at "a pattern parameter of an update program") [])
   (QueryProgram, ParamRelation heading) => relation heading
   where
     relation : NonEmpty AttributeDesc -> Outcome ParamSpec
@@ -1096,23 +1061,43 @@ rowsOf env at p = case lookupMap (nameText p) (envRowsParams env) of
   Found h => Done (MkRelOut h (mkJoin h (AtomsSnoc AtomsNil (AtomRows (nameText p) h)) [] (identityProj {ctx = []} h) BagHead))
   Missing => Refused (MkNonEmpty (refuseAt at (UnknownDeclaration DeclUpdateProgram (nameText p) NoNearest)) [])
 
+-- The relation parameters a change reads: its tuples' parameter, or each its relation expression reads as an atom or as
+-- the inner side of a semijoin or antijoin of a selection.
+paramsRead : ChangeDesc -> List Name
+paramsRead ch = case ch.tuples of
+  TuplesParam n => [n]
+  TuplesExpr (RelRules rs) => concatMap rule (neToList rs)
+  TuplesExpr _ => []
+  where
+    source : SourceDesc -> List Name
+    source (SourceRelationParam n) = [n]
+    source _ = []
+    mutual
+      selected : ExprDesc -> List Name
+      selected (ExprSemijoin src _) = source src
+      selected (ExprAntijoin src _) = source src
+      selected (ExprAnd (MkNonEmpty x xs)) = selected x ++ selectedAll xs
+      selected (ExprOr (MkNonEmpty x xs)) = selected x ++ selectedAll xs
+      selected (ExprNot x) = selected x
+      selected _ = []
+
+      selectedAll : List ExprDesc -> List Name
+      selectedAll [] = []
+      selectedAll (x :: xs) = selected x ++ selectedAll xs
+    rule : RuleDesc -> List Name
+    rule r = concatMap (\a => source a.source) r.atoms ++ selectedAll r.selection
+
 -- A change's input, at `tuples` (`at`): a relation parameter's rows, refused when the program declares no such relation
--- parameter; or, for an insert, those rows extended by readings of the transaction's instant (one rule over the
--- parameter, no guard, every input attribute passed through under its own name), built at its `body`. Any other
--- relation expression is not in the slice. With the input, the attributes it adds as clock readings.
-inputOf : Env -> (at : JsonPath) -> (guardsAt : JsonPath) -> List ExprDesc -> ChangeKind -> TuplesDesc
-       -> Outcome (RelOut [] [], List String)
-inputOf env at _ _ _ (TuplesParam p) = mapOutcome (\o => (o, [])) (rowsOf env at p)
-inputOf env at guardsAt guards InsertingChange t@(TuplesExpr e) = case insertInput t of
-  Found (p, Extended names clocks) => andThen (rowsOf env at p) (\(MkRelOut h _) =>
-    if not (null guards) then Refused (MkNonEmpty (notYetAt guardsAt "a guard on a projected insert") [])
-    else if sort names /= sort (map attributeName (attributes h))
-      then Refused (MkNonEmpty (notYetAt at "a projection that drops or replaces an input column") [])
-    else mapOutcome (\o => (o, map fst clocks))
-           (andThen (buildRelExpr ({ term.at := at ++ [AtKey "body"] } env) [] []
-                      (Inferred (MkQualName (MkSchemaName (envLayer env)) (nameText p ++ ":input"))) e) flatRel))
-  _ => Refused (MkNonEmpty (notYetAt at "an insert other than rows optionally extended by transaction time") [])
-inputOf _ at _ _ _ (TuplesExpr _) = Refused (MkNonEmpty (notYetAt at "an update or delete of a relation expression") [])
+-- parameter; or, for an insert, any relation expression of the slice built at its `body` (rules over relations bound by
+-- parameters or earlier atoms, over a relation parameter, or none; their selections and heads the program's terms),
+-- whose heading the assignment matches to the relation's attributes by name and type. An update's or delete's input is
+-- a relation parameter.
+inputOf : Env -> (at : JsonPath) -> ChangeKind -> TuplesDesc -> Outcome (RelOut [] [])
+inputOf env at _ (TuplesParam p) = rowsOf env at p
+inputOf env at InsertingChange (TuplesExpr e) =
+  andThen (buildRelExpr ({ term.at := at ++ [AtKey "body"] } env) [] []
+            (Inferred (MkQualName (MkSchemaName (envLayer env)) "input")) e) flatRel
+inputOf _ at _ (TuplesExpr _) = Refused (MkNonEmpty (notYetAt at "an update or delete of a relation expression") [])
 
 -- A change's guards, at `guards`: none, or one semijoin of a stored relation on fields of the submitted row, built as
 -- a row predicate over the input at the guard's node.
@@ -1186,14 +1171,9 @@ buildChange c env at (MkChange op rel tuples guards) =
     change d =
       let guarded = guardsOf env (at ++ [AtKey "guards"]) in
       andThen (gates d) (\kind =>
-        andThen (both (inputOf env tuplesAt (at ++ [AtKey "guards"]) guards kind tuples) (columnModes d)) (\((MkRelOut ih irel, clocks), modes) =>
+        andThen (both (inputOf env tuplesAt kind tuples) (columnModes d)) (\(MkRelOut ih irel, modes) =>
           let op' = changeOpOf d op
-              key = map columnName (neToList (primaryKey d))
-              -- a clock reading the input adds is written to a caller-written column, typed as it by the assignment
-              clocked = refusing (concatMap (\n => case lookupMap n modes of
-                          Found GivenByCaller => []
-                          _ => [refuseAt tuplesAt (AttributeNotCallerWritten (declName d) n)]) clocks) in
-          closeWith clocked
+              key = map columnName (neToList (primaryKey d)) in
             (andThen (both (guarded ih guards) (assignmentAt tuplesAt (declName d) kind key modes ih (attributes (heading d))))
               (\(gs, asg) => Done (MkChange op' (heading d) (relRef d) ih irel gs asg)))))
 
@@ -1276,7 +1256,7 @@ writeProgram c order p at (MkUpdateProgram _ mode params (MkNonEmpty ch chs) rea
       modeGate = gate (at ++ [AtKey "mode"]) (case mode of { ModeCall => True; ModeLoad => False }) "a load"
       readsGate = gate (at ++ [AtKey "reads"]) (null reads) "a read-back"
       unread = concatMap (\(j, x) => case x.type of
-                 ParamRelation _ => if any (\d => case insertInput d.tuples of { Found (n, _) => n == x.name; Missing => False }) changes then []
+                 ParamRelation _ => if any (\d => elem x.name (paramsRead d)) changes then []
                                     else [notYetAt (at ++ [AtKey "params", AtIndex j]) "a parameter no change reads"]
                  _ => []) (indexed params)
       ps = programParams c WriteProgram layer at params in

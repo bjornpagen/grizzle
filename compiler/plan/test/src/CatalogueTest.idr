@@ -619,4 +619,8 @@ catalogueFailures = do
   y <- channelFailures "fixtures/exclusion.desc" ["SlotsApart"]
   o <- fixtureFailures "fixtures/clocked.desc" clockedChecks
   p <- fixtureFailures "fixtures/clocked-key.desc" clockedKeyChecks
-  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p)
+  -- addReviews as a relation expression over scalar parameters (den's write shape): a Review from the Product its sku
+  -- names, guarded by the absence of its own key, admitted at the program level; its planning, a split read of
+  -- Product and Review taken before the change, is the next cut
+  q <- refusalFailures "fixtures/ruled.desc" ["a split read other than"]
+  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q)
