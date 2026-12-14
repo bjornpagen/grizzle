@@ -93,7 +93,7 @@ const clerkSources = <Env>(clerk: ClerkConfig<Env>, env: Env): ClerkSources => (
 
 /** What a request verifies its caller with: Web Crypto for session tokens, the platform's fetch
  * (FetchHttpClient) for Clerk's Backend API. */
-const clerkServices: Layer.Layer<Signature.Signature | HttpClient.HttpClient> = Layer.merge(
+export const clerkServices: Layer.Layer<Signature.Signature | HttpClient.HttpClient> = Layer.merge(
 	clerkCrypto,
 	FetchHttpClient.layer
 )
@@ -104,24 +104,22 @@ const clerkServices: Layer.Layer<Signature.Signature | HttpClient.HttpClient> = 
  * caller is (sessions.ts sessionPayload), under the Clerk configuration `mount` takes, then the role's claims decoded
  * as a generated endpoint's `authorize` decodes them (authorize.ts principalOf). Refused as an endpoint refuses: a token
  * Clerk did not issue, an expired one or another party's `unauthenticated` (401), claims not the role's `forbidden`
- * (403). A deployment reads a session in this one way, so no second verifier of the same session stands beside it.
+ * (403). It needs Clerk's services (clerkServices), which the application's runtime provides once, at its entry point. A
+ * deployment reads a session in this one way, so no second verifier of the same session stands beside it.
  */
 export const sessionPrincipal = <Env, Name extends string, C>(
 	clerk: ClerkConfig<Env>,
 	env: Env,
 	role: R.Role<Name, C>,
 	token: string
-): Effect.Effect<R.Principal<Name>, RequestRefused> =>
+): Effect.Effect<R.Principal<Name>, RequestRefused, Signature.Signature | HttpClient.HttpClient> =>
 	sessionPayload(clerkSources(clerk, env), token).pipe(
 		Effect.flatMap((payload) => {
 			const caller = principalOf(role, payload)
 			return caller.tag === "InputRefused"
 				? Effect.fail(notRoleClaims(role.name, caller.fault))
 				: Effect.succeed(caller.value)
-		}),
-		// An entry point: a server action calls this at its edge, as a mount serves a request.
-		// @effect-diagnostics-next-line strictEffectProvide:off
-		Effect.provide(clerkServices)
+		})
 	)
 
 const workers = <Env>(

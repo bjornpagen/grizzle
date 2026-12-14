@@ -9,6 +9,7 @@ export { callStatus, refusalStatus, RequestRefused, type RefusalKind } from "#ed
 export type * from "#edge/generated.ts"
 export {
 	type Hosts,
+	clerkServices,
 	mount,
 	sessionPrincipal,
 	type NodeHost,

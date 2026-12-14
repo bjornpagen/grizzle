@@ -46,7 +46,7 @@ import { type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import { handlerOf, providing } from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
-import { mount, type Mounted, sessionPrincipal } from "#edge/mount.ts"
+import { clerkServices, mount, type Mounted, sessionPrincipal } from "#edge/mount.ts"
 import type { McpResources, ResourceDeclaration } from "#edge/oauth/resource.ts"
 import { serveOracle } from "#edge/oracle.ts"
 import type { Hyperdrive } from "#edge/runtime.ts"
@@ -1981,7 +1981,7 @@ export const serverActionCases: ReadonlyArray<{
 	}
 ]
 
-/** Who `token` names as the author, read by the edge's one session reader under the fixture's configuration. */
+/** Who `token` names as the author, read by the edge's one session reader under the fixture's configuration, its Clerk services provided here, the test's entry point (no attestation is fetched: the configuration names no Organization). */
 export const serverActionCaller = (
 	token: (k: Keys) => Effect.Effect<string>
 ): Effect.Effect<
@@ -1991,7 +1991,9 @@ export const serverActionCaller = (
 	Effect.gen(function* () {
 		const k = yield* keys
 		const text = yield* token(k)
-		const read = yield* Effect.result(sessionPrincipal(fixtureClerk, envOf(k), author, text))
+		const read = yield* Effect.result(
+			sessionPrincipal(fixtureClerk, envOf(k), author, text).pipe(Effect.provide(clerkServices))
+		)
 		return Result.isSuccess(read)
 			? { kind: "principal" as const, claims: read.success.claims }
 			: { kind: "refused" as const, refusal: read.failure.kind }
