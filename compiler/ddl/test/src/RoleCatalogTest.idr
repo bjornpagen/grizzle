@@ -1,6 +1,6 @@
 ||| All orders of creating or retiring a login, read role, membership and grant.
 ||| The independent oracle is precedence between the four positions.
-module RoleScopeTest
+module RoleCatalogTest
 
 import System
 import Data.List
@@ -15,7 +15,7 @@ import Grizzle.Ddl.Key
 import Grizzle.Ddl.Codec
 import Grizzle.Ddl.Alter
 import Grizzle.Migrate.Gate
-import Grizzle.Migrate.RoleScope
+import Grizzle.Migrate.RoleCatalog
 
 %default total
 
@@ -106,9 +106,9 @@ dependents f other =
       add = [f.joinRoles, other.joinRoles, f.allow]
   in [ (let prior = if existing then edges ++ start else start
             setup = if existing then [] else add
-            steps = setup ++ map DropStored revoked ++ [DropStored f.reader]
-       in if length revoked == 3 then passes prior kept (transactions True steps)
-          else refuses (RoleStillUsed f.reader.key) prior kept steps)
+            changes = setup ++ map DropStored revoked ++ [DropStored f.reader]
+       in if length revoked == 3 then passes prior kept (transactions True changes)
+          else refuses (RoleStillUsed f.reader.key) prior kept changes)
      | existing <- [True,False], revoked <- subsets edges ]
 
 specific : Fixture -> List (String, Bool)

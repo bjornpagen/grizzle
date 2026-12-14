@@ -10,7 +10,7 @@ import Grizzle.Ddl.Codec
 import Grizzle.Migrate.Graph
 import Grizzle.Migrate.Gate
 import Grizzle.Migrate.ViewIdentity
-import Grizzle.Migrate.RoleScope
+import Grizzle.Migrate.RoleCatalog
 
 %default total
 

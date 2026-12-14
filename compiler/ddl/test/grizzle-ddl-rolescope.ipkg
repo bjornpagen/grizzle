@@ -1,9 +1,0 @@
-package grizzle-ddl-rolescope
-
--- Migrate.RoleScope's checks (Bjorn's RoleScopeTest.idr): every role order, inverse-use subset and catalog case.
-depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-ddl
-opts = "--total"
-sourcedir = "src"
-main = RoleScopeTest
-executable = grizzle-ddl-rolescope
-modules = RoleScopeTest

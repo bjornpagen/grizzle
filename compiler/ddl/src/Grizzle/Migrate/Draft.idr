@@ -1,20 +1,20 @@
 ||| `grizzle migrate new`'s drafter: an installation's next migration folder and snapshot, from its committed snapshot
 ||| (or none, a fresh installation) and the objects its accepted schema installs.
 |||
-||| A folder is one transaction (Bjorn, 14 Dec): its statements, every receipt and the served binding commit together or
+||| A folder is one transaction (Bjorn, 14 Dec): its statements, every receipt and the binding it sets commit together or
 ||| not at all, so a failure leaves nothing to recover. The plan is one transaction by construction (`Drafted` holds a
 ||| non-empty list of changes, never a transaction boundary), and what it proves is exactly what runs: Migrate.Verified
 ||| over that one transaction (the lock gate, the views' identity and the roles), against the previous snapshot's
 ||| objects and the next ones. Its order is derived, never chosen per case: every creation, each after what its CREATE
 ||| resolves, an index built in the transaction and a foreign key added and validated at once (both safe only where the
 ||| transaction created the tables, which the gate checks); then every drop, dependents first (an index or foreign key
-||| of a dropped table goes with its table). A change that needs a step outside a transaction (an index on a live
+||| of a dropped table goes with its table). A change that needs a statement outside a transaction (an index on a live
 ||| table, a foreign key over live rows) is refused where the gate finds it, typed, never split into a folder that
 ||| could stop half-way.
 |||
 ||| A table the committed snapshot holds and the next does not loses its rows: it is dropped only when the author's
 ||| authorization names it (`--drop`, GZ1001 otherwise), and an authorization entry the plan never uses is refused.
-||| Not drafted yet, each refused GZ0090 where it stands, never guessed: an object changed in place (a table gaining a
+||| Not drafted yet, each refused GZ0090 where it stands, never guessed: an object changed under its own key (a table gaining a
 ||| column, a retyped domain), an object replaced under its key by one of another kind, a rename, and a drop that a
 ||| content-addressed object the installation keeps for `grizzle gc` still depends on. A content-addressed object the
 ||| next schema no longer names stays installed until `grizzle gc`, so the next snapshot keeps it.
@@ -120,7 +120,7 @@ nextObjects : Previous -> Target lockEv -> List StoredObject
 nextObjects prior goal = let next = map storedOf goal.objects in next ++ retainedOf prior next
 
 ||| A migration drafted from a previous snapshot to a target: nothing to write (the next snapshot is the committed
-||| one), the snapshot alone written (the description or the served contracts changed and no installed object did, or a
+||| one), the snapshot alone written (the description or the bound contracts changed and no installed object did, or a
 ||| fresh installation installs no object), or a folder: one transaction's changes, verified (locks, views, roles) as
 ||| exactly that transaction against the previous objects and the next ones, which its files are printed from, and the
 ||| snapshot after it.
@@ -203,9 +203,9 @@ authorizationRefusals auth dropped =
            (filter (not . usedBy dropped) auth.drops)
     ++ map (\f => MkRefusal (InAuthorization f.fillAt) (FillUnused (fillColumnText f))) auth.fills
 
--- An object changed in place under one key: not drafted yet.
+-- An object changed under its own key: not drafted yet.
 changedRefusal : StoredObject -> Refusal
-changedRefusal o = notYet (InDescription []) ("changing the installed " ++ kindText o.kind ++ " " ++ keyText o.key ++ " in place")
+changedRefusal o = notYet (InDescription []) ("changing the installed " ++ kindText o.kind ++ " " ++ keyText o.key ++ " under its own key")
 
 -- An object replaced under its key by one of another kind: its drop would leave the key empty while the plan runs.
 replacedRefusal : StoredObject -> Refusal
@@ -291,12 +291,12 @@ refusedOr : List Refusal -> Outcome a -> Outcome a
 refusedOr [] o = o
 refusedOr (r :: rs) _ = Refused (MkNonEmpty r rs)
 
--- What the gate refused, as the author's refusal: the change needs a step this folder cannot take in one transaction.
+-- What the gate refused, as the author's refusal: the change needs a statement this folder cannot run in one transaction.
 lockRefusal : Unsafety -> Refusal
-lockRefusal u = notYet (InDescription []) ("a migration step outside one transaction (" ++ unsafetyText u ++ ")")
+lockRefusal u = notYet (InDescription []) ("a migration statement outside one transaction (" ++ unsafetyText u ++ ")")
 
 -- The plan verified as the one transaction it prints: the lock gate, the views' identity and the roles. A lock
--- refusal is the author's change needing a non-transactional step; a view or role refusal is the drafter's own fault.
+-- refusal is the author's change needing a non-transactional statement; a view or role refusal is the drafter's own fault.
 verified : (0 pg : Pg19Assumed) -> (prior : Previous) -> (goal : Target lockEv) -> NonEmpty (DdlChange lockEv) -> Snapshot
         -> Outcome (Draft prior goal)
 verified pg prior goal plan next =

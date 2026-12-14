@@ -156,7 +156,7 @@ without rels (JObject ms) =
     emitWithout _ j = j
 without _ j = j
 
--- What Ddl.Objects builds today in place of what it does not yet (N-EMIT): a SHA-256 digest as a bytea of at most 32
+-- What Ddl.Objects builds today instead of what it does not yet (N-EMIT): a SHA-256 digest as a bytea of at most 32
 -- bytes, a text refinement without its pattern. Every other node stands as written.
 mutual
   standIn : Json -> Json
@@ -292,7 +292,7 @@ checksOf pg raw = case (decodeJson (standIn (without accepted raw)), decodeJson 
                 [] => False))
     , ("redrafted against its own snapshot it is unchanged", isUnchanged again)
     , ("a slice without MediaFile drafts too", isDrafted small)
-    , ("growing it by MediaFile is refused: the inclusion over ModulePath's live rows needs a step outside one transaction",
+    , ("growing it by MediaFile is refused: the inclusion over ModulePath's live rows needs a statement outside one transaction",
         refusedWith "GZ0090" grown)
     , ("growing the bare layer by both relations drafts a folder creating both and no schema",
         case draftOf pg (after (draftOf pg FreshInstallation neither noAuthorization)) full noAuthorization of

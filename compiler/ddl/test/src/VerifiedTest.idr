@@ -17,7 +17,7 @@ import Grizzle.Migrate.Locks
 import Grizzle.Migrate.Graph
 import Grizzle.Migrate.Gate
 import Grizzle.Migrate.ViewIdentity
-import Grizzle.Migrate.RoleScope
+import Grizzle.Migrate.RoleCatalog
 import Grizzle.Migrate.Verified
 
 %default total
@@ -82,7 +82,7 @@ checkVerified = do
       if not (all id [route pg a dst r x y z | dst <- [a, b], x <- bits, y <- bits, z <- bits])
         then die "FAILED: a migration decision missed a transaction, view or role change"
         else if not (catalogs pg a b)
-          then die "FAILED: lock evidence omitted a stored foreign key or domain"
+          then die "FAILED: the lock proof omitted a stored foreign key or domain"
           else putStrLn "grizzle-ddl: one transaction plan preserves locks, views and roles"
     _ => die "FAILED: bad migration names"
 

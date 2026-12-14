@@ -32,10 +32,10 @@ view n b =
 stored : QualIdent -> Bool -> StoredObject
 stored n b = storedOf {lockEv = Ev} (DbView (view n b))
 
-Step : Type
-Step = (DdlChange Ev, QualIdent)
+Hop : Type
+Hop = (DdlChange Ev, QualIdent)
 
-hops : QualIdent -> QualIdent -> List Step
+hops : QualIdent -> QualIdent -> List Hop
 hops a b =
   let middle = MkQualIdent a.schema b.name in
   (if a == middle then [] else [(RenameTable a b.name, middle)]) ++
@@ -52,11 +52,11 @@ binding a b = if a == b then noRenames else MkRenames [MkRelationRename a b] []
 -- the decision), corruptions included. A nominal view renamed onto a content name is an invalid rename.
 path : (QualIdent -> Bool) -> QualIdent -> QualIdent -> QualIdent -> Bool
 path content a via b =
-  let steps = hops a via ++ hops via b
-      valid = neSnoc (MkNonEmpty (ReplaceView (view a True)) (map fst steps)) (ReplaceView (view b False)) in
-  if content a then all recreates (groupings valid) && recreatedAlong a [] steps
+  let route = hops a via ++ hops via b
+      valid = neSnoc (MkNonEmpty (ReplaceView (view a True)) (map fst route)) (ReplaceView (view b False)) in
+  if content a then all recreates (groupings valid) && recreatedAlong a [] route
   else if content b && a /= b then all invalid (groupings valid)
-  else all passes (groupings valid) && checkPoints a [] steps
+  else all passes (groupings valid) && checkPoints a [] route
   where
     plan : (txs : List (Transaction Ev)) -> ViewDecision [stored a True] [stored b False] (binding a b) txs
     plan = decideViews [stored a True] [stored b False] (binding a b)
@@ -76,7 +76,7 @@ path content a via b =
       ViewsFail (InvalidViewRename _) => True
       _ => False
 
-    recreatedAlong : QualIdent -> List (DdlChange Ev) -> List Step -> Bool
+    recreatedAlong : QualIdent -> List (DdlChange Ev) -> List Hop -> Bool
     recreatedAlong at done rest =
       let corrupt = \recreate => MkNonEmpty (ReplaceView (view a True))
                 (done ++ [DropStored (stored at True), recreate] ++ map fst rest ++ [ReplaceView (view b False)]) in
@@ -90,7 +90,7 @@ path content a via b =
       ViewsFail (DroppedRetainedView origin at) => origin == typeRelKey a && at == typeRelKey n
       _ => False
 
-    checkPoints : QualIdent -> List (DdlChange Ev) -> List Step -> Bool
+    checkPoints : QualIdent -> List (DdlChange Ev) -> List Hop -> Bool
     checkPoints at done rest =
       let corrupt = \recreate => MkNonEmpty (ReplaceView (view a True))
                 (done ++ [DropStored (stored at True), recreate] ++ map fst rest ++ [ReplaceView (view b False)]) in

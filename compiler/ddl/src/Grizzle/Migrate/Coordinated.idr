@@ -29,7 +29,7 @@ import Grizzle.Ddl.Alter
 import Grizzle.Migrate.Graph
 import Grizzle.Migrate.Gate
 import Grizzle.Migrate.ViewIdentity
-import Grizzle.Migrate.RoleScope
+import Grizzle.Migrate.RoleCatalog
 import Grizzle.Migrate.Verified
 import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Installation
