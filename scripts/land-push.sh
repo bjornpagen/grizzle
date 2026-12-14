@@ -266,7 +266,7 @@ unreverted() {
 }
 # checked: every commit between each remote's next and sha carries its message, holds no jj conflict side and, touching
 # packages/*/src, names its Neon review; the working tree is the commit's; and every package's typecheck, every
-# package's lint, the dead-code scan, the format check and every repository property (test/unit/dev) pass on it. Every remote's next is an ancestor of sha, so the
+# package's lint, the dead-code scan, the format check and every unit property (test/unit) pass on it. Every remote's next is an ancestor of sha, so the
 # push is a fast-forward of what was checked.
 checked() {
 	local remote base commits c message listing n changed touched reviews r
@@ -322,13 +322,15 @@ checked() {
 		echo "land-push: typecheck, lint, dead-code, format, the workspace gate or the Idris gate (compiler/test/build.sh) fails on $(git rev-parse --short "$sha"): fix it, then retry" >&2
 		exit 1
 	fi
-	# Every repository property holds the tree that lands: every property of test/unit/dev, the rules the settled decisions
-	# hold (no optional member past its bound, no old name, every reference live, the package as a consumer takes it) and
-	# land-push's and gate.sh's own, run by the tree's own runner, which answers a property whose verdict key holds a pass
-	# at once. A repository property ran only in the full suite until 2026-12-12, so two landings broke the settled no-optional rule and
-	# landed (06ff8e15; 0824dadf, 336 optional members past the bound of 333). The runner names each failing property.
-	if ! (cd "$top" && node_modules/.bin/toolchain-test run test/unit/dev); then
-		echo "land-push: a repository property (test/unit/dev) fails on $(git rev-parse --short "$sha"), its property named above: fix it, then retry" >&2
+	# Every unit property holds the tree that lands: every property of test/unit, the repository's own (test/unit/dev: the
+	# rules the settled decisions hold, no optional member past its bound, no old name, every reference live, the package as
+	# a consumer takes it, land-push's and gate.sh's own) and every package's (run, cli, schema, oracle, ...), run by the
+	# tree's own runner, which answers a property whose verdict key holds a pass at once. None needs a database. A
+	# repository property ran only in the full suite until 2026-12-12, so two landings broke the settled no-optional rule
+	# (06ff8e15; 0824dadf); and while only test/unit/dev ran here, a lease cutover (be664c59, 14 Dec) passed this script
+	# with test/unit/run/protocol.test.ts red. The whole tier runs in about 15 s. The runner names each failing property.
+	if ! (cd "$top" && node_modules/.bin/toolchain-test run test/unit); then
+		echo "land-push: a unit property (test/unit) fails on $(git rev-parse --short "$sha"), its property named above: fix it, then retry" >&2
 		exit 1
 	fi
 }
