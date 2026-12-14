@@ -76,6 +76,66 @@ public export
 pgRegexMaxRepeat : Bits32
 pgRegexMaxRepeat = 255
 
+||| The libraries a server preloads, by setting, in its order: each adds hooks whose frames sit on the stack below
+||| whatever a statement calls, so a limit on stack depth holds only under the set it was measured with.
+public export
+record PreloadSet where
+  constructor MkPreloadSet
+  shared : List String
+  session : List String
+
+||| The gate's cluster's preloads (vendor/toolchain's testing cluster): what every stack-depth bound here is measured
+||| under. A deployment preloading other libraries is a different measurement, not this one.
+public export
+gatePreloads : PreloadSet
+gatePreloads = MkPreloadSet ["pg_stat_statements"] ["pg_plan_advice", "pg_overexplain"]
+
+||| A bound PostgreSQL holds only relative to the preloads it was measured under (a stack-depth limit).
+public export
+record MeasuredBound where
+  constructor MkMeasuredBound
+  bound : Integer
+  measuredUnder : PreloadSet
+
+||| The most consuming copies along one path of a compiled regular expression (Grizzle.Regex.Are's AreCost depth) at
+||| max_stack_depth = 100kB, the setting's floor, in a write: regc_nfa.c's traversals recurse along a path and stop at
+||| STACK_TOO_DEEP (src/include/regex/regguts.h), failing with 2201B. Measured on PostgreSQL 19.0 on the gate's cluster
+||| (shared_preload_libraries pg_stat_statements, session_preload_libraries pg_plan_advice and pg_overexplain: each hook
+||| a library adds is a frame on the stack), a PL/pgSQL function inserting into a domain whose CHECK compiles the
+||| pattern, called over the simple protocol in the session that set the setting (the lower of the two protocols: the
+||| extended one, a write's, compiles 1852): ^x{1847}$ compiles, ^x{1848}$ fails (research record
+||| N-TEMPORAL/axiom: edgescan2.log; a server preloading nothing compiles 1868). A server that preloads more hooks may
+||| stand lower: the bound carries the preloads it holds under, and AxAreCompileLimits checks the gate still preloads
+||| exactly them before it re-measures the edge there.
+public export
+pgAreMaxDepth : MeasuredBound
+pgAreMaxDepth = MkMeasuredBound 1847 gatePreloads
+
+||| A write's budget for compiling one pattern, in nanoseconds: the warm write budget, 50 ms, over the compiled patterns
+||| a session keeps (MAX_CACHED_RES, 32, src/backend/utils/adt/regexp.c), so a write that recompiles every pattern of a
+||| rotation past the cache still fits its budget.
+public export
+pgAreCompileBudgetNs : Integer
+pgAreCompileBudgetNs = 50000000 `div` 32
+
+||| Upper bounds on PostgreSQL 19.0's compile cost of a pattern, in nanoseconds: per consuming copy every match passes,
+||| per one a match may skip, and per square of the longest run of copies matching the empty string (fixempties,
+||| quadratic in it). Measured at max_stack_depth = 100kB in the write path's context, medians of 7 over the write's
+||| baseline, each above every measured point of its family: ^x{N}$ and ^[class]{N}$ to 1863, ^x{0,N}$ to 1863,
+||| ^(?:a?){N}$ and ^(?:a*){N}$ to 300 (research record N-TEMPORAL/axiom/cost.txt, ctx.sh). A record, not a gate:
+||| AxAreCompileLimits holds the failure edges, and a PostgreSQL that moves them is re-measured here.
+public export
+pgAreMandatoryCopyNs : Integer
+pgAreMandatoryCopyNs = 750
+
+public export
+pgAreOptionalCopyNs : Integer
+pgAreOptionalCopyNs = 2000
+
+public export
+pgAreEmptyRunNs : Integer
+pgAreEmptyRunNs = 320
+
 ||| The most dimensions a `vector` holds (pgvector's VECTOR_MAX_DIM).
 public export
 pgVectorMaxDimensions : Bits32
@@ -188,6 +248,10 @@ data PgAxiomId : Type where
   ||| result passes, which AxBuiltinNullity excludes for the built-in terms the engine prints over NOT NULL columns); an
   ||| expression that raises (an overflow, 22003) fails the statement with its own SQLSTATE, admitting no row either.
   AxCheckPerRow : PgAxiomId
+  ||| At max_stack_depth = 100kB a write compiles a regular expression whose longest path holds pgAreMaxDepth consuming
+  ||| copies, and one more fails with 2201B; a chain of copies matching the empty string fails with 2201B past the
+  ||| measured edges (374 of (?:a?), 311 of (?:a*)), each on the gate's cluster and its preloaded libraries.
+  AxAreCompileLimits : PgAxiomId
 
 ||| Each assumption's position in `allPgAxioms`.
 public export
@@ -226,6 +290,7 @@ pgAxiomIndex AxExclusionArbitration = 30
 pgAxiomIndex AxCanonicalLockBytes = 31
 pgAxiomIndex AxPartialIndexPredicate = 32
 pgAxiomIndex AxCheckPerRow = 33
+pgAxiomIndex AxAreCompileLimits = 34
 
 ||| Every assumption, in index order.
 public export
@@ -238,7 +303,7 @@ allPgAxioms =
   , AxLockStatementOrder, AxFkImplicitLockMode, AxRlsSemantics, AxLeakproofCatalog, AxCompositeArrayText
   , AxRoleSettingsSurviveReset, AxPolicyBarrierOrder, AxDdlLockTable, AxSha256CollisionResistant
   , AxUniqueKey, AxExclusionArbitration, AxCanonicalLockBytes, AxPartialIndexPredicate
-  , AxCheckPerRow
+  , AxCheckPerRow, AxAreCompileLimits
   ]
 
 export
@@ -294,6 +359,7 @@ allPgAxiomsAtIndex AxExclusionArbitration = Refl
 allPgAxiomsAtIndex AxCanonicalLockBytes = Refl
 allPgAxiomsAtIndex AxPartialIndexPredicate = Refl
 allPgAxiomsAtIndex AxCheckPerRow = Refl
+allPgAxiomsAtIndex AxAreCompileLimits = Refl
 
 ------------------------------------------------------------------------------
 -- Using an assumption
@@ -364,6 +430,7 @@ axiomStatement AxExclusionArbitration = Behaviour
 axiomStatement AxCanonicalLockBytes = Behaviour
 axiomStatement AxPartialIndexPredicate = Behaviour
 axiomStatement AxCheckPerRow = Behaviour
+axiomStatement AxAreCompileLimits = Behaviour
 
 ||| The proposition an assumption makes available: the assumption, with its statement fixed. Made only by `useAxiom`.
 export
@@ -786,6 +853,38 @@ axiomTest AxPartialIndexPredicate = Probed
         "INSERT INTO t VALUES (1, true)"
         "23505"
     ]))
+axiomTest AxAreCompileLimits = Probed
+  "src/include/regex/regguts.h STACK_TOO_DEEP; src/backend/regex/regc_nfa.c (recursive traversals, fixempties)"
+  (AllProbes (MkNonEmpty
+    (ResultProbe []
+      ("SELECT current_setting('shared_preload_libraries') = '" ++ preloadText gatePreloads.shared
+        ++ "' AND current_setting('session_preload_libraries') = '" ++ preloadText gatePreloads.session ++ "'")
+      "t")
+    [ areEdge "(?:\\u0078{255}){7}\\u0078{62}" "(?:\\u0078{255}){7}\\u0078{63}"
+    , areEdge "(?:(?:\\u0061?){255})(?:\\u0061?){119}" "(?:(?:\\u0061?){255})(?:\\u0061?){120}"
+    , areEdge "(?:(?:\\u0061*){255})(?:\\u0061*){56}" "(?:(?:\\u0061*){255})(?:\\u0061*){57}"
+    ]))
+  where
+    -- A preload setting's text as PostgreSQL shows it: the libraries joined by ", ".
+    preloadText : List String -> String
+    preloadText [] = ""
+    preloadText [x] = x
+    preloadText (x :: xs) = x ++ ", " ++ preloadText xs
+
+    -- A write at the stack setting's floor through a domain whose CHECK compiles `^at$`, then `^past$`.
+    areEdge : String -> String -> AxiomProbe
+    areEdge at past =
+      LimitProbe
+        [ "SET max_stack_depth = '100kB'"
+        , "CREATE DOMAIN d_at AS text NOT NULL CHECK ((VALUE ~ '^" ++ at ++ "$') IS NOT NULL)"
+        , "CREATE DOMAIN d_past AS text NOT NULL CHECK ((VALUE ~ '^" ++ past ++ "$') IS NOT NULL)"
+        , "CREATE TABLE t_at (v d_at)", "CREATE TABLE t_past (v d_past)"
+        , "CREATE FUNCTION w_at(x text) RETURNS void LANGUAGE plpgsql AS 'BEGIN INSERT INTO t_at VALUES (x::d_at); END'"
+        , "CREATE FUNCTION w_past(x text) RETURNS void LANGUAGE plpgsql AS 'BEGIN INSERT INTO t_past VALUES (x::d_past); END'"
+        ]
+        "SELECT w_at('b')"
+        "SELECT w_past('b')"
+        "2201B"
 axiomTest AxCheckPerRow = Probed
   "src/backend/executor/execMain.c ExecConstraints, ExecRelCheck (ExecCheck: a NULL result passes)"
   (AllProbes (MkNonEmpty
