@@ -209,7 +209,23 @@
 						}
 					},
 					{
-						"include": ["scripts/pack.ts", "scripts/boundary.ts"],
+						"include": ["compiler/lower/chunks/*.ts"],
+						"options": {
+							"diagnosticSeverity": {
+								"preferEffectNumber": "off",
+								"preferEffectArray": "off",
+								"preferEffectString": "off",
+								"preferEffectRecord": "off"
+							}
+						}
+					},
+					{
+						"include": [
+							"scripts/pack.ts",
+							"scripts/boundary.ts",
+							"scripts/gen/chunks.ts",
+							"test/support/chunks.ts"
+						],
 						"options": {
 							"diagnosticSeverity": {
 								"nodeBuiltinImport": "off",
@@ -231,6 +247,7 @@
 	],
 	"include": [
 		"test",
+		"compiler/lower/chunks",
 		"packages/cli/src/config-module.d.ts",
 		"packages/cli/src/schemas-module.d.ts",
 		"scripts/gen",
