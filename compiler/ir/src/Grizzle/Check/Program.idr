@@ -1321,8 +1321,9 @@ mutual
             (_, _, _, a :: _) => refuse at (UnknownAttribute (MkQualName callee.layer q) a NoNearest)
             ([], [], [], []) =>
               andThen (calleeRowsOf s at.envNames callee) (\calleeRows =>
-                let calleeEnv = mkEnv s at.envNames at.envSite callee.layer emptyMap (mapFromList calleeRows)
-                                  (callee.at ++ [AtKey "body", AtKey "arms"]) in
+                -- the callee's rules read the caller's claims as its own (a bound query runs in its reader's call)
+                let calleeEnv = { term.context := at.term.context } (mkEnv s at.envNames at.envSite callee.layer emptyMap (mapFromList calleeRows)
+                                  (callee.at ++ [AtKey "body", AtKey "arms"])) in
                 andThen (statesNone calleeEnv (indexed (neToList arms))) (\_ =>
                 andThen (outcomeList (rowsSource calleeRows) (indexed rowsArgs)) (\sources =>
                   let args = MkArguments (map (\(MkArgument n v) => (n.text, v)) scalars) sources in
@@ -1992,7 +1993,7 @@ programParams c nt layer at ps =
         rows _ = []
 
 paramsEnv : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> SchemaName -> JsonPath -> Params (rosterOf (envOf c)) -> (Env c)
-paramsEnv c nt qs layer at ps = mkEnv c nt (ProgramRule qs) layer (mapFromList ps.scalars) (mapFromList ps.relations) at
+paramsEnv c nt qs layer at ps = withClaims (programTermClaims c nt) (mkEnv c nt (ProgramRule qs) layer (mapFromList ps.scalars) (mapFromList ps.relations) at)
 
 ||| The layer (schema) a declaration's path names.
 export
@@ -2143,6 +2144,33 @@ updateSources : UpdateProgramDesc -> List SourceDesc
 updateSources u =
   concatMap (\st => concatMap (\l => exprSources l.body) st.lets ++ concatMap changeSources (neToList st.changes)) (neToList u.strata)
     ++ concatMap (\r => exprSources r.body) u.reads
+
+-- A claim leaf of a term, itself.
+claimLeaf : ExprDesc -> List ExprDesc
+claimLeaf e@(ExprClaim _ _) = [e]
+claimLeaf _ = []
+
+||| The claim leaves of a relational expression's terms: every rule's atoms' bindings, selections, projections and the
+||| arguments of the queries it binds (programClaimsRead reads their claims, so a binding's ClaimsCovered holds them).
+exprClaims : RelationExprDesc -> List ExprDesc
+exprClaims (RelRules arms) = concatMap (ruleTerms claimLeaf (const [])) (neToList arms)
+exprClaims (RelValues _ _ _) = []
+exprClaims (RelRecursive _ b i) = concatMap (ruleTerms claimLeaf (const [])) (neToList b ++ neToList i)
+exprClaims (RelNest i _ _ c) = exprClaims i ++ exprClaims c
+exprClaims (RelOrder i _) = exprClaims i
+exprClaims (RelTake i _) = exprClaims i
+exprClaims (RelNearest i _ _) = exprClaims i
+exprClaims (RelPage i _ _) = exprClaims i
+
+||| The claim leaves of an update program's lets, changes (their tuples and guards) and read-backs.
+updateClaims : UpdateProgramDesc -> List ExprDesc
+updateClaims u =
+  concatMap (\st => concatMap (\l => exprClaims l.body) st.lets ++ concatMap change (neToList st.changes)) (neToList u.strata)
+    ++ concatMap (\r => exprClaims r.body) u.reads
+  where
+    change : ChangeDesc -> List ExprDesc
+    change ch = concatMap (\b => (case b.tuples of { TuplesExpr e => exprClaims e; _ => [] }) ++ concatMap (leafReads claimLeaf) b.guards)
+                          (neToList ch.branches)
 
 ||| The relations a program's description names: its sources and, through every bound query it reads, theirs (each query
 ||| at most `fuel` deep). A derived relation a program reads is unfolded into its rules (unfoldRule), so the gates it
@@ -2908,9 +2936,9 @@ admitPrograms c adm =
   let nt = admissionNames adm
       order = inclusionOrderOf c
       called = MkProgramQueries (calledQuery nt) (length (declarations (envOf c) KQuery))
-      qs = gatherAll (\d => let (p, q) = queryNode adm d in mapOutcome (\b => MkAdmittedQuery d b (programClaimsRead c nt (q.gates ++ concatMap snd (inheritedGates c nt (namedRelations called (S called.remaining) (exprSources q.body)) (ReadLogical b.program))))) (queryProgram c nt called (declPath (envOf c) d) p q))
+      qs = gatherAll (\d => let (p, q) = queryNode adm d in mapOutcome (\b => MkAdmittedQuery d b (programClaimsRead c nt (q.gates ++ exprClaims q.body ++ concatMap snd (inheritedGates c nt (namedRelations called (S called.remaining) (exprSources q.body)) (ReadLogical b.program))))) (queryProgram c nt called (declPath (envOf c) d) p q))
                      (declarations (envOf c) KQuery)
-      ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\(x ** (f, bs)) => MkAdmittedWrite d x f bs (programClaimsRead c nt (w.gates ++ concatMap snd (inheritedGates c nt (namedRelations called (S called.remaining) (updateSources w)) (WriteLogical x))))) (writeProgram c nt called order (declPath (envOf c) d) p w))
+      ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\(x ** (f, bs)) => MkAdmittedWrite d x f bs (programClaimsRead c nt (w.gates ++ updateClaims w ++ concatMap snd (inheritedGates c nt (namedRelations called (S called.remaining) (updateSources w)) (WriteLogical x))))) (writeProgram c nt called order (declPath (envOf c) d) p w))
                      (declarations (envOf c) KUpdate)
       ss = gatherAll (\d => let (p, x) = snapshotNode adm d in mapOutcome (MkAdmittedSnapshot d) (snapshotProgram c nt called (declPath (envOf c) d) p x))
                      (declarations (envOf c) KSnapshot) in

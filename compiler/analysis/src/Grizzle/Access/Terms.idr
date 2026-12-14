@@ -83,7 +83,10 @@ mutual
   effectsOf (ELit _ _) = Pure
   effectsOf ETransactionTime = Pure
   effectsOf (EStamp _ _ _) = CallsFunction
-  effectsOf (EApply f as) = joinEffects (raisesUnless (leakproofFn f)) (argsEffects as)
+  -- a term reading no row (a function of claims, parameters and literals) evaluates alike on every row, so whether it
+  -- raises reveals nothing of a hidden one: `folded = lowerAscii(Session.email)` is pure for the reading's purpose; its
+  -- arguments keep their own effects (a call among them still calls)
+  effectsOf e@(EApply f as) = if null (exprCols e) then argsEffects as else joinEffects (raisesUnless (leakproofFn f)) (argsEffects as)
   effectsOf (ECall _ _ _) = CallsFunction
   effectsOf (EAnd x y ys) = joinEffects (effectsOf x) (joinEffects (effectsOf y) (listEffects ys))
   effectsOf (EOr x y ys) = joinEffects (effectsOf x) (joinEffects (effectsOf y) (listEffects ys))

@@ -80,28 +80,32 @@ Ord Slot where
   compare s t = thenCompare (compare s.slotAtom t.slotAtom) (compare s.slotCol t.slotCol)
 
 ||| What fixes a term to one value for one evaluation of the region: a constant, a program parameter (by its name and
-||| type), a claim (its claims' qualified name and its field) or column `col` of the correlated outer row `row`. A
-||| class's binding (`Bound`) is one of these too.
+||| type), a claim (its claims' qualified name and its field), column `col` of the correlated outer row `row`, or an
+||| application of an immutable congruent function to fixed terms only (`FApply`, by its view, which holds no slot), so
+||| `key = lowerAscii(claim)` binds `key` as `key = claim` does. A class's binding (`Bound`) is one of these too.
 public export
 data Fixed : (0 r : Roster) -> Type where
   FConst : (Constant r) -> (Fixed r)
   FParam : (name : String) -> (ScalarTy r) -> (Fixed r)
   FClaim : (claims : QualName) -> (field : UserName) -> (Fixed r)
   FOuter : (row : Bits32) -> (col : Bits32) -> (Fixed r)
+  FApply : (ViewTerm r) -> (Fixed r)
 
-||| The order in which a class takes its binding when it holds several: a constant first, then a parameter, a claim and
-||| an outer column, so `Ord (Fixed r)` compares by it first.
+||| The order in which a class takes its binding when it holds several: a constant first, then a parameter, a claim, an
+||| outer column and an application, so `Ord (Fixed r)` compares by it first.
 fixedRank : (Fixed r) -> Nat
 fixedRank (FConst _) = 4
 fixedRank (FParam _ _) = 3
 fixedRank (FClaim _ _) = 2
 fixedRank (FOuter _ _) = 1
+fixedRank (FApply _) = 0
 
 fixedCompare : (Fixed r) -> (Fixed r) -> Ordering
 fixedCompare (FConst a) (FConst b) = compare a b
 fixedCompare (FParam a b) (FParam c d) = thenCompare (compare a c) (compare b d)
 fixedCompare (FClaim a b) (FClaim c d) = thenCompare (compare a c) (compare b d)
 fixedCompare (FOuter a b) (FOuter c d) = thenCompare (compare a c) (compare b d)
+fixedCompare (FApply a) (FApply b) = compare a b
 fixedCompare x y = compare (fixedRank y) (fixedRank x)
 
 Eq (Fixed r) where
@@ -110,11 +114,11 @@ Eq (Fixed r) where
 Ord (Fixed r) where
   compare = fixedCompare
 
-||| A term of the region: a slot, a fixed term, or any other term (`TOpaque`: a function application, a term the
-||| analyses do not read) by its view, which nothing binds. Two terms are one exactly when they are structurally equal.
-||| An application is never congruent: PostgreSQL's `=` is not identity (numeric 1.0 = 1.00, yet their text and scale
-||| differ), so equal arguments do not make equal values; one application of one function to the same argument terms
-||| is still one term.
+||| A term of the region: a slot, a fixed term, or any other term (`TOpaque`: an application over a slot or of a function
+||| the closure does not read, a term the analyses do not read) by its view, which nothing binds. Two terms are one
+||| exactly when they are structurally equal. An application joins no class through its arguments: PostgreSQL's `=` is
+||| not identity (numeric 1.0 = 1.00, yet their text and scale differ), so equal arguments do not make equal values; one
+||| application of one function to the same argument terms is still one term.
 public export
 data Term : (0 r : Roster) -> Type where
   TSlot : Slot -> (Term r)
@@ -716,11 +720,28 @@ data ViewRead : (0 r : Roster) -> Type where
   SlotRead : (atom : Nat) -> (col : Nat) -> (ViewRead r)
   TermRead : (Term r) -> (ViewRead r)
 
-||| A view term as the closure reads it. An application is an opaque term, by its function and its arguments' views:
-||| one application of one function to the same argument terms is one value, but congruence (equal arguments, equal
-||| values) fails under PostgreSQL's `=` for functions that see more than a type's equality (numeric 1.0 = 1.00, yet
-||| their text and scale differ), so no application joins a class through its arguments until the registry states
-||| which functions respect `=`.
+mutual
+  ||| Whether a view is fixed for one evaluation of the region: it holds no slot and no opaque term, so it is a
+  ||| constant, a parameter, a claim, an outer column or an application (`ViewApp`: immutable, congruent) of such terms.
+  viewFixed : (ViewTerm r) -> Bool
+  viewFixed (ViewSlot _ _) = False
+  viewFixed (ViewOpaque _) = False
+  viewFixed (ViewApp _ _ _ as) = viewsFixed as
+  viewFixed _ = True
+
+  viewsFixed : List (ViewTerm r) -> Bool
+  viewsFixed [] = True
+  viewsFixed (v :: vs) = viewFixed v && viewsFixed vs
+
+||| An application's view as a term: fixed (`FApply`) when it is `viewFixed`, else opaque.
+appTerm : (ViewTerm r) -> (Term r)
+appTerm v = if viewFixed v then TFixed (FApply v) else TOpaque v
+
+||| A view term as the closure reads it. An application is one term, by its function and its arguments' views: one
+||| application of one function to the same argument terms is one value, but congruence (equal arguments, equal values)
+||| fails under PostgreSQL's `=` for functions that see more than a type's equality (numeric 1.0 = 1.00, yet their text
+||| and scale differ), so no application joins a class through its arguments. One of fixed terms only is fixed
+||| (`appTerm`).
 readView : (ViewTerm r) -> (ViewRead r)
 readView (ViewSlot a c) = SlotRead a c
 readView (ViewOuter row c) = TermRead (TFixed (FOuter (cast32 row) (cast32 c)))
@@ -728,7 +749,7 @@ readView (ViewConst ValueClass t v) = TermRead (TFixed (FConst (Canonical t v)))
 readView (ViewConst SpellingOnly t v) = TermRead (TFixed (FConst (Syntactic t v)))
 readView (ViewParam n t) = TermRead (TFixed (FParam n t))
 readView (ViewClaim c) = TermRead (TFixed (FClaim (claimDeclaration c) (claimField c)))
-readView v@(ViewApp _ _ _ _) = TermRead (TOpaque v)
+readView v@(ViewApp _ _ _ _) = TermRead (appTerm v)
 readView v@(ViewOpaque _) = TermRead (TOpaque v)
 
 ||| The columns of a region's atoms, counted: the first node of the next atom (rule order).
@@ -759,7 +780,7 @@ termOfExpr atoms (ECol row c)    = slotTerm atoms (rowPos row) (colPos c)
 termOfExpr _     (ELit t v)    = TFixed (FConst (constantOf t v))
 termOfExpr _     (EParam nm t) = TFixed (FParam nm t)
 termOfExpr _     (EClaim c)    = TFixed (FClaim (claimDeclaration c) (claimField c))
-termOfExpr atoms e             = TOpaque (viewTerm (atomsCount atoms) e)
+termOfExpr atoms e             = appTerm (viewTerm (atomsCount atoms) e)
 
 ||| The equalities a region's conjuncts state (`Logical.Rel.equalityRead`), in order.
 equalitiesOf : Atoms {r} renv cenv out -> List (Expr out TyBool) -> List ((Term r), (Term r))

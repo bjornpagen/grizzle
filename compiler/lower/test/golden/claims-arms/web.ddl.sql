@@ -130,5 +130,5 @@ GRANT SELECT ("folded") ON TABLE "Web"."EmailHolder" TO "r__Web__member";
 GRANT SELECT ("folded") ON TABLE "Web"."EmailHolder" TO "w__Web__member";
 GRANT SELECT ("person") ON TABLE "Web"."EmailHolder" TO "r__Web__member";
 GRANT SELECT ("person") ON TABLE "Web"."EmailHolder" TO "w__Web__member";
-CREATE POLICY "member__select__policy" ON "Web"."EmailHolder" AS PERMISSIVE FOR SELECT TO "r__Web__member" USING (true);
-CREATE POLICY "member__writer_select__policy" ON "Web"."EmailHolder" AS PERMISSIVE FOR SELECT TO "w__Web__member" USING (true);
+CREATE POLICY "member__select__policy" ON "Web"."EmailHolder" AS PERMISSIVE FOR SELECT TO "r__Web__member" USING ("folded" = pg_catalog.translate("__grizzle__Web"."cr__Session__email"(), E'ABCDEFGHIJKLMNOPQRSTUVWXYZ', E'abcdefghijklmnopqrstuvwxyz'));
+CREATE POLICY "member__writer_select__policy" ON "Web"."EmailHolder" AS PERMISSIVE FOR SELECT TO "w__Web__member" USING ("folded" = pg_catalog.translate("__grizzle__Web"."cw__Session__email"(), E'ABCDEFGHIJKLMNOPQRSTUVWXYZ', E'abcdefghijklmnopqrstuvwxyz'));
