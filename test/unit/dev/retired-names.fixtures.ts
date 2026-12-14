@@ -374,6 +374,7 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "packages/run/src/live/leader.ts", phrase: "scope", why: scopeWord },
 	{ file: "test/unit/run/kit.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "packages/run/src/layers.ts", phrase: "scope", why: scopeWord },
+	{ file: "compiler/lower/test/golden/host/transport.g.d.ts", phrase: "scope", why: scopeWord },
 	{ file: "packages/cli/src/engine.ts", phrase: "scoped", why: scopeWord },
 	{ file: ".fallowrc.json", phrase: "unit", why: unitWord },
 	{ file: "test/unit/cli/generate.fixtures.ts", phrase: "scope", why: scopeWord },

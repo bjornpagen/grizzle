@@ -1,24 +1,42 @@
 /**
  * The generated module's boundary, checked as a customer meets it: `node scripts/boundary.ts <work-dir>`.
  *
- * 1. Packs the published packages (scripts/pack.ts) and installs them into an empty project by their tarballs alone:
- *    no workspace, no path alias, no source of this repository on its module path.
+ * 1. Packs the published packages (scripts/pack.ts) and installs them by their tarballs alone into an empty project in a
+ *    fresh temporary directory no ancestor of which holds node_modules: no workspace, no path alias, no source of this
+ *    repository and no ancestor's package on its module path. Node's loader must resolve every package the generated
+ *    module imports to packed JavaScript inside the consumer.
  * 2. Type-checks the real emitters' module (compiler/lower/test/golden/boundary, printed by grizzle-lower-fixtures from
- *    Emit.Js and Emit.Dts) against the packed declarations: its `.g.ts` under isolatedDeclarations, whose declaration
- *    emit must be the `.g.d.ts` and whose types stripped must be the `.g.js`, token for token, so the pair a customer
- *    loads is one module.
+ *    Emit.Js and Emit.Dts) against the packed declarations, twice: the TypeScript consumer's `.g.ts` under
+ *    isolatedDeclarations, whose declaration emit must be the `.g.d.ts` and whose types stripped must be the `.g.js`,
+ *    token for token, so the pair a customer loads is one module; and the JavaScript consumer's `.g.d.ts`, reached as
+ *    the `.g.js`'s declarations. Each check refuses any file it read from outside the consumer but tsc's own libs.
  * 3. Runs scripts/boundary/surface.mjs (every surface entry, Emit.Runtime's allMembers, a function of its arity on the
  *    packed runtime's loaded JavaScript) and scripts/boundary/consumer.mjs (each case's codecs: limits, field
  *    positions, invalid text, sums, keys, refusals, claims) under the toolchain's hardened Node flags.
- * 4. The dependency closure (CUTOVER-3 T2): removes every @bjornpagen package from the consumer's node_modules and
- *    runs consumer.mjs again; it must hold, so a deployed app needs no grizzle package. Red until the erasure lands.
+ *    The frozen host interface (compiler/lower/test/golden/host/transport.g.d.ts: pg transport and Effect, what every
+ *    generated login module consumes) type-checks there too, against the Effect the app installs.
+ * 4. The dependency closure (CUTOVER-3 T2): a second empty project that never held a grizzle package runs consumer.mjs
+ *    and both type checks again; they must hold, so a deployed app needs no grizzle package. Red until the erasure
+ *    lands.
  *
  * Prints one line a check and exits non-zero on the first failure, naming it.
  */
 import { execFileSync } from "node:child_process"
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempDisposableSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync
+} from "node:fs"
 import { stripTypeScriptTypes } from "node:module"
-import { dirname, join, resolve } from "node:path"
+import { tmpdir } from "node:os"
+import { basename, dirname, join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import { HARDENED_FLAGS } from "@bjornpagen/testing/runner"
 
 const [workArg] = process.argv.slice(2)
@@ -26,22 +44,100 @@ if (workArg === undefined) {
 	process.stderr.write("usage: node scripts/boundary.ts <work-dir>\n")
 	process.exit(64)
 }
-const root = resolve(dirname(new URL(import.meta.url).pathname), "..")
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const work = resolve(workArg)
 const golden = join(root, "compiler/lower/test/golden/boundary")
 const version = "0.0.0-boundary"
 const report = (line: string): void => {
 	process.stdout.write(`boundary: ${line}\n`)
 }
+/**
+ * The environment every child runs with: the caller's, less whatever could make Node, tsc or pnpm resolve a package from
+ * outside the consumer (NODE_OPTIONS' preloaded hooks and conditions, NODE_PATH's folders, npm and pnpm configuration that
+ * hoists or relocates packages).
+ */
+const childEnv: NodeJS.ProcessEnv = Object.fromEntries(
+	Object.entries(process.env).filter(
+		([key]) =>
+			key !== "NODE_OPTIONS" &&
+			key !== "NODE_PATH" &&
+			!key.toLowerCase().startsWith("npm_config_") &&
+			!key.toLowerCase().startsWith("pnpm_")
+	)
+)
 const run = (command: string, args: ReadonlyArray<string>, cwd: string): string =>
-	execFileSync(command, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] })
+	execFileSync(command, args, {
+		cwd,
+		env: childEnv,
+		encoding: "utf8",
+		stdio: ["ignore", "pipe", "inherit"]
+	})
 
 rmSync(work, { recursive: true, force: true })
-const consumer = join(work, "consumer")
+
+/**
+ * A fresh project directory outside every directory an ancestor search could reach a package from: Node and tsc search
+ * ancestors' node_modules, so a consumer inside the checkout (or under any directory holding node_modules) would
+ * silently resolve the workspace's own packages, or another installation's, wherever its own lack one. Refused when any
+ * ancestor holds node_modules (set TMPDIR elsewhere); removed when the check ends.
+ */
+const isolatedDir = (
+	prefix: string
+): { readonly path: string; readonly [Symbol.dispose]: () => void } => {
+	const made = mkdtempDisposableSync(join(tmpdir(), prefix))
+	const path = realpathSync(made.path)
+	for (let dir = dirname(path); ; dir = dirname(dir)) {
+		if (existsSync(join(dir, "node_modules"))) {
+			made.remove()
+			throw new Error(`boundary: set TMPDIR outside ${dir} to isolate the consumer`)
+		}
+		if (dirname(dir) === dir) {
+			return { path, [Symbol.dispose]: () => made.remove() }
+		}
+	}
+}
+/**
+ * A project's pnpm settings: each package beside only what its manifest declares, nothing hoisted, so a package
+ * that imports what its manifest does not declare fails to resolve, whatever the user's or the machine's configuration.
+ */
+const isolatedSettings =
+	"nodeLinker: isolated\nhoist: false\nshamefullyHoist: false\npublicHoistPattern: []\n"
+/**
+ * The resolve hook every run of the consumer's modules loads first (`--import ./isolated.mjs`): each module Node resolves,
+ * statically, dynamically or by require, is a builtin, one of the consumer's own files, or a file under its node_modules
+ * that is no TypeScript source, so no module of the run is read from the repository, an ancestor or another installation.
+ */
+const isolatedHook = `import { realpathSync } from "node:fs"
+import { registerHooks } from "node:module"
+import { fileURLToPath } from "node:url"
+const dir = realpathSync(fileURLToPath(new URL(".", import.meta.url)))
+const own = new Set(["isolated.mjs", "consumer.mjs", "surface.mjs", "surface.json", "js/boundary.schema.g.js"].map((f) => dir + "/" + f))
+registerHooks({
+	resolve(specifier, context, next) {
+		const result = next(specifier, context)
+		if (result.url.startsWith("node:")) return result
+		const file = realpathSync(fileURLToPath(result.url))
+		const packed = file.startsWith(dir + "/node_modules/") && !file.endsWith(".ts") && !file.endsWith(".mts") && !file.endsWith(".cts")
+		if (!own.has(file) && !packed) throw new Error("isolated: " + specifier + " resolved to " + file + ", outside the consumer's packed packages")
+		return result
+	}
+})
+`
+/** Runs one of the consumer's modules under the toolchain's hardened flags, every module it resolves held inside it. */
+const runIsolated = (module: string, dir: string): string =>
+	run(process.execPath, [...HARDENED_FLAGS, "--import", "./isolated.mjs", module], dir)
+
+using scratch = isolatedDir("grizzle-boundary-")
+const consumer = scratch.path
+writeFileSync(join(consumer, "isolated.mjs"), isolatedHook)
 mkdirSync(join(consumer, "ts"), { recursive: true })
 mkdirSync(join(consumer, "js"), { recursive: true })
 
-const tarballs = run("node", [join(root, "scripts/pack.ts"), join(work, "pack"), version], root)
+const tarballs = run(
+	process.execPath,
+	[join(root, "scripts/pack.ts"), join(work, "pack"), version],
+	root
+)
 	.trim()
 	.split("\n")
 const tarballOf = (name: string): string => {
@@ -50,6 +146,15 @@ const tarballOf = (name: string): string => {
 		throw new Error(`boundary: no tarball for ${name}`)
 	}
 	return `file:${file}`
+}
+/** A tarball's package name: `bjornpagen-grizzle-run-<version>.tgz` is `@bjornpagen/grizzle-run`. */
+const packageOf = (tarball: string): string => {
+	const file = basename(tarball)
+	const suffix = `-${version}.tgz`
+	if (!file.startsWith("bjornpagen-") || !file.endsWith(suffix)) {
+		throw new Error(`boundary: ${file} is no packed @bjornpagen package at ${version}`)
+	}
+	return `@bjornpagen/${file.slice("bjornpagen-".length, -suffix.length)}`
 }
 report(`packed ${tarballs.length} packages`)
 
@@ -84,17 +189,31 @@ writeFileSync(
 )
 writeFileSync(
 	join(consumer, "pnpm-workspace.yaml"),
-	`overrides:\n${["text", "schema", "engine", "run", "edge"]
-		.map((p) => `  "@bjornpagen/grizzle-${p}": "${tarballOf(`bjornpagen-grizzle-${p}`)}"\n`)
+	`${isolatedSettings}overrides:\n${tarballs
+		.map((t) => `  ${JSON.stringify(packageOf(t))}: ${JSON.stringify(`file:${t}`)}\n`)
 		.join("")}`
 )
 run("pnpm", ["install", "--prefer-offline"], consumer)
+const strays = readdirSync(join(consumer, "node_modules/.pnpm")).filter(
+	(entry) =>
+		entry.startsWith("@bjornpagen+") &&
+		!tarballs.some((t) => entry.includes(`@file+`) && entry.includes(basename(t)))
+)
+if (strays.length > 0) {
+	throw new Error(
+		`boundary: the consumer installed a @bjornpagen package not packed here: ${strays.join(", ")}`
+	)
+}
 report("installed the packed packages into an empty project")
 
 copyFileSync(join(golden, "boundary.schema.g.ts"), join(consumer, "ts/boundary.schema.g.ts"))
 copyFileSync(join(golden, "boundary.schema.g.js"), join(consumer, "js/boundary.schema.g.js"))
 copyFileSync(join(golden, "boundary.schema.g.d.ts"), join(consumer, "js/boundary.schema.g.d.ts"))
 copyFileSync(join(golden, "surface.json"), join(consumer, "surface.json"))
+copyFileSync(
+	join(root, "compiler/lower/test/golden/host/transport.g.d.ts"),
+	join(consumer, "ts/transport.g.d.ts")
+)
 copyFileSync(join(root, "scripts/boundary/consumer.mjs"), join(consumer, "consumer.mjs"))
 copyFileSync(join(root, "scripts/boundary/surface.mjs"), join(consumer, "surface.mjs"))
 writeFileSync(
@@ -107,6 +226,7 @@ writeFileSync(
 			moduleResolution: "nodenext",
 			types: ["node"],
 			strict: true,
+			skipLibCheck: false,
 			exactOptionalPropertyTypes: true,
 			noUncheckedIndexedAccess: true,
 			noUnusedLocals: true,
@@ -119,11 +239,65 @@ writeFileSync(
 			rootDir: "ts",
 			outDir: "out"
 		},
-		files: ["ts/boundary.schema.g.ts"]
+		files: ["ts/boundary.schema.g.ts", "ts/transport.g.d.ts"]
 	})
 )
-run(join(root, "node_modules/.bin/tsc"), ["-p", "tsconfig.json"], consumer)
+/**
+ * Type-checks a project of the consumer's, which must read each of `read`, refusing any file it read from outside the
+ * consumer but tsc's own lib declarations, and any TypeScript source under its node_modules: a module that resolved to
+ * this repository's sources, an ancestor's or another installation's, or a package's sources instead of its packed
+ * declarations, is a shortcut no customer has.
+ */
+const typeChecked = (project: string, dir: string, read: ReadonlyArray<string>): void => {
+	const listed = run(join(root, "node_modules/.bin/tsc"), ["-p", project, "--listFiles"], dir)
+		.trim()
+		.split("\n")
+		.map((file) => realpathSync(file))
+	const es5 = listed.find((file) => basename(file) === "lib.es5.d.ts")
+	if (es5 === undefined) {
+		throw new Error(`boundary: ${project} read no lib.es5.d.ts, so tsc's lib directory is unknown`)
+	}
+	const declaration = (file: string): boolean =>
+		file.endsWith(".d.ts") || file.endsWith(".d.mts") || file.endsWith(".d.cts")
+	const shortcut = listed.find((file) =>
+		file.startsWith(`${dir}/`)
+			? file.startsWith(`${dir}/node_modules/`) && !declaration(file)
+			: dirname(file) !== dirname(es5) ||
+				!basename(file).startsWith("lib.") ||
+				!file.endsWith(".d.ts")
+	)
+	if (shortcut !== undefined) {
+		throw new Error(
+			`boundary: ${project} read ${shortcut}, no packed declaration of the consumer's`
+		)
+	}
+	const unread = read.filter((file) => !listed.includes(join(dir, file)))
+	if (unread.length > 0) {
+		throw new Error(`boundary: ${project} never read ${unread.join(", ")}`)
+	}
+}
+
+typeChecked("tsconfig.json", consumer, ["ts/boundary.schema.g.ts", "ts/transport.g.d.ts"])
 report("the generated .g.ts type-checks against the packed declarations")
+
+/**
+ * The JavaScript consumer's reader: the `.g.js` imported as a value by a TypeScript module that re-exports every export,
+ * so tsc resolves the module to the declarations a JavaScript app ships with, checks them against the packed
+ * declarations, and writes each export's type into the reader's own declarations, naming it from the consumer.
+ */
+const jsReader =
+	'import * as m from "./boundary.schema.g.js";\nexport const moduleExports = { ...m };\n'
+writeFileSync(join(consumer, "js/reader.ts"), jsReader)
+writeFileSync(
+	join(consumer, "tsconfig.js.json"),
+	JSON.stringify({
+		extends: "./tsconfig.json",
+		compilerOptions: { rootDir: "js", outDir: "out-js", isolatedDeclarations: false },
+		files: ["js/reader.ts"]
+	})
+)
+typeChecked("tsconfig.js.json", consumer, ["js/reader.ts", "js/boundary.schema.g.d.ts"])
+report("the .g.js's .g.d.ts type-checks against the packed declarations")
 
 /** A module's tokens: its text with comments, whitespace, semicolons and `import type`'s `type` gone. */
 const tokens = (text: string): string =>
@@ -154,16 +328,51 @@ sameModule(
 	readFileSync(join(golden, "boundary.schema.g.js"), "utf8")
 )
 
-process.stdout.write(run("node", [...HARDENED_FLAGS, "surface.mjs"], consumer))
-process.stdout.write(run("node", [...HARDENED_FLAGS, "consumer.mjs"], consumer))
-report("the consumer's run holds")
+process.stdout.write(runIsolated("surface.mjs", consumer))
+process.stdout.write(runIsolated("consumer.mjs", consumer))
+report("the consumer's run holds, every module it loads the consumer's own or packed JavaScript")
 
-rmSync(join(consumer, "node_modules/@bjornpagen"), { recursive: true, force: true })
-for (const entry of readdirSync(join(consumer, "node_modules/.pnpm"))) {
-	if (entry.startsWith("@bjornpagen+")) {
-		rmSync(join(consumer, "node_modules/.pnpm", entry), { recursive: true, force: true })
-	}
+/**
+ * The erased consumer: a second empty project that never held a grizzle package, its dependencies only what an app
+ * supplies (Effect, pg, Node's types), the same generated module and cases copied in. Its run and its type check must
+ * hold there, so nothing of grizzle's is reachable however a package manager hoists or links what it once installed.
+ */
+using erasedScratch = isolatedDir("grizzle-boundary-erased-")
+const erased = erasedScratch.path
+mkdirSync(join(erased, "ts"), { recursive: true })
+mkdirSync(join(erased, "js"), { recursive: true })
+writeFileSync(
+	join(erased, "package.json"),
+	JSON.stringify({
+		name: "boundary-erased",
+		private: true,
+		type: "module",
+		dependencies: {
+			effect: installed("effect"),
+			pg: installed("pg"),
+			"@types/node": installed("@types/node")
+		}
+	})
+)
+writeFileSync(join(erased, "pnpm-workspace.yaml"), isolatedSettings)
+run("pnpm", ["install", "--prefer-offline"], erased)
+for (const file of [
+	"ts/boundary.schema.g.ts",
+	"ts/transport.g.d.ts",
+	"js/boundary.schema.g.js",
+	"js/boundary.schema.g.d.ts",
+	"js/reader.ts",
+	"isolated.mjs",
+	"consumer.mjs",
+	"tsconfig.json",
+	"tsconfig.js.json"
+]) {
+	copyFileSync(join(consumer, file), join(erased, file))
 }
-report("removed every @bjornpagen package from the consumer's node_modules")
-process.stdout.write(run("node", [...HARDENED_FLAGS, "consumer.mjs"], consumer))
-report("the erased run holds: the generated module needs no grizzle package")
+report(
+	"installed an empty project of Effect, pg and Node's types alone, the generated module beside it"
+)
+process.stdout.write(runIsolated("consumer.mjs", erased))
+typeChecked("tsconfig.json", erased, ["ts/boundary.schema.g.ts", "ts/transport.g.d.ts"])
+typeChecked("tsconfig.js.json", erased, ["js/reader.ts", "js/boundary.schema.g.d.ts"])
+report("the erased run and type checks hold: the generated module needs no grizzle package")
