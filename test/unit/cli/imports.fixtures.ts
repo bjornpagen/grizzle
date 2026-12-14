@@ -23,15 +23,19 @@ const libPackage = `{"name":"@t/lib","type":"module","exports":{"./level":"./lev
 
 const levelModule = `import * as g from "@bjornpagen/grizzle-schema"
 
-export const LevelId = g.refinement("LevelId", g.str.bytes(64))
+const LevelId = g.refinement("LevelId", g.str.bytes(64))
+
+export const Level = g.relation("Level", { id: LevelId, title: g.str.bytes(200) }, (l) => [l.id])
+
+export const Levels = g.schema("Levels", [Level], [])
 `
 
 const appModule = `import * as g from "@bjornpagen/grizzle-schema"
-import { LevelId } from "@t/lib/level"
+import { Levels } from "@t/lib/level"
 
-const Level = g.relation("Level", { id: LevelId, title: g.str.bytes(200) }, (l) => [l.id])
+const Unit = g.relation("Unit", { level: g.str.bytes(64), name: g.str.bytes(200) }, (u) => [u.level, u.name])
 
-export const Tower = g.schema("Tower", [Level], [])
+export const Tower = g.layer("Tower", [Levels], [Unit], [])
 `
 
 const configOf = (listing: Listing): string =>
@@ -64,6 +68,13 @@ export const describedTower = (listing: Listing) =>
 				Arr.map(described, (d) => d.input.description.root),
 				["Tower"],
 				"a schema module's import of a listed package module is admitted, and the installation is described"
+			)
+			assert.deepEqual(
+				Arr.dedupe(
+					Arr.flatMap(described, (d) => Arr.map(d.input.emit.exports, (e) => e.module))
+				).sort(),
+				["../lib/level.schema.ts", "app.schema.ts"],
+				"the package module is described under its file in the package that owns it, never under the project"
 			)
 		} else {
 			const { reason } = yield* run.pipe(Effect.asVoid, Effect.flip)

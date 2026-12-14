@@ -7,8 +7,10 @@
  * confines every schema module's imports: the TypeScript API (`@bjornpagen/grizzle-schema`, its `flow`, and den's flow
  * constructors), and any specifier (relative, `#` or a workspace package's) that resolves to a module the configuration
  * lists; any other import is refused (GZ0010, naming the module and the fix) and the run reports it. A listed package
- * module resolves from the configuration's directory, through its package's `exports`. Both hooks are removed once
- * the import settles.
+ * module resolves from the configuration's directory, through its package's `exports`, and is described under its
+ * file's path from the project root (`../standards/src/level.schema.ts`), so its generated pair is written beside it,
+ * in the package that owns it, and nothing of it in the importing project. Both hooks are removed once the import
+ * settles.
  */
 
 import { registerHooks } from "node:module"
@@ -63,6 +65,7 @@ const importConfined = (
 	fromRoot: (url: string) => string,
 	configUrl: string,
 	entries: ReadonlyArray<string>,
+	resolved: Array<string>,
 	refused: Array<ImportRefusal>
 ): Promise<unknown> => {
 	const url = `${schemasSpecifier}?${encodeURIComponent(Arr.join(entries, "\n"))}`
@@ -101,7 +104,15 @@ const importConfined = (
 	})
 	try {
 		for (const entry of entries) {
-			listed.add(import.meta.resolve(entry))
+			const at = import.meta.resolve(entry)
+			if (!isSchemaModule(at)) {
+				refused.push({ module: fromRoot(configUrl), specifier: entry })
+				throw new Error(
+					`GZ0010 the configured module ${jsonString(entry)} resolves to no *.schema.ts file`
+				)
+			}
+			listed.add(at)
+			resolved.push(at)
 		}
 	} catch (cause) {
 		hooks.deregister()
@@ -123,12 +134,14 @@ export const describe = (
 			isPackageModule(m) ? m : pathToFileURL(`${project.root}/${m}`).href
 		)
 		const refused: Array<ImportRefusal> = []
+		const resolved: Array<string> = []
 		const namespace = yield* Effect.tryPromise({
 			try: () =>
 				importConfined(
 					(url) => toSlashes(path.relative(project.root, fileURLToPath(url))),
 					configUrl,
 					entries,
+					resolved,
 					refused
 				),
 			catch: (cause) =>
@@ -150,7 +163,10 @@ export const describe = (
 			)
 		}
 		const exports: Array<ModuleExport> = []
-		for (const [i, module] of modules.entries()) {
+		for (const [i, entry] of modules.entries()) {
+			const at = resolved[i]
+			const module =
+				at === undefined ? entry : toSlashes(path.relative(project.root, fileURLToPath(at)))
 			const ns = Reflect.get(namespace, `m${i}`)
 			if (!Predicate.isObject(ns)) {
 				return yield* cliError(new EngineFault({ detail: `the namespace of ${module} is missing` }))
