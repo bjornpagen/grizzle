@@ -159,9 +159,9 @@ columnDelta pg r base [a, b] =
           narrow = targetOf r (filter (\o => objKey o /= key) objects) in
       case draft pg Fresh wide noAuthorization of
         Done (Drafted _ _ _ old) => case draft pg (Installed old) narrow noAuthorization of
-          Done (Drafted (MkNonEmpty InstallExtensions [DropStored gone]) _ _ next) =>
+          Done (Drafted (MkNonEmpty (InstallExtensions _) [DropStored gone]) _ _ next) =>
             gone.key == key && case draft pg (Installed next) wide noAuthorization of
-              Done (Drafted (MkNonEmpty InstallExtensions [Create added _]) _ _ _) => objKey added == key
+              Done (Drafted (MkNonEmpty (InstallExtensions _) [Create added _]) _ _ _) => objKey added == key
               _ => False
           _ => False
         _ => False

@@ -219,7 +219,7 @@ resolveBase p ty facts = case ty of
   -- a range is its base's built-in range, Scalar.Sql's one rangeBuiltin (PostgreSQL's canonical ranges: int4range,
   -- int8range and daterange are discrete, so [1,5] and [1,6) are one value); a refinement's is checked in resolve
   TyRange o => plain (rangeBuiltin (rangeBaseOf o))
-  TyVector _ _ => notYet p "a vector type"
+  TyVector d _ => Done (MkResolved (Sql.Ast.TyVector d) [] FromAttributeType)
   TySearch _ => notYet p "a text search type"
   TySum _ => notYet p "a sum-typed value"
   TyEnum _ _ => notYet p "an enumeration-typed value"

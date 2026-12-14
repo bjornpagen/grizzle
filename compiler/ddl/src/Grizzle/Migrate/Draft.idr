@@ -456,6 +456,6 @@ draft pg previous target auth =
         andThen (ordered objKey objDeps (filter (\o => memberMap (objKey o) creating) (targetObjects target))) (\createOrder =>
         case neFromList (changes (reverse dropOrder) createOrder) of
           EmptyList => Done (case decided of { SnapshotUnchanged _ => Unchanged; SnapshotAdvanced s => Restamped {beside = together} s })
-          HasElements (MkNonEmpty c cs) => let plan = MkNonEmpty InstallExtensions (c :: cs) in case placement (neToList plan) of
+          HasElements (MkNonEmpty c cs) => let plan = MkNonEmpty (InstallExtensions (objExtensions (targetObjects target))) (c :: cs) in case placement (neToList plan) of
             AllInTransaction inTx => verified pg previous target together plan inTx next
             SomeRunAlone (MkNonEmpty c cs) => Refused (MkNonEmpty (aloneRefusal c) (map aloneRefusal cs)))))))

@@ -8,6 +8,7 @@ module Grizzle.Ddl.Alter
 -- default dropped, a dropped object dropped by the statement stored with it (never CASCADE). No change rewrites a
 -- table: a column's type changes by expand and contract. RENAME and SET SCHEMA take ACCESS EXCLUSIVE briefly, no scan.
 
+import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
@@ -134,11 +135,12 @@ data DdlChange : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
   AlterDomainAddNotValid   : (domain : QualIdent) -> NamedCheck -> DdlChange lockEv
   AlterDomainValidate      : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange lockEv
   AlterDomainDropCheck     : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange lockEv
-  ||| The extensions every installation's objects may use, in the database's one extensions schema
-  ||| (Name.ExtensionsSchema), first in every migration that changes anything: btree_gist, whose GiST operator classes
-  ||| hold a WITHOUT OVERLAPS key's non-range equality columns. An extension exists once per database, so the first
-  ||| installation's migration creates it and every later one's finds it standing (IF NOT EXISTS); no uninstall drops it.
-  InstallExtensions        : DdlChange lockEv
+  ||| The extensions an installation's objects use, in the database's one extensions schema (Name.ExtensionsSchema),
+  ||| first in every migration that changes anything: btree_gist always (a WITHOUT OVERLAPS key's GiST operator
+  ||| classes), then each extension a type of its objects lives in (Ddl.Graph objExtensions, Sql.Ast typeHome). An
+  ||| extension exists once per database, so the first installation's migration needing it creates it and every later
+  ||| one's finds it standing (IF NOT EXISTS); no uninstall drops it.
+  InstallExtensions        : (typed : List Extension) -> DdlChange lockEv
 
 -- `ALTER TABLE <t> <rest>`
 alterTable : QualIdent -> Sql -> Sql
@@ -196,7 +198,8 @@ printChange (AlterPolicy (MkRlsPolicyObj n t _ _ _ r cl)) =
 printChange (AlterDomainAddNotValid d c) = one (notValid (kws [KAlter, KDomain] <~> qual d <~> kw KAdd <~> domainCheck c))
 printChange (AlterDomainValidate d n)   = one (kws [KAlter, KDomain] <~> qual d <~> kws [KValidate, KConstraint] <~> ident n)
 printChange (AlterDomainDropCheck d n)  = one (kws [KAlter, KDomain] <~> qual d <~> kws [KDrop, KConstraint] <~> ident n)
-printChange InstallExtensions           =
+printChange (InstallExtensions es)      =
   let schema = ident (spell (Fixed ExtensionsSchema)) in
   MkNonEmpty (render (kws [KCreate, KSchema, KIf, KNot, KExists] <~> schema))
-    [render (kws [KCreate, KExtension, KIf, KNot, KExists, KBtreeGist, KSchema] <~> schema)]
+    (map (\e => render (kws [KCreate, KExtension, KIf, KNot, KExists] <~> extensionName e <~> kw KSchema <~> schema))
+         (nub (BtreeGist :: es)))

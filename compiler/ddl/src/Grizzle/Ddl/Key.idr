@@ -392,16 +392,42 @@ isRole : ObjKey -> Bool
 isRole (RoleKey _) = True
 isRole _ = False
 
+||| What a statement's CREATE names: an object it depends on, or an extension a type it names lives in (Sql.Ast
+||| typeHome), which the migration installs first.
+public export
+data Ref = OnObject ObjKey | OnExtension Extension
+
 public export
 Acc : Type
-Acc = List ObjKey -> List ObjKey
+Acc = List Ref -> List Ref
+
+||| The objects among refs.
+export
+objectRefs : List Ref -> List ObjKey
+objectRefs [] = []
+objectRefs (OnObject k :: rs) = k :: objectRefs rs
+objectRefs (OnExtension _ :: rs) = objectRefs rs
+
+||| The extensions among refs.
+export
+extensionRefs : List Ref -> List Extension
+extensionRefs [] = []
+extensionRefs (OnObject _ :: rs) = extensionRefs rs
+extensionRefs (OnExtension e :: rs) = e :: extensionRefs rs
 
 -- A named type is a domain, a composite, or a table's or view's row type: one class.
+namedRefs : SqlType -> Acc
+namedRefs (TyNamed q) acc = OnObject (typeRelKey q) :: acc
+namedRefs (TyArray t) acc = namedRefs t acc
+namedRefs _           acc = acc
+
+||| The refs of a type: the installation's type it names, and the extension it lives in.
 export
 typeRefs : SqlType -> Acc
-typeRefs (TyNamed q) acc = typeRelKey q :: acc
-typeRefs (TyArray t) acc = typeRefs t acc
-typeRefs _           acc = acc
+typeRefs t acc = case typeHome t of
+  InExtension e => OnExtension e :: namedRefs t acc
+  InInstallation => namedRefs t acc
+  InPgCatalog => namedRefs t acc
 
 litRefs : SqlLit -> Acc
 litRefs (LitTyped t _)  acc = typeRefs t acc
@@ -411,7 +437,7 @@ litRefs _                 acc = acc
 -- pg_catalog's functions are PostgreSQL's own; an installed one is an object of the install.
 fnRefKeys : FnRef -> Acc
 fnRefKeys (Catalog _)   acc = acc
-fnRefKeys (Installed q) acc = fnKey q :: acc
+fnRefKeys (Installed q) acc = OnObject (fnKey q) :: acc
 
 -- The relations, functions and types a statement names; CTE names are local and name nothing. Every recursion is
 -- on a direct subterm (a non-empty list is matched, never converted), so it is structural.
@@ -515,13 +541,13 @@ mutual
   fromsRefs (f :: fs) acc = fromRefs f (fromsRefs fs acc)
 
   fromRefs : FromItem ar -> Acc
-  fromRefs (FromTable t _)                  acc = typeRelKey t :: acc
+  fromRefs (FromTable t _)                  acc = OnObject (typeRelKey t) :: acc
   fromRefs (FromCte _ _)                    acc = acc
   fromRefs (FromSubquery _ q _)             acc = selectRefs q acc
   fromRefs (FromUnnest (a ::: as) _ _)      acc = exprRefs a (exprsRefs as acc)
   fromRefs (FromSnapshotXip s _ _)          acc = exprRefs s acc
   fromRefs (FromOwnedOutside _ _ _)         acc = acc
-  fromRefs (FromInstalled f as _ _)         acc = fnKey f :: exprsRefs as acc
+  fromRefs (FromInstalled f as _ _)         acc = OnObject (fnKey f) :: exprsRefs as acc
   fromRefs (FromJoin (InnerJoin e) l r)     acc = exprRefs e (fromRefs l (fromRefs r acc))
   fromRefs (FromJoin CrossJoin l r)         acc = fromRefs l (fromRefs r acc)
 
@@ -554,15 +580,15 @@ mutual
 
   insertRefs : InsertStmt ar -> Acc
   insertRefs (MkInsertStmt ctes t _ _ (InsertValues (r ::: rs)) oc ret) acc =
-    ctesRefs ctes (typeRelKey t :: rowRefs r (rowsRefs rs (conflictRefs oc (rowsReturningRefs ret acc))))
+    ctesRefs ctes (OnObject (typeRelKey t) :: rowRefs r (rowsRefs rs (conflictRefs oc (rowsReturningRefs ret acc))))
   insertRefs (MkInsertStmt ctes t _ _ (InsertSelect q) oc ret) acc =
-    ctesRefs ctes (typeRelKey t :: selectRefs q (conflictRefs oc (rowsReturningRefs ret acc)))
+    ctesRefs ctes (OnObject (typeRelKey t) :: selectRefs q (conflictRefs oc (rowsReturningRefs ret acc)))
 
   updateRefs : UpdateStmt ar -> Acc
   updateRefs (MkUpdateStmt ctes t _ (MkSetAssign _ e ::: ss) from w ret) acc =
-    ctesRefs ctes (typeRelKey t :: exprRefs e (setsRefs ss (fromsRefs from (dmlWhereRefs w (returningRefs ret acc)))))
+    ctesRefs ctes (OnObject (typeRelKey t) :: exprRefs e (setsRefs ss (fromsRefs from (dmlWhereRefs w (returningRefs ret acc)))))
 
   deleteRefs : DeleteStmt ar -> Acc
   deleteRefs (MkDeleteStmt ctes t _ us w ret) acc =
-    ctesRefs ctes (typeRelKey t :: fromsRefs us (dmlWhereRefs w (rowsReturningRefs ret acc)))
+    ctesRefs ctes (OnObject (typeRelKey t) :: fromsRefs us (dmlWhereRefs w (rowsReturningRefs ret acc)))
 

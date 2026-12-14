@@ -86,6 +86,32 @@ data SqlType : Type where
   TyNamed : QualIdent -> SqlType
   TyArray : SqlType -> SqlType
 
+||| An extension grizzle installs in the database's one extensions schema (Name.ExtensionsSchema): btree_gist, whose GiST
+||| operator classes hold a WITHOUT OVERLAPS key's non-range equality columns (every installation's), and pgvector,
+||| whose `vector` type a vector column or parameter is.
+public export
+data Extension = BtreeGist | PgVector
+
+export
+Eq Extension where
+  BtreeGist == BtreeGist = True
+  PgVector == PgVector = True
+  _ == _ = False
+
+||| Where a type lives: PostgreSQL's own catalog, the installation's own schemas (a domain, composite or row type it
+||| creates), or an extension, which the installation's migrations install before any object names the type.
+public export
+data TypeHome = InPgCatalog | InInstallation | InExtension Extension
+
+||| The one table of where each type lives: the only extension-provided type is pgvector's `vector`.
+export
+typeHome : SqlType -> TypeHome
+typeHome (TyBuiltin _) = InPgCatalog
+typeHome (TyNumeric _ _) = InPgCatalog
+typeHome (TyVector _) = InExtension PgVector
+typeHome (TyNamed _) = InInstallation
+typeHome (TyArray t) = typeHome t
+
 ------------------------------------------------------------------------------------------------------------------------
 -- SQLSTATEs: the closed list of the conditions grizzle's own SQL raises and its contract reports, each printed once.
 

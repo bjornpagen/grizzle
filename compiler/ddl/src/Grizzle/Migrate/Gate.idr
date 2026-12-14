@@ -126,7 +126,7 @@ opKindOf (AlterPolicy _)                = AlterPolicy
 opKindOf (AlterDomainAddNotValid _ _)   = AddDomainCheck NotValid
 opKindOf (AlterDomainValidate _ _)      = ValidateDomainCheck
 opKindOf (AlterDomainDropCheck _ _)     = DropDomainCheck
-opKindOf InstallExtensions              = CreateExtension
+opKindOf (InstallExtensions _)          = CreateExtension
 
 ||| The relations an object's definition reads (a view's query, a policy's expressions, a SQL body), its own table apart.
 public export
@@ -247,7 +247,7 @@ subjectsOf (AlterPolicy p@(MkRlsPolicyObj _ t _ _ _ _ _)) =
 subjectsOf (AlterDomainAddNotValid _ _) = []
 subjectsOf (AlterDomainValidate _ _)    = []
 subjectsOf (AlterDomainDropCheck _ _)   = []
-subjectsOf InstallExtensions             = []
+subjectsOf (InstallExtensions _)         = []
 
 ||| Whether a change creates a relation: no other session sees it before its transaction commits.
 public export
@@ -331,7 +331,7 @@ unreshaped p t = not (any (== typeRelKey t) p.reshaped)
 ||| Whether a type names no domain: every column holds a base type (ruling (a)), a composite or an enum.
 public export
 unconstrained : List ObjKey -> SqlType -> Bool
-unconstrained domains ty = not (any (\k => any (== k) domains) (typeRefs ty []))
+unconstrained domains ty = not (any (\k => any (== k) domains) (objectRefs (typeRefs ty [])))
 
 ||| Whether the change, or the plan before it, establishes a precondition its row relies on.
 public export

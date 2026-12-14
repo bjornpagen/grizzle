@@ -5,6 +5,7 @@ module Grizzle.Ddl.Graph
 
 import Data.Vect
 import Data.List1
+import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
@@ -105,13 +106,13 @@ fieldsRefs (f :: fs) acc = typeRefs f.type (fieldsRefs fs acc)
 resultRefs : FnResult -> Acc
 resultRefs ResultVoid       acc = acc
 resultRefs (ResultType t)   acc = typeRefs t acc
-resultRefs (ResultSetOf q)  acc = typeRelKey q :: acc
+resultRefs (ResultSetOf q)  acc = OnObject (typeRelKey q) :: acc
 resultRefs (ResultTable fs) acc = fieldsRefs (neToList fs) acc
 
 returnsRefs : FnReturns -> Acc
 returnsRefs ReturnsVoid      acc = acc
 returnsRefs (Returns t)      acc = typeRefs t acc
-returnsRefs (ReturnsSetOf q) acc = typeRelKey q :: acc
+returnsRefs (ReturnsSetOf q) acc = OnObject (typeRelKey q) :: acc
 
 -- A SQL body is analyzed at CREATE FUNCTION (check_function_bodies), so its references are dependencies. A declared
 -- body is its author's text, which grizzle does not parse: functions come after every type, relation and index by
@@ -121,31 +122,41 @@ sourceRefs (SqlSource b _) acc = sqlBodyRefs b acc
 sourceRefs _             acc = acc
 
 securityRefs : FnSecurity -> Acc
-securityRefs (DefinerOwnedBy o) acc = roleKey o :: acc
+securityRefs (DefinerOwnedBy o) acc = OnObject (roleKey o) :: acc
 securityRefs Invoker            acc = acc
+
+-- What an object's CREATE resolves, objects and extensions: every type it names is walked once, by typeRefs.
+objRefs : DbObject lockEv -> List Ref
+objRefs (DbSchema _)        = []
+objRefs (DbRole _)          = []
+objRefs (DbMembership m)    = [OnObject (roleKey (roleIdent m.readRole)), OnObject (roleKey (roleIdent m.login))]
+objRefs (DbDomain d)        = OnObject (schemaKey d.name.schema) :: typeRefs d.base (foldr (\c => checkRefs c.pred) [] d.checks)
+objRefs (DbComposite c)     = OnObject (schemaKey c.name.schema) :: fieldsRefs (neToList c.fields) []
+objRefs (DbTable t)         =
+  OnObject (schemaKey t.name.schema) :: columnsRefs (neToList t.columns) (constraintsRefs t.constraints [])
+objRefs (DbForeignKey fk)   = [OnObject (typeRelKey fk.table), OnObject (typeRelKey fk.target)]
+objRefs (DbIndex i)         = OnObject (typeRelKey i.table) :: indexKeysRefs (specKeys i.spec) (rowsRefs' i.rows [])
+objRefs (DbView v)          = OnObject (schemaKey v.name.schema) :: selectRefs v.query []
+objRefs (DbFunction f)      =
+  OnObject (schemaKey (fnName f).schema) :: paramsRefs (fnParams f) (resultRefs (fnResult f) (sourceRefs (fnSource f)
+    (securityRefs (fnSecurity f) (map (OnObject . roleKey) (fnCallers f)))))
+objRefs (DbWriteFunction w) =
+  OnObject (schemaKey (writeSpec w).name.schema) :: paramsRefs (toList (writeSpec w).params) (returnsRefs (fnReturns (writeSpec w).body)
+    [OnObject (roleKey (writeOwner w)), OnObject (roleKey (writeCaller w))])
+objRefs (DbGrant _ g)       = map OnObject (grantDeps (grantKeyOf g))
+objRefs (DbRlsEnable t)     = [OnObject (typeRelKey t)]
+objRefs (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ r cl)) = OnObject (typeRelKey t) :: OnObject (roleKey (roleIdent r)) :: clausesRefs cl []
+objRefs (DbPublicRevoke _ _) = []
 
 ||| The objects that must exist before this one is created: what CREATE resolves at creation time (types, the
 ||| relations and functions its expressions, view, SQL body, foreign key, index or policy name, roles named as owner,
 ||| grantee, member or caller). A function calling itself names itself; Ddl.Plan drops such a self-edge.
 export
 objDeps : DbObject lockEv -> List ObjKey
-objDeps (DbSchema _)        = []
-objDeps (DbRole _)          = []
-objDeps (DbMembership m)    = [roleKey (roleIdent m.readRole), roleKey (roleIdent m.login)]
-objDeps (DbDomain d)        = schemaKey d.name.schema :: typeRefs d.base (foldr (\c => checkRefs c.pred) [] d.checks)
-objDeps (DbComposite c)     = schemaKey c.name.schema :: fieldsRefs (neToList c.fields) []
-objDeps (DbTable t)         =
-  schemaKey t.name.schema :: columnsRefs (neToList t.columns) (constraintsRefs t.constraints [])
-objDeps (DbForeignKey fk)   = [typeRelKey fk.table, typeRelKey fk.target]
-objDeps (DbIndex i)         = typeRelKey i.table :: indexKeysRefs (specKeys i.spec) (rowsRefs' i.rows [])
-objDeps (DbView v)          = schemaKey v.name.schema :: selectRefs v.query []
-objDeps (DbFunction f)      =
-  schemaKey (fnName f).schema :: paramsRefs (fnParams f) (resultRefs (fnResult f) (sourceRefs (fnSource f)
-    (securityRefs (fnSecurity f) (map roleKey (fnCallers f)))))
-objDeps (DbWriteFunction w) =
-  schemaKey (writeSpec w).name.schema :: paramsRefs (toList (writeSpec w).params) (returnsRefs (fnReturns (writeSpec w).body)
-    [roleKey (writeOwner w), roleKey (writeCaller w)])
-objDeps (DbGrant _ g)       = grantDeps (grantKeyOf g)
-objDeps (DbRlsEnable t)     = [typeRelKey t]
-objDeps (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ r cl)) = typeRelKey t :: roleKey (roleIdent r) :: clausesRefs cl []
-objDeps (DbPublicRevoke _ _) = []
+objDeps o = objectRefs (objRefs o)
+
+||| The extensions the types the objects name live in, each once: what a migration installing these objects installs
+||| first (Ddl.Alter InstallExtensions).
+export
+objExtensions : List (DbObject lockEv) -> List Extension
+objExtensions os = nub (concatMap (extensionRefs . objRefs) os)

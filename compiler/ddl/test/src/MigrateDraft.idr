@@ -408,7 +408,7 @@ installText t =
   let byKey = mapFromList (map (\o => (objKey o, o)) t.objects)
       edges = concatMap (\o => map (\d => (d, objKey o)) (filter (\d => d /= objKey o && memberMap d byKey) (objDeps o))) t.objects in
   case topoSort (graphFromEdges (map objKey t.objects) edges) of
-    Ordered ks => Done (map (++ ";") (neToList (printChange {lockEv = NoLocks} InstallExtensions)) ++ concatMap (\k => case lookupMap k byKey of
+    Ordered ks => Done (map (++ ";") (neToList (printChange {lockEv = NoLocks} (InstallExtensions (objExtensions t.objects)))) ++ concatMap (\k => case lookupMap k byKey of
                                            Found o => map (++ ";") (neToList (printDdl o))
                                            Missing => []) ks)
     Cyclic _ => Internal (MkIce InTestDriver (FuelRanOut (FuelCycle (MkNonEmpty WholeInstallation []))))

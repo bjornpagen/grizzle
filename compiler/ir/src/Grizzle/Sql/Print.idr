@@ -671,6 +671,12 @@ sqlType (TyVector d) = extensions <+> pu PDot <+> kw KVector <+> parens (STok (T
 sqlType (TyNamed q) = qual q
 sqlType (TyArray t) = sqlType t <+> pu PLBracket <+> pu PRBracket
 
+||| An extension's name, as CREATE EXTENSION names it.
+export
+extensionName : Extension -> Sql
+extensionName BtreeGist = kw KBtreeGist
+extensionName PgVector = kw KVector
+
 -- `<x>::<type>`
 export
 castTo : Sql -> SqlType -> Sql
