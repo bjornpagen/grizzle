@@ -29,6 +29,8 @@ import Grizzle.Desc.Decode
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Print
 import Grizzle.Sql.Advice
+import Grizzle.Analysis.Index
+import Grizzle.Plan.Project
 import Grizzle.Scalar.Sql
 import Grizzle.Logical.Sql
 import Grizzle.Logical.Build
@@ -74,14 +76,46 @@ record Read where
   name : String
   principals : Nat
   sql : String
+  ||| Each advice item as the planner prints it, and the whole advice (for messages).
+  items : List String
   advice : String
 
 readsOf : List (PlannedRead v) -> List Read
 readsOf = map (\r => MkRead (case readRef r of MkProgramRef (MkDeclPath _ q) _ => q.name) (length (neToList (readProofs r)))
-                            (printSelect (readStatement r)) (printAdvice (readAdvice r)))
+                            (printSelect (readStatement r)) (map printItem (readAdvice r).items) (printAdvice (readAdvice r)))
+
+-- The installation's index names, as the plan carries them.
+record Planned where
+  constructor MkPlannedReads
+  reads : List Read
+  indexNames : List (Index, QualIdent)
+
+-- Advice items as the planner spells and prints them (Plan.Project.aliasIdent: the Name rule's statement alias), never
+-- literals: occurrence n's target, the join order of occurrences 0 then 1, occurrence 1 nested-loop inner, and
+-- occurrence 1 scanned by index ix.
+target : Bits32 -> AdviceTarget
+target n = MkAdviceTarget (aliasIdent n) Outermost
+
+joinsZeroThenOne : String
+joinsZeroThenOne = printItem (JoinOrder (OrderRel (target 0) ::: [OrderRel (target 1)]))
+
+nestedOne : String
+nestedOne = printItem (JoinMethodItem NestedLoopPlainTag (InnerRel (target 1)))
+
+scansOne : QualIdent -> String
+scansOne ix = printItem (IndexScanItem (target 1) ix)
+
+-- The names of the plan's indexes of relation `rel`: its key's, or planned ones.
+indexesOf : List (Index, QualIdent) -> String -> (Index -> Bool) -> List QualIdent
+indexesOf names rel which = map snd (filter (\(ix, _) => ix.indexRel.name == rel && which ix) names)
+
+isKey : Index -> Bool
+isKey ix = case ix.indexKind of
+  KeyIndex => True
+  PlannedIndex _ => False
 
 -- Every stage in order, the first refusal ending it.
-planned : SemanticDesc -> Outcome (List Read)
+planned : SemanticDesc -> Outcome Planned
 planned d =
   andThen (checkSchema d) $ \cs =>
   andThen (checkPolicies cs) $ \cp =>
@@ -92,11 +126,11 @@ planned d =
   andThen (decideStorage cs cpl ls) $ \sp =>
   andThen (proveAccess cs cp cpl sp ls) $ \proofs =>
   andThen (renderOf cs) $ \cat =>
-  mapOutcome (\pc => readsOf (plannedReads pc)) (planCatalogue cs ls proofs (spellingOf cs cat))
+  mapOutcome (\pc => MkPlannedReads (readsOf (plannedReads pc)) (catalogueIndexNames pc)) (planCatalogue cs ls proofs (spellingOf cs cat))
 
 -- Every law of the semijoin fixture's tested reads.
-testedChecks : List Read -> List String
-testedChecks rs =
+testedChecks : Planned -> List String
+testedChecks (MkPlannedReads rs names) =
   concatMap one ["timeback_reader_app_reader_filterIdentifiersIdentifierAscP110P128P136",
                  "timeback_reader_app_reader_filterIdentifiersIdentifierAscP110P128P137"]
   where
@@ -110,29 +144,31 @@ testedChecks rs =
     one : String -> List String
     one name = case filter (\r => r.name == name) rs of
       [r] => (if occurrences "EXISTS (SELECT 1 FROM unnest(" r.sql == 1 then [] else [name ++ ": its test is not one EXISTS: " ++ r.sql])
-             ++ (if isInfixOf "NESTED_LOOP_PLAIN(g_1)" r.advice && isInfixOf "INDEX_SCAN(g_1 " r.advice then []
+             ++ (if elem nestedOne r.items && any (\ix => elem (scansOne ix) r.items) (map snd names) then []
                  else [name ++ ": does not seek its relation under the key set: " ++ r.advice])
              ++ (if isInfixOf " ORDER BY " r.sql then [] else [name ++ ": states no ORDER BY"])
              ++ (if r.principals == 1 then [] else [name ++ ": proofs of " ++ show r.principals ++ " principals"])
       _ => [name ++ " is not planned once"]
 
-seeksKey : Read -> Bool
-seeksKey r = isInfixOf "INDEX_SCAN(g_1 \"TimebackLists\".\"ModulePath_pkey\")" r.advice
-             && isInfixOf "NESTED_LOOP_PLAIN(g_1)" r.advice && isInfixOf "JOIN_ORDER(g_0 g_1)" r.advice
+-- ModulePath's key index, as the plan names it, scanned under the key set's rows.
+seeksKey : List (Index, QualIdent) -> Read -> Bool
+seeksKey names r =
+  any (\ix => elem (scansOne ix) r.items) (indexesOf names "ModulePath" isKey)
+  && elem nestedOne r.items && elem joinsZeroThenOne r.items
 
-checks : List Read -> List String
-checks rs =
+checks : Planned -> List String
+checks (MkPlannedReads rs names) =
   (if map (.name) rs == ["timeback_reader_app_reader_modulePathsOf", "timeback_reader_app_reader_modulesOf"] then []
      else ["the reads planned are " ++ show (map (.name) rs)])
   ++ concatMap (\r => (if r.principals == 1 then [] else [r.name ++ ": proofs of " ++ show r.principals ++ " principals"])
-                      ++ (if seeksKey r then [] else [r.name ++ ": does not seek ModulePath's key: " ++ r.advice])
+                      ++ (if seeksKey names r then [] else [r.name ++ ": does not seek ModulePath's key: " ++ r.advice])
                       ++ (if isInfixOf " ORDER BY " r.sql then [] else [r.name ++ ": states no ORDER BY: " ++ r.sql])) rs
   ++ concatMap (\r => if r.name == "timeback_reader_app_reader_modulesOf" && not (isPrefixOf "SELECT DISTINCT " r.sql)
                         then [r.name ++ ": a head dropping the key keeps duplicates: " ++ r.sql] else []) rs
 
 -- One fixture's failures under its laws.
 covering
-fixtureFailures : String -> (List Read -> List String) -> IO (List String)
+fixtureFailures : String -> (Planned -> List String) -> IO (List String)
 fixtureFailures file laws = do
   Right text <- readFile file
     | Left e => pure [file ++ " is unreadable: " ++ show e]
