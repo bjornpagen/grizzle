@@ -44,6 +44,7 @@ throughHead atoms p = SubstRow p (SubstThin (atomsThin atoms))
 -- RegionFusion
 
 ||| `bound`'s atoms set on top of `rest`'s: the new row context, its atoms, and where each part's rows land.
+public export
 record Graft {0 r : Roster} (renv : List (Heading r)) (cenv : List (Heading r)) (bout : List (Heading r)) (mid : List (Heading r)) where
   constructor MkGraft
   0 newOut    : List (Heading r)
@@ -51,6 +52,7 @@ record Graft {0 r : Roster} (renv : List (Heading r)) (cenv : List (Heading r)) 
   fromBound : Thin {r} bout newOut
   fromRest  : Thin {r} mid newOut
 
+export
 graft : Atoms {r} renv cenv bout -> Atoms renv cenv mid -> Graft renv cenv bout mid
 graft AtomsNil rest = MkGraft _ rest (atomsThin rest) ThinId
 graft (AtomsSnoc bs b) rest = case graft bs rest of

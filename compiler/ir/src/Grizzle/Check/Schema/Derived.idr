@@ -6,8 +6,9 @@
 ||| is a set (a union of rules, a set of value tuples, or a least fixpoint: each built at a set head), so its whole
 ||| heading is a key of it by construction: `KeyedByHeading` is admitted on that proof alone. A key of fewer attributes
 ||| is admitted with the proof its body gives (`KeyedByBody`, Check.Schema.DerivedKey: distinct value tuples, or rules
-||| each determining their head from it by the keys and equalities they read, disjoint on it), and is otherwise refused
-||| (DerivedKeyNotImplied, naming the keys the body proves), as is a body that is not one flat set (nested, ordered,
+||| each determining their head from it by the keys and equalities they read, disjoint on it), and is otherwise probed at
+||| commit (`KeyedByProbe`, Logical.DerivedCheck) where its body is rules none aggregating, except over constant
+||| rows, which no write changes; otherwise it is refused (DerivedKeyNotImplied, naming the keys the body proves), as is a body that is not one flat set (nested, ordered,
 ||| limited, nearest or paged). A key naming an attribute the heading lacks, or one twice, and a heading naming an attribute
 ||| twice, are refused as such.
 |||
@@ -29,6 +30,7 @@ import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema.Verdict
 import public Grizzle.Check.Schema.DerivedKey
+import Grizzle.Check.Schema.TupleConstraint
 
 %default total
 
@@ -39,6 +41,9 @@ data DerivedKey : Type where
   KeyedByHeading : DerivedKey
   ||| The key is fewer attributes, which the body proves (Check.Schema.DerivedKey).
   KeyedByBody : (key : NonEmpty Name) -> (why : KeyProof) -> DerivedKey
+  ||| The key is fewer attributes, which the body does not prove: a commit-time probe of the rows each write makes arrive
+  ||| in the relation refuses two of its rows agreeing on the key and differing elsewhere (Logical.DerivedCheck).
+  KeyedByProbe : (key : NonEmpty Name) -> DerivedKey
 
 ||| An admitted derived relation: its heading, the body that computes it, and why its key holds.
 public export
@@ -78,13 +83,22 @@ groupByOf (RelRules (MkNonEmpty rule [])) =
    in if length terms < length heads then terms else []
 groupByOf _ = []
 
+-- A body whose arriving rows a commit-time probe reads (Logical.Definitions.arrivalsThrough): rules, none aggregating
+-- (an aggregate's rows are recomputed, never an arrival), none recursive.
+probeable : RelationExprDesc -> Bool
+probeable (RelRules arms) =
+  all (\r => all (\p => case p.head of { HeadTerm _ => True; _ => False }) (neToList r.projection)) (neToList arms)
+probeable _ = False
+
 ||| The derived relation `rel` (its description `r`), `at` its `definition` node, its declared heading and its body:
 ||| admitted with the proof its key holds, or refused. An inferred key is the whole heading (definedKey); a declared
-||| one is checked at `definition.key.attributes`, against the keys of the relations its body reads (`keys`).
+||| one is checked at `definition.key.attributes`, against the keys of the relations its body reads (`keys`): proved by
+||| the body, or probed at commit; one a body of constant rows (`rels`: value tuples, or rules over them alone) does
+||| not prove is refused, since no write changes those rows.
 export
-checkDerived : SourceKeys -> (relation : QualName) -> RelationDesc -> (at : JsonPath) -> NonEmpty AttributeDesc
+checkDerived : SourceKeys -> Relations -> (relation : QualName) -> RelationDesc -> (at : JsonPath) -> NonEmpty AttributeDesc
             -> RelationExprDesc -> List ExprDesc -> Verdict DerivedRelation
-checkDerived keys rel r at heading body gates =
+checkDerived keys rels rel r at heading body gates =
   let ks = map (.text) (neToList (definedKey r))
       hs = map (\a => a.name.text) (neToList heading)
       keyPath = at ++ [AtKey "key", AtKey "attributes"]
@@ -101,7 +115,9 @@ checkDerived keys rel r at heading body gates =
       group = groupByOf body
       proved = MkNonEmpty (neMap (.name) heading) (case group of { [] => []; (g :: gs) => [MkNonEmpty g gs] })
       why = if all (\h => elem h ks) hs then Found KeyedByHeading
-              else mapLookup (KeyedByBody (definedKey r)) bodyProof
+              else case bodyProof of
+                Found kp => Found (KeyedByBody (definedKey r) kp)
+                Missing => if andB (probeable body) (not (constantBody rels body)) then Found (KeyedByProbe (definedKey r)) else Missing
       notImplied = refuseAt (at ++ [AtKey "key"]) (DerivedKeyNotImplied rel (definedKey r) proved)
       narrower = case why of
         Found _ => []

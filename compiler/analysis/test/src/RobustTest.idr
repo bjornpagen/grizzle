@@ -381,6 +381,24 @@ lastGuardian = MkCatalogue
      (SetWise (MkNonEmpty (MkAtom (rel "enrolment") PositiveAtom key) [MkAtom (rel "guardian") (NegativeAtom ManyMatches) key])
               Denial)]
 
+||| An inclusion into a derived parent (Live, the rows of a mutable Item), checked through the definition: its facts are
+||| a denial over the relations the definition reads, the parent's with their role turned (Item negative, several rows
+||| may answer), never the view's own name, which no write touches. A tag's insert and an item's delete, each seeing the
+||| other's row still there, break it together: the unlocked catalogue is not robust (lane N-DERIVED2; with the view's
+||| name as the parent atom, the two writes had no atom in common and the skew went unseen).
+derivedParent : Catalogue
+derivedParent = MkCatalogue
+  [ writer "tagItems" (stmt (acc "tag" (Ins OneRow KeySlotOnly)) [])
+      [stmt (checkRead "taggedItem" ViolationRead (acc "tag" (PredSel allAttrs allAttrs)))
+            [checkRead "taggedItem" ViolationRead (acc "item" (PredSel allAttrs allAttrs))]]
+  , writer "dropItems" (stmt (inGroup "item" "id" (acc "item" (KeyDel OneRow))) [])
+      [stmt (checkRead "taggedItem" ViolationRead (acc "tag" (PredSel allAttrs allAttrs)))
+            [checkRead "taggedItem" ViolationRead (acc "item" (PredSel allAttrs allAttrs))]]
+  ]
+  [MkConstraintFacts (con "taggedItem")
+     (SetWise (MkNonEmpty (MkAtom (rel "tag") PositiveAtom allAttrs) [MkAtom (rel "item") (NegativeAtom ManyMatches) allAttrs])
+              Denial)]
+
 ||| Two batch inserts into a relation with a secondary unique key, each in its own lock group: their key order
 ||| is not the secondary index's, so two calls can wait on each other's secondary keys. Only the relation's lock
 ||| orders them (the groups' locks do not: the waits are on key values across groups).
@@ -550,6 +568,7 @@ cases =
   ++ expectEnforcement "last guardian" lastGuardian "covered" "barrier"
   ++ expectPlan "last guardian" lastGuardian [(0, "group student[1]")]
   ++ expectUnlockedRefused "last guardian" lastGuardian
+  ++ expectUnlockedRefused "derived parent" derivedParent
   ++ expectPlan "secondary unique" secondaryUnique [(0, "relation user")]
   ++ expectUnlockedRefused "secondary unique" secondaryUnique
   ++ expectUnlockedRefused "native foreign key" nativeForeignKey

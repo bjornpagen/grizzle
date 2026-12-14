@@ -1,7 +1,9 @@
 ||| Derived relations (lanes N-CONSTR, N-DERIVED): one keyed by its whole heading is admitted (a set's rows are distinct);
 ||| one keyed by fewer attributes is admitted where its body proves the key (distinct value tuples; arms determining their
-||| head from it, disjoint on it) and refused otherwise, as is a body that is not a flat set. A tuple constraint over one is
-||| admitted where its body proves it (value tuples, rules over them, attributes the arms pin) and refused otherwise.
+||| head from it, disjoint on it), probed at commit over plain rules, and refused otherwise, as is a body that is not a flat
+||| set. A tuple constraint over one is
+||| admitted, checking nothing, where its body proves it (value tuples, rules over them, attributes the arms pin), refuted
+||| where its rows are constants one of which breaks it, and otherwise probed at commit (Logical.DerivedCheck).
 module DerivedRun
 
 import Grizzle.UserName.Literal
@@ -14,6 +16,7 @@ import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Encode
 import Grizzle.Check.Schema
+import Grizzle.Logical.DerivedCheck
 
 %default total
 
@@ -114,6 +117,12 @@ isNotImplied _ = False
 notImplied : (0 pg : Pg19Assumed) -> RelationDesc -> Bool
 notImplied pg r = any isNotImplied ((kinds pg) [r])
 
+-- admitted, its key probed at commit (Logical.DerivedCheck)
+probedKey : (0 pg : Pg19Assumed) -> List RelationDesc -> Bool
+probedKey pg rs = case (checkSchema pg) (inputOf $ describeAll rs) of
+  Done (s ** _) => length (derivedKeyChecks s) == 1
+  _ => False
+
 cycle : RefusalKind -> Bool
 cycle (NotImplemented DerivedReadsItself) = True
 cycle _ = False
@@ -135,8 +144,8 @@ derivedChecks = do
           (case (checkSchema pg) (inputOf $ describe (derived (MkNonEmpty y [x]) (RelRules (MkNonEmpty rule [])))) of
              Done _ => True
              _ => False)
-  d2 <- check "a derived relation keyed by fewer than all its attributes, which its body proves no key, is refused naming the keys it proves"
-          ((notImplied pg) (derived (MkNonEmpty y []) (RelRules (MkNonEmpty rule []))))
+  d2 <- check "a derived relation keyed by fewer than all its attributes, which its body proves no key, is probed at commit"
+          (probedKey pg [derived (MkNonEmpty y []) (RelRules (MkNonEmpty rule []))])
   k1 <- check "a derived relation keyed by its source's key, which determines the rest, is admitted"
           (isNil ((kinds pg) [derived (MkNonEmpty x []) (RelRules (MkNonEmpty rule []))]))
   k2 <- check "value tuples distinct on their key are admitted keyed by it"
@@ -145,8 +154,8 @@ derivedChecks = do
           ((notImplied pg) (valuesKeyed [[ValueBoolean True, ValueBoolean True], [ValueBoolean True, ValueBoolean False]]))
   k4 <- check "two arms keyed by their source's key, a key head a distinct literal in each, are admitted"
           (isNil ((kinds pg) [tagged (MkNonEmpty x [z]) (armOf base [] [] (ValueBoolean True)) (armOf base [] [] (ValueBoolean False))]))
-  k5 <- check "two arms over one key with no exclusion between them are refused"
-          (any isNotImplied ((kinds pg) [otherBase, tagged (MkNonEmpty x []) (armOf base [] [] (ValueBoolean True)) (armOf other [] [] (ValueBoolean False))]))
+  k5 <- check "two arms over one key with no exclusion between them are probed at commit"
+          (probedKey pg [otherBase, tagged (MkNonEmpty x []) (armOf base [] [] (ValueBoolean True)) (armOf other [] [] (ValueBoolean False))])
   k6 <- check "an arm excluding the other's rows by an antijoin on its relation by the key is disjoint from it"
           (isNil ((kinds pg) [otherBase, tagged (MkNonEmpty x [])
              (armOf base [] [ExprAntijoin (SourceRelation other) [MkBinding x (ExprAttribute (safeNat 0) x)]] (ValueBoolean True))
@@ -155,9 +164,9 @@ derivedChecks = do
           (isNil ((kinds pg) [tagged (MkNonEmpty x [])
              (armOf base [MkBinding y (ExprLiteral (ValueBoolean True))] [] (ValueBoolean True))
              (armOf base [MkBinding y (ExprLiteral (ValueBoolean False))] [] (ValueBoolean False))]))
-  k8 <- check "control: the same two arms unpinned are refused"
-          ((notImplied pg) (tagged (MkNonEmpty x [])
-             (armOf base [] [] (ValueBoolean True)) (armOf base [] [] (ValueBoolean False))))
+  k8 <- check "control: the same two arms unpinned are probed at commit"
+          (probedKey pg [tagged (MkNonEmpty x [])
+             (armOf base [] [] (ValueBoolean True)) (armOf base [] [] (ValueBoolean False))])
   g1 <- check "a counting rule keyed by its group-by columns is admitted"
           (case (checkSchema pg) (inputOf $ describe (counted (MkNonEmpty x []))) of
              Done _ => True
@@ -215,10 +224,10 @@ derivedChecks = do
           (length (filter (\k => case k of { DuplicateAttribute _ "x" => True; _ => False })
              ((kinds pg) [MkRelation view (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty x [])) (MkNonEmpty (MkAttribute x boolT) [MkAttribute x boolT])
                                                          (RelRules (MkNonEmpty rule [])) [])])) == 1)
-  d13 <- check "a tuple constraint over a derived relation is refused, never a table CHECK (Build's internal error unreachable)"
+  d13 <- check "a tuple constraint over a derived relation its body does not prove is probed at commit, never a table CHECK"
           (case (checkSchema pg) (inputOf $ describeWith [derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty rule []))]
                                [MkConstraint (MkName "ViewCheck" Refl) Hidden (RuleTuple view (ExprField x))]) of
-             Refused rs => any (\q => case q.kind of { NotImplemented TupleConstraintOverDerived => True; _ => False }) (neToList rs)
+             Done (s ** _) => length (derivedTupleChecks s) == 1
              _ => False)
   d14 <- check "control: the same tuple constraint over the base relation is admitted"
           (case (checkSchema pg) (inputOf $ describeWith [derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty rule []))]
@@ -226,17 +235,17 @@ derivedChecks = do
              Done _ => True
              _ => False)
   t1 <- check "a tuple constraint over value tuples each holding it is admitted, and checks nothing"
-          (admitted pg [valuesKeyed [[ValueBoolean True, ValueBoolean True], [ValueBoolean False, ValueBoolean True]]] (yIs True))
-  t2 <- check "a tuple constraint over value tuples one of which breaks it is refused"
+          (proved pg [valuesKeyed [[ValueBoolean True, ValueBoolean True], [ValueBoolean False, ValueBoolean True]]] (yIs True))
+  t2 <- check "a tuple constraint over value tuples one of which breaks it is refuted (no write changes them)"
           (refusedTuple pg [valuesKeyed [[ValueBoolean True, ValueBoolean True], [ValueBoolean False, ValueBoolean False]]] (yIs True))
-  t3 <- check "a tuple constraint every arm pins its attribute for is admitted"
-          (admitted pg [derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty (pinnedY True) [pinnedY True]))] (yIs True))
-  t4 <- check "control: an arm pinning it otherwise is refused"
-          (refusedTuple pg [derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty (pinnedY True) [pinnedY False]))] (yIs True))
+  t3 <- check "a tuple constraint every arm pins its attribute for is admitted, and checks nothing"
+          (proved pg [derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty (pinnedY True) [pinnedY True]))] (yIs True))
+  t4 <- check "control: an arm pinning it otherwise over a base relation is probed at commit"
+          (probed pg [derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty (pinnedY True) [pinnedY False]))] (yIs True))
   t5 <- check "a tuple constraint over a rule reading value tuples is decided over the rows it derives"
-          (admitted pg [valuesNamed other [[ValueBoolean True, ValueBoolean True], [ValueBoolean False, ValueBoolean True]],
+          (proved pg [valuesNamed other [[ValueBoolean True, ValueBoolean True], [ValueBoolean False, ValueBoolean True]],
                      derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty (ruleOver other) []))] (yIs True))
-  t6 <- check "control: the same rule over value tuples one breaking it is refused"
+  t6 <- check "control: the same rule over value tuples one breaking it is refuted"
           (refusedTuple pg [valuesNamed other [[ValueBoolean True, ValueBoolean False]],
                          derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty (ruleOver other) []))] (yIs True))
   t7 <- check "a tuple constraint whose `or` holds a refused term is refused at a node of the description, never at a path naming none (B23)"
@@ -291,14 +300,21 @@ derivedChecks = do
     withCheck : List RelationDesc -> ExprDesc -> SemanticDesc
     withCheck rs p = describeWith rs [MkConstraint (MkName "ViewCheck" Refl) Hidden (RuleTuple view p)]
 
-    admitted : (0 pg : Pg19Assumed) -> List RelationDesc -> ExprDesc -> Bool
-    admitted pg rs p = case (checkSchema pg) (inputOf $ withCheck rs p) of
-      Done _ => True
+    -- admitted with `n` tuple constraints over derived relations probed at commit
+    probing : Nat -> (0 pg : Pg19Assumed) -> List RelationDesc -> ExprDesc -> Bool
+    probing n pg rs p = case (checkSchema pg) (inputOf $ withCheck rs p) of
+      Done (s ** _) => length (derivedTupleChecks s) == n
       _ => False
+
+    proved : (0 pg : Pg19Assumed) -> List RelationDesc -> ExprDesc -> Bool
+    proved = probing 0
+
+    probed : (0 pg : Pg19Assumed) -> List RelationDesc -> ExprDesc -> Bool
+    probed = probing 1
 
     refusedTuple : (0 pg : Pg19Assumed) -> List RelationDesc -> ExprDesc -> Bool
     refusedTuple pg rs p = case (checkSchema pg) (inputOf $ withCheck rs p) of
-      Refused qs => any (\q => case q.kind of { NotImplemented TupleConstraintOverDerived => True; _ => False }) (neToList qs)
+      Refused qs => any (\q => case q.kind of { TupleRefutedByBody _ _ => True; _ => False }) (neToList qs)
       _ => False
 
     -- View(x, y) :- Base(x, b), y pinned to the literal b by the atom.

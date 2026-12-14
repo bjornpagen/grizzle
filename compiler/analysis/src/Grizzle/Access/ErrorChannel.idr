@@ -179,6 +179,8 @@ relationConstraints cs r =
       DenseSequenceOf _ _ => []
       -- a tuple constraint over a derived relation its body proves: no write violates it
       ProvedTupleOf _ => []
+      -- a tuple constraint over a derived relation probed at commit: its violation is the probe's own refusal
+      ProbedTupleOf _ _ => []
       -- a sequence's member group onto its owner's key is a native inclusion, violated as its foreign key; its slots are
       -- written by the program appending a member, which no caller states
       SequenceOf q => let i = q.inclusion in

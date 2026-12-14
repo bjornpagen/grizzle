@@ -468,6 +468,10 @@ data RawConstraint : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (R
   ||| A tuple constraint over a derived relation its body proves (Check.Schema.TupleConstraint): no write breaks it, so
   ||| nothing checks it.
   RProvedTuple : (r : Fin h.roster.counts.nRelations) -> RawConstraint h rels us
+  ||| A tuple constraint over a derived relation its body does not prove, its predicate typed once over the relation's
+  ||| heading: no table holds the relation's rows, so no CHECK; a commit-time probe of the rows each write makes arrive in
+  ||| it refuses those that break it.
+  RProbedTuple : (r : Fin h.roster.counts.nRelations) -> TupleCheck (index r rels).heading -> RawConstraint h rels us
   ||| A sequence: its member's group onto its owner's key (a native inclusion), its member's drawn position and its
   ||| owner's count, both naturals.
   RSequence : (member : Fin h.roster.counts.nRelations) -> (owner : Fin h.roster.counts.nRelations)
@@ -1261,6 +1265,9 @@ data ConstraintRole : CheckedSchema -> Type where
   DenseSequenceOf : (r : Decl (envOf s) KRelation) -> Column s r -> ConstraintRole s
   ||| A tuple constraint over a derived relation its body proves: no write breaks it, so nothing checks it.
   ProvedTupleOf : (r : Decl (envOf s) KRelation) -> ConstraintRole s
+  ||| A tuple constraint over a derived relation its body does not prove: a commit-time probe of each write's arriving
+  ||| rows of the relation (Logical.DerivedCheck) refuses those its predicate rejects.
+  ProbedTupleOf : (r : Decl (envOf s) KRelation) -> TupleCheck (heading (envOf s) r) -> ConstraintRole s
   ||| A sequence: the native inclusion of its member's group onto its owner's key, and its drawn slots.
   SequenceOf : CheckedSequence s -> ConstraintRole s
   ||| A fold, written by the program appending its family's members.
@@ -1276,6 +1283,7 @@ constraintRole s d = case (index (slotIn d) s.constraints).role of
   RTuple r t => TupleOf (slotDecl r) (tupleAt s (slotDecl r) t)
   RDenseSequence r c => DenseSequenceOf (slotDecl r) (MkColumn (slotDecl r) c)
   RProvedTuple r => ProvedTupleOf (slotDecl r)
+  RProbedTuple r t => ProbedTupleOf (slotDecl r) (tupleAt s (slotDecl r) t)
   RSequence m o p c pairs t e =>
     SequenceOf (MkCheckedSequence (slotDecl m) (slotDecl o)
                   (case p of { RPositioned ps => PositionedAt (MkColumn (slotDecl m) ps.slot); RCounted => Unpositioned })
@@ -1310,6 +1318,7 @@ allInclusions s = concatMap one (toList (zip (allSlots s.envBase.roster.counts.n
       RTuple _ _ => []
       RDenseSequence _ _ => []
       RProvedTuple _ => []
+      RProbedTuple _ _ => []
       RSequence m o _ _ pairs t e => [(m, o, inclusionOf s k (RNative m o pairs t e))]
       RFold _ _ _ _ _ _ _ _ _ => []
 
@@ -2420,6 +2429,8 @@ record Ctx (h : EnvBase) where
   constraints : List (Layered ConstraintDesc)
   ||| The keys each relation a derived body reads holds, by its name (Check.Schema.DerivedKey).
   sourceKeys : SourceKeys
+  ||| Every relation's description by its name (a derived body's rows decided over value tuples, Check.Schema.Derived).
+  relations : Relations
   ||| Every declaration's slot, by its namespace and name (the check's index).
   declared : Declarations
 
@@ -2761,7 +2772,7 @@ checkRelation h cx (MkLayered layer p r) =
                (slotsOfNames hdg (neMap (.text) key)))))))
     DefinitionDerived _ hd body gs =>
       let typed = map (\(j, a) => typeOf cx.typeNames (p ++ [AtKey "definition", AtKey "heading", AtIndex j, AtKey "type"]) a.type) (neIndexed hd)
-          v = checkDerived cx.sourceKeys rel r (p ++ [AtKey "definition"]) hd body gs
+          v = checkDerived cx.sourceKeys cx.relations rel r (p ++ [AtKey "definition"]) hd body gs
       in closeWith (concatMap gathered typed <+> refusing (verdictRefusals v)) $ case v of
              Declined e => Refused e
              Accepted dr => andThen (outcomes typed) (\tys =>
@@ -2944,6 +2955,9 @@ data Decided : (0 r : Roster) -> Type where
   DDenseSequence : (relation : QualName) -> (attribute : Name) -> (Decided r)
   ||| A tuple constraint over a derived relation its body proves.
   DProvedTuple : (relation : QualName) -> (Decided r)
+  ||| A tuple constraint over a derived relation its body does not prove, its predicate row-local, typed over the
+  ||| relation's heading once its slots exist, probed at commit.
+  DProbedTuple : (relation : String) -> (constraint : QualName) -> (at : JsonPath) -> ExprDesc -> (Decided r)
   ||| A sequence (an ordered family): its member's group onto its owner's key, a native inclusion, and its drawn slots.
   DSequence : SequenceAt -> (Decided r)
   ||| A fold over a sequence of its layer.
@@ -3077,10 +3091,12 @@ checkConstraint kl declared layers refs keyed sequences l p k =
     RuleTuple r pr => case relationIn layers r.text of
       Missing => refuse [refuseAt (rp ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation r.text NoNearest)]
       Found (rel, rd) => case rd.definition of
-        DefinitionDerived _ _ _ _ =>
-          case checkDerivedTuple declared (\n => mapLookup snd (relationIn layers n.text)) (MkDeclPath DeclConstraint (MkQualName l k.name.text)) rel rd rp (rp ++ [AtKey "relation"]) pr of
+        DefinitionDerived _ hd body _ =>
+          let c = MkQualName l k.name.text in
+          case checkDerivedTuple declared (\n => mapLookup snd (relationIn layers n.text)) (MkDeclPath DeclConstraint c) rel hd body rp pr of
             Declined rs => Refused rs
-            Accepted _ => Done (DProvedTuple rel)
+            Accepted ProvedByBody => Done (DProvedTuple rel)
+            Accepted ProbedAtCommit => Done (DProbedTuple rel.name c (rp ++ [AtKey "predicate"]) pr)
         DefinitionBase _ _ _ =>
           let c = MkQualName l k.name.text in
           case rowLocalRefusals declared c rel (map fst (headingIn rd)) (rp ++ [AtKey "predicate"]) pr of
@@ -3279,6 +3295,7 @@ nativesOf h ds rels decided = outcomes (concatMap one decided)
       DTuple _ _ _ _ => []
       DDenseSequence _ _ => []
       DProvedTuple _ => []
+      DProbedTuple _ _ _ _ => []
       DFold _ => []
       -- a sequence's member group onto its owner's primary key: a native inclusion onto a key
       DSequence sq =>
@@ -3310,6 +3327,14 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
     pairAt : (e : RelEntry h) -> (t : (ScalarTy h.roster)) -> PairAt -> Outcome (RawPair e t)
     pairAt _ _ PairNone = Done RPairNone
     pairAt e t (PairOf b a) = andThen (planeSlot e t b.text) (\pb => mapOutcome (RPairOf pb) (planeSlot e t a.text))
+    -- a tuple constraint's entry, its predicate typed over its relation's heading: a table's CHECK, or a derived
+    -- relation's commit-time probe
+    tupleEntry : ((ri : Fin h.roster.counts.nRelations) -> TupleCheck (index ri rels).heading -> RawConstraint h rels us)
+              -> Disclosure -> String -> QualName -> JsonPath -> ExprDesc -> Outcome (ConstraintEntry h rels us)
+    tupleEntry raw dis r c at pr = andThen (relationSlot h ds r) (\ri =>
+      mapOutcome (\t => MkConstraintEntry (raw ri t) dis)
+        (typeRowPredicate res (MkTermFaults (\a => UnknownAttribute (relQ ri) a NoNearest) (TupleNotRowLocal c)) (relQ ri)
+           (index ri rels).heading (MkDeclPath DeclConstraint c) (PredicateNode at pr)))
 
     one : DecidedAt h -> Outcome (ConstraintEntry h rels us)
     one x = case x.decided of
@@ -3326,13 +3351,11 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
         Missing => ice (Missed (LookupMember MInclusion WholeInstallation))
       DSetWise c p sw => andThen (relationSlot h ds c) (\ci => andThen (relationSlot h ds p) (\pi =>
         Done (MkConstraintEntry (RInclusion (RSetWise ci pi sw)) x.disclosure)))
-      DTuple r c at pr => andThen (relationSlot h ds r) (\ri =>
-        mapOutcome (\t => MkConstraintEntry (RTuple ri t) x.disclosure)
-          (typeRowPredicate res (MkTermFaults (\a => UnknownAttribute (relQ ri) a NoNearest) (TupleNotRowLocal c)) (relQ ri)
-             (index ri rels).heading (MkDeclPath DeclConstraint c) (PredicateNode at pr)))
+      DTuple r c at pr => tupleEntry RTuple x.disclosure r c at pr
       DDenseSequence r a => andThen (relationSlot h ds r.name) (\ri =>
         mapOutcome (\c => MkConstraintEntry (RDenseSequence ri c) x.disclosure) (slotOf (index ri rels).heading a.text))
       DProvedTuple r => mapOutcome (\ri => MkConstraintEntry (RProvedTuple ri) x.disclosure) (relationSlot h ds r.name)
+      DProbedTuple r c at pr => tupleEntry RProbedTuple x.disclosure r c at pr
       DSequence sq => case findFirst (\n => n.constraint == x.slot) natives of
         Missing => ice (Missed (LookupMember MInclusion WholeInstallation))
         Found n => andThen (orderingAt (index n.child rels) sq.ordering) (\p =>
@@ -3802,7 +3825,8 @@ checkSchema pg input =
          sc = typeNamesFor h.roster h.names ds refs lEnums pg
          groups = map (lockGroupOf sc) lGroups
          constraints = checkConstraints (keyLimits pg) (declaredNameIn ds) layers refs lCons
-         cx = MkCtx sc lGroups (checkResolver sc lGroups lSums lFns lRels) lCons (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons)) ds
+         cx = MkCtx sc lGroups (checkResolver sc lGroups lSums lFns lRels) lCons (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons))
+                   (\n => mapLookup (.lDesc) (findFirst (\l => l.lDesc.name.text == n.text) lRels)) ds
          principals = map (principalOf h.roster.counts ds) lPrincipals
          logins = map (loginOf h.roster.counts ds) lLogins
          psqls = map (psqlLoginOf h.roster.counts ds) lPsqls

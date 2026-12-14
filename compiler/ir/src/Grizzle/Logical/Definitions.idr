@@ -63,6 +63,8 @@ Eq ReadHow where
   ReadsOpaquely == ReadsOpaquely = True
   _ == _ = False
 
+||| How a relation is read where the term reading it is read negatively (under an antijoin's right side).
+export
 negated : ReadHow -> ReadHow
 negated ReadsPositively = ReadsNegatively
 negated ReadsNegatively = ReadsPositively
@@ -191,16 +193,25 @@ upTo (S n) = upTo n ++ [n]
 
 ||| The rows a term gains when the rows `arrivals` (of relation `q`, heading `hq`) arrive: one term per positive read of
 ||| `q`, directly or through a derived relation's definition, that read taken from the arrivals (bound once by a let)
-||| and every other read from the new state. Each is closed. Their union holds every row the term gained, and each of
-||| their rows is a row of the term after the write.
+||| and every other read from the new state (a union's, one term per arm reading it: an arm that does not gains no row).
+||| Each is closed. Their union holds every row the term gained, and each of their rows is a row of the term after the
+||| write.
 export
 arrivalsThrough : {0 r : Roster} -> {0 h : Heading r} -> Definitions r -> (q : QualName) -> (hq : (Heading r)) -> (arrivals : Rel {r} [] [] hq) -> Rel {r} [] [] h
                -> List (Rel {r} [] [] h)
 arrivalsThrough d q hq arrivals t0 = go (depthOf d) q hq arrivals t0
   where
-    -- the term with its `i`th positive read of `rel` (heading `hr`) taken from `delta`
-    plug : (rel : QualName) -> (hr : (Heading r)) -> Rel {r} [] [] hr -> Rel {r} [] [] h' -> Nat -> Rel {r} [] [] h'
-    plug rel hr delta t i = mkLet delta (replaceRel rel hr i 0 (MkLetIx 0 Refl) True (thinLets (Drop ThinId) t)).term
+    -- the term with its `i`th positive read of `rel` (heading `hr`) taken from `delta`, a union's arm by arm: an arm
+    -- that does not read `delta` gains no row when it arrives, so only the arm that reads it is kept
+    plug : (rel : QualName) -> (hr : (Heading r)) -> Rel {r} [] [] hr -> Rel {r} [] [] h' -> Nat -> List (Rel {r} [] [] h')
+    plug rel hr delta t i = case (replaceRel rel hr i 0 (MkLetIx 0 Refl) True (thinLets (Drop ThinId) t)).term of
+      FacetUnion a b rest _ => concatMap reading (a :: b :: rest)
+      body => [mkLet delta body]
+      where
+        reading : Rel {r} [hr] [] h' -> List (Rel {r} [] [] h')
+        reading arm = case dropLet arm of
+          Dropped _ => []
+          ReadsLet => [mkLet delta arm]
 
     -- every derived relation a term reads directly, by name, once each
     derivedRead : Rel {r} [] [] h' -> List (QualName, (DefinitionOf r))
@@ -208,11 +219,11 @@ arrivalsThrough d q hq arrivals t0 = go (depthOf d) q hq arrivals t0
 
     go : Nat -> (q : QualName) -> (hq : (Heading r)) -> Rel {r} [] [] hq -> Rel {r} [] [] h' -> List (Rel {r} [] [] h')
     go f q hq arrivals t =
-      map (plug q hq arrivals t) (upTo (positiveReads q hq t))
+      concatMap (plug q hq arrivals t) (upTo (positiveReads q hq t))
         ++ (case f of
               Z => []
               S f' => concatMap (\(n, def) =>
-                        concatMap (\delta => map (plug n def.defHeading delta t) (upTo (positiveReads n def.defHeading t)))
+                        concatMap (\delta => concatMap (plug n def.defHeading delta t) (upTo (positiveReads n def.defHeading t)))
                                   (go f' q hq arrivals def.defBody))
                         (derivedRead t))
 

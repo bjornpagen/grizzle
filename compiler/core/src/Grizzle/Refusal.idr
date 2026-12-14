@@ -672,7 +672,6 @@ data Unimplemented : Type where
   -- derived relations, keys and constraints
   DerivedOverShapedBody : Unimplemented
   DerivedReadsItself : Unimplemented
-  TupleConstraintOverDerived : Unimplemented
   ConstraintSideOverImported : Unimplemented
   ReadOfImported : Unimplemented
   ||| A keyset page of a read of an imported relation (each principal's pages over its own barrier view).
@@ -827,12 +826,18 @@ data Unimplemented : Type where
   GuardWithoutSourceLock : Unimplemented
   ||| A set-wise check over a derived side whose selection the probe would test on the definition's rows.
   ProbeSelectedDerivedSide : Unimplemented
-  ||| A derived child's arrivals no one match region (under its existence tests) holds: a union of arms each reading
-  ||| the inserted relation, a grouping, an order, a lateral join.
+  ||| A derived relation's arrivals no one match region (under its existence tests) holds: a grouping, an order, a
+  ||| lateral join.
   ProbeUnfusedDerivedArrivals : Unimplemented
   ||| A derived parent whose definition, bound by an arrival, is no union of arms each one relation's rows.
   ProbeJoinedDerivedParent : Unimplemented
   ProbeDerivedRowsOtherwise : Unimplemented
+  ||| A tuple constraint over a derived relation whose rows a write makes arrive otherwise than by an insert into a
+  ||| relation its definition reads positively: an update, a deletion under an antijoin, a change below an aggregation.
+  ProbeDerivedGainsOtherwise : Unimplemented
+  ||| A derived relation's key probed at commit whose arrivals, or an arm of whose definition, no one match region under
+  ||| existence tests of one table each holds, or two of whose rows compare by a column of no equality.
+  ProbeDerivedKeyArm : Unimplemented
   SequenceOverDerivedOrImported : Unimplemented
   FoldOverDerivedOrImported : Unimplemented
   ||| A fold's running (before, after) pair on a member its program appends.
@@ -1249,6 +1254,9 @@ data RefusalKind : Type where
   ||| only where the body proves it (a single aggregating rule's group-by columns); `candidates` are the keys it proves,
   ||| its whole heading always among them (a body is a set).
   DerivedKeyNotImplied : (relation : QualName) -> (key : NonEmpty Name) -> (candidates : NonEmpty (NonEmpty Name)) -> RefusalKind
+  ||| A tuple constraint over a derived relation whose rows are constants (value tuples, or rules over them only) one of
+  ||| which its predicate rejects: no write changes them, so it never holds.
+  TupleRefutedByBody : (constraint : QualName) -> (relation : QualName) -> RefusalKind
   ||| More key attributes than an index holds.
   KeyTooManyAttributes : (relation : QualName) -> (count : Bits32) -> (limit : Bits32) -> (0 past : Lt32 limit count) -> RefusalKind
   ||| A read that binds a text of no byte bound by equality, binds no key, and whose relation declares no digest of
@@ -1454,6 +1462,7 @@ data RefusalTag : Type where
   TagUnboundedKeyText : RefusalTag
   TagKeyRepeatsAttribute : RefusalTag
   TagDerivedKeyNotImplied : RefusalTag
+  TagTupleRefutedByBody : RefusalTag
   TagKeyTooManyAttributes : RefusalTag
   TagUndigestedText : RefusalTag
   TagUndeclaredScan : RefusalTag
@@ -1584,6 +1593,7 @@ tagCode TagKeyTooWide = MkBelow32 301 Refl
 tagCode TagUnboundedKeyText = MkBelow32 302 Refl
 tagCode TagKeyRepeatsAttribute = MkBelow32 303 Refl
 tagCode TagDerivedKeyNotImplied = MkBelow32 306 Refl
+tagCode TagTupleRefutedByBody = MkBelow32 308 Refl
 tagCode TagKeyTooManyAttributes = MkBelow32 304 Refl
 tagCode TagUndigestedText = MkBelow32 305 Refl
 tagCode TagUndeclaredScan = MkBelow32 307 Refl
@@ -1723,6 +1733,7 @@ codeOwner 304 = OwnedBy TagKeyTooManyAttributes
 codeOwner 305 = OwnedBy TagUndigestedText
 codeOwner 306 = OwnedBy TagDerivedKeyNotImplied
 codeOwner 307 = OwnedBy TagUndeclaredScan
+codeOwner 308 = OwnedBy TagTupleRefutedByBody
 codeOwner 401 = OwnedBy TagInclusionDependencyUnindexed
 codeOwner 402 = OwnedBy TagInclusionDependencyTypes
 codeOwner 403 = OwnedBy TagKeyOutsideLockGroup
@@ -1850,6 +1861,7 @@ codesDistinct TagKeyTooWide = Refl
 codesDistinct TagUnboundedKeyText = Refl
 codesDistinct TagKeyRepeatsAttribute = Refl
 codesDistinct TagDerivedKeyNotImplied = Refl
+codesDistinct TagTupleRefutedByBody = Refl
 codesDistinct TagKeyTooManyAttributes = Refl
 codesDistinct TagUndigestedText = Refl
 codesDistinct TagUndeclaredScan = Refl
@@ -1984,6 +1996,7 @@ outsideCliBand TagKeyTooWide = Refl
 outsideCliBand TagUnboundedKeyText = Refl
 outsideCliBand TagKeyRepeatsAttribute = Refl
 outsideCliBand TagDerivedKeyNotImplied = Refl
+outsideCliBand TagTupleRefutedByBody = Refl
 outsideCliBand TagKeyTooManyAttributes = Refl
 outsideCliBand TagUndigestedText = Refl
 outsideCliBand TagUndeclaredScan = Refl
@@ -2115,6 +2128,7 @@ refusalTag (KeyTooWide _ _ _ _ _) = TagKeyTooWide
 refusalTag (UnboundedKeyText _ _) = TagUnboundedKeyText
 refusalTag (KeyRepeatsAttribute _ _) = TagKeyRepeatsAttribute
 refusalTag (DerivedKeyNotImplied _ _ _) = TagDerivedKeyNotImplied
+refusalTag (TupleRefutedByBody _ _) = TagTupleRefutedByBody
 refusalTag (KeyTooManyAttributes _ _ _ _) = TagKeyTooManyAttributes
 refusalTag (UndigestedText _ _) = TagUndigestedText
 refusalTag (UndeclaredScan _ _) = TagUndeclaredScan

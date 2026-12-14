@@ -41,6 +41,7 @@ classifiesEvery (InclusionOf _ _) = [()]
 classifiesEvery (TupleOf _ _) = [()]
 classifiesEvery (DenseSequenceOf _ _) = [()]
 classifiesEvery (ProvedTupleOf _) = [()]
+classifiesEvery (ProbedTupleOf _ _) = [()]
 classifiesEvery (SequenceOf _) = [()]
 classifiesEvery (FoldOf _) = [()]
 

@@ -116,6 +116,8 @@ constraintIdent s d = case constraintRole s d of
     DenseSequenceOf r _ => primaryKeyOf s r
     -- a tuple constraint over a derived relation its body proves is never violated; its name is a CHECK's, never emitted
     ProvedTupleOf r => andThen (user (declName (envOf s) r).name) (\t => mapOutcome (tupleCheckIdent t) (user (declName (envOf s) d).name))
+    -- a tuple constraint over a derived relation probed at commit: its probe's violation is named as its CHECK would be
+    ProbedTupleOf r _ => andThen (user (declName (envOf s) r).name) (\t => mapOutcome (tupleCheckIdent t) (user (declName (envOf s) d).name))
     -- a sequence's member group onto its owner's key: its foreign key, on the member's table
     SequenceOf q => andThen (user (declName (envOf s) q.member).name) (\t => mapOutcome (foreignKeyIdent t) (user (declName (envOf s) d).name))
     -- a fold is held by the program appending its members, its accumulators no caller writes: the owner's primary key

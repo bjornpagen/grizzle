@@ -8,9 +8,9 @@
 ||| typed); each other term is refused at its node, naming what it reads, and an attribute the row does not hold is
 ||| refused as unknown. `rowPredicate` mints a RowPredicate only from a term it admits.
 |||
-||| Contract with Check.Schema: `checkDerivedTuple` is called for every tuple constraint whose relation is derived,
-||| `at` the rule's `relation` node (`rule` is the rule's own node); an Accepted DerivedTuple is stored in the checked
-||| schema (Check.Schema.derivedTuples, by the constraint's path).
+||| Contract with Check.Catalogue: `checkDerivedTuple` is called for every tuple constraint whose relation is derived, at
+||| the rule's node; an Accepted DerivedTuple says how it holds: proved by the body (nothing checks it) or probed at
+||| commit (Logical.DerivedCheck).
 module Grizzle.Check.Schema.TupleConstraint
 
 import Data.List
@@ -393,31 +393,37 @@ armProves rels p r = case armRows rels r of
                  _ => False
     in isTrue (evalAt (underHeads r (MkEnv (const Unknown) pinned same)) p)
 
+-- Every row the body derives is a constant: its value tuples, or rules each of whose rows is decided over value tuples
+-- alone (armRows). No write changes them.
+export
+constantBody : Relations -> RelationExprDesc -> Bool
+constantBody _ (RelValues _ _ _) = True
+constantBody rels (RelRules arms) = all (\r => case armRows rels r of { Found _ => True; Missing => False }) (neToList arms)
+constantBody _ _ = False
+
 -- The predicate holds of every tuple the body derives.
 bodyProves : Relations -> ExprDesc -> RelationExprDesc -> Bool
 bodyProves _ p b@(RelValues hd _ _) = tuplesProve p (map (.name) (neToList hd)) (valueRows b)
 bodyProves rels p (RelRules arms) = all (armProves rels p) (neToList arms)
 bodyProves _ _ _ = False
 
-||| A tuple constraint over a derived relation its body proves: every tuple the body derives holds the predicate, in
-||| every state of the relations it reads. Nothing checks it (a check provable at compile time emits nothing).
+||| How an admitted tuple constraint over a derived relation holds: its body proves it (every tuple the body derives holds
+||| the predicate, in every state of the relations it reads, so nothing checks it: a check provable at compile time emits
+||| nothing), or a commit-time probe refuses each write whose arriving rows of the relation break it.
 public export
-record DerivedTuple where
-  constructor MkDerivedTuple
-  relation : QualName
-  predicate : ExprDesc
+data DerivedTuple = ProvedByBody | ProbedAtCommit
 
-||| A tuple constraint `constraint` over the derived relation `relation` (its description `r`), at the rule's node
-||| `rule` and its relation node `at`: admitted where its predicate is row-local over the derived heading and the body
-||| proves it of every tuple (value tuples enumerated, an arm over value tuples enumerated, any other arm decided by what
-||| it pins and equates); a predicate not row-local is refused at its terms, and an unproved one as not implemented.
+||| A tuple constraint `constraint` over the derived relation `relation` (its heading `hd` and body), at the rule's node
+||| `rule` and its relation node `at`: admitted where its predicate is row-local over the derived heading, proved where the
+||| body proves it of every tuple (value tuples enumerated, an arm over value tuples enumerated, any other arm decided by
+||| what it pins and equates), else probed at commit; a predicate not row-local is refused at its terms, and one a body
+||| of constant rows does not prove is refuted (no write changes those rows, so it never holds).
 export
-checkDerivedTuple : DeclaredNames -> Relations -> (constraint : DeclPath) -> (relation : QualName) -> RelationDesc -> (rule : JsonPath)
-                 -> (at : JsonPath) -> ExprDesc -> Verdict DerivedTuple
-checkDerivedTuple named rels c rel r rule at p = case r.definition of
-  DefinitionDerived _ hd body _ =>
-    case rowLocalRefusals named c.declName rel (map (\a => a.name.text) (neToList hd)) (rule ++ [AtKey "predicate"]) p of
-      (x :: xs) => Declined (MkNonEmpty x xs)
-      [] => if bodyProves rels p body then Accepted (MkDerivedTuple rel p)
-              else declinedAt at (NotImplemented TupleConstraintOverDerived)
-  _ => declinedAt at (NotImplemented TupleConstraintOverDerived)
+checkDerivedTuple : DeclaredNames -> Relations -> (constraint : DeclPath) -> (relation : QualName) -> (hd : NonEmpty AttributeDesc)
+                 -> RelationExprDesc -> (rule : JsonPath) -> ExprDesc -> Verdict DerivedTuple
+checkDerivedTuple named rels c rel hd body rule p =
+  case rowLocalRefusals named c.declName rel (map (\a => a.name.text) (neToList hd)) (rule ++ [AtKey "predicate"]) p of
+    (x :: xs) => Declined (MkNonEmpty x xs)
+    [] => if bodyProves rels p body then Accepted ProvedByBody
+            else if constantBody rels body then declinedAt rule (TupleRefutedByBody c.declName rel)
+            else Accepted ProbedAtCommit

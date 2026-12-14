@@ -29,8 +29,11 @@ import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 import Grizzle.Schema.Env
 import Grizzle.Check.Schema.SetWise
+import Grizzle.Check.Schema.Derived
 import Grizzle.Logical.SetWiseCheck
 import Grizzle.Logical.Definitions
+import Grizzle.Logical.DerivedCheck
+import Grizzle.Schema.Env
 import Grizzle.Analysis.Delta.Shape
 import Grizzle.Analysis.Delta.Term
 import Grizzle.Analysis.Delta
@@ -1171,21 +1174,43 @@ shapeRows rows = case sideReads rows of
   (c :: cs) => SelectedOn (MkNonEmpty c cs)
   [] => Unselected
 
+-- A probed tuple constraint over a derived relation, or its probed key, as the concurrency proof reads it: a denial
+-- whose atoms are the relations its definition reads (a key's, twice: two rows agreeing on it) (Logical.Definitions.sideReadsOf), every attribute, each by how the definition reads
+-- it: a positive read gains violations from inserts and updates, an antijoin's from deletes and updates (several rows
+-- may answer it), one below an aggregation, an order or a recursion either way. A definition reading no relation
+-- (a VALUES list) has rows no write changes: no facts.
+derivedFacts : ConstraintRef -> List (QualName, ReadHow) -> List ConstraintFacts
+derivedFacts ref reads = case map atom reads of
+    (a :: as) => [MkConstraintFacts ref (SetWise (MkNonEmpty a as) Denial)]
+    [] => []
+  where
+    atom : (QualName, ReadHow) -> Atom
+    atom (q, ReadsPositively) = MkAtom (MkRelRef q) PositiveAtom AllAttrs
+    atom (q, ReadsNegatively) = MkAtom (MkRelRef q) (NegativeAtom ManyMatches) AllAttrs
+    atom (q, ReadsOpaquely) = MkAtom (MkRelRef q) AggregateEither AllAttrs
+
 -- A set-wise check's constraint facts: the child's paired and selected positions a positive atom, the parent's a
 -- negative one that one row answers where its paired positions hold a key; probed by its whole primary key, a keyed
--- inclusion. Every position is the catalogue's (Logical.SetWiseCheck).
-setWiseFacts : {s : CheckedSchema} -> SetWiseCheck s -> ConstraintFacts
-setWiseFacts k =
-  let pairs = neToList (pairedPositions k)
-      pps = map snd pairs
-      pkeys = keyPositions s (checkParent k)
-      cread = nub (map fst pairs ++ sideReads (checkChildRows k))
-      pread = nub (pps ++ sideReads (checkParentRows k))
-      matches = if holdsKey pkeys pps then AtMostOneMatch else ManyMatches
-      shape = if isPrimaryKey pkeys pps then KeyedInclusion 0 1 else Denial
-  in MkConstraintFacts (setWiseRef k)
-       (SetWise (MkNonEmpty (MkAtom (sideRel s (checkChild k)) PositiveAtom (attrsAt (heading (envOf s) (checkChild k)) cread))
-                            [MkAtom (sideRel s (checkParent k)) (NegativeAtom matches) (attrsAt (heading (envOf s) (checkParent k)) pread)]) shape)
+-- inclusion. Every position is the catalogue's (Logical.SetWiseCheck). A check over a derived side is a denial over
+-- the relations its sides' definitions read (Logical.Definitions.sideReadsOf), the parent's with their roles turned
+-- (a row it loses can break the check), never over the derived relation's own name, which no write touches: a
+-- conflict of two writes to those relations is the proof's to see.
+setWiseFacts : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> SetWiseCheck s -> List ConstraintFacts
+setWiseFacts d k = case checkObligation k of
+  ProbeThroughDefinitions =>
+    derivedFacts (setWiseRef k) (sideReadsOf d (declName (envOf s) (checkChild k))
+                                   ++ map (\(q, how) => (q, negated how)) (sideReadsOf d (declName (envOf s) (checkParent k))))
+  _ =>
+    let pairs = neToList (pairedPositions k)
+        pps = map snd pairs
+        pkeys = keyPositions s (checkParent k)
+        cread = nub (map fst pairs ++ sideReads (checkChildRows k))
+        pread = nub (pps ++ sideReads (checkParentRows k))
+        matches = if holdsKey pkeys pps then AtMostOneMatch else ManyMatches
+        shape = if isPrimaryKey pkeys pps then KeyedInclusion 0 1 else Denial
+    in [MkConstraintFacts (setWiseRef k)
+         (SetWise (MkNonEmpty (MkAtom (sideRel s (checkChild k)) PositiveAtom (attrsAt (heading (envOf s) (checkChild k)) cread))
+                              [MkAtom (sideRel s (checkParent k)) (NegativeAtom matches) (attrsAt (heading (envOf s) (checkParent k)) pread)]) shape)]
 
 -- Whether a set-wise check is a native inclusion dependency the catalogue enforces at commit.
 nativeAtCommit : {s : CheckedSchema} -> SetWiseCheck s -> Bool
@@ -1197,6 +1222,7 @@ nativeAtCommit k = case constraintRole s (checkPath k) of
   TupleOf _ _ => False
   DenseSequenceOf _ _ => False
   ProvedTupleOf _ => False
+  ProbedTupleOf _ _ => False
   SequenceOf _ => True
   FoldOf _ => False
 
@@ -1219,10 +1245,10 @@ record DeclaredGroups where
 -- declared key, each inclusion dependency (native at each statement, else its one checked set-wise check) and each
 -- tuple constraint, each read off its checked declaration in one walk of the declarations; a native inclusion enforced
 -- at commit is its own check (Logical.SetWiseCheck.atCommitCheck, the check setWiseChecks holds for it).
-constraintsOfSchema : (s : CheckedSchema) -> List (SetWiseCheck s) -> List ConstraintFacts
-constraintsOfSchema s checks =
+constraintsOfSchema : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> List ConstraintFacts
+constraintsOfSchema s d checks =
   let groups = foldr group (MkDeclaredGroups [] [] []) (declarations (envOf s) KConstraint)
-      setWise = map setWiseFacts (filter (not . nativeAtCommit) checks)
+      setWise = concatMap (setWiseFacts d) (filter (not . nativeAtCommit) checks)
   in concatMap primary (declarations (envOf s) KRelation) ++ groups.keyed ++ groups.native ++ setWise ++ groups.tuple
   where
     -- a base relation holds its key natively; a derived or an imported one is no table of this installation's
@@ -1230,7 +1256,10 @@ constraintsOfSchema s checks =
     primary r = case definition s r of
       BaseInsertOnly _ => [MkConstraintFacts (PrimaryKeyOf (declName (envOf s) r)) NativeKey]
       BaseMutable _ _ => [MkConstraintFacts (PrimaryKeyOf (declName (envOf s) r)) NativeKey]
-      DerivedBody _ => []
+      DerivedBody dr => case dr.key of
+        KeyedByProbe _ => let rs = sideReadsOf d (declName (envOf s) r) in derivedFacts (PrimaryKeyOf (declName (envOf s) r)) (rs ++ rs)
+        KeyedByHeading => []
+        KeyedByBody _ _ => []
       ImportedFrom _ => []
     group : Decl (envOf s) KConstraint -> DeclaredGroups -> DeclaredGroups
     group k gs = case constraintRole s k of
@@ -1238,14 +1267,15 @@ constraintsOfSchema s checks =
       OverlapKeyOf _ _ => { keyed $= (MkConstraintFacts (declaredRef s k) NativeExclusion ::) } gs
       InclusionOf _ (NativeInclusion i) => case nativeEnforcement i of
         Immediate _ => { native $= (MkConstraintFacts (declaredRef s k) NativeInclusion ::) } gs
-        AtCommit => { native $= (setWiseFacts (atCommitCheck i) ::) } gs
+        AtCommit => { native $= (setWiseFacts d (atCommitCheck i) ++) } gs
       InclusionOf _ (SetWise _) => gs
       TupleOf _ _ => { tuple $= (MkConstraintFacts (declaredRef s k) NativeTuple ::) } gs
       DenseSequenceOf _ _ => gs
       ProvedTupleOf _ => gs
+      ProbedTupleOf r _ => { tuple $= (derivedFacts (declaredRef s k) (sideReadsOf d (declName (envOf s) r)) ++) } gs
       SequenceOf q => case nativeEnforcement q.inclusion of
         Immediate _ => { native $= (MkConstraintFacts (declaredRef s k) NativeInclusion ::) } gs
-        AtCommit => { native $= (setWiseFacts (atCommitCheck q.inclusion) ::) } gs
+        AtCommit => { native $= (setWiseFacts d (atCommitCheck q.inclusion) ++) } gs
       FoldOf _ => gs
 
 -- Writes ----------------------------------------------------------------------------------------------------------
@@ -1501,12 +1531,21 @@ parentProbe k =
     probe : (op : AccessOp) -> {auto 0 reads : CheckOp op} -> Access
     probe op = MkAccess (sideRel s (checkParent k)) op [] (CheckAccess (setWiseRef k) ParentProbe) {allowed = CheckReads reads}
 
-||| One commit-time probe a write runs: the set-wise check it checks and the probe its violation delta needs.
+||| How a write makes a derived relation gain rows that a probe of a tuple constraint over it, or of its key, reads: rows
+||| arrive by an insert into a relation its definition reads positively, probed through the definition (`RowsArrive`);
+||| or it gains rows otherwise (`RowsGainedOtherwise`), by an update, a deletion under an antijoin or a change below an
+||| aggregation.
 public export
-record CommitProbe (s : CheckedSchema) where
-  constructor MkCommitProbe
-  check : SetWiseCheck s
-  probe : SetWiseProbe
+data DerivedGain = RowsArrive | RowsGainedOtherwise
+
+||| One commit-time probe a write runs: a set-wise check and the probe its violation delta needs, or a probed tuple
+||| constraint over a derived relation or a derived relation's probed key, the probe its gained rows need and the
+||| relations its definition reads (at least one: a write gains rows of a relation only through one).
+public export
+data CommitProbe : CheckedSchema -> Type where
+  MkCommitProbe : SetWiseCheck s -> SetWiseProbe -> CommitProbe s
+  DerivedTupleProbe : DerivedTupleCheck s -> DerivedGain -> (reads : NonEmpty QualName) -> CommitProbe s
+  DerivedKeyProbe : DerivedKeyCheck s -> DerivedGain -> (reads : NonEmpty QualName) -> CommitProbe s
 
 -- What a write does to a relation, as a set-wise check over a derived side reads it.
 effectsAt : Effects -> QualName -> List WriteEffect
@@ -1520,6 +1559,23 @@ inserts = any (\e => case e of { Inserts => True; _ => False })
 removes : List WriteEffect -> Bool
 removes = any (\e => case e of { Inserts => False; _ => True })
 
+||| How a write makes a relation (a table, or a derived relation through its definition, Logical.Definitions.sideReadsOf)
+||| gain rows: they arrive by an insert into a relation it reads positively; it gains them otherwise by an update of one,
+||| a deletion under its antijoin, or any change below an aggregation, an order or a recursion.
+record Gains where
+  constructor MkGains
+  arrive : Bool
+  otherwise : Bool
+
+gainsOf : Definitions r -> Effects -> QualName -> Gains
+gainsOf d effects q =
+  let reads = sideReadsOf d q in
+  MkGains (any (\(t, how) => andB (how == ReadsPositively) (inserts (effectsAt effects t))) reads)
+          (any (\(t, how) => let es = effectsAt effects t in case how of
+                  ReadsPositively => any (\e => case e of { Updates _ => True; _ => False }) es
+                  ReadsNegatively => removes es
+                  ReadsOpaquely => not (isNil es)) reads)
+
 ||| The probes a write needs of a set-wise check whose side is derived, read off how each side reads the relations the
 ||| write changes (Logical.Definitions.sideReadsOf): an insert into a relation the child reads positively makes child
 ||| rows arrive, sought in the parent (`SeekParentOfArrivals`); any other change that can add a violation (the child
@@ -1528,23 +1584,35 @@ removes = any (\e => case e of { Inserts => False; _ => True })
 export
 definedProbes : (Definitions r) -> Effects -> (child : QualName) -> (parent : QualName) -> List SetWiseProbe
 definedProbes d effects child parent =
-  let childReads = sideReadsOf d child
-      parentReads = sideReadsOf d parent
-      arrive = any (\(q, how) => andB (how == ReadsPositively) (inserts (effectsAt effects q))) childReads
-      gainsOtherwise = any (\(q, how) => let es = effectsAt effects q in case how of
-                              ReadsPositively => any (\e => case e of { Updates _ => True; _ => False }) es
-                              ReadsNegatively => removes es
-                              ReadsOpaquely => not (isNil es)) childReads
+  let parentReads = sideReadsOf d parent
+      gains = gainsOf d effects child
+      arrive = gains.arrive
+      gainsOtherwise = gains.otherwise
       parentLoses = any (\(q, how) => let es = effectsAt effects q in case how of
                            ReadsPositively => removes es
                            ReadsNegatively => any (\e => case e of { Deletes => False; _ => True }) es
                            ReadsOpaquely => not (isNil es)) parentReads
   in (if arrive then [SeekParentOfArrivals] else []) ++ (if orB gainsOtherwise parentLoses then [SeekChildrenOfLeavers] else [])
 
--- Every probe a program's writes need, in statement order: per set-wise check, one per probe its violation delta needs.
-probesFor : (s : CheckedSchema) -> (Definitions (rosterOf (envOf s))) -> Effects -> List (SetWiseCheck s) -> List (CommitProbe s)
-probesFor s d effects = concatMap (\k => map (MkCommitProbe k) (probesOf k))
+-- Every probe a program's writes need, in statement order: per set-wise check, one per probe its violation delta needs;
+-- then per probed tuple constraint over a derived relation and probed derived key, one per way the write makes the
+-- relation gain rows.
+probesFor : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> Effects -> List (SetWiseCheck s) -> List (DerivedTupleCheck s)
+         -> List (DerivedKeyCheck s) -> List (CommitProbe s)
+probesFor s d effects checks tuples keys =
+  concatMap (\k => map (MkCommitProbe k) (probesOf k)) checks
+    ++ concatMap (\c => gained (tupleCheckRelation c) (DerivedTupleProbe c)) tuples
+    ++ concatMap (\c => gained (keyCheckRelation c) (DerivedKeyProbe c)) keys
   where
+    -- one probe per way the write makes the derived relation gain rows, each with the relations its definition reads
+    gained : Decl (envOf s) KRelation -> (DerivedGain -> NonEmpty QualName -> CommitProbe s) -> List (CommitProbe s)
+    gained r probe =
+      let q = declName (envOf s) r
+          gains = gainsOf d effects q
+      in case nub (map fst (sideReadsOf d q)) of
+           [] => []
+           (t :: ts) => map (\p => probe p (MkNonEmpty t ts))
+                            ((if gains.arrive then [RowsArrive] else []) ++ (if gains.otherwise then [RowsGainedOtherwise] else []))
     shapeOf : SetWiseCheck s -> OpShape
     shapeOf k = setWiseViolation (declName (envOf s) (checkChild k)) (keyPositions s (checkChild k)) (shapeRows (checkChildRows k))
                                  (declName (envOf s) (checkParent k)) (keyPositions s (checkParent k)) (shapeRows (checkParentRows k))
@@ -1558,16 +1626,29 @@ probesFor s d effects = concatMap (\k => map (MkCommitProbe k) (probesOf k))
 ||| of the installation's ordered checks (orderedChecks) its changes can break, with each probe its violation delta
 ||| needs. The catalogue's probe statements are these, so the planner reads the same probes, never a recount.
 export
-commitProbesOf : {s : CheckedSchema} -> (Definitions (rosterOf (envOf s))) -> List (SetWiseCheck s) -> (WriteIR (rosterOf (envOf s))) -> List (CommitProbe s)
-commitProbesOf d checks w = probesFor s d (effectsOf (writeChanges w)) checks
+commitProbesOf : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> WriteIR (rosterOf (envOf s)) -> List (CommitProbe s)
+commitProbesOf d checks w = probesFor s d (effectsOf (writeChanges w)) checks (derivedTupleChecks s) (derivedKeyChecks s)
 
--- A probe's statement: the parent seek of the arrivals, or the leavers' children read then each one's parent seek.
-probeStatement : {s : CheckedSchema} -> CommitProbe s -> Statement
-probeStatement (MkCommitProbe k SeekParentOfArrivals) = MkStatement (MkNonEmpty (parentProbe k) [])
-probeStatement (MkCommitProbe k SeekChildrenOfLeavers) =
-  let a = attrsAt (heading (envOf s) (checkChild k)) (map fst (neToList (pairedPositions k)) ++ sideReads (checkChildRows k)) in
-  MkStatement (MkNonEmpty (MkAccess (sideRel s (checkChild k)) (PredSel a a) [] (CheckAccess (setWiseRef k) ViolationRead))
-                          [parentProbe k])
+-- A probe through derived relations' definitions: one statement reading each relation they read, every attribute (the
+-- relations its planned probe seeks, Plan.Catalogue), never a derived relation's own name, which no write touches.
+definedStatement : ConstraintRef -> NonEmpty QualName -> Statement
+definedStatement ref reads = MkStatement (neMap (\q => MkAccess (MkRelRef q) (PredSel AllAttrs AllAttrs) [] (CheckAccess ref ViolationRead)) reads)
+
+-- A probe's statement: the parent seek of the arrivals, or the leavers' children read then each one's parent seek; a
+-- set-wise check over a derived side, a probed tuple constraint and a probed key read their definitions' relations.
+probeStatement : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> CommitProbe s -> List Statement
+probeStatement d (MkCommitProbe k p) = case (checkObligation k, p) of
+  (ProbeThroughDefinitions, _) =>
+    case nub (map fst (sideReadsOf d (declName (envOf s) (checkChild k)) ++ sideReadsOf d (declName (envOf s) (checkParent k)))) of
+      (q :: qs) => [definedStatement (setWiseRef k) (MkNonEmpty q qs)]
+      [] => []
+  (_, SeekParentOfArrivals) => [MkStatement (MkNonEmpty (parentProbe k) [])]
+  (_, SeekChildrenOfLeavers) =>
+    let a = attrsAt (heading (envOf s) (checkChild k)) (map fst (neToList (pairedPositions k)) ++ sideReads (checkChildRows k)) in
+    [MkStatement (MkNonEmpty (MkAccess (sideRel s (checkChild k)) (PredSel a a) [] (CheckAccess (setWiseRef k) ViolationRead))
+                             [parentProbe k])]
+probeStatement _ (DerivedTupleProbe c _ reads) = [definedStatement (ConstraintDecl (declName (envOf s) (tupleCheckPath c))) reads]
+probeStatement _ (DerivedKeyProbe c _ reads) = [definedStatement (PrimaryKeyOf (declName (envOf s) (keyCheckRelation c))) reads]
 
 -- A change's native foreign key checks: each inclusion out of its relation onto a key, probed (FOR KEY SHARE, as
 -- ri_FastPathCheck locks) where the change writes the paired columns.
@@ -1615,7 +1696,7 @@ writeFacts s defs checks w =
   let changes = writeChanges w in
   andThen (gatherAll changeReads changes) (\readsPer =>
      let splits = splitReadsOf 0 0 readsPer
-         probes = map probeStatement (commitProbesOf defs checks w)
+         probes = concatMap (probeStatement defs) (commitProbesOf defs checks w)
      in andThen (gatherAll (\(i, c) => changeStatement (rowsOf i splits) c)
                            (zip [0 .. length changes] changes)) (\changeStmts =>
         andThen (readBackStatement) (\rb =>
@@ -1682,7 +1763,7 @@ readNode path at terms = mapOutcome (\rs => case rs of
 export
 catalogueOf : (ls : LogicalSet) -> List (SetWiseCheck (schemaOf ls)) -> Outcome Catalogue
 catalogueOf ls checks =
-  mapOutcome (\ps => MkCatalogue (nodeFacts ps) (constraintsOfSchema (schemaOf ls) checks))
+  mapOutcome (\ps => MkCatalogue (nodeFacts ps) (constraintsOfSchema (schemaOf ls) (definitionsOf ls) checks))
              (gatherAll program (logicalPrograms ls))
   where
     program : LogicalProgram (SetRoster ls) -> Outcome ProgramNode

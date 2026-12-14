@@ -626,7 +626,6 @@ unimplementedDoc GeneratedDeletePrograms = "generated delete programs"
 unimplementedDoc DerivedOverShapedBody = "a derived relation over a nested or paged body"
 unimplementedDoc DerivedReadsItself =
   "a derived relation that reads itself through derived relations (a recursive body reads itself as self)"
-unimplementedDoc TupleConstraintOverDerived = "a tuple constraint over a derived relation"
 unimplementedDoc ConstraintSideOverImported = "a constraint side over an imported relation"
 unimplementedDoc ReadOfImported = "a read of an imported relation"
 unimplementedDoc PageOfImport = "a keyset page of a read of an imported relation"
@@ -766,9 +765,11 @@ unimplementedDoc GuardOnUnsubmittedKey = "a guard on an insert whose key is not 
 unimplementedDoc SplitReadBeyondSemijoin = "a split read other than a single parameter-fed change's required semijoin"
 unimplementedDoc GuardWithoutSourceLock = "a guard without its source lock before the first read"
 unimplementedDoc ProbeSelectedDerivedSide = "planning a commit-time probe of a set-wise check whose derived side is selected"
-unimplementedDoc ProbeUnfusedDerivedArrivals = "planning a commit-time probe of a derived child whose arrivals no one match region holds"
+unimplementedDoc ProbeUnfusedDerivedArrivals = "planning a commit-time probe of a derived relation whose arrivals no one match region holds"
 unimplementedDoc ProbeJoinedDerivedParent = "planning a commit-time probe of a derived parent whose definition is no union of arms each one table's rows"
 unimplementedDoc ProbeDerivedRowsOtherwise = "planning a probe of the rows a write removes from a derived parent, or adds to a derived child otherwise than by an insert"
+unimplementedDoc ProbeDerivedGainsOtherwise = "planning a probe of the rows a derived relation gains otherwise than by an insert"
+unimplementedDoc ProbeDerivedKeyArm = "planning a commit-time probe of a derived relation's key over an arm no one match region holds"
 unimplementedDoc SequenceOverDerivedOrImported = "a sequence over a derived or imported relation"
 unimplementedDoc FoldOverDerivedOrImported = "a fold over a derived or imported relation"
 unimplementedDoc FoldRunningPairAppended = "a fold's running (before, after) pair on an appended member"
@@ -1108,6 +1109,8 @@ refusalDoc (KeyRepeatsAttribute r a) = "the key of " <+> qual r <+> " names " <+
 refusalDoc (DerivedKeyNotImplied r k cs) =
   "the key (" <+> quotedNames (neMap (.text) k) <+> ") of " <+> qual r <+> " is no key its body proves; key it by "
     <+> joinDocs " or " (map (\c => "(" <+> quotedNames (neMap (.text) c) <+> ")") (neToList cs))
+refusalDoc (TupleRefutedByBody c r) =
+  "the tuple constraint " <+> qual c <+> " never holds: a row of " <+> qual r <+> ", whose rows are constants, breaks it"
 refusalDoc (KeyTooManyAttributes r n limit _) =
   "the key of " <+> qual r <+> " has " <+> numBits n <+> " attributes; an index holds at most " <+> numBits limit <+> ", so key by fewer"
 refusalDoc (UndigestedText r a) =
