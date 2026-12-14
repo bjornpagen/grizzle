@@ -37,6 +37,8 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Tuple
 import Grizzle.Logical.Typing
+import Grizzle.Scalar.Send
+import Data.List1
 import Grizzle.Logical.Rel
 import Grizzle.Check.Schema.Computed
 import Grizzle.Check.Schema.Position
@@ -2155,8 +2157,44 @@ claimsEntryOf tn (MkLayered layer p d) =
 -- The typer's resolver at check time, over the descriptions' types: every name it resolves is one the header declared.
 checkResolver : TypeNames r -> List (Layered LockGroupDesc) -> List (Layered SumTypeDesc) -> List (Layered FnDesc) -> List (Layered RelationDesc)
              -> (TypeResolver r)
-checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function constant (declaredNameIn tn.declared) tn.spell
+checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function constant (declaredNameIn tn.declared) tn.spell layout
   where
+    -- Each sum's cell layout: its arms with fields in its tags enumeration's order, each field at its base type (a
+    -- refinement's base), as the arm's composite stores it.
+    layout : SumLayout r
+    layout = MkSumLayout (length sums) cellOf
+      where
+        atBase : AttributeDesc -> Lookup (ScalarTy r)
+        atBase a = case typeOf tn [] a.type of
+          Done t => case t.ty of
+            TyRefinement q => case refinementNamed (tn.spell.slotName q).name tn.refinements of
+              Found rd => case typeOf tn [] rd.base of
+                Done b => Found b.ty
+                _ => Missing
+              Missing => Missing
+            other => Found other
+          _ => Missing
+        fieldsOf : List AttributeDesc -> Lookup (List (ScalarTy r))
+        fieldsOf [] = Found []
+        fieldsOf (a :: as) = case (atBase a, fieldsOf as) of
+          (Found t, Found ts) => Found (t :: ts)
+          _ => Missing
+        armsOf : List SumArmDesc -> List Name -> Lookup (List (List1 (ScalarTy r)))
+        armsOf _ [] = Found []
+        armsOf arms (l :: ls) = case (findFirst (\a => a.tag.text == l.text) arms, armsOf arms ls) of
+          (Found a, Found rest) => case fieldsOf a.attributes of
+            Found [] => Found rest
+            Found (t :: ts) => Found ((t ::: ts) :: rest)
+            Missing => Missing
+          _ => Missing
+        cellOf : Slot r KSum -> Lookup (List (List1 (ScalarTy r)))
+        cellOf sl =
+          let q = tn.spell.slotName sl in
+          case findFirst (\x => andB (x.lLayer == q.schema) (x.lDesc.name.text == q.name)) sums of
+            Found x => case tagsEnumOf tn x.lDesc.tags of
+              Found (_, labels, _) => armsOf (neToList x.lDesc.arms) (neToList labels)
+              Missing => Missing
+            Missing => Missing
     -- a refinement an erasable group names its identity reads at no base (Typing's Widening)
     widening : Name -> SchemaName -> Widening
     widening n layer = case findFirst (\l => case l.lDesc.retention of

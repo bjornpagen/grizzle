@@ -77,6 +77,8 @@ record TypeResolver (0 r : Roster) where
   declaredName : DeclKind -> Name -> Lookup QualName
   ||| Each user type's name and each enumeration's order, for refusals and orderings.
   spell : RosterSpell r
+  ||| How each sum's cell lays out its arms' fields, which a sum's binary form (a digest's or a shard's argument) reads.
+  sumLayout : SumLayout r
 
 ||| What a term's leaves read: the rule's atoms (attribute positions), the parent row of a nested relation, the
 ||| checked row (ExprField, ExprRow), a refinement's checked value (ExprValue), the parameters by name, and where a
@@ -217,8 +219,8 @@ firstVector (TyVector d ok :: _) = Found (Scalar.Registry.FnCosineDistance d ok)
 firstVector (_ :: ts) = firstVector ts
 
 -- The registry's function a Desc compute names, chosen by its argument types (not yet checked against them).
-candidate : ComputeFn -> List (ScalarTy r) -> Lookup (ScalarFn r)
-candidate fn args =
+candidate : SumLayout r -> ComputeFn -> List (ScalarTy r) -> Lookup (ScalarFn r)
+candidate sums fn args =
   let first = headLookup args in
   case fn of
     FnAdd => arith Add first
@@ -303,7 +305,7 @@ candidate fn args =
       Missing => Missing
     FnPlusMillis => Found (FnTime PlusMillis)
     FnUtcHour => Found (FnTime UtcHour)
-    FnFramedSha256 => mapLookup Scalar.Registry.FnFramedSha256 (sendTys args)
+    FnFramedSha256 => mapLookup Scalar.Registry.FnFramedSha256 (sendTys sums args)
     -- shard's count is no argument type: inferRaw reads it (shardTerm), so no type list alone names a shard.
     FnShard => Missing
   where
@@ -364,8 +366,8 @@ shardCount env _ = refuse env ShardCountNotLiteral
 ||| The registry's function a Desc compute applies to arguments of these types, or Missing when the registry has none
 ||| for them (the checker refuses it at the compute's node). The one typing of a Desc compute.
 export
-resolveCompute : RosterSpell r -> ComputeFn -> List (ScalarTy r) -> Lookup (ScalarFn r)
-resolveCompute sp fn args = case candidate fn args of
+resolveCompute : RosterSpell r -> SumLayout r -> ComputeFn -> List (ScalarTy r) -> Lookup (ScalarFn r)
+resolveCompute sp sums fn args = case candidate sums fn args of
   -- the registry's function only where PostgreSQL 19 defines it at these types (fnDefined): add of two texts, or a
   -- timestamp range's width (an interval), is no function
   Found f => if paramList (scalarSig f) == args && fnDefined sp f then Found f else Missing
@@ -911,7 +913,7 @@ mutual
 
       joined : List (Term {r} ctx) -> Lookup ((ScalarFn r), Outcome (List (Term ctx)))
       joined [Typed (MkAnyExpr ta ea), Typed (MkAnyExpr tb eb)] = case joinOf ta tb of
-        Found (JoinAt t pa pb) => case resolveCompute env.resolver.spell fn [t, t] of
+        Found (JoinAt t pa pb) => case resolveCompute env.resolver.spell env.resolver.sumLayout fn [t, t] of
           Found f@(FnArith _ _) => Found (f, mapOutcome (\(x, y) => [x, y]) (both (widened ta t pa ea) (widened tb t pb eb)))
           _ => Missing
         Missing => Missing
@@ -936,10 +938,10 @@ mutual
       computeOf : List (Term {r} ctx) -> Outcome (Term ctx)
       computeOf ts = case atRefinement (argTypes (env.resolver) ts) of
        Found f => applied f ts
-       Missing => case resolveCompute env.resolver.spell fn (argTypes (env.resolver) ts) of
+       Missing => case resolveCompute env.resolver.spell env.resolver.sumLayout fn (argTypes (env.resolver) ts) of
           Found f => applied f ts
           Missing => andThen (gatherAll (atBase env) ts) (\bs =>
-            case resolveCompute env.resolver.spell fn (argTypes (env.resolver) bs) of
+            case resolveCompute env.resolver.spell env.resolver.sumLayout fn (argTypes (env.resolver) bs) of
               Found f => applied f bs
               Missing => case joined bs of
                 Found (f, oxs) => andThen oxs (applied f)
@@ -1086,11 +1088,11 @@ mutual
   shardTerm env ctx (c :: rest) = andThen (shardCount (under env [AtIndex 0]) c) (\(n ** inRange) =>
     andThen (inferList env 1 ctx rest) (\ts => case argTypes (env.resolver) ts of
       [] => refuse env ShardNothingToShard
-      tys => case sendTys tys of
+      tys => case sendTys env.resolver.sumLayout tys of
         Found ss => let f = Scalar.Registry.FnShard n inRange ss in
           mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) ts)
         -- a refinement-typed argument shards at its base, as a compute resolves at its arguments' bases
-        Missing => andThen (gatherAll (atBase env) ts) (\bs => case sendTys (argTypes (env.resolver) bs) of
+        Missing => andThen (gatherAll (atBase env) ts) (\bs => case sendTys env.resolver.sumLayout (argTypes (env.resolver) bs) of
           Found ss => let f = Scalar.Registry.FnShard n inRange ss in
             mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) bs)
           Missing => refuse env (ComputeAtTypes "shard" (map (spellIn env.resolver.spell) tys)))))

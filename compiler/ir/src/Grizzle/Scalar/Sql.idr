@@ -9,6 +9,7 @@ import Grizzle.Schema.Names
 import Grizzle.Name
 import Grizzle.Scalar.Registry
 import Grizzle.Sql.Ast
+import Grizzle.Base.Bytes
 import Grizzle.Scalar.Send
 
 %default total
@@ -111,12 +112,33 @@ help h as = helpOver h (map done as)
 -- framing packages/text's `framed` writes, so a digest computed by grizzle's SQL and one computed by TypeScript over
 -- the same values agree byte for byte. Every form is IMMUTABLE and independent of the session's settings, so a
 -- generated column or an index over a digest is honest; text reaches its UTF-8 bytes through the installed helper.
+-- A sum's form (Scalar.Send's SumOf) is its tag's code, then each arm's fields' frames under `CASE cardinality(<its
+-- array>) WHEN 1 THEN ... ELSE '\x' END`: only the tag's arm holds its element, so the bytes are the code and that
+-- arm's fields, each length-framed (a nested sum's form among them), injective as every form is.
 frameOf : {0 r : Roster} -> {0 ar : Nat} -> ((SendTy r), SqlExpr ar NotNull) -> Rendered r ar
-frameOf (t, x) = around (\b => EBinOp OpConcat (cat FnInt8Send [ECast (cat FnOctetLength [b]) (TyBuiltin TInt8)]) b) (bytesOf (sendForm t x))
+frameOf (t, x) = framed (sendForm t x)
   where
-    bytesOf : SendBytes ar -> Rendered r ar
-    bytesOf (Plain b) = done b
-    bytesOf (Utf8Of e) = help HelperUtf8Bytes [e]
+    concat2 : Rendered r ar -> Rendered r ar -> Rendered r ar
+    concat2 (MkRendered hs g) (MkRendered ks q) = MkRendered (hs ++ ks) (\sp, ns => EBinOp OpConcat (g sp ns) (q sp ns))
+    mutual
+      bytesOf : SendBytes r ar -> Rendered r ar
+      bytesOf (Plain b) = done b
+      bytesOf (Utf8Of e) = help HelperUtf8Bytes [e]
+      bytesOf (SumOf tag arms) = armsOf (done tag) arms
+
+      framed : SendBytes r ar -> Rendered r ar
+      framed b = around (\x => EBinOp OpConcat (cat FnInt8Send [ECast (cat FnOctetLength [x]) (TyBuiltin TInt8)]) x) (bytesOf b)
+
+      armsOf : Rendered r ar -> List (SqlExpr ar NotNull, List1 (SendBytes r ar)) -> Rendered r ar
+      armsOf acc [] = acc
+      armsOf acc ((arr, f ::: fs) :: rest) =
+        let MkRendered hs g = fieldsOf (framed f) fs in
+        armsOf (concat2 acc (MkRendered hs (\sp, ns =>
+          ECaseSimple (cat FnCardinality [arr]) ((ELit (LitInt 1), g sp ns) ::: []) (ELit (LitBytes emptyBytes))))) rest
+
+      fieldsOf : Rendered r ar -> List (SendBytes r ar) -> Rendered r ar
+      fieldsOf acc [] = acc
+      fieldsOf acc (f :: fs) = fieldsOf (concat2 acc (framed f)) fs
 
 ||| A value's frame at its send type, under an installation's names (what a lock key frames each term by, Lower.Locks).
 export
