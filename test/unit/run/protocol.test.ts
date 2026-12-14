@@ -22,7 +22,9 @@ import {
 	deadlineMillis,
 	login,
 	runShared,
+	runProbe,
 	runSnapshotRead,
+	type ProbeReads,
 	scriptedSnapshot,
 	drawingGen,
 	modelOf,
@@ -298,6 +300,43 @@ export const aReadAtItsSnapshotReadsTheSnapshotInItsOwnTransaction = property.ex
 				original: '	snapshot: "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"',
 				replacement: '	snapshot: "BEGIN READ ONLY"',
 				why: "A read at its snapshot runs under READ COMMITTED, so a transaction may commit between its rows and its snapshot."
+			}
+		]
+	}
+)
+
+/**
+ * The cache probe refuses a binding whose two reads answer one count (it caches reads), passes one whose reads answer
+ * the bump, and dies on a read of no row: a broken answer is never a probe passed.
+ */
+export const theCacheProbeRefusesACachedReadAndNeverPassesOnAMissingRow = property.exhaust(
+	finite((source) =>
+		source.draw(element(["a bumped count", "one count twice", "no row"] as const))
+	),
+	{
+		box: "the probe's two reads: a bumped count, one count twice, no row",
+		needs: {},
+		situations: ["a bumped count", "one count twice", "no row"] satisfies ReadonlyArray<
+			Reached<ProbeReads>
+		>,
+		check: (_, c: Case<ProbeReads>) => (reads) =>
+			Effect.gen(function* () {
+				c.note(reads)
+				const ended = yield* runProbe(reads)
+				assert.equal(
+					ended,
+					reads === "a bumped count" ? "passed" : reads === "one count twice" ? "cache" : "defect",
+					reads
+				)
+			}),
+		oracle: { kind: "specification", name: "packages/run/src/run.ts probeCache" },
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/run.ts",
+				original: "\tconst [cell, ...rest] = row ?? []\n",
+				replacement: '\tconst [cell = "", ...rest] = row ?? []\n',
+				why: "A read of no row reads as an empty count, so a binding that answers nothing reads as one that caches, never as the broken answer it is."
 			}
 		]
 	}

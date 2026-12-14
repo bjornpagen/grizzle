@@ -160,7 +160,15 @@ const waitWithin = <A, E>(
  * compiler proved deadlock free (Analysis.Robust's DeadlockFree), reads take none a write's wait could cycle through,
  * and only grizzle's programs write. One met is that proof broken, a defect, never a refusal or a retry.
  */
-export type CallClass = "Fence" | "Drift" | "Gate" | "LockShare" | "Integrity" | "Timeout" | "Deadlock" | "Server"
+export type CallClass =
+	| "Fence"
+	| "Drift"
+	| "Gate"
+	| "LockShare"
+	| "Integrity"
+	| "Timeout"
+	| "Deadlock"
+	| "Server"
 
 export const callClassOf = (code: SqlState): CallClass => {
 	switch (code.tag) {
@@ -335,36 +343,46 @@ const unclaimed = (
 	return Effect.fail(unavailable(callClass === "Timeout" ? "deadline" : "server", detail))
 }
 
-/** Whether the `i`th and `j`th answers' first cells hold the same bytes. */
-const sameAnswer = (answers: ReadonlyArray<Answer>, i: number, j: number): boolean => {
-	const x = answers[i]?.rows[0]?.[0]
-	const y = answers[j]?.rows[0]?.[0]
-	return x !== undefined && y !== undefined && x === y
+/** The one cell of a statement that answers one row of one column, else the server's broken contract. */
+const onlyCell = (answer: Answer, what: string): string => {
+	const [row, ...more] = answer.rows
+	const [cell, ...rest] = row ?? []
+	if (
+		cell === undefined ||
+		Arr.isReadonlyArrayNonEmpty(more) ||
+		Arr.isReadonlyArrayNonEmpty(rest)
+	) {
+		throw wire.unreadable(`${what} answers one row of one column`)
+	}
+	return cell
 }
 
 /**
  * The Hyperdrive cache probe: read, bump, read, each in autocommit, in one pipeline. The same answer twice means the
- * binding caches reads, whose answers writes do not invalidate and the fence could not trust: refused.
+ * binding caches reads, whose answers writes do not invalidate and the fence could not trust: refused. Each read is its
+ * own message's answer, one row of one cell; any other is the server's broken contract, never a probe passed.
  */
 const probeCache = (session: Session, lease: Lease): Effect.Effect<void, Unavailable, Deadline> => {
-	const { read: before, bump } = session.login.cacheProbe
+	const { read, bump } = session.login.cacheProbe
 	const c = lease.connection
-	const messages = [
-		c.statement(before.name, before.text, []),
-		c.statement(bump.name, bump.text, []),
-		c.statement(before.name, before.text, [])
-	]
-	return Effect.flatMap(waitAll(messages, Duration.zero), (ran) => {
+	const before = c.statement(read.name, read.text, [])
+	const bumped = c.statement(bump.name, bump.text, [])
+	const after = c.statement(read.name, read.text, [])
+	return Effect.flatMap(waitAll([before, bumped, after], Duration.zero), (ran) => {
 		switch (ran.tag) {
 			case "Answered":
-				return sameAnswer(ran.answers, 0, 2)
-					? Effect.fail(
-							unavailable(
-								"cache",
-								"the Hyperdrive binding caches reads; grizzle needs --caching-disabled"
-							)
-						)
-					: Effect.void
+				return Effect.flatMap(
+					Effect.all([Effect.promise(() => before), Effect.promise(() => after)]),
+					([x, y]) =>
+						onlyCell(x, "the cache probe's read") === onlyCell(y, "the cache probe's read")
+							? Effect.fail(
+									unavailable(
+										"cache",
+										"the Hyperdrive binding caches reads; grizzle needs --caching-disabled"
+									)
+								)
+							: Effect.void
+				)
 			case "Failed":
 				return Effect.fail(unavailable("handshake", ran.failure.message))
 			case "Silent":
@@ -674,7 +692,9 @@ export const transact = (
 				const messages = [
 					c.utility(beginOf[form]),
 					c.statement(p.name, p.text, prologue),
-					...(gate.tag === "Gated" ? [c.statement(gate.statement.name, gate.statement.text, [])] : []),
+					...(gate.tag === "Gated"
+						? [c.statement(gate.statement.name, gate.statement.text, [])]
+						: []),
 					end === "Explain"
 						? c.statement(
 								`${statement.name}_explained`,
@@ -699,7 +719,9 @@ export const transact = (
 							: commit?.command !== last
 								? `${last} answered ${commit?.command ?? "nothing"}`
 								: ""
-					return ended === "" ? ungatedAnswers(ran, gate) : { tag: "Failed", failure: protocolViolation(ended), at: 0 }
+					return ended === ""
+						? ungatedAnswers(ran, gate)
+						: { tag: "Failed", failure: protocolViolation(ended), at: 0 }
 				}
 				return exchanged(session, c, messages).pipe(Effect.map(checked), Effect.flatMap(answered))
 			})
@@ -712,7 +734,9 @@ export const transact = (
  * reader indexes the call's own statements alike.
  */
 const ungatedAnswers = (ran: Ran & { readonly tag: "Answered" }, gate: Gate): Ran =>
-	gate.tag === "Gated" ? { ...ran, answers: [...ran.answers.slice(0, 2), ...ran.answers.slice(3)] } : ran
+	gate.tag === "Gated"
+		? { ...ran, answers: [...ran.answers.slice(0, 2), ...ran.answers.slice(3)] }
+		: ran
 
 /** A read transaction's answers, or the read's error: a failure no refusal claims, or silence past the deadline. */
 export const readAnswers = (
@@ -723,7 +747,11 @@ export const readAnswers = (
 	statement: Statement,
 	params: ReadonlyArray<Param>,
 	end: TxEnd
-): Effect.Effect<ReadonlyArray<Answer>, DomainRefused | NotPermitted | Stale | Unavailable, Deadline> =>
+): Effect.Effect<
+	ReadonlyArray<Answer>,
+	DomainRefused | NotPermitted | Stale | Unavailable,
+	Deadline
+> =>
 	Effect.flatMap(transact(session, who, form, gate, statement, params, [], end), (ran) => {
 		switch (ran.tag) {
 			case "Answered":
@@ -810,7 +838,11 @@ interface ReadTree {
 const readTree = <I>(
 	session: Session,
 	who: Principal<string>,
-	program: { readonly prepared: Prepared<I>; readonly gate: Gate; readonly children: ReadonlyArray<Child<I>> },
+	program: {
+		readonly prepared: Prepared<I>
+		readonly gate: Gate
+		readonly children: ReadonlyArray<Child<I>>
+	},
 	input: I,
 	snapshot: boolean,
 	end: "Commit" | "Measure"
@@ -841,7 +873,9 @@ const readTree = <I>(
 				const first = yield* round([
 					c.utility(depth > 0 || snapshot ? beginOf.snapshot : beginOf.read),
 					c.statement(p.name, p.text, prologue),
-					...(gate.tag === "Gated" ? [c.statement(gate.statement.name, gate.statement.text, [])] : []),
+					...(gate.tag === "Gated"
+						? [c.statement(gate.statement.name, gate.statement.text, [])]
+						: []),
 					c.statement(st.name, st.text, params),
 					...(depth === 0 ? closing() : [])
 				])
@@ -929,8 +963,14 @@ const readTree = <I>(
 const statementsAs = <I, O, R extends string>(
 	program: Read<I, O, R> | RoleRead<I, O, R>,
 	role: R
-): { readonly prepared: Prepared<I>; readonly gate: Gate; readonly children: ReadonlyArray<Child<I>> } =>
-	program.tag === "Read" ? program : { prepared: program.calls[role], gate: program.gate, children: [] }
+): {
+	readonly prepared: Prepared<I>
+	readonly gate: Gate
+	readonly children: ReadonlyArray<Child<I>>
+} =>
+	program.tag === "Read"
+		? program
+		: { prepared: program.calls[role], gate: program.gate, children: [] }
 
 /** Runs a read as `who`. */
 export const read = <I, O, R extends string>(
@@ -1236,7 +1276,16 @@ export const write = <I, O, Ks extends RefusalKeys, R extends string>(
 		const backs = yield* readBacksOf(program, input)
 		const facts = yield* factsOf(session)
 		yield* admit(program.footprint, facts.lockShare, input)
-		const ran = yield* transact(session, who, "write", ungated, call.statement, params, backs, "Commit")
+		const ran = yield* transact(
+			session,
+			who,
+			"write",
+			ungated,
+			call.statement,
+			params,
+			backs,
+			"Commit"
+		)
 		switch (ran.tag) {
 			case "Answered": {
 				const rows = ran.answers[2]?.rows ?? []
@@ -1258,9 +1307,8 @@ export const write = <I, O, Ks extends RefusalKeys, R extends string>(
 	})
 
 /** A transaction's share of the server's lock table, as the session's handshake read it: what `pack` packs a batch to. */
-export const lockShare: Effect.Effect<number, Stale | Unavailable, QueryDb | Deadline> = Effect.flatMap(QueryDb, (session) =>
-	Effect.map(factsOf(session), (facts) => facts.lockShare)
-)
+export const lockShare: Effect.Effect<number, Stale | Unavailable, QueryDb | Deadline> =
+	Effect.flatMap(QueryDb, (session) => Effect.map(factsOf(session), (facts) => facts.lockShare))
 
 /** One staging table's COPY, settled by the deadline. */
 const copied = (copy: Effect.Effect<void, StatementFailed>): Effect.Effect<Ran, never, Deadline> =>

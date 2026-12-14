@@ -3,6 +3,7 @@ import {
 	json,
 	QueryDb,
 	principal,
+	probeCache,
 	read,
 	readAtSnapshot,
 	write
@@ -831,3 +832,52 @@ export const situationOf = (outcome: Outcome, drawing: Drawing): Situation => {
 					: "unavailable, the server refused"
 	}
 }
+
+/** What the cache probe's two reads answer: two counts, one count twice, or a read of no row. */
+export type ProbeReads = "a bumped count" | "one count twice" | "no row"
+
+const probeRows: Readonly<
+	Record<
+		ProbeReads,
+		readonly [ReadonlyArray<ReadonlyArray<string>>, ReadonlyArray<ReadonlyArray<string>>]
+	>
+> = {
+	"a bumped count": [[["1"]], [["2"]]],
+	"one count twice": [[["1"]], [["1"]]],
+	"no row": [[], []]
+}
+
+/**
+ * The cache probe over a server whose two reads answer `reads`: passed, refused Unavailable `cache` (the binding caches
+ * reads), or a defect (a read of no row is the server's broken contract, never a probe passed).
+ */
+export const runProbe = (reads: ProbeReads): Effect.Effect<"passed" | "cache" | "defect"> =>
+	Effect.gen(function* () {
+		const record: Trace = { sent: [], silences: [], releases: [], cancels: [], background: [] }
+		const [first, second] = probeRows[reads]
+		let readsSeen = 0
+		const session = scripted((sent) => {
+			if (sent.name !== "s_probe_read") {
+				return ordinary(sent)
+			}
+			readsSeen += 1
+			return { tag: "Ok", command: "SELECT", rows: readsSeen === 1 ? first : second }
+		}, record)
+		const exit = yield* Effect.exit(
+			probeCache.pipe(
+				Deadline.within(Duration.millis(deadlineMillis)),
+				Effect.provideService(QueryDb, session)
+			)
+		)
+		return Exit.match(exit, {
+			onSuccess: () => "passed" as const,
+			onFailure: (cause) =>
+				cause.pipe(
+					Cause.findErrorOption,
+					Option.match({
+						onNone: () => "defect" as const,
+						onSome: (error) => (error.phase === "cache" ? ("cache" as const) : ("defect" as const))
+					})
+				)
+		})
+	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)
