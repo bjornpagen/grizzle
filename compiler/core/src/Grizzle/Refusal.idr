@@ -890,7 +890,6 @@ data Unimplemented : Type where
   ExistenceBeyondOneRegion : Unimplemented
   LetBindingPlanned : Unimplemented
   LetBindingRows : Unimplemented
-  ValuesListRead : Unimplemented
   CallRead : (function : String) -> Unimplemented
   OrderBeyondOneRegion : Unimplemented
   NearestFirstOrder : Unimplemented

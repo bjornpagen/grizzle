@@ -124,18 +124,19 @@ export
 nestOrdinal : SqlIdent
 nestOrdinal = spell (Fixed NestOrdinal)
 
-||| A relation parameter's rows as a FROM item under `alias`, its arrays one per attribute of `h` in order:
-||| `unnest(arrays) AS <alias>(columns)`, a child's parent rows (`RowsOfParent`) numbered:
+||| Rows read as column arrays as a FROM item under `alias`, its arrays one per attribute of `h` in order (a relation
+||| parameter's, bound by the statement, or a values list's constants, valuesArrays):
+||| `unnest(arrays) AS <alias>(columns)`, a child's parent rows (`OfRows RowsOfParent`) numbered:
 ||| `unnest(arrays) WITH ORDINALITY AS <alias>(columns, __ordinal)`. PostgreSQL's unnest expands an array of a
 ||| composite into the composite's attributes, so a sum's array (of its cell, Logical.SumCell) is unnested as its
 ||| cells' texts and each cell read back at its sum's domain, which judges it again:
 ||| `(SELECT <alias>.c::<sum> AS c, <alias>.d AS d, … FROM unnest($k::text[], …) AS <alias>(c, d, …)) AS <alias>`.
-||| Rows of no column are the planner's error (a relation parameter has a field per array).
+||| Rows of no column are the planner's error (a heading has an attribute per array).
 export
-paramRowsItem : {0 ar : Nat} -> CatalogRender r -> RowsSource -> (Heading r) -> List1 (SqlExpr ar NotNull) -> SqlIdent
+arraysItem : {0 ar : Nat} -> CatalogRender r -> RowsOrigin -> (Heading r) -> List1 (SqlExpr ar NotNull) -> SqlIdent
              -> List SqlIdent -> Outcome (FromItem ar)
-paramRowsItem cat src h arrays alias [] = Internal (MkIce InPlanRel (WasEmpty (EmptyOf MColumn) WholeInstallation))
-paramRowsItem {r} cat src h arrays alias cols@(c :: cs) =
+arraysItem cat src h arrays alias [] = Internal (MkIce InPlanRel (WasEmpty (EmptyOf MColumn) WholeInstallation))
+arraysItem {r} cat src h arrays alias cols@(c :: cs) =
   let tys = map attributeTy (attributes h) in
   Done (if any isSum tys
     then let unnested = FromUnnest (zipWith1 throughText arrays tys) alias columns
@@ -149,11 +150,13 @@ paramRowsItem {r} cat src h arrays alias cols@(c :: cs) =
   where
     columns : FnColumns
     columns = case src of
-      RowsOfParent => FnColsOrdinal (c ::: cs) nestOrdinal
-      RowsOfParam _ => FnCols (c :: cs)
-    numberItem : RowsSource -> List (SelectItem ar)
-    numberItem RowsOfParent = [SelectExpr (ECol alias nestOrdinal) (Labelled nestOrdinal)]
-    numberItem (RowsOfParam _) = []
+      OfRows RowsOfParent => FnColsOrdinal (c ::: cs) nestOrdinal
+      OfRows (RowsOfParam _) => FnCols (c :: cs)
+      OfConstants => FnCols (c :: cs)
+    numberItem : RowsOrigin -> List (SelectItem ar)
+    numberItem (OfRows RowsOfParent) = [SelectExpr (ECol alias nestOrdinal) (Labelled nestOrdinal)]
+    numberItem (OfRows (RowsOfParam _)) = []
+    numberItem OfConstants = []
     isSum : (ScalarTy r) -> Bool
     isSum (TySum _) = True
     isSum _ = False
@@ -166,6 +169,22 @@ paramRowsItem {r} cat src h arrays alias cols@(c :: cs) =
     readBack : SqlIdent -> (ScalarTy r) -> SelectItem ar
     readBack c t@(TySum _) = SelectExpr (ECast (ECol alias c) (sqlTypeOf cat.catSpell cat.sqlNames t)) (Labelled c)
     readBack c _ = SelectExpr (ECol alias c) (Labelled c)
+
+||| A values list's rows as column arrays, one per attribute of `h` in its order, each `ARRAY[lit, …]` of its column's
+||| literals at the attribute's type (an empty list's `'{}'::t[]`): constants the statement states, bound by no
+||| parameter, which arraysItem unnests as a relation parameter's arrays are. A heading of no attribute is the
+||| planner's error, as arraysItem's.
+export
+valuesArrays : {0 ar : Nat} -> CatalogRender r -> (h : Heading r) -> List (LitRow {r} (attributes h)) -> Outcome (List1 (SqlExpr ar NotNull))
+valuesArrays cat h rows = andThen (gatherAll column (columnsOf (attributes h) rows)) (\arrays => case arrays of
+    [] => Internal (MkIce InPlanRel (WasEmpty (EmptyOf MColumn) WholeInstallation))
+    (x :: xs) => Done (x ::: xs))
+  where
+    columnsOf : (fs : List (Attribute r)) -> List (LitRow {r} fs) -> List (ScalarTy r, List Literal)
+    columnsOf [] _ = []
+    columnsOf (f :: fs) rs = (attributeTy f, map (\(LitCons l _) => l) rs) :: columnsOf fs (map (\(LitCons _ rest) => rest) rs)
+    column : (ScalarTy r, List Literal) -> Outcome (SqlExpr ar NotNull)
+    column (t, ls) = mapOutcome (EArray (sqlTypeOf cat.catSpell cat.sqlNames t)) (gatherAll (sqlLit cat.catSpell cat.sqlNames t) ls)
 
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -264,7 +283,7 @@ record Enclosing {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
 relAlias : RegionRel {r} ip fv n -> Out SqlIdent
 relAlias rr = case rr.source of
   TableRel o _ _ => Right (aliasIdent o)
-  ParamArrays o _ => Right (aliasIdent o)
+  ArrayRows o _ => Right (aliasIdent o)
   DeltaRows o _ => Right (aliasIdent o)
   BuiltinRows o _ => Right (aliasIdent o)
   FencedRel sig _ => Right (fenceIdent sig.name)
@@ -287,7 +306,7 @@ colExpr {r} rg c =
         Missing => Left (ColumnNotExposed c.occurrence)
         Found n => Right (ECol (fenceIdent sig.name) (spell (FenceColumn (fromInteger (natToInteger n)))))
       TableRel o _ _ => own o rr
-      ParamArrays o _ => own o rr
+      ArrayRows o _ => own o rr
       ImportView o _ _ _ => own o rr
       DeltaRows o _ => own o rr
       BuiltinRows o _ => own o rr
@@ -451,7 +470,7 @@ mutual
         TableRel o _ q => Right (FromTable (Named q) (aliasIdent o))
         -- read as itself, never under OFFSET 0: PostgreSQL pushes the read's predicates into the barrier view (Plan.Node)
         ImportView o _ v _ => Right (FromTable (Named v) (aliasIdent o))
-        ParamArrays o rows => fromOutcome (rows.item st (aliasIdent o) (map snd rr.columns))
+        ArrayRows o rows => fromOutcome (rows.item st (aliasIdent o) (map snd rr.columns))
         DeltaRows o v => Right (FromUnnest (EVar v ::: []) (aliasIdent o) (FnCols (map snd rr.columns)))
         BuiltinRows o call => builtinItem (spellIn st (MkEnclosing rg :: outer)) (aliasIdent o) call
         FencedRel sig f => case sig.kind of
@@ -526,7 +545,10 @@ oneRowStatement {r} st shape sql cs lim offset =
 parentOccurrence : List (RegionRel ip fv n) -> Lookup OccId
 parentOccurrence [] = Missing
 parentOccurrence (rr :: rs) = case rr.source of
-  ParamArrays o rows => if rows.source == RowsOfParent then Found o else parentOccurrence rs
+  ArrayRows o rows => case rows.origin of
+    OfRows RowsOfParent => Found o
+    OfRows (RowsOfParam _) => parentOccurrence rs
+    OfConstants => parentOccurrence rs
   _ => parentOccurrence rs
 
 ||| The SQL aggregate of a grouped item's function over a group GROUP BY formed: count(*), or sum, avg, min or max of

@@ -800,7 +800,6 @@ unimplementedDoc ExistenceOverOtherTerm = "an existence test over a term other t
 unimplementedDoc ExistenceBeyondOneRegion = "existence tests over a term other than one match region"
 unimplementedDoc LetBindingPlanned = "a let binding"
 unimplementedDoc LetBindingRows = "a let binding's rows"
-unimplementedDoc ValuesListRead = "a VALUES list"
 unimplementedDoc (CallRead fn) = "a call of " <+> Quote (QName fn)
 unimplementedDoc OrderBeyondOneRegion = "an order over a term other than one match region"
 unimplementedDoc NearestFirstOrder = "a nearest-first order"

@@ -365,14 +365,20 @@ callArgs (CallSplitLast t _) = [t]
 callArgs (CallTokens t) = [t]
 callArgs (CallSeries l h) = [l, h]
 
-||| A relation parameter's rows as a FROM item (Plan.Project's paramRowsItem over its column arrays), spelled under the
-||| statement that binds them (its `stmtParam`), its alias and columns, so a plan holds no statement's parameter
-||| numbering and no parameter name. `source` is whose rows they are: a nested read child's parent rows are numbered
-||| (Plan.Project.nestOrdinal), and its statement reads that number off this occurrence.
+||| Whose rows an array scan reads: a relation parameter's or a nested read child's parent rows (`OfRows`), bound by
+||| the statement, or a values list's, its constants written in the statement (`OfConstants`).
+public export
+data RowsOrigin = OfRows RowsSource | OfConstants
+
+||| Rows read as column arrays, as a FROM item (Plan.Project's arraysItem): a relation parameter's, spelled under the
+||| statement that binds them (its `stmtParam`), or a values list's constants as array literals; its alias and columns,
+||| so a plan holds no statement's parameter numbering and no parameter name. `origin` is whose rows they are: a nested
+||| read child's parent rows are numbered (Plan.Project.nestOrdinal), and its statement reads that number off this
+||| occurrence.
 public export
 record RowsSpell (0 r : Roster) where
   constructor MkRowsSpell
-  source : RowsSource
+  origin : RowsOrigin
   item : {0 a : Nat} -> (StatementSpelling r) a -> (alias : SqlIdent) -> (columns : List SqlIdent) -> Outcome (FromItem a)
 
 ||| What a region reading a fence knows of it: its kind, its plan name and the columns it exposes (occurrence and name,
@@ -442,8 +448,8 @@ data ImportRead : (0 relation : QualName) -> Type where
   KeyedImport : QualIdent -> ImportRead relation
   WholeImport : (0 declared : ScanDeclared relation) -> ImportRead relation
 
-||| What a region's relation reads: a table, the rows of a relation parameter (`unnest` of its column arrays, as its
-||| statement binds them), or a write function's captured
+||| What a region's relation reads: a table, rows read as column arrays (`unnest` of a relation parameter's arrays, as
+||| its statement binds them, or of a values list's constants), or a write function's captured
 ||| delta of a relation (`unnest(<variable>)`, Name's delta variable, spelled by the region builder), each a relation
 ||| occurrence with a statement-unique `occurrence` from which its alias is spelled (Name), so no advice target ever
 ||| needs an occurrence number and none can match a callee's query; or fence `fence` of the problem, one of the `fv`
@@ -452,7 +458,7 @@ data ImportRead : (0 relation : QualName) -> Type where
 public export
 data RelSource : {0 r : Roster} -> (fv : Nat) -> Type where
   TableRel : (occurrence : OccId) -> (relation : QualName) -> (spelled : QualIdent) -> RelSource {r} fv
-  ParamArrays : (occurrence : OccId) -> (rows : (RowsSpell r)) -> RelSource {r} fv
+  ArrayRows : (occurrence : OccId) -> (rows : (RowsSpell r)) -> RelSource {r} fv
   DeltaRows : (occurrence : OccId) -> (variable : SqlIdent) -> RelSource {r} fv
   FencedRel : (sig : FenceSig) -> (fence : Fin fv) -> RelSource {r} fv
   ||| A set-returning builtin's rows, `ROWS FROM (...) AS g_<occurrence>(columns)` joined below the relations its
@@ -497,13 +503,13 @@ record TableSeek {0 s : CheckedSchema} (0 ip : IndexPlan s) (0 relation : QualNa
   shape : SeekShape
 
 ||| A relation's scan, by PostgreSQL's plan node, as its source admits it: a table by an index seek of its own, a
-||| relation parameter's arrays or a delta by a values scan, a fence by a CTE or subquery scan of that fence, an import
+||| column arrays (a relation parameter's or a values list's) or a delta by a values scan, a fence by a CTE or subquery scan of that fence, an import
 ||| by a subquery scan of its view. No sequential scan stands: every table is read through a planned seek, a constant
 ||| one included (a two-page seek, never chosen from statistics).
 public export
 data ScanFor : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (0 source : RelSource {r} fv) -> Type where
   IndexScan : TableSeek ip relation -> ScanFor {r} ip (TableRel occurrence relation table)
-  ValuesScan : ScanFor {r} ip (ParamArrays occurrence rows)
+  ValuesScan : ScanFor {r} ip (ArrayRows occurrence rows)
   DeltaScan : ScanFor {r} ip (DeltaRows occurrence variable)
   FencedScan : ScanFor {r} ip (FencedRel sig fence)
   ||| A builtin's rows, by a function scan of its call under each row of the relations it needs.
@@ -515,7 +521,7 @@ data ScanFor : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -
 public export
 liftSource : (Fin a -> Fin b) -> RelSource {r} a -> RelSource {r} b
 liftSource _ (TableRel o rg s) = TableRel o rg s
-liftSource _ (ParamArrays o rs) = ParamArrays o rs
+liftSource _ (ArrayRows o rs) = ArrayRows o rs
 liftSource _ (DeltaRows o v) = DeltaRows o v
 liftSource g (FencedRel sig f) = FencedRel sig (g f)
 liftSource _ (BuiltinRows o c) = BuiltinRows o c

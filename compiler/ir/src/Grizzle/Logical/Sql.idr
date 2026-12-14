@@ -149,6 +149,7 @@ decimalSql x = case unpack x of
           else ice (Unadmitted (AdmittedDecimal WholeInstallation))
       _ => ice (Unadmitted (AdmittedDecimal WholeInstallation))
 
+export
 sqlLit : {0 ar : Nat} -> RosterSpell r -> SqlNames -> ScalarTy r -> Literal -> Outcome (SqlExpr ar NotNull)
 sqlLit sp ns t@(TyEnum d) v = case v of
     LitText x => handle x

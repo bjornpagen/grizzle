@@ -108,12 +108,13 @@ record PlannedRel {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (h :
   nextFree : Bits32
 
 ||| What one atom of a region reads, for this slice: a table, by its stored relation's reference (a derived relation's
-||| is a DerivedRef, never one: no table holds its rows), a rows parameter, a let's rows (by its position, read as the statement
-||| fence its body is laid as), or a form this slice does not plan.
+||| is a DerivedRef, never one: no table holds its rows), a rows parameter, a values list's constant rows, a let's rows (by
+||| its position, read as the statement fence its body is laid as), or a form this slice does not plan.
 public export
 data AtomRead : (0 r : Roster) -> Type where
   TableRead : RelRef {r} hd -> (AtomRead r)
   RowsRead : RowsSource -> (Heading r) -> (AtomRead r)
+  ValuesRead : (h : Heading r) -> List (LitRow {r} (attributes h)) -> (AtomRead r)
   ||| A set-returning builtin after `before` atoms of its region, its arguments over their rows.
   BuiltinRead : (before : Nat) -> Builtin {r} ctx f -> (AtomRead r)
   LetRead : (position : Nat) -> (Heading r) -> (AtomRead r)
@@ -127,7 +128,7 @@ atomRead (AtomRel ref) = TableRead ref
 atomRead (AtomDerived _) = OtherRead DerivedReadByName
 atomRead (AtomRows p hd) = RowsRead p hd
 atomRead (AtomLet hd ix) = LetRead (letPos ix) hd
-atomRead (AtomValues _ _) = OtherRead ValuesListRead
+atomRead (AtomValues h rows) = ValuesRead h rows
 atomRead (AtomCall fn _ _) = OtherRead (CallRead fn)
 
 export
@@ -140,6 +141,7 @@ export
 headingOfRead : (AtomRead r) -> Lookup (Heading r)
 headingOfRead (TableRead (MkRelRef _ hd _ _)) = Found hd
 headingOfRead (RowsRead _ hd) = Found hd
+headingOfRead (ValuesRead hd _) = Found hd
 headingOfRead (BuiltinRead _ b) = Found (builtinHeading (fnOfBuiltin b))
 headingOfRead (LetRead _ hd) = Found hd
 headingOfRead (OtherRead _) = Missing
@@ -464,10 +466,11 @@ columnIdent : AttrName -> SqlIdent
 columnIdent u = spell (attrColumn u)
 
 ||| The names a read's columns are spelled by, in its heading's order, as relOf names its relation's columns: a table's
-||| catalogue attributes, a rows parameter's, a builtin's and a let's heading's own.
+||| catalogue attributes, a rows parameter's, a values list's, a builtin's and a let's heading's own.
 namesOf : (CatalogRender r) -> (AtomRead r) -> List SqlIdent
 namesOf cat (TableRead (MkRelRef _ h _ _)) = map (\a => catAttribute cat a.attributeName) h.attributes
 namesOf _ (RowsRead _ h) = map (\a => columnIdent a.attributeName) h.attributes
+namesOf _ (ValuesRead h _) = map (\a => columnIdent a.attributeName) h.attributes
 namesOf {r} _ (BuiltinRead _ b) = map (\a => columnIdent a.attributeName) (builtinHeading {r} (fnOfBuiltin b)).attributes
 namesOf _ (LetRead _ h) = map (\a => columnIdent a.attributeName) h.attributes
 namesOf _ (OtherRead _) = []
@@ -828,7 +831,7 @@ addTests {r} {fv} inp base sizes n occOf columnsOf predBase relBase tests =
                               let own = \o, p => if o == occ then mapOutcome (ECol (aliasIdent o)) (columnAt cols p)
                                                  else Internal (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)) in
                               andThen (st0.stmtParam (rowsKey param) (ParamRows h)) (\arrays =>
-                                andThen (paramRowsItem inp.catalogue param h arrays (aliasIdent occ) cols) (\item =>
+                                andThen (arraysItem inp.catalogue (OfRows param) h arrays (aliasIdent occ) cols) (\item =>
                                 mapOutcome (\ws => existsBody item (map Holds ws))
                                   (gatherAll (exprSql (renderBound (MkSqlRender inp.catalogue st0) (S st.depth) occ' own)) t.conj)))) in
                 Right ({ constants := [Testing test] } noTests, nx')
@@ -850,7 +853,7 @@ addTests {r} {fv} inp base sizes n occOf columnsOf predBase relBase tests =
             case sized (sz.atomRows j) of
               Left why => Left why
               Right visits =>
-                Right (MkDraftRel (ParamArrays occ (MkRowsSpell param (\st0, al, cs => andThen (st0.stmtParam (rowsKey param) (ParamRows h)) (\arrays => paramRowsItem inp.catalogue param h arrays al cs)))) h (map (\c => (occ, c)) cols)
+                Right (MkDraftRel (ArrayRows occ (MkRowsSpell (OfRows param) (\st0, al, cs => andThen (st0.stmtParam (rowsKey param) (ParamRows h)) (\arrays => arraysItem inp.catalogue (OfRows param) h arrays al cs)))) h (map (\c => (occ, c)) cols)
                          (MkNonEmpty (MkDraftAccess ValuesScan [] visits []) []))
 
           correlated : Stack -> RegionSize -> List (SomeRead r) -> (Nat -> List Bits32 -> Bool) -> List1 Nat
@@ -1162,8 +1165,15 @@ planRegionOf {r} inp base facts hd atoms sel proj sob want limit sizes tests =
     relOf f _ n reads locals crossing occOf (i, RowsRead p h) =
       let occ = occOf i
           visits = boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses
-       in map (\names => MkDraftRel (ParamArrays occ (MkRowsSpell p (\st, al, cs => andThen (st.stmtParam (rowsKey p) (ParamRows h)) (\arrays => paramRowsItem inp.catalogue p h arrays al cs)))) h (map (\c => (occ, c)) names)
+       in map (\names => MkDraftRel (ArrayRows occ (MkRowsSpell (OfRows p) (\st, al, cs => andThen (st.stmtParam (rowsKey p) (ParamRows h)) (\arrays => arraysItem inp.catalogue (OfRows p) h arrays al cs)))) h (map (\c => (occ, c)) names)
                              (MkNonEmpty (MkDraftAccess ValuesScan [] visits []) []))
+              (paramColumns h)
+    -- a values list: its constants unnested as a rows parameter's arrays are, written in the statement, at most as many
+    -- rows as it lists
+    relOf _ _ _ _ _ _ occOf (i, ValuesRead h rows) =
+      let occ = occOf i
+       in map (\names => MkDraftRel (ArrayRows occ (MkRowsSpell OfConstants (\_, al, cs => andThen (valuesArrays inp.catalogue h rows) (\arrays => arraysItem inp.catalogue OfConstants h arrays al cs)))) h (map (\c => (occ, c)) names)
+                             (MkNonEmpty (MkDraftAccess ValuesScan [] (atMost (length rows)) []) []))
               (paramColumns h)
     -- a builtin: its call over the atoms before it (its arguments spelled over their rows, row j atom k - 1 - j), one
     -- function scan under each row of the atoms its arguments read (`needs`), at most one row a probe for rest and

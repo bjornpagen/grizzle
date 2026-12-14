@@ -64,11 +64,11 @@ failing "Mismatch between: PrimaryKeyIndex and PlannedIndex [] []."
 
 ||| A relation parameter's rows read by a values scan.
 valuesOfParameter : {0 s : CheckedSchema} -> {a : Decl (envOf s) KRelation} -> {ca : Column s a} -> {rows : (RowsSpell r)}
-                 -> ScanFor {r} (PlanA a ca) (ParamArrays (MkOccId 0) rows)
+                 -> ScanFor {r} (PlanA a ca) (ArrayRows (MkOccId 0) rows)
 valuesOfParameter = ValuesScan
 
 -- bug B09 (control valuesOfParameter): a table read with no index seek (a values scan standing for a sequential scan)
-failing "Mismatch between: ParamArrays ?occurrence ?rows and TableRel (MkOccId 0) TableA SpelledA."
+failing "Mismatch between: ArrayRows ?occurrence ?rows and TableRel (MkOccId 0) TableA SpelledA."
   tableReadByValues : {0 s : CheckedSchema} -> {a : Decl (envOf s) KRelation} -> {ca : Column s a}
                    -> ScanFor {r} (PlanA a ca) (TableRel (MkOccId 0) TableA SpelledA)
   tableReadByValues = ValuesScan
