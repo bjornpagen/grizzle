@@ -35,7 +35,7 @@ expect() {
 succeeds() { local role=$1 sql=$2; if [ "$role" = - ]; then P -c "$sql" > /dev/null; else P -c "SET ROLE $role" -c "$sql" > /dev/null; fi; }
 
 for k in $M $A $C $Q; do sed "s/@KEY@/$k/g" "$here/pg19-generations-internals.sql" | P -v key=$k -v internals=__grizzle_$k; done
-P <<- SQL
+P > /dev/null <<- SQL
 	CREATE ROLE ${A}_rollup LOGIN; CREATE ROLE ${A}_staff LOGIN; CREATE ROLE ${C}_rollup LOGIN;
 	CREATE ROLE ${M}_rel_${A}_rollup NOLOGIN; CREATE ROLE ${M}_rel_${C}_rollup NOLOGIN; CREATE ROLE ${M}_maintainer NOLOGIN;
 	GRANT ${M}_rel_${A}_rollup TO ${A}_rollup; GRANT ${M}_rel_${C}_rollup TO ${C}_rollup;
@@ -84,20 +84,17 @@ P <<- SQL
 	ANALYZE;
 	-- histories: each installation its own, keyed by its declared key; manifests: metis publishes g1, analytics and
 	-- checks pin it; a contract id digests the interface and every pin
-	INSERT INTO __grizzle_$M.installation VALUES ('$M', '0000_init', 'serving', '\x6d31', '{}', '{1}', 'none');
-	INSERT INTO __grizzle_$M.migration_history VALUES (0, '0000_init', '\x01', '\x6d31');
+	SELECT __grizzle_$M.install('$M', '0000_init', '\x01', '\x6d31', 'none');
 	INSERT INTO __grizzle_$M.binding_manifest VALUES
-	  ('\x6d31', '$M', 'issuing', 'issueditem', 1, pg_temp.def('${M}_issuing.issueditem_g1')),
-	  ('\x6d31', '$M', 'pantry', 'itemobjective', 1, pg_temp.def('${M}_pantry.itemobjective_g1'));
-	INSERT INTO __grizzle_$Q.installation VALUES ('$Q', '0000_init', 'serving', '\x7131', '{}', '{1}', 'none');
-	INSERT INTO __grizzle_$Q.migration_history VALUES (0, '0000_init', '\x01', '\x7131');
+	  ('\x6d31', 'pin', '$M', 'issuing', 'issueditem', 1, pg_temp.def('${M}_issuing.issueditem_g1')),
+	  ('\x6d31', 'pin', '$M', 'pantry', 'itemobjective', 1, pg_temp.def('${M}_pantry.itemobjective_g1'));
+	-- qti: the Next-native baseline over the v1 head the one-shot conversion hands over (PS-1280 timeback 2_f, 565d1915)
+	SELECT __grizzle_$Q.adopt('$Q', '2_f', '\x565d1915be1440f3a98010c92bc61d0912dbf84302d575e27730ce320c6120fb', sha256('frozen qti'::bytea), '0000_baseline', '\x0b', '\x7131', 'none');
 	CREATE TABLE pg_temp.pins AS SELECT * FROM __grizzle_$M.binding_manifest;
-	INSERT INTO __grizzle_$A.installation SELECT '$A', '0000_init', 'serving', sha256(string_agg(owner || layer || relation || generation || encode(definition, 'hex'), ',' ORDER BY owner, layer, relation)::bytea), '{}', '{1}', 'den' FROM pg_temp.pins;
-	INSERT INTO __grizzle_$A.migration_history SELECT 0, '0000_init', '\x01', contract FROM __grizzle_$A.installation;
-	INSERT INTO __grizzle_$A.binding_manifest SELECT i.contract, p.owner, p.layer, p.relation, p.generation, p.definition FROM __grizzle_$A.installation i, pg_temp.pins p;
-	INSERT INTO __grizzle_$C.installation SELECT '$C', '0000_init', 'serving', '\x6331', '{}', '{1}', 'none';
-	INSERT INTO __grizzle_$C.migration_history VALUES (0, '0000_init', '\x01', '\x6331');
-	INSERT INTO __grizzle_$C.binding_manifest SELECT '\x6331', owner, layer, relation, generation, definition FROM pg_temp.pins;
+	SELECT __grizzle_$A.install('$A', '0000_init', '\x01', (SELECT sha256(string_agg(owner || layer || relation || generation || encode(definition, 'hex'), ',' ORDER BY owner, layer, relation)::bytea) FROM pg_temp.pins), 'den');
+	INSERT INTO __grizzle_$A.binding_manifest SELECT i.contract, 'pin', p.owner, p.layer, p.relation, p.generation, p.definition FROM __grizzle_$A.installation i, pg_temp.pins p;
+	SELECT __grizzle_$C.install('$C', '0000_init', '\x01', '\x6331', 'none');
+	INSERT INTO __grizzle_$C.binding_manifest SELECT '\x6331', 'pin', owner, layer, relation, generation, definition FROM pg_temp.pins;
 SQL
 AC=$(P -Atc "SELECT encode(contract, 'hex') FROM __grizzle_$A.installation")
 REPORT="SELECT s.cohort, i.sitting, i.position, encode(i.package, 'hex') AS package, i.path, o.objective
@@ -133,7 +130,7 @@ succeeds ${A}_rollup "$REPORT" && pass "rollup reads the export"
 d=$(expect 42501 - ${A}_staff "SELECT count(*) FROM ${M}_issuing.issueditem_g1") && pass "staff (not released) refused 42501" || fail "staff read an unreleased export"
 d=$(expect GZ801 not-released - "SET SESSION AUTHORIZATION ${C}_rollup; SELECT __grizzle_$A.lease_binding('\\x$AC', 'forged')") && pass "a login of another installation (checks, released to the same views) cannot lease analytics's contract: GZ801 $d" || fail "cross-installation lease"
 d=$(expect GZ801 not-released - "SET SESSION AUTHORIZATION ${A}_staff; SELECT __grizzle_$A.lease_binding('\\x$AC', 'img-staff')") && pass "lease as staff: GZ801 $d" || fail "staff leased"
-P -c "INSERT INTO __grizzle_$A.binding_manifest VALUES ('\\x$AC', '$Q', 'issuing', 'issueditem', 1, (SELECT definition FROM __grizzle_$M.binding_manifest WHERE relation = 'issueditem'))"
+P -c "INSERT INTO __grizzle_$A.binding_manifest VALUES ('\\x$AC', 'pin', '$Q', 'issuing', 'issueditem', 1, (SELECT definition FROM __grizzle_$M.binding_manifest WHERE relation = 'issueditem'))"
 d=$(expect GZ801 wrong-owner - "SET SESSION AUTHORIZATION ${A}_rollup; SELECT __grizzle_$A.lease_binding('\\x$AC', 'img-1')") && pass "equally shaped view of the wrong owner (qti) pinned: GZ801 $d" || fail "wrong owner leased"
 P -c "DELETE FROM __grizzle_$A.binding_manifest WHERE owner = '$Q'"
 P -c "UPDATE __grizzle_$A.binding_manifest SET generation = 5 WHERE relation = 'issueditem'"
@@ -172,10 +169,10 @@ P > /dev/null <<- SQL
 	GRANT SELECT ON ${M}_issuing.issueditem_g2, ${M}_pantry.itemobjective_g2 TO ${M}_rel_${A}_rollup, ${M}_rel_${C}_rollup;
 	BEGIN;
 	SELECT __grizzle_$M.append('$M', '0000_init', '0000_init', '\x01', '0001_g2', '\x02', '\x6d32');
-	INSERT INTO __grizzle_$M.binding_manifest SELECT '\x6d32', owner, layer, relation, generation, definition FROM __grizzle_$M.binding_manifest WHERE contract = '\x6d31';
+	INSERT INTO __grizzle_$M.binding_manifest SELECT '\x6d32', 'pin', owner, layer, relation, generation, definition FROM __grizzle_$M.binding_manifest WHERE contract = '\x6d31';
 	INSERT INTO __grizzle_$M.binding_manifest VALUES
-	  ('\x6d32', '$M', 'issuing', 'issueditem', 2, sha256(convert_to(pg_get_viewdef('${M}_issuing.issueditem_g2'), 'UTF8'))),
-	  ('\x6d32', '$M', 'pantry', 'itemobjective', 2, sha256(convert_to(pg_get_viewdef('${M}_pantry.itemobjective_g2'), 'UTF8')));
+	  ('\x6d32', 'pin', '$M', 'issuing', 'issueditem', 2, sha256(convert_to(pg_get_viewdef('${M}_issuing.issueditem_g2'), 'UTF8'))),
+	  ('\x6d32', 'pin', '$M', 'pantry', 'itemobjective', 2, sha256(convert_to(pg_get_viewdef('${M}_pantry.itemobjective_g2'), 'UTF8')));
 	UPDATE __grizzle_$M.installation SET contract = '\x6d32', generations = '{1,2}';
 	COMMIT;
 SQL
@@ -193,7 +190,7 @@ move() {
 	P > /dev/null <<- SQL
 		BEGIN;
 		SELECT __grizzle_$c.append('$c', '0000_init', '0000_init', '\x01', '0001_g2', '\x02', '\x$new');
-		INSERT INTO __grizzle_$c.binding_manifest SELECT '\x$new', owner, layer, relation, 2, definition FROM __grizzle_$M.binding_manifest WHERE contract = '\x6d32' AND generation = 2;
+		INSERT INTO __grizzle_$c.binding_manifest SELECT '\x$new', 'pin', owner, layer, relation, 2, definition FROM __grizzle_$M.binding_manifest WHERE contract = '\x6d32' AND generation = 2;
 		UPDATE __grizzle_$c.installation SET contract = '\x$new', rollback = ARRAY['\x$old'::bytea];
 		SELECT __grizzle_$c.check_pins('\x$new', '${c}_rollup');
 		COMMIT;
@@ -239,20 +236,20 @@ P > /dev/null <<- SQL
 	CREATE VIEW ${M}_issuing.issueditem_g3 AS SELECT sitting, position, package, path, scoredat FROM ${M}_issuing.issued;
 	GRANT SELECT ON ${M}_pantry.itemobjective_g3, ${M}_issuing.issueditem_g3 TO ${M}_rel_${C}_rollup, ${M}_rel_${A}_rollup;
 	BEGIN;
-	INSERT INTO __grizzle_$M.binding_manifest SELECT '\x6d33', owner, layer, relation, generation, definition FROM __grizzle_$M.binding_manifest WHERE contract = '\x6d32';
-	INSERT INTO __grizzle_$M.binding_manifest VALUES ('\x6d33', '$M', 'pantry', 'itemobjective', 3, sha256(convert_to(pg_get_viewdef('${M}_pantry.itemobjective_g3'), 'UTF8'))),
-	  ('\x6d33', '$M', 'issuing', 'issueditem', 3, sha256(convert_to(pg_get_viewdef('${M}_issuing.issueditem_g3'), 'UTF8')));
+	INSERT INTO __grizzle_$M.binding_manifest SELECT '\x6d33', 'pin', owner, layer, relation, generation, definition FROM __grizzle_$M.binding_manifest WHERE contract = '\x6d32';
+	INSERT INTO __grizzle_$M.binding_manifest VALUES ('\x6d33', 'pin', '$M', 'pantry', 'itemobjective', 3, sha256(convert_to(pg_get_viewdef('${M}_pantry.itemobjective_g3'), 'UTF8'))),
+	  ('\x6d33', 'pin', '$M', 'issuing', 'issueditem', 3, sha256(convert_to(pg_get_viewdef('${M}_issuing.issueditem_g3'), 'UTF8')));
 	SELECT __grizzle_$M.append('$M', '0000_init', '0001_g2', '\x02', '0002_g3', '\x03', '\x6d33');
 	UPDATE __grizzle_$M.installation SET contract = '\x6d33', generations = '{2,3}';
 	COMMIT;
 SQL
-P -c "SELECT __grizzle_$C.append('$C', '0000_init', '0001_g2', '\x02', '0002_g3', '\x03', '\x6333')" -c "UPDATE __grizzle_$C.installation SET contract = '\x6333'" -c "INSERT INTO __grizzle_$C.binding_manifest SELECT '\x6333', owner, layer, relation, 3, definition FROM __grizzle_$M.binding_manifest WHERE contract = '\x6d33' AND generation = 3" \
+P -c "SELECT __grizzle_$C.append('$C', '0000_init', '0001_g2', '\x02', '0002_g3', '\x03', '\x6333')" -c "UPDATE __grizzle_$C.installation SET contract = '\x6333'" -c "INSERT INTO __grizzle_$C.binding_manifest SELECT '\x6333', 'pin', owner, layer, relation, 3, definition FROM __grizzle_$M.binding_manifest WHERE contract = '\x6d33' AND generation = 3" \
 	-c "DELETE FROM __grizzle_$C.binding_manifest WHERE contract <> '\x6333'" -c "UPDATE __grizzle_$A.installation SET rollback = '{}'" > /dev/null
 P -c "UPDATE __grizzle_$A.binding_manifest m SET generation = 3, definition = x.definition FROM __grizzle_$M.binding_manifest x WHERE x.contract = '\x6d33' AND x.generation = 3 AND x.relation = m.relation AND m.generation = 2 AND m.contract = (SELECT contract FROM __grizzle_$A.installation)" > /dev/null
 # binder first: checks' migrate pins g2 and holds its transaction; retire waits on the exporter row, then sees the pin
 bind_g2="BEGIN; INSERT INTO __grizzle_$C.migration_history SELECT max(ordinal) + 1, '0003_back_' || max(ordinal), '\x04', '\x6334' FROM __grizzle_$C.migration_history;
   UPDATE __grizzle_$C.installation SET contract = '\x6334';
-  INSERT INTO __grizzle_$C.binding_manifest SELECT '\x6334', owner, layer, relation, 2, definition FROM __grizzle_$M.binding_manifest WHERE contract = '\x6d33' AND generation = 2;
+  INSERT INTO __grizzle_$C.binding_manifest SELECT '\x6334', 'pin', owner, layer, relation, 2, definition FROM __grizzle_$M.binding_manifest WHERE contract = '\x6d33' AND generation = 2;
   SELECT __grizzle_$C.check_pins('\x6334', '${C}_rollup'); SELECT pg_sleep(1); COMMIT;"
 ( P -c "$bind_g2" > /dev/null 2>&1 ) & bg=$!; sleep 0.3
 d=$(expect GZ803 - - "SELECT __grizzle_$M.retire(2)"); wait $bg
@@ -267,7 +264,7 @@ d=$(expect GZ801 not-live - "$bind_g2") || fail "the binding committed under a r
 echo "== 5. a failed migration recovers; replay and identity"
 head=$(P -Atc "SELECT max(ordinal) || ' ' || count(*) FROM __grizzle_$A.binding_manifest, __grizzle_$A.migration_history")
 out=$(P -c "BEGIN" -c "SELECT __grizzle_$A.append('$A', '0000_init', '0001_g2', '\x02', '0002_more', '\x03', '\x0003')" \
-	-c "INSERT INTO __grizzle_$A.binding_manifest VALUES ('\x0003', '$M', 'pantry', 'itemobjective', 2, '\x00')" \
+	-c "INSERT INTO __grizzle_$A.binding_manifest VALUES ('\x0003', 'pin', '$M', 'pantry', 'itemobjective', 2, '\x00')" \
 	-c "SELECT 1 / 0" -c "COMMIT" 2>&1 || true)
 [ "$(P -Atc "SELECT max(ordinal) || ' ' || count(*) FROM __grizzle_$A.binding_manifest, __grizzle_$A.migration_history")" = "$head" ] \
 	&& pass "a migration failing mid-transaction leaves history and manifest as they were" || fail "partial migration left state"
@@ -280,6 +277,33 @@ P -c "CREATE SCHEMA ${A}_extra" -c "CREATE TABLE ${A}_extra.top (k text PRIMARY 
 P -c "SELECT __grizzle_$A.append('$A', '0000_init', '0002_more', '\x03', '0003_layer', '\x05', '\x0005')" > /dev/null \
 	&& [ "$(P -Atc "SELECT count(*) FROM pg_namespace WHERE nspname LIKE '\\_\\_grizzle\\_${A}%'")" = 1 ] && pass "a new top layer under the same key appends to the same history (one history)"
 d=$(expect 3F000 - - "SELECT __grizzle_extra.append('extra', '0000_init', '0002_more', '\x03', '0003_layer', '\x05', '\x0005')") && pass "control: identity from the top layer ('extra') finds no history (3F000): a fresh install would fork the history" || fail "layer identity found a history"
+
+P -c "UPDATE __grizzle_$C.installation SET contract = '\\x00'" > /dev/null
+d=$(expect GZ802 - - "SELECT __grizzle_$C.append('$C', '0000_init', '0002_g3', '\\x03', '0004_after_drift', '\\x05', '\\x6335')") && pass "a contract changed outside migrate is drift: the next append refused: $d" || fail "drift appended"
+P -c "UPDATE __grizzle_$C.installation SET contract = '\\x6333'" > /dev/null
+echo "== 7. clean installs and the native baseline (CUTOVER-3 P2)"
+[ "$(P -Atc "SELECT string_agg(ordinal || ':' || folder || ':' || encode(snapshot, 'hex'), ' ' ORDER BY ordinal) FROM __grizzle_$Q.migration_history")" = "0:2_f:565d1915be1440f3a98010c92bc61d0912dbf84302d575e27730ce320c6120fb 1:0000_baseline:0b" ] \
+	&& pass "qti's Next history begins at the v1 head it binds (2_f, 565d1915...), then its native baseline" || fail "qti baseline history wrong"
+P -c "SELECT __grizzle_$Q.append('$Q', '2_f', '0000_baseline', '\x0b', '0001_next', '\x0c', '\x7132')" > /dev/null && pass "a Next migration follows the baseline"
+d=$(expect GZ802 - - "SELECT __grizzle_$Q.append('$Q', '2_f', '2_f', '\x565d1915be1440f3a98010c92bc61d0912dbf84302d575e27730ce320c6120fb', '0002_x', '\x0d', '\x7133')") && pass "a migration from the v1 head itself (skipping the baseline) refused: $d" || fail "baseline skipped"
+d=$(expect GZ802 - - "SELECT __grizzle_$Q.append('$Q', '1_init', '0001_next', '\x0c', '0002_x', '\x0d', '\x7133')") && pass "a history from another v1 folder refused: $d" || fail "other history admitted"
+d=$(expect GZ802 - - "SELECT __grizzle_$Q.adopt('$Q', '2_f', '\x565d1915be1440f3a98010c92bc61d0912dbf84302d575e27730ce320c6120fb', sha256('frozen qti'::bytea), '0000_baseline', '\x0b', '\x7131', 'none')") && pass "a second baseline over the history refused: $d" || fail "baseline twice"
+d=$(expect GZ802 - - "SELECT __grizzle_$M.install('$M', '0000_init', '\x01', '\x6d31', 'none')") && pass "a fresh install over metis's history refused: $d" || fail "fresh over history"
+d=$(expect GZ802 - - "SELECT __grizzle_$Q.adopt('$M', '2_f', '\x565d', sha256('x'::bytea), '0000_baseline', '\x0b', '\x7131', 'none')") && pass "a baseline naming another key refused: $d" || fail "foreign baseline"
+P -c "CREATE SCHEMA __grizzle_fresh$run" > /dev/null
+sed "s/@KEY@/fresh$run/g" "$here/pg19-generations-internals.sql" | sed '/^CREATE SCHEMA/d' | P -v key=fresh$run -v internals=__grizzle_fresh$run > /dev/null
+d=$(expect GZ802 - - "SELECT __grizzle_fresh$run.adopt('fresh$run', '2_f', '\x565d', sha256('x'::bytea), '0000_baseline', '\x0b', '\x0e', 'none')") && pass "a baseline binding a head that is no SHA-256 digest refused: $d" || fail "short head admitted"
+P -c "SELECT __grizzle_fresh$run.install('fresh$run', '0000_init', '\x01', '\x0f', 'none')" > /dev/null && [ "$(P -Atc "SELECT count(*) FROM __grizzle_fresh$run.migration_history")" = 1 ] && pass "a fresh install writes one history row at its first folder"
+P -c "SET client_min_messages = warning" -c "DROP SCHEMA __grizzle_fresh$run CASCADE" > /dev/null
+
+echo "== 8. plan verdicts in the manifest (lead ruling: no fifth table)"
+AC2=$(P -Atc "SELECT encode(contract, 'hex') FROM __grizzle_$A.installation")
+P -c "INSERT INTO __grizzle_$A.binding_manifest VALUES ('\\x$AC2', 'case', '$A', '${A}_rollup', 's_report', 0, sha256('SELECT report'::bytea))" > /dev/null
+d=$(expect GZ801 unverified - "SET SESSION AUTHORIZATION ${A}_rollup; SELECT __grizzle_$A.lease_binding('\\x$AC2', 'img-v')") && pass "an expected plan case with no verdict refuses the lease: GZ801 $d" || fail "unverified leased"
+P -c "INSERT INTO __grizzle_$A.binding_manifest VALUES ('\\x$AC2', 'verdict', '$A', '${A}_rollup', 's_report', 0, sha256('SELECT report v2'::bytea))" > /dev/null
+d=$(expect GZ801 unverified - "SET SESSION AUTHORIZATION ${A}_rollup; SELECT __grizzle_$A.lease_binding('\\x$AC2', 'img-v')") && pass "a verdict of another statement text does not verify it: GZ801 $d" || fail "stale verdict verified"
+P -c "UPDATE __grizzle_$A.binding_manifest SET definition = sha256('SELECT report'::bytea) WHERE fact = 'verdict'" > /dev/null
+succeeds - "SET SESSION AUTHORIZATION ${A}_rollup; SELECT __grizzle_$A.lease_binding('\\x$AC2', 'img-v')" && pass "control: with its verdict the lease succeeds"
 
 echo "== 6. timings and plan (analytics_rollup, prepared report, case D + 2000 synthetic issuances)"
 P -c "SET ROLE ${A}_rollup" -c "EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, SUMMARY ON) SELECT s.cohort, i.sitting, i.position, o.objective FROM ${A}_report.sittings s JOIN ${M}_issuing.issueditem_g3 i ON i.sitting = s.sitting JOIN ${M}_pantry.itemobjective_g3 o ON (o.package, o.path) = (i.package, i.path)" | sed 's/^/     /'

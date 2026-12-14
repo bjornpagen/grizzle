@@ -4,7 +4,8 @@
 -- This file is the database side Migrate.Generation and Migrate.Retire decide over; C-DDL prints it (Ddl.Functions).
 -- Installed per installation with psql -v key=K -v internals=__grizzle_K, @KEY@ replaced by K (function bodies).
 
-CREATE SCHEMA :"internals";
+-- A converted installation's schema already exists (the v1 lane moved its history into it): IF NOT EXISTS.
+CREATE SCHEMA IF NOT EXISTS :"internals";
 -- One row: the declared key, the first folder of its history, the contract it serves, the contracts it can roll back
 -- to (each still has its manifest), its live interface generations (one settled, or prev and next), and the layer
 -- holding its den roots ('none' when it runs no den flow).
@@ -29,12 +30,17 @@ CREATE TABLE :"internals".migration_history (
 -- exporter's key); owner and layer apart.
 CREATE TABLE :"internals".binding_manifest (
   contract bytea NOT NULL,
+  -- 'pin': an import (owner the exporter) or a published export (owner this key) at a generation, its definition's
+  -- digest; 'case': an expected plan case of the contract (layer the read role, relation the statement's content
+  -- name, generation the advice mode, 0 off or 1 on, definition the statement's digest), written by migrate;
+  -- 'verdict': the same key, written by grizzle verify only for a passing case, definition the digest it read back
+  fact text NOT NULL CHECK (fact IN ('pin', 'case', 'verdict')),
   owner text NOT NULL,
   layer text NOT NULL,
   relation text NOT NULL,
   generation int NOT NULL,
   definition bytea NOT NULL,
-  PRIMARY KEY (contract, owner, layer, relation, generation)
+  PRIMARY KEY (contract, fact, owner, layer, relation, generation)
 );
 CREATE TABLE :"internals".binding_lease (
   contract bytea NOT NULL,
@@ -65,6 +71,11 @@ BEGIN
   END IF;
   IF i.first_folder IS DISTINCT FROM first THEN
     RAISE EXCEPTION 'other history' USING ERRCODE = 'GZ802', DETAIL = format('recorded %s committed %s', i.first_folder, first);
+  END IF;
+  -- the contract the installation serves must be one its history holds: a contract changed outside migrate is drift
+  EXECUTE format('SELECT EXISTS (SELECT FROM %I.migration_history WHERE contract = $1)', '__grizzle_' || me) USING i.contract INTO applied;
+  IF NOT applied THEN
+    RAISE EXCEPTION 'contract drift' USING ERRCODE = 'GZ802', DETAIL = format('installation serves %s, which no applied folder holds', encode(i.contract, 'hex'));
   END IF;
   EXECUTE format('SELECT EXISTS (SELECT FROM %I.migration_history WHERE folder = $1)', '__grizzle_' || me) USING folder INTO applied;
   IF applied THEN
@@ -104,7 +115,7 @@ BEGIN
   IF split_part(login, '_', 1) IS DISTINCT FROM me THEN
     RAISE EXCEPTION 'binding refused' USING ERRCODE = 'GZ801', DETAIL = ARRAY[me, login::text]::text, HINT = 'not-released';
   END IF;
-  FOR r IN EXECUTE format('SELECT * FROM %I.binding_manifest WHERE contract = $1 AND owner <> $2 ORDER BY owner, relation, layer, generation',
+  FOR r IN EXECUTE format('SELECT * FROM %I.binding_manifest WHERE fact = ''pin'' AND contract = $1 AND owner <> $2 ORDER BY owner, relation, layer, generation',
                           '__grizzle_' || me) USING contract, me LOOP
     kind := NULL; x := NULL; d := NULL; view := NULL;
     BEGIN
@@ -113,7 +124,7 @@ BEGIN
     EXCEPTION WHEN undefined_table OR invalid_schema_name THEN kind := 'wrong-owner';
     END;
     IF kind IS NULL THEN
-      EXECUTE format('SELECT EXISTS (SELECT FROM %I.binding_manifest WHERE contract = $1 AND owner = $2 AND layer = $3 AND relation = $4)',
+      EXECUTE format('SELECT EXISTS (SELECT FROM %I.binding_manifest WHERE fact = ''pin'' AND contract = $1 AND owner = $2 AND layer = $3 AND relation = $4)',
                      '__grizzle_' || r.owner) USING x.contract, r.owner, r.layer, r.relation INTO published;
       IF NOT published THEN kind := 'wrong-owner'; END IF;
     END IF;
@@ -123,7 +134,7 @@ BEGIN
       IF view IS NULL OR NOT has_table_privilege(login, view, 'SELECT') THEN kind := 'not-released';
       ELSIF NOT coalesce(r.generation = ANY (x.generations), false) THEN kind := 'not-live';
       ELSE
-        EXECUTE format('SELECT definition FROM %I.binding_manifest WHERE contract = $1 AND owner = $2 AND layer = $3 AND relation = $4 AND generation = $5',
+        EXECUTE format('SELECT definition FROM %I.binding_manifest WHERE fact = ''pin'' AND contract = $1 AND owner = $2 AND layer = $3 AND relation = $4 AND generation = $5',
                        '__grizzle_' || r.owner) USING x.contract, r.owner, r.layer, r.relation, r.generation INTO d;
         IF d IS DISTINCT FROM r.definition THEN kind := 'definition-differs'; END IF;
       END IF;
@@ -137,12 +148,29 @@ BEGIN
   END IF;
 END $f$;
 
--- lease_binding: an image.s lease, after check_pins as the session's login.
+-- check_verified (reference body; PLAN-VERIFY owns it): at the server's plan-advice mode, every 'case' the contract's
+-- manifest expects has a 'verdict' of the same key whose digest matches the case's; else GZ801 HINT unverified, DETAIL
+-- the fingerprint. A contract with no case expects none. A missing verdict is a refusal, never a pass.
+CREATE FUNCTION :"internals".check_verified(contract bytea, fingerprint text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog AS $f$
+DECLARE me text := '@KEY@'; mode int := CASE WHEN current_setting('pg_plan_advice.advice', true) IS NULL THEN 0 ELSE 1 END; missing bool;
+BEGIN
+  EXECUTE format('SELECT EXISTS (SELECT FROM %1$I.binding_manifest c WHERE c.fact = ''case'' AND c.contract = $1 AND c.generation = $2
+                    AND NOT EXISTS (SELECT FROM %1$I.binding_manifest v WHERE v.fact = ''verdict'' AND v.contract = c.contract
+                      AND (v.owner, v.layer, v.relation, v.generation) = (c.owner, c.layer, c.relation, c.generation)
+                      AND v.definition = c.definition))', '__grizzle_' || me) USING contract, mode INTO missing;
+  IF missing THEN
+    RAISE EXCEPTION 'binding unverified' USING ERRCODE = 'GZ801', DETAIL = fingerprint, HINT = 'unverified';
+  END IF;
+END $f$;
+
+-- lease_binding: an image's lease, after check_pins as the session's login and check_verified, in one round trip.
 CREATE FUNCTION :"internals".lease_binding(contract bytea, fingerprint text) RETURNS bool LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog AS $f$
 DECLARE me text := '@KEY@';
 BEGIN
   EXECUTE format('SELECT %I.check_pins($1, $2)', '__grizzle_' || me) USING contract, session_user;
+  EXECUTE format('SELECT %I.check_verified($1, $2)', '__grizzle_' || me) USING contract, fingerprint;
   EXECUTE format('INSERT INTO %I.binding_lease VALUES ($1, $2, statement_timestamp() + interval ''1 day'')
                   ON CONFLICT (contract, fingerprint) DO UPDATE SET leased_until = excluded.leased_until', '__grizzle_' || me)
     USING contract, fingerprint;
@@ -171,7 +199,7 @@ END $f$;
 CREATE FUNCTION :"internals".retire(prev int) RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog AS $f$
 DECLARE
   me text := '@KEY@'; i record; c text; ci record; blockers text[] := '{}'; v record; views text;
-  imports constant text := 'SELECT EXISTS (SELECT FROM %I.binding_manifest WHERE contract = $1 AND owner = $2 AND generation = $3)';
+  imports constant text := 'SELECT EXISTS (SELECT FROM %I.binding_manifest WHERE fact = ''pin'' AND contract = $1 AND owner = $2 AND generation = $3)';
   inuse constant text := 'SELECT ''reader'' AS role, $1 AS contract, '''' AS item WHERE $3
     UNION ALL SELECT ''rollback'', r, encode(r, ''hex'') FROM unnest($2) r
     UNION ALL SELECT ''image'', l.contract, l.fingerprint FROM %1$I.binding_lease l WHERE l.leased_until > statement_timestamp()
@@ -210,8 +238,49 @@ BEGIN
     RAISE EXCEPTION 'retirement of %.g% refused', me, prev USING ERRCODE = 'GZ803', DETAIL = array_to_string(blockers, ' | ');
   END IF;
   EXECUTE format('SELECT string_agg(format(''%%I.%%I'', $1 || ''_'' || layer, relation || ''_g'' || generation), '', '' ORDER BY layer, relation)
-                  FROM %I.binding_manifest WHERE contract = $2 AND owner = $1 AND generation = $3', '__grizzle_' || me)
+                  FROM %I.binding_manifest WHERE fact = ''pin'' AND contract = $2 AND owner = $1 AND generation = $3', '__grizzle_' || me)
     USING me, i.contract, prev INTO views;
   IF views IS NOT NULL THEN EXECUTE 'DROP VIEW ' || views || ' RESTRICT'; END IF;
   EXECUTE format('UPDATE %I.installation SET generations = ARRAY[$1]', '__grizzle_' || me) USING prev + 1;
+END $f$;
+
+-- install: a fresh installation's first history rows (Migrate.Generation First, origin Fresh): its row and its first
+-- folder. adopt: the Next-native baseline of a converted installation (origin Converted): history row 0 holds the v1 head
+-- the one-shot conversion (outside Next) left, by folder and fingerprint, as a Next history row and nothing more; row 1 is
+-- the native baseline built from the desired catalog, whose predecessor is that head. Next reads no v1 file: the head
+-- is two values the conversion hands over, with the predecessor digest it computed under the fence (SHA-256 of the head,
+-- the v1 manifest digest and the frozen catalog, grants and row counts), held as row 0's contract: the one fact proving
+-- the adopted catalog and rows are the frozen ones, and never presentable by a Next binding (check_pins admits only
+-- the current contract and rollback targets). Each refuses an existing history.
+CREATE FUNCTION :"internals".install(declared text, folder text, snapshot bytea, contract bytea, den text)
+RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog AS $f$
+DECLARE me text := '@KEY@'; n int;
+BEGIN
+  IF declared IS DISTINCT FROM me THEN
+    RAISE EXCEPTION 'foreign history' USING ERRCODE = 'GZ802', DETAIL = format('recorded %s declared %s', me, declared);
+  END IF;
+  EXECUTE format('LOCK TABLE %1$I.installation, %1$I.migration_history IN EXCLUSIVE MODE NOWAIT', '__grizzle_' || me);
+  EXECUTE format('SELECT (SELECT count(*) FROM %1$I.installation) + (SELECT count(*) FROM %1$I.migration_history)', '__grizzle_' || me) INTO n;
+  IF n > 0 THEN RAISE EXCEPTION 'fresh over history' USING ERRCODE = 'GZ802', DETAIL = me; END IF;
+  EXECUTE format('INSERT INTO %I.installation VALUES ($1, $2, ''serving'', $3, ''{}'', ''{1}'', $4)', '__grizzle_' || me) USING me, folder, contract, den;
+  EXECUTE format('INSERT INTO %I.migration_history (ordinal, folder, snapshot, contract) VALUES (0, $1, $2, $3)', '__grizzle_' || me) USING folder, snapshot, contract;
+END $f$;
+
+CREATE FUNCTION :"internals".adopt(declared text, head_folder text, head_fingerprint bytea, predecessor bytea,
+                                   folder text, snapshot bytea, contract bytea, den text)
+RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog AS $f$
+DECLARE me text := '@KEY@'; n int;
+BEGIN
+  IF declared IS DISTINCT FROM me THEN
+    RAISE EXCEPTION 'foreign history' USING ERRCODE = 'GZ802', DETAIL = format('recorded %s declared %s', me, declared);
+  END IF;
+  IF length(head_fingerprint) IS DISTINCT FROM 32 OR length(predecessor) IS DISTINCT FROM 32 THEN
+    RAISE EXCEPTION 'head fingerprint or predecessor is not a SHA-256 digest' USING ERRCODE = 'GZ802';
+  END IF;
+  EXECUTE format('LOCK TABLE %1$I.installation, %1$I.migration_history IN EXCLUSIVE MODE NOWAIT', '__grizzle_' || me);
+  EXECUTE format('SELECT (SELECT count(*) FROM %1$I.installation) + (SELECT count(*) FROM %1$I.migration_history)', '__grizzle_' || me) INTO n;
+  IF n > 0 THEN RAISE EXCEPTION 'fresh over history' USING ERRCODE = 'GZ802', DETAIL = me; END IF;
+  EXECUTE format('INSERT INTO %I.installation VALUES ($1, $2, ''serving'', $3, ''{}'', ''{1}'', $4)', '__grizzle_' || me) USING me, head_folder, contract, den;
+  EXECUTE format('INSERT INTO %I.migration_history (ordinal, folder, snapshot, contract) VALUES (0, $1, $2, $6), (1, $4, $5, $3)', '__grizzle_' || me)
+    USING head_folder, head_fingerprint, contract, folder, snapshot, predecessor;
 END $f$;

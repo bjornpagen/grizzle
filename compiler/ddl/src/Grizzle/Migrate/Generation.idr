@@ -87,11 +87,16 @@ record Applied where
 public export
 data HistoryRead = NoHistory | HistoryAt InstallationKey Applied Applied (List String)
 
-||| What a migrate run appends: the first folder of a fresh installation, or a folder over the head it was generated
-||| from (its predecessor, read from the committed snapshot).
+||| What a migrate run appends: the first folder of a fresh installation, the baseline of a converted one, or a folder
+||| over the head it was generated from (its predecessor, read from the committed snapshot).
 public export
 data AppendOf : Type where
   First : InstallationKey -> Applied -> AppendOf
+  ||| A converted installation's Next-native baseline: the history's first row holds the v1 head the one-shot conversion
+  ||| (outside Next) hands over, by folder and fingerprint, and its second the baseline built from the desired
+  ||| catalog, whose predecessor that head is; the conversion's predecessor digest (the head, the v1 manifest digest and the
+  ||| frozen catalog, grants and row counts) is bound beside the head. Next reads no v1 file: these are three values.
+  Adopt : InstallationKey -> (v1Head : Applied) -> (predecessor : Digest) -> (baseline : Applied) -> AppendOf
   After : InstallationKey -> (first, predecessor : Applied) -> Applied -> AppendOf
 
 ||| Why an append is refused. Each names both sides.
@@ -124,6 +129,8 @@ export
 checkAppend : (l : HistoryRead) -> (a : AppendOf) -> AppendCheck l a
 checkAppend NoHistory (First _ _) = Appends MkAppendable
 checkAppend (HistoryAt k _ h _) (First _ _) = AppendRefused (FreshOverHistory k h)
+checkAppend NoHistory (Adopt _ _ _ _) = Appends MkAppendable
+checkAppend (HistoryAt k _ h _) (Adopt _ _ _ _) = AppendRefused (FreshOverHistory k h)
 checkAppend NoHistory (After k _ p _) = AppendRefused (NoHistoryToFollow k p)
 checkAppend (HistoryAt rk rf rh folders) (After k f p new) =
   if not (rk == k) then AppendRefused (ForeignHistory rk k)
