@@ -16,7 +16,7 @@ import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem, Option, Schema } from "effect"
+import { Array as Arr, Effect, FileSystem, Option, Order, Schema } from "effect"
 import { asSuperuser, copied, dropRoles, grizzle, node, rows } from "#test/pg/cli/cli.fixtures.ts"
 
 /**
@@ -72,14 +72,23 @@ const model = (written: ReadonlyArray<Day>, learner: number) => {
 			Arr.filter(names, ([l]) => l === learner),
 			([, name]) => ({ name })
 		),
-		weeks: Arr.map(weeks, (w) => {
-			const inWeek = Arr.filter(own, (d) => Math.trunc(d.day / 7) === w)
-			return {
-				week: w,
-				xp: String(Arr.reduce(inWeek, 0, (acc, d) => acc + d.xp)),
-				days: String(inWeek.length)
-			}
-		})
+		weeks: Arr.map(
+			Arr.sort(
+			Arr.map(weeks, (w) => {
+				const inWeek = Arr.filter(own, (d) => Math.trunc(d.day / 7) === w)
+				return { week: w, xp: Arr.reduce(inWeek, 0, (acc, d) => acc + d.xp), days: inWeek.length }
+			}),
+			// a projection leaves the database ordered by its whole heading, its attributes in name order (days, week, xp)
+			Order.combine(
+				Order.mapInput(Order.Number, (r: { readonly days: number }) => r.days),
+				Order.combine(
+					Order.mapInput(Order.Number, (r: { readonly week: number }) => r.week),
+					Order.mapInput(Order.Number, (r: { readonly xp: number }) => r.xp)
+				)
+			)
+			),
+			(r) => ({ week: r.week, xp: String(r.xp), days: String(r.days) })
+		)
 	}
 }
 
@@ -122,7 +131,7 @@ const clientProgram = Arr.join(
 		`import pg from "pg"`,
 		`import * as G from "@bjornpagen/grizzle/run"`,
 		`import * as T from "./snapshot.schema.g.js"`,
-		`const call = (op) => Effect.runPromise(Effect.result(op).pipe(G.Deadline.within("20 seconds"), Effect.provide(G.NodeDb.layer({ login: T.coaches, deploymentId: "snapshot", connection: { host: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE, user: T.coaches.name } }))))`,
+		`const call = (op) => Effect.runPromise(Effect.result(op).pipe(G.Deadline.within("20 seconds"), Effect.provide(G.NodeDb.layer({ login: T.coaches, deploymentId: "snapshot", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } }))))`,
 		`const p = G.principal(T.coaches.roles.coach, {})`,
 		`const out = []`,
 		`for (const learner of [1n, 2n, 3n]) { const r = await call(G.snapshot(T.activity, { learner }, p)); out.push(r._tag === "Success" ? r.success : r._tag) }`,
@@ -167,7 +176,12 @@ const sequence = (checkoutRoot: string, member: Parameters<typeof node>[3], data
 				`INSERT INTO "${root}"."Day" (learner, day, xp) VALUES ${Arr.join(
 					Arr.map(days, (d) => `(${d.learner}, ${d.day}, ${d.xp})`),
 					", "
-				)}; INSERT INTO "${root}"."Learner" (learner, name) VALUES ${Arr.join(
+				)}`
+			)
+			yield* rows(
+				member,
+				database,
+				`INSERT INTO "${root}"."Learner" (learner, name) VALUES ${Arr.join(
 					Arr.map(names, ([l, n]) => `(${l}, '${n}')`),
 					", "
 				)}`
