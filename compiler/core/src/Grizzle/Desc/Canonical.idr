@@ -749,3 +749,10 @@ canonical l (JArray _) i prf = void (refusedIsNot prf)
 canonical l (JString _) i prf = void (refusedIsNot prf)
 canonical l (JInt _) i prf = void (refusedIsNot prf)
 canonical l (JBool _) i prf = void (refusedIsNot prf)
+
+||| The round trip on every value the reader produces: decode . encode = id there, since the value's text is the very
+||| text it was read from. (That every value of the AST encodes to a text the reader accepts, sets aside, is the
+||| acceptance theorem, not stated here.)
+export
+0 roundTrip : PrimLaws -> (j : Json) -> (i : CompileInput) -> decodeDesc j = Decoded i -> decodeDesc (encodeInputJson i) = Decoded i
+roundTrip l j i prf = rewrite canonical l j i prf in prf
