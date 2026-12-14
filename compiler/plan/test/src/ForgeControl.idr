@@ -25,7 +25,7 @@ HeadT : Heading
 HeadT = MkHeading [MkAttribute (userNameLit "flag") TyBool, MkAttribute (userNameLit "k") TyInt8] Refl
 
 RefT : RelRef HeadT
-RefT = MkRelRef (qn "t") HeadT (MkNonEmpty (MkNonEmpty 1 []) [])
+RefT = MkRelRef (qn "t") HeadT (MkNonEmpty (MkNonEmpty 1 []) []) []
 
 idT : Proj (HeadT :: ctx) (attributes HeadT)
 idT = ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 0 TyBool Refl)) (ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 1 TyInt8 Refl)) ProjNil)

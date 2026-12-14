@@ -1,6 +1,7 @@
 module Grizzle.Logical.Rel
 
 import Data.Vect
+import Decidable.Equality
 import Data.Bits
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -39,20 +40,43 @@ export
 letPos : LetIx renv h -> Nat
 letPos (MkLetIx p _) = p
 
-||| A relation of the catalogue: its name, its heading and its keys (each a non-empty list of
-||| attribute positions; the primary key first, then every other key). The builder reads all three from the checked
-||| schema, so a reference agrees with its declaration.
+||| What a digest field digests (Scalar.Registry's sha256Text and sha256Bytes): a text's UTF-8 bytes, or a bytea's own.
+public export
+data Digested : ScalarTy -> Type where
+  DigestsText : Digested TyText
+  DigestsBytes : Digested TyBytea
+
+||| A digest field tied by lineage to the field it digests: in every row `digest` is SHA-256 of `source`. It is the
+||| relation's own declared field (`generated(sha256, Crypto.sha256(row.text))`), never one grizzle computes; a derived
+||| head carries it while it copies both fields from one row (`headDigests`).
+public export
+data DigestOf : Heading -> Type where
+  MkDigestOf : {tp : ScalarTy} -> Digested tp -> (digest : ColIx h TySha256) -> (source : ColIx h tp) -> DigestOf h
+
+-- Two links of one heading at the same positions are one link (a position's type is the heading's).
+export
+Eq (DigestOf h) where
+  MkDigestOf _ d s == MkDigestOf _ d' s' = colPos d == colPos d' && colPos s == colPos s'
+
+||| A stored relation of the catalogue: its name, its heading, its keys (each a non-empty list of
+||| attribute positions; the primary key first, then every other key) and its declared digest fields. The builder reads
+||| all four from the checked schema, so a reference agrees with its declaration.
 public export
 data RelRef : Heading -> Type where
-  MkRelRef : (rel : QualName) -> (hd : Heading) -> (keys : NonEmpty (NonEmpty Nat)) -> RelRef hd
+  MkRelRef : (rel : QualName) -> (hd : Heading) -> (keys : NonEmpty (NonEmpty Nat)) -> (digests : List (DigestOf hd))
+          -> RelRef hd
 
 export
 relRefName : RelRef h -> QualName
-relRefName (MkRelRef q _ _) = q
+relRefName (MkRelRef q _ _ _) = q
 
 export
 relRefKeys : RelRef h -> NonEmpty (NonEmpty Nat)
-relRefKeys (MkRelRef _ _ ks) = ks
+relRefKeys (MkRelRef _ _ ks _) = ks
+
+export
+relRefDigests : RelRef h -> List (DigestOf h)
+relRefDigests (MkRelRef _ _ _ ds) = ds
 
 ||| A derived relation of the catalogue: its name, its heading and its keys. No table holds its rows: it is no RelRef,
 ||| so nothing that reads a table by name (Plan.Rel's TableRead holds a RelRef) can be given one.
@@ -651,7 +675,7 @@ record RegionView where
 ||| One atom as the closure reads it.
 export
 viewAtom : Atom renv cenv h -> ViewAtom
-viewAtom (AtomRel (MkRelRef q hd ks)) = MkViewAtom (OfRelation q) (length (attributes hd)) (neToList ks)
+viewAtom (AtomRel (MkRelRef q hd ks _)) = MkViewAtom (OfRelation q) (length (attributes hd)) (neToList ks)
 viewAtom (AtomDerived (MkDerivedRef q hd ks)) = MkViewAtom (OfDerived q) (length (attributes hd)) (neToList ks)
 viewAtom (AtomLet hd ix) = MkViewAtom (OfLet (letPos ix)) (length (attributes hd)) []
 viewAtom (AtomRows p hd) = MkViewAtom (OfRows p) (length (attributes hd)) []
@@ -1193,6 +1217,120 @@ export
 replaceLetAtomRows = letSubRows (LetSubHere a) body
 
 ------------------------------------------------------------------------------------------------------------------------
+-- Digest lineage
+------------------------------------------------------------------------------------------------------------------------
+
+-- Two equal things, the equality erased.
+data Same : a -> a -> Type where
+  SameAs : (0 prf : x = y) -> Same x y
+
+-- Two rows of one context at one position are one heading.
+sameRow : RowIx ctx h1 -> RowIx ctx h2 -> Lookup (Same h1 h2)
+sameRow (MkRowIx p at) (MkRowIx q at') = case decEq p q of
+  Yes Refl => Found (SameAs (foundInjective (trans (sym at) at')))
+  No _ => Missing
+
+-- Two fields of one heading at one position are one type.
+sameCol : ColIx h t1 -> ColIx h t2 -> Lookup (Same t1 t2)
+sameCol (MkColIx p _ at) (MkColIx q _ at') = case decEq p q of
+  Yes Refl => Found (SameAs (foundInjective (trans (sym at) at')))
+  No _ => Missing
+
+-- A digest link of one row of a context.
+data RowLink : List Heading -> Type where
+  MkRowLink : RowIx ctx h -> DigestOf h -> RowLink ctx
+
+-- The same link one row deeper.
+deeper : RowLink ctx -> RowLink (x :: ctx)
+deeper (MkRowLink (MkRowIx p at) d) = MkRowLink (MkRowIx (S p) at) d
+
+-- The links a region's atoms carry, each at its atom's row (the last atom is row 0).
+atomsLinks : Atoms renv cenv out -> List (RowLink out)
+atomsLinks AtomsNil = []
+atomsLinks (AtomsSnoc rest (AtomRel ref)) = map (MkRowLink (MkRowIx 0 Refl)) (relRefDigests ref) ++ map deeper (atomsLinks rest)
+atomsLinks (AtomsSnoc rest _) = map deeper (atomsLinks rest)
+
+-- A field of a head's field list, proved.
+data FieldAt : List Attribute -> ScalarTy -> Type where
+  MkFieldAt : (pos : Nat) -> (0 at : fieldTyAt fs pos = Found tp) -> FieldAt fs tp
+
+-- A head field that copies a column of a row of the context.
+data HeadCopy : List Heading -> List Attribute -> Type where
+  MkHeadCopy : FieldAt fs tp -> RowIx ctx h -> ColIx h tp -> HeadCopy ctx fs
+
+-- The same copy one field further along the head.
+later : HeadCopy ctx fs -> HeadCopy ctx (f :: fs)
+later (MkHeadCopy (MkFieldAt p at) r c) = MkHeadCopy (MkFieldAt (S p) at) r c
+
+-- The head's first field, when its term is a column.
+copyOf : Expr ctx (attributeTy f) -> List (HeadCopy ctx (f :: fs))
+copyOf (ECol r c) = [MkHeadCopy (MkFieldAt 0 Refl) r c]
+copyOf _ = []
+
+projCopies : Proj ctx fs -> List (HeadCopy ctx fs)
+projCopies ProjNil = []
+projCopies (ProjCons e rest) = copyOf e ++ map later (projCopies rest)
+
+groupCopies : Grouping ctx fs -> List (HeadCopy ctx fs)
+groupCopies GroupNil = []
+groupCopies (GroupKey e rest) = copyOf e ++ map later (groupCopies rest)
+groupCopies (GroupAgg _ _ _ rest) = map later (groupCopies rest)
+
+-- The head field a copy makes of column `c` of row `r`.
+copying : RowIx ctx h -> ColIx h tp -> HeadCopy ctx fs -> Lookup (FieldAt fs tp)
+copying r c (MkHeadCopy {tp = t2} f r2 c2) = case sameRow r2 r of
+  Missing => Missing
+  Found (SameAs ph) => case sameCol (replace {p = \x => ColIx x t2} ph c2) c of
+    Missing => Missing
+    Found (SameAs pt) => Found (replace {p = FieldAt fs} pt f)
+
+headCol : (tp : ScalarTy) -> FieldAt (attributes hd) tp -> ColIx hd tp
+headCol tp (MkFieldAt p at) = MkColIx p tp at
+
+-- A row's link, carried by every pair of head fields that copy its digest and its source from that row.
+carried : List (HeadCopy ctx (attributes hd)) -> RowLink ctx -> List (DigestOf hd)
+carried copies (MkRowLink r (MkDigestOf {tp} src d s)) =
+  concatMap (\cd => case copying r d cd of
+    Missing => []
+    Found fd => concatMap (\cs => case copying r s cs of
+      Missing => []
+      Found fs => [MkDigestOf src (headCol TySha256 fd) (headCol tp fs)]) copies) copies
+
+mint : List (HeadCopy ctx (attributes hd)) -> List (RowLink ctx) -> List (DigestOf hd)
+mint copies = concatMap (carried copies)
+
+-- The links both lists hold.
+common : List (DigestOf h) -> List (DigestOf h) -> List (DigestOf h)
+common xs ys = filter (\l => elem l ys) xs
+
+-- The links of a term's head as row 0 of its context.
+asRow : List (DigestOf h) -> List (RowLink (h :: ctx))
+asRow = map (MkRowLink (MkRowIx 0 Refl))
+
+mutual
+  ||| The digest links a term's head carries: each pair of head fields that, in every row, hold a declared digest and
+  ||| the field it digests, both copied from one row of a relation that declares the link. A union or a recursion
+  ||| carries the links every arm carries; a let-bound relation, a rows parameter, a constant relation and a call
+  ||| carry none.
+  export
+  headDigests : Rel renv cenv h -> List (DigestOf h)
+  headDigests (Join hd atoms _ p _ _) = mint (projCopies p) (atomsLinks atoms)
+  headDigests (GroupBy hd input g _) = mint (groupCopies g) (asRow (headDigests input))
+  headDigests (OrderLimit input _ _) = headDigests input
+  headDigests (FacetUnion a b rest _) = armsDigests rest (common (headDigests a) (headDigests b))
+  headDigests (Fix base arm _) = common (headDigests base) (headDigests arm)
+  headDigests (Let _ body _) = headDigests body
+  headDigests (DJoin DSemi left _ SemiOut _) = headDigests left
+  headDigests (DJoin DAnti left _ AntiOut _) = headDigests left
+  headDigests (DJoin DInner left right (InnerOut hd p) _) =
+    mint (projCopies p) (asRow (headDigests right) ++ map deeper (asRow (headDigests left)))
+
+  -- The links of `acc` every arm carries too.
+  armsDigests : List (Rel renv' cenv h) -> List (DigestOf h) -> List (DigestOf h)
+  armsDigests [] acc = acc
+  armsDigests (x :: xs) acc = armsDigests xs (common acc (headDigests x))
+
+------------------------------------------------------------------------------------------------------------------------
 -- Relations read
 ------------------------------------------------------------------------------------------------------------------------
 
@@ -1243,7 +1381,7 @@ data HeadingOf : Heading -> Type where
 
 export
 atomHeadingOf : Atom renv cenv h -> HeadingOf h
-atomHeadingOf (AtomRel (MkRelRef _ hd _)) = MkHeadingOf hd
+atomHeadingOf (AtomRel (MkRelRef _ hd _ _)) = MkHeadingOf hd
 atomHeadingOf (AtomDerived (MkDerivedRef _ hd _)) = MkHeadingOf hd
 atomHeadingOf (AtomLet hd _) = MkHeadingOf hd
 atomHeadingOf (AtomRows _ hd) = MkHeadingOf hd
@@ -1253,7 +1391,7 @@ atomHeadingOf (AtomCall _ hd _) = MkHeadingOf hd
 ||| The catalogue relation an atom reads by its name, stored or derived, with its heading; Missing for any other atom.
 export
 namedRead : Atom renv cenv h -> Lookup (QualName, HeadingOf h)
-namedRead (AtomRel (MkRelRef q hd _)) = Found (q, MkHeadingOf hd)
+namedRead (AtomRel (MkRelRef q hd _ _)) = Found (q, MkHeadingOf hd)
 namedRead (AtomDerived (MkDerivedRef q hd _)) = Found (q, MkHeadingOf hd)
 namedRead _ = Missing
 

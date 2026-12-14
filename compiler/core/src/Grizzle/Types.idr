@@ -151,6 +151,8 @@ underFound f (Found x) = Found (f x)
 underFound _ Missing = Missing
 
 
+||| One found value is one value.
+export
 foundInjective : Found x = Found y -> x = y
 foundInjective Refl = Refl
 

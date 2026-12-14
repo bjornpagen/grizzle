@@ -90,10 +90,10 @@ HeadTag : Heading
 HeadTag = MkHeading [MkAttribute (userNameLit "item") TyInt8, MkAttribute (userNameLit "tid") TyInt8] Refl
 
 RefItem : RelRef HeadItem
-RefItem = MkRelRef item HeadItem (MkNonEmpty (MkNonEmpty 0 []) [MkNonEmpty 1 []])
+RefItem = MkRelRef item HeadItem (MkNonEmpty (MkNonEmpty 0 []) [MkNonEmpty 1 []]) []
 
 RefTag : RelRef HeadTag
-RefTag = MkRelRef tag HeadTag (MkNonEmpty (MkNonEmpty 1 []) [])
+RefTag = MkRelRef tag HeadTag (MkNonEmpty (MkNonEmpty 1 []) []) []
 
 eqOf : (t : ScalarTy) -> Expr ctx t -> Expr ctx t -> Expr ctx TyBool
 eqOf t a b = case applyFn (FnCompare CmpEq t) [MkAnyExpr t a, MkAnyExpr t b] of

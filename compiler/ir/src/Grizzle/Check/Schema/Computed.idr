@@ -19,6 +19,7 @@ import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
+import Grizzle.Logical.Rel
 import Grizzle.Logical.Tuple
 import Grizzle.Logical.Sql
 import Grizzle.Logical.Computed
@@ -134,54 +135,30 @@ export
 computedInputs : {stored : Heading} -> RowTerm stored t -> List String
 computedInputs ct = nub (namesAt stored (colsOf ct.term))
 
-||| Whether a computed column is SHA-256 over its row's columns, framed injectively, each column's `=` its value's
-||| identity: `sha256` of one text (its UTF-8 bytes) or bytes column, or `framedSha256` of distinct columns. A key over
-||| such a digest identifies the columns' values, so a read stating their equality may seek by the digest.
+||| Whether a computed column is a digest field: SHA-256 of one stored field (`sha256` of a text's UTF-8 bytes or of a
+||| bytea), so its relation's references carry the link (Logical.Rel's DigestOf).
 public export
-data DigestSources : Type where
-  Sha256Of : (cols : NonEmpty String) -> DigestSources
-  NotDigest : DigestSources
+data DigestSource : Heading -> Type where
+  Sha256Of : Digested tp -> ColIx stored tp -> DigestSource stored
+  NotDigest : DigestSource stored
 
--- Whether `=` at a type is its value's identity, so equal values have one frame: text (bytewise under C.UTF-8, NFC),
--- bytes, and the exact scalars.
-identityEq : ScalarTy -> Bool
-identityEq TyText = True
-identityEq TyBytea = True
-identityEq TyBool = True
-identityEq TyInt2 = True
-identityEq TyInt4 = True
-identityEq TyInt8 = True
-identityEq TyNatural = True
-identityEq TyDate = True
-identityEq TyTimestamp = True
-identityEq TyUuid = True
-identityEq TySha256 = True
-identityEq _ = False
+-- A call's one argument when it is a column of the row (the digests take one: Registry's sha256Text and sha256Bytes).
+soleColumn : Args [h] ts -> ColLookup h
+soleColumn (ArgCons (ECol (MkRowIx Z at) (MkColIx p t ok)) ArgNil) = ColFound t (replace {p = \x => ColIx x t} (sym (foundInjective at)) (MkColIx p t ok))
+soleColumn _ = ColMissing
 
--- Every argument a column, each of an identity type, with its position.
-argColumns : Args [h] ts -> Lookup (List (Nat, ScalarTy))
-argColumns ArgNil = Found []
-argColumns (ArgCons (ECol _ c) xs) = mapLookup ((colPos c, colTy c) ::) (argColumns xs)
-argColumns (ArgCons _ _) = Missing
-
-||| A computed term's digest sources (NotDigest: it is no digest of distinct identity columns).
+||| A computed term's digest source.
 export
-digestOf : {stored : Heading} -> RowTerm stored t -> DigestSources
+digestOf : RowTerm stored t -> DigestSource stored
 digestOf ct = case ct.term of
-    EApply (FnText Sha256Text) as => sources (argColumns as)
-    EApply (FnText Sha256Bytes) as => sources (argColumns as)
-    EApply (FnFramedSha256 _) as => sources (argColumns as)
+    EApply (FnText Sha256Text) as => named DigestsText (soleColumn as)
+    EApply (FnText Sha256Bytes) as => named DigestsBytes (soleColumn as)
     _ => NotDigest
   where
-    sources : Lookup (List (Nat, ScalarTy)) -> DigestSources
-    sources (Found cs@(_ :: _)) =
-      let ps = map fst cs in
-      if nub ps == ps && all (identityEq . snd) cs
-        then case namesAt stored ps of
-               (n :: ns) => Sha256Of (MkNonEmpty n ns)
-               [] => NotDigest
-        else NotDigest
-    sources _ = NotDigest
+    named : Digested tp -> ColLookup stored -> DigestSource stored
+    named DigestsText (ColFound TyText c) = Sha256Of DigestsText c
+    named DigestsBytes (ColFound TyBytea c) = Sha256Of DigestsBytes c
+    named _ _ = NotDigest
 
 ||| A computed column's generated term as SQL, under bare columns of its own table: the `expr` of
 ||| `GENERATED ALWAYS AS (expr) STORED` (Ddl.Object's GeneratedStored), read off the column's role.

@@ -35,7 +35,7 @@ record Shape where
   keys       : NonEmpty (NonEmpty Nat)
 
 publish : Shape -> Heading -> PublishedRelation
-publish s h = Publish s.consumer s.principal (sha256Utf8 s.definition) (MkRelRef item h s.keys)
+publish s h = Publish s.consumer s.principal (sha256Utf8 s.definition) (MkRelRef item h s.keys [])
 
 -- The publisher at a version (its predecessor and contract) with, beside the shape's publication, `others`; the
 -- consumer reading the shape. The name of the one read edge, or none.
@@ -54,7 +54,7 @@ checks q a m read audit =
   [ ("the read has one name", length first == 1)
   , ("a publisher redeploy (new ordinal and contract, another publication beside) keeps the name",
       nameOf (Following (MkVersion q 0 (sha256Utf8 "export"))) "export-2"
-        [Publish m read (sha256Utf8 "other") (MkRelRef item offered (neSingleton (neSingleton 0)))] base == first)
+        [Publish m read (sha256Utf8 "other") (MkRelRef item offered (neSingleton (neSingleton 0)) [])] base == first)
   , ("another provider renames it", named ({ publisher := m, consumer := a } base) /= first)
   , ("another consumer renames it", named ({ consumer := m } base) /= first)
   , ("another principal renames it", named ({ principal := audit } base) /= first)

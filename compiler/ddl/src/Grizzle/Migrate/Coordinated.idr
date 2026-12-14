@@ -180,7 +180,7 @@ fits committed p =
 -- One read dependency stated exactly as another: its publisher, and the publication's owner, principal, policy digest,
 -- relation, heading and keys.
 sameDependency : ReadDependency -> ReadDependency -> Bool
-sameDependency (Reads p (Publish r w d (MkRelRef q h ks))) (Reads p2 (Publish r2 w2 d2 (MkRelRef q2 h2 ks2))) =
+sameDependency (Reads p (Publish r w d (MkRelRef q h ks _))) (Reads p2 (Publish r2 w2 d2 (MkRelRef q2 h2 ks2 _))) =
   p == p2 && r == r2 && w == w2 && d == d2 && q == q2 && h == h2 && ks == ks2
 
 -- A login keeps its binding across the migration when a member of any contract the committed snapshot accepts (its

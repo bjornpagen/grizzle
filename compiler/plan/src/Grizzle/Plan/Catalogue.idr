@@ -1268,7 +1268,7 @@ decisionOf deps cs w 1 [MkChange op th target ih
                          input@(Join _ (AtomsSnoc AtomsNil (AtomRows _ _)) [] _ BagHead _)
                          [MkRowPred _
                            (DJoin DSemi (Join one AtomsNil [] un SetHead _)
-                             (Join _ (AtomsSnoc AtomsNil (AtomRel ref@(MkRelRef _ ph _))) terms _ SetHead _) SemiOut _)] asg] =
+                             (Join _ (AtomsSnoc AtomsNil (AtomRel ref@(MkRelRef _ ph _ _))) terms _ SetHead _) SemiOut _)] asg] =
   case relationEntry cs (relRefName target) of
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName target)))))
     Found owner =>

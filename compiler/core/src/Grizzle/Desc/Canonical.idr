@@ -806,9 +806,6 @@ inputWritten l [(_, _), (_, _), (_, _)] i prf = absurd prf
 inputWritten l [(_, _), (_, _), (_, _), (_, _)] i prf = absurd prf
 inputWritten l ((_, _) :: (_, _) :: (_, _) :: (_, _) :: (_, _) :: (_, _) :: _) i prf = absurd prf
 
-foundInjective : Found x = Found y -> x = y
-foundInjective Refl = Refl
-
 decodedInjective : Decoded x = Decoded y -> x = y
 decodedInjective Refl = Refl
 

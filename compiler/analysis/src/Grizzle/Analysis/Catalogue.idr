@@ -1050,7 +1050,7 @@ data AtomSource : Type where
   FromCall : (fn : String) -> AtomSource
 
 atomSource : Atom renv cenv h -> AtomSource
-atomSource (AtomRel (MkRelRef q hd _)) = FromRelation q hd
+atomSource (AtomRel (MkRelRef q hd _ _)) = FromRelation q hd
 atomSource (AtomDerived (MkDerivedRef q hd _)) = FromRelation q hd
 atomSource (AtomRows p hd) = FromRows p hd
 atomSource (AtomLet _ _) = FromNothing

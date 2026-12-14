@@ -149,7 +149,7 @@ columnModes r = mapOutcome mapFromList (modes (neToList (columns r)))
 ||| A relation's reference, from its slot.
 export
 relRef : (r : Decl s DeclRelation) -> RelRef (heading r)
-relRef r = MkRelRef (declName r) (heading r) (keyPositions r)
+relRef r = MkRelRef (declName r) (heading r) (keyPositions r) (declaredDigests s r)
 
 ||| A relation of the catalogue by the name a generated program states; one the check did not declare is an internal
 ||| error (an author's name is resolved at its node by the one walk, refused there).

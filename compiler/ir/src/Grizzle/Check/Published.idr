@@ -53,7 +53,7 @@ publishedTo (Publish r p _ _) = (r, p)
 
 public export
 publishedAttributes : PublishedRelation -> List Attribute
-publishedAttributes (Publish _ _ _ (MkRelRef _ hd _)) = hd.attributes
+publishedAttributes (Publish _ _ _ (MkRelRef _ hd _ _)) = hd.attributes
 
 public export
 publishedDefinition : PublishedRelation -> Digest
@@ -70,7 +70,7 @@ foundAll (Missing :: _) = Missing
 ||| binds nothing).
 public export
 publishedKeys : PublishedRelation -> List (List Attribute)
-publishedKeys (Publish _ _ _ (MkRelRef _ hd keys)) = concatMap keyAttributes (neToList keys)
+publishedKeys (Publish _ _ _ (MkRelRef _ hd keys _)) = concatMap keyAttributes (neToList keys)
   where
     keyAttributes : NonEmpty Nat -> List (List Attribute)
     keyAttributes k = case foundAll (map (\i => case drop i hd.attributes of { (a :: _) => Found a; [] => Missing }) (neToList k)) of

@@ -70,7 +70,7 @@ names = case (un "metis", un "qti", un "reader", un "writer") of
 -- No publication when the heading names an attribute twice (the fixture's does not).
 publications : Names -> ScalarTy -> List PublishedRelation
 publications ns titleTy = case mkHeading [MkAttribute (userNameLit "id") TyText, MkAttribute (userNameLit "title") titleTy] of
-  HeadingOk hd => [Publish ns.metis ns.reader (sha256 emptyBytes) (MkRelRef itemName hd (MkNonEmpty (MkNonEmpty 0 []) []))]
+  HeadingOk hd => [Publish ns.metis ns.reader (sha256 emptyBytes) (MkRelRef itemName hd (MkNonEmpty (MkNonEmpty 0 []) []) [])]
   AttributeTwice _ => []
 
 readTitle : Names -> Occurrence

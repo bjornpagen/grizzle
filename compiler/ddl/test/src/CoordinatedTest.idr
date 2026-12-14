@@ -52,7 +52,7 @@ narrow = MkHeading [MkAttribute (userNameLit "id") TyInt4] Refl
 
 -- The publisher offers `h` to the reader's principal; the reader requires `h`.
 offer : RootName -> UserName -> Heading -> PublishedRelation
-offer reader who h = Publish reader who (sha256Utf8 "visible") (MkRelRef item h (neSingleton (neSingleton 0)))
+offer reader who h = Publish reader who (sha256Utf8 "visible") (MkRelRef item h (neSingleton (neSingleton 0)) [])
 
 -- The installation contract a test generation serves: one login's member, named.
 serving : String -> InstallationContract
@@ -190,7 +190,7 @@ overlapMatrix pg q a m who =
     projection r withTitle policy =
       Publish r who (sha256Utf8 (show policy))
         (MkRelRef revision (if withTitle then MkHeading [MkAttribute (userNameLit "revision") TyInt4, MkAttribute (userNameLit "title") TyText] Refl
-                                         else MkHeading [MkAttribute (userNameLit "revision") TyInt4] Refl) (neSingleton (neSingleton 0)))
+                                         else MkHeading [MkAttribute (userNameLit "revision") TyInt4] Refl) (neSingleton (neSingleton 0)) [])
 
     service : RootName -> String -> InstallationContract
     service r label = singleContract (MkMember (catalogName (spell (LoginRole r who))) (sha256Utf8 label))

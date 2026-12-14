@@ -491,7 +491,7 @@ projReadsCol c (ProjCons _ rest) = projReadsCol c rest
 ||| keys holds each row once, bag head or not (a selection only removes rows).
 public export
 keyedHead : Rel renv cenv h -> Bool
-keyedHead (Join _ (AtomsSnoc AtomsNil (AtomRel (MkRelRef _ _ ks))) _ p _ _) =
+keyedHead (Join _ (AtomsSnoc AtomsNil (AtomRel (MkRelRef _ _ ks _))) _ p _ _) =
   any (\k => all (\c => projReadsCol c p) (neToList k)) (neToList ks)
 keyedHead _ = False
 

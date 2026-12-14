@@ -55,7 +55,7 @@ HeadM = MkHeading [MkAttribute (userNameLit "k") TyInt8, MkAttribute (userNameLi
 
 public export
 RefT : RelRef HeadT
-RefT = MkRelRef (qn "t") HeadT (MkNonEmpty (MkNonEmpty 1 []) [])
+RefT = MkRelRef (qn "t") HeadT (MkNonEmpty (MkNonEmpty 1 []) []) []
 
 ||| The key column of t at row 0.
 public export

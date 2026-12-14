@@ -219,7 +219,7 @@ atomsAt s v eqs used i (AtomsSnoc rest a) =
   mapOutcome (\(x, y) => joinReading x y) (both (one a) (atomsAt s v eqs used (S i) rest))
   where
     one : Atom renv cenv h -> Outcome Reading
-    one (AtomRel (MkRelRef q hd _)) = occurrence s v eqs used i q hd
+    one (AtomRel (MkRelRef q hd _ _)) = occurrence s v eqs used i q hd
     one (AtomDerived (MkDerivedRef q hd _)) = occurrence s v eqs used i q hd
     one (AtomCall _ _ _) = notYet s callRefused
     -- a let binding, a rows parameter and a VALUES list read no relation of the catalogue: their rows are the

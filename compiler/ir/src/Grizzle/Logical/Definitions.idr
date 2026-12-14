@@ -91,7 +91,7 @@ mutual
   readsAtoms f d s (AtomsSnoc rest a) = readsAtoms f d s rest ++ readsAtom f d s a
 
   readsAtom : Nat -> Definitions -> ReadHow -> Atom renv c h -> List (QualName, ReadHow)
-  readsAtom _ _ s (AtomRel (MkRelRef q _ _)) = [(q, s)]
+  readsAtom _ _ s (AtomRel (MkRelRef q _ _ _)) = [(q, s)]
   -- a derived relation Logical.Build built no definition of, or one read through more definitions than there are,
   -- is read opaquely
   readsAtom Z _ _ (AtomDerived (MkDerivedRef q _ _)) = [(q, ReadsOpaquely)]

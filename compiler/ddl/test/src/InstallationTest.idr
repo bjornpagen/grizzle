@@ -34,7 +34,7 @@ plain : Project -> RootName -> PublishedRelation
 plain p r =
   let h = MkHeading [MkAttribute (userNameLit "id") TyInt8, MkAttribute (userNameLit "score") (domain "Points"),
                               MkAttribute (userNameLit "tenant") TyInt4] Refl
-  in Publish r p.principal p.policy (MkRelRef document h (neSingleton (MkNonEmpty 2 [0])))
+  in Publish r p.principal p.policy (MkRelRef document h (neSingleton (MkNonEmpty 2 [0])) [])
 
 Edge : Type
 Edge = (RootName, RootName)
@@ -79,7 +79,7 @@ provider p c score more reversed =
                         else MkNonEmpty (minus (length attrs) 1) [pos] in
   case mkHeading attrs of
     AttributeTwice n => Left (userNameText n)
-    HeadingOk h => Right (Publish c p.principal p.policy (MkRelRef document h (neSingleton key)))
+    HeadingOk h => Right (Publish c p.principal p.policy (MkRelRef document h (neSingleton key) []))
   where
     column : Score -> List Attribute
     column Omitted = []

@@ -79,9 +79,9 @@ litRow : Integer -> Integer -> LitRow (attributes H)
 litRow x y = LitCons (LitInteger x) (LitCons (LitInteger y) LitNil)
 
 atomOfQ : QAtom -> Atom [] [] H
-atomOfQ (MkQAtom KeyBoth r) = AtomRel (MkRelRef (MkQualName schema r) H (MkNonEmpty (MkNonEmpty 0 [1]) []))
-atomOfQ (MkQAtom Key0 r) = AtomRel (MkRelRef (MkQualName schema r) H (MkNonEmpty (MkNonEmpty 0 []) []))
-atomOfQ (MkQAtom Key1 r) = AtomRel (MkRelRef (MkQualName schema r) H (MkNonEmpty (MkNonEmpty 1 []) []))
+atomOfQ (MkQAtom KeyBoth r) = AtomRel (MkRelRef (MkQualName schema r) H (MkNonEmpty (MkNonEmpty 0 [1]) []) [])
+atomOfQ (MkQAtom Key0 r) = AtomRel (MkRelRef (MkQualName schema r) H (MkNonEmpty (MkNonEmpty 0 []) []) [])
+atomOfQ (MkQAtom Key1 r) = AtomRel (MkRelRef (MkQualName schema r) H (MkNonEmpty (MkNonEmpty 1 []) []) [])
 atomOfQ (MkQAtom Param r) = AtomRows r H
 atomOfQ (MkQAtom Lit _) = AtomValues H [litRow 0 0, litRow 0 0, litRow 1 0]
 
@@ -398,7 +398,7 @@ setParams = unique "rows parameter onto a and b" (MkQAtom Param "p0") ["a", "b"]
 derived : List String
 derived =
   let defQ = MkQuery [MkQAtom Key0 "r0", MkQAtom Key0 "r1"] [0, 1, 2, 3] []
-      readD = single (AtomRel (MkRelRef (MkQualName schema "d") H (MkNonEmpty (MkNonEmpty 0 [1]) [])))
+      readD = single (AtomRel (MkRelRef (MkQualName schema "d") H (MkNonEmpty (MkNonEmpty 0 [1]) []) []))
    in case relOfQuery defQ of
         Missing => ["derived: definition not built"]
         Found def =>
@@ -421,7 +421,7 @@ derived =
 falseDerivedKey : List String
 falseDerivedKey =
   let defQ = MkQuery [MkQAtom Key0 "r0", MkQAtom Key0 "r1"] [0, 1, 2, 3] []
-      dAtom = AtomRel (MkRelRef (MkQualName schema "d") H (MkNonEmpty (MkNonEmpty 0 []) []))
+      dAtom = AtomRel (MkRelRef (MkQualName schema "d") H (MkNonEmpty (MkNonEmpty 0 []) []) [])
       q = MkQuery [MkQAtom KeyBoth "d", MkQAtom Key0 "r2"] [0, 1, 0, 2] []
    in case (relOfQuery defQ, joinOf rows2 (AtomsSnoc (AtomsSnoc AtomsNil dAtom) (atomOfQ (MkQAtom Key0 "r2"))) q) of
         (Found def, Found region) =>

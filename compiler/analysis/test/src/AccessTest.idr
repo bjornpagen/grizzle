@@ -68,7 +68,7 @@ hTwo : Heading
 hTwo = MkHeading [MkAttribute (userNameLit "x") TyInt8, MkAttribute (userNameLit "y") TyInt8] Refl
 
 doc : RelRef AccessTest.hDoc
-doc = MkRelRef (qual "Doc") hDoc (MkNonEmpty (MkNonEmpty 1 [0]) [])
+doc = MkRelRef (qual "Doc") hDoc (MkNonEmpty (MkNonEmpty 1 [0]) []) []
 
 -- A column of a context row by name, as int8 (every attribute here is int8).
 col : (ctx : List Heading) -> Nat -> UserName -> Expr ctx TyInt8

@@ -9,6 +9,8 @@
 ||| - The one equality: over every pair of a term set (columns, parameters and literals of two types, conjunctions,
 |||   applications), exprEq is structural equality and the interner gives equal tokens exactly to exprEq terms.
 ||| - Renaming: strengthening a weakened term gives the term back; substituting by the identity changes nothing.
+||| - Digest lineage: a head carries a declared digest link exactly while it copies the digest and its source from one
+|||   row of a relation that declares it, and a union carries what every arm carries.
 ||| Any failure exits 1.
 module LogicalTest
 
@@ -59,10 +61,10 @@ hT : Heading
 hT = MkHeading [] Refl
 
 refP : RelRef LogicalTest.hP
-refP = MkRelRef (qual "P") hP (MkNonEmpty (MkNonEmpty 0 []) [])
+refP = MkRelRef (qual "P") hP (MkNonEmpty (MkNonEmpty 0 []) []) []
 
 refQ : RelRef LogicalTest.hQ
-refQ = MkRelRef (qual "Q") hQ (MkNonEmpty (MkNonEmpty 0 []) [])
+refQ = MkRelRef (qual "Q") hQ (MkNonEmpty (MkNonEmpty 0 []) []) []
 
 -- Every column of every row of a context, as int8 terms (each attribute here is int8).
 columns : (ctx : List Heading) -> List (Expr ctx TyInt8)
@@ -428,9 +430,63 @@ failing "Mismatch between: Found h and Missing"
   gateOfRow : (h : Heading) -> ColIx h TyBool -> List (Expr [] TyBool)
   gateOfRow h c = [ECol (MkRowIx 0 Refl) c]
 
+------------------------------------------------------------------------------------------------------------------------
+-- Digest lineage: a head carries a relation's digest link exactly while it copies both fields from one linked row
+------------------------------------------------------------------------------------------------------------------------
+
+-- DT (d sha256, t text); a linked reference declares d the digest of t, a plain one declares nothing.
+hDT : Heading
+hDT = MkHeading [MkAttribute (userNameLit "d") TySha256, MkAttribute (userNameLit "t") TyText] Refl
+
+refDT : Bool -> RelRef LogicalTest.hDT
+refDT linked = MkRelRef (qual "DT") hDT (MkNonEmpty (MkNonEmpty 1 []) [])
+                        (if linked then [MkDigestOf DigestsText (MkColIx 0 TySha256 Refl) (MkColIx 1 TyText Refl)] else [])
+
+copyDT : RowIx ctx LogicalTest.hDT -> RowIx ctx LogicalTest.hDT -> Proj ctx (attributes LogicalTest.hDT)
+copyDT rd rt = ProjCons (ECol rd (MkColIx 0 TySha256 Refl)) (ProjCons (ECol rt (MkColIx 1 TyText Refl)) ProjNil)
+
+oneDT : Bool -> Rel [] cenv LogicalTest.hDT
+oneDT l = mkJoin hDT (AtomsSnoc AtomsNil (AtomRel (refDT l))) [] (copyDT (MkRowIx 0 Refl) (MkRowIx 0 Refl)) SetHead
+
+-- Two atoms: the first (`deep`) is row 1, the second (`near`) row 0; each field is copied from row 1 when its flag is
+-- set.
+twoDT : (deep, near, dFar, tFar : Bool) -> Rel [] [] LogicalTest.hDT
+twoDT deep near dFar tFar =
+  mkJoin hDT (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel (refDT deep))) (AtomRel (refDT near))) [] (copyDT (row dFar) (row tFar))
+         BagHead
+  where
+    row : Bool -> RowIx [LogicalTest.hDT, LogicalTest.hDT] LogicalTest.hDT
+    row False = MkRowIx 0 Refl
+    row True = MkRowIx 1 Refl
+
+carriesLink : Rel renv cenv LogicalTest.hDT -> Bool
+carriesLink r = map (\(MkDigestOf _ d s) => (colPos d, colPos s)) (headDigests r) == [(0, 1)]
+
+carriesNone : Rel renv cenv LogicalTest.hDT -> Bool
+carriesNone r = null (headDigests r)
+
+carries : Bool -> Rel renv cenv LogicalTest.hDT -> Bool
+carries True = carriesLink
+carries False = carriesNone
+
+lineageFailures : List Failure
+lineageFailures =
+  concat [failIf (not (carries l (oneDT {cenv = []} l))) "headDigests one atom" (show l) | l <- bools]
+  ++ concat [failIf (not (carries (dFar == tFar && (if dFar then deep else near)) (twoDT deep near dFar tFar)))
+                    "headDigests two atoms" (show (the (List Bool) [deep, near, dFar, tFar]))
+            | deep <- bools, near <- bools, dFar <- bools, tFar <- bools]
+  ++ concat [failIf (not (carries (a && b) (mkFacetUnion (oneDT {cenv = []} a) (oneDT b) []))) "headDigests union" (show (the (List Bool) [a, b]))
+            | a <- bools, b <- bools]
+  ++ concat [failIf (not (carries l (mkDJoin DSemi (oneDT {cenv = []} l) (oneDT {cenv = [hDT]} False) SemiOut)))
+                    "headDigests semijoin" (show l)
+            | l <- bools]
+  where
+    bools : List Bool
+    bools = [False, True]
+
 main : IO ()
 main = do
-  let failures = maskFailures ++ equalityFailures ++ renameFailures ++ computeFailures
+  let failures = maskFailures ++ equalityFailures ++ renameFailures ++ computeFailures ++ lineageFailures
   case failures of
     [] => putStrLn ("grizzle-logical-test: every check holds (" ++ show termCount ++ " relational terms, "
                     ++ show (length termSet) ++ " scalar terms, " ++ show (length termSet * length termSet) ++ " pairs)")

@@ -56,7 +56,7 @@ data ReadEdge = Matched Version Version PublishedRelation
 export
 withReadEdge : ReadEdge -> ((consumer, publisher : Version) -> (principal : UserName) -> (relation : QualName) -> (heading : Heading)
                         -> (definition : Digest) -> a) -> a
-withReadEdge (Matched c p (Publish _ who d (MkRelRef q h _))) f = f c p who q h d
+withReadEdge (Matched c p (Publish _ who d (MkRelRef q h _ _))) f = f c p who q h d
 
 ||| Both installations can use this name in their own schemas. Reader generations which need the very same view
 ||| share a dependency until the last reader retires. The name is the exact projection and nothing else: the provider,
@@ -64,7 +64,7 @@ withReadEdge (Matched c p (Publish _ who d (MkRelRef q h _))) f = f c p who q h 
 ||| and the keys. A publisher redeploy that changes none of them keeps the name; a change to any one renames it.
 export
 publicationName : ReadEdge -> ContentName
-publicationName (Matched c p (Publish _ who d (MkRelRef q h keys))) =
+publicationName (Matched c p (Publish _ who d (MkRelRef q h keys _))) =
   contentNameOf $ jsonDigest (digestDomain "grizzle.installation.read.v2" Refl) $
     JArray [ JString (userNameText p.root)
            , JString (userNameText c.root), JString (userNameText who), JString (digestHex d)
@@ -120,7 +120,7 @@ address c (Reads p (Publish _ who _ ref)) = (p, c.root, who, relRefName ref)
 
 -- Resolve each key by name in its own heading. Inserting a column before a key changes ordinals, never the key.
 keyNames : PublishedRelation -> Lookup (List (List String))
-keyNames (Publish _ _ _ (MkRelRef _ h ks)) =
+keyNames (Publish _ _ _ (MkRelRef _ h ks _)) =
   collect names (neToList ks)
   where
     collect : (a -> Lookup b) -> List a -> Lookup (List b)
@@ -207,10 +207,10 @@ keys (Found (x :: xs)) (Found (y :: ys)) = case decEq x y of
 keys _ _ = Differs ChangedKeys
 
 relationOf : PublishedRelation -> QualName
-relationOf (Publish _ _ _ (MkRelRef q _ _)) = q
+relationOf (Publish _ _ _ (MkRelRef q _ _ _)) = q
 
 headingOf : PublishedRelation -> Heading
-headingOf (Publish _ _ _ (MkRelRef _ h _)) = h
+headingOf (Publish _ _ _ (MkRelRef _ h _ _)) = h
 
 recipientOf : PublishedRelation -> RootName
 recipientOf (Publish r _ _ _) = r
@@ -305,7 +305,7 @@ Eq Predecessor where
   _ == _ = False
 
 Eq PublishedRelation where
-  Publish r a d (MkRelRef q h ks) == Publish s b e (MkRelRef p i ls) =
+  Publish r a d (MkRelRef q h ks _) == Publish s b e (MkRelRef p i ls _) =
     r == s && a == b && d == e && q == p && h == i && ks == ls
 
 Eq ReadDependency where

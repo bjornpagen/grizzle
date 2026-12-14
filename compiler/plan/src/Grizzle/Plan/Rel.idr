@@ -102,7 +102,7 @@ atomReads (AtomsSnoc rest a) = atomReads rest ++ [atomRead a]
 
 export
 headingOfRead : AtomRead -> Lookup Heading
-headingOfRead (TableRead (MkRelRef _ hd _)) = Found hd
+headingOfRead (TableRead (MkRelRef _ hd _ _)) = Found hd
 headingOfRead (RowsRead _ hd) = Found hd
 headingOfRead (OtherRead _) = Missing
 
@@ -725,7 +725,7 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
 
     relOf : Facts q at -> Nat -> List AtomRead -> List (Nat, Expr out TyBool, Nat) -> (Nat -> OccId) ->
             (Nat, AtomRead) -> Either PlanRefusal (DraftRel ip)
-    relOf f n reads locals occOf (i, TableRead (MkRelRef rel h _)) =
+    relOf f n reads locals occOf (i, TableRead (MkRelRef rel h _ _)) =
       let occ = occOf i
           filtered = any (\l => andB (snd (snd l) == i) (not (isEqualityConjunct (fst (snd l))))) locals
           cols = map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes
@@ -770,7 +770,7 @@ negated t = { kind $= negateTest } t
 -- An existence test's inner side: one relation parameter's rows or one relation's.
 innerTest : TestKind -> Nat -> Rel renv (b :: cenv) r -> Either PlanRefusal (RawTest cenv b)
 innerTest k reg (Join _ (AtomsSnoc AtomsNil (AtomRows p h)) conj _ _ _) = Right (MkRawTest k (TestRows p) h conj reg)
-innerTest k reg (Join _ (AtomsSnoc AtomsNil (AtomRel (MkRelRef rel h _))) conj _ _ _) = Right (MkRawTest k (TestTable rel) h conj reg)
+innerTest k reg (Join _ (AtomsSnoc AtomsNil (AtomRel (MkRelRef rel h _ _))) conj _ _ _) = Right (MkRawTest k (TestTable rel) h conj reg)
 innerTest _ _ _ = Left (FormNotPlanned ExistenceOverOtherTerm)
 
 ||| A union arm under the binding's row, read as what it states of that row when it holds a row: a predicate (a region

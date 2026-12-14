@@ -35,6 +35,7 @@ import Grizzle.Nfc
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Tuple
 import Grizzle.Logical.Typing
+import Grizzle.Logical.Rel
 import Grizzle.Check.Schema.Computed
 import Grizzle.Check.Schema.Position
 import Grizzle.Roster
@@ -773,6 +774,30 @@ columnsFrom r = neMap (MkColumn r)
 export
 columns : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> NonEmpty (Column s r)
 columns s r = columnsFrom r (relEntry s r).inhabited
+
+||| A relation's declared digest fields, each tied to the field it digests: a computed column that is `sha256` of one
+||| stored field, that field found in the heading by its name (Logical.Rel's DigestOf; a RelRef carries them).
+export
+declaredDigests : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> List (DigestOf (heading (envOf s) r))
+declaredDigests s r = concatMap linkOf (neToList (columns s r))
+  where
+    sourceAt : Digested tp -> ColIx (heading (envOf s) r) TySha256 -> ColLookup (heading (envOf s) r)
+            -> List (DigestOf (heading (envOf s) r))
+    sourceAt DigestsText d (ColFound TyText x) = [MkDigestOf DigestsText d x]
+    sourceAt DigestsBytes d (ColFound TyBytea x) = [MkDigestOf DigestsBytes d x]
+    sourceAt _ _ _ = []
+
+    inHeading : ColIx (storedHeading (envOf s) r) tp -> ColLookup (heading (envOf s) r)
+    inHeading x = case indexList (colPos x) (attributes (storedHeading (envOf s) r)) of
+      Found a => lookupColNamed (heading (envOf s) r) (attributeName a)
+      Missing => ColMissing
+
+    linkOf : Column s r -> List (DigestOf (heading (envOf s) r))
+    linkOf c = case columnRole s c of
+      Computed ct => case (digestOf ct, lookupColAt (heading (envOf s) r) (columnPos c)) of
+        (Sha256Of src x, ColFound TySha256 d) => sourceAt src d (inHeading x)
+        _ => []
+      _ => []
 
 ||| A relation's columns in the order its description writes them: the order its table's columns are created in, so
 ||| generated DDL keeps the author's column order (the heading's own order is by name).

@@ -124,7 +124,7 @@ installationPublishes i =
           let keys = neMap (\k => keyAt (attributes hd) (neMap (\c => MkAttribute (columnName s c) (columnType s c)) k)) (publicationKeys s p) in
           case allFound keys of
             Missing => Internal (MkIce InCheckCatalogue (PastItsEnd MKey (SubjectDecl (declPath (envOf s) p))))
-            Found ks => Done (map (\(r, u) => Publish r u (publicationDefinition s p) (MkRelRef q hd ks))
+            Found ks => Done (map (\(r, u) => Publish r u (publicationDefinition s p) (MkRelRef q hd ks []))
                                   (neToList (publicationRecipients s p)))
       where
         allFound : NonEmpty (Lookup a) -> Lookup (NonEmpty a)

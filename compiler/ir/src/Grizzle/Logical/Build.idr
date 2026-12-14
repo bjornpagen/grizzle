@@ -454,7 +454,7 @@ headingKey h = fastConcat (nk (length (attributes h))
   :: concatMap (\a => [tk (userNameText (attributeName a)), tk (spellingText (spellTy (attributeTy a)))]) (attributes h))
 
 atomKey : Atom renv cenv h -> List String
-atomKey (AtomRel (MkRelRef q hd _)) = ["R", tk (qualNameKey q), tk (headingKey hd)]
+atomKey (AtomRel (MkRelRef q hd _ _)) = ["R", tk (qualNameKey q), tk (headingKey hd)]
 atomKey (AtomDerived (MkDerivedRef q hd _)) = ["D", tk (qualNameKey q), tk (headingKey hd)]
 atomKey (AtomLet hd ix) = ["L", nk (letPos ix), tk (headingKey hd)]
 atomKey (AtomRows p hd) = ["W", tk p, tk (headingKey hd)]
