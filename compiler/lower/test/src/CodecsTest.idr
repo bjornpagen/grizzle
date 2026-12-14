@@ -52,11 +52,11 @@ numericAnyUnbounded = Refl
 -- A login's claims are its roles', one per role in the roles' order (Emit.Codecs' LoginSpec), so claims are never looked
 -- up by a role's name and silently missed: claims for a role the login lacks do not type-check.
 failing "Can't solve constraint between: S (length (l .roles)) and length (l .roles)"
-  claimsForAnExtraRole : (l : Login) -> Vect (length l.roles) (TotalMap PropKey Claim) -> LoginSpec
-  claimsForAnExtraRole l cs = MkLoginSpec l (emptyMap :: cs)
+  claimsForAnExtraRole : (l : Login) -> Vect (length l.roles) RoleClaimSet -> LoginSpec
+  claimsForAnExtraRole l cs = MkLoginSpec l (ProductRole emptyMap :: cs)
 
 -- Its control: claims for exactly the login's roles type-check.
-claimsForEachRole : (l : Login) -> Vect (length l.roles) (TotalMap PropKey Claim) -> LoginSpec
+claimsForEachRole : (l : Login) -> Vect (length l.roles) RoleClaimSet -> LoginSpec
 claimsForEachRole l cs = MkLoginSpec l cs
 
 -- Control: one role's claims type is one name.

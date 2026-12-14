@@ -226,7 +226,7 @@ tupleTypedAtItsNode h = typeRowPredicate scalarsOnly rowFaults rowQ h (MkDeclPat
 -- bug B23 (control tupleTypedAtItsNode): a tuple constraint's one predicate passed as a one-conjunct list beside a
 -- path, so its terms were typed at predicate[0], a path naming no node of the description, and the pipeline answered
 -- an internal error for an author's refusal.
-failing "Mismatch between: Outcome (TupleCheck h) and NonEmpty ExprDesc -> Outcome (TupleCheck h)"
+failing "Mismatch between: List JsonSegment and RowPredicateAt"
   tupleTypedAsList : (h : Heading EmptyRoster) -> Outcome (TupleCheck h)
   tupleTypedAsList h = typeRowPredicate scalarsOnly rowFaults rowQ h (MkDeclPath DeclConstraint rowQ) root (MkNonEmpty fa [])
 

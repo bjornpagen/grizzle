@@ -15,10 +15,12 @@ module AccessTest
 import Grizzle.UserName.Literal
 import Decidable.Equality
 import Data.List
+import Data.Vect
 import System
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Roster
 import Grizzle.Refusal
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
@@ -28,6 +30,7 @@ import Grizzle.Access.Views
 import Grizzle.Access.Terms
 import Grizzle.Analysis.Catalogue
 import Grizzle.Check.Catalogue
+import Grizzle.TypeSpelling
 
 %default total
 
@@ -59,20 +62,20 @@ failing "forgetsOverlap is not covering"
 qual : String -> QualName
 qual n = MkQualName (MkSchemaName "T") n
 
-hDoc : Heading
+hDoc : (Heading EmptyRoster)
 hDoc = MkHeading [MkAttribute (Authored (userNameLit "id")) TyInt8, MkAttribute (Authored (userNameLit "org")) TyInt8, MkAttribute (Authored (userNameLit "v")) TyInt8] Refl
 
-hOne : Heading
+hOne : (Heading EmptyRoster)
 hOne = MkHeading [MkAttribute (Authored (userNameLit "x")) TyInt8] Refl
 
-hTwo : Heading
+hTwo : (Heading EmptyRoster)
 hTwo = MkHeading [MkAttribute (Authored (userNameLit "x")) TyInt8, MkAttribute (Authored (userNameLit "y")) TyInt8] Refl
 
-doc : RelRef AccessTest.hDoc
+doc : RelRef {r = EmptyRoster} AccessTest.hDoc
 doc = MkRelRef (qual "Doc") hDoc (MkNonEmpty (MkNonEmpty 1 [0]) []) []
 
 -- A column of a context row by name, as int8 (every attribute here is int8).
-col : (ctx : List Heading) -> Nat -> UserName -> Expr ctx TyInt8
+col : (ctx : List (Heading EmptyRoster)) -> Nat -> UserName -> Expr {r = EmptyRoster} ctx TyInt8
 col ctx r n = case lookupRow ctx r of
   RowFound h ix => case lookupColNamed h (Authored n) of
     ColFound t c => case decEq t TyInt8 of
@@ -81,53 +84,53 @@ col ctx r n = case lookupRow ctx r of
     ColMissing => ELit TyInt8 (LitInteger 99)
   RowMissing => ELit TyInt8 (LitInteger 99)
 
-applied : ScalarFn -> (t : ScalarTy) -> List (AnyExpr ctx) -> Expr ctx t
+applied : (ScalarFn EmptyRoster) -> (t : (ScalarTy EmptyRoster)) -> List (AnyExpr {r = EmptyRoster} ctx) -> Expr {r = EmptyRoster} ctx t
 applied f t args = case applyFn f args of
   Found x => case asTyped t x of
     IsTyped e => e
     NotTyped _ => ELit t (LitInteger 99)
   Missing => ELit t (LitInteger 99)
 
-cmp : CmpOp -> Expr ctx TyInt8 -> Expr ctx TyInt8 -> Expr ctx TyBool
+cmp : CmpOp -> Expr {r = EmptyRoster} ctx TyInt8 -> Expr {r = EmptyRoster} ctx TyInt8 -> Expr {r = EmptyRoster} ctx TyBool
 cmp op a b = applied (FnCompare op TyInt8) TyBool [MkAnyExpr TyInt8 a, MkAnyExpr TyInt8 b]
 
-divide : Expr ctx TyInt8 -> Expr ctx TyInt8 -> Expr ctx TyInt8
+divide : Expr {r = EmptyRoster} ctx TyInt8 -> Expr {r = EmptyRoster} ctx TyInt8 -> Expr {r = EmptyRoster} ctx TyInt8
 divide a b = applied (FnArith Div TyInt8) TyInt8 [MkAnyExpr TyInt8 a, MkAnyExpr TyInt8 b]
 
 -- The claim C.org, an int8 field of a token's payload (a fixture spec: the checker mints real ones from HeldClaims).
-claimOf : String -> String -> Lookup ClaimSpec
+claimOf : String -> String -> Lookup (ClaimSpec EmptyRoster)
 claimOf c f = case (userName c, userName f) of
   (IsUserName cu, IsUserName fu) => Found (mintClaimSpec (MkQualName (MkSchemaName "S") c) cu fu (FromToken AtPayload) TyInt8 TyInt8 InEveryArm)
   _ => Missing
 
-orgClaim : Lookup ClaimSpec
+orgClaim : Lookup (ClaimSpec EmptyRoster)
 orgClaim = claimOf "C" "org"
 
-claim : Expr ctx TyInt8
+claim : Expr {r = EmptyRoster} ctx TyInt8
 claim = case orgClaim of
   Found k => case asTyped TyInt8 (MkAnyExpr _ (EClaim k)) of
     IsTyped e => e
     NotTyped _ => ELit TyInt8 (LitInteger 99)
   Missing => ELit TyInt8 (LitInteger 99)
 
-param : Expr ctx TyInt8
+param : Expr {r = EmptyRoster} ctx TyInt8
 param = EParam "p" TyInt8
 
-lit : Integer -> Expr ctx TyInt8
+lit : Integer -> Expr {r = EmptyRoster} ctx TyInt8
 lit i = ELit TyInt8 (LitInteger i)
 
-oneDoc : Atoms [] cenv (AccessTest.hDoc :: cenv)
+oneDoc : Atoms {r = EmptyRoster} [] cenv (AccessTest.hDoc :: cenv)
 oneDoc = AtomsSnoc AtomsNil (AtomRel doc)
 
 -- σ_sel Doc projected to one column.
-docOne : (cenv : List Heading) -> List (Expr (AccessTest.hDoc :: cenv) TyBool) -> UserName -> Rel [] cenv AccessTest.hOne
+docOne : (cenv : List (Heading EmptyRoster)) -> List (Expr {r = EmptyRoster} (AccessTest.hDoc :: cenv) TyBool) -> UserName -> Rel {r = EmptyRoster} [] cenv AccessTest.hOne
 docOne cenv sel c = mkJoin hOne oneDoc sel (ProjCons (col (hDoc :: cenv) 0 c) ProjNil) BagHead
 
 -- σ_sel Doc projected to two columns.
-docTwo : (cenv : List Heading) -> List (Expr (AccessTest.hDoc :: cenv) TyBool) -> UserName -> UserName -> Rel [] cenv AccessTest.hTwo
+docTwo : (cenv : List (Heading EmptyRoster)) -> List (Expr {r = EmptyRoster} (AccessTest.hDoc :: cenv) TyBool) -> UserName -> UserName -> Rel {r = EmptyRoster} [] cenv AccessTest.hTwo
 docTwo cenv sel a b = mkJoin hTwo oneDoc sel (ProjCons (col (hDoc :: cenv) 0 a) (ProjCons (col (hDoc :: cenv) 0 b) ProjNil)) BagHead
 
-bound : (cenv : List Heading) -> Expr (AccessTest.hDoc :: cenv) TyBool
+bound : (cenv : List (Heading EmptyRoster)) -> Expr {r = EmptyRoster} (AccessTest.hDoc :: cenv) TyBool
 bound cenv = cmp CmpEq (col (hDoc :: cenv) 0 "org") claim
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -147,10 +150,10 @@ record Env where
   p : Integer
 
 -- An erased-typed argument.
-data Arg : List Heading -> Type where
-  MkArg : {0 t : ScalarTy} -> Expr ctx t -> Arg ctx
+data Arg : List (Heading EmptyRoster) -> Type where
+  MkArg : {0 t : (ScalarTy EmptyRoster)} -> Expr {r = EmptyRoster} ctx t -> Arg ctx
 
-argList : Args ctx ts -> List (Arg ctx)
+argList : Args {r = EmptyRoster} ctx ts -> List (Arg ctx)
 argList ArgNil = []
 argList (ArgCons x xs) = MkArg x :: argList xs
 
@@ -161,7 +164,7 @@ boolV : Bool -> Val
 boolV b = V (if b then 1 else 0)
 
 mutual
-  eval : Env -> List Row -> Expr ctx t -> Val
+  eval : Env -> List Row -> Expr {r = EmptyRoster} ctx t -> Val
   eval _ rows (ECol r c) = case at (rowPos r) rows of
     Found row => case at (colPos c) row of
       Found x => V x
@@ -186,11 +189,11 @@ mutual
   eval e rows (EAnd x y ys) = andAll (eval e rows x :: eval e rows y :: evalList e rows ys)
   eval _ _ _ = Fails
 
-  evalArgs : Env -> List Row -> Args ctx ts -> List Val
+  evalArgs : Env -> List Row -> Args {r = EmptyRoster} ctx ts -> List Val
   evalArgs _ _ ArgNil = []
   evalArgs e rows (ArgCons x xs) = eval e rows x :: evalArgs e rows xs
 
-  evalList : Env -> List Row -> List (Expr ctx t) -> List Val
+  evalList : Env -> List Row -> List (Expr {r = EmptyRoster} ctx t) -> List Val
   evalList _ _ [] = []
   evalList e rows (x :: xs) = eval e rows x :: evalList e rows xs
 
@@ -230,7 +233,7 @@ Eq Obs where
 failsOnly : Obs
 failsOnly = MkObs Missing True
 
-projRow : Env -> List Row -> Proj ctx fs -> List Val
+projRow : Env -> List Row -> Proj {r = EmptyRoster} ctx fs -> List Val
 projRow _ _ ProjNil = []
 projRow e rows (ProjCons x rest) = eval e rows x :: projRow e rows rest
 
@@ -240,18 +243,19 @@ allVals (V x :: rest) = mapLookup (x ::) (allVals rest)
 allVals (Fails :: _) = Missing
 
 -- The atoms' candidate rows: the product of Doc's rows, in the context order (the last atom is row 0).
-candidates : Env -> Atoms [] cenv out -> List Row -> List (List Row)
+candidates : Env -> Atoms {r = EmptyRoster} [] cenv out -> List Row -> List (List Row)
 candidates _ AtomsNil outer = [outer]
 candidates e (AtomsSnoc rest (AtomRel _)) outer = [r :: c | c <- candidates e rest outer, r <- e.db]
 candidates _ (AtomsSnoc _ _) _ = []
+candidates _ (AtomsBuiltin _ _ _) _ = []
 
-conjunctList : List (Expr ctx TyBool) -> List (Expr ctx TyBool)
+conjunctList : List (Expr {r = EmptyRoster} ctx TyBool) -> List (Expr {r = EmptyRoster} ctx TyBool)
 conjunctList [] = []
 conjunctList (EAnd a b bs :: rest) = a :: b :: bs ++ conjunctList rest
 conjunctList (x :: rest) = x :: conjunctList rest
 
 mutual
-  evalRel : Env -> List Row -> Rel [] cenv h -> Obs
+  evalRel : Env -> List Row -> Rel {r = EmptyRoster} [] cenv h -> Obs
   evalRel e outer (Join _ atoms sel proj sb _) =
     let fates = map (\c => (c, fate (map (eval e c) (conjunctList sel)))) (candidates e atoms outer)
         mustFail = any (\(_, f) => case f of { MustFail => True; _ => False }) fates
@@ -270,11 +274,11 @@ mutual
   evalRel e outer (FacetUnion a b rest _) = unionObs (evalRel e outer a :: evalRel e outer b :: armsObs e outer rest)
   evalRel _ _ _ = failsOnly
 
-  armsObs : Env -> List Row -> List (Rel [] cenv h) -> List Obs
+  armsObs : Env -> List Row -> List (Rel {r = EmptyRoster} [] cenv h) -> List Obs
   armsObs _ _ [] = []
   armsObs e outer (a :: as) = evalRel e outer a :: armsObs e outer as
 
-  dependent : Env -> List Row -> Bool -> Rel [] cenv l -> Rel [] (l :: cenv) r -> Obs
+  dependent : Env -> List Row -> Bool -> Rel {r = EmptyRoster} [] cenv l -> Rel {r = EmptyRoster} [] (l :: cenv) r -> Obs
   dependent e outer keepIfAny left right = case evalRel e outer left of
     MkObs (Found rows) f =>
       let inner = map (\row => (row, evalRel e (row :: outer) right)) rows
@@ -331,7 +335,7 @@ colIndex "org" = 1
 colIndex _ = 2
 
 -- The view a grant gives of a database: the bag π_cols σ_rows Doc (claims C.org = 1).
-viewOf : ReadGrant -> List Row -> List Row
+viewOf : (ReadGrant EmptyRoster) -> List Row -> List Row
 viewOf NoRead _ = []
 -- A grant through a derived relation's body: no case of this table grants one (every case reads the base Doc), so it
 -- shows nothing here.
@@ -342,7 +346,7 @@ viewOf (ReadThroughImport _) _ = []
 viewOf (ReadGranted cols rows) db =
   sort (map (\r => map (\c => valueAt (colIndex c) r) cols) (filter (holds rows) db))
   where
-    holds : ViewRows -> Row -> Bool
+    holds : (ViewRows EmptyRoster) -> Row -> Bool
     holds EveryRow _ = True
     holds (ClaimBound bs) r = all (\b => at (colIndex (attrNameText b.attribute)) r == Found 1) (neToList bs)
 
@@ -352,18 +356,18 @@ viewOf (ReadGranted cols rows) db =
 
 -- The org-bound rows (every row where the fixture's claim is no spec, which never holds: its names are names, and the
 -- cases expecting a refusal would then fail).
-orgBound : ViewRows
+orgBound : (ViewRows EmptyRoster)
 orgBound = case orgClaim of
-  Found k => ClaimBound (MkNonEmpty (MkClaimBinding (Authored "org") TyInt8 k) [])
+  Found k => ClaimBound (MkNonEmpty (MkClaimBinding (Authored "org") TyInt8 k []) [])
   Missing => EveryRow
 
-tenantAll : ReadGrant
+tenantAll : (ReadGrant EmptyRoster)
 tenantAll = ReadGranted ["id", "org", "v"] orgBound
 
-tenantNoV : ReadGrant
+tenantNoV : (ReadGrant EmptyRoster)
 tenantNoV = ReadGranted ["id", "org"] orgBound
 
-everyNoV : ReadGrant
+everyNoV : (ReadGrant EmptyRoster)
 everyNoV = ReadGranted ["id", "org"] EveryRow
 
 ||| Admitted (and every view-equal pair observed alike); refused with a channel this evaluator shows; or refused for a
@@ -374,15 +378,15 @@ data Expect = Admitted | RefusedWithChannel | RefusedByLayout
 record Case where
   constructor MkCase
   name : String
-  grant : ReadGrant
-  term : SomeRel
+  grant : (ReadGrant EmptyRoster)
+  term : (SomeRel EmptyRoster)
   expect : Expect
 
-top : {h : Heading} -> Rel [] [] h -> SomeRel
+top : {h : (Heading EmptyRoster)} -> Rel {r = EmptyRoster} [] [] h -> (SomeRel EmptyRoster)
 top {h} r = MkSomeRel [] [] h r
 
 -- The right side of a dependent join under Doc's left row (the left row's id at row 1 of the right region).
-underLeft : List (Expr [AccessTest.hDoc, AccessTest.hOne] TyBool) -> Rel [] [AccessTest.hOne] AccessTest.hOne
+underLeft : List (Expr {r = EmptyRoster} [AccessTest.hDoc, AccessTest.hOne] TyBool) -> Rel {r = EmptyRoster} [] [AccessTest.hOne] AccessTest.hOne
 underLeft sel = docOne [hOne] sel "id"
 
 cases : List Case
@@ -438,7 +442,7 @@ admitted c = case readingWith site (\q => if q == qual "Doc" then c.grant else N
   Done _ => True
   _ => False
 
-observe : SomeRel -> List Row -> Integer -> Obs
+observe : (SomeRel EmptyRoster) -> List Row -> Integer -> Obs
 observe (MkSomeRel [] [] _ r) db p = evalRel (MkEnv db p) [] r
 observe _ _ _ = failsOnly
 
@@ -467,8 +471,8 @@ verdict c = case (c.expect, admitted c, leak c) of
 claimKeyFailures : List String
 claimKeyFailures = case (claimOf "Org" "id", claimOf "Team" "id", claimOf "Org" "id") of
   (Found org, Found team, Found org2) =>
-    (if the (KeyTerm TyText) (claimKey org) == claimKey team then ["Org.id and Team.id lock one key"] else [])
-    ++ (if the (KeyTerm TyText) (claimKey org) == claimKey org2 then [] else ["one claim locks two keys"])
+    (if the (KeyTerm SpellText) (claimKey org) == claimKey team then ["Org.id and Team.id lock one key"] else [])
+    ++ (if the (KeyTerm SpellText) (claimKey org) == claimKey org2 then [] else ["one claim locks two keys"])
   _ => ["the fixture's claims are no specs"]
 
 covering
