@@ -134,6 +134,12 @@ fromSetWise k c sw = case relationEntry s sw.parent of
     andThen (rowsOf c sw.childRows) (\cr =>
     mapOutcome (\pr => MkSetWiseCheck k c cr p pr pairs (obligationOf sw.probes)) (rowsOf p sw.parentRows)))
 
+||| A native inclusion's check at commit (one the catalogue enforces AtCommit): its arrivals probed, every row of both
+||| sides. The one check setWiseChecks holds for it, and the one the catalogue's constraint facts read off its declaration.
+export
+atCommitCheck : ResolvedInclusion s -> SetWiseCheck s
+atCommitCheck i = MkSetWiseCheck (nativePath i) (nativeChild i) EveryRow (nativeParent i) EveryRow (nativePairs i) ProbeArrivals
+
 ||| Every set-wise check of a checked catalogue: each set-wise inclusion the checker admitted, and each native one the
 ||| catalogue enforces at commit (no index its FOREIGN KEY could land on: arrivals probed, every row of both sides, its
 ||| parent insert-only). A native inclusion a FOREIGN KEY enforces at each statement, a key and a tuple constraint are
@@ -146,8 +152,7 @@ setWiseChecks s = mapOutcome concat (gatherAll one (declarations s DeclConstrain
     one k = case constraintRole k of
       InclusionOf c (SetWise sw) => mapOutcome (\x => [x]) (fromSetWise k c sw)
       InclusionOf _ (NativeInclusion i) => case nativeEnforcement i of
-        AtCommit => Done [MkSetWiseCheck (nativePath i) (nativeChild i) EveryRow (nativeParent i) EveryRow
-                                         (nativePairs i) ProbeArrivals]
+        AtCommit => Done [atCommitCheck i]
         Immediate _ => Done []
       KeyOf _ _ => Done []
       OverlapKeyOf _ _ => Done []

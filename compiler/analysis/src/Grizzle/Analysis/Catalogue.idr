@@ -824,39 +824,42 @@ export
 orderedChecks : (s : CheckedSchema) -> Outcome (List (SetWiseCheck s))
 orderedChecks s = mapOutcome (\ks => filter nativeAtCommit ks ++ filter (not . nativeAtCommit) ks) (setWiseChecks s)
 
+-- A schema's declared constraints in the catalogue's groups, each in declaration order: its keys and exclusions, its
+-- native inclusions (one a FOREIGN KEY enforces at each statement as itself, one enforced at commit as its check), and
+-- its tuple constraints.
+record DeclaredGroups where
+  constructor MkDeclaredGroups
+  keyed : List ConstraintFacts
+  native : List ConstraintFacts
+  tuple : List ConstraintFacts
+
 -- Every constraint of the checked catalogue as the concurrency proof reads it: each base relation's primary key, each
 -- declared key, each inclusion dependency (native at each statement, else its one checked set-wise check) and each
--- tuple constraint, each read off its checked declaration.
-constraintsOfSchema : (s : CheckedSchema) -> List (RelationIR sch) -> List (SetWiseCheck s) -> List ConstraintFacts
-constraintsOfSchema s rels checks =
-  -- a base relation (every definition but a derived one's, whatever stored facts it carries) holds its key natively
-  let keys = concatMap (\r => case r.relDefinition of
-               Intensional _ => []
-               _ => [MkConstraintFacts (PrimaryKeyOf (relationName r)) NativeKey]) rels
-      decls = declarations s DeclConstraint
-      declared = concatMap (\k => case constraintRole k of
-                   KeyOf _ _ => [MkConstraintFacts (declaredRef k) NativeKey]
-                   OverlapKeyOf _ _ => [MkConstraintFacts (declaredRef k) NativeExclusion]
-                   InclusionOf _ _ => []
-                   TupleOf _ _ => []
-                   DenseSequenceOf _ _ => []) decls
-      natives = concatMap (\k => case constraintRole k of
-                  InclusionOf _ (NativeInclusion i) => case nativeEnforcement i of
-                    Immediate _ => [MkConstraintFacts (declaredRef k) NativeInclusion]
-                    AtCommit => map setWiseFacts (filter (\c => declPath (checkPath c) == declPath k) checks)
-                  InclusionOf _ (SetWise _) => []
-                  KeyOf _ _ => []
-                  OverlapKeyOf _ _ => []
-                  TupleOf _ _ => []
-                  DenseSequenceOf _ _ => []) decls
+-- tuple constraint, each read off its checked declaration in one walk of the declarations; a native inclusion enforced
+-- at commit is its own check (Logical.SetWiseCheck.atCommitCheck, the check setWiseChecks holds for it).
+constraintsOfSchema : (s : CheckedSchema) -> List (SetWiseCheck s) -> List ConstraintFacts
+constraintsOfSchema s checks =
+  let groups = foldr group (MkDeclaredGroups [] [] []) (declarations s DeclConstraint)
       setWise = map setWiseFacts (filter (not . nativeAtCommit) checks)
-      tuples = concatMap (\k => case constraintRole k of
-                 TupleOf _ _ => [MkConstraintFacts (declaredRef k) NativeTuple]
-                 KeyOf _ _ => []
-                 OverlapKeyOf _ _ => []
-                 InclusionOf _ _ => []
-                 DenseSequenceOf _ _ => []) decls
-  in keys ++ declared ++ natives ++ setWise ++ tuples
+  in concatMap primary (declarations s DeclRelation) ++ groups.keyed ++ groups.native ++ setWise ++ groups.tuple
+  where
+    -- a base relation holds its key natively; a derived or an imported one is no table of this installation's
+    primary : Decl s DeclRelation -> List ConstraintFacts
+    primary r = case definition r of
+      BaseInsertOnly _ => [MkConstraintFacts (PrimaryKeyOf (declName r)) NativeKey]
+      BaseMutable _ _ => [MkConstraintFacts (PrimaryKeyOf (declName r)) NativeKey]
+      DerivedBody _ => []
+      ImportedFrom _ => []
+    group : Decl s DeclConstraint -> DeclaredGroups -> DeclaredGroups
+    group k gs = case constraintRole k of
+      KeyOf _ _ => { keyed $= (MkConstraintFacts (declaredRef k) NativeKey ::) } gs
+      OverlapKeyOf _ _ => { keyed $= (MkConstraintFacts (declaredRef k) NativeExclusion ::) } gs
+      InclusionOf _ (NativeInclusion i) => case nativeEnforcement i of
+        Immediate _ => { native $= (MkConstraintFacts (declaredRef k) NativeInclusion ::) } gs
+        AtCommit => { native $= (setWiseFacts (atCommitCheck i) ::) } gs
+      InclusionOf _ (SetWise _) => gs
+      TupleOf _ _ => { tuple $= (MkConstraintFacts (declaredRef k) NativeTuple ::) } gs
+      DenseSequenceOf _ _ => gs
 
 -- Writes ----------------------------------------------------------------------------------------------------------
 
@@ -1208,7 +1211,7 @@ readNode path at terms = mapOutcome (\rs => case rs of
 export
 catalogueOf : (s : CheckedSchema) -> List (SetWiseCheck s) -> LogicalSet -> Outcome Catalogue
 catalogueOf s checks ls =
-  mapOutcome (\ps => MkCatalogue (nodeFacts ps) (constraintsOfSchema s (relationsIR ls) checks))
+  mapOutcome (\ps => MkCatalogue (nodeFacts ps) (constraintsOfSchema s checks))
              (gatherAll program (logicalPrograms ls))
   where
     program : LogicalProgram -> Outcome ProgramNode
