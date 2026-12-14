@@ -1361,9 +1361,14 @@ export interface Ordered<
  * source, a relation of one heading, for every carrier of its heading. The name is one literal of the declared-name
  * rule (ScopeName), so two scopes of one relation are two types; a rule holds one scope of each name, which the builder
  * refuses twice (no type tells two calls of one name apart).
+ *
+ * Head defaults to never, whose every key DeliveredCarriers keeps: a call TypeScript refuses (a missing name) is typed
+ * by its first signature with whatever it inferred, and a source that states no arms infers no Head, so its variables
+ * are every carrier of its heading, as the signature it meant mints, and the refusal stays at the call, never at each
+ * read of a variable it minted beside it.
  */
 export interface VConstructor extends VOfHeading {
-	<R extends VSource, const N extends string, F extends Carriers, RN, Head>(
+	<R extends VSource, const N extends string, F extends Carriers, RN, Head = never>(
 		source: R & HeadedBy<F> & SourceNamed<RN> & Phantom<ArmedFacts<Head>>,
 		name: ScopeName<N>
 	): ShownVars<HeadingIn<R>, DeliveredCarriers<F, Head>, RN, ShownOrigins<R, N, RN, F>>

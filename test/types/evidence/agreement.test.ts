@@ -272,9 +272,24 @@ export const faults = agreement(
 				reason:
 					"Item, Owned bound at the item's id and matched at a variable a where equates to it, an interior stage and Slot: Owned's rows read the id's class and bind it, which the existence rule told apart by name, so they passed for its binder, Item's match became an existence test, and the region had no order in which Owned follows what it reads (UnsupportedOperation at the lowering); reads and bindings are told apart by class (lower/optimize/existence unreadBindings; seed 0xc0714ea1, base red at b2a268bd4)",
 				since: "2026-11-27"
+			},
+			{
+				token: ReplayToken(
+					"test/types/evidence/agreement.test.ts#faults:3ffffffff.1:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"unnamedScope: `v(Item)` refused for its missing name under its directive, and each read of the variables it minted on the next line refused beside it: the refused call was typed by v's first signature, the armed one, whose Head no relation states, so it minted no variable (types/query/query.ts VConstructor)",
+				since: "2026-12-14"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/types/query/query.ts",
+				original:
+					"\t<R extends VSource, const N extends string, F extends Carriers, RN, Head = never>(",
+				replacement: "\t<R extends VSource, const N extends string, F extends Carriers, RN, Head>(",
+				why: "A refused v call over a relation is typed by the armed signature with Head unknown again, which mints no variable: the kept unnamedScope case's reads of item.id and the rest are refused beside its one directive."
+			},
 			{
 				file: "packages/engine/src/query/build/terms.ts",
 				original: "export const matchPairing = compatible",
