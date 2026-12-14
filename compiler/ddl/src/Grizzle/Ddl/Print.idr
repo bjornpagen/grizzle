@@ -332,17 +332,17 @@ printCall w =
 
 -- Grants and RLS ----------------------------------------------------------------------------------------------------
 
-columnGrant : String -> QualIdent -> NonEmpty SqlIdent -> SqlIdent -> String
-columnGrant priv t cs r =
-  "GRANT " ++ priv ++ " " ++ parens (identList (neToList cs)) ++ " ON TABLE " ++ printQual t ++ " TO " ++ printIdent r
+columnGrant : String -> QualIdent -> SqlIdent -> SqlIdent -> String
+columnGrant priv t c r =
+  "GRANT " ++ priv ++ " " ++ parens (printIdent c) ++ " ON TABLE " ++ printQual t ++ " TO " ++ printIdent r
 
 printGrant : GrantObj k -> String
-printGrant (GrantUsage s r)                 = "GRANT USAGE ON SCHEMA " ++ printIdent s ++ " TO " ++ printIdent (roleIdent r)
-printGrant (GrantSelect t cs r)             = columnGrant "SELECT" t cs (roleIdent r)
-printGrant (GrantStagingTableInsert t cs r) = columnGrant "INSERT" t cs (roleIdent r)
-printGrant (GrantInsert _ t cs r)           = columnGrant "INSERT" t cs (roleIdent r)
-printGrant (GrantUpdate _ t cs r)           = columnGrant "UPDATE" t cs (roleIdent r)
-printGrant (GrantDelete _ t r)              = "GRANT DELETE ON TABLE " ++ printQual t ++ " TO " ++ printIdent (roleIdent r)
+printGrant (GrantUsage s r)                = "GRANT USAGE ON SCHEMA " ++ printIdent s ++ " TO " ++ printIdent (roleIdent r)
+printGrant (GrantSelect t c r)             = columnGrant "SELECT" t c (roleIdent r)
+printGrant (GrantStagingTableInsert t c r) = columnGrant "INSERT" t c (roleIdent r)
+printGrant (GrantInsert _ t c r)           = columnGrant "INSERT" t c (roleIdent r)
+printGrant (GrantUpdate _ t c r)           = columnGrant "UPDATE" t c (roleIdent r)
+printGrant (GrantDelete _ t r)             = "GRANT DELETE ON TABLE " ++ printQual t ++ " TO " ++ printIdent (roleIdent r)
 
 export
 commandWord : PolicyCommand -> String

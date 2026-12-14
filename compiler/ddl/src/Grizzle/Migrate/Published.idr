@@ -1,6 +1,6 @@
 ||| Bind a checked cross-installation read to a projection in each owner's private schema.
 ||| The provider controls the source projection. The consumer's invoker view has a real PostgreSQL
-||| dependency on exactly the columns its program uses. Neither grant touches a base relation.
+||| dependency on exactly the columns its program uses. No grant touches a base relation.
 module Grizzle.Migrate.Published
 
 import Data.List1
@@ -83,14 +83,14 @@ importView b =
                           [FromTable (sourceName b) rel] NoWhere [] NoHaving in
       MkViewObj (importName b) (MkSelectStmt False [] (BodySingle body) [] NoLimit NoOffset NoRowLock)
 
-||| The source grant belongs in the publisher's snapshot. The consuming role has no write privilege.
+||| The source grants belong in the publisher's snapshot. The consuming role has no write privilege.
 export
-sourceGrant : Binding -> GrantObj ReadRole
-sourceGrant b = GrantSelect (sourceName b) (readColumns b) (readerRole b)
+sourceGrants : Binding -> NonEmpty (GrantObj ReadRole)
+sourceGrants b = neMap (\c => GrantSelect (sourceName b) c (readerRole b)) (readColumns b)
 
 export
-importGrant : Binding -> GrantObj ReadRole
-importGrant b = GrantSelect (importName b) (readColumns b) (readerRole b)
+importGrants : Binding -> NonEmpty (GrantObj ReadRole)
+importGrants b = neMap (\c => GrantSelect (importName b) c (readerRole b)) (readColumns b)
 
 ||| Repeated references in a join share one installed view. Each distinct binding remains a separate object.
 export

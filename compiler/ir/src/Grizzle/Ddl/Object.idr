@@ -181,15 +181,16 @@ data TableWriter : RoleKind -> Type where
   MaintainerWrites : TableWriter MaintainerRole
   InternalsWrites  : TableWriter InternalsRole
 
+-- One object per PostgreSQL privilege. A column grant survives any change to the other columns.
 -- Grants by grantee kind: any role SELECT and USAGE; a read role column INSERT on a staging table (its loads' COPY);
 -- table writes only with a TableWriter. EXECUTE is a function's callers.
 public export
 data GrantObj : RoleKind -> Type where
   GrantUsage              : SqlIdent -> RoleRef k -> GrantObj k
-  GrantSelect             : QualIdent -> NonEmpty SqlIdent -> RoleRef k -> GrantObj k
-  GrantStagingTableInsert : QualIdent -> NonEmpty SqlIdent -> RoleRef ReadRole -> GrantObj ReadRole
-  GrantInsert             : TableWriter k -> QualIdent -> NonEmpty SqlIdent -> RoleRef k -> GrantObj k
-  GrantUpdate             : TableWriter k -> QualIdent -> NonEmpty SqlIdent -> RoleRef k -> GrantObj k
+  GrantSelect             : QualIdent -> SqlIdent -> RoleRef k -> GrantObj k
+  GrantStagingTableInsert : QualIdent -> SqlIdent -> RoleRef ReadRole -> GrantObj ReadRole
+  GrantInsert             : TableWriter k -> QualIdent -> SqlIdent -> RoleRef k -> GrantObj k
+  GrantUpdate             : TableWriter k -> QualIdent -> SqlIdent -> RoleRef k -> GrantObj k
   GrantDelete             : TableWriter k -> QualIdent -> RoleRef k -> GrantObj k
 
 public export

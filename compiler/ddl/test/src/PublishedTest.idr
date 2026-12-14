@@ -60,10 +60,12 @@ projects source cols (MkSelectStmt _ [] (BodySingle
   t == source && length cols == length (forget items) && all id (zipWith (named a) cols (forget items))
 projects _ _ _ = False
 
-selects : SqlIdent -> QualIdent -> List SqlIdent -> GrantObj ReadRole -> Bool
-selects reader target cols (GrantSelect t cs r) =
-  roleIdent r == reader && t == target && sort (neToList cs) == sort cols
-selects _ _ _ _ = False
+selects : SqlIdent -> QualIdent -> List SqlIdent -> NonEmpty (GrantObj ReadRole) -> Bool
+selects reader target cols grants = map selection (neToList grants) == map (\c => [(reader, target, c)]) cols
+  where
+    selection : GrantObj ReadRole -> List (SqlIdent, QualIdent, SqlIdent)
+    selection (GrantSelect t c r) = [(roleIdent r, t, c)]
+    selection _ = []
 
 correct : RootName -> RootName -> UserName -> Binding -> Bool
 correct publisher consumer who b =
@@ -75,7 +77,7 @@ correct publisher consumer who b =
       stored = storedOf {lockEv = \_, _ => ()} (DbView view) in
   src.schema == spell (InternalsSchema publisher) && dest.schema == spell (InternalsSchema consumer) &&
   src.name == dest.name && roleIdent (readerRole b) == reader &&
-  selects reader src cols (sourceGrant b) && selects reader dest cols (importGrant b) &&
+  selects reader src cols (sourceGrants b) && selects reader dest cols (importGrants b) &&
   view.name == dest && projects src cols view.query &&
   stored.key == typeRelKey dest && sort stored.deps == sort [schemaKey dest.schema, typeRelKey src]
 

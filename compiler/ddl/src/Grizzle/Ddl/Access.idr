@@ -67,10 +67,10 @@ relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
         andThen (rowsCondition rows) $ \cond =>
         andThen (name "select") $ \n =>
         andThen (name "writer_select") $ \wn =>
-        Done [ DbGrant ReadRole (GrantSelect table grant readRole)
-             , DbGrant WriterRole (GrantSelect table grant writerRole)
-             , DbRlsPolicy (MkRlsPolicyObj n table ForSelect ReadRole ReadsAsRead readRole (SelectUsing cond))
-             , DbRlsPolicy (MkRlsPolicyObj wn table ForSelect WriterRole WriterCommand writerRole (SelectUsing cond)) ]
+        Done (concatMap (\c => [ DbGrant ReadRole (GrantSelect table c readRole)
+                               , DbGrant WriterRole (GrantSelect table c writerRole) ]) (neToList grant)
+              ++ [ DbRlsPolicy (MkRlsPolicyObj n table ForSelect ReadRole ReadsAsRead readRole (SelectUsing cond))
+                 , DbRlsPolicy (MkRlsPolicyObj wn table ForSelect WriterRole WriterCommand writerRole (SelectUsing cond)) ])
     inserts : (String -> Outcome SqlIdent) -> QualIdent -> Outcome (List (DbObject lockEv))
     inserts name table = case policyInsert pol of
       NoInsert => Done []
@@ -78,8 +78,8 @@ relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
         andThen (nonEmpty allColumns) $ \grant =>
         andThen (rowsCondition rows) $ \cond =>
         andThen (name "insert") $ \n =>
-        Done [ DbGrant WriterRole (GrantInsert WriterWrites table grant writerRole)
-             , DbRlsPolicy (MkRlsPolicyObj n table ForInsert WriterRole WriterCommand writerRole (InsertCheck cond)) ]
+        Done (map (\c => DbGrant WriterRole (GrantInsert WriterWrites table c writerRole)) (neToList grant)
+              ++ [ DbRlsPolicy (MkRlsPolicyObj n table ForInsert WriterRole WriterCommand writerRole (InsertCheck cond)) ])
     updates : (String -> Outcome SqlIdent) -> QualIdent -> (List String -> List SqlIdent) -> Outcome (List (DbObject lockEv))
     updates name table cols = case policyUpdate pol of
       NoUpdate => Done []
@@ -88,8 +88,8 @@ relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
         andThen (rowsCondition v.oldRows) $ \old =>
         andThen (rowsCondition v.newRows) $ \new =>
         andThen (name "update") $ \n =>
-        Done [ DbGrant WriterRole (GrantUpdate WriterWrites table grant writerRole)
-             , DbRlsPolicy (MkRlsPolicyObj n table ForUpdate WriterRole WriterCommand writerRole (UpdateUsingCheck old new)) ]
+        Done (map (\c => DbGrant WriterRole (GrantUpdate WriterWrites table c writerRole)) (neToList grant)
+              ++ [ DbRlsPolicy (MkRlsPolicyObj n table ForUpdate WriterRole WriterCommand writerRole (UpdateUsingCheck old new)) ])
     deletes : (String -> Outcome SqlIdent) -> QualIdent -> Outcome (List (DbObject lockEv))
     deletes name table = case policyDelete pol of
       NoDelete => Done []

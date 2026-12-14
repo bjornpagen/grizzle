@@ -1,0 +1,101 @@
+||| Column grants across a Draft (Codex's per-column GrantObj repair): a reader granted SELECT on (id, title) narrowed to
+||| (id), and widened back, by Migrate.Draft's own folders. `grizzle-ddl-acl` (no argument) checks the folders' text: each
+||| change grants or revokes the one column that changed and never touches id; `grizzle-ddl-acl sql` prints both cases as
+||| one transaction each (rolled back), for acl/pg19.sh to run on PostgreSQL 19 and read has_column_privilege.
+module AclDraft
+
+import Grizzle.Base.Prelude
+import Grizzle.Types
+import Grizzle.Name
+import Grizzle.PgAxiom
+import Grizzle.Refusal
+import Grizzle.Refusal.Format
+import Grizzle.Encoding.Sha256
+import Grizzle.Sql.Ast
+import Grizzle.Sql.PlPgSql
+import Grizzle.Analysis.Catalogue
+import Grizzle.Analysis.Robust
+import Grizzle.Ddl.Role
+import Grizzle.Ddl.Object
+import Grizzle.Ddl.Snapshot
+import Grizzle.Migrate.Auth
+import Grizzle.Migrate.Draft
+import System
+import Data.List
+import Data.String
+
+%default total
+
+0 NoLocks : DeclPath -> List LockKey -> Type
+NoLocks _ _ = ()
+
+data Projection = IdOnly | IdAndTitle
+
+target : RootName -> UserName -> UserName -> UserName -> UserName -> Projection -> Target NoLocks
+target root rel user key title projection =
+  let schema = spell (UserSchema root)
+      table = spellIn (UserSchema root) (UserRelation rel)
+      rn = spell (ReadRole root user)
+      ref = the (RoleRef ReadRole) (roleRef (MkRoleObj rn ReadRole))
+      col = \u => spell (UserColumn u)
+      field = \u, t => StoredColumn (col u) (TyBuiltin t) (spell (TableConstraint rel (NotNullOf u))) Supplied
+      fields = MkNonEmpty (field key TInt4) [field title TText]
+      pk = (spell (Derived PrimaryKeyName (OnUser rel [])), PlainKey (MkNonEmpty (col key) []) Refl)
+      tableObj = MkTableObj table Logged fields pk []
+      selection = MkNonEmpty (col key) (case projection of IdOnly => []; IdAndTitle => [col title])
+      cat = MkCatalogue [] []
+      summary = case projection of IdOnly => "id"; IdAndTitle => "id,title"
+  in MkTarget root (sha256Utf8 summary) AdviceOff []
+       ([DbSchema schema, DbTable tableObj, DbRole (MkRoleObj rn ReadRole),
+        DbGrant ReadRole (GrantUsage schema ref)] ++
+        map (\c => DbGrant ReadRole (GrantSelect table c ref)) (neToList selection))
+       cat (coarsePlan cat)
+
+covering
+draftText : (0 pg : Pg19Assumed) -> Previous -> Target NoLocks -> Either String (String, Previous)
+draftText pg prior goal =
+  case draft pg prior goal noAuthorization of
+    Done d@(Drafted _ _ next) => Right (concatMap folderFileText (draftFiles d), Installed next)
+    Done _ => Left "an empty draft"
+    Internal err => Left (formatIce err)
+    Refused errs => Left (joinBy "\n" (map formatRefusal (neToList errs)))
+
+-- Each case: its label, the first draft's text and the change's text.
+covering
+cases : (0 pg : Pg19Assumed) -> (Projection -> Target NoLocks) -> Either String (List (String, String, String))
+cases pg mk = do
+  let run = \label, before, after => do
+        (t1, prior) <- draftText pg FreshInstallation (mk before)
+        (t2, _) <- draftText pg prior (mk after)
+        pure (label, t1, t2)
+  n <- run "narrow: expected t|t then t|f" IdAndTitle IdOnly
+  w <- run "widen: expected t|f then t|t" IdOnly IdAndTitle
+  pure [n, w]
+
+state : String
+state = "SELECT has_column_privilege('r__aclproof__reader', 'aclproof.item', 'id', 'SELECT') AS can_id, has_column_privilege('r__aclproof__reader', 'aclproof.item', 'title', 'SELECT') AS can_title;"
+
+checks : List (String, String, String) -> List (String, Bool)
+checks [(_, _, narrow), (_, _, widen)] =
+  [ ("narrowing revokes title alone and leaves id", isInfixOf "REVOKE SELECT (\"title\")" narrow && not (isInfixOf "(\"id\")" narrow))
+  , ("widening grants title alone and leaves id", isInfixOf "GRANT SELECT (\"title\")" widen && not (isInfixOf "(\"id\")" widen)) ]
+checks _ = [("two cases", False)]
+
+covering
+main : IO ()
+main = do
+  pg <- assumePg19
+  args <- getArgs
+  case (userName "aclproof", userName "item", userName "reader", userName "id", userName "title") of
+    (IsUserName root, IsUserName rel, IsUserName reader, IsUserName key, IsUserName title) =>
+      case cases pg (target root rel reader key title) of
+        Left err => do putStrLn ("grizzle-ddl-acl: " ++ err); exitFailure
+        Right cs => case drop 1 args of
+          ["sql"] => traverse_ (\(label, t1, t2) => do
+                        putStrLn ("-- " ++ label); putStrLn "BEGIN;"; putStr t1; putStrLn state; putStr t2; putStrLn state
+                        putStrLn "ROLLBACK;") cs
+          [] => case filter (not . snd) (checks cs) of
+            [] => putStrLn ("grizzle-ddl-acl: every check holds (" ++ show (length (checks cs)) ++ ")")
+            fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure
+          _ => exitFailure
+    _ => exitFailure

@@ -40,7 +40,7 @@ store : DbObject Ev -> StoredObject
 store = storedOf
 
 consumer : Binding -> List StoredObject
-consumer b = [store (DbView (importView b)), store (DbGrant ReadRole (importGrant b))]
+consumer b = store (DbView (importView b)) :: map (store . DbGrant ReadRole) (neToList (importGrants b))
 
 -- A typed view of the synthetic source, for graph identity alone. No owner SQL is emitted by this probe.
 publisher : QualIdent -> Binding -> List StoredObject
@@ -50,7 +50,7 @@ publisher base b =
       MkNonEmpty first rest = readColumns b
       select = MkSelectCore SelectAll (item first ::: map item rest) [FromTable base a] NoWhere [] NoHaving
       view = MkViewObj (sourceName b) (MkSelectStmt False [] (BodySingle select) [] NoLimit NoOffset NoRowLock) in
-  [store (DbView view), store (DbGrant ReadRole (sourceGrant b))]
+  store (DbView view) :: map (store . DbGrant ReadRole) (neToList (sourceGrants b))
 
 nom : NominalChange -> String
 nom (Created o) = "create " ++ kindText o.kind
@@ -86,7 +86,7 @@ main = do
       a2 = consumer second
       p1 = publisher base first
       p2 = publisher base second
-      orphan = store (DbGrant ReadRole (sourceGrant first))
+      orphan = store (DbGrant ReadRole (neHead (sourceGrants first)))
       usage = store (DbGrant ReadRole (GrantUsage (importName first).schema (readerRole first)))
       changed = store (DbView (MkViewObj (importName first) (importView second).query))
       ordinary = store (DbView (MkViewObj base (importView first).query))

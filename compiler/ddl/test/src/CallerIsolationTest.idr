@@ -20,6 +20,8 @@ import Grizzle.Ddl.Role
 import Grizzle.Ddl.Key
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Codec
+import Grizzle.Ddl.CodecRead
+import Grizzle.Ddl.Alter
 import Grizzle.Migrate.Graph
 import Grizzle.Migrate.Installation
 import Grizzle.Migrate.Published
@@ -60,19 +62,17 @@ bindingsOf p readers =
       Left _ => []
     Left _ => []
 
--- A binding's objects: the source view's grant in the publisher, the import view and its grant in the consumer.
+-- The publisher's column grants and the consumer's import view and column grants.
+boundObjects : Binding -> List (DbObject Ev)
+boundObjects b = map (DbGrant ReadRole) (neToList (sourceGrants b))
+              ++ [DbView (importView b)] ++ map (DbGrant ReadRole) (neToList (importGrants b))
+
 objectsOf : Binding -> List StoredObject
-objectsOf b = [ storedOf {lockEv = Ev} (DbGrant ReadRole (sourceGrant b)), storedOf {lockEv = Ev} (DbView (importView b))
-              , storedOf {lockEv = Ev} (DbGrant ReadRole (importGrant b)) ]
+objectsOf = map storedOf . boundObjects
 
--- A SELECT grant's grantee and target (no other grant kind is a binding's).
-grantee : GrantObj ReadRole -> List SqlIdent
-grantee (GrantSelect _ _ r) = [roleIdent r]
-grantee _ = []
-
-target : GrantObj ReadRole -> List QualIdent
-target (GrantSelect t _ _) = [t]
-target _ = []
+grantedTo : Binding -> QualIdent -> GrantObj ReadRole -> Bool
+grantedTo b target (GrantSelect t _ r) = t == target && roleIdent r == roleIdent (readerRole b)
+grantedTo _ _ _ = False
 
 -- Every key a diff touches.
 touched : GraphDiff -> List ObjKey
@@ -95,9 +95,9 @@ isolated a b =
       kb = map (.key) (objectsOf b)
       revoked = touched (diffStored (objectsOf a ++ objectsOf b) (objectsOf b)) in
   roleIdent (readerRole a) /= roleIdent (readerRole b)
-    && grantee (sourceGrant a) == [roleIdent (readerRole a)] && grantee (importGrant a) == [roleIdent (readerRole a)]
-    && grantee (sourceGrant b) == [roleIdent (readerRole b)] && grantee (importGrant b) == [roleIdent (readerRole b)]
-    && target (sourceGrant a) /= target (sourceGrant b) && target (importGrant a) /= target (importGrant b)
+    && all (grantedTo a (sourceName a)) (neToList (sourceGrants a))
+    && all (grantedTo a (importName a)) (neToList (importGrants a))
+    && sourceName a /= sourceName b && importName a /= importName b
     && all (\k => not (any (== k) kb)) ka
     && not (null revoked) && all (\k => any (== k) ka) revoked && all (\k => not (any (== k) revoked)) kb
 
@@ -114,7 +114,7 @@ installed base b =
       MkNonEmpty first rest = readColumns b
       select = MkSelectCore SelectAll (item first ::: map item rest) [FromTable base a] NoWhere [] NoHaving
       source = MkViewObj (sourceName b) (MkSelectStmt False [] (BodySingle select) [] NoLimit NoOffset NoRowLock) in
-  [ DbView source, DbGrant ReadRole (sourceGrant b), DbView (importView b), DbGrant ReadRole (importGrant b) ]
+  DbView source :: boundObjects b
 
 -- What every installation of the test holds whoever reads: the schemas, the base relation, both reader roles.
 shared : QualIdent -> List Binding -> List (DbObject Ev)
@@ -145,6 +145,36 @@ revokedAtOnce pg r base [a, b] =
     _ => False
 revokedAtOnce _ _ _ _ = False
 
+-- A view and its reader survive. Narrowing then widening its column grant must touch only the second column.
+columnDelta : (0 pg : Pg19Assumed) -> RootName -> QualIdent -> List Binding -> Bool
+columnDelta pg r base [a, b] =
+  case neToList (sourceGrants a) of
+    [_, second] =>
+      let key = objKey {lockEv = Ev} (DbGrant ReadRole second)
+          objects = shared base [a, b] ++ installed base a ++ installed base b
+          wide = targetOf r objects
+          narrow = targetOf r (filter (\o => objKey o /= key) objects) in
+      case draft pg FreshInstallation wide noAuthorization of
+        Done (Drafted _ _ old) => case draft pg (Installed old) narrow noAuthorization of
+          Done (Drafted (MkNonEmpty (DropStored gone) []) _ next) =>
+            gone.key == key && case draft pg (Installed next) wide noAuthorization of
+              Done (Drafted (MkNonEmpty (Create added _) []) _ _) => objKey added == key
+              _ => False
+          _ => False
+        _ => False
+    _ => False
+columnDelta _ _ _ _ = False
+
+-- A grouped grant's stored teardown would revoke retained columns as well.
+rejectsGrouped : List Binding -> Bool
+rejectsGrouped (a :: _) =
+  let one = storedOf {lockEv = Ev} (DbGrant ReadRole (neHead (sourceGrants a)))
+      grouped = {key := MkObjKey KeyGrant (one.key.parts ++ ["label"])} one in
+  case readStored [] (storedJson grouped) of
+    StoredUnreadable _ _ => True
+    StoredIs _ => False
+rejectsGrouped _ = False
+
 export
 checkCallerIsolation : IO ()
 checkCallerIsolation = case (userName "qti", userName "analytics", userName "metis", userName "read", userName "audit") of
@@ -155,7 +185,9 @@ checkCallerIsolation = case (userName "qti", userName "analytics", userName "met
     pg <- assumePg19
     let all = [ ("revoking one of two principals revokes its grants in the migration's own transaction, never by gc, and leaves the other's",
                   revokedAtOnce pg a base principals), ("two consumers sharing a projection each hold only their own grants; revoking one leaves the other", pairIsolated consumers)
-              , ("two principals of one consumer sharing a projection each hold only their own grants; revoking one leaves the other", pairIsolated principals) ]
+              , ("two principals of one consumer sharing a projection each hold only their own grants; revoking one leaves the other", pairIsolated principals)
+              , ("narrowing and widening preserve retained columns", columnDelta pg a base principals)
+              , ("an older grouped grant cannot enter the diff", rejectsGrouped principals) ]
     case filter (not . snd) all of
       [] => putStrLn ("grizzle-ddl: callers sharing a projection never share access (" ++ show (length all) ++ " checks)")
       fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure

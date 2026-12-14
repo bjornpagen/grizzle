@@ -3,7 +3,6 @@ module Grizzle.Ddl.Graph
 -- The DDL object graph: each object's key (Ddl.Key) and the objects its CREATE resolves at creation time (objDeps),
 -- which Ddl.Plan orders a fresh install by and Migrate.Graph diffs by.
 
-import Data.List
 import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -17,8 +16,7 @@ import Grizzle.Ddl.Key
 
 %default total
 
--- Grants: by grantee, privilege, target (with its class) and the columns, sorted, so two grants on different columns
--- of one table are two keys and a permutation is one.
+-- A column privilege is keyed independently of every other column on its table.
 grantTarget : GrantObj k -> ObjKey
 grantTarget (GrantUsage s _)                = schemaKey s
 grantTarget (GrantSelect t _ _)             = typeRelKey t
@@ -35,13 +33,13 @@ grantee (GrantInsert _ _ _ r)           = roleIdent r
 grantee (GrantUpdate _ _ _ r)           = roleIdent r
 grantee (GrantDelete _ _ r)             = roleIdent r
 
-grantPrivCols : GrantObj k -> (String, List SqlIdent)
-grantPrivCols (GrantUsage _ _)                 = ("USAGE", [])
-grantPrivCols (GrantSelect _ cs _)             = ("SELECT", neToList cs)
-grantPrivCols (GrantStagingTableInsert _ cs _) = ("INSERT", neToList cs)
-grantPrivCols (GrantInsert _ _ cs _)           = ("INSERT", neToList cs)
-grantPrivCols (GrantUpdate _ _ cs _)           = ("UPDATE", neToList cs)
-grantPrivCols (GrantDelete _ _ _)              = ("DELETE", [])
+grantPrivCols : GrantObj k -> (String, List String)
+grantPrivCols (GrantUsage _ _)                = ("USAGE", [])
+grantPrivCols (GrantSelect _ c _)             = ("SELECT", [identText c])
+grantPrivCols (GrantStagingTableInsert _ c _) = ("INSERT", [identText c])
+grantPrivCols (GrantInsert _ _ c _)           = ("INSERT", [identText c])
+grantPrivCols (GrantUpdate _ _ c _)           = ("UPDATE", [identText c])
+grantPrivCols (GrantDelete _ _ _)             = ("DELETE", [])
 
 classText : ObjClass -> String
 classText c = show (cast {to = Nat} (objClassTag c))
@@ -50,7 +48,7 @@ grantKey : GrantObj k -> ObjKey
 grantKey g =
   let MkObjKey cls target = grantTarget g
       (priv, cols) = grantPrivCols g
-   in MkObjKey KeyGrant (identText (grantee g) :: priv :: classText cls :: target ++ sort (map identText cols))
+   in MkObjKey KeyGrant (identText (grantee g) :: priv :: classText cls :: target ++ cols)
 
 clausesRefs : RlsClauses c -> Acc
 clausesRefs (SelectUsing u)        acc = exprRefs u acc

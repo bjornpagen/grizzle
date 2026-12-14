@@ -39,7 +39,7 @@ add m (root, obj) = case lookupMap obj.key m of
 inventory : List Snapshot -> Either RetentionError Objects
 inventory = foldlM (\m, s => foldlM (\acc, o => add acc (snapshotRoot s, o)) m (snapshotObjects s)) emptyMap
 
--- Grants point at views and roles. Traversing just the view's dependencies would lose both grants,
+-- Grants point at views and roles. Traversing just the view's dependencies would lose column grants,
 -- membership and schema access. The trusted source view must already exist in its publisher's snapshot.
 pin : Objects -> Objects -> HeldRead -> Either RetentionError Objects
 pin installed desired (Hold login b) = do
@@ -53,11 +53,12 @@ pin installed desired (Hold login b) = do
       KView => do
         withSource <- if src.schema == spell (InternalsSchema root)
                          then add desired (root, o) else Left (Conflict k)
-        published <- foldlM (keep src.schema) withSource [DbSchema src.schema, DbGrant ReadRole (sourceGrant b)]
+        published <- foldlM (keep src.schema) withSource
+          (DbSchema src.schema :: map (DbGrant ReadRole) (neToList (sourceGrants b)))
         foldlM (keep dst.schema) published
-          [ DbSchema dst.schema, DbRole (MkRoleObj (roleIdent login) LoginRole), DbRole (MkRoleObj (roleIdent reader) ReadRole)
+          ([ DbSchema dst.schema, DbRole (MkRoleObj (roleIdent login) LoginRole), DbRole (MkRoleObj (roleIdent reader) ReadRole)
           , DbMembership (MkMembershipObj reader login), DbGrant ReadRole (GrantUsage dst.schema reader)
-          , DbView (importView b), DbGrant ReadRole (importGrant b) ]
+          , DbView (importView b) ] ++ map (DbGrant ReadRole) (neToList (importGrants b)))
       _ => Left (Conflict k)
   where
     keep : SqlIdent -> Objects -> DbObject (\_, _ => ()) -> Either RetentionError Objects

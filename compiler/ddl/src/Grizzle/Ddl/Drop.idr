@@ -5,7 +5,6 @@ module Grizzle.Ddl.Drop
 -- a dependent still installed refuses the drop, and the migration's order drops dependents first. An index drops
 -- CONCURRENTLY (no write blocked), so its drop runs outside a transaction.
 
-import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
@@ -19,20 +18,17 @@ import Grizzle.Ddl.Print
 
 %default total
 
-commaSep : List String -> String
-commaSep = joinBy ", "
-
-revokeColumns : String -> QualIdent -> NonEmpty SqlIdent -> SqlIdent -> String
-revokeColumns priv t cs r =
-  "REVOKE " ++ priv ++ " (" ++ commaSep (map printIdent (neToList cs)) ++ ") ON TABLE " ++ printQual t ++ " FROM " ++ printIdent r
+revokeColumn : String -> QualIdent -> SqlIdent -> SqlIdent -> String
+revokeColumn priv t c r =
+  "REVOKE " ++ priv ++ " (" ++ printIdent c ++ ") ON TABLE " ++ printQual t ++ " FROM " ++ printIdent r
 
 revokeGrant : GrantObj k -> String
-revokeGrant (GrantUsage s r)                 = "REVOKE USAGE ON SCHEMA " ++ printIdent s ++ " FROM " ++ printIdent (roleIdent r)
-revokeGrant (GrantSelect t cs r)             = revokeColumns "SELECT" t cs (roleIdent r)
-revokeGrant (GrantStagingTableInsert t cs r) = revokeColumns "INSERT" t cs (roleIdent r)
-revokeGrant (GrantInsert _ t cs r)           = revokeColumns "INSERT" t cs (roleIdent r)
-revokeGrant (GrantUpdate _ t cs r)           = revokeColumns "UPDATE" t cs (roleIdent r)
-revokeGrant (GrantDelete _ t r)              = "REVOKE DELETE ON TABLE " ++ printQual t ++ " FROM " ++ printIdent (roleIdent r)
+revokeGrant (GrantUsage s r)                = "REVOKE USAGE ON SCHEMA " ++ printIdent s ++ " FROM " ++ printIdent (roleIdent r)
+revokeGrant (GrantSelect t c r)             = revokeColumn "SELECT" t c (roleIdent r)
+revokeGrant (GrantStagingTableInsert t c r) = revokeColumn "INSERT" t c (roleIdent r)
+revokeGrant (GrantInsert _ t c r)           = revokeColumn "INSERT" t c (roleIdent r)
+revokeGrant (GrantUpdate _ t c r)           = revokeColumn "UPDATE" t c (roleIdent r)
+revokeGrant (GrantDelete _ t r)             = "REVOKE DELETE ON TABLE " ++ printQual t ++ " FROM " ++ printIdent (roleIdent r)
 
 ||| The one statement dropping an object (no CASCADE).
 export

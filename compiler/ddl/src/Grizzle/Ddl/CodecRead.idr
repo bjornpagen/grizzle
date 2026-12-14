@@ -82,7 +82,11 @@ readKey : List JsonSegment -> Json -> StoredRead ObjKey
 readKey rp v =
   bind (exactly rp ["class", "parts"] v) (\ms =>
   bind (field rp ms "class" (lookupText classOf "an object class")) (\c =>
-  bind (field rp ms "parts" (elements text)) (\ps => StoredIs (MkObjKey c ps))))
+  bind (field rp ms "parts" (elements text)) (\ps => case (c, ps) of
+    -- A grouped REVOKE from an older snapshot could also revoke a column the new plan keeps.
+    (KeyGrant, role :: priv :: cls :: schema :: rel :: col :: extra :: _) =>
+      refuse (AtKey "parts" :: rp) "one column per privilege"
+    _ => StoredIs (MkObjKey c ps))))
 
 readPart : List JsonSegment -> Json -> StoredRead StoredPart
 readPart rp v =

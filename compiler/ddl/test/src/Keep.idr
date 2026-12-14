@@ -49,7 +49,7 @@ store : DbObject Ev -> StoredObject
 store = storedOf
 
 consumer : Binding -> List StoredObject
-consumer b = [store (DbView (importView b)), store (DbGrant ReadRole (importGrant b))]
+consumer b = store (DbView (importView b)) :: map (store . DbGrant ReadRole) (neToList (importGrants b))
 
 -- This fixture supplies the trusted exporter. The ordinary invoker printer is used only on the consumer side.
 exporter : QualIdent -> Binding -> ViewObj
@@ -65,7 +65,7 @@ trustedSql v = "CREATE VIEW " ++ printQual v.name ++ " WITH (security_barrier=tr
 
 publisher : QualIdent -> Binding -> List StoredObject
 publisher base b = let v = exporter base b in
-  [{statements := neSingleton (trustedSql v)} (store (DbView v)), store (DbGrant ReadRole (sourceGrant b))]
+  {statements := neSingleton (trustedSql v)} (store (DbView v)) :: map (store . DbGrant ReadRole) (neToList (sourceGrants b))
 
 snap : RootName -> List StoredObject -> IO Snapshot
 snap name objects = do
@@ -88,17 +88,19 @@ install : QualIdent -> Binding -> IO ()
 install base b = do
   putStrLn "SET LOCAL ROLE qti_projection;"
   putStrLn (trustedSql (exporter base b) ++ ";")
-  ddl (DbGrant ReadRole (sourceGrant b))
+  traverse_ (ddl . DbGrant ReadRole) (neToList (sourceGrants b))
   putStrLn "SET LOCAL ROLE analytics_internals;"
   ddl (DbView (importView b))
-  ddl (DbGrant ReadRole (importGrant b))
+  traverse_ (ddl . DbGrant ReadRole) (neToList (importGrants b))
 
 teardown : QualIdent -> Binding -> IO ()
 teardown base b = do
   putStrLn "BEGIN; SET LOCAL ROLE analytics_internals;"
-  traverse_ (putStrLn . (++ ";") . printDrop {lockEv = Ev}) [DbGrant ReadRole (importGrant b), DbView (importView b)]
+  traverse_ (putStrLn . (++ ";") . printDrop {lockEv = Ev})
+    (map (DbGrant ReadRole) (neToList (importGrants b)) ++ [DbView (importView b)])
   putStrLn "SET LOCAL ROLE qti_projection;"
-  traverse_ (putStrLn . (++ ";") . printDrop {lockEv = Ev}) [DbGrant ReadRole (sourceGrant b), DbView (exporter base b)]
+  traverse_ (putStrLn . (++ ";") . printDrop {lockEv = Ev})
+    (map (DbGrant ReadRole) (neToList (sourceGrants b)) ++ [DbView (exporter base b)])
 
 readBoth : String -> Binding -> Binding -> IO ()
 readBoth label first second = do
@@ -197,7 +199,7 @@ main = do
   [] <- map (drop 1) getArgs
     | ["sql"] => emit base login first second v1 v2
     | _ => exitFailure
-  pass "old reader active during switch, only four new objects installed" (delta v1 v2 [h1] (a2 ++ p2) [])
+  pass "old reader active during switch, only the new views and column grants installed" (delta v1 v2 [h1] (a2 ++ p2) [])
   pass "rollback restores v1, retains v2, and emits no DDL" (delta two v1 [h2] [] [])
   pass "fresh deployment of an already installed path emits no DDL" (delta v1 v1 [] [] [])
   pass "one old login retained, even if its installation has no proposed reads" (delta v1 [] [h1] [] [])
@@ -222,15 +224,15 @@ main = do
   pass "a colliding stored name among installed generations is refused" $ case retainedDiff (conflict :: v1) v2 [] of
     Left (Conflict k) => k == changed.key
     _ => False
-  -- Narrow the old grant to one column. A separate key must not satisfy the old path.
-  let stale = store (DbGrant ReadRole (GrantSelect (sourceName first) (neSingleton (neHead (readColumns first))) ro))
+  -- Keep just the first column. The second must still be required.
+  let [_, stale, omitted] = p1 | _ => exitFailure
   narrow <- both q a (stale :: issuer :: take 1 p1) con1
   pass "a narrower grant cannot satisfy the path" $ case retainedDiff narrow [] [h1] of
-    Left (MissingObject k) => k == (store (DbGrant ReadRole (sourceGrant first))).key
+    Left (MissingObject k) => k == omitted.key
     _ => False
   let IsUserName other = userName "other" | _ => exitFailure
   let audit = spell (Grizzle.Name.ReadRole a other)
-      unused = store (DbGrant ReadRole (GrantSelect (sourceName first) (readColumns first) (roleRef (MkRoleObj audit ReadRole))))
+      unused = store (DbGrant ReadRole (GrantSelect (sourceName first) (neHead (readColumns first)) (roleRef (MkRoleObj audit ReadRole))))
   extra <- snap q [unused]
   role <- snap a [store (DbRole (MkRoleObj audit ReadRole))]
   pass "holding a projection does not keep unrelated grants" (delta (extra :: role :: v1) [role] [h1] [] [unused])
