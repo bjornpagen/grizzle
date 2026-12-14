@@ -139,7 +139,7 @@ resolveBase _ (TypeScalar ScalarNatural)     = Done (MkResolved (TyBuiltin TInt8
 resolveBase p (TypeScalar k)                 = mapOutcome (\t => MkResolved t [] FromAttributeType) (scalarType p k)
 resolveBase _ (TypeNumeric PrecisionAny)     = Done (MkResolved (TyBuiltin TNumeric) [] FromAttributeType)
 resolveBase _ (TypeNumeric PrecisionIntegral) = Done (MkResolved (TyBuiltin TNumeric) [("integral", IntegralCheck)] FromAttributeType)
-resolveBase p (TypeNumeric (PrecisionFixed _ _)) = notYet p "a fixed-precision numeric"
+resolveBase _ (TypeNumeric (PrecisionFixed p s)) = Done (MkResolved (TyNumeric (cast p.value) (cast s.value)) [] FromAttributeType)
 resolveBase p (TypeText pats b)              =
   mapOutcome (\pcs => MkResolved (TyBuiltin TText) (textChecks b ++ pcs) FromAttributeType) (patternChecks p pats)
 resolveBase p (TypeRefinement _)             = notYet p "a refinement type over a refinement type"

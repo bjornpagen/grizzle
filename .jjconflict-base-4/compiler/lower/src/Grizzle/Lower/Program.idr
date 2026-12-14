@@ -157,7 +157,7 @@ baseWire : WireEnv -> JsonPath -> TypeDesc -> Outcome Wire
 baseWire _ p (TypeScalar k) = mapOutcome Scalar (scalarWire p k)
 baseWire _ _ (TypeNumeric PrecisionAny) = Done (Scalar (WNumeric NumericAny))
 baseWire _ _ (TypeNumeric PrecisionIntegral) = Done (Scalar (WNumeric NumericIntegral))
-baseWire _ p (TypeNumeric (PrecisionFixed _ _)) = notYet p "a fixed-precision numeric's wire"
+baseWire _ _ (TypeNumeric (PrecisionFixed p s)) = Done (Scalar (WNumeric (NumericFixed (cast p.value) (cast s.value))))
 baseWire _ _ (TypeText _ b) = Done (Text (MkTextFacts (boundOf b) CheckNfc))
 baseWire _ _ (TypeBytea b ContentOpaque) = Done (Bytea (boundOf b))
 baseWire _ p (TypeBytea _ ContentUtf8) = notYet p "a UTF-8 bytea's wire"
@@ -177,12 +177,10 @@ baseWire _ p _ = notYet p "this type's wire"
 ||| until its wire is lowered.
 export
 wireOf : WireEnv -> JsonPath -> TypeDesc -> Outcome Wire
--- A refinement type is its domain over its base's wire. Its base's patterns are no wire pattern: Ddl.Objects states
--- none but those every text matches, which check nothing (a pattern some text fails is refused there and here).
+-- A refinement type is its domain over its base's wire, its predicate (when it states one) the domain's CHECK, checked
+-- by PostgreSQL alone. Its base's patterns are no wire pattern here.
 wireOf env p (TypeRefinement n) = case lookupMap n.text env.refinements of
-  Found (layer, r) => case r.check of
-    CheckNone => mapOutcome (Domain (MkDomainRef layer r.name.text NoPattern)) (baseWire env p r.base)
-    CheckPredicate _ => notYet p "the wire of a refinement type with a predicate"
+  Found (layer, r) => mapOutcome (Domain (MkDomainRef layer r.name.text NoPattern)) (baseWire env p r.base)
   Missing => ice ("a checked refinement type not declared: " ++ n.text)
 wireOf env p t = baseWire env p t
 
@@ -270,16 +268,25 @@ headingWires cb at declared h = traverseO one h.attributes
 -- ---------------------------------------------------------------------------------------------------------------
 -- A read's spelling: the planner binds each parameter itself
 
-||| A read's statement half: its columns are its FROM items' (the planner's), each parameter the `$n` the planner binds
-||| it to (Plan.Catalogue's readParams, which overrides this half's parameter spelling); a correlation row and a claim
-||| cannot occur in a flat read the checker admitted, and are spelled so PostgreSQL refuses them (Lower never names
-||| another object instead).
-readSpelling : StatementSpelling
-readSpelling =
+||| A program's statement half: its columns are its FROM items' (the planner's), each parameter the `$n` the planner
+||| binds it to (Plan.Catalogue's params, which override this half's parameter spelling), each claim its side's accessor
+||| in the internals schema (`cr__<claims>__<field>()` over grizzle_r.claims for a read, `cw__…()` over grizzle_w.claims
+||| for a write), never a parameter its caller could send; a correlation row cannot occur in a flat read the checker
+||| admitted, and is spelled so PostgreSQL refuses it (Lower never names another object instead).
+-- Which claims a program's statements read: an update program's, the write side (its function copies the prologue's
+-- claims into grizzle_w.claims); every other's, the read side the prologue sets.
+sideOf : DeclKind -> ClaimSide
+sideOf DeclUpdateProgram = WriterClaims
+sideOf _ = ReaderClaims
+
+statementSpelling : RootName -> ClaimSide -> StatementSpelling
+statementSpelling root side =
   MkStatementSpelling
     (\_, _ => ECol unspellable unspellable)
     (\_, _ => ECol unspellable unspellable)
-    (\c, a, _ => Internal (MkIce ("Lower.Program: a read reads the claim " ++ c ++ "." ++ a ++ ", which no read spells yet")))
+    (\c, a, _ => case (author c, author a) of
+                  (Found cu, Found au) => Done (EFnCall (Installed (spellIn (InternalsSchema root) (ClaimAccessor side cu au))) [])
+                  _ => Internal (MkIce ("Lower.Program: the claim " ++ c ++ "." ++ a ++ " is no author's name")))
     (EFnCall (Catalog FnNow) [])
 
 ||| The lowering's spellings the planner reads (Plan.Catalogue.Spelling): the catalogue's names (Logical.Build's
@@ -294,7 +301,7 @@ spellingOf cs ls =
     Found root =>
       andThen (catalogOf d) (\cat =>
       andThen (sumsOf cat) (\sums =>
-      mapOutcome (\render => MkSpelling render (\_ => readSpelling) (indexName cs) (constraintIdent cs))
+      mapOutcome (\render => MkSpelling render (\p => statementSpelling root (sideOf p.declKind)) (indexName cs) (constraintIdent cs))
         (baseRender cat (sqlNamesOf root) sums)))
   where
     sumsOf : (cat : Catalog) -> Outcome (Sums cat)
@@ -453,7 +460,28 @@ plStmtOf at (ChangeStmt _ _ st _) = case st.binds of
   _ => notYet at "a write taking a lock group's lock"
 plStmtOf at (SplitReadAt _ _) = notYet at "a write's split read"
 plStmtOf at (ReadBackStmt _) = notYet at "a write's read-back"
-plStmtOf at (CommitProbeOf _ _) = notYet at "a write's commit-time probe"
+plStmtOf at (CommitProbeOf _ _) = ice "a commit-time probe reached the write's statements"
+
+||| A statement of the body: every planned statement but a commit-time probe, which is a check (checksOf).
+isBodyStmt : PlannedStmt p -> Bool
+isBodyStmt (CommitProbeOf _ _) = False
+isBodyStmt _ = True
+
+||| Each commit-time probe as the body's set-wise check, run after every statement: when its SELECT answers any row the
+||| call raises 23514 naming the violated constraint, every violating row's key (its select list's columns, named by the
+||| planner) in DETAIL, so the whole call aborts and the caller learns its violating rows without another read.
+checksOf : List (PlannedStmt p) -> Outcome (List CheckSpec)
+checksOf sts = traverseO one (filter (not . isBodyStmt) sts)
+  where
+    label : SelectItem -> Outcome SqlIdent
+    label (SelectExpr _ (Labelled n)) = Done n
+    label _ = ice "a commit-time probe answers a column the planner did not name"
+    one : PlannedStmt p -> Outcome CheckSpec
+    one (CommitProbeOf v st) = case st.sql of
+      StmtSelect q@(MkSelectStmt _ _ (BodySingle (MkSelectCore _ (i ::: is) _ _ _ _)) _ _ _ _) =>
+        andThen (label i) (\k => mapOutcome (\ks => MkCheckSpec v.name (k ::: ks) q st.advice) (traverseO label is))
+      _ => ice "a commit-time probe is no single SELECT"
+    one _ = ice "a statement other than a commit-time probe reached the checks"
 
 -- A statement parameter's identity: what it binds, by kind and name.
 paramKey : StmtParam -> String
@@ -490,6 +518,15 @@ fnParamsOf ns ps = go 1 ps
     go _ [] = Done []
     go k (p :: rest) = andThen (stmtParamType ns p) (\t => mapOutcome (MkFnParam (spell (ParamName k)) t ::) (go (k + 1) rest))
 
+||| Each commit-time probe's refusal: SQLSTATE 23514 naming its constraint, the violating rows' keys in DETAIL (the
+||| check's own lines, checksOf).
+probeRefusals : List (PlannedStmt p) -> List (RefusalSpec k)
+probeRefusals sts = concatMap one sts
+  where
+    one : PlannedStmt p -> List (RefusalSpec k)
+    one (CommitProbeOf v _) = [MkRefusalSpec "23514" (identText v.name) v.ref.constraintId ViolatingFromDetail]
+    one _ = []
+
 ||| A planned write lowered: one SECURITY DEFINER function a principal (owned by its writer role, callable by its read
 ||| role alone), its parameters the write's (`$1..`, one array a relation input's field, the same in every statement),
 ||| its statements the planner's in Analysis.Catalogue's order, answering the commit mark (`pg_current_xact_id()`);
@@ -504,24 +541,29 @@ lowerWrite cs env root rs w =
   case (findFirst (\u => fst u == ir.at) (updatesOf d), sts) of
     (Missing, _) => ice ("a write at " ++ printJsonPath ir.at ++ " has no update program declared there")
     (_, []) => ice ("the write " ++ path.declName.name ++ " has no statement")
+    -- Each statement the lowering cannot take yet is refused at the write first (Neon, shop-v1 finding 3): its
+    -- parameters, which may bind what no lowered statement binds, are read only of a write every statement of which
+    -- is lowered.
     (Found (_, u), s0 :: _) =>
+      andThen (traverseO (plStmtOf ir.at) (filter isBodyStmt sts)) (\body =>
+      andThen (checksOf sts) (\checks =>
       let params = (stmtOfPlanned s0).params in
       if any (\s => map paramKey (stmtOfPlanned s).params /= map paramKey params) sts
         then ice ("the statements of " ++ path.declName.name ++ " bind different parameters")
         else
           andThen (inputOf env ir.at u.params ir.params) (\members =>
           andThen (fnParamsOf ns params) (\fps =>
-          andThen (traverseO (plStmtOf ir.at) sts) (\body =>
           andThen (rootParamsOf members params) (\rps =>
-          andThen (traverseO (perRole params members rps fps body) (neToList (writeProofs w))) (\calls =>
+          andThen (traverseO (perRole params members rps fps body checks) (neToList (writeProofs w))) (\calls =>
             mapOutcome (\roles =>
-              (MkProgramSpec path (writeRef w).digest path.declName.name members [] Columns varlenaMax (WriteCase [])
-                 roles, map snd calls))
-              (rolesMap (map fst calls)))))))
+              (MkProgramSpec path (writeRef w).digest path.declName.name members [] Columns varlenaMax
+                 (WriteCase (probeRefusals sts)) roles, map snd calls))
+              (rolesMap (map fst calls))))))))
   where
     perRole : List StmtParam -> (members : List InputMember) -> List (RootParam (length members) WholeInput) -> List FnParam -> List PlStmt
+           -> List CheckSpec
            -> WriteProof v' ref -> Outcome ((String, PreparedSpec (length members) WholeInput), DbObject (\_, _ => ()))
-    perRole params members rps fps body wp =
+    perRole params members rps fps body checks wp =
       let principal = writePrincipal wp in
       case rolesOf rs principal of
         Missing => ice ("the principal " ++ principal.declName.name ++ " has no grizzle role")
@@ -531,7 +573,7 @@ lowerWrite cs env root rs w =
             (_, Refused e) => Refused e
             (_, Internal e) => Internal e
             (Yes fits, Done guards) =>
-              let fbody = MkFnBody [] guards [] (MkLockStatement [] () noAdvice) body []
+              let fbody = MkFnBody [] guards [] (MkLockStatement [] () noAdvice) body checks
                             (ReturnsValue (EFnCall (Catalog FnPgCurrentXactId) []) (TyBuiltin TXid8))
                   content = contentOf WriteFn (bytesFromUtf8 (identText (roleIdent writerRole) ++ "\n"
                               ++ joinBy "," (map (\p => printType p.type) fps) ++ "\n" ++ printFnBody fbody))
