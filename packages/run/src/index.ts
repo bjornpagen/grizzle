@@ -14,6 +14,7 @@ export {
 	type HubPoolOptions,
 	NodeDb,
 	type PoolOptions,
+	type SqlToolPoolOptions,
 	VercelDb,
 	type VercelOptions
 } from "#run/layers.ts"
@@ -59,3 +60,11 @@ export * as kit from "#run/kit.ts"
 export { frozen, type Pattern } from "#run/kit.ts"
 export type { Admin, AdminHistory, UtilityStatement } from "#run/admin.ts"
 export * as json from "#run/json.ts"
+export {
+	type SqlTool,
+	type SqlToolLogin,
+	type SqlToolSession,
+	type StatementAnswer,
+	StatementRefused,
+	sqlTool
+} from "#run/sql-tool.ts"

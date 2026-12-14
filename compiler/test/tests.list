@@ -20,6 +20,7 @@ ddl/test/grizzle-ddl-admin.ipkg run
 ddl/test/grizzle-ddl-claims.ipkg built
 ddl/test/grizzle-ddl-test.ipkg run
 ddl/test/grizzle-ddl-reader.ipkg built
+ddl/test/grizzle-ddl-sqltool.ipkg built
 ddl/test/grizzle-ddl-refinement.ipkg run
 ddl/test/grizzle-ddl-temporal.ipkg run
 ddl/test/grizzle-ddl-tuple.ipkg built

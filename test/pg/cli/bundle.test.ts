@@ -34,7 +34,7 @@ const publisher =
 	'"writing":{"kind":"caller"}},{"name":"title","type":{"kind":"int4"},"writing":{"kind":"caller"}}],' +
 	'"key":["id"],"kind":"base","writeMode":{"clock":{"kind":"own"},"kind":"insertOnly"}},"name":"Item"}],' +
 	'"sums":[],"updatePrograms":[],"watches":[]}]},"emit":{"exports":[]},"format":"grizzle.desc",' +
-	'"spans":{"files":[],"spans":[]},"version":10}'
+	'"spans":{"files":[],"spans":[]},"version":11}'
 
 /** The e2e fixture importing Zone(id int4) keyed by id from Qti's Qti.items, pinned to `definition`. */
 const consumerOf = (e2e: string, definition: string): string =>

@@ -65,6 +65,9 @@ data Kw
   | KPgNamespace | KPgClass | KPgProc | KPgType | KPgDepend | KNspname | KNspowner | KRelnamespace | KRelowner
   | KRelkind | KPronamespace | KProowner | KTypnamespace | KTypowner | KTyprelid | KTypelem | KObjid | KDeptype
   | KPgHasRole | KCurrentUser | KClassid | KPgExtension | KExtnamespace | KReset
+  -- an SQL tool's cursor function
+  | KForeach | KOpen | KNo | KScroll | KFetch | KExit | KMove | KForward | KClose | KNext | KRefcursor | KJsonEachText
+  | KRowToJson | KArrayToJson | KArrayAppend | KBoolean
 
 ||| Punctuation.
 public export
@@ -87,6 +90,8 @@ data Plain
   -- and auto dependency types, and pg_class's index, partitioned-index and TOAST kinds
   | PlainMember | PlainPgPrefix | PlainInformationSchema | PlainPublic | PlainDepExtension | PlainDepInternal
   | PlainDepAuto | PlainKindIndex | PlainKindPartitionedIndex | PlainKindToast
+  -- a setting's value `on`
+  | PlainOn
 
 mutual
   ||| An escaped string constant, `E'…'`, by where its text comes from (a statement's own: a function's body).
@@ -358,6 +363,22 @@ kwText KClassid = "classid"
 kwText KPgExtension = "pg_extension"
 kwText KExtnamespace = "extnamespace"
 kwText KReset = "RESET"
+kwText KForeach = "FOREACH"
+kwText KOpen = "OPEN"
+kwText KNo = "NO"
+kwText KScroll = "SCROLL"
+kwText KFetch = "FETCH"
+kwText KExit = "EXIT"
+kwText KMove = "MOVE"
+kwText KForward = "FORWARD"
+kwText KClose = "CLOSE"
+kwText KNext = "NEXT"
+kwText KRefcursor = "refcursor"
+kwText KJsonEachText = "json_each_text"
+kwText KRowToJson = "row_to_json"
+kwText KArrayToJson = "array_to_json"
+kwText KArrayAppend = "array_append"
+kwText KBoolean = "boolean"
 kwText KPgDatabase = "pg_database"
 kwText KPgRoles = "pg_roles"
 kwText KDatacl = "datacl"
@@ -547,6 +568,7 @@ tokChars (TPlain p) = '\'' :: doubling '\'' (unpack (case p of
   PlainKindIndex => "i"
   PlainKindPartitionedIndex => "I"
   PlainKindToast => "t"
+  PlainOn => "on"
   PlainReadCommitted => "read committed"
   PlainEmptyArray => "{}")) ++ ['\'']
 tokChars (TEsc e) = unpack (printTextLiteral (case e of
@@ -1672,3 +1694,72 @@ refusingSql r how = kw KBegin <+> nl <+> block (body how ++ line (kws [KReturn, 
 export
 printRefusing : InternalRaise -> Refusing -> String
 printRefusing r how = render (refusingSql r how)
+
+||| An MCP endpoint's SQL tool's body (Ddl.Function's CursorSource), `DECLARE … BEGIN … END`, its one variable its answer's
+||| budget in characters. It makes its transaction READ ONLY first (no later statement can take that back: PostgreSQL
+||| refuses read-write mode after the first query), then opens each statement of its one parameter (`p_0`, a text[]) as
+||| a NO SCROLL cursor (OPEN … FOR EXECUTE: PostgreSQL opens a cursor only for one statement that returns rows, so it
+||| refuses transaction control, SET, RESET, COPY, DO, LOCK and a text of several statements itself, 42P11, and the
+||| function being STABLE refuses every non-read-only command, 0A000), and answers one row per statement: its ordinal
+||| (`x_0`), its columns' names (`x_1`, a text[], from its first row), its rows that fit what is left of the budget, each
+||| the JSON array of its cells' texts (`x_2`, a json array), and how many rows it left out (`x_3`, the rest counted by
+||| MOVE, never rendered). A row that does not fit ends the showing for this statement and every later one.
+export
+cursorSql : (budget : Integer) -> Sql
+cursorSql budget =
+  kw KDeclare <+> nl
+    <+> block (line (local LocalC <~> pgCatalog KRefcursor <+> semi)
+      ++ line (local LocalR <~> kw KRecord <+> semi)
+      ++ line (local LocalT <~> builtin TText <+> semi)
+      ++ line (local LocalX <~> builtin TText <+> semi)
+      ++ line (local LocalK <~> sqlType (TyArray (TyBuiltin TText)) <+> semi)
+      ++ line (local LocalV <~> sqlType (TyArray (TyBuiltin TJson)) <+> semi)
+      ++ line (local LocalL <~> builtin TInt8 <~> pu PAssign <~> STok (TInteger budget) <+> semi)
+      ++ line (local LocalN <~> builtin TInt8 <+> semi)
+      ++ line (local LocalD <~> kw KBoolean <~> pu PAssign <~> kw KFalse <+> semi))
+    <+> kw KBegin <+> nl
+    <+> block (line (kw KPerform <~> kw KPgCatalog <+> pu PDot <+> kw KSetConfig
+          <+> parens (commaSep [plain (PlainSetting TransactionReadOnly), plain PlainOn, kw KTrue]) <+> semi)
+      ++ line (assign (out 0) (nat 0) <+> semi)
+      ++ line (kw KForeach <~> local LocalX <~> kws [KIn, KArray] <~> ident (spell (ParamName 0)) <~> kw KLoop)
+      ++ deeper (line (assign (out 1) (plain PlainEmptyArray) <+> semi)
+        ++ line (assign (local LocalV) (plain PlainEmptyArray) <+> semi)
+        ++ line (assign (out 3) (nat 0) <+> semi)
+        ++ line (kw KOpen <~> local LocalC <~> kws [KNo, KScroll, KFor, KExecute] <~> local LocalX <+> semi)
+        ++ line (kw KLoop)
+        ++ deeper (line (kws [KExit, KWhen] <~> local LocalD <+> semi)
+          ++ line (kw KFetch <~> local LocalC <~> kw KInto <~> local LocalR <+> semi)
+          ++ line (kws [KExit, KWhen, KNot, KFound] <+> semi)
+          ++ line (kw KSelect <~> commaSep [cells LocalA, pgCatalog KArrayToJson <+> parens (cellsOf LocalP) <+> pu PDoubleColon <+> builtin TText]
+               <~> kw KInto <~> commaSep [local LocalK, local LocalT]
+               <~> kw KFrom <~> pgCatalog KJsonEachText <+> parens (pgCatalog KRowToJson <+> parens (local LocalR))
+               <~> kws [KWith, KOrdinality, KAs] <~> local LocalE <+> parens (commaSep [local LocalA, local LocalP, local LocalId]) <+> semi)
+          ++ line (assign (out 1) (local LocalK) <+> semi)
+          ++ line (kw KIf <~> charLength <~> op OpGt <~> local LocalL <~> kw KThen)
+          ++ deeper (line (assign (local LocalD) (kw KTrue) <+> semi) ++ line (assign (out 3) (nat 1) <+> semi))
+          ++ line (kw KElse)
+          ++ deeper (line (assign (local LocalV) (pgCatalog KArrayAppend <+> parens (commaSep [local LocalV, local LocalT <+> pu PDoubleColon <+> builtin TJson])) <+> semi)
+            ++ line (assign (local LocalL) (local LocalL <~> op OpSub <~> charLength) <+> semi))
+          ++ endIf)
+        ++ line (kws [KEnd, KLoop] <+> semi)
+        ++ line (kws [KMove, KForward, KAll, KIn] <~> local LocalC <+> semi)
+        ++ line (kws [KGet, KDiagnostics] <~> local LocalN <~> pu PAssign <~> kw KRowCount <+> semi)
+        ++ line (assign (out 3) (out 3 <~> op OpAdd <~> local LocalN) <+> semi)
+        ++ line (kw KClose <~> local LocalC <+> semi)
+        ++ line (assign (out 2) (pgCatalog KArrayToJson <+> parens (local LocalV)) <+> semi)
+        ++ line (kws [KReturn, KNext] <+> semi)
+        ++ line (assign (out 0) (out 0 <~> op OpAdd <~> nat 1) <+> semi))
+      ++ line (kws [KEnd, KLoop] <+> semi))
+    <+> kw KEnd
+  where
+    out : Bits32 -> Sql
+    out n = ident (spell (Variable n))
+    charLength : Sql
+    charLength = kw KPgCatalog <+> pu PDot <+> catalogFn FnCharLength <+> parens (local LocalT)
+    -- The column `c` of the row's cells, in order, as a text[] (empty for a row of no column).
+    cellsOf : FixedObj -> Sql
+    cellsOf c = kw KCoalesce <+> parens (commaSep
+      [ kw KPgCatalog <+> pu PDot <+> STok (TAgg AggArray) <+> parens (localDot LocalE c <~> kws [KOrder, KBy] <~> localDot LocalE LocalId)
+      , plain PlainEmptyArray ])
+    cells : FixedObj -> Sql
+    cells = cellsOf

@@ -1770,8 +1770,8 @@ loginRoleObj =
 
 public export
 psqlLoginObj : Obj PsqlLoginDesc
-psqlLoginObj = recordObj (member "name" nameS $ member "principals" (set1 nameS) none)
-  (\[n, p] => MkPsqlLogin n p) (\(MkPsqlLogin n p) => [n, p]) (\[_, _] => Refl) (\(MkPsqlLogin _ _) => Refl) Refl
+psqlLoginObj = recordObj (member "connections" positiveS $ member "name" nameS $ member "principals" (set1 nameS) none)
+  (\[c, n, p] => MkPsqlLogin n p c) (\(MkPsqlLogin n p c) => [c, n, p]) (\[_, _, _] => Refl) (\(MkPsqlLogin _ _ _) => Refl) Refl
 
 public export
 recipientObj : Obj RecipientDesc
@@ -1883,8 +1883,8 @@ toolObj =
 public export
 sqlToolObj : Obj SqlToolDesc
 sqlToolObj =
-  recordObj (member "budget" positiveS $ member "login" nameS none)
-    (\[b, l] => MkSqlTool l b) (\(MkSqlTool l b) => [b, l]) (\[_, _] => Refl) (\(MkSqlTool _ _) => Refl) Refl
+  recordObj (member "audit" nameS $ member "budget" positiveS $ member "login" nameS none)
+    (\[a, b, l] => MkSqlTool l b a) (\(MkSqlTool l b a) => [a, b, l]) (\[_, _, _] => Refl) (\(MkSqlTool _ _ _) => Refl) Refl
 
 public export
 cspObj : Obj CspDesc

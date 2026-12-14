@@ -1084,13 +1084,15 @@ record LoginRoleDesc where
   connections : PositiveInt
   slaMillis : PositiveInt
 
-||| A psql login: a login role a person reads through psql with, holding the reads of its principals (a set).
+||| A psql login: a login role a person (or an MCP endpoint's SQL tool) reads through, holding the reads of its
+||| principals (a set), and the most sessions it may open at once (its role's CONNECTION LIMIT).
 public export
 record PsqlLoginDesc where
   constructor MkPsqlLogin
   name : Name
   ||| A set.
   principals : NonEmpty Name
+  connections : PositiveInt
 
 ||| A consumer a publication is offered to: an installation's root and one of its principals.
 public export
@@ -1231,11 +1233,15 @@ record RouteDesc where
 ||| ROLE and RESET ROLE reach no grant it lacks): an agent's statements, each opened as a NO SCROLL cursor in a READ ONLY
 ||| transaction under that login, its answer the rows that fit `budget` characters of their JSON texts and a count of
 ||| the rest. What it reads is its login's principals' reads, which its tool description lists, so nothing else is said.
+||| Before any statement is opened, `audit` (an update program of the endpoint's principal, its one parameter a relation
+||| of one text attribute) is committed with the call's statements under the caller's claims; an audit refused reads
+||| nothing.
 public export
 record SqlToolDesc where
   constructor MkSqlTool
   login : Name
   budget : PositiveInt
+  audit : Name
 
 public export
 data EndpointDesc : Type where
@@ -1535,7 +1541,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 10
+formatVersion = 11
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

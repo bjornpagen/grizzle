@@ -342,6 +342,7 @@ sourceWords (SqlSource b _)                    = (KSqlLanguage, esc (EscSql (bod
 sourceWords (RefusingSource r how)             = (KPlpgsql, esc (EscSql (refusingSql r how)))
 sourceWords (DeclaredBody PlPgSqlLanguage t p) = (KPlpgsql, esc (EscText (MkPgText t p)))
 sourceWords (DeclaredBody SqlLanguage t p)     = (KSqlLanguage, esc (EscText (MkPgText t p)))
+sourceWords (CursorSource b _)                 = (KPlpgsql, esc (EscSql (cursorSql (natToInteger b))))
 
 securityWords : FnSecurity -> Sql
 securityWords (DefinerOwnedBy _) = definerConfig

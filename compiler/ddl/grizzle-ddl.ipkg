@@ -35,6 +35,7 @@ modules = Grizzle.Migrate.Auth
         , Grizzle.Ddl.Access
         , Grizzle.Ddl.Reader
         , Grizzle.Ddl.Published
+        , Grizzle.Ddl.SqlTool
         , Grizzle.Migrate.Installation
         , Grizzle.Migrate.RoleCatalog
         , Grizzle.Migrate.ViewIdentity

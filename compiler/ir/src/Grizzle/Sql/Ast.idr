@@ -29,7 +29,7 @@ import Grizzle.Name
 public export
 data BuiltinType
   = TBool | TInt2 | TInt4 | TInt8 | TFloat4 | TFloat8 | TNumeric | TMoney | TText | TBytea | TUuid | TDate | TTime
-  | TTimestamp | TTimestamptz | TInterval | TJsonb | TXml | TTsvector | TTsquery | TInet | TCidr | TOid | TXid8
+  | TTimestamp | TTimestamptz | TInterval | TJson | TJsonb | TXml | TTsvector | TTsquery | TInet | TCidr | TOid | TXid8
   | TTid | TPgSnapshot | TPgLsn | TInt4Range | TInt8Range | TNumRange | TDateRange | TTsRange | TTstzRange
   | TInt4Multirange | TInt8Multirange | TNumMultirange | TDateMultirange | TTsMultirange | TTstzMultirange | TRegconfig
 
@@ -51,6 +51,7 @@ builtinTypeName TTime = "time"
 builtinTypeName TTimestamp = "timestamp"
 builtinTypeName TTimestamptz = "timestamptz"
 builtinTypeName TInterval = "interval"
+builtinTypeName TJson = "json"
 builtinTypeName TJsonb = "jsonb"
 builtinTypeName TXml = "xml"
 builtinTypeName TTsvector = "tsvector"
@@ -208,6 +209,7 @@ data Setting
   | AlwaysStoreAdviceDetails | FeedbackWarnings | SearchPath | RowSecurity | PlanCacheMode
   | ServerVersionNum | Jit | Geqo | GeqoThreshold | JoinCollapseLimit | FromCollapseLimit | StashName
   | TransactionIsolation | TimeZone | DateStyle | IntervalStyle | ExtraFloatDigits | DefaultTransactionReadOnly
+  | TransactionReadOnly
 
 export
 settingName : Setting -> String
@@ -235,6 +237,7 @@ settingName DateStyle = "DateStyle"
 settingName IntervalStyle = "IntervalStyle"
 settingName ExtraFloatDigits = "extra_float_digits"
 settingName DefaultTransactionReadOnly = "default_transaction_read_only"
+settingName TransactionReadOnly = "transaction_read_only"
 
 ||| The settings a statement may assign (`set_config(…, true)`, `SET LOCAL`). The rest are read only.
 public export

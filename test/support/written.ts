@@ -16,6 +16,7 @@ import { loadProject } from "#cli/project.ts"
 import * as currentRelease from "#test/fixtures/consumers/blueprint/current-release.schema.ts"
 import * as blueprint from "#test/fixtures/consumers/blueprint/standards.schema.ts"
 import * as web from "#test/fixtures/e2e-v1/web.schema.ts"
+import * as review from "#test/pg/sqltool/review.schema.ts"
 import { repoRoot } from "#test/support/files.ts"
 
 /** A writer refused a fixture's input: the fixture, and every refusal. */
@@ -137,8 +138,24 @@ export const counterpart = (
 	})
 }
 
+/**
+ * The reviewer door's SQL tool fixture (test/pg/sqltool/review.schema.ts) as the compile input grizzle-ddl-sqltool
+ * prints the DDL of: compiler/ddl/test/sqltool/review.desc.
+ */
+export const sqlToolInput: Effect.Effect<Written, WriterRefused> = Effect.flatMap(
+	inputOf("compiler/ddl/test/sqltool/review.desc", exportsOf("test/pg/sqltool/review.schema.ts", review)),
+	(input) => {
+		const written = encodeInput(input)
+		return written.kind === "text"
+			? Effect.succeed({ path: "compiler/ddl/test/sqltool/review.desc", text: written.text })
+			: Effect.fail(
+					new WriterRefused({ fixture: "compiler/ddl/test/sqltool/review.desc", detail: written.refusal.message })
+				)
+	}
+)
+
 /** Every request fixture a writer writes. */
-export const writtenRequests = [e2eRequest, blueprintReleaseRequest, qtiModulePathsRequest] as const
+export const writtenRequests = [e2eRequest, blueprintReleaseRequest, qtiModulePathsRequest, sqlToolInput] as const
 
 /** Writes each fixture under the repository's root, and answers their paths. */
 export const writeFixtures = (fixtures: ReadonlyArray<Written>) =>

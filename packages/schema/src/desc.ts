@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 10
+export const descVersion = 11
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -901,10 +901,14 @@ export interface Release {
 	readonly kind: "guarded" | "interactive"
 }
 
-/** A psql login: a login role a person reads through psql with, holding the reads of its principals (a set). */
+/**
+ * A psql login: a login role a person (or an MCP endpoint's SQL tool) reads through, holding the reads of its
+ * principals (a set), and the most sessions it opens at once (its role's CONNECTION LIMIT, a positive safe integer).
+ */
 export interface PsqlLogin {
 	readonly name: string
 	readonly principals: NonEmpty<string>
+	readonly connections: number
 }
 
 /**
@@ -962,11 +966,14 @@ export type Endpoint =
  * An MCP endpoint's read-only SQL tool, named by its psql login `login` (a login that is a member of no role, so SET
  * ROLE and RESET ROLE reach no grant it lacks), which is no other tool's name of the endpoint: an agent's statements,
  * each opened as a NO SCROLL cursor in a READ ONLY transaction under that login, its answer the rows that fit `budget`
- * characters of their JSON texts (a positive safe integer) and a count of the rest. A set.
+ * characters of their JSON texts (a positive safe integer) and a count of the rest. Before any statement opens, its
+ * `audit` (an update program of the endpoint's principal, its one parameter a relation of one text
+ * attribute) is committed with the call's statements under the caller's claims; an audit refused reads nothing. A set.
  */
 export interface SqlTool {
 	readonly login: string
 	readonly budget: number
+	readonly audit: string
 }
 
 /** An MCP tool: a program of the endpoint's principal, and the view it shows (an MCP App resource), or none. A set. */

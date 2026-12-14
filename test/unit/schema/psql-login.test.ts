@@ -23,7 +23,7 @@ const exportsOf = (): Record<string, unknown> => {
 	const L = g.schema("L", [R], [])
 	const writer = g.principal("writer", L, [], [R], [], [], [])
 	const auditor = g.principal("auditor", L, [], [R], [], [], [])
-	return { L, writer, auditor, desk: g.psqlLogin("desk", L, [writer, auditor]) }
+	return { L, writer, auditor, desk: g.psqlLogin("desk", L, [writer, auditor], 4) }
 }
 
 export const aPsqlLoginIsDescribedByItsPrincipals = property.exhaust(

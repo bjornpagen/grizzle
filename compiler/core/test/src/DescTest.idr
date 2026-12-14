@@ -263,7 +263,7 @@ rSchema s =
     (reverse (map rUpdate s.updatePrograms))
     (reverse (map (\p => MkPrincipal p.name (reverse p.claims) (reverse p.reads) (reverse p.updates) (reverse p.releases) (reverse p.hiddenReads)) s.principals))
     (reverse (map (\l => MkLoginRole l.name (revNE l.principals) l.connections l.slaMillis) s.loginRoles))
-    (reverse (map (\l => MkPsqlLogin l.name (revNE l.principals)) s.psqlLogins))
+    (reverse (map (\l => MkPsqlLogin l.name (revNE l.principals) l.connections) s.psqlLogins))
     (reverse (map (\p => MkPublication p.name p.relation (revNE p.attributes) (revNE p.recipients)) s.publications))
     (reverse (map rEndpoint s.endpoints)) (reverse (map rFlow s.flows)) (reverse s.watches)
   where
@@ -655,7 +655,7 @@ schema n bases =
                   [MkRelease (nm "D") ReleaseGuarded, MkRelease (nm "D2") ReleaseInteractive] [nm "I"]
     , MkPrincipal (nm "A") [] [] [] [] [] ]
     [MkLoginRole (nm "web") (ne (nm "P") [nm "A"]) (pos 20) (pos 5000)]
-    [MkPsqlLogin (nm "ops") (ne (nm "P") [nm "A"]), MkPsqlLogin (nm "audit") (ne (nm "A") [])]
+    [MkPsqlLogin (nm "ops") (ne (nm "P") [nm "A"]) (pos 4), MkPsqlLogin (nm "audit") (ne (nm "A") []) (pos 1)]
     [ MkPublication (nm "pubB") (nm "B") (ne (nm "b") [nm "a"])
         (ne (MkRecipient (nm "Metis") (nm "reader")) [MkRecipient (nm "Analytics") (nm "analyst")]) ]
     [ EndpointMcp (nm "m") "M" (nm "web") (nm "P") "an endpoint" AppsReads
@@ -664,7 +664,7 @@ schema n bases =
            , MkTool (nm "U") "u" (ConfirmElicit "sure?" [ FieldText (nm "why") "Why" "a reason", FieldBoolean (nm "ok") "OK" ""
                                                         , FieldChoice (nm "k") "Kind" "" (ne (MkConfirmOption "b" "B") [MkConfirmOption "a" "A"]) ])
                (UiViewless VisibleModel) ])
-        [MkSqlTool (nm "audit") (pos 40000), MkSqlTool (nm "ops") (pos 1)]
+        [MkSqlTool (nm "audit") (pos 40000) (nm "U"), MkSqlTool (nm "ops") (pos 1) (nm "U")]
         [ResourceText (nm "doc") "hi", ResourceApp (nm "view") "<p>" csp BorderPrefers, ResourceApp (nm "v2") "<p>" csp BorderNone]
     , EndpointMcp (nm "m2") "" (nm "web") (nm "P") "" AppsReadsAndWrites (ne (MkTool (nm "U") "" (ConfirmElicit "" []) UiNone) []) [] []
     , EndpointHttp (nm "h") (nm "web") (nm "P") (ne (MkRoute MethodPost (ne (PathLiteral (nm "u")) []) (nm "U")) [MkRoute MethodGet (ne (PathLiteral (nm "q")) [PathParam (nm "x")]) (nm "Q0")]) ]

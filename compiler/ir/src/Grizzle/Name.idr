@@ -796,6 +796,9 @@ data Obj : Type where
   ||| One principal's read of one relation in the reader schema (a view, or a function of its claims):
   ||| `<principal>__<relation>`.
   ReaderEntry : (principal : UserName) -> (relation : UserName) -> Obj
+  ||| An MCP endpoint's SQL tool's cursor function in the reader schema, by its psql login: `__sql__<login>`. It leads
+  ||| with `__`, which no entry (two author names, neither empty) can, so no entry is it.
+  SqlToolFn : (login : UserName) -> Obj
   ||| The role owning an installation's source views, holding SELECT on the columns its publications project:
   ||| `<root>__publisher`.
   PublisherRole : RootName -> Obj
@@ -873,6 +876,7 @@ Eq Obj where
   ReaderOwnerRole a == ReaderOwnerRole b = a == b
   ReaderSchema a == ReaderSchema b = a == b
   ReaderEntry p r == ReaderEntry q s = andB (p == q) (r == s)
+  SqlToolFn a == SqlToolFn b = a == b
   PublisherRole a == PublisherRole b = a == b
   ImportRole a == ImportRole b = a == b
   PublishedSchema a == PublishedSchema b = a == b
@@ -1054,6 +1058,7 @@ spaceOf (PsqlLoginRole _ _) = RoleSpace
 spaceOf (ReaderOwnerRole _) = RoleSpace
 spaceOf (ReaderSchema _) = SchemaSpace
 spaceOf (ReaderEntry _ _) = ReaderSpace
+spaceOf (SqlToolFn _) = ReaderSpace
 spaceOf (PublisherRole _) = RoleSpace
 spaceOf (ImportRole _) = RoleSpace
 spaceOf (PublishedSchema _) = SchemaSpace
@@ -1420,6 +1425,7 @@ leadOf (PsqlLoginRole _ _) = ByShape PsqlLoginRoleShape Refl
 leadOf (ReaderOwnerRole _) = ByShape ReaderOwnerRoleShape Refl
 leadOf (ReaderSchema _) = ByShape ReaderSchemaShape Refl
 leadOf (ReaderEntry _ _) = Untagged Refl
+leadOf (SqlToolFn _) = Untagged Refl
 leadOf (PublisherRole _) = ByShape PublisherRoleShape Refl
 leadOf (ImportRole _) = ByShape ImportRoleShape Refl
 leadOf (PublishedSchema _) = ByShape PublishedSchemaShape Refl
@@ -1486,6 +1492,7 @@ spelling (PsqlLoginRole r u) = (Quoted, underscored (render (shapeOf PsqlLoginRo
 spelling (ReaderOwnerRole r) = (Quoted, underscored (render (shapeOf ReaderOwnerRoleShape) [r]))
 spelling (ReaderSchema r) = (Quoted, underscored (render (shapeOf ReaderSchemaShape) [r]))
 spelling (ReaderEntry p r) = (Quoted, underscored [userNameText p, userNameText r])
+spelling (SqlToolFn l) = (Quoted, underscored ["", "sql", userNameText l])
 spelling (PublisherRole r) = (Quoted, underscored (render (shapeOf PublisherRoleShape) [r]))
 spelling (ImportRole r) = (Quoted, underscored (render (shapeOf ImportRoleShape) [r]))
 spelling (PublishedSchema r) = (Quoted, underscored (render (shapeOf PublishedSchemaShape) [r]))

@@ -569,6 +569,9 @@ formatRefusalKind (McpRefused e (ResourceUnnamed r)) =
   decl e ++ "'s resource " ++ shown r.text ++ " is no name of the naming rule; name it as a declaration is named"
 formatRefusalKind (SqlToolRefused e t SqlToolNamedTwice) =
   decl e ++ "'s SQL tool " ++ shown t.text ++ " has another tool's name; name each tool of an endpoint once"
+formatRefusalKind (SqlToolRefused e t (SqlToolAuditUnshaped p)) =
+  decl e ++ "'s SQL tool " ++ shown t.text ++ " is audited by " ++ decl p
+    ++ ", which is no update program taking one relation of one text attribute (the call's statements); audit it by one that is"
 formatRefusalKind (SqlToolRefused e t (SqlToolClaimBound p r)) =
   decl e ++ "'s SQL tool " ++ shown t.text ++ " runs under a login whose principal " ++ decl p ++ " reads " ++ qual r
     ++ " bound to its claims, which an agent's statement would choose itself; give the tool a login whose principals read whole relations"

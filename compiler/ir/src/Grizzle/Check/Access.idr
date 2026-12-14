@@ -8,6 +8,7 @@ module Grizzle.Check.Access
 
 import Data.List
 import Data.List.Elem
+import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
@@ -359,13 +360,27 @@ record CheckedRoute (s : CheckedSchema) (pol : CheckedPolicies s) (progs : Admit
   binding : Binding s pol progs
   path : CheckedPath (boundParams binding.program)
 
-||| An MCP endpoint's read-only SQL tool, checked: the declared psql login its statements run under, whose name is the
-||| tool's (no other tool's of its endpoint), and its answer's budget in characters (positive by its type).
+||| Whether a program audits an SQL tool's calls: an update program whose one parameter is a relation of one
+||| text attribute, which takes the call's statements.
 public export
-record CheckedSqlTool (s : CheckedSchema) where
+auditShaped : BoundProgram s progs -> Bool
+auditShaped (BoundQuery _) = False
+auditShaped (BoundWrite w) = case (writeOf w).params of
+  [RowsParam _ h] => case h.attributes of
+    [MkAttribute _ TyText] => True
+    _ => False
+  _ => False
+
+||| An MCP endpoint's read-only SQL tool, checked: the declared psql login its statements run under, whose name is the
+||| tool's (no other tool's of its endpoint), its answer's budget in characters (positive by its type), and its audit,
+||| one of the endpoint's principal's bindings, an update program taking the call's statements (by its erased proof).
+public export
+record CheckedSqlTool (s : CheckedSchema) (pol : CheckedPolicies s) (progs : AdmittedPrograms s) where
   constructor MkCheckedSqlTool
   login : Decl s DeclPsqlLogin
   budget : PositiveInt
+  audit : Binding s pol progs
+  0 audits : auditShaped audit.program = True
 
 ||| A route's program's parameters, which its path binds.
 public export
@@ -389,7 +404,7 @@ public export
 data EndpointBody : (s : CheckedSchema) -> (pol : CheckedPolicies s) -> (progs : AdmittedPrograms s) -> Type where
   HttpBody : NonEmpty (CheckedRoute s pol progs) -> EndpointBody s pol progs
   McpBody  : (node : EndpointDesc) -> (0 mcp : IsMcp node) -> NonEmpty (Binding s pol progs, EndpointUse)
-          -> List (CheckedSqlTool s) -> EndpointBody s pol progs
+          -> List (CheckedSqlTool s pol progs) -> EndpointBody s pol progs
 
 ||| A checked endpoint: its declaration, its login (which holds its principal) and what it serves, each member one of
 ||| its principal's bindings.
@@ -432,7 +447,7 @@ endpointRoutes e = case e.body of
 
 ||| An MCP endpoint's SQL tools; an HTTP endpoint has none.
 export
-endpointSqlTools : CheckedEndpoint s pol progs -> List (CheckedSqlTool s)
+endpointSqlTools : CheckedEndpoint s pol progs -> List (CheckedSqlTool s pol progs)
 endpointSqlTools e = case e.body of
   HttpBody _ => []
   McpBody _ _ _ qs => qs
@@ -631,20 +646,25 @@ checkEndpoint s adm bs e =
     bodyOf epath ppath p at (EndpointMcp nm ttl lr pr dsc apps tools sqls rs) =
       andThen (both (gatherNE (\(j, t) => member epath ppath p (at ++ [AtKey "tools", AtIndex j, AtKey "program"], t.program, toolUse t.ui))
                               (numbered tools))
-                    (gatherAll (sqlTool epath at (map (.program) (neToList tools)) (map (.login) sqls))
+                    (gatherAll (sqlTool epath ppath p at (map (.program) (neToList tools)) (map (.login) sqls))
                                (zip [0 .. length sqls] sqls))) $ \(ms, qs) =>
         Done (McpBody (EndpointMcp nm ttl lr pr dsc apps tools sqls rs) ItIsMcp ms qs)
       where
         -- An SQL tool: its name, its login's, no other tool's (a program tool's, or another SQL tool's), its login a
-        -- declared psql login.
-        sqlTool : DeclPath -> JsonPath -> List Name -> List Name -> (Nat, SqlToolDesc) -> Outcome (CheckedSqlTool s)
-        sqlTool epath at programs others (j, q) =
+        -- declared psql login, its audit an update program of the endpoint's principal taking the call's statements.
+        sqlTool : DeclPath -> DeclPath -> Decl s DeclPrincipal -> JsonPath -> List Name -> List Name -> (Nat, SqlToolDesc)
+               -> Outcome (CheckedSqlTool s pol progs)
+        sqlTool epath ppath p at programs others (j, q) =
           let qat = at ++ [AtKey "sqlTools", AtIndex j]
               twice = elem q.login programs || count (== q.login) others > 1 in
           if twice then Refused (neSingleton (refuseAt (qat ++ [AtKey "login"]) (SqlToolRefused epath q.login SqlToolNamedTwice)))
           else case lookupDecl s DeclPsqlLogin q.login.text of
             Missing => Refused (neSingleton (refuseAt (qat ++ [AtKey "login"]) (UnknownDeclaration DeclPsqlLogin q.login.text NoNearest)))
-            Found l => Done (MkCheckedSqlTool l q.budget)
+            Found l => andThen (member epath ppath p (qat ++ [AtKey "audit"], q.audit, ModelTool)) $ \(b, _) =>
+              case decEq (auditShaped b.program) True of
+                Yes shaped => Done (MkCheckedSqlTool l q.budget b shaped)
+                No _ => Refused (neSingleton (refuseAt (qat ++ [AtKey "audit"])
+                          (SqlToolRefused epath q.login (SqlToolAuditUnshaped (programPath b.program)))))
 
 ||| Every principal bound to each admitted program it serves and every endpoint checked, or every refusal gathered
 ||| (Admission s: only checkInstallation runs this).

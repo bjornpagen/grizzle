@@ -352,7 +352,7 @@ const schema = rec({
 		})
 	),
 	loginRoles: set(rec({ name: str, principals: set1(str), connections: int, slaMillis: int })),
-	psqlLogins: set(rec({ name: str, principals: set1(str) })),
+	psqlLogins: set(rec({ name: str, principals: set1(str), connections: int })),
 	publications: set(
 		rec({
 			name: str,
@@ -396,7 +396,7 @@ const schema = rec({
 						ui: sum({ none: {}, app: { resource: str, visibility }, viewless: { visibility } })
 					})
 				),
-				sqlTools: set(rec({ login: str, budget: int })),
+				sqlTools: set(rec({ login: str, budget: int, audit: str })),
 				resources: set(
 					sum({
 						text: { name: str, text: str },

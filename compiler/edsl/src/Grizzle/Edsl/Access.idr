@@ -205,7 +205,8 @@ loginRole _ ps connections slaMillis {pool} {latency} =
         n (principalNames at ps))
       neutral)
 
-||| A psql login reading layer `sn` (`g.psqlLogin`): a login for a person at a psql prompt, reading as each principal.
+||| A psql login reading layer `sn` (`g.psqlLogin`): a login for a person at a psql prompt (or an MCP endpoint's SQL
+||| tool), reading as each principal, its most sessions at once a positive safe integer by proof.
 public export
 record PsqlLogin (0 q : QualName) where
   constructor MkPsqlLoginDecl
@@ -213,12 +214,13 @@ record PsqlLogin (0 q : QualName) where
   psqlLoginDecl : Declared
 
 export
-psqlLogin : {q : QualName} -> Layer (schema q) -> Names -> PsqlLogin q
-psqlLogin _ ps =
+psqlLogin : {q : QualName} -> Layer (schema q) -> Names -> (connections : Integer) -> {auto 0 pool : isPositiveSafe connections = True}
+         -> PsqlLogin q
+psqlLogin _ ps connections {pool} =
   let at = pathOf DeclPsqlLogin q
       n = nameOf at "a psql login" (name q) in
   MkPsqlLoginDecl n
-    (MkDecl at (lift2 (\nm, pns => NodePsqlLogin (MkPsqlLogin nm pns)) n (principalNames at ps))
+    (MkDecl at (lift2 (\nm, pns => NodePsqlLogin (MkPsqlLogin nm pns (MkPositiveInt connections pool))) n (principalNames at ps))
       neutral)
 
 ||| A watch (`g.watch`): a query its readers re-read at most every `freshnessMillis` milliseconds, in its query's layer.
@@ -313,15 +315,17 @@ export
 tool : IsProgram a => (prog : a) -> (title : String) -> Confirm (programOf prog) -> ToolUiDesc -> Tool
 tool prog = MkTool' (programOf prog)
 
-||| A read-only SQL tool of an MCP endpoint (`g.sqlTool`), named by the psql login its statements run under, and its
-||| answer's budget in characters, a positive safe integer by proof.
+||| A read-only SQL tool of an MCP endpoint (`g.sqlTool`), named by the psql login its statements run under, its
+||| answer's budget in characters (a positive safe integer by proof), and the update program that audits each call first.
 public export
 data SqlTool : Type where
-  MkSqlTool' : {0 q : QualName} -> PsqlLogin q -> (budget : Integer) -> (0 positive : isPositiveSafe budget = True) -> SqlTool
+  MkSqlTool' : {0 q, sn : QualName} -> {0 ps : RelHeading} -> PsqlLogin q -> (budget : Integer) -> (0 positive : isPositiveSafe budget = True)
+             -> UpdateProgram sn ps -> SqlTool
 
 export
-sqlTool : {0 q : QualName} -> PsqlLogin q -> (budget : Integer) -> {auto 0 positive : isPositiveSafe budget = True} -> SqlTool
-sqlTool l b {positive} = MkSqlTool' l b positive
+sqlTool : {0 q, sn : QualName} -> {0 ps : RelHeading} -> PsqlLogin q -> (budget : Integer) -> {auto 0 positive : isPositiveSafe budget = True}
+       -> (audit : UpdateProgram sn ps) -> SqlTool
+sqlTool l b {positive} a = MkSqlTool' l b positive a
 
 ||| What an MCP endpoint's apps may call (`g.appsRead`, `g.appsReadAndWrite`).
 public export
@@ -345,7 +349,7 @@ mcp :
   (description : String) -> Apps -> List Tool -> List SqlTool -> List McpResourceDesc -> Endpoint q
 mcp _ title lr p description apps tools sqlTools resources =
   let at = pathOf DeclEndpoint q
-      sqlToolDesc = \(MkSqlTool' l b ok) => mapOutcome (\ln => MkSqlTool ln (MkPositiveInt b ok)) (psqlLoginName l)
+      sqlToolDesc = \(MkSqlTool' l b ok a) => lift2 (\ln, an => MkSqlTool ln (MkPositiveInt b ok) an) (psqlLoginName l) (programName a)
       toolDesc = \(MkTool' prog ti c ui) => lift2 (\pn, cd => MkTool pn ti cd ui) (programNameOf prog) (confirmDesc at c)
       built = case tools of
                 [] => refuseAt at (NothingGiven "the tools of an MCP endpoint")

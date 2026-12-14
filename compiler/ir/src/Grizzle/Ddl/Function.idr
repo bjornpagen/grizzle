@@ -53,6 +53,9 @@ data FnSource : (arity : Nat) -> Type where
   ||| An internals function that may refuse its call: PL/pgSQL, raising its InternalRaise as its Refusing says.
   RefusingSource : InternalRaise -> Refusing -> FnSource arity
   DeclaredBody : FnLanguage -> (text : String) -> (0 noNul : hasNul text = False) -> FnSource arity
+  ||| An MCP endpoint's SQL tool's cursor body (Sql.Print.cursorSql), of one parameter, its statements: PL/pgSQL whose
+  ||| one variable is its answer's budget in characters.
+  CursorSource : (budget : Nat) -> (0 positive : IsSucc budget) -> FnSource 1
 
 public export
 data FnSecurity : Type where
@@ -185,3 +188,16 @@ writeOwner (MkWriteFunctionObj _ o _) = roleIdent o
 export writeCaller : WriteFunctionObj lockEv -> SqlIdent
 writeCaller (MkWriteFunctionObj _ _ c) = roleIdent c
 
+
+||| An MCP endpoint's SQL tool: a STABLE PL/pgSQL function of one text[] (the call's statements), SECURITY INVOKER, so
+||| every statement it opens runs as its caller, the tool's psql login, which alone may call it. Its result is one row
+||| per statement: its ordinal, its columns, the rows that fit the budget (a json array) and how many it left out.
+export
+mintCursor : (n : QualIdent) -> (budget : Nat) -> (0 positive : IsSucc budget) -> RoleRef PsqlLoginRole -> FunctionObj
+mintCursor n b positive login =
+  MkFunctionObj n [MkFnParam (spell (ParamName 0)) (TyArray (TyBuiltin TText))]
+    (ResultTable (MkNonEmpty (MkCompositeField (spell (Variable 0)) (TyBuiltin TInt4))
+                   [ MkCompositeField (spell (Variable 1)) (TyArray (TyBuiltin TText))
+                   , MkCompositeField (spell (Variable 2)) (TyBuiltin TJson)
+                   , MkCompositeField (spell (Variable 3)) (TyBuiltin TInt8) ]))
+    Refl Stable Invoker (CursorSource b positive) [roleIdent login]

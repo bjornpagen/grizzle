@@ -776,11 +776,15 @@ export interface PsqlLogin extends Decl {
 	readonly name: string
 }
 
-/** A psql login: a login for a person at a psql prompt, reading as each of its principals (at least one) reads. */
+/**
+ * A psql login: a login for a person at a psql prompt (or an MCP endpoint's SQL tool), reading as each of its
+ * principals (at least one) reads, and opening at most `connections` sessions at once.
+ */
 export const psqlLogin = (
 	name: string,
 	layer: ReadLayer<string>,
-	principals: readonly [Principal, ...Array<Principal>]
+	principals: readonly [Principal, ...Array<Principal>],
+	connections: number
 ): PsqlLogin => {
 	const span = here()
 	const [first, ...rest] = principals
@@ -791,10 +795,18 @@ export const psqlLogin = (
 			layer.info,
 			name,
 			span,
-			[],
+			refusedWhen(
+				!Number.isSafeInteger(connections) || connections < 1,
+				"GZ0102",
+				span,
+				"a psql login holds at least one connection"
+			),
 			lowers((l) => ({
 				kind: "psqlLogin",
-				node: l.spanned({ name, principals: [l.ref(first), ...rest.map((p) => l.ref(p))] }, span)
+				node: l.spanned(
+					{ name, principals: [l.ref(first), ...rest.map((p) => l.ref(p))], connections },
+					span
+				)
 			}))
 		)
 	}
@@ -960,16 +972,22 @@ export const tool = <Pr extends AnyProgram>(
 })
 
 /**
- * A read-only SQL tool of an MCP endpoint (`g.sqlTool(Reviewers, 40_000)`), named by its psql login: an agent's
- * statements, run under that login (which holds only its principals' reads), its answer cut at `budget` characters of
- * rows.
+ * A read-only SQL tool of an MCP endpoint (`g.sqlTool(Reviewers, 40_000, auditRead)`), named by its psql login: an
+ * agent's statements, run under that login (which holds only its principals' reads), its answer cut at `budget`
+ * characters of rows, after `audit` (an update program of the endpoint's principal taking one relation of one
+ * text attribute, the call's statements) committed them.
  */
 export interface SqlTool {
 	readonly login: PsqlLogin
 	readonly budget: number
+	readonly audit: AnyProgram
 }
 
-export const sqlTool = (login: PsqlLogin, budget: number): SqlTool => ({ login, budget })
+export const sqlTool = (login: PsqlLogin, budget: number, audit: AnyProgram): SqlTool => ({
+	login,
+	budget,
+	audit
+})
 
 /** A resource's name. */
 const resourceName = (r: D.McpResource): string => r.name
@@ -1006,14 +1024,20 @@ export const mcp = (
 			`endpoint ${name} holds two resources named ${JSON.stringify(n)}`
 		)
 	)
-	const budgetRefusals = sqlTools.flatMap((q) =>
-		refusedWhen(
+	const budgetRefusals = sqlTools.flatMap((q) => [
+		...refusedWhen(
 			!Number.isSafeInteger(q.budget) || q.budget < 1,
 			"GZ0102",
 			span,
 			`SQL tool ${q.login.name}'s budget is at least one character`
+		),
+		...refusedWhen(
+			q.audit.decl.kind !== "updateProgram",
+			"GZ0805",
+			span,
+			`SQL tool ${q.login.name} is audited by a query: an audit is an update program`
 		)
-	)
+	])
 	const confirmRefusals = tools.flatMap((t) => {
 		const fields = t.confirm.kind === "elicit" ? t.confirm.fields : []
 		return [
@@ -1077,7 +1101,11 @@ export const mcp = (
 							description,
 							apps: apps.apps,
 							tools: [toolOf(first), ...rest.map(toolOf)],
-							sqlTools: sqlTools.map((q) => ({ login: l.ref(q.login), budget: q.budget })),
+							sqlTools: sqlTools.map((q) => ({
+								login: l.ref(q.login),
+								budget: q.budget,
+								audit: l.ref(q.audit)
+							})),
 							resources
 						},
 						span

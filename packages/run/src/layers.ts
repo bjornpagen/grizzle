@@ -43,6 +43,7 @@ import {
 	type Transport
 } from "#run/session.ts"
 import { SqlStateCode } from "#run/sqlstate.ts"
+import type { SqlToolLogin, SqlToolSession } from "#run/sql-tool.ts"
 
 /** Any login, as a layer takes it. */
 type AnyLogin = Login<string, unknown>
@@ -212,6 +213,16 @@ export interface HubPoolOptions {
 	readonly deploymentId: string
 }
 
+/** What an SQL tool's session is built of: its psql login, where it goes and how it signs in, and the deployment. */
+export interface SqlToolPoolOptions {
+	readonly login: SqlToolLogin
+	/** The most connections its pool opens: the psql login's declared `connections`. */
+	readonly connections: number
+	readonly reach: Reach
+	readonly credential: Credential
+	readonly deploymentId: string
+}
+
 /** Background work of a long-lived process: a detached fiber. */
 const detached = (work: Effect.Effect<void>): Effect.Effect<void> =>
 	work.pipe(Effect.forkDetach, Effect.asVoid)
@@ -242,6 +253,27 @@ export const NodeDb = Object.freeze({
 					}
 				}))
 			)
+		)
+	},
+	/**
+	 * An MCP endpoint's SQL tool's session (sql-tool.ts): its psql login over a pipelined pool of the login's declared
+	 * connections. Every call destroys the session it ran on, so the pool opens one per call.
+	 */
+	sqlTool: (options: SqlToolPoolOptions): Effect.Effect<SqlToolSession, never, Scope.Scope> => {
+		const connection = clientConfigOf(options.reach, options.credential, options.login.name)
+		return Effect.acquireRelease(
+			Effect.sync(() => new Pg.Pool({ ...connection, max: options.connections, pipeline: true, types: rawTypes })),
+			(pool) => Effect.promise(() => pool.end())
+		).pipe(
+			Effect.map((pool) => ({
+				login: options.login,
+				transport: {
+					mode: { tag: "Direct", cancel: cancelFrom(connection) },
+					acquire: pooledLease(pool),
+					background: detached,
+					deploymentId: options.deploymentId
+				}
+			}))
 		)
 	}
 })

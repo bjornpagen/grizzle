@@ -307,11 +307,13 @@ data McpFault : Type where
   ResourceUnnamed : (resource : Name) -> McpFault
 
 ||| Why an MCP endpoint's SQL tool is refused: its name is another tool's of the endpoint (a program's, or another SQL
-||| tool's); or its login reads a relation by a claim-bound read, whose claims an agent's statement would choose itself
-||| (an SQL tool's statement passes any argument, so a read bound to the caller's claims is no boundary under it).
+||| tool's); or its audit is a query, or a program whose parameters are not one relation of one text
+||| attribute; or its login reads a relation by a claim-bound entry, whose claims an agent's statement would choose itself
+||| (a psql login's entries take the claims as arguments, a trusted reader's; an SQL tool's statement passes any).
 public export
 data SqlToolFault : Type where
   SqlToolNamedTwice : SqlToolFault
+  SqlToolAuditUnshaped : (program : DeclPath) -> SqlToolFault
   SqlToolClaimBound : (principal : DeclPath) -> (relation : QualName) -> SqlToolFault
 
 ||| Why a literal is invalid: an integer outside the safe range [-(2^53 - 1), 2^53 - 1], or a text that is not the
