@@ -476,6 +476,33 @@ sameScalarTy _ _ = ScalarTysDiffer
 -- Attributes and headings
 ------------------------------------------------------------------------------
 
+||| A stamp's clock, by name: a lock group's (every stamped column of its relations), or an own stamp's child (its
+||| relation and column).
+public export
+data ClockName : Type where
+  GroupClockName : (group : QualName) -> ClockName
+  ChildClockName : (relation : QualName) -> (clock : String) -> ClockName
+
+export
+eqClockName : ClockName -> ClockName -> Bool
+eqClockName (GroupClockName a) (GroupClockName b) = a == b
+eqClockName (ChildClockName a c) (ChildClockName b d) = a == b && c == d
+eqClockName (GroupClockName _) (ChildClockName _ _) = False
+eqClockName (ChildClockName _ _) (GroupClockName _) = False
+
+||| Where a stamp takes its value: its clock's one head, at the value the row's `key` columns hold (the clock key, in
+||| its order). One call takes one stamp per clock and key, greatest(the database clock in microseconds, head + 1),
+||| and every statement of the call that stamps there reuses it.
+public export
+record StampFill where
+  constructor MkStampFill
+  clock : ClockName
+  key : NonEmpty String
+
+export
+eqStampFill : StampFill -> StampFill -> Bool
+eqStampFill (MkStampFill a k) (MkStampFill b l) = eqClockName a b && neToList k == neToList l
+
 ||| How an attribute of a base relation gets its value.
 public export
 data FieldMode : Type where
@@ -491,6 +518,8 @@ data FieldMode : Type where
   MaintainedAggregate : FieldMode
   ||| A position: one past its group's greatest, stamped by the insert that adds the tuple.
   Position : FieldMode
+  ||| A stamp, filled from its clock's head (StampFill).
+  StampedAt : StampFill -> FieldMode
 
 export
 eqFieldMode : FieldMode -> FieldMode -> Bool
@@ -500,6 +529,7 @@ eqFieldMode Computed Computed = True
 eqFieldMode Maintained Maintained = True
 eqFieldMode MaintainedAggregate MaintainedAggregate = True
 eqFieldMode Position Position = True
+eqFieldMode (StampedAt a) (StampedAt b) = eqStampFill a b
 eqFieldMode _ _ = False
 
 export
@@ -515,6 +545,7 @@ callerWrites Computed = False
 callerWrites Maintained = False
 callerWrites MaintainedAggregate = False
 callerWrites Position = False
+callerWrites (StampedAt _) = False
 
 ||| An attribute: its name, its type and how it gets its value.
 public export

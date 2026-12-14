@@ -82,7 +82,7 @@ maxOf x [] = x
 maxOf x (y :: ys) = maxOf (if y > x then y else x) ys
 
 -- PostgreSQL's largest value of any variable-length type (MaxAllocSize, 1 GB less one byte): a text's length in
--- characters, bytes or UTF-16 length is at most its byte count.
+-- characters, in bytes or in UTF-16 (utf16_length) is at most its byte count.
 maxVarlenaBytes : Integer
 maxVarlenaBytes = 1073741823
 

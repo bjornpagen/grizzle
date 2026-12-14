@@ -671,6 +671,10 @@ public export
 data WritingDesc : Type where
   WritingCaller : WritingDesc
   WritingTransactionTime : WritingDesc
+  ||| A stamp: the call's time on the column's clock (microseconds since the Unix epoch on the database's clock,
+  ||| one past the clock's head at the row's key), at every write that leaves it out (Check.Schema.Stamp decides
+  ||| its clock and source).
+  WritingStamp : WritingDesc
   WritingComputed : (expr : ExprDesc) -> WritingDesc
   WritingPosition : (order : PositionOrderDesc) -> WritingDesc
 
@@ -700,8 +704,11 @@ record RelationDesc where
 -- 2.4 Constraints, lock groups, functions
 ------------------------------------------------------------------------------------------------------------------------
 
+||| A side's term: an attribute; a range attribute read for overlap (a temporal key or dependency); or a natural
+||| attribute's predecessor, its value less one, defined only above zero, so a tuple whose attribute is 0 is no tuple
+||| of the side.
 public export
-data TermDesc = TermAttribute Name | TermOverlap Name
+data TermDesc = TermAttribute Name | TermOverlap Name | TermPred Name
 
 public export
 record SideDesc where
@@ -1345,7 +1352,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 3
+formatVersion = 4
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

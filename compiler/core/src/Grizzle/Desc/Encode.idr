@@ -343,6 +343,7 @@ query q =
 writing : WritingDesc -> Json
 writing WritingCaller = arm "caller" []
 writing WritingTransactionTime = arm "transactionTime" []
+writing WritingStamp = arm "stamp" []
 writing (WritingComputed e) = arm "computed" [("expr", expr e)]
 writing (WritingPosition o) = arm "position" [("order", order o)]
   where
@@ -367,6 +368,7 @@ relation r = obj [("name", name r.name), ("key", namesSeqNE r.key), ("definition
 term : TermDesc -> Json
 term (TermAttribute a) = arm "attribute" [("attribute", name a)]
 term (TermOverlap a) = arm "overlap" [("attribute", name a)]
+term (TermPred a) = arm "pred" [("attribute", name a)]
 
 side : SideDesc -> Json
 side s =

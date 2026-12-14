@@ -129,6 +129,17 @@ data RowForeign : Type where
   ||| Another computed attribute of the row: PostgreSQL computes a generated column from the row's stored columns
   ||| alone (42P17), so a computed attribute reads no computed attribute.
   ReadsComputed : (attribute : String) -> RowForeign
+  ||| An attribute of a row, by name: a refinement type's predicate reads its checked value, and no row.
+  ReadsRowAttribute : (attribute : String) -> RowForeign
+
+||| What a pattern's CHECK passes of PostgreSQL 19.0's limits on compiling it in a write (Grizzle.PgAxiom): a path of
+||| consuming copies longer than a write at max_stack_depth = 100kB compiles (AxAreCompileLimits, pgAreMaxDepth), or a
+||| compile cost above a write's budget for one pattern (pgAreCompileBudgetNs), both in the measure Grizzle.Regex.Are
+||| gives.
+public export
+data PatternCost : Type where
+  PastStackFloor : (depth : Integer) -> (limit : Integer) -> PatternCost
+  PastCompileBudget : (compileNs : Integer) -> (budgetNs : Integer) -> PatternCost
 
 ||| Why a position attribute is refused: it is not its relation's primary key's last attribute, or no attribute stands
 ||| before it there (it has no group), or it is no natural; or the order a migration numbers its group by names the
@@ -335,6 +346,19 @@ data RefusalKind : Type where
   PatternRefused : (pattern : String) -> (fault : PatternFault) -> RefusalKind
   ||| An attribute written as the transaction time whose declared type is no timestamp.
   TransactionTimeNotTimestamp : (relation : QualName) -> (attribute : String) -> RefusalKind
+  ||| An attribute written as a stamp whose declared type is not a domain of microseconds since the Unix epoch:
+  ||| int8, or a refinement over int8.
+  StampNotMicros : (relation : QualName) -> (attribute : String) -> RefusalKind
+  ||| A predecessor term over an attribute whose values are not naturals: `pred(a)` is a natural less one.
+  PredecessorNotNatural : (relation : QualName) -> (attribute : String) -> RefusalKind
+  ||| A declared stamp no inclusion carries (so a clock) that its relation's primary key does not hold.
+  StampOutsideKey : (relation : QualName) -> (attribute : String) -> RefusalKind
+  ||| A declared stamp no inclusion carries (so a clock) that stands first in its primary key: no child orders it.
+  StampChildless : (relation : QualName) -> (attribute : String) -> RefusalKind
+  ||| A declared stamp its inclusions carry to no parent stamp, to two clocks or keys, or round a cycle.
+  StampUnreached : (relation : QualName) -> (attribute : String) -> RefusalKind
+  ||| A declared stamp whose clock another stamp holds at another domain or key types.
+  StampClockDisagrees : (relation : QualName) -> (attribute : String) -> RefusalKind
   ||| A `numeric(precision, scale)` PostgreSQL refuses: precision outside 1..1000 or scale outside -1000..1000.
   NumericTypmodOutOfRange : (precision : Bits32) -> (scale : Int32) -> RefusalKind
   ||| A `vector(dimensions)` outside 1..16000.
@@ -343,6 +367,11 @@ data RefusalKind : Type where
   ComputedNotRowLocal : (relation : QualName) -> (attribute : String) -> (reads : RowForeign) -> RefusalKind
   ||| A position attribute its relation's key or type does not hold (PositionRule).
   PositionRefused : (relation : QualName) -> (attribute : String) -> (rule : PositionRule) -> RefusalKind
+  ||| A pattern whose CHECK a write cannot compile within PostgreSQL's limits (Grizzle.Regex.Are's areFit).
+  PatternTooCostly : (pattern : String) -> (cost : PatternCost) -> RefusalKind
+  ||| A refinement type's predicate reading what its checked value is not: it is the type's domain CHECK, an
+  ||| immutable predicate over the value alone.
+  RefinementNotValueLocal : (refinement : QualName) -> (reads : RowForeign) -> RefusalKind
   -- GZ03xx: keys and indexes
   ||| A key whose widest entry can pass the btree entry limit; the fix is an explicit SHA-256 digest attribute.
   KeyTooWide : (relation : QualName) -> (attribute : String) -> (bytes : Bits32) -> (limit : Bits32) -> (0 past : Lt32 limit bytes) -> RefusalKind
@@ -423,6 +452,9 @@ data RefusalKind : Type where
   ||| An authorization member of the wrong shape (not `<schema>.<relation>[.<attribute>]`, a fill naming a
   ||| relation, an object where a list is due).
   AuthorizationMalformed : (detail : String) -> RefusalKind
+  ||| The installation's committed snapshot does not read as Next's snapshot format at the refusal's node (InSnapshot):
+  ||| what was expected there.
+  SnapshotUnreadable : (expected : String) -> RefusalKind
   ||| A `--fill` whose value is an object or an array, where a fill is one scalar literal.
   FillNotScalar : (attribute : String) -> RefusalKind
 
@@ -496,8 +528,16 @@ refusalCodes =
   , (209, "NumericTypmodOutOfRange")
   , (210, "VectorDimensionsOutOfRange")
   , (211, "ComputedNotRowLocal")
+  , (212, "RefinementNotValueLocal")
   , (214, "PositionRefused")
+  , (215, "PatternTooCostly")
   , (216, "TransactionTimeNotTimestamp")
+  , (217, "StampNotMicros")
+  , (218, "PredecessorNotNatural")
+  , (219, "StampOutsideKey")
+  , (220, "StampChildless")
+  , (221, "StampUnreached")
+  , (222, "StampClockDisagrees")
   , (301, "KeyTooWide")
   , (302, "UnboundedKeyText")
   , (303, "KeyRepeatsAttribute")
@@ -543,7 +583,8 @@ refusalCodes =
   , (1009, "AuthorizationNameTwice")
   , (1010, "AuthorizationConflict")
   , (1011, "RenameToItself")
-  , (1012, "AuthorizationMalformed") ]
+  , (1012, "AuthorizationMalformed")
+  , (1013, "SnapshotUnreadable") ]
 
 public export
 listedCode : Bits32 -> String -> List (Bits32, String) -> Bool
@@ -606,7 +647,15 @@ refusalCodeNumber (NumericTypmodOutOfRange _ _) = coded 209 "NumericTypmodOutOfR
 refusalCodeNumber (VectorDimensionsOutOfRange _) = coded 210 "VectorDimensionsOutOfRange" Refl Refl
 refusalCodeNumber (ComputedNotRowLocal _ _ _) = coded 211 "ComputedNotRowLocal" Refl Refl
 refusalCodeNumber (PositionRefused _ _ _) = coded 214 "PositionRefused" Refl Refl
+refusalCodeNumber (RefinementNotValueLocal _ _) = coded 212 "RefinementNotValueLocal" Refl Refl
+refusalCodeNumber (PatternTooCostly _ _) = coded 215 "PatternTooCostly" Refl Refl
 refusalCodeNumber (TransactionTimeNotTimestamp _ _) = coded 216 "TransactionTimeNotTimestamp" Refl Refl
+refusalCodeNumber (StampNotMicros _ _) = coded 217 "StampNotMicros" Refl Refl
+refusalCodeNumber (PredecessorNotNatural _ _) = coded 218 "PredecessorNotNatural" Refl Refl
+refusalCodeNumber (StampOutsideKey _ _) = coded 219 "StampOutsideKey" Refl Refl
+refusalCodeNumber (StampChildless _ _) = coded 220 "StampChildless" Refl Refl
+refusalCodeNumber (StampUnreached _ _) = coded 221 "StampUnreached" Refl Refl
+refusalCodeNumber (StampClockDisagrees _ _) = coded 222 "StampClockDisagrees" Refl Refl
 refusalCodeNumber (KeyTooWide _ _ _ _ _) = coded 301 "KeyTooWide" Refl Refl
 refusalCodeNumber (UnboundedKeyText _ _) = coded 302 "UnboundedKeyText" Refl Refl
 refusalCodeNumber (KeyRepeatsAttribute _ _) = coded 303 "KeyRepeatsAttribute" Refl Refl
@@ -653,6 +702,7 @@ refusalCodeNumber (AuthorizationNameTwice _ _) = coded 1009 "AuthorizationNameTw
 refusalCodeNumber (AuthorizationConflict _) = coded 1010 "AuthorizationConflict" Refl Refl
 refusalCodeNumber (RenameToItself _) = coded 1011 "RenameToItself" Refl Refl
 refusalCodeNumber (AuthorizationMalformed _) = coded 1012 "AuthorizationMalformed" Refl Refl
+refusalCodeNumber (SnapshotUnreadable _) = coded 1013 "SnapshotUnreadable" Refl Refl
 
 digitChar : Bits32 -> Char
 digitChar d = chr (cast d + 48)
@@ -739,6 +789,49 @@ both (Done x) (Done y) = Done (x, y)
 both (Refused rs) (Done _) = Refused rs
 both (Done _) (Refused rs) = Refused rs
 both (Refused rs) (Refused ss) = Refused (rs <+> ss)
+
+||| The refusals and internal errors of several checks, gathered: the one way to collect them. Opaque, so nothing reads
+||| a gather's refusals apart from its internal errors; closing it answers the first internal error if there is one,
+||| else every refusal in order, else the continuation. An internal error is never dropped because another node was
+||| refused.
+export
+record Gathered where
+  constructor MkGathered
+  ices : List Ice
+  refusals : List Refusal
+
+export
+Semigroup Gathered where
+  MkGathered a r <+> MkGathered b q = MkGathered (a ++ b) (r ++ q)
+
+export
+Monoid Gathered where
+  neutral = MkGathered [] []
+
+||| An outcome's refusals or internal error (a Done one gathers nothing).
+export
+gathered : Outcome a -> Gathered
+gathered (Done _) = MkGathered [] []
+gathered (Refused (MkNonEmpty r rs)) = MkGathered [] (r :: rs)
+gathered (Internal i) = MkGathered [i] []
+
+||| Refusals decided outside any outcome.
+export
+refusing : List Refusal -> Gathered
+refusing rs = MkGathered [] rs
+
+||| Whether a gather holds nothing: no internal error and no refusal.
+export
+isClear : Gathered -> Bool
+isClear (MkGathered [] []) = True
+isClear _ = False
+
+||| A gather closed: its first internal error, else its refusals, else the continuation.
+export
+closeWith : Gathered -> Lazy (Outcome a) -> Outcome a
+closeWith (MkGathered (i :: _) _) _ = Internal i
+closeWith (MkGathered [] (r :: rs)) _ = Refused (MkNonEmpty r rs)
+closeWith (MkGathered [] []) k = k
 
 ||| A pass over every element: each runs (until an internal error, which wins), every refusal is gathered in order.
 export

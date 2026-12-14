@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 3
+export const descVersion = 4
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -317,12 +317,14 @@ export interface BaseAttribute {
 }
 
 /**
- * How a base attribute is written: by the update program's caller; as the transaction-time timestamp; computed from the
- * tuple's own attributes; or as a position, one past its group's greatest, by the insert that adds the tuple.
+ * How a base attribute is written: by the update program's caller; as the transaction-time timestamp; as a stamp (the
+ * call's time on its clock, microseconds since the Unix epoch); computed from the tuple's own attributes;
+ * or as a position, one past its group's greatest, by the insert that adds the tuple.
  */
 export type Writing =
 	| { readonly kind: "caller" }
 	| { readonly kind: "transactionTime" }
+	| { readonly kind: "stamp" }
 	| { readonly kind: "computed"; readonly expr: Expr }
 	| { readonly kind: "position"; readonly order: PositionOrder }
 
@@ -338,10 +340,15 @@ export interface Side {
 	readonly where: ReadonlyArray<Expr>
 }
 
-/** A side's term: an attribute, or a range attribute read for overlap (a temporal key or dependency). */
+/**
+ * A side's term: an attribute; a range attribute read for overlap (a temporal key or dependency); or a natural
+ * attribute's predecessor, its value less one, defined only above zero, so a tuple whose attribute is 0 is no tuple of
+ * the side.
+ */
 export type Term =
 	| { readonly kind: "attribute"; readonly attribute: string }
 	| { readonly kind: "overlap"; readonly attribute: string }
+	| { readonly kind: "pred"; readonly attribute: string }
 
 /** A sequence's or hierarchy's owner: the owner relation, and its attribute holding the members' count. */
 export interface Slots {
