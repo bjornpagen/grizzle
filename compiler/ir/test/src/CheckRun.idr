@@ -8,6 +8,8 @@ import Grizzle.Base.Prelude
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema
 import ElabRun
+import SideRun
+import DerivedRun
 
 %default total
 
@@ -56,4 +58,6 @@ main = do
   i1 <- check "an index can probe a non-key target of ^.{1,255}$" (probeIndexFits [] [TypeText [pat "^.{1,255}$"] BytesUnbounded])
   i2 <- check "no index can probe an unbounded text" (not (probeIndexFits [] [TypeText [] BytesUnbounded]))
   el <- elabChecks
-  if all id [b, t1, t2, e1, e2, i1, i2, el] then exitSuccess else exitWith (ExitFailure 1)
+  sd <- sideChecks
+  dr <- derivedChecks
+  if all id [b, t1, t2, e1, e2, i1, i2, el, sd, dr] then exitSuccess else exitWith (ExitFailure 1)
