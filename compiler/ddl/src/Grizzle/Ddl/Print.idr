@@ -275,6 +275,13 @@ returnsWords ReturnsVoid      = "RETURNS void"
 returnsWords (Returns t)      = "RETURNS " ++ printType t
 returnsWords (ReturnsSetOf q) = "RETURNS SETOF " ++ printQual q
 
+||| A provider view's CREATE (owner-rights: no security_invoker; security_barrier), then its owner.
+export
+printProviderView : ProviderViewObj -> NonEmpty String
+printProviderView v =
+  MkNonEmpty ("CREATE VIEW " ++ printQual v.name ++ " WITH (security_barrier = true) AS " ++ printSelect v.query)
+    ["ALTER VIEW " ++ printQual v.name ++ " OWNER TO " ++ printIdent (roleIdent v.owner)]
+
 export
 signatureOf : QualIdent -> List FnParam -> String
 signatureOf n ps = printQual n ++ parens (commaSep (map (\p => printType p.type) ps))
@@ -377,6 +384,7 @@ printDdl (DbTable t)         = neSingleton (printTable t)
 printDdl (DbForeignKey fk)   = neSingleton (printForeignKey fk)
 printDdl (DbIndex i)         = neSingleton (printIndexWith False i)
 printDdl (DbView v)          = neSingleton (printViewWith False v)
+printDdl (DbProviderView v)  = printProviderView v
 printDdl (DbFunction f)      = printFunctionWith False f
 printDdl (DbWriteFunction w) = printWriteFunction w
 printDdl (DbGrant _ g)       = neSingleton (printGrant g)

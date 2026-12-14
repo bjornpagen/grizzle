@@ -171,6 +171,17 @@ record ViewObj where
   name  : QualIdent
   query : SelectStmt
 
+||| A publisher's projection of one publication: an owner-rights view (no security_invoker) over exactly the published
+||| columns of one relation, security_barrier, owned by the publisher principal's own read role. That role's RLS
+||| policies then hold at run time for every consumer row, and a revocation in the publisher's policy takes effect at
+||| once. Built by Ddl.Access from Access.Published's proof; granted to a consumer only by its columns.
+public export
+record ProviderViewObj where
+  constructor MkProviderViewObj
+  name  : QualIdent
+  query : SelectStmt
+  owner : RoleRef ReadRole
+
 -- Grants and RLS ----------------------------------------------------------------------------------------------------
 
 -- The role kinds that may hold a table write privilege: a writer role (its programs' tables), the maintainer
@@ -228,6 +239,7 @@ data DbObject : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
   DbForeignKey    : ForeignKeyObj -> DbObject lockEv
   DbIndex         : IndexObj -> DbObject lockEv
   DbView          : ViewObj -> DbObject lockEv
+  DbProviderView  : ProviderViewObj -> DbObject lockEv
   DbFunction      : FunctionObj -> DbObject lockEv
   DbWriteFunction : WriteFunctionObj lockEv -> DbObject lockEv
   DbGrant         : (k : RoleKind) -> GrantObj k -> DbObject lockEv

@@ -28,7 +28,7 @@ import Grizzle.Ddl.Drop
 
 public export
 data ObjKind = KSchema | KRole | KMembership | KDomain | KComposite | KTable | KForeignKey | KIndex | KView
-             | KFunction | KWriteFunction | KGrant | KRlsEnable | KPolicy
+             | KProviderView | KFunction | KWriteFunction | KGrant | KRlsEnable | KPolicy
 
 public export
 record StoredPart where
@@ -167,6 +167,7 @@ kindAndParts (DbForeignKey fk)   =
   (KForeignKey, ForeignKeyParts (map (identText . fst) pairs) (map (identText . snd) pairs))
 kindAndParts (DbIndex _)         = (KIndex, NoParts)
 kindAndParts (DbView _)          = (KView, NoParts)
+kindAndParts (DbProviderView _)  = (KProviderView, NoParts)
 kindAndParts (DbFunction f)      = (KFunction, FunctionParts (paramTypes (fnParams f)) (map identText (fnCallers f)))
 kindAndParts (DbWriteFunction w) =
   (KWriteFunction, FunctionParts (paramTypes (writeSpec w).params) [identText (writeCaller w)])
@@ -252,6 +253,7 @@ kindText KTable = "table"
 kindText KForeignKey = "foreignKey"
 kindText KIndex = "index"
 kindText KView = "view"
+kindText KProviderView = "providerView"
 kindText KFunction = "function"
 kindText KWriteFunction = "writeFunction"
 kindText KGrant = "grant"
@@ -292,6 +294,7 @@ kindOf "table" = Found KTable
 kindOf "foreignKey" = Found KForeignKey
 kindOf "index" = Found KIndex
 kindOf "view" = Found KView
+kindOf "providerView" = Found KProviderView
 kindOf "function" = Found KFunction
 kindOf "writeFunction" = Found KWriteFunction
 kindOf "grant" = Found KGrant
