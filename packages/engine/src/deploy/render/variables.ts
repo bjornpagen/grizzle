@@ -3,6 +3,7 @@ import {
 	roleInSpace,
 	roleNameForm,
 	type RoleNameForm,
+	type RoleNaming,
 	type RoleSpace
 } from "#compiler/core/identity.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
@@ -38,12 +39,14 @@ export interface InstallationNames {
 }
 
 /**
- * A variable no installation fills: one whose name is neither DBNAME nor a role's name in a form of RoleNameForm, or a
- * role its installation's role space would name past PostgreSQL's longest identifier, which it would truncate into
- * another role's name.
+ * A variable no installation fills: one whose name is neither DBNAME nor a role's name in a form of RoleNameForm under
+ * its folder's RoleNaming; a former role's name where no crossing bound the space its former roles stand under
+ * (`formerUnbound`); or a role its installation's role space would name past PostgreSQL's longest identifier, which it
+ * would truncate into another role's name.
  */
 export type VariableFault =
 	| { readonly kind: "unknownVariable"; readonly name: string }
+	| { readonly kind: "formerUnbound"; readonly name: string }
 	| {
 			readonly kind: "roleTooLong"
 			readonly name: string
@@ -53,14 +56,23 @@ export type VariableFault =
 	  }
 
 /**
- * What a variable's name stands for: DBNAME the database; a role's name in one of its forms (core/identity.ts
- * roleNameForm), a role; any other name nothing.
+ * The space a folder's former roles are filled under: `unbound`, where no crossing bound one, so a former role's name
+ * fills nothing; or `bound`, the space bindFormerRoles (adapter/migrate/former-roles.ts) read the database holding them
+ * under.
  */
-export const variableOf = (name: string): Variable | undefined => {
+export type FormerSpace =
+	| { readonly kind: "unbound" }
+	| { readonly kind: "bound"; readonly space: RoleSpace }
+
+/**
+ * What a variable's name stands for under its folder's naming: DBNAME the database; a role's name in one of its forms
+ * (core/identity.ts roleNameForm), a role; any other name nothing.
+ */
+export const variableOf = (name: string, naming: RoleNaming): Variable | undefined => {
 	if (name === databaseVariable) {
 		return { kind: "database" }
 	}
-	const form = roleNameForm(name)
+	const form = roleNameForm(name, naming)
 	return form === undefined ? undefined : { kind: "role", name, form }
 }
 
@@ -72,19 +84,28 @@ const quotedAs: { readonly [S in Spelling]: (value: string) => string } = {
 	literal: quoteString
 }
 
-/** What `variable` spelled as `spelling` is filled with under `names`, quoted, or why nothing is: a role its role space
- * names past PostgreSQL's longest identifier. */
+/** The faults filling finds: a former role with no bound space, or a role past PostgreSQL's longest identifier. */
+type FillFault = Extract<VariableFault, { readonly kind: "roleTooLong" | "formerUnbound" }>
+
+/** What `variable` spelled as `spelling` is filled with under `names` and `former`, quoted, or why nothing is: a former
+ * role where no space is bound, or a role its role space names past PostgreSQL's longest identifier. A former role is
+ * filled under the bound former space, every other role under the connection's. */
 const filled = (
 	variable: Variable,
 	spelling: Spelling,
-	names: InstallationNames
-): Result.Result<string, Extract<VariableFault, { readonly kind: "roleTooLong" }>> => {
+	names: InstallationNames,
+	former: FormerSpace
+): Result.Result<string, FillFault> => {
 	const quote = quotedAs[spelling]
 	if (variable.kind === "database") {
 		return Result.ok(quote(names.database))
 	}
+	if (variable.form === "former" && former.kind === "unbound") {
+		return Result.err({ kind: "formerUnbound", name: variable.name })
+	}
+	const space = variable.form === "former" && former.kind === "bound" ? former.space : names.roles
 	return Result.mapError(
-		Result.map(roleInSpace(names.roles, variable.name), quote),
+		Result.map(roleInSpace(space, variable.name), quote),
 		(tooLong) => ({ kind: "roleTooLong", name: variable.name, ...tooLong }) as const
 	)
 }
@@ -134,12 +155,13 @@ export type VariableStatement = ReadonlyArray<
 >
 
 /**
- * `statement` read for its variables (VariableStatement), or the first one no installation fills, by its name alone
- * (`unknownVariable`): what `grizzle check` and `grizzle migrate` read of a committed statement before any connection,
- * which only an installation's role space can refuse further (fillStatement).
+ * `statement` read for its variables (VariableStatement) under its folder's naming, or the first one no installation
+ * fills, by its name alone (`unknownVariable`): what `grizzle check` and `grizzle migrate` read of a committed statement
+ * before any connection, which only an installation's role spaces can refuse further (fillStatement).
  */
 export const variablesOf = (
-	statement: string
+	statement: string,
+	naming: RoleNaming
 ): Result.Result<
 	VariableStatement,
 	Extract<VariableFault, { readonly kind: "unknownVariable" }>
@@ -152,7 +174,7 @@ export const variablesOf = (
 		if (found === undefined) {
 			continue
 		}
-		const variable = variableOf(found.name)
+		const variable = variableOf(found.name, naming)
 		if (variable === undefined) {
 			return Result.err({ kind: "unknownVariable", name: found.name })
 		}
@@ -166,21 +188,22 @@ export const variablesOf = (
 }
 
 /**
- * The statement `read` with each variable filled under `names`, every other character as written, or the first
- * variable its role space names past PostgreSQL's longest identifier. Under the stems role space each role variable is
- * its stem quoted, the statement as the printer spelled it before roles were variables.
+ * The statement `read` with each variable filled under `names` and, a former role's, under `former`, every other
+ * character as written, or the first variable filling refuses (FillFault). Under the stems role space each role
+ * variable is its stem quoted, the statement as the printer spelled it before roles were variables.
  */
 export const fillStatement = (
 	read: VariableStatement,
-	names: InstallationNames
-): Result.Result<string, Extract<VariableFault, { readonly kind: "roleTooLong" }>> => {
+	names: InstallationNames,
+	former: FormerSpace
+): Result.Result<string, FillFault> => {
 	let out = ""
 	for (const piece of read) {
 		if (piece.kind === "text") {
 			out += piece.text
 			continue
 		}
-		const value = filled(piece.variable, piece.spelling, names)
+		const value = filled(piece.variable, piece.spelling, names, former)
 		if (!value.ok) {
 			return value
 		}
@@ -190,11 +213,14 @@ export const fillStatement = (
 }
 
 /**
- * `statement` with each variable filled under `names`, every other character as written, or the first variable none
- * fills: read for its variables (variablesOf), then filled (fillStatement).
+ * `statement` of a keyed folder with each variable filled under `names`, every other character as written, or the first
+ * variable none fills: read for its variables under the keyed naming (variablesOf), then filled (fillStatement); a
+ * keyed statement names no former role.
  */
 export const resolveVariables = (
 	statement: string,
 	names: InstallationNames
 ): Result.Result<string, VariableFault> =>
-	Result.flatMap(variablesOf(statement), (read) => fillStatement(read, names))
+	Result.flatMap(variablesOf(statement, { kind: "keyed" }), (read) =>
+		fillStatement(read, names, { kind: "unbound" })
+	)

@@ -316,7 +316,7 @@ const statementOf = (
 	at: number
 ): Parsed<VariableStatement> => {
 	const control = transactionControl(statement)
-	const read = variablesOf(statement)
+	const read = variablesOf(statement, { kind: "keyed" })
 	return Result.map(
 		allOf({
 			control:
@@ -511,7 +511,7 @@ export const filledTarget = (
 						Result.map(
 							gathered(
 								Arr.map(file.statements, (statement, i) => {
-									const filled = fillStatement(statement, installation)
+									const filled = fillStatement(statement, installation, { kind: "unbound" })
 									return filled.ok
 										? Result.succeed(reviewed(filled.value))
 										: refusedBy({
