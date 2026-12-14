@@ -110,7 +110,9 @@ export const passOf = (c: DenCase) =>
 			claim: (_task, holder) => () =>
 				Effect.sync(() => {
 					seen.push({ program: "claim", holder })
-					const answers: { readonly [T in ClaimAnswer]: Extract<den.ClaimOutcome, { readonly tag: T }> } = {
+					const answers: {
+						readonly [T in ClaimAnswer]: Extract<den.ClaimOutcome, { readonly tag: T }>
+					} = {
 						claimed: { tag: "claimed", attempt: "a0", untilMillis: leaseMillis },
 						held: { tag: "held" },
 						resulted: { tag: "resulted" },
@@ -232,16 +234,6 @@ const maskOf = (vs: ReadonlyArray<number>): bigint =>
 const every = (from: number, to: number): bigint =>
 	((1n << BigInt(to + 1)) - 1n) ^ ((1n << BigInt(from)) - 1n)
 
-/** A schedule's moment, and whether it is one its cron (minute 0, 20, 40; 06:00-10:59 UTC; Thursdays) matches. */
-export const moments = [
-	{ iso: "2026-12-17T06:20:00Z", matches: true },
-	{ iso: "2026-12-17T10:40:00Z", matches: true },
-	{ iso: "2026-12-17T06:21:00Z", matches: false },
-	{ iso: "2026-12-17T11:00:00Z", matches: false },
-	{ iso: "2026-12-18T06:20:00Z", matches: false },
-	{ iso: "2026-01-01T06:00:00Z", matches: true }
-] as const
-
 const thursdayMornings: den.Cron = {
 	minute: maskOf([0, 20, 40]),
 	hour: every(6, 10),
@@ -250,32 +242,126 @@ const thursdayMornings: den.Cron = {
 	dayOfWeek: maskOf([4])
 }
 
-/** A tick at a moment requests each member of a matching schedule once, and nothing at another moment. */
-export const tickRequestsMatchingMembers = (moment: (typeof moments)[number]) =>
+/** MediaGrant's schedule: Thursdays at 00:00 UTC. */
+const thursdayMidnight: den.Cron = {
+	minute: maskOf([0]),
+	hour: maskOf([0]),
+	dayOfMonth: every(1, 31),
+	month: every(1, 12),
+	dayOfWeek: maskOf([4])
+}
+
+/** A cron no date satisfies: the 31st of February. */
+const february31: den.Cron = {
+	minute: maskOf([0]),
+	hour: maskOf([0]),
+	dayOfMonth: maskOf([31]),
+	month: maskOf([2]),
+	dayOfWeek: every(0, 6)
+}
+
+/**
+ * A run of scheduler ticks (UTC minutes) over one schedule, and the instants it requests, each once: a matching minute,
+ * a minute ticked twice, minutes a tick missed (caught up by the next), a deployment going live days after the last
+ * match, a run crossing two matches, and a cron no date satisfies.
+ */
+export const tickRuns = [
+	{
+		name: "a matching minute",
+		cron: thursdayMornings,
+		ticks: ["2026-12-17T06:20:00Z"],
+		requested: ["2026-12-17T06:20:00Z"]
+	},
+	{
+		name: "two ticks of one minute, one request",
+		cron: thursdayMornings,
+		ticks: ["2026-12-17T06:20:00Z", "2026-12-17T06:20:00Z"],
+		requested: ["2026-12-17T06:20:00Z"]
+	},
+	{
+		name: "a missed minute caught up exactly once",
+		cron: thursdayMornings,
+		ticks: ["2026-12-17T06:21:00Z", "2026-12-17T06:22:00Z", "2026-12-17T06:39:00Z"],
+		requested: ["2026-12-17T06:20:00Z"]
+	},
+	{
+		name: "a run crossing two matches",
+		cron: thursdayMornings,
+		ticks: ["2026-12-17T06:39:00Z", "2026-12-17T06:41:00Z", "2026-12-17T11:00:00Z"],
+		requested: ["2026-12-17T06:20:00Z", "2026-12-17T06:40:00Z", "2026-12-17T10:40:00Z"]
+	},
+	{
+		name: "a go-live a day after the week's grant",
+		cron: thursdayMidnight,
+		ticks: ["2026-12-18T00:00:00Z", "2026-12-18T00:01:00Z"],
+		requested: ["2026-12-17T00:00:00Z"]
+	},
+	{
+		name: "a year's first minute, a Thursday midnight",
+		cron: thursdayMidnight,
+		ticks: ["2026-01-01T00:00:00Z"],
+		requested: ["2026-01-01T00:00:00Z"]
+	},
+	{
+		name: "a cron no date satisfies",
+		cron: february31,
+		ticks: ["2026-12-17T06:20:00Z"],
+		requested: []
+	}
+] as const
+
+const millisOf = (iso: string): number => DateTime.toEpochMillis(DateTime.makeUnsafe(iso))
+
+/**
+ * The latest minute at or before `minuteMillis` its cron matches, by the specification: minute by minute back from it,
+ * the first that `matches` holds (searched at most a week back, which every cron of these runs that matches at all
+ * holds a minute of).
+ */
+const latestByMinutes = (cron: den.Cron, minuteMillis: number): den.Latest => {
+	for (let at = minuteMillis; at > minuteMillis - 7 * 24 * 60 * 60_000; at -= 60_000) {
+		if (den.matches(cron, at)) return { tag: "At", atMillis: at }
+	}
+	return { tag: "Never" }
+}
+
+/**
+ * A run of ticks over a schedule of two members, against a request relation keyed by (instant, member) that inserts
+ * only a key it does not hold, as den's scheduled root does: each tick's request is the latest match the minute-by-minute
+ * specification finds, and the relation ends holding each expected instant's members once, each written once.
+ */
+export const tickRunRequestsEachInstantOnce = (run: (typeof tickRuns)[number]) =>
 	Effect.gen(function* () {
-		const minuteMillis = DateTime.toEpochMillis(DateTime.makeUnsafe(moment.iso))
-		const requested: Array<string> = []
+		const held = new Set<string>()
+		const writes: Array<string> = []
 		const schedule: den.Schedule<"writer", never> = {
 			root: "Window",
-			cron: thursdayMornings,
+			cron: run.cron,
 			members: ["a", "b"],
 			request: (at, member) => () =>
 				Effect.sync(() => {
-					requested.push(`${at} ${member}`)
+					const key = `${DateTime.formatIso(DateTime.makeUnsafe(at))} ${member}`
+					if (!held.has(key)) {
+						held.add(key)
+						writes.push(key)
+					}
 				})
 		}
-		assert.equal(
-			den.matches(thursdayMornings, minuteMillis),
-			moment.matches,
-			`${moment.iso} matches`
-		)
-		const count = yield* den.tick([schedule], who, minuteMillis, 1000)
+		for (const tick of run.ticks) {
+			assert.deepEqual(
+				den.latest(run.cron, millisOf(tick)),
+				latestByMinutes(run.cron, millisOf(tick)),
+				`${run.name}: the latest match at or before ${tick} is the specification's`
+			)
+			yield* den.tick([schedule], who, millisOf(tick), 1000)
+		}
 		assert.deepEqual(
-			requested,
-			moment.matches ? [`${minuteMillis} a`, `${minuteMillis} b`] : [],
-			"each member requested once, keyed by the minute"
+			writes,
+			Arr.flatMap(run.requested, (iso) => [
+				`${DateTime.formatIso(DateTime.makeUnsafe(iso))} a`,
+				`${DateTime.formatIso(DateTime.makeUnsafe(iso))} b`
+			]),
+			`${run.name}: each instant's members written once, in order`
 		)
-		assert.equal(count, requested.length, "and counted")
 	})
 
 /** The tasks a drained flow starts with: none, one, three. */

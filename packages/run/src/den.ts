@@ -303,7 +303,10 @@ export interface Schedule<R extends string, Env> {
 	readonly root: string
 	readonly cron: Cron
 	readonly members: readonly [string, ...Array<string>]
-	/** Requests the root keyed by (`atMillis`, the minute matched; `member`). */
+	/**
+	 * Requests the root keyed by (`atMillis`, the latest minute its cron matched; `member`): a key already held is a
+	 * replay.
+	 */
 	readonly request: (
 		atMillis: number,
 		member: string
@@ -325,9 +328,81 @@ export const matches = (cron: Cron, minuteMillis: number): boolean => {
 }
 
 /**
- * One scheduler tick for the UTC minute starting at `minuteMillis`: each schedule whose cron matches it requests its
- * root once per member. A request of a key already requested is den's identical replay, so a tick run twice (two
- * schedulers, a restart) requests nothing twice.
+ * The years after which the Gregorian calendar repeats exactly, weekdays included: every (month, day of month, day of
+ * week) a cron can match recurs within one cycle, so a cron with no matching minute in the cycle before a moment
+ * matches none.
+ *
+ * @limitKind derived
+ * @owner den's scheduler (packages/run/src/den.ts, `latest`)
+ * @unit years
+ * @scope one `latest` search, back from its moment
+ * @guards searching back forever for a cron no date satisfies (day 31 of February)
+ * @origin the Gregorian cycle: 400 years are 146,097 days, a whole number of weeks (20,871)
+ */
+const gregorianCycleYears = 400
+
+/** The days from 1970-01-01 to the civil date (proleptic Gregorian, UTC), by H. Hinnant's days_from_civil. */
+const daysFromCivil = (year: number, month: number, day: number): number => {
+	const y = month <= 2 ? year - 1 : year
+	const era = Math.floor(y / 400)
+	const yearOfEra = y - era * 400
+	const dayOfYear = Math.floor((153 * (month > 2 ? month - 3 : month + 9) + 2) / 5) + day - 1
+	const dayOfEra =
+		yearOfEra * 365 + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100) + dayOfYear
+	return era * 146_097 + dayOfEra - 719_468
+}
+
+const isLeap = (year: number): boolean => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+
+const daysIn = (year: number, month: number): number =>
+	month === 2
+		? isLeap(year)
+			? 29
+			: 28
+		: month === 4 || month === 6 || month === 9 || month === 11
+			? 30
+			: 31
+
+/** The latest minute a cron matches at or before a moment, or that it matches none (no date satisfies it). */
+export type Latest = { readonly tag: "At"; readonly atMillis: number } | { readonly tag: "Never" }
+
+/**
+ * The latest UTC minute at or before `minuteMillis` that `cron` matches: each field searched downward from the moment's
+ * own value (and from the field's last value once a larger field has stepped back), so the first match found is the
+ * latest. Its work is the matching values it passes, never the minutes between.
+ */
+export const latest = (cron: Cron, minuteMillis: number): Latest => {
+	const now = DateTime.toPartsUtc(DateTime.makeUnsafe(minuteMillis))
+	for (let year = now.year; year > now.year - gregorianCycleYears; year--) {
+		const thisYear = year === now.year
+		for (let month = thisYear ? now.month : 12; month >= 1; month--) {
+			if (!holds(cron.month, month)) continue
+			const thisMonth = thisYear && month === now.month
+			for (let day = thisMonth ? now.day : daysIn(year, month); day >= 1; day--) {
+				const days = daysFromCivil(year, month, day)
+				if (!holds(cron.dayOfMonth, day) || !holds(cron.dayOfWeek, (((days + 4) % 7) + 7) % 7))
+					continue
+				const thisDay = thisMonth && day === now.day
+				for (let hour = thisDay ? now.hour : 23; hour >= 0; hour--) {
+					if (!holds(cron.hour, hour)) continue
+					for (let minute = thisDay && hour === now.hour ? now.minute : 59; minute >= 0; minute--) {
+						if (holds(cron.minute, minute)) {
+							return { tag: "At", atMillis: ((days * 24 + hour) * 60 + minute) * 60_000 }
+						}
+					}
+				}
+			}
+		}
+	}
+	return { tag: "Never" }
+}
+
+/**
+ * One scheduler tick at the UTC minute starting at `minuteMillis`: each schedule requests its root once per member at
+ * the latest minute at or before it that its cron matches, so a minute no tick ran (a missed wake, a deployment going
+ * live after it) is requested by the next tick. A scheduled root is keyed by (instant, member), so a request of a key
+ * already requested is den's identical replay and writes nothing: every later tick, two schedulers or a restart request
+ * nothing twice.
  */
 export const tick = <R extends string, Env>(
 	schedules: ReadonlyArray<Schedule<R, Env>>,
@@ -335,14 +410,22 @@ export const tick = <R extends string, Env>(
 	minuteMillis: number,
 	callMillis: number
 ): Effect.Effect<number, WriteError<RefusalKeys>, Exclude<Env, Deadline>> => {
-	const due: ReadonlyArray<readonly [Schedule<R, Env>, string]> = Arr.flatMap(
-		Arr.filter(schedules, (s: Schedule<R, Env>) => matches(s.cron, minuteMillis)),
-		(s: Schedule<R, Env>) =>
-			Arr.map(s.members, (member): readonly [Schedule<R, Env>, string] => [s, member])
+	const due: ReadonlyArray<readonly [Schedule<R, Env>, number, string]> = Arr.flatMap(
+		schedules,
+		(s: Schedule<R, Env>): ReadonlyArray<readonly [Schedule<R, Env>, number, string]> => {
+			const at = latest(s.cron, minuteMillis)
+			return at.tag === "Never"
+				? []
+				: Arr.map(s.members, (member): readonly [Schedule<R, Env>, number, string] => [
+						s,
+						at.atMillis,
+						member
+					])
+		}
 	)
 	return Effect.map(
-		Effect.forEach(due, ([s, member]) =>
-			callWithin(callMillis)(s.request(minuteMillis, member)(who))
+		Effect.forEach(due, ([s, atMillis, member]) =>
+			callWithin(callMillis)(s.request(atMillis, member)(who))
 		),
 		(requested) => requested.length
 	)

@@ -12,9 +12,9 @@ import { property } from "@bjornpagen/testing/property"
 import {
 	drainRunsEachTaskOnce,
 	drainSizes,
-	moments,
+	tickRuns,
 	passIsDensContract,
-	tickRequestsMatchingMembers
+	tickRunRequestsEachInstantOnce
 } from "#test/unit/run/den.fixtures.ts"
 
 /** Every claim answer, every ending, every end answer: den.work keeps den's contract. */
@@ -37,17 +37,36 @@ export const aPassKeepsDensAttemptContract = property.exhaust(
 	}
 )
 
-/** A scheduler tick requests each member of every schedule whose cron matches the minute, once, and no other. */
-export const aTickRequestsEachMatchingScheduleOncePerMember = property.exhaust(
-	finite((source) => source.draw(element(moments))),
+/**
+ * A scheduler tick requests each member of every schedule at the latest minute at or before it that its cron matches,
+ * so a missed minute is caught up by the next tick, and each instant is written once however many ticks request it.
+ */
+export const aTickRequestsEachScheduleLatestInstantOnce = property.exhaust(
+	finite((source) => source.draw(element(tickRuns))),
 	{
 		needs: {},
 		situations: [],
-		check: () => tickRequestsMatchingMembers,
-		oracle: { kind: "specification", name: "a cron's masks over the UTC minute" },
-		box: "matching and non-matching minutes, hours and weekdays, and a year's first minute",
+		check: () => tickRunRequestsEachInstantOnce,
+		oracle: {
+			kind: "specification",
+			name: "a cron's masks over each UTC minute, searched back minute by minute"
+		},
+		box: "a matching minute, a minute ticked twice, missed minutes, a go-live after the week's match, two matches crossed, a year's first minute, a cron no date satisfies",
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "packages/run/src/den.ts",
+				original: "at.atMillis,",
+				replacement: "minuteMillis,",
+				why: "A tick would request its own minute, so a missed minute would never be requested and each later tick would write again."
+			},
+			{
+				file: "packages/run/src/den.ts",
+				original: "thisDay && hour === now.hour ? now.minute : 59",
+				replacement: "59",
+				why: "The search would start past the moment, so a tick would request a minute not yet come."
+			}
+		]
 	}
 )
 
