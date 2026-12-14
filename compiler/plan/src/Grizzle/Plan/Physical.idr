@@ -179,7 +179,7 @@ layJoin po r fences (Join m sh ps o i) b =
     Left why => Left why
     Right (oi, b1) => case layJoin po r fences i b1 of
       Left why => Left why
-      Right (ii, b2) => append (JoinNode po m sh ps oi ii) b2
+      Right (ii, b2) => append (JoinNode po m sh (map (.ord) ps) oi ii) b2
 
 layRegion : ProblemOf -> RegionPlan ip n -> List NodeId -> Builder ip -> Either DagRefusal (NodeId, Builder ip)
 layRegion po rp fences b =

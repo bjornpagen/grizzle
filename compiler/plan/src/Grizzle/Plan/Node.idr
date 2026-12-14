@@ -420,13 +420,39 @@ Eq JoinType where
   JoinAnti == JoinAnti = True
   _ == _ = False
 
-||| What an edge applies: a predicate, by its ordinal in the region, or nothing (a lateral fence's reference to the
-||| relations whose columns its probes read, which orders the join without a predicate of its own).
+||| A predicate or output column of a statement, spelled only once the occurrences' columns are bound, after
+||| partitioning, by the region that applies it (Plan.Project): `reads` are the occurrences whose columns it reads,
+||| each with its columns' names in its heading's order, and `spelling cols` its SQL with `cols o p` the column at
+||| attribute position `p` of occurrence `o` as that region reaches it: `g_<o>.col` on its own relation, `q_k.c_n`
+||| through the fence exposing it, the enclosing region's alias for a lateral fence's provider. Plan.Project binds
+||| every named column of every occurrence of `reads` by its name before it spells, so `cols` answers exactly the
+||| positions of those headings.
 public export
-data EdgePred = Predicate Nat | LateralReference
+record Spell where
+  constructor MkSpell
+  reads : List (Bits32, List SqlIdent)
+  spelling : (Bits32 -> Nat -> Outcome (SqlExpr NotNull)) -> Outcome (SqlExpr NotNull)
+
+||| A predicate of a statement where it is applied: its ordinal in the statement (its identity, by which a plan's
+||| applications are counted) and its SQL. The predicate is held by the edge, local predicate or constant applying it,
+||| so it is spelled from there, never looked up in a table by its ordinal.
+public export
+record PredRef where
+  constructor MkPredRef
+  ord : Nat
+  spell : Spell
 
 export
-edgePreds : EdgePred -> List Nat
+Eq PredRef where
+  a == b = a.ord == b.ord
+
+||| What an edge applies: a predicate, or nothing (a lateral fence's reference to the relations whose columns its
+||| probes read, which orders the join without a predicate of its own).
+public export
+data EdgePred = Predicate PredRef | LateralReference
+
+export
+edgePreds : EdgePred -> List PredRef
 edgePreds (Predicate k) = [k]
 edgePreds LateralReference = []
 
@@ -452,7 +478,7 @@ record Edge (n : Nat) where
 public export
 record LocalPred (n : Nat) where
   constructor MkLocalPred
-  pred : Nat
+  pred : PredRef
   rel : Fin n
 
 ||| How many of a region's rows the statement keeps: all, or the first rows of its wanted order up to an int8 term (a
@@ -495,7 +521,7 @@ record JoinRegion (0 ip : IndexPlan) (n : Nat) where
   rels : Vect n (RegionRel ip n)
   edges : List (Edge n)
   locals : List (LocalPred n)
-  constants : List Nat
+  constants : List PredRef
   want : List (SortKey n)
   limit : RowLimit
   rowsKind : RowsKind
@@ -626,7 +652,7 @@ madeUnique _ = False
 public export
 data JoinPlan : (0 r : JoinRegion ip n) -> Type where
   Scan : (rel : Fin n) -> (access : AccessRef (relAt r rel).accesses) -> JoinPlan r
-  Join : JoinMethod -> JoinShape -> (preds : List Nat) -> (outer : JoinPlan r) -> (inner : JoinPlan r) -> JoinPlan r
+  Join : JoinMethod -> JoinShape -> (preds : List PredRef) -> (outer : JoinPlan r) -> (inner : JoinPlan r) -> JoinPlan r
 
 ||| The relations a plan reads.
 export
@@ -703,25 +729,10 @@ largerBound a b = case compareBound a b of
   LT => b
   _ => a
 
-||| A predicate or output column of a statement, spelled only once the occurrences' columns are bound, after
-||| partitioning, by the region that applies it (Plan.Project): `reads` are the occurrences whose columns it reads,
-||| each with its columns' names in its heading's order, and `spelling cols` its SQL with `cols o p` the column at
-||| attribute position `p` of occurrence `o` as that region reaches it: `g_<o>.col` on its own relation, `q_k.c_n`
-||| through the fence exposing it, the enclosing region's alias for a lateral fence's provider. Plan.Project binds
-||| every named column of every occurrence of `reads` by its name before it spells, so `cols` answers exactly the
-||| positions of those headings.
-public export
-record Spell where
-  constructor MkSpell
-  reads : List (Bits32, List SqlIdent)
-  spelling : (Bits32 -> Nat -> Outcome (SqlExpr NotNull)) -> Outcome (SqlExpr NotNull)
-
-||| The SQL a statement prints from, one for its top region and every fence: each predicate by its ordinal (an edge's
-||| or local predicate's `Predicate k`, wherever partitioning put it) and the output columns, each a Spell.
+||| The output columns a statement prints, each a Spell (its predicates are held where they are applied, PredRef).
 public export
 record RegionSql where
   constructor MkRegionSql
-  preds : List Spell
   select : List (SqlIdent, Spell)
 
 ||| Why a join plan is not a lowering of its region (Plan.Select's validatePlan reports these; any one is an internal
@@ -747,7 +758,7 @@ countOf : Nat -> List Nat -> Nat
 countOf k = length . filter (== k)
 
 ||| The edge applying predicate k, if any.
-edgeOf : JoinRegion ip n -> Nat -> Lookup (Edge n)
+edgeOf : JoinRegion ip n -> PredRef -> Lookup (Edge n)
 edgeOf r k = findFirst (\e => elem k (edgePreds e.pred)) r.edges
 
 ||| Whether a join of shape `sh` with outer relations `so` and inner `si` may apply edge e: an inner edge where its
@@ -854,18 +865,18 @@ mismatchesBelow : (r : JoinRegion ip n) -> RelSet n -> JoinPlan r -> (List Misma
 mismatchesBelow r avail (Scan rel k) =
   let a = (accessOf r rel k).access in
     ( (if subsetOf a.needs avail then [] else [ProbeUnbound (finToNat rel)])
-    , map (.pred) (filter (\l => l.rel == rel) r.locals) )
+    , map (\l => l.pred.ord) (filter (\l => l.rel == rel) r.locals) )
 mismatchesBelow r avail (Join m sh ps o i) =
   let so = relsOf o
       si = relsOf i
       (mo, po) = mismatchesBelow r avail o
       (mi, pi) = mismatchesBelow r (if orB (m == NestedLoopPlain) (m == NestedLoopMemoize) then union avail (outputRels o) else avail) i
       here = concatMap (\k => case edgeOf r k of
-                                Found e => if appliesHere e sh so si then [] else [PredicateAtWrongJoin k]
-                                Missing => [PredicateAtWrongJoin k]) ps
-      shaped = if shapeAdmitted r sh so si then [] else [JoinShapeWrong ps]
+                                Found e => if appliesHere e sh so si then [] else [PredicateAtWrongJoin k.ord]
+                                Missing => [PredicateAtWrongJoin k.ord]) ps
+      shaped = if shapeAdmitted r sh so si then [] else [JoinShapeWrong (map (.ord) ps)]
       viable = if methodViable r m sh o i then [] else [MethodNotViable m]
-   in (mo ++ mi ++ here ++ shaped ++ viable, po ++ pi ++ ps)
+   in (mo ++ mi ++ here ++ shaped ++ viable, po ++ pi ++ map (.ord) ps)
 
 ||| Every mismatch of a join plan against its region: its leaves are the region's relations, once each, each scanned by
 ||| a planned access (one its source admits, by its type); every edge and local predicate is applied exactly once, where
@@ -878,7 +889,7 @@ planMismatches r p =
       found = sortNats (map finToNat (preorderRels p))
       leaves = if found == expected then [] else [LeavesDiffer expected found]
       (below, applied) = mismatchesBelow r noRels p
-      ordinals = concatMap (\e => edgePreds e.pred) r.edges ++ map (.pred) r.locals
+      ordinals = map (.ord) (concatMap (\e => edgePreds e.pred) r.edges ++ map (.pred) r.locals)
       counts = concatMap (\k => case countOf k applied of
                                    Z => [PredicateLost k]
                                    S Z => []

@@ -44,8 +44,7 @@ data ProblemSpot = TopRegion | FenceRegion Nat
 ||| Why a statement's problem is malformed: a fence read by a region at or above it, or read by no region or by two; two
 ||| fences of one plan name; two relations of one occurrence (one alias twice); a fenced scan whose probes disagree with its fence's providers; a semijoin or antijoin edge
 ||| that is not correlated (PostgreSQL leaves an uncorrelated EXISTS as an InitPlan, not a join); a lateral fence inside
-||| an EXISTS reading relations outside it (PostgreSQL leaves that EXISTS a correlated SubPlan); a predicate ordinal
-||| with no SQL; a relation's own predicate (a conjunct over that one occurrence, a claim binding among them) applied
+||| an EXISTS reading relations outside it (PostgreSQL leaves that EXISTS a correlated SubPlan); a relation's own predicate (a conjunct over that one occurrence, a claim binding among them) applied
 ||| anywhere but on the relation itself, above a fence holding it or over other occurrences; an export view whose own
 ||| plan has subplans (their names are the exporter's, so two imports of it, or a consumer fence, could take the same
 ||| plan name and the re-rooted advice would name the wrong one); no output column.
@@ -58,7 +57,6 @@ data ProblemFault
   | FenceProvidersDiffer ProblemSpot Nat
   | SemijoinUncorrelated ProblemSpot Nat
   | LateralEscapesExists ProblemSpot Nat
-  | PredicateUnwritten ProblemSpot Nat
   | LocalAboveItsOccurrence ProblemSpot Nat
   | ImportHasSubplans ProblemSpot Nat
   | NoOutputColumns ProblemSpot
@@ -97,7 +95,7 @@ fenceReads r = concatMap (\i => case (index i r.rels).source of
 
 ||| Every predicate ordinal a region applies.
 ordinalsOf : JoinRegion ip n -> List Nat
-ordinalsOf r = concatMap (\e => edgePreds e.pred) r.edges ++ map (.pred) r.locals ++ r.constants
+ordinalsOf r = map (.ord) (concatMap (\e => edgePreds e.pred) r.edges ++ map (.pred) r.locals ++ r.constants)
 
 ||| What a relation reads: an occurrence of its own, or fence `f`.
 data RelReads = OwnOccurrence Bits32 | ThroughFence Nat
@@ -118,12 +116,11 @@ conjunctRegions p =
   map (\k => (k, TopRegion)) (ordinalsOf p.top)
   ++ concatMap (\kf => map (\k => (k, FenceRegion (fst kf))) (ordinalsOf (snd kf).region)) (zip (natsBelow (length p.fences)) p.fences)
 
-regionFaults : {n : Nat} -> List (Fence ip) -> ProblemSpot -> (below : Nat) -> JoinRegion ip n -> RegionSql -> List ProblemFault
-regionFaults fs spot below r sql =
+regionFaults : {n : Nat} -> List (Fence ip) -> ProblemSpot -> (below : Nat) -> JoinRegion ip n -> List ProblemFault
+regionFaults fs spot below r =
   concatMap order (fenceReads r)
   ++ concatMap correlated r.edges
   ++ concatMap escapes (fenceReads r)
-  ++ map (PredicateUnwritten spot) (filter (\k => not (k < length sql.preds)) (ordinalsOf r))
   ++ concatMap ownLocal r.locals
   ++ concatMap oneOccurrenceEdge r.edges
   ++ concatMap importSubplans (zip (natsBelow n) (toList r.rels))
@@ -157,17 +154,14 @@ regionFaults fs spot below r sql =
     ||| A conjunct over one occurrence (a claim binding among them) is applied on that occurrence's own relation,
     ||| never above a fence holding it: a local predicate of one occurrence is its relation's, and no edge reads one.
     ownLocal : LocalPred n -> List ProblemFault
-    ownLocal l = case indexList l.pred sql.preds of
-      Found sp => case (sp.reads, relReads (index l.rel r.rels).source) of
-        ([(o, _)], OwnOccurrence o') => if o == o' then [] else [LocalAboveItsOccurrence spot l.pred]
-        ([_], ThroughFence _) => [LocalAboveItsOccurrence spot l.pred]
-        _ => []
+    ownLocal l = case (l.pred.spell.reads, relReads (index l.rel r.rels).source) of
+      ([(o, _)], OwnOccurrence o') => if o == o' then [] else [LocalAboveItsOccurrence spot l.pred.ord]
+      ([_], ThroughFence _) => [LocalAboveItsOccurrence spot l.pred.ord]
       _ => []
 
     oneOccurrenceEdge : Edge n -> List ProblemFault
-    oneOccurrenceEdge e = concatMap (\k => case indexList k sql.preds of
-                                            Found sp => if length sp.reads == 1 then [LocalAboveItsOccurrence spot k] else []
-                                            Missing => []) (edgePreds e.pred)
+    oneOccurrenceEdge e = concatMap (\k => if length k.spell.reads == 1 then [LocalAboveItsOccurrence spot k.ord] else [])
+                                    (edgePreds e.pred)
 
     firstNeeds : Fin n -> RelSet n
     firstNeeds rel = (index rel r.rels).accesses.neHead.needs
@@ -185,7 +179,7 @@ regionFaults fs spot below r sql =
     correlated : Edge n -> List ProblemFault
     correlated e = case (e.kind, e.pred) of
       (JoinInner, _) => []
-      (_, Predicate k) => if isNone e.left then [SemijoinUncorrelated spot k] else []
+      (_, Predicate k) => if isNone e.left then [SemijoinUncorrelated spot k.ord] else []
       (_, LateralReference) => [SemijoinUncorrelated spot 0]
 
     ||| A lateral fence on a semijoin's or antijoin's inner side reads only relations of that side.
@@ -202,9 +196,9 @@ regionFaults fs spot below r sql =
 ||| Every fault of a problem: each region's own, each fence read by exactly one region, plan names distinct, an output.
 problemFaults : Problem ip -> RegionSql -> List ProblemFault
 problemFaults p sql =
-  let fenceFaults = concatMap (\kf => regionFaults p.fences (FenceRegion (fst kf)) (fst kf) (snd kf).region sql)
+  let fenceFaults = concatMap (\kf => regionFaults p.fences (FenceRegion (fst kf)) (fst kf) (snd kf).region)
                               (zip (natsBelow (length p.fences)) p.fences)
-      topFaults = regionFaults p.fences TopRegion (length p.fences) p.top sql
+      topFaults = regionFaults p.fences TopRegion (length p.fences) p.top
       reads = concatMap (\f => map snd (fenceReads f.region)) p.fences ++ map snd (fenceReads p.top)
       counts = concatMap (\k => let c = length (filter (== k) reads) in if c == 1 then [] else [FenceReadCount k c])
                          (natsBelow (length p.fences))

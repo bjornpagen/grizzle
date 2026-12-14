@@ -275,7 +275,7 @@ ascending = map (\c => MkSortKey c SortAsc)
 record Shaped (n : Nat) where
   constructor MkShaped
   shape : JoinShape
-  preds : List Nat
+  preds : List PredRef
   consumes : RelSet n
 
 shapes : JoinRegion ip n -> RelSet n -> RelSet n -> List (Shaped n)
@@ -587,7 +587,7 @@ record Built (0 ip : IndexPlan) (m : Nat) where
   constructor MkBuilt
   fence : Fence ip
   parentRel : RegionRel ip m
-  inlined : List Nat
+  inlined : List PredRef
 
 ||| A boundary edge read as a keyed probe from outside: the one relation inside it probes, and the relations outside
 ||| whose columns bind the probe.
@@ -696,7 +696,7 @@ buildFence r cl cs fk nm ms =
       LateralForm ps => foldl (\acc, p => union acc p.outside) noRels (forget ps)
       MaterializedForm => noRels
 
-    inlined : List Nat
+    inlined : List PredRef
     inlined = case form of
       LateralForm ps => concatMap (\p => edgePreds p.edge.pred) (forget ps)
       MaterializedForm => []
@@ -732,7 +732,7 @@ record Laid (0 ip : IndexPlan) (m : Nat) (j : Nat) where
   constructor MkLaid
   fences : List (Fence ip)
   rels : Vect j (RegionRel ip m)
-  inlined : List Nat
+  inlined : List PredRef
   lateral : List (Edge m)
 
 ||| The parent laid out from its clusters, in order: a cluster of one relation keeps it (its accesses landed), a larger

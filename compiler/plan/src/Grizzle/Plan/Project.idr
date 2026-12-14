@@ -34,7 +34,6 @@ import Grizzle.Plan.Physical
 public export
 data ProjectionFault
   = FenceNotPlanned Nat
-  | PredicateNotWritten Nat
   | ColumnNotExposed Bits32
   | NoOutputColumns
   | TermRefused (NonEmpty Refusal)
@@ -212,18 +211,16 @@ whereOf : List (SqlExpr NotNull) -> WhereClause
 whereOf [] = NoWhere
 whereOf es = WhereExpr (conj es)
 
-||| Predicate `k`, spelled in `regions` (the region applying it first).
-predExpr : List (FencePlan ip) -> List (Enclosing ip) -> RegionSql -> Nat -> Out (SqlExpr NotNull)
-predExpr fps regions sql k = case indexList k sql.preds of
-  Found sp => spellIn fps regions sp
-  Missing => Left (PredicateNotWritten k)
+||| A predicate, spelled in `regions` (the region applying it first).
+predExpr : List (FencePlan ip) -> List (Enclosing ip) -> PredRef -> Out (SqlExpr NotNull)
+predExpr fps regions k = spellIn fps regions k.spell
 
 ||| The predicates a region applies at the scan of its relation `rel` (its local predicates, spelled in that region),
 ||| for the planned facts of that occurrence (Plan.Statement).
 export
 scanPredicates : {n : Nat} -> List (FencePlan ip) -> RegionSql -> JoinRegion ip n -> Fin n -> Out (List (SqlExpr NotNull))
 scanPredicates fps sql region rel =
-  traverseOut (predExpr fps [MkEnclosing region] sql) (map (.pred) (filter (\l => l.rel == rel) region.locals))
+  traverseOut (predExpr fps [MkEnclosing region]) (map (.pred) (filter (\l => l.rel == rel) region.locals))
 
 ||| `SELECT 1 FROM <item> WHERE <conjuncts>`: the body of an EXISTS.
 export
@@ -240,7 +237,7 @@ mutual
   fenceSelect : (fuel : Nat) -> List (FencePlan ip) -> RegionSql -> List (Enclosing ip) -> FencePlan ip -> Out SelectStmt
   fenceSelect fuel fps sql outer fp =
     let r = fp.chosen.region
-     in case andThen (traverseOut (predExpr fps (MkEnclosing r :: outer) sql) r.constants) (\cs =>
+     in case andThen (traverseOut (predExpr fps (MkEnclosing r :: outer)) r.constants) (\cs =>
                map (\iw => (fst iw, snd iw ++ cs)) (fromOf fuel fps sql outer fp.chosen.region fp.chosen.plan)) of
           Left why => Left why
           Right (item, ws) =>
@@ -288,9 +285,9 @@ mutual
     case relItem fuel fps sql outer r k of
       Left why => Left why
       Right item => map (\ws => (item, ws))
-                      (traverseOut (predExpr fps (MkEnclosing r :: outer) sql) (map (.pred) (filter (\l => l.rel == k) r.locals)))
+                      (traverseOut (predExpr fps (MkEnclosing r :: outer)) (map (.pred) (filter (\l => l.rel == k) r.locals)))
   fromOf fuel fps sql outer r (Join _ sh ps o i) =
-    case (fromOf fuel fps sql outer r o, fromOf fuel fps sql outer r i, traverseOut (predExpr fps (MkEnclosing r :: outer) sql) ps) of
+    case (fromOf fuel fps sql outer r o, fromOf fuel fps sql outer r i, traverseOut (predExpr fps (MkEnclosing r :: outer)) ps) of
       (Right (fo, wo), Right (fi, wi), Right pe) =>
         Right (case sh of
                  ShapeInner => (FromJoin (InnerJoin (conj pe)) fo fi, wo ++ wi)
@@ -313,7 +310,7 @@ problemStatement shape pp offset =
       sql = pp.sql
       fuel = S (length fps)
    in case ( traverseOut (cteOf fuel fps sql) (filter isMaterialized fps)
-           , andThen (traverseOut (predExpr fps [MkEnclosing top.region] sql) top.region.constants) (\cs =>
+           , andThen (traverseOut (predExpr fps [MkEnclosing top.region]) top.region.constants) (\cs =>
                map (withConstants cs) (fromOf fuel fps sql [] top.region top.plan))
            , traverseOut (\k => map (\x => MkOrderItem x k.dir) (colExpr fps top.region k.column)) top.region.want ) of
         (Right ctes, Right (item, ws), Right order) =>

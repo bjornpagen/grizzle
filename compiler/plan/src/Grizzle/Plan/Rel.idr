@@ -198,7 +198,7 @@ record DraftEdge where
   kind : JoinType
   left : List Nat
   right : List Nat
-  pred : Nat
+  pred : PredRef
   keys : List (DraftCol, DraftCol)
   keysOnly : Bool
   hashable : Bool
@@ -219,7 +219,7 @@ finBelow (S _) Z = Found FZ
 finBelow (S k) (S i) = mapLookup FS (finBelow k i)
 
 ||| Every position of a draft region as its Fin, refused (an internal error) past the region's relations.
-regionAtWidth : (ds : List (DraftRel ip)) -> List DraftEdge -> List (Nat, Nat) -> List (DraftCol, SortDir)
+regionAtWidth : (ds : List (DraftRel ip)) -> List DraftEdge -> List (PredRef, Nat) -> List (DraftCol, SortDir)
               -> Either PlanRefusal (AtWidth ip (length ds))
 regionAtWidth ds es ls ks =
   [| MkAtWidth (traverse rel (fromList ds)) (traverseE edge es)
@@ -365,9 +365,8 @@ record RowsTest (out : List Heading) where
 record TestsAdded (0 ip : IndexPlan) where
   constructor MkTestsAdded
   rels : List (DraftRel ip)
-  preds : List Spell
   edges : List DraftEdge
-  constants : List Nat
+  constants : List PredRef
 
 ||| The region's existence tests added: test j at occurrence `occOf (n + j)` and predicate ordinal `predBase + j`; a
 ||| correlated one a relation of the region (at `relBase` onward) under its semijoin or antijoin edge, the outer
@@ -380,7 +379,7 @@ addTests : PlanInputs ip -> (base : Nat) -> (n : Nat) -> (Nat -> Bits32) -> (Nat
 addTests inp base n occOf columnsOf rels predBase relBase tests = go 0 relBase tests
   where
     go : Nat -> Nat -> List (RowsTest out) -> Either PlanRefusal (TestsAdded ip)
-    go _ _ [] = Right (MkTestsAdded [] [] [] [])
+    go _ _ [] = Right (MkTestsAdded [] [] [])
     go j ri (t :: ts) =
       let occ = occOf (n + j)
           k = predBase + j
@@ -402,9 +401,8 @@ addTests inp base n occOf columnsOf rels predBase relBase tests = go 0 relBase t
                            (MkNonEmpty a as)
                     keys = concatMap (keyOf ri occ cols) t.conj
                     keysOnly = length keys == length t.conj
-                    edge = MkDraftEdge t.kind outer [ri] k keys keysOnly keysOnly keysOnly in
-                map (\rest => MkTestsAdded (rr :: rest.rels) (termSpell inp.render (S n) occ' columns' whole :: rest.preds)
-                                        (edge :: rest.edges) rest.constants) (go (S j) (S ri) ts)
+                    edge = MkDraftEdge t.kind outer [ri] (MkPredRef k (termSpell inp.render (S n) occ' columns' whole)) keys keysOnly keysOnly keysOnly in
+                map (\rest => MkTestsAdded (rr :: rest.rels) (edge :: rest.edges) rest.constants) (go (S j) (S ri) ts)
         TestRows param =>
           case (spelled (inp.rowsArrays param t.inner), paramColumns t.inner) of
              (Left why, _) => Left why
@@ -416,15 +414,14 @@ addTests inp base n occOf columnsOf rels predBase relBase tests = go 0 relBase t
                                     else Internal (MkIce InPlanRel (PastItsEnd MAtom (SubjectRelation t.inner.relation)))
                      spell = MkSpell [] (\_ => mapOutcome (\ws => testExpr t.kind (existsBody (paramArraysItem occ arrays cols) ws))
                                                  (gatherAll (exprSql (renderBound inp.render (S n) occ' own)) t.conj)) in
-                 map (\rest => { preds := spell :: rest.preds, constants := k :: rest.constants } rest) (go (S j) ri ts)
+                 map (\rest => { constants := MkPredRef k spell :: rest.constants } rest) (go (S j) ri ts)
                (_ :: _, _) =>
                  let rel = MkDraftRel (ParamArrays occ arrays) t.inner (map (\c => (occ, c)) cols)
                              (MkNonEmpty (MkDraftAccess ValuesScan [] t.visits []) [])
                      keys = concatMap (keyOf ri occ cols) t.conj
                      keysOnly = length keys == length t.conj
-                     edge = MkDraftEdge t.kind outer [ri] k keys keysOnly keysOnly keysOnly in
-                 map (\rest => MkTestsAdded (rel :: rest.rels) (termSpell inp.render (S n) occ' columns' whole :: rest.preds)
-                                         (edge :: rest.edges) rest.constants) (go (S j) (S ri) ts)
+                     edge = MkDraftEdge t.kind outer [ri] (MkPredRef k (termSpell inp.render (S n) occ' columns' whole)) keys keysOnly keysOnly keysOnly in
+                 map (\rest => MkTestsAdded (rel :: rest.rels) (edge :: rest.edges) rest.constants) (go (S j) (S ri) ts)
       where
         -- Column p of the test's own row; its terms are typed against its heading, so a p past it is a compiler bug.
         columnAt : List SqlIdent -> Nat -> Outcome SqlIdent
@@ -470,29 +467,30 @@ planRegionOf inp base facts hd atoms sel proj sob order limit tests =
               conjs = concatMap conjuncts sel
               classified = zip (natsBelow (length conjs)) conjs
               locals = concatMap (localOf n) classified
-              constants = constantsOf n classified
-           in case traverseE (relOf facts n reads locals conjs occOf) (zip (natsBelow n) reads) of
+           in case traverseE (relOf facts n reads locals occOf) (zip (natsBelow n) reads) of
                 Left why => Left why
                 Right rels =>
-                  let edges = concatMap (edgeOf n rels) classified in
+                  let columnsOf = \i => case indexList i rels of
+                                          Found rr => map snd rr.columns
+                                          Missing => []
+                      spellOf = termSpell inp.render n occOf columnsOf
+                      edges = concatMap (edgeOf n rels spellOf) classified
+                      constants = constantsOf n spellOf classified
+                      predLocals = map (\l => (MkPredRef (fst l) (spellOf (fst (snd l))), snd (snd l))) locals in
                   case wantOf rels of
                     Left why => Left why
                     Right want =>
-                      let columnsOf = \i => case indexList i rels of
-                                                Found rr => map snd rr.columns
-                                                Missing => []
-                       in case addTests inp base n occOf columnsOf rels (length conjs) (length rels) tests of
+                       case addTests inp base n occOf columnsOf rels (length conjs) (length rels) tests of
                         Left why => Left why
                         Right added => case selectList inp.render n occOf columnsOf hd proj of
                          Left why => Left why
                          Right select =>
                             let next = inp.firstFree + toB32 (n + length tests)
-                                sqlParts = MkRegionSql (map (termSpell inp.render n occOf columnsOf) conjs ++ added.preds)
-                                             select
+                                sqlParts = MkRegionSql select
                                 allRels = rels ++ added.rels
                                 allEdges = edges ++ added.edges
                                 allConstants = constants ++ added.constants
-                             in case regionAtWidth allRels allEdges locals want of
+                             in case regionAtWidth allRels allEdges predLocals want of
                               Left why => Left why
                               Right pl => case sob of
                                   BagHead =>
@@ -537,14 +535,14 @@ planRegionOf inp base facts hd atoms sel proj sob order limit tests =
     rowsIn s p = boundOf inp.sizes facts (filterMapLookup (atomAt facts) (map finToNat (members s)))
                    (classesOf (classesOfAtoms facts (map finToNat (members p))))
 
-    -- A conjunct over one atom: (its ordinal, the atom).
-    localOf : Nat -> (Nat, Expr out TyBool) -> List (Nat, Nat)
+    -- A conjunct over one atom: its ordinal, the conjunct and the atom.
+    localOf : Nat -> (Nat, Expr out TyBool) -> List (Nat, Expr out TyBool, Nat)
     localOf n (k, c) = case atomsReadBy n (exprMask c) of
-      [i] => [(k, i)]
+      [i] => [(k, c, i)]
       _ => []
 
-    constantsOf : Nat -> List (Nat, Expr out TyBool) -> List Nat
-    constantsOf n kcs = map fst (filter (\kc => isNil (atomsReadBy n (exprMask (snd kc)))) kcs)
+    constantsOf : Nat -> (Expr out TyBool -> Spell) -> List (Nat, Expr out TyBool) -> List PredRef
+    constantsOf n sp kcs = map (\kc => MkPredRef (fst kc) (sp (snd kc))) (filter (\kc => isNil (atomsReadBy n (exprMask (snd kc)))) kcs)
 
     wantOf : List (DraftRel ip) -> Either PlanRefusal (List (DraftCol, SortDir))
     wantOf rels = case order of
@@ -560,8 +558,8 @@ planRegionOf inp base facts hd atoms sel proj sob order limit tests =
 
     ||| A conjunct over two or more atoms as an inner edge: its last atom on the right, the others on the left; an
     ||| equality of one left and one right column its hashable and mergeable key (btree equality is both).
-    edgeOf : Nat -> List (DraftRel ip) -> (Nat, Expr out TyBool) -> List DraftEdge
-    edgeOf n rels (k, c) = case atomsReadBy n (exprMask c) of
+    edgeOf : Nat -> List (DraftRel ip) -> (Expr out TyBool -> Spell) -> (Nat, Expr out TyBool) -> List DraftEdge
+    edgeOf n rels sp (k, c) = case atomsReadBy n (exprMask c) of
       (a :: b :: rest) =>
         let lastAtom = lastOf b rest
             right = [lastAtom]
@@ -577,21 +575,18 @@ planRegionOf inp base facts hd atoms sel proj sob order limit tests =
                                  else []
                          Missing => []
             keyed = not (isNil keyPairs)
-         in [MkDraftEdge JoinInner left right k keyPairs keyed keyed keyed]
+         in [MkDraftEdge JoinInner left right (MkPredRef k (sp c)) keyPairs keyed keyed keyed]
       _ => []
       where
         lastOf : Nat -> List Nat -> Nat
         lastOf x [] = x
         lastOf _ (y :: ys) = lastOf y ys
 
-    relOf : Facts q at -> Nat -> List AtomRead -> List (Nat, Nat) -> List (Expr out TyBool) -> (Nat -> Bits32) ->
+    relOf : Facts q at -> Nat -> List AtomRead -> List (Nat, Expr out TyBool, Nat) -> (Nat -> Bits32) ->
             (Nat, AtomRead) -> Either PlanRefusal (DraftRel ip)
-    relOf f n reads locals conjs occOf (i, TableRead rel h) =
+    relOf f n reads locals occOf (i, TableRead rel h) =
       let occ = occOf i
-          own = map fst (filter (\l => snd l == i) locals)
-          filtered = any (\k => case indexList k conjs of
-                                  Found c => not (isEqualityConjunct c)
-                                  Missing => False) own
+          filtered = any (\l => andB (snd (snd l) == i) (not (isEqualityConjunct (fst (snd l))))) locals
           cols = map (\a => (occ, catAttribute inp.render.catalogue a.attributeName)) h.attributes
        in case (case atomAt f i of
                   Found ai => tableAccesses inp base i (seekVisits inp.sizes f ai) [] i rel h occ filtered
@@ -599,7 +594,7 @@ planRegionOf inp base facts hd atoms sel proj sob order limit tests =
             Left why => Left why
             Right [] => Left (SeekNotPlanned i)
             Right (a :: as) => Right (MkDraftRel (TableRel occ rel (catTable inp.render.catalogue rel)) h cols (MkNonEmpty a as))
-    relOf f n reads locals conjs occOf (i, RowsRead p h) =
+    relOf f n reads locals occOf (i, RowsRead p h) =
       let occ = occOf i
           visits = boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses
        in case spelled (inp.rowsArrays p h) of
@@ -607,7 +602,7 @@ planRegionOf inp base facts hd atoms sel proj sob order limit tests =
             Right arrays => map (\names => MkDraftRel (ParamArrays occ arrays) h (map (\c => (occ, c)) names)
                                     (MkNonEmpty (MkDraftAccess ValuesScan [] visits []) []))
                               (paramColumns h)
-    relOf _ _ _ _ _ _ (_, OtherRead what) = Left (FormNotPlanned what)
+    relOf _ _ _ _ _ (_, OtherRead what) = Left (FormNotPlanned what)
 
     ||| Partition the region into join problems of at most eight relations (Plan.Enumerate.partitionFences, its fences
     ||| named from `next`), then select its plan; the statement's SQL is bound to the problems' regions only when it is

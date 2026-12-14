@@ -120,11 +120,18 @@ regionWith rels es = MkJoinRegion (headingOf 0) unbounded rels es [] [] [] AllRo
 regionOf : (n : Nat) -> List (Edge n) -> Lookup (JoinRegion TestPlan n)
 regionOf n es = mapLookup (\rels => regionWith rels es) (fixtureRels n)
 
+||| Equijoin `k` of relations a and b, spelled once its occurrences are bound (occurrence i is relation i's).
+equiSpell : Nat -> Nat -> Spell
+equiSpell a b =
+  let oa = the Bits32 (fromInteger (natToInteger a))
+      ob = the Bits32 (fromInteger (natToInteger b))
+   in MkSpell [(oa, [spell (FenceColumn 0)]), (ob, [spell (FenceColumn 0)])] (\cols => andThen (cols oa 0) (\l => mapOutcome (EBinOp OpEq l) (cols ob 0)))
+
 equi : Nat -> Fin n -> Fin n -> Edge n
-equi k a b = MkEdge JoinInner (single a) (single b) (Predicate k) [(colOf a, colOf b)] True True True
+equi k a b = MkEdge JoinInner (single a) (single b) (Predicate (MkPredRef k (equiSpell (finToNat a) (finToNat b)))) [(colOf a, colOf b)] True True True
 
 theta : Nat -> List (Fin n) -> List (Fin n) -> Edge n
-theta k ls rs = MkEdge JoinInner (fromMembers ls) (fromMembers rs) (Predicate k) [] False False False
+theta k ls rs = MkEdge JoinInner (fromMembers ls) (fromMembers rs) (Predicate (MkPredRef k (MkSpell [] (\_ => Done (ELit (LitBool True)))))) [] False False False
 
 ||| Each relation of a region of width n beside the next, in order.
 consecutive : (n : Nat) -> List (Fin n, Fin n)
@@ -149,7 +156,7 @@ shapesAll = [ShapeInner, ShapeAnti, ShapeSemi, ShapeSemiUniqueInner, ShapeSemiUn
 
 ||| The predicates of r's edges that first meet across a split (inner edges) or have their sides on its two sides
 ||| (semijoin and antijoin edges): the validator decides which shape may apply them.
-predsAcross : JoinRegion TestPlan n -> RelSet n -> RelSet n -> List Nat
+predsAcross : JoinRegion TestPlan n -> RelSet n -> RelSet n -> List PredRef
 predsAcross r so si =
   concatMap (\e => let es = union e.left e.right
                        s = union so si
@@ -398,19 +405,12 @@ memoOverInnerProbe =
     Missing => False
     Found rels =>
       let r = MkJoinRegion (headingOf 0) unbounded rels [equi 0 0 1, equi 1 1 2] [] [] [] AllRows BagRows
-          inner = Join NestedLoopPlain ShapeInner [1] (Scan 1 (firstRef (relAt r 1).accesses)) (Scan 2 (firstRef (relAt r 2).accesses))
+          inner = Join NestedLoopPlain ShapeInner [MkPredRef 1 (equiSpell 1 2)] (Scan 1 (firstRef (relAt r 1).accesses)) (Scan 2 (firstRef (relAt r 2).accesses))
        in methodViable {n = 3} r NestedLoopMemoize ShapeInner (Scan 0 (firstRef (relAt r 0).accesses)) inner
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Partitioning on the ordinary path: a chain wider than one join problem, fenced, planned and printed, every
 -- predicate spelled where partitioning put it.
-
-||| Equijoin `k` of relations a and b, spelled once its occurrences are bound (occurrence i is relation i's).
-equiSpell : Nat -> Nat -> Spell
-equiSpell a b =
-  let oa = the Bits32 (fromInteger (natToInteger a))
-      ob = the Bits32 (fromInteger (natToInteger b))
-   in MkSpell [(oa, [spell (FenceColumn 0)]), (ob, [spell (FenceColumn 0)])] (\cols => andThen (cols oa 0) (\l => mapOutcome (EBinOp OpEq l) (cols ob 0)))
 
 ||| A chain of `n` relations, equijoin i between i and i + 1.
 chainEdges : (n : Nat) -> List (Edge n)
@@ -418,8 +418,7 @@ chainEdges n = numbered (map (\ab => \k => equi k (fst ab) (snd ab)) (consecutiv
 
 ||| The chain's SQL: its equijoins, and relation 0's column as its output.
 chainSql : Nat -> RegionSql
-chainSql n = MkRegionSql (map (\i => equiSpell i (S i)) (natsBelow (minus n 1)))
-                         [(spell (FenceColumn 0), MkSpell [(0, [spell (FenceColumn 0)])] (\cols => cols 0 0))]
+chainSql n = MkRegionSql [(spell (FenceColumn 0), MkSpell [(0, [spell (FenceColumn 0)])] (\cols => cols 0 0))]
 
 ||| The chain partitioned, planned and printed: its fence count and SQL with advice, or why not.
 printedChain : Nat -> Either String (Nat, String)
@@ -451,11 +450,11 @@ importRel o v =
 importsRegion : Bool -> JoinRegion TestPlan 2
 importsRegion anti =
   let kind = if anti then JoinAnti else JoinInner
-      e = MkEdge kind (single 0) (single 1) (Predicate 0) [(colOf 0, colOf 1)] True True True
+      e = MkEdge kind (single 0) (single 1) (Predicate (MkPredRef 0 (equiSpell 0 1))) [(colOf 0, colOf 1)] True True True
    in MkJoinRegion (headingOf 0) unbounded [importRel 0 "a", importRel 1 "b"] [e] [] [] [] AllRows BagRows
 
 importsSql : RegionSql
-importsSql = MkRegionSql [equiSpell 0 1] [(spell (FenceColumn 0), MkSpell [(0, [spell (FenceColumn 0)])] (\cols => cols 0 0))]
+importsSql = MkRegionSql [(spell (FenceColumn 0), MkSpell [(0, [spell (FenceColumn 0)])] (\cols => cols 0 0))]
 
 printedImports : Bool -> Either String String
 printedImports anti =
