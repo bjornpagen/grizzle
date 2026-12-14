@@ -16,6 +16,8 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import {
+	aBadManifestIsRefusedAndNothingItNamesIsDeleted,
+	badManifests,
 	generateThenCheck,
 	type Malformed,
 	malformations,
@@ -75,6 +77,61 @@ export const generateWritesWhatCheckAcceptsAndCheckRefusesEveryStaleFile = prope
 		]
 	}
 )
+
+/** A record of generated files naming what generate may never own is refused, and nothing it names is deleted. */
+export const aRecordNamingWhatGenerateMayNotOwnIsRefused = property.exhaust(finite(badManifests), {
+	needs: {},
+	situations: [
+		"a duplicate",
+		"itself",
+		"the configuration",
+		"a migration",
+		"node_modules",
+		"a hidden file"
+	] satisfies ReadonlyArray<
+		Reached<
+			| "a duplicate"
+			| "itself"
+			| "the configuration"
+			| "a migration"
+			| "node_modules"
+			| "a hidden file"
+		>
+	>,
+	check: (_, c) => (b) => aBadManifestIsRefusedAndNothingItNamesIsDeleted(b, c),
+	oracle: {
+		kind: "specification",
+		name: "packages/cli/src/generate.ts owned: the paths generate may own"
+	},
+	box: "every kind of path generate may never own",
+	kept: [],
+	kills: [
+		{
+			file: "packages/cli/src/generate.ts",
+			original: "\t\t\tnew Set(paths).size !== paths.length ||\n",
+			replacement: "",
+			why: "A record listing one file twice is read as a record."
+		},
+		{
+			file: "packages/cli/src/generate.ts",
+			original: "\t\t\t!Arr.every(paths, (p) => isOwnedPath(project, p))\n",
+			replacement: "\t\t\tfalse\n",
+			why: "A record naming a migration lets generate delete it."
+		},
+		{
+			file: "packages/cli/src/generate.ts",
+			original: '\t!Str.startsWith("migrations/")(p) &&\n',
+			replacement: "",
+			why: "A record naming a migration lets generate delete it."
+		},
+		{
+			file: "packages/cli/src/generate.ts",
+			original: "\tp !== project.configFile\n",
+			replacement: "\ttrue\n",
+			why: "A record naming the configuration lets generate delete it."
+		}
+	]
+})
 
 /** An engine refusal is reported at the line of the call that built its node, and nothing is written. */
 export const anEngineRefusalIsReportedAtTheLineOfTheCallThatBuiltItsNode = property.exhaust(

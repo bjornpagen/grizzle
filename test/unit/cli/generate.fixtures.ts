@@ -16,6 +16,7 @@ import {
 	FileSystem,
 	Option,
 	type PlatformError,
+	Order,
 	pipe,
 	type Scope,
 	String as Str
@@ -224,6 +225,84 @@ export const generateThenCheck = (t: Tamper, c: Case<TamperSituation>) =>
 			if (t === "vendored") {
 				const kept = yield* fs.exists(joinPath(project.root, vendored))
 				assert.equal(kept, true, "generate never deletes a file it never wrote")
+			}
+		})
+	)
+
+/** A record of generated files that names what generate may never own: each is malformed. */
+type BadManifest =
+	| "a duplicate"
+	| "itself"
+	| "the configuration"
+	| "a migration"
+	| "node_modules"
+	| "a hidden file"
+
+export const badManifests: Gen<BadManifest> = (s) =>
+	s.draw(
+		element([
+			"a duplicate",
+			"itself",
+			"the configuration",
+			"a migration",
+			"node_modules",
+			"a hidden file"
+		] as const)
+	)
+
+/** The path each bad record adds, and the file standing there on disk, which generate must never delete. */
+const badPathOf: Readonly<Record<BadManifest, string>> = {
+	"a duplicate": "app.schema.g.js",
+	itself: "grizzle.generated.json",
+	"the configuration": "grizzle.config.ts",
+	"a migration": "migrations/Shop/1_first/1.sql",
+	node_modules: "node_modules/stray.js",
+	"a hidden file": ".cache/stray.js"
+}
+
+const malformedRecord =
+	"grizzle.generated.json GZ0908 the record of generated files is malformed; restore it from version control"
+
+/**
+ * A record naming a path generate may not own, written canonically (sorted, so only the path itself is wrong), is
+ * refused GZ0908 by check and by generate, and the file at that path is still on disk after both.
+ */
+export const aBadManifestIsRefusedAndNothingItNamesIsDeleted = (
+	b: BadManifest,
+	c: Case<BadManifest>
+) =>
+	inScratch((project) =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			c.note(b)
+			yield* generate(project, engine("generate"))
+			const manifest = joinPath(project.root, "grizzle.generated.json")
+			const bad = badPathOf[b]
+			const abs = joinPath(project.root, bad)
+			if (!(yield* fs.exists(abs))) {
+				yield* fs.makeDirectory(joinPath(abs, ".."), { recursive: true })
+				yield* fs.writeFileString(abs, "kept\n")
+			}
+			const record = yield* fs.readFileString(manifest)
+			const [, listed = ""] = Str.split('"files":[')(Str.split("]")(record)[0])
+			const files = Arr.map(Str.split(",")(listed), Str.slice(1, -1))
+			const paths = Arr.sort([...files, bad], Order.String)
+			yield* fs.writeFileString(
+				manifest,
+				`{"files":[${Arr.join(
+					Arr.map(paths, (p) => `"${p}"`),
+					","
+				)}],"format":"grizzle.generated","version":1}\n`
+			)
+			const before = yield* fs.readFileString(abs)
+			for (const run of [check, generate]) {
+				const { reason } = yield* Effect.flip(run(project, engine("generate")))
+				assert.equal(reason._tag, "Refused", "the refusal is the author's")
+				if (reason._tag === "Refused") {
+					assert.deepEqual(reason.diagnostics, [malformedRecord], "naming the record")
+				}
+				const after = yield* fs.readFileString(abs)
+				assert.equal(after, before, `${bad} is untouched`)
 			}
 		})
 	)
