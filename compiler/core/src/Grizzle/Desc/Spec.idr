@@ -3649,3 +3649,18 @@ shapeTsDoc = MkDescTsDoc
   , "sequence. The one statement of the format the reader checks against (wire.ts decodeInput) and the writer"
   , "normalizes by (wire.ts encodeInput, sortDesc), so the two cannot disagree on a member or on which arrays are sets."
   ]
+
+||| The pattern flags leaf's declaration in the TypeScript statement (Wire.Spec LPatternFlags): its type and its
+||| array, whose words are every flag Ast.patternFlagTexts writes.
+public export
+patternFlagsTs : DescTsDecl
+patternFlagsTs = descTs "PatternFlag" []
+
+public export
+patternFlagsPlural : DescTsName
+patternFlagsPlural = descTsName "patternFlags"
+
+||| Every pattern flag: the texts of the flags holding each one.
+public export
+patternFlagWords : List String
+patternFlagWords = patternFlagTexts (MkPatternFlags True)
