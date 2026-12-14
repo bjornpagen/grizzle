@@ -166,7 +166,7 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/ddl/src/Grizzle/Migrate/Demand.idr", 4],
 	["compiler/ddl/src/Grizzle/Migrate/Draft.idr", 8],
 	["compiler/ddl/src/Grizzle/Migrate/Gate.idr", 3],
-	["compiler/ddl/src/Grizzle/Migrate/Graph.idr", 10],
+	["compiler/ddl/src/Grizzle/Migrate/Graph.idr", 3],
 	["compiler/ddl/src/Grizzle/Migrate/Installation.idr", 7],
 	["compiler/ddl/src/Grizzle/Migrate/Locks.idr", 1],
 	["compiler/ddl/src/Grizzle/Migrate/Published.idr", 1],

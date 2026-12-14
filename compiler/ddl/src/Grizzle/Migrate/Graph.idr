@@ -236,8 +236,9 @@ diffStored olds news =
 
 -- Which bindings apply
 
-qualText : QualIdent -> String
-qualText q = identText q.schema ++ "." ++ identText q.name
+-- Two relation names one in the catalog (their characters, the quoting a statement spells them with apart).
+sameRelation : QualIdent -> QualIdent -> Bool
+sameRelation a b = catalogQual a == catalogQual b
 
 relationKind : ObjKind -> Bool
 relationKind KTable = True
@@ -248,15 +249,15 @@ relationKind _      = False
 export
 previousName : List RelationRename -> QualIdent -> Lookup QualIdent
 previousName rs t =
-  case filter (\r => qualText r.toRelation == qualText t) rs of
+  case filter (\r => sameRelation r.toRelation t) rs of
     (r :: _) => Found r.fromRelation
     []       => Missing
 
-||| How many bindings name each text as their `from` and as their `to`.
-counts : List String -> TotalMap String Nat
+||| How many bindings name each relation (or column) as their `from` and as their `to`.
+counts : Ord k => List k -> TotalMap k Nat
 counts = foldl (\m, x => insertWithMap (+) x 1 m) emptyMap
 
-once : TotalMap String Nat -> String -> Bool
+once : Ord k => TotalMap k Nat -> k -> Bool
 once m x = case lookupMap x m of
   Found 1 => True
   _       => False
@@ -266,12 +267,12 @@ once m x = case lookupMap x m of
 ||| ends are tables (or both views) of one kind, neither content-addressed, the previous snapshot holds its `from`
 ||| and the next its `to`.
 locallyApplicable : TotalMap ObjKey StoredObject -> TotalMap ObjKey StoredObject -> TotalMap ObjKey ()
-                 -> TotalMap ObjKey () -> TotalMap String Nat -> TotalMap String Nat -> RelationRename -> BindingUse RelationRename
+                 -> TotalMap ObjKey () -> TotalMap QualCatalog Nat -> TotalMap QualCatalog Nat -> RelationRename -> BindingUse RelationRename
 locallyApplicable olds news oldCs newCs froms tos r =
   let f = typeRelKey r.fromRelation
       t = typeRelKey r.toRelation in
-  if not (once froms (qualText r.fromRelation) && once tos (qualText r.toRelation)) then Conflicting r
-  else if qualText r.fromRelation == qualText r.toRelation then Unmatched r
+  if not (once froms (catalogQual r.fromRelation) && once tos (catalogQual r.toRelation)) then Conflicting r
+  else if sameRelation r.fromRelation r.toRelation then Unmatched r
   else case (lookupMap f olds, lookupMap t news) of
     (Found o, Found n) =>
       if relationKind o.kind && kindText o.kind == kindText n.kind
@@ -283,8 +284,8 @@ locallyApplicable olds news oldCs newCs froms tos r =
 ||| kept binding renames that name away, its `from` in the next only if a kept binding renames into it.
 freeIn : TotalMap ObjKey StoredObject -> TotalMap ObjKey StoredObject -> List RelationRename -> RelationRename -> Bool
 freeIn olds news kept r =
-  (not (memberMap (typeRelKey r.toRelation) olds) || any (\k => qualText k.fromRelation == qualText r.toRelation) kept)
-    && (not (memberMap (typeRelKey r.fromRelation) news) || any (\k => qualText k.toRelation == qualText r.fromRelation) kept)
+  (not (memberMap (typeRelKey r.toRelation) olds) || any (\k => sameRelation k.fromRelation r.toRelation) kept)
+    && (not (memberMap (typeRelKey r.fromRelation) news) || any (\k => sameRelation k.toRelation r.fromRelation) kept)
 
 ||| The greatest set of bindings closed under `freeIn`: drop every binding whose names rest on one not kept, until
 ||| none does (each round keeps fewer, so at most one round per binding).
@@ -298,12 +299,12 @@ greatest olds news (S fuel) kept =
 relationUses : TotalMap ObjKey StoredObject -> TotalMap ObjKey StoredObject -> TotalMap ObjKey () -> TotalMap ObjKey ()
             -> List RelationRename -> List (BindingUse RelationRename)
 relationUses olds news oldCs newCs rs =
-  let froms = counts (map (\r => qualText r.fromRelation) rs)
-      tos   = counts (map (\r => qualText r.toRelation) rs)
+  let froms = counts (map (\r => catalogQual r.fromRelation) rs)
+      tos   = counts (map (\r => catalogQual r.toRelation) rs)
       local = map (locallyApplicable olds news oldCs newCs froms tos) rs
       kept  = greatest olds news (length rs) (applied local) in
   map (\u => case u of
-               Applied r => if any (\k => qualText k.fromRelation == qualText r.fromRelation) kept
+               Applied r => if any (\k => sameRelation k.fromRelation r.fromRelation) kept
                                then Applied r else Unmatched r
                other => other) local
 
@@ -314,8 +315,8 @@ columnsOf _ = Missing
 columnUses : TotalMap ObjKey StoredObject -> TotalMap ObjKey StoredObject -> List RelationRename
           -> List ColumnRename -> List (BindingUse ColumnRename)
 columnUses olds news rels cs =
-  let keyOf = \c => qualText c.table ++ "." ++ identText c.fromColumn
-      keyTo = \c => qualText c.table ++ "." ++ identText c.toColumn
+  let keyOf = \c => (catalogQual c.table, catalogName c.fromColumn)
+      keyTo = \c => (catalogQual c.table, catalogName c.toColumn)
       froms = counts (map keyOf cs)
       tos   = counts (map keyTo cs) in
   map (\c =>
