@@ -328,6 +328,9 @@ colIndex _ = 2
 -- The view a grant gives of a database: the bag π_cols σ_rows Doc (claims C.org = 1).
 viewOf : ReadGrant -> List Row -> List Row
 viewOf NoRead _ = []
+-- A grant through a derived relation's body: no case of this table grants one (every case reads the base Doc), so it
+-- shows nothing here.
+viewOf (ReadThroughBody _) _ = []
 viewOf (ReadGranted cols rows) db =
   sort (map (\r => map (\c => valueAt (colIndex c) r) cols) (filter (holds rows) db))
   where
@@ -456,8 +459,8 @@ verdict c = case (c.expect, admitted c, leak c) of
 claimKeyFailures : List String
 claimKeyFailures = case (claimOf "Org" "id", claimOf "Team" "id", claimOf "Org" "id") of
   (Found org, Found team, Found org2) =>
-    (if claimKey org == claimKey team then ["Org.id and Team.id lock one key"] else [])
-    ++ (if claimKey org == claimKey org2 then [] else ["one claim locks two keys"])
+    (if the (KeyTerm TyText) (claimKey org) == claimKey team then ["Org.id and Team.id lock one key"] else [])
+    ++ (if the (KeyTerm TyText) (claimKey org) == claimKey org2 then [] else ["one claim locks two keys"])
   _ => ["the fixture's claims are no specs"]
 
 covering
