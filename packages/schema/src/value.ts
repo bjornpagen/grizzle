@@ -49,8 +49,20 @@ export type Bool = readonly ["prim", "bool"]
 export interface Lower {
 	/** The name of a declaration this node refers to; a declaration no module exports is refused (GZ0105). */
 	readonly ref: (decl: Decl) => string
+	/**
+	 * A declaration of another installation, the one whose root layer is `root`: the root's name and the name of the
+	 * layer holding `decl` there. A root that is no installation's root, or that does not reach `decl`'s layer, or a
+	 * `decl` no layer lists or no module exports, is refused (GZ0105).
+	 */
+	readonly foreign: (root: SchemaInfo, decl: Decl) => Foreign
 	/** Notes where `node` was built, returning the node to put in the description (a fresh object, so each occurrence has its own). */
 	readonly spanned: <N extends object>(node: N, span: SourceSpan) => N
+}
+
+/** A declaration of another installation, by that installation's root and the layer holding it. */
+export interface Foreign {
+	readonly root: string
+	readonly layer: string
 }
 
 /** Whatever holds refusals. */
@@ -241,12 +253,19 @@ export type Lowered =
 	| { readonly kind: "flow"; readonly node: D.Flow }
 	| { readonly kind: "watch"; readonly node: D.Watch }
 	| { readonly kind: "psqlLogin"; readonly node: D.PsqlLogin }
+	| { readonly kind: "publication"; readonly node: D.Publication }
 
 /**
  * A declaration's kind: a kind of the emit map, or a constraint, a policy, a watch or a psql login, which no module
  * exports by name.
  */
-export type DeclKindOf = D.DeclKind | "constraint" | "policy" | "watch" | "psqlLogin"
+export type DeclKindOf =
+	| D.DeclKind
+	| "constraint"
+	| "policy"
+	| "watch"
+	| "psqlLogin"
+	| "publication"
 
 /**
  * Where a declaration's node goes in the description:

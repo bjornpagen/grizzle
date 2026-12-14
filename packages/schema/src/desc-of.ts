@@ -65,7 +65,8 @@ const unnamed: ReadonlySet<DeclInfo["kind"]> = new Set<DeclInfo["kind"]>([
 	"constraint",
 	"policy",
 	"watch",
-	"psqlLogin"
+	"psqlLogin",
+	"publication"
 ])
 
 const isDeclKind = (k: DeclInfo["kind"]): k is D.DeclKind => !unnamed.has(k)
@@ -198,10 +199,10 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 	}
 	appendAll(refusals, duplicateNames([...listing.keys(), ...readers.map((r) => r.info)]))
 	const bases = new Set([...layers.values()].flatMap((s) => s.bases.map((b) => b.name)))
-	const inputs = [...layers.values()]
-		.filter((s) => !bases.has(s.name))
+	const roots = new Map([...layers].filter(([name]) => !bases.has(name)))
+	const inputs = [...roots.values()]
 		.toSorted((a, b) => compareCodePoints(a.name, b.name))
-		.flatMap((top) => inputOf(root, top, { listing, readers, layerModules }, refusals))
+		.flatMap((top) => inputOf(root, top, { listing, readers, layerModules, roots }, refusals))
 	return refusals.length > 0
 		? { kind: "refused", refusals: refusals.map((r) => located(root, r)) }
 		: { kind: "described", inputs }
@@ -256,6 +257,8 @@ interface Found {
 	readonly listing: ReadonlyMap<DeclInfo, SchemaInfo>
 	readonly readers: ReadonlyArray<Exported>
 	readonly layerModules: ReadonlyMap<SchemaInfo, string>
+	/** The installations' roots, by name: the layers no layer reached extends. */
+	readonly roots: ReadonlyMap<string, SchemaInfo>
 }
 
 /** What a declaration is lowered in: a layer, or (for a named type) the type, whose layer is decided after. */
@@ -355,6 +358,36 @@ const inputOf = (
 					break
 			}
 			return info.name
+		},
+		foreign: (other, target) => {
+			const info = target.decl
+			const at = (holders.at(-1) ?? { kind: "type", info }).info.span
+			const p = info.locus
+			const listed = found.listing.get(info)
+			const [layer] =
+				p.kind === "member"
+					? listed === undefined
+						? []
+						: [listed]
+					: p.kind === "reads" && found.readers.some((r) => r.info === info)
+						? [p.layer]
+						: []
+			if (found.roots.get(other.name) !== other) {
+				refuse("GZ0105", at, `schema ${other.name} is no installation's root`)
+			} else if (layer === undefined) {
+				refuse(
+					"GZ0105",
+					at,
+					`${info.kind} ${info.name} of installation ${other.name} is listed by no schema and exported by no module`
+				)
+			} else if (!closureOf(other, new Set()).has(layer.name)) {
+				refuse(
+					"GZ0105",
+					at,
+					`${info.kind} ${info.name} belongs to schema ${layer.name}, no layer of installation ${other.name}`
+				)
+			}
+			return { root: other.name, layer: layer?.name ?? "" }
 		},
 		spanned: (node, span) => {
 			const own = { ...node }
@@ -534,6 +567,7 @@ const schemaOf = (layer: SchemaInfo, lowered: ReadonlyArray<Lowered>): D.Schema 
 	const flows: Array<D.Flow> = []
 	const watches: Array<D.Watch> = []
 	const psqlLogins: Array<D.PsqlLogin> = []
+	const publications: Array<D.Publication> = []
 	for (const x of lowered) {
 		switch (x.kind) {
 			case "refinement":
@@ -586,6 +620,9 @@ const schemaOf = (layer: SchemaInfo, lowered: ReadonlyArray<Lowered>): D.Schema 
 				break
 			case "psqlLogin":
 				psqlLogins.push(x.node)
+				break
+			case "publication":
+				publications.push(x.node)
 		}
 	}
 	return {
@@ -605,7 +642,7 @@ const schemaOf = (layer: SchemaInfo, lowered: ReadonlyArray<Lowered>): D.Schema 
 		principals,
 		loginRoles,
 		psqlLogins,
-		publications: [],
+		publications,
 		endpoints,
 		flows,
 		watches

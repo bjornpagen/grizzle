@@ -378,8 +378,11 @@ const member = (
 	decl: declInfo(kind, memberLocus, name, span, refusals, lowering)
 })
 
-/** How a relation is written: insert-only, mutable within a lock group, or not at all (a derived or constant relation). */
-export type Mode = "insertOnly" | "mutable" | "derived"
+/**
+ * How a relation is written: insert-only, mutable within a lock group, or not at all (a derived or constant relation,
+ * or one imported from another installation's publication).
+ */
+export type Mode = "insertOnly" | "mutable" | "derived" | "imported"
 
 /** A relation, base, derived or constant: a member, and a source a rule's atom reads. */
 export interface Relation<N extends string, H extends Heading, M extends Mode>
@@ -400,7 +403,7 @@ export type KeyOf<H extends Heading> = (
 const isFieldOf = (row: object, f: unknown): boolean => Object.values(row).includes(f)
 
 /** The attributes `fields` name, with the refusals of a field of another row or of one named twice. */
-const attributesNamed = (
+export const attributesNamed = (
 	row: object,
 	fields: ReadonlyArray<Field<Ty, string>>,
 	span: SourceSpan,
@@ -428,15 +431,22 @@ const attributesNamed = (
 	}
 }
 
-const fieldRow = <H extends Heading>(heading: H): Row<H> =>
+export const fieldRow = <H extends Heading>(heading: H): Row<H> =>
 	rowOfHeading(heading, (attribute) => ({ kind: "field", attribute }))
 
 /** A declared key's attributes, or the engine's to infer (a derived relation's alone). */
-type KeyGiven<H extends Heading, K extends D.DerivedKey> = K extends { readonly kind: "declared" }
+type KeyGiven<H extends Heading, K extends D.DerivedKey> = K extends {
+	readonly kind: "declared"
+}
 	? { readonly kind: "declared"; readonly key: (row: Row<H>) => ReadonlyArray<Field<Ty, string>> }
 	: { readonly kind: "inferred" }
 
-const relationValue = <N extends string, H extends Heading, M extends Mode, K extends D.DerivedKey>(
+export const relationValue = <
+	N extends string,
+	H extends Heading,
+	M extends Mode,
+	K extends D.DerivedKey
+>(
 	span: SourceSpan,
 	name: N,
 	heading: H,
@@ -499,7 +509,7 @@ const relationValue = <N extends string, H extends Heading, M extends Mode, K ex
 	return self
 }
 
-type Declared = Extract<D.DerivedKey, { readonly kind: "declared" }>
+export type Declared = Extract<D.DerivedKey, { readonly kind: "declared" }>
 
 /** A base relation's definition: its attributes in declared order, each with how it is written, and its key. */
 const baseLowering = <H extends Heading>(
