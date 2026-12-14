@@ -714,18 +714,23 @@ nodeStatement st shape offset node = case node of
   OneProblem pp => problemStatement st shape pp offset
   OneRow sql cs lim => oneRowStatement {ip = ip} st shape sql cs lim offset
   Grouped input items order lim => groupedStatement st shape input items order lim offset
-  UnionArms (a0 ::: as) order rk _ => case shape of
+  UnionArms (a0 ::: as) order lim rk _ => case shape of
    AsPlanned =>
-    case (armCore st a0, traverseOut (armCore st) as) of
-      (Right c0, Right cs) => case cs of
-        [] => Right (MkSelectStmt [] (BodySingle (singleArm (unionKind rk) c0)) (orderItems order) NoLimit offset)
-        (c1 :: cs') => Right (MkSelectStmt [] (BodyUnion (unionKind rk) c0 (c1 ::: cs')) (orderItems order) NoLimit offset)
-      (Left why, _) => Left why
-      (_, Left why) => Left why
+    case (armCore st a0, traverseOut (armCore st) as, unionLimit lim) of
+      (Right c0, Right cs, Right l) => case cs of
+        [] => Right (MkSelectStmt [] (BodySingle (singleArm (unionKind rk) c0)) (orderItems order) l offset)
+        (c1 :: cs') => Right (MkSelectStmt [] (BodyUnion (unionKind rk) c0 (c1 ::: cs')) (orderItems order) l offset)
+      (Left why, _, _) => Left why
+      (_, Left why, _) => Left why
+      (_, _, Left why) => Left why
    DuplicateItems => Left ShapeOverArms
    OrderedByItems _ => Left ShapeOverArms
    UnderParents => Left ParentRowsBelowTop
   where
+    -- a union's limit reads no relation (a literal or a parameter)
+    unionLimit : RowLimit r -> Out (LimitClause ar)
+    unionLimit AllRows = Right NoLimit
+    unionLimit (FirstRows sp) = map LimitExpr (spellIn {ip = ip} st [] sp)
     singleArm : UnionKind -> SelectCore ar -> SelectCore ar
     singleArm UnionDistinct (MkSelectCore _ xs fr wh gb hv) = MkSelectCore SelectDistinctAll xs fr wh gb hv
     singleArm UnionAll c = c
@@ -815,10 +820,34 @@ nodeItems rg tgt (Join m sh _ o i) =
       ShapeInner => []
       ShapeAnti => []
 
-||| A constant probe's advice: its relation's key seek, under its own plan name q_<its occurrence>.
-probeAdvice : ConstProbe {r} ip -> List AdviceItem
-probeAdvice p = let t = MkAdviceTarget (aliasIdent p.occurrence) (Subplan (viewPlanName p.occurrence)) in
-  [IndexScanItem t p.seek.spelled, NoGatherItem t]
+-- PostgreSQL's plan name of the `k`th sublink it plans as a subplan.
+sublinkPlan : Bits32 -> PlanOf
+sublinkPlan k = Subplan (spell (PlannerPlan SublinkPlan k))
+
+||| A constant probe's advice, its sublink the `k`th PostgreSQL plans in the statement (its InitPlan exists_<k>, every
+||| other EXISTS of a statement being pulled up into a join): its relation's key seek and NO_GATHER under q_<its
+||| occurrence>, and the subquery's NO_GATHER under exists_<k>.
+probeAdvice : Bits32 -> ConstProbe {r} ip -> List AdviceItem
+probeAdvice k p =
+  let t = MkAdviceTarget (aliasIdent p.occurrence) (Subplan (viewPlanName p.occurrence)) in
+  [IndexScanItem t p.seek.spelled, NoGatherItem t, NoGatherItem (MkAdviceTarget (viewPlanName p.occurrence) (sublinkPlan k))]
+
+||| An existence test over a relation parameter's rows (a constant predicate), its sublink the `k`th: its unnest's
+||| NO_GATHER under exists_<k>.
+testAdvice : Bits32 -> ConstTest r -> List AdviceItem
+testAdvice k t = [NoGatherItem (MkAdviceTarget (aliasIdent t.occurrence) (sublinkPlan k))]
+
+||| A region's constant sublinks' advice, in the order its WHERE states them (its constant tests, then its probes:
+||| constantsIn), numbered on from `k`, and the next number.
+sublinksAdvice : Bits32 -> JoinRegion {r} ip fv n -> (List AdviceItem, Bits32)
+sublinksAdvice {r} k rg = numbered k (concatMap testOf rg.constants ++ map (\p => \j => probeAdvice j p) rg.probes)
+  where
+    testOf : ConstPred r -> List (Bits32 -> List AdviceItem)
+    testOf (Holding _) = []
+    testOf (Testing t) = [\j => testAdvice j t]
+    numbered : Bits32 -> List (Bits32 -> List AdviceItem) -> (List AdviceItem, Bits32)
+    numbered j [] = ([], j)
+    numbered j (f :: fs) = let (rest, j') = numbered (j + 1) fs in (f j ++ rest, j')
 
 ||| One join problem's advice.
 problemAdvice : {n : Nat} -> PlanOf -> RegionPlan {r} ip fv n -> Out (List AdviceItem)
@@ -826,21 +855,26 @@ problemAdvice po rp =
   let tgt = targetOf po rp.region
    in case (spine tgt rp.plan, nodeItems rp.region tgt rp.plan) of
         (Right s, Right items) =>
-          Right ((if n >= 2 then [JoinOrder s] else []) ++ items ++ concatMap probeAdvice rp.region.probes)
+          Right ((if n >= 2 then [JoinOrder s] else []) ++ items)
         (Left why, _) => Left why
         (_, Left why) => Left why
+
+-- `m` numbers from `i` on.
+numbersFrom : Bits32 -> Nat -> List Bits32
+numbersFrom _ Z = []
+numbersFrom i (S m) = i :: numbersFrom (i + 1) m
 
 ||| A plan's advice items, its outermost problem planned under `outer` (Outermost for a statement of its own, the
 ||| source's plan name when it is an UPDATE's or DELETE's fenced source).
 export
 adviceUnder : PlanOf -> PlanEntry {r} ip h -> Out (List AdviceItem)
 adviceUnder {r} outer e =
-  case traverseOut problemItems (problemsOf e.node) of
+  case problemsFrom 1 (problemsOf e.node) of
     Right items =>
       -- an import's barrier view twice in one statement: PostgreSQL names the second's body subplan `<view>_1`, which
       -- this advice does not state, so the statement is refused rather than advised incompletely
       let views = concatMap importViews (problemsOf e.node) in
-      if length (nub views) == length views then Right (concat items)
+      if length (nub views) == length views then Right (unionItems e.node ++ items)
       else Left (TermRefused (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented ImportReadTwice)) []))
     Left why => Left why
   where
@@ -848,16 +882,43 @@ adviceUnder {r} outer e =
     viewsIn rg = concatMap (\rr => case rr.source of { ImportView _ _ v _ => [identText v.name]; _ => [] }) (toList rg.rels)
     importViews : (ArmName, SomeProblem {r} ip) -> List String
     importViews (_, MkSomeProblem pp) = viewsIn pp.top.region ++ concatMap (\t => viewsIn t.item.chosen.region) (teleItems pp.fences)
-    problemItems : (ArmName, SomeProblem {r} ip) -> Out (List AdviceItem)
-    problemItems (arm, MkSomeProblem pp) =
+    -- Fences' constant sublinks, numbered on from `k` in order.
+    fencesSublinks : Bits32 -> List (TeleAt (FencePlan {r} ip)) -> (List AdviceItem, Bits32)
+    fencesSublinks k [] = ([], k)
+    fencesSublinks k (t :: ts) =
+      let (a, k1) = sublinksAdvice k t.item.chosen.region
+          (b, k2) = fencesSublinks k1 ts in (a ++ b, k2)
+
+    -- A problem's join advice, then its constant probes', numbered on from `k` in planning order: its materialized
+    -- fences' (PostgreSQL plans a CTE before the query reading it), its top region's, its lateral fences'.
+    problemsFrom : Bits32 -> List (ArmName, SomeProblem {r} ip) -> Out (List AdviceItem)
+    problemsFrom _ [] = Right []
+    problemsFrom k ((arm, MkSomeProblem pp) :: rest) =
       let topPlanOf = case arm of
                         NoArm => outer
                         ArmNamed nm => Subplan (fenceIdent nm)
-       in case ( traverseOut (\t => problemAdvice (Subplan (fenceIdent t.item.fence.name)) t.item.chosen) (teleItems pp.fences)
-               , problemAdvice topPlanOf pp.top ) of
-            (Right fs, Right t) => Right (concat fs ++ t)
-            (Left why, _) => Left why
-            (_, Left why) => Left why
+          fences = teleItems pp.fences
+          (beforeTop, k1) = fencesSublinks k (filter (\t => not (isLateral t.item.fence.kind)) fences)
+          (atTop, k2) = sublinksAdvice k1 pp.top.region
+          (afterTop, k') = fencesSublinks k2 (filter (\t => isLateral t.item.fence.kind) fences)
+          probed = beforeTop ++ atTop ++ afterTop
+       in case ( traverseOut (\t => problemAdvice (Subplan (fenceIdent t.item.fence.name)) t.item.chosen) fences
+               , problemAdvice topPlanOf pp.top
+               , problemsFrom k' rest ) of
+            (Right fs, Right t, Right more) => Right (concat fs ++ t ++ probed ++ more)
+            (Left why, _, _) => Left why
+            (_, Left why, _) => Left why
+            (_, _, Left why) => Left why
+
+    -- A union's own level: a UNION ALL is an append under PostgreSQL's unnamed_subquery, each arm's subquery a
+    -- relation of the plan it is under; a UNION plans each arm as its leaf setop_<i>.
+    unionItems : PlanNode {r} ip h -> List AdviceItem
+    unionItems (UnionArms arms _ _ rk _) = case unionKind rk of
+      UnionAll => NoGatherItem (MkAdviceTarget (spell UnnamedSubquery) outer)
+                  :: map (\(nm, _) => NoGatherItem (MkAdviceTarget (fenceIdent nm) outer)) (forget arms)
+      UnionDistinct => zipWith (\i, (nm, _) => NoGatherItem (MkAdviceTarget (fenceIdent nm) (Subplan (spell (PlannerPlan SetopPlan i)))))
+                               (numbersFrom 1 (length (forget arms))) (forget arms)
+    unionItems _ = []
 
 export
 adviceOf : PlanEntry {r} ip h -> Out Advice

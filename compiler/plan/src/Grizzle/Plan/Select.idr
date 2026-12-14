@@ -420,9 +420,9 @@ unionCost cs rows how =
 ||| (Analysis.Bounds' boundSum); its order the wanted labels'. Charge for duplicate removal even without an order.
 export
 selectArms :
-  (h : (Heading r)) -> (arms : List1 (ArmInput {r} ip h)) -> (order : List (SqlIdent, SortDir)) ->
+  (h : (Heading r)) -> (arms : List1 (ArmInput {r} ip h)) -> (order : List (SqlIdent, SortDir)) -> RowLimit r ->
   (rk : ArmRows) -> Either PlanRefusal (PlanEntry {r} ip h)
-selectArms {r} h arms order rk =
+selectArms {r} h arms order limit rk =
   case armFaults of
     (f :: fs) => Left (ProblemMalformed (f ::: fs))
     [] => case planArms arms of
@@ -439,18 +439,22 @@ selectArms {r} h arms order rk =
               names = concatMap (\np => fst np :: map (\t => t.item.fence.name) (teleItems (snd np).fences)) (forget planned)
            in case filter (\nm => length (filter (== nm) names) > 1) names of
                 (nm :: _) => Left (ProblemMalformed (PlanNameTwice nm ::: []))
-                [] => map (\rows => MkPlanEntry (UnionArms planned order rk rows)) (armsRows rk planned)
+                [] => map (\rows => MkPlanEntry (UnionArms planned order limit rk rows)) (armsRows rk planned)
   where
     labelsOf : ArmInput {r} ip h -> List SqlIdent
     labelsOf a = map fst a.sql.select
 
-    ||| Every arm selects the first arm's labels in its order, no arm orders itself (the union is sorted once, above the
-    ||| append), and the union is ordered only by labels it selects.
+    ||| Every arm selects the first arm's labels in its order, no arm of an unlimited union orders itself (the union is
+    ||| sorted once, above the append; a limited union's arms are ordered and cut, merged by their order), and the union
+    ||| is ordered only by labels it selects.
     armFaults : List ProblemFault
     armFaults =
       let first = labelsOf (head arms)
        in concatMap (\a => (if labelsOf a == first then [] else [ArmLabelsDiffer a.name])
-                            ++ (if isNil a.problem.top.want then [] else [ArmOrdered a.name])) (forget arms)
+                            ++ (case (a.problem.top.want, limit) of
+                                  ([], _) => []
+                                  (_, FirstRows _) => []
+                                  (_ :: _, AllRows) => [ArmOrdered a.name])) (forget arms)
           ++ (if all (\od => elem (fst od) first) order then [] else [OrderLabelUnknown])
 
     ||| One arm's frontier of plans.

@@ -743,7 +743,7 @@ data Unimplemented : Type where
   ComparisonOfPredicates : Unimplemented
   NegationOfTerm : Unimplemented
   SemijoinInPredicate : Unimplemented
-  DisjunctNamingSemijoin : Unimplemented
+  NestedDisjunctionOfTests : Unimplemented
   UpdateOfExpression : Unimplemented
   AntijoinInPredicate : Unimplemented
   ExpressionUnchecked : Unimplemented
@@ -860,7 +860,6 @@ data Unimplemented : Type where
   RemovingSequenceMember : Unimplemented
   ||| A removal or an update of a member of a family a fold over reads a value of.
   ChangingValuedFoldMember : Unimplemented
-  LimitOverDisjointArms : Unimplemented
   GuardedChangeFromStoredRows : Unimplemented
   OrderKeyPastColumns : Unimplemented
   OrderKeyOverCorrelation : Unimplemented

@@ -524,7 +524,7 @@ addTests {r} inp n occOf columnsOf rels predBase relBase tests = go 0 relBase te
                            (MkNonEmpty a as)
                     keys = concatMap (keyOf ri occ cols) t.conj
                     keysOnly = length keys == length t.conj
-                    edge = MkDraftEdge (testJoin t.kind) (o ::: os) (ri ::: []) (MkPredRef k (termSpell inp.catalogue (S n) occ' columns' whole)) keys keysOnly in
+                    edge = MkDraftEdge (edgeKind t) (o ::: os) (ri ::: []) (MkPredRef k (termSpell inp.catalogue (S n) occ' columns' whole)) keys keysOnly in
                 map (\rest => MkTestsAdded (rr :: rest.rels) (edge :: rest.edges) rest.constants rest.probes) (go (S j) (S ri) ts)
         TestRows param =>
           case paramColumns t.inner of
@@ -532,7 +532,7 @@ addTests {r} inp n occOf columnsOf rels predBase relBase tests = go 0 relBase te
              Right cols => let columns' = columnsOf ++ [(n, cols)] in case (outer, t.conj) of
                ([], _) =>
                  -- its conjuncts read its own row (atom n, here as occurrence occ) and the statement's parameters alone
-                 let test = MkConstTest k (probedBy t.kind) (\st =>
+                 let test = MkConstTest k (probedBy t.kind) occ (\st =>
                                let own = \o, p => if o == occ then mapOutcome (ECol (aliasIdent o)) (columnAt cols p)
                                                   else Internal (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)) in
                                andThen (st.stmtParam (rowsKey param) (ParamRows t.inner)) (\arrays =>
@@ -553,6 +553,14 @@ addTests {r} inp n occOf columnsOf rels predBase relBase tests = go 0 relBase te
         columnAt cs p = case indexList p cs of
           Found c => Done c
           Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation))
+        -- A semijoin whose inner side holds at most one row per outer row (its key bound by the outer row and the
+        -- parameters) is an inner join: PostgreSQL's reduce_unique_semijoins makes it one (innerrel_is_unique), so
+        -- its plan is an inner join's and no SEMIJOIN item names it.
+        edgeKind : RowsTest {r} out -> JoinType
+        edgeKind u = case (u.kind, compareBound u.visits (atMost 1)) of
+          (MustExist, GT) => JoinSemi
+          (MustExist, _) => JoinInner
+          (MustNotExist, _) => JoinAnti
         probedBy : TestKind -> Probed
         probedBy MustExist = ProbeHolds
         probedBy MustNotExist = ProbeAbsent
@@ -871,70 +879,98 @@ innerTest k reg (Join _ (AtomsSnoc AtomsNil (AtomRows p h)) conj _ _ _) = Right 
 innerTest k reg (Join _ (AtomsSnoc AtomsNil (AtomRel (MkRelRef rel h _ _))) conj _ _ _) = Right (MkRawTest k (TestTable rel) h conj reg)
 innerTest _ _ _ = Left (FormNotPlanned ExistenceOverOtherTerm)
 
-||| A union arm under the binding's row, read as what it states of that row when it holds a row: a predicate (a region
-||| of no relation under its selection), or a test (a region of no relation under a semijoin or antijoin of an inner
-||| side, its inner side's test; any other arm, the test of the arm itself as an inner side).
-data ArmLit : {0 r : Roster} -> List (Heading r) -> (Heading r) -> Type where
-  ArmHolds : Expr {r} (b :: cenv) TyBool -> ArmLit {r} cenv b
-  ArmTest : RawTest {r} cenv b -> ArmLit {r} cenv b
+||| One fact an arm states of the binding's row: a predicate of it, or a test over it.
+data Lit : {0 r : Roster} -> List (Heading r) -> (Heading r) -> Type where
+  LitHolds : Expr {r} (b :: cenv) TyBool -> Lit {r} cenv b
+  LitTest : RawTest {r} cenv b -> Lit {r} cenv b
 
--- The test of an arm's inner side under its region of no relation (the arm's region `reg`, the inner side's after it):
--- the one-row region has no column, so the inner side reads only the binding's row.
-underOneRow : TestKind -> Nat -> Rel {r} renv (l :: b :: cenv) rg -> Either PlanRefusal (ArmLit {r} cenv b)
-underOneRow k reg inner = case strengthenRel (Thinned (Drop ThinId)) inner of
-  StrongRel inner' => map ArmTest (innerTest k (S reg) inner')
-  RelReadsDropped => Left (TermBroken (MkIce InPlanRel (Unproduced ShapeExistsWithoutRegion WholeInstallation)))
+negLit : Lit {r} cenv b -> Lit {r} cenv b
+negLit (LitHolds p) = LitHolds (exprNot p)
+negLit (LitTest t) = LitTest (negated t)
 
-armLit : Nat -> Rel {r} renv (b :: cenv) rg -> Either PlanRefusal (ArmLit {r} cenv b)
-armLit _ (Join _ AtomsNil sel _ _ _) = Right (ArmHolds (conjoin sel))
-armLit reg (DJoin DSemi (Join _ AtomsNil [] _ _ _) inner SemiOut _) = underOneRow MustExist reg inner
-armLit reg (DJoin DAnti (Join _ AtomsNil [] _ _ _) inner AntiOut _) = underOneRow MustNotExist reg inner
-armLit reg rg = map ArmTest (innerTest MustExist reg rg)
+isHolds : Lit {r} cenv b -> Bool
+isHolds (LitHolds _) = True
+isHolds (LitTest _) = False
 
--- Each arm's literal, each arm's regions after the arms before it.
-armLits : Nat -> List (Rel {r} renv (b :: cenv) rg) -> Either PlanRefusal (List (ArmLit {r} cenv b))
-armLits _ [] = Right []
-armLits reg (a :: as) = [| armLit reg a :: armLits (reg + regionCount a) as |]
+mutual
+  ||| A union arm read as the conjunction it states of the binding's row when it holds a row: a region of no relation,
+  ||| its selection's conjuncts, under semijoins and antijoins of inner sides that read only the binding's row (each its
+  ||| test, its inner side's region after those of the arm before it); Missing for any other arm.
+  chainLits : Nat -> Rel {r} renv (b :: cenv) rg -> Either PlanRefusal (Lookup (List (Lit {r} cenv b)))
+  chainLits _ (Join _ AtomsNil sel _ _ _) = Right (Found (map LitHolds sel))
+  chainLits reg (DJoin DSemi l inner SemiOut _) = chainBelow MustExist reg l inner
+  chainLits reg (DJoin DAnti l inner AntiOut _) = chainBelow MustNotExist reg l inner
+  chainLits _ _ = Right Missing
+
+  chainBelow : TestKind -> Nat -> Rel {r} renv (b :: cenv) l -> Rel {r} renv (l :: b :: cenv) rg -> Either PlanRefusal (Lookup (List (Lit {r} cenv b)))
+  chainBelow k reg l inner = case chainLits reg l of
+    Right (Found lits) => case strengthenRel (Thinned (Drop ThinId)) inner of
+      -- the chain's one row has no column, so its inner side reads only the binding's row
+      StrongRel inner' => map (\t => Found (lits ++ [LitTest t])) (innerTest k (reg + regionCount l) inner')
+      RelReadsDropped => Right Missing
+    other => other
+
+||| A union arm's conjunction: a chain's (Missing: the arm itself as one inner side, the test that it holds a row).
+armConj : Nat -> Rel {r} renv (b :: cenv) rg -> Either PlanRefusal (List1 (Lit {r} cenv b))
+armConj reg rg = case chainLits reg rg of
+  Left why => Left why
+  Right (Found (x :: xs)) => Right (x ::: xs)
+  Right (Found []) => Right (LitHolds (conjoin []) ::: [])
+  Right Missing => map (\t => LitTest t ::: []) (innerTest MustExist reg rg)
+
+-- Each arm's conjunction, each arm's regions after the arms before it.
+armConjs : Nat -> List (Rel {r} renv (b :: cenv) rg) -> Either PlanRefusal (List (List1 (Lit {r} cenv b)))
+armConjs _ [] = Right []
+armConjs reg (a :: as) = [| armConj reg a :: armConjs (reg + regionCount a) as |]
 
 ||| One step of the binding's chain: a test every kept row passes, a predicate of the binding's row, or a disjunction
-||| of predicates and at least one test (a semijoin over a union whose arms do not all reduce): the rows one of its
-||| predicates holds of or one of its tests passes.
+||| of conjunctions (a semijoin over a union whose arms do not all reduce to predicates): the rows one of them holds of.
 data Step : {0 r : Roster} -> List (Heading r) -> (Heading r) -> Type where
   Passes : RawTest {r} cenv b -> Step {r} cenv b
   Holds : Expr {r} (b :: cenv) TyBool -> Step {r} cenv b
-  OneOf : List (Expr {r} (b :: cenv) TyBool) -> List1 (RawTest {r} cenv b) -> Step {r} cenv b
+  OneOf : List1 (List1 (Lit {r} cenv b)) -> Step {r} cenv b
 
-holdsOf : List (ArmLit {r} cenv b) -> List (Expr {r} (b :: cenv) TyBool)
-holdsOf [] = []
-holdsOf (ArmHolds p :: ls) = p :: holdsOf ls
-holdsOf (ArmTest _ :: ls) = holdsOf ls
+litStep : Lit {r} cenv b -> Step {r} cenv b
+litStep (LitHolds p) = Holds p
+litStep (LitTest t) = Passes t
 
-testsOf : List (ArmLit {r} cenv b) -> List (RawTest {r} cenv b)
-testsOf [] = []
-testsOf (ArmHolds _ :: ls) = testsOf ls
-testsOf (ArmTest t :: ls) = t :: testsOf ls
-
-||| A test over the arms `l :: ls` (one arm for a test over one inner side): an antijoin over a union is the
-||| conjunction of its arms' negations (each a step); a semijoin is their disjunction, a predicate where every arm is
-||| one.
-armSteps : TestKind -> ArmLit {r} cenv b -> List (ArmLit {r} cenv b) -> List (Step {r} cenv b)
-armSteps {r} MustNotExist l ls = map notArm (l :: ls)
+-- A conjunction of predicates alone, as one predicate.
+holdsOnly : List1 (Lit {r} cenv b) -> Lookup (Expr {r} (b :: cenv) TyBool)
+holdsOnly {r} c = mapLookup conjoin (go (forget c))
   where
-    notArm : ArmLit {r} cenv b -> Step {r} cenv b
-    notArm (ArmHolds p) = Holds (exprNot p)
-    notArm (ArmTest t) = Passes (negated t)
-armSteps MustExist l ls = case (l, testsOf ls) of
-  (ArmTest t, ts) => [OneOf (holdsOf ls) (t ::: ts)]
-  (ArmHolds p, t :: ts) => [OneOf (p :: holdsOf ls) (t ::: ts)]
-  (ArmHolds p, []) => [Holds (disjoin (MkNonEmpty p (holdsOf ls)))]
+    go : List (Lit {r} cenv b) -> Lookup (List (Expr {r} (b :: cenv) TyBool))
+    go [] = Found []
+    go (LitHolds p :: ls) = mapLookup (p ::) (go ls)
+    go (LitTest _ :: _) = Missing
+
+||| A test over the arms `c :: cs` (one arm for a test over one inner side): a semijoin holds where one arm's conjunction
+||| does (one arm, its facts each a step; the arms of predicates alone one predicate, their disjunction, first); an
+||| antijoin where every arm's fails: each arm's negation a step, the negation of a conjunction of several facts a
+||| disjunction of their negations.
+armSteps : TestKind -> List1 (List1 (Lit {r} cenv b)) -> List (Step {r} cenv b)
+armSteps MustExist (c ::: []) = map litStep (forget c)
+armSteps MustExist (c ::: cs) =
+  let all = c :: cs
+      preds = filterMapLookup holdsOnly all
+      rest = filter (\a => not (isFound (holdsOnly a))) all
+   in case (preds, rest) of
+        (p :: ps, []) => [Holds (disjoin (MkNonEmpty p ps))]
+        (p :: ps, x :: xs) => [OneOf ((LitHolds (disjoin (MkNonEmpty p ps)) ::: []) ::: x :: xs)]
+        ([], x :: xs) => [OneOf (x ::: xs)]
+        ([], []) => []
+armSteps {r} MustNotExist cs = map notArm (forget cs)
+  where
+    notArm : List1 (Lit {r} cenv b) -> Step {r} cenv b
+    notArm (l ::: []) = litStep (negLit l)
+    notArm (l ::: m :: ms) = OneOf (map (\x => negLit x ::: []) (l ::: m :: ms))
 
 -- A test's steps: over a union, its arms'; over any other inner side, that side's.
 stepsOf : TestKind -> Nat -> Rel {r} renv (b :: cenv) rg -> Either PlanRefusal (List (Step {r} cenv b))
-stepsOf k reg (FacetUnion a c rest _) = case armLits reg (a :: c :: rest) of
+stepsOf k reg (FacetUnion a c rest _) = case armConjs reg (a :: c :: rest) of
   Left why => Left why
   Right [] => Left (TermBroken (MkIce InPlanRel (WasEmpty (EmptyOf MRegion) WholeInstallation)))
-  Right (l :: ls) => Right (armSteps k l ls)
-stepsOf k reg rg = map (\l => armSteps k l []) (armLit reg rg)
+  Right (x :: xs) => Right (armSteps k (x ::: xs))
+stepsOf k reg rg = map (\c => armSteps k (c ::: [])) (armConj reg rg)
 
 mutual
   -- The binding region under its chain of existence tests, innermost (first applied) first, and the regions it holds.
@@ -959,22 +995,35 @@ record ArmSteps {0 r : Roster} (cenv : List (Heading r)) (b : (Heading r)) where
 joinArms : ArmSteps {r} cenv b -> ArmSteps {r} cenv b -> ArmSteps {r} cenv b
 joinArms a d = MkArmSteps (a.preds ++ d.preds) (a.tests ++ d.tests)
 
-||| A disjunction of predicates P and tests T1 .. Tk as disjoint arms (C-OPT): P; ¬P ∧ T1; ¬P ∧ ¬T1 ∧ T2; ...; each
-||| row of the binding in at most one, kept by exactly one where the disjunction holds of it.
--- The tests' disjoint arms: T1; ¬T1 ∧ T2; ...; the tests before `t` negated in each.
-testArms : List (RawTest {r} cenv b) -> RawTest {r} cenv b -> List (RawTest {r} cenv b) -> List1 (ArmSteps {r} cenv b)
-testArms before t [] = MkArmSteps [] (map negated before ++ [t]) ::: []
-testArms before t (u :: us) = MkArmSteps [] (map negated before ++ [t]) ::: forget (testArms (before ++ [t]) u us)
-
-disjointArms : List (Expr {r} (b :: cenv) TyBool) -> List1 (RawTest {r} cenv b) -> List1 (ArmSteps {r} cenv b)
-disjointArms [] (t ::: ts) = testArms [] t ts
-disjointArms (p :: ps) (t ::: ts) =
-  let any = disjoin (MkNonEmpty p ps) in
-  MkArmSteps [any] [] ::: forget (map (joinArms (MkArmSteps [exprNot any] [])) (testArms [] t ts))
+conjSteps : List (Lit {r} cenv b) -> ArmSteps {r} cenv b
+conjSteps = foldl (\a, l => joinArms a (case l of
+                                          LitHolds p => MkArmSteps [p] []
+                                          LitTest t => MkArmSteps [] [t])) (MkArmSteps [] [])
 
 bind1 : List1 a -> (a -> List1 c) -> List1 c
 bind1 (x ::: xs) f = case f x of
   y ::: ys => y ::: (ys ++ concatMap (\z => forget (f z)) xs)
+
+append1 : List1 a -> List1 a -> List1 a
+append1 (x ::: xs) (y ::: ys) = x ::: (xs ++ y :: ys)
+
+||| The negation of a conjunction l1 ∧ .. ∧ lm as disjoint pieces: ¬l1; l1 ∧ ¬l2; ...; l1 ∧ .. ∧ ¬lm.
+negConj : List1 (Lit {r} cenv b) -> List1 (ArmSteps {r} cenv b)
+negConj {r} (l ::: ls) = go [] l ls
+  where
+    go : List (Lit {r} cenv b) -> Lit {r} cenv b -> List (Lit {r} cenv b) -> List1 (ArmSteps {r} cenv b)
+    go before x [] = conjSteps (before ++ [negLit x]) ::: []
+    go before x (y :: ys) = conjSteps (before ++ [negLit x]) ::: forget (go (before ++ [x]) y ys)
+
+||| A disjunction of conjunctions C1 .. Ck as disjoint arms (C-OPT): C1; ¬C1 ∧ C2; ...; each negation in its disjoint
+||| pieces (negConj), so each row of the binding is in at most one arm, and in exactly one where the disjunction holds.
+disjointArms : List1 (List1 (Lit {r} cenv b)) -> List1 (ArmSteps {r} cenv b)
+disjointArms {r} (c ::: cs) = go (MkArmSteps [] [] ::: []) c cs
+  where
+    go : List1 (ArmSteps {r} cenv b) -> List1 (Lit {r} cenv b) -> List (List1 (Lit {r} cenv b)) -> List1 (ArmSteps {r} cenv b)
+    go nots x [] = map (\n => joinArms n (conjSteps (forget x))) nots
+    go nots x (y :: ys) = append1 (map (\n => joinArms n (conjSteps (forget x))) nots)
+                                  (go (bind1 nots (\n => map (joinArms n) (negConj x))) y ys)
 
 ||| A binding's arms: every step but a disjunction adds to every arm; a disjunction splits each arm into its disjoint
 ||| arms, so one arm stands for a chain of no disjunction.
@@ -984,18 +1033,57 @@ expand {r} = foldl step (MkArmSteps [] [] ::: [])
     step : List1 (ArmSteps {r} cenv b) -> Step {r} cenv b -> List1 (ArmSteps {r} cenv b)
     step as (Passes t) = map (\a => joinArms a (MkArmSteps [] [t])) as
     step as (Holds p) = map (\a => joinArms a (MkArmSteps [p] [])) as
-    step as (OneOf ps ts) = bind1 as (\a => map (joinArms a) (disjointArms ps ts))
+    step as (OneOf cs) = bind1 as (\a => map (joinArms a) (disjointArms cs))
+
+
+-- Whether two tests read one inner side (one relation, or one relation parameter's rows).
+sameSide : TestSide -> TestSide -> Bool
+sameSide (TestTable a) (TestTable b) = a == b
+sameSide (TestRows a) (TestRows b) = a == b
+sameSide _ _ = False
+
+||| Whether test `x`'s conjuncts are among test `y`'s, over one inner side: then every row of the inner side `y` finds
+||| `x` finds too (EXISTS y implies EXISTS x; NOT EXISTS x implies NOT EXISTS y).
+weakerThan : RawTest {r} cenv b -> RawTest {r} cenv b -> Bool
+weakerThan x y = case (sameSide x.side y.side, decEq x.inner y.inner) of
+  (True, Yes same) => all (\c => any (exprEq (rewrite sym same in c)) y.conj) x.conj
+  _ => False
+
+||| Whether test `k` implies test `t` (both of one kind): a semijoin its weaker one, an antijoin its stronger one.
+implies : RawTest {r} cenv b -> RawTest {r} cenv b -> Bool
+implies k t = case (k.kind, t.kind) of
+  (MustExist, MustExist) => weakerThan t k
+  (MustNotExist, MustNotExist) => weakerThan k t
+  _ => False
+
+||| One arm's tests, each one another implies dropped (of a semijoin and a weaker one, the weaker: PostgreSQL removes it
+||| as a self-join on one key, which would leave its advice unmatched; of an antijoin and a stronger one, the stronger),
+||| or that the arm holds no row: an antijoin weaker than one of its semijoins. Quadratic in the arm's tests, a handful.
+data Pruned : {0 r : Roster} -> List (Heading r) -> (Heading r) -> Type where
+  ArmTests : List (RawTest {r} cenv b) -> Pruned {r} cenv b
+  ArmEmpty : Pruned {r} cenv b
+
+pruneTests : List (RawTest {r} cenv b) -> Pruned {r} cenv b
+pruneTests {r} ts =
+  if any (\x => any (\y => contradicts x y) ts) ts then ArmEmpty else ArmTests (foldl add [] ts)
+  where
+    contradicts : RawTest {r} cenv b -> RawTest {r} cenv b -> Bool
+    contradicts x y = case (x.kind, y.kind) of
+      (MustNotExist, MustExist) => weakerThan x y
+      _ => False
+    add : List (RawTest {r} cenv b) -> RawTest {r} cenv b -> List (RawTest {r} cenv b)
+    add kept t = if any (\k => implies k t) kept then kept else filter (\k => not (implies t k)) kept ++ [t]
 
 ||| A planned shape: one region, or the disjoint arms of a disjunction of existence tests, the union ordered by its
 ||| output labels.
 data Shape : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (Heading r) -> Type where
   OneRegion : Prepared {r} ip h -> Shape {r} ip h
-  Split : (arms : List1 (ArmInput {r} ip h)) -> (order : List (SqlIdent, SortDir)) -> (rk : ArmRows)
+  Split : (arms : List1 (ArmInput {r} ip h)) -> (order : List (SqlIdent, SortDir)) -> RowLimit r -> (rk : ArmRows)
           -> Shape {r} ip h
 
 shapeArms : Shape {r} ip h -> List1 (ArmInput {r} ip h)
 shapeArms (OneRegion p) = p.arm ::: []
-shapeArms (Split as _ _) = as
+shapeArms (Split as _ _ _) = as
 
 lastArm : List1 a -> a
 lastArm (x ::: xs) = go x xs
@@ -1011,13 +1099,9 @@ freeAfter sh = (lastArm (shapeArms sh)).name.planNumber + 1
 ||| The union of a split's arms: of all rows for a bag head (each binding row in one arm, with its multiplicity); of all
 ||| rows for a set head whose every arm's head holds a key of the binding (disjoint bindings, distinct rows); else
 ||| removing the duplicates two arms' projections may share.
-splitOf : SetOrBag -> List1 (Prepared {r} ip h) -> Shape {r} ip h
-splitOf BagHead ps = Split (map (.arm) ps) [] ArmBag
-splitOf SetHead ps@(p ::: _) =
-  let arms = map (.arm) ps in
-  if all (\q => isSet q.arm.problem.top.rowsKind) (forget ps)
-    then Split arms [] ArmSet
-    else Split arms [] RuleSet
+splitOf : RowLimit r -> SetOrBag -> List1 (Prepared {r} ip h) -> Shape {r} ip h
+splitOf lim BagHead ps = Split (map (.arm) ps) [] lim ArmBag
+splitOf lim SetHead ps = Split (map (.arm) ps) [] lim (if all (\q => isSet q.arm.problem.top.rowsKind) (forget ps) then ArmSet else RuleSet)
   where
     isSet : RowsKind -> Bool
     isSet SetRows = True
@@ -1038,11 +1122,22 @@ planTested {r} inp base facts visits bound hd selB projB sob want limit = case t
   Right (_, [], _) => Left (FormNotPlanned LetBindingPlanned)
   Right (MkBase _ atoms sel proj, steps, _) =>
     let s = throughHead atoms proj in
-    case expand steps of
+    case live (expand steps) of
       a ::: [] => map OneRegion (region atoms sel s inp a want limit)
-      a ::: (a' :: as) => case limit of
-        FirstRows _ => Left (FormNotPlanned LimitOverDisjointArms)
-        AllRows => map (splitOf sob) (planArms atoms sel s inp (a ::: a' :: as))
+      a ::: (a' :: as) => map (splitOf limit sob) (planArms atoms sel s inp (a ::: a' :: as))
+  where
+    -- The arms that can hold a row, each with its implied tests dropped (pruneTests); every arm empty is one arm
+    -- planned as written, which holds none.
+    live : List1 (ArmSteps {r} cenv b) -> List1 (ArmSteps {r} cenv b)
+    live arms@(first ::: _) = case concatMap pruned (forget arms) of
+        [] => first ::: []
+        (x :: xs) => x ::: xs
+      where
+        pruned : ArmSteps {r} cenv b -> List (ArmSteps {r} cenv b)
+        pruned a = case pruneTests a.tests of
+          ArmTests ts => [{ tests := ts } a]
+          ArmEmpty => []
+
   where
     -- A test as its region's edge: its conjuncts through the binding's head, its visits its inner region's.
     rowsTest : Subst {r} (b :: cenv) out -> RawTest {r} cenv b -> Either PlanRefusal (RowsTest {r} out)
@@ -1057,16 +1152,23 @@ planTested {r} inp base facts visits bound hd selB projB sob want limit = case t
       Left why => Left why
       Right tests => planRegionOf i base facts hd atoms (sel ++ map (substExpr s) (selB ++ a.preds)) (substProj s projB) sob w l tests
 
-    -- Each arm planned alone, unordered, its occurrences and plan name after the arm before it.
+    -- Each arm planned alone, its occurrences and plan name after the arm before it: unordered under a union of no
+    -- limit (the union is sorted once); under a limited union, in the read's order and cut to its limit (an ordered
+    -- seek reading at most the limit's rows), so the union merges the arms' orders and reads no arm whole.
+    armWant : Want WantedKey
+    armWant = case limit of
+      AllRows => Wants []
+      FirstRows _ => want
+
     planArms : Atoms {r} renv cenv out -> List (Expr {r} out TyBool) -> Subst {r} (b :: cenv) out -> PlanInputs {r} ip -> List1 (ArmSteps {r} cenv b)
             -> Either PlanRefusal (List1 (Prepared {r} ip hd))
-    planArms atoms sel s i (a ::: as) = case region atoms sel s i a (Wants []) AllRows of
+    planArms atoms sel s i (a ::: as) = case region atoms sel s i a armWant limit of
       Left why => Left why
       Right p => map (p :::) (more ({ firstFree := p.arm.name.planNumber + 1 } i) as)
       where
         more : PlanInputs {r} ip -> List (ArmSteps {r} cenv b) -> Either PlanRefusal (List (Prepared {r} ip hd))
         more _ [] = Right []
-        more j (x :: xs) = case region atoms sel s j x (Wants []) AllRows of
+        more j (x :: xs) = case region atoms sel s j x armWant limit of
           Left why => Left why
           Right q => map (q ::) (more ({ firstFree := q.arm.name.planNumber + 1 } j) xs)
 
@@ -1088,8 +1190,8 @@ planOrdered _ _ _ _ _ _ _ = Left (FormNotPlanned OrderBeyondOneRegion)
 
 -- A split ordered by the order its term is wanted in, as its output labels; one region orders itself.
 orderedBy : Rel {r} renv cenv h -> OrderBy {r} (h :: cenv) -> Shape {r} ip h -> Either PlanRefusal (Shape {r} ip h)
-orderedBy rg ob (Split as _ rk) = case headingOfRel rg of
-  MkHeadingOf hd => map (\o => Split as o rk) (traverseE (unionOrder hd) (ob.firstKey :: ob.laterKeys))
+orderedBy rg ob (Split as _ lim rk) = case headingOfRel rg of
+  MkHeadingOf hd => map (\o => Split as o lim rk) (traverseE (unionOrder hd) (ob.firstKey :: ob.laterKeys))
 orderedBy _ _ sh = Right sh
 
 ||| A rule of no atom: the one row of its head's terms where its conjuncts (each constant: there is no atom to read)
@@ -1121,7 +1223,7 @@ planShape inp base facts vs want (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLe
 planShape inp base facts vs want (OrderLimit rg (ExactOrder ob lim) _) =
   case lim of
     Unlimited => planOrdered inp base facts vs rg want (pageLimit inp.page) >>= orderedBy rg ob
-    LimitTo e => planOrdered inp base facts vs rg want (FirstRows (MkSpell [] (\st, _ => exprSql (MkSqlRender inp.catalogue st) e)))
+    LimitTo e => planOrdered inp base facts vs rg want (FirstRows (MkSpell [] (\st, _ => exprSql (MkSqlRender inp.catalogue st) e))) >>= orderedBy rg ob
 planShape _ _ _ _ _ (OrderLimit _ (NearestFirst _ _) _) = Left (FormNotPlanned NearestFirstOrder)
 planShape _ _ _ _ _ (GroupBy _ _ _ _) = Left (FormNotPlanned AggregationRead)
 planShape _ _ _ _ _ (FacetUnion _ _ _ _) = Left (FormNotPlanned NestedUnionPlanned)
@@ -1167,7 +1269,7 @@ planUnion inp a b rest keys = case headingOfRel a of
     order <- traverseE (unionOrder hd) keys
     (first, next) <- prepareRegion inp 0 a
     (others, free) <- moreArms ({ firstFree := freeAfter first } inp) next (b :: rest)
-    entry <- selectArms hd (case shapeArms first of { x ::: xs => x ::: (xs ++ others) }) order RuleSet
+    entry <- selectArms hd (case shapeArms first of { x ::: xs => x ::: (xs ++ others) }) order AllRows RuleSet
     Right (MkPlannedRel entry free)
 
 -- The first row of a context is its first heading: a column of row 0 is a column of that heading.
@@ -1210,7 +1312,7 @@ planGrouped inp hd input g order limit = case headingOfRel input of
       case entry'.node of
         OneProblem pp => Right (MkPlannedRel (MkPlanEntry (Grouped (OverProblem pp) items order limit)) next.planNumber)
         _ => Left (FormNotPlanned AggregationOverSplitSemijoin)
-    Split _ _ _ => Left (FormNotPlanned AggregationOverSplitSemijoin)
+    Split _ _ _ _ => Left (FormNotPlanned AggregationOverSplitSemijoin)
 
 export
 planRel : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedRel {r} ip h)
@@ -1282,5 +1384,5 @@ planRel inp q = do
     OneRegion (MkPrepared (MkArmInput next p out sql d)) => do
       entry <- selectPlan p sql d
       Right (MkPlannedRel (replace {p = PlanEntry ip} out entry) next.planNumber)
-    Split arms order rk => case headingOfRel q of
-      MkHeadingOf hd => map (\e => MkPlannedRel e (freeAfter sh)) (selectArms hd arms order rk)
+    Split arms order lim rk => case headingOfRel q of
+      MkHeadingOf hd => map (\e => MkPlannedRel e (freeAfter sh)) (selectArms hd arms order lim rk)

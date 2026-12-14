@@ -865,6 +865,16 @@ Eq FoundingColumn where
   _ == _ = False
 
 
+||| What a plan name PostgreSQL chooses names: an EXISTS sublink (`exists`), a set operation's leaf (`setop`).
+public export
+data PlannerPlanKind = SublinkPlan | SetopPlan
+
+export
+Eq PlannerPlanKind where
+  SublinkPlan == SublinkPlan = True
+  SetopPlan == SetopPlan = True
+  _ == _ = False
+
 ||| Every object grizzle names.
 public export
 data Obj : Type where
@@ -938,6 +948,11 @@ data Obj : Type where
   ||| An alias of the statements lowering wraps around a planned SELECT (a data-changing statement's target and
   ||| source, a capture): `l_<n>`, disjoint from the planner's `g_<n>`.
   LowerAlias : Bits32 -> Obj
+  ||| A plan name PostgreSQL chooses itself (planner.c choose_plan_name), which complete advice states to target what it
+  ||| plans there, numbered in planning order: an EXISTS sublink's `exists_<n>`, a set operation's leaf `setop_<n>`.
+  PlannerPlan : PlannerPlanKind -> Bits32 -> Obj
+  ||| PostgreSQL's alias of a subquery written without one (parse_relation.c): a UNION ALL's parent over its arms.
+  UnnamedSubquery : Obj
   ||| A fenced sub-select's output column, by position: `c_<n>` (two relation occurrences inside one fence may share a
   ||| column name, so the parent reads q_<k>.c_<n>).
   FenceColumn : Bits32 -> Obj
@@ -1019,6 +1034,8 @@ Eq Obj where
   FenceColumn a == FenceColumn b = a == b
   BindingColumn i j == BindingColumn k l = andB (i == k) (j == l)
   LowerAlias a == LowerAlias b = a == b
+  PlannerPlan k a == PlannerPlan l b = andB (k == l) (a == b)
+  UnnamedSubquery == UnnamedSubquery = True
   ClaimAccessor s c f == ClaimAccessor t d g = andB (s == t) (andB (c == d) (f == g))
   ClaimDomain c f == ClaimDomain d g = andB (c == d) (f == g)
   ChangeTable l a == ChangeTable m b = andB (l == m) (a == b)
@@ -1225,6 +1242,8 @@ spaceOf (ParamName _) = LocalSpace
 spaceOf (FenceColumn _) = LocalSpace
 spaceOf (BindingColumn _ _) = LocalSpace
 spaceOf (LowerAlias _) = LocalSpace
+spaceOf (PlannerPlan _ _) = LocalSpace
+spaceOf UnnamedSubquery = LocalSpace
 spaceOf (ClaimAccessor _ _ _) = InternalFunctionSpace
 spaceOf (ClaimDomain _ _) = InternalRelationSpace
 spaceOf (ChangeTable _ _) = InternalRelationSpace
@@ -1606,6 +1625,8 @@ leadOf (ParamName _) = Untagged Refl
 leadOf (FenceColumn _) = Untagged Refl
 leadOf (BindingColumn _ _) = Untagged Refl
 leadOf (LowerAlias _) = Untagged Refl
+leadOf (PlannerPlan _ _) = Untagged Refl
+leadOf UnnamedSubquery = Untagged Refl
 leadOf (ClaimAccessor ReaderClaims _ _) = ByTag claimReaderTag Refl
 leadOf (ClaimAccessor WriterClaims _ _) = ByTag claimWriterTag Refl
 leadOf (ClaimDomain _ _) = ByTag claimDomainTag Refl
@@ -1687,6 +1708,10 @@ spelling (ParamName n) = (Bare, underscored ["p", show n])
 spelling (FenceColumn n) = (Bare, underscored ["c", show n])
 spelling (BindingColumn i j) = (Bare, underscored ["b", show i, show j])
 spelling (LowerAlias n) = (Bare, underscored ["l", show n])
+-- PostgreSQL's own spellings, one underscore (planner.c choose_plan_name, parse_relation.c), never grizzle's `__`
+spelling (PlannerPlan SublinkPlan n) = (Bare, "exists_" ++ show n)
+spelling (PlannerPlan SetopPlan n) = (Bare, "setop_" ++ show n)
+spelling UnnamedSubquery = (Bare, "unnamed_subquery")
 spelling (ClaimAccessor ReaderClaims c f) = (Quoted, underscored [claimReaderTag.word, userNameText c, userNameText f])
 spelling (ClaimAccessor WriterClaims c f) = (Quoted, underscored [claimWriterTag.word, userNameText c, userNameText f])
 spelling (ClaimDomain c f) = (Quoted, underscored [claimDomainTag.word, userNameText c, userNameText f])
@@ -1927,6 +1952,17 @@ localIn ["b", i, j] = case (placeOf (unpack i), placeOf (unpack j)) of
   (Found a, Found p) => Found (BindingColumn a p)
   _ => Missing
 localIn ["l", n] = mapLookup LowerAlias (parseBits32 n)
+-- a plan name PostgreSQL chose, one underscore: `unnamed_subquery`, `exists_<n>`, `setop_<n>` (n as `show` spells it)
+localIn ["unnamed_subquery"] = Found UnnamedSubquery
+localIn [t] = case break (== '_') (unpack t) of
+  (['e', 'x', 'i', 's', 't', 's'], '_' :: ds) => numbered SublinkPlan ds
+  (['s', 'e', 't', 'o', 'p'], '_' :: ds) => numbered SetopPlan ds
+  _ => Missing
+  where
+    numbered : PlannerPlanKind -> List Char -> Lookup Obj
+    numbered k ds = case parseBits32 (pack ds) of
+      Found n => if show n == pack ds then Found (PlannerPlan k n) else Missing
+      Missing => Missing
 localIn ["dm", n] = mapLookup (DeltaOf DeltaMinus) (parseBits32 n)
 localIn ["dp", n] = mapLookup (DeltaOf DeltaPlus) (parseBits32 n)
 localIn _ = Missing

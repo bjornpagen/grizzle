@@ -758,11 +758,10 @@ public export
 data Probed = ProbeHolds | ProbeAbsent
 
 ||| An existence test over one relation that reads none of its region's relations, its seek bound by parameters alone
-||| (den's absence guards): a constant predicate PostgreSQL runs once, printed `[NOT] EXISTS (SELECT 1 FROM (SELECT 1 FROM
-||| t AS g_o WHERE pred OFFSET 0) AS q_o)` (Plan.Project), its relation read by its planned key seek `seek` under the
-||| plan name q_<its occurrence> (OFFSET 0 keeps the subquery its own plan, so its advice names it whatever sublinks the
-||| statement holds besides). `pred` is its conjuncts over its own row and the statement's parameters. A probe with no
-||| planned seek is not written: its region builder refuses it (SeekNotPlanned).
+||| (den's absence guards): a constant predicate PostgreSQL runs once, as an InitPlan under its sublink plan name
+||| exists_<n> (Plan.Project numbers them in planning order for the advice), printed `[NOT] EXISTS (SELECT 1 FROM (SELECT
+||| 1 FROM t AS g_o WHERE pred OFFSET 0) AS q_o)`, its relation read by its planned key seek `seek` under the plan name
+||| q_<its occurrence>. A probe with no planned seek is not written: its region builder refuses it (SeekNotPlanned).
 public export
 record ConstProbe {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
   constructor MkConstProbe
@@ -774,13 +773,15 @@ record ConstProbe {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) wher
   pred : (PredRef r)
 
 ||| An existence test over a relation parameter's rows that reads no relation of its region (an uncorrelated EXISTS,
-||| which PostgreSQL runs once): its predicate ordinal, whether a row must exist, and its sub-select, spelled under the
+||| which PostgreSQL runs once, as an InitPlan exists_<n>): its predicate ordinal, whether a row must exist, the
+||| occurrence its unnest is read under (advised NO_GATHER under exists_<n>), and its sub-select, spelled under the
 ||| statement that prints it.
 public export
 record ConstTest (0 r : Roster) where
   constructor MkConstTest
   ord : Nat
   probed : Probed
+  occurrence : OccId
   body : {0 a : Nat} -> (StatementSpelling r) a -> Outcome (SelectStmt a)
 
 ||| A predicate over no relation, applied in the outermost WHERE: a condition, or an existence test (a sublink, which a
@@ -1358,8 +1359,8 @@ mutual
   public export
   data PlanNode : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (Heading r) -> Type where
     OneProblem : ProblemPlan {r} ip h -> PlanNode {r} ip h
-    UnionArms : (arms : List1 (PlanName, ProblemPlan {r} ip h)) -> (order : List (SqlIdent, SortDir)) -> (rowsKind : ArmRows)
-                -> (0 rows : ArmsRows {r} rowsKind arms) -> PlanNode {r} ip h
+    UnionArms : (arms : List1 (PlanName, ProblemPlan {r} ip h)) -> (order : List (SqlIdent, SortDir))
+                -> (limit : RowLimit r) -> (rowsKind : ArmRows) -> (0 rows : ArmsRows {r} rowsKind arms) -> PlanNode {r} ip h
     ||| A statement that reads no relation: the one row of its select list's terms (parameters, literals and functions
     ||| of them), kept where its constant conjuncts hold, up to its limit, printed with no FROM. A rule of no atom is
     ||| planned as this, never as a join problem: a problem of no relation has no plan (no Scan of a Fin 0 exists), and
@@ -1381,7 +1382,7 @@ data ArmName = NoArm | ArmNamed PlanName
 export
 problemsOf : PlanNode {r} ip h -> List (ArmName, SomeProblem {r} ip)
 problemsOf (OneProblem p) = [(NoArm, MkSomeProblem p)]
-problemsOf (UnionArms arms _ _ _) = map (\np => (ArmNamed (fst np), MkSomeProblem (snd np))) (forget arms)
+problemsOf (UnionArms arms _ _ _ _) = map (\np => (ArmNamed (fst np), MkSomeProblem (snd np))) (forget arms)
 problemsOf (OneRow _ _ _) = []
 problemsOf (Grouped (OverProblem p) _ _ _) = [(NoArm, MkSomeProblem p)]
 problemsOf (Grouped (OverSet nm node) _ _ _) = map (\(a, p) => (underSet a, p)) (problemsOf node)
@@ -1394,7 +1395,7 @@ problemsOf (Grouped (OverSet nm node) _ _ _) = map (\(a, p) => (underSet a, p)) 
 public export
 topRowsKind : PlanNode {r} ip h -> RowsKind
 topRowsKind (OneProblem p) = p.top.region.rowsKind
-topRowsKind (UnionArms _ _ rk _) = armRowsKind rk
+topRowsKind (UnionArms _ _ _ rk _) = armRowsKind rk
 topRowsKind (OneRow _ _ _) = BagRows
 topRowsKind (Grouped _ _ _ _) = DedupedRows
 

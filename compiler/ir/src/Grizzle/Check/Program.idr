@@ -24,6 +24,7 @@ module Grizzle.Check.Program
 import Decidable.Equality
 import Data.List
 import Data.List.Elem
+import Data.List1
 import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
@@ -603,13 +604,14 @@ record PlainConjunct where
   plainPolarity : Polarity
   plainTerm : ExprDesc
 
-||| A disjunct of a disjunction naming a test: a predicate of the row, or a test.
-data Disjunct = DisjunctPred PlainConjunct | DisjunctTest ExistTest
+||| A disjunct of a disjunction naming a test: a predicate of the row, a test, or a conjunction of predicates and at
+||| least one test.
+data Disjunct = DisjunctPred PlainConjunct | DisjunctTest ExistTest | DisjunctAll (List PlainConjunct) (List1 ExistTest)
 
 ||| A selection conjunct over a test: one test, or a disjunction of at least two disjuncts, at least one a test (an
 ||| `or` naming a test, or a negated `and`), each a semijoin over the union of its disjuncts (Plan.Rel splits it into
 ||| disjoint arms).
-data Correlated = OneTest ExistTest | AnyOf ExistTest Disjunct (List Disjunct)
+data Correlated = OneTest ExistTest | AnyOf Disjunct Disjunct (List Disjunct)
 
 mutual
   -- Whether a term names a test anywhere `and`, `or` and `not` reach.
@@ -672,7 +674,14 @@ mutual
   testDisjuncts env p at (ExprNot x) = disjuncts env (flipPolarity p) (at ++ [AtKey "arg"]) x
   testDisjuncts env AsWritten at (ExprOr (MkNonEmpty x xs)) = argsDisjuncts env AsWritten at x xs
   testDisjuncts env Negated at (ExprAnd (MkNonEmpty x xs)) = argsDisjuncts env Negated at x xs
-  testDisjuncts env _ at _ = notYet (under env at) DisjunctNamingSemijoin
+  testDisjuncts env p at e = andThen (testParts env p at e) (\parts => case (parts.correlated, onlyTests parts.correlated) of
+    (c :: cs, Found (t :: ts)) => Done [DisjunctAll parts.plain (t ::: ts)]
+    _ => notYet (under env at) NestedDisjunctionOfTests)
+    where
+      onlyTests : List Correlated -> Lookup (List ExistTest)
+      onlyTests [] = Found []
+      onlyTests (OneTest t :: rest) = mapLookup (t ::) (onlyTests rest)
+      onlyTests (_ :: _) = Missing
 
   argsDisjuncts : {s : CheckedSchema} -> (Env s) -> Polarity -> List JsonSegment -> ExprDesc -> List ExprDesc -> Outcome (List Disjunct)
   argsDisjuncts env p at x xs =
@@ -686,16 +695,11 @@ mutual
   -- A disjunction's disjuncts as one correlated conjunct, its first test leading; one disjunct is that disjunct's own
   -- conjunct.
   disjunction : {s : CheckedSchema} -> (Env s) -> List JsonSegment -> List Disjunct -> Outcome Parts
-  disjunction env at ds = case (firstTest ds, ds) of
-    (_, [DisjunctTest t]) => Done (MkParts [] [OneTest t])
-    (Found (t, d :: rest), _) => Done (MkParts [] [AnyOf t d rest])
+  disjunction env at ds = case ds of
+    [DisjunctTest t] => Done (MkParts [] [OneTest t])
+    [DisjunctAll ps (t ::: ts)] => Done (MkParts ps (map OneTest (t :: ts)))
+    (d :: d' :: rest) => Done (MkParts [] [AnyOf d d' rest])
     _ => ice (Unproduced ShapeExistsWithoutRegion (SubjectNode (env.term.at ++ at)))
-    where
-      -- the first test and every other disjunct, in order
-      firstTest : List Disjunct -> Lookup (ExistTest, List Disjunct)
-      firstTest [] = Missing
-      firstTest (DisjunctTest t :: rest) = Found (t, rest)
-      firstTest (d :: rest) = mapLookup (\(t, others) => (t, d :: others)) (firstTest rest)
 
 -- A selection split once: its plain conjuncts and its correlated ones, each conjunct at its own node, every refusal
 -- gathered.
@@ -1360,16 +1364,29 @@ mutual
             Found r => mapOutcome (r ::) (others fuel' src q' h args xs)
             Missing => notYet src RulesOfDifferentHeadings)
 
-  -- A disjunct as an arm of its disjunction's union under the current row: a predicate the one row where it holds; a
-  -- test the one row's semijoin or antijoin over the test's inner side.
+  -- A disjunct as an arm of its disjunction's union under the current row: the one row where its predicates hold,
+  -- under the semijoin or antijoin of each of its tests over the test's inner side.
   disjunctArm : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (b : (Heading (rosterOf (envOf s)))) -> Disjunct
              -> Outcome (Rel renv (b :: cenv) (MkHeading [] Refl))
   disjunctArm _ envB _ cenv b (DisjunctPred c) = mapOutcome (\p => oneRowWhere [p]) (plainPredicate envB (b :: cenv) c)
-  disjunctArm fuel envB renv cenv b (DisjunctTest u) =
-    mapOutcome (\(MkRelOut _ inner) => let inner' = thinRel (Drop ThinId) inner in case u.testKind of
-                  CorrSemi => mkDJoin DSemi (oneRowWhere []) inner' SemiOut
-                  CorrAnti => mkDJoin DAnti (oneRowWhere []) inner' AntiOut)
-      (innerAt fuel (under envB u.testAt) renv cenv b u.testSource u.testBindings)
+  disjunctArm fuel envB renv cenv b (DisjunctTest u) = chainArm fuel envB renv cenv b [] [u]
+  disjunctArm fuel envB renv cenv b (DisjunctAll ps (t ::: ts)) = chainArm fuel envB renv cenv b ps (t :: ts)
+
+  -- The one row under the current row where predicates `ps` hold, under the semijoin or antijoin of each test over its
+  -- inner side (the row has no column to read).
+  chainArm : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s))))
+          -> (b : (Heading (rosterOf (envOf s)))) -> List PlainConjunct -> List ExistTest -> Outcome (Rel renv (b :: cenv) (MkHeading [] Refl))
+  chainArm fuel envB renv cenv b ps us =
+    mapOutcome (\(preds, tested) => foldl (\cur, f => f cur) (oneRowWhere preds) tested)
+      (both (gatherAll (plainPredicate envB (b :: cenv)) ps) (testsOf us))
+    where
+      testsOf : List ExistTest -> Outcome (List (Rel renv (b :: cenv) (MkHeading [] Refl) -> Rel renv (b :: cenv) (MkHeading [] Refl)))
+      testsOf [] = Done []
+      testsOf (u :: rest) =
+        mapOutcome (\(MkRelOut _ inner, more) => (let inner' = thinRel (Drop ThinId) inner in \cur => case u.testKind of
+                                                    CorrSemi => mkDJoin DSemi cur inner' SemiOut
+                                                    CorrAnti => mkDJoin DAnti cur inner' AntiOut) :: more)
+          (both (innerAt fuel (under envB u.testAt) renv cenv b u.testSource u.testBindings) (testsOf rest))
 
   ||| A correlated conjunct as a dependent join over the current relation (heading `b`), its tests and predicates read
   ||| under the environment `envB` of terms over `b :: cenv`: one test, its kind's join over its inner side; a
@@ -1383,9 +1400,9 @@ mutual
                    CorrSemi => mkDJoin DSemi cur inner SemiOut
                    CorrAnti => mkDJoin DAnti cur inner AntiOut)
       (innerAt fuel (under envB t.testAt) renv cenv b t.testSource t.testBindings)
-  correlateAt fuel envB renv cenv b (AnyOf t d ds) =
+  correlateAt fuel envB renv cenv b (AnyOf d1 d ds) =
     mapOutcome (\(a1, (a2, rest)) => \cur => mkDJoin DSemi cur (mkFacetUnion a1 a2 rest) SemiOut)
-      (both (disjunctArm fuel envB renv cenv b (DisjunctTest t))
+      (both (disjunctArm fuel envB renv cenv b d1)
             (both (disjunctArm fuel envB renv cenv b d) (gatherAll (disjunctArm fuel envB renv cenv b) ds)))
 
   -- Every correlated conjunct of a rule, each built at its own node, every refusal gathered.

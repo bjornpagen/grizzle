@@ -699,7 +699,7 @@ occurrencesOf {r} ixp e = ofNode e.node
     problemOccurrences pp = mapOutcome (++ map probeOccurrence pp.top.region.probes) (occurrencesIn ixp pp.fences pp.top.region pp.top.plan)
     ofNode : PlanNode {r} ixp h' -> Outcome (List ((Occurrence {r}) ixp))
     ofNode (OneProblem pp) = problemOccurrences pp
-    ofNode (UnionArms arms _ _ _) = mapOutcome concat (gatherAll (\(_, pp) => problemOccurrences pp) (forget arms))
+    ofNode (UnionArms arms _ _ _ _) = mapOutcome concat (gatherAll (\(_, pp) => problemOccurrences pp) (forget arms))
     ofNode (OneRow _ _ _) = Done []
     ofNode (Grouped (OverProblem pp) _ _ _) = problemOccurrences pp
     ofNode (Grouped (OverSet _ node) _ _ _) = ofNode node

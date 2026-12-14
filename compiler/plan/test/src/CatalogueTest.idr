@@ -671,7 +671,7 @@ probeChecks (MkPlannedReads _ _ ws) = case ws of
   [(products, [p]), (reviews, [ins])] =>
     (if isSuffixOf "addProducts" products && isSuffixOf "addReviews" reviews then [] else ["the writes planned are " ++ show (map fst ws)])
     ++ (if isPrefixOf "change INSERT INTO " p && isSuffixOf " checks 0" p then [] else ["addProducts: " ++ p])
-    ++ (if isInfixOf " conflict replay-probe " p && isInfixOf "WHERE EXISTS (SELECT 1 FROM " p && isInfixOf " <> " p then []
+    ++ (if isInfixOf " conflict replay-probe " p && isInfixOf " JOIN \"Shop\".\"Product\" AS g__1 ON g__1.\"sku\" = g__0.\"sku\" AND " p && isInfixOf " <> " p then []
         else ["addProducts: a stored Product differing from a submitted one is not probed: " ++ p])
     ++ (if isPrefixOf "change INSERT INTO " ins && isSuffixOf " checks 1" ins then [] else ["addReviews' insert is not checked natively once: " ++ ins])
     ++ (if isInfixOf " fk-probe SELECT " ins && isInfixOf "WHERE NOT EXISTS (SELECT 1 FROM \"Shop\".\"Product\"" ins then []
@@ -811,15 +811,21 @@ ownerReadChecks read joined (MkPlannedReads rs _ _) = case filter (\rg => isSuff
 -- relationally: Entry, its owner edge EntryOwner keyed by identifier, and Blocked). The bound: each arm one region; each
 -- test one keyed probe per outer row, an index descent on the inner relation's key bound by the outer row, never a scan
 -- of the inner relation; the union's rows the arms' sum. visibleTo, `or(not(owned), ownedBy(owner))`, is the disjoint
--- arms `Entry ▷ EntryOwner` and `(Entry ⋉ EntryOwner) ⋉ EntryOwner(owner)`; flaggedOrUnowned, `or(flagged, not(owned))`,
+-- arms `Entry ▷ EntryOwner` and `Entry ⋉ EntryOwner(owner)` (the second arm's `⋉ EntryOwner` is implied by its
+-- `⋉ EntryOwner(owner)`, its conjuncts among those, and dropped: PostgreSQL would remove it as a self-join, leaving its
+-- advice unmatched); flaggedOrUnowned, `or(flagged, not(owned))`,
 -- is `σ_flagged Entry` and `σ_¬flagged (Entry ▷ EntryOwner)`; both are UNION ALL (each entry in one arm, its identifier
 -- its key). neitherOwnedByNorBlocked, `not(or(ownedBy(owner), blocked))`, is one region, the AND of its two NOT EXISTS.
--- No plan's SQL holds an OR, so no EXISTS stands under one (PostgreSQL would run it per outer row as a SubPlan).
+-- No plan's SQL holds an OR, so no EXISTS stands under one (PostgreSQL would run it per outer row as a SubPlan). A
+-- union's advice states its own level: NO_GATHER of unnamed_subquery and of each arm's subquery.
 orExistsChecks : Planned -> List String
 orExistsChecks (MkPlannedReads rs _ _) =
-  one "visibleTo" 2 [["EntryOwner"], ["EntryOwner", "EntryOwner"]]
+  one "visibleTo" 2 [["EntryOwner"], ["EntryOwner"]]
   ++ one "flaggedOrUnowned" 2 [[], ["EntryOwner"]]
   ++ one "neitherOwnedByNorBlocked" 1 [["EntryOwner", "Blocked"]]
+  ++ one "ownedFlaggedOrBlocked" 3 [["EntryOwner"], ["Blocked"], ["EntryOwner", "Blocked"]]
+  ++ one "firstVisible" 2 [["EntryOwner"], ["EntryOwner"]]
+  ++ limited "firstVisible"
   where
     sorted : List String -> List String
     sorted = sort
@@ -845,6 +851,24 @@ orExistsChecks (MkPlannedReads rs _ _) =
           else [name ++ ": its arm probes " ++ show (map relationOf innerScans) ++ ", not " ++ show inner])
       ++ concatMap (keyedProbe name) innerScans
       ++ (if p.fences == 0 then [] else [name ++ ": fences its region"])
+
+    count : String -> String -> Nat
+    count needle hay = go (unpack hay) 0
+      where
+        go : List Char -> Nat -> Nat
+        go [] k = k
+        go cs@(_ :: rest) k = if isPrefixOf (unpack needle) cs then go rest (S k) else go rest k
+
+    -- a limit over disjoint arms cuts their union once, after its order, each arm first ordered and cut to the limit
+    -- (an ordered seek reading at most 3 rows), merged by their order: arms x 3 rows read, never an arm whole
+    limited : String -> List String
+    limited suffix = case filter (\rg => isSuffixOf suffix rg.name) rs of
+      [rg] => (if isSuffixOf " ORDER BY \"identifier\" LIMIT 3::int8" rg.sql then [] else [suffix ++ ": its union is not ordered then cut to 3: " ++ rg.sql])
+             -- each arm reads its order off its seek and stops at 3 rows: no sort in any arm, each arm cut to 3
+             ++ (if all (\p => not p.sorted) rg.plan then [] else [suffix ++ ": an arm sorts its rows"])
+             ++ (if count " LIMIT 3::int8 OFFSET 0) AS q__" rg.sql == length rg.plan then []
+                 else [suffix ++ ": its arms are not each cut to 3 in their order: " ++ rg.sql])
+      _ => [suffix ++ " is not planned once"]
 
     one : String -> Nat -> List (List String) -> List String
     one suffix arms inner = case filter (\rg => isSuffixOf suffix rg.name) rs of
@@ -1042,7 +1066,7 @@ ruledProbeChecks (MkPlannedReads _ _ ws) = case filter (\(w, _) => isSuffixOf "a
     (if isPrefixOf "split 0 SELECT " split && isInfixOf "FROM \"Shop\".\"Product\" AS g__0 WHERE g__0.\"sku\" = $3" split
           && isInfixOf " AND NOT EXISTS (SELECT 1 FROM (SELECT 1 FROM \"Shop\".\"Review\" AS g__1 WHERE g__1.\"author\" = $1 AND g__1.\"sku\" = $3 OFFSET 0) AS q__1)" split then []
         else ["addReviews' split read does not probe Review's absence once, in its own subquery: " ++ split])
-    ++ (if isInfixOf "INDEX_SCAN(g__1@q__1 \"Shop\".\"Review__pkey\") NO_GATHER(g__1@q__1)" split
+    ++ (if isInfixOf "INDEX_SCAN(g__1@q__1 \"Shop\".\"Review__pkey\") NO_GATHER(g__1@q__1) NO_GATHER(q__1@exists_1)" split
           && isInfixOf "\"own Review seek Review__pkey prefix at-scan 1\"" split then []
         else ["addReviews' Review probe is not advised and read by Review's key seek under q__1: " ++ split])
     ++ (if isPrefixOf "change INSERT INTO \"Shop\".\"Review\"" ins && not (isInfixOf "\"Shop\".\"Product\"" (beforeConflict ins)) then []
