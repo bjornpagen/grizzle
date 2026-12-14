@@ -1,1 +1,1 @@
-GRANT SELECT ("status") ON TABLE "TimebackStored"."MediaAbsent" TO "r__TimebackLists__timeback_writer_app_writer";
+GRANT SELECT ("urlDigest") ON TABLE "TimebackStored"."MediaContentName" TO "r__TimebackLists__timeback_writer_app_writer";

@@ -1,1 +1,1 @@
-GRANT SELECT (member) ON TABLE "__grizzle__TimebackLists".binding_lease TO "TimebackLists__internals";
+GRANT SELECT (contract) ON TABLE "__grizzle__TimebackLists".generation TO "TimebackLists__internals";

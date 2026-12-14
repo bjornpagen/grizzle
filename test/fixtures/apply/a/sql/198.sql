@@ -1,1 +1,1 @@
-GRANT SELECT ("module") ON TABLE "TimebackStored"."ModulePath" TO "w__TimebackLists__timeback_writer_app_writer";
+ALTER TABLE "TimebackStored"."MediaUrl" ENABLE ROW LEVEL SECURITY;

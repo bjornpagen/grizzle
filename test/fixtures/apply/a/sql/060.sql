@@ -1,1 +1,1 @@
-GRANT SELECT (contract) ON TABLE "__grizzle__TimebackLists".generation TO "TimebackLists__internals";
+GRANT USAGE ON SCHEMA "__grizzle__TimebackLists" TO "TimebackLists__internals";

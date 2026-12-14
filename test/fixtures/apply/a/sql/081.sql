@@ -1,1 +1,1 @@
-GRANT SELECT ("extension") ON TABLE "TimebackStored"."MediaUrl" TO "r__TimebackLists__timeback_loader_app_loader";
+GRANT SELECT ("path") ON TABLE "TimebackStored"."ModulePath" TO "r__TimebackLists__timeback_loader_app_loader";

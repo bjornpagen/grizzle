@@ -2,15 +2,19 @@
  * `grizzle migrate` (packages/cli/src/apply.ts), run as the command line runs it (bin.ts from the checkout, its
  * PostgreSQL environment naming a fresh database of stock PostgreSQL 19), over gate one's QTI project
  * (test/fixtures/next-gate) and the folders and snapshots grizzle generated for it (test/fixtures/apply: release a,
- * 254 files and its version 2 snapshot; release b, a restamp, its snapshot alone; the admin module's history
- * statements), in one sequence:
+ * `grizzle migrate new grizzle.config.ts init` of the project, 247 files and its version 2 snapshot; release b,
+ * `grizzle migrate new grizzle.config.ts sla` after the reader's login deadline moved from 16_929 to 16_931 ms in
+ * qti/TimebackLists.schema.ts, a restamp whose folder holds no file, its snapshot alone, accepting only its own
+ * contract; the generated admin module's history statements, `admin.history` of `grizzle generate`'s
+ * admin/TimebackLists.ts), in one sequence:
  *
- * - a fresh installation of a (no internals yet, so no lock): every file run whole, one receipt each numbered 0 to 253,
+ * - a fresh installation of a (no internals yet, so no lock): every file run whole, one receipt each numbered 0 to 246,
  *   generation 0 under a's contract, Ready under the snapshot's advice mode; and its repeat, a no-op;
  * - b's snapshot with its empty folder lost, as git keeps none: refused at once, the history untouched;
  * - b's folder (its restamp, given one no-op file of the test's so its receipt is numbered after a's) refused while a
- *   deployment leases a member no contract b accepts holds (GZ0918, naming it), and applied once only a lease the old
- *   contract still holds stands (generation 1, both contracts accepted, its receipt 254); its repeat a no-op;
+ *   deployment leases a member no contract b accepts holds (GZ0918, naming it), and applied once only a lease of the
+ *   reader's member under b's contract stands (generation 1, b's contract alone accepted, its receipt 247); its repeat a
+ *   no-op;
  * - a repeat over a database the snapshot does not state (its advice mode and accepted contracts changed) refused,
  *   naming both, and a no-op once restored;
  * - a stored generation out of its numbering, and a committed file changed after it was applied, each refused.
@@ -50,10 +54,10 @@ const empty = Template.database({
 const root = "TimebackLists"
 const internals = `"__grizzle__${root}"`
 
-/** a's contract, b's, and the reader's member a's contract holds. */
-const contractA = "5b7919af5b4d0289c10e3a6f60d3550c90235bd14be6870b54c91888f2136c64"
-const contractB = "428cbefb6bee947978e1fab750ffd7d9fcd12035af45a7628193276b3ed5d134"
-const readerA = "bd279f7cd861106c7c4f3bb8e98f1d435942a83f4d583ddb8eedbad9bbdb31fc"
+/** a's contract, b's, and the reader's member b's contract holds. */
+const contractA = "708bc03dd3fcdac14d5daac97aaa638759c66b0dd052381e98e5b422907798c9"
+const contractB = "5440d7668b56d67dc7418ee472b9c60faa3e79dc8882d20885a23f73f92f6bc8"
+const readerB = "ace1f6bde4ee1a53ad4d0baf48f4ebf00453f063562a3a157bc9d726b9e319c8"
 const reader = `l__${root}__timeback_reader_app`
 
 /** A member no contract holds. */
@@ -103,7 +107,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			assert.deepEqual([fresh.status, ...fresh.lines], [0, `${a1} applied`], "a fresh install")
 			yield* holds(
 				`SELECT count(*), min(ordinal), max(ordinal) FROM ${internals}.migration_history`,
-				["254|0|253"],
+				["247|0|246"],
 				"one receipt a file, numbered from the history's first"
 			)
 			yield* holds(
@@ -137,7 +141,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			yield* fs.makeDirectory(`${folders}/2_b`)
 			yield* fs.writeFileString(`${folders}/2_b/001.sql`, "SELECT 1;\n")
 			yield* q(
-				`INSERT INTO ${internals}.binding_lease VALUES ('dep-old', '${reader}', decode('${readerA}', 'hex')), ('dep-stray', '${reader}', decode('${stray}', 'hex'))`
+				`INSERT INTO ${internals}.binding_lease VALUES ('dep-old', '${reader}', decode('${readerB}', 'hex')), ('dep-stray', '${reader}', decode('${stray}', 'hex'))`
 			)
 			const leased = yield* m
 			assert.deepEqual(
@@ -154,7 +158,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			assert.deepEqual(
 				[restamp.status, ...restamp.lines],
 				[0, `${a1} already applied`, `${b2} applied`],
-				"the restamp, beside a lease a's contract admits"
+				"the restamp, beside a lease b's contract admits"
 			)
 			yield* holds(
 				`SELECT ordinal, folder, encode(contract, 'hex') FROM ${internals}.generation ORDER BY ordinal`,
@@ -163,12 +167,12 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 			yield* holds(
 				`SELECT ordinal, file FROM ${internals}.migration_history WHERE folder = '2_b'`,
-				["254|001.sql"],
+				["247|001.sql"],
 				"a later folder's receipts numbered after every earlier one"
 			)
 			yield* holds(
 				`SELECT encode(contract, 'hex') FROM ${internals}.accepted_contract ORDER BY 1`,
-				[contractB, contractA],
+				[contractB],
 				"b's accepted contracts"
 			)
 			const again = yield* m
@@ -180,7 +184,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 
 			yield* q(`UPDATE ${internals}.installation SET advice_mode = 'On'`)
 			yield* q(
-				`DELETE FROM ${internals}.accepted_contract WHERE contract = decode('${contractA}', 'hex')`
+				`DELETE FROM ${internals}.accepted_contract WHERE contract = decode('${contractB}', 'hex')`
 			)
 			const unstated = yield* m
 			assert.equal(unstated.status, 1, "a database the snapshot does not state is refused")
@@ -195,7 +199,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				`the differences are named: ${Arr.join(unstated.lines, "; ")}`
 			)
 			yield* q(`UPDATE ${internals}.installation SET advice_mode = 'Off'`)
-			yield* q(`INSERT INTO ${internals}.accepted_contract VALUES (decode('${contractA}', 'hex'))`)
+			yield* q(`INSERT INTO ${internals}.accepted_contract VALUES (decode('${contractB}', 'hex'))`)
 			const restored = yield* m
 			assert.equal(restored.status, 0, "restored, a no-op")
 
@@ -220,7 +224,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				[changed.status, ...changed.lines],
 				[
 					1,
-					`${a1} GZ0917 applied with other files than it holds now: its 254 receipts are not its 254 files'`
+					`${a1} GZ0917 applied with other files than it holds now: its 247 receipts are not its 247 files'`
 				],
 				"a committed file changed after it was applied"
 			)

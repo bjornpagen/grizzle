@@ -1,1 +1,1 @@
-GRANT SELECT ("urlDigest") ON TABLE "TimebackStored"."MediaContentName" TO "r__TimebackLists__timeback_reader_app_reader";
+GRANT SELECT ("urlDigest") ON TABLE "TimebackStored"."MediaUrl" TO "r__TimebackLists__timeback_reader_app_reader";

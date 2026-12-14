@@ -565,12 +565,12 @@ const allowances: ReadonlyArray<Allowance> = [
 		why: rowSecurity
 	},
 	{ file: "test/fixtures/apply/a/snapshot.json", phrase: "row level security", why: rowSecurity },
-	{ file: "test/fixtures/apply/a/sql/201.sql", phrase: "row level security", why: rowSecurity },
-	{ file: "test/fixtures/apply/a/sql/202.sql", phrase: "row level security", why: rowSecurity },
-	{ file: "test/fixtures/apply/a/sql/203.sql", phrase: "row level security", why: rowSecurity },
-	{ file: "test/fixtures/apply/a/sql/204.sql", phrase: "row level security", why: rowSecurity },
-	{ file: "test/fixtures/apply/a/sql/205.sql", phrase: "row level security", why: rowSecurity },
-	{ file: "test/fixtures/apply/a/sql/206.sql", phrase: "row level security", why: rowSecurity },
+	{ file: "test/fixtures/apply/a/sql/194.sql", phrase: "row level security", why: rowSecurity },
+	{ file: "test/fixtures/apply/a/sql/195.sql", phrase: "row level security", why: rowSecurity },
+	{ file: "test/fixtures/apply/a/sql/196.sql", phrase: "row level security", why: rowSecurity },
+	{ file: "test/fixtures/apply/a/sql/197.sql", phrase: "row level security", why: rowSecurity },
+	{ file: "test/fixtures/apply/a/sql/198.sql", phrase: "row level security", why: rowSecurity },
+	{ file: "test/fixtures/apply/a/sql/199.sql", phrase: "row level security", why: rowSecurity },
 	{ file: "test/fixtures/apply/b/snapshot.json", phrase: "row level security", why: rowSecurity },
 	{
 		file: "compiler/ir/src/Grizzle/Sql/Print.idr",

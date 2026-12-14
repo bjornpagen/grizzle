@@ -1,1 +1,1 @@
-GRANT USAGE ON SCHEMA "__grizzle__TimebackLists" TO "l__TimebackLists__timeback_loader_app";
+GRANT SELECT ("status") ON TABLE "TimebackStored"."MediaAbsent" TO "r__TimebackLists__timeback_loader_app_loader";

@@ -1,1 +1,1 @@
-GRANT SELECT (contract) ON TABLE "__grizzle__TimebackLists".contract_member TO "TimebackLists__internals";
+GRANT SELECT (advice_mode) ON TABLE "__grizzle__TimebackLists".installation TO "TimebackLists__internals";

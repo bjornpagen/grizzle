@@ -1,1 +1,1 @@
-CREATE POLICY "timeback_loader_app_loader__insert__policy" ON "TimebackStored"."MediaFile" AS PERMISSIVE FOR INSERT TO "w__TimebackLists__timeback_loader_app_loader" WITH CHECK (true);
+CREATE POLICY "timeback_writer_app_writer__writer_select__policy" ON "TimebackStored"."MediaFile" AS PERMISSIVE FOR SELECT TO "w__TimebackLists__timeback_writer_app_writer" USING (true);
