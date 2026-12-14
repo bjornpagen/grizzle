@@ -9,6 +9,8 @@ import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Scalar.Registry
 import Grizzle.Check.Schema
+import Grizzle.Check.Schema.Resolved
+import Grizzle.Check.Schema.SetWise
 import Grizzle.Check.Program
 import Grizzle.Check.Access
 import Grizzle.Logical.Expr
@@ -116,7 +118,6 @@ record Catalog where
   catFunctions : TotalMap String (String, FnDesc)
   catClaims : TotalMap String (List AttributeDesc)
   catFirstWriterWins : List String
-  catInclusions : List (String, String)
 
 typeEntry : Catalog -> String -> Outcome TypeEntry
 typeEntry cat n = lookupOr ("type " ++ n ++ " is not in the catalogue") (lookupMap n (catTypes cat))
@@ -293,16 +294,12 @@ catalogOf (MkSemanticDesc _ (MkNonEmpty s0 ss)) =
         (mapFromList (concatMap (\(_, sd) => map (\f => (nameText f.name, (nameText sd.name, f))) sd.functions) layers))
         (mapFromList (concatMap (\(_, sd) => map (\c => (nameText c.name, neToList c.attributes)) sd.claims) layers))
         (concatMap fww allConstraints)
-        (concatMap incl allConstraints)
   in mapOutcome (\rs => { catRelations := mapFromList rs } cat0)
        (outcomeList (relEntry cat0 keys) (concatMap relsOf layers))
   where
     fww : ConstraintDesc -> List String
     fww (MkConstraint _ _ (RuleFirstWriterWinsKey r)) = [nameText r]
     fww _ = []
-    incl : ConstraintDesc -> List (String, String)
-    incl (MkConstraint _ _ (RuleInclusion (MkSide f _ _) (MkSide t _ _))) = [(nameText f, nameText t)]
-    incl _ = []
     relsOf : (Nat, SchemaDesc) -> List (Nat, Nat, String, RelationDesc)
     relsOf (si, sd) = map (\(ri, r) => (si, ri, nameText sd.name, r)) (indexed sd.relations)
     relEntry : Catalog -> TotalMap String (List (NonEmpty TermDesc)) -> (Nat, Nat, String, RelationDesc)
@@ -1388,8 +1385,27 @@ buildChange env (MkChange op rel tuples guards) =
 
 -- Changes in statement order: inserts and puts with every relation before the relations that include it, then
 -- updates, then deletes with every relation after the relations that include it.
-orderChanges : List (String, String) -> List Change -> List Change
-orderChanges incl cs =
+||| Every relation an inclusion dependency the checker admitted makes wait for another (its child for its parent): a
+||| native one's (resolvedInclusions) and a set-wise one's, a selected side's included (setWiseInclusions), by name.
+||| Read off the checked schema, never off the description's constraints.
+export
+record InclusionOrder where
+  constructor MkInclusionOrder
+  waitsForOf : List (String, String)
+
+||| Each (child, parent) of the order: the child's changes wait for the parent's.
+export
+waitsFor : InclusionOrder -> List (String, String)
+waitsFor = (.waitsForOf)
+
+export
+inclusionOrderOf : CheckedSchema -> InclusionOrder
+inclusionOrderOf cs =
+  MkInclusionOrder (map (\i => (qualText i.child, qualText i.parent)) (resolvedInclusions cs)
+                    ++ map (\i => (qualText i.from.relation, qualText i.to.relation)) (setWiseInclusions cs))
+
+orderChanges : InclusionOrder -> List Change -> List Change
+orderChanges (MkInclusionOrder incl) cs =
   let writes = filter isWrite cs
       updates = filter isUpdate cs
       deletes = filter isDelete cs in
@@ -1421,11 +1437,11 @@ orderChanges incl cs =
       (_, []) => rest
 
 export
-buildWrite : Catalog -> DeclPath -> JsonPath -> UpdateProgramDesc -> Outcome WriteIR
-buildWrite cat p at (MkUpdateProgram _ mode params (MkNonEmpty c cs) reads _) = andThen (paramEnv cat (layerOf p) at params) (\env =>
+buildWrite : Catalog -> InclusionOrder -> DeclPath -> JsonPath -> UpdateProgramDesc -> Outcome WriteIR
+buildWrite cat order p at (MkUpdateProgram _ mode params (MkNonEmpty c cs) reads _) = andThen (paramEnv cat (layerOf p) at params) (\env =>
   andThen (gatherAll (buildChange env) (c :: cs)) (\changes =>
     andThen (gatherAll (readBack env) reads) (\rbs =>
-      let strata = map (\x => MkStratum x []) (orderChanges (catInclusions cat) changes)
+      let strata = map (\x => MkStratum x []) (orderChanges order changes)
           md = case mode of
                  ModeCall => CallMode
                  ModeLoad => LoadMode in
@@ -1514,9 +1530,12 @@ buildRelation cat tuples (MkRelEntry h _ ks md def at) = case def of
   DefinitionBase _ _ =>
     mapOutcome (MkRelationIR (relation h) h ks (Extensional md) at)
       (gatherAll (buildTuple cat h) (lookupMapOr [] (qualText (relation h)) tuples))
-  DefinitionDerived _ body =>
-    let env = MkEnv cat (schemaText (schema (relation h))) NoAtoms Missing Missing emptyMap emptyMap Missing at in
-    andThen (buildRelExpr (under env [AtKey "definition", AtKey "body"]) [] [] (Declared h) body) (\sh => andThen (flatRel sh) (\o => case atHeading h o of
+  DefinitionDerived _ body => case lookupMapOr [] (qualText (relation h)) tuples of
+    (t :: _) => ice ("the tuple constraint " ++ t.tuplePath.declName.name ++ " as a table CHECK of the derived relation "
+                     ++ qualText (relation h) ++ " (Check.Schema admits a tuple constraint over a base relation alone)")
+    [] =>
+     let env = MkEnv cat (schemaText (schema (relation h))) NoAtoms Missing Missing emptyMap emptyMap Missing at in
+     andThen (buildRelExpr (under env [AtKey "definition", AtKey "body"]) [] [] (Declared h) body) (\sh => andThen (flatRel sh) (\o => case atHeading h o of
       Found r => Done (MkRelationIR (relation h) h ks (Intensional r) at [])
       Missing => ice ("derived relation " ++ qualText (relation h) ++ " computes another heading")))
 
@@ -1646,11 +1665,12 @@ export
 buildLogical : CheckedSchema -> CheckedPolicies -> AdmittedPrograms -> CheckedBindings -> Outcome LogicalSet
 buildLogical cs _ ap cb =
   let desc = checkedDesc cs
-      nodes = declNodes desc in
+      nodes = declNodes desc
+      order = inclusionOrderOf cs in
   andThen (catalogOf desc) (\cat =>
     andThen (gatherAll (buildRelation cat (tuplesByRelation cs)) (mapVals (catRelations cat))) (\rels =>
       andThen (gatherAll (query cat nodes) (admittedQueries ap)) (\qs =>
-        andThen (gatherAll (write cat nodes) (admittedWrites ap)) (\ws =>
+        andThen (gatherAll (write cat order nodes) (admittedWrites ap)) (\ws =>
           andThen (gatherAll (\(layer, at, p) => buildPolicy cat layer at p) (policyNodes desc)) (\ps =>
             Done (MkLogicalSet rels (map ReadLogical qs ++ map WriteLogical ws) ps (principalsOf desc) cb))))))
   where
@@ -1658,8 +1678,8 @@ buildLogical cs _ ap cb =
     nodeOf nodes k = lookupMapOr [] k nodes
     query : Catalog -> TotalMap String JsonPath -> AdmittedQuery -> Outcome ReadIR
     query cat nodes q = buildQuery cat q.path (nodeOf nodes ("queries/" ++ nameText q.desc.name)) q.desc
-    write : Catalog -> TotalMap String JsonPath -> AdmittedWrite -> Outcome WriteIR
-    write cat nodes w = buildWrite cat w.path (nodeOf nodes ("updatePrograms/" ++ nameText w.desc.name)) w.desc
+    write : Catalog -> InclusionOrder -> TotalMap String JsonPath -> AdmittedWrite -> Outcome WriteIR
+    write cat order nodes w = buildWrite cat order w.path (nodeOf nodes ("updatePrograms/" ++ nameText w.desc.name)) w.desc
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The installation's spelling of catalogue names
