@@ -13,6 +13,7 @@ module Grizzle.Refusal
 
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.UserName
 import Grizzle.PgAxiom
 import Grizzle.TypeSpelling
 import Grizzle.Desc.Ast
@@ -406,13 +407,11 @@ data McpFault : Type where
 
 ||| Why an MCP endpoint's SQL tool is refused: its name is another tool's of the endpoint (a program's, or another SQL
 ||| tool's); or its audit is a query, or a program whose parameters are not one relation of one text
-||| attribute; or its login reads a relation by a claim-bound entry, whose claims an agent's statement would choose itself
-||| (a psql login's entries take the claims as arguments, a trusted reader's; an SQL tool's statement passes any).
+||| attribute.
 public export
 data SqlToolFault : Type where
   SqlToolNamedTwice : SqlToolFault
   SqlToolAuditUnshaped : (program : DeclPath) -> SqlToolFault
-  SqlToolClaimBound : (principal : DeclPath) -> (relation : QualName) -> SqlToolFault
 
 ||| Why a principal's release of a relation is refused: it names a base relation (a base relation is read through a
 ||| policy, never released); or a relation the principal's Read policy already reads (one read, one grant); or it is guarded and the principal writes a relation the released body reads, so its
@@ -1339,6 +1338,9 @@ data RefusalKind : Type where
   FlowRefused : (flow : Name) -> (refusal : FlowRefusal) -> RefusalKind
   ||| A principal's release of a relation that cannot be granted as declared.
   ReleaseRefused : (principal : DeclPath) -> (relation : QualName) -> (fault : ReleaseFault) -> RefusalKind
+  ||| A psql login's principal whose read of a relation is bound to a claim (`attribute = claims.field`). A psql caller's
+  ||| claims are unverified (no token), so the surface never takes one as an argument: the entry is not generated.
+  PsqlReadClaimBound : (principal : DeclPath) -> (relation : QualName) -> (claims : QualName) -> (field : UserName) -> RefusalKind
   ||| A route or tool calling a program its endpoint's principal does not name (no read or update entry of it).
   EndpointProgramOutsidePrincipal : (endpoint : DeclPath) -> (principal : DeclPath) -> (program : DeclPath) -> RefusalKind
   ||| An endpoint whose login role does not hold its principal.
@@ -1527,6 +1529,7 @@ data RefusalTag : Type where
   TagSqlToolRefused : RefusalTag
   TagFlowRefused : RefusalTag
   TagReleaseRefused : RefusalTag
+  TagPsqlReadClaimBound : RefusalTag
   TagBoundQueryRefused : RefusalTag
   TagDropNotAuthorized : RefusalTag
   TagDropUnused : RefusalTag
@@ -1659,6 +1662,7 @@ tagCode TagMcpRefused = MkBelow32 806 Refl
 tagCode TagSqlToolRefused = MkBelow32 805 Refl
 tagCode TagFlowRefused = MkBelow32 810 Refl
 tagCode TagReleaseRefused = MkBelow32 714 Refl
+tagCode TagPsqlReadClaimBound = MkBelow32 715 Refl
 tagCode TagBoundQueryRefused = MkBelow32 501 Refl
 tagCode TagDropNotAuthorized = MkBelow32 1001 Refl
 tagCode TagDropUnused = MkBelow32 1003 Refl
@@ -1792,6 +1796,7 @@ codeOwner 709 = OwnedBy TagAppToolWrites
 codeOwner 712 = OwnedBy TagClaimNotDeclared
 codeOwner 713 = OwnedBy TagClaimsNotHeld
 codeOwner 714 = OwnedBy TagReleaseRefused
+codeOwner 715 = OwnedBy TagPsqlReadClaimBound
 codeOwner 802 = OwnedBy TagEndpointProgramOutsidePrincipal
 codeOwner 803 = OwnedBy TagEndpointPrincipalNotInLogin
 codeOwner 804 = OwnedBy TagRoutePath
@@ -1929,6 +1934,7 @@ codesDistinct TagMcpRefused = Refl
 codesDistinct TagSqlToolRefused = Refl
 codesDistinct TagFlowRefused = Refl
 codesDistinct TagReleaseRefused = Refl
+codesDistinct TagPsqlReadClaimBound = Refl
 codesDistinct TagBoundQueryRefused = Refl
 codesDistinct TagDropNotAuthorized = Refl
 codesDistinct TagDropUnused = Refl
@@ -2065,6 +2071,7 @@ outsideCliBand TagMcpRefused = Refl
 outsideCliBand TagSqlToolRefused = Refl
 outsideCliBand TagFlowRefused = Refl
 outsideCliBand TagReleaseRefused = Refl
+outsideCliBand TagPsqlReadClaimBound = Refl
 outsideCliBand TagBoundQueryRefused = Refl
 outsideCliBand TagDropNotAuthorized = Refl
 outsideCliBand TagDropUnused = Refl
@@ -2198,6 +2205,7 @@ refusalTag (McpRefused _ _) = TagMcpRefused
 refusalTag (SqlToolRefused _ _ _) = TagSqlToolRefused
 refusalTag (FlowRefused _ _) = TagFlowRefused
 refusalTag (ReleaseRefused _ _ _) = TagReleaseRefused
+refusalTag (PsqlReadClaimBound _ _ _ _) = TagPsqlReadClaimBound
 refusalTag (BoundQueryRefused _ _) = TagBoundQueryRefused
 refusalTag (DropNotAuthorized _) = TagDropNotAuthorized
 refusalTag (DropUnused _) = TagDropUnused

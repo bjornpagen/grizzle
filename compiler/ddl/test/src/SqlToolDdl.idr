@@ -84,12 +84,11 @@ ddl pg installer i =
       andThen (schemaObjects (schemaOf ls) book render (MkIndexPlan []) sp) (\os =>
       andThen (buildViews ls (impliedByBase ls)) (\views =>
       andThen (readerObjects (schemaOf ls) installer AdviceOff render (relationsIR ls) views) (\reader =>
-      andThen (readerEntries (relationsIR ls) views) (\entries =>
       mapOutcome (\tools =>
           concatMap statements (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables
                                 ++ map DbForeignKey os.foreignKeys)
           ++ concatMap statements reader ++ concatMap statements tools)
-        (sqlToolObjects _ r entries (endpoints (bindingsOf ls))))))))))))
+        (sqlToolObjects (schemaOf ls) r (endpoints (bindingsOf ls)))))))))))
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)

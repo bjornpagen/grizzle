@@ -6,10 +6,10 @@
 ||| The surface is a function of the principals' typed views (Access.Views, built once from the checked policies and
 ||| the logical set), so it holds exactly the reads the policies grant and keeps no list of its own. Each principal's
 ||| read of a relation (`ReadGranted cols rows`) is one entry in the reader schema, named `<principal>__<relation>`:
-||| a STABLE SQL function returning its granted columns, SECURITY DEFINER owned by the reader owner. A read of every
-||| row takes no argument; a read bound to the caller's claims takes one typed argument per claim field its bindings
-||| name, and returns the rows whose bound attributes equal them. The claim arguments are typed entries, not an
-||| isolation boundary: the psql login is a trusted reader whose boundary is that it writes nothing.
+||| a STABLE SQL function of no argument returning its granted columns of every row, SECURITY DEFINER owned by the reader
+||| owner. A psql caller holds no verified claim (no token reaches a psql session), so no entry takes a claim, as an
+||| argument or otherwise: a psql login's principal whose read is bound to a claim is refused at generate
+||| (PsqlReadClaimBound, GZ0715), naming the relation and the claim, and its entry is never made.
 |||
 ||| The two roles' privileges are what their kinds allow: the reader owner (NOLOGIN, NOINHERIT, NOBYPASSRLS) holds
 ||| SELECT on exactly the columns some entry reads, USAGE on their schemas and a FOR SELECT policy USING true on their
@@ -62,14 +62,6 @@ import Grizzle.Schema.Names
 -- ---------------------------------------------------------------------------------------------------------------
 -- Entries
 
-||| The rows an entry returns: every row of its relation, or those whose bound attributes equal the claim arguments
-||| (each binding's argument the claim it names, by its (ClaimSpec r); the arguments are the bindings' distinct claims, in
-||| order, each typed as its claim is declared).
-public export
-data EntryRows : (0 r : Roster) -> Type where
-  AllRows : (EntryRows r)
-  ByClaims : (args : NonEmpty (ClaimSpec r)) -> (bindings : NonEmpty (ClaimBinding r)) -> (EntryRows r)
-
 ||| One principal's read of one relation, as the psql login reads it.
 public export
 record ReaderEntry (0 sch : CheckedSchema) where
@@ -77,18 +69,9 @@ record ReaderEntry (0 sch : CheckedSchema) where
   principal : DeclPath
   relation : RelationIR sch
   columns : NonEmpty (Attribute (rosterOf (envOf sch)))
-  rows : (EntryRows (rosterOf (envOf sch)))
 
 ice : Fault -> Outcome a
 ice f = Internal (MkIce InDdlReader f)
-
--- The distinct claims of the bindings, in first-binding order.
-claimArgs : NonEmpty (ClaimBinding r) -> NonEmpty (ClaimSpec r)
-claimArgs (MkNonEmpty b bs) = MkNonEmpty b.claim (go [b.claim] bs)
-  where
-    go : List (ClaimSpec r) -> List (ClaimBinding r) -> List (ClaimSpec r)
-    go _ [] = []
-    go seen (x :: xs) = if elem x.claim seen then go seen xs else x.claim :: go (x.claim :: seen) xs
 
 -- The granted columns as the relation's attributes, in the grant's order; an attribute the relation lacks is the
 -- pipeline's own error (the views were built from this logical set).
@@ -106,10 +89,11 @@ grantedColumns r cs = case attrs cs of
       (Found a, Found as) => Found (a :: as)
       _ => Missing
 
-||| Every principal's read of every relation, one entry each, read off the principals' typed views.
+||| Every read of every relation by a principal some psql login serves (`served`), one entry each, read off the
+||| principals' typed views; each such read bound to a claim refused (GZ0715), every refusal gathered.
 export
-readerEntries : {sch : CheckedSchema} -> List (RelationIR sch) -> (PolicyViews (rosterOf (envOf sch))) -> Outcome (List (ReaderEntry sch))
-readerEntries rels views = mapOutcome concat (gatherAll principal (principalPolicies views))
+readerEntries : {sch : CheckedSchema} -> List DeclPath -> List (RelationIR sch) -> (PolicyViews (rosterOf (envOf sch))) -> Outcome (List (ReaderEntry sch))
+readerEntries served rels views = mapOutcome concat (gatherAll principal (filter (\(p, _) => elem p served) (principalPolicies views)))
   where
     entry : DeclPath -> (QualName, (RelationPolicy (rosterOf (envOf sch)))) -> Outcome (List (ReaderEntry sch))
     entry p (q, pol) = case policyRead pol of
@@ -121,9 +105,11 @@ readerEntries rels views = mapOutcome concat (gatherAll principal (principalPoli
       ReadThroughImport _ => Done []
       ReadGranted cs vr => case findFirst (\r => relationName r == q) rels of
         Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
-        Found r => andThen (grantedColumns r cs) (\cols => Done [MkReaderEntry p r cols (case vr of
-          EveryRow => AllRows
-          ClaimBound bs => ByClaims (claimArgs bs) bs)])
+        Found r => case vr of
+          EveryRow => andThen (grantedColumns r cs) (\cols => Done [MkReaderEntry p r cols])
+          ClaimBound (MkNonEmpty b bs) =>
+            Refused (neMap (\x => MkRefusal (InDescription (relationAt r)) (PsqlReadClaimBound p q (claimDeclaration x.claim) (claimField x.claim)))
+                           (MkNonEmpty b bs))
     principal : (DeclPath, List (QualName, (RelationPolicy (rosterOf (envOf sch))))) -> Outcome (List (ReaderEntry sch))
     principal (p, pols) = mapOutcome concat (gatherAll (entry p) pols)
 
@@ -235,73 +221,27 @@ export
 guardCall : {0 p : Nat} -> RootName -> SqlExpr p NotNull
 guardCall root = EFnCall (Installed (Named (guardName root))) []
 
--- An entry's argument: `p_<n>` (Name's parameter form, which no author's column can be), typed as its claim is
--- declared.
-argParam : RosterSpell r -> SqlNames -> (Nat, ClaimSpec r) -> FnParam
-argParam sp names (i, c) = MkFnParam (spell (ParamName (cast i))) (sqlTypeOf sp names (claimType c))
-
--- How many arguments an entry's function takes: one per claim its rows are bound by, none for every row.
-entryArity : (EntryRows r) -> Nat
-entryArity AllRows = 0
-entryArity (ByClaims args _) = length (neToList args)
-
--- An entry's arguments from the i-th on, one per claim, in order.
-argParams : RosterSpell r -> SqlNames -> Nat -> List (ClaimSpec r) -> List FnParam
-argParams _ _ _ [] = []
-argParams sp names i (c :: cs) = argParam sp names (i, c) :: argParams sp names (S i) cs
-
-argParamsLength : (sp : RosterSpell r) -> (names : SqlNames) -> (i : Nat) -> (cs : List (ClaimSpec r)) -> length (argParams sp names i cs) = length cs
-argParamsLength _ _ _ [] = Refl
-argParamsLength sp names i (_ :: cs) = cong S (argParamsLength sp names (S i) cs)
-
--- An entry's arguments, as many as its arity.
-entryParams : RosterSpell r -> SqlNames -> EntryRows r -> List FnParam
-entryParams _ _ AllRows = []
-entryParams sp names (ByClaims args _) = argParams sp names 0 (neToList args)
-
-entryParamsLength : (sp : RosterSpell r) -> (names : SqlNames) -> (rows : EntryRows r) -> length (entryParams sp names rows) = entryArity rows
-entryParamsLength _ _ AllRows = Refl
-entryParamsLength sp names (ByClaims args _) = argParamsLength sp names 0 (neToList args)
-
--- The argument a binding compares its attribute to: the position of its claim among the arguments.
-argIndex : (args : NonEmpty (ClaimSpec r)) -> (ClaimBinding r) -> Outcome (Fin (length (neToList args)))
-argIndex args b = go (neToList args)
-  where
-    go : (cs : List (ClaimSpec r)) -> Outcome (Fin (length cs))
-    go [] = ice (Missed (LookupMember MParameter WholeInstallation))
-    go (c :: cs) = if c == b.claim then Done FZ else mapOutcome FS (go cs)
-
--- An entry's SELECT: its columns of its relation (alias catAlias 0), where the guard holds and its rows' conjunction
--- over its arguments.
-entrySelect : {sch : CheckedSchema} -> RootName -> (CatalogRender (rosterOf (envOf sch))) -> (e : ReaderEntry sch) -> Outcome (SelectStmt (entryArity e.rows))
+-- An entry's SELECT: its columns of its relation (alias catAlias 0), every row, where the guard holds.
+entrySelect : {sch : CheckedSchema} -> RootName -> (CatalogRender (rosterOf (envOf sch))) -> (e : ReaderEntry sch) -> SelectStmt 0
 entrySelect root cat e =
   let alias = catAlias cat 0
       items = neMap (\a => SelectExpr (col alias (attributeName a)) (Labelled (catAttribute cat (attributeName a)))) e.columns
-  in andThen (whereOf alias e.rows) (\w =>
-     Done (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (toList1 items) [FromTable (Named (catTable cat (relationName e.relation))) alias]
-                                                             w [] NoHaving))
-                        [] NoLimit NoOffset))
+  in MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (toList1 items) [FromTable (Named (catTable cat (relationName e.relation))) alias]
+                                                (whereHolds (guardCall root)) [] NoHaving))
+                   [] NoLimit NoOffset
   where
     col : {0 a : Nat} -> SqlIdent -> AttrName -> SqlExpr a NotNull
     col alias n = ECol alias (catAttribute cat n)
     toList1 : NonEmpty x -> List1 x
     toList1 (MkNonEmpty x xs) = x ::: xs
-    whereOf : SqlIdent -> (rows : (EntryRows (rosterOf (envOf sch)))) -> Outcome (WhereClause (entryArity rows))
-    whereOf _ AllRows = Done (whereHolds (guardCall root))
-    whereOf alias (ByClaims args (MkNonEmpty b bs)) =
-      andThen (eq b) (\first => mapOutcome (\rest => whereHolds (foldl (EBinOp OpAnd) (guardCall root) (first :: rest)))
-                                            (gatherAll eq bs))
-      where
-        eq : (ClaimBinding (rosterOf (envOf sch))) -> Outcome (SqlExpr (length (neToList args)) NotNull)
-        eq x = mapOutcome (\i => EBinOp OpEq (col alias x.attribute) (EParam i)) (argIndex args x)
 
--- An entry's function: its arguments (none for every row), its columns as RETURNS TABLE, its SELECT, callable by the
+-- An entry's function: no argument, its columns as RETURNS TABLE, its SELECT, callable by the
 -- declared psql logins whose principals it reads for.
 entryFunction : {sch : CheckedSchema} -> (0 ax : Holds AxNameDataLen) -> AdviceMode -> RootName -> (CatalogRender (rosterOf (envOf sch))) -> NonEmpty PsqlReader -> ReaderEntry sch -> Outcome FunctionObj
 entryFunction _ advice root cat logins e =
   andThen (user e.principal.declName.name) (\p =>
   andThen (user (relationName e.relation).name) (\r =>
-  andThen (entrySelect root cat e) (\q =>
+  let q = entrySelect root cat e in
   andThen (callers (filter (\l => elem e.principal (neToList l.principals)) (neToList logins))) (\cs =>
   let names = sqlNames cat
       result = ResultTable (neMap (\a => MkCompositeField (catAttribute cat (attributeName a))
@@ -310,11 +250,10 @@ entryFunction _ advice root cat logins e =
   in if utf8Length (identText name.name) > cast pgMaxIdentifierBytes
        then Refused (MkNonEmpty (MkRefusal (InDescription (relationAt e.relation))
               (DerivedNameTooLong (relationName e.relation).name (identText name.name))) [])
-     else case decEq (length (entryParams cat.catSpell (sqlNames cat) e.rows) + outColumns result <= 100) True of
-       Yes fits => Done (mintReader name (entryParams cat.catSpell (sqlNames cat) e.rows) result fits (roleRef (ownerObj root))
-                          (replace {p = SelectStmt} (sym (entryParamsLength cat.catSpell (sqlNames cat) e.rows)) q) cs advice)
+     else case decEq (length (the (List FnParam) []) + outColumns result <= 100) True of
+       Yes fits => Done (mintReader name [] result fits (roleRef (ownerObj root)) q cs advice)
        No _ => Refused (MkNonEmpty (MkRefusal (InDescription (relationAt e.relation))
-                 (NotImplemented (ReaderEntryTooWide (identText name.name)))) [])))))
+                 (NotImplemented (ReaderEntryTooWide (identText name.name)))) []))))
   where
     callers : List PsqlReader -> Outcome (NonEmpty (RoleRef PsqlLoginRole))
     callers (l :: ls) = Done (neMap (\x => loginRef root x) (MkNonEmpty l ls))
@@ -326,9 +265,6 @@ readColumns cat = foldl add []
   where
     colsOf : ReaderEntry sch -> List SqlIdent
     colsOf e = map (catAttribute cat . attributeName) (neToList e.columns)
-               ++ (case e.rows of
-                     AllRows => []
-                     ByClaims _ bs => map (\b => catAttribute cat b.attribute) (neToList bs))
     union : List SqlIdent -> List SqlIdent -> List SqlIdent
     union xs [] = xs
     union xs (y :: ys) = if elem y xs then union xs ys else union (xs ++ [y]) ys
@@ -406,4 +342,4 @@ readerObjects : {sch : CheckedSchema} -> (s : CheckedSchema) -> InstallerPrivile
              -> Outcome (List (DbObject ev))
 readerObjects s installer advice cat rels views = andThen (psqlReaders s) (\logins => case logins of
   [] => Done []
-  _ => andThen (readerEntries rels views) (surfaceObjects (schemaAxiom s AxNameDataLen) logins installer advice (schemaRoot (envOf s)) cat))
+  _ => andThen (readerEntries (concatMap (\l => neToList l.principals) logins) rels views) (surfaceObjects (schemaAxiom s AxNameDataLen) logins installer advice (schemaRoot (envOf s)) cat))

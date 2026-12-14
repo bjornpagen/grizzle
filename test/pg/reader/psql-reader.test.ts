@@ -8,7 +8,9 @@
  * CREATEDB, CREATE on the database, owning no pg_catalog function, so it revokes none. Rows seeded, row security enabled
  * on every table; then each check's steps, each its own session of its role.
  *
- * The login reads every claim-free entry and a claim-bound entry's rows of the claim it names; every INSERT, UPDATE,
+ * The login reads every entry of its principal, each a read of every row; no entry reads another principal's
+ * claim-bound rows (none is made, and the table is refused), and a psql login serving a claim-bound read is refused at
+ * generate (GZ0715): a psql caller holds no verified claim, so none is ever an argument. Every INSERT, UPDATE,
  * DELETE, row lock and path around the surface is refused by its privileges even in a session that set its read-only
  * default back. Large objects: under the superuser no psql session creates or writes one (EXECUTE revoked); under the
  * managed administrator every writer refuses a session left read-only (25006), and one that sets the default back can
@@ -56,22 +58,25 @@ const templateBudgetMillis = 30_000
 
 /**
  * The driver the Idris gate builds (compiler/test/tests.list: built) and keeps among its tools, and the descriptions
- * it prints the DDL of: one declaring the psql login `ops` over `visitor` (`Web.psqlLogin("ops", [visitor])`), the same
- * rooted `Mall` (its roles and schemas apart from Web's on a shared cluster), and one declaring none, otherwise the same.
+ * it prints the DDL of: web-reader-auditor.desc, declaring the psql login `ops` over `auditor`, who reads Item and Tag
+ * whole (`visitor`, the site login's principal, reads Note bound to its Session claim), the same rooted `Mall` (its roles
+ * and schemas apart from Web's on a shared cluster), and one declaring no psql login, otherwise the same; and
+ * web-reader.desc, whose psql login `ops` serves `visitor` itself, refused at generate (GZ0715).
  */
 const driver = new URL("../../../compiler/test/build/tools/grizzle-ddl-reader", import.meta.url)
 	.pathname
 const fixtures = {
-	psql: new URL("../../../compiler/ddl/test/reader/web-reader.desc", import.meta.url).pathname,
+	psql: new URL("../../../compiler/ddl/test/reader/web-reader-auditor.desc", import.meta.url).pathname,
+	claimBound: new URL("../../../compiler/ddl/test/reader/web-reader.desc", import.meta.url).pathname,
 	nopsql: new URL("../../../compiler/ddl/test/reader/web-reader-nopsql.desc", import.meta.url)
 		.pathname
 } as const
 
-/** A description the driver prints: web-reader.desc as it stands, rooted `Web` or `Mall`, or the one with no login. */
-type Fixture = "psql" | "mall" | "nopsql"
+/** A description the driver prints: the auditor's, rooted `Web` or `Mall`; the one with no login; the claim-bound one. */
+type Fixture = "psql" | "mall" | "nopsql" | "claimBound"
 
 /**
- * The file of a description: its fixture's, or, rooted `Mall`, web-reader.desc with its root and schema renamed,
+ * The file of a description: its fixture's, or, rooted `Mall`, web-reader-auditor.desc with its root and schema renamed,
  * written in a directory of the scope's own, so no copy of the fixture can drift from it.
  */
 const fixturePath = (
@@ -361,7 +366,7 @@ const tables = [
 /** A claim-free entry's read, as the psql login reads it. */
 const itemsRead = (root: string, answer: string): Step => ({
 	as: "psql",
-	sql: `SELECT id, title FROM "${root}__read"."visitor__Item"() ORDER BY id`,
+	sql: `SELECT id, title FROM "${root}__read"."auditor__Item"() ORDER BY id`,
 	answer
 })
 
@@ -373,23 +378,18 @@ const commonChecks = (installer: Installer, root: string): Readonly<Record<strin
 	"a second claim-free entry reads every row": [
 		{
 			as: "psql",
-			sql: `SELECT item, tag FROM "${root}__read"."visitor__Tag"() ORDER BY item`,
+			sql: `SELECT item, tag FROM "${root}__read"."auditor__Tag"() ORDER BY item`,
 			answer: "i1|red i2|blue"
 		}
 	],
-	"a claim-bound entry reads the rows of the claim it names": [
+	"no entry reads another principal's claim-bound rows: no psql entry is made over a claim-bound read": [
 		{
-			as: "psql",
-			sql: `SELECT owner, body FROM "${root}__read"."visitor__Note"('alice') ORDER BY body`,
-			answer: "alice|a-note-1 alice|a-note-2"
-		}
-	],
-	"the claim-bound entry reads another claim's rows by that claim": [
-		{
-			as: "psql",
-			sql: `SELECT owner, body FROM "${root}__read"."visitor__Note"('bob') ORDER BY body`,
-			answer: "bob|b-note-1"
-		}
+			as: "superuser",
+			sql: `SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = '${root}__read' AND p.proname LIKE '%Note%'`,
+			answer: "0"
+		},
+		{ as: "psql", sql: `SELECT owner, body FROM "${root}__read"."visitor__Note"('bob')`, answer: "fails 42883" },
+		{ as: "psql", sql: `SELECT owner, body FROM "${root}"."Note"`, answer: "fails 42501" }
 	],
 	"an entry reads in a session that set its read-only default back": [
 		{ ...itemsRead(root, everyItem), as: "writing" }
@@ -448,7 +448,7 @@ const commonChecks = (installer: Installer, root: string): Readonly<Record<strin
 	"an INSERT through an entry is refused": [
 		{
 			as: "writing",
-			sql: `INSERT INTO "${root}__read"."visitor__Item" VALUES ('i3', 'x')`,
+			sql: `INSERT INTO "${root}__read"."auditor__Item" VALUES ('i3', 'x')`,
 			answer: "fails 42P01"
 		}
 	],
@@ -474,11 +474,6 @@ const commonChecks = (installer: Installer, root: string): Readonly<Record<strin
 			},
 			{ as: "writing", sql: "SELECT lo_put(4242, 0, 'x')", answer: "fails 42501" },
 			itemsRead(root, "fails GZ003"),
-			{
-				as: "psql",
-				sql: `SELECT owner, body FROM "${root}__read"."visitor__Note"('alice') ORDER BY body`,
-				answer: "fails GZ003"
-			},
 			{ as: "superuser", sql: "SELECT lo_unlink(4242)", answer: "1" },
 			itemsRead(root, everyItem)
 		],
@@ -599,7 +594,7 @@ const stepOn = (
 
 /**
  * Each check, step by step, on a fresh clone of its installer's surface: the psql login reads every claim-free entry
- * and the claim-bound entry's rows of the claim it names; every write, row lock and path around the surface is refused
+ * and no claim-bound row of another principal; every write, row lock and path around the surface is refused
  * by privileges; no large object is written but by a session of the managed installation's login that set its default
  * back, after which every entry refuses until the object is removed; a principal's own role reads no row more than
  * its own policy grants after the install.
@@ -638,7 +633,7 @@ export const thePsqlLoginReadsAndWritesNothing = property.exhaust(
 			kind: "specification",
 			name: "PostgreSQL's privilege and read-only checks against the surface's grants and settings, and the seeded rows"
 		},
-		box: "every claim-free and claim-bound entry read, every write, row lock, large-object writer and path around the surface on each table of web-reader.desc, under the bootstrap superuser and a managed administrator",
+		box: "every entry read, no claim-bound read, every write, row lock, large-object writer and path around the surface on each table of web-reader.desc, under the bootstrap superuser and a managed administrator",
 		kept: [],
 		kills: []
 	}
@@ -686,6 +681,38 @@ export const aManagedInstallerGetsTheSurfaceWithoutTheCatalogRevoke = property.e
 			name: "Ddl.Reader's surface under each installer"
 		},
 		box: "the fixture under both installers, the psql login declared",
+		kept: [],
+		kills: []
+	}
+)
+
+/**
+ * A psql login whose principal reads a relation bound to a claim is refused at generate, under either installer: the
+ * driver prints the refusal GZ0715 naming the principal, Note and its claim Session.sub, and no DDL, so no entry ever
+ * takes a claim a psql caller would choose (the hole: an entry that took the claim as its argument read any principal's
+ * rows by naming them).
+ */
+export const aPsqlLoginServingAClaimBoundReadIsRefusedAtGenerate = property.exhaust(
+	finite((source) => source.draw(element(["web-reader.desc, ops serving visitor's claim-bound Note"]))),
+	{
+		needs: {},
+		situations: [],
+		check: () => () =>
+			Effect.map(
+				Effect.all([printed("managed", "claimBound"), printed("superuser", "claimBound")]),
+				(outs) => {
+					for (const { stdout, status } of outs) {
+						assert.notEqual(status, 0, `the claim-bound psql read is refused: ${stdout}`)
+						assert.ok(
+							Str.includes("GZ0715")(stdout) && Str.includes("Note")(stdout) && Str.includes("Session.sub")(stdout),
+							`GZ0715 naming Note and Session.sub: ${stdout}`
+						)
+						assert.ok(!Str.includes("CREATE FUNCTION")(stdout), `no DDL is printed: ${stdout}`)
+					}
+				}
+			),
+		oracle: { kind: "specification", name: "Ddl.Reader's refusal of a claim-bound psql read (GZ0715)" },
+		box: "web-reader.desc under both installers: its psql login serving a claim-bound read",
 		kept: [],
 		kills: []
 	}

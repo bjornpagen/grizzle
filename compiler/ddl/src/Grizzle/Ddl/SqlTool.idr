@@ -5,9 +5,8 @@
 ||| What the agent's statements can reach is what the login can: the login is a psql login (Ddl.Reader), LOGIN and a
 ||| member of no role, so neither SET ROLE nor RESET ROLE reaches a grant it lacks, and its grants are its principals'
 ||| reader entries alone. The function is SECURITY INVOKER (each statement runs as the login), STABLE (PostgreSQL refuses
-||| every command that is not read-only inside it), and EXECUTE is the login's alone. A login whose principals read a
-||| relation bound to their claims is refused the tool (SqlToolClaimBound): a reader entry takes its claims as
-||| arguments, which an agent's statement chooses itself, so a claim-bound read is no boundary under ad-hoc SQL.
+||| every command that is not read-only inside it), and EXECUTE is the login's alone. No reader entry takes a claim (a
+||| psql login's claim-bound read is refused at generate, GZ0715), so an agent's statement chooses no claim.
 module Grizzle.Ddl.SqlTool
 
 import Data.List
@@ -44,40 +43,20 @@ loginUser q = case userName q.name of
 loginRole : RootName -> UserName -> RoleRef PsqlLoginRole
 loginRole = psqlLoginRef
 
--- A claim-bound entry of one of the login's principals, refused at the endpoint.
-claimBound : {sch : CheckedSchema} -> DeclPath -> Name -> List DeclPath -> List (ReaderEntry sch) -> List Refusal
-claimBound ep tool principals = concatMap one
-  where
-    one : ReaderEntry sch -> List Refusal
-    one e = case e.rows of
-      AllRows => []
-      ByClaims _ _ => if elem e.principal principals
-                        then [MkRefusal (InDescription (relationAt e.relation)) (SqlToolRefused ep tool (SqlToolClaimBound e.principal (relationName e.relation)))]
-                        else []
-
 ||| One SQL tool's cursor function, or its refusals: callable by its psql login alone, its budget the tool's.
 export
-sqlToolFunction : {sch : CheckedSchema} -> (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> RootName -> List (ReaderEntry sch) -> DeclPath -> CheckedSqlTool s pol progs -> Outcome FunctionObj
-sqlToolFunction s root entries ep t =
+sqlToolFunction : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> RootName -> CheckedSqlTool s pol progs -> Outcome FunctionObj
+sqlToolFunction s root t =
   let login = declName (envOf s) t.login in
   andThen (loginUser login) (\u =>
-  andThen (toolName login) (\tool =>
-  case claimBound ep tool (map (declPath (envOf s)) (neToList (psqlLoginPrincipals s t.login))) entries of
-    [] => case isItSucc (integerToNat t.budget.value) of
+    case isItSucc (integerToNat t.budget.value) of
       Yes positive => Done (mintCursor (spellIn (ReaderSchema root) (SqlToolFn u)) (integerToNat t.budget.value) positive (loginRole root u))
-      No _ => ice (Unadmitted (AdmittedName (SubjectDecl (declPath (envOf s) t.login))))
-    (r :: rs) => Refused (MkNonEmpty r rs)))
-  where
-    -- The tool's name, its login's (a declared name, never empty).
-    toolName : QualName -> Outcome Name
-    toolName q = case mkName q.name of
-      IsName n => Done n
-      EmptyName => ice (Unadmitted (AdmittedName (SubjectDecl (declPath (envOf s) t.login))))
+      No _ => ice (Unadmitted (AdmittedName (SubjectDecl (declPath (envOf s) t.login)))))
 
 ||| Every SQL tool's cursor function of the checked endpoints, every refusal gathered.
 export
-sqlToolObjects : {sch : CheckedSchema} -> (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> RootName -> List (ReaderEntry sch) -> List (CheckedEndpoint s pol progs) -> Outcome (List (DbObject ev))
-sqlToolObjects s root entries eps = mapOutcome (map DbFunction . concat) (gatherAll one eps)
+sqlToolObjects : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> RootName -> List (CheckedEndpoint s pol progs) -> Outcome (List (DbObject ev))
+sqlToolObjects s root eps = mapOutcome (map DbFunction . concat) (gatherAll one eps)
   where
     one : CheckedEndpoint s pol progs -> Outcome (List FunctionObj)
-    one e = gatherAll (sqlToolFunction s root entries (declPath (envOf s) (endpointDecl e))) (endpointSqlTools e)
+    one e = gatherAll (sqlToolFunction s root) (endpointSqlTools e)

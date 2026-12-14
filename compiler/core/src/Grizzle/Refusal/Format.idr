@@ -7,6 +7,7 @@ module Grizzle.Refusal.Format
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
+import Grizzle.UserName
 import Grizzle.TypeSpelling
 import Grizzle.Refusal
 import Grizzle.PgAxiom
@@ -1192,9 +1193,6 @@ refusalDoc (RoutePath e p (GetParamUnbound n)) =
   declDoc e <+> "'s GET leaves " <+> Shown n.text <+> " of " <+> declDoc p <+> " unbound, and a GET has no body; bind it in the path, or use a POST"
 refusalDoc (SqlToolRefused e t SqlToolNamedTwice) =
   declDoc e <+> "'s SQL tool " <+> Shown t.text <+> " has another tool's name; name each tool of an endpoint once"
-refusalDoc (SqlToolRefused e t (SqlToolClaimBound p r)) =
-  declDoc e <+> "'s SQL tool " <+> Shown t.text <+> " runs under a login whose principal " <+> declDoc p <+> " reads " <+> qual r
-    <+> " bound to its claims, which an agent's statement would choose itself; give the tool a login whose principals read whole relations"
 refusalDoc (McpRefused e f) = mcpDoc e f
 refusalDoc (SqlToolRefused e t (SqlToolAuditUnshaped p)) =
   declDoc e <+> "'s SQL tool " <+> Shown t.text <+> " is audited by " <+> declDoc p
@@ -1203,6 +1201,9 @@ refusalDoc (MutableUnderWriteOnceGroup r g) =
   qual r <+> " is mutable under the write-once lock group " <+> qual g <+> ", whose first insert of a key is its only one; declare it insert-only"
 refusalDoc (ErasureRefused f) = erasureDoc f
 refusalDoc (BoundQueryRefused q f) = "the bound query " <+> named q <+> " " <+> boundQueryDoc f
+refusalDoc (PsqlReadClaimBound p r c field) =
+  declDoc p <+> " reads " <+> qual r <+> " bound to the claim " <+> quoted (c.name ++ "." ++ userNameText field)
+    <+> ", and a psql login holds no verified claim, so no psql entry reads it; give the psql login a principal that reads whole relations"
 refusalDoc (ReleaseRefused p r ReleaseOfBase) =
   declDoc p <+> " releases " <+> qual r <+> ", a base relation; a base relation is read through a policy, and only a derived relation is released"
 refusalDoc (ReleaseRefused p r ReleaseBesidePolicy) =
