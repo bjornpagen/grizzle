@@ -162,21 +162,10 @@ boundOfBytes : ByteBound -> Bits64
 boundOfBytes NoByteBound = varlenaMax
 boundOfBytes (AtMostBytes n) = cast n
 
-bytesOfDesc : ByteBoundDesc -> ByteBound
-bytesOfDesc BytesUnbounded = NoByteBound
-bytesOfDesc (BytesAtMost n) = AtMostBytes (integerToNat (cast n.value))
+||| An attribute's wire type: its scalar type, and the bound and content its admission recorded (Check.Program).
+attributeWire : (Attribute, WireFacts) -> WireType
+attributeWire (a, w) = MkWireType a.attributeTy (wireBytes w) (wireContent w)
 
-||| A type node's wire type: the catalogue's type of it (typeIn), its byte bound and content.
-descType : CheckedSchema -> JsonPath -> TypeDesc -> Outcome WireType
-descType cs p t = mapOutcome (\ty => MkWireType ty (bytesOf t) (contentOf t)) (typeIn cs p t)
-  where
-    bytesOf : TypeDesc -> ByteBound
-    bytesOf (TypeText _ b) = bytesOfDesc b
-    bytesOf (TypeBytea b _) = bytesOfDesc b
-    bytesOf _ = NoByteBound
-    contentOf : TypeDesc -> ByteContent
-    contentOf (TypeBytea _ c) = c
-    contentOf _ = ContentOpaque
 
 ||| What a byte string's facts say its bytes are: valid UTF-8 or any bytes (every other type's, any).
 contentOfFacts : TypeFacts -> ByteContent
@@ -289,90 +278,11 @@ claimWireOf env c = andThen (wireOf env [] (MkWireType (claimType c) NoByteBound
 -- ---------------------------------------------------------------------------------------------------------------
 -- One read's result wires, from the attributes its projection names
 
-||| What a result column's wire is read off: a declared wire type (a base relation's column's, from the catalogue, a
-||| relation parameter's field's, from its type node, or a values or recursive body's declared heading's), or none, for
-||| a column whose value the read computes (a term, a literal, a parameter, a count or an aggregate, or an attribute of
-||| a source no declaration types here), whose wire is its IR type's at no byte bound (a computed text is bounded by
-||| varlena alone).
-public export
-data ResultWire = StatedWire WireType | ComputedWire
+||| A heading's wires, in the heading's order, each attribute's from the wire facts its admission recorded beside it (a
+||| computed column's none: its type's alone, a text bounded by varlena only).
+headingWires : WireEnv -> JsonPath -> List (Attribute, WireFacts) -> Outcome (List (PropKey, Wire))
+headingWires env at aws = traverseO (\aw => mapOutcome (\w => (propKey (userNameText (fst aw).attributeName), w)) (wireOf env at (attributeWire aw))) aws
 
--- Two arms' wires for one column: the first's where both state it alike; otherwise the computed wire, which decodes
--- either arm's values (no byte bound narrower than varlena's).
-joinWire : ResultWire -> ResultWire -> ResultWire
-joinWire (StatedWire a) (StatedWire b) =
-  if a.ty == b.ty && sameBytes a.bytes b.bytes && sameContent a.content b.content then StatedWire a else ComputedWire
-  where
-    sameBytes : ByteBound -> ByteBound -> Bool
-    sameBytes NoByteBound NoByteBound = True
-    sameBytes (AtMostBytes m) (AtMostBytes n) = m == n
-    sameBytes _ _ = False
-    sameContent : ByteContent -> ByteContent -> Bool
-    sameContent ContentOpaque ContentOpaque = True
-    sameContent ContentUtf8 ContentUtf8 = True
-    sameContent _ _ = False
-joinWire _ _ = ComputedWire
-
-||| A read's result wires, by result attribute name, read off its whole relation expression: an order, a take, a
-||| nearest, a page and a nest answer their input's columns; a union of rules answers one wire per attribute, the arms'
-||| joined (joinWire); a values or recursive body its declared heading's. The result's names and order are its heading's
-||| (the IR's); only the byte bounds a wire carries are read here, until the IR's attributes carry them.
-outputTypes : CheckedSchema -> JsonPath -> QueryDesc -> Outcome (List (String, ResultWire))
-outputTypes cs p q = bodyWires (p ++ [AtKey "body"]) q.body
-  where
-    stated : JsonPath -> NonEmpty AttributeDesc -> Outcome (List (String, ResultWire))
-    stated at h = traverseO (\(MkAttribute an t) => mapOutcome (\w => (an.text, StatedWire w)) (descType cs at t)) (neToList h)
-
-    atomTypes : AtomDesc -> Outcome (List (String, WireType))
-    atomTypes a = case a.source of
-      SourceRelation n => case lookupDecl cs DeclRelation n.text of
-        Found r => Done (map (\c => (userNameText (columnName c), columnWireType c)) (neToList (columns r)))
-        Missing => Done []
-      SourceRelationParam n => case findFirst (\x => x.name == n) q.params of
-        Found (MkParam _ (ParamRelation h)) =>
-          traverseO (\(MkAttribute an t) => mapOutcome (\w => (an.text, w)) (descType cs p t)) (neToList h)
-        _ => Done []
-      _ => Done []
-
-    column : RuleDesc -> JsonPath -> ProjectedDesc -> Outcome (String, ResultWire)
-    column r at pr = case pr.head of
-      HeadTerm (ExprAttribute i a) => case indexList i.value r.atoms of
-        Found atom => mapOutcome (\ts => (pr.name.text, case lookup a.text ts of
-            Just t => StatedWire t
-            Nothing => ComputedWire)) (atomTypes atom)
-        Missing => ice (PastItsEnd MAtom (SubjectNode at))
-      _ => Done (pr.name.text, ComputedWire)
-
-    arm : JsonPath -> RuleDesc -> Outcome (List (String, ResultWire))
-    arm at r = traverseO (column r at) (neToList r.projection)
-
-    joined : List (String, ResultWire) -> List (String, ResultWire) -> List (String, ResultWire)
-    joined first ts = map (\(n, w) => (n, case lookup n ts of { Just v => joinWire w v; Nothing => ComputedWire })) first
-
-    arms : JsonPath -> Nat -> List (String, ResultWire) -> List RuleDesc -> Outcome (List (String, ResultWire))
-    arms _ _ acc [] = Done acc
-    arms at j acc (r :: rs) = andThen (arm (at ++ [AtKey "arms", AtIndex j]) r) (\ts => arms at (S j) (joined acc ts) rs)
-
-    bodyWires : JsonPath -> RelationExprDesc -> Outcome (List (String, ResultWire))
-    bodyWires at (RelRules (MkNonEmpty r rs)) = andThen (arm (at ++ [AtKey "arms", AtIndex 0]) r) (\first => arms at 1 first rs)
-    bodyWires at (RelValues h _) = stated (at ++ [AtKey "heading"]) h
-    bodyWires at (RelRecursive h _ _) = stated (at ++ [AtKey "heading"]) h
-    bodyWires at (RelNest input _ _ _) = bodyWires (at ++ [AtKey "input"]) input
-    bodyWires at (RelOrder input _) = bodyWires (at ++ [AtKey "input"]) input
-    bodyWires at (RelTake input _) = bodyWires (at ++ [AtKey "input"]) input
-    bodyWires at (RelNearest input _ _) = bodyWires (at ++ [AtKey "input"]) input
-    bodyWires at (RelPage input _ _) = bodyWires (at ++ [AtKey "input"]) input
-
-||| A heading's wires, in the heading's order (the IR's), each attribute's from its result wire (by its name): a stated
-||| wire type's, or a computed column's IR type at no byte bound.
-headingWires : WireEnv -> JsonPath -> List (String, ResultWire) -> Heading -> Outcome (List (PropKey, Wire))
-headingWires env at declared h = traverseO one h.attributes
-  where
-    one : Attribute -> Outcome (PropKey, Wire)
-    one a = case lookup (userNameText a.attributeName) declared of
-      Just (StatedWire t) => mapOutcome (\w => (propKey (userNameText a.attributeName), w)) (wireOf env at t)
-      Just ComputedWire => mapOutcome (\w => (propKey (userNameText a.attributeName), w)) (wireOf env at (MkWireType a.attributeTy NoByteBound ContentOpaque))
-      Nothing => ice (Missed (LookupMember MAttribute WholeInstallation))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- ---------------------------------------------------------------------------------------------------------------
@@ -408,20 +318,12 @@ spellingOf cs cb =
 
 ||| A read's input, in its IR parameters' order: each scalar parameter's member and wire, each relation parameter's
 ||| fields in its heading's order (the order the planner binds its arrays, one a field).
-inputOf : CheckedSchema -> WireEnv -> JsonPath -> List ParamDesc -> List ParamSpec -> Outcome (List InputMember)
-inputOf cs env at params ps = traverseO one ps
+inputOf : WireEnv -> JsonPath -> List ParamWire -> Outcome (List InputMember)
+inputOf env at ps = traverseO one ps
   where
-    declared : String -> Lookup ParamTypeDesc
-    declared n = mapLookup (.type) (findFirst (\x => x.name.text == n) params)
-    one : ParamSpec -> Outcome InputMember
-    one (ScalarParam n _) = case declared n of
-      Found (ParamScalar t) => mapOutcome (FieldInput (propKey n)) (andThen (descType cs at t) (wireOf env at))
-      _ => ice (Missed (LookupMember MParameter (SubjectNode at)))
-    one (RowsParam n h) = case declared n of
-      Found (ParamRelation as) =>
-        andThen (traverseO (\(MkAttribute an t) => mapOutcome (\w => (an.text, w)) (descType cs at t)) (neToList as)) (\ts =>
-          mapOutcome (RowsInput (propKey n)) (headingWires env at (map (\(an, t) => (an, StatedWire t)) ts) h))
-      _ => ice (Missed (LookupMember MParameter (SubjectNode at)))
+    one : ParamWire -> Outcome InputMember
+    one (ScalarWire n ty w) = mapOutcome (FieldInput (propKey n)) (wireOf env at (MkWireType ty (wireBytes w) (wireContent w)))
+    one (RowsWire n aws) = mapOutcome (RowsInput (propKey n)) (headingWires env at aws)
 
 ||| A statement parameter's SQL type: a scalar's, or a relation parameter's field as the array of the field's type.
 stmtParamType : SqlNames -> StmtParam -> Outcome SqlType
@@ -483,8 +385,8 @@ lowerRead cs admitted env root pr =
       ns = sqlNamesOf root env.codebook in
   case (r.readTy, findFirst (\q => declAt (queryDecl q) == r.readAt) (admittedQueries admitted), readShape pr) of
       (OutNode h _, Found q, Flat) =>
-        andThen (inputOf cs env r.readAt (QueryDesc.params (queryDesc q)) r.readParams) (\members =>
-        andThen (andThen (outputTypes cs r.readAt (queryDesc q)) (\ts => headingWires env r.readAt ts h)) (\outs =>
+        andThen (inputOf env r.readAt (queryParamWires q)) (\members =>
+        andThen (headingWires env r.readAt (queryResultWires q)) (\outs =>
         andThen (traverseV (stmtParamType ns) (readParams pr)) (\types =>
         andThen (rootParamsOf members (readParams pr)) (\rps =>
         andThen (withinLimits r.readAt (StmtSelect (readStatement pr))) (\_ =>
@@ -801,7 +703,7 @@ lowerWrite cs admitted env root rs rp w =
       andThen (traverseO (\st => withinLimits ir.at st.sql) (map stmtOfPlanned sts ++ map (.probe) probes)) (\_ =>
       andThen (mapOutcome concat (traverseO (plStmtOf ir.at) sts)) (\body =>
       andThen (checksOf sts probes) (\checks =>
-          andThen (inputOf cs env ir.at (writeDesc u).params ir.params) (\members =>
+          andThen (inputOf env ir.at (writeParamWires u)) (\members =>
           andThen (refusalsOf {k = length members} cs env sts probes) (\refusals =>
           andThen (fnParamsOf ns (writeParams w)) (\fps =>
           andThen (rootParamsOf members (writeParams w)) (\rps =>

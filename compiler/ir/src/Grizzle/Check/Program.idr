@@ -1278,35 +1278,130 @@ buildRowPred env hd e =
 ------------------------------------------------------------------------------------------------------------------------
 
 ||| A program's parameters as its terms and atoms read them: each scalar's type, each relation parameter's heading.
+||| What a declared type says of its bytes beyond its scalar type, as a wire carries it: a text's declared bound, a byte
+||| string's bound and content (any bytes, or valid UTF-8), or nothing (every other type, whose wire its type alone is).
+public export
+data WireFacts : Type where
+  TextWire : ByteBound -> WireFacts
+  ByteaWire : ByteBound -> ByteContent -> WireFacts
+  NoWireFacts : WireFacts
+
+||| A wire's byte bound.
+export
+wireBytes : WireFacts -> ByteBound
+wireBytes (TextWire b) = b
+wireBytes (ByteaWire b _) = b
+wireBytes NoWireFacts = NoByteBound
+
+||| A wire's bytes' content.
+export
+wireContent : WireFacts -> ByteContent
+wireContent (ByteaWire _ c) = c
+wireContent _ = ContentOpaque
+
+||| Each attribute of a heading with its wire facts, one per position, in the heading's order.
+public export
+data Facts : List Attribute -> Type where
+  FactsNil : Facts []
+  FactsCons : WireFacts -> Facts as -> Facts (a :: as)
+
+||| A heading's facts beside its attributes, in its order.
+export
+factsList : (as : List Attribute) -> Facts as -> List (Attribute, WireFacts)
+factsList [] FactsNil = []
+factsList (a :: as) (FactsCons w fs) = (a, w) :: factsList as fs
+
+-- A heading's facts, each attribute's decided by `f`.
+factsAlong : (as : List Attribute) -> (Attribute -> Outcome WireFacts) -> Outcome (Facts as)
+factsAlong [] _ = Done FactsNil
+factsAlong (a :: as) f = mapOutcome (\(w, ws) => FactsCons w ws) (both (f a) (factsAlong as f))
+
+-- A declared type's wire facts: its byte bound as written (a text's patterns bound none here) and a byte string's
+-- content.
+declaredWire : TypeDesc -> WireFacts
+declaredWire (TypeText _ b) = TextWire (declaredBytes b)
+  where
+    declaredBytes : ByteBoundDesc -> ByteBound
+    declaredBytes BytesUnbounded = NoByteBound
+    declaredBytes (BytesAtMost n) = AtMostBytes (integerToNat (cast n.value))
+declaredWire (TypeBytea b c) = ByteaWire (declaredBytes b) c
+  where
+    declaredBytes : ByteBoundDesc -> ByteBound
+    declaredBytes BytesUnbounded = NoByteBound
+    declaredBytes (BytesAtMost n) = AtMostBytes (integerToNat (cast n.value))
+declaredWire _ = NoWireFacts
+
+-- A column's wire facts, from the checked catalogue.
+columnWire : Column s r -> WireFacts
+columnWire c = case columnFacts c of
+  ByteaFacts b => ByteaWire (columnBytes c) b.content
+  _ => case columnBytes c of
+    NoByteBound => NoWireFacts
+    b => TextWire b
+
+||| A parameter's facts: a scalar's wire facts, a relation parameter's per attribute of its heading.
+public export
+OneFacts : ParamSpec -> Type
+OneFacts (ScalarParam _ _) = WireFacts
+OneFacts (RowsParam _ h) = Facts (attributes h)
+
+||| A program's parameters with their declared wire facts, one per parameter, in the IR's order.
+public export
+data ParamFacts : List ParamSpec -> Type where
+  NoParams : ParamFacts []
+  WithFacts : OneFacts p -> ParamFacts ps -> ParamFacts (p :: ps)
+
+paramFacts : (xs : List (p : ParamSpec ** OneFacts p)) -> ParamFacts (map DPair.fst xs)
+paramFacts [] = NoParams
+paramFacts ((_ ** f) :: xs) = WithFacts f (paramFacts xs)
+
+||| A parameter as its wire is read: a scalar's name, type and facts, or a relation parameter's name and each attribute
+||| with its facts, in its heading's order.
+public export
+data ParamWire : Type where
+  ScalarWire : String -> ScalarTy -> WireFacts -> ParamWire
+  RowsWire : String -> List (Attribute, WireFacts) -> ParamWire
+
+paramWires : (ps : List ParamSpec) -> ParamFacts ps -> List ParamWire
+paramWires [] NoParams = []
+paramWires (ScalarParam n t :: ps) (WithFacts w fs) = ScalarWire n t w :: paramWires ps fs
+paramWires (RowsParam n h :: ps) (WithFacts f fs) = RowsWire n (factsList (attributes h) f) :: paramWires ps fs
+
 record Params where
   constructor MkParams
   scalars : List (String, ScalarTy)
   relations : List (String, Heading)
   specs : List ParamSpec
+  facts : ParamFacts specs
 
 -- One parameter, at its node `params[j]`: its type resolved there (typeIn: an unknown type and a refused pattern are
--- refused at the type's node), a relation parameter's heading naming each attribute once. A pattern parameter, and a
--- scalar one of an update program, are not in the slice.
+-- refused at the type's node), a relation parameter's heading naming each attribute once, and its declared wire
+-- facts. A pattern parameter is not in the slice.
 data ProgramKind = QueryProgram | WriteProgram
 
-paramOf : CheckedSchema -> ProgramKind -> SchemaName -> JsonPath -> ParamDesc -> Outcome ParamSpec
+paramOf : CheckedSchema -> ProgramKind -> SchemaName -> JsonPath -> ParamDesc -> Outcome (p : ParamSpec ** OneFacts p)
 paramOf c kind layer at (MkParam n t) = case (kind, t) of
-  (QueryProgram, ParamScalar ty) => mapOutcome (ScalarParam (nameText n)) (typeIn c (at ++ [AtKey "type", AtKey "type"]) ty)
+  (_, ParamScalar ty) =>
+    mapOutcome (\sty => (ScalarParam (nameText n) sty ** declaredWire ty)) (typeIn c (at ++ [AtKey "type", AtKey "type"]) ty)
   (QueryProgram, ParamPattern) => Refused (MkNonEmpty (notYetAt at "a pattern parameter of a query") [])
-  (WriteProgram, ParamRelation heading) => relation heading
-  (WriteProgram, ParamScalar ty) => mapOutcome (ScalarParam (nameText n)) (typeIn c (at ++ [AtKey "type", AtKey "type"]) ty)
   (WriteProgram, ParamPattern) => Refused (MkNonEmpty (notYetAt at "a pattern parameter of an update program") [])
-  (QueryProgram, ParamRelation heading) => relation heading
+  (_, ParamRelation heading) => relation heading
   where
-    relation : NonEmpty AttributeDesc -> Outcome ParamSpec
+    relation : NonEmpty AttributeDesc -> Outcome (p : ParamSpec ** OneFacts p)
     relation heading =
         let hp = at ++ [AtKey "type", AtKey "heading"]
             as = neToList heading
             twice = map (\k => notYetAt (hp ++ [AtIndex k]) "a heading naming an attribute twice") (repeatedNames (map (.name.text) as))
-            attrs = gatherAll (\(k, a) => andThen (attrName (nameText a.name)) (\u => mapOutcome (MkAttribute u) (typeIn c (hp ++ [AtIndex k, AtKey "type"]) a.type)))
-                              (indexed as) in
+            attrs = gatherAll (\(k, a) => andThen (attrName (nameText a.name)) (\u => mapOutcome (\ty => (MkAttribute u ty, declaredWire a.type)) (typeIn c (hp ++ [AtIndex k, AtKey "type"]) a.type)))
+                              (indexed as)
+            -- each attribute's declared facts, read at its own position of the heading the names sort into
+            factOf : List (Attribute, WireFacts) -> Attribute -> Outcome WireFacts
+            factOf ws a = case findFirst (\(b, _) => b.attributeName == a.attributeName) ws of
+              Found (_, w) => Done w
+              Missing => ice (Missed (LookupMember MAttribute (SubjectNode hp))) in
         closeWith (gathered attrs <+> refusing twice)
-          (andThen attrs (\fs => mapOutcome (RowsParam (nameText n)) (headingNamed (MkQualName layer (nameText n)) fs)))
+          (andThen attrs (\ws => andThen (headingNamed (MkQualName layer (nameText n)) (map fst ws)) (\h =>
+             mapOutcome (\fs => (RowsParam (nameText n) h ** fs)) (factsAlong (attributes h) (factOf ws)))))
 
 -- Every parameter of a program, each at its node, and each name repeated refused there; every refusal gathered.
 programParams : CheckedSchema -> ProgramKind -> SchemaName -> JsonPath -> List ParamDesc -> Outcome Params
@@ -1316,8 +1411,8 @@ programParams c kind layer at ps =
                   (repeatedNames (map (.name.text) ps)) in
   closeWith (gathered specs <+> refusing twice) (mapOutcome params specs)
   where
-    params : List ParamSpec -> Params
-    params ss = MkParams (concatMap scalar ss) (concatMap rows ss) ss
+    params : List (p : ParamSpec ** OneFacts p) -> Params
+    params xs = MkParams (concatMap scalar (map DPair.fst xs)) (concatMap rows (map DPair.fst xs)) (map DPair.fst xs) (paramFacts xs)
       where
         scalar : ParamSpec -> List (String, ScalarTy)
         scalar (ScalarParam n ty) = [(n, ty)]
@@ -1338,19 +1433,119 @@ layerOf (MkDeclPath _ q) = q.schema
 gate : JsonPath -> Bool -> String -> Gathered
 gate at holds what = if holds then neutral else refusing [notYetAt at what]
 
+||| A read's result heading: its root's.
+public export
+rootHeading : OutTy -> Heading
+rootHeading (OutNode h _) = h
+
+||| A read program built by the one walk, with its parameters' and its result's wire facts, one per position.
+public export
+record BuiltRead where
+  constructor MkBuiltRead
+  program : ReadIR
+  params : ParamFacts program.readParams
+  result : Facts (attributes (rootHeading program.readTy))
+
+-- Two wires alike: one type, one byte bound, one content.
+sameWire : (ScalarTy, WireFacts) -> (ScalarTy, WireFacts) -> Bool
+sameWire (s, a) (t, b) = s == t && sameBytes (wireBytes a) (wireBytes b) && sameContent (wireContent a) (wireContent b)
+  where
+    sameBytes : ByteBound -> ByteBound -> Bool
+    sameBytes NoByteBound NoByteBound = True
+    sameBytes (AtMostBytes m) (AtMostBytes n) = m == n
+    sameBytes _ _ = False
+    sameContent : ByteContent -> ByteContent -> Bool
+    sameContent ContentOpaque ContentOpaque = True
+    sameContent ContentUtf8 ContentUtf8 = True
+    sameContent _ _ = False
+
+-- What a result column's wire is read off: a declared one (a relation's column, a relation parameter's attribute, a
+-- values or recursive body's declared heading), with its type, or none, for a column the read computes (a term, a
+-- literal, a parameter, a count or an aggregate, or an attribute of a source no declaration types here), whose wire is
+-- its type's alone.
+data ResultFact = Stated ScalarTy WireFacts | Computed
+
+-- Two arms' facts for one column: the first's where both state it alike, else computed (which decodes either arm's).
+joinFact : ResultFact -> ResultFact -> ResultFact
+joinFact (Stated s a) (Stated t b) = if sameWire (s, a) (t, b) then Stated s a else Computed
+joinFact _ _ = Computed
+
+-- A read's result facts, by attribute name, read off its whole relation expression: an order, a take, a nearest, a
+-- page and a nest answer their input's columns; a union of rules one per attribute, the arms' joined; a values or
+-- recursive body its declared heading's.
+resultWires : CheckedSchema -> List ParamWire -> RelationExprDesc -> Outcome (List (UserName, WireFacts))
+resultWires cs params body = mapOutcome (map (\(n, f) => (n, factWire f))) (bodyFacts body)
+  where
+    factWire : ResultFact -> WireFacts
+    factWire (Stated _ w) = w
+    factWire Computed = NoWireFacts
+
+    -- a relation parameter's attributes with the facts its admission recorded
+    rowsFacts : String -> ParamWire -> List (UserName, ResultFact)
+    rowsFacts n (RowsWire m aws) = if m == n then map (\(a, w) => (a.attributeName, Stated a.attributeTy w)) aws else []
+    rowsFacts _ (ScalarWire _ _ _) = []
+
+    atomFacts : AtomDesc -> List (UserName, ResultFact)
+    atomFacts a = case a.source of
+      SourceRelation n => case lookupDecl cs DeclRelation n.text of
+        Found rel => map (\col => (columnName col, Stated (columnType col) (columnWire col))) (neToList (columns rel))
+        Missing => []
+      SourceRelationParam n => concatMap (rowsFacts n.text) params
+      _ => []
+
+    named : Name -> ResultFact -> Outcome (UserName, ResultFact)
+    named n f = mapOutcome (\u => (u, f)) (attrName (nameText n))
+
+    column : RuleDesc -> ProjectedDesc -> Outcome (UserName, ResultFact)
+    column r pr = case pr.head of
+      HeadTerm (ExprAttribute i a) => case indexList i.value r.atoms of
+        Found atom => named pr.name (case findFirst (\(u, _) => userNameText u == a.text) (atomFacts atom) of
+          Found (_, f) => f
+          Missing => Computed)
+        Missing => named pr.name Computed
+      _ => named pr.name Computed
+
+    arm : RuleDesc -> Outcome (List (UserName, ResultFact))
+    arm r = gatherAll (column r) (neToList r.projection)
+
+    joined : List (UserName, ResultFact) -> List (UserName, ResultFact) -> List (UserName, ResultFact)
+    joined first fs = map (\(n, f) => (n, case lookupAssoc n fs of { Found g => joinFact f g; Missing => Computed })) first
+
+    stated : NonEmpty AttributeDesc -> Outcome (List (UserName, ResultFact))
+    stated h = gatherAll (\(MkAttribute an t) => andThen (attrName an.text) (\u =>
+      mapOutcome (\ty => (u, Stated ty (declaredWire t))) (typeIn cs [] t))) (neToList h)
+
+    bodyFacts : RelationExprDesc -> Outcome (List (UserName, ResultFact))
+    bodyFacts (RelRules (MkNonEmpty r rs)) = andThen (arm r) (\first => foldlOutcome first rs)
+      where
+        foldlOutcome : List (UserName, ResultFact) -> List RuleDesc -> Outcome (List (UserName, ResultFact))
+        foldlOutcome acc [] = Done acc
+        foldlOutcome acc (x :: xs) = andThen (arm x) (\fs => foldlOutcome (joined acc fs) xs)
+    bodyFacts (RelValues h _) = stated h
+    bodyFacts (RelRecursive h _ _) = stated h
+    bodyFacts (RelNest input _ _ _) = bodyFacts input
+    bodyFacts (RelOrder input _) = bodyFacts input
+    bodyFacts (RelTake input _) = bodyFacts input
+    bodyFacts (RelNearest input _ _) = bodyFacts input
+    bodyFacts (RelPage input _ _) = bodyFacts input
+
 ||| A query of s, checked and built in one walk: its cardinality, its parameters and its body at their nodes, then its
-||| body, any relation expression, built under the parameters, its root ordered as it leaves the database (its own
-||| order where it states one).
-queryProgram : CheckedSchema -> ProgramQueries -> DeclPath -> JsonPath -> QueryDesc -> Outcome ReadIR
+||| body (any relation expression) built under the parameters, its root ordered as it leaves the database (its own
+||| order where it states one), and its parameters' and result's wire facts recorded beside it.
+queryProgram : CheckedSchema -> ProgramQueries -> DeclPath -> JsonPath -> QueryDesc -> Outcome BuiltRead
 queryProgram c qs p at (MkQuery n card params body) =
   let layer = layerOf p
       cardinality = gate (at ++ [AtKey "cardinality"]) (case card of { One => False; Many => True }) "a query of exactly one tuple"
       ps = programParams c QueryProgram layer at params in
   closeWith (cardinality <+> gathered ps) (andThen ps (\params' =>
     let env = under (paramsEnv c qs layer at params') [AtKey "body"] in
-    andThen (buildRelExpr env [] [] (Inferred (MkQualName layer (nameText n))) body `andThen` orderedShape)
-      (\sh => case toPlan sh of
-        MkSomePlan ty plan => Done (MkReadIR p at card params'.specs ty plan (shPage sh)))))
+    andThen (buildRelExpr env [] [] (Inferred (MkQualName layer (nameText n))) body `andThen` orderedShape) (\sh =>
+      andThen (resultWires c (paramWires params'.specs params'.facts) body) (\ws => case toPlan sh of
+        MkSomePlan (OutNode h kids) plan =>
+          mapOutcome (\rf => MkBuiltRead (MkReadIR p at card params'.specs (OutNode h kids) plan (shPage sh)) params'.facts rf)
+            (factsAlong (attributes h) (\a => case lookupAssoc a.attributeName ws of
+              Found w => Done w
+              Missing => Done NoWireFacts))))))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Update programs
@@ -1631,8 +1826,8 @@ orderChanges (MkInclusionOrder incl) cs =
 
 ||| An update program of s, checked and built in one walk: its mode, its parameters (relation parameters, each read by a
 ||| change), then every change at its node, two changes of one relation refused at the first, and every read-back at its
-||| node (a read of the state after the changes, built as a query's body is).
-writeProgram : CheckedSchema -> ProgramQueries -> InclusionOrder -> DeclPath -> JsonPath -> UpdateProgramDesc -> Outcome WriteIR
+||| node (a read of the state after the changes, built as a query's body is); its parameters' wire facts recorded beside it.
+writeProgram : CheckedSchema -> ProgramQueries -> InclusionOrder -> DeclPath -> JsonPath -> UpdateProgramDesc -> Outcome (w : WriteIR ** ParamFacts w.params)
 writeProgram c qs order p at (MkUpdateProgram _ mode params (MkNonEmpty ch chs) reads _) =
   let layer = layerOf p
       changes = ch :: chs
@@ -1647,7 +1842,7 @@ writeProgram c qs order p at (MkUpdateProgram _ mode params (MkNonEmpty ch chs) 
     andThen (both (gatherAll (\(j, d) => buildChange c env (at ++ [AtKey "changes", AtIndex j]) d) (indexed changes))
                   (gatherAll (\(j, r) => readBack (under env [AtKey "reads", AtIndex j]) r) (indexed reads))) (\(built, backs) =>
       closeWith (refusing (twice (indexed built)))
-        (Done (MkWriteIR p at CallMode params'.specs (map (\x => MkStratum x []) (orderChanges order (map snd built))) backs)))))
+        (Done (MkWriteIR p at CallMode params'.specs (map (\x => MkStratum x []) (orderChanges order (map snd built))) backs ** params'.facts)))))
   where
     -- A read-back: a read of the state after every change, built as a query's body is (any relation expression, its
     -- root ordered as it leaves the database) under the program's parameters. It answers its rows whole: a page has
@@ -1672,25 +1867,22 @@ writeProgram c qs order p at (MkUpdateProgram _ mode params (MkNonEmpty ch chs) 
 -- Admission
 ------------------------------------------------------------------------------------------------------------------------
 
-||| An admitted query of s: its declaration and its read program, built by the one walk. Minted only by admitPrograms.
+||| An admitted query of s: its declaration and its read program with its wire facts, built by the one walk. Minted only
+||| by admitPrograms.
 export
 record AdmittedQuery (s : CheckedSchema) where
   constructor MkAdmittedQuery
   decl : Decl s DeclQuery
-  program : ReadIR
-  ||| Its node, read by one pass only: the lowering reads its parameters' and result's declared wire types (byte
-  ||| bounds) off it, which the IR's scalar types do not carry yet (lane LOWER-DDL's to move into the IR).
-  desc : QueryDesc
+  built : BuiltRead
 
-||| An admitted update program of s: its declaration and its write program, built by the one walk. Minted only by
-||| admitPrograms.
+||| An admitted update program of s: its declaration and its write program with its parameters' wire facts, built by
+||| the one walk. Minted only by admitPrograms.
 export
 record AdmittedWrite (s : CheckedSchema) where
   constructor MkAdmittedWrite
   decl : Decl s DeclUpdateProgram
   program : WriteIR
-  ||| Its node, read only by the lowering for its parameters' declared wire types (AdmittedQuery's `desc`).
-  desc : UpdateProgramDesc
+  params : ParamFacts program.params
 
 export
 queryDecl : AdmittedQuery s -> Decl s DeclQuery
@@ -1703,22 +1895,27 @@ writeDecl = (.decl)
 ||| An admitted query's read program.
 export
 queryRead : AdmittedQuery s -> ReadIR
-queryRead = (.program)
+queryRead q = q.built.program
 
-||| An admitted query's node, for the lowering's wire types only.
+||| An admitted query's parameters as their wires read them, in its IR's order.
 export
-queryDesc : AdmittedQuery s -> QueryDesc
-queryDesc = (.desc)
+queryParamWires : AdmittedQuery s -> List ParamWire
+queryParamWires q = paramWires q.built.program.readParams q.built.params
 
-||| An admitted update program's node, for the lowering's wire types only.
+||| An admitted query's result attributes with their wire facts, in its result heading's order.
 export
-writeDesc : AdmittedWrite s -> UpdateProgramDesc
-writeDesc = (.desc)
+queryResultWires : AdmittedQuery s -> List (Attribute, WireFacts)
+queryResultWires q = factsList (attributes (rootHeading q.built.program.readTy)) q.built.result
 
 ||| An admitted update program's write program.
 export
 writeOf : AdmittedWrite s -> WriteIR
 writeOf = (.program)
+
+||| An admitted update program's parameters as their wires read them, in its IR's order.
+export
+writeParamWires : AdmittedWrite s -> List ParamWire
+writeParamWires w = paramWires w.program.params w.params
 
 ||| The claims declarations a program reads: none, exactly, since a program's slice types no claim leaf (SliceTerm
 ||| has none: a claim is refused NotImplemented at its node). When the slice admits claim leaves, this is the set of
@@ -1770,9 +1967,9 @@ admitPrograms : (s : CheckedSchema) -> Admission s -> Outcome (AdmittedPrograms 
 admitPrograms c adm =
   let order = inclusionOrderOf c
       called = MkProgramQueries calledQuery (length (declarations c DeclQuery))
-      qs = gatherAll (\d => let (p, q) = queryNode adm d in mapOutcome (\r => MkAdmittedQuery d r q) (queryProgram c called (declPath d) p q))
+      qs = gatherAll (\d => let (p, q) = queryNode adm d in mapOutcome (MkAdmittedQuery d) (queryProgram c called (declPath d) p q))
                      (declarations c DeclQuery)
-      ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\x => MkAdmittedWrite d x w) (writeProgram c called order (declPath d) p w))
+      ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\(x ** f) => MkAdmittedWrite d x f) (writeProgram c called order (declPath d) p w))
                      (declarations c DeclUpdateProgram) in
   mapOutcome (\(a, b) => MkAdmittedPrograms a b) (both qs ws)
   where
