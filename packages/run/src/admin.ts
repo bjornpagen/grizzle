@@ -18,6 +18,12 @@ export interface AdminHistory {
 	readonly fence: Statement
 	/** Serves the given contracts (`text[]`) under the detected advice mode (`text`), the migration's last statement. */
 	readonly serve: Statement
+	/**
+	 * Every lease row: its contract and the folder whose snapshot holds that contract's generation, by contract. Read under
+	 * the lock inside the folder's transaction; the engine admits the next folder against these live generations. A
+	 * lease is live while its row exists (no window): only an explicit fence and drain deletes it.
+	 */
+	readonly live: Statement
 }
 
 /** `grizzle verify`: the server's plan-advice mode and every statement's plan case. */
