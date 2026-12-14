@@ -244,6 +244,62 @@ if required "$g/timeback.ddl.sql"; then
 	echo "pg19-qti: modulePathsOf answers exactly the requested configuration's paths, as its reader"
 fi
 
+# The document write's budget (lane N-ONETRIP, the PlanetScale triage of 14 Dec: v1's document write ran about 76 law
+# and upkeep statements for 22 ms against a bound near 2 ms). QTI's whole media write (qti-media-whole: six relations,
+# six laws) is called once as its login's principal with k = 4 file addresses and k absent ones, each address's url,
+# absence, content name, file and module path, every key fresh, on a stored address, in one transaction that then
+# reads its own counters. Bound: each submitted row is one seek of its relation's key to write it (the insert's arbiter)
+# and one to accept its identical replay (ReplayIdentical's probe), and each law one seek of its parent per child row
+# (MediaAbsent and MediaUrl into MediaAddress, MediaAddress's two verdicts into MediaAbsent and MediaUrl, the native
+# keys of MediaContentName into MediaAddress and of ModulePath into MediaFile): MediaAddress__pkey 7k (2k + 2k + k + k
+# + k), MediaAbsent__pkey, MediaUrl__pkey and MediaFile__pkey 3k, MediaContentName__pkey and ModulePath__pkey 2k, and
+# no sequential scan. The function runs at most 34 statements whatever k is: 14 parameter guards, the claims, the lock
+# set and its 2 locks, 6 inserts, 10 probes (auto_explain's nested statements). Each budget is a bound that only goes
+# down: a fused probe set lowers it, and any extra seek or statement fails here.
+g="$here/golden/qti-media-whole"
+if required "$g/timeback.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install whole "$g/timeback.ddl.sql"
+	w=$(sed -n 3p "$g/timeback.statements.sql"); wn=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$w")
+	k=4
+	# EXECUTE takes no subquery: each argument is an array literal the server prints first, of its parameter's type.
+	url() { printf "ARRAY(SELECT convert_to('https://%s/' || i, 'UTF8') FROM generate_series(1, $k) AS i)" "$1"; }
+	digest() { printf "ARRAY(SELECT sha256(convert_to('https://%s/' || i, 'UTF8')) FROM generate_series(1, $k) AS i)" "$1"; }
+	media="ARRAY(SELECT sha256(convert_to('m/' || i, 'UTF8')) FROM generate_series(1, $k) AS i)"
+	names="ARRAY(SELECT 'example.invalid/' || repeat('a', 39) || i || '.png' FROM generate_series(1, $k) AS i)"
+	texts() { printf "array_fill('%s'::text, ARRAY[$k])" "$1"; }
+	lit() { printf "quote_literal((%s)::text) || '::%s'" "$1" "$2"; }
+	args=$(run "$d" -c "SELECT concat_ws(', ', $(lit "array_fill(2::smallint, ARRAY[$k])" '"TimebackStored"."MediaAbsentStatus"[]'), $(lit "$(digest a)" 'bytea[]'), $(lit "$(url f) || $(url a)" 'bytea[]'), $(lit "array_fill(1::smallint, ARRAY[$k]) || array_fill(0::smallint, ARRAY[$k])" '"TimebackStored"."MediaVerdict"[]'), $(lit "$names" 'text[]'), $(lit "$(digest f)" 'bytea[]'), $(lit "$(texts json)" 'text[]'), $(lit "$media" 'bytea[]'), $(lit "$(texts json)" 'text[]'), $(lit "$media" 'bytea[]'), $(lit "$(digest f)" 'bytea[]'), $(lit "$media" 'bytea[]'), $(lit "$(texts mod)" 'text[]'), $(lit "$(texts /p)" 'text[]'))")
+	run "$d" -c "INSERT INTO \"TimebackStored\".\"MediaAddress\" (url, verdict) VALUES (convert_to('https://stored/0', 'UTF8'), 0)" \
+		-c "INSERT INTO \"TimebackStored\".\"MediaAbsent\" VALUES (2, sha256(convert_to('https://stored/0', 'UTF8')))"
+	out=$(psql -X -q -A -t -F ' ' -d "$d" -v ON_ERROR_STOP=1 -c "LOAD 'pg_plan_advice'" -c "LOAD 'auto_explain'" \
+		-c "SET auto_explain.log_min_duration = 0" -c "SET auto_explain.log_nested_statements = on" -c "SET client_min_messages = log" \
+		-c 'SET ROLE "l__TimebackLists__timeback_loader_app"' -c 'SET ROLE "r__TimebackLists__timeback_loader_app_loader"' \
+		-c "SET grizzle_r.claims = '{}'" -c "$w" -c BEGIN -c "EXECUTE $wn($args)" -c "SET client_min_messages = warning" \
+		-c "SELECT 'seeks', c.relname, pg_stat_get_xact_numscans(c.oid) FROM pg_index AS i JOIN pg_class AS c ON c.oid = i.indexrelid JOIN pg_namespace AS n ON n.oid = c.relnamespace WHERE n.nspname = 'TimebackStored' ORDER BY 2" \
+		-c "SELECT 'scans', coalesce(sum(seq_scan), 0) FROM pg_stat_xact_user_tables WHERE schemaname = 'TimebackStored'" -c COMMIT 2>&1 || true)
+	if grep -q "ERROR" <<<"$out"; then
+		printf 'pg19-qti: the whole media write was refused:\n%s\n' "$out" >&2
+		exit 1
+	fi
+	statements=$(grep -c 'LOG:  duration:' <<<"$out")
+	# auto_explain logs each nested statement and the EXECUTE itself (the call's own statement)
+	if [ $((statements - 1)) -gt 34 ]; then
+		printf 'pg19-qti: the whole media write ran %d statements, over its budget of 34:\n%s\n' $((statements - 1)) "$out" >&2
+		exit 1
+	fi
+	for budget in MediaAddress__pkey:7 MediaAbsent__pkey:3 MediaUrl__pkey:3 MediaFile__pkey:3 MediaContentName__pkey:2 ModulePath__pkey:2; do
+		ix=${budget%%:*}; most=$((${budget##*:} * k))
+		got=$(sed -n "s/^seeks $ix \([0-9]*\)\$/\1/p" <<<"$out")
+		if [ -z "$got" ] || [ "$got" -gt "$most" ]; then
+			printf 'pg19-qti: the whole media write sought %s %s times, over its budget of %d:\n%s\n' "$ix" "${got:-no}" "$most" "$out" >&2
+			exit 1
+		fi
+	done
+	grep -q '^scans 0$' <<<"$out" || { printf 'pg19-qti: the whole media write scanned a table:\n%s\n' "$out" >&2; exit 1; }
+	echo "pg19-qti: the whole media write ran $((statements - 1)) statements and $(awk '$1 == "seeks" { s += $3 } END { print s }' <<<"$out") seeks for 7k rows (k = $k), within its budgets, scanning no table"
+fi
+
 # An installed helper (Scalar.Helpers, minted by Lower.Program's helperObjects): MediaAddress's urlDigest is computed
 # from a text url, sha256 over the helper utf8_bytes, which PostgreSQL runs as the role writing the row and checks
 # EXECUTE on. The loader's writer role writes a row and its digest is SHA-256 of the url's UTF-8 bytes; the same write

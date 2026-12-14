@@ -47,7 +47,8 @@ const goldenCases = [
 	"shop/shop",
 	"lock-pair/shelves",
 	"erase/learning",
-	"qti-media/timeback"
+	"qti-media/timeback",
+	"qti-media-whole/timeback"
 ]
 
 /** A line each case reports once its checks held: a run that skipped a case never prints it. */
@@ -59,6 +60,7 @@ const finalLines = [
 	"pg19-qti: learning's read role cannot delete directly",
 	"pg19-qti: two same-shape writes are two functions, each writing its own rows",
 	"pg19-qti: an orphan ModulePath is refused whole under TimebackStored_in_ModulePath_112",
+	"within its budgets, scanning no table",
 	"pg19-qti: a refusal's DETAIL keys read back exactly as PostgreSQL reads them"
 ]
 
