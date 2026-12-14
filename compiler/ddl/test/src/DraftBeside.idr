@@ -37,9 +37,15 @@ failing "Can't find an implementation for RunsBeside (Installed s) t"
 sch : SchemaName
 sch = MkSchemaName "t"
 
+-- The one attribute of this name (an author's name; a text that is none names every attribute).
+named : String -> Attrs
+named s = case userName s of
+  IsUserName u => attrs [u]
+  NotUserName _ _ => allAttrs
+
 -- An update of relation `r` setting attribute `a`, binding lock group g at its key parameter.
 upd : String -> String -> Access
-upd r a = MkAccess (MkRelRef (MkQualName sch r)) (KeyUpd OneRow NonKeyColumns (attrs [a]) (attrs [a]))
+upd r a = MkAccess (MkRelRef (MkQualName sch r)) (KeyUpd OneRow NonKeyColumns (named a) (named a))
             [MkGroupBinding (Declared (MkQualName sch "g")) (MkGroupKey (MkNonEmpty TyInt8 []) (KeyParam "k" :& KNil))] ProgramAccess
 
 writer : String -> (String, String) -> (String, String) -> ProgramFacts

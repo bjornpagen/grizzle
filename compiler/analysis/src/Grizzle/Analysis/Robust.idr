@@ -753,11 +753,11 @@ modeJson SharedLock = JString "shared"
 modeJson ExclusiveLock = JString "exclusive"
 
 readTarget : Json -> Lookup LockTarget
-readTarget j = readThen (kindOf j) pick
+readTarget j = readThen (field "kind" Found j) pick
   where
-    pick : String -> Lookup LockTarget
-    pick "group" = readThen (field "group" readGroupId j) (\g => mapLookup (GroupAt g) (field "key" readKey j))
-    pick "relation" = mapLookup RelationLock (field "relation" readRelOf j)
+    pick : Json -> Lookup LockTarget
+    pick (JString "group") = readThen (field "group" readGroupId j) (\g => mapLookup (GroupAt g) (field "key" readKey j))
+    pick (JString "relation") = mapLookup RelationLock (field "relation" readRelOf j)
     pick _ = Missing
 
 readMode : Json -> Lookup LockMode
@@ -791,8 +791,8 @@ export
 recordedGenerationFromJson : Json -> Either RecordedFault RecordedGeneration
 recordedGenerationFromJson j =
   case ( field "catalogue" catalogueFromJson j
-       , field "holdings" (readEach (entry "locks" (readEach readHeld))) j
-       , field "points" (readEach (entry "point" readNat)) j ) of
+       , field "holdings" (readEach holding) j
+       , field "points" (readEach point) j ) of
     (Found cat, Found hs, Found ps) => case (byProgram hs, byProgram ps) of
       (Right h, Right lps) =>
         let plan = planOf (MkHoldings h) lps in
@@ -806,8 +806,11 @@ recordedGenerationFromJson j =
     readHeld : Json -> Lookup Held
     readHeld x = readThen (field "target" readTarget x) (\t => mapLookup (MkHeld t) (field "mode" readMode x))
 
-    entry : String -> (Json -> Lookup a) -> Json -> Lookup (Nat, a)
-    entry k f x = readThen (field "program" readNat x) (\p => mapLookup (\v => (p, v)) (field k f x))
+    holding : Json -> Lookup (Nat, List Held)
+    holding x = readThen (field "program" readNat x) (\p => mapLookup (\v => (p, v)) (field "locks" (readEach readHeld) x))
+
+    point : Json -> Lookup (Nat, Nat)
+    point x = readThen (field "program" readNat x) (\p => mapLookup (\v => (p, v)) (field "point" readNat x))
 
     byProgram : List (Nat, a) -> Either Nat (TotalMap Nat a)
     byProgram = foldl (\acc, (p, v) => case acc of

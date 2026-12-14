@@ -19,6 +19,7 @@ import Grizzle.Analysis.Cycles
 import Grizzle.Analysis.Robust
 import Grizzle.Analysis.LockId
 import Grizzle.Json
+import Grizzle.Name
 
 %default total
 
@@ -65,9 +66,19 @@ writer n s ss = MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch n))
 reader : String -> ReadAccess -> List ReadAccess -> ProgramFacts
 reader n r rs = MkProgramFacts (MkDeclPath DeclQuery (MkQualName sch n)) (SnapshotRead (MkNonEmpty r rs))
 
+||| The attributes of these names (each an author's name; a text that is none names every attribute).
+named : List String -> Attrs
+named = go []
+  where
+    go : List UserName -> List String -> Attrs
+    go acc [] = attrs acc
+    go acc (s :: rest) = case userName s of
+      IsUserName u => go (u :: acc) rest
+      NotUserName _ _ => allAttrs
+
 ||| The attributes `c<n>` of a test relation: its columns by name, their number standing for their place.
 cols : List Nat -> Attrs
-cols ns = attrs (map (\n => "c" ++ show n) ns)
+cols ns = named (map (\n => "c" ++ show n) ns)
 
 v : Attrs
 v = cols [1]
@@ -451,13 +462,13 @@ splitReadsCase = case planLocks factIdentityFromRead of
 ||| f beside g is not (f reads a, g writes it); h beside g is disjoint. By ordinal, the widened g set ordinal 2, which
 ||| is r.b in N: f beside it was admitted and h beside it refused. By name both are decided as the columns are.
 auditF : ProgramFacts
-auditF = writer "f" (stmt (acc "r" (KeySel (attrs ["a"]))) []) [stmt (acc "r" (KeyUpd OneRow NonKeyColumns (attrs ["a"]) (attrs ["b"]))) []]
+auditF = writer "f" (stmt (acc "r" (KeySel (named ["a"]))) []) [stmt (acc "r" (KeyUpd OneRow NonKeyColumns (named ["a"]) (named ["b"]))) []]
 
 auditG : ProgramFacts
-auditG = writer "g" (stmt (acc "r" (KeyUpd OneRow NonKeyColumns noAttrs (attrs ["a"]))) []) []
+auditG = writer "g" (stmt (acc "r" (KeyUpd OneRow NonKeyColumns noAttrs (named ["a"]))) []) []
 
 auditH : ProgramFacts
-auditH = writer "h" (stmt (acc "r" (KeySel (attrs ["b"]))) []) [stmt (acc "r" (KeyUpd OneRow NonKeyColumns (attrs ["b"]) (attrs ["c"]))) []]
+auditH = writer "h" (stmt (acc "r" (KeySel (named ["b"]))) []) [stmt (acc "r" (KeyUpd OneRow NonKeyColumns (named ["b"]) (named ["c"]))) []]
 
 genN : Catalogue
 genN = MkCatalogue [auditF] []

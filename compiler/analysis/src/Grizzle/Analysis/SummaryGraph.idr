@@ -549,7 +549,7 @@ classify lps sets = map snd (mapToList (foldl addSet (MkClassing emptyMap emptyM
   where
     keyOf : Bool -> Nat -> Effect -> String
     keyOf r lp e =
-      accessShape e.access ++ (if e.inGraph then "|g" else "|o") ++ (if r then "|r" else "|w")
+      printJson (accessShape e.access) ++ (if e.inGraph then "|g" else "|o") ++ (if r then "|r" else "|w")
         ++ (if e.pos < lp then "|pre" else "|" ++ pack (map (\b => if usableAt lp b then '1' else '0') e.access.binds))
 
     addOne : Bool -> Nat -> Nat -> Classing -> Effect -> Classing
