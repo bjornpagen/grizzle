@@ -242,12 +242,12 @@ keysOf hd (MkNonEmpty k ks) others =
         (Found (p :: ps), Found r) => Found (MkNonEmpty p ps :: r)
         _ => Missing
 
--- Every key constraint by the relation it constrains, in one pass.
+-- The closure assumes each key holds on every row. A key with a selection only constrains matching rows.
 keysByRelation : List ConstraintDesc -> TotalMap String (List (NonEmpty TermDesc))
 keysByRelation cs = foldl add emptyMap (reverse cs)
   where
     add : TotalMap String (List (NonEmpty TermDesc)) -> ConstraintDesc -> TotalMap String (List (NonEmpty TermDesc))
-    add m (MkConstraint _ _ (RuleKey (MkSide rel ts _))) = insertWithMap (++) (nameText rel) [ts] m
+    add m (MkConstraint _ _ (RuleKey (MkSide rel ts []))) = insertWithMap (++) (nameText rel) [ts] m
     add m _ = m
 
 schemaAt : Nat -> JsonPath
