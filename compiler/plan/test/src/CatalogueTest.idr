@@ -500,6 +500,37 @@ nestedChecks (MkPlannedReads rs names _) =
                     else [nested ++ " reads its relations otherwise than " ++ flat ++ ": " ++ show n.occurrences ++ " against " ++ show f.occurrences]
       _ => [nested ++ " and " ++ flat ++ " are not each planned once"]
 
+-- The drive-order fixture's checks (metis analytics' levelEndTests, R4-NEST): endTests reads LearnerEndTest at a level
+-- (subject and grade, two parameters) and its learner's LearnerStanding by key; endTestSittings joins the LoopSitting
+-- its result names by LoopSitting's whole key (learner, result); endTestLevelSittings binds that sitting to the level
+-- too. The bound: drive from the level's end tests by an index whose first column the parameters bind, then probe each
+-- later relation by its key, O(the level's end tests) rows. A join must never cost an earlier relation its index: each
+-- read seeks LearnerEndTest exactly as endTests does, LoopSitting by its key, and no relation is read whole.
+driveChecks : Planned -> List String
+driveChecks (MkPlannedReads rs names _) =
+  (if sort (map (\r => r.name) rs) == sort (map programNamed ["endTests", "endTestSittings", "endTestLevelSittings"]) then []
+     else ["the reads planned are " ++ show (map (\r => r.name) rs)])
+  ++ concatMap (\r => concatMap (\o => if sought o then [] else [r.name ++ ": a relation read other than by a key or prefix seek: " ++ o])
+                                r.occurrences) rs
+  ++ concatMap (\r => case filter (isPrefixOf "own LearnerEndTest ") r.occurrences of
+                        [o] => if any (\ix => isPrefixOf ("own LearnerEndTest seek " ++ identText ix.name ++ " ") o) byLevel then []
+                               else [r.name ++ ": LearnerEndTest is not sought by the level: " ++ o ++ " " ++ r.advice]
+                        os => [r.name ++ ": LearnerEndTest is not read once: " ++ show os]) rs
+  ++ concatMap (\r => if r.name == programNamed "endTests" then [] else
+                        case filter (isPrefixOf "own LoopSitting ") r.occurrences of
+                          [o] => if any (\ix => isPrefixOf ("own LoopSitting seek " ++ identText ix.name ++ " ") o) (indexesOf names "LoopSitting" isKey)
+                                   then [] else [r.name ++ ": LoopSitting is not probed by its key: " ++ o ++ " " ++ r.advice]
+                          os => [r.name ++ ": LoopSitting is not read once: " ++ show os]) rs
+  where
+    programNamed : String -> String
+    programNamed n = "school_reader_app_reader_" ++ n
+    sought : String -> Bool
+    sought o = isPrefixOf "rows scan" o || (isInfixOf " seek " o && (isInfixOf " key at-scan" o || isInfixOf " prefix at-scan" o))
+    -- LearnerEndTest's indexes whose first column is grade or subject (its heading: form, grade, learner, result,
+    -- schoolDay, subject, verdict)
+    byLevel : List QualIdent
+    byLevel = map snd (filter (\(ix, _) => ix.indexRel.name == "LearnerEndTest" && elem ix.indexCols.neHead [1, 5]) names)
+
 -- The probe fixture's checks (shop-v3): Review's (sku, productName) is included in Product's (sku, name), a superkey of
 -- Product's key, so (Check.Schema.Inclusion, N-KEYS) it is a native foreign key onto a UNIQUE on exactly (sku, name):
 -- addReviews inserts its rows with that one native check and runs no commit probe (an inclusion onto a target holding
@@ -1022,6 +1053,8 @@ catalogueFailures = do
   -- metis analytics' grade reads (v1 read class_current, learner_standing and enrollment_end whole): a match of a named
   -- query drives keyed probes from its rows, every relation read exactly as the same read written flat
   nq <- (fixtureFailures pg) "fixtures/nested-query.desc" nestedChecks
+  -- metis analytics' levelEndTests: a join never costs an earlier relation its index, LoopSitting probed by its key
+  dor <- (fixtureFailures pg) "fixtures/drive-order.desc" driveChecks
   -- QTI's owner filter, a disjunction of existence tests: disjoint arms, each test a keyed probe under its outer row
   oe <- (fixtureFailures pg) "fixtures/or-exists.desc" orExistsChecks
   -- the owner read paged by keyset: each page one seek from its anchor, at most its rows, no sort
@@ -1038,4 +1071,4 @@ catalogueFailures = do
   -- computed result columns: dropped from the order behind a key that determines them, else sorted by once
   ca <- (fixtureFailures pg) "fixtures/computed-after-key.desc" (computedChecks False "g__0.\"id\"")
   cf <- (fixtureFailures pg) "fixtures/computed-first.desc" (computedChecks True "\"fold\", g__0.\"id\"")
-  pure (dr1 ++ dr2 ++ dr3 ++ r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ oe ++ zp ++ zd ++ ca ++ cf)
+  pure (dr1 ++ dr2 ++ dr3 ++ r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ oe ++ zp ++ zd ++ ca ++ cf ++ dor)
