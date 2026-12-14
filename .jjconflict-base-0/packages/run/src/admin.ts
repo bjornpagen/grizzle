@@ -1,0 +1,95 @@
+/**
+ * The admin module's types: what a generated `admin/<root>.ts` holds for the deploy verbs, every statement the
+ * engine's, run by the command line over a non-pipelined client.
+ */
+import type { Statement } from "#run/program.ts"
+
+/**
+ * A utility statement: its text alone, run as itself (`utility`), never prepared, since PostgreSQL cannot PREPARE it
+ * (42601). It has no name, no parameter and no columns, so it cannot be passed where a Statement is run.
+ */
+export interface UtilityStatement {
+	readonly utility: string
+}
+
+/** `grizzle migrate`'s statements over the installation's internals tables. */
+export interface AdminHistory {
+	/**
+	 * Locks every internals table a folder reads or writes, SHARE ROW EXCLUSIVE NOWAIT (55P03 when held): a lease
+	 * registered meanwhile waits for the folder's COMMIT, so `live` read under it is every lease there is.
+	 */
+	readonly lock: UtilityStatement
+	/** Every applied file: its folder (`text`), file (`text`) and digest (`bytea`), in application order. */
+	readonly applied: Statement
+	/**
+	 * Stores one file's receipt, ordinal (`int8`), folder (`text`), file (`text`) and digest (`bytea`), in the transaction
+	 * that applies it, after its folder's generation.
+	 */
+	readonly receipt: Statement
+	/** The first folder's installation row, ready, under the detected advice mode (`text`, Off or On); a second, 23505. */
+	readonly install: Statement
+	/**
+	 * Ready to Migrating, in a transaction of its own before a breaking folder's first change: `transition`, which raises
+	 * GZ002 (`grizzle__transition`) from any other state, so its transaction commits nothing.
+	 */
+	readonly fence: Statement
+	/** Migrating to Ready with nothing applied, a failed folder given up; GZ002 from Ready. */
+	readonly rollback: Statement
+	/** A later folder's state move, from Ready, staying Ready; GZ002 from Migrating, its whole folder undone. */
+	readonly serveFromReady: Statement
+	/** A fenced folder's (or its retry's) state move, Migrating to Ready; GZ002 from Ready. */
+	readonly serveRetry: Statement
+	/** Sets the installation's advice mode (`text`, Off or On) in the folder's transaction. */
+	readonly adviceMode: Statement
+	/** Withdraws every accepted contract, in the folder's transaction, before `accept` states the new set. */
+	readonly withdraw: Statement
+	/** Accepts one installation contract (its id, `bytea`), one the internals hold (23503 otherwise); again, nothing. */
+	readonly accept: Statement
+	/** Holds one installation contract (its id, `bytea`); holding it again changes nothing. */
+	readonly contract: Statement
+	/** Holds one member of a contract: its id (`bytea`), the login (`text`), its member (`bytea`); again, nothing. */
+	readonly member: Statement
+	/**
+	 * Writes the folder's generation (ordinal `int8`, folder `text`, contract `bytea`) in the transaction that applies it:
+	 * one row per folder, a folder of no file included. The ordinal is its key and the folder unique; a contract may
+	 * stand in several generations.
+	 */
+	readonly generation: Statement
+	/**
+	 * Every lease row, deployment (`text`), login (`text`) and member (`bytea`), in key order, as it stands: no join, no
+	 * window. A lease is live while its row exists.
+	 */
+	readonly live: Statement
+	/** Ends every lease of a deployment (`text`): the one explicit drain, when the deployment is gone. */
+	readonly drain: Statement
+	/**
+	 * Whether the installer may grant CONNECT on the database (one `bool`): read before a folder that installs or retires
+	 * a login, whose CONNECT it grants or revokes; false refuses the migration, naming the database.
+	 */
+	readonly connectGrantable: Statement
+	/**
+	 * The installation's one row: its state (`text`, ready or migrating) and advice mode (`text`). A Migrating left
+	 * committed by a failed folder reads as itself.
+	 */
+	readonly installation: Statement
+	/** Every accepted installation contract's id (`bytea`), in order: a rollback-eligible one with no lease included. */
+	readonly accepted: Statement
+	/**
+	 * Every generation, contract (`bytea`), folder (`text`) and ordinal (`int8`), in ordinal order: the latest is the one
+	 * the committed snapshot holds.
+	 */
+	readonly generations: Statement
+}
+
+/**
+ * A generated admin module's one export (`admin/<root>.ts`): the installation's root and internals schema, and the
+ * statements of every deploy verb the engine implements, all the engine's. A verb the engine does not implement yet
+ * has no member, never a placeholder.
+ */
+export interface Admin {
+	readonly format: "grizzle.admin"
+	readonly version: 1
+	readonly root: string
+	readonly internals: string
+	readonly history: AdminHistory
+}
