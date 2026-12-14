@@ -101,7 +101,8 @@ renderOf cs = andThen (user "timeback") (\root =>
 
 ||| One scan of a read's chosen plan, as the plan states it: the relation it reads (none: a parameter's rows, a fence
 ||| or a view), its index's columns (heading positions), its seek's shape, how many keys of order it delivers, and the
-||| rows one probe of it visits.
+||| rows one probe of it visits, and whether it is bound by the relations its probe reads (a scan of its relation per
+||| row of theirs, never of the relation whole).
 record ScanFacts where
   constructor MkScanFacts
   relation : String
@@ -109,6 +110,7 @@ record ScanFacts where
   shape : Lookup SeekShape
   ordered : Nat
   visits : CardBound
+  bound : Bool
 
 ||| One planned problem of a read, as its plan states it: whether a sort runs above its join plan, how many fences it
 ||| has, its scans in the plan's preorder, and the worst-case rows of its join.
@@ -125,8 +127,8 @@ scansOf r (Scan rel k) = scanned (relAt r rel).source (accessAt (relAt r rel).ac
   where
     scanned : (source : RelSource fv) -> Access ip n source -> List ScanFacts
     scanned (TableRel _ q _) acc = case acc.scan of
-      IndexScan ts => [MkScanFacts q.name (neToList ts.index.indexCols) (Found ts.shape) (length acc.order) acc.visits]
-    scanned _ acc = [MkScanFacts "" [] Missing (length acc.order) acc.visits]
+      IndexScan ts => [MkScanFacts q.name (neToList ts.index.indexCols) (Found ts.shape) (length acc.order) acc.visits (not (isNone acc.needs))]
+    scanned _ acc = [MkScanFacts "" [] Missing (length acc.order) acc.visits (not (isNone acc.needs))]
 
 problemFacts : ProblemPlan ip h -> ProblemFacts
 problemFacts pp =
@@ -580,6 +582,56 @@ ownerReadChecks read joined (MkPlannedReads rs _ _) = case filter (\r => isSuffi
           ps => [r.name ++ ": is " ++ show (length ps) ++ " problems, not one"])
   _ => [read ++ " is not planned once: " ++ show (map (.name) rs)]
 
+-- The disjunctions of existence tests (fixtures/or-exists.desc, QTI's owner filter `or(not(hasOwner), ownerMeets)`
+-- relationally: Entry, its owner edge EntryOwner keyed by identifier, and Blocked). The bound: each arm one region; each
+-- test one keyed probe per outer row, an index descent on the inner relation's key bound by the outer row, never a scan
+-- of the inner relation; the union's rows the arms' sum. visibleTo, `or(not(owned), ownedBy(owner))`, is the disjoint
+-- arms `Entry ▷ EntryOwner` and `(Entry ⋉ EntryOwner) ⋉ EntryOwner(owner)`; flaggedOrUnowned, `or(flagged, not(owned))`,
+-- is `σ_flagged Entry` and `σ_¬flagged (Entry ▷ EntryOwner)`; both are UNION ALL (each entry in one arm, its identifier
+-- its key). neitherOwnedByNorBlocked, `not(or(ownedBy(owner), blocked))`, is one region, the AND of its two NOT EXISTS.
+-- No plan's SQL holds an OR, so no EXISTS stands under one (PostgreSQL would run it per outer row as a SubPlan).
+orExistsChecks : Planned -> List String
+orExistsChecks (MkPlannedReads rs _ _) =
+  one "visibleTo" 2 [["EntryOwner"], ["EntryOwner", "EntryOwner"]]
+  ++ one "flaggedOrUnowned" 2 [[], ["EntryOwner"]]
+  ++ one "neitherOwnedByNorBlocked" 1 [["EntryOwner", "Blocked"]]
+  where
+    sorted : List String -> List String
+    sorted = sort
+
+    -- A test's inner scan: a keyed seek bound by the outer row.
+    keyedProbe : String -> ScanFacts -> List String
+    keyedProbe name s =
+      (if s.bound then [] else [name ++ ": scans " ++ s.relation ++ " whole, not under its outer row"])
+      ++ (case s.shape of
+            Found KeySeek => []
+            Found PrefixSeek => []
+            _ => [name ++ ": its scan of " ++ s.relation ++ " is no keyed seek"])
+
+    relationOf : ScanFacts -> String
+    relationOf s = s.relation
+
+    -- Each problem: the outer Entry, then the inner relations its tests probe, each keyed.
+    problem : String -> (ProblemFacts, List String) -> List String
+    problem name (p, inner) =
+      let innerScans = filter (\s => s.relation /= "Entry") p.scans in
+      (if length (filter (\s => s.relation == "Entry") p.scans) == 1 then [] else [name ++ ": does not scan Entry once"])
+      ++ (if sorted (map relationOf innerScans) == sorted inner then []
+          else [name ++ ": its arm probes " ++ show (map relationOf innerScans) ++ ", not " ++ show inner])
+      ++ concatMap (keyedProbe name) innerScans
+      ++ (if p.fences == 0 then [] else [name ++ ": fences its region"])
+
+    one : String -> Nat -> List (List String) -> List String
+    one suffix arms inner = case filter (\r => isSuffixOf suffix r.name) rs of
+      [r] =>
+        (if length r.plan == arms then [] else [suffix ++ ": is " ++ show (length r.plan) ++ " problems, not " ++ show arms])
+        ++ (if arms == 1 || isInfixOf " UNION ALL " r.sql then [] else [suffix ++ ": its arms are not one UNION ALL: " ++ r.sql])
+        ++ (if isInfixOf " OR " r.sql then [suffix ++ ": states an OR: " ++ r.sql] else [])
+        ++ (if length r.plan == length inner
+              then concatMap (problem suffix) (zip (sortBy (\a, b => compare (length a.scans) (length b.scans)) r.plan) inner)
+              else [])
+      _ => [suffix ++ " is not planned once: " ++ show (map (.name) rs)]
+
 -- One fixture's failures under its checks.
 covering
 fixtureFailures : (0 pg : Pg19Assumed) -> String -> (Planned -> List String) -> IO (List String)
@@ -835,4 +887,6 @@ catalogueFailures = do
   -- metis analytics' grade reads (v1 read class_current, learner_standing and enrollment_end whole): a match of a named
   -- query drives keyed probes from its rows, every relation read exactly as the same read written flat
   nq <- (fixtureFailures pg) "fixtures/nested-query.desc" nestedChecks
-  pure (r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ su ++ z ++ zk ++ nq)
+  -- QTI's owner filter, a disjunction of existence tests: disjoint arms, each test a keyed probe under its outer row
+  oe <- (fixtureFailures pg) "fixtures/or-exists.desc" orExistsChecks
+  pure (r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ oe)

@@ -1165,6 +1165,23 @@ mutual
   moreArms q (c :: rest) mk =
     andThen (regionsUnder q c (mk Here) (Wants [])) (\xs => mapOutcome (xs ++) (moreArms q rest (\e => mk (There e))))
 
+||| How many regions `regionsUnder` lists for a term, in its walk: a match region one, every other term its children's
+||| sum. The planner numbers a sub-term's regions by it (the first region of a dependent join's right side is its left
+||| side's first plus the left side's count), so a probe's region and the planner's never disagree.
+export
+regionCount : Rel r' c' h' -> Nat
+regionCount (Join _ _ _ _ _ _) = 1
+regionCount (GroupBy _ r _ _) = regionCount r
+regionCount (OrderLimit r _ _) = regionCount r
+regionCount (FacetUnion a b cs _) = regionCount a + regionCount b + armsCount cs
+  where
+    armsCount : List (Rel r' c' h') -> Nat
+    armsCount [] = 0
+    armsCount (c :: rest) = regionCount c + armsCount rest
+regionCount (Fix base arm _) = regionCount base + regionCount arm
+regionCount (Let d body _) = regionCount d + regionCount body
+regionCount (DJoin _ l r _ _) = regionCount l + regionCount r
+
 ||| Every region of `q` with its closure (Logical.Rel's regions, closed) and the order `q` wants its rows in. A region
 ||| naming a slot of no atom of its own (never one Logical.Rel builds) is an internal error.
 export

@@ -472,22 +472,136 @@ bindingConjuncts env out ds = go Z ds
 ||| A semijoin or an antijoin.
 data CorrKind = CorrSemi | CorrAnti
 
-||| A selection conjunct that is a semijoin or antijoin over a source, with its position in the selection.
-record Correlated where
-  constructor MkCorrelated
-  conjIndex : Nat
-  conjKind : CorrKind
-  conjSource : SourceDesc
-  conjBindings : List BindingDesc
+||| Whether a term stands as written or negated (`not` pushed to the tests and predicates under it).
+data Polarity = AsWritten | Negated
 
--- A selection split once: its scalar conjuncts (each with its position) and its correlated ones.
-partitionSelection : List ExprDesc -> (List (Nat, ExprDesc), List Correlated)
-partitionSelection es = foldr one ([], []) (indexed es)
-  where
-    one : (Nat, ExprDesc) -> (List (Nat, ExprDesc), List Correlated) -> (List (Nat, ExprDesc), List Correlated)
-    one (j, ExprSemijoin src bs) (ps, cs) = (ps, MkCorrelated j CorrSemi src bs :: cs)
-    one (j, ExprAntijoin src bs) (ps, cs) = (ps, MkCorrelated j CorrAnti src bs :: cs)
-    one (j, e) (ps, cs) = ((j, e) :: ps, cs)
+flipPolarity : Polarity -> Polarity
+flipPolarity AsWritten = Negated
+flipPolarity Negated = AsWritten
+
+||| A test's kind under a polarity: a negated semijoin is an antijoin.
+kindUnder : Polarity -> CorrKind -> CorrKind
+kindUnder AsWritten k = k
+kindUnder Negated CorrSemi = CorrAnti
+kindUnder Negated CorrAnti = CorrSemi
+
+||| One existence test: its node (where its refusals stand), its kind, its source and its bindings.
+record ExistTest where
+  constructor MkExistTest
+  testAt : List JsonSegment
+  testKind : CorrKind
+  testSource : SourceDesc
+  testBindings : List BindingDesc
+
+||| A predicate of a selection naming no test: its node, its polarity and its term.
+record PlainConjunct where
+  constructor MkPlainConjunct
+  plainAt : List JsonSegment
+  plainPolarity : Polarity
+  plainTerm : ExprDesc
+
+||| A disjunct of a disjunction naming a test: a predicate of the row, or a test.
+data Disjunct = DisjunctPred PlainConjunct | DisjunctTest ExistTest
+
+||| A selection conjunct over a test: one test, or a disjunction of at least two disjuncts, at least one a test (an
+||| `or` naming a test, or a negated `and`), each a semijoin over the union of its disjuncts (Plan.Rel splits it into
+||| disjoint arms).
+data Correlated = OneTest ExistTest | AnyOf ExistTest Disjunct (List Disjunct)
+
+mutual
+  -- Whether a term names a test anywhere `and`, `or` and `not` reach.
+  namesTest : ExprDesc -> Bool
+  namesTest (ExprSemijoin _ _) = True
+  namesTest (ExprAntijoin _ _) = True
+  namesTest (ExprNot x) = namesTest x
+  namesTest (ExprAnd (MkNonEmpty x xs)) = namesTest x || anyNamesTest xs
+  namesTest (ExprOr (MkNonEmpty x xs)) = namesTest x || anyNamesTest xs
+  namesTest _ = False
+
+  anyNamesTest : List ExprDesc -> Bool
+  anyNamesTest [] = False
+  anyNamesTest (x :: xs) = namesTest x || anyNamesTest xs
+
+||| The selection's parts: its plain conjuncts and its correlated ones.
+record Parts where
+  constructor MkParts
+  plain : List PlainConjunct
+  correlated : List Correlated
+
+joinParts : Parts -> Parts -> Parts
+joinParts a b = MkParts (a.plain ++ b.plain) (a.correlated ++ b.correlated)
+
+mutual
+  -- A conjunct split under its polarity into the conjuncts it states: a term naming no test one plain conjunct; a
+  -- test one correlated conjunct; `not` flips the polarity; a conjunction (a negated disjunction) its parts' conjuncts;
+  -- a disjunction (a negated conjunction) one correlated conjunct of its disjuncts. Every refusal is at its own node.
+  conjunctParts : Env -> Polarity -> List JsonSegment -> ExprDesc -> Outcome Parts
+  conjunctParts env p at e = if namesTest e then testParts env p at e else Done (MkParts [MkPlainConjunct at p e] [])
+
+  testParts : Env -> Polarity -> List JsonSegment -> ExprDesc -> Outcome Parts
+  testParts _ p at (ExprSemijoin s bs) = Done (MkParts [] [OneTest (MkExistTest at (kindUnder p CorrSemi) s bs)])
+  testParts _ p at (ExprAntijoin s bs) = Done (MkParts [] [OneTest (MkExistTest at (kindUnder p CorrAnti) s bs)])
+  testParts env p at (ExprNot x) = conjunctParts env (flipPolarity p) (at ++ [AtKey "arg"]) x
+  testParts env AsWritten at (ExprAnd (MkNonEmpty x xs)) = argsParts env AsWritten at x xs
+  testParts env Negated at (ExprOr (MkNonEmpty x xs)) = argsParts env Negated at x xs
+  testParts env AsWritten at (ExprOr (MkNonEmpty x xs)) = andThen (argsDisjuncts env AsWritten at x xs) (disjunction env at)
+  testParts env Negated at (ExprAnd (MkNonEmpty x xs)) = andThen (argsDisjuncts env Negated at x xs) (disjunction env at)
+  testParts _ p at e = Done (MkParts [MkPlainConjunct at p e] [])
+
+  -- A connective's arguments (`args[j]`), each split under the polarity.
+  argsParts : Env -> Polarity -> List JsonSegment -> ExprDesc -> List ExprDesc -> Outcome Parts
+  argsParts env p at x xs =
+    mapOutcome (\(a, b) => joinParts a b) (both (conjunctParts env p (at ++ [AtKey "args", AtIndex 0]) x) (moreParts env p at 1 xs))
+
+  moreParts : Env -> Polarity -> List JsonSegment -> Nat -> List ExprDesc -> Outcome Parts
+  moreParts _ _ _ _ [] = Done (MkParts [] [])
+  moreParts env p at j (x :: xs) =
+    mapOutcome (\(a, b) => joinParts a b) (both (conjunctParts env p (at ++ [AtKey "args", AtIndex j]) x) (moreParts env p at (S j) xs))
+
+  -- A disjunct under its polarity: a term naming no test a predicate; a test; `not` flips; a disjunction (a negated
+  -- conjunction) its own disjuncts. A conjunction naming a test inside a disjunction is not planned.
+  disjuncts : Env -> Polarity -> List JsonSegment -> ExprDesc -> Outcome (List Disjunct)
+  disjuncts env p at e = if namesTest e then testDisjuncts env p at e else Done [DisjunctPred (MkPlainConjunct at p e)]
+
+  testDisjuncts : Env -> Polarity -> List JsonSegment -> ExprDesc -> Outcome (List Disjunct)
+  testDisjuncts _ p at (ExprSemijoin s bs) = Done [DisjunctTest (MkExistTest at (kindUnder p CorrSemi) s bs)]
+  testDisjuncts _ p at (ExprAntijoin s bs) = Done [DisjunctTest (MkExistTest at (kindUnder p CorrAnti) s bs)]
+  testDisjuncts env p at (ExprNot x) = disjuncts env (flipPolarity p) (at ++ [AtKey "arg"]) x
+  testDisjuncts env AsWritten at (ExprOr (MkNonEmpty x xs)) = argsDisjuncts env AsWritten at x xs
+  testDisjuncts env Negated at (ExprAnd (MkNonEmpty x xs)) = argsDisjuncts env Negated at x xs
+  testDisjuncts env _ at _ = notYet (under env at) "a disjunct that is a conjunction naming a semijoin or an antijoin"
+
+  argsDisjuncts : Env -> Polarity -> List JsonSegment -> ExprDesc -> List ExprDesc -> Outcome (List Disjunct)
+  argsDisjuncts env p at x xs =
+    mapOutcome (\(a, b) => a ++ b) (both (disjuncts env p (at ++ [AtKey "args", AtIndex 0]) x) (moreDisjuncts env p at 1 xs))
+
+  moreDisjuncts : Env -> Polarity -> List JsonSegment -> Nat -> List ExprDesc -> Outcome (List Disjunct)
+  moreDisjuncts _ _ _ _ [] = Done []
+  moreDisjuncts env p at j (x :: xs) =
+    mapOutcome (\(a, b) => a ++ b) (both (disjuncts env p (at ++ [AtKey "args", AtIndex j]) x) (moreDisjuncts env p at (S j) xs))
+
+  -- A disjunction's disjuncts as one correlated conjunct, its first test leading; one disjunct is that disjunct's own
+  -- conjunct.
+  disjunction : Env -> List JsonSegment -> List Disjunct -> Outcome Parts
+  disjunction env at ds = case (firstTest ds, ds) of
+    (_, [DisjunctTest t]) => Done (MkParts [] [OneTest t])
+    (Found (t, d :: rest), _) => Done (MkParts [] [AnyOf t d rest])
+    _ => ice (Unproduced ShapeExistsWithoutRegion (SubjectNode (env.term.at ++ at)))
+    where
+      -- the first test and every other disjunct, in order
+      firstTest : List Disjunct -> Lookup (ExistTest, List Disjunct)
+      firstTest [] = Missing
+      firstTest (DisjunctTest t :: rest) = Found (t, rest)
+      firstTest (d :: rest) = mapLookup (\(t, others) => (t, d :: others)) (firstTest rest)
+
+-- A selection split once: its plain conjuncts and its correlated ones, each conjunct at its own node, every refusal
+-- gathered.
+partitionSelection : Env -> List (List JsonSegment, ExprDesc) -> Outcome Parts
+partitionSelection env es = mapOutcome (foldr joinParts (MkParts [] [])) (gatherAll (\(at, e) => conjunctParts env AsWritten at e) es)
+
+-- A rule's selection, each conjunct at its `selection[j]` node.
+selectionAt : List ExprDesc -> List (List JsonSegment, ExprDesc)
+selectionAt es = map (\(j, e) => ([AtKey "selection", AtIndex j], e)) (indexed es)
 
 -- A scalar conjunct of a selection, at its own node: a program's a slice predicate, or a computed operand of Boolean
 -- type (a case over a sum whose arms are predicates, a conditional, a call), typed as the Boolean term it is (a leaf or
@@ -500,11 +614,18 @@ predicate at out e = case envSite at of
     SliceOperand _ _ => notYet at "a term as a predicate")
   _ => boolTerm at.term out e
 
--- The scalar conjuncts, each a predicate refused at its own node (`node j`, below the environment's).
-plains : Env -> (Nat -> List JsonSegment) -> (out : List Heading) -> List (Nat, ExprDesc) -> Outcome (List (Expr out TyBool))
-plains _ _ _ [] = Done []
-plains env node out ((j, e) :: rest) =
-  mapOutcome (\(x, xs) => x :: xs) (both (predicate (under env (node j)) out e) (plains env node out rest))
+-- A plain conjunct as a predicate at its own node, under its polarity.
+plainPredicate : Env -> (out : List Heading) -> PlainConjunct -> Outcome (Expr out TyBool)
+plainPredicate env out c = mapOutcome polar (predicate (under env c.plainAt) out c.plainTerm)
+  where
+    polar : Expr out TyBool -> Expr out TyBool
+    polar x = case c.plainPolarity of
+      AsWritten => x
+      Negated => exprNot x
+
+-- The plain conjuncts, each a predicate refused at its own node.
+plains : Env -> (out : List Heading) -> List PlainConjunct -> Outcome (List (Expr out TyBool))
+plains env out cs = gatherAll (plainPredicate env out) cs
 
 projFrom : (fs : List Attribute) -> List (UserName, AnyExpr ctx) -> Outcome (Proj ctx fs)
 projFrom [] _ = Done ProjNil
@@ -665,20 +786,16 @@ buildHead env renv cenv out atoms sel target ps items sb =
     keyed (KeyItem n a :: rest) = (n, a) :: keyed rest
     keyed (_ :: rest) = keyed rest
 
-||| One semijoin or antijoin conjunct as a dependent join over the current relation (heading `b`): its source atom
-||| under the current row, its bindings equalities between the source's attributes and terms over that row, each
-||| refused at its node under the conjunct's (`at`, the conjunct's own node). `at` reads terms over `b :: cenv`.
-correlateAt : Env -> (renv : List Heading) -> (cenv : List Heading) -> (b : Heading) -> Correlated
-         -> Outcome (Rel renv cenv b -> Rel renv cenv b)
-correlateAt at renv cenv b c =
-  andThen (atomOf (under at [AtKey "source"]) renv (b :: cenv) c.conjSource) (\(MkSomeAtom sh a) =>
+||| A test's inner side under the current row (heading `b`): its source atom, its bindings equalities between the
+||| source's attributes and terms over that row, each refused at its node under the test's (`at`, the test's own
+||| node). `at` reads terms over `b :: cenv`.
+innerAt : Env -> (renv : List Heading) -> (cenv : List Heading) -> (b : Heading) -> SourceDesc -> List BindingDesc
+       -> Outcome (RelOut renv (b :: cenv))
+innerAt at renv cenv b src bindings =
+  andThen (atomOf (under at [AtKey "source"]) renv (b :: cenv) src) (\(MkSomeAtom sh a) =>
     let envI = shiftRows 1 at in
-    mapOutcome (\conj =>
-        let inner = mkJoin truthHeading (AtomsSnoc AtomsNil a) conj ProjNil SetHead in
-        \cur => case c.conjKind of
-          CorrSemi => mkDJoin DSemi cur inner SemiOut
-          CorrAnti => mkDJoin DAnti cur inner AntiOut)
-      (binds (under envI [AtKey "bindings"]) (atomSubject (envLayer at) a) sh Z c.conjBindings))
+    mapOutcome (\conj => MkRelOut _ (mkJoin truthHeading (AtomsSnoc AtomsNil a) conj ProjNil SetHead))
+      (binds (under envI [AtKey "bindings"]) (atomSubject (envLayer at) a) sh Z bindings))
   where
     -- each binding names an attribute of the source (the row at 0), refused at the binding when the source lacks it,
     -- and a term over the current row: an equality as an atom's binding is
@@ -696,10 +813,42 @@ correlateAt at renv cenv b c =
                                 (bindingEquality at (MkAnyExpr t (ECol (MkRowIx Z Refl) col)))
             ColMissing => refuse at (UnknownAttribute q n NoNearest)
 
+-- The one row of the true relation under the current row, where `sel` holds.
+oneRowWhere : List (Expr (b :: cenv) TyBool) -> Rel renv (b :: cenv) (MkHeading [] Refl)
+oneRowWhere sel = mkJoin truthHeading AtomsNil sel ProjNil SetHead
+
+-- A disjunct as an arm of its disjunction's union under the current row: a predicate the one row where it holds; a
+-- test the one row's semijoin or antijoin over the test's inner side.
+disjunctArm : Env -> (renv : List Heading) -> (cenv : List Heading) -> (b : Heading) -> Disjunct
+           -> Outcome (Rel renv (b :: cenv) (MkHeading [] Refl))
+disjunctArm envB _ cenv b (DisjunctPred c) = mapOutcome (\p => oneRowWhere [p]) (plainPredicate envB (b :: cenv) c)
+disjunctArm envB renv cenv b (DisjunctTest u) =
+  mapOutcome (\(MkRelOut _ inner) => let inner' = thinRel (Drop ThinId) inner in case u.testKind of
+                CorrSemi => mkDJoin DSemi (oneRowWhere []) inner' SemiOut
+                CorrAnti => mkDJoin DAnti (oneRowWhere []) inner' AntiOut)
+    (innerAt (under envB u.testAt) renv cenv b u.testSource u.testBindings)
+
+||| A correlated conjunct as a dependent join over the current relation (heading `b`), its tests and predicates read
+||| under the environment `envB` of terms over `b :: cenv`: one test, its kind's join over its inner side; a
+||| disjunction, the semijoin over the union of its disjuncts, each an arm of one row (the true relation) under the
+||| current row: a predicate that row's selection, a test that row's semijoin or antijoin over its inner side (so
+||| every arm has the one heading whatever its inner side's).
+correlateAt : Env -> (renv : List Heading) -> (cenv : List Heading) -> (b : Heading) -> Correlated
+         -> Outcome (Rel renv cenv b -> Rel renv cenv b)
+correlateAt envB renv cenv b (OneTest t) =
+  mapOutcome (\(MkRelOut _ inner) => \cur => case t.testKind of
+                 CorrSemi => mkDJoin DSemi cur inner SemiOut
+                 CorrAnti => mkDJoin DAnti cur inner AntiOut)
+    (innerAt (under envB t.testAt) renv cenv b t.testSource t.testBindings)
+correlateAt envB renv cenv b (AnyOf t d ds) =
+  mapOutcome (\(a1, (a2, rest)) => \cur => mkDJoin DSemi cur (mkFacetUnion a1 a2 rest) SemiOut)
+    (both (disjunctArm envB renv cenv b (DisjunctTest t))
+          (both (disjunctArm envB renv cenv b d) (gatherAll (disjunctArm envB renv cenv b) ds)))
+
 -- Every correlated conjunct of a rule, each built at its own node, every refusal gathered.
 correlations : Env -> (renv : List Heading) -> (cenv : List Heading) -> (b : Heading) -> List Correlated
             -> Outcome (List (Rel renv cenv b -> Rel renv cenv b))
-correlations envB renv cenv b cs = gatherAll (\c => correlateAt (under envB [AtKey "selection", AtIndex c.conjIndex]) renv cenv b c) cs
+correlations envB renv cenv b cs = gatherAll (correlateAt envB renv cenv b) cs
 
 ------------------------------------------------------------------------------------------------------------------------
 -- A named query read as an atom
@@ -952,19 +1101,19 @@ mutual
     andThen (andThen (mapOutcome concat (outcomeList (\(k, (i, _, _)) => columnsNamed out (minus (minus (length held) k) 1) (OfAtom i)) (indexed held)))
                      (projFrom (attributes b0))) (\pb0 =>
     andThen (calls (indexed ads) (MkCalled b0 (mkJoin b0 atoms [] pb0 BagHead) held)) (\(MkCalled b cur heldAll) =>
+    andThen (partitionSelection env (selectionAt selection)) (\(MkParts plain corr) =>
       let hs = atomsSoFar heldAll
           envB = { term.atoms := BindingRow 0 hs } (shiftRows 1 env)
           envF = shiftLet envB
           single = AtomsSnoc AtomsNil (AtomLet b (MkLetIx 0 Refl))
-          (plain, corr) = partitionSelection selection
           ps = neToList projection in
       andThen (both (projectionNames env ps)
-                 (both (both (bindingConjuncts envF (b :: cenv) ads) (plains envF (\j => [AtKey "selection", AtIndex j]) (b :: cenv) plain))
+                 (both (both (bindingConjuncts envF (b :: cenv) ads) (plains envF (b :: cenv) plain))
                        (both (correlations envB renv cenv b corr) (headItems envF target (b :: cenv) Z ps))))
         (\(_, ((bs, cs), (djs, items))) =>
           let rows = foldl (\r, dj => dj r) cur djs in
           mapOutcome (\(MkRelOut hd body) => MkRelOut hd (mkLet rows body))
-            (buildHead envF (b :: renv) cenv (b :: cenv) single (bs ++ cs) target ps items sb))))))
+            (buildHead envF (b :: renv) cenv (b :: cenv) single (bs ++ cs) target ps items sb)))))))
     where
       headingsOf : List (Nat, QualName, Heading) -> List (Nat, Heading)
       headingsOf = map (\(i, _, h) => (i, h))
@@ -1021,14 +1170,14 @@ mutual
   regionRule : Env -> (renv : List Heading) -> (cenv : List Heading) -> Target -> RuleDesc -> SetOrBag
             -> Outcome (RelOut renv cenv)
   regionRule env renv cenv target (MkRule ads selection projection) sb =
-    andThen (buildAtoms env renv cenv ads) (\(MkSomeAtoms out atoms) =>
+    andThen (both (buildAtoms env renv cenv ads) (partitionSelection env (selectionAt selection)))
+      (\(MkSomeAtoms out atoms, MkParts plain corr) =>
       let n = atomsCount atoms
           hs = zip (atomSubjects (envLayer env) atoms) (reverse (atomHeadings out n))
           envR = { term.atoms := RegionAtoms n 0 hs } (shiftRows n env)
-          (plain, corr) = partitionSelection selection
           ps = neToList projection
           names = projectionNames env ps
-          region = both (bindingConjuncts envR out ads) (plains envR (\j => [AtKey "selection", AtIndex j]) out plain) in
+          region = both (bindingConjuncts envR out ads) (plains envR out plain) in
       case corr of
         [] => andThen (both names (both region (headItems envR target out Z ps))) (\(_, ((bs, cs), items)) =>
                 buildHead envR renv cenv out atoms (bs ++ cs) target ps items sb)
@@ -1249,26 +1398,18 @@ flatRel _ = ice (Unproduced ShapeNestedRead WholeInstallation)
 -- Row predicates
 ------------------------------------------------------------------------------------------------------------------------
 
-andConjuncts : ExprDesc -> List ExprDesc
-andConjuncts (ExprAnd (MkNonEmpty x xs)) = andConjuncts x ++ go xs
-  where
-    go : List ExprDesc -> List ExprDesc
-    go [] = []
-    go (y :: ys) = andConjuncts y ++ go ys
-andConjuncts e = [e]
-
 ||| A predicate over one row (its attributes the `field`/`row` leaves) as a relation under that row: its scalar
-||| conjuncts a region with no atom, each semijoin or antijoin conjunct a dependent join. Every conjunct is refused at
-||| the predicate's node (the environment's).
+||| conjuncts a region with no atom, each semijoin or antijoin conjunct (and each disjunction naming one) a dependent
+||| join. Every conjunct is refused at its own node under the predicate's (the environment's).
 export
 buildRowPred : Env -> (hd : Heading) -> ExprDesc -> Outcome (RowPred hd)
 buildRowPred env hd e =
   let env0 = { term.row := Found 0, term.atoms := NoAtoms, term.outer := Missing } env
-      (plain, corr) = partitionSelection (andConjuncts e)
       envC = shiftRows 1 env0 in
-  andThen (both (plains env0 (\_ => []) [hd] plain) (gatherAll (correlateAt envC [] [hd] truthHeading) corr)) (\(ps, djs) =>
+  andThen (partitionSelection env0 [([], e)]) (\(MkParts plain corr) =>
+  andThen (both (plains env0 [hd] plain) (correlations envC [] [hd] truthHeading corr)) (\(ps, djs) =>
     let cur0 = mkJoin truthHeading AtomsNil ps ProjNil SetHead in
-    Done (MkRowPred truthHeading (foldl (\r, dj => dj r) cur0 djs)))
+    Done (MkRowPred truthHeading (foldl (\r, dj => dj r) cur0 djs))))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Programs
