@@ -193,7 +193,7 @@ data OrderMode : Type where
 -- Dependent joins
 ------------------------------------------------------------------------------------------------------------------------
 
-||| The four dependent joins: the right side is evaluated once per left row, which it may read as row 0.
+||| The three dependent joins: the right side is evaluated once per left row, which it may read as row 0.
 public export
 data DKind : Type where
   ||| ⋈ over the pairs (LATERAL).
@@ -202,29 +202,24 @@ data DKind : Type where
   DSemi : DKind
   ||| ▷: the left rows for which the right side is empty (NOT EXISTS; stratified negation).
   DAnti : DKind
-  ||| The right side holds exactly one row per left row (a lookup by key, a one-row aggregate); the builder proves it.
-  DOne : DKind
 
 export
 Eq DKind where
   DInner == DInner = True
   DSemi == DSemi = True
   DAnti == DAnti = True
-  DOne == DOne = True
   _ == _ = False
 
-||| A dependent join's output: the left heading for ⋉ and ▷, a projection over the pair for ⋈ and the one-row join.
+||| A dependent join's output: the left heading for ⋉ and ▷, a projection over the pair for ⋈.
 public export
 data DOut : DKind -> List Heading -> Heading -> Heading -> Heading -> Type where
   SemiOut : DOut DSemi cenv l r l
   AntiOut : DOut DAnti cenv l r l
   InnerOut : (hd : Heading) -> Proj (r :: l :: cenv) (attributes hd) -> DOut DInner cenv l r hd
-  OneOut : (hd : Heading) -> Proj (r :: l :: cenv) (attributes hd) -> DOut DOne cenv l r hd
 
 export
 doutMask : DOut k cenv l r h -> ThinMask
 doutMask (InnerOut _ p) = maskDrop 2 (projMask p)
-doutMask (OneOut _ p) = maskDrop 2 (projMask p)
 doutMask _ = maskEmpty
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -603,7 +598,6 @@ thinDOut : Thin c c' -> DOut k c l r h -> DOut k c' l r h
 thinDOut _ SemiOut = SemiOut
 thinDOut _ AntiOut = AntiOut
 thinDOut t (InnerOut hd p) = InnerOut hd (thinProj (Keep (Keep t)) p)
-thinDOut t (OneOut hd p) = OneOut hd (thinProj (Keep (Keep t)) p)
 
 mutual
   ||| A term moved to a larger correlation context (masks recomputed).
@@ -703,9 +697,6 @@ strengthenDOut _ SemiOut = StrongDOut SemiOut
 strengthenDOut _ AntiOut = StrongDOut AntiOut
 strengthenDOut t (InnerOut hd p) = case strengthenProj (Keep (Keep t)) p of
   StrongProj p' => StrongDOut (InnerOut hd p')
-  ProjReadsDropped => DOutReadsDropped
-strengthenDOut t (OneOut hd p) = case strengthenProj (Keep (Keep t)) p of
-  StrongProj p' => StrongDOut (OneOut hd p')
   ProjReadsDropped => DOutReadsDropped
 
 mutual
@@ -986,4 +977,3 @@ mutual
   doutHeading left SemiOut = headingOfRel left
   doutHeading left AntiOut = headingOfRel left
   doutHeading _ (InnerOut hd _) = MkHeadingOf hd
-  doutHeading _ (OneOut hd _) = MkHeadingOf hd

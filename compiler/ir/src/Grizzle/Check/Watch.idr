@@ -105,7 +105,6 @@ doutForeign : DOut k cenv l r h -> List Foreign
 doutForeign SemiOut = []
 doutForeign AntiOut = []
 doutForeign (InnerOut _ p) = projForeign p
-doutForeign (OneOut _ p) = projForeign p
 
 mutual
   relForeign : Rel renv cenv h -> List Foreign

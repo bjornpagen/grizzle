@@ -119,7 +119,6 @@ mutual
 
   doutRows : DOut k cenv l r h -> List Nat
   doutRows (InnerOut _ p) = outerRows 2 (projCols p)
-  doutRows (OneOut _ p) = outerRows 2 (projCols p)
   doutRows _ = []
 
   outerOf : Nat -> List Nat -> List Nat

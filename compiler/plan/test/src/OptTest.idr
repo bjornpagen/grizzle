@@ -201,7 +201,7 @@ simplifyChecks =
   ++ fires "ConstantRow" Simplify ConstantRow withConstant (\r => atomsOf r == 1)
   ++ fires "EmptyArm lone bag arm" Simplify EmptyArm bagAndEmpty setHeaded
   ++ leaves "EmptyArm lone bag non-region" EmptyArm productAndEmpty
-  ++ fires "EmptyDependentJoin exactly-one" Simplify EmptyDependentJoin oneEmpty isEmpty
+  ++ fires "EmptyDependentJoin inner" Simplify EmptyDependentJoin innerEmpty isEmpty
   ++ fires "KeyedAggregation max" Keys KeyedAggregation (grouped AggMax) (\r => atomsOf r == 1)
   ++ leaves "KeyedAggregation mean" KeyedAggregation (grouped AggMean)
   ++ fires "SelfJoinCollapse" Keys SelfJoinCollapse (selfJoin True) (\r => atomsOf r == 2)
@@ -218,8 +218,8 @@ simplifyChecks =
     isOrder : Rel [] [] HeadT -> Bool
     isOrder (OrderLimit _ _ _ _ _) = True
     isOrder _ = False
-    oneEmpty : Rel [] [] HeadT
-    oneEmpty = mkDJoin DOne (regionT [] BagHead) (emptyOf HeadT) (OneOut HeadT idT)
+    innerEmpty : Rel [] [] HeadT
+    innerEmpty = mkDJoin DInner (regionT [] BagHead) (emptyOf HeadT) (InnerOut HeadT idT)
     ||| t grouped by k, with an aggregate of k as m.
     grouped : AggFn -> Rel [] [] HeadG
     grouped fn = mkGroupBy HeadG (regionT [] BagHead)

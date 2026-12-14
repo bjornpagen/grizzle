@@ -66,7 +66,6 @@ mutual
   sizeAt sz env (Let d body m) at = sizeAt sz (Binds (sizeAt sz env d (AtLetDef at)) env) body (AtLetBody at)
   sizeAt sz env (DJoin DSemi l _ _ _) at = sizeAt sz env l (AtDJoinLeft at)
   sizeAt sz env (DJoin DAnti l _ _ _) at = sizeAt sz env l (AtDJoinLeft at)
-  sizeAt sz env (DJoin DOne l _ _ _) at = sizeAt sz env l (AtDJoinLeft at)
   sizeAt sz env (DJoin DInner l r _ _) at =
     sizeProduct (sizeAt sz env l (AtDJoinLeft at)) (sizeAt sz env r (AtDJoinRight at))
 

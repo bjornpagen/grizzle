@@ -57,7 +57,7 @@ pairIfIndependent hd left right p = case strengthenRel (Drop ThinId) right of
     if maskHas (relMask right) 0 then NoRedex
     else Inconsistent "a right side whose mask does not hold the left row reads it"
 
-||| DecorrelateIndependent: an inner or exactly-one dependent join whose right side reads no left row is the projected
+||| DecorrelateIndependent: an inner dependent join whose right side reads no left row is the projected
 ||| product of the two (`strengthenRel` moves the right side out of the left row's context), where neither side may
 ||| raise: over an empty left side the join evaluated the right side at no row, the product may evaluate it once; and
 ||| the product may skip the left side where the right one is empty, where the join evaluated it whole. A
@@ -66,7 +66,6 @@ pairIfIndependent hd left right p = case strengthenRel (Drop ThinId) right of
 export
 decorrelateIndependent : (q : Rel renv cenv h) -> Contract renv cenv h
 decorrelateIndependent (DJoin DInner left right (InnerOut hd p) _) = pairIfIndependent hd left right p
-decorrelateIndependent (DJoin DOne left right (OneOut hd p) _)     = pairIfIndependent hd left right p
 decorrelateIndependent _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
@@ -131,15 +130,12 @@ lateralRegion hd left (Join r atoms sel rhead sb m) p =
       Missing => NoRedex
 lateralRegion _ _ _ _ = NoRedex
 
-||| DecorrelateLateral: an inner or exactly-one dependent join over a left side with no proved cap, whose right side is a
+||| DecorrelateLateral: an inner dependent join over a left side with no proved cap, whose right side is a
 ||| region, is unnested (`lateralRegion`). Under a proved cap it is left correlated, a constant number of probes.
 export
 decorrelateLateral : (sizes : SizeEnv) -> (lets : Bindings renv) -> (q : Rel renv cenv h)
                  -> Contract renv cenv h
 decorrelateLateral sizes lets (DJoin DInner left right (InnerOut hd p) _) = case outerCap sizes lets left of
-  ProvedCap _ => NoRedex
-  NoCap => lateralRegion hd left right p
-decorrelateLateral sizes lets (DJoin DOne left right (OneOut hd p) _) = case outerCap sizes lets left of
   ProvedCap _ => NoRedex
   NoCap => lateralRegion hd left right p
 decorrelateLateral _ _ _ = NoRedex

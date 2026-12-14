@@ -100,7 +100,6 @@ doutCallsOnto : DOut k cenv l r h -> List String -> List String
 doutCallsOnto SemiOut acc = acc
 doutCallsOnto AntiOut acc = acc
 doutCallsOnto (InnerOut _ p) acc = projCallsOnto p acc
-doutCallsOnto (OneOut _ p) acc = projCallsOnto p acc
 
 mutual
   ||| Every declared function a relational term calls, before an accumulator.

@@ -1456,7 +1456,6 @@ mutual
   doutKey SemiOut = ["s"]
   doutKey AntiOut = ["a"]
   doutKey (InnerOut hd p) = ["i", tk (headingKey hd), tk (projKey p)]
-  doutKey (OneOut hd p) = ["o", tk (headingKey hd), tk (projKey p)]
 
 resultOrderKey : ResultOrder -> List String
 resultOrderKey ByResultKey = ["k"]

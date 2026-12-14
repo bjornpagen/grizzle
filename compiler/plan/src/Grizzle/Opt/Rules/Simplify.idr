@@ -108,7 +108,6 @@ doutMayCall : DOut k cenv l r h -> Bool
 doutMayCall SemiOut        = False
 doutMayCall AntiOut        = False
 doutMayCall (InnerOut _ p) = projMayCall p
-doutMayCall (OneOut _ p)   = projMayCall p
 
 mutual
   ||| Whether evaluating a term may raise an error other than a registry scalar's (assumed total): a declared call, as
@@ -306,7 +305,6 @@ emptyDependentJoin (DJoin k left right out m) =
     SemiOut      => toEmpty (DJoin k left right out m)
     InnerOut _ _ => toEmpty (DJoin k left right out m)
     AntiOut      => if mayRaise right then NoRedex else Contractum left
-    OneOut _ _   => toEmpty (DJoin k left right out m)
 emptyDependentJoin _ = NoRedex
 
 ||| Whether a grouping has a grouping term (with none, an aggregation is one row even over no input).

@@ -108,16 +108,14 @@ both (MkMeasured m w) (MkMeasured m' w') = MkMeasured (m + m') (w + w')
 ||| A node's own share of the measure, its children's measures beside it:
 ||| - Simplify: two per node, one per atom, two per conjunct, one per region reading a correlation row;
 ||| - Existence: one plus the right side's region weight, per semijoin and antijoin;
-||| - Decorrelation: one per inner and exactly-one dependent join;
+||| - Decorrelation: one per inner dependent join;
 ||| - Keys: one per atom, two per aggregation.
 dkindShare : PassId -> DKind -> (rightWeight : Nat) -> Nat
 dkindShare Simplify      _      _ = 2
 dkindShare Existence     DSemi  w = S w
 dkindShare Existence     DAnti  w = S w
 dkindShare Existence     DInner _ = 0
-dkindShare Existence     DOne   _ = 0
 dkindShare Decorrelation DInner _ = 1
-dkindShare Decorrelation DOne   _ = 1
 dkindShare Decorrelation DSemi  _ = 0
 dkindShare Decorrelation DAnti  _ = 0
 dkindShare Keys          _      _ = 0

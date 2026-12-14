@@ -269,7 +269,6 @@ doutEffects : DOut k cenv l r h -> Effects
 doutEffects SemiOut = Pure
 doutEffects AntiOut = Pure
 doutEffects (InnerOut _ p) = projEffects p
-doutEffects (OneOut _ p) = projEffects p
 
 mutual
   ||| Every region of a term checked, and what the term reads.
