@@ -15,6 +15,8 @@
  *   description's writings (caller, transactionTime, computed, position), a drawn position held by its family's
  *   sequence or hierarchy.
  *
+ * - Property: a v1 clock stamp (an instant) is a stamp, on its unit's clock where its relation's key leads with a unit's
+ *   key, else on its own. Oracle: the specification, packages/schema/src/desc.ts Writing and Clock.
  * - Property: a refined byte string keeps its byte bound and the encoding it admits. A zero bound or an
  *   unknown refinement excludes the declaration.
  *
@@ -559,6 +561,77 @@ export const aDrawnPositionIsWrittenByItsCaller = property.exhaust(
 				original: '\t\tcase "drawn":',
 				replacement: '\t\tcase "drawn-retired":',
 				why: "A drawn position is a gap, so every relation holding one (metis's Standard, StandardChild, Outline) and every constraint reading it is left out of the import."
+			}
+		]
+	}
+)
+
+/**
+ * A v1 clock stamp (an instant) is Next's stamp, on the clock of the unit its relation's key leads with where one does,
+ * else its own: the relation keyed (k, at) under a unit keyed (k), or under none.
+ */
+export const anInstantIsAStampOnItsUnitsClock = property.exhaust(
+	finite((source) => (source.draw(int(0, 1)) === 0 ? ("unit" as const) : ("none" as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (unit) =>
+			Effect.sync(() => {
+				const caller = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
+				const instant = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"instant"}}`
+				const statements =
+					unit === "unit"
+						? `[{"kind":"unit","name":"U","heading":[{"field":"k","type":{"kind":"pg","type":"int8"}}],"sealed":false,"borrows":"bulk"}]`
+						: "[]"
+				const dump = `{"roots":["L"],"logins":[],"layers":[{"name":"L","bases":[],"statements":${statements},"relations":[{"kind":"relation","name":"R","fields":{"k":${caller},"at":${instant}},"primaryKey":["k","at"]}]}]}`
+				const imported = importDesc(
+					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
+				)
+				assert.deepEqual(
+					Arr.map(imported.gaps, (g) => g.construct),
+					[],
+					"no gap"
+				)
+				const r = defined(
+					Option.getOrUndefined(
+						Arr.findFirst(imported.input.description.schemas[0].relations, (x) => x.name === "R")
+					),
+					"R is imported"
+				)
+				assert.equal(r.definition.kind, "base", "R is a base relation")
+				if (r.definition.kind === "base") {
+					const at = Arr.findFirst(r.definition.attributes, (a) => a.name === "at")
+					assert.equal(Option.getOrUndefined(at)?.writing.kind, "stamp", "at is a stamp")
+					assert.deepEqual(
+						r.definition.writeMode,
+						{
+							kind: "insertOnly",
+							clock: unit === "unit" ? { kind: "group", lockGroup: "U" } : { kind: "own" }
+						},
+						"its clock is its unit's, or its own"
+					)
+				}
+			}),
+		show: (unit) => unit,
+		oracle: {
+			kind: "specification",
+			name: "packages/schema/src/desc.ts Writing stamp and Clock, Check.Schema.Stamp's clocks"
+		},
+		box: "a stamped relation under a unit and under none",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/desc.ts",
+				original: '\t\tcase "instant":\n\t\t\treturn { kind: "stamp" }',
+				replacement: '\t\tcase "instant":\n\t\t\treturn { kind: "caller" }',
+				why: "A v1 clock stamp is written by its caller, so nothing serializes it per key and DocumentChange's reads see stamps its callers made up."
+			},
+			{
+				file: "packages/oracle/src/import/desc.ts",
+				original:
+					'\t\t? { kind: "group", lockGroup: group.value.value.name }\n\t\t: { kind: "own" }',
+				replacement: '\t\t? { kind: "own" }\n\t\t: { kind: "own" }',
+				why: "A stamped relation under a unit takes its own clock, so its stamps no longer follow the unit's writes in commit order (DocumentChange under TimebackKey)."
 			}
 		]
 	}

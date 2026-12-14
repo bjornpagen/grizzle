@@ -2,6 +2,7 @@ import {
 	type Attribute,
 	type Binding,
 	type BaseAttribute,
+	type Clock as WriteClock,
 	type CompileInput,
 	type Constraint,
 	type Count,
@@ -109,22 +110,31 @@ const sideOf = (g: Gather, leaves: Leaves, side: Json): Side => {
 }
 
 /**
- * How a base attribute is written. A v1 instant (a clock stamp, monotonic per key) has no Next form until Next's
- * clock stamp role exists, a named gap, never transaction time. A v1 drawn position (one v1 drew from the nested arrays its writer gave) is the
+ * How a base attribute is written. A v1 instant (a clock stamp, monotonic per key) is Next's stamp: the call's time on
+ * its relation's clock, past the key's last (the relation's clock is its unit's where v1 clocked it under one). A v1
+ * drawn position (one v1 drew from the nested arrays its writer gave) is the
  * caller's in v2: the writer states each position, and the family's v2 constraint (a sequence, or a hierarchy) refuses
  * any it holds wrong, so a stored state is the one v1 would hold; recorded as an approximation, since who computes the
  * positions moved.
  */
+/**
+ * An insert-only relation's clock: a stamped relation whose key leads with a unit's key is stamped on that unit's
+ * clock, as v1 serialized its stamps by the unit; every other is its own.
+ */
+const clockOf = (
+	attributes: ReadonlyArray<BaseAttribute>,
+	group: Option.Option<Built<LockGroup>>
+): WriteClock =>
+	Option.isSome(group) && Arr.some(attributes, (a) => a.writing.kind === "stamp")
+		? { kind: "group", lockGroup: group.value.value.name }
+		: { kind: "own" }
+
 const writingOf = (g: Gather, leaves: Leaves, writing: Json): Writing => {
 	switch (kindOf(writing)) {
 		case "caller":
 			return { kind: "caller" }
 		case "instant":
-			gap(
-				g,
-				"an attribute v1 writes as a clock stamp (a nonnegative int8 instant, monotonic per key); Next has no clock stamp role yet, and transaction time is not it"
-			)
-			return { kind: "caller" }
+			return { kind: "stamp" }
 		case "generated":
 			return { kind: "computed", expr: exprOf(g, leaves, at(writing, "expr")) }
 		case "place":
@@ -974,7 +984,7 @@ export const importDesc = (shared: Json): Imported => {
 							writeMode:
 								mutable.has(name) && Option.isSome(group)
 									? { kind: "mutable", lockGroup: group.value.value.name }
-									: { kind: "insertOnly", clock: { kind: "own" } },
+									: { kind: "insertOnly", clock: clockOf(attributes, group) },
 							attributes: sorted
 						}
 					},
