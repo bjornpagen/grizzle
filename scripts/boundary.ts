@@ -299,19 +299,93 @@ writeFileSync(
 typeChecked("tsconfig.js.json", consumer, ["js/reader.ts", "js/boundary.schema.g.d.ts"])
 report("the .g.js's .g.d.ts type-checks against the packed declarations")
 
-/** A module's tokens: its text with comments, whitespace, semicolons and `import type`'s `type` gone. */
-const tokens = (text: string): string =>
-	text
-		.split("\n")
-		.filter((line) => !line.startsWith("//"))
-		.join("\n")
-		.replaceAll("import type *", "import *")
-		.split("")
-		.filter((code) => code.trim() !== "" && code !== ";")
-		.join("")
+/** Whether a character continues an identifier, a keyword or a number. */
+const wordChar = (c: string): boolean =>
+	c === "_" ||
+	c === "$" ||
+	(c >= "0" && c <= "9") ||
+	(c >= "a" && c <= "z") ||
+	(c >= "A" && c <= "Z") ||
+	c > "\u007f"
+/** Where a quoted literal opening at `start` ends, just past its closing quote; a literal left open is refused. */
+const literalEnd = (text: string, start: number): number => {
+	const quote = text.charAt(start)
+	for (let at = start + 1; at < text.length; at += 1) {
+		const c = text.charAt(at)
+		if (c === "\\") {
+			at += 1
+		} else if (c === quote) {
+			return at + 1
+		} else if (c === "\n") {
+			break
+		}
+	}
+	throw new Error(`boundary: a literal opened at ${start} is never closed`)
+}
+/** A comment's text, refused when it is a directive that changes what tsc checks. */
+const comment = (text: string): void => {
+	if (text.includes("@ts-")) {
+		throw new Error(`boundary: a generated module holds a checker directive: ${text}`)
+	}
+}
+/**
+ * A module's tokens as a lexer reads them: each identifier, keyword or number whole, each literal verbatim (its
+ * spaces and semicolons kept), each other character alone; white space, comments and the statement-ending semicolons
+ * automatic semicolon insertion makes optional dropped, and `import type *` read as `import *`. A template literal is
+ * refused (no generated module prints one), as is a checker directive in a comment.
+ */
+const tokens = (text: string): ReadonlyArray<string> => {
+	const read: Array<string> = []
+	let at = 0
+	while (at < text.length) {
+		const c = text.charAt(at)
+		if (c.trim() === "" || c === ";") {
+			at += 1
+		} else if (text.startsWith("//", at)) {
+			const end = text.indexOf("\n", at)
+			const close = end === -1 ? text.length : end
+			comment(text.slice(at, close))
+			at = close
+		} else if (text.startsWith("/*", at)) {
+			const end = text.indexOf("*/", at + 2)
+			if (end === -1) {
+				throw new Error(`boundary: a comment opened at ${at} is never closed`)
+			}
+			comment(text.slice(at, end + 2))
+			at = end + 2
+		} else if (c === "`") {
+			throw new Error(`boundary: a template literal at ${at}, which no generated module prints`)
+		} else if (c === '"' || c === "'") {
+			const end = literalEnd(text, at)
+			read.push(text.slice(at, end))
+			at = end
+		} else if (wordChar(c)) {
+			let end = at + 1
+			while (end < text.length && wordChar(text.charAt(end))) {
+				end += 1
+			}
+			read.push(text.slice(at, end))
+			at = end
+		} else {
+			read.push(c)
+			at += 1
+		}
+	}
+	return read.filter(
+		(token, index) => !(token === "type" && read[index - 1] === "import" && read[index + 1] === "*")
+	)
+}
+/** Refuses two modules whose tokens differ, naming the first token where they part. */
 const sameModule = (what: string, got: string, want: string): void => {
-	if (tokens(got) !== tokens(want)) {
-		throw new Error(`boundary: ${what} differs`)
+	const gotTokens = tokens(got)
+	const wantTokens = tokens(want)
+	const length = Math.max(gotTokens.length, wantTokens.length)
+	for (let index = 0; index < length; index += 1) {
+		if (gotTokens[index] !== wantTokens[index]) {
+			throw new Error(
+				`boundary: ${what} differs at token ${index}: ${JSON.stringify(gotTokens[index])} against ${JSON.stringify(wantTokens[index])}`
+			)
+		}
 	}
 	report(`${what} agrees`)
 }

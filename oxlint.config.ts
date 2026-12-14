@@ -285,6 +285,7 @@ export default defineConfig(
 			"packages/*/types/**",
 			"vendor/**",
 			"upstream/**",
+			"**/*.g.ts",
 			"**/*.g.js",
 			"**/*.g.d.ts",
 			"test/e2e/consumer/*/main.ts"
