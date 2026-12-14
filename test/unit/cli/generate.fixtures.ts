@@ -136,7 +136,7 @@ const declarationLine = (name: string): Effect.Effect<number> =>
 		pipe(
 			Str.split(text, "\n"),
 			Arr.map((l, i) => ({ l, line: i + 1 })),
-			Arr.filter(({ l }) => Str.includes(`relation("${name}"`)(l)),
+			Arr.filter(({ l }) => Str.startsWith(`export const ${name} = `)(l)),
 			Arr.head,
 			Option.map(({ line }) => line),
 			Option.getOrElse(() => assert.fail(`the fixture declares no relation ${name}`))

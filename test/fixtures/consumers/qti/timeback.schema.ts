@@ -30,6 +30,7 @@ export const ModulePathText = TimebackStored.refinement("ModulePathText", g.str.
 
 /** schema.ts:1721 MediaFile: each stored media file by the SHA-256 of its bytes, and its extension. */
 export const MediaFile = TimebackStored.relation(
+	g.noLockGroup,
 	"MediaFile",
 	{ extension: MediaExtension, mediaDigest: g.sha256 },
 	["mediaDigest"]
@@ -37,6 +38,7 @@ export const MediaFile = TimebackStored.relation(
 
 /** schema.ts:1745 ModulePath: each PCI module resolution file's paths, by the file's digest and the module's id. */
 export const ModulePath = TimebackStored.relation(
+	g.noLockGroup,
 	"ModulePath",
 	{ configDigest: g.sha256, module: ModuleId, path: ModulePathText },
 	["configDigest", "module"]

@@ -130,6 +130,7 @@ export type SpanCase =
 	| "a relation parameter of patterns"
 	| "a gate and a primary key expected"
 	| "a second root layer"
+	| "an insert-only relation under a lock group"
 
 export const spanCases: Gen<SpanCase> = (s) =>
 	s.draw(
@@ -145,14 +146,15 @@ export const spanCases: Gen<SpanCase> = (s) =>
 			"a membership role of no value",
 			"a relation parameter of patterns",
 			"a gate and a primary key expected",
-			"a second root layer"
+			"a second root layer",
+			"an insert-only relation under a lock group"
 		] as const)
 	)
 
 const S = g.schema("SpanProbe")
-const Thing = S.relation("Thing", { id: g.int8, note: g.str.bytes(10) }, ["id"])
+const Thing = S.relation(g.noLockGroup, "Thing", { id: g.int8, note: g.str.bytes(10) }, ["id"])
 const wide: Readonly<Record<string, g.FieldType<readonly ["prim", "int8"]>>> = { id: g.int8 }
-const Wide = S.relation("Wide", wide, ["id"])
+const Wide = S.relation(g.noLockGroup, "Wide", wide, ["id"])
 const spread = S.relationFn("spread", wide, { id: g.int8 }, 1, "sql", "immutable", "select id")
 
 const issued = S.import("metis", "IssuedItem", { name: "issued", heading: { sitting: g.int8 } })
@@ -160,6 +162,8 @@ const Seen = S.derived("Seen", { sitting: g.int8 }, ["sitting"], (d) => {
 	const i = d.atom(issued)
 	return { sitting: i.sitting }
 })
+
+const Sitting = S.lockGroup("Sitting", { sitting: g.int8 }, "any", "keyed")
 
 const StaffRole = S.enumeration("StaffRole", ["admin", "editor"])
 const open = S.gate("open", () => g.eq(g.integer(1n), g.integer(1n)))
@@ -176,7 +180,7 @@ const builds: Readonly<Record<SpanCase, () => unknown>> = {
 			const t = q.atom(Thing)
 			return { id: t.id }
 		}),
-	"a key naming no field": () => S.relation("Bad", wide, ["nope"]),
+	"a key naming no field": () => S.relation(g.noLockGroup, "Bad", wide, ["nope"]),
 	"a binding naming no field": () =>
 		S.query("bad", (q) => {
 			q.atomOn(Wide, (m) => m.on("nope", g.integer(1n)))
@@ -200,6 +204,8 @@ const builds: Readonly<Record<SpanCase, () => unknown>> = {
 			{ target: Thing, arm: "exists" }
 		]),
 	"a second root layer": () => g.schema("SpanSecond").enumeration("Lone", ["one"]),
+	"an insert-only relation under a lock group": () =>
+		S.relation(Sitting, "Answer", { sitting: g.int8, n: g.int8 }, ["sitting", "n"]),
 	"an import of no installation key": () =>
 		S.import("Metis", "IssuedItem", { name: "bad", heading: { sitting: g.int8 } }),
 	"an owner query over an import": () =>
@@ -208,9 +214,9 @@ const builds: Readonly<Record<SpanCase, () => unknown>> = {
 
 /** The code each case's call stands on, found in this file to read its line. */
 const marks: Readonly<Record<SpanCase, string>> = {
-	"a relation": 'S.relation("Thing"',
+	"a relation": 'S.relation(g.noLockGroup, "Thing"',
 	"a query's atom": "q.atom(Thing)",
-	"a key naming no field": 'S.relation("Bad"',
+	"a key naming no field": 'S.relation(g.noLockGroup, "Bad"',
 	"a binding naming no field": 'm.on("nope"',
 	"a call missing an argument": "q.callAtom(spread",
 	"an owner query over an import": "S.export(Seen",
@@ -219,7 +225,8 @@ const marks: Readonly<Record<SpanCase, string>> = {
 	"a membership role of no value": '"BadStaff",',
 	"a relation parameter of patterns": 'q.relationParam("filters"',
 	"a gate and a primary key expected": 'S.updateProgram("addThing"',
-	"a second root layer": 'g.schema("SpanSecond")'
+	"a second root layer": 'g.schema("SpanSecond")',
+	"an insert-only relation under a lock group": 'S.relation(Sitting, "Answer"'
 }
 
 const probes: ReadonlyArray<ModuleExport> = [
@@ -227,6 +234,7 @@ const probes: ReadonlyArray<ModuleExport> = [
 	{ module: here, export: "Thing", value: Thing },
 	{ module: here, export: "Wide", value: Wide },
 	{ module: here, export: "open", value: open },
+	{ module: here, export: "Sitting", value: Sitting },
 	{ module: here, export: "StaffRole", value: StaffRole },
 	{ module: here, export: "issued", value: issued },
 	{ module: here, export: "Seen", value: Seen },
@@ -298,6 +306,31 @@ export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
 						"at the call"
 					)
 				}
+				return
+			}
+			case "an insert-only relation under a lock group": {
+				const input = inputOf(Arr.append(probes, { module: here, export: "probe", value: built }))
+				assert.ok(
+					Arr.some(input.spans.spans, (s) => s.line === line),
+					"the relation is spanned at its call's line"
+				)
+				const answer = Arr.findFirst(
+					Arr.flatMap(input.description.schemas, (schema) => schema.relations),
+					(r) => r.name === "Answer"
+				)
+				assert.equal(
+					pipe(
+						answer,
+						Option.map((r) =>
+							r.definition.kind === "base"
+								? `${r.definition.writeMode.kind} ${r.definition.lockGroup.kind === "group" ? r.definition.lockGroup.name : "whole"}`
+								: "derived"
+						),
+						Option.getOrElse(() => "absent")
+					),
+					"insertOnly Sitting",
+					"an insert-only relation under a lock group is written with both, each its own"
+				)
 				return
 			}
 			case "a second root layer": {

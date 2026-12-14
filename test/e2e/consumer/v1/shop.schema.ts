@@ -5,7 +5,12 @@ import * as g from "@bjornpagen/grizzle-schema"
 export const Shop = g.schema("Shop")
 
 export const Sku = Shop.refinement("Sku", g.str.bytes(32))
-export const Product = Shop.relation("Product", { sku: Sku, name: g.str.bytes(120) }, ["sku"])
+export const Product = Shop.relation(
+	g.noLockGroup,
+	"Product",
+	{ sku: Sku, name: g.str.bytes(120) },
+	["sku"]
+)
 
 /** Every product. */
 export const products = Shop.query("products", (q) => {

@@ -204,10 +204,23 @@ export interface Sum<S extends string, N extends string>
 	readonly name: N
 }
 
+/** A declared lock group of schema layer `S`, a base relation's lock under it (`relation` and `mutable`). */
 export interface LockGroup<S extends string> extends Decl {
+	readonly kind: "group"
 	readonly name: string
 	readonly schema: S
 }
+
+/** No lock group: the base relation is locked whole. */
+export interface NoLockGroup {
+	readonly kind: "none"
+}
+
+/** No lock group, `g.noLockGroup`: the relation is locked whole. */
+export const noLockGroup: NoLockGroup = { kind: "none" }
+
+/** A base relation's lock: a lock group of its layer (its key leads with the group's key), or none. */
+export type LockGroupChoice<S extends string> = LockGroup<S> | NoLockGroup
 
 export interface Claims<S extends string, C extends Heading> extends ClaimsOf<S, C> {
 	readonly source: ClaimsSourceOf
@@ -340,13 +353,19 @@ export interface SchemaToken<S extends string> extends Decl {
 		arms: Readonly<Record<string, Heading>>
 	) => Sum<S, N>
 
+	/**
+	 * An insert-only base relation, under the lock `group` (`g.noLockGroup`, locked whole, or a lock group of this layer,
+	 * which the checker holds the relation's key leads with).
+	 */
 	readonly relation: <H extends Heading>(
+		group: LockGroupChoice<S>,
 		name: string,
 		attributes: H,
 		key: ReadonlyArray<keyof H & string>
 	) => Relation<S, H, "insertOnly">
+	/** A mutable base relation, under the lock `group`, as `relation`'s. */
 	readonly mutable: <H extends Heading>(
-		group: LockGroup<S>,
+		group: LockGroupChoice<S>,
 		name: string,
 		attributes: H,
 		key: ReadonlyArray<keyof H & string>
@@ -572,7 +591,14 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 			)
 		}
 	}
-	const baseOf = (l: Lower, entries: HeadingOf, writeMode: D.WriteMode): D.Definition => {
+	const lockOf = (l: Lower, group: LockGroupChoice<S>): D.RelationLockGroup =>
+		group.kind === "none" ? { kind: "none" } : { kind: "group", name: l.ref(group) }
+	const baseOf = (
+		l: Lower,
+		entries: HeadingOf,
+		writeMode: D.WriteMode,
+		group: LockGroupChoice<S>
+	): D.Definition => {
 		const [[first, firstSpec], ...rest] = entries
 		const attribute = (n: string, spec: FieldType<Ty>): D.BaseAttribute => ({
 			name: n,
@@ -582,6 +608,7 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 		return {
 			kind: "base",
 			writeMode,
+			lockGroup: lockOf(l, group),
 			attributes: [attribute(first, firstSpec), ...rest.map(([n, s]) => attribute(n, s))]
 		}
 	}
@@ -714,15 +741,15 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 			}
 		},
 
-		relation: (n, attributes, key) =>
+		relation: (group, n, attributes, key) =>
 			relationValue(here(), n, attributes, key, "insertOnly", [], {
 				kind: "lowers",
-				lower: (l) => (entries) => baseOf(l, entries, { kind: "insertOnly" })
+				lower: (l) => (entries) => baseOf(l, entries, { kind: "insertOnly" }, group)
 			}),
 		mutable: (group, n, attributes, key) =>
 			relationValue(here(), n, attributes, key, "mutable", [], {
 				kind: "lowers",
-				lower: (l) => (entries) => baseOf(l, entries, { kind: "mutable", lockGroup: l.ref(group) })
+				lower: (l) => (entries) => baseOf(l, entries, { kind: "mutable" }, group)
 			}),
 		derived: (n, heading, key, body) => {
 			const span = here()
@@ -785,6 +812,7 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 			const span = here()
 			const h = headingOf(key, span, `lock group ${n}'s key`)
 			return {
+				kind: "group",
 				name: n,
 				schema: name,
 				decl: declInfo(

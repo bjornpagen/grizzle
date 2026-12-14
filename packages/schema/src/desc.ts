@@ -308,7 +308,8 @@ export interface SumArm {
 
 /**
  * A relation, base or derived alike, with its key. A base relation's tuples are written by update programs: its
- * attributes, each with how it is written, and its write mode, insert-only or mutable within a lock group. A derived
+ * attributes, each with how it is written, its write mode, insert-only or mutable, and its lock group, which the write
+ * mode does not decide: a relation of either mode is locked under a group or whole. A derived
  * relation's tuples are its body's (a constant relation's body is a `values` expression); whether it is computed,
  * stored or elided is the engine's decision with proof, never the author's. Keys beyond `key` are `key` constraints.
  */
@@ -322,14 +323,22 @@ export type Definition =
 	| {
 			readonly kind: "base"
 			readonly writeMode: WriteMode
+			readonly lockGroup: RelationLockGroup
 			readonly attributes: NonEmpty<BaseAttribute>
 	  }
 	| { readonly kind: "derived"; readonly heading: NonEmpty<Attribute>; readonly body: RelationExpr }
 
-/** Insert-only, or mutable within its lock group (whose key the relation's key leads with). */
-export type WriteMode =
-	| { readonly kind: "insertOnly" }
-	| { readonly kind: "mutable"; readonly lockGroup: string }
+/** Insert-only (no update or delete writes it), or mutable (update programs may update and delete its tuples). */
+export type WriteMode = { readonly kind: "insertOnly" } | { readonly kind: "mutable" }
+
+/**
+ * The lock a base relation's writes take, a property of the relation, independent of its write mode: `none`, the
+ * relation locked whole; or `group`, a declared lock group's, taken per value of the group's key, which the checker
+ * holds the relation's key leads with.
+ */
+export type RelationLockGroup =
+	| { readonly kind: "none" }
+	| { readonly kind: "group"; readonly name: string }
 
 export interface BaseAttribute {
 	readonly name: string
@@ -402,8 +411,8 @@ export type ConstraintRule =
 	  }
 
 /**
- * A lock group: the tuples of every relation whose key leads with `key`'s attributes, taken as one per key value. A
- * relation is mutable only within one (WriteMode `mutable`).
+ * A lock group: the tuples of every base relation that names it (Definition `base`'s `lockGroup`, of either write
+ * mode), each one's key leading with `key`'s attributes, taken as one per key value.
  */
 export interface LockGroup {
 	readonly name: string

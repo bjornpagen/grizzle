@@ -24,13 +24,18 @@ export const Featured = Qti.constant(
 )
 
 /** An item, keyed by its id; an item's alignment to a standard, keyed by both. */
-export const Item = Qti.relation("Item", { id: ItemId, title: g.str.bytes(200), author: UserId }, [
-	"id"
-])
-export const Alignment = Qti.relation("Alignment", { item: ItemId, standard: StandardId }, [
-	"item",
-	"standard"
-])
+export const Item = Qti.relation(
+	g.noLockGroup,
+	"Item",
+	{ id: ItemId, title: g.str.bytes(200), author: UserId },
+	["id"]
+)
+export const Alignment = Qti.relation(
+	g.noLockGroup,
+	"Alignment",
+	{ item: ItemId, standard: StandardId },
+	["item", "standard"]
+)
 export const alignedItem = Qti.inclusion(
 	"alignedItem",
 	"hidden",
@@ -48,6 +53,7 @@ export const itemsByStandard = Qti.query("itemsByStandard", (q) => {
 
 /** A prompt's text; its trigrams, declared as a set-returning function; the postings and sharded counts they route by. */
 export const Prompt = Qti.relation(
+	g.noLockGroup,
 	"Prompt",
 	{ id: ItemId, text: g.str.bytes(2000), tokens: g.integral },
 	["id"]

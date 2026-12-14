@@ -33,14 +33,16 @@ import {
 
 const patternFlags = D.patternFlags
 
-export { layer, schema } from "#schema/schema.ts"
+export { layer, noLockGroup, schema } from "#schema/schema.ts"
 export type {
 	Claims,
 	Columns,
 	Constraint,
 	Enumeration,
 	LockGroup,
+	LockGroupChoice,
 	LoginRole,
+	NoLockGroup,
 	Principal,
 	Program,
 	Refinement,

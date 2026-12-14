@@ -4,4 +4,4 @@ import * as g from "@bjornpagen/grizzle-schema"
 
 export const Wide = g.schema("Wide")
 
-export const Note = Wide.relation("Note", { body: g.str.bytes(4000) }, ["body"])
+export const Note = Wide.relation(g.noLockGroup, "Note", { body: g.str.bytes(4000) }, ["body"])

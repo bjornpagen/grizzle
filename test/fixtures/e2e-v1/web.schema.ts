@@ -5,8 +5,13 @@ import * as g from "@bjornpagen/grizzle-schema"
 export const Web = g.schema("Web")
 
 export const ItemId = Web.refinement("ItemId", g.str.bytes(64))
-export const Item = Web.relation("Item", { id: ItemId, title: g.str.bytes(200) }, ["id"])
-export const Tag = Web.relation("Tag", { item: ItemId, tag: g.str.bytes(32) }, ["item", "tag"])
+export const Item = Web.relation(g.noLockGroup, "Item", { id: ItemId, title: g.str.bytes(200) }, [
+	"id"
+])
+export const Tag = Web.relation(g.noLockGroup, "Tag", { item: ItemId, tag: g.str.bytes(32) }, [
+	"item",
+	"tag"
+])
 export const taggedItem = Web.inclusion(
 	"taggedItem",
 	"hidden",

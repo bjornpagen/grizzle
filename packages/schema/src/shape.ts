@@ -261,7 +261,8 @@ const relation = rec({
 	key: seq1(str),
 	definition: sum({
 		base: {
-			writeMode: sum({ insertOnly: {}, mutable: { lockGroup: str } }),
+			writeMode: sum({ insertOnly: {}, mutable: {} }),
+			lockGroup: sum({ none: {}, group: { name: str } }),
 			attributes: set1(
 				rec({
 					name: str,

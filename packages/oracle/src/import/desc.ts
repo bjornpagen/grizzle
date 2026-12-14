@@ -622,10 +622,11 @@ export const importDesc = (installation: InstallationKey, shared: Json): Importe
 						key,
 						definition: {
 							kind: "base",
-							writeMode:
+							writeMode: mutable.has(name) ? { kind: "mutable" } : { kind: "insertOnly" },
+							lockGroup:
 								mutable.has(name) && Option.isSome(group)
-									? { kind: "mutable", lockGroup: group.value.value.name }
-									: { kind: "insertOnly" },
+									? { kind: "group", name: group.value.value.name }
+									: { kind: "none" },
 							attributes: sorted
 						}
 					},

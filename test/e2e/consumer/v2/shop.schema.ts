@@ -8,8 +8,14 @@ import * as g from "@bjornpagen/grizzle-schema"
 export const Shop = g.schema("Shop")
 
 export const Sku = Shop.refinement("Sku", g.str.bytes(32))
-export const Product = Shop.relation("Product", { sku: Sku, name: g.str.bytes(120) }, ["sku"])
+export const Product = Shop.relation(
+	g.noLockGroup,
+	"Product",
+	{ sku: Sku, name: g.str.bytes(120) },
+	["sku"]
+)
 export const Review = Shop.relation(
+	g.noLockGroup,
 	"Review",
 	{ sku: Sku, author: g.str.bytes(64), body: g.str.bytes(400) },
 	["sku", "author"]

@@ -83,18 +83,21 @@ const release = LearningCommonsRelease.one
 
 /** metis standards src (schema module) line 114 */
 export const Source = LearningCommons.relation(
+	g.noLockGroup,
 	"Source",
 	{ release, id: g.sha256, author: Text, attribution: Text },
 	["release", "id"]
 )
 /** metis standards src (schema module) line 125: every node of a release's hierarchy, its count of children and its rank. */
 export const Standard = LearningCommons.relation(
+	g.noLockGroup,
 	"Standard",
 	{ release, id: KgId, kind: StandardKind.one, children: g.natural, rank: g.natural },
 	["release", "id"]
 )
 /** metis standards src (schema module) line 141: a hasChild edge, the parent's at-th child, with both ends' ranks. */
 export const StandardChild = LearningCommons.relation(
+	g.noLockGroup,
 	"StandardChild",
 	{
 		release,
@@ -108,6 +111,7 @@ export const StandardChild = LearningCommons.relation(
 )
 /** metis standards src (schema module) line 156 */
 export const Framework = LearningCommons.relation(
+	g.noLockGroup,
 	"Framework",
 	{
 		release,
@@ -122,24 +126,28 @@ export const Framework = LearningCommons.relation(
 )
 /** metis standards src (schema module) line 170: a standard that is no framework, the grades it names (a set of StandardGrade). */
 export const StandardItem = LearningCommons.relation(
+	g.noLockGroup,
 	"StandardItem",
 	{ release, id: KgId, grades: StandardGrade.set },
 	["release", "id"]
 )
 /** metis standards src (schema module) line 176 */
 export const StandardItemDescription = LearningCommons.relation(
+	g.noLockGroup,
 	"StandardItemDescription",
 	{ release, item: KgId, text: Text },
 	["release", "item"]
 )
 /** metis standards src (schema module) line 186 */
 export const StandardItemCode = LearningCommons.relation(
+	g.noLockGroup,
 	"StandardItemCode",
 	{ release, item: KgId, code: Code },
 	["release", "item"]
 )
 /** metis standards src (schema module) line 199: each framework's DAG unfolded, one row per path, keyed by its pre-order start. */
 export const Outline = LearningCommons.relation(
+	g.noLockGroup,
 	"Outline",
 	{
 		release,
@@ -155,6 +163,7 @@ export const Outline = LearningCommons.relation(
 )
 /** metis standards src (schema module) line 220: each non-root row beside its parent row's standard. */
 export const OutlineMember = LearningCommons.relation(
+	g.noLockGroup,
 	"OutlineMember",
 	{
 		release,
@@ -169,26 +178,32 @@ export const OutlineMember = LearningCommons.relation(
 )
 /** metis standards src (schema module) line 236 */
 export const Placement = LearningCommons.relation(
+	g.noLockGroup,
 	"Placement",
 	{ release, standard: KgId, framework: KgId, start: g.natural },
 	["release", "standard"]
 )
 /** metis standards src (schema module) line 246 */
 export const FrameworkStandard = LearningCommons.relation(
+	g.noLockGroup,
 	"FrameworkStandard",
 	{ release, framework: KgId, item: KgId, start: g.natural },
 	["release", "framework", "item"]
 )
 /** metis standards src (schema module) line 256 */
-export const LoadRequested = LearningCommons.relation("LoadRequested", { release }, ["release"])
+export const LoadRequested = LearningCommons.relation(g.noLockGroup, "LoadRequested", { release }, [
+	"release"
+])
 /** metis standards src (schema module) line 262: a release loaded whole, at the transaction's timestamp. */
 export const ReleaseLoaded = LearningCommons.relation(
+	g.noLockGroup,
 	"ReleaseLoaded",
 	{ graph: KnowledgeGraph.one, at: g.transactionTime, release },
 	["graph", "at"]
 )
 /** metis standards src (schema module) line 270: a cut-over, its release's load timestamp beside it. */
 export const ReleaseActivation = LearningCommons.relation(
+	g.noLockGroup,
 	"ReleaseActivation",
 	{ graph: KnowledgeGraph.one, at: g.transactionTime, release, loaded: g.timestamp },
 	["graph", "at"]

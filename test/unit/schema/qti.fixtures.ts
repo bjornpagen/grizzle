@@ -150,7 +150,7 @@ const expectedCodes: Readonly<Record<RelationParamCase, ReadonlyArray<string>>> 
 /** The case's layer: R(k) and the programs the case states. */
 const exportsOf = (c: RelationParamCase): Record<string, unknown> => {
 	const L = g.schema("L")
-	const R = L.relation("R", { k: g.sha256, v: g.sha256 }, ["k"])
+	const R = L.relation(g.noLockGroup, "R", { k: g.sha256, v: g.sha256 }, ["k"])
 	const keys = { k: g.sha256 }
 	const one = (body: Parameters<typeof L.query>[1]) => ({ L, R, q: L.query("q", body) })
 	switch (c) {
