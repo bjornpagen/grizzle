@@ -17,7 +17,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Context, Effect, FileSystem, Layer, Result } from "effect"
+import { Array as Arr, Context, Effect, FileSystem, Layer, Result, String as Str } from "effect"
 import {
 	deadlineMillis,
 	login,
@@ -349,6 +349,110 @@ export const theCacheProbeRefusesACachedReadAndNeverPassesOnAMissingRow = proper
 				original: "\tconst [cell, ...rest] = row ?? []\n",
 				replacement: '\tconst [cell = "", ...rest] = row ?? []\n',
 				why: "A read of no row reads as an empty count, so a binding that answers nothing reads as one that caches, never as the broken answer it is."
+			}
+		]
+	}
+)
+
+/** The statement of each call whose failure a case scripts: the read's and the write's own. */
+const ownStatement = (call: "read" | "write"): string => (call === "read" ? "s_titles" : "s_align")
+
+/**
+ * An integrity violation no refusal of the call claims, on an installation whose diagnosis accepts the binding while
+ * ready (`Behind`), is a defect (UnclaimedViolation), never Stale: Stale lets a caller close its writes, and nothing
+ * about the binding is stale. A fenced or drifted call's `Behind` stays Stale (the lease case above, the model).
+ */
+export const anUnclaimedViolationOnAServingInstallationIsADefectNeverStale = property.exhaust(
+	finite((source) => source.draw(element(["read", "write"] as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (call) =>
+			Effect.gen(function* () {
+				const script = (sent: Sent): Reply =>
+					sent.name === ownStatement(call)
+						? {
+								tag: "Server",
+								code: "23505",
+								schema: "qti",
+								dataType: "",
+								constraint: "unclaimed_key",
+								detail: "",
+								fatal: false
+							}
+						: sent.name === "s_diagnose"
+							? { tag: "Ok", command: "SELECT", rows: [["Behind"]] }
+							: ordinary(sent)
+				const { outcome } = yield* runScripted(call, script, deadlineMillis)
+				assert.equal(outcome.tag, "Error", "the call fails")
+				assert.equal(
+					outcome.tag === "Error" ? outcome.error : "",
+					"Defect",
+					"a defect, never Stale"
+				)
+				assert.ok(
+					outcome.tag === "Error" && Str.includes("UnclaimedViolation")(outcome.detail),
+					"the defect names the unclaimed violation"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "QTI-NEXT-GAPS R3: a constraint violation no refusal claims is a Defect, never Stale"
+		},
+		box: "both calls, read and write, whose own statement fails 23505 under a constraint no refusal claims",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/run.ts",
+				original:
+					'\t\t\t\tcase "Unclaimed":\n\t\t\t\t\treturn Effect.die(new UnclaimedViolation({ violation: suspicion.violation }))\n',
+				replacement:
+					'\t\t\t\tcase "Unclaimed":\n\t\t\t\t\treturn Effect.fail(new Stale({ reason }))\n',
+				why: "An unclaimed violation reads as a stale binding, which closes a caller's writes for a compiler defect."
+			}
+		]
+	}
+)
+
+/** A caller's pattern ARE refuses (2201B, a read's pattern parameter) is the input's refusal, never Unavailable. */
+export const aPatternTheServerRefusesIsTheInputsRefusal = property.exhaust(
+	finite((source) => source.draw(element(["read", "write"] as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (call) =>
+			Effect.gen(function* () {
+				const script = (sent: Sent): Reply =>
+					sent.name === ownStatement(call)
+						? {
+								tag: "Server",
+								code: "2201B",
+								schema: "",
+								dataType: "",
+								constraint: "",
+								detail: "",
+								fatal: false
+							}
+						: ordinary(sent)
+				const { outcome } = yield* runScripted(call, script, deadlineMillis)
+				assert.equal(
+					outcome.tag === "Error" ? outcome.error : "",
+					"InputRefused",
+					"the input's refusal"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "QTI-NEXT-GAPS R1: an invalid caller regex (2201B) answers the caller's 400, a typed input refusal"
+		},
+		box: "both calls, read and write, whose own statement fails 2201B",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/run.ts",
+				original: '\t\tcase SqlStateCode.InvalidRegularExpression:\n\t\t\treturn "Pattern"\n',
+				replacement: '\t\tcase SqlStateCode.InvalidRegularExpression:\n\t\t\treturn "Server"\n',
+				why: "An invalid caller pattern reads as an unavailable server, losing the caller's 400."
 			}
 		]
 	}

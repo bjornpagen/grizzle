@@ -264,8 +264,53 @@ const staleReasonOf = (text: string): Option.Option<StaleReason> =>
 		? Option.some(text)
 		: Option.none()
 
-/** The fence's diagnosis on a fresh connection, as the login: fails with why the installation does not serve the binding. */
-const diagnose = (session: Session): Effect.Effect<never, Stale | Unavailable, Deadline> => {
+/**
+ * Why a call asks the fence's diagnosis: its binding's check refused it or its catalog changed under it (`Fenced`), or
+ * an integrity violation no refusal of the call claims (`Unclaimed`, its SQLSTATE and message).
+ */
+type Suspicion =
+	| { readonly tag: "Fenced" }
+	| { readonly tag: "Unclaimed"; readonly violation: string }
+
+/**
+ * An integrity violation no refusal of the call claims, on an installation that accepts the binding while ready: the
+ * compiler emits a refusal for every constraint a write can break and a read breaks none, so one met is the compiler's
+ * broken contract, a defect, never Stale (which a caller may answer by closing its writes) and never a retry.
+ */
+class UnclaimedViolation extends Data.TaggedError("UnclaimedViolation")<{
+	readonly violation: string
+}> {}
+
+/**
+ * What the diagnosis's reason means for the call that asked it. `Behind` is the diagnosis's answer for a binding the
+ * installation accepts while ready: Stale for a fenced call (its catalog changed since it prepared), and for an
+ * unclaimed violation nothing the binding's staleness explains, the defect UnclaimedViolation. Every other reason is
+ * the binding's, whatever asked.
+ */
+const verdictOf = (suspicion: Suspicion, reason: StaleReason): Effect.Effect<never, Stale> => {
+	switch (reason) {
+		case "Behind":
+			switch (suspicion.tag) {
+				case "Fenced":
+					return Effect.fail(new Stale({ reason }))
+				case "Unclaimed":
+					return Effect.die(new UnclaimedViolation({ violation: suspicion.violation }))
+			}
+		case "Migrating":
+		case "Migrated":
+		case "NotInstalled":
+			return Effect.fail(new Stale({ reason }))
+	}
+}
+
+/**
+ * The fence's diagnosis on a fresh connection, as the login: fails with why the installation does not serve the binding,
+ * read by what asked it (verdictOf).
+ */
+const diagnose = (
+	session: Session,
+	suspicion: Suspicion
+): Effect.Effect<never, Stale | Unavailable, Deadline> => {
 	const d = session.login.fence.diagnose
 	return leased(session, (lease) =>
 		Effect.flatMap(
@@ -279,7 +324,7 @@ const diagnose = (session: Session): Effect.Effect<never, Stale | Unavailable, D
 							{
 								onNone: () =>
 									Effect.die(wire.unreadable("the fence's diagnosis answers one stale reason")),
-								onSome: (reason) => Effect.fail(new Stale({ reason }))
+								onSome: (reason) => verdictOf(suspicion, reason)
 							}
 						)
 					}
@@ -306,7 +351,9 @@ const diagnose = (session: Session): Effect.Effect<never, Stale | Unavailable, D
 
 /**
  * A failure no write refusal claims: a domain's CHECK refusing an input (23514 naming a domain constraint of the
- * login), staleness after diagnosis, a server-enforced deadline, or an unavailable server.
+ * login), a caller's pattern ARE refuses (2201B, the input's), the gate, staleness after diagnosis (a fenced call's, or an
+ * unclaimed integrity violation's, which on a serving installation is a defect: verdictOf), a deadlock (a defect), a
+ * server-enforced deadline, or an unavailable server, decided by one exhaustive switch over the failure's class.
  */
 const unclaimed = (
 	session: Session,
@@ -320,10 +367,6 @@ const unclaimed = (
 		return Effect.fail(unavailable("connection", sessionGone(failure)))
 	}
 	const { code, target } = failure
-	/** The call's gate refused the caller before its own statements: nothing ran. */
-	if (callClassOf(code) === "Gate") {
-		return Effect.fail(new NotPermitted())
-	}
 	const domain =
 		code.tag === SqlStateCode.CheckViolation && target.tag === "Domain"
 			? Arr.findFirst(
@@ -339,24 +382,34 @@ const unclaimed = (
 			new DomainRefused({ schema: domain.value.schema, domain: domain.value.domain })
 		)
 	}
-	const callClass = callClassOf(code)
-	if (fenced(session, failure) || callClass === "Integrity") {
-		return diagnose(session)
-	}
-	if (callClass === "Pattern") {
-		return Effect.fail(
-			new InputRefused({ fault: { path: [], fault: "a pattern that is no regular expression" } })
-		)
-	}
-	if (callClass === "Deadlock") {
-		return Effect.die(
-			new Error(
-				`a call met a deadlock, which the lock plan proves impossible (DeadlockFree): ${failure.message}`
-			)
-		)
+	if (fenced(session, failure)) {
+		return diagnose(session, { tag: "Fenced" })
 	}
 	const detail = `${sqlStateText(code)}: ${failure.message}`
-	return Effect.fail(unavailable(callClass === "Timeout" ? "deadline" : "server", detail))
+	switch (callClassOf(code)) {
+		// The call's gate refused the caller before its own statements: nothing ran.
+		case "Gate":
+			return Effect.fail(new NotPermitted())
+		case "Integrity":
+			return diagnose(session, { tag: "Unclaimed", violation: detail })
+		case "Pattern":
+			return Effect.fail(
+				new InputRefused({ fault: { path: [], fault: "a pattern that is no regular expression" } })
+			)
+		case "Deadlock":
+			return Effect.die(
+				new Error(
+					`a call met a deadlock, which the lock plan proves impossible (DeadlockFree): ${failure.message}`
+				)
+			)
+		case "Timeout":
+			return Effect.fail(unavailable("deadline", detail))
+		case "Fence":
+		case "Drift":
+		case "LockShare":
+		case "Server":
+			return Effect.fail(unavailable("server", detail))
+	}
 }
 
 /** The one cell of a statement that answers one row of one column, else the server's broken contract. */
@@ -522,7 +575,7 @@ const handshake = (session: Session): Effect.Effect<ServerFacts, Stale | Unavail
 			}
 			return facts
 		})
-	).pipe(Effect.catchTag("NotAnswered", () => diagnose(session)))
+	).pipe(Effect.catchTag("NotAnswered", () => diagnose(session, { tag: "Fenced" })))
 
 /** One awaited message, as an Effect that never fails (its failure is a defect of the background work it serves). */
 const sent = (message: () => Promise<Answer>): Effect.Effect<Answer> => Effect.promise(message)
