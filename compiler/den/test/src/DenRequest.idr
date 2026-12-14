@@ -63,7 +63,12 @@ cases =
   [ MkCase "fixtures/sweeps.desc" "golden/sweeps/" "jobs"
   , MkCase "fixtures/given-input.desc" "golden/given-input/" "jobs"
   , MkCase "fixtures/derived.desc" "golden/derived/" "jobs"
-  , MkCase "fixtures/writer-elsewhere.desc" "golden/writer-elsewhere/" "jobs" ]
+  , MkCase "fixtures/writer-elsewhere.desc" "golden/writer-elsewhere/" "jobs"
+  , MkCase "fixtures/given-sequence.desc" "golden/given-sequence/" "jobs"
+  , MkCase "fixtures/given-handles.desc" "golden/given-handles/" "jobs"
+  , MkCase "fixtures/reserved-field.desc" "golden/reserved-field/" "jobs"
+  , MkCase "fixtures/request-names-meet.desc" "golden/request-names-meet/" "jobs"
+  , MkCase "fixtures/app-request.desc" "golden/app-request/" "jobs" ]
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r

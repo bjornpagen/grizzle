@@ -263,3 +263,8 @@ requestWordFresh = Refl
 export
 mintRequest : (at : JsonPath) -> (stem : Name) -> (root : Name) -> Outcome Name
 mintRequest at stem root = mint at stem (requestWord ++ root.text)
+
+||| A commanded root kind's request relation's name, `<stem><Root>Request`, refused past 63 bytes at the flow's node.
+export
+mintRequestRelation : (at : JsonPath) -> (stem : Name) -> (root : Name) -> Outcome Name
+mintRequestRelation at stem root = mint at stem (root.text ++ requestWord)

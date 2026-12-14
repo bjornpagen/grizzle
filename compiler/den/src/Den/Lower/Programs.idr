@@ -31,6 +31,7 @@ import Den.Flow
 import Den.Check
 import Den.Lower.Names
 import Den.Lower.Schema
+import Den.Lower.Request
 
 %default total
 
@@ -326,45 +327,11 @@ flowPaths d = schemaPaths 0 (neToList d.schemas)
     schemaPaths _ [] = []
     schemaPaths i (s :: ss) = flowsOf i 0 s.flows ++ schemaPaths (S i) ss
 
--- Requests ------------------------------------------------------------------------------------------------------------
-
-pKey : Name
-pKey = word "key"
-
-aKind, aKey : Name
-aKind = word "kind"
-aKey = word "key"
-
-||| A commanded root kind's request, `<stem>Request<Root>(key)`: the root's row, its kind this one and its key the
-||| call's, its scope computed in the row (Den.Lower.Schema's Root: framedSha256(kind, key)), so no caller names a
-||| digest. A request of a key already requested with the same row is the planner's identical replay.
-requestProgram : FlowNames -> (name : Name) -> RootKind -> UpdateProgramDesc
-requestProgram ns n r =
-  let kind = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration ERootKind) SubsetEvery) r.name.text)
-      row = MkRule [] [] (MkNonEmpty (col aKind kind) [col aKey (param pKey)]) in
-  MkUpdateProgram n ModeCall [typed (TypeText [] BytesUnbounded) pKey] (one (insert ns RRoot (one row))) [] []
-
-||| Each commanded root kind's request program, by its name. A root kind given an input is refused until its input
-||| has a relation to land in; a derived root's request is the app's own change (N8), not a program of den's.
-requestPrograms : JsonPath -> FlowNames -> Flow -> Outcome (List UpdateProgramDesc)
-requestPrograms at ns f = go (neToList f.roots)
-  where
-    go : List RootKind -> Outcome (List UpdateProgramDesc)
-    go [] = Done []
-    go (r :: rs) = case (r.entry, r.input.fields) of
-      (Commanded _ Given, []) =>
-        both (mintRequest at f.stem r.name) (go rs) `andThen` \(n, ps) => Done (requestProgram ns n r :: ps)
-      (Commanded _ Given, _ :: _) => Refused (one (MkRefusal (InDescription at)
-        (NotImplemented ("den root " ++ r.name.text ++ "'s given input"))))
-      (Commanded _ (Derived _ _), _) => Refused (one (MkRefusal (InDescription at)
-        (NotImplemented ("den root " ++ r.name.text ++ "'s derived request"))))
-      (Scheduled _ _, _) => go rs
-
 -- Expansion -----------------------------------------------------------------------------------------------------------
 
-||| What one flow adds to its schema layer: its module's declarations, its request programs, and what its writer
-||| principal is granted: each request program, inserting roots, and reading them (so a request's key conflict
-||| discloses no row its principal cannot read).
+||| What one flow adds to its schema layer: its module's declarations, each commanded root kind's request relation
+||| and program (Den.Lower.Request), and what its writer principal is granted: each request program, and inserting
+||| and reading each request relation.
 record FlowDecls where
   constructor MkFlowDecls
   at           : JsonPath
@@ -384,10 +351,9 @@ layerOf _ = 0
 flowDecls : JsonPath -> CheckedFlow -> Outcome FlowDecls
 flowDecls at c = lowerAttempts at c `andThen` \m =>
   let ns = moduleNames m in
-  requestPrograms at ns c.flow `andThen` \rs =>
-  Done (MkFlowDecls at (layerOf at) c.flow.writer (moduleEnumerations m) (moduleRelations m) (moduleConstraints m) rs
-    [ MkPolicy c.flow.writer (ns.relation RRoot) (RuleInsert PolicyAll)
-    , MkPolicy c.flow.writer (ns.relation RRoot) (RuleRead (MkNonEmpty aRoot [aKind, aKey, word "at"]) PolicyAll) ])
+  requestsOf at ns c.flow `andThen` \rs =>
+  Done (MkFlowDecls at (layerOf at) c.flow.writer (moduleEnumerations m)
+    (moduleRelations m ++ map (.relation) rs) (moduleConstraints m) (map (.program) rs) (concatMap (.policies) rs))
 
 ||| The `n` indices from `k`.
 rangeFrom : Nat -> Nat -> List Nat

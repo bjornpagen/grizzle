@@ -1,8 +1,7 @@
 ||| Den.Lower.Schema: a checked flow's attempts as declarations of the app's schema (slice 1 of den's lowering). Every
 ||| attempt of a task is one claim, ended at most once, and a task has at most one result, by keys, not by care:
 |||
-|||   <P>Root(root, kind, key, at)                key (root)                insert-only: a root is never forgotten;
-|||                                               root = framedSha256(kind, key), computed in the row (its scope)
+|||   <P>Root(root, kind, at)                     key (root)                insert-only: a root is never forgotten
 |||   <P>Task(root, task, kind, due)              key (root, task)          in DenRoot
 |||   <P>Claim(root, task, attempt, holder, at, until) key (root, task, attempt) in DenRoot: holder names its caller
 |||   <P>AttemptEnd(root, task, attempt, how, at) key (root, task, attempt) in DenRoot: an attempt ends once
@@ -47,10 +46,9 @@ data ConflictSite = PrimaryKeyOf DenRelation | Named DenConstraint
 
 -- Attribute names and types ----------------------------------------------------------------------------------------
 
-aRoot, aTask, aKind, aKey, aAt, aDue, aAttempt, aUntil, aHow, aOutcome, aNext, aHolder, aSpent : Name
+aRoot, aTask, aKind, aAt, aDue, aAttempt, aUntil, aHow, aOutcome, aNext, aHolder, aSpent : Name
 aSpent = word "spent"
 aRoot = word "root"
-aKey = word "key"
 aTask = word "task"
 aKind = word "kind"
 aAt = word "at"
@@ -92,9 +90,8 @@ public export
 requeueing : NonEmpty How
 requeueing = MkNonEmpty Spent [Transient, Later, Fenced, Lapsed]
 
-sha256, timestamp, natural, text : TypeDesc
+sha256, timestamp, natural : TypeDesc
 sha256 = TypeScalar ScalarSha256
-text = TypeText [] BytesUnbounded
 timestamp = TypeScalar ScalarTimestamp
 natural = TypeScalar ScalarNatural
 
@@ -139,11 +136,10 @@ relations ns =
       taskKey = MkNonEmpty aRoot [aTask]
       attemptKey = MkNonEmpty aRoot [aTask, aAttempt]
       root = caller aRoot sha256
-      scope = MkBaseAttribute aRoot sha256 (WritingComputed (ExprCompute FnFramedSha256 [ExprRow aKind, ExprRow aKey]))
       task = caller aTask sha256
       attempt = caller aAttempt sha256 in
   [ MkRelation (ns.relation RRoot) rootKey
-      (DefinitionBase (WriteInsertOnly ClockOwnRows) (MkNonEmpty scope [caller aKind (enum ERootKind), caller aKey text, stamped aAt]))
+      (DefinitionBase (WriteInsertOnly ClockOwnRows) (MkNonEmpty root [caller aKind (enum ERootKind), stamped aAt]))
   , inRoot (ns.relation RTask) taskKey (MkNonEmpty root [task, caller aKind (enum ETaskKind), caller aDue timestamp])
   , inRoot (ns.relation RClaim) attemptKey
       (MkNonEmpty root [task, attempt, caller aHolder sha256, stamped aAt, caller aUntil timestamp])
