@@ -4,10 +4,15 @@ import type { Requirement } from "#oracle/matrix/types.ts"
 const q = "qti-pie@59868524"
 /** QTI-service's checkout: metis main at the hub. */
 const s = "metis@720154cd"
-/** The construct audit every schema row cites: qti-pie@59868524's three configurations dumped by their vendored v1
- * grizzle (5b29a12d), carried by `oracle import`'s importer, and run through next db538fcb's Desc.Decode, Check.Schema
- * and Check.Access (timeback refused 208, pantry 29, checks 10; at db538fcb 288, 77, 12). */
+/** The construct audit the schema rows (QTI-001..QTI-033) cite: qti-pie@59868524's three configurations dumped by
+ * their vendored v1 grizzle (5b29a12d), their schemas carried by `oracle import`'s importer, and run through next
+ * 842d80a4's Desc.Decode, Check.Schema and Check.Access (timeback refused 208, pantry 29, checks 10; at db538fcb 288,
+ * 77, 12). */
 const audit = "next 842d80a4, oracle import of qti-pie@59868524"
+/** The audit with programs (QTI-036, QTI-037): the same configurations carried with their logins and programs by
+ * `oracle import` at next 27c1dd99 (timeback: 2,540 queries and 10 update programs carried, 1,501 declarations left
+ * out), its schemas refused at 344efa6e as timeback 176, pantry 28, checks 38, its programs never reached. */
+const programsAudit = "next 27c1dd99, oracle import of qti-pie@59868524 with its programs"
 
 /** QTI's requirements of grizzle next (see types.ts Requirement). */
 export const qtiRequirements: ReadonlyArray<Requirement> = [
@@ -382,7 +387,29 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		coverage: {
 			kind: "open",
 			status:
-				"missing: at next 684bcd40 the engine does not decode the fixture (Desc.Decode reads no principal claims list yet, C-DESC batch 2) and grizzle-compile's pipeline is the day-one stub (C-MAIN wires Lower.Read and Lower.Write behind L1a); fixture test/fixtures/consumers/qti/timeback.schema.ts"
+				"missing: at next 344efa6e the two-relation fixture (not all of timeback) decodes and passes Check.Schema and Check.Access; no DDL, lowering, generated module or PostgreSQL run has touched it: grizzle-compile's pipeline is the day-one stub (C-MAIN); fixture test/fixtures/consumers/qti/timeback.schema.ts"
+		}
+	},
+	{
+		id: "QTI-036",
+		consumer: "qti",
+		need: "A relation parameter's column may be a pattern with its own flags (matchClause's and rawXmlClause's \"isu\", metaMatchClause's \"iu\": whether . matches a newline), the caller sending tuples of a clause, its field or path and a pattern; a rule tests a text expression (an attribute, or Bytes.utf8Text of stored bytes) by Text.matches against it, and a pattern outside grizzle's grammar is refused before any statement runs, naming its row and column (matchAll[2].pattern).",
+		caller: `${q}:packages/timeback/src/filters.ts:180 matchClause`,
+		owner: "NEXT-API",
+		coverage: {
+			kind: "open",
+			status: `missing: Desc's relation-parameter heading is Attribute[] and a pattern is no Type, so the importer leaves 1,426 timeback declarations out (2,884 entries of its gap list, ${programsAudit}); NEXT-API's proposal ParamColumn { value | pattern } awaits C-DESC's agreement, then flags per column, the importer, Check.Schema's pattern-only use, Lower.Read and the host's pre-statement refusal`
+		}
+	},
+	{
+		id: "QTI-037",
+		consumer: "qti",
+		need: "A query reads another query binding several of its relation parameters (each forwarded from the caller's own, pattern columns included) beside scalar arguments, through several hops (filterIdentifiersCountOf to identifiersDrivenOf to each clause kind's query), the bound read's rows those of the callee read directly with the same sets and scalars, an empty set included.",
+		caller: `${q}:packages/timeback/src/filters.ts:2765 filterIdentifiersCountOf`,
+		owner: "C-DESC",
+		coverage: {
+			kind: "open",
+			status: `missing: Desc's query source binds scalar arguments alone, so the importer leaves 212 timeback declarations out (2,438 entries of its gap list, ${programsAudit}); NEXT-API ruled RelationArgument (Source query gains relations [{ name, body }]), landing with C-DESC's Idris side; then the importer, Check.Schema's binding checks, Lower.Read, and QTI-036 for the pattern columns it forwards`
 		}
 	}
 ]
