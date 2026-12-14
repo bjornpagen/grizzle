@@ -165,12 +165,17 @@ ownedOn st x p c (Found (MkEntry Freestanding dd u at)) = Proceeds (st.put p (Mk
 ownedOn _ x p _ (Found (MkEntry (AttachedTo _) _ _ _)) = Halts (OwnerAttached x p)
 ownedOn _ x p _ Missing = Halts (OwnerAbsent x p)
 
+||| An owner that is the object itself is no owner.
+public export
+ownCmp : Store k s a -> k -> k -> s -> Ordering -> Step k s
+ownCmp _ x p _ EQ = Halts (OwnerAbsent x p)
+ownCmp st x p c LT = ownedOn st x p c (st.find p c)
+ownCmp st x p c GT = ownedOn st x p c (st.find p c)
+
 public export
 ownWith : Ord k => Store k s a -> k -> EntryOwner k -> s -> Step k s
 ownWith _ _ Freestanding c = Proceeds c
-ownWith st x (AttachedTo p) c = case compare p x of
-  EQ => Halts (OwnerAbsent x p)
-  _ => ownedOn st x p c (st.find p c)
+ownWith st x (AttachedTo p) c = ownCmp st x p c (compare p x)
 
 ||| A new object: its key free, its owner standing, its dependencies standing.
 public export
@@ -181,17 +186,27 @@ createOn st x o ds c Missing =
   thenStep (bumpAll st x (map fst ds) c1) (\c2 =>
   Proceeds (st.put x (MkEntry o ds 0 st.noneAttached) c2)))
 
+public export
+countOn : Bool -> Nat -> Nat
+countOn True n = S n
+countOn False n = n
+
+public export
+outsideOn : Bool -> k -> List k -> List k
+outsideOn True _ xs = xs
+outsideOn False x xs = x :: xs
+
 ||| How many of a list's keys a predicate holds of.
 public export
 countWhere : (k -> Bool) -> List k -> Nat
 countWhere _ [] = 0
-countWhere p (x :: xs) = if p x then S (countWhere p xs) else countWhere p xs
+countWhere p (x :: xs) = countOn (p x) (countWhere p xs)
 
 ||| The keys of a list a predicate does not hold of.
 public export
 outside : (k -> Bool) -> List k -> List k
 outside _ [] = []
-outside p (x :: xs) = if p x then outside p xs else x :: outside p xs
+outside p (x :: xs) = outsideOn (p x) x (outside p xs)
 
 mutual
   ||| Over the objects a drop takes: how many objects depend on them, and how many of those dependencies are theirs.
@@ -230,17 +245,26 @@ detachWith : Store k s a -> k -> EntryOwner k -> s -> Step k s
 detachWith _ _ Freestanding c = Proceeds c
 detachWith st x (AttachedTo p) c = detachOn st x p c (st.find p c)
 
+public export
+takenOn : Store k s a -> a -> k -> Ordering -> Bool
+takenOn _ _ _ EQ = True
+takenOn st at d LT = st.isAttached d at
+takenOn st at d GT = st.isAttached d at
+
 ||| Whether a key is one a drop of `x` takes: `x`, or an object attached to it.
 public export
 takenWith : Ord k => Store k s a -> k -> a -> k -> Bool
-takenWith st x at d = case compare d x of
-  EQ => True
-  _ => st.isAttached d at
+takenWith st x at d = takenOn st at d (compare d x)
 
-||| The decision of a drop's tally: nothing outside it depends on what it takes.
+||| A drop decided by its tally: nothing outside what it takes depends on what it takes.
 public export
-unusedOn : (used, internal : Nat) -> Bool
-unusedOn used internal = used == internal
+dropWhen : Store k s a -> k -> EntryOwner k -> (k -> Bool) -> List k -> s -> Bool -> Step k s
+dropWhen st x o inR rs c True = thenStep (release st inR rs c) (\c1 => detachWith st x o c1)
+dropWhen _ x _ _ _ _ False = Halts (DroppedWhileUsed x)
+
+public export
+afterTally : Store k s a -> k -> EntryOwner k -> (k -> Bool) -> List k -> s -> (Nat, Nat) -> Step k s
+afterTally st x o inR rs c (used, internal) = dropWhen st x o inR rs c (used == internal)
 
 ||| An installed object dropped: it and its attached objects, with no object outside them depending on any of them.
 public export
@@ -249,10 +273,7 @@ dropOn _ x _ Missing = Halts (DroppedAbsent x)
 dropOn st x c (Found (MkEntry o _ _ at)) =
   let inR = takenWith st x at
       rs = x :: st.attachedKeys at in
-  thenStep (tally st inR rs c 0 0) (\t =>
-  if unusedOn (fst t) (snd t)
-    then thenStep (release st inR rs c) (\c1 => detachWith st x o c1)
-    else Halts (DroppedWhileUsed x))
+  thenStep (tally st inR rs c 0 0) (afterTally st x o inR rs c)
 
 ||| An installed object's dependencies replaced.
 public export
@@ -323,10 +344,16 @@ catalogWith st os = linkAll st os (placeAll st os st.empty)
 
 -- The specification -------------------------------------------------------------------------------------------------
 
+||| A list of keys, each with the unit value: a key set's entries before they are sorted.
+public export
+unitKeys : List k -> List (k, ())
+unitKeys [] = []
+unitKeys (x :: xs) = (x, ()) :: unitKeys xs
+
 ||| An object's dependencies as a key set.
 public export
 canonKeys : Ord k => k -> List k -> KeySet k
-canonKeys x ds = deleteEntry x (insertEntries [] (map (\d => (d, ())) ds))
+canonKeys x ds = deleteEntry x (insertEntries [] (unitKeys ds))
 
 ||| The catalog as a sorted list: the specification every proof states.
 public export

@@ -243,6 +243,9 @@ data IceVerdict : Type where
   ||| A drafted migration plan that loses a retained view's identity, or breaks a role.
   ViewIdentityLost : IceVerdict
   RoleBroken : IceVerdict
+  ||| A drafted migration plan whose changes do not step its previous catalog to its next one in dependency order
+  ||| (Migrate.Sequence).
+  PlanOutOfOrder : IceVerdict
   ||| A committed snapshot of another installation, or two snapshots that do not diff.
   ForeignSnapshot : IceVerdict
   SnapshotsDoNotDiff : IceVerdict
@@ -516,6 +519,7 @@ verdictDoc (EliminationUndeclared m) = "an elimination of no declared " <+> memb
 verdictDoc KeyReadAfterLock = "a key read after its lock point"
 verdictDoc ViewIdentityLost = "the drafted plan loses a retained view's identity"
 verdictDoc RoleBroken = "the drafted plan breaks a role the catalogs hold"
+verdictDoc PlanOutOfOrder = "the drafted plan does not step the previous catalog to the next one in dependency order"
 verdictDoc ForeignSnapshot = "the committed snapshot is another installation's"
 verdictDoc SnapshotsDoNotDiff = "the committed snapshot and the next one do not diff"
 verdictDoc ProgramRole = "a program run as a role that may not run it"

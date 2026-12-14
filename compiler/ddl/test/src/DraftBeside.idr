@@ -18,6 +18,11 @@ import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
 import Grizzle.Check.Codebook
 import Grizzle.Migrate.Draft
+import Grizzle.Migrate.Sequence
+import Grizzle.Base.Collections
+import Grizzle.Ddl.Key
+import Grizzle.Ddl.Codec
+import Grizzle.Ddl.Alter
 import Grizzle.Migrate.Auth
 import TestDesc
 
@@ -25,14 +30,16 @@ import TestDesc
 
 ||| The same program with the check: a restamp over an installed generation, built with its RunsBeside proof.
 checked : {0 ev : Evidence} -> (s : Snapshot) -> (t : Target ev) -> (0 ok : RunsBeside (Installed s) t)
+       -> (0 settled : OrdLaws ObjKey Prelude.compare -> Ordered {ev} (storedCatalog (snapshotObjects s)) [] (storedCatalog (nextObjects (Installed s) t)))
        -> Snapshot -> Draft (Installed s) t
-checked s t ok next = Restamped {beside = ok} next
+checked s t ok settled next = Restamped {beside = ok} {settled} next
 
 -- bug B19 (control checked): a migration activated its new write functions beside the committed generation's with no cross-generation lock check (checkAcross had no production caller; R6d, 2026-12-14)
 failing "Can't find an implementation for RunsBeside (Installed s) t"
-  unchecked : {0 ev : Evidence} -> (s : Snapshot) -> (t : Target ev) -> Snapshot
-           -> Draft (Installed s) t
-  unchecked s t next = Restamped next
+  unchecked : {0 ev : Evidence} -> (s : Snapshot) -> (t : Target ev)
+           -> (0 settled : OrdLaws ObjKey Prelude.compare -> Ordered {ev} (storedCatalog (snapshotObjects s)) [] (storedCatalog (nextObjects (Installed s) t)))
+           -> Snapshot -> Draft (Installed s) t
+  unchecked s t settled next = Restamped {settled} next
 
 sch : SchemaName
 sch = MkSchemaName "t"

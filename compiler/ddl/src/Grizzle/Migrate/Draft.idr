@@ -50,6 +50,8 @@ import Grizzle.Migrate.Gate
 import Grizzle.Migrate.Verified
 import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Kinds
+import Grizzle.Migrate.Sequence
+import Grizzle.Migrate.Sequencing
 
 %default total
 
@@ -189,13 +191,20 @@ RunsBeside (Installed _) t = Beside t.committed t.locks
 ||| one), the snapshot alone written (the description or the bound contracts changed and no installed object did, or a
 ||| fresh installation installs no object), or a folder: one transaction's changes, verified (locks, views, roles) as
 ||| exactly that transaction against the previous objects and the next ones, which its files are printed from, and the
-||| snapshot after it.
+||| snapshot after it. Every draft carries, erased, that its changes step the previous snapshot's catalog to the next
+||| one's in dependency order (Migrate.Sequence: each object created after what it depends on and its owner, each drop
+||| taking nothing a remaining object depends on, and nothing left over or missing at the end), under the key order's
+||| laws: an empty plan, that the two catalogs are one.
 public export
 data Draft : {0 ev : Evidence} -> History Snapshot -> Target ev -> Type where
-  Unchanged : {0 prior : History Snapshot} -> {0 goal : Target ev} -> Draft prior goal
+  Unchanged : {0 prior : History Snapshot} -> {0 goal : Target ev}
+           -> {0 settled : OrdLaws ObjKey Prelude.compare -> Ordered {ev} (storedCatalog (previousObjects prior)) [] (storedCatalog (nextObjects prior goal))}
+           -> Draft prior goal
   Restamped : {0 prior : History Snapshot} -> {0 goal : Target ev} -> {auto 0 beside : RunsBeside prior goal}
+           -> {0 settled : OrdLaws ObjKey Prelude.compare -> Ordered {ev} (storedCatalog (previousObjects prior)) [] (storedCatalog (nextObjects prior goal))}
            -> (next : Snapshot) -> Draft prior goal
   Drafted   : {0 prior : History Snapshot} -> {0 goal : Target ev} -> {auto 0 beside : RunsBeside prior goal} -> (plan : NonEmpty (DdlChange ev))
+           -> {0 ordered : OrdLaws ObjKey Prelude.compare -> Ordered (storedCatalog (previousObjects prior)) (neToList plan) (storedCatalog (nextObjects prior goal))}
            -> (0 inTx : All RunsInTransaction (neToList plan))
            -> (0 ok : Verified (previousObjects prior) (nextObjects prior goal) Graph.noRenames [InOne plan inTx])
            -> (next : Snapshot) -> Draft prior goal
@@ -384,17 +393,21 @@ aloneRefusal c =
   notYet (InDescription []) ("a migration statement outside one transaction (op " ++ show (ddlOpNumber (opKindOf c))
                              ++ " in the wrong transaction mode)")
 
--- The plan verified as the one transaction it prints: the lock gate, the views' identity and the roles. A lock
+-- The plan in dependency order from the previous catalog to the next (Migrate.Sequencing), then verified as the one
+-- transaction it prints: the lock gate, the views' identity and the roles. A lock
 -- refusal is the author's change needing a non-transactional statement; a view or role refusal is the drafter's own fault.
 verified : (0 pg : Pg19Assumed) -> (prior : History Snapshot) -> (goal : Target ev) -> (0 _ : RunsBeside prior goal)
         -> (plan : NonEmpty (DdlChange ev)) -> (0 inTx : All RunsInTransaction (neToList plan)) -> Snapshot
         -> Outcome (Draft prior goal)
 verified pg prior goal together plan inTx next =
-  case decideMigration (axiomHolds pg AxDdlLockTable) (previousObjects prior) (nextObjects prior goal) noRenames [InOne plan inTx] of
-    MigrationPasses ok => Done (Drafted {beside = together} plan inTx ok next)
-    LocksRejected (MkNonEmpty u us) => Refused (MkNonEmpty (lockRefusal u) (map lockRefusal us))
-    ViewsRejected _ => Internal (MkIce InMigrateDraft (Rejected ViewIdentityLost WholeInstallation))
-    RolesRejected _ => Internal (MkIce InMigrateDraft (Rejected RoleBroken WholeInstallation))
+  case sequenced (previousObjects prior) (nextObjects prior goal) (neToList plan) of
+    EffectsOutOfOrder _ => Internal (MkIce InMigrateDraft (Rejected PlanOutOfOrder WholeInstallation))
+    EffectsInOrder ordered =>
+      case decideMigration (axiomHolds pg AxDdlLockTable) (previousObjects prior) (nextObjects prior goal) noRenames [InOne plan inTx] of
+        MigrationPasses ok => Done (Drafted {beside = together} plan {ordered} inTx ok next)
+        LocksRejected (MkNonEmpty u us) => Refused (MkNonEmpty (lockRefusal u) (map lockRefusal us))
+        ViewsRejected _ => Internal (MkIce InMigrateDraft (Rejected ViewIdentityLost WholeInstallation))
+        RolesRejected _ => Internal (MkIce InMigrateDraft (Rejected RoleBroken WholeInstallation))
 
 -- The previous snapshot names the target's installation.
 sameRoot : History Snapshot -> Target ev -> Bool
@@ -455,7 +468,10 @@ draft pg previous target auth =
         andThen (ordered (.key) (.deps) (dropped ++ revoked)) (\dropOrder =>
         andThen (ordered objKey objDeps (filter (\o => memberMap (objKey o) creating) (targetObjects target))) (\createOrder =>
         case neFromList (changes (reverse dropOrder) createOrder) of
-          EmptyList => Done (case decided of { SnapshotUnchanged _ => Unchanged; SnapshotAdvanced s => Restamped {beside = together} s })
+          EmptyList => case sequenced {ev} (previousObjects previous) (nextObjects previous target) [] of
+            EffectsOutOfOrder _ => Internal (MkIce InMigrateDraft (Rejected PlanOutOfOrder WholeInstallation))
+            EffectsInOrder settled =>
+              Done (case decided of { SnapshotUnchanged _ => Unchanged {settled}; SnapshotAdvanced s => Restamped {beside = together} {settled} s })
           HasElements (MkNonEmpty c cs) => let plan = MkNonEmpty (InstallExtensions (objExtensions (targetObjects target))) (c :: cs) in case placement (neToList plan) of
             AllInTransaction inTx => verified pg previous target together plan inTx next
             SomeRunAlone (MkNonEmpty c cs) => Refused (MkNonEmpty (aloneRefusal c) (map aloneRefusal cs)))))))
