@@ -218,8 +218,9 @@ web =
     [qti, w, itemId, pat, au, rd] =>
       andThen (mkLogin qti (MkLoginDecl w "f1" ir (MkPositiveInt 2 Refl) 1 (MkPositiveInt 5000 Refl) 42
                 [MkDomainCheck (spell (UserSchema qti)) (spell (TableConstraint itemId (DomainCheck pat))) (spell (UserRelation itemId))]
-                [MkVerifyCase (spell (Content Statement (contentOf Statement (bytesFromUtf8 "nested")))) "PREPARE v__nested AS SELECT 1"
-                   "EXPLAIN (FORMAT JSON) EXECUTE v__nested" "EXPLAIN (FORMAT JSON, PLAN_ADVICE) EXECUTE v__nested"
+                [MkVerifyCase (spell (Content Statement (contentOf Statement (bytesFromUtf8 "nested")))) "PREPARE v__awucogtcj3wodfp3r7ikyf4d64vrq3kds4bi4vuaqftoohgf3ivq AS SELECT 1"
+                   "EXPLAIN (FORMAT JSON) EXECUTE v__awucogtcj3wodfp3r7ikyf4d64vrq3kds4bi4vuaqftoohgf3ivq" "EXPLAIN (FORMAT JSON, PLAN_ADVICE) EXECUTE v__awucogtcj3wodfp3r7ikyf4d64vrq3kds4bi4vuaqftoohgf3ivq"
+                   (spell (Content VerifyPrepared (contentOf VerifyPrepared (bytesFromUtf8 "nested"))))
                    (JObject [("Node Type", JString "Index Scan")])]
                 [au, rd])) $ \l =>
       let sub = MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc))

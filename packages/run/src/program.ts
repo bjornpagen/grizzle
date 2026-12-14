@@ -317,14 +317,18 @@ export type PlanVerdict =
 	| { readonly tag: "NotMatched"; readonly items: ReadonlyArray<string> }
 
 /**
- * One statement the elected verifier plans: PREPARE (under a `v_` name), then EXPLAIN EXECUTE with typed dummies; the
- * generated `verdictOf` reads `EXPLAIN (FORMAT JSON)`'s document as the text the server sent.
+ * One statement the elected verifier plans: PREPARE (under a `v_` name), then EXPLAIN EXECUTE with typed dummies, then
+ * DEALLOCATE, all in the verifier's one transaction, so no prepared statement of its outlives it on a session a
+ * transaction pooler lends to another client; the generated `verdictOf` reads `EXPLAIN (FORMAT JSON)`'s document as
+ * the text the server sent.
  */
 export interface VerifyCase {
 	readonly statement: string
 	readonly prepare: string
 	/** The EXPLAIN text per mode: `PLAN_ADVICE` is an EXPLAIN option only with pg_plan_advice loaded. */
 	readonly explain: { readonly [M in PlanAdviceMode]: string }
+	/** `DEALLOCATE` of the name `prepare` made. */
+	readonly deallocate: string
 	readonly verdictOf: (mode: PlanAdviceMode, plan: string) => PlanVerdict
 }
 

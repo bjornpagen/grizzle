@@ -748,6 +748,8 @@ data SqlStmt : (p : Nat) -> Type where
   StmtPrepare : (name : SqlIdent) -> (types : Vect k SqlType) -> (body : SqlBody k) -> SqlStmt 0
   ||| EXPLAIN (COSTS OFF, FORMAT JSON[, PLAN_ADVICE]) EXECUTE name(literals)
   StmtExplainExecute : ExplainAdvice -> (name : SqlIdent) -> (args : Vect k SqlLit) -> SqlStmt 0
+  ||| DEALLOCATE name: a prepared statement dropped from its session, so none outlives the transaction that made it.
+  StmtDeallocate : (name : SqlIdent) -> SqlStmt 0
   ||| LOCK TABLE q, ... IN mode MODE [NOWAIT]: a migration's upfront locks.
   StmtLockTable : List1 QualIdent -> TableLockMode -> LockWait -> SqlStmt 0
 
@@ -984,6 +986,7 @@ wStmt (StmtDelete q) = wDelete q
 wStmt (StmtCopyFromStdin _ cols) = widths 0 (listLength1 cols)
 wStmt (StmtPrepare _ _ b) = wBody b
 wStmt (StmtExplainExecute _ _ _) = none
+wStmt (StmtDeallocate _) = none
 wStmt (StmtBegin _ _) = none
 wStmt StmtCommit = none
 wStmt StmtRollback = none

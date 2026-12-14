@@ -199,12 +199,13 @@ roleValue (name, r) =
   , EObject [ ("name", str name), ("dbRole", str (identText (dbRole r)))
             , ("claims", claimsDecoder (claims r)), ("json", claimsJson (claims r)) ] )
 
-||| One verifier case: `{ statement, prepare, explain, verdictOf }`, its verdict the runtime's judgement of an EXPLAIN
+||| One verifier case: `{ statement, prepare, explain, deallocate, verdictOf }`, its verdict the runtime's judgement of an EXPLAIN
 ||| document against the plan the compiler chose (`R.kit.verdictOf(expected)`).
 verifyCaseValue : VerifyCase -> TsExpr
 verifyCaseValue v =
   EObject [ ("statement", str (identText v.statement)), ("prepare", str v.prepare)
           , ("explain", EObject [("Off", str v.explainOff), ("On", str v.explainOn)])
+          , ("deallocate", str (printSql (StmtDeallocate v.prepared)))
           , ("verdictOf", ERun KitVerdictOf [jsonValue v.expected]) ]
 
 ||| A login's value: its name, its data members (Emit.Contract's JSON, in the contract's order), the verifier with its

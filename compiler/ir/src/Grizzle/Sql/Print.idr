@@ -37,7 +37,7 @@ public export
 data Kw
   = KAccess | KAll | KAnd | KAny | KArray | KArrayNdims | KAs | KBegin | KBetween | KBigint | KBinary | KBy | KCase
   | KCast | KCommitted | KCommit | KConflict | KConstraint | KConstraintName | KCopy | KCoalesce | KCosts | KCount
-  | KCross | KCurrentSetting | KDeclare | KDelete | KDesc | KDetail | KDiagnostics | KDistinct | KDo | KElse | KElsif
+  | KCross | KCurrentSetting | KDeallocate | KDeclare | KDelete | KDesc | KDetail | KDiagnostics | KDistinct | KDo | KElse | KElsif
   | KEnd | KErrcode | KException | KExclusive | KExcluded | KExecute | KExists | KExplain | KFalse | KFilter | KFor
   | KFormat | KFound | KFrom | KGet | KGreatest | KGroup | KHaving | KIf | KIn | KInsert | KInto | KIs | KIsolation
   | KJoin | KJson | KKey | KLateral | KLeast | KLevel | KLimit | KLocal | KLock | KLoop | KMaterialized | KMessage
@@ -176,6 +176,7 @@ kwText KCosts = "COSTS"
 kwText KCount = "count"
 kwText KCross = "CROSS"
 kwText KCurrentSetting = "current_setting"
+kwText KDeallocate = "DEALLOCATE"
 kwText KDeclare = "DECLARE"
 kwText KDelete = "DELETE"
 kwText KDesc = "DESC"
@@ -1434,6 +1435,7 @@ stmt (StmtExplainExecute a n ls) =
     <~> parens (commaSep (kws [KCosts, KOff] :: kws [KFormat, KJson]
           :: (case a of { ExplainPlain => []; ExplainWithAdvice => [kw KPlanAdvice] })))
     <~> kw KExecute <~> ident n <+> (case ls of { [] => neutral; _ => parens (commaSep (toList (map lit ls))) })
+stmt (StmtDeallocate n) = kw KDeallocate <~> ident n
 stmt (StmtLockTable ts m w) =
   kws [KLock, KTable] <~> commaSep (map qual (forget ts)) <~> kw KIn <~> lockMode m <~> kw KMode
     <+> (case w of { Wait => neutral; NoWait => sp <+> kw KNowait })

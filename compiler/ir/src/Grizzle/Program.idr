@@ -130,7 +130,9 @@ copyText (MkStagingTableCopy t cs) = printSql (StmtCopyFromStdin t (map fst cs))
 -- The login
 
 ||| One statement the elected verifier plans: PREPARE under its `v__` name with its parameter types, then EXPLAIN
-||| EXECUTE with typed literals (planning only), one text per plan-advice mode (PLAN_ADVICE is an EXPLAIN option only
+||| EXECUTE with typed literals (planning only), then DEALLOCATE in the same transaction, so no prepared statement of the
+||| verifier's outlives it on the session (a transaction pooler lends that session to its next client), one text per
+||| plan-advice mode (PLAN_ADVICE is an EXPLAIN option only
 ||| with pg_plan_advice loaded), the runtime running the server's mode's; and the plan it is decided against (the chosen
 ||| plan's nodes as EXPLAIN names them, the data `R.kit.verdictOf` reads). The one verifier case of the contract, the
 ||| login data file and the module.
@@ -141,6 +143,8 @@ record VerifyCase where
   prepare : String
   explainOff : String
   explainOn : String
+  ||| The name it is prepared under, which its DEALLOCATE names.
+  prepared : SqlIdent
   expected : Json
 
 ||| The answer of `verifyCase`: the case, or the statement's parameter count and the number of literals given.
@@ -171,7 +175,7 @@ verifyCase s@(MkStmt _ _ {arity} ps b _ _) args expected = case exactLength arit
     let v = verifyName s in
     CaseOk (MkVerifyCase (stmtName s) (printSql (StmtPrepare v ps b))
       (printSql (StmtExplainExecute ExplainPlain v ls))
-      (printSql (StmtExplainExecute ExplainWithAdvice v ls)) expected)
+      (printSql (StmtExplainExecute ExplainWithAdvice v ls)) v expected)
 
 ||| A grizzle role a login may enter: its name and the PostgreSQL read role its calls run as (`r_<role>`).
 public export

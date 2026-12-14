@@ -505,6 +505,7 @@ const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void
 					Effect.gen(function* () {
 						yield* sent(() => c.utility(v.prepare))
 						const plan = yield* sent(() => c.utility(v.explain[mode]))
+						yield* sent(() => c.utility(v.deallocate))
 						const json = plan.rows[0]?.[0]
 						if (json === undefined) {
 							return yield* Effect.die(wire.unreadable("EXPLAIN answers one document"))
