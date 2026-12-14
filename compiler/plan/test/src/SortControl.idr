@@ -12,6 +12,7 @@ import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Analysis.Index
+import Grizzle.Check.Schema
 import Grizzle.Analysis.Bounds
 import Grizzle.Plan.Node
 import Grizzle.Plan.Dml
@@ -25,7 +26,7 @@ import Grizzle.Analysis.Catalogue
 -- Fixtures: a region of one relation (a write's captured delta, read by a values scan that delivers no order).
 
 public export
-NoIndexes : IndexPlan
+NoIndexes : {0 s : CheckedSchema} -> IndexPlan s
 NoIndexes = MkIndexPlan []
 
 public export
@@ -33,13 +34,13 @@ Column : SqlIdent
 Column = spell (Alias 0)
 
 public export
-Delta : RegionRel NoIndexes 0 1
+Delta : {0 s : CheckedSchema} -> RegionRel {r} (NoIndexes {s}) 0 1
 Delta = MkRegionRel (DeltaRows (MkOccId 0) Column) (MkHeading [] Refl) []
           (MkNonEmpty (MkAccess DeltaScan noRels (atMost 1) []) [])
 
 ||| The region over the delta, wanting `want`.
 public export
-Wanting : List (SortKey 1) -> JoinRegion NoIndexes 0 1
+Wanting : {0 s : CheckedSchema} -> List (SortKey 1) -> JoinRegion {r} (NoIndexes {s}) 0 1
 Wanting want = MkJoinRegion (MkHeading [] Refl) (\_, _ => atMost 1) [Delta] [] [] [] []
                  want AllRows BagRows
 
@@ -52,22 +53,22 @@ ByColumn = MkSortKey (SortColumn (MkColRef FZ (MkOccId 0) Column)) SortAsc
 -- A plan states no sort only where its scans deliver the wanted order.
 
 ||| No order is wanted: the scan delivers it, and no sort runs.
-unsortedUnwanted : TopSort (Wanting []) (Scan FZ FirstAccess)
+unsortedUnwanted : {0 s : CheckedSchema} -> TopSort {r} (Wanting {s} []) (Scan FZ FirstAccess)
 unsortedUnwanted = Unsorted Refl
 
 -- bug B10 (control unsortedUnwanted): a plan states no sort above a scan that delivers no order while its statement wants one, so its contract claims an order the plan never makes
 failing "Mismatch between: True and False."
-  unsortedUndelivered : TopSort (Wanting [ByColumn]) (Scan FZ FirstAccess)
+  unsortedUndelivered : {0 s : CheckedSchema} -> TopSort {r} (Wanting {s} [ByColumn]) (Scan FZ FirstAccess)
   unsortedUndelivered = Unsorted Refl
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- A statement leaves the planner only with the advice of the plan it was printed from.
 
 ||| A probe's statement from a SELECT its plan printed (Plan.Dml.projectSelect): its advice is that plan's.
-advisedProbe : PrintedSelect ar -> Stmt NoIndexes ar
+advisedProbe : {0 s : CheckedSchema} -> PrintedSelect ar -> Stmt {r} (NoIndexes {s}) ar
 advisedProbe p = MkStmt (StmtSelect p.statement) p.advice p.advised [] []
 
 -- bug B10 (control advisedProbe): a statement prepared without the advice of its plan (here none at all), so PostgreSQL plans it freely
 failing "Name Grizzle.Plan.Dml.FromItsPlan is private."
-  unadvisedProbe : SelectStmt ar -> Stmt NoIndexes ar
-  unadvisedProbe s = MkStmt (StmtSelect s) (MkAdvice []) FromItsPlan [] []
+  unadvisedProbe : {0 s : CheckedSchema} -> SelectStmt ar -> Stmt {r} (NoIndexes {s}) ar
+  unadvisedProbe st = MkStmt (StmtSelect st) (MkAdvice []) FromItsPlan [] []

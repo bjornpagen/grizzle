@@ -17,6 +17,8 @@ import Grizzle.Sql.PlPgSql
 import Grizzle.Logical.Write
 import Grizzle.Logical.Sql
 import Grizzle.Analysis.Index
+import Grizzle.Check.Schema
+import Grizzle.Schema.Env
 import Grizzle.Plan.Node
 import Grizzle.Plan.Dml
 import Grizzle.Desc.Ast
@@ -40,10 +42,10 @@ data Owner : Type where
 ||| chose (a key seek, a prefix seek, a filtered seek, an index walk); or a scan of a relation parameter's rows (its
 ||| arrays, unnested), or of a fence's rows.
 public export
-data Probe : (plan : IndexPlan) -> Type where
-  IndexSeek : (index : Index) -> (member : Elem index plan.indexes) -> (spelled : QualIdent) -> (shape : SeekShape)
-           -> Probe plan
-  RowsScan : Probe plan
+data Probe : {0 r : Roster} -> {0 s : CheckedSchema} -> (plan : IndexPlan s) -> Type where
+  IndexSeek : (index : Index s) -> (member : Elem index plan.indexes) -> (spelled : QualIdent) -> (shape : SeekShape)
+           -> Probe {r} plan
+  RowsScan : Probe {r} plan
 
 ||| The row lock an occurrence's statement takes on what it touches: none (a read, or a plain probe), a locking read's
 ||| mode, or a write's (FOR NO KEY UPDATE where no key column changes, FOR UPDATE otherwise; an insert locks its new
@@ -51,38 +53,38 @@ data Probe : (plan : IndexPlan) -> Type where
 public export
 data LockMode = Unlocked | KeyShare | Share | NoKeyUpdate | Update
 
-||| A predicate the statement applies at an occurrence's scan, unspelled (Plan.Node's Spell). Today every local predicate
+||| A predicate the statement applies at an occurrence's scan, unspelled (Plan.Node's (Spell r)). Today every local predicate
 ||| of the occurrence (its seek's index conditions among them); N-KEYS' access-path proof splits the seek's own
 ||| equalities from the residual filter.
 public export
-record ScanPredicate where
+record ScanPredicate (0 r : Roster) where
   constructor MkScanPredicate
-  predicate : Spell
+  predicate : (Spell r)
 
 ||| One relation occurrence of a statement of the chosen plan.
 public export
-record Occurrence (plan : IndexPlan) where
+record Occurrence {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s) where
   constructor MkOccurrence
   occurrence : OccId
   owner : Owner
-  probe : Probe plan
+  probe : Probe {r} plan
   lock : LockMode
-  atScan : List ScanPredicate
+  atScan : List (ScanPredicate r)
 
 ||| One parameter a statement's text binds, in its $n order: a scalar parameter, or one field of a relation parameter
 ||| (each field is one array, unnested together), or a column a split read returned. A claim is never a parameter:
 ||| the caller would supply it; a statement reads it through its claim accessor (the statement spelling's), from the
 ||| one claims value its call holds.
 public export
-data StmtParam : Type where
-  ScalarArg : (param : String) -> ScalarTy -> StmtParam
-  RowsField : (param : String) -> (field : Attribute) -> StmtParam
-  SplitColumn : (splitRead : Nat) -> (column : Attribute) -> StmtParam
+data StmtParam : (0 r : Roster) -> Type where
+  ScalarArg : (param : String) -> (ScalarTy r) -> (StmtParam r)
+  RowsField : (param : String) -> (field : (Attribute r)) -> (StmtParam r)
+  SplitColumn : (splitRead : Nat) -> (column : (Attribute r)) -> (StmtParam r)
   ||| One column of a nested read's parent rows (Logical.Rel's RowsOfParent): an array of the parent result's cells of
   ||| that column, one per parent row in the parent's order.
-  ParentField : (field : Attribute) -> StmtParam
-  ||| A keyset page statement's own parameter (Logical.Sql's PageParam): its rows, or a part of its anchor.
-  PageArg : PageParam -> StmtParam
+  ParentField : (field : (Attribute r)) -> (StmtParam r)
+  ||| A keyset page statement's own parameter (Logical.Sql's (PageParam r)): its rows, or a part of its anchor.
+  PageArg : (PageParam r) -> (StmtParam r)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Writes: each statement of a write function, in Analysis.Catalogue's order (catalogueOf): its split reads, one
@@ -122,23 +124,23 @@ record Violation where
 ||| groups whose key its terms bind. The parameters it binds are its write's, one list for every statement of the write
 ||| (Plan.Catalogue's PlannedWrite), never a statement's own: `ar` is their count, so its SQL states no other.
 public export
-record Stmt (plan : IndexPlan) (ar : Nat) where
+record Stmt {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s) (ar : Nat) where
   constructor MkStmt
   sql : SqlStmt ar
   advice : Advice
   ||| That its advice is its plan's, as Plan.Dml's projections printed both (B10): no statement leaves the planner
   ||| with advice of anyone's making, or with none.
   0 advised : PlanAdvised sql advice
-  occurrences : List (Occurrence plan)
+  occurrences : List ((Occurrence {r}) plan)
   binds : List GroupBinding
 
 ||| A native constraint's probe, its condition a type index: the violation it names (its spelled constraint) and one
 ||| SELECT whose select list is the caller's submitted projection that violates it, labelled as a commit probe's.
 public export
-record NativeProbe (0 condition : NativeCondition) (plan : IndexPlan) (ar : Nat) where
+record NativeProbe {0 r : Roster} {0 s : CheckedSchema} (0 condition : NativeCondition) (plan : IndexPlan s) (ar : Nat) where
   constructor MkNativeProbe
   violation : Violation
-  probe : Stmt plan ar
+  probe : Stmt {r} plan ar
 
 ||| What an insert does with a submitted row whose key the relation already holds. A first-writer-wins insert reads the
 ||| stored row back. Every other insert skips it (ON CONFLICT DO NOTHING) and then accepts it only where the stored row
@@ -146,20 +148,20 @@ record NativeProbe (0 condition : NativeCondition) (plan : IndexPlan) (ar : Nat)
 ||| keys whose stored row differs on some column, a unique violation (a replay of an identical row is accepted, a
 ||| different row under an existing key, or two submitted rows of one key, is refused whole).
 public export
-data ConflictRead : IndexPlan -> Nat -> Type where
-  FirstWriterWins : ConflictRead plan ar
-  IdenticalByKey : ConflictRead plan ar
-  ReplayIdentical : NativeProbe UniqueViolation plan ar -> ConflictRead plan ar
+data ConflictRead : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Nat -> Type where
+  FirstWriterWins : ConflictRead {r} plan ar
+  IdenticalByKey : ConflictRead {r} plan ar
+  ReplayIdentical : NativeProbe {r} UniqueViolation plan ar -> ConflictRead {r} plan ar
   ||| A put replaces these non-key attributes. Its keys must occur at most once in the input.
-  ReplaceByKey : List1 SqlIdent -> NativeProbe UniqueViolation plan ar -> ConflictRead plan ar
+  ReplaceByKey : List1 SqlIdent -> NativeProbe {r} UniqueViolation plan ar -> ConflictRead {r} plan ar
 
 ||| A check over the submitted rows alone. It raises 23514 under the check's name with the offending keys
 ||| before the insert: a supplied value differs from the computed one, or the row violates a tuple constraint.
 public export
-record InputCheck (plan : IndexPlan) (ar : Nat) where
+record InputCheck {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s) (ar : Nat) where
   constructor MkInputCheck
   violation : Violation
-  probe : Stmt plan ar
+  probe : Stmt {r} plan ar
 
 ||| The refusals of an update or delete by key, both under its relation's key constraint: a submitted key no stored row
 ||| held, and a key submitted twice.
@@ -171,54 +173,54 @@ record KeyedRefusals where
 
 ||| What a change's statement does to its relation: an insert's input checks each run before it.
 public export
-data WriteAccess : IndexPlan -> Nat -> Type where
-  InsertRows : WriteArity -> Arbiter -> ConflictRead plan ar -> List (InputCheck plan ar) -> WriteAccess plan ar
+data WriteAccess : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Nat -> Type where
+  InsertRows : WriteArity -> Arbiter -> ConflictRead {r} plan ar -> List (InputCheck {r} plan ar) -> WriteAccess {r} plan ar
   ||| An update or a delete by key, one statement (Plan.Catalogue.planKeyed): its rows each a submitted key no stored row
   ||| held (reason 1) or one submitted twice (reason 2), in (reason, key) order; the lowering refuses the call on any,
   ||| by the refusal of its reason (KeyedRefusals).
-  UpdateByKey : WriteArity -> UpdateReach -> KeyedRefusals -> WriteAccess plan ar
-  DeleteByKey : WriteArity -> KeyedRefusals -> WriteAccess plan ar
+  UpdateByKey : WriteArity -> UpdateReach -> KeyedRefusals -> WriteAccess {r} plan ar
+  DeleteByKey : WriteArity -> KeyedRefusals -> WriteAccess {r} plan ar
 
 ||| A native foreign key PostgreSQL checks as a change writes (ri_FastPathCheck, FOR KEY SHARE on the parent): its
 ||| facts, the parent occurrence it locks, the refusal it raises, and its probe, which names the submitted rows it refuses.
 public export
-record NativeCheck (plan : IndexPlan) (ar : Nat) where
+record NativeCheck {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s) (ar : Nat) where
   constructor MkNativeCheck
   violation : Violation
-  parent : Occurrence plan
+  parent : (Occurrence {r}) plan
   ||| The submitted foreign-key projection no parent row holds: the counterexamples a 23503 names.
-  probe : NativeProbe ForeignKeyViolation plan ar
+  probe : NativeProbe {r} ForeignKeyViolation plan ar
 
 ||| One statement of a write function's body, by its part, in the order it runs. A commit-time probe is no body
 ||| statement: it is the write's PlannedProbe, a check run after the body.
 public export
-data PlannedStmt : IndexPlan -> Nat -> Type where
+data PlannedStmt : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Nat -> Type where
   ||| Returns violating keys. Any row refuses the call before its first change.
-  GuardBeforeEffects : Violation -> Stmt plan ar -> PlannedStmt plan ar
-  ChangeStmt : (change : Nat) -> WriteAccess plan ar -> Stmt plan ar -> (checks : List (NativeCheck plan ar)) -> PlannedStmt plan ar
-  ReadBackStmt : Stmt plan ar -> PlannedStmt plan ar
+  GuardBeforeEffects : Violation -> Stmt {r} plan ar -> PlannedStmt {r} plan ar
+  ChangeStmt : (change : Nat) -> WriteAccess {r} plan ar -> Stmt {r} plan ar -> (checks : List (NativeCheck {r} plan ar)) -> PlannedStmt {r} plan ar
+  ReadBackStmt : Stmt {r} plan ar -> PlannedStmt {r} plan ar
   ||| A statement of a change appending to a family, run for its effect before the change (Plan.Catalogue.planAppend):
   ||| the lock of each owner the change appends under, taken in key order, or each owner advanced by its new members
   ||| (its count and its folds' ends combined with their steps, one keyed update an owner).
-  AppendRun : (change : Nat) -> Stmt plan ar -> PlannedStmt plan ar
+  AppendRun : (change : Nat) -> Stmt {r} plan ar -> PlannedStmt {r} plan ar
   ||| A check of a change appending to a family, run before the change under its owners' locks, every row it answers
   ||| a counterexample refusing the call: each owner whose new members' positions are not its count, count + 1, ….
-  AppendCheck : (change : Nat) -> Violation -> Stmt plan ar -> PlannedStmt plan ar
+  AppendCheck : (change : Nat) -> Violation -> Stmt {r} plan ar -> PlannedStmt {r} plan ar
 
 ||| A split read: the stored rows a change writes from, read by their own statement (Analysis.Catalogue's SplitRead,
 ||| numbered in change order), before the write's lock statement where its lock point is late and right after it
 ||| otherwise. Its statement projects exactly `heading`, in heading order; the change reads its rows as the write's
 ||| `SplitColumn n col` parameters, one per column, n its place in the write's split reads.
 public export
-record SplitRead (plan : IndexPlan) (ar : Nat) where
+record SplitRead {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s) (ar : Nat) where
   constructor MkSplitRead
   change : Nat
-  heading : Heading
-  stmt : Stmt plan ar
+  heading : (Heading r)
+  stmt : Stmt {r} plan ar
 
 ||| A commit-time probe: one SELECT, run after the write's body, every row it answers a counterexample of its violation.
 public export
-record PlannedProbe (plan : IndexPlan) (ar : Nat) where
+record PlannedProbe {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s) (ar : Nat) where
   constructor MkPlannedProbe
   violation : Violation
-  probe : Stmt plan ar
+  probe : Stmt {r} plan ar

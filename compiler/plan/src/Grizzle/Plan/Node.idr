@@ -24,11 +24,14 @@ import Grizzle.Refusal
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Sql
+import Grizzle.Logical.Scan
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Index
 import Grizzle.Logical.Scan
 import Grizzle.Desc.Separator
+import Grizzle.Check.Schema
+import Grizzle.Schema.Env
 
 %default total
 
@@ -42,17 +45,17 @@ import Grizzle.Desc.Separator
 ||| states. A seek binding no column of an undeclared relation has no Restricted, so no plan reads a table whole by
 ||| default.
 public export
-data Restricted : (0 d : SeekDemand) -> Type where
+data Restricted : {0 s : CheckedSchema} -> (0 d : SeekDemand s) -> Type where
   BindsColumn : (0 binds : isNil d.eqCols = False) -> Restricted d
-  DeclaredWhole : (0 declared : ScanDeclared d.demandRel) -> Restricted d
+  DeclaredWhole : (0 declared : ScanDeclared (declName (envOf s) d.demandRel)) -> Restricted d
 
 ||| Analysis.Index's proof that a keyed seek runs on index `ix`, covering its bound columns: one planned seek of the
 ||| installation's index plan `ip` (the plan every scan of the statement is indexed by, so no scan proves its seek
 ||| against another plan), whose index is `ix`.
 public export
-record SeekProof (0 ip : IndexPlan) (ix : Index) where
+record SeekProof {0 s : CheckedSchema} (0 ip : IndexPlan s) (ix : Index s) where
   constructor MkSeekProof
-  0 demand : SeekDemand
+  0 demand : SeekDemand s
   0 seek : PlannedSeek ip demand
   0 isIndex : seekIndex seek = ix
   0 restricted : Restricted demand
@@ -60,9 +63,9 @@ record SeekProof (0 ip : IndexPlan) (ix : Index) where
 ||| Analysis.Closure's proof that the rows of the query `q` are distinct (its output terms hold a key of its region),
 ||| indexed by that query, so a plan planned from one term carries no other term's proof.
 public export
-record DistinctProof (0 q : SomeRel) where
+record DistinctProof {0 r : Roster} (0 q : (SomeRel r)) where
   constructor MkDistinctProof
-  0 sub : SomeRel
+  0 sub : (SomeRel r)
   0 at : RegionAt q sub
   0 outs : List (RegionTerm q at)
   0 unique : UniqueOutput q at outs
@@ -335,27 +338,27 @@ isLateral MaterializedCte = False
 ||| attribute position `p` of occurrence `o` as that region reaches it: `g_<o>.col` on its own relation, `q_k.c_n`
 ||| through the fence exposing it, the enclosing region's alias for a lateral fence's provider. Plan.Project binds
 ||| every named column of every occurrence of `reads` by its name before it spells, so `cols` answers exactly the
-||| positions of those headings. It is spelled under the statement that prints it (`StatementSpelling`: its
+||| positions of those headings. It is spelled under the statement that prints it (`(StatementSpelling r)`: its
 ||| parameters, claims and stamp), so a plan holds no statement's parameter numbering.
 public export
-record Spell where
+record Spell (0 r : Roster) where
   constructor MkSpell
   reads : List (OccId, List SqlIdent)
-  spelling : {0 a : Nat} -> StatementSpelling a -> (OccId -> Nat -> Outcome (SqlExpr a NotNull)) -> Outcome (SqlExpr a NotNull)
+  spelling : {0 a : Nat} -> (StatementSpelling r) a -> (OccId -> Nat -> Outcome (SqlExpr a NotNull)) -> Outcome (SqlExpr a NotNull)
 
 ||| A set-returning builtin's call as its FROM item reads it (Logical.Rel's Builtin), each argument a term of its region
-||| (a Spell, bound where Plan.Project prints the item, so it reads its providers' columns there).
+||| (a (Spell r), bound where Plan.Project prints the item, so it reads its providers' columns there).
 public export
-data BuiltinCall : Type where
-  CallRest : (text : Spell) -> (start : Spell) -> BuiltinCall
-  CallSplit : (text : Spell) -> Separator -> BuiltinCall
-  CallSplitLast : (text : Spell) -> Separator -> BuiltinCall
-  CallTokens : (text : Spell) -> BuiltinCall
-  CallSeries : (low : Spell) -> (high : Spell) -> BuiltinCall
+data BuiltinCall : (0 r : Roster) -> Type where
+  CallRest : (text : (Spell r)) -> (start : (Spell r)) -> (BuiltinCall r)
+  CallSplit : (text : (Spell r)) -> Separator -> (BuiltinCall r)
+  CallSplitLast : (text : (Spell r)) -> Separator -> (BuiltinCall r)
+  CallTokens : (text : (Spell r)) -> (BuiltinCall r)
+  CallSeries : (low : (Spell r)) -> (high : (Spell r)) -> (BuiltinCall r)
 
 ||| The terms a builtin's call reads, in its arguments' order.
 export
-callArgs : BuiltinCall -> List Spell
+callArgs : (BuiltinCall r) -> List (Spell r)
 callArgs (CallRest t s) = [t, s]
 callArgs (CallSplit t _) = [t]
 callArgs (CallSplitLast t _) = [t]
@@ -366,9 +369,9 @@ callArgs (CallSeries l h) = [l, h]
 ||| statement that binds them (its `stmtParam`), its alias and columns, so a plan holds no statement's parameter
 ||| numbering and no parameter name.
 public export
-record RowsSpell where
+record RowsSpell (0 r : Roster) where
   constructor MkRowsSpell
-  item : {0 a : Nat} -> StatementSpelling a -> (alias : SqlIdent) -> (columns : List SqlIdent) -> Outcome (FromItem a)
+  item : {0 a : Nat} -> (StatementSpelling r) a -> (alias : SqlIdent) -> (columns : List SqlIdent) -> Outcome (FromItem a)
 
 ||| What a region reading a fence knows of it: its kind, its plan name and the columns it exposes (occurrence and name,
 ||| in its select list's order), the fence's own, stated where the fence is laid.
@@ -445,19 +448,19 @@ data ImportRead : (0 relation : QualName) -> Type where
 ||| fences laid before the region reading it (so no region reads itself or a later fence), beside its signature, the
 ||| kind, plan name and exposed columns it is read by.
 public export
-data RelSource : (fv : Nat) -> Type where
-  TableRel : (occurrence : OccId) -> (relation : QualName) -> (spelled : QualIdent) -> RelSource fv
-  ParamArrays : (occurrence : OccId) -> (rows : RowsSpell) -> RelSource fv
-  DeltaRows : (occurrence : OccId) -> (variable : SqlIdent) -> RelSource fv
-  FencedRel : (sig : FenceSig) -> (fence : Fin fv) -> RelSource fv
+data RelSource : {0 r : Roster} -> (fv : Nat) -> Type where
+  TableRel : (occurrence : OccId) -> (relation : QualName) -> (spelled : QualIdent) -> RelSource {r} fv
+  ParamArrays : (occurrence : OccId) -> (rows : (RowsSpell r)) -> RelSource {r} fv
+  DeltaRows : (occurrence : OccId) -> (variable : SqlIdent) -> RelSource {r} fv
+  FencedRel : (sig : FenceSig) -> (fence : Fin fv) -> RelSource {r} fv
   ||| A set-returning builtin's rows, `ROWS FROM (...) AS g_<occurrence>(columns)` joined below the relations its
   ||| arguments read (its access's `needs`), so it stands only on the inner side of a join below them.
-  BuiltinRows : (occurrence : OccId) -> (call : BuiltinCall) -> RelSource fv
+  BuiltinRows : (occurrence : OccId) -> (call : (BuiltinCall r)) -> RelSource {r} fv
   ||| An imported relation, read through the calling principal's barrier `view` as `view AS g_<occurrence>`: PostgreSQL
   ||| keeps the security_barrier view a subplan named g_<occurrence>, pushes the read's leakproof predicates into it, and
   ||| flattens the publisher's source view under it, so the publisher's relation is scanned there as g__0 in subplan
   ||| `view.name` (the barrier view's body alias). `read` is how that scan is advised.
-  ImportView : (occurrence : OccId) -> (relation : QualName) -> (view : QualIdent) -> (read : ImportRead relation) -> RelSource fv
+  ImportView : (occurrence : OccId) -> (relation : QualName) -> (view : QualIdent) -> (read : ImportRead relation) -> RelSource {r} fv
 
 ||| What an index seek's bound columns reach: a unique key (at most one row per probe); a non-unique prefix whose rows
 ||| are all output (every predicate of the relation is in the seek); the same prefix read from a keyset page's anchor on,
@@ -481,12 +484,12 @@ Eq SeekShape where
 ||| Analysis.Index proves an index returns every column read), the index on the scanned table itself, the index's
 ||| spelled name (Ddl's), its direction and its shape.
 public export
-record TableSeek (0 ip : IndexPlan) (0 relation : QualName) where
+record TableSeek {0 s : CheckedSchema} (0 ip : IndexPlan s) (0 relation : QualName) where
   constructor MkTableSeek
-  index : Index
+  index : Index s
   member : Elem index ip.indexes
   0 seek : SeekProof ip index
-  0 onRelation : index.indexRel = relation
+  0 onRelation : declName (envOf s) index.indexRel = relation
   spelled : QualIdent
   dir : SortDir
   shape : SeekShape
@@ -496,29 +499,29 @@ record TableSeek (0 ip : IndexPlan) (0 relation : QualName) where
 ||| by a subquery scan of its view. No sequential scan stands: every table is read through a planned seek, a constant
 ||| one included (a two-page seek, never chosen from statistics).
 public export
-data ScanFor : (0 ip : IndexPlan) -> (0 source : RelSource fv) -> Type where
-  IndexScan : TableSeek ip relation -> ScanFor ip (TableRel occurrence relation table)
-  ValuesScan : ScanFor ip (ParamArrays occurrence rows)
-  DeltaScan : ScanFor ip (DeltaRows occurrence variable)
-  FencedScan : ScanFor ip (FencedRel sig fence)
+data ScanFor : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (0 source : RelSource {r} fv) -> Type where
+  IndexScan : TableSeek ip relation -> ScanFor {r} ip (TableRel occurrence relation table)
+  ValuesScan : ScanFor {r} ip (ParamArrays occurrence rows)
+  DeltaScan : ScanFor {r} ip (DeltaRows occurrence variable)
+  FencedScan : ScanFor {r} ip (FencedRel sig fence)
   ||| A builtin's rows, by a function scan of its call under each row of the relations it needs.
-  FunctionScan : ScanFor ip (BuiltinRows occurrence call)
+  FunctionScan : ScanFor {r} ip (BuiltinRows occurrence call)
   ||| An imported relation's barrier view, its plan the publisher's under the read's pushed predicates.
-  ViewScan : ScanFor ip (ImportView occurrence relation view read)
+  ViewScan : ScanFor {r} ip (ImportView occurrence relation view read)
 
 ||| A source read at another region's fences: a fence by its position there (`g`), every other source as itself.
 public export
-liftSource : (Fin a -> Fin b) -> RelSource a -> RelSource b
-liftSource _ (TableRel o r s) = TableRel o r s
+liftSource : (Fin a -> Fin b) -> RelSource {r} a -> RelSource {r} b
+liftSource _ (TableRel o rg s) = TableRel o rg s
 liftSource _ (ParamArrays o rs) = ParamArrays o rs
 liftSource _ (DeltaRows o v) = DeltaRows o v
 liftSource g (FencedRel sig f) = FencedRel sig (g f)
 liftSource _ (BuiltinRows o c) = BuiltinRows o c
-liftSource _ (ImportView o q v r) = ImportView o q v r
+liftSource _ (ImportView o q v rg) = ImportView o q v rg
 
 ||| A scan of a source, of that source read at another region's fences.
 export
-liftScan : (g : Fin a -> Fin b) -> ScanFor ip s -> ScanFor ip (liftSource g s)
+liftScan : (g : Fin a -> Fin b) -> ScanFor {r} ip s -> ScanFor {r} ip (liftSource g s)
 liftScan _ (IndexScan ts) = IndexScan ts
 liftScan _ ValuesScan = ValuesScan
 liftScan _ DeltaScan = DeltaScan
@@ -531,9 +534,9 @@ liftScan _ ViewScan = ViewScan
 ||| bounds the rows one probe reads from the index or heap before any residual predicate (Analysis.Bounds, given the
 ||| seek's bound columns only); `order` is the order it delivers.
 public export
-record Access {0 fv : Nat} (0 ip : IndexPlan) (n : Nat) (0 source : RelSource fv) where
+record Access {0 r : Roster} {0 fv : Nat} {0 s : CheckedSchema} (0 ip : IndexPlan s) (n : Nat) (0 source : RelSource {r} fv) where
   constructor MkAccess
-  scan : ScanFor ip source
+  scan : ScanFor {r} ip source
   needs : RelSet n
   visits : CardBound
   order : List (SortKey n)
@@ -541,7 +544,7 @@ record Access {0 fv : Nat} (0 ip : IndexPlan) (n : Nat) (0 source : RelSource fv
 ||| The class of one probe of an access: its work is the rows it visits, whatever its output. A fenced scan's class is
 ||| its fence plan's, which the caller passes.
 export
-accessGrowth : Growth -> Access ip n source -> Growth
+accessGrowth : Growth -> Access {r} ip n source -> Growth
 accessGrowth fenceGrowth a =
   case a.scan of
     FencedScan => fenceGrowth
@@ -558,7 +561,7 @@ accessGrowth fenceGrowth a =
 
 ||| Whether the scan reads heap pages beside the index.
 export
-fetchesHeap : Access ip n source -> Bool
+fetchesHeap : Access {r} ip n source -> Bool
 fetchesHeap a = case a.scan of
   IndexScan _ => True
   ValuesScan => False
@@ -570,7 +573,7 @@ fetchesHeap a = case a.scan of
 ||| Whether the path supports mark and restore, so a plain merge join may have it as its inner side: a btree index
 ||| scan not parameterized by the outer side (ExecSupportsMarkRestore; CTE, subquery and function scans do not).
 export
-restorable : Access ip n source -> Bool
+restorable : Access {r} ip n source -> Bool
 restorable a = case a.scan of
   IndexScan _ => isNone a.needs
   ValuesScan => False
@@ -586,19 +589,19 @@ restorable a = case a.scan of
 ||| order; a fence's columns are those it exposes, in its select list's order) and its planned accesses, each a scan its
 ||| source admits.
 public export
-record RegionRel (0 ip : IndexPlan) (fv : Nat) (n : Nat) where
+record RegionRel {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (fv : Nat) (n : Nat) where
   constructor MkRegionRel
-  source : RelSource fv
-  heading : Heading
+  source : RelSource {r} fv
+  heading : (Heading r)
   columns : List (OccId, SqlIdent)
-  accesses : NonEmpty (Access ip n source)
+  accesses : NonEmpty (Access {r} ip n source)
 
 ||| A planned access beside the relation it reads.
 public export
-record RelAccess (0 ip : IndexPlan) (fv : Nat) (n : Nat) where
+record RelAccess {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (fv : Nat) (n : Nat) where
   constructor MkRelAccess
-  rel : RegionRel ip fv n
-  access : Access ip n rel.source
+  rel : RegionRel {r} ip fv n
+  access : Access {r} ip n rel.source
 
 ||| PostgreSQL's join types grizzle plans (JOIN_INNER, JOIN_SEMI, JOIN_ANTI); outer joins do not exist.
 public export
@@ -615,13 +618,13 @@ Eq JoinType where
 ||| applications are counted) and its SQL. The predicate is held by the edge, local predicate or constant applying it,
 ||| so it is spelled from there, never looked up in a table by its ordinal.
 public export
-record PredRef where
+record PredRef (0 r : Roster) where
   constructor MkPredRef
   ord : Nat
-  spell : Spell
+  spell : (Spell r)
 
 export
-Eq PredRef where
+Eq (PredRef r) where
   a == b = a.ord == b.ord
 
 ||| A non-empty set of a region's relations: one relation and any others, so no side of an edge is empty.
@@ -654,15 +657,15 @@ data EquiKeys : Nat -> Type where
 ||| names; or a lateral fence's reference to the providers whose columns its probes read, which orders the join and
 ||| applies no predicate. Every side is non-empty, by its type.
 public export
-data Edge : Nat -> Type where
-  InnerEdge : (left : Side n) -> (right : Side n) -> PredRef -> EquiKeys n -> Edge n
-  SemiEdge : (outer : Side n) -> (inner : Side n) -> PredRef -> EquiKeys n -> Edge n
-  AntiEdge : (outer : Side n) -> (inner : Side n) -> PredRef -> EquiKeys n -> Edge n
-  LateralEdge : (providers : Side n) -> (fence : Side n) -> Edge n
+data Edge : {0 r : Roster} -> Nat -> Type where
+  InnerEdge : (left : Side n) -> (right : Side n) -> (PredRef r) -> EquiKeys n -> Edge {r} n
+  SemiEdge : (outer : Side n) -> (inner : Side n) -> (PredRef r) -> EquiKeys n -> Edge {r} n
+  AntiEdge : (outer : Side n) -> (inner : Side n) -> (PredRef r) -> EquiKeys n -> Edge {r} n
+  LateralEdge : (providers : Side n) -> (fence : Side n) -> Edge {r} n
 
 ||| The join an edge makes: a lateral reference joins as an inner join.
 public export
-(.kind) : Edge n -> JoinType
+(.kind) : Edge {r} n -> JoinType
 (.kind) (InnerEdge _ _ _ _) = JoinInner
 (.kind) (SemiEdge _ _ _ _) = JoinSemi
 (.kind) (AntiEdge _ _ _ _) = JoinAnti
@@ -670,7 +673,7 @@ public export
 
 ||| An edge's first side (an inner edge's left, a semijoin's or antijoin's outer side, a lateral fence's providers).
 export
-(.left) : Edge n -> RelSet n
+(.left) : Edge {r} n -> RelSet n
 (.left) (InnerEdge l _ _ _) = sideSet l
 (.left) (SemiEdge l _ _ _) = sideSet l
 (.left) (AntiEdge l _ _ _) = sideSet l
@@ -678,28 +681,28 @@ export
 
 ||| An edge's second side (a semijoin's or antijoin's inner side, the lateral fence).
 export
-(.right) : Edge n -> RelSet n
-(.right) (InnerEdge _ r _ _) = sideSet r
-(.right) (SemiEdge _ r _ _) = sideSet r
-(.right) (AntiEdge _ r _ _) = sideSet r
-(.right) (LateralEdge _ r) = sideSet r
+(.right) : Edge {r} n -> RelSet n
+(.right) (InnerEdge _ rg _ _) = sideSet rg
+(.right) (SemiEdge _ rg _ _) = sideSet rg
+(.right) (AntiEdge _ rg _ _) = sideSet rg
+(.right) (LateralEdge _ rg) = sideSet rg
 
 export
-(.equi) : Edge n -> EquiKeys n
+(.equi) : Edge {r} n -> EquiKeys n
 (.equi) (InnerEdge _ _ _ k) = k
 (.equi) (SemiEdge _ _ _ k) = k
 (.equi) (AntiEdge _ _ _ k) = k
 (.equi) (LateralEdge _ _) = NoEquiKeys
 
 export
-hasEquiKeys : Edge n -> Bool
+hasEquiKeys : Edge {r} n -> Bool
 hasEquiKeys e = case e.equi of
   HasEquiKeys _ => True
   NoEquiKeys => False
 
 ||| The predicates an edge applies: its one, or none for a lateral reference.
 export
-edgePreds : Edge n -> List PredRef
+edgePreds : Edge {r} n -> List (PredRef r)
 edgePreds (InnerEdge _ _ p _) = [p]
 edgePreds (SemiEdge _ _ p _) = [p]
 edgePreds (AntiEdge _ _ p _) = [p]
@@ -707,15 +710,17 @@ edgePreds (LateralEdge _ _) = []
 
 ||| A predicate over one relation, applied at its scan: `pred` is its ordinal.
 public export
-record LocalPred (n : Nat) where
+record LocalPred {0 r : Roster} (n : Nat) where
   constructor MkLocalPred
-  pred : PredRef
+  pred : (PredRef r)
   rel : Fin n
 
 ||| How many of a region's rows the statement keeps: all, or the first rows of its wanted order up to an int8 term (a
 ||| literal or a parameter, spelled under its statement).
 public export
-data RowLimit = AllRows | FirstRows Spell
+data RowLimit : (0 r : Roster) -> Type where
+  AllRows : RowLimit r
+  FirstRows : Spell r -> RowLimit r
 
 ||| Whether the statement's result is a set its region proves (duplicates are a bug), a set the statement makes by
 ||| removing duplicates (`SELECT DISTINCT`: a set head whose region's rows may repeat), or a bag.
@@ -724,11 +729,11 @@ data RowsKind = SetRows | DedupedRows | BagRows
 
 ||| Whether the rows of the query `q` are a set: by Analysis.Closure's proof that they are distinct, or a bag.
 public export
-data RowsDistinct : (0 q : SomeRel) -> RowsKind -> Type where
-  RowsAreDistinct : (0 p : DistinctProof q) -> RowsDistinct q SetRows
+data RowsDistinct : {0 r : Roster} -> (0 q : (SomeRel r)) -> RowsKind -> Type where
+  RowsAreDistinct : (0 p : DistinctProof q) -> RowsDistinct {r} q SetRows
   ||| The statement removes duplicates itself: distinct by its DISTINCT or its GROUP BY, no proof of the region's.
-  RowsDeduped : RowsDistinct q DedupedRows
-  RowsMayRepeat : RowsDistinct q BagRows
+  RowsDeduped : RowsDistinct {r} q DedupedRows
+  RowsMayRepeat : RowsDistinct {r} q BagRows
 
 ||| A disjoint split preserves its input's multiplicity. Rules may overlap, so their union removes duplicates.
 public export
@@ -757,33 +762,35 @@ data Probed = ProbeHolds | ProbeAbsent
 ||| statement holds besides). `pred` is its conjuncts over its own row and the statement's parameters. A probe with no
 ||| planned seek is not written: its region builder refuses it (SeekNotPlanned).
 public export
-record ConstProbe (0 ip : IndexPlan) where
+record ConstProbe {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
   constructor MkConstProbe
   probed : Probed
   occurrence : OccId
   relation : QualName
   table : QualIdent
   seek : TableSeek ip relation
-  pred : PredRef
+  pred : (PredRef r)
 
 ||| An existence test over a relation parameter's rows that reads no relation of its region (an uncorrelated EXISTS,
 ||| which PostgreSQL runs once): its predicate ordinal, whether a row must exist, and its sub-select, spelled under the
 ||| statement that prints it.
 public export
-record ConstTest where
+record ConstTest (0 r : Roster) where
   constructor MkConstTest
   ord : Nat
   probed : Probed
-  body : {0 a : Nat} -> StatementSpelling a -> Outcome (SelectStmt a)
+  body : {0 a : Nat} -> (StatementSpelling r) a -> Outcome (SelectStmt a)
 
 ||| A predicate over no relation, applied in the outermost WHERE: a condition, or an existence test (a sublink, which a
 ||| WHERE alone holds, as a conjunct).
 public export
-data ConstPred = Holding PredRef | Testing ConstTest
+data ConstPred : (0 r : Roster) -> Type where
+  Holding : PredRef r -> ConstPred r
+  Testing : ConstTest r -> ConstPred r
 
 ||| A constant predicate's ordinal in its statement.
 public export
-constOrd : ConstPred -> Nat
+constOrd : (ConstPred r) -> Nat
 constOrd (Holding p) = p.ord
 constOrd (Testing t) = t.ord
 
@@ -795,27 +802,27 @@ constOrd (Testing t) = t.ord
 ||| `p` in `s`): the region builder fills it from `boundOf`, so every subset the enumeration forms takes the tightest
 ||| proved bound. Semijoin and antijoin inner sides are never in an `s` it is asked about: their rows are filters.
 public export
-record JoinRegion (0 ip : IndexPlan) (fv : Nat) (n : Nat) where
+record JoinRegion {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (fv : Nat) (n : Nat) where
   constructor MkJoinRegion
-  output : Heading
+  output : (Heading r)
   rowsOf : RelSet n -> RelSet n -> CardBound
-  rels : Vect n (RegionRel ip fv n)
-  edges : List (Edge n)
-  locals : List (LocalPred n)
-  constants : List ConstPred
-  probes : List (ConstProbe ip)
+  rels : Vect n (RegionRel {r} ip fv n)
+  edges : List (Edge {r} n)
+  locals : List (LocalPred {r} n)
+  constants : List (ConstPred r)
+  probes : List (ConstProbe {r} ip)
   want : List (SortKey n)
-  limit : RowLimit
+  limit : (RowLimit r)
   rowsKind : RowsKind
 
 export
-regionWidth : {n : Nat} -> JoinRegion ip fv n -> Nat
+regionWidth : {n : Nat} -> JoinRegion {r} ip fv n -> Nat
 regionWidth _ = n
 
 ||| Relation `rel` of a region.
 public export
-relAt : JoinRegion ip fv n -> Fin n -> RegionRel ip fv n
-relAt r rel = index rel r.rels
+relAt : JoinRegion {r} ip fv n -> Fin n -> RegionRel {r} ip fv n
+relAt rg rel = index rel rg.rels
 
 ||| One planned access of a relation: its first, or a later one by its position among the rest. A plan scans a
 ||| relation by a reference to one of its own accesses, so no plan names an access its relation lacks.
@@ -843,8 +850,8 @@ accessRefs (MkNonEmpty x xs) = (FirstAccess, x) :: zipWith (\i, y => (LaterAcces
 
 ||| The access `k` of relation `rel`, beside its relation.
 public export
-accessOf : (r : JoinRegion ip fv n) -> (rel : Fin n) -> AccessRef (relAt r rel).accesses -> RelAccess ip fv n
-accessOf r rel k = MkRelAccess (relAt r rel) (accessAt (relAt r rel).accesses k)
+accessOf : (rg : JoinRegion {r} ip fv n) -> (rel : Fin n) -> AccessRef (relAt rg rel).accesses -> RelAccess {r} ip fv n
+accessOf rg rel k = MkRelAccess (relAt rg rel) (accessAt (relAt rg rel).accesses k)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Fences: a region past eight relations is split into fenced sub-problems, each its own join problem planned under its
@@ -862,30 +869,30 @@ joinProblemCap = 8
 ||| exposes every column of its relation occurrences, each by its occurrence and name, column n of its select list
 ||| spelled by Name's fence column n (two occurrences may share a column name); its region is `width` relations wide.
 public export
-record Fence (0 ip : IndexPlan) (fv : Nat) where
+record Fence {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (fv : Nat) where
   constructor MkFence
   kind : FenceKind
   name : PlanName
   {width : Nat}
-  region : JoinRegion ip fv width
+  region : JoinRegion {r} ip fv width
   0 fits : LeNat width Grizzle.Plan.Node.joinProblemCap
   exposes : List (OccId, SqlIdent)
 
 ||| What a region reading a fence knows of it.
 export
-sigOf : Fence ip fv -> FenceSig
+sigOf : Fence {r} ip fv -> FenceSig
 sigOf f = MkFenceSig f.kind f.name f.exposes
 
 ||| A statement's join problems: its fences, a telescope (fence i reading only fences before it), and the top region,
 ||| reading any of them.
 public export
-record Problem (0 ip : IndexPlan) where
+record Problem {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
   constructor MkProblem
   {fenceCount : Nat}
   {width : Nat}
-  top : JoinRegion ip fenceCount width
+  top : JoinRegion {r} ip fenceCount width
   0 topFits : LeNat width Grizzle.Plan.Node.joinProblemCap
-  fences : Tele (Fence ip) fenceCount
+  fences : Tele (Fence {r} ip) fenceCount
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The plan.
@@ -948,22 +955,22 @@ madeUnique _ = False
 ||| plan can only scan by a planned access), or a join of an outer and an inner side by a method, applying predicates `preds` (their
 ||| ordinals).
 public export
-data JoinPlan : (0 r : JoinRegion ip fv n) -> Type where
-  Scan : (rel : Fin n) -> (access : AccessRef (relAt r rel).accesses) -> JoinPlan r
-  Join : JoinMethod -> JoinShape -> (preds : List PredRef) -> (outer : JoinPlan r) -> (inner : JoinPlan r) -> JoinPlan r
+data JoinPlan : {0 r : Roster} -> {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 fv, n : Nat} -> (0 rg : JoinRegion {r} ip fv n) -> Type where
+  Scan : {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 fv, n : Nat} -> {0 rg : JoinRegion {r} ip fv n} -> (rel : Fin n) -> (access : AccessRef (relAt rg rel).accesses) -> JoinPlan {r} rg
+  Join : {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 fv, n : Nat} -> {0 rg : JoinRegion {r} ip fv n} -> JoinMethod -> JoinShape -> (preds : List (PredRef r)) -> (outer : JoinPlan {r} rg) -> (inner : JoinPlan {r} rg) -> JoinPlan {r} rg
 
 ||| The relations a plan reads.
 export
-relsOf : {0 r : JoinRegion ip fv n} -> JoinPlan r -> RelSet n
+relsOf : {0 rg : JoinRegion {r} ip fv n} -> JoinPlan {r} rg -> RelSet n
 relsOf (Scan rel _) = single rel
 relsOf (Join _ _ _ o i) = union (relsOf o) (relsOf i)
 
 ||| The relations in preorder, by an accumulator (linear).
 export
-preorderRels : {0 r : JoinRegion ip fv n} -> JoinPlan r -> List (Fin n)
-preorderRels p = go p []
+preorderRels : {0 rg : JoinRegion {r} ip fv n} -> JoinPlan {r} rg -> List (Fin n)
+preorderRels {r} p = go p []
   where
-    go : JoinPlan r -> List (Fin n) -> List (Fin n)
+    go : JoinPlan {r} rg -> List (Fin n) -> List (Fin n)
     go (Scan rel _) acc = rel :: acc
     go (Join _ _ _ o i) acc = go o (go i acc)
 
@@ -985,10 +992,10 @@ thenOrd o _ = o
 mutual
   export
   compareKey : PlanKey -> PlanKey -> Ordering
-  compareKey (ScanKey r a) (ScanKey r' a') = thenOrd (compare r r') (compare a a')
-  compareKey (ScanKey r a) (FencedKey r' a' _) = thenOrd (compare r r') (thenOrd (compare a a') LT)
-  compareKey (FencedKey r a _) (ScanKey r' a') = thenOrd (compare r r') (thenOrd (compare a a') GT)
-  compareKey (FencedKey r a f) (FencedKey r' a' f') = thenOrd (compare r r') (thenOrd (compare a a') (compareKey f f'))
+  compareKey (ScanKey rg a) (ScanKey r' a') = thenOrd (compare rg r') (compare a a')
+  compareKey (ScanKey rg a) (FencedKey r' a' _) = thenOrd (compare rg r') (thenOrd (compare a a') LT)
+  compareKey (FencedKey rg a _) (ScanKey r' a') = thenOrd (compare rg r') (thenOrd (compare a a') GT)
+  compareKey (FencedKey rg a f) (FencedKey r' a' f') = thenOrd (compare rg r') (thenOrd (compare a a') (compareKey f f'))
   compareKey (JoinKey m s o i) (JoinKey m' s' o' i') =
     thenOrd (compare m m') (thenOrd (compare s s') (thenOrd (compareKey o o') (compareKey i i')))
   compareKey (ArmsKey xs) (ArmsKey ys) = compareKeys xs ys
@@ -1022,7 +1029,7 @@ armsKey k k' = ArmsKey [k, k']
 ||| A plan's structural key: every scan's relation and access, every join's method and shape, so two plans have one key
 ||| exactly when they are one plan.
 export
-planKey : JoinPlan r -> PlanKey
+planKey : JoinPlan {r} rg -> PlanKey
 planKey (Scan rel k) = ScanKey (finToNat rel) (accessNumber k)
 planKey (Join m sh _ o i) = JoinKey (methodCost m) (shapeCode sh) (planKey o) (planKey i)
 
@@ -1061,11 +1068,11 @@ largerBound a b = case compareBound a b of
   LT => b
   _ => a
 
-||| The output columns a statement prints, each a Spell (its predicates are held where they are applied, PredRef).
+||| The output columns a statement prints, each a (Spell r) (its predicates are held where they are applied, (PredRef r)).
 public export
-record RegionSql where
+record RegionSql (0 r : Roster) where
   constructor MkRegionSql
-  select : List (SqlIdent, Spell)
+  select : List (SqlIdent, (Spell r))
 
 ||| Why a join plan is not a lowering of its region (Plan.Select's validatePlan reports these; any one is an internal
 ||| compiler error, since the enumeration only builds valid plans).
@@ -1090,13 +1097,13 @@ countOf : Nat -> List Nat -> Nat
 countOf k = length . filter (== k)
 
 ||| The edge applying predicate k, if any.
-edgeOf : JoinRegion ip fv n -> PredRef -> Lookup (Edge n)
-edgeOf r k = findFirst (\e => elem k (edgePreds e)) r.edges
+edgeOf : JoinRegion {r} ip fv n -> (PredRef r) -> Lookup (Edge {r} n)
+edgeOf rg k = findFirst (\e => elem k (edgePreds e)) rg.edges
 
 ||| Whether a join of shape `sh` with outer relations `so` and inner `si` may apply edge e: an inner edge where its
 ||| relations first meet; a semijoin or antijoin edge with its whole inner side on the join's inner side (on its outer
 ||| side when made unique there) and its outer relations on the other.
-appliesHere : Edge n -> JoinShape -> RelSet n -> RelSet n -> Bool
+appliesHere : Edge {r} n -> JoinShape -> RelSet n -> RelSet n -> Bool
 appliesHere e sh so si =
   let es = union e.left e.right
       s = union so si
@@ -1113,26 +1120,26 @@ appliesHere e sh so si =
 
 ||| The edges with one side on each side of a join.
 export
-edgesAcross : JoinRegion ip fv n -> RelSet n -> RelSet n -> List (Edge n)
-edgesAcross r so si =
+edgesAcross : JoinRegion {r} ip fv n -> RelSet n -> RelSet n -> List (Edge {r} n)
+edgesAcross rg so si =
   filter (\e => orB (andB (subsetOf e.left so) (subsetOf e.right si))
-                    (andB (subsetOf e.left si) (subsetOf e.right so))) r.edges
+                    (andB (subsetOf e.left si) (subsetOf e.right so))) rg.edges
 
 ||| Whether a plan may be a plain merge join's inner side: a scan whose path supports mark and restore.
 export
-restorableInner : (r : JoinRegion ip fv n) -> JoinPlan r -> Bool
-restorableInner r (Scan rel k) = restorable (accessOf r rel k).access
+restorableInner : (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg -> Bool
+restorableInner rg (Scan rel k) = restorable (accessOf rg rel k).access
 restorableInner _ (Join _ _ _ _ _) = False
 
 ||| The relations whose columns a plan's probes read.
 export
-needsOf : (r : JoinRegion ip fv n) -> JoinPlan r -> RelSet n
-needsOf r (Scan rel k) = (accessOf r rel k).access.needs
-needsOf r (Join _ _ _ x y) = union (needsOf r x) (needsOf r y)
+needsOf : (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg -> RelSet n
+needsOf rg (Scan rel k) = (accessOf rg rel k).access.needs
+needsOf rg (Join _ _ _ x y) = union (needsOf rg x) (needsOf rg y)
 
 ||| The relations of a plan whose rows it outputs: all but the semijoin and antijoin inner sides it filters by.
 export
-outputRels : {0 r : JoinRegion ip fv n} -> JoinPlan r -> RelSet n
+outputRels : {0 rg : JoinRegion {r} ip fv n} -> JoinPlan {r} rg -> RelSet n
 outputRels (Scan rel _) = single rel
 outputRels (Join _ ShapeInner _ o i) = union (outputRels o) (outputRels i)
 outputRels (Join _ ShapeSemiUniqueOuter _ _ i) = outputRels i
@@ -1141,40 +1148,40 @@ outputRels (Join _ _ _ o _) = outputRels o
 ||| The order a valid join plan delivers: its outer-most scan's access order, kept through nested loops and merge
 ||| joins (both preserve their outer side's order), lost at a hash join and above an outer side made unique.
 public export
-deliveredOrder : (r : JoinRegion ip fv n) -> JoinPlan r -> List (SortKey n)
-deliveredOrder r (Scan rel k) = (accessOf r rel k).access.order
-deliveredOrder r (Join m sh _ o _) =
+deliveredOrder : (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg -> List (SortKey n)
+deliveredOrder rg (Scan rel k) = (accessOf rg rel k).access.order
+deliveredOrder rg (Join m sh _ o _) =
   case (m, sh) of
     (HashJoin, _) => []
     (_, ShapeSemiUniqueOuter) => []
-    _ => deliveredOrder r o
+    _ => deliveredOrder rg o
 
 ||| What runs above a region's join plan `p`: nothing, where the plan delivers the wanted order (its proof, erased, so a
 ||| plan claiming no sort over an order its scans do not deliver is not a program), or a sort to the wanted order (only
 ||| where no join order delivers it; incremental sort is never relied on).
 public export
-data TopSort : (r : JoinRegion ip fv n) -> (p : JoinPlan r) -> Type where
-  Unsorted : (0 delivers : isOrderPrefix r.want (deliveredOrder r p) = True) -> TopSort r p
-  SortTo : List1 (SortKey n) -> TopSort r p
+data TopSort : {0 r : Roster} -> {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 fv, n : Nat} -> (rg : JoinRegion {r} ip fv n) -> (p : JoinPlan {r} rg) -> Type where
+  Unsorted : {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 fv, n : Nat} -> {0 rg : JoinRegion {r} ip fv n} -> {0 p : JoinPlan {r} rg} -> (0 delivers : isOrderPrefix rg.want (deliveredOrder rg p) = True) -> TopSort {r} rg p
+  SortTo : {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 fv, n : Nat} -> {0 rg : JoinRegion {r} ip fv n} -> {0 p : JoinPlan {r} rg} -> List1 (SortKey n) -> TopSort {r} rg p
 
 ||| The top of plan `p`: none where it delivers the region's wanted order (an empty want included), else a sort to it.
 export
-topSortOf : (r : JoinRegion ip fv n) -> (p : JoinPlan r) -> TopSort r p
-topSortOf r p with (isOrderPrefix r.want (deliveredOrder r p)) proof delivers
+topSortOf : (rg : JoinRegion {r} ip fv n) -> (p : JoinPlan {r} rg) -> TopSort {r} rg p
+topSortOf rg p with (isOrderPrefix rg.want (deliveredOrder rg p)) proof delivers
   _ | True = Unsorted delivers
-  _ | False = sortTo r.want Refl
+  _ | False = sortTo rg.want Refl
   where
-    sortTo : (want : List (SortKey n)) -> want = r.want -> TopSort r p
+    sortTo : (want : List (SortKey n)) -> want = rg.want -> TopSort {r} rg p
     sortTo [] eq = Unsorted (rewrite sym eq in Refl)
     sortTo (k :: ks) _ = SortTo (k ::: ks)
 
 ||| Whether both sides of a merge join deliver the order of an edge's keys (outer side by its columns, inner by its),
 ||| so PostgreSQL sorts neither (a sort would change the outer side's delivered order).
-inKeyOrderOf : (r : JoinRegion ip fv n) -> JoinPlan r -> JoinPlan r -> RelSet n -> Edge n -> List1 (ColRef n, ColRef n) -> Bool
-inKeyOrderOf r o i so e keys =
+inKeyOrderOf : (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg -> JoinPlan {r} rg -> RelSet n -> Edge {r} n -> List1 (ColRef n, ColRef n) -> Bool
+inKeyOrderOf rg o i so e keys =
   let ks = if subsetOf e.left so then forget keys else map (\kv => (snd kv, fst kv)) (forget keys)
-   in andB (isOrderPrefix (map (\c => MkSortKey (SortColumn c) SortAsc) (map fst ks)) (deliveredOrder r o))
-           (isOrderPrefix (map (\c => MkSortKey (SortColumn c) SortAsc) (map snd ks)) (deliveredOrder r i))
+   in andB (isOrderPrefix (map (\c => MkSortKey (SortColumn c) SortAsc) (map fst ks)) (deliveredOrder rg o))
+           (isOrderPrefix (map (\c => MkSortKey (SortColumn c) SortAsc) (map snd ks)) (deliveredOrder rg i))
 
 ||| The viability of a method, the one test the enumeration generates by and the validator checks by: no made-unique
 ||| inner side is probed (PostgreSQL never parameterizes one); a probed inner side only below a plain or memoizing
@@ -1183,15 +1190,15 @@ inKeyOrderOf r o i so e keys =
 ||| with a hashable equi-join key; a merge join only with a mergeable one whose order both sides deliver; a plain merge
 ||| join only over a restorable inner scan.
 export
-methodViable : (r : JoinRegion ip fv n) -> JoinMethod -> JoinShape -> JoinPlan r -> JoinPlan r -> Bool
-methodViable r m sh o i =
-  let params = without (needsOf r i) (relsOf i)
+methodViable : (rg : JoinRegion {r} ip fv n) -> JoinMethod -> JoinShape -> JoinPlan {r} rg -> JoinPlan {r} rg -> Bool
+methodViable rg m sh o i =
+  let params = without (needsOf rg i) (relsOf i)
       probed = not (disjoint params (relsOf o))
-      across = edgesAcross r (relsOf o) (relsOf i)
+      across = edgesAcross rg (relsOf o) (relsOf i)
       hashOk = any hasEquiKeys across
       mergeOk = hashOk
       ordered = any (\e => case e.equi of
-                            HasEquiKeys ks => inKeyOrderOf r o i (relsOf o) e ks
+                            HasEquiKeys ks => inKeyOrderOf rg o i (relsOf o) e ks
                             NoEquiKeys => False) across
    in if andB (sh == ShapeSemiUniqueInner) probed then False else case m of
         NestedLoopPlain => True
@@ -1199,35 +1206,35 @@ methodViable r m sh o i =
         NestedLoopMaterialize => not probed
         HashJoin => andB (not probed) hashOk
         MergeJoinMaterialize => andB (not probed) (andB mergeOk ordered)
-        MergeJoinPlain => andB (not probed) (andB mergeOk (andB ordered (restorableInner r i)))
+        MergeJoinPlain => andB (not probed) (andB mergeOk (andB ordered (restorableInner rg i)))
 
 ||| A join's shape is one its edges admit: a semijoin or antijoin shape only where such an edge applies, an inner
 ||| shape only where none does.
 export
-shapeAdmitted : JoinRegion ip fv n -> JoinShape -> RelSet n -> RelSet n -> Bool
-shapeAdmitted r sh so si =
-  let special = filter (\e => not (e.kind == JoinInner)) (edgesAcross r so si)
+shapeAdmitted : JoinRegion {r} ip fv n -> JoinShape -> RelSet n -> RelSet n -> Bool
+shapeAdmitted rg sh so si =
+  let special = filter (\e => not (e.kind == JoinInner)) (edgesAcross rg so si)
    in case sh of
         ShapeInner => isNil special
         _ => any (\e => appliesHere e sh so si) special
 
 ||| Every mismatch of a join plan, `avail` holding the relations whose columns a parameterized probe below may read (the
 ||| outer sides of the nested loops above it), with every predicate application collected for the count check.
-mismatchesBelow : (r : JoinRegion ip fv n) -> RelSet n -> JoinPlan r -> (List Mismatch, List Nat)
-mismatchesBelow r avail (Scan rel k) =
-  let a = (accessOf r rel k).access in
+mismatchesBelow : (rg : JoinRegion {r} ip fv n) -> RelSet n -> JoinPlan {r} rg -> (List Mismatch, List Nat)
+mismatchesBelow rg avail (Scan rel k) =
+  let a = (accessOf rg rel k).access in
     ( (if subsetOf a.needs avail then [] else [ProbeUnbound (finToNat rel)])
-    , map (\l => l.pred.ord) (filter (\l => l.rel == rel) r.locals) )
-mismatchesBelow r avail (Join m sh ps o i) =
+    , map (\l => l.pred.ord) (filter (\l => l.rel == rel) rg.locals) )
+mismatchesBelow rg avail (Join m sh ps o i) =
   let so = relsOf o
       si = relsOf i
-      (mo, po) = mismatchesBelow r avail o
-      (mi, pi) = mismatchesBelow r (if orB (m == NestedLoopPlain) (m == NestedLoopMemoize) then union avail (outputRels o) else avail) i
-      here = concatMap (\k => case edgeOf r k of
+      (mo, po) = mismatchesBelow rg avail o
+      (mi, pi) = mismatchesBelow rg (if orB (m == NestedLoopPlain) (m == NestedLoopMemoize) then union avail (outputRels o) else avail) i
+      here = concatMap (\k => case edgeOf rg k of
                                 Found e => if appliesHere e sh so si then [] else [PredicateAtWrongJoin k.ord]
                                 Missing => [PredicateAtWrongJoin k.ord]) ps
-      shaped = if shapeAdmitted r sh so si then [] else [JoinShapeWrong (map (.ord) ps)]
-      viable = if methodViable r m sh o i then [] else [MethodNotViable m]
+      shaped = if shapeAdmitted rg sh so si then [] else [JoinShapeWrong (map (.ord) ps)]
+      viable = if methodViable rg m sh o i then [] else [MethodNotViable m]
    in (mo ++ mi ++ here ++ shaped ++ viable, po ++ pi ++ map (.ord) ps)
 
 ||| Every mismatch of a join plan against its region: its leaves are the region's relations, once each, each scanned by
@@ -1235,13 +1242,13 @@ mismatchesBelow r avail (Join m sh ps o i) =
 ||| it may be (so no semijoin is lost to an inner join's duplicates); every method is viable; every probe runs below the
 ||| nested loop whose outer side binds it.
 export
-planMismatches : (r : JoinRegion ip fv n) -> JoinPlan r -> List Mismatch
-planMismatches r p =
-  let expected = natsBelow (length r.rels)
+planMismatches : (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg -> List Mismatch
+planMismatches rg p =
+  let expected = natsBelow (length rg.rels)
       found = sortNats (map finToNat (preorderRels p))
       leaves = if found == expected then [] else [LeavesDiffer expected found]
-      (below, applied) = mismatchesBelow r noRels p
-      ordinals = map (.ord) (concatMap (\e => edgePreds e) r.edges ++ map (.pred) r.locals)
+      (below, applied) = mismatchesBelow rg noRels p
+      ordinals = map (.ord) (concatMap (\e => edgePreds e) rg.edges ++ map (.pred) rg.locals)
       counts = concatMap (\k => case countOf k applied of
                                    Z => [PredicateLost k]
                                    S Z => []
@@ -1251,58 +1258,58 @@ planMismatches r p =
 ||| A join plan is a valid lowering of its region: decided by `planMismatches`, held at quantity 0 by the plans that
 ||| are printed.
 public export
-ValidLowering : (r : JoinRegion ip fv n) -> JoinPlan r -> Type
-ValidLowering r p = isNil (planMismatches r p) = True
+ValidLowering : (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg -> Type
+ValidLowering rg p = isNil (planMismatches rg p) = True
 
 ||| One region's chosen plan: the plan, valid for its region at quantity 0, what runs above it, its worst-case rows
 ||| and its cost.
 public export
-record RegionPlan (0 ip : IndexPlan) (fv : Nat) (n : Nat) where
+record RegionPlan {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (fv : Nat) (n : Nat) where
   constructor MkRegionPlan
-  region : JoinRegion ip fv n
-  plan : JoinPlan region
+  region : JoinRegion {r} ip fv n
+  plan : JoinPlan {r} region
   0 valid : ValidLowering region plan
-  sort : TopSort region plan
+  sort : TopSort {r} region plan
   rows : CardBound
   cost : PlanCost
 
 ||| A fence's chosen plan beside its fence.
 public export
-record FencePlan (0 ip : IndexPlan) (fv : Nat) where
+record FencePlan {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (fv : Nat) where
   constructor MkFencePlan
-  fence : Fence ip fv
-  chosen : RegionPlan ip fv fence.width
+  fence : Fence {r} ip fv
+  chosen : RegionPlan {r} ip fv fence.width
 
 ||| One planned problem with output heading h: its top region's plan, its SQL, and its fences' plans.
 public export
-record ProblemPlan (0 ip : IndexPlan) (h : Heading) where
+record ProblemPlan {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (h : (Heading r)) where
   constructor MkProblemPlan
   {fenceCount : Nat}
   {width : Nat}
-  top : RegionPlan ip fenceCount width
+  top : RegionPlan {r} ip fenceCount width
   0 heads : top.region.output = h
   ||| The term this problem was planned from, and the proof its rows are a set where its region's are.
-  {0 query : SomeRel}
-  0 distinct : RowsDistinct query top.region.rowsKind
-  sql : RegionSql
-  fences : Tele (FencePlan ip) fenceCount
+  {0 query : (SomeRel r)}
+  0 distinct : RowsDistinct {r} query top.region.rowsKind
+  sql : (RegionSql r)
+  fences : Tele (FencePlan {r} ip) fenceCount
 
 ||| One output column of a grouped statement, the attribute `f` of its heading, over the inner problem's output `inner`:
 ||| a group key (a column of the inner output, of the attribute's type), the count of the group's rows, or an aggregate
 ||| of a column of the inner output at a typing PostgreSQL defines whose result is the attribute's type. `label` is the
 ||| attribute's SQL name. Each column is a typed position of the inner heading, never a spelled name.
 public export
-data GroupItems : (inner : Heading) -> List Attribute -> Type where
-  NoGroupItems : GroupItems inner []
-  GroupKeyItem : (label : SqlIdent) -> ColIx inner (attributeTy f) -> GroupItems inner fs -> GroupItems inner (f :: fs)
-  GroupCountItem : (label : SqlIdent) -> (0 isInt8 : attributeTy f = TyInt8) -> GroupItems inner fs
-                -> GroupItems inner (f :: fs)
-  GroupAggItem : (label : SqlIdent) -> (fn : AggFn) -> {a : ScalarTy} -> ColIx inner a
-              -> (0 typing : AggTyping fn a (attributeTy f)) -> GroupItems inner fs -> GroupItems inner (f :: fs)
+data GroupItems : {0 r : Roster} -> (inner : (Heading r)) -> List (Attribute r) -> Type where
+  NoGroupItems : GroupItems {r} inner []
+  GroupKeyItem : (label : SqlIdent) -> ColIx {r} inner (attributeTy f) -> GroupItems {r} inner fs -> GroupItems {r} inner (f :: fs)
+  GroupCountItem : (label : SqlIdent) -> (0 isInt8 : attributeTy f = TyInt8) -> GroupItems {r} inner fs
+                -> GroupItems {r} inner (f :: fs)
+  GroupAggItem : (label : SqlIdent) -> (fn : AggFn) -> {a : (ScalarTy r)} -> ColIx {r} inner a
+              -> (0 typing : AggTyping {r} fn a (attributeTy f)) -> GroupItems {r} inner fs -> GroupItems {r} inner (f :: fs)
 
 ||| The inner columns a grouped statement groups by, in its heading's order.
 export
-groupKeyColumns : GroupItems inner fs -> List Nat
+groupKeyColumns : GroupItems {r} inner fs -> List Nat
 groupKeyColumns NoGroupItems = []
 groupKeyColumns (GroupKeyItem _ c rest) = colPos c :: groupKeyColumns rest
 groupKeyColumns (GroupCountItem _ _ rest) = groupKeyColumns rest
@@ -1311,23 +1318,23 @@ groupKeyColumns (GroupAggItem _ _ _ _ rest) = groupKeyColumns rest
 ||| A planned problem of some output heading: a grouped statement's inner problem has its own heading, not the
 ||| statement's.
 public export
-record SomeProblem (0 ip : IndexPlan) where
+record SomeProblem {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
   constructor MkSomeProblem
-  {0 output : Heading}
-  problem : ProblemPlan ip output
+  {0 output : (Heading r)}
+  problem : ProblemPlan {r} ip output
 
 ||| An arm whose rows are a set, by its own problem.
 public export
-ArmIsSet : (PlanName, ProblemPlan ip h) -> Type
+ArmIsSet : (PlanName, ProblemPlan {r} ip h) -> Type
 ArmIsSet a = (snd a).top.region.rowsKind = SetRows
 
 ||| What a union's rows are, by each arm's own proof: all distinct and disjoint (every arm's rows a set), duplicates
 ||| removed by the union, or a bag.
 public export
-data ArmsRows : {0 ip : IndexPlan} -> {0 h : Heading} -> ArmRows -> List1 (PlanName, ProblemPlan ip h) -> Type where
-  ArmsSets : (0 sets : All ArmIsSet (forget arms)) -> ArmsRows ArmSet arms
-  ArmsDeduped : ArmsRows RuleSet arms
-  ArmsBag : ArmsRows ArmBag arms
+data ArmsRows : {0 r : Roster} -> {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 h : (Heading r)} -> ArmRows -> List1 (PlanName, ProblemPlan {r} ip h) -> Type where
+  ArmsSets : (0 sets : All ArmIsSet (forget arms)) -> ArmsRows {r} ArmSet arms
+  ArmsDeduped : ArmsRows {r} RuleSet arms
+  ArmsBag : ArmsRows {r} ArmBag arms
 
 ||| A statement's plan with output heading h: one problem, a union of rules, or the disjoint arms of a semijoin (C-OPT's
 ||| split: `σ_p1 L; σ_¬p1∧p2 L; ...; σ_¬p.. (L ⋉ A); σ_¬p.. ((L ▷ A) ⋉ B); ...`, each left row in exactly one arm with
@@ -1335,22 +1342,22 @@ data ArmsRows : {0 ip : IndexPlan} -> {0 h : Heading} -> ArmRows -> List1 (PlanN
 ||| and planned and advised under its own plan name, the union ordered by its output labels `order`. An EXISTS under OR would stay a SubPlan run per outer row
 ||| (pull_up_sublinks_qual_recurse recurses only through AND), so no plan ever prints one.
 public export
-data PlanNode : (0 ip : IndexPlan) -> Heading -> Type where
-  OneProblem : ProblemPlan ip h -> PlanNode ip h
-  UnionArms : (arms : List1 (PlanName, ProblemPlan ip h)) -> (order : List (SqlIdent, SortDir)) -> (rowsKind : ArmRows)
-              -> (0 rows : ArmsRows rowsKind arms) -> PlanNode ip h
+data PlanNode : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (Heading r) -> Type where
+  OneProblem : ProblemPlan {r} ip h -> PlanNode {r} ip h
+  UnionArms : (arms : List1 (PlanName, ProblemPlan {r} ip h)) -> (order : List (SqlIdent, SortDir)) -> (rowsKind : ArmRows)
+              -> (0 rows : ArmsRows {r} rowsKind arms) -> PlanNode {r} ip h
   ||| A statement that reads no relation: the one row of its select list's terms (parameters, literals and functions
   ||| of them), kept where its constant conjuncts hold, up to its limit, printed with no FROM. A rule of no atom is
   ||| planned as this, never as a join problem: a problem of no relation has no plan (no Scan of a Fin 0 exists), and
   ||| none is built (Plan.Rel's finishRegion takes a region of at least one relation).
-  OneRow : (sql : RegionSql) -> (constants : List ConstPred) -> (limit : RowLimit) -> PlanNode ip h
+  OneRow : (sql : (RegionSql r)) -> (constants : List (ConstPred r)) -> (limit : (RowLimit r)) -> PlanNode {r} ip h
   ||| An aggregation (γ) over one planned problem: its rows grouped by the group key items' inner columns (GROUP BY
   ||| them, in the statement's own SELECT over the problem's FROM and WHERE, so a key read stays index-covered), each
   ||| output column a key, a count or an aggregate, ordered by `order` (output labels) and limited by `limit`. Its rows
   ||| are distinct by their keys, which GROUP BY forms; with no key it is one row, also over no input, unless it holds a
   ||| mean, min or max, which has a value only over some row (then one row where the input holds one, none elsewhere).
-  Grouped : {inner : Heading} -> (problem : ProblemPlan ip inner) -> (items : GroupItems inner (attributes h))
-         -> (order : List (SqlIdent, SortDir)) -> (limit : RowLimit) -> PlanNode ip h
+  Grouped : {inner : (Heading r)} -> (problem : ProblemPlan {r} ip inner) -> (items : GroupItems {r} inner (attributes h))
+         -> (order : List (SqlIdent, SortDir)) -> (limit : (RowLimit r)) -> PlanNode {r} ip h
 
 ||| Every problem of a plan, each with the plan name it is planned under: none for a single problem, its arm's for an
 ||| arm.
@@ -1358,7 +1365,7 @@ public export
 data ArmName = NoArm | ArmNamed PlanName
 
 export
-problemsOf : PlanNode ip h -> List (ArmName, SomeProblem ip)
+problemsOf : PlanNode {r} ip h -> List (ArmName, SomeProblem {r} ip)
 problemsOf (OneProblem p) = [(NoArm, MkSomeProblem p)]
 problemsOf (UnionArms arms _ _ _) = map (\np => (ArmNamed (fst np), MkSomeProblem (snd np))) (forget arms)
 problemsOf (OneRow _ _ _) = []
@@ -1366,7 +1373,7 @@ problemsOf (Grouped p _ _ _) = [(NoArm, MkSomeProblem p)]
 
 ||| The rows kind of a statement: its top region's, its union's, or the split semijoin's left side's.
 public export
-topRowsKind : PlanNode ip h -> RowsKind
+topRowsKind : PlanNode {r} ip h -> RowsKind
 topRowsKind (OneProblem p) = p.top.region.rowsKind
 topRowsKind (UnionArms _ _ rk _) = armRowsKind rk
 topRowsKind (OneRow _ _ _) = BagRows
@@ -1375,8 +1382,8 @@ topRowsKind (Grouped _ _ _ _) = DedupedRows
 ||| A statement's plan entry: its plan, each problem holding the proof its own rows are a set where its region's are.
 ||| Its index seeks are its scans' own (each an element of `ip`).
 public export
-record PlanEntry (0 ip : IndexPlan) (h : Heading) where
+record PlanEntry {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (h : (Heading r)) where
   constructor MkPlanEntry
-  node : PlanNode ip h
+  node : PlanNode {r} ip h
 
 
