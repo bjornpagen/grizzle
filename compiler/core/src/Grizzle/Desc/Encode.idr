@@ -289,3 +289,8 @@ inputAs i = Refl
 public export
 unspanned : SemanticDesc -> EmitMap -> CompileInput
 unspanned d e = MkCompileInput d noSpans e
+
+||| A description's count of nodes is its canonical value's count of objects.
+export
+0 descNodesAs : (d : SemanticDesc) -> descNodes d = objectCount (encodeDescJson d)
+descNodesAs d = Refl

@@ -1893,3 +1893,183 @@ basesAgreeAlike r (MkLayerEntry _ _ ns bs :: rest) = rewrite indicesAlike r ns i
 ||| Stacks alike are alike in their first fault.
 0 faultAlike : {n : Nat} -> {st, st' : Stack (S n)} -> StackAlike st st' -> firstLayerFault st = firstLayerFault st'
 faultAlike {st'} r = rewrite repeatedAlike r in rewrite entriesAlike r [] in rewrite basesAgreeAlike r (entries st' []) in Refl
+
+-- What a written description says of its layers ------------------------------------------------------------------------
+
+||| An object's member by name (JBool False for none): a probe proofs read a written node through.
+memberOf : String -> Json -> Json
+memberOf k (JObject ms) = case memberNamed k ms of
+  Found j => j
+  Missing => JBool False
+memberOf _ _ = JBool False
+
+0 arrayInjective : JArray x = JArray y -> x = y
+arrayInjective Refl = Refl
+
+||| Names written alike are the same names.
+0 namesWritten : (xs, ys : List Name) -> map (\n => JString n.text) xs = map (\n => JString n.text) ys -> xs = ys
+namesWritten [] [] _ = Refl
+namesWritten (x :: xs) (y :: ys) prf =
+  let (h, t) = consInjective prf in cong2 (::) (nameExt x y (stringInjective h)) (namesWritten xs ys t)
+namesWritten [] (_ :: _) prf = case prf of Refl impossible
+namesWritten (_ :: _) [] prf = case prf of Refl impossible
+
+||| Layers written alike are alike: the same names, the same bases.
+0 layerWritten : (s, t : SchemaDesc) -> encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.schemaObj) s
+                                      = encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.schemaObj) t -> Alike s t
+layerWritten (MkSchema n b _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) (MkSchema n' b' _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) prf =
+  ( nameExt n n' (stringInjective (cong (memberOf "name") prf))
+  , namesWritten b.names b'.names (arrayInjective (cong (memberOf "bases") prf)) )
+
+0 layersWritten : (xs, ys : List SchemaDesc)
+               -> encodeOutList Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.schemaObj) xs
+                = encodeOutList Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.schemaObj) ys
+               -> LayersAlike xs ys
+layersWritten [] [] _ = NoLayers
+layersWritten (x :: xs) (y :: ys) prf = let (h, t) = consInjective prf in MoreLayers (layerWritten x y h) (layersWritten xs ys t)
+layersWritten [] (_ :: _) prf = case prf of Refl impossible
+layersWritten (_ :: _) [] prf = case prf of Refl impossible
+
+||| Two descriptions written alike name one root and layers alike.
+0 rawWritten : (r, r' : RawDesc) -> encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.descriptionObj) r
+                                  = encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.descriptionObj) r'
+            -> (r.root.text = r'.root.text, LayersAlike (neToList r.schemas) (neToList r'.schemas))
+rawWritten (MkRawDesc root (MkNonEmpty s ss)) (MkRawDesc root' (MkNonEmpty t ts)) prf =
+  let (h, rest) = consInjective (arrayInjective (cong (memberOf "schemas") prf)) in
+  (stringInjective (cong (memberOf "root") prf), MoreLayers (layerWritten s t h) (layersWritten ss ts rest))
+
+||| A stack read in order alike to a sound one, whose top the root names: the reader stacks the description.
+0 stackHolds : PrimLaws -> (root : Name) -> (ss : Base.Prelude.NonEmpty SchemaDesc) -> (n : Nat) -> (st : Stack (S n))
+            -> stackInOrder ss = Right (n ** st) -> (topName st).text = root.text -> firstLayerFault st = Missing
+            -> (d : SemanticDesc ** stackDesc (MkRawDesc root ss) = Holds d)
+stackHolds l root ss n st e rootIs sound with (stackInOrder ss)
+  stackHolds l root ss n st e rootIs sound | Left _ = case e of Refl impossible
+  stackHolds l root ss n st Refl rootIs sound | Right (n ** st) with ((topName st).text == root.text) proof et
+      stackHolds l root ss n st Refl rootIs sound | Right (n ** st) | True with (firstLayerFault st) proof ef
+        stackHolds l root ss n st Refl rootIs sound | Right (n ** st) | True | Missing = (_ ** Refl)
+        stackHolds l root ss n st Refl rootIs sound | Right (n ** st) | True | Found _ = case sound of Refl impossible
+      stackHolds l root ss n st Refl rootIs sound | Right (n ** st) | False =
+        absurd (trans (sym et) (rewrite rootIs in l.textRefl root.text))
+
+0 topAlike : {n : Nat} -> {0 st, st' : Stack (S n)} -> StackAlike st st' -> (topName st).text = (topName st').text
+topAlike (AlikeSnoc _ (nm, _) _) = cong (.text) nm
+
+||| Every description written is read back and stacked: its layers, read in the order written, stack alike to its own
+||| (its restacking, by construction), so to a sound stack whose top its root names.
+export
+0 descAccepted : PrimLaws -> (d : SemanticDesc) -> (raw : RawDesc)
+              -> encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.descriptionObj) raw = encodeDescJson d
+              -> (d' : SemanticDesc ** stackDesc raw = Holds d')
+descAccepted l (MkSemanticDesc {below} (st :< top) restacks sound) (MkRawDesc root ss) prf =
+  let (rootIs, alike) = rawWritten (toRaw (MkSemanticDesc (st :< top) restacks sound)) (MkRawDesc root ss) (trans (sym (descAs _)) (sym prf))
+      (st' ** (e, sa)) = inOrderAlike (itemsOf (st :< top)) ss alike below (st :< top) restacks in
+  stackHolds l root ss below st' e (trans (sym (topAlike sa)) rootIs) (trans (sym (faultAlike sa)) sound)
+
+------------------------------------------------------------------------------------------------------------------------
+-- Acceptance: the span table
+------------------------------------------------------------------------------------------------------------------------
+
+0 pathExt : (a, b : ProjectPath) -> a.text = b.text -> a = b
+pathExt (MkProjectPath t p) (MkProjectPath t q) Refl = rewrite boolUip p q in Refl
+
+||| Files written alike are the same files.
+0 filesWritten : (xs, ys : List ProjectPath) -> fileNodes xs = fileNodes ys -> xs = ys
+filesWritten [] [] _ = Refl
+filesWritten (x :: xs) (y :: ys) prf =
+  let (h, t) = consInjective prf in cong2 (::) (pathExt x y (stringInjective h)) (filesWritten xs ys t)
+filesWritten [] (_ :: _) prf = case prf of Refl impossible
+filesWritten (_ :: _) [] prf = case prf of Refl impossible
+
+0 positiveExt : (a, b : PositiveInt) -> a.value = b.value -> a = b
+positiveExt (MkPositiveInt v p) (MkPositiveInt v q) Refl = rewrite boolUip p q in Refl
+
+0 safeNatExt : (a, b : SafeNat) -> a.value = b.value -> a = b
+safeNatExt (MkSafeNat v p) (MkSafeNat v q) Refl = rewrite boolUip p q in Refl
+
+0 intInjective : JInt x = JInt y -> x = y
+intInjective Refl = Refl
+
+0 natWritten : PrimLaws -> (a, b : Nat) -> natToInteger a = natToInteger b -> a = b
+natWritten l a b prf = trans (sym (l.natBack a)) (trans (cong integerToNat prf) (l.natBack b))
+
+||| Spans written alike are the same spans.
+0 rawSpanWritten : PrimLaws -> (r, r' : RawSpan)
+                -> encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Decode.rawSpanObj) r = encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Decode.rawSpanObj) r'
+                -> r = r'
+rawSpanWritten l (MkRawSpan c f li n) (MkRawSpan c' f' li' n') prf =
+  rewrite positiveExt c c' (intInjective (cong (memberOf "column") prf)) in
+  rewrite safeNatExt f f' (natWritten l _ _ (intInjective (cong (memberOf "file") prf))) in
+  rewrite positiveExt li li' (intInjective (cong (memberOf "line") prf)) in
+  rewrite safeNatExt n n' (natWritten l _ _ (intInjective (cong (memberOf "node") prf))) in Refl
+
+0 rawSpansWritten : PrimLaws -> (rs, rs' : List RawSpan)
+                 -> encodeOutList Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Decode.rawSpanObj) rs
+                  = encodeOutList Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Decode.rawSpanObj) rs'
+                 -> rs = rs'
+rawSpansWritten l [] [] _ = Refl
+rawSpansWritten l (r :: rs) (r' :: rs') prf =
+  let (h, t) = consInjective prf in cong2 (::) (rawSpanWritten l r r' h) (rawSpansWritten l rs rs' t)
+rawSpansWritten l [] (_ :: _) prf = case prf of Refl impossible
+rawSpansWritten l (_ :: _) [] prf = case prf of Refl impossible
+
+||| A span as its members are written.
+rawOf : NodeSpan n f -> RawSpan
+rawOf s = MkRawSpan s.column s.file s.line s.node
+
+0 spansAsRaw : (ss : List (NodeSpan n f))
+            -> map Grizzle.Desc.Encode.nodeSpanJson ss = encodeOutList Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Decode.rawSpanObj) (map Canonical.rawOf ss)
+spansAsRaw [] = Refl
+spansAsRaw (s :: ss) = cong (Grizzle.Desc.Encode.nodeSpanJson s ::) (spansAsRaw ss)
+
+||| Spans each below their bounds and ascending by node are read.
+0 spanListOf : (nodes, files, i : Nat) -> (prev : Lookup Nat) -> (ss : List (NodeSpan nodes files)) -> spansAscend prev ss = True
+            -> (ss' : List (NodeSpan nodes files) ** spanList nodes files i prev (map Canonical.rawOf ss) = Holds ss')
+spanListOf nodes files i prev [] _ = ([] ** Refl)
+spanListOf nodes files i Missing (MkNodeSpan n nb f fb li c :: rest) asc with (checkBool (n.value < nodes))
+  spanListOf nodes files i Missing (MkNodeSpan n nb f fb li c :: rest) asc | IsFalse no = absurd (trans (sym nb) no)
+  spanListOf nodes files i Missing (MkNodeSpan n nb f fb li c :: rest) asc | IsTrue _ with (checkBool (f.value < files))
+    spanListOf nodes files i Missing (MkNodeSpan n nb f fb li c :: rest) asc | IsTrue _ | IsFalse no = absurd (trans (sym fb) no)
+    spanListOf nodes files i Missing (MkNodeSpan n nb f fb li c :: rest) asc | IsTrue _ | IsTrue _ =
+      let r = spanListOf nodes files (S i) (Found n.value) rest asc in (_ ** rewrite r.snd in Refl)
+spanListOf nodes files i (Found p) (MkNodeSpan n nb f fb li c :: rest) asc with (checkBool (n.value < nodes))
+  spanListOf nodes files i (Found p) (MkNodeSpan n nb f fb li c :: rest) asc | IsFalse no = absurd (trans (sym nb) no)
+  spanListOf nodes files i (Found p) (MkNodeSpan n nb f fb li c :: rest) asc | IsTrue _ with (checkBool (f.value < files))
+    spanListOf nodes files i (Found p) (MkNodeSpan n nb f fb li c :: rest) asc | IsTrue _ | IsFalse no = absurd (trans (sym fb) no)
+    spanListOf nodes files i (Found p) (MkNodeSpan n nb f fb li c :: rest) asc | IsTrue _ | IsTrue _ with (p < n.value) proof lt
+      spanListOf nodes files i (Found p) (MkNodeSpan n nb f fb li c :: rest) asc | IsTrue _ | IsTrue _ | True =
+        let r = spanListOf nodes files (S i) (Found n.value) rest asc in (_ ** rewrite r.snd in Refl)
+      spanListOf nodes files i (Found p) (MkNodeSpan n nb f fb li c :: rest) asc | IsTrue _ | IsTrue _ | False = absurd asc
+
+||| A span table's spans and files, as written, are read as a table.
+0 spansOfHolds : (nodes : Nat) -> (h : Here) -> (files : List ProjectPath) -> (spans : List (NodeSpan nodes (length files)))
+              -> ascendingFrom AtFirst (fileNodes files) = True -> spansAscend Missing spans = True
+              -> (t : SpanTable nodes ** spansOf nodes h files (map Canonical.rawOf spans) = Holds t)
+spansOfHolds nodes h files spans fo so with (spanList nodes (length files) 0 Missing (map Canonical.rawOf spans)) proof e
+  spansOfHolds nodes h files spans fo so | Holds ss with (checkBool (ascendingFrom AtFirst (fileNodes files)))
+    spansOfHolds nodes h files spans fo so | Holds ss | IsTrue _ = (_ ** Refl)
+    spansOfHolds nodes h files spans fo so | Holds ss | IsFalse no = absurd (trans (sym fo) no)
+  spansOfHolds nodes h files spans fo so | Fails _ _ =
+    let r = spanListOf nodes (length files) 0 Missing spans so in case trans (sym e) r.snd of Refl impossible
+
+||| Every span table written is read: its files, a set in its one order, read as themselves, and its spans, each below
+||| its bounds and ascending by node, read as themselves.
+export
+0 spanAccepted : PrimLaws -> (nodes : Nat) -> (h : Here) -> (t : SpanTable nodes)
+              -> (t' : SpanTable nodes ** Decode.spanTable nodes h (Encode.spanTable t) = Holds t')
+spanAccepted l nodes h (MkSpanTable files spans fo so) =
+  let fset = acceptOut l (SList Set (SLeaf LProjectPath)) files (AtKey "files" :: h)
+      filesJson = trans (cong setJson (sym (fileNodesOut files))) (setAscending (fileNodes files) fo)
+      fgot = replace {p = \j => readIn (SList {v = Outer} Set (SLeaf LProjectPath)) (AtKey "files" :: h) j = Got fset.fst} filesJson fset.snd
+      (filesEq, _) = canonSetOut l (SLeaf LProjectPath) (AtKey "files" :: h) 0 AtFirst (fileNodes files) fset.fst fgot
+      sameFiles = filesWritten files fset.fst (sym (trans (fileNodesOut fset.fst) filesEq))
+      rset = acceptOut l (SList Sequence (SObj Grizzle.Desc.Decode.rawSpanObj)) (map Canonical.rawOf spans) (AtKey "spans" :: h)
+      rawsEq = canonOut l (SList Sequence (SObj Grizzle.Desc.Decode.rawSpanObj)) (AtKey "spans" :: h) _ rset.fst rset.snd
+      sameRaws = rawSpansWritten l rset.fst (map Canonical.rawOf spans) (arrayInjective rawsEq)
+      filesRead : (decodeSet KnotArms Grizzle.Desc.Spec.knotShape {v = Outer} (SLeaf LProjectPath) (AtKey "files" :: h) 0 AtFirst (fileNodes files) = Got files)
+        = trans fgot (cong Got (sym sameFiles))
+      spansRead : (decodeSeq KnotArms Grizzle.Desc.Spec.knotShape (SObj Grizzle.Desc.Decode.rawSpanObj) (AtKey "spans" :: h) 0
+                     (encodeOutList Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Decode.rawSpanObj) (map Canonical.rawOf spans)) = Got (map Canonical.rawOf spans))
+        = trans rset.snd (cong Got sameRaws)
+      table = spansOfHolds nodes h files spans fo so in
+  (table.fst ** rewrite spanTableAs (MkSpanTable files spans fo so) in rewrite spansAsRaw spans in
+                rewrite filesRead in rewrite spansRead in table.snd)
