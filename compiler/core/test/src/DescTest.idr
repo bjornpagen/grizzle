@@ -253,7 +253,8 @@ rSchema s =
     (reverse (map rUpdate s.updatePrograms))
     (reverse (map (\p => MkPrincipal p.name (reverse p.claims) (reverse p.reads) (reverse p.updates) (reverse p.releases) (reverse p.hiddenReads)) s.principals))
     (reverse (map (\l => MkLoginRole l.name (revNE l.principals) l.connections l.slaMillis) s.loginRoles))
-    (reverse (map rEndpoint s.endpoints)) (reverse (map rFlow s.flows))
+    (reverse (map (\l => MkPsqlLogin l.name (revNE l.principals)) s.psqlLogins))
+    (reverse (map rEndpoint s.endpoints)) (reverse (map rFlow s.flows)) (reverse s.watches)
   where
     enum : EnumerationDesc -> EnumerationDesc
     enum e = case e.values of
@@ -564,7 +565,7 @@ relations =
             , MkBaseAttribute (nm "d") (TypeScalar ScalarInt4) (WritingPosition PositionUnordered)
             , MkBaseAttribute (nm "e") (TypeScalar ScalarInt4) (WritingPosition (PositionBy (nm "a")))
             , MkBaseAttribute (nm "f") (TypeScalar ScalarInt8) WritingStamp ]))
-  , MkRelation (nm "I") (ne (nm "a") []) (DefinitionBase WriteInsertOnly (ne (MkBaseAttribute (nm "a") text WritingCaller) []))
+  , MkRelation (nm "I") (ne (nm "a") []) (DefinitionBase (WriteInsertOnly (ClockUnderGroup (nm "G"))) (ne (MkBaseAttribute (nm "a") text WritingCaller) []))
   , MkRelation (nm "D") (ne (nm "a") []) (DefinitionDerived heading body) ]
 
 params : List ParamDesc
@@ -636,6 +637,7 @@ schema n bases =
                   [MkRelease (nm "D") ReleaseGuarded, MkRelease (nm "D2") ReleaseInteractive] [nm "I"]
     , MkPrincipal (nm "A") [] [] [] [] [] ]
     [MkLoginRole (nm "web") (ne (nm "P") [nm "A"]) (si 20) (si 5000)]
+    [MkPsqlLogin (nm "ops") (ne (nm "P") [nm "A"]), MkPsqlLogin (nm "audit") (ne (nm "A") [])]
     [ EndpointMcp (nm "m") "M" (nm "web") (nm "P") "an endpoint" AppsReads
         (ne (MkTool (nm "Q0") "q0" ConfirmNone UiNone)
            [ MkTool (nm "Q1") "q1" ConfirmNone (UiApp (nm "view") VisibleApp), MkTool (nm "Q2") "q2" ConfirmNone (UiViewless VisibleBoth)
@@ -646,6 +648,7 @@ schema n bases =
     , EndpointMcp (nm "m2") "" (nm "web") (nm "P") "" AppsReadsAndWrites (ne (MkTool (nm "U") "" (ConfirmElicit "" []) UiNone) []) []
     , EndpointHttp (nm "h") (nm "web") (nm "P") (ne (MkRoute MethodPost "/u" (nm "U")) [MkRoute MethodGet "/q" (nm "Q0")]) ]
     [flow]
+    [MkWatch (nm "w") (nm "Q1") (si 1000), MkWatch (nm "fresh") (nm "Q2") (si 50)]
 
 ||| Two layers, the base after its extension in the list (the writer orders them), every arm in each.
 sink : CompileInput

@@ -1092,7 +1092,7 @@ lockGroupOf : CheckedSchema -> QualName -> Lookup (QualName, Nat)
 lockGroupOf s q = case relationEntry s q of
   Found r => case definition r of
     BaseMutable g lead => Found (declName g, length (neToList lead))
-    BaseInsertOnly => Missing
+    BaseInsertOnly _ => Missing
     DerivedBody _ => Missing
   Missing => Missing
 

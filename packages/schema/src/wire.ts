@@ -306,7 +306,7 @@ const hex = (bytes: Uint8Array): string =>
 	Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")
 
 /**
- * descDigest: SHA-256 over `grizzle.desc.v1`, a 0x00 byte and the canonical text of `description`, in lowercase hex;
+ * descDigest: SHA-256 over `grizzle.desc.v<descVersion>`, a 0x00 byte and the canonical text of `description`, in lowercase hex;
  * or the refusal of a value that is no semantic description.
  */
 export const descDigest = (

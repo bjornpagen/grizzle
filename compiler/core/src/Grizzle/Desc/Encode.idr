@@ -357,8 +357,11 @@ baseAttribute a = obj [("name", name a.name), ("type", type a.type), ("writing",
 definition : DefinitionDesc -> Json
 definition (DefinitionBase m as) = arm "base" [("writeMode", writeMode m), ("attributes", setNE (mapNE baseAttribute as))]
   where
+    clocking : ClockingDesc -> Json
+    clocking ClockOwnRows = arm "own" []
+    clocking (ClockUnderGroup g) = arm "group" [("lockGroup", name g)]
     writeMode : WriteModeDesc -> Json
-    writeMode WriteInsertOnly = arm "insertOnly" []
+    writeMode (WriteInsertOnly c) = arm "insertOnly" [("clock", clocking c)]
     writeMode (WriteMutable g) = arm "mutable" [("lockGroup", name g)]
 definition (DefinitionDerived h b) = arm "derived" [("heading", attributesNE h), ("body", relationExpr b)]
 
@@ -464,6 +467,12 @@ loginRole : LoginRoleDesc -> Json
 loginRole l =
   obj [ ("name", name l.name), ("principals", namesNE l.principals), ("connections", int l.connections)
       , ("slaMillis", int l.slaMillis) ]
+
+psqlLogin : PsqlLoginDesc -> Json
+psqlLogin l = obj [("name", name l.name), ("principals", namesNE l.principals)]
+
+watch : WatchDesc -> Json
+watch w = obj [("name", name w.name), ("query", name w.query), ("freshnessMillis", int w.freshnessMillis)]
 
 tool : ToolDesc -> Json
 tool t = obj [("program", name t.program), ("title", str t.title), ("confirm", confirm t.confirm), ("ui", ui t.ui)]
@@ -652,7 +661,9 @@ schema s =
       , ("claims", set (map claims s.claims)), ("policies", set (map policy s.policies))
       , ("queries", set (map query s.queries)), ("updatePrograms", set (map updateProgram s.updatePrograms))
       , ("principals", set (map principal s.principals)), ("loginRoles", set (map loginRole s.loginRoles))
-      , ("endpoints", set (map endpoint s.endpoints)), ("flows", set (map flow s.flows)) ]
+      , ("psqlLogins", set (map psqlLogin s.psqlLogins))
+      , ("endpoints", set (map endpoint s.endpoints)), ("flows", set (map flow s.flows))
+      , ("watches", set (map watch s.watches)) ]
 
 ||| A layer with its position as built, so two layers of one name stay two (the reader refuses the second).
 Layer : Type
@@ -713,12 +724,17 @@ export
 encodeDesc : SemanticDesc -> String
 encodeDesc d = printJson (encodeDescJson d)
 
-||| The domain of the digest: the format and its version (NUL-free, as a domain must be).
+||| The domain of the digest: the format and its version (NUL-free, as a domain must be). The version it names is the
+||| format's own: domainVersion proves formatVersion is 5, so a format change that does not move this domain does not
+||| compile (format 4 had left it at v3, so the TypeScript writer's digest and this one disagreed).
 export
 descDigestDomain : DigestDomain
-descDigestDomain = digestDomain "grizzle.desc.v3" Refl
+descDigestDomain = digestDomain "grizzle.desc.v5" Refl
 
-||| The installation's identity: SHA-256 of `grizzle.desc.v3`, one 0x00 byte, and the
+0 domainVersion : Grizzle.Desc.Ast.formatVersion = 5
+domainVersion = Refl
+
+||| The installation's identity: SHA-256 of `grizzle.desc.v5`, one 0x00 byte, and the
 ||| description's canonical text. The sidecars are never hashed.
 export
 descDigest : SemanticDesc -> Digest

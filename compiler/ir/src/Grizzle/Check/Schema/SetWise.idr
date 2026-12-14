@@ -172,7 +172,7 @@ predecessorConstruct = "a predecessor term of a set-wise inclusion"
 -- What the writes the schema allows can do to a side's rows; a derived side is refused at the constraint's rule.
 rowChange : JsonPath -> RelationDesc -> Verdict RowChange
 rowChange rule r = case r.definition of
-  DefinitionBase WriteInsertOnly _ => Accepted OnlyArrive
+  DefinitionBase (WriteInsertOnly _) _ => Accepted OnlyArrive
   DefinitionBase (WriteMutable _) _ => Accepted ArriveAndLeave
   DefinitionDerived _ _ => declinedAt rule (NotImplemented derivedSideConstruct)
 

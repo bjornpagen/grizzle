@@ -948,7 +948,7 @@ export const importDesc = (shared: Json): Imported => {
 							writeMode:
 								mutable.has(name) && Option.isSome(group)
 									? { kind: "mutable", lockGroup: group.value.value.name }
-									: { kind: "insertOnly" },
+									: { kind: "insertOnly", clock: { kind: "own" } },
 							attributes: sorted
 						}
 					},
@@ -1394,8 +1394,10 @@ export const importDesc = (shared: Json): Imported => {
 			updatePrograms: layerName === root ? keptPrograms : [],
 			principals: layerName === root ? principals : [],
 			loginRoles: layerName === root ? loginRoles : [],
+			psqlLogins: [],
 			endpoints: layerName === root ? endpoints : [],
-			flows: []
+			flows: [],
+			watches: []
 		}
 	})
 	return {
@@ -1430,8 +1432,10 @@ const emptyLayer = (name: string): Schema => ({
 	updatePrograms: [],
 	principals: [],
 	loginRoles: [],
+	psqlLogins: [],
 	endpoints: [],
-	flows: []
+	flows: [],
+	watches: []
 })
 
 /**

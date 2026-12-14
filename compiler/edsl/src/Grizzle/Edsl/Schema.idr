@@ -229,7 +229,7 @@ relation :
 relation h _ specs key =
   let q = headingRelation h in
   MkRelationDecl (nameOf (MkDeclPath DeclRelation q) "a relation" (name q))
-    (baseRelation q (Done WriteInsertOnly) specs Refl key)
+    (baseRelation q (Done (WriteInsertOnly ClockOwnRows)) specs Refl key)
 
 ||| A lock group: the attributes every member relation's key leads with, how its first insert behaves and how it locks.
 public export

@@ -374,6 +374,8 @@ data RefusalKind : Type where
   ||| A construct the installation's stated installer cannot make take effect (`what`, under installer class
   ||| `installer`), though the description admits it; e.g. a REVOKE on pg_catalog by a non-superuser revokes nothing.
   UnavailableUnderInstaller : (what : String) -> (installer : String) -> RefusalKind
+  ||| A watch whose freshness is no positive count of milliseconds.
+  WatchFreshnessNotPositive : (watch : QualName) -> RefusalKind
   ||| A computed attribute's expression reading what its own row's stored attributes do not hold.
   ComputedNotRowLocal : (relation : QualName) -> (attribute : String) -> (reads : RowForeign) -> RefusalKind
   ||| A position attribute its relation's key or type does not hold (PositionRule).
@@ -544,6 +546,7 @@ refusalCodes =
   , (227, "ShardCountOutOfRange")
   , (228, "ShardNothingToShard")
   , (229, "UnavailableUnderInstaller")
+  , (230, "WatchFreshnessNotPositive")
   , (212, "RefinementNotValueLocal")
   , (214, "PositionRefused")
   , (215, "PatternTooCostly")
@@ -667,6 +670,7 @@ refusalCodeNumber ShardCountNotLiteral = coded 226 "ShardCountNotLiteral" Refl R
 refusalCodeNumber (ShardCountOutOfRange _) = coded 227 "ShardCountOutOfRange" Refl Refl
 refusalCodeNumber ShardNothingToShard = coded 228 "ShardNothingToShard" Refl Refl
 refusalCodeNumber (UnavailableUnderInstaller _ _) = coded 229 "UnavailableUnderInstaller" Refl Refl
+refusalCodeNumber (WatchFreshnessNotPositive _) = coded 230 "WatchFreshnessNotPositive" Refl Refl
 refusalCodeNumber (PositionRefused _ _ _) = coded 214 "PositionRefused" Refl Refl
 refusalCodeNumber (RefinementNotValueLocal _ _) = coded 212 "RefinementNotValueLocal" Refl Refl
 refusalCodeNumber (PatternTooCostly _ _) = coded 215 "PatternTooCostly" Refl Refl

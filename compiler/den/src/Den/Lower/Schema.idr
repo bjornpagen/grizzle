@@ -131,7 +131,7 @@ relations ns =
       task = caller aTask sha256
       attempt = caller aAttempt natural in
   [ MkRelation (ns.relation RRoot) rootKey
-      (DefinitionBase WriteInsertOnly (MkNonEmpty root [caller aKind (enum ERootKind), stamped aAt]))
+      (DefinitionBase (WriteInsertOnly ClockOwnRows) (MkNonEmpty root [caller aKind (enum ERootKind), stamped aAt]))
   , inRoot (ns.relation RTask) taskKey (MkNonEmpty root [task, caller aKind (enum ETaskKind), caller aDue timestamp])
   , inRoot (ns.relation RClaim) attemptKey
       (MkNonEmpty root [task, attempt, caller aHolder sha256, stamped aAt, caller aUntil timestamp])

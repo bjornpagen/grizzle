@@ -846,6 +846,8 @@ data DeclKind : Type where
   DeclLoginRole : DeclKind
   DeclEndpoint : DeclKind
   DeclFlow : DeclKind
+  DeclPsqlLogin : DeclKind
+  DeclWatch : DeclKind
 
 public export
 declKindIndex : DeclKind -> Bits8
@@ -865,13 +867,15 @@ declKindIndex DeclPrincipal = 12
 declKindIndex DeclLoginRole = 13
 declKindIndex DeclEndpoint = 14
 declKindIndex DeclFlow = 15
+declKindIndex DeclPsqlLogin = 16
+declKindIndex DeclWatch = 17
 
 ||| Every declaration kind, in index order.
 public export
 allDeclKinds : List DeclKind
 allDeclKinds =
   [ DeclSchema, DeclRefinement, DeclEnumeration, DeclSum, DeclRelation, DeclConstraint, DeclLockGroup, DeclFunction
-  , DeclClaims, DeclPolicy, DeclQuery, DeclUpdateProgram, DeclPrincipal, DeclLoginRole, DeclEndpoint, DeclFlow ]
+  , DeclClaims, DeclPolicy, DeclQuery, DeclUpdateProgram, DeclPrincipal, DeclLoginRole, DeclEndpoint, DeclFlow, DeclPsqlLogin, DeclWatch ]
 
 ||| The declaration kind of an index (the inverse of `declKindIndex`).
 export
@@ -909,6 +913,8 @@ declKindWord DeclPrincipal = "principal"
 declKindWord DeclLoginRole = "login role"
 declKindWord DeclEndpoint = "endpoint"
 declKindWord DeclFlow = "flow"
+declKindWord DeclPsqlLogin = "psql login"
+declKindWord DeclWatch = "watch"
 
 ||| The namespaces of declaration names: relations, queries and update programs share one (a principal names each
 ||| by name); every other kind has its own.
@@ -928,6 +934,8 @@ data Namespace : Type where
   LoginRoles : Namespace
   Endpoints : Namespace
   Flows : Namespace
+  PsqlLogins : Namespace
+  Watches : Namespace
 
 export
 declNamespace : DeclKind -> Namespace
@@ -947,6 +955,8 @@ declNamespace DeclPrincipal = Principals
 declNamespace DeclLoginRole = LoginRoles
 declNamespace DeclEndpoint = Endpoints
 declNamespace DeclFlow = Flows
+declNamespace DeclPsqlLogin = PsqlLogins
+declNamespace DeclWatch = Watches
 
 namespaceIndex : Namespace -> Bits8
 namespaceIndex ProgramsAndRelations = 0
@@ -963,6 +973,8 @@ namespaceIndex Principals = 10
 namespaceIndex LoginRoles = 11
 namespaceIndex Endpoints = 12
 namespaceIndex Flows = 13
+namespaceIndex PsqlLogins = 14
+namespaceIndex Watches = 15
 
 export
 Eq Namespace where

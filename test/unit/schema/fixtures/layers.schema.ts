@@ -12,6 +12,14 @@ export const BuyerSession = Auth.claims("BuyerSession", { sub: BuyerId }, g.clai
 
 /** An order, keyed by its id, read by its buyer: the layer reads its bases' refinement and claims. */
 export const Order = Shop.relation("Order", { id: g.int8, buyer: BuyerId }, ["id"])
+/** A buyer's lock group, and an insert-only note on its clock: the note's stamps share the buyer's head. */
+export const BuyerGroup = Shop.lockGroup("BuyerGroup", { buyer: BuyerId }, "any", "keyed")
+export const BuyerNote = Shop.relationUnder(
+	BuyerGroup,
+	"BuyerNote",
+	{ buyer: BuyerId, note: g.str.bytes(64) },
+	["buyer", "note"]
+)
 /**
  * A receipt whose digest the schema states: a computed attribute of an engine-typed expression (compute, field); its
  * commit time is the transaction time, a timestamp by the builder's own type.

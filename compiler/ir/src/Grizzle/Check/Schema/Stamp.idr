@@ -111,18 +111,26 @@ data ClockInKey : (r : Decl s DeclRelation) -> Column s r -> Type where
   MkClockInKey : (before : NonEmpty (Column s r)) -> (after : List (Column s r))
               -> (0 split : primaryColumns r = neToList before ++ (c :: after)) -> ClockInKey r c
 
+||| Relation r's rows lie in lock group g, its key's leading columns `held` holding the group's key in its order: r is
+||| mutable in g, or insert-only and clocked under g. Which, the catalogue's definition states; the clock is the same.
+public export
+data GroupedBy : Definition s r -> Decl s DeclLockGroup -> NonEmpty (Column s r) -> Type where
+  MutableIn : GroupedBy (BaseMutable g held) g held
+  InsertOnlyUnder : GroupedBy (BaseInsertOnly (ClockedUnder g held)) g held
+
 ||| `key`, columns of relation r, holds the clock key of the own stamp c:
-||| - UnderGroup: r is mutable under lock group g with `key` its primary key's leading columns, the group's key in the
-|||   group's order (the catalogue's definition states exactly these columns), and c an own stamp of its key;
-||| - OwnChild: r is insert-only (no group holds it), and `key` is exactly r's primary key's columns before c.
+||| - UnderGroup: r's rows lie in lock group g (mutable in it, or insert-only clocked under it) with `key` its primary
+|||   key's leading columns, the group's key in the group's order (the catalogue's definition states exactly these
+|||   columns), and c an own stamp of its key;
+||| - OwnChild: r is insert-only and clocked by its own rows, and `key` is exactly r's primary key's columns before c.
 public export
 data ClockKeyIn : (s : CheckedSchema) -> (r : Decl s DeclRelation) -> Column s r -> Clock s
                -> NonEmpty (Column s r) -> Type where
-  UnderGroup : (g : Decl s DeclLockGroup) -> (0 mutable : definition r = BaseMutable g held)
+  UnderGroup : (g : Decl s DeclLockGroup) -> (0 grouped : GroupedBy (definition r) g held)
             -> (0 leads : Prefix (neToList held) (primaryColumns r))
             -> (0 clock : ClockInKey r c)
             -> ClockKeyIn s r c (GroupClock g) held
-  OwnChild : (0 insertOnly : definition r = BaseInsertOnly) -> (after : List (Column s r))
+  OwnChild : (0 own : definition r = BaseInsertOnly ClockedOwn) -> (after : List (Column s r))
           -> (0 split : primaryColumns r = neToList held ++ (c :: after))
           -> ClockKeyIn s r c (ChildClock r c) held
 
@@ -321,24 +329,30 @@ clockOf r c = case splitAtFirst c (primaryColumns r) of
   Found (MkSplitAt (b :: bs) after split) =>
     let clock = MkClockInKey (MkNonEmpty b bs) after split in
     case definition r of
-      BaseInsertOnly => insertOnly (MkNonEmpty b bs) after split
-      BaseMutable g lead => grouped g lead clock
+      BaseInsertOnly ClockedOwn => ownRows (MkNonEmpty b bs) after split
+      BaseInsertOnly (ClockedUnder _ _) => grouped clock
+      BaseMutable _ _ => grouped clock
       DerivedBody _ => Inconsistent "a stamp on a derived relation, whose columns are maintained"
   where
-    insertOnly : (key : NonEmpty (Column s r)) -> (after : List (Column s r))
-              -> (0 split : primaryColumns r = neToList key ++ (c :: after)) -> Classified r c
-    insertOnly key after split with (definition r) proof eq
-      _ | BaseInsertOnly = Sourced (ChildClock r c ** key ** OwnClock (OwnChild eq after split))
-      _ | BaseMutable _ _ = Inconsistent "a relation's definition read twice disagreed"
-      _ | DerivedBody _ = Inconsistent "a relation's definition read twice disagreed"
+    ownRows : (key : NonEmpty (Column s r)) -> (after : List (Column s r))
+           -> (0 split : primaryColumns r = neToList key ++ (c :: after)) -> Classified r c
+    ownRows key after split with (definition r) proof eq
+      _ | BaseInsertOnly ClockedOwn = Sourced (ChildClock r c ** key ** OwnClock (OwnChild eq after split))
+      _ | _ = Inconsistent "a relation's definition read twice disagreed"
 
-    grouped : Decl s DeclLockGroup -> NonEmpty (Column s r) -> ClockInKey r c -> Classified r c
-    grouped _ _ clock with (definition r) proof eq
-      _ | BaseMutable g lead = case decPrefix (neToList lead) (primaryColumns r) of
-        Yes leads => Sourced (GroupClock g ** lead ** OwnClock (UnderGroup g eq leads clock))
-        No _ => Inconsistent "a mutable relation's group key does not lead its primary key"
-      _ | BaseInsertOnly = Inconsistent "a relation's definition read twice disagreed"
-      _ | DerivedBody _ = Inconsistent "a relation's definition read twice disagreed"
+    -- A relation whose rows lie in a lock group, mutable or insert-only: its stamp is the group's clock, keyed by the
+    -- group's key, which its key leads with.
+    underGroup : (g : Decl s DeclLockGroup) -> (lead : NonEmpty (Column s r)) -> (0 grouped : GroupedBy (definition r) g lead)
+              -> ClockInKey r c -> Classified r c
+    underGroup g lead grouped clock = case decPrefix (neToList lead) (primaryColumns r) of
+      Yes leads => Sourced (GroupClock g ** lead ** OwnClock (UnderGroup g grouped leads clock))
+      No _ => Inconsistent "a relation's group key does not lead its primary key"
+
+    grouped : ClockInKey r c -> Classified r c
+    grouped clock with (definition r) proof eq
+      _ | BaseMutable g lead = underGroup g lead (rewrite eq in MutableIn) clock
+      _ | BaseInsertOnly (ClockedUnder g lead) = underGroup g lead (rewrite eq in InsertOnlyUnder) clock
+      _ | _ = Inconsistent "a relation's definition read twice disagreed"
 
 -- Whether two sources of one column agree: one clock, one key.
 sameSource : SourceOf s r c -> SourceOf s r c -> Bool

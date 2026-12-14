@@ -546,12 +546,20 @@ relation f h j = do
   ms <- object h j
   [| MkRelation (field ms h "name" name) (field ms h "key" (elementsNE name)) (field ms h "definition" definition) |]
   where
+    clocking : Here -> Json -> Reading ClockingDesc
+    clocking h' j' = do
+      ms' <- object h' j'
+      k <- kindOf h' ms'
+      case k of
+        "own" => Got ClockOwnRows
+        "group" => ClockUnderGroup <$> field ms' h' "lockGroup" name
+        _ => unknownKind h' k
     writeMode : Here -> Json -> Reading WriteModeDesc
     writeMode h' j' = do
       ms' <- object h' j'
       k <- kindOf h' ms'
       case k of
-        "insertOnly" => Got WriteInsertOnly
+        "insertOnly" => WriteInsertOnly <$> field ms' h' "clock" clocking
         "mutable" => WriteMutable <$> field ms' h' "lockGroup" name
         _ => unknownKind h' k
     baseAttribute : Here -> Json -> Reading BaseAttributeDesc
@@ -738,6 +746,16 @@ loginRole h j = do
   ms <- object h j
   [| MkLoginRole (field ms h "name" name) (field ms h "principals" (elementsNE name))
                  (field ms h "connections" safeInt) (field ms h "slaMillis" safeInt) |]
+
+psqlLogin : Here -> Json -> Reading PsqlLoginDesc
+psqlLogin h j = do
+  ms <- object h j
+  [| MkPsqlLogin (field ms h "name" name) (field ms h "principals" (elementsNE name)) |]
+
+watch : Here -> Json -> Reading WatchDesc
+watch h j = do
+  ms <- object h j
+  [| MkWatch (field ms h "name" name) (field ms h "query" name) (field ms h "freshnessMillis" safeInt) |]
 
 visibility : Here -> Json -> Reading Visibility
 visibility = word [VisibleModel, VisibleApp, VisibleBoth] visibilityText
@@ -1053,8 +1071,9 @@ schema f h j = do
               (field ms h "functions" (elements (fn f))) (field ms h "claims" (elements (claims f)))
               (field ms h "policies" (elements (policy f))) (field ms h "queries" (elements (query f)))
               (field ms h "updatePrograms" (elements (updateProgram f))) (field ms h "principals" (elements principal))
-              (field ms h "loginRoles" (elements loginRole)) (field ms h "endpoints" (elements endpoint))
-              (field ms h "flows" (elements (flow f))) |]
+              (field ms h "loginRoles" (elements loginRole)) (field ms h "psqlLogins" (elements psqlLogin))
+              (field ms h "endpoints" (elements endpoint))
+              (field ms h "flows" (elements (flow f))) (field ms h "watches" (elements watch)) |]
 
 description : Nat -> Here -> Json -> Reading SemanticDesc
 description f h j = do

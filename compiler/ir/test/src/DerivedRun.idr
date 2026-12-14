@@ -25,7 +25,7 @@ boolT : TypeDesc
 boolT = TypeScalar ScalarBool
 
 baseRel : RelationDesc
-baseRel = MkRelation base (MkNonEmpty x []) (DefinitionBase WriteInsertOnly
+baseRel = MkRelation base (MkNonEmpty x []) (DefinitionBase (WriteInsertOnly ClockOwnRows)
             (MkNonEmpty (MkBaseAttribute x boolT WritingCaller) [MkBaseAttribute y boolT WritingCaller]))
 
 heading : NonEmpty AttributeDesc
@@ -47,7 +47,7 @@ derived : NonEmpty Name -> RelationExprDesc -> RelationDesc
 derived = derivedNamed view
 
 describeWith : List RelationDesc -> List ConstraintDesc -> SemanticDesc
-describeWith rs cs = MkSemanticDesc layer (MkNonEmpty (MkSchema layer [] [] [] [] (baseRel :: rs) cs [] [] [] [] [] [] [] [] [] []) [])
+describeWith rs cs = MkSemanticDesc layer (MkNonEmpty (MkSchema layer [] [] [] [] (baseRel :: rs) cs [] [] [] [] [] [] [] [] [] [] [] []) [])
 
 describeAll : List RelationDesc -> SemanticDesc
 describeAll rs = describeWith rs []

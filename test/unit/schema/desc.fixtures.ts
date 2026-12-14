@@ -109,6 +109,17 @@ export const roundTrips = (m: Modules, c: Case<RoundTripSituation>) =>
 				["Ids", "Auth", "Shop"],
 				"each layer once, after its bases, the root last"
 			)
+			const note = pipe(
+				inputOf(listed(m)).description.schemas,
+				Arr.flatMap((s) => s.relations),
+				Arr.findFirst((r) => r.name === "BuyerNote"),
+				Option.getOrElse(() => assert.fail("BuyerNote is described"))
+			)
+			assert.deepEqual(
+				note.definition.kind === "base" ? note.definition.writeMode : "derived",
+				{ kind: "insertOnly", clock: { kind: "group", lockGroup: "BuyerGroup" } },
+				"an insert-only relation under a lock group states the group's clock"
+			)
 		}
 		const input = inputOf(listed(m))
 		const text = textOf(input)
@@ -358,7 +369,7 @@ const withRefinements = (f: (items: ReadonlyArray<string>) => ReadonlyArray<stri
 const mutated: Readonly<Record<Mutation, () => string>> = {
 	whitespace: () => swapped(qtiText, '{"description"', '{ "desc"'),
 	"members out of order": () =>
-		`{"version":4,${Str.slice(1)(swapped(qtiText, ',"version":4}', "}"))}`,
+		`{"version":5,${Str.slice(1)(swapped(qtiText, ',"version":5}', "}"))}`,
 	"a set out of order": () => withRefinements(Arr.reverse),
 	"a duplicate set element": () =>
 		withRefinements((items) => Arr.prependAll(items, Arr.take(items, 1))),
@@ -367,7 +378,7 @@ const mutated: Readonly<Record<Mutation, () => string>> = {
 	"an extra member": () => swapped(qtiText, '{"root":', '{"note":"x","root":'),
 	"a string not NFC": () => swapped(qtiText, '"Qti"', '"Qtié"'),
 	"a fraction": () => swapped(qtiText, '"connections":20', '"connections":20.5'),
-	"another version": () => swapped(qtiText, '"version":4', '"version":3'),
+	"another version": () => swapped(qtiText, '"version":5', '"version":4'),
 	"a span past the last node": () =>
 		swapped(qtiText, '}]},"version"', '},{"column":1,"file":0,"line":1,"node":1000000}]},"version"')
 }

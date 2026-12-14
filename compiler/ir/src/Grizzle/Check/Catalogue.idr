@@ -146,6 +146,8 @@ record Counts where
   nLogins : Nat
   nEndpoints : Nat
   nFlows : Nat
+  nPsqlLogins : Nat
+  nWatches : Nat
 
 ||| The slots of a kind.
 public export
@@ -166,6 +168,8 @@ countOf c DeclPrincipal = c.nPrincipals
 countOf c DeclLoginRole = c.nLogins
 countOf c DeclEndpoint = c.nEndpoints
 countOf c DeclFlow = c.nFlows
+countOf c DeclPsqlLogin = c.nPsqlLogins
+countOf c DeclWatch = c.nWatches
 
 ||| A declaration's identity: its qualified name and where it was written.
 public export
@@ -268,9 +272,15 @@ record RawKey (c : Counts) (n : Nat) where
   columns : NonEmpty (Fin n)
   enforcer : Enforcer (Fin c.nConstraints)
 
+-- An insert-only relation's clock, over its arity: its own rows', or a lock group's and the key columns that lead
+-- its key (the group's key, in its order).
+data RawClocking : Counts -> Nat -> Type where
+  ROwnRows : RawClocking c n
+  RUnderGroup : Fin c.nLockGroups -> NonEmpty (Fin n) -> RawClocking c n
+
 -- A relation's checked definition, over its arity.
 data RawDefinition : Counts -> Nat -> Type where
-  RInsertOnly : RawDefinition c n
+  RInsertOnly : RawClocking c n -> RawDefinition c n
   ||| Its lock group and the key columns that lead its key (the group's key, in its order).
   RMutable : Fin c.nLockGroups -> NonEmpty (Fin n) -> RawDefinition c n
   ||| A derived relation, as Check.Schema.Derived admitted it.
@@ -362,6 +372,13 @@ record LoginEntry (c : Counts) where
   connections : SafeInt
   slaMillis : SafeInt
 
+-- A watch: its query's slot and its freshness in milliseconds, held as one less than the count so it is positive by
+-- construction.
+record WatchEntry (c : Counts) where
+  constructor MkWatchEntry
+  query : Fin c.nQueries
+  millisLess : Nat
+
 record PrincipalEntry (c : Counts) where
   constructor MkPrincipalEntry
   claims : List (Fin c.nClaims)
@@ -396,6 +413,8 @@ record CheckedSchema where
   claims : Vect header.counts.nClaims (NonEmpty (String, ScalarTy))
   principals : Vect header.counts.nPrincipals (PrincipalEntry header.counts)
   logins : Vect header.counts.nLogins (LoginEntry header.counts)
+  psqlLogins : Vect header.counts.nPsqlLogins (NonEmpty (Fin header.counts.nPrincipals))
+  watches : Vect header.counts.nWatches (WatchEntry header.counts)
   exported : List (RawExport header.counts)
   byName : TotalMap (DeclKind, String) Nat
   ||| The term typer's view of the declared types, functions and claims, built once by the check.
@@ -719,10 +738,18 @@ conditionalKeys _ = []
 -- Definitions and lock groups
 --------------------------------------------------------------------------------
 
+||| Whose clock an insert-only relation's stamps read: its own rows', or a lock group's, whose key its key's leading
+||| columns hold in the group's order. Its own fact, apart from whether the rows change.
+public export
+data Clocking : (s : CheckedSchema) -> Decl s DeclRelation -> Type where
+  ClockedOwn : Clocking s r
+  ClockedUnder : (group : Decl s DeclLockGroup) -> (lead : NonEmpty (Column s r)) -> Clocking s r
+
 ||| A relation's checked definition. (A derived relation is refused until N-CONSTR's checked body lands.)
 public export
 data Definition : (s : CheckedSchema) -> Decl s DeclRelation -> Type where
-  BaseInsertOnly : Definition s r
+  ||| An insert-only relation, and whose clock its stamps read.
+  BaseInsertOnly : (clocking : Clocking s r) -> Definition s r
   ||| A mutable relation: its lock group, and its key's leading columns, which hold the group's key in its order.
   BaseMutable : (group : Decl s DeclLockGroup) -> (lead : NonEmpty (Column s r)) -> Definition s r
   ||| A derived relation and the body Check.Schema.Derived admitted (typed by N-CONSTR's port).
@@ -731,7 +758,8 @@ data Definition : (s : CheckedSchema) -> Decl s DeclRelation -> Type where
 export
 definition : (r : Decl s DeclRelation) -> Definition s r
 definition r = case (relEntry r).definition of
-  RInsertOnly => BaseInsertOnly
+  RInsertOnly ROwnRows => BaseInsertOnly ClockedOwn
+  RInsertOnly (RUnderGroup g lead) => BaseInsertOnly (ClockedUnder (sibling r DeclLockGroup g) (columnsFrom r lead))
   RMutable g lead => BaseMutable (sibling r DeclLockGroup g) (columnsFrom r lead)
   RDerived d => DerivedBody d
 
@@ -740,7 +768,7 @@ export
 lockGroup : (r : Decl s DeclRelation) -> Lookup (Decl s DeclLockGroup)
 lockGroup r = case definition r of
   BaseMutable g _ => Found g
-  BaseInsertOnly => Missing
+  BaseInsertOnly _ => Missing
   DerivedBody _ => Missing
 
 lockGroupEntry : Decl s DeclLockGroup -> LockGroupEntry
@@ -1008,6 +1036,31 @@ export
 loginSlaMillis : Decl s DeclLoginRole -> Integer
 loginSlaMillis (MkDecl s DeclLoginRole i) = (index i s.logins).slaMillis.value
 
+||| The catalogue's psql logins, in slot order.
+export
+psqlLogins : (s : CheckedSchema) -> List (Decl s DeclPsqlLogin)
+psqlLogins s = declarations s DeclPsqlLogin
+
+||| The principals whose reads a psql login holds.
+export
+psqlLoginPrincipals : Decl s DeclPsqlLogin -> NonEmpty (Decl s DeclPrincipal)
+psqlLoginPrincipals (MkDecl s DeclPsqlLogin i) = neMap (MkDecl s DeclPrincipal) (index i s.psqlLogins)
+
+||| The catalogue's watches, in slot order.
+export
+watches : (s : CheckedSchema) -> List (Decl s DeclWatch)
+watches s = declarations s DeclWatch
+
+||| The declared query a watch re-reads.
+export
+watchQuery : Decl s DeclWatch -> Decl s DeclQuery
+watchQuery (MkDecl s DeclWatch i) = MkDecl s DeclQuery (index i s.watches).query
+
+||| How often a watch's query is re-read at most: a positive count of milliseconds.
+export
+watchFreshnessMillis : Decl s DeclWatch -> (n : Nat ** IsSucc n)
+watchFreshnessMillis (MkDecl s DeclWatch i) = let e = index i s.watches in (S e.millisLess ** ItIsSucc)
+
 --------------------------------------------------------------------------------
 -- The admission token: the raw nodes the later check passes read, once
 --------------------------------------------------------------------------------
@@ -1110,7 +1163,9 @@ declareLayer initial (i, s) =
        , members DeclPrincipal "principals" s.principals (.name)
        , members DeclLoginRole "loginRoles" s.loginRoles (.name)
        , members DeclEndpoint "endpoints" s.endpoints endpointName
-       , members DeclFlow "flows" s.flows (.name) ]
+       , members DeclFlow "flows" s.flows (.name)
+       , members DeclPsqlLogin "psqlLogins" s.psqlLogins (.name)
+       , members DeclWatch "watches" s.watches (.name) ]
 
 -- A kind's declarations across layers, in slot order, each with its layer and path.
 record Layered a where
@@ -1569,11 +1624,10 @@ attributeRefusals rel p attrs =
                then [refuseAt (p ++ [AtKey "definition", AtKey "attributes", AtIndex j]) (DuplicateAttribute rel a.name.text)]
                else []) (indexed attrs)
 
-lockGroupRefusals : List (Layered LockGroupDesc) -> QualName -> JsonPath -> NonEmpty Name -> Name -> List Refusal
-lockGroupRefusals groups rel p key g =
+lockGroupRefusals : List (Layered LockGroupDesc) -> QualName -> JsonPath -> (named : JsonPath) -> NonEmpty Name -> Name -> List Refusal
+lockGroupRefusals groups rel p named key g =
   case findFirst (\l => l.lDesc.name.text == g.text) groups of
-    Missing => [refuseAt (p ++ [AtKey "definition", AtKey "writeMode", AtKey "lockGroup"])
-                         (UnknownDeclaration DeclLockGroup g.text NoNearest)]
+    Missing => [refuseAt named (UnknownDeclaration DeclLockGroup g.text NoNearest)]
     Found l =>
       let lead = map (.name.text) (neToList l.lDesc.key)
           keyed = map (.text) (neToList key)
@@ -1730,8 +1784,11 @@ checkRelation h cx (MkLayered layer p r) =
           first = refusing (attributeRefusals rel p as) <+> concatMap gathered typed
           writings = concatMap (writingRefusals rs rel p) (indexed as)
           groupRefusals = case mode of
-                            WriteInsertOnly => []
-                            WriteMutable g => lockGroupRefusals cx.lockGroups rel p r.key g
+                            WriteInsertOnly ClockOwnRows => []
+                            WriteInsertOnly (ClockUnderGroup g) =>
+                              lockGroupRefusals cx.lockGroups rel p (p ++ [AtKey "definition", AtKey "writeMode", AtKey "clock", AtKey "lockGroup"]) r.key g
+                            WriteMutable g =>
+                              lockGroupRefusals cx.lockGroups rel p (p ++ [AtKey "definition", AtKey "writeMode", AtKey "lockGroup"]) r.key g
       in if not (isClear first) then closeWith (first <+> refusing (key.refusals ++ writings ++ groupRefusals)) (ice "a relation refused with no refusal")
          else andThen (outcomes typed) (\tys =>
              let pairs = zip (indexed as) tys in
@@ -1763,16 +1820,22 @@ checkRelation h cx (MkLayered layer p r) =
       (x :: xs) => Done (MkNonEmpty x xs)
       [] => ice ("relation " ++ hd.relation.name ++ " of no attribute")
 
-    definitionOf : (hd : Heading) -> NonEmpty (Fin (Arity hd)) -> WriteModeDesc -> Outcome (RawDefinition h.counts (Arity hd))
-    definitionOf _ _ WriteInsertOnly = Done RInsertOnly
-    definitionOf hd primary (WriteMutable g) = case lookupKind DeclLockGroup g.text cx.typeNames.declared of
+    -- A lock group's slot and the key columns that lead with its key (lockGroupRefusals decided they do).
+    groupLead : (hd : Heading) -> NonEmpty (Fin (Arity hd)) -> Name -> Outcome (Fin h.counts.nLockGroups, NonEmpty (Fin (Arity hd)))
+    groupLead hd primary g = case lookupKind DeclLockGroup g.text cx.typeNames.declared of
       Missing => ice ("lock group " ++ g.text ++ " has no slot")
       Found d => case findFirst (\l => l.lDesc.name.text == g.text) cx.lockGroups of
         Missing => ice ("lock group " ++ g.text ++ " undeclared")
         Found l => andThen (finOf h.counts.nLockGroups d.dSlot) (\slot =>
           case take (neLength l.lDesc.key) (neToList primary) of
-            (x :: xs) => Done (RMutable slot (MkNonEmpty x xs))
+            (x :: xs) => Done (slot, MkNonEmpty x xs)
             [] => ice "a lock group of no key")
+
+    definitionOf : (hd : Heading) -> NonEmpty (Fin (Arity hd)) -> WriteModeDesc -> Outcome (RawDefinition h.counts (Arity hd))
+    definitionOf _ _ (WriteInsertOnly ClockOwnRows) = Done (RInsertOnly ROwnRows)
+    definitionOf hd primary (WriteInsertOnly (ClockUnderGroup g)) =
+      mapOutcome (\(slot, lead) => RInsertOnly (RUnderGroup slot lead)) (groupLead hd primary g)
+    definitionOf hd primary (WriteMutable g) = mapOutcome (\(slot, lead) => RMutable slot lead) (groupLead hd primary g)
 
 --------------------------------------------------------------------------------
 -- The check, pass 2: constraints, decided on their sides
@@ -1849,7 +1912,7 @@ sideRefusals _ = []
 
 insertOnlyBase : RelationDesc -> Bool
 insertOnlyBase r = case r.definition of
-  DefinitionBase WriteInsertOnly _ => True
+  DefinitionBase (WriteInsertOnly _) _ => True
   _ => False
 
 zipNe : NonEmpty a -> NonEmpty b -> NonEmpty (a, b)
@@ -2016,6 +2079,7 @@ countsOf nm =
            (length (nm DeclRelation)) (length (nm DeclConstraint)) (length (nm DeclLockGroup)) (length (nm DeclFunction))
            (length (nm DeclClaims)) (length (nm DeclQuery)) (length (nm DeclUpdateProgram)) (length (nm DeclPrincipal))
            (length (nm DeclLoginRole)) (length (nm DeclEndpoint)) (length (nm DeclFlow))
+           (length (nm DeclPsqlLogin)) (length (nm DeclWatch))
 
 namesOf : (nm : DeclKind -> List Named) -> (k : DeclKind) -> Vect (countOf (countsOf nm) k) Named
 namesOf nm DeclSchema = vectOf (nm DeclSchema)
@@ -2034,6 +2098,8 @@ namesOf nm DeclPrincipal = vectOf (nm DeclPrincipal)
 namesOf nm DeclLoginRole = vectOf (nm DeclLoginRole)
 namesOf nm DeclEndpoint = vectOf (nm DeclEndpoint)
 namesOf nm DeclFlow = vectOf (nm DeclFlow)
+namesOf nm DeclPsqlLogin = vectOf (nm DeclPsqlLogin)
+namesOf nm DeclWatch = vectOf (nm DeclWatch)
 
 -- A native inclusion over the relations' slots.
 record NativeAt (h : Header) (rels : Vect h.counts.nRelations (RelEntry h)) where
@@ -2184,15 +2250,33 @@ principalOf c ds (MkLayered _ p pr) =
        (Done cs, Done rs, Done us) => Done (MkPrincipalEntry cs rs us)
        (a, b, u) => closeWith (gathered a <+> gathered b <+> gathered u) (ice "a principal refused with no refusal")
 
-loginOf : (c : Counts) -> Declarations -> Layered LoginRoleDesc -> Outcome (LoginEntry c)
-loginOf c ds (MkLayered _ p l) =
+-- A login's or a psql login's principals resolved to their slots, each unknown one refused at its node.
+principalsOf : (c : Counts) -> Declarations -> JsonPath -> NonEmpty Name -> Outcome (NonEmpty (Fin c.nPrincipals))
+principalsOf c ds p names =
   let ps = map (\(j, n) => case lookupKind DeclPrincipal n.text ds of
                   Found d => finOf c.nPrincipals d.dSlot
                   Missing => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "principals", AtIndex j]) (UnknownDeclaration DeclPrincipal n.text NoNearest)) []))
-               (neIndexed l.principals)
+               (neIndexed names)
   in andThen (outcomes ps) (\xs => case xs of
-       (x :: rest) => Done (MkLoginEntry (MkNonEmpty x rest) l.connections l.slaMillis)
+       (x :: rest) => Done (MkNonEmpty x rest)
        [] => ice "a login of no principal")
+
+loginOf : (c : Counts) -> Declarations -> Layered LoginRoleDesc -> Outcome (LoginEntry c)
+loginOf c ds (MkLayered _ p l) = mapOutcome (\ps => MkLoginEntry ps l.connections l.slaMillis) (principalsOf c ds p l.principals)
+
+psqlLoginOf : (c : Counts) -> Declarations -> Layered PsqlLoginDesc -> Outcome (NonEmpty (Fin c.nPrincipals))
+psqlLoginOf c ds (MkLayered _ p l) = principalsOf c ds p l.principals
+
+-- A watch: its query resolved to its slot (refused at `query` when no query has its name) and its freshness a positive
+-- count (refused at `freshnessMillis` otherwise).
+watchOf : (c : Counts) -> Declarations -> Layered WatchDesc -> Outcome (WatchEntry c)
+watchOf c ds (MkLayered l p w) =
+  let q = case lookupKind DeclQuery w.query.text ds of
+            Found d => finOf c.nQueries d.dSlot
+            Missing => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "query"]) (UnknownDeclaration DeclQuery w.query.text NoNearest)) [])
+      f = if w.freshnessMillis.value > 0 then Done (fromInteger (w.freshnessMillis.value - 1))
+          else Refused (MkNonEmpty (refuseAt (p ++ [AtKey "freshnessMillis"]) (WatchFreshnessNotPositive (MkQualName l w.name.text))) [])
+  in mapOutcome (\(qi, n) => MkWatchEntry qi n) (both q f)
 
 exportOf : (c : Counts) -> Declarations -> Export -> Outcome (RawExport c)
 exportOf c ds e = case lookupKind e.kind e.name.text ds of
@@ -2228,9 +2312,10 @@ typedAll f what (x :: xs) = case f x of
 assemble : RootName -> (h : Header) -> TypeResolver -> Declarations -> (rels : Vect h.counts.nRelations (RelEntry h)) -> List (DecidedAt h)
         -> (enums : List EnumEntry) -> (sums : List SumTypeDesc) -> (groups : List LockGroupEntry) -> (claims : List ClaimsDesc)
         -> (principals : List (PrincipalEntry h.counts))
-        -> (logins : List (LoginEntry h.counts)) -> (exported : List (RawExport h.counts))
+        -> (logins : List (LoginEntry h.counts)) -> (psqls : List (NonEmpty (Fin h.counts.nPrincipals)))
+        -> (watched : List (WatchEntry h.counts)) -> (exported : List (RawExport h.counts))
         -> Outcome CheckedSchema
-assemble root h res ds rels decided enums sums groups claims principals logins exported =
+assemble root h res ds rels decided enums sums groups claims principals logins psqls watched exported =
   andThen (nativesOf h ds rels decided) (\natives =>
     withUniques natives (buildPer rels (\i => uniquesOf (index i rels).primary (index i rels).declared (referencesOnto rels natives i))))
   where
@@ -2243,7 +2328,9 @@ assemble root h res ds rels decided enums sums groups claims principals logins e
       andThen (andThen (typedAll (claimFieldsWith res.scalarOf) "a claims declaration's fields" claims) (vectOfLength h.counts.nClaims)) (\cl =>
       andThen (vectOfLength h.counts.nPrincipals principals) (\ps =>
       andThen (vectOfLength h.counts.nLogins logins) (\ls =>
-        Done (MkCheckedSchema root h rels us cs es ss gs cl ps ls exported (byNameOf ds) res))))))))
+      andThen (vectOfLength h.counts.nPsqlLogins psqls) (\qs =>
+      andThen (vectOfLength h.counts.nWatches watched) (\ws =>
+        Done (MkCheckedSchema root h rels us cs es ss gs cl ps ls qs ws exported (byNameOf ds) res))))))))))
 
 -- The admission token's nodes.
 admissionOf : (s : CheckedSchema) -> List (Layered QueryDesc) -> List (Layered UpdateProgramDesc)
@@ -2278,6 +2365,8 @@ checkSchema input =
       lLogins = layered "loginRoles" (.loginRoles) layers
       lEndpoints = layered "endpoints" (.endpoints) layers
       lFlows = layered "flows" (.flows) layers
+      lPsqls = layered "psqlLogins" (.psqlLogins) layers
+      lWatches = layered "watches" (.watches) layers
       policies = concatMap (\(i, s) => map (\(j, x) => (layerPath i ++ [AtKey "policies", AtIndex j], x)) (indexed s.policies)) layers
       nm : DeclKind -> List Named
       nm = \k => case k of
@@ -2297,6 +2386,8 @@ checkSchema input =
         DeclLoginRole => namedOf lLogins (.name)
         DeclEndpoint => namedOf lEndpoints endpointName
         DeclFlow => namedOf lFlows (.name)
+        DeclPsqlLogin => namedOf lPsqls (.name)
+        DeclWatch => namedOf lWatches (.name)
       counts = countsOf nm
       refs = map (.lDesc) lRefs
       sc = MkTypeNames ds refs lEnums
@@ -2316,6 +2407,8 @@ checkSchema input =
          cx = MkCtx sc lGroups (checkResolver sc lSums lFns lClaims) lCons
          principals = map (principalOf h.counts ds) lPrincipals
          logins = map (loginOf h.counts ds) lLogins
+         psqls = map (psqlLoginOf h.counts ds) lPsqls
+         watched = map (watchOf h.counts ds) lWatches
          exported = map (exportOf h.counts ds) input.emit.exports
          relations = map (\r => mapOutcome (\dr => (r.lDesc.name.text, dr)) (checkRelation h cx r)) lRels
          checked = refusing first
@@ -2330,6 +2423,8 @@ checkSchema input =
                          DefinitionBase _ _ => []) lRels))
                    <+> concatMap gathered principals
                    <+> concatMap gathered logins
+                   <+> concatMap gathered psqls
+                   <+> concatMap gathered watched
                    <+> concatMap gathered exported
      in closeWith checked $ case rootName of
             Missing => ice "a root no name rule refused"
@@ -2342,10 +2437,12 @@ checkSchema input =
               andThen (outcomes groups) (\gs =>
               andThen (outcomes principals) (\ps =>
               andThen (outcomes logins) (\ls =>
+              andThen (outcomes psqls) (\qs =>
+              andThen (outcomes watched) (\ws =>
               andThen (outcomes exported) (\ex =>
               andThen (assemble root h cx.resolver ds rels decidedAt (map (enumEntryOf . (.lDesc)) lEnums) (map (.lDesc) lSums) gs
-                                (map (.lDesc) lClaims) ps ls ex) (\s =>
-                mapOutcome (\a => (s ** a)) (admissionOf s lQueries lUpdates lEndpoints lFns policies)))))))))))
+                                (map (.lDesc) lClaims) ps ls qs ws ex) (\s =>
+                mapOutcome (\a => (s ** a)) (admissionOf s lQueries lUpdates lEndpoints lFns policies)))))))))))))
   where
     -- A refinement's predicate is refused NotImplemented at its check node, as next refuses it, until the catalogue
     -- stores the typed predicate (Check.Schema.Refinement decides it) and the DDL emits its CHECK: admitting it before

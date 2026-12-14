@@ -51,7 +51,7 @@ field : Name -> TypeDesc -> BaseAttributeDesc
 field n t = MkBaseAttribute n t WritingCaller
 
 relation : Name -> Name -> BaseAttributeDesc -> List BaseAttributeDesc -> RelationDesc
-relation n key x xs = MkRelation n (MkNonEmpty key []) (DefinitionBase WriteInsertOnly (MkNonEmpty x xs))
+relation n key x xs = MkRelation n (MkNonEmpty key []) (DefinitionBase (WriteInsertOnly ClockOwnRows) (MkNonEmpty x xs))
 
 -- Parent(key, kind, flag) keyed by key; Typed(key, kind of {a}) keyed by key; Child(key, pid, kind, flag) keyed by key.
 relations : List RelationDesc
@@ -79,7 +79,7 @@ keyOver s = MkConstraint (MkName "FlaggedKey" Refl) Hidden (RuleKey s)
 describe : List ConstraintDesc -> SemanticDesc
 describe cs =
   MkSemanticDesc layer (MkNonEmpty (MkSchema layer [] [] [MkEnumeration k (ValuesUnordered (MkNonEmpty a [b]))] [] relations cs
-                                    [] [] [] [] [] [] [] [] [] []) [])
+                                    [] [] [] [] [] [] [] [] [] [] [] []) [])
 
 
 -- A description as the check's input, with no spans and no exports.

@@ -101,7 +101,7 @@ headingNamed q as = case mkHeading q as of
 ||| How a relation is defined, as the builder lowers it: its checked definition's (Check.Catalogue's `definition`),
 ||| a base relation's write mode, or a derived relation's body.
 writeModeOf : Definition s r -> WriteMode
-writeModeOf BaseInsertOnly = InsertOnly
+writeModeOf (BaseInsertOnly _) = InsertOnly
 writeModeOf (BaseMutable _ _) = Mutable
 writeModeOf (DerivedBody _) = Derived
 

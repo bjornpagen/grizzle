@@ -658,9 +658,17 @@ record QueryDesc where
 -- 2.3 Relations
 ------------------------------------------------------------------------------------------------------------------------
 
+||| Whose clock an insert-only relation's stamps read: its own rows' (each a child of its key's prefix), or a lock
+||| group's, whose key its key leads with (QTI's DocumentChange under TimebackKey). A relation's clock identity is its own
+||| fact, apart from whether its rows change: a mutable relation's clock is its lock group's.
+public export
+data ClockingDesc : Type where
+  ClockOwnRows : ClockingDesc
+  ClockUnderGroup : (lockGroup : Name) -> ClockingDesc
+
 public export
 data WriteModeDesc : Type where
-  WriteInsertOnly : WriteModeDesc
+  WriteInsertOnly : (clocking : ClockingDesc) -> WriteModeDesc
   ||| Mutable within the lock group, whose key the relation's key leads with.
   WriteMutable : (lockGroup : Name) -> WriteModeDesc
 
@@ -956,6 +964,22 @@ record LoginRoleDesc where
   principals : NonEmpty Name
   connections : SafeInt
   slaMillis : SafeInt
+
+||| A psql login: a login role a person reads through psql with, holding the reads of its principals (a set).
+public export
+record PsqlLoginDesc where
+  constructor MkPsqlLogin
+  name : Name
+  ||| A set.
+  principals : NonEmpty Name
+
+||| A watch: a declared query its readers re-read at most every freshnessMillis milliseconds (a positive count).
+public export
+record WatchDesc where
+  constructor MkWatch
+  name : Name
+  query : Name
+  freshnessMillis : SafeInt
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.9 Endpoints
@@ -1332,8 +1356,10 @@ record SchemaDesc where
   updatePrograms : List UpdateProgramDesc
   principals : List PrincipalDesc
   loginRoles : List LoginRoleDesc
+  psqlLogins : List PsqlLoginDesc
   endpoints : List EndpointDesc
   flows : List FlowDesc
+  watches : List WatchDesc
 
 ||| The schema description: the root layer's name and every layer it reaches, each after its bases, the root last.
 public export
@@ -1352,7 +1378,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 4
+formatVersion = 5
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.
@@ -1374,13 +1400,15 @@ isExportKind DeclPrincipal = True
 isExportKind DeclLoginRole = True
 isExportKind DeclEndpoint = True
 isExportKind DeclFlow = True
+isExportKind DeclPsqlLogin = False
+isExportKind DeclWatch = False
 
 ||| The kinds the emit map names, in desc.ts's order.
 public export
 exportKinds : List DeclKind
 exportKinds =
   [ DeclSchema, DeclRefinement, DeclEnumeration, DeclSum, DeclRelation, DeclLockGroup, DeclFunction, DeclClaims
-  , DeclQuery, DeclUpdateProgram, DeclPrincipal, DeclLoginRole, DeclEndpoint, DeclFlow ]
+  , DeclQuery, DeclUpdateProgram, DeclPrincipal, DeclLoginRole, DeclEndpoint, DeclFlow, DeclPsqlLogin, DeclWatch ]
 
 ||| A kind's wire text.
 public export
@@ -1401,6 +1429,8 @@ declKindText DeclPrincipal = "principal"
 declKindText DeclLoginRole = "loginRole"
 declKindText DeclEndpoint = "endpoint"
 declKindText DeclFlow = "flow"
+declKindText DeclPsqlLogin = "psqlLogin"
+declKindText DeclWatch = "watch"
 
 ||| Which schema module exports a declaration, and by which identifier.
 public export

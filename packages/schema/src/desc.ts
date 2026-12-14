@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 4
+export const descVersion = 5
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -161,8 +161,10 @@ export interface Schema {
 	readonly updatePrograms: ReadonlyArray<UpdateProgram>
 	readonly principals: ReadonlyArray<Principal>
 	readonly loginRoles: ReadonlyArray<LoginRole>
+	readonly psqlLogins: ReadonlyArray<PsqlLogin>
 	readonly endpoints: ReadonlyArray<Endpoint>
 	readonly flows: ReadonlyArray<Flow>
+	readonly watches: ReadonlyArray<Watch>
 }
 
 /**
@@ -305,10 +307,18 @@ export type Definition =
 	  }
 	| { readonly kind: "derived"; readonly heading: NonEmpty<Attribute>; readonly body: RelationExpr }
 
-/** Insert-only, or mutable within its lock group (whose key the relation's key leads with). */
+/** Insert-only, keeping its clock, or mutable within its lock group (whose key the relation's key leads with). */
 export type WriteMode =
-	| { readonly kind: "insertOnly" }
+	| { readonly kind: "insertOnly"; readonly clock: Clock }
 	| { readonly kind: "mutable"; readonly lockGroup: string }
+
+/**
+ * An insert-only relation's clock: its own rows', or its lock group's (whose key the relation's key leads with), so its
+ * stamps share the group's head.
+ */
+export type Clock =
+	| { readonly kind: "own" }
+	| { readonly kind: "group"; readonly lockGroup: string }
 
 export interface BaseAttribute {
 	readonly name: string
@@ -823,6 +833,19 @@ export interface Principal {
 export interface Release {
 	readonly relation: string
 	readonly kind: "guarded" | "interactive"
+}
+
+/** A psql login: a login role a person reads through psql with, holding the reads of its principals (a set). */
+export interface PsqlLogin {
+	readonly name: string
+	readonly principals: NonEmpty<string>
+}
+
+/** A watch: a declared query its readers re-read at most every `freshnessMillis` milliseconds (a positive count). */
+export interface Watch {
+	readonly name: string
+	readonly query: string
+	readonly freshnessMillis: number
 }
 
 /** A login role: the principals it serves (a set), its most connections, and its calls' deadline. */

@@ -216,7 +216,10 @@ const relation = rec({
 	key: seq1(str),
 	definition: sum({
 		base: {
-			writeMode: sum({ insertOnly: {}, mutable: { lockGroup: str } }),
+			writeMode: sum({
+				insertOnly: { clock: sum({ own: {}, group: { lockGroup: str } }) },
+				mutable: { lockGroup: str }
+			}),
 			attributes: set1(
 				rec({
 					name: str,
@@ -334,6 +337,8 @@ const schema = rec({
 		})
 	),
 	loginRoles: set(rec({ name: str, principals: set1(str), connections: int, slaMillis: int })),
+	psqlLogins: set(rec({ name: str, principals: set1(str) })),
+	watches: set(rec({ name: str, query: str, freshnessMillis: int })),
 	endpoints: set(
 		sum({
 			mcp: {

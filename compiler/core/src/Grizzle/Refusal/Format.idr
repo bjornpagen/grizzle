@@ -332,6 +332,8 @@ formatRefusalKind (ComputeAtTypes fn args) =
 formatRefusalKind ShardCountNotLiteral = "a shard's count is an int4 literal; write the number of shards as one"
 formatRefusalKind (ShardCountOutOfRange n) = "a shard's count is 1 to 2147483647, not " ++ show n
 formatRefusalKind ShardNothingToShard = "a shard has nothing to shard by; give it at least one argument after its count"
+formatRefusalKind (WatchFreshnessNotPositive w) =
+  "the watch " ++ qual w ++ "'s freshnessMillis is not positive; a watch is re-read at most every positive count of milliseconds"
 formatRefusalKind (UnavailableUnderInstaller what installer) =
   what ++ " is unavailable on an installation installed by " ++ installer ++ ", which cannot make it take effect"
 formatRefusalKind (VectorDimensionsOutOfRange d) = "vector(" ++ show d ++ ") is not a type: dimensions are 1 to 16000"

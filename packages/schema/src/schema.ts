@@ -267,6 +267,13 @@ export interface SchemaToken<S extends string, R extends string> extends Decl {
 		attributes: H,
 		key: ReadonlyArray<keyof H & string>
 	) => Relation<S, H, "insertOnly">
+	/** An insert-only relation on its lock group's clock: its key leads with the group's key, its stamps share the group's head. */
+	readonly relationUnder: <H extends Heading>(
+		group: LockGroup<R>,
+		name: string,
+		attributes: H,
+		key: ReadonlyArray<keyof H & string>
+	) => Relation<S, H, "insertOnly">
 	readonly mutable: <H extends Heading>(
 		group: LockGroup<R>,
 		name: string,
@@ -608,7 +615,17 @@ const builtSchema = <S extends R, R extends string>(
 		relation: (n, attributes, key) =>
 			relationValue(here(), n, attributes, key, "insertOnly", [], {
 				kind: "lowers",
-				lower: (l) => (entries) => baseOf(l, entries, { kind: "insertOnly" })
+				lower: (l) => (entries) =>
+					baseOf(l, entries, { kind: "insertOnly", clock: { kind: "own" } })
+			}),
+		relationUnder: (group, n, attributes, key) =>
+			relationValue(here(), n, attributes, key, "insertOnly", [], {
+				kind: "lowers",
+				lower: (l) => (entries) =>
+					baseOf(l, entries, {
+						kind: "insertOnly",
+						clock: { kind: "group", lockGroup: l.ref(group) }
+					})
 			}),
 		mutable: (group, n, attributes, key) =>
 			relationValue(here(), n, attributes, key, "mutable", [], {
