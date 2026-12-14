@@ -47,11 +47,11 @@ import Den.Lower.Names
 
 ||| A conflict a program expects under concurrency: answered on its success channel, read back, never a refusal.
 public export
-data Conflict = AlreadyClaimed | AlreadyEnded | AlreadyResulted
+data Conflict = AlreadyClaimed | AlreadyEnded | AlreadyResulted | SeatTaken
 
 public export
 conflicts : List Conflict
-conflicts = [AlreadyClaimed, AlreadyEnded, AlreadyResulted]
+conflicts = [AlreadyClaimed, AlreadyEnded, AlreadyResulted, SeatTaken]
 
 ||| The success arm a program answers a conflict on.
 public export
@@ -59,6 +59,7 @@ conflictName : Conflict -> Name
 conflictName AlreadyClaimed = MkName "alreadyClaimed" Refl
 conflictName AlreadyEnded = MkName "alreadyEnded" Refl
 conflictName AlreadyResulted = MkName "alreadyResulted" Refl
+conflictName SeatTaken = MkName "seatTaken" Refl
 
 export
 conflictWordsDistinct : Names.distinctWords (map (\c => (Schema.conflictName c).text) Schema.conflicts) = True
@@ -76,7 +77,7 @@ public export
 conflictTable : NonEmpty (ConflictSite, Conflict)
 conflictTable = MkNonEmpty (PrimaryKeyOf RClaim, AlreadyClaimed)
   [ (PrimaryKeyOf RAttemptEnd, AlreadyEnded), (Named CResultOfEnd, AlreadyEnded), (Named CRequeueOfEnd, AlreadyEnded)
-  , (PrimaryKeyOf RResult, AlreadyResulted), (PrimaryKeyOf RRequeue, AlreadyEnded) ]
+  , (PrimaryKeyOf RResult, AlreadyResulted), (PrimaryKeyOf RRequeue, AlreadyEnded), (Named CSeatTurn, SeatTaken) ]
 
 ||| The conflict the table lists for a named constraint.
 public export
@@ -258,12 +259,14 @@ public export
 data OutOf : RelShape -> Type where
   Out : (c : DenCol) -> {auto 0 ok : HasCol s c} -> ExprDesc -> OutOf s
   OutCount : (c : DenCol) -> {auto 0 ok : HasCol s c} -> OutOf s
+  OutAggregate : (c : DenCol) -> {auto 0 ok : HasCol s c} -> AggregateFn -> ExprDesc -> OutOf s
   OutField : Name -> ExprDesc -> OutOf (Composed k)
 
 export
 projectedOf : OutOf s -> ProjectedDesc
 projectedOf (Out c e) = MkProjected (colName c) (HeadTerm e)
 projectedOf (OutCount c) = MkProjected (colName c) HeadCount
+projectedOf (OutAggregate c fn e) = MkProjected (colName c) (HeadAggregate fn e)
 projectedOf (OutField n e) = MkProjected n (HeadTerm e)
 
 ||| A rule writing relation `s`: its projection is `s`'s row. Built only by `rule`.
@@ -568,6 +571,82 @@ constraints ns =
   , c CRootAdmitted (RuleInclusion (side ns RRoot rootKey whole)
       (side ns RAdmission rootKey (\r => [ExprCompare CompareEq (cell r ColOutcome) (ExprLiteral (admissionValue ns Admitted))]))) ]
 
+-- Exclusive seats ------------------------------------------------------------------------------------------------------
+
+||| Whether a flow holds seats: none of its root kinds is exclusive, or one is (and its seat relations are declared).
+public export
+data Seating = Unseated | Seated
+
+||| A flow's seating, from its root kinds.
+export
+seatingOf : Flow -> Seating
+seatingOf f = if any exclusive (neToList (rootsOf f.sigs)) then Seated else Unseated
+  where
+    exclusive : RootKind -> Bool
+    exclusive r = case r.exclusive of
+      NotExclusive => False
+      ExclusiveBy _ _ => True
+
+||| A seat's turn, an int8 (no flow takes 2^63 turns of one seat).
+export
+turnType : TypeDesc
+turnType = TypeScalar ScalarInt8
+
+||| The first turn of a seat.
+export
+firstTurn : ExprDesc
+firstTurn = literalInt8 0
+
+||| The turn after `t`.
+export
+turnAfter : ExprDesc -> ExprDesc
+turnAfter t = ExprCompute FnAdd [t, literalInt8 1]
+
+||| A seat is a chain of turns, by keys (an exclusive root kind holds at most one live root per seat):
+|||
+|||   <P>Seat(root, kind, seat, turn, at)      key (root); (kind, seat, turn) SeatTurn, the expected conflict SeatTaken
+|||                                            of two admissions taking one turn; a turn past the first only after the
+|||                                            turn before it was released (SeatAfterRelease)
+|||   <P>SeatRelease(kind, seat, turn, next)   key (kind, seat, turn); a turn held (ReleaseOfSeat), released once, in
+|||                                            the statement writing its root finish's Result; next = turn + 1
+|||                                            (ReleaseNext), a key of its own (ReleaseNextKey)
+|||   <P>SeatTip(kind, seat, turn)             derived: each seat's latest turn (its MAX)
+|||
+||| So a seat's turns are 0..m with every turn but the last released: at most one live root a seat, no turn twice, no gap.
+||| Insert-only, their own clocks; no NULL (a first turn's want of a predecessor is the selection turn <> 0).
+export
+seatRelations : FlowNames -> List RelationDesc
+seatRelations ns =
+  let sha : {0 s : RelShape} -> ColSpec s
+      sha = Caller sha256
+      kind : {0 s : RelShape} -> ColSpec s
+      kind = Caller (TypeEnum (ns.enumeration ERootKind) SubsetEvery)
+      seatKey : {s : RelShape} -> {auto 0 k : HasCol s ColKind} -> {auto 0 e : HasCol s ColSeat} -> NonEmpty (ColOf s)
+      seatKey = MkNonEmpty (MkCol ColKind) [MkCol ColSeat] in
+  [ base ns RSeat rootKey (WriteInsertOnly ClockOwnRows) (MkHeading sha (kind :+ sha :+ Caller turnType :+ Stamped :+ HNil))
+  , base ns RSeatRelease (MkNonEmpty (MkCol ColKind) [MkCol ColSeat, MkCol ColTurn]) (WriteInsertOnly ClockOwnRows)
+      (MkHeading kind (sha :+ Caller turnType :+ Caller turnType :+ HNil))
+  , derived ns RSeatTip seatKey (MkHeading (TypeEnum (ns.enumeration ERootKind) SubsetEvery) (sha256 :+ turnType :+ HNil))
+      (MkNonEmpty (rule [MkAtom (SourceRelation (ns.relation RSeat)) []] []
+        (MkNonEmpty (Out ColKind (attrOf (Fixed RSeat) (safeNat 0) ColKind))
+          [Out ColSeat (attrOf (Fixed RSeat) (safeNat 0) ColSeat), OutAggregate ColTurn AggregateMax (attrOf (Fixed RSeat) (safeNat 0) ColTurn)])) []) ]
+
+export
+seatConstraints : FlowNames -> List ConstraintDesc
+seatConstraints ns =
+  let c = \k, rule => MkConstraint (ns.constraint k) Hidden rule
+      turnKey : {s : RelShape} -> {auto 0 k : HasCol s ColKind} -> {auto 0 e : HasCol s ColSeat} -> {auto 0 t : HasCol s ColTurn} -> NonEmpty (ColOf s)
+      turnKey = MkNonEmpty (MkCol ColKind) [MkCol ColSeat, MkCol ColTurn] in
+  [ c CSeatOfRoot (RuleInclusion (side ns RSeat rootKey whole) (side ns RRoot rootKey whole))
+  , c CSeatTurn (RuleKey (side ns RSeat turnKey whole))
+  , c CSeatAfterRelease (RuleInclusion
+      (side ns RSeat turnKey (\r => [ExprCompare CompareNe (cell r ColTurn) firstTurn]))
+      (side ns RSeatRelease (MkNonEmpty (MkCol ColKind) [MkCol ColSeat, MkCol ColNext]) whole))
+  , c CReleaseOfSeat (RuleInclusion (side ns RSeatRelease turnKey whole) (side ns RSeat turnKey whole))
+  , c CReleaseNext (tupleOn (Fixed RSeatRelease) (ns.relation RSeatRelease) (\r => ExprAnd (MkNonEmpty
+      (ExprCompare CompareGe (cell r ColTurn) firstTurn) [ExprCompare CompareEq (cell r ColNext) (turnAfter (cell r ColTurn))])))
+  , c CReleaseNextKey (RuleKey (side ns RSeatRelease (MkNonEmpty (MkCol ColKind) [MkCol ColSeat, MkCol ColNext]) whole)) ]
+
 -- The module ----------------------------------------------------------------------------------------------------------
 
 ||| A flow's attempts as declarations, indexed by the flow they lower. Its constructor is private: only
@@ -584,7 +663,12 @@ record DenModule (f : Flow) where
 export
 lowerAttempts : (at : JsonPath) -> (c : CheckedFlow) -> Outcome (DenModule c.flow)
 lowerAttempts at c = mintNames at c.flow.stem `andThen` \ns =>
-  Done (MkDenModule ns (enumerations ns c.flow) (relations ns) (constraints ns))
+  Done (MkDenModule ns (enumerations ns c.flow) (relations ns ++ seated (seatRelations ns)) (constraints ns ++ seated (seatConstraints ns)))
+  where
+    seated : List a -> List a
+    seated xs = case seatingOf c.flow of
+      Unseated => []
+      Seated => xs
 
 export
 moduleNames : DenModule f -> FlowNames

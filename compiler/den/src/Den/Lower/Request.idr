@@ -45,8 +45,22 @@ requestShape : RequestHeading -> ComposedShape
 requestShape (GivenHeading _) = SGivenRequest
 requestShape (DerivedHeading _) = SDerivedRequest
 
-||| One commanded root kind's request: its heading, its relation and its program (its writer's grants are the flow's,
-||| Programs).
+||| Whether a request holds a seat: its root kind is shared, or exclusive, its relation then holding the seat its input
+||| projects to (`seat`, framedSha256 of the projection, computed in the row) and `contender` each seat's pending request
+||| of least root, the one admission may seat (a derived relation, keyed by the seat).
+public export
+data RequestSeat : Type where
+  SharedRoot : RequestSeat
+  SeatedRoot : (contender : RelationDesc) -> Contended -> RequestSeat
+
+||| The relations a request's seat adds: its contenders, if it is seated.
+export
+seatDecls : RequestSeat -> List RelationDesc
+seatDecls SharedRoot = []
+seatDecls (SeatedRoot c _) = [c]
+
+||| One commanded root kind's request: its heading, its relation, its program (its writer's grants are the flow's,
+||| Programs) and its seat.
 public export
 record Request (0 s : FlowSigs) where
   constructor MkRequest
@@ -55,6 +69,7 @@ record Request (0 s : FlowSigs) where
   heading  : RequestHeading
   relation : RelationDesc
   program  : UpdateProgramDesc
+  seat     : RequestSeat
 
 ||| The request row's root, its atom's `root` (the rule's atom 0).
 export
@@ -95,15 +110,37 @@ keyType = TypeText [] BytesUnbounded
 kindType : FlowNames -> RootKind -> TypeDesc
 kindType ns r = TypeEnum (ns.enumeration ERootKind) (SubsetSome (MkNonEmpty r.name []))
 
-requestRelation : FlowNames -> Name -> RootKind -> RequestHeading -> RelationDesc
-requestRelation ns n r (GivenHeading carried) =
+requestRelation : FlowNames -> Name -> RootKind -> RequestHeading -> List BaseAttributeDesc -> RelationDesc
+requestRelation ns n r (GivenHeading carried) seat =
   composed SGivenRequest n rootKey (WriteInsertOnly ClockOwnRows)
     (MkHeading (FramedOf (MkNonEmpty (MkCol ColKind) [MkCol ColKey]) []) (Caller (kindType ns r) :+ Caller keyType :+ HNil))
-    (map field carried)
-requestRelation ns n r (DerivedHeading identity) =
+    (map field carried ++ seat)
+requestRelation ns n r (DerivedHeading identity) seat =
   composed SDerivedRequest n rootKey (WriteInsertOnly ClockOwnRows)
     (MkHeading (FramedOf (MkNonEmpty (MkCol ColKind) []) (map (.name) (neToList identity))) (Caller (kindType ns r) :+ HNil))
-    (map field (neToList identity))
+    (map field (neToList identity) ++ seat)
+
+||| An exclusive root's seat, as its request row computes it: framedSha256 of its key projection, each input field
+||| read from the row (a field the request does not hold is refused: a derived root's seat reads its key fields).
+seatOf : JsonPath -> RootKind -> List Name -> Proj False NoElement -> Outcome ExprDesc
+seatOf at r held p = mapOutcome (\e => ExprCompute FnFramedSha256 [e])
+  (foldProj leaf (Done . ExprLiteral) (\fn, xs => mapOutcome (ExprCompute fn) (gatherAll id xs)) p)
+  where
+    leaf : Leaf False NoElement -> Outcome ExprDesc
+    leaf (FromInput n) = if elem n held then Done (ExprRow n) else refuse at (DenSeatFieldUnheld r.name n)
+
+||| Each seat's contender, `<stem><Root>Contender(seat, root)`: of the requests of relation `rel` not yet admitted
+||| (no Admission row), the least root per seat. Admission seats only a contender, so two requests of one seat never
+||| take one turn in one call.
+contenderRelation : FlowNames -> (name : Name) -> (rel : Name) -> RelationDesc
+contenderRelation ns n rel =
+  let at0 = \c => ExprAttribute (safeNat 0) (colName c) in
+  MkRelation n (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty (colName ColSeat) []))
+    (MkNonEmpty (MkAttribute (colName ColSeat) sha256) [MkAttribute (colName ColRoot) sha256])
+    (RelRules (MkNonEmpty (MkRule [MkAtom (SourceRelation rel) []]
+      [absent ns RAdmission [Bind ColRoot (at0 ColRoot)]]
+      (MkNonEmpty (MkProjected (colName ColSeat) (HeadTerm (at0 ColSeat)))
+        [MkProjected (colName ColRoot) (HeadAggregate AggregateMin (at0 ColRoot))])) [])))
 
 ||| den's request program, `<stem>Request<Root>`: the rows of its relation parameter `requests` (the identity's heading,
 ||| then the carried fields), each with its kind stated by den.
@@ -134,6 +171,12 @@ requestsOf at ns f = gatherAll one (commanded (rootsIndexed f.sigs))
       Commanded _ src => (i, r, src) :: commanded rs
       Scheduled _ _ => commanded rs
 
+    -- an exclusive root's request also holds its seat, so no author's field may be called so
+    seatCols : RootKind -> List DenCol
+    seatCols r = case r.exclusive of
+      NotExclusive => []
+      ExclusiveBy _ _ => [ColSeat]
+
     authors : RequestHeading -> List Name
     authors (GivenHeading carried) = map (.name) carried
     authors (DerivedHeading identity) = map (.name) (neToList identity)
@@ -141,7 +184,13 @@ requestsOf at ns f = gatherAll one (commanded (rootsIndexed f.sigs))
     one : (Fin (S f.sigs.nExtraRoots), RootKind, Source) -> Outcome (Request f.sigs)
     one (i, r, src) = headingOf at r src `andThen` \h =>
       case findFirst (\x => any (\a => caseless a.text == caseless x.text) (authors h))
-                     (map colName (neToList (composedCols (requestShape h)))) of
+                     (map colName (neToList (composedCols (requestShape h)) ++ seatCols r)) of
         Found x => Refused (MkNonEmpty (denRefusal at f.stem (Twice ItemRequestAttribute x)) [])
         Missing => both (mintComposed at f.stem f.sigs (RequestRelation i)) (mintComposed at f.stem f.sigs (RequestProgram i)) `andThen` \(rel, p) =>
-          Done (MkRequest i r h (requestRelation ns rel r h) (requestProgram ns p rel r h))
+          case r.exclusive of
+            NotExclusive => Done (MkRequest i r h (requestRelation ns rel r h []) (requestProgram ns p rel r h) SharedRoot)
+            ExclusiveBy key contended =>
+              both (seatOf at r (authors h) key) (mintComposed at f.stem f.sigs (SeatContender i)) `andThen` \(seat, cn) =>
+                Done (MkRequest i r h (requestRelation ns rel r h [MkBaseAttribute (colName ColSeat) sha256 (WritingComputed seat)])
+                  (requestProgram ns p rel r h) (SeatedRoot (contenderRelation ns cn rel) contended))
+

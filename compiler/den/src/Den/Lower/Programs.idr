@@ -179,14 +179,47 @@ holds, passed : ExprDesc
 holds = cmp CompareGe (own RClaim ColUntil) now
 passed = cmp CompareLt (own RClaim ColUntil) now
 
-||| A result's end: AttemptEnd(outcome) and Result(outcome) under the holder's lease. The Result is guarded by its own
-||| absence alone; if the attempt was already ended otherwise, its ResultOfEnd is the expected conflict AlreadyEnded.
-resultChanges : FlowNames -> KindGuard -> OutcomeHow -> NonEmpty ChangeDesc
-resultChanges ns g h =
+||| Whether a result may end an exclusive root: its kind is no exclusive root's finish (it releases nothing), or may be
+||| one's (the result releases the root's seat turn, in its own statement).
+data Releasing = Holds | Releases
+
+||| A result of a kind among `kinds` releases a seat if one of them is an exclusive root's finish.
+releasingOf : Flow -> List Name -> Releasing
+releasingOf f kinds = if any seatedFinish (neToList (rootsOf f.sigs)) then Releases else Holds
+  where
+    seatedFinish : RootKind -> Bool
+    seatedFinish r = case r.exclusive of
+      NotExclusive => False
+      ExclusiveBy _ _ => elem r.finish.kind kinds
+
+||| The release of the root's seat turn by its finish's result: the claim (atom 0), the task (atom 1, its kind guarded as
+||| the result's), the root's own group whose finish is this task (atom 2: so only a root's finish releases), the root's
+||| seat (atom 3: so only an exclusive root's); next = turn + 1. Guarded as the Result is, so it is written exactly when
+||| the Result is.
+releaseChange : FlowNames -> KindGuard -> ChangeDesc
+releaseChange ns g =
+  let seat : (c : DenCol) -> {auto 0 ok : HasCol (Fixed RSeat) c} -> ExprDesc
+      seat c = attrOf (Fixed RSeat) (safeNat 3) c in
+  insert ns RSeatRelease (one (into RSeatRelease
+    [ atom ns RClaim heldAttempt, atom ns RTask theTask
+    , atom ns RGroup [Bind ColRoot (param PRoot), Bind ColGroup (param PRoot), Bind ColFinish (param PTask)]
+    , atom ns RSeat [Bind ColRoot (param PRoot)] ]
+    ([holds, unresulted ns] ++ kindSelection ns g)
+    (MkNonEmpty (Out ColKind (seat ColKind)) [Out ColSeat (seat ColSeat), Out ColTurn (seat ColTurn), Out ColNext (turnAfter (seat ColTurn))])))
+
+||| A result's end: AttemptEnd(outcome) and Result(outcome) under the holder's lease, and the seat's release where it may
+||| end an exclusive root. The Result is guarded by its own absence alone; if the attempt was already ended otherwise,
+||| its ResultOfEnd is the expected conflict AlreadyEnded.
+resultChanges : FlowNames -> KindGuard -> Releasing -> OutcomeHow -> NonEmpty ChangeDesc
+resultChanges ns g rel h =
   let outcome = ExprLiteral (howValue ns (Resulted h))
       result = into RResult [atom ns RClaim heldAttempt, atom ns RTask theTask] ([holds, unresulted ns] ++ kindSelection ns g)
                  (ofTheTask [Out ColAttempt (param PAttempt), Out ColOutcome outcome, Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind)]) in
-  MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds outcome g))) [insert ns RResult (one result)]
+  MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds outcome g))) (insert ns RResult (one result) :: release rel)
+  where
+    release : Releasing -> List ChangeDesc
+    release Holds = []
+    release Releases = [releaseChange ns g]
 
 ||| The flow's untyped failure, `<stem>FailAttempt`, of the kinds that never fail with a value alone (the task's kind
 ||| one of them: a kind that fails with a value fails through its own typed end, never without its value). None when
@@ -195,7 +228,7 @@ failProgram : FlowNames -> Flow -> List UpdateProgramDesc
 failProgram ns f = case filter untyped (failureKinds f) of
     [] => []
     (k :: ks) =>
-      [MkUpdateProgram (ns.program PFail) ModeCall (paramsOf ByHolder) (resultChanges ns (OfKinds (MkNonEmpty (fst k) (map fst ks))) Failed_) [endedBack ns]
+      [MkUpdateProgram (ns.program PFail) ModeCall (paramsOf ByHolder) (resultChanges ns (OfKinds (MkNonEmpty (fst k) (map fst ks))) (releasingOf f (map fst (k :: ks))) Failed_) [endedBack ns]
         [expected ns CResultOfEnd] []]
   where
     untyped : (Name, Failure) -> Bool
@@ -267,7 +300,7 @@ commitProgram at ns f app inputs end output ix arm =
         Commits => kindEdges f ix
         Fails => [] in
   gatherAll (edgeRows site group) edges `andThen` \spawned =>
-  let MkNonEmpty c cs = resultChanges ns AnyKind (endHow end) in
+  let MkNonEmpty c cs = resultChanges ns AnyKind (releasingOf f [k]) (endHow end) in
   let (appParams, appChanges, appReads, appExpected) = through
       seqs = lookupElim [] (.sequences) output
       seqParams = map (\q => MkParam q.field (ParamRelation (MkNonEmpty (MkAttribute (colName ColPosition) natural)
@@ -624,7 +657,7 @@ flowDecls appPrograms appQueries at c = lowerAttempts at c `andThen` \m =>
   `andThen` \(admit, (commits, manifest)) =>
   let inputList = inputsList inputs
       outputList = outputsList outputs
-      relations = moduleRelations m ++ map (.relation) rs ++ map (.declared) inputList ++ concatMap (.relations) outputList
+      relations = moduleRelations m ++ map (.relation) rs ++ concatMap (\q => seatDecls q.seat) rs ++ map (.declared) inputList ++ concatMap (.relations) outputList
       programs = map snd (neToList (attemptPrograms m)) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
       enumerations = moduleEnumerations m ++ concatMap (.enumerations) outputList
       constraints = moduleConstraints m ++ concatMap (.constraints) inputList ++ concatMap (.constraints) outputList in

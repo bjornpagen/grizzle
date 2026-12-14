@@ -4,8 +4,9 @@
 ||| decides nothing a concurrent request contradicts and a root never starts twice (Root's and Admission's keys). A
 ||| request whose gates do not hold stays pending, visible to its caller as a request with no Admission row.
 |||
-||| Gates lowered here: the root kind's window (the UTC hour of the call's transaction-time timestamp in `[opens, closes)`). The exclusive
-||| seat (h5, h6) and the Idle precondition (h7) are refused by name until a consumer needs them. A root is the group of
+||| Gates lowered here: the root kind's window (the UTC hour of the call's transaction-time timestamp in `[opens, closes)`)
+||| and its exclusive seat (h5, h6: Den.Lower.Schema's chain of turns). The Idle precondition (h7) is refused by name
+||| until a consumer needs it. A root is the group of
 ||| its start: admission writes its Group (group = parent = root) and its start's spawns in it (Den.Lower.Spawn: tasks
 ||| and groups alike); its finish is FinishGroups' (Programs), once nothing of the group is pending.
 module Den.Lower.Admit
@@ -37,26 +38,58 @@ windowGuards (UtcHours opens closes _) =
   [ExprCompare CompareGe hour (literalInt4 opens), ExprCompare CompareLt hour (literalInt4 closes)]
 
 ||| One request's rows: its Root, its Admission (admitted), its root's Group (the root's own: group = parent = root),
-||| and its start's spawns in that group, every input field read from the request's row (Den.Lower.Spawn).
+||| and its start's spawns in that group, every input field read from the request's row (Den.Lower.Spawn). An exclusive
+||| root's request is admitted only as its seat's contender (the seat's pending request of least root), taking the
+||| seat's first turn where it has none (no Seat at turn 0), else the turn its tip's release names (the tip released);
+||| a held seat, or a contender of another root, leaves it pending (wait) or writes its Admission skipped (skip). Two
+||| admissions taking one turn meet on SeatTurn, the expected conflict SeatTaken.
 rowsOf : JsonPath -> FlowNames -> (f : Flow) -> FlowInputs f.sigs -> Request f.sigs -> Outcome Rows
 rowsOf at ns f inputs q =
   let r = q.rootKind in
-  case (r.exclusive, r.precondition) of
-    (ExclusiveBy _ _, _) => refuse at (DenExclusiveSeatAtAdmission r.name)
-    (_, Idle _) => refuse at (DenIdleAtAdmission r.name)
-    (NotExclusive, Unconditional) =>
+  case r.precondition of
+    Idle _ => refuse at (DenIdleAtAdmission r.name)
+    Unconditional =>
       let root = requestRoot q
           pending = MkAtom (SourceRelation q.relation.name) []
-          unadmitted = absent ns RAdmission [Bind ColRoot root]
-          site = MkSite [pending] (unadmitted :: windowGuards r.window) root
-          row : (rel : DenRelation) -> {auto 0 ok : HasCol (Fixed rel) ColRoot} -> List (OutOf (Fixed rel)) -> RuleDesc
-          row rel cs = ruleDesc (into rel site.atoms site.guards (MkNonEmpty (Out ColRoot root) cs))
-          carried = \n => if any (\a => a.name == n) (attributesOf q.relation) then Found (ExprAttribute (safeNat 0) n) else Missing in
-      startRows at ns f inputs site f.sigs.nGroups root carried (rootGraphAt f q.root).start `andThen` \starts =>
-      Done ([ (ns.relation RRoot, row RRoot [Out ColKind (kindValue ns RootKinds r.name)])
-            , (ns.relation RAdmission, row RAdmission [Out ColOutcome (ExprLiteral (admissionValue ns Admitted))])
-            , (ns.relation RGroup, row RGroup [Out ColGroup root, Out ColKind (kindValue ns GroupKinds r.name), Out ColParent root]) ]
-            ++ starts)
+          gates = absent ns RAdmission [Bind ColRoot root] :: windowGuards r.window
+          carried = \n => if any (\a => a.name == n) (attributesOf q.relation) then Found (ExprAttribute (safeNat 0) n) else Missing
+          admitted : Site -> Rows -> Outcome Rows
+          admitted site extra =
+            let row : (rel : DenRelation) -> {auto 0 ok : HasCol (Fixed rel) ColRoot} -> List (OutOf (Fixed rel)) -> (Name, RuleDesc)
+                row rel cs = (ns.relation rel, ruleDesc (into rel site.atoms site.guards (MkNonEmpty (Out ColRoot root) cs))) in
+            startRows at ns f inputs site f.sigs.nGroups root carried (rootGraphAt f q.root).start `andThen` \starts =>
+            Done ([ row RRoot [Out ColKind (kindValue ns RootKinds r.name)]
+                  , row RAdmission [Out ColOutcome (ExprLiteral (admissionValue ns Admitted))]
+                  , row RGroup [Out ColGroup root, Out ColKind (kindValue ns GroupKinds r.name), Out ColParent root] ]
+                  ++ extra ++ starts) in
+      case q.seat of
+        SharedRoot => admitted (MkSite [pending] gates root) []
+        SeatedRoot contender contended =>
+          let seat = ExprAttribute (safeNat 0) (colName ColSeat)
+              kind = kindValue ns RootKinds r.name
+              -- atom 1: this request as its seat's contender; or (`rival`) its seat's contender, whoever it is
+              mine = MkAtom (SourceRelation contender.name) [MkBinding (colName ColSeat) seat, MkBinding (colName ColRoot) root]
+              rival = MkAtom (SourceRelation contender.name) [MkBinding (colName ColSeat) seat]
+              -- atom 2: the seat's tip; atom 3: the tip's release, naming the next turn
+              tip = atom ns RSeatTip [Bind ColKind kind, Bind ColSeat seat]
+              tipTurn = attrOf (Fixed RSeatTip) (safeNat 2) ColTurn
+              released = atom ns RSeatRelease [Bind ColKind kind, Bind ColSeat seat, Bind ColTurn tipTurn]
+              first = MkSite [pending, mine] (gates ++ [absent ns RSeat [Bind ColKind kind, Bind ColSeat seat, Bind ColTurn firstTurn]]) root
+              next = MkSite [pending, mine, tip, released] gates root
+              seatRow : Site -> ExprDesc -> (Name, RuleDesc)
+              seatRow site turn = (ns.relation RSeat, ruleDesc (into RSeat site.atoms site.guards
+                                    (MkNonEmpty (Out ColRoot root) [Out ColKind kind, Out ColSeat seat, Out ColTurn turn])))
+              skipped : List AtomDesc -> List ExprDesc -> (Name, RuleDesc)
+              skipped as gs = (ns.relation RAdmission, ruleDesc (into RAdmission as gs
+                                (MkNonEmpty (Out ColRoot root) [Out ColOutcome (ExprLiteral (admissionValue ns Skipped))])))
+              skips : Contended -> Rows
+              skips ContendedWait = []
+              skips ContendedSkip =
+                [ skipped [pending, mine, tip] (gates ++ [absent ns RSeatRelease [Bind ColKind kind, Bind ColSeat seat, Bind ColTurn tipTurn]])
+                , skipped [pending, rival] (gates ++ [ExprCompare CompareNe (ExprAttribute (safeNat 1) (colName ColRoot)) root]) ] in
+          admitted first [seatRow first firstTurn] `andThen` \a =>
+          admitted next [seatRow next (attrOf (Fixed RSeatRelease) (safeNat 3) ColNext)] `andThen` \b =>
+          Done (a ++ b ++ skips contended)
   where
     attributesOf : RelationDesc -> List BaseAttributeDesc
     attributesOf rel = case rel.definition of
@@ -64,11 +97,16 @@ rowsOf at ns f inputs q =
       DefinitionDerived _ _ _ => []
       DefinitionImported _ _ _ => []
 
-||| The flow's admission program, if it has a commanded root: one change a relation it writes.
+||| The flow's admission program, if it has a commanded root: one change a relation it writes; two admissions taking
+||| one turn of a seat meet on SeatTurn, read back as SeatTaken.
 export
 admissionOf : JsonPath -> FlowNames -> (f : Flow) -> FlowInputs f.sigs -> List (Request f.sigs) -> Outcome (List UpdateProgramDesc)
 admissionOf _ _ _ _ [] = Done []
 admissionOf at ns f inputs (q :: qs) = gatherAll (rowsOf at ns f inputs) (q :: qs) `andThen` \rss =>
   case changesOf (concat rss) of
     [] => Internal (MkIce InDenLower (WasEmpty (EmptyOf MWrite) (SubjectNode at)))
-    (c :: cs) => Done [MkUpdateProgram (ns.program PAdmit) ModeCall [] (MkNonEmpty c cs) [] [] []]
+    (c :: cs) => Done [MkUpdateProgram (ns.program PAdmit) ModeCall [] (MkNonEmpty c cs) [] (seatTaken (seatingOf f)) []]
+  where
+    seatTaken : Seating -> List ExpectedDesc
+    seatTaken Unseated = []
+    seatTaken Seated = [expected ns CSeatTurn]

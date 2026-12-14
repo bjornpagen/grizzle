@@ -835,8 +835,9 @@ unimplementedDoc (GenerationBesideCommitted (BesideRowCycle rs)) =
   "activating a generation whose write functions cannot serve beside the committed ones "
     <+> "(drain the old bindings first): the old and the new write functions together take row locks of "
     <+> joinDocs ", " (map (Quote . QName) (neToList rs)) <+> " in a cycle, so they can deadlock"
-unimplementedDoc (DenExclusiveSeatAtAdmission r) =
-  "den root " <+> Quote (QName r.text) <+> "'s exclusive seat at admission"
+unimplementedDoc (DenSeatFieldUnheld r n) =
+  "den root " <+> Quote (QName r.text) <+> "'s exclusive seat over " <+> Quote (QName n.text)
+    <+> ", a field its request does not hold (a derived root's seat reads its key fields)"
 unimplementedDoc (DenIdleAtAdmission r) =
   "den root " <+> Quote (QName r.text) <+> "'s idle precondition at admission"
 unimplementedDoc (DenReadOfNonUnion t q) =

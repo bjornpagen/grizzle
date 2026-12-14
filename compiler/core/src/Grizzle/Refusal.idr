@@ -853,7 +853,7 @@ data Unimplemented : Type where
   StatementOutsideTransaction : (why : UnsafeStatement) -> Unimplemented
   GenerationBesideCommitted : (why : BesideConflict) -> Unimplemented
   -- den flows
-  DenExclusiveSeatAtAdmission : (root : Name) -> Unimplemented
+  DenSeatFieldUnheld : (root : Name) -> (field : Name) -> Unimplemented
   DenIdleAtAdmission : (root : Name) -> Unimplemented
   DenReadOfNonUnion : (task : Name) -> (query : Name) -> Unimplemented
   DenSpawnEachOfInput : (edge : Name) -> (sequence : Name) -> Unimplemented
