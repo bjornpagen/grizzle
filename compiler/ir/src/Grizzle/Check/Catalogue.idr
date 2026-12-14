@@ -766,6 +766,19 @@ export
 writtenColumns : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> NonEmpty (Column s r)
 writtenColumns s r = columnsFrom r (relEntry s r).written
 
+||| The relation a logical IR reference names, by its qualified name: the one boundary where the IR, which names relations
+||| until slice 5 indexes it by the env (a RelRef carrying its Decl), reaches the catalogue. Deleted with that cut; no
+||| other pass below the check resolves a name.
+export
+relationNamed : (s : CheckedSchema) -> QualName -> Lookup (Decl (envOf s) KRelation)
+relationNamed s q = findFirst (\d => declName (envOf s) d == q) (declarations (envOf s) KRelation)
+
+||| The refinement a ScalarTy names, by its qualified name: the boundary where a type, which names its refinement until
+||| slice 4 indexes ScalarTy by the roster (TyRefinement carrying its slot), reaches the catalogue. Deleted with that cut.
+export
+refinementNamed : (s : CheckedSchema) -> QualName -> Lookup (Decl (envOf s) KRefinement)
+refinementNamed s q = findFirst (\d => declName (envOf s) d == q) (declarations (envOf s) KRefinement)
+
 ||| A relation's column by its checked name.
 export
 column : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> UserName -> Lookup (Column s r)
