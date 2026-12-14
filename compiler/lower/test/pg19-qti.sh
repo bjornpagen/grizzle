@@ -359,3 +359,23 @@ if required "$g/shop.ddl.sql"; then
 		|| { echo "pg19-qti: the refused review left rows behind" >&2; exit 1; }
 	echo "pg19-qti: a set-wise check out of a derived child refuses a write whose added reviewer has no product, seeking Product by its key"
 fi
+# An inclusion into a constant parent (fixture constant-parent.desc: Tag[kind, colour] ⊆ KindColour[kind, colour],
+# KindColour a VALUES list) is Tag's own CHECK, its members known at compile time: no probe. The write refuses a pair
+# no row of the list holds, 23514 under the inclusion's name with the row's key in DETAIL, before inserting it; the
+# table's CHECK refuses the same pair from any other writer.
+g="$here/golden/constant-parent"
+if required "$g/shop.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install constant_parent "$g/shop.ddl.sql"
+	tag=$(write_of "$g" Tag)
+	out=$(derived_call "$tag" "'{\"red\",\"blue\"}', '{\"fruit\",\"berry\"}', '{\"s1\",\"s2\"}'")
+	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: tags the list holds were refused:\n%s\n' "$out" >&2; exit 1; }
+	grep -q "NOT EXISTS" <<<"$out" && { printf 'pg19-qti: the constant parent was probed:\n%s\n' "$out" >&2; exit 1; }
+	out=$(derived_call "$tag" "'{\"red\"}', '{\"berry\"}', '{\"s3\"}'" || true)
+	derived_refused "a tag the list does not hold" "$out" tagColour '{"(berry,s3)"}'
+	[ "$(run "$d" -c "SELECT sku FROM \"Shop\".\"Tag\" ORDER BY 1")" = "$(printf '%s\n' s1 s2)" ] \
+		|| { echo "pg19-qti: the refused tag left rows behind" >&2; exit 1; }
+	direct=$(run "$d" -c "INSERT INTO \"Shop\".\"Tag\" VALUES ('red', 'berry', 's4')" 2>&1 || true)
+	grep -q 'tagColour' <<<"$direct" || { printf 'pg19-qti: the CHECK did not refuse a direct write:\n%s\n' "$direct" >&2; exit 1; }
+	echo "pg19-qti: an inclusion into a VALUES list is the child's CHECK: valid tags accepted, others refused, no probe"
+fi

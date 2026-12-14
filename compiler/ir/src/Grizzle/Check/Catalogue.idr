@@ -2720,9 +2720,12 @@ checkConstraint kl declared layers refs keyed sequences l p k =
         if andB (andB (plainSide fs) (insertOnlyBase fs.desc)) (andB (plainSide ts) (insertOnlyBase ts.desc))
           then nativeInclusion kl refs keyed rp fs ts aligned
           else case aligned of
-            [] => case checkSetWise kl (MkDeclPath DeclConstraint (MkQualName l k.name.text)) refs rp fs ts of
-              Accepted sw => Done (DSetWise fs.relation.name ts.relation.name sw)
-              Declined rs => Refused rs
+            -- into a constant parent: the child's own CHECK (its members known at compile time), no probe
+            [] => case memberOfConstant fs ts of
+              Found member => Done (DTuple fs.relation.name (MkQualName l k.name.text) rp member)
+              Missing => case checkSetWise kl (MkDeclPath DeclConstraint (MkQualName l k.name.text)) refs rp fs ts of
+                Accepted sw => Done (DSetWise fs.relation.name ts.relation.name sw)
+                Declined rs => Refused rs
             rs => refuse rs
       (x, y) => refuse (sideRefusals x ++ sideRefusals y)
     RuleTuple r pr => case relationIn layers r.text of

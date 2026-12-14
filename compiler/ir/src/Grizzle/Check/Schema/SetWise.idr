@@ -58,6 +58,7 @@ module Grizzle.Check.Schema.SetWise
 
 import Grizzle.PgAxiom
 import Data.List
+import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
@@ -66,6 +67,7 @@ import Grizzle.Check.Schema.Verdict
 import Grizzle.Check.Schema.Resolved
 import Grizzle.Check.Schema.KeySize
 import Grizzle.Check.Schema.Side
+import Grizzle.Check.Schema.TupleConstraint
 
 %default total
 
@@ -250,7 +252,7 @@ sideFilter at s = case s.rows of
   AllRows => Accepted EveryRowOf
   SelectedRows sel =>
     let names = selectionReads sel in
-    case concatMap (\(n, p) => if elem n names then [(n, p)] else []) (declaredPositions s.desc) of
+    case filter (\(n, _) => elem n names) (declaredPositions s.desc) of
       (r :: rs) => Accepted (Filtered sel (MkNonEmpty r rs))
       [] => declinedAt (at ++ [AtKey "where"]) (NotImplemented selectionReadsNothingConstruct)
 
@@ -303,3 +305,57 @@ checkSetWise kl k refs rule c p =
     overlapAt side = declinedAt (rule ++ [AtKey side, AtKey "terms"]) (NotImplemented overlapConstruct)
     predecessorAt : String -> Verdict SetWiseInclusion
     predecessorAt side = declinedAt (rule ++ [AtKey side, AtKey "terms"]) (NotImplemented predecessorConstruct)
+
+-- One conjunct, or the conjunction of several (a conjunction of one is its operand).
+conjunction : NonEmpty ExprDesc -> ExprDesc
+conjunction (MkNonEmpty x []) = x
+conjunction xs = ExprAnd xs
+
+-- One disjunct, or the disjunction of several; none is false.
+disjunction : List ExprDesc -> ExprDesc
+disjunction [] = ExprLiteral (ValueBoolean False)
+disjunction [x] = x
+disjunction (x :: xs) = ExprOr (MkNonEmpty x xs)
+
+||| An inclusion into a constant parent (a derived relation whose definition is a VALUES list, every row named) out of
+||| a base child, as the child's row predicate: its paired attributes equal those of one of the parent's rows, under the
+||| child's selection where it has one (a row it does not pick holds). Its members are known at compile time, so the
+||| check is the child's own CHECK, enforced by PostgreSQL at each row written, and no probe runs. Missing where the
+||| sides are of another kind (a selected parent, an overlap or predecessor term, a derived or imported child).
+export
+memberOfConstant : (from : ResolvedSide) -> (to : ResolvedSide) -> Lookup ExprDesc
+memberOfConstant c p =
+  if not (plainSide p) then Missing
+  else case c.terms of
+    WithOverlap _ => Missing
+    WithPredecessor _ => Missing
+    AttributesOnly => case c.desc.definition of
+      DefinitionBase _ _ attrs => case p.desc.definition of
+        DefinitionDerived _ _ (RelValues hd tuples) => valuesRows attrs hd (map toList tuples)
+        _ => Missing
+      _ => Missing
+  where
+    allFound : (x -> Lookup y) -> List x -> Lookup (List y)
+    allFound _ [] = Found []
+    allFound f (x :: xs) = case (f x, allFound f xs) of
+      (Found v, Found vs) => Found (v :: vs)
+      _ => Missing
+    -- one parent row as `a1 = v1 and .. and an = vn` over the child's paired attributes
+    rowOf : List Name -> List Nat -> List ValueDesc -> Lookup ExprDesc
+    rowOf names ixs tuple = case allFound (\(n, i) => mapLookup (\v => ExprCompare CompareEq (ExprField n) (ExprLiteral v)) (indexList i tuple)) (zip names ixs) of
+      Found (e :: es) => Found (conjunction (MkNonEmpty e es))
+      _ => Missing
+    guarded : ExprDesc -> ExprDesc
+    guarded member = case c.rows of
+      AllRows => member
+      SelectedRows sel => ExprOr (MkNonEmpty (ExprNot (conjunction (neMap rowTerm sel.conjuncts))) [member])
+    valuesRows : NonEmpty BaseAttributeDesc -> NonEmpty AttributeDesc -> List (List ValueDesc) -> Lookup ExprDesc
+    valuesRows attrs hd tuples =
+      let columns = zip (neToList c.columns) (neToList p.columns)
+          names = allFound (\(cc, _) => mapLookup (.name) (findFirst (\a => a.name.text == cc.attribute) (neToList attrs))) columns
+          ixs = allFound (\(_, pc) => indexWhere (\a => a.name.text == pc.attribute) (neToList hd)) columns
+      in case names of
+           Found ns@(_ :: _) => case ixs of
+             Found is => mapLookup (\rows => guarded (disjunction rows)) (allFound (rowOf ns is) tuples)
+             Missing => Missing
+           _ => Missing
