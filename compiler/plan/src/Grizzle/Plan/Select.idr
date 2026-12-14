@@ -178,7 +178,7 @@ problemFaults p sql =
 -- ---------------------------------------------------------------------------------------------------------------
 -- Regions.
 
-||| The class of a plan of class `g` whose unbounded rows (at most N, a power of the tables' sizes bounded by one) are
+||| The class of a plan of class `g` whose unbounded rows (at most N^p, p a constant the tables' sizes' exponent bounds) are
 ||| sorted: sorting its k output rows costs O(k log k), and k <= N^p for a constant p, so O(log n) per row: an
 ||| output-sensitive plan stays output-sensitive (a full scan sorted is n log n). Ranking the sort of a plan's own output
 ||| with a full scan's n log n let a whole walk delivering the order tie, and win, against seeks whose output is sorted.
@@ -187,7 +187,9 @@ sortedGrowth g = if growthRank g <= growthRank OOutputSeek then OOutputSeek else
 
 ||| A candidate's finished form: its top (Plan.Node.topSortOf: none where its plan delivers the wanted order, else a
 ||| sort to it) and its cost, the sort's added (sortedGrowth over its rows, one more pass and one more materialization
-||| over unbounded rows, super-linear over rows above N).
+||| over unbounded rows). Rows above N stay output-sensitive too: producing them already costs one step a row, and the
+||| sort adds O(log n) a row; ranking them super-linear made every plan of such a region tie at the top class, so its
+||| tie-break, not its work, chose (a lead rereading every course of a grade beat keyed probes).
 finish : (r : JoinRegion ip fv n) -> (c : Cand r) -> (TopSort r c.plan, PlanCost)
 finish r c =
   case topSortOf r c.plan of
@@ -201,7 +203,6 @@ finish r c =
     sortGrowth : Growth
     sortGrowth =
       if isBounded c.rows then c.cost.growth
-      else if c.rows.tables.num > c.rows.tables.den then OSuperLinear
       else sortedGrowth c.cost.growth
 
 ||| The frontier of a region's finished candidates: each complete plan's cost after `finish`, kept unless another's

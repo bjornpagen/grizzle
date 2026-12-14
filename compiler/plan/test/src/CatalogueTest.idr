@@ -451,7 +451,7 @@ nestedChecks (MkPlannedReads rs names _) =
   (if sort (map (\r => r.name) rs) == sort (map programNamed (["gradeCourses", "courseEnrollments", "courseEnrollmentsFlat", "labelEnrollments", "labelEnrollmentsFlat"] ++ throughClasses))
      then [] else ["the reads planned are " ++ show (map (\r => r.name) rs)])
   ++ concatMap (\r => soughtAll r ++ (if elem r.name (map programNamed throughClasses) then check r else [])) rs
-  ++ concatMap gradeKeyed (filter (\r => r.name == programNamed "gradeCourses") rs)
+  ++ concatMap gradeKeyed (filter (\r => r.name == programNamed "gradeCourses" || elem r.name (map programNamed throughClasses)) rs)
   ++ same "gradeEnrollments" "gradeEnrollmentsFlat" ++ same "gradeEnrollmentEnds" "gradeEnrollmentEndsFlat"
   ++ same "courseEnrollments" "courseEnrollmentsFlat" ++ same "labelEnrollments" "labelEnrollmentsFlat"
   where
@@ -486,8 +486,7 @@ nestedChecks (MkPlannedReads rs names _) =
             then [] else [r.name ++ ": ClassCurrent's course seek is not on the inner side of a nested loop: " ++ r.advice])
     -- CourseGrade sought by an index whose first column is course (its heading's first attribute: course, label), its
     -- course from CourseSubject's row: a seek by label alone reads every course of the grade again for each subject
-    -- spelling, |spellings| x N (Plan.Enumerate.innerLead). Held of gradeCourses; the grade reads of seven and eight
-    -- relations still lead an inner side by label (open, R4).
+    -- spelling, |spellings| x N (Plan.Enumerate.innerLead). Held of every grade read.
     gradeKeyed : Read -> List String
     gradeKeyed r =
       let byGradeCourse = map snd (filter (\(ix, _) => ix.indexRel.name == "CourseGrade" && ix.indexCols.neHead == 0) names) in
