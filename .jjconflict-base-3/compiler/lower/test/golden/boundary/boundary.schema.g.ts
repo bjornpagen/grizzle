@@ -47,6 +47,15 @@ export interface MeasureRow {
 	readonly copies: bigint;
 }
 
+export interface ByKindInput {
+	readonly kind: "draft" | "published";
+}
+
+export interface ByKindRow {
+	readonly kind: "draft" | "published";
+	readonly title: string;
+}
+
 export interface LoadItemsInput {
 	readonly items: ReadonlyArray<{ readonly id: ItemId; readonly rank: bigint }>;
 }
@@ -73,6 +82,8 @@ export const itemsAt: R.Page<ItemsAtInput, ItemsAtRow, "Positioned", "reader"> =
 export const tagItem: R.Write<TagItemInput, TagItemRow, "Tag.key", "author"> = R.frozen({ tag: "Write", name: "tagItem", roles: ["author"], calls: { author: { statement: { name: "s_avc3jrvao7lts2zhqakjbobiy47agxzqmd3uixnae3y2bwukrylq", text: "SELECT 1", advice: "", params: ["\"qti\".\"ItemId\"", "text[]"], columns: [{ name: "tagItem", type: "\"qti\".\"tagItemRow\"" }] }, encode: (i) => R.kit.encode(64, (c) => [c.text(i.item, 34, ["item"]), c.array(i.tags, ["tags"], (v, c, q) => c.text(v, 1, q))]) } }, outcome: (rows) => R.kit.one(rows, (r) => R.kit.composite(R.kit.at(r, 0), (f) => ({ item: R.kit.narrow(R.wire.text(R.kit.at(f, 0)), isItemId), tags: R.wire.array(R.kit.at(f, 1)).map((e) => R.wire.text(e)) }))), refusals: [{ sqlstate: "23505", constraint: "Tag_pkey", id: "Tag.key", violating: { tag: "Detail", decode: R.kit.detailKeys } }] });
 
 export const measure: R.Read<MeasureInput, MeasureRow, "reader"> = R.frozen({ tag: "Read", name: "measure", roles: ["reader"], prepared: { statement: { name: "s_pj4ifzsxycmdyuw5sqnjszuspv2dn2nbkky2gsggbuogytputzfa", text: "SELECT 1", advice: "", params: ["\"qti\".\"shape\"", "numeric", "numeric"], columns: [{ name: "shape", type: "\"qti\".\"shape\"" }, { name: "area", type: "numeric" }, { name: "copies", type: "numeric" }] }, encode: (i) => R.kit.encode(128, (c) => [c.sumOf(i.shape, { Circle: (a, c) => [c.float8(a.radius, ["shape", "radius"])], Square: (a, c) => [c.int4(a.side, ["shape", "side"])], Dot: (_a, _c) => [] }), c.numeric(i.factor, 5, 2, ["factor"]), c.numericIntegral(i.copies, ["copies"])]) }, cardinality: "One", decode: (rows) => R.kit.one(rows, (r) => ({ shape: R.kit.sum(R.kit.at(r, 0), { Circle: (a) => ({ tag: "Circle", radius: R.wire.float8(R.kit.at(a, 0)) }), Square: (a) => ({ tag: "Square", side: R.wire.int4(R.kit.at(a, 0)) }), Dot: (_a) => ({ tag: "Dot" }) }), area: R.wire.numeric(R.kit.at(r, 1)), copies: R.wire.numericIntegral(R.kit.at(r, 2)) })) });
+
+export const byKind: R.Read<ByKindInput, ReadonlyArray<ByKindRow>, "reader"> = R.frozen({ tag: "Read", name: "byKind", roles: ["reader"], prepared: { statement: { name: "s_bxcnvzqncqy5qabh4klmekctqwvqv4c6n2vrvoc3sxj6ujswzisq", text: "SELECT 1", advice: "", params: ["\"qti\".\"Kind\""], columns: [{ name: "kind", type: "\"qti\".\"Kind\"" }, { name: "title", type: "text" }] }, encode: (i) => R.kit.encode(128, (c) => [c.handle(i.kind, { draft: 0, published: 2 }, ["kind"])]) }, cardinality: "Many", decode: (rows) => rows.map((r) => ({ kind: R.kit.handleOf(R.kit.at(r, 0), { "0": "draft", "2": "published" }), title: R.wire.text(R.kit.at(r, 1)) })) });
 
 export const loadItems: R.Load<LoadItemsInput, LoadItemsRow, never, "author"> = R.frozen({ tag: "Load", name: "loadItems", roles: ["author"], stagingTables: [{ copy: "COPY \"__grizzle_qti\".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq (\"id\", \"rank\") FROM STDIN (FORMAT binary)", columns: [{ name: "id", type: "\"qti\".\"ItemId\"" }, { name: "rank", type: "int8" }], encode: (i) => R.kit.copy(i.items, ["items"], 4096, (e, c) => [c.text(e.id, 34, ["items", "id"]), c.int8(e.rank, ["items", "rank"])]) }], calls: { author: { statement: { name: "s_wtydxheu2utmucbznuwm7mueozlazreo6dqtozjdri5nx7ldqpha", text: "SELECT 1", advice: "", params: [], columns: [{ name: "loadItems", type: "\"qti\".\"loadItemsRow\"" }] }, encode: R.kit.noParams } }, outcome: (rows) => R.kit.one(rows, (r) => R.kit.composite(R.kit.at(r, 0), (f) => ({ loaded: R.wire.int8(R.kit.at(f, 0)) }))), refusals: [] });
 

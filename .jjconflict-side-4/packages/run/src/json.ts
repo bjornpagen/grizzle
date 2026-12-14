@@ -47,6 +47,12 @@ export interface JsonCheck {
 	readonly money: (json: Json, path: Path) => string
 	readonly bytea: (json: Json, maxBytes: number, path: Path) => Uint8Array
 	readonly sha256: (json: Json, path: Path) => Uint8Array
+	/** An enumeration's handle, refused unless one of `codes`' keys. */
+	readonly handle: <H extends string>(
+		json: Json,
+		codes: Readonly<Record<H, number>>,
+		path: Path
+	) => H
 	readonly record: <A>(json: Json, path: Path, read: (e: JsonObject, c: JsonCheck) => A) => A
 	readonly array: <A>(
 		json: Json,
@@ -101,6 +107,12 @@ const base64Of = (json: Json, path: Path): Uint8Array => {
 	return bytes.toBase64() === text ? bytes : refuse(path, "base64 in its one spelling")
 }
 
+/** Whether a text is one of an enumeration's handles (a key of its codes). */
+const isHandleOf = <H extends string>(
+	codes: Readonly<Record<H, number>>,
+	text: string
+): text is H => Arr.some(Rec.keys(codes), (key) => key === text)
+
 const readerOf = (v: Checked): JsonCheck => {
 	const c: JsonCheck = {
 		at: (payload, path) =>
@@ -139,6 +151,10 @@ const readerOf = (v: Checked): JsonCheck => {
 		money: (json, path) => v.money(stringOf(json, path), path),
 		bytea: (json, maxBytes, path) => v.bytea(base64Of(json, path), maxBytes, path),
 		sha256: (json, path) => v.sha256(base64Of(json, path), path),
+		handle: <H extends string>(json: Json, codes: Readonly<Record<H, number>>, path: Path): H => {
+			const text = stringOf(json, path)
+			return isHandleOf(codes, text) ? text : refuse(path, "one of its enumeration's handles")
+		},
 		record: (json, path, read) => read(objectOf(json, path), c),
 		array: (json, path, read) =>
 			isArray(json) ? Arr.map(json.items, (e) => read(e, c)) : refuse(path, "an array"),

@@ -69,6 +69,7 @@ mutual
   jsonSchema (Record _ fs)       = objectSchema fs
   jsonSchema (Array w)           = obj [("type", JString "array"), ("items", jsonSchema w)]
   jsonSchema (Sum (a ::: as)) = obj [("oneOf", JArray (armSchema a :: armSchemas as))]
+  jsonSchema (Roster _ hs)       = obj [("type", JString "string"), ("enum", JArray (map (JString . snd) (forget hs)))]
 
   ||| A closed object schema: every member required, no other member.
   export

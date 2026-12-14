@@ -163,3 +163,81 @@ export const aRelationInputRefusesItsFirstRepeatedRowAndEncodesDistinctRows = pr
 		kills: []
 	}
 )
+
+type RosterFeature = "a live handle" | "a retired code" | "a foreign handle"
+
+/** A roster of up to six codes, some retired, and a handle or code drawn from it or outside it. */
+interface RosterCase {
+	readonly live: ReadonlyArray<readonly [number, string]>
+	readonly retired: ReadonlyArray<number>
+	readonly pick: number
+}
+
+/** A roster of three to six codes, the first live and the second retired, the rest either. */
+const rosterOf: Gen<Omit<RosterCase, "pick">> = (source) => {
+	const rest = source.draw(array(element([true, false] as const), { min: 1, max: 4 }))
+	const flags = [true, false, ...rest]
+	return {
+		live: Arr.flatMap(flags, (isLive, code) => (isLive ? [[code, `h${code}`] as const] : [])),
+		retired: Arr.flatMap(flags, (isLive, code) => (isLive ? [] : [code]))
+	}
+}
+
+const rosterGen: Gen<RosterCase> = (source) => {
+	const roster = source.draw(rosterOf)
+	const codes = roster.live.length + roster.retired.length
+	const which = source.draw(int(0, 3))
+	const at = source.draw(int(0, codes + 2))
+	const live = roster.live[at % roster.live.length]?.[0] ?? 0
+	const retired = roster.retired[at % roster.retired.length] ?? 1
+	return { ...roster, pick: which < 2 ? live : which === 2 ? retired : codes + (at % 3) }
+}
+
+/**
+ * An enumeration's handle crosses the wire by its roster code: an encoder writes a live handle's code and refuses any
+ * other text, the decoder reads a live code's handle, and a retired or unknown code is a defect, never a handle.
+ */
+export const anEnumerationsHandleIsItsLiveCodeAndNoOther = property.explore(rosterGen, {
+	needs: {},
+	situations: ["a live handle", "a retired code", "a foreign handle"] satisfies ReadonlyArray<
+		Reached<RosterFeature>
+	>,
+	check: (_, c: Case<RosterFeature>) => (r) =>
+		Effect.sync(() => {
+			const codes: Record<string, number> = Object.fromEntries(
+				Arr.map(r.live, ([code, h]) => [h, code])
+			)
+			const names: Record<string, string> = Object.fromEntries(
+				Arr.map(r.live, ([code, h]) => [String(code), h])
+			)
+			const handle = `h${r.pick}`
+			const encoded = kit.encode(64, (k) => k.handle(handle, codes, ["kind"]))
+			const live = Arr.some(r.live, ([code]) => code === r.pick)
+			if (live) {
+				c.note("a live handle")
+				assert.deepEqual(
+					encoded,
+					{ tag: "Encoded", value: String(r.pick) },
+					"a live handle encodes as its code"
+				)
+				assert.equal(kit.handleOf(String(r.pick), names), handle, "its code decodes as the handle")
+			} else {
+				c.note(Arr.contains(r.retired, r.pick) ? "a retired code" : "a foreign handle")
+				assert.deepEqual(
+					encoded,
+					{
+						tag: "InputRefused",
+						fault: { path: ["kind"], fault: "one of its enumeration's handles" }
+					},
+					"a handle no live code holds is refused"
+				)
+				assert.throws(
+					() => kit.handleOf(String(r.pick), names),
+					"a code no live handle holds is a defect"
+				)
+			}
+		}),
+	oracle: { kind: "second-implementation", name: "the roster's live codes as a list of pairs" },
+	kept: [],
+	kills: []
+})

@@ -64,6 +64,9 @@ data Wire : Type where
   Array : Wire -> Wire
   ||| A sum type: each arm's tag and fields.
   Sum : List1 (String, List (String, Wire)) -> Wire
+  ||| An enumeration's value: its handle on the wire, its roster code (a smallint of the roster's domain, `"schema"."name"`)
+  ||| in the database; each live handle with its code (Ddl.Roster's Codebook).
+  Roster : (domain : String) -> (handles : List1 (Nat, String)) -> Wire
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The Program JSON

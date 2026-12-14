@@ -163,6 +163,19 @@ measure =
     (prepared [(qtiType "shape"), tNumeric, tNumeric]
        [col "shape" (qtiType "shape"), col "area" tNumeric, col "copies" tNumeric] (everyMember input))
 
+||| An enumeration's value in the input and the result: its handle on the wire, its roster code (a retired code 1 left
+||| out) in the statement.
+kind : Wire
+kind = Roster "\"qti\".\"Kind\"" ((0, "draft") ::: [(2, "published")])
+
+byKind : Outcome ProgramSpec
+byKind =
+  let input = [FieldInput "kind" kind] in
+  mapOutcome (\st =>
+    MkProgramSpec (path DeclQuery "byKind") ir "byKind" input [("kind", kind), ("title", text 128)]
+      Columns 128 (ReadCase Many st) (readers ["reader"]))
+    (prepared [qtiType "Kind"] [col "kind" (qtiType "Kind"), col "title" tText] (everyMember input))
+
 ||| A load: one staging table streamed by COPY from its relation input, then the apply call (which binds nothing).
 loadInput : List InputMember
 loadInput = [RowsInput "items" "\"qti\".\"t_items\"" [("id", itemIdWire), ("rank", Scalar WInt8)]]
@@ -178,7 +191,7 @@ loadItems =
     (prepared [] [col "loadItems" (qtiType "loadItemsRow")] [])
 
 programs : Outcome (List ProgramSpec)
-programs = gatherAll id [nested, itemsAt, tagItem, measure, loadItems]
+programs = gatherAll id [nested, itemsAt, tagItem, measure, byKind, loadItems]
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The login: two roles, each its own claims

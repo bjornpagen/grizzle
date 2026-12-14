@@ -47,6 +47,15 @@ export interface MeasureRow {
 	readonly copies: bigint;
 }
 
+export interface ByKindInput {
+	readonly kind: "draft" | "published";
+}
+
+export interface ByKindRow {
+	readonly kind: "draft" | "published";
+	readonly title: string;
+}
+
 export interface LoadItemsInput {
 	readonly items: ReadonlyArray<{ readonly id: ItemId; readonly rank: bigint }>;
 }
@@ -71,6 +80,8 @@ export declare const itemsAt: R.Page<ItemsAtInput, ItemsAtRow, "Positioned", "re
 export declare const tagItem: R.Write<TagItemInput, TagItemRow, "Tag.key", "author">;
 
 export declare const measure: R.Read<MeasureInput, MeasureRow, "reader">;
+
+export declare const byKind: R.Read<ByKindInput, ReadonlyArray<ByKindRow>, "reader">;
 
 export declare const loadItems: R.Load<LoadItemsInput, LoadItemsRow, never, "author">;
 

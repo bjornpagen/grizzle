@@ -25,6 +25,7 @@ import Grizzle.Emit.Codecs
 import Grizzle.Emit.Js
 import Grizzle.Emit.Dts
 import Grizzle.Lower.Program
+import Grizzle.Ddl.Roster
 import Grizzle.Program
 import Grizzle.Sql.Ast
 import Grizzle.Name
@@ -81,7 +82,8 @@ filesOf c i =
                 andThen (proveAccess cs cp plans sp ls) (\proofs =>
                 andThen (spellingOf cs ls) (\spelling =>
                 andThen (planCatalogue cs ls proofs spelling) (\pc =>
-                mapOutcome (\lp => (cs, ls, spelling, lp)) (lowerPrograms cs ls spelling pc))))))))))) in
+                andThen (nextCodebook emptyCodebook cs) (\cb =>
+                mapOutcome (\lp => (cs, ls, spelling, lp)) (lowerPrograms cs ls cb spelling pc)))))))))))) in
   case lowered of
     Done (cs, ls, spelling, lp) =>
       let moduleO = andThen (moduleTypes lp.programs []) (\types =>

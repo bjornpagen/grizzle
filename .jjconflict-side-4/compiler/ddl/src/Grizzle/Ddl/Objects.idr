@@ -7,7 +7,7 @@ module Grizzle.Ddl.Objects
 -- width a CHECK; a text pattern every text matches (its search language holds every text, decided by Regex.Automata's
 -- includedIn from the empty pattern) constrains nothing and emits no CHECK. What it does not build yet it refuses at
 -- its node (NotImplemented), never a partial object: inclusions onto non-key targets, a text pattern some text fails,
--- fixed-precision numerics, computed attributes, stored derived relations, sum, enumeration, range, vector, search
+-- fixed-precision numerics, computed attributes, stored derived relations, sum, range, vector, search
 -- types, functions.
 
 import Data.List
@@ -114,9 +114,12 @@ byteaChecks : ByteBoundDesc -> List (String, CheckPred)
 byteaChecks BytesUnbounded  = []
 byteaChecks (BytesAtMost n) = [("bytes", ByteBoundCheck (integerToNat n.value))]
 
--- Every refinement type by name: its layer and its own path.
-Refinements : Type
-Refinements = TotalMap String (String, JsonPath, RefinementDesc)
+-- The schema's named types an attribute may be of: every refinement type by name (its layer and its own path) and
+-- every enumeration by name (its layer: its roster's domain, Ddl.Roster's, is `"<layer>"."<name>"`).
+record Refinements where
+  constructor MkNamedTypes
+  refinements : TotalMap String (String, JsonPath, RefinementDesc)
+  enumerations : TotalMap String String
 
 -- A base type and the checks it states. A refinement over a refinement is not built yet, so no chain (and no cycle)
 -- unfolds; a refinement's own unbuilt parts are refused once, at the refinement (domainOf).
@@ -141,14 +144,17 @@ resolveBase p (TypeSet _)                    = notYet p "a set-typed value"
 refinementQual : String -> String -> Outcome QualIdent
 refinementQual layer name = andThen (user layer) (\l => mapOutcome (\u => spellIn (UserSchema l) (UserRelation u)) (user name))
 
--- A column's type. A refinement resolves through its declaration, its base's checks named for the refinement; if the
--- refinement is not built (domainOf refuses it at its own node) the column adds no refusal of its own, so each fault
--- is reported once.
-resolve : {s : CheckedSchema} -> JsonPath -> ScalarTy -> Lookup CheckedText -> ByteBound -> Outcome Resolved
-resolve p (TyRefinement q) text bytes = case lookupDecl s DeclRefinement q.name of
-  Found d => case resolveBase (declAt d ++ [AtKey "base"]) (refinementBaseTy d) (refinementText d) bytes of
-    Done res => mapOutcome (\qi => { origin := FromRefinement qi } res) (refinementQual (schemaText q.schema) q.name)
-    Internal e => Internal e
+-- An attribute's type. A refinement resolves through its declaration; if its declaration is refused (domainOf
+-- refuses it at its own node) the attribute adds no refusal of its own, so each fault is reported once.
+resolve : Refinements -> JsonPath -> TypeDesc -> Outcome Resolved
+resolve rs p (TypeEnum n SubsetEvery) = case lookupMap n.text rs.enumerations of
+  Found layer => mapOutcome (\q => MkResolved (TyNamed q) [] FromAttributeType) (refinementQual layer n.text)
+  Missing => ice ("a checked enumeration not declared: " ++ n.text)
+resolve rs p (TypeEnum _ (SubsetSome _)) = notYet p "an attribute admitting only some of an enumeration's handles"
+resolve rs p (TypeRefinement n) = case lookupMap n.text rs.refinements of
+  Found (layer, rp, r) => case (r.check, resolveBase (rp ++ [AtKey "base"]) r.base) of
+    (CheckNone, Done res) => mapOutcome (\q => { origin := FromRefinement q } res) (refinementQual layer n.text)
+    (CheckNone, Internal e) => Internal e
     _ => Done (MkResolved (TyBuiltin TText) [] FromAttributeType)
   Missing => ice ("a checked refinement type not declared: " ++ q.name)
 resolve p t text bytes = resolveBase p t text bytes
@@ -347,25 +353,33 @@ relationObjects render tc sp r = case definition r of
     Found (Stored _)   => notYet (declAt r) "a stored derived relation"
     Found (Computed _) => Done ([], [])
     Found (Elided _)   => Done ([], [])
-    Missing            => ice ("a derived relation storage did not decide: " ++ (declName r).name)
-  _ => mapOutcome (\(t, fks) => ([t], fks)) (baseTable render tc r)
+    Missing            => ice ("a derived relation storage did not decide: " ++ r.name.text)
 
--- What the catalogue declares that this module does not build yet, refused at its node.
-unbuilt : CheckedSchema -> List (Outcome ())
-unbuilt s =
-  map (\d => notYet (declAt d) "an enumeration type") (declarations s DeclEnumeration)
-    ++ map (\d => notYet (declAt d) "a sum type") (declarations s DeclSum)
-    ++ map (\d => notYet (declAt d) "a declared function") (declarations s DeclFunction)
+-- What a layer declares that this module does not build yet, refused at its node.
+unbuilt : JsonPath -> SchemaDesc -> List (Outcome ())
+unbuilt p s =
+  map (\(j, _) => notYet (p ++ [AtKey "sums", AtIndex j]) "a sum type") (indexed s.sums)
+    ++ map (\(j, _) => notYet (p ++ [AtKey "functions", AtIndex j]) "a declared function") (indexed s.functions)
 
-||| Every DDL object of the schema itself, typed by kind, read from the checked catalogue; a construct not built yet is
-||| refused at its node.
+layerObjects : CheckedSchema -> TupleChecks -> ComputedSqls -> StoragePlan -> Refinements -> (Nat, SchemaDesc)
+            -> Outcome (List SqlIdent, List DomainObj, List TableObj, List ForeignKeyObj)
+layerObjects cs tc cc sp rs (i, s) =
+  let p = layerPath i
+      unbuiltO = gather (map (mapOutcome (const (the (List ()) []))) (unbuilt p s))
+      domainsO = gather (map (\(j, r) => mapOutcome (\d => [d]) (domainOf (p ++ [AtKey "refinements", AtIndex j]) s.name.text r)) (indexed s.refinements))
+      relsO = gather (map (\(j, r) => mapOutcome (\x => [x]) (relationObjects cs tc cc sp rs s.name.text (p ++ [AtKey "relations", AtIndex j]) r)) (indexed s.relations)) in
+  andThen (both unbuiltO (both domainsO relsO)) (\(_, ds, rels) =>
+    mapOutcome (\l => ([spell (UserSchema l)], ds, concatMap fst rels, concatMap snd rels)) (userAt (p ++ [AtKey "name"]) s.name.text))
+
+||| Every DDL object of the schema itself, typed by kind; a construct not built yet is refused at its node.
 export
-schemaObjects : CheckedSchema -> CatalogRender -> TupleChecks -> IndexPlan -> StoragePlan -> Outcome SchemaObjects
-schemaObjects cs render tc ip sp =
-  let unbuiltO = gather (map (mapOutcome (const (the (List ()) []))) (unbuilt cs))
-      schemasO = traverseO (\d => mapOutcome (spell . UserSchema) (userAt (declAt d ++ [AtKey "name"]) (declName d).name)) (declarations cs DeclSchema)
-      domainsO = traverseO domainOf (declarations cs DeclRefinement)
-      relsO = traverseO (relationObjects render tc sp) (declarations cs DeclRelation) in
-  andThen (both unbuiltO (both schemasO (both domainsO relsO))) (\(_, schs, ds, rels) =>
-  mapOutcome (\ixs => MkSchemaObjects schs ds (concatMap fst rels) (concatMap snd rels) (concat ixs))
+schemaObjects : CheckedSchema -> TupleChecks -> ComputedSqls -> IndexPlan -> StoragePlan -> Outcome SchemaObjects
+schemaObjects cs tc cc ip sp =
+  let layers = indexed (neToList (checkedDesc cs).schemas)
+      rs = MkNamedTypes
+             (mapFromList (concatMap (\(i, s) => map (\(j, r) => (r.name.text, (s.name.text, layerPath i ++ [AtKey "refinements", AtIndex j], r))) (indexed s.refinements)) layers))
+             (mapFromList (concatMap (\(_, s) => map (\e => (e.name.text, s.name.text)) s.enumerations) layers)) in
+  andThen (gather (map (\l => mapOutcome (\x => [x]) (layerObjects cs tc cc sp rs l)) layers)) (\parts =>
+  mapOutcome (\ixs => MkSchemaObjects (concatMap (\(a, _, _, _) => a) parts) (concatMap (\(_, b, _, _) => b) parts)
+                        (concatMap (\(_, _, c, _) => c) parts) (concatMap (\(_, _, _, d) => d) parts) (concat ixs))
     (traverseO (indexOf cs) ip.indexes))

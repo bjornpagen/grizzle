@@ -9,7 +9,7 @@ import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
  * pattern.
  */
 import type { regex } from "arkregex"
-import { Array as Arr, Data, Option, String as Str } from "effect"
+import { Array as Arr, Data, Option, Record as Rec, String as Str } from "effect"
 import type {
 	BidirectionalFrom,
 	Cells,
@@ -54,6 +54,15 @@ export const narrow = <T extends string>(text: string, domain: (text: string) =>
 	}
 	throw wire.unreadable("a domain column's text is its domain's")
 }
+
+/**
+ * An enumeration's handle, by its roster code's text (`names` the roster's live handles by their codes' texts): a code
+ * no live handle holds is a defect (the roster's domain admits only live codes).
+ */
+export const handleOf = <H extends string>(cell: string, names: Readonly<Record<string, H>>): H =>
+	Option.getOrThrowWith(Rec.get(names, cell), () =>
+		wire.unreadable(`the roster code ${cell} names no live handle`)
+	)
 
 /** The one row of a read of cardinality One, decoded: no row or more than one is a defect of the module. */
 export const one = <A>(rows: ReadonlyArray<Cells>, decode: (row: Cells) => A): A => {
@@ -330,6 +339,15 @@ export interface Check {
 	/** Bytes, at most `maxBytes`, bound in binary. */
 	readonly bytea: (value: Uint8Array, maxBytes: number, path: ReadonlyArray<string>) => Uint8Array
 	readonly sha256: (value: Uint8Array, path: ReadonlyArray<string>) => Uint8Array
+	/**
+	 * An enumeration's handle as its roster code's text (`codes` its live handles' codes), refused unless it is one of
+	 * them.
+	 */
+	readonly handle: <H extends string>(
+		value: H,
+		codes: Readonly<Record<H, number>>,
+		path: ReadonlyArray<string>
+	) => string
 	/** Bytes as their text form (`\x` hex), for a field of a literal. */
 	readonly byteaText: (value: Uint8Array, maxBytes: number, path: ReadonlyArray<string>) => string
 	/** A digest as its text form (`\x` hex), for a field of a literal. */
@@ -469,6 +487,14 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 		money: v.money,
 		bytea: v.bytea,
 		sha256: v.sha256,
+		handle: (value, codes, path) => {
+			const text = Option.match(Rec.get(codes, value), {
+				onNone: () => refuse(path, "one of its enumeration's handles"),
+				onSome: (code) => String(code)
+			})
+			v.charge(text.length, path)
+			return text
+		},
 		byteaText: (value, maxBytes, path) => keyPart.bytea(v.bytea(value, maxBytes, path)),
 		sha256Text: (value, path) => keyPart.sha256(v.sha256(value, path)),
 		record: (fields) => literal(wire.recordLiteral, fields, []),

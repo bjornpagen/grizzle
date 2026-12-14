@@ -117,6 +117,7 @@ mutual
   wireType (Record _ fs)  = TRecord (fieldTypes fs)
   wireType (Array w)      = TArray (wireType w)
   wireType (Sum (a ::: as)) = TUnion (armType a ::: armTypes as)
+  wireType (Roster _ hs)  = TUnion (map (TLitString . snd) hs)
 
   export
   fieldTypes : List (String, Wire) -> List TsField
@@ -164,6 +165,7 @@ readScalar (Domain d w) = case readScalar w of
 readScalar (Record _ _) = NotScalar "composite"
 readScalar (Array _)    = NotScalar "array"
 readScalar (Sum _)      = NotScalar "sum"
+readScalar (Roster _ _) = NotScalar "enumeration"
 
 ||| A scalar's tag in every kit (Grizzle.Emit.Runtime): `c.int8`, `R.wire.int8`, `R.kit.keyPart.int8`, `R.json.of.int8`.
 public export
@@ -202,6 +204,17 @@ wireKind (Domain _ b) = wireKind b
 wireKind (Record _ _) = "record"
 wireKind (Array _)    = "array"
 wireKind (Sum _)      = "sum"
+wireKind (Roster d _) = "enumeration " ++ d
+
+||| A roster's live handles by their codes' texts (`R.kit.handleOf`'s names): `{ "0": "a", "2": "c" }`.
+export
+handleNames : List1 (Nat, String) -> TsExpr
+handleNames hs = EObject (map (\(c, h) => (show c, EString h)) (forget hs))
+
+||| A roster's live codes by their handles (`c.handle`'s codes): `{ a: 0, c: 2 }`.
+export
+handleCodes : List1 (Nat, String) -> TsExpr
+handleCodes hs = EObject (map (\(c, h) => (h, natExpr c)) (forget hs))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Decoders: a row's text cells to fixed-shape object literals
@@ -246,6 +259,7 @@ mutual
   readCell (Array w)        cell =
     ECall (EProp (ERun WireArray [cell]) "map") [EArrow [param "e"] (readCell w (local "e"))]
   readCell (Sum (a ::: as)) cell = ERun KitSum [cell, EObject (armReader a :: armReaders as)]
+  readCell (Roster _ hs)    cell = ERun KitHandleOf [cell, handleNames hs]
 
   ||| The members of `fields`, member n read from cell n of `row` (an expression of `Cells`).
   export
@@ -370,6 +384,7 @@ mutual
     EKit MArray
       [v, pathExpr p, EKitArrow [param "v"] UsesKit [param "q"] (writeParam InLiteral w (local "v") (Under (param "q") []))]
   writeParam _ (Sum (a ::: as)) v p = EKit MSumOf [v, EObject (armWriter p a :: armWriters p as)]
+  writeParam _ (Roster _ hs)    v p = EKit (MHandle EncodeNotCopy) [v, handleCodes hs, pathExpr p]
 
   ||| A composite's fields, each in a literal, its path the composite's and the field's name.
   public export
@@ -567,6 +582,7 @@ mutual
   jsonRead src (Array w) v p = EKit JArray [v, strings p, EKitArrow [param "e"] UsesKit [] (jsonRead src w (local "e") p)]
   jsonRead src (Sum (a ::: as)) v p = EKit JSum [v, strings p, EObject (jsonArm src p a :: jsonArms src p as)]
   jsonRead _ (Scalar s) v p = writeScalar JsonKit JsonNotCopy (ScalarOf s) v (Static p)
+  jsonRead _ (Roster _ hs) v p = EKit {k = JsonKit} (MHandle JsonNotCopy) [v, handleCodes hs, strings p]
 
   ||| The members of a JSON object `e` (the kit's element parameter) read as `fs`, each path under `p`.
   export
@@ -596,6 +612,7 @@ mutual
   jsonWrite (Scalar s)     v = ERun (JsonOf (Fixed (fixedOf s))) [v]
   jsonWrite (Text _)       v = ERun (JsonOf ReadText) [v]
   jsonWrite (Bytea _)      v = ERun (JsonOf ReadBytea) [v]
+  jsonWrite (Roster _ _)   v = ERun (JsonOf ReadText) [v]
 
   export
   jsonFields : List (String, Wire) -> TsExpr -> List TsExpr
@@ -963,6 +980,7 @@ mutual
   refinementsOf acc (Scalar _)     = acc
   refinementsOf acc (Text _)       = acc
   refinementsOf acc (Bytea _)      = acc
+  refinementsOf acc (Roster _ _)   = acc
 
   export
   fieldRefinements : Refinements -> List (String, Wire) -> Refinements
@@ -1012,6 +1030,7 @@ mutual
   paramTextBytes (Record _ fs)  = 2 + fieldTextBytes fs
   paramTextBytes (Array _)      = 2
   paramTextBytes (Sum _)        = 2
+  paramTextBytes (Roster _ _)   = 5   -- a code is a smallint of at least 0
 
   fieldTextBytes : List (String, Wire) -> Nat
   fieldTextBytes [] = 0
@@ -1089,6 +1108,7 @@ mutual
   armShadowsTag (Scalar _)    = False
   armShadowsTag (Text _)      = False
   armShadowsTag (Bytea _)     = False
+  armShadowsTag (Roster _ _)  = False
 
   export
   fieldsShadowTag : List (String, Wire) -> Bool
