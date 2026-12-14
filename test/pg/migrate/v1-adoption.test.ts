@@ -218,10 +218,19 @@ const carriedInPlace = (
 			)
 		}
 	}
+	/** The pin's data tables, by OID: every table but the internals grizzle keeps beside the data, each named under the
+	 * lead `__` (its ledger, whose rows record every folder, the adoption's among them; its sessions and proofs). */
+	const data = new Set(
+		Arr.map(
+			Arr.filter(before.held, (h) => h.kind === "table" && !Str.includes(".__")(h.name)),
+			(h) => h.oid
+		)
+	)
+	assert.ok(data.size > 0, "the pin installed data tables")
 	assert.deepEqual(
-		Arr.filter(after.rows, ([oid]) => Arr.some(before.rows, ([o]) => o === oid)),
-		before.rows,
-		"every table the pin installed holds the rows it held"
+		Arr.filter(after.rows, ([oid]) => data.has(oid)),
+		Arr.filter(before.rows, ([oid]) => data.has(oid)),
+		"every data table the pin installed holds the rows it held"
 	)
 }
 
