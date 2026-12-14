@@ -99,11 +99,6 @@ sideReads : CheckRows s r -> List Nat
 sideReads EveryRow = []
 sideReads (PickedRows _ cs) = nub (map columnPos (neToList cs))
 
-||| A relation's keys as heading positions, primary first: the one position space the probes and the delta read.
-export
-keyPositions : (r : Decl s DeclRelation) -> NonEmpty (NonEmpty Nat)
-keyPositions r = neMap (\k => neMap columnPos (keyColumns k)) (keys r)
-
 -- Reading the checker's set-wise inclusion over the slots ------------------------------------------------------
 
 ice : String -> Outcome a

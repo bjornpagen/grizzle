@@ -667,6 +667,11 @@ export
 primaryKey : (r : Decl s DeclRelation) -> NonEmpty (Column s r)
 primaryKey r = columnsFrom r (relEntry r).primary
 
+||| Each of a relation's keys as its columns' heading positions, the primary key first.
+export
+keyPositions : (r : Decl s DeclRelation) -> NonEmpty (NonEmpty Nat)
+keyPositions r = neMap (\k => neMap columnPos (keyColumns k)) (keys r)
+
 ||| Keys over a selection: empty until a partial unique index enforces one (Keys.declaredKey declines them).
 export
 conditionalKeys : (r : Decl s DeclRelation) -> List (KeyEntry s r)
