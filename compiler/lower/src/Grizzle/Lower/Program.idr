@@ -258,6 +258,9 @@ plainWire env _ (MkWireType (TyEnum d) _ _) = let q = env.speller.slotName d in 
     [] => ice (WasEmpty (EmptyOf MCodebookEntry) (SubjectDecl (MkDeclPath DeclEnumeration q)))
   Missing => ice (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration q))))
 plainWire _ p (MkWireType (TyRefinement _) _ _) = notYet p NestedRefinement
+-- a caller pattern travels as its source's text (NFC, of no byte bound): the write function admits it, a read's statement
+-- compiles it under its mode
+plainWire _ _ (MkWireType (TyPattern _) _ _) = Done (Text (MkTextFacts (boundOfBytes NoByteBound) CheckNfc))
 plainWire _ p _ = notYet p TypeWireUnlowered
 
 ||| A refinement type's wire: a domain over its base's wire (a refinement over a refinement is not built).
