@@ -7,4 +7,4 @@ opts = "--total"
 sourcedir = "src"
 main = WatchRun
 executable = grizzle-watch-test
-modules = WatchRun
+modules = WatchRun, WatchAppendCases

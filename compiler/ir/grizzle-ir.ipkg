@@ -65,4 +65,5 @@ modules = Grizzle.Name,
           Grizzle.Check.Contract,
           Grizzle.Check.Installation,
           Grizzle.Check.Watch,
+          Grizzle.Watch.Append,
           Grizzle.Check.Published

@@ -20,6 +20,7 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Check.Watch
+import WatchAppendCases
 
 %default total
 
@@ -198,6 +199,15 @@ bothWatched text = case decodeInputBytes (bytesFromUtf8 text) of
 covering
 main : IO ()
 main = do
+  args <- getArgs
+  case (drop 1 args, appendStatements) of
+    (["print-appends"], Right ss) => do
+      traverse_ (\(n, s) => putStrLn (n ++ "\t" ++ s)) ss
+      exitSuccess
+    (["print-appends"], Left why) => do
+      putStrLn ("FAIL " ++ why)
+      exitFailure
+    _ => pure ()
   Right raw <- readFile "../../core/test/desc-corpus/e2e-v1-0.desc"
     | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); exitFailure
   let text = withWatches raw
@@ -211,7 +221,7 @@ main = do
         , ("a watch of a read calling an immutable function (built here: no description builds one yet) reads no relation",
             callWatched "immutable" text, "closed rows only | watched: ")
         , ("a watch of a read calling a stable function (built here) is refused GZ0224", callWatched "stable" text, "refused GZ0224")
-        , ("a watch of a read projecting the transaction time is refused GZ0223 (built here: no description builds one yet)", clockWatched text, "refused GZ0223") ]
+        , ("a watch of a read projecting the transaction time is refused GZ0223 (built here: no description builds one yet)", clockWatched text, "refused GZ0223") ] ++ appendCases
   results <- traverse (\(l, got, want) => do
                let ok = got == want
                putStrLn ((if ok then "ok   " else "FAIL ") ++ l ++ (if ok then "" else "\n     want " ++ want ++ "\n     got  " ++ got))
