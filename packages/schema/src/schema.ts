@@ -13,7 +13,7 @@
 
 import { allReadingAs, readingAs, recordAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
-import { type ReadLayer, type RuleBody, runRule } from "#schema/query.ts"
+import { noParams, type ReadLayer, type RuleBody, runRule } from "#schema/query.ts"
 import {
 	type HeadShape,
 	isVar,
@@ -47,12 +47,12 @@ import {
 	type Member,
 	type Order,
 	memberPlacement,
-	memberReading,
-	type Placement,
 	nonEmptyOf,
 	type Refusal,
 	refusedLowering,
 	refusedWhen,
+	foreignContexts,
+	foreignFields,
 	type Row,
 	rowOfHeading,
 	type SchemaInfo,
@@ -63,6 +63,7 @@ import {
 	valued,
 	writingOf
 } from "#schema/value.ts"
+import { compareCodePoints } from "#schema/wire.ts"
 
 // ---------------------------------------------------------------------------------------------------------------
 // Option values
@@ -304,12 +305,15 @@ export const sum = <const N extends string>(
 
 const member = (
 	kind: DeclKindOf,
-	placement: Placement,
+
 	name: string,
 	span: SourceSpan,
 	refusals: ReadonlyArray<Refusal>,
 	lowering: Lowering<Lowered>
-): Member => ({ member: true, decl: declInfo(kind, placement, name, span, refusals, lowering) })
+): Member => ({
+	member: true,
+	decl: declInfo(kind, memberPlacement, name, span, refusals, lowering)
+})
 
 /** How a relation is written: insert-only, mutable within a lock group, or not at all (a derived or constant relation). */
 export type Mode = "insertOnly" | "mutable" | "derived"
@@ -369,7 +373,7 @@ const relationValue = <N extends string, H extends Heading, M extends Mode>(
 	name: N,
 	heading: H,
 	mode: M,
-	placement: Placement,
+
 	key: (row: Row<H>) => ReadonlyArray<Field<Ty, string>>,
 	refusals: ReadonlyArray<Refusal>,
 	definition: Lowering<(entries: HeadingOf) => D.Definition>
@@ -387,11 +391,12 @@ const relationValue = <N extends string, H extends Heading, M extends Mode>(
 		key: k.attributes.filter((a): a is keyof H & string => Object.hasOwn(heading, a)),
 		relations: [name],
 		reads: [],
+		contexts: [],
 		refusals: [],
 		source: (l) => ({ kind: "relation", name: l.ref(self) }),
 		decl: declInfo(
 			"relation",
-			placement,
+			memberPlacement,
 			name,
 			span,
 			[...h.refusals, ...k.refusals, ...refusals],
@@ -439,7 +444,6 @@ export const relation = <const N extends string, const H extends Heading>(
 		name,
 		heading,
 		"insertOnly",
-		memberPlacement,
 		key,
 		[],
 		baseLowering(() => ({ kind: "insertOnly", clock: { kind: "own" } }))
@@ -457,7 +461,6 @@ export const relationUnder = <const N extends string, const H extends Heading>(
 		name,
 		heading,
 		"insertOnly",
-		memberPlacement,
 		key,
 		[],
 		baseLowering((l) => ({ kind: "insertOnly", clock: { kind: "group", lockGroup: l.ref(group) } }))
@@ -475,7 +478,6 @@ export const mutable = <const N extends string, const H extends Heading>(
 		name,
 		heading,
 		"mutable",
-		memberPlacement,
 		key,
 		[],
 		baseLowering((l) => ({ kind: "mutable", lockGroup: l.ref(group) }))
@@ -512,13 +514,12 @@ const derivedColumns = (
 	return { heading, refusals }
 }
 
-const derivedValue = <N extends string, LN extends string, Tags extends object>(
+const derivedValue = <N extends string, Tags extends object>(
 	span: SourceSpan,
 	name: N,
 	body: Projected<Tags>,
 	key: (row: Row<DerivedHeading<Tags>>) => ReadonlyArray<Field<Ty, string>>,
-	refusals: ReadonlyArray<Refusal>,
-	layer: ReadLayer<LN>
+	refusals: ReadonlyArray<Refusal>
 ): Relation<N, DerivedHeading<Tags>, "derived"> => {
 	const columns = derivedColumns(body.head, span, name)
 	const heading: DerivedHeading<Tags> = recordOf(Object.entries(columns.heading))
@@ -527,7 +528,6 @@ const derivedValue = <N extends string, LN extends string, Tags extends object>(
 		name,
 		heading,
 		"derived",
-		memberReading(layer.info),
 		key,
 		[...body.refusals, ...columns.refusals, ...refusals],
 		thenLower(body.rule, (l, rule) => (entries: HeadingOf) => ({
@@ -539,44 +539,37 @@ const derivedValue = <N extends string, LN extends string, Tags extends object>(
 }
 
 /**
- * `g.derivedRelation("Kind1", Base, (r) => ...)`: the tuples of a rule over `layer`, a layer below the one that lists
- * it. Its heading is its projection's; its key the one the engine proves of its body, refused where the body proves
- * none or several (then `g.derivedRelationKeyed` states it).
+ * The rule of a derived relation or a denial reads relations of any layer in tsc (a member cannot name the layer
+ * that lists it); describing refuses a relation the listing layer does not reach, naming both (desc-of.ts, GZ0105).
  */
-export const derivedRelation = <const N extends string, LN extends string, Tags extends object>(
+type MemberRule<Tags> = RuleBody<string, Record<never, never>, Tags>
+
+/**
+ * `g.derivedRelation("OutlineRoots", (r) => ...)`: the tuples of a rule. Its heading is its projection's; its key the
+ * one the engine proves of its body, refused where the body proves none or several (then `g.derivedRelationKeyed`
+ * states it).
+ */
+export const derivedRelation = <const N extends string, Tags extends object>(
 	name: N,
-	layer: ReadLayer<LN>,
-	body: RuleBody<LN, Record<never, never>, Tags>
+	body: MemberRule<Tags>
 ): Relation<N, DerivedHeading<Tags>, "derived"> => {
 	const span = here()
-	return derivedValue(
-		span,
-		name,
-		runRule({}, body),
-		() => [],
-		[
-			{
-				code: "GZ0108",
-				span,
-				message: `derived relation ${name}'s key is inferred by the engine, which the description cannot state yet: state it with g.derivedRelationKeyed`
-			}
-		],
-		layer
-	)
+	return derivedValue(span, name, runRule(noParams.scope, body), () => [], [
+		{
+			code: "GZ0108",
+			span,
+			message: `derived relation ${name}'s key is inferred by the engine, which the description cannot state yet: state it with g.derivedRelationKeyed`
+		}
+	])
 }
 
 /** A derived relation whose key its author states, among the keys its body proves. */
-export const derivedRelationKeyed = <
-	const N extends string,
-	LN extends string,
-	Tags extends object
->(
+export const derivedRelationKeyed = <const N extends string, Tags extends object>(
 	name: N,
-	layer: ReadLayer<LN>,
-	body: RuleBody<LN, Record<never, never>, Tags>,
+	body: MemberRule<Tags>,
 	key: KeyOf<DerivedHeading<Tags>>
 ): Relation<N, DerivedHeading<Tags>, "derived"> =>
-	derivedValue(here(), name, runRule({}, body), key, [], layer)
+	derivedValue(here(), name, runRule(noParams.scope, body), key, [])
 
 /** A constant relation's tuple: each attribute a value of its type. */
 export type ConstantTuple<H extends Heading> = { readonly [K in keyof H]: Valued<H[K]["ty"]> }
@@ -589,14 +582,17 @@ export const constant = <const N extends string, const H extends Heading>(
 	tuples: ReadonlyArray<ConstantTuple<H>>
 ): Relation<N, H, "derived"> => {
 	const span = here()
-	const attributes = Object.keys(heading)
+	// The values heading is a set: written in canonical order, each tuple's values moved with it (desc.ts `values`).
+	const ordered: H = recordAs(
+		Object.fromEntries(Object.entries(heading).toSorted(([a], [b]) => compareCodePoints(a, b)))
+	)
+	const attributes = Object.keys(ordered)
 	const cells = tuples.map((t) => attributes.map((a): Valued<Ty> | undefined => t[a]))
 	return relationValue(
 		span,
 		name,
-		heading,
+		ordered,
 		"derived",
-		memberPlacement,
 		key,
 		[
 			...cells.flatMap((row) => row.flatMap((c) => (c === undefined ? [] : c.refusals))),
@@ -645,7 +641,6 @@ export const lockGroup = <const N extends string>(
 		name,
 		...member(
 			"lockGroup",
-			memberPlacement,
 			name,
 			span,
 			h.refusals,
@@ -709,7 +704,6 @@ const fnDecl = (
 ): Member =>
 	member(
 		"function",
-		memberPlacement,
 		name,
 		span,
 		[...Object.values(args).flatMap((t) => t.refusals), ...refusals],
@@ -819,6 +813,7 @@ export const relationFn = <
 				relations: [],
 				heading: returns,
 				reads: allReadingAs(terms),
+				contexts: [],
 				refusals: terms.flatMap((t) => t.refusals),
 				source: (l) => ({ kind: "call", function: l.ref(decl), args: argumentsOf(args, given, l) })
 			}
@@ -852,7 +847,6 @@ export const claims = <const N extends string, const C extends Heading>(
 	const h = headingOf(attributes, span, `claims ${name}`)
 	const decl = member(
 		"claims",
-		memberPlacement,
 		name,
 		span,
 		h.refusals,
@@ -893,7 +887,6 @@ export interface Constraint extends Member {
 const constraintValue = (
 	name: string,
 	disclosure: Disclosure,
-	placement: Placement,
 	span: SourceSpan,
 	refusals: ReadonlyArray<Refusal>,
 	rule: Lowering<(l: Lower) => D.ConstraintRule>
@@ -901,7 +894,6 @@ const constraintValue = (
 	name,
 	...member(
 		"constraint",
-		placement,
 		name,
 		span,
 		refusals,
@@ -985,7 +977,14 @@ export const on = <H extends Heading, const Ts extends readonly [SideTerm, ...Ar
 	return {
 		relation: r,
 		tys: recordAs(ts.map((t) => t.ty)),
-		refusals: [...named.refusals, ...selected.where.flatMap((w) => w.refusals)],
+		refusals: [
+			...named.refusals,
+			...selected.where.flatMap((w) => [
+				...w.refusals,
+				...foreignFields(w, r.row, span, `the selection of ${r.name}`)
+			]),
+			...foreignContexts(selected.where, [], span, `the selection of ${r.name}`)
+		],
 		lower: {
 			kind: "lowers",
 			lower: () => (l) => ({
@@ -1007,7 +1006,6 @@ export const key = (name: string, disclosure: Disclosure, side: AnySide): Constr
 	constraintValue(
 		name,
 		disclosure,
-		memberPlacement,
 		here(),
 		side.refusals,
 		thenLower(sideLower(side), (_, s) => (l: Lower): D.ConstraintRule => ({
@@ -1032,7 +1030,6 @@ export const inclusion = <
 	return constraintValue(
 		name,
 		disclosure,
-		memberPlacement,
 		here(),
 		[...from.refusals, ...to.refusals],
 		f.kind === "lowers" && t.kind === "lowers"
@@ -1055,30 +1052,32 @@ export const tupleConstraint = <H extends Heading>(
 	relation: Relation<string, H, Mode>,
 	predicate: (row: Row<H>) => Expr<Bool, never>
 ): Constraint => {
+	const span = here()
 	const p = predicate(relation.row)
 	return constraintValue(
 		name,
 		disclosure,
-		memberPlacement,
-		here(),
-		p.refusals,
+		span,
+		[
+			...p.refusals,
+			...foreignFields(p, relation.row, span, `tuple constraint ${name}`),
+			...foreignContexts([p], [], span, `tuple constraint ${name}`)
+		],
 		always((l) => ({ kind: "tuple", relation: l.ref(relation), predicate: p.expr(l) }))
 	)
 }
 
-/** A denial constraint: a rule over `layer` (below the one that lists it) whose tuples, its violations, are none. */
-export const denialConstraint = <LN extends string, Tags extends object>(
+/** A denial constraint: a rule whose tuples, its violations, are none. */
+export const denialConstraint = <Tags extends object>(
 	name: string,
 	disclosure: Disclosure,
-	layer: ReadLayer<LN>,
-	violations: RuleBody<LN, Record<never, never>, Tags>
+	violations: MemberRule<Tags>
 ): Constraint => {
 	const span = here()
-	const body = runRule({}, violations)
+	const body = runRule(noParams.scope, violations)
 	return constraintValue(
 		name,
 		disclosure,
-		memberReading(layer.info),
 		span,
 		body.refusals,
 		thenLower(body.rule, (_, rule) => (): D.ConstraintRule => ({
@@ -1097,7 +1096,6 @@ export const firstWriterWinsKey = (
 	constraintValue(
 		name,
 		disclosure,
-		memberPlacement,
 		here(),
 		[],
 		always((l) => ({ kind: "firstWriterWinsKey", relation: l.ref(relation) }))
@@ -1115,7 +1113,6 @@ export const denseSequence = <H extends Heading>(
 	return constraintValue(
 		name,
 		disclosure,
-		memberPlacement,
 		span,
 		attributesNamed(relation.row, [f], span, `dense sequence ${name}`).refusals,
 		always((l) => ({ kind: "denseSequence", relation: l.ref(relation), attribute: f.attribute }))
@@ -1151,7 +1148,6 @@ export const sequence = (
 	constraintValue(
 		name,
 		disclosure,
-		memberPlacement,
 		here(),
 		[...member.refusals, ...of.refusals],
 		thenLower(sideLower(member), (_, m) => (l: Lower): D.ConstraintRule => ({
@@ -1179,7 +1175,6 @@ export const hierarchy = <H extends Heading>(
 	return constraintValue(
 		name,
 		disclosure,
-		memberPlacement,
 		span,
 		[...member.refusals, ...of.refusals, ...r.refusals],
 		rs.kind === "nonEmpty"

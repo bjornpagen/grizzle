@@ -5,66 +5,65 @@
 
 import * as g from "@bjornpagen/grizzle-schema"
 
-export const Shop = g.schema("Shop")
-
-export const Sku = Shop.refinement("Sku", g.str.bytes(32))
-export const Product = Shop.relation("Product", { sku: Sku, name: g.str.bytes(120) }, ["sku"])
-export const Review = Shop.relation(
+const Sku = g.refinement("Sku", g.str.bytes(32))
+const Product = g.relation("Product", { sku: Sku, name: g.str.bytes(120) }, (p) => [p.sku])
+const Review = g.relation(
 	"Review",
 	{ sku: Sku, author: g.str.bytes(64), body: g.str.bytes(400) },
-	["sku", "author"]
+	(r) => [r.sku, r.author]
 )
-export const reviewedProduct = Shop.inclusion(
+const reviewedProduct = g.inclusion(
 	"reviewedProduct",
-	"hidden",
-	g.cols(Review, "sku"),
-	g.cols(Product, "sku")
+	g.hidden,
+	g.on(Review, (r) => [r.sku]),
+	g.on(Product, (p) => [p.sku])
 )
 
+export const Shop = g.schema("Shop", [Product, Review], [reviewedProduct])
+
 /** Every product. */
-export const products = Shop.query("products", (q) => {
-	const p = q.atom(Product)
-	return { sku: p.sku, name: p.name }
+export const products = g.query("products", Shop).rule((r) => {
+	const { p } = r.vars({ p: Product })
+	return r.atom(Product, { sku: p.sku, name: p.name }).project({ sku: p.sku, name: p.name })
 })
 
 /** The reviews of one product. */
-export const reviewsOf = Shop.query("reviewsOf", (q) => {
-	const r = q.atom(Review)
-	q.select(g.eq(r.sku, q.param("sku", Sku)))
-	return { author: r.author, body: r.body }
-})
+export const reviewsOf = g
+	.query("reviewsOf", Shop)
+	.params({ sku: Sku })
+	.rule((r, p) => {
+		const { v } = r.vars({ v: Review })
+		return r
+			.atom(Review, { sku: v.sku, author: v.author, body: v.body })
+			.select(g.eq(v.sku, p.sku))
+			.project({ author: v.author, body: v.body })
+	})
 
 /** Adds products; a product whose sku is taken is refused by Product's key. */
-export const addProducts = Shop.updateProgram(
-	"addProducts",
-	"call",
-	(u) => [u.insert(Product).fromInput("products")],
-	[]
-)
+export const addProducts = g
+	.updateProgram("addProducts", Shop, g.call)
+	.params({ products: g.tuplesOf(Product) })
+	.changes((u, p) => [u.insert(Product, p.products)], [])
 
 /** Adds reviews; a review of no product is refused by reviewedProduct. */
-export const addReviews = Shop.updateProgram(
-	"addReviews",
-	"call",
-	(u) => [u.insert(Review).fromInput("reviews")],
-	[]
-)
+export const addReviews = g
+	.updateProgram("addReviews", Shop, g.call)
+	.params({ reviews: g.tuplesOf(Review) })
+	.changes((u, p) => [u.insert(Review, p.reviews)], [])
 
-export const Clerk = Shop.principal(
+export const clerk = g.principal(
 	"clerk",
+	Shop,
 	[],
 	[products, reviewsOf],
 	[addProducts, addReviews],
 	[],
 	[]
 )
-export const clerkReadsProducts = Shop.readPolicy(Clerk, Product, ["sku", "name"], g.allTuples)
-export const clerkAddsProducts = Shop.insertPolicy(Clerk, Product, g.allTuples)
-export const clerkReadsReviews = Shop.readPolicy(
-	Clerk,
-	Review,
-	["sku", "author", "body"],
-	g.allTuples
-)
-export const clerkAddsReviews = Shop.insertPolicy(Clerk, Review, g.allTuples)
-export const Till = Shop.loginRole("till", [Clerk], 10, 1_000)
+export const policies = [
+	g.readPolicy(clerk, Product, (p) => [p.sku, p.name], g.allTuples),
+	g.insertPolicy(clerk, Product, g.allTuples),
+	g.readPolicy(clerk, Review, (r) => [r.sku, r.author, r.body], g.allTuples),
+	g.insertPolicy(clerk, Review, g.allTuples)
+]
+export const till = g.loginRole("till", Shop, [clerk], 10, 1_000)

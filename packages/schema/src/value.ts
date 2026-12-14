@@ -63,14 +63,19 @@ export interface FieldType<T extends Ty> extends Refused {
 	readonly type: (l: Lower) => D.Type
 }
 
+/** How a base attribute is written other than by its caller: a database stamp, a computed attribute, a position. */
+export type WriteKind = "transactionTime" | "stamp" | "computed" | "position"
+
 /** A base attribute's type and how it is written: an attribute its caller writes is its FieldType alone. */
-export interface BaseField<T extends Ty> extends FieldType<T> {
+export interface BaseField<T extends Ty, W extends WriteKind> extends FieldType<T> {
+	readonly writeKind: W
 	readonly writing: (l: Lower) => D.Writing
 }
 
 export type Heading = Readonly<Record<string, FieldType<Ty>>>
 
-export const isBaseField = (spec: FieldType<Ty>): spec is BaseField<Ty> => "writing" in spec
+export const isBaseField = (spec: FieldType<Ty>): spec is BaseField<Ty, WriteKind> =>
+	"writing" in spec
 
 export const writingOf = (spec: FieldType<Ty>, l: Lower): D.Writing =>
 	isBaseField(spec) ? spec.writing(l) : { kind: "caller" }
@@ -94,13 +99,16 @@ export interface VarRef<V extends string> {
 
 /**
  * An expression of type tag `T` reading the logical variables `V` (never: none). `vars` is the runtime list of what
- * it reads, so `V` is no phantom structural typing could drop, and `outers` the nested relations whose parent
- * attributes it reads.
+ * it reads, so `V` is no phantom structural typing could drop; `contexts` the scopes of what it reads beyond its row
+ * and variables (a program's parameters, a nested relation's parent), each the scope object it was made in, so a
+ * read of another program's parameter or of a parent it is not nested in is refused; `fields` the row fields it reads
+ * (value.ts Row), so a constructor over one relation refuses another relation's field.
  */
 export interface Expr<T extends Ty, V extends string> extends Refused {
 	readonly ty: T
 	readonly vars: ReadonlyArray<VarRef<V>>
-	readonly outers: ReadonlyArray<object>
+	readonly contexts: ReadonlyArray<object>
+	readonly fields: ReadonlyArray<Field<Ty, string>>
 	readonly expr: (l: Lower) => D.Expr
 }
 
@@ -120,7 +128,8 @@ export const expr = <T extends Ty, V extends string>(
 	ty,
 	expr: build,
 	vars: operands.flatMap((o) => o.vars),
-	outers: operands.flatMap((o) => o.outers),
+	contexts: operands.flatMap((o) => o.contexts),
+	fields: operands.flatMap((o) => o.fields),
 	refusals: [...operands.flatMap((p) => p.refusals), ...others.flatMap((p) => p.refusals), ...own]
 })
 
@@ -150,13 +159,24 @@ export const rowOfHeading = <H extends Heading>(
 ): Row<H> =>
 	rowOf(
 		heading,
-		Object.fromEntries(
-			Object.entries(heading).map(([a, t]): readonly [string, Field<Ty, string>] => [
-				a,
-				{ ...leaf(t.ty, leafOf(a)), attribute: a }
-			])
-		)
+		Object.fromEntries(Object.entries(heading).map(([a, t]) => [a, fieldOf(t.ty, a, leafOf(a))]))
 	)
+
+/** A field: its leaf, reading itself. */
+const fieldOf = (ty: Ty, attribute: string, node: D.Expr): Field<Ty, string> => {
+	const fields: Array<Field<Ty, string>> = []
+	const field: Field<Ty, string> = {
+		ty,
+		attribute,
+		expr: () => node,
+		vars: [],
+		contexts: [],
+		fields,
+		refusals: []
+	}
+	fields.push(field)
+	return field
+}
 
 /** A value: an expression and its Value, where a value is needed (tuples of a constant relation, `in` lists). */
 export interface Valued<T extends Ty> extends Expr<T, never> {
@@ -173,7 +193,8 @@ export const valued = <T extends Ty>(
 	value,
 	expr: (l) => ({ kind: "literal", value: value(l) }),
 	vars: [],
-	outers: [],
+	contexts: [],
+	fields: [],
 	refusals
 })
 
@@ -217,23 +238,18 @@ export type Lowered =
  */
 export type DeclKindOf = D.DeclKind | "constraint" | "policy" | "watch" | "psqlLogin"
 
-/** What a member reads by a rule: nothing, or a layer. */
-export type MemberReads =
-	| { readonly kind: "nothing" }
-	| { readonly kind: "layer"; readonly layer: SchemaInfo }
-
 /**
  * Where a declaration's node goes in the description:
  * - `member`: a relation, constraint, lock group, function or claims record, in the layer whose list holds it (a
- *   member two layers list is GZ0104; one no layer lists but a reader reaches is GZ0105). A derived relation or a
- *   denial constraint also reads a layer (`reads`), which must lie strictly below the layer that lists it;
+ *   member two layers list is GZ0104; one no layer lists but a reader reaches is GZ0105; a relation a member reads
+ *   that its listing layer does not reach is GZ0105);
  * - `type`: a refinement, enumeration or sum, in the lowest layer whose declarations reach it (one two unrelated
  *   layers reach is refused, naming both);
  * - `reads`: a query, update program or access declaration, in the layer it names as its argument;
  * - `layer`: a schema layer itself.
  */
 export type Placement =
-	| { readonly kind: "member"; readonly reads: MemberReads }
+	| { readonly kind: "member" }
 	| { readonly kind: "type" }
 	| { readonly kind: "reads"; readonly layer: SchemaInfo }
 	| { readonly kind: "layer"; readonly info: SchemaInfo }
@@ -292,11 +308,7 @@ export const lowers = (lower: (l: Lower) => Lowered): Lowering<Lowered> => ({
 
 export const refusedLowering: Lowering<Lowered> = { kind: "refused" }
 
-export const memberPlacement: Placement = { kind: "member", reads: { kind: "nothing" } }
-export const memberReading = (layer: SchemaInfo): Placement => ({
-	kind: "member",
-	reads: { kind: "layer", layer }
-})
+export const memberPlacement: Placement = { kind: "member" }
 export const typePlacement: Placement = { kind: "type" }
 
 export const isDecl = (v: unknown): v is Decl =>
@@ -374,3 +386,41 @@ export const thenLower = <A, B>(x: Lowering<A>, f: (l: Lower, a: A) => B): Lower
 	const lower = x.lower
 	return { kind: "lowers", lower: (l) => f(l, lower(l)) }
 }
+
+/**
+ * The refusals of `e` reading a field of a row other than `row` (`what` names the constructor): a predicate, a guard or
+ * a computed attribute reads only its own relation's tuple.
+ */
+export const foreignFields = (
+	e: { readonly fields: ReadonlyArray<Field<Ty, string>> },
+	row: object,
+	span: SourceSpan,
+	what: string
+): ReadonlyArray<Refusal> => {
+	const own = new Set<unknown>(Object.values(row))
+	return e.fields.flatMap((f) =>
+		refusedWhen(
+			!own.has(f),
+			"GZ0103",
+			span,
+			`${what} reads ${f.attribute}, an attribute of another relation`
+		)
+	)
+}
+
+/** The refusals of `reads` reading a context (a parameter, a parent) outside `allowed`, `what` naming the reader. */
+export const foreignContexts = (
+	reads: ReadonlyArray<{ readonly contexts: ReadonlyArray<object> }>,
+	allowed: ReadonlyArray<object>,
+	span: SourceSpan,
+	what: string
+): ReadonlyArray<Refusal> =>
+	reads.some((r) => r.contexts.some((c) => !allowed.includes(c)))
+		? [
+				{
+					code: "GZ0103",
+					span,
+					message: `${what} reads another program's parameter or the parent of a nested relation it is not nested in`
+				}
+			]
+		: []

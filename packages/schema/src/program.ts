@@ -4,6 +4,7 @@
  * psql logins, watches and endpoints. Every option is a value (`g.call`, `g.GET`, `g.guarded`), never a string.
  */
 
+import { recordAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
 import {
 	type Finish,
@@ -11,10 +12,13 @@ import {
 	type ParamSpec,
 	type Params,
 	type ParamsOf,
+	type ReadScope,
 	paramsOf,
 	type Read,
 	type ReadLayer,
 	readOf,
+	relationParam,
+	type RelationParamType,
 	type RelExpr,
 	type RelationParam,
 	type RuleBody,
@@ -26,6 +30,7 @@ import { type Joins, joinsOf } from "#schema/rule.ts"
 import type { AnyRelation, Claims, Constraint, Relation } from "#schema/schema.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
+	type BaseField,
 	type Bool,
 	type Decl,
 	type DeclInfo,
@@ -35,6 +40,7 @@ import {
 	type Field,
 	type Heading,
 	here,
+	isBaseField,
 	type Lower,
 	type Lowered,
 	type Lowering,
@@ -43,11 +49,14 @@ import {
 	type Refusal,
 	refusedLowering,
 	refusedWhen,
+	foreignContexts,
+	foreignFields,
 	type Row,
 	rowOfHeading,
 	type SchemaInfo,
 	thenLower,
-	type Ty
+	type Ty,
+	type WriteKind
 } from "#schema/value.ts"
 
 const reads = (
@@ -77,7 +86,11 @@ export interface QueryProgram extends Program {
 export interface QueryStart<N extends string> {
 	readonly params: <const P extends Readonly<Record<string, ParamSpec>>>(
 		params: P
-	) => { readonly rule: <Tags extends object>(body: RuleBody<N, P, Tags>) => Rules<N, P, Tags, QueryProgram> }
+	) => {
+		readonly rule: <Tags extends object>(
+			body: RuleBody<N, P, Tags>
+		) => Rules<N, P, Tags, QueryProgram>
+	}
 	readonly rule: <Tags extends object>(
 		body: RuleBody<N, Record<never, never>, Tags>
 	) => Rules<N, Record<never, never>, Tags, QueryProgram>
@@ -109,7 +122,11 @@ const queryStart = <N extends string>(
 		})
 	const start = <P>(params: Params<P>) => ({
 		rule: <Tags extends object>(body: RuleBody<N, P, Tags>) =>
-			rulesOf<N, P, Tags, QueryProgram>(params.terms, runRule(params.terms, body), finishing(params))
+			rulesOf<N, P, Tags, QueryProgram>(
+				params.scope,
+				runRule(params.scope, body),
+				finishing(params)
+			)
 	})
 	return {
 		params: (p) => start(paramsOf(p, span)),
@@ -143,7 +160,9 @@ export interface Change {
 
 /** A change with guards: `.where((row, j) => pred)` adds a guard over each tuple written, a conjunct. */
 export interface GuardedChange<N extends string, H extends Heading> extends Change {
-	readonly where: (guard: (row: Row<H>, joins: Joins<N>) => Expr<Bool, never>) => GuardedChange<N, H>
+	readonly where: (
+		guard: (row: Row<H>, joins: Joins<N>) => Expr<Bool, never>
+	) => GuardedChange<N, H>
 }
 
 /** A read-back: a read the program answers with after its changes. */
@@ -154,9 +173,7 @@ export interface ReadBack {
 }
 
 /** A change's tuples: a relation parameter of the program, or a rule's. */
-export type Tuples<N extends string, P> =
-	| RelationParam<Heading>
-	| RuleBody<N, P, object>
+export type Tuples<N extends string, P> = RelationParam<Heading> | RuleBody<N, P, object>
 
 type Writable = "insertOnly" | "mutable"
 
@@ -181,6 +198,34 @@ export interface Update<N extends string, P> {
 	readonly readBack: (name: string, read: (q: Read<N, P>) => RelExpr<object>) => ReadBack
 }
 
+/** A heading's attributes its caller writes: every attribute but those written otherwise (a stamp, computed, ...). */
+export type CallerHeading<H extends Heading> = {
+	readonly [K in keyof H as H[K] extends BaseField<Ty, WriteKind> ? never : K]: H[K]
+}
+
+/**
+ * `g.tuplesOf(Product)`: a relation parameter of the tuples an insert, put or update writes to `r`, its heading the
+ * attributes `r`'s caller writes.
+ */
+export const tuplesOf = <H extends Heading>(
+	r: Relation<string, H, Writable>
+): RelationParamType<CallerHeading<H>> =>
+	relationParam(
+		recordAs<CallerHeading<H>>(
+			Object.fromEntries(Object.entries(r.heading).filter(([, spec]) => !isBaseField(spec)))
+		)
+	)
+
+/** `g.keysOf(Product)`: a relation parameter of the keys a delete removes from `r`. */
+export const keysOf = <H extends Heading>(
+	r: Relation<string, H, "mutable">
+): RelationParamType<Pick<H, (typeof r.key)[number]>> =>
+	relationParam(
+		recordAs<Pick<H, (typeof r.key)[number]>>(
+			Object.fromEntries(Object.entries(r.heading).filter(([a]) => r.key.some((k) => k === a)))
+		)
+	)
+
 /** A key or inclusion constraint a program's changes may raise, answered as the named success arm, not refused. */
 export interface ExpectedOutcome {
 	readonly constraint: Constraint
@@ -203,10 +248,7 @@ export interface UpdateStart<N extends string> {
 	readonly params: <const P extends Readonly<Record<string, ParamSpec>>>(
 		params: P
 	) => {
-		readonly changes: (
-			body: ProgramBody<N, P>,
-			expected: ReadonlyArray<ExpectedOutcome>
-		) => Program
+		readonly changes: (body: ProgramBody<N, P>, expected: ReadonlyArray<ExpectedOutcome>) => Program
 	}
 	readonly changes: (
 		body: ProgramBody<N, Record<never, never>>,
@@ -216,7 +258,7 @@ export interface UpdateStart<N extends string> {
 
 const isChange = (item: Change | ReadBack): item is Change => "change" in item
 
-const updateOf = <N extends string, P>(params: ParamsOf<P>): Update<N, P> => {
+const updateOf = <N extends string, P>(scope: ReadScope<P>): Update<N, P> => {
 	const changeOf =
 		(op: D.ChangeOp) =>
 		<H extends Heading>(r: Relation<N, H, Writable>, tuples: Tuples<N, P>): GuardedChange<N, H> => {
@@ -233,26 +275,39 @@ const updateOf = <N extends string, P>(params: ParamsOf<P>): Update<N, P> => {
 								kind: "expr",
 								body: { kind: "rules", arms: [rule] }
 							}))
-						}))(runRule(params, tuples))
+						}))(runRule(scope, tuples))
 			const row = rowOfHeading(r.heading, (attribute) => ({ kind: "row", attribute }))
-			const guarded = (guards: ReadonlyArray<Expr<Bool, never>>): GuardedChange<N, H> => ({
-				refusals: [...t.refusals, ...guards.flatMap((g) => g.refusals)],
+			const guarded = (
+				guards: ReadonlyArray<Expr<Bool, never>>,
+				guardRefusals: ReadonlyArray<Refusal>
+			): GuardedChange<N, H> => ({
+				refusals: [...t.refusals, ...guards.flatMap((g) => g.refusals), ...guardRefusals],
 				change: thenLower(t.tuples, (l, ts) =>
 					l.spanned(
 						{ op, relation: l.ref(r), tuples: ts, guards: guards.map((g) => g.expr(l)) },
 						span
 					)
 				),
-				where: (guard) => guarded([...guards, guard(row, joinsOf<N>())])
+				where: (guard) => {
+					const g = guard(row, joinsOf<N>())
+					return guarded(
+						[...guards, g],
+						[
+							...guardRefusals,
+							...foreignFields(g, row, here(), `a guard of ${r.name}`),
+							...foreignContexts([g], scope.allowed, here(), `a guard of ${r.name}`)
+						]
+					)
+				}
 			})
-			return guarded([])
+			return guarded([], [])
 		}
 	return {
 		insert: changeOf("insert"),
 		put: changeOf("put"),
 		update: changeOf("update"),
 		delete: changeOf("delete"),
-		readBack: (name, read) => ({ name, span: here(), readBack: read(readOf<N, P>(params)) })
+		readBack: (name, read) => ({ name, span: here(), readBack: read(readOf<N, P>(scope)) })
 	}
 }
 
@@ -265,7 +320,7 @@ const updateStart = <N extends string>(
 	const program =
 		<P>(params: Params<P>) =>
 		(body: ProgramBody<N, P>, expected: ReadonlyArray<ExpectedOutcome>): Program => {
-			const items = body(updateOf<N, P>(params.terms), params.terms)
+			const items = body(updateOf<N, P>(params.scope), params.scope.terms)
 			const changes = items.filter(isChange)
 			const readBacks = items.filter((i): i is ReadBack => !isChange(i))
 			const lowered = nonEmptyOf(
@@ -295,7 +350,9 @@ const updateStart = <N extends string>(
 						),
 						...expected.flatMap((e, i) =>
 							refusedWhen(
-								expected.some((o, j) => j < i && (o.arm === e.arm || o.constraint === e.constraint)),
+								expected.some(
+									(o, j) => j < i && (o.arm === e.arm || o.constraint === e.constraint)
+								),
 								"GZ0104",
 								span,
 								`update program ${name} names the arm ${JSON.stringify(e.arm)} or its constraint twice`
@@ -316,7 +373,10 @@ const updateStart = <N extends string>(
 											reads: readsLowered.map((r) =>
 												l.spanned({ name: r.name, body: r.lower(l) }, r.span)
 											),
-											expected: expected.map((e) => ({ constraint: l.ref(e.constraint), arm: e.arm }))
+											expected: expected.map((e) => ({
+												constraint: l.ref(e.constraint),
+												arm: e.arm
+											}))
 										},
 										span
 									)
@@ -403,7 +463,9 @@ export type PolicyTuples<H extends Heading> =
 	  }
 
 export const allTuples: { readonly kind: "all" } = { kind: "all" }
-export const tuplesWhere = <P>(predicate: P): { readonly kind: "where"; readonly predicate: P } => ({
+export const tuplesWhere = <P>(
+	predicate: P
+): { readonly kind: "where"; readonly predicate: P } => ({
 	kind: "where",
 	predicate
 })
@@ -413,7 +475,7 @@ export interface Policy extends Decl {
 	readonly policy: true
 }
 
-const tuplesOf = <H extends Heading>(
+const policyTuplesOf = <H extends Heading>(
 	r: Relation<string, H, "insertOnly" | "mutable" | "derived">,
 	tuples: PolicyTuples<H>
 ): { readonly refusals: ReadonlyArray<Refusal>; readonly lower: (l: Lower) => D.PolicyTuples } => {
@@ -422,7 +484,11 @@ const tuplesOf = <H extends Heading>(
 	}
 	const predicate = tuples.predicate(r.row, joinsOf())
 	return {
-		refusals: predicate.refusals,
+		refusals: [
+			...predicate.refusals,
+			...foreignFields(predicate, r.row, here(), `a policy over ${r.name}`),
+			...foreignContexts([predicate], [], here(), `a policy over ${r.name}`)
+		],
 		lower: (l) => ({ kind: "where", predicate: predicate.expr(l) })
 	}
 }
@@ -489,7 +555,7 @@ export const readPolicy = <H extends Heading>(
 	using: PolicyTuples<H>
 ): Policy => {
 	const span = here()
-	const u = tuplesOf(r, using)
+	const u = policyTuplesOf(r, using)
 	const as = attributeList(r, attributes, span)
 	return policyValue(principal, r, span, [...u.refusals, ...as.refusals], {
 		kind: "lowers",
@@ -502,7 +568,7 @@ export const insertPolicy = <H extends Heading>(
 	r: Relation<string, H, "insertOnly" | "mutable">,
 	check: PolicyTuples<H>
 ): Policy => {
-	const c = tuplesOf(r, check)
+	const c = policyTuplesOf(r, check)
 	return policyValue(principal, r, here(), c.refusals, {
 		kind: "lowers",
 		lower: () => (l) => ({ kind: "insert", check: c.lower(l) })
@@ -517,8 +583,8 @@ export const updatePolicy = <H extends Heading>(
 	check: PolicyTuples<H>
 ): Policy => {
 	const span = here()
-	const u = tuplesOf(r, using)
-	const c = tuplesOf(r, check)
+	const u = policyTuplesOf(r, using)
+	const c = policyTuplesOf(r, check)
 	const as = attributeList(r, attributes, span)
 	return policyValue(principal, r, span, [...u.refusals, ...c.refusals, ...as.refusals], {
 		kind: "lowers",
@@ -536,7 +602,7 @@ export const deletePolicy = <H extends Heading>(
 	r: Relation<string, H, "mutable">,
 	using: PolicyTuples<H>
 ): Policy => {
-	const u = tuplesOf(r, using)
+	const u = policyTuplesOf(r, using)
 	return policyValue(principal, r, here(), u.refusals, {
 		kind: "lowers",
 		lower: () => (l) => ({ kind: "delete", using: u.lower(l) })
@@ -675,7 +741,12 @@ export interface Tool {
 	readonly ui: D.Tool["ui"]
 }
 
-export const tool = (program: Program, title: string, confirm: D.Confirm, ui: D.Tool["ui"]): Tool => ({
+export const tool = (
+	program: Program,
+	title: string,
+	confirm: D.Confirm,
+	ui: D.Tool["ui"]
+): Tool => ({
 	program,
 	title,
 	confirm,
@@ -697,7 +768,10 @@ export const appView = (resource: string, visibility: D.Visibility): D.Tool["ui"
 	resource,
 	visibility
 })
-export const viewless = (visibility: D.Visibility): D.Tool["ui"] => ({ kind: "viewless", visibility })
+export const viewless = (visibility: D.Visibility): D.Tool["ui"] => ({
+	kind: "viewless",
+	visibility
+})
 
 /** `g.mcp("qti", Qti, "QTI items", Web, Author, "...", g.appsReadAndWrite, tools, resources)`. */
 export const mcp = (

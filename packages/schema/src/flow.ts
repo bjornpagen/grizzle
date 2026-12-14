@@ -565,12 +565,8 @@ export interface FlowDeclaration {
 	readonly pauseHandles: ReadonlyArray<Usable>
 }
 
-/** A flow of `schema`. */
-export const flow = (
-	layer: ReadLayer<string>,
-	name: string,
-	f: FlowDeclaration
-): Decl => {
+/** `den.flow("import", Qti, {...})`: a flow, placed in the layer it reads. */
+export const flow = (name: string, layer: ReadLayer<string>, f: FlowDeclaration): Decl => {
 	const span = here()
 	const refusals = [
 		...all(f.tasks),

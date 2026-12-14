@@ -79,9 +79,19 @@ export type ParamsOf<P> = {
 const isRelationParam = (spec: ParamSpec): spec is RelationParamType<Heading> =>
 	"relationParam" in spec
 
-/** A program's parameters: their terms and sources, and their declarations. */
-export interface Params<P> {
+/**
+ * What a read's rules may read beside their variables: the program's parameters, and the contexts their terms may
+ * name (the parameters' own scope, the parents of the nested relations the rule is in); a term of another context is
+ * refused (value.ts foreignContexts).
+ */
+export interface ReadScope<P> {
 	readonly terms: ParamsOf<P>
+	readonly allowed: ReadonlyArray<object>
+}
+
+/** A program's parameters: the scope its reads read them in, and their declarations. */
+export interface Params<P> {
+	readonly scope: ReadScope<P>
 	readonly lower: (l: Lower) => ReadonlyArray<D.Param>
 	readonly refusals: ReadonlyArray<Refusal>
 }
@@ -90,6 +100,7 @@ export const paramsOf = <P extends Readonly<Record<string, ParamSpec>>>(
 	params: P,
 	span: SourceSpan
 ): Params<P> => {
+	const owner = {}
 	const entries = Object.entries(params)
 	const refusals: Array<Refusal> = []
 	const terms = Object.fromEntries(
@@ -103,6 +114,7 @@ export const paramsOf = <P extends Readonly<Record<string, ParamSpec>>>(
 					relations: [],
 					heading: spec.relationParam,
 					reads: [],
+					contexts: [owner],
 					refusals: [],
 					source: () => ({ kind: "relationParam", name })
 				}
@@ -110,13 +122,14 @@ export const paramsOf = <P extends Readonly<Record<string, ParamSpec>>>(
 			}
 			const term: Param<Ty> = {
 				...expr(spec.ty, () => ({ kind: "param", name }), [], [], []),
+				contexts: [owner],
 				param: name
 			}
 			return [name, term]
 		})
 	)
 	return {
-		terms: recordAs(terms),
+		scope: { terms: recordAs(terms), allowed: [owner] },
 		refusals,
 		lower: (l) =>
 			entries.flatMap(([name, spec]): ReadonlyArray<D.Param> => {
@@ -132,7 +145,11 @@ export const paramsOf = <P extends Readonly<Record<string, ParamSpec>>>(
 }
 
 /** No parameters: a derived relation's body, a denial's violations. */
-export const noParams: Params<Record<never, never>> = { terms: {}, lower: () => [], refusals: [] }
+export const noParams: Params<Record<never, never>> = {
+	scope: { terms: {}, allowed: [] },
+	lower: () => [],
+	refusals: []
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Layers as rules read them
@@ -151,12 +168,12 @@ export type RuleBody<N extends string, P, Tags> = (
 
 /** Runs a rule body in a fresh scope. */
 export const runRule = <N extends string, P, Tags>(
-	params: ParamsOf<P>,
+	scope: ReadScope<P>,
 	body: RuleBody<N, P, Tags>
 ): Projected<Tags> => {
 	const span = here()
-	const { rule, joins } = ruleOf<N>(ruleScope(span), span)
-	return body({ ...rule, ...joins }, params)
+	const { rule, joins } = ruleOf<N>(ruleScope(span), span, scope.allowed)
+	return body({ ...rule, ...joins }, scope.terms)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -182,7 +199,8 @@ const outerOf = <Tags extends object>(tags: Tags, owner: object): Outer<Tags> =>
 					ty,
 					attribute,
 					vars: [],
-					outers: [owner],
+					contexts: [owner],
+					fields: [],
 					refusals: [],
 					expr: () => ({ kind: "outer", attribute })
 				}
@@ -220,12 +238,20 @@ export interface Read<N extends string, P> {
 }
 
 /** The stages of a read, each holding `X` beside it (a query's declaration): rules, nested relations, order, take. */
-export type Rules<N extends string, P, Tags extends object, X extends object> = Nested<N, P, Tags, X> & {
+export type Rules<N extends string, P, Tags extends object, X extends object> = Nested<
+	N,
+	P,
+	Tags,
+	X
+> & {
 	/** Another arm of the union: its projection's tags must be this one's. */
 	readonly rule: (body: RuleBody<N, P, Tags>) => Rules<N, P, Tags, X>
 }
 
-export type Nested<N extends string, P, Tags extends object, X extends object> = Ordered<Tags, X> & {
+export type Nested<N extends string, P, Tags extends object, X extends object> = Ordered<
+	Tags,
+	X
+> & {
 	/**
 	 * Nested relations, by name: each child a read with the parent's parameters, its parent's attributes as terms,
 	 * `g.many` or `g.one`.
@@ -293,7 +319,7 @@ const ordered = <Tags extends object, X extends object>(
 })
 
 const nested = <N extends string, P, Tags extends object, X extends object>(
-	params: ParamsOf<P>,
+	scope: ReadScope<P>,
 	e: RelExpr<Tags>,
 	finish: Finish<X>
 ): Nested<N, P, Tags, X> => ({
@@ -303,7 +329,11 @@ const nested = <N extends string, P, Tags extends object, X extends object>(
 		const owner = {}
 		const outer = outerOf(e.tags, owner)
 		const made = Object.entries(children).map(
-			([name, child]) => [name, child(readOf<N, P>(params), outer)] as const
+			([name, child]) =>
+				[
+					name,
+					child(readOf<N, P>({ terms: scope.terms, allowed: [...scope.allowed, owner] }), outer)
+				] as const
 		)
 		const refusals = [
 			...e.refusals,
@@ -318,7 +348,7 @@ const nested = <N extends string, P, Tags extends object, X extends object>(
 			)
 		]
 		return nested(
-			params,
+			scope,
 			relExprOf(
 				e.tags,
 				refusals,
@@ -366,7 +396,7 @@ const bothLower = <A, B, C>(
 
 /** A union of rules, its first arm `first`, each stage holding what `finish` builds of it. */
 export const rulesOf = <N extends string, P, Tags extends object, X extends object>(
-	params: ParamsOf<P>,
+	scope: ReadScope<P>,
 	first: Projected<Tags>,
 	finish: Finish<X>
 ): Rules<N, P, Tags, X> => {
@@ -383,7 +413,7 @@ export const rulesOf = <N extends string, P, Tags extends object, X extends obje
 				: { kind: "refused" }
 		return {
 			...nested(
-				params,
+				scope,
 				relExprOf(
 					first.tags,
 					arms.flatMap((a) => a.refusals),
@@ -391,15 +421,15 @@ export const rulesOf = <N extends string, P, Tags extends object, X extends obje
 				),
 				finish
 			),
-			rule: (b) => make([...rest, runRule(params, b)])
+			rule: (b) => make([...rest, runRule(scope, b)])
 		}
 	}
 	return make([])
 }
 
-/** A read with no declaration of its own (a nested relation's child), over `params`. */
-export const readOf = <N extends string, P>(params: ParamsOf<P>): Read<N, P> => ({
-	rule: (body) => rulesOf(params, runRule(params, body), () => ({}))
+/** A read with no declaration of its own (a nested relation's child), in `scope`. */
+export const readOf = <N extends string, P>(scope: ReadScope<P>): Read<N, P> => ({
+	rule: (body) => rulesOf(scope, runRule(scope, body), () => ({}))
 })
 
 export type { Aggregate, HeadShape, TagsOf }

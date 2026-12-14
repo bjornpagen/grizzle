@@ -168,7 +168,7 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 			appendAll(
 				refusals,
 				other === undefined
-					? [...m.decl.refusals, ...readsBelow(m.decl, s)]
+					? m.decl.refusals
 					: [
 							{
 								code: "GZ0104",
@@ -205,24 +205,6 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 	return refusals.length > 0
 		? { kind: "refused", refusals: refusals.map((r) => located(root, r)) }
 		: { kind: "described", inputs }
-}
-
-/** A derived relation's or denial's refusal where the layer its rule reads is not strictly below the layer listing it. */
-const readsBelow = (info: DeclInfo, listing: SchemaInfo): ReadonlyArray<Refusal> => {
-	const p = info.placement
-	if (p.kind !== "member" || p.reads.kind === "nothing") {
-		return []
-	}
-	const below = new Set(listing.bases.flatMap((b) => [...closureOf(b, new Set())]))
-	return below.has(p.reads.layer.name)
-		? []
-		: [
-				{
-					code: "GZ0105",
-					span: info.span,
-					message: `${info.kind} ${info.name} reads schema ${p.reads.layer.name}, which is not below schema ${listing.name}, the layer listing it`
-				}
-			]
 }
 
 /** Two declarations of one kind and name, refused (constraints, policies, watches and psql logins aside). */
@@ -290,7 +272,8 @@ const inputOf = (
 	const layers = layersOf(top, refusals)
 	const inLayers = new Set(layers.map((s) => s.name))
 	const closures = new Map(layers.map((s) => [s.name, closureOf(s, new Set())]))
-	const reaches = (from: SchemaInfo, to: string): boolean => closures.get(from.name)?.has(to) ?? false
+	const reaches = (from: SchemaInfo, to: string): boolean =>
+		closures.get(from.name)?.has(to) ?? false
 	const readers = new Set(
 		found.readers.flatMap((r) =>
 			r.info.placement.kind === "reads" && inLayers.has(r.info.placement.layer.name) ? [r.info] : []
@@ -327,7 +310,11 @@ const inputOf = (
 			const p = info.placement
 			const unreached = (layer: SchemaInfo): void => {
 				if (!inLayers.has(layer.name)) {
-					refuse("GZ0105", at, `${info.kind} ${info.name} belongs to schema ${layer.name}, no layer of ${top.name}`)
+					refuse(
+						"GZ0105",
+						at,
+						`${info.kind} ${info.name} belongs to schema ${layer.name}, no layer of ${top.name}`
+					)
 				} else if (holder.kind === "layer" && !reaches(holder.layer, layer.name)) {
 					refuse(
 						"GZ0105",
@@ -340,7 +327,11 @@ const inputOf = (
 				case "member": {
 					const s = found.placed.get(info)
 					if (s === undefined) {
-						refuse("GZ0105", at, `${info.kind} ${info.name} is listed by no schema: list it in its layer`)
+						refuse(
+							"GZ0105",
+							at,
+							`${info.kind} ${info.name} is listed by no schema: list it in its layer`
+						)
 					} else {
 						unreached(s)
 					}
@@ -351,7 +342,11 @@ const inputOf = (
 					break
 				case "reads":
 					if (!found.readers.some((r) => r.info === info)) {
-						refuse("GZ0105", at, `${info.kind} ${info.name} is referenced but no schema module exports it`)
+						refuse(
+							"GZ0105",
+							at,
+							`${info.kind} ${info.name} is referenced but no schema module exports it`
+						)
 					} else {
 						unreached(p.layer)
 					}
@@ -394,7 +389,7 @@ const inputOf = (
 	)
 	// Named types: each lowered once (what it reaches, reached too), then placed in the lowest layer reaching it.
 	const typeNodes = new Map<DeclInfo, ReadonlyArray<Lowered>>()
-	for (let next = [...typeReach.keys()].find((t) => !typeNodes.has(t)); next !== undefined; ) {
+	for (let next = [...typeReach.keys()].find((t) => !typeNodes.has(t)); next !== undefined;) {
 		typeNodes.set(next, lowerIn({ kind: "type", info: next }))
 		next = [...typeReach.keys()].find((t) => !typeNodes.has(t))
 	}
@@ -478,11 +473,9 @@ const placeTypes = (
 	refusals: Array<Refusal>
 ): ReadonlyMap<DeclInfo, SchemaInfo> => {
 	const byName = new Map(layers.map((s) => [s.name, s]))
-	const reaching = new Map<DeclInfo, Set<string>>(
-		[...typeReach].map(([t, ls]) => [t, new Set(ls)])
-	)
+	const reaching = new Map<DeclInfo, Set<string>>([...typeReach].map(([t, ls]) => [t, new Set(ls)]))
 	// The layers reaching a type through the types that reach it: a fixpoint over the (finite) reach sets.
-	for (let changed = true; changed; ) {
+	for (let changed = true; changed;) {
 		changed = false
 		for (const [t, users] of typeUsers) {
 			const into = reaching.get(t) ?? new Set<string>()

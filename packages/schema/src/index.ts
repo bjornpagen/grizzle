@@ -6,7 +6,7 @@
  */
 
 import { regex as arkRegex } from "arkregex"
-import { resultAs } from "#schema/claim.ts"
+import { recordAs, resultAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
@@ -14,18 +14,23 @@ import {
 	type Bool,
 	type Expr,
 	expr,
-	type Field,
 	type FieldType,
+	type Heading,
 	type Free,
 	here,
 	leaf,
 	type Literals,
 	type Lower,
 	type Order,
-	type Refused,
 	type Refusal,
 	refusedWhen,
+	foreignContexts,
+	foreignFields,
+	isBaseField,
+	type Row,
+	rowOfHeading,
 	type Ty,
+	type WriteKind,
 	type Valued,
 	valued
 } from "#schema/value.ts"
@@ -41,6 +46,7 @@ export {
 	expected,
 	GET,
 	guarded,
+	keysOf,
 	http,
 	insertPolicy,
 	interactive,
@@ -56,6 +62,7 @@ export {
 	readPolicy,
 	route,
 	tool,
+	tuplesOf,
 	tuplesWhere,
 	unconfirmed,
 	updatePolicy,
@@ -385,49 +392,126 @@ export const search = (configuration: D.SearchConfiguration): FieldType<Search> 
 	refusals: []
 })
 
-const written = <T extends Ty>(
+const written = <T extends Ty, W extends WriteKind>(
 	type: FieldType<T>,
-	writing: BaseField<T>["writing"],
-	refusals: ReadonlyArray<Refused>
-): BaseField<T> => ({
+	writeKind: W,
+	writing: BaseField<T, W>["writing"],
+	refusals: ReadonlyArray<Refusal>
+): BaseField<T, W> => ({
 	ty: type.ty,
 	type: type.type,
+	writeKind,
 	writing,
-	refusals: [...type.refusals, ...refusals.flatMap((r) => r.refusals)]
+	refusals: [...type.refusals, ...refusals]
 })
 
 /** The transaction-time timestamp: the database's commit time of the update program that writes the tuple. */
-export const transactionTime: BaseField<Prim<"timestamp">> = written(
+export const transactionTime: BaseField<Prim<"timestamp">, "transactionTime"> = written(
 	timestamp,
+	"transactionTime",
 	() => ({ kind: "transactionTime" }),
 	[]
 )
 
-/**
- * An attribute computed from the tuple's own attributes: `value` a term of the attribute's type over the stored
- * attributes' fields (the heading combinator hands them over), reading no variable.
- */
-export const computed = <T extends Ty>(
-	type: FieldType<T>,
-	value: Expr<NoInfer<T>, never>
-): BaseField<T> => written(type, (l) => ({ kind: "computed", expr: value.expr(l) }), [value])
-
-/** How a migration that adds a position numbers the tuples it finds. */
+/** How a migration adding a position numbers the tuples it finds: none may share a group. */
 export interface PositionOrder {
 	readonly order: D.PositionOrder
 }
-
-/** None of the tuples it finds may share a group. */
 export const unordered: PositionOrder = { order: { kind: "unordered" } }
 
-/** The tuples it finds, numbered in their order by `field`. */
-export const by = <T extends Ty, K extends string>(field: Field<T, K>): PositionOrder => ({
-	order: { kind: "by", attribute: field.attribute }
-})
-
 /** A position: one past its group's greatest, stamped by the insert that adds the tuple. */
-export const position = (order: PositionOrder): BaseField<Prim<"natural">> =>
-	written(natural, () => ({ kind: "position", order: order.order }), [])
+export const position = (order: PositionOrder): BaseField<Prim<"natural">, "position"> =>
+	written(natural, "position", () => ({ kind: "position", order: order.order }), [])
+
+/**
+ * A computed attribute (a generated column): its type and its expression over the tuple's stored attributes, the row
+ * `g.withComputed` hands its second stage. It is no field type: it stands in a heading only through `g.withComputed`.
+ */
+export interface ComputedAttribute<T extends Ty> {
+	readonly computed: Expr<T, never>
+	readonly type: FieldType<T>
+}
+
+/** `g.computed(g.sha256, g.framedSha256(r.id, r.buyer))`. */
+export const computed = <T extends Ty>(
+	type: FieldType<T>,
+	value: Expr<NoInfer<T>, never>
+): ComputedAttribute<T> => ({ computed: value, type })
+
+/** A heading's attributes none of which is computed: what a computed attribute reads. */
+type StoredOnly<H extends Heading> = {
+	readonly [K in keyof H]: H[K] extends { readonly writeKind: "computed" } ? never : H[K]
+}
+
+/** At least one computed attribute. */
+type NonEmptyRecord<C> = [keyof C] extends [never]
+	? { readonly "g.withComputed states at least one computed attribute": never }
+	: unknown
+
+/** No attribute named twice across the two stages. */
+type NoOverlap<A, B> = { readonly [K in keyof A & keyof B]: never }
+
+/** The computed attributes as base fields of the merged heading. */
+export type ComputedHeading<C> = {
+	readonly [K in keyof C]: C[K] extends ComputedAttribute<infer T>
+		? BaseField<T, "computed">
+		: never
+}
+
+/**
+ * `g.relation("Receipt", g.withComputed({ id: g.int8, buyer: BuyerId }, (r) => ({ digest: g.computed(g.sha256,
+ * g.framedSha256(r.id, r.buyer)) })), (r) => [r.id])`: a heading of stored attributes, then its computed attributes,
+ * each over the stored row. An attribute of both stages is a type error; a computed attribute reading another relation's
+ * field is refused (GZ0103).
+ */
+export const withComputed = <
+	const Stored extends Heading,
+	const C extends Readonly<Record<string, ComputedAttribute<Ty>>>
+>(
+	stored: Stored & StoredOnly<Stored>,
+	extra: (row: Row<Stored>) => C & NoOverlap<Stored, NoInfer<C>> & NonEmptyRecord<NoInfer<C>>
+): Stored & ComputedHeading<C> => {
+	const span = here()
+	const row = rowOfHeading(stored, (attribute) => ({ kind: "field", attribute }))
+	const made = Object.entries(extra(row))
+	const computedFields = Object.fromEntries(
+		made.map(([name, c]): readonly [string, BaseField<Ty, "computed">] => [
+			name,
+			written(c.type, "computed", (l) => ({ kind: "computed", expr: c.computed.expr(l) }), [
+				...c.computed.refusals,
+				...foreignFields(c.computed, row, span, `computed attribute ${name}`),
+				...foreignContexts([c.computed], [], span, `computed attribute ${name}`),
+				...refusedWhen(
+					Object.hasOwn(stored, name),
+					"GZ0104",
+					span,
+					`attribute ${name} is both stored and computed`
+				)
+			])
+		])
+	)
+	// A stored attribute that is itself computed (a nested g.withComputed) would be read by a computed attribute.
+	const storedFields = Object.fromEntries(
+		Object.entries(stored).map(([name, spec]) => [
+			name,
+			isBaseField(spec) && spec.writeKind === "computed"
+				? {
+						...spec,
+						refusals: [
+							...spec.refusals,
+							...refusedWhen(
+								true,
+								"GZ0102",
+								span,
+								`computed attribute ${name} is read by another computed attribute`
+							)
+						]
+					}
+				: spec
+		])
+	)
+	return recordAs({ ...storedFields, ...computedFields })
+}
 
 /** A value of a stated type, in PostgreSQL's input text. */
 export const typed = <T extends Ty>(type: FieldType<T>, value: string): Valued<T> =>

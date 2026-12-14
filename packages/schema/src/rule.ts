@@ -24,6 +24,8 @@ import {
 	type Bool,
 	type Expr,
 	expr,
+	type Field,
+	foreignContexts,
 	type FieldType,
 	type Heading,
 	here,
@@ -50,6 +52,8 @@ export interface Source<N extends string, H extends Heading, V extends string> e
 	readonly relations: ReadonlyArray<N>
 	readonly heading: H
 	readonly reads: ReadonlyArray<Expr<Ty, V>>
+	/** The scopes it belongs to: a relation parameter's program; none for a relation. */
+	readonly contexts: ReadonlyArray<object>
 	readonly source: (l: Lower) => D.Source
 }
 
@@ -104,6 +108,8 @@ type AllReadIds<M> = { [K in keyof M]: MayRead<M[K]> }[keyof M]
 export interface Aggregate<T extends Ty, V extends string> extends Refused {
 	readonly ty: T
 	readonly vars: ReadonlyArray<VarRef<V>>
+	readonly fields: ReadonlyArray<Field<Ty, string>>
+	readonly contexts: ReadonlyArray<object>
 	readonly head: (l: Lower) => D.Head
 }
 
@@ -245,7 +251,9 @@ const bindingsOf = (
 /** A rule's body as the builder collects it, then checked and lowered once (`project`). */
 export const ruleOf = <N extends string>(
 	scope: RuleScope,
-	span: SourceSpan
+	span: SourceSpan,
+	/** The contexts its reads may name: its program's parameters and the parents it is nested in. */
+	allowed: ReadonlyArray<object>
 ): { readonly rule: Rule<N, never, never>; readonly joins: Joins<N> } => {
 	const atoms: Array<AtomState> = []
 	const selection: Array<{ readonly span: SourceSpan; readonly predicate: Expr<Bool, string> }> = []
@@ -278,7 +286,8 @@ export const ruleOf = <N extends string>(
 					type,
 					variable,
 					vars: [variable],
-					outers: [],
+					contexts: [],
+					fields: [],
 					refusals: [],
 					expr: () => {
 						const site = sites.get(id)
@@ -350,6 +359,14 @@ export const ruleOf = <N extends string>(
 		const entries = nonEmptyOf(Object.entries(head))
 		appendAll(refusals, [
 			...reads.flatMap((r) => r.refusals),
+			...foreignContexts([...reads, ...atoms.map((a) => a.source)], allowed, at, "a rule"),
+			...reads.flatMap((r) =>
+				r.fields.map((f) => ({
+					code: "GZ0103",
+					span: at,
+					message: `a rule reads ${f.attribute} of a relation's row: bind it to a variable by an atom`
+				}))
+			),
 			...reads.flatMap((r) =>
 				r.vars.flatMap((v) =>
 					v.scope !== scope

@@ -2,6 +2,6 @@
 
 import * as g from "@bjornpagen/grizzle-schema"
 
-export const Wide = g.schema("Wide")
+const Note = g.relation("Note", { body: g.str.bytes(4000) }, (n) => [n.body])
 
-export const Note = Wide.relation("Note", { body: g.str.bytes(4000) }, ["body"])
+export const Wide = g.schema("Wide", [Note], [])

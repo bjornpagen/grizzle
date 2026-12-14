@@ -2,7 +2,7 @@
 
 import * as g from "@bjornpagen/grizzle-schema"
 import * as den from "@bjornpagen/grizzle-schema/flow"
-import { Author, Qti, StandardId } from "#test/unit/schema/fixtures/qti.schema.ts"
+import { author, Qti, StandardId } from "#test/unit/schema/fixtures/qti.schema.ts"
 
 export const Page = den.task("ImportPage", {
 	input: den.payload({ standard: den.flat(StandardId), page: den.flat(g.natural) }),
@@ -67,8 +67,8 @@ export const Nightly = den.root("ImportNightly", {
 	window: den.always,
 	precondition: den.noPrecondition
 })
-export const importFlow = den.flow(Qti, "import", {
-	writer: Author,
+export const importFlow = den.flow("import", Qti, {
+	writer: author,
 	tasks: [Page],
 	groups: [Import],
 	roots: [Nightly],
