@@ -122,10 +122,10 @@ data ReadGrant : Type where
   ||| already read everything the body reads (buildViews' `implied`), so it grants nothing of its own. Its SQL reads the
   ||| body's base relations under their grants; it is no table's, so Ddl.Access prints no object for it.
   ReadThroughBody : (cols : List String) -> ReadGrant
-  ||| A derived relation's every row, released to the principal (its declaration's `releases`): its `cols`, the whole
-  ||| heading, read only through the reader owner's entry, which runs its body as the owner. It grants nothing of the
-  ||| base relations the body reads, and no object of Ddl.Access's: what it declassifies is the derived relation's rows.
-  ReadReleased : ReleaseKind -> (cols : List String) -> ReadGrant
+  ||| A derived relation's every row and every attribute, released to the principal (its declaration's `releases`), read
+  ||| only through the reader owner's entry, which runs its body as the owner. It grants nothing of the base relations the
+  ||| body reads, and no object of Ddl.Access's: what it declassifies is the derived relation's rows.
+  ReadReleased : ReleaseKind -> ReadGrant
 
 public export
 data InsertGrant : Type where
@@ -244,7 +244,7 @@ releasedReads v = concatMap (\(p, pv) => concatMap (released p) (mapToList pv.re
   where
     released : DeclPath -> (QualName, RelationPolicy) -> List (DeclPath, QualName)
     released p (q, rp) = case rp.readGrantOf of
-      ReadReleased _ _ => [(p, q)]
+      ReadReleased _ => [(p, q)]
       _ => []
 
 ||| Every declared principal with every relation it has a grant on (Ddl.Access prints its policies from these).
@@ -394,8 +394,7 @@ buildViews implied ls =
     released vs (p, at, q, k) = case findFirst (\r => relationName r == q) (derivedRelations ls) of
       Missing => refuseRelease p at q ReleaseOfBase
       Found r =>
-        let cols = map (userNameText . attributeName) (attributes (relationHeading r))
-            filed = Done (p, q, ArmRead (ReadReleased k cols))
+        let filed = Done (p, q, ArmRead (ReadReleased k))
             guarded = case k of
               ReleaseInteractive => filed
               ReleaseGuarded => case relDefinition r of

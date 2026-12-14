@@ -198,9 +198,7 @@ occurrence s v eqs used i q hd =
       [] => Done (MkReading (singletonMap q cols) [] AllLeakproof OrdersDecided)
       (a :: as) => refuse s (ReadOutsideView q (MissingAttributes (MkNonEmpty a as)) 0)
     -- a released relation read as its own every-row view: the read the reader owner's entry runs (Ddl.Reader)
-    ReadReleased _ vcols => case missingFrom cols vcols of
-      [] => Done (MkReading (singletonMap q cols) [] AllLeakproof OrdersDecided)
-      (a :: as) => refuse s (ReadOutsideView q (MissingAttributes (MkNonEmpty a as)) 0)
+    ReadReleased _ => Done (MkReading (singletonMap q cols) [] AllLeakproof OrdersDecided)
     ReadGranted vcols rows =>
       let (visible, missingConds, bound) = case rows of
             EveryRow => (vcols, the (List String) [], the (List QualName) [])
