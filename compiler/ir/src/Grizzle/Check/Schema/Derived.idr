@@ -96,7 +96,7 @@ checkDerived keys rel r at heading body =
       group = groupByOf body
       proved = MkNonEmpty (neMap (.name) heading) (case group of { [] => []; (g :: gs) => [MkNonEmpty g gs] })
       why = if all (\h => elem h ks) hs then Found KeyedByHeading
-              else mapLookup (KeyedByBody (definedKey r)) (bodyProof ks)
+              else mapLookup (KeyedByBody (definedKey r)) bodyProof
       notImplied = refuseAt (at ++ [AtKey "key"]) (DerivedKeyNotImplied rel (definedKey r) proved)
       narrower = case why of
         Found _ => []
@@ -107,10 +107,10 @@ checkDerived keys rel r at heading body =
        ([], Missing) => Declined (MkNonEmpty notImplied [])
   where
     -- The proof the body gives a key of fewer attributes than its heading: its value tuples, or its rules.
-    bodyProof : List String -> Lookup KeyProof
-    bodyProof ks = case body of
-      RelValues vh _ => if tuplesHoldKey (map (\a => a.name.text) (neToList vh)) ks (valueRows body) then Found TuplesDistinct else Missing
-      RelRules arms => rulesHoldKey keys ks arms
+    bodyProof : Lookup KeyProof
+    bodyProof = case body of
+      RelValues vh _ => if tuplesHoldKey (map (.name) (neToList vh)) (neToList (definedKey r)) (valueRows body) then Found TuplesDistinct else Missing
+      RelRules arms => rulesHoldKey keys (neToList (definedKey r)) arms
       _ => Missing
 
 ||| What a derived relation's body reads: a relation by name, a declared function it calls, or the transaction time.

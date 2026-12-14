@@ -46,13 +46,13 @@ import public Grizzle.Check.Schema.ValueRows
 public export
 record SourceKey where
   constructor MkSourceKey
-  attributes : NonEmpty String
-  domain : List (String, NonEmpty ValueDesc)
+  attributes : NonEmpty Name
+  domain : List (Name, NonEmpty ValueDesc)
 
 ||| The keys of the relation a body names, by its name: none for a name no single relation holds.
 public export
 SourceKeys : Type
-SourceKeys = String -> List SourceKey
+SourceKeys = Name -> List SourceKey
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Literals
@@ -63,27 +63,12 @@ SourceKeys = String -> List SourceKey
 public export
 data LiteralsAre = SameValue | DistinctValues | Undecided
 
-||| A literal's value where its spelling is its value's one spelling.
-data Canon = CText String | CInteger String | CBoolean Bool
-
-canonOf : ValueDesc -> Lookup Canon
-canonOf (ValueText t) = Found (CText t)
-canonOf (ValueInteger i) = Found (CInteger i.text)
-canonOf (ValueBoolean b) = Found (CBoolean b)
-canonOf (ValueDecimal _) = Missing
-canonOf (ValueTyped _ _) = Missing
-
-canonSame : Canon -> Canon -> LiteralsAre
-canonSame (CText a) (CText b) = if a == b then SameValue else DistinctValues
-canonSame (CInteger a) (CInteger b) = if a == b then SameValue else DistinctValues
-canonSame (CBoolean a) (CBoolean b) = if a == b then SameValue else DistinctValues
-canonSame _ _ = Undecided
-
 export
 literalsAre : ValueDesc -> ValueDesc -> LiteralsAre
-literalsAre a b = case (canonOf a, canonOf b) of
-  (Found x, Found y) => canonSame x y
-  _ => Undecided
+literalsAre (ValueText a) (ValueText b) = if a == b then SameValue else DistinctValues
+literalsAre (ValueInteger a) (ValueInteger b) = if a.text == b.text then SameValue else DistinctValues
+literalsAre (ValueBoolean a) (ValueBoolean b) = if a == b then SameValue else DistinctValues
+literalsAre _ _ = Undecided
 
 isSame : LiteralsAre -> Bool
 isSame SameValue = True
@@ -101,11 +86,11 @@ isDistinct _ = False
 public export
 data ArmsDisjoint : Type where
   ||| The key head `head` is a distinct literal in each.
-  ByLiteral : (left : Nat) -> (right : Nat) -> (head : String) -> ArmsDisjoint
+  ByLiteral : (left : Nat) -> (right : Nat) -> (head : Name) -> ArmsDisjoint
   ||| `excluding`'s antijoin on `relation` excludes every row of the other arm's atom over it.
-  ByAntijoin : (excluding : Nat) -> (other : Nat) -> (relation : String) -> ArmsDisjoint
+  ByAntijoin : (excluding : Nat) -> (other : Nat) -> (relation : Name) -> ArmsDisjoint
   ||| Both arms read one row of `relation` by a key within the key's heads, pinned to distinct literals.
-  BySharedKey : (left : Nat) -> (right : Nat) -> (relation : String) -> ArmsDisjoint
+  BySharedKey : (left : Nat) -> (right : Nat) -> (relation : Name) -> ArmsDisjoint
 
 ||| What proves a derived body's key.
 public export
@@ -136,7 +121,7 @@ pairwise f (x :: xs) = all (f x) xs && pairwise f xs
 
 ||| Whether value tuples over `heading` hold `key`.
 export
-tuplesHoldKey : List String -> List String -> List (List ValueDesc) -> Bool
+tuplesHoldKey : List Name -> List Name -> List (List ValueDesc) -> Bool
 tuplesHoldKey heading key tuples =
   let positions = map fst (filter (\(_, h) => elem h key) (zip [0 .. length heading] heading))
       others = map fst (filter (\(_, h) => not (elem h key)) (zip [0 .. length heading] heading))
@@ -149,40 +134,40 @@ tuplesHoldKey heading key tuples =
 ||| An attribute of an atom of an arm: the atom's place and the attribute's name.
 public export
 Var : Type
-Var = (Nat, String)
+Var = (Nat, Name)
 
 ||| What one arm of a union of rules states, as key inference and the tuple prover read it.
 public export
 record Arm where
   constructor MkArm
   -- the arm's atoms: each one's relation name (a relation source), else none
-  sources : List (Lookup String)
+  sources : List (Lookup Name)
   -- equalities between attributes of its atoms
   equal : List (Var, Var)
   -- attributes pinned to a literal
   pinned : List (Var, ValueDesc)
   -- the antijoins of its selection: the relation and the bindings
-  antijoins : List (String, List BindingDesc)
+  antijoins : List (Name, List BindingDesc)
   -- its heads, by name
-  heads : List (String, HeadDesc)
+  heads : List (Name, HeadDesc)
 
-sourceName : SourceDesc -> Lookup String
-sourceName (SourceRelation n) = Found n.text
+sourceName : SourceDesc -> Lookup Name
+sourceName (SourceRelation n) = Found n
 sourceName _ = Missing
 
 -- An atom's binding read as an equality or a pin of the atom's attribute.
 bindingFacts : Nat -> BindingDesc -> (List (Var, Var), List (Var, ValueDesc))
-bindingFacts j (MkBinding a (ExprAttribute i b)) = ([((j, a.text), (i.value, b.text))], [])
-bindingFacts j (MkBinding a (ExprLiteral v)) = ([], [((j, a.text), v)])
+bindingFacts j (MkBinding a (ExprAttribute i b)) = ([((j, a), (i.value, b))], [])
+bindingFacts j (MkBinding a (ExprLiteral v)) = ([], [((j, a), v)])
 bindingFacts _ _ = ([], [])
 
 mutual
   -- A selection conjunct read as equalities and pins; anything else filters only.
   conjunctFacts : ExprDesc -> (List (Var, Var), List (Var, ValueDesc))
-  conjunctFacts (ExprCompare CompareEq (ExprAttribute i a) (ExprAttribute j b)) = ([((i.value, a.text), (j.value, b.text))], [])
-  conjunctFacts (ExprCompare CompareEq (ExprAttribute i a) (ExprLiteral v)) = ([], [((i.value, a.text), v)])
-  conjunctFacts (ExprCompare CompareEq (ExprLiteral v) (ExprAttribute i a)) = ([], [((i.value, a.text), v)])
-  conjunctFacts (ExprIn (ExprAttribute i a) (MkNonEmpty v [])) = ([], [((i.value, a.text), v)])
+  conjunctFacts (ExprCompare CompareEq (ExprAttribute i a) (ExprAttribute j b)) = ([((i.value, a), (j.value, b))], [])
+  conjunctFacts (ExprCompare CompareEq (ExprAttribute i a) (ExprLiteral v)) = ([], [((i.value, a), v)])
+  conjunctFacts (ExprCompare CompareEq (ExprLiteral v) (ExprAttribute i a)) = ([], [((i.value, a), v)])
+  conjunctFacts (ExprIn (ExprAttribute i a) (MkNonEmpty v [])) = ([], [((i.value, a), v)])
   conjunctFacts (ExprAnd (MkNonEmpty x xs)) = let (e, p) = conjunctFacts x; (es, ps) = conjunctsFacts xs in (e ++ es, p ++ ps)
   conjunctFacts _ = ([], [])
 
@@ -190,8 +175,8 @@ mutual
   conjunctsFacts [] = ([], [])
   conjunctsFacts (c :: cs) = let (e, p) = conjunctFacts c; (es, ps) = conjunctsFacts cs in (e ++ es, p ++ ps)
 
-antijoinOf : ExprDesc -> List (String, List BindingDesc)
-antijoinOf (ExprAntijoin (SourceRelation n) bs) = [(n.text, bs)]
+antijoinOf : ExprDesc -> List (Name, List BindingDesc)
+antijoinOf (ExprAntijoin (SourceRelation n) bs) = [(n, bs)]
 antijoinOf _ = []
 
 export
@@ -202,13 +187,13 @@ armOf r =
       fromSel = map conjunctFacts r.selection
       facts = fromAtoms ++ fromSel
   in MkArm (map (\a => sourceName a.source) r.atoms) (concatMap fst facts) (concatMap snd facts)
-           (concatMap antijoinOf r.selection) (map (\p => (p.name.text, p.head)) (neToList r.projection))
+           (concatMap antijoinOf r.selection) (map (\p => (p.name, p.head)) (neToList r.projection))
 
 -- The attributes a computed term reads, where it reads only attributes of the arm's atoms and literals through
 -- built-in functions: a function of them.
 mutual
   termVars : ExprDesc -> Lookup (List Var)
-  termVars (ExprAttribute i a) = Found [(i.value, a.text)]
+  termVars (ExprAttribute i a) = Found [(i.value, a)]
   termVars (ExprLiteral _) = Found []
   termVars (ExprCompute _ args) = termsVars args
   termVars (ExprCompare _ l r) = bothVars (termVars l) (termVars r)
@@ -232,12 +217,12 @@ mutual
   bothVars _ _ = Missing
 
 -- Whether an atom pins attribute `a` to a literal among `vs`.
-pinnedAmong : Arm -> Nat -> String -> NonEmpty ValueDesc -> Bool
+pinnedAmong : Arm -> Nat -> Name -> NonEmpty ValueDesc -> Bool
 pinnedAmong arm j a vs = any (\((i, b), v) => i == j && b == a && any (\w => isSame (literalsAre v w)) (neToList vs)) arm.pinned
 
 -- The keys of atom `j` that hold of the rows it reads: every key with no domain, and each key over selected rows
 -- whose every selected attribute the atom pins to a literal the key's selection picks.
-atomKeys : SourceKeys -> Arm -> Nat -> Lookup String -> List (NonEmpty String)
+atomKeys : SourceKeys -> Arm -> Nat -> Lookup Name -> List (NonEmpty Name)
 atomKeys _ _ _ Missing = []
 atomKeys keys arm j (Found n) =
   map (.attributes) (filter (\k => all (\(a, vs) => pinnedAmong arm j a vs) k.domain) (keys n))
@@ -255,7 +240,7 @@ isDet d v = elem v d.vars || elem (fst v) d.atoms
 closure : SourceKeys -> Arm -> List Var -> Determined
 closure keys arm seeds = go (S (2 * length arm.equal + length arm.sources)) (MkDetermined (nub (seeds ++ map fst arm.pinned)) [])
   where
-    indexedSources : List (Nat, Lookup String)
+    indexedSources : List (Nat, Lookup Name)
     indexedSources = zip [0 .. length arm.sources] arm.sources
 
     go : Nat -> Determined -> Determined
@@ -286,7 +271,7 @@ sameVar arm v w = v == w || elem w (reach (S (length arm.equal)) [v] [v])
 
 -- The attribute a head reads, where it is an attribute.
 headVar : HeadDesc -> Lookup Var
-headVar (HeadTerm (ExprAttribute i a)) = Found (i.value, a.text)
+headVar (HeadTerm (ExprAttribute i a)) = Found (i.value, a)
 headVar _ = Missing
 
 headLiteral : HeadDesc -> Lookup ValueDesc
@@ -299,7 +284,7 @@ isAggregate HeadCount = True
 isAggregate (HeadAggregate _ _) = True
 
 -- Whether the arm determines every head from the key's heads.
-armDetermines : SourceKeys -> List String -> Arm -> Bool
+armDetermines : SourceKeys -> List Name -> Arm -> Bool
 armDetermines keys key arm =
   let seeds = concatMap (\(n, h) => if elem n key then (case headVar h of { Found v => [v]; Missing => [] }) else []) arm.heads
       d = closure keys arm seeds
@@ -309,18 +294,18 @@ armDetermines keys key arm =
       terms = filter (not . isAggregate . snd) arm.heads
   in all termDet terms
 
-lookupHead : String -> Arm -> Lookup HeadDesc
+lookupHead : Name -> Arm -> Lookup HeadDesc
 lookupHead n arm = case filter (\(m, _) => m == n) arm.heads of
   ((_, h) :: _) => Found h
   [] => Missing
 
 -- A key head that is a distinct literal in both arms.
-byLiteral : List String -> Arm -> Arm -> Lookup String
+byLiteral : List Name -> Arm -> Arm -> Lookup Name
 byLiteral key a b = case filter distinct key of
   (k :: _) => Found k
   [] => Missing
   where
-    distinct : String -> Bool
+    distinct : Name -> Bool
     distinct k = case (lookupHead k a, lookupHead k b) of
       (Found ha, Found hb) => case (headLiteral ha, headLiteral hb) of
         (Found x, Found y) => isDistinct (literalsAre x y)
@@ -330,20 +315,20 @@ byLiteral key a b = case filter distinct key of
 -- Whether arm `ex`'s antijoin on `rel` with bindings `bs` excludes every row arm `o` reads from its atom `m` over
 -- `rel` that agrees with it on the key: each binding is a key head both arms read (ex equal to the binding's value,
 -- o through `m`'s bound attribute), or a literal `o` pins `m`'s attribute to.
-excludes : List String -> Arm -> Arm -> List BindingDesc -> Nat -> Bool
+excludes : List Name -> Arm -> Arm -> List BindingDesc -> Nat -> Bool
 excludes key ex o bs m = all covered bs
   where
     covered : BindingDesc -> Bool
-    covered (MkBinding s (ExprLiteral v)) = any (\((i, b), w) => i == m && b == s.text && isSame (literalsAre v w)) o.pinned
+    covered (MkBinding s (ExprLiteral v)) = any (\((i, b), w) => i == m && b == s && isSame (literalsAre v w)) o.pinned
     covered (MkBinding s (ExprAttribute i b)) =
       any (\k => case (lookupHead k ex, lookupHead k o) of
                    (Found hx, Found ho) => case (headVar hx, headVar ho) of
-                     (Found vx, Found vo) => sameVar ex vx (i.value, b.text) && sameVar o vo (m, s.text)
+                     (Found vx, Found vo) => sameVar ex vx (i.value, b) && sameVar o vo (m, s)
                      _ => False
                    _ => False) key
     covered _ = False
 
-byAntijoin : List String -> Arm -> Arm -> Lookup String
+byAntijoin : List Name -> Arm -> Arm -> Lookup Name
 byAntijoin key ex o =
   case concatMap (\(rel, bs) => if any (\(m, src) => case src of
                                          Found n => n == rel && excludes key ex o bs m
@@ -354,7 +339,7 @@ byAntijoin key ex o =
 
 -- Both arms read one relation by atoms `p` and `q`, a key of it holding of bothVars (within the key's heads, each key
 -- attribute read the same way in both), and the two atoms pin one attribute to distinct literals.
-bySharedKey : SourceKeys -> List String -> Arm -> Arm -> Lookup String
+bySharedKey : SourceKeys -> List Name -> Arm -> Arm -> Lookup Name
 bySharedKey keys key a b =
   case concatMap one (pairsOf (zip [0 .. length a.sources] a.sources) (zip [0 .. length b.sources] b.sources)) of
     (rel :: _) => Found rel
@@ -363,7 +348,7 @@ bySharedKey keys key a b =
     pairsOf : List x -> List y -> List (x, y)
     pairsOf xs ys = concatMap (\x' => map (\y' => (x', y')) ys) xs
 
-    readAlike : Nat -> Nat -> String -> Bool
+    readAlike : Nat -> Nat -> Name -> Bool
     readAlike p q attr = any (\k => case (lookupHead k a, lookupHead k b) of
                                 (Found ha, Found hb) => case (headVar ha, headVar hb) of
                                   (Found va, Found vb) => sameVar a va (p, attr) && sameVar b vb (q, attr)
@@ -374,7 +359,7 @@ bySharedKey keys key a b =
     pinnedApart p q = any (\((i, x), v) => i == p
                               && any (\((j, y), w) => j == q && x == y && isDistinct (literalsAre v w)) b.pinned) a.pinned
 
-    one : ((Nat, Lookup String), (Nat, Lookup String)) -> List String
+    one : ((Nat, Lookup Name), (Nat, Lookup Name)) -> List Name
     one ((p, Found n), (q, Found m)) =
       if n == m && pinnedApart p q
            && any (\k => elem k (atomKeys keys b q (Found m)) && all (readAlike p q) (neToList k)) (atomKeys keys a p (Found n))
@@ -382,7 +367,7 @@ bySharedKey keys key a b =
     one _ = []
 
 -- Why two arms are disjoint on the key, or Missing.
-disjoint : SourceKeys -> List String -> (Nat, Arm) -> (Nat, Arm) -> Lookup ArmsDisjoint
+disjoint : SourceKeys -> List Name -> (Nat, Arm) -> (Nat, Arm) -> Lookup ArmsDisjoint
 disjoint keys key (i, a) (j, b) = case byLiteral key a b of
   Found k => Found (ByLiteral i j k)
   Missing => case byAntijoin key a b of
@@ -395,7 +380,7 @@ disjoint keys key (i, a) (j, b) = case byLiteral key a b of
 
 ||| Whether a union of rules holds `key`: every arm determines its head from it and every two arms are disjoint on it.
 export
-rulesHoldKey : SourceKeys -> List String -> NonEmpty RuleDesc -> Lookup KeyProof
+rulesHoldKey : SourceKeys -> List Name -> NonEmpty RuleDesc -> Lookup KeyProof
 rulesHoldKey keys key rules =
   let arms = zip [0 .. length (neToList rules)] (map armOf (neToList rules))
   in if all (\(_, a) => armDetermines keys key a) arms
@@ -419,38 +404,38 @@ rulesHoldKey keys key rules =
 ------------------------------------------------------------------------------------------------------------------------
 
 -- A key constraint's selection as a domain: each conjunct an attribute held to a literal, or to one of several.
-domainOf : List ExprDesc -> Lookup (List (String, NonEmpty ValueDesc))
+domainOf : List ExprDesc -> Lookup (List (Name, NonEmpty ValueDesc))
 domainOf [] = Found []
 domainOf (c :: cs) = case (one c, domainOf cs) of
   (Found d, Found ds) => Found (d :: ds)
   _ => Missing
   where
-    one : ExprDesc -> Lookup (String, NonEmpty ValueDesc)
-    one (ExprIn (ExprField a) vs) = Found (a.text, vs)
-    one (ExprCompare CompareEq (ExprField a) (ExprLiteral v)) = Found (a.text, MkNonEmpty v [])
-    one (ExprCompare CompareEq (ExprLiteral v) (ExprField a)) = Found (a.text, MkNonEmpty v [])
+    one : ExprDesc -> Lookup (Name, NonEmpty ValueDesc)
+    one (ExprIn (ExprField a) vs) = Found (a, vs)
+    one (ExprCompare CompareEq (ExprField a) (ExprLiteral v)) = Found (a, MkNonEmpty v [])
+    one (ExprCompare CompareEq (ExprLiteral v) (ExprField a)) = Found (a, MkNonEmpty v [])
     one _ = Missing
 
 -- A key constraint's attributes, where each term is a plain attribute.
-termsOf : NonEmpty TermDesc -> Lookup (NonEmpty String)
+termsOf : NonEmpty TermDesc -> Lookup (NonEmpty Name)
 termsOf (MkNonEmpty t ts) = case (one t, traverse' ts) of
   (Found a, Found as) => Found (MkNonEmpty a as)
   _ => Missing
   where
-    one : TermDesc -> Lookup String
-    one (TermAttribute a) = Found a.text
+    one : TermDesc -> Lookup Name
+    one (TermAttribute a) = Found a
     one _ = Missing
-    traverse' : List TermDesc -> Lookup (List String)
+    traverse' : List TermDesc -> Lookup (List Name)
     traverse' [] = Found []
     traverse' (x :: xs) = case (one x, traverse' xs) of
       (Found a, Found as) => Found (a :: as)
       _ => Missing
 
 -- A key constraint as a key of its side's relation, by the relation's name.
-constraintKey : ConstraintDesc -> List (String, SourceKey)
+constraintKey : ConstraintDesc -> List (Name, SourceKey)
 constraintKey c = case c.rule of
   RuleKey side => case (termsOf side.terms, domainOf side.whereConjuncts) of
-    (Found as, Found d) => [(side.relation.text, MkSourceKey as d)]
+    (Found as, Found d) => [(side.relation, MkSourceKey as d)]
     _ => []
   _ => []
 
@@ -461,7 +446,7 @@ export
 sourceKeysOf : List RelationDesc -> List ConstraintDesc -> SourceKeys
 sourceKeysOf rels cons =
   let byName = foldl (\m, r => insertWithMap (++) r.name.text [r] m) emptyMap rels
-      declared = foldl (\m, (n, k) => insertWithMap (++) n [k] m) emptyMap (concatMap constraintKey cons)
-  in \n => case lookupMap n byName of
-       Found [r] => MkSourceKey (neMap (.text) (definedKey r)) [] :: entriesAt n declared
+      declared = foldl (\m, (n, k) => insertWithMap (++) n.text [k] m) emptyMap (concatMap constraintKey cons)
+  in \n => case lookupMap n.text byName of
+       Found [r] => MkSourceKey (definedKey r) [] :: entriesAt n.text declared
        _ => []

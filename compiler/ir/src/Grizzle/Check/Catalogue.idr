@@ -2492,7 +2492,7 @@ data Decided : Type where
   ||| A dense sequence owning its relation's position attribute.
   DDenseSequence : (relation : QualName) -> (attribute : Name) -> Decided
   ||| A tuple constraint over a derived relation its body proves.
-  DProvedTuple : (relation : String) -> Decided
+  DProvedTuple : (relation : QualName) -> Decided
 
 -- A list of at least two as its first ones and its last, or a list of one.
 data LastSplit a = SplitAt (NonEmpty a) a | NoSplit
@@ -2619,9 +2619,9 @@ checkConstraint kl layers refs keyed l p k =
       Missing => refuse [refuseAt (rp ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation r.text NoNearest)]
       Found (rel, rd) => case rd.definition of
         DefinitionDerived _ _ _ =>
-          case checkDerivedTuple (\n => mapLookup snd (relationIn layers n)) (MkDeclPath DeclConstraint (MkQualName l k.name.text)) rel rd rp (rp ++ [AtKey "relation"]) pr of
+          case checkDerivedTuple (\n => mapLookup snd (relationIn layers n.text)) (MkDeclPath DeclConstraint (MkQualName l k.name.text)) rel rd rp (rp ++ [AtKey "relation"]) pr of
             Declined rs => Refused rs
-            Accepted _ => Done (DProvedTuple rel.name)
+            Accepted _ => Done (DProvedTuple rel)
         DefinitionBase _ _ _ =>
           let c = MkQualName l k.name.text in
           case rowLocalRefusals c rel (map fst (headingIn rd)) (rp ++ [AtKey "predicate"]) pr of
@@ -2832,7 +2832,7 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
              (index ri rels).heading (MkDeclPath DeclConstraint c) at (MkNonEmpty pr [])))
       DDenseSequence r a => andThen (relationSlot h ds r.name) (\ri =>
         mapOutcome (\c => MkConstraintEntry (RDenseSequence ri c) x.disclosure) (slotOf (index ri rels).heading a.text))
-      DProvedTuple r => mapOutcome (\ri => MkConstraintEntry (RProvedTuple ri) x.disclosure) (relationSlot h ds r)
+      DProvedTuple r => mapOutcome (\ri => MkConstraintEntry (RProvedTuple ri) x.disclosure) (relationSlot h ds r.name)
 
 --------------------------------------------------------------------------------
 -- The other tables
