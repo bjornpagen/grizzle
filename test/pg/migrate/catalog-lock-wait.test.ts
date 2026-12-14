@@ -18,7 +18,7 @@ import { applyMigrations } from "#adapter/migrate/apply.ts"
 import { committedInput } from "#adapter/migrate/input.ts"
 import { committedInstallations } from "#cli/committed.ts"
 import { targetOf } from "#cli/files-check.ts"
-import { parseRolePrefix } from "#compiler/core/identity.ts"
+import { formerInternalName, identifierOf, identity, parseRolePrefix } from "#compiler/core/identity.ts"
 import {
 	adoptedWorkspace,
 	installedAtPin,
@@ -126,5 +126,87 @@ export const aMigrateBesideAHolderOfItemIsRefusedLockWaitExpiredInMilliseconds =
 				why: "A catalog read refused 55P03 under the session's lock_timeout ends as the read's own failure, naming no holder."
 			}
 		]
+	}
+)
+
+/**
+ * The crossing's ledger fence, where a write is pending: on a fresh adoption of the QTI-shaped installation at 2248ec04,
+ * a session holding the ledger's fence (ACCESS SHARE) at the place the crossing finds it, the rooted `<key>.__ledger`
+ * (apply.ts ledgerAt), in an open transaction, before any migrate; `grizzle migrate --lock-wait 2s` waits in the
+ * ledger's queue behind it and is refused LockWaitExpired at about 2 s, naming the holder, nothing of it committed.
+ */
+export const aCrossingBehindAnOpenFenceIsRefusedLockWaitExpiredAtItsLockWait = property.exhaust(
+	finite((source) => source.draw(element(["a fence on the rooted ledger"] as const))),
+	{
+		needs: { caseSubstrate: Substrate.fresh(baseSubstrate), checkout: Checkout.dir },
+		situations: ["a fence on the rooted ledger"],
+		box: "the QTI-shaped installation at 2248ec04 holding no rows, adopted, its rooted ledger held ACCESS SHARE in an open transaction; migrate --lock-wait 2000",
+		check:
+			({ caseSubstrate }, c: Case<"a fence on the rooted ledger">) =>
+			(box) =>
+				Effect.provideServiceEffect(
+					Effect.gen(function* () {
+						c.note(box)
+						const substrate = yield* Substrate
+						const caFile = substrate.cluster.tls.caFile
+						const old = yield* installedAtPin(t1Pin, "no rows")
+						const after = yield* adoptedWorkspace(old.key, {
+							kind: "copied",
+							from: `${old.workspace}/migrations`
+						})
+						yield* ranOk(repoRoot, after, ["generate", ...loginRenames], "repinned", caFile)
+						const [installation] = yield* committedInstallations(`${after}/migrations`)
+						const target = yield* Effect.fromResult(
+							committedInput(targetOf(defined(installation, "the repinned installation")))
+						)
+						const parsedPrefix = parseRolePrefix(old.prefix)
+						if (!parsedPrefix.ok) {
+							return yield* Effect.die(new Error(`the pin's role prefix ${old.prefix} is a role prefix`))
+						}
+						const [ledgerRow] = yield* substrate.admin.queryValues(
+							"SELECT pg_catalog.format('%I.%I', n.nspname, c.relname) FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND n.nspname = $1 AND c.relname = $2",
+							[old.key, formerInternalName(identifierOf(identity.ledger()))]
+						)
+						const ledger = String(defined(ledgerRow?.[0], "the pin's rooted ledger"))
+						const fenced = yield* substrate.session({ ...ownerSession(), label: "fenced" })
+						yield* Effect.orDie(fenced.begin)
+						yield* Effect.orDie(fenced.query(`LOCK TABLE ${ledger} IN ACCESS SHARE MODE NOWAIT`, []))
+						const asked = yield* Clock.currentTimeMillis
+						const ran = yield* Effect.result(
+							applyMigrations(
+								{
+									connection: migrationConnection(substrate, substrate.owner),
+									targets: [target],
+									formerRoles: { kind: "stated", space: { kind: "prefixed", prefix: parsedPrefix.value } },
+									ready: { kind: "immediate" }
+								},
+								{ millis: 2000 }
+							)
+						)
+						const answered = yield* Clock.currentTimeMillis
+						const [still] = yield* substrate.admin.queryValues("SELECT pg_catalog.to_regclass($1) IS NOT NULL", [ledger])
+						yield* Effect.orDie(fenced.rollback)
+						assert.ok(
+							ran._tag === "Failure" && ran.failure.reason._tag === "LockWaitExpired",
+							`behind the open fence the crossing is refused LockWaitExpired: ${ran._tag === "Failure" ? ran.failure.message : "applied"}`
+						)
+						if (ran._tag === "Failure") {
+							assert.ok(
+								Str.includes(`pid ${fenced.pid}`)(ran.failure.message),
+								`the refusal names the fence's holder, pid ${fenced.pid}: ${ran.failure.message}`
+							)
+						}
+						assert.ok(
+							answered - asked >= 2000 && answered - asked < 4000,
+							`refused at its lock wait of 2 s, never later: after ${answered - asked} ms`
+						)
+						assert.deepEqual(still, [true], "nothing of the crossing committed: the ledger stands where the pin laid it")
+					}).pipe(Effect.scoped),
+					Substrate,
+					Effect.map(caseSubstrate, (taken) => taken.substrate)
+				),
+		oracle: { kind: "specification", name: "the lock wait bounds the crossing's queued ledger lock behind any fence" },
+		kept: [],
+		kills: []
 	}
 )

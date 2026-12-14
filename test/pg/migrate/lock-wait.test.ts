@@ -29,7 +29,7 @@ import { word } from "@bjornpagen/testing/dictionary"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Deferred, Effect, Fiber, Option } from "effect"
+import { Array as Arr, Clock, Deferred, Effect, Fiber, Option } from "effect"
 import { applyOnSession } from "#adapter/migrate/apply.ts"
 import { committedInput } from "#adapter/migrate/input.ts"
 import type { MigrationSession } from "#adapter/migrate/session.ts"
@@ -174,44 +174,58 @@ export const aRunWaitsOutAStrayHolderOfATableItsFolderLocksAtOnceAndAppliesOrPas
 						assert.deepEqual(left, ["11000000"], "the folder is unapplied, the row as it stood")
 						return
 					}
+					if (wait === "the ledger held, the fence served") {
+						/** The run's ledger lock, queued first, waits behind the stray, a session the server ends at no bound,
+						 * at most its lock wait (adapter/migrate/apply.ts underLockWait): every Db transaction's fence taken
+						 * while it waits is refused 55P03 at once, and the run is refused LockWaitExpired at about 2 s, naming the
+						 * stray, the ledger's place the installation's internals schema, nothing applied. */
+						const waiting = yield* applyOnSession(migrator, [target], { millis: 2_000 }).pipe(
+							Effect.result,
+							Effect.forkChild
+						)
+						const asked = yield* Clock.currentTimeMillis
+						yield* taken.awaitBlockedBy(strayPid, m.ambientOwner.credentials.role)
+						const fence = yield* taken.session({ ...ownerSession(), label: "fence" })
+						yield* fence.begin
+						const taking = yield* Effect.result(
+							fence.query(`LOCK TABLE ${ledger} IN ACCESS SHARE MODE NOWAIT`, [])
+						)
+						yield* fence.rollback
+						assert.ok(
+							taking._tag === "Failure" &&
+								taking.failure.reason._tag === "ServerError" &&
+								taking.failure.reason.fields.code === sqlstates.lockNotAvailable,
+							`a Db transaction's fence is refused 55P03 while the run waits in the ledger's queue: ${taking._tag === "Failure" ? taking.failure.message : "it was granted"}`
+						)
+						const outcome = yield* Fiber.join(waiting)
+						const ended = yield* Clock.currentTimeMillis
+						assert.ok(
+							outcome._tag === "Failure" &&
+								outcome.failure.reason._tag === "LockWaitExpired" &&
+								Arr.some(outcome.failure.reason.holders, (h) => h.pid === strayPid),
+							`behind the stray the run is refused LockWaitExpired naming it: ${outcome._tag === "Failure" ? outcome.failure.message : "applied"}`
+						)
+						assert.ok(ended - asked < 4000, `refused at its lock wait of 2 s, never later: after ${ended - asked} ms`)
+						yield* stray.commit
+						const left = yield* held
+						assert.deepEqual(left, ["11000000"], "the folder is unapplied, the row as it stood")
+						return
+					}
 					const run = yield* applyOnSession(migrator, [target], { millis: 3_600_000 }).pipe(
 						Effect.result,
 						Effect.forkChild
 					)
-					if (wait === "the ledger held, the fence served") {
-						/** A Db transaction's fence, ACCESS SHARE NOWAIT on the ledger, granted while the run waits: the run's
-						 * own lock never queues, so nothing waits ahead of the fence. Taken until the run is first refused, and
-						 * once after. */
-						const fence = yield* taken.session({ ...ownerSession(), label: "fence" })
-						const fenced = Effect.gen(function* () {
-							yield* fence.begin
-							const granted = yield* Effect.result(
-								fence.query(`LOCK TABLE ${ledger} IN ACCESS SHARE MODE NOWAIT`, [])
-							)
-							yield* fence.rollback
-							assert.ok(
-								granted._tag === "Success",
-								"a Db transaction's fence is granted while the run waits on the ledger's holder"
-							)
-						})
-						while (!(yield* Deferred.isDone(refused))) {
-							yield* fenced
-						}
-						yield* fenced
-					}
 					if (wait === "the ledger held by a login, queued") {
-						yield* Deferred.await(refused)
-						/** The run's next attempt after its first refusal: its wait in the ledger's queue behind the login,
-						 * or none where it is refused NOWAIT again first. */
+						/** The run's first attempt: its wait in the ledger's queue behind the login, never refused NOWAIT first. */
 						const queued = yield* Effect.raceFirst(
 							taken.awaitBlockedBy(strayPid, m.ambientOwner.credentials.role).pipe(Effect.asSome),
-							again.pipe(Deferred.await, Effect.as(Option.none()))
+							refused.pipe(Deferred.await, Effect.as(Option.none()))
 						)
 						assert.ok(
 							Option.isSome(queued) &&
 								queued.value.locktype === "relation" &&
 								queued.value.mode === "AccessExclusiveLock",
-							`the run's attempt after its first refusal waits for the ledger's AccessExclusiveLock behind the login: ${Option.isSome(queued) ? `${queued.value.locktype} ${queued.value.mode}` : "refused NOWAIT again"}`
+							`the run's first attempt waits for the ledger's AccessExclusiveLock behind the login: ${Option.isSome(queued) ? `${queued.value.locktype} ${queued.value.mode}` : "refused NOWAIT"}`
 						)
 						const fence = yield* taken.session({ ...ownerSession(), label: "fence" })
 						yield* fence.begin
@@ -226,7 +240,9 @@ export const aRunWaitsOutAStrayHolderOfATableItsFolderLocksAtOnceAndAppliesOrPas
 							`a Db transaction's fence is refused 55P03 while the run waits in the ledger's queue: ${taking._tag === "Failure" ? taking.failure.message : "it was granted"}`
 						)
 					}
-					yield* Deferred.await(refused)
+					if (wait !== "the ledger held by a login, queued") {
+						yield* Deferred.await(refused)
+					}
 					yield* stray.commit
 					const outcome = yield* Fiber.join(run)
 					assert.ok(
@@ -257,7 +273,7 @@ export const aRunWaitsOutAStrayHolderOfATableItsFolderLocksAtOnceAndAppliesOrPas
 				file: "packages/engine/src/deploy/ledger/ledger.ts",
 				original: '\texclusive: ledgerLock(schema, "ACCESS EXCLUSIVE", "nowait"),\n',
 				replacement: '\texclusive: ledgerLock(schema, "ACCESS EXCLUSIVE", "wait"),\n',
-				why: "The run's ledger lock waits in the ledger's queue behind a session reading it, and every Db transaction's fence behind it is refused 55P03 for as long as that session lives: served reads and writes stop while the run waits."
+				why: "A NOWAIT try of the run's ledger lock after its queued attempt waits unbounded behind the stray: past the queued attempt's lock_timeout the run never ends at its lock wait."
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
