@@ -41,7 +41,7 @@ import {
 import type { Scope } from "effect"
 import { Deadline } from "#run/deadline.ts"
 import { type ReadError, Stale, Unavailable } from "#run/errors.ts"
-import type { Failure } from "#run/pg.ts"
+import { type Failure, statementMessage, utilityMessage } from "#run/pg.ts"
 import type { Param, Principal, Read, Statement } from "#run/program.ts"
 import {
 	answered,
@@ -234,10 +234,11 @@ const roundOf = (
 	leased(session, (lease) =>
 		Effect.gen(function* () {
 			const c = lease.connection
-			const opened = yield* exchanged(session, c, [
-				c.utility(beginOf.snapshot),
-				c.utility(currentSnapshot)
-			]).pipe(
+			const opened = yield* exchanged(
+				session,
+				c,
+				c.flight([utilityMessage(beginOf.snapshot), utilityMessage(currentSnapshot)])
+			).pipe(
 				Effect.flatMap(answered),
 				Effect.flatMap((ran) => commanded(ran, 0, "BEGIN"))
 			)
@@ -246,15 +247,19 @@ const roundOf = (
 			const copy = state.tag === "Serving" ? Arr.fromIterable(state.subscribers) : []
 			const everyone = Arr.map(copy, ([, subscriber]) => subscriber)
 			const woken = yield* since.tag === "Unread"
-				? exchanged(session, c, [c.utility("COMMIT")]).pipe(
+				? exchanged(session, c, c.flight([utilityMessage("COMMIT")])).pipe(
 						Effect.flatMap(answered),
 						Effect.flatMap((ran) => commanded(ran, 0, "COMMIT")),
 						Effect.as(everyone)
 					)
-				: exchanged(session, c, [
-						c.statement(hub.poll.name, hub.poll.text, pollParams(hub, since.snapshot, copy)),
-						c.utility("COMMIT")
-					]).pipe(
+				: exchanged(
+						session,
+						c,
+						c.flight([
+							statementMessage(hub.poll.name, hub.poll.text, pollParams(hub, since.snapshot, copy)),
+							utilityMessage("COMMIT")
+						])
+					).pipe(
 						Effect.flatMap(answered),
 						Effect.flatMap((ran) => commanded(ran, 1, "COMMIT")),
 						Effect.map((polled) => {
@@ -275,11 +280,15 @@ const roundOf = (
 					)
 			const window = xminOf(s2)
 			if (window > collected) {
-				yield* exchanged(session, c, [
-					c.utility(beginOf.write),
-					c.statement(hub.gc.name, hub.gc.text, [String(window)]),
-					c.utility("COMMIT")
-				]).pipe(
+				yield* exchanged(
+					session,
+					c,
+					c.flight([
+						utilityMessage(beginOf.write),
+						statementMessage(hub.gc.name, hub.gc.text, [String(window)]),
+						utilityMessage("COMMIT")
+					])
+				).pipe(
 					Effect.flatMap(answered),
 					Effect.flatMap((ran) => commanded(ran, 0, "BEGIN")),
 					Effect.flatMap((ran) => commanded(ran, 2, "COMMIT"))

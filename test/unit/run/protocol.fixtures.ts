@@ -270,8 +270,11 @@ const scripted = (script: (sent: Sent) => Reply, record: Trace): Session => {
 	}
 	const lease: Lease = {
 		connection: {
-			statement: (name, t) => answer({ name, text: t }),
-			utility: (t) => answer({ name: "", text: t }),
+			flight: (messages) => ({
+				answers: Arr.map(messages, (m) =>
+					answer(m.tag === "Statement" ? { name: m.name, text: m.text } : { name: "", text: m.text })
+				)
+			}),
 			copyIn: () => Effect.void,
 			backend: 7
 		},

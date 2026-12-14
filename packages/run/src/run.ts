@@ -20,9 +20,13 @@ import {
 import {
 	type Answer,
 	type Connection,
+	type Flight,
 	type Failure,
 	failureOf,
-	type StatementFailed
+	type Message,
+	type StatementFailed,
+	statementMessage,
+	utilityMessage
 } from "#run/pg.ts"
 import type {
 	Cells,
@@ -93,13 +97,10 @@ const firstFailure = (settled: ReadonlyArray<PromiseSettledResult<Answer>>): Ran
 	})
 }
 
-/** Waits for every message until the deadline plus `grace`. */
-const waitAll = (
-	messages: ReadonlyArray<Promise<Answer>>,
-	grace: Duration.Duration
-): Effect.Effect<Ran, never, Deadline> =>
+/** Waits for every answer of one flight until the deadline plus `grace`. */
+const waitAll = (flight: Flight, grace: Duration.Duration): Effect.Effect<Ran, never, Deadline> =>
 	Effect.flatMap(remaining, (left) =>
-		Effect.forEach(messages, (m) => Effect.promise(() => settledOf(m)), {
+		Effect.forEach(flight.answers, (m) => Effect.promise(() => settledOf(m)), {
 			concurrency: "unbounded"
 		}).pipe(
 			Effect.map(firstFailure),
@@ -233,7 +234,10 @@ const diagnose = (session: Session): Effect.Effect<never, Stale | Unavailable, D
 	const d = session.login.fence.diagnose
 	return leased(session, (lease) =>
 		Effect.flatMap(
-			waitAll([lease.connection.statement(d.name, d.text, [memberOf(session)])], Duration.zero),
+			waitAll(
+				lease.connection.flight([statementMessage(d.name, d.text, [memberOf(session)])]),
+				Duration.zero
+			),
 			(ran): Effect.Effect<never, Stale | Unavailable> => {
 				switch (ran.tag) {
 					case "Answered": {
@@ -323,12 +327,11 @@ const sameAnswer = (answers: ReadonlyArray<Answer>, i: number, j: number): boole
  */
 const probeCache = (session: Session, lease: Lease): Effect.Effect<void, Unavailable, Deadline> => {
 	const { read: before, bump } = session.login.cacheProbe
-	const c = lease.connection
-	const messages = [
-		c.statement(before.name, before.text, []),
-		c.statement(bump.name, bump.text, []),
-		c.statement(before.name, before.text, [])
-	]
+	const messages = lease.connection.flight([
+		statementMessage(before.name, before.text, []),
+		statementMessage(bump.name, bump.text, []),
+		statementMessage(before.name, before.text, [])
+	])
 	return Effect.flatMap(waitAll(messages, Duration.zero), (ran) => {
 		switch (ran.tag) {
 			case "Answered":
@@ -405,8 +408,10 @@ const loginRow = (
 ) =>
 	Effect.gen(function* () {
 		yield* notPast
-		const sent = lease.connection.statement(statement.name, statement.text, params)
-		const ran = yield* waitAll([sent], Duration.zero)
+		const ran = yield* waitAll(
+			lease.connection.flight([statementMessage(statement.name, statement.text, params)]),
+			Duration.zero
+		)
 		switch (ran.tag) {
 			case "Silent":
 				return yield* unavailable("handshake", "the handshake did not answer by the deadline")
@@ -464,8 +469,12 @@ const handshake = (session: Session): Effect.Effect<ServerFacts, Stale | Unavail
 		})
 	).pipe(Effect.catchTag("NotAnswered", () => diagnose(session)))
 
-/** One awaited message, as an Effect that never fails (its failure is a defect of the background work it serves). */
-const sent = (message: () => Promise<Answer>): Effect.Effect<Answer> => Effect.promise(message)
+/**
+ * One message awaited as its own flight, as an Effect that never fails (its failure is a defect of the background work
+ * it serves): the verifier's steps, each sent only once the one before it answered.
+ */
+const sent = (c: Connection, message: Message): Effect.Effect<Answer> =>
+	Effect.promise(() => c.flight([message]).answers[0])
 
 /** A verdict's notes: what differs, or which advice items did not match; none for an agreeing or matched plan. */
 const notesOf = (verdict: PlanVerdict): ReadonlyArray<string> => {
@@ -486,23 +495,25 @@ const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void
 	const elected = (lease: Lease) =>
 		Effect.gen(function* () {
 			const c = lease.connection
-			yield* sent(() => c.utility("BEGIN"))
-			const won = yield* sent(() =>
-				c.statement("", "SELECT pg_try_advisory_xact_lock($1::int8)", [verifier.lockKey])
+			yield* sent(c, utilityMessage("BEGIN"))
+			const won = yield* sent(
+				c,
+				statementMessage("", "SELECT pg_try_advisory_xact_lock($1::int8)", [verifier.lockKey])
 			)
 			const cell = won.rows[0]?.[0]
 			if (cell !== undefined && wire.bool(cell)) {
 				yield* Effect.forEach(verifier.cases, (v) =>
 					Effect.gen(function* () {
-						yield* sent(() => c.utility(v.prepare))
-						const plan = yield* sent(() => c.utility(v.explain[mode]))
+						yield* sent(c, utilityMessage(v.prepare))
+						const plan = yield* sent(c, utilityMessage(v.explain[mode]))
 						const json = plan.rows[0]?.[0]
 						if (json === undefined) {
 							return yield* Effect.die(wire.unreadable("EXPLAIN answers one document"))
 						}
 						const verdict = v.verdictOf(mode, wire.text(json))
-						yield* sent(() =>
-							c.statement(verifier.record.name, verifier.record.text, [
+						yield* sent(
+							c,
+							statementMessage(verifier.record.name, verifier.record.text, [
 								mode,
 								v.statement,
 								verdict.tag,
@@ -512,7 +523,7 @@ const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void
 					})
 				)
 			}
-			yield* sent(() => c.utility("COMMIT"))
+			yield* sent(c, utilityMessage("COMMIT"))
 		})
 	return Effect.acquireUseRelease(session.transport.acquire, elected, (lease) =>
 		lease.release("destroy")
@@ -588,16 +599,16 @@ export const beginOf: { readonly [F in TxForm]: string } = {
 export const currentSnapshot = "SELECT pg_catalog.pg_current_snapshot()::text"
 
 /**
- * Waits for `messages`, queued on `connection` in one pipeline, by the deadline. Past it, a direct connection asks the
+ * Waits for `flight`, queued on `connection` in one pipeline, by the deadline. Past it, a direct connection asks the
  * server to cancel, and the runtime waits up to the login's SLA for the server's answer. A call's transaction and a
  * watch hub's round trips wait alike.
  */
 export const exchanged = (
 	session: { readonly transport: Transport; readonly login: { readonly slaMillis: number } },
 	connection: Connection,
-	messages: ReadonlyArray<Promise<Answer>>
+	flight: Flight
 ): Effect.Effect<Ran, never, Deadline> =>
-	waitAll(messages, Duration.zero).pipe(
+	waitAll(flight, Duration.zero).pipe(
 		Effect.filterOrElse(
 			(first) => first.tag !== "Silent",
 			() =>
@@ -605,7 +616,7 @@ export const exchanged = (
 					session.transport.mode.tag === "Direct"
 						? session.transport.mode.cancel(connection.backend)
 						: Effect.void,
-					waitAll(messages, Duration.millis(session.login.slaMillis))
+					waitAll(flight, Duration.millis(session.login.slaMillis))
 				)
 		)
 	)
@@ -644,27 +655,27 @@ export const transact = (
 				const c = lease.connection
 				const p = session.login.prologue
 				const last = end === "Commit" ? "COMMIT" : "ROLLBACK"
-				const messages = [
-					c.utility(beginOf[form]),
-					c.statement(p.name, p.text, prologue),
+				const messages = c.flight([
+					utilityMessage(beginOf[form]),
+					statementMessage(p.name, p.text, prologue),
 					end === "Explain"
-						? c.statement(
+						? statementMessage(
 								`${statement.name}_explained`,
 								`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${statement.text}`,
 								params
 							)
-						: c.statement(statement.name, statement.text, params),
-					...Arr.map(after, (a) => c.statement(a.statement.name, a.statement.text, a.params)),
-					...(form === "snapshot" ? [c.utility(currentSnapshot)] : []),
-					...(end === "Measure" ? [c.utility(tableCounters)] : []),
-					c.utility(last)
-				]
+						: statementMessage(statement.name, statement.text, params),
+					...Arr.map(after, (a) => statementMessage(a.statement.name, a.statement.text, a.params)),
+					...(form === "snapshot" ? [utilityMessage(currentSnapshot)] : []),
+					...(end === "Measure" ? [utilityMessage(tableCounters)] : []),
+					utilityMessage(last)
+				])
 				const checked = (ran: Ran): Ran => {
 					if (ran.tag !== "Answered") {
 						return ran
 					}
 					const b = ran.answers[0]
-					const commit = ran.answers[messages.length - 1]
+					const commit = ran.answers[messages.answers.length - 1]
 					const ended =
 						b?.command !== "BEGIN"
 							? `BEGIN answered ${b?.command ?? "nothing"}`
@@ -962,9 +973,12 @@ const copied = (copy: Effect.Effect<void, StatementFailed>): Effect.Effect<Ran, 
 		)
 	)
 
-/** One awaited message of a load, settled by the deadline. */
-const awaited = (message: Promise<Answer>): Effect.Effect<Ran, never, Deadline> =>
-	waitAll([message], Duration.zero)
+/**
+ * One message of a load, its own flight, settled by the deadline: a load's client is out of pipeline mode (COPY), so
+ * each step is sent only once the one before it answered.
+ */
+const awaited = (c: Connection, message: Message): Effect.Effect<Ran, never, Deadline> =>
+	waitAll(c.flight([message]), Duration.zero)
 
 /**
  * A load's server failure, carried out of its lease so the lease is given back (destroyed) before the failure is read:
@@ -1010,12 +1024,15 @@ export const load = <I, O, Ks extends RefusalKeys, R extends string>(
 							: ran.failure.tag !== "Server"
 								? Effect.fail(unavailable("connection", sessionGone(ran.failure)))
 								: Effect.fail(new LoadEnded({ failure: ran.failure, atCommit: false }))
-				const [begun] = yield* Effect.flatMap(awaited(c.utility("BEGIN")), beforeCommit)
+				const [begun] = yield* Effect.flatMap(awaited(c, utilityMessage("BEGIN")), beforeCommit)
 				if (begun?.command !== "BEGIN") {
 					return yield* unavailable("server", `BEGIN answered ${begun?.command ?? "nothing"}`)
 				}
 				yield* Effect.flatMap(
-					awaited(c.statement(session.login.prologue.name, session.login.prologue.text, prologue)),
+					awaited(
+						c,
+						statementMessage(session.login.prologue.name, session.login.prologue.text, prologue)
+					),
 					beforeCommit
 				)
 				for (const [i, stagingTable] of program.stagingTables.entries()) {
@@ -1023,10 +1040,10 @@ export const load = <I, O, Ks extends RefusalKeys, R extends string>(
 					yield* Effect.flatMap(c.copyIn(stagingTable.copy, chunks).pipe(copied), beforeCommit)
 				}
 				const [applied] = yield* Effect.flatMap(
-					awaited(c.statement(call.statement.name, call.statement.text, params)),
+					awaited(c, statementMessage(call.statement.name, call.statement.text, params)),
 					beforeCommit
 				)
-				const committed = yield* awaited(c.utility("COMMIT"))
+				const committed = yield* awaited(c, utilityMessage("COMMIT"))
 				switch (committed.tag) {
 					case "Answered":
 						return committed.answers[0]?.command === "COMMIT"

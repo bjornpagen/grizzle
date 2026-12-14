@@ -16,6 +16,7 @@ import { type Json, readJson } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Context, Data, Effect, Layer } from "effect"
 import type { Deadline } from "#run/deadline.ts"
 import { Unavailable } from "#run/errors.ts"
+import { statementMessage, utilityMessage } from "#run/pg.ts"
 import { exchanged } from "#run/run.ts"
 import type { Transport } from "#run/session.ts"
 import { sqlStateText } from "#run/sqlstate.ts"
@@ -106,11 +107,15 @@ export const sqlTool = (
 	Effect.acquireUseRelease(
 		session.transport.acquire,
 		(lease) =>
-			exchanged(session, lease.connection, [
-				lease.connection.utility("BEGIN READ ONLY"),
-				lease.connection.statement("", tool.call, [wire.arrayLiteral(statements)]),
-				lease.connection.utility("ROLLBACK")
-			]).pipe(
+			exchanged(
+				session,
+				lease.connection,
+				lease.connection.flight([
+					utilityMessage("BEGIN READ ONLY"),
+					statementMessage("", tool.call, [wire.arrayLiteral(statements)]),
+					utilityMessage("ROLLBACK")
+				])
+			).pipe(
 				Effect.flatMap(
 					(ran): Effect.Effect<ReadonlyArray<StatementAnswer>, StatementRefused | Unavailable> => {
 						switch (ran.tag) {

@@ -57,12 +57,44 @@ export class StatementFailed extends Data.TaggedError("StatementFailed")<{
 }> {}
 
 /**
- * A leased session. `statement` and `utility` only queue their message and return its answer's promise, so calls made
- * without awaiting go out in one pipeline on a pipelined client. `copyIn` needs a client out of pipeline mode on a direct connection.
+ * One message of a flight: a named prepared statement (or `""`, the unnamed one) with its parameters, or a utility
+ * text run as itself by the simple protocol.
+ */
+export type Message =
+	| {
+			readonly tag: "Statement"
+			readonly name: string
+			readonly text: string
+			readonly values: ReadonlyArray<Param>
+	  }
+	| { readonly tag: "Utility"; readonly text: string }
+
+/** A prepared statement's message. */
+export const statementMessage = (
+	name: string,
+	text: string,
+	values: ReadonlyArray<Param>
+): Message => ({ tag: "Statement", name, text, values })
+
+/** A utility text's message. */
+export const utilityMessage = (text: string): Message => ({ tag: "Utility", text })
+
+/**
+ * One round trip: every message handed to pg at once, in order, so on a pipelined client they go out together and no
+ * caller can wait between them. Its answers' promises, one a message in the flight's order. Only a Connection makes
+ * one, so a set of answers that crossed two round trips is no Flight.
+ */
+export interface Flight {
+	readonly answers: Arr.NonEmptyReadonlyArray<Promise<Answer>>
+}
+
+/**
+ * A leased session. A call speaks to it only in flights: `flight` queues every message of one round trip together
+ * and returns their answers' promises, so a call's transaction is one round trip by construction (a pipelined client
+ * sends them in one pipeline). `copyIn` needs a client out of pipeline mode on a direct connection.
  */
 export interface Connection {
-	readonly statement: (name: string, text: string, values: ReadonlyArray<Param>) => Promise<Answer>
-	readonly utility: (text: string) => Promise<Answer>
+	readonly flight: (messages: Arr.NonEmptyReadonlyArray<Message>) => Flight
 	readonly copyIn: CopyIn
 	/** The backend's process id, for `pg_cancel_backend` from another connection. */
 	readonly backend: number
@@ -178,16 +210,19 @@ export type CopyIn = (
 	chunks: Iterable<Uint8Array>
 ) => Effect.Effect<void, StatementFailed>
 
-/** A Connection over a pg client. */
+/** A Connection over a pg client: each flight's messages queued in order, none awaited before the last is queued. */
 export const connectionOf = (client: PgClient, copyIn: CopyIn): Connection => ({
-	statement: (name, text, values) =>
-		client
-			.query({ name, text, values: [...values], rowMode: "array", types: rawTypes })
-			.then(utilityAnswerOf, rejected),
-	utility: (text) =>
-		client
-			.query({ name: "", text, values: [], rowMode: "array", types: rawTypes })
-			.then(utilityAnswerOf, rejected),
+	flight: (messages) => ({
+		answers: Arr.map(messages, (m) =>
+			client
+				.query(
+					m.tag === "Statement"
+						? { name: m.name, text: m.text, values: [...m.values], rowMode: "array", types: rawTypes }
+						: { name: "", text: m.text, values: [], rowMode: "array", types: rawTypes }
+				)
+				.then(utilityAnswerOf, rejected)
+		)
+	}),
 	copyIn,
 	backend: client.processID
 })

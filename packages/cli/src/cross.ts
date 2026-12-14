@@ -19,7 +19,7 @@ import {
 	type V1Roster,
 	type V1Stored
 } from "@bjornpagen/grizzle-engine/protocol"
-import { adminConnection, type Connection, failureOf } from "@bjornpagen/grizzle-run"
+import { adminConnection, type Connection, failureOf, utilityMessage } from "@bjornpagen/grizzle-run"
 import {
 	Array as Arr,
 	Console,
@@ -180,7 +180,7 @@ const relationsOf = (
 	Effect.gen(function* () {
 		const schemas = Arr.dedupe(Arr.map(v1.tables, (t) => t.schema))
 		const answer = yield* Effect.tryPromise({
-			try: () => db.utility(columnsSql(schemas)),
+			try: () => db.flight([utilityMessage(columnsSql(schemas))]).answers[0],
 			catch: (e) => {
 				const f = failureOf(e)
 				return cliError(new DatabaseFault({ detail: `reading v1's catalogue: ${f.message}` }))

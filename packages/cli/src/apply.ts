@@ -24,7 +24,9 @@ import {
 	type Failure,
 	failureOf,
 	SqlStateCode,
-	sqlStateText
+	sqlStateText,
+	statementMessage,
+	utilityMessage
 } from "@bjornpagen/grizzle-run"
 import {
 	Array as Arr,
@@ -195,11 +197,11 @@ const databaseFault =
 
 /** A statement of no parameters (a folder's file, a transaction's control, a history read), its rows' text cells. */
 const utility = (db: Connection, what: string, text: string) =>
-	Effect.tryPromise({ try: () => db.utility(text), catch: databaseFault(what) })
+	Effect.tryPromise({ try: () => db.flight([utilityMessage(text)]).answers[0], catch: databaseFault(what) })
 
 /** A statement with parameters, as the unnamed statement. */
 const statement = (db: Connection, what: string, text: string, values: ReadonlyArray<string>) =>
-	Effect.tryPromise({ try: () => db.statement("", text, values), catch: databaseFault(what) })
+	Effect.tryPromise({ try: () => db.flight([statementMessage("", text, values)]).answers[0], catch: databaseFault(what) })
 
 /**
  * What asking the history lock NOWAIT met: the lock; another session holding it (55P03), the one refusal the wait
@@ -277,7 +279,7 @@ const acquire = (
 			yield* begin
 			yield* fenced
 			const asked = yield* Effect.tryPromise({
-				try: () => db.utility(h.lock.utility),
+				try: () => db.flight([utilityMessage(h.lock.utility)]).answers[0],
 				catch: failureOf
 			}).pipe(
 				Effect.as<Asked>("locked"),

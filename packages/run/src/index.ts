@@ -35,7 +35,11 @@ export {
 	type ErrorTarget,
 	type Failure,
 	failureOf,
-	type ServerFailure
+	type Flight,
+	type Message,
+	type ServerFailure,
+	statementMessage,
+	utilityMessage
 } from "#run/pg.ts"
 export {
 	type KnownSqlState,
