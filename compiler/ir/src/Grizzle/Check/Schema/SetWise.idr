@@ -9,11 +9,11 @@
 ||| Each is decided into the commit-time probes that enforce it (FK option 1). PostgreSQL checks a FOREIGN KEY's child
 ||| side unplanned (ri_FastPathCheck, a probe of the referenced key's index at each child insert or update), but its
 ||| parent side, a delete or key update of a referenced row, through a planned SPI query; and it references only a key
-||| of every row. So a containment this module admits is checked at commit, read as the denial "child ▷ parent is
+||| of every row. So a set-wise check this module admits is checked at commit, read as the denial "child ▷ parent is
 ||| empty" (its violation query), whose delta (Analysis.Delta) has exactly two kinds of term:
 |||
 ||| - a child row arrives (inserted, or its paired or selected columns updated): some parent row must hold its paired
-|||   values, a probe of the parent by the paired columns (every `Containment`);
+|||   values, a probe of the parent by the paired columns (every `Probes`);
 ||| - a parent row leaves (deleted, or its paired or selected columns updated), possible only where the parent is
 |||   mutable: no child row may hold its old values unless a parent row still does, a probe of the child by the paired
 |||   columns, then the parent again (`ProbeBothWays`).
@@ -35,14 +35,14 @@
 ||| write and refuses (or one of them is chosen as a deadlock's victim and retried). An insert-only parent's rows never
 ||| leave, so its probes lock nothing.
 |||
-||| A predecessor containment (Check.Schema.Predecessor, a child attribute read as the value one less: a prefix-closed
+||| A predecessor set-wise check (Check.Schema.Predecessor, a child attribute read as the value one less: a prefix-closed
 ||| family, a count reaching its last member, a chain of slots) is between insert-only relations by construction, so its
 ||| obligation is `ProbeArrivals` at the parent's positions (`arrivalsInto`), each arriving row whose predecessor reads
 ||| are above zero sought at its reads' values. The probe runs at commit, after every statement of the transaction, so it
 ||| reads the transaction's own rows: a family written whole in one transaction holds whatever order its rows were
 ||| inserted in.
 |||
-||| An overlap term (Temporal) on either side is refused here: a temporal containment is its own obligation.
+||| An overlap term (Temporal) on either side is refused here: a temporal set-wise check is its own obligation.
 |||
 ||| A side's selection (Side) restricts it: only an arriving child row the child's selection picks is sought, and only
 ||| parent rows the parent's selection picks hold one (a parent row leaving the selection by an update leaves).
@@ -64,7 +64,7 @@ import Grizzle.Check.Schema.TupleConstraint
 
 %default total
 
-||| What the writes the schema allows can do to a side's rows, as a containment reads them.
+||| What the writes the schema allows can do to a side's rows, as a set-wise check reads them.
 public export
 data RowChange : Type where
   ||| An insert-only base relation: rows only arrive.
@@ -106,25 +106,25 @@ Eq ParentLock where
   ShareLock == ShareLock = True
   _ == _ = False
 
-||| A containment's commit-time probes, by what its parent's rows can do.
+||| A set-wise check's commit-time probes, by what its parent's rows can do.
 public export
-data Containment : Type where
+data Probes : Type where
   ||| The parent only gains rows: each child row the transaction made arrive is sought in the parent, which locks
   ||| nothing (the row found never leaves).
-  ProbeArrivals : (parent : IndexDemand) -> Containment
+  ProbeArrivals : (parent : IndexDemand) -> Probes
   ||| The parent may lose rows: each arriving child row is sought in the parent, the parent row found locked by `lock`;
   ||| and each parent row the transaction made leave is sought in the child (its old paired values), each child
   ||| row found sought in the parent again, locked the same way.
-  ProbeBothWays : (parent : IndexDemand) -> (child : IndexDemand) -> (lock : ParentLock) -> Containment
+  ProbeBothWays : (parent : IndexDemand) -> (child : IndexDemand) -> (lock : ParentLock) -> Probes
   ||| The parent is a constant relation (`values`): each child row's paired values are one of these rows', a row-local
   ||| CHECK on the child (the child's selection, where it has one, guarding it), no probe at all.
-  MemberOfConstant : (rows : List (NonEmpty ValueDesc)) -> Containment
+  MemberOfConstant : (rows : List (NonEmpty ValueDesc)) -> Probes
   ||| Both sides are constant relations and every row the child names holds its paired values in a row the parent
   ||| names: decided here, nothing runs.
-  HoldsByConstants : Containment
+  HoldsByConstants : Probes
 
 export
-Eq Containment where
+Eq Probes where
   ProbeArrivals p == ProbeArrivals q = p == q
   ProbeBothWays p c l == ProbeBothWays q d m = andB (p == q) (andB (c == d) (l == m))
   HoldsByConstants == HoldsByConstants = True
@@ -140,15 +140,15 @@ Eq Containment where
       eqValue _ _ = False
   _ == _ = False
 
-||| The index demands a containment's probes make, the parent's first (a constant parent's make none).
+||| The index demands a set-wise check's probes make, the parent's first (a constant parent's make none).
 export
-containmentDemands : Containment -> List IndexDemand
-containmentDemands (ProbeArrivals p) = [p]
-containmentDemands (ProbeBothWays p c _) = [p, c]
-containmentDemands (MemberOfConstant _) = []
-containmentDemands HoldsByConstants = []
+setWiseDemands : Probes -> List IndexDemand
+setWiseDemands (ProbeArrivals p) = [p]
+setWiseDemands (ProbeBothWays p c _) = [p, c]
+setWiseDemands (MemberOfConstant _) = []
+setWiseDemands HoldsByConstants = []
 
-||| Which rows of a side a containment names: every one, or those its selection picks, with the attributes the
+||| Which rows of a side a set-wise check names: every one, or those its selection picks, with the attributes the
 ||| selection reads (by name and heading position, each once): a write of one moves a row into or out of the side.
 public export
 data SideFilter : Type where
@@ -173,14 +173,14 @@ record SetWiseInclusion where
   parentRows : SideFilter
   childChange : RowChange
   parentChange : RowChange
-  probes : Containment
+  probes : Probes
 
 ||| The refusal of an inclusion whose side is a derived relation, until its typed definition is admitted.
 export
 derivedSideConstruct : String
 derivedSideConstruct = "an inclusion dependency over a derived relation (a set-wise check)"
 
-||| The refusal of an overlap term on a set-wise inclusion's side: a temporal containment is its own obligation.
+||| The refusal of an overlap term on a set-wise inclusion's side: a temporal set-wise check is its own obligation.
 export
 overlapConstruct : String
 overlapConstruct = "an overlap term of a set-wise inclusion"
@@ -215,19 +215,19 @@ both (Declined (MkNonEmpty r rs)) (Declined (MkNonEmpty s ss)) = Declined (MkNon
 zipNe : NonEmpty a -> NonEmpty b -> NonEmpty (a, b)
 zipNe (MkNonEmpty a as) (MkNonEmpty b bs) = MkNonEmpty (a, b) (zip as bs)
 
-||| The obligation of a containment into an insert-only parent at these positions: each arriving child row sought there
-||| (a predecessor containment's, Check.Schema.Predecessor, whose both sides are insert-only by construction).
+||| The obligation of a set-wise check into an insert-only parent at these positions: each arriving child row sought there
+||| (a predecessor set-wise check's, Check.Schema.Predecessor, whose both sides are insert-only by construction).
 export
-arrivalsInto : (parent : QualName) -> (positions : NonEmpty Bits32) -> Containment
+arrivalsInto : (parent : QualName) -> (positions : NonEmpty Bits32) -> Probes
 arrivalsInto rel ps = ProbeArrivals (indexDemandOf rel ps)
 
-||| A containment's probes, from what its parent's rows can do: an arriving child row is always sought in the parent
+||| A set-wise check's probes, from what its parent's rows can do: an arriving child row is always sought in the parent
 ||| (by the parent's demand); a leaving parent row, only where the parent may lose rows, is sought in the child (by the
 ||| child's). The child's own rows never matter here: a child row leaving adds no violation.
 export
-containmentOf : RowChange -> ParentLock -> (parent : IndexDemand) -> (child : IndexDemand) -> Containment
-containmentOf OnlyArrive _ p _ = ProbeArrivals p
-containmentOf ArriveAndLeave l p c = ProbeBothWays p c l
+probesOfChange : RowChange -> ParentLock -> (parent : IndexDemand) -> (child : IndexDemand) -> Probes
+probesOfChange OnlyArrive _ p _ = ProbeArrivals p
+probesOfChange ArriveAndLeave l p c = ProbeBothWays p c l
 
 ||| The refusal of a side's selection that reads none of its row's attributes: it picks every row or none.
 export
@@ -244,7 +244,7 @@ declaredPositions r = case r.definition of
     go _ [] = []
     go i (a :: as) = (a.name.text, i) :: go (i + 1) as
 
--- Which rows of a side the containment names (Side admitted its selection row-local), refused at the side's `where`
+-- Which rows of a side the set-wise check names (Side admitted its selection row-local), refused at the side's `where`
 -- where the selection reads none of its attributes.
 sideFilter : JsonPath -> ResolvedSide -> Verdict SideFilter
 sideFilter at s = case s.rows of
@@ -265,7 +265,7 @@ parentLock p = case p.rows of
     if all (\col => elem col.attribute (map (.text) (neToList p.desc.key))) (neToList p.columns) then KeyShareLock
     else ShareLock
 
--- A side's relation as a containment reads it: a base relation and what writes do to its rows, a constant relation's
+-- A side's relation as a set-wise check reads it: a base relation and what writes do to its rows, a constant relation's
 -- rows (each value by attribute name), or a derived relation of rules (its probes are its definition's delta).
 data SideRelation = BaseRows RowChange | ConstantRows (List (List (String, ValueDesc))) | RuleRows
 
@@ -427,5 +427,5 @@ checkSetWise k refs rule c p =
                Accepted (MkSetWiseInclusion k c.relation p.relation
                            (zipNe (neMap (.position) c.columns) (neMap (.position) p.columns))
                            (zipNe (neMap (.attribute) c.columns) (neMap (.attribute) p.columns))
-                           cf pf cc pc (containmentOf pc (parentLock p) pd cd))
+                           cf pf cc pc (probesOfChange pc (parentLock p) pd cd))
              Declined rs => Declined rs

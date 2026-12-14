@@ -37,7 +37,7 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Check.Catalogue
-import Grizzle.Logical.Containment
+import Grizzle.Logical.SetWiseCheck
 import Grizzle.Analysis.Delta.Shape
 import Grizzle.Analysis.Delta.Term
 
@@ -282,23 +282,23 @@ violationDelta effects shape =
 
 
 ------------------------------------------------------------------------------------------------------------------------
--- Containments: an inclusion dependency read as its denial
+-- Set-wise checks: an inclusion dependency read as its denial
 ------------------------------------------------------------------------------------------------------------------------
 
-||| The leaf a containment's violation query reads its child at.
+||| The leaf a set-wise check's violation query reads its child at.
 export
-containmentChild : NodeId
-containmentChild = 1
+setWiseChild : NodeId
+setWiseChild = 1
 
-||| The leaf a containment's violation query reads its parent at.
+||| The leaf a set-wise check's violation query reads its parent at.
 export
-containmentParent : NodeId
-containmentParent = 2
+setWiseParent : NodeId
+setWiseParent = 2
 
-||| The distinct a containment's violation query reads its parent's paired columns through, where they hold no key of it.
+||| The distinct a set-wise check's violation query reads its parent's paired columns through, where they hold no key of it.
 export
-containmentParentValues : NodeId
-containmentParentValues = 3
+setWiseParentValues : NodeId
+setWiseParentValues = 3
 
 -- Whether some key of a relation lies within the columns: then each value of them is one row's.
 keyWithin : NonEmpty (NonEmpty Col) -> List Col -> Bool
@@ -312,7 +312,7 @@ numbered = go 0
     go _ [] = []
     go n (x :: xs) = (n, x) :: go (S n) xs
 
-||| Which rows of a containment's side it names: every one, or those its selection picks, by the columns the selection
+||| Which rows of a set-wise check's side it names: every one, or those its selection picks, by the columns the selection
 ||| reads. A write of a selected column moves a row into or out of the side, so it changes the side as an insert and a
 ||| delete do; and every probe of the side states the selection.
 public export
@@ -325,10 +325,10 @@ selectedCols Unselected = []
 selectedCols (SelectedOn cs) = neToList cs
 
 ||| The rule for an inclusion child[cs] ⊆ parent[ps] over stored sides, as its violation query child ▷ parent: the child at
-||| `containmentChild` reading its paired columns, the parent at `containmentParent` reading its, each pair equal, each
+||| `setWiseChild` reading its paired columns, the parent at `setWiseParent` reading its, each pair equal, each
 ||| side's leaf fixed by its selection's columns (a write of one moves rows in or out of the side). Where
 ||| the parent's paired columns hold none of its keys, many parent rows may hold one value, so the antijoin's right is
-||| their distinct values (`containmentParentValues`, column j the j-th pair's): a parent row leaving changes it only
+||| their distinct values (`setWiseParentValues`, column j the j-th pair's): a parent row leaving changes it only
 ||| where no other row still holds its value. A write of any other column changes neither leaf.
 export
 inclusionViolation : (child : QualName) -> (childKeys : NonEmpty (NonEmpty Col)) -> (childRows : SideSelection)
@@ -336,13 +336,13 @@ inclusionViolation : (child : QualName) -> (childKeys : NonEmpty (NonEmpty Col))
                   -> (pairs : NonEmpty (Col, Col)) -> OpShape
 inclusionViolation c ck cs p pk psel pairs =
   let ps = neToList pairs
-      parentLeaf = Leaf containmentParent (Table p pk) (map snd ps) (selectedCols psel)
-      childLeaf = Leaf containmentChild (Table c ck) (map fst ps) (selectedCols cs)
+      parentLeaf = Leaf setWiseParent (Table p pk) (map snd ps) (selectedCols psel)
+      childLeaf = Leaf setWiseChild (Table c ck) (map fst ps) (selectedCols cs)
   in if keyWithin pk (map snd ps)
-       then Anti 0 (map (\(a, b) => [MkColRef containmentChild a, MkColRef containmentParent b]) ps) childLeaf parentLeaf
-       else Anti 0 (map (\(j, (a, _)) => [MkColRef containmentChild a, MkColRef containmentParentValues j]) (numbered ps))
+       then Anti 0 (map (\(a, b) => [MkColRef setWiseChild a, MkColRef setWiseParent b]) ps) childLeaf parentLeaf
+       else Anti 0 (map (\(j, (a, _)) => [MkColRef setWiseChild a, MkColRef setWiseParentValues j]) (numbered ps))
               childLeaf
-              (Distinct containmentParentValues (map (\(j, (_, b)) => (j, [MkColRef containmentParent b])) (numbered ps))
+              (Distinct setWiseParentValues (map (\(j, (_, b)) => (j, [MkColRef setWiseParent b])) (numbered ps))
                  parentLeaf)
 
 -- A side's selection as the delta reads it: its leaf fixed by the columns the selection reads.
@@ -351,52 +351,52 @@ sideSelection rows = case sideReads rows of
   (c :: cs) => SelectedOn (MkNonEmpty c cs)
   [] => Unselected
 
-||| The refusal of a containment whose side is rule-defined, until its violation query reads the side's checked
+||| The refusal of a set-wise check whose side is rule-defined, until its violation query reads the side's checked
 ||| definition (`Delta.FromRel.shapeOfRel`) in place of a stored leaf: never approximated by a table.
 export
 ruleDefinedSideConstruct : String
 ruleDefinedSideConstruct =
   "an inclusion dependency whose side is a rule-defined relation (its violation delta over the definition)"
 
-||| A checked containment's violation query: its sides, keys, selections and pairs read off the one checked value, in
-||| its relations' heading positions (`Logical.Containment`). A rule-defined side is refused at the constraint's node.
+||| A checked set-wise check's violation query: its sides, keys, selections and pairs read off the one checked value, in
+||| its relations' heading positions (`Logical.SetWiseCheck`). A rule-defined side is refused at the constraint's node.
 export
-containmentViolation : Containment s -> Outcome OpShape
-containmentViolation k = case containmentObligation k of
-  ProbeDelta => Refused (MkNonEmpty (MkRefusal (InDescription (declAt (containmentPath k)))
+setWiseViolation : SetWiseCheck s -> Outcome OpShape
+setWiseViolation k = case checkObligation k of
+  ProbeDelta => Refused (MkNonEmpty (MkRefusal (InDescription (declAt (checkPath k)))
                                                 (NotImplemented ruleDefinedSideConstruct)) [])
-  _ => Done (inclusionViolation (declName (containmentChild k)) (keyPositions (containmentChild k))
-                                (sideSelection (containmentChildRows k))
-                                (declName (containmentParent k)) (keyPositions (containmentParent k))
-                                (sideSelection (containmentParentRows k)) (pairedPositions k))
+  _ => Done (inclusionViolation (declName (checkChild k)) (keyPositions (checkChild k))
+                                (sideSelection (checkChildRows k))
+                                (declName (checkParent k)) (keyPositions (checkParent k))
+                                (sideSelection (checkParentRows k)) (pairedPositions k))
 
-||| A probe a containment's check runs at commit, one per term of its violation delta that can add a violation.
+||| A probe a set-wise check's check runs at commit, one per term of its violation delta that can add a violation.
 public export
-data ContainmentProbe : Type where
+data SetWiseProbe : Type where
   ||| Each child row that arrived (inserted, or its paired columns updated): a parent row holds its paired values.
-  SeekParentOfArrivals : ContainmentProbe
+  SeekParentOfArrivals : SetWiseProbe
   ||| Each parent value that left (its last row deleted, or its paired columns updated): every child row holding it is
   ||| still held by a parent row.
-  SeekChildrenOfLeavers : ContainmentProbe
+  SeekChildrenOfLeavers : SetWiseProbe
 
 export
-Eq ContainmentProbe where
+Eq SetWiseProbe where
   SeekParentOfArrivals == SeekParentOfArrivals = True
   SeekChildrenOfLeavers == SeekChildrenOfLeavers = True
   _ == _ = False
 
-||| The probes a program's check of a containment runs: its violation delta's terms that can add a violation, a term at
+||| The probes a program's check of a set-wise check runs: its violation delta's terms that can add a violation, a term at
 ||| the child seeking the parent, one on the antijoin's right (read as a semijoin, negated) seeking the children. A
 ||| program writing neither side's paired columns, or only removing child rows or adding parent rows, runs none. The
 ||| violation query has no recursion, so its delta has no gap: the whole check (both probes) is never taken.
 export
-containmentProbes : Effects -> OpShape -> List ContainmentProbe
-containmentProbes effects shape =
+setWiseProbes : Effects -> OpShape -> List SetWiseProbe
+setWiseProbes effects shape =
   let w = walk effects [] NotStored shape in
   case outcomeOf w of
     Unaffected => []
     NotIncremental _ => [SeekParentOfArrivals, SeekChildrenOfLeavers]
     Incremental d =>
       let adding = filter (termMayInsert w.positions) (neToList d.root) in
-      (if any (\t => t.at == containmentChild) adding then [SeekParentOfArrivals] else [])
-        ++ (if any (\t => t.at /= containmentChild) adding then [SeekChildrenOfLeavers] else [])
+      (if any (\t => t.at == setWiseChild) adding then [SeekParentOfArrivals] else [])
+        ++ (if any (\t => t.at /= setWiseChild) adding then [SeekChildrenOfLeavers] else [])

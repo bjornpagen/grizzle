@@ -61,13 +61,13 @@ cases : List Case
 cases =
   [ MkCase "e2e: a read joining two insert-only relations, a batch insert under a native foreign key"
       "../../core/test/desc-corpus/e2e-v1-0.desc" "catalogue/e2e-v1-0.json"
-  , MkCase "e2e over a mutable Item: a batch insert bound to its lock group, the set-wise containment's parent probe"
+  , MkCase "e2e over a mutable Item: a batch insert bound to its lock group, the set-wise check's parent probe"
       "catalogue/mutable-items.desc" "catalogue/mutable-items.json"
   , MkCase "e2e with constant relations: Tag in a constant TagName is a row CHECK (no probe), Palette in TagName holds"
       "catalogue/constant-tags.desc" "catalogue/constant-tags.json"
   ]
 
-||| Descriptions the schema check must refuse, each with the code it refuses with: a containment between constant
+||| Descriptions the schema check must refuse, each with the code it refuses with: a set-wise check between constant
 ||| relations some child row of which the parent lacks can never hold.
 refusalCases : List (String, String, String)
 refusalCases =

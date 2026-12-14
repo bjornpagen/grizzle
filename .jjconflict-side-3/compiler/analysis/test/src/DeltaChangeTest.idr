@@ -333,11 +333,11 @@ verdictOf db shape =
                    (if blocksAgree AllNew db shape d then 0 else 1)
                    (if blocksAgree LaterOld db shape d then 0 else 1)
 
--- Containments ------------------------------------------------------------------------------------------------
+-- Set-wise checks ------------------------------------------------------------------------------------------------
 
-||| The containments searched: R ⊆ S on both columns, and R's second column into S's first.
-containments : List (String, NonEmpty (Col, Col))
-containments = [("R in S on both columns", MkNonEmpty (0, 0) [(1, 1)]), ("R[1] in S[0]", MkNonEmpty (1, 0) [])]
+||| The set-wise checks searched: R ⊆ S on both columns, and R's second column into S's first.
+inclusions : List (String, NonEmpty (Col, Col))
+inclusions = [("R in S on both columns", MkNonEmpty (0, 0) [(1, 1)]), ("R[1] in S[0]", MkNonEmpty (1, 0) [])]
 
 cellAt : Col -> List Integer -> List Integer
 cellAt c r = take 1 (drop c r)
@@ -351,7 +351,7 @@ orphans pairs r s = filter (\c => not (any (holds pairs c) s)) r
 
 ||| The probes as SetWise states them, read by this file's own evaluator over the new state: each child row that arrived
 ||| sought in the parent; each parent row that left, every child row holding its values sought in the parent.
-probesFind : NonEmpty (Col, Col) -> DB -> List ContainmentProbe -> Bool
+probesFind : NonEmpty (Col, Col) -> DB -> List SetWiseProbe -> Bool
 probesFind pairs db ps =
   orB (andB (elem SeekParentOfArrivals ps) (any (\c => andB (not (elem c db.oldR)) (orphan c)) db.newR))
       (andB (elem SeekChildrenOfLeavers ps)
@@ -360,16 +360,16 @@ probesFind pairs db ps =
     orphan : List Integer -> Bool
     orphan c = not (any (holds pairs c) db.newS)
 
-||| The probes a parent whose rows can do this is declared to need (Check.Schema.SetWise's containment).
-probesOf : Containment -> List ContainmentProbe
+||| The probes a parent whose rows can do this is declared to need (Check.Schema.SetWise's set-wise check).
+probesOf : Probes -> List SetWiseProbe
 probesOf (ProbeArrivals _) = [SeekParentOfArrivals]
 probesOf (ProbeBothWays _ _ _) = [SeekParentOfArrivals, SeekChildrenOfLeavers]
 probesOf (MemberOfConstant _) = []
 probesOf HoldsByConstants = []
 
-declaredProbes : RowChange -> List ContainmentProbe
+declaredProbes : RowChange -> List SetWiseProbe
 declaredProbes rows =
-  probesOf (containmentOf rows KeyShareLock (MkIndexDemand relS (MkNonEmpty 0 [])) (MkIndexDemand relR (MkNonEmpty 0 [])))
+  probesOf (probesOfChange rows KeyShareLock (MkIndexDemand relS (MkNonEmpty 0 [])) (MkIndexDemand relR (MkNonEmpty 0 [])))
 
 ||| The least of SetWise's facts a program's change of the parent is consistent with.
 parentRowsOf : DB -> RowChange
@@ -402,7 +402,7 @@ shapes =
   , ("let x = R in distinct of (x join S)'s first column",
       Bind 0 (leafR 1) (Distinct 2 [(0, [ref 3 0])] (Join 5 [[ref 3 1, ref 4 0]] [Use 3 0 [0, 1], leafS 4])))
   ] ++ map (\(n, pairs) => (n ++ ", its violation query", inclusionViolation relR keys01 Unselected relS keys01 Unselected
-                                                               pairs)) containments
+                                                               pairs)) inclusions
 
 -- The search ------------------------------------------------------------------------------------------------
 
@@ -427,7 +427,7 @@ databases = do
 searchShape : OpShape -> Tally
 searchShape s = foldl (\t, db => addVerdict t (verdictOf db s)) (MkTally 0 0 0 0) databases
 
-||| One containment over every pair of states whose old state holds it: failures of the probes (a new violation they
+||| One set-wise check over every pair of states whose old state holds it: failures of the probes (a new violation they
 ||| miss, or one they report that is none), probes the program runs beyond what SetWise declares for its parent, and
 ||| each control (one probe dropped) that must miss a violation somewhere.
 record ProbeTally where
@@ -449,7 +449,7 @@ probeSearch pairs = foldl one (MkProbeTally 0 0 0 0 0) (filter (\db => isNil (or
 
     one : ProbeTally -> DB -> ProbeTally
     one t db =
-      let ps = containmentProbes (effectsOf db) shape
+      let ps = setWiseProbes (effectsOf db) shape
           violated = not (isNil (orphans pairs db.newR db.newS))
           declared = declaredProbes (parentRowsOf db)
       in MkProbeTally (S t.cases)
@@ -541,7 +541,7 @@ picked : Bool -> List (List Integer) -> List (List Integer)
 picked True rows = filter (\r => cellAt 1 r == [1]) rows
 picked False rows = rows
 
-||| One containment with selections, over every pair of keyed states whose old state holds it: the probes the code's
+||| One set-wise check with selections, over every pair of keyed states whose old state holds it: the probes the code's
 ||| shape gives, each evaluated with the selections the shape states, must find exactly the new violations. `stated`
 ||| builds the shape (the code's, with each side's selection, or the control's, which drops them).
 record SelectedCase where
@@ -571,10 +571,10 @@ selectedFailures stateSelections c =
     holdsBefore : DB -> Bool
     holdsBefore db = isNil (orphansIn db.oldR db.oldS)
 
-    found : DB -> List ContainmentProbe -> Bool
+    found : DB -> List SetWiseProbe -> Bool
     found db ps =
-      let cf = leafFixed containmentChild shape
-          pf = leafFixed containmentParent shape
+      let cf = leafFixed setWiseChild shape
+          pf = leafFixed setWiseParent shape
           childNew = pickedBy cf db.newR
           parentNew = pickedBy pf db.newS
           orphan = \r => not (any (holds c.pairs r) parentNew)
@@ -587,7 +587,7 @@ selectedFailures stateSelections c =
     one : (Nat, Nat) -> DB -> (Nat, Nat)
     one (n, f) db =
       let violated = not (isNil (orphansIn db.newR db.newS)) in
-      (S n, if found db (containmentProbes (keyedEffectsOf db) shape) == violated then f else S f)
+      (S n, if found db (setWiseProbes (keyedEffectsOf db) shape) == violated then f else S f)
 
 selectedCases : List SelectedCase
 selectedCases =
@@ -615,7 +615,7 @@ main = do
               putStrLn (n ++ ": " ++ show t.cases ++ " state pairs holding it before, probe failures " ++ show t.failures
                         ++ ", probes beyond SetWise's " ++ show t.undeclared ++ ", controls failing: without arrivals "
                         ++ show t.withoutArrivals ++ ", without leavers " ++ show t.withoutLeavers)
-              pure t) containments
+              pure t) inclusions
   let probesOk = all (\t => andB (t.failures == 0) (andB (t.undeclared == 0) (andB (t.withoutArrivals > 0)
                                                                                 (t.withoutLeavers > 0)))) probes
   let pt = predSearch

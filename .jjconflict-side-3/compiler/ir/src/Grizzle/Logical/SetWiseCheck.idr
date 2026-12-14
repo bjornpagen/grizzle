@@ -1,4 +1,4 @@
-||| One checked containment: an inclusion dependency child[cs] ⊆ parent[ps] as the logical builder holds it, the one
+||| One checked set-wise check: an inclusion dependency child[cs] ⊆ parent[ps] as the logical builder holds it, the one
 ||| value every later pass (the delta calculus, the catalogue, the planner's commit probes, the DDL) reads, never
 ||| rebuilt from the description.
 |||
@@ -6,16 +6,16 @@
 |||   seeks, fixes and prints the same column.
 ||| - Arity and types agree by construction. The pairs are one non-empty list of `ColPair`, each a child column and a
 |||   parent column of one type, so two sides naming different numbers of attributes, or attributes of different types,
-|||   are no containment.
+|||   are no set-wise check.
 ||| - A side is what the builder knows of its relation (`SideSource`): a stored base relation and how it is written, a
 |||   constant relation's rows (a checked derived `values` relation), or a rule-defined relation's checked
 |||   definition. Its rows are every row or those a typed row predicate picks (`SideRows`, a TupleCheck over the side's
 |||   own heading). No constructor reads a description, so a side read off raw description data cannot be built.
-||| - The obligation is decided once, from the sides, here (`decideContainment`): a constant parent is a row CHECK on
+||| - The obligation is decided once, from the sides, here (`decideSetWise`): a constant parent is a row CHECK on
 |||   the child; constants on both sides are decided at compile time; a stored parent is probed at commit, with a lock
 |||   wherever its rows can leave; a rule-defined side is the violation query's delta over its definition. The
-|||   `Containment` record's constructor is private, so no other module mints an obligation.
-module Grizzle.Logical.Containment
+|||   `SetWiseCheck` record's constructor is private, so no other module mints an obligation.
+module Grizzle.Logical.SetWiseCheck
 
 import Data.List
 import Grizzle.Base.Prelude
@@ -43,7 +43,7 @@ export
 parentPos : ColPair s c p -> Nat
 parentPos (MkColPair _ pc _) = columnPos pc
 
-||| What the logical builder knows of a containment's side: a stored base relation and how it is written (its checked
+||| What the logical builder knows of a set-wise check's side: a stored base relation and how it is written (its checked
 ||| definition's write mode), a constant relation's rows (each a literal per heading attribute), or a rule-defined
 ||| relation's checked definition. Minted only from the checked catalogue and the logical IR (`sideOf`): its
 ||| constructors are private, so no side is built from description data.
@@ -79,7 +79,7 @@ data SideRows : (s : CheckedSchema) -> Decl s DeclRelation -> Type where
 public export
 data ParentLock = KeyShareLock | ShareLock
 
-||| A containment's obligation, decided once from its sides.
+||| A set-wise check's obligation, decided once from its sides.
 public export
 data Obligation : Type where
   ||| The parent is constant: each child row's paired values are one of these (the parent's picked rows at its paired
@@ -95,11 +95,11 @@ data Obligation : Type where
   ||| A rule-defined side: the probes are the terms of the violation query's delta, its definitions read inline.
   ProbeDelta : Obligation
 
-||| One checked containment over one checked schema. Its constructor is private: `decideContainment` is the one way
+||| One checked set-wise check over one checked schema. Its constructor is private: `decideSetWise` is the one way
 ||| to make one.
 export
-record Containment (s : CheckedSchema) where
-  constructor MkContainment
+record SetWiseCheck (s : CheckedSchema) where
+  constructor MkSetWiseCheck
   path : Decl s DeclConstraint
   child : Decl s DeclRelation
   childSource : SideSource s child
@@ -111,33 +111,33 @@ record Containment (s : CheckedSchema) where
   obligation : Obligation
 
 export
-containmentPath : Containment s -> Decl s DeclConstraint
-containmentPath = (.path)
+checkPath : SetWiseCheck s -> Decl s DeclConstraint
+checkPath = (.path)
 
 export
-containmentChild : Containment s -> Decl s DeclRelation
-containmentChild = (.child)
+checkChild : SetWiseCheck s -> Decl s DeclRelation
+checkChild = (.child)
 
 export
-containmentParent : Containment s -> Decl s DeclRelation
-containmentParent = (.parent)
+checkParent : SetWiseCheck s -> Decl s DeclRelation
+checkParent = (.parent)
 
 export
-containmentObligation : Containment s -> Obligation
-containmentObligation = (.obligation)
+checkObligation : SetWiseCheck s -> Obligation
+checkObligation = (.obligation)
 
 export
-containmentChildRows : (c : Containment s) -> SideRows s (containmentChild c)
-containmentChildRows c = c.childRows
+checkChildRows : (c : SetWiseCheck s) -> SideRows s (checkChild c)
+checkChildRows c = c.childRows
 
 export
-containmentParentRows : (c : Containment s) -> SideRows s (containmentParent c)
-containmentParentRows c = c.parentRows
+checkParentRows : (c : SetWiseCheck s) -> SideRows s (checkParent c)
+checkParentRows c = c.parentRows
 
 ||| The child's and the parent's paired positions in their headings, in the pairs' order (each relation's index demand
 ||| is these as a set).
 export
-pairedPositions : Containment s -> NonEmpty (Nat, Nat)
+pairedPositions : SetWiseCheck s -> NonEmpty (Nat, Nat)
 pairedPositions c = neMap (\p => (childPos p, parentPos p)) c.pairs
 
 ||| The positions of its relation's heading a side's selection reads, without repeats: none where it names every row.
@@ -229,13 +229,13 @@ export
 constantSelectionConstruct : String
 constantSelectionConstruct = "a selection over a constant relation beyond equalities of its attributes and literals"
 
-||| A checked containment, its obligation decided from its sides, refused at the constraint's node.
+||| A checked set-wise check, its obligation decided from its sides, refused at the constraint's node.
 export
-decideContainment : (path : Decl s DeclConstraint) -> (c : Decl s DeclRelation) -> SideSource s c -> SideRows s c
+decideSetWise : (path : Decl s DeclConstraint) -> (c : Decl s DeclRelation) -> SideSource s c -> SideRows s c
                  -> (p : Decl s DeclRelation) -> SideSource s p -> SideRows s p -> NonEmpty (ColPair s c p)
-                 -> Outcome (Containment s)
-decideContainment k c cs cr p ps pr pairs =
-  let mk = MkContainment k c cs cr p ps pr pairs
+                 -> Outcome (SetWiseCheck s)
+decideSetWise k c cs cr p ps pr pairs =
+  let mk = MkSetWiseCheck k c cs cr p ps pr pairs
       at = declAt k
       cpos = map childPos (neToList pairs)
       ppos = map parentPos (neToList pairs)
