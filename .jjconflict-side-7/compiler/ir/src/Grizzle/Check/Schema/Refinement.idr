@@ -49,22 +49,22 @@ mutual
 
 ||| A decision over one node: its proof, or every refusal under it (each foreign term refused at its own node).
 public export
-data Judged : Type -> Type where
-  Holds : p -> Judged p
-  Fails : NonEmpty Refusal -> Judged p
+data Decided : Type -> Type where
+  Holds : p -> Decided p
+  Fails : NonEmpty Refusal -> Decided p
 
 -- Two decisions as one: both proofs, or the refusals of either, in order.
-judgeBoth : Judged a -> Judged b -> (a -> b -> c) -> Judged c
-judgeBoth (Holds a) (Holds b) f = Holds (f a b)
-judgeBoth (Fails e) (Holds _) _ = Fails e
-judgeBoth (Holds _) (Fails e) _ = Fails e
-judgeBoth (Fails (MkNonEmpty e es)) (Fails (MkNonEmpty d ds)) _ = Fails (MkNonEmpty e (es ++ d :: ds))
+decideBoth : Decided a -> Decided b -> (a -> b -> c) -> Decided c
+decideBoth (Holds a) (Holds b) f = Holds (f a b)
+decideBoth (Fails e) (Holds _) _ = Fails e
+decideBoth (Holds _) (Fails e) _ = Fails e
+decideBoth (Fails (MkNonEmpty e es)) (Fails (MkNonEmpty d ds)) _ = Fails (MkNonEmpty e (es ++ d :: ds))
 
-judgeMap : (a -> b) -> Judged a -> Judged b
-judgeMap f (Holds a) = Holds (f a)
-judgeMap _ (Fails e) = Fails e
+decideMap : (a -> b) -> Decided a -> Decided b
+decideMap f (Holds a) = Holds (f a)
+decideMap _ (Fails e) = Fails e
 
-refuse : QualName -> JsonPath -> RowForeign -> Judged p
+refuse : QualName -> JsonPath -> RowForeign -> Decided p
 refuse r p reads = Fails (neSingleton (MkRefusal (InDescription p) (RefinementNotValueLocal r reads)))
 
 -- What a semijoin's or antijoin's source reads: a relation's rows (a relation, a query, a relation's own), a
@@ -80,7 +80,7 @@ mutual
   ||| Whether a refinement's predicate term reads its checked value alone: the proof, or a refusal at each term that
   ||| reads anything else.
   export
-  valueLocal : (refinement : QualName) -> JsonPath -> (e : ExprDesc) -> Judged (ValueLocal e)
+  valueLocal : (refinement : QualName) -> JsonPath -> (e : ExprDesc) -> Decided (ValueLocal e)
   valueLocal r p ExprValue = Holds ValueRead
   valueLocal r p (ExprLiteral _) = Holds ValueLiteral
   valueLocal r p (ExprField a) = refuse r p (ReadsRowAttribute a.text)
@@ -99,45 +99,45 @@ mutual
   valueLocal r p (ExprAntijoin src _) = refuse r p (sourceRead src)
   valueLocal r p (ExprConstantAt rel _ _) = refuse r p (ReadsRelation rel.text)
   valueLocal r p (ExprConstantHas rel _) = refuse r p (ReadsRelation rel.text)
-  valueLocal r p (ExprCompute _ args) = judgeMap ValueCompute (listLocal r (p ++ [AtKey "args"]) 0 args)
+  valueLocal r p (ExprCompute _ args) = decideMap ValueCompute (listLocal r (p ++ [AtKey "args"]) 0 args)
   valueLocal r p (ExprCompare _ x y) =
-    judgeBoth (valueLocal r (p ++ [AtKey "left"]) x) (valueLocal r (p ++ [AtKey "right"]) y) ValueCompare
+    decideBoth (valueLocal r (p ++ [AtKey "left"]) x) (valueLocal r (p ++ [AtKey "right"]) y) ValueCompare
   valueLocal r p (ExprAnd (MkNonEmpty x xs)) =
-    judgeBoth (valueLocal r (p ++ [AtKey "args", AtIndex 0]) x) (listLocal r (p ++ [AtKey "args"]) 1 xs) ValueAnd
+    decideBoth (valueLocal r (p ++ [AtKey "args", AtIndex 0]) x) (listLocal r (p ++ [AtKey "args"]) 1 xs) ValueAnd
   valueLocal r p (ExprOr (MkNonEmpty x xs)) =
-    judgeBoth (valueLocal r (p ++ [AtKey "args", AtIndex 0]) x) (listLocal r (p ++ [AtKey "args"]) 1 xs) ValueOr
-  valueLocal r p (ExprNot x) = judgeMap ValueNot (valueLocal r (p ++ [AtKey "arg"]) x)
+    decideBoth (valueLocal r (p ++ [AtKey "args", AtIndex 0]) x) (listLocal r (p ++ [AtKey "args"]) 1 xs) ValueOr
+  valueLocal r p (ExprNot x) = decideMap ValueNot (valueLocal r (p ++ [AtKey "arg"]) x)
   valueLocal r p (ExprCond c a b) =
-    judgeBoth (valueLocal r (p ++ [AtKey "pred"]) c)
-      (judgeBoth (valueLocal r (p ++ [AtKey "whenTrue"]) a) (valueLocal r (p ++ [AtKey "whenFalse"]) b) MkPair)
+    decideBoth (valueLocal r (p ++ [AtKey "pred"]) c)
+      (decideBoth (valueLocal r (p ++ [AtKey "whenTrue"]) a) (valueLocal r (p ++ [AtKey "whenFalse"]) b) MkPair)
       (\pc, (pa, pb) => ValueCond pc pa pb)
   valueLocal r p (ExprBetween x lo hi) =
-    judgeBoth (valueLocal r (p ++ [AtKey "arg"]) x)
-      (judgeBoth (valueLocal r (p ++ [AtKey "low"]) lo) (valueLocal r (p ++ [AtKey "high"]) hi) MkPair)
+    decideBoth (valueLocal r (p ++ [AtKey "arg"]) x)
+      (decideBoth (valueLocal r (p ++ [AtKey "low"]) lo) (valueLocal r (p ++ [AtKey "high"]) hi) MkPair)
       (\px, (pl, ph) => ValueBetween px pl ph)
-  valueLocal r p (ExprIn x _) = judgeMap ValueIn (valueLocal r (p ++ [AtKey "arg"]) x)
-  valueLocal r p (ExprCast _ x) = judgeMap ValueCast (valueLocal r (p ++ [AtKey "arg"]) x)
-  valueLocal r p (ExprSumTag x) = judgeMap ValueSumTag (valueLocal r (p ++ [AtKey "arg"]) x)
-  valueLocal r p (ExprSumAttribute x _ _) = judgeMap ValueSumAttribute (valueLocal r (p ++ [AtKey "arg"]) x)
-  valueLocal r p (ExprSumMake _ _ as) = judgeMap ValueSumMake (argsLocal r (p ++ [AtKey "attributes"]) 0 as)
+  valueLocal r p (ExprIn x _) = decideMap ValueIn (valueLocal r (p ++ [AtKey "arg"]) x)
+  valueLocal r p (ExprCast _ x) = decideMap ValueCast (valueLocal r (p ++ [AtKey "arg"]) x)
+  valueLocal r p (ExprSumTag x) = decideMap ValueSumTag (valueLocal r (p ++ [AtKey "arg"]) x)
+  valueLocal r p (ExprSumAttribute x _ _) = decideMap ValueSumAttribute (valueLocal r (p ++ [AtKey "arg"]) x)
+  valueLocal r p (ExprSumMake _ _ as) = decideMap ValueSumMake (argsLocal r (p ++ [AtKey "attributes"]) 0 as)
   valueLocal r p (ExprCases x (MkNonEmpty (MkCaseArm _ v) as)) =
-    judgeBoth (valueLocal r (p ++ [AtKey "subject"]) x)
-      (judgeBoth (valueLocal r (p ++ [AtKey "arms", AtIndex 0, AtKey "value"]) v) (armsLocal r (p ++ [AtKey "arms"]) 1 as) MkPair)
+    decideBoth (valueLocal r (p ++ [AtKey "subject"]) x)
+      (decideBoth (valueLocal r (p ++ [AtKey "arms", AtIndex 0, AtKey "value"]) v) (armsLocal r (p ++ [AtKey "arms"]) 1 as) MkPair)
       (\px, (pv, pas) => ValueCases px pv pas)
 
-  listLocal : QualName -> JsonPath -> Nat -> (xs : List ExprDesc) -> Judged (ListLocal xs)
+  listLocal : QualName -> JsonPath -> Nat -> (xs : List ExprDesc) -> Decided (ListLocal xs)
   listLocal _ _ _ [] = Holds ListNil
-  listLocal r p i (x :: xs) = judgeBoth (valueLocal r (p ++ [AtIndex i]) x) (listLocal r p (S i) xs) ListCons
+  listLocal r p i (x :: xs) = decideBoth (valueLocal r (p ++ [AtIndex i]) x) (listLocal r p (S i) xs) ListCons
 
-  argsLocal : QualName -> JsonPath -> Nat -> (as : List ArgumentDesc) -> Judged (ArgsLocal as)
+  argsLocal : QualName -> JsonPath -> Nat -> (as : List ArgumentDesc) -> Decided (ArgsLocal as)
   argsLocal _ _ _ [] = Holds ArgsNil
   argsLocal r p i (MkArgument _ v :: as) =
-    judgeBoth (valueLocal r (p ++ [AtIndex i, AtKey "value"]) v) (argsLocal r p (S i) as) ArgsCons
+    decideBoth (valueLocal r (p ++ [AtIndex i, AtKey "value"]) v) (argsLocal r p (S i) as) ArgsCons
 
-  armsLocal : QualName -> JsonPath -> Nat -> (as : List CaseArmDesc) -> Judged (ArmsLocal as)
+  armsLocal : QualName -> JsonPath -> Nat -> (as : List CaseArmDesc) -> Decided (ArmsLocal as)
   armsLocal _ _ _ [] = Holds ArmsNil
   armsLocal r p i (MkCaseArm _ v :: as) =
-    judgeBoth (valueLocal r (p ++ [AtIndex i, AtKey "value"]) v) (armsLocal r p (S i) as) ArmsCons
+    decideBoth (valueLocal r (p ++ [AtIndex i, AtKey "value"]) v) (armsLocal r p (S i) as) ArmsCons
 
 ||| An admitted refinement predicate over the checked value of the base type, with the proof that it reads that value
 ||| alone.
