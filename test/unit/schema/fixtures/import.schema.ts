@@ -1,7 +1,7 @@
 /** An example den flow, in the TypeScript API: a fixture of the description tests. */
 
-import * as g from "@bjornpagen/grizzle-schema"
-import * as den from "@bjornpagen/grizzle-schema/flow"
+import * as g from "@bjornpagen/grizzle/schema"
+import * as den from "@bjornpagen/grizzle/schema/flow"
 import { author, Qti, StandardId } from "#test/unit/schema/fixtures/qti.schema.ts"
 
 export const Page = den.task("ImportPage", {

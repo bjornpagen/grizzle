@@ -65,7 +65,7 @@ export default {
 } satisfies g.Config
 `
 
-const publisher = `import * as g from "@bjornpagen/grizzle-schema"
+const publisher = `import * as g from "@bjornpagen/grizzle/schema"
 import { Cbx, visitor } from "./consumer.schema.ts"
 
 export const Item = g.relation("Item", { id: g.int4, title: g.int4 }, (i) => [i.id])
@@ -75,7 +75,7 @@ export const editor = g.principal("editor", Pbx, [], [], [], [], [])
 export const editor_app = g.loginRole("editor_app", Pbx, [editor], 4, 10_000)
 `
 
-const consumer = (slaMillis: number) => `import * as g from "@bjornpagen/grizzle-schema"
+const consumer = (slaMillis: number) => `import * as g from "@bjornpagen/grizzle/schema"
 import { items, Pbx } from "./publisher.schema.ts"
 
 export const Zone = g.import(

@@ -3,7 +3,7 @@
  * w, and the bag's total is the sum of its lines' weights, both written by the program appending the lines; the heaviest line's weight is the max fold `heaviest`.
  */
 
-import * as g from "@bjornpagen/grizzle-schema"
+import * as g from "@bjornpagen/grizzle/schema"
 
 const Bag = g.relation(
 	"Bag",

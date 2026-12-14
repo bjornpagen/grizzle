@@ -7,8 +7,8 @@
  * same names and shapes.
  */
 
-import * as g from "@bjornpagen/grizzle-schema"
-import * as den from "@bjornpagen/grizzle-schema/flow"
+import * as g from "@bjornpagen/grizzle/schema"
+import * as den from "@bjornpagen/grizzle/schema/flow"
 
 const PoolTask = g.relation(
 	"PoolTask",

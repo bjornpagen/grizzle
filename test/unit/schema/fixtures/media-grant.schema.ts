@@ -8,8 +8,8 @@
  * (at: timestamp, member: text), so the input's `at` is the timestamp.
  */
 
-import * as g from "@bjornpagen/grizzle-schema"
-import * as den from "@bjornpagen/grizzle-schema/flow"
+import * as g from "@bjornpagen/grizzle/schema"
+import * as den from "@bjornpagen/grizzle/schema/flow"
 
 const Grants = g.relation("MediaGrantNote", { window: g.int8 }, (n) => [n.window])
 

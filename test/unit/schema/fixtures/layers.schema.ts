@@ -1,6 +1,6 @@
 /** A schema of three layers, a fixture of the description tests: identifiers, the callers' claims, and items over both. */
 
-import * as g from "@bjornpagen/grizzle-schema"
+import * as g from "@bjornpagen/grizzle/schema"
 
 const BuyerId = g.refinement("BuyerId", g.str.matching(g.regex("^u_[0-9a-z]{1,32}$")))
 

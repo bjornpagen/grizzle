@@ -14,8 +14,8 @@
  *   (`den.rowsOf`), each by its digest (v1 `recorded.asked`).
  */
 
-import * as g from "@bjornpagen/grizzle-schema"
-import * as den from "@bjornpagen/grizzle-schema/flow"
+import * as g from "@bjornpagen/grizzle/schema"
+import * as den from "@bjornpagen/grizzle/schema/flow"
 
 const SpeechName = g.str.bytes(128)
 const SpokenTextUnit = g.lockGroup(

@@ -3,7 +3,7 @@
  * addProducts unchanged, and a new relation Review with its inclusion into Product, its read and its write.
  */
 
-import * as g from "@bjornpagen/grizzle-schema"
+import * as g from "@bjornpagen/grizzle/schema"
 
 const Sku = g.refinement("Sku", g.str.bytes(32))
 const Product = g.relation("Product", { sku: Sku, name: g.str.bytes(120) }, (p) => [p.sku])

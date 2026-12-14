@@ -4,7 +4,7 @@
  * READ transaction.
  */
 
-import * as g from "@bjornpagen/grizzle-schema"
+import * as g from "@bjornpagen/grizzle/schema"
 
 export const Day = g.relation("Day", { learner: g.int8, day: g.int4, xp: g.int8 }, (d) => [
 	d.learner,

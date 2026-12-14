@@ -14,7 +14,7 @@
  * end-to-end program, currentRelease, is the slice `currentReleaseExports` names in the schema tests.
  */
 
-import * as g from "@bjornpagen/grizzle-schema"
+import * as g from "@bjornpagen/grizzle/schema"
 
 /** metis standards src (schema module) line 36: a release this installation can hold, each pinned (release.ts RELEASES). */
 const LearningCommonsRelease = g.enumeration("LearningCommonsRelease", ["v1.17.0"])

@@ -5,7 +5,7 @@
  * constraints, named as the v1 import names them).
  */
 
-import * as g from "@bjornpagen/grizzle-schema"
+import * as g from "@bjornpagen/grizzle/schema"
 
 /** schema.ts:1593 what fetching an outside media address found. */
 const MediaVerdict = g.unorderedEnumeration("MediaVerdict", ["absent", "file"])

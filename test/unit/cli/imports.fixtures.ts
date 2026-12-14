@@ -21,7 +21,7 @@ export const listings: readonly [Listing, ...Array<Listing>] = ["listed", "unlis
 
 const libPackage = `{"name":"@t/lib","type":"module","exports":{"./level":"./level.schema.ts"}}`
 
-const levelModule = `import * as g from "@bjornpagen/grizzle-schema"
+const levelModule = `import * as g from "@bjornpagen/grizzle/schema"
 
 const LevelId = g.refinement("LevelId", g.str.bytes(64))
 
@@ -30,7 +30,7 @@ export const Level = g.relation("Level", { id: LevelId, title: g.str.bytes(200) 
 export const Levels = g.schema("Levels", [Level], [])
 `
 
-const appModule = `import * as g from "@bjornpagen/grizzle-schema"
+const appModule = `import * as g from "@bjornpagen/grizzle/schema"
 import { Levels } from "@t/lib/level"
 
 const Unit = g.relation("Unit", { level: g.str.bytes(64), name: g.str.bytes(200) }, (u) => [u.level, u.name])
@@ -82,7 +82,7 @@ export const describedTower = (listing: Listing) =>
 				diagnosticOf(reason),
 				{
 					lines: [
-						'app.schema.ts GZ0010 a schema module imports only @bjornpagen/grizzle-schema, @bjornpagen/grizzle-schema/flow and the schema modules the configuration lists, not "@t/lib/level": add the module it names to modules'
+						'app.schema.ts GZ0010 a schema module imports only @bjornpagen/grizzle/schema, @bjornpagen/grizzle/schema/flow and the schema modules the configuration lists, not "@t/lib/level": add the module it names to modules'
 					],
 					status: 1
 				},

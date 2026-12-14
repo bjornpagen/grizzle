@@ -3,7 +3,7 @@
  * Builder's reads need and nothing else, the installation of the first end-to-end program (release.request.json).
  */
 
-import * as g from "@bjornpagen/grizzle-schema"
+import * as g from "@bjornpagen/grizzle/schema"
 import {
 	activationOfLoad,
 	builderOf,

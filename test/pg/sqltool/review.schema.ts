@@ -6,7 +6,7 @@
  * which only the connection-limit check opens sessions as.
  */
 
-import * as g from "@bjornpagen/grizzle-schema"
+import * as g from "@bjornpagen/grizzle/schema"
 
 const Item = g.relation("Item", { id: g.str.bytes(64), body: g.str.bytes(400) }, (i) => [i.id])
 const Secret = g.relation("Secret", { id: g.str.bytes(64), email: g.str.bytes(200) }, (s) => [s.id])

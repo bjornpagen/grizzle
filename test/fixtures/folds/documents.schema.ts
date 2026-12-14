@@ -4,7 +4,7 @@
  * documents keep, so a list's total is one keyed read of DocumentTotal, never a count of the live documents.
  */
 
-import * as g from "@bjornpagen/grizzle-schema"
+import * as g from "@bjornpagen/grizzle/schema"
 
 const DocumentRoot = g.enumeration("DocumentRoot", ["item", "stimulus", "test"])
 const DocumentId = g.refinement("DocumentId", g.str.bytes(512))

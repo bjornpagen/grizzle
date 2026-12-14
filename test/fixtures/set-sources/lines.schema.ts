@@ -3,7 +3,7 @@
  * read and a rest as a filter, a split at the last separator, a split into pieces, a token split and a series.
  */
 
-import * as g from "@bjornpagen/grizzle-schema"
+import * as g from "@bjornpagen/grizzle/schema"
 
 export const Line = g.relation(
 	"Line",

@@ -8,8 +8,8 @@
  * holds the sha256 itself, so the read binds it as it is.
  */
 
-import * as g from "@bjornpagen/grizzle-schema"
-import * as den from "@bjornpagen/grizzle-schema/flow"
+import * as g from "@bjornpagen/grizzle/schema"
+import * as den from "@bjornpagen/grizzle/schema/flow"
 
 const SourceUrl = g.str.bytes(2048)
 const SourceReferrer = g.enumeration("SourceReferrer", ["audio", "video", "module", "file"])

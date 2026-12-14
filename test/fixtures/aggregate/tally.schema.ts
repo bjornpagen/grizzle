@@ -3,7 +3,7 @@
  * relation (test/pg/cli/aggregate.test.ts).
  */
 
-import * as g from "@bjornpagen/grizzle-schema"
+import * as g from "@bjornpagen/grizzle/schema"
 
 const Score = g.refinement("Score", g.int4)
 

@@ -4,7 +4,7 @@
  *
  * The modules are loaded by one import of one fixed specifier, `grizzle:schemas`, whose module a load hook writes: one
  * `export * as` per configured module, so one import yields every module's namespace. While it loads, a resolve hook
- * confines every schema module's imports: the TypeScript API (`@bjornpagen/grizzle-schema`, its `flow`, and den's flow
+ * confines every schema module's imports: the TypeScript API at the umbrella's subpaths (`@bjornpagen/grizzle/schema`, its `flow`, and den's flow
  * constructors), and any specifier (relative, `#` or a workspace package's) that resolves to a module the configuration
  * lists; any other import is refused (GZ0010, naming the module and the fix) and the run reports it. A listed package
  * module resolves from the configuration's directory, through its package's `exports`, and is described under its

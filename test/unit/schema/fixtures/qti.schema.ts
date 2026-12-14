@@ -1,7 +1,7 @@
 /** An example schema, in the TypeScript API: a fixture of the description tests, and the TypeScript counterpart of the
  * Idris API's compiler/test/edsl/src/Counterpart/Qti.idr (test/unit/edsl/counterparts.test.ts). */
 
-import * as g from "@bjornpagen/grizzle-schema"
+import * as g from "@bjornpagen/grizzle/schema"
 
 export const UserId = g.refinement("UserId", g.str.matching(g.regex("^user_[0-9A-Za-z]{1,32}$")))
 export const ItemId = g.refinement("ItemId", g.str.matching(g.regex("^i_[0-9a-z]{1,32}$")))

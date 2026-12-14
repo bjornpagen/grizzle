@@ -16,8 +16,8 @@
  * a read's scalar binding cannot (den's FlowRead rows, queued with den's lane); the port's steps read nothing.
  */
 
-import * as g from "@bjornpagen/grizzle-schema"
-import * as den from "@bjornpagen/grizzle-schema/flow"
+import * as g from "@bjornpagen/grizzle/schema"
+import * as den from "@bjornpagen/grizzle/schema/flow"
 
 const Rolled = g.relation("RollupRow", { key: g.str.bytes(255) }, (r) => [r.key])
 

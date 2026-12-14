@@ -3,7 +3,7 @@
  * owner at each change, and each live key with whether it has an owner and the change its owner is read at.
  */
 
-import * as g from "@bjornpagen/grizzle-schema"
+import * as g from "@bjornpagen/grizzle/schema"
 
 /** Any text of at most `bytes` bytes. */
 const within = (bytes: number) => g.str.matchingWithin(g.regexDotAll("^.*$"), bytes)

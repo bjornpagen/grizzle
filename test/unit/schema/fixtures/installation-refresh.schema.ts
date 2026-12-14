@@ -21,8 +21,8 @@
  * read nothing.
  */
 
-import * as g from "@bjornpagen/grizzle-schema"
-import * as den from "@bjornpagen/grizzle-schema/flow"
+import * as g from "@bjornpagen/grizzle/schema"
+import * as den from "@bjornpagen/grizzle/schema/flow"
 
 const Row = g.relation("RefreshRow", { key: g.str.bytes(255) }, (r) => [r.key])
 /** The newest epoch and its inputs' revision (a stand-in of the app's own). */

@@ -1,6 +1,6 @@
 /** The first end-to-end schema of grizzle v2: two base relations, an inclusion dependency, a query, an update program, a principal, its policies and a login role; no flow, no pattern. */
 
-import * as g from "@bjornpagen/grizzle-schema"
+import * as g from "@bjornpagen/grizzle/schema"
 
 const ItemId = g.refinement("ItemId", g.str.bytes(64))
 const Item = g.relation("Item", { id: ItemId, title: g.str.bytes(200) }, (i) => [i.id])

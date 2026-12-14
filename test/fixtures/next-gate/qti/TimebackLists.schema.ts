@@ -7,7 +7,7 @@
  * relation whole), so this project's written description is exactly gate one's control input (control.desc).
  */
 
-import * as g from "@bjornpagen/grizzle-schema"
+import * as g from "@bjornpagen/grizzle/schema"
 import {
 	MediaAbsent,
 	MediaAddress,

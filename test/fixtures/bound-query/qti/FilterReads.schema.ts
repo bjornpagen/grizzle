@@ -5,7 +5,7 @@
  * the planner plans an existence test over a region of several atoms (N-PLANAUTH).
  */
 
-import * as g from "@bjornpagen/grizzle-schema"
+import * as g from "@bjornpagen/grizzle/schema"
 import { DocumentOwner, FilterStored, LiveEntry } from "./FilterStored.schema.ts"
 
 export const FilterReads = g.layer("FilterReads", [FilterStored], [], [])

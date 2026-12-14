@@ -7,7 +7,7 @@
  * the write-once lock group. Both relations are insert-only.
  */
 
-import * as g from "@bjornpagen/grizzle-schema"
+import * as g from "@bjornpagen/grizzle/schema"
 
 /** schema.ts:1587 MediaExtension: a file's extension as stored, lower-case letters and digits, at most 16 bytes. */
 const MediaExtension = g.refinement(

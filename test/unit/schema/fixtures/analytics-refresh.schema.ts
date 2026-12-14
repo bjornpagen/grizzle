@@ -12,8 +12,8 @@
  *   (`pass.ended === "staged"`); a run's key and ranges travel with it, each pass's input forwarding them whole.
  */
 
-import * as g from "@bjornpagen/grizzle-schema"
-import * as den from "@bjornpagen/grizzle-schema/flow"
+import * as g from "@bjornpagen/grizzle/schema"
+import * as den from "@bjornpagen/grizzle/schema/flow"
 
 const Note = g.relation("AnalyticsRefreshNote", { generation: g.int8 }, (n) => [n.generation])
 

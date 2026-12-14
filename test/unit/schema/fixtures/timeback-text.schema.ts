@@ -15,8 +15,8 @@
  * binding cannot (den's FlowRead `rows`, queued with den's lane); the port's suppressions read nothing.
  */
 
-import * as g from "@bjornpagen/grizzle-schema"
-import * as den from "@bjornpagen/grizzle-schema/flow"
+import * as g from "@bjornpagen/grizzle/schema"
+import * as den from "@bjornpagen/grizzle/schema/flow"
 
 const TextRow = g.relation("TimebackTextRow", { key: g.str.bytes(255) }, (r) => [r.key])
 

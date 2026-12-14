@@ -1,6 +1,6 @@
 /** The command line tests' schema module: one installation, two base relations and an inclusion dependency. */
 
-import * as g from "@bjornpagen/grizzle-schema"
+import * as g from "@bjornpagen/grizzle/schema"
 
 const ItemId = g.refinement("ItemId", g.str.bytes(64))
 const Item = g.relation("Item", { id: ItemId, title: g.str.bytes(200) }, (i) => [i.id])
