@@ -7,7 +7,42 @@
 
 import { denQueue } from "@bjornpagen/grizzle-run"
 import { assert } from "@bjornpagen/testing/assert"
-import { Array as Arr, Effect, Redacted, String as Str } from "effect"
+import {
+	Array as Arr,
+	Context,
+	Effect,
+	Layer,
+	ManagedRuntime,
+	Option,
+	Redacted,
+	String as Str
+} from "effect"
+
+const appRuntime = <R>(layer: Layer.Layer<R>) =>
+	Effect.acquireRelease(
+		Effect.sync(() => ManagedRuntime.make(layer)),
+		(runtime) => runtime.disposeEffect
+	)
+
+class Caller extends Context.Service<Caller, string>()(
+	"grizzle-workspace/test/unit/run/den-queue.fixtures/Caller"
+) {}
+class Worker extends Context.Service<Worker, string>()(
+	"grizzle-workspace/test/unit/run/den-queue.fixtures/Worker"
+) {}
+
+const worker = Layer.effect(
+	Worker,
+	Effect.gen(function* () {
+		const caller = yield* Effect.serviceOption(Caller)
+		return Option.getOrElse(caller, () => "app")
+	})
+)
+const owner = Effect.gen(function* () {
+	const app = yield* Worker
+	const caller = yield* Effect.serviceOption(Caller)
+	return Option.getOrElse(caller, () => app)
+})
 
 /** The in-memory queue and what it saw. */
 const memoryQueue = (failing: ReadonlyArray<string>) => {
@@ -92,9 +127,8 @@ export const consumerAcknowledges = (d: (typeof deliveries)[number]) =>
 				served.push(`${flow}:${minuteMillis}`)
 				return d === "serve fails" ? Effect.fail("Stale" as const) : Effect.succeed(1)
 			})
-		const route = yield* denQueue
-			.consumer({ F: serve("F"), G: serve("G") })
-			.pipe(Effect.provideService(denQueue.VercelQueue, queue))
+		const runtime = yield* appRuntime(Layer.succeed(denQueue.VercelQueue, queue))
+		const route = yield* denQueue.consumer({ F: serve("F"), G: serve("G") }, runtime)
 		const flow = d === "G" ? "G" : d === "other flow" ? "H" : "F"
 		const body = d === "not a wake" ? "{not json" : `{"flow":"${flow}","minuteMillis":60000}`
 		const response = yield* Effect.promise(() =>
@@ -106,7 +140,47 @@ export const consumerAcknowledges = (d: (typeof deliveries)[number]) =>
 			d === "F" || d === "serve fails" ? ["F:60000"] : d === "G" ? ["G:60000"] : [],
 			"a wake is served by its own flow alone"
 		)
-	})
+	}).pipe(Effect.scoped)
+
+/** The app owns both deliveries. A service supplied by the route builder or a sender stays local. */
+export const deliveryOwners = ({
+	parallel,
+	reverse
+}: {
+	readonly parallel: boolean
+	readonly reverse: boolean
+}) =>
+	Effect.gen(function* () {
+		const { queue } = memoryQueue([])
+		const runtime = yield* worker.pipe(
+			Layer.merge(Layer.succeed(denQueue.VercelQueue, queue)),
+			appRuntime
+		)
+		const served: Array<string> = []
+		const serve = (minuteMillis: number) =>
+			Effect.map(owner, (who) => served.push(`${who}:${minuteMillis}`))
+		const route = yield* denQueue
+			.consumer({ F: serve }, runtime)
+			.pipe(Effect.provideService(Caller, "builder"))
+		const minutes = [60_000, 120_000]
+		yield* Effect.forEach(
+			reverse ? Arr.reverse(minutes) : minutes,
+			(minuteMillis) =>
+				Effect.promise(() =>
+					route(
+						new Request("http://q/", {
+							method: "POST",
+							body: `{"flow":"F","minuteMillis":${minuteMillis}}`
+						})
+					)
+				).pipe(Effect.provideService(Caller, String(minuteMillis))),
+			{ concurrency: parallel ? "unbounded" : 1, discard: true }
+		)
+		assert.equal(served.length, minutes.length, "each delivery ran")
+		for (const minute of minutes) {
+			assert.ok(Arr.contains(served, `app:${minute}`), "each delivery sees the app and no caller")
+		}
+	}).pipe(Effect.scoped)
 
 /** A cron request: with the secret, or without. */
 export const cronCalls = ["authorized", "unauthorized"] as const
@@ -115,13 +189,17 @@ export const cronCalls = ["authorized", "unauthorized"] as const
 export const cronServesEveryFlow = (c: (typeof cronCalls)[number]) =>
 	Effect.gen(function* () {
 		const served: Array<string> = []
+		const runtime = yield* appRuntime(worker)
 		const serve = (flow: string) => (minuteMillis: number) =>
-			Effect.sync(() => served.push(`${flow}:${minuteMillis}`))
-		const route = yield* denQueue.cron(
-			{ F: serve("F"), G: serve("G") },
-			Redacted.make("s3cret"),
-			Effect.succeed(120_000)
-		)
+			Effect.map(owner, (who) => served.push(`${who}:${flow}:${minuteMillis}`))
+		const route = yield* denQueue
+			.cron(
+				{ F: serve("F"), G: serve("G") },
+				Redacted.make("s3cret"),
+				Effect.succeed(120_000),
+				runtime
+			)
+			.pipe(Effect.provideService(Caller, "builder"))
 		const response = yield* Effect.promise(() =>
 			route(
 				new Request("http://h/cron", {
@@ -132,7 +210,7 @@ export const cronServesEveryFlow = (c: (typeof cronCalls)[number]) =>
 		assert.equal(response.status, c === "authorized" ? 200 : 401, "the cron answers")
 		assert.deepEqual(
 			served,
-			c === "authorized" ? ["F:120000", "G:120000"] : [],
+			c === "authorized" ? ["app:F:120000", "app:G:120000"] : [],
 			"every flow, at the minute"
 		)
-	})
+	}).pipe(Effect.scoped)

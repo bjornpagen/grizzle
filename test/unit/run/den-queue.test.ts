@@ -7,13 +7,14 @@
  * Oracle: the specification, over an in-memory queue.
  */
 
-import { element, finite } from "@bjornpagen/testing/gen"
+import { boolean, element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import {
 	consumerAcknowledges,
 	cronCalls,
 	cronServesEveryFlow,
 	deliveries,
+	deliveryOwners,
 	ringSends,
 	sendCases
 } from "#test/unit/run/den-queue.fixtures.ts"
@@ -46,6 +47,29 @@ export const everyDeliveryIsAcknowledged = property.exhaust(
 	}
 )
 
+/** A retained route runs each delivery with only its declared app services. */
+export const deliveriesUseOnlyAppServices = property.exhaust(
+	finite((source) => ({ parallel: source.draw(boolean), reverse: source.draw(boolean) })),
+	{
+		needs: {},
+		situations: [],
+		check: () => deliveryOwners,
+		oracle: { kind: "specification", name: "a route belongs to the app across deliveries" },
+		box: "two distinct minutes in either order, serially and concurrently",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/den-queue.ts",
+				original:
+					"return queue.handleCallback(\n\t\t\t(payload, metadata) => runtime.runPromise(delivered(payload, metadata)),",
+				replacement:
+					"const caller = yield* Effect.context<never>()\n\t\treturn queue.handleCallback(\n\t\t\t(payload, metadata) => runtime.runPromise(Effect.provide(delivered(payload, metadata), caller)),",
+				why: "Adding the builder's ambient services makes them visible to every delivery."
+			}
+		]
+	}
+)
+
 /** The cron serves every flow for its minute, only with its secret. */
 export const theCronServesEveryFlowWithItsSecret = property.exhaust(
 	finite((source) => source.draw(element(cronCalls))),
@@ -56,6 +80,15 @@ export const theCronServesEveryFlowWithItsSecret = property.exhaust(
 		oracle: { kind: "specification", name: "the cron secret's bearer" },
 		box: "authorized and not",
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "packages/run/src/den-queue.ts",
+				original:
+					"const ticked = Effect.flatMap(minuteOf, (minuteMillis) =>\n\t\t\tEffect.forEach(Rec.values(serves), (serve) => serve(minuteMillis))",
+				replacement:
+					"const caller = yield* Effect.context<never>()\n\t\tconst ticked = Effect.flatMap(minuteOf, (minuteMillis) =>\n\t\t\tEffect.forEach(Rec.values(serves), (serve) => Effect.provide(serve(minuteMillis), caller))",
+				why: "Cron serves must be independent of the builder's ambient services."
+			}
+		]
 	}
 )

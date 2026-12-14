@@ -10,7 +10,16 @@
  * does not depend on the SDK.
  */
 
-import { Array as Arr, Context, Data, Effect, Record as Rec, Redacted, Schema } from "effect"
+import {
+	Array as Arr,
+	Context,
+	Data,
+	Effect,
+	type ManagedRuntime,
+	Record as Rec,
+	Redacted,
+	Schema
+} from "effect"
 import type * as den from "#run/den.ts"
 
 /** The one topic den's wakes travel on: one consumer group, one consumer function. */
@@ -211,14 +220,16 @@ const DeliveredJson = Schema.fromJsonString(
  * The consumer route: each delivery decoded as a wake and served by its own flow's serve (`serves`, one a flow of the
  * app, so a wake is served by its flow alone); a wake of no flow of the app, a payload that is no wake, and a failed or
  * dying serve are logged. Every delivery is acknowledged, whatever came of it: a wake is a hint, and the cron's next
- * tick rings every flow again.
+ * tick rings every flow again. The app owns the runtime and disposes it when both routes drain.
+ * Each delivery starts a new fiber with only the app's services, even if a request built the route.
  */
-export const consumer = <F extends string, A, E, R>(
-	serves: den.Serves<F, A, E, R>
-): Effect.Effect<(request: Request) => Promise<Response>, never, R | VercelQueue> =>
+export const consumer = <F extends string, A, E, R, ER>(
+	serves: den.Serves<F, A, E, R>,
+	runtime: ManagedRuntime.ManagedRuntime<R | VercelQueue, ER>
+): Effect.Effect<(request: Request) => Promise<Response>, ER> =>
 	Effect.gen(function* () {
-		const queue = yield* VercelQueue
-		const context = yield* Effect.context<R>()
+		const app = yield* runtime.contextEffect
+		const queue = Context.get(app, VercelQueue)
 		const decode = Schema.decodeEffect(DeliveredJson)
 		const isFlow = (flow: string): flow is F => Arr.some(Rec.keys(serves), (k) => k === flow)
 		const served = (wake: { readonly flow: string; readonly minuteMillis: number }) => {
@@ -254,7 +265,7 @@ export const consumer = <F extends string, A, E, R>(
 				})
 			)
 		return queue.handleCallback(
-			(payload, metadata) => Effect.runPromiseWith(context)(delivered(payload, metadata)),
+			(payload, metadata) => runtime.runPromise(delivered(payload, metadata)),
 			{ visibilityTimeoutSeconds: functionLifetimeSeconds, retry: () => ({ acknowledge: true }) }
 		)
 	})
@@ -262,14 +273,16 @@ export const consumer = <F extends string, A, E, R>(
 /**
  * The cron route: authorized by the cron secret, it serves every flow for the minute it runs, so every
  * schedule ticks and any work a lost wake left runs within a minute. Any other caller is refused 401.
+ * Each tick runs in a new fiber of the app's runtime, independent of the request that built the route.
  */
-export const cron = <F extends string, A, E, R>(
+export const cron = <F extends string, A, E, R, ER>(
 	serves: den.Serves<F, A, E, R>,
 	secret: Redacted.Redacted,
-	minuteOf: Effect.Effect<number>
-): Effect.Effect<(request: Request) => Promise<Response>, never, R> =>
+	minuteOf: Effect.Effect<number>,
+	runtime: ManagedRuntime.ManagedRuntime<R, ER>
+): Effect.Effect<(request: Request) => Promise<Response>, ER> =>
 	Effect.gen(function* () {
-		const context = yield* Effect.context<R>()
+		yield* runtime.contextEffect
 		const ticked = Effect.flatMap(minuteOf, (minuteMillis) =>
 			Effect.forEach(Rec.values(serves), (serve) => serve(minuteMillis))
 		).pipe(
@@ -284,7 +297,7 @@ export const cron = <F extends string, A, E, R>(
 		)
 		return (request) =>
 			request.headers.get("authorization") === `Bearer ${Redacted.value(secret)}`
-				? Effect.runPromiseWith(context)(ticked)
+				? runtime.runPromise(ticked)
 				: Promise.resolve(new Response(null, { status: 401 }))
 	})
 
