@@ -333,9 +333,30 @@ namespace Tuple
     (::) : Literal t -> Tuple as -> Tuple (MkAttribute nm t :: as)
 
 -- A tuple's values in its heading's order (Desc.Encode permutes them with the heading it sorts).
-tupleDesc : DeclPath -> Tuple fs -> Outcome (List ValueDesc)
+tupleDesc : DeclPath -> Tuple fs -> Outcome (Vect (listLen fs) ValueDesc)
 tupleDesc _ [] = Done []
 tupleDesc at (v :: rest) = lift2 (::) (literalDesc at v) (tupleDesc at rest)
+
+-- A heading's attributes as the description states them, one per attribute of the list.
+specsDescs : DeclPath -> {as : List Attribute} -> TypeSpecs as -> Outcome (Vect (listLen as) AttributeDesc)
+specsDescs _ [] = Done []
+specsDescs at {as = MkAttribute nm _ :: _} (t :: rest) = lift2 (::) (attributeDesc at nm t) (specsDescs at rest)
+
+-- A Vect's list is as long as the Vect.
+vectListLen : (v : Vect n a) -> listLen (vectList v) = n
+vectListLen [] = Refl
+vectListLen (_ :: xs) = cong S (vectListLen xs)
+
+-- A constant relation's heading and rows, each row typed by the heading it is of: one length by construction.
+valuesOf :
+  DeclPath -> {as : List Attribute} -> TypeSpecs as -> List (Tuple as) ->
+  Outcome (hd : NonEmpty AttributeDesc ** List (Vect (neLength hd) ValueDesc))
+valuesOf at [] _ = refuseAt at (NothingGiven "the heading of a constant relation")
+valuesOf at types@(_ :: _) tuples =
+  lift2 headed (specsDescs at types) (gatherAll (tupleDesc at) tuples)
+  where
+    headed : Vect (S k) AttributeDesc -> List (Vect (S k) ValueDesc) -> (hd : NonEmpty AttributeDesc ** List (Vect (neLength hd) ValueDesc))
+    headed (x :: xs) rows = (MkNonEmpty x (vectList xs) ** map (rewrite vectListLen xs in id) rows)
 
 tupleTypes : Tuple fs -> List TypeDecl
 tupleTypes [] = []
@@ -424,18 +445,9 @@ constant h types key tuples =
   let at = relationPath h in
   MkRelationDecl (Done types) [] (colsNames (key TupleRow))
     (MkDecl at
-      (lift3 (\n, hd, ts => (n, hd, ts))
-        (nameOf at "a relation" (name (headingRelation h))) (headingDescs at "the heading of a constant relation" types)
-        (gatherAll (tupleDesc at) tuples) `andThen` \(n, hd, ts) =>
-       mapOutcome (\vs => NodeRelation (MkRelation n (DefinitionDerived (DerivedKeyDeclared (colsNamesNE (key TupleRow))) hd (RelValues hd vs))))
-         (gatherAll (rowOf at hd) ts))
+      (lift2 (\n, (hd ** vs) => NodeRelation (MkRelation n (DefinitionDerived (DerivedKeyDeclared (colsNamesNE (key TupleRow))) hd (RelValues hd vs))))
+        (nameOf at "a relation" (name (headingRelation h))) (valuesOf at types tuples))
       (typesUsed (specsTypes types ++ concatMap tupleTypes tuples)))
-  where
-    -- A tuple and its heading are typed by one heading, so they are one length: another is the builder's bug.
-    rowOf : DeclPath -> (hd : NonEmpty AttributeDesc) -> List ValueDesc -> Outcome (Vect (neLength hd) ValueDesc)
-    rowOf at hd t = case exactVect (neLength hd) t of
-      Found v => Done v
-      Missing => Internal (MkIce InEdsl (LengthsDiffer PairConstantRow (SubjectDecl at)))
 
 ||| What a function returns, as its type states it: a scalar of one type, or tuples of a heading.
 public export
