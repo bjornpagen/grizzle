@@ -188,11 +188,21 @@ record NativeCheck (plan : IndexPlan) (ar : Nat) where
 ||| statement: it is the write's PlannedProbe, a check run after the body.
 public export
 data PlannedStmt : IndexPlan -> Nat -> Type where
-  SplitReadAt : (change : Nat) -> Stmt plan ar -> PlannedStmt plan ar
   ||| Returns violating keys. Any row refuses the call before its first change.
   GuardBeforeEffects : Violation -> Stmt plan ar -> PlannedStmt plan ar
   ChangeStmt : (change : Nat) -> WriteAccess plan ar -> Stmt plan ar -> (checks : List (NativeCheck plan ar)) -> PlannedStmt plan ar
   ReadBackStmt : Stmt plan ar -> PlannedStmt plan ar
+
+||| A split read: the stored rows a change writes from, read by their own statement (Analysis.Catalogue's SplitRead,
+||| numbered in change order), before the write's lock statement where its lock point is late and right after it
+||| otherwise. Its statement projects exactly `heading`, in heading order; the change reads its rows as the write's
+||| `SplitColumn n col` parameters, one per column, n its place in the write's split reads.
+public export
+record SplitRead (plan : IndexPlan) (ar : Nat) where
+  constructor MkSplitRead
+  change : Nat
+  heading : Heading
+  stmt : Stmt plan ar
 
 ||| A commit-time probe: one SELECT, run after the write's body, every row it answers a counterexample of its violation.
 public export

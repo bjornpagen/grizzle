@@ -609,7 +609,6 @@ plStmtOf at (ChangeStmt _ access st checks) =
 plStmtOf _ (GuardBeforeEffects v st) =
   mapOutcome (\(q, ks) => [PlCheck (MkCheckSpec CheckViolation v.name ks q st.advice)])
     (probeKeys "a required row's guard" st)
-plStmtOf at (SplitReadAt _ _) = notYet at "a write's split read"
 plStmtOf at (ReadBackStmt _) = notYet at "a write's read-back"
 
 ||| The body's set-wise checks, run after every statement, each raising when its SELECT answers any row, every violating
@@ -629,7 +628,6 @@ checksOf sts probes =
     one _ = Done []
 
 stmtOfPlanned : PlannedStmt p ar -> Grizzle.Plan.Statement.Stmt p ar
-stmtOfPlanned (SplitReadAt _ s) = s
 stmtOfPlanned (GuardBeforeEffects _ s) = s
 stmtOfPlanned (ChangeStmt _ _ s _) = s
 stmtOfPlanned (ReadBackStmt s) = s
@@ -765,7 +763,14 @@ lowerWrite cs admitted env root rs rp w =
       path = (writeRef w).path
       ns = sqlNamesOf root env.codebook
       sts = writeStatements w
-      probes = writeProbes w in
+      probes = writeProbes w
+      params = writeParams w in
+  -- a write whose changes read stored rows by split reads (Plan.Catalogue's splitReads) is refused until their
+  -- lowering (their locals, filled before the lock statement where its lock point is late) is built
+  andThen (case writeSplitReads w of { [] => Done (); (_ :: _) => notYet ir.at "a write's split read" }) $ \_ =>
+  -- a write whose changes read stored rows by split reads (Plan.Catalogue's splitReads) is refused until their
+  -- lowering (their locals, filled before the lock statement where its lock point is late) is built
+  andThen (case writeSplitReads w of { [] => Done (); (_ :: _) => notYet ir.at "a write's split read" }) $ \_ =>
   case (findFirst (\u => declAt (writeDecl u) == ir.at) (admittedWrites admitted), sts) of
     (Missing, _) => ice (Missed (LookupDecl path))
     (_, []) => ice (WasEmpty (EmptyOf MStatement) (SubjectDecl path))

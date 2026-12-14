@@ -132,6 +132,8 @@ record PlannedWrite (0 views : PolicyViews) (plan : IndexPlan) (cat : AC.Catalog
   proved : NonEmpty (WriteProof views ref)
   params : List StmtParam
   decision : Decision plan rp ix (length params)
+  ||| The stored rows each split change writes from, in change order.
+  splitReads : List (SplitRead plan (length params))
   statements : List (PlannedStmt plan (length params))
   probes : List (PlannedProbe plan (length params))
 
@@ -157,6 +159,11 @@ writeStatements : (w : PlannedWrite v p c rp) -> List (PlannedStmt p (length (wr
 writeStatements w = case w.decision of
   Direct => w.statements
   Require _ _ v s => GuardBeforeEffects v s :: w.statements
+
+||| The write's split reads, in change order (each `SplitColumn n` parameter names the n-th).
+export
+writeSplitReads : (w : PlannedWrite v p c rp) -> List (SplitRead p (length (writeParams w)))
+writeSplitReads w = w.splitReads
 
 ||| The write's commit-time probes, run after its body.
 export
@@ -313,6 +320,15 @@ stmtParamsOf = concatMap (\p => case p of
   ScalarParam n t => [ScalarArg n t]
   RowsParam n h => map (RowsField n) h.attributes)
 
+||| The rows split read n feeds its change: its columns (`SplitColumn n`), named by a rows name no author's parameter
+||| can spell (`#` is no name character).
+public export
+data SplitRows = MkSplitRows Nat
+
+export
+Show SplitRows where
+  show (MkSplitRows n) = "#split" ++ show n
+
 -- The $n of each binding, by its position in the statement's parameters: a scalar parameter's one slot, of the type
 -- its term states; a relation parameter's one array per field, exactly its heading's fields in its heading's order.
 -- A name the statement does not bind, or binds at another type or heading, is an internal error: its terms are its
@@ -337,6 +353,7 @@ paramAt ps n (ParamRows h) = case go ps of
     go : (qs : List StmtParam) -> List (Attribute, Fin (length qs))
     go [] = []
     go (RowsField m a :: rest) = if m == n then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
+    go (SplitColumn r a :: rest) = if show (MkSplitRows r) == n then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
     go (_ :: rest) = map (map FS) (go rest)
 
 -- A statement's spelling over its parameters: the program's claims and stamp (the lowering's), each parameter the
@@ -985,11 +1002,36 @@ decisionOf deps cs w 1 [MkChange op th target ih
                        (demandsOfRel deps w.path w.at term)
 decisionOf _ _ w _ _ = refuseAt w.at (NotImplemented "a split read other than a single parameter-fed change's required semijoin")
 
+-- A split change made ready: its index, its input's heading and the read of its stored rows.
+record SplitReady where
+  constructor MkSplitReady
+  change : Nat
+  read : ProbeTerm
+
+-- A change written from stored rows (Analysis.Catalogue's split read): its input read by its own statement, and the
+-- change itself fed by that read's rows, as a parameter-fed change is by its parameter's. Only an unguarded change is
+-- split this way; a guarded parameter-fed one is the guard decision's (decisionOf).
+splitChanges : Dependencies -> WriteIR -> (split : List Nat) -> List Change -> Outcome (List SplitReady, List Change)
+splitChanges deps w split cs = go 0 0 cs
+  where
+    go : Nat -> Nat -> List Change -> Outcome (List SplitReady, List Change)
+    go _ _ [] = Done ([], [])
+    go i n (c@(MkChange op th target ih input guards asg) :: rest) =
+      if not (elem i split) then mapOutcome (\(ss, cs') => (ss, c :: cs')) (go (S i) n rest)
+      else case guards of
+        (_ :: _) => refuseAt w.at (NotImplemented "a guarded change written from stored rows")
+        [] =>
+          let fed = mkJoin ih (AtomsSnoc AtomsNil (AtomRows (show (MkSplitRows n)) ih)) [] (identityProj {ctx = []} ih) BagHead in
+          andThen (demandsOfRel deps w.path w.at input) $ \ds =>
+          mapOutcome (\(ss, cs') => (MkSplitReady i (MkProbeTerm ih input ds) :: ss, MkChange op th target ih fed [] asg :: cs'))
+            (go (S i) (S n) rest)
+
 -- A proved write made ready: the post-lock decision, its changes, then the commit-time probes.
 record WriteReady (0 views : PolicyViews) where
   constructor MkWriteReady
   proved : ProvedWrite views
   admission : GuardReady
+  splits : List SplitReady
   changes : List ChangeReady
   probes : List ProbeReady
 
@@ -1004,10 +1046,17 @@ writeReady deps cs ls cat checks pw =
       else if length st.changes /= length (writeChanges w)
         then Internal (MkIce InPlanCatalogue (LengthsDiffer PairChanges (SubjectDecl w.path)))
         else
-          andThen (decisionOf deps cs w st.splitReads (writeChanges w)) $ \(admission, changes) =>
+          andThen (decided st.splitChanges (writeChanges w)) $ \(admission, splits, changes) =>
           andThen (gatherAll (\(i, (f, c)) => changeReady deps cs w.at w.path i f c)
                              (zip [0 .. length st.changes] (zip st.changes changes))) $ \irs =>
-          mapOutcome (MkWriteReady pw admission irs) (gatherAll (probeReady deps cs ls w (insertsOf irs)) (commitProbesOf checks w))
+          mapOutcome (MkWriteReady pw admission splits irs) (gatherAll (probeReady deps cs ls w (insertsOf irs)) (commitProbesOf checks w))
+  where
+    -- the changes the catalogue reads stored rows for: a lone guarded change's read is the guard decision's, every
+    -- other such change is written from its split read
+    decided : List Nat -> List Change -> Outcome (GuardReady, List SplitReady, List Change)
+    decided split changes = case changes of
+      [MkChange _ _ _ _ _ (_ :: _) _] => mapOutcome (\(g, cs') => (g, [], cs')) (decisionOf deps cs (provedWriteIR pw) (length split) changes)
+      _ => mapOutcome (\(ss, cs') => (Unguarded, ss, cs')) (splitChanges deps (provedWriteIR pw) split changes)
 
 foreignKeyDemands : List ForeignKeyReady -> List SeekDemand -> List SeekDemand
 foreignKeyDemands [] ws = ws
@@ -1038,6 +1087,10 @@ probeDemands : List ProbeReady -> List SeekDemand -> List SeekDemand
 probeDemands [] ws = ws
 probeDemands (p :: ps) ws = p.demands ++ probeDemands ps ws
 
+splitDemands : List SplitReady -> List SeekDemand -> List SeekDemand
+splitDemands [] ws = ws
+splitDemands (s :: ss) ws = s.read.demands ++ splitDemands ss ws
+
 guardDemands : GuardReady -> List SeekDemand -> List SeekDemand
 guardDemands Unguarded ws = ws
 guardDemands (MatchRequired _ _ p) ws = p.demands ++ ws
@@ -1048,7 +1101,7 @@ guardSources (MatchRequired src _ _) = [src]
 
 writesDemands : List (WriteReady v) -> List SeekDemand -> List SeekDemand
 writesDemands [] ws = ws
-writesDemands (wr :: wrs) ws = guardDemands wr.admission (insertDemands wr.changes (probeDemands wr.probes (writesDemands wrs ws)))
+writesDemands (wr :: wrs) ws = guardDemands wr.admission (splitDemands wr.splits (insertDemands wr.changes (probeDemands wr.probes (writesDemands wrs ws))))
 
 -- The plan's own key index of a relation, with its position: a native foreign key's parent seek.
 keyIndexIn : QualName -> (xs : List Index) -> Lookup (y ** Elem y xs)
@@ -1317,6 +1370,16 @@ planProbes names sp sz w params (p :: ps) ss =
   andThen (planProbe names sp sz w params p mine) $ \st =>
   mapOutcome (\(sts, left) => (st :: sts, left)) (planProbes names sp sz w params ps rest)
 
+-- Each split read planned, in change order: one SELECT of its stored rows, projecting its heading.
+planSplits : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR -> (params : List StmtParam)
+          -> (ss : List SplitReady) -> {ws : List SeekDemand}
+          -> Seeks ixp (splitDemands ss ws) -> Outcome (List (SplitRead ixp (length params)), Seeks ixp ws)
+planSplits _ _ _ _ _ [] ss = Done ([], ss)
+planSplits names sp sz w params (s :: rest) seeks =
+  let (mine, others) = splitSeeks {xs = s.read.demands} seeks in
+  andThen (planProbeStmt names sp sz w params AsPlanned s.read mine) $ \st =>
+  mapOutcome (\(rs, left) => (MkSplitRead s.change s.read.head st :: rs, left)) (planSplits names sp sz w params rest others)
+
 planGuard : {ixp : IndexPlan} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat) -> (ix : ProgramIx cat dp)
          -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR -> (params : List StmtParam)
          -> (g : GuardReady) -> {ws : List SeekDemand} -> Seeks ixp (guardDemands g ws)
@@ -1334,14 +1397,16 @@ planWrites : {ixp : IndexPlan} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat) 
 planWrites _ _ _ _ [] _ = Done []
 planWrites rp names sp sz (wr :: wrs) ss =
   let w = provedWriteIR wr.proved
-      params = stmtParamsOf w.params in
+      params = stmtParamsOf w.params
+                 ++ concatMap (\(n, s) => map (SplitColumn n) s.read.head.attributes) (zip [0 .. length wr.splits] wr.splits) in
   case programIx rp (provedWriteRef wr.proved).path of
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (provedWriteRef wr.proved).path)))
     Found ix =>
       andThen (planGuard rp ix names sp sz w params wr.admission ss) $ \(decision, afterDecision) =>
-      andThen (planInserts names sp sz w params wr.changes afterDecision) $ \(sts, afterInserts) =>
+      andThen (planSplits names sp sz w params wr.splits afterDecision) $ \(splits, afterSplits) =>
+      andThen (planInserts names sp sz w params wr.changes afterSplits) $ \(sts, afterInserts) =>
       andThen (planProbes names sp sz w params wr.probes afterInserts) $ \(probes, rest) =>
-      mapOutcome (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) params decision sts probes ::)
+      mapOutcome (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) params decision splits sts probes ::)
         (planWrites rp names sp sz wrs rest)
 
 ||| Every proved program of the catalogue planned, every refusal gathered: each read made ready (optimized) and each||| write's statements made ready, then the installation's one index plan over the demands of exactly the terms that

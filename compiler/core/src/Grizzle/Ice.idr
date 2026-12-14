@@ -188,6 +188,7 @@ data IcePairing : Type where
   PairFieldArrays : IcePairing
   PairCopyColumns : IcePairing
   PairStatementParameters : IcePairing
+  PairSplitReads : IcePairing
 
 ||| Two of something where the pass holds one.
 public export
@@ -480,6 +481,7 @@ pairingText PairChanges = "a write's changes and its statements"
 pairingText PairFieldArrays = "field arrays and their statements"
 pairingText PairCopyColumns = "a COPY's columns and its relation's"
 pairingText PairStatementParameters = "a statement's parameters and what it states"
+pairingText PairSplitReads = "a write's split reads and its catalogue's"
 
 twiceText : IceTwice -> String
 twiceText TwicePolicy = "policy of one principal, relation and operation"

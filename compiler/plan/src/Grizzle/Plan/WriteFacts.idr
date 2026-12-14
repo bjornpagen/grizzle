@@ -18,12 +18,12 @@ record ChangeFact where
   binds : List GroupBinding
   oneRow : Bool
 
-||| A write function's statement parts, as its catalogue states them: its split reads, its change statements' facts
-||| (in order), and whether it reads back.
+||| A write function's statement parts, as its catalogue states them: the changes it reads stored rows for by split
+||| reads (their indices, in change order), its change statements' facts (in order), and whether it reads back.
 public export
 record WriteParts where
   constructor MkWriteParts
-  splitReads : Nat
+  splitChanges : List Nat
   changes : List ChangeFact
   readsBack : Bool
 
@@ -52,6 +52,6 @@ writePartsOf cat path = case findFirst (\p => p.path == path) cat.programs of
         changes = filter (\s => not (isProbe s) && isWrite s) all
         probes = filter isProbe all
         backs = minus (length all) (length changes + length probes) in
-    Found (MkWriteParts (length splits) (map changeFact changes) (backs > 0))
+    Found (MkWriteParts (map (.change) splits) (map changeFact changes) (backs > 0))
   _ => Missing
 

@@ -191,7 +191,6 @@ record Planned where
 
 -- A statement as text: its part, its SQL; a change's native check count; a probe's violation and its occurrences.
 stmtText : {0 ar : Nat} -> List (Index, QualIdent) -> PlannedStmt p ar -> String
-stmtText _ (SplitReadAt _ st) = "split " ++ printSql st.sql
 stmtText _ (GuardBeforeEffects v st) = "guard " ++ identText v.name ++ " " ++ printSql st.sql
 stmtText names (ChangeStmt _ access st checks) =
   "change " ++ printSql st.sql ++ conflictText access ++ computedText access
@@ -214,7 +213,9 @@ probeText names pr =
   "probe " ++ identText pr.violation.name ++ " " ++ printSql pr.probe.sql ++ " occurrences " ++ show (map (occurrenceText names) pr.probe.occurrences)
 
 writesOf : List (Index, QualIdent) -> List (PlannedWrite v p c rp) -> List (String, List String)
-writesOf names = map (\w => (case writeRef w of MkProgramRef (MkDeclPath _ q) _ => q.name, map (stmtText names) (writeStatements w) ++ map (probeText names) (writeProbes w)))
+writesOf names = map (\w => (case writeRef w of MkProgramRef (MkDeclPath _ q) _ => q.name,
+  map (\r => "split " ++ show r.change ++ " " ++ printSql r.stmt.sql) (writeSplitReads w)
+  ++ map (stmtText names) (writeStatements w) ++ map (probeText names) (writeProbes w)))
 
 -- Advice items as the planner spells and prints them (Plan.Project.aliasIdent: the Name rule's statement alias), never
 -- literals: occurrence n's target, the join order of occurrences 0 then 1, occurrence 1 nested-loop inner, and
@@ -590,6 +591,28 @@ clockedKeyChecks (MkPlannedReads _ _ ws) = case filter (\(w, _) => isSuffixOf "a
         else ["addReviews' replay probe does not seek the transaction's own reading: " ++ ins])
   _ => ["addReviews is not planned as one insert: " ++ show ws]
 
+-- The ruled-correlated case (den's write shape, its absence guard correlated with the Product row): addReviews over
+-- scalar sku, author and body inserts the Review the Product its sku names gives, unless a Review of that sku and author
+-- is stored. The stored rows it writes from are its split read, one SELECT over Product with that NOT EXISTS, projecting
+-- the input's heading; the insert reads that read's rows as its parameters, as a parameter-fed insert does.
+-- A change statement's own text, before its conflict probe's.
+beforeConflict : String -> String
+beforeConflict t = pack (go (unpack t))
+  where
+    go : List Char -> List Char
+    go [] = []
+    go cs@(c :: rest) = if isPrefixOf (unpack " conflict ") cs then [] else c :: go rest
+
+ruledChecks : Planned -> List String
+ruledChecks (MkPlannedReads _ _ ws) = case filter (\(w, _) => isSuffixOf "addReviews" w) ws of
+  [(_, split :: ins :: _)] =>
+    (if isPrefixOf "split 0 SELECT " split && isInfixOf "\"Shop\".\"Product\"" split && isInfixOf "NOT EXISTS (SELECT 1 FROM \"Shop\".\"Review\"" split then []
+        else ["addReviews' split read is not one SELECT over Product with the Review absence: " ++ split])
+    ++ (if isPrefixOf "change INSERT INTO \"Shop\".\"Review\"" ins && isInfixOf "FROM unnest($4, $5, $6, $7) AS g__0" ins
+             && not (isInfixOf "\"Shop\".\"Product\"" (beforeConflict ins)) then []
+        else ["addReviews' insert does not read its split read's rows alone: " ++ ins])
+  _ => ["addReviews is not planned as a split read and an insert: " ++ show ws]
+
 -- The guard case (QTI's recordFollow: an insert of Follow proposals each of which must match a stored ChangeRevision):
 -- the write's first statement is its one guard decision, the submitted keys no ChangeRevision matches (an antijoin over
 -- ChangeRevision's key seek), refused under grizzle__guard before any change; its insert then follows unguarded.
@@ -729,7 +752,8 @@ catalogueFailures = do
   -- addReviews as a relation expression over scalar parameters (den's write shape): a Review from the Product its sku
   -- names, guarded by the absence of its own key, admitted at the program level; its planning, a split read of
   -- Product and Review taken before the change, is the next cut
-  q <- (refusalFailures pg) "fixtures/ruled.desc" ["a split read other than"]
+  r <- (fixtureFailures pg) "fixtures/ruled-correlated.desc" ruledChecks
+  q <- (refusalFailures pg) "fixtures/ruled.desc" ["an existence test over a relation that reads none of its region's"]
   -- a Read policy on a derived relation (Reviewer, over Review) is implied by the clerk's Review grant, which reads all its
   -- body reads, so the clerk's reviewers query plans; without author in the Review grant the derived grant is refused,
   -- naming the column its body reads outside the base view
@@ -743,4 +767,4 @@ catalogueFailures = do
   -- qti-history's owner filter, ordered by identifier: one prefix seek delivering its order, no sort
   zk <- (fixtureFailures pg) "fixtures/liveowner-keys.desc" (ownerReadChecks "filterOwnerKeysIdentifierAsc" ["OwnedKey"])
   z <- (fixtureFailures pg) "fixtures/liveowner.desc" (ownerReadChecks "filterOwnerIdentifierAsc" [])
-  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ z ++ zk)
+  pure (r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ z ++ zk)
