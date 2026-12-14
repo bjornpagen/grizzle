@@ -318,7 +318,7 @@ export interface BaseAttribute {
 
 /**
  * How a base attribute is written: by the update program's caller; as the transaction-time timestamp; as a stamp (the
- * call's instant of its clock, microseconds since the Unix epoch); computed from the tuple's own attributes;
+ * call's time on its clock, microseconds since the Unix epoch); computed from the tuple's own attributes;
  * or as a position, one past its group's greatest, by the insert that adds the tuple.
  */
 export type Writing =

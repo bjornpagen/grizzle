@@ -6,8 +6,8 @@
 ||| heading, so `columnPos` is the one position space every reader shares). Then each fact is decided once over those
 ||| slots and stored where it is read: a relation's keys and their enforcing indexes (Keys), its inclusion dependencies
 ||| with their target and native index, its definition, its lock group's leading key columns. A raw description node is
-||| kept only in the Admission token checkSchema hands to the admission stages (Check.Program, Check.Access), which
-||| checkInstallation drops before it seals the installation.
+||| kept only in the Admission token checkSchema hands to the admission passes (Check.Program, Check.Access), which
+||| checkInstallation drops before it builds the checked installation.
 module Grizzle.Check.Catalogue
 
 import Data.List
@@ -299,7 +299,7 @@ uniquesAt (PCons u _) FZ = u
 uniquesAt (PCons _ us) (FS i) = uniquesAt us i
 
 -- An admitted inclusion dependency's enforcement over its parent's keys: a native FOREIGN KEY on the index Keys
--- witnesses, or a commit-time probe.
+-- proves it lands on, or a commit-time probe.
 data RawEnforcement : (primary : List c) -> (uniques : List (UniqueEntry c d)) -> (side : List c) -> Type where
   RImmediate : NativeIndex primary uniques side -> RawEnforcement primary uniques side
   RAtCommit : RawEnforcement primary uniques side
@@ -311,7 +311,7 @@ data RawInclusion : (h : Header) -> (rels : Vect h.counts.nRelations (RelEntry h
          -> TargetKey (neToList (index parent rels).primary) (keyeds (index parent rels)) (parentSlots pairs)
          -> RawEnforcement (neToList (index parent rels).primary) (uniquesAt us parent) (parentSlots pairs)
          -> RawInclusion h rels us
-  ||| A set-wise inclusion, as Check.Schema.SetWise admitted it (its obligation is N-SETWISE's Containment).
+  ||| A set-wise inclusion, as Check.Schema.SetWise admitted it (its obligation is N-SETWISE's SetWiseCheck).
   RSetWise : (child : Fin h.counts.nRelations) -> (parent : Fin h.counts.nRelations) -> SetWiseInclusion
           -> RawInclusion h rels us
 
@@ -382,7 +382,7 @@ record CheckedSchema where
   resolver : TypeResolver
 
 ||| The catalogue's types, functions and claims as Logical.Typing reads them: the resolver the check typed every term
-||| with, so a later stage (Logical.Build) types against exactly the checker's view, never a second walk.
+||| with, so a later pass (Logical.Build) types against exactly the checker's view, never a second walk.
 export
 typeResolver : CheckedSchema -> TypeResolver
 typeResolver s = s.resolver
@@ -539,7 +539,7 @@ refinementBaseTy : Decl s DeclRefinement -> ScalarTy
 refinementBaseTy r = (refinementEntry r).base
 
 ||| The domain a stamp holds, decided from its column's type: microseconds since the Unix epoch on the database's clock,
-||| int8, or a refinement whose base is int8 (QTI's `instant`), named by the refinement the proof holds.
+||| int8, or a refinement whose base is int8 (QTI's microsecond time refinement), named by the refinement the proof holds.
 public export
 data StampDomain : (s : CheckedSchema) -> ScalarTy -> Type where
   MicrosInt8 : StampDomain s TyInt8
@@ -768,13 +768,13 @@ nativePairs : (i : ResolvedInclusion s) -> NonEmpty (ColumnPair s (nativeChild i
 nativePairs i = pairsOf i.child i.parent i.rawPairs
 
 ||| The index a native reference lands on: the parent's primary key's, or one of its UNIQUEs (Keys.nativeIndexOf,
-||| whose evidence the catalogue holds).
+||| whose proof term the catalogue holds).
 public export
 data NativeIndexOf : (s : CheckedSchema) -> Decl s DeclRelation -> Type where
   OnPrimaryIndex : NativeIndexOf s p
   OnUniqueIndex : UniqueEntry (Column s p) (Decl s DeclConstraint) -> NativeIndexOf s p
 
-||| When an inclusion dependency is enforced: by a native FOREIGN KEY at each statement on its witnessed index, or by
+||| When an inclusion dependency is enforced: by a native FOREIGN KEY at each statement on its proved index, or by
 ||| a probe at commit (FK option 1).
 public export
 data Enforcement : (s : CheckedSchema) -> Decl s DeclRelation -> Type where
@@ -936,12 +936,12 @@ loginPrincipals : Decl s DeclLoginRole -> NonEmpty (Decl s DeclPrincipal)
 loginPrincipals (MkDecl s DeclLoginRole i) = neMap (MkDecl s DeclPrincipal) (index i s.logins)
 
 --------------------------------------------------------------------------------
--- The admission token: the raw nodes the later check stages read, once
+-- The admission token: the raw nodes the later check passes read, once
 --------------------------------------------------------------------------------
 
-||| The right to read the description's raw nodes, handed by checkSchema to the admission stages checkInstallation
-||| runs (Check.Program, Check.Access); checkInstallation drops it before it seals the installation, so no stage after
-||| the sealed installation reaches a node. The nodes live in the token, never in the catalogue.
+||| The right to read the description's raw nodes, handed by checkSchema to the admission passes checkInstallation
+||| runs (Check.Program, Check.Access); checkInstallation drops it before it builds the checked installation, so no
+||| pass after the checked installation reaches a node. The nodes live in the token, never in the catalogue.
 export
 record Admission (s : CheckedSchema) where
   constructor MkAdmission
@@ -2160,7 +2160,7 @@ admissionOf s qs us es fs pol =
   mapOutcome (\fv => MkAdmission qv uv ev fv pol) (vectOfLength s.header.counts.nFunctions (map (\x => (x.lPath, x.lDesc)) fs)))))
 
 ||| Every refusal of the installation's description, each at its node, or its one checked catalogue with the token the
-||| admission stages read the raw program, endpoint and policy nodes through.
+||| admission passes read the raw program, endpoint and policy nodes through.
 export
 checkSchema : CompileInput -> Outcome (s : CheckedSchema ** Admission s)
 checkSchema input =
@@ -2278,7 +2278,7 @@ tupleConstraints r = concatMap one (declarations s DeclConstraint)
         No _ => []
       _ => []
 
-||| A type an admission stage reads off a program's node (a parameter's, a relation parameter's attribute), resolved
+||| A type an admission pass reads off a program's node (a parameter's, a relation parameter's attribute), resolved
 ||| against the catalogue: its scalar type, or its refusals at the node (an unknown declaration, a refused pattern).
 export
 typeIn : (s : CheckedSchema) -> JsonPath -> TypeDesc -> Outcome ScalarTy

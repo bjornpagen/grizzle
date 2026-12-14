@@ -671,7 +671,7 @@ public export
 data WritingDesc : Type where
   WritingCaller : WritingDesc
   WritingTransactionTime : WritingDesc
-  ||| A stamp: the call's instant of the column's clock (microseconds since the Unix epoch on the database's clock,
+  ||| A stamp: the call's time on the column's clock (microseconds since the Unix epoch on the database's clock,
   ||| one past the clock's head at the row's key), at every write that leaves it out (Check.Schema.Stamp decides
   ||| its clock and source).
   WritingStamp : WritingDesc

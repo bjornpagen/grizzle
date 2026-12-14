@@ -55,7 +55,7 @@ public export
 data Publications : CheckedInstallation -> Type where
   PublishesNothing : Publications i
 
-||| The installation's publications, which migrate new's answer records as its interface after a folder.
+||| The installation's publications, which migrate new's answer states as its interface after a folder.
 export
 installationPublishes : (i : CheckedInstallation) -> Publications i
 installationPublishes _ = PublishesNothing

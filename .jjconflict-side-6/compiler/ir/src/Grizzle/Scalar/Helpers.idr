@@ -1,7 +1,7 @@
 ||| The installed helpers: Scalar.Sql's calls to functions PostgreSQL has no expression for, each an IMMUTABLE SQL
 ||| function in the installation's internals schema. This module is the one source of each helper's definition
 ||| (`helperDefinition`). Which helpers a registry function's SQL calls is read off Scalar.Sql's rendering
-||| (`scalarRendered`, the one place a call is made), so it is said once. A helper with no definition here is never
+||| (`scalarRendered`, the one site a call is made at), so it is said once. A helper with no definition here is never
 ||| installed, so a term calling one is refused where it is admitted, never emitted to fail at run time (42883).
 module Grizzle.Scalar.Helpers
 

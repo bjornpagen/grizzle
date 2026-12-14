@@ -91,7 +91,7 @@ export
 helperName : SqlNames -> FixedObj -> QualIdent
 helperName ns h = spellIn (InternalsSchema (root ns)) (Fixed h)
 
--- A call of an installed helper on rendered arguments: the one place a helper call is made.
+-- A call of an installed helper on rendered arguments: the one site a helper call is made at.
 helpOver : FixedObj -> List Rendered -> Rendered
 helpOver h as = MkRendered (h :: concatMap (.helpers) as) (\ns => EFnCall (Installed (helperName ns h)) (map (\a => a.render ns) as))
 
