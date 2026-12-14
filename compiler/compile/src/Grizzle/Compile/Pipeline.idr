@@ -522,15 +522,15 @@ planOf h root = case filter (\(r, _) => r == root) h.plans of
 
 -- A committed bundle's refusals, each at the committed snapshot of the installation it names: the database's committed
 -- descriptions no longer resolve against each other.
-unresolvedAt : NonEmpty (Installation, (Chain, CheckedInstallation)) -> NonEmpty BundleRefusal -> Either Ice (NonEmpty Located)
+unresolvedAt : NonEmpty (Installation, (RootName, Chain, CheckedInstallation)) -> NonEmpty BundleRefusal -> Either Ice (NonEmpty Located)
 unresolvedAt cs (MkNonEmpty r rs) = do
   l <- at r
   ls <- traverse at rs
   Right (MkNonEmpty l ls)
   where
     at : BundleRefusal -> Either Ice Located
-    at x = case filter (\(i, _) => installationRoot i == userNameText x.installation) (neToList cs) of
-      (i, _) :: _ => Right (MkLocated (AtSnapshot (installationRoot i) [AtKey "description"])
+    at x = case filter (\(_, (r, _)) => r == x.installation) (neToList cs) of
+      (_, (r, _)) :: _ => Right (MkLocated (AtSnapshot (userNameText r) [AtKey "description"])
                        (MkRefusal (InSnapshot [AtKey "description"])
                          (SnapshotUnreadable "a committed description whose imports resolve against their publishers' committed publications")))
       [] => Left (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
@@ -542,10 +542,10 @@ unresolvedAt cs (MkNonEmpty r rs) = do
 heldOf : (0 pg : Pg19Assumed) -> List Prepared -> Either Answer Held
 heldOf pg ps = case concatMap installed ps of
   [] => Right (MkHeld [] [])
-  (x :: xs) => case decideAll (\(p, _) => p.checked.installation) (\(_, h) => mapOutcome (\c => (h, c)) (recheck pg (chainCurrent h))) (MkNonEmpty x xs) of
+  (x :: xs) => case decideAll (\(p, _) => p.checked.installation) (\(p, h) => mapOutcome (\c => (p.root, h, c)) (recheck pg (chainCurrent h))) (MkNonEmpty x xs) of
     Left ice => Left (AnswerIce ice)
     Right (Left rs) => Left (AnswerRefused rs)
-    Right (Right cs) => case checkBundle (neMap (\(_, (_, c)) => c) cs) of
+    Right (Right cs) => case checkBundle (neMap (\(_, (_, _, c)) => c) cs) of
       BundleIce ice => Left (AnswerIce ice)
       BundleRefused rs => Left (either AnswerIce AnswerRefused (unresolvedAt cs rs))
       Bundled b0 => case decideAll fst (planned b0) cs of
@@ -553,16 +553,16 @@ heldOf pg ps = case concatMap installed ps of
         Right (Left rs) => Left (AnswerRefused rs)
         Right (Right plans) =>
           either (Left . AnswerIce) (\gs => Right (MkHeld (map snd (neToList plans)) gs))
-            (traverse (\(_, (h, _)) => map generationOfBundle (sealedGeneration b0 (chainPredecessor h) (snapshotGeneration (chainCurrent h)).contract))
+            (traverse (\(_, (_, h, _)) => map generationOfBundle (sealedGeneration b0 (chainPredecessor h) (snapshotGeneration (chainCurrent h)).contract))
                       (neToList cs))
   where
     installed : Prepared -> List (Prepared, Chain)
     installed p = case p.checked.history of
       Fresh => []
       Installed h => [(p, h)]
-    planned : CheckedBundle -> (Installation, (Chain, CheckedInstallation)) -> Outcome (RootName, Committed)
-    planned b0 (_, (h, c)) = let s = (chainCurrent h) in case lower (snapshotAdviceMode s) c (importsOf b0) of
-      Done lp => Done (snapshotRoot s, CommittedPlan (loweredCatalogue lp) (loweredRobust lp))
+    planned : CheckedBundle -> (Installation, (RootName, Chain, CheckedInstallation)) -> Outcome (RootName, Committed)
+    planned b0 (_, (r, h, c)) = let s = chainCurrent h in case lower (snapshotAdviceMode s) c (importsOf b0) of
+      Done lp => Done (r, CommittedPlan (loweredCatalogue lp) (loweredRobust lp))
       Refused _ => Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"])
                      (SnapshotUnreadable "a description this compiler checks and lowers, to plan the generation still serving")) [])
       Internal ice => Internal ice
@@ -599,11 +599,11 @@ partChanges : NonEmpty Prepared -> List (Part bundleEvidence) -> Answer
 partChanges ps parts = case decideAll (.checked.installation) changed ps of
     Left ice => AnswerIce ice
     Right (Left rs) => AnswerRefused rs
-    Right (Right cs) => AnswerMigrations (neMap (\(i, c) => (installationRoot i, c)) cs)
+    Right (Right cs) => AnswerMigrations (neMap (\(_, rc) => rc) cs)
   where
-    changed : Prepared -> Outcome Change
+    changed : Prepared -> Outcome (String, Change)
     changed p = case filter (\part => part.request.goal.root == p.root) parts of
-      part :: _ => windowChange p.retaining part.draft
+      part :: _ => mapOutcome (\c => (userNameText p.root, c)) (windowChange p.retaining part.draft)
       [] => Internal (MkIce InMigrateCoordinated (Rejected GenerationsDisagree WholeInstallation))
 
 -- The bundle's one coordinated migration (Migrate.Coordinated): every installation's request (its target and the
@@ -623,7 +623,7 @@ coordinatedOf pg auth b ps =
      Left ice => AnswerIce ice
      Right rqs => case coordinate pg inv held.generations rqs of
       Right c => partChanges ps (coordinatedParts c)
-      Left NothingToApply => AnswerMigrations (neMap (\p => (installationRoot p.checked.installation, Unchanged)) ps)
+      Left NothingToApply => AnswerMigrations (neMap (\p => (userNameText p.root, Unchanged)) ps)
       Left (Drafts (MkNonEmpty d ds)) => drafts (d :: ds)
       Left (Installations e) => refusedAt ps (transitionRoot firstRoot e) (MkNonEmpty BundleReadsUnresolved [])
       Left (ReadCycle (MkNonEmpty r _)) => refusedAt ps r (MkNonEmpty InstallationsReadEachOther [])
