@@ -12,6 +12,7 @@ import Grizzle.Analysis.Index
 import Grizzle.Analysis.Bounds
 import Grizzle.Plan.Node
 import Grizzle.Plan.Project
+import Grizzle.Logical.Sql
 
 %default total
 
@@ -27,30 +28,32 @@ data InsertConflict = RefuseConflict | SkipConflict (List1 SqlIdent) | ReplaceCo
 ||| `__cnt + __w`), checked at that join. RETURNING is the lowering's. An INSERT's SELECT takes the shape its caller states
 ||| over its items (`order`: an order over the written columns' terms, Project.SelectShape).
 public export
-data DmlShape : (0 ip : IndexPlan) -> Type where
+data DmlShape : (0 ip : IndexPlan) -> (ar : Nat) -> Type where
   DmlInsert :
     (target : QualIdent) -> (targetOccurrence : Bits32) -> (cols : List1 SqlIdent) -> (conflict : InsertConflict) ->
-    (returning : RowsReturning) -> (order : SelectShape) -> DmlShape ip
+    (returning : (RowsReturning ar)) -> (order : SelectShape ar) -> DmlShape ip ar
   DmlUpdate :
     (target : QualIdent) -> (targetOccurrence : Bits32) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
-    (0 seek : SeekProof ip keyIndex) -> (key : List1 (SqlIdent, SqlIdent)) -> (sets : List1 SetAssign) ->
-    (guard : List (SqlExpr NotNull)) -> (sourceName : Bits32) -> (returning : ReturningClause) -> DmlShape ip
+    (0 seek : SeekProof ip keyIndex) -> (key : List1 (SqlIdent, SqlIdent)) -> (sets : List1 (SetAssign ar)) ->
+    (guard : List (SqlExpr ar NotNull)) -> (sourceName : Bits32) -> (returning : (ReturningClause ar)) -> DmlShape ip ar
   DmlDelete :
     (target : QualIdent) -> (targetOccurrence : Bits32) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
     (0 seek : SeekProof ip keyIndex) -> (key : List1 (SqlIdent, SqlIdent)) ->
-    (guard : List (SqlExpr NotNull)) -> (sourceName : Bits32) -> (returning : RowsReturning) -> DmlShape ip
+    (guard : List (SqlExpr ar NotNull)) -> (sourceName : Bits32) -> (returning : (RowsReturning ar)) -> DmlShape ip ar
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Data-changing statements.
 
 public export
-data DmlProjection = DmlProjected SqlStmt Advice | DmlFailed ProjectionFault
+data DmlProjection : (ar : Nat) -> Type where
+  DmlProjected : SqlStmt ar -> Advice -> DmlProjection ar
+  DmlFailed : ProjectionFault -> DmlProjection ar
 
 ||| The target and fenced source of an UPDATE or DELETE, joined on the key: the WHERE (key equalities, then the
 ||| lowering's guard) and the outermost problem's advice (the source drives, the target is the plain nested loop's inner
 ||| side, sought by its key index).
-keyedJoin : Bits32 -> Bits32 -> QualIdent -> List1 (SqlIdent, SqlIdent) -> List (SqlExpr NotNull) ->
-            (DmlWhere, List AdviceItem)
+keyedJoin : {0 ar : Nat} -> Bits32 -> Bits32 -> QualIdent -> List1 (SqlIdent, SqlIdent) -> List (SqlExpr ar NotNull) ->
+            ((DmlWhere ar), List AdviceItem)
 keyedJoin targetOcc sourceName keyIndexIdent key guard =
   let ta = aliasIdent targetOcc
       sa = fenceIdent sourceName
@@ -68,16 +71,16 @@ keyedJoin targetOcc sourceName keyIndexIdent key guard =
 ||| advice the query's); an UPDATE or DELETE reads it as the fenced source `(... OFFSET 0) AS q_<sourceName>`, its
 ||| advice under that plan name, beside the outermost join of the source and the target.
 export
-projectDml : DmlShape ip -> PlanEntry ip h -> DmlProjection
-projectDml (DmlInsert target occ cols conflict returning order) e =
-  case (statementOf order NoOffset e, adviceUnder Outermost e) of
+projectDml : StatementSpelling ar -> DmlShape ip ar -> PlanEntry ip h -> DmlProjection ar
+projectDml st (DmlInsert target occ cols conflict returning order) e =
+  case (statementOf st order NoOffset e, adviceUnder Outermost e) of
     (Right q, Right items) =>
       DmlProjected (StmtInsert (MkInsertStmt [] target (aliasIdent occ) cols (InsertSelect q) (conflictOf conflict) returning))
                    (MkAdvice items)
     (Left why, _) => DmlFailed why
     (_, Left why) => DmlFailed why
   where
-    conflictOf : InsertConflict -> OnConflict
+    conflictOf : InsertConflict -> OnConflict ar
     conflictOf RefuseConflict = NoConflict
     conflictOf (SkipConflict cols') = ConflictNothing (ConflictCols cols')
     -- a put rewrites a stored row only where its values differ from the submitted ones, so an identical replay
@@ -87,8 +90,8 @@ projectDml (DmlInsert target occ cols conflict returning order) e =
     conflictOf (ReplaceConflict key values) =
       ConflictUpdate (ConflictCols key) (map (\c => MkSetAssign c (EExcluded c)) values)
         (WhereExpr (EFnCall (Catalog FnRecordImageNe) [ERow (map (\c => ECol (aliasIdent occ) c) values), ERow (map EExcluded values)]))
-projectDml (DmlUpdate target occ _ keyIdent _ key sets guard srcName returning) e =
-  case (statementOf AsPlanned OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
+projectDml st (DmlUpdate target occ _ keyIdent _ key sets guard srcName returning) e =
+  case (statementOf st AsPlanned OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
     (Right q, Right items) =>
       let (wh, outer) = keyedJoin occ srcName keyIdent key guard
        in DmlProjected (StmtUpdate (MkUpdateStmt [] target (aliasIdent occ) sets
@@ -96,8 +99,8 @@ projectDml (DmlUpdate target occ _ keyIdent _ key sets guard srcName returning) 
                        (MkAdvice (items ++ outer))
     (Left why, _) => DmlFailed why
     (_, Left why) => DmlFailed why
-projectDml (DmlDelete target occ _ keyIdent _ key guard srcName returning) e =
-  case (statementOf AsPlanned OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
+projectDml st (DmlDelete target occ _ keyIdent _ key guard srcName returning) e =
+  case (statementOf st AsPlanned OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
     (Right q, Right items) =>
       let (wh, outer) = keyedJoin occ srcName keyIdent key guard
        in DmlProjected (StmtDelete (MkDeleteStmt [] target (aliasIdent occ)

@@ -10,6 +10,7 @@
 module Grizzle.Logical.Tuple
 
 import Data.List
+import Data.List1
 import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -179,15 +180,15 @@ tupleCheck path at p = case rowLocal p of
 
 -- What a RowLocal term never reads (a position past its row, another row, a parameter, a claim, the stamp): reached,
 -- an internal error about its row's relation.
-notRowLocal : Heading -> Fault -> Outcome (SqlExpr NotNull)
+notRowLocal : {0 ar : Nat} -> Heading -> Fault -> Outcome (SqlExpr ar NotNull)
 notRowLocal _ f = Internal (MkIce InLogicalSql f)
 
 ||| A term over one row of `h` that reads that row alone, as SQL with each of the row's columns spelled by `column`
 ||| (given the catalogue's identifier for the attribute): bare in its own table's DDL, or a statement alias's column
 ||| where a write verifies a supplied value against it. The one spelling of a row term.
 export
-rowTermSqlOver : CatalogRender -> (h : Heading) -> (column : SqlIdent -> SqlExpr NotNull) -> (e : Expr [h] t)
-              -> (0 local : RowLocal e) -> Outcome (SqlExpr NotNull)
+rowTermSqlOver : {0 ar : Nat} -> CatalogRender -> (h : Heading) -> (column : SqlIdent -> SqlExpr ar NotNull) -> (e : Expr [h] t)
+              -> (0 local : RowLocal e) -> Outcome (SqlExpr ar NotNull)
 rowTermSqlOver cat h spellCol e _ = exprSql (MkSqlRender cat statement) e
   where
     subject : Subject
@@ -196,30 +197,31 @@ rowTermSqlOver cat h spellCol e _ = exprSql (MkSqlRender cat statement) e
     byPos : List SqlIdent
     byPos = map (catAttribute cat . attributeName) (attributes h)
 
-    column : Nat -> Nat -> Outcome (SqlExpr NotNull)
+    column : Nat -> Nat -> Outcome (SqlExpr ar NotNull)
     column Z i = case indexList i byPos of
       Found n => Done (spellCol n)
       Missing => notRowLocal h (PastItsEnd MAttribute subject)
     column (S _) _ = notRowLocal h (PastItsEnd MRow subject)
 
-    statement : StatementSpelling
+    statement : StatementSpelling ar
     statement = MkStatementSpelling column (\_, _ => notRowLocal h (Missed (LookupMember MParameter subject)))
+                  (\_, _ => mapOutcome (\x => x ::: []) (notRowLocal h (Missed (LookupMember MParameter subject))))
                   (\_ => notRowLocal h (Missed (LookupMember MClaim subject))) (notRowLocal h (Unproduced ShapeRowPredicate subject))
 
 ||| A row term under bare columns of its own table (attribute i of row 0 is the column the catalogue spells for the
 ||| heading's i-th attribute): a table CHECK's predicate, a generated column's term.
 export
-rowTermSql : CatalogRender -> (h : Heading) -> (e : Expr [h] t) -> (0 local : RowLocal e) -> Outcome (SqlExpr NotNull)
+rowTermSql : CatalogRender -> (h : Heading) -> (e : Expr [h] t) -> (0 local : RowLocal e) -> Outcome (SqlExpr 0 NotNull)
 rowTermSql cat h e local = rowTermSqlOver cat h EUnqualCol e local
 
 ||| A tuple check as SQL, each of its row's columns spelled by `column`: a refinement's predicate over VALUE, its one
 ||| attribute spelled EDomainValue (a domain CHECK, or a column's CHECK that the printer reads VALUE as the column).
 export
-tupleCheckSqlOver : CatalogRender -> (h : Heading) -> (column : SqlIdent -> SqlExpr NotNull) -> TupleCheck h
-                 -> Outcome (SqlExpr NotNull)
+tupleCheckSqlOver : {0 ar : Nat} -> CatalogRender -> (h : Heading) -> (column : SqlIdent -> SqlExpr ar NotNull) -> TupleCheck h
+                 -> Outcome (SqlExpr ar NotNull)
 tupleCheckSqlOver cat h column c = rowTermSqlOver cat h column c.checkPred c.checkLocal
 
 ||| A tuple check as the CHECK's SQL.
 export
-tupleCheckSql : CatalogRender -> (h : Heading) -> TupleCheck h -> Outcome (SqlExpr NotNull)
+tupleCheckSql : CatalogRender -> (h : Heading) -> TupleCheck h -> Outcome (SqlExpr 0 NotNull)
 tupleCheckSql cat h c = tupleCheckSqlOver cat h EUnqualCol c

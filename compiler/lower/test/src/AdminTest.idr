@@ -44,26 +44,30 @@ table ns t = MkQualIdent (internals ns) (spell (Fixed (internalTable t)))
 col : InternalColumn -> SqlIdent
 col c = spell (Fixed (internalColumn c))
 
--- An accepted contract equal to the parameter at `k`: the fence's and the lease's guard.
-accepted : Names -> Nat -> SelectStmt
+-- A function parameter, by the name its body reads it by (p__<n>), as Migrate.AdminFunctions.var.
+param : Bits32 -> SqlExpr 0 NotNull
+param n = EVar (spell (ParamName n))
+
+-- An accepted contract equal to the parameter `k`: the fence's and the lease's guard.
+accepted : Names -> Bits32 -> SelectStmt 0
 accepted ns k =
   MkSelectStmt []
     (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitBool True)) DerivedLabel ::: [])
       [FromTable (table ns TableAcceptedContract) g0]
-      (WhereExpr (EBinOp OpEq (ECol g0 (col ColContract)) (EParam k))) [] NoHaving))
+      (WhereExpr (EBinOp OpEq (ECol g0 (col ColContract)) (param k))) [] NoHaving))
     [] NoLimit NoOffset
 
--- The lease's insert: ($1, $2), a standing lease left as it is.
-lease : Names -> InsertStmt
+-- The lease's insert: (p__0, p__1), a standing lease left as it is.
+lease : Names -> InsertStmt 0
 lease ns =
   MkInsertStmt [] (table ns TableBindingLease) g0 (col ColDeployment ::: [col ColMember])
-    (InsertValues ((EParam 0 ::: [EParam 1]) ::: [])) (ConflictNothing (ConflictCols (col ColDeployment ::: []))) NoRowsReturned
+    (InsertValues ((param 0 ::: [param 1]) ::: [])) (ConflictNothing (ConflictCols (col ColDeployment ::: []))) NoRowsReturned
 
--- The transition's update: the installation's state from $1 to $2.
-move : Names -> UpdateStmt
+-- The transition's update: the installation's state from p__0 to p__1.
+move : Names -> UpdateStmt 0
 move ns =
-  MkUpdateStmt [] (table ns TableInstallation) g0 (MkSetAssign (col ColState) (EParam 1) ::: []) []
-    (DmlWhereExpr (EBinOp OpEq (ECol g0 (col ColState)) (EParam 0))) NoReturning
+  MkUpdateStmt [] (table ns TableInstallation) g0 (MkSetAssign (col ColState) (param 1) ::: []) []
+    (DmlWhereExpr (EBinOp OpEq (ECol g0 (col ColState)) (param 0))) NoReturning
 
 textParam : Bits32 -> FnParam
 textParam n = MkFnParam (spell (ParamName n)) (TyBuiltin TText)
@@ -88,15 +92,15 @@ printed ns =
 
 golden : List String
 golden =
-  [ "CREATE FUNCTION \"__grizzle__shop\".fence(p__0 text) RETURNS bool LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET pg_plan_advice.advice = '' SET grizzle_w.claims = '' SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'BEGIN\\n\\tIF NOT EXISTS (SELECT true FROM \"__grizzle__shop\".accepted_contract AS g__0 WHERE g__0.contract = $1) THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = E''GZ001'', CONSTRAINT = E''grizzle__fence'', MESSAGE = E''grizzle: no ready installation accepts this contract'';\\n\\tEND IF;\\n\\tRETURN true;\\nEND'"
+  [ "CREATE FUNCTION \"__grizzle__shop\".fence(p__0 text) RETURNS bool LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET pg_plan_advice.advice = '' SET grizzle_w.claims = '' SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'BEGIN\\n\\tIF NOT EXISTS (SELECT true FROM \"__grizzle__shop\".accepted_contract AS g__0 WHERE g__0.contract = p__0) THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = E''GZ001'', CONSTRAINT = E''grizzle__fence'', MESSAGE = E''grizzle: no ready installation accepts this contract'';\\n\\tEND IF;\\n\\tRETURN true;\\nEND'"
   , "REVOKE ALL ON FUNCTION \"__grizzle__shop\".fence(text) FROM PUBLIC"
   , "GRANT EXECUTE ON FUNCTION \"__grizzle__shop\".fence(text) TO \"l__shop__till\""
   , "ALTER FUNCTION \"__grizzle__shop\".fence(text) OWNER TO \"shop__internals\""
-  , "CREATE FUNCTION \"__grizzle__shop\".lease_binding(p__0 text, p__1 text) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET pg_plan_advice.advice = '' SET grizzle_w.claims = '' SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'BEGIN\\n\\tINSERT INTO \"__grizzle__shop\".binding_lease AS g__0 (deployment, member) VALUES ($1, $2) ON CONFLICT (deployment) DO NOTHING;\\n\\tIF NOT EXISTS (SELECT true FROM \"__grizzle__shop\".accepted_contract AS g__0 WHERE g__0.contract = $2) THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = E''GZ001'', CONSTRAINT = E''grizzle__fence'', MESSAGE = E''grizzle: no ready installation accepts this contract'';\\n\\tEND IF;\\n\\tRETURN true;\\nEND'"
+  , "CREATE FUNCTION \"__grizzle__shop\".lease_binding(p__0 text, p__1 text) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET pg_plan_advice.advice = '' SET grizzle_w.claims = '' SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'BEGIN\\n\\tINSERT INTO \"__grizzle__shop\".binding_lease AS g__0 (deployment, member) VALUES (p__0, p__1) ON CONFLICT (deployment) DO NOTHING;\\n\\tIF NOT EXISTS (SELECT true FROM \"__grizzle__shop\".accepted_contract AS g__0 WHERE g__0.contract = p__1) THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = E''GZ001'', CONSTRAINT = E''grizzle__fence'', MESSAGE = E''grizzle: no ready installation accepts this contract'';\\n\\tEND IF;\\n\\tRETURN true;\\nEND'"
   , "REVOKE ALL ON FUNCTION \"__grizzle__shop\".lease_binding(text, text) FROM PUBLIC"
   , "GRANT EXECUTE ON FUNCTION \"__grizzle__shop\".lease_binding(text, text) TO \"l__shop__till\""
   , "ALTER FUNCTION \"__grizzle__shop\".lease_binding(text, text) OWNER TO \"shop__internals\""
-  , "CREATE FUNCTION \"__grizzle__shop\".transition(p__0 text, p__1 text) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET pg_plan_advice.advice = '' SET grizzle_w.claims = '' SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'BEGIN\\n\\tUPDATE \"__grizzle__shop\".installation AS g__0 SET state = $2 WHERE g__0.state = $1;\\n\\tIF NOT FOUND THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = E''GZ002'', CONSTRAINT = E''grizzle__transition'', MESSAGE = E''grizzle: the installation is not in the state this transition moves from'';\\n\\tEND IF;\\n\\tRETURN true;\\nEND'"
+  , "CREATE FUNCTION \"__grizzle__shop\".transition(p__0 text, p__1 text) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET pg_plan_advice.advice = '' SET grizzle_w.claims = '' SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'BEGIN\\n\\tUPDATE \"__grizzle__shop\".installation AS g__0 SET state = p__1 WHERE g__0.state = p__0;\\n\\tIF NOT FOUND THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = E''GZ002'', CONSTRAINT = E''grizzle__transition'', MESSAGE = E''grizzle: the installation is not in the state this transition moves from'';\\n\\tEND IF;\\n\\tRETURN true;\\nEND'"
   , "REVOKE ALL ON FUNCTION \"__grizzle__shop\".transition(text, text) FROM PUBLIC"
   , "ALTER FUNCTION \"__grizzle__shop\".transition(text, text) OWNER TO \"shop__internals\"" ]
 

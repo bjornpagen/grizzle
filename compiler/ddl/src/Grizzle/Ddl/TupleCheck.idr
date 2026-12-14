@@ -25,7 +25,7 @@ declKey (MkDeclPath _ (MkQualName (MkSchemaName l) n)) = l ++ "." ++ n
 ||| row-local predicate over its own table's bare columns.
 public export
 TupleChecks : Type
-TupleChecks = TotalMap String (SqlExpr NotNull)
+TupleChecks = TotalMap String (SqlExpr 0 NotNull)
 
 ||| The tuple checks of the logical set's relations, spelled under the installation's catalogue render.
 export

@@ -44,14 +44,15 @@ outColumns : FnResult -> Nat
 outColumns (ResultTable fs) = neLength fs
 outColumns _                = 0
 
--- A function other than a write or apply function: its body is SQL, an internals function's refusing PL/pgSQL, or its
+-- A function other than a write or apply function, of `arity` parameters: its body is SQL stating at most those parameters
+-- (`$1` … `$arity`; a body naming its parameters states none), an internals function's refusing PL/pgSQL, or its
 -- author's declared text.
 public export
-data FnSource : Type where
-  SqlSource    : SqlBody -> FnSource
+data FnSource : (arity : Nat) -> Type where
+  SqlSource    : SqlBody k -> (0 within : LTE k arity) -> FnSource arity
   ||| An internals function that may refuse its call: PL/pgSQL, raising its InternalRaise as its Refusing says.
-  RefusingSource : InternalRaise -> Refusing -> FnSource
-  DeclaredBody : FnLanguage -> (text : String) -> (0 noNul : hasNul text = False) -> FnSource
+  RefusingSource : InternalRaise -> Refusing -> FnSource arity
+  DeclaredBody : FnLanguage -> (text : String) -> (0 noNul : hasNul text = False) -> FnSource arity
 
 public export
 data FnSecurity : Type where
@@ -63,7 +64,7 @@ export
 data FunctionObj : Type where
   MkFunctionObj : (name : QualIdent) -> (params : List FnParam) -> (result : FnResult)
                -> (0 argsFit : (length params + outColumns result <= 100) = True) -> Volatility -> FnSecurity
-               -> FnSource -> (callers : List SqlIdent) -> FunctionObj
+               -> FnSource (length params) -> (callers : List SqlIdent) -> FunctionObj
 
 export fnName : FunctionObj -> QualIdent
 fnName (MkFunctionObj n _ _ _ _ _ _ _) = n
@@ -75,7 +76,7 @@ export fnVolatility : FunctionObj -> Volatility
 fnVolatility (MkFunctionObj _ _ _ _ v _ _ _) = v
 export fnSecurity : FunctionObj -> FnSecurity
 fnSecurity (MkFunctionObj _ _ _ _ _ sec _ _) = sec
-export fnSource : FunctionObj -> FnSource
+export fnSource : (f : FunctionObj) -> FnSource (length (fnParams f))
 fnSource (MkFunctionObj _ _ _ _ _ _ src _) = src
 export fnCallers : FunctionObj -> List SqlIdent
 fnCallers (MkFunctionObj _ _ _ _ _ _ _ cs) = cs
@@ -83,12 +84,12 @@ fnCallers (MkFunctionObj _ _ _ _ _ _ _ cs) = cs
 ||| A claims accessor: a STABLE SQL function of no arguments, SECURITY INVOKER with no proconfig (so PostgreSQL
 ||| inlines it into policy quals), its result the claim's NOT NULL domain, callable by its claims side's roles only.
 export
-mintReadAccessor : (name : QualIdent) -> (domain : QualIdent) -> SelectStmt -> List (RoleRef ReadRole) -> FunctionObj
-mintReadAccessor n d q rs = MkFunctionObj n [] (ResultType (TyNamed d)) Refl Stable Invoker (SqlSource (BodySelect q)) (map roleIdent rs)
+mintReadAccessor : (name : QualIdent) -> (domain : QualIdent) -> SelectStmt 0 -> List (RoleRef ReadRole) -> FunctionObj
+mintReadAccessor n d q rs = MkFunctionObj n [] (ResultType (TyNamed d)) Refl Stable Invoker (SqlSource (BodySelect q) LTEZero) (map roleIdent rs)
 
 export
-mintWriteAccessor : (name : QualIdent) -> (domain : QualIdent) -> SelectStmt -> List (RoleRef WriterRole) -> FunctionObj
-mintWriteAccessor n d q ws = MkFunctionObj n [] (ResultType (TyNamed d)) Refl Stable Invoker (SqlSource (BodySelect q)) (map roleIdent ws)
+mintWriteAccessor : (name : QualIdent) -> (domain : QualIdent) -> SelectStmt 0 -> List (RoleRef WriterRole) -> FunctionObj
+mintWriteAccessor n d q ws = MkFunctionObj n [] (ResultType (TyNamed d)) Refl Stable Invoker (SqlSource (BodySelect q) LTEZero) (map roleIdent ws)
 
 ||| An internals function (N-MIGRATE's Migrate.AdminFunctions states each): SECURITY DEFINER owned by the internals
 ||| role, callable by `callers` (the logins, the watch hub's, or none for one only `grizzle migrate` calls). Its
@@ -106,9 +107,9 @@ mintInternal n ps r fits owner body ls =
     volatility (Refuses _ (Fenced _)) = Stable
     volatility (Refuses _ (WriteFenced _ _)) = Volatile
     volatility (Refuses _ (Moved _)) = Volatile
-    source : InternalBody -> FnSource
-    source (Answer q) = SqlSource (BodySelect q)
-    source (Writes w) = SqlSource w
+    source : InternalBody -> FnSource (length ps)
+    source (Answer q) = SqlSource (BodySelect q) LTEZero
+    source (Writes w) = SqlSource w LTEZero
     source (Refuses why how) = RefusingSource why how
 
 ||| An installed helper (Scalar.Helpers): an IMMUTABLE SQL function, SECURITY INVOKER with no proconfig, its body the
@@ -120,7 +121,7 @@ export
 mintHelper : (name : QualIdent) -> (d : HelperDef) -> (writers : List (RoleRef WriterRole)) -> FunctionObj
 mintHelper n d ws =
   MkFunctionObj n (map helperParam (helperParams d)) (ResultType d.result) fits Immutable Invoker
-    (SqlSource (BodySelect (helperSelect d))) (map roleIdent ws)
+    (SqlSource (BodySelect (helperSelect d)) within) (map roleIdent ws)
   where
     helperParam : (SqlIdent, SqlType) -> FnParam
     helperParam (p, t) = MkFnParam p t
@@ -129,6 +130,9 @@ mintHelper n d ws =
     fits = rewrite plusZeroRightNeutral (length (map helperParam (helperParams d))) in
            rewrite lengthMap {f = helperParam} (helperParams d) in
            rewrite helperParamsLength d in d.fits
+
+    0 within : LTE d.arity (length (map helperParam (helperParams d)))
+    within = rewrite lengthMap {f = helperParam} (helperParams d) in rewrite helperParamsLength d in reflexive
 
 -- A declared function is never VOLATILE: it can read, never write, so a program or policy calling it adds no effect.
 public export
@@ -140,9 +144,9 @@ data DeclaredVolatility = DeclaredStable | DeclaredImmutable
 ||| privilege, so nothing it could run would.
 export
 mintReader : (n : QualIdent) -> (ps : List FnParam) -> (r : FnResult) -> (0 _ : (length ps + outColumns r <= 100) = True)
-          -> RoleRef ReaderOwnerRole -> SelectStmt -> NonEmpty (RoleRef PsqlLoginRole) -> FunctionObj
+          -> RoleRef ReaderOwnerRole -> SelectStmt (length ps) -> NonEmpty (RoleRef PsqlLoginRole) -> FunctionObj
 mintReader n ps r fits owner q logins =
-  MkFunctionObj n ps r fits Stable (DefinerOwnedBy (roleIdent owner)) (SqlSource (BodySelect q))
+  MkFunctionObj n ps r fits Stable (DefinerOwnedBy (roleIdent owner)) (SqlSource (BodySelect q) reflexive)
     (map roleIdent (neToList logins))
 
 ||| A schema's declared function: its author's body, run as its caller (every read and writer role).

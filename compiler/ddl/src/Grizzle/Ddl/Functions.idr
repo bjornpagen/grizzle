@@ -35,7 +35,7 @@ record AccessorSpec where
   constructor MkAccessorSpec
   name   : QualIdent
   domain : QualIdent
-  body   : SelectStmt
+  body   : SelectStmt 0
 
 ||| A read role's accessor (over grizzle_r.claims), callable by the read roles of the claims' grizzle roles.
 export

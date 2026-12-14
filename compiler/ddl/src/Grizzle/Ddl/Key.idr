@@ -417,7 +417,7 @@ fnRefKeys (Installed q) acc = fnKey q :: acc
 -- on a direct subterm (a non-empty list is matched, never converted), so it is structural.
 mutual
   export
-  exprRefs : SqlExpr n -> Acc
+  exprRefs : SqlExpr ar n -> Acc
   exprRefs (ELit l)                     acc = litRefs l acc
   exprRefs (EParam _)                   acc = acc
   exprRefs (ECol _ _)                   acc = acc
@@ -449,72 +449,72 @@ mutual
   exprRefs (EBetween a b c)             acc = exprRefs a (exprRefs b (exprRefs c acc))
   exprRefs (EIsNfc e)                   acc = exprRefs e acc
 
-  exprsRefs : List (SqlExpr NotNull) -> Acc
+  exprsRefs : List (SqlExpr ar NotNull) -> Acc
   exprsRefs []        acc = acc
   exprsRefs (e :: es) acc = exprRefs e (exprsRefs es acc)
 
-  whenRefs : (SqlExpr NotNull, SqlExpr NotNull) -> Acc
+  whenRefs : (SqlExpr ar NotNull, SqlExpr ar NotNull) -> Acc
   whenRefs (c, v) acc = exprRefs c (exprRefs v acc)
 
-  whensRefs : List (SqlExpr NotNull, SqlExpr NotNull) -> Acc
+  whensRefs : List (SqlExpr ar NotNull, SqlExpr ar NotNull) -> Acc
   whensRefs []        acc = acc
   whensRefs (w :: ws) acc = whenRefs w (whensRefs ws acc)
 
-  whereRefs : WhereClause -> Acc
+  whereRefs : WhereClause ar -> Acc
   whereRefs NoWhere       acc = acc
   whereRefs (WhereExpr e) acc = exprRefs e acc
 
-  aggRefs : AggCall -> Acc
+  aggRefs : AggCall ar -> Acc
   aggRefs (AggUnary _ _ a os)      acc = exprRefs a (ordersRefs os acc)
 
-  ordersRefs : List OrderItem -> Acc
+  ordersRefs : List (OrderItem ar) -> Acc
   ordersRefs []                      acc = acc
   ordersRefs (MkOrderItem e _ :: os) acc = exprRefs e (ordersRefs os acc)
 
   export
-  selectRefs : SelectStmt -> Acc
+  selectRefs : SelectStmt ar -> Acc
   selectRefs (MkSelectStmt ctes body os NoLimit _)       acc = ctesRefs ctes (bodyRefs body (ordersRefs os acc))
   selectRefs (MkSelectStmt ctes body os (LimitExpr e) _) acc =
     ctesRefs ctes (bodyRefs body (ordersRefs os (exprRefs e acc)))
 
-  ctesRefs : List Cte -> Acc
+  ctesRefs : List (Cte ar) -> Acc
   ctesRefs []                    acc = acc
   ctesRefs (MkCte _ _ _ b :: cs) acc = sqlBodyRefs b (ctesRefs cs acc)
 
   export
-  sqlBodyRefs : SqlBody -> Acc
+  sqlBodyRefs : SqlBody ar -> Acc
   sqlBodyRefs (BodySelect q) acc = selectRefs q acc
   sqlBodyRefs (BodyInsert i) acc = insertRefs i acc
   sqlBodyRefs (BodyUpdate u) acc = updateRefs u acc
   sqlBodyRefs (BodyDelete d) acc = deleteRefs d acc
 
-  bodyRefs : SelectBody -> Acc
+  bodyRefs : SelectBody ar -> Acc
   bodyRefs (BodySingle c)              acc = coreRefs c acc
   bodyRefs (BodyUnion _ c (d ::: ds)) acc = coreRefs c (coreRefs d (coresRefs ds acc))
 
-  coresRefs : List SelectCore -> Acc
+  coresRefs : List (SelectCore ar) -> Acc
   coresRefs []        acc = acc
   coresRefs (c :: cs) acc = coreRefs c (coresRefs cs acc)
 
-  coreRefs : SelectCore -> Acc
+  coreRefs : SelectCore ar -> Acc
   coreRefs (MkSelectCore _ (i ::: is) from w gs NoHaving) acc =
     itemRefs i (itemsRefs is (fromsRefs from (whereRefs w (exprsRefs gs acc))))
   coreRefs (MkSelectCore _ (i ::: is) from w gs (HavingExpr h)) acc =
     itemRefs i (itemsRefs is (fromsRefs from (whereRefs w (exprsRefs gs (exprRefs h acc)))))
 
-  itemRefs : SelectItem -> Acc
+  itemRefs : SelectItem ar -> Acc
   itemRefs (SelectExpr e _) acc = exprRefs e acc
   itemRefs SelectStar       acc = acc
 
-  itemsRefs : List SelectItem -> Acc
+  itemsRefs : List (SelectItem ar) -> Acc
   itemsRefs []        acc = acc
   itemsRefs (i :: is) acc = itemRefs i (itemsRefs is acc)
 
-  fromsRefs : List FromItem -> Acc
+  fromsRefs : List (FromItem ar) -> Acc
   fromsRefs []        acc = acc
   fromsRefs (f :: fs) acc = fromRefs f (fromsRefs fs acc)
 
-  fromRefs : FromItem -> Acc
+  fromRefs : FromItem ar -> Acc
   fromRefs (FromTable t _)                  acc = typeRelKey t :: acc
   fromRefs (FromCte _ _)                    acc = acc
   fromRefs (FromSubquery _ q _)             acc = selectRefs q acc
@@ -524,44 +524,44 @@ mutual
   fromRefs (FromJoin (InnerJoin e) l r)     acc = exprRefs e (fromRefs l (fromRefs r acc))
   fromRefs (FromJoin CrossJoin l r)         acc = fromRefs l (fromRefs r acc)
 
-  rowRefs : List1 (SqlExpr NotNull) -> Acc
+  rowRefs : List1 (SqlExpr ar NotNull) -> Acc
   rowRefs (e ::: es) acc = exprRefs e (exprsRefs es acc)
 
-  rowsRefs : List (List1 (SqlExpr NotNull)) -> Acc
+  rowsRefs : List (List1 (SqlExpr ar NotNull)) -> Acc
   rowsRefs []        acc = acc
   rowsRefs (r :: rs) acc = rowRefs r (rowsRefs rs acc)
 
-  setsRefs : List SetAssign -> Acc
+  setsRefs : List (SetAssign ar) -> Acc
   setsRefs []                      acc = acc
   setsRefs (MkSetAssign _ e :: ss) acc = exprRefs e (setsRefs ss acc)
 
-  returningRefs : ReturningClause -> Acc
+  returningRefs : ReturningClause ar -> Acc
   returningRefs NoReturning                   acc = acc
   returningRefs (ReturningItems _ (i ::: is)) acc = itemRefs i (itemsRefs is acc)
 
-  rowsReturningRefs : RowsReturning -> Acc
+  rowsReturningRefs : RowsReturning ar -> Acc
   rowsReturningRefs NoRowsReturned             acc = acc
   rowsReturningRefs (ReturningRows (i ::: is)) acc = itemRefs i (itemsRefs is acc)
 
-  conflictRefs : OnConflict -> Acc
+  conflictRefs : OnConflict ar -> Acc
   conflictRefs (ConflictUpdate _ (MkSetAssign _ e ::: ss) w) acc = exprRefs e (setsRefs ss (whereRefs w acc))
   conflictRefs _                                             acc = acc
 
-  dmlWhereRefs : DmlWhere -> Acc
+  dmlWhereRefs : DmlWhere ar -> Acc
   dmlWhereRefs (DmlWhereExpr e) acc = exprRefs e acc
   dmlWhereRefs DmlNoWhere       acc = acc
 
-  insertRefs : InsertStmt -> Acc
+  insertRefs : InsertStmt ar -> Acc
   insertRefs (MkInsertStmt ctes t _ _ (InsertValues (r ::: rs)) oc ret) acc =
     ctesRefs ctes (typeRelKey t :: rowRefs r (rowsRefs rs (conflictRefs oc (rowsReturningRefs ret acc))))
   insertRefs (MkInsertStmt ctes t _ _ (InsertSelect q) oc ret) acc =
     ctesRefs ctes (typeRelKey t :: selectRefs q (conflictRefs oc (rowsReturningRefs ret acc)))
 
-  updateRefs : UpdateStmt -> Acc
+  updateRefs : UpdateStmt ar -> Acc
   updateRefs (MkUpdateStmt ctes t _ (MkSetAssign _ e ::: ss) from w ret) acc =
     ctesRefs ctes (typeRelKey t :: exprRefs e (setsRefs ss (fromsRefs from (dmlWhereRefs w (returningRefs ret acc)))))
 
-  deleteRefs : DeleteStmt -> Acc
+  deleteRefs : DeleteStmt ar -> Acc
   deleteRefs (MkDeleteStmt ctes t _ us w ret) acc =
     ctesRefs ctes (typeRelKey t :: fromsRefs us (dmlWhereRefs w (rowsReturningRefs ret acc)))
 

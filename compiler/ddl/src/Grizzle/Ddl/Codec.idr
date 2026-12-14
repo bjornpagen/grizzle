@@ -8,6 +8,7 @@ module Grizzle.Ddl.Codec
 -- callers, and the statement that drops it. A stored object holds text, never the AST, so nothing read back can enter an install plan.
 
 import Data.List
+import Data.Vect
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -278,7 +279,7 @@ partsOf (DbForeignKey fk) = ForeignKeyParts (neMap (\(a, b) => (catalogName a, c
 partsOf (DbFunction f) =
   FunctionParts (map (\p => printType p.type) (fnParams f)) (map catalogName (fnCallers f))
 partsOf (DbWriteFunction w) =
-  WriteFunctionParts (map (\p => printType p.type) (writeSpec w).params) (catalogName (writeCaller w))
+  WriteFunctionParts (map (\p => printType p.type) (toList (writeSpec w).params)) (catalogName (writeCaller w))
 partsOf (DbSchema _)         = NoParts PartlessSchema
 partsOf (DbRole _)           = NoParts PartlessRole
 partsOf (DbMembership _)     = NoParts PartlessMembership

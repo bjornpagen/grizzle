@@ -49,13 +49,13 @@ data Probe : (plan : IndexPlan) -> Type where
 public export
 data LockMode = Unlocked | KeyShare | Share | NoKeyUpdate | Update
 
-||| A predicate the statement applies at an occurrence's scan, as the statement spells it. Today every local predicate
+||| A predicate the statement applies at an occurrence's scan, unspelled (Plan.Node's Spell). Today every local predicate
 ||| of the occurrence (its seek's index conditions among them); N-KEYS' access-path proof splits the seek's own
 ||| equalities from the residual filter.
 public export
 record ScanPredicate where
   constructor MkScanPredicate
-  predicate : SqlExpr NotNull
+  predicate : Spell
 
 ||| One relation occurrence of a statement of the chosen plan.
 public export
@@ -118,11 +118,11 @@ record Violation where
 
 ||| One statement's text and facts: its SQL and plan advice, the facts of each occurrence it touches, and the lock
 ||| groups whose key its terms bind. The parameters it binds are its write's, one list for every statement of the write
-||| (Plan.Catalogue's PlannedWrite), never a statement's own.
+||| (Plan.Catalogue's PlannedWrite), never a statement's own: `ar` is their count, so its SQL states no other.
 public export
-record Stmt (plan : IndexPlan) where
+record Stmt (plan : IndexPlan) (ar : Nat) where
   constructor MkStmt
-  sql : SqlStmt
+  sql : SqlStmt ar
   advice : Advice
   occurrences : List (Occurrence plan)
   binds : List GroupBinding
@@ -130,10 +130,10 @@ record Stmt (plan : IndexPlan) where
 ||| A native constraint's probe, its condition a type index: the violation it names (its spelled constraint) and one
 ||| SELECT whose select list is the caller's submitted projection that violates it, labelled as a commit probe's.
 public export
-record NativeProbe (0 condition : NativeCondition) (plan : IndexPlan) where
+record NativeProbe (0 condition : NativeCondition) (plan : IndexPlan) (ar : Nat) where
   constructor MkNativeProbe
   violation : Violation
-  probe : Stmt plan
+  probe : Stmt plan ar
 
 ||| What an insert does with a submitted row whose key the relation already holds. A first-writer-wins insert reads the
 ||| stored row back. Every other insert skips it (ON CONFLICT DO NOTHING) and then accepts it only where the stored row
@@ -141,20 +141,20 @@ record NativeProbe (0 condition : NativeCondition) (plan : IndexPlan) where
 ||| keys whose stored row differs on some column, a unique violation (a replay of an identical row is accepted, a
 ||| different row under an existing key, or two submitted rows of one key, is refused whole).
 public export
-data ConflictRead : IndexPlan -> Type where
-  FirstWriterWins : ConflictRead plan
-  IdenticalByKey : ConflictRead plan
-  ReplayIdentical : NativeProbe UniqueViolation plan -> ConflictRead plan
+data ConflictRead : IndexPlan -> Nat -> Type where
+  FirstWriterWins : ConflictRead plan ar
+  IdenticalByKey : ConflictRead plan ar
+  ReplayIdentical : NativeProbe UniqueViolation plan ar -> ConflictRead plan ar
   ||| A put replaces these non-key attributes. Its keys must occur at most once in the input.
-  ReplaceByKey : List1 SqlIdent -> NativeProbe UniqueViolation plan -> ConflictRead plan
+  ReplaceByKey : List1 SqlIdent -> NativeProbe UniqueViolation plan ar -> ConflictRead plan ar
 
 ||| A check over the submitted rows alone. It raises 23514 under the check's name with the offending keys
 ||| before the insert: a supplied value differs from the computed one, or the row violates a tuple constraint.
 public export
-record InputCheck (plan : IndexPlan) where
+record InputCheck (plan : IndexPlan) (ar : Nat) where
   constructor MkInputCheck
   violation : Violation
-  probe : Stmt plan
+  probe : Stmt plan ar
 
 ||| The refusals of an update or delete by key, both under its relation's key constraint: a submitted key no stored row
 ||| held, and a key submitted twice.
@@ -166,37 +166,37 @@ record KeyedRefusals where
 
 ||| What a change's statement does to its relation: an insert's input checks each run before it.
 public export
-data WriteAccess : IndexPlan -> Type where
-  InsertRows : WriteArity -> Arbiter -> ConflictRead plan -> List (InputCheck plan) -> WriteAccess plan
+data WriteAccess : IndexPlan -> Nat -> Type where
+  InsertRows : WriteArity -> Arbiter -> ConflictRead plan ar -> List (InputCheck plan ar) -> WriteAccess plan ar
   ||| An update or a delete by key, one statement (Plan.Catalogue.planKeyed): its rows each a submitted key no stored row
   ||| held (reason 1) or one submitted twice (reason 2), in (reason, key) order; the lowering refuses the call on any,
   ||| by the refusal of its reason (KeyedRefusals).
-  UpdateByKey : WriteArity -> UpdateReach -> KeyedRefusals -> WriteAccess plan
-  DeleteByKey : WriteArity -> KeyedRefusals -> WriteAccess plan
+  UpdateByKey : WriteArity -> UpdateReach -> KeyedRefusals -> WriteAccess plan ar
+  DeleteByKey : WriteArity -> KeyedRefusals -> WriteAccess plan ar
 
 ||| A native foreign key PostgreSQL checks as a change writes (ri_FastPathCheck, FOR KEY SHARE on the parent): its
 ||| facts, the parent occurrence it locks, the refusal it raises, and its probe, which names the submitted rows it refuses.
 public export
-record NativeCheck (plan : IndexPlan) where
+record NativeCheck (plan : IndexPlan) (ar : Nat) where
   constructor MkNativeCheck
   violation : Violation
   parent : Occurrence plan
   ||| The submitted foreign-key projection no parent row holds: the counterexamples a 23503 names.
-  probe : NativeProbe ForeignKeyViolation plan
+  probe : NativeProbe ForeignKeyViolation plan ar
 
 ||| One statement of a write function's body, by its part, in the order it runs. A commit-time probe is no body
 ||| statement: it is the write's PlannedProbe, a check run after the body.
 public export
-data PlannedStmt : IndexPlan -> Type where
-  SplitReadAt : (change : Nat) -> Stmt plan -> PlannedStmt plan
+data PlannedStmt : IndexPlan -> Nat -> Type where
+  SplitReadAt : (change : Nat) -> Stmt plan ar -> PlannedStmt plan ar
   ||| Returns violating keys. Any row refuses the call before its first change.
-  GuardBeforeEffects : Violation -> Stmt plan -> PlannedStmt plan
-  ChangeStmt : (change : Nat) -> WriteAccess plan -> Stmt plan -> (checks : List (NativeCheck plan)) -> PlannedStmt plan
-  ReadBackStmt : Stmt plan -> PlannedStmt plan
+  GuardBeforeEffects : Violation -> Stmt plan ar -> PlannedStmt plan ar
+  ChangeStmt : (change : Nat) -> WriteAccess plan ar -> Stmt plan ar -> (checks : List (NativeCheck plan ar)) -> PlannedStmt plan ar
+  ReadBackStmt : Stmt plan ar -> PlannedStmt plan ar
 
 ||| A commit-time probe: one SELECT, run after the write's body, every row it answers a counterexample of its violation.
 public export
-record PlannedProbe (plan : IndexPlan) where
+record PlannedProbe (plan : IndexPlan) (ar : Nat) where
   constructor MkPlannedProbe
   violation : Violation
-  probe : Stmt plan
+  probe : Stmt plan ar

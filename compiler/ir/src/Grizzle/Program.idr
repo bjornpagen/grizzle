@@ -2,6 +2,8 @@ module Grizzle.Program
 
 import Data.List
 import Data.List1
+import Data.Fin
+import Data.Vect
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
@@ -34,21 +36,17 @@ record Column where
   type : SqlType
 
 ||| A named prepared statement, sent by the extended protocol under its name. Opaque: made only by `mkStmt`, so its
-||| text is Sql.Print's and its name is the content address of what it holds.
+||| text is Sql.Print's and its name is the content address of what it holds. Its body binds exactly its parameters,
+||| one type each, so its text casts every `$n` it states and states none past them.
 export
 data Stmt : Type where
-  MkStmt : (content : ContentName) -> (text : String) -> Advice -> (params : List SqlType) -> (columns : List Column)
-        -> (stated : Nat) -> Stmt
+  MkStmt : (content : ContentName) -> (text : String) -> Advice -> {arity : Nat} -> (params : Vect arity SqlType)
+        -> (body : SqlBody arity) -> (columns : List Column) -> Stmt
 
 ||| The statement's protocol name: `s_` and its content name.
 export
 stmtName : Stmt -> SqlIdent
 stmtName (MkStmt c _ _ _ _ _) = spell (Content Statement c)
-
-||| How many `$n` its text states (the highest n); preparedOf refuses one stating more than its parameter types.
-export
-stmtStated : Stmt -> Nat
-stmtStated (MkStmt _ _ _ _ _ n) = n
 
 export
 stmtText : Stmt -> String
@@ -58,15 +56,19 @@ export
 stmtAdvice : Stmt -> Advice
 stmtAdvice (MkStmt _ _ a _ _ _) = a
 
-||| Each `$n`'s type, in order: the type the server infers for it (the text casts a parameter wherever its type is
-||| not the context's).
+||| Each `$n`'s type, in order: the type the server infers for it (the text casts every parameter to it).
 export
 stmtParams : Stmt -> List SqlType
-stmtParams (MkStmt _ _ _ ps _ _) = ps
+stmtParams (MkStmt _ _ _ ps _ _) = toList ps
 
 export
 stmtColumns : Stmt -> List Column
-stmtColumns (MkStmt _ _ _ _ cs _) = cs
+stmtColumns (MkStmt _ _ _ _ _ cs) = cs
+
+||| `PREPARE name(types) AS text`: the statement prepared under another name, its parameters typed.
+export
+stmtPrepareText : SqlIdent -> Stmt -> String
+stmtPrepareText n (MkStmt _ _ _ ps b _) = printSql (StmtPrepare n ps b)
 
 ||| A type as the contract writes it: a built-in by `format_type`'s name, an installation's type as `"schema"."name"`,
 ||| both parts quoted.
@@ -92,16 +94,16 @@ stmtContent text advice params columns =
       ++ concatMap (\c => [framed (name c), framed (wireTypeText (type c))]) columns)
 
 export
-preparedStmt : SqlBody -> Advice -> List SqlType -> List Column -> Stmt
+preparedStmt : {n : Nat} -> SqlBody n -> Advice -> Vect n SqlType -> List Column -> Stmt
 preparedStmt q advice params columns =
   let text = printTypedBody params q in
-  MkStmt (contentNameOf (sha256Domain (digestDomain "grizzle.statement.v1" Refl) (stmtContent text advice params columns))) text advice params columns
-    (bodyParamCount q)
+  MkStmt (contentNameOf (sha256Domain (digestDomain "grizzle.statement.v1" Refl) (stmtContent text advice (toList params) columns)))
+    text advice params q columns
 
 ||| A prepared select: its text printed, its name `s_` and the base32 SHA-256 of its text, parameter types,
 ||| columns and advice (domain-separated), so one name never denotes two statements.
 export
-mkStmt : SelectStmt -> Advice -> List SqlType -> List Column -> Stmt
+mkStmt : {n : Nat} -> SelectStmt n -> Advice -> Vect n SqlType -> List Column -> Stmt
 mkStmt q advice params columns = preparedStmt (BodySelect q) advice params columns
 
 -- The verifier's prepared name of a statement: `v_` and the statement's own content name.
@@ -145,22 +147,29 @@ data VerifyCaseCheck : Type where
   CaseOk : VerifyCase -> VerifyCaseCheck
   ArgumentsDiffer : (expected : Nat) -> (given : Nat) -> VerifyCaseCheck
 
+-- A list of exactly k elements, as a Vect, or another length.
+data ExactLength : Nat -> Type -> Type where
+  Exactly : Vect k a -> ExactLength k a
+  OtherLength : ExactLength k a
+
+exactLength : (k : Nat) -> List a -> ExactLength k a
+exactLength Z [] = Exactly []
+exactLength (S k) (x :: xs) = case exactLength k xs of
+  Exactly v => Exactly (x :: v)
+  OtherLength => OtherLength
+exactLength _ _ = OtherLength
+
 ||| The verifier's case for a statement, given one literal per parameter (of the parameter's type, accepted by its
 ||| input function; the plan is generic, so the values are never used) and the plan it is decided against.
 export
 verifyCase : Stmt -> List SqlLit -> Json -> VerifyCaseCheck
-verifyCase s args expected =
-  if length args /= length (stmtParams s) then ArgumentsDiffer (length (stmtParams s)) (length args)
-  else
+verifyCase s@(MkStmt _ _ _ {arity} ps b _) args expected = case exactLength arity args of
+  OtherLength => ArgumentsDiffer arity (length args)
+  Exactly ls =>
     let v = verifyName s in
-    CaseOk (MkVerifyCase (stmtName s)
-      ("PREPARE " ++ printIdent v ++ paramList (stmtParams s) ++ " AS " ++ stmtText s)
-      (printSql (StmtExplainExecute ExplainPlain v args))
-      (printSql (StmtExplainExecute ExplainWithAdvice v args)) expected)
-  where
-    paramList : List SqlType -> String
-    paramList [] = ""
-    paramList ts = "(" ++ joinBy ", " (map printType ts) ++ ")"
+    CaseOk (MkVerifyCase (stmtName s) (printSql (StmtPrepare v ps b))
+      (printSql (StmtExplainExecute ExplainPlain v ls))
+      (printSql (StmtExplainExecute ExplainWithAdvice v ls)) expected)
 
 ||| A grizzle role a login may enter: its name and the PostgreSQL read role its calls run as (`r_<role>`).
 public export
@@ -213,15 +222,15 @@ text = TyBuiltin TText
 fixedColumn : FixedObj -> String
 fixedColumn f = identText (spell (Fixed f))
 
-param : Nat -> SqlExpr NotNull
+param : {0 ar : Nat} -> Fin ar -> SqlExpr ar NotNull
 param = EParam
 
-setConfig : (s : Setting) -> (0 ok : Assignable s) -> SqlExpr NotNull -> SelectItem
+setConfig : {0 ar : Nat} -> (s : Setting) -> (0 ok : Assignable s) -> SqlExpr ar NotNull -> SelectItem ar
 setConfig s ok v = SelectExpr (ESetConfig s ok v) DerivedLabel
 
 ||| A SELECT of items alone, from no relation.
 export
-selectOnly : List1 SelectItem -> SelectStmt
+selectOnly : {0 ar : Nat} -> List1 (SelectItem ar) -> SelectStmt ar
 selectOnly is = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll is [] NoWhere [] NoHaving)) [] NoLimit NoOffset
 
 internalFn : RootName -> FixedObj -> FnRef
@@ -260,14 +269,14 @@ public export
 data AdviceText = AdviceOffText | AdviceOnText
 
 export
-adviceLit : AdviceText -> SqlExpr NotNull
+adviceLit : {0 ar : Nat} -> AdviceText -> SqlExpr ar NotNull
 adviceLit AdviceOffText = ELit (LitText (pgText "Off"))
 adviceLit AdviceOnText = ELit (LitText (pgText "On"))
 
 -- Each handshake fact read where the handshake statement runs, as the calling session: a SECURITY DEFINER function
 -- runs under its own pinned settings (its plan_cache_mode among them), so a session's settings are never read inside
 -- one. Only the installation's recorded advice mode needs the internals function (the definer reads its row).
-fact : HandshakeFact -> (SqlExpr NotNull, SqlType)
+fact : {0 ar : Nat} -> HandshakeFact -> (SqlExpr ar NotNull, SqlType)
 fact HandshakeMode =
   (ECase ((EBinOp OpEq (ECoalesce (ECurrentSettingMissingOk FeedbackWarnings) (ELit (LitText (pgText "")))) (ELit (LitText (pgText ""))), adviceLit AdviceOffText) ::: [])
          (adviceLit AdviceOnText), text)
@@ -287,8 +296,8 @@ fact HandshakeStash = (ECoalesce (ECurrentSettingMissingOk StashName) (ELit (Lit
 export
 handshakeStmt : RootName -> Stmt
 handshakeStmt root =
-  let project = \f => SelectExpr (fst (fact f)) (Labelled (spell (HandshakeColumn f)))
-      column = \f => MkColumn (handshakeText f) (snd (fact f)) in
+  let project = \f => SelectExpr (fst (fact {ar = 0} f)) (Labelled (spell (HandshakeColumn f)))
+      column = \f => MkColumn (handshakeText f) (snd (fact {ar = 0} f)) in
   mkStmt
     (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (map project allHandshakeFacts)
       [FromInstalled (spellIn (InternalsSchema root) (Fixed HandshakeFn)) [] (spell (Alias 0)) (FnCols [])] NoWhere [] NoHaving))

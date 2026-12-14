@@ -86,14 +86,16 @@ sendTys (t :: ts) = case (sendTyOf t, rest ts) of
 ||| A form's bytes: an expression of them, or a text's UTF-8 bytes, which its caller renders through the installed
 ||| utf8_bytes helper (the internals schema's name is the caller's).
 public export
-data SendBytes = Plain (SqlExpr NotNull) | Utf8Of (SqlExpr NotNull)
+data SendBytes : (ar : Nat) -> Type where
+  Plain : SqlExpr ar NotNull -> SendBytes ar
+  Utf8Of : SqlExpr ar NotNull -> SendBytes ar
 
-cat : CatalogFn -> SqlExpr NotNull -> SqlExpr NotNull
+cat : {0 ar : Nat} -> CatalogFn -> SqlExpr ar NotNull -> SqlExpr ar NotNull
 cat f e = EFnCall (Catalog f) [e]
 
 ||| A value's binary form at its send type.
 export
-sendForm : SendTy -> SqlExpr NotNull -> SendBytes
+sendForm : {0 ar : Nat} -> SendTy -> SqlExpr ar NotNull -> SendBytes ar
 sendForm SendBool e = Plain (cat FnBoolSend e)
 sendForm SendInt2 e = Plain (cat FnInt2Send e)
 sendForm SendInt4 e = Plain (cat FnInt4Send e)

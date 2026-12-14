@@ -26,13 +26,13 @@ import Grizzle.Migrate.Gate
 0 Ev : DeclPath -> List LockKey -> Type
 Ev _ _ = ()
 
-check : QualIdent -> SqlIdent -> SqlExpr NotNull -> NotValidAdd
+check : QualIdent -> SqlIdent -> SqlExpr 0 NotNull -> NotValidAdd
 check t n e = CheckAdd t (RowCheck n e) Refl
 
-addCheck : QualIdent -> SqlIdent -> SqlExpr NotNull -> DdlChange Ev
+addCheck : QualIdent -> SqlIdent -> SqlExpr 0 NotNull -> DdlChange Ev
 addCheck t n e = AddNotValid (check t n e)
 
-validate : QualIdent -> SqlIdent -> SqlExpr NotNull -> DdlChange Ev
+validate : QualIdent -> SqlIdent -> SqlExpr 0 NotNull -> DdlChange Ev
 validate t n e = ValidateConstraint (check t n e)
 
 -- Exactly one failure: a traffic-stopping lock kept while rows are touched.
@@ -42,14 +42,14 @@ stopsWhileTouching _ = False
 
 ||| ADD CHECK NOT VALID then VALIDATE in one transaction: the scan runs under the ADD's ACCESS EXCLUSIVE.
 export
-0 combinedFails : (t : QualIdent) -> (n : SqlIdent) -> (e : SqlExpr NotNull)
+0 combinedFails : (t : QualIdent) -> (n : SqlIdent) -> (e : SqlExpr 0 NotNull)
                -> stopsWhileTouching (planFailures [] [] [InOne (MkNonEmpty (addCheck t n e) [validate t n e]) [Refl, Refl]])
                   = True
 combinedFails t n e = Refl
 
 ||| The same two changes, one transaction each: the scan runs under SHARE UPDATE EXCLUSIVE alone.
 export
-0 splitPasses : (t : QualIdent) -> (n : SqlIdent) -> (e : SqlExpr NotNull)
+0 splitPasses : (t : QualIdent) -> (n : SqlIdent) -> (e : SqlExpr 0 NotNull)
              -> planFailures [] [] [InOne (MkNonEmpty (addCheck t n e) []) [Refl], InOne (MkNonEmpty (validate t n e) []) [Refl]] = []
 splitPasses t n e = Refl
 
@@ -60,12 +60,12 @@ concurrentlyAlone i = Refl
 
 ||| A NOT VALID CHECK in one transaction (its history row is written in the same one).
 export
-checkInOne : (t : QualIdent) -> (n : SqlIdent) -> (e : SqlExpr NotNull) -> Transaction Ev
+checkInOne : (t : QualIdent) -> (n : SqlIdent) -> (e : SqlExpr 0 NotNull) -> Transaction Ev
 checkInOne t n e = InOne (MkNonEmpty (addCheck t n e) []) [Refl]
 
 -- bug B28 (control checkInOne): a NOT VALID CHECK run outside a transaction block (Transaction held no transaction mode; the gate found it after drafting, WrongTxMode)
 failing "Mismatch between: OutsideTransaction and InTransaction"
-  checkAlone : (t : QualIdent) -> (n : SqlIdent) -> (e : SqlExpr NotNull) -> Transaction Ev
+  checkAlone : (t : QualIdent) -> (n : SqlIdent) -> (e : SqlExpr 0 NotNull) -> Transaction Ev
   checkAlone t n e = Alone (addCheck t n e) Refl
 
 ||| CREATE INDEX CONCURRENTLY alone.
@@ -80,11 +80,11 @@ failing "Mismatch between: InTransaction and OutsideTransaction"
 
 ||| A CHECK added NOT VALID and never validated leaves the plan; a VALIDATE of a constraint the plan never added refuses.
 export
-0 leftNotValid : (t : QualIdent) -> (n : SqlIdent) -> (e : SqlExpr NotNull)
+0 leftNotValid : (t : QualIdent) -> (n : SqlIdent) -> (e : SqlExpr 0 NotNull)
               -> validationFailures [InOne (MkNonEmpty (addCheck t n e) []) [Refl]] = [LeftNotValid (AddCheck NotValid)]
 leftNotValid t n e = Refl
 
 export
-0 validatesUnadded : (t : QualIdent) -> (n : SqlIdent) -> (e : SqlExpr NotNull)
+0 validatesUnadded : (t : QualIdent) -> (n : SqlIdent) -> (e : SqlExpr 0 NotNull)
                   -> validationFailures [InOne (MkNonEmpty (validate t n e) []) [Refl]] = [ValidatesUnadded ValidateCheck]
 validatesUnadded t n e = Refl

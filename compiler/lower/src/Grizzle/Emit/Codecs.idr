@@ -816,15 +816,13 @@ record PreparedSpec (k : Nat) (root : InputRoot) where
   0 arity : paramsWidth widths params = length (stmtParams statement)
 
 ||| A prepared statement whose parameters bind exactly as many `$n` as its statement has parameter types (a relation
-||| input one a field), its text stating none past them (so each `$n` is cast to its type); any other count is an
-||| internal error.
+||| input one a field); any other count is an internal error. Its text states no `$n` past them: a statement's body is
+||| indexed by its parameters (Program.Stmt).
 export
 preparedOf : Stmt -> (ms : List InputMember) -> (ps : List (RootParam (length ms) root))
           -> Outcome (PreparedSpec (length ms) root)
 preparedOf st ms ps = case decEq (paramsWidth (widthsOf ms) ps) (length (stmtParams st)) of
-  Yes ok =>
-    if stmtStated st <= length (stmtParams st) then Done (MkPreparedSpec st ps (widthsOf ms) ok)
-    else Internal (MkIce InEmitCodecs (LengthsDiffer PairStatementParameters WholeInstallation))
+  Yes ok => Done (MkPreparedSpec st ps (widthsOf ms) ok)
   No _ => Internal (MkIce InEmitCodecs (LengthsDiffer PairStatementParameters WholeInstallation))
 
 ||| A page's statements, one per start (docs/generated-module.md "Page").

@@ -5,6 +5,7 @@ module Grizzle.Ddl.Drop
 -- a dependent still installed refuses the drop, and the migration's order drops dependents first. An index drops
 -- CONCURRENTLY (no write blocked), so its drop runs outside a transaction.
 
+import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
@@ -51,7 +52,7 @@ dropSql (DbForeignKey fk)   = kws [KAlter, KTable] <~> qual fk.table <~> kws [KD
 dropSql (DbIndex i)         = kws [KDrop, KIndex, KConcurrently] <~> qual (MkQualIdent i.table.schema i.name)
 dropSql (DbView v)          = kws [KDrop, KView] <~> qual v.name
 dropSql (DbFunction f)      = kws [KDrop, KFunction] <~> signature (fnName f) (fnParams f)
-dropSql (DbWriteFunction w) = kws [KDrop, KFunction] <~> signature (writeSpec w).name (writeSpec w).params
+dropSql (DbWriteFunction w) = kws [KDrop, KFunction] <~> signature (writeSpec w).name (toList (writeSpec w).params)
 dropSql (DbGrant _ g)       = revokeGrant g
 dropSql (DbRlsEnable t)     = kws [KAlter, KTable] <~> qual t <~> kws [KDisable, KRow, KLevel, KSecurity]
 dropSql (DbRlsPolicy (MkRlsPolicyObj n t _ _ _ _ _)) = kws [KDrop, KPolicy] <~> ident n <~> kw KOn <~> qual t

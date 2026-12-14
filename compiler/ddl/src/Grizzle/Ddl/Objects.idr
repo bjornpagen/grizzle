@@ -265,7 +265,7 @@ resolve _ render p (TyRange (OverRefined q rb)) _ = case lookupDecl s DeclRefine
     boundText (Below c) = "(," ++ c ++ ")"
     boundText (Exactly c) = "[" ++ c ++ "," ++ c ++ "]"
 
-    within : BuiltinType -> IntervalBound -> Outcome (SqlExpr NotNull)
+    within : BuiltinType -> IntervalBound -> Outcome (SqlExpr 0 NotNull)
     within b x = case typedLit (TyBuiltin b) (boundText x) of
       IsTextLit l => Done (EBinOp OpContainedBy EDomainValue (ELit l))
       TextHasNul => ice (Unadmitted (AdmittedNul (SubjectDecl (MkDeclPath DeclRefinement q))))

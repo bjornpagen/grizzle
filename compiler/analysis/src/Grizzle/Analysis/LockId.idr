@@ -158,7 +158,7 @@ advisoryMode SharedLock = LockShared
 public export
 data TakesMatchKeys : List LockTake -> List LockKey -> Type where
   NoTakes : TakesMatchKeys [] []
-  TakeKey : (sel : SelectStmt) -> TakesMatchKeys ts ks
+  TakeKey : (sel : SelectStmt 0) -> TakesMatchKeys ts ks
          -> TakesMatchKeys (t :: ts) (MkLockKey t.rank (advisoryMode t.mode) sel :: ks)
 
 ||| Proof term: these lock keys are the program's lock statement under the plan: one per take, in its order
@@ -172,7 +172,7 @@ data LockOrder : RobustPlan cat -> ProgramIx cat dp -> List LockKey -> Type wher
 ||| a batch input's rows), or why it cannot (an engine fault: the function lacks a term the plan binds).
 public export
 data TakeSql : Type where
-  TakeSelect : SelectStmt -> TakeSql
+  TakeSelect : SelectStmt 0 -> TakeSql
   TakeUnresolved : (reason : Fault) -> TakeSql
 
 ||| The installation's one lock proof term, `lockEv` of every write and apply function: the keys are the lock

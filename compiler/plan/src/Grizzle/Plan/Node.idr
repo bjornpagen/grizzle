@@ -21,6 +21,7 @@ import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Refusal
 import Grizzle.Logical.Rel
+import Grizzle.Logical.Sql
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Index
@@ -278,8 +279,8 @@ isLateral : FenceKind -> Bool
 isLateral LateralOffsetZero = True
 isLateral MaterializedCte = False
 
-||| What a region's relation reads: a table, the rows of a relation parameter (`unnest` of its column arrays, as the
-||| lowering spells them), or a write function's captured
+||| What a region's relation reads: a table, the rows of a relation parameter (`unnest` of its column arrays, as its
+||| statement binds them), or a write function's captured
 ||| delta of a relation (`unnest(<variable>)`, Name's delta variable, spelled by the region builder), each a relation
 ||| occurrence with a statement-unique `occurrence` from which its alias is spelled (Name), so no advice target ever
 ||| needs an occurrence number and none can match a callee's query; or fence `fence` of the problem, read under its
@@ -287,7 +288,7 @@ isLateral MaterializedCte = False
 public export
 data RelSource : Type where
   TableRel : (occurrence : Bits32) -> (relation : QualName) -> (spelled : QualIdent) -> RelSource
-  ParamArrays : (occurrence : Bits32) -> (arrays : List1 (SqlExpr NotNull)) -> RelSource
+  ParamArrays : (occurrence : Bits32) -> (param : String) -> (heading : Heading) -> RelSource
   DeltaRows : (occurrence : Bits32) -> (variable : SqlIdent) -> RelSource
   FencedRel : (fence : Nat) -> RelSource
   ||| Another installation's export `view`, read as `(SELECT * FROM view AS q_<occurrence> OFFSET 0) AS g_<occurrence>`:
@@ -333,7 +334,7 @@ record TableSeek (0 ip : IndexPlan) (0 relation : QualName) where
 public export
 data ScanFor : (0 ip : IndexPlan) -> (0 source : RelSource) -> Type where
   IndexScan : TableSeek ip relation -> ScanFor ip (TableRel occurrence relation table)
-  ValuesScan : ScanFor ip (ParamArrays occurrence arrays)
+  ValuesScan : ScanFor ip (ParamArrays occurrence param heading)
   DeltaScan : ScanFor ip (DeltaRows occurrence variable)
   FencedScan : ScanFor ip (FencedRel fence)
   ||| Another installation's export view, read whole as a subquery under OFFSET 0 (its own plan, the exporter's).
@@ -426,12 +427,13 @@ Eq JoinType where
 ||| attribute position `p` of occurrence `o` as that region reaches it: `g_<o>.col` on its own relation, `q_k.c_n`
 ||| through the fence exposing it, the enclosing region's alias for a lateral fence's provider. Plan.Project binds
 ||| every named column of every occurrence of `reads` by its name before it spells, so `cols` answers exactly the
-||| positions of those headings.
+||| positions of those headings. It is spelled under the statement that prints it (`StatementSpelling`: its
+||| parameters, claims and stamp), so a plan holds no statement's parameter numbering.
 public export
 record Spell where
   constructor MkSpell
   reads : List (Bits32, List SqlIdent)
-  spelling : (Bits32 -> Nat -> Outcome (SqlExpr NotNull)) -> Outcome (SqlExpr NotNull)
+  spelling : {0 a : Nat} -> StatementSpelling a -> (Bits32 -> Nat -> Outcome (SqlExpr a NotNull)) -> Outcome (SqlExpr a NotNull)
 
 ||| A predicate of a statement where it is applied: its ordinal in the statement (its identity, by which a plan's
 ||| applications are counted) and its SQL. The predicate is held by the edge, local predicate or constant applying it,
@@ -482,9 +484,9 @@ record LocalPred (n : Nat) where
   rel : Fin n
 
 ||| How many of a region's rows the statement keeps: all, or the first rows of its wanted order up to an int8 term (a
-||| literal or a parameter, as the lowering spells it).
+||| literal or a parameter, spelled under its statement).
 public export
-data RowLimit = AllRows | FirstRows (SqlExpr NotNull)
+data RowLimit = AllRows | FirstRows Spell
 
 ||| Whether the statement's result is a set its region proves (duplicates are a bug), a set the statement makes by
 ||| removing duplicates (`SELECT DISTINCT`: a set head whose region's rows may repeat), or a bag.

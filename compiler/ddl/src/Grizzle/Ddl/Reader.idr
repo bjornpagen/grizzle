@@ -25,6 +25,7 @@ module Grizzle.Ddl.Reader
 
 import Data.List
 import Data.List1
+import Data.Fin
 import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
@@ -154,35 +155,60 @@ loginRef root l = roleRef (loginObj root l)
 argParam : SqlNames -> (Nat, ClaimSpec) -> FnParam
 argParam names (i, c) = MkFnParam (spell (ParamName (cast i))) (sqlTypeOf names (claimType c))
 
--- The argument a binding compares its attribute to: the position of its claim among the arguments.
-argIndex : NonEmpty ClaimSpec -> ClaimBinding -> Outcome Nat
-argIndex args b = case findFirst (\(_, c) => c == b.claim) (indexed (neToList args)) of
-  Found (i, _) => Done i
-  Missing => ice (Missed (LookupMember MParameter WholeInstallation))
-  where
-    indexed : List x -> List (Nat, x)
-    indexed xs = zip [0 .. length xs] xs
+-- How many arguments an entry's function takes: one per claim its rows are bound by, none for every row.
+entryArity : EntryRows -> Nat
+entryArity AllRows = 0
+entryArity (ByClaims args _) = length (neToList args)
 
--- An entry's SELECT: its columns of its relation (alias catAlias 0), its rows' conjunction.
-entrySelect : CatalogRender -> ReaderEntry sch -> Outcome SelectStmt
+-- An entry's arguments from the i-th on, one per claim, in order.
+argParams : SqlNames -> Nat -> List ClaimSpec -> List FnParam
+argParams _ _ [] = []
+argParams names i (c :: cs) = argParam names (i, c) :: argParams names (S i) cs
+
+argParamsLength : (names : SqlNames) -> (i : Nat) -> (cs : List ClaimSpec) -> length (argParams names i cs) = length cs
+argParamsLength _ _ [] = Refl
+argParamsLength names i (_ :: cs) = cong S (argParamsLength names (S i) cs)
+
+-- An entry's arguments, as many as its arity.
+entryParams : SqlNames -> EntryRows -> List FnParam
+entryParams _ AllRows = []
+entryParams names (ByClaims args _) = argParams names 0 (neToList args)
+
+entryParamsLength : (names : SqlNames) -> (rows : EntryRows) -> length (entryParams names rows) = entryArity rows
+entryParamsLength _ AllRows = Refl
+entryParamsLength names (ByClaims args _) = argParamsLength names 0 (neToList args)
+
+-- The argument a binding compares its attribute to: the position of its claim among the arguments.
+argIndex : (args : NonEmpty ClaimSpec) -> ClaimBinding -> Outcome (Fin (length (neToList args)))
+argIndex args b = go (neToList args)
+  where
+    go : (cs : List ClaimSpec) -> Outcome (Fin (length cs))
+    go [] = ice (Missed (LookupMember MParameter WholeInstallation))
+    go (c :: cs) = if c == b.claim then Done FZ else mapOutcome FS (go cs)
+
+-- An entry's SELECT: its columns of its relation (alias catAlias 0), its rows' conjunction over its arguments.
+entrySelect : CatalogRender -> (e : ReaderEntry sch) -> Outcome (SelectStmt (entryArity e.rows))
 entrySelect cat e =
   let alias = catAlias cat 0
-      col = \n => ECol alias (catAttribute cat n)
-      items = neMap (\a => SelectExpr (col (attributeName a)) (Labelled (catAttribute cat (attributeName a)))) e.columns
-  in andThen (whereOf alias col e.rows) (\w =>
+      items = neMap (\a => selectItem alias (attributeName a)) e.columns
+  in andThen (whereOf alias e.rows) (\w =>
      Done (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (toList1 items) [FromTable (catTable cat (relationName e.relation)) alias]
                                                              w [] NoHaving))
                         [] NoLimit NoOffset))
   where
+    col : {0 a : Nat} -> SqlIdent -> String -> SqlExpr a NotNull
+    col alias n = ECol alias (catAttribute cat n)
+    selectItem : {0 a : Nat} -> SqlIdent -> String -> SelectItem a
+    selectItem alias n = SelectExpr (col alias n) (Labelled (catAttribute cat n))
     toList1 : NonEmpty x -> List1 x
     toList1 (MkNonEmpty x xs) = x ::: xs
-    whereOf : SqlIdent -> (String -> SqlExpr NotNull) -> EntryRows -> Outcome WhereClause
-    whereOf _ _ AllRows = Done NoWhere
-    whereOf _ col (ByClaims args (MkNonEmpty b bs)) =
+    whereOf : SqlIdent -> (rows : EntryRows) -> Outcome (WhereClause (entryArity rows))
+    whereOf _ AllRows = Done NoWhere
+    whereOf alias (ByClaims args (MkNonEmpty b bs)) =
       andThen (eq b) (\first => mapOutcome (\rest => WhereExpr (foldl (EBinOp OpAnd) first rest)) (gatherAll eq bs))
       where
-        eq : ClaimBinding -> Outcome (SqlExpr NotNull)
-        eq x = mapOutcome (\i => EBinOp OpEq (col x.attribute) (EParam i)) (argIndex args x)
+        eq : ClaimBinding -> Outcome (SqlExpr (length (neToList args)) NotNull)
+        eq x = mapOutcome (\i => EBinOp OpEq (col alias x.attribute) (EParam i)) (argIndex args x)
 
 -- An entry's function: its arguments (none for every row), its columns as RETURNS TABLE, its SELECT, callable by the
 -- declared psql logins whose principals it reads for.
@@ -193,17 +219,15 @@ entryFunction root cat logins e =
   andThen (entrySelect cat e) (\q =>
   andThen (callers (filter (\l => elem e.principal (neToList l.principals)) (neToList logins))) (\cs =>
   let names = sqlNames cat
-      params = case e.rows of
-        AllRows => []
-        ByClaims args _ => map (argParam names) (zip [0 .. length (neToList args)] (neToList args))
       result = ResultTable (neMap (\a => MkCompositeField (catAttribute cat (attributeName a))
                                                           (sqlTypeOf names (attributeTy a))) e.columns)
       name = spellIn (ReaderSchema root) (ReaderEntry p r)
   in if utf8Length (identText name.name) > cast pgMaxIdentifierBytes
        then Refused (MkNonEmpty (MkRefusal (InDescription (relationAt e.relation))
               (DerivedNameTooLong (relationName e.relation).name (identText name.name))) [])
-     else case decEq (length params + outColumns result <= 100) True of
-       Yes fits => Done (mintReader name params result fits (roleRef (ownerObj root)) q cs)
+     else case decEq (length (entryParams (sqlNames cat) e.rows) + outColumns result <= 100) True of
+       Yes fits => Done (mintReader name (entryParams (sqlNames cat) e.rows) result fits (roleRef (ownerObj root))
+                          (replace {p = SelectStmt} (sym (entryParamsLength (sqlNames cat) e.rows)) q) cs)
        No _ => Refused (MkNonEmpty (MkRefusal (InDescription (relationAt e.relation))
                  (NotImplemented ("a psql reader entry of more than 100 arguments and columns: " ++ identText name.name))) [])))))
   where

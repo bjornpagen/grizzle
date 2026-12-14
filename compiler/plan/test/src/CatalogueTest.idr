@@ -78,8 +78,9 @@ user s = case userName s of
 spellingOf : CheckedSchema -> CatalogRender -> Spelling
 spellingOf cs cat = MkSpelling cat stmt (indexName cs) (constraintRefIdent cs) Grizzle.Ddl.ConstraintName.computedCheckIdent
   where
-    stmt : ClaimSide -> StatementSpelling
+    stmt : {0 a : Nat} -> ClaimSide -> StatementSpelling a
     stmt _ = MkStatementSpelling (\_, _ => Done (EVar (spell (Variable 0)))) (\_, _ => Done (EVar (spell (Variable 1))))
+               (\_, _ => Done (EVar (spell (Variable 4)) ::: []))
                (\_ => Done (EVar (spell (Variable 3)))) (Done (EVar (spell (Variable 2))))
 
 renderOf : CheckedSchema -> Outcome CatalogRender
@@ -137,7 +138,7 @@ record Planned where
   writes : List (String, List String)
 
 -- A statement as text: its part, its SQL; a change's native check count; a probe's violation and its occurrences.
-stmtText : List (Index, QualIdent) -> PlannedStmt p -> String
+stmtText : {0 ar : Nat} -> List (Index, QualIdent) -> PlannedStmt p ar -> String
 stmtText _ (SplitReadAt _ st) = "split " ++ printSql st.sql
 stmtText _ (GuardBeforeEffects v st) = "guard " ++ identText v.name ++ " " ++ printSql st.sql
 stmtText names (ChangeStmt _ access st checks) =
@@ -145,18 +146,18 @@ stmtText names (ChangeStmt _ access st checks) =
     ++ concatMap (\nc => " fk-probe " ++ printSql nc.probe.probe.sql ++ " fk-occ " ++ show (map (occurrenceText names) nc.probe.probe.occurrences)) checks
     ++ " checks " ++ show (length checks)
   where
-    conflictText : WriteAccess p -> String
+    conflictText : WriteAccess p ar -> String
     conflictText (InsertRows _ _ FirstWriterWins _) = " conflict first-writer-wins"
     conflictText (InsertRows _ _ IdenticalByKey _) = " conflict by-key"
     conflictText (InsertRows _ _ (ReplayIdentical np) _) = " conflict replay-probe " ++ identText np.violation.name ++ " " ++ printSql np.probe.sql
                                                             ++ " replay-occ " ++ show (map (occurrenceText names) np.probe.occurrences)
     conflictText _ = ""
-    computedText : WriteAccess p -> String
+    computedText : WriteAccess p ar -> String
     computedText (InsertRows _ _ _ ccs) = concatMap (\cc => " computed-check " ++ identText cc.violation.name ++ " " ++ printSql cc.probe.sql) ccs
     computedText _ = ""
 stmtText _ (ReadBackStmt st) = "readback " ++ printSql st.sql
 -- A commit-time probe as text: its violation, its SQL and its occurrences.
-probeText : List (Index, QualIdent) -> PlannedProbe p -> String
+probeText : List (Index, QualIdent) -> PlannedProbe p ar -> String
 probeText names pr =
   "probe " ++ identText pr.violation.name ++ " " ++ printSql pr.probe.sql ++ " occurrences " ++ show (map (occurrenceText names) pr.probe.occurrences)
 

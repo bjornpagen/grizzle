@@ -29,11 +29,11 @@ import Grizzle.Ddl.Claims
 -- A view's rows as a policy's condition on one claims side: every row is `true`; a claim-bound view's rows are those
 -- whose every bound column equals its claim's accessor on the side of the role the policy is for (Ddl.Claims), so a
 -- missing claim raises in its accessor and never reads as every row.
-rowsCondition : CatalogRender -> ClaimSide -> ViewRows -> Outcome (SqlExpr NotNull)
+rowsCondition : CatalogRender -> ClaimSide -> ViewRows -> Outcome (SqlExpr 0 NotNull)
 rowsCondition _ _ EveryRow = Done (ELit (LitBool True))
 rowsCondition cat side (ClaimBound (MkNonEmpty b bs)) = Done (foldl (\acc, x => EBinOp OpAnd acc (bound x)) (bound b) bs)
   where
-    bound : ClaimBinding -> SqlExpr NotNull
+    bound : ClaimBinding -> SqlExpr 0 NotNull
     bound x = EBinOp OpEq (EUnqualCol (catAttribute cat x.attribute)) (accessorCall (cat.sqlNames.root) side x.claim)
 
 user : String -> Outcome UserName

@@ -441,14 +441,14 @@ baseRender cat names sums =
     ident m n = lookupMapOr (missingName n) n m
     table : TotalMap String SqlIdent -> TotalMap String SqlIdent -> QualName -> QualIdent
     table schemas tables (MkQualName (MkSchemaName l) n) = MkQualIdent (ident schemas l) (ident tables n)
-    argNamed : List (String, SqlExpr NotNull) -> String -> List (SqlExpr NotNull)
+    argNamed : List (String, SqlExpr ar NotNull) -> String -> List (SqlExpr ar NotNull)
     argNamed named a = map Builtin.snd (filter (\p => Builtin.fst p == a) named)
     argOrder : String -> List String
     argOrder f = case (typeResolver cat).functionOf f of
       Found sig => map fst sig.args
       Missing => []
-    call : TotalMap String SqlIdent -> TotalMap String SqlIdent -> String -> ScalarTy -> List (String, SqlExpr NotNull)
-        -> SqlExpr NotNull
+    call : TotalMap String SqlIdent -> TotalMap String SqlIdent -> String -> ScalarTy -> List (String, SqlExpr ar NotNull)
+        -> SqlExpr ar NotNull
     call schemas fnIdents f _ named =
       let layer = case catFunction cat f of
                     Found (l, _) => l

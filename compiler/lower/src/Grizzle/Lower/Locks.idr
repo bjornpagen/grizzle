@@ -127,14 +127,14 @@ lockIce ref fault = MkIce InLowerLocks (fault (groupSubject ref))
 ||| binary form, Scalar.Send, after its length as an 8-byte big-endian word), so a lock key and a framedSha256 of one
 ||| value frame it alike. A refinement type keys by its base type (the signature's `refinedBase`); a type with no binary
 ||| form has none, and a lock key over it is an ICE (Robust keys lock groups by keys, whose types the checker admits).
-keyFrame : Signature -> ScalarTy -> SqlExpr NotNull -> Lookup (SqlExpr NotNull)
+keyFrame : Signature -> ScalarTy -> SqlExpr 0 NotNull -> Lookup (SqlExpr 0 NotNull)
 keyFrame sig (TyRefinement q) e = case sig.refinedBase q of
   Found b => mapLookup (\s => frameSql sig.names s e) (sendTyOf b)
   Missing => Missing
 keyFrame sig ty e = mapLookup (\s => frameSql sig.names s e) (sendTyOf ty)
 
 -- `substr(sha256(tag || parts), 1, 8)::int8`, over a binding's terms, which are never empty.
-lockIdExpr : Digest -> NonEmpty (SqlExpr NotNull) -> SqlExpr NotNull
+lockIdExpr : Digest -> NonEmpty (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
 lockIdExpr tag parts =
   ECast (EFnCall (Catalog FnSubstr)
            [ EFnCall (Catalog FnSha256) [foldl (EBinOp OpConcat) (ELit (LitBytes (digestBytes tag))) (neToList parts)]
@@ -174,7 +174,7 @@ colIdent ref c = case userName c of
 
 -- A term's framed binary value, framed by its key slot's type: a parameter, a field or a claim of another type is
 -- refused here, never framed by its own type into another lock id.
-termExpr : LockGroupRef -> Signature -> (ty : ScalarTy) -> KeyTerm ty -> Either Ice (SqlExpr NotNull)
+termExpr : LockGroupRef -> Signature -> (ty : ScalarTy) -> KeyTerm ty -> Either Ice (SqlExpr 0 NotNull)
 termExpr ref sig ty term = case term of
   KeyConst lit => send (ELit (LitTyped (sqlTypeOf sig.names ty) lit))
   KeyParam name => case lookupAssoc name sig.inputs of
@@ -193,13 +193,13 @@ termExpr ref sig ty term = case term of
     Found (ScalarParam _ _) => Left (lockIce ref (Missed . LookupMember MParameter))
     Missing => Left (lockIce ref (Missed . LookupMember MParameter))
   where
-    send : SqlExpr NotNull -> Either Ice (SqlExpr NotNull)
+    send : SqlExpr 0 NotNull -> Either Ice (SqlExpr 0 NotNull)
     send e = case keyFrame sig ty e of
       Found b => Right b
       Missing => Left (lockIce ref (\_ => Mistyping (NoBinaryForm (spellTy ty))))
-    slot : ScalarTy -> SqlExpr NotNull -> Either Ice (SqlExpr NotNull)
+    slot : ScalarTy -> SqlExpr 0 NotNull -> Either Ice (SqlExpr 0 NotNull)
     slot found e = if found == ty then send e else Left (lockIce ref (\_ => Mistyping (TermType (spellTy ty) (spellTy found))))
-    fieldTerm : List Attribute -> String -> Either Ice (SqlExpr NotNull)
+    fieldTerm : List Attribute -> String -> Either Ice (SqlExpr 0 NotNull)
     fieldTerm fs field = case findFirst (\a => a.attributeName == field) fs of
       Found spec => do
         c <- colIdent ref spec.attributeName
@@ -208,7 +208,7 @@ termExpr ref sig ty term = case term of
 
 -- `unnest(p__1, …) AS g__0(f1, …)`, a relation input's arrays unnested together, or the staging table's rows of this
 -- transaction.
-keyFromItems : LockGroupRef -> Signature -> KeyFrom -> Either Ice (List FromItem, WhereClause)
+keyFromItems : LockGroupRef -> Signature -> KeyFrom -> Either Ice (List (FromItem 0), (WhereClause 0))
 keyFromItems _ _ NoRows = Right ([], NoWhere)
 keyFromItems ref sig (RowsOf input) = case lookupAssoc input sig.inputs of
   Found (RowsArrays fs) => do
@@ -224,7 +224,7 @@ keyFromItems ref sig (ReadOf n) = case lookupAssoc n sig.reads of
   Missing => Left (lockIce ref (Missed . LookupMember MRead))
 
 -- One binding: `SELECT <id> [FROM <rows>]`.
-bindingCore : LockGroupRef -> Digest -> Signature -> GroupKey -> Either Ice SelectCore
+bindingCore : LockGroupRef -> Digest -> Signature -> GroupKey -> Either Ice (SelectCore 0)
 bindingCore ref tag sig (MkGroupKey (MkNonEmpty k0 ks) (t0 :& rest)) = do
   let ts = (k0 ** t0) :: keyTermsOf rest
   from <- foldlM (\acc, (_ ** t) => joinFrom ref acc (termInput t)) NoRows ts
@@ -234,7 +234,7 @@ bindingCore ref tag sig (MkGroupKey (MkNonEmpty k0 ks) (t0 :& rest)) = do
   (items, filter) <- keyFromItems ref sig from
   Right (MkSelectCore SelectAll (SelectExpr (lockIdExpr tag parts) DerivedLabel ::: []) items filter [] NoHaving)
 
-selectOf : SelectBody -> SelectStmt
+selectOf : SelectBody 0 -> SelectStmt 0
 selectOf body = MkSelectStmt [] body [] NoLimit NoOffset
 
 ||| The SELECT answering one take's lock ids: a whole-relation lock's constant id, or one row per key binding (UNION
@@ -245,7 +245,7 @@ takeSql sig take = case go take.target of
     Left (MkIce _ fault) => TakeUnresolved fault
     Right sel => TakeSelect sel
   where
-    go : TakeTarget -> Either Ice SelectStmt
+    go : TakeTarget -> Either Ice (SelectStmt 0)
     go (RelationTake r) =
       Right (selectOf (BodySingle (MkSelectCore SelectAll
         (SelectExpr (ECast (ELit (LitInt (firstInt8 (groupTag (WholeRelation r))))) (TyBuiltin TInt8)) DerivedLabel

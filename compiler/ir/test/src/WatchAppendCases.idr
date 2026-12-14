@@ -6,6 +6,7 @@ module WatchAppendCases
 
 import Data.List
 import Data.List1
+import Data.Fin
 import Data.String
 import Grizzle.Name
 import Grizzle.Sql.Ast
@@ -18,7 +19,7 @@ import Grizzle.Watch.Append
 namesOf : AppendNames
 namesOf = appendNamesFrom 90
 
-src : SelectStmt
+src : SelectStmt 2
 src = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (EParam 0) DerivedLabel ::: [SelectExpr (EParam 1) DerivedLabel]) [] NoWhere [] NoHaving)) [] NoLimit NoOffset
 
 ||| The statements, by name, over the given author names (app, Tag, tag, item), and the advice case.
@@ -32,10 +33,15 @@ build app tagRel tagCol itemCol =
       xidC = spell (Fixed XactColumn)
       routed = MkChangeTarget changes xidC [(tagC, tagC)]
       whole = MkChangeTarget changes xidC []
+      insert : Write 2
       insert = WriteInsert [] table a (itemC ::: [tagC]) (InsertSelect src) (ConflictNothing (ConflictCols (itemC ::: []))) []
+      insertBack : Write 2
       insertBack = WriteInsert [] table a (itemC ::: [tagC]) (InsertSelect src) (ConflictNothing (ConflictCols (itemC ::: []))) [ECol a itemC]
+      update : Write 2
       update = WriteUpdate [] table a (MkSetAssign tagC (EParam 1) ::: []) [] (DmlWhereExpr (EBinOp OpEq (ECol a tagC) (EParam 0))) []
+      delete : Write 2
       delete = WriteDelete [] table a [] (DmlWhereExpr (EBinOp OpEq (ECol a tagC) (EParam 0))) []
+      printed : ChangeTarget -> Write 2 -> String
       printed = \ct, w => printSql (fst (appendChanges namesOf ct w noAdvice))
       -- A keyed write as N-PLANAUTH plans it (planKeyed): its input as the CTE q_s (q__1), the write as the CTE q_t
       -- (q__2) returning its key and the route, and the append reading q_t, its names from appendNamesFrom 4.
@@ -45,6 +51,7 @@ build app tagRel tagCol itemCol =
       sa = spell (Alias 3)
       oldA = spell (LowerAlias 8)
       newA = spell (LowerAlias 9)
+      input : Cte 2
       input = MkCte qs [] CteMaterialized (BodySelect (MkSelectStmt []
                 (BodySingle (MkSelectCore SelectAll (SelectExpr (ECast (EParam 0) (TyBuiltin TInt8)) (Labelled (spell (FenceColumn 0)))
                    ::: [SelectExpr (ECast (EParam 1) (TyBuiltin TInt8)) (Labelled (spell (FenceColumn 1)))]) [] NoWhere [] NoHaving)) [] NoLimit NoOffset))

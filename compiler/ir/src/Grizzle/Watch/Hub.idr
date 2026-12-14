@@ -46,7 +46,7 @@ record Floor where
 ||| A hub function's body: watch_poll answers one row (STABLE SQL, InternalBody's Answer); watch_gc writes (VOLATILE
 ||| SQL: an UPDATE of the floor and the deletes, one statement).
 public export
-data HubBody = Answers SelectStmt | Writes SqlBody
+data HubBody = Answers (SelectStmt 0) | Writes (SqlBody 0)
 
 ||| A function's parameters, result and body.
 public export
@@ -66,10 +66,10 @@ label n = spell (FenceColumn (cast n))
 param : Nat -> SqlIdent
 param n = spell (ParamName (cast n))
 
-fn : CatalogFn -> List (SqlExpr NotNull) -> SqlExpr NotNull
+fn : CatalogFn -> List (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
 fn f = EFnCall (Catalog f)
 
-conjoin : List (SqlExpr NotNull) -> SqlExpr NotNull
+conjoin : List (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
 conjoin [] = ELit (LitBool True)
 conjoin (e :: es) = foldl (EBinOp OpAnd) e es
 
@@ -77,16 +77,16 @@ numbered : Nat -> List a -> List (Nat, a)
 numbered _ [] = []
 numbered n (x :: xs) = (n, x) :: numbered (S n) xs
 
-core : List1 SelectItem -> List FromItem -> SqlExpr NotNull -> SelectCore
+core : List1 (SelectItem 0) -> List (FromItem 0) -> SqlExpr 0 NotNull -> SelectCore 0
 core items from w = MkSelectCore SelectAll items from (WhereExpr w) [] NoHaving
 
-selectOf : SelectBody -> SelectStmt
+selectOf : SelectBody 0 -> SelectStmt 0
 selectOf b = MkSelectStmt [] b [] NoLimit NoOffset
 
-s1 : SqlExpr NotNull
+s1 : SqlExpr 0 NotNull
 s1 = EVar (param 0)
 
-s2 : SqlExpr NotNull
+s2 : SqlExpr 0 NotNull
 s2 = fn FnPgCurrentSnapshot []
 
 ||| A scan's parameters: its subscriptions' ids, then one array per bound route column, each of the column's type.
@@ -97,7 +97,7 @@ scanParams ty k (MkPolledScan t bs) =
 
 ||| A scan's two branches: its subscriptions (unnest of its arrays as `s`) joined to the change rows (`c`) by every
 ||| bound route column, in the range branch read from the (xid) range and in the in-progress branch from s1's xip rows.
-scanCores : Nat -> Bits32 -> PolledScan s -> List SelectCore
+scanCores : Nat -> Bits32 -> PolledScan s -> List (SelectCore 0)
 scanCores k a (MkPolledScan t bs) =
   let sa = alias a
       ca = alias (a + 1)
@@ -144,20 +144,20 @@ watchPoll ty floor scans =
     matchedName = spell (SubplanName 1)
 
     ||| The matched pairs, each once, as two arrays in (subscription, transaction) order.
-    arrayOf : Nat -> SqlExpr NotNull
+    arrayOf : Nat -> SqlExpr 0 NotNull
     arrayOf n = EArraySubquery (MkSelectStmt []
       (BodySingle (MkSelectCore SelectAll (SelectExpr (ECol (alias 2) (label n)) DerivedLabel ::: [])
          [FromCte matchedName (alias 2)] NoWhere [] NoHaving))
       [MkOrderItem (ECol (alias 2) (label 0)) SortAsc, MkOrderItem (ECol (alias 2) (label 1)) SortAsc]
       NoLimit NoOffset)
 
-    headOf : SqlExpr NotNull -> SqlExpr NotNull -> SqlExpr NotNull -> List1 SelectItem
+    headOf : SqlExpr 0 NotNull -> SqlExpr 0 NotNull -> SqlExpr 0 NotNull -> List1 (SelectItem 0)
     headOf exceeded matched xids =
       SelectExpr s2 (Labelled (label 0)) ::: [ SelectExpr exceeded (Labelled (label 1))
                                              , SelectExpr matched (Labelled (label 2))
                                              , SelectExpr xids (Labelled (label 3)) ]
 
-    polled : SqlExpr NotNull -> List SelectCore -> SelectStmt
+    polled : SqlExpr 0 NotNull -> List (SelectCore 0) -> SelectStmt 0
     polled exceeded [] =
       selectOf (BodySingle (MkSelectCore SelectAll
         (headOf exceeded (EArray (TyBuiltin TInt8) []) (EArray (TyBuiltin TXid8) [])) [] NoWhere [] NoHaving))
@@ -172,7 +172,7 @@ watchPoll ty floor scans =
             (BodySingle (MkSelectCore SelectAll (headOf exceeded (arrayOf 0) (arrayOf 1)) [] NoWhere [] NoHaving))
             [] NoLimit NoOffset
       where
-        bodyOf : SelectCore -> List SelectCore -> SelectBody
+        bodyOf : SelectCore 0 -> List (SelectCore 0) -> SelectBody 0
         bodyOf x [] = BodySingle x
         bodyOf x (y :: ys) = BodyUnion UnionAll x (y ::: ys)
 

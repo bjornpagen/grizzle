@@ -12,6 +12,7 @@ module BoundaryFixtures
 
 import Data.List
 import Data.List1
+import Data.Vect
 import Data.String
 import System
 import System.File
@@ -91,9 +92,9 @@ col = MkColumn
 ||| name is the content address of what it holds); the boundary exercises its parameters and columns, not its text.
 prepared : {root : InputRoot} -> List SqlType -> List Column -> (ms : List InputMember) -> List (RootParam (length ms) root)
         -> Outcome (PreparedSpec (length ms) root)
-prepared ps cs = preparedOf (mkStmt selectOne noAdvice ps cs)
+prepared ps cs = preparedOf (mkStmt selectOne noAdvice (fromList ps) cs)
   where
-    selectOne : SelectStmt
+    selectOne : {0 ar : Nat} -> SelectStmt ar
     selectOne = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: []) [] NoWhere [] NoHaving)) [] NoLimit NoOffset
 
 itemId : DomainRef

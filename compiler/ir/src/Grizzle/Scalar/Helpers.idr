@@ -23,10 +23,11 @@ public export
 record HelperDef where
   constructor MkHelperDef
   helper : FixedObj
-  params : List SqlType
-  0 fits : (length params <= 100) = True
+  {arity : Nat}
+  params : Vect arity SqlType
+  0 fits : (arity <= 100) = True
   result : SqlType
-  body : SqlExpr NotNull
+  body : SqlExpr arity NotNull
 
 ||| A helper Scalar.Sql calls: defined here, or not yet (a term calling it is refused).
 public export
@@ -37,7 +38,7 @@ data HelperDefinition : Type where
 -- The UTF-8 name every conversion uses: the installation's database encoding is UTF8 (core Types' hard assumption),
 -- so convert_to and convert_from over it depend on no setting, and the helper is IMMUTABLE where pg_proc holds the
 -- two STABLE.
-utf8 : SqlExpr NotNull
+utf8 : {0 ar : Nat} -> SqlExpr ar NotNull
 utf8 = ELit (LitText (pgText "UTF8"))
 
 ||| Each fixed object's helper definition (Undefined for every fixed object that is no helper defined here).
@@ -50,13 +51,13 @@ helperDefinition HelperUtf8Text =
 helperDefinition _ = Undefined
 
 -- A placeholder argument: what a function's SQL calls does not depend on its arguments.
-placeholder : SqlExpr NotNull
+placeholder : {0 ar : Nat} -> SqlExpr ar NotNull
 placeholder = ELit (LitInt 0)
 
 ||| The helpers a registry function's SQL calls, in call order, read off its rendering.
 export
 fnHelpers : ScalarFn -> List FixedObj
-fnHelpers f = (scalarRendered f (replicate (fnArity f) placeholder)).helpers
+fnHelpers f = (scalarRendered {ar = 0} f (replicate (fnArity f) placeholder)).helpers
 
 ||| The helpers a function's SQL calls that no definition here installs.
 export
@@ -68,6 +69,14 @@ namedFrom : Nat -> List SqlType -> List (SqlIdent, SqlType)
 namedFrom _ [] = []
 namedFrom i (t :: ts) = (spell (Variable (cast i)), t) :: namedFrom (S i) ts
 
+vectList : Vect n a -> List a
+vectList [] = []
+vectList (x :: xs) = x :: vectList xs
+
+toListLength : (v : Vect n a) -> length (vectList v) = n
+toListLength [] = Refl
+toListLength (_ :: xs) = cong S (toListLength xs)
+
 namedFromLength : (i : Nat) -> (ts : List SqlType) -> length (namedFrom i ts) = length ts
 namedFromLength _ [] = Refl
 namedFromLength i (_ :: ts) = cong S (namedFromLength (S i) ts)
@@ -75,16 +84,16 @@ namedFromLength i (_ :: ts) = cong S (namedFromLength (S i) ts)
 ||| A helper's parameters, each named and typed (the body reads them positionally, `$1 .. $n`).
 export
 helperParams : HelperDef -> List (SqlIdent, SqlType)
-helperParams d = namedFrom 0 d.params
+helperParams d = namedFrom 0 (vectList d.params)
 
 ||| A helper has as many parameters as its definition's types.
 export
-helperParamsLength : (d : HelperDef) -> length (helperParams d) = length d.params
-helperParamsLength d = namedFromLength 0 d.params
+helperParamsLength : (d : HelperDef) -> length (helperParams d) = d.arity
+helperParamsLength d = trans (namedFromLength 0 (vectList d.params)) (toListLength d.params)
 
 ||| A helper's body as the one-row SELECT its SQL function returns.
 export
-helperSelect : HelperDef -> SelectStmt
+helperSelect : (d : HelperDef) -> SelectStmt d.arity
 helperSelect d =
   MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (singleton (SelectExpr d.body DerivedLabel)) [] NoWhere [] NoHaving))
     [] NoLimit NoOffset

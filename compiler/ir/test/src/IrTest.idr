@@ -6,6 +6,7 @@ module IrTest
 
 import Data.List
 import Data.Vect
+import Data.Fin
 import Data.List1
 import Data.String
 import System
@@ -160,11 +161,18 @@ nameChecks =
 ------------------------------------------------------------------------------------------------------------------------
 -- Printer goldens
 
-col : Bits32 -> String -> SqlExpr NotNull
+col : {0 ar : Nat} -> Bits32 -> String -> SqlExpr ar NotNull
 col a c = ECol (spell (Alias a)) (spell (UserColumn (user c)))
 
-p : Nat -> SqlExpr NotNull
+-- The goldens' statement: three parameters, $1 .. $3.
+p : Fin 3 -> SqlExpr 3 NotNull
 p = EParam
+
+printE : SqlExpr 3 NotNull -> String
+printE = printExpr
+
+printS : SqlStmt 3 -> String
+printS = printSql
 
 qtiNames : SqlNames
 qtiNames = MkSqlNames (user "qti") (\_ => spellIn (UserSchema (user "qti")) (UserRelation (user "Item"))) (\_, _ => Missing)
@@ -172,48 +180,48 @@ qtiNames = MkSqlNames (user "qti") (\_ => spellIn (UserSchema (user "qti")) (Use
 printerGoldens : List (String, String, String)
 printerGoldens =
   [ ("a shard frames each argument and reads its digest",
-      printExpr (scalarSql qtiNames (FnShard 4 Refl (SendText ::: [SendInt4])) [ELit (LitText (pgText "a")), ELit (LitInt 7)]),
+      printE (scalarSql qtiNames (FnShard 4 Refl (SendText ::: [SendInt4])) [ELit (LitText (pgText "a")), ELit (LitInt 7)]),
       "\"__grizzle__qti\".shard_of(4, pg_catalog.sha256(pg_catalog.int8send(pg_catalog.octet_length(\"__grizzle__qti\".utf8_bytes(E'a'))::int8) || \"__grizzle__qti\".utf8_bytes(E'a') || (pg_catalog.int8send(pg_catalog.octet_length(pg_catalog.int4send(7))::int8) || pg_catalog.int4send(7))))")
   , ("a digest frames each argument's binary send form, never its text: numeric by trim_scale, a timestamp by its send",
-      printExpr (scalarSql qtiNames (FnFramedSha256 (SendNumeric NumericAny ::: [SendTimestamp])) [p 0, p 1]),
+      printE (scalarSql qtiNames (FnFramedSha256 (SendNumeric NumericAny ::: [SendTimestamp])) [p 0, p 1]),
       "pg_catalog.sha256(pg_catalog.int8send(pg_catalog.octet_length(pg_catalog.numeric_send(pg_catalog.trim_scale($1)))::int8) || pg_catalog.numeric_send(pg_catalog.trim_scale($1)) || (pg_catalog.int8send(pg_catalog.octet_length(pg_catalog.timestamptz_send($2))::int8) || pg_catalog.timestamptz_send($2)))")
   , ("pgvector's type and operator are qualified by their schema",
-      printExpr (EBinOp OpCosineDistance (ECast (p 0) (TyVector 3)) (ECast (p 1) (TyVector 3))),
+      printE (EBinOp OpCosineDistance (ECast (p 0) (TyVector 3)) (ECast (p 1) (TyVector 3))),
       "$1::grizzle__extensions.vector(3) OPERATOR(grizzle__extensions.<=>) $2::grizzle__extensions.vector(3)")
   , ("a text digest reads the UTF-8 bytes through the installed helper",
-      printExpr (scalarSql qtiNames (FnText Sha256Text) (the (Vect 1 (SqlExpr NotNull)) [ELit (LitText (pgText "a"))])),
+      printE (scalarSql qtiNames (FnText Sha256Text) (the (Vect 1 (SqlExpr 3 NotNull)) [ELit (LitText (pgText "a"))])),
       "pg_catalog.sha256(\"__grizzle__qti\".utf8_bytes(E'a'))")
-  , ("OR under AND", printExpr (EBinOp OpAnd (EBinOp OpOr (col 0 "a1") (col 0 "x")) (col 0 "ZZ")), "(g__0.\"a1\" OR g__0.\"x\") AND g__0.\"ZZ\"")
-  , ("AND under OR", printExpr (EBinOp OpOr (EBinOp OpAnd (col 0 "a1") (col 0 "x")) (col 0 "ZZ")), "g__0.\"a1\" AND g__0.\"x\" OR g__0.\"ZZ\"")
-  , ("right subtraction", printExpr (EBinOp OpSub (p 0) (EBinOp OpSub (p 1) (p 2))), "$1 - ($2 - $3)")
-  , ("left subtraction", printExpr (EBinOp OpSub (EBinOp OpSub (p 0) (p 1)) (p 2)), "$1 - $2 - $3")
-  , ("comparison of comparisons", printExpr (EBinOp OpEq (EBinOp OpLt (p 0) (p 1)) (p 2)), "($1 < $2) = $3")
-  , ("NOT over a comparison", printExpr (EUnOp OpNot (EBinOp OpEq (p 0) (p 1))), "NOT $1 = $2")
-  , ("minus over a sum", printExpr (EUnOp OpNeg (EBinOp OpAdd (p 0) (p 1))), "-($1 + $2)")
-  , ("minus of a negative literal", printExpr (EUnOp OpNeg (ELit (LitInt (-5)))), "-(-5)")
-  , ("cast of a sum", printExpr (ECast (EBinOp OpAdd (p 0) (p 1)) (TyBuiltin TInt8)), "($1 + $2)::int8")
-  , ("concatenation under equality", printExpr (EBinOp OpEq (EBinOp OpConcat (p 0) (p 1)) (p 2)), "$1 || $2 = $3")
-  , ("multiplication over addition", printExpr (EBinOp OpMul (EBinOp OpAdd (p 0) (p 1)) (p 2)), "($1 + $2) * $3")
-  , ("text literal escaping", printExpr (ELit (LitText (pgText "it's a \\ test"))), "E'it''s a \\\\ test'")
+  , ("OR under AND", printE (EBinOp OpAnd (EBinOp OpOr (col 0 "a1") (col 0 "x")) (col 0 "ZZ")), "(g__0.\"a1\" OR g__0.\"x\") AND g__0.\"ZZ\"")
+  , ("AND under OR", printE (EBinOp OpOr (EBinOp OpAnd (col 0 "a1") (col 0 "x")) (col 0 "ZZ")), "g__0.\"a1\" AND g__0.\"x\" OR g__0.\"ZZ\"")
+  , ("right subtraction", printE (EBinOp OpSub (p 0) (EBinOp OpSub (p 1) (p 2))), "$1 - ($2 - $3)")
+  , ("left subtraction", printE (EBinOp OpSub (EBinOp OpSub (p 0) (p 1)) (p 2)), "$1 - $2 - $3")
+  , ("comparison of comparisons", printE (EBinOp OpEq (EBinOp OpLt (p 0) (p 1)) (p 2)), "($1 < $2) = $3")
+  , ("NOT over a comparison", printE (EUnOp OpNot (EBinOp OpEq (p 0) (p 1))), "NOT $1 = $2")
+  , ("minus over a sum", printE (EUnOp OpNeg (EBinOp OpAdd (p 0) (p 1))), "-($1 + $2)")
+  , ("minus of a negative literal", printE (EUnOp OpNeg (ELit (LitInt (-5)))), "-(-5)")
+  , ("cast of a sum", printE (ECast (EBinOp OpAdd (p 0) (p 1)) (TyBuiltin TInt8)), "($1 + $2)::int8")
+  , ("concatenation under equality", printE (EBinOp OpEq (EBinOp OpConcat (p 0) (p 1)) (p 2)), "$1 || $2 = $3")
+  , ("multiplication over addition", printE (EBinOp OpMul (EBinOp OpAdd (p 0) (p 1)) (p 2)), "($1 + $2) * $3")
+  , ("text literal escaping", printE (ELit (LitText (pgText "it's a \\ test"))), "E'it''s a \\\\ test'")
   , ("quoted identifier", printQual (spellIn (UserSchema (user "qti")) (UserRelation (user "Item"))), "\"qti\".\"Item\"")
   , ("internals schema", printIdent (spell (InternalsSchema (user "qti"))), "\"__grizzle__qti\"")
-  , ("total CASE", printExpr (ECase ((p 0, p 1) ::: []) (p 2)), "CASE WHEN $1 THEN $2 ELSE $3 END")
-  , ("empty array", printExpr (EArray (TyBuiltin TText) []), "'{}'::text[]")
+  , ("total CASE", printE (ECase ((p 0, p 1) ::: []) (p 2)), "CASE WHEN $1 THEN $2 ELSE $3 END")
+  , ("empty array", printE (EArray (TyBuiltin TText) []), "'{}'::text[]")
   , ("coalesce of a missing-ok setting",
-      printExpr (ECoalesce (ECurrentSettingMissingOk StashName) (ELit (LitText (pgText "")))),
+      printE (ECoalesce (ECurrentSettingMissingOk StashName) (ELit (LitText (pgText "")))),
       "coalesce(current_setting(E'pg_stash_advice.stash_name', true), E'')")
-  , ("a negative decimal", printExpr (ELit (LitNumeric True 1205 3)), "(-1.205)")
-  , ("a decimal below one", printExpr (ELit (LitNumeric False 5 3)), "0.005")
-  , ("a whole numeric", printExpr (EBinOp OpDiv (ELit (LitNumeric False 5 0)) (ELit (LitInt 2))), "5::numeric / 2")
-  , ("IS NFC NORMALIZED of a concatenation", printExpr (EIsNfc (EBinOp OpConcat (p 0) (p 1))), "$1 || $2 IS NFC NORMALIZED")
+  , ("a negative decimal", printE (ELit (LitNumeric True 1205 3)), "(-1.205)")
+  , ("a decimal below one", printE (ELit (LitNumeric False 5 3)), "0.005")
+  , ("a whole numeric", printE (EBinOp OpDiv (ELit (LitNumeric False 5 0)) (ELit (LitInt 2))), "5::numeric / 2")
+  , ("IS NFC NORMALIZED of a concatenation", printE (EIsNfc (EBinOp OpConcat (p 0) (p 1))), "$1 || $2 IS NFC NORMALIZED")
   , ("unnest WITH ORDINALITY names its ordinal last",
-      printSql (StmtSelect (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: [])
+      printS (StmtSelect (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: [])
         [FromUnnest (p 0 ::: [p 1]) (spell (Alias 0))
            (FnColsOrdinal (spell (UserColumn (user "item")) ::: [spell (UserColumn (user "rank"))]) (spell (UserColumn (user "ord"))))]
         NoWhere [] NoHaving)) [] NoLimit NoOffset)),
       "SELECT * FROM unnest($1, $2) WITH ORDINALITY AS g__0(\"item\", \"rank\", \"ord\")")
   , ("a snapshot's in-progress ids are a FROM item, its xmax a catalog call",
-      printSql (StmtSelect (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll
+      printS (StmtSelect (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll
         (SelectExpr (EFnCall (Catalog FnPgSnapshotXmax) [EFnCall (Catalog FnPgCurrentSnapshot) []]) DerivedLabel ::: [])
         [FromSnapshotXip (EFnCall (Catalog FnPgCurrentSnapshot) []) (spell (Alias 0)) (spell (UserColumn (user "xid")))]
         NoWhere [] NoHaving)) [] NoLimit NoOffset)),
@@ -297,7 +305,7 @@ NoProof _ _ = ()
 
 guardedBody : String
 guardedBody =
-  printFnBody (the (FnBody NoProof (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "align")))
+  printFnBody (the (FnBody NoProof (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "align")) 0)
     (MkFnBody [] [MkRowsGuard (spell (ParamName 0) ::: [spell (ParamName 1)])] [] (MkLockStatement [] () noAdvice) [] []
       ReturnsNothing))
 
@@ -340,13 +348,13 @@ c = spell . UserColumn . user
 text : SqlType
 text = TyBuiltin TText
 
-itemCol : String -> SqlExpr NotNull
+itemCol : {0 ar : Nat} -> String -> SqlExpr ar NotNull
 itemCol n = ECol g0 (c n)
 
-select : List1 SelectItem -> List FromItem -> WhereClause -> List OrderItem -> LimitClause -> SelectStmt
+select : {0 ar : Nat} -> List1 (SelectItem ar) -> List (FromItem ar) -> WhereClause ar -> List (OrderItem ar) -> LimitClause ar -> SelectStmt ar
 select is fr wh os l = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll is fr wh [] NoHaving)) os l NoOffset
 
-item : String -> SelectItem
+item : {0 ar : Nat} -> String -> SelectItem ar
 item n = SelectExpr (itemCol n) DerivedLabel
 
 noGather : Advice

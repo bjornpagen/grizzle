@@ -3,6 +3,7 @@ module Grizzle.Ddl.Graph
 -- The DDL object graph: each object's key (Ddl.Key) and the objects its CREATE resolves at creation time (objDeps),
 -- which Ddl.Plan orders a fresh install by and Migrate.Graph diffs by.
 
+import Data.Vect
 import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -115,8 +116,8 @@ returnsRefs (ReturnsSetOf q) acc = typeRelKey q :: acc
 -- A SQL body is analyzed at CREATE FUNCTION (check_function_bodies), so its references are dependencies. A declared
 -- body is its author's text, which grizzle does not parse: functions come after every type, relation and index by
 -- their class's tag, so it may name those; a declared function calling another must name it in Desc (Check.Schema).
-sourceRefs : FnSource -> Acc
-sourceRefs (SqlSource b) acc = sqlBodyRefs b acc
+sourceRefs : FnSource n -> Acc
+sourceRefs (SqlSource b _) acc = sqlBodyRefs b acc
 sourceRefs _             acc = acc
 
 securityRefs : FnSecurity -> Acc
@@ -142,7 +143,7 @@ objDeps (DbFunction f)      =
   schemaKey (fnName f).schema :: paramsRefs (fnParams f) (resultRefs (fnResult f) (sourceRefs (fnSource f)
     (securityRefs (fnSecurity f) (map roleKey (fnCallers f)))))
 objDeps (DbWriteFunction w) =
-  schemaKey (writeSpec w).name.schema :: paramsRefs (writeSpec w).params (returnsRefs (fnReturns (writeSpec w).body)
+  schemaKey (writeSpec w).name.schema :: paramsRefs (toList (writeSpec w).params) (returnsRefs (fnReturns (writeSpec w).body)
     [roleKey (writeOwner w), roleKey (writeCaller w)])
 objDeps (DbGrant _ g)       = grantDeps (grantKeyOf g)
 objDeps (DbRlsEnable t)     = [typeRelKey t]

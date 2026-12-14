@@ -47,14 +47,14 @@ world publisher consumer who policy source reader =
       Right bs => Right bs
 
 -- The query must name the selected columns. A star would silently widen the import.
-named : SqlIdent -> SqlIdent -> SelectItem -> Bool
+named : {0 ar : Nat} -> SqlIdent -> SqlIdent -> SelectItem ar -> Bool
 named a col (SelectExpr (ECol b x) label) =
   a == b && x == col && case label of
     DerivedLabel => True
     Labelled n => n == col
 named _ _ _ = False
 
-projects : QualIdent -> List SqlIdent -> SelectStmt -> Bool
+projects : {0 ar : Nat} -> QualIdent -> List SqlIdent -> SelectStmt ar -> Bool
 projects source cols (MkSelectStmt [] (BodySingle
     (MkSelectCore SelectAll items [FromTable t a] NoWhere [] NoHaving)) [] NoLimit _) =
   t == source && length cols == length (forget items) && all id (zipWith (named a) cols (forget items))

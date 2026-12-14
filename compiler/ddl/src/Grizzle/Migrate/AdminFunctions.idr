@@ -39,7 +39,7 @@ data StaleReason = Behind | Migrating | Migrated | NotInstalled
 
 ||| Each reason's one literal, the text `diagnose` answers.
 export
-reasonLit : StaleReason -> SqlExpr NotNull
+reasonLit : StaleReason -> SqlExpr 0 NotNull
 reasonLit Behind = lit "Behind"
 reasonLit Migrating = lit "Migrating"
 reasonLit Migrated = lit "Migrated"
@@ -48,7 +48,7 @@ reasonLit NotInstalled = lit "NotInstalled"
 param : Bits32 -> SqlType -> FnParam
 param n ty = MkFnParam (spell (ParamName n)) ty
 
-var : Bits32 -> SqlExpr NotNull
+var : Bits32 -> SqlExpr 0 NotNull
 var n = EVar (spell (ParamName n))
 
 text : SqlType
@@ -63,16 +63,16 @@ g0 = spell (Alias 0)
 g1 : SqlIdent
 g1 = spell (Alias 1)
 
-col : SqlIdent -> InternalColumn -> SqlExpr NotNull
+col : SqlIdent -> InternalColumn -> SqlExpr 0 NotNull
 col a c = ECol a (colOf c)
 
-from : RootName -> InternalTable -> SqlIdent -> FromItem
+from : RootName -> InternalTable -> SqlIdent -> FromItem 0
 from r t a = FromTable (tableOf r t) a
 
-selectWhere : List1 SelectItem -> List FromItem -> WhereClause -> SelectStmt
+selectWhere : List1 (SelectItem 0) -> List (FromItem 0) -> WhereClause 0 -> SelectStmt 0
 selectWhere items fs w = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll items fs w [] NoHaving)) [] NoLimit NoOffset
 
-trueItem : SelectItem
+trueItem : SelectItem 0
 trueItem = SelectExpr (ELit (LitBool True)) DerivedLabel
 
 bool : SqlType
@@ -82,19 +82,19 @@ g2 : SqlIdent
 g2 = spell (Alias 2)
 
 -- Whether a contract of `t` (accepted_contract or generation) has the calling login as a member with `member`.
-holds : RootName -> InternalTable -> SqlExpr NotNull -> SqlExpr NotNull
+holds : RootName -> InternalTable -> SqlExpr 0 NotNull -> SqlExpr 0 NotNull
 holds r t m =
   EExists (selectWhere (trueItem ::: []) [from r t g1, from r TableContractMember g2]
     (WhereExpr (EBinOp OpAnd (EBinOp OpEq (col g2 ColContract) (col g1 ColContract))
                 (EBinOp OpAnd (EBinOp OpEq (col g2 ColLogin) (ECast ESessionUser text)) (EBinOp OpEq (col g2 ColMember) m)))))
 
-accepts : RootName -> SqlExpr NotNull -> SqlExpr NotNull
+accepts : RootName -> SqlExpr 0 NotNull -> SqlExpr 0 NotNull
 accepts r m = holds r TableAcceptedContract m
 
 ||| The guard of an accepted binding: the installation's row, ready, accepting a contract that has the calling login
 ||| with the member.
 export
-acceptedWhileReady : RootName -> (member : SqlExpr NotNull) -> SelectStmt
+acceptedWhileReady : RootName -> (member : SqlExpr 0 NotNull) -> SelectStmt 0
 acceptedWhileReady r c =
   selectWhere (trueItem ::: []) [from r TableInstallation g0]
     (WhereExpr (EBinOp OpAnd (EBinOp OpEq (col g0 ColState) (stateLit Ready)) (accepts r c)))
@@ -175,7 +175,8 @@ cacheProbeBump r =
 export
 recordPlanVerdict : RootName -> InternalFn
 recordPlanVerdict r =
-  let replaced = \c => MkSetAssign (colOf c) (EExcluded (colOf c)) in
+  let replaced : InternalColumn -> SetAssign 0
+      replaced c = MkSetAssign (colOf c) (EExcluded (colOf c)) in
   MkInternalFn RecordPlanVerdictFn [param 0 text, param 1 text, param 2 text, param 3 (TyArray text)] (ResultType bool) Refl
     (Writes (BodyInsert (MkInsertStmt [] (tableOf r TablePlanVerdict) g0 (map colOf (ColMode ::: [ColStatement, ColVerdict, ColNotes]))
       (InsertValues ((var 0 ::: [var 1, var 2, var 3]) ::: []))

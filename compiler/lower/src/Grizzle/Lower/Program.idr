@@ -17,6 +17,7 @@ module Grizzle.Lower.Program
 import Data.List
 import Data.List1
 import Data.Fin
+import Data.Vect
 import Decidable.Equality
 import Data.String
 import Grizzle.Base.Prelude
@@ -92,7 +93,7 @@ ice f = Internal (MkIce InLowerProgram f)
 
 ||| A statement the program sends, held within PostgreSQL's hard limits (Sql.Ast.checkWithinLimits): one past a limit
 ||| is refused at the program's declaration, named by the limit, so it never reaches PREPARE.
-withinLimits : JsonPath -> SqlStmt -> Outcome ()
+withinLimits : {p : Nat} -> JsonPath -> SqlStmt p -> Outcome ()
 withinLimits at s = case checkWithinLimits s of
   LimitsOk _ => Done ()
   LimitsExceeded (TooManyParams n l p) => past (ResourceBound StatementParameters n l p)
@@ -351,10 +352,11 @@ headingWires env at declared h = traverseO one h.attributes
 ||| admitted, and is spelled so PostgreSQL refuses it (Lower never names another object instead). The planner names the
 ||| side: a read's statements read the read side the prologue sets, a write function's the write side (the function
 ||| copies the prologue's claims into grizzle_w.claims).
-statementSpelling : RootName -> ClaimSide -> StatementSpelling
+statementSpelling : {0 ar : Nat} -> RootName -> ClaimSide -> StatementSpelling ar
 statementSpelling root side =
   MkStatementSpelling
     (\_, _ => Internal (MkIce InLowerProgram (PastItsEnd MRow WholeInstallation)))
+    (\_, _ => Internal (MkIce InLowerProgram (Missed (LookupMember MParameter WholeInstallation))))
     (\_, _ => Internal (MkIce InLowerProgram (Missed (LookupMember MParameter WholeInstallation))))
     (\c => Done (accessorCall root side c))
     (Done (EFnCall (Catalog FnNow) []))
@@ -438,6 +440,11 @@ rootParamsOf ms ps = andThen (runsOf ps) (traverseO one)
         FieldInput _ _ => ice (Missed (LookupMember MParameter WholeInstallation))
       Missing => ice (Missed (LookupMember MParameter WholeInstallation))
 
+-- A list traversed into a Vect of its length.
+traverseV : (a -> Outcome b) -> (xs : List a) -> Outcome (Vect (length xs) b)
+traverseV _ [] = Done []
+traverseV f (x :: xs) = andThen (f x) (\y => mapOutcome (y ::) (traverseV f xs))
+
 ||| A planned read lowered: its parameters (the planner's `$n`, Plan.Catalogue's readParams), result type and
 ||| cardinality are the read the planner planned (its ReadIR, carried by the PlannedRead), never looked up again.
 lowerRead : (cs : CheckedSchema) -> AdmittedPrograms cs -> WireEnv -> RootName -> PlannedRead v p -> Outcome ProgramSpec
@@ -449,7 +456,7 @@ lowerRead cs admitted env root pr =
       (OutNode h _, Found q, Flat) =>
         andThen (inputOf cs env r.readAt (QueryDesc.params (queryDesc q)) r.readParams) (\members =>
         andThen (andThen (outputTypes cs r.readAt (queryDesc q)) (\ts => headingWires env r.readAt ts h)) (\outs =>
-        andThen (traverseO (stmtParamType ns) (readParams pr)) (\types =>
+        andThen (traverseV (stmtParamType ns) (readParams pr)) (\types =>
         andThen (rootParamsOf members (readParams pr)) (\rps =>
         andThen (withinLimits r.readAt (StmtSelect (readStatement pr))) (\_ =>
           let stmt = mkStmt (readStatement pr) (readAdvice pr) types
@@ -502,7 +509,7 @@ loginObjects cs root rs =
 -- A planned write's program: one write function a principal, its statements the planner's
 
 ||| A data-changing statement as a PL/pgSQL body statement's.
-bodyOf : SqlStmt -> Outcome SqlBody
+bodyOf : {0 ar : Nat} -> SqlStmt ar -> Outcome (SqlBody ar)
 bodyOf (StmtSelect q) = Done (BodySelect q)
 bodyOf (StmtInsert i) = Done (BodyInsert i)
 bodyOf (StmtUpdate u) = Done (BodyUpdate u)
@@ -510,19 +517,19 @@ bodyOf (StmtDelete x) = Done (BodyDelete x)
 bodyOf _ = ice (Unproduced ShapeNoStatement WholeInstallation)
 
 -- A probe's statement and key columns: its single SELECT and its select list's labels in order (the planner names each).
-probeKeys : String -> Grizzle.Plan.Statement.Stmt p -> Outcome (SelectStmt, List1 SqlIdent)
+probeKeys : {0 ar : Nat} -> String -> Grizzle.Plan.Statement.Stmt p ar -> Outcome (SelectStmt ar, List1 SqlIdent)
 probeKeys what st = case st.sql of
   StmtSelect q@(MkSelectStmt _ (BodySingle (MkSelectCore _ (i ::: is) _ _ _ _)) _ _ _) =>
     andThen (label i) (\k => mapOutcome (\ks => (q, k ::: ks)) (traverseO label is))
   _ => ice (Unproduced ShapeNotOneBlock WholeInstallation)
   where
-    label : SelectItem -> Outcome SqlIdent
+    label : SelectItem ar -> Outcome SqlIdent
     label (SelectExpr _ (Labelled n)) = Done n
     label _ = ice (Unproduced ShapeNotProjecting WholeInstallation)
 
 -- A native foreign key's refusal arm: its planned probe, answering the submitted foreign-key projection no parent row
 -- holds, re-raised as 23503 naming the key.
-fkRefusal : NativeCheck p -> Outcome NativeRefusal
+fkRefusal : NativeCheck p ar -> Outcome (NativeRefusal ar)
 fkRefusal c =
   mapOutcome (\(q, ks) => MkNativeRefusal ForeignKeyViolation c.probe.violation.name ks q c.probe.probe.advice)
     (probeKeys "a foreign key's probe" c.probe.probe)
@@ -532,7 +539,7 @@ fkRefusal c =
 -- (IdenticalByKey). A put replaces the non-key columns after checking that the input has one row per key.
 -- A first-writer-wins insert reads the stored row back, which no write lowers yet; an update or a
 -- delete reaching the lowering is an internal error (writeReady refuses them before any statement exists).
-plannedChange : JsonPath -> WriteAccess p -> Outcome ()
+plannedChange : JsonPath -> WriteAccess p ar -> Outcome ()
 plannedChange _ (InsertRows _ _ IdenticalByKey _) = Done ()
 plannedChange _ (InsertRows _ _ (ReplayIdentical _) _) = Done ()
 plannedChange _ (InsertRows _ _ (ReplaceByKey _ _) _) = Done ()
@@ -541,7 +548,7 @@ plannedChange _ (UpdateByKey _ _ _) = Done ()
 plannedChange _ (DeleteByKey _ _) = Done ()
 
 -- An insert's input checks: 23514 under the check's name, the submitted keys in DETAIL.
-inputChecksOf : WriteAccess p -> Outcome (List PlStmt)
+inputChecksOf : WriteAccess p ar -> Outcome (List (PlStmt ar))
 inputChecksOf (InsertRows _ _ conflict ccs) =
   andThen (traverseO (\cc => mapOutcome (\(q, ks) => PlCheck (MkCheckSpec CheckViolation cc.violation.name ks q cc.probe.advice))
                                 (probeKeys "an input check" cc.probe)) ccs) $ \checks =>
@@ -557,7 +564,7 @@ inputChecksOf _ = Done []
 ||| key's error re-raised with its probe's keys (PlNative); a required row's guard, before the first change, as a check
 ||| raising 23514 under grizzle__guard with the submitted keys no source row matches.
 -- An update or delete by key's statement's labels: its first arm's select list, the key columns then the reason.
-keyedLabels : JsonPath -> Grizzle.Plan.Statement.Stmt p -> Outcome (List1 SqlIdent, SqlIdent)
+keyedLabels : {0 ar : Nat} -> JsonPath -> Grizzle.Plan.Statement.Stmt p ar -> Outcome (List1 SqlIdent, SqlIdent)
 keyedLabels at st = case st.sql of
   StmtSelect (MkSelectStmt _ body _ _ _) => case firstCore body of
     MkSelectCore _ items _ _ _ _ => andThen (traverseO label (forget items)) (\ls => case (init' ls, last' ls) of
@@ -565,20 +572,20 @@ keyedLabels at st = case st.sql of
       _ => ice (WasEmpty (EmptyOf MKey) (SubjectNode at)))
   _ => ice (Unproduced ShapeNotProjecting (SubjectNode at))
   where
-    firstCore : SelectBody -> SelectCore
+    firstCore : SelectBody ar -> SelectCore ar
     firstCore (BodySingle c) = c
     firstCore (BodyUnion _ c _) = c
-    label : SelectItem -> Outcome SqlIdent
+    label : SelectItem ar -> Outcome SqlIdent
     label (SelectExpr _ (Labelled n)) = Done n
     label _ = ice (Missed (LookupMember MColumn (SubjectNode at)))
 
 -- An update or delete by key: its statement run once, its unheld and doubled keys refused under its key constraint.
-keyedStmt : JsonPath -> KeyedRefusals -> Grizzle.Plan.Statement.Stmt p -> Outcome (List PlStmt)
+keyedStmt : JsonPath -> KeyedRefusals -> Grizzle.Plan.Statement.Stmt p ar -> Outcome (List (PlStmt ar))
 keyedStmt at rs st = andThen (keyedLabels at st) (\(ks, r) => andThen (bodyOf st.sql) (\b =>
   if rs.missing.name /= rs.twice.name then ice (Disagreed RefusalSpecsDisagree (SubjectNode at))
   else Done [PlKeyed st.advice b r ks rs.missing.name]))
 
-plStmtOf : JsonPath -> PlannedStmt p -> Outcome (List PlStmt)
+plStmtOf : JsonPath -> PlannedStmt p ar -> Outcome (List (PlStmt ar))
 -- A change's lock groups are the function's lock statement's (the robust plan's takes for this program), so its
 -- statement runs as it is.
 plStmtOf at (ChangeStmt _ (UpdateByKey _ _ rs) st []) = keyedStmt at rs st
@@ -600,19 +607,19 @@ plStmtOf at (ReadBackStmt _) = notYet at "a write's read-back"
 ||| row's key (its select list's columns, named by the planner) in DETAIL, so the whole call aborts and the caller learns
 ||| its violating rows without another read: each commit-time probe (23514, naming the violated constraint), and each
 ||| replayed insert's probe (23505, naming the key: a submitted row its key already holds with another row).
-checksOf : List (PlannedStmt p) -> List (PlannedProbe p) -> Outcome (List CheckSpec)
+checksOf : {0 ar : Nat} -> List (PlannedStmt p ar) -> List (PlannedProbe p ar) -> Outcome (List (CheckSpec ar))
 checksOf sts probes =
   andThen (traverseO one sts) (\xs => mapOutcome (\ys => concat xs ++ concat ys) (traverseO probe probes))
   where
-    probe : PlannedProbe p -> Outcome (List CheckSpec)
+    probe : PlannedProbe p ar -> Outcome (List (CheckSpec ar))
     probe pr =
       mapOutcome (\(q, ks) => [MkCheckSpec CheckViolation pr.violation.name ks q pr.probe.advice]) (probeKeys "a commit-time probe" pr.probe)
-    one : PlannedStmt p -> Outcome (List CheckSpec)
+    one : PlannedStmt p ar -> Outcome (List (CheckSpec ar))
     one (ChangeStmt _ (InsertRows _ _ (ReplayIdentical pr) _) _ _) =
       mapOutcome (\(q, ks) => [MkCheckSpec KeyConflict pr.violation.name ks q pr.probe.advice]) (probeKeys "a replayed insert's probe" pr.probe)
     one _ = Done []
 
-stmtOfPlanned : PlannedStmt p -> Grizzle.Plan.Statement.Stmt p
+stmtOfPlanned : PlannedStmt p ar -> Grizzle.Plan.Statement.Stmt p ar
 stmtOfPlanned (SplitReadAt _ s) = s
 stmtOfPlanned (GuardBeforeEffects _ s) = s
 stmtOfPlanned (ChangeStmt _ _ s _) = s
@@ -634,10 +641,10 @@ guardsOf ps = mapOutcome (go 1) (runsOf ps)
         :: go (k + cast (S (length more))) rest
 
 ||| A write function's parameters: `p__<n>` for `$n`, each of its statement parameter's type.
-fnParamsOf : SqlNames -> List StmtParam -> Outcome (List FnParam)
+fnParamsOf : SqlNames -> (ps : List StmtParam) -> Outcome (Vect (length ps) FnParam)
 fnParamsOf ns ps = go 1 ps
   where
-    go : Bits32 -> List StmtParam -> Outcome (List FnParam)
+    go : Bits32 -> (qs : List StmtParam) -> Outcome (Vect (length qs) FnParam)
     go _ [] = Done []
     go k (p :: rest) = andThen (stmtParamType ns p) (\t => mapOutcome (MkFnParam (spell (ParamName k)) t ::) (go (k + 1) rest))
 
@@ -653,7 +660,7 @@ violatedId (ViolatesComputed q a) = "computed " ++ q.schema.schemaText ++ "." ++
 ||| probe's): each commit-time probe (23514), each native foreign key (23503) and each replayed insert's key (23505). A
 ||| constraint reachable from two statements is one refusal; one name under two SQLSTATEs, identities or keys is an
 ||| internal error, so every case names one constraint unambiguously.
-refusalsOf : (cs : CheckedSchema) -> WireEnv -> List (PlannedStmt p) -> List (PlannedProbe p) -> Outcome (List (RefusalSpec k))
+refusalsOf : {0 ar : Nat} -> (cs : CheckedSchema) -> WireEnv -> List (PlannedStmt p ar) -> List (PlannedProbe p ar) -> Outcome (List (RefusalSpec k))
 refusalsOf cs env sts probes =
   andThen (traverseO one sts) (\xs => andThen (traverseO probe probes) (\ys => go [] (concat xs ++ ys)))
   where
@@ -663,7 +670,7 @@ refusalsOf cs env sts probes =
     column r q l = case Grizzle.Check.Catalogue.column r (identText l) of
       Found c => mapOutcome (\w => (propKey (columnName c), w)) (wireOf env [] (columnWireType c))
       Missing => ice (Missed (LookupMember MAttribute (SubjectRelation q)))
-    entry : String -> SqlState -> Violation -> Grizzle.Plan.Statement.Stmt p -> Outcome Entry
+    entry : String -> SqlState -> Violation -> Grizzle.Plan.Statement.Stmt p ar -> Outcome Entry
     entry what s v st = andThen (probeKeys what st) (\(_, l ::: ls) => case lookupDecl cs DeclRelation v.owner.name of
       Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation v.owner)))
       Found r => andThen (column r v.owner l) (\c => mapOutcome (\cs' => (s, identText v.name, violatedId v.ref, c ::: cs'))
@@ -679,7 +686,7 @@ refusalsOf cs env sts probes =
         andThen (keyCol k) (\c => andThen (traverseO keyCol ks) (\cs' =>
           Done [ (checkSqlstate (KeyRefused KeyUnheld), identText rs.missing.name, "missing " ++ violatedId rs.missing.ref, c ::: cs')
                , (checkSqlstate (KeyRefused KeyTwice), identText rs.twice.name, "twice " ++ violatedId rs.twice.ref, c ::: cs') ]))
-    replay : WriteAccess p -> Outcome (List Entry)
+    replay : WriteAccess p ar -> Outcome (List Entry)
     replay (InsertRows _ _ (ReplayIdentical pr) _) =
       mapOutcome (\e => [e]) (entry "a replayed insert's probe" (checkSqlstate KeyConflict) pr.violation pr.probe)
     replay (InsertRows _ _ (ReplaceByKey _ pr) _) =
@@ -687,13 +694,13 @@ refusalsOf cs env sts probes =
     replay (UpdateByKey _ _ rs) = keyed rs
     replay (DeleteByKey _ rs) = keyed rs
     replay _ = Done []
-    input : WriteAccess p -> Outcome (List Entry)
+    input : WriteAccess p ar -> Outcome (List Entry)
     input (InsertRows _ _ _ ccs) =
       traverseO (\cc => entry "an input check" (checkSqlstate CheckViolation) cc.violation cc.probe) ccs
     input _ = Done []
-    probe : PlannedProbe p -> Outcome Entry
+    probe : PlannedProbe p ar -> Outcome Entry
     probe pr = entry "a commit-time probe" (checkSqlstate CheckViolation) pr.violation pr.probe
-    one : PlannedStmt p -> Outcome (List Entry)
+    one : PlannedStmt p ar -> Outcome (List Entry)
     one (GuardBeforeEffects v st) = mapOutcome (\e => [e]) (entry "a required row's guard" (checkSqlstate CheckViolation) v st)
     one (ChangeStmt _ access _ checks) =
       andThen (traverseO (\c => entry "a foreign key's probe" (conditionSqlstate ForeignKeyViolation) c.probe.violation c.probe.probe) checks)
@@ -749,8 +756,7 @@ lowerWrite cs admitted env root rs rp w =
       path = (writeRef w).path
       ns = sqlNamesOf root env.codebook
       sts = writeStatements w
-      probes = writeProbes w
-      params = writeParams w in
+      probes = writeProbes w in
   case (findFirst (\u => declAt (writeDecl u) == ir.at) (admittedWrites admitted), sts) of
     (Missing, _) => ice (Missed (LookupDecl path))
     (_, []) => ice (WasEmpty (EmptyOf MStatement) (SubjectDecl path))
@@ -763,25 +769,26 @@ lowerWrite cs admitted env root rs rp w =
       andThen (checksOf sts probes) (\checks =>
           andThen (inputOf cs env ir.at (writeDesc u).params ir.params) (\members =>
           andThen (refusalsOf {k = length members} cs env sts probes) (\refusals =>
-          andThen (fnParamsOf ns params) (\fps =>
-          andThen (rootParamsOf members params) (\rps =>
-          andThen (signatureOf cs ns params) (\sig =>
+          andThen (fnParamsOf ns (writeParams w)) (\fps =>
+          andThen (rootParamsOf members (writeParams w)) (\rps =>
+          andThen (signatureOf cs ns (writeParams w)) (\sig =>
           andThen (case lockStatement rp (writeProgramIx w) sig of { Right l => Done l; Left e => Internal e }) (\lock =>
-          andThen (traverseO (perRole params members rps fps body checks lock) (neToList (writeProofs w))) (\calls =>
+          andThen (traverseO (perRole (writeParams w) members rps fps body checks lock) (neToList (writeProofs w))) (\calls =>
             mapOutcome (\roles =>
               (MkProgramSpec path (writeRef w).digest path.declName.name members [] Columns varlenaMax
                  (WriteCase refusals) roles, map snd calls))
               (rolesMap (map fst calls))))))))))))
   where
-    perRole : List StmtParam -> (members : List InputMember) -> List (RootParam (length members) WholeInput) -> List FnParam
-           -> List PlStmt -> List CheckSpec -> LockStatement (InstallationLocks rp) (writeRef w).path
+    perRole : (params : List StmtParam) -> (members : List InputMember) -> List (RootParam (length members) WholeInput)
+           -> Vect (length params) FnParam -> List (PlStmt (length params)) -> List (CheckSpec (length params))
+           -> LockStatement (InstallationLocks rp) (writeRef w).path
            -> WriteProof v (writeRef w) -> Outcome ((String, PreparedSpec (length members) WholeInput), DbObject (InstallationLocks rp))
     perRole params members rps fps body checks lock wp =
       let principal = writePrincipal wp in
       case rolesOf rs principal of
         Missing => ice (Missed (LookupMember MPrincipal (SubjectDecl principal)))
         Found (readRole, writerRole) =>
-          case (decEq (length fps <= 100) True, guardsOf params) of
+          case (decEq (length params <= 100) True, guardsOf params) of
             (No _, _) => notYet (writeIR w).at "a write of more than 100 parameters"
             (_, Refused e) => Refused e
             (_, Internal e) => Internal e
@@ -790,17 +797,18 @@ lowerWrite cs admitted env root rs rp w =
                             (ReturnsValue (EFnCall (Catalog FnPgCurrentXactId) []) (TyBuiltin TXid8))
                   content = contentOf WriteFn (bytesFromUtf8 (declPathKey (writeRef w).path ++ "\n" ++ digestHex (writeRef w).digest ++ "\n"
                               ++ identText (roleIdent writerRole) ++ "\n"
-                              ++ joinBy "," (map (\p => printType p.type) fps) ++ "\n" ++ printFnBody fbody))
+                              ++ joinBy "," (toList (map (\p => printType p.type) fps)) ++ "\n" ++ printFnBody fbody))
                   name = spellIn (InternalsSchema root) (Content WriteFn content)
                   spec = MkFnSpec WriteFunction (writeRef w).path name fps fits fbody
-                  call = mkStmt (selectOnly (SelectExpr (EFnCall (Installed name) (map EParam (natsBelow (length fps)))) DerivedLabel ::: []))
+                  call = mkStmt (selectOnly (SelectExpr (EFnCall (Installed name) (map EParam (finsBelow (length params)))) DerivedLabel ::: []))
                            noAdvice (map (.type) fps) [MkColumn (identText name.name) (TyBuiltin TXid8)] in
               mapOutcome (\prepared => ((principal.declName.name, prepared), fnObject spec writerRole readRole))
                 (preparedOf call members rps)
       where
-        natsBelow : Nat -> List Nat
-        natsBelow Z = []
-        natsBelow (S k) = natsBelow k ++ [k]
+        -- `$1 .. $n`, each of n parameters once, in order.
+        finsBelow : (n : Nat) -> List (Fin n)
+        finsBelow Z = []
+        finsBelow (S k) = FZ :: map FS (finsBelow k)
     rolesMap : List (String, a) -> Outcome (TotalMap String a)
     rolesMap xs = Done (mapFromList xs)
 

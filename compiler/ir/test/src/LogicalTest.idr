@@ -242,7 +242,7 @@ momentTy = OverRefined momentQ RangeInt8
 -- An epoch reading of the variable x__1, printed.
 epochSql : Resolution -> String
 epochSql res = case userName "Web" of
-  IsUserName root => printExpr ((scalarRendered (FnTime (Epoch res)) [EUnqualCol (spell (Variable 1))]).render
+  IsUserName root => printExpr {p = 0} ((scalarRendered (FnTime (Epoch res)) [EUnqualCol (spell (Variable 1))]).render
                                   (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing)))
   NotUserName _ _ => "no root"
 

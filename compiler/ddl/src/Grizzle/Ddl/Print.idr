@@ -6,6 +6,7 @@ module Grizzle.Ddl.Print
 -- its one proconfig and its owner, PUBLIC's EXECUTE revoked from every function, EXECUTE granted to its callers.
 
 import Data.List
+import Data.Vect
 import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -83,7 +84,7 @@ membershipSql m =
 -- A refinement check's predicate with VALUE read as the given subject (the column, in a table CHECK). A CHECK holds
 -- no subquery (PostgreSQL refuses one), so subquery nodes are returned as they are.
 mutual
-  substValue : SqlExpr NotNull -> SqlExpr n -> SqlExpr n
+  substValue : SqlExpr 0 NotNull -> SqlExpr 0 n -> SqlExpr 0 n
   substValue v EDomainValue           = v
   substValue v (EFieldAccess e f)     = EFieldAccess (substValue v e) f
   substValue v (EUnOp o e)            = EUnOp o (substValue v e)
@@ -117,20 +118,20 @@ mutual
   substValue _ (EExists q)            = EExists q
   substValue _ (ENotExists q)         = ENotExists q
 
-  substAll : SqlExpr NotNull -> List (SqlExpr NotNull) -> List (SqlExpr NotNull)
+  substAll : SqlExpr 0 NotNull -> List (SqlExpr 0 NotNull) -> List (SqlExpr 0 NotNull)
   substAll _ []        = []
   substAll v (e :: es) = substValue v e :: substAll v es
 
-  substWhen : SqlExpr NotNull -> (SqlExpr NotNull, SqlExpr NotNull) -> (SqlExpr NotNull, SqlExpr NotNull)
+  substWhen : SqlExpr 0 NotNull -> (SqlExpr 0 NotNull, SqlExpr 0 NotNull) -> (SqlExpr 0 NotNull, SqlExpr 0 NotNull)
   substWhen v (c, x) = (substValue v c, substValue v x)
 
-  substWhens : SqlExpr NotNull -> List (SqlExpr NotNull, SqlExpr NotNull) -> List (SqlExpr NotNull, SqlExpr NotNull)
+  substWhens : SqlExpr 0 NotNull -> List (SqlExpr 0 NotNull, SqlExpr 0 NotNull) -> List (SqlExpr 0 NotNull, SqlExpr 0 NotNull)
   substWhens _ []        = []
   substWhens v (w :: ws) = substWhen v w :: substWhens v ws
 
 -- A check's predicate over a subject: VALUE in a domain, the column in a table CHECK, so one check prints the same
 -- predicate in both. A pattern is Regex.Ir's ARE under PostgreSQL's ~ (a search, as a pattern means).
-checkExpr : SqlExpr NotNull -> CheckPred -> SqlExpr NotNull
+checkExpr : SqlExpr 0 NotNull -> CheckPred -> SqlExpr 0 NotNull
 checkExpr v (ByteBoundCheck b)    = EBinOp OpLte (EFnCall (Catalog FnOctetLength) [v]) (ELit (LitInt (natToInteger b)))
 checkExpr v (ByteLengthCheck b)   = EBinOp OpEq (EFnCall (Catalog FnOctetLength) [v]) (ELit (LitInt (natToInteger b)))
 checkExpr v NfcCheck              = EIsNfc v
@@ -138,7 +139,7 @@ checkExpr v IntegralCheck         = EBinOp OpEq (EFnCall (Catalog FnScale) [v]) 
 checkExpr v (PredCheck e)         = substValue v e
 
 export
-namedCheck : SqlIdent -> SqlExpr NotNull -> CheckPred -> Sql
+namedCheck : SqlIdent -> SqlExpr 0 NotNull -> CheckPred -> Sql
 namedCheck n v p = named n <~> kw KCheck <~> parens (exprOf (checkExpr v p))
 
 ||| A domain's check, as CREATE DOMAIN and ALTER DOMAIN state it.
@@ -306,8 +307,8 @@ functionStatements create sig security callers =
     Invoker          => granted)
 
 -- A body's language and its text, an E'' constant.
-sourceWords : FnSource -> (Kw, Sql)
-sourceWords (SqlSource b)                      = (KSqlLanguage, esc (EscSql (bodySql b)))
+sourceWords : FnSource n -> (Kw, Sql)
+sourceWords (SqlSource b _)                    = (KSqlLanguage, esc (EscSql (bodySql b)))
 sourceWords (RefusingSource r how)             = (KPlpgsql, esc (EscSql (refusingSql r how)))
 sourceWords (DeclaredBody PlPgSqlLanguage t p) = (KPlpgsql, esc (EscText (MkPgText t p)))
 sourceWords (DeclaredBody SqlLanguage t p)     = (KSqlLanguage, esc (EscText (MkPgText t p)))
@@ -329,10 +330,10 @@ functionSql mode f =
 writeFunctionSql : WriteFunctionObj lockEv -> NonEmpty Sql
 writeFunctionSql w =
   let sp' = writeSpec w
-      create = kws [KCreate, KFunction] <~> qual sp'.name <+> parens (commaSep (map paramDef sp'.params))
+      create = kws [KCreate, KFunction] <~> qual sp'.name <+> parens (commaSep (map paramDef (toList sp'.params)))
         <~> returnsWords (fnReturns sp'.body) <~> kws [KLanguage, KPlpgsql, KVolatile] <~> definerConfig <~> kw KAs
         <~> esc (EscSql (fnBodySql sp'.body))
-   in functionStatements create (signature sp'.name sp'.params) (DefinerOwnedBy (writeOwner w)) [writeCaller w]
+   in functionStatements create (signature sp'.name (toList sp'.params)) (DefinerOwnedBy (writeOwner w)) [writeCaller w]
 
 -- Grants and RLS ----------------------------------------------------------------------------------------------------
 

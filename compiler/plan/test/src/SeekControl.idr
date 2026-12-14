@@ -46,10 +46,6 @@ public export
 SpelledA : QualIdent
 SpelledA = MkQualIdent (spell (SubplanName 0)) (spell (Alias 0))
 
-public export
-Arrays : List1 (SqlExpr NotNull)
-Arrays = EParam 0 ::: []
-
 -- ---------------------------------------------------------------------------------------------------------------
 -- An index scan's index is an element of the statement's index plan.
 
@@ -66,11 +62,11 @@ failing "Mismatch between: \"a\" and \"b\"."
 -- A scan is typed by the relation it reads: a table is read only by an index seek of its own.
 
 ||| A relation parameter's rows read by a values scan.
-valuesOfParameter : ScanFor PlanA (ParamArrays 0 Arrays)
+valuesOfParameter : {h : Heading} -> ScanFor PlanA (ParamArrays 0 "rows" h)
 valuesOfParameter = ValuesScan
 
 -- bug B09 (control valuesOfParameter): a table read with no index seek (a values scan standing for a sequential scan)
-failing "Mismatch between: ParamArrays ?occurrence ?arrays and TableRel 0 TableA SpelledA."
+failing "Mismatch between: ParamArrays ?occurrence ?param ?heading and TableRel 0 TableA SpelledA."
   tableReadByValues : ScanFor PlanA (TableRel 0 TableA SpelledA)
   tableReadByValues = ValuesScan
 

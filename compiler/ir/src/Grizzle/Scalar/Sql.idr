@@ -69,28 +69,28 @@ sqlTypeOf ns (TySum q) = TyNamed (namedType ns q)
 sqlTypeOf ns (TyEnum q _) = TyNamed (namedType ns q)
 sqlTypeOf ns (TySet q) = TyArray (TyNamed (namedType ns q))
 
-cat : CatalogFn -> List (SqlExpr NotNull) -> SqlExpr NotNull
+cat : {0 ar : Nat} -> CatalogFn -> List (SqlExpr ar NotNull) -> SqlExpr ar NotNull
 cat f = EFnCall (Catalog f)
 
 ||| A function's SQL as Scalar.Sql renders it: the installed helpers it calls (each `help` site, in call order) and the
 ||| expression under an installation's names. The helpers are the rendering's own, read off the one statement that
 ||| emits the calls, so what a function calls is said once (Scalar.Helpers' `fnHelpers` reads it here).
 public export
-record Rendered where
+record Rendered (ar : Nat) where
   constructor MkRendered
   helpers : List FixedObj
-  render : SqlNames -> SqlExpr NotNull
+  render : SqlNames -> SqlExpr ar NotNull
 
 -- An expression that calls no helper.
-done : SqlExpr NotNull -> Rendered
+done : {0 ar : Nat} -> SqlExpr ar NotNull -> Rendered ar
 done e = MkRendered [] (const e)
 
 -- An expression that calls no helper and reads the installation's names.
-named : (SqlNames -> SqlExpr NotNull) -> Rendered
+named : {0 ar : Nat} -> (SqlNames -> SqlExpr ar NotNull) -> Rendered ar
 named = MkRendered []
 
 -- A rendered expression inside another that calls no helper.
-around : (SqlExpr NotNull -> SqlExpr NotNull) -> Rendered -> Rendered
+around : {0 ar : Nat} -> (SqlExpr ar NotNull -> SqlExpr ar NotNull) -> Rendered ar -> Rendered ar
 around f (MkRendered hs r) = MkRendered hs (\ns => f (r ns))
 
 ||| An installed helper's name in the internals schema of an installation.
@@ -99,51 +99,51 @@ helperName : SqlNames -> FixedObj -> QualIdent
 helperName ns h = spellIn (InternalsSchema (root ns)) (Fixed h)
 
 -- A call of an installed helper on rendered arguments: the one site a helper call is made at.
-helpOver : FixedObj -> List Rendered -> Rendered
+helpOver : {0 ar : Nat} -> FixedObj -> List (Rendered ar) -> Rendered ar
 helpOver h as = MkRendered (h :: concatMap (.helpers) as) (\ns => EFnCall (Installed (helperName ns h)) (map (\a => a.render ns) as))
 
 -- A call of an installed helper on plain arguments.
-help : FixedObj -> List (SqlExpr NotNull) -> Rendered
+help : {0 ar : Nat} -> FixedObj -> List (SqlExpr ar NotNull) -> Rendered ar
 help h as = helpOver h (map done as)
 
 -- One argument's frame: its binary form's byte length as an 8-byte big-endian word, then the form (Scalar.Send), the
 -- framing packages/text's `framed` writes, so a digest computed by grizzle's SQL and one computed by TypeScript over
 -- the same values agree byte for byte. Every form is IMMUTABLE and independent of the session's settings, so a
 -- generated column or an index over a digest is honest; text reaches its UTF-8 bytes through the installed helper.
-frameOf : (SendTy, SqlExpr NotNull) -> Rendered
+frameOf : {0 ar : Nat} -> (SendTy, SqlExpr ar NotNull) -> Rendered ar
 frameOf (t, x) = around (\b => EBinOp OpConcat (cat FnInt8Send [ECast (cat FnOctetLength [b]) (TyBuiltin TInt8)]) b) (bytesOf (sendForm t x))
   where
-    bytesOf : SendBytes -> Rendered
+    bytesOf : SendBytes ar -> Rendered ar
     bytesOf (Plain b) = done b
     bytesOf (Utf8Of e) = help HelperUtf8Bytes [e]
 
 ||| A value's frame at its send type, under an installation's names (what a lock key frames each term by, Lower.Locks).
 export
-frameSql : SqlNames -> SendTy -> SqlExpr NotNull -> SqlExpr NotNull
+frameSql : {0 ar : Nat} -> SqlNames -> SendTy -> SqlExpr ar NotNull -> SqlExpr ar NotNull
 frameSql ns t x = (frameOf (t, x)).render ns
 
 -- sha256 of the arguments' frames in order.
-framedDigest : List1 SendTy -> SqlExpr NotNull -> List (SqlExpr NotNull) -> Rendered
+framedDigest : {0 ar : Nat} -> List1 SendTy -> SqlExpr ar NotNull -> List (SqlExpr ar NotNull) -> Rendered ar
 framedDigest (t ::: ts) a as = around (\e => cat FnSha256 [e]) (go (frameOf (t, a)) (zip ts as))
   where
-    concat2 : Rendered -> Rendered -> Rendered
+    concat2 : Rendered ar -> Rendered ar -> Rendered ar
     concat2 (MkRendered hs r) (MkRendered ks q) = MkRendered (hs ++ ks) (\ns => EBinOp OpConcat (r ns) (q ns))
 
-    go : Rendered -> List (SendTy, SqlExpr NotNull) -> Rendered
+    go : Rendered ar -> List (SendTy, SqlExpr ar NotNull) -> Rendered ar
     go acc [] = acc
     go acc (x :: xs) = go (concat2 acc (frameOf x)) xs
 
-text : (s : String) -> {auto 0 noNul : hasNul s = False} -> SqlExpr NotNull
+text : {0 ar : Nat} -> (s : String) -> {auto 0 noNul : hasNul s = False} -> SqlExpr ar NotNull
 text s = ELit (LitText (MkPgText s noNul))
 
-int : Integer -> SqlExpr NotNull
+int : {0 ar : Nat} -> Integer -> SqlExpr ar NotNull
 int n = ELit (LitInt n)
 
-regconfig : SearchConfig -> SqlExpr NotNull
+regconfig : {0 ar : Nat} -> SearchConfig -> SqlExpr ar NotNull
 regconfig SearchSimple = ELit (LitTyped (TyBuiltin TRegconfig) (pgText "simple"))
 regconfig SearchEnglish = ELit (LitTyped (TyBuiltin TRegconfig) (pgText "english"))
 
-epoch : SqlExpr NotNull
+epoch : {0 ar : Nat} -> SqlExpr ar NotNull
 epoch = ELit (LitTyped (TyBuiltin TDate) (pgText "1970-01-01"))
 
 isIntegralTy : ScalarTy -> Bool
@@ -161,7 +161,7 @@ cmpOp CmpLe = OpLte
 cmpOp CmpGt = OpGt
 cmpOp CmpGe = OpGte
 
-arithSql : SqlNames -> (op : ArithOp) -> ScalarTy -> Vect (arithArity op) (SqlExpr NotNull) -> SqlExpr NotNull
+arithSql : {0 ar : Nat} -> SqlNames -> (op : ArithOp) -> ScalarTy -> Vect (arithArity op) (SqlExpr ar NotNull) -> SqlExpr ar NotNull
 arithSql _ Add _ [a, b] = EBinOp OpAdd a b
 arithSql _ Sub _ [a, b] = EBinOp OpSub a b
 arithSql _ Mul _ [a, b] = EBinOp OpMul a b
@@ -191,7 +191,7 @@ lowerAsciiFrom = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 lowerAsciiTo : String
 lowerAsciiTo = "abcdefghijklmnopqrstuvwxyz"
 
-textSql : (op : TextOp) -> Vect (textArity op) (SqlExpr NotNull) -> Rendered
+textSql : {0 ar : Nat} -> (op : TextOp) -> Vect (textArity op) (SqlExpr ar NotNull) -> Rendered ar
 textSql CharLength [a] = done (cat FnCharLength [a])
 textSql OctetLength [a] = done (cat FnOctetLength [a])
 textSql Utf16Length [a] = help HelperUtf16Length [a]
@@ -219,7 +219,7 @@ textSql FromBase64 [a] = done (cat FnDecode [a, text "base64"])
 textSql Sha256Text [a] = around (\e => cat FnSha256 [e]) (help HelperUtf8Bytes [a])
 textSql Sha256Bytes [a] = done (cat FnSha256 [a])
 
-searchSql : (op : SearchOp) -> SearchConfig -> Vect (searchArity op) (SqlExpr NotNull) -> SqlExpr NotNull
+searchSql : {0 ar : Nat} -> (op : SearchOp) -> SearchConfig -> Vect (searchArity op) (SqlExpr ar NotNull) -> SqlExpr ar NotNull
 searchSql TextDocument c [a] = cat FnToTsvector [regconfig c, a]
 searchSql WebsearchMatches c [d, q] = EBinOp OpTsMatch d (cat FnWebsearchToTsquery [regconfig c, q])
 searchSql PlainMatches c [d, q] = EBinOp OpTsMatch d (cat FnPlainToTsquery [regconfig c, q])
@@ -228,7 +228,7 @@ searchSql PlainRank c [d, q] = cat FnTsRank [d, cat FnPlainToTsquery [regconfig 
 searchSql WebsearchRankCd c [d, q] = cat FnTsRankCd [d, cat FnWebsearchToTsquery [regconfig c, q]]
 searchSql PlainRankCd c [d, q] = cat FnTsRankCd [d, cat FnPlainToTsquery [regconfig c, q]]
 
-setSql : (op : SetOp) -> Vect (setArity op) (SqlExpr NotNull) -> Rendered
+setSql : {0 ar : Nat} -> (op : SetOp) -> Vect (setArity op) (SqlExpr ar NotNull) -> Rendered ar
 setSql Union [a, b] = help HelperSetUnion [a, b]
 setSql Intersection [a, b] = help HelperSetIntersection [a, b]
 setSql Difference [a, b] = help HelperSetDifference [a, b]
@@ -243,7 +243,7 @@ netOp NetContains = OpInetSupEq
 netOp NetStrictlyContains = OpStrictRight
 netOp NetOverlaps = OpOverlaps
 
-rangeSql : (op : RangeOp) -> Vect (rangeArity op) (SqlExpr NotNull) -> Rendered
+rangeSql : {0 ar : Nat} -> (op : RangeOp) -> Vect (rangeArity op) (SqlExpr ar NotNull) -> Rendered ar
 rangeSql Lower [r] = done (cat FnLowerBound [r])
 rangeSql Upper [r] = done (cat FnUpperBound [r])
 rangeSql Width [r] = done (EBinOp OpSub (cat FnUpperBound [r]) (cat FnLowerBound [r]))
@@ -254,7 +254,7 @@ rangeSql Allen [a, mask, b] = help HelperAllen [a, mask, b]
 -- since 2000-01-01 (10957 days after 1970), read by the bytea-to-int8 cast. extract(epoch) is not exact at the ends of
 -- the timestamp range, even as numeric. Milliseconds are floored before the offset is added (a microsecond before
 -- 1970 is millisecond -1), so they stay exact past the last timestamp whose Unix microseconds fit int8.
-epochReading : Resolution -> SqlExpr NotNull -> SqlExpr NotNull
+epochReading : {0 ar : Nat} -> Resolution -> SqlExpr ar NotNull -> SqlExpr ar NotNull
 epochReading res a =
   let pg = ECast (cat FnTimestamptzSend [a]) (TyBuiltin TInt8)
       seconds : Integer = 10957 * 86400 in
@@ -266,7 +266,7 @@ epochReading res a =
 
 ||| A function applied to its arguments, rendered: the helpers it calls and its expression.
 export
-scalarRendered : (f : ScalarFn) -> Vect (fnArity f) (SqlExpr NotNull) -> Rendered
+scalarRendered : {0 ar : Nat} -> (f : ScalarFn) -> Vect (fnArity f) (SqlExpr ar NotNull) -> Rendered ar
 scalarRendered (FnCompare op _) [a, b] = done (EBinOp (cmpOp op) a b)
 scalarRendered (FnLeast _) [a, b] = done (cat FnLeast [a, b])
 scalarRendered (FnGreatest _) [a, b] = done (cat FnGreatest [a, b])
@@ -292,5 +292,5 @@ scalarRendered (FnShard n _ ts@(_ ::: _)) (a :: as) = helpOver HelperShardOf [do
 
 ||| The SQL of a function applied to its arguments.
 export
-scalarSql : SqlNames -> (f : ScalarFn) -> Vect (fnArity f) (SqlExpr NotNull) -> SqlExpr NotNull
+scalarSql : {0 ar : Nat} -> SqlNames -> (f : ScalarFn) -> Vect (fnArity f) (SqlExpr ar NotNull) -> SqlExpr ar NotNull
 scalarSql ns f args = (scalarRendered f args).render ns

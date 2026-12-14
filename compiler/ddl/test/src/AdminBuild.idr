@@ -5,6 +5,7 @@ module AdminBuild
 
 import Data.List
 import Data.List1
+import Data.Vect
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -27,6 +28,10 @@ import Grizzle.Base.Bytes
 import Grizzle.Scalar.Registry
 import System
 import System.File
+
+-- A Vect's toList alone: its list syntax stays the List's.
+%hide Data.Vect.Nil
+%hide Data.Vect.(::)
 
 %default total
 -- An object's statements as text.
@@ -51,7 +56,7 @@ statements r =
   , ("connectGrantable", historyConnectGrantable), ("installation", historyInstallation r), ("accepted", historyAccepted r), ("generations", historyGenerations r), ("members", historyMembers r) ]
 
 stmtLine : (String, AdminStmt) -> String
-stmtLine (n, s) = n ++ "\t" ++ joinBy "," (map printType s.params) ++ "\t" ++ printBody s.statement
+stmtLine (n, s) = n ++ "\t" ++ joinBy "," (map printType (toList s.params)) ++ "\t" ++ printBody s.statement
 
 -- The utility lock: its line has no parameter types, and the PG test runs it unprepared.
 lockLine : RootName -> String

@@ -31,7 +31,7 @@ data CheckPred : Type where
   ByteLengthCheck : (bytes : Nat) -> CheckPred                 -- octet_length(VALUE) = bytes (a digest's exact width)
   NfcCheck       : CheckPred                                   -- VALUE IS NFC NORMALIZED
   IntegralCheck  : CheckPred                                   -- scale(VALUE) = 0: an integer, a fraction refused
-  PredCheck      : SqlExpr NotNull -> CheckPred                -- a declared check over VALUE
+  PredCheck      : SqlExpr 0 NotNull -> CheckPred                -- a declared check over VALUE
 
 public export
 record NamedCheck where
@@ -58,7 +58,7 @@ record CompositeObj where
 public export
 data ColumnFill : Type where
   Supplied        : ColumnFill
-  GeneratedStored : SqlExpr NotNull -> ColumnFill   -- GENERATED ALWAYS AS (expr) STORED
+  GeneratedStored : SqlExpr 0 NotNull -> ColumnFill   -- GENERATED ALWAYS AS (expr) STORED
 
 -- A column, NOT NULL under a Name-derived constraint name (the name an online NOT NULL added later carries). A
 -- staging table's transaction column is its own form: xid8, DEFAULT pg_current_xact_id().
@@ -93,7 +93,7 @@ data CheckOrigin : Type where
 public export
 data TableConstraint : Type where
   UniqueKey   : (name : SqlIdent) -> KeyShape -> TableConstraint
-  RowCheck    : (name : SqlIdent) -> SqlExpr NotNull -> TableConstraint
+  RowCheck    : (name : SqlIdent) -> SqlExpr 0 NotNull -> TableConstraint
   ColumnCheck : (name : SqlIdent) -> (column : SqlIdent) -> CheckOrigin -> CheckPred -> TableConstraint
 
 -- Every table is a heap table (the printer prints USING heap).
@@ -137,7 +137,7 @@ data OpClass : Type where
 public export
 data IndexKey : Type where
   KeyColumn : SqlIdent -> OpClass -> IndexKey
-  KeyExpr   : SqlExpr NotNull -> OpClass -> IndexKey
+  KeyExpr   : SqlExpr 0 NotNull -> OpClass -> IndexKey
 
 public export
 data Uniqueness = UniqueIndex | NonUniqueIndex
@@ -154,7 +154,7 @@ data IndexSpec : Type where
 public export
 data IndexRows : Type where
   AllRows : IndexRows
-  Partial : SqlExpr NotNull -> IndexRows
+  Partial : SqlExpr 0 NotNull -> IndexRows
 
 public export
 record IndexObj where
@@ -169,7 +169,7 @@ public export
 record ViewObj where
   constructor MkViewObj
   name  : QualIdent
-  query : SelectStmt
+  query : SelectStmt 0
 
 -- Grants and RLS ----------------------------------------------------------------------------------------------------
 
@@ -213,10 +213,10 @@ data PolicyGrantee : PolicyCommand -> RoleKind -> Type where
 -- Per command, UPDATE stating both USING and WITH CHECK.
 public export
 data RlsClauses : PolicyCommand -> Type where
-  SelectUsing      : SqlExpr NotNull -> RlsClauses ForSelect
-  InsertCheck      : SqlExpr NotNull -> RlsClauses ForInsert
-  UpdateUsingCheck : SqlExpr NotNull -> SqlExpr NotNull -> RlsClauses ForUpdate
-  DeleteUsing      : SqlExpr NotNull -> RlsClauses ForDelete
+  SelectUsing      : SqlExpr 0 NotNull -> RlsClauses ForSelect
+  InsertCheck      : SqlExpr 0 NotNull -> RlsClauses ForInsert
+  UpdateUsingCheck : SqlExpr 0 NotNull -> SqlExpr 0 NotNull -> RlsClauses ForUpdate
+  DeleteUsing      : SqlExpr 0 NotNull -> RlsClauses ForDelete
 
 public export
 data RlsPolicyObj : Type where

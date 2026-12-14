@@ -175,7 +175,7 @@ printChange (CreateIndexPlain i)        = one (indexSql BuildInTransaction i)
 printChange (AddForeignKeyValid fk)     = one (foreignKey fk)
 printChange (AddColumn t n ty nn d g)   =
   MkNonEmpty (render (alterTable t (kws [KAdd, KColumn] <~> columnDef (StoredColumn n ty nn Supplied) <~> kw KDefault
-    <~> exprOf (ELit d)))) (grantsOf g)
+    <~> exprOf {p = 0} (ELit d)))) (grantsOf g)
 printChange (DropDefault t c)           = one (alterTable t (kws [KAlter, KColumn] <~> ident c <~> kws [KDrop, KDefault]))
 printChange (DropColumn t c g)          = appendLast (revokesOf g) (alterTable t (kws [KDrop, KColumn] <~> ident c))
 printChange (RenameTable t to)          = one (alterTable t (kws [KRename, KTo] <~> ident to))

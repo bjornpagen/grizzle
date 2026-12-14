@@ -3,6 +3,8 @@ module Grizzle.Sql.Ast
 import Data.List
 import Data.List.Elem
 import Data.List1
+import Data.Fin
+import Data.Vect
 import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Base.Ascii
@@ -422,210 +424,247 @@ public export
 data ReturningAliases = DefaultReturningAliases | CustomReturningAliases SqlIdent SqlIdent
 
 ------------------------------------------------------------------------------------------------------------------------
--- Expressions, queries, data-changing statements and top statements
+-- Clause choices that hold no expression
+
+||| OFFSET: none, or the fence `OFFSET 0` that keeps a subquery from being pulled up.
+public export
+data OffsetClause = NoOffset | OffsetFence
+
+public export
+data SelectDistinct = SelectAll | SelectDistinctAll
+
+||| Rule arms form a set. A disjoint split and a lock stream retain multiplicity.
+public export
+data UnionKind = UnionDistinct | UnionAll
+
+public export
+data ConflictTarget = ConflictCols (List1 SqlIdent) | ConflictConstraint SqlIdent
+
+||| A transaction's access mode. Its isolation is READ COMMITTED always: no other isolation is a value of any type here.
+public export
+data TxAccessMode = ReadOnly | ReadWrite
+
+||| PostgreSQL's table lock modes, weakest first (docs §13.3.1).
+public export
+data TableLockMode
+  = AccessShare | RowShare | RowExclusive | ShareUpdateExclusive | Share | ShareRowExclusive | Exclusive
+  | AccessExclusive
+
+||| Whether LOCK TABLE waits for a conflicting lock or fails at once (55P03).
+public export
+data LockWait = Wait | NoWait
+
+||| What EXPLAIN adds: plain, or with PLAN_ADVICE (the verifier under mode On).
+public export
+data ExplainAdvice = ExplainPlain | ExplainWithAdvice
+
+------------------------------------------------------------------------------------------------------------------------
+-- Expressions, queries and data-changing statements, indexed by `p`: how many positional parameters (`$1` … `$p`) the
+-- statement holding them binds. A parameter is a `Fin p`, so `$0` and a `$n` past the statement's own parameters
+-- cannot be written, and a statement with none (a PL/pgSQL statement, a CHECK, DDL) is at `p = 0`, where no `$n` exists.
+-- A subquery shares its statement's parameters.
 
 mutual
   public export
-  data WhereClause = NoWhere | WhereExpr (SqlExpr NotNull)
+  data WhereClause : (p : Nat) -> Type where
+    NoWhere : WhereClause p
+    WhereExpr : SqlExpr p NotNull -> WhereClause p
 
   public export
-  data HavingClause = NoHaving | HavingExpr (SqlExpr NotNull)
+  data HavingClause : (p : Nat) -> Type where
+    NoHaving : HavingClause p
+    HavingExpr : SqlExpr p NotNull -> HavingClause p
 
   public export
-  data LimitClause = NoLimit | LimitExpr (SqlExpr NotNull)
-
-  ||| OFFSET: none, or the fence `OFFSET 0` that keeps a subquery from being pulled up.
-  public export
-  data OffsetClause = NoOffset | OffsetFence
+  data LimitClause : (p : Nat) -> Type where
+    NoLimit : LimitClause p
+    LimitExpr : SqlExpr p NotNull -> LimitClause p
 
   public export
-  data OrderItem = MkOrderItem (SqlExpr NotNull) SortDir
+  data OrderItem : (p : Nat) -> Type where
+    MkOrderItem : SqlExpr p NotNull -> SortDir -> OrderItem p
 
   public export
-  data AggCall : Type where
-    AggUnary : (op : AggOp) -> AggQuantifier -> (arg : SqlExpr NotNull) -> (orderBy : List OrderItem) -> AggCall
+  data AggCall : (p : Nat) -> Type where
+    AggUnary : (op : AggOp) -> AggQuantifier -> (arg : SqlExpr p NotNull) -> (orderBy : List (OrderItem p)) -> AggCall p
 
-  ||| An SQL expression indexed by its nullity.
+  ||| An SQL expression of a statement binding `p` parameters, indexed by its nullity.
   public export
-  data SqlExpr : Nullity -> Type where
-    ELit : SqlLit -> SqlExpr NotNull
-    ||| `$1` for 0, `$2` for 1, ...: `$0` cannot be written.
-    EParam : (zeroIdx : Nat) -> SqlExpr NotNull
-    ECol : (tableAlias : SqlIdent) -> (col : SqlIdent) -> SqlExpr NotNull
+  data SqlExpr : (p : Nat) -> Nullity -> Type where
+    ELit : SqlLit -> SqlExpr p NotNull
+    ||| `$1` for FZ, `$2` for FS FZ, ...: one of the statement's own parameters.
+    EParam : Fin p -> SqlExpr p NotNull
+    ECol : (tableAlias : SqlIdent) -> (col : SqlIdent) -> SqlExpr p NotNull
     ||| A column written unqualified: the target table's in an UPDATE's SET list, or a CTE's in a recursive term.
-    EUnqualCol : (col : SqlIdent) -> SqlExpr NotNull
+    EUnqualCol : (col : SqlIdent) -> SqlExpr p NotNull
     ||| A PL/pgSQL variable or a function's parameter, by its spelled name.
-    EVar : SqlIdent -> SqlExpr NotNull
+    EVar : SqlIdent -> SqlExpr p NotNull
     ||| `VALUE` in a domain's CHECK.
-    EDomainValue : SqlExpr NotNull
+    EDomainValue : SqlExpr p NotNull
     ||| `session_user`: the role the session connected as (a SECURITY DEFINER function's caller, never its owner).
-    ESessionUser : SqlExpr NotNull
+    ESessionUser : SqlExpr p NotNull
     ||| `excluded.col` of ON CONFLICT DO UPDATE.
-    EExcluded : (col : SqlIdent) -> SqlExpr NotNull
-    EFieldAccess : SqlExpr NotNull -> (field : SqlIdent) -> SqlExpr NotNull
-    EUnOp : UnOp -> SqlExpr NotNull -> SqlExpr NotNull
-    EBinOp : BinOp -> SqlExpr NotNull -> SqlExpr NotNull -> SqlExpr NotNull
-    ECast : SqlExpr NotNull -> SqlType -> SqlExpr NotNull
-    EFnCall : FnRef -> (args : List (SqlExpr NotNull)) -> SqlExpr NotNull
+    EExcluded : (col : SqlIdent) -> SqlExpr p NotNull
+    EFieldAccess : SqlExpr p NotNull -> (field : SqlIdent) -> SqlExpr p NotNull
+    EUnOp : UnOp -> SqlExpr p NotNull -> SqlExpr p NotNull
+    EBinOp : BinOp -> SqlExpr p NotNull -> SqlExpr p NotNull -> SqlExpr p NotNull
+    ECast : SqlExpr p NotNull -> SqlType -> SqlExpr p NotNull
+    EFnCall : FnRef -> (args : List (SqlExpr p NotNull)) -> SqlExpr p NotNull
     ||| `set_config(name, value, true)`: an assignable setting, transaction-local always.
-    ESetConfig : (s : Setting) -> (0 ok : Assignable s) -> SqlExpr NotNull -> SqlExpr NotNull
+    ESetConfig : (s : Setting) -> (0 ok : Assignable s) -> SqlExpr p NotNull -> SqlExpr p NotNull
     ||| `current_setting(name)`: errors on a setting that does not exist, never NULL.
-    ECurrentSetting : Setting -> SqlExpr NotNull
+    ECurrentSetting : Setting -> SqlExpr p NotNull
     ||| `current_setting(name, true)`: NULL when the setting does not exist.
-    ECurrentSettingMissingOk : Setting -> SqlExpr Nullable
-    EAggCountStar : SqlExpr NotNull
-    EAggNullable : AggCall -> SqlExpr Nullable
-    ECoalesce : SqlExpr Nullable -> SqlExpr NotNull -> SqlExpr NotNull
-    ECase : (whens : List1 (SqlExpr NotNull, SqlExpr NotNull)) -> (elseExpr : SqlExpr NotNull) -> SqlExpr NotNull
+    ECurrentSettingMissingOk : Setting -> SqlExpr p Nullable
+    EAggCountStar : SqlExpr p NotNull
+    EAggNullable : AggCall p -> SqlExpr p Nullable
+    ECoalesce : SqlExpr p Nullable -> SqlExpr p NotNull -> SqlExpr p NotNull
+    ECase : (whens : List1 (SqlExpr p NotNull, SqlExpr p NotNull)) -> (elseExpr : SqlExpr p NotNull) -> SqlExpr p NotNull
     ||| `CASE subject WHEN v THEN e … ELSE e END`: the subject evaluated once (a sum type's tag).
-    ECaseSimple : (subject : SqlExpr NotNull) -> (whens : List1 (SqlExpr NotNull, SqlExpr NotNull))
-               -> (elseExpr : SqlExpr NotNull) -> SqlExpr NotNull
-    EArray : (elemTy : SqlType) -> (elems : List (SqlExpr NotNull)) -> SqlExpr NotNull
-    ERow : (fields : List1 (SqlExpr NotNull)) -> SqlExpr NotNull
+    ECaseSimple : (subject : SqlExpr p NotNull) -> (whens : List1 (SqlExpr p NotNull, SqlExpr p NotNull))
+               -> (elseExpr : SqlExpr p NotNull) -> SqlExpr p NotNull
+    EArray : (elemTy : SqlType) -> (elems : List (SqlExpr p NotNull)) -> SqlExpr p NotNull
+    ERow : (fields : List1 (SqlExpr p NotNull)) -> SqlExpr p NotNull
     ||| `ARRAY(query)`: the empty array on no rows, never NULL.
-    EArraySubquery : SelectStmt -> SqlExpr NotNull
-    EExists : SelectStmt -> SqlExpr NotNull
-    ENotExists : SelectStmt -> SqlExpr NotNull
+    EArraySubquery : SelectStmt p -> SqlExpr p NotNull
+    EExists : SelectStmt p -> SqlExpr p NotNull
+    ENotExists : SelectStmt p -> SqlExpr p NotNull
     ||| `x = ANY (array)`
-    EEqAny : SqlExpr NotNull -> SqlExpr NotNull -> SqlExpr NotNull
-    EInList : SqlExpr NotNull -> List1 (SqlExpr NotNull) -> SqlExpr NotNull
-    EBetween : SqlExpr NotNull -> SqlExpr NotNull -> SqlExpr NotNull -> SqlExpr NotNull
+    EEqAny : SqlExpr p NotNull -> SqlExpr p NotNull -> SqlExpr p NotNull
+    EInList : SqlExpr p NotNull -> List1 (SqlExpr p NotNull) -> SqlExpr p NotNull
+    EBetween : SqlExpr p NotNull -> SqlExpr p NotNull -> SqlExpr p NotNull -> SqlExpr p NotNull
     ||| `x IS NFC NORMALIZED`: a test of the value's form, never of NULL.
-    EIsNfc : SqlExpr NotNull -> SqlExpr NotNull
+    EIsNfc : SqlExpr p NotNull -> SqlExpr p NotNull
 
   public export
-  data SelectDistinct = SelectAll | SelectDistinctAll
-
-  public export
-  data SelectItem = SelectExpr (SqlExpr NotNull) ItemLabel | SelectStar
+  data SelectItem : (p : Nat) -> Type where
+    SelectExpr : SqlExpr p NotNull -> ItemLabel -> SelectItem p
+    SelectStar : SelectItem p
 
   ||| Joins. LEFT, RIGHT and FULL have no constructor.
   public export
-  data JoinKind = InnerJoin (SqlExpr NotNull) | CrossJoin
+  data JoinKind : (p : Nat) -> Type where
+    InnerJoin : SqlExpr p NotNull -> JoinKind p
+    CrossJoin : JoinKind p
 
   ||| A FROM item. Every table reference carries a grizzle alias unique in its statement, so each advice target is
   ||| exact.
   public export
-  data FromItem : Type where
-    FromTable : (table : QualIdent) -> (alias : SqlIdent) -> FromItem
-    FromCte : (cte : SqlIdent) -> (alias : SqlIdent) -> FromItem
-    FromSubquery : LateralMode -> (query : SelectStmt) -> (alias : SqlIdent) -> FromItem
+  data FromItem : (p : Nat) -> Type where
+    FromTable : (table : QualIdent) -> (alias : SqlIdent) -> FromItem p
+    FromCte : (cte : SqlIdent) -> (alias : SqlIdent) -> FromItem p
+    FromSubquery : LateralMode -> (query : SelectStmt p) -> (alias : SqlIdent) -> FromItem p
     ||| `unnest(a, …)`: its arrays read together, row by row (at least one: `unnest()` is no call PostgreSQL has).
-    FromUnnest : (arrays : List1 (SqlExpr NotNull)) -> (alias : SqlIdent) -> (columns : FnColumns) -> FromItem
+    FromUnnest : (arrays : List1 (SqlExpr p NotNull)) -> (alias : SqlIdent) -> (columns : FnColumns) -> FromItem p
     ||| `pg_snapshot_xip(s) AS alias(column)`: a snapshot's in-progress transaction ids, one xid8 row each.
-    FromSnapshotXip : (snapshot : SqlExpr NotNull) -> (alias : SqlIdent) -> (column : SqlIdent) -> FromItem
+    FromSnapshotXip : (snapshot : SqlExpr p NotNull) -> (alias : SqlIdent) -> (column : SqlIdent) -> FromItem p
     ||| An installed function returning rows.
-    FromInstalled : (fn : QualIdent) -> (args : List (SqlExpr NotNull)) -> (alias : SqlIdent) -> (columns : FnColumns)
-                 -> FromItem
-    FromJoin : (kind : JoinKind) -> (lhs : FromItem) -> (rhs : FromItem) -> FromItem
+    FromInstalled : (fn : QualIdent) -> (args : List (SqlExpr p NotNull)) -> (alias : SqlIdent) -> (columns : FnColumns)
+                 -> FromItem p
+    FromJoin : (kind : JoinKind p) -> (lhs : FromItem p) -> (rhs : FromItem p) -> FromItem p
 
   ||| A query or a data-changing statement: a CTE's body, a program statement's, a PL/pgSQL statement's.
   public export
-  data SqlBody = BodySelect SelectStmt | BodyInsert InsertStmt | BodyUpdate UpdateStmt | BodyDelete DeleteStmt
+  data SqlBody : (p : Nat) -> Type where
+    BodySelect : SelectStmt p -> SqlBody p
+    BodyInsert : InsertStmt p -> SqlBody p
+    BodyUpdate : UpdateStmt p -> SqlBody p
+    BodyDelete : DeleteStmt p -> SqlBody p
 
   public export
-  data Cte : Type where
-    MkCte : (name : SqlIdent) -> (cols : List SqlIdent) -> (mat : CteMat) -> (body : SqlBody) -> Cte
+  data Cte : (p : Nat) -> Type where
+    MkCte : (name : SqlIdent) -> (cols : List SqlIdent) -> (mat : CteMat) -> (body : SqlBody p) -> Cte p
 
   public export
-  data SelectCore : Type where
-    MkSelectCore : (distinct : SelectDistinct) -> (items : List1 SelectItem) -> (from : List FromItem)
-                -> (whereClause : WhereClause) -> (groupBy : List (SqlExpr NotNull)) -> (having : HavingClause)
-                -> SelectCore
-
-  ||| Rule arms form a set. A disjoint split and a lock stream retain multiplicity.
-  public export
-  data UnionKind = UnionDistinct | UnionAll
+  data SelectCore : (p : Nat) -> Type where
+    MkSelectCore : (distinct : SelectDistinct) -> (items : List1 (SelectItem p)) -> (from : List (FromItem p))
+                -> (whereClause : WhereClause p) -> (groupBy : List (SqlExpr p NotNull)) -> (having : HavingClause p)
+                -> SelectCore p
 
   public export
-  data SelectBody = BodySingle SelectCore | BodyUnion UnionKind SelectCore (List1 SelectCore)
+  data SelectBody : (p : Nat) -> Type where
+    BodySingle : SelectCore p -> SelectBody p
+    BodyUnion : UnionKind -> SelectCore p -> List1 (SelectCore p) -> SelectBody p
 
   ||| A SELECT: its WITH list (never RECURSIVE), its body, its order, LIMIT and OFFSET. It takes no row lock: no
   ||| FOR UPDATE, FOR NO KEY UPDATE, FOR SHARE or FOR KEY SHARE can be written.
   public export
-  data SelectStmt : Type where
-    MkSelectStmt : (ctes : List Cte) -> (body : SelectBody) -> (orderBy : List OrderItem) -> (limit : LimitClause)
-                -> (offset : OffsetClause) -> SelectStmt
+  data SelectStmt : (p : Nat) -> Type where
+    MkSelectStmt : (ctes : List (Cte p)) -> (body : SelectBody p) -> (orderBy : List (OrderItem p))
+                -> (limit : LimitClause p) -> (offset : OffsetClause) -> SelectStmt p
 
   public export
-  data SetAssign = MkSetAssign SqlIdent (SqlExpr NotNull)
+  data SetAssign : (p : Nat) -> Type where
+    MkSetAssign : SqlIdent -> SqlExpr p NotNull -> SetAssign p
 
   ||| An UPDATE's RETURNING, where OLD and NEW are both rows.
   public export
-  data ReturningClause = NoReturning | ReturningItems ReturningAliases (List1 SelectItem)
+  data ReturningClause : (p : Nat) -> Type where
+    NoReturning : ReturningClause p
+    ReturningItems : ReturningAliases -> List1 (SelectItem p) -> ReturningClause p
 
   ||| An INSERT's or DELETE's RETURNING: the rows written or removed (no OLD of an insert, no NEW of a delete, which
   ||| would be NULL).
   public export
-  data RowsReturning = NoRowsReturned | ReturningRows (List1 SelectItem)
+  data RowsReturning : (p : Nat) -> Type where
+    NoRowsReturned : RowsReturning p
+    ReturningRows : List1 (SelectItem p) -> RowsReturning p
 
   public export
-  data ConflictTarget = ConflictCols (List1 SqlIdent) | ConflictConstraint SqlIdent
+  data OnConflict : (p : Nat) -> Type where
+    NoConflict : OnConflict p
+    ConflictNothing : ConflictTarget -> OnConflict p
+    ConflictUpdate : ConflictTarget -> List1 (SetAssign p) -> WhereClause p -> OnConflict p
+    ConflictDoSelect : ConflictTarget -> DoSelectLock -> OnConflict p
 
   public export
-  data OnConflict
-    = NoConflict
-    | ConflictNothing ConflictTarget
-    | ConflictUpdate ConflictTarget (List1 SetAssign) WhereClause
-    | ConflictDoSelect ConflictTarget DoSelectLock
+  data InsertSource : (p : Nat) -> Type where
+    InsertValues : List1 (List1 (SqlExpr p NotNull)) -> InsertSource p
+    InsertSelect : SelectStmt p -> InsertSource p
 
   public export
-  data InsertSource = InsertValues (List1 (List1 (SqlExpr NotNull))) | InsertSelect SelectStmt
-
-  public export
-  data InsertStmt : Type where
-    MkInsertStmt : (ctes : List Cte) -> (table : QualIdent) -> (alias : SqlIdent) -> (cols : List1 SqlIdent)
-                -> (source : InsertSource) -> (onConflict : OnConflict) -> (returning : RowsReturning)
-                -> InsertStmt
+  data InsertStmt : (p : Nat) -> Type where
+    MkInsertStmt : (ctes : List (Cte p)) -> (table : QualIdent) -> (alias : SqlIdent) -> (cols : List1 SqlIdent)
+                -> (source : InsertSource p) -> (onConflict : OnConflict p) -> (returning : RowsReturning p)
+                -> InsertStmt p
 
   ||| A data-changing statement's row filter.
   public export
-  data DmlWhere = DmlNoWhere | DmlWhereExpr (SqlExpr NotNull)
+  data DmlWhere : (p : Nat) -> Type where
+    DmlNoWhere : DmlWhere p
+    DmlWhereExpr : SqlExpr p NotNull -> DmlWhere p
 
   public export
-  data UpdateStmt : Type where
-    MkUpdateStmt : (ctes : List Cte) -> (table : QualIdent) -> (alias : SqlIdent) -> (sets : List1 SetAssign)
-                -> (from : List FromItem) -> (whereClause : DmlWhere) -> (returning : ReturningClause) -> UpdateStmt
+  data UpdateStmt : (p : Nat) -> Type where
+    MkUpdateStmt : (ctes : List (Cte p)) -> (table : QualIdent) -> (alias : SqlIdent) -> (sets : List1 (SetAssign p))
+                -> (from : List (FromItem p)) -> (whereClause : DmlWhere p) -> (returning : ReturningClause p)
+                -> UpdateStmt p
 
   public export
-  data DeleteStmt : Type where
-    MkDeleteStmt : (ctes : List Cte) -> (table : QualIdent) -> (alias : SqlIdent) -> (usingItems : List FromItem)
-                -> (whereClause : DmlWhere) -> (returning : RowsReturning) -> DeleteStmt
+  data DeleteStmt : (p : Nat) -> Type where
+    MkDeleteStmt : (ctes : List (Cte p)) -> (table : QualIdent) -> (alias : SqlIdent) -> (usingItems : List (FromItem p))
+                -> (whereClause : DmlWhere p) -> (returning : RowsReturning p) -> DeleteStmt p
 
-  ||| A transaction's access mode. Its isolation is READ COMMITTED always: no other isolation is a value of any type here.
-  public export
-  data TxAccessMode = ReadOnly | ReadWrite
-
-  ||| PostgreSQL's table lock modes, weakest first (docs §13.3.1).
-  public export
-  data TableLockMode
-    = AccessShare | RowShare | RowExclusive | ShareUpdateExclusive | Share | ShareRowExclusive | Exclusive
-    | AccessExclusive
-
-  ||| Whether LOCK TABLE waits for a conflicting lock or fails at once (55P03).
-  public export
-  data LockWait = Wait | NoWait
-
-  ||| What EXPLAIN adds: plain, or with PLAN_ADVICE (the verifier under mode On).
-  public export
-  data ExplainAdvice = ExplainPlain | ExplainWithAdvice
-
-  ||| A top statement.
-  public export
-  data SqlStmt : Type where
-    StmtSelect : SelectStmt -> SqlStmt
-    StmtInsert : InsertStmt -> SqlStmt
-    StmtUpdate : UpdateStmt -> SqlStmt
-    StmtDelete : DeleteStmt -> SqlStmt
-    StmtBegin : TxIsolation -> TxAccessMode -> SqlStmt
-    StmtCommit : SqlStmt
-    StmtRollback : SqlStmt
-    ||| COPY qualified (columns) FROM STDIN (FORMAT binary): binary only, never ON_ERROR.
-    StmtCopyFromStdin : (table : QualIdent) -> (cols : List1 SqlIdent) -> SqlStmt
-    ||| EXPLAIN (COSTS OFF, FORMAT JSON[, PLAN_ADVICE]) EXECUTE name(literals)
-    StmtExplainExecute : ExplainAdvice -> (name : SqlIdent) -> (args : List SqlLit) -> SqlStmt
-    ||| LOCK TABLE q, ... IN mode MODE [NOWAIT]: a migration's upfront locks.
-    StmtLockTable : List1 QualIdent -> TableLockMode -> LockWait -> SqlStmt
+||| A top statement, indexed by the parameters its text binds: a query or data-changing statement its own, every other
+||| statement none. PREPARE states its body's parameter types, one per parameter, and EXPLAIN EXECUTE passes one literal
+||| per parameter of the statement it names.
+public export
+data SqlStmt : (p : Nat) -> Type where
+  StmtSelect : SelectStmt p -> SqlStmt p
+  StmtInsert : InsertStmt p -> SqlStmt p
+  StmtUpdate : UpdateStmt p -> SqlStmt p
+  StmtDelete : DeleteStmt p -> SqlStmt p
+  StmtBegin : TxIsolation -> TxAccessMode -> SqlStmt 0
+  StmtCommit : SqlStmt 0
+  StmtRollback : SqlStmt 0
+  ||| COPY qualified (columns) FROM STDIN (FORMAT binary): binary only, never ON_ERROR.
+  StmtCopyFromStdin : (table : QualIdent) -> (cols : List1 SqlIdent) -> SqlStmt 0
+  ||| PREPARE name(types) AS body: each of the body's parameters typed.
+  StmtPrepare : (name : SqlIdent) -> (types : Vect k SqlType) -> (body : SqlBody k) -> SqlStmt 0
+  ||| EXPLAIN (COSTS OFF, FORMAT JSON[, PLAN_ADVICE]) EXECUTE name(literals)
+  StmtExplainExecute : ExplainAdvice -> (name : SqlIdent) -> (args : Vect k SqlLit) -> SqlStmt 0
+  ||| LOCK TABLE q, ... IN mode MODE [NOWAIT]: a migration's upfront locks.
+  StmtLockTable : List1 QualIdent -> TableLockMode -> LockWait -> SqlStmt 0
 
 ------------------------------------------------------------------------------------------------------------------------
 -- PostgreSQL 19's statement limits (AxStmtLimits), decided before a statement is printed
@@ -640,26 +679,25 @@ data LimitViolation : Type where
 ||| A statement within PostgreSQL 19's hard limits: its parameters fit Bind (65,535), every call takes at most 100
 ||| arguments (FUNC_MAX_ARGS), every row and select list at most 1,664 columns.
 export
-data WithinLimits : SqlStmt -> Type where
-  MkWithinLimits : (0 s : SqlStmt) -> WithinLimits s
+data WithinLimits : SqlStmt p -> Type where
+  MkWithinLimits : (0 s : SqlStmt p) -> WithinLimits s
 
 public export
-data WithinLimitsResult : SqlStmt -> Type where
+data WithinLimitsResult : SqlStmt p -> Type where
   LimitsOk : (0 ok : WithinLimits s) -> WithinLimitsResult s
   LimitsExceeded : (violation : LimitViolation) -> WithinLimitsResult s
 
--- One walk gathers the three maxima: the highest parameter index (1-based), the widest call, the widest row.
+-- One walk gathers the two maxima: the widest call and the widest row. A statement's parameters are its index.
 record Widths where
   constructor MkWidths
-  params : Nat
   fnArgs : Nat
   columns : Nat
 
 none : Widths
-none = MkWidths 0 0 0
+none = MkWidths 0 0
 
 join : Widths -> Widths -> Widths
-join (MkWidths a b c) (MkWidths x y z) = MkWidths (max a x) (max b y) (max c z)
+join (MkWidths b c) (MkWidths y z) = MkWidths (max b y) (max c z)
 
 listLength1 : List1 a -> Nat
 listLength1 (_ ::: xs) = S (length xs)
@@ -669,9 +707,9 @@ fnColumnCount (FnCols cs) = length cs
 fnColumnCount (FnColsOrdinal cs _) = S (listLength1 cs)
 
 mutual
-  wExpr : SqlExpr n -> Widths
+  wExpr : SqlExpr p n -> Widths
   wExpr (ELit _) = none
-  wExpr (EParam i) = MkWidths (S i) 0 0
+  wExpr (EParam _) = none
   wExpr (ECol _ _) = none
   wExpr (EUnqualCol _) = none
   wExpr (EVar _) = none
@@ -682,8 +720,8 @@ mutual
   wExpr (EUnOp _ e) = wExpr e
   wExpr (EBinOp _ a b) = join (wExpr a) (wExpr b)
   wExpr (ECast e _) = wExpr e
-  wExpr (EFnCall _ as) = join (MkWidths 0 (length as) 0) (wExprs as)
-  wExpr (ESetConfig _ _ v) = join (MkWidths 0 3 0) (wExpr v)
+  wExpr (EFnCall _ as) = join (MkWidths (length as) 0) (wExprs as)
+  wExpr (ESetConfig _ _ v) = join (MkWidths 3 0) (wExpr v)
   wExpr (ECurrentSetting _) = none
   wExpr (ECurrentSettingMissingOk _) = none
   wExpr EAggCountStar = none
@@ -693,7 +731,7 @@ mutual
   wExpr (ECaseSimple x ((c, v) ::: ws) e) =
     join (wExpr x) (join (join (wExpr c) (wExpr v)) (join (wPairs ws) (wExpr e)))
   wExpr (EArray _ es) = wExprs es
-  wExpr (ERow (f ::: fs)) = join (MkWidths 0 0 (S (length fs))) (join (wExpr f) (wExprs fs))
+  wExpr (ERow (f ::: fs)) = join (MkWidths 0 (S (length fs))) (join (wExpr f) (wExprs fs))
   wExpr (EArraySubquery q) = wSelect q
   wExpr (EExists q) = wSelect q
   wExpr (ENotExists q) = wSelect q
@@ -702,175 +740,166 @@ mutual
   wExpr (EBetween a b c) = join (wExpr a) (join (wExpr b) (wExpr c))
   wExpr (EIsNfc e) = wExpr e
 
-  wExprs : List (SqlExpr NotNull) -> Widths
+  wExprs : List (SqlExpr p NotNull) -> Widths
   wExprs [] = none
   wExprs (e :: es) = join (wExpr e) (wExprs es)
 
-  wPairs : List (SqlExpr NotNull, SqlExpr NotNull) -> Widths
+  wPairs : List (SqlExpr p NotNull, SqlExpr p NotNull) -> Widths
   wPairs [] = none
   wPairs ((a, b) :: rest) = join (join (wExpr a) (wExpr b)) (wPairs rest)
 
-  wOrder : List OrderItem -> Widths
+  wOrder : List (OrderItem p) -> Widths
   wOrder [] = none
   wOrder (MkOrderItem e _ :: rest) = join (wExpr e) (wOrder rest)
 
-  wAgg : AggCall -> Widths
-  wAgg (AggUnary _ _ a os) = join (MkWidths 0 1 0) (join (wExpr a) (wOrder os))
+  wAgg : AggCall p -> Widths
+  wAgg (AggUnary _ _ a os) = join (MkWidths 1 0) (join (wExpr a) (wOrder os))
 
-  wWhere : WhereClause -> Widths
+  wWhere : WhereClause p -> Widths
   wWhere NoWhere = none
   wWhere (WhereExpr e) = wExpr e
 
-  wItem : SelectItem -> Widths
+  wItem : SelectItem p -> Widths
   wItem (SelectExpr e _) = wExpr e
   wItem SelectStar = none
 
-  wItems : List SelectItem -> Widths
+  wItems : List (SelectItem p) -> Widths
   wItems [] = none
   wItems (i :: rest) = join (wItem i) (wItems rest)
 
-  wRow : List1 (SqlExpr NotNull) -> Widths
-  wRow (e ::: es) = join (MkWidths 0 0 (S (length es))) (join (wExpr e) (wExprs es))
+  wRow : List1 (SqlExpr p NotNull) -> Widths
+  wRow (e ::: es) = join (MkWidths 0 (S (length es))) (join (wExpr e) (wExprs es))
 
-  wRows : List (List1 (SqlExpr NotNull)) -> Widths
+  wRows : List (List1 (SqlExpr p NotNull)) -> Widths
   wRows [] = none
   wRows (r :: rs) = join (wRow r) (wRows rs)
 
-  wFrom : FromItem -> Widths
+  wFrom : FromItem p -> Widths
   wFrom (FromTable _ _) = none
   wFrom (FromCte _ _) = none
   wFrom (FromSubquery _ q _) = wSelect q
   wFrom (FromUnnest (a ::: as) _ cs) =
-    join (MkWidths 0 (S (length as)) (fnColumnCount cs)) (join (wExpr a) (wExprs as))
-  wFrom (FromSnapshotXip s _ _) = join (MkWidths 0 1 1) (wExpr s)
-  wFrom (FromInstalled _ as _ cs) = join (MkWidths 0 (length as) (fnColumnCount cs)) (wExprs as)
+    join (MkWidths (S (length as)) (fnColumnCount cs)) (join (wExpr a) (wExprs as))
+  wFrom (FromSnapshotXip s _ _) = join (MkWidths 1 1) (wExpr s)
+  wFrom (FromInstalled _ as _ cs) = join (MkWidths (length as) (fnColumnCount cs)) (wExprs as)
   wFrom (FromJoin (InnerJoin on) a b) = join (wExpr on) (join (wFrom a) (wFrom b))
   wFrom (FromJoin CrossJoin a b) = join (wFrom a) (wFrom b)
 
-  wFroms : List FromItem -> Widths
+  wFroms : List (FromItem p) -> Widths
   wFroms [] = none
   wFroms (f :: fs) = join (wFrom f) (wFroms fs)
 
-  wCore : SelectCore -> Widths
-  wCore (MkSelectCore d (i ::: is) fr wh gb hv) =
-    join (MkWidths 0 0 (S (length is)))
-      (join (wDistinct d) (join (wItem i) (join (wItems is) (join (wFroms fr) (join (wWhere wh)
-        (join (wExprs gb) (wHaving hv)))))))
+  wCore : SelectCore p -> Widths
+  wCore (MkSelectCore _ (i ::: is) fr wh gb hv) =
+    join (MkWidths 0 (S (length is)))
+      (join (wItem i) (join (wItems is) (join (wFroms fr) (join (wWhere wh) (join (wExprs gb) (wHaving hv))))))
 
-  wDistinct : SelectDistinct -> Widths
-  wDistinct SelectAll = none
-  wDistinct SelectDistinctAll = none
-
-  wHaving : HavingClause -> Widths
+  wHaving : HavingClause p -> Widths
   wHaving NoHaving = none
   wHaving (HavingExpr e) = wExpr e
 
-  wCores : List SelectCore -> Widths
+  wCores : List (SelectCore p) -> Widths
   wCores [] = none
   wCores (c :: cs) = join (wCore c) (wCores cs)
 
-  wSelectBody : SelectBody -> Widths
+  wSelectBody : SelectBody p -> Widths
   wSelectBody (BodySingle c) = wCore c
   wSelectBody (BodyUnion _ c (d ::: ds)) = join (wCore c) (join (wCore d) (wCores ds))
 
-  wLimit : LimitClause -> Widths
+  wLimit : LimitClause p -> Widths
   wLimit NoLimit = none
   wLimit (LimitExpr e) = wExpr e
 
-  wCtes : List Cte -> Widths
+  wCtes : List (Cte p) -> Widths
   wCtes [] = none
-  wCtes (MkCte _ cols _ b :: cs) = join (MkWidths 0 0 (length cols)) (join (wBody b) (wCtes cs))
+  wCtes (MkCte _ cols _ b :: cs) = join (MkWidths 0 (length cols)) (join (wBody b) (wCtes cs))
 
-  wBody : SqlBody -> Widths
+  wBody : SqlBody p -> Widths
   wBody (BodySelect q) = wSelect q
   wBody (BodyInsert q) = wInsert q
   wBody (BodyUpdate q) = wUpdate q
   wBody (BodyDelete q) = wDelete q
 
-  wSelect : SelectStmt -> Widths
+  wSelect : SelectStmt p -> Widths
   wSelect (MkSelectStmt cs b os l _) = join (wCtes cs) (join (wSelectBody b) (join (wOrder os) (wLimit l)))
 
-  wSets : List SetAssign -> Widths
+  wSets : List (SetAssign p) -> Widths
   wSets [] = none
   wSets (MkSetAssign _ e :: rest) = join (wExpr e) (wSets rest)
 
-  wSets1 : List1 SetAssign -> Widths
-  wSets1 (MkSetAssign _ e ::: rest) = join (MkWidths 0 0 (S (length rest))) (join (wExpr e) (wSets rest))
+  wSets1 : List1 (SetAssign p) -> Widths
+  wSets1 (MkSetAssign _ e ::: rest) = join (MkWidths 0 (S (length rest))) (join (wExpr e) (wSets rest))
 
-  wReturning : ReturningClause -> Widths
+  wReturning : ReturningClause p -> Widths
   wReturning NoReturning = none
-  wReturning (ReturningItems _ (i ::: is)) = join (MkWidths 0 0 (S (length is))) (join (wItem i) (wItems is))
+  wReturning (ReturningItems _ (i ::: is)) = join (MkWidths 0 (S (length is))) (join (wItem i) (wItems is))
 
-  wConflict : OnConflict -> Widths
+  wConflict : OnConflict p -> Widths
   wConflict (ConflictUpdate t ss wh) = join (wTarget t) (join (wSets1 ss) (wWhere wh))
   wConflict NoConflict = none
   wConflict (ConflictNothing t) = wTarget t
   wConflict (ConflictDoSelect t _) = wTarget t
 
   wTarget : ConflictTarget -> Widths
-  wTarget (ConflictCols cs) = MkWidths 0 0 (listLength1 cs)
+  wTarget (ConflictCols cs) = MkWidths 0 (listLength1 cs)
   wTarget (ConflictConstraint _) = none
 
-  wRowsReturning : RowsReturning -> Widths
+  wRowsReturning : RowsReturning p -> Widths
   wRowsReturning NoRowsReturned = none
-  wRowsReturning (ReturningRows (i ::: is)) = join (MkWidths 0 0 (S (length is))) (join (wItem i) (wItems is))
+  wRowsReturning (ReturningRows (i ::: is)) = join (MkWidths 0 (S (length is))) (join (wItem i) (wItems is))
 
-  wDml : DmlWhere -> Widths
+  wDml : DmlWhere p -> Widths
   wDml (DmlWhereExpr e) = wExpr e
   wDml DmlNoWhere = none
 
-  wInsert : InsertStmt -> Widths
+  wInsert : InsertStmt p -> Widths
   wInsert (MkInsertStmt cs _ _ cols src oc ret) =
-    join (wCtes cs) (join (MkWidths 0 0 (listLength1 cols)) (join (wSource src) (join (wConflict oc) (wRowsReturning ret))))
+    join (wCtes cs) (join (MkWidths 0 (listLength1 cols)) (join (wSource src) (join (wConflict oc) (wRowsReturning ret))))
 
-  wSource : InsertSource -> Widths
+  wSource : InsertSource p -> Widths
   wSource (InsertValues (r ::: rs)) = join (wRow r) (wRows rs)
   wSource (InsertSelect q) = wSelect q
 
-  wUpdate : UpdateStmt -> Widths
+  wUpdate : UpdateStmt p -> Widths
   wUpdate (MkUpdateStmt cs _ _ ss fr wh ret) =
     join (wCtes cs) (join (wSets1 ss) (join (wFroms fr) (join (wDml wh) (wReturning ret))))
 
-  wDelete : DeleteStmt -> Widths
+  wDelete : DeleteStmt p -> Widths
   wDelete (MkDeleteStmt cs _ _ us wh ret) = join (wCtes cs) (join (wFroms us) (join (wDml wh) (wRowsReturning ret)))
 
-wStmt : SqlStmt -> Widths
+wStmt : SqlStmt p -> Widths
 wStmt (StmtSelect q) = wSelect q
 wStmt (StmtInsert q) = wInsert q
 wStmt (StmtUpdate q) = wUpdate q
 wStmt (StmtDelete q) = wDelete q
-wStmt (StmtCopyFromStdin _ cols) = MkWidths 0 0 (listLength1 cols)
--- EXECUTE's arguments are the prepared statement's parameters, bounded by Bind's limit, not FUNC_MAX_ARGS
-wStmt (StmtExplainExecute _ _ as) = MkWidths (length as) 0 0
+wStmt (StmtCopyFromStdin _ cols) = MkWidths 0 (listLength1 cols)
+wStmt (StmtPrepare _ _ b) = wBody b
+wStmt (StmtExplainExecute _ _ _) = none
 wStmt (StmtBegin _ _) = none
 wStmt StmtCommit = none
 wStmt StmtRollback = none
 wStmt (StmtLockTable ts _ _) = none
 
-||| The parameter slots a SELECT or data-changing statement refers to.
-export
-bodyParamCount : SqlBody -> Nat
-bodyParamCount b = params (wBody b)
-
-||| The statement's Bind parameter count: its producers number parameters densely from `$1`, so the highest index is
-||| the count. EXPLAIN EXECUTE binds none itself.
-export
-paramCount : SqlStmt -> Nat
-paramCount (StmtExplainExecute _ _ _) = 0
-paramCount s = params (wStmt s)
+-- The Bind parameters a statement's execution passes: its own, or, for PREPARE and EXECUTE, the prepared body's (one
+-- type, or one literal, each).
+bindCount : {p : Nat} -> SqlStmt p -> Nat
+bindCount (StmtPrepare _ ts _) = length ts
+bindCount (StmtExplainExecute _ _ ls) = length ls
+bindCount _ = p
 
 ||| Decide WithinLimits, in one walk over the statement.
 export
-checkWithinLimits : (s : SqlStmt) -> WithinLimitsResult s
+checkWithinLimits : {p : Nat} -> (s : SqlStmt p) -> WithinLimitsResult s
 checkWithinLimits s =
   let w = wStmt s
+      params = bindCount s
       maxParams = cast {to = Nat} pgMaxBindParameters
       maxArgs = cast {to = Nat} pgMaxFunctionArgs
       maxCols = cast {to = Nat} pgMaxTupleColumns in
-  case decEq (maxParams < params w) True of
-    Yes p => LimitsExceeded (TooManyParams (params w) maxParams p)
+  case decEq (maxParams < params) True of
+    Yes past => LimitsExceeded (TooManyParams params maxParams past)
     No _ => case decEq (maxArgs < fnArgs w) True of
-      Yes p => LimitsExceeded (TooManyFnArgs (fnArgs w) maxArgs p)
+      Yes past => LimitsExceeded (TooManyFnArgs (fnArgs w) maxArgs past)
       No _ => case decEq (maxCols < columns w) True of
-        Yes p => LimitsExceeded (TooManyColumns (columns w) maxCols p)
+        Yes past => LimitsExceeded (TooManyColumns (columns w) maxCols past)
         No _ => LimitsOk (MkWithinLimits s)

@@ -99,7 +99,7 @@ checkPosition relation heading keys column at orderAt o =
 ||| PostgreSQL answers the max by one backward probe of its index (MinMaxAggregate).
 export
 groupTop : CatalogRender -> (relation : QualName) -> (group : NonEmpty String) -> (position : String) -> (alias : SqlIdent)
-        -> (label : SqlIdent) -> (value : String -> SqlExpr NotNull) -> SelectStmt
+        -> (label : SqlIdent) -> (value : String -> SqlExpr 0 NotNull) -> SelectStmt 0
 groupTop cat relation group position alias label value =
   let col = \c => ECol alias (catAttribute cat c)
       eqs = neMap (\c => EBinOp OpEq (col c) (value c)) group
@@ -107,11 +107,11 @@ groupTop cat relation group position alias label value =
   MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (singleton (SelectExpr top (Labelled label)))
       [FromTable (catTable cat relation) alias] (WhereExpr (conj eqs)) [] NoHaving)) [] NoLimit NoOffset
   where
-    conj : NonEmpty (SqlExpr NotNull) -> SqlExpr NotNull
+    conj : NonEmpty (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
     conj (MkNonEmpty x xs) = foldl (EBinOp OpAnd) x xs
 
 ||| An inserted row's position: its group's top before the statement, plus one, plus its ordinal (from 0) among the
 ||| statement's rows of its group.
 export
-stamp : (top : SqlExpr NotNull) -> (ordinal : SqlExpr NotNull) -> SqlExpr NotNull
+stamp : (top : SqlExpr 0 NotNull) -> (ordinal : SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
 stamp top ordinal = EBinOp OpAdd (EBinOp OpAdd top (ELit (LitInt 1))) ordinal

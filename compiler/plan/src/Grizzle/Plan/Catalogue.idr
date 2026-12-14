@@ -18,6 +18,7 @@ import Decidable.Equality
 import Data.List
 import Data.Vect
 import Data.List1
+import Data.Fin
 import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
@@ -75,7 +76,7 @@ record Spelling where
   constructor MkSpelling
   catalogue : CatalogRender
   ||| A statement's half, by the claims side its program reads: a read's ReaderClaims, a write function's WriterClaims.
-  statement : ClaimSide -> StatementSpelling
+  statement : {0 a : Nat} -> ClaimSide -> StatementSpelling a
   indexName : Index -> Outcome QualIdent
   ||| A declared constraint's name as the DDL spells it (Ddl.ConstraintName.constraintIdent), the name a refusal of
   ||| its violation carries.
@@ -95,10 +96,10 @@ record PlannedRead (0 views : PolicyViews) (plan : IndexPlan) where
   ||| beside the statement, never re-derived from it.
   ir : ReadIR
   proved : NonEmpty (ReadProof views ref)
-  statement : SelectStmt
-  advice : Advice
   ||| The parameters the statement binds, in $n order.
   params : List StmtParam
+  statement : SelectStmt (length params)
+  advice : Advice
   shape : ReadShape
   ||| Each relation occurrence of the chosen plan: its owner, its probe, its lock and its scan predicates.
   occurrences : List (Occurrence plan)
@@ -108,10 +109,10 @@ lockedAtEntry : RobustPlan cat -> ProgramIx cat dp -> AC.RelRef -> Bool
 lockedAtEntry rp ix src =
   lockPointOf rp ix == 0 && any (\t => takeGroup t == WholeRelation src) (lockTakes rp ix)
 
-data Decision : IndexPlan -> RobustPlan cat -> ProgramIx cat dp -> Type where
-  Direct : Decision p rp ix
+data Decision : IndexPlan -> RobustPlan cat -> ProgramIx cat dp -> Nat -> Type where
+  Direct : Decision p rp ix ar
   Require : (source : AC.RelRef) -> (0 underLock : lockedAtEntry rp ix source = True)
-         -> Violation -> Stmt p -> Decision p rp ix
+         -> Violation -> Stmt p ar -> Decision p rp ix ar
 
 ||| A write planned: the program (its reference, its IR), its position in the installation's catalogue (the index its lock
 ||| statement is proved for), the proofs of every principal serving it, the parameters every statement of it binds (one
@@ -124,10 +125,10 @@ record PlannedWrite (0 views : PolicyViews) (plan : IndexPlan) (cat : AC.Catalog
   ir : WriteIR
   ix : ProgramIx cat ref.path
   proved : NonEmpty (WriteProof views ref)
-  decision : Decision plan rp ix
   params : List StmtParam
-  statements : List (PlannedStmt plan)
-  probes : List (PlannedProbe plan)
+  decision : Decision plan rp ix (length params)
+  statements : List (PlannedStmt plan (length params))
+  probes : List (PlannedProbe plan (length params))
 
 export
 writeRef : PlannedWrite v p c rp -> ProgramRef
@@ -141,20 +142,20 @@ export
 writeProofs : (w : PlannedWrite v p c rp) -> NonEmpty (WriteProof v (writeRef w))
 writeProofs w = w.proved
 
-export
-writeStatements : PlannedWrite v p c rp -> List (PlannedStmt p)
-writeStatements w = case w.decision of
-  Direct => w.statements
-  Require _ _ v s => GuardBeforeEffects v s :: w.statements
-
 ||| The parameters every statement of the write binds, in $n order.
 export
 writeParams : PlannedWrite v p c rp -> List StmtParam
 writeParams = (.params)
 
+export
+writeStatements : (w : PlannedWrite v p c rp) -> List (PlannedStmt p (length (writeParams w)))
+writeStatements w = case w.decision of
+  Direct => w.statements
+  Require _ _ v s => GuardBeforeEffects v s :: w.statements
+
 ||| The write's commit-time probes, run after its body.
 export
-writeProbes : PlannedWrite v p c rp -> List (PlannedProbe p)
+writeProbes : (w : PlannedWrite v p c rp) -> List (PlannedProbe p (length (writeParams w)))
 writeProbes = (.probes)
 
 ||| The write's program in the installation's catalogue, the index its lock statement is proved for.
@@ -164,7 +165,7 @@ writeProgramIx w = w.ix
 
 export
 readParams : PlannedRead v p -> List StmtParam
-readParams = (.params)
+readParams r = r.params
 
 export
 readShape : PlannedRead v p -> ReadShape
@@ -187,7 +188,7 @@ readProofs : (r : PlannedRead v p) -> NonEmpty (ReadProof v (readRef r))
 readProofs r = r.proved
 
 export
-readStatement : PlannedRead v p -> SelectStmt
+readStatement : (r : PlannedRead v p) -> SelectStmt (length (readParams r))
 readStatement = (.statement)
 
 export
@@ -255,8 +256,8 @@ planned at (Left RegionUnclosed) = refuseAt at (NotImplemented "planning a read 
 planned at (Left _) = Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode at)))
 
 -- A term Logical.Sql refuses to spell is the author's (its refusals); every other fault is the planner's own error.
-projected : SelectShape -> PlanEntry ip h -> Outcome (SelectStmt, Advice)
-projected shape e = case projectPlan shape e of
+projected : {0 ar : Nat} -> StatementSpelling ar -> SelectShape ar -> PlanEntry ip h -> Outcome (SelectStmt ar, Advice)
+projected st shape e = case projectPlan st shape e of
   Projected s a => Done (s, a)
   ProjectionFailed (TermRefused rs) => Refused rs
   ProjectionFailed (TermInternal ice) => Internal ice
@@ -300,58 +301,61 @@ stmtParamsOf = concatMap (\p => case p of
 -- The $n of each binding, by its position in the statement's parameters. A name the statement does not bind is an
 -- internal error: its terms are its program's own, so it binds every name they read.
 export
-scalarAt : List StmtParam -> String -> Outcome (SqlExpr NotNull)
-scalarAt ps n = go 0 ps
+scalarAt : (ps : List StmtParam) -> String -> Outcome (SqlExpr (length ps) NotNull)
+scalarAt ps n = mapOutcome EParam (go ps)
   where
-    go : Nat -> List StmtParam -> Outcome (SqlExpr NotNull)
-    go _ [] = Internal (MkIce InPlanCatalogue (Missed (LookupMember MParameter WholeInstallation)))
-    go k (ScalarArg m _ :: rest) = if m == n then Done (EParam k) else go (S k) rest
-    go k (_ :: rest) = go (S k) rest
+    go : (qs : List StmtParam) -> Outcome (Fin (length qs))
+    go [] = Internal (MkIce InPlanCatalogue (Missed (LookupMember MParameter WholeInstallation)))
+    go (ScalarArg m _ :: rest) = if m == n then Done FZ else mapOutcome FS (go rest)
+    go (_ :: rest) = mapOutcome FS (go rest)
 
 export
-rowsAt : List StmtParam -> String -> Heading -> Outcome (List1 (SqlExpr NotNull))
-rowsAt ps n _ = case go 0 ps of
+rowsAt : (ps : List StmtParam) -> String -> Heading -> Outcome (List1 (SqlExpr (length ps) NotNull))
+rowsAt ps n _ = case map EParam (go ps) of
   (x :: xs) => Done (x ::: xs)
   [] => Internal (MkIce InPlanCatalogue (Missed (LookupMember MParameter WholeInstallation)))
   where
-    go : Nat -> List StmtParam -> List (SqlExpr NotNull)
-    go _ [] = []
-    go k (RowsField m _ :: rest) = if m == n then EParam k :: go (S k) rest else go (S k) rest
-    go k (_ :: rest) = go (S k) rest
+    go : (qs : List StmtParam) -> List (Fin (length qs))
+    go [] = []
+    go (RowsField m _ :: rest) = if m == n then FZ :: map FS (go rest) else map FS (go rest)
+    go (_ :: rest) = map FS (go rest)
+
+-- A statement's spelling over its parameters: the program's claims and stamp (the lowering's), each parameter the
+-- `$n` its position binds.
+paramSpelling : Spelling -> ClaimSide -> (ps : List StmtParam) -> StatementSpelling (length ps)
+paramSpelling sp side ps = { stmtParam := \n, _ => scalarAt ps n, stmtRows := rowsAt ps } (sp.statement side)
 
 -- Every relation occurrence of a region's chosen plan, with its owner, probe and scan predicates; a fence's
 -- occurrences are its chosen plan's. A seek's index is its scan's own element of the installation's index plan.
-occurrencesIn : {n : Nat} -> (ixp : IndexPlan) -> List (FencePlan ixp) -> RegionSql -> (fuel : Nat) -> (region : JoinRegion ixp n) -> JoinPlan region
+occurrencesIn : {n : Nat} -> (ixp : IndexPlan) -> List (FencePlan ixp) -> (fuel : Nat) -> (region : JoinRegion ixp n) -> JoinPlan region
              -> Outcome (List (Occurrence ixp))
-occurrencesIn ixp fps sql Z _ _ = Internal (MkIce InPlanCatalogue (FuelRanOut FuelFences))
-occurrencesIn ixp fps sql (S fuel) region (Join _ _ _ o i) =
-  andThen (occurrencesIn ixp fps sql (S fuel) region o) $ \a =>
-  mapOutcome (a ++) (occurrencesIn ixp fps sql (S fuel) region i)
-occurrencesIn ixp fps sql (S fuel) region (Scan r k) =
+occurrencesIn ixp fps Z _ _ = Internal (MkIce InPlanCatalogue (FuelRanOut FuelFences))
+occurrencesIn ixp fps (S fuel) region (Join _ _ _ o i) =
+  andThen (occurrencesIn ixp fps (S fuel) region o) $ \a =>
+  mapOutcome (a ++) (occurrencesIn ixp fps (S fuel) region i)
+occurrencesIn ixp fps (S fuel) region (Scan r k) =
   scanned (relAt region r).source (accessAt (relAt region r).accesses k)
   where
     one : Bits32 -> Owner -> Probe ixp -> Outcome (List (Occurrence ixp))
-    one occ owner probe = case scanPredicates fps sql region r of
-      Right ps => Done [MkOccurrence occ owner probe Unlocked (map MkScanPredicate ps)]
-      Left _ => Internal (MkIce InPlanCatalogue (Rejected PredicateUnspelt WholeInstallation))
+    one occ owner probe = Done [MkOccurrence occ owner probe Unlocked (map MkScanPredicate (scanPredicates region r))]
 
     -- A table is read by its own index seek, by its type.
     scanned : (source : RelSource) -> Access ixp n source -> Outcome (List (Occurrence ixp))
     scanned (FencedRel f) _ = case indexList f fps of
-      Found fp => occurrencesIn ixp fps sql fuel fp.chosen.region fp.chosen.plan
+      Found fp => occurrencesIn ixp fps fuel fp.chosen.region fp.chosen.plan
       Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MFence WholeInstallation))
     scanned (TableRel occ rel spelled) acc = case acc.scan of
       IndexScan ts => one occ (OwnRelation rel spelled) (IndexSeek ts.index ts.member ts.spelled ts.shape)
-    scanned (ParamArrays occ _) _ = one occ StatementRows RowsScan
+    scanned (ParamArrays occ _ _) _ = one occ StatementRows RowsScan
     scanned (DeltaRows occ _) _ = one occ StatementRows RowsScan
     scanned (ImportView occ v _) _ = one occ (Imported v) RowsScan
 
 -- The occurrences of a planned statement: its one problem's, or every arm's.
 occurrencesOf : (ixp : IndexPlan) -> PlanEntry ixp h -> Outcome (List (Occurrence ixp))
 occurrencesOf ixp e = case e.node of
-  OneProblem pp => occurrencesIn ixp pp.fences pp.sql (S (length pp.fences)) pp.top.region pp.top.plan
+  OneProblem pp => occurrencesIn ixp pp.fences (S (length pp.fences)) pp.top.region pp.top.plan
   UnionArms arms _ _ =>
-    mapOutcome concat (gatherAll (\(_, pp) => occurrencesIn ixp pp.fences pp.sql (S (length pp.fences)) pp.top.region pp.top.plan)
+    mapOutcome concat (gatherAll (\(_, pp) => occurrencesIn ixp pp.fences (S (length pp.fences)) pp.top.region pp.top.plan)
                                  (forget arms))
 
 -- One ready read planned against the installation's index plan with its own seeks there: its statement and advice
@@ -361,12 +365,12 @@ planReady : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> (rd : Rea
 planReady names sp rd seeks =
   let path = rd.ref.path
       params = stmtParamsOf rd.ir.readParams
-      statement = { stmtParam := \n, _ => scalarAt params n } (sp.statement ReaderClaims)
+      statement = paramSpelling sp ReaderClaims params
       inputs = MkPlanInputs path rd.demands seeks (topSizes rd.sizes)
-                 (MkSqlRender sp.catalogue statement) (nameAt names) (rowsAt params) 0 in
+                 sp.catalogue (nameAt names) 0 in
   andThen (planned rd.at (planRel inputs rd.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
-  mapOutcome (\(s, a) => MkPlannedRead rd.ref rd.ir rd.proved s a params Flat occs) (projected AsPlanned pr.entry)
+  mapOutcome (\(s, a) => MkPlannedRead rd.ref rd.ir rd.proved params s a Flat occs) (projected statement AsPlanned pr.entry)
 
 -- Every read's demands, then the writes': the one demand list the installation's index plan is planned over, each
 -- read's own seeks split off its front in order (Analysis.Index.splitSeeks).
@@ -452,8 +456,9 @@ givenOf (f :: fs) (AssignKept rest) = (attributeName f, NotGiven) :: givenOf fs 
 
 ||| A computed column's term spelled over a statement's row, each stored column given by the caller
 ||| (Check.Schema.Computed.computedSqlOver).
-SpellOver : Type
-SpellOver = CatalogRender -> (SqlIdent -> SqlExpr NotNull) -> Outcome (SqlExpr NotNull)
+record SpellOver where
+  constructor MkSpellOver
+  spellOver : {0 a : Nat} -> CatalogRender -> (SqlIdent -> SqlExpr a NotNull) -> Outcome (SqlExpr a NotNull)
 
 -- A relation's computed attributes, each its term over the stored row (the catalogue's Computed role) and its spelling: none, the
 -- stored row its whole heading, or the stored row's heading and each.
@@ -466,7 +471,7 @@ computedTerms cs q th = case relationEntry cs q of
   where
     computedOf : (r : Decl cs DeclRelation) -> Column cs r -> List (String, AnyExpr [storedHeading cs r], SpellOver)
     computedOf r c = case columnRole c of
-      Computed rt => [(columnName c, MkAnyExpr (columnType c) rt.term, \cat, col => computedSqlOver cat col rt)]
+      Computed rt => [(columnName c, MkAnyExpr (columnType c) rt.term, MkSpellOver (\cat, col => computedSqlOver cat col rt))]
       _ => []
 
 ||| An insert's rows from its input row (row 0 of `[ih]`): the stored row it writes (each attribute the database does
@@ -622,6 +627,7 @@ data ConflictReady = KeyAlone | ReplayProbe ProbeTerm | ReplaceProbe (List1 Stri
 ||| One key column of a spelled order: a written column (by its position among the written columns, its select item's), or
 ||| a computed one (its term over the written columns' items).
 data KeySpelling = WrittenKey Nat | ComputedKey SpellOver
+
 
 ||| How a batch insert puts its rows in its key's order (the order its row locks are taken in, Analysis.Catalogue's
 ||| KeyOrder): by its planned query's own ORDER BY (every key column one it writes), or by an ORDER BY its SELECT states
@@ -1033,20 +1039,20 @@ keyIndexIn q (y :: ys) = if y.indexRel == q && isKey y.indexKind then Found (y *
 
 -- A probe planned against the installation's index plan with its own seeks: one SELECT of the shape its caller states,
 -- binding the write's parameters as its insert does, its facts the plan's occurrences.
-planProbeStmt : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR -> List StmtParam
-             -> SelectShape -> (p : ProbeTerm) -> Seeks ixp p.demands -> Outcome (Stmt ixp)
+planProbeStmt : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR -> (params : List StmtParam)
+             -> SelectShape (length params) -> (p : ProbeTerm) -> Seeks ixp p.demands -> Outcome (Stmt ixp (length params))
 planProbeStmt names sp sz w params shape p seeks =
-  let statement = { stmtParam := \n, _ => scalarAt params n } (sp.statement WriterClaims)
+  let statement = paramSpelling sp WriterClaims params
       inputs = MkPlanInputs w.path p.demands seeks (topSizes sz)
-                 (MkSqlRender sp.catalogue statement) (nameAt names) (rowsAt params) 0 in
+                 sp.catalogue (nameAt names) 0 in
   andThen (planned w.at (planRel inputs p.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
-  mapOutcome (\(st, adv) => MkStmt (StmtSelect st) adv occs []) (projected shape pr.entry)
+  mapOutcome (\(st, adv) => MkStmt (StmtSelect st) adv occs []) (projected statement shape pr.entry)
 
 -- A native foreign key's facts: its violation (its DDL name, its relation, its disclosure), the parent's key seek
 -- PostgreSQL's ri_FastPathCheck makes, FOR KEY SHARE, and its probe.
-nativeCheck : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> NativeFk -> Stmt ixp
-           -> Outcome (NativeCheck ixp)
+nativeCheck : {ixp : IndexPlan} -> {0 ar : Nat} -> IndexNames ixp.indexes -> Spelling -> NativeFk -> Stmt ixp ar
+           -> Outcome (NativeCheck ixp ar)
 nativeCheck names sp inc probe =
   andThen (sp.constraintIdent inc.fkConstraint) $ \name =>
   case keyIndexIn inc.fkParent ixp.indexes of
@@ -1060,8 +1066,8 @@ nativeCheck names sp inc probe =
 
 -- Each foreign key's probe planned, in order, then its native check.
 planForeignKeys : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR
-               -> List StmtParam -> (fks : List ForeignKeyReady) -> {ws : List SeekDemand}
-               -> Seeks ixp (foreignKeyDemands fks ws) -> Outcome (List (NativeCheck ixp), Seeks ixp ws)
+               -> (params : List StmtParam) -> (fks : List ForeignKeyReady) -> {ws : List SeekDemand}
+               -> Seeks ixp (foreignKeyDemands fks ws) -> Outcome (List (NativeCheck ixp (length params)), Seeks ixp ws)
 planForeignKeys _ _ _ _ _ [] ss = Done ([], ss)
 planForeignKeys names sp sz w params (fk :: fks) ss =
   let (mine, rest) = splitSeeks {xs = fk.probe.demands} ss in
@@ -1071,8 +1077,8 @@ planForeignKeys names sp sz w params (fk :: fks) ss =
 
 -- The insert's replay probe runs after it. A put's duplicate probe runs before it.
 planConflict : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR
-            -> List StmtParam -> QualName -> (c : ConflictReady) -> {ws : List SeekDemand}
-            -> Seeks ixp (conflictDemands c ws) -> Outcome (ConflictRead ixp, Seeks ixp ws)
+            -> (params : List StmtParam) -> QualName -> (c : ConflictReady) -> {ws : List SeekDemand}
+            -> Seeks ixp (conflictDemands c ws) -> Outcome (ConflictRead ixp (length params), Seeks ixp ws)
 planConflict _ _ _ _ _ _ KeyAlone ss = Done (IdenticalByKey, ss)
 planConflict names sp sz w params target (ReplayProbe p) ss =
   let (mine, rest) = splitSeeks {xs = p.demands} ss
@@ -1097,9 +1103,9 @@ inputViolation sp q (SuppliedComputed a) = case userName a of
 inputViolation sp q (TupleRule c) =
   mapOutcome (\n => MkViolation (ViolatesConstraint c) n q) (sp.constraintIdent c)
 
-planInputChecks : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR -> List StmtParam -> QualName
+planInputChecks : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR -> (params : List StmtParam) -> QualName
               -> (ccs : List InputCheckReady) -> {ws : List SeekDemand} -> Seeks ixp (inputDemands ccs ws)
-              -> Outcome (List (InputCheck ixp), Seeks ixp ws)
+              -> Outcome (List (InputCheck ixp (length params)), Seeks ixp ws)
 planInputChecks _ _ _ _ _ _ [] ss = Done ([], ss)
 planInputChecks names sp sz w params target (cc :: ccs) ss =
   let (mine, rest) = splitSeeks {xs = cc.probe.demands} ss in
@@ -1113,13 +1119,13 @@ planInputChecks names sp sz w params target (cc :: ccs) ss =
 -- occurrences, the native foreign keys PostgreSQL checks as it writes (each with its probe), and how it meets a stored
 -- row of a submitted key.
 planInsert : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR
-          -> List StmtParam -> (ir : InsertReady) -> {ws : List SeekDemand} -> Seeks ixp (oneInsertDemands ir ws)
-          -> Outcome (PlannedStmt ixp, Seeks ixp ws)
+          -> (params : List StmtParam) -> (ir : InsertReady) -> {ws : List SeekDemand} -> Seeks ixp (oneInsertDemands ir ws)
+          -> Outcome (PlannedStmt ixp (length params), Seeks ixp ws)
 planInsert names sp sz w params ir ss =
   let (seeks, afterQuery) = splitSeeks {xs = ir.demands} ss
-      statement = { stmtParam := \n, _ => scalarAt params n } (sp.statement WriterClaims)
+      statement = paramSpelling sp WriterClaims params
       inputs = MkPlanInputs w.path ir.demands seeks (topSizes sz)
-                 (MkSqlRender sp.catalogue statement) (nameAt names) (rowsAt params) 0 in
+                 sp.catalogue (nameAt names) 0 in
   andThen (planned w.at (planRel inputs ir.term)) $ \pr =>
   andThen (columnsOf ir.written.attributes) $ \cols =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
@@ -1130,7 +1136,7 @@ planInsert names sp sz w params ir ss =
   let onKey = case conflict of
         ReplaceByKey attrs _ => ReplaceConflict keys attrs
         _ => SkipConflict keys in
-  case projectDml (DmlInsert (catTable sp.catalogue ir.target) pr.nextFree cols onKey NoRowsReturned (shapeOf cols ir.arity)) pr.entry of
+  case projectDml statement (DmlInsert (catTable sp.catalogue ir.target) pr.nextFree cols onKey NoRowsReturned (shapeOf cols ir.arity)) pr.entry of
     DmlFailed (TermRefused rs) => Refused rs
     DmlFailed (TermInternal ice) => Internal ice
     DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
@@ -1148,32 +1154,32 @@ planInsert names sp sz w params ir ss =
     arityOf keys (BatchInsert _) = InKeyOrder keys
     -- a spelled order's terms over the SELECT's items, given in the written columns' order: a written key column its
     -- item, a computed one its term over the items (each written column by its item)
-    spelledOrder : List1 SqlIdent -> List1 KeySpelling -> List1 (SqlExpr NotNull) -> Either ProjectionFault (List1 (SqlExpr NotNull))
+    spelledOrder : List1 SqlIdent -> List1 KeySpelling -> List1 (SqlExpr (length params) NotNull) -> Either ProjectionFault (List1 (SqlExpr (length params) NotNull))
     spelledOrder cols (k ::: ks) items = case (keyTerm k, traverseKeys ks) of
         (Right e, Right es) => Right (e ::: es)
         (Left why, _) => Left why
         (_, Left why) => Left why
       where
-        itemOf : SqlIdent -> SqlExpr NotNull
+        itemOf : SqlIdent -> SqlExpr (length params) NotNull
         itemOf n = case lookupAssoc n (zip (forget cols) (forget items)) of
           Found e => e
           Missing => EUnqualCol n
-        keyTerm : KeySpelling -> Either ProjectionFault (SqlExpr NotNull)
+        keyTerm : KeySpelling -> Either ProjectionFault (SqlExpr (length params) NotNull)
         keyTerm (WrittenKey p) = case indexList p (forget items) of
           Found e => Right e
           Missing => Left (ColumnNotExposed (cast p))
-        keyTerm (ComputedKey spell') = case spell' sp.catalogue itemOf of
+        keyTerm (ComputedKey spell') = case spell'.spellOver sp.catalogue itemOf of
           Done e => Right e
           Refused rs => Left (TermRefused rs)
           Internal ice => Left (TermInternal ice)
-        traverseKeys : List KeySpelling -> Either ProjectionFault (List (SqlExpr NotNull))
+        traverseKeys : List KeySpelling -> Either ProjectionFault (List (SqlExpr (length params) NotNull))
         traverseKeys [] = Right []
         traverseKeys (x :: xs) = case (keyTerm x, traverseKeys xs) of
           (Right e, Right es) => Right (e :: es)
           (Left why, _) => Left why
           (_, Left why) => Left why
     -- the SELECT's shape: as planned for one row or a query that orders itself, else ordered by its spelled key terms
-    shapeOf : List1 SqlIdent -> InsertArity -> SelectShape
+    shapeOf : List1 SqlIdent -> InsertArity -> SelectShape (length params)
     shapeOf _ OneRowInsert = AsPlanned
     shapeOf _ (BatchInsert QueryOrdered) = AsPlanned
     shapeOf cols (BatchInsert (SpelledOrder ks)) = OrderedByItems (spelledOrder cols ks)
@@ -1192,14 +1198,14 @@ planInsert names sp sz w params ir ss =
 --   SELECT q_s.k FROM q_s AS q_s WHERE NOT EXISTS (SELECT 1 FROM q_t AS q_t WHERE q_t.k = q_s.k) ORDER BY q_s.k
 -- Its advice: the input's under q_s, and the change's under q_t (q_s drives, the target the plain nested loop's
 -- inner side by its key index). Names: the target's alias the statement's next free number, q_s and q_t the two after.
-planKeyed : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR -> List StmtParam
+planKeyed : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR -> (params : List StmtParam)
          -> (kr : KeyedReady) -> {ws : List SeekDemand} -> Seeks ixp (kr.demands ++ ws)
-         -> Outcome (PlannedStmt ixp, Seeks ixp ws)
+         -> Outcome (PlannedStmt ixp (length params), Seeks ixp ws)
 planKeyed names sp sz w params kr ss =
   let (seeks, rest) = splitSeeks {xs = kr.demands} ss
-      statement = { stmtParam := \n, _ => scalarAt params n } (sp.statement WriterClaims)
+      statement = paramSpelling sp WriterClaims params
       inputs = MkPlanInputs w.path kr.demands seeks (topSizes sz)
-                 (MkSqlRender sp.catalogue statement) (nameAt names) (rowsAt params) 0 in
+                 sp.catalogue (nameAt names) 0 in
   andThen (planned w.at (planRel inputs kr.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   case keyIndexIn kr.target ixp.indexes of
@@ -1212,7 +1218,9 @@ planKeyed names sp sz w params kr ss =
           -- the input's rows as the change reads them, an alias of their own (one alias per scan, as advice targets them)
           qsIn = aliasIdent (pr.nextFree + 3)
           col = \n => catAttribute sp.catalogue n
-          keyEq = \a, b => conjAll1 (map (\k => EBinOp OpEq (ECol a (col k)) (ECol b (col k))) kr.key)
+          keyEq : SqlIdent -> SqlIdent -> SqlExpr (length params) NotNull
+          keyEq a b = conjAll1 (map (\k => EBinOp OpEq (ECol a (col k)) (ECol b (col k))) kr.key)
+          returning : List1 (SelectItem (length params))
           returning = map (\k => SelectExpr (ECol g (col k)) (Labelled (col k))) kr.key
           touched = case kr.kind of
             SetColumns sets => BodyUpdate (MkUpdateStmt [] target g (map (\c => MkSetAssign (col c) (ECol qsIn (col c))) sets)
@@ -1220,13 +1228,16 @@ planKeyed names sp sz w params kr ss =
             DeleteRows => BodyDelete (MkDeleteStmt [] target g [FromCte qs qsIn] (DmlWhereExpr (keyEq g qsIn)) (ReturningRows returning))
           srcT = MkAdviceTarget qsIn (Subplan qt)
           tgtT = MkAdviceTarget g (Subplan qt)
+          changeAdvice : List AdviceItem
           changeAdvice = [ JoinOrder (OrderRel srcT ::: [OrderRel tgtT]), JoinMethodItem NestedLoopPlainTag (InnerRel tgtT)
                          , IndexScanItem tgtT (nameAt names ix member), NoGatherItem tgtT ]
           -- the statement's rows: each submitted key no stored row held (KeyUnheld) or submitted twice (KeyTwice), beside
           -- its reason's code (PlPgSql.keyedFailureCode, the code the call's FILTER gathers each reason's keys by)
+          keyItems : List1 (SelectItem (length params))
           keyItems = map (\k => SelectExpr (ECol qs (col k)) (Labelled (col k))) kr.key
           reasonLabel = spell (FenceColumn 0)
-          reason = \f => SelectExpr (ELit (LitInt (natToInteger (keyedFailureCode f)))) (Labelled reasonLabel)
+          reason : KeyedFailure -> SelectItem (length params)
+          reason f = SelectExpr (ELit (LitInt (natToInteger (keyedFailureCode f)))) (Labelled reasonLabel)
           unheld = MkSelectCore SelectAll (appendList1 keyItems [reason KeyUnheld]) [FromCte qs qs]
                      (WhereExpr (ENotExists (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
                         [FromCte qt qt] (WhereExpr (keyEq qt qs)) [] NoHaving)) [] NoLimit NoOffset))) [] NoHaving
@@ -1239,7 +1250,7 @@ planKeyed names sp sz w params kr ss =
       andThen (sp.constraintIdent keyRef) $ \keyName =>
       let violation = MkViolation (ViolatesConstraint keyRef) keyName kr.target
           refusals = MkKeyedRefusals violation violation in
-      case (statementOf AsPlanned NoOffset pr.entry, adviceUnder (Subplan qs) pr.entry) of
+      case (statementOf statement AsPlanned NoOffset pr.entry, adviceUnder (Subplan qs) pr.entry) of
         (Right src, Right srcAdvice) =>
           let stmt = StmtSelect (missing [MkCte qs [] CteMaterialized (BodySelect src), MkCte qt [] CteDefault touched])
               arity = if kr.fact.oneRow then OneRowWritten else InKeyOrder (map col kr.key)
@@ -1251,12 +1262,12 @@ planKeyed names sp sz w params kr ss =
   where
     appendList1 : List1 a -> List a -> List1 a
     appendList1 (x ::: xs) ys = x ::: (xs ++ ys)
-    conjAll1 : List1 (SqlExpr NotNull) -> SqlExpr NotNull
+    conjAll1 : List1 (SqlExpr ar NotNull) -> SqlExpr ar NotNull
     conjAll1 (e ::: es) = foldl (EBinOp OpAnd) e es
 
 planInserts : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR
-           -> List StmtParam -> (irs : List ChangeReady) -> {ws : List SeekDemand}
-           -> Seeks ixp (insertDemands irs ws) -> Outcome (List (PlannedStmt ixp), Seeks ixp ws)
+           -> (params : List StmtParam) -> (irs : List ChangeReady) -> {ws : List SeekDemand}
+           -> Seeks ixp (insertDemands irs ws) -> Outcome (List (PlannedStmt ixp (length params)), Seeks ixp ws)
 planInserts _ _ _ _ _ [] ss = Done ([], ss)
 planInserts names sp sz w params (InsertChange ir :: irs) ss =
   andThen (planInsert names sp sz w params ir ss) $ \(st, rest) =>
@@ -1270,15 +1281,15 @@ planInserts names sp sz w params (KeyedChange kr :: irs) ss =
 -- parameters as its insert does; its facts the plan's occurrences (the parent's seek unlocked: a plain probe), and
 -- the violation a returned row is a counterexample of.
 planProbe : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR
-         -> List StmtParam -> (p : ProbeReady) -> Seeks ixp p.demands -> Outcome (PlannedProbe ixp)
+         -> (params : List StmtParam) -> (p : ProbeReady) -> Seeks ixp p.demands -> Outcome (PlannedProbe ixp (length params))
 planProbe names sp sz w params p seeks =
   andThen (sp.constraintIdent p.inclusion) $ \name =>
   mapOutcome (MkPlannedProbe (MkViolation (ViolatesConstraint p.inclusion) name p.child))
     (planProbeStmt names sp sz w params AsPlanned (MkProbeTerm p.head p.term p.demands) seeks)
 
 planProbes : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR
-          -> List StmtParam -> (ps : List ProbeReady) -> {ws : List SeekDemand}
-          -> Seeks ixp (probeDemands ps ws) -> Outcome (List (PlannedProbe ixp), Seeks ixp ws)
+          -> (params : List StmtParam) -> (ps : List ProbeReady) -> {ws : List SeekDemand}
+          -> Seeks ixp (probeDemands ps ws) -> Outcome (List (PlannedProbe ixp (length params)), Seeks ixp ws)
 planProbes _ _ _ _ _ [] ss = Done ([], ss)
 planProbes names sp sz w params (p :: ps) ss =
   let (mine, rest) = splitSeeks {xs = p.demands} ss in
@@ -1286,9 +1297,9 @@ planProbes names sp sz w params (p :: ps) ss =
   mapOutcome (\(sts, left) => (st :: sts, left)) (planProbes names sp sz w params ps rest)
 
 planGuard : {ixp : IndexPlan} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat) -> (ix : ProgramIx cat dp)
-         -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR -> List StmtParam
+         -> IndexNames ixp.indexes -> Spelling -> SizeEnv -> WriteIR -> (params : List StmtParam)
          -> (g : GuardReady) -> {ws : List SeekDemand} -> Seeks ixp (guardDemands g ws)
-         -> Outcome (Decision ixp rp ix, Seeks ixp ws)
+         -> Outcome (Decision ixp rp ix (length params), Seeks ixp ws)
 planGuard _ _ _ _ _ _ _ Unguarded ss = Done (Direct, ss)
 planGuard rp ix names sp sz w params (MatchRequired src v p) ss with (lockedAtEntry rp ix src) proof ok
   _ | False = refuseAt w.at (NotImplemented "a guard without its source lock before the first read")
@@ -1309,7 +1320,7 @@ planWrites rp names sp sz (wr :: wrs) ss =
       andThen (planGuard rp ix names sp sz w params wr.admission ss) $ \(decision, afterDecision) =>
       andThen (planInserts names sp sz w params wr.changes afterDecision) $ \(sts, afterInserts) =>
       andThen (planProbes names sp sz w params wr.probes afterInserts) $ \(probes, rest) =>
-      mapOutcome (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) decision params sts probes ::)
+      mapOutcome (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) params decision sts probes ::)
         (planWrites rp names sp sz wrs rest)
 
 ||| Every proved program of the catalogue planned, every refusal gathered: each read made ready (optimized) and each

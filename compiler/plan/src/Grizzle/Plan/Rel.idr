@@ -36,9 +36,9 @@ import Grizzle.Opt.Rules.Region
 
 ||| What planRel reads besides the term: the program's declaration path; the demands and their planned seeks in the
 ||| installation's index plan `ip` (Analysis.Index.planIndexes of the program's demandsOfRel); the atoms' sizes
-||| (Analysis.Bounds); the lowering's renderer for this statement; the spelled name of each index (Ddl's); a relation
-||| parameter's column arrays, as the lowering spells them for `unnest`; and the first occurrence and plan name number
-||| free in the statement.
+||| (Analysis.Bounds); the catalogue's spelling (Logical.Build's baseRender); the spelled name of each index (Ddl's);
+||| and the first occurrence and plan name number free in the statement. Its terms are Spells, spelled under the
+||| statement that prints them (Plan.Project), so a plan states no parameter.
 public export
 record PlanInputs (0 ip : IndexPlan) where
   constructor MkPlanInputs
@@ -46,10 +46,9 @@ record PlanInputs (0 ip : IndexPlan) where
   demands : List SeekDemand
   seeks : Seeks ip demands
   sizes : AtomSizes
-  render : SqlRender
+  catalogue : CatalogRender
   ||| Each index of the plan's name, by its position in the plan (Analysis.Index.seekMember): every seek's index has one.
   indexIdent : (ix : Index) -> Elem ix ip.indexes -> QualIdent
-  rowsArrays : String -> Heading -> Outcome (List1 (SqlExpr NotNull))
   firstFree : Bits32
 
 ||| A planned term: its entry and the next occurrence and plan name number free in the statement.
@@ -144,18 +143,19 @@ atomsReadBy n m = filter (\i => maskHas m (minus n (S i))) (natsBelow n)
 ||| The renderer a region's terms are spelled under once its occurrences are bound: row j below n is atom n - 1 - j
 ||| (atom 0 pushed first, as the rule binds them), read through `cols` at its occurrence; the rows past the region's
 ||| are the statement's own.
-renderBound : SqlRender -> Nat -> (Nat -> Bits32) -> (Bits32 -> Nat -> Outcome (SqlExpr NotNull)) -> SqlRender
+renderBound : {0 ar : Nat} -> SqlRender ar -> Nat -> (Nat -> Bits32) -> (Bits32 -> Nat -> Outcome (SqlExpr ar NotNull)) -> SqlRender ar
 renderBound r n occOf cols = MkSqlRender r.catalogue ({ stmtColumn := col } r.statement)
   where
-    col : Nat -> Nat -> Outcome (SqlExpr NotNull)
+    col : Nat -> Nat -> Outcome (SqlExpr ar NotNull)
     col j p = if j < n then cols (occOf (minus n (S j))) p else stmtColumn r.statement (minus j n) p
 
 ||| A region term as a Spell: the occurrences it reads (exprMask, exactly), each with its columns' names in its
 ||| heading's order (`atoms`, the region's atoms ascending, each beside its columns), and its SQL once Plan.Project has
 ||| bound them in the region applying it.
-termSpell : SqlRender -> Nat -> (Nat -> Bits32) -> List (Nat, List SqlIdent) -> Expr ctx tp -> Spell
-termSpell r n occOf atoms e =
-  MkSpell (map (\ac => (occOf (fst ac), snd ac)) (filter (\ac => maskHas (exprMask e) (minus n (S (fst ac)))) atoms)) (\cols => exprSql (renderBound r n occOf cols) e)
+termSpell : CatalogRender -> Nat -> (Nat -> Bits32) -> List (Nat, List SqlIdent) -> Expr ctx tp -> Spell
+termSpell cat n occOf atoms e =
+  MkSpell (map (\ac => (occOf (fst ac), snd ac)) (filter (\ac => maskHas (exprMask e) (minus n (S (fst ac)))) atoms))
+    (\st, cols => exprSql (renderBound (MkSqlRender cat st) n occOf cols) e)
 
 ||| The region's atom at position `i`.
 export
@@ -269,7 +269,7 @@ tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered =
     -- An index column by its heading position; one past the heading is the index plan's error, refused by name.
     colRef : Bits32 -> Either PlanRefusal DraftCol
     colRef c = case indexList (toNat c) hd.attributes of
-      Found at => Right (MkDraftCol i occ (catAttribute inp.render.catalogue at.attributeName))
+      Found at => Right (MkDraftCol i occ (catAttribute inp.catalogue at.attributeName))
       Missing => Left (IndexColumnOutside rel)
 
     -- A seek's index is named by its position in the plan, and is the scanned table's own.
@@ -329,13 +329,13 @@ columnIdent n = case userName n of
   NotUserName _ _ => Left (TermBroken (MkIce InPlanRel (Unadmitted (AdmittedName WholeInstallation))))
 
 ||| The select list of a region: each output attribute labelled by its name (columnIdent), its term a Spell.
-selectList : SqlRender -> Nat -> (Nat -> Bits32) -> List (Nat, List SqlIdent) -> Heading -> Proj out fs
+selectList : CatalogRender -> Nat -> (Nat -> Bits32) -> List (Nat, List SqlIdent) -> Heading -> Proj out fs
           -> Either PlanRefusal (List (SqlIdent, Spell))
-selectList r n occOf columnsOf hd p = go hd.attributes p
+selectList cat n occOf columnsOf hd p = go hd.attributes p
   where
     go : List Attribute -> Proj out gs -> Either PlanRefusal (List (SqlIdent, Spell))
     go (a :: as) (ProjCons e rest) = case (columnIdent a.attributeName, go as rest) of
-      (Right l, Right more) => Right ((l, termSpell r n occOf columnsOf e) :: more)
+      (Right l, Right more) => Right ((l, termSpell cat n occOf columnsOf e) :: more)
       (Left why, _) => Left why
       (_, Left why) => Left why
     go _ _ = Right []
@@ -391,37 +391,38 @@ addTests inp base n occOf columnsOf rels predBase relBase tests = go 0 relBase t
         TestTable rel => case outer of
           [] => Left (FormNotPlanned "an existence test over a relation that reads none of its region's")
           (_ :: _) =>
-            let cols = map (\a => catAttribute inp.render.catalogue a.attributeName) t.inner.attributes
+            let cols = map (\a => catAttribute inp.catalogue a.attributeName) t.inner.attributes
                 columns' = columnsOf ++ [(n, cols)]
                 filtered = any (\c => not (isEqualityConjunct c)) t.conj in
             case tableAccesses inp (base + S j) 0 (const t.visits) outer ri rel t.inner occ filtered of
               Left why => Left why
               Right [] => Left (SeekNotPlanned (n + j))
               Right (a :: as) =>
-                let rr = MkDraftRel (TableRel occ rel (catTable inp.render.catalogue rel)) t.inner (map (\c => (occ, c)) cols)
+                let rr = MkDraftRel (TableRel occ rel (catTable inp.catalogue rel)) t.inner (map (\c => (occ, c)) cols)
                            (MkNonEmpty a as)
                     keys = concatMap (keyOf ri occ cols) t.conj
                     keysOnly = length keys == length t.conj
-                    edge = MkDraftEdge t.kind outer [ri] (MkPredRef k (termSpell inp.render (S n) occ' columns' whole)) keys keysOnly keysOnly keysOnly in
+                    edge = MkDraftEdge t.kind outer [ri] (MkPredRef k (termSpell inp.catalogue (S n) occ' columns' whole)) keys keysOnly keysOnly keysOnly in
                 map (\rest => MkTestsAdded (rr :: rest.rels) (edge :: rest.edges) rest.constants) (go (S j) (S ri) ts)
         TestRows param =>
-          case (spelled (inp.rowsArrays param t.inner), paramColumns t.inner) of
-             (Left why, _) => Left why
-             (_, Left why) => Left why
-             (Right arrays, Right cols) => let columns' = columnsOf ++ [(n, cols)] in case (outer, t.conj) of
+          case paramColumns t.inner of
+             Left why => Left why
+             Right cols => let columns' = columnsOf ++ [(n, cols)] in case (outer, t.conj) of
                ([], _) =>
                  -- its conjuncts read its own row (atom n, here as occurrence occ) and the statement's parameters alone
-                 let own = \o, p => if o == occ then mapOutcome (ECol (aliasIdent o)) (columnAt cols p)
-                                    else Internal (MkIce InPlanRel (PastItsEnd MAtom (SubjectRelation t.inner.relation)))
-                     spell = MkSpell [] (\_ => mapOutcome (\ws => testExpr t.kind (existsBody (paramArraysItem occ arrays cols) ws))
-                                                 (gatherAll (exprSql (renderBound inp.render (S n) occ' own)) t.conj)) in
+                 let spell = MkSpell [] (\st, _ =>
+                               let own = \o, p => if o == occ then mapOutcome (ECol (aliasIdent o)) (columnAt cols p)
+                                                  else Internal (MkIce InPlanRel (PastItsEnd MAtom (SubjectRelation t.inner.relation))) in
+                               andThen (st.stmtRows param t.inner) (\arrays =>
+                                 mapOutcome (\ws => testExpr t.kind (existsBody (paramArraysItem occ arrays cols) ws))
+                                   (gatherAll (exprSql (renderBound (MkSqlRender inp.catalogue st) (S n) occ' own)) t.conj))) in
                  map (\rest => { constants := MkPredRef k spell :: rest.constants } rest) (go (S j) ri ts)
                (_ :: _, _) =>
-                 let rel = MkDraftRel (ParamArrays occ arrays) t.inner (map (\c => (occ, c)) cols)
+                 let rel = MkDraftRel (ParamArrays occ param t.inner) t.inner (map (\c => (occ, c)) cols)
                              (MkNonEmpty (MkDraftAccess ValuesScan [] t.visits []) [])
                      keys = concatMap (keyOf ri occ cols) t.conj
                      keysOnly = length keys == length t.conj
-                     edge = MkDraftEdge t.kind outer [ri] (MkPredRef k (termSpell inp.render (S n) occ' columns' whole)) keys keysOnly keysOnly keysOnly in
+                     edge = MkDraftEdge t.kind outer [ri] (MkPredRef k (termSpell inp.catalogue (S n) occ' columns' whole)) keys keysOnly keysOnly keysOnly in
                  map (\rest => MkTestsAdded (rel :: rest.rels) (edge :: rest.edges) rest.constants) (go (S j) (S ri) ts)
       where
         -- Column p of the test's own row; its terms are typed against its heading, so a p past it is a compiler bug.
@@ -429,7 +430,7 @@ addTests inp base n occOf columnsOf rels predBase relBase tests = go 0 relBase t
         columnAt cs p = case indexList p cs of
           Found c => Done c
           Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn (SubjectRelation t.inner.relation)))
-        testExpr : JoinType -> SelectStmt -> SqlExpr NotNull
+        testExpr : JoinType -> SelectStmt ar -> SqlExpr ar NotNull
         testExpr JoinAnti q = ENotExists q
         testExpr _ q = EExists q
         colRefOf : Nat -> Nat -> Lookup DraftCol
@@ -472,7 +473,7 @@ planRegionOf inp base facts hd atoms sel proj sob order limit tests =
                 Left why => Left why
                 Right rels =>
                   let columnsOf = zipWith (\i, rr => (i, map snd rr.columns)) (natsBelow (length rels)) rels
-                      spellOf = termSpell inp.render n occOf columnsOf
+                      spellOf = termSpell inp.catalogue n occOf columnsOf
                       edges = concatMap (edgeOf n rels spellOf) classified
                       constants = constantsOf n spellOf classified
                       predLocals = map (\l => (MkPredRef (fst l) (spellOf (fst (snd l))), snd (snd l))) locals in
@@ -481,7 +482,7 @@ planRegionOf inp base facts hd atoms sel proj sob order limit tests =
                     Right want =>
                        case addTests inp base n occOf columnsOf rels (length conjs) (length rels) tests of
                         Left why => Left why
-                        Right added => case selectList inp.render n occOf columnsOf hd proj of
+                        Right added => case selectList inp.catalogue n occOf columnsOf hd proj of
                          Left why => Left why
                          Right select =>
                             let next = inp.firstFree + toB32 (n + length tests)
@@ -586,21 +587,19 @@ planRegionOf inp base facts hd atoms sel proj sob order limit tests =
     relOf f n reads locals occOf (i, TableRead rel h) =
       let occ = occOf i
           filtered = any (\l => andB (snd (snd l) == i) (not (isEqualityConjunct (fst (snd l))))) locals
-          cols = map (\a => (occ, catAttribute inp.render.catalogue a.attributeName)) h.attributes
+          cols = map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes
        in case (case atomAt f i of
                   Found ai => tableAccesses inp base i (seekVisits inp.sizes f ai) [] i rel h occ filtered
                   Missing => Right []) of
             Left why => Left why
             Right [] => Left (SeekNotPlanned i)
-            Right (a :: as) => Right (MkDraftRel (TableRel occ rel (catTable inp.render.catalogue rel)) h cols (MkNonEmpty a as))
+            Right (a :: as) => Right (MkDraftRel (TableRel occ rel (catTable inp.catalogue rel)) h cols (MkNonEmpty a as))
     relOf f n reads locals occOf (i, RowsRead p h) =
       let occ = occOf i
           visits = boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses
-       in case spelled (inp.rowsArrays p h) of
-            Left why => Left why
-            Right arrays => map (\names => MkDraftRel (ParamArrays occ arrays) h (map (\c => (occ, c)) names)
-                                    (MkNonEmpty (MkDraftAccess ValuesScan [] visits []) []))
-                              (paramColumns h)
+       in map (\names => MkDraftRel (ParamArrays occ p h) h (map (\c => (occ, c)) names)
+                             (MkNonEmpty (MkDraftAccess ValuesScan [] visits []) []))
+              (paramColumns h)
     relOf _ _ _ _ _ (_, OtherRead what) = Left (FormNotPlanned what)
 
     ||| Partition the region into join problems of at most eight relations (Plan.Enumerate.partitionFences, its fences
@@ -690,9 +689,7 @@ planShape inp base facts vs (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (
 planShape inp base facts vs (OrderLimit r (ExactOrder ob lim) _) =
   case lim of
     Unlimited => planOrdered inp base facts vs r (Found ob) AllRows
-    LimitTo e => case spelled (exprSql inp.render e) of
-      Left why => Left why
-      Right x => planOrdered inp base facts vs r (Found ob) (FirstRows x)
+    LimitTo e => planOrdered inp base facts vs r (Found ob) (FirstRows (MkSpell [] (\st, _ => exprSql (MkSqlRender inp.catalogue st) e)))
 planShape _ _ _ _ (OrderLimit _ (NearestFirst _ _) _) = Left (FormNotPlanned "a nearest-first order")
 planShape _ _ _ _ (GroupBy _ _ _ _) = Left (FormNotPlanned "an aggregation")
 planShape _ _ _ _ (FacetUnion _ _ _ _) = Left (FormNotPlanned "a nested union")

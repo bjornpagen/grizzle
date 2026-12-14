@@ -9,6 +9,7 @@ module FrameProbes
 import Data.List
 import Data.List1
 import Data.Vect
+import Data.Fin
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Json
@@ -68,17 +69,25 @@ typeName (SendEnum _ _) = "enum"
 
 ||| The digest's SELECT over parameters $1..$n, each cast to its type: its value as hex.
 caseSql : List1 SendTy -> String
-caseSql ts =
-  let args = map (\(i, t) => ECast (EParam i) (sqlTypeOf names (sendScalar t))) (zip [0 .. length (forget ts)] (forget ts))
-      f = FnFramedSha256 ts in
-  case toVect (fnArity f) args of
-    Just v => "SELECT pg_catalog.encode(" ++ printExpr (scalarSql names f v) ++ ", 'hex')"
-    Nothing => assert_total (idris_crash "a case's arity is its types'")
+caseSql ts = over (length (forget ts))
+  where
+    -- $1 .. $n, in order.
+    fins : (n : Nat) -> List (Fin n)
+    fins Z = []
+    fins (S k) = FZ :: map FS (fins k)
+    over : (n : Nat) -> String
+    over n =
+      let args : List (SqlExpr n NotNull)
+          args = map (\(i, t) => ECast (EParam i) (sqlTypeOf names (sendScalar t))) (zip (fins n) (forget ts))
+          f = FnFramedSha256 ts in
+      case toVect (fnArity f) args of
+        Just v => "SELECT pg_catalog.encode(" ++ printExpr (scalarSql names f v) ++ ", 'hex')"
+        Nothing => assert_total (idris_crash "a case's arity is its types'")
 
 ||| The installed helper's CREATE FUNCTION, from its one definition (Scalar.Helpers).
 helperDdl : HelperDef -> String
 helperDdl d =
-  "CREATE FUNCTION " ++ printQual (helperName names d.helper) ++ "(" ++ joinBy ", " (map printType d.params) ++ ") RETURNS "
+  "CREATE FUNCTION " ++ printQual (helperName names d.helper) ++ "(" ++ joinBy ", " (toList (map printType d.params)) ++ ") RETURNS "
     ++ printType d.result ++ " LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS " ++ printTextLiteral (printSelect (helperSelect d))
 
 setup : List String

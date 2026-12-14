@@ -25,7 +25,7 @@ import Data.Vect
 
 ||| A history statement as the runtime's Statement: its content name, typed text, advice, parameter and column types.
 prepared : AdminStmt -> Json
-prepared (MkAdminStmt q ps cs) = statementJson (preparedStmt q noAdvice ps cs)
+prepared (MkAdminStmt ps q cs) = statementJson (preparedStmt q noAdvice ps cs)
 
 ||| The lock as the runtime's UtilityStatement: run as itself, never prepared.
 utility : UtilityStmt -> Json

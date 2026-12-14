@@ -19,7 +19,7 @@ import Grizzle.Scalar.Registry
 %default total
 
 -- The generated term of a column whose role is Computed.
-roleSql : {s : CheckedSchema} -> {r : Decl s DeclRelation} -> CatalogRender -> ColumnRole s r t -> Lookup (Outcome (SqlExpr NotNull))
+roleSql : {s : CheckedSchema} -> {r : Decl s DeclRelation} -> CatalogRender -> ColumnRole s r t -> Lookup (Outcome (SqlExpr 0 NotNull))
 roleSql render (Computed rt) = Found (rowTermSql render (storedHeading s r) rt.term rt.local)
 roleSql _ _ = Missing
 
@@ -27,7 +27,7 @@ roleSql _ _ = Missing
 ||| stored columns.
 export
 computedColumnSql : {s : CheckedSchema} -> {r : Decl s DeclRelation} -> CatalogRender -> (c : Column s r)
-                 -> Lookup (Outcome (SqlExpr NotNull))
+                 -> Lookup (Outcome (SqlExpr 0 NotNull))
 computedColumnSql render c = roleSql render (columnRole c)
 
 ||| The registry functions a relation's computed columns apply, every one at every depth (Logical.Computed's fnsOf over

@@ -2,6 +2,8 @@ module Grizzle.Sql.Print
 
 import Data.List
 import Data.List1
+import Data.Fin
+import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Base.Ascii
 import Grizzle.Base.Bytes
@@ -40,7 +42,7 @@ data Kw
   | KFormat | KFound | KFrom | KGet | KGreatest | KGroup | KHaving | KIf | KIn | KInsert | KInto | KIs | KIsolation
   | KJoin | KJson | KKey | KLateral | KLeast | KLevel | KLimit | KLocal | KLock | KLoop | KMaterialized | KMessage
   | KMode | KNew | KNfc | KNormalized | KNot | KNothing | KNowait | KNull | KOff | KOffset | KOld | KOn | KOnly
-  | KOperator | KOrder | KOrdinality | KPerform | KPgCatalog | KPgSnapshotXip | KPlanAdvice | KQuery | KRaise | KRead
+  | KOperator | KOrder | KOrdinality | KPerform | KPgCatalog | KPgSnapshotXip | KPlanAdvice | KPrepare | KQuery | KRaise | KRead
   | KRecord | KReturn | KReturning | KRollback | KRow | KRowCount | KSelect | KSessionUser | KSet | KSetConfig | KShare
   | KStacked | KStdin | KStrict | KTable | KThen | KTrue | KUnion | KUnnest | KUpdate | KUsing | KValue | KValues
   | KVector | KWhen | KWhere | KWith
@@ -219,6 +221,7 @@ kwText KPerform = "PERFORM"
 kwText KPgCatalog = "pg_catalog"
 kwText KPgSnapshotXip = "pg_snapshot_xip"
 kwText KPlanAdvice = "PLAN_ADVICE"
+kwText KPrepare = "PREPARE"
 kwText KQuery = "QUERY"
 kwText KRaise = "RAISE"
 kwText KRead = "READ"
@@ -843,11 +846,11 @@ settingLit s = esc (EscSetting s)
 
 -- `param i` is `$<i+1>` at its class: bare (an atom), or cast to its declared type (a cast) in a statement sent
 -- unprepared by type (printTypedBody).
-parameters (param : Nat -> (Sql, SqlPrec))
+parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
   mutual
 
     -- An expression at its own precedence, with the precedence it binds at.
-    expr : SqlExpr n -> (Sql, SqlPrec)
+    expr : SqlExpr p n -> (Sql, SqlPrec)
     expr (ELit l@(LitTyped _ _)) = (lit l, PCast)
     expr (ELit l@(LitBytes _)) = (lit l, PCast)
     expr (ELit l@(LitEmptyArray _)) = (lit l, PCast)
@@ -891,76 +894,76 @@ parameters (param : Nat -> (Sql, SqlPrec))
     expr (EIsNfc e) = (at PBetween e <~> kws [KIs, KNfc, KNormalized], PIs)
 
     -- An operand that must bind at least as tightly as `need`.
-    at : SqlPrec -> SqlExpr n -> Sql
+    at : SqlPrec -> SqlExpr p n -> Sql
     at need e = parenBelow need (expr e)
 
-    args : List (SqlExpr NotNull) -> List Sql
+    args : List (SqlExpr p NotNull) -> List Sql
     args [] = []
     args (e :: es) = fst (expr e) :: args es
 
-    whens : List (SqlExpr NotNull, SqlExpr NotNull) -> Sql
+    whens : List (SqlExpr p NotNull, SqlExpr p NotNull) -> Sql
     whens [] = neutral
     whens ((c, v) :: rest) = sp <+> kw KWhen <~> fst (expr c) <~> kw KThen <~> fst (expr v) <+> whens rest
 
-    orderItem : OrderItem -> Sql
+    orderItem : OrderItem p -> Sql
     orderItem (MkOrderItem e d) = sortKey e <+> dir d
 
     -- An integer constant in ORDER BY or GROUP BY is a column ordinal; written as a cast it is the constant.
-    sortKey : SqlExpr NotNull -> Sql
+    sortKey : SqlExpr p NotNull -> Sql
     sortKey (ELit (LitInt n)) = kw KCast <+> parens (STok (TInteger n) <~> kw KAs <~> builtin TInt8)
     sortKey e = fst (expr e)
 
-    sortKeys : List (SqlExpr NotNull) -> List Sql
+    sortKeys : List (SqlExpr p NotNull) -> List Sql
     sortKeys [] = []
     sortKeys (e :: es) = sortKey e :: sortKeys es
 
-    orderItems : List OrderItem -> List Sql
+    orderItems : List (OrderItem p) -> List Sql
     orderItems [] = []
     orderItems (o :: rest) = orderItem o :: orderItems rest
 
-    orderBy : List OrderItem -> Sql
+    orderBy : List (OrderItem p) -> Sql
     orderBy [] = neutral
     orderBy (o :: os) = sp <+> kws [KOrder, KBy] <~> commaSep (orderItem o :: orderItems os)
 
-    aggCall : AggCall -> Sql
+    aggCall : AggCall p -> Sql
     aggCall (AggUnary o q a os) = STok (TAgg o) <+> parens (quantifier q <+> fst (expr a) <+> orderBy os)
 
-    exprSql : SqlExpr NotNull -> Sql
+    exprSql : SqlExpr p NotNull -> Sql
     exprSql e = fst (expr e)
 
-    args1 : List1 (SqlExpr NotNull) -> List Sql
+    args1 : List1 (SqlExpr p NotNull) -> List Sql
     args1 (e ::: es) = exprSql e :: args es
 
-    item : SelectItem -> Sql
+    item : SelectItem p -> Sql
     item (SelectExpr e (Labelled l)) = exprSql e <~> kw KAs <~> ident l
     item (SelectExpr e DerivedLabel) = exprSql e
     item SelectStar = pu PStar
 
-    items1 : List1 SelectItem -> List Sql
+    items1 : List1 (SelectItem p) -> List Sql
     items1 (i ::: is) = item i :: items is
 
-    items : List SelectItem -> List Sql
+    items : List (SelectItem p) -> List Sql
     items [] = []
     items (i :: is) = item i :: items is
 
-    whereSql : WhereClause -> Sql
+    whereSql : WhereClause p -> Sql
     whereSql NoWhere = neutral
     whereSql (WhereExpr e) = sp <+> kw KWhere <~> exprSql e
 
-    valuesRows1 : List1 (List1 (SqlExpr NotNull)) -> List Sql
+    valuesRows1 : List1 (List1 (SqlExpr p NotNull)) -> List Sql
     valuesRows1 (r ::: rs) = valuesRow r :: valuesRows rs
 
-    valuesRow : List1 (SqlExpr NotNull) -> Sql
+    valuesRow : List1 (SqlExpr p NotNull) -> Sql
     valuesRow r = parens (commaSep (args1 r))
 
-    valuesRows : List (List1 (SqlExpr NotNull)) -> List Sql
+    valuesRows : List (List1 (SqlExpr p NotNull)) -> List Sql
     valuesRows [] = []
     valuesRows (r :: rs) = valuesRow r :: valuesRows rs
 
     ------------------------------------------------------------------------------------------------------------------------
     -- FROM lists and SELECT blocks
 
-    fromItem : FromItem -> Sql
+    fromItem : FromItem p -> Sql
     fromItem (FromTable t a) = qual t <~> kw KAs <~> ident a
     fromItem (FromCte c a) = ident c <~> kw KAs <~> ident a
     fromItem (FromSubquery l q a) = lateral l <+> parens (selectWith q) <~> kw KAs <~> ident a
@@ -974,20 +977,20 @@ parameters (param : Nat -> (Sql, SqlPrec))
     fromItem (FromJoin k l r) = fromItem l <+> joinSql k (joinRight r)
 
     -- A join's right side is parenthesized when it is itself a join, so joins associate as the AST states.
-    joinRight : FromItem -> Sql
+    joinRight : FromItem p -> Sql
     joinRight (FromJoin k l r) = parens (fromItem l <+> joinSql k (joinRight r))
     joinRight r = fromItem r
 
-    joinSql : JoinKind -> Sql -> Sql
+    joinSql : JoinKind p -> Sql -> Sql
     joinSql (InnerJoin on) r = sp <+> kw KJoin <~> r <~> kw KOn <~> exprSql on
     joinSql CrossJoin r = sp <+> kws [KCross, KJoin] <~> r
 
     -- A FROM (or USING) list under its keyword, or nothing.
-    fromSql : Kw -> List FromItem -> Sql
+    fromSql : Kw -> List (FromItem p) -> Sql
     fromSql _ [] = neutral
     fromSql k fs = sp <+> kw k <~> commaSep (fromItems fs)
 
-    fromItems : List FromItem -> List Sql
+    fromItems : List (FromItem p) -> List Sql
     fromItems [] = []
     fromItems (f :: fs) = fromItem f :: fromItems fs
 
@@ -995,58 +998,58 @@ parameters (param : Nat -> (Sql, SqlPrec))
     distinct SelectAll = neutral
     distinct SelectDistinctAll = kw KDistinct <+> sp
 
-    groupSql : List (SqlExpr NotNull) -> Sql
+    groupSql : List (SqlExpr p NotNull) -> Sql
     groupSql [] = neutral
     groupSql es = sp <+> kws [KGroup, KBy] <~> commaSep (sortKeys es)
 
-    havingSql : HavingClause -> Sql
+    havingSql : HavingClause p -> Sql
     havingSql NoHaving = neutral
     havingSql (HavingExpr e) = sp <+> kw KHaving <~> exprSql e
 
-    core : SelectCore -> Sql
+    core : SelectCore p -> Sql
     core (MkSelectCore d is fr wh gb hv) =
       kw KSelect <~> distinct d <+> commaSep (items1 is) <+> fromSql KFrom fr <+> whereSql wh
         <+> groupSql gb <+> havingSql hv
 
-    selectBody : SelectBody -> Sql
+    selectBody : SelectBody p -> Sql
     selectBody (BodySingle c) = core c
     selectBody (BodyUnion kind c (d ::: ds)) =
       sepBy (sp <+> (case kind of { UnionDistinct => kw KUnion; UnionAll => kws [KUnion, KAll] }) <+> sp)
         (core c :: core d :: cores ds)
 
-    cores : List SelectCore -> List Sql
+    cores : List (SelectCore p) -> List Sql
     cores [] = []
     cores (c :: cs) = core c :: cores cs
 
-    limitSql : LimitClause -> Sql
+    limitSql : LimitClause p -> Sql
     limitSql NoLimit = neutral
     limitSql (LimitExpr e) = sp <+> kw KLimit <~> exprSql e
 
     ------------------------------------------------------------------------------------------------------------------------
     -- WITH lists and data-changing statements (recursive through CTE bodies, which may hold their own WITH)
 
-    returning : ReturningClause -> Sql
+    returning : ReturningClause p -> Sql
     returning NoReturning = neutral
     returning (ReturningItems DefaultReturningAliases is) = sp <+> kw KReturning <~> commaSep (items1 is)
     returning (ReturningItems (CustomReturningAliases o n) is) =
       sp <+> kws [KReturning, KWith]
         <~> parens (commaSep [kws [KOld, KAs] <~> ident o, kws [KNew, KAs] <~> ident n]) <~> commaSep (items1 is)
 
-    rowsReturning : RowsReturning -> Sql
+    rowsReturning : RowsReturning p -> Sql
     rowsReturning NoRowsReturned = neutral
     rowsReturning (ReturningRows is) = sp <+> kw KReturning <~> commaSep (items1 is)
 
-    setSql : SetAssign -> Sql
+    setSql : SetAssign p -> Sql
     setSql (MkSetAssign c e) = assign (ident c) (exprSql e)
 
-    sets1 : List1 SetAssign -> List Sql
+    sets1 : List1 (SetAssign p) -> List Sql
     sets1 (x ::: xs) = setSql x :: setSqls xs
 
-    setSqls : List SetAssign -> List Sql
+    setSqls : List (SetAssign p) -> List Sql
     setSqls [] = []
     setSqls (x :: xs) = setSql x :: setSqls xs
 
-    onConflict : OnConflict -> Sql
+    onConflict : OnConflict p -> Sql
     onConflict NoConflict = neutral
     onConflict (ConflictNothing t) = sp <+> kws [KOn, KConflict] <~> conflictTarget t <~> kws [KDo, KNothing]
     onConflict (ConflictUpdate t ss wh) =
@@ -1054,47 +1057,47 @@ parameters (param : Nat -> (Sql, SqlPrec))
         <+> whereSql wh
     onConflict (ConflictDoSelect t k) = sp <+> kws [KOn, KConflict] <~> conflictTarget t <+> doSelect k
 
-    source : InsertSource -> Sql
+    source : InsertSource p -> Sql
     source (InsertValues rs) = kw KValues <~> commaSep (valuesRows1 rs)
     source (InsertSelect q) = selectWith q
 
-    dmlWhere : DmlWhere -> Sql
+    dmlWhere : DmlWhere p -> Sql
     dmlWhere DmlNoWhere = neutral
     dmlWhere (DmlWhereExpr e) = sp <+> kw KWhere <~> exprSql e
 
-    bodyWith : SqlBody -> Sql
+    bodyWith : SqlBody p -> Sql
     bodyWith (BodySelect q) = selectWith q
     bodyWith (BodyInsert q) = insertWith q
     bodyWith (BodyUpdate q) = updateWith q
     bodyWith (BodyDelete q) = deleteWith q
 
-    cte : Cte -> Sql
+    cte : Cte p -> Sql
     cte (MkCte n cs m b) = ident n <+> colAliases cs <~> kw KAs <~> mat m <+> parens (bodyWith b)
 
-    ctes : List Cte -> List Sql
+    ctes : List (Cte p) -> List Sql
     ctes [] = []
     ctes (c :: cs) = cte c :: ctes cs
 
-    withSql : List Cte -> Sql
+    withSql : List (Cte p) -> Sql
     withSql [] = neutral
     withSql (c :: cs) = kw KWith <~> commaSep (cte c :: ctes cs) <+> sp
 
-    insertWith : InsertStmt -> Sql
+    insertWith : InsertStmt p -> Sql
     insertWith (MkInsertStmt cs t a cols src oc ret) =
       withSql cs <+> kws [KInsert, KInto] <~> qual t <~> kw KAs <~> ident a <~> parens (identList (forget cols))
         <~> source src <+> onConflict oc <+> rowsReturning ret
 
-    updateWith : UpdateStmt -> Sql
+    updateWith : UpdateStmt p -> Sql
     updateWith (MkUpdateStmt cs t a ss fr wh ret) =
       withSql cs <+> kw KUpdate <~> qual t <~> kw KAs <~> ident a <~> kw KSet
         <~> commaSep (sets1 ss) <+> fromSql KFrom fr <+> dmlWhere wh <+> returning ret
 
-    deleteWith : DeleteStmt -> Sql
+    deleteWith : DeleteStmt p -> Sql
     deleteWith (MkDeleteStmt cs t a us wh ret) =
       withSql cs <+> kws [KDelete, KFrom] <~> qual t <~> kw KAs <~> ident a <+> fromSql KUsing us
         <+> dmlWhere wh <+> rowsReturning ret
 
-    selectWith : SelectStmt -> Sql
+    selectWith : SelectStmt p -> Sql
     selectWith (MkSelectStmt cs b os l o) =
       withSql cs <+> selectBody b <+> orderBy os <+> limitSql l <+> offset o
 
@@ -1103,43 +1106,40 @@ parameters (param : Nat -> (Sql, SqlPrec))
 
 -- `$<i+1>`, its type the context's (a PL/pgSQL body's named parameters).
 export
-dollar : Nat -> Sql
-dollar i = pu PDollar <+> nat (S i)
+dollar : Fin p -> Sql
+dollar i = pu PDollar <+> nat (S (finToNat i))
 
-bare : Nat -> (Sql, SqlPrec)
+bare : Fin p -> (Sql, SqlPrec)
 bare i = (dollar i, PAtom)
 
 -- `$<i+1>::<type>`, its type its statement's parameter i's.
-typed : List SqlType -> Nat -> (Sql, SqlPrec)
-typed ts i = case inBounds i ts of
-  Yes ok => (castTo (dollar i) (index i ts), PCast)
-  No _ => bare i
+typed : Vect p SqlType -> Fin p -> (Sql, SqlPrec)
+typed ts i = (castTo (dollar i) (index i ts), PCast)
 
 export
-printSelect : SelectStmt -> String
+printSelect : SelectStmt p -> String
 printSelect q = render (selectWith bare q)
 
 ||| A statement's text as the extended protocol sends it, with no parameter types (node-pg's Parse states none): each
-||| `$n` cast to its parameter's type, so the server infers nothing (an `unnest($1)` of an untyped array is 42725). A
-||| parameter past the list is bare; Emit.Codecs' preparedOf refuses any statement whose parameters and types differ
-||| in number, so a program's statement casts every one.
+||| `$n` cast to its parameter's type, so the server infers nothing (an `unnest($1)` of an untyped array is 42725): the
+||| body states only its own parameters, each typed.
 export
-printTypedBody : List SqlType -> SqlBody -> String
+printTypedBody : Vect p SqlType -> SqlBody p -> String
 printTypedBody ts b = render (bodyWith (typed ts) b)
 
 ||| A query's or data-changing statement's text (a CTE's, a PL/pgSQL statement's).
 export
-printBody : SqlBody -> String
+printBody : SqlBody p -> String
 printBody b = render (bodyWith bare b)
 
 ||| An expression's text. Only NOT NULL expressions print.
 export
-printExpr : SqlExpr NotNull -> String
+printExpr : SqlExpr p NotNull -> String
 printExpr e = render (exprSql bare e)
 
 ||| An expression's tokens, for a statement another printer writes around it (a CHECK, an index's predicate).
 export
-exprOf : SqlExpr NotNull -> Sql
+exprOf : SqlExpr p NotNull -> Sql
 exprOf = exprSql bare
 
 lockMode : TableLockMode -> Sql
@@ -1156,7 +1156,7 @@ access : TxAccessMode -> Sql
 access ReadOnly = sp <+> kws [KRead, KOnly]
 access ReadWrite = neutral
 
-stmt : SqlStmt -> Sql
+stmt : SqlStmt p -> Sql
 stmt (StmtSelect q) = selectWith bare q
 stmt (StmtInsert q) = insertWith bare q
 stmt (StmtUpdate q) = updateWith bare q
@@ -1166,18 +1166,21 @@ stmt StmtCommit = kw KCommit
 stmt StmtRollback = kw KRollback
 stmt (StmtCopyFromStdin t cs) =
   kw KCopy <~> qual t <~> parens (identList (forget cs)) <~> kws [KFrom, KStdin] <~> parens (kws [KFormat, KBinary])
+stmt (StmtPrepare n ts b) =
+  kw KPrepare <~> ident n <+> (case ts of { [] => neutral; _ => parens (commaSep (toList (map sqlType ts))) })
+    <~> kw KAs <~> bodyWith (typed ts) b
 stmt (StmtExplainExecute a n ls) =
   kw KExplain
     <~> parens (commaSep (kws [KCosts, KOff] :: kws [KFormat, KJson]
           :: (case a of { ExplainPlain => []; ExplainWithAdvice => [kw KPlanAdvice] })))
-    <~> kw KExecute <~> ident n <+> (case ls of { [] => neutral; _ => parens (commaSep (map lit ls)) })
+    <~> kw KExecute <~> ident n <+> (case ls of { [] => neutral; _ => parens (commaSep (toList (map lit ls))) })
 stmt (StmtLockTable ts m w) =
   kws [KLock, KTable] <~> commaSep (map qual (forget ts)) <~> kw KIn <~> lockMode m <~> kw KMode
     <+> (case w of { Wait => neutral; NoWait => sp <+> kw KNowait })
 
 ||| A top statement's text. A transaction is READ COMMITTED, stated (no other isolation can be written).
 export
-printSql : SqlStmt -> String
+printSql : SqlStmt p -> String
 printSql s = render (stmt s)
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -1197,7 +1200,7 @@ deeper = map (\l => MkLine (S (depth l)) (text l))
 
 -- The lines, each its tabs, its text and its newline.
 block : List Line -> Sql
-block = concatMap (\l => concat (replicate (S (depth l)) (STok TTab)) <+> text l <+> STok TNewline)
+block = concatMap (\l => concat (Data.List.replicate (S (depth l)) (STok TTab)) <+> text l <+> STok TNewline)
 
 export
 nl : Sql
@@ -1207,11 +1210,11 @@ endIf : List Line
 endIf = line (kws [KEnd, KIf] <+> semi)
 
 export
-selectSql : SelectStmt -> Sql
+selectSql : SelectStmt p -> Sql
 selectSql = selectWith bare
 
 export
-bodySql : SqlBody -> Sql
+bodySql : SqlBody p -> Sql
 bodySql = bodyWith bare
 
 adviceLine : Advice -> List Line
@@ -1220,35 +1223,35 @@ adviceLine a = line (kws [KSet, KLocal] <~> STok (TSettingName PlanAdvice) <~> o
 ||| A body's own WITH list, lifted to the top of the statement that wraps it, and the body without it. PostgreSQL
 ||| runs a data-changing WITH entry only in the outermost statement, never inside a FROM item or another WITH, so a
 ||| body the function wraps keeps its WITH outside the wrapping.
-record Lifted where
+record Lifted (ar : Nat) where
   constructor MkLifted
-  liftedCtes : List Cte
-  core : SqlBody
+  liftedCtes : List (Cte ar)
+  core : SqlBody ar
 
-lift : SqlBody -> Lifted
+lift : SqlBody ar -> Lifted ar
 lift (BodySelect (MkSelectStmt cs b os l o)) = MkLifted cs (BodySelect (MkSelectStmt [] b os l o))
 lift (BodyInsert (MkInsertStmt cs t a cols src oc ret)) = MkLifted cs (BodyInsert (MkInsertStmt [] t a cols src oc ret))
 lift (BodyUpdate (MkUpdateStmt cs t a ss fr wh ret)) = MkLifted cs (BodyUpdate (MkUpdateStmt [] t a ss fr wh ret))
 lift (BodyDelete (MkDeleteStmt cs t a us wh ret)) = MkLifted cs (BodyDelete (MkDeleteStmt [] t a us wh ret))
 
 ||| The lifted WITH list followed by the wrapper's own named bodies.
-withLifted : Lifted -> List Sql -> Sql
+withLifted : Lifted ar -> List Sql -> Sql
 withLifted (MkLifted [] _) [] = neutral
 withLifted (MkLifted cs _) extra = kw KWith <~> commaSep (ctes bare cs ++ extra) <+> sp
 
 -- `__c AS (<body>)`, the lifted body as the wrapper's own WITH entry.
-asC : Lifted -> Sql
+asC : Lifted ar -> Sql
 asC l = local LocalC <~> kw KAs <~> parens (bodySql (core l))
 
 ||| Every row of a SELECT, counted into `target`: the whole query runs, as PERFORM would run it.
-countInto : Sql -> SelectStmt -> List Line
+countInto : Sql -> SelectStmt ar -> List Line
 countInto target q =
   let l = lift (BodySelect q) in
   line (withLifted l [] <+> kw KSelect <~> kw KCount <+> parens (pu PStar) <~> kw KInto <~> target <~> kw KFrom
     <~> parens (bodySql (core l)) <~> kw KAs <~> local LocalC <+> semi)
 
 ||| The rows a body returns, appended to the array `v` of `t`.
-appendInto : SqlIdent -> QualIdent -> SqlBody -> List Line
+appendInto : SqlIdent -> QualIdent -> SqlBody ar -> List Line
 appendInto v t s =
   let l = lift s in
   line (withLifted l [asC l] <+> kw KSelect <~> ident v <~> op OpConcat
@@ -1256,7 +1259,7 @@ appendInto v t s =
       <~> kw KFrom <~> local LocalC)
     <~> kw KInto <~> ident v <+> semi)
 
-runLines : SqlBody -> Capture -> List Line
+runLines : SqlBody ar -> Capture -> List Line
 runLines (BodySelect q) NoCapture = countInto (local LocalDiscard) q
 runLines s NoCapture = line (bodySql s <+> semi)
 runLines s (AppendRows v t) = appendInto v t s
@@ -1278,7 +1281,7 @@ orEmpty : Sql -> Sql
 orEmpty x = kw KCoalesce <+> parens (commaSep [x, plain PlainEmptyArray])
 
 -- A probe's violating keys gathered into __keys, each its key columns' composite text.
-keysInto : List1 SqlIdent -> SelectStmt -> Advice -> List Line
+keysInto : List1 SqlIdent -> SelectStmt ar -> Advice -> List Line
 keysInto ks v a =
   adviceLine a
     ++ line (kw KSelect <~> orEmpty (keySet (keyRow LocalV ks)) <~> kw KInto <~> local LocalKeys <~> kw KFrom
@@ -1306,23 +1309,23 @@ refuseAny keys state c =
     ++ deeper (raiseKeys state c keys)
     ++ endIf
 
-checkLines : CheckSpec -> List Line
+checkLines : CheckSpec ar -> List Line
 checkLines (MkCheckSpec st c ks v a) = keysInto ks v a ++ refuseAny LocalKeys (checkSqlstate st) c
 
-lockReadLines : LockRead -> List Line
+lockReadLines : LockRead ar -> List Line
 lockReadLines r = adviceLine (advice r) ++ appendInto (into r) (rowType r) (BodySelect (query r))
 
-isNative : PlStmt -> Bool
+isNative : PlStmt ar -> Bool
 isNative (PlNative _ _ _ _) = True
 isNative _ = False
 
-isKeyed : PlStmt -> Bool
+isKeyed : PlStmt ar -> Bool
 isKeyed (PlKeyed _ _ _ _ _) = True
 isKeyed _ = False
 
 -- An update or delete by key: its statement run once, the keys of each reason gathered (each a set, sorted), then the
 -- unheld keys' refusal, then the doubled keys'.
-keyedLines : SqlBody -> SqlIdent -> List1 SqlIdent -> SqlIdent -> List Line
+keyedLines : SqlBody ar -> SqlIdent -> List1 SqlIdent -> SqlIdent -> List Line
 keyedLines b r ks c =
   let l = lift b
       gather = \n => orEmpty (keySet (keyRow LocalC ks) <~> kw KFilter
@@ -1334,7 +1337,7 @@ keyedLines b r ks c =
 
 -- A natively checked statement's block: the statement, and on one of its refusals' conditions, the refusal naming the
 -- raised constraint (IF on the first, ELSIF on each after); any other constraint's error re-raised as it came.
-nativeLines : List Line -> List1 NativeRefusal -> List Line
+nativeLines : List Line -> List1 (NativeRefusal ar) -> List Line
 nativeLines run (r ::: rs) =
   line (kw KBegin)
     ++ deeper run
@@ -1346,11 +1349,11 @@ nativeLines run (r ::: rs) =
     ++ deeper (line (kw KRaise <+> semi))
     ++ line (kw KEnd <+> semi)
   where
-    arm : Kw -> NativeRefusal -> List Line
+    arm : Kw -> NativeRefusal ar -> List Line
     arm k (MkNativeRefusal cond c ks v a) =
       deeper (line (kw k <~> assign (local LocalConstraint) (esc (EscIdent c)) <~> kw KThen))
         ++ deeper (deeper (keysInto ks v a ++ raiseKeys (conditionSqlstate cond) c LocalKeys))
-stmtLines : PlStmt -> List Line
+stmtLines : PlStmt ar -> List Line
 stmtLines (PlRun a s c) = adviceLine a ++ runLines s c
 stmtLines (PlUpdateOldNew a u m o p n) =
   let l = lift (BodyUpdate u)
@@ -1391,7 +1394,7 @@ declLines : (SqlIdent, SqlType) -> List Line
 declLines (v, t@(TyArray _)) = line (ident v <~> sqlType t <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
 declLines (v, t) = line (ident v <~> sqlType t <+> semi)
 
-resultLines : PlResult -> List Line
+resultLines : PlResult ar -> List Line
 resultLines ReturnsNothing = line (kw KReturn <+> semi)
 resultLines (ReturnsRow vs t) =
   line (kw KReturn <~> castTo (kw KRow <+> parens (commaSep (map ident vs ++ [catalogFn FnPgCurrentXactId <+> parens neutral])))
@@ -1426,7 +1429,7 @@ guardLines (MkRowsGuard (a ::: as)) = concatMap (arrayGuard a) (a :: as)
 ||| A PL/pgSQL body, `DECLARE … BEGIN … END`: the claims entry and the READ COMMITTED guard (SQLSTATE 25Z01) first,
 ||| then the lock statement, the statements, each under its own advice, the set-wise checks, and the result.
 export
-fnBodySql : FnBody lockEv dp -> Sql
+fnBodySql : FnBody lockEv dp ar -> Sql
 fnBodySql (MkFnBody ds gs rs lk ss cs res) =
   kw KDeclare <+> nl
     <+> block (line (local LocalKeys <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
@@ -1452,7 +1455,7 @@ fnBodySql (MkFnBody ds gs rs lk ss cs res) =
     <+> kw KEnd
 
 export
-printFnBody : FnBody lockEv dp -> String
+printFnBody : FnBody lockEv dp ar -> String
 printFnBody b = render (fnBodySql b)
 
 raiseLines : InternalRaise -> List Line
@@ -1461,7 +1464,7 @@ raiseLines r =
                       , assign (kw KConstraint) (esc (EscIdent (spell (Fixed (raiseConstraint r)))))
                       , assign (kw KMessage) (esc (EscRaiseMessage r)) ]))
 
-unlessLines : InternalRaise -> SelectStmt -> List Line
+unlessLines : InternalRaise -> SelectStmt 0 -> List Line
 unlessLines r q = line (kws [KIf, KNot, KExists] <~> parens (selectSql q) <~> kw KThen) ++ raiseLines r ++ endIf
 
 ||| A refusing internals function's PL/pgSQL body, `BEGIN … END`: its statements, each raise `RAISE EXCEPTION USING
