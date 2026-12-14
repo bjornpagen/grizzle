@@ -34,7 +34,6 @@ import {
 	expr,
 	type FieldType,
 	type Field,
-	type Free,
 	type Heading,
 	type HeadingOf,
 	headingOf,
@@ -46,6 +45,7 @@ import {
 	type Lowering,
 	lowers,
 	type Member,
+	type Order,
 	memberPlacement,
 	memberReading,
 	type Placement,
@@ -106,19 +106,19 @@ export const volatile: Volatility = { volatility: "volatile" }
 // ---------------------------------------------------------------------------------------------------------------
 // Named types
 
-export interface Refinement<N extends string, V>
-	extends FieldType<readonly ["refinement", N]>, Decl {
+export interface Refinement<N extends string, B extends Ty, V>
+	extends FieldType<readonly ["refinement", N, B]>, Decl {
 	readonly name: N
 	/** The literal of `value`, of the refinement type: `V` is its base's literal type (a pattern's inferred text type). */
-	readonly of: (value: V) => Valued<readonly ["refinement", N]>
+	readonly of: (value: V) => Valued<readonly ["refinement", N, B]>
 }
 
-export interface Enumeration<N extends string, Vs extends string> extends Decl {
+export interface Enumeration<N extends string, Vs extends string, O extends Order> extends Decl {
 	readonly name: N
 	/** Each value of the enumerated type, by its name: `Kind.value.element`. */
-	readonly value: { readonly [V in Vs]: Valued<readonly ["enum", N]> }
+	readonly value: { readonly [V in Vs]: Valued<readonly ["enum", N, O]> }
 	/** One value of the enumerated type, as an attribute's type. */
-	readonly one: FieldType<readonly ["enum", N]>
+	readonly one: FieldType<readonly ["enum", N, O]>
 	/** A set of its values, as an attribute's type. */
 	readonly set: FieldType<readonly ["set", N]>
 }
@@ -127,12 +127,14 @@ export interface Sum<N extends string> extends FieldType<readonly ["sum", N]>, D
 	readonly name: N
 }
 
-const refinementOf = <const N extends string, V>(
+const refinementOf = <const N extends string, B extends Ty, V>(
 	span: SourceSpan,
 	name: N,
-	base: FieldType<Ty> & Literals<V>,
-	check: { readonly kind: "none" } | { readonly kind: "check"; readonly predicate: Expr<Bool, never> }
-): Refinement<N, V> => {
+	base: FieldType<B> & Literals<B, V>,
+	check:
+		| { readonly kind: "none" }
+		| { readonly kind: "check"; readonly predicate: Expr<Bool, never> }
+): Refinement<N, B, V> => {
 	const decl = declInfo(
 		"refinement",
 		typePlacement,
@@ -155,7 +157,7 @@ const refinementOf = <const N extends string, V>(
 		}))
 	)
 	const ref: Decl = { decl }
-	const ty: readonly ["refinement", N] = ["refinement", name]
+	const ty: readonly ["refinement", N, B] = ["refinement", name, base.ty]
 	return {
 		name,
 		decl,
@@ -170,28 +172,28 @@ const refinementOf = <const N extends string, V>(
 }
 
 /** `g.refinement("UserId", g.str.matching(...))`: a type of its base's values, named. */
-export const refinement = <const N extends string, V>(
+export const refinement = <const N extends string, B extends Ty, V>(
 	name: N,
-	base: FieldType<Ty> & Literals<V>
-): Refinement<N, V> => refinementOf(here(), name, base, { kind: "none" })
+	base: FieldType<B> & Literals<B, V>
+): Refinement<N, B, V> => refinementOf(here(), name, base, { kind: "none" })
 
-/** A refinement whose values also meet `check`, a predicate over the value. */
-export const checkedRefinement = <const N extends string, V>(
+/** A refinement whose values also meet `check`, a predicate over the value, a term of its base's type. */
+export const checkedRefinement = <const N extends string, B extends Ty, V>(
 	name: N,
-	base: FieldType<Ty> & Literals<V>,
-	check: (value: Expr<Free, never>) => Expr<Bool, never>
-): Refinement<N, V> =>
+	base: FieldType<B> & Literals<B, V>,
+	check: (value: Expr<B, never>) => Expr<Bool, never>
+): Refinement<N, B, V> =>
 	refinementOf(here(), name, base, {
 		kind: "check",
-		predicate: check(leaf(["free"], { kind: "value" }))
+		predicate: check(leaf(base.ty, { kind: "value" }))
 	})
 
-const enumerationOf = <const N extends string, const Vs extends string>(
+const enumerationOf = <const N extends string, const Vs extends string, O extends Order>(
 	span: SourceSpan,
 	name: N,
 	values: readonly [Vs, ...Array<Vs>],
-	order: "ordered" | "unordered"
-): Enumeration<N, Vs> => {
+	order: O
+): Enumeration<N, Vs, O> => {
 	const [first, ...rest] = values
 	const decl = declInfo(
 		"enumeration",
@@ -206,11 +208,20 @@ const enumerationOf = <const N extends string, const Vs extends string>(
 		),
 		lowers((l) => ({
 			kind: "enumeration",
-			node: l.spanned({ name, values: { kind: order, values: [first, ...rest] } }, span)
+			node: l.spanned(
+				{
+					name,
+					values:
+						order === "ordered"
+							? { kind: "ordered", values: [first, ...rest] }
+							: { kind: "unordered", values: [first, ...rest] }
+				},
+				span
+			)
 		}))
 	)
 	const ref: Decl = { decl }
-	const ty: readonly ["enum", N] = ["enum", name]
+	const ty: readonly ["enum", N, O] = ["enum", name, order]
 	return {
 		name,
 		decl,
@@ -234,13 +245,13 @@ const enumerationOf = <const N extends string, const Vs extends string>(
 export const enumeration = <const N extends string, const Vs extends string>(
 	name: N,
 	values: readonly [Vs, ...Array<Vs>]
-): Enumeration<N, Vs> => enumerationOf(here(), name, values, "ordered")
+): Enumeration<N, Vs, "ordered"> => enumerationOf(here(), name, values, "ordered")
 
 /** An enumerated type whose values have no order. */
 export const unorderedEnumeration = <const N extends string, const Vs extends string>(
 	name: N,
 	values: readonly [Vs, ...Array<Vs>]
-): Enumeration<N, Vs> => enumerationOf(here(), name, values, "unordered")
+): Enumeration<N, Vs, "unordered"> => enumerationOf(here(), name, values, "unordered")
 
 /** A sum type: one of its arms, each its tag and attributes. */
 export const sum = <const N extends string>(
@@ -256,7 +267,12 @@ export const sum = <const N extends string>(
 		span,
 		[
 			...Object.values(arms).flatMap((fields) => Object.values(fields).flatMap((t) => t.refusals)),
-			...refusedWhen(entries.kind === "empty", "GZ0101", span, `sum type ${name} needs at least one arm`)
+			...refusedWhen(
+				entries.kind === "empty",
+				"GZ0101",
+				span,
+				`sum type ${name} needs at least one arm`
+			)
 		],
 		entries.kind === "nonEmpty"
 			? lowers((l) => {
@@ -550,7 +566,11 @@ export const derivedRelation = <const N extends string, LN extends string, Tags 
 }
 
 /** A derived relation whose key its author states, among the keys its body proves. */
-export const derivedRelationKeyed = <const N extends string, LN extends string, Tags extends object>(
+export const derivedRelationKeyed = <
+	const N extends string,
+	LN extends string,
+	Tags extends object
+>(
 	name: N,
 	layer: ReadLayer<LN>,
 	body: RuleBody<LN, Record<never, never>, Tags>,
@@ -736,11 +756,11 @@ export const fn = <const N extends string, const A extends Heading, T extends Ty
 			const terms: ReadonlyArray<Expr<Ty, string>> = Object.values(given)
 			return readingAs(
 				expr(
-				returns.ty,
-				(l) => ({ kind: "call", function: l.ref(decl), args: argumentsOf(args, given, l) }),
-				terms,
-				[],
-				[]
+					returns.ty,
+					(l) => ({ kind: "call", function: l.ref(decl), args: argumentsOf(args, given, l) }),
+					terms,
+					[],
+					[]
 				)
 			)
 		}
@@ -748,7 +768,11 @@ export const fn = <const N extends string, const A extends Heading, T extends Ty
 }
 
 /** A PostgreSQL function returning tuples of `returns`, at most `rows` (at least 1) per call. */
-export const relationFn = <const N extends string, const A extends Heading, const H extends Heading>(
+export const relationFn = <
+	const N extends string,
+	const A extends Heading,
+	const H extends Heading
+>(
 	name: N,
 	args: A,
 	returns: H,
@@ -851,13 +875,7 @@ export const claims = <const N extends string, const C extends Heading>(
 				([attribute, t]) =>
 					[
 						attribute,
-						expr(
-							t.ty,
-							(l) => ({ kind: "claim", claims: l.ref(decl), attribute }),
-							[],
-							[],
-							[]
-						)
+						expr(t.ty, (l) => ({ kind: "claim", claims: l.ref(decl), attribute }), [], [], [])
 					] as const
 			)
 		)
@@ -894,7 +912,9 @@ const constraintValue = (
 	)
 })
 
-const always = (rule: (l: Lower) => D.ConstraintRule): Lowering<(l: Lower) => D.ConstraintRule> => ({
+const always = (
+	rule: (l: Lower) => D.ConstraintRule
+): Lowering<(l: Lower) => D.ConstraintRule> => ({
 	kind: "lowers",
 	lower: () => rule
 })
@@ -919,7 +939,9 @@ export const overlap = <T extends Ty, K extends string>(
 export type SideTerm = Field<Ty, string> | ShiftedTerm<Ty>
 
 /** The tags of a side's terms, in order. */
-export type TagsOfTerms<Ts> = { readonly [I in keyof Ts]: Ts[I] extends { readonly ty: infer T } ? T : never }
+export type TagsOfTerms<Ts> = {
+	readonly [I in keyof Ts]: Ts[I] extends { readonly ty: infer T } ? T : never
+}
 
 /** A relation's tuples meeting a selection: what a side reads. */
 export interface Selected<H extends Heading> {
@@ -988,11 +1010,18 @@ export const key = (name: string, disclosure: Disclosure, side: AnySide): Constr
 		memberPlacement,
 		here(),
 		side.refusals,
-		thenLower(sideLower(side), (_, s) => (l: Lower): D.ConstraintRule => ({ kind: "key", side: s(l) }))
+		thenLower(sideLower(side), (_, s) => (l: Lower): D.ConstraintRule => ({
+			kind: "key",
+			side: s(l)
+		}))
 	)
 
 /** An inclusion dependency: every tuple of `from`'s terms is one of `to`'s, term by term of one type. */
-export const inclusion = <HF extends Heading, HT extends Heading, const Tys extends ReadonlyArray<Ty>>(
+export const inclusion = <
+	HF extends Heading,
+	HT extends Heading,
+	const Tys extends ReadonlyArray<Ty>
+>(
 	name: string,
 	disclosure: Disclosure,
 	from: Side<HF, Tys>,
@@ -1206,7 +1235,13 @@ export const schema = <const Rs extends ReadonlyArray<AnyRelation>>(
 	relations: Rs,
 	statements: ReadonlyArray<Member>
 ): Layer<NamesOf<Rs>> =>
-	layerValue(name, [], relations, statements, relations.map((r): NamesOf<Rs> => r.name))
+	layerValue(
+		name,
+		[],
+		relations,
+		statements,
+		relations.map((r): NamesOf<Rs> => r.name)
+	)
 
 /** A layer over `bases` (at least one): its rules read its own relations and every base's. */
 export const layer = <

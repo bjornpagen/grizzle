@@ -23,6 +23,8 @@
 		// The cluster configuration, which the testing library's toolchain-pg reads by its path.
 		"pg.config.ts",
 		"test/**/*.test.ts",
+		// The scalar catalogue's compile-fail register, which the typecheck alone runs.
+		"test/unit/schema/catalogue.types.ts",
 		"packages/edge/test/**/*.test.ts",
 		// A generated module is an app's entry: the hand-written one the runtime's tests and the stub engine read.
 		"packages/run/test/fixtures/web.schema.g.js",

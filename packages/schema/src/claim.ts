@@ -33,3 +33,11 @@ export const allReadingAs = <V extends string>(
  * Array.map forget.
  */
 export const recordAs = <R>(record: object): R => record as R
+
+/**
+ * The fourth: a catalogue function's result (index.ts `apply`) is of the tag its TypeScript signature computes (the
+ * registry's result type, ArithResult, WidthOf), which the function also computes at run time from its arguments'
+ * tags; a signature generic in its arguments' tags cannot see that the two computations agree, so it is stated here.
+ */
+export const resultAs = <T extends Ty, V extends string>(e: Expr<Ty, string>): Expr<T, V> =>
+	e as Expr<T, V>

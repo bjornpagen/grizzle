@@ -21,19 +21,24 @@ export interface Refusal {
 	readonly message: string
 }
 
+/** Whether an enumeration's values are ordered as listed (`g.enumeration`) or not (`g.unorderedEnumeration`). */
+export type Order = "ordered" | "unordered"
+
 /**
- * A type tag: a primitive, a named type by its declared name (a refinement, a sum, one value of an enumeration or a
- * set of its values), a range, or `free` for a term only the engine types. A named type's tag holds the literal its
- * declaration was given, so two refinements of text are two types, and no layer: a type is placed in the layer its
- * readers reach it from (desc-of.ts).
+ * A type tag: a primitive, a named type by its declared name (a refinement and its base's tag, a sum, one value of an
+ * enumeration and its order, or a set of its values), a range, a vector of its dimension count, or `free` for a term
+ * only the engine types. A named type's tag holds the literal its declaration was given, so two refinements of text
+ * are two types, and no layer: a type is placed in the layer its readers reach it from (desc-of.ts). A refinement's
+ * tag holds its base's, so a catalogue function applies to it at its base (the engine's FnAtBase).
  */
 export type Ty =
 	| readonly ["prim", string]
-	| readonly ["refinement", string]
+	| readonly ["refinement", string, Ty]
 	| readonly ["sum", string]
-	| readonly ["enum", string]
+	| readonly ["enum", string, Order]
 	| readonly ["set", string]
 	| readonly ["range", Ty]
+	| readonly ["vector", number]
 	| Free
 
 export type Free = readonly ["free"]
@@ -119,13 +124,6 @@ export const expr = <T extends Ty, V extends string>(
 	refusals: [...operands.flatMap((p) => p.refusals), ...others.flatMap((p) => p.refusals), ...own]
 })
 
-/** An expression only the engine types. */
-export const freeExpr = <V extends string>(
-	build: (l: Lower) => D.Expr,
-	operands: ReadonlyArray<Expr<Ty, V>>,
-	own: ReadonlyArray<Refusal>
-): Expr<Free, V> => expr(freeTy, build, operands, [], own)
-
 /** A leaf expression of tag `ty`, reading no variable. */
 export const leaf = <T extends Ty>(ty: T, node: D.Expr): Expr<T, never> =>
 	expr(ty, () => node, [], [], [])
@@ -165,9 +163,6 @@ export interface Valued<T extends Ty> extends Expr<T, never> {
 	readonly value: (l: Lower) => D.Value
 }
 
-/** A literal the engine types by its context. */
-export type Literal = Valued<Free>
-
 /** A value of tag `ty`. */
 export const valued = <T extends Ty>(
 	ty: T,
@@ -182,15 +177,13 @@ export const valued = <T extends Ty>(
 	refusals
 })
 
-export const literal = (value: (l: Lower) => D.Value, refusals: ReadonlyArray<Refusal>): Literal =>
-	valued(freeTy, value, refusals)
-
 /**
- * A type's literals: `of(value)` is the literal of `value`, whose TypeScript type `V` is the type's literal type (a
- * pattern's text type, arkregex's inference of it, for a text matching a pattern), so tsc refuses a literal outside it.
+ * A type's literals: `of(value)` is the literal of `value`, of the type's own tag `T`, whose TypeScript type `V` is the
+ * type's literal type (a pattern's text type, arkregex's inference of it, for a text matching a pattern), so tsc
+ * refuses a literal outside it.
  */
-export interface Literals<V> {
-	readonly of: (value: V) => Literal
+export interface Literals<T extends Ty, V> {
+	readonly of: (value: V) => Valued<T>
 }
 
 /** How a declaration lowers: to its node, or not at all, where it holds a refusal. */
