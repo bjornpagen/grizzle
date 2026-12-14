@@ -1,12 +1,12 @@
 /** QTI's compiler input, read through the same project and schema loaders as grizzle generate. */
-import { requestLine } from "@bjornpagen/grizzle-engine/protocol"
 import { assert, assertVariant, unorderedEqual } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
-import { installationsOf, installedOf } from "#cli/installations.ts"
+import { installationsOf } from "#cli/installations.ts"
 import { loadProject } from "#cli/project.ts"
 import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
+import { qtiModulePathsRequest } from "#test/support/written.ts"
 
 const project = joinPath(repoRoot, "test/fixtures/consumers/qti")
 
@@ -76,12 +76,9 @@ export const theModulePathsRequestMatchesTheQtiProject = property.exhaust(
 						Arr.map(relation.definition.attributes, (a) => a.name)
 					)
 				}
-				const line = requestLine({
-					kind: "generate",
-					installations: yield* installedOf(loaded, installations)
-				})
-				const recorded = yield* fileText(joinPath(project, "module-paths.request.jsonl"))
-				assert.equal(recorded, `${line}\n`, "the committed request includes every declaration")
+				const written = yield* qtiModulePathsRequest
+				const recorded = yield* fileText(joinPath(repoRoot, written.path))
+				assert.equal(recorded, written.text, "the committed request includes every declaration")
 			}).pipe(Effect.orDie),
 		oracle: { kind: "specification", name: "the CLI's canonical generate request" },
 		box: "the QTI module paths project",

@@ -175,6 +175,7 @@ rowChange rule r = case r.definition of
   DefinitionBase (WriteInsertOnly _) _ => Accepted OnlyArrive
   DefinitionBase (WriteMutable _) _ => Accepted ArriveAndLeave
   DefinitionDerived _ _ => declinedAt rule (NotImplemented derivedSideConstruct)
+  DefinitionImported _ _ => declinedAt rule (NotImplemented "a constraint side over an imported relation")
 
 -- The heading positions as a set, ascending, each once.
 positionSet : NonEmpty Bits32 -> NonEmpty Bits32
@@ -230,6 +231,7 @@ declaredPositions : RelationDesc -> List (String, Bits32)
 declaredPositions r = case r.definition of
   DefinitionBase _ attrs => go 0 (neToList attrs)
   DefinitionDerived _ _ => []
+  DefinitionImported _ _ => []
   where
     go : Bits32 -> List BaseAttributeDesc -> List (String, Bits32)
     go _ [] = []

@@ -690,6 +690,7 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test.config.ts", phrase: "unit", why: unitWord },
 	{ file: "test/unit/edsl/counterparts.fixtures.ts", phrase: "unit", why: unitWord },
 	{ file: "test/unit/edsl/counterparts.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/write-fixtures.ts", phrase: "unit", why: unitWord },
 	{ file: "test/unit/core/utf8-writer.fixtures.ts", phrase: "unit", why: unitWord },
 	{ file: "test/unit/schema/desc.fixtures.ts", phrase: "unit", why: unitWord },
 	{ file: "test/unit/schema/desc.test.ts", phrase: "unit", why: unitWord },

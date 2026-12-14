@@ -1395,6 +1395,7 @@ export const importDesc = (shared: Json): Imported => {
 			principals: layerName === root ? principals : [],
 			loginRoles: layerName === root ? loginRoles : [],
 			psqlLogins: [],
+			publications: [],
 			endpoints: layerName === root ? endpoints : [],
 			flows: [],
 			watches: []
@@ -1433,6 +1434,7 @@ const emptyLayer = (name: string): Schema => ({
 	principals: [],
 	loginRoles: [],
 	psqlLogins: [],
+	publications: [],
 	endpoints: [],
 	flows: [],
 	watches: []

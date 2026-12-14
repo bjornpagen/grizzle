@@ -160,6 +160,7 @@ rRelation r = MkRelation r.name r.key (def r.definition)
     def : DefinitionDesc -> DefinitionDesc
     def (DefinitionBase m as) = DefinitionBase m (revNE (mapNE (\a => MkBaseAttribute a.name (rType a.type) (writing a.writing)) as))
     def (DefinitionDerived h b) = DefinitionDerived (revNE (mapNE rAttr h)) (rRel b)
+    def (DefinitionImported s h) = DefinitionImported s (revNE (mapNE rAttr h))
 
 rTuples : PolicyTuplesDesc -> PolicyTuplesDesc
 rTuples (PolicyWhere p) = PolicyWhere (rExpr p)
@@ -254,6 +255,7 @@ rSchema s =
     (reverse (map (\p => MkPrincipal p.name (reverse p.claims) (reverse p.reads) (reverse p.updates) (reverse p.releases) (reverse p.hiddenReads)) s.principals))
     (reverse (map (\l => MkLoginRole l.name (revNE l.principals) l.connections l.slaMillis) s.loginRoles))
     (reverse (map (\l => MkPsqlLogin l.name (revNE l.principals)) s.psqlLogins))
+    (reverse (map (\p => MkPublication p.name p.relation (revNE p.attributes) (revNE p.recipients)) s.publications))
     (reverse (map rEndpoint s.endpoints)) (reverse (map rFlow s.flows)) (reverse s.watches)
   where
     enum : EnumerationDesc -> EnumerationDesc
@@ -566,7 +568,8 @@ relations =
             , MkBaseAttribute (nm "e") (TypeScalar ScalarInt4) (WritingPosition (PositionBy (nm "a")))
             , MkBaseAttribute (nm "f") (TypeScalar ScalarInt8) WritingStamp ]))
   , MkRelation (nm "I") (ne (nm "a") []) (DefinitionBase (WriteInsertOnly (ClockUnderGroup (nm "G"))) (ne (MkBaseAttribute (nm "a") text WritingCaller) []))
-  , MkRelation (nm "D") (ne (nm "a") []) (DefinitionDerived heading body) ]
+  , MkRelation (nm "D") (ne (nm "a") []) (DefinitionDerived heading body)
+  , MkRelation (nm "X") (ne (nm "a") []) (DefinitionImported (MkImportSource (nm "Qti") (nm "Qti") (nm "items")) heading) ]
 
 params : List ParamDesc
 params =
@@ -638,6 +641,8 @@ schema n bases =
     , MkPrincipal (nm "A") [] [] [] [] [] ]
     [MkLoginRole (nm "web") (ne (nm "P") [nm "A"]) (pos 20) (pos 5000)]
     [MkPsqlLogin (nm "ops") (ne (nm "P") [nm "A"]), MkPsqlLogin (nm "audit") (ne (nm "A") [])]
+    [ MkPublication (nm "pubB") (nm "B") (ne (nm "b") [nm "a"])
+        (ne (MkRecipient (nm "Metis") (nm "reader")) [MkRecipient (nm "Analytics") (nm "analyst")]) ]
     [ EndpointMcp (nm "m") "M" (nm "web") (nm "P") "an endpoint" AppsReads
         (ne (MkTool (nm "Q0") "q0" ConfirmNone UiNone)
            [ MkTool (nm "Q1") "q1" ConfirmNone (UiApp (nm "view") VisibleApp), MkTool (nm "Q2") "q2" ConfirmNone (UiViewless VisibleBoth)

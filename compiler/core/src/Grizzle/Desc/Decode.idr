@@ -566,6 +566,11 @@ relation f h j = do
     baseAttribute h' j' = do
       ms' <- object h' j'
       [| MkBaseAttribute (field ms' h' "name" name) (field ms' h' "type" (type f)) (field ms' h' "writing" (writing f)) |]
+    importSource : Here -> Json -> Reading ImportSourceDesc
+    importSource h' j' = do
+      ms' <- object h' j'
+      [| MkImportSource (field ms' h' "installation" name) (field ms' h' "publicationSchema" name)
+                        (field ms' h' "publication" name) |]
     definition : Here -> Json -> Reading DefinitionDesc
     definition h' j' = do
       ms' <- object h' j'
@@ -575,6 +580,8 @@ relation f h j = do
           [| DefinitionBase (field ms' h' "writeMode" writeMode) (field ms' h' "attributes" (elementsNE baseAttribute)) |]
         "derived" =>
           [| DefinitionDerived (field ms' h' "heading" (elementsNE (attribute f))) (field ms' h' "body" (relationExpr f)) |]
+        "imported" =>
+          [| DefinitionImported (field ms' h' "source" importSource) (field ms' h' "heading" (elementsNE (attribute f))) |]
         _ => unknownKind h' k
 
 side : Nat -> Here -> Json -> Reading SideDesc
@@ -751,6 +758,17 @@ psqlLogin : Here -> Json -> Reading PsqlLoginDesc
 psqlLogin h j = do
   ms <- object h j
   [| MkPsqlLogin (field ms h "name" name) (field ms h "principals" (elementsNE name)) |]
+
+publication : Here -> Json -> Reading PublicationDesc
+publication h j = do
+  ms <- object h j
+  [| MkPublication (field ms h "name" name) (field ms h "relation" name) (field ms h "attributes" (elementsNE name))
+                   (field ms h "recipients" (elementsNE recipient)) |]
+  where
+    recipient : Here -> Json -> Reading RecipientDesc
+    recipient h' j' = do
+      ms' <- object h' j'
+      [| MkRecipient (field ms' h' "installation" name) (field ms' h' "principal" name) |]
 
 watch : Here -> Json -> Reading WatchDesc
 watch h j = do
@@ -1072,6 +1090,7 @@ schema f h j = do
               (field ms h "policies" (elements (policy f))) (field ms h "queries" (elements (query f)))
               (field ms h "updatePrograms" (elements (updateProgram f))) (field ms h "principals" (elements principal))
               (field ms h "loginRoles" (elements loginRole)) (field ms h "psqlLogins" (elements psqlLogin))
+              (field ms h "publications" (elements publication))
               (field ms h "endpoints" (elements endpoint))
               (field ms h "flows" (elements (flow f))) (field ms h "watches" (elements watch)) |]
 

@@ -599,6 +599,7 @@ const schemaOf = (layer: SchemaInfo, lowered: ReadonlyArray<Lowered>): D.Schema 
 		principals,
 		loginRoles,
 		psqlLogins,
+		publications: [],
 		endpoints,
 		flows,
 		watches

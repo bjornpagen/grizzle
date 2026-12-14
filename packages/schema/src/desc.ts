@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 5
+export const descVersion = 6
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -162,6 +162,7 @@ export interface Schema {
 	readonly principals: ReadonlyArray<Principal>
 	readonly loginRoles: ReadonlyArray<LoginRole>
 	readonly psqlLogins: ReadonlyArray<PsqlLogin>
+	readonly publications: ReadonlyArray<Publication>
 	readonly endpoints: ReadonlyArray<Endpoint>
 	readonly flows: ReadonlyArray<Flow>
 	readonly watches: ReadonlyArray<Watch>
@@ -306,6 +307,18 @@ export type Definition =
 			readonly attributes: NonEmpty<BaseAttribute>
 	  }
 	| { readonly kind: "derived"; readonly heading: NonEmpty<Attribute>; readonly body: RelationExpr }
+	| {
+			readonly kind: "imported"
+			readonly source: ImportSource
+			readonly heading: NonEmpty<Attribute>
+	  }
+
+/** Where an imported relation's rows come from: the publication of the installation whose root is `installation`. */
+export interface ImportSource {
+	readonly installation: string
+	readonly publicationSchema: string
+	readonly publication: string
+}
 
 /** Insert-only, keeping its clock, or mutable within its lock group (whose key the relation's key leads with). */
 export type WriteMode =
@@ -841,6 +854,17 @@ export interface Release {
 export interface PsqlLogin {
 	readonly name: string
 	readonly principals: NonEmpty<string>
+}
+
+/**
+ * A publication: a projection of one of this installation's relations (`attributes`, a set holding one of its keys)
+ * offered to its recipients (a set), each an installation's root and one of its principals.
+ */
+export interface Publication {
+	readonly name: string
+	readonly relation: string
+	readonly attributes: NonEmpty<string>
+	readonly recipients: NonEmpty<{ readonly installation: string; readonly principal: string }>
 }
 
 /** A watch: a declared query its readers re-read at most every `freshnessMillis` milliseconds (a positive count). */

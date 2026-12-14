@@ -1366,6 +1366,8 @@ nameRefusals d layers =
                        DefinitionBase _ attrs =>
                          attributeNames (p ++ [AtKey "definition", AtKey "attributes"]) t (indexed (map (\a => a.name) (neToList attrs)))
                        DefinitionDerived hd _ =>
+                         attributeNames (p ++ [AtKey "definition", AtKey "heading"]) t (indexed (map (\a => a.name) (neToList hd)))
+                       DefinitionImported _ hd =>
                          attributeNames (p ++ [AtKey "definition", AtKey "heading"]) t (indexed (map (\a => a.name) (neToList hd)))))
               (indexed s.relations)
          ++ concatMap (\(j, c) =>
@@ -1963,6 +1965,9 @@ checkRelation h cx (MkLayered layer p r) =
   let rel = MkQualName layer r.name.text
       rs = cx.typeNames.refinements in
   case r.definition of
+    -- an imported relation is read across installations, which the bundle check resolves; until it lands, refused at
+    -- its definition, never read as a local relation
+    DefinitionImported _ _ => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "definition"]) (NotImplemented "an imported relation")) [])
     DefinitionDerived hd body =>
       let typed = map (\(j, a) => typeOf cx.typeNames (p ++ [AtKey "definition", AtKey "heading", AtIndex j, AtKey "type"]) a.type) (neIndexed hd)
           v = checkDerived rel r (p ++ [AtKey "definition"]) hd body
@@ -2055,6 +2060,7 @@ headingIn : RelationDesc -> List (String, TypeDesc)
 headingIn r = case r.definition of
   DefinitionBase _ attrs => map (\a => (a.name.text, a.type)) (neToList attrs)
   DefinitionDerived hd _ => map (\a => (a.name.text, a.type)) (neToList hd)
+  DefinitionImported _ hd => map (\a => (a.name.text, a.type)) (neToList hd)
 
 attributeTerms : NonEmpty TermDesc -> Lookup (NonEmpty String)
 attributeTerms (MkNonEmpty t ts) = case (term t, go ts) of
@@ -2152,6 +2158,7 @@ splitLast (MkNonEmpty x (y :: ys)) = let (front, l) = go y ys in SplitAt (MkNonE
 ownKey : RelationDesc -> Lookup (NonEmpty String)
 ownKey r = case r.definition of
   DefinitionDerived _ _ => Found (neMap (.text) r.key)
+  DefinitionImported _ _ => Found (neMap (.text) r.key)
   DefinitionBase _ _ => Missing
 
 -- A declared key's check: its side, then Keys.
@@ -2270,6 +2277,7 @@ checkConstraint layers refs keyed l p k =
           case rowLocalRefusals c rel (map fst (headingIn rd)) (rp ++ [AtKey "predicate"]) pr of
             [] => Done (DTuple rel.name c (rp ++ [AtKey "predicate"]) pr)
             rs => refuse rs
+        DefinitionImported _ _ => refuse [refuseAt (rp ++ [AtKey "relation"]) (NotImplemented "a tuple constraint over an imported relation")]
     RuleDenial _ => refuse [refuseAt rp (NotImplemented "denial constraint")]
     _ => refuse [refuseAt rp (NotImplemented "a constraint other than a key or an inclusion dependency")]
 
@@ -2638,6 +2646,10 @@ checkSchema input =
       sc = MkTypeNames ds refs lEnums
       refinementEntries = map (refinementOf sc (checkResolver sc lSums lFns)) lRefs
       sums = map (\x => the (Outcome ()) (Refused (MkNonEmpty (refuseAt x.lPath (NotImplemented "a sum type")) []))) lSums
+      -- a publication is offered across installations, which the bundle check resolves; until it lands, refused at its
+      -- node, never published silently
+      publications = map (\x => the (Outcome ()) (Refused (MkNonEmpty (refuseAt x.lPath (NotImplemented "a publication")) [])))
+                         (layered "publications" (.publications) layers)
       claims = map (claimsEntryOf sc) lClaims
       groups = map (lockGroupOf sc) lGroups
       constraints = checkConstraints layers refs lCons
@@ -2656,11 +2668,13 @@ checkSchema input =
          checked = refusing first
                    <+> concatMap gathered relations
                    <+> concatMap gathered sums
+                   <+> concatMap gathered publications
                    <+> concatMap gathered groups
                    <+> concatMap gathered claims
                    <+> concatMap gathered constraints
                    <+> refusing (derivedCycles (concatMap (\r => case r.lDesc.definition of
                          DefinitionDerived _ body => [MkDerivedReads r.lPath r.lDesc.name.text (derivedReads body)]
+                         DefinitionImported _ _ => []
                          DefinitionBase _ _ => []) lRels))
                    <+> concatMap gathered principals
                    <+> concatMap gathered logins

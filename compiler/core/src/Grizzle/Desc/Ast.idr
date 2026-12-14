@@ -697,12 +697,24 @@ record BaseAttributeDesc where
   type : TypeDesc
   writing : WritingDesc
 
+||| Where an imported relation's rows come from: the publication `publication` (a layer's name and the publication's
+||| name in it) of the installation whose root is `installation`.
+public export
+record ImportSourceDesc where
+  constructor MkImportSource
+  installation : Name
+  publicationSchema : Name
+  publication : Name
+
 public export
 data DefinitionDesc : Type where
   ||| `attributes` a set.
   DefinitionBase : (writeMode : WriteModeDesc) -> (attributes : NonEmpty BaseAttributeDesc) -> DefinitionDesc
   ||| `heading` a set.
   DefinitionDerived : (heading : NonEmpty AttributeDesc) -> (body : RelationExprDesc) -> DefinitionDesc
+  ||| Another installation's publication, read-only: the heading (a set) the consumer depends on, each attribute at its
+  ||| exact type, the relation's key one of the publication's.
+  DefinitionImported : (source : ImportSourceDesc) -> (heading : NonEmpty AttributeDesc) -> DefinitionDesc
 
 public export
 record RelationDesc where
@@ -976,6 +988,25 @@ record PsqlLoginDesc where
   name : Name
   ||| A set.
   principals : NonEmpty Name
+
+||| A consumer a publication is offered to: an installation's root and one of its principals.
+public export
+record RecipientDesc where
+  constructor MkRecipient
+  installation : Name
+  principal : Name
+
+||| A publication: a projection of one of this installation's relations (`attributes`, a set holding one of its keys)
+||| offered to its recipients (a set).
+public export
+record PublicationDesc where
+  constructor MkPublication
+  name : Name
+  relation : Name
+  ||| A set.
+  attributes : NonEmpty Name
+  ||| A set.
+  recipients : NonEmpty RecipientDesc
 
 ||| A watch: a declared query its readers re-read at most every freshnessMillis milliseconds (a positive count).
 public export
@@ -1358,6 +1389,7 @@ record SchemaDesc where
   principals : List PrincipalDesc
   loginRoles : List LoginRoleDesc
   psqlLogins : List PsqlLoginDesc
+  publications : List PublicationDesc
   endpoints : List EndpointDesc
   flows : List FlowDesc
   watches : List WatchDesc
@@ -1379,7 +1411,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 5
+formatVersion = 6
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

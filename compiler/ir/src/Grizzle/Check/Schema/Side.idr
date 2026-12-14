@@ -47,6 +47,7 @@ rowAttributes : RelationDesc -> List String
 rowAttributes r = case r.definition of
   DefinitionBase _ attrs => map (\a => a.name.text) (neToList attrs)
   DefinitionDerived heading _ => map (\a => a.name.text) (neToList heading)
+  DefinitionImported _ heading => map (\a => a.name.text) (neToList heading)
 
 ||| A side's selection over its relation, `at` the side's `where` node, as constraint `c` states it: every conjunct
 ||| row-local, or every refusal of those that are not.

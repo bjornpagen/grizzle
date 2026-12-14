@@ -364,6 +364,11 @@ definition (DefinitionBase m as) = arm "base" [("writeMode", writeMode m), ("att
     writeMode (WriteInsertOnly c) = arm "insertOnly" [("clock", clocking c)]
     writeMode (WriteMutable g) = arm "mutable" [("lockGroup", name g)]
 definition (DefinitionDerived h b) = arm "derived" [("heading", attributesNE h), ("body", relationExpr b)]
+definition (DefinitionImported s h) =
+  arm "imported"
+    [ ("source", obj [ ("installation", name s.installation), ("publicationSchema", name s.publicationSchema)
+                     , ("publication", name s.publication) ])
+    , ("heading", attributesNE h) ]
 
 relation : RelationDesc -> Json
 relation r = obj [("name", name r.name), ("key", namesSeqNE r.key), ("definition", definition r.definition)]
@@ -470,6 +475,11 @@ loginRole l =
 
 psqlLogin : PsqlLoginDesc -> Json
 psqlLogin l = obj [("name", name l.name), ("principals", namesNE l.principals)]
+
+publication : PublicationDesc -> Json
+publication p =
+  obj [ ("name", name p.name), ("relation", name p.relation), ("attributes", namesNE p.attributes)
+      , ("recipients", setNE (mapNE (\r => obj [("installation", name r.installation), ("principal", name r.principal)]) p.recipients)) ]
 
 watch : WatchDesc -> Json
 watch w = obj [("name", name w.name), ("query", name w.query), ("freshnessMillis", int w.freshnessMillis)]
@@ -662,6 +672,7 @@ schema s =
       , ("queries", set (map query s.queries)), ("updatePrograms", set (map updateProgram s.updatePrograms))
       , ("principals", set (map principal s.principals)), ("loginRoles", set (map loginRole s.loginRoles))
       , ("psqlLogins", set (map psqlLogin s.psqlLogins))
+      , ("publications", set (map publication s.publications))
       , ("endpoints", set (map endpoint s.endpoints)), ("flows", set (map flow s.flows))
       , ("watches", set (map watch s.watches)) ]
 
@@ -725,16 +736,16 @@ encodeDesc : SemanticDesc -> String
 encodeDesc d = printJson (encodeDescJson d)
 
 ||| The domain of the digest: the format and its version (NUL-free, as a domain must be). The version it names is the
-||| format's own: domainVersion proves formatVersion is 5, so a format change that does not move this domain does not
+||| format's own: domainVersion proves formatVersion is 6, so a format change that does not move this domain does not
 ||| compile (format 4 had left it at v3, so the TypeScript writer's digest and this one disagreed).
 export
 descDigestDomain : DigestDomain
-descDigestDomain = digestDomain "grizzle.desc.v5" Refl
+descDigestDomain = digestDomain "grizzle.desc.v6" Refl
 
-0 domainVersion : Grizzle.Desc.Ast.formatVersion = 5
+0 domainVersion : Grizzle.Desc.Ast.formatVersion = 6
 domainVersion = Refl
 
-||| The installation's identity: SHA-256 of `grizzle.desc.v5`, one 0x00 byte, and the
+||| The installation's identity: SHA-256 of `grizzle.desc.v6`, one 0x00 byte, and the
 ||| description's canonical text. The sidecars are never hashed.
 export
 descDigest : SemanticDesc -> Digest

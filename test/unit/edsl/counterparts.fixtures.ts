@@ -5,54 +5,28 @@
  * text to. One committed text, two writers held to it: either drifting fails.
  */
 
-import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
-import { descShape } from "@bjornpagen/grizzle-schema/shape"
-import { canonical } from "@bjornpagen/grizzle-schema/wire"
 import { assert } from "@bjornpagen/testing/assert"
-import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+import { Effect, Record as Rec } from "effect"
 import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
+import { counterpart } from "#test/support/written.ts"
 import * as qti from "#test/unit/schema/fixtures/qti.schema.ts"
 
-/** Each counterpart: its name, the TypeScript schema module and what it exports. */
-const counterparts = [
-	{ name: "qti", module: "test/unit/schema/fixtures/qti.schema.ts", exports: qti }
-] as const
+/** Each counterpart's writer, by its name: the TypeScript schema module and what it exports. */
+export const counterparts: Readonly<Record<string, ReturnType<typeof counterpart>>> = {
+	qti: counterpart("qti", "test/unit/schema/fixtures/qti.schema.ts", qti)
+}
 
 /** The counterparts' names, the box the test exhausts. */
-export const counterpartNames: ReadonlyArray<string> = Arr.map(counterparts, (c) => c.name)
-
-/** The TypeScript writer's canonical text of the counterpart's description. */
-const writtenText = (name: string): string => {
-	const c = Option.getOrElse(
-		Arr.findFirst(counterparts, (x) => x.name === name),
-		() => assert.fail(`no counterpart ${name}`)
-	)
-	const described = descOf(
-		repoRoot,
-		Arr.map(Rec.toEntries(c.exports), ([e, value]) => ({ module: c.module, export: e, value }))
-	)
-	if (described.kind === "refused") {
-		return assert.fail(
-			`refused: ${Arr.join(
-				Arr.map(described.refusals, (r) => r.message),
-				"; "
-			)}`
-		)
-	}
-	const input = Option.getOrElse(Arr.head(described.inputs), () => assert.fail("one installation"))
-	const written = canonical(descShape, input.description, "$")
-	return written.kind === "text" ? written.text : assert.fail(written.refusal.message)
-}
+export const counterpartNames: ReadonlyArray<string> = Rec.keys(counterparts)
 
 /** The committed counterpart text is the TypeScript writer's text now. */
 export const committedTextIsTheWriters = (name: string) =>
 	Effect.gen(function* () {
-		const committed = yield* fileText(
-			joinPath(repoRoot, `compiler/test/edsl/counterparts/${name}.desc.json`)
-		)
-		assert.equal(
-			committed,
-			writtenText(name),
-			`compiler/test/edsl/counterparts/${name}.desc.json is the writer's`
-		)
-	})
+		const writer = Rec.get(counterparts, name)
+		if (writer._tag === "None") {
+			return assert.fail(`no counterpart ${name}`)
+		}
+		const written = yield* writer.value
+		const committed = yield* fileText(joinPath(repoRoot, written.path))
+		assert.equal(committed, written.text, `${written.path} is the writer's`)
+	}).pipe(Effect.orDie)

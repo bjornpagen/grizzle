@@ -9,8 +9,8 @@
 
 import { finite, int } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
+import { blueprintModules } from "#test/support/written.ts"
 import {
-	blueprintModules,
 	committedReleaseRequestIsCurrent,
 	theWriterDescribes
 } from "#test/unit/schema/blueprint.fixtures.ts"

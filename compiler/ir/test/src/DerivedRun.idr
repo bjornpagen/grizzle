@@ -47,7 +47,7 @@ derived : NonEmpty Name -> RelationExprDesc -> RelationDesc
 derived = derivedNamed view
 
 describeWith : List RelationDesc -> List ConstraintDesc -> SemanticDesc
-describeWith rs cs = MkSemanticDesc layer (MkNonEmpty (MkSchema layer [] [] [] [] (baseRel :: rs) cs [] [] [] [] [] [] [] [] [] [] [] []) [])
+describeWith rs cs = MkSemanticDesc layer (MkNonEmpty (MkSchema layer [] [] [] [] (baseRel :: rs) cs [] [] [] [] [] [] [] [] [] [] [] [] []) [])
 
 describeAll : List RelationDesc -> SemanticDesc
 describeAll rs = describeWith rs []

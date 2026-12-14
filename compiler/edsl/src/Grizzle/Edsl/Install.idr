@@ -103,7 +103,7 @@ schemaDesc (MkLayerOf l decls) =
     <**> all (refinements m) <**> all (enumerations m) <**> all (sums m) <**> all (relations m)
     <**> all (constraints m) <**> all (lockGroups m) <**> all (functions m) <**> all (claims m)
     <**> all (policies m) <**> all (queries m) <**> all (updatePrograms m) <**> all (principals m)
-    <**> all (loginRoles m) <**> Done [] <**> all (endpoints m) <**> Done [] <**> Done []
+    <**> all (loginRoles m) <**> Done [] <**> Done [] <**> all (endpoints m) <**> Done [] <**> Done []
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The layer graph: every layer once, every base present, no cycle, every layer reached from the root.

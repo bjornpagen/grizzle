@@ -76,6 +76,7 @@ rowsOf at ns f inputs q =
     attributesOf rel = case rel.definition of
       DefinitionBase _ as => neToList as
       DefinitionDerived _ _ => []
+      DefinitionImported _ _ => []
 
 ||| The flow's admission program, if it has a commanded root: one change a relation it writes.
 export

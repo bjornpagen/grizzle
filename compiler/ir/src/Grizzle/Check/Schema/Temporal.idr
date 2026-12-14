@@ -38,6 +38,7 @@ positioned r = go 0 (heading r)
     heading x = case x.definition of
       DefinitionBase _ attrs => map (\a => (a.name.text, a.type)) (neToList attrs)
       DefinitionDerived hd _ => map (\a => (a.name.text, a.type)) (neToList hd)
+      DefinitionImported _ hd => map (\a => (a.name.text, a.type)) (neToList hd)
 
 -- One term of a temporal side: an attribute, or an overlap term over a range attribute (each at its own node), its
 -- column and whether it reads for overlap.

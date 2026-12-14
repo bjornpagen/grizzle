@@ -158,6 +158,7 @@ data IceShape : Type where
   ShapeRowPredicate : IceShape
   ShapeSemijoin : IceShape
   ShapeDerivedWrite : IceShape
+  ShapeImportedWrite : IceShape
   ShapeMaintainedBase : IceShape
   ShapeStampOnDerived : IceShape
   ShapeWriteOp : Op -> IceShape
@@ -483,6 +484,7 @@ shapeText : IceShape -> String
 shapeText ShapeRowPredicate = "a row predicate"
 shapeText ShapeSemijoin = "a semijoin's right side"
 shapeText ShapeDerivedWrite = "a write of a derived relation"
+shapeText ShapeImportedWrite = "a write of an imported relation"
 shapeText ShapeMaintainedBase = "a maintained column of a base relation"
 shapeText ShapeStampOnDerived = "a stamp on a derived relation"
 shapeText (ShapeWriteOp Read) = "a read where a write is planned"

@@ -470,6 +470,7 @@ reversedAttributes d = { schemas := neMap schema d.schemas } d
     relation r = case r.definition of
       DefinitionBase wm as => { definition := DefinitionBase wm (rev as) } r
       DefinitionDerived _ _ => r
+      DefinitionImported _ _ => r
     schema : SchemaDesc -> SchemaDesc
     schema s = { relations := map relation s.relations } s
 

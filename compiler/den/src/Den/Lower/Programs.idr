@@ -649,6 +649,8 @@ grantsOf : Name -> RelationDesc -> List PolicyDesc
 grantsOf w r = case r.definition of
   DefinitionBase _ as => [MkPolicy w r.name (RuleInsert PolicyAll), MkPolicy w r.name (RuleRead (neMap (.name) as) PolicyAll)]
   DefinitionDerived h _ => [MkPolicy w r.name (RuleRead (neMap (.name) h) PolicyAll)]
+  -- den declares no imported relation, so its writer is granted none
+  DefinitionImported _ _ => []
 
 flowDecls : List UpdateProgramDesc -> List QueryDesc -> JsonPath -> CheckedFlow -> Outcome FlowDecls
 flowDecls appPrograms appQueries at c = lowerAttempts at c `andThen` \m =>

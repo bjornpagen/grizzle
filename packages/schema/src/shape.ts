@@ -234,7 +234,11 @@ const relation = rec({
 				})
 			)
 		},
-		derived: { heading: set1(attribute), body: relationExpr }
+		derived: { heading: set1(attribute), body: relationExpr },
+		imported: {
+			source: rec({ installation: str, publicationSchema: str, publication: str }),
+			heading: set1(attribute)
+		}
 	})
 })
 
@@ -338,6 +342,14 @@ const schema = rec({
 	),
 	loginRoles: set(rec({ name: str, principals: set1(str), connections: int, slaMillis: int })),
 	psqlLogins: set(rec({ name: str, principals: set1(str) })),
+	publications: set(
+		rec({
+			name: str,
+			relation: str,
+			attributes: set1(str),
+			recipients: set1(rec({ installation: str, principal: str }))
+		})
+	),
 	watches: set(rec({ name: str, query: str, freshnessMillis: int })),
 	endpoints: set(
 		sum({
