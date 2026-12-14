@@ -64,7 +64,7 @@ checkedOf ks = case decodeInputBytes (bytesFromUtf8 (desc ks)) of
   Decoded i => checkSchema i.description
 
 objectsOf : List (String, List String) -> Outcome SchemaObjects
-objectsOf ks = andThen (checkedOf ks) (\s => schemaObjects s emptyMap (MkIndexPlan []) (MkStoragePlan [] []))
+objectsOf ks = andThen (checkedOf ks) (\s => schemaObjects s emptyMap (MkIndexPlan []) (MkStoragePlan [] [] []))
 
 -- The name constraintIdent gives a declaration and the name its built object carries, side by side.
 identOf : List (String, List String) -> DeclKind -> String -> Outcome SqlIdent

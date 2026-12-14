@@ -33,4 +33,6 @@ modules = Grizzle.Access.Endpoint
         , Grizzle.Analysis.Storage
         , Grizzle.Analysis.Storage.Decide
         , Grizzle.Analysis.Storage.Input
+        , Grizzle.Analysis.Storage.Maintain
+        , Grizzle.Analysis.Storage.Region
         , Grizzle.Analysis.SummaryGraph

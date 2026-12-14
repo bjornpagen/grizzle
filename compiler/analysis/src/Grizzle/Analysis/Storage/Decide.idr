@@ -12,6 +12,7 @@ import Grizzle.Analysis.Delta.Shape
 import Grizzle.Analysis.Delta.Term
 import Grizzle.Analysis.Delta
 import Grizzle.Analysis.Storage.Input
+import Grizzle.Analysis.Storage.Region
 
 %default total
 
@@ -30,8 +31,8 @@ data ElideReason : Type where
 public export
 data ComputedReason : Type where
   NoBenefit : ComputedReason
-  ||| Not decided (the first run's stub, deleted with it): a computed relation equals its definition in every state.
-  NotDecided : ComputedReason
+  ||| Its definition is not one `Analysis.Storage.Region` admits (the definitions whose maintenance is implemented).
+  NotAdmittedBy : Outside -> ComputedReason
   ||| A distinct at its output would key each row's multiplicity by the whole row, too wide for an index entry.
   RowTooWideForMultiplicity : ComputedReason
   NotIncrementalIn : (program : DeclPath) -> NonEmpty Gap -> ComputedReason

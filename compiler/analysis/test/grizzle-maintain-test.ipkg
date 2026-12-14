@@ -1,0 +1,10 @@
+package grizzle-maintain-test
+
+-- Stored derived relations maintained on PostgreSQL 19 (lane C-DELTA): writes the scripts compiler/analysis/test/maintain.sh
+-- runs, each checking the delta equation and untouched rows in every write's transaction.
+depends = grizzle-core, grizzle-ir, grizzle-analysis
+opts = "--total"
+sourcedir = "src"
+main = MaintainTest
+executable = grizzle-maintain-test
+modules = MaintainTest
