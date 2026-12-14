@@ -532,8 +532,8 @@ plannedChange _ (InsertRows _ _ IdenticalByKey _) = Done ()
 plannedChange _ (InsertRows _ _ (ReplayIdentical _) _) = Done ()
 plannedChange _ (InsertRows _ _ (ReplaceByKey _ _) _) = Done ()
 plannedChange at (InsertRows _ _ FirstWriterWins _) = notYet at "a first-writer-wins insert's read-back"
-plannedChange at (UpdateByKey _ _) = ice (Unproduced (ShapeWriteOp Update) (SubjectNode at))
-plannedChange at (DeleteByKey _) = ice (Unproduced (ShapeWriteOp Delete) (SubjectNode at))
+plannedChange at (UpdateByKey _ _ _) = ice (Unproduced (ShapeWriteOp Update) (SubjectNode at))
+plannedChange at (DeleteByKey _ _) = ice (Unproduced (ShapeWriteOp Delete) (SubjectNode at))
 
 -- An insert's input checks: 23514 under the check's name, the submitted keys in DETAIL.
 inputChecksOf : WriteAccess p -> Outcome (List PlStmt)

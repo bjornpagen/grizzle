@@ -148,14 +148,23 @@ record InputCheck (plan : IndexPlan) where
   violation : Violation
   probe : Stmt plan
 
+||| The refusals of an update or delete by key, both under its relation's key constraint: a submitted key no stored row
+||| held, and a key submitted twice.
+public export
+record KeyedRefusals where
+  constructor MkKeyedRefusals
+  missing : Violation
+  twice : Violation
+
 ||| What a change's statement does to its relation: an insert's input checks each run before it.
 public export
 data WriteAccess : IndexPlan -> Type where
   InsertRows : WriteArity -> Arbiter -> ConflictRead plan -> List (InputCheck plan) -> WriteAccess plan
   ||| An update or a delete by key, one statement (Plan.Catalogue.planKeyed): its rows each a submitted key no stored row
-  ||| held (reason 1) or one submitted twice (reason 2), in (reason, key) order; the lowering refuses the call on any.
-  UpdateByKey : WriteArity -> UpdateReach -> WriteAccess plan
-  DeleteByKey : WriteArity -> WriteAccess plan
+  ||| held (reason 1) or one submitted twice (reason 2), in (reason, key) order; the lowering refuses the call on any,
+  ||| by the refusal of its reason (KeyedRefusals).
+  UpdateByKey : WriteArity -> UpdateReach -> KeyedRefusals -> WriteAccess plan
+  DeleteByKey : WriteArity -> KeyedRefusals -> WriteAccess plan
 
 ||| A native foreign key PostgreSQL checks as a change writes (ri_FastPathCheck, FOR KEY SHARE on the parent): its
 ||| facts, the parent occurrence it locks, the refusal it raises, and its probe, which names the submitted rows it refuses.

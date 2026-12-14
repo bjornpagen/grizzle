@@ -801,8 +801,8 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
 
 -- An update or delete by key made ready: its input region over its relation parameter, unguarded, ordered by the key
 -- columns (named alike in the input, Check.Program), the columns an update sets (from its input, by name).
-keyedReady : Dependencies -> JsonPath -> DeclPath -> Nat -> ChangeFact -> Change -> KeyedKindOf -> Outcome KeyedReady
-keyedReady deps at path i fact c op = case (c.guards, c.input) of
+keyedReady : Dependencies -> CheckedSchema -> JsonPath -> DeclPath -> Nat -> ChangeFact -> Change -> KeyedKindOf -> Outcome KeyedReady
+keyedReady deps cs at path i fact c op = case (c.guards, c.input) of
   ([], input@(Join _ _ _ _ _ _)) =>
     let MkNonEmpty key _ = relRefKeys c.target in
     case everyFound (\p => indexList p (attributes c.targetHeading)) (neToList key) of
@@ -832,8 +832,8 @@ keyedReady deps at path i fact c op = case (c.guards, c.input) of
 -- A change made ready by its operation.
 changeReady : Dependencies -> CheckedSchema -> JsonPath -> DeclPath -> Nat -> ChangeFact -> Change -> Outcome ChangeReady
 changeReady deps cs at path i fact c = case c.op of
-  UpdateOp => mapOutcome KeyedChange (keyedReady deps at path i fact c UpdateOf)
-  DeleteOp => mapOutcome KeyedChange (keyedReady deps at path i fact c DeleteOf)
+  UpdateOp => mapOutcome KeyedChange (keyedReady deps cs at path i fact c UpdateOf)
+  DeleteOp => mapOutcome KeyedChange (keyedReady deps cs at path i fact c DeleteOf)
   _ => mapOutcome InsertChange (insertReady deps cs at path i fact c)
 
 insertsOf : List ChangeReady -> List InsertReady
@@ -1221,13 +1221,17 @@ planKeyed names sp sz w params kr ss =
           missing = \withs => MkSelectStmt withs (BodyUnion UnionAll unheld (twice ::: []))
                       (MkOrderItem (EUnqualCol reasonLabel) SortAsc :: map (\k => MkOrderItem (EUnqualCol (col k)) SortAsc) (forget kr.key))
                       NoLimit NoOffset in
+      let keyPath = MkDeclPath DeclRelation kr.target in
+      andThen (sp.constraintIdent keyPath) $ \keyName =>
+      let violation = MkViolation (constraintRefFor keyPath) keyName kr.target
+          refusals = MkKeyedRefusals violation violation in
       case (statementOf NoOffset pr.entry, adviceUnder (Subplan qs) pr.entry) of
         (Right src, Right srcAdvice) =>
           let stmt = StmtSelect (missing [MkCte qs [] CteMaterialized (BodySelect src), MkCte qt [] CteDefault touched])
               arity = if kr.fact.oneRow then OneRowWritten else InKeyOrder (map col kr.key)
               access = case kr.kind of
-                SetColumns _ => UpdateByKey arity NonKeyColumns
-                DeleteRows => DeleteByKey arity in
+                SetColumns _ => UpdateByKey arity NonKeyColumns refusals
+                DeleteRows => DeleteByKey arity refusals in
           Done (ChangeStmt kr.change access (MkStmt stmt (MkAdvice (srcAdvice ++ changeAdvice)) params occs kr.fact.binds) [], rest)
         _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
   where
