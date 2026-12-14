@@ -17,7 +17,7 @@ export interface Requirement {
 	readonly coverage: Coverage
 }
 
-const consumers = ["qti", "den", "blueprint", "metis"] as const
+export const consumers = ["qti", "den", "blueprint", "metis"] as const
 type Consumer = (typeof consumers)[number]
 
 /** The prefix of a consumer's requirement ids. */
@@ -25,12 +25,20 @@ export const prefixOf = (consumer: Consumer): string => `${Str.toUpperCase(consu
 
 /**
  * How a requirement is held: by tests (each `test/<path>.test.ts#<exported property>`), with the strongest proof they
- * give; or open, its status the refusal, gap or absence that stands in the way.
+ * give; refused, the engine's precise refusal (its code, `GZ` and four digits, at the description node `at`) held by
+ * tests that run the real engine and assert that refusal, so implementing the construct turns them red and the row
+ * moves to tested; or open, its status the gap or absence that stands in the way.
  */
 type Coverage =
 	| {
 			readonly kind: "tested"
 			readonly proof: Proof
+			readonly tests: readonly [string, ...Array<string>]
+	  }
+	| {
+			readonly kind: "refused"
+			readonly code: string
+			readonly at: string
 			readonly tests: readonly [string, ...Array<string>]
 	  }
 	| { readonly kind: "open"; readonly status: string }

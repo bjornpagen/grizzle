@@ -104,7 +104,7 @@ export const corpus: ReadonlyArray<Entry> = [
 		source: {
 			kind: "consumer",
 			consumer: "metis",
-			commit: "3df2facee783a8b2a66a518f08e9988011a71230"
+			commit: "3e6661a83d088be9fd5b952173017cf3ea397820"
 		},
 		claims: ["{}"],
 		seed: 3
@@ -135,7 +135,7 @@ export const corpus: ReadonlyArray<Entry> = [
 					grizzle: "95f9bdfba08bf98724f6552aa61c47d051d5f42b",
 					consumer: "9a150269f512af39ab011a1b57ece1a8bbb68087"
 				},
-				{ grizzle: referenceCommit, consumer: "3df2facee783a8b2a66a518f08e9988011a71230" }
+				{ grizzle: referenceCommit, consumer: "3e6661a83d088be9fd5b952173017cf3ea397820" }
 			]
 		},
 		claims: ["{}"],

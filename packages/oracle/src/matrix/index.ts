@@ -5,13 +5,14 @@ import { qtiRequirements } from "#oracle/matrix/qti.ts"
 import type { Requirement } from "#oracle/matrix/types.ts"
 
 export {
+	coverageGaps,
 	globDirectory,
 	includedBy,
 	matrixFaults,
 	readableGlob,
 	referencedFiles
 } from "#oracle/matrix/check.ts"
-export type { Requirement } from "#oracle/matrix/types.ts"
+export { consumers, prefixOf, type Requirement } from "#oracle/matrix/types.ts"
 
 /**
  * The requirement-to-test matrix of grizzle next's four consumers: every requirement each puts on it, traced to its

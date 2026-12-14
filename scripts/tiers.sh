@@ -52,7 +52,7 @@ tier() {
 }
 
 echo "$check check of $root at $(git rev-parse HEAD), toolchain-test $command at TEST_SEED=$seed, each tier's output in $logs"
-tier unit node_modules/.bin/toolchain-test "$command" test/unit test/types &
+tier unit node_modules/.bin/toolchain-test "$command" test/unit test/types packages/edge/test &
 unit=$!
 # shellcheck disable=SC2016 # the command reaches the tier's shell as its $1, never spliced into its text
 tier database sh -c 'node_modules/.bin/toolchain-pg settle && exec node_modules/.bin/toolchain-test "$1" test/pg test/schedules' database "$command" &
