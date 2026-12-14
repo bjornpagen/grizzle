@@ -43,7 +43,7 @@ description left right =
       table = MkRelation rel (DefinitionBase (MkNonEmpty pk []) (WriteInsertOnly ClockOwnRows) cols)
       key = \n, c, ts => MkConstraint n Hidden (RuleKey (MkSide rel (MkNonEmpty (TermAttribute c) []) (map ExprField ts)))
       keys = [key (MkName "CodeKey" Refl) code left, key (MkName "TagKey" Refl) tag right] in
-  oneLayer (MkSchema layer [] [] [] [] [table] keys [] [] [] [] [] [] [] [] [] [] [] [] [] [])
+  oneLayer (MkSchema layer noNames [] [] [] [table] keys [] [] [] [] [] [] [] [] [] [] [] [] [] [])
 
 -- Ask the closure whether a projection onto this column needs duplicate elimination.
 agrees : Heading -> Facts q at -> UserName -> Bool -> Bool

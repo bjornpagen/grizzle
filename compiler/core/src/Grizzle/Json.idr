@@ -657,3 +657,19 @@ keyedAscending f k ord (x :: xs) prf = after x xs prf
       after x (y :: ys) prf | LT = rewrite ord x y e in after y ys prf
       after x (y :: ys) Refl | EQ impossible
       after x (y :: ys) Refl | GT impossible
+
+||| Keys ascending: the first two in order.
+export
+0 ascendHead : (a, b : String) -> (rest : List String) -> keysAscend (a :: b :: rest) = True -> textOrder a b = LT
+ascendHead a b rest prf with (textOrder a b)
+  ascendHead a b rest prf | LT = Refl
+  ascendHead a b rest Refl | EQ impossible
+  ascendHead a b rest Refl | GT impossible
+
+||| Keys ascending: so after the first.
+export
+0 ascendTail : (a, b : String) -> (rest : List String) -> keysAscend (a :: b :: rest) = True -> keysAscend (b :: rest) = True
+ascendTail a b rest prf with (textOrder a b)
+  ascendTail a b rest prf | LT = prf
+  ascendTail a b rest Refl | EQ impossible
+  ascendTail a b rest Refl | GT impossible

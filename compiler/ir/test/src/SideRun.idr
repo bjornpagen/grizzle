@@ -85,7 +85,7 @@ keyOver s = MkConstraint (MkName "FlaggedKey" Refl) Hidden (RuleKey s)
 
 describe : List ConstraintDesc -> SemanticDesc
 describe cs =
-  oneLayer (MkSchema layer [] [] [MkEnumeration k (ValuesUnordered (MkNonEmpty a [b]))] [] relations cs
+  oneLayer (MkSchema layer noNames [] [MkEnumeration k (ValuesUnordered (MkNonEmpty a [b]))] [] relations cs
                                     [] [] [] [] [] [] [] [] [] [] [] [] [] [])
 
 

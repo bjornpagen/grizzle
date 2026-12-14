@@ -262,7 +262,7 @@ rFlow f =
 
 rSchema : SchemaDesc -> SchemaDesc
 rSchema s =
-  MkSchema s.name (reverse s.bases)
+  MkSchema s.name (nameSet (reverse s.bases.names))
     (reverse (map (\r => MkRefinement r.name (rType r.base) (rCheck r.check)) s.refinements))
     (reverse (map enum s.enumerations))
     (reverse (map (\x => MkSumType x.name x.tags (revNE (mapNE (\a => MkSumArm a.tag (reverse (map rAttr a.attributes)) (rCheck a.check)) x.arms))) s.sums))
@@ -808,7 +808,7 @@ csp = MkCsp ["https://b", "https://a"] [] ["https://f"] ["https://u"]
 
 schema : String -> List String -> SchemaDesc
 schema n bases =
-  MkSchema (nm n) (map nm bases)
+  MkSchema (nm n) (nameSet (map nm bases))
     [MkRefinement (nm "R") text (CheckPredicate pred), MkRefinement (nm "R0") text CheckNone]
     [MkEnumeration (nm "E") (ValuesOrdered (ne (nm "b") [nm "a"])), MkEnumeration (nm "E2") (ValuesUnordered (ne (nm "b") [nm "a"]))]
     [MkSumType (nm "S") (nm "E2") (ne (MkSumArm (nm "y") [attr "b" text, attr "a" text] (CheckPredicate pred)) [MkSumArm (nm "x") [] CheckNone])]

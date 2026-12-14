@@ -54,7 +54,7 @@ derived : NonEmpty Name -> RelationExprDesc -> RelationDesc
 derived = derivedNamed view
 
 describeWith : List RelationDesc -> List ConstraintDesc -> SemanticDesc
-describeWith rs cs = oneLayer (MkSchema layer [] [] [] [] (baseRel :: rs) cs [] [] [] [] [] [] [] [] [] [] [] [] [] [])
+describeWith rs cs = oneLayer (MkSchema layer noNames [] [] [] (baseRel :: rs) cs [] [] [] [] [] [] [] [] [] [] [] [] [] [])
 
 shapeTag : Name
 shapeTag = MkName "ShapeTag" Refl
@@ -63,7 +63,7 @@ shapeTag = MkName "ShapeTag" Refl
 -- `tags`.
 describeTagged : NonEmpty Name -> SumTypeDesc -> SemanticDesc
 describeTagged tags s =
-  oneLayer (MkSchema layer [] [] [MkEnumeration shapeTag (ValuesOrdered tags)] [s] [baseRel] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [])
+  oneLayer (MkSchema layer noNames [] [MkEnumeration shapeTag (ValuesOrdered tags)] [s] [baseRel] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [])
 
 -- A schema of the base relation and a sum type, its tags enumeration's values its arms' tags.
 describeSum : SumTypeDesc -> SemanticDesc

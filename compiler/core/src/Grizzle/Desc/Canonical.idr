@@ -203,6 +203,38 @@ flagsGot l h (JString _) f prf = absurd prf
 flagsGot l h (JInt _) f prf = absurd prf
 flagsGot l h (JBool _) f prf = absurd prf
 
+
+mutual
+  ||| Names read after `prev` are written as the nodes they were read from.
+  canonNames : PrimLaws -> (h : Here) -> (i : Nat) -> (prev : Name) -> (js : List Json)
+              -> (r : (ys : List Name ** keysAscend (nameTexts (prev :: ys)) = True)) -> decodeNames h i prev js = Got r
+              -> map (\n => JString n.text) r.fst = js
+  canonNames l h i prev [] r prf = rewrite sym (gotInjective prf) in Refl
+  canonNames l h i prev (j :: js) r prf =
+    let MkBoundGot n got rest = bindGot (decodeText AName (AtIndex i :: h) j) (\n => nameStep h i prev n (textOrder prev.text n.text) Refl js) prf in
+    canonStep l h i prev n j js (textOrder prev.text n.text) Refl r (textRead l AName (AtIndex i :: h) j n got) rest
+
+  canonStep : PrimLaws -> (h : Here) -> (i : Nat) -> (prev, n : Name) -> (j : Json) -> (js : List Json) -> (o : Ordering)
+             -> (e : textOrder prev.text n.text = o) -> (r : (ys : List Name ** keysAscend (nameTexts (prev :: ys)) = True))
+             -> JString n.text = j -> nameStep h i prev n o e js = Got r -> map (\n => JString n.text) r.fst = j :: js
+  canonStep l h i prev n j js LT e r nj prf =
+    let (r' ** (got, same)) = mapGot (decodeNames h (S i) n js) (\r => (n :: r.fst ** rewrite e in r.snd)) prf in
+    rewrite sym same in rewrite nj in cong (j ::) (canonNames l h (S i) n js r' got)
+  canonStep l h i prev n j js EQ e r nj prf = absurd prf
+  canonStep l h i prev n j js GT e r nj prf = absurd prf
+
+||| A set of names read is written as the node it was read from.
+canonNameSet : PrimLaws -> (h : Here) -> (j : Json) -> (x : NameSet) -> decodeNameSet h j = Got x
+              -> encodeLeaf LNameSet x = j
+canonNameSet l h (JArray []) x prf = rewrite sym (gotInjective prf) in Refl
+canonNameSet l h (JArray (j :: js)) x prf =
+  let MkBoundGot n got rest = bindGot (decodeText AName (AtIndex 0 :: h) j) (\n => mapR (\r => MkNameSet (n :: r.fst) r.snd) (decodeNames h 1 n js)) prf
+      (r ** (namesGot, same)) = mapGot (decodeNames h 1 n js) (\r => MkNameSet (n :: r.fst) r.snd) rest in
+  rewrite sym same in rewrite textRead l AName (AtIndex 0 :: h) j n got in cong (\t => JArray (j :: t)) (canonNames l h 1 n js r namesGot)
+canonNameSet l h (JObject _) x prf = absurd prf
+canonNameSet l h (JString _) x prf = absurd prf
+canonNameSet l h (JInt _) x prf = absurd prf
+canonNameSet l h (JBool _) x prf = absurd prf
 ||| A leaf the decoder reads as `x` is written as the node it was read from.
 export
 canonLeaf : PrimLaws -> (lf : Leaf a) -> (h : Here) -> (j : Json) -> (x : a) -> decodeLeaf lf h j = Got x
@@ -226,6 +258,7 @@ canonLeaf l LSafeNat h j x prf =
   rewrite integerGot h j got in cong JInt (natGot l h i v)
 canonLeaf l LBool h j x prf = sym (boolGot h j prf)
 canonLeaf l LPatternFlags h j x prf = flagsGot l h j x prf
+canonLeaf l LNameSet h j x prf = canonNameSet l h j x prf
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Sets
@@ -735,13 +768,13 @@ aboveItems (st :< l) x acc = rewrite aboveItems st l.schema (x :: acc) in append
 ontoItems st i [] _ _ Refl = sym (appendNilRightNeutral (stackItems st))
 ontoItems st i (s :: rest) n st' prf with (nameIndex st s.name)
   ontoItems st i (s :: rest) n st' prf | Found _ = absurd prf
-  ontoItems st i (s :: rest) n st' prf | Missing with (resolveBases st i 0 s.bases)
+  ontoItems st i (s :: rest) n st' prf | Missing with (resolveBases st i 0 s.bases.names)
     ontoItems st i (s :: rest) n st' prf | Missing | Left _ = absurd prf
     ontoItems st i (s :: rest) n st' prf | Missing | Right bs =
       rewrite ontoItems (st :< MkStackedLayer s bs) (S i) rest n st' prf in sym (appendAssociative (stackItems st) [s] rest)
 
 0 inOrderItems : (ss : Base.Prelude.NonEmpty SchemaDesc) -> (n : Nat) -> (st : Stack (S n)) -> stackInOrder ss = Right (n ** st) -> stackItems st = neToList ss
-inOrderItems (MkNonEmpty s ss) n st prf with (resolveBases Lin 0 0 s.bases)
+inOrderItems (MkNonEmpty s ss) n st prf with (resolveBases Lin 0 0 s.bases.names)
   inOrderItems (MkNonEmpty s ss) n st prf | Left _ = absurd prf
   inOrderItems (MkNonEmpty s ss) n st prf | Right bs = ontoItems (Lin :< MkStackedLayer s bs) 1 ss n st prf
 
@@ -885,6 +918,30 @@ natFromGot h v p with (checkBool (isSafeNat v))
   natFromGot h v p | IsTrue q = (MkSafeNat v q ** Refl)
   natFromGot h v p | IsFalse q = absurd (trans (sym p) q)
 
+
+mutual
+  ||| Names ascending after `prev`, written, are read.
+  0 acceptNames : PrimLaws -> (h : Here) -> (i : Nat) -> (prev : Name) -> (ns : List Name)
+               -> keysAscend (nameTexts (prev :: ns)) = True -> IsGot (decodeNames h i prev (map (\n => JString n.text) ns))
+  acceptNames l h i prev [] _ = (_ ** Refl)
+  acceptNames l h i prev (MkName t p :: ns) asc with (checkBool (isNameText t))
+    acceptNames l h i prev (MkName t p :: ns) asc | IsTrue q =
+      acceptStep l h i prev (MkName t q) ns (textOrder prev.text t) Refl (ascendHead prev.text t (nameTexts ns) asc)
+        (ascendTail prev.text t (nameTexts ns) asc)
+    acceptNames l h i prev (MkName t p :: ns) asc | IsFalse q = absurd (trans (sym p) q)
+
+  0 acceptStep : PrimLaws -> (h : Here) -> (i : Nat) -> (prev, n : Name) -> (ns : List Name) -> (o : Ordering)
+              -> (e : textOrder prev.text n.text = o) -> textOrder prev.text n.text = LT -> keysAscend (nameTexts (n :: ns)) = True
+              -> IsGot (nameStep h i prev n o e (map (\n => JString n.text) ns))
+  acceptStep l h i prev n ns LT e _ asc = let r = acceptNames l h (S i) n ns asc in (_ ** rewrite r.snd in Refl)
+  acceptStep l h i prev n ns EQ e lt asc = void (orderNot (trans (sym e) lt))
+    where
+      orderNot : Prelude.EQ = Prelude.LT -> Void
+      orderNot Refl impossible
+  acceptStep l h i prev n ns GT e lt asc = void (orderNot (trans (sym e) lt))
+    where
+      orderNot : Prelude.GT = Prelude.LT -> Void
+      orderNot Refl impossible
 ||| A leaf's every value is written as a node its leaf reads.
 export
 0 acceptLeaf : PrimLaws -> (lf : Leaf a) -> (x : a) -> (h : Here) -> IsGot (decodeLeaf lf h (encodeLeaf lf x))
@@ -917,6 +974,11 @@ acceptLeaf l LPatternFlags (MkPatternFlags True) h = (MkPatternFlags True ** Ref
 acceptLeaf l LSeparator (MkSeparator t p) h with (checkBool (isSeparator t))
   acceptLeaf l LSeparator (MkSeparator t p) h | IsTrue q = (MkSeparator t q ** Refl)
   acceptLeaf l LSeparator (MkSeparator t p) h | IsFalse q = absurd (trans (sym p) q)
+acceptLeaf l LNameSet (MkNameSet [] _) h = (_ ** Refl)
+acceptLeaf l LNameSet (MkNameSet (MkName t p :: ns) asc) h with (checkBool (isNameText t))
+  acceptLeaf l LNameSet (MkNameSet (MkName t p :: ns) asc) h | IsTrue q =
+    let r = acceptNames l h 1 (MkName t q) ns asc in (_ ** rewrite r.snd in Refl)
+  acceptLeaf l LNameSet (MkNameSet (MkName t p :: ns) asc) h | IsFalse q = absurd (trans (sym p) q)
 
 ||| The reader of a spec, its knots read through their shapes.
 public export

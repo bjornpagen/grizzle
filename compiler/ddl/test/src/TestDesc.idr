@@ -19,7 +19,7 @@ export
 testDesc : SemanticDesc
 testDesc =
   let layer = MkName "Test" Refl in
-  oneLayer (MkSchema layer [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [])
+  oneLayer (MkSchema layer noNames [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [])
 
 ||| The proved lock plan of a test's catalogue: one the planner refuses is the test's own fault.
 export

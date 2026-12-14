@@ -2474,7 +2474,7 @@ flowObj =
 public export
 schemaObj : Obj SchemaDesc
 schemaObj =
-  recordObj (member "bases" (setOf nameS) $ member "claims" (setOf (obj claimsObj)) $
+  recordObj (member "bases" (SLeaf LNameSet) $ member "claims" (setOf (obj claimsObj)) $
              member "constraints" (setOf (obj constraintObj)) $ member "endpoints" (setOf (obj endpointObj)) $
              member "enumerations" (setOf (obj enumerationObj)) $ member "flows" (setOf (obj flowObj)) $
              member "functions" (setOf (obj fnObj)) $ member "lockGroups" (setOf (obj lockGroupObj)) $

@@ -72,6 +72,50 @@ export
 Eq Name where
   a == b = a.text == b.text
 
+||| A name's text.
+public export
+nameTextOf : Name -> String
+nameTextOf n = n.text
+
+||| Names' texts, in their order.
+public export
+nameTexts : List Name -> List String
+nameTexts = map nameTextOf
+
+||| A set of names held in its one order: ascending by their texts' keys (Grizzle.Json.textOrder: each as a JSON string
+||| literal), which is the order of their canonical texts (Grizzle.Json.textsCompare), so no name stands twice and the
+||| writer writes them as built. Built from names in any order by `nameSet`.
+public export
+record NameSet where
+  constructor MkNameSet
+  names : List Name
+  0 ascending : keysAscend (nameTexts names) = True
+
+||| The set of no name.
+public export
+noNames : NameSet
+noNames = MkNameSet [] Refl
+
+mutual
+  ||| Names after `x`, each kept only when after the last kept: ascending from `x` by construction.
+  chainFrom : (x : Name) -> List Name -> (ys : List Name ** keysAscend (nameTexts (x :: ys)) = True)
+  chainFrom x [] = ([] ** Refl)
+  chainFrom x (y :: rest) = chainStep x y rest (textOrder x.text y.text) Refl
+
+  chainStep : (x, y : Name) -> List Name -> (o : Ordering) -> textOrder x.text y.text = o
+           -> (ys : List Name ** keysAscend (nameTexts (x :: ys)) = True)
+  chainStep x y rest LT e = let r = chainFrom y rest in (y :: r.fst ** rewrite e in r.snd)
+  chainStep x _ rest EQ _ = chainFrom x rest
+  chainStep x _ rest GT _ = chainFrom x rest
+
+||| A set of names from names in any order, each once: sorted by their keys (stable, O(n log n) comparisons), a name
+||| equal to the one before it dropped.
+public export
+nameSet : List Name -> NameSet
+nameSet ns = case sortAll (\a, b => textOrder a.text b.text) ns of
+  [] => noNames
+  (x :: rest) => let r = chainFrom x rest in MkNameSet (x :: r.fst) r.snd
+
 ||| The largest integer of the format, 2^53 - 1.
 public export
 safeMax : Integer
@@ -1753,7 +1797,7 @@ public export
 record SchemaDesc where
   constructor MkSchema
   name : Name
-  bases : List Name
+  bases : NameSet
   refinements : List RefinementDesc
   enumerations : List EnumerationDesc
   sums : List SumTypeDesc
@@ -1851,7 +1895,7 @@ repeatedIn {m = S k} (st :< l) = case repeatedIn st of
 public export
 basesAgree : {m : Nat} -> Stack m -> List (Nat, SchemaDesc, List Nat) -> Bool
 basesAgree _ [] = True
-basesAgree st ((_, s, bs) :: rest) = andB (map (\n => mapLookup finToNat (nameIndex st n)) s.bases == map Found bs) (basesAgree st rest)
+basesAgree st ((_, s, bs) :: rest) = andB (map (\n => mapLookup finToNat (nameIndex st n)) s.bases.names == map Found bs) (basesAgree st rest)
 
 ||| The first fault of a stack whose top is its root: a repeated name, bases not the layers their names name, a layer
 ||| the root does not reach, layers out of their one order; Missing for a stack of none.
@@ -1892,7 +1936,7 @@ rootLayer (MkSemanticDesc (_ :< top) _) = top.schema
 
 ||| The description of one layer of no base.
 public export
-oneLayer : (s : SchemaDesc) -> {auto 0 noBase : s.bases = []} -> SemanticDesc
+oneLayer : (s : SchemaDesc) -> {auto 0 noBase : s.bases.names = []} -> SemanticDesc
 oneLayer s = MkSemanticDesc (Lin :< MkStackedLayer s []) (rewrite noBase in Refl)
 
 ||| A layer named twice among layers as built, at the second's position.
@@ -1905,8 +1949,8 @@ repeatedName i seen (s :: rest) = if elem s.name seen then Found (LayerRepeated 
 ||| layer's base that names no stacked layer.
 public export
 leastReady : {m : Nat} -> Stack m -> Nat -> Vect (S k) SchemaDesc -> Either LayerFault (Fin (S k), SchemaDesc, List (Fin m))
-leastReady st i [s] = map (\bs => (FZ, s, bs)) (resolveBases st i 0 s.bases)
-leastReady st i (s :: t :: rest) = case (resolveBases st i 0 s.bases, leastReady st (S i) (t :: rest)) of
+leastReady st i [s] = map (\bs => (FZ, s, bs)) (resolveBases st i 0 s.bases.names)
+leastReady st i (s :: t :: rest) = case (resolveBases st i 0 s.bases.names, leastReady st (S i) (t :: rest)) of
   (Left f, Left _) => Left f
   (Left _, Right (j, u, bs)) => Right (FS j, u, bs)
   (Right bs, Left _) => Right (FZ, s, bs)
@@ -1950,14 +1994,14 @@ stackOnto : {m : Nat} -> Stack (S m) -> Nat -> List SchemaDesc -> Either LayerFa
 stackOnto st _ [] = Right (_ ** st)
 stackOnto st i (s :: rest) = case nameIndex st s.name of
   Found _ => Left (LayerRepeated i s.name)
-  Missing => case resolveBases st i 0 s.bases of
+  Missing => case resolveBases st i 0 s.bases.names of
     Left f => Left f
     Right bs => stackOnto (st :< MkStackedLayer s bs) (S i) rest
 
 ||| Layers stacked in the order given (the reader's): the first's bases must be none.
 public export
 stackInOrder : NonEmpty SchemaDesc -> Either LayerFault (n ** Stack (S n))
-stackInOrder (MkNonEmpty s ss) = case resolveBases Lin 0 0 s.bases of
+stackInOrder (MkNonEmpty s ss) = case resolveBases Lin 0 0 s.bases.names of
   Left f => Left f
   Right bs => stackOnto (Lin :< MkStackedLayer s bs) 1 ss
 

@@ -127,7 +127,7 @@ typeReach placed = foldl add [] (concatMap (\(MkPlaced l d) => map (\t => (t, l)
 typeText : TypeNode -> String
 typeText node =
   let n = MkName "t" Refl
-      s = MkSchema n [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] in
+      s = MkSchema n noNames [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] in
   printJson (schemaJson (withNode node s))
   where
     withNode : TypeNode -> SchemaDesc -> SchemaDesc
@@ -211,7 +211,7 @@ schemaOf w nodes types =
   let at = layerPath (walkedName w)
       m = foldl (\acc, (_, t) => addType t acc) (foldl (\acc, (_, d) => addNode d acc) noMembers
             (filter (\(l, _) => l == walkedName w) nodes)) (filter (\(l, _) => l == walkedName w) types) in
-  lift2 (\n, bs => MkSchema n bs (refinements m) (enumerations m) (sums m) (relations m) (constraints m) (lockGroups m)
+  lift2 (\n, bs => MkSchema n (nameSet bs) (refinements m) (enumerations m) (sums m) (relations m) (constraints m) (lockGroups m)
            (functions m) (claims m) (policies m) (queries m) [] (updatePrograms m) (principals m) (loginRoles m)
            (psqlLogins m) [] (endpoints m) [] (watches m))
     (nameOf at BearsSchemaLayer (walkedName w)) (gatherAll (nameOf at BearsBaseLayer) (walkedBases w))

@@ -180,6 +180,29 @@ positiveOf h n = case mkPositiveInt n of
   IsPositiveInt p => Got p
   NotPositiveInt => refuse h NotPositive
 
+
+mutual
+  ||| The names of a set after `prev`, the `i`th on: each a name after the one before it by their keys (the set's order,
+  ||| the order of their canonical texts), so the set's proof is built as it is read.
+  public export
+  decodeNames : Here -> Nat -> (prev : Name) -> List Json -> Reading (ys : List Name ** keysAscend (nameTexts (prev :: ys)) = True)
+  decodeNames _ _ _ [] = Got ([] ** Refl)
+  decodeNames h i prev (j :: js) = bindR (decodeText AName (AtIndex i :: h) j) (\n => nameStep h i prev n (textOrder prev.text n.text) Refl js)
+
+  public export
+  nameStep : Here -> Nat -> (prev, n : Name) -> (o : Ordering) -> textOrder prev.text n.text = o -> List Json
+          -> Reading (ys : List Name ** keysAscend (nameTexts (prev :: ys)) = True)
+  nameStep h i prev n LT e js = mapR (\r => (n :: r.fst ** rewrite e in r.snd)) (decodeNames h (S i) n js)
+  nameStep h i _ _ EQ _ _ = refuse (AtIndex i :: h) SetRepeats
+  nameStep h i _ _ GT _ _ = refuse (AtIndex i :: h) SetOutOfOrder
+
+||| A set of names: an array of names, each after the one before it.
+public export
+decodeNameSet : Here -> Json -> Reading NameSet
+decodeNameSet _ (JArray []) = Got noNames
+decodeNameSet h (JArray (j :: js)) =
+  bindR (decodeText AName (AtIndex 0 :: h) j) (\n => mapR (\r => MkNameSet (n :: r.fst) r.snd) (decodeNames h 1 n js))
+decodeNameSet h _ = refuse h NotArray
 public export
 decodeLeaf : Leaf a -> Here -> Json -> Reading a
 decodeLeaf LText h j = decodeText AnyText h j
@@ -195,6 +218,7 @@ decodeLeaf LProjectPath h j = decodeText AProjectPath h j
 decodeLeaf LDigest h j = decodeText ADigest h j
 decodeLeaf LPatternFlags h j = decodeFlags h j
 decodeLeaf LSeparator h j = decodeText ASeparator h j
+decodeLeaf LNameSet h j = decodeNameSet h j
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Nodes
