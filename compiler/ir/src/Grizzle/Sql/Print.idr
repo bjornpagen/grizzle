@@ -60,7 +60,7 @@ data Kw
   -- the stored CONNECT grant's catalog aliases, spelled as every committed snapshot holds them (Ddl.CodecRead.checkGrant)
   | KAliasD | KAliasA | KAliasR
   | KLoCreate | KLoCreat | KLoFromBytea | KLowrite | KLoPut | KLoTruncate | KLoTruncate64 | KLoUnlink | KLoImport
-  | KInteger | KDisable | KDrop | KValidate | KValid | KColumn | KRename | KExtension | KBtreeGist
+  | KInteger | KDisable | KDrop | KValidate | KValid | KColumn | KRename | KExtension | KBtreeGist | KExtname
   -- the owner fence's catalogue reads
   | KPgNamespace | KPgClass | KPgProc | KPgType | KPgDepend | KNspname | KNspowner | KRelnamespace | KRelowner
   | KRelkind | KPronamespace | KProowner | KTypnamespace | KTypowner | KTyprelid | KTypelem | KObjid | KDeptype
@@ -98,6 +98,7 @@ mutual
     | EscIdent SqlIdent
     | EscSetting Setting
     | EscAdvice Advice
+    | EscExtension Extension
     | EscState SqlState
     | EscRaiseMessage InternalRaise
     | EscSql Sql
@@ -387,7 +388,14 @@ kwText KValid = "VALID"
 kwText KColumn = "COLUMN"
 kwText KRename = "RENAME"
 kwText KExtension = "EXTENSION"
+kwText KExtname = "extname"
 kwText KBtreeGist = "btree_gist"
+
+||| An extension's name, the keyword CREATE EXTENSION and pg_extension.extname spell.
+export
+extensionKw : Extension -> Kw
+extensionKw BtreeGist = KBtreeGist
+extensionKw PgVector = KVector
 
 ||| A string constant whose meaning does not depend on standard_conforming_strings: E'…' with `\` escaped and `'`
 ||| doubled (never `\'`, which backslash_quote = off refuses).
@@ -548,6 +556,7 @@ tokChars (TEsc e) = unpack (printTextLiteral (case e of
   EscIdent i => identText i
   EscSetting s => settingName s
   EscAdvice a => printAdvice a
+  EscExtension x => kwText (extensionKw x)
   EscState s => pack (sqlstateChars s)
   EscRaiseMessage r => raiseMessage r
   EscSql s => pack (chars s [])))
@@ -679,8 +688,7 @@ sqlType (TyArray t) = sqlType t <+> pu PLBracket <+> pu PRBracket
 ||| An extension's name, as CREATE EXTENSION names it.
 export
 extensionName : Extension -> Sql
-extensionName BtreeGist = kw KBtreeGist
-extensionName PgVector = kw KVector
+extensionName e = kw (extensionKw e)
 
 -- `<x>::<type>`
 export
@@ -1003,6 +1011,23 @@ ownedOutside own a c =
         <~> kw KOn <~> localCol LocalN KOid <~> op OpEq <~> localCol l (objectNamespace t)
         <~> whereAll (owned (localCol l (objectOwner t)) :: objectRows t ++ outside ++ [noPart (objectOid t) l (objectParts t)])
 
+-- `(SELECT __v, E'<schema>' FROM pg_catalog.unnest(<names>::text[]) AS __v WHERE NOT EXISTS (<the extension in the
+-- schema>)) AS a(n, s)`: the needed extensions the database's extensions schema does not hold.
+extensionsAbsent : List Extension -> SqlIdent -> SqlIdent -> SqlIdent -> Sql
+extensionsAbsent es a n s =
+  let schema = esc (EscIdent (spell (Fixed ExtensionsSchema)))
+      names = case es of
+        [] => plain PlainEmptyArray
+        _ => kw KArray <+> pu PLBracket <+> commaSep (map (esc . EscExtension) es) <+> pu PRBracket in
+  parens (kw KSelect <~> local LocalV <+> pu PComma <~> schema
+    <~> kw KFrom <~> pgCatalog KUnnest <+> parens (castTo names (TyArray (TyBuiltin TText))) <~> kw KAs <~> local LocalV
+    <~> kw KWhere <~> kw KNot <~> kw KExists <~> parens (kw KSelect <~> kw KFrom <~> pgCatalog KPgExtension <~> kw KAs <~> local LocalE
+      <~> kw KJoin <~> pgCatalog KPgNamespace <~> kw KAs <~> local LocalN
+      <~> kw KOn <~> localCol LocalN KOid <~> op OpEq <~> localCol LocalE KExtnamespace
+      <~> kw KWhere <~> localCol LocalE KExtname <~> op OpEq <~> local LocalV
+      <~> kw KAnd <~> localCol LocalN KNspname <~> op OpEq <~> schema))
+    <~> kw KAs <~> ident a <+> parens (commaSep [ident n, ident s])
+
 ------------------------------------------------------------------------------------------------------------------------
 -- The printers, one mutual block: an expression holds SELECTs (ARRAY, EXISTS, a FROM subquery), a SELECT holds
 -- expressions, and a WITH list holds data-changing statements, each printed by structural recursion on its node.
@@ -1135,6 +1160,7 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     fromItem (FromSnapshotXip s a c) =
       kw KPgCatalog <+> pu PDot <+> kw KPgSnapshotXip <+> parens (exprSql s) <~> kw KAs <~> ident a <+> parens (ident c)
     fromItem (FromOwnedOutside own a c) = ownedOutside own a c
+    fromItem (FromExtensionsAbsent es a n s) = extensionsAbsent es a n s
     fromItem (FromLargeObjects a) = kw KPgCatalog <+> pu PDot <+> kw KPgLargeobjectMetadata <~> kw KAs <~> ident a
     fromItem (FromInstalled f as a cs) =
       qual f <+> parens (commaSep (args as)) <+> ordinality cs <~> kw KAs <~> ident a

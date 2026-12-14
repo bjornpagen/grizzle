@@ -426,6 +426,25 @@ historyOwnerForeign own =
                         [FromOwnedOutside own alias (spell (Alias 1))] NoWhere [MkOrderItem (ECol alias (spell (Alias 1))) SortAsc]))
     [MkColumn (identText (spell (Alias 1))) text]
 
+||| The superuser-only extensions (Sql.Ast extensionTrust) the installation's types live in that the database's
+||| extensions schema does not hold, each as its name and that schema (two `text` columns, by name): `grizzle migrate`
+||| reads it before any folder's transaction and refuses, naming each, when it answers a row, since only a superuser may
+||| create such an extension, and the folder's own CREATE EXTENSION would fail mid-transaction.
+export
+historyExtensionsAbsent : List Extension -> AdminStmt
+historyExtensionsAbsent es =
+  MkAdminStmt []
+    (BodySelect (select (SelectExpr (ECol alias (spell (Alias 1))) (Labelled (spell (Alias 1)))
+                         ::: [SelectExpr (ECol alias (spell (Alias 2))) (Labelled (spell (Alias 2)))])
+                        [FromExtensionsAbsent (filter superuserOnly es) alias (spell (Alias 1)) (spell (Alias 2))] NoWhere
+                        [MkOrderItem (ECol alias (spell (Alias 1))) SortAsc]))
+    [MkColumn (identText (spell (Alias 1))) text, MkColumn (identText (spell (Alias 2))) text]
+  where
+    superuserOnly : Extension -> Bool
+    superuserOnly e = case extensionTrust e of
+      SuperuserOnly => True
+      Trusted => False
+
 ||| Whether the installer may grant CONNECT on the database the statement runs in (one `bool` column): every login's
 ||| CONNECT is granted (and revoked) by name in the folder, so the CLI refuses, naming the database, when this is false.
 export

@@ -37,9 +37,10 @@ utility (MkUtilityStmt q) = JObject [("utility", JString (printSql q))]
 
 ||| `grizzle migrate`'s statements (packages/run's AdminHistory), each by its verb.
 export
-historyJson : RootName -> List1 SqlIdent -> Json
-historyJson r own = JObject
-  [ ("ownerForeign", prepared (historyOwnerForeign own))
+historyJson : RootName -> List1 SqlIdent -> List Extension -> Json
+historyJson r own es = JObject
+  [ ("extensionsAbsent", prepared (historyExtensionsAbsent es))
+  , ("ownerForeign", prepared (historyOwnerForeign own))
   , ("lock", utility (historyLock r))
   , ("applied", prepared (historyApplied r))
   , ("receipt", prepared (historyReceipt r))
@@ -64,13 +65,13 @@ historyJson r own = JObject
 
 ||| The admin module's data: its format and version, the installation's root and internals schema, and its history.
 export
-adminJson : RootName -> List1 SqlIdent -> Json
-adminJson r own = JObject
+adminJson : RootName -> List1 SqlIdent -> List Extension -> Json
+adminJson r own es = JObject
   [ ("format", JString "grizzle.admin")
   , ("version", JInt 1)
   , ("root", JString (userNameText r))
   , ("internals", JString (identText (spell (InternalsSchema r))))
-  , ("history", historyJson r own) ]
+  , ("history", historyJson r own es) ]
 
 ||| The schemas the installation owns: each layer's, its internals' and its reader's. The owner fence
 ||| (historyOwnerForeign) refuses a migrating role that owns any other.
@@ -84,10 +85,10 @@ ownSchemas s =
 
 ||| `admin/<root>.ts`: the runtime's import and `export const admin: R.Admin = R.frozen({...})`.
 export
-adminModule : RootName -> List1 SqlIdent -> TsModule
-adminModule r own = MkTsModule [DImport Runtime, DConst (tsNameLit "admin") (TRun TyAdmin Nil) (frozen (jsonExpr (adminJson r own)))]
+adminModule : RootName -> List1 SqlIdent -> List Extension -> TsModule
+adminModule r own es = MkTsModule [DImport Runtime, DConst (tsNameLit "admin") (TRun TyAdmin Nil) (frozen (jsonExpr (adminJson r own es)))]
 
 ||| The admin module's text, as `grizzle generate` writes it.
 export
-adminText : RootName -> List1 SqlIdent -> String
-adminText r own = printTs Ts (adminModule r own)
+adminText : RootName -> List1 SqlIdent -> List Extension -> String
+adminText r own es = printTs Ts (adminModule r own es)

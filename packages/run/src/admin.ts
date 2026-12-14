@@ -15,6 +15,12 @@ export interface UtilityStatement {
 /** `grizzle migrate`'s statements over the installation's internals tables. */
 export interface AdminHistory {
 	/**
+	 * The superuser-only extensions the installation's types live in that the database's extensions schema lacks, each
+	 * its name and that schema (`text`, `text`): read before any folder's transaction; any row refuses the migration,
+	 * since only a superuser creates such an extension.
+	 */
+	readonly extensionsAbsent: Statement
+	/**
 	 * The schemas outside the installation's own that the migrating role owns, or holds an object it owns in, itself or
 	 * through a role it is a member of (`text`, each once): run first in every folder's transaction, before the lock; any
 	 * row refuses the folder, naming the other installation, so no shared owner bridges two installations by ownership.

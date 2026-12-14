@@ -177,6 +177,16 @@ export class OwnerBridges extends Data.TaggedError("OwnerBridges")<{
 	readonly foreign: Arr.NonEmptyReadonlyArray<string>
 }> {}
 
+/**
+ * The installation's types live in superuser-only extensions its database's extensions schema does not hold: only a
+ * superuser creates one, so the folder is refused before its transaction, naming each and the schema it must sit in
+ * (GZ0925).
+ */
+export class ExtensionsAbsent extends Data.TaggedError("ExtensionsAbsent")<{
+	readonly at: string
+	readonly missing: Arr.NonEmptyReadonlyArray<Readonly<{ extension: string; schema: string }>>
+}> {}
+
 /** The database refused a statement, or the connection failed (GZ0922). */
 export class DatabaseFault extends Data.TaggedError("DatabaseFault")<{ readonly detail: string }> {}
 
@@ -208,6 +218,7 @@ export type CliReason =
 	| Leased
 	| ConnectNotGrantable
 	| OwnerBridges
+	| ExtensionsAbsent
 	| DatabaseFault
 
 /** What a reason prints, one line each, and the exit status it ends the process with. */
@@ -241,7 +252,8 @@ const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness
  * compiler error, an answer not of the protocol (70); GZ0921 a file read or write failed (70). Engine and schema
  * refusals print at their TypeScript lines with their own codes (1); GZ0010 a schema module imported outside its
  * confinement (1); GZ0923 a committed migration folder is misnamed, or shares its ordinal with another (1); GZ0924
- * migrate: the migrating role owns schemas or objects outside the installation, naming them (1).
+ * migrate: the migrating role owns schemas or objects outside the installation, naming them (1); GZ0925 migrate: a
+ * superuser-only extension the installation's types need is absent, naming it and its schema (1).
  */
 export const diagnosticOf = (reason: CliReason): Diagnostic => {
 	switch (reason._tag) {
@@ -378,6 +390,15 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 				lines: [
 					`${reason.at} GZ0924 the migrating role owns ${Arr.join(reason.foreign, ", ")} outside this installation, so one owner would bridge two installations: migrate each installation as a role that owns only it`
 				],
+				status: 1
+			}
+		case "ExtensionsAbsent":
+			return {
+				lines: Arr.map(
+					reason.missing,
+					(m) =>
+						`${reason.at} GZ0925 the extension ${m.extension} is not installed in ${m.schema}, and only a superuser may create it: as a superuser, run CREATE EXTENSION ${m.extension} SCHEMA ${m.schema} in this database, then migrate again`
+				),
 				status: 1
 			}
 		case "DatabaseFault":

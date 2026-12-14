@@ -46,6 +46,7 @@ import {
 	Busy,
 	type CliError,
 	ConnectNotGrantable,
+	ExtensionsAbsent,
 	OwnerBridges,
 	cliError,
 	DatabaseFault,
@@ -254,6 +255,20 @@ const acquire = (
 			return yield* cliError(new OwnerBridges({ at: root, foreign: schemas }))
 		}
 	})
+	// the superuser-only extensions its types live in, read before BEGIN: only a superuser creates one, so a folder whose
+	// own CREATE EXTENSION would fail mid-transaction is refused first, naming each (GZ0925)
+	const extensions = Effect.gen(function* () {
+		const absent = yield* statement(
+			db,
+			`${root}: reading which superuser-only extensions its database lacks`,
+			h.extensionsAbsent.text,
+			[]
+		)
+		const missing = Arr.map(absent.rows, (row) => ({ extension: row[0] ?? "", schema: row[1] ?? "" }))
+		if (Arr.isReadonlyArrayNonEmpty(missing)) {
+			return yield* cliError(new ExtensionsAbsent({ at: root, missing }))
+		}
+	})
 	const attempt = (refusals: number): Effect.Effect<Held, CliError> =>
 		Effect.gen(function* () {
 			yield* begin
@@ -288,7 +303,7 @@ const acquire = (
 				}
 			}
 		})
-	return attempt(0)
+	return Effect.andThen(extensions, attempt(0))
 }
 
 /** One contract the committed snapshot accepts: its id and each login's member, every digest in lower-case hex. */

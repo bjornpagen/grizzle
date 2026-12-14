@@ -98,6 +98,19 @@ Eq Extension where
   PgVector == PgVector = True
   _ == _ = False
 
+||| Who may create an extension (its control file's `trusted`): any role with CREATE on the database, or a superuser
+||| alone. btree_gist is trusted; pgvector is not, so a database holding a vector needs a superuser to create it before
+||| `grizzle migrate` runs, which reads that first (Migrate.Admin historyExtensionsAbsent) and refuses before any
+||| statement when it is absent.
+public export
+data ExtensionTrust = Trusted | SuperuserOnly
+
+||| Each extension's trust, PostgreSQL 19's and pgvector 0.8's control files.
+export
+extensionTrust : Extension -> ExtensionTrust
+extensionTrust BtreeGist = Trusted
+extensionTrust PgVector = SuperuserOnly
+
 ||| Where a type lives: PostgreSQL's own catalog, the installation's own schemas (a domain, composite or row type it
 ||| creates), or an extension, which the installation's migrations install before any object names the type.
 public export
@@ -598,6 +611,10 @@ mutual
     FromOwnedOutside : (own : List1 SqlIdent) -> (alias : SqlIdent) -> (column : SqlIdent) -> FromItem p
     ||| `pg_catalog.pg_largeobject_metadata AS alias`: every large object the database stores, one row each.
     FromLargeObjects : (alias : SqlIdent) -> FromItem p
+    ||| The extensions of `needed` the database's extensions schema does not hold, each once as `alias(name, schema)`,
+    ||| two texts (the extension's name and that schema's): what `grizzle migrate` reads before a folder's transaction.
+    FromExtensionsAbsent : (needed : List Extension) -> (alias : SqlIdent) -> (name : SqlIdent) -> (schema : SqlIdent)
+                        -> FromItem p
     ||| An installed function returning rows.
     FromInstalled : (fn : QualIdent) -> (args : List (SqlExpr p NotNull)) -> (alias : SqlIdent) -> (columns : FnColumns)
                  -> FromItem p
@@ -823,6 +840,7 @@ mutual
   wFrom (FromSnapshotXip s _ _) = join (MkWidths 1 1) (wExpr s)
   wFrom (FromOwnedOutside _ _ _) = MkWidths 0 1
   wFrom (FromLargeObjects _) = none
+  wFrom (FromExtensionsAbsent _ _ _ _) = MkWidths 0 2
   wFrom (FromInstalled _ as _ cs) = join (MkWidths (length as) (fnColumnCount cs)) (wExprs as)
   wFrom (FromJoin (InnerJoin on) a b) = join (wExpr on) (join (wFrom a) (wFrom b))
   wFrom (FromJoin CrossJoin a b) = join (wFrom a) (wFrom b)

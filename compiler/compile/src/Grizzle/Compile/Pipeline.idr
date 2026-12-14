@@ -45,6 +45,8 @@ import Grizzle.Migrate.Draft
 import Grizzle.Migrate.Auth
 import Grizzle.Ddl.Snapshot
 import Grizzle.Ddl.Object
+import Grizzle.Ddl.Graph
+import Grizzle.Sql.Ast
 import Grizzle.Desc.Encode
 import Grizzle.Sql.PlPgSql
 import Grizzle.Program
@@ -79,10 +81,12 @@ record Lowered where
   programs : List ProgramSpec
   logins   : List LoginSpec
   endpoints : List LoginEndpoints
+  ||| The extensions its objects' types live in (Ddl.Graph objExtensions): what the admin module's extensionsAbsent reads.
+  extensions : List Extension
 
 export
 loweredOf : CheckedInstallation -> Outcome Lowered
-loweredOf c = mapOutcome (\lp => MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp)) (lower c)
+loweredOf c = mapOutcome (\lp => MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) (objExtensions (loweredObjects lp))) (lower c)
 
 -- The kinds of declaration whose generated module value is a program's (Emit.Js's ProgramSpec).
 isProgram : DeclKind -> Bool
@@ -206,7 +210,7 @@ generatedOf pg i =
   andThen (loweredOf c) (\lw =>
   mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs)
     (both (modulesOf i.input.emit.exports lw)
-          (both (mapOutcome (adminText (schemaRoot (installationSchema c))) (ownSchemas (installationSchema c))) (both (documentsOf i lw) (exportsComputed i c lw))))))
+          (both (mapOutcome (\own => adminText (schemaRoot (installationSchema c)) own lw.extensions) (ownSchemas (installationSchema c))) (both (documentsOf i lw) (exportsComputed i c lw))))))
 
 -- A draft's answer: its folder's files by name and the snapshot after it. A description declares no publication, so
 -- an installation publishes nothing by construction: its interface record is none.

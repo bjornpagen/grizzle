@@ -242,7 +242,7 @@ files =
     andThen (moduleValues ps [w]) (\values =>
       andThen (mergeDecls [types, values]) (\decls =>
       andThen (author "Shop") (\root =>
-      let admin = adminText root (spell (InternalsSchema root) ::: [spell (UserSchema root)]) in
+      let admin = adminText root (spell (InternalsSchema root) ::: [spell (UserSchema root)]) [BtreeGist] in
         let m = MkTsModule decls in
         Done [ ("boundary.schema.g.js", printTs Js m), ("boundary.schema.g.d.ts", printTs Dts m)
              , ("boundary.schema.g.ts", printTs Ts m), ("surface.json", printJson surfaceJson ++ "\n")
