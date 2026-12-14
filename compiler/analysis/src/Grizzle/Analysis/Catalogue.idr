@@ -295,6 +295,32 @@ opWrites (PredDel _ _) = True
 opWrites (KeyLock _ _ _) = True
 opWrites (PredLock _ _ _) = True
 
+||| Whether an access inserts rows.
+public export
+opInserts : AccessOp -> Bool
+opInserts (Ins _ _) = True
+opInserts (KeySel _) = False
+opInserts (PredSel _ _) = False
+opInserts (KeyUpd _ _ _ _) = False
+opInserts (PredUpd _ _ _ _ _) = False
+opInserts (KeyDel _) = False
+opInserts (PredDel _ _) = False
+opInserts (KeyLock _ _ _) = False
+opInserts (PredLock _ _ _) = False
+
+||| Whether an access deletes rows.
+public export
+opDeletes : AccessOp -> Bool
+opDeletes (KeyDel _) = True
+opDeletes (PredDel _ _) = True
+opDeletes (KeySel _) = False
+opDeletes (PredSel _ _) = False
+opDeletes (Ins _ _) = False
+opDeletes (KeyUpd _ _ _ _) = False
+opDeletes (PredUpd _ _ _ _ _) = False
+opDeletes (KeyLock _ _ _) = False
+opDeletes (PredLock _ _ _) = False
+
 ||| Why an access reads: the program's own work, or a constraint check's read. A check read is either the key
 ||| probe of an inclusion dependency's referenced side (a `KeySel` of the referenced key's attributes alone: the
 ||| check fails where the row is missing) or another read of the violation query.

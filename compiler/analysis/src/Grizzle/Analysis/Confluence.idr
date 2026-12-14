@@ -33,28 +33,6 @@ opUpdates (PredDel _ _) _ = False
 opUpdates (KeyLock _ _ _) _ = False
 opUpdates (PredLock _ _ _) _ = False
 
-opInserts : AccessOp -> Bool
-opInserts (Ins _ _) = True
-opInserts (KeySel _) = False
-opInserts (PredSel _ _) = False
-opInserts (KeyUpd _ _ _ _) = False
-opInserts (PredUpd _ _ _ _ _) = False
-opInserts (KeyDel _) = False
-opInserts (PredDel _ _) = False
-opInserts (KeyLock _ _ _) = False
-opInserts (PredLock _ _ _) = False
-
-opDeletes : AccessOp -> Bool
-opDeletes (KeyDel _) = True
-opDeletes (PredDel _ _) = True
-opDeletes (KeySel _) = False
-opDeletes (PredSel _ _) = False
-opDeletes (Ins _ _) = False
-opDeletes (KeyUpd _ _ _ _) = False
-opDeletes (PredUpd _ _ _ _ _) = False
-opDeletes (KeyLock _ _ _) = False
-opDeletes (PredLock _ _ _) = False
-
 ||| Whether an access can add a violation through this atom (a write that moves rows into the atom's side).
 introducesAt : Atom -> Access -> Bool
 introducesAt atom a =

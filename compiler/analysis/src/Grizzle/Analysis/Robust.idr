@@ -179,7 +179,7 @@ serializeRelation : Context -> RelRef -> List LockNeed -> List LockNeed
 serializeRelation ctx r ns =
   let lockers = lockersOf ctx.lockers r
       byGroup = if any (\c => entersSecondaryUnique c.sample.op) lockers then Missing
-                else commonGroup (if any (\c => insertsRows c.sample.op) lockers then declaredOnly else groupsOf) lockers
+                else commonGroup (if any (\c => opInserts c.sample.op) lockers then declaredOnly else groupsOf) lockers
    in foldl (\acc, c => foldl (\a, n => addNeed n a) acc (needOf byGroup c)) ns lockers
   where
     -- The class's lockable groups, read off its targets (never its sample's bindings: a binding whose key is not
@@ -192,10 +192,6 @@ serializeRelation ctx r ns =
     -- an insert's key wait is serialized only by a group leading the relation's key (`RowOrder.keyWaitServes`)
     declaredOnly : AccessClass -> List GroupId
     declaredOnly c = filter (\g => case g of { Declared _ => True; ConstraintKey _ => False }) (groupsOf c)
-
-    insertsRows : AccessOp -> Bool
-    insertsRows (Ins _ _) = True
-    insertsRows _ = False
 
     commonGroup : (AccessClass -> List GroupId) -> List AccessClass -> Lookup GroupId
     commonGroup _ [] = Missing
@@ -280,16 +276,6 @@ rankTableOf h = MkRankTable (dedup (sort (concatMap (\(_, xs) => map (\x => targ
     dedup (a :: b :: rest) = if a == b then dedup (b :: rest) else a :: dedup (b :: rest)
     dedup xs = xs
 
-||| Proof term: every READ COMMITTED schedule of the catalogue under the plan is conflict serializable.
-export
-data RobustRC : (cat : Catalogue) -> (plan : LockPlan) -> Type where
-  MkRobustRC : RobustRC cat plan
-
-||| Proof term: no wait cycle among calls of the catalogue under the plan.
-export
-data DeadlockFree : (cat : Catalogue) -> (plan : LockPlan) -> Type where
-  MkDeadlockFree : DeadlockFree cat plan
-
 ||| What makes a plan not a plan of its catalogue, whatever its locks prove: a recorded plan read back from a
 ||| snapshot, or a stale one, is refused here before anything is proved of it.
 public export
@@ -310,14 +296,6 @@ data PlanFault : Type where
   RanksNotHeld : PlanFault
   ||| A relation ranked twice among the row ranks.
   RowRankRepeats : (rel : RelRef) -> PlanFault
-
-||| What `checkPlan` finds.
-public export
-data PlanCheck : (cat : Catalogue) -> (plan : LockPlan) -> Type where
-  PlanHolds : (0 robust : RobustRC cat plan) -> (0 deadlockFree : DeadlockFree cat plan) -> PlanCheck cat plan
-  NotRobust : (cycle : DangerousCycle) -> PlanCheck cat plan
-  RowOrderBroken : (from : RelRef) -> (to : RelRef) -> PlanCheck cat plan
-  Malformed : (fault : PlanFault) -> PlanCheck cat plan
 
 rankIn : List RelRef -> RelRef -> Lookup Nat
 rankIn rs r = indexWhere (== r) rs
@@ -376,21 +354,55 @@ planFaults cat plan =
                          then [KeyUnreadAtPoint p] else []
            in twice ++ unread
 
+||| The first precedence edge that does not ascend the row ranks, if any.
+unascended : RowRanking -> List (RelRef, RelRef) -> Lookup (RelRef, RelRef)
+unascended rr = findFirst (\e => not (ascends rr e))
+
+||| Proof term: every READ COMMITTED schedule of the catalogue under the plan is conflict serializable. It holds
+||| `checkPlan`'s own tests as erased equalities: the plan is its catalogue's (no `PlanFault`), and the summary graph
+||| rebuilt from the catalogue at the plan's lock points has no dangerous cycle under the plan's holdings.
+export
+data RobustRC : (cat : Catalogue) -> (plan : LockPlan) -> Type where
+  MkRobustRC : (0 wellFormed : planFaults cat plan = [])
+            -> (0 acyclic : dangerousCycles (planHoldings plan) (contextOf cat (planPoints plan)).graph = [])
+            -> RobustRC cat plan
+
+||| Proof term: no wait cycle among calls of the catalogue under the plan. It holds, as an erased equality, that
+||| every precedence edge of the exposed row locks under the plan's holdings ascends the plan's row ranks.
+export
+data DeadlockFree : (cat : Catalogue) -> (plan : LockPlan) -> Type where
+  MkDeadlockFree : (0 ranked : unascended (planRowRanks plan)
+                                 (precedence (contextOf cat (planPoints plan)).lockers (planHoldings plan)) = Missing)
+                -> DeadlockFree cat plan
+
+||| What `checkPlan` finds.
+public export
+data PlanCheck : (cat : Catalogue) -> (plan : LockPlan) -> Type where
+  PlanHolds : (0 robust : RobustRC cat plan) -> (0 deadlockFree : DeadlockFree cat plan) -> PlanCheck cat plan
+  NotRobust : (cycle : DangerousCycle) -> PlanCheck cat plan
+  RowOrderBroken : (from : RelRef) -> (to : RelRef) -> PlanCheck cat plan
+  Malformed : (fault : PlanFault) -> PlanCheck cat plan
+
+-- The checks past the plan's faults, over the summary graph `ctx` rebuilt once (`same` ties it to the catalogue's).
+checkIn : (cat : Catalogue) -> (plan : LockPlan) -> (0 wellFormed : planFaults cat plan = [])
+       -> (ctx : Context) -> (0 same : contextOf cat (planPoints plan) = ctx) -> PlanCheck cat plan
+checkIn cat plan wf ctx same with (dangerousCycles (planHoldings plan) ctx.graph) proof acyclic
+  _ | (c :: _) = NotRobust c
+  _ | [] with (unascended (planRowRanks plan) (precedence ctx.lockers (planHoldings plan))) proof ranked
+    _ | Found (a, b) = RowOrderBroken a b
+    _ | Missing =
+      PlanHolds (MkRobustRC wf (replace {p = \c => dangerousCycles (planHoldings plan) c.graph = []} (sym same) acyclic))
+        (MkDeadlockFree (replace {p = \c => unascended (planRowRanks plan) (precedence c.lockers (planHoldings plan)) = Missing}
+                           (sym same) ranked))
+
 ||| Check a plan against the catalogue: refuse a plan that is not one of the catalogue (`PlanFault`), rebuild its
 ||| summary graph, find no dangerous cycle under the held locks, and find every exposed row lock taken in
 ||| strictly ascending relation rank.
 export
 checkPlan : (cat : Catalogue) -> (plan : LockPlan) -> PlanCheck cat plan
-checkPlan cat plan = case planFaults cat plan of
-  (f :: _) => Malformed f
-  [] =>
-    let ctx = contextOf cat (planPoints plan)
-        h = planHoldings plan
-     in case dangerousCycles h ctx.graph of
-          (c :: _) => NotRobust c
-          [] => case findFirst (\e => not (ascends (planRowRanks plan) e)) (precedence ctx.lockers h) of
-            Found (a, b) => RowOrderBroken a b
-            Missing => PlanHolds MkRobustRC MkDeadlockFree
+checkPlan cat plan with (planFaults cat plan) proof wellFormed
+  _ | (f :: _) = Malformed f
+  _ | [] = checkIn cat plan wellFormed (contextOf cat (planPoints plan)) Refl
 
 -- ===========================================================================================================
 -- Planning
@@ -413,10 +425,6 @@ finish ctx h =
   let edges = precedence ctx.lockers h
    in MkLockPlan h ctx.graph.lockPoints (rankTableOf h) (rowRanksOf edges)
 
-holdsAll : Context -> Holdings -> Bool
-holdsAll ctx h = case dangerousCycles h ctx.graph of
-  (_ :: _) => False
-  [] => ranks (rowRanksOf (precedence ctx.lockers h))
 
 ||| A program's locks under a set of needs: each target some need of one of its classes names.
 programHolds : Context -> TotalMap LockNeed () -> Nat -> List Held

@@ -56,24 +56,25 @@ takeGroup t = case t.target of
   RelationTake r => WholeRelation r
   GroupTake g _ => KeyedGroup g
 
-takeOf : List Held -> (Bits32, LockGroupRef) -> Lookup LockTake
-takeOf held (rank, g) =
-  case filter (\x => targetGroup x.target == g) held of
-    [] => Missing
-    (x :: xs) =>
-      let mode = if any (\y => y.heldMode == ExclusiveLock) (x :: xs) then ExclusiveLock else SharedLock
-       in mapLookup (\t => MkLockTake t rank mode) (targetOf g (x :: xs))
-  where
-    keyOf : Held -> List (NonEmpty KeyTerm)
-    keyOf y = case y.target of
-      GroupAt _ k => [k]
-      RelationLock _ => []
+modeOf : List Held -> LockMode
+modeOf xs = if any (\y => y.heldMode == ExclusiveLock) xs then ExclusiveLock else SharedLock
 
-    targetOf : LockGroupRef -> List Held -> Lookup TakeTarget
-    targetOf (WholeRelation r) _ = Found (RelationTake r)
-    targetOf (KeyedGroup gid) ys = case neFromList (nub (concatMap keyOf ys)) of
-      HasElements ks => Found (GroupTake gid ks)
-      EmptyList => Missing
+-- One group's take of a program's holdings: a whole relation's lock, or a keyed group at every key the program binds it
+-- at (each once), exclusive where any of its locks is held exclusively; none where the program holds nothing of it.
+takeOf : List Held -> (Bits32, LockGroupRef) -> Lookup LockTake
+takeOf held (rank, WholeRelation r) = case filter (\x => x.target == RelationLock r) held of
+  [] => Missing
+  (x :: xs) => Found (MkLockTake (RelationTake r) rank (modeOf (x :: xs)))
+takeOf held (rank, KeyedGroup gid) = case keyedAt held of
+  [] => Missing
+  ((k, x) :: rest) =>
+    Found (MkLockTake (GroupTake gid (MkNonEmpty k (nub (filter (/= k) (map fst rest))))) rank (modeOf (x :: map snd rest)))
+  where
+    keyedAt : List Held -> List (NonEmpty KeyTerm, Held)
+    keyedAt [] = []
+    keyedAt (y :: ys) = case y.target of
+      GroupAt g k => if g == gid then (k, y) :: keyedAt ys else keyedAt ys
+      RelationLock _ => keyedAt ys
 
 takesAt : RobustPlan cat -> Nat -> List LockTake
 takesAt rp p =
@@ -146,12 +147,26 @@ lockReport rp = go 0 cat.programs
 -- The lock statement's proof
 -- ===========================================================================================================
 
+||| The advisory lock mode of a lock mode.
+public export
+advisoryMode : LockMode -> AdvisoryMode
+advisoryMode ExclusiveLock = LockExclusive
+advisoryMode SharedLock = LockShared
+
+||| The keys are the takes one for one, in their order: each key at its take's rank and in its take's mode, its lock
+||| ids whatever the lowering resolved for that take.
+public export
+data TakesMatchKeys : List LockTake -> List LockKey -> Type where
+  NoTakes : TakesMatchKeys [] []
+  TakeKey : (sel : SelectStmt) -> TakesMatchKeys ts ks
+         -> TakesMatchKeys (t :: ts) (MkLockKey t.rank (advisoryMode t.mode) sel :: ks)
+
 ||| Proof term: these lock keys are the program's lock statement under the plan: one per take, in its order
 ||| (strictly ascending rank), each in its take's mode and with the lock ids the lowering resolved for that take.
-||| Minted only by `orderLocks`, which builds the keys itself.
+||| Minted only by `orderLocks`, from the keys `resolveAll` built against the takes.
 export
 data LockOrder : RobustPlan cat -> ProgramIx cat dp -> List LockKey -> Type where
-  MkLockOrder : LockOrder rp ix ks
+  MkLockOrder : (0 matches : TakesMatchKeys (lockTakes rp ix) ks) -> LockOrder rp ix ks
 
 ||| The lock ids of one take, as the lowering resolves its key terms inside the function (parameters, claims,
 ||| a batch input's rows), or why it cannot (an engine fault: the function lacks a term the plan binds).
@@ -173,21 +188,17 @@ data LockOrdering : (rp : RobustPlan cat) -> (dp : DeclPath) -> Type where
   LocksOrdered : (keys : List LockKey) -> (0 ordered : InstallationLocks rp dp keys) -> LockOrdering rp dp
   LockUnresolved : (at : Nat) -> (reason : Fault) -> LockOrdering rp dp
 
-advisoryMode : LockMode -> AdvisoryMode
-advisoryMode ExclusiveLock = LockExclusive
-advisoryMode SharedLock = LockShared
+data Resolved : List LockTake -> Type where
+  AllResolved : (ks : List LockKey) -> (0 matches : TakesMatchKeys ts ks) -> Resolved ts
+  Unresolved : Nat -> Fault -> Resolved ts
 
-data Resolved : Type where
-  AllResolved : List LockKey -> Resolved
-  Unresolved : Nat -> Fault -> Resolved
-
-resolveAll : (LockTake -> TakeSql) -> Nat -> List LockTake -> Resolved
-resolveAll _ _ [] = AllResolved []
+resolveAll : (LockTake -> TakeSql) -> Nat -> (ts : List LockTake) -> Resolved ts
+resolveAll _ _ [] = AllResolved [] NoTakes
 resolveAll f i (t :: ts) = case f t of
   TakeUnresolved why => Unresolved i why
   TakeSelect sel => case resolveAll f (S i) ts of
     Unresolved j why => Unresolved j why
-    AllResolved ks => AllResolved (MkLockKey t.rank (advisoryMode t.mode) sel :: ks)
+    AllResolved ks m => AllResolved (MkLockKey t.rank (advisoryMode t.mode) sel :: ks) (TakeKey sel m)
 
 ||| The program's lock statement: its takes in rank order, each resolved to its lock ids by the lowering, the
 ||| keys built here so they match the takes one for one in rank and mode. A program the plan gives no lock has
@@ -197,7 +208,7 @@ orderLocks : (rp : RobustPlan cat) -> (ix : ProgramIx cat dp) -> (resolve : Lock
           -> LockOrdering rp dp
 orderLocks rp ix resolve = case resolveAll resolve 0 (lockTakes rp ix) of
   Unresolved i why => LockUnresolved i why
-  AllResolved ks => LocksOrdered ks (ProgramLocks {ix} MkLockOrder)
+  AllResolved ks m => LocksOrdered ks (ProgramLocks {ix} (MkLockOrder m))
 
 ||| Where a program's lock statement stands: before its first statement (0), or right after its split reads (the
 ||| length of `splitReadsOf`); never elsewhere.

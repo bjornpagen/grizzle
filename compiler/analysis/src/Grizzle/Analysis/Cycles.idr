@@ -74,7 +74,6 @@ record MemberIn where
   inHub : Nat
   inCounter : Bool
   inSrcRead : Bool
-  inSrcWriter : Bool
   inPos : Nat
   inWrites : Bool
   inProgram : Nat
@@ -134,7 +133,7 @@ hubGraph h g =
   let subs = foldl (\m, c => insertMap c.classId (subclassesOf h c) m) emptyMap g.classes
       pairs = concatMap (linkPairs subs) g.links
       (st, sls) = foldl addLink (MkHubIds g.programCount emptyMap, []) pairs
-   in MkHubGraph st.next (memberIns st sls) (memberOuts st sls) sls
+   in MkHubGraph st.next (memberIns sls) (memberOuts sls) sls
   where
     subsOf : TotalMap Nat (List Subclass) -> Nat -> List Subclass
     subsOf m i = entriesAt i m
@@ -155,17 +154,16 @@ hubGraph h g =
           (i, st2) = hubId (InHub b.ofClass.classId b.status f srcRead writerSrc) st1
        in (st2, MkSubLink a b f srcRead ss o i :: acc)
 
-    memberOuts : HubIds -> List SubLink -> List MemberOut
-    memberOuts st sls =
+    memberOuts : List SubLink -> List MemberOut
+    memberOuts sls =
       let hubs = map (\l => (l.fromHub, l.counter, l.linkFrom)) sls
        in concatMap (\(hb, f, a) => map (\(p, e) => MkMemberOut hb f e.pos p) a.subMembers) (dedupHubs hubs)
 
-    memberIns : HubIds -> List SubLink -> List MemberIn
-    memberIns st sls =
+    memberIns : List SubLink -> List MemberIn
+    memberIns sls =
       let hubs = dedupIns (map (\l => (l.toHub, l)) sls)
        in concatMap (\(hb, l) =>
-            map (\(q, e) => MkMemberIn hb l.counter l.sourceReads
-                                       (not l.linkFrom.ofClass.fromRead) e.pos e.stmtWrites q) l.linkTo.subMembers) hubs
+            map (\(q, e) => MkMemberIn hb l.counter l.sourceReads e.pos e.stmtWrites q) l.linkTo.subMembers) hubs
       where
         dedupIns : List (Nat, SubLink) -> List (Nat, SubLink)
         dedupIns xs = map snd (mapToList (foldl (\m, (hb, l) => insertMap hb (hb, l) m) emptyMap xs))
@@ -417,7 +415,7 @@ addEdges st (e :: rest) =
         -- every program has its site; an end that is not a program is decided by the full check
         (Found su, Found sv) =>
           let out = MkMemberOut 0 e.edgeCounter e.edgeSrcPos e.edgeFrom
-              inn = MkMemberIn 0 e.edgeCounter e.edgeSrcRead e.edgeSrcWriter e.edgeDstPos e.edgeDstWrites e.edgeTo
+              inn = MkMemberIn 0 e.edgeCounter e.edgeSrcRead e.edgeDstPos e.edgeDstWrites e.edgeTo
               siteU = withOut out su
               sv' = if e.edgeFrom == e.edgeTo then siteU else sv
               siteV = withIn inn sv'
