@@ -648,9 +648,9 @@ data HandshakeFact
 
 ||| Every handshake fact, in the result's column order.
 export
-allHandshakeFacts : List HandshakeFact
+allHandshakeFacts : List1 HandshakeFact
 allHandshakeFacts =
-  [ HandshakeMode, HandshakeRecorded, HandshakeServerVersionNum, HandshakePlanCacheMode, HandshakeJit, HandshakeGeqo
+  HandshakeMode ::: [ HandshakeRecorded, HandshakeServerVersionNum, HandshakePlanCacheMode, HandshakeJit, HandshakeGeqo
   , HandshakeGeqoThreshold, HandshakeJoinCollapseLimit, HandshakeFromCollapseLimit, HandshakeStash ]
 
 ||| A handshake fact's column name, as PostgreSQL's settings name it.
@@ -1189,7 +1189,7 @@ parse LocalSpace t = localIn (segments t)
 parse StatementSpace t = contentIn StatementSpace (segments t)
 parse PreparedSpace t = contentIn PreparedSpace (segments t)
 parse InternalColumnSpace t = fixedIn InternalColumnSpace t
-parse HandshakeResultSpace t = mapLookup HandshakeColumn (findFirst (\f => handshakeText f == t) allHandshakeFacts)
+parse HandshakeResultSpace t = mapLookup HandshakeColumn (findFirst (\f => handshakeText f == t) (forget allHandshakeFacts))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The left inverse and distinctness, decided

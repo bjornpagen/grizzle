@@ -72,7 +72,7 @@ generatedObjs =
      , InternalConstraint TableMigrationHistory (InternalForeignKey (MkNonEmpty ColFolder []))
      , InternalConstraint TableAcceptedContract (InternalForeignKey (MkNonEmpty ColContract []))
      , InternalConstraint TableGeneration (InternalForeignKey (MkNonEmpty ColFolder [ColContract])) ]
-  ++ map HandshakeColumn allHandshakeFacts
+  ++ map HandshakeColumn (forget allHandshakeFacts)
   ++ concatMap (\u => [UserSchema u, InternalsSchema u, UserRelation u, UserColumn u, UserFunction u, LoginRole u u,
                        ReadRole u u, WriterRole u u, MaintainerRole u, PolicyReaderRole u, InternalsRole u]) users
   ++ concatMap (\u => [LoginRole (user "qti") u, ReadRole (user "qti") u, WriterRole (user "Q2") u]) users
@@ -119,7 +119,7 @@ nameChecks =
            (map (identText . spell . Fixed . raiseConstraint) raises
               == ["grizzle__fence", "grizzle__transition"]))
   , ("the handshake's result columns are its facts' settings names, in their own namespace beside plan_verdict's mode",
-      andB (map (identText . spell . HandshakeColumn) allHandshakeFacts
+      andB (map (identText . spell . HandshakeColumn) (forget allHandshakeFacts)
               == [ "mode", "recorded", "server_version_num", "plan_cache_mode", "jit", "geqo", "geqo_threshold"
                  , "join_collapse_limit", "from_collapse_limit", "stash" ])
            (case checkNames [Fixed VerdictMode, HandshakeColumn HandshakeMode] of { NamesOk _ => True; _ => False }))

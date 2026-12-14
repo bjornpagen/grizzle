@@ -140,32 +140,14 @@ diagnose r =
   MkLoginFn DiagnoseFn [param 0 text] (OneValue text)
     (Answer (selectWhere (SelectExpr reason DerivedLabel ::: []) [from r TableInstallation g0] NoWhere))
 
--- Each handshake fact: its value and type, read from the server's settings or the installation's row.
-fact : HandshakeFact -> (SqlExpr NotNull, SqlType)
-fact HandshakeMode =
-  (ECase ((EBinOp OpEq (ECoalesce (ECurrentSettingMissingOk FeedbackWarnings) (lit "")) (lit ""), adviceLit AdviceOffText) ::: [])
-         (adviceLit AdviceOnText), text)
-fact HandshakeRecorded = (col g0 ColAdviceMode, text)
-fact HandshakeServerVersionNum = (ECast (ECurrentSetting ServerVersionNum) (TyBuiltin TInt4), TyBuiltin TInt4)
-fact HandshakePlanCacheMode = (ECurrentSetting PlanCacheMode, text)
-fact HandshakeJit = (ECast (ECurrentSetting Jit) bool, bool)
-fact HandshakeGeqo = (ECast (ECurrentSetting Geqo) bool, bool)
-fact HandshakeGeqoThreshold = (ECast (ECurrentSetting GeqoThreshold) (TyBuiltin TInt4), TyBuiltin TInt4)
-fact HandshakeJoinCollapseLimit = (ECast (ECurrentSetting JoinCollapseLimit) (TyBuiltin TInt4), TyBuiltin TInt4)
-fact HandshakeFromCollapseLimit = (ECast (ECurrentSetting FromCollapseLimit) (TyBuiltin TInt4), TyBuiltin TInt4)
-fact HandshakeStash = (ECoalesce (ECurrentSettingMissingOk StashName) (lit ""), text)
-
-||| `handshake()`: one row of the server's facts and the installation's recorded advice mode, every column named by its
-||| HandshakeFact, in allHandshakeFacts' order (the order packages/run reads).
+||| `handshake()`: the installation's recorded advice mode, the one handshake fact that needs the internals row. Every
+||| other fact describes the calling session and is read where Program.handshakeStmt runs, never inside this definer.
 export
 handshake : RootName -> LoginFn
 handshake r =
-  let facts = HandshakeMode ::: [ HandshakeRecorded, HandshakeServerVersionNum, HandshakePlanCacheMode, HandshakeJit
-                                , HandshakeGeqo, HandshakeGeqoThreshold, HandshakeJoinCollapseLimit
-                                , HandshakeFromCollapseLimit, HandshakeStash ]
-      name = \f => spell (HandshakeColumn f) in
-  MkLoginFn HandshakeFn [] (Rows (map (\f => (name f, snd (fact f))) facts))
-    (Answer (selectWhere (map (\f => SelectExpr (fst (fact f)) (Labelled (name f))) facts) [from r TableInstallation g0] NoWhere))
+  let recorded = spell (HandshakeColumn HandshakeRecorded) in
+  MkLoginFn HandshakeFn [] (Rows ((recorded, text) ::: []))
+    (Answer (selectWhere (SelectExpr (col g0 ColAdviceMode) (Labelled recorded) ::: []) [from r TableInstallation g0] NoWhere))
 
 ||| `transition(p_0 from, p_1 to)`: the installation's state moved from `from` to `to` along one of the machine's three
 ||| edges (from or to ready: never migrating to migrating, whatever text a caller passes), or GZ002 (TransitionRefused),

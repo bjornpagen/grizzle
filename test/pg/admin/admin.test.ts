@@ -387,14 +387,34 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 			yield* is(fn(c, "fence('C')"), "t", "the fence passes an accepted contract")
 			yield* is(fn(c, "fence('Z')"), "fails GZ001", "the fence refuses one not accepted")
 			yield* is(
-				sh(
-					c,
-					`SELECT recorded, (server_version_num >= 190000)::text, num_nonnulls(mode, recorded, server_version_num, plan_cache_mode, jit, geqo, geqo_threshold, join_collapse_limit, from_collapse_limit, stash)::text FROM ${schema}.handshake()`,
-					[]
+				Effect.map(
+					rows(c, stmt(p, "handshake"), [], "the handshake"),
+					(r) =>
+						Arr.map(r, (row) => {
+							const cells = Str.split(row, "|")
+							return `${cells[1] ?? ""}|${String(cells.length)}`
+						})[0] ?? ""
 				),
-				"Off|true|10",
-				"the handshake's ten facts"
+				"Off|10",
+				"the handshake statement answers its ten facts, the recorded mode Off"
 			)
+			yield* is(
+				Effect.as(
+					rows(c, `SET plan_cache_mode = force_custom_plan`, [], "a custom-plan session"),
+					""
+				),
+				"",
+				"a session forcing custom plans"
+			)
+			yield* is(
+				Effect.map(
+					rows(c, stmt(p, "handshake"), [], "the handshake"),
+					(r) => Str.split(r[0] ?? "", "|")[3] ?? ""
+				),
+				"force_custom_plan",
+				"the handshake reads the session's own plan_cache_mode, never the definer's"
+			)
+			yield* is(sh(c, "RESET plan_cache_mode", []), "", "reset")
 			yield* is(sh(other, "BEGIN", []), "", "begin")
 			yield* is(sh(other, p.lock, []), "", "the lock")
 			yield* is(sh(c, p.lock, []), "fails 25P01", "the lock outside a transaction")

@@ -319,20 +319,45 @@ diagnoseStmt root =
   mkStmt (selectOnly (SelectExpr (EFnCall (internalFn root DiagnoseFn) [param 0]) DerivedLabel ::: []))
     noAdvice [text] [MkColumn (fixedColumn DiagnoseFn) text]
 
-||| The handshake's one row of the server's facts: mode, recorded mode, server_version_num, plan_cache_mode, jit, geqo,
-||| geqo_threshold, join_collapse_limit, from_collapse_limit and the stash name, which the runtime checks before any call.
+||| The plan-advice mode an installation holds, as the handshake answers it.
+public export
+data AdviceText = AdviceOffText | AdviceOnText
+
+export
+adviceLit : AdviceText -> SqlExpr NotNull
+adviceLit AdviceOffText = ELit (LitText "Off" Refl)
+adviceLit AdviceOnText = ELit (LitText "On" Refl)
+
+-- Each handshake fact read where the handshake statement runs, as the calling session: a SECURITY DEFINER function
+-- runs under its own pinned settings (its plan_cache_mode among them), so a session's settings are never read inside
+-- one. Only the installation's recorded advice mode needs the internals function (the definer reads its row).
+fact : HandshakeFact -> (SqlExpr NotNull, SqlType)
+fact HandshakeMode =
+  (ECase ((EBinOp OpEq (ECoalesce (ECurrentSettingMissingOk FeedbackWarnings) (ELit (LitText "" Refl))) (ELit (LitText "" Refl)), adviceLit AdviceOffText) ::: [])
+         (adviceLit AdviceOnText), text)
+fact HandshakeRecorded = (ECol (spell (Alias 0)) (spell (HandshakeColumn HandshakeRecorded)), text)
+fact HandshakeServerVersionNum = (ECast (ECurrentSetting ServerVersionNum) (TyBuiltin TInt4), TyBuiltin TInt4)
+fact HandshakePlanCacheMode = (ECurrentSetting PlanCacheMode, text)
+fact HandshakeJit = (ECast (ECurrentSetting Jit) (TyBuiltin TBool), TyBuiltin TBool)
+fact HandshakeGeqo = (ECast (ECurrentSetting Geqo) (TyBuiltin TBool), TyBuiltin TBool)
+fact HandshakeGeqoThreshold = (ECast (ECurrentSetting GeqoThreshold) (TyBuiltin TInt4), TyBuiltin TInt4)
+fact HandshakeJoinCollapseLimit = (ECast (ECurrentSetting JoinCollapseLimit) (TyBuiltin TInt4), TyBuiltin TInt4)
+fact HandshakeFromCollapseLimit = (ECast (ECurrentSetting FromCollapseLimit) (TyBuiltin TInt4), TyBuiltin TInt4)
+fact HandshakeStash = (ECoalesce (ECurrentSettingMissingOk StashName) (ELit (LitText "" Refl)), text)
+
+||| The handshake's one row, every column one of allHandshakeFacts in its order, from one list: the projection and the
+||| wire columns cannot differ. The session's settings are read as the calling session; the recorded advice mode is the
+||| internals `handshake()` function's one column.
 export
 handshakeStmt : RootName -> Stmt
 handshakeStmt root =
+  let project = \f => SelectExpr (fst (fact f)) (Labelled (spell (HandshakeColumn f)))
+      column = \f => MkColumn (handshakeText f) (snd (fact f)) in
   mkStmt
-    (MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: [])
+    (MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (map project allHandshakeFacts)
       [FromFn False (InstalledRows (spellIn (InternalsSchema root) (Fixed HandshakeFn))) [] (spell (Alias 0)) []] NoWhere [] NoHaving))
       [] NoLimit NoOffset NoRowLock)
-    noAdvice []
-    [ MkColumn "mode" text, MkColumn "recorded" text, MkColumn "server_version_num" (TyBuiltin TInt4)
-    , MkColumn "plan_cache_mode" text, MkColumn "jit" (TyBuiltin TBool), MkColumn "geqo" (TyBuiltin TBool)
-    , MkColumn "geqo_threshold" (TyBuiltin TInt4), MkColumn "join_collapse_limit" (TyBuiltin TInt4)
-    , MkColumn "from_collapse_limit" (TyBuiltin TInt4), MkColumn "stash" text ]
+    noAdvice [] (map column (forget allHandshakeFacts))
 
 ||| The cache probe's read: one cacheable row of a counter.
 export

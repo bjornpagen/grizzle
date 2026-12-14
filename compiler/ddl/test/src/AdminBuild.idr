@@ -15,6 +15,7 @@ import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Print
 import Grizzle.Migrate.Admin
+import Grizzle.Program
 import Grizzle.Migrate.AdminFunctions
 import System
 import System.File
@@ -127,8 +128,12 @@ checks r =
         && (case (transition r).body of { Moved TransitionRefused _ => True; _ => False }))
   , ("every move leaves or reaches ready: migrating to migrating is no edge",
       all (\m => case moveStates m of { (Migrating, Migrating) => False; _ => True }) [Fence, Apply, Retry, Rollback])
-  , ("the handshake answers every fact, in the order packages/run reads",
-      any (\l => isInfixOf "\thandshake\t" l && isInfixOf "TABLE (mode text, recorded text, server_version_num int4" l && isInfixOf "stash text)" l) fns) ]
+  , ("the internals handshake() answers the recorded advice mode alone: a definer cannot read the session's settings",
+      any (\l => isInfixOf "\thandshake\t" l && isInfixOf "TABLE (recorded text)" l) fns)
+  , ("the handshake statement reads every fact as the calling session, in the order packages/run reads, from one list",
+      let h = stmtText (handshakeStmt r) in
+      isInfixOf "current_setting(E'plan_cache_mode')" h && isInfixOf "AS recorded" h && isInfixOf "AS stash" h
+        && map name (stmtColumns (handshakeStmt r)) == map handshakeText (forget allHandshakeFacts)) ]
   where
     c : String -> Contract
     c = MkContract
@@ -139,7 +144,7 @@ checks r =
 
 -- Everything `sql <root>` prints, one line each.
 printed : RootName -> List String
-printed q = ddl q ++ ["-- statements", lockLine q] ++ map fnLine (loginFunctions q ++ migrateFunctions q) ++ map stmtLine (statements q)
+printed q = ddl q ++ ["-- statements", lockLine q, "handshake\t\t" ++ stmtText (handshakeStmt q)] ++ map fnLine (loginFunctions q ++ migrateFunctions q) ++ map stmtLine (statements q)
 
 goldenPath : String
 goldenPath = "golden/admin.Shop.sql"

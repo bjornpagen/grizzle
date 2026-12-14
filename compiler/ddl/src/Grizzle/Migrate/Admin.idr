@@ -179,15 +179,6 @@ moveStates Apply = (Ready, Ready)
 moveStates Retry = (Migrating, Ready)
 moveStates Rollback = (Migrating, Ready)
 
-||| The plan-advice mode an installation holds, as the handshake answers it.
-public export
-data AdviceText = AdviceOffText | AdviceOnText
-
-export
-adviceLit : AdviceText -> SqlExpr NotNull
-adviceLit AdviceOffText = lit "Off"
-adviceLit AdviceOnText = lit "On"
-
 -- One internal table: its columns (each NOT NULL under its own name), its primary key and its other constraints.
 table : RootName -> InternalTable -> NonEmpty (InternalColumn, SqlType) -> (pk : KeyShape) -> List TableConstraint -> TableObj
 table r t cols pk more =
