@@ -216,7 +216,7 @@ import {
 	printPlannedQuery,
 	printStatement
 } from "#compiler/sql/print.ts"
-import { fenced, simpleCore } from "#compiler/sql/pull-up.ts"
+import { fenced, simpleColumns, simpleCore } from "#compiler/sql/pull-up.ts"
 import {
 	leastReach,
 	type Reach,
@@ -3424,6 +3424,84 @@ const ginMatchesOf = (
  * arms does (Binder `#armed`).
  */
 type Served = Exclude<OneAccess, { readonly kind: "whole" }>
+
+/**
+ * The alias whose column an ORDER BY item is: a bare column of one relation, none of any other term, whose order no
+ * single read's index states.
+ */
+const orderedAlias = (item: OrderItem | undefined): string | undefined =>
+	item?.zeroSign === "none" && item.expr.kind === "column" ? item.expr.table : undefined
+
+/**
+ * A derived table that leads a level under its order intent (`orderedLead`, OrderIntent), `q` read under `written`,
+ * walked in that order: the longest prefix of the level's ORDER BY of its columns (`orderedAlias`), each read through
+ * its target, stated as its own ORDER BY under a LIMIT no read reaches (`unreachedLimit`), so its core's read takes the
+ * order intent (Binder `body`) and walks its index in the order from the start, the end or a range pushed into it, as a
+ * level's own ordered read does: PostgreSQL plans the walk for the share of its rows the LIMIT asks, the level reads
+ * the order from it (the subquery's pathkeys) and its own LIMIT stops the walk. A query that is no simple core
+ * (sql/pull-up.ts simpleColumns: no WITH, ORDER BY, LIMIT, OFFSET, DISTINCT or grouping), or whose columns the ORDER
+ * BY's first item is not, stands as it is.
+ */
+const walkedInOrder = (q: OperandSelect, written: string, order: OrderIntent): OperandSelect => {
+	const simple = simpleColumns({ ...q, fence: "none" })
+	if (simple === undefined) {
+		return q
+	}
+	const items: Array<OrderItem> = []
+	for (const item of order.orderBy) {
+		const target =
+			orderedAlias(item) === written && item.expr.kind === "column"
+				? simple.columns.get(item.expr.column)
+				: undefined
+		if (target === undefined) {
+			break
+		}
+		items.push({ ...item, expr: target })
+	}
+	return isNonEmpty(items) ? { ...q, orderBy: items, limit: unreachedLimit(), fence: "none" } : q
+}
+
+/**
+ * A level's entries under its order intent (OrderIntent), the entry its ORDER BY orders first: the entry whose column
+ * its first item is (`orderedAlias`), moved past the entries before it where each of them, and it, is an item or a cross
+ * join (Entry `item`, `cross`), it reads none of them, and no conjunct of the level `where` reads it beside one of them:
+ * what it moves past is a cross product of rows it never meets but whole, a guard's (a context matched at constants,
+ * metis's admin claim), a relation parameter's or a function's. A cross product of inner joins is the same bag in any
+ * order, so the move changes no result; and a nested loop delivers its outer side's order, so with the ordered entry
+ * leading, the level's ORDER BY is the entry's own index walk (Binder `core` gives place 0 the order intent: a stored
+ * read's `orderedOf`, a derived table's `walkedInOrder`) and its LIMIT stops that walk once k rows are out, from the
+ * start, the end or an anchor alike: every window of a page one walk of k rows, O(k log n), where an entry after a guard
+ * was read whole, or from its anchor to its end, and sorted (metis's analytics_students.directory). An entry its
+ * predecessors bind or join stands where it is, read at their rows.
+ */
+const orderedLead = (
+	entries: ReadonlyArray<Entry>,
+	where: ReadonlyArray<Expr>,
+	order: OrderIntent
+): ReadonlyArray<Entry> => {
+	const ordered = orderedAlias(order.orderBy[0])
+	const at = entries.findIndex((e) => ordered !== undefined && writtenOf(e.source) === ordered)
+	const lead = entries[at]
+	if (ordered === undefined || lead === undefined || at === 0) {
+		return entries
+	}
+	const passed = entries.slice(0, at)
+	const passedAliases = new Set(passed.flatMap((e) => writtenOf(e.source) ?? []))
+	const crosswise = (e: Entry): boolean => e.join === "item" || e.join === "cross"
+	const meets = (aliases: Iterable<string>): boolean =>
+		[...aliases].some((a) => passedAliases.has(a))
+	const movable =
+		crosswise(lead) &&
+		passed.every((e) => crosswise(e) && writtenOf(e.source) !== undefined) &&
+		!meets(namedBy((t) => t.source(lead.source)).keys()) &&
+		!where.some((c) => {
+			const read = freeQualifiersOf(c)
+			return read.has(ordered) && meets(read)
+		})
+	return movable
+		? [{ join: "item", source: lead.source }, ...passed, ...entries.slice(at + 1)]
+		: entries
+}
 
 /**
  * A read split into seeks (Binder `tableEntry`), their UNION ALL its rows, each seek a read of the table as a source of
@@ -6961,9 +7039,8 @@ class Binder {
 	 * operands, and none a stored table or a derived table a conjunct of the level joins to it, which the binding drives
 	 * by it as it stands (a probe, or a derived table read per row at its stored read's key, `derivedEntry`), so no two
 	 * drivable entries trade places and each moves once: it moves past rows no earlier item binds, a function's, arrays',
-	 * a CTE's or VALUES. The level's first entry stays first where its ORDER BY states the order of its read
-	 * (OrderIntent), and a
-	 * level read whole (`#whole`) joins by hash, no read driven, so it keeps its FROM's order. One rule of the binding, so
+	 * a CTE's or VALUES. Under an order intent (OrderIntent) the entry its ORDER BY orders leads (`orderedLead`) and
+	 * stays first, and a level read whole (`#whole`) joins by hash, no read driven, so it keeps its FROM's order. One rule of the binding, so
 	 * no generator's FROM order can make a keyed read a whole one. First of all, the level's closest read leads: at each
 	 * position, the later stored table of the run of items and cross joins from it whose reach (`reachOf`, its declared
 	 * keys and columns alone) from the entries before the position, the level's fixed values and the run's free rows
@@ -6990,7 +7067,7 @@ class Binder {
 		if (this.#whole) {
 			return entries
 		}
-		const out = [...entries]
+		const out = order === undefined ? [...entries] : [...orderedLead(entries, where, order)]
 		const enclosing = enclosingIn(here)
 		const crosswise = (e: Entry): boolean => e.join === "item" || e.join === "cross"
 		const tableOf = (e: Entry) =>
@@ -7937,7 +8014,8 @@ class Binder {
 					where,
 					here,
 					outer,
-					alias
+					alias,
+					order
 				)
 			case "cte": {
 				const name = here.ctes.get(source.name)
@@ -8396,7 +8474,8 @@ class Binder {
 				where,
 				here,
 				outer,
-				alias
+				alias,
+				order
 			)
 		}
 		/**
@@ -9833,7 +9912,8 @@ class Binder {
 	 * conjunct's place among them decides whether it is pushed; one the lowering wrote to be read once a
 	 * value of what it reads (sql/ast.ts Lateral) stays so while it reads only that (`reading`). Otherwise each stays the
 	 * level's, a set join's condition, so the table is derived once and joined as a set (`levelJoins`), never derived
-	 * again for each row before it, a CTE's scan or a fold over every row read once.
+	 * again for each row before it, a CTE's scan or a fold over every row read once. One that leads its level under its
+	 * order intent `order` walks that order itself (`walkedInOrder`).
 	 */
 	derivedEntry(
 		entry: Entry,
@@ -9843,7 +9923,8 @@ class Binder {
 		where: Array<Expr>,
 		here: Env,
 		outer: Env,
-		alias: Alias
+		alias: Alias,
+		order: OrderIntent | undefined
 	): BoundEntry {
 		const written = source.alias
 		const ons = onConjuncts(entry)
@@ -9908,7 +9989,9 @@ class Binder {
 			this.#declared(here, written, alias, here.depth, place, otherReads)
 		)
 		const reads = reading === false ? outer : here
-		const text = this.#derivedText(query)
+		const text = this.#derivedText(
+			order === undefined ? query : walkedInOrder(query, written, order)
+		)
 		const appended = pulledUnion(text)
 		const bound = appended
 			? this.#bound(text, reads, undefined)
