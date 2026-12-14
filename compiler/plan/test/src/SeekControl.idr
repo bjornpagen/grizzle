@@ -53,7 +53,7 @@ Arrays = EParam 0 ::: []
 -- ---------------------------------------------------------------------------------------------------------------
 -- An index scan's index is an element of the statement's index plan.
 
-||| The plan's own index, by its place in the plan.
+||| The plan's own index, by its position in the plan.
 memberOfPlan : Elem IndexA (indexes PlanA)
 memberOfPlan = Here
 
