@@ -107,6 +107,22 @@ const driver = (checkoutRoot: string): string =>
 	)
 
 /**
+ * Who runs the command line: the cluster's bootstrap superuser, or an installer role logging in by its password (a
+ * managed service's administrator).
+ */
+export type Runner =
+	| { readonly kind: "superuser" }
+	| { readonly kind: "installer"; readonly role: string; readonly password: string }
+
+export const asSuperuser: Runner = { kind: "superuser" }
+
+/** The PostgreSQL variables naming who connects. */
+const credentialOf = (runner: Runner): Readonly<Record<string, string>> =>
+	runner.kind === "superuser"
+		? { PGUSER: bootstrapSuperuser() }
+		: { PGUSER: runner.role, PGPASSWORD: runner.password }
+
+/**
  * `program`, an ES module's text, run with `argv` by a child of this process's own Node in `dir` (whose node_modules
  * resolve its imports), its environment exactly the member's PostgreSQL variables and nothing of the run's, so the case
  * runs alike from a shell, a systemd service or a worker: its exit status and every line it printed, out then err.
@@ -116,7 +132,8 @@ export const node = (
 	program: string,
 	argv: ReadonlyArray<string>,
 	member: PgMember,
-	database: string
+	database: string,
+	runner: Runner
 ) =>
 	Effect.scoped(
 		Effect.gen(function* () {
@@ -128,7 +145,7 @@ export const node = (
 					env: {
 						PGHOST: member.socket,
 						PGPORT: String(member.port),
-						PGUSER: bootstrapSuperuser(),
+						...credentialOf(runner),
 						PGDATABASE: database
 					},
 					stdin: "ignore"
@@ -156,5 +173,6 @@ export const grizzle = (
 	dir: string,
 	argv: ReadonlyArray<string>,
 	member: PgMember,
-	database: string
-) => node(dir, driver(checkoutRoot), argv, member, database)
+	database: string,
+	runner: Runner
+) => node(dir, driver(checkoutRoot), argv, member, database, runner)

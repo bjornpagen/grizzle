@@ -23,8 +23,8 @@ import Grizzle.Ddl.Object
 
 ||| The one DDL object of a write or apply function.
 export
-fnObject : FnSpec lockEv -> RoleRef WriterRole -> RoleRef ReadRole -> DbObject lockEv
-fnObject spec w r = DbWriteFunction (mintWriteFunction spec w r)
+fnObject : FnSpec lockEv -> RoleRef WriterRole -> RoleRef ReadRole -> AdviceMode -> DbObject lockEv
+fnObject spec w r advice = DbWriteFunction (mintWriteFunction spec w r advice)
 
 -- Claims accessors ---------------------------------------------------------------------------------------------------
 

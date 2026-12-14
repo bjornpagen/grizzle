@@ -122,7 +122,7 @@ sourceRefs (SqlSource b _) acc = sqlBodyRefs b acc
 sourceRefs _             acc = acc
 
 securityRefs : FnSecurity -> Acc
-securityRefs (DefinerOwnedBy o) acc = OnObject (roleKey o) :: acc
+securityRefs (DefinerOwnedBy o _) acc = OnObject (roleKey o) :: acc
 securityRefs Invoker            acc = acc
 
 -- A barrier view's owner role, which creates it, and the grants its creation relies on.

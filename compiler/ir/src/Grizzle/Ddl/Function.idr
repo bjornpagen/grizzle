@@ -57,9 +57,18 @@ data FnSource : (arity : Nat) -> Type where
   ||| one variable is its answer's budget in characters.
   CursorSource : (budget : Nat) -> (0 positive : IsSucc budget) -> FnSource 1
 
+||| The plan-advice mode an installation's plans were made under: pg_plan_advice off (plans as PostgreSQL makes
+||| them, the verifier checking each; the server loads no pg_plan_advice, as PlanetScale's does not yet) or on (each
+||| statement's advice set, the server loading it).
+public export
+data AdviceMode = AdviceOff | AdviceOn
+
+||| A function's security: SECURITY DEFINER owned by a role, under the installation's advice mode (its SET clauses
+||| reset pg_plan_advice.advice only where the server defines it: a SET clause naming a setting no loaded module
+||| defines is a superuser's alone, guc.c validate_option_array_item), or SECURITY INVOKER.
 public export
 data FnSecurity : Type where
-  DefinerOwnedBy : SqlIdent -> FnSecurity
+  DefinerOwnedBy : SqlIdent -> AdviceMode -> FnSecurity
   Invoker        : FnSecurity
 
 -- Minted only below (the constructor is private), so its owner, callers and volatility follow from its kind.
@@ -100,9 +109,10 @@ mintWriteAccessor n d q ws = MkFunctionObj n [] (ResultType (TyNamed d)) Refl St
 ||| PL/pgSQL; a WriteFenced or Moved one VOLATILE PL/pgSQL (PostgreSQL refuses DML in a non-volatile function).
 export
 mintInternal : (n : QualIdent) -> (ps : List FnParam) -> (r : FnResult) -> (0 _ : (length ps + outColumns r <= 100) = True)
-            -> RoleRef InternalsRole -> InternalBody -> (callers : List (RoleRef LoginRole)) -> FunctionObj
-mintInternal n ps r fits owner body ls =
-  MkFunctionObj n ps r fits (volatility body) (DefinerOwnedBy (roleIdent owner)) (source body) (map roleIdent ls)
+            -> RoleRef InternalsRole -> InternalBody -> (callers : List (RoleRef LoginRole)) -> AdviceMode
+            -> FunctionObj
+mintInternal n ps r fits owner body ls advice =
+  MkFunctionObj n ps r fits (volatility body) (DefinerOwnedBy (roleIdent owner) advice) (source body) (map roleIdent ls)
   where
     volatility : InternalBody -> Volatility
     volatility (Answer _) = Stable
@@ -120,9 +130,9 @@ mintInternal n ps r fits owner body ls =
 ||| clock's head table), callable by exactly the writer roles that write a relation stamped on the clock.
 export
 mintClockStamp : (name : QualIdent) -> (ps : List FnParam) -> (0 _ : (length ps + 0 <= 100) = True)
-              -> RoleRef InternalsRole -> SqlBody 0 -> (writers : List (RoleRef WriterRole)) -> FunctionObj
-mintClockStamp n ps fits owner body ws =
-  MkFunctionObj n ps (ResultType (TyBuiltin TInt8)) fits Volatile (DefinerOwnedBy (roleIdent owner)) (SqlSource body LTEZero)
+              -> RoleRef InternalsRole -> SqlBody 0 -> (writers : List (RoleRef WriterRole)) -> AdviceMode -> FunctionObj
+mintClockStamp n ps fits owner body ws advice =
+  MkFunctionObj n ps (ResultType (TyBuiltin TInt8)) fits Volatile (DefinerOwnedBy (roleIdent owner) advice) (SqlSource body LTEZero)
     (map roleIdent ws)
 
 ||| An installed helper (Scalar.Helpers): an IMMUTABLE SQL function, SECURITY INVOKER with no proconfig, its body the
@@ -157,9 +167,10 @@ data DeclaredVolatility = DeclaredStable | DeclaredImmutable
 ||| privilege, so nothing it could run would.
 export
 mintReader : (n : QualIdent) -> (ps : List FnParam) -> (r : FnResult) -> (0 _ : (length ps + outColumns r <= 100) = True)
-          -> RoleRef ReaderOwnerRole -> SelectStmt (length ps) -> NonEmpty (RoleRef PsqlLoginRole) -> FunctionObj
-mintReader n ps r fits owner q logins =
-  MkFunctionObj n ps r fits Stable (DefinerOwnedBy (roleIdent owner)) (SqlSource (BodySelect q) reflexive)
+          -> RoleRef ReaderOwnerRole -> SelectStmt (length ps) -> NonEmpty (RoleRef PsqlLoginRole) -> AdviceMode
+          -> FunctionObj
+mintReader n ps r fits owner q logins advice =
+  MkFunctionObj n ps r fits Stable (DefinerOwnedBy (roleIdent owner) advice) (SqlSource (BodySelect q) reflexive)
     (map roleIdent (neToList logins))
 
 ||| The psql surface's large-object guard (Ddl.Reader): STABLE PL/pgSQL of no argument, SECURITY INVOKER (it runs as the
@@ -184,19 +195,21 @@ mintDeclared n ps r fits v lang text ok rs ws =
 -- callable by that role's read role alone, its body Lower.Write's at the installation's lock proof type.
 export
 data WriteFunctionObj : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
-  MkWriteFunctionObj : FnSpec lockEv -> RoleRef WriterRole -> RoleRef ReadRole -> WriteFunctionObj lockEv
+  MkWriteFunctionObj : FnSpec lockEv -> RoleRef WriterRole -> RoleRef ReadRole -> AdviceMode -> WriteFunctionObj lockEv
 
 ||| The only way to a write or apply function's object: from its spec, its writer role and its read role.
 export
-mintWriteFunction : FnSpec lockEv -> RoleRef WriterRole -> RoleRef ReadRole -> WriteFunctionObj lockEv
+mintWriteFunction : FnSpec lockEv -> RoleRef WriterRole -> RoleRef ReadRole -> AdviceMode -> WriteFunctionObj lockEv
 mintWriteFunction = MkWriteFunctionObj
 
 export writeSpec : WriteFunctionObj lockEv -> FnSpec lockEv
-writeSpec (MkWriteFunctionObj sp _ _) = sp
+writeSpec (MkWriteFunctionObj sp _ _ _) = sp
 export writeOwner : WriteFunctionObj lockEv -> SqlIdent
-writeOwner (MkWriteFunctionObj _ o _) = roleIdent o
+writeOwner (MkWriteFunctionObj _ o _ _) = roleIdent o
 export writeCaller : WriteFunctionObj lockEv -> SqlIdent
-writeCaller (MkWriteFunctionObj _ _ c) = roleIdent c
+writeCaller (MkWriteFunctionObj _ _ c _) = roleIdent c
+export writeAdvice : WriteFunctionObj lockEv -> AdviceMode
+writeAdvice (MkWriteFunctionObj _ _ _ a) = a
 
 
 ||| An MCP endpoint's SQL tool: a STABLE PL/pgSQL function of one text[] (the call's statements), SECURITY INVOKER, so

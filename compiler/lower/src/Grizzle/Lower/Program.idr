@@ -678,9 +678,9 @@ signatureOf cs ns ps =
 ||| indexed by the plan and the write's own path, so another program's locks cannot be stated in it), its statements
 ||| the planner's in Analysis.Catalogue's order, its commit-time probes its checks, answering the commit mark
 ||| (`pg_current_xact_id()`); and the program calling it, `SELECT "<internals>".w__…($1, …)` under each principal's role.
-lowerWrite : (cs : CheckedSchema) -> AdmittedPrograms cs -> WireEnv -> RootName -> DdlRoles -> {cat : Catalogue} -> (rp : RobustPlan cat) -> PlannedWrite v p cat rp
+lowerWrite : (cs : CheckedSchema) -> AdmittedPrograms cs -> WireEnv -> RootName -> DdlRoles -> AdviceMode -> {cat : Catalogue} -> (rp : RobustPlan cat) -> PlannedWrite v p cat rp
           -> Outcome (ProgramSpec, List (DbObject (InstallationLocks rp)))
-lowerWrite cs admitted env root rs rp w =
+lowerWrite cs admitted env root rs advice rp w =
   let ir = writeIR w
       path = (writeRef w).path
       ns = sqlNamesOf root env.codebook
@@ -738,7 +738,7 @@ lowerWrite cs admitted env root rs rp w =
                   spec = MkFnSpec WriteFunction (writeRef w).path name fps fits fbody
                   call = mkStmt (selectOnly (SelectExpr (EFnCall (Installed name) (map EParam (finsBelow (length params)))) DerivedLabel ::: []))
                            noAdvice (map (.type) fps) [MkColumn (identText name.name) (TyBuiltin TXid8)] in
-              mapOutcome (\prepared => ((principal.declName.name, prepared), fnObject spec writerRole readRole))
+              mapOutcome (\prepared => ((principal.declName.name, prepared), fnObject spec writerRole readRole advice))
                 (preparedOf call members rps)
       where
         -- `$1 .. $n`, each of n parameters once, in order.
@@ -765,14 +765,14 @@ record Parts where
   root : RootName
 
 -- Every planned read and write of an installation lowered, every refusal gathered.
-lowerParts : (ls : LogicalSet) -> Codebook -> Spelling -> PlannedCatalogue ap -> Outcome Parts
-lowerParts ls cb sp pc =
+lowerParts : (ls : LogicalSet) -> Codebook -> Spelling -> AdviceMode -> PlannedCatalogue ap -> Outcome Parts
+lowerParts ls cb sp advice pc =
   let root = schemaRoot (schemaOf ls)
       env = wireEnvOf cb (schemaOf ls) in
       -- The catalogue and its lock plan, the planned catalogue's, built once by the planner.
       andThen (rolesOf' root) (\rs =>
       andThen (both (gatherAll (lowerRead (schemaOf ls) (admittedOf ls) env root) (plannedReads pc))
-                    (gatherAll (lowerWrite (schemaOf ls) (admittedOf ls) env root rs (plannedRobust pc)) (plannedWrites pc))) (\(reads, writes) =>
+                    (gatherAll (lowerWrite (schemaOf ls) (admittedOf ls) env root rs advice (plannedRobust pc)) (plannedWrites pc))) (\(reads, writes) =>
       andThen (loginObjects (schemaOf ls) root rs) (\(logins, loginObjs) =>
         Done (MkParts (reads ++ map fst writes) (plannedCatalogueOf pc) (plannedRobust pc) rs
                 (map DbRole (concatMap (\g => [readRoleObj g, writerRoleObj g]) (grizzleRoles rs)) ++ loginObjs) logins
@@ -839,13 +839,13 @@ inCreationOrder o =
     ++ o.clocks ++ o.authority ++ o.functions
 
 objectsOf : CheckedSchema -> LogicalSet -> PolicyViews -> StoragePlan -> CatalogRender -> IndexPlan -> Codebook
-         -> (ps : Parts) -> Outcome (InstallationObjects (InstallationLocks ps.robust))
-objectsOf cs ls views sp render ip cb ps =
+         -> AdviceMode -> (ps : Parts) -> Outcome (InstallationObjects (InstallationLocks ps.robust))
+objectsOf cs ls views sp render ip cb advice ps =
   andThen (tupleChecks render (relationsIR ls)) (\tc =>
   andThen (authorityObjects render (relationsIR ls) ps.roles views) (\authority =>
-  andThen (clockObjects cs render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole)) authority) (\clocks =>
+  andThen (clockObjects cs render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole)) authority advice) (\clocks =>
   mapOutcome (\os =>
-      MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins) (helperObjects cs render ps.root authority)
+      MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins advice) (helperObjects cs render ps.root authority)
         os clocks authority ps.functions)
     (schemaObjects cs cb render tc ip sp))))
 
@@ -912,8 +912,8 @@ loweredObjects lp = inCreationOrder lp.objects
 ||| literals, the domains' CHECKs and the wire codecs read the same live codes: the checked installation's
 ||| (installationCodebook), its history's codes carried to this version, never recomputed here.
 export
-lower : (i : CheckedInstallation) -> Outcome (LoweredPrograms i)
-lower i =
+lower : AdviceMode -> (i : CheckedInstallation) -> Outcome (LoweredPrograms i)
+lower advice i =
   let ls = installationLogical i
       cs = schemaOf ls in
   andThen (entailConstraints cs ls) (\plans =>
@@ -922,8 +922,8 @@ lower i =
   let cb = installationCodebook i in
   andThen (spellingOf cs cb) (\spelling =>
   andThen (planCatalogue cs ls proofs spelling) (\pc =>
-  andThen (lowerParts ls cb spelling pc) (\ps =>
-  andThen (objectsOf cs ls (proofViews proofs) sp spelling.catalogue (catalogueIndexes pc) cb ps) (\os =>
+  andThen (lowerParts ls cb spelling advice pc) (\ps =>
+  andThen (objectsOf cs ls (proofViews proofs) sp spelling.catalogue (catalogueIndexes pc) cb advice ps) (\os =>
   andThen (loginSpecsOf cs (claimWireOf (wireEnvOf cb cs)) os.schema.domains ps.programs) (\logins =>
   mapOutcome (MkLoweredPrograms cb ps.programs logins ps.catalogue ps.robust os)
     (loginEndpointsOf ls proofs ps.programs logins)))))))))

@@ -191,9 +191,10 @@ internalFunctions r = [fence r, leaseBinding r, diagnose r, handshake r, cachePr
 ||| An internals function's object: SECURITY DEFINER owned by the internals role, EXECUTE to every login when logins
 ||| call it, to none otherwise.
 export
-functionObject : RootName -> RoleRef InternalsRole -> List (RoleRef LoginRole) -> InternalFn -> FunctionObj
-functionObject r owner logins f =
+functionObject : RootName -> RoleRef InternalsRole -> List (RoleRef LoginRole) -> AdviceMode -> InternalFn -> FunctionObj
+functionObject r owner logins advice f =
   mintInternal (spellIn (InternalsSchema r) (Fixed f.fn)) f.params f.result f.fits owner f.body (if f.byLogins then logins else [])
+    advice
 
 -- The internals role's privileges on the tables its functions read and write: SELECT on every column of installation,
 -- accepted_contract, generation and binding_lease it reads; INSERT on a lease's columns; UPDATE of the state; the
@@ -221,13 +222,13 @@ internalsGrants r owner =
 ||| transition by none); and each login's USAGE on the schema, so its handshake, fence, lease, diagnosis, cache probe
 ||| and verdict resolve, and its SELECT of the cache probe's counter, which it reads itself.
 export
-internalsObjects : (root : RootName) -> (logins : List (RoleRef LoginRole)) -> List (DbObject lockEv)
-internalsObjects r logins =
+internalsObjects : (root : RootName) -> (logins : List (RoleRef LoginRole)) -> AdviceMode -> List (DbObject lockEv)
+internalsObjects r logins advice =
   let schema = spell (InternalsSchema r)
       roleObj = MkRoleObj (spell (InternalsRole r)) InternalsRole
       owner = the (RoleRef InternalsRole) (roleRef (MkRoleObj (spell (InternalsRole r)) InternalsRole)) in
   [DbSchema schema, DbRole roleObj, DbGrant InternalsRole (GrantUsage schema owner)]
     ++ map DbTable (internalTables r) ++ map DbForeignKey (internalForeignKeys r)
     ++ internalsGrants r owner
-    ++ map (DbFunction . functionObject r owner logins) (internalFunctions r)
+    ++ map (DbFunction . functionObject r owner logins advice) (internalFunctions r)
     ++ concatMap (\l => [DbGrant LoginRole (GrantUsage schema l), DbGrant LoginRole (GrantSelect (tableOf r TableCacheProbe) (colOf ColCount) l)]) logins

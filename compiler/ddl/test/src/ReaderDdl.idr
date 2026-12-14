@@ -36,6 +36,7 @@ import Grizzle.Analysis.Storage
 import Grizzle.Access.Views
 import Grizzle.Access.Endpoint
 import Grizzle.Ddl.Object
+import Grizzle.Ddl.Function
 import Grizzle.Ddl.TupleCheck
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.Reader
@@ -85,7 +86,7 @@ ddl pg installer i =
           concatMap statements (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables
                                 ++ map DbForeignKey os.foreignKeys)
           ++ concatMap statements reader)
-        (readerObjects s installer render (relationsIR ls) views)))))))))
+        (readerObjects s installer AdviceOff render (relationsIR ls) views)))))))))
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r

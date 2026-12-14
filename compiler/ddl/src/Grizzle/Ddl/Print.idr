@@ -299,16 +299,23 @@ volatilityWord Stable    = kw KStable
 volatilityWord Immutable = kw KImmutable
 
 -- The one proconfig of every SECURITY DEFINER function, and nothing else: callees never inherit a caller's
--- search_path, advice or claims, RLS stays on, statements plan generically. pg_temp is listed last: unlisted, it is
--- searched first for relations and types (namespace.c), so a caller's temporary object would shadow an installed one
--- inside the owner's rights.
-definerConfig : Sql
-definerConfig =
+-- search_path or advice, RLS stays on, statements plan generically. pg_temp is listed last: unlisted, it is searched
+-- first for relations and types (namespace.c), so a caller's temporary object would shadow an installed one inside the
+-- owner's rights. The advice is reset only under AdviceOn, where the server loads pg_plan_advice and defines the
+-- setting: one no loaded module defines is a placeholder, which only a superuser may name in a SET clause, and which
+-- plans nothing. No claims setting is named: a custom setting is always a placeholder, and the one body that reads the
+-- writer's claims (a write's) sets them first (Sql.Print fnBodySql).
+definerConfig : AdviceMode -> Sql
+definerConfig advice =
   kws [KSecurity, KDefiner]
     <~> setTo (SearchPath, commaSep [kw KPgCatalog, kw KPgTemp]) <~> setTo (RowSecurity, kw KOnWord)
-    <~> setTo (PlanCacheMode, kw KForceGenericPlan) <~> setTo (PlanAdvice, plain PlainEmpty)
-    <~> setTo (ClaimsWrite, plain PlainEmpty)
+    <~> setTo (PlanCacheMode, kw KForceGenericPlan)
+    <+> adviceReset advice
     <+> concatMap (\f => sp <+> setTo (wireSetting f)) wireForms
+  where
+    adviceReset : AdviceMode -> Sql
+    adviceReset AdviceOff = neutral
+    adviceReset AdviceOn = sp <+> setTo (PlanAdvice, plain PlainEmpty)
 
 paramDef : FnParam -> Sql
 paramDef p = ident p.name <~> sqlType p.type
@@ -328,17 +335,36 @@ export
 signature : QualIdent -> List FnParam -> Sql
 signature n ps = qual n <+> parens (commaSep (map (\p => sqlType p.type) ps))
 
--- CREATE, PUBLIC's EXECUTE revoked, EXECUTE to each caller, then the owner: one function, one parameter list. The
--- owner comes last because the revoke and grants run as the creating role, whose ACL entries ALTER OWNER then
--- rewrites to the new owner; revoked first by a role that no longer owns it, PUBLIC's grant would survive.
-functionStatements : (create : Sql) -> (sig : Sql) -> FnSecurity -> (callers : List SqlIdent) -> NonEmpty Sql
-functionStatements create sig security callers =
+||| Statements run with the installer acting for a role it administers (it created the role, so it holds ADMIN OPTION
+||| on it, the bootstrap superuser and a managed administrator alike): it grants itself the role, inheriting its
+||| privileges (so it may replace or drop what the role owns) and able to SET it (so it may make the role an owner),
+||| then takes the membership back. A managed administrator holds no membership of the roles it creates
+||| (createrole_self_grant is empty by default), and a non-superuser's ALTER ... OWNER TO needs both.
+export
+actingFor : SqlIdent -> List Sql -> NonEmpty Sql
+actingFor o stmts =
+  MkNonEmpty (kw KGrant <~> ident o <~> kws [KTo, KCurrentUser] <~> commaSep [kws [KWith, KInherit, KTrueWord], kws [KSet, KTrueWord]])
+    (stmts ++ [kw KRevoke <~> ident o <~> kws [KFrom, KCurrentUser]])
+
+-- CREATE (or CREATE OR REPLACE), PUBLIC's EXECUTE revoked, EXECUTE to each caller, then the owner: one function, one
+-- parameter list. The owner comes last because the revoke and grants run as the creating role, whose ACL entries ALTER
+-- OWNER then rewrites to the new owner; revoked first by a role that no longer owns it, PUBLIC's grant would survive.
+-- A SECURITY DEFINER function's statements run acting for its owner, which holds CREATE on the function's schema
+-- while they run: a non-superuser's ALTER ... OWNER TO needs the new owner to hold it, and a replace needs the
+-- installer to have the owner's privileges.
+functionStatements : (name : QualIdent) -> (create : Sql) -> (sig : Sql) -> FnSecurity -> (callers : List SqlIdent)
+                  -> NonEmpty Sql
+functionStatements name create sig security callers =
   let onFn = kws [KOn, KFunction] <~> sig
       granted = (kws [KRevoke, KAll] <~> onFn <~> kws [KFrom, KPublic])
                   :: map (\r => kws [KGrant, KExecute] <~> onFn <~> kw KTo <~> ident r) callers in
-  MkNonEmpty create (case security of
-    DefinerOwnedBy o => granted ++ [kws [KAlter, KFunction] <~> sig <~> kws [KOwner, KTo] <~> ident o]
-    Invoker          => granted)
+  case security of
+    DefinerOwnedBy o _ =>
+      actingFor o ([kws [KGrant, KCreate, KOn, KSchema] <~> ident name.schema <~> kw KTo <~> ident o, create]
+                   ++ granted
+                   ++ [ kws [KAlter, KFunction] <~> sig <~> kws [KOwner, KTo] <~> ident o
+                      , kws [KRevoke, KCreate, KOn, KSchema] <~> ident name.schema <~> kw KFrom <~> ident o ])
+    Invoker => MkNonEmpty create granted
 
 -- A body's language and its text, an E'' constant.
 sourceWords : FnSource n -> (Kw, Sql)
@@ -349,7 +375,7 @@ sourceWords (DeclaredBody SqlLanguage t p)     = (KSqlLanguage, esc (EscText (Mk
 sourceWords (CursorSource b _)                 = (KPlpgsql, esc (EscSql (cursorSql (natToInteger b))))
 
 securityWords : FnSecurity -> Sql
-securityWords (DefinerOwnedBy _) = definerConfig
+securityWords (DefinerOwnedBy _ advice) = definerConfig advice
 securityWords Invoker            = kws [KSecurity, KInvoker]
 
 export
@@ -360,15 +386,16 @@ functionSql mode f =
       create = createWords mode KFunction <~> qual (fnName f) <+> parens (commaSep (map paramDef (fnParams f)))
         <~> resultWords (fnResult f) <~> kw KLanguage <~> kw lang <~> volatilityWord (fnVolatility f)
         <~> securityWords (fnSecurity f) <~> kw KAs <~> text
-   in functionStatements create sig (fnSecurity f) (fnCallers f)
+   in functionStatements (fnName f) create sig (fnSecurity f) (fnCallers f)
 
 writeFunctionSql : WriteFunctionObj lockEv -> NonEmpty Sql
 writeFunctionSql w =
   let sp' = writeSpec w
       create = kws [KCreate, KFunction] <~> qual sp'.name <+> parens (commaSep (map paramDef (toList sp'.params)))
-        <~> returnsWords (fnReturns sp'.body) <~> kws [KLanguage, KPlpgsql, KVolatile] <~> definerConfig <~> kw KAs
+        <~> returnsWords (fnReturns sp'.body) <~> kws [KLanguage, KPlpgsql, KVolatile] <~> definerConfig (writeAdvice w) <~> kw KAs
         <~> esc (EscSql (fnBodySql sp'.body))
-   in functionStatements create (signature sp'.name (toList sp'.params)) (DefinerOwnedBy (writeOwner w)) [writeCaller w]
+   in functionStatements sp'.name create (signature sp'.name (toList sp'.params)) (DefinerOwnedBy (writeOwner w) (writeAdvice w))
+        [writeCaller w]
 
 -- Grants and RLS ----------------------------------------------------------------------------------------------------
 
@@ -446,6 +473,36 @@ policySql (MkRlsPolicyObj n t c _ _ r cl) =
     <~> kw KTo <~> ident (roleIdent r) <~> clauses cl
 
 -- Large objects -----------------------------------------------------------------------------------------------------
+
+||| `grizzle migrate`'s removal of every stored large object its installer can act for (a write no grizzle program
+||| makes: Ddl.Reader), one DO block run before any folder: for each owner the installer has the privileges of (itself,
+||| or every role for the bootstrap superuser) or administers (a login it created), it takes the owner's privileges if
+||| it lacks them, unlinks every large object of that owner (lo_unlink needs ownership, be-fsstubs.c), and gives them
+||| back. An owner it neither is nor administers keeps its objects, which the CLI's report names.
+export
+unlinkLargeObjectsSql : Sql
+unlinkLargeObjectsSql =
+  let x = local LocalX
+      lent = local LocalL
+      meta = pgc (kw KPgLargeobjectMetadata)
+      hasRole = \o, p => pgc (kw KPgHasRole) <+> parens (commaSep [kw KCurrentUser, o, plain p])
+      owner = pgc (kw KPgGetUserbyid) <+> parens x
+      formatted = \c => kw KExecute <~> pgc (kw KFormatFn) <+> parens (commaSep [esc (EscSql c), owner]) <+> semi
+      lend = kws [KGrant, KFormatIdent, KTo, KCurrentUser] <~> commaSep [kws [KWith, KInherit, KTrueWord], kws [KSet, KFalseWord]]
+      takeBack = kws [KRevoke, KFormatIdent, KFrom, KCurrentUser] in
+  kws [KDo, KLanguage, KPlpgsql] <~> esc (EscSql (
+    kw KDeclare <~> x <~> kw KOid <+> semi <~> lent <~> builtin TBool <+> semi
+    <~> kw KBegin
+    <~> kw KFor <~> x <~> kws [KIn, KSelect, KDistinct, KLomowner, KFrom] <~> meta
+      <~> kw KWhere <~> hasRole (kw KLomowner) PlainUsage <~> kw KOr <~> hasRole (kw KLomowner) PlainMemberAdmin
+      <~> kw KLoop
+    <~> lent <~> pu PAssign <~> kw KNot <~> hasRole x PlainUsage <+> semi
+    <~> kws [KIf] <~> lent <~> kw KThen <~> formatted lend <~> kws [KEnd, KIf] <+> semi
+    <~> kw KPerform <~> pgc (kw KLoUnlink) <+> parens (kw KOid) <~> kw KFrom <~> meta
+      <~> kw KWhere <~> assign (kw KLomowner) x <+> semi
+    <~> kws [KIf] <~> lent <~> kw KThen <~> formatted takeBack <~> kws [KEnd, KIf] <+> semi
+    <~> kws [KEnd, KLoop] <+> semi
+    <~> kw KEnd <+> semi))
 
 ||| A revoked pg_catalog function by its signature, as pg_proc states it in PostgreSQL 19.
 export

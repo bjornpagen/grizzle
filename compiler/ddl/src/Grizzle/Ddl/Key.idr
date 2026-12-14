@@ -556,7 +556,7 @@ mutual
   fromRefs (FromSnapshotXip s _ _)          acc = exprRefs s acc
   fromRefs (FromOwnedOutside _ _ _)         acc = acc
   fromRefs (FromExtensionsAbsent _ _ _ _)   acc = acc
-  fromRefs (FromLargeObjects _)              acc = acc
+  fromRefs (FromLargeObjects _ _ _)          acc = acc
   fromRefs (FromInstalled f as _ _)         acc = OnObject (fnKey f) :: exprsRefs as acc
   fromRefs (FromJoin (InnerJoin e) l r)     acc = exprRefs e (fromRefs l (fromRefs r acc))
   fromRefs (FromJoin CrossJoin l r)         acc = fromRefs l (fromRefs r acc)
