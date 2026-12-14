@@ -328,11 +328,11 @@ entailChecks =
       (eliminatedPaths (eliminate (depsOf 3 1 (decl "c1" (single 0 1) StatementEnd CascadeChildren ++ d2))
                                   (map constraintOf (decl "c1" (single 0 1) StatementEnd CascadeChildren ++ d2))) == ["d2"])
   , MkCheck "a put inserts: it reaches the child's inclusion"
-      (planIs (plansFor restrictIncs [PutSite (rel 1) ["c0"] ["c1"]] []) wpath (cpath "child") True)
+      (planIs (plansFor restrictIncs [PutSite (rel 1) [Authored (userNameLit "c0")] [Authored (userNameLit "c1")]] []) wpath (cpath "child") True)
   , MkCheck "an update of a column no inclusion names leaves it untouched"
-      (planIs (plansFor restrictIncs [UpdateSite (rel 1) ["c1"] CountUnused] []) wpath (cpath "child") False)
+      (planIs (plansFor restrictIncs [UpdateSite (rel 1) [Authored (userNameLit "c1")] CountUnused] []) wpath (cpath "child") False)
   , MkCheck "an update of an unknown column is an internal error, never an effect dropped"
-      (not (accepted (plansFor restrictIncs [UpdateSite (rel 1) ["nope"] CountUnused] [])))
+      (not (accepted (plansFor restrictIncs [UpdateSite (rel 1) [Authored (userNameLit "nope")] CountUnused] [])))
   , MkCheck "an insert into a relation a derived relation reads reaches the derived relation's constraint"
       (planIs derivedPlans wpath (cpath "tupleD") True)
   , MkCheck "two declarations of one path: the later replaces the earlier, never a malformed answer"

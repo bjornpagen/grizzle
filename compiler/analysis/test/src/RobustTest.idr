@@ -11,6 +11,7 @@ import Data.Bits
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Analysis.Catalogue
@@ -43,7 +44,7 @@ acc r op = MkAccess (rel r) op [] ProgramAccess
 
 ||| The access binds lock group `g` at parameter `p`.
 inGroup : String -> String -> Access -> Access
-inGroup g p a = { binds $= (MkGroupBinding (Declared (grp g)) (MkGroupKey (MkNonEmpty TyInt8 []) (KeyParam p :& KNil)) ::) } a
+inGroup g p a = { binds $= (MkGroupBinding (Declared (grp g)) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam p :& KNil)) ::) } a
 
 ||| The access as a check's read of constraint `c` (a read or a locking read; a write stays the program's).
 checkRead : String -> CheckRead -> Access -> Access
@@ -71,10 +72,10 @@ reader n r rs = MkProgramFacts (MkDeclPath DeclQuery (MkQualName sch n)) (Snapsh
 named : List String -> Attrs
 named = go []
   where
-    go : List UserName -> List String -> Attrs
+    go : List AttrName -> List String -> Attrs
     go acc [] = attrs acc
     go acc (s :: rest) = case userName s of
-      IsUserName u => go (u :: acc) rest
+      IsUserName u => go (Authored u :: acc) rest
       NotUserName _ _ => allAttrs
 
 ||| The attributes `c<n>` of a test relation: its columns by name, their number standing for their place.
@@ -345,7 +346,7 @@ readOnlyAnomaly = MkCatalogue
 
 ||| The constraint's key binds the access at parameter `p` (a lock per key value).
 atKeyOf : String -> String -> Access -> Access
-atKeyOf c p a = { binds $= (MkGroupBinding (ConstraintKey (con c)) (MkGroupKey (MkNonEmpty TyInt8 []) (KeyParam p :& KNil)) ::) } a
+atKeyOf c p a = { binds $= (MkGroupBinding (ConstraintKey (con c)) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam p :& KNil)) ::) } a
 
 fact : Attrs
 fact = cols [0]
@@ -464,7 +465,7 @@ factIdentityFromRead = MkCatalogue
               Denial)]
   where
     fromRead : Access -> Access
-    fromRead a = { binds $= (MkGroupBinding (ConstraintKey (con "factIdentity")) (MkGroupKey (MkNonEmpty TyInt8 []) (KeyFromRead 0 "fact" :& KNil)) ::) } a
+    fromRead a = { binds $= (MkGroupBinding (ConstraintKey (con "factIdentity")) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyFromRead 0 "fact" :& KNil)) ::) } a
 
 ||| The read-keyed writer's split read is Change 0 and its lock point is one statement in.
 splitReadsCase : List Outcome
@@ -609,7 +610,7 @@ accessOf s rels =
              3 => KeyUpd OneRow NonKeyColumns a1 a1
              4 => KeyDel OneRow
              _ => PredSel a1 a1
-      grp = MkGroupBinding (Declared (MkQualName bsch ("g" ++ show (modNatNZ r 10 SIsNonZero)))) (MkGroupKey (MkNonEmpty TyInt8 []) (KeyParam "org" :& KNil))
+      grp = MkGroupBinding (Declared (MkQualName bsch ("g" ++ show (modNatNZ r 10 SIsNonZero)))) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "org" :& KNil))
    in MkAccess (benchRel r) op (if modNatNZ r 3 SIsNonZero == 0 then [] else [grp]) ProgramAccess
 
 accesses : Nat -> Bits64 -> Nat -> (Bits64, List Access)
