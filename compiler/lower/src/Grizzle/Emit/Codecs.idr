@@ -365,6 +365,7 @@ export
 rowsDecoder : Cardinality -> RowSource -> List (PropKey, Wire) -> TsExpr
 rowsDecoder One  src fs = EArrow [param PRows] (ERun KitOne [local PRows, rowDecoder src fs])
 rowsDecoder Many src fs = EArrow [param PRows] (EMap (local PRows) (rowDecoder src fs))
+rowsDecoder AtLeastOne src fs = EArrow [param PRows] (ERun KitNonEmpty [local PRows, rowDecoder src fs])
 
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -442,26 +443,26 @@ copyScalar w v p = case scalarCall {k = CopyKit} w of
   NumericCall pr sc => Done (EKit {k = CopyKit} MNumeric [v, EInteger (cast pr), EInteger (cast sc), pathExpr p])
   FixedCall t      => case binaryWriter t of
     Writes b     => Done (EKit (MScalar t (Binary b)) [v, pathExpr p])
-    NoBinary     => Internal (MkIce InEmitCodecs (Mistyping (NoBinaryForm (spellTy (fixedTy t)))))
+    NoBinary     => Internal (MkIce InEmitCodecs (Mistyping (NoBinaryForm (fixedSpelling t))))
   where
-    -- The scalar type a fixed tag writes, for the ICE naming it.
-    fixedTy : FixedTag -> ScalarTy
-    fixedTy TagBool = TyBool
-    fixedTy TagInt2 = TyInt2
-    fixedTy TagInt4 = TyInt4
-    fixedTy TagInt8 = TyInt8
-    fixedTy TagNatural = TyNatural
-    fixedTy TagFloat4 = TyFloat4
-    fixedTy TagFloat8 = TyFloat8
-    fixedTy TagNumeric = TyNumeric NumericAny
-    fixedTy TagNumericIntegral = TyNumeric NumericIntegral
-    fixedTy TagTimestamp = TyTimestamp
-    fixedTy TagDate = TyDate
-    fixedTy TagUuid = TyUuid
-    fixedTy TagInet = TyInet
-    fixedTy TagCidr = TyCidr
-    fixedTy TagMoney = TyMoney
-    fixedTy TagSha256 = TySha256
+    -- The spelling of the type a fixed tag writes, for the ICE naming it.
+    fixedSpelling : FixedTag -> TypeSpelling
+    fixedSpelling TagBool = SpellBool
+    fixedSpelling TagInt2 = SpellInt2
+    fixedSpelling TagInt4 = SpellInt4
+    fixedSpelling TagInt8 = SpellInt8
+    fixedSpelling TagNatural = SpellNatural
+    fixedSpelling TagFloat4 = SpellFloat4
+    fixedSpelling TagFloat8 = SpellFloat8
+    fixedSpelling TagNumeric = SpellNumeric NumericAny
+    fixedSpelling TagNumericIntegral = SpellNumeric NumericIntegral
+    fixedSpelling TagTimestamp = SpellTimestamp
+    fixedSpelling TagDate = SpellDate
+    fixedSpelling TagUuid = SpellUuid
+    fixedSpelling TagInet = SpellInet
+    fixedSpelling TagCidr = SpellCidr
+    fixedSpelling TagMoney = SpellMoney
+    fixedSpelling TagSha256 = SpellSha256
 
 mutual
   ||| One member's check and parameter text on an encoder's kit: a scalar's (`writeScalar`), but bytes and a digest
@@ -982,6 +983,7 @@ CallOf (SnapshotCase _) = ()
 childRun : Cardinality -> RMember 4
 childRun One  = KitSingle
 childRun Many = KitMany
+childRun AtLeastOne = KitSome
 
 mutual
   ||| A nested row's object: its fields read off `r`, then each child (the `j`th of the level `l`) at its field, its
@@ -1006,6 +1008,7 @@ export
 levelDecoder : Cardinality -> List (PropKey, Wire) -> (level : TsExpr) -> TsExpr
 levelDecoder One fs level = ERun KitOne [EProp level "rows", rowDecoder Columns fs]
 levelDecoder Many fs level = EMap (EProp level "rows") (rowDecoder Columns fs)
+levelDecoder AtLeastOne fs level = ERun KitNonEmpty [EProp level "rows", rowDecoder Columns fs]
 
 ||| A read's decoder over its rows and its children's (`l`, the runtime's Level): its one row (`R.kit.one`, exactly one,
 ||| else a defect) or its rows in result-key order, each with its children by their cardinalities.
@@ -1016,6 +1019,8 @@ readDecoder One fs kids@(_ :: _) =
   EArrow [param PLevel] (ERun KitOne [EProp (local PLevel) "rows", EArrow [paramFor fs PRow] (nodeObject fs kids (EInteger 0))])
 readDecoder Many fs kids@(_ :: _) =
   EArrow [param PLevel] (EMap (EProp (local PLevel) "rows") (EArrow [paramFor fs PRow, param PIndex] (nodeObject fs kids (local PIndex))))
+readDecoder AtLeastOne fs kids@(_ :: _) =
+  EArrow [param PLevel] (ERun KitNonEmpty [EProp (local PLevel) "rows", EArrow [paramFor fs PRow, param PIndex] (nodeObject fs kids (local PIndex))])
 
 mutual
   ||| A read's rows as their type states them, by its cardinality: a Many read's a readonly array of its rows, a One
@@ -1024,6 +1029,7 @@ mutual
   deliveredType : Cardinality -> List (PropKey, Wire) -> List (ChildSpec ev k) -> TsType
   deliveredType One out kids = TRecord (fieldTypes out ++ childFieldTypes kids)
   deliveredType Many out kids = TArray (TRecord (fieldTypes out ++ childFieldTypes kids))
+  deliveredType AtLeastOne out kids = TRun TyNonEmpty [TRecord (fieldTypes out ++ childFieldTypes kids)]
 
   ||| A nested read's child fields as its row type states them: each child at its field, its rows delivered by its
   ||| cardinality.
@@ -1048,6 +1054,9 @@ nestedJsonEncoder fs kids@(_ :: _) = EArrow [param POut] (nodeJson fs kids (loca
       kidsJson (MkChildSpec key One _ out grand :: rest) v =
         EArray [EString (keyText key), nodeJson out grand (EProp v key)] :: kidsJson rest v
       kidsJson (MkChildSpec key Many _ out grand :: rest) v =
+        EArray [EString (keyText key), ERun JsonList [EMap (EProp v key) (EArrow [param PElem] (nodeJson out grand (local PElem)))]]
+          :: kidsJson rest v
+      kidsJson (MkChildSpec key AtLeastOne _ out grand :: rest) v =
         EArray [EString (keyText key), ERun JsonList [EMap (EProp v key) (EArrow [param PElem] (nodeJson out grand (local PElem)))]]
           :: kidsJson rest v
 
@@ -1192,8 +1201,10 @@ programType p =
   in case shape p of
        ReadCase One _ _       => TRun TyRead [i, row, rs]
        ReadCase Many _ _      => TRun TyRead [i, TArray row, rs]
+       ReadCase AtLeastOne _ _ => TRun TyRead [i, TRun TyNonEmpty [row], rs]
        RoleReadCase One       => TRun TyRoleRead [i, row, rs]
        RoleReadCase Many      => TRun TyRoleRead [i, TArray row, rs]
+       RoleReadCase AtLeastOne => TRun TyRoleRead [i, TRun TyNonEmpty [row], rs]
        PageCase (KeysetSpec _ _ _) => TRun TyPage [i, row, TLitString "Keyset", rs]
        PageCase (BidirectionalSpec _ _ _ _ _) => TRun TyPage [i, row, TLitString "Bidirectional", rs]
        PageCase (PositionedSpec _ _ _ _) => TRun TyPage [i, row, TLitString "Positioned", rs]

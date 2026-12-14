@@ -47,12 +47,12 @@ ice : Fault -> Outcome a
 ice f = Internal (MkIce InEmitHttp f)
 
 -- A bound program's declaration.
-boundPath : (s : CheckedSchema) -> BoundProgram s progs -> DeclPath
+boundPath : (s : CheckedSchema) -> {0 progs : AdmittedPrograms s} -> BoundProgram s progs -> DeclPath
 boundPath s (BoundQuery q) = declPath (envOf s) (queryDecl q)
 boundPath s (BoundWrite w) = declPath (envOf s) (writeDecl w)
 
 -- A bound program's node.
-boundAt : (s : CheckedSchema) -> BoundProgram s progs -> JsonPath
+boundAt : (s : CheckedSchema) -> {0 progs : AdmittedPrograms s} -> BoundProgram s progs -> JsonPath
 boundAt s (BoundQuery q) = declAt (envOf s) (queryDecl q)
 boundAt s (BoundWrite w) = declAt (envOf s) (writeDecl w)
 
@@ -77,12 +77,12 @@ routable (LoadCase _ _ _) = IsLoad
 routable (SnapshotCase _) = IsSnapshot
 
 -- Whether an input member is the one a parameter is (admission and the lowering name both by the parameter).
-isMember : ParamSpec -> InputMember -> Bool
+isMember : ParamSpec r -> InputMember -> Bool
 isMember (ScalarParam n _) m = keyText (memberName m) == n
 isMember (RowsParam n _) m = keyText (memberName m) == n
 
 -- A parameter's input member, by position.
-memberFor : (ms : List InputMember) -> ParamSpec -> Lookup (Fin (length ms))
+memberFor : (ms : List InputMember) -> ParamSpec r -> Lookup (Fin (length ms))
 memberFor [] _ = Missing
 memberFor (m :: ms) p = if isMember p m then Found FZ else mapLookup FS (memberFor ms p)
 
@@ -100,7 +100,7 @@ gatherNE : (a -> Outcome b) -> NonEmpty a -> Outcome (NonEmpty b)
 gatherNE f (MkNonEmpty x xs) = mapOutcome (\(y, ys) => MkNonEmpty y ys) (both (f x) (gatherAll f xs))
 
 -- A checked segment over the program's parameters as a route segment over its input members.
-segmentOf : (ps : List ParamSpec) -> (ms : List InputMember) -> DeclPath -> PathSegment ps -> Outcome (RouteSegment (length ms))
+segmentOf : (ps : List (ParamSpec r)) -> (ms : List InputMember) -> DeclPath -> PathSegment ps -> Outcome (RouteSegment (length ms))
 segmentOf _ _ _ (PathText t) = Done (SegLiteral t)
 segmentOf ps ms prog (PathBinds i _) = case memberFor ms (index' ps i) of
   Found j => case readScalar (memberWire (index' ms j)) of
@@ -109,7 +109,7 @@ segmentOf ps ms prog (PathBinds i _) = case memberFor ms (index' ps i) of
   Missing => ice (Missed (LookupMember MParameter (SubjectDecl prog)))
 
 -- One checked route as the route Emit.Http prints: its program's lowered spec, at its checked method and path.
-routeOf : (s : CheckedSchema) -> List (ProgramSpec ev) -> CheckedRoute s pol progs -> Outcome Route
+routeOf : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> List (ProgramSpec ev) -> CheckedRoute s pol progs -> Outcome Route
 routeOf s specs r =
   let prog = boundPath s (bindingProgram (binding r))
       at = InDescription (boundAt s (bindingProgram (binding r))) in
@@ -123,7 +123,7 @@ routeOf s specs r =
         (gatherNE (segmentOf (routeParams r) (input spec) prog) (segmentsOf (routeCheckedPath r)))
 
 -- An HTTP endpoint's routes under its proof: one route per proved program, in the proof's order.
-httpRoutesOf : (s : CheckedSchema) -> List (ProgramSpec ev) -> ProvedEndpoint -> List (CheckedRoute s pol progs) -> Outcome (EndpointRoutes lg)
+httpRoutesOf : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> List (ProgramSpec ev) -> ProvedEndpoint -> List (CheckedRoute s pol progs) -> Outcome (EndpointRoutes lg)
 httpRoutesOf s specs pe rs =
   andThen (gatherAll (routeOf s specs) rs) $ \routes =>
     if map (\r => programPath (program r)) routes /= map (.path) (provedEndpointPrograms pe)
@@ -212,7 +212,7 @@ uiOf ep at tool vs (UiApp v vis) = case viewAt vs v of
 uiOf _ _ _ _ (UiViewless vis) = Done (Viewless (visibilityOf vis))
 
 -- One program tool: its route (the tool's POST, as the endpoint's principal), title, view and confirmation.
-toolOf : (s : CheckedSchema) -> List (ProgramSpec ev) -> DeclPath -> JsonPath -> (vs : List AppResource)
+toolOf : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> List (ProgramSpec ev) -> DeclPath -> JsonPath -> (vs : List AppResource)
       -> (Nat, ((Binding s pol progs, EndpointUse), ToolDesc)) -> Outcome (Tool (length vs))
 toolOf s specs ep at vs (j, ((b, _), t)) =
   let tat = at ++ [AtKey "tools", AtIndex j] in
@@ -240,7 +240,7 @@ legalAll ep a (t :: ts) = andThen (legalOf ep a (ui t) (shape (program (route t)
 
 -- An SQL tool as the export states it: its login's name and role, its cursor function in the reader schema (Ddl.SqlTool),
 -- its budget, and its audit's route (a tool route of the endpoint's principal).
-sqlToolOf : (s : CheckedSchema) -> List (ProgramSpec ev) -> DeclPath -> JsonPath -> (Nat, CheckedSqlTool s pol progs, Binding s pol progs)
+sqlToolOf : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> List (ProgramSpec ev) -> DeclPath -> JsonPath -> (Nat, CheckedSqlTool s pol progs, Binding s pol progs)
          -> Outcome McpSqlTool
 sqlToolOf s specs ep at (j, q, audit) =
   let root = schemaRoot (envOf s)
@@ -259,7 +259,7 @@ sqlToolOf s specs ep at (j, q, audit) =
       _ => ice (Disagreed AdmissionAccess (SubjectDecl (declPath (envOf s) q.login)))
 
 -- An MCP endpoint under its proof: its resources (texts and views, each name once), its tools in its proof's order.
-mcpOf : (s : CheckedSchema) -> List (ProgramSpec ev) -> ProvedEndpoint -> JsonPath -> (node : EndpointDesc) -> (0 _ : IsMcp node)
+mcpOf : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> List (ProgramSpec ev) -> ProvedEndpoint -> JsonPath -> (node : EndpointDesc) -> (0 _ : IsMcp node)
      -> NonEmpty ((Binding s pol progs, EndpointUse), ToolDesc) -> List (Nat, CheckedSqlTool s pol progs, Binding s pol progs)
      -> Outcome (McpEndpoint lg)
 mcpOf s specs pe at (EndpointMcp _ _ about _ _ _ resources) ItIsMcp tms qs =
@@ -291,18 +291,18 @@ isLogin : LoginSpec -> DeclPath -> Bool
 isLogin l (MkDeclPath _ q) = q.name == userNameText l.login.declared
 
 -- An endpoint's proofs on a login: one per principal it serves there.
-proofsOn : (s : CheckedSchema) -> AccessProofs -> LoginSpec -> CheckedEndpoint s pol progs -> List ProvedEndpoint
+proofsOn : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> AccessProofs (rosterOf (envOf s)) -> LoginSpec -> CheckedEndpoint s pol progs -> List ProvedEndpoint
 proofsOn s proofs l e =
   let path = declPath (envOf s) (endpointDecl e) in
   filter (\pe => provedEndpointPath pe == path && isLogin l (provedEndpointLogin pe)) (provedEndpoints proofs)
 
 -- Whether a door's binding runs on one proved part: its login and principal the part's.
-onPart : (s : CheckedSchema) -> ProvedEndpoint -> Served s pol progs -> Bool
+onPart : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> ProvedEndpoint -> Served s pol progs -> Bool
 onPart s pe sv = declPath (envOf s) sv.login == provedEndpointLogin pe
                  && declPath (envOf s) (bindingPrincipal sv.binding) == provedEndpointPrincipal pe
 
 -- An MCP door's SQL tools whose audits run on one proved part, each with its index and its audit's binding there.
-auditsOn : (s : CheckedSchema) -> ProvedEndpoint -> List (CheckedSqlTool s pol progs) -> List (Nat, CheckedSqlTool s pol progs, Binding s pol progs)
+auditsOn : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> ProvedEndpoint -> List (CheckedSqlTool s pol progs) -> List (Nat, CheckedSqlTool s pol progs, Binding s pol progs)
 auditsOn s pe qs = concatMap one (zip [0 .. length qs] qs)
   where
     one : (Nat, CheckedSqlTool s pol progs) -> List (Nat, CheckedSqlTool s pol progs, Binding s pol progs)
@@ -311,7 +311,7 @@ auditsOn s pe qs = concatMap one (zip [0 .. length qs] qs)
       [] => []
 
 -- An MCP door's tools on one proved part: each tool served on its login for its principal, with its node.
-toolsOn : (s : CheckedSchema) -> ProvedEndpoint -> NonEmpty (McpTool s pol progs) -> NonEmpty ToolDesc -> List ((Binding s pol progs, EndpointUse), ToolDesc)
+toolsOn : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> ProvedEndpoint -> NonEmpty (McpTool s pol progs) -> NonEmpty ToolDesc -> List ((Binding s pol progs, EndpointUse), ToolDesc)
 toolsOn s pe ts ds = concatMap one (zip (neToList ts) (neToList ds))
   where
     one : (McpTool s pol progs, ToolDesc) -> List ((Binding s pol progs, EndpointUse), ToolDesc)
@@ -321,13 +321,14 @@ toolsOn s pe ts ds = concatMap one (zip (neToList ts) (neToList ds))
 
 ||| Each login's endpoints: its HTTP endpoints' routes and its MCP endpoints, each under its proof.
 export
-loginEndpointsOf : (ls : LogicalSet) -> AccessProofs -> List (ProgramSpec ev) -> List LoginSpec -> Outcome (List LoginEndpoints)
+loginEndpointsOf : (ls : LogicalSet) -> AccessProofs (SetRoster ls) -> List (ProgramSpec ev) -> List LoginSpec -> Outcome (List LoginEndpoints)
 loginEndpointsOf ls proofs specs logins = gatherAll forLogin logins
   where
     -- an MCP door's part on this login: its tools served here under the one principal proved here; a caller's claims
     -- choose among a door's principals on one login (the edge's choice, lane R6e's descriptor), not yet served
-    doorOn : JsonPath -> (node : EndpointDesc) -> (0 _ : IsMcp node) -> NonEmpty (McpTool s pol progs)
-          -> List (CheckedSqlTool s pol progs) -> List ProvedEndpoint -> Outcome (List (McpEndpoint lg))
+    doorOn : {0 pol : CheckedPolicies (schemaOf ls)} -> {0 progs : AdmittedPrograms (schemaOf ls)}
+          -> JsonPath -> (node : EndpointDesc) -> (0 _ : IsMcp node) -> NonEmpty (McpTool (schemaOf ls) pol progs)
+          -> List (CheckedSqlTool (schemaOf ls) pol progs) -> List ProvedEndpoint -> Outcome (List (McpEndpoint lg))
     doorOn _ _ _ _ _ [] = Done []
     doorOn at (EndpointMcp n t d a ds q r) ItIsMcp ts sqls [pe] = case toolsOn (schemaOf ls) pe ts ds of
       (x :: xs) => mapOutcome (\m => [m]) (mcpOf (schemaOf ls) specs pe at (EndpointMcp n t d a ds q r) ItIsMcp (MkNonEmpty x xs)

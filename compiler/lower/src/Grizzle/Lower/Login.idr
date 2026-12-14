@@ -92,7 +92,7 @@ isLoad p = case p.shape of
 
 ||| A claim as a login role's claims record holds it: under its member (`<claims>__<field>`, the key its accessor reads
 ||| of the claims setting), read by the edge at its origin's member and path, by its wire.
-claimOf : (ClaimSpec -> Outcome ScalarWire) -> ClaimSpec -> Outcome (PropKey, Claim)
+claimOf : (ClaimSpec r -> Outcome ScalarWire) -> ClaimSpec r -> Outcome (PropKey, Claim)
 claimOf wireOfClaim c =
   mapOutcome (\w => (propKey (claimMember c), MkClaim (sourceOf (claimOrigin c)) (map propKey (claimJsonPath c)) w))
     (wireOfClaim c)
@@ -102,10 +102,10 @@ claimOf wireOfClaim c =
     sourceOf FromAttested = Grizzle.Emit.Codecs.FromAttested
 
 ||| Every claim a principal holds (Check.Claims.principalSlice: none for an anonymous one), each under its member.
-principalClaimsOf : (s : CheckedSchema) -> (ClaimSpec -> Outcome ScalarWire) -> Decl (envOf s) KPrincipal -> Outcome (TotalMap PropKey Claim)
+principalClaimsOf : (s : CheckedSchema) -> (ClaimSpec (rosterOf (envOf s)) -> Outcome ScalarWire) -> Decl (envOf s) KPrincipal -> Outcome (TotalMap PropKey Claim)
 principalClaimsOf s wireOfClaim p = case principalSlice s p of
   Anonymous => Done emptyMap
-  Authenticated hs => mapOutcome mapFromList (traverseO (claimOf wireOfClaim . heldSpec) (neToList hs))
+  Authenticated hs => mapOutcome mapFromList (traverseO (claimOf wireOfClaim . heldSpec s) (neToList hs))
 
 -- The seconds of a list of pairs, as long as its firsts.
 seconds : (xs : List (a, b)) -> Vect (length (map Builtin.fst xs)) b
@@ -119,7 +119,7 @@ seconds ((_, y) :: xs) = y :: seconds xs
 ||| each role's claims are its principal's, carried beside it in the login's role order (Program.alongRoles), never
 ||| looked up again by the role's name. `wireOfClaim` is a claim's wire by its declared type (Lower.Program's wires).
 export
-loginSpecsOf : (cs : CheckedSchema) -> (ClaimSpec -> Outcome ScalarWire) -> List DomainObj -> List (ProgramSpec ev)
+loginSpecsOf : (cs : CheckedSchema) -> (ClaimSpec (rosterOf (envOf cs)) -> Outcome ScalarWire) -> List DomainObj -> List (ProgramSpec ev)
             -> Outcome (List LoginSpec)
 loginSpecsOf cs wireOfClaim domains programs = traverseO login (declarations (envOf cs) KLogin)
   where
@@ -129,6 +129,11 @@ loginSpecsOf cs wireOfClaim domains programs = traverseO login (declarations (en
     -- A principal's role (named for it) and its claims.
     held : JsonPath -> Decl (envOf cs) KPrincipal -> Outcome (UserName, TotalMap PropKey Claim)
     held at p = andThen (author at (declName (envOf cs) p).name) (\r => mapOutcome (\c => (r, c)) (principalClaimsOf cs wireOfClaim p))
+
+    -- A login's declaration, its roles last: its `roles` is the list given, by reduction.
+    declOf : Decl (envOf cs) KLogin -> UserName -> String -> Digest -> List UserName -> LoginDecl
+    declOf l u fp cid rs = MkLoginDecl u fp cid (loginConnections cs l) 0 (loginSlaMillis cs l)
+                             (verifierLockKeyOf root) (domainChecksOf domains) [] rs
 
     login : Decl (envOf cs) KLogin -> Outcome LoginSpec
     login l =
@@ -141,8 +146,7 @@ loginSpecsOf cs wireOfClaim domains programs = traverseO login (declarations (en
         andThen (author at (declName (envOf cs) l).name) (\u =>
         andThen (traverseO (held at) principals) (\hs =>
         andThen (moduleValues programs' []) (\decls =>
-          let declOf = \fp, cid => MkLoginDecl u fp cid (loginConnections cs l) 0 (loginSlaMillis cs l)
-                                     (verifierLockKeyOf root) (domainChecksOf domains) [] (map fst hs)
-              cid = contractIdOf decls (mkLogin root (declOf "" (sha256 emptyBytes)))
-              final = declOf (digestHex cid) cid in
-          Done (MkLoginSpec (mkLogin root final) (alongRoles root final (seconds hs))))))
+          let cid = contractIdOf decls (mkLogin root (declOf l u "" (sha256 emptyBytes) (map fst hs))) in
+          Done (MkLoginSpec (mkLogin root (declOf l u (digestHex cid) cid (map fst hs)))
+                  (alongRoles root (declOf l u (digestHex cid) cid (map fst hs)) (seconds hs))))))
+

@@ -29,6 +29,7 @@ prepared sp = JObject [("statement", statementJson sp.statement)]
 cardinalityJson : Cardinality -> Json
 cardinalityJson One = jstr "One"
 cardinalityJson Many = jstr "Many"
+cardinalityJson AtLeastOne = jstr "AtLeastOne"
 
 formJson : PageSpec ev k -> Json
 formJson (KeysetSpec f a _) = JObject [("tag", jstr "Keyset"), ("first", prepared f), ("after", prepared a)]

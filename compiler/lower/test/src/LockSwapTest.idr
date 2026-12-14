@@ -6,6 +6,7 @@ module LockSwapTest
 
 import Grizzle.Lower.Locks
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Base.Prelude
 import Grizzle.Name
 import Grizzle.Sql.Ast
@@ -42,12 +43,12 @@ failing "Mismatch"
 -- A lock key is its group key's slot types and a term at each (Analysis.Catalogue's GroupKey over KeyTuple), so a key of
 -- another arity than its slots (whose unframed fixed-width parts would hash into another lock id) is unwritable.
 oneSlotKey : GroupKey
-oneSlotKey = MkGroupKey (MkNonEmpty TyInt8 []) (KeyParam "org" :& KNil)
+oneSlotKey = MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "org" :& KNil)
 
 -- bug B19 (control oneSlotKey): a lock key of two terms bound at a group key of one slot
 failing "Mismatch between: [?t] and []."
   twoTermsOneSlot : GroupKey
-  twoTermsOneSlot = MkGroupKey (MkNonEmpty TyInt8 []) (KeyParam "org" :& KeyParam "team" :& KNil)
+  twoTermsOneSlot = MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "org" :& KeyParam "team" :& KNil)
 
 main : IO ()
 main = putStrLn "grizzle-lower-locks: a write's lock statement is its own program's (2 swaps and a key of the wrong arity refused at compile time)"

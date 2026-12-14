@@ -55,6 +55,7 @@ prepared maxBytes ms ps =
 cardinalityText : Cardinality -> String
 cardinalityText One  = "One"
 cardinalityText Many = "Many"
+cardinalityText AtLeastOne = "AtLeastOne"
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Programs
@@ -187,7 +188,7 @@ programValue p = valueOf (shape p) (roles p)
         , ("decode", readDecoder card out kids) ]))
     valueOf (RoleReadCase card) calls =
       Done (EObject (common "RoleRead" ++
-        [("calls", byRole calls), ("gate", gateValue p.gate), ("cardinality", str (cardinalityText card)), ("decode", readDecoder card out [])]))
+        [("calls", byRole calls), ("gate", gateValue p.gate), ("cardinality", str (cardinalityText card)), ("decode", EArrow [param PLevel] (levelDecoder card out (local PLevel)))]))
     valueOf (PageCase form) _ =
       Done (EObject (common "Page" ++ [("form", pageForm form), ("gate", gateValue p.gate), ("decode", rowDecoder src out), ("cursorOf", pageCursor form)]))
     valueOf (WriteCase refusals backs fp) calls =

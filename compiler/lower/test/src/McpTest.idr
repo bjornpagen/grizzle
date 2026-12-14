@@ -13,12 +13,12 @@ import Grizzle.Access.Endpoint
 %default total
 
 -- Control: a read asks no confirmation.
-readUnconfirmed : Confirm k (ReadCase c ps)
+readUnconfirmed : Confirm k (ReadCase c ps kids)
 readUnconfirmed = NoConfirm
 
 -- bug B23 (control readUnconfirmed): a confirmation on a read's tool, refused at run time by checkMcp (ConfirmationField).
 failing "Mismatch between: WriteCase"
-  readElicits : Message -> Confirm k (ReadCase c ps)
+  readElicits : Message -> Confirm k (ReadCase c ps kids)
   readElicits m = Elicit m []
 
 -- Control: a message that says something.
@@ -51,7 +51,7 @@ failing "Mismatch between: S ?k and 0"
   inNoView = AppUi FZ ModelAndApp
 
 -- Control: under `apps: reads`, a read any app may call.
-readUnderReads : {0 ok : AppsRead e} -> AppLegal (AppsReadsOnly {e} ok) NoUi (ReadCase c ps)
+readUnderReads : {0 ok : AppsRead e} -> AppLegal (AppsReadsOnly {e} ok) NoUi (ReadCase c ps kids)
 readUnderReads = ReadsOnly Refl
 
 -- bug B23 (control readUnderReads): under `apps: reads`, a write an app may call, refused at run time by checkMcp

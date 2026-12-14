@@ -231,6 +231,8 @@ nestedSchema fs kids@(_ :: _) =
     kidSchemas (MkChildSpec key One _ out grand :: rest) = (keyText key, nestedSchema out grand) :: kidSchemas rest
     kidSchemas (MkChildSpec key Many _ out grand :: rest) =
       (keyText key, obj [("type", JString "array"), ("items", nestedSchema out grand)]) :: kidSchemas rest
+    kidSchemas (MkChildSpec key AtLeastOne _ out grand :: rest) =
+      (keyText key, obj [("type", JString "array"), ("items", nestedSchema out grand)]) :: kidSchemas rest
 
 ||| A route's output JSON Schema: a read's row or rows, a page of rows with its edges, a write's read-back.
 export
@@ -238,8 +240,10 @@ outputSchemaOf : (ProgramSpec ev) -> Json
 outputSchemaOf p = case shape p of
   ReadCase One _ kids  => nestedSchema (output p) kids
   ReadCase Many _ kids => obj [("type", JString "array"), ("items", nestedSchema (output p) kids)]
+  ReadCase AtLeastOne _ kids => obj [("type", JString "array"), ("items", nestedSchema (output p) kids)]
   RoleReadCase One => objectSchema (output p)
   RoleReadCase Many => obj [("type", JString "array"), ("items", objectSchema (output p))]
+  RoleReadCase AtLeastOne => obj [("type", JString "array"), ("items", objectSchema (output p))]
   PageCase _      =>
     obj [ ("type", JString "object")
         , ("properties", obj [ ("rows", obj [("type", JString "array"), ("items", objectSchema (output p))])
@@ -280,9 +284,17 @@ authorizeOf l role p routable = go (shape p) routable
       ERun AuthorizeRead
         [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p))
         , EArrow [param POut] (ERun JsonList [EMap (local POut) (readOut kids)]) ]
+    go (ReadCase AtLeastOne _ kids) RouteRead =
+      ERun AuthorizeRead
+        [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p))
+        , EArrow [param POut] (ERun JsonList [EMap (local POut) (readOut kids)]) ]
     go (RoleReadCase One) RouteRoleRead =
       ERun AuthorizeRead [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), rowOut]
     go (RoleReadCase Many) RouteRoleRead =
+      ERun AuthorizeRead
+        [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p))
+        , EArrow [param POut] (ERun JsonList [EMap (local POut) rowOut]) ]
+    go (RoleReadCase AtLeastOne) RouteRoleRead =
       ERun AuthorizeRead
         [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p))
         , EArrow [param POut] (ERun JsonList [EMap (local POut) rowOut]) ]

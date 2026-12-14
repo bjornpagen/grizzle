@@ -13,6 +13,7 @@ import Data.List
 import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Refusal
 import Grizzle.Name
 import Grizzle.Sql.Ast
@@ -21,6 +22,8 @@ import Grizzle.Sql.PlPgSql
 import Grizzle.Check.Catalogue
 import Grizzle.Analysis.Catalogue
 import Grizzle.Lower.Locks
+import Grizzle.Analysis.Robust
+import Grizzle.Analysis.LockId
 
 %default total
 
@@ -42,8 +45,8 @@ toList1 (MkNonEmpty x xs) = x ::: xs
 ||| the change writes it (Analysis.Catalogue.foundingOf). The founding insert, then the check refusing a key another
 ||| transaction founded.
 export
-foundingStmts : {ar : Nat} -> RootName -> Signature -> (decl : QualName) -> (layer, group : UserName) -> (columns : NonEmpty SqlIdent)
-             -> GroupKey -> Either Ice (List (PlStmt ar))
+foundingStmts : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> {ar : Nat} -> RootName -> Signature r -> (decl : QualName) -> (layer, group : UserName) -> (columns : NonEmpty SqlIdent)
+             -> GroupKey -> Either Ice (List (PlStmt (installationEvidence rp) ar))
 foundingStmts root sig q l n columns key@(MkGroupKey (MkNonEmpty k0 ks) (t0 :& rest)) = do
   let ref = KeyedGroup (Declared q)
       terms = (k0 ** t0) :: keyTermsOf rest
@@ -68,8 +71,8 @@ foundingStmts root sig q l n columns key@(MkGroupKey (MkNonEmpty k0 ks) (t0 :& r
                     [FromTable (Named table) f, FromSubquery NonLateral keys nw]
                     (whereHolds (EBinOp OpAnd (keyJoin f nw columns) (EBinOp OpNeq (ECol f founder) thisTransaction))) [] NoHaving))
                     [] NoLimit NoOffset
-  Right [ PlRun noAdvice (BodyInsert found) NoCapture
-        , PlCheck (MkCheckSpec KeyFoundedElsewhere (spell (FoundingKey l n)) cols1 violation noAdvice) ]
+  Right [ PlRun (BodyInsert found) (Planned noAdvice ()) NoCapture
+        , PlCheck (MkCheckSpec KeyFoundedElsewhere (spell (FoundingKey l n)) cols1 violation (Planned noAdvice ())) ]
   where
     appendLast : List1 a -> a -> List1 a
     appendLast (x ::: xs) y = x ::: (xs ++ [y])

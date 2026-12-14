@@ -127,7 +127,7 @@ nested =
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "nested") ir "nested" input
       [("id", itemIdWire), ("title", text 128), ("meta", meta), ("parts", Array part), ("at", Scalar WTimestamp)]
-      Columns 1024 (ReadCase Many st) (readers ["author", "reader"]))
+      Columns 1024 (ReadCase Many st []) (readers ["author", "reader"]) Ungated)
     (prepared [tText]
        [col "id" (qtiType "ItemId"), col "title" tText, col "meta" (qtiType "meta")
        , col "parts" (TyArray (qtiType "part")), col "at" tTimestamp]
@@ -140,7 +140,7 @@ itemsAt =
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "itemsAt") ir "itemsAt" input
       [("position", Scalar WNatural), ("title", text 128)]
-      Columns 256 (PageCase (PositionedSpec st "position" (ScalarOf WNatural) NaturalPosition)) (readers ["reader"]))
+      Columns 256 (PageCase (PositionedSpec st "position" (ScalarOf WNatural) NaturalPosition)) (readers ["reader"]) Ungated)
     (prepared [tText, tInt8, tInt8] [col "position" tInt8, col "title" tText]
        input (everyMember input ++ [PositionFrom 1, LimitPlusOne]))
 
@@ -156,7 +156,7 @@ tagItem =
       [("tagged", Array (Record taggedRow))]
       Columns 64 (WriteCase [MkRefusalSpec SqlUniqueViolation "Tag__pkey" "Tag.key" (("item", itemIdWire) ::: [("tag", text 1)]) ViolatingFromDetail]
                             [MkReadBackSpec "tagged" back taggedRow] (MkCallFootprint 3 []))
-      (singletonMap "author" call))
+      (singletonMap "author" call) Ungated)
     (prepared [(qtiType "ItemId"), (TyArray tText)] [col "item" (qtiType "ItemId"), col "tag" tText] input (everyMember input)))
 
 ||| A sum in the input and in the result, and a numeric(5,2) input checked against its typmod, and an
@@ -168,7 +168,7 @@ measure =
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "measure") ir "measure" input
       [("shape", shape), ("area", Scalar (WNumeric NumericAny)), ("copies", Scalar (WNumeric NumericIntegral))]
-      Columns 128 (ReadCase One st) (readers ["reader"]))
+      Columns 128 (ReadCase One st []) (readers ["reader"]) Ungated)
     (prepared [(qtiType "shape"), tNumeric, tNumeric]
        [col "shape" (qtiType "shape"), col "area" tNumeric, col "copies" tNumeric] input (everyMember input))
 
@@ -182,7 +182,7 @@ byKind =
   let input = [FieldInput "kind" kind] in
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "byKind") ir "byKind" input [("kind", kind), ("title", text 128)]
-      Columns 128 (ReadCase Many st) (readers ["reader"]))
+      Columns 128 (ReadCase Many st []) (readers ["reader"]) Ungated)
     (prepared [qtiType "Kind"] [col "kind" (qtiType "Kind"), col "title" tText] input (everyMember input))
 
 ||| A load: one staging table streamed by COPY from its relation input, then the apply call (which binds nothing).
@@ -196,7 +196,7 @@ loadItems =
   mapOutcome (\call =>
     MkProgramSpec (path DeclUpdateProgram "loadItems") ir "loadItems" loadInput
       [("loaded", Scalar WInt8)]
-      OneRecord 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)])) (singletonMap "author" call))
+      OneRecord 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)])) (singletonMap "author" call) Ungated)
     (prepared [] [col "loadItems" (qtiType "loadItemsRow")] loadInput [])
 
 programs : Outcome (List (ProgramSpec NoBodies))
@@ -217,13 +217,13 @@ web : Outcome LoginSpec
 web =
   andThen (gatherAll author ["qti", "web", "ItemId", "pattern", "author", "reader"]) (\ns => case ns of
     [qti, w, itemId, pat, au, rd] =>
-      andThen (mkLogin qti (MkLoginDecl w "f1" ir (MkConnLimit 2 Refl Refl) 1 (MkPositiveInt 5000 Refl) 42
+      andThen (Done (mkLogin qti (MkLoginDecl w "f1" ir (MkConnLimit 2 Refl Refl) 1 (MkPositiveInt 5000 Refl) 42
                 [MkDomainCheck (spell (UserSchema qti)) (spell (TableConstraint itemId (DomainCheck pat))) (spell (UserRelation itemId))]
                 [MkVerifyCase (spell (Content Statement (contentOf Statement (bytesFromUtf8 "nested")))) "PREPARE v__awucogtcj3wodfp3r7ikyf4d64vrq3kds4bi4vuaqftoohgf3ivq AS SELECT 1"
                    "EXPLAIN (FORMAT JSON) EXECUTE v__awucogtcj3wodfp3r7ikyf4d64vrq3kds4bi4vuaqftoohgf3ivq" "EXPLAIN (FORMAT JSON, PLAN_ADVICE) EXECUTE v__awucogtcj3wodfp3r7ikyf4d64vrq3kds4bi4vuaqftoohgf3ivq"
                    (spell (Content VerifyPrepared (contentOf VerifyPrepared (bytesFromUtf8 "nested"))))
                    (JObject [("Node Type", JString "Index Scan")])]
-                [au, rd])) $ \l =>
+                [au, rd]))) $ \l =>
       let sub = MkClaim FromToken ("sub" ::: []) (TextOf (MkTextFacts 64 CheckNfc))
           org = MkClaim FromToken ("org" ::: ["id"]) (TextOf (MkTextFacts 64 CheckNfc))
           claimsOf : RoleBinding -> TotalMap PropKey Claim

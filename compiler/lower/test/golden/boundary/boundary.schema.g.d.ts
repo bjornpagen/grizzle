@@ -31,8 +31,7 @@ export interface tagItem$Input {
 }
 
 export interface tagItem$Row {
-	readonly item: ItemId;
-	readonly tags: ReadonlyArray<string>;
+	readonly tagged: ReadonlyArray<{ readonly item: ItemId; readonly tag: string }>;
 }
 
 export interface measure$Input {

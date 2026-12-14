@@ -2,7 +2,7 @@ CREATE ROLE "r__TimebackLists__timeback_reader_app_reader" NOLOGIN NOINHERIT NOB
 CREATE ROLE "w__TimebackLists__timeback_reader_app_reader" NOLOGIN NOINHERIT NOBYPASSRLS;
 CREATE ROLE "r__TimebackLists__timeback_writer_app_writer" NOLOGIN NOINHERIT NOBYPASSRLS;
 CREATE ROLE "w__TimebackLists__timeback_writer_app_writer" NOLOGIN NOINHERIT NOBYPASSRLS;
-CREATE ROLE "l__TimebackLists__timeback_writer_app" LOGIN NOINHERIT NOBYPASSRLS;
+CREATE ROLE "l__TimebackLists__timeback_writer_app" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 24;
 ALTER ROLE "l__TimebackLists__timeback_writer_app" SET plan_cache_mode = force_generic_plan;
 ALTER ROLE "l__TimebackLists__timeback_writer_app" SET TimeZone = 'UTC';
 ALTER ROLE "l__TimebackLists__timeback_writer_app" SET DateStyle = 'ISO, YMD';
@@ -10,7 +10,7 @@ ALTER ROLE "l__TimebackLists__timeback_writer_app" SET IntervalStyle = 'postgres
 ALTER ROLE "l__TimebackLists__timeback_writer_app" SET extra_float_digits = 1;
 DO LANGUAGE plpgsql E'BEGIN IF NOT pg_catalog.has_database_privilege(pg_catalog.current_database(), ''CONNECT WITH GRANT OPTION'') THEN RAISE insufficient_privilege USING MESSAGE = ''database CONNECT grant option required''; END IF; EXECUTE pg_catalog.format(E''GRANT CONNECT ON DATABASE %I TO %I'', pg_catalog.current_database(), E''l__TimebackLists__timeback_writer_app''); IF NOT EXISTS (SELECT FROM pg_catalog.pg_database d CROSS JOIN LATERAL pg_catalog.aclexplode(d.datacl) a JOIN pg_catalog.pg_roles r ON r.oid = a.grantee WHERE d.datname = pg_catalog.current_database() AND r.rolname = E''l__TimebackLists__timeback_writer_app'' AND a.privilege_type = ''CONNECT'') THEN RAISE insufficient_privilege USING MESSAGE = ''database CONNECT not granted''; END IF; END;';
 GRANT "r__TimebackLists__timeback_writer_app_writer" TO "l__TimebackLists__timeback_writer_app" WITH INHERIT FALSE, SET TRUE;
-CREATE ROLE "l__TimebackLists__timeback_reader_app" LOGIN NOINHERIT NOBYPASSRLS;
+CREATE ROLE "l__TimebackLists__timeback_reader_app" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 48;
 ALTER ROLE "l__TimebackLists__timeback_reader_app" SET plan_cache_mode = force_generic_plan;
 ALTER ROLE "l__TimebackLists__timeback_reader_app" SET TimeZone = 'UTC';
 ALTER ROLE "l__TimebackLists__timeback_reader_app" SET DateStyle = 'ISO, YMD';
@@ -47,7 +47,6 @@ GRANT SELECT (member) ON TABLE "__grizzle__TimebackLists".binding_lease TO "Time
 GRANT INSERT (deployment) ON TABLE "__grizzle__TimebackLists".binding_lease TO "TimebackLists__internals";
 GRANT INSERT (login) ON TABLE "__grizzle__TimebackLists".binding_lease TO "TimebackLists__internals";
 GRANT INSERT (member) ON TABLE "__grizzle__TimebackLists".binding_lease TO "TimebackLists__internals";
-GRANT UPDATE (state) ON TABLE "__grizzle__TimebackLists".installation TO "TimebackLists__internals";
 GRANT SELECT (n) ON TABLE "__grizzle__TimebackLists".cache_probe TO "TimebackLists__internals";
 GRANT UPDATE (n) ON TABLE "__grizzle__TimebackLists".cache_probe TO "TimebackLists__internals";
 GRANT SELECT (mode) ON TABLE "__grizzle__TimebackLists".plan_verdict TO "TimebackLists__internals";
@@ -80,7 +79,7 @@ REVOKE CREATE ON SCHEMA "__grizzle__TimebackLists" FROM "TimebackLists__internal
 REVOKE "TimebackLists__internals" FROM CURRENT_USER;
 GRANT "TimebackLists__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__TimebackLists" TO "TimebackLists__internals";
-CREATE FUNCTION "__grizzle__TimebackLists".diagnose(p__0 bytea) RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'SELECT CASE WHEN g__0.state = E''migrating'' THEN E''Migrating'' WHEN EXISTS (SELECT true FROM "__grizzle__TimebackLists".accepted_contract AS g__1, "__grizzle__TimebackLists".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0)) THEN E''Behind'' WHEN EXISTS (SELECT true FROM "__grizzle__TimebackLists".generation AS g__1, "__grizzle__TimebackLists".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0)) THEN E''Migrated'' ELSE E''NotInstalled'' END FROM "__grizzle__TimebackLists".installation AS g__0';
+CREATE FUNCTION "__grizzle__TimebackLists".diagnose(p__0 bytea) RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'SELECT CASE WHEN g__0.state = E''migrating'' THEN E''Migrating'' WHEN g__3.c__0 THEN E''Behind'' WHEN g__4.c__0 THEN E''Migrated'' ELSE E''NotInstalled'' END FROM "__grizzle__TimebackLists".installation AS g__0, (SELECT count(*) > 0 AS c__0 FROM "__grizzle__TimebackLists".accepted_contract AS g__1, "__grizzle__TimebackLists".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0)) AS g__3, (SELECT count(*) > 0 AS c__0 FROM "__grizzle__TimebackLists".generation AS g__1, "__grizzle__TimebackLists".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0)) AS g__4';
 REVOKE ALL ON FUNCTION "__grizzle__TimebackLists".diagnose(bytea) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__TimebackLists".diagnose(bytea) TO "l__TimebackLists__timeback_writer_app";
 GRANT EXECUTE ON FUNCTION "__grizzle__TimebackLists".diagnose(bytea) TO "l__TimebackLists__timeback_reader_app";
@@ -114,17 +113,15 @@ GRANT EXECUTE ON FUNCTION "__grizzle__TimebackLists".record_plan_verdict(text, t
 ALTER FUNCTION "__grizzle__TimebackLists".record_plan_verdict(text, text, text, text[]) OWNER TO "TimebackLists__internals";
 REVOKE CREATE ON SCHEMA "__grizzle__TimebackLists" FROM "TimebackLists__internals";
 REVOKE "TimebackLists__internals" FROM CURRENT_USER;
-GRANT "TimebackLists__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
-GRANT CREATE ON SCHEMA "__grizzle__TimebackLists" TO "TimebackLists__internals";
-CREATE FUNCTION "__grizzle__TimebackLists".transition(p__0 text, p__1 text) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'BEGIN\n\tUPDATE "__grizzle__TimebackLists".installation AS g__0 SET state = p__1 WHERE g__0.state = p__0 AND (p__0 = E''ready'' OR p__1 = E''ready'');\n\tIF NOT FOUND THEN\n\t\tRAISE EXCEPTION USING ERRCODE = E''GZ002'', CONSTRAINT = E''grizzle__transition'', MESSAGE = E''grizzle: the installation is not in the state this transition moves from'';\n\tEND IF;\n\tRETURN true;\nEND';
+CREATE FUNCTION "__grizzle__TimebackLists".transition(p__0 text, p__1 text) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY INVOKER AS E'BEGIN\n\tUPDATE "__grizzle__TimebackLists".installation AS g__0 SET state = p__1 WHERE g__0.state = p__0 AND (p__0 = E''ready'' OR p__1 = E''ready'');\n\tIF NOT FOUND THEN\n\t\tRAISE EXCEPTION USING ERRCODE = E''GZ002'', CONSTRAINT = E''grizzle__transition'', MESSAGE = E''grizzle: the installation is not in the state this transition moves from'';\n\tEND IF;\n\tRETURN true;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__TimebackLists".transition(text, text) FROM PUBLIC;
-ALTER FUNCTION "__grizzle__TimebackLists".transition(text, text) OWNER TO "TimebackLists__internals";
-REVOKE CREATE ON SCHEMA "__grizzle__TimebackLists" FROM "TimebackLists__internals";
-REVOKE "TimebackLists__internals" FROM CURRENT_USER;
+CREATE VIEW "__grizzle__TimebackLists".call_gate WITH (security_barrier = true) AS SELECT true FROM "__grizzle__TimebackLists".accepted_contract AS g__0 WHERE false;
 GRANT USAGE ON SCHEMA "__grizzle__TimebackLists" TO "l__TimebackLists__timeback_writer_app";
 GRANT SELECT (n) ON TABLE "__grizzle__TimebackLists".cache_probe TO "l__TimebackLists__timeback_writer_app";
+GRANT SELECT ON TABLE "__grizzle__TimebackLists".call_gate TO "l__TimebackLists__timeback_writer_app";
 GRANT USAGE ON SCHEMA "__grizzle__TimebackLists" TO "l__TimebackLists__timeback_reader_app";
 GRANT SELECT (n) ON TABLE "__grizzle__TimebackLists".cache_probe TO "l__TimebackLists__timeback_reader_app";
+GRANT SELECT ON TABLE "__grizzle__TimebackLists".call_gate TO "l__TimebackLists__timeback_reader_app";
 CREATE SCHEMA "Qti";
 CREATE SCHEMA "QtiTraits";
 CREATE SCHEMA "Rubrics";

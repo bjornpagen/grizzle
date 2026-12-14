@@ -33,6 +33,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.TypeSpelling
+import Grizzle.Desc.Interface
 import Grizzle.Refusal
 import Grizzle.Encoding.Sha256
 import Grizzle.Name
@@ -46,6 +47,7 @@ import Grizzle.Analysis.LockId
 import Grizzle.LockTable
 import Grizzle.Scalar.Sql
 import Grizzle.Scalar.Send
+import Grizzle.Schema.Names
 
 %default total
 
@@ -56,23 +58,30 @@ import Grizzle.Scalar.Send
 ||| input is one parameter; a call's relation input is one array parameter a field, in its heading's order (unnested
 ||| together); a load's relation input is a staging table whose rows of this transaction are the input.
 public export
-data InputAt : Type where
-  ScalarParam : (param : SqlIdent) -> (ty : ScalarTy) -> InputAt
-  RowsArrays : (fields : List1 (Attribute, SqlIdent)) -> InputAt
-  StagingTableRows : (table : QualIdent) -> (fields : List Attribute) -> InputAt
+data InputAt : (0 r : Roster) -> Type where
+  ScalarParam : (param : SqlIdent) -> (ty : ScalarTy r) -> InputAt r
+  RowsArrays : (fields : List1 (Attribute r, SqlIdent)) -> InputAt r
+  StagingTableRows : (table : QualIdent) -> (fields : List (Attribute r)) -> InputAt r
 
 ||| The function's signature as the lock statement reads it: each program input by name, and each claim's type. Claims
 ||| are no parameters: the prologue set them, the function copied them into `grizzle_w.claims`, and a claim's value is
 ||| its accessor's.
 public export
-record Signature where
+record Signature (0 r : Roster) where
   constructor MkSignature
-  inputs : List (String, InputAt)
+  inputs : List (String, InputAt r)
   ||| Each claim by name: its STABLE fail-closed accessor over `grizzle_w.claims` (Name's `ClaimAccessor WriterClaims`,
   ||| spelled in the internals schema) and its type.
-  claims : List (String, (QualIdent, ScalarTy))
-  ||| A refinement type's base type, from the checked schema.
-  refinedBase : QualName -> Lookup ScalarTy
+  claims : List (String, (QualIdent, ScalarTy r))
+  ||| A refinement type's base type, its declaration's (Schema.Env's refinementSig): every slot has one.
+  refinedBase : Slot r KRefinement -> ScalarTy r
+  ||| A lock key slot's type, from its spelling (the analysis catalogue holds a key's slot types as spellings, as it
+  ||| reads them back from JSON): the installation's type of that spelling, or none.
+  slotType : TypeSpelling -> Lookup (ScalarTy r)
+  ||| The installation's sums' cell layouts, which a sum-typed value's binary form reads (Scalar.Send).
+  layout : SumLayout r
+  ||| The installation's speller: a type's names, for its SQL spelling and an internal error's payload.
+  speller : RosterSpell r
   ||| The installation's names: a type's SQL spelling (Scalar.Sql's sqlTypeOf) for a key constant's typed literal,
   ||| which goes through the same frame as a run-time value of the slot, so both lock one key, and the helpers a frame
   ||| calls (a text's utf8_bytes).
@@ -80,7 +89,7 @@ record Signature where
   ||| The split reads filled before the lock point, by their place among the write's split reads: each column its
   ||| field and the local array it is filled into, in its heading's order. A key term computed by a read
   ||| (`KeyFromRead n col`) reads split read n's rows here, its locals unnested together.
-  reads : List (Nat, List1 (Attribute, SqlIdent))
+  reads : List (Nat, List1 (Attribute r, SqlIdent))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Lock ids
@@ -129,11 +138,9 @@ lockIce ref fault = MkIce InLowerLocks (fault (groupSubject ref))
 ||| binary form, Scalar.Send, after its length as an 8-byte big-endian word), so a lock key and a framedSha256 of one
 ||| value frame it alike. A refinement type keys by its base type (the signature's `refinedBase`); a type with no binary
 ||| form has none, and a lock key over it is an ICE (Robust keys lock groups by keys, whose types the checker admits).
-keyFrame : Signature -> ScalarTy -> SqlExpr 0 NotNull -> Lookup (SqlExpr 0 NotNull)
-keyFrame sig (TyRefinement q) e = case sig.refinedBase q of
-  Found b => mapLookup (\s => frameSql sig.names s e) (sendTyOf b)
-  Missing => Missing
-keyFrame sig ty e = mapLookup (\s => frameSql sig.names s e) (sendTyOf ty)
+keyFrame : Signature r -> ScalarTy r -> SqlExpr 0 NotNull -> Lookup (SqlExpr 0 NotNull)
+keyFrame sig (TyRefinement d) e = mapLookup (\s => frameSql sig.speller sig.names s e) (sendTyOf sig.layout (sig.refinedBase d))
+keyFrame sig ty e = mapLookup (\s => frameSql sig.speller sig.names s e) (sendTyOf sig.layout ty)
 
 -- `substr(sha256(tag || parts), 1, 8)::int8`, over a binding's terms, which are never empty.
 lockIdExpr : Digest -> NonEmpty (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
@@ -161,11 +168,17 @@ keyFromOf ref k = case keySourceOf k of
 colIdent : LockGroupRef -> AttrName -> Either Ice SqlIdent
 colIdent _ c = Right (spell (attrColumn c))
 
+||| A key slot's type, from its spelling: one the installation has none of is the pipeline's defect.
+slotTypeOf : LockGroupRef -> Signature r -> TypeSpelling -> Either Ice (ScalarTy r)
+slotTypeOf ref sig t = case sig.slotType t of
+  Found ty => Right ty
+  Missing => Left (lockIce ref (\_ => Mistyping (NoBinaryForm t)))
+
 ||| A key term's value, of its key slot's type: a parameter, a field or a claim of another type is refused here.
 export
-keyValueExpr : {p : Nat} -> LockGroupRef -> Signature -> (ty : ScalarTy) -> KeyTerm ty -> Either Ice (SqlExpr p NotNull)
-keyValueExpr ref sig ty term = case term of
-  KeyConst lit => Right (ELit (LitTyped (sqlTypeOf sig.names ty) lit))
+keyValueExpr : {p : Nat} -> LockGroupRef -> Signature r -> (t : TypeSpelling) -> KeyTerm t -> Either Ice (SqlExpr p NotNull)
+keyValueExpr ref sig t term = case term of
+  KeyConst lit => map (\ty => ELit (LitTyped (sqlTypeOf sig.speller sig.names ty) lit)) (slotTypeOf ref sig t)
   KeyParam name => case lookupAssoc name sig.inputs of
     Found (ScalarParam p pty) => slot pty (EVar p)
     Found _ => Left (lockIce ref (Missed . LookupMember MParameter))
@@ -182,9 +195,10 @@ keyValueExpr ref sig ty term = case term of
     Found (ScalarParam _ _) => Left (lockIce ref (Missed . LookupMember MParameter))
     Missing => Left (lockIce ref (Missed . LookupMember MParameter))
   where
-    slot : ScalarTy -> SqlExpr p NotNull -> Either Ice (SqlExpr p NotNull)
-    slot found e = if found == ty then Right e else Left (lockIce ref (\_ => Mistyping (TermType (spellTy ty) (spellTy found))))
-    fieldTerm : List Attribute -> String -> Either Ice (SqlExpr p NotNull)
+    slot : ScalarTy r -> SqlExpr p NotNull -> Either Ice (SqlExpr p NotNull)
+    slot found e = let f = spellIn sig.speller found in
+      if f == t then Right e else Left (lockIce ref (\_ => Mistyping (TermType t f)))
+    fieldTerm : List (Attribute r) -> String -> Either Ice (SqlExpr p NotNull)
     fieldTerm fs field = case findFirst (\a => attrNameText a.attributeName == field) fs of
       Found spec => do
         c <- colIdent ref spec.attributeName
@@ -193,15 +207,15 @@ keyValueExpr ref sig ty term = case term of
 
 -- A term's framed binary value, framed by its key slot's type: a parameter, a field or a claim of another type is
 -- refused here, never framed by its own type into another lock id.
-termExpr : LockGroupRef -> Signature -> (ty : ScalarTy) -> KeyTerm ty -> Either Ice (SqlExpr 0 NotNull)
-termExpr ref sig ty term = keyValueExpr ref sig ty term >>= \e => case keyFrame sig ty e of
+termExpr : LockGroupRef -> Signature r -> (t : TypeSpelling) -> KeyTerm t -> Either Ice (SqlExpr 0 NotNull)
+termExpr ref sig t term = slotTypeOf ref sig t >>= \ty => keyValueExpr ref sig t term >>= \e => case keyFrame sig ty e of
   Found b => Right b
-  Missing => Left (lockIce ref (\_ => Mistyping (NoBinaryForm (spellTy ty))))
+  Missing => Left (lockIce ref (\_ => Mistyping (NoBinaryForm (spellIn sig.speller ty))))
 
 -- `unnest(p__1, …) AS g__0(f1, …)`, a relation input's arrays unnested together, or the staging table's rows of this
 -- transaction.
 export
-keyFromItems : {p : Nat} -> LockGroupRef -> Signature -> KeyFrom -> Either Ice (List (FromItem p), (WhereClause p))
+keyFromItems : {p : Nat} -> LockGroupRef -> Signature r -> KeyFrom -> Either Ice (List (FromItem p), (WhereClause p))
 keyFromItems _ _ NoRows = Right ([], NoWhere)
 keyFromItems ref sig (RowsOf input) = case lookupAssoc input sig.inputs of
   Found (RowsArrays fs) => do
@@ -219,7 +233,7 @@ keyFromItems ref sig (ReadOf n) = case lookupAssoc n sig.reads of
   Missing => Left (lockIce ref (Missed . LookupMember MRead))
 
 -- One binding: `SELECT <id> [FROM <rows>]`.
-bindingCore : LockGroupRef -> Digest -> Signature -> GroupKey -> Either Ice (SelectCore 0)
+bindingCore : LockGroupRef -> Digest -> Signature r -> GroupKey -> Either Ice (SelectCore 0)
 bindingCore ref tag sig key@(MkGroupKey (MkNonEmpty k0 ks) (t0 :& rest)) = do
   from <- keyFromOf ref key
   p <- termExpr ref sig k0 t0
@@ -234,7 +248,7 @@ selectOf body = MkSelectStmt [] body [] NoLimit NoOffset
 ||| The SELECT answering one take's lock ids: a whole-relation lock's constant id, or one row per key binding (UNION
 ||| ALL), a row per input row for a key over a relation input. A take that cannot be bound under the signature is
 ||| unresolved (Robust's `orderLocks` turns it into `LockUnresolved`, an ICE here).
-takeSql : Signature -> LockTake -> TakeSql
+takeSql : Signature r -> LockTake -> TakeSql
 takeSql sig take = case go take.target of
     Left (MkIce _ fault) => TakeUnresolved fault
     Right sel => TakeSelect sel
@@ -284,7 +298,7 @@ toBundle rp = MkCarry (\o => OwnPlan o) (\u => u)
 ||| id collisions (a collision costs a false wait). Every write and apply function has one; its keys are empty when the
 ||| plan needs no lock for the program. An unresolved take is an ICE.
 export
-lockStatement : (rp : RobustPlan cat) -> {dp : DeclPath} -> (ix : ProgramIx cat dp) -> Signature
+lockStatement : (rp : RobustPlan cat) -> {dp : DeclPath} -> (ix : ProgramIx cat dp) -> Signature r
              -> Either Ice (PlPgSql.LockStatement (installationEvidence rp) dp)
 lockStatement rp ix sig =
   if all (\r => fst r < lockPointOf rp ix) sig.reads
