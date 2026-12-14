@@ -712,7 +712,7 @@ aboveItems (st :< l) x acc = rewrite aboveItems st l.schema (x :: acc) in append
 0 ontoItems : (st : Stack (S m)) -> (i : Nat) -> (ss : List SchemaDesc) -> (n : Nat) -> (st' : Stack (S n))
            -> stackOnto st i ss = Right (n ** st') -> stackItems st' = stackItems st ++ ss
 ontoItems st i [] _ _ Refl = sym (appendNilRightNeutral (stackItems st))
-ontoItems st i (s :: rest) n st' prf with (nameIndex st s.name.text)
+ontoItems st i (s :: rest) n st' prf with (nameIndex st s.name)
   ontoItems st i (s :: rest) n st' prf | Found _ = absurd prf
   ontoItems st i (s :: rest) n st' prf | Missing with (resolveBases st i 0 s.bases)
     ontoItems st i (s :: rest) n st' prf | Missing | Left _ = absurd prf

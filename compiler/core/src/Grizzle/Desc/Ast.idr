@@ -1545,9 +1545,9 @@ data Stack : Nat -> Type where
 
 ||| The layer of a stack whose name is `n`.
 public export
-nameIndex : {m : Nat} -> Stack m -> String -> Lookup (Fin m)
+nameIndex : {m : Nat} -> Stack m -> Name -> Lookup (Fin m)
 nameIndex Lin _ = Missing
-nameIndex (st :< l) n = if l.schema.name.text == n then Found last else mapLookup weaken (nameIndex st n)
+nameIndex (st :< l) n = if l.schema.name == n then Found last else mapLookup weaken (nameIndex st n)
 
 ||| A stack's layers, bottom first, each beside its position and its bases' positions.
 public export
@@ -1574,7 +1574,7 @@ data LayerFault : Type where
 public export
 resolveBases : {m : Nat} -> Stack m -> (layer : Nat) -> Nat -> List Name -> Either LayerFault (List (Fin m))
 resolveBases _ _ _ [] = Right []
-resolveBases st i b (n :: ns) = case nameIndex st n.text of
+resolveBases st i b (n :: ns) = case nameIndex st n of
   Found f => map (f ::) (resolveBases st i (S b) ns)
   Missing => Left (BaseNotEarlier i b n)
 
@@ -1598,7 +1598,7 @@ repeatedIn : {m : Nat} -> Stack m -> Lookup LayerFault
 repeatedIn Lin = Missing
 repeatedIn {m = S k} (st :< l) = case repeatedIn st of
   Found f => Found f
-  Missing => case nameIndex st l.schema.name.text of
+  Missing => case nameIndex st l.schema.name of
     Found _ => Found (LayerRepeated k l.schema.name)
     Missing => Missing
 
@@ -1606,7 +1606,7 @@ repeatedIn {m = S k} (st :< l) = case repeatedIn st of
 public export
 basesAgree : {m : Nat} -> Stack m -> List (Nat, SchemaDesc, List Nat) -> Bool
 basesAgree _ [] = True
-basesAgree st ((_, s, bs) :: rest) = andB (map (\n => mapLookup finToNat (nameIndex st n.text)) s.bases == map Found bs) (basesAgree st rest)
+basesAgree st ((_, s, bs) :: rest) = andB (map (\n => mapLookup finToNat (nameIndex st n)) s.bases == map Found bs) (basesAgree st rest)
 
 ||| The first fault of a stack whose top is its root: a repeated name, bases not the layers their names name, a layer
 ||| the root does not reach, layers out of their one order; Missing for a stack of none.
@@ -1652,9 +1652,9 @@ oneLayer s = MkSemanticDesc (Lin :< MkStackedLayer s []) (rewrite noBase in Refl
 
 ||| A layer named twice among layers as built, at the second's position.
 public export
-repeatedName : Nat -> List String -> List SchemaDesc -> Lookup LayerFault
+repeatedName : Nat -> List Name -> List SchemaDesc -> Lookup LayerFault
 repeatedName _ _ [] = Missing
-repeatedName i seen (s :: rest) = if elem s.name.text seen then Found (LayerRepeated i s.name) else repeatedName (S i) (s.name.text :: seen) rest
+repeatedName i seen (s :: rest) = if elem s.name seen then Found (LayerRepeated i s.name) else repeatedName (S i) (s.name :: seen) rest
 
 ||| The least-named pending layer whose bases all stand in the stack, with their positions there; else the first pending
 ||| layer's base that names no stacked layer.
@@ -1703,7 +1703,7 @@ stackLayers (MkNonEmpty s ss) = case repeatedName 0 [] (s :: ss) of
 public export
 stackOnto : {m : Nat} -> Stack (S m) -> Nat -> List SchemaDesc -> Either LayerFault (n ** Stack (S n))
 stackOnto st _ [] = Right (_ ** st)
-stackOnto st i (s :: rest) = case nameIndex st s.name.text of
+stackOnto st i (s :: rest) = case nameIndex st s.name of
   Found _ => Left (LayerRepeated i s.name)
   Missing => case resolveBases st i 0 s.bases of
     Left f => Left f

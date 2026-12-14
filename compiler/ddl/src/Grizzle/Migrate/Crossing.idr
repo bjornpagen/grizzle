@@ -314,7 +314,7 @@ sqlLiteral : String -> String
 sqlLiteral s = "'" ++ concatMap (\c => if c == '\'' then "''" else singleton c) (unpack s) ++ "'"
 
 layerNames : SemanticDesc -> List String
-layerNames d = map (\s => s.name.text) (neToList d.schemas)
+layerNames d = map (\s => s.name.text) (neToList (layerList d))
 
 isBaseDef : DefinitionDesc -> Bool
 isBaseDef (DefinitionBase _ _ _) = True
@@ -322,7 +322,7 @@ isBaseDef _ = False
 
 ||| The description's relations as (layer, relation, base?).
 relationsOf : SemanticDesc -> List (String, String, Bool)
-relationsOf d = concatMap (\s => map (\r => (s.name.text, r.name.text, isBaseDef r.definition)) s.relations) (neToList d.schemas)
+relationsOf d = concatMap (\s => map (\r => (s.name.text, r.name.text, isBaseDef r.definition)) s.relations) (neToList (layerList d))
 
 ||| The column type text of an enumeration's domain as the DDL spells it.
 enumSpelled : EnumCodes -> String
