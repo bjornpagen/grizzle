@@ -181,6 +181,13 @@ export
 data InstallationLocks : RobustPlan cat -> DeclPath -> List LockKey -> Type where
   ProgramLocks : {0 ix : ProgramIx cat dp} -> (0 ordered : LockOrder rp ix ks) -> InstallationLocks rp dp ks
 
+||| A bundle's lock proof term (Compile.Pipeline's coordinated migration): every write and apply function of the bundle's
+||| installations, each ordered by its own installation's robust plan, so the bundle's objects stand in one transaction
+||| while no function's lock statement loses the plan it was proved against.
+public export
+data BundleLocks : DeclPath -> List LockKey -> Type where
+  OwnPlan : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> (0 ordered : InstallationLocks rp dp ks) -> BundleLocks dp ks
+
 ||| What `orderLocks` gives: the lock statement's keys with their proof terms, or the take the lowering could
 ||| not resolve.
 public export

@@ -853,7 +853,12 @@ data Unimplemented : Type where
   LiveWindowChange : Unimplemented
   MigrationWithoutLoginContract : Unimplemented
   LoginRepeated : (login : String) -> Unimplemented
-  CrossInstallationMigration : Unimplemented
+  ||| A bundle whose installations' next reads do not resolve against their publishers' next publications.
+  BundleReadsUnresolved : Unimplemented
+  ||| Installations that read each other: no order puts each publisher before its readers.
+  InstallationsReadEachOther : Unimplemented
+  ||| A login kept bound while its next generation no longer reads all its committed generation reads.
+  RetainedLoginReadsLess : Unimplemented
   PlanCommand : Unimplemented
   ApplyingRelationRename : (from : QualName) -> (to : QualName) -> Unimplemented
   ApplyingColumnRename : (relation : QualName) -> (from : String) -> (to : String) -> Unimplemented

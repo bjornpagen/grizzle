@@ -82,7 +82,7 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
 	yield* fs.makeDirectory(`${dir}/admin`)
 	yield* fs.writeFileString(
 		`${dir}/admin/${root}.ts`,
-		`export const admin = { format: "grizzle.admin", version: 1, root: "${root}", internals: "__grizzle__${root}", history: ${history} }\n`
+		`export const admin = { format: "grizzle.admin", version: 2, root: "${root}", internals: "__grizzle__${root}", publishers: [], history: ${history} }\n`
 	)
 	const folders = `${dir}/migrations/${root}`
 	yield* fs.makeDirectory(`${folders}/1_init`, { recursive: true })
@@ -224,7 +224,6 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				[leased.status, ...leased.lines],
 				[
 					1,
-					`${a1} already applied`,
 					`${b2} GZ0918 dep-stray still lease bindings no contract the folder accepts holds: each drains first`
 				],
 				"a lease no accepted contract admits"
@@ -456,7 +455,7 @@ export const migrateAppliesEachFolderOnce = property.exhaust(
 			},
 			{
 				file: "packages/cli/src/apply.ts",
-				original: "\t\t\tyield* fenced\n",
+				original: "\t\t\t\t\tyield* fenced(db, l.root, l.admin.history)\n",
 				replacement: "",
 				why: "A migrating role owning another installation's schema migrates this one, one owner bridging both."
 			},

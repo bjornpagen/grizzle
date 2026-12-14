@@ -807,7 +807,9 @@ unimplementedDoc (LoweringExport d) = "lowering the " <+> KindWord d.declKind <+
 unimplementedDoc LiveWindowChange = "changing a live rollback window without a coordinated plan"
 unimplementedDoc MigrationWithoutLoginContract = "migration without a login contract"
 unimplementedDoc (LoginRepeated n) = "repeated login " <+> Quote (QName n)
-unimplementedDoc CrossInstallationMigration = "a migration of a publication or an import (its offers and bindings install in the bundle's one coordinated transaction)"
+unimplementedDoc BundleReadsUnresolved = "a coordinated migration whose installations' reads do not resolve against their publishers' next publications"
+unimplementedDoc InstallationsReadEachOther = "installations that read each other (no order puts each publisher before its readers)"
+unimplementedDoc RetainedLoginReadsLess = "keeping a login bound while its next generation no longer reads what its committed one reads"
 unimplementedDoc PlanCommand = "grizzle plan (deciding the drafts against the running bindings)"
 unimplementedDoc (ApplyingRelationRename f t) =
   "applying the rename " <+> Quote (QQual f) <+> " to " <+> Quote (QQual t)

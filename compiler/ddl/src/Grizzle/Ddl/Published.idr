@@ -1,9 +1,15 @@
 ||| An installation's cross-installation objects, read off its checked publications and the bundle's import contracts
 ||| (Neon barrier-1 verdicts Q1-Q3, Q5): a publisher reads its own relation through a source view its publisher role
-||| owns, one per publication in its published schema, offered by SELECT to each recipient installation's import role
-||| alone; a consumer reads a source view through one barrier view per principal and import in its imports schema, owned
-||| by its import role and read by that principal's read role alone. No role of one installation holds a privilege on
-||| another installation's relation, and no principal holds one on another principal's view.
+||| owns, one per publication in its published schema; a consumer's import role is offered SELECT on the source view of
+||| each publication it imports (the imported columns alone), and the consumer reads it through one barrier view per
+||| principal and import in its imports schema, owned by its import role and read by that principal's read role alone.
+||| No role of one installation holds a privilege on another installation's relation, and no principal holds one on
+||| another principal's view.
+|||
+||| Each installation's objects depend only on its own and its publishers': the offer is the consumer's object (a grant
+||| on its publisher's source view to the import role the consumer creates, made only for an import contract the bundle
+||| check derived from the publisher's publication), so a bundle installs as every installation's own part, publishers
+||| before their readers, in one transaction (Migrate.Coordinated).
 module Grizzle.Ddl.Published
 
 import Data.List
@@ -22,18 +28,6 @@ import Grizzle.Ddl.Object
 import Grizzle.Ddl.Outcomes
 
 %default total
-
-||| An installation's cross-installation objects in the three phases of a bundle's install (verdict Q3): every
-||| installation's local objects first (its publisher and import roles, its published and imports schemas, its source
-||| views), then every publisher's offers (its grants to the recipients' import roles, which the recipients' locals
-||| created), then every consumer's bindings (its barrier views over the offered sources, and their grants). A teardown
-||| runs the phases in reverse, never by CASCADE.
-public export
-record PublishedObjects (0 ev : Evidence) where
-  constructor MkPublishedObjects
-  local : List (DbObject ev)
-  offers : List (DbObject ev)
-  bindings : List (DbObject ev)
 
 -- Where a name is read from: a relation's layer or its own name (or a publication's), one of its columns, or an
 -- imported relation's attribute, each named under the relation it belongs to.
@@ -85,14 +79,9 @@ onceEach = go []
       if elem key seen then go seen rest else o :: go (key :: seen) rest
     go seen (o :: rest) = o :: go seen rest
 
--- One publication's source view, in its publisher's published schema, and what the publisher role reads it over.
-record Source where
-  constructor MkSource
-  view : QualIdent
-  columns : NonEmpty UserName
-  recipients : List RootName
-
-sourceOf : RootName -> (s : CheckedSchema) -> Decl s DeclPublication -> Outcome (Source, List (DbObject ev))
+-- One publication's source view, in its publisher's published schema, and the publisher role's grants on its relation
+-- that the view's creation reads through.
+sourceOf : RootName -> (s : CheckedSchema) -> Decl s DeclPublication -> Outcome (List (DbObject ev))
 sourceOf root s p =
   let rel = declName (publicationRelation p)
       pub = declName p in
@@ -107,13 +96,12 @@ sourceOf root s p =
           base = spellIn (UserSchema layer) (UserRelation table)
           view = spellIn (PublishedSchema root) (SourceView name)
           owner = publisherRole root
-          recipients = nub (map fst (neToList (publicationRecipients p))) in
-      let reach = reading base columns owner in
-      Done ( MkSource view columns recipients
-           , granted reach
-             ++ [DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) (projecting base columns))] )))))
+          reach = reading base columns owner in
+      Done (granted reach ++ [DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) (projecting base columns))])))))
 
--- One import's barrier views, one per principal it is offered to, each read by that principal's read role alone.
+-- One import's offer and barrier views: its import role's USAGE and SELECT on the imported columns of its publisher's
+-- source view (the reach every barrier view's creation reads through), and one barrier view per principal it is
+-- offered to, each read by that principal's read role alone.
 bindingsOf : ImportContract -> Outcome (List (DbObject ev))
 bindingsOf k =
   andThen (either Internal Done (barrierViews k)) (\views =>
@@ -124,27 +112,28 @@ bindingsOf k =
     c :: cs =>
       let columns = MkNonEmpty c cs
           source = spellIn (PublishedSchema (contractPublisher k)) (SourceView pub)
-          owner = importRole (contractConsumer k) in
-      Done (concatMap (\(u ** v) =>
-              DbView (MkViewObj (barrierViewName v) ConsumerBarrierView (ImporterOwns owner (reading source columns owner)) (projecting source columns))
-              :: granted (reading (barrierViewName v) columns (principalRole (principalRead (contractConsumer k) u))))
-            views))))
+          owner = importRole (contractConsumer k)
+          offer = reading source columns owner in
+      Done (granted offer
+            ++ concatMap (\(u ** v) =>
+                 DbView (MkViewObj (barrierViewName v) ConsumerBarrierView (ImporterOwns owner offer) (projecting source columns))
+                 :: granted (reading (barrierViewName v) columns (principalRole (principalRead (contractConsumer k) u))))
+               views))))
 
-||| An installation's cross-installation objects: its publications' source views and offers, and the barrier views of
-||| the bundle's contracts it consumes (`contracts`, every contract of the bundle; this installation's are those whose
-||| consumer it is). An installation that neither publishes nor imports has none.
+||| An installation's cross-installation objects: its publications' source views (with its publisher role and published
+||| schema), and for the bundle's contracts it consumes (`contracts`, every contract of the bundle; this installation's
+||| are those whose consumer it is) its import role, imports schema, offers and barrier views. Each USAGE grant once. An
+||| installation that neither publishes nor imports has none.
 export
-publishedObjects : RootName -> CheckedSchema -> List ImportContract -> Outcome (PublishedObjects ev)
+publishedObjects : RootName -> CheckedSchema -> List ImportContract -> Outcome (List (DbObject ev))
 publishedObjects root s contracts =
   let mine = filter (\k => contractConsumer k == root) contracts in
   andThen (traverseO (sourceOf root s) (publications s)) (\sources =>
   andThen (traverseO bindingsOf mine) (\bound =>
-  let publisherLocal = case sources of
+  let publisher = case sources of
         [] => []
-        _ :: _ => [DbRole (publisherRoleObj root), DbSchema (spell (PublishedSchema root))] ++ concatMap snd sources
-      importLocal = case mine of
+        _ :: _ => [DbRole (publisherRoleObj root), DbSchema (spell (PublishedSchema root))] ++ concat sources
+      importer = case mine of
         [] => []
-        _ :: _ => [DbRole (importRoleObj root), DbSchema (spell (ImportsSchema root))]
-      offers = concatMap (\(src, _) =>
-                 concatMap (\r => granted (reading src.view src.columns (importRole r))) src.recipients) sources
-  in Done (MkPublishedObjects (onceEach (publisherLocal ++ importLocal)) (onceEach offers) (onceEach (concat bound)))))
+        _ :: _ => [DbRole (importRoleObj root), DbSchema (spell (ImportsSchema root))] ++ concat bound
+  in Done (onceEach (publisher ++ importer))))

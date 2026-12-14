@@ -1,8 +1,8 @@
 ||| Ddl.Published over a checked two-installation bundle: QTI publishing Qti.items (Item's id and title) to Wbr's
-||| principal visitor, and the e2e fixture (rooted at Wbr, so its roles are no other test's on the shared cluster) importing it as Zone. The objects are read back by phase. The publisher
+||| principal visitor, and the e2e fixture (rooted at Wbr, so its roles are no other test's on the shared cluster) importing it as Zone. The publisher
 ||| role reads only its own relation, and each recipient's import role only the source view offered to it. The
 ||| visitor's read role reads only its own barrier view, never the source or the relation. Two consumers sharing one
-||| projection each hold only their own grants. The phases' statements are written to golden/published.Qti-Wbr.sql,
+||| projection each hold only their own grants. Each installation's statements, publisher first, are written to golden/published.Qti-Wbr.sql,
 ||| which test/pg/admin/published.test.ts installs on PostgreSQL 19.
 module PublishedTest
 
@@ -91,7 +91,7 @@ installation pg text = case decodeInputBytes (bytesFromUtf8 text) of
     Internal ice => Left (renderDoc (iceDoc ice))
 
 -- Each installation's objects of a checked bundle, by root.
-objectsOf : (0 pg : Pg19Assumed) -> List String -> Either String (List (String, PublishedObjects Ev))
+objectsOf : (0 pg : Pg19Assumed) -> List String -> Either String (List (String, List (DbObject Ev)))
 objectsOf pg texts = case traverse (installation pg) texts of
   Left e => Left e
   Right [] => Left "no installation"
@@ -114,12 +114,12 @@ grantText (DbGrant _ (GrantSelect q c r)) =
 grantText (DbGrant _ (GrantUsage s r)) = [identText (roleIdent r) ++ " USAGE " ++ identText s]
 grantText _ = []
 
-grantsOf : PublishedObjects Ev -> List String
-grantsOf o = concatMap grantText (o.local ++ o.offers ++ o.bindings)
+grantsOf : List (DbObject Ev) -> List String
+grantsOf = concatMap grantText
 
 -- The roles holding any SELECT on a relation of a schema.
-selectorsOn : String -> List (String, PublishedObjects Ev) -> List String
-selectorsOn schema os = nub (concatMap (\(_, o) => concatMap selector (o.local ++ o.offers ++ o.bindings)) os)
+selectorsOn : String -> List (String, List (DbObject Ev)) -> List String
+selectorsOn schema os = nub (concatMap (\(_, o) => concatMap selector o) os)
   where
     selector : DbObject Ev -> List String
     selector (DbGrant _ (GrantSelect q _ r)) = if identText q.schema == schema then [identText (roleIdent r)] else []
@@ -128,10 +128,10 @@ selectorsOn schema os = nub (concatMap (\(_, o) => concatMap selector (o.local +
 
 -- Whether every view of the bundle is ordered after what its creation reads through (Ddl.Graph.objDeps): its owner's
 -- USAGE on the schema it reads, and only grants the bundle holds (each a SELECT on a column it projects), so one
--- schedule over the dependency graph orders locals, then offers, then bindings.
-ordered : List (String, PublishedObjects Ev) -> Bool
+-- schedule over the dependency graph orders each view after them.
+ordered : List (String, List (DbObject Ev)) -> Bool
 ordered os =
-  let objects = concatMap (\(_, o) => o.local ++ o.offers ++ o.bindings) os
+  let objects = concatMap snd os
       keys = map objKey objects
       views = filter isView objects in
   not (isNil views) && all (\v => readsThrough objects v && all (\d => not (isGrantKey d) || elem d keys) (objDeps v)) views
@@ -155,11 +155,22 @@ ordered os =
     readsThrough _ _ = False
 
 
-golden : List (String, PublishedObjects Ev) -> String
-golden os =
-  concatMap (\(phase, pick) => concatMap (\(root, o) => "-- " ++ phase ++ " " ++ root ++ "\n"
-                                           ++ concatMap (++ ";\n") (statements (pick o))) os)
-    [("local", (.local)), ("offers", (.offers)), ("bindings", (.bindings))]
+-- Whether each installation's objects depend only on its own and on the installations before it (its publishers): no
+-- object reads one a later installation's part creates, so the parts install one after another, publishers first.
+partsInOrder : List (String, List (DbObject Ev)) -> Bool
+partsInOrder os =
+  let all' = concatMap (map objKey . snd) os in
+  go [] os all'
+  where
+    go : List ObjKey -> List (String, List (DbObject Ev)) -> List ObjKey -> Bool
+    go _ [] _ = True
+    go before ((_, o) :: rest) everyKey =
+      let here = before ++ map objKey o in
+      all (\d => not (elem d everyKey) || elem d here) (concatMap objDeps o) && go here rest everyKey
+
+-- Each installation's statements, in its objects' order, under its root.
+golden : List (String, List (DbObject Ev)) -> String
+golden os = concatMap (\(root, o) => "-- " ++ root ++ "\n" ++ concatMap (++ ";\n") (statements o)) os
 
 export covering
 checkPublished : (0 pg : Pg19Assumed) -> IO ()
@@ -184,7 +195,9 @@ checkPublished pg = do
             , ("a USAGE grant is given once per schema and role",
                 all (\(_, o) => let us = filter (isInfixOf " USAGE ") (grantsOf o) in length (nub us) == length us) ts)
             , ("each view is ordered after its owner and the grants its creation reads through: a source view after the publisher's grants, a barrier view after the offers to its import role",
-                ordered os) ]
+                ordered os)
+            , ("each installation's objects read only its own and its publishers': the publisher's part, then each consumer's, install in order",
+                partsInOrder os && partsInOrder ts) ]
       case filter (not . snd) checks of
         [] => do
           Right () <- writeFile "golden/published.Qti-Wbr.sql" (golden os)

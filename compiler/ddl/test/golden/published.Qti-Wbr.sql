@@ -1,4 +1,4 @@
--- local Qti
+-- Qti
 CREATE ROLE "Qti__publisher" NOLOGIN NOINHERIT NOBYPASSRLS;
 CREATE SCHEMA "Qti__published";
 GRANT USAGE ON SCHEMA "Qti" TO "Qti__publisher";
@@ -11,16 +11,11 @@ CREATE VIEW "Qti__published"."items" WITH (security_barrier = true) AS SELECT g_
 RESET ROLE;
 REVOKE CREATE ON SCHEMA "Qti__published" FROM "Qti__publisher";
 REVOKE "Qti__publisher" FROM CURRENT_USER;
--- local Wbr
+-- Wbr
 CREATE ROLE "Wbr__importer" NOLOGIN NOINHERIT NOBYPASSRLS;
 CREATE SCHEMA "Wbr__imports";
--- offers Qti
 GRANT USAGE ON SCHEMA "Qti__published" TO "Wbr__importer";
 GRANT SELECT ("id") ON TABLE "Qti__published"."items" TO "Wbr__importer";
-GRANT SELECT ("title") ON TABLE "Qti__published"."items" TO "Wbr__importer";
--- offers Wbr
--- bindings Qti
--- bindings Wbr
 GRANT "Wbr__importer" TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
 GRANT CREATE ON SCHEMA "Wbr__imports" TO "Wbr__importer";
 SET LOCAL ROLE "Wbr__importer";

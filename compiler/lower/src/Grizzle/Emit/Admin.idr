@@ -67,34 +67,38 @@ historyJson r own es = mapOutcome JObject $ traverseO (\(k, j) => mapOutcome (\v
   , ("generations", prepared r (historyGenerations r))
   , ("members", prepared r (historyMembers r)) ]
 
-||| The admin module's data: its format and version, the installation's root and internals schema, and its history.
+||| The admin module's data: its format and version, the installation's root and internals schema, the installations it
+||| reads from (its publishers, whose folders `grizzle migrate` applies before its own in the one transaction), and its
+||| history.
 export
-adminJson : RootName -> List1 SqlIdent -> List Extension -> Outcome Json
-adminJson r own es = mapOutcome (\h => JObject
+adminJson : RootName -> List RootName -> List1 SqlIdent -> List Extension -> Outcome Json
+adminJson r publishers own es = mapOutcome (\h => JObject
   [ ("format", JString "grizzle.admin")
-  , ("version", JInt 1)
+  , ("version", JInt 2)
   , ("root", JString (userNameText r))
   , ("internals", JString (identText (spell (InternalsSchema r))))
+  , ("publishers", JArray (map (JString . userNameText) publishers))
   , ("history", h) ]) (historyJson r own es)
 
-||| The schemas the installation owns: each layer's, its internals' and its reader's. The owner fence
-||| (historyOwnerForeign) refuses a migrating role that owns any other.
+||| The schemas the installation owns: each layer's, its internals', its reader's, and its published and imports schemas
+||| (Ddl.Published's, named for its root alone, so no other installation's). The owner fence (historyOwnerForeign)
+||| refuses a migrating role that owns any schema outside the installations it migrates together.
 export
 ownSchemas : CheckedSchema -> Outcome (List1 SqlIdent)
 ownSchemas s =
   let e = envOf s
       r = schemaRoot e in
-  mapOutcome (\layers => spell (InternalsSchema r) ::: spell (ReaderSchema r) :: layers)
+  mapOutcome (\layers => spell (InternalsSchema r) ::: spell (ReaderSchema r) :: spell (PublishedSchema r) :: spell (ImportsSchema r) :: layers)
     (traverseO (\d => mapOutcome (spell . UserSchema) (userAt (declAt e d ++ [AtKey "name"]) (declName e d).name))
                (declarations e KLayer))
 
 ||| `admin/<root>.ts`: the runtime's import and `export const admin: R.Admin = R.frozen({...})`.
 export
-adminModule : RootName -> List1 SqlIdent -> List Extension -> Outcome TsModule
-adminModule r own es =
-  mapOutcome (\j => MkTsModule [DImport Runtime, DConst (tsNameLit "admin") (TRun TyAdmin Nil) (frozen (jsonExpr j))]) (adminJson r own es)
+adminModule : RootName -> List RootName -> List1 SqlIdent -> List Extension -> Outcome TsModule
+adminModule r ps own es =
+  mapOutcome (\j => MkTsModule [DImport Runtime, DConst (tsNameLit "admin") (TRun TyAdmin Nil) (frozen (jsonExpr j))]) (adminJson r ps own es)
 
 ||| The admin module's text, as `grizzle generate` writes it.
 export
-adminText : RootName -> List1 SqlIdent -> List Extension -> Outcome String
-adminText r own es = mapOutcome (printTs Ts) (adminModule r own es)
+adminText : RootName -> List RootName -> List1 SqlIdent -> List Extension -> Outcome String
+adminText r ps own es = mapOutcome (printTs Ts) (adminModule r ps own es)

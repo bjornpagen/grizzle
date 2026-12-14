@@ -42,22 +42,25 @@ import Grizzle.Ddl.Snapshot
 
 %default total
 
-||| One installation's request: its committed history, its next generation (derived from its checked reads and
-||| publications), the objects its accepted schema installs, and the author's authorization for it.
+||| One installation's request: its committed history, the generation it advances to when its draft writes (derived
+||| from its checked reads and publications; a draft that writes nothing stays at its committed generation), the objects
+||| its accepted schema installs, and the author's authorization for it.
 public export
 record Request (0 ev : Evidence) where
   constructor MkRequest
   prior         : History Snapshot
-  generation    : Generation
+  successor     : Generation
   goal          : Target ev
   authorization : MigrationAuth
 
-||| One installation's part of a coordinated migration: its request and its own draft.
+||| One installation's part of a coordinated migration: its request, its own draft, and the generation the draft leaves
+||| it at (its request's successor when the draft writes, its committed generation when it does not).
 public export
 record Part (0 ev : Evidence) where
   constructor MkPart
-  request : Request ev
-  draft   : Draft request.prior request.goal
+  request    : Request ev
+  draft      : Draft request.prior request.goal
+  generation : Generation
 
 ||| The changes a part contributes to the one transaction (none for a part that writes no folder).
 public export
@@ -92,7 +95,8 @@ data CoordinationError : Type where
   Installations : InstallationError -> CoordinationError
   ||| Readers and publishers form a cycle: no order puts every publisher before its readers.
   ReadCycle     : NonEmpty RootName -> CoordinationError
-  Drafts        : NonEmpty Refusal -> CoordinationError
+  ||| Each installation's own draft refused, under its root.
+  Drafts        : NonEmpty (RootName, NonEmpty Refusal) -> CoordinationError
   Locks         : NonEmpty Unsafety -> CoordinationError
   ||| Changes PostgreSQL runs only outside a transaction block, which the one transaction cannot hold.
   MustRunAlone : NonEmpty DdlOpKind -> CoordinationError
@@ -225,21 +229,21 @@ align (Found old) (Installed s) t g (Writing next) with (g.predecessor) proof pr
 
 data Bound : Transition -> Part ev -> Type where
   Belongs : (0 found : ownedBy (after tr) p.request.goal.root = Found actual) ->
-            (0 checked : (actual == p.request.generation) = True) ->
-            (0 held : Window p.request.generation.predecessor p.request.goal.retained) ->
+            (0 checked : (actual == p.generation) = True) ->
+            (0 held : Window p.generation.predecessor p.request.goal.retained) ->
             (0 valid : Aligned (ownedBy (before tr) p.request.goal.root) p.request.prior p.request.goal
-                               p.request.generation (revision p)) -> Bound tr p
+                               p.generation (revision p)) -> Bound tr p
 
 bindParts : (tr : Transition) -> (parts : List (Part ev)) -> Match CoordinationError (All (Bound tr) parts)
 bindParts _ [] = Fits []
 bindParts tr (p :: ps) with (ownedBy (after tr) p.request.goal.root) proof found
   _ | Missing = Differs (GenerationMismatch p.request.goal.root)
-  _ | Found g = case checkBool (g == p.request.generation) of
+  _ | Found g = case checkBool (g == p.generation) of
     IsFalse _ => Differs (GenerationMismatch p.request.goal.root)
     IsTrue checked => case align (ownedBy (before tr) p.request.goal.root) p.request.prior p.request.goal
-                                 p.request.generation (revision p) of
+                                 p.generation (revision p) of
       Differs e => Differs e
-      Fits valid => case window p.request.goal.root p.request.generation.predecessor p.request.goal.retained of
+      Fits valid => case window p.request.goal.root p.generation.predecessor p.request.goal.retained of
         Differs e => Differs e
         Fits held => case bindParts tr ps of
           Differs e => Differs e
@@ -272,25 +276,47 @@ export
 folders : Coordinated inv ev -> List (RootName, List FolderFile)
 folders (MkCoordinated _ parts _ _ _ _ _) = map (\p => (p.request.goal.root, draftFiles p.draft)) (publishedParts parts)
 
+||| Every installation's part, publishers before readers: each one's draft, which writes its folder (or nothing).
+export
+coordinatedParts : Coordinated inv ev -> List (Part ev)
+coordinatedParts (MkCoordinated _ parts _ _ _ _ _) = parts
+
 -- Publishers before readers: the order of the target candidate's read edges (publisher -> reader), least root first
 -- among the ready, or the cycle.
-ordered : List (Request ev) -> List ReadEdge -> Either CoordinationError (List (Request ev))
-ordered rs edges =
-  let byRoot = mapFromList (map (\r => (r.goal.root, r)) rs)
+ordered : List (Part ev) -> List ReadEdge -> Either CoordinationError (List (Part ev))
+ordered ps edges =
+  let byRoot = mapFromList (map (\p => (p.request.goal.root, p)) ps)
       pairs = map (\e => withReadEdge e (\c, p, _, _, _, _ => (p.root, c.root))) edges in
-  case topoSort (graphFromEdges (map (\r => r.goal.root) rs) pairs) of
-    Ordered roots => Right (concatMap (\k => case lookupMap k byRoot of { Found r => [r]; Missing => [] }) roots)
+  case topoSort (graphFromEdges (map (\p => p.request.goal.root) ps) pairs) of
+    Ordered roots => Right (concatMap (\k => case lookupMap k byRoot of { Found p => [p]; Missing => [] }) roots)
     Cyclic c => Left (ReadCycle c)
 
-drafted : (0 pg : Pg19Assumed) -> Request ev -> Outcome (Part ev)
-drafted pg r = mapOutcome (MkPart r) (draft pg r.prior r.goal r.authorization)
+-- The generation a draft leaves its installation at: its request's successor when it writes; when it writes nothing,
+-- its committed generation (the committed candidate's of its root), once that generation states exactly the
+-- publications and reads the current check derives (the successor's, at the committed position and contract): an
+-- unchanged folder over changed dependencies is no unchanged generation.
+generationOf : List Generation -> (r : Request ev) -> Draft r.prior r.goal -> Either CoordinationError Generation
+generationOf held r Unchanged = case findFirst (\g => (versionOf g).root == r.goal.root) held of
+  Found g =>
+    if ({ predecessor := g.predecessor, contract := g.contract } r.successor) == g then Right g
+    else Left (GenerationMismatch r.goal.root)
+  Missing => Left (PredecessorMismatch r.goal.root)
+generationOf _ r (Restamped _) = Right r.successor
+generationOf _ r (Drafted _ _ _ _) = Right r.successor
 
--- Every part, or every installation's refusals.
-partsOf : (0 pg : Pg19Assumed) -> List (Request ev) -> Either CoordinationError (List (Part ev))
-partsOf pg rs = case gatherAll (drafted pg) rs of
-  Done ps => Right ps
-  Refused fs => Left (Drafts fs)
-  Internal ice => Left (Fault ice)
+-- Every request drafted first, its generation taken from its draft; or every installation's refusals, each under its
+-- root, or the first internal error.
+partsOf : (0 pg : Pg19Assumed) -> List Generation -> List (Request ev) -> Either CoordinationError (List (Part ev))
+partsOf _ _ [] = Right []
+partsOf pg held (r :: rs) =
+  let root = r.goal.root in
+  case (draft pg r.prior r.goal r.authorization, partsOf pg held rs) of
+    (Internal ice, _) => Left (Fault ice)
+    (_, Left (Fault ice)) => Left (Fault ice)
+    (Refused fs, Left (Drafts (MkNonEmpty m ms))) => Left (Drafts (MkNonEmpty (root, fs) (m :: ms)))
+    (Refused fs, _) => Left (Drafts (MkNonEmpty (root, fs) []))
+    (Done _, Left e) => Left e
+    (Done d, Right ps) => map (\g => MkPart r d g :: ps) (generationOf held r d)
 
 -- The one transaction verified (none when the parts only restamp); a database whose installations all write nothing
 -- has no migration.
@@ -310,21 +336,22 @@ verifiedAll pg c parts exact bindings with (publishedParts parts) proof written
 
 ||| A coordinated migration of one database, or why it is refused: every installation's committed generation (none for
 ||| a fresh database), admitted here as the committed candidate, which each request's committed snapshot must match, the
-||| inventory the database supplies, and every
-||| installation's request (each installed root and each declared addition once). The requests' generations are
-||| admitted and checked as the transition from the committed candidate, which re-resolves every reader's reads against
-||| the next publications; then each installation drafts its part, and all the parts' changes, publishers first, are
-||| verified as one transaction.
+||| inventory the database supplies, and every installation's request (each installed root and each declared addition
+||| once). Each installation drafts its part first, which decides its generation (its successor when the draft writes,
+||| its committed one when it does not); the parts' generations are admitted and checked as the transition from the
+||| committed candidate, which re-resolves every reader's reads against the next publications; each part is bound to
+||| that transition (its window, its alignment with its committed generation); then all the parts' changes, publishers
+||| first, are verified as one transaction.
 export
 coordinate : (0 pg : Pg19Assumed) -> (inv : Inventory) -> (committed : List Generation) -> List (Request ev)
           -> Either CoordinationError (Coordinated inv ev)
 coordinate pg inv held rs = do
   committed <- either (Left . Installations) Right (admit held)
-  traverse_ (\r => let g = (versionOf r.generation).root in
+  traverse_ (\r => let g = (versionOf r.successor).root in
                      if g == r.goal.root then Right () else Left (RootMismatch g r.goal.root)) rs
-  c <- either (Left . Installations) Right (checkInventory inv committed (map (.generation) rs))
-  order <- ordered rs (readDependencies (after (checkedTransition c)))
-  parts <- partsOf pg order
+  drafted <- partsOf pg held rs
+  c <- either (Left . Installations) Right (checkInventory inv committed (map (.generation) drafted))
+  parts <- ordered drafted (readDependencies (after (checkedTransition c)))
   case checkRoots (partRoots parts) (after (checkedTransition c)) of
     No _ => Left (Installations (TargetRootsDiffer (inv.installed ++ inv.fresh) (partRoots parts)))
     Yes exact => case bindParts (checkedTransition c) parts of

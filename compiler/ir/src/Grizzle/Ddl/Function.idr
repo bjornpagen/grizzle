@@ -211,6 +211,11 @@ writeCaller (MkWriteFunctionObj _ _ c _) = roleIdent c
 export writeAdvice : WriteFunctionObj ev -> AdviceMode
 writeAdvice (MkWriteFunctionObj _ _ _ a) = a
 
+||| A write function carried to another evidence (PlPgSql.carrySpec): its owner and caller unchanged.
+export
+carryWriteFunction : (0 c : Carry a b) -> WriteFunctionObj a -> WriteFunctionObj b
+carryWriteFunction c (MkWriteFunctionObj sp o r m) = MkWriteFunctionObj (carrySpec c sp) o r m
+
 
 ||| An MCP endpoint's SQL tool: a STABLE PL/pgSQL function of one text[] (the call's statements), SECURITY INVOKER, so
 ||| every statement it opens runs as its caller, the tool's psql login, which alone may call it. Its result is one row

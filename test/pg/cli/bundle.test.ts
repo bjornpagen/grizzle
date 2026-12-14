@@ -13,10 +13,12 @@
  * - a consumer pinned to another definition than the publisher's is refused GZ1110 at Web;
  * - the two written by the TypeScript API from one schema module are refused GZ1015 at Web, the second to export it
  *   (a generated module is one installation's), never an internal error;
- * - migrateNew of both is refused GZ0090 (not implemented: a publication's offers and an import's bindings install
- *   only in the bundle's one coordinated transaction, not landed yet), so no folder installs half a bundle.
+ * - migrateNew of both (QTI serving one login, as every migrated installation does) is one coordinated migration
+ *   (Pipeline's coordinatedOf, Migrate.Coordinated, each root answered in the request's order): QTI's folder
+ *   creates its source view, Web's takes its offer on it and creates its barrier view; and the same bundle again, from
+ *   the snapshots it answered, changes neither.
  *
- * Oracle: the specification, Pipeline's checkedAll and crossInstallation.
+ * Oracle: the specification, Pipeline's checkedAll and coordinatedOf.
  */
 
 import { type Answer, type Installed, requestLine } from "@bjornpagen/grizzle-engine/protocol"
@@ -72,6 +74,16 @@ const writtenInput = (
 	const w = encodeInput(input)
 	return w.kind === "text" ? w.text : assert.fail(`${w.refusal.path}: ${w.refusal.message}`)
 }
+
+/**
+ * Qti's compile input serving one login (`editor_app`, its principal `editor` reading nothing): an installation
+ * migrates only with a login contract its snapshot accepts.
+ */
+const served = (publisher: string): string =>
+	Str.replace(
+		'"loginRoles":[],"name":"Qti","policies":[],"principals":[]',
+		'"loginRoles":[{"connections":4,"name":"editor_app","principals":["editor"],"slaMillis":10000}],"name":"Qti","policies":[],"principals":[{"claims":[],"hiddenReads":[],"name":"editor","reads":[],"releases":[],"updates":[]}]'
+	)(publisher)
 
 const installed = (input: string): Installed => ({
 	input,
@@ -282,27 +294,86 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 							break
 						}
 						case "migrate both": {
+							const qti = served(publisherText)
 							const a = yield* ask(
 								requestLine({
 									kind: "migrateNew",
 									installations: [
-										{ installed: installed(publisherText), folder: "1_init" },
+										{ installed: installed(qti), folder: "1_init" },
 										{ installed: installed(consumer), folder: "1_init" }
 									],
 									authorization: { renames: [], drops: [], fills: [] }
 								})
 							)
+							assert.ok(
+								a.kind === "migrations",
+								`a publisher and its consumer migrate: ${Arr.join(refusedAt(a), "; ")}`
+							)
 							assert.deepEqual(
-								refusedAt(a),
-								["GZ0090 Qti", "GZ0090 Web"],
-								"a migration of a publication and of an import waits for the coordinated transaction"
+								Arr.map(a.migrations, (m) => `${m.root} ${m.change.kind}`),
+								["Qti folder", "Web folder"],
+								"one coordinated migration drafts a folder for each"
+							)
+							const texts = (root: string) =>
+								Arr.join(
+									Arr.flatMap(a.migrations, (m) =>
+										m.root === root && m.change.kind === "folder"
+											? Arr.map(m.change.files, (x) => x.text)
+											: []
+									),
+									""
+								)
+							assert.ok(
+								Str.includes(`CREATE VIEW "Qti__published"."items"`)(texts("Qti")),
+								"the publisher's folder creates its source view"
+							)
+							assert.ok(
+								Str.includes(
+									`GRANT SELECT ("id") ON TABLE "Qti__published"."items" TO "Web__importer"`
+								)(texts("Web")) &&
+									Str.includes(`CREATE VIEW "Web__imports"."visitor__Zone"`)(texts("Web")),
+								"the consumer's folder takes its offer and creates its barrier view"
+							)
+							const committed = (root: string, text: string): Installed => ({
+								...installed(text),
+								history: {
+									kind: "installed",
+									snapshot: Option.getOrElse(
+										Arr.findFirst(
+											a.migrations,
+											(m) => m.root === root && m.change.kind === "folder"
+										).pipe(
+											Option.flatMap((m) =>
+												m.change.kind === "folder" ? Option.some(m.change.snapshot) : Option.none()
+											)
+										),
+										() => assert.fail(`${root}'s snapshot`)
+									)
+								}
+							})
+							const again = yield* ask(
+								requestLine({
+									kind: "migrateNew",
+									installations: [
+										{ installed: committed("Qti", qti), folder: "2_again" },
+										{ installed: committed("Web", consumer), folder: "2_again" }
+									],
+									authorization: { renames: [], drops: [], fills: [] }
+								})
+							)
+							assert.deepEqual(
+								again.kind === "migrations"
+									? Arr.map(again.migrations, (m) => `${m.root} ${m.change.kind}`)
+									: refusedAt(again),
+								["Qti unchanged", "Web unchanged"],
+								"the same bundle again changes nothing"
 							)
 							break
 						}
 					}
 					c.note(which)
 				}),
-		oracle: { kind: "specification", name: "Pipeline's checkedAll and crossInstallation" },
+		oracle: { kind: "specification", name: "Pipeline's checkedAll and coordinatedOf" },
 		box: "QTI publishing Qti.items to Web's visitor and the e2e fixture importing it, through the built engine",
 		kept: [],
 		kills: []

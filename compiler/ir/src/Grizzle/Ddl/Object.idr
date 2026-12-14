@@ -304,3 +304,23 @@ data DbObject : (0 ev : Evidence) -> Type where
   ||| write, and stock PostgreSQL lets every login write large objects), by an installer holding the catalog's
   ||| authority (its REVOKE takes effect).
   DbPublicRevoke  : CatalogAuthority -> PublicRevoke -> DbObject ev
+
+||| An object carried to another evidence (PlPgSql.Carry): a write function's proofs carried (carryWriteFunction),
+||| every other object, which holds no proof, as itself.
+export
+carryObject : (0 c : Carry a b) -> DbObject a -> DbObject b
+carryObject _ (DbSchema s)         = DbSchema s
+carryObject _ (DbRole r)           = DbRole r
+carryObject _ (DbMembership m)     = DbMembership m
+carryObject _ (DbDomain d)         = DbDomain d
+carryObject _ (DbComposite c)      = DbComposite c
+carryObject _ (DbTable t)          = DbTable t
+carryObject _ (DbForeignKey k)     = DbForeignKey k
+carryObject _ (DbIndex i)          = DbIndex i
+carryObject _ (DbView v)           = DbView v
+carryObject _ (DbFunction fn)      = DbFunction fn
+carryObject c (DbWriteFunction w)  = DbWriteFunction (carryWriteFunction c w)
+carryObject _ (DbGrant k g)        = DbGrant k g
+carryObject _ (DbRlsEnable q)      = DbRlsEnable q
+carryObject _ (DbRlsPolicy p)      = DbRlsPolicy p
+carryObject _ (DbPublicRevoke c r) = DbPublicRevoke c r

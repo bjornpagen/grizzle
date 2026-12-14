@@ -307,6 +307,7 @@ retainedRefusals retained o =
       (filter (\r => any (== o.key) r.deps) retained)
 
 -- What the gate refused, as the facts its refusal names.
+export
 unsafeStatement : Unsafety -> UnsafeStatement
 unsafeStatement (LockStopsTraffic t k _)            = OpStopsTraffic (ddlOpNumber k) (keyParts t)
 unsafeStatement (PreconditionNotHeld k _)           = OpLacksPrecondition (ddlOpNumber k)

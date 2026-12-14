@@ -322,6 +322,54 @@ export
 lockKeysOf : FnBody ev dp ar -> List LockKey
 lockKeysOf b = keys (lock b)
 
+||| How one evidence carries to another: each lock proof and each advice proof of `a` is one of `b`, both maps erased,
+||| so carrying a body costs nothing at run time and keeps every statement, key and advice it holds. A bundle's
+||| installations' functions each hold their own installation's evidence; carried to the bundle's, they install in one
+||| transaction (Compile.Pipeline).
+public export
+record Carry (0 a, b : Evidence) where
+  constructor MkCarry
+  0 locks : {0 p : DeclPath} -> {0 ks : List LockKey} -> {0 adv : Advice} -> a.locks p ks adv -> b.locks p ks adv
+  0 advice : {0 ar : Nat} -> {0 q : SqlBody ar} -> {0 adv : Advice} -> a.advice q adv -> b.advice q adv
+
+export
+carryAdvised : (0 c : Carry a b) -> Advised a q -> Advised b q
+carryAdvised c (Planned adv by) = Planned adv (c.advice by)
+carryAdvised _ (Internal root only) = Internal root only
+
+carryCheck : (0 c : Carry a b) -> CheckSpec a ar -> CheckSpec b ar
+carryCheck c (MkCheckSpec st k key v adv) = MkCheckSpec st k key v (carryAdvised c adv)
+
+carryNative : (0 c : Carry a b) -> NativeRefusal a ar -> NativeRefusal b ar
+carryNative c (MkNativeRefusal cond k key probe adv) = MkNativeRefusal cond k key probe (carryAdvised c adv)
+
+carryFill : (0 c : Carry a b) -> SplitFill a ar -> SplitFill b ar
+carryFill c (MkSplitFill q adv plain into) = MkSplitFill q (carryAdvised c adv) plain into
+
+carryStmt : (0 c : Carry a b) -> PlStmt a ar -> PlStmt b ar
+carryStmt c (PlRun q adv cap) = PlRun q (carryAdvised c adv) cap
+carryStmt c (PlUpdateOldNew u adv m o p n) = PlUpdateOldNew u (carryAdvised c adv) m o p n
+carryStmt _ (PlAssign v e) = PlAssign v e
+carryStmt c (PlNative q adv cap rs) = PlNative q (carryAdvised c adv) cap (map (carryNative c) rs)
+carryStmt c (PlCheck k) = PlCheck (carryCheck c k)
+carryStmt c (PlKeyed q adv r ks k) = PlKeyed q (carryAdvised c adv) r ks k
+carryStmt c (PlFill fill) = PlFill (carryFill c fill)
+
+carryResult : (0 c : Carry a b) -> PlResult a ar -> PlResult b ar
+carryResult _ ReturnsNothing = ReturnsNothing
+carryResult _ (ReturnsRow vs t) = ReturnsRow vs t
+carryResult _ (ReturnsValue e t) = ReturnsValue e t
+carryResult c (ReturnsQuery q adv t) = ReturnsQuery q (carryAdvised c adv) t
+
+||| A function spec carried to another evidence (Carry): every statement, check, fill, result and its lock statement
+||| as they are, each proof carried.
+export
+carrySpec : (0 c : Carry a b) -> FnSpec a -> FnSpec b
+carrySpec c (MkFnSpec k p n ps fit binds (MkFnBody d g gs be (MkLockStatement ks adv o) ss cs r)) =
+  MkFnSpec k p n ps fit binds
+    (MkFnBody d g gs (map (carryFill c) be) (MkLockStatement ks adv (c.locks o)) (map (carryStmt c) ss) (map (carryCheck c) cs)
+       (carryResult c r))
+
 -- Installation functions ------------------------------------------------------------------------------------------
 
 ||| How an internals function that may refuse its call refuses (PL/pgSQL; a SQL function cannot raise):

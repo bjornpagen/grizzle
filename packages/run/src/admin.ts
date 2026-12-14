@@ -21,9 +21,11 @@ export interface AdminHistory {
 	 */
 	readonly extensionsAbsent: Statement
 	/**
-	 * The schemas outside the installation's own that the migrating role owns, or holds an object it owns in, itself or
-	 * through a role it is a member of (`text`, each once): run first in every folder's transaction, before the lock; any
-	 * row refuses the folder, naming the other installation, so no shared owner bridges two installations by ownership.
+	 * The schemas outside the installation's own, and outside those of the installations its publications and imports
+	 * connect it to (which the same transaction migrates), that the migrating role owns, or holds an object it owns in,
+	 * itself or through a role it is a member of (`text`, each once): run first in the migration's transaction, before
+	 * the lock; any row refuses it, naming the other installation, so no shared owner bridges two installations the
+	 * migration does not install together.
 	 */
 	readonly ownerForeign: Statement
 	/**
@@ -99,14 +101,16 @@ export interface AdminHistory {
 }
 
 /**
- * A generated admin module's one export (`admin/<root>.ts`): the installation's root and internals schema, and the
- * statements of every deploy verb the engine implements, all the engine's. A verb the engine does not implement yet
- * has no member, never a placeholder.
+ * A generated admin module's one export (`admin/<root>.ts`): the installation's root and internals schema, the roots of
+ * the installations it reads from (its publishers, each one's folders applied before its own in `grizzle migrate`'s one
+ * transaction), and the statements of every deploy verb the engine implements, all the engine's. A verb the engine
+ * does not implement yet has no member, never a placeholder.
  */
 export interface Admin {
 	readonly format: "grizzle.admin"
-	readonly version: 1
+	readonly version: 2
 	readonly root: string
 	readonly internals: string
+	readonly publishers: ReadonlyArray<string>
 	readonly history: AdminHistory
 }

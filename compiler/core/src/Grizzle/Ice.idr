@@ -62,6 +62,7 @@ data Pass : Type where
   InDdlEnumCodes : Pass
   InDdlConstraintName : Pass
   InMigrateDraft : Pass
+  InMigrateCoordinated : Pass
   InEmitCodecs : Pass
   InEmitJs : Pass
   InEmitDts : Pass
@@ -248,6 +249,9 @@ data IceVerdict : Type where
   PlanOutOfOrder : IceVerdict
   ||| A committed snapshot of another installation, or two snapshots that do not diff.
   ForeignSnapshot : IceVerdict
+  ||| A coordinated part whose draft is not the generation its request states, or whose committed snapshot is not its
+  ||| committed generation.
+  GenerationsDisagree : IceVerdict
   SnapshotsDoNotDiff : IceVerdict
   ||| A program run as a role that may not run it.
   ProgramRole : IceVerdict
@@ -383,6 +387,7 @@ passDoc InDdlClaims = "Ddl.Claims"
 passDoc InDdlEnumCodes = "Ddl.EnumCodes"
 passDoc InDdlConstraintName = "Ddl.ConstraintName"
 passDoc InMigrateDraft = "Migrate.Draft"
+passDoc InMigrateCoordinated = "Migrate.Coordinated"
 passDoc InEmitCodecs = "Emit.Codecs"
 passDoc InEmitJs = "Emit.Js"
 passDoc InEmitDts = "Emit.Dts"
@@ -523,6 +528,7 @@ verdictDoc ViewIdentityLost = "the drafted plan loses a retained view's identity
 verdictDoc RoleBroken = "the drafted plan breaks a role the catalogs hold"
 verdictDoc PlanOutOfOrder = "the drafted plan does not step the previous catalog to the next one in dependency order"
 verdictDoc ForeignSnapshot = "the committed snapshot is another installation's"
+verdictDoc GenerationsDisagree = "a coordinated part's draft is not the generation its request states"
 verdictDoc SnapshotsDoNotDiff = "the committed snapshot and the next one do not diff"
 verdictDoc ProgramRole = "a program run as a role that may not run it"
 verdictDoc PlanFailed = "the planner failed a read"

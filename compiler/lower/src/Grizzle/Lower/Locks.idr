@@ -281,6 +281,17 @@ public export
 installationEvidence : RobustPlan cat -> Evidence
 installationEvidence rp = MkEvidence (\dp, ks, _ => InstallationLocks rp dp ks) (\_, _ => ())
 
+||| A bundle's evidence (Compile.Pipeline's coordinated migration): every write function of its installations ordered by
+||| its own installation's robust plan (Analysis.LockId's BundleLocks), its statements' advice as each installation's.
+public export
+bundleEvidence : Evidence
+bundleEvidence = MkEvidence (\dp, ks, _ => BundleLocks dp ks) (\_, _ => ())
+
+||| An installation's evidence carried to its bundle's: each lock proof kept as its own plan's.
+export
+toBundle : (0 rp : RobustPlan cat) -> Carry (installationEvidence rp) Grizzle.Lower.Locks.bundleEvidence
+toBundle rp = MkCarry (\o => OwnPlan o) (\u => u)
+
 ||| A program's lock statement. Robust's `orderLocks` builds every LockKey itself from this module's SELECT for exactly
 ||| that take (`takeSql`), so a key list with the wrong ids cannot be built, and mints the proof indexed by the robust
 ||| plan and this function's own path. The printed statement takes each lock id once, in its strongest mode, in
