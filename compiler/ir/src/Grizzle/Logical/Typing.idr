@@ -870,7 +870,8 @@ mutual
   inferRaw env ctx (ExprCompute Desc.Ast.FnShard args) = shardTerm (under env [AtKey "args"]) ctx args
   -- A compute resolves at its arguments' own types; failing that, at their bases (each refinement-typed argument at
   -- its refinement's base, FnAtBase), sound since a refinement only narrows its base. No arithmetic or ordering is
-  -- defined at a refinement itself (fnDefined), so add or greatest of two Moments is its base's, an int8; a range's
+  -- defined at a refinement itself (fnDefined), so add of two Moments is its base's, an int8 (greatest and least of one
+  -- refinement keep it: their result is an argument); a range's
   -- bound keeps the refinement (upper of a range of Moments is a Moment). Failing both, a binary arithmetic of two
   -- numeric types resolves at their join (Scalar.Registry.joinOf), each argument widened to it, as PostgreSQL's
   -- operator resolution over its implicit casts does: add of a natural and an int8 is int8's.
@@ -900,8 +901,26 @@ mutual
         Missing => Missing
       joined _ = Missing
 
+      -- greatest or least of one refinement is that refinement's (its result is one of its arguments), where its base
+      -- orders: QTI's later of two DocumentTimes is a DocumentTime
+      atRefinement : List ScalarTy -> Lookup ScalarFn
+      atRefinement (TyRefinement q :: rest) =
+        if all (== TyRefinement q) rest
+          then case (env.resolver).typeEntry (qualText q) of
+            Found (RefinementType _ _ base) => if fnDefined (FnGreatest base)
+              then (case fn of
+                      Desc.Ast.FnGreatest => Found (Scalar.Registry.FnGreatest (TyRefinement q))
+                      Desc.Ast.FnLeast => Found (Scalar.Registry.FnLeast (TyRefinement q))
+                      _ => Missing)
+              else Missing
+            _ => Missing
+          else Missing
+      atRefinement _ = Missing
+
       computeOf : List (Term ctx) -> Outcome (Term ctx)
-      computeOf ts = case resolveCompute fn (argTypes (env.resolver) ts) of
+      computeOf ts = case atRefinement (argTypes (env.resolver) ts) of
+       Found f => applied f ts
+       Missing => case resolveCompute fn (argTypes (env.resolver) ts) of
           Found f => applied f ts
           Missing => andThen (gatherAll (atBase env) ts) (\bs =>
             case resolveCompute fn (argTypes (env.resolver) bs) of
