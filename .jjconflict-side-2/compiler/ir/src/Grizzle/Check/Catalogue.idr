@@ -38,6 +38,7 @@ import public Grizzle.Check.Schema.KeySize
 import public Grizzle.Check.Schema.Keys
 import Grizzle.Check.Schema.Side
 import Grizzle.Check.Schema.Temporal
+import Grizzle.Check.Schema.Predecessor
 import Grizzle.Check.Schema.Resolved
 import Grizzle.Check.Schema.Derived
 import Grizzle.Check.Schema.TupleConstraint
@@ -1415,8 +1416,8 @@ keysAt hd primary cs rel =
 
     -- a side's attribute names, or none when it holds an overlap term (no key)
     termNames : List TermDesc -> List String
-    termNames ts = if all (\t => case t of { TermAttribute _ => True; TermOverlap _ => False }) ts
-                     then concatMap (\t => case t of { TermAttribute n => [n.text]; TermOverlap _ => [] }) ts
+    termNames ts = if all (\t => case t of { TermAttribute _ => True; _ => False }) ts
+                     then concatMap (\t => case t of { TermAttribute n => [n.text]; _ => [] }) ts
                      else []
 
     declared : List (NonEmpty Nat)
@@ -1689,6 +1690,7 @@ attributeTerms (MkNonEmpty t ts) = case (term t, go ts) of
     term : TermDesc -> Lookup String
     term (TermAttribute n) = Found n.text
     term (TermOverlap _) = Missing
+    term (TermPred _) = Missing
 
     go : List TermDesc -> Lookup (List String)
     go [] = Found []
@@ -1709,7 +1711,8 @@ plainColumns rel r p as =
                          Missing => declinedAt (p ++ [AtKey "terms", AtIndex j]) (UnknownAttribute rel a NoNearest))
                      (neIndexedNe as))
 
--- A side: its relation, then its selection (Side), then its terms (attributes here, overlap terms by Temporal).
+-- A side: its relation, then its selection (Side), then its terms (attributes here; predecessor terms by Predecessor,
+-- overlap terms by Temporal).
 sideCheck : List (Nat, SchemaDesc) -> QualName -> JsonPath -> SideDesc -> SideCheck
 sideCheck layers c p s = case relationIn layers s.relation.text of
   Missing => SideRefused [refuseAt (p ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation s.relation.text NoNearest)]
@@ -1725,9 +1728,13 @@ sideCheck layers c p s = case relationIn layers s.relation.text of
            Found as => case plainColumns rel r p as of
              Accepted cols => SideOk (MkResolvedSide rel r cols rows' AttributesOnly)
              Declined rs => SideRefused (neToList rs)
-           Missing => case checkTemporalTerms rel r (p ++ [AtKey "terms"]) s.terms of
-             Accepted t => SideOk (MkResolvedSide rel r (sideColumns t) rows' (WithOverlap t))
-             Declined rs => SideRefused (neToList rs)
+           Missing => if readsPredecessor s.terms
+             then case checkPredecessorTerms rel r (concatMap (\(_, sd) => sd.refinements) layers) (p ++ [AtKey "terms"]) s.terms of
+               Accepted t => SideOk (MkResolvedSide rel r (neMap columnOf t.columns) rows' (WithPredecessor t))
+               Declined rs => SideRefused (neToList rs)
+             else case checkTemporalTerms rel r (p ++ [AtKey "terms"]) s.terms of
+               Accepted t => SideOk (MkResolvedSide rel r (sideColumns t) rows' (WithOverlap t))
+               Declined rs => SideRefused (neToList rs)
 
 sideRefusals : SideCheck -> List Refusal
 sideRefusals (SideRefused rs) = rs

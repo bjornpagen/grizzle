@@ -8,6 +8,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Check.Schema.Verdict
 import Grizzle.Check.Schema.Side
 import Grizzle.Check.Schema.Temporal
+import Grizzle.Check.Schema.Predecessor
 
 %default total
 
@@ -15,9 +16,10 @@ import Grizzle.Check.Schema.Temporal
 public export
 data SideRows = AllRows | SelectedRows Selection
 
-||| A side's terms: attributes only, or attributes with admitted overlap terms.
+||| A side's terms: attributes only, attributes with admitted overlap terms, or attributes with admitted predecessor
+||| terms.
 public export
-data SideTerms = AttributesOnly | WithOverlap TemporalSide
+data SideTerms = AttributesOnly | WithOverlap TemporalSide | WithPredecessor PredecessorSide
 
 public export
 record ResolvedSide where

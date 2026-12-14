@@ -225,6 +225,7 @@ equalityKey (MkNonEmpty t ts) = go (t :: ts)
       Found ns => Found (nameText n :: ns)
       Missing => Missing
     go (TermOverlap _ :: _) = Missing
+    go (TermPred _ :: _) = Missing
 
 -- The keys of a relation as attribute positions: its primary key, then each equality key constraint over it.
 keysOf : Heading -> NonEmpty Name -> List (NonEmpty TermDesc) -> Lookup (NonEmpty (NonEmpty Nat))
