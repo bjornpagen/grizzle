@@ -574,7 +574,7 @@ readyChildren cs deps scans facts path at p above (Child n card (MkNestedPlan {h
       case strengthenRel (Narrow (keptCol sent) (Thinned ThinId)) whole of
         RelReadsDropped => Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode at)))
         StrongRel own =>
-          andThen (orderedRoot order (mkDJoin DInner (parentRowsRel sent) own (InnerOut ch (identityProj {ctx = [sent]} ch)))) $ \joined =>
+          let joined = orderedRootBy (resultOrderBy ch order own) (mkDJoin DInner (parentRowsRel sent) own (InnerOut ch (identityProj {ctx = [sent]} ch))) in
           andThen (optimizeRel facts joined) $ \o =>
           let term = optimizedTerm o in
           andThen (demandsOfRel cs deps scans path at term) $ \ds =>

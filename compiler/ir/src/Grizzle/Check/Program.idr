@@ -1693,15 +1693,21 @@ resultOrderBy : (h : (Heading r)) -> ResultOrder {r} h -> Rel {r} renv cenv h ->
 resultOrderBy _ (ByColumns cs) _ = KeyedBy cs
 resultOrderBy h ByResultKey rel = resultKeyOf h rel
 
+||| A root ordered by a result key: a nested child's, its own term's key (resultOrderBy over the child under its
+||| dependent join), so a grouped child is ordered by its grouping attributes, any other by its whole heading.
+export
+orderedRootBy : {h : (Heading r)} -> ResultKey h -> Rel [] [] h -> Rel [] [] h
+orderedRootBy _ r@(OrderLimit _ _ _) = r
+orderedRootBy (KeyedBy cs) r = mkOrderLimit r (ExactOrder (orderByOf h cs) Unlimited)
+orderedRootBy AtMostOneRow r = r
+
 ||| A read's root as it leaves the database: ordered by its result order (resultOrderBy), unless it already is one
 ||| order and limit (an ordered, taken or nearest read) or holds at most one row. Every NestedPlan root a read or a
 ||| read-back holds is built so; the planner drops the ORDER BY of a root it proves holds at most one row (Opt.Rules).
 export
 orderedRoot : {h : (Heading r)} -> ResultOrder {r} h -> Rel [] [] h -> Outcome (Rel [] [] h)
-orderedRoot _ r@(OrderLimit _ _ _) = Done r
-orderedRoot o r = case resultOrderBy h o r of
-  KeyedBy cs => Done (mkOrderLimit r (ExactOrder (orderByOf h cs) Unlimited))
-  AtMostOneRow => Done r
+orderedRoot o r = Done (orderedRootBy (resultOrderBy h o r) r)
+
 
 -- A read's shape with its root ordered as it leaves the database.
 orderedShape : {0 r : Roster} -> Shaped {r} [] [] -> Outcome (Shaped {r} [] [])
