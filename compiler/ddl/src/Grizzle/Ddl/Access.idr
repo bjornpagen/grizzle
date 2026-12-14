@@ -47,7 +47,7 @@ user s = case userName s of
 -- `<principal>__<operation>__policy` in the table's own namespace (a read's policy for the writer role is its
 -- `writer_select`).
 relationObjects : CatalogRender -> List (RelationIR sch) -> DeclPath -> (RoleRef ReadRole, RoleRef WriterRole)
-               -> (QualName, RelationPolicy) -> Outcome (List (DbObject lockEv))
+               -> (QualName, RelationPolicy) -> Outcome (List (DbObject ev))
 relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
   let table = catTable cat rel
       cols = \ns => traverseO (\n => mapOutcome (catAttribute cat) (user n)) ns in
@@ -66,7 +66,7 @@ relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
     nonEmpty : List SqlIdent -> Outcome (NonEmpty SqlIdent)
     nonEmpty (c :: cs) = Done (MkNonEmpty c cs)
     nonEmpty [] = Internal (MkIce InDdlAccess (WasEmpty (EmptyOf MColumn) (SubjectRelation rel)))
-    reads : (String -> Outcome SqlIdent) -> QualIdent -> (List String -> Outcome (List SqlIdent)) -> Outcome (List (DbObject lockEv))
+    reads : (String -> Outcome SqlIdent) -> QualIdent -> (List String -> Outcome (List SqlIdent)) -> Outcome (List (DbObject ev))
     reads name table cols = case policyRead pol of
       NoRead => Done []
       -- a derived relation's rows are read through its body, under the base relations' own grants: no object
@@ -81,7 +81,7 @@ relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
                                , DbGrant WriterRole (GrantSelect table c writerRole) ]) (neToList grant)
               ++ [ DbRlsPolicy (MkRlsPolicyObj n table ForSelect ReadRole ReadsAsRead readRole (SelectUsing cond))
                  , DbRlsPolicy (MkRlsPolicyObj wn table ForSelect WriterRole WriterCommand writerRole (SelectUsing wcond)) ])
-    inserts : (String -> Outcome SqlIdent) -> QualIdent -> Outcome (List (DbObject lockEv))
+    inserts : (String -> Outcome SqlIdent) -> QualIdent -> Outcome (List (DbObject ev))
     inserts name table = case policyInsert pol of
       NoInsert => Done []
       InsertGranted rows =>
@@ -90,7 +90,7 @@ relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
         andThen (name "insert") $ \n =>
         Done (map (\c => DbGrant WriterRole (GrantInsert WriterWrites table c writerRole)) (neToList grant)
               ++ [ DbRlsPolicy (MkRlsPolicyObj n table ForInsert WriterRole WriterCommand writerRole (InsertCheck cond)) ])
-    updates : (String -> Outcome SqlIdent) -> QualIdent -> (List String -> Outcome (List SqlIdent)) -> Outcome (List (DbObject lockEv))
+    updates : (String -> Outcome SqlIdent) -> QualIdent -> (List String -> Outcome (List SqlIdent)) -> Outcome (List (DbObject ev))
     updates name table cols = case policyUpdate pol of
       NoUpdate => Done []
       UpdateGranted v =>
@@ -100,7 +100,7 @@ relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
         andThen (name "update") $ \n =>
         Done (map (\c => DbGrant WriterRole (GrantUpdate WriterWrites table c writerRole)) (neToList grant)
               ++ [ DbRlsPolicy (MkRlsPolicyObj n table ForUpdate WriterRole WriterCommand writerRole (UpdateUsingCheck old new)) ])
-    deletes : (String -> Outcome SqlIdent) -> QualIdent -> Outcome (List (DbObject lockEv))
+    deletes : (String -> Outcome SqlIdent) -> QualIdent -> Outcome (List (DbObject ev))
     deletes name table = case policyDelete pol of
       NoDelete => Done []
       DeleteGranted rows =>
@@ -116,18 +116,18 @@ relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
 ||| policy grants, so the database enforces the views the proofs assume. The roles themselves and their memberships are
 ||| the installation DDL's (N-EMIT's), named by Ddl.Role.
 export
-authorityObjects : CatalogRender -> List (RelationIR sch) -> DdlRoles -> PolicyViews -> Outcome (List (DbObject lockEv))
+authorityObjects : CatalogRender -> List (RelationIR sch) -> DdlRoles -> PolicyViews -> Outcome (List (DbObject ev))
 authorityObjects cat rels roles views =
   andThen (gatherAll principalObjects (principalPolicies views)) $ \per =>
   let objs = concat per
       tables = nubTables [] (concatMap tableOf objs) in
   Done (map DbRlsEnable tables ++ usage [] objs ++ objs)
   where
-    principalObjects : (DeclPath, List (QualName, RelationPolicy)) -> Outcome (List (DbObject lockEv))
+    principalObjects : (DeclPath, List (QualName, RelationPolicy)) -> Outcome (List (DbObject ev))
     principalObjects (p, pols) = case rolesOf roles p of
       Missing => Internal (MkIce InDdlAccess (Missed (LookupMember MPrincipal (SubjectDecl p))))
       Found rs => mapOutcome concat (gatherAll (relationObjects cat rels p rs) pols)
-    tableOf : DbObject lockEv -> List QualIdent
+    tableOf : DbObject ev -> List QualIdent
     tableOf (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ _ _)) = [t]
     tableOf _ = []
     nubTables : List QualIdent -> List QualIdent -> List QualIdent
@@ -135,7 +135,7 @@ authorityObjects cat rels roles views =
     nubTables seen (t :: ts) =
       if any (\u => u.schema == t.schema && u.name == t.name) seen then nubTables seen ts else t :: nubTables (t :: seen) ts
     -- USAGE on a schema to exactly the roles holding a grant on one of its tables, once each.
-    usage : List (SqlIdent, SqlIdent) -> List (DbObject lockEv) -> List (DbObject lockEv)
+    usage : List (SqlIdent, SqlIdent) -> List (DbObject ev) -> List (DbObject ev)
     usage _ [] = []
     usage seen (DbGrant k g :: rest) = case grantOn g of
       Found (sch, role) =>

@@ -252,7 +252,7 @@ storedConstraint c@(RowCheck n _)             = MkStoredConstraint CheckConstrai
 storedConstraint c@(ColumnCheck n col _ _) =
   MkStoredConstraint (RefinementConstraint (catalogName col)) (MkStoredPart (catalogName n) (render (tableConstraint c)))
 
-objKind : DbObject lockEv -> ObjKind
+objKind : DbObject ev -> ObjKind
 objKind (DbSchema _)         = KSchema
 objKind (DbRole _)           = KRole
 objKind (DbMembership _)     = KMembership
@@ -269,7 +269,7 @@ objKind (DbRlsEnable _)      = KRlsEnable
 objKind (DbRlsPolicy _)      = KPolicy
 objKind (DbPublicRevoke _ _) = KGrant
 
-partsOf : (o : DbObject lockEv) -> StoredParts (objKind o)
+partsOf : (o : DbObject ev) -> StoredParts (objKind o)
 partsOf (DbDomain d) =
   DomainParts (printType d.base) (map (\c => MkStoredPart (catalogName c.name) (render (domainCheck c))) d.checks)
 partsOf (DbTable t) =
@@ -293,7 +293,7 @@ partsOf (DbPublicRevoke _ _) = NoParts PartlessGrant
 
 -- The object an attached object lives and goes with, from its own typed fields.
 export
-ownerOf : (o : DbObject lockEv) -> StoredOwner (objKind o)
+ownerOf : (o : DbObject ev) -> StoredOwner (objKind o)
 ownerOf (DbForeignKey fk) = OwnedBy AttachedForeignKey (typeRelKey fk.table)
 ownerOf (DbIndex i) = OwnedBy AttachedIndex (typeRelKey i.table)
 ownerOf (DbRlsEnable t) = OwnedBy AttachedRlsEnable (typeRelKey t)
@@ -326,7 +326,7 @@ byName sp q = case (parse SchemaSpace (identText q.schema), parse sp (identText 
   (Found (InternalsSchema _), Found (Content _ _)) => ContentNamed
   _ => AuthorNamed
 
-namingOf : DbObject lockEv -> StoredNaming
+namingOf : DbObject ev -> StoredNaming
 namingOf (DbTable t) = byName InternalRelationSpace t.name
 namingOf (DbComposite c) = byName InternalRelationSpace c.name
 namingOf (DbFunction f) = byName InternalFunctionSpace (fnName f)
@@ -335,7 +335,7 @@ namingOf _ = AuthorNamed
 
 ||| The stored form of an object; its dependencies sorted and without repeats, its owner and naming from its typed fields.
 -- Each object's key is of its kind's class.
-0 keyOfKind : (o : DbObject lockEv) -> objClass (objKey o) = kindClass (objKind o)
+0 keyOfKind : (o : DbObject ev) -> objClass (objKey o) = kindClass (objKind o)
 keyOfKind (DbSchema _)         = Refl
 keyOfKind (DbRole _)           = Refl
 keyOfKind (DbMembership _)     = Refl
@@ -353,7 +353,7 @@ keyOfKind (DbRlsPolicy (MkRlsPolicyObj _ _ _ _ _ _ _)) = Refl
 keyOfKind (DbPublicRevoke _ _) = Refl
 
 export
-storedOf : DbObject lockEv -> StoredObject
+storedOf : DbObject ev -> StoredObject
 storedOf o =
   MkStoredObject (objKey o) (objKind o) (sort (nub (objDeps o))) (neMap render (ddlSql o)) (render (dropSql o)) (partsOf o) (ownerOf o)
     (namingOf o) (keyOfKind o)

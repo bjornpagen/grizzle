@@ -183,19 +183,19 @@ mintDeclared n ps r fits v lang text ok rs ws =
 -- A write (w_) or apply (a_) function: SECURITY DEFINER owned by its grizzle role's writer role, VOLATILE PL/pgSQL,
 -- callable by that role's read role alone, its body Lower.Write's at the installation's lock proof type.
 export
-data WriteFunctionObj : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
-  MkWriteFunctionObj : FnSpec lockEv -> RoleRef WriterRole -> RoleRef ReadRole -> WriteFunctionObj lockEv
+data WriteFunctionObj : (0 ev : Evidence) -> Type where
+  MkWriteFunctionObj : FnSpec ev -> RoleRef WriterRole -> RoleRef ReadRole -> WriteFunctionObj ev
 
 ||| The only way to a write or apply function's object: from its spec, its writer role and its read role.
 export
-mintWriteFunction : FnSpec lockEv -> RoleRef WriterRole -> RoleRef ReadRole -> WriteFunctionObj lockEv
+mintWriteFunction : FnSpec ev -> RoleRef WriterRole -> RoleRef ReadRole -> WriteFunctionObj ev
 mintWriteFunction = MkWriteFunctionObj
 
-export writeSpec : WriteFunctionObj lockEv -> FnSpec lockEv
+export writeSpec : WriteFunctionObj ev -> FnSpec ev
 writeSpec (MkWriteFunctionObj sp _ _) = sp
-export writeOwner : WriteFunctionObj lockEv -> SqlIdent
+export writeOwner : WriteFunctionObj ev -> SqlIdent
 writeOwner (MkWriteFunctionObj _ o _) = roleIdent o
-export writeCaller : WriteFunctionObj lockEv -> SqlIdent
+export writeCaller : WriteFunctionObj ev -> SqlIdent
 writeCaller (MkWriteFunctionObj _ _ c) = roleIdent c
 
 

@@ -47,7 +47,7 @@ import TestDesc
 
 %default total
 -- An object's statements as text.
-printDdl : DbObject lockEv -> NonEmpty String
+printDdl : DbObject ev -> NonEmpty String
 printDdl o = neMap render (ddlSql o)
 
 
@@ -153,7 +153,7 @@ checks = case (userName "qti", userName "zeta", userName "alpha") of
 
 -- A login role's statements, for a probe login of the given name.
 loginDdl : UserName -> List String
-loginDdl u = neToList (printDdl {lockEv = \_, _ => ()} (DbRole (MkRoleObj (spell (UserRelation u)) LoginRole)))
+loginDdl u = neToList (printDdl {ev = NoBodies} (DbRole (MkRoleObj (spell (UserRelation u)) LoginRole)))
 
 -- A login states its own session settings, exactly these and nothing else, and no other role states any.
 loginChecks : List (String, Bool)
@@ -167,7 +167,7 @@ loginChecks = case userName "probe" of
         , "ALTER ROLE \"probe\" SET IntervalStyle = 'postgres'"
         , "ALTER ROLE \"probe\" SET extra_float_digits = 1" ])
     , ("no other role kind sets a session setting", all (\k =>
-        length (neToList (printDdl {lockEv = \_, _ => ()} (DbRole (MkRoleObj (spell (UserRelation u)) k)))) == 1)
+        length (neToList (printDdl {ev = NoBodies} (DbRole (MkRoleObj (spell (UserRelation u)) k)))) == 1)
         [ReadRole, WriterRole, MaintainerRole, PolicyReaderRole, InternalsRole]) ]
   _ => [("the probe login's name is an author name", False)]
 
@@ -188,7 +188,7 @@ keyOrderChecks =
   , ("keys order as their stored class tag and parts", all (\a => all (\b => compare a b == compare (stored a) (stored b)) keys) keys)
   , ("a revoke from PUBLIC reads back as itself", case catalogReach BootstrapSuperuser of
       CatalogRevocable a =>
-        let o = storedOf {lockEv = \_, _ => ()} (DbPublicRevoke a LargeObjectWrites) in
+        let o = storedOf {ev = NoBodies} (DbPublicRevoke a LargeObjectWrites) in
         case readStored [] (storedJson o) of
           StoredIs back => back == o
           StoredUnreadable _ _ => False
@@ -226,8 +226,8 @@ partsChecks =
   , ("a foreign key depending on two other tables is unreadable",
      not (reads (storedFkJsonOn [["s", "t"], ["s", "u"], ["s", "v"]] ["a"] ["b"]))) ]
 
-0 Ev : DeclPath -> List LockKey -> Type
-Ev _ _ = ()
+0 Ev : Evidence
+Ev = NoBodies
 
 -- Changes as one transaction where each may share one.
 oneOf : List (DdlChange Ev) -> List (Transaction Ev)
@@ -246,11 +246,11 @@ gateChecks = case (userName "app", userName "orders", userName "items", userName
         renamed = spell (UserRelation s)
         col = spell (UserColumn f)
         name = spell (TableConstraint o (DeclaredConstraint f))
-        fk = storedOf {lockEv = Ev} (DbForeignKey (MkForeignKeyObj name orders items (PlainRef (MkNonEmpty (col, col) []) Refl NoAction)))
+        fk = storedOf {ev = Ev} (DbForeignKey (MkForeignKeyObj name orders items (PlainRef (MkNonEmpty (col, col) []) Refl NoAction)))
         moved = MkQualIdent orders.schema renamed
         domain = MkDomainObj (spellIn schema (UserRelation f)) (TyBuiltin TBool) []
         check = MkNamedCheck name (PredCheck (ELit (LitBool True)))
-        failures = \txs => planFailures {lockEv = Ev} [fk] [] txs ++ validationFailures txs in
+        failures = \txs => planFailures {ev = Ev} [fk] [] txs ++ validationFailures txs in
     [ ("a foreign key renamed with its table and dropped as a constraint is refused",
        any (\u => case u of { DropsForeignKeyAsConstraint _ => True; _ => False })
            (failures (oneOf [RenameTable orders renamed, DropConstraint moved name])))

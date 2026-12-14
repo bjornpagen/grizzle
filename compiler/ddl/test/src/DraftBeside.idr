@@ -24,13 +24,13 @@ import TestDesc
 %default total
 
 ||| The same program with the check: a restamp over an installed generation, built with its RunsBeside proof.
-checked : {0 lockEv : DeclPath -> List LockKey -> Type} -> (s : Snapshot) -> (t : Target lockEv) -> (0 ok : RunsBeside (Installed s) t)
+checked : {0 ev : Evidence} -> (s : Snapshot) -> (t : Target ev) -> (0 ok : RunsBeside (Installed s) t)
        -> Snapshot -> Draft (Installed s) t
 checked s t ok next = Restamped {beside = ok} next
 
 -- bug B19 (control checked): a migration activated its new write functions beside the committed generation's with no cross-generation lock check (checkAcross had no production caller; R6d, 2026-12-14)
 failing "Can't find an implementation for RunsBeside (Installed s) t"
-  unchecked : {0 lockEv : DeclPath -> List LockKey -> Type} -> (s : Snapshot) -> (t : Target lockEv) -> Snapshot
+  unchecked : {0 ev : Evidence} -> (s : Snapshot) -> (t : Target ev) -> Snapshot
            -> Draft (Installed s) t
   unchecked s t next = Restamped next
 
@@ -65,8 +65,8 @@ newGeneration = MkCatalogue [writer "g" ("r2", "x") ("r1", "x")] []
 widened : Catalogue
 widened = MkCatalogue [writer "f" ("r1", "x") ("r2", "x"), writer "g" ("r2", "x") ("r1", "x")] []
 
-0 Ev : DeclPath -> List LockKey -> Type
-Ev _ _ = ()
+0 Ev : Evidence
+Ev = NoBodies
 
 targetOf : RootName -> Catalogue -> Committed -> Target Ev
 targetOf r cat c =

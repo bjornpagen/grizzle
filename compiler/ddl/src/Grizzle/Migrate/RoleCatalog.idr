@@ -82,7 +82,7 @@ attach sc owner deps = case roleDeps deps of
                     then Right (insertWithMap (\_, old => insertMap owner () old) k (insertMap owner () emptyMap) refs)
                     else Left (MissingRole k)
 
-replaceUses : RoleTable -> DbObject lockEv -> Either RoleFault RoleTable
+replaceUses : RoleTable -> DbObject ev -> Either RoleFault RoleTable
 replaceUses sc o = attach (forget (objKey o) sc) (objKey o) (objDeps o)
 
 catalog : List StoredObject -> Either RoleFault RoleTable
@@ -92,7 +92,7 @@ catalog objs = do
 
 -- A retained role cannot be dropped and recreated with the same spelling. That would
 -- silently change the identity on which existing sessions and memberships depend.
-advanceRoles : Roles -> RoleTable -> DdlChange lockEv -> Either RoleFault RoleTable
+advanceRoles : Roles -> RoleTable -> DdlChange ev -> Either RoleFault RoleTable
 advanceRoles _ sc (Create obj _) = case obj of
   DbRole _ => do
     rs <- declare sc.names (storedOf obj)
@@ -107,10 +107,10 @@ advanceRoles destination sc (DropStored obj) = case obj.kind of
     ([], Missing) => Right sc
     (ks, Found current) => if ks == current then Right (forget obj.key sc) else Left (DroppedUsesDiffer obj.key)
     (_ :: _, Missing) => Left (DroppedUsesDiffer obj.key)
-advanceRoles {lockEv} _ sc (ReplaceFunction f) = replaceUses {lockEv} sc (DbFunction f)
+advanceRoles {ev} _ sc (ReplaceFunction f) = replaceUses {ev} sc (DbFunction f)
 advanceRoles _ sc (RevokeExecute _ r) =
   if memberMap (roleKey r) sc.names then Right sc else Left (MissingRole (roleKey r))
-advanceRoles {lockEv} _ sc (AlterPolicy p) = replaceUses {lockEv} sc (DbRlsPolicy p)
+advanceRoles {ev} _ sc (AlterPolicy p) = replaceUses {ev} sc (DbRlsPolicy p)
 advanceRoles _ rs (AddNotValid _) = Right rs
 advanceRoles _ rs (ValidateConstraint _) = Right rs
 advanceRoles _ rs (DropConstraint _ _) = Right rs
@@ -137,7 +137,7 @@ matchRole rs (k, def) = case lookupMap k rs of
   Missing => Left (MissingRole k)
   Found actual => if actual == def then Right (deleteMap k rs) else Left (DifferentRole k)
 
-resolve : List StoredObject -> List StoredObject -> List (Transaction lockEv) -> Either RoleFault ()
+resolve : List StoredObject -> List StoredObject -> List (Transaction ev) -> Either RoleFault ()
 resolve previous destination txs = do
   start <- catalog previous
   end <- catalog destination
@@ -151,16 +151,16 @@ resolve previous destination txs = do
     k :: _ => Left (UnexpectedRole k)
 
 export
-data RolesSafe : List StoredObject -> List StoredObject -> List (Transaction lockEv) -> Type where
+data RolesSafe : List StoredObject -> List StoredObject -> List (Transaction ev) -> Type where
   Resolved : (0 checked : resolve previous destination txs = Right ()) -> RolesSafe previous destination txs
 
 public export
-data RoleDecision : List StoredObject -> List StoredObject -> List (Transaction lockEv) -> Type where
+data RoleDecision : List StoredObject -> List StoredObject -> List (Transaction ev) -> Type where
   RolesPass : (0 ev : RolesSafe previous destination txs) -> RoleDecision previous destination txs
   RolesFail : RoleFault -> RoleDecision previous destination txs
 
 export
-decideRoles : (previous, destination : List StoredObject) -> (txs : List (Transaction lockEv)) ->
+decideRoles : (previous, destination : List StoredObject) -> (txs : List (Transaction ev)) ->
               RoleDecision previous destination txs
 decideRoles previous destination txs with (resolve previous destination txs) proof p
   _ | Right () = RolesPass (Resolved p)

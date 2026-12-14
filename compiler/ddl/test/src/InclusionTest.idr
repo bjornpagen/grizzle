@@ -44,7 +44,7 @@ import Grizzle.Check.Codebook
 
 %default total
 -- An object's statements as text.
-printDdl : DbObject lockEv -> NonEmpty String
+printDdl : DbObject ev -> NonEmpty String
 printDdl o = neMap render (ddlSql o)
 
 
@@ -282,7 +282,7 @@ enumIsDomain _ = False
 
 export
 enumSql : (0 pg : Pg19Assumed) -> Outcome (List String)
-enumSql pg = mapOutcome (\os => concatMap (neToList . printDdl {lockEv = \_, _ => ()})
+enumSql pg = mapOutcome (\os => concatMap (neToList . printDdl {ev = NoBodies})
                                 (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables)) (enumSomeObjects pg)
 
 -- MediaFile.extension's checked text, and its parameter domain: built twice it is one domain (its name the content of
@@ -308,7 +308,7 @@ parameterDomainHolds pg = case decodeInputBytes (bytesFromUtf8 mediaFileInput) o
 
 export
 utf8Sql : (0 pg : Pg19Assumed) -> Outcome (List String)
-utf8Sql pg = mapOutcome (\os => concatMap (neToList . printDdl {lockEv = \_, _ => ()})
+utf8Sql pg = mapOutcome (\os => concatMap (neToList . printDdl {ev = NoBodies})
                                 (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables)) (utf8Objects pg)
 
 -- Blob's digest column is a bytea, and exactly it carries a CHECK of the digest's exact 32-byte width.
@@ -369,7 +369,7 @@ installSql pg = andThen (superkeyed pg) (\os =>
   andThen ((identOf pg) superkey DeclConstraint "documentSlug") (\slug =>
   case (userName "Document", userName "itemModeDocument") of
     (IsUserName t, IsUserName i) =>
-      Done (concatMap (neToList . printDdl {lockEv = \_, _ => ()})
+      Done (concatMap (neToList . printDdl {ev = NoBodies})
               (map DbSchema os.schemas ++ map DbTable os.tables ++ map DbForeignKey os.foreignKeys)
             ++ ["-- names", identText slug, identText (uniqueIdent t i)])
     _ => Internal (MkIce InTestDriver (Unadmitted (AdmittedName WholeInstallation)))))
@@ -377,7 +377,7 @@ installSql pg = andThen (superkeyed pg) (\os =>
 -- The digest case's install: its schema and its table, as Ddl.Print prints them.
 export
 digestSql : (0 pg : Pg19Assumed) -> Outcome (List String)
-digestSql pg = mapOutcome (\os => concatMap (neToList . printDdl {lockEv = \_, _ => ()})
+digestSql pg = mapOutcome (\os => concatMap (neToList . printDdl {ev = NoBodies})
                                   (map DbSchema os.schemas ++ map DbTable os.tables)) (digestObjects pg)
 
 -- Why an outcome is not the objects, for a failing run.

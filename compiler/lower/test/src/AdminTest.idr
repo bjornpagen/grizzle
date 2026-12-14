@@ -22,7 +22,7 @@ import Grizzle.Ddl.Print
 
 %default total
 -- An object's statements as text.
-printDdl : DbObject lockEv -> NonEmpty String
+printDdl : DbObject ev -> NonEmpty String
 printDdl o = neMap render (ddlSql o)
 
 
@@ -79,7 +79,7 @@ loginOf : Names -> RoleRef LoginRole
 loginOf ns = roleRef (MkRoleObj (spell (LoginRole ns.root ns.login)) LoginRole)
 
 print : FunctionObj -> List String
-print f = neToList (printDdl (the (DbObject (\_, _ => ())) (DbFunction f)))
+print f = neToList (printDdl (the (DbObject NoBodies) (DbFunction f)))
 
 printed : Names -> List String
 printed ns =

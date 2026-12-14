@@ -321,13 +321,10 @@ observes f = case fnCongruence f of
 
 -- 1.0 = 1.00 but their texts differ; -0 = 0 but 1 / -0 and 1 / 0 differ; integers' `=` is their value.
 -- A body with one relation parameter of two attribute arrays: its guard comes before any statement.
-NoProof : DeclPath -> List LockKey -> Type
-NoProof _ _ = ()
-
 guardedBody : String
 guardedBody =
-  printFnBody (the (FnBody NoProof (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "align")) 0)
-    (MkFnBody [] [MkRowsGuard (spell (ParamName 0) ::: [spell (ParamName 1)])] [] (MkLockStatement [] () noAdvice) [] []
+  printFnBody (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "align")) 0)
+    (MkFnBody [] [MkRowsGuard (spell (ParamName 0) ::: [spell (ParamName 1)])] [] (MkLockStatement [] noAdvice ()) [] []
       ReturnsNothing))
 
 guardChecks : List (String, Bool)

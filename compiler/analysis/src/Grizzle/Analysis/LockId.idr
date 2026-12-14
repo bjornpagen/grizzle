@@ -175,7 +175,7 @@ data TakeSql : Type where
   TakeSelect : SelectStmt 0 -> TakeSql
   TakeUnresolved : (reason : Fault) -> TakeSql
 
-||| The installation's one lock proof term, `lockEv` of every write and apply function: the keys are the lock
+||| The installation's one lock proof term, `ev.locks` of every write and apply function (Lower.Locks.installationEvidence): the keys are the lock
 ||| statement the plan gives the function's own program (its path).
 export
 data InstallationLocks : RobustPlan cat -> DeclPath -> List LockKey -> Type where

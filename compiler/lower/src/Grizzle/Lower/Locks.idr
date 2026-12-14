@@ -23,7 +23,7 @@ module Grizzle.Lower.Locks
 -- Upstream surface (the owning lanes' names): Analysis.Robust and Analysis.LockId (C-LOCKS): RobustPlan, ProgramIx cat dp, LockTake,
 -- TakeTarget, TakeSql, orderLocks, InstallationLocks, lockPointOf. Analysis.Catalogue: LockGroupRef, GroupId,
 -- ConstraintRef, RelRef, GroupKey and its slot-typed KeyTerm (`KeyParam | KeyBatchField | KeyClaim | KeyConst PgText | KeyFromRead Nat
--- String`). Analysis.SummaryGraph: LockMode. Sql.PlPgSql (C-DATA): LockKey, LockStatement lockEv dp { keys, 0
+-- String`). Analysis.SummaryGraph: LockMode. Sql.PlPgSql (C-DATA): LockKey, LockStatement ev dp { keys, 0
 -- ordered, advice }. Sql.Ast: the catalog functions the lock ids call. Name: Alias, UserColumn, Fixed
 -- XactColumn, userName.
 
@@ -264,6 +264,12 @@ takeSql sig take = case go take.target of
 ------------------------------------------------------------------------------------------------------------------------
 -- The lock statement
 
+||| The installation's evidence: its lock statements are the robust plan's order for each program (its key reads'
+||| advice is not yet the planner's), and a statement's advice is, until Plan.Dml's PlanAdvised fixes it, unproved.
+public export
+installationEvidence : RobustPlan cat -> Evidence
+installationEvidence rp = MkEvidence (\dp, ks, _ => InstallationLocks rp dp ks) (\_, _ => ())
+
 ||| A program's lock statement. Robust's `orderLocks` builds every LockKey itself from this module's SELECT for exactly
 ||| that take (`takeSql`), so a key list with the wrong ids cannot be built, and mints the proof indexed by the robust
 ||| plan and this function's own path. The printed statement takes each lock id once, in its strongest mode, in
@@ -272,10 +278,10 @@ takeSql sig take = case go take.target of
 ||| plan needs no lock for the program. An unresolved take is an ICE.
 export
 lockStatement : (rp : RobustPlan cat) -> {dp : DeclPath} -> (ix : ProgramIx cat dp) -> Signature
-             -> Either Ice (PlPgSql.LockStatement (InstallationLocks rp) dp)
+             -> Either Ice (PlPgSql.LockStatement (installationEvidence rp) dp)
 lockStatement rp ix sig =
   if all (\r => fst r < lockPointOf rp ix) sig.reads
     then case orderLocks rp ix (takeSql sig) of
-      LocksOrdered keys ordered => Right (MkLockStatement keys ordered noAdvice)
+      LocksOrdered keys ordered => Right (MkLockStatement keys noAdvice ordered)
       LockUnresolved at fault => Left (MkIce InLowerLocks fault)
     else Left (MkIce InLowerLocks (Rejected KeyReadAfterLock (SubjectDecl dp)))

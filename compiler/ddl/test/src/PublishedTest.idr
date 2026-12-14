@@ -35,7 +35,9 @@ import Grizzle.Ddl.Key
 
 %default total
 
-data Ev : DeclPath -> List LockKey -> Type where
+-- No lock statement and no advice is provable here: the published objects hold no function body.
+Ev : Evidence
+Ev = MkEvidence (\_, _, _ => Void) (\_, _ => Void)
 
 -- The text with its first occurrence of `old` replaced.
 replaceFirst : String -> String -> String -> String

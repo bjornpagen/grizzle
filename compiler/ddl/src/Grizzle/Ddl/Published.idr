@@ -29,11 +29,11 @@ import Grizzle.Ddl.Outcomes
 ||| created), then every consumer's bindings (its barrier views over the offered sources, and their grants). A teardown
 ||| runs the phases in reverse, never by CASCADE.
 public export
-record PublishedObjects (0 lockEv : DeclPath -> List LockKey -> Type) where
+record PublishedObjects (0 ev : Evidence) where
   constructor MkPublishedObjects
-  local : List (DbObject lockEv)
-  offers : List (DbObject lockEv)
-  bindings : List (DbObject lockEv)
+  local : List (DbObject ev)
+  offers : List (DbObject ev)
+  bindings : List (DbObject ev)
 
 -- Where a name is read from: a relation's layer or its own name (or a publication's), one of its columns, or an
 -- imported relation's attribute, each named under the relation it belongs to.
@@ -71,14 +71,14 @@ reading q columns r =
   GrantUsage q.schema r :: map (\c => GrantSelect q (spell (UserColumn c)) r) (neToList columns)
 
 -- Grants as objects.
-granted : {k : RoleKind} -> List (GrantObj k) -> List (DbObject lockEv)
+granted : {k : RoleKind} -> List (GrantObj k) -> List (DbObject ev)
 granted = map (DbGrant k)
 
 -- A phase's objects with each USAGE grant kept once: the same schema's USAGE to the same role is one privilege.
-onceEach : List (DbObject lockEv) -> List (DbObject lockEv)
+onceEach : List (DbObject ev) -> List (DbObject ev)
 onceEach = go []
   where
-    go : List (SqlIdent, SqlIdent) -> List (DbObject lockEv) -> List (DbObject lockEv)
+    go : List (SqlIdent, SqlIdent) -> List (DbObject ev) -> List (DbObject ev)
     go _ [] = []
     go seen (o@(DbGrant _ (GrantUsage s r)) :: rest) =
       let key = (s, roleIdent r) in
@@ -92,7 +92,7 @@ record Source where
   columns : NonEmpty UserName
   recipients : List RootName
 
-sourceOf : RootName -> (s : CheckedSchema) -> Decl s DeclPublication -> Outcome (Source, List (DbObject lockEv))
+sourceOf : RootName -> (s : CheckedSchema) -> Decl s DeclPublication -> Outcome (Source, List (DbObject ev))
 sourceOf root s p =
   let rel = declName (publicationRelation p)
       pub = declName p in
@@ -114,7 +114,7 @@ sourceOf root s p =
              ++ [DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) (projecting base columns))] )))))
 
 -- One import's barrier views, one per principal it is offered to, each read by that principal's read role alone.
-bindingsOf : ImportContract -> Outcome (List (DbObject lockEv))
+bindingsOf : ImportContract -> Outcome (List (DbObject ev))
 bindingsOf k =
   andThen (either Internal Done (barrierViews k)) (\views =>
   andThen (admitted (NameOf (contractPublication k))) (\pub =>
@@ -134,7 +134,7 @@ bindingsOf k =
 ||| the bundle's contracts it consumes (`contracts`, every contract of the bundle; this installation's are those whose
 ||| consumer it is). An installation that neither publishes nor imports has none.
 export
-publishedObjects : RootName -> CheckedSchema -> List ImportContract -> Outcome (PublishedObjects lockEv)
+publishedObjects : RootName -> CheckedSchema -> List ImportContract -> Outcome (PublishedObjects ev)
 publishedObjects root s contracts =
   let mine = filter (\k => contractConsumer k == root) contracts in
   andThen (traverseO (sourceOf root s) (publications s)) (\sources =>

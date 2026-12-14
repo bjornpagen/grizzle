@@ -45,43 +45,43 @@ import Grizzle.Ddl.Snapshot
 ||| One installation's request: its committed history, its next generation (derived from its checked reads and
 ||| publications), the objects its accepted schema installs, and the author's authorization for it.
 public export
-record Request (0 lockEv : DeclPath -> List LockKey -> Type) where
+record Request (0 ev : Evidence) where
   constructor MkRequest
   prior         : History Snapshot
   generation    : Generation
-  goal          : Target lockEv
+  goal          : Target ev
   authorization : MigrationAuth
 
 ||| One installation's part of a coordinated migration: its request and its own draft.
 public export
-record Part (0 lockEv : DeclPath -> List LockKey -> Type) where
+record Part (0 ev : Evidence) where
   constructor MkPart
-  request : Request lockEv
+  request : Request ev
   draft   : Draft request.prior request.goal
 
 ||| The changes a part contributes to the one transaction (none for a part that writes no folder).
 public export
-partChanges : Part lockEv -> List (DdlChange lockEv)
+partChanges : Part ev -> List (DdlChange ev)
 partChanges p = case p.draft of
   Drafted plan _ _ _ => neToList plan
   _ => []
 
 ||| Every installation's previous objects, and their next ones, in the parts' order.
 public export
-allPrevious : List (Part lockEv) -> List StoredObject
+allPrevious : List (Part ev) -> List StoredObject
 allPrevious = concatMap (\p => previousObjects p.request.prior)
 
 public export
-allNext : List (Part lockEv) -> List StoredObject
+allNext : List (Part ev) -> List StoredObject
 allNext = concatMap (\p => nextObjects p.request.prior p.request.goal)
 
 public export
-allChanges : List (Part lockEv) -> List (DdlChange lockEv)
+allChanges : List (Part ev) -> List (DdlChange ev)
 allChanges = concatMap partChanges
 
 ||| The parts that write a folder: a drafted change or a restamp (a new generation with no statement).
 public export
-publishedParts : List (Part lockEv) -> List (Part lockEv)
+publishedParts : List (Part ev) -> List (Part ev)
 publishedParts = filter (\p => case p.draft of { Unchanged => False; _ => True })
 
 ||| Why a coordinated migration is refused: the installations do not form a valid transition (a reader's read no longer
@@ -118,27 +118,27 @@ data CoordinationError : Type where
 ||| before their readers), and the proof that all their changes, as one transaction, keep locks, views and roles.
 ||| Built only by `coordinate`.
 export
-data Coordinated : Inventory -> (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
-  MkCoordinated : (complete : Complete inv) -> (parts : List (Part lockEv))
+data Coordinated : Inventory -> (0 ev : Evidence) -> Type where
+  MkCoordinated : (complete : Complete inv) -> (parts : List (Part ev))
                -> (0 publishes : NonEmpty (publishedParts parts))
                -> (0 inTx : All RunsInTransaction (allChanges parts))
                -> (0 ok : Verified (allPrevious parts) (allNext parts) Graph.noRenames (oneTransaction (allChanges parts) inTx))
-               -> Coordinated inv lockEv
+               -> Coordinated inv ev
 
 ||| The transition a coordinated migration carries.
 export
-transition : Coordinated inv lockEv -> Transition
+transition : Coordinated inv ev -> Transition
 transition (MkCoordinated c _ _ _ _) = checkedTransition c
 
 ||| Each folder the migration writes, publishers before readers, with its files: a restamp's has none, and an
 ||| installation that writes nothing has no folder.
 export
-folders : Coordinated inv lockEv -> List (RootName, List FolderFile)
+folders : Coordinated inv ev -> List (RootName, List FolderFile)
 folders (MkCoordinated _ parts _ _ _) = map (\p => (p.request.goal.root, draftFiles p.draft)) (publishedParts parts)
 
 -- Publishers before readers: the order of the target candidate's read edges (publisher -> reader), least root first
 -- among the ready, or the cycle.
-ordered : List (Request lockEv) -> List ReadEdge -> Either CoordinationError (List (Request lockEv))
+ordered : List (Request ev) -> List ReadEdge -> Either CoordinationError (List (Request ev))
 ordered rs edges =
   let byRoot = mapFromList (map (\r => (r.goal.root, r)) rs)
       pairs = map (\e => withReadEdge e (\c, p, _, _, _, _ => (p.root, c.root))) edges in
@@ -154,7 +154,7 @@ snapshotVersion s = MkVersion (snapshotRoot s) (snapshotGeneration s).ordinal (s
 -- snapshot is the committed candidate's generation of its root (fresh when the candidate has none); a part that writes
 -- a folder follows that snapshot (a fresh one starts its installation) and its next snapshot is the generation, contract and ordinal; a part that writes
 -- nothing stays at its committed snapshot, which is the generation itself.
-fits : List Generation -> Part lockEv -> Either CoordinationError ()
+fits : List Generation -> Part ev -> Either CoordinationError ()
 fits committed p =
   let r = p.request
       held = findFirst (\g => (versionOf g).root == r.goal.root) committed
@@ -189,7 +189,7 @@ sameDependency (Reads p (Publish r w d (MkRelRef q h ks))) (Reads p2 (Publish r2
 -- next generation's own reads, exactly, so the next checked database grants every one of them: a reader kept serving
 -- never loses a grant its reads need. A retained contract other than the committed generation's is refused: the
 -- database no longer states its reads.
-overlap : List Generation -> Part lockEv -> Either CoordinationError ()
+overlap : List Generation -> Part ev -> Either CoordinationError ()
 overlap committed p =
   let r = p.request
       root = r.goal.root
@@ -208,11 +208,11 @@ overlap committed p =
         Missing => Left (RetainedReads root)
         Found g => if all (\old => any (sameDependency old) r.generation.reads) g.reads then Right () else Left (RetainedReads root)
 
-drafted : (0 pg : Pg19Assumed) -> Request lockEv -> Outcome (Part lockEv)
+drafted : (0 pg : Pg19Assumed) -> Request ev -> Outcome (Part ev)
 drafted pg r = mapOutcome (MkPart r) (draft pg r.prior r.goal r.authorization)
 
 -- Every part, or every installation's refusals.
-partsOf : (0 pg : Pg19Assumed) -> List (Request lockEv) -> Either CoordinationError (List (Part lockEv))
+partsOf : (0 pg : Pg19Assumed) -> List (Request ev) -> Either CoordinationError (List (Part ev))
 partsOf pg rs = case gatherAll (drafted pg) rs of
   Done ps => Right ps
   Refused fs => Left (Drafts fs)
@@ -220,7 +220,7 @@ partsOf pg rs = case gatherAll (drafted pg) rs of
 
 -- The one transaction verified (none when the parts only restamp); a database whose installations all write nothing
 -- has no migration.
-verifiedAll : (0 pg : Pg19Assumed) -> Complete inv -> (parts : List (Part lockEv)) -> Either CoordinationError (Coordinated inv lockEv)
+verifiedAll : (0 pg : Pg19Assumed) -> Complete inv -> (parts : List (Part ev)) -> Either CoordinationError (Coordinated inv ev)
 verifiedAll pg c parts with (publishedParts parts) proof written
   _ | [] = Left NothingToApply
   _ | (_ :: _) = case placement (allChanges parts) of
@@ -240,8 +240,8 @@ verifiedAll pg c parts with (publishedParts parts) proof written
 ||| the next publications; then each installation drafts its part, and all the parts' changes, publishers first, are
 ||| verified as one transaction.
 export
-coordinate : (0 pg : Pg19Assumed) -> (inv : Inventory) -> (committed : List Generation) -> List (Request lockEv)
-          -> Either CoordinationError (Coordinated inv lockEv)
+coordinate : (0 pg : Pg19Assumed) -> (inv : Inventory) -> (committed : List Generation) -> List (Request ev)
+          -> Either CoordinationError (Coordinated inv ev)
 coordinate pg inv held rs = do
   committed <- either (Left . Installations) Right (admit held)
   traverse_ (\r => let g = (versionOf r.generation).root in

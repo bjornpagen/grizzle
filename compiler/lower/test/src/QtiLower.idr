@@ -7,6 +7,7 @@
 ||| an ICE anywhere fails the case, printed.
 module QtiLower
 
+import Grizzle.Lower.Locks
 import Grizzle.PgAxiom
 import Data.List
 import Data.String

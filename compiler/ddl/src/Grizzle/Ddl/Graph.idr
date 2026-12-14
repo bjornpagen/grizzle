@@ -45,7 +45,7 @@ clausesRefs (DeleteUsing u)        acc = exprRefs u acc
 
 ||| An object's identity within PostgreSQL's namespaces.
 public export
-objKey : DbObject lockEv -> ObjKey
+objKey : DbObject ev -> ObjKey
 objKey (DbSchema s)        = schemaKey s
 objKey (DbRole r)          = roleKey r.name
 objKey (DbMembership m)    = MembershipKey (catalogName (roleIdent m.readRole)) (catalogName (roleIdent m.login))
@@ -132,7 +132,7 @@ ownerRefs (PublisherOwns r reach) acc = OnObject (roleKey (roleIdent r)) :: map 
 ownerRefs (ImporterOwns r reach) acc = OnObject (roleKey (roleIdent r)) :: map (OnObject . GrantObjKey . grantKeyOf) reach ++ acc
 
 -- What an object's CREATE resolves, objects and extensions: every type it names is walked once, by typeRefs.
-objRefs : DbObject lockEv -> List Ref
+objRefs : DbObject ev -> List Ref
 objRefs (DbSchema _)        = []
 objRefs (DbRole _)          = []
 objRefs (DbMembership m)    = [OnObject (roleKey (roleIdent m.readRole)), OnObject (roleKey (roleIdent m.login))]
@@ -158,11 +158,11 @@ objRefs (DbPublicRevoke _ _) = []
 ||| relations and functions its expressions, view, SQL body, foreign key, index or policy name, roles named as owner,
 ||| grantee, member or caller). A function calling itself names itself; Ddl.Plan drops such a self-edge.
 export
-objDeps : DbObject lockEv -> List ObjKey
+objDeps : DbObject ev -> List ObjKey
 objDeps o = objectRefs (objRefs o)
 
 ||| The extensions the types the objects name live in, each once: what a migration installing these objects installs
 ||| first (Ddl.Alter InstallExtensions).
 export
-objExtensions : List (DbObject lockEv) -> List Extension
+objExtensions : List (DbObject ev) -> List Extension
 objExtensions os = nub (concatMap (extensionRefs . objRefs) os)

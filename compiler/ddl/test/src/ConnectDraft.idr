@@ -38,8 +38,8 @@ import TestDesc
 
 %default total
 
-0 Ev : DeclPath -> List LockKey -> Type
-Ev _ _ = ()
+0 Ev : Evidence
+Ev = NoBodies
 
 target : RootName -> String -> List (DbObject Ev) -> Target Ev
 target r tag objs =
@@ -89,13 +89,13 @@ main = do
       start = target q "old" common
       middle = target q "new" (common ++ [grant, DbMembership (MkMembershipObj reader login),
                             DbRole (MkRoleObj (roleIdent login) Role.LoginRole)])
-      held = storedOf {lockEv=Ev} grant
-      user = storedOf {lockEv=Ev} (DbRole (MkRoleObj (roleIdent login) Role.LoginRole))
+      held = storedOf {ev=Ev} grant
+      user = storedOf {ev=Ev} (DbRole (MkRoleObj (roleIdent login) Role.LoginRole))
   let roleName = identText (roleIdent login)
       readName = identText (roleIdent reader)
       col = spell (UserColumn who)
       rel = spellIn (UserSchema q) (UserRelation who)
-      column = storedOf {lockEv=Ev} (DbGrant Role.ReadRole (GrantSelect rel col reader))
+      column = storedOf {ev=Ev} (DbGrant Role.ReadRole (GrantSelect rel col reader))
       wrong = [ { deps := [] } held, { drop := held.drop ++ " " } held
               , { statements := column.statements } held
               ]
@@ -103,8 +103,8 @@ main = do
           && not (readable (asKind "membership" held)) && not (readable (keyed [readName, "CONNECT"] held)) && not (readable (keyed [roleName, "CONNECT", "0"] held)))
     (die "accepted an inconsistent database grant or refused a valid grant")
   let selected = grantsOnColumn rel col [held, column]
-  let change = neToList (printChange {lockEv=Ev} (DropColumn rel col selected))
-      alone = neToList (printChange {lockEv=Ev} (DropColumn rel col (grantsOnColumn rel col [column])))
+  let change = neToList (printChange {ev=Ev} (DropColumn rel col selected))
+      alone = neToList (printChange {ev=Ev} (DropColumn rel col (grantsOnColumn rel col [column])))
   unless (change == alone && length change == 2) (die "a database grant is among column privilege changes")
   Drafted _ _ _ s <- required (draft pg Fresh start noAuthorization) | _ => exitFailure
   added@(Drafted _ _ _ m) <- required (draft pg (Installed s) middle noAuthorization) | _ => exitFailure
@@ -115,7 +115,7 @@ main = do
         SomeRunAlone _ => []
   let RolesFail (RoleStillUsed actual) = decideRoles [user, held] [] premature
     | _ => die "accepted a login drop ahead of the revoke"
-  unless (actual == user.key && held.deps == [user.key] && opKindOf {lockEv=Ev} (DropStored held) == RevokeOnDatabase)
+  unless (actual == user.key && held.deps == [user.key] && opKindOf {ev=Ev} (DropStored held) == RevokeOnDatabase)
     (die "wrong database dependency")
   removed@(Drafted _ _ _ back) <- required (draft pg (Installed installed) start noAuthorization) | _ => exitFailure
   unless (length (draftFiles removed) == 4 && printJson (JArray (map storedJson (snapshotObjects back))) == printJson (JArray (map storedJson (snapshotObjects s)))

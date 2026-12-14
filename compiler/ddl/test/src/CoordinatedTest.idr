@@ -38,8 +38,8 @@ import DraftBeside
 
 %default total
 
-0 Ev : DeclPath -> List LockKey -> Type
-Ev _ _ = ()
+0 Ev : Evidence
+Ev = NoBodies
 
 item : QualName
 item = MkQualName (MkSchemaName "qti") "Item"

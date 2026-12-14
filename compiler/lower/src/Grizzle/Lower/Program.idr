@@ -418,11 +418,11 @@ grizzleRolesOf root ps = mapOutcome ddlRoles (traverseO one ps)
 ||| (each principal it serves, whose read role it enters by SET ROLE alone). The
 ||| internals objects grant to the same roles (Migrate.AdminFunctions.internalsObjects), so the CREATE ROLE and every
 ||| grant to a login name one role.
-loginObjects : (cs : CheckedSchema) -> RootName -> DdlRoles -> Outcome (List (RoleRef LoginRole), List (DbObject lockEv))
+loginObjects : (cs : CheckedSchema) -> RootName -> DdlRoles -> Outcome (List (RoleRef LoginRole), List (DbObject ev))
 loginObjects cs root rs =
   mapOutcome (\ls => (map fst ls, concatMap snd ls)) (traverseO login (declarations cs DeclLoginRole))
   where
-    login : Decl cs DeclLoginRole -> Outcome (RoleRef LoginRole, List (DbObject lockEv))
+    login : Decl cs DeclLoginRole -> Outcome (RoleRef LoginRole, List (DbObject ev))
     login l = case author (declName l).name of
       Missing => ice (Unadmitted (AdmittedName (SubjectDecl (declPath l))))
       Found u =>
@@ -431,13 +431,18 @@ loginObjects cs root rs =
         mapOutcome (\ms => (ref, DbRole (MkRoleObj n LoginRole) :: DbGrant LoginRole (GrantConnect ref) :: ms))
           (traverseO (member ref) (neToList (loginPrincipals l)))
       where
-        member : RoleRef LoginRole -> Decl cs DeclPrincipal -> Outcome (DbObject lockEv)
+        member : RoleRef LoginRole -> Decl cs DeclPrincipal -> Outcome (DbObject ev)
         member lr p = case rolesOf rs (declPath p) of
           Found (r, _) => Done (DbMembership (MkMembershipObj r lr))
           Missing => notYet (declAt l) ("the login " ++ (declName l).name ++ "'s principal " ++ (declName p).name ++ ", which serves no program")
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- A planned write's program: one write function a principal, its statements the planner's
+
+-- A planned statement's advice under the installation's evidence (Lower.Locks.installationEvidence; Plan.Dml's
+-- PlanAdvised proves it the plan's once the planner states it).
+planned : (a : Advice) -> Advised (installationEvidence rp) b
+planned a = Planned a ()
 
 ||| A data-changing statement as a PL/pgSQL body statement's.
 bodyOf : {0 ar : Nat} -> SqlStmt ar -> Outcome (SqlBody ar)
@@ -460,9 +465,9 @@ probeKeys what st = case st.sql of
 
 -- A native foreign key's refusal arm: its planned probe, answering the submitted foreign-key projection no parent row
 -- holds, re-raised as 23503 naming the key.
-fkRefusal : NativeCheck p ar -> Outcome (NativeRefusal ar)
+fkRefusal : NativeCheck p ar -> Outcome (NativeRefusal (installationEvidence rp) ar)
 fkRefusal c =
-  mapOutcome (\(q, ks) => MkNativeRefusal ForeignKeyViolation c.probe.violation.name ks q c.probe.probe.advice)
+  mapOutcome (\(q, ks) => MkNativeRefusal ForeignKeyViolation c.probe.violation.name ks q (planned c.probe.probe.advice))
     (probeKeys "a foreign key's probe" c.probe.probe)
 
 -- The changes the planner plans: an insert that skips a submitted row its key already holds (ON CONFLICT DO NOTHING),
@@ -479,13 +484,13 @@ plannedChange _ (UpdateByKey _ _ _) = Done ()
 plannedChange _ (DeleteByKey _ _) = Done ()
 
 -- An insert's input checks: 23514 under the check's name, the submitted keys in DETAIL.
-inputChecksOf : WriteAccess p ar -> Outcome (List (PlStmt ar))
+inputChecksOf : WriteAccess p ar -> Outcome (List (PlStmt (installationEvidence rp) ar))
 inputChecksOf (InsertRows _ _ conflict ccs) =
-  andThen (traverseO (\cc => mapOutcome (\(q, ks) => PlCheck (MkCheckSpec CheckViolation cc.violation.name ks q cc.probe.advice))
+  andThen (traverseO (\cc => mapOutcome (\(q, ks) => PlCheck (MkCheckSpec CheckViolation cc.violation.name ks q (planned cc.probe.advice)))
                                 (probeKeys "an input check" cc.probe)) ccs) $ \checks =>
   case conflict of
     ReplaceByKey _ pr =>
-      mapOutcome (\(q, ks) => checks ++ [PlCheck (MkCheckSpec KeyConflict pr.violation.name ks q pr.probe.advice)])
+      mapOutcome (\(q, ks) => checks ++ [PlCheck (MkCheckSpec KeyConflict pr.violation.name ks q (planned pr.probe.advice))])
         (probeKeys "a put's input keys" pr.probe)
     _ => Done checks
 inputChecksOf _ = Done []
@@ -511,12 +516,12 @@ keyedLabels at st = case st.sql of
     label _ = ice (Missed (LookupMember MColumn (SubjectNode at)))
 
 -- An update or delete by key: its statement run once, its unheld and doubled keys refused under its key constraint.
-keyedStmt : JsonPath -> KeyedRefusals -> Grizzle.Plan.Statement.Stmt p ar -> Outcome (List (PlStmt ar))
+keyedStmt : JsonPath -> KeyedRefusals -> Grizzle.Plan.Statement.Stmt p ar -> Outcome (List (PlStmt (installationEvidence rp) ar))
 keyedStmt at rs st = andThen (keyedLabels at st) (\(ks, r) => andThen (bodyOf st.sql) (\b =>
   if rs.missing.name /= rs.twice.name then ice (Disagreed RefusalSpecsDisagree (SubjectNode at))
-  else Done [PlKeyed st.advice b r ks rs.missing.name]))
+  else Done [PlKeyed b (planned st.advice) r ks rs.missing.name]))
 
-plStmtOf : JsonPath -> PlannedStmt p ar -> Outcome (List (PlStmt ar))
+plStmtOf : JsonPath -> PlannedStmt p ar -> Outcome (List (PlStmt (installationEvidence rp) ar))
 -- A change's lock groups are the function's lock statement's (the robust plan's takes for this program), so its
 -- statement runs as it is.
 plStmtOf at (ChangeStmt _ (UpdateByKey _ _ rs) st []) = keyedStmt at rs st
@@ -526,10 +531,10 @@ plStmtOf at (ChangeStmt _ (DeleteByKey _ _) _ (_ :: _)) = ice (Unproduced (Shape
 plStmtOf at (ChangeStmt _ access st checks) =
   andThen (plannedChange at access) (\_ => andThen (inputChecksOf access) (\pre => andThen (bodyOf st.sql) (\b =>
     mapOutcome (\run => pre ++ [run]) (case checks of
-      [] => Done (PlRun st.advice b NoCapture)
-      (c :: cs) => andThen (fkRefusal c) (\r => mapOutcome (\rs => PlNative st.advice b NoCapture (r ::: rs)) (traverseO fkRefusal cs))))))
+      [] => Done (PlRun b (planned st.advice) NoCapture)
+      (c :: cs) => andThen (fkRefusal c) (\r => mapOutcome (\rs => PlNative b (planned st.advice) NoCapture (r ::: rs)) (traverseO fkRefusal cs))))))
 plStmtOf _ (GuardBeforeEffects v st) =
-  mapOutcome (\(q, ks) => [PlCheck (MkCheckSpec CheckViolation v.name ks q st.advice)])
+  mapOutcome (\(q, ks) => [PlCheck (MkCheckSpec CheckViolation v.name ks q (planned st.advice))])
     (probeKeys "a required row's guard" st)
 plStmtOf at (ReadBackStmt _) = notYet at "a write's read-back"
 
@@ -537,16 +542,17 @@ plStmtOf at (ReadBackStmt _) = notYet at "a write's read-back"
 ||| row's key (its select list's columns, named by the planner) in DETAIL, so the whole call aborts and the caller learns
 ||| its violating rows without another read: each commit-time probe (23514, naming the violated constraint), and each
 ||| replayed insert's probe (23505, naming the key: a submitted row its key already holds with another row).
-checksOf : {0 ar : Nat} -> List (PlannedStmt p ar) -> List (PlannedProbe p ar) -> Outcome (List (CheckSpec ar))
+checksOf : {0 ar : Nat} -> {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> List (PlannedStmt p ar) -> List (PlannedProbe p ar)
+        -> Outcome (List (CheckSpec (installationEvidence rp) ar))
 checksOf sts probes =
   andThen (traverseO one sts) (\xs => mapOutcome (\ys => concat xs ++ concat ys) (traverseO probe probes))
   where
-    probe : PlannedProbe p ar -> Outcome (List (CheckSpec ar))
+    probe : PlannedProbe p ar -> Outcome (List (CheckSpec (installationEvidence rp) ar))
     probe pr =
-      mapOutcome (\(q, ks) => [MkCheckSpec CheckViolation pr.violation.name ks q pr.probe.advice]) (probeKeys "a commit-time probe" pr.probe)
-    one : PlannedStmt p ar -> Outcome (List (CheckSpec ar))
+      mapOutcome (\(q, ks) => [MkCheckSpec CheckViolation pr.violation.name ks q (planned pr.probe.advice)]) (probeKeys "a commit-time probe" pr.probe)
+    one : PlannedStmt p ar -> Outcome (List (CheckSpec (installationEvidence rp) ar))
     one (ChangeStmt _ (InsertRows _ _ (ReplayIdentical pr) _) _ _) =
-      mapOutcome (\(q, ks) => [MkCheckSpec KeyConflict pr.violation.name ks q pr.probe.advice]) (probeKeys "a replayed insert's probe" pr.probe)
+      mapOutcome (\(q, ks) => [MkCheckSpec KeyConflict pr.violation.name ks q (planned pr.probe.advice)]) (probeKeys "a replayed insert's probe" pr.probe)
     one _ = Done []
 
 stmtOfPlanned : PlannedStmt p ar -> Grizzle.Plan.Statement.Stmt p ar
@@ -679,7 +685,7 @@ signatureOf cs ns ps =
 ||| the planner's in Analysis.Catalogue's order, its commit-time probes its checks, answering the commit mark
 ||| (`pg_current_xact_id()`); and the program calling it, `SELECT "<internals>".w__…($1, …)` under each principal's role.
 lowerWrite : (cs : CheckedSchema) -> AdmittedPrograms cs -> WireEnv -> RootName -> DdlRoles -> {cat : Catalogue} -> (rp : RobustPlan cat) -> PlannedWrite v p cat rp
-          -> Outcome (ProgramSpec, List (DbObject (InstallationLocks rp)))
+          -> Outcome (ProgramSpec, List (DbObject (installationEvidence rp)))
 lowerWrite cs admitted env root rs rp w =
   let ir = writeIR w
       path = (writeRef w).path
@@ -733,9 +739,10 @@ lowerWrite cs admitted env root rs rp w =
         mapOutcome (\prep => MkReadBackSpec (propKey (userNameText rb.name)) prep outs) (preparedOf stmt ms rps)))))
 
     perRole : (params : List StmtParam) -> (members : List InputMember) -> List (RootParam (length members) WholeInput)
-           -> Vect (length params) FnParam -> List (PlStmt (length params)) -> List (CheckSpec (length params))
-           -> LockStatement (InstallationLocks rp) (writeRef w).path
-           -> WriteProof v (writeRef w) -> Outcome ((String, PreparedSpec (length members) WholeInput), DbObject (InstallationLocks rp))
+           -> Vect (length params) FnParam -> List (PlStmt (installationEvidence rp) (length params))
+           -> List (CheckSpec (installationEvidence rp) (length params))
+           -> LockStatement (installationEvidence rp) (writeRef w).path
+           -> WriteProof v (writeRef w) -> Outcome ((String, PreparedSpec (length members) WholeInput), DbObject (installationEvidence rp))
     perRole params members rps fps body checks lock wp =
       let principal = writePrincipal wp in
       case rolesOf rs principal of
@@ -776,9 +783,9 @@ record Parts where
   catalogue : Catalogue
   robust : RobustPlan catalogue
   roles : DdlRoles
-  roleObjects : List (DbObject (InstallationLocks robust))
+  roleObjects : List (DbObject (installationEvidence robust))
   logins : List (RoleRef LoginRole)
-  functions : List (DbObject (InstallationLocks robust))
+  functions : List (DbObject (installationEvidence robust))
   root : RootName
 
 -- Every planned read and write of an installation lowered, every refusal gathered.
@@ -793,7 +800,7 @@ lowerParts ls cb sp pc =
       andThen (loginObjects (schemaOf ls) root rs) (\(logins, loginObjs) =>
         Done (MkParts (reads ++ map fst writes) (plannedCatalogueOf pc) (plannedRobust pc) rs
                 (map DbRole (concatMap (\g => [readRoleObj g, writerRoleObj g]) (grizzleRoles rs)) ++ loginObjs) logins
-                (the (List (DbObject (InstallationLocks (plannedRobust pc)))) (internalsUsage root rs) ++ concatMap snd writes) root))))
+                (the (List (DbObject (installationEvidence (plannedRobust pc)))) (internalsUsage root rs) ++ concatMap snd writes) root))))
   where
     -- Every declared principal is a grizzle role, whether or not a program runs as it: Ddl.Access grants each one its
     -- policies (a recipient of a publication holding only its import's view among them), so none is looked up and missed.
@@ -802,7 +809,7 @@ lowerParts ls cb sp pc =
     rolesOf' : RootName -> Outcome DdlRoles
     rolesOf' root = grizzleRolesOf root principals
     -- A write's callers reach its function in the internals schema: USAGE there to each read role that calls one.
-    internalsUsage : RootName -> DdlRoles -> List (DbObject lockEv)
+    internalsUsage : RootName -> DdlRoles -> List (DbObject ev)
     internalsUsage root rs =
       concatMap (\p => case rolesOf rs p of
                          Found (r, _) => [DbGrant ReadRole (GrantUsage (spell (InternalsSchema root)) r)]
@@ -810,10 +817,10 @@ lowerParts ls cb sp pc =
         (nub (concatMap (\w => map writePrincipal (neToList (writeProofs w))) (plannedWrites pc)))
 
 -- The writer roles granted INSERT or UPDATE on a table, each once: the roles that compute its generated columns.
-writersOf : QualIdent -> List (DbObject lockEv) -> List (RoleRef WriterRole)
+writersOf : QualIdent -> List (DbObject ev) -> List (RoleRef WriterRole)
 writersOf t os = nubBy (\a, b => roleIdent a == roleIdent b) (concatMap writer os)
   where
-    writer : DbObject lockEv -> List (RoleRef WriterRole)
+    writer : DbObject ev -> List (RoleRef WriterRole)
     writer (DbGrant WriterRole (GrantInsert _ q _ w)) = if q == t then [w] else []
     writer (DbGrant WriterRole (GrantUpdate _ q _ w)) = if q == t then [w] else []
     writer _ = []
@@ -821,7 +828,7 @@ writersOf t os = nubBy (\a, b => roleIdent a == roleIdent b) (concatMap writer o
 ||| The installation's helpers (Scalar.Helpers' helpersOf over every computed term's functions), each minted in its
 ||| internals schema (Ddl.Function.mintHelper), EXECUTE to the writer roles of every relation whose computed term calls
 ||| it (`authority`'s INSERT and UPDATE grants name them).
-helperObjects : CheckedSchema -> CatalogRender -> RootName -> (authority : List (DbObject lockEv)) -> List (DbObject lockEv)
+helperObjects : CheckedSchema -> CatalogRender -> RootName -> (authority : List (DbObject ev)) -> List (DbObject ev)
 helperObjects cs render root authority =
   let rels = map (\r => (computedFns r, writersOf (render.catTable (declName r)) authority)) (declarations cs DeclRelation)
       callers = \h => nubBy (\a, b => roleIdent a == roleIdent b)
@@ -836,27 +843,27 @@ helperObjects cs render root authority =
 ||| their authority (Ddl.Access: row security, grants and policies, from the policy views the access proofs hold) and the
 ||| write functions.
 public export
-record InstallationObjects (0 lockEv : DeclPath -> List LockKey -> Type) where
+record InstallationObjects (0 ev : Evidence) where
   constructor MkInstallationObjects
-  roles : List (DbObject lockEv)
-  internals : List (DbObject lockEv)
-  helpers : List (DbObject lockEv)
+  roles : List (DbObject ev)
+  internals : List (DbObject ev)
+  helpers : List (DbObject ev)
   schema : SchemaObjects
   ||| Every clock's head table, its privileges and its stamp function (Ddl.Objects.clockObjects).
-  clocks : List (DbObject lockEv)
-  authority : List (DbObject lockEv)
-  functions : List (DbObject lockEv)
+  clocks : List (DbObject ev)
+  authority : List (DbObject ev)
+  functions : List (DbObject ev)
 
 ||| An installation's objects, in creation order.
 export
-inCreationOrder : InstallationObjects lockEv -> List (DbObject lockEv)
+inCreationOrder : InstallationObjects ev -> List (DbObject ev)
 inCreationOrder o =
   o.roles ++ o.internals ++ o.helpers ++ map DbSchema o.schema.schemas ++ map DbDomain o.schema.domains
     ++ map DbComposite o.schema.composites ++ map DbDomain o.schema.sumDomains ++ map DbTable o.schema.tables ++ map DbForeignKey o.schema.foreignKeys ++ map DbIndex o.schema.indexes
     ++ o.clocks ++ o.authority ++ o.functions
 
 objectsOf : CheckedSchema -> LogicalSet -> PolicyViews -> StoragePlan -> CatalogRender -> IndexPlan -> Codebook
-         -> (ps : Parts) -> Outcome (InstallationObjects (InstallationLocks ps.robust))
+         -> (ps : Parts) -> Outcome (InstallationObjects (installationEvidence ps.robust))
 objectsOf cs ls views sp render ip cb ps =
   andThen (tupleChecks render (relationsIR ls)) (\tc =>
   andThen (authorityObjects render (relationsIR ls) ps.roles views) (\authority =>
@@ -878,7 +885,7 @@ record LoweredPrograms (0 i : CheckedInstallation) where
   logins : List LoginSpec
   catalogue : Catalogue
   robust : RobustPlan catalogue
-  objects : InstallationObjects (InstallationLocks robust)
+  objects : InstallationObjects (installationEvidence robust)
   ||| Each login's endpoints (Lower.Endpoints).
   endpoints : List LoginEndpoints
 
@@ -920,7 +927,7 @@ loweredRobust = (.robust)
 
 ||| Every DDL object, in creation order.
 export
-loweredObjects : (lp : LoweredPrograms i) -> List (DbObject (InstallationLocks (loweredRobust lp)))
+loweredObjects : (lp : LoweredPrograms i) -> List (DbObject (installationEvidence (loweredRobust lp)))
 loweredObjects lp = inCreationOrder lp.objects
 
 ||| The one lowering of a checked installation, the one the CLI's generate answers from and every test lowers by: its
@@ -947,5 +954,5 @@ lower i =
 
 ||| The DDL of an installation, one statement per object, in its order.
 export
-installationDdl : List (DbObject lockEv) -> List String
+installationDdl : List (DbObject ev) -> List String
 installationDdl os = map (++ ";") (concatMap (\o => map render (neToList (ddlSql o))) os)

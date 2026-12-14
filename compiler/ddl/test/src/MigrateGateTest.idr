@@ -23,8 +23,8 @@ import Grizzle.Migrate.Gate
 
 %default total
 
-0 Ev : DeclPath -> List LockKey -> Type
-Ev _ _ = ()
+0 Ev : Evidence
+Ev = NoBodies
 
 check : QualIdent -> SqlIdent -> SqlExpr 0 NotNull -> NotValidAdd
 check t n e = CheckAdd t (RowCheck n e) Refl
@@ -55,7 +55,7 @@ splitPasses t n e = Refl
 
 ||| CREATE INDEX CONCURRENTLY runs alone, and passes there.
 export
-0 concurrentlyAlone : (i : IndexObj) -> planFailures {lockEv = Ev} [] [] [Alone (CreateIndexConcurrently i) Refl] = []
+0 concurrentlyAlone : (i : IndexObj) -> planFailures {ev = Ev} [] [] [Alone (CreateIndexConcurrently i) Refl] = []
 concurrentlyAlone i = Refl
 
 ||| A NOT VALID CHECK in one transaction (its history row is written in the same one).

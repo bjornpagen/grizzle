@@ -1553,17 +1553,17 @@ refuseAny keys state c =
     ++ deeper (raiseKeys state c keys)
     ++ endIf
 
-checkLines : CheckSpec ar -> List Line
-checkLines (MkCheckSpec st c ks v a) = keysInto ks v a ++ refuseAny LocalKeys (checkSqlstate st) c
+checkLines : CheckSpec ev ar -> List Line
+checkLines (MkCheckSpec st c ks v a) = keysInto ks v (adviceOf a) ++ refuseAny LocalKeys (checkSqlstate st) c
 
-lockReadLines : LockRead ar -> List Line
-lockReadLines r = adviceLine (advice r) ++ appendInto (into r) (rowType r) (BodySelect (query r))
+lockReadLines : LockRead ev ar -> List Line
+lockReadLines r = adviceLine (adviceOf (advice r)) ++ appendInto (into r) (rowType r) (BodySelect (query r))
 
-isNative : PlStmt ar -> Bool
+isNative : PlStmt ev ar -> Bool
 isNative (PlNative _ _ _ _) = True
 isNative _ = False
 
-isKeyed : PlStmt ar -> Bool
+isKeyed : PlStmt ev ar -> Bool
 isKeyed (PlKeyed _ _ _ _ _) = True
 isKeyed _ = False
 
@@ -1581,7 +1581,7 @@ keyedLines b r ks c =
 
 -- A natively checked statement's block: the statement, and on one of its refusals' conditions, the refusal naming the
 -- raised constraint (IF on the first, ELSIF on each after); any other constraint's error re-raised as it came.
-nativeLines : List Line -> List1 (NativeRefusal ar) -> List Line
+nativeLines : List Line -> List1 (NativeRefusal ev ar) -> List Line
 nativeLines run (r ::: rs) =
   line (kw KBegin)
     ++ deeper run
@@ -1593,22 +1593,22 @@ nativeLines run (r ::: rs) =
     ++ deeper (line (kw KRaise <+> semi))
     ++ line (kw KEnd <+> semi)
   where
-    arm : Kw -> NativeRefusal ar -> List Line
+    arm : Kw -> NativeRefusal ev ar -> List Line
     arm k (MkNativeRefusal cond c ks v a) =
       deeper (line (kw k <~> assign (local LocalConstraint) (esc (EscIdent c)) <~> kw KThen))
-        ++ deeper (deeper (keysInto ks v a ++ raiseKeys (conditionSqlstate cond) c LocalKeys))
-stmtLines : PlStmt ar -> List Line
-stmtLines (PlRun a s c) = adviceLine a ++ runLines s c
-stmtLines (PlUpdateOldNew a u m o p n) =
+        ++ deeper (deeper (keysInto ks v (adviceOf a) ++ raiseKeys (conditionSqlstate cond) c LocalKeys))
+stmtLines : PlStmt ev ar -> List Line
+stmtLines (PlRun s a c) = adviceLine (adviceOf a) ++ runLines s c
+stmtLines (PlUpdateOldNew u a m o p n) =
   let l = lift (BodyUpdate u)
       col = \x => kw KArray <+> parens (kw KSelect <~> local LocalC <+> pu PDot <+> ident x <~> kw KFrom <~> local LocalC) in
-  adviceLine a
+  adviceLine (adviceOf a)
     ++ line (withLifted l [asC l] <+> kw KSelect <~> commaSep [ident m <~> op OpConcat <~> col o, ident p <~> op OpConcat <~> col n]
       <~> kw KInto <~> commaSep [ident m, ident p] <+> semi)
 stmtLines (PlAssign v e) = line (ident v <~> pu PAssign <~> exprSql bare e <+> semi)
-stmtLines (PlNative a s c rs) = nativeLines (adviceLine a ++ runLines s c) rs
+stmtLines (PlNative s a c rs) = nativeLines (adviceLine (adviceOf a) ++ runLines s c) rs
 stmtLines (PlCheck c) = checkLines c
-stmtLines (PlKeyed a b r ks c) = adviceLine a ++ keyedLines b r ks c
+stmtLines (PlKeyed b a r ks c) = adviceLine (adviceOf a) ++ keyedLines b r ks c
 
 modeFlag : AdvisoryMode -> Sql
 modeFlag LockExclusive = kw KTrue
@@ -1620,9 +1620,9 @@ rankArm (MkLockKey _ m q) =
     <~> kw KFrom <~> parens (selectSql q) <~> kw KAs <~> local LocalL <+> parens (local LocalId)
 
 -- Every id once, in its strongest requested mode, in id order alone: one global order whatever the ranks.
-lockLines : LockStatement lockEv dp -> List Line
+lockLines : LockStatement ev dp -> List Line
 lockLines (MkLockStatement [] _ _) = []
-lockLines (MkLockStatement (k :: ks) _ a) =
+lockLines (MkLockStatement (k :: ks) a _) =
   adviceLine a
     ++ line (kw KFor <~> local LocalLock <~> kw KIn <~> kws [KSelect, KDistinct, KOn] <~> parens (localDot LocalK LocalId)
       <~> commaSep [localDot LocalK LocalId, localDot LocalK LocalX] <~> kw KFrom
@@ -1638,14 +1638,14 @@ declLines : (SqlIdent, SqlType) -> List Line
 declLines (v, t@(TyArray _)) = line (ident v <~> sqlType t <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
 declLines (v, t) = line (ident v <~> sqlType t <+> semi)
 
-resultLines : PlResult ar -> List Line
+resultLines : PlResult ev ar -> List Line
 resultLines ReturnsNothing = line (kw KReturn <+> semi)
 resultLines (ReturnsRow vs t) =
   line (kw KReturn <~> castTo (kw KRow <+> parens (commaSep (map ident vs ++ [catalogFn FnPgCurrentXactId <+> parens neutral])))
     (TyNamed t) <+> semi)
 resultLines (ReturnsValue e _) = line (kw KReturn <~> exprSql bare e <+> semi)
-resultLines (ReturnsQuery a q _) =
-  adviceLine a ++ line (kws [KReturn, KQuery] <~> selectSql q <+> semi) ++ line (kw KReturn <+> semi)
+resultLines (ReturnsQuery q a _) =
+  adviceLine (adviceOf a) ++ line (kws [KReturn, KQuery] <~> selectSql q <+> semi) ++ line (kw KReturn <+> semi)
 
 -- One relation parameter's arrays checked: dimensions first (array_position refuses a multidimensional array with its
 -- own error), then each array's cardinality against the first's and its NULLs.
@@ -1673,7 +1673,7 @@ guardLines (MkRowsGuard (a ::: as)) = concatMap (arrayGuard a) (a :: as)
 ||| A PL/pgSQL body, `DECLARE … BEGIN … END`: the claims entry and the READ COMMITTED guard (SQLSTATE 25Z01) first,
 ||| then the lock statement, the statements, each under its own advice, the set-wise checks, and the result.
 export
-fnBodySql : FnBody lockEv dp ar -> Sql
+fnBodySql : FnBody ev dp ar -> Sql
 fnBodySql (MkFnBody ds gs rs lk ss cs res) =
   kw KDeclare <+> nl
     <+> block (line (local LocalKeys <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
@@ -1699,7 +1699,7 @@ fnBodySql (MkFnBody ds gs rs lk ss cs res) =
     <+> kw KEnd
 
 export
-printFnBody : FnBody lockEv dp ar -> String
+printFnBody : FnBody ev dp ar -> String
 printFnBody b = render (fnBodySql b)
 
 raiseLines : InternalRaise -> List Line

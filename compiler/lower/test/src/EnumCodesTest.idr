@@ -6,6 +6,7 @@
 ||| states that same domain: the lowering reads the checked installation's codes.
 module EnumCodesTest
 
+import Grizzle.Lower.Locks
 import Grizzle.PgAxiom
 import Grizzle.Sql.Print
 import Data.List
@@ -32,7 +33,7 @@ import Grizzle.Analysis.Robust
 
 %default total
 -- An object's statements as text.
-printDdl : DbObject lockEv -> NonEmpty String
+printDdl : DbObject ev -> NonEmpty String
 printDdl o = neMap render (ddlSql o)
 
 
@@ -71,7 +72,7 @@ showCodes = joinBy " " . map (\(h, c) => h ++ "=" ++ case c of { Found n => show
 
 domainText : Codebook -> String
 domainText cb = case enumDomains cb of
-  Done ds => joinBy "; " (concatMap (\d => neToList (printDdl (the (DbObject (\_, _ => ())) (DbDomain d)))) ds)
+  Done ds => joinBy "; " (concatMap (\d => neToList (printDdl (the (DbObject NoBodies) (DbDomain d)))) ds)
   _ => "refused"
 
 -- An enumeration of the snapshot's form with these codes (each a live handle, or "" for a retired code), named n.

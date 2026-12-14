@@ -765,17 +765,25 @@ data WithinLimitsResult : SqlStmt p -> Type where
   LimitsOk : (0 ok : WithinLimits s) -> WithinLimitsResult s
   LimitsExceeded : (violation : LimitViolation) -> WithinLimitsResult s
 
--- One walk gathers the two maxima: the widest call and the widest row. A statement's parameters are its index.
-record Widths where
-  constructor MkWidths
+-- One walk gathers what a statement's tree states beyond its parameters (its index): the widest call, the widest row,
+-- and every relation and installed function it names (read or written), in tree order.
+record Walk where
+  constructor MkWalk
   fnArgs : Nat
   columns : Nat
+  relations : List QualIdent
 
-none : Widths
-none = MkWidths 0 0
+widths : Nat -> Nat -> Walk
+widths a c = MkWalk a c []
 
-join : Widths -> Widths -> Widths
-join (MkWidths b c) (MkWidths y z) = MkWidths (max b y) (max c z)
+none : Walk
+none = widths 0 0
+
+named : QualIdent -> Walk
+named q = MkWalk 0 0 [q]
+
+join : Walk -> Walk -> Walk
+join (MkWalk b c rs) (MkWalk y z qs) = MkWalk (max b y) (max c z) (rs ++ qs)
 
 listLength1 : List1 a -> Nat
 listLength1 (_ ::: xs) = S (length xs)
@@ -784,8 +792,12 @@ fnColumnCount : FnColumns -> Nat
 fnColumnCount (FnCols cs) = length cs
 fnColumnCount (FnColsOrdinal cs _) = S (listLength1 cs)
 
+fnNamed : FnRef -> Walk
+fnNamed (Catalog _) = none
+fnNamed (Installed q) = named q
+
 mutual
-  wExpr : SqlExpr p n -> Widths
+  wExpr : SqlExpr p n -> Walk
   wExpr (ELit _) = none
   wExpr (EParam _) = none
   wExpr (ECol _ _) = none
@@ -799,8 +811,8 @@ mutual
   wExpr (EUnOp _ e) = wExpr e
   wExpr (EBinOp _ a b) = join (wExpr a) (wExpr b)
   wExpr (ECast e _) = wExpr e
-  wExpr (EFnCall _ as) = join (MkWidths (length as) 0) (wExprs as)
-  wExpr (ESetConfig _ _ v) = join (MkWidths 3 0) (wExpr v)
+  wExpr (EFnCall f as) = join (fnNamed f) (join (widths (length as) 0) (wExprs as))
+  wExpr (ESetConfig _ _ v) = join (widths 3 0) (wExpr v)
   wExpr (ECurrentSetting _) = none
   wExpr (ECurrentSettingMissingOk _) = none
   wExpr EAggCountStar = none
@@ -810,7 +822,7 @@ mutual
   wExpr (ECaseSimple x ((c, v) ::: ws) e) =
     join (wExpr x) (join (join (wExpr c) (wExpr v)) (join (wPairs ws) (wExpr e)))
   wExpr (EArray _ es) = wExprs es
-  wExpr (ERow (f ::: fs)) = join (MkWidths 0 (S (length fs))) (join (wExpr f) (wExprs fs))
+  wExpr (ERow (f ::: fs)) = join (widths 0 (S (length fs))) (join (wExpr f) (wExprs fs))
   wExpr (EArraySubquery q) = wSelect q
   wExpr (EExists q) = wSelect q
   wExpr (ENotExists q) = wSelect q
@@ -821,153 +833,159 @@ mutual
   wExpr (ERunning a ps (MkOrderItem e _ ::: os)) = join (wRunning a) (join (wExprs ps) (join (wExpr e) (wOrder os)))
   wExpr (ERunningBefore a ps (MkOrderItem e _ ::: os)) = join (wRunning a) (join (wExprs ps) (join (wExpr e) (wOrder os)))
 
-  wRunning : RunningAgg p -> Widths
+  wRunning : RunningAgg p -> Walk
   wRunning RunCount = none
-  wRunning (RunSum e) = join (MkWidths 1 0) (wExpr e)
-  wRunning (RunMax e) = join (MkWidths 1 0) (wExpr e)
+  wRunning (RunSum e) = join (widths 1 0) (wExpr e)
+  wRunning (RunMax e) = join (widths 1 0) (wExpr e)
 
-  wExprs : List (SqlExpr p NotNull) -> Widths
+  wExprs : List (SqlExpr p NotNull) -> Walk
   wExprs [] = none
   wExprs (e :: es) = join (wExpr e) (wExprs es)
 
-  wPairs : List (SqlExpr p NotNull, SqlExpr p NotNull) -> Widths
+  wPairs : List (SqlExpr p NotNull, SqlExpr p NotNull) -> Walk
   wPairs [] = none
   wPairs ((a, b) :: rest) = join (join (wExpr a) (wExpr b)) (wPairs rest)
 
-  wOrder : List (OrderItem p) -> Widths
+  wOrder : List (OrderItem p) -> Walk
   wOrder [] = none
   wOrder (MkOrderItem e _ :: rest) = join (wExpr e) (wOrder rest)
 
-  wAgg : AggCall p -> Widths
-  wAgg (AggUnary _ _ a os) = join (MkWidths 1 0) (join (wExpr a) (wOrder os))
+  wAgg : AggCall p -> Walk
+  wAgg (AggUnary _ _ a os) = join (widths 1 0) (join (wExpr a) (wOrder os))
 
-  wWhere : WhereClause p -> Widths
+  wWhere : WhereClause p -> Walk
   wWhere NoWhere = none
   wWhere (WhereExpr e) = wExpr e
 
-  wItem : SelectItem p -> Widths
+  wItem : SelectItem p -> Walk
   wItem (SelectExpr e _) = wExpr e
   wItem SelectStar = none
 
-  wItems : List (SelectItem p) -> Widths
+  wItems : List (SelectItem p) -> Walk
   wItems [] = none
   wItems (i :: rest) = join (wItem i) (wItems rest)
 
-  wRow : List1 (SqlExpr p NotNull) -> Widths
-  wRow (e ::: es) = join (MkWidths 0 (S (length es))) (join (wExpr e) (wExprs es))
+  wRow : List1 (SqlExpr p NotNull) -> Walk
+  wRow (e ::: es) = join (widths 0 (S (length es))) (join (wExpr e) (wExprs es))
 
-  wRows : List (List1 (SqlExpr p NotNull)) -> Widths
+  wRows : List (List1 (SqlExpr p NotNull)) -> Walk
   wRows [] = none
   wRows (r :: rs) = join (wRow r) (wRows rs)
 
-  wFrom : FromItem p -> Widths
-  wFrom (FromTable _ _) = none
+  wFrom : FromItem p -> Walk
+  wFrom (FromTable t _) = named t
   wFrom (FromCte _ _) = none
   wFrom (FromSubquery _ q _) = wSelect q
   wFrom (FromUnnest (a ::: as) _ cs) =
-    join (MkWidths (S (length as)) (fnColumnCount cs)) (join (wExpr a) (wExprs as))
-  wFrom (FromSnapshotXip s _ _) = join (MkWidths 1 1) (wExpr s)
-  wFrom (FromOwnedOutside _ _ _) = MkWidths 0 1
+    join (widths (S (length as)) (fnColumnCount cs)) (join (wExpr a) (wExprs as))
+  wFrom (FromSnapshotXip s _ _) = join (widths 1 1) (wExpr s)
+  wFrom (FromOwnedOutside _ _ _) = widths 0 1
   wFrom (FromLargeObjects _) = none
-  wFrom (FromExtensionsAbsent _ _ _ _) = MkWidths 0 2
-  wFrom (FromInstalled _ as _ cs) = join (MkWidths (length as) (fnColumnCount cs)) (wExprs as)
+  wFrom (FromExtensionsAbsent _ _ _ _) = widths 0 2
+  wFrom (FromInstalled fn as _ cs) = join (named fn) $ join (widths (length as) (fnColumnCount cs)) (wExprs as)
   wFrom (FromJoin (InnerJoin on) a b) = join (wExpr on) (join (wFrom a) (wFrom b))
   wFrom (FromJoin CrossJoin a b) = join (wFrom a) (wFrom b)
 
-  wFroms : List (FromItem p) -> Widths
+  wFroms : List (FromItem p) -> Walk
   wFroms [] = none
   wFroms (f :: fs) = join (wFrom f) (wFroms fs)
 
-  wCore : SelectCore p -> Widths
+  wCore : SelectCore p -> Walk
   wCore (MkSelectCore _ (i ::: is) fr wh gb hv) =
-    join (MkWidths 0 (S (length is)))
+    join (widths 0 (S (length is)))
       (join (wItem i) (join (wItems is) (join (wFroms fr) (join (wWhere wh) (join (wExprs gb) (wHaving hv))))))
 
-  wHaving : HavingClause p -> Widths
+  wHaving : HavingClause p -> Walk
   wHaving NoHaving = none
   wHaving (HavingExpr e) = wExpr e
 
-  wCores : List (SelectCore p) -> Widths
+  wCores : List (SelectCore p) -> Walk
   wCores [] = none
   wCores (c :: cs) = join (wCore c) (wCores cs)
 
-  wSelectBody : SelectBody p -> Widths
+  wSelectBody : SelectBody p -> Walk
   wSelectBody (BodySingle c) = wCore c
   wSelectBody (BodyUnion _ c (d ::: ds)) = join (wCore c) (join (wCore d) (wCores ds))
 
-  wLimit : LimitClause p -> Widths
+  wLimit : LimitClause p -> Walk
   wLimit NoLimit = none
   wLimit (LimitExpr e) = wExpr e
 
-  wCtes : List (Cte p) -> Widths
+  wCtes : List (Cte p) -> Walk
   wCtes [] = none
-  wCtes (MkCte _ cols _ b :: cs) = join (MkWidths 0 (length cols)) (join (wBody b) (wCtes cs))
+  wCtes (MkCte _ cols _ b :: cs) = join (widths 0 (length cols)) (join (wBody b) (wCtes cs))
 
-  wBody : SqlBody p -> Widths
+  wBody : SqlBody p -> Walk
   wBody (BodySelect q) = wSelect q
   wBody (BodyInsert q) = wInsert q
   wBody (BodyUpdate q) = wUpdate q
   wBody (BodyDelete q) = wDelete q
 
-  wSelect : SelectStmt p -> Widths
+  wSelect : SelectStmt p -> Walk
   wSelect (MkSelectStmt cs b os l _) = join (wCtes cs) (join (wSelectBody b) (join (wOrder os) (wLimit l)))
 
-  wSets : List (SetAssign p) -> Widths
+  wSets : List (SetAssign p) -> Walk
   wSets [] = none
   wSets (MkSetAssign _ e :: rest) = join (wExpr e) (wSets rest)
 
-  wSets1 : List1 (SetAssign p) -> Widths
-  wSets1 (MkSetAssign _ e ::: rest) = join (MkWidths 0 (S (length rest))) (join (wExpr e) (wSets rest))
+  wSets1 : List1 (SetAssign p) -> Walk
+  wSets1 (MkSetAssign _ e ::: rest) = join (widths 0 (S (length rest))) (join (wExpr e) (wSets rest))
 
-  wReturning : ReturningClause p -> Widths
+  wReturning : ReturningClause p -> Walk
   wReturning NoReturning = none
-  wReturning (ReturningItems _ (i ::: is)) = join (MkWidths 0 (S (length is))) (join (wItem i) (wItems is))
+  wReturning (ReturningItems _ (i ::: is)) = join (widths 0 (S (length is))) (join (wItem i) (wItems is))
 
-  wConflict : OnConflict p -> Widths
+  wConflict : OnConflict p -> Walk
   wConflict (ConflictUpdate t ss wh) = join (wTarget t) (join (wSets1 ss) (wWhere wh))
   wConflict NoConflict = none
   wConflict (ConflictNothing t) = wTarget t
   wConflict (ConflictDoSelect t _) = wTarget t
 
-  wTarget : ConflictTarget -> Widths
-  wTarget (ConflictCols cs) = MkWidths 0 (listLength1 cs)
+  wTarget : ConflictTarget -> Walk
+  wTarget (ConflictCols cs) = widths 0 (listLength1 cs)
   wTarget (ConflictConstraint _) = none
 
-  wRowsReturning : RowsReturning p -> Widths
+  wRowsReturning : RowsReturning p -> Walk
   wRowsReturning NoRowsReturned = none
-  wRowsReturning (ReturningRows (i ::: is)) = join (MkWidths 0 (S (length is))) (join (wItem i) (wItems is))
+  wRowsReturning (ReturningRows (i ::: is)) = join (widths 0 (S (length is))) (join (wItem i) (wItems is))
 
-  wDml : DmlWhere p -> Widths
+  wDml : DmlWhere p -> Walk
   wDml (DmlWhereExpr e) = wExpr e
   wDml DmlNoWhere = none
 
-  wInsert : InsertStmt p -> Widths
-  wInsert (MkInsertStmt cs _ _ cols src oc ret) =
-    join (wCtes cs) (join (MkWidths 0 (listLength1 cols)) (join (wSource src) (join (wConflict oc) (wRowsReturning ret))))
+  wInsert : InsertStmt p -> Walk
+  wInsert (MkInsertStmt cs t _ cols src oc ret) =
+    join (named t) $ join (wCtes cs) (join (widths 0 (listLength1 cols)) (join (wSource src) (join (wConflict oc) (wRowsReturning ret))))
 
-  wSource : InsertSource p -> Widths
+  wSource : InsertSource p -> Walk
   wSource (InsertValues (r ::: rs)) = join (wRow r) (wRows rs)
   wSource (InsertSelect q) = wSelect q
 
-  wUpdate : UpdateStmt p -> Widths
-  wUpdate (MkUpdateStmt cs _ _ ss fr wh ret) =
-    join (wCtes cs) (join (wSets1 ss) (join (wFroms fr) (join (wDml wh) (wReturning ret))))
+  wUpdate : UpdateStmt p -> Walk
+  wUpdate (MkUpdateStmt cs t _ ss fr wh ret) =
+    join (named t) $ join (wCtes cs) (join (wSets1 ss) (join (wFroms fr) (join (wDml wh) (wReturning ret))))
 
-  wDelete : DeleteStmt p -> Widths
-  wDelete (MkDeleteStmt cs _ _ us wh ret) = join (wCtes cs) (join (wFroms us) (join (wDml wh) (wRowsReturning ret)))
+  wDelete : DeleteStmt p -> Walk
+  wDelete (MkDeleteStmt cs t _ us wh ret) = join (named t) $ join (wCtes cs) (join (wFroms us) (join (wDml wh) (wRowsReturning ret)))
 
-wStmt : SqlStmt p -> Widths
+wStmt : SqlStmt p -> Walk
 wStmt (StmtSelect q) = wSelect q
 wStmt (StmtInsert q) = wInsert q
 wStmt (StmtUpdate q) = wUpdate q
 wStmt (StmtDelete q) = wDelete q
-wStmt (StmtCopyFromStdin _ cols) = MkWidths 0 (listLength1 cols)
+wStmt (StmtCopyFromStdin _ cols) = widths 0 (listLength1 cols)
 wStmt (StmtPrepare _ _ b) = wBody b
 wStmt (StmtExplainExecute _ _ _) = none
 wStmt (StmtBegin _ _) = none
 wStmt StmtCommit = none
 wStmt StmtRollback = none
 wStmt (StmtLockTable ts _ _) = none
+
+||| Every relation and installed function a statement body names, read or written, through every FROM item, CTE,
+||| subquery and call, in tree order.
+export
+relationsNamed : SqlBody p -> List QualIdent
+relationsNamed b = (wBody b).relations
 
 -- The Bind parameters a statement's execution passes: its own, or, for PREPARE and EXECUTE, the prepared body's (one
 -- type, or one literal, each).

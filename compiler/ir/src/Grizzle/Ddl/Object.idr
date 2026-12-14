@@ -284,22 +284,22 @@ revokedFunctions LargeObjectWrites =
   MkNonEmpty LoCreate [LoCreat, LoFromBytea, LoWrite, LoPut, LoTruncate, LoTruncate64, LoUnlink, LoImport, LoImportOid]
 
 public export
-data DbObject : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
-  DbSchema        : SqlIdent -> DbObject lockEv
-  DbRole          : RoleObj -> DbObject lockEv
-  DbMembership    : MembershipObj -> DbObject lockEv
-  DbDomain        : DomainObj -> DbObject lockEv
-  DbComposite     : CompositeObj -> DbObject lockEv
-  DbTable         : TableObj -> DbObject lockEv
-  DbForeignKey    : ForeignKeyObj -> DbObject lockEv
-  DbIndex         : IndexObj -> DbObject lockEv
-  DbView          : ViewObj -> DbObject lockEv
-  DbFunction      : FunctionObj -> DbObject lockEv
-  DbWriteFunction : WriteFunctionObj lockEv -> DbObject lockEv
-  DbGrant         : (k : RoleKind) -> GrantObj k -> DbObject lockEv
-  DbRlsEnable     : QualIdent -> DbObject lockEv
-  DbRlsPolicy     : RlsPolicyObj -> DbObject lockEv
+data DbObject : (0 ev : Evidence) -> Type where
+  DbSchema        : SqlIdent -> DbObject ev
+  DbRole          : RoleObj -> DbObject ev
+  DbMembership    : MembershipObj -> DbObject ev
+  DbDomain        : DomainObj -> DbObject ev
+  DbComposite     : CompositeObj -> DbObject ev
+  DbTable         : TableObj -> DbObject ev
+  DbForeignKey    : ForeignKeyObj -> DbObject ev
+  DbIndex         : IndexObj -> DbObject ev
+  DbView          : ViewObj -> DbObject ev
+  DbFunction      : FunctionObj -> DbObject ev
+  DbWriteFunction : WriteFunctionObj ev -> DbObject ev
+  DbGrant         : (k : RoleKind) -> GrantObj k -> DbObject ev
+  DbRlsEnable     : QualIdent -> DbObject ev
+  DbRlsPolicy     : RlsPolicyObj -> DbObject ev
   ||| A privilege PostgreSQL grants PUBLIC by default, revoked database-wide (Ddl.Reader: only grizzle's write programs
   ||| write, and stock PostgreSQL lets every login write large objects), by an installer holding the catalog's
   ||| authority (its REVOKE takes effect).
-  DbPublicRevoke  : CatalogAuthority -> PublicRevoke -> DbObject lockEv
+  DbPublicRevoke  : CatalogAuthority -> PublicRevoke -> DbObject ev

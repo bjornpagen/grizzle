@@ -30,7 +30,7 @@ data KeyKind = PrimaryKeyKind | UniqueKeyKind
 -- What a migration may create with its plain CREATE: everything but an index (created CONCURRENTLY) and a foreign key (added NOT
 -- VALID, then validated), whose plain CREATEs block writes while they scan.
 public export
-createsOnline : DbObject lockEv -> Bool
+createsOnline : DbObject ev -> Bool
 createsOnline (DbIndex _)      = False
 createsOnline (DbForeignKey _) = False
 createsOnline _                = True
@@ -94,53 +94,53 @@ grantsOf : ColumnGrants t c -> List String
 grantsOf g = concatMap (\o => neToList o.statements) g.grants
 
 public export
-data DdlChange : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
+data DdlChange : (0 ev : Evidence) -> Type where
   ||| A new object, as a fresh install creates it.
-  Create                   : (o : DbObject lockEv) -> (0 online : createsOnline o = True) -> DdlChange lockEv
+  Create                   : (o : DbObject ev) -> (0 online : createsOnline o = True) -> DdlChange ev
   ||| An installed object no longer planned, by its stored DROP.
-  DropStored               : StoredObject -> DdlChange lockEv
+  DropStored               : StoredObject -> DdlChange ev
   ||| A CHECK, foreign key or NOT NULL added NOT VALID (no scan), then validated in a later transaction.
-  AddNotValid              : NotValidAdd -> DdlChange lockEv
-  ValidateConstraint       : NotValidAdd -> DdlChange lockEv
-  DropConstraint           : (table : QualIdent) -> (name : SqlIdent) -> DdlChange lockEv
+  AddNotValid              : NotValidAdd -> DdlChange ev
+  ValidateConstraint       : NotValidAdd -> DdlChange ev
+  DropConstraint           : (table : QualIdent) -> (name : SqlIdent) -> DdlChange ev
   ||| A key's unique index built CONCURRENTLY, then the key added over it (USING INDEX takes it over by name).
   CreateKeyIndex           : (table : QualIdent) -> (index : SqlIdent) -> (cols : NonEmpty SqlIdent)
-                          -> (0 fits : (neLength cols <= 32) = True) -> DdlChange lockEv
-  AddKeyUsingIndex         : (table : QualIdent) -> (name : SqlIdent) -> KeyKind -> (index : SqlIdent) -> DdlChange lockEv
-  CreateIndexConcurrently  : IndexObj -> DdlChange lockEv
+                          -> (0 fits : (neLength cols <= 32) = True) -> DdlChange ev
+  AddKeyUsingIndex         : (table : QualIdent) -> (name : SqlIdent) -> KeyKind -> (index : SqlIdent) -> DdlChange ev
+  CreateIndexConcurrently  : IndexObj -> DdlChange ev
   ||| An index built in the transaction (SHARE on its table while it builds): safe only on a table the same
   ||| transaction created, which no other session sees; the gate refuses it on any other.
-  CreateIndexPlain         : IndexObj -> DdlChange lockEv
+  CreateIndexPlain         : IndexObj -> DdlChange ev
   ||| A foreign key added and validated at once (both tables scanned): safe only where both tables are the
   ||| transaction's own; the gate refuses it on any other.
-  AddForeignKeyValid       : ForeignKeyObj -> DdlChange lockEv
+  AddForeignKeyValid       : ForeignKeyObj -> DdlChange ev
   ||| A supplied column added with a constant default (the missing value, no rewrite); its default then dropped. A
   ||| computed or staging-table column is only ever created with its table.
   AddColumn                : (table : QualIdent) -> (name : SqlIdent) -> (type : SqlType) -> (notNull : SqlIdent)
-                          -> (fill : SqlLit) -> (granted : ColumnGrants table name) -> DdlChange lockEv
-  DropDefault              : (table : QualIdent) -> (column : SqlIdent) -> DdlChange lockEv
+                          -> (fill : SqlLit) -> (granted : ColumnGrants table name) -> DdlChange ev
+  DropDefault              : (table : QualIdent) -> (column : SqlIdent) -> DdlChange ev
   ||| A column dropped, its grants revoked before it (its attribute's privileges go with it).
-  DropColumn               : (table : QualIdent) -> (column : SqlIdent) -> (revoked : ColumnGrants table column) -> DdlChange lockEv
-  RenameTable              : (table : QualIdent) -> (to : SqlIdent) -> DdlChange lockEv
+  DropColumn               : (table : QualIdent) -> (column : SqlIdent) -> (revoked : ColumnGrants table column) -> DdlChange ev
+  RenameTable              : (table : QualIdent) -> (to : SqlIdent) -> DdlChange ev
   ||| A column renamed: the grants on its old name revoked before, the ones on its new name granted after, so the
   ||| installed keys (by name) and the attribute's privileges agree.
   RenameColumn             : (table : QualIdent) -> (from, to : SqlIdent) -> (revoked : ColumnGrants table from)
-                          -> (granted : ColumnGrants table to) -> DdlChange lockEv
-  MoveToSchema                : (table : QualIdent) -> (schema : SqlIdent) -> DdlChange lockEv
-  ReplaceView              : ViewObj -> DdlChange lockEv
-  ReplaceFunction          : FunctionObj -> DdlChange lockEv
+                          -> (granted : ColumnGrants table to) -> DdlChange ev
+  MoveToSchema                : (table : QualIdent) -> (schema : SqlIdent) -> DdlChange ev
+  ReplaceView              : ViewObj -> DdlChange ev
+  ReplaceFunction          : FunctionObj -> DdlChange ev
   ||| A caller a replaced function no longer has (CREATE OR REPLACE keeps every grant it had).
-  RevokeExecute            : FunctionObj -> (role : SqlIdent) -> DdlChange lockEv
-  AlterPolicy              : RlsPolicyObj -> DdlChange lockEv
-  AlterDomainAddNotValid   : (domain : QualIdent) -> NamedCheck -> DdlChange lockEv
-  AlterDomainValidate      : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange lockEv
-  AlterDomainDropCheck     : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange lockEv
+  RevokeExecute            : FunctionObj -> (role : SqlIdent) -> DdlChange ev
+  AlterPolicy              : RlsPolicyObj -> DdlChange ev
+  AlterDomainAddNotValid   : (domain : QualIdent) -> NamedCheck -> DdlChange ev
+  AlterDomainValidate      : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange ev
+  AlterDomainDropCheck     : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange ev
   ||| The extensions an installation's objects use, in the database's one extensions schema (Name.ExtensionsSchema),
   ||| first in every migration that changes anything: btree_gist always (a WITHOUT OVERLAPS key's GiST operator
   ||| classes), then each extension a type of its objects lives in (Ddl.Graph objExtensions, Sql.Ast typeHome). An
   ||| extension exists once per database, so the first installation's migration needing it creates it and every later
   ||| one's finds it standing (IF NOT EXISTS); no uninstall drops it.
-  InstallExtensions        : (typed : List Extension) -> DdlChange lockEv
+  InstallExtensions        : (typed : List Extension) -> DdlChange ev
 
 -- `ALTER TABLE <t> <rest>`
 alterTable : QualIdent -> Sql -> Sql
@@ -163,7 +163,7 @@ notValid s = s <~> kws [KNot, KValid]
 
 ||| A change's statements, in order, without terminators.
 export
-printChange : DdlChange lockEv -> NonEmpty String
+printChange : DdlChange ev -> NonEmpty String
 printChange (Create o _)                = neMap render (ddlSql o)
 printChange (DropStored s)              = neSingleton s.drop
 printChange (AddNotValid (CheckAdd t c _)) = one (alterTable t (notValid (kw KAdd <~> tableConstraint c)))

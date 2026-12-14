@@ -199,13 +199,13 @@ functionObject r owner logins f =
 -- accepted_contract, generation and binding_lease it reads; INSERT on a lease's columns; UPDATE of the state; the
 -- cache probe's counter read and moved; a verdict's columns inserted and its verdict and notes replaced, each column
 -- read too: PostgreSQL 19 requires SELECT of the upsert's arbiter columns and of every column its EXCLUDED reads.
-internalsGrants : RootName -> RoleRef InternalsRole -> List (DbObject lockEv)
+internalsGrants : RootName -> RoleRef InternalsRole -> List (DbObject ev)
 internalsGrants r owner =
-  let sel : InternalTable -> List InternalColumn -> List (DbObject lockEv)
+  let sel : InternalTable -> List InternalColumn -> List (DbObject ev)
       sel t cs = map (\c => DbGrant InternalsRole (GrantSelect (tableOf r t) (colOf c) owner)) cs
-      ins : InternalTable -> List InternalColumn -> List (DbObject lockEv)
+      ins : InternalTable -> List InternalColumn -> List (DbObject ev)
       ins t cs = map (\c => DbGrant InternalsRole (GrantInsert InternalsWrites (tableOf r t) (colOf c) owner)) cs
-      upd : InternalTable -> List InternalColumn -> List (DbObject lockEv)
+      upd : InternalTable -> List InternalColumn -> List (DbObject ev)
       upd t cs = map (\c => DbGrant InternalsRole (GrantUpdate InternalsWrites (tableOf r t) (colOf c) owner)) cs in
   sel TableInstallation [ColState, ColAdviceMode] ++ sel TableAcceptedContract [ColContract]
   ++ sel TableContractMember [ColContract, ColLogin, ColMember] ++ sel TableGeneration [ColContract] ++ sel TableBindingLease [ColDeployment, ColLogin, ColMember]
@@ -221,7 +221,7 @@ internalsGrants r owner =
 ||| transition by none); and each login's USAGE on the schema, so its handshake, fence, lease, diagnosis, cache probe
 ||| and verdict resolve, and its SELECT of the cache probe's counter, which it reads itself.
 export
-internalsObjects : (root : RootName) -> (logins : List (RoleRef LoginRole)) -> List (DbObject lockEv)
+internalsObjects : (root : RootName) -> (logins : List (RoleRef LoginRole)) -> List (DbObject ev)
 internalsObjects r logins =
   let schema = spell (InternalsSchema r)
       roleObj = MkRoleObj (spell (InternalsRole r)) InternalsRole

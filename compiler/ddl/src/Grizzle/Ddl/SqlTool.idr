@@ -75,7 +75,7 @@ sqlToolFunction root entries ep t =
 
 ||| Every SQL tool's cursor function of the checked endpoints, every refusal gathered.
 export
-sqlToolObjects : RootName -> List (ReaderEntry sch) -> List (CheckedEndpoint s pol progs) -> Outcome (List (DbObject lockEv))
+sqlToolObjects : RootName -> List (ReaderEntry sch) -> List (CheckedEndpoint s pol progs) -> Outcome (List (DbObject ev))
 sqlToolObjects root entries eps = mapOutcome (map DbFunction . concat) (gatherAll one eps)
   where
     one : CheckedEndpoint s pol progs -> Outcome (List FunctionObj)

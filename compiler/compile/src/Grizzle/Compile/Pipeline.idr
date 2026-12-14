@@ -252,7 +252,7 @@ generatedOf (MkChecked i _ c _) =
 
 -- A draft's answer: its folder's files by name and the snapshot after it. A description declares no publication, so
 -- an installation publishes nothing by construction: its interface record is none.
-changeOf : {0 prior : History Snapshot} -> {0 goal : Target lockEv} -> Draft prior goal -> Change
+changeOf : {0 prior : History Snapshot} -> {0 goal : Target ev} -> Draft prior goal -> Change
 changeOf Unchanged = Unchanged
 changeOf (Restamped next) = Folder emptyMap (snapshotJson next) NoExports
 changeOf d@(Drafted _ _ _ next) =
@@ -286,7 +286,7 @@ others (Installed old) bundle =
     [_] => []
     accepted => filter (\c => contractId c /= contractId bundle) accepted
 
-windowChange : {0 prior : History Snapshot} -> {0 goal : Target lockEv} ->
+windowChange : {0 prior : History Snapshot} -> {0 goal : Target ev} ->
                List InstallationContract -> Draft prior goal -> Outcome Change
 windowChange [] d = Done (changeOf d)
 windowChange (_ :: _) Unchanged = Done Unchanged

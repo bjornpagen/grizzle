@@ -643,8 +643,8 @@ record ClockPlan where
 ||| commit. EXECUTE on it, and USAGE on the internals schema, to the writer roles of the clock's stamped relations
 ||| (`authority`'s INSERT grants name them).
 export
-clockObjects : (cs : CheckedSchema) -> SqlNames -> CatalogRender -> RoleRef InternalsRole -> (authority : List (DbObject lockEv))
-            -> Outcome (List (DbObject lockEv))
+clockObjects : (cs : CheckedSchema) -> SqlNames -> CatalogRender -> RoleRef InternalsRole -> (authority : List (DbObject ev))
+            -> Outcome (List (DbObject ev))
 clockObjects cs names render owner authority =
   andThen (checkStamps cs) $ \stamps =>
   andThen (gatherAll (planOf (stampedColumns stamps)) (clockHeads stamps)) $ \plans =>
@@ -661,7 +661,7 @@ clockObjects cs names render owner authority =
       where
         table : QualIdent
         table = render.catTable (declName (stampRelation st))
-        writer : DbObject lockEv -> List (RoleRef WriterRole)
+        writer : DbObject ev -> List (RoleRef WriterRole)
         writer (DbGrant WriterRole (GrantInsert _ q _ w)) = if q == table then [w] else []
         writer _ = []
 
@@ -709,7 +709,7 @@ clockObjects cs names render owner authority =
         rangeFrom _ Z = []
         rangeFrom i (S n) = i :: rangeFrom (S i) n
 
-    objectsOf : ClockPlan -> Outcome (List (DbObject lockEv))
+    objectsOf : ClockPlan -> Outcome (List (DbObject ev))
     objectsOf p =
       let MkNonEmpty k0 ks = neMap fst p.keyColumns
           keyIdents = MkNonEmpty (spell (UserColumn k0)) (map (spell . UserColumn) ks)

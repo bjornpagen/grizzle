@@ -85,7 +85,7 @@ grouped = foldl add []
 ||| callable by the read roles of exactly the principals holding it, and its writer accessor callable by their writer
 ||| roles; and USAGE on the internals schema, where the domains and accessors stand, to each of those roles once.
 export
-claimAccessors : (s : CheckedSchema) -> SqlNames -> DdlRoles -> Outcome (List (DbObject lockEv))
+claimAccessors : (s : CheckedSchema) -> SqlNames -> DdlRoles -> Outcome (List (DbObject ev))
 claimAccessors s names roles =
   let claims = grouped (heldBy s) in
   andThen (gatherAll one claims) $ \fns =>
@@ -102,7 +102,7 @@ claimAccessors s names roles =
     nubPaths : List DeclPath -> List DeclPath -> List DeclPath
     nubPaths _ [] = []
     nubPaths seen (p :: ps) = if elem p seen then nubPaths seen ps else p :: nubPaths (p :: seen) ps
-    one : (ClaimSpec, List DeclPath) -> Outcome (List (DbObject lockEv))
+    one : (ClaimSpec, List DeclPath) -> Outcome (List (DbObject ev))
     one (c, ps) =
       andThen (holderRoles ps) $ \rs =>
       andThen (accessorSpec names ReaderClaims c) $ \r =>

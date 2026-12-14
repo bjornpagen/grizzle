@@ -37,16 +37,16 @@ import System.File
 
 %default total
 -- An object's statements as text.
-printDdl : DbObject lockEv -> NonEmpty String
+printDdl : DbObject ev -> NonEmpty String
 printDdl o = neMap render (ddlSql o)
 
 -- An object's drop as text.
-printDrop : DbObject lockEv -> String
+printDrop : DbObject ev -> String
 printDrop o = render (dropSql o)
 
 
-0 Ev : DeclPath -> List LockKey -> Type
-Ev _ _ = ()
+0 Ev : Evidence
+Ev = NoBodies
 
 statements : RootName -> List (String, AdminStmt)
 statements r =
@@ -79,12 +79,12 @@ webRef r = roleRef (webLogin r)
 functionsDdl : RootName -> List String
 functionsDdl r =
   let owner = the (RoleRef InternalsRole) (roleRef (MkRoleObj (spell (InternalsRole r)) InternalsRole)) in
-  map (\f => joinBy "; " (neToList (printDdl {lockEv = Ev} (DbFunction (functionObject r owner [webRef r] f))))) (internalFunctions r)
+  map (\f => joinBy "; " (neToList (printDdl {ev = Ev} (DbFunction (functionObject r owner [webRef r] f))))) (internalFunctions r)
 
 -- The test installation's DDL: its login, the login's CONNECT, then every object of its internals, as an installation
 -- creates them (Migrate.AdminFunctions.internalsObjects), one statement a line.
 ddl : RootName -> List String
-ddl r = concatMap (\o => map (++ ";") (neToList (printDdl {lockEv = Ev} o))) ([DbRole (webLogin r), connectGrant r] ++ internalsObjects r [webRef r])
+ddl r = concatMap (\o => map (++ ";") (neToList (printDdl {ev = Ev} o))) ([DbRole (webLogin r), connectGrant r] ++ internalsObjects r [webRef r])
 
 -- The test's members: each label's, the SHA-256 of `member <label>`.
 memberOf : String -> Digest
@@ -193,7 +193,7 @@ checks r =
   , ("a login's CONNECT is granted and revoked by name on the database the statement runs in, through a DO block that first refuses an installer without the grant option",
       isInfixOf "has_database_privilege(pg_catalog.current_database(), ''CONNECT WITH GRANT OPTION'') THEN RAISE insufficient_privilege" tables
         && isInfixOf "format(E''GRANT CONNECT ON DATABASE %I TO %I'', pg_catalog.current_database(), E''l__Shop__web'')" tables
-        && isInfixOf "format(E''REVOKE CONNECT ON DATABASE %I FROM %I'', pg_catalog.current_database(), E''l__Shop__web'')" (printDrop {lockEv = Ev} (connectGrant r)))
+        && isInfixOf "format(E''REVOKE CONNECT ON DATABASE %I FROM %I'', pg_catalog.current_database(), E''l__Shop__web'')" (printDrop {ev = Ev} (connectGrant r)))
   , ("the internals handshake() answers the recorded advice mode alone: a definer cannot read the session's settings",
       any (\l => isInfixOf ".handshake()" l && isInfixOf "RETURNS TABLE (recorded text)" l) fns)
   , ("the handshake statement reads every fact as the calling session, in the order packages/run reads, from one list",
@@ -221,7 +221,7 @@ checks r =
 
 -- Everything `sql <root>` prints, one line each.
 printed : RootName -> List String
-printed q = ddl q ++ ["-- statements", lockLine q, "revokeConnect\t\t" ++ printDrop {lockEv = Ev} (connectGrant q), "handshake\t\t" ++ stmtText (handshakeStmt q)] ++ ["cacheProbeRead\t\t" ++ stmtText (cacheProbeReadStmt q), "cacheProbeBump\t\t" ++ stmtText (cacheProbeBumpStmt q), "recordVerdict\t" ++ joinBy "," (map printType (stmtParams (recordVerdictStmt q))) ++ "\t" ++ stmtText (recordVerdictStmt q)] ++ map stmtLine (statements q) ++ contractLines q ++ framedLines q
+printed q = ddl q ++ ["-- statements", lockLine q, "revokeConnect\t\t" ++ printDrop {ev = Ev} (connectGrant q), "handshake\t\t" ++ stmtText (handshakeStmt q)] ++ ["cacheProbeRead\t\t" ++ stmtText (cacheProbeReadStmt q), "cacheProbeBump\t\t" ++ stmtText (cacheProbeBumpStmt q), "recordVerdict\t" ++ joinBy "," (map printType (stmtParams (recordVerdictStmt q))) ++ "\t" ++ stmtText (recordVerdictStmt q)] ++ map stmtLine (statements q) ++ contractLines q ++ framedLines q
 
 goldenPath : String
 goldenPath = "golden/admin.Shop.sql"

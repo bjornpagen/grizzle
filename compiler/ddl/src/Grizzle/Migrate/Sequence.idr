@@ -365,7 +365,7 @@ describeStored o = MkDescribed o.key (entryOwner o.owner) o.deps
 
 ||| An object the plan creates, as the catalog holds it: what its stored form holds (Ddl.Codec storedOf).
 export
-describeObject : DbObject lockEv -> Described ObjKey
+describeObject : DbObject ev -> Described ObjKey
 describeObject o = MkDescribed (objKey o) (entryOwner (ownerOf o)) (objDeps o)
 
 creates : Described ObjKey -> Effect ObjKey
@@ -380,31 +380,31 @@ redeps (MkDescribed x _ ds) = Redeps x ds
 ||| policy depends on what its new definition reads. Renames, column changes, a key built over its own index and a
 ||| domain's CHECK added or dropped are not drafted yet; each is never in order until its effect is modelled here.
 public export
-effectOf : {0 lockEv : DeclPath -> List LockKey -> Type} -> DdlChange lockEv -> Effect ObjKey
+effectOf : {0 ev : Evidence} -> DdlChange ev -> Effect ObjKey
 effectOf (Create o _)                          = creates (describeObject o)
 effectOf (DropStored s)                        = Drops s.key
 effectOf (AddNotValid (CheckAdd t _ _))        = Requires [typeRelKey t]
-effectOf (AddNotValid (ForeignKeyAdd fk))      = creates (describeObject {lockEv} (DbForeignKey fk))
+effectOf (AddNotValid (ForeignKeyAdd fk))      = creates (describeObject {ev} (DbForeignKey fk))
 effectOf (AddNotValid (NotNullAdd t _ _))      = Requires [typeRelKey t]
 effectOf (ValidateConstraint (CheckAdd t _ _)) = Requires [typeRelKey t]
-effectOf (ValidateConstraint (ForeignKeyAdd fk)) = Requires [objKey {lockEv} (DbForeignKey fk)]
+effectOf (ValidateConstraint (ForeignKeyAdd fk)) = Requires [objKey {ev} (DbForeignKey fk)]
 effectOf (ValidateConstraint (NotNullAdd t _ _)) = Requires [typeRelKey t]
 effectOf (DropConstraint t _)                  = Requires [typeRelKey t]
 effectOf c@(CreateKeyIndex _ _ _ _)            = Unmodeled (opKindOf c)
 effectOf c@(AddKeyUsingIndex _ _ _ _)          = Unmodeled (opKindOf c)
-effectOf (CreateIndexConcurrently i)           = creates (describeObject {lockEv} (DbIndex i))
-effectOf (CreateIndexPlain i)                  = creates (describeObject {lockEv} (DbIndex i))
-effectOf (AddForeignKeyValid fk)               = creates (describeObject {lockEv} (DbForeignKey fk))
+effectOf (CreateIndexConcurrently i)           = creates (describeObject {ev} (DbIndex i))
+effectOf (CreateIndexPlain i)                  = creates (describeObject {ev} (DbIndex i))
+effectOf (AddForeignKeyValid fk)               = creates (describeObject {ev} (DbForeignKey fk))
 effectOf c@(AddColumn _ _ _ _ _ _)             = Unmodeled (opKindOf c)
 effectOf (DropDefault t _)                     = Requires [typeRelKey t]
 effectOf c@(DropColumn _ _ _)                  = Unmodeled (opKindOf c)
 effectOf c@(RenameTable _ _)                   = Unmodeled (opKindOf c)
 effectOf c@(RenameColumn _ _ _ _ _)            = Unmodeled (opKindOf c)
 effectOf c@(MoveToSchema _ _)                  = Unmodeled (opKindOf c)
-effectOf (ReplaceView v)                       = redeps (describeObject {lockEv} (DbView v))
-effectOf (ReplaceFunction f)                   = redeps (describeObject {lockEv} (DbFunction f))
+effectOf (ReplaceView v)                       = redeps (describeObject {ev} (DbView v))
+effectOf (ReplaceFunction f)                   = redeps (describeObject {ev} (DbFunction f))
 effectOf (RevokeExecute f _)                   = Requires [fnKey (fnName f)]
-effectOf (AlterPolicy p)                       = redeps (describeObject {lockEv} (DbRlsPolicy p))
+effectOf (AlterPolicy p)                       = redeps (describeObject {ev} (DbRlsPolicy p))
 effectOf c@(AlterDomainAddNotValid _ _)        = Unmodeled (opKindOf c)
 effectOf (AlterDomainValidate d _)             = Requires [typeRelKey d]
 effectOf c@(AlterDomainDropCheck _ _)          = Unmodeled (opKindOf c)
@@ -412,7 +412,7 @@ effectOf (InstallExtensions _)                 = Requires []
 
 ||| A plan in order from one catalog to another: each change's effect steps the catalog, and the last leaves `next`.
 public export
-Ordered : Catalog ObjKey -> List (DdlChange lockEv) -> Catalog ObjKey -> Type
+Ordered : Catalog ObjKey -> List (DdlChange ev) -> Catalog ObjKey -> Type
 Ordered previous plan next = Sequenced previous (map effectOf plan) next
 
 ||| The catalog of an installation's stored objects.

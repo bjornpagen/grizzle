@@ -23,7 +23,7 @@ import Grizzle.Ddl.Object
 
 ||| The one DDL object of a write or apply function.
 export
-fnObject : FnSpec lockEv -> RoleRef WriterRole -> RoleRef ReadRole -> DbObject lockEv
+fnObject : FnSpec ev -> RoleRef WriterRole -> RoleRef ReadRole -> DbObject ev
 fnObject spec w r = DbWriteFunction (mintWriteFunction spec w r)
 
 -- Claims accessors ---------------------------------------------------------------------------------------------------
@@ -39,12 +39,12 @@ record AccessorSpec where
 
 ||| A read role's accessor (over grizzle_r.claims), callable by the read roles of the claims' grizzle roles.
 export
-readAccessor : AccessorSpec -> List (RoleRef ReadRole) -> DbObject lockEv
+readAccessor : AccessorSpec -> List (RoleRef ReadRole) -> DbObject ev
 readAccessor a rs = DbFunction (mintReadAccessor a.name a.domain a.body rs)
 
 ||| A writer role's accessor (over grizzle_w.claims), callable by the writer roles of the claims' grizzle roles.
 export
-writeAccessor : AccessorSpec -> List (RoleRef WriterRole) -> DbObject lockEv
+writeAccessor : AccessorSpec -> List (RoleRef WriterRole) -> DbObject ev
 writeAccessor a ws = DbFunction (mintWriteAccessor a.name a.domain a.body ws)
 
 -- Declared functions -------------------------------------------------------------------------------------------------
@@ -63,6 +63,6 @@ record DeclaredSpec where
 
 ||| A declared function's object, callable by every read and writer role.
 export
-declaredFunction : List (RoleRef ReadRole) -> List (RoleRef WriterRole) -> DeclaredSpec -> DbObject lockEv
+declaredFunction : List (RoleRef ReadRole) -> List (RoleRef WriterRole) -> DeclaredSpec -> DbObject ev
 declaredFunction rs ws d =
   DbFunction (mintDeclared d.name d.params d.result d.argsFit d.volatility d.language d.body d.noNul rs ws)

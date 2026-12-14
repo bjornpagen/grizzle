@@ -22,8 +22,8 @@ import Grizzle.Migrate.Verified
 
 %default total
 
-0 Ev : DeclPath -> List LockKey -> Type
-Ev _ _ = ()
+0 Ev : Evidence
+Ev = NoBodies
 
 stored : DbObject Ev -> StoredObject
 stored = storedOf
@@ -38,7 +38,7 @@ route pg a b r loseView loseRole =
       reader = stored (DbRole role)
       before = stored (DbView (view a))
       rs = if a == b then noRenames else MkRenames [MkRelationRename a b] []
-      repl = ReplaceView {lockEv = Ev} (view a)
+      repl = ReplaceView {ev = Ev} (view a)
       first = ownTransaction repl
       more = (if loseView then [DropStored before, Create (DbView (view a)) Refl] else []) ++
              (if loseRole then [DropStored reader, Create (DbRole role) Refl] else []) ++
@@ -58,8 +58,8 @@ catalogs pg a b =
       name = spell (Alias 1)
       fk = stored (DbForeignKey (MkForeignKeyObj name a b (PlainRef (MkNonEmpty (col, col) []) Refl NoAction)))
       domain = stored (DbDomain (MkDomainObj b (TyBuiltin TBool) []))
-      add = AddColumn {lockEv = Ev} a col (TyNamed b) name (LitBool False) (grantsOnColumn a col []) in
-  (case decideMigration {lockEv = Ev} (axiomHolds pg AxDdlLockTable) [fk] [] noRenames
+      add = AddColumn {ev = Ev} a col (TyNamed b) name (LitBool False) (grantsOnColumn a col []) in
+  (case decideMigration {ev = Ev} (axiomHolds pg AxDdlLockTable) [fk] [] noRenames
           [ownTransaction (DropColumn a col (grantsOnColumn a col []))] of
      LocksRejected (MkNonEmpty (PreconditionNotHeld _ NoForeignKeyOnColumn) []) => True
      _ => False) &&

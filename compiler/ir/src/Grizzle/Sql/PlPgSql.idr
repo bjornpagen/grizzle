@@ -6,8 +6,8 @@ import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
-import Grizzle.Sql.Ast
-import Grizzle.Sql.Advice
+import public Grizzle.Sql.Ast
+import public Grizzle.Sql.Advice
 
 %default total
 
@@ -37,6 +37,43 @@ record LockKey where
   rank : Bits32
   mode : AdvisoryMode
   keys : SelectStmt 0
+
+||| The evidence an installation's functions and statements carry, both erased and both defined above this module: a
+||| lock statement's keys (and the advice its key reads run under) are the ones the lock analysis ordered for its program
+||| (`locks`), and a statement's advice is its plan's (`advice`). The pipeline fixes one value of it per installation
+||| (the planner's), so a function body cannot hold a lock statement or an advice no proof produced, and this module
+||| imports neither the analysis nor the planner.
+public export
+record Evidence where
+  constructor MkEvidence
+  locks : DeclPath -> List LockKey -> Advice -> Type
+  advice : {ar : Nat} -> SqlBody ar -> Advice -> Type
+
+||| The evidence of objects that hold no function body (a role, a grant, a table, an object read back from its stored
+||| form): nothing to prove. The pipeline's output names the planner's evidence, never this.
+public export
+NoBodies : Evidence
+NoBodies = MkEvidence (\_, _, _ => ()) (\_, _ => ())
+
+||| Every relation and installed function `b` names lies in `root`'s internals schema: a statement over the
+||| installation's own fixed tables, which grizzle writes and never plans a choice for. Decided through every FROM item,
+||| CTE, subquery and call, so a CTE or a subquery over a user relation does not pass.
+public export
+readsInternalsOnly : RootName -> SqlBody ar -> Bool
+readsInternalsOnly root b = all (\q => q.schema == spell (InternalsSchema root)) (relationsNamed b)
+
+||| A statement's advice, with why it is that statement's: its plan's (`Planned`, the planner's evidence alone mints
+||| it), or none, for a statement over the installation's internals alone (`Internal`, decided over the statement).
+public export
+data Advised : (0 ev : Evidence) -> SqlBody ar -> Type where
+  Planned : (a : Advice) -> (0 by : ev.advice b a) -> Advised ev b
+  Internal : (root : RootName) -> (0 only : readsInternalsOnly root b = True) -> Advised ev b
+
+||| The advice an Advised statement runs under.
+public export
+adviceOf : Advised ev b -> Advice
+adviceOf (Planned a _) = a
+adviceOf (Internal _ _) = noAdvice
 
 ||| Where a body statement's rows go.
 public export
@@ -89,13 +126,13 @@ checkSqlstate (KeyRefused KeyTwice) = SqlCardinalityViolation
 ||| SQLSTATE naming `constraint`, every violating row's `key` columns in DETAIL (one array literal of the keys' texts,
 ||| sorted), so the caller learns its violating rows without another read.
 public export
-record CheckSpec (ar : Nat) where
+record CheckSpec (0 ev : Evidence) (ar : Nat) where
   constructor MkCheckSpec
   state : CheckState
   constraint : SqlIdent
   key : List1 SqlIdent
   violation : SelectStmt ar
-  advice : Advice
+  advice : Advised ev (BodySelect violation)
 
 ||| A SQLSTATE PostgreSQL raises as it checks a constraint natively while a statement runs: a foreign key's (23503,
 ||| foreign_key_violation) or a key's (23505, unique_violation).
@@ -119,37 +156,38 @@ conditionSqlstate UniqueViolation = SqlUniqueViolation
 ||| `key`), and the call re-raises the same SQLSTATE naming the constraint, the keys in DETAIL as a set-wise check's
 ||| are (an array literal of the keys' texts, sorted). The keys are the caller's own submitted projection, never a parent's.
 public export
-record NativeRefusal (ar : Nat) where
+record NativeRefusal (0 ev : Evidence) (ar : Nat) where
   constructor MkNativeRefusal
   condition : NativeCondition
   constraint : SqlIdent
   key : List1 SqlIdent
   probe : SelectStmt ar
-  advice : Advice
+  advice : Advised ev (BodySelect probe)
 
 ||| A body statement after the lock statement (a write, a maintenance statement, a capture).
 public export
-data PlStmt : (ar : Nat) -> Type where
-  PlRun : Advice -> SqlBody ar -> Capture -> PlStmt ar
+data PlStmt : (0 ev : Evidence) -> (ar : Nat) -> Type where
+  PlRun : (b : SqlBody ar) -> Advised ev b -> Capture -> PlStmt ev ar
   ||| An UPDATE whose `RETURNING old, new` captures are appended to two arrays (a transition constraint's Δ⁻, Δ⁺):
   ||| `WITH __c AS (<update>) SELECT minus || ARRAY(SELECT __c.oldCol …), plus || … INTO minus, plus`.
-  PlUpdateOldNew : Advice -> UpdateStmt ar -> (minus : SqlIdent) -> (oldCol : SqlIdent) -> (plus : SqlIdent)
-                -> (newCol : SqlIdent) -> PlStmt ar
-  PlAssign : (var : SqlIdent) -> SqlExpr ar NotNull -> PlStmt ar
+  PlUpdateOldNew : (u : UpdateStmt ar) -> Advised ev (BodyUpdate u) -> (minus : SqlIdent) -> (oldCol : SqlIdent)
+                -> (plus : SqlIdent) -> (newCol : SqlIdent) -> PlStmt ev ar
+  PlAssign : (var : SqlIdent) -> SqlExpr ar NotNull -> PlStmt ev ar
   ||| A statement PostgreSQL checks natively (a foreign key, a key), run in a block of its own: one subtransaction,
   ||| rolled back alone when it raises one of its constraints' conditions, so its refusal's probe runs over the call's
   ||| earlier statements' rows and re-raises (NativeRefusal). An error of another constraint propagates unchanged.
-  PlNative : Advice -> SqlBody ar -> Capture -> List1 (NativeRefusal ar) -> PlStmt ar
+  PlNative : (b : SqlBody ar) -> Advised ev b -> Capture -> List1 (NativeRefusal ev ar) -> PlStmt ev ar
   ||| A check run where it stands, before the statements after it: raises when its SELECT answers any row (a computed
   ||| attribute's given value differing from the computed one, checked before its insert).
-  PlCheck : CheckSpec ar -> PlStmt ar
+  PlCheck : CheckSpec ev ar -> PlStmt ev ar
   ||| An update or delete by key, run once: its statement answers each submitted key no stored row held (its `reason`
   ||| column 1) and each key submitted twice (2); the keys of each reason are gathered, and the call raises P0002
   ||| (no_data_found) naming the unheld ones, else 21000 (cardinality_violation, as PostgreSQL raises for a row changed
   ||| twice) naming the doubled ones, both under the relation's key `constraint`.
-  PlKeyed : Advice -> SqlBody ar -> (reason : SqlIdent) -> (keys : List1 SqlIdent) -> (constraint : SqlIdent) -> PlStmt ar
+  PlKeyed : (b : SqlBody ar) -> Advised ev b -> (reason : SqlIdent) -> (keys : List1 SqlIdent) -> (constraint : SqlIdent)
+         -> PlStmt ev ar
 
-||| The lock statement every write and apply function has, with its erased proof. `lockEv` is fixed by the pipeline
+||| The lock statement every write and apply function has, with its erased proof. `ev.locks` is fixed by the pipeline
 ||| to the installation's lock order (Analysis.Robust's InstallationLocks), indexed by the function's own path, so a
 ||| lock statement exists only for the keys the robustness proof ordered for that program, and this module does not
 ||| import the analysis. Its keys may be empty (a write the proof needs no lock for; the printer then prints nothing),
@@ -157,21 +195,21 @@ data PlStmt : (ar : Nat) -> Type where
 ||| queries may read tables): `FOR __lock IN SELECT DISTINCT ON (id) … ORDER BY id, x DESC LOOP PERFORM
 ||| pg_advisory_xact_lock[_shared](__lock.id); END LOOP`, `__lock` the printer's own record variable.
 public export
-record LockStatement (0 lockEv : DeclPath -> List LockKey -> Type) (path : DeclPath) where
+record LockStatement (0 ev : Evidence) (path : DeclPath) where
   constructor MkLockStatement
   keys : List LockKey
-  0 ordered : lockEv path keys
   advice : Advice
+  0 ordered : ev.locks path keys advice
 
 ||| What a function answers. Its RETURNS clause is derived from this, so the two cannot disagree.
 public export
-data PlResult : (ar : Nat) -> Type where
-  ReturnsNothing : PlResult ar
+data PlResult : (0 ev : Evidence) -> (ar : Nat) -> Type where
+  ReturnsNothing : PlResult ev ar
   ||| `RETURN ROW(vars…, pg_current_xact_id())::type`: the read-back and the commit mark, one NOT NULL composite.
-  ReturnsRow : List SqlIdent -> (type : QualIdent) -> PlResult ar
-  ReturnsValue : SqlExpr ar NotNull -> SqlType -> PlResult ar
+  ReturnsRow : List SqlIdent -> (type : QualIdent) -> PlResult ev ar
+  ReturnsValue : SqlExpr ar NotNull -> SqlType -> PlResult ev ar
   ||| `RETURN QUERY`, a SETOF the composite type.
-  ReturnsQuery : Advice -> SelectStmt ar -> (type : QualIdent) -> PlResult ar
+  ReturnsQuery : (q : SelectStmt ar) -> Advised ev (BodySelect q) -> (type : QualIdent) -> PlResult ev ar
 
 ||| A WITH entry that only reads: a SELECT (which takes no row lock: no SELECT can).
 public export
@@ -188,10 +226,10 @@ isPlainRead (MkSelectStmt cs _ _ _ _) = all plainCte cs
 ||| A read that runs before the lock statement, its rows appended to the array `into` of `rowType`, for a lock key
 ||| the plan computes from them. It takes no row lock, so the lock statement still precedes every row lock.
 public export
-record LockRead (ar : Nat) where
+record LockRead (0 ev : Evidence) (ar : Nat) where
   constructor MkLockRead
-  advice : Advice
   query : SelectStmt ar
+  advice : Advised ev (BodySelect query)
   0 plain : isPlainRead query = True
   into : SqlIdent
   rowType : QualIdent
@@ -209,15 +247,15 @@ record RowsGuard where
 ||| the plan's lock point: all its split reads, or none, when they run as the first statements after the lock), the lock
 ||| statement, the statements (writes, maintenance, captures), the set-wise checks, and the result.
 public export
-record FnBody (0 lockEv : DeclPath -> List LockKey -> Type) (path : DeclPath) (ar : Nat) where
+record FnBody (0 ev : Evidence) (path : DeclPath) (ar : Nat) where
   constructor MkFnBody
   decls : List (SqlIdent, SqlType)
   guards : List RowsGuard
-  before : List (LockRead ar)
-  lock : LockStatement lockEv path
-  statements : List (PlStmt ar)
-  checks : List (CheckSpec ar)
-  result : PlResult ar
+  before : List (LockRead ev ar)
+  lock : LockStatement ev path
+  statements : List (PlStmt ev ar)
+  checks : List (CheckSpec ev ar)
+  result : PlResult ev ar
 
 ||| What kind of generated function: a write's (`w_…`) or a load's apply (`a_…`).
 public export
@@ -235,7 +273,7 @@ public export
 data FnReturns = ReturnsVoid | Returns SqlType | ReturnsSetOf QualIdent
 
 export
-fnReturns : FnBody lockEv dp ar -> FnReturns
+fnReturns : FnBody ev dp ar -> FnReturns
 fnReturns b = case result b of
   ReturnsNothing => ReturnsVoid
   ReturnsRow _ t => Returns (TyNamed t)
@@ -249,7 +287,7 @@ fnReturns b = case result b of
 ||| Ddl.Function.mintWriteFunction takes, and its header (SECURITY DEFINER and the fixed settings) is printed by
 ||| Ddl.Print.
 public export
-record FnSpec (0 lockEv : DeclPath -> List LockKey -> Type) where
+record FnSpec (0 ev : Evidence) where
   constructor MkFnSpec
   kind : FnKind
   path : DeclPath
@@ -257,11 +295,11 @@ record FnSpec (0 lockEv : DeclPath -> List LockKey -> Type) where
   {arity : Nat}
   params : Vect arity FnParam
   0 argsFit : (arity <= 100) = True
-  body : FnBody lockEv path arity
+  body : FnBody ev path arity
 
 ||| A body's lock keys, for the lock report.
 export
-lockKeysOf : FnBody lockEv dp ar -> List LockKey
+lockKeysOf : FnBody ev dp ar -> List LockKey
 lockKeysOf b = keys (lock b)
 
 -- Installation functions ------------------------------------------------------------------------------------------

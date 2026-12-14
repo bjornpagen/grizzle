@@ -362,7 +362,7 @@ functionSql mode f =
         <~> securityWords (fnSecurity f) <~> kw KAs <~> text
    in functionStatements create sig (fnSecurity f) (fnCallers f)
 
-writeFunctionSql : WriteFunctionObj lockEv -> NonEmpty Sql
+writeFunctionSql : WriteFunctionObj ev -> NonEmpty Sql
 writeFunctionSql w =
   let sp' = writeSpec w
       create = kws [KCreate, KFunction] <~> qual sp'.name <+> parens (commaSep (map paramDef (toList sp'.params)))
@@ -468,7 +468,7 @@ revokedSig f =
 
 ||| The statements creating one object, in the order they run, without terminators (Migrate.Print joins them).
 export
-ddlSql : DbObject lockEv -> NonEmpty Sql
+ddlSql : DbObject ev -> NonEmpty Sql
 ddlSql (DbSchema s)         = neSingleton (kws [KCreate, KSchema] <~> ident s)
 ddlSql (DbRole r)           = roleSql r
 ddlSql (DbMembership m)     = neSingleton (membershipSql m)

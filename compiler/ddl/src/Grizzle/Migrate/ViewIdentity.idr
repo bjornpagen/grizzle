@@ -104,7 +104,7 @@ move live from to =
     Found dest => Right (insertMap to dest (deleteMap from live))
 
 -- CREATE cannot overwrite a tracked object. CREATE OR REPLACE preserves a view's identity.
-advanceView : Live -> DdlChange lockEv -> Either ViewFailure Live
+advanceView : Live -> DdlChange ev -> Either ViewFailure Live
 advanceView live (DropStored o) = case lookupMap o.key live of
   Found (Keep origin _) => Left (DroppedRetainedView origin o.key)
   Found (Retire _) => if isView o then Right (deleteMap o.key live) else Left (WrongDropKind o.key)
@@ -156,28 +156,28 @@ finish ((at, Keep origin expected) :: rest) =
   if at == expected then finish rest else Left (WrongViewDestination origin at expected)
 
 -- No successful prefix of the trace can contain a DROP of a retained view, even if a later CREATE restores its name.
-data Trace : Live -> List (DdlChange lockEv) -> Type where
+data Trace : Live -> List (DdlChange ev) -> Type where
   Complete : (0 final : finish (mapToList live) = Right ()) -> Trace live []
   Advance : {0 next : Live} -> (0 change : advanceView live c = Right next) ->
             (0 rest : Trace next cs) -> Trace live (c :: cs)
 
 0 cannotDrop : {0 live : Live} -> {0 o : StoredObject} -> {0 origin, target : ObjKey} ->
-               {0 rest : List (DdlChange lockEv)} ->
+               {0 rest : List (DdlChange ev)} ->
                (0 kept : lookupMap o.key live = Found (Keep origin target)) ->
                Trace live (DropStored o :: rest) -> Void
 cannotDrop {live} {o} kept (Advance ok _) = disjoint (trans (sym blocked) ok)
   where
-    0 blocked : advanceView {lockEv} live (DropStored o) = Left (DroppedRetainedView origin o.key)
+    0 blocked : advanceView {ev} live (DropStored o) = Left (DroppedRetainedView origin o.key)
     blocked = rewrite kept in Refl
 
     0 disjoint : the (Either ViewFailure Live) (Left e) = Right m -> Void
     disjoint Refl impossible
 
-data WalkResult : Live -> List (DdlChange lockEv) -> Type where
+data WalkResult : Live -> List (DdlChange ev) -> Type where
   Walked : (0 ok : Trace live cs) -> WalkResult live cs
   Failed : ViewFailure -> WalkResult live cs
 
-walkViews : (live : Live) -> (cs : List (DdlChange lockEv)) -> WalkResult live cs
+walkViews : (live : Live) -> (cs : List (DdlChange ev)) -> WalkResult live cs
 walkViews live [] with (finish (mapToList live)) proof final
   _ | Left err = Failed err
   _ | Right () = Walked (Complete final)
@@ -188,20 +188,20 @@ walkViews live (c :: cs) with (advanceView live c) proof change
     Walked rest => Walked (Advance change rest)
 
 export
-data ViewSafe : List StoredObject -> List StoredObject -> Renames -> List (Transaction lockEv) -> Type where
-  Safe : {0 live : Live} -> {0 txs : List (Transaction lockEv)} ->
+data ViewSafe : List StoredObject -> List StoredObject -> Renames -> List (Transaction ev) -> Type where
+  Safe : {0 live : Live} -> {0 txs : List (Transaction ev)} ->
          (0 intents : destinations old new rs = Right live) ->
          (0 ok : Trace live (concatMap Gate.changesOf txs)) -> ViewSafe old new rs txs
 
 public export
-data ViewDecision : List StoredObject -> List StoredObject -> Renames -> List (Transaction lockEv) -> Type where
+data ViewDecision : List StoredObject -> List StoredObject -> Renames -> List (Transaction ev) -> Type where
   ||| The plan keeps every retained view's identity; the content-addressed views it may recreate are named.
   ViewsPass : (recreated : List ObjKey) -> (0 ok : ViewSafe old new rs txs) -> ViewDecision old new rs txs
   ViewsFail : ViewFailure -> ViewDecision old new rs txs
 
 export
 decideViews : (previous, target : List StoredObject) -> (bindings : Renames) ->
-              (txs : List (Transaction lockEv)) -> ViewDecision previous target bindings txs
+              (txs : List (Transaction ev)) -> ViewDecision previous target bindings txs
 decideViews old new rs txs with (destinations old new rs) proof intents
   _ | Left err = ViewsFail err
   _ | Right live = case walkViews live (concatMap changesOf txs) of

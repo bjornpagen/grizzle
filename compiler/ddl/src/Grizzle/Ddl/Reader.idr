@@ -288,7 +288,7 @@ readColumns cat = foldl add []
 ||| The large-object revoke an installer can make take effect: the bootstrap superuser's REVOKE of PUBLIC's EXECUTE on
 ||| every large-object writer; none from a managed administrator, whose REVOKE on pg_catalog revokes nothing (WARNING
 ||| 01006), so its surface stands on the read-only sessions and the guard alone.
-catalogRevokes : InstallerPrivilege -> List (DbObject lockEv)
+catalogRevokes : InstallerPrivilege -> List (DbObject ev)
 catalogRevokes installer = case catalogReach installer of
   CatalogRevocable authority => [ DbPublicRevoke authority LargeObjectWrites ]
   CatalogOutOfReach => []
@@ -300,7 +300,7 @@ catalogRevokes installer = case catalogReach installer of
 ||| reader schema for each login.
 surfaceWith : (0 ax : Holds AxNameDataLen) -> InstallerPrivilege -> RootName -> CatalogRender -> NonEmpty PsqlReader
            -> List (ReaderEntry sch)
-           -> Outcome (List (DbObject lockEv))
+           -> Outcome (List (DbObject ev))
 surfaceWith ax installer root cat logins entries =
   andThen (gatherAll (entryFunction ax root cat logins) entries) (\fns =>
   andThen (user "psql") (\pu =>
@@ -323,7 +323,7 @@ surfaceWith ax installer root cat logins entries =
     -- A table's SELECT on the columns entries read and its FOR SELECT policy, both the reader owner's; the policy is
     -- named `psql__reader__policy` in the table's own namespace (no principal's policy is: their operations are the
     -- program operations, never `reader`).
-    tableObjects : UserName -> UserName -> (QualName, List SqlIdent) -> Outcome (List (DbObject lockEv))
+    tableObjects : UserName -> UserName -> (QualName, List SqlIdent) -> Outcome (List (DbObject ev))
     tableObjects pu ru (q, []) = ice (WasEmpty (EmptyOf MColumn) (SubjectRelation q))
     tableObjects pu ru (q, c :: cs) =
       andThen (user q.name) (\t =>
@@ -338,7 +338,7 @@ surfaceWith ax installer root cat logins entries =
 ||| principals are made.
 export
 surfaceObjects : (0 ax : Holds AxNameDataLen) -> List PsqlReader -> InstallerPrivilege -> RootName -> CatalogRender -> List (ReaderEntry sch)
-              -> Outcome (List (DbObject lockEv))
+              -> Outcome (List (DbObject ev))
 surfaceObjects _ [] _ _ _ _ = Done []
 surfaceObjects ax (l :: ls) installer root cat entries =
   surfaceWith ax installer root cat (MkNonEmpty l ls)
@@ -349,7 +349,7 @@ surfaceObjects ax (l :: ls) installer root cat entries =
 ||| entries are not derived.
 export
 readerObjects : (s : CheckedSchema) -> InstallerPrivilege -> CatalogRender -> List (RelationIR sch) -> PolicyViews
-             -> Outcome (List (DbObject lockEv))
+             -> Outcome (List (DbObject ev))
 readerObjects s installer cat rels views = andThen (psqlReaders s) (\logins => case logins of
   [] => Done []
   _ => andThen (readerEntries rels views) (surfaceObjects (schemaAxiom s AxNameDataLen) logins installer (schemaRoot s) cat))

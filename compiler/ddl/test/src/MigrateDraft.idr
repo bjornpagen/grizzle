@@ -60,14 +60,14 @@ import TestDesc
 
 %default total
 -- An object's statements as text.
-printDdl : DbObject lockEv -> NonEmpty String
+printDdl : DbObject ev -> NonEmpty String
 printDdl o = neMap render (ddlSql o)
 
 
 -- The objects ---------------------------------------------------------------------------------------------------------
 
-0 NoLocks : DeclPath -> List LockKey -> Type
-NoLocks _ _ = ()
+0 NoLocks : Evidence
+NoLocks = NoBodies
 
 -- The installation's names under root `r`.
 names : RootName -> Codebook -> SqlNames
@@ -405,7 +405,7 @@ installText t =
   let byKey = mapFromList (map (\o => (objKey o, o)) t.objects)
       edges = concatMap (\o => map (\d => (d, objKey o)) (filter (\d => d /= objKey o && memberMap d byKey) (objDeps o))) t.objects in
   case topoSort (graphFromEdges (map objKey t.objects) edges) of
-    Ordered ks => Done (map (++ ";") (neToList (printChange {lockEv = NoLocks} (InstallExtensions (objExtensions t.objects)))) ++ concatMap (\k => case lookupMap k byKey of
+    Ordered ks => Done (map (++ ";") (neToList (printChange {ev = NoLocks} (InstallExtensions (objExtensions t.objects)))) ++ concatMap (\k => case lookupMap k byKey of
                                            Found o => map (++ ";") (neToList (printDdl o))
                                            Missing => []) ks)
     Cyclic _ => Internal (MkIce InTestDriver (FuelRanOut (FuelCycle (MkNonEmpty WholeInstallation []))))

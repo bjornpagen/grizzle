@@ -41,7 +41,7 @@ publicRevokeDrop r =
 
 ||| The one statement dropping an object (no CASCADE).
 export
-dropSql : DbObject lockEv -> Sql
+dropSql : DbObject ev -> Sql
 dropSql (DbSchema s)        = kws [KDrop, KSchema] <~> ident s
 dropSql (DbRole r)          = kws [KDrop, KRole] <~> ident r.name
 dropSql (DbMembership m)    = kw KRevoke <~> ident (roleIdent m.readRole) <~> kw KFrom <~> ident (roleIdent m.login)

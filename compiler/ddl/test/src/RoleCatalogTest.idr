@@ -21,8 +21,8 @@ import Grizzle.Migrate.RoleCatalog
 
 %default total
 
-0 Ev : DeclPath -> List LockKey -> Type
-Ev _ _ = ()
+0 Ev : Evidence
+Ev = NoBodies
 
 Change : Type
 Change = DdlChange Ev
@@ -41,10 +41,10 @@ fixture root user app =
       login = MkRoleObj l Role.LoginRole
       m = MkMembershipObj (roleRef (MkRoleObj r Role.ReadRole)) (roleRef (MkRoleObj l Role.LoginRole))
       g = GrantUsage s (roleRef (MkRoleObj r Role.ReadRole))
-  in MkFixture (storedOf {lockEv=Ev} (DbSchema s))
-       (storedOf {lockEv=Ev} (DbRole reader)) (storedOf {lockEv=Ev} (DbRole login))
-       (storedOf {lockEv=Ev} (DbMembership m)) (storedOf {lockEv=Ev} (DbGrant Role.ReadRole g))
-       (storedOf {lockEv=Ev} (DbRole (MkRoleObj r Role.LoginRole)))
+  in MkFixture (storedOf {ev=Ev} (DbSchema s))
+       (storedOf {ev=Ev} (DbRole reader)) (storedOf {ev=Ev} (DbRole login))
+       (storedOf {ev=Ev} (DbMembership m)) (storedOf {ev=Ev} (DbGrant Role.ReadRole g))
+       (storedOf {ev=Ev} (DbRole (MkRoleObj r Role.LoginRole)))
        (Create (DbRole reader) Refl) (Create (DbRole login) Refl)
        (Create (DbMembership m) Refl) (Create (DbGrant Role.ReadRole g) Refl)
 

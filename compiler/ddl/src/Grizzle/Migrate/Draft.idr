@@ -68,14 +68,14 @@ data Committed : Type where
   CommittedPlan : (cat : Catalogue) -> RobustPlan cat -> Committed
 
 public export
-record Target (0 lockEv : DeclPath -> List LockKey -> Type) where
+record Target (0 ev : Evidence) where
   constructor MkTarget
   root        : RootName
   description : SemanticDesc
   adviceMode  : AdviceMode
   contract    : InstallationContract
   retained    : List InstallationContract
-  objects     : List (DbObject lockEv)
+  objects     : List (DbObject ev)
   catalogue   : Catalogue
   locks       : RobustPlan catalogue
   committed   : Committed
@@ -84,7 +84,7 @@ record Target (0 lockEv : DeclPath -> List LockKey -> Type) where
 ||| The schema's own objects (Ddl.Objects) as the objects an installation holds: its schemas, domains, tables, foreign
 ||| keys and indexes.
 export
-schemaDbObjects : SchemaObjects -> List (DbObject lockEv)
+schemaDbObjects : SchemaObjects -> List (DbObject ev)
 schemaDbObjects s =
   map DbSchema s.schemas ++ map DbDomain s.domains ++ map DbComposite s.composites ++ map DbDomain s.sumDomains ++ map DbTable s.tables
     ++ map DbForeignKey s.foreignKeys ++ map DbIndex s.indexes
@@ -146,17 +146,17 @@ revokedOf prior next = filter confersAuthority (unnamed prior next)
 ||| bindings read, a column a policy lists twice) are one object, the first. Two different objects under one key are
 ||| no target (`conflictingKeys`, refused before anything is drafted).
 export
-targetObjects : Target lockEv -> List (DbObject lockEv)
+targetObjects : Target ev -> List (DbObject ev)
 targetObjects goal = go (sortBy (\a, b => compare (objKey a) (objKey b)) goal.objects)
   where
-    go : List (DbObject lockEv) -> List (DbObject lockEv)
+    go : List (DbObject ev) -> List (DbObject ev)
     go (a :: b :: rest) = if objKey a == objKey b then go (a :: rest) else a :: go (b :: rest)
     go xs = xs
 
 ||| The keys under which the target states two objects that are not the same object (their stored forms differ in any
 ||| member: Eq StoredObject).
 export
-conflictingKeys : Target lockEv -> List ObjKey
+conflictingKeys : Target ev -> List ObjKey
 conflictingKeys goal = go (sortBy (\a, b => compare a.key b.key) (map storedOf goal.objects))
   where
     go : List StoredObject -> List ObjKey
@@ -167,7 +167,7 @@ conflictingKeys goal = go (sortBy (\a, b => compare a.key b.key) (map storedOf g
 
 ||| The objects the installation holds after the migration: the target's, and the retained ones.
 export
-nextObjects : History Snapshot -> Target lockEv -> List StoredObject
+nextObjects : History Snapshot -> Target ev -> List StoredObject
 nextObjects prior goal = let next = map storedOf (targetObjects goal) in next ++ retainedOf prior next
 
 ||| Whether a plan's write functions may serve beside the committed generation's (Analysis.Robust.checkAcross: the
@@ -181,7 +181,7 @@ Beside (CommittedPlan _ op) np = checkAcross (recordGeneration op) np = RunsToge
 ||| installed one's committed plan runs together with the target's, so activating the new generation while bindings
 ||| of the old one still serve can neither lose READ COMMITTED robustness nor deadlock.
 public export
-RunsBeside : History Snapshot -> Target lockEv -> Type
+RunsBeside : History Snapshot -> Target ev -> Type
 RunsBeside Fresh _ = ()
 RunsBeside (Installed _) t = Beside t.committed t.locks
 
@@ -191,11 +191,11 @@ RunsBeside (Installed _) t = Beside t.committed t.locks
 ||| exactly that transaction against the previous objects and the next ones, which its files are printed from, and the
 ||| snapshot after it.
 public export
-data Draft : {0 lockEv : DeclPath -> List LockKey -> Type} -> History Snapshot -> Target lockEv -> Type where
-  Unchanged : {0 prior : History Snapshot} -> {0 goal : Target lockEv} -> Draft prior goal
-  Restamped : {0 prior : History Snapshot} -> {0 goal : Target lockEv} -> {auto 0 beside : RunsBeside prior goal}
+data Draft : {0 ev : Evidence} -> History Snapshot -> Target ev -> Type where
+  Unchanged : {0 prior : History Snapshot} -> {0 goal : Target ev} -> Draft prior goal
+  Restamped : {0 prior : History Snapshot} -> {0 goal : Target ev} -> {auto 0 beside : RunsBeside prior goal}
            -> (next : Snapshot) -> Draft prior goal
-  Drafted   : {0 prior : History Snapshot} -> {0 goal : Target lockEv} -> {auto 0 beside : RunsBeside prior goal} -> (plan : NonEmpty (DdlChange lockEv))
+  Drafted   : {0 prior : History Snapshot} -> {0 goal : Target ev} -> {auto 0 beside : RunsBeside prior goal} -> (plan : NonEmpty (DdlChange ev))
            -> (0 inTx : All RunsInTransaction (neToList plan))
            -> (0 ok : Verified (previousObjects prior) (nextObjects prior goal) Graph.noRenames [InOne plan inTx])
            -> (next : Snapshot) -> Draft prior goal
@@ -210,7 +210,7 @@ padded width n = let s = show n in replicate (minus width (length s)) '0' ++ s
 
 -- One change's file: its statements, each ended. Every file of a folder runs in the folder's one transaction, in name
 -- order; the ordinals are zero-padded to one width, so the names ascend in the plan's order.
-fileOf : Nat -> (Nat, DdlChange lockEv) -> FolderFile
+fileOf : Nat -> (Nat, DdlChange ev) -> FolderFile
 fileOf width (i, c) = MkFolderFile (padded width i ++ ".sql") (concatMap (\s => s ++ ";\n") (neToList (printChange c)))
 
 ||| A draft's folder files, one per change of its one transaction, in the plan's order, numbered from 1; none for a
@@ -307,7 +307,7 @@ ordered keyOf depsOf os =
 
 -- How one created object enters the transaction: created by its own CREATE, an index built in the transaction, a
 -- foreign key added and validated at once.
-createChange : DbObject lockEv -> DdlChange lockEv
+createChange : DbObject ev -> DdlChange ev
 createChange (DbForeignKey fk)     = AddForeignKeyValid fk
 createChange (DbIndex i)           = CreateIndexPlain i
 createChange o@(DbSchema _)        = Create o Refl
@@ -332,13 +332,13 @@ ofDroppedTable gone o = case o.kind of
   _           => False
 
 -- The transaction's changes: every creation in install order, then every drop, dependents first.
-changes : (drops : List StoredObject) -> (creates : List (DbObject lockEv)) -> List (DdlChange lockEv)
+changes : (drops : List StoredObject) -> (creates : List (DbObject ev)) -> List (DdlChange ev)
 changes drops creates =
   let gone = mapFromList (map (\o => (o.key, ())) (filter (\o => case o.kind of { KTable => True; _ => False }) drops)) in
   map createChange creates ++ map DropStored (filter (not . ofDroppedTable gone) drops)
 
 -- The next snapshot at an ordinal, or the engine's own fault (a contract id or an object key given twice).
-snapshotAt : Nat -> History Snapshot -> Target lockEv -> Outcome Snapshot
+snapshotAt : Nat -> History Snapshot -> Target ev -> Outcome Snapshot
 snapshotAt n prior t =
   case mkSnapshot t.root t.description t.adviceMode n t.contract t.retained (nextObjects prior t) t.codebook of
     Built s => Done s
@@ -360,7 +360,7 @@ nextOf (SnapshotAdvanced s) = s
 
 -- The target's snapshot at the committed ordinal is the committed snapshot when its canonical text is the committed
 -- one's (Snapshot holds no other equality).
-nextSnapshot : History Snapshot -> Target lockEv -> Outcome NextSnapshot
+nextSnapshot : History Snapshot -> Target ev -> Outcome NextSnapshot
 nextSnapshot prior t =
   andThen (snapshotAt (committedOrdinal prior) prior t) (\same =>
     case prior of
@@ -379,15 +379,15 @@ lockRefusal : Unsafety -> Refusal
 lockRefusal u = notYet (InDescription []) ("a migration statement outside one transaction (" ++ unsafetyText u ++ ")")
 
 -- A change PostgreSQL runs only outside a transaction block, which the folder's one transaction cannot hold.
-aloneRefusal : DdlChange lockEv -> Refusal
+aloneRefusal : DdlChange ev -> Refusal
 aloneRefusal c =
   notYet (InDescription []) ("a migration statement outside one transaction (op " ++ show (ddlOpNumber (opKindOf c))
                              ++ " in the wrong transaction mode)")
 
 -- The plan verified as the one transaction it prints: the lock gate, the views' identity and the roles. A lock
 -- refusal is the author's change needing a non-transactional statement; a view or role refusal is the drafter's own fault.
-verified : (0 pg : Pg19Assumed) -> (prior : History Snapshot) -> (goal : Target lockEv) -> (0 _ : RunsBeside prior goal)
-        -> (plan : NonEmpty (DdlChange lockEv)) -> (0 inTx : All RunsInTransaction (neToList plan)) -> Snapshot
+verified : (0 pg : Pg19Assumed) -> (prior : History Snapshot) -> (goal : Target ev) -> (0 _ : RunsBeside prior goal)
+        -> (plan : NonEmpty (DdlChange ev)) -> (0 inTx : All RunsInTransaction (neToList plan)) -> Snapshot
         -> Outcome (Draft prior goal)
 verified pg prior goal together plan inTx next =
   case decideMigration (axiomHolds pg AxDdlLockTable) (previousObjects prior) (nextObjects prior goal) noRenames [InOne plan inTx] of
@@ -397,7 +397,7 @@ verified pg prior goal together plan inTx next =
     RolesRejected _ => Internal (MkIce InMigrateDraft (Rejected RoleBroken WholeInstallation))
 
 -- The previous snapshot names the target's installation.
-sameRoot : History Snapshot -> Target lockEv -> Bool
+sameRoot : History Snapshot -> Target ev -> Bool
 sameRoot Fresh _ = True
 sameRoot (Installed s) t = snapshotRoot s == t.root
 
@@ -415,7 +415,7 @@ besideOf (CommittedPlan _ op) np with (checkAcross (recordGeneration op) np) pro
   _ | Conflicts (MkNonEmpty c cs) = Refused (MkNonEmpty (besideRefusal c) (map besideRefusal cs))
 
 -- The decision of RunsBeside: its proof, or why the two generations cannot serve side by side.
-beside : (prior : History Snapshot) -> (t : Target lockEv) -> Outcome (RunsBeside prior t)
+beside : (prior : History Snapshot) -> (t : Target ev) -> Outcome (RunsBeside prior t)
 beside Fresh _ = Done ()
 beside (Installed _) t = besideOf t.committed t.locks
 
@@ -423,7 +423,7 @@ beside (Installed _) t = besideOf t.committed t.locks
 ||| installs, under the author's authorization. O((n + m) log (n + m)) in the previous and next objects, plus the
 ||| gate's.
 export
-draft : (0 pg : Pg19Assumed) -> (previous : History Snapshot) -> (target : Target lockEv) -> MigrationAuth
+draft : (0 pg : Pg19Assumed) -> (previous : History Snapshot) -> (target : Target ev) -> MigrationAuth
      -> Outcome (Draft previous target)
 draft pg previous target auth =
   if not (sameRoot previous target) then Internal (MkIce InMigrateDraft (Rejected ForeignSnapshot WholeInstallation)) else

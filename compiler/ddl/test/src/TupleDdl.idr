@@ -42,7 +42,7 @@ import System.File
 
 %default total
 -- An object's statements as text.
-printDdl : DbObject lockEv -> NonEmpty String
+printDdl : DbObject ev -> NonEmpty String
 printDdl o = neMap render (ddlSql o)
 
 
@@ -56,8 +56,8 @@ public export
 data Printed = TablesAlone | WholeInstall
 
 printed : Printed -> SchemaObjects -> List String
-printed TablesAlone os = map (\t => (++ ";") $ neHead (printDdl (the (DbObject (\_, _ => ())) (DbTable t)))) os.tables
-printed WholeInstall os = map (++ ";") (concatMap (neToList . printDdl {lockEv = \_, _ => ()})
+printed TablesAlone os = map (\t => (++ ";") $ neHead (printDdl (the (DbObject NoBodies) (DbTable t)))) os.tables
+printed WholeInstall os = map (++ ";") (concatMap (neToList . printDdl {ev = NoBodies})
                                           (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables))
 
 ||| The schema's objects, printed; or the refusals, each `GZ<code> <path> <message>`.

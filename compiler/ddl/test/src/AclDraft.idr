@@ -32,8 +32,8 @@ import TestDesc
 
 %default total
 
-0 NoLocks : DeclPath -> List LockKey -> Type
-NoLocks _ _ = ()
+0 NoLocks : Evidence
+NoLocks = NoBodies
 
 data Projection = IdOnly | IdAndTitle | IdAndTitleTwice | TitleDropped
 
@@ -95,9 +95,9 @@ columnChanges root rel title headline goal =
       t = spellIn (UserSchema root) (UserRelation rel)
       ti = spell (UserColumn title)
       hd = spell (UserColumn headline)
-  in [ neToList (printChange {lockEv = NoLocks} (DropColumn t ti (grantsOnColumn t ti stored)))
-     , neToList (printChange {lockEv = NoLocks} (RenameColumn t ti hd (grantsOnColumn t ti stored) (grantsOnColumn t hd stored)))
-     , neToList (printChange {lockEv = NoLocks} (AddColumn t ti (TyBuiltin TText) (spell (Alias 2)) (LitBool False) (grantsOnColumn t ti stored))) ]
+  in [ neToList (printChange {ev = NoLocks} (DropColumn t ti (grantsOnColumn t ti stored)))
+     , neToList (printChange {ev = NoLocks} (RenameColumn t ti hd (grantsOnColumn t ti stored) (grantsOnColumn t hd stored)))
+     , neToList (printChange {ev = NoLocks} (AddColumn t ti (TyBuiltin TText) (spell (Alias 2)) (LitBool False) (grantsOnColumn t ti stored))) ]
 
 -- A target stating each column's grant twice (two producers of one reader's grant): its fresh draft's text.
 covering

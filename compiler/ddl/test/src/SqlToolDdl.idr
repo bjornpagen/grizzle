@@ -46,7 +46,7 @@ import System.File
 
 %default total
 -- An object's statements as text.
-printDdl : DbObject lockEv -> NonEmpty String
+printDdl : DbObject ev -> NonEmpty String
 printDdl o = neMap render (ddlSql o)
 
 
@@ -59,8 +59,8 @@ names r book = MkSqlNames r named (enumCodeOf book)
       (IsUserName s, IsUserName n) => spellIn (UserSchema s) (UserRelation n)
       _ => spellIn (UserSchema r) (UserRelation r)
 
-Ev : DeclPath -> List LockKey -> Type
-Ev _ _ = ()
+Ev : Evidence
+Ev = NoBodies
 
 statements : DbObject Ev -> List String
 statements o = map (++ ";") (neToList (printDdl o))

@@ -4,6 +4,7 @@
 ||| function does not type-check. Checked at compile time: this module builds only while the swap is ill-typed.
 module LockSwapTest
 
+import Grizzle.Lower.Locks
 import Grizzle.Types
 import Grizzle.Base.Prelude
 import Grizzle.Name
@@ -22,20 +23,20 @@ addB : DeclPath
 addB = MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "Shop") "addMoreProducts")
 
 ||| A lock statement of a write's own path is its function body's.
-ownLock : {cat : Catalogue} -> (rp : RobustPlan cat) -> LockStatement (InstallationLocks rp) addA
-       -> FnBody (InstallationLocks rp) addA 0
+ownLock : {cat : Catalogue} -> (rp : RobustPlan cat) -> LockStatement (installationEvidence rp) addA
+       -> FnBody (installationEvidence rp) addA 0
 ownLock rp l = MkFnBody [] [] [] l [] [] ReturnsNothing
 
 failing "Mismatch between: addA and addB"
   ||| Another write's lock statement in this write's function: refused by the type checker.
-  swapped : {cat : Catalogue} -> (rp : RobustPlan cat) -> LockStatement (InstallationLocks rp) addA
-         -> FnBody (InstallationLocks rp) addB 0
+  swapped : {cat : Catalogue} -> (rp : RobustPlan cat) -> LockStatement (installationEvidence rp) addA
+         -> FnBody (installationEvidence rp) addB 0
   swapped rp l = MkFnBody [] [] [] l [] [] ReturnsNothing
 
 failing "Mismatch"
   ||| A lock statement of another robust plan's (another catalogue's) proof: refused too.
-  otherPlan : {cat : Catalogue} -> (rp, rq : RobustPlan cat) -> LockStatement (InstallationLocks rq) addA
-           -> FnBody (InstallationLocks rp) addA 0
+  otherPlan : {cat : Catalogue} -> (rp, rq : RobustPlan cat) -> LockStatement (installationEvidence rq) addA
+           -> FnBody (installationEvidence rp) addA 0
   otherPlan rp rq l = MkFnBody [] [] [] l [] [] ReturnsNothing
 
 -- A lock key is its group key's slot types and a term at each (Analysis.Catalogue's GroupKey over KeyTuple), so a key of

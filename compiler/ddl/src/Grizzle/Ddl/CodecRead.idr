@@ -241,7 +241,7 @@ checkGrant rp o = case o.key of
   GrantObjKey (ConnectKey l) => case parse RoleSpace (catalogText l) of
     Found (Name.LoginRole root u) =>
       let login = roleRef (MkRoleObj (spell (Name.LoginRole root u)) LoginRole)
-          expected = storedOf {lockEv = \_, _ => ()} (DbGrant LoginRole (GrantConnect login)) in
+          expected = storedOf {ev = NoBodies} (DbGrant LoginRole (GrantConnect login)) in
       if expected == o then StoredIs o
         else refuse rp "the database CONNECT grant and revoke for the named login"
     _ => refuse (AtKey "key" :: rp) "a login role's CONNECT grant"

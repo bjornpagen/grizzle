@@ -20,8 +20,8 @@ import Grizzle.Migrate.ViewIdentity
 
 %default total
 
-0 Ev : DeclPath -> List LockKey -> Type
-Ev _ _ = ()
+0 Ev : Evidence
+Ev = NoBodies
 
 view : QualIdent -> Bool -> ViewObj
 view n b =
@@ -30,7 +30,7 @@ view n b =
   MkViewObj n InvokerView InstallerOwns (MkSelectStmt [] (BodySingle body) [] NoLimit NoOffset)
 
 stored : QualIdent -> Bool -> StoredObject
-stored n b = storedOf {lockEv = Ev} (DbView (view n b))
+stored n b = storedOf {ev = Ev} (DbView (view n b))
 
 Hop : Type
 Hop = (DdlChange Ev, QualIdent)
@@ -119,18 +119,18 @@ retirement content a b = if content a then contentCases else
   (case decideViews [original, other] [other] noRenames drop of
      ViewsPass [] _ => True
      _ => False) &&
-  (case decideViews {lockEv = Ev} [original] [] noRenames [] of
+  (case decideViews {ev = Ev} [original] [] noRenames [] of
      ViewsFail (ViewNotRetired k) => k == typeRelKey a
      _ => False) &&
   (case decideViews [original] [] rename drop of
      ViewsFail (InvalidViewRename _) => True
      _ => False) &&
-  (case decideViews {lockEv = Ev} [original] [other] rename [] of
+  (case decideViews {ev = Ev} [original] [other] rename [] of
      ViewsFail (WrongViewDestination origin at goal) => not (content b) && origin == typeRelKey a && at == origin && goal == typeRelKey b
      ViewsFail (InvalidViewRename _) => content b
      _ => False)
   where
-    recreated : ViewDecision {lockEv = Ev} old new rs txs -> Bool
+    recreated : ViewDecision {ev = Ev} old new rs txs -> Bool
     recreated (ViewsPass ks _) = ks == [typeRelKey a]
     recreated _ = False
 
@@ -141,9 +141,9 @@ retirement content a b = if content a then contentCases else
           drop : List (Transaction Ev) = [ownTransaction (DropStored original)]
           rename = MkRenames [MkRelationRename a b] [] in
       recreated (decideViews [original, other] [other] noRenames drop)
-        && recreated (decideViews {lockEv = Ev} [original] [] noRenames [])
+        && recreated (decideViews {ev = Ev} [original] [] noRenames [])
         && recreated (decideViews [original] [] rename drop)
-        && recreated (decideViews {lockEv = Ev} [original] [other] rename [])
+        && recreated (decideViews {ev = Ev} [original] [other] rename [])
 
 -- A content-addressed view the next snapshot holds with another definition must end recreated: left as it was, or
 -- dropped and never created again, the plan is refused; dropped and created again, or replaced, it passes.
@@ -151,16 +151,16 @@ recreation : QualIdent -> Bool
 recreation c =
   let old = stored c True
       new = stored c False in
-  refused (decideViews {lockEv = Ev} [old] [new] noRenames [])
+  refused (decideViews {ev = Ev} [old] [new] noRenames [])
     && refused (decideViews [old] [new] noRenames [ownTransaction (DropStored old)])
     && passes (decideViews [old] [new] noRenames (map ownTransaction [DropStored old, Create (DbView (view c False)) Refl]))
     && passes (decideViews [old] [new] noRenames [ownTransaction (ReplaceView (view c False))])
   where
-    refused : ViewDecision {lockEv = Ev} o n r txs -> Bool
+    refused : ViewDecision {ev = Ev} o n r txs -> Bool
     refused (ViewsFail (ViewNotRecreated k)) = k == typeRelKey c
     refused _ = False
 
-    passes : ViewDecision {lockEv = Ev} o n r txs -> Bool
+    passes : ViewDecision {ev = Ev} o n r txs -> Bool
     passes (ViewsPass ks _) = ks == [typeRelKey c]
     passes _ = False
 

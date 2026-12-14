@@ -84,7 +84,7 @@ dropKind (MkStoredObject _ KPolicy _ _ _ _ _ _ _)        = DropPolicy
 
 ||| A change's row of the lock and rewrite table.
 public export
-opKindOf : DdlChange lockEv -> DdlOpKind
+opKindOf : DdlChange ev -> DdlOpKind
 opKindOf (Create (DbSchema _) _)        = CreateSchema
 opKindOf (Create (DbRole _) _)          = CreateRole
 opKindOf (Create (DbMembership _) _)    = GrantMembership
@@ -130,7 +130,7 @@ opKindOf (InstallExtensions _)          = CreateExtension
 
 ||| The relations an object's definition reads (a view's query, a policy's expressions, a SQL body), its own table apart.
 public export
-reads : ObjKey -> DbObject lockEv -> List ObjKey
+reads : ObjKey -> DbObject ev -> List ObjKey
 reads self o = filter (\k => isRelation k && k /= self) (objDeps o)
 
 public export
@@ -211,7 +211,7 @@ droppedSubjects (MkStoredObject _ KWriteFunction _ _ _ _ _ _ _)    = []
 
 ||| The tables a change's locks fall on, by subject, read off the change.
 public export
-subjectsOf : DdlChange lockEv -> List (LockSubject, ObjKey)
+subjectsOf : DdlChange ev -> List (LockSubject, ObjKey)
 subjectsOf (Create o@(DbTable t) _)     = on t.name
 subjectsOf (Create (DbForeignKey _) Refl) impossible
 subjectsOf (Create (DbIndex _) Refl) impossible
@@ -239,11 +239,11 @@ subjectsOf (RenameTable t _)            = on t
 subjectsOf (RenameColumn t _ _ _ _)       = on t
 subjectsOf (MoveToSchema t _)           = on t
 subjectsOf (ReplaceView v)              =
-  (Target, typeRelKey v.name) :: map (\k => (Source, k)) (reads (typeRelKey v.name) (DbView {lockEv} v))
-subjectsOf (ReplaceFunction f)          = map (\k => (Source, k)) (reads (fnKey (fnName f)) (DbFunction {lockEv} f))
+  (Target, typeRelKey v.name) :: map (\k => (Source, k)) (reads (typeRelKey v.name) (DbView {ev} v))
+subjectsOf (ReplaceFunction f)          = map (\k => (Source, k)) (reads (fnKey (fnName f)) (DbFunction {ev} f))
 subjectsOf (RevokeExecute _ _)          = []
 subjectsOf (AlterPolicy p@(MkRlsPolicyObj _ t _ _ _ _ _)) =
-  (Target, typeRelKey t) :: map (\k => (Source, k)) (reads (typeRelKey t) (DbRlsPolicy {lockEv} p))
+  (Target, typeRelKey t) :: map (\k => (Source, k)) (reads (typeRelKey t) (DbRlsPolicy {ev} p))
 subjectsOf (AlterDomainAddNotValid _ _) = []
 subjectsOf (AlterDomainValidate _ _)    = []
 subjectsOf (AlterDomainDropCheck _ _)   = []
@@ -254,14 +254,14 @@ public export
 data CreatedRelation = CreatesRelation ObjKey | CreatesNoRelation
 
 public export
-newRelation : DdlChange lockEv -> CreatedRelation
+newRelation : DdlChange ev -> CreatedRelation
 newRelation (Create (DbTable t) _) = CreatesRelation (typeRelKey t.name)
 newRelation (Create (DbView v) _)  = CreatesRelation (typeRelKey v.name)
 newRelation _ = CreatesNoRelation
 
 -- The relations created so far in a transaction, with this change's.
 public export
-withCreated : DdlChange lockEv -> List ObjKey -> List ObjKey
+withCreated : DdlChange ev -> List ObjKey -> List ObjKey
 withCreated c created = case newRelation c of
   CreatesRelation k => k :: created
   CreatesNoRelation => created
@@ -308,7 +308,7 @@ relocatedFk from to fk =
 
 ||| The plan after a change.
 public export
-advance : Prefix -> DdlChange lockEv -> Prefix
+advance : Prefix -> DdlChange ev -> Prefix
 advance p (AddNotValid (ForeignKeyAdd fk))       = { liveFks $= (addedFk fk ::) } p
 advance p (AddForeignKeyValid fk)                = { liveFks $= (addedFk fk ::) } p
 advance p (AddNotValid (NotNullAdd t n _))       = { notNullsOpen $= (notNullKey t n ::) } p
@@ -335,7 +335,7 @@ unconstrained domains ty = not (any (\k => any (== k) domains) (objectRefs (type
 
 ||| Whether the change, or the plan before it, establishes a precondition its row relies on.
 public export
-holds : Prefix -> DdlChange lockEv -> Precondition -> Bool
+holds : Prefix -> DdlChange ev -> Precondition -> Bool
 holds p c ConstantDefaultOfUnconstrainedType = case c of
   AddColumn _ _ ty _ _ _ => unconstrained p.domains ty
   _ => False
@@ -354,7 +354,7 @@ holds _ _ AddedWithoutNotNull = False
 
 ||| The tables a change's locks fall on that the plan's state names: a dropped table's foreign keys' referenced tables.
 public export
-stateSubjects : Prefix -> DdlChange lockEv -> List (LockSubject, ObjKey)
+stateSubjects : Prefix -> DdlChange ev -> List (LockSubject, ObjKey)
 stateSubjects p (DropStored s) = case s.kind of
   KTable => map (\fk => (Referenced, fk.target)) (filter (\fk => fk.own == s.key) p.liveFks)
   _      => []
@@ -474,11 +474,11 @@ effectVerdict created k ts e =
                    (foldr (\st, v => alongside (onTable k e st) v) (MkVerdict [] quiet) (subjectTables created ts s))
 
 public export
-allSubjects : Prefix -> DdlChange lockEv -> List (LockSubject, ObjKey)
+allSubjects : Prefix -> DdlChange ev -> List (LockSubject, ObjKey)
 allSubjects p c = subjectsOf c ++ stateSubjects p c
 
 public export
-dropsLiveFk : Prefix -> DdlChange lockEv -> List Unsafety
+dropsLiveFk : Prefix -> DdlChange ev -> List Unsafety
 dropsLiveFk p (DropConstraint t n) =
   let k = ConstraintKey (catalogQual t) (catalogName n) in
   if any (\fk => fk.key == k) p.liveFks then [DropsForeignKeyAsConstraint (typeRelKey t)] else []
@@ -487,7 +487,7 @@ dropsLiveFk _ _ = []
 ||| A statement, checked once: its row's effects over the tables they fall on, its preconditions, a live foreign key it
 ||| drops as a constraint.
 public export
-statementVerdict : List ObjKey -> Prefix -> DdlChange lockEv -> Verdict
+statementVerdict : List ObjKey -> Prefix -> DdlChange ev -> Verdict
 statementVerdict created p c =
   let k = opKindOf c
       row = axiomOf k
@@ -498,35 +498,35 @@ statementVerdict created p c =
 
 ||| A change PostgreSQL runs inside a transaction block, by its row's transaction mode.
 public export
-RunsInTransaction : DdlChange lockEv -> Type
+RunsInTransaction : DdlChange ev -> Type
 RunsInTransaction c = (axiomOf (opKindOf c)).txMode = InTransaction
 
 ||| A change PostgreSQL refuses inside a transaction block (PreventInTransactionBlock).
 public export
-RunsAlone : DdlChange lockEv -> Type
+RunsAlone : DdlChange ev -> Type
 RunsAlone c = (axiomOf (opKindOf c)).txMode = OutsideTransaction
 
 ||| What the runner executes as one: changes in one transaction, each one that may run in one, or one change alone
 ||| outside any transaction block, one that must.
 public export
-data Transaction : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
-  InOne : (changes : NonEmpty (DdlChange lockEv)) -> (0 inTx : All RunsInTransaction (neToList changes)) -> Transaction lockEv
-  Alone : (change : DdlChange lockEv) -> (0 alone : RunsAlone change) -> Transaction lockEv
+data Transaction : (0 ev : Evidence) -> Type where
+  InOne : (changes : NonEmpty (DdlChange ev)) -> (0 inTx : All RunsInTransaction (neToList changes)) -> Transaction ev
+  Alone : (change : DdlChange ev) -> (0 alone : RunsAlone change) -> Transaction ev
 
 public export
-changesOf : Transaction lockEv -> List (DdlChange lockEv)
+changesOf : Transaction ev -> List (DdlChange ev)
 changesOf (InOne cs _) = neToList cs
 changesOf (Alone c _) = [c]
 
 ||| Whether changes may share one transaction: each runs in one, or the ones that must run alone.
 public export
-data Placement : List (DdlChange lockEv) -> Type where
+data Placement : List (DdlChange ev) -> Type where
   AllInTransaction : (0 inTx : All RunsInTransaction cs) -> Placement cs
-  SomeRunAlone : {0 cs : List (DdlChange lockEv)} -> NonEmpty (DdlChange lockEv) -> Placement cs
+  SomeRunAlone : {0 cs : List (DdlChange ev)} -> NonEmpty (DdlChange ev) -> Placement cs
 
 ||| Decide where changes may run, by each one's transaction mode.
 export
-placement : (cs : List (DdlChange lockEv)) -> Placement cs
+placement : (cs : List (DdlChange ev)) -> Placement cs
 placement [] = AllInTransaction []
 placement (c :: cs) with ((axiomOf (opKindOf c)).txMode) proof eq
   _ | InTransaction = case placement cs of
@@ -538,14 +538,14 @@ placement (c :: cs) with ((axiomOf (opKindOf c)).txMode) proof eq
 
 ||| One change as the transaction it runs as: in one, or alone where it must.
 public export
-ownTransaction : DdlChange lockEv -> Transaction lockEv
+ownTransaction : DdlChange ev -> Transaction ev
 ownTransaction c with ((axiomOf (opKindOf c)).txMode) proof eq
   _ | InTransaction = InOne (MkNonEmpty c []) [eq]
   _ | OutsideTransaction = Alone c eq
 
 ||| Changes as one transaction (none for none), each one that may run in one.
 public export
-oneTransaction : (cs : List (DdlChange lockEv)) -> (0 inTx : All RunsInTransaction cs) -> List (Transaction lockEv)
+oneTransaction : (cs : List (DdlChange ev)) -> (0 inTx : All RunsInTransaction cs) -> List (Transaction ev)
 oneTransaction [] _ = []
 oneTransaction (c :: cs) inTx = [InOne (MkNonEmpty c cs) inTx]
 
@@ -559,14 +559,14 @@ record Walk where
   after   : Prefix
 
 public export
-walk : List ObjKey -> Prefix -> List (DdlChange lockEv) -> Walk
+walk : List ObjKey -> Prefix -> List (DdlChange ev) -> Walk
 walk _ p [] = MkWalk (MkVerdict [] quiet) p
 walk created p (c :: rest) =
   let w = walk (withCreated c created) (advance p c) rest in
   MkWalk (alongside (statementVerdict created p c) w.verdict) w.after
 
 public export
-planWalk : Prefix -> List (Transaction lockEv) -> List Unsafety
+planWalk : Prefix -> List (Transaction ev) -> List Unsafety
 planWalk _ [] = []
 planWalk p (t :: ts) =
   let w = walk [] p (changesOf t) in
@@ -579,7 +579,7 @@ planWalk p (t :: ts) =
 ||| Every lock and precondition failure of a plan's transactions, in order, given the previous snapshot's
 ||| stored foreign keys and the domains of the previous snapshot and the target.
 public export
-planFailures : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> List (Transaction lockEv)
+planFailures : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> List (Transaction ev)
             -> List Unsafety
 planFailures fks ds = planWalk (MkPrefix (concatMap storedFk fks) [] [] [] ds)
 
@@ -607,13 +607,13 @@ validatedKind (PendingOnDomain _ _) = ValidateDomainCheck
 
 -- What a change adds NOT VALID, and what it validates.
 public export
-addsPending : DdlChange lockEv -> List Pending
+addsPending : DdlChange ev -> List Pending
 addsPending (AddNotValid a) = [PendingOnTable a]
 addsPending (AlterDomainAddNotValid d c) = [PendingOnDomain d c.name]
 addsPending _ = []
 
 public export
-validates : DdlChange lockEv -> List Pending
+validates : DdlChange ev -> List Pending
 validates (ValidateConstraint a) = [PendingOnTable a]
 validates (AlterDomainValidate d n) = [PendingOnDomain d n]
 validates _ = []
@@ -622,7 +622,7 @@ validates _ = []
 ||| by its end, so new writes are enforced from the ADD's commit, the rows before are verified at the VALIDATE's, and
 ||| no plan leaves an installation holding a constraint a later plan would read as valid.
 public export
-validationWalk : (pending : List Pending) -> List (Transaction lockEv) -> List Unsafety
+validationWalk : (pending : List Pending) -> List (Transaction ev) -> List Unsafety
 validationWalk pending [] = map (LeftNotValid . leftKind) pending
 validationWalk pending (t :: ts) =
   let cs = changesOf t
@@ -633,20 +633,20 @@ validationWalk pending (t :: ts) =
   ++ validationWalk (added ++ filter (\a => not (any (\v => pendingKey a == pendingKey v) validated)) pending) ts
 
 public export
-validationFailures : List (Transaction lockEv) -> List Unsafety
+validationFailures : List (Transaction ev) -> List Unsafety
 validationFailures = validationWalk []
 
 ||| The proof term that a plan passes the gate: no lock or precondition failure given the previous
 ||| snapshot's foreign keys and the domains, and every NOT VALID constraint validated in a later transaction of it.
 ||| Its constructor is private: `decidePlan` is the one way to make it, under the erased DDL axiom.
 export
-data PlanSafe : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> List (Transaction lockEv)
+data PlanSafe : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> List (Transaction ev)
              -> Type where
   MkPlanSafe : (0 table : Holds AxDdlLockTable) -> (0 safe : planFailures fks ds txs ++ validationFailures txs = [])
             -> PlanSafe fks ds txs
 
 public export
-data PlanDecision : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> List (Transaction lockEv)
+data PlanDecision : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> List (Transaction ev)
                  -> Type where
   PlanPasses : (0 ev : PlanSafe fks ds txs) -> PlanDecision fks ds txs
   PlanFails  : (because : NonEmpty Unsafety) -> PlanDecision fks ds txs
@@ -654,7 +654,7 @@ data PlanDecision : (previousForeignKeys : List StoredObject) -> (domains : List
 ||| Decide the gate for a whole plan. O(changes x (effects x tables + live foreign keys + transactions' adds)).
 export
 decidePlan : (0 table : Holds AxDdlLockTable) -> (fks : List StoredObject) -> (ds : List ObjKey)
-          -> (txs : List (Transaction lockEv)) -> PlanDecision fks ds txs
+          -> (txs : List (Transaction ev)) -> PlanDecision fks ds txs
 decidePlan table fks ds txs with (planFailures fks ds txs ++ validationFailures txs) proof p
   _ | []        = PlanPasses (MkPlanSafe table p)
   _ | (f :: fs) = PlanFails (MkNonEmpty f fs)
