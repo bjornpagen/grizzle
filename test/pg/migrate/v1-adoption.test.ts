@@ -1,0 +1,339 @@
+/**
+ * V1 adopts an installation drafted before installation keys, holding data, in place, and is then at rest.
+ *
+ * Each case installs the QTI-shaped installation (v1-adoption.fixtures.ts) at a grizzle commit that drafted keyless
+ * snapshots (keylessPins: 2248ec04, PS-1280's pin, and 11b84f98, main's last before keys), by that commit's command line,
+ * under an allocated role prefix as PS-1280's is under `timeback`, populates it there, then repins: this grizzle's
+ * `generate` over the same committed directory, under the key its sealed record's root level names, which is the
+ * directory's name, every login renamed by a declared rename; then `check`, `migrate` and `drift`, which pass.
+ *
+ * - **In place.** Every schema, table, sequence, view and role the pin installed is the same PostgreSQL object after the
+ *   adoption, by OID, renamed or not: its owner is the same role by OID, every privilege it granted it still grants to
+ *   the same role by OID, every membership a role held it still holds, and every table holds the rows it held.
+ * - **A fresh installation's catalog.** The adopted installation's catalog, grants and published tables among it, is a
+ *   fresh installation's of the same model under another key at this grizzle, loaded with the same facts, and every
+ *   table's rows are that installation's (support.ts sameCatalog).
+ * - **At rest.** `migrate` run again applies nothing: no DDL command runs (a ddl_command_start event trigger records
+ *   none), the ledger holds the rows it held, and the catalog, every name, OID, owner, privilege and row, is unchanged.
+ * - **No ownership by directory.** A committed directory whose name is not the key its record's root names (the pin's
+ *   history copied under another key) is refused by `generate` naming both, and nothing changes: not the directory, not
+ *   the database.
+ *
+ * Oracle: PostgreSQL's catalog by OID before and after, and a fresh installation at this grizzle of the same model and
+ * facts.
+ */
+import { assert } from "@bjornpagen/testing/assert"
+import { element, finite } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
+import { type Case, property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect, FileSystem, Order, Record as Rec, String as Str } from "effect"
+import { fromEngine } from "#adapter/engine.ts"
+import { quoteIdent } from "#compiler/core/text.ts"
+import {
+	adoptedModel,
+	adoptedWorkspace,
+	installedAtPin,
+	letterKey,
+	type KeylessPin,
+	keylessPins,
+	loginRenames,
+	type Population,
+	populations,
+	ran,
+	ranOk,
+	rolesLedBy,
+	rowsOf,
+	schemasOf,
+	standing,
+	type Standing,
+	timebackLogins
+} from "#test/pg/migrate/v1-adoption.fixtures.ts"
+import { repoRoot } from "#test/support/files.ts"
+import { generatedDrafting } from "#test/support/install-migrate.ts"
+import { parsedKey } from "#test/support/kernel/key.ts"
+import { fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
+import { factStatements } from "#test/support/oracle/install/load.ts"
+import { transaction } from "#test/support/oracle/install/transaction.ts"
+import { sameCatalog } from "#test/support/pg/migrate/support.ts"
+import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
+
+/** How a case meets V1 after the pin installed its installation. */
+const paths = [
+	"adopted, then migrated again at rest",
+	"a directory not named by its record's root, refused"
+] as const
+
+type AdoptionPath = (typeof paths)[number]
+
+type AdoptionFeature = KeylessPin | Population | AdoptionPath
+
+/** The facts a fresh installation is loaded with: the population, by relation. */
+const factsOf = (population: Population) => ({
+	Item: Arr.map(rowsOf[population].items, (i) => ({ ...i })),
+	Note: Arr.map(rowsOf[population].notes, (n) => ({ ...n }))
+})
+
+/** This grizzle's plan of the model under `key` (adoptedModel), drafted from nothing. */
+const planOf = (key: string) => {
+	const { schema, logins } = adoptedModel(key)
+	return Effect.map(
+		generatedDrafting(
+			{ schema, logins, declarations: noDeclarations },
+			{ key: parsedKey(key), previous: fromEmpty, step: 1 }
+		),
+		(drafted) => drafted.plan
+	)
+}
+
+/**
+ * Each object the pin installed (`before`), by OID, found in `after` with the same owner, every grant it held still
+ * held, and the same rows: the adoption carried it in place.
+ */
+const carriedInPlace = (before: Standing, after: Standing) => {
+	const afterByOid = new Map(Arr.map(after.held, (h) => [h.oid, h] as const))
+	for (const b of before.held) {
+		const a = afterByOid.get(b.oid)
+		assert.ok(
+			a !== undefined,
+			`${b.kind} ${b.name} (OID ${b.oid}) is the same object after the adoption`
+		)
+		assert.equal(a.owner, b.owner, `${b.kind} ${b.name} keeps its owner, by OID`)
+		const grants = new Set(Str.split(a.grants, ","))
+		for (const g of Arr.filter(Str.split(b.grants, ","), Str.isNonEmpty)) {
+			assert.ok(
+				grants.has(g),
+				`${b.kind} ${b.name} still grants ${g} (grantee OID:privilege:grantable)`
+			)
+		}
+	}
+	assert.deepEqual(
+		Arr.filter(after.rows, ([oid]) => Arr.some(before.rows, ([o]) => o === oid)),
+		before.rows,
+		"every table the pin installed holds the rows it held"
+	)
+}
+
+/** The ledger's rows of the installation of `key`, every column as text, sorted: what a migrate at rest leaves alone. */
+const ledgerOf = (key: string) =>
+	Effect.gen(function* () {
+		const substrate = yield* Substrate
+		const tables = yield* substrate.admin.queryValues(
+			`SELECT c.oid::pg_catalog.regclass::pg_catalog.text FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relkind = 'r' AND c.relname LIKE '%ledger%' ORDER BY 1`,
+			[`__grizzle_${key}`]
+		)
+		assert.ok(tables.length > 0, `the ledger of ${key} stands in __grizzle_${key}`)
+		return yield* Effect.forEach(tables, ([table]) =>
+			Effect.map(
+				substrate.admin.query(`SELECT t::pg_catalog.text AS row FROM ${String(table)} AS t`, []),
+				(read) =>
+					[
+						String(table),
+						Arr.sort(
+							Arr.map(read.rows, (r) => String(r["row"])),
+							Order.String
+						)
+					] as const
+			)
+		)
+	})
+
+/** Records every DDL command started in the database from now (ddlSeen reads them), by a ddl_command_start event
+ * trigger of the superuser's, outside the installation. */
+const observeDdl = Effect.gen(function* () {
+	const substrate = yield* Substrate
+	yield* substrate.admin.query("CREATE SCHEMA ddl_observer", [])
+	yield* substrate.admin.query("CREATE TABLE ddl_observer.seen (tag pg_catalog.text NOT NULL)", [])
+	yield* substrate.admin.query(
+		"CREATE FUNCTION ddl_observer.seen() RETURNS pg_catalog.event_trigger LANGUAGE plpgsql AS $$BEGIN INSERT INTO ddl_observer.seen VALUES (tg_tag); END$$",
+		[]
+	)
+	yield* substrate.admin.query(
+		"CREATE EVENT TRIGGER ddl_observer ON ddl_command_start EXECUTE FUNCTION ddl_observer.seen()",
+		[]
+	)
+})
+
+/** The DDL commands observeDdl recorded, by their tags. */
+const ddlSeen = Effect.gen(function* () {
+	const substrate = yield* Substrate
+	const rows = yield* substrate.admin.queryValues(
+		"SELECT tag FROM ddl_observer.seen ORDER BY 1",
+		[]
+	)
+	return Arr.map(rows, (r) => String(r[0]))
+})
+
+const adoptionCase = (
+	pin: KeylessPin,
+	population: Population,
+	path: AdoptionPath,
+	c: Case<AdoptionFeature>
+) =>
+	Effect.gen(function* () {
+		c.note(pin)
+		c.note(population)
+		c.note(path)
+		const substrate = yield* Substrate
+		const fs = yield* FileSystem.FileSystem
+		const caFile = substrate.cluster.tls.caFile
+		const old = yield* installedAtPin(pin, population)
+		const committed = `${old.workspace}/migrations/${old.key}`
+		const oldRoles = yield* rolesLedBy(old.prefix)
+		for (const name of Arr.flatMap(timebackLogins, (l) => [l.before, l.role])) {
+			assert.ok(
+				Arr.contains(oldRoles, `${old.prefix}__lists__${name}`),
+				`the pin installed ${name} under the prefix: ${Arr.join(oldRoles, ", ")}`
+			)
+		}
+		const oldSchemas = yield* schemasOf(old.key)
+		const before = yield* standing(oldSchemas, oldRoles)
+
+		if (path === "a directory not named by its record's root, refused") {
+			const other = yield* letterKey("stray")
+			const ws = yield* adoptedWorkspace(other, { kind: "empty" })
+			yield* fs.makeDirectory(`${ws}/migrations`, { recursive: true })
+			yield* fs.copy(committed, `${ws}/migrations/${other}`)
+			const refused = yield* ran(repoRoot, ws, ["generate", ...loginRenames], caFile)
+			const said = `${refused.stderr}${refused.stdout}`
+			assert.notEqual(
+				refused.status,
+				0,
+				`generate refuses a directory its record's root does not name: ${said}`
+			)
+			assert.ok(
+				Str.includes(old.key)(said) && Str.includes(other)(said),
+				`the refusal names the record's root ${old.key} and the directory ${other}: ${said}`
+			)
+			assert.ok(
+				!Str.includes("undefined")(said),
+				`the refusal is typed, never of an undefined key: ${said}`
+			)
+			const left = yield* fs.readDirectory(`${ws}/migrations/${other}`)
+			const committedEntries = yield* fs.readDirectory(committed)
+			assertThat(left, multisetOf(committedEntries), "generate wrote nothing")
+			const schemasNow = yield* schemasOf(old.key)
+			const now = yield* standing(schemasNow, oldRoles)
+			assert.deepEqual(now, before, "nothing in the database changed")
+			return
+		}
+
+		const ws = yield* adoptedWorkspace(old.key, {
+			kind: "copied",
+			from: `${old.workspace}/migrations`
+		})
+		const copied = yield* fs.readDirectory(`${ws}/migrations`)
+		const pinned = yield* fs.readDirectory(`${old.workspace}/migrations`)
+		assert.deepEqual(
+			copied,
+			pinned,
+			"the pin's committed history stands in V1's workspace as the pin committed it"
+		)
+		assert.deepEqual(
+			copied,
+			[old.key],
+			"the pin committed its history under its root's schema, which is the key its record names"
+		)
+		yield* ranOk(repoRoot, ws, ["generate", ...loginRenames], "adopting", caFile)
+		for (const command of ["check", "migrate", "drift"]) {
+			yield* ranOk(repoRoot, ws, [command], "adopting", caFile)
+		}
+		const prefixed = yield* rolesLedBy(old.prefix)
+		const keyed = yield* rolesLedBy(old.key)
+		const newRoles = Arr.dedupe([...prefixed, ...keyed])
+		const newSchemas = yield* schemasOf(old.key)
+		const after = yield* standing(newSchemas, newRoles)
+		carriedInPlace(before, after)
+		for (const login of timebackLogins) {
+			assert.ok(
+				Arr.some(after.held, (h) => h.kind === "role" && Str.endsWith(`__${login.after}`)(h.name)),
+				`the login ${login.before} stands renamed to ${login.after}: ${Arr.join(newRoles, ", ")}`
+			)
+		}
+
+		const adoptedPlan = yield* planOf(old.key)
+		const freshKey = yield* letterKey("fresh")
+		const freshWs = yield* adoptedWorkspace(freshKey, { kind: "empty" })
+		yield* ranOk(repoRoot, freshWs, ["generate"], "fresh", caFile)
+		yield* ranOk(repoRoot, freshWs, ["migrate"], "fresh", caFile)
+		const freshPlan = yield* planOf(freshKey)
+		yield* Effect.flatMap(
+			fromEngine(factStatements(freshPlan, factsOf(population))),
+			(statements) => transaction(substrate.admin, statements)
+		)
+		yield* sameCatalog(adoptedPlan.installation, freshPlan.installation, "adopted")
+		const rowsOfPlan = (plan: typeof adoptedPlan) =>
+			Effect.forEach(Rec.values(plan.tables), (table) =>
+				Effect.map(
+					substrate.admin.query(
+						`SELECT t::pg_catalog.text AS row FROM ${quoteIdent(table.name.schema)}.${quoteIdent(table.name.name)} t`,
+						[]
+					),
+					(read) =>
+						[
+							table.relation,
+							Arr.sort(
+								Arr.map(read.rows, (r) => String(r["row"])),
+								Order.String
+							)
+						] as const
+				)
+			)
+		const adoptedRows = yield* rowsOfPlan(adoptedPlan)
+		const freshRows = yield* rowsOfPlan(freshPlan)
+		assert.deepEqual(adoptedRows, freshRows, "every table's rows are the fresh installation's")
+
+		const ledger = yield* ledgerOf(old.key)
+		const settled = yield* standing(newSchemas, newRoles)
+		yield* observeDdl
+		const again = yield* ranOk(repoRoot, ws, ["migrate"], "at rest", caFile)
+		const seen = yield* ddlSeen
+		assert.deepEqual(seen, [], `a migrate at rest runs no DDL: ${again.stdout}`)
+		const ledgerAgain = yield* ledgerOf(old.key)
+		assert.deepEqual(ledgerAgain, ledger, "a migrate at rest records nothing")
+		const schemasAgain = yield* schemasOf(old.key)
+		const rested = yield* standing(schemasAgain, newRoles)
+		assert.deepEqual(
+			rested,
+			settled,
+			"a migrate at rest changes no name, object, owner, privilege or row"
+		)
+		yield* ranOk(repoRoot, ws, ["drift"], "at rest", caFile)
+	}).pipe(Effect.scoped)
+
+/** V1 adopts an installation drafted before keys, holding data, in place, to a fresh installation's catalog and rows,
+ * and is then at rest; a directory its record's root does not name is refused. */
+export const v1AdoptsAKeylessInstallationHoldingDataInPlaceToAFreshInstallationsCatalogAndIsThenAtRest =
+	property.exhaust(
+		finite((source) => ({
+			pin: source.draw(element(keylessPins)),
+			population: source.draw(element(populations)),
+			path: source.draw(element(paths))
+		})),
+		{
+			needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
+			situations: [...keylessPins, ...populations, ...paths],
+			box: "an installation at 2248ec04 or 11b84f98, empty or holding rows in every level, adopted then migrated at rest, or committed under a directory its record's root does not name",
+			check:
+				({ caseSubstrate }, c: Case<AdoptionFeature>) =>
+				({
+					pin,
+					population,
+					path
+				}: {
+					readonly pin: KeylessPin
+					readonly population: Population
+					readonly path: AdoptionPath
+				}) =>
+					Effect.provideServiceEffect(
+						adoptionCase(pin, population, path, c),
+						Substrate,
+						Effect.map(caseSubstrate, (taken) => taken.substrate)
+					),
+			oracle: {
+				kind: "postgresql",
+				name: "PostgreSQL's catalog by OID before and after, and a fresh installation at this grizzle of the same model and facts"
+			},
+			kept: [],
+			kills: []
+		}
+	)
