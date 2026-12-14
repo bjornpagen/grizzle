@@ -337,7 +337,7 @@ record Carry (0 a, b : Evidence) where
 export
 carryAdvised : (0 c : Carry a b) -> Advised a q -> Advised b q
 carryAdvised c (Planned adv by) = Planned adv (c.advice by)
-carryAdvised _ (Internal root only) = Internal root only
+carryAdvised _ (Internal only) = Internal only
 
 carryCheck : (0 c : Carry a b) -> CheckSpec a ar -> CheckSpec b ar
 carryCheck c (MkCheckSpec st k key v adv) = MkCheckSpec st k key v (carryAdvised c adv)
