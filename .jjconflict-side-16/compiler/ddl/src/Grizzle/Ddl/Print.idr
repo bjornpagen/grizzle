@@ -294,6 +294,8 @@ functionStatements create sig owner callers =
 sourceWords : FnSource -> (String, String)
 sourceWords (SqlSource b)                      = ("sql", printBody b)
 sourceWords (GuardedSource g)                  = ("plpgsql", printGuardedRead g)
+sourceWords (GuardedWriteSource w g)           = ("plpgsql", printGuardedWrite (StmtInsert w) g)
+sourceWords (MovedSource u x)                  = ("plpgsql", printMoved (StmtUpdate u) x)
 sourceWords (DeclaredBody PlPgSqlLanguage t _) = ("plpgsql", t)
 sourceWords (DeclaredBody SqlLanguage t _)     = ("sql", t)
 

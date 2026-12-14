@@ -772,15 +772,32 @@ dollarTag b = go (S (length b)) 0
     -- ending in `$g` would close at `$g$`'s second character).
     go (S k) n = let t = tagOf n in if isInfixOf t (b ++ substr 0 (minus (length t) 1) t) then go k (S n) else t
 
+-- An installation function's RAISE of one refusal: its SQLSTATE, its constraint and its message, from the one value.
+printRaise : InternalRaise -> String
+printRaise x =
+  "RAISE EXCEPTION USING ERRCODE = " ++ printTextLiteral (raiseSqlstate x) ++ ", CONSTRAINT = "
+    ++ printTextLiteral (identText (spell (Fixed (raiseConstraint x)))) ++ ", MESSAGE = " ++ printTextLiteral (raiseMessage x) ++ ";"
+
+guardText : RaiseUnless -> String
+guardText g =
+  line ("IF NOT EXISTS (" ++ printSelect g.query ++ ") THEN") ++ line ("\t" ++ printRaise g.raise) ++ line "END IF;"
+
 ||| A guarded read's PL/pgSQL body, `BEGIN … END`: each guard's IF NOT EXISTS … RAISE, then the RETURN.
 export
 printGuardedRead : GuardedRead -> String
 printGuardedRead (MkGuardedRead gs r) =
-  "BEGIN\n" ++ concatMap guard gs ++ line ("RETURN " ++ printExpr r ++ ";") ++ "END"
-  where
-    guard : RaiseUnless -> String
-    guard g =
-      line ("IF NOT EXISTS (" ++ printSelect g.query ++ ") THEN")
-        ++ line ("\tRAISE EXCEPTION USING ERRCODE = " ++ printTextLiteral g.code.code ++ ", CONSTRAINT = "
-                 ++ printTextLiteral (identText g.constraint) ++ ", MESSAGE = " ++ printTextLiteral g.message ++ ";")
-        ++ line "END IF;"
+  "BEGIN\n" ++ concatMap guardText gs ++ line ("RETURN " ++ printExpr r ++ ";") ++ "END"
+
+||| A guarded write's PL/pgSQL body: the write first, then each guard (a later statement, its own snapshot), then the
+||| RETURN.
+export
+printGuardedWrite : SqlStmt -> GuardedRead -> String
+printGuardedWrite w (MkGuardedRead gs r) =
+  "BEGIN\n" ++ line (printSql w ++ ";") ++ concatMap guardText gs ++ line ("RETURN " ++ printExpr r ++ ";") ++ "END"
+
+||| A moving update's PL/pgSQL body: the update, then its refusal when it moved no row, then RETURN true.
+export
+printMoved : SqlStmt -> InternalRaise -> String
+printMoved u x =
+  "BEGIN\n" ++ line (printSql u ++ ";") ++ line "IF NOT FOUND THEN" ++ line ("\t" ++ printRaise x) ++ line "END IF;"
+    ++ line "RETURN true;" ++ "END"

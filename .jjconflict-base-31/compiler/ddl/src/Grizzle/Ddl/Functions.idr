@@ -49,30 +49,40 @@ writeAccessor a ws = DbFunction (mintWriteAccessor a.name a.domain a.body ws)
 
 -- Installation functions --------------------------------------------------------------------------------------------
 
--- The functions a login calls itself. PostgreSQL checks EXECUTE when it plans and initializes a statement, so the
--- prologue's fence is the login's to execute (its set_config('role', ...) takes effect later); the others run as the
--- login outside the prologue. No grizzle role calls them.
+-- The installation's own functions (Migrate.AdminFunctions specifies each body). PostgreSQL checks EXECUTE when it plans
+-- and initializes a statement, so the prologue's fence is the login's to execute (its set_config('role', ...) takes
+-- effect later); the other login functions run as the login outside the prologue; `transition` is `grizzle migrate`'s
+-- alone. No grizzle role calls them.
 public export
-data AdminFn = Fence | Diagnose | Handshake | CacheProbeBump | LeaseBinding | RecordPlanVerdict
+data AdminFn = Fence | Diagnose | Handshake | CacheProbeBump | LeaseBinding | RecordPlanVerdict | Transition
 
 -- Each function's body shape, fixed by the function: a read is a SELECT (STABLE), a write any statement (VOLATILE), the
--- fence a guarded PL/pgSQL read (STABLE), the one that refuses a call whose contract no ready installation serves.
+-- fence a guarded PL/pgSQL read (STABLE), the lease a guarded write (its insert, then the fence's guard), the transition
+-- a move (refused when no row moved).
 public export
 AdminBodyOf : AdminFn -> Type
 AdminBodyOf Fence             = GuardedRead
 AdminBodyOf Diagnose          = SelectStmt
 AdminBodyOf Handshake         = SelectStmt
 AdminBodyOf CacheProbeBump    = SqlBody
-AdminBodyOf LeaseBinding      = SqlBody
+AdminBodyOf LeaseBinding      = (InsertStmt, GuardedRead)
 AdminBodyOf RecordPlanVerdict = SqlBody
+AdminBodyOf Transition        = (UpdateStmt, InternalRaise)
 
 adminBody : (fn : AdminFn) -> AdminBodyOf fn -> AdminBody
-adminBody Fence             g = AdminGuarded g
-adminBody Diagnose          q = AdminRead q
-adminBody Handshake         q = AdminRead q
-adminBody CacheProbeBump    b = AdminWrite b
-adminBody LeaseBinding      b = AdminWrite b
-adminBody RecordPlanVerdict b = AdminWrite b
+adminBody Fence             g      = AdminGuarded g
+adminBody Diagnose          q      = AdminRead q
+adminBody Handshake         q      = AdminRead q
+adminBody CacheProbeBump    b      = AdminWrite b
+adminBody LeaseBinding      (w, g) = AdminGuardedWrite w g
+adminBody RecordPlanVerdict b      = AdminWrite b
+adminBody Transition        (u, x) = AdminMoved u x
+
+||| Whether logins call the function: every one but the transition, which `grizzle migrate` alone calls.
+public export
+loginCalls : AdminFn -> Bool
+loginCalls Transition = False
+loginCalls _          = True
 
 public export
 record AdminSpec where
@@ -84,11 +94,11 @@ record AdminSpec where
   0 argsFit : (length params + outColumns result <= 100) = True
   body      : AdminBodyOf fn
 
-||| An installation function's object, owned by the internals role, callable by every login.
+||| An installation function's object, owned by the internals role, callable by every login when logins call it.
 export
 adminFunction : RoleRef InternalsRole -> List (RoleRef LoginRole) -> AdminSpec -> DbObject lockEv
 adminFunction owner logins a =
-  DbFunction (mintAdmin a.name a.params a.result a.argsFit owner (adminBody a.fn a.body) logins)
+  DbFunction (mintAdmin a.name a.params a.result a.argsFit owner (adminBody a.fn a.body) (if loginCalls a.fn then logins else []))
 
 -- Declared functions -------------------------------------------------------------------------------------------------
 

@@ -1,0 +1,149 @@
+module Grizzle.Ddl.Function
+
+-- Function objects: minted only here (private constructors), so a function's owner, callers and volatility follow
+-- from its kind, and a write or apply function exists only from its FnSpec at the installation's lock proof type.
+
+import Data.List
+import Data.List1
+import Grizzle.Base.Prelude
+import Grizzle.PgAxiom
+import Grizzle.Types
+import Grizzle.Sql.Ast
+import Grizzle.Sql.PlPgSql
+import Grizzle.Name
+import Grizzle.Ddl.Role
+
+%default total
+
+public export
+record CompositeField where
+  constructor MkCompositeField
+  name : SqlIdent
+  type : SqlType
+
+-- Functions ---------------------------------------------------------------------------------------------------------
+
+public export
+data FnLanguage = PlPgSqlLanguage | SqlLanguage
+
+public export
+data FnResult : Type where
+  ResultVoid  : FnResult
+  ResultType  : SqlType -> FnResult
+  ResultSetOf : QualIdent -> FnResult
+  ResultTable : NonEmpty CompositeField -> FnResult
+
+public export
+data Volatility = Volatile | Stable | Immutable
+
+-- RETURNS TABLE's columns are OUT parameters: they count against FUNC_MAX_ARGS with the inputs.
+public export
+outColumns : FnResult -> Nat
+outColumns (ResultTable fs) = neLength fs
+outColumns _                = 0
+
+-- A function other than a write or apply function: its body is SQL, a guarded PL/pgSQL read, or its author's
+-- declared text.
+public export
+data FnSource : Type where
+  SqlSource    : SqlBody -> FnSource
+  ||| An installation function that may refuse its call: PL/pgSQL, its guards then its result (Sql.PlPgSql).
+  GuardedSource : GuardedRead -> FnSource
+  ||| PL/pgSQL: a write first, then its guards in a later snapshot, then its result.
+  GuardedWriteSource : InsertStmt -> GuardedRead -> FnSource
+  ||| PL/pgSQL: an update, refused when it moved no row, then true.
+  MovedSource : UpdateStmt -> InternalRaise -> FnSource
+  DeclaredBody : FnLanguage -> (text : String) -> (0 noNul : hasNul text = False) -> FnSource
+
+public export
+data FnSecurity : Type where
+  DefinerOwnedBy : SqlIdent -> FnSecurity
+  Invoker        : FnSecurity
+
+-- Minted only below (the constructor is private), so its owner, callers and volatility follow from its kind.
+export
+data FunctionObj : Type where
+  MkFunctionObj : (name : QualIdent) -> (params : List FnParam) -> (result : FnResult)
+               -> (0 argsFit : (length params + outColumns result <= 100) = True) -> Volatility -> FnSecurity
+               -> FnSource -> (callers : List SqlIdent) -> FunctionObj
+
+export fnName : FunctionObj -> QualIdent
+fnName (MkFunctionObj n _ _ _ _ _ _ _) = n
+export fnParams : FunctionObj -> List FnParam
+fnParams (MkFunctionObj _ ps _ _ _ _ _ _) = ps
+export fnResult : FunctionObj -> FnResult
+fnResult (MkFunctionObj _ _ r _ _ _ _ _) = r
+export fnVolatility : FunctionObj -> Volatility
+fnVolatility (MkFunctionObj _ _ _ _ v _ _ _) = v
+export fnSecurity : FunctionObj -> FnSecurity
+fnSecurity (MkFunctionObj _ _ _ _ _ sec _ _) = sec
+export fnSource : FunctionObj -> FnSource
+fnSource (MkFunctionObj _ _ _ _ _ _ src _) = src
+export fnCallers : FunctionObj -> List SqlIdent
+fnCallers (MkFunctionObj _ _ _ _ _ _ _ cs) = cs
+
+||| A claims accessor: a STABLE SQL function of no arguments, SECURITY INVOKER with no proconfig (so PostgreSQL
+||| inlines it into policy quals), its result the claim's NOT NULL domain, callable by its claims side's roles only.
+export
+mintReadAccessor : (name : QualIdent) -> (domain : QualIdent) -> SelectStmt -> List (RoleRef ReadRole) -> FunctionObj
+mintReadAccessor n d q rs = MkFunctionObj n [] (ResultType (TyNamed d)) Refl Stable Invoker (SqlSource (BodySelect q)) (map roleIdent rs)
+
+export
+mintWriteAccessor : (name : QualIdent) -> (domain : QualIdent) -> SelectStmt -> List (RoleRef WriterRole) -> FunctionObj
+mintWriteAccessor n d q ws = MkFunctionObj n [] (ResultType (TyNamed d)) Refl Stable Invoker (SqlSource (BodySelect q)) (map roleIdent ws)
+
+-- An installation function's body: a read is STABLE, a write VOLATILE (PostgreSQL refuses DML in a non-volatile one),
+-- a guarded read STABLE PL/pgSQL (it reads, then refuses or answers), a guarded write VOLATILE PL/pgSQL (it writes, then
+-- refuses, its write rolled back with its call, or answers), a move VOLATILE PL/pgSQL (it updates, then refuses when no
+-- row moved).
+public export
+data AdminBody
+  = AdminRead SelectStmt | AdminWrite SqlBody | AdminGuarded GuardedRead | AdminGuardedWrite InsertStmt GuardedRead
+  | AdminMoved UpdateStmt InternalRaise
+
+||| An installation function a login calls itself: SECURITY DEFINER owned by the internals role, callable by logins.
+export
+mintAdmin : (n : QualIdent) -> (ps : List FnParam) -> (r : FnResult) -> (0 _ : (length ps + outColumns r <= 100) = True)
+         -> RoleRef InternalsRole -> AdminBody -> List (RoleRef LoginRole) -> FunctionObj
+mintAdmin n ps r fits owner (AdminRead q) ls =
+  MkFunctionObj n ps r fits Stable (DefinerOwnedBy (roleIdent owner)) (SqlSource (BodySelect q)) (map roleIdent ls)
+mintAdmin n ps r fits owner (AdminWrite b) ls =
+  MkFunctionObj n ps r fits Volatile (DefinerOwnedBy (roleIdent owner)) (SqlSource b) (map roleIdent ls)
+mintAdmin n ps r fits owner (AdminGuarded g) ls =
+  MkFunctionObj n ps r fits Stable (DefinerOwnedBy (roleIdent owner)) (GuardedSource g) (map roleIdent ls)
+mintAdmin n ps r fits owner (AdminGuardedWrite w g) ls =
+  MkFunctionObj n ps r fits Volatile (DefinerOwnedBy (roleIdent owner)) (GuardedWriteSource w g) (map roleIdent ls)
+mintAdmin n ps r fits owner (AdminMoved u x) ls =
+  MkFunctionObj n ps r fits Volatile (DefinerOwnedBy (roleIdent owner)) (MovedSource u x) (map roleIdent ls)
+
+-- A declared function is never VOLATILE: it can read, never write, so a program or policy calling it adds no effect.
+public export
+data DeclaredVolatility = DeclaredStable | DeclaredImmutable
+
+||| A schema's declared function: its author's body, run as its caller (every read and writer role).
+export
+mintDeclared : (n : QualIdent) -> (ps : List FnParam) -> (r : FnResult) -> (0 _ : (length ps + outColumns r <= 100) = True)
+            -> DeclaredVolatility -> FnLanguage -> (text : String) -> (0 _ : hasNul text = False)
+            -> List (RoleRef ReadRole) -> List (RoleRef WriterRole) -> FunctionObj
+mintDeclared n ps r fits v lang text ok rs ws =
+  MkFunctionObj n ps r fits (case v of { DeclaredStable => Stable; DeclaredImmutable => Immutable }) Invoker
+    (DeclaredBody lang text ok) (map roleIdent rs ++ map roleIdent ws)
+
+-- A write (w_) or apply (a_) function: SECURITY DEFINER owned by its grizzle role's writer role, VOLATILE PL/pgSQL,
+-- callable by that role's read role alone, its body Lower.Write's at the installation's lock proof type.
+export
+data WriteFunctionObj : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
+  MkWriteFunctionObj : FnSpec lockEv -> RoleRef WriterRole -> RoleRef ReadRole -> WriteFunctionObj lockEv
+
+||| The only way to a write or apply function's object: from its spec, its writer role and its read role.
+export
+mintWriteFunction : FnSpec lockEv -> RoleRef WriterRole -> RoleRef ReadRole -> WriteFunctionObj lockEv
+mintWriteFunction = MkWriteFunctionObj
+
+export writeSpec : WriteFunctionObj lockEv -> FnSpec lockEv
+writeSpec (MkWriteFunctionObj sp _ _) = sp
+export writeOwner : WriteFunctionObj lockEv -> SqlIdent
+writeOwner (MkWriteFunctionObj _ o _) = roleIdent o
+export writeCaller : WriteFunctionObj lockEv -> SqlIdent
+writeCaller (MkWriteFunctionObj _ _ c) = roleIdent c
+

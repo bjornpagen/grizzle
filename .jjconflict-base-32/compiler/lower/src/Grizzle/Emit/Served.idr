@@ -1,0 +1,69 @@
+||| An installation's served files: each login's `served/<name>.json`, the data half of its generated module (its login
+||| and its programs, the statements and refusals the runtime and the edge serve), printed from the one lowering's values
+||| (Emit.Codecs' LoginSpec and ProgramSpec), never from a second program representation.
+module Grizzle.Emit.Served
+
+import Data.List
+import Data.List1
+import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
+import Grizzle.Types
+import Grizzle.Json
+import Grizzle.Name
+import Grizzle.Program
+import Grizzle.Emit.Contract
+import Grizzle.Emit.Codecs
+
+%default total
+
+jstr : String -> Json
+jstr = JString
+
+prepared : PreparedSpec k root -> Json
+prepared sp = JObject [("statement", statementJson sp.statement)]
+
+cardinalityJson : Cardinality -> Json
+cardinalityJson One = jstr "One"
+cardinalityJson Many = jstr "Many"
+
+formJson : PageSpec k -> Json
+formJson (KeysetSpec f a _) = JObject [("tag", jstr "Keyset"), ("first", prepared f), ("after", prepared a)]
+formJson (BidirectionalSpec f a l b _) =
+  JObject [("tag", jstr "Bidirectional"), ("first", prepared f), ("after", prepared a), ("last", prepared l), ("before", prepared b)]
+formJson (PositionedSpec at _ _ _) = JObject [("tag", jstr "Positioned"), ("at", prepared at)]
+
+violatingJson : ViolatingSpec k -> Json
+violatingJson ViolatingFromDetail = JObject [("tag", jstr "Detail")]
+violatingJson (ViolatingFromRead sp) = JObject [("tag", jstr "Read"), ("prepared", prepared sp)]
+
+refusalJson : RefusalSpec k -> Json
+refusalJson r =
+  JObject [ ("sqlstate", jstr r.sqlstate), ("constraint", jstr r.constraintName), ("id", jstr r.constraintId)
+          , ("key", JArray (map (jstr . fst) (forget r.key))), ("violating", violatingJson r.violating) ]
+
+stagingTableJson : CopySpec k -> Json
+stagingTableJson c = JObject [("copy", jstr (copyText c.table)), ("columns", stagingColumnsJson c.table)]
+
+header : String -> ProgramSpec -> List (String, Json)
+header tag p = [("tag", jstr tag), ("name", jstr (exportName p)), ("roles", JArray (map jstr (mapKeys p.roles)))]
+
+||| A program's served JSON, by its case: a read's statement and cardinality, a page's statements, a write's calls (one a
+||| role) and refusals, a load's staging tables, calls and refusals.
+export
+programJson : ProgramSpec -> Json
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (ReadCase card sp) _) =
+  JObject (header "Read" p ++ [("prepared", prepared sp), ("cardinality", cardinalityJson card)])
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (PageCase f) _) = JObject (header "Page" p ++ [("form", formJson f)])
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (WriteCase rs) calls) =
+  JObject (header "Write" p ++ [ ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
+                               , ("refusals", JArray (map refusalJson rs)) ])
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (LoadCase cs rs) calls) =
+  JObject (header "Load" p ++ [ ("stagingTables", JArray (map stagingTableJson (forget cs)))
+                              , ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
+                              , ("refusals", JArray (map refusalJson rs)) ])
+
+||| An installation's served files, one a login: its declared name (the file `served/<name>.json`) and its JSON, its
+||| login (Emit.Contract.loginJson, the members the module prints) and the programs it serves.
+export
+servedFiles : List (LoginSpec, List ProgramSpec) -> List (String, Json)
+servedFiles = map (\(l, ps) => (loginExport l, JObject [("login", loginJson l.login), ("programs", JArray (map programJson ps))]))

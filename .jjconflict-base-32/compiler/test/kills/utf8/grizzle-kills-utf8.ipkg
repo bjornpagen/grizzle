@@ -1,0 +1,10 @@
+package grizzle-kills-utf8
+
+-- Lane KILLS' independent observer of the byte boundary's UTF-8 decoder (Base.Bytes utf8Decode, which
+-- Json.readCanonical runs first on every request the engine reads), run by compiler/test/kills/observe.sh utf8.
+depends = grizzle-core
+opts = "--total"
+sourcedir = "src"
+main = Utf8Kill
+executable = grizzle-kills-utf8
+modules = Utf8Kill

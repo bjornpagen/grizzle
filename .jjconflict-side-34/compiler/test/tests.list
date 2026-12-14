@@ -1,0 +1,24 @@
+# The test packages of compiler/ that must stand, one per line: its manifest and how the gate holds it. `run`: its
+# executable is built and run from its own directory on every gate, and any exit but 0 fails the gate. `proved`: its
+# checks are propositions proved at compile time (Refl over public definitions), so building it is the check. `built`: a
+# tool beside the tests, which takes arguments a gate has none of: its executable is built, and not run. A
+# package listed here and missing fails the gate (delete a test package with its line); a package not listed is held by
+# its manifest (run when it builds an executable, proved otherwise).
+analysis/test/grizzle-access-test.ipkg run
+analysis/test/grizzle-analysis-test.ipkg run
+analysis/test/grizzle-bounds-test.ipkg run
+analysis/test/grizzle-delta-change-test.ipkg run
+analysis/test/grizzle-index-test.ipkg run
+analysis/test/grizzle-prover-test.ipkg run
+core/test/grizzle-core-desc-test.ipkg run
+core/test/grizzle-core-axioms.ipkg built
+ddl/test/grizzle-ddl-admin.ipkg run
+ddl/test/grizzle-ddl-test.ipkg run
+ddl/test/grizzle-ddl-tuple.ipkg built
+ir/test/grizzle-check-test.ipkg run
+ir/test/grizzle-ir-test.ipkg run
+ir/test/grizzle-logical-test.ipkg run
+lower/test/grizzle-lower-test.ipkg proved
+oracle/test/grizzle-oracle-test.ipkg run
+plan/test/grizzle-plan-search-test.ipkg run
+plan/test/grizzle-plan-test.ipkg run

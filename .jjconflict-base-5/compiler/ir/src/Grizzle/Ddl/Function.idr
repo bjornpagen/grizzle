@@ -49,6 +49,10 @@ data FnSource : Type where
   SqlSource    : SqlBody -> FnSource
   ||| An installation function that may refuse its call: PL/pgSQL, its guards then its result (Sql.PlPgSql).
   GuardedSource : GuardedRead -> FnSource
+  ||| PL/pgSQL: a write first, then its guards in a later snapshot, then its result.
+  GuardedWriteSource : InsertStmt -> GuardedRead -> FnSource
+  ||| PL/pgSQL: an update, refused when it moved no row, then true.
+  MovedSource : UpdateStmt -> InternalRaise -> FnSource
   DeclaredBody : FnLanguage -> (text : String) -> (0 noNul : hasNul text = False) -> FnSource
 
 public export
@@ -89,9 +93,13 @@ mintWriteAccessor : (name : QualIdent) -> (domain : QualIdent) -> SelectStmt -> 
 mintWriteAccessor n d q ws = MkFunctionObj n [] (ResultType (TyNamed d)) Refl Stable Invoker (SqlSource (BodySelect q)) (map roleIdent ws)
 
 -- An installation function's body: a read is STABLE, a write VOLATILE (PostgreSQL refuses DML in a non-volatile one),
--- a guarded read STABLE PL/pgSQL (it reads, then refuses or answers).
+-- a guarded read STABLE PL/pgSQL (it reads, then refuses or answers), a guarded write VOLATILE PL/pgSQL (it writes, then
+-- refuses, its write rolled back with its call, or answers), a move VOLATILE PL/pgSQL (it updates, then refuses when no
+-- row moved).
 public export
-data AdminBody = AdminRead SelectStmt | AdminWrite SqlBody | AdminGuarded GuardedRead
+data AdminBody
+  = AdminRead SelectStmt | AdminWrite SqlBody | AdminGuarded GuardedRead | AdminGuardedWrite InsertStmt GuardedRead
+  | AdminMoved UpdateStmt InternalRaise
 
 ||| An installation function a login calls itself: SECURITY DEFINER owned by the internals role, callable by logins.
 export
@@ -103,6 +111,10 @@ mintAdmin n ps r fits owner (AdminWrite b) ls =
   MkFunctionObj n ps r fits Volatile (DefinerOwnedBy (roleIdent owner)) (SqlSource b) (map roleIdent ls)
 mintAdmin n ps r fits owner (AdminGuarded g) ls =
   MkFunctionObj n ps r fits Stable (DefinerOwnedBy (roleIdent owner)) (GuardedSource g) (map roleIdent ls)
+mintAdmin n ps r fits owner (AdminGuardedWrite w g) ls =
+  MkFunctionObj n ps r fits Volatile (DefinerOwnedBy (roleIdent owner)) (GuardedWriteSource w g) (map roleIdent ls)
+mintAdmin n ps r fits owner (AdminMoved u x) ls =
+  MkFunctionObj n ps r fits Volatile (DefinerOwnedBy (roleIdent owner)) (MovedSource u x) (map roleIdent ls)
 
 -- A declared function is never VOLATILE: it can read, never write, so a program or policy calling it adds no effect.
 public export

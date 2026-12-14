@@ -235,17 +235,12 @@ lockKeysOf b = keys (lock b)
 
 -- Installation functions in PL/pgSQL ---------------------------------------------------------------------------------
 
-||| Whether a text is a SQLSTATE: five characters, each a digit or an upper-case ASCII letter.
-public export
-isSqlState : String -> Bool
-isSqlState s = length s == 5 && all (\c => isDigit c || (c >= 'A' && c <= 'Z')) (unpack s)
-
-||| A SQLSTATE a function raises, valid by construction.
-public export
-record SqlState where
-  constructor MkSqlState
-  code : String
-  0 valid : isSqlState code = True
+||| What an installation function says when it refuses a call, beside its InternalRaise's SQLSTATE and constraint
+||| (Name.raiseSqlstate, raiseConstraint): one text per refusal, so a raise's code, constraint and message are one value.
+export
+raiseMessage : InternalRaise -> String
+raiseMessage FenceRefused = "grizzle: the installation does not serve this binding"
+raiseMessage TransitionRefused = "grizzle: the installation's state does not allow this step"
 
 ||| A guard of an installation function: `IF NOT EXISTS (<query>) THEN RAISE EXCEPTION USING ERRCODE = <code>, CONSTRAINT
 ||| = <constraint>, MESSAGE = <message>; END IF;`, so the call fails, naming its constraint, when the query finds no row.
@@ -253,13 +248,11 @@ public export
 record RaiseUnless where
   constructor MkRaiseUnless
   query : SelectStmt
-  code : SqlState
-  constraint : SqlIdent
-  message : String
-  0 noNul : hasNul message = False
+  raise : InternalRaise
 
-||| A PL/pgSQL installation function's body that only reads: its guards in order, then `RETURN <result>;`. It is the
-||| one installation body that can refuse a call (a SQL function's body cannot raise); it writes nothing.
+||| A PL/pgSQL installation function's guards in order, then `RETURN <result>;`: alone, a body that only reads and may
+||| refuse its call (a SQL function's body cannot raise); after a write (Ddl.Function's AdminGuardedWrite), the guards a
+||| later statement reads in a snapshot taken after the write.
 public export
 record GuardedRead where
   constructor MkGuardedRead
