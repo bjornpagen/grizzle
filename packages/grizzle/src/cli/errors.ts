@@ -242,7 +242,7 @@ export type SwitchFlag = (typeof generateFlags.switches)[number]
 /** The valued flag only `grizzle migrate` takes: `--lock-wait <seconds>`, the run's lock wait (apply.ts LockWait). */
 export const lockWaitFlag = "lock-wait"
 /**
- * The other valued flag only `grizzle migrate` takes: `--former-role-prefix <prefix>`, the role prefix the crossing's
+ * The valued flag `grizzle migrate` and `grizzle plan` take: `--former-role-prefix <prefix>`, the role prefix the crossing's
  * former roles stand under where it is not the connection's (adapter/migrate/former-roles.ts StatedFormerSpace).
  */
 export const formerRolePrefixFlag = "former-role-prefix"
@@ -272,7 +272,7 @@ export const commandFlags: { readonly [C in CommandName]: Flags } = {
 	generate: generateFlags,
 	"draft-key": generateFlags,
 	check: { switches: ["phases"], valued: [], repeated: [] },
-	plan: deployFlags,
+	plan: { switches: [], valued: ["installation", formerRolePrefixFlag], repeated: [] },
 	migrate: {
 		switches: [],
 		valued: ["installation", lockWaitFlag, formerRolePrefixFlag],

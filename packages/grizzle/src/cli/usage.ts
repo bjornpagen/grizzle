@@ -27,8 +27,9 @@ export const helpText = `Usage:
       the key of the draft generate makes with these options: the SHA-256 of every input it reads
   grizzle check <config> [--phases]
       generated, resolved and untampered? (offline)
-  grizzle plan <config> [--installation <key>]
-      what migrate would apply, one line a schema ending COMPATIBLE or BREAKING (applies nothing; exit 3 on BREAKING)
+  grizzle plan <config> [--installation <key>] [--former-role-prefix <prefix>]
+      what migrate would apply, one line a schema ending COMPATIBLE or BREAKING (applies nothing; exit 3 on BREAKING),
+      binding a crossing's former roles as migrate with the same --former-role-prefix would
   grizzle migrate <config> --lock-wait <seconds> [--installation <key>] [--former-role-prefix <prefix>]
       apply pending migrations, waiting at most <seconds> for a folder's locks taken at once, then check the
       database against the snapshot as drift does; --former-role-prefix names the role prefix the roles a

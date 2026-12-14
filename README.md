@@ -1198,7 +1198,7 @@ grizzle generate <config> [--name <name>] [--installation <key>] [--rename <old>
 grizzle generate <config> --custom --name <name> [--installation <key>] [--phases]
 grizzle draft-key <config> [generate's options]
 grizzle check <config> [--phases]
-grizzle plan <config> [--installation <key>]
+grizzle plan <config> [--installation <key>] [--former-role-prefix <prefix>]
 grizzle migrate <config> --lock-wait <seconds> [--installation <key>] [--former-role-prefix <prefix>]
 grizzle drift <config> [--installation <key>]
 grizzle vacuum-analyze <config> [--installation <key>]
