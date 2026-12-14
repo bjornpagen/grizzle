@@ -138,10 +138,7 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/core/src/Grizzle/Desc/Wire/Read.idr", 15],
 	["compiler/core/src/Grizzle/Desc/Wire/Spec.idr", 17],
 	["compiler/core/src/Grizzle/Desc/Wire/Write.idr", 2],
-	// The message document's own text: a literal its prose proof reads, a literal as prose, payload text still String, a
-	// name and an attribute as the boundary holds them, an author's rejected text, and the one rendering.
 	["compiler/core/src/Grizzle/Doc.idr", 7],
-	// A literal's text, as the prose it is proved to be.
 	["compiler/core/src/Grizzle/Doc/Prose.idr", 1],
 	["compiler/core/src/Grizzle/Encoding/Nfc.idr", 8],
 	["compiler/core/src/Grizzle/Encoding/Sha256.idr", 5],
@@ -150,9 +147,6 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/core/src/Grizzle/Json.idr", 28],
 	["compiler/core/src/Grizzle/PgAxiom.idr", 29],
 	["compiler/core/src/Grizzle/Refusal.idr", 76],
-	// Refusal/Format builds a typed message (Grizzle.Doc); what stays String is the payloads' own: `quoted` and `quotedNames`
-	// take a name as RefusalKind holds it (String until the payload lanes type it), `conditions` the access check's
-	// printed predicates, and `authKey` the JSON member keys Migrate.Auth's reader matches.
 	["compiler/core/src/Grizzle/Refusal/Format.idr", 4],
 	["compiler/core/src/Grizzle/TypeSpelling.idr", 8],
 	["compiler/core/src/Grizzle/Types.idr", 20],
@@ -181,6 +175,7 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/den/src/Den/Check.idr", 5],
 	["compiler/den/src/Den/Flow.idr", 1],
 	["compiler/den/src/Den/Lower/Admit.idr", 1],
+	["compiler/den/src/Den/Lower/Manifest.idr", 4],
 	["compiler/den/src/Den/Lower/Names.idr", 12],
 	["compiler/den/src/Den/Lower/Payload.idr", 4],
 	["compiler/den/src/Den/Lower/Programs.idr", 1],
@@ -202,10 +197,11 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/ir/src/Grizzle/Check/Codebook.idr", 18],
 	["compiler/ir/src/Grizzle/Check/Contract.idr", 2],
 	["compiler/ir/src/Grizzle/Check/Installation.idr", 1],
-	["compiler/ir/src/Grizzle/Check/Program.idr", 42],
+	["compiler/ir/src/Grizzle/Check/Program.idr", 41],
 	["compiler/ir/src/Grizzle/Check/Resolve.idr", 9],
 	["compiler/ir/src/Grizzle/Check/Schema/Computed.idr", 6],
 	["compiler/ir/src/Grizzle/Check/Schema/Derived.idr", 11],
+	["compiler/ir/src/Grizzle/Check/Schema/Fold.idr", 29],
 	["compiler/ir/src/Grizzle/Check/Schema/KeySize.idr", 11],
 	["compiler/ir/src/Grizzle/Check/Schema/Keys.idr", 1],
 	["compiler/ir/src/Grizzle/Check/Schema/Position.idr", 2],
@@ -228,7 +224,7 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/ir/src/Grizzle/Logical/Rel.idr", 8],
 	["compiler/ir/src/Grizzle/Logical/SetWiseCheck.idr", 1],
 	["compiler/ir/src/Grizzle/Logical/Sql.idr", 17],
-	["compiler/ir/src/Grizzle/Logical/Typing.idr", 31],
+	["compiler/ir/src/Grizzle/Logical/Typing.idr", 30],
 	["compiler/ir/src/Grizzle/Logical/Write.idr", 4],
 	["compiler/ir/src/Grizzle/Name.idr", 67],
 	["compiler/ir/src/Grizzle/Program.idr", 16],
@@ -258,9 +254,8 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/plan/src/Grizzle/Opt/Passes.idr", 9],
 	["compiler/plan/src/Grizzle/Plan/Catalogue.idr", 1],
 	["compiler/plan/src/Grizzle/Plan/Rel.idr", 3],
-	["compiler/plan/src/Grizzle/Plan/Select.idr", 6],
-	["compiler/plan/src/Grizzle/Plan/Statement.idr", 2],
-	["compiler/plan/src/Grizzle/Plan/Summary.idr", 14]
+	["compiler/plan/src/Grizzle/Plan/Select.idr", 1],
+	["compiler/plan/src/Grizzle/Plan/Statement.idr", 2]
 ])
 
 /** The raw-Nat id aliases each module of the compiler holds, measured as stringPositionBounds is, held as it is. */
