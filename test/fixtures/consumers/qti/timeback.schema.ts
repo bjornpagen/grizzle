@@ -12,14 +12,13 @@
  */
 
 import * as g from "@bjornpagen/grizzle-schema"
-import { regex } from "arkregex"
 
 export const TimebackStored = g.schema("TimebackStored")
 
 /** schema.ts:1587 MediaExtension: a file's extension as stored, lower-case letters and digits, at most 16 bytes. */
 export const MediaExtension = TimebackStored.refinement(
 	"MediaExtension",
-	g.str.matchingWithin(regex("^[a-z0-9]+$", "u"), 16)
+	g.str.matchingWithin(g.regex("^[a-z0-9]+$", "u"), 16)
 )
 
 /** schema.ts:1728 ModuleId: a PCI module's id as a module resolution file's `paths` names it. */
