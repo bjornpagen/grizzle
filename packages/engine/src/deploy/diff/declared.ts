@@ -96,7 +96,12 @@ import { rosterConstants } from "#compiler/physical/ddl/constants.ts"
 import { rowFunctionIdentity } from "#compiler/physical/ddl/row-functions.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { DescribedLaw } from "#compiler/physical/install/plan.ts"
-import { innerIdent, namedIdent, parseIdent } from "#compiler/physical/obligations/graph.ts"
+import {
+	innerIdent,
+	namedIdent,
+	parseIdent,
+	qualifiedIdent
+} from "#compiler/physical/obligations/graph.ts"
 import { matchAre } from "#compiler/scalar/regex/admit.ts"
 import {
 	type ManifestAlterTableAction,
@@ -190,6 +195,148 @@ export const handleRenames = (
 			[...renames].map(([roster, handles]): readonly [HeldName, HandleRenames] => [roster, handles])
 		)
 	})
+
+/**
+ * The level renames `declarations` declares, each checked once against the record the crossing starts from, `previous`,
+ * and the target, `target`: by the previous level's name, the target level's. A rename's old level is one the record
+ * holds (`renameUnheld`), its new one one the target declares (`renameUndeclared`), and a name the record holds of a
+ * level no rename moves is one no rename moves another onto (`renamedOnto`); each level is named as the naming door
+ * reads names (declaredAlike). The crossing renames each level's schema and its schema of whole views in place
+ * (deploy/diff/renamed.ts), never dropping and creating them; a level neither renamed nor held alike by the target is
+ * the crossing's to refuse.
+ */
+export const levelRenames = (
+	previous: Pick<InstallationState, "levels">,
+	target: Pick<SnapshotContent, "levels" | "key">,
+	declarations: Declarations
+): Result.Result<ReadonlyMap<string, string>, CompileError> =>
+	catchRefusal(() => {
+		const label = `grizzle generate of installation ${target.key}`
+		const refuse = (n: Named, m: Misdeclaration): never => {
+			throw new Refusal(misdeclared(SourceLoc(label, [namedSpelling(n)]), m))
+		}
+		const levelIn = (
+			levels: ReadonlyArray<{ readonly name: string }>,
+			name: DeclaredName
+		): string | undefined => levels.find((l) => declaredAlike(declared(l.name), name))?.name
+		const renamed = new Map<string, string>()
+		for (const r of declarations.renames) {
+			if (r.kind !== "level") {
+				continue
+			}
+			const { from, to } = r
+			const was = levelIn(previous.levels, from.level)
+			const now = levelIn(target.levels, to.level)
+			if (was === undefined) {
+				return refuse(from, { kind: "renameUnheld", from, to })
+			}
+			if (now === undefined) {
+				return refuse(from, { kind: "renameUndeclared", from, to })
+			}
+			if ([...renamed.values()].includes(now)) {
+				return refuse(to, { kind: "renamedOnto", to })
+			}
+			renamed.set(was, now)
+		}
+		for (const r of declarations.renames) {
+			if (r.kind !== "level") {
+				continue
+			}
+			const kept = levelIn(previous.levels, r.to.level)
+			if (kept !== undefined && !renamed.has(kept)) {
+				return refuse(r.to, { kind: "renamedOnto", to: r.to })
+			}
+		}
+		return renamed
+	})
+
+/**
+ * The objects of the record `previous` the drops `declarations` declares end, by their graph identities
+ * (physical/obligations/graph.ts): a dropped relation's table or roster's domain, in its level's schema, with its whole
+ * view; a dropped login's role and each theory role whose membership is in it, with each one's privileges; a dropped
+ * level's schema and its schemas of whole views, with every relation it declares and their whole views. What a crossing
+ * may drop beside what a migration builds again (deploy/diff/renamed.ts refuseRecreation): every other drop of a held
+ * schema, table, view or role is one no declaration names.
+ */
+export const declaredDropIdents = (
+	previous: InstallationState,
+	declarations: Declarations
+): ReadonlySet<string> => {
+	const relationIdents = (r: DeclaredRelation): ReadonlyArray<string> => {
+		const schema = levelSchemaOf(previous, r)
+		return r.kind === "relation"
+			? [qualifiedIdent("table", schema, r.ident)]
+			: [qualifiedIdent("domain", schema, r.ident)]
+	}
+	/** Each whole view of the record, by its relation's table name, as `view:<schema>.<name>`. */
+	const wholeViews = (names: ReadonlySet<string>): ReadonlyArray<string> =>
+		previous.manifest.objects.flatMap((o) => {
+			const g = parseIdent(o.ident)
+			return o.kind === "view" && g.kind === "view" && names.has(g.name) ? [o.ident] : []
+		})
+	const out = new Set<string>()
+	for (const d of declarations.drops) {
+		switch (d.kind) {
+			case "relation": {
+				const r = heldAlike(previous.theory.relations, d.relation)
+				if (r !== undefined) {
+					for (const id of [...relationIdents(r), ...wholeViews(new Set([r.ident]))]) {
+						out.add(id)
+					}
+				}
+				break
+			}
+			case "login": {
+				const held = loginIn(previous.logins, d.login)
+				if (held === undefined) {
+					break
+				}
+				const roles = new Set<string>([
+					held.role,
+					...previous.manifest.objects.flatMap((o) => {
+						const v = o.kind === "membership" ? installed(o) : undefined
+						return v?.kind === "membership" && v.grant.to === held.role ? [v.grant.role] : []
+					})
+				])
+				for (const role of roles) {
+					out.add(namedIdent("role", role))
+					out.add(namedIdent("privileges", role))
+					out.add(namedIdent("membership", role))
+				}
+				break
+			}
+			case "level": {
+				const at = previous.levels.findIndex((l) => declaredAlike(declared(l.name), d.level))
+				const level = previous.levels[at]
+				if (level === undefined) {
+					break
+				}
+				out.add(namedIdent("schema", level.schema))
+				const relations = Object.values(previous.theory.relations).flatMap((r) =>
+					r.kind !== "derived" && r.level === at ? [r] : []
+				)
+				for (const r of relations) {
+					for (const id of relationIdents(r)) {
+						out.add(id)
+					}
+				}
+				const views = wholeViews(new Set(relations.map((r) => r.ident)))
+				for (const id of views) {
+					out.add(id)
+					const g = parseIdent(id)
+					if ("schema" in g) {
+						out.add(namedIdent("schema", g.schema))
+					}
+				}
+				break
+			}
+			case "field":
+			case "handle":
+				break
+		}
+	}
+	return out
+}
 
 /**
  * A draft's declarations (`--rename`, `--drop`) applied to the previous snapshot: the statements that carry out its
@@ -605,6 +752,14 @@ export const applyDeclarations = (
 					return "dropUnheld"
 				}
 				return now?.kind !== "closed" || now.codes[code]?.kind !== "live" ? undefined : "dropKept"
+			}
+			case "level": {
+				const alikeLevel = (l: { readonly name: string }): boolean =>
+					declaredAlike(declared(l.name), d.level)
+				if (!previous.levels.some(alikeLevel)) {
+					return "dropUnheld"
+				}
+				return target.levels.some(alikeLevel) ? "dropKept" : undefined
 			}
 			case "login": {
 				const was = loginIn(previous.logins, d.login)
@@ -2237,7 +2392,7 @@ const loginRenamed = (
  * `manifest` with each role `roles` maps named under its new name: in every object's identity and statements, every
  * edge, the role defaults, the PUBLIC revokes and the comments.
  */
-const manifestUnderRoles = (
+export const manifestUnderRoles = (
 	manifest: InstallationState["manifest"],
 	roles: ReadonlyMap<string, string>
 ): InstallationState["manifest"] => {

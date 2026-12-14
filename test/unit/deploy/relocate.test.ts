@@ -14,12 +14,14 @@
  * - **Features:** a rooted record, a prefixed record.
  */
 
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite, int, type Space } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order, String as Str } from "effect"
+import { Array as Arr, Effect, Order, Record as Rec, String as Str } from "effect"
 import { formerInternalName } from "#compiler/core/identity.ts"
+import { manifestUnderRoles } from "#compiler/deploy/diff/declared.ts"
 import { draftedStatements } from "#compiler/deploy/diff/plan.ts"
 import { relocated } from "#compiler/deploy/diff/relocate.ts"
 import { carriesFormerLedger, type FormerLedger } from "#compiler/deploy/ledger/ledger.ts"
@@ -83,7 +85,8 @@ const formerOf =
 			? { ...q, schema, name: Str.startsWith("__")(q.name) ? q.name : formerInternalName(q.name) }
 			: q
 
-/** `state`, a record of this grizzle's layout, restated in the former layout `layout` (formerOf). */
+/** `state`, a record of this grizzle's layout, restated in the former layout `layout` (formerOf): the judge's marker's
+ * trigger too, which a former layout named by the judge's led name (`__judge`, as grizzle 2248ec04's record holds it). */
 const inFormerLayout = (
 	state: InstallationState,
 	internals: string,
@@ -122,7 +125,13 @@ const inFormerLayout = (
 							{
 								...o,
 								ident: ident(o.ident),
-								ddl: transformRecorded(o.ddl, hooks),
+								ddl: Arr.map(transformRecorded(o.ddl, hooks), (s) =>
+									s.kind === "createConstraintTrigger" &&
+									Arr.some(o.ddl, (d) => d.kind === "createJudgeMarker" && d.table.schema === internals) &&
+									!Str.startsWith("__")(s.name)
+										? { ...s, name: formerInternalName(s.name) }
+										: s
+								),
 								unnamed: Arr.map(o.unnamed, ident)
 							}
 						]
@@ -175,14 +184,17 @@ export const aRecordOfAFormerLayoutRelocatesToTheTargetsOwnRecordMovingAndRenami
 					const internals = installation.names.schema
 					const root = installation.names.key
 					assert.deepEqual(
-						relocated(state, content, internals).statements,
+						(({ carried, restated }) => [...carried, ...restated])(
+							relocated(state, content, internals, new Map())
+						),
 						[],
 						"a record of this grizzle's layout relocates nothing"
 					)
 					const carried = relocated(
 						inFormerLayout(state, internals, root, layout),
 						content,
-						internals
+						internals,
+						new Map()
 					)
 					const byIdent = Order.mapInput(Order.String, (o: { readonly ident: string }) => o.ident)
 					const got = Arr.sort(carried.previous.manifest.objects, byIdent)
@@ -199,7 +211,7 @@ export const aRecordOfAFormerLayoutRelocatesToTheTargetsOwnRecordMovingAndRenami
 						Arr.map(state.manifest.objects, (o) => o.ident),
 						carriedIn(internals)
 					)
-					const statements = carried.statements
+					const statements = [...carried.carried, ...carried.restated]
 					assert.equal(
 						Arr.filter(statements, (s) => s.kind === "rename").length,
 						internal.length,
@@ -332,6 +344,25 @@ export const aDraftThatRelocatesAndBuildsAnIndexIsTwoFoldersTheCrossingAllTransa
 						carriesFormerLedger(root, Arr.map(crossingStatements, printStatement)),
 						"the crossing carries the former ledger"
 					)
+					assert.ok(
+						Arr.some(rooted.manifest.objects, (o) => o.kind === "judgeMarker"),
+						"the record holds the judge's marker, its trigger under the former name"
+					)
+					assert.deepEqual(
+						Arr.filter(
+							[...crossingStatements, ...after],
+							(s) => s.kind === "drop" && (s.object === "TABLE" || s.object === "SCHEMA")
+						),
+						[],
+						"the crossing and the folder after it drop no table and no schema: the judge's marker is carried, its trigger restated"
+					)
+					assert.ok(
+						Arr.some(
+							crossingStatements,
+							(s) => s.kind === "dropTrigger" && s.table.name === "judge_marker" && s.name === "__judge"
+						),
+						"the crossing drops the marker's trigger by its former name and creates the target's"
+					)
 					const usage = (s: SqlStatement, schemaName: string): ReadonlyArray<string> =>
 						s.kind === "grant" &&
 						s.on.kind === "SCHEMA" &&
@@ -339,16 +370,93 @@ export const aDraftThatRelocatesAndBuildsAnIndexIsTwoFoldersTheCrossingAllTransa
 						s.privileges.includes("USAGE")
 							? Arr.map(s.to, (g) => (g.kind === "role" ? g.name : "PUBLIC"))
 							: []
-					const heldOnRoot = Arr.flatMap(rooted.manifest.objects, (o) =>
-						o.kind === "privileges"
-							? Arr.flatMap(o.ddl, (s) => (s.kind === "grant" ? usage(s, root) : []))
-							: []
+					/** The roles the target grants USAGE on the internals schema. */
+					const targetContent = succeeded(
+						targetState({ installation, checks: lawChecks(installation) }),
+						"the target's content"
 					)
-					assert.ok(heldOnRoot.length > 0, "a login holds USAGE on the root's schema")
+					const targetUsage = Arr.flatMap(targetContent.manifest.objects, (o) =>
+						Arr.flatMap(o.ddl, (s) => usage(s, internals))
+					)
+					const heldRoles = new Set(
+						Arr.flatMap(rooted.manifest.objects, (o) => {
+							const g = parseIdent(o.ident)
+							return g.kind === "role" ? [g.name] : []
+						})
+					)
 					assertThat(
 						Arr.flatMap(crossingStatements, (s) => usage(s, internals)),
-						multisetOf<string>(heldOnRoot),
-						"the crossing grants USAGE on the internals schema to each grantee that held it on the root's"
+						multisetOf<string>(
+							Arr.dedupe(Arr.filter(targetUsage, (r) => heldRoles.has(r)))
+						),
+						"the crossing grants USAGE on the internals schema to each role the target grants it to that the record holds, once"
+					)
+					/** A role the record holds, holding the login's privileges, its USAGE on the levels' schemas among them, that
+					 * the target retires: the login's role and privileges restated under its name. */
+					const [login] = Rec.values(rooted.logins)
+					const retired = "relocate__retired"
+					const loginObjects = Arr.filter(rooted.manifest.objects, (o) => {
+						const g = parseIdent(o.ident)
+						return (g.kind === "role" || g.kind === "privileges") && g.name === login
+					})
+					const withRetired: DeploySnapshot = {
+						...rooted,
+						manifest: {
+							...rooted.manifest,
+							objects: [
+								...rooted.manifest.objects,
+								...manifestUnderRoles(
+									{ ...rooted.manifest, objects: loginObjects },
+									new Map([[defined(login, "a login of the record"), retired]])
+								).objects
+							]
+						}
+					}
+					const retiring = succeeded(
+						planMigration({ previous: withRetired, installation, declared: noDeclarations }),
+						"the plan from a record holding a role the target retires"
+					)
+					if (retiring.crossing.kind !== "crossing") {
+						return assert.fail("a rooted record drafts a crossing")
+					}
+					const retiringUsage = Arr.flatMap(retiring.crossing.folder.plan.steps, (st) =>
+						Arr.flatMap(draftedStatements(st.draft), (s) => usage(s, internals))
+					)
+					assert.ok(
+						Arr.isReadonlyArrayNonEmpty(retiringUsage),
+						"the crossing grants USAGE on the internals schema it creates to the target's roles"
+					)
+					assert.ok(
+						!Arr.contains(retiringUsage, retired),
+						`a role the target retires, though it held USAGE where carried objects stood, is granted no USAGE on the internals schema: ${Arr.join(retiringUsage, ", ")}`
+					)
+					/** The record with every role under a name the target does not hold, as a record before its roles' renames: the
+					 * crossing grants USAGE to each by its target name, after the renames (`restated`), and the statements before
+					 * the renames (`carried`) name no role the record does not hold. */
+					const formerRoles = new Map(
+						Arr.map([...heldRoles], (r) => [r, `former_${r}`] as const)
+					)
+					const renamedRecord = relocated(
+						{
+							...installedState(rooted),
+							manifest: manifestUnderRoles(installedState(rooted).manifest, formerRoles)
+						},
+						targetContent,
+						internals,
+						new Map(Arr.map([...formerRoles], ([r, former]) => [former, r] as const))
+					)
+					assertThat(
+						Arr.flatMap(renamedRecord.restated, (s) => usage(s, internals)),
+						multisetOf<string>(Arr.dedupe(Arr.filter(targetUsage, (r) => heldRoles.has(r)))),
+						"a role the crossing renames is granted USAGE by its target name, after the renames"
+					)
+					const carriedText = Arr.map(renamedRecord.carried, printStatement)
+					assert.deepEqual(
+						Arr.filter([...heldRoles], (r) =>
+							Arr.some(carriedText, (t) => Str.includes(`"${r}"`)(t) || Str.includes(` ${r}`)(t))
+						),
+						[],
+						"no statement before the renames names a role by its target name"
 					)
 					const g = succeeded(
 						generate({
@@ -392,6 +500,26 @@ export const aDraftThatRelocatesAndBuildsAnIndexIsTwoFoldersTheCrossingAllTransa
 					original: "\t\t\t\trenames: applied.statements,\n",
 					replacement: "\t\t\t\trenames: [...relocation.statements, ...applied.statements],\n",
 					why: "The relocation runs again in the folder after the crossing, beside its index builds: a crossing outside one transaction, and objects moved twice."
+				},
+				{
+					file: "packages/engine/src/deploy/diff/relocate.ts",
+					original: "\t\t\twas.name === target.name\n",
+					replacement: "\t\t\ttrue\n",
+					why: "The judge's marker's trigger keeps its former name `__judge`: the diff after the crossing reads the marker as changed, drops its table and creates it again (CrossingRecreates on grizzle 2248ec04's record, QTI's start)."
+				},
+				{
+					file: "packages/engine/src/deploy/diff/relocate.ts",
+					original: "\treturn new Set([...held].filter((role) => granted.has(roles.get(role) ?? role)))\n",
+					replacement: "\treturn new Set([...held].filter((role) => granted.has(role)))\n",
+					why: "A role the crossing renames after its grants is matched by its old name against the target's new one and granted nothing: QTI's crossing (every role renamed, timeback_lists__reader to qti__reader) creates its internals schema with no USAGE on it, and every login's Db meets 42501 until the next folder grants it."
+				},
+				{
+					file: "packages/engine/src/deploy/diff/relocate.ts",
+					original:
+						"\tconst usageTo: ReadonlySet<string> = creates ? internalsUsage(previous, target, internals, roles) : new Set()\n",
+					replacement:
+						"\tconst usageTo: ReadonlySet<string> = creates ? new Set(previous.manifest.objects.flatMap((o) => { const g = parseIdent(o.ident); return g.kind === \"role\" ? [g.name] : [] })) : new Set()\n",
+					why: "Every role the record holds gets USAGE on the whole internals schema, a role the target retires among them, from the crossing's commit until the next folder revokes it, and for good where that folder never runs."
 				},
 				{
 					file: "packages/engine/src/deploy/diff/relocate.ts",
