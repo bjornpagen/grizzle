@@ -2,8 +2,8 @@
 |||
 ||| Every region of up to three binary atoms over the variables x, y, z (each slot's variable a restricted growth
 ||| string, so no two queries differ by a renaming), each atom a keyed table (by both columns, by its first or by its
-||| second) or a rows parameter (a bag), and every database over the domain {0, 1} that satisfies the keys (bags of at
-||| most two rows): the region's bag count never exceeds `evalBound` of its size whenever that size is `Proved`. Then
+||| second) or a rows parameter (a set, by construction), and every database over the domain {0, 1} that satisfies the
+||| keys and holds each parameter as a set: the region's bag count never exceeds `evalBound` of its size whenever that size is `Proved`. Then
 ||| VALUES lists (three literal rows, one repeated), self-joins, constants, the AGM worst case of the triangle (tight),
 ||| and the arms: a VALUES list proved by its count, a call proved only when its row bound is checked, a let of unknown
 ||| size estimated.
@@ -45,7 +45,7 @@ Show Kind where
   show KeyBoth = "key(a,b)"
   show Key0 = "key(a)"
   show Key1 = "key(b)"
-  show Param = "bag"
+  show Param = "set"
   show Lit = "values"
 
 ||| An atom: its kind and the relation it reads (two table atoms of one relation are a self-join; a parameter atom's
@@ -171,14 +171,13 @@ subsets (x :: xs) = let r = subsets xs in r ++ map (x ::) r
 unique : (Tuple -> Nat) -> List Tuple -> Bool
 unique f ts = let ks = map f ts in length (nub ks) == length ks
 
-||| The relations a kind admits: every subset of the domain's tuples its key allows; a bag's multisets of at most two.
+||| The relations a kind admits: every subset of the domain's tuples its key allows (a rows parameter's: every subset).
 relationsOf : Kind -> List (List Tuple)
 relationsOf KeyBoth = subsets allTuples
 relationsOf Key0 = filter (unique fst) (subsets allTuples)
 relationsOf Key1 = filter (unique snd) (subsets allTuples)
 relationsOf Lit = [[(0, 0), (0, 0), (1, 0)]]
-relationsOf Param = [[]] ++ map (\t => [t]) allTuples
-                    ++ concatMap (\(i, t) => map (\u => [t, u]) (drop i allTuples)) (numbered allTuples)
+relationsOf Param = subsets allTuples
 
 
 ||| Every database for a query's atoms: one relation per distinct relation name (a self-join reads one relation).
@@ -348,22 +347,25 @@ triangle =
         _ => ["triangle: not proved"]
 
 ||| A planner's key edge: a table keyed by its first column is at most one row per value of that column; one keyed by
-||| both columns is not; a bag never is.
+||| both columns is not; a rows parameter (a set, keyed by its whole heading) is one row per value of both columns,
+||| never of one; a VALUES list (which may repeat) never is.
 keyEdges : List String
-keyEdges = check "key(a) given a" (MkQAtom Key0 "r0") True
-           ++ check "key(a,b) given a" (MkQAtom KeyBoth "r0") False
-           ++ check "bag given a" (MkQAtom Param "p0") False
+keyEdges = check "key(a) given a" (MkQAtom Key0 "r0") 1 True
+           ++ check "key(a,b) given a" (MkQAtom KeyBoth "r0") 1 False
+           ++ check "rows parameter given a" (MkQAtom Param "p0") 1 False
+           ++ check "rows parameter given a and b" (MkQAtom Param "p0") 2 True
+           ++ check "VALUES given a and b" (MkQAtom Lit "v0") 2 False
   where
     isOne : OneRowDecision q at atoms -> Bool
     isOne (IsOneRowPer _) = True
     isOne (NotOneRowPer _) = False
 
-    check : String -> QAtom -> Bool -> List String
-    check what a expected = case single (atomOfQ a) of
+    check : String -> QAtom -> Nat -> Bool -> List String
+    check what a given expected = case single (atomOfQ a) of
       Join _ as sel p sb m => case closureAt H as sel p sb m (AtRoot {q = whole (Join H as sel p sb m)}) of
         Done (Consistent f) => case atomsOf f of
           [x] => case columnClasses f x of
-            (c :: _) => if isOne (oneRowPer (MkAtomSizes (const (Unknown NotComputed)) noCalls.callRows noCalls.relationRows) f [x] (classesOf [c])) == expected
+            cs@(_ :: _) => if isOne (oneRowPer (MkAtomSizes (const (Unknown NotComputed)) noCalls.callRows noCalls.relationRows) f [x] (classesOf (take given cs))) == expected
                           then [] else [what ++ ": expected " ++ show expected]
             [] => [what ++ ": no class"]
           _ => [what ++ ": not one atom"]
