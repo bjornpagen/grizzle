@@ -97,6 +97,12 @@ const textOf = (value: Json): string => (typeof value === "string" ? value : "")
  * `review` and a second reviewer `peer` each a session over the member's socket by peer, then each call, printed as one
  * JSON line: every tools/call's JSON-RPC answer, and `peer`'s direct read of the pseudonyms.
  */
+/**
+ * An error oracle (metis's G10): a statement that divides by zero exactly when a row it may read matches, so its failure
+ * carries data. Its audit must stand whether the read fails or not: the door commits the audit, then reads.
+ */
+const divisionProbe = `SELECT 1 / (SELECT count(*) - count(*) FROM "Door__read"."reviewer__Item"())`
+
 const agentProgram = (checkoutRoot: string, tooLong: string) =>
 	Arr.join(
 		[
@@ -115,11 +121,12 @@ const agentProgram = (checkoutRoot: string, tooLong: string) =>
 			`  const call = (statements) => Effect.promise(() => fetch(served.mcp + "/reviewDoor", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "review", "x-oracle-claims": "{}" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "review", arguments: { statements }, _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} } } }) }).then((r) => r.json()))`,
 			`  const audited = yield* call(['SELECT statement FROM "Door__read"."reviewer__ReviewRead"() ORDER BY statement'])`,
 			`  const refused = yield* call(['${tooLong}'])`,
+			`  const probe = yield* call(['${divisionProbe}'])`,
 			`  const read = yield* call([pseudonyms])`,
 			`  const key = yield* call(['SELECT key FROM "Door"."ReviewKey"'])`,
 			`  const identity = yield* call(['SELECT id FROM "Door"."Learner"'])`,
 			`  const peer = yield* sqlTool(session("p__Door__peer"), { name: "peer", call: 'SELECT x__0, x__1, x__2, x__3 FROM "Door__read"."__sql__review"($1::text[])', budget: 2000 }, [pseudonyms]).pipe(Effect.result)`,
-			`  console.log(JSON.stringify({ audited, refused, read, key, identity, peer: peer._tag === "Success" ? peer.success.map((s) => s.rows) : peer.failure._tag + " " + (peer.failure.code ?? "") }))`,
+			`  console.log(JSON.stringify({ audited, refused, probe, read, key, identity, peer: peer._tag === "Success" ? peer.success.map((s) => s.rows) : peer.failure._tag + " " + (peer.failure.code ?? "") }))`,
 			`})`,
 			`await Effect.runPromise(Effect.scoped(program))`,
 			`await pools.dispose()`
@@ -171,6 +178,13 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				refusedBy !== "" && !Str.startsWith("StatementRefused")(refusedBy),
 				`a statement past the audit's bound is refused by the audit, before any read: ${refusedBy}`
 			)
+			assert.equal(errorOf(at(answer, "probe")), "StatementRefused 22012", "the division-by-zero probe fails in its read")
+			const probeAudited = yield* rows(
+				member,
+				database,
+				`SELECT count(*) FROM "Door"."ReviewRead" WHERE statement = $$${divisionProbe}$$`
+			)
+			assert.deepEqual(probeAudited, ["1"], "the failing probe's audit row stays committed: its error undoes no audit")
 			const auditedTooLong = yield* rows(member, database, `SELECT count(*) FROM "Door"."ReviewRead" WHERE length(statement) > 2000`)
 			assert.deepEqual(auditedTooLong, ["0"], "no row of the refused call is audited")
 
