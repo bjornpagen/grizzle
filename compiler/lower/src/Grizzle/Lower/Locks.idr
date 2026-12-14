@@ -40,6 +40,7 @@ import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Sql.PlPgSql
+import public Grizzle.Plan.Dml
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.SummaryGraph
 import Grizzle.Analysis.Robust
@@ -274,22 +275,25 @@ takeSql sig take = case go take.target of
 ------------------------------------------------------------------------------------------------------------------------
 -- The lock statement
 
-||| The installation's evidence: its lock statements are the robust plan's order for each program (its key reads'
-||| advice is not yet the planner's), and a statement's advice is, until Plan.Dml's PlanAdvised fixes it, unproved.
+||| The installation's evidence, the one every program leaving the compiler is typed by: its lock statements are the
+||| robust plan's order for each program, run under no advice (each key SELECT reads only constants, parameters and the
+||| function's own variables: no relation, so nothing for a plan to choose), and every other statement's advice is its
+||| plan's (Plan.Dml.PlanAdvised, minted only by the planner's projections; bug class B10).
 public export
 installationEvidence : RobustPlan cat -> Evidence
-installationEvidence rp = MkEvidence (\dp, ks, _ => InstallationLocks rp dp ks) (\_, _ => ())
+installationEvidence rp = MkEvidence (\dp, ks, a => (InstallationLocks rp dp ks, a = noAdvice)) PlanAdvised
 
 ||| A bundle's evidence (Compile.Pipeline's coordinated migration): every write function of its installations ordered by
-||| its own installation's robust plan (Analysis.LockId's BundleLocks), its statements' advice as each installation's.
+||| its own installation's robust plan (Analysis.LockId's BundleLocks), its lock statements under no advice, and its
+||| statements' advice each one's plan's (Plan.Dml.PlanAdvised), as in each installation.
 public export
 bundleEvidence : Evidence
-bundleEvidence = MkEvidence (\dp, ks, _ => BundleLocks dp ks) (\_, _ => ())
+bundleEvidence = MkEvidence (\dp, ks, a => (BundleLocks dp ks, a = noAdvice)) PlanAdvised
 
 ||| An installation's evidence carried to its bundle's: each lock proof kept as its own plan's.
 export
 toBundle : (0 rp : RobustPlan cat) -> Carry (installationEvidence rp) Grizzle.Lower.Locks.bundleEvidence
-toBundle rp = MkCarry (\o => OwnPlan o) (\u => u)
+toBundle rp = MkCarry (\(o, none) => (OwnPlan o, none)) (\u => u)
 
 ||| A program's lock statement. Robust's `orderLocks` builds every LockKey itself from this module's SELECT for exactly
 ||| that take (`takeSql`), so a key list with the wrong ids cannot be built, and mints the proof indexed by the robust
@@ -303,6 +307,6 @@ lockStatement : (rp : RobustPlan cat) -> {dp : DeclPath} -> (ix : ProgramIx cat 
 lockStatement rp ix sig =
   if all (\r => fst r < lockPointOf rp ix) sig.reads
     then case orderLocks rp ix (takeSql sig) of
-      LocksOrdered keys ordered => Right (MkLockStatement keys ownEntries noAdvice ordered)
+      LocksOrdered keys ordered => Right (MkLockStatement keys ownEntries noAdvice (ordered, Refl))
       LockUnresolved at fault => Left (MkIce InLowerLocks fault)
     else Left (MkIce InLowerLocks (Rejected KeyReadAfterLock (SubjectDecl dp)))

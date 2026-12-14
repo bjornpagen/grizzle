@@ -97,12 +97,12 @@ data DmlShape : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (ar : Nat) -> T
 ||| (projectSelect, projectDml), which print the statement and its advice from one plan, so no module pairs a statement
 ||| with advice of its own making, or with none (bug class B10). Erased wherever it is held.
 export
-data PlanAdvised : SqlStmt ar -> Advice -> Type where
+data PlanAdvised : SqlBody ar -> Advice -> Type where
   FromItsPlan : PlanAdvised s a
 
 public export
 data DmlProjection : (ar : Nat) -> Type where
-  DmlProjected : (s : SqlStmt ar) -> (a : Advice) -> (0 advised : PlanAdvised s a) -> DmlProjection ar
+  DmlProjected : (s : SqlBody ar) -> (a : Advice) -> (0 advised : PlanAdvised s a) -> DmlProjection ar
   DmlFailed : ProjectionFault -> DmlProjection ar
 
 ||| A read's or a probe's SELECT printed from its plan, with that plan's advice and the witness that it is.
@@ -111,7 +111,7 @@ record PrintedSelect (ar : Nat) where
   constructor MkPrintedSelect
   statement : SelectStmt ar
   advice : Advice
-  0 advised : PlanAdvised (StmtSelect statement) advice
+  0 advised : PlanAdvised (BodySelect statement) advice
 
 ||| A planned query's SELECT and its complete advice (Project.projectPlan), with the witness that the advice is its plan's.
 export
@@ -171,7 +171,7 @@ appendProjection st occ keyIdent group e sets aggs owner =
   case (statementOf st AsPlanned NoOffset e, adviceUnder (Subplan qs) e) of
     (Right src, Right srcAdvice) =>
       let (wh, outer) = keyedJoin occ (MkPlanName (occ.occNumber + 2)) keyIdent (map (\(_, k) => (k, k)) group) [] in
-      DmlProjected (StmtUpdate (MkUpdateStmt [MkCte qs [] CteMaterialized (BodySelect src)] (Named owner) g (sets g qd)
+      DmlProjected (BodyUpdate (MkUpdateStmt [MkCte qs [] CteMaterialized (BodySelect src)] (Named owner) g (sets g qd)
                                  [FromSubquery NonLateral grouped qd] wh NoReturning))
                    (MkAdvice (srcAdvice ++ outer)) FromItsPlan
     (Left why, _) => DmlFailed why
@@ -200,7 +200,7 @@ projectDml : (StatementSpelling r) ar -> DmlShape ip ar -> PlanEntry {r} ip h ->
 projectDml st (DmlInsert target occ cols conflict returning order) e =
   case (statementOf st order NoOffset e, adviceUnder Outermost e) of
     (Right q, Right items) =>
-      DmlProjected (StmtInsert (MkInsertStmt [] (Named target) (aliasIdent occ) cols (InsertSelect q) (conflictOf conflict) returning))
+      DmlProjected (BodyInsert (MkInsertStmt [] (Named target) (aliasIdent occ) cols (InsertSelect q) (conflictOf conflict) returning))
                    (MkAdvice items) FromItsPlan
     (Left why, _) => DmlFailed why
     (_, Left why) => DmlFailed why
@@ -219,7 +219,7 @@ projectDml st (DmlUpdate target occ _ keyIdent _ key sets guard srcName returnin
   case (statementOf st AsPlanned OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
     (Right q, Right items) =>
       let (wh, outer) = keyedJoin occ srcName keyIdent key guard
-       in DmlProjected (StmtUpdate (MkUpdateStmt [] (Named target) (aliasIdent occ) sets
+       in DmlProjected (BodyUpdate (MkUpdateStmt [] (Named target) (aliasIdent occ) sets
                                      [FromSubquery NonLateral q (fenceIdent srcName)] wh returning))
                        (MkAdvice (items ++ outer)) FromItsPlan
     (Left why, _) => DmlFailed why
@@ -228,7 +228,7 @@ projectDml st (DmlDelete target occ _ keyIdent _ key guard srcName returning) e 
   case (statementOf st AsPlanned OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
     (Right q, Right items) =>
       let (wh, outer) = keyedJoin occ srcName keyIdent key guard
-       in DmlProjected (StmtDelete (MkDeleteStmt [] (Named target) (aliasIdent occ)
+       in DmlProjected (BodyDelete (MkDeleteStmt [] (Named target) (aliasIdent occ)
                                      [FromSubquery NonLateral q (fenceIdent srcName)] wh returning))
                        (MkAdvice (items ++ outer)) FromItsPlan
     (Left why, _) => DmlFailed why
@@ -247,7 +247,7 @@ projectDml st (DmlDelete target occ _ keyIdent _ key guard srcName returning) e 
 projectDml st (DmlKeyed target occ _ keyIdent _ key change) e =
   case (statementOf st AsPlanned NoOffset e, adviceUnder (Subplan qs) e) of
     (Right src, Right srcAdvice) =>
-      DmlProjected (StmtSelect (missing [MkCte qs [] CteMaterialized (BodySelect src), MkCte qt [] CteDefault touched]))
+      DmlProjected (BodySelect (missing [MkCte qs [] CteMaterialized (BodySelect src), MkCte qt [] CteDefault touched]))
                    (MkAdvice (srcAdvice ++ changeAdvice)) FromItsPlan
     (Left why, _) => DmlFailed why
     (_, Left why) => DmlFailed why
@@ -324,7 +324,7 @@ projectDml st (DmlAdvance owner occ _ keyIdent _ group ends direction) e =
 projectDml st (DmlAppendCheck owner occ _ keyIdent _ group position count) e =
   case (statementOf st AsPlanned NoOffset e, adviceUnder (Subplan qs) e) of
     (Right src, Right srcAdvice) =>
-      DmlProjected (StmtSelect (MkSelectStmt [MkCte qs [] CteMaterialized (BodySelect src)]
+      DmlProjected (BodySelect (MkSelectStmt [MkCte qs [] CteMaterialized (BodySelect src)]
                      (BodySingle (MkSelectCore SelectAll (appendList1 (map (\(m, _) => SelectExpr (ECol rg m) (Labelled m)) group)
                                                             [SelectExpr (ECol rg position) (Labelled position)])
                                    [FromSubquery NonLateral stats qd, FromCte qs rg]

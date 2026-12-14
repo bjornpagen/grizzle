@@ -156,7 +156,7 @@ record PlannedRead {0 r : Roster} {0 s : CheckedSchema} (0 views : (PolicyViews 
   statement : SelectStmt (length params)
   advice : Advice
   ||| That its advice is its plan's (Plan.Dml.projectSelect printed both; B10).
-  0 advised : PlanAdvised (StmtSelect statement) advice
+  0 advised : PlanAdvised (BodySelect statement) advice
   page : PlannedPage {r} plan
   ||| Each relation occurrence of the chosen plan: its owner, its probe, its lock and its scan predicates.
   occurrences : List ((Occurrence {r}) plan)
@@ -181,7 +181,7 @@ record PlannedDerivedRead {0 r : Roster} {0 s : CheckedSchema} (0 views : Policy
   derivedGates : List (Expr {r} [] TyBool)
   statement : SelectStmt 0
   advice : Advice
-  0 advised : PlanAdvised (StmtSelect statement) advice
+  0 advised : PlanAdvised (BodySelect statement) advice
   occurrences : List (Occurrence {r} plan)
   chosen : PlanEntry {r} plan head
   columnsRead : List (QualName, List (Attribute r))
@@ -264,7 +264,7 @@ record PlannedReadBack {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s)
   statement : SelectStmt (length params)
   advice : Advice
   ||| That its advice is its plan's (Plan.Dml.projectSelect printed both; B10).
-  0 advised : PlanAdvised (StmtSelect statement) advice
+  0 advised : PlanAdvised (BodySelect statement) advice
   ||| Each relation occurrence of the chosen plan.
   occurrences : List ((Occurrence {r}) plan)
 
@@ -344,13 +344,10 @@ export
 afterParams : AfterAnchorStmt {r} p -> List (StmtParam r)
 afterParams = (.params)
 
+||| The after-anchor statement and its plan's advice, as the planner printed both.
 export
-afterStatement : (a : AfterAnchorStmt {r} p) -> SelectStmt (length (afterParams a))
-afterStatement a = a.printed.statement
-
-export
-afterAdvice : AfterAnchorStmt {r} p -> Advice
-afterAdvice a = a.printed.advice
+afterPrinted : (a : AfterAnchorStmt {r} p) -> PrintedSelect (length (afterParams a))
+afterPrinted a = a.printed
 
 export
 afterHead : AfterAnchorStmt {r} p -> (Heading r)
@@ -391,13 +388,10 @@ export
 readProofs : (rg : PlannedRead {r} v p) -> NonEmpty (ReadProof v (readRef rg))
 readProofs rg = rg.proved
 
+||| The read's statement and its plan's advice, as the planner printed both.
 export
-readStatement : (rg : PlannedRead {r} v p) -> SelectStmt (length (readParams rg))
-readStatement = (.statement)
-
-export
-readAdvice : PlannedRead {r} v p -> Advice
-readAdvice = (.advice)
+readPrinted : (rg : PlannedRead {r} v p) -> PrintedSelect (length (readParams rg))
+readPrinted rg = MkPrintedSelect rg.statement rg.advice rg.advised
 
 ||| Every proved read of an installation planned against its one index plan. Built by `planCatalogue` alone.
 export
@@ -2098,7 +2092,7 @@ planProbeStmt names sp sz w params shape p seeks =
                  sp.catalogue (nameAt names) 0 WholeResult emptyMap [] in
   andThen (planned w.at (planRel inputs p.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
-  mapOutcome (\p => MkStmt (StmtSelect p.statement) p.advice p.advised occs []) (projected w.at statement shape pr.entry)
+  mapOutcome (\p => MkStmt (BodySelect p.statement) p.advice p.advised occs []) (projected w.at statement shape pr.entry)
 
 -- A native foreign key's facts: its violation (its DDL name, its relation, its disclosure), the parent's key seek
 -- PostgreSQL's ri_FastPathCheck makes, FOR KEY SHARE, and its probe.

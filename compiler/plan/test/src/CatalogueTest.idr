@@ -251,11 +251,11 @@ childrenFacts names (MkPlannedChild n _ _ _ ps printed occs _ _ kids :: more) =
 
 readsOf : List IndexFacts -> List (PlannedRead {r} v p) -> List Read
 readsOf names = map (\rg => MkRead (case readRef rg of MkProgramRef (MkDeclPath _ q) _ => q.name) (length (neToList (readProofs rg)))
-                            (printSelect (readStatement rg)) (map printItem (readAdvice rg).items) (printAdvice (readAdvice rg))
+                            (printSelect (readPrinted rg).statement) (map printItem (readPrinted rg).advice.items) (printAdvice (readPrinted rg).advice)
                             (map (occurrenceText names) (readOccurrences rg)) (map paramText (readParams rg)) (planFacts (readPlan rg))
                             (case readPage rg of
                                NoPage => []
-                               KeysetPage a cursor => [MkAfterFacts (printSelect (afterStatement a)) (map paramText (afterParams a))
+                               KeysetPage a cursor => [MkAfterFacts (printSelect (afterPrinted a).statement) (map paramText (afterParams a))
                                                          (planFacts (afterPlan a)) (map (\c => attrNameText c.attributeName) (forget cursor))])
                             (childrenFacts names (readChildren rg)))
 
@@ -269,32 +269,32 @@ record Planned where
 
 -- A statement as text: its part, its SQL; a change's native check count; a probe's violation and its occurrences.
 stmtText : {0 ar : Nat} -> List IndexFacts -> PlannedStmt {r} p ar -> String
-stmtText _ (GuardBeforeEffects v st) = "guard " ++ identText v.name ++ " " ++ printSql st.sql
+stmtText _ (GuardBeforeEffects v st) = "guard " ++ identText v.name ++ " " ++ printBody st.sql
 stmtText names (ChangeStmt _ access st checks) =
-  "change " ++ printSql st.sql ++ conflictText access ++ computedText access
-    ++ concatMap (\nc => " fk-probe " ++ printSql nc.probe.probe.sql ++ " fk-occ " ++ show (map (occurrenceText names) nc.probe.probe.occurrences)) checks
+  "change " ++ printBody st.sql ++ conflictText access ++ computedText access
+    ++ concatMap (\nc => " fk-probe " ++ printBody nc.probe.probe.sql ++ " fk-occ " ++ show (map (occurrenceText names) nc.probe.probe.occurrences)) checks
     ++ " checks " ++ show (length checks)
   where
     conflictText : WriteAccess {r} p ar -> String
     conflictText (InsertRows _ _ FirstWriterWins _) = " conflict first-writer-wins"
     conflictText (InsertRows _ _ IdenticalByKey _) = " conflict by-key"
-    conflictText (InsertRows _ _ (ReplayIdentical np) _) = " conflict replay-probe " ++ identText np.violation.name ++ " " ++ printSql np.probe.sql
+    conflictText (InsertRows _ _ (ReplayIdentical np) _) = " conflict replay-probe " ++ identText np.violation.name ++ " " ++ printBody np.probe.sql
                                                             ++ " replay-occ " ++ show (map (occurrenceText names) np.probe.occurrences)
     conflictText _ = ""
     computedText : WriteAccess {r} p ar -> String
-    computedText (InsertRows _ _ _ ccs) = concatMap (\cc => " computed-check " ++ identText cc.violation.name ++ " " ++ printSql cc.probe.sql) ccs
+    computedText (InsertRows _ _ _ ccs) = concatMap (\cc => " computed-check " ++ identText cc.violation.name ++ " " ++ printBody cc.probe.sql) ccs
     computedText _ = ""
-stmtText _ (ReadBackStmt st) = "readback " ++ printSql st.sql
-stmtText _ (AppendRun _ st) = "append " ++ printSql st.sql
-stmtText _ (AppendCheck _ _ st) = "append check " ++ printSql st.sql
+stmtText _ (ReadBackStmt st) = "readback " ++ printBody st.sql
+stmtText _ (AppendRun _ st) = "append " ++ printBody st.sql
+stmtText _ (AppendCheck _ _ st) = "append check " ++ printBody st.sql
 -- A commit-time probe as text: its violation, its SQL and its occurrences.
 probeText : List IndexFacts -> PlannedProbe {r} p ar -> String
 probeText names pr =
-  "probe " ++ identText pr.violation.name ++ " " ++ printSql pr.probe.sql ++ " occurrences " ++ show (map (occurrenceText names) pr.probe.occurrences)
+  "probe " ++ identText pr.violation.name ++ " " ++ printBody pr.probe.sql ++ " occurrences " ++ show (map (occurrenceText names) pr.probe.occurrences)
 
 writesOf : List IndexFacts -> List (PlannedWrite {r} v p c rp) -> List (String, List String)
 writesOf names = map (\w => (case writeRef w of MkProgramRef (MkDeclPath _ q) _ => q.name,
-  map (\rg => "split " ++ show rg.change ++ " " ++ printSql rg.stmt.sql ++ " advice " ++ printAdvice rg.stmt.advice
+  map (\rg => "split " ++ show rg.change ++ " " ++ printBody rg.stmt.sql ++ " advice " ++ printAdvice rg.stmt.advice
                ++ " occurrences " ++ show (map (occurrenceText names) rg.stmt.occurrences)) (writeSplitReads w)
   ++ map (stmtText names) (writeStatements w) ++ map (probeText names) (writeProbes w)))
 

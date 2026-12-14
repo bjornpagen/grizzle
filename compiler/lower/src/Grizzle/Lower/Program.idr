@@ -109,6 +109,13 @@ notYet p what = Refused (neSingleton (MkRefusal (InDescription p) (NotImplemente
 ice : Fault -> Outcome a
 ice f = Internal (MkIce InLowerProgram f)
 
+-- A planned body as the statement it is.
+stmtOfBody : SqlBody p -> SqlStmt p
+stmtOfBody (BodySelect q) = StmtSelect q
+stmtOfBody (BodyInsert i) = StmtInsert i
+stmtOfBody (BodyUpdate u) = StmtUpdate u
+stmtOfBody (BodyDelete x) = StmtDelete x
+
 ||| A statement the program sends, held within PostgreSQL's hard limits (Sql.Ast.checkWithinLimits): one past a limit
 ||| is refused at the program's declaration, named by the limit, so it never reaches PREPARE.
 withinLimits : {p : Nat} -> JsonPath -> SqlStmt p -> Outcome ()
@@ -487,22 +494,29 @@ readSent (p :: ps) = case sentOrFilled p of
   Right c => mapOutcome ((p ** c) ::) (readSent ps)
   Left _ => ice (Unproduced ShapeSplitRead WholeInstallation)
 
--- A planned statement's advice under the installation's evidence (Lower.Locks.installationEvidence; Plan.Dml's
--- PlanAdvised proves it the plan's once the planner states it).
-advisedByPlan : (a : Advice) -> Advised (installationEvidence rp) b
-advisedByPlan a = Planned a ()
+-- A planned statement's advice under the installation's evidence (Lower.Locks.installationEvidence): its plan's, by the
+-- witness the planner's projection minted beside it (Plan.Dml.PlanAdvised), the one way lowering states advice.
+byPlan : (a : Advice) -> (0 by : PlanAdvised b a) -> Advised (installationEvidence rp) b
+byPlan a by = Planned a by
+
+-- A statement the compiler writes over no relation (a gate call of the internals schema): no plan has a choice to
+-- make, decided over its body, so it runs under no advice; one naming a relation is the lowering's own error.
+noRelation : (b : SqlBody ar) -> Outcome (Advised (installationEvidence rp) b)
+noRelation b with (relationsNamed b) proof none
+  _ | [] = Done (Internal none)
+  _ | (_ :: _) = ice (Unproduced ShapeNotProjecting WholeInstallation)
 
 ||| One statement of a read prepared over its program's input members `ms` (a read's, a page's or a snapshot body's):
 ||| its parameters' SQL types, each bound as its input member or its own parameter, its advice the plan's, its text
 ||| within the limits at the read's node `at`.
 readPrepared : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> WireEnv r -> RootName -> (at : JsonPath) -> {rt : InputRoot}
             -> (ms : List InputMember) -> List Column -> OwnParams r (length ms) rt
-            -> (ps : List (StmtParam r)) -> SelectStmt (length ps) -> Advice -> Outcome (PreparedSpec (installationEvidence rp) (length ms) rt)
-readPrepared env root at ms cols own ps st adv =
+            -> (ps : List (StmtParam r)) -> PrintedSelect (length ps) -> Outcome (PreparedSpec (installationEvidence rp) (length ms) rt)
+readPrepared env root at ms cols own ps p =
   andThen (readSent ps) (\sent =>
   andThen (rootParamsOf ms own (sentOf ps)) (\rps =>
-  andThen (withinLimits at (StmtSelect st)) (\_ =>
-    preparedOf (mkStmt st (advisedByPlan adv) (map (stmtParamType env.speller (sqlNamesOf root env.codebook)) sent) cols) ms rps)))
+  andThen (withinLimits at (StmtSelect p.statement)) (\_ =>
+    preparedOf (mkStmt p.statement (byPlan p.advice p.advised) (map (stmtParamType env.speller (sqlNamesOf root env.codebook)) sent) cols) ms rps)))
 
 ||| A program's lowered reads gathered: a read reading no import is its program as lowered, one statement its roles
 ||| share; the reads of an import's program, planned one per role (Plan.Catalogue.planReady), are one program whose
@@ -574,13 +588,13 @@ lowerRead cs admitted env root cr pr =
               imports = any (\o => case o.owner of { Imported _ => True; _ => False }) (readOccurrences pr) in
           case readPage pr of
             NoPage =>
-              andThen (preparedFor members cols wholeRoot (readParams pr) (readStatement pr) (readAdvice pr)) (\prepared =>
+              andThen (preparedFor members cols wholeRoot (readParams pr) (readPrinted pr)) (\prepared =>
               mapOutcome (\kids => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
                                       (ReadCase r.readCardinality prepared kids) roles gate, imports))
                 (childrenOf members (readChildren pr)))
             KeysetPage after cursor =>
-              andThen (preparedFor members cols pageRoot (readParams pr) (readStatement pr) (readAdvice pr)) (\first =>
-              andThen (preparedFor members cols pageRoot (afterParams after) (afterStatement after) (afterAdvice after)) (\next =>
+              andThen (preparedFor members cols pageRoot (readParams pr) (readPrinted pr)) (\first =>
+              andThen (preparedFor members cols pageRoot (afterParams after) (afterPrinted after)) (\next =>
               mapOutcome (\wires => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
                                       (PageCase (KeysetSpec first next wires)) roles gate, imports))
                 (cursorWires outs cursor))))))
@@ -593,29 +607,29 @@ lowerRead cs admitted env root cr pr =
     gateOf [] = Done Ungated
     gateOf (g :: gs) =
       andThen (gateSqlOf {ar = 0} root cr ReaderClaims (readIR pr).readAt g) (\x =>
-      mapOutcome (\xs =>
+      andThen (traverseO (gateSqlOf {ar = 0} root cr ReaderClaims (readIR pr).readAt) gs) (\xs =>
         let conj = foldl (EBinOp OpAnd) x xs
-            call = EFnCall (Installed (Internals root (Fixed GateFn))) [conj] in
-        GatedBy (mkStmt (selectOnly (SelectExpr call DerivedLabel ::: [])) (advisedByPlan noAdvice) []
-                   [MkColumn (identText (spell (Fixed GateFn))) (TyBuiltin TBool)]))
-        (traverseO (gateSqlOf {ar = 0} root cr ReaderClaims (readIR pr).readAt) gs))
+            call = EFnCall (Installed (Internals root (Fixed GateFn))) [conj]
+            q = selectOnly (SelectExpr call DerivedLabel ::: []) in
+        mapOutcome (\adv => GatedBy (mkStmt q adv [] [MkColumn (identText (spell (Fixed GateFn))) (TyBuiltin TBool)]))
+          (noRelation (BodySelect q))))
 
   where
     -- One statement of the read prepared (readPrepared), at the read's node.
     preparedFor : {rt : InputRoot} -> (ms : List InputMember) -> List Column -> OwnParams (rosterOf (envOf cs)) (length ms) rt
-               -> (ps : List (StmtParam (rosterOf (envOf cs)))) -> SelectStmt (length ps) -> Advice -> Outcome (PreparedSpec (installationEvidence rp) (length ms) rt)
-    preparedFor ms cols own ps st adv = readPrepared {rp} env root (readIR pr).readAt ms cols own ps st adv
+               -> (ps : List (StmtParam (rosterOf (envOf cs)))) -> PrintedSelect (length ps) -> Outcome (PreparedSpec (installationEvidence rp) (length ms) rt)
+    preparedFor ms cols own ps p = readPrepared {rp} env root (readIR pr).readAt ms cols own ps p
 
     -- A nested read's children lowered, each recursed on structurally: its statement over the call's input and its
     -- parent's rows (the parent columns bound at their positions), its columns the parent ordinal (int8) and then its
     -- heading's, its rows' wires (its heading's types; the check records no child's wire facts yet) and its own children.
     childrenOf : (ms : List InputMember) -> List (PlannedChild {r = rosterOf (envOf cs)} p) -> Outcome (List (ChildSpec (installationEvidence rp) (length ms)))
     childrenOf _ [] = Done []
-    childrenOf ms (MkPlannedChild name card _ positions ps (MkPrintedSelect pst padv _) _ hd _ grand :: rest) =
+    childrenOf ms (MkPlannedChild name card _ positions ps printed _ hd _ grand :: rest) =
       let ns = sqlNamesOf root env.codebook
           cols = MkColumn (identText nestOrdinal) (sqlTypeOf env.speller ns TyInt8)
                    :: map (\a => MkColumn (attrNameText a.attributeName) (sqlTypeOf env.speller ns a.attributeTy)) hd.attributes in
-      andThen (preparedFor ms cols (childRoot positions) ps pst padv) (\prepared =>
+      andThen (preparedFor ms cols (childRoot positions) ps printed) (\prepared =>
       andThen (headingWires env (readIR pr).readAt (map (\a => (a, NoWireFacts)) hd.attributes)) (\out =>
       andThen (childrenOf ms grand) (\kids =>
       mapOutcome (\others => MkChildSpec (propKey name) card prepared out kids :: others) (childrenOf ms rest))))
@@ -719,30 +733,29 @@ loginObjects cs root rs =
 -- ---------------------------------------------------------------------------------------------------------------
 -- A planned write's program: one write function a principal, its statements the planner's
 
-||| A data-changing statement as a PL/pgSQL body statement's.
-bodyOf : {0 ar : Nat} -> SqlStmt ar -> Outcome (SqlBody ar)
-bodyOf (StmtSelect q) = Done (BodySelect q)
-bodyOf (StmtInsert i) = Done (BodyInsert i)
-bodyOf (StmtUpdate u) = Done (BodyUpdate u)
-bodyOf (StmtDelete x) = Done (BodyDelete x)
-bodyOf _ = ice (Unproduced ShapeNoStatement WholeInstallation)
+-- A probe as a check runs it: its single SELECT, its select list's labels in order (the planner names each), and its
+-- plan's advice for that SELECT.
+record ProbeOf (ar : Nat) where
+  constructor MkProbeOf
+  query : SelectStmt ar
+  keys : List1 SqlIdent
+  planned : Advice
+  0 byPlan : PlanAdvised (BodySelect query) planned
 
--- A probe's statement and key columns: its single SELECT and its select list's labels in order (the planner names each).
-probeKeys : {0 ar : Nat} -> String -> Grizzle.Plan.Statement.Stmt {r} p ar -> Outcome (SelectStmt ar, List1 SqlIdent)
-probeKeys what st = case st.sql of
-  StmtSelect q@(MkSelectStmt _ (BodySingle (MkSelectCore _ (i ::: is) _ _ _ _)) _ _ _) =>
-    andThen (label i) (\k => mapOutcome (\ks => (q, k ::: ks)) (traverseO label is))
-  _ => ice (Unproduced ShapeNotOneBlock WholeInstallation)
+probeKeys : {0 ar : Nat} -> String -> Grizzle.Plan.Statement.Stmt {r} p ar -> Outcome (ProbeOf ar)
+probeKeys _ (MkStmt (BodySelect q@(MkSelectStmt _ (BodySingle (MkSelectCore _ (i ::: is) _ _ _ _)) _ _ _)) adv by _ _) =
+    andThen (label i) (\k => mapOutcome (\ks => MkProbeOf q (k ::: ks) adv by) (traverseO label is))
   where
     label : SelectItem ar -> Outcome SqlIdent
     label (SelectExpr _ (Labelled n)) = Done n
     label _ = ice (Unproduced ShapeNotProjecting WholeInstallation)
+probeKeys _ _ = ice (Unproduced ShapeNotOneBlock WholeInstallation)
 
 -- A native foreign key's refusal arm: its planned probe, answering the submitted foreign-key projection no parent row
 -- holds, re-raised as 23503 naming the key.
 fkRefusal : NativeCheck {r} p ar -> Outcome (NativeRefusal (installationEvidence rp) ar)
 fkRefusal c =
-  mapOutcome (\(q, ks) => MkNativeRefusal ForeignKeyViolation c.probe.violation.name ks q (advisedByPlan c.probe.probe.advice))
+  mapOutcome (\pk => MkNativeRefusal ForeignKeyViolation c.probe.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan))
     (probeKeys "a foreign key's probe" c.probe.probe)
 
 -- The changes the planner plans: an insert that skips a submitted row its key already holds (ON CONFLICT DO NOTHING),
@@ -761,11 +774,11 @@ plannedChange _ (DeleteByKey _ _) = Done ()
 -- An insert's input checks: 23514 under the check's name, the submitted keys in DETAIL.
 inputChecksOf : WriteAccess {r} p ar -> Outcome (List (PlStmt (installationEvidence rp) ar))
 inputChecksOf (InsertRows _ _ conflict ccs) =
-  andThen (traverseO (\cc => mapOutcome (\(q, ks) => PlCheck (MkCheckSpec CheckViolation cc.violation.name ks q (advisedByPlan cc.probe.advice)))
+  andThen (traverseO (\cc => mapOutcome (\pk => PlCheck (MkCheckSpec CheckViolation cc.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)))
                                 (probeKeys "an input check" cc.probe)) ccs) $ \checks =>
   case conflict of
     ReplaceByKey _ pr =>
-      mapOutcome (\(q, ks) => checks ++ [PlCheck (MkCheckSpec KeyConflict pr.violation.name ks q (advisedByPlan pr.probe.advice))])
+      mapOutcome (\pk => checks ++ [PlCheck (MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan))])
         (probeKeys "a put's input keys" pr.probe)
     _ => Done checks
 inputChecksOf _ = Done []
@@ -777,7 +790,7 @@ inputChecksOf _ = Done []
 -- An update or delete by key's statement's labels: its first arm's select list, the key columns then the reason.
 keyedLabels : {0 ar : Nat} -> JsonPath -> Grizzle.Plan.Statement.Stmt {r} p ar -> Outcome (List1 SqlIdent, SqlIdent)
 keyedLabels at st = case st.sql of
-  StmtSelect (MkSelectStmt _ body _ _ _) => case firstCore body of
+  BodySelect (MkSelectStmt _ body _ _ _) => case firstCore body of
     MkSelectCore _ items _ _ _ _ => andThen (traverseO label (forget items)) (\ls => case (init' ls, last' ls) of
       (Just (k :: ks), Just r) => Done (k ::: ks, r)
       _ => ice (WasEmpty (EmptyOf MKey) (SubjectNode at)))
@@ -792,9 +805,9 @@ keyedLabels at st = case st.sql of
 
 -- An update or delete by key: its statement run once, its unheld and doubled keys refused under its key constraint.
 keyedStmt : JsonPath -> KeyedRefusals -> Grizzle.Plan.Statement.Stmt {r} p ar -> Outcome (List (PlStmt (installationEvidence rp) ar))
-keyedStmt at rs st = andThen (keyedLabels at st) (\(ks, r) => andThen (bodyOf st.sql) (\b =>
+keyedStmt at rs st = andThen (keyedLabels at st) (\(ks, r) =>
   if rs.missing.name /= rs.twice.name then ice (Disagreed RefusalSpecsDisagree (SubjectNode at))
-  else Done [PlKeyed b (advisedByPlan st.advice) r ks rs.missing.name]))
+  else Done [PlKeyed st.sql (byPlan st.advice st.advised) r ks rs.missing.name])
 
 plStmtOf : JsonPath -> PlannedStmt {r} p ar -> Outcome (List (PlStmt (installationEvidence rp) ar))
 -- A change's lock groups are the function's lock statement's (the robust plan's takes for this program), so its
@@ -804,19 +817,19 @@ plStmtOf at (ChangeStmt _ (DeleteByKey _ rs) st []) = keyedStmt at rs st
 plStmtOf at (ChangeStmt _ (UpdateByKey _ _ _) _ (_ :: _)) = ice (Unproduced (ShapeWriteOp Update) (SubjectNode at))
 plStmtOf at (ChangeStmt _ (DeleteByKey _ _) _ (_ :: _)) = ice (Unproduced (ShapeWriteOp Delete) (SubjectNode at))
 plStmtOf at (ChangeStmt _ access st checks) =
-  andThen (plannedChange at access) (\_ => andThen (inputChecksOf access) (\pre => andThen (bodyOf st.sql) (\b =>
+  andThen (plannedChange at access) (\_ => andThen (inputChecksOf access) (\pre =>
     mapOutcome (\run => pre ++ [run]) (case checks of
-      [] => Done (PlRun b (advisedByPlan st.advice) NoCapture)
-      (c :: cs) => andThen (fkRefusal c) (\r => mapOutcome (\rs => PlNative b (advisedByPlan st.advice) NoCapture (r ::: rs)) (traverseO fkRefusal cs))))))
+      [] => Done (PlRun st.sql (byPlan st.advice st.advised) NoCapture)
+      (c :: cs) => andThen (fkRefusal c) (\r => mapOutcome (\rs => PlNative st.sql (byPlan st.advice st.advised) NoCapture (r ::: rs)) (traverseO fkRefusal cs)))))
 plStmtOf _ (GuardBeforeEffects v st) =
-  mapOutcome (\(q, ks) => [PlCheck (MkCheckSpec CheckViolation v.name ks q (advisedByPlan st.advice))])
+  mapOutcome (\pk => [PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))])
     (probeKeys "a required row's guard" st)
 plStmtOf at (ReadBackStmt _) = notYet at WriteReadBack
 -- a family append's statements: its owners' lock and advance run for their effect, its positions' check raises 23514
 -- under the sequence's name with the members it refuses
-plStmtOf _ (AppendRun _ st) = mapOutcome (\b => [PlRun b (advisedByPlan st.advice) NoCapture]) (bodyOf st.sql)
+plStmtOf _ (AppendRun _ st) = Done [PlRun st.sql (byPlan st.advice st.advised) NoCapture]
 plStmtOf _ (AppendCheck _ v st) =
-  mapOutcome (\(q, ks) => [PlCheck (MkCheckSpec CheckViolation v.name ks q (advisedByPlan st.advice))]) (probeKeys "a family's positions' check" st)
+  mapOutcome (\pk => [PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))]) (probeKeys "a family's positions' check" st)
 
 ||| The body's set-wise checks, run after every statement, each raising when its SELECT answers any row, every violating
 ||| row's key (its select list's columns, named by the planner) in DETAIL, so the whole call aborts and the caller learns
@@ -829,10 +842,10 @@ checksOf sts probes =
   where
     probe : PlannedProbe {r} p ar -> Outcome (List (CheckSpec (installationEvidence rp) ar))
     probe pr =
-      mapOutcome (\(q, ks) => [MkCheckSpec CheckViolation pr.violation.name ks q (advisedByPlan pr.probe.advice)]) (probeKeys "a commit-time probe" pr.probe)
+      mapOutcome (\pk => [MkCheckSpec CheckViolation pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)]) (probeKeys "a commit-time probe" pr.probe)
     one : PlannedStmt {r} p ar -> Outcome (List (CheckSpec (installationEvidence rp) ar))
     one (ChangeStmt _ (InsertRows _ _ (ReplayIdentical pr) _) _ _) =
-      mapOutcome (\(q, ks) => [MkCheckSpec KeyConflict pr.violation.name ks q (advisedByPlan pr.probe.advice)]) (probeKeys "a replayed insert's probe" pr.probe)
+      mapOutcome (\pk => [MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)]) (probeKeys "a replayed insert's probe" pr.probe)
     one _ = Done []
 
 stmtOfPlanned : PlannedStmt {r} p ar -> Grizzle.Plan.Statement.Stmt {r} p ar
@@ -904,11 +917,11 @@ fillsOf ps rs =
     one : (Nat, SplitRead {r} p (length ps)) -> Outcome (SplitFill (installationEvidence rp) (length ps), (Nat, List1 (Attribute r, SqlIdent)))
     one (n, r) =
       let cols = mapMaybe (\(k, m, a) => if m == n then Just (k, a) else Nothing) filled in
-      case (cols, r.stmt.sql) of
-        ((c :: cs), StmtSelect q) =>
+      case (cols, r.stmt) of
+        ((c :: cs), MkStmt (BodySelect q) adv by _ _) =>
           if map snd (c :: cs) /= r.heading.attributes then ice (LengthsDiffer PairSplitReads WholeInstallation)
           else case decEq (isPlainRead q) True of
-            Yes plain => Done (MkSplitFill q (advisedByPlan {rp} r.stmt.advice) plain (map fst (c ::: cs)), (n, map (\(k, a) => (a, paramIdent k)) (c ::: cs)))
+            Yes plain => Done (MkSplitFill q (byPlan adv by) plain (map fst (c ::: cs)), (n, map (\(k, a) => (a, paramIdent k)) (c ::: cs)))
             No _ => ice (Unproduced ShapeNotProjecting WholeInstallation)
         ([], _) => ice (LengthsDiffer PairSplitReads WholeInstallation)
         (_, _) => ice (Unproduced ShapeNotProjecting WholeInstallation)
@@ -942,7 +955,7 @@ refusalsOf cs env sts probes founded =
       Found c => mapOutcome (\w => (propKey (userNameText (Grizzle.Check.Catalogue.columnName cs c)), w)) (wireOf env [] (columnWireType cs c))
       Missing => ice (Missed (LookupMember MAttribute (SubjectRelation q)))
     entry : String -> SqlState -> Violation -> Grizzle.Plan.Statement.Stmt {r = rosterOf (envOf cs)} p ar -> Outcome Entry
-    entry what s v st = andThen (probeKeys what st) (\(_, l ::: ls) => case relationNamed cs v.owner of
+    entry what s v st = andThen (probeKeys what st) (\pk => let l ::: ls = pk.keys in case relationNamed cs v.owner of
       Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation v.owner)))
       Found r => andThen (column r v.owner l) (\c => mapOutcome (\cs' => (s, identText v.name, violatedId v.ref, c ::: cs'))
                    (traverseO (column r v.owner) ls)))
@@ -1121,7 +1134,7 @@ lowerWrite cs admitted env root cr rs advice rp w =
     -- parameters, which may bind what no lowered statement binds, are read only of a write every statement of which
     -- is lowered.
     (Found u, _ :: _) =>
-      andThen (traverseO (\st => withinLimits ir.at st.sql)
+      andThen (traverseO (\st => withinLimits ir.at (stmtOfBody st.sql))
                  (map (.stmt) (writeSplitReads w) ++ map stmtOfPlanned sts ++ map (.probe) probes)) (\_ =>
       -- a founding's keys are read off the write's inputs alone (Analysis.Catalogue.foundingOf), so its signature holds no
       -- split read
@@ -1166,7 +1179,7 @@ lowerWrite cs admitted env root cr rs advice rp w =
       andThen (readSent rb.params) (\sent =>
       andThen (rootParamsOf ms wholeRoot (sentOf rb.params)) (\rps =>
       andThen (withinLimits at (StmtSelect rb.statement)) (\_ =>
-        let stmt = mkStmt rb.statement (advisedByPlan rb.advice) (map (stmtParamType env.speller ns) sent)
+        let stmt = mkStmt rb.statement (byPlan rb.advice rb.advised) (map (stmtParamType env.speller ns) sent)
                      (map (\a => MkColumn (attrNameText a.attributeName) (sqlTypeOf env.speller ns a.attributeTy)) rb.head.attributes) in
         mapOutcome (\prep => MkReadBackSpec (propKey (userNameText rb.name)) prep outs) (preparedOf stmt ms rps)))))
 

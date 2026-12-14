@@ -66,9 +66,9 @@ failing "Mismatch between: True and False."
 
 ||| A probe's statement from a SELECT its plan printed (Plan.Dml.projectSelect): its advice is that plan's.
 advisedProbe : {0 s : CheckedSchema} -> PrintedSelect ar -> Stmt {r} (NoIndexes {s}) ar
-advisedProbe p = MkStmt (StmtSelect p.statement) p.advice p.advised [] []
+advisedProbe p = MkStmt (BodySelect p.statement) p.advice p.advised [] []
 
 -- bug B10 (control advisedProbe): a statement prepared without the advice of its plan (here none at all), so PostgreSQL plans it freely
 failing "Name Grizzle.Plan.Dml.FromItsPlan is private."
   unadvisedProbe : {0 s : CheckedSchema} -> SelectStmt ar -> Stmt {r} (NoIndexes {s}) ar
-  unadvisedProbe st = MkStmt (StmtSelect st) (MkAdvice []) FromItsPlan [] []
+  unadvisedProbe st = MkStmt (BodySelect st) (MkAdvice []) FromItsPlan [] []

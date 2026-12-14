@@ -128,7 +128,7 @@ record Violation where
 public export
 record Stmt {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s) (ar : Nat) where
   constructor MkStmt
-  sql : SqlStmt ar
+  sql : SqlBody ar
   advice : Advice
   ||| That its advice is its plan's, as Plan.Dml's projections printed both (B10): no statement leaves the planner
   ||| with advice of anyone's making, or with none.

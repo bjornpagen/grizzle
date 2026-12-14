@@ -48,7 +48,7 @@ settingOf WriterClaims = ClaimsWrite
 ||| A claim's accessor call on one side: what a claim-bound policy compares its column with.
 export
 accessorCall : {0 ar : Nat} -> RootName -> ClaimSide -> (ClaimSpec r) -> SqlExpr ar NotNull
-accessorCall root side c = EFnCall (Installed (Named (accessorName root side c))) []
+accessorCall root side c = EFnCall (Installed (Internals root (ClaimAccessor side (claimClaims c) (claimField c)))) []
 
 -- A claim's domain: NOT NULL over its declared type's SQL type (a domain over a refinement's own domain keeps that
 -- domain's checks).

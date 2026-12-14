@@ -54,7 +54,7 @@ foundingStmts root sig q l n columns key@(MkGroupKey (MkNonEmpty k0 ks) (t0 :& r
   values <- traverse (\(k ** t) => keyValueExpr ref sig k t) terms
   (items, filter) <- keyFromItems ref sig from
   labelled <- labels (values) (neToList columns)
-  let table = spellIn (InternalsSchema root) (Founding l n)
+  let table = Internals root (Founding l n)
       founder = spell (Fixed XactColumn)
       f = spell (Alias 1)
       nw = spell (Alias 2)
@@ -62,18 +62,26 @@ foundingStmts root sig q l n columns key@(MkGroupKey (MkNonEmpty k0 ks) (t0 :& r
       -- the keys the change writes at, each once
       keys : SelectStmt ar
       keys = MkSelectStmt [] (BodySingle (MkSelectCore SelectDistinctAll labelled items filter [] NoHaving)) [] NoLimit NoOffset
-      found = MkInsertStmt [] (Named table) f (appendLast cols1 founder)
+      found = MkInsertStmt [] table f (appendLast cols1 founder)
                 (InsertSelect (MkSelectStmt [] (BodySingle (MkSelectCore SelectDistinctAll
                    (appendLast labelled (SelectExpr thisTransaction (Labelled founder))) items filter [] NoHaving))
                    [] NoLimit NoOffset))
                 (ConflictNothing (ConflictCols cols1)) NoRowsReturned
       violation = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (map (\c => SelectExpr (ECol f c) (Labelled c)) cols1)
-                    [FromTable (Named table) f, FromSubquery NonLateral keys nw]
+                    [FromTable table f, FromSubquery NonLateral keys nw]
                     (whereHolds (EBinOp OpAnd (keyJoin f nw columns) (EBinOp OpNeq (ECol f founder) thisTransaction))) [] NoHaving))
                     [] NoLimit NoOffset
-  Right [ PlRun (BodyInsert found) (Planned noAdvice ()) NoCapture
-        , PlCheck (MkCheckSpec KeyFoundedElsewhere (spell (FoundingKey l n)) cols1 violation (Planned noAdvice ())) ]
+  -- both read only the internals schema's founding table and the change's own key arrays: no relation a plan could
+  -- order, so each runs under no advice, decided over its body
+  foundAdvice <- internalsOnly (BodyInsert found)
+  checkAdvice <- internalsOnly (BodySelect violation)
+  Right [ PlRun (BodyInsert found) foundAdvice NoCapture
+        , PlCheck (MkCheckSpec KeyFoundedElsewhere (spell (FoundingKey l n)) cols1 violation checkAdvice) ]
   where
+    internalsOnly : (b : SqlBody ar) -> Either Ice (Advised (installationEvidence rp) b)
+    internalsOnly b with (relationsNamed b) proof none
+      _ | [] = Right (Internal none)
+      _ | (_ :: _) = Left (MkIce InLowerLocks (Unproduced ShapeNotProjecting (SubjectDecl (MkDeclPath DeclLockGroup q))))
     appendLast : List1 a -> a -> List1 a
     appendLast (x ::: xs) y = x ::: (xs ++ [y])
     unpaired : Either Ice (List1 (SelectItem ar))
