@@ -67,13 +67,13 @@ record Occurrence (plan : IndexPlan) where
   atScan : List ScanPredicate
 
 ||| One parameter a statement's text binds, in its $n order: a scalar parameter, or one field of a relation parameter
-||| (each field is one array, unnested together). A write's statement may bind a claim, or a column a split read
-||| returned.
+||| (each field is one array, unnested together), or a column a split read returned. A claim is never a parameter:
+||| the caller would supply it; a statement reads it through its claim accessor (the statement spelling's), from the
+||| one claims value its call holds.
 public export
 data StmtParam : Type where
   ScalarArg : (param : String) -> ScalarTy -> StmtParam
   RowsField : (param : String) -> (field : Attribute) -> StmtParam
-  ClaimArg : (claims : String) -> (field : String) -> ScalarTy -> StmtParam
   SplitColumn : (splitRead : Nat) -> (column : Attribute) -> StmtParam
 
 ||| A read's shape as its lowering serves it. This cut plans a flat unpaged read; a paged read gets its arm, with its

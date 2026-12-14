@@ -11,6 +11,9 @@
 ||| (EXISTS over the key set) and P136 (EXISTS over the key set's grade clauses). Each is planned as one region: its
 ||| atoms joined by the planned index nested under the parameter's rows, its test an EXISTS run once (no relation of the
 ||| region read in it), stated once.
+|||
+||| fixtures/probe.desc (Shop, its review naming its product by a non-key superset of the product's key) holds the
+||| commit-time probe: the containment is checked at commit by one statement, the inserted rows no product holds.
 module CatalogueTest
 
 import Data.List
@@ -103,7 +106,6 @@ evidenceText names o = owner o.owner ++ " " ++ probe o.probe ++ " at-scan " ++ s
 paramText : StmtParam -> String
 paramText (ScalarArg n _) = n
 paramText (RowsField n a) = n ++ "." ++ a.attributeName
-paramText (ClaimArg c f _) = c ++ "." ++ f
 paramText (SplitColumn k a) = show k ++ "." ++ a.attributeName
 
 readsOf : List (Index, QualIdent) -> List (PlannedRead v p) -> List Read
@@ -119,14 +121,16 @@ record Planned where
   ||| Each planned write, by name, with its statements' text.
   writes : List (String, List String)
 
-stmtText : PlannedStmt p -> String
-stmtText (SplitReadAt _ st) = "split " ++ printSql st.sql
-stmtText (ChangeStmt _ _ st checks) = "change " ++ printSql st.sql ++ " checks " ++ show (length checks)
-stmtText (ReadBackStmt st) = "readback " ++ printSql st.sql
-stmtText (CommitProbeOf _ st) = "probe " ++ printSql st.sql
+-- A statement as text: its stage, its SQL; a change's native check count; a probe's violation and its evidence.
+stmtText : List (Index, QualIdent) -> PlannedStmt p -> String
+stmtText _ (SplitReadAt _ st) = "split " ++ printSql st.sql
+stmtText _ (ChangeStmt _ _ st checks) = "change " ++ printSql st.sql ++ " checks " ++ show (length checks)
+stmtText _ (ReadBackStmt st) = "readback " ++ printSql st.sql
+stmtText names (CommitProbeOf v st) =
+  "probe " ++ identText v.name ++ " " ++ printSql st.sql ++ " evidence " ++ show (map (evidenceText names) st.occurrences)
 
-writesOf : List (PlannedWrite v p) -> List (String, List String)
-writesOf = map (\w => (case writeRef w of MkProgramRef (MkDeclPath _ q) _ => q.name, map stmtText (writeStatements w)))
+writesOf : List (Index, QualIdent) -> List (PlannedWrite v p) -> List (String, List String)
+writesOf names = map (\w => (case writeRef w of MkProgramRef (MkDeclPath _ q) _ => q.name, map (stmtText names) (writeStatements w)))
 
 -- Advice items as the planner spells and prints them (Plan.Project.aliasIdent: the Name rule's statement alias), never
 -- literals: occurrence n's target, the join order of occurrences 0 then 1, occurrence 1 nested-loop inner, and
@@ -164,7 +168,7 @@ planned d =
   andThen (decideStorage cs cpl ls) $ \sp =>
   andThen (proveAccess cs cp cpl sp ls) $ \proofs =>
   andThen (renderOf cs) $ \cat =>
-  mapOutcome (\pc => MkPlannedReads (readsOf (catalogueIndexNames pc) (plannedReads pc)) (catalogueIndexNames pc) (writesOf (plannedWrites pc))) (planCatalogue cs cp ls proofs (spellingOf cs cat))
+  mapOutcome (\pc => MkPlannedReads (readsOf (catalogueIndexNames pc) (plannedReads pc)) (catalogueIndexNames pc) (writesOf (catalogueIndexNames pc) (plannedWrites pc))) (planCatalogue cs cp ls proofs (spellingOf cs cat))
 
 -- Every law of the semijoin fixture's tested reads.
 testedChecks : Planned -> List String
@@ -261,6 +265,24 @@ residualChecks (MkPlannedReads rs names _) =
                      && any (\i => elem i r.items) (scans 0 (indexesOf names "A" isKey))
                     then [] else [r.name ++ ": does not probe A by its key from B: " ++ r.advice]))
 
+-- The probe fixture's laws (shop-v3): Review's (sku, productName) is included in Product's (sku, name), a non-key
+-- superset of Product's key, so the containment is checked at commit. addProducts inserts the parent and runs no probe;
+-- addReviews inserts its rows (no native foreign key) and then runs one probe: the arrivals, scanned from its relation
+-- parameter's arrays, that no Product row holds, a NOT EXISTS over Product's key seek, naming reviewedProduct.
+probeChecks : Planned -> List String
+probeChecks (MkPlannedReads _ names ws) = case ws of
+  [(products, [p]), (reviews, [ins, probe])] =>
+    (if isSuffixOf "addProducts" products && isSuffixOf "addReviews" reviews then [] else ["the writes planned are " ++ show (map fst ws)])
+    ++ (if isPrefixOf "change INSERT INTO " p && isSuffixOf " checks 0" p then [] else ["addProducts: " ++ p])
+    ++ (if isPrefixOf "change INSERT INTO " ins && isSuffixOf " checks 0" ins then [] else ["addReviews' insert: " ++ ins])
+    ++ (if isPrefixOf "probe " probe && isInfixOf "reviewedProduct" probe then [] else ["the probe names no reviewedProduct: " ++ probe])
+    ++ (if isInfixOf "NOT EXISTS (SELECT 1 FROM " probe && isInfixOf " FROM unnest(" probe then []
+        else ["the probe is not the arrivals no Product holds: " ++ probe])
+    ++ (if isInfixOf "rows scan" probe
+           && any (\ix => isInfixOf ("own Product seek " ++ identText ix.name ++ " key") probe) (indexesOf names "Product" isKey)
+          then [] else ["the probe's evidence is not the arrivals' scan and Product's key seek: " ++ probe])
+  _ => ["the writes planned are " ++ show ws]
+
 -- One fixture's failures under its laws.
 covering
 fixtureFailures : String -> (Planned -> List String) -> IO (List String)
@@ -281,4 +303,5 @@ catalogueFailures = do
   a <- fixtureFailures "fixtures/modulePathsOf.desc" checks
   b <- fixtureFailures "fixtures/semijoin.desc" testedChecks
   c <- fixtureFailures "fixtures/residual.desc" residualChecks
-  pure (a ++ b ++ c)
+  d <- fixtureFailures "fixtures/probe.desc" probeChecks
+  pure (a ++ b ++ c ++ d)
