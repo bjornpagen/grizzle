@@ -312,3 +312,13 @@ decodeInputBytes : Bytes -> DescRead
 decodeInputBytes bs = case readCanonical bs of
   NotCanonical p f => NotDecoded (MkUnreadable NonCanonical p (jsonFaultText f))
   Canonical j => decodeDesc j
+
+||| A description read alone (a committed snapshot holds its installation's): its value when the JSON is its canonical
+||| value (Encode.encodeDescJson), else the first node that is not and why.
+export
+decodeDescription : Json -> Either (JsonPath, String) SemanticDesc
+decodeDescription j = case description (depth j) [] j of
+  Bad p m => Left (p, m)
+  Got d => case firstDifference [] j (encodeDescJson d) of
+    Found (p, _) => Left (p, "is not canonical")
+    Missing => Right d

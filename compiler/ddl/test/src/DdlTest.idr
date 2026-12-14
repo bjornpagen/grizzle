@@ -17,7 +17,6 @@ import Grizzle.Ddl.CodecRead
 import Grizzle.Ddl.Snapshot
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
-import Grizzle.Analysis.LockPlanJson
 import System
 import System.File
 import MigrateProbes
@@ -36,6 +35,7 @@ import Grizzle.Types
 import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Print
+import TestDesc
 
 %default total
 
@@ -47,9 +47,6 @@ schemaObject u =
 contract : String -> Digest
 contract s = sha256 (bytesFromUtf8 ("contract " ++ s))
 
-digest : Digest
-digest = sha256 (bytesFromUtf8 "desc")
-
 -- An installation contract of one login's member.
 installed : String -> InstallationContract
 installed s = singleContract (MkMember "l__q__app" (contract s))
@@ -58,8 +55,8 @@ installed s = singleContract (MkMember "l__q__app" (contract s))
 book : Codebook
 book = MkCodebook [MkEnumCodes (MkQualName (MkSchemaName "s") "Mode") Ordered [Live "draft", Retired, Live "live"]]
 
-built : UserName -> LockPlan -> List StoredObject -> SnapshotBuild
-built r lp os = mkSnapshot r digest AdviceOff 3 (installed "b") [installed "a"] os (MkCatalogue [] []) lp book
+built : UserName -> List StoredObject -> SnapshotBuild
+built r os = mkSnapshot r testDesc AdviceOff 3 (installed "b") [installed "a"] os book
 
 -- The accepted contracts' JSON with the first one's members replaced.
 withMembers : Json -> Json -> Json
@@ -95,12 +92,8 @@ asVersion2 : Json -> Json
 asVersion2 (JObject ms) = withMember "version" (JInt 2) (JObject (filter (\(k, _) => k /= "codebook") ms))
 asVersion2 j = j
 
--- The lock plan of an installation with no programs, read through its own codec.
-noLocks : Lookup LockPlan
-noLocks = lockPlanFromJson (JObject [("holdings", JArray []), ("points", JArray [])])
-
-snapshotChecks : UserName -> LockPlan -> StoredObject -> StoredObject -> List (String, Bool)
-snapshotChecks q lp z a = case built q lp [z, a] of
+snapshotChecks : UserName -> StoredObject -> StoredObject -> List (String, Bool)
+snapshotChecks q z a = case built q [z, a] of
   DuplicateObject _ => [("two distinct objects build", False)]
   DuplicateContract _ => [("two distinct contract ids build", False)]
   Built s =>
@@ -124,29 +117,27 @@ snapshotChecks q lp z a = case built q lp [z, a] of
         refused (withMember "accepted" (withMembers (JArray []) (JArray (map contractJson (snapshotAccepted s)))) j))
     , ("a version 2 snapshot is refused at its version, naming its regeneration", refusedAtVersion (asVersion2 j))
     , ("a version 1 snapshot is refused at its version, naming its regeneration", refusedAtVersion (withMember "version" (JInt 1) (asVersion2 j)))
-    , ("an uppercase digest is refused", refused (withMember "description" (JString (toUpper (digestHex digest))) j))
-    , ("a repeated contract id is refused when built", case mkSnapshot q digest AdviceOff 0 (installed "a") [installed "a"] [z] (MkCatalogue [] []) lp emptyCodebook of
+    , ("a description that is no description is refused", refused (withMember "description" (JString "abcd") j))
+    , ("a repeated contract id is refused when built", case mkSnapshot q testDesc AdviceOff 0 (installed "a") [installed "a"] [z] emptyCodebook of
         DuplicateContract _ => True
         _ => False)
     , ("another format is refused", refused (withMember "format" (JString "grizzle.snapshot.v0") j))
     , ("a codebook whose live handle repeats is refused",
         refused (withMember "codebook" (JArray [JObject [("codes", JArray [JObject [("handle", JString "a"), ("kind", JString "live")], JObject [("handle", JString "a"), ("kind", JString "live")]]), ("layer", JString "s"), ("name", JString "Mode"), ("order", JString "ordered")]]) j))
     , ("another version is refused", refused (withMember "version" (JInt 4) j))
-    , ("a digest that is not 32 bytes is refused", refused (withMember "description" (JString "abcd") j))
-    , ("a catalogue that is none is refused", refused (withMember "catalogue" (JString "none") j))
-    , ("a lock plan that is none is refused", refused (withMember "locks" (JArray []) j))
+    , ("a stored catalogue or lock plan is refused: the snapshot holds neither", case j of { JObject ms => refused (JObject (("catalogue", JObject []) :: ms)) && refused (JObject (ms ++ [("locks", JArray [])])); _ => False })
     , ("an unknown advice mode is refused", refused (withMember "adviceMode" (JString "auto") j))
     , ("a member past its own is refused", case j of
         JObject ms => refused (JObject (("extra", JBool True) :: ms))
         _ => False)
-    , ("a repeated object is refused when built", case built q lp [a, a] of
+    , ("a repeated object is refused when built", case built q [a, a] of
         DuplicateObject _ => True
         _ => False) ]
 
 checks : List (String, Bool)
-checks = case (userName "qti", userName "zeta", userName "alpha", noLocks) of
-  (IsUserName q, IsUserName z, IsUserName a, Found lp) => snapshotChecks q lp (schemaObject z) (schemaObject a)
-  _ => [("the test's names are author names and the empty lock plan reads", False)]
+checks = case (userName "qti", userName "zeta", userName "alpha") of
+  (IsUserName q, IsUserName z, IsUserName a) => snapshotChecks q (schemaObject z) (schemaObject a)
+  _ => [("the test's names are author names", False)]
 
 -- A login role's statements, for a probe login of the given name.
 loginDdl : UserName -> List String

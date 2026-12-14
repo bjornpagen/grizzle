@@ -34,6 +34,7 @@ import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
 import Grizzle.Migrate.Draft
 import Grizzle.Migrate.Auth
+import TestDesc
 
 %default total
 
@@ -43,7 +44,7 @@ Ev _ _ = ()
 target : RootName -> String -> List (DbObject Ev) -> Target Ev
 target r tag objs =
   let cat = MkCatalogue [] [] in
-  MkTarget r (sha256Utf8 tag) AdviceOff (singleContract (MkMember "l__test__app" (sha256Utf8 tag))) [] objs cat (coarsePlan cat) emptyCodebook
+  MkTarget r testDesc AdviceOff (singleContract (MkMember "l__test__app" (sha256Utf8 tag))) [] objs cat (coarsePlan cat) emptyCodebook
 
 required : Outcome a -> IO a
 required (Done x) = pure x

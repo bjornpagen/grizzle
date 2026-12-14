@@ -54,6 +54,7 @@ import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Draft
 import System
 import System.File
+import TestDesc
 
 %default total
 
@@ -90,7 +91,7 @@ schemaOf prior i =
 targetOf : Codebook -> CompileInput -> Outcome (Target NoLocks)
 targetOf prior i = mapOutcome (\(r, book, os) =>
   let cat = MkCatalogue [] [] in
-  MkTarget r (descDigest i.description) AdviceOff (singleContract (MkMember "l__test__app" (descDigest i.description))) [] (schemaDbObjects os) cat (coarsePlan cat) book) (schemaOf prior i)
+  MkTarget r i.description AdviceOff (singleContract (MkMember "l__test__app" (descDigest i.description))) [] (schemaDbObjects os) cat (coarsePlan cat) book) (schemaOf prior i)
 
 -- Whether a JSON value holds a string of `ns`.
 mutual

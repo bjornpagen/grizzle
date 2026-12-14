@@ -32,6 +32,7 @@ import Grizzle.Migrate.Installation
 import Grizzle.Migrate.Draft
 import Grizzle.Migrate.Coordinated
 import System
+import TestDesc
 
 %default total
 
@@ -63,7 +64,7 @@ idOf = contractId . serving
 target : RootName -> String -> Target Ev
 target r contract =
   let cat = MkCatalogue [] [] in
-  MkTarget r (sha256Utf8 contract) AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (coarsePlan cat) emptyCodebook
+  MkTarget r testDesc AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (coarsePlan cat) emptyCodebook
 
 grown : RootName -> String -> Target Ev
 grown r contract =
@@ -193,7 +194,7 @@ overlapMatrix pg q a m who =
     service r label = singleContract (MkMember (identText (spell (LoginRole r who))) (sha256Utf8 label))
 
     serve : RootName -> InstallationContract -> List InstallationContract -> Target Ev
-    serve r c held = let cat = MkCatalogue [] [] in MkTarget r (contractId c) AdviceOff c held [DbSchema (spell (UserSchema r))] cat (coarsePlan cat) emptyCodebook
+    serve r c held = let cat = MkCatalogue [] [] in MkTarget r testDesc AdviceOff c held [DbSchema (spell (UserSchema r))] cat (coarsePlan cat) emptyCodebook
 
     expectedOf : (Bool, Bool, Bool, Bool, Bool, Bool) -> Bool
     expectedOf (keeps, title, samePolicy, usesTitle, alsoOld, switch) =

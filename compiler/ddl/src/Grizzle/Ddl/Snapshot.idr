@@ -1,11 +1,11 @@
 module Grizzle.Ddl.Snapshot
 
 -- The committed snapshot, `migrations/<root>/snapshot.json`: what an installation holds after its last migration.
--- It holds the installation's root, the digest of the schema description it was compiled from, the plan-advice
+-- It holds the installation's root, the schema description it was compiled from (its canonical value, so a new
+-- generation re-checks the one still serving from it; its digest is derived), the plan-advice
 -- mode its plans were made under, its generation (the folder's ordinal and its installation contract), the installation
 -- contracts it accepts (each its logins' members, its id their framed digest), and every installed object in its
--- stored form (Ddl.Codec), in key order, with the program catalogue and the lock plan it was installed under (so a
--- new generation's locks are checked against the generation still serving), and its codebook (every enumeration's codes,
+-- stored form (Ddl.Codec), in key order, and its codebook (every enumeration's codes,
 -- the history the next version's codes carry: Check.Codebook). It is canonical JSON: written by snapshotJson, read back strictly by
 -- readSnapshot, which refuses any member it does not hold, any order but key order, and any repeated key, so one
 -- snapshot has one text.
@@ -21,9 +21,9 @@ import Grizzle.Name
 import Grizzle.Ddl.Key
 import Grizzle.Ddl.Codec
 import Grizzle.Ddl.CodecRead
-import Grizzle.Analysis.Catalogue
-import Grizzle.Analysis.Robust
-import Grizzle.Analysis.LockPlanJson
+import Grizzle.Desc.Ast
+import Grizzle.Desc.Encode
+import Grizzle.Desc.Decode
 import Grizzle.Base.Bytes
 import Grizzle.Scalar.Registry
 import public Grizzle.Desc.History
@@ -156,7 +156,7 @@ export
 record Snapshot where
   constructor MkSnapshot
   root : RootName
-  description : Digest
+  description : SemanticDesc
   adviceMode : AdviceMode
   generation : FolderGeneration
   accepted : List InstallationContract
@@ -164,19 +164,7 @@ record Snapshot where
   0 generationAccepted : holdsContract generation.contract accepted = True
   objects : List StoredObject
   0 objectsOrdered : KeysIncreasing objects
-  catalogue : Catalogue
-  locks : LockPlan
   codebook : Codebook
-
-||| The installed generation's program catalogue.
-export
-snapshotCatalogue : Snapshot -> Catalogue
-snapshotCatalogue = catalogue
-
-||| The installed generation's lock plan.
-export
-snapshotLocks : Snapshot -> LockPlan
-snapshotLocks = locks
 
 ||| The installed generation's codebook: the codes every stored enumeration value holds.
 export
@@ -187,10 +175,15 @@ export
 snapshotRoot : Snapshot -> RootName
 snapshotRoot = root
 
-||| The SHA-256 digest of the schema description the installation was compiled from.
+||| The schema description the installation was compiled from.
+export
+snapshotDesc : Snapshot -> SemanticDesc
+snapshotDesc = description
+
+||| The SHA-256 digest of the schema description the installation was compiled from (Desc.Encode.descDigest).
 export
 snapshotDescription : Snapshot -> Digest
-snapshotDescription = description
+snapshotDescription s = descDigest s.description
 
 export
 snapshotAdviceMode : Snapshot -> AdviceMode
@@ -228,9 +221,9 @@ ownAccepted own cs with (holdsContract (contractId own) cs) proof held
 ||| and these objects, each put in order; a repeat (the generation's own contract among the retained ones included) is
 ||| refused, never dropped.
 export
-mkSnapshot : RootName -> Digest -> AdviceMode -> (ordinal : Nat) -> (own : InstallationContract)
-          -> (retained : List InstallationContract) -> List StoredObject -> Catalogue -> LockPlan -> Codebook -> SnapshotBuild
-mkSnapshot r d m n own retained os cat lp cb =
+mkSnapshot : RootName -> SemanticDesc -> AdviceMode -> (ordinal : Nat) -> (own : InstallationContract)
+          -> (retained : List InstallationContract) -> List StoredObject -> Codebook -> SnapshotBuild
+mkSnapshot r d m n own retained os cb =
   let cs = sortBy (\a, b => compareDigest (contractId a) (contractId b)) (own :: retained) in
   case orderOf contractBelow cs of
     NotBelowNext c => DuplicateContract (contractId c)
@@ -238,7 +231,7 @@ mkSnapshot r d m n own retained os cat lp cb =
       Missing => DuplicateContract (contractId own)
       Found ga => case orderOf keyBelow (sortBy (\a, b => compare a.key b.key) os) of
         NotBelowNext o => DuplicateObject o.key
-        InOrder op => Built (MkSnapshot r d m (MkFolderGeneration n (contractId own)) cs cp ga _ op cat lp cb)
+        InOrder op => Built (MkSnapshot r d m (MkFolderGeneration n (contractId own)) cs cp ga _ op cb)
 
 -- Writing -----------------------------------------------------------------------------------------------------------
 
@@ -258,10 +251,10 @@ export
 snapshotJson : Snapshot -> Json
 snapshotJson s =
   JObject [ ("accepted", JArray (map contractJson s.accepted)), ("adviceMode", JString (adviceModeText s.adviceMode))
-          , ("catalogue", catalogueJson s.catalogue), ("codebook", codebookJson s.codebook)
-          , ("description", JString (digestHex s.description)), ("format", JString "grizzle.snapshot")
+          , ("codebook", codebookJson s.codebook)
+          , ("description", encodeDescJson s.description), ("format", JString "grizzle.snapshot")
           , ("generation", JObject [("contract", JString (digestHex s.generation.contract)), ("ordinal", JInt (natToInteger s.generation.ordinal))])
-          , ("locks", lockPlanJson s.locks), ("objects", JArray (map storedJson s.objects)), ("root", JString (userNameText s.root))
+          , ("objects", JArray (map storedJson s.objects)), ("root", JString (userNameText s.root))
           , ("version", JInt 3) ]
 
 -- Reading -----------------------------------------------------------------------------------------------------------
@@ -323,11 +316,11 @@ readContract rp v =
         let c = MkInstallationContract (m ::: rest) p in
         if contractId c == i then StoredIs c else refuse (AtKey "id" :: rp) "the framed SHA-256 of its members")))
 
--- A member read by its owner's reader, which names no inner node: a refusal stands at the member.
-readWhole : String -> (Json -> Lookup a) -> List JsonSegment -> Json -> StoredRead a
-readWhole what read rp v = case read v of
-  Found x => StoredIs x
-  Missing => refuse rp what
+-- The description's own reader (Desc.Decode.decodeDescription) names its failing node below the member.
+readDesc : List JsonSegment -> Json -> StoredRead SemanticDesc
+readDesc rp v = case decodeDescription v of
+  Right d => StoredIs d
+  Left (p, what) => refuse (reverse p ++ rp) what
 
 -- The codebook's own reader (Check.Codebook.readCodebook) names its failing node below the member.
 readBook : List JsonSegment -> Json -> StoredRead Codebook
@@ -371,17 +364,15 @@ readSnapshot v =
         bind (objectOf v) (\given =>
         bind (field rp given "format" readFormat) (\_ =>
         bind (field rp given "version" readVersion) (\_ =>
-        bind (exactly rp ["accepted", "adviceMode", "catalogue", "codebook", "description", "format", "generation", "locks", "objects", "root", "version"] v) (\ms =>
+        bind (exactly rp ["accepted", "adviceMode", "codebook", "description", "format", "generation", "objects", "root", "version"] v) (\ms =>
         bind (field rp ms "adviceMode" readMode) (\m =>
         bind (field rp ms "accepted" readContracts) (\(Element cs cp) =>
         bind (field rp ms "generation" readGeneration) (\g =>
         bind (generationAccepted g cs) (\ga =>
-        bind (field rp ms "description" readDigest) (\d =>
+        bind (field rp ms "description" readDesc) (\d =>
         bind (field rp ms "objects" readObjects) (\(Element os op) =>
-        bind (field rp ms "catalogue" (readWhole "a program catalogue" catalogueFromJson)) (\cat =>
-        bind (field rp ms "locks" (readWhole "a lock plan" lockPlanFromJson)) (\lp =>
         bind (field rp ms "codebook" readBook) (\cb =>
-        bind (field rp ms "root" readRoot) (\r => StoredIs (MkSnapshot r d m g cs cp ga os op cat lp cb))))))))))))))) in
+        bind (field rp ms "root" readRoot) (\r => StoredIs (MkSnapshot r d m g cs cp ga os op cb))))))))))))) in
   case read of
     StoredIs s => SnapshotIs s
     StoredUnreadable p msg => SnapshotUnreadable p msg

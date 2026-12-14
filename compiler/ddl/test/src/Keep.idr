@@ -24,9 +24,9 @@ import Grizzle.Migrate.Published
 import Grizzle.Ddl.Snapshot
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
-import Grizzle.Analysis.LockPlanJson
 import Grizzle.Json
 import Grizzle.Migrate.Retention
+import TestDesc
 
 %default total
 
@@ -70,9 +70,7 @@ publisher base b = let v = exporter base b in
 
 snap : RootName -> List StoredObject -> IO Snapshot
 snap name objects = do
-  let Found locks = lockPlanFromJson (JObject [("holdings", JArray []), ("points", JArray [])])
-    | _ => die "bad lock fixture"
-  let Built s = mkSnapshot name (sha256Utf8 "shape") AdviceOff 0 (singleContract (MkMember "l__keep__app" (sha256Utf8 "shape"))) [] objects (MkCatalogue [] []) locks emptyCodebook
+  let Built s = mkSnapshot name testDesc AdviceOff 0 (singleContract (MkMember "l__keep__app" (sha256Utf8 "shape"))) [] objects emptyCodebook
     | _ => die "duplicate test objects"
   let SnapshotIs t = readSnapshot (snapshotJson s)
     | _ => die "noncanonical snapshot"

@@ -236,7 +236,7 @@ draftedOf pg auth i =
       RepeatedLogin n => refuseNotYet [] ("repeated login " ++ n)
       ContractIs bundle =>
         let retaining = others prev bundle
-            target = MkTarget (schemaRoot (installationSchema c)) (descDigest i.input.description) i.advice
+            target = MkTarget (schemaRoot (installationSchema c)) i.input.description i.advice
                       bundle retaining (loweredObjects lp) (loweredCatalogue lp) (loweredRobust lp).plan
                       (installationCodebook c) in
         case i.installer of

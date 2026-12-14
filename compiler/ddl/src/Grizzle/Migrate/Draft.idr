@@ -40,6 +40,7 @@ import Grizzle.Ddl.Codec
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.Alter
 import public Grizzle.Ddl.Snapshot
+import public Grizzle.Desc.Ast
 import public Grizzle.Desc.History
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
@@ -60,7 +61,7 @@ public export
 record Target (0 lockEv : DeclPath -> List LockKey -> Type) where
   constructor MkTarget
   root        : RootName
-  description : Digest
+  description : SemanticDesc
   adviceMode  : AdviceMode
   contract    : InstallationContract
   retained    : List InstallationContract
@@ -315,7 +316,7 @@ changes drops creates =
 -- The next snapshot at an ordinal, or the engine's own fault (a contract id or an object key given twice).
 snapshotAt : Nat -> History Snapshot -> Target lockEv -> Outcome Snapshot
 snapshotAt n prior t =
-  case mkSnapshot t.root t.description t.adviceMode n t.contract t.retained (nextObjects prior t) t.catalogue t.locks t.codebook of
+  case mkSnapshot t.root t.description t.adviceMode n t.contract t.retained (nextObjects prior t) t.codebook of
     Built s => Done s
     DuplicateContract _ => Internal (MkIce InMigrateDraft (TwoWhereOne TwiceContract WholeInstallation))
     DuplicateObject k => Internal (MkIce InMigrateDraft (TwoWhereOne TwiceObject WholeInstallation))
