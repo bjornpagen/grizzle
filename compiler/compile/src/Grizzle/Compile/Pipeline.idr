@@ -58,6 +58,7 @@ import Grizzle.Analysis.LockId
 import Grizzle.Compile.Cli
 import Grizzle.Compile.Answer
 import Grizzle.Desc.History
+import Den.Lower.Programs
 
 %default total
 
@@ -206,18 +207,44 @@ record Checked where
   installation : Installation
   history : History Snapshot
   checked : CheckedInstallation
+  ||| Each den flow's programs, by the declarations its lowering added (Den.Lower.Programs.lowerFlows): what the
+  ||| emitter writes each flow's manifest from.
+  den : List FlowPrograms
 
--- The installation's one check, under the codebook its history holds, with that history. A history that does not
--- read hides none of the description's refusals: the check runs beside it, under no codes, and both are answered.
-checkedOf : (0 pg : Pg19Assumed) -> Installation -> Outcome (History Snapshot, CheckedInstallation)
+-- A refusal of an expanded description where its author wrote it: a node den's lowering inserted stands at the flow it
+-- lowers (Den.Lower.Programs.originOf); every other node is its own.
+fromOrigin : Origin -> Outcome a -> Outcome a
+fromOrigin o (Refused rs) = Refused (neMap author rs)
+  where
+    author : Refusal -> Refusal
+    author r = case r.at of
+      InDescription p => { at := InDescription (originOf o p) } r
+      _ => r
+fromOrigin _ other = other
+
+-- The installation's description with its den flows lowered (lowerFlows: each flow's relations, constraints and
+-- programs added beside the author's), checked: refusals of a node the lowering added stand at its flow, and the
+-- flows' programs are kept for the emitter. A lowering that refuses hides none of the description's own refusals: the
+-- author's description is checked beside it.
+expandedOf : (0 pg : Pg19Assumed) -> History Codebook -> Installation
+          -> Outcome (CheckedInstallation, List FlowPrograms)
+expandedOf pg h i = case lowerFlows i.input.description of
+  Done e => mapOutcome (\c => (c, e.den))
+              (fromOrigin e.origin (checkInstallation pg h ({ description := e.description } i.input)))
+  unlowered => mapOutcome (\(e, c) => (c, e.den)) (both unlowered (checkInstallation pg h i.input))
+
+-- The installation's one check (expandedOf), under the codebook its history holds, with that history. A history that
+-- does not read hides none of the description's refusals: the check runs beside it, under no codes, and both are
+-- answered.
+checkedOf : (0 pg : Pg19Assumed) -> Installation -> Outcome Checked
 checkedOf pg i = case historyOf i of
-  Done h => mapOutcome (\c => (h, c)) (checkInstallation pg (map snapshotCodebook h) i.input)
-  unread => both unread (checkInstallation pg Fresh i.input)
+  Done h => mapOutcome (\(c, den) => MkChecked i h c den) (expandedOf pg (map snapshotCodebook h) i)
+  unread => mapOutcome (\(_, (c, den)) => MkChecked i Fresh c den) (both unread (expandedOf pg Fresh i))
 
 -- One installation's generated outputs, from its one check: the lowering, then the emitted modules, the admin module,
 -- the documents and every export's value, each decided on its own so every refusal is answered together.
 generatedOf : Checked -> Outcome Emitted
-generatedOf (MkChecked i _ c) =
+generatedOf (MkChecked i _ c _) =
   andThen (loweredOf c) (\lw =>
   mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs)
     (both (modulesOf i.input.emit.exports lw)
@@ -287,7 +314,7 @@ crossInstallation b c =
 -- objects, catalogue and lock plan the lowering installs, the contracts its logins serve, its description's digest and
 -- the project's plan-advice switch; then its answer: unchanged, or the folder of the draft's files and its snapshot.
 draftedOf : (0 pg : Pg19Assumed) -> MigrationAuth -> CheckedBundle -> Checked -> Outcome Change
-draftedOf pg auth b (MkChecked i prev c) =
+draftedOf pg auth b (MkChecked i prev c _) =
   andThen (crossInstallation b c) (\() =>
   andThen (lower c) (\lp =>
   andThen (committedOf pg prev) (\committed =>
@@ -420,7 +447,7 @@ checkedAll pg is = case decideAll id (checkedOf pg) is of
   Left ice => Left ice
   Right (Left rs) => Right (Left rs)
   Right (Right cs) =>
-    let ks = neMap (\(i, (h, c)) => MkChecked i h c) cs in
+    let ks = neMap snd cs in
     case checkBundle (neMap (.checked) ks) of
       Bundled b => Right (Right (ks, b))
       BundleIce ice => Left ice
