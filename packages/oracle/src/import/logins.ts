@@ -17,6 +17,7 @@ import type {
 } from "@bjornpagen/grizzle-schema/desc"
 import { Array as Arr, Option, Order, Result } from "effect"
 import { type Clock, canonicalText, type Named, typeOf } from "#oracle/import/expr.ts"
+import { type Grant, policiesOfGrants } from "#oracle/import/grants.ts"
 import {
 	approximate,
 	at,
@@ -148,7 +149,8 @@ export const paramsOf = (
 		const bind = at(node, "bind")
 		if ((kindOf(node) === "query" || kindOf(node) === "rows") && isObject(bind)) {
 			for (const [key, value] of bind.members) {
-				const heading = kindOf(value) === "relationParam" ? calleeHeading(at(node, "query"), key) : jsonNull
+				const heading =
+					kindOf(value) === "relationParam" ? calleeHeading(at(node, "query"), key) : jsonNull
 				walk(
 					isObject(heading)
 						? jsonObject([
@@ -426,6 +428,19 @@ export const importLogins = (
 				gap(g, "a role's scope")
 			}
 			const relationsRead: Array<string> = []
+			const grants: Array<Grant> = []
+			/** A grant of `relation` by `kind` over its heading's attributes, a gap where its heading is unknown. */
+			const grant = (relation: string, kind: Grant["kind"]): void => {
+				const attributes = Arr.fromIterable(headings.get(relation)?.keys() ?? [])
+				if (Arr.isReadonlyArrayNonEmpty(attributes)) {
+					grants.push({ relation, kind, attributes })
+				} else {
+					gap(
+						within(top, `policy ${principal} ${kind} ${relation}`),
+						"a grant of a relation of no known heading"
+					)
+				}
+			}
 			for (const granted of listAt(role, "relations")) {
 				const relation = textAt(granted, "name")
 				if (kindOf(granted) !== "whole") {
@@ -440,57 +455,19 @@ export const importLogins = (
 					continue
 				}
 				relationsRead.push(relation)
-				const attributes = Arr.fromIterable(headings.get(relation)?.keys() ?? [])
-				if (!Arr.isReadonlyArrayNonEmpty(attributes)) {
-					gap(
-						within(top, `policy ${principal} read ${relation}`),
-						"a grant of a relation of no known heading"
-					)
-				} else {
-					policies.push({
-						declaration: `policy ${principal} read ${relation}`,
-						value: {
-							principal,
-							relation,
-							rule: { kind: "read", attributes, using: { kind: "all" } }
-						},
-						reads: [relation]
-					})
-				}
+				grant(relation, "whole")
 			}
 			for (const relation of textsAt(role, "insert")) {
-				policies.push({
-					declaration: `policy ${principal} insert ${relation}`,
-					value: { principal, relation, rule: { kind: "insert", check: { kind: "all" } } },
-					reads: [relation]
-				})
+				grant(relation, "insert")
 			}
 			for (const relation of textsAt(role, "write")) {
-				const attributes = Arr.fromIterable(headings.get(relation)?.keys() ?? [])
-				if (!Arr.isReadonlyArrayNonEmpty(attributes)) {
-					gap(
-						within(top, `policy ${principal} update ${relation}`),
-						"a grant of a relation of no known heading"
-					)
-					gap(
-						within(top, `policy ${principal} delete ${relation}`),
-						"a grant of a relation of no known heading"
-					)
-					continue
-				}
+				grant(relation, "write")
+			}
+			for (const value of policiesOfGrants(principal, grants)) {
 				policies.push({
-					declaration: `policy ${principal} update ${relation}`,
-					value: {
-						principal,
-						relation,
-						rule: { kind: "update", attributes, using: { kind: "all" }, check: { kind: "all" } }
-					},
-					reads: [relation]
-				})
-				policies.push({
-					declaration: `policy ${principal} delete ${relation}`,
-					value: { principal, relation, rule: { kind: "delete", using: { kind: "all" } } },
-					reads: [relation]
+					declaration: `policy ${principal} ${value.rule.kind} ${value.relation}`,
+					value,
+					reads: [value.relation]
 				})
 			}
 			const reads: Array<string> = [...relationsRead]
