@@ -49,7 +49,12 @@ const repeated = (): ReadonlyArray<CommittedTarget> => {
 }
 
 const run = (entry: Entry) => {
-	const input = { connection: nowhere, targets: repeated(), formerRoles: { kind: "unstated" } as const }
+	const input = {
+		connection: nowhere,
+		targets: repeated(),
+		formerRoles: { kind: "unstated" } as const,
+		ready: { kind: "immediate" } as const
+	}
 	return entry === "migrate"
 		? Effect.asVoid(applyMigrations(input, noLockWait))
 		: checkDriftOf(input)
@@ -88,9 +93,9 @@ export const migrateAndDriftRefuseATargetTheParseRefusesBeforeTheyConnect = prop
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
 				original:
-					"\t\tconst checked = yield* Effect.fromResult(\n\t\t\tcheckTargets(input.targets, connectionInstallation(input.connection))\n\t\t)\n\t\tconst session = yield* openMigrationSession(input.connection)\n",
+					"\t\tconst offline = yield* Effect.fromResult(checkTargets(input.targets, installation, noFormers))\n\t\tconst session = yield* openMigrationSession(input.connection)\n",
 				replacement:
-					"\t\tconst session = yield* openMigrationSession(input.connection)\n\t\tconst checked = yield* Effect.fromResult(\n\t\t\tcheckTargets(input.targets, connectionInstallation(input.connection))\n\t\t)\n",
+					"\t\tconst session = yield* openMigrationSession(input.connection)\n\t\tconst offline = yield* Effect.fromResult(checkTargets(input.targets, installation, noFormers))\n",
 				why: "migrate and drift connect before they parse, so a target set the parse refuses is refused as a connection that failed, ConnectRefused."
 			}
 		]

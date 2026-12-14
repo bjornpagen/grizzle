@@ -398,7 +398,8 @@ export const meaningOf = (line: GrammarLine): CommandLine => {
 					kind: "migrate",
 					installation: choiceOf(line.installation),
 					lockWait: { millis: line.lockWait * 1000 },
-					formerRoles: formerRolesOf(line.formerRolePrefix)
+					formerRoles: formerRolesOf(line.formerRolePrefix),
+					ready: { kind: "immediate" }
 				}
 			}
 		}

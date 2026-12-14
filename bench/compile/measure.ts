@@ -46,6 +46,7 @@ import type { AnySchema } from "#compiler/public/schema.ts"
 import { roleBuilder as role, wholeWritesOf } from "#compiler/schema/world.ts"
 import { servedPath } from "#compiler/served/forms.ts"
 import type { EntryValue } from "#compiler/types/schema/world.ts"
+import { withClosedStdin } from "#test/support/closed-stdin.ts"
 import type { ChildWork } from "#test/support/kernel/child-counts.ts"
 import { offlineDecoders, servedSourcedLayer } from "#test/support/live-layer.ts"
 import { upTo } from "#test/support/up-to.ts"
@@ -202,7 +203,7 @@ const pool: PoolBounds = { kind: "kept", instances: 1 }
 
 /** A command line's run in process over the configuration, refused unless it ended with status 0. */
 const command = (phase: Phase, argv: ReadonlyArray<string>, cwd: string, load: ConfigLoader) =>
-	runCli(argv, cwd, process.version, load, processMeter).pipe(
+	withClosedStdin(runCli(argv, cwd, process.version, load, processMeter)).pipe(
 		timedEffect,
 		Effect.flatMap(([report, spent]) =>
 			report.code === 0

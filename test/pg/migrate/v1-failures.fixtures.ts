@@ -146,7 +146,8 @@ export const cutoverRepinned = (population: Population) =>
 			{
 				connection: migrationConnection(substrate, substrate.owner),
 				targets: [target],
-				formerRoles: { kind: "stated", space: { kind: "prefixed", prefix } }
+				formerRoles: { kind: "stated", space: { kind: "prefixed", prefix } },
+				ready: { kind: "immediate" }
 			},
 			{ millis: 3_600_000 }
 		)
@@ -183,10 +184,11 @@ export const cutoverRepinned = (population: Population) =>
 
 /** A run's outcome as Ran: its reports, or its refusal's reason and message. */
 export const asRan = <
-	E extends { readonly reason: { readonly _tag: string }; readonly message: string }
+	E extends { readonly reason: { readonly _tag: string }; readonly message: string },
+	R
 >(
-	run: Effect.Effect<ReadonlyArray<SchemaApplyReport>, E>
-): Effect.Effect<Ran> =>
+	run: Effect.Effect<ReadonlyArray<SchemaApplyReport>, E, R>
+): Effect.Effect<Ran, never, R> =>
 	Effect.match(run, {
 		onFailure: (e): Ran => ({ kind: "refused", reason: e.reason._tag, message: e.message }),
 		onSuccess: (reports): Ran => ({ kind: "applied", reports })
