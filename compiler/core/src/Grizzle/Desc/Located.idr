@@ -468,7 +468,16 @@ setTypeEnumeration = shapeStep (knotShape KType)
    There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [e])
   (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
    ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
-   ArmThere $ ArmThere $ ArmThere $ ArmLast MHere)
+   ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
+
+export
+patternTypeFlags : {fs : List MatchFlag} -> At (TypePattern fs) -> At fs
+patternTypeFlags = shapeStep (knotShape KType)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
+   There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [fs])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
+   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast MHere)
 
 export
 patternSource : {s : String} -> {f : PatternFlags} -> At (MkPattern s f) -> At s
@@ -1684,7 +1693,7 @@ paramScalarType = shapeStep (Sum paramTypeArms) (Here [t]) (InArm (ArmHere (MKin
 
 export
 paramRelationHeading : {h : NonEmpty AttributeDesc} -> At (ParamRelation h) -> At h
-paramRelationHeading = shapeStep (Sum paramTypeArms) (There (Here [h])) (InArm (ArmThere (ArmHere MHere)))
+paramRelationHeading = shapeStep (Sum paramTypeArms) (There (Here [h])) (InArm (ArmThere (ArmLast MHere)))
 
 export
 paramNameAt : {p : ParamDesc} -> At p -> At p.name

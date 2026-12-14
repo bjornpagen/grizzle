@@ -123,6 +123,7 @@ spellIn _ TyText = SpellText
 spellIn n (TyRange o) = SpellRange (spellRange n o)
 spellIn _ (TyVector d ok) = SpellVector d ok
 spellIn _ (TySearch c) = SpellSearch c
+spellIn _ (TyPattern m) = SpellPattern m
 spellIn n (TyRefinement d) = SpellRefinement (n.slotName d)
 spellIn n (TySum d) = SpellSum (n.slotName d)
 spellIn n (TyEnum d) = SpellEnum (n.slotName d) (n.enumOrder d)

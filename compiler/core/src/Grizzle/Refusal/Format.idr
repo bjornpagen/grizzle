@@ -700,7 +700,6 @@ unimplementedDoc PredicateAsTerm = "a predicate as a term"
 unimplementedDoc AggregationRead = "an aggregation"
 unimplementedDoc AggregateOfPredicate = "an aggregate of a predicate"
 unimplementedDoc QueryOfExactlyOne = "a query of exactly one tuple"
-unimplementedDoc PatternParameterOfQuery = "a pattern parameter of a query"
 unimplementedDoc GuardOnDerived = "a guard on a derived relation"
 unimplementedDoc GuardBindingBeyondRowField = "a guard binding other than a row field"
 unimplementedDoc GuardBeyondSemijoin = "a guard other than a single semijoin on row fields"
@@ -716,7 +715,6 @@ unimplementedDoc AddedRead = "a read of the tuples a call added to a relation"
 unimplementedDoc GateReadingParameter = "a gate reading a parameter"
 unimplementedDoc PagedReadBack = "a paged read-back"
 unimplementedDoc ParameterNoChangeReads = "a parameter no change reads"
-unimplementedDoc PatternParameterOfUpdate = "a pattern parameter of an update program"
 unimplementedDoc ConstantLookupBeyondValueIdentity = "a constant lookup by a key whose equality is not value identity"
 unimplementedDoc ComparisonOfTwoTypes = "a comparison of two types"
 unimplementedDoc EqualityOfType = "an equality of this type"
@@ -1037,6 +1035,8 @@ refusalDoc (PatternTooCostly pat (PastCompileBudget ns _)) =
 refusalDoc (RefinementNotValueLocal r reads) =
   "the refinement type " <+> qual r <+> "'s predicate reads " <+> foreignReadDoc reads
     <+> ", which its value is not; a refinement's predicate is an immutable predicate over its checked value alone"
+refusalDoc PatternOutsideParameter =
+  "a caller pattern is the type of a parameter or of a relation parameter's attribute alone, never stored; declare it there"
 refusalDoc (RangeEndpointUnranged t) =
   "a range over " <+> Spelled t <+> ", which PostgreSQL ranges no built-in range type over; a range's endpoint is int4,"
     <+> " int8, numeric, date, timestamp or a refinement over one"

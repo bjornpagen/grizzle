@@ -63,6 +63,7 @@ sqlTypeOf _ _ (TyNumeric NumericAny) = TyBuiltin TNumeric
 sqlTypeOf _ _ (TyNumeric NumericIntegral) = TyBuiltin TNumeric
 sqlTypeOf _ _ (TyNumeric (NumericFixed p s _)) = TyNumeric p s
 sqlTypeOf _ _ TyText = TyBuiltin TText
+sqlTypeOf _ _ (TyPattern _) = TyBuiltin TText
 sqlTypeOf _ _ (TyRange o) = TyBuiltin (rangeBuiltin (rangeBase o))
 sqlTypeOf _ _ (TyVector d _) = TyVector d
 sqlTypeOf _ _ (TySearch _) = TyBuiltin TTsvector
@@ -159,6 +160,15 @@ framedDigest (t ::: ts) a as = around (\e => cat FnSha256 [e]) (go (frameOf (t, 
 text : {0 ar : Nat} -> (s : String) -> {auto 0 noNul : hasNul s = False} -> SqlExpr ar NotNull
 text s = ELit (LitText (MkPgText s noNul))
 
+||| A match mode as ARE embedded options, set before the pattern: `c` or `i` its case, `p` or `s` its line breaks
+||| (`p`: neither `.` nor a negated bracket matches one). A source beginning `***` or `(?` is refused, so these
+||| options are the pattern's only ones.
+modeOptions : {0 ar : Nat} -> MatchMode -> SqlExpr ar NotNull
+modeOptions (MkMatchMode False False) = text "(?cp)"
+modeOptions (MkMatchMode False True) = text "(?cs)"
+modeOptions (MkMatchMode True False) = text "(?ip)"
+modeOptions (MkMatchMode True True) = text "(?is)"
+
 int : {0 ar : Nat} -> Integer -> SqlExpr ar NotNull
 int n = ELit (LitInt n)
 
@@ -222,7 +232,6 @@ textSql Concat [a, b] = done (EBinOp OpConcat a b)
 textSql StartsWith [a, b] = done (cat FnStartsWith [a, b])
 textSql EndsWith [a, b] = done (EBinOp OpEq (cat FnRight [a, cat FnCharLength [b]]) b)
 textSql Contains [a, b] = done (EBinOp OpGt (cat FnStrpos [a, b]) (int 0))
-textSql Matches [a, p] = done (EBinOp OpRegexMatch a p)
 textSql Translate [a, f, t] = done (cat FnTranslate [a, f, t])
 textSql LowerAscii [a] = done (cat FnTranslate [a, text lowerAsciiFrom, text lowerAsciiTo])
 textSql Lowercase [a] = done (cat FnLower [a])
@@ -308,6 +317,7 @@ scalarRendered (FnTime PlusMillis) [a, b] = help HelperPlusMillis [a, b]
 scalarRendered (FnTime UtcHour) [a] = help HelperUtcHour [a]
 scalarRendered FnFloatBits [a] = done (cat FnFloat8Send [a])
 scalarRendered (FnCosineDistance _ _) [a, b] = done (EBinOp OpCosineDistance a b)
+scalarRendered (FnMatches m) [a, p] = done (EBinOp OpRegexMatch a (EBinOp OpConcat (modeOptions m) p))
 scalarRendered (FnCast _ to) [a] = named (\sp, ns => ECast a (sqlTypeOf sp ns to))
 scalarRendered (FnAtBase _ base) [a] = named (\sp, ns => ECast a (sqlTypeOf sp ns base))
 scalarRendered (FnFramedSha256 ts@(_ ::: _)) (a :: as) = framedDigest ts a (toList as)

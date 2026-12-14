@@ -750,7 +750,6 @@ data Unimplemented : Type where
   AggregationRead : Unimplemented
   AggregateOfPredicate : Unimplemented
   QueryOfExactlyOne : Unimplemented
-  PatternParameterOfQuery : Unimplemented
   GuardOnDerived : Unimplemented
   GuardBindingBeyondRowField : Unimplemented
   GuardBeyondSemijoin : Unimplemented
@@ -768,7 +767,6 @@ data Unimplemented : Type where
   GateReadingParameter : Unimplemented
   PagedReadBack : Unimplemented
   ParameterNoChangeReads : Unimplemented
-  PatternParameterOfUpdate : Unimplemented
   ConstantLookupBeyondValueIdentity : Unimplemented
   ComparisonOfTwoTypes : Unimplemented
   EqualityOfType : Unimplemented
@@ -1200,6 +1198,9 @@ data RefusalKind : Type where
   OverlapNotRange : (relation : QualName) -> (attribute : String) -> RefusalKind
   ||| A range over a type PostgreSQL ranges no built-in range type over.
   RangeEndpointUnranged : (endpoint : TypeSpelling) -> RefusalKind
+  ||| A caller pattern's type where it would be stored: a relation's attribute, a refinement's base, a range's endpoint
+  ||| or a function's. A pattern is a parameter's or a relation parameter's attribute's type alone.
+  PatternOutsideParameter : RefusalKind
   ||| A case over a sum type whose arms are not exactly the sum's, each once.
   CaseArmsMismatch : (sum : QualName) -> (fault : CaseArmFault) -> RefusalKind
   ||| A program's `constantAt` or `constantHas` over the relation it names, refused as the fault says.
@@ -1410,6 +1411,7 @@ data RefusalTag : Type where
   TagRangeOverNonInterval : RefusalTag
   TagOverlapNotRange : RefusalTag
   TagRangeEndpointUnranged : RefusalTag
+  TagPatternOutsideParameter : RefusalTag
   TagCaseArmsMismatch : RefusalTag
   TagConstantLookup : RefusalTag
   TagNotASum : RefusalTag
@@ -1539,6 +1541,7 @@ tagCode TagRefinementNotValueLocal = MkBelow32 212 Refl
 tagCode TagRangeOverNonInterval = MkBelow32 231 Refl
 tagCode TagOverlapNotRange = MkBelow32 232 Refl
 tagCode TagRangeEndpointUnranged = MkBelow32 233 Refl
+tagCode TagPatternOutsideParameter = MkBelow32 244 Refl
 tagCode TagCaseArmsMismatch = MkBelow32 234 Refl
 tagCode TagConstantLookup = MkBelow32 235 Refl
 tagCode TagNotASum = MkBelow32 238 Refl
@@ -1671,6 +1674,7 @@ codeOwner 212 = OwnedBy TagRefinementNotValueLocal
 codeOwner 231 = OwnedBy TagRangeOverNonInterval
 codeOwner 232 = OwnedBy TagOverlapNotRange
 codeOwner 233 = OwnedBy TagRangeEndpointUnranged
+codeOwner 244 = OwnedBy TagPatternOutsideParameter
 codeOwner 234 = OwnedBy TagCaseArmsMismatch
 codeOwner 235 = OwnedBy TagConstantLookup
 codeOwner 238 = OwnedBy TagNotASum
@@ -1803,6 +1807,7 @@ codesDistinct TagRefinementNotValueLocal = Refl
 codesDistinct TagRangeOverNonInterval = Refl
 codesDistinct TagOverlapNotRange = Refl
 codesDistinct TagRangeEndpointUnranged = Refl
+codesDistinct TagPatternOutsideParameter = Refl
 codesDistinct TagCaseArmsMismatch = Refl
 codesDistinct TagConstantLookup = Refl
 codesDistinct TagNotASum = Refl
@@ -1936,6 +1941,7 @@ outsideCliBand TagRefinementNotValueLocal = Refl
 outsideCliBand TagRangeOverNonInterval = Refl
 outsideCliBand TagOverlapNotRange = Refl
 outsideCliBand TagRangeEndpointUnranged = Refl
+outsideCliBand TagPatternOutsideParameter = Refl
 outsideCliBand TagCaseArmsMismatch = Refl
 outsideCliBand TagConstantLookup = Refl
 outsideCliBand TagNotASum = Refl
@@ -2067,6 +2073,7 @@ refusalTag (RefinementNotValueLocal _ _) = TagRefinementNotValueLocal
 refusalTag (RangeOverNonInterval _) = TagRangeOverNonInterval
 refusalTag (OverlapNotRange _ _) = TagOverlapNotRange
 refusalTag (RangeEndpointUnranged _) = TagRangeEndpointUnranged
+refusalTag PatternOutsideParameter = TagPatternOutsideParameter
 refusalTag (CaseArmsMismatch _ _) = TagCaseArmsMismatch
 refusalTag (ConstantLookup _ _) = TagConstantLookup
 refusalTag (NotASum _) = TagNotASum

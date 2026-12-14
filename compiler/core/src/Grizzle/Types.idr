@@ -120,6 +120,9 @@ data ScalarTy : (0 r : Roster) -> Type where
   TyEnum : Slot r KEnum -> ScalarTy r
   ||| A set of an enumerated type's handles.
   TySet : Slot r KEnum -> ScalarTy r
+  ||| A regular expression a caller states (PostgreSQL's ARE), matched under its mode: a parameter's or a relation
+  ||| parameter's attribute's type only, never stored, compared or projected; text on the wire.
+  TyPattern : MatchMode -> ScalarTy r
 
 -- A vector type where pgvector's bound holds, by the decided bound and its proof.
 vectorWith : (d : Bits32) -> (b : Bool) -> (0 _ : validDims d = b) -> Lookup (ScalarTy r)
@@ -165,6 +168,7 @@ scalarCode (TyRefinement d) = CNode 20 [slotCode d]
 scalarCode (TySum d) = CNode 21 [slotCode d]
 scalarCode (TyEnum d) = CNode 22 [slotCode d]
 scalarCode (TySet d) = CNode 23 [slotCode d]
+scalarCode (TyPattern m) = CNode 24 [toCode m]
 
 0 scalarOfCode : (r : Roster) -> Code -> Lookup (ScalarTy r)
 scalarOfCode _ (CNode 0 []) = Found TyBool
@@ -191,6 +195,7 @@ scalarOfCode r (CNode 20 [d]) = underFound TyRefinement (slotOfCode r KRefinemen
 scalarOfCode r (CNode 21 [d]) = underFound TySum (slotOfCode r KSum d)
 scalarOfCode r (CNode 22 [d]) = underFound TyEnum (slotOfCode r KEnum d)
 scalarOfCode r (CNode 23 [d]) = underFound TySet (slotOfCode r KEnum d)
+scalarOfCode _ (CNode 24 [m]) = underFound TyPattern (fromCode m)
 scalarOfCode _ _ = Missing
 
 0 scalarLeftInverse : (r : Roster) -> (t : ScalarTy r) -> scalarOfCode r (scalarCode t) = Found t
@@ -218,6 +223,7 @@ scalarLeftInverse r (TyRefinement d) = rewrite slotCodeLeftInverse r KRefinement
 scalarLeftInverse r (TySum d) = rewrite slotCodeLeftInverse r KSum d in Refl
 scalarLeftInverse r (TyEnum d) = rewrite slotCodeLeftInverse r KEnum d in Refl
 scalarLeftInverse r (TySet d) = rewrite slotCodeLeftInverse r KEnum d in Refl
+scalarLeftInverse _ (TyPattern m) = rewrite codeLeftInverse m in Refl
 
 ||| A range base's endpoint type.
 public export

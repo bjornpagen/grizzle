@@ -213,6 +213,11 @@ firstSearch [] = Missing
 firstSearch (TySearch c :: _) = Found c
 firstSearch (_ :: ts) = firstSearch ts
 
+-- The match a call's pattern argument (its second) names: its mode's.
+patternMatch : List (ScalarTy r) -> Lookup (ScalarFn r)
+patternMatch [_, TyPattern m] = Found (FnMatches m)
+patternMatch _ = Missing
+
 firstVector : List (ScalarTy r) -> Lookup (ScalarFn r)
 firstVector [] = Missing
 firstVector (TyVector d ok :: _) = Found (Scalar.Registry.FnCosineDistance d ok)
@@ -256,7 +261,7 @@ candidate sums fn args =
     FnStartsWith => Found (FnText StartsWith)
     FnEndsWith => Found (FnText EndsWith)
     FnContains => Found (FnText Contains)
-    FnMatches => Found (FnText Matches)
+    Desc.Ast.FnMatches => patternMatch args
     FnTranslate => Found (FnText Translate)
     FnLowerAscii => Found (FnText LowerAscii)
     FnLowercase => Found (FnText Lowercase)
@@ -597,6 +602,7 @@ eqIdentity _ (TyVector _ _) = False
 eqIdentity _ (TySearch _) = False
 eqIdentity _ (TySum _) = False
 eqIdentity _ (TySet _) = False
+eqIdentity _ (TyPattern _) = False
 eqIdentity res (TyRefinement q) = case res.typeEntry (res.spell.slotName q).name of
   Found (RefinementType _ identity _ _) => identity
   _ => False

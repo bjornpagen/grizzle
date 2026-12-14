@@ -1934,6 +1934,7 @@ typeOf sc p (TypeEnum n only) =
     handles : EnumSubsetDesc -> TypeFacts
     handles SubsetEvery = NoFacts
     handles (SubsetSome vs) = SomeHandles (neMap (.text) vs)
+typeOf _ p (TypePattern _) = Refused (MkNonEmpty (refuseAt p PatternOutsideParameter) [])
 typeOf sc p (TypeSet n) = andThen (known sc p DeclEnumeration n) (\d => mapOutcome (plainTyped . TySet) (sc.slotAt KEnum d.dSlot))
 
 --------------------------------------------------------------------------------
@@ -1961,6 +1962,7 @@ baseIdentity (TypeBytea _ _) = True
 baseIdentity (TypeSearch _) = False
 baseIdentity (TypeSum _) = False
 baseIdentity (TypeSet _) = False
+baseIdentity (TypePattern _) = False
 
 ||| Whether a type's `=` is value identity, a refinement type by its base's.
 public export
@@ -3883,6 +3885,7 @@ typeIn s nt p t = case t of
   TypeVector d => vectorAt (axiomHolds s.assumed AxTypeLimits) p d.value
   TypeBytea _ _ => Done TyBytea
   TypeSearch c => Done (TySearch c)
+  TypePattern fs => Done (TyPattern (MkMatchMode (elem MatchCaseless fs) (elem MatchDotAll fs)))
   where
     unranged : ScalarTy (rosterOf (envOf s)) -> Outcome (ScalarTy (rosterOf (envOf s)))
     unranged x = Refused (MkNonEmpty (refuseAt (p ++ [AtKey "endpoint"]) (RangeEndpointUnranged (spellTy (envOf s) x))) [])

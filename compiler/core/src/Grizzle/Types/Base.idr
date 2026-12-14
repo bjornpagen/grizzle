@@ -271,6 +271,14 @@ export
 0 numericFixedFound : (p : Bits32) -> (s : Int32) -> (ok : validTypmod p s = True) -> numericFixed p s = Found (NumericFixed p s ok)
 numericFixedFound p s ok = fixedWithHolds (validTypmod p s) Refl ok
 
+||| How a caller pattern matches: case-insensitively or not, and whether `.` and a negated bracket match a line break.
+||| A pattern reads code points always (PostgreSQL's ARE in a UTF-8 database), so no mode states it.
+public export
+record MatchMode where
+  constructor MkMatchMode
+  caseless : Bool
+  dotAll : Bool
+
 ||| The text search configurations a search document is built with.
 public export
 data SearchConfig : Type where
@@ -336,6 +344,27 @@ Coded SearchConfig where
   fromCode _ = Missing
   codeLeftInverse SearchSimple = Refl
   codeLeftInverse SearchEnglish = Refl
+
+boolCode : Bool -> Code
+boolCode False = CNode 0 []
+boolCode True = CNode 1 []
+
+export
+Coded MatchMode where
+  toCode (MkMatchMode c d) = CNode 0 [boolCode c, boolCode d]
+  fromCode (CNode 0 [CNode 0 [], CNode 0 []]) = Found (MkMatchMode False False)
+  fromCode (CNode 0 [CNode 0 [], CNode 1 []]) = Found (MkMatchMode False True)
+  fromCode (CNode 0 [CNode 1 [], CNode 0 []]) = Found (MkMatchMode True False)
+  fromCode (CNode 0 [CNode 1 [], CNode 1 []]) = Found (MkMatchMode True True)
+  fromCode _ = Missing
+  codeLeftInverse (MkMatchMode False False) = Refl
+  codeLeftInverse (MkMatchMode False True) = Refl
+  codeLeftInverse (MkMatchMode True False) = Refl
+  codeLeftInverse (MkMatchMode True True) = Refl
+
+export
+Eq MatchMode where
+  a == b = isYes (decCoded a b)
 
 export
 Coded OrderState where

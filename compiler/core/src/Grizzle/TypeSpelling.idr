@@ -60,6 +60,7 @@ data TypeSpelling : Type where
   SpellSum : QualName -> TypeSpelling
   SpellEnum : QualName -> OrderState -> TypeSpelling
   SpellSet : QualName -> TypeSpelling
+  SpellPattern : MatchMode -> TypeSpelling
 
 ------------------------------------------------------------------------------
 -- Leaves: decimal numbers and length-prefixed texts
@@ -232,6 +233,10 @@ spellOnto (SpellEnum q Ordered) r =
 spellOnto (SpellEnum q Unordered) r =
   'e' :: 'n' :: 'u' :: 'm' :: '(' :: 'u' :: 'n' :: 'o' :: 'r' :: 'd' :: 'e' :: 'r' :: 'e' :: 'd' :: ',' :: qualOnto q (')' :: r)
 spellOnto (SpellSet q) r = 's' :: 'e' :: 't' :: '(' :: qualOnto q (')' :: r)
+spellOnto (SpellPattern (MkMatchMode False False)) r = 'p' :: 'a' :: 't' :: 't' :: 'e' :: 'r' :: 'n' :: '(' :: ')' :: r
+spellOnto (SpellPattern (MkMatchMode False True)) r = 'p' :: 'a' :: 't' :: 't' :: 'e' :: 'r' :: 'n' :: '(' :: 's' :: ')' :: r
+spellOnto (SpellPattern (MkMatchMode True False)) r = 'p' :: 'a' :: 't' :: 't' :: 'e' :: 'r' :: 'n' :: '(' :: 'i' :: ')' :: r
+spellOnto (SpellPattern (MkMatchMode True True)) r = 'p' :: 'a' :: 't' :: 't' :: 'e' :: 'r' :: 'n' :: '(' :: 'i' :: 's' :: ')' :: r
 
 ||| A qualified name and its closing parenthesis, under a constructor.
 closedQual : (QualName -> TypeSpelling) -> List Char -> Lookup (TypeSpelling, List Char)
@@ -318,6 +323,10 @@ readSpelling ('e' :: 'n' :: 'u' :: 'm' :: '(' :: 'o' :: 'r' :: 'd' :: 'e' :: 'r'
 readSpelling ('e' :: 'n' :: 'u' :: 'm' :: '(' :: 'u' :: 'n' :: 'o' :: 'r' :: 'd' :: 'e' :: 'r' :: 'e' :: 'd' :: ',' :: r) =
   closedQual (\q => SpellEnum q Unordered) r
 readSpelling ('s' :: 'e' :: 't' :: '(' :: r) = closedQual SpellSet r
+readSpelling ('p' :: 'a' :: 't' :: 't' :: 'e' :: 'r' :: 'n' :: '(' :: ')' :: r) = Found (SpellPattern (MkMatchMode False False), r)
+readSpelling ('p' :: 'a' :: 't' :: 't' :: 'e' :: 'r' :: 'n' :: '(' :: 's' :: ')' :: r) = Found (SpellPattern (MkMatchMode False True), r)
+readSpelling ('p' :: 'a' :: 't' :: 't' :: 'e' :: 'r' :: 'n' :: '(' :: 'i' :: ')' :: r) = Found (SpellPattern (MkMatchMode True False), r)
+readSpelling ('p' :: 'a' :: 't' :: 't' :: 'e' :: 'r' :: 'n' :: '(' :: 'i' :: 's' :: ')' :: r) = Found (SpellPattern (MkMatchMode True True), r)
 readSpelling _ = Missing
 
 ------------------------------------------------------------------------------
@@ -402,6 +411,10 @@ spellRoundTrip laws (SpellSum q) r _ = closedRoundTrip laws SpellSum q r
 spellRoundTrip laws (SpellEnum q Ordered) r _ = closedRoundTrip laws (\q' => SpellEnum q' Ordered) q r
 spellRoundTrip laws (SpellEnum q Unordered) r _ = closedRoundTrip laws (\q' => SpellEnum q' Unordered) q r
 spellRoundTrip laws (SpellSet q) r _ = closedRoundTrip laws SpellSet q r
+spellRoundTrip _ (SpellPattern (MkMatchMode False False)) _ _ = Refl
+spellRoundTrip _ (SpellPattern (MkMatchMode False True)) _ _ = Refl
+spellRoundTrip _ (SpellPattern (MkMatchMode True False)) _ _ = Refl
+spellRoundTrip _ (SpellPattern (MkMatchMode True True)) _ _ = Refl
 
 0 admittedSelf : (t : TypeSpelling) -> (d : Dec (spellingText t = spellingText t)) -> admitted t d = Found t
 admittedSelf _ (Yes _) = Refl

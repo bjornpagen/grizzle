@@ -57,6 +57,7 @@ needs (TypeText _ _) = []
 needs (TypeVector _) = []
 needs (TypeBytea _ _) = []
 needs (TypeSearch _) = []
+needs (TypePattern _) = []
 
 depends : PublishedDomain k -> List Need
 depends (Refined _ r) = needs r.base ++ concatMap needs (checkTypes r.check)

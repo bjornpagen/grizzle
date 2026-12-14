@@ -99,6 +99,7 @@ sendTyOf l = go l.sums
         TySearch _ => Missing
         TyRefinement _ => Missing
         TySet _ => Missing
+        TyPattern _ => Missing
 
       arms : Nat -> List (List1 (ScalarTy r)) -> Lookup (List (List1 (SendTy r)))
       arms _ [] = Found []

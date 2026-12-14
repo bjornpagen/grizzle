@@ -222,7 +222,7 @@ OuterArms OEnumValues = [[NonEmpty Name], [NonEmpty Name]]
 OuterArms OEnumeration = enumerationObj.arms
 OuterArms OSumArm = sumArmObj.arms
 OuterArms OSumType = sumTypeObj.arms
-OuterArms OParamType = [[TypeDesc], [NonEmpty AttributeDesc], []]
+OuterArms OParamType = [[TypeDesc], [NonEmpty AttributeDesc]]
 OuterArms OParam = paramObj.arms
 OuterArms OQuery = queryObj.arms
 OuterArms OSnapshotBody = snapshotBodyObj.arms
@@ -580,6 +580,7 @@ knotSteps KType (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS 
 knotSteps KType (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))))))))))))) FZ = \[n, o] => enumTypeName {n} {o}
 knotSteps KType (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))))))))))))) (FS FZ) = \[n, o] => enumTypeOnly {n} {o}
 knotSteps KType (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))))))))))))))))) FZ = \[e] => setTypeEnumeration {e}
+knotSteps KType (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FZ))))))))))))))))))))))))) FZ = \[fs] => patternTypeFlags {fs}
 knotSteps KValue FZ FZ = \[t] => valueTextText {t}
 knotSteps KValue (FS FZ) FZ = \[i] => valueIntegerText {i}
 knotSteps KValue (FS (FS FZ)) FZ = \[d] => valueDecimalText {d}
@@ -1003,7 +1004,6 @@ outerSteps ODerivedKey FZ FZ impossible
 outerSteps ODue FZ FZ impossible
 outerSteps OErrorPayload FZ FZ impossible
 outerSteps OExclusive FZ FZ impossible
-outerSteps OParamType (FS (FS FZ)) FZ impossible
 outerSteps OPolicyTuples FZ FZ impossible
 outerSteps OPositionOrder FZ FZ impossible
 outerSteps OPrecondition FZ FZ impossible
@@ -1029,7 +1029,7 @@ outerReach OEnumValues = (((), ()), ((), ()))
 outerReach OEnumeration = ((), ((OEnumValues ** Refl), ()))
 outerReach OSumArm = ((), ((OCheck ** Refl), ((), ())))
 outerReach OSumType = ((OSumArm ** Refl), ((), ((), ())))
-outerReach OParamType = (((), ()), (((), ()), ()))
+outerReach OParamType = (((), ()), ((), ()))
 outerReach OParam = ((), ((OParamType ** Refl), ()))
 outerReach OQuery = ((), ((), ((), ((), ((OParam ** Refl), ((), ()))))))
 outerReach OSnapshotBody = ((), ((), ((), ())))

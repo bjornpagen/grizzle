@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 25
+export const descVersion = 26
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 

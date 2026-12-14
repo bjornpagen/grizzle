@@ -39,7 +39,7 @@ data ArithOp
 ||| Text functions. Every text value grizzle holds is NFC (refused otherwise at the boundary and by the domain CHECK).
 public export
 data TextOp
-  = CharLength | OctetLength | Utf16Length | Concat | StartsWith | EndsWith | Contains | Matches | Translate
+  = CharLength | OctetLength | Utf16Length | Concat | StartsWith | EndsWith | Contains | Translate
   | LowerAscii | Lowercase | Collapse | ResolveReference | CutBefore | CutFrom | Trim | Replace | IsXsdPattern
   | ParseFloat8 | ParseNumeric | Utf8Text | FromBase64 | Sha256Text | Sha256Bytes
 
@@ -92,6 +92,10 @@ data ScalarFn : (0 r : Roster) -> Type where
   FnTime : TimeOp -> (ScalarFn r)
   ||| A float8's IEEE 754 bits (float8send).
   FnFloatBits : (ScalarFn r)
+  ||| Whether the text matches the caller's pattern under its mode (PostgreSQL's `~` over the pattern with the mode's
+  ||| embedded options before it). The pattern's type is its proof of validity: a call admits each pattern it states
+  ||| (the generated function's 2201B check), so no literal check stands beside it.
+  FnMatches : MatchMode -> (ScalarFn r)
   ||| pgvector's cosine distance of two vectors of one dimension count.
   FnCosineDistance : (dimensions : Bits32) -> (0 ok : validDims dimensions = True) -> (ScalarFn r)
   FnCast : (from : (ScalarTy r)) -> (to : (ScalarTy r)) -> (ScalarFn r)
@@ -186,6 +190,7 @@ isOrderedTy sp (TyEnum d) = case sp.enumOrder d of
   Ordered => True
   Unordered => False
 isOrderedTy _ (TySet _) = False
+isOrderedTy _ (TyPattern _) = False
 
 isRefinement : (ScalarTy r) -> Bool
 isRefinement (TyRefinement _) = True
@@ -442,6 +447,7 @@ fnArity (FnTime PlusMillis) = 2
 fnArity (FnTime _) = 1
 fnArity FnFloatBits = 1
 fnArity (FnCosineDistance _ _) = 2
+fnArity (FnMatches _) = 2
 fnArity (FnCast _ _) = 1
 fnArity (FnAtBase _ _) = 1
 fnArity (FnFramedSha256 args) = length (forget args)
@@ -534,7 +540,6 @@ textSig Concat = MkScalarSig [TyText, TyText] TyText
 textSig StartsWith = MkScalarSig [TyText, TyText] TyBool
 textSig EndsWith = MkScalarSig [TyText, TyText] TyBool
 textSig Contains = MkScalarSig [TyText, TyText] TyBool
-textSig Matches = MkScalarSig [TyText, TyText] TyBool
 textSig Translate = MkScalarSig [TyText, TyText, TyText] TyText
 textSig LowerAscii = MkScalarSig [TyText] TyText
 textSig Lowercase = MkScalarSig [TyText] TyText
@@ -610,6 +615,7 @@ scalarSig (FnTime PlusMillis) = MkScalarSig [TyTimestamp, TyInt8] TyTimestamp
 scalarSig (FnTime UtcHour) = MkScalarSig [TyTimestamp] TyInt4
 scalarSig FnFloatBits = MkScalarSig [TyFloat8] TyBytea
 scalarSig (FnCosineDistance d ok) = MkScalarSig [TyVector d ok, TyVector d ok] TyFloat8
+scalarSig (FnMatches m) = MkScalarSig [TyText, TyPattern m] TyBool
 scalarSig (FnCast from to) = MkScalarSig [from] to
 scalarSig (FnAtBase q base) = MkScalarSig [TyRefinement q] base
 scalarSig (FnFramedSha256 args) = MkScalarSig (map sendScalar (fromList (forget args))) TySha256
@@ -631,7 +637,6 @@ data Precondition : (0 r : Roster) -> Type where
   NoOverflow : (ScalarTy r) -> (Precondition r)
   NonNegativeArg : (argIdx : Nat) -> (Precondition r)
   IntLiteralArg : (argIdx : Nat) -> (Precondition r)
-  ValidRegexPattern : (argIdx : Nat) -> (Precondition r)
   ||| The text is a finite number of the target type (no NaN, no Infinity, in range).
   ValidNumberText : (argIdx : Nat) -> (ScalarTy r) -> (Precondition r)
   ValidBase64Text : (argIdx : Nat) -> (Precondition r)
@@ -699,7 +704,6 @@ arithPre MinScale _ = [FiniteNumeric 0]
 arithPre Sign _ = []
 
 textPre : TextOp -> List (Precondition r)
-textPre Matches = [ValidRegexPattern 1]
 textPre ParseFloat8 = [ValidNumberText 0 TyFloat8]
 textPre ParseNumeric = [ValidNumberText 0 (TyNumeric NumericAny)]
 textPre FromBase64 = [ValidBase64Text 0]
@@ -922,7 +926,7 @@ fnAxioms : (ScalarFn r) -> List PgAxiomId
 fnAxioms (FnCompare _ TyText) = [AxCUtf8Order, AxBuiltinNullity]
 fnAxioms (FnLeast TyText) = [AxCUtf8Order, AxBuiltinNullity]
 fnAxioms (FnGreatest TyText) = [AxCUtf8Order, AxBuiltinNullity]
-fnAxioms (FnText Matches) = [AxAreEngineLimits, AxBuiltinNullity]
+fnAxioms (FnMatches _) = [AxAreEngineLimits, AxBuiltinNullity]
 fnAxioms _ = [AxBuiltinNullity]
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -972,7 +976,6 @@ textKey Concat = "concat"
 textKey StartsWith = "startsWith"
 textKey EndsWith = "endsWith"
 textKey Contains = "contains"
-textKey Matches = "matches"
 textKey Translate = "translate"
 textKey LowerAscii = "lowerAscii"
 textKey Lowercase = "lowercase"
@@ -1062,6 +1065,7 @@ fnKey n (FnRange op e) = "range." ++ rangeKey op ++ "(" ++ tyKey n (TyRange e) +
 fnKey n (FnTime op) = "time." ++ timeKey op
 fnKey n FnFloatBits = "float.bits"
 fnKey n (FnCosineDistance d _) = "vector.cosineDistance(" ++ show d ++ ")"
+fnKey n (FnMatches m) = "text.matches(" ++ (if m.caseless then "i" else "") ++ (if m.dotAll then "s" else "") ++ ")"
 fnKey n (FnCast from to) = "cast(" ++ tyKey n from ++ tyKey n to ++ ")"
 fnKey n (FnAtBase q base) = "atBase(" ++ qualKey (n.slotName q) ++ tyKey n base ++ ")"
 fnKey n (FnFramedSha256 args) = "framedSha256(" ++ concatMap (tyKey n . sendScalar) (forget args) ++ ")"
@@ -1110,7 +1114,6 @@ textRank Concat = 3
 textRank StartsWith = 4
 textRank EndsWith = 5
 textRank Contains = 6
-textRank Matches = 7
 textRank Translate = 8
 textRank LowerAscii = 9
 textRank Lowercase = 10
@@ -1193,6 +1196,7 @@ fnTag (FnCast _ _) = 13
 fnTag (FnAtBase _ _) = 14
 fnTag (FnFramedSha256 _) = 15
 fnTag (FnShard _ _ _) = 16
+fnTag (FnMatches _) = 17
 
 ||| The structural order of functions: by constructor, then by each argument (types by Types' structural order).
 export
@@ -1211,6 +1215,7 @@ fnCompare (FnRange o e) (FnRange p f) = thenCompare (compare (rangeRank o) (rang
 fnCompare (FnTime o) (FnTime p) = compare (timeRank o) (timeRank p)
 fnCompare FnFloatBits FnFloatBits = EQ
 fnCompare (FnCosineDistance a _) (FnCosineDistance b _) = compare a b
+fnCompare (FnMatches a) (FnMatches b) = compare (toCode a) (toCode b)
 fnCompare (FnCast a b) (FnCast c d) = thenCompare (compare a c) (compare b d)
 fnCompare (FnAtBase q a) (FnAtBase q' b) = thenCompare (compare q q') (compare a b)
 fnCompare (FnFramedSha256 as) (FnFramedSha256 bs) = compare (map sendScalar (forget as)) (map sendScalar (forget bs))

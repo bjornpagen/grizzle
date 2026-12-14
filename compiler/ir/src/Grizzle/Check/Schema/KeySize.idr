@@ -98,6 +98,8 @@ mutual
   plainDatum (TypeSearch _) = Unsized KeyOverSearchDocument
   plainDatum (TypeSum _) = Unsized KeyOverSum
   plainDatum (TypeSet _) = Unsized KeyOverSet
+  -- never a relation's attribute: typeOf refuses it (PatternOutsideParameter)
+  plainDatum (TypePattern _) = Unresolved
 
   -- A built-in range at its widest (both bounds finite): its varlena header, its type's OID, its two bounds and its
   -- flags byte (rangetypes.c range_serialize; PostgreSQL 19's pg_column_size of [1,5)::int8range is 25), aligned as

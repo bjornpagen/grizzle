@@ -49,6 +49,7 @@ Eq TypeSpelling where
   SpellRange a == SpellRange b = a == b
   SpellVector a _ == SpellVector b _ = a == b
   SpellSearch a == SpellSearch b = a == b
+  SpellPattern a == SpellPattern b = a == b
   SpellRefinement a == SpellRefinement b = a == b
   SpellSum a == SpellSum b = a == b
   SpellEnum a o == SpellEnum b p = a == b && o == p

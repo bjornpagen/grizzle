@@ -356,6 +356,22 @@ searchConfigText SearchEnglish = "english"
 public export
 data EnumSubsetDesc = SubsetEvery | SubsetSome (NonEmpty Name)
 
+||| A caller pattern's match flag: `i` matches case-insensitively (each code point against its other case under
+||| C.UTF-8, one for one, never a multi-character mapping), `s` lets `.` and a negated bracket match a line break. A pattern reads code points
+||| always (PostgreSQL's ARE in a UTF-8 database), so no flag states it.
+public export
+data MatchFlag = MatchCaseless | MatchDotAll
+
+||| A match flag's wire text.
+public export
+matchFlagText : MatchFlag -> String
+matchFlagText MatchCaseless = "i"
+matchFlagText MatchDotAll = "s"
+
+public export
+Eq MatchFlag where
+  a == b = matchFlagText a == matchFlagText b
+
 ||| A regular expression's flag (arkregex's and ECMAScript's).
 ||| A pattern's flags: `u` always (it fixes the escape grammar and reads code points), and `s` or not (whether `.`
 ||| matches a line terminator). The one choice is the one field, so no other flag and no missing `u` is expressible.
@@ -391,6 +407,9 @@ data TypeDesc : Type where
   TypeSum : (name : Name) -> TypeDesc
   TypeEnum : (name : Name) -> (only : EnumSubsetDesc) -> TypeDesc
   TypeSet : (enumeration : Name) -> TypeDesc
+  ||| A regular expression a caller states (PostgreSQL's ARE), matched under `flags` (a set): the type of a parameter or
+  ||| of a relation parameter's attribute only, never stored, compared or projected.
+  TypePattern : (flags : List MatchFlag) -> TypeDesc
 
 public export
 record AttributeDesc where
@@ -890,7 +909,6 @@ data ParamTypeDesc : Type where
   ParamScalar : (type : TypeDesc) -> ParamTypeDesc
   ||| `heading` a set.
   ParamRelation : (heading : NonEmpty AttributeDesc) -> ParamTypeDesc
-  ParamPattern : ParamTypeDesc
 
 public export
 record ParamDesc where
@@ -2091,7 +2109,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 25
+formatVersion = 26
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

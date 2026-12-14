@@ -747,9 +747,15 @@ data HeadItem : List (Heading r) -> Type where
 -- it, so a text literal into an enumeration's attribute is that enumeration's handle, never a text), a term of another
 -- type refused at the head; with no such attribute the term keeps its own type.
 headTerm : {s : CheckedSchema} -> {0 ctx : List (Heading (rosterOf (envOf s)))} -> Env s -> Target (rosterOf (envOf s)) -> UserName -> Term ctx -> Outcome (AnyExpr ctx)
-headTerm env target n x = case expectedAt target n of
-  Found f => mapOutcome (MkAnyExpr (attributeTy f)) (termFor env.term (attributeTy f) x)
-  Missing => Done (termAny env.term.resolver x)
+headTerm env target n x = andThen (case expectedAt target n of
+    Found f => mapOutcome (MkAnyExpr (attributeTy f)) (termFor env.term (attributeTy f) x)
+    Missing => Done (termAny env.term.resolver x))
+  projected
+  where
+    -- a caller pattern is a parameter's alone, never a result's attribute
+    projected : AnyExpr ctx -> Outcome (AnyExpr ctx)
+    projected (MkAnyExpr (TyPattern _) _) = refuse env PatternOutsideParameter
+    projected e = Done e
 
 -- Every head of a rule, each at its `projection` node: a program's an operand or an aggregate of one (a predicate
 -- refused at the head), any other rule's every head the language has.
@@ -1574,17 +1580,13 @@ record Params (0 r : Roster) where
   facts : ParamFacts specs
 
 -- One parameter, at its node `params[j]`: its type resolved there (typeIn: an unknown type and a refused pattern are
--- refused at the type's node), a relation parameter's heading naming each attribute once, and its declared wire
--- facts. A pattern parameter is not in the slice.
-data ProgramKind = QueryProgram | WriteProgram
-
-paramOf : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramKind -> SchemaName -> JsonPath -> ParamDesc -> Outcome (p : ParamSpec (rosterOf (envOf c)) ** OneFacts p)
-paramOf c nt kind layer at (MkParam n t) = case (kind, t) of
-  (_, ParamScalar ty) =>
+-- refused at the type's node; a caller pattern is a scalar parameter of its type, or a relation parameter's
+-- attribute's), a relation parameter's heading naming each attribute once, and its declared wire facts.
+paramOf : (c : CheckedSchema) -> NameTable (envOf c) -> SchemaName -> JsonPath -> ParamDesc -> Outcome (p : ParamSpec (rosterOf (envOf c)) ** OneFacts p)
+paramOf c nt layer at (MkParam n t) = case t of
+  ParamScalar ty =>
     mapOutcome (\sty => (ScalarParam (nameText n) sty ** declaredWire ty)) (typeIn c nt (at ++ [AtKey "type", AtKey "type"]) ty)
-  (QueryProgram, ParamPattern) => Refused (MkNonEmpty (notYetAt at PatternParameterOfQuery) [])
-  (WriteProgram, ParamPattern) => Refused (MkNonEmpty (notYetAt at PatternParameterOfUpdate) [])
-  (_, ParamRelation heading) => relation heading
+  ParamRelation heading => relation heading
   where
     relation : NonEmpty AttributeDesc -> Outcome (p : ParamSpec (rosterOf (envOf c)) ** OneFacts p)
     relation heading =
@@ -1603,9 +1605,9 @@ paramOf c nt kind layer at (MkParam n t) = case (kind, t) of
              mapOutcome (\fs => (RowsParam (nameText n) h ** fs)) (factsAlong (attributes h) (factOf ws)))))
 
 -- Every parameter of a program, each at its node, and each name repeated refused there; every refusal gathered.
-programParams : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramKind -> SchemaName -> JsonPath -> List ParamDesc -> Outcome (Params (rosterOf (envOf c)))
-programParams c nt kind layer at ps =
-  let specs = gatherAll (\(j, x) => paramOf c nt kind layer (at ++ [AtKey "params", AtIndex j]) x) (indexed ps)
+programParams : (c : CheckedSchema) -> NameTable (envOf c) -> SchemaName -> JsonPath -> List ParamDesc -> Outcome (Params (rosterOf (envOf c)))
+programParams c nt layer at ps =
+  let specs = gatherAll (\(j, x) => paramOf c nt layer (at ++ [AtKey "params", AtIndex j]) x) (indexed ps)
       twice = map (\j => refuseAt (at ++ [AtKey "params", AtIndex j]) (NotImplemented ParametersOfOneName))
                   (repeatedNames (map (.name.text) ps)) in
   closeWith (gathered specs <+> refusing twice) (mapOutcome params specs)
@@ -1794,7 +1796,7 @@ queryProgram c nt qs p at (MkQuery n card params body gates scans) =
   andThen (scansAt c nt at scans) $ \scans' =>
   let layer = layerOf p
       cardinality = gate (at ++ [AtKey "cardinality"]) (case card of { One => False; Many => True }) QueryOfExactlyOne
-      ps = programParams c nt QueryProgram layer at params in
+      ps = programParams c nt layer at params in
   closeWith (cardinality <+> gathered ps) (andThen ps (\params' =>
     let penv = paramsEnv c nt qs layer at params'
         env = under penv [AtKey "body"] in
@@ -2134,7 +2136,7 @@ writeProgram c nt qs order p at (MkUpdateProgram name mode params (MkNonEmpty (M
                  ParamRelation _ => if any (\d => elem x.name (paramsRead d)) changes then []
                                     else [notYetAt (at ++ [AtKey "params", AtIndex j]) ParameterNoChangeReads]
                  _ => []) (indexed params)
-      ps = programParams c nt WriteProgram layer at params in
+      ps = programParams c nt layer at params in
   closeWith (modeGate <+> gathered ps <+> refusing unread) (andThen ps (\params' =>
     let env = paramsEnv c nt qs layer at params' in
     andThen (both (both (gatherAll (\(j, d) => buildChange c nt env erasing (changesAt ++ [AtIndex j]) d) (indexed changes))

@@ -49,6 +49,7 @@ mapNE f (MkNonEmpty x xs) = MkNonEmpty (f x) (map f xs)
 
 rType : TypeDesc -> TypeDesc
 rType (TypeText ps b) = TypeText (reverse ps) b
+rType (TypePattern fs) = TypePattern (reverse fs)
 rType (TypeRange e) = TypeRange (rType e)
 rType (TypeEnum n (SubsetSome vs)) = TypeEnum n (SubsetSome (revNE vs))
 rType t = t
@@ -147,7 +148,6 @@ rParam p = MkParam p.name (pt p.type)
     pt : ParamTypeDesc -> ParamTypeDesc
     pt (ParamScalar t) = ParamScalar (rType t)
     pt (ParamRelation h) = ParamRelation (revNE (mapNE rAttr h))
-    pt ParamPattern = ParamPattern
 
 rSide : SideDesc -> SideDesc
 rSide s = MkSide s.relation s.terms (reverse (rExprs s.whereConjuncts))
@@ -609,7 +609,7 @@ types =
   [ TypeNumeric PrecisionAny, TypeNumeric PrecisionIntegral, TypeNumeric (PrecisionFixed (si 12) (si (-2))), text, TypeText [] BytesUnbounded
   , TypeRange (TypeScalar ScalarTimestamp), TypeVector (si 3), TypeBytea BytesUnbounded ContentOpaque, TypeBytea (BytesAtMost (si 16)) ContentUtf8, TypeSearch SearchSimple, TypeSearch SearchEnglish
   , TypeRefinement (nm "R"), TypeSum (nm "S"), TypeEnum (nm "E") SubsetEvery, TypeEnum (nm "E") (SubsetSome (ne (nm "b") [nm "a"]))
-  , TypeSet (nm "E") ]
+  , TypeSet (nm "E"), TypePattern [], TypePattern [MatchDotAll], TypePattern [MatchCaseless, MatchDotAll] ]
 
 -- A constant relation's heading is held in its one order by construction: one built out of it is unwritable, and
 -- relValues sorts it by its names' keys (each as a JSON string literal, so `a#` stands before `a"`, whose key escapes
@@ -770,7 +770,7 @@ relations =
 
 params : List ParamDesc
 params =
-  [ MkParam (nm "p") (ParamScalar text), MkParam (nm "rows") (ParamRelation heading), MkParam (nm "pat") ParamPattern ]
+  [ MkParam (nm "p") (ParamScalar text), MkParam (nm "rows") (ParamRelation heading), MkParam (nm "pat") (ParamScalar (TypePattern [MatchCaseless, MatchDotAll])) ]
 
 payload : PayloadDesc
 payload =

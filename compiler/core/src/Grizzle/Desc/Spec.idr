@@ -32,6 +32,15 @@ searchWords = MkWords [SearchSimple, SearchEnglish] searchConfigText rt
     rt SearchSimple = Refl
     rt SearchEnglish = Refl
 
+||| MatchFlag's words.
+public export
+matchFlagWords : Words MatchFlag
+matchFlagWords = MkWords [MatchCaseless, MatchDotAll] matchFlagText rt
+  where
+    0 rt : (x : MatchFlag) -> findWord matchFlagText [MatchCaseless, MatchDotAll] (matchFlagText x) = Found x
+    rt MatchCaseless = Refl
+    rt MatchDotAll = Refl
+
 ||| CompareOp's words.
 public export
 compareWords : Words CompareOp
@@ -486,6 +495,10 @@ typeSetA : ArmSpec Inner TypeDesc [Name]
 typeSetA = arm "set" (member "enumeration" nameS $ kind none) (\[e] => TypeSet e)
 
 public export
+typePatternA : ArmSpec Inner TypeDesc [List MatchFlag]
+typePatternA = arm "pattern" (member "flags" (setOf (word matchFlagWords)) $ kind none) (\[f] => TypePattern f)
+
+public export
 attributeF : Fields Inner NoKind [Name, TypeDesc]
 attributeF = member "name" nameS $ member "type" (knot KType) none
 
@@ -852,7 +865,7 @@ KnotArms : Knot -> List (List Type)
 KnotArms KType =
   [ [], [], [], [], [], [], [], [], [], [], [], [], [], []
   , [NumericPrecisionDesc], [ByteBoundDesc, List PatternDesc], [TypeDesc], [SafeInt], [ByteBoundDesc, ByteContent]
-  , [SearchConfig], [Name], [Name], [Name, EnumSubsetDesc], [Name] ]
+  , [SearchConfig], [Name], [Name], [Name, EnumSubsetDesc], [Name], [List MatchFlag] ]
 KnotArms KNumericPrecision = [[], [], [SafeInt, SafeInt]]
 KnotArms KByteBound = [[], [SafeInt]]
 KnotArms KByteContent = [[], []]
@@ -896,7 +909,7 @@ knotShape KType = Sum $
   ACons (scalarA ScalarMoney) $ ACons (scalarA ScalarDate) $ ACons (scalarA ScalarTimestamp) $
   ACons (scalarA ScalarUuid) $ ACons (scalarA ScalarSha256) $ ACons (scalarA ScalarInet) $ ACons (scalarA ScalarCidr) $
   ACons typeNumericA $ ACons typeTextA $ ACons typeRangeA $ ACons typeVectorA $ ACons typeByteaA $ ACons typeSearchA $
-  ACons typeRefinementA $ ACons typeSumA $ ACons typeEnumA $ ALast typeSetA
+  ACons typeRefinementA $ ACons typeSumA $ ACons typeEnumA $ ACons typeSetA $ ALast typePatternA
 knotShape KNumericPrecision = Sum $ ACons precisionAnyA $ ACons precisionIntegralA $ ALast precisionFixedA
 knotShape KByteBound = Sum $ ACons bytesUnboundedA $ ALast bytesAtMostA
 knotShape KByteContent = Sum $ ACons contentOpaqueA $ ALast contentUtf8A
@@ -1043,6 +1056,7 @@ mutual
   encodeType (TypeSum n) = armNode typeSumA [encodeIn nameS n]
   encodeType (TypeEnum n o) = armNode typeEnumA [encodeIn nameS n, encodeEnumSubset o]
   encodeType (TypeSet e) = armNode typeSetA [encodeIn nameS e]
+  encodeType (TypePattern f) = armNode typePatternA [encodeIn (setOf (word matchFlagWords)) f]
 
   public export
   encodeAttribute : AttributeDesc -> Json
@@ -1273,26 +1287,22 @@ sumTypeObj = recordObj (member "arms" (set1 (obj sumArmObj)) $ member "name" nam
 -- 2.6 Queries
 
 public export
-paramTypeArms : Arms Outer ParamTypeDesc [[TypeDesc], [NonEmpty AttributeDesc], []]
+paramTypeArms : Arms Outer ParamTypeDesc [[TypeDesc], [NonEmpty AttributeDesc]]
 paramTypeArms = ACons (arm "scalar" (kind $ member "type" (knot KType) none) (\[t] => ParamScalar t))
-              $ ACons (arm "relation" (member "heading" (set1 (knot KAttribute)) $ kind none) (\[h] => ParamRelation h))
-              $ ALast (arm "pattern" (kind none) (\[] => ParamPattern))
+              $ ALast (arm "relation" (member "heading" (set1 (knot KAttribute)) $ kind none) (\[h] => ParamRelation h))
 
 public export
-paramTypeFrom : ParamTypeDesc -> Choice [[TypeDesc], [NonEmpty AttributeDesc], []]
+paramTypeFrom : ParamTypeDesc -> Choice [[TypeDesc], [NonEmpty AttributeDesc]]
 paramTypeFrom (ParamScalar t) = Here [t]
 paramTypeFrom (ParamRelation h) = There (Here [h])
-paramTypeFrom ParamPattern = There (There (Here []))
 
-0 paramTypeInj : (c : Choice [[TypeDesc], [NonEmpty AttributeDesc], []]) -> paramTypeFrom (injectArms paramTypeArms c) = c
+0 paramTypeInj : (c : Choice [[TypeDesc], [NonEmpty AttributeDesc]]) -> paramTypeFrom (injectArms paramTypeArms c) = c
 paramTypeInj (Here [_]) = Refl
 paramTypeInj (There (Here [_])) = Refl
-paramTypeInj (There (There (Here []))) = Refl
 
 0 paramTypeCovers : (x : ParamTypeDesc) -> injectArms paramTypeArms (paramTypeFrom x) = x
 paramTypeCovers (ParamScalar _) = Refl
 paramTypeCovers (ParamRelation _) = Refl
-paramTypeCovers ParamPattern = Refl
 
 public export
 paramObj : Obj ParamDesc
@@ -2643,7 +2653,7 @@ data ShapeAgrees : {0 a : Type} -> {0 tss : List (List Type)} -> (a -> Json) -> 
 ||| place or a value's writer that differed would not reduce to the same node, so this fails to compile.
 public export
 agree : (k : Knot) -> ShapeAgrees (encodeKnot k) (knotShape k)
-agree KType = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeLast (\[x1] => Refl)
+agree KType = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeLast (\[x1] => Refl)
 agree KNumericPrecision = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeLast (\[x1, x2] => Refl)
 agree KByteBound = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeLast (\[x1] => Refl)
 agree KByteContent = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeLast (\[] => Refl)

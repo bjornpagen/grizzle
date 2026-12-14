@@ -375,7 +375,9 @@ sampleTys =
   , SpellSha256, SpellInet, SpellCidr, SpellNumeric NumericAny, SpellNumeric NumericIntegral, SpellNumeric (NumericFixed 1000 (-1000) Refl), SpellNumeric (NumericFixed 1 0 Refl)
   , SpellText, SpellRange (RangeSpellBuiltin RangeInt4), SpellRange (RangeSpellBuiltin RangeNumeric), SpellRange (RangeSpellBuiltin RangeTimestamp), SpellVector 1 Refl, SpellVector 16000 Refl
   , SpellSearch SearchSimple, SpellSearch SearchEnglish, SpellRefinement sampleQual, SpellSum (MkQualName (MkSchemaName "") "")
-  , SpellEnum sampleQual Ordered, SpellEnum sampleQual Unordered, SpellSet sampleQual, SpellRange (RangeSpellRefined sampleQual RangeDate) ]
+  , SpellEnum sampleQual Ordered, SpellEnum sampleQual Unordered, SpellSet sampleQual, SpellRange (RangeSpellRefined sampleQual RangeDate)
+  , SpellPattern (MkMatchMode False False), SpellPattern (MkMatchMode False True), SpellPattern (MkMatchMode True False)
+  , SpellPattern (MkMatchMode True True) ]
 
 -- A spelling reads back as itself (its text, which spellRoundTrip proves determines it).
 roundTrips : TypeSpelling -> Bool
@@ -388,7 +390,8 @@ spelt =
   , (SpellNumeric NumericIntegral, "numeric(integral)"), (SpellRange (RangeSpellBuiltin RangeInt8), "range(int8)")
   , (SpellVector 16000 Refl, "vector(16000)"), (SpellSearch SearchEnglish, "search(english)")
   , (SpellEnum sampleQual Unordered, "enum(unordered,6:a(b),c4:d:)e)"), (SpellSet (MkQualName (MkSchemaName "") ""), "set(0:0:)")
-  , (SpellRefinement sampleQual, "refinement(6:a(b),c4:d:)e)"), (SpellSum sampleQual, "sum(6:a(b),c4:d:)e)") ]
+  , (SpellRefinement sampleQual, "refinement(6:a(b),c4:d:)e)"), (SpellSum sampleQual, "sum(6:a(b),c4:d:)e)")
+  , (SpellPattern (MkMatchMode False False), "pattern()"), (SpellPattern (MkMatchMode True True), "pattern(is)") ]
 
 ||| Texts no type spells: unknown words, trailing text, unclosed or wrong punctuation, non-canonical or out-of-range
 ||| numbers, a length prefix past the text.
