@@ -75,6 +75,33 @@ record PlannedRead (0 views : PolicyViews) (plan : IndexPlan) where
   ||| Each relation occurrence of the chosen plan: its owner, its probe, its lock and its scan predicates.
   occurrences : List (Occurrence plan)
 
+||| A write planned: the program (its reference, its IR) and the proofs of every principal serving it, and its
+||| statements in Analysis.Catalogue's order, each its stage's typed evidence (Plan.Evidence.PlannedStmt). Built by the
+||| planner alone.
+export
+record PlannedWrite (0 views : PolicyViews) (plan : IndexPlan) where
+  constructor MkPlannedWrite
+  ref : ProgramRef
+  ir : WriteIR
+  proved : NonEmpty (WriteProof views ref)
+  statements : List (PlannedStmt plan)
+
+export
+writeRef : PlannedWrite v p -> ProgramRef
+writeRef = (.ref)
+
+export
+writeIR : PlannedWrite v p -> WriteIR
+writeIR = (.ir)
+
+export
+writeProofs : (w : PlannedWrite v p) -> NonEmpty (WriteProof v (writeRef w))
+writeProofs w = w.proved
+
+export
+writeStatements : PlannedWrite v p -> List (PlannedStmt p)
+writeStatements = (.statements)
+
 export
 readParams : PlannedRead v p -> List StmtParam
 readParams = (.params)
