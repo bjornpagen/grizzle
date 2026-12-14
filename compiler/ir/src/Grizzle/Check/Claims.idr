@@ -112,8 +112,8 @@ principalSlice p = case slice p (principalClaims p) id of
 mutual
   ||| Every claim leaf of a term, at its node: `(path, claims, field)`.
   export
-  claimLeaves : JsonPath -> ExprDesc -> List (JsonPath, String, String)
-  claimLeaves p (ExprClaim c a) = [(p, c.text, a.text)]
+  claimLeaves : JsonPath -> ExprDesc -> List (JsonPath, Name, Name)
+  claimLeaves p (ExprClaim c a) = [(p, c, a)]
   claimLeaves p (ExprCompute _ args) = leavesList (p ++ [AtKey "args"]) 0 args
   claimLeaves p (ExprCompare _ l r) = claimLeaves (p ++ [AtKey "left"]) l ++ claimLeaves (p ++ [AtKey "right"]) r
   claimLeaves p (ExprAnd (MkNonEmpty x xs)) = claimLeaves (p ++ [AtKey "args", AtIndex 0]) x ++ leavesList (p ++ [AtKey "args"]) 1 xs
@@ -148,26 +148,26 @@ mutual
   claimLeaves _ ExprTransactionTime = []
   claimLeaves _ (ExprLiteral _) = []
 
-  leavesList : JsonPath -> Nat -> List ExprDesc -> List (JsonPath, String, String)
+  leavesList : JsonPath -> Nat -> List ExprDesc -> List (JsonPath, Name, Name)
   leavesList _ _ [] = []
   leavesList p i (x :: xs) = claimLeaves (p ++ [AtIndex i]) x ++ leavesList p (S i) xs
 
-  argLeaves : JsonPath -> Nat -> List ArgumentDesc -> List (JsonPath, String, String)
+  argLeaves : JsonPath -> Nat -> List ArgumentDesc -> List (JsonPath, Name, Name)
   argLeaves _ _ [] = []
   argLeaves p i (MkArgument _ v :: xs) = claimLeaves (p ++ [AtIndex i, AtKey "value"]) v ++ argLeaves p (S i) xs
 
-  bindingLeaves : JsonPath -> Nat -> List BindingDesc -> List (JsonPath, String, String)
+  bindingLeaves : JsonPath -> Nat -> List BindingDesc -> List (JsonPath, Name, Name)
   bindingLeaves _ _ [] = []
   bindingLeaves p i (MkBinding _ v :: xs) = claimLeaves (p ++ [AtIndex i, AtKey "value"]) v ++ bindingLeaves p (S i) xs
 
-  armLeaves : JsonPath -> Nat -> List CaseArmDesc -> List (JsonPath, String, String)
+  armLeaves : JsonPath -> Nat -> List CaseArmDesc -> List (JsonPath, Name, Name)
   armLeaves _ _ [] = []
   armLeaves p i (x :: xs) = armLeaf p i x ++ armLeaves p (S i) xs
 
-  armLeaf : JsonPath -> Nat -> CaseArmDesc -> List (JsonPath, String, String)
+  armLeaf : JsonPath -> Nat -> CaseArmDesc -> List (JsonPath, Name, Name)
   armLeaf p i (MkCaseArm _ v) = claimLeaves (p ++ [AtIndex i, AtKey "value"]) v
 
-  sourceLeaves : JsonPath -> SourceDesc -> List (JsonPath, String, String)
+  sourceLeaves : JsonPath -> SourceDesc -> List (JsonPath, Name, Name)
   sourceLeaves p (SourceQuery _ bind) = argLeaves (p ++ [AtKey "bind"]) 0 bind
   sourceLeaves p (SourceCall _ args) = argLeaves (p ++ [AtKey "args"]) 0 args
   sourceLeaves _ (SourceRelation _) = []
@@ -180,7 +180,7 @@ export
 heldBy : {s : CheckedSchema} -> (p : Decl s DeclPrincipal) -> JsonPath -> ExprDesc -> Outcome (List (HeldClaim s p))
 heldBy p at e =
   let leaves = claimLeaves at e
-      decided = map (\(q, c, f) => case holdClaim p c f of
+      decided = map (\(q, c, f) => case holdClaim p c.text f.text of
                        Right h => Done h
                        Left k => Refused (MkNonEmpty (MkRefusal (InDescription q) k) [])) leaves
   in mapOutcome distinct (gather decided)
@@ -240,12 +240,9 @@ programTermClaims = HeldClaims (\c, f => case programClaim {s} c f of
 ||| ClaimsCovered is over). A leaf naming no declared claims reads none: the typer refused it at its node.
 export
 programClaimsRead : {s : CheckedSchema} -> List ExprDesc -> List (Decl s DeclClaims)
-programClaimsRead es = go [] (concatMap (claimLeaves []) es)
-  where
-    go : List (Decl s DeclClaims) -> List (JsonPath, String, String) -> List (Decl s DeclClaims)
-    go acc [] = reverse acc
-    go acc ((_, c, f) :: rest) = case programClaim {s} c f of
-      Left _ => go acc rest
-      Right (d, _) => case elemOfClaims d acc of
-        Found _ => go acc rest
-        Missing => go (d :: acc) rest
+programClaimsRead es =
+  reverse (foldl (\acc, (_, c, f) => case programClaim {s} c.text f.text of
+                      Left _ => acc
+                      Right (d, _) => case elemOfClaims d acc of
+                        Found _ => acc
+                        Missing => d :: acc) [] (concatMap (claimLeaves []) es))
