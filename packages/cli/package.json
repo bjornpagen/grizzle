@@ -15,6 +15,7 @@
 		".": "./src/index.ts",
 		"./run": "./src/run.ts",
 		"./edge": "./src/edge.ts",
+		"./snapshot": "./src/snapshot.ts",
 		"./package.json": "./package.json"
 	},
 	"bin": {
