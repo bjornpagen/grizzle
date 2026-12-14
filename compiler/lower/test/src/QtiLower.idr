@@ -69,7 +69,8 @@ cases =
   , MkCase "fixtures/qti-media-given.desc" "golden/qti-media-given/" "timeback"
   , MkCase "fixtures/guard.desc" "golden/guard/" "guard"
   , MkCase "fixtures/put.desc" "golden/put/" "guard"
-  , MkCase "fixtures/helper.desc" "golden/helper/" "timeback" ]
+  , MkCase "fixtures/helper.desc" "golden/helper/" "timeback"
+  , MkCase "fixtures/keyed.desc" "golden/keyed/" "shop" ]
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r

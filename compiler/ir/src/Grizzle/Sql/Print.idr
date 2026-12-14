@@ -746,6 +746,29 @@ isNative : PlStmt -> Bool
 isNative (PlNative _ _ _ _) = True
 isNative _ = False
 
+-- The second local of a body that changes rows by key: the keys submitted twice.
+twiceVar : String
+twiceVar = "__twice"
+
+isKeyed : PlStmt -> Bool
+isKeyed (PlKeyed _ _ _ _ _) = True
+isKeyed _ = False
+
+-- An update or delete by key: its statement run once, the keys of each reason gathered (each a set, sorted), then the
+-- unheld keys' refusal, then the doubled keys'.
+keyedText : SqlBody -> SqlIdent -> List1 SqlIdent -> SqlIdent -> String
+keyedText b r ks c =
+  let l = lift b
+      row = "ROW(" ++ commaSep (map (\i => "__c." ++ printIdent i) (forget ks)) ++ ")::text"
+      gather = \n => "coalesce(array_agg(DISTINCT " ++ row ++ " ORDER BY " ++ row ++ ") FILTER (WHERE __c." ++ printIdent r
+                     ++ " = " ++ n ++ "), '{}')"
+      raise = \st, v => line ("\tRAISE EXCEPTION USING ERRCODE = " ++ errcode st ++ ", CONSTRAINT = " ++ printTextLiteral (identText c)
+                     ++ ", MESSAGE = " ++ printTextLiteral (identText c) ++ ", DETAIL = " ++ v ++ "::text;") in
+  line (withLifted l [] ++ "SELECT " ++ gather "1" ++ ", " ++ gather "2" ++ " INTO " ++ keysVar ++ ", " ++ twiceVar
+        ++ " FROM (" ++ printBody (core l) ++ ") AS __c;")
+    ++ line ("IF cardinality(" ++ keysVar ++ ") > 0 THEN") ++ raise (checkSqlstate KeyMissing) keysVar ++ line "END IF;"
+    ++ line ("IF cardinality(" ++ twiceVar ++ ") > 0 THEN") ++ raise (checkSqlstate KeySubmittedTwice) twiceVar ++ line "END IF;"
+
 -- A natively checked statement's block: the statement, and on one of its refusals' conditions, the refusal naming the
 -- raised constraint; any other constraint's error re-raised as it came.
 nativeText : String -> List1 NativeRefusal -> String
@@ -777,6 +800,7 @@ stmtText (PlUpdateOldNew a u m o p n) =
 stmtText (PlAssign v e) = line (printIdent v ++ " := " ++ printExpr e ++ ";")
 stmtText (PlNative a s c rs) = nativeText (adviceLine a ++ runText s c) rs
 stmtText (PlCheck c) = checkText c
+stmtText (PlKeyed a b r ks c) = adviceLine a ++ keyedText b r ks c
 
 modeFlag : AdvisoryMode -> String
 modeFlag LockExclusive = "true"
@@ -829,7 +853,8 @@ export
 printFnBody : FnBody lockEv dp -> String
 printFnBody (MkFnBody ds gs rs lk ss cs res) =
   "DECLARE\n" ++ line (keysVar ++ " text[] := '{}';") ++ line "__lock record;" ++ line (discardVar ++ " bigint;")
-    ++ (if any isNative ss then line (constraintVar ++ " text;") else "") ++ concatMap declText ds
+    ++ (if any isNative ss then line (constraintVar ++ " text;") else "")
+    ++ (if any isKeyed ss then line (twiceVar ++ " text[] := '{}';") else "") ++ concatMap declText ds
     ++ "BEGIN\n"
     ++ line "PERFORM set_config('grizzle_w.claims', current_setting('grizzle_r.claims'), true);"
     ++ line "IF current_setting('transaction_isolation') <> 'read committed' THEN"

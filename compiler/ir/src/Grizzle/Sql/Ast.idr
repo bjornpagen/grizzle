@@ -93,7 +93,7 @@ data SqlType : Type where
 public export
 data SqlState
   = SqlForeignKeyViolation | SqlUniqueViolation | SqlCheckViolation | SqlExclusionViolation | SqlInvalidParameterValue
-  | SqlReadCommittedRequired | SqlFenceRefused | SqlTransitionRefused
+  | SqlReadCommittedRequired | SqlFenceRefused | SqlTransitionRefused | SqlNoDataFound | SqlCardinalityViolation
 
 ||| A SQLSTATE's five characters.
 export
@@ -106,6 +106,8 @@ sqlstateCode SqlInvalidParameterValue = "22023"
 sqlstateCode SqlReadCommittedRequired = "25Z01"
 sqlstateCode SqlFenceRefused = "GZ001"
 sqlstateCode SqlTransitionRefused = "GZ002"
+sqlstateCode SqlNoDataFound = "P0002"
+sqlstateCode SqlCardinalityViolation = "21000"
 
 sqlstateTag : SqlState -> Nat
 sqlstateTag SqlForeignKeyViolation = 0
@@ -116,6 +118,8 @@ sqlstateTag SqlInvalidParameterValue = 4
 sqlstateTag SqlReadCommittedRequired = 5
 sqlstateTag SqlFenceRefused = 6
 sqlstateTag SqlTransitionRefused = 7
+sqlstateTag SqlNoDataFound = 8
+sqlstateTag SqlCardinalityViolation = 9
 
 export
 Eq SqlState where
@@ -132,8 +136,11 @@ sqlstateCondition SqlInvalidParameterValue = "invalid_parameter_value"
 sqlstateCondition SqlReadCommittedRequired = "read_committed_required"
 sqlstateCondition SqlFenceRefused = "fence_refused"
 sqlstateCondition SqlTransitionRefused = "transition_refused"
+sqlstateCondition SqlNoDataFound = "no_data_found"
+sqlstateCondition SqlCardinalityViolation = "cardinality_violation"
 
-||| Whether a generated program's refusal can carry the SQLSTATE: the integrity violations a write's constraints raise.
+||| Whether a generated program's refusal can carry the SQLSTATE: the integrity violations a write's constraints raise,
+||| and an update or delete by key's own two under its key constraint (P0002 a key no row holds, 21000 a key twice).
 export
 isRefusalState : SqlState -> Bool
 isRefusalState SqlForeignKeyViolation = True
@@ -144,27 +151,30 @@ isRefusalState SqlInvalidParameterValue = False
 isRefusalState SqlReadCommittedRequired = False
 isRefusalState SqlFenceRefused = False
 isRefusalState SqlTransitionRefused = False
+isRefusalState SqlNoDataFound = True
+isRefusalState SqlCardinalityViolation = True
 ||| Every SQLSTATE, by code (compiler/ir/test/golden/sqlstates.tsv prints them; packages/run's SqlStateCode is tested
-||| against it): eight entries, each constructor among them, so none twice.
-||| it): eight entries, each constructor among them, so none twice.
+||| against it): ten entries, each constructor among them, so none twice.
 public export
 allSqlStates : List SqlState
 allSqlStates =
-  [ SqlInvalidParameterValue, SqlForeignKeyViolation, SqlUniqueViolation, SqlCheckViolation, SqlExclusionViolation
-  , SqlReadCommittedRequired, SqlFenceRefused, SqlTransitionRefused ]
+  [ SqlCardinalityViolation, SqlInvalidParameterValue, SqlForeignKeyViolation, SqlUniqueViolation, SqlCheckViolation
+  , SqlExclusionViolation, SqlReadCommittedRequired, SqlFenceRefused, SqlTransitionRefused, SqlNoDataFound ]
 
 0 everyStateListed : (s : SqlState) -> Elem s Grizzle.Sql.Ast.allSqlStates
-everyStateListed SqlInvalidParameterValue = Here
-everyStateListed SqlForeignKeyViolation = There Here
-everyStateListed SqlUniqueViolation = There (There Here)
-everyStateListed SqlCheckViolation = There (There (There Here))
-everyStateListed SqlExclusionViolation = There (There (There (There Here)))
-everyStateListed SqlReadCommittedRequired = There (There (There (There (There Here))))
-everyStateListed SqlFenceRefused = There (There (There (There (There (There Here)))))
-everyStateListed SqlTransitionRefused = There (There (There (There (There (There (There Here))))))
+everyStateListed SqlCardinalityViolation = Here
+everyStateListed SqlInvalidParameterValue = There Here
+everyStateListed SqlForeignKeyViolation = There (There Here)
+everyStateListed SqlUniqueViolation = There (There (There Here))
+everyStateListed SqlCheckViolation = There (There (There (There Here)))
+everyStateListed SqlExclusionViolation = There (There (There (There (There Here))))
+everyStateListed SqlReadCommittedRequired = There (There (There (There (There (There Here)))))
+everyStateListed SqlFenceRefused = There (There (There (There (There (There (There Here))))))
+everyStateListed SqlTransitionRefused = There (There (There (There (There (There (There (There Here)))))))
+everyStateListed SqlNoDataFound = There (There (There (There (There (There (There (There (There Here))))))))
 
-0 eightStates : length Grizzle.Sql.Ast.allSqlStates = 8
-eightStates = Refl
+0 tenStates : length Grizzle.Sql.Ast.allSqlStates = 10
+tenStates = Refl
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Settings: the closed list of configuration parameters grizzle sets or reads. No isolation setting can be assigned,

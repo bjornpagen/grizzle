@@ -535,6 +535,11 @@ const allowances: ReadonlyArray<Allowance> = [
 		why: rowSecurity
 	},
 	{
+		file: "compiler/lower/test/golden/keyed/shop.ddl.sql",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
 		file: "compiler/lower/test/golden/put/guard.ddl.sql",
 		phrase: "step",
 		why: "the put fixture's declared tuple constraint RevisionStep (QTI's CurrentDocument), its own name, never a transition constraint"

@@ -532,8 +532,8 @@ plannedChange _ (InsertRows _ _ IdenticalByKey _) = Done ()
 plannedChange _ (InsertRows _ _ (ReplayIdentical _) _) = Done ()
 plannedChange _ (InsertRows _ _ (ReplaceByKey _ _) _) = Done ()
 plannedChange at (InsertRows _ _ FirstWriterWins _) = notYet at "a first-writer-wins insert's read-back"
-plannedChange at (UpdateByKey _ _ _) = ice (Unproduced (ShapeWriteOp Update) (SubjectNode at))
-plannedChange at (DeleteByKey _ _) = ice (Unproduced (ShapeWriteOp Delete) (SubjectNode at))
+plannedChange _ (UpdateByKey _ _ _) = Done ()
+plannedChange _ (DeleteByKey _ _) = Done ()
 
 -- An insert's input checks: 23514 under the check's name, the submitted keys in DETAIL.
 inputChecksOf : WriteAccess p -> Outcome (List PlStmt)
@@ -551,9 +551,35 @@ inputChecksOf _ = Done []
 ||| for its effect under its own advice; one PostgreSQL checks natively (its foreign keys) in a block of its own, each
 ||| key's error re-raised with its probe's keys (PlNative); a required row's guard, before the first change, as a check
 ||| raising 23514 under grizzle__guard with the submitted keys no source row matches.
+-- An update or delete by key's statement's labels: its first arm's select list, the key columns then the reason.
+keyedLabels : JsonPath -> Grizzle.Plan.Statement.Stmt p -> Outcome (List1 SqlIdent, SqlIdent)
+keyedLabels at st = case st.sql of
+  StmtSelect (MkSelectStmt _ body _ _ _) => case firstCore body of
+    MkSelectCore _ items _ _ _ _ => andThen (traverseO label (forget items)) (\ls => case (init' ls, last' ls) of
+      (Just (k :: ks), Just r) => Done (k ::: ks, r)
+      _ => ice (WasEmpty (EmptyOf MKey) (SubjectNode at)))
+  _ => ice (Unproduced ShapeNotProjecting (SubjectNode at))
+  where
+    firstCore : SelectBody -> SelectCore
+    firstCore (BodySingle c) = c
+    firstCore (BodyUnion _ c _) = c
+    label : SelectItem -> Outcome SqlIdent
+    label (SelectExpr _ (Labelled n)) = Done n
+    label _ = ice (Missed (LookupMember MColumn (SubjectNode at)))
+
+-- An update or delete by key: its statement run once, its unheld and doubled keys refused under its key constraint.
+keyedStmt : JsonPath -> KeyedRefusals -> Grizzle.Plan.Statement.Stmt p -> Outcome (List PlStmt)
+keyedStmt at rs st = andThen (keyedLabels at st) (\(ks, r) => andThen (bodyOf st.sql) (\b =>
+  if rs.missing.name /= rs.twice.name then ice (Disagreed RefusalSpecsDisagree (SubjectNode at))
+  else Done [PlKeyed st.advice b r ks rs.missing.name]))
+
 plStmtOf : JsonPath -> PlannedStmt p -> Outcome (List PlStmt)
 -- A change's lock groups are the function's lock statement's (the robust plan's takes for this program), so its
 -- statement runs as it is.
+plStmtOf at (ChangeStmt _ (UpdateByKey _ _ rs) st []) = keyedStmt at rs st
+plStmtOf at (ChangeStmt _ (DeleteByKey _ rs) st []) = keyedStmt at rs st
+plStmtOf at (ChangeStmt _ (UpdateByKey _ _ _) _ (_ :: _)) = ice (Unproduced (ShapeWriteOp Update) (SubjectNode at))
+plStmtOf at (ChangeStmt _ (DeleteByKey _ _) _ (_ :: _)) = ice (Unproduced (ShapeWriteOp Delete) (SubjectNode at))
 plStmtOf at (ChangeStmt _ access st checks) =
   andThen (plannedChange at access) (\_ => andThen (inputChecksOf access) (\pre => andThen (bodyOf st.sql) (\b =>
     mapOutcome (\run => pre ++ [run]) (case checks of
@@ -640,11 +666,24 @@ refusalsOf cs env sts = andThen (mapOutcome concat (traverseO one sts)) (go [])
       Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation v.owner)))
       Found r => andThen (column r v.owner l) (\c => mapOutcome (\cs' => (s, identText v.name, v.ref.constraintId, c ::: cs'))
                    (traverseO (column r v.owner) ls)))
+    keyCol : {r : Decl cs DeclRelation} -> Column cs r -> Outcome (String, Wire)
+    keyCol c = mapOutcome (\w => (columnName c, w)) (wireOf env [] (columnWireType c))
+    -- An update or delete by key: its unheld keys (P0002) and its doubled keys (21000), each its own refusal under the
+    -- key constraint, keyed by the relation's key columns.
+    keyed : KeyedRefusals -> Outcome (List Entry)
+    keyed rs = case lookupDecl cs DeclRelation rs.missing.owner.name of
+      Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation rs.missing.owner)))
+      Found r => let MkNonEmpty k ks = primaryKey r in
+        andThen (keyCol k) (\c => andThen (traverseO keyCol ks) (\cs' =>
+          Done [ (checkSqlstate KeyMissing, identText rs.missing.name, "missing " ++ rs.missing.ref.constraintId, c ::: cs')
+               , (checkSqlstate KeySubmittedTwice, identText rs.twice.name, "twice " ++ rs.twice.ref.constraintId, c ::: cs') ]))
     replay : WriteAccess p -> Outcome (List Entry)
     replay (InsertRows _ _ (ReplayIdentical pr) _) =
       mapOutcome (\e => [e]) (entry "a replayed insert's probe" (checkSqlstate KeyConflict) pr.violation pr.probe)
     replay (InsertRows _ _ (ReplaceByKey _ pr) _) =
       mapOutcome (\e => [e]) (entry "a put's input keys" (checkSqlstate KeyConflict) pr.violation pr.probe)
+    replay (UpdateByKey _ _ rs) = keyed rs
+    replay (DeleteByKey _ rs) = keyed rs
     replay _ = Done []
     input : WriteAccess p -> Outcome (List Entry)
     input (InsertRows _ _ _ ccs) =
@@ -659,7 +698,7 @@ refusalsOf cs env sts = andThen (mapOutcome concat (traverseO one sts)) (go [])
     one _ = Done []
     go : List Entry -> List Entry -> Outcome (List (RefusalSpec k))
     go _ [] = Done []
-    go seen (e@(s, n, i, ks) :: es) = case findFirst (\(_, m, _, _) => m == n) seen of
+    go seen (e@(s, n, i, ks) :: es) = case findFirst (\(s', m, _, _) => m == n && s' == s) seen of
       Found (s', _, i', ks') => if s == s' && i == i' && map fst ks == map fst ks' then go seen es
                                 else ice (Disagreed RefusalSpecsDisagree WholeInstallation)
       Missing => mapOutcome (MkRefusalSpec s n i ks ViolatingFromDetail ::) (go (e :: seen) es)

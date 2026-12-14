@@ -53,13 +53,15 @@ data Capture : Type where
 ||| What a set-wise check raises: a constraint's violation (23514, check_violation: a commit-time probe's) or a key's
 ||| conflict (23505, unique_violation: a replayed insert whose row differs from the one stored under its key).
 public export
-data CheckState = CheckViolation | KeyConflict
+data CheckState = CheckViolation | KeyConflict | KeyMissing | KeySubmittedTwice
 
 ||| The SQLSTATE a check raises.
 public export
 checkSqlstate : CheckState -> SqlState
 checkSqlstate CheckViolation = SqlCheckViolation
 checkSqlstate KeyConflict = SqlUniqueViolation
+checkSqlstate KeyMissing = SqlNoDataFound
+checkSqlstate KeySubmittedTwice = SqlCardinalityViolation
 
 ||| A set-wise check, run after the body's statements: when `violation` answers any row, the call raises its state's
 ||| SQLSTATE naming `constraint`, every violating row's `key` columns in DETAIL (one array literal of the keys' texts,
@@ -119,6 +121,11 @@ data PlStmt : Type where
   ||| A check run where it stands, before the statements after it: raises when its SELECT answers any row (a computed
   ||| attribute's given value differing from the computed one, checked before its insert).
   PlCheck : CheckSpec -> PlStmt
+  ||| An update or delete by key, run once: its statement answers each submitted key no stored row held (its `reason`
+  ||| column 1) and each key submitted twice (2); the keys of each reason are gathered, and the call raises P0002
+  ||| (no_data_found) naming the unheld ones, else 21000 (cardinality_violation, as PostgreSQL raises for a row changed
+  ||| twice) naming the doubled ones, both under the relation's key `constraint`.
+  PlKeyed : Advice -> SqlBody -> (reason : SqlIdent) -> (keys : List1 SqlIdent) -> (constraint : SqlIdent) -> PlStmt
 
 ||| The lock statement every write and apply function has, with its erased proof. `lockEv` is fixed by the pipeline
 ||| to the installation's lock order (Analysis.Robust's InstallationLocks), indexed by the function's own path, so a
