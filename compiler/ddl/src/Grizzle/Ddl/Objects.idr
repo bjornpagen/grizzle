@@ -4,7 +4,7 @@ module Grizzle.Ddl.Objects
 -- parameters and composite fields), a heap table per base relation with its primary key, keys, the CHECKs of its
 -- columns' types (named from the column and the check, so a column or a refinement changes online), a native foreign
 -- key per inclusion dependency onto a key, and an index per planned index. A sha256 is a bytea of exactly 32 bytes, its
--- width a CHECK; a text pattern every text matches (its search language holds every text, decided by Regex.Automata's
+-- width a CHECK, and a natural an int8 of at least 0, its floor a CHECK; a text pattern every text matches (its search language holds every text, decided by Regex.Automata's
 -- includedIn from the empty pattern) constrains nothing and emits no CHECK. What it does not build yet it refuses at
 -- its node (NotImplemented), never a partial object: inclusions onto non-key targets, a text pattern some text fails,
 -- fixed-precision numerics, computed attributes, stored derived relations, sum, range, vector, search
@@ -86,6 +86,10 @@ scalarType p k               = notYet p ("the scalar type " ++ scalarKindText k)
 sha256Width : CheckPred
 sha256Width = PredCheck (EBinOp OpEq (EFnCall (Catalog FnOctetLength) [EDomainValue]) (ELit (LitInt 32)))
 
+-- A natural is an int8 of at least 0: VALUE >= 0.
+naturalFloor : CheckPred
+naturalFloor = PredCheck (EBinOp OpGte EDomainValue (ELit (LitInt 0)))
+
 -- A text type's patterns: each one every text matches states nothing and is no CHECK; one some text fails needs its
 -- ARE (Regex.Are, not built yet), refused at the pattern. A pattern reaching DDL unparsed is an internal error
 -- (Check.Schema refuses every pattern outside the grammar at its node).
@@ -120,6 +124,7 @@ record Refinements where
 -- unfolds; a refinement's own unbuilt parts are refused once, at the refinement (domainOf).
 resolveBase : JsonPath -> TypeDesc -> Outcome Resolved
 resolveBase _ (TypeScalar ScalarSha256)      = Done (MkResolved (TyBuiltin TBytea) [("sha256", sha256Width)] FromAttributeType)
+resolveBase _ (TypeScalar ScalarNatural)     = Done (MkResolved (TyBuiltin TInt8) [("natural", naturalFloor)] FromAttributeType)
 resolveBase p (TypeScalar k)                 = mapOutcome (\t => MkResolved t [] FromAttributeType) (scalarType p k)
 resolveBase _ (TypeNumeric PrecisionAny)     = Done (MkResolved (TyBuiltin TNumeric) [] FromAttributeType)
 resolveBase _ (TypeNumeric PrecisionIntegral) = Done (MkResolved (TyBuiltin TNumeric) [("integral", IntegralCheck)] FromAttributeType)
