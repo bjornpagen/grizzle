@@ -39,6 +39,7 @@ import Grizzle.Ddl.Print
 import Grizzle.Ddl.Graph
 import Grizzle.Ddl.Alter
 import Grizzle.Migrate.Gate
+import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Locks
 import Grizzle.Migrate.Kinds
 import TestDesc
@@ -256,9 +257,19 @@ gateChecks = case (userName "app", userName "orders", userName "items", userName
            (failures (oneOf [AlterDomainValidate domain.name name]))) ]
   _ => [("the gate test's names are author names", False)]
 
+-- An authorization dropping a relation while another is renamed to its name and a column of that one is renamed: the
+-- dropped relation is the previous one, the renamed column's table the next, so nothing conflicts.
+authChecks : List (String, Bool)
+authChecks =
+  let rename = \f, t => JObject [("from", JString f), ("to", JString t)]
+      auth = JObject [ ("drops", JArray [JString "Shop.Orders"]), ("fills", JArray [])
+                     , ("renames", JArray [rename "Shop.Old" "Shop.Orders", rename "Shop.Orders.note" "Shop.Orders.memo"]) ] in
+  [ ("dropping a relation another is renamed to, a column of that one renamed, is no conflict",
+     case decodeAuthorization auth of { Done _ => True; _ => False }) ]
+
 runChecks : IO ()
 runChecks = do
-  let all = checks ++ inclusionChecks ++ loginChecks ++ keyOrderChecks ++ partsChecks ++ gateChecks
+  let all = checks ++ inclusionChecks ++ loginChecks ++ keyOrderChecks ++ partsChecks ++ gateChecks ++ authChecks
   case filter (\c => not (snd c)) all of
     [] => putStrLn ("grizzle-ddl: every check holds (" ++ show (length all) ++ ")")
     fs => do

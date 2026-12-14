@@ -244,7 +244,8 @@ setOf xs = mapFromList (map (\x => (x, ())) xs)
 ||| Drops name the previous snapshot (a column by its table's previous name), fills the next, a relation rename one of
 ||| each, a column rename its table by the next name. Each name is carried into the space it is compared in: a
 ||| dropped column's table forward through the relation renames, so a column is never both dropped and filled or
-||| renamed. They conflict when: a relation is both dropped and renamed, or dropped while a column of it is renamed;
+||| renamed, and a column rename's table back to its previous name. They conflict when: a relation is both dropped and
+||| renamed, or dropped while a column of it is renamed;
 ||| a column is dropped and renamed, or dropped and filled; a filled column is a column rename's `to`; a dropped
 ||| relation keeps a column dropped or filled (unless another relation is renamed to its name). O(n log n) in the
 ||| entries.
@@ -255,6 +256,8 @@ conflicts a =
                                       RenameColumnTo _ _ _ => []) a.renames
       forward = mapFromList relRenames
       fwd = \r => case lookupMap r forward of { Found t => t; Missing => r }
+      backward = mapFromList (map (\(f, t) => (t, f)) relRenames)
+      bwd = \r => case lookupMap r backward of { Found f => f; Missing => r }
       relFroms = setOf (map fst relRenames)
       relTos = setOf (map snd relRenames)
       colFroms = setOf (concatMap (\e => case e.target of
@@ -263,8 +266,9 @@ conflicts a =
       colTos = setOf (concatMap (\e => case e.target of
                                         RenameColumnTo r _ t => [relationText r ++ "." ++ t]
                                         RenameRelationTo _ _ => []) a.renames)
+      -- The previous names of the tables a column rename names by their next: a dropped relation is a previous name.
       colRenameTables = setOf (concatMap (\e => case e.target of
-                                                 RenameColumnTo r _ _ => [relationText r]
+                                                 RenameColumnTo r _ _ => [bwd (relationText r)]
                                                  RenameRelationTo _ _ => []) a.renames)
       droppedRels = setOf (concatMap (\d => case d.name of
                                               MkTarget (RelTarget r) => [relationText r]
