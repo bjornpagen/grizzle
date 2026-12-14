@@ -862,15 +862,16 @@ mutual
   -- numeric types resolves at their join (Scalar.Registry.joinOf), each argument widened to it, as PostgreSQL's
   -- operator resolution over its implicit casts does: add of a natural and an int8 is int8's.
   inferRaw env ctx (ExprCompute fn args) = andThen (inferList (under env [AtKey "args"]) 0 ctx args) (\ts =>
-    case resolveCompute fn (argTypes (env.resolver) ts) of
-      Found f => applied f ts
-      Missing => andThen (gatherAll (atBase (env.resolver)) ts) (\bs =>
-        case resolveCompute fn (argTypes (env.resolver) bs) of
-          Found f => applied f bs
-          Missing => case joined bs of
-            Found (f, oxs) => andThen oxs (applied f)
-            Missing => refuse env (ComputeAtTypes (computeFnText fn) (map spellTy (argTypes (env.resolver) ts)))))
+    case (extremum fn, ts) of
+      -- greatest and least of more than two are the binary one folded from the left, each step resolved as two are
+      (True, x :: y :: z :: more) => andThen (computeOf [x, y]) (\xy => folded xy (z :: more))
+      _ => computeOf ts)
     where
+      extremum : ComputeFn -> Bool
+      extremum Desc.Ast.FnGreatest = True
+      extremum Desc.Ast.FnLeast = True
+      extremum _ = False
+
       applied : ScalarFn -> List (Term ctx) -> Outcome (Term ctx)
       applied f xs = mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) xs)
 
@@ -885,6 +886,20 @@ mutual
           _ => Missing
         Missing => Missing
       joined _ = Missing
+
+      computeOf : List (Term ctx) -> Outcome (Term ctx)
+      computeOf ts = case resolveCompute fn (argTypes (env.resolver) ts) of
+          Found f => applied f ts
+          Missing => andThen (gatherAll (atBase (env.resolver)) ts) (\bs =>
+            case resolveCompute fn (argTypes (env.resolver) bs) of
+              Found f => applied f bs
+              Missing => case joined bs of
+                Found (f, oxs) => andThen oxs (applied f)
+                Missing => refuse env (ComputeAtTypes (computeFnText fn) (map spellTy (argTypes (env.resolver) ts))))
+
+      folded : Term ctx -> List (Term ctx) -> Outcome (Term ctx)
+      folded acc [] = Done acc
+      folded acc (x :: more) = andThen (computeOf [acc, x]) (\next => folded next more)
   inferRaw env ctx (ExprCompare op l r) =
     andThen (both (inferRaw (under env [AtKey "left"]) ctx l) (inferRaw (under env [AtKey "right"]) ctx r)) (\(l', r') =>
       andThen (comparedAt env (cmpOf op) l' r') (\t => mapOutcome (Typed . MkAnyExpr TyBool) (compareAtTy (cmpOf op) t l' r')))
