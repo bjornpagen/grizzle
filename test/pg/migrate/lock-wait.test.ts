@@ -265,27 +265,22 @@ export const aRunWaitsOutAStrayHolderOfATableItsFolderLocksAtOnceAndAppliesOrPas
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
 				original:
-					"\t\t\treturn [lockTimeoutStatement(lock.hold).text, statements.exclusive.text]\n",
-				replacement: "\t\t\treturn [statements.exclusive.text]\n",
-				why: "A statement's lock after the ledger's waits unbounded: the run waits for the stray for ever while it holds the ledger, every Db fence refused meanwhile, and the bounded case hangs."
+					"\t\t\t\tkind: \"queued\",\n\t\t\t\tmillis: Math.min(Option.getOrElse(bound, () => lockWait.millis), lockWait.millis),\n",
+				replacement: "\t\t\t\tkind: \"nowait\",\n",
+				why: "The run's first ledger lock is NOWAIT again: refused at once behind the login, it never waits in the ledger's queue, and NOWAIT tries starve behind fences that overlap without a gap."
 			},
 			{
-				file: "packages/engine/src/deploy/ledger/ledger.ts",
-				original: '\texclusive: ledgerLock(schema, "ACCESS EXCLUSIVE", "nowait"),\n',
-				replacement: '\texclusive: ledgerLock(schema, "ACCESS EXCLUSIVE", "wait"),\n',
-				why: "A NOWAIT try of the run's ledger lock after its queued attempt waits unbounded behind the stray: past the queued attempt's lock_timeout the run never ends at its lock wait."
+				file: "packages/grizzle/src/adapter/migrate/apply.ts",
+				original:
+					"\t\t\t\tlockTimeoutStatement(lock.millis).text,\n\t\t\t\tstatements.exclusiveQueued.text,\n",
+				replacement: "\t\t\t\tstatements.exclusiveQueued.text,\n",
+				why: "The queued ledger lock waits under no lock_timeout: behind a session the server ends at no bound the run waits past its lock wait, for ever, every Db fence refused meanwhile."
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
 				original: "\t\t\tfailure.failure.sqlstate !== sqlstates.lockNotAvailable\n\t\t) {",
 				replacement: "\t\t\tfailure.failure.sqlstate !== sqlstates.deadlockDetected\n\t\t) {",
 				why: "A refused NOWAIT lock is never tried again: the run stops at its first 55P03 as a failed statement, never applying after the stray commits, nor refused as LockWaitExpired naming it; the property fails at both cases."
-			},
-			{
-				file: "packages/grizzle/src/adapter/migrate/apply.ts",
-				original: "\t\t\t\t\t\t\t\t\t\t\t\tOption.isSome(bound)\n",
-				replacement: "\t\t\t\t\t\t\t\t\t\t\t\tOption.isNone(bound)\n",
-				why: "A ledger held only by a login, whose role stores a transaction_timeout, is never waited for in the ledger's queue: the run's next attempt after its first refusal is NOWAIT again and refused a second time, no AccessExclusiveLock ever waits behind the login, so the queued case fails; every other case, whose holders hold no such bound, is queued under a lock_timeout of no value and fails too."
 			}
 		]
 	})
