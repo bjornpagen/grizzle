@@ -11,6 +11,7 @@ module Den.Check
 
 import Data.List
 import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
 import Grizzle.Base.Collections
 import Grizzle.Desc.Ast
 import Grizzle.Types
@@ -161,13 +162,6 @@ when_ False _ = Right ()
 ||| PostgreSQL's longest name, NAMEDATALEN - 1 (src/include/pg_config_manual.h: NAMEDATALEN 64).
 nameBytes : Nat
 nameBytes = 63
-
-||| The UTF-8 length of a text: one to four bytes a code point, by its value.
-utf8Bytes : String -> Nat
-utf8Bytes s = foldl (\n, c => n + width (ord c)) 0 (unpack s)
-  where
-    width : Int -> Nat
-    width x = if x < 0x80 then 1 else if x < 0x800 then 2 else if x < 0x10000 then 3 else 4
 
 alnum : Char -> Bool
 alnum c = isAlpha c && ord c < 128 || isDigit c
@@ -701,7 +695,7 @@ checkNames f = do
     handlesOk (Typed _) = Right ()
     handlesOk (Handles hs) = do
       distinct "handle" (neToList hs)
-      each (\h => when_ (utf8Bytes h.text > nameBytes) (DBadName "handle" h)) (neToList hs)
+      each (\h => when_ (utf8Length h.text > nameBytes) (DBadName "handle" h)) (neToList hs)
     attrNames : List PayloadAttribute -> Check ()
     attrNames as = do
       each (named False "field") (map (.name) as)

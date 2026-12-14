@@ -11,6 +11,7 @@ module Den.Lower.Names
 import Data.List
 import Data.List.Elem
 import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
 import Grizzle.Desc.Ast
 import Grizzle.Refusal
 import Grizzle.Types
@@ -164,19 +165,12 @@ rootLockGroup = MkName "DenRoot" Refl
 nameBytes : Nat
 nameBytes = 63
 
-||| A text's UTF-8 length: one to four bytes a code point, by its value.
-utf8Bytes : String -> Nat
-utf8Bytes s = foldl (\n, c => n + width (ord c)) 0 (unpack s)
-  where
-    width : Int -> Nat
-    width x = if x < 0x80 then 1 else if x < 0x800 then 2 else if x < 0x10000 then 3 else 4
-
 ||| A flow's name for a word: its stem, then the word. A name past 63 bytes is refused at the flow's node; a minted
 ||| name is never empty (a stem is a `Name`), so `EmptyName` is the engine's own fault.
 mint : (at : JsonPath) -> (stem : Name) -> (word : String) -> Outcome Name
 mint at stem w =
   let text = stem.text ++ w in
-  if utf8Bytes text > nameBytes then Refused (MkNonEmpty (MkRefusal (InDescription at) (NameTooLong text)) [])
+  if utf8Length text > nameBytes then Refused (MkNonEmpty (MkRefusal (InDescription at) (NameTooLong text)) [])
   else case mkName text of
     IsName n => Done n
     EmptyName => Internal (MkIce ("den minted an empty name from the stem " ++ stem.text))
