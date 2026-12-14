@@ -41,7 +41,7 @@ const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
 	Predicate.isObject(v) && !Arr.isArray(v)
 
 /** A path inside the project root: relative, `/`-separated, every segment a name (none zero-length, `.` or `..`). */
-const isInsidePath = (path: string): boolean =>
+export const isInsidePath = (path: string): boolean =>
 	!Str.includes("\\")(path) &&
 	Arr.every(Str.split("/")(path), (s) => s !== "" && s !== "." && s !== "..")
 

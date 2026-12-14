@@ -14,5 +14,4 @@ test/*/.layering/
 
 # Idris build outputs
 compiler/**/build/
-test/unit/cli/.work-*/
 packages/engine/targets/

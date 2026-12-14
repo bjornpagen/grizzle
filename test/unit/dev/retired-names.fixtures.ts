@@ -384,6 +384,8 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test/unit/cli/generate.fixtures.ts", phrase: "unit", why: unitWord },
 	{ file: "test/unit/cli/engine.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/unit/cli/e2e.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/cli/migrate.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/cli/migrate.fixtures.ts", phrase: "unit", why: unitWord },
 	{ file: "test/unit/run/protocol.fixtures.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/run/protocol.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/run/protocol.fixtures.ts", phrase: "scope", why: scopeWord },

@@ -12,7 +12,8 @@
  */
 
 import { text as streamText } from "node:stream/consumers"
-import { compareText, jsonString, readCanonical } from "@bjornpagen/grizzle-engine/protocol"
+import { compareText, jsonString, readCanonical, textOf } from "@bjornpagen/grizzle-engine/protocol"
+import { sha256 } from "@bjornpagen/grizzle-text/sha256"
 import { Array as Arr, Order, Predicate, Record as Rec, String as Str } from "effect"
 
 type JsonRecord = Readonly<Record<string, unknown>>
@@ -53,17 +54,66 @@ const nodeNamed = (desc: unknown, name: string): number => {
 	return found
 }
 
+/**
+ * A migrateNew or plan answer: the snapshot after an installation's draft is `{"description": <the SHA-256 of its
+ * description's canonical text>}`, so an unchanged description drafts nothing; a fresh or changed one drafts one
+ * file, `1.sql`; a drop of `Nope` is refused at its authorization path; plan is breaking exactly when the
+ * authorization drops anything, naming the drops.
+ */
+const draftAnswer = (kind: "migrateNew" | "plan", request: unknown): string => {
+	const authorization = field(request, "authorization")
+	const drops = items(field(authorization, "drops"))
+	const refused = Arr.findFirstIndex(drops, (d) => d === "Nope")
+	if (refused._tag === "Some") {
+		return `{"kind":"refused","refusals":[{"at":{"kind":"authorization","path":"$.drops[${refused.value}]"},"code":"GZ0198","message":"Nope names nothing the schema holds"}]}`
+	}
+	const installations = items(field(request, "installations"))
+	if (kind === "plan") {
+		const verdict =
+			drops.length > 0
+				? `{"kind":"breaking","objects":[${Arr.join(
+						Arr.map(drops, (d) => jsonString(text(d))),
+						","
+					)}]}`
+				: `{"kind":"compatible"}`
+		const plans = Arr.map(installations, (i) => {
+			const root = text(field(field(field(i, "input"), "description"), "root"))
+			return `{"root":${jsonString(root)},"verdict":${verdict}}`
+		})
+		return `{"kind":"plans","plans":[${Arr.join(plans, ",")}]}`
+	}
+	const migrations = Arr.map(installations, (i) => {
+		const description = field(field(i, "input"), "description")
+		const root = text(field(description, "root"))
+		const digest = sha256(new TextEncoder().encode(textOf(description))).toHex()
+		const snapshot = `{"description":${jsonString(digest)}}`
+		const history = field(i, "history")
+		const committed = field(field(history, "snapshot"), "description")
+		const change =
+			committed === digest
+				? `{"kind":"unchanged"}`
+				: `{"files":[{"path":"1.sql","text":${jsonString(`CREATE SCHEMA ${root};\n`)}}],"interface":{"kind":"none"},"kind":"folder","snapshot":${snapshot}}`
+		return `{"change":${change},"root":${jsonString(root)}}`
+	})
+	return `{"kind":"migrations","migrations":[${Arr.join(migrations, ",")}]}`
+}
+
 const line = (answer: string): string =>
 	`{"answer":${answer},"format":"grizzle.engine.answer","version":2}\n`
 
-const answerTo = (request: string, mode: string): string => {
-	const read = readCanonical(request)
+const answerTo = (requestText: string, mode: string): string => {
+	const read = readCanonical(requestText)
 	if (read.kind === "malformed") {
 		return line(
 			`{"code":"GZ0001","kind":"unreadable","message":${jsonString(read.detail)},"path":"$"}`
 		)
 	}
-	const inputs = items(field(field(read.value, "request"), "inputs"))
+	const request = field(read.value, "request")
+	const kind = field(request, "kind")
+	if (kind === "migrateNew" || kind === "plan") {
+		return line(draftAnswer(kind, request))
+	}
+	const inputs = items(field(request, "inputs"))
 	if (mode === "ice") {
 		return line(`{"kind":"ice","message":"the stand-in's internal compiler error"}`)
 	}

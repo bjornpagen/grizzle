@@ -48,6 +48,11 @@ export class Stale extends Data.TaggedError("Stale")<{
 	}>
 }> {}
 
+/** The drafts of these installations would break an object a running binding still uses (GZ0913). */
+export class Breaking extends Data.TaggedError("Breaking")<{
+	readonly roots: Arr.NonEmptyReadonlyArray<string>
+}> {}
+
 /** The engine faulted (GZ0920): none for this target, a crash, an internal compiler error, or a malformed answer. */
 export class EngineFault extends Data.TaggedError("EngineFault")<{ readonly detail: string }> {}
 
@@ -63,6 +68,7 @@ export type CliReason =
 	| ConfigMalformed
 	| Refused
 	| Stale
+	| Breaking
 	| EngineFault
 	| FileFault
 
@@ -80,8 +86,12 @@ const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness
  * does not load (2); GZ0902 its default export is malformed, named by setting (2); GZ0903 malformed arguments (2);
  * GZ0904 a schema module failed to run (1); GZ0905 a schema module lies outside the project root or in migrations/,
  * node_modules/ or a hidden directory, or an installation's root is no plain path segment (1); GZ0906 a committed
- * migrations/<key>/ holds no snapshot, or one that is no canonical JSON text (1); GZ0910, GZ0911, GZ0912 check: a file
- * the engine answers is not on disk, one on disk differs, a generated file the engine no longer answers (1); GZ0920 the
+ * migrations/<key>/ holds no snapshot, or one that is no canonical JSON text (1); GZ0907 migrate new: the folder a draft
+ * would write exists (1); GZ0908 grizzle.generated.json is malformed, or names a path generate may not own (1); GZ0909 generate answers a
+ * file on disk that grizzle.generated.json does not name (1); GZ0914 a generated file's path passes through a symbolic
+ * link (1); GZ0910, GZ0911, GZ0912 check: a file
+ * the engine answers is not on disk, one on disk differs, a recorded generated file the engine no longer answers (1); GZ0913 plan: an installation's drafts would break objects a running
+ * binding uses (1); GZ0920 the
  * engine faulted: none for this target, a digest that does not hold, a crash, an unreadable request, an internal
  * compiler error, an answer not of the protocol (70); GZ0921 a file read or write failed (70). Engine and schema
  * refusals print at their TypeScript lines with their own codes (1).
@@ -101,6 +111,14 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 			return { lines: reason.diagnostics, status: 1 }
 		case "Stale":
 			return { lines: Arr.map(reason.files, stalenessLine), status: 1 }
+		case "Breaking":
+			return {
+				lines: Arr.map(
+					reason.roots,
+					(root) => `${root} GZ0913 the drafts would break objects a running binding uses`
+				),
+				status: 1
+			}
 		case "EngineFault":
 			return { lines: [`grizzle-compile GZ0920 ${reason.detail}`], status: 70 }
 		case "FileFault":

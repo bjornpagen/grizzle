@@ -1,34 +1,34 @@
 /**
- * `grizzle generate` and `grizzle check`, one computation (packages/engine/src/protocol.ts): run the configuration's schema modules to
- * their compile inputs, send the engine one request holding every installation's, and hold its whole answer to the
- * files it may name. Then `generate` writes each answered file whose
- * bytes changed (atomically, by a rename) and deletes each generated file the answer no longer names, and `check`
- * writes nothing and refuses every such file. Neither writes in `migrations/`.
+ * `grizzle generate` and `grizzle check`, one computation (packages/engine/src/protocol.ts): run the configuration's
+ * schema modules to their compile inputs, send the engine one request holding every installation's, and hold its whole
+ * answer to the files it may name. Ownership is explicit: generate lists every file it writes in
+ * `grizzle.generated.json` beside the configuration, and owns exactly the files that record names, so a vendored copy or
+ * another tool's output is never touched, wherever it lies. `generate` writes each answered file whose bytes changed
+ * (atomically, by a rename), deletes each recorded file the answer no longer names, and rewrites the record, which
+ * owns the union of both while it works, so an interrupted run leaves nothing on disk unowned; `check`
+ * writes nothing and refuses every such file. Neither reads or writes `migrations/`.
  */
 
 import {
 	type Answer,
-	compareText,
-	documentKinds,
-	type EngineRefusal,
+	jsonString,
+	readCanonical,
 	requestLine
 } from "@bjornpagen/grizzle-engine/protocol"
 import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
-import { Array as Arr, Effect, FileSystem, Order, Path, Result, String as Str } from "effect"
+import { Array as Arr, Effect, FileSystem, Order, Path, Predicate, String as Str } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
-import { isModulePath, isOwnedSegment } from "#cli/config.ts"
-import { type Described, describe } from "#cli/describe.ts"
+import { isInsidePath, isOwnedSegment } from "#cli/config.ts"
 import { type Engine, exchange } from "#cli/engine.ts"
+import { type CliError, cliError, Stale, type Staleness } from "#cli/errors.ts"
 import {
-	type CliError,
-	cliError,
-	EngineFault,
-	FileFault,
-	Refused,
-	Stale,
-	type Staleness
-} from "#cli/errors.ts"
-import { type Location, locator } from "#cli/locate.ts"
+	fileFault,
+	installationsOf,
+	internal,
+	refusedAt,
+	refusedLines,
+	textOrder
+} from "#cli/installations.ts"
 import type { Project } from "#cli/project.ts"
 
 /** One file the run writes, by its path from the project root, with its whole text. */
@@ -37,52 +37,10 @@ interface OutputFile {
 	readonly text: string
 }
 
-/** The generated files of a project, by their path from the root: what generate owns and may delete. */
-const ownedPatterns: ReadonlyArray<string> = [
-	"**/*.schema.g.js",
-	"**/*.schema.g.d.ts",
-	...Arr.map(documentKinds, (k) => `${k}/**`),
-	"admin/**",
-	"reports/**"
-]
-
-const internal = (detail: string): CliError => cliError(new EngineFault({ detail }))
-
-const fileFault =
-	(path: string) =>
-	(cause: { readonly message: string }): CliError =>
-		cliError(new FileFault({ path, detail: cause.message }))
-
-const refusedAt = (at: string, line: string): CliError =>
-	cliError(new Refused({ diagnostics: [`${at} ${line}`] }))
+const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
+	Predicate.isObject(v) && !Arr.isArray(v)
 
 const stemOf = (module: string): string => Str.slice(0, -".ts".length)(module)
-
-/** The order of texts by their code points, which is the order of their UTF-8 bytes. */
-const textOrder: Order.Order<string> = Order.make(compareText)
-
-/** A refusal's diagnostic line, at its span (or, with no spanned ancestor, at the configuration with its path). */
-const refusalLine = (
-	project: Project,
-	locators: ReadonlyMap<string, (node: number) => Location | undefined>,
-	r: EngineRefusal
-): string | undefined => {
-	if (r.at.kind !== "node") {
-		return undefined
-	}
-	const root = r.at.root
-	const locate = locators.get(root)
-	if (locate === undefined) {
-		return undefined
-	}
-	const at = locate(r.at.node)
-	if (at === undefined) {
-		return undefined
-	}
-	return at.kind === "spanned"
-		? `${at.file}:${at.line}:${at.column} ${r.code} ${r.message}${at.path === "" ? "" : ` (at ${at.path})`}`
-		: `${project.configFile} ${r.code} ${r.message} (at ${root}: ${at.path})`
-}
 
 /** The files a generated answer writes, each member checked against the request. */
 const filesOf = (
@@ -132,30 +90,11 @@ const filesOf = (
 			}
 			files.push({ path: `reports/${r.root}/${r.name}`, text: r.text })
 		}
-		return files
-	})
-
-/** The diagnostic lines of a refused answer, each refusal located; a refusal naming no node is the engine's fault. */
-const refusedLines = (
-	project: Project,
-	inputs: ReadonlyMap<string, CompileInput>,
-	refusals: Arr.NonEmptyReadonlyArray<EngineRefusal>
-): Effect.Effect<never, CliError> =>
-	Effect.gen(function* () {
-		const locators = new Map(
-			Arr.map(Arr.fromIterable(inputs), ([root, input]) => [root, locator(input)] as const)
-		)
-		const lines: Array<string> = []
-		for (const r of refusals) {
-			const line = refusalLine(project, locators, r)
-			if (line === undefined) {
-				return yield* internal(`a refusal names no node of an installation of this request`)
-			}
-			lines.push(line)
+		const paths = new Set(Arr.map(files, (f) => f.path))
+		if (paths.size !== files.length) {
+			return yield* internal("the engine answered two files at one path")
 		}
-		return Arr.isArrayNonEmpty(lines)
-			? yield* cliError(new Refused({ diagnostics: lines }))
-			: yield* internal("refused with no refusal")
+		return files
 	})
 
 /**
@@ -171,38 +110,9 @@ const compile = (
 	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > =>
 	Effect.gen(function* () {
-		const described = yield* describe(project)
-		const byRoot = Arr.sort(
-			described,
-			Order.mapInput(textOrder, (d: Described) => d.input.description.root)
-		)
-		const inputs = new Map<string, CompileInput>()
-		const texts: Array<string> = []
-		for (const d of byRoot) {
-			const root = d.input.description.root
-			if (!isOwnedSegment(root) || inputs.has(root)) {
-				return yield* refusedAt(
-					project.configFile,
-					`GZ0905 the installation ${root} is no plain path segment (no separator, not hidden, not node_modules), or is declared twice`
-				)
-			}
-			const [outside] = Arr.filter(d.input.emit.exports, (e) => !isModulePath(e.module))
-			if (outside !== undefined) {
-				return yield* refusedAt(
-					project.configFile,
-					`GZ0905 the schema module ${outside.module} lies outside the project root, or in migrations/, node_modules/ or a hidden directory`
-				)
-			}
-			inputs.set(root, d.input)
-			texts.push(d.text)
-		}
-		const [first, ...rest] = texts
-		if (first === undefined) {
-			return yield* refusedAt(
-				project.configFile,
-				"GZ0905 the schema modules declare no installation"
-			)
-		}
+		const installations = yield* installationsOf(project)
+		const inputs = new Map(Arr.map(installations, (i) => [i.root, i.input] as const))
+		const [first, ...rest] = Arr.map(installations, (i) => i.text)
 		const answer = yield* exchange(
 			engine,
 			requestLine({ kind: "generate", inputs: [first, ...rest] })
@@ -215,9 +125,14 @@ const compile = (
 					`the engine could not read the request (${answer.code} at ${answer.path}): ${answer.message}`
 				)
 			case "refused":
-				return yield* refusedLines(project, inputs, answer.refusals)
-			case "generated":
-				return yield* filesOf(inputs, answer)
+				return yield* refusedLines(project, installations, () => undefined, answer.refusals)
+			case "generated": {
+				const answered = yield* filesOf(inputs, answer)
+				return [
+					...answered,
+					{ path: manifestFile, text: manifestText(Arr.map(answered, (f) => f.path)) }
+				]
+			}
 			case "migrations":
 			case "plans":
 				return yield* internal(`the engine answered a generate request with ${answer.kind}`)
@@ -236,43 +151,93 @@ type Drift =
 
 const stalenessOf = (d: Drift): Staleness => (d.kind === "write" ? d.staleness : "extra")
 
-/** The configuration file every project is named by, so a directory holding one is another project. */
-const conventionalConfig = "grizzle.config.ts"
+/** The project's record of the files generate wrote, beside its configuration: what generate owns, and nothing else. */
+const manifestFile = "grizzle.generated.json"
+
+/** The manifest's canonical text: the files generate wrote, by their paths from the root, in code point order. */
+const manifestText = (paths: ReadonlyArray<string>): string =>
+	`{"files":[${Arr.join(
+		Arr.map(Arr.sort(paths, textOrder), (p) => jsonString(p)),
+		","
+	)}],"format":"grizzle.generated","version":1}\n`
 
 /**
- * The generated files on disk: every regular file (no symbolic link) matching the owned patterns under the root, once
- * each, but in `node_modules/`, `migrations/`, a hidden directory (a glob's wildcard skips those), or a directory
- * holding another project's configuration.
+ * A path generate may own: inside the root, under no hidden directory or `node_modules/`, outside `migrations/`, and
+ * neither the manifest nor the configuration file.
  */
-const ownedOnDisk = (
+const isOwnedPath = (project: Project, p: string): boolean =>
+	isInsidePath(p) &&
+	Arr.every(Str.split("/")(p), isOwnedSegment) &&
+	!Str.startsWith("migrations/")(p) &&
+	p !== manifestFile &&
+	p !== project.configFile
+
+/**
+ * Refuses (GZ0914) a path whose existing part passes through a symbolic link: the real path of its longest existing
+ * prefix must be that prefix under the root's real path, so no read, write or delete leaves the project.
+ */
+const contained = (
+	project: Project,
+	p: string
+): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const root = yield* fs.realPath(project.root).pipe(Effect.mapError(fileFault(".")))
+		let prefix = p
+		while (prefix !== ".") {
+			const present = yield* fs
+				.exists(path.join(project.root, prefix))
+				.pipe(Effect.mapError(fileFault(p)))
+			if (present) {
+				break
+			}
+			prefix = path.dirname(prefix)
+		}
+		const real = yield* fs
+			.realPath(path.join(project.root, prefix))
+			.pipe(Effect.mapError(fileFault(p)))
+		if (real !== path.join(root, prefix)) {
+			return yield* refusedAt(
+				p,
+				"GZ0914 a generated file's path passes through a symbolic link; replace the link with a directory"
+			)
+		}
+	})
+
+/**
+ * The files generate owns: those its committed manifest names (none before its first run). Ownership is explicit: a
+ * file generate never wrote (a vendored copy, another tool's output) is never deleted or refused, wherever it lies.
+ */
+const owned = (
 	project: Project
 ): Effect.Effect<ReadonlyArray<string>, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
-		const glob = (pattern: string) =>
-			fs
-				.glob(pattern, { root: project.root, exclude: ["**/node_modules/**", "migrations/**"] })
-				.pipe(Effect.mapError(fileFault(project.root)))
-		const conventional = yield* glob(`**/${conventionalConfig}`)
-		const named = yield* glob(`**/${project.configFile}`)
-		const configs = Arr.appendAll(conventional, named)
-		const nested = Arr.filterMap(configs, (p) =>
-			Str.includes("/")(p) ? Result.succeed(`${path.dirname(p)}/`) : Result.failVoid
-		)
-		const owned = new Set<string>()
-		for (const pattern of ownedPatterns) {
-			for (const p of yield* glob(pattern)) {
-				if (owned.has(p) || Arr.some(nested, (dir) => Str.startsWith(dir)(p))) {
-					continue
-				}
-				const info = yield* fs.lstat(path.join(project.root, p)).pipe(Effect.mapError(fileFault(p)))
-				if (info.type === "File") {
-					owned.add(p)
-				}
-			}
+		const file = path.join(project.root, manifestFile)
+		const present = yield* fs.exists(file).pipe(Effect.mapError(fileFault(manifestFile)))
+		if (!present) {
+			return []
 		}
-		return Arr.fromIterable(owned)
+		const text = yield* fs.readFileString(file).pipe(Effect.mapError(fileFault(manifestFile)))
+		const read = readCanonical(Str.trimEnd(text))
+		const files = read.kind === "read" && isRecord(read.value) ? read.value["files"] : undefined
+		const paths = Arr.isArray(files) ? Arr.filter(files, Predicate.isString) : []
+		if (
+			read.kind === "malformed" ||
+			!Arr.isArray(files) ||
+			paths.length !== files.length ||
+			manifestText(paths) !== text ||
+			new Set(paths).size !== paths.length ||
+			!Arr.every(paths, (p) => isOwnedPath(project, p))
+		) {
+			return yield* refusedAt(
+				manifestFile,
+				"GZ0908 the record of generated files is malformed; restore it from version control"
+			)
+		}
+		return paths
 	})
 
 /** Every file on disk that differs from the answer, by path. */
@@ -283,13 +248,22 @@ const drift = (
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
+		const recordedPaths = yield* owned(project)
+		const recorded = new Set(recordedPaths)
 		const found: Array<Drift> = []
 		for (const f of files) {
+			yield* contained(project, f.path)
 			const abs = path.join(project.root, f.path)
 			const present = yield* fs.exists(abs).pipe(Effect.mapError(fileFault(f.path)))
 			if (!present) {
 				found.push({ kind: "write", path: f.path, staleness: "missing", text: f.text })
 				continue
+			}
+			if (f.path !== manifestFile && !recorded.has(f.path)) {
+				return yield* refusedAt(
+					f.path,
+					"GZ0909 generate answers a file it does not own; move or delete the file on disk"
+				)
 			}
 			const onDisk = yield* fs.readFileString(abs).pipe(Effect.mapError(fileFault(f.path)))
 			if (onDisk !== f.text) {
@@ -297,8 +271,15 @@ const drift = (
 			}
 		}
 		const answered = new Set(Arr.map(files, (f) => f.path))
-		for (const p of yield* ownedOnDisk(project)) {
-			if (!answered.has(p)) {
+		for (const p of recorded) {
+			if (answered.has(p)) {
+				continue
+			}
+			yield* contained(project, p)
+			const present = yield* fs
+				.exists(path.join(project.root, p))
+				.pipe(Effect.mapError(fileFault(p)))
+			if (present) {
 				found.push({ kind: "delete", path: p })
 			}
 		}
@@ -336,24 +317,58 @@ export const generate = (
 	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > =>
 	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem
-		const path = yield* Path.Path
 		const files = yield* compile(project, engine)
-		for (const d of yield* drift(project, files)) {
-			const abs = path.join(project.root, d.path)
+		const drifted = yield* drift(project, files)
+		if (drifted.length === 0) {
+			return
+		}
+		const recorded = yield* owned(project)
+		const answered = Arr.filter(
+			Arr.map(files, (f) => f.path),
+			(p) => p !== manifestFile
+		)
+		yield* writeFile(project, {
+			path: manifestFile,
+			text: manifestText(Arr.dedupe([...recorded, ...answered]))
+		})
+		for (const d of drifted) {
 			switch (d.kind) {
 				case "delete":
-					yield* fs.remove(abs).pipe(Effect.mapError(fileFault(d.path)))
+					yield* removeFile(project, d.path)
 					break
-				case "write": {
-					const directory = path.dirname(abs)
-					const temporary = path.join(directory, `.${path.basename(abs)}.grizzle-write`)
-					yield* fs
-						.makeDirectory(directory, { recursive: true })
-						.pipe(Effect.mapError(fileFault(d.path)))
-					yield* fs.writeFileString(temporary, d.text).pipe(Effect.mapError(fileFault(d.path)))
-					yield* fs.rename(temporary, abs).pipe(Effect.mapError(fileFault(d.path)))
-				}
+				case "write":
+					if (d.path !== manifestFile) {
+						yield* writeFile(project, d)
+					}
 			}
 		}
+		yield* writeFile(project, { path: manifestFile, text: manifestText(answered) })
+	})
+
+/** Writes one file atomically: its text to a hidden sibling, renamed over it. */
+const writeFile = (
+	project: Project,
+	f: OutputFile
+): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const abs = path.join(project.root, f.path)
+		const directory = path.dirname(abs)
+		const temporary = path.join(directory, `.${path.basename(abs)}.grizzle-write`)
+		yield* fs.makeDirectory(directory, { recursive: true }).pipe(Effect.mapError(fileFault(f.path)))
+		yield* fs.writeFileString(temporary, f.text).pipe(Effect.mapError(fileFault(f.path)))
+		yield* fs.rename(temporary, abs).pipe(Effect.mapError(fileFault(f.path)))
+	})
+
+const removeFile = (
+	project: Project,
+	p: string
+): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		yield* fs
+			.remove(path.join(project.root, p), { force: true })
+			.pipe(Effect.mapError(fileFault(p)))
 	})

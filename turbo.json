@@ -52,6 +52,7 @@
 				"!admin/**",
 				"!reports/**",
 				"!migrations/**",
+				"!grizzle.generated.json",
 				"$TURBO_ROOT$/compiler/**"
 			],
 			"outputs": [
@@ -60,7 +61,8 @@
 				"openapi/**",
 				"mcp/**",
 				"admin/**",
-				"reports/**"
+				"reports/**",
+				"grizzle.generated.json"
 			]
 		},
 		"generated": {

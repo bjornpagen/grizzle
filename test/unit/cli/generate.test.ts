@@ -2,7 +2,9 @@
  * `grizzle generate` and `grizzle check` against a stand-in engine that keeps the exchange packages/engine/src/protocol.ts states.
  *
  * - generate writes the engine's answer and check then reports nothing; every way a generated file goes stale (deleted,
- *   edited, a stray one) is refused by check, naming the file; generate puts the files back.
+ *   edited, a stray one, a recorded one already gone) is refused by check, naming the file; generate puts the files
+ *   back. A file generate does not own at an answered path, and a path through a symbolic link, are refused by both
+ *   before any file is touched.
  * - A refusal at a node of the desc is reported at the line of the TypeScript call that built it, and nothing is
  *   written.
  * - Every answer line that breaks the protocol is refused.
@@ -32,7 +34,11 @@ export const generateWritesWhatCheckAcceptsAndCheckRefusesEveryStaleFile = prope
 		situations: [
 			"a deleted output",
 			"an edited output",
-			"a stray generated file"
+			"a recorded file no longer answered",
+			"a vendored copy generate never wrote",
+			"a recorded file already gone",
+			"an answered file generate does not own",
+			"an answered file behind a symbolic link"
 		] satisfies ReadonlyArray<Reached<TamperSituation>>,
 		check: (_, c) => (t) => generateThenCheck(t, c),
 		oracle: {
@@ -47,6 +53,24 @@ export const generateWritesWhatCheckAcceptsAndCheckRefusesEveryStaleFile = prope
 				original: "\t\t\tif (onDisk !== f.text) {",
 				replacement: "\t\t\tif (false) {",
 				why: "A check that never compares texts passes an edited output."
+			},
+			{
+				file: "packages/cli/src/generate.ts",
+				original: "\t\t\tif (f.path !== manifestFile && !recorded.has(f.path)) {",
+				replacement: "\t\t\tif (false) {",
+				why: "A generate that takes over any answered file overwrites one it never wrote."
+			},
+			{
+				file: "packages/cli/src/generate.ts",
+				original: "\t\tif (real !== path.join(root, prefix)) {",
+				replacement: "\t\tif (false) {",
+				why: "A generate that follows a symbolic link writes outside the project."
+			},
+			{
+				file: "packages/cli/src/generate.ts",
+				original: '\t\t\tif (present) {\n\t\t\t\tfound.push({ kind: "delete", path: p })',
+				replacement: '\t\t\tif (true) {\n\t\t\t\tfound.push({ kind: "delete", path: p })',
+				why: "A check that reports a recorded file already gone names a file no one can delete."
 			}
 		]
 	}

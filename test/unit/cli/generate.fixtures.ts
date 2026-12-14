@@ -24,16 +24,25 @@ import type { Engine } from "#cli/engine.ts"
 import type { CliError, Staleness } from "#cli/errors.ts"
 import { check, generate } from "#cli/generate.ts"
 import { loadProject, type Project } from "#cli/project.ts"
-import { fileText, joinPath } from "#test/support/files.ts"
+import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
 
 const here = import.meta.dirname
+
+/**
+ * Where a case's scratch copy lives: under the repository's node_modules, so its modules resolve the workspace's
+ * packages and no check that reads the repository's files meets a copy while it exists.
+ */
+const scratch = joinPath(repoRoot, "node_modules/.cache/grizzle-cli-tests")
 const fixture = joinPath(here, "fixtures/project")
 const standIn = joinPath(here, "stand-in-engine.ts")
 
-const engine = (mode: string): Engine => ({ executable: process.execPath, args: [standIn, mode] })
+export const engine = (mode: string): Engine => ({
+	executable: process.execPath,
+	args: [standIn, mode]
+})
 
 /** Runs `f` on a fresh copy of the fixture project, removed when the case ends. */
-const inScratch = <A, E>(
+export const inScratch = <A, E>(
 	f: (project: Project) => Effect.Effect<A, E, NodeServices.NodeServices>
 ): Effect.Effect<
 	A,
@@ -42,7 +51,8 @@ const inScratch = <A, E>(
 > =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
-		const dir = yield* fs.makeTempDirectoryScoped({ directory: here, prefix: ".work-" })
+		yield* fs.makeDirectory(scratch, { recursive: true })
+		const dir = yield* fs.makeTempDirectoryScoped({ directory: scratch, prefix: "cli-" })
 		for (const file of ["grizzle.config.ts", "app.schema.ts"]) {
 			yield* fs.copyFile(joinPath(fixture, file), joinPath(dir, file))
 		}
@@ -51,12 +61,42 @@ const inScratch = <A, E>(
 	}).pipe(Effect.orDie)
 
 /** What is done to the generated files between a generate and a check. */
-type Tamper = "none" | "missing" | "differs" | "extra"
+type Tamper = "none" | "missing" | "differs" | "extra" | "gone" | "vendored" | "unowned" | "linked"
 
 export const tampers: Gen<Tamper> = (s) =>
-	s.draw(element(["none", "missing", "differs", "extra"] as const))
+	s.draw(
+		element([
+			"none",
+			"missing",
+			"differs",
+			"extra",
+			"gone",
+			"vendored",
+			"unowned",
+			"linked"
+		] as const)
+	)
 
-export type TamperSituation = "a deleted output" | "an edited output" | "a stray generated file"
+export type TamperSituation =
+	| "a deleted output"
+	| "an edited output"
+	| "a recorded file no longer answered"
+	| "a vendored copy generate never wrote"
+	| "a recorded file already gone"
+	| "an answered file generate does not own"
+	| "an answered file behind a symbolic link"
+
+const situationOf: Readonly<Record<Exclude<Tamper, "none">, TamperSituation>> = {
+	missing: "a deleted output",
+	differs: "an edited output",
+	extra: "a recorded file no longer answered",
+	gone: "a recorded file already gone",
+	vendored: "a vendored copy generate never wrote",
+	unowned: "an answered file generate does not own",
+	linked: "an answered file behind a symbolic link"
+}
+
+const vendored = "vendor/qti/qti.schema.g.js"
 
 const tamperWith = (
 	project: Project,
@@ -65,6 +105,7 @@ const tamperWith = (
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const js = joinPath(project.root, "app.schema.g.js")
+		const manifest = joinPath(project.root, "grizzle.generated.json")
 		switch (t) {
 			case "none":
 				return
@@ -72,17 +113,70 @@ const tamperWith = (
 				return yield* fs.remove(js)
 			case "differs":
 				return yield* fs.writeFileString(js, 'export const roots = "edited"\n')
-			case "extra":
+			case "extra": {
+				const text = yield* fs.readFileString(manifest)
+				yield* fs.writeFileString(
+					manifest,
+					Str.replace('"mcp/Shop/web.json"', '"gone.schema.g.js","mcp/Shop/web.json"')(text)
+				)
 				return yield* fs.writeFileString(joinPath(project.root, "gone.schema.g.js"), "export {}\n")
+			}
+			case "gone": {
+				const text = yield* fs.readFileString(manifest)
+				return yield* fs.writeFileString(
+					manifest,
+					Str.replace('"mcp/Shop/web.json"', '"gone.schema.g.js","mcp/Shop/web.json"')(text)
+				)
+			}
+			case "vendored":
+				yield* fs.makeDirectory(joinPath(project.root, "vendor/qti"), { recursive: true })
+				return yield* fs.writeFileString(joinPath(project.root, vendored), "export {}\n")
+			case "unowned": {
+				const text = yield* fs.readFileString(manifest)
+				return yield* fs.writeFileString(manifest, Str.replace('"app.schema.g.js",', "")(text))
+			}
+			case "linked":
+				yield* fs.rename(joinPath(project.root, "mcp"), joinPath(project.root, "elsewhere"))
+				return yield* fs.symlink("elsewhere", joinPath(project.root, "mcp"))
 		}
 	}).pipe(Effect.orDie)
 
+/** Puts back what a refused tampering did, so the next generate can run. */
+const untamper = (project: Project, t: "unowned" | "linked") =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		switch (t) {
+			case "unowned":
+				return yield* fs.remove(joinPath(project.root, "app.schema.g.js"))
+			case "linked":
+				yield* fs.remove(joinPath(project.root, "mcp"))
+				return yield* fs.rename(joinPath(project.root, "elsewhere"), joinPath(project.root, "mcp"))
+		}
+	}).pipe(Effect.orDie)
+
+/** The diagnostic check and generate both refuse a tampering with, before touching any file. */
+const refusedWith: Readonly<Record<"unowned" | "linked", string>> = {
+	unowned:
+		"app.schema.g.js GZ0909 generate answers a file it does not own; move or delete the file on disk",
+	linked:
+		"mcp/Shop/web.json GZ0914 a generated file's path passes through a symbolic link; replace the link with a directory"
+}
+
+/** What check reports for each tampering: none for a file generate never wrote. */
 const expected: Readonly<
-	Record<Exclude<Tamper, "none">, { readonly path: string; readonly staleness: Staleness }>
+	Record<
+		Exclude<Tamper, "none" | "unowned" | "linked">,
+		ReadonlyArray<{ readonly path: string; readonly staleness: Staleness }>
+	>
 > = {
-	missing: { path: "app.schema.g.js", staleness: "missing" },
-	differs: { path: "app.schema.g.js", staleness: "differs" },
-	extra: { path: "gone.schema.g.js", staleness: "extra" }
+	missing: [{ path: "app.schema.g.js", staleness: "missing" }],
+	differs: [{ path: "app.schema.g.js", staleness: "differs" }],
+	extra: [
+		{ path: "gone.schema.g.js", staleness: "extra" },
+		{ path: "grizzle.generated.json", staleness: "differs" }
+	],
+	gone: [{ path: "grizzle.generated.json", staleness: "differs" }],
+	vendored: []
 }
 
 /**
@@ -102,22 +196,35 @@ export const generateThenCheck = (t: Tamper, c: Case<TamperSituation>) =>
 			yield* tamperWith(project, t)
 			if (t === "none") {
 				yield* check(project, engine("generate"))
+			} else if (t === "unowned" || t === "linked") {
+				c.note(situationOf[t])
+				for (const run of [check, generate]) {
+					const { reason } = yield* Effect.flip(run(project, engine("generate")))
+					assert.equal(reason._tag, "Refused", "the refusal is the author's")
+					if (reason._tag === "Refused") {
+						assert.deepEqual(reason.diagnostics, [refusedWith[t]], "naming the file and why")
+					}
+				}
+				yield* untamper(project, t)
 			} else {
-				c.note(
-					t === "missing"
-						? "a deleted output"
-						: t === "differs"
-							? "an edited output"
-							: "a stray generated file"
-				)
-				const { reason } = yield* Effect.flip(check(project, engine("generate")))
-				assert.equal(reason._tag, "Stale", "the refusal is Stale")
-				if (reason._tag === "Stale") {
-					assert.deepEqual(reason.files, [expected[t]], "naming the file and how it is stale")
+				c.note(situationOf[t])
+				const [first, ...rest] = expected[t]
+				if (first === undefined) {
+					yield* check(project, engine("generate"))
+				} else {
+					const { reason } = yield* Effect.flip(check(project, engine("generate")))
+					assert.equal(reason._tag, "Stale", "the refusal is Stale")
+					if (reason._tag === "Stale") {
+						assert.deepEqual(reason.files, [first, ...rest], "naming each file and how it is stale")
+					}
 				}
 			}
 			yield* generate(project, engine("generate"))
 			yield* check(project, engine("generate"))
+			if (t === "vendored") {
+				const kept = yield* fs.exists(joinPath(project.root, vendored))
+				assert.equal(kept, true, "generate never deletes a file it never wrote")
+			}
 		})
 	)
 

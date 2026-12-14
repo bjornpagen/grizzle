@@ -384,7 +384,7 @@ const readDocument = (v: unknown): Read<Document> => {
 }
 
 /** The canonical text of a plain value read from a canonical text: its members in code point order, as it was read. */
-const textOf = (v: unknown): string => {
+export const textOf = (v: unknown): string => {
 	if (typeof v === "string") {
 		return jsonString(v)
 	}
@@ -741,14 +741,19 @@ export const readAnswer = (line: string): Read<Answer> => {
 const historyText = (h: HistoryText): string =>
 	h.kind === "fresh" ? `{"kind":"fresh"}` : `{"kind":"installed","snapshot":${h.snapshot}}`
 
-/** A set's canonical text: its elements' texts, each once, in code point order. */
-const setText = (texts: ReadonlyArray<string>): string =>
-	`[${[...new Set(texts)].toSorted(compareText).join(",")}]`
+/** An authorization entry's canonical text, as the request's sets hold it. */
+export const dropText = (name: string): string => jsonString(name)
+export const fillText = (f: { readonly column: string; readonly value: string }): string =>
+	`{"column":${jsonString(f.column)},"value":${f.value}}`
+export const renameText = (r: { readonly from: string; readonly to: string }): string =>
+	`{"from":${jsonString(r.from)},"to":${jsonString(r.to)}}`
+
+/** A set's elements: their canonical texts, each once, in code point order (the request's `$.<set>[i]` is the i-th). */
+export const setElements = (texts: ReadonlyArray<string>): ReadonlyArray<string> =>
+	[...new Set(texts)].toSorted(compareText)
 
 const authorizationText = (a: Authorization): string =>
-	`{"drops":${setText(a.drops.map(jsonString))},"fills":${setText(
-		a.fills.map((f) => `{"column":${jsonString(f.column)},"value":${f.value}}`)
-	)},"renames":${setText(a.renames.map((r) => `{"from":${jsonString(r.from)},"to":${jsonString(r.to)}}`))}}`
+	`{"drops":[${setElements(a.drops.map(dropText)).join(",")}],"fills":[${setElements(a.fills.map(fillText)).join(",")}],"renames":[${setElements(a.renames.map(renameText)).join(",")}]}`
 
 /**
  * A request's line (without its newline), written in canonical order around texts that are canonical already (compile

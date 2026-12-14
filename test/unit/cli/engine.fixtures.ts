@@ -1,5 +1,5 @@
 /**
- * What the properties of engine.test.ts read: an artifact packed into a scratch directory of this one as
+ * What the properties of engine.test.ts read: an artifact packed into a scratch directory as
  * scripts/dev/pack-engine.ts packs one (the files, then the canonical manifest with their digest), and every way the
  * artifact can stop being the one its manifest names.
  */
@@ -11,9 +11,13 @@ import { element } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Effect, FileSystem } from "effect"
 import { artifactFiles, engineIn } from "#cli/engine.ts"
-import { joinPath } from "#test/support/files.ts"
+import { joinPath, repoRoot } from "#test/support/files.ts"
 
-const here = import.meta.dirname
+/**
+ * Where a case's scratch copy lives: under the repository's node_modules, so its modules resolve the workspace's
+ * packages and no check that reads the repository's files meets a copy while it exists.
+ */
+const scratch = joinPath(repoRoot, "node_modules/.cache/grizzle-cli-tests")
 
 /** What is done to a packed artifact before it is resolved. */
 export type Tampering =
@@ -58,7 +62,8 @@ const tamper = (dir: string, t: Tampering): Effect.Effect<void, never, FileSyste
 export const packedThenResolved = (t: Tampering, c: Case<Tampering>) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
-		const dir = yield* fs.makeTempDirectoryScoped({ directory: here, prefix: ".work-" })
+		yield* fs.makeDirectory(scratch, { recursive: true })
+		const dir = yield* fs.makeTempDirectoryScoped({ directory: scratch, prefix: "cli-" })
 		yield* fs.makeDirectory(joinPath(dir, "app"))
 		yield* fs.writeFileString(joinPath(dir, "grizzle-compile"), "#!/bin/sh\n")
 		yield* fs.chmod(joinPath(dir, "grizzle-compile"), 0o755)

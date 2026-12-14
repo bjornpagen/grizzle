@@ -11,6 +11,7 @@ import { parseCommand, usage } from "#cli/command.ts"
 import type { Engine } from "#cli/engine.ts"
 import { ArgumentsMalformed, type CliError, cliError, diagnosticOf } from "#cli/errors.ts"
 import { check, generate } from "#cli/generate.ts"
+import { migrateNew, plan } from "#cli/migrate.ts"
 import { loadProject } from "#cli/project.ts"
 
 /** The exit statuses a run ends with. */
@@ -43,9 +44,20 @@ export const runCli = <R>(
 		}
 		const path = yield* Path.Path
 		const project = yield* loadProject(path.resolve(cwd, command.config))
-		const run = command.kind === "generate" ? generate : check
 		const located = yield* engine
-		yield* run(project, located)
+		switch (command.kind) {
+			case "generate":
+				yield* generate(project, located)
+				break
+			case "check":
+				yield* check(project, located)
+				break
+			case "migrateNew":
+				yield* migrateNew(project, located, command.name, command.declared)
+				break
+			case "plan":
+				yield* plan(project, located, command.declared)
+		}
 		return done
 	}).pipe(
 		Effect.catchTag("CliError", (e) =>
