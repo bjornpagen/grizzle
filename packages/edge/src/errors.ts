@@ -17,7 +17,8 @@ export const callStatus: { readonly [T in CallError["_tag"]]: number } = {
 	Refused: 409,
 	Stale: 503,
 	Unavailable: 503,
-	CommitUnknown: 500
+	CommitUnknown: 500,
+	NotPermitted: 403
 }
 
 /**
@@ -121,6 +122,8 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 				["retry", error.retry],
 				["phase", error.phase]
 			])
+		case "NotPermitted":
+			return jsonObject([["_tag", error._tag]])
 		case "Refused":
 			return jsonObject([
 				["_tag", error._tag],

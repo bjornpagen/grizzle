@@ -212,3 +212,40 @@ heldTermClaims p hs = HeldClaims (\c, f => case findFirst (\h => (declName h.cla
   Missing => case holdClaim p c f of
     Left k => ClaimRefused k
     Right _ => ClaimRefused (NotImplemented "a claim its policy's admission did not resolve"))
+
+||| A claim leaf `claims.field` read by a program's term: its claims declaration and its ClaimSpec, or the refusal its
+||| node takes (claims not declared, or a field they lack). A program holds no claims of its own: whether each caller
+||| holds them is its binding's (Check.Access's ClaimsCovered over the program's claims read), so no principal lacking
+||| them is bound to the program, and the claim is read through its accessor, callable by the holders' roles alone.
+export
+programClaim : {s : CheckedSchema} -> (claims : String) -> (field : String) -> Either RefusalKind (Decl s DeclClaims, ClaimSpec)
+programClaim c f = case lookupDecl s DeclClaims c of
+  Missing => Left (UnknownDeclaration DeclClaims c NoNearest)
+  Found d => case fieldNamed d f of
+    Missing => Left (ClaimNotDeclared c f)
+    Found fd =>
+      let e = claimsEntry d
+          fe = fd.entry in
+      Right (d, mintClaimSpec (declName d) e.name fe.name e.origin fe.type fe.base)
+
+||| The claims a program's terms read: every field of every declared claims (programClaim's), held or not by a caller
+||| as each binding decides.
+export
+programTermClaims : {s : CheckedSchema} -> TermClaims
+programTermClaims = HeldClaims (\c, f => case programClaim {s} c f of
+  Left k => ClaimRefused k
+  Right (_, spec) => ClaimHeld spec)
+
+||| The claims declarations a program's terms read, each once, in first-read order (the set each binding's
+||| ClaimsCovered is over). A leaf naming no declared claims reads none: the typer refused it at its node.
+export
+programClaimsRead : {s : CheckedSchema} -> List ExprDesc -> List (Decl s DeclClaims)
+programClaimsRead es = go [] (concatMap (claimLeaves []) es)
+  where
+    go : List (Decl s DeclClaims) -> List (JsonPath, String, String) -> List (Decl s DeclClaims)
+    go acc [] = reverse acc
+    go acc ((_, c, f) :: rest) = case programClaim {s} c f of
+      Left _ => go acc rest
+      Right (d, _) => case elemOfClaims d acc of
+        Found _ => go acc rest
+        Missing => go (d :: acc) rest

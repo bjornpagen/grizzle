@@ -416,6 +416,18 @@ computeFailures = concatMap (\(label, ok) => failIf (not ok) "resolveCompute" la
                    ++ concatMap (\(label, ok) => failIf (not ok) "cases" label) caseCases
                    ++ concatMap (\(label, ok) => failIf (not ok) "constants" label) constantCases
 
+-- Control: a write's gate stands in the empty context: a literal (and a claim, by its spec) is a term of it.
+gateOfLiteral : List (Expr [] TyBool)
+gateOfLiteral = [ELit TyBool (LitBool True)]
+
+-- bug B41 (control gateOfLiteral): an authorization gate read as a filter of the rows it gates (v1's `match(gate)`
+-- inside a write's body), so a caller it refuses got `unchanged`, never a refusal. A gate is typed in the empty
+-- context (WriteIR.gates : List (Expr [] TyBool)), refused GZ004 NotPermitted before any statement: no row is there
+-- for it to read.
+failing "Mismatch between: Found h and Missing"
+  gateOfRow : (h : Heading) -> ColIx h TyBool -> List (Expr [] TyBool)
+  gateOfRow h c = [ECol (MkRowIx 0 Refl) c]
+
 main : IO ()
 main = do
   let failures = maskFailures ++ equalityFailures ++ renameFailures ++ computeFailures

@@ -133,13 +133,13 @@ typeHome (TyArray t) = typeHome t
 ||| foreign_key_violation, 23505 unique_violation, 23514 check_violation, 23P01 exclusion_violation: a temporal key's
 ||| WITHOUT OVERLAPS), 22023 invalid_parameter_value (a relation parameter's arrays not one row each), 25Z01 (grizzle's
 ||| own, of class 25: a write outside READ COMMITTED), and grizzle's class GZ: an internals function's refusals (GZ001
-||| the fence, GZ002 a state transition). Sql.Print spells each, its five characters and its condition name, the one
+||| the fence, GZ002 a state transition, GZ004 a write's gate its caller does not meet). Sql.Print spells each, its five characters and its condition name, the one
 ||| place a SQLSTATE is written.
 public export
 data SqlState
   = SqlForeignKeyViolation | SqlUniqueViolation | SqlCheckViolation | SqlExclusionViolation | SqlInvalidParameterValue
   | SqlReadCommittedRequired | SqlFenceRefused | SqlTransitionRefused | SqlNoDataFound | SqlCardinalityViolation
-  | SqlLargeObjectStored
+  | SqlLargeObjectStored | SqlGateRefused
 
 sqlstateTag : SqlState -> Nat
 sqlstateTag SqlForeignKeyViolation = 0
@@ -153,6 +153,7 @@ sqlstateTag SqlTransitionRefused = 7
 sqlstateTag SqlNoDataFound = 8
 sqlstateTag SqlCardinalityViolation = 9
 sqlstateTag SqlLargeObjectStored = 10
+sqlstateTag SqlGateRefused = 11
 
 export
 Eq SqlState where
@@ -173,15 +174,16 @@ isRefusalState SqlTransitionRefused = False
 isRefusalState SqlNoDataFound = True
 isRefusalState SqlCardinalityViolation = True
 isRefusalState SqlLargeObjectStored = False
+isRefusalState SqlGateRefused = False
 
 ||| Every SQLSTATE, by code (compiler/ir/test/golden/sqlstates.tsv prints them; packages/run's SqlStateCode is tested
-||| against it): eleven entries, each constructor among them, so none twice.
+||| against it): twelve entries, each constructor among them, so none twice.
 public export
 allSqlStates : List SqlState
 allSqlStates =
   [ SqlCardinalityViolation, SqlInvalidParameterValue, SqlForeignKeyViolation, SqlUniqueViolation, SqlCheckViolation
   , SqlExclusionViolation, SqlReadCommittedRequired, SqlFenceRefused, SqlTransitionRefused, SqlLargeObjectStored
-  , SqlNoDataFound ]
+  , SqlGateRefused, SqlNoDataFound ]
 
 0 everyStateListed : (s : SqlState) -> Elem s Grizzle.Sql.Ast.allSqlStates
 everyStateListed SqlCardinalityViolation = Here
@@ -194,10 +196,11 @@ everyStateListed SqlReadCommittedRequired = There (There (There (There (There (T
 everyStateListed SqlFenceRefused = There (There (There (There (There (There (There Here))))))
 everyStateListed SqlTransitionRefused = There (There (There (There (There (There (There (There Here)))))))
 everyStateListed SqlLargeObjectStored = There (There (There (There (There (There (There (There (There Here))))))))
-everyStateListed SqlNoDataFound = There (There (There (There (There (There (There (There (There (There Here)))))))))
+everyStateListed SqlGateRefused = There (There (There (There (There (There (There (There (There (There Here)))))))))
+everyStateListed SqlNoDataFound = There (There (There (There (There (There (There (There (There (There (There Here))))))))))
 
-0 elevenStates : length Grizzle.Sql.Ast.allSqlStates = 11
-elevenStates = Refl
+0 twelveStates : length Grizzle.Sql.Ast.allSqlStates = 12
+twelveStates = Refl
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Settings: the closed list of configuration parameters grizzle sets or reads. No isolation setting can be assigned,

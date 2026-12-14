@@ -1030,6 +1030,9 @@ record UpdateProgramDesc where
   reads : List ReadBackDesc
   ||| A set (no two of one arm or one constraint: the checker's).
   expected : List ExpectedDesc
+  ||| A set of predicates every call must meet before any statement runs, else the call is refused (NotPermitted):
+  ||| each reads the caller's claims and literals alone (none: every caller its principals grant may call).
+  gates : List ExprDesc
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.8 Access
@@ -1748,7 +1751,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 13
+formatVersion = 14
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

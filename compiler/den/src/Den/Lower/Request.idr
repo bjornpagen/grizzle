@@ -119,7 +119,7 @@ requestProgram ns p rel r h =
         DerivedHeading identity => identity in
   MkUpdateProgram p ModeCall [MkParam (paramName PRequests) (ParamRelation fs)]
     (MkNonEmpty (change (MkRule [MkAtom (SourceRelationParam (paramName PRequests)) []] [] (MkNonEmpty kind (map own (neToList fs))))) [])
-    [] []
+    [] [] []
 
 ||| Each commanded root kind's request. A field named as one of the relation's own columns (`root`, `kind`, and a
 ||| given root's `key`, case aside) is refused at the flow; two composed names that meet are refused by the flow's one

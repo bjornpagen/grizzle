@@ -184,6 +184,6 @@ updateProgram _ mode ps steps outcomes =
       outcomes' = andThen (gatherAll (expectedDesc at) outcomes) (distinctExpected at) in
   MkUpdateProgramDecl n
     (MkDecl at
-      (Done (\nm, pd, cs, rbs, es => NodeUpdateProgram (MkUpdateProgram nm mode pd cs rbs es))
+      (Done (\nm, pd, cs, rbs, es => NodeUpdateProgram (MkUpdateProgram nm mode pd cs rbs es []))
         <**> n <**> paramDescs at ps <**> changes <**> readBacks <**> outcomes')
       (paramsUses ps <+> concatMap stepUses steps))

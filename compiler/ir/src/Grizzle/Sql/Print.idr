@@ -80,7 +80,7 @@ data Punct
 ||| A refusal's MESSAGE the printers state themselves.
 public export
 data Message
-  = ArraysNotOneRow | WritesReadCommitted | ConnectNotGranted | ConnectStillHeld | ConnectGrantOptionRequired
+  = ArraysNotOneRow | WritesReadCommitted | GateNotMet | ConnectNotGranted | ConnectStillHeld | ConnectGrantOptionRequired
 
 ||| A standard string constant, `'…'` (its `'` doubled), of a fixed text: a SQLSTATE, a setting's name, a fixed message,
 ||| a setting's value, a privilege, the empty array.
@@ -462,6 +462,7 @@ sqlstateChars SqlTransitionRefused = ['G', 'Z', '0', '0', '2']
 sqlstateChars SqlNoDataFound = ['P', '0', '0', '0', '2']
 sqlstateChars SqlCardinalityViolation = ['2', '1', '0', '0', '0']
 sqlstateChars SqlLargeObjectStored = ['G', 'Z', '0', '0', '3']
+sqlstateChars SqlGateRefused = ['G', 'Z', '0', '0', '4']
 
 ||| A SQLSTATE's condition name: PostgreSQL 19's (Appendix A; EXCEPTION WHEN names it), or, for grizzle's own, the one
 ||| packages/run names it by.
@@ -478,6 +479,7 @@ conditionChars SqlTransitionRefused = unpack "transition_refused"
 conditionChars SqlNoDataFound = unpack "no_data_found"
 conditionChars SqlCardinalityViolation = unpack "cardinality_violation"
 conditionChars SqlLargeObjectStored = unpack "large_object_stored"
+conditionChars SqlGateRefused = unpack "gate_refused"
 
 -- The characters of statement text, before `acc` (declared here: a token of a body holds the body).
 chars : Sql -> List Char -> List Char
@@ -558,6 +560,7 @@ tokChars (TPlain p) = '\'' :: doubling '\'' (unpack (case p of
   PlainSetting s => settingName s
   PlainMessage ArraysNotOneRow => "grizzle: a relation parameter's arrays are not one row each"
   PlainMessage WritesReadCommitted => "grizzle writes run under READ COMMITTED"
+  PlainMessage GateNotMet => "grizzle: the caller does not meet the program's gate"
   PlainMessage ConnectNotGranted => "database CONNECT not granted"
   PlainMessage ConnectStillHeld => "the login still holds CONNECT on the database"
   PlainMessage ConnectGrantOptionRequired => "database CONNECT grant option required"
@@ -1672,11 +1675,23 @@ guardLines (MkRowsGuard (a ::: as)) = concatMap (arrayGuard a) (a :: as)
              <~> kw KThen)
         ++ refuse ++ endIf
 
+-- Each gate: unless it holds, the call is refused GZ004 (gate_refused), before any statement and the lock. A gate is
+-- NOT NULL (its claims' accessors raise on a claim missing), so NOT of it is never NULL.
+gateLines : List (SqlExpr ar NotNull) -> List Line
+gateLines = concatMap one
+  where
+    one : SqlExpr ar NotNull -> List Line
+    one g =
+      line (kw KIf <~> kw KNot <~> parens (exprOf g) <~> kw KThen)
+        ++ deeper (line (raise [ assign (kw KErrcode) (plain (PlainState SqlGateRefused))
+                               , assign (kw KMessage) (plain (PlainMessage GateNotMet)) ]))
+        ++ endIf
+
 ||| A PL/pgSQL body, `DECLARE … BEGIN … END`: the claims entry and the READ COMMITTED guard (SQLSTATE 25Z01) first,
-||| then the lock statement, the statements, each under its own advice, the set-wise checks, and the result.
+||| then the program's gates (GZ004), then the lock statement, the statements, each under its own advice, the set-wise checks, and the result.
 export
 fnBodySql : FnBody ev dp ar -> Sql
-fnBodySql (MkFnBody ds gs rs lk ss cs res) =
+fnBodySql (MkFnBody ds gates gs rs lk ss cs res) =
   kw KDeclare <+> nl
     <+> block (line (local LocalKeys <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
       ++ line (local LocalLock <~> kw KRecord <+> semi) ++ line (local LocalDiscard <~> kw KBigint <+> semi)
@@ -1692,6 +1707,7 @@ fnBodySql (MkFnBody ds gs rs lk ss cs res) =
       ++ deeper (line (raise [ assign (kw KErrcode) (plain (PlainState SqlReadCommittedRequired))
                              , assign (kw KMessage) (plain (PlainMessage WritesReadCommitted)) ]))
       ++ endIf
+      ++ gateLines gates
       ++ concatMap guardLines gs
       ++ concatMap lockReadLines rs
       ++ lockLines lk

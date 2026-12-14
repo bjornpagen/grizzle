@@ -324,7 +324,7 @@ observes f = case fnCongruence f of
 guardedBody : String
 guardedBody =
   printFnBody (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "align")) 0)
-    (MkFnBody [] [MkRowsGuard (spell (ParamName 0) ::: [spell (ParamName 1)])] [] (MkLockStatement [] noAdvice ()) [] []
+    (MkFnBody [] [] [MkRowsGuard (spell (ParamName 0) ::: [spell (ParamName 1)])] [] (MkLockStatement [] noAdvice ()) [] []
       ReturnsNothing))
 
 guardChecks : List (String, Bool)

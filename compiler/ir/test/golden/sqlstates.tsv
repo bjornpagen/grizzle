@@ -9,4 +9,5 @@ code	condition	refusal
 GZ001	fence_refused	no
 GZ002	transition_refused	no
 GZ003	large_object_stored	no
+GZ004	gate_refused	no
 P0002	no_data_found	yes

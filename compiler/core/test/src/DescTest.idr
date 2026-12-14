@@ -188,7 +188,7 @@ rPolicy p = MkPolicy p.principal p.relation (rule p.rule)
 rUpdate : UpdateProgramDesc -> UpdateProgramDesc
 rUpdate u =
   MkUpdateProgram u.name u.mode (reverse (map rParam u.params)) (revNE (mapNE change u.changes))
-                  (reverse (map (\r => MkReadBack r.name (rRel r.body)) u.reads)) (reverse u.expected)
+                  (reverse (map (\r => MkReadBack r.name (rRel r.body)) u.reads)) (reverse u.expected) (reverse u.gates)
   where
     tuples : TuplesDesc -> TuplesDesc
     tuples (TuplesExpr b) = TuplesExpr (rRel b)
@@ -654,7 +654,8 @@ schema n bases =
             [ MkChange ChangePut (nm "B") (TuplesExpr body) [], MkChange ChangeUpdate (nm "B") (TuplesParam (nm "rows")) []
             , MkChange ChangeDelete (nm "B") (TuplesParam (nm "rows")) [] ])
         [MkReadBack (nm "back") body] [MkExpected (nm "c1") (nm "taken"), MkExpected (nm "c0") (nm "missing")]
-    , MkUpdateProgram (nm "L") ModeLoad [] (ne (MkChange ChangeInsert (nm "I") (TuplesParam (nm "rows")) []) []) [] [] ]
+        [ExprCompare CompareEq (ExprClaim (nm "C") (nm "a")) (ExprLiteral (ValueText "x"))]
+    , MkUpdateProgram (nm "L") ModeLoad [] (ne (MkChange ChangeInsert (nm "I") (TuplesParam (nm "rows")) []) []) [] [] [] ]
     [ MkPrincipal (nm "P") [nm "C", nm "C0"] [nm "Q0", nm "B"] [nm "U"]
                   [MkRelease (nm "D") ReleaseGuarded, MkRelease (nm "D2") ReleaseInteractive] [nm "I"]
     , MkPrincipal (nm "A") [] [] [] [] [] ]

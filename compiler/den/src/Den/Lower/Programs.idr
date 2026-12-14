@@ -97,7 +97,7 @@ claimProgram ns =
     , MkReadBack (claimChannelName RbHeld) (RelRules (one held))
     , MkReadBack (claimChannelName RbResulted) (RelRules (one resulted))
     , MkReadBack (claimChannelName RbDue) (RelRules (MkNonEmpty firstDue [againDue])) ]
-    []
+    [] []
   where
     until : ExprDesc
     until = plusMillis now (param PLease)
@@ -196,7 +196,7 @@ failProgram ns f = case filter untyped (failureKinds f) of
     [] => []
     (k :: ks) =>
       [MkUpdateProgram (ns.program PFail) ModeCall (paramsOf ByHolder) (resultChanges ns (OfKinds (MkNonEmpty (fst k) (map fst ks))) Failed_) [endedBack ns]
-        [expected ns CResultOfEnd]]
+        [expected ns CResultOfEnd] []]
   where
     untyped : (Name, Failure) -> Bool
     untyped (_, NeverFails) = True
@@ -275,7 +275,7 @@ commitProgram at ns f app inputs end output ix arm =
   Done (MkUpdateProgram name ModeCall
     (paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) (outFields ++ armFields') ++ seqParams ++ appParams)
     (MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned) ++ appChanges)) (endedBack ns :: appReads)
-    (expected ns CResultOfEnd :: appExpected))
+    (expected ns CResultOfEnd :: appExpected) [])
   where
     k : Name
     k = kindName f.sigs ix
@@ -450,7 +450,7 @@ finishProgram ns f =
           (MkNonEmpty (Out ColRoot (own RGroup ColRoot))
             [Out ColTask (own RGroup ColFinish), Out ColKind (kindValue ns TaskKinds fk), Out ColDue now])
       groups = neMap (\g => (groupKindName f.sigs g, groupFinishName f.sigs g)) (groupKinds f.sigs) in
-  MkUpdateProgram (ns.program PFinish) ModeCall [] (one (insert ns RTask (neMap arm groups))) [] []
+  MkUpdateProgram (ns.program PFinish) ModeCall [] (one (insert ns RTask (neMap arm groups))) [] [] []
 
 ||| A requeueing end: AttemptEnd(how) and its Requeue, due `due`, under the guard `lease` of the claim `e` names.
 requeueing : FlowNames -> DenProgram -> Ender -> List ParamDesc -> ExprDesc -> ExprDesc -> ExprDesc -> UpdateProgramDesc
@@ -460,7 +460,7 @@ requeueing ns p e ps lease how due =
   MkUpdateProgram (ns.program p) ModeCall (paramsOf e ++ ps)
     (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns e lease how AnyKind))) [insert ns RRequeue (one requeue)])
     [endedBack ns]
-    [expected ns CRequeueOfEnd]
+    [expected ns CRequeueOfEnd] []
 
 -- The retry ladder --------------------------------------------------------------------------------------------------
 
@@ -499,7 +499,7 @@ spendProgram ns =
     (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds (ExprLiteral (howValue ns (Requeued Spent))) AnyKind)))
       [insert ns RRequeue (MkNonEmpty counted [first])])
     [endedBack ns]
-    [expected ns CRequeueOfEnd]
+    [expected ns CRequeueOfEnd] []
 
 requeueProgram : FlowNames -> UpdateProgramDesc
 requeueProgram ns =

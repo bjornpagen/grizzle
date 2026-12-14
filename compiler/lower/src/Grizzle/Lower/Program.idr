@@ -39,6 +39,7 @@ import Grizzle.Check.Program
 import Grizzle.Logical.Claim
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Sql
+import Grizzle.Logical.Expr
 import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Logical.Write
@@ -725,9 +726,9 @@ signatureOf cs ns ps =
 ||| indexed by the plan and the write's own path, so another program's locks cannot be stated in it), its statements
 ||| the planner's in Analysis.Catalogue's order, its commit-time probes its checks, answering the commit mark
 ||| (`pg_current_xact_id()`); and the program calling it, `SELECT "<internals>".w__…($1, …)` under each principal's role.
-lowerWrite : (cs : CheckedSchema) -> AdmittedPrograms cs -> WireEnv -> RootName -> DdlRoles -> {cat : Catalogue} -> (rp : RobustPlan cat) -> PlannedWrite v p cat rp
+lowerWrite : (cs : CheckedSchema) -> AdmittedPrograms cs -> WireEnv -> RootName -> CatalogRender -> DdlRoles -> {cat : Catalogue} -> (rp : RobustPlan cat) -> PlannedWrite v p cat rp
           -> Outcome (ProgramSpec, List (DbObject (installationEvidence rp)))
-lowerWrite cs admitted env root rs rp w =
+lowerWrite cs admitted env root cr rs rp w =
   let ir = writeIR w
       path = (writeRef w).path
       ns = sqlNamesOf root env.codebook
@@ -750,6 +751,7 @@ lowerWrite cs admitted env root rs rp w =
       andThen (traverseO (\st => withinLimits ir.at st.sql) (map stmtOfPlanned sts ++ map (.probe) probes)) (\_ =>
       andThen (mapOutcome concat (traverseO (plStmtOf ir.at) sts)) (\body =>
       andThen (checksOf sts probes) (\checks =>
+      andThen (traverseO (gateSql {ar = length (writeParams w)} ir.at) ir.gates) (\gates =>
           andThen (inputOf env ir.at (writeParamWires u)) (\members =>
           andThen (traverseO (readBackOf members) (zip (writeReadBacks w) (writeReadBackWires u))) (\backs =>
           andThen (refusalsOf {k = length members} cs env sts probes) (\refusals =>
@@ -757,12 +759,12 @@ lowerWrite cs admitted env root rs rp w =
           andThen (rootParamsOf members wholeRoot (writeParams w)) (\rps =>
           andThen (signatureOf cs ns (writeParams w)) (\sig =>
           andThen (case lockStatement rp (writeProgramIx w) sig of { Right l => Done l; Left e => Internal e }) (\lock =>
-          andThen (traverseO (perRole (writeParams w) members rps fps body checks lock) (neToList (writeProofs w))) (\calls =>
+          andThen (traverseO (perRole (writeParams w) members rps fps gates body checks lock) (neToList (writeProofs w))) (\calls =>
             mapOutcome (\roles =>
               (MkProgramSpec path (writeRef w).digest path.declName.name members
                  (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
                  (WriteCase refusals backs) roles, map snd calls))
-              (rolesMap (map fst calls)))))))))))))
+              (rolesMap (map fst calls))))))))))))))
   where
     -- A read-back lowered as a read is: its prepared statement over the write's whole input (run after the call, in the
     -- write's transaction) and its rows' wires, from its result's wire facts recorded at admission.
@@ -780,11 +782,11 @@ lowerWrite cs admitted env root rs rp w =
         mapOutcome (\prep => MkReadBackSpec (propKey (userNameText rb.name)) prep outs) (preparedOf stmt ms rps)))))
 
     perRole : (params : List StmtParam) -> (members : List InputMember) -> List (RootParam (length members) WholeInput)
-           -> Vect (length params) FnParam -> List (PlStmt (installationEvidence rp) (length params))
+           -> Vect (length params) FnParam -> List (SqlExpr (length params) NotNull) -> List (PlStmt (installationEvidence rp) (length params))
            -> List (CheckSpec (installationEvidence rp) (length params))
            -> LockStatement (installationEvidence rp) (writeRef w).path
            -> WriteProof v (writeRef w) -> Outcome ((String, PreparedSpec (length members) WholeInput), DbObject (installationEvidence rp))
-    perRole params members rps fps body checks lock wp =
+    perRole params members rps fps gates body checks lock wp =
       let principal = writePrincipal wp in
       case rolesOf rs principal of
         Missing => ice (Missed (LookupMember MPrincipal (SubjectDecl principal)))
@@ -794,7 +796,7 @@ lowerWrite cs admitted env root rs rp w =
             (_, Refused e) => Refused e
             (_, Internal e) => Internal e
             (Yes fits, Done guards) =>
-              let fbody = MkFnBody [] guards [] lock body checks
+              let fbody = MkFnBody [] gates guards [] lock body checks
                             (ReturnsValue (EFnCall (Catalog FnPgCurrentXactId) []) (TyBuiltin TXid8))
                   content = contentOf WriteFn (bytesFromUtf8 (declPathKey (writeRef w).path ++ "\n" ++ digestHex (writeRef w).digest ++ "\n"
                               ++ identText (roleIdent writerRole) ++ "\n"
@@ -810,6 +812,15 @@ lowerWrite cs admitted env root rs rp w =
         finsBelow : (n : Nat) -> List (Fin n)
         finsBelow Z = []
         finsBelow (S k) = FZ :: map FS (finsBelow k)
+    -- A gate's SQL in the write function: its claims the writer side's accessors (the function copied the
+    -- prologue's claims into grizzle_w.claims first), its literals the catalogue's. A gate's context is empty, so it
+    -- names no column; a parameter is not read by a gate yet.
+    gateSql : {0 ar : Nat} -> JsonPath -> Expr [] TyBool -> Outcome (SqlExpr ar NotNull)
+    gateSql at g = exprSql (MkSqlRender cr (MkStatementSpelling
+        (\_, _ => ice (PastItsEnd MRow (SubjectNode at)))
+        (\_, _ => notYet at "a gate reading a parameter")
+        (\c => Done (accessorCall root WriterClaims c))
+        (Done (EFnCall (Catalog FnNow) [])))) g
     rolesMap : List (String, a) -> Outcome (TotalMap String a)
     rolesMap xs = Done (mapFromList xs)
 
@@ -837,7 +848,7 @@ lowerParts ls cb sp pc =
       -- The catalogue and its lock plan, the planned catalogue's, built once by the planner.
       andThen (rolesOf' root) (\rs =>
       andThen (both (gatherAll (lowerRead (schemaOf ls) (admittedOf ls) env root) (plannedReads pc))
-                    (gatherAll (lowerWrite (schemaOf ls) (admittedOf ls) env root rs (plannedRobust pc)) (plannedWrites pc))) (\(reads, writes) =>
+                    (gatherAll (lowerWrite (schemaOf ls) (admittedOf ls) env root sp.catalogue rs (plannedRobust pc)) (plannedWrites pc))) (\(reads, writes) =>
       andThen (loginObjects (schemaOf ls) root rs) (\(logins, loginObjs) =>
         Done (MkParts (reads ++ map fst writes) (plannedCatalogueOf pc) (plannedRobust pc) rs
                 (map DbRole (concatMap (\g => [readRoleObj g, writerRoleObj g]) (grizzleRoles rs)) ++ loginObjs) logins
@@ -892,6 +903,9 @@ record InstallationObjects (0 ev : Evidence) where
   schema : SchemaObjects
   ||| Every clock's head table, its privileges and its stamp function (Ddl.Objects.clockObjects).
   clocks : List (DbObject ev)
+  ||| Every claim a principal holds: its NOT NULL domain and its reader and writer accessors (Ddl.Claims.claimAccessors),
+  ||| after the types they cast to and before the policies and write functions that call them.
+  claims : List (DbObject ev)
   authority : List (DbObject ev)
   functions : List (DbObject ev)
 
@@ -901,7 +915,7 @@ inCreationOrder : InstallationObjects ev -> List (DbObject ev)
 inCreationOrder o =
   o.roles ++ o.internals ++ o.helpers ++ map DbSchema o.schema.schemas ++ map DbDomain o.schema.domains
     ++ map DbComposite o.schema.composites ++ map DbDomain o.schema.sumDomains ++ map DbTable o.schema.tables ++ map DbForeignKey o.schema.foreignKeys ++ map DbIndex o.schema.indexes
-    ++ o.clocks ++ o.authority ++ o.functions
+    ++ o.clocks ++ o.claims ++ o.authority ++ o.functions
 
 objectsOf : CheckedSchema -> LogicalSet -> PolicyViews -> StoragePlan -> CatalogRender -> IndexPlan -> Codebook
          -> (ps : Parts) -> Outcome (InstallationObjects (installationEvidence ps.robust))
@@ -909,10 +923,11 @@ objectsOf cs ls views sp render ip cb ps =
   andThen (tupleChecks render (relationsIR ls)) (\tc =>
   andThen (authorityObjects render (relationsIR ls) ps.roles views) (\authority =>
   andThen (clockObjects cs render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole)) authority) (\clocks =>
+  andThen (claimAccessors cs render.sqlNames ps.roles) (\claims =>
   mapOutcome (\os =>
       MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins) (helperObjects cs render ps.root authority)
-        os clocks authority ps.functions)
-    (schemaObjects cs cb render tc ip sp))))
+        os clocks claims authority ps.functions)
+    (schemaObjects cs cb render tc ip sp)))))
 
 ||| What generating one checked installation writes, lowered from it once: every program's spec (its module value and
 ||| its prepared statements), every login's spec (its module value and data file), and every DDL object in creation

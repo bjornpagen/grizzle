@@ -242,7 +242,7 @@ record RowsGuard where
   constructor MkRowsGuard
   arrays : List1 SqlIdent
 
-||| A body, in the order it runs: its variables (an array variable starts as its type's empty array; any other is
+||| A body, in the order it runs: its variables, its gates (an array variable starts as its type's empty array; any other is
 ||| assigned before use, by INTO STRICT, a row count or an assignment), the reads the lock keys need (as many as
 ||| the plan's lock point: all its split reads, or none, when they run as the first statements after the lock), the lock
 ||| statement, the statements (writes, maintenance, captures), the set-wise checks, and the result.
@@ -250,6 +250,9 @@ public export
 record FnBody (0 ev : Evidence) (path : DeclPath) (ar : Nat) where
   constructor MkFnBody
   decls : List (SqlIdent, SqlType)
+  ||| The program's gates, each a boolean over the caller's claims and literals: unless every one holds, the call is
+  ||| refused (GZ003 gate_refused) before its first statement and its lock.
+  gates : List (SqlExpr ar NotNull)
   guards : List RowsGuard
   before : List (LockRead ev ar)
   lock : LockStatement ev path

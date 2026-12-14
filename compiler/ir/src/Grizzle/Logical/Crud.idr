@@ -138,7 +138,7 @@ insertProgram r =
     (\hin =>
       let input = mkJoin hin (AtomsSnoc AtomsNil (AtomRows "rows" hin)) [] (identityProj {ctx = []} hin) BagHead in
       mapOutcome (\asg => WriteLogical (MkWriteIR (programAt DeclUpdateProgram (declName r) "insert") (Check.Catalogue.declAt r) CallMode
-          [RowsParam "rows" hin] [MkStratum (MkChange op (heading r) (relRef r) hin input [] asg) []] []))
+          [RowsParam "rows" hin] [MkStratum (MkChange op (heading r) (relRef r) hin input [] asg) []] [] []))
         (assignmentAt (Check.Catalogue.declAt r) (declName r) InsertingChange [] modes hin (attributes (heading r)))))
   where
     -- Whether the caller writes the attribute (every attribute of the input rows, nothing the database fills).

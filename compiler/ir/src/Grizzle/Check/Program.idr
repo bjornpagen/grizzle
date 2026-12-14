@@ -40,6 +40,7 @@ import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Logical.Program
 import Grizzle.Logical.Typing
+import Grizzle.Check.Claims
 
 %default total
 
@@ -1974,11 +1975,12 @@ orderChanges (MkInclusionOrder incl) cs =
       (_, []) => rest
 
 ||| An update program of s, checked and built in one walk: its mode, its parameters (relation parameters, each read by a
-||| change), then every change at its node, two changes of one relation refused at the first, and every read-back at its
-||| node (a read of the state after the changes, built as a query's body is); its parameters' wire facts recorded beside it.
+||| change), then every change at its node, two changes of one relation refused at the first, every read-back at its
+||| node (a read of the state after the changes, built as a query's body is), and every gate at its node; its
+||| parameters' wire facts recorded beside it.
 writeProgram : CheckedSchema -> ProgramQueries -> InclusionOrder -> DeclPath -> JsonPath -> UpdateProgramDesc
             -> Outcome (w : WriteIR ** (ParamFacts w.params, List (List (Attribute, WireFacts))))
-writeProgram c qs order p at (MkUpdateProgram name mode params (MkNonEmpty ch chs) reads _) =
+writeProgram c qs order p at (MkUpdateProgram name mode params (MkNonEmpty ch chs) reads _ gates) =
   let layer = layerOf p
       changes = ch :: chs
       modeGate = gate (at ++ [AtKey "mode"]) (case mode of { ModeCall => True; ModeLoad => False }) "a load"
@@ -1989,11 +1991,12 @@ writeProgram c qs order p at (MkUpdateProgram name mode params (MkNonEmpty ch ch
       ps = programParams c WriteProgram layer at params in
   closeWith (modeGate <+> gathered ps <+> refusing unread) (andThen ps (\params' =>
     let env = paramsEnv c qs layer at params' in
-    andThen (both (gatherAll (\(j, d) => buildChange c env erasing (at ++ [AtKey "changes", AtIndex j]) d) (indexed changes))
-                  (gatherAll (\(j, r) => readBack (paramWires params'.specs params'.facts) (under env [AtKey "reads", AtIndex j]) r)
-                             (indexed reads))) (\(built, backs) =>
+    andThen (both (both (gatherAll (\(j, d) => buildChange c env erasing (at ++ [AtKey "changes", AtIndex j]) d) (indexed changes))
+                        (gatherAll (\(j, r) => readBack (paramWires params'.specs params'.facts) (under env [AtKey "reads", AtIndex j]) r)
+                                   (indexed reads)))
+                  (gatherAll (gateOf env) (indexed gates))) (\((built, backs), gs) =>
       closeWith (refusing (twice (indexed built)))
-        (Done (MkWriteIR p at CallMode params'.specs (map (\x => MkStratum x []) (orderChanges order (map snd built))) (map fst backs)
+        (Done (MkWriteIR p at CallMode params'.specs (map (\x => MkStratum x []) (orderChanges order (map snd built))) (map fst backs) gs
                  ** (params'.facts, map snd backs))))))
   where
     -- A read-back: a read of the state after every change, built as a query's body is (any relation expression, its
@@ -2020,6 +2023,13 @@ writeProgram c qs order p at (MkUpdateProgram name mode params (MkNonEmpty ch ch
                                   Found _ => "erase" ++ (declName g).name == name.text
                                   Missing => False) (declarations c DeclLockGroup)
 
+    -- A gate at `gates[j]`: a boolean term of the empty context, so it reads no row, column or relation (a semijoin is
+    -- refused at its node), only the caller's claims (each declared: whether the caller holds them is its binding's,
+    -- Check.Access's ClaimsCovered over the claims it reads) and literals.
+    gateOf : Env -> (Nat, ExprDesc) -> Outcome (Expr [] TyBool)
+    gateOf env (j, g) =
+      typeTerm ({ context := InProgram (programTermClaims {s = c}), atoms := NoAtoms, row := Missing, outer := Missing
+                , at := at ++ [AtKey "gates", AtIndex j] } env.term) [] TyBool g
     -- two changes of one relation: refused at the first
     twice : List (Nat, (Decl c DeclRelation, Change)) -> List Refusal
     twice [] = []
@@ -2050,6 +2060,9 @@ record AdmittedWrite (s : CheckedSchema) where
   params : ParamFacts program.params
   ||| Each read-back's result attributes with their wire facts, in the program's order.
   backs : List (List (Attribute, WireFacts))
+  ||| The claims declarations its gates read (Check.Claims.programClaimsRead), each once: what each binding's
+  ||| ClaimsCovered proves its principal holds.
+  claimsRead : List (Decl s DeclClaims)
 
 export
 queryDecl : AdmittedQuery s -> Decl s DeclQuery
@@ -2089,16 +2102,16 @@ export
 writeParamWires : AdmittedWrite s -> List ParamWire
 writeParamWires w = paramWires w.program.params w.params
 
-||| The claims declarations a program reads: none, exactly, since a program's slice types no claim leaf (SliceTerm
-||| has none: a claim is refused NotImplemented at its node). When the slice admits claim leaves, this is the set of
-||| claims its typed rules read, and a binding's ClaimsCovered holds over it.
+||| The claims declarations a program reads, the set a binding's ClaimsCovered holds over: a query's none, exactly,
+||| since a read's slice types no claim leaf (refused NotImplemented at its node); an update program's, those its gates
+||| read.
 export
 queryClaims : AdmittedQuery s -> List (Decl s DeclClaims)
 queryClaims _ = []
 
 export
 writeClaims : AdmittedWrite s -> List (Decl s DeclClaims)
-writeClaims _ = []
+writeClaims = (.claimsRead)
 
 ||| Every query and update program of s, admitted.
 export
@@ -2166,7 +2179,7 @@ admitPrograms c adm =
       called = MkProgramQueries calledQuery (length (declarations c DeclQuery))
       qs = gatherAll (\d => let (p, q) = queryNode adm d in mapOutcome (MkAdmittedQuery d) (queryProgram c called (declPath d) p q))
                      (declarations c DeclQuery)
-      ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\(x ** (f, bs)) => MkAdmittedWrite d x f bs) (writeProgram c called order (declPath d) p w))
+      ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\(x ** (f, bs)) => MkAdmittedWrite d x f bs (programClaimsRead {s = c} w.gates)) (writeProgram c called order (declPath d) p w))
                      (declarations c DeclUpdateProgram) in
   mapOutcome (\(a, b) => MkAdmittedPrograms a b readAsAtoms) (both qs ws)
   where

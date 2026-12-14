@@ -485,7 +485,8 @@ const updateStart = <N extends string>(
 											expected: expected.map((e) => ({
 												constraint: l.ref(e.constraint),
 												arm: e.arm
-											}))
+											})),
+											gates: []
 										},
 										span
 									)

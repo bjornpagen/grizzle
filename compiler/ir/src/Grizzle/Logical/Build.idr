@@ -575,10 +575,16 @@ readKey tag (MkReadIR p _ card ps _ plan pg) =
 export
 programKey : LogicalProgram -> String
 programKey (ReadLogical r) = fastConcat (readKey "r" r)
-programKey (WriteLogical (MkWriteIR p _ md ps strata rbs)) = fastConcat
+programKey (WriteLogical (MkWriteIR p _ md ps strata rbs gs)) = fastConcat
   ("u" :: pathKey p :: (case md of { CallMode => "c"; LoadMode => "l" }) :: nk (length ps) :: concatMap paramKey ps
    ++ nk (length strata) :: concatMap (\st => nk (length (stratumChanges st)) :: concatMap changeKey (stratumChanges st)) strata
-   ++ nk (length rbs) :: concatMap (\(MkReadBack n _ plan) => tk (userNameText n) :: planKey plan) rbs)
+   ++ nk (length rbs) :: concatMap (\(MkReadBack n _ plan) => tk (userNameText n) :: planKey plan) rbs
+   ++ gatesKey gs)
+  where
+    -- An ungated program's key is its key before gates existed, so its digest (and every contract id over it) stands.
+    gatesKey : List (Expr [] TyBool) -> List String
+    gatesKey [] = []
+    gatesKey gs'@(_ :: _) = "g" :: nk (length gs') :: map (tk . exprSpelling) gs'
 
 ||| A program's digest: the domain-separated SHA-256 of its canonical key. The access proofs and the lowered
 ||| program are indexed by it (taken after optimization, so it names the IR that runs).

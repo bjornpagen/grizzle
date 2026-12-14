@@ -171,6 +171,10 @@ record WriteIR where
   params : List ParamSpec
   strata : List Stratum
   readBacks : List ReadBack
+  ||| Its gates: predicates over the caller's claims and literals, read before any statement (a row, a column or a
+  ||| relation is no term of the empty context they are typed in, so a gate cannot read one). A call failing any is
+  ||| refused NotPermitted before its lock is taken.
+  gates : List (Expr [] TyBool)
 
 export
 writeChanges : WriteIR -> List Change

@@ -9,6 +9,7 @@ import {
 	CommitUnknown,
 	DomainRefused,
 	InputRefused,
+	NotPermitted,
 	type ReadError,
 	type RefusalKeys,
 	type RefusedMap,
@@ -141,17 +142,20 @@ const waitWithin = <A, E>(
  * What a SQLSTATE means to a call: the fence's code (the binding's check, with its constraint), a catalog changed under
  * the client (docs/generated-module.md section 5.5), an integrity violation no refusal of the call claims (an update
  * or delete by key's unheld key, P0002, and doubled key, 21000, among them), a deadline
- * the server enforced (statement_timeout or lock_timeout, transaction_timeout), a deadlock, or the server's own error.
+ * the server enforced (statement_timeout or lock_timeout, transaction_timeout), a deadlock, a write's gate its caller does
+ * not meet (GZ003, raised before any statement), or the server's own error.
  * A deadlock (40P01) is no outcome a call can meet: every write function takes its locks in one canonical order the
  * compiler proved deadlock free (Analysis.Robust's DeadlockFree), reads take none a write's wait could cycle through,
  * and only grizzle's programs write. One met is that proof broken, a defect, never a refusal or a retry.
  */
-export type CallClass = "Fence" | "Drift" | "Integrity" | "Timeout" | "Deadlock" | "Server"
+export type CallClass = "Fence" | "Drift" | "Gate" | "Integrity" | "Timeout" | "Deadlock" | "Server"
 
 export const callClassOf = (code: SqlState): CallClass => {
 	switch (code.tag) {
 		case SqlStateCode.FenceRefused:
 			return "Fence"
+		case SqlStateCode.GateRefused:
+			return "Gate"
 		case SqlStateCode.FeatureNotSupported:
 		case SqlStateCode.InvalidSqlStatementName:
 		case SqlStateCode.DuplicatePreparedStatement:
@@ -215,6 +219,7 @@ const fenced = (session: Session, failure: Failure): boolean => {
 			)
 		case "Drift":
 			return true
+		case "Gate":
 		case "Integrity":
 		case "Timeout":
 		case "Deadlock":
@@ -885,6 +890,10 @@ export const failedWrite = <I, Ks extends RefusalKeys>(
 	}
 	if (failure.tag === "Ended") {
 		return Effect.fail(unavailable("connection", sessionGone(failure)))
+	}
+	/** The program's gate refused the caller before any statement: nothing ran. */
+	if (callClassOf(failure.code) === "Gate") {
+		return Effect.fail(new NotPermitted())
 	}
 	/** Only a table's constraint is a write's refusal: a domain's CHECK names its data type, and is the input's. */
 	const { code, target } = failure

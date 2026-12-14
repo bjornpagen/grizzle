@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 13
+export const descVersion = 14
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -825,8 +825,8 @@ export interface ReadBack {
 
 /**
  * An update program: one SECURITY DEFINER PL/pgSQL function, called once (`call`), or its relation parameters copied
- * by COPY into tables of its own and applied in one call (`load`). Its parameters, changes, read-backs and expected
- * constraints are sets; no two expected entries share an arm or a constraint.
+ * by COPY into tables of its own and applied in one call (`load`). Its parameters, changes, read-backs, expected
+ * constraints and gates are sets; no two expected entries share an arm or a constraint.
  */
 export interface UpdateProgram {
 	readonly name: string
@@ -835,6 +835,8 @@ export interface UpdateProgram {
 	readonly changes: NonEmpty<Change>
 	readonly reads: ReadonlyArray<ReadBack>
 	readonly expected: ReadonlyArray<Expected>
+	/** Predicates over the caller's claims and literals every call must meet before any statement, else it is refused (NotPermitted); none for a program every bound caller may call. */
+	readonly gates: ReadonlyArray<Expr>
 }
 
 /**

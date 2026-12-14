@@ -21,6 +21,12 @@ export class DomainRefused extends Data.TaggedError("DomainRefused")<{
 	readonly domain: string
 }> {}
 
+/**
+ * The program's gate refused the caller: its claims do not meet a gate (GZ003, raised before any statement or lock).
+ * Nothing ran and nothing was committed; the same caller is refused again until its claims change.
+ */
+export class NotPermitted extends Data.TaggedError("NotPermitted")<Record<never, never>> {}
+
 /** The installation does not serve this binding; `reason` says why (the fence's diagnosis). Retry after a deploy. */
 export class Stale extends Data.TaggedError("Stale")<{ readonly reason: StaleReason }> {}
 
@@ -113,4 +119,4 @@ export const refused = <K extends string, Key>(
 export type ReadError = InputRefused | DomainRefused | Stale | Unavailable
 
 /** Every error a write or load of constraints Ks can answer. */
-export type WriteError<Ks extends RefusalKeys> = ReadError | CommitUnknown | RefusedFor<Ks>
+export type WriteError<Ks extends RefusalKeys> = ReadError | CommitUnknown | NotPermitted | RefusedFor<Ks>

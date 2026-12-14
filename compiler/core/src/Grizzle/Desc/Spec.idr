@@ -1638,10 +1638,10 @@ public export
 updateProgramObj : Obj UpdateProgramDesc
 updateProgramObj =
   recordObj (member "changes" (set1 (obj changeObj)) $ member "expected" (setOf (obj expectedObj)) $
-             member "mode" (word programModeWords) $ member "name" nameS $ member "params" (setOf (obj paramObj)) $
+             member "gates" (setOf (knot KExpr)) $ member "mode" (word programModeWords) $ member "name" nameS $ member "params" (setOf (obj paramObj)) $
              member "reads" (setOf (obj readBackObj)) none)
-    (\[c, e, m, n, p, r] => MkUpdateProgram n m p c r e) (\(MkUpdateProgram n m p c r e) => [c, e, m, n, p, r])
-    (\[_, _, _, _, _, _] => Refl) (\(MkUpdateProgram _ _ _ _ _ _) => Refl) Refl
+    (\[c, e, g, m, n, p, r] => MkUpdateProgram n m p c r e g) (\(MkUpdateProgram n m p c r e g) => [c, e, g, m, n, p, r])
+    (\[_, _, _, _, _, _, _] => Refl) (\(MkUpdateProgram _ _ _ _ _ _ _) => Refl) Refl
 
 -- 2.8 Access
 
