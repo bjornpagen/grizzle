@@ -10,14 +10,11 @@ import { decodeInput, encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Array as Arr, Effect } from "effect"
+import { embeddedDescriptions } from "#scripts/dev/shared/desc-embeds.ts"
 import { fileText, joinPath } from "#test/support/files.ts"
-import { descFixtures, inlineDescSources } from "#test/unit/dev/desc-canonical.dictionary.ts"
-import {
-	formatVersion,
-	inlineVersions,
-	refusedFixtures
-} from "#test/unit/dev/desc-canonical.fixtures.ts"
+import { descFixtures, embeddingFiles } from "#test/unit/dev/desc-canonical.dictionary.ts"
+import { formatVersion, refusedFixtures } from "#test/unit/dev/desc-canonical.fixtures.ts"
 
 export const everyDescFixtureIsItsCanonicalText = property.exhaust(descFixtures, {
 	box: "every .desc fixture under compiler/ and test/, each read whole",
@@ -64,22 +61,28 @@ export const everyDescFixtureIsItsCanonicalText = property.exhaust(descFixtures,
 })
 
 /**
- * Every description an Idris test states inline names the format version the compiler reads: a Desc bump that crosses
- * the .desc fixtures and leaves an inline one behind fails here, by its file and version, not as a decode error inside
- * the test that reads it (IndexTest's stood at v29 under v30 until 38599a11 crossed it by hand).
+ * Every description the repository embeds states the format version the compiler reads, whatever file holds it: a
+ * .desc fixture, a request or refusal fixture (.json, .jsonl), an Idris test's escaped string, a TypeScript fixture.
+ * Each is found by its own format marker (scripts/dev/shared/desc-embeds.ts, the finder a Desc bump's crossing runs),
+ * never by a file's extension, so a bump that leaves one behind fails here by its file, line and version: IndexTest's
+ * stood at v29 under v30 (38599a11 crossed it by hand), and test/fixtures/e2e-v1/refused.json at v30 under v31
+ * (f5c25bde).
  */
-export const everyInlineDescStatesTheCurrentVersion = property.exhaust(inlineDescSources, {
-	box: "every Idris source of compiler/ that states a description inline, each read whole",
+export const everyEmbeddedDescStatesTheCurrentVersion = property.exhaust(embeddingFiles, {
+	box: "every file of compiler/, test/, packages/ and scripts/ embedding a description, each read whole",
 	needs: { checkout: Checkout.dir },
 	situations: [],
 	check: (resources) => (file) =>
 		Effect.gen(function* () {
 			const checkout = yield* resources.checkout
-			const versions = inlineVersions(yield* fileText(joinPath(checkout, file)))
-			const stale = versions.filter((v) => v !== formatVersion)
+			const text = yield* fileText(joinPath(checkout, file))
+			const stale = Arr.filter(embeddedDescriptions(text), (e) => e.version !== formatVersion)
 			assert.ok(
 				stale.length === 0,
-				`${file} states descriptions at version ${stale.join(", ")}, not ${formatVersion}: cross it with the fixtures`
+				`${file} embeds descriptions not at format version ${formatVersion}: ${Arr.join(
+					Arr.map(stale, (e) => `line ${e.line} at v${e.version}`),
+					", "
+				)}; cross it (node scripts/dev/desc-embeds.ts lists every one)`
 			)
 		}),
 	oracle: {
@@ -93,7 +96,13 @@ export const everyInlineDescStatesTheCurrentVersion = property.exhaust(inlineDes
 			file: "compiler/analysis/test/src/IndexTest.idr",
 			original: '\\"spans\\":{\\"files\\":[],\\"spans\\":[]},\\"version\\":',
 			replacement: '\\"spans\\":{\\"files\\":[],\\"spans\\":[]},\\"version\\":1',
-			why: "An inline description a Desc bump left behind, at a version no reader takes."
+			why: "An Idris test's escaped description a Desc bump left behind, at a version no reader takes."
+		},
+		{
+			file: "test/fixtures/e2e-v1/refused.json",
+			original: '"spans":{"files":["test/fixtures/e2e-v1/refused.schema.ts"],',
+			replacement: '"version":1,"spans":{"files":["test/fixtures/e2e-v1/refused.schema.ts"],',
+			why: "A request fixture's embedded description at a version no reader takes."
 		}
 	]
 })
