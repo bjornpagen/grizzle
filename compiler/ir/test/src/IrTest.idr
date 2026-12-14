@@ -67,7 +67,9 @@ generatedObjs =
             , HistoryOrdinal, HistoryFolder, HistoryFile, HistoryDigest, HistoryContract, InstallationId
             , InstallationState, InstallationAdviceMode, LeaseDeployment, MemberColumn, LoginColumn
             , VerdictMode, VerdictStatement, VerdictVerdict, VerdictNotes, GenerationTable, AcceptedContractTable
-            , TransitionFn, TransitionConstraint, ContractTable, ContractMemberTable ]
+            , TransitionFn, TransitionConstraint, ContractTable, ContractMemberTable, LocalKeys, LocalTwice, LocalDiscard
+            , LocalConstraint, LocalLock, LocalC, LocalV, LocalK, LocalL, LocalE, LocalId, LocalX, LocalD, LocalA, LocalR
+            , LocalN, LocalP, LocalT ]
   ++ concatMap (\t => InternalConstraint t InternalPrimaryKey
                       :: map (InternalConstraint t . InternalNotNull) allInternalColumns
                       ++ map (InternalConstraint t . InternalCheck) allInternalColumns)

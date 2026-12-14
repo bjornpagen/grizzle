@@ -393,11 +393,11 @@ connectSql change login =
       refuse = \m => kws [KThen, KRaise, KInsufficientPrivilege, KUsing] <~> assign (kw KMessage) (plain (PlainMessage m))
                        <+> semi <~> kws [KEnd, KIf] <+> semi
       held = kw KExists
-        <~> parens (kws [KSelect, KFrom] <~> pgc (kw KPgDatabase) <~> local LD <~> kws [KCross, KJoin, KLateral]
-              <~> pgc (kw KAclexplode) <+> parens (col LD KDatacl) <~> local LA
-              <~> kw KJoin <~> pgc (kw KPgRoles) <~> local LR <~> kw KOn <~> assign (col LR KOid) (col LA KGrantee)
-              <~> kw KWhere <~> assign (col LD KDatname) currentDb
-              <~> kw KAnd <~> assign (col LR KRolname) role <~> kw KAnd <~> assign (col LA KPrivilegeType) (plain PlainConnect))
+        <~> parens (kws [KSelect, KFrom] <~> pgc (kw KPgDatabase) <~> local LocalD <~> kws [KCross, KJoin, KLateral]
+              <~> pgc (kw KAclexplode) <+> parens (col LocalD KDatacl) <~> local LocalA
+              <~> kw KJoin <~> pgc (kw KPgRoles) <~> local LocalR <~> kw KOn <~> assign (col LocalR KOid) (col LocalA KGrantee)
+              <~> kw KWhere <~> assign (col LocalD KDatname) currentDb
+              <~> kw KAnd <~> assign (col LocalR KRolname) role <~> kw KAnd <~> assign (col LocalA KPrivilegeType) (plain PlainConnect))
       (command, after) = the (Sql, Sql) $ case change of
         GiveConnect => ( kws [KGrant, KConnect, KOn, KDatabase, KFormatIdent, KTo, KFormatIdent]
                        , kws [KIf, KNot] <~> held <~> refuse ConnectNotGranted )

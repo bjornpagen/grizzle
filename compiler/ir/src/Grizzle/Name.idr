@@ -418,6 +418,9 @@ data FixedObj
   | InstallationId | InstallationState | InstallationAdviceMode
   | LeaseDeployment | MemberColumn | LoginColumn
   | VerdictMode | VerdictStatement | VerdictVerdict | VerdictNotes
+  -- the printers' own PL/pgSQL locals and their statements' aliases and columns, `__` led so no author's name is one
+  | LocalKeys | LocalTwice | LocalDiscard | LocalConstraint | LocalLock | LocalC | LocalV | LocalK | LocalL | LocalE
+  | LocalId | LocalX | LocalD | LocalA | LocalR | LocalN | LocalP | LocalT
 
 public export
 fixedText : FixedObj -> String
@@ -479,6 +482,24 @@ fixedText VerdictMode = "mode"
 fixedText VerdictStatement = "statement"
 fixedText VerdictVerdict = "verdict"
 fixedText VerdictNotes = "notes"
+fixedText LocalKeys = "__keys"
+fixedText LocalTwice = "__twice"
+fixedText LocalDiscard = "__n"
+fixedText LocalConstraint = "__constraint"
+fixedText LocalLock = "__lock"
+fixedText LocalC = "__c"
+fixedText LocalV = "__v"
+fixedText LocalK = "__k"
+fixedText LocalL = "__l"
+fixedText LocalE = "__e"
+fixedText LocalId = "__id"
+fixedText LocalX = "__x"
+fixedText LocalD = "__d"
+fixedText LocalA = "__a"
+fixedText LocalR = "__r"
+fixedText LocalN = "__ns"
+fixedText LocalP = "__p"
+fixedText LocalT = "__t"
 
 ||| Every fixed object, each once.
 public export
@@ -493,7 +514,9 @@ allFixed =
   , HistoryOrdinal, HistoryFolder, HistoryFile, HistoryDigest, HistoryContract, InstallationId, InstallationState
   , InstallationAdviceMode, LeaseDeployment, MemberColumn, VerdictMode, VerdictStatement, VerdictVerdict, VerdictNotes
   , GenerationTable, AcceptedContractTable, TransitionFn, TransitionConstraint, ContractTable, ContractMemberTable
-  , LoginColumn, GuardConstraint ]
+  , LoginColumn, GuardConstraint
+  , LocalKeys, LocalTwice, LocalDiscard, LocalConstraint, LocalLock, LocalC, LocalV, LocalK, LocalL, LocalE, LocalId
+  , LocalX, LocalD, LocalA, LocalR, LocalN, LocalP, LocalT ]
 
 -- Whether no fixed name is `tag`, or begins with `tag` and `__`.
 public export
@@ -560,6 +583,24 @@ fixedTag ContractTable = 54
 fixedTag ContractMemberTable = 55
 fixedTag LoginColumn = 56
 fixedTag GuardConstraint = 57
+fixedTag LocalKeys = 58
+fixedTag LocalTwice = 59
+fixedTag LocalDiscard = 60
+fixedTag LocalConstraint = 61
+fixedTag LocalLock = 62
+fixedTag LocalC = 63
+fixedTag LocalV = 64
+fixedTag LocalK = 65
+fixedTag LocalL = 66
+fixedTag LocalE = 67
+fixedTag LocalId = 68
+fixedTag LocalX = 69
+fixedTag LocalD = 70
+fixedTag LocalA = 71
+fixedTag LocalR = 72
+fixedTag LocalN = 73
+fixedTag LocalP = 74
+fixedTag LocalT = 75
 
 export
 Eq FixedObj where
@@ -982,6 +1023,24 @@ fixedSpace InstallationAdviceMode = InternalColumnSpace
 fixedSpace LeaseDeployment = InternalColumnSpace
 fixedSpace MemberColumn = InternalColumnSpace
 fixedSpace LoginColumn = InternalColumnSpace
+fixedSpace LocalKeys = LocalSpace
+fixedSpace LocalTwice = LocalSpace
+fixedSpace LocalDiscard = LocalSpace
+fixedSpace LocalConstraint = LocalSpace
+fixedSpace LocalLock = LocalSpace
+fixedSpace LocalC = LocalSpace
+fixedSpace LocalV = LocalSpace
+fixedSpace LocalK = LocalSpace
+fixedSpace LocalL = LocalSpace
+fixedSpace LocalE = LocalSpace
+fixedSpace LocalId = LocalSpace
+fixedSpace LocalX = LocalSpace
+fixedSpace LocalD = LocalSpace
+fixedSpace LocalA = LocalSpace
+fixedSpace LocalR = LocalSpace
+fixedSpace LocalN = LocalSpace
+fixedSpace LocalP = LocalSpace
+fixedSpace LocalT = LocalSpace
 fixedSpace VerdictMode = InternalColumnSpace
 fixedSpace VerdictStatement = InternalColumnSpace
 fixedSpace VerdictVerdict = InternalColumnSpace
@@ -1317,6 +1376,24 @@ fixedLead InstallationAdviceMode = ByFixed InstallationAdviceMode Refl
 fixedLead LeaseDeployment = ByFixed LeaseDeployment Refl
 fixedLead MemberColumn = ByFixed MemberColumn Refl
 fixedLead LoginColumn = ByFixed LoginColumn Refl
+fixedLead LocalKeys = ByFixed LocalKeys Refl
+fixedLead LocalTwice = ByFixed LocalTwice Refl
+fixedLead LocalDiscard = ByFixed LocalDiscard Refl
+fixedLead LocalConstraint = ByFixed LocalConstraint Refl
+fixedLead LocalLock = ByFixed LocalLock Refl
+fixedLead LocalC = ByFixed LocalC Refl
+fixedLead LocalV = ByFixed LocalV Refl
+fixedLead LocalK = ByFixed LocalK Refl
+fixedLead LocalL = ByFixed LocalL Refl
+fixedLead LocalE = ByFixed LocalE Refl
+fixedLead LocalId = ByFixed LocalId Refl
+fixedLead LocalX = ByFixed LocalX Refl
+fixedLead LocalD = ByFixed LocalD Refl
+fixedLead LocalA = ByFixed LocalA Refl
+fixedLead LocalR = ByFixed LocalR Refl
+fixedLead LocalN = ByFixed LocalN Refl
+fixedLead LocalP = ByFixed LocalP Refl
+fixedLead LocalT = ByFixed LocalT Refl
 fixedLead VerdictMode = ByFixed VerdictMode Refl
 fixedLead VerdictStatement = ByFixed VerdictStatement Refl
 fixedLead VerdictVerdict = ByFixed VerdictVerdict Refl
@@ -1672,7 +1749,7 @@ parse FunctionSpace t = mapLookup UserFunction (userSeg t)
 parse InternalFunctionSpace t =
   firstFound id [fixedIn InternalFunctionSpace t, contentIn InternalFunctionSpace (segments t), accessorIn (segments t)]
 parse ColumnSpace t = firstFound id [fixedIn ColumnSpace t, mapLookup UserColumn (userSeg t)]
-parse LocalSpace t = localIn (segments t)
+parse LocalSpace t = firstFound id [fixedIn LocalSpace t, localIn (segments t)]
 parse StatementSpace t = contentIn StatementSpace (segments t)
 parse PreparedSpace t = contentIn PreparedSpace (segments t)
 parse InternalColumnSpace t = fixedIn InternalColumnSpace t

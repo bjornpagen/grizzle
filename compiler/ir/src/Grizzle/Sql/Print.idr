@@ -61,11 +61,6 @@ data Punct
   = PLParen | PRParen | PLBracket | PRBracket | PComma | PDot | PDoubleColon | PSemi | PStar | PMinus | PAssign
   | PDollar
 
-||| The printers' own names: PL/pgSQL locals, subqueries' aliases and columns, a catalog read's aliases. A body declares
-||| no author's name beginning with `__`.
-public export
-data Local = LKeys | LTwice | LDiscard | LConstraint | LLock | LC | LV | LK | LL | LE | LId | LX | LD | LA | LR
-
 ||| A refusal's MESSAGE the printers state themselves.
 public export
 data Message
@@ -107,7 +102,6 @@ mutual
     | TCatalogFn CatalogFn
     | TSettingName Setting
     | TCondition SqlState
-    | TLocal Local
     | TNat Nat
     | TInteger Integer
     -- an exact decimal's digits with its point: its unscaled number and its scale (at least 1)
@@ -449,22 +443,6 @@ tokChars (TBuiltin b) = unpack (builtinTypeName b)
 tokChars (TCatalogFn f) = unpack (catalogFnName f)
 tokChars (TSettingName s) = unpack (settingName s)
 tokChars (TCondition s) = conditionChars s
-tokChars (TLocal l) = unpack (case l of
-  LKeys => "__keys"
-  LTwice => "__twice"
-  LDiscard => "__n"
-  LConstraint => "__constraint"
-  LLock => "__lock"
-  LC => "__c"
-  LV => "__v"
-  LK => "__k"
-  LL => "__l"
-  LE => "__e"
-  LId => "id"
-  LX => "x"
-  LD => "d"
-  LA => "a"
-  LR => "r")
 tokChars (TNat n) = unpack (show n)
 tokChars (TInteger n) = unpack (show n)
 tokChars (TDecimal u sc) =
@@ -548,11 +526,11 @@ nat : Nat -> Sql
 nat n = STok (TNat n)
 
 export
-local : Local -> Sql
-local l = STok (TLocal l)
+local : FixedObj -> Sql
+local f = STok (TIdent (spell (Fixed f)))
 
 -- A local's column: `__l.id`.
-localDot : Local -> Local -> Sql
+localDot : FixedObj -> FixedObj -> Sql
 localDot l c = local l <+> pu PDot <+> local c
 
 export
@@ -1237,26 +1215,26 @@ withLifted (MkLifted cs _) extra = kw KWith <~> commaSep (ctes bare cs ++ extra)
 
 -- `__c AS (<body>)`, the lifted body as the wrapper's own WITH entry.
 asC : Lifted -> Sql
-asC l = local LC <~> kw KAs <~> parens (bodySql (core l))
+asC l = local LocalC <~> kw KAs <~> parens (bodySql (core l))
 
 ||| Every row of a SELECT, counted into `target`: the whole query runs, as PERFORM would run it.
 countInto : Sql -> SelectStmt -> List Line
 countInto target q =
   let l = lift (BodySelect q) in
   line (withLifted l [] <+> kw KSelect <~> kw KCount <+> parens (pu PStar) <~> kw KInto <~> target <~> kw KFrom
-    <~> parens (bodySql (core l)) <~> kw KAs <~> local LC <+> semi)
+    <~> parens (bodySql (core l)) <~> kw KAs <~> local LocalC <+> semi)
 
 ||| The rows a body returns, appended to the array `v` of `t`.
 appendInto : SqlIdent -> QualIdent -> SqlBody -> List Line
 appendInto v t s =
   let l = lift s in
   line (withLifted l [asC l] <+> kw KSelect <~> ident v <~> op OpConcat
-    <~> kw KArray <+> parens (kw KSelect <~> castTo (kw KRow <+> parens (local LC <+> pu PDot <+> pu PStar)) (TyNamed t)
-      <~> kw KFrom <~> local LC)
+    <~> kw KArray <+> parens (kw KSelect <~> castTo (kw KRow <+> parens (local LocalC <+> pu PDot <+> pu PStar)) (TyNamed t)
+      <~> kw KFrom <~> local LocalC)
     <~> kw KInto <~> ident v <+> semi)
 
 runLines : SqlBody -> Capture -> List Line
-runLines (BodySelect q) NoCapture = countInto (local LDiscard) q
+runLines (BodySelect q) NoCapture = countInto (local LocalDiscard) q
 runLines s NoCapture = line (bodySql s <+> semi)
 runLines s (AppendRows v t) = appendInto v t s
 runLines s (ExactlyInto vs) = line (bodySql s <~> kws [KInto, KStrict] <~> identList (forget vs) <+> semi)
@@ -1265,7 +1243,7 @@ runLines s (RowCountInto v) =
   line (bodySql s <+> semi) ++ line (kws [KGet, KDiagnostics] <~> assign (ident v) (kw KRowCount) <+> semi)
 
 -- Each row's key columns of `ks` under the alias `l`, as one composite text: `ROW(l.k, …)::text`.
-keyRow : Local -> List1 SqlIdent -> Sql
+keyRow : FixedObj -> List1 SqlIdent -> Sql
 keyRow l ks = castTo (kw KRow <+> parens (commaSep (map (\i => local l <+> pu PDot <+> ident i) (forget ks)))) (TyBuiltin TText)
 
 -- The keys as a set (two rows of one key name it once), sorted: `array_agg(DISTINCT row ORDER BY row)`.
@@ -1280,8 +1258,8 @@ orEmpty x = kw KCoalesce <+> parens (commaSep [x, plain PlainEmptyArray])
 keysInto : List1 SqlIdent -> SelectStmt -> Advice -> List Line
 keysInto ks v a =
   adviceLine a
-    ++ line (kw KSelect <~> orEmpty (keySet (keyRow LV ks)) <~> kw KInto <~> local LKeys <~> kw KFrom
-      <~> parens (selectSql v) <~> kw KAs <~> local LV <+> semi)
+    ++ line (kw KSelect <~> orEmpty (keySet (keyRow LocalV ks)) <~> kw KInto <~> local LocalKeys <~> kw KFrom
+      <~> parens (selectSql v) <~> kw KAs <~> local LocalV <+> semi)
 
 -- `RAISE EXCEPTION USING <options>;`
 raise : List Sql -> Sql
@@ -1289,7 +1267,7 @@ raise opts = kws [KRaise, KException, KUsing] <~> commaSep opts <+> semi
 
 -- The call's refusal: the SQLSTATE, the constraint by name, and the keys gathered in `keys` in DETAIL as one array
 -- literal of their texts (packages/run's kit.detailKeys reads exactly that).
-raiseKeys : SqlState -> SqlIdent -> Local -> List Line
+raiseKeys : SqlState -> SqlIdent -> FixedObj -> List Line
 raiseKeys state c keys =
   line (raise [ assign (kw KErrcode) (plain (PlainState state)), assign (kw KConstraint) (esc (EscIdent c))
               , assign (kw KMessage) (esc (EscIdent c)), assign (kw KDetail) (castTo (local keys) (TyBuiltin TText)) ])
@@ -1299,14 +1277,14 @@ cardinality : Sql -> Sql
 cardinality x = catalogFn FnCardinality <+> parens x
 
 -- When the keys gathered in `keys` are any, the refusal naming them.
-refuseAny : Local -> SqlState -> SqlIdent -> List Line
+refuseAny : FixedObj -> SqlState -> SqlIdent -> List Line
 refuseAny keys state c =
   line (kw KIf <~> cardinality (local keys) <~> op OpGt <~> nat 0 <~> kw KThen)
     ++ deeper (raiseKeys state c keys)
     ++ endIf
 
 checkLines : CheckSpec -> List Line
-checkLines (MkCheckSpec st c ks v a) = keysInto ks v a ++ refuseAny LKeys (checkSqlstate st) c
+checkLines (MkCheckSpec st c ks v a) = keysInto ks v a ++ refuseAny LocalKeys (checkSqlstate st) c
 
 lockReadLines : LockRead -> List Line
 lockReadLines r = adviceLine (advice r) ++ appendInto (into r) (rowType r) (BodySelect (query r))
@@ -1324,12 +1302,12 @@ isKeyed _ = False
 keyedLines : SqlBody -> SqlIdent -> List1 SqlIdent -> SqlIdent -> List Line
 keyedLines b r ks c =
   let l = lift b
-      gather = \n => orEmpty (keySet (keyRow LC ks) <~> kw KFilter
-                       <~> parens (kw KWhere <~> assign (local LC <+> pu PDot <+> ident r) (nat (keyedFailureCode n)))) in
-  line (withLifted l [] <+> kw KSelect <~> commaSep [gather KeyUnheld, gather KeyTwice] <~> kw KInto <~> commaSep [local LKeys, local LTwice]
-        <~> kw KFrom <~> parens (bodySql (core l)) <~> kw KAs <~> local LC <+> semi)
-    ++ refuseAny LKeys (checkSqlstate (KeyRefused KeyUnheld)) c
-    ++ refuseAny LTwice (checkSqlstate (KeyRefused KeyTwice)) c
+      gather = \n => orEmpty (keySet (keyRow LocalC ks) <~> kw KFilter
+                       <~> parens (kw KWhere <~> assign (local LocalC <+> pu PDot <+> ident r) (nat (keyedFailureCode n)))) in
+  line (withLifted l [] <+> kw KSelect <~> commaSep [gather KeyUnheld, gather KeyTwice] <~> kw KInto <~> commaSep [local LocalKeys, local LocalTwice]
+        <~> kw KFrom <~> parens (bodySql (core l)) <~> kw KAs <~> local LocalC <+> semi)
+    ++ refuseAny LocalKeys (checkSqlstate (KeyRefused KeyUnheld)) c
+    ++ refuseAny LocalTwice (checkSqlstate (KeyRefused KeyTwice)) c
 
 -- A natively checked statement's block: the statement, and on one of its refusals' conditions, the refusal naming the
 -- raised constraint (IF on the first, ELSIF on each after); any other constraint's error re-raised as it came.
@@ -1339,7 +1317,7 @@ nativeLines run (r ::: rs) =
     ++ deeper run
     ++ line (kws [KException, KWhen] <~> sepBy (sp <+> op OpOr <+> sp) (map (STok . TCondition . conditionSqlstate) (nub (map condition (r :: rs))))
          <~> kw KThen)
-    ++ deeper (line (kws [KGet, KStacked, KDiagnostics] <~> assign (local LConstraint) (kw KConstraintName) <+> semi))
+    ++ deeper (line (kws [KGet, KStacked, KDiagnostics] <~> assign (local LocalConstraint) (kw KConstraintName) <+> semi))
     ++ arm KIf r ++ concatMap (arm KElsif) rs
     ++ deeper endIf
     ++ deeper (line (kw KRaise <+> semi))
@@ -1347,13 +1325,13 @@ nativeLines run (r ::: rs) =
   where
     arm : Kw -> NativeRefusal -> List Line
     arm k (MkNativeRefusal cond c ks v a) =
-      deeper (line (kw k <~> assign (local LConstraint) (esc (EscIdent c)) <~> kw KThen))
-        ++ deeper (deeper (keysInto ks v a ++ raiseKeys (conditionSqlstate cond) c LKeys))
+      deeper (line (kw k <~> assign (local LocalConstraint) (esc (EscIdent c)) <~> kw KThen))
+        ++ deeper (deeper (keysInto ks v a ++ raiseKeys (conditionSqlstate cond) c LocalKeys))
 stmtLines : PlStmt -> List Line
 stmtLines (PlRun a s c) = adviceLine a ++ runLines s c
 stmtLines (PlUpdateOldNew a u m o p n) =
   let l = lift (BodyUpdate u)
-      col = \x => kw KArray <+> parens (kw KSelect <~> local LC <+> pu PDot <+> ident x <~> kw KFrom <~> local LC) in
+      col = \x => kw KArray <+> parens (kw KSelect <~> local LocalC <+> pu PDot <+> ident x <~> kw KFrom <~> local LocalC) in
   adviceLine a
     ++ line (withLifted l [asC l] <+> kw KSelect <~> commaSep [ident m <~> op OpConcat <~> col o, ident p <~> op OpConcat <~> col n]
       <~> kw KInto <~> commaSep [ident m, ident p] <+> semi)
@@ -1368,21 +1346,21 @@ modeFlag LockShared = kw KFalse
 
 rankArm : LockKey -> Sql
 rankArm (MkLockKey _ m q) =
-  kw KSelect <~> localDot LL LId <~> kw KAs <~> local LId <+> pu PComma <~> modeFlag m <~> kw KAs <~> local LX
-    <~> kw KFrom <~> parens (selectSql q) <~> kw KAs <~> local LL <+> parens (local LId)
+  kw KSelect <~> localDot LocalL LocalId <~> kw KAs <~> local LocalId <+> pu PComma <~> modeFlag m <~> kw KAs <~> local LocalX
+    <~> kw KFrom <~> parens (selectSql q) <~> kw KAs <~> local LocalL <+> parens (local LocalId)
 
 -- Every id once, in its strongest requested mode, in id order alone: one global order whatever the ranks.
 lockLines : LockStatement lockEv dp -> List Line
 lockLines (MkLockStatement [] _ _) = []
 lockLines (MkLockStatement (k :: ks) _ a) =
   adviceLine a
-    ++ line (kw KFor <~> local LLock <~> kw KIn <~> kws [KSelect, KDistinct, KOn] <~> parens (localDot LK LId)
-      <~> commaSep [localDot LK LId, localDot LK LX] <~> kw KFrom
-      <~> parens (sepBy (sp <+> kws [KUnion, KAll] <+> sp) (map rankArm (k :: ks))) <~> kw KAs <~> local LK
-      <~> kws [KOrder, KBy] <~> commaSep [localDot LK LId, localDot LK LX <~> kw KDesc] <~> kw KLoop)
-    ++ deeper (line (kw KIf <~> localDot LLock LX <~> kw KThen
-      <~> kw KPerform <~> catalogFn FnAdvisoryXactLock <+> parens (localDot LLock LId) <+> semi
-      <~> kw KElse <~> kw KPerform <~> catalogFn FnAdvisoryXactLockShared <+> parens (localDot LLock LId) <+> semi
+    ++ line (kw KFor <~> local LocalLock <~> kw KIn <~> kws [KSelect, KDistinct, KOn] <~> parens (localDot LocalK LocalId)
+      <~> commaSep [localDot LocalK LocalId, localDot LocalK LocalX] <~> kw KFrom
+      <~> parens (sepBy (sp <+> kws [KUnion, KAll] <+> sp) (map rankArm (k :: ks))) <~> kw KAs <~> local LocalK
+      <~> kws [KOrder, KBy] <~> commaSep [localDot LocalK LocalId, localDot LocalK LocalX <~> kw KDesc] <~> kw KLoop)
+    ++ deeper (line (kw KIf <~> localDot LocalLock LocalX <~> kw KThen
+      <~> kw KPerform <~> catalogFn FnAdvisoryXactLock <+> parens (localDot LocalLock LocalId) <+> semi
+      <~> kw KElse <~> kw KPerform <~> catalogFn FnAdvisoryXactLockShared <+> parens (localDot LocalLock LocalId) <+> semi
       <~> kws [KEnd, KIf] <+> semi))
     ++ line (kws [KEnd, KLoop] <+> semi)
 
@@ -1418,7 +1396,7 @@ guardLines (MkRowsGuard (a ::: as)) = concatMap (arrayGuard a) (a :: as)
         -- an array of a NOT NULL domain refuses it before comparing anything.
         ++ line (kw KIf <~> cardinality (ident x) <~> op OpNeq <~> cardinality (ident first) <~> op OpOr <~> kw KExists
              <~> parens (kws [KSelect, KFrom] <~> kw KPgCatalog <+> pu PDot <+> kw KUnnest <+> parens (ident x) <~> kw KAs
-                   <~> local LE <+> parens (local LV) <~> kw KWhere <~> localDot LE LV <~> kws [KIs, KNull])
+                   <~> local LocalE <+> parens (local LocalV) <~> kw KWhere <~> localDot LocalE LocalV <~> kws [KIs, KNull])
              <~> kw KThen)
         ++ refuse ++ endIf
 
@@ -1428,10 +1406,10 @@ export
 fnBodySql : FnBody lockEv dp -> Sql
 fnBodySql (MkFnBody ds gs rs lk ss cs res) =
   kw KDeclare <+> nl
-    <+> block (line (local LKeys <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
-      ++ line (local LLock <~> kw KRecord <+> semi) ++ line (local LDiscard <~> kw KBigint <+> semi)
-      ++ (if any isNative ss then line (local LConstraint <~> builtin TText <+> semi) else [])
-      ++ (if any isKeyed ss then line (local LTwice <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi) else [])
+    <+> block (line (local LocalKeys <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
+      ++ line (local LocalLock <~> kw KRecord <+> semi) ++ line (local LocalDiscard <~> kw KBigint <+> semi)
+      ++ (if any isNative ss then line (local LocalConstraint <~> builtin TText <+> semi) else [])
+      ++ (if any isKeyed ss then line (local LocalTwice <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi) else [])
       ++ concatMap declLines ds)
     <+> kw KBegin <+> nl
     <+> block (line (kw KPerform <~> kw KSetConfig
