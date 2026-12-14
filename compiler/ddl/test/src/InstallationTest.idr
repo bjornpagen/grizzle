@@ -7,6 +7,7 @@ import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Encoding.Sha256
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Name
 import Grizzle.Logical.Rel
 import Grizzle.Desc.Interface
@@ -34,15 +35,19 @@ record Project where
 document : QualName
 document = MkQualName (MkSchemaName "Public") "Document"
 
-domain : String -> ScalarTy
-domain s = TyRefinement (MkQualName (MkSchemaName s) "Score")
+-- A published column: its name, its type as spelled, and its type definition's pin.
+col : String -> TypeSpelling -> String -> PublishedColumn
+col n t pin = MkPublishedColumn (Authored (userNameLit n)) t (sha256Utf8 pin)
+
+-- A refinement named by schema `s`, spelled alike under any definition.
+domain : String -> TypeSpelling
+domain s = SpellRefinement (MkQualName (MkSchemaName s) "Score")
 
 -- The demanded columns have a composite primary key in a different order from the canonical heading.
 plain : Project -> RootName -> PublishedRelation
 plain p r =
-  let h = MkHeading [MkAttribute (Authored (userNameLit "id")) TyInt8, MkAttribute (Authored (userNameLit "score")) (domain "Points"),
-                              MkAttribute (Authored (userNameLit "tenant")) TyInt4] Refl
-  in Publish r p.principal p.policy (MkRelRef document h (neSingleton (MkNonEmpty 2 [0])) [])
+  let h = [col "id" SpellInt8 "int8", col "score" (domain "Points") "Points", col "tenant" SpellInt4 "int4"]
+  in Publish r p.principal p.policy (MkPublishedRef document h (neSingleton (MkNonEmpty 2 [0])))
 
 Edge : Type
 Edge = (RootName, RootName)
@@ -76,23 +81,22 @@ checkGraph p owners grants reads = case admit (graph p owners grants reads) of
 
 -- The requested key refers to names. A new column before that key moves its positions. The other two axes change
 -- a required attribute or key order while a second owner continues to offer the original shape.
-data Score = Omitted | Same | DifferentDomain
+data Score = Omitted | Same | DifferentDomain | OtherDefinition
 
 provider : Project -> RootName -> Score -> Bool -> Bool -> Either String PublishedRelation
 provider p c score more reversed =
-  let attrs = (if more then [MkAttribute (Authored (userNameLit "extra")) TyBool] else []) ++
-              [MkAttribute (Authored (userNameLit "id")) TyInt8] ++ column score ++ [MkAttribute (Authored (userNameLit "tenant")) TyInt4]
+  let attrs = (if more then [col "extra" SpellBool "bool"] else []) ++
+              [col "id" SpellInt8 "int8"] ++ column score ++ [col "tenant" SpellInt4 "int4"]
       pos : Nat = if more then 1 else 0
       key = if reversed then MkNonEmpty pos [minus (length attrs) 1]
                         else MkNonEmpty (minus (length attrs) 1) [pos] in
-  case mkHeading attrs of
-    AttributeTwice n => Left (userNameText n)
-    HeadingOk h _ => Right (Publish c p.principal p.policy (MkRelRef document h (neSingleton key) []))
+  Right (Publish c p.principal p.policy (MkPublishedRef document attrs (neSingleton key)))
   where
-    column : Score -> List Attribute
+    column : Score -> List PublishedColumn
     column Omitted = []
-    column Same = [MkAttribute (Authored (userNameLit "score")) (domain "Points")]
-    column DifferentDomain = [MkAttribute (Authored (userNameLit "score")) (domain "Percent")]
+    column Same = [col "score" (domain "Points") "Points"]
+    column DifferentDomain = [col "score" (domain "Percent") "Percent"]
+    column OtherDefinition = [col "score" (domain "Points") "Points, redefined"]
 
 checkChange : Project -> RootName -> RootName -> RootName -> Score -> Bool -> Bool -> Bool
 checkChange p owner reader other score more reversed =
@@ -109,12 +113,14 @@ checkChange p owner reader other score more reversed =
         (Omitted, _, Left (Incompatible _ _ _ (MissingColumn "score"))) => True
         (DifferentDomain, _, Left (Incompatible _ _ _ (ChangedType "score" from to))) =>
           from == domain "Points" && to == domain "Percent"
+        (OtherDefinition, _, Left (Incompatible _ _ _ (ChangedType "score" from to))) =>
+          from == domain "Points" && to == domain "Points"
         (Same, True, Left (Incompatible _ _ _ ChangedKeys)) => True
         (Same, False, Right b) => case (checkTransition a b, checkTransition b a) of
           (Right t, Left (NotAdjacent _ _)) => case readDependencies (after t) of
             [e] => withReadEdge e (\c, o, role, _, h, policy =>
               c.root == reader && o == versionOf changed && role == p.principal &&
-              map (attrNameText . attributeName) h.attributes == ["id", "score", "tenant"] && policy == p.policy)
+              map (attrNameText . columnName) h == ["id", "score", "tenant"] && policy == p.policy)
             _ => False
           _ => False
         _ => False
@@ -246,12 +252,12 @@ sealedPair p b owner reader absent advanced =
   case (generation owner, generation reader, generation absent) of
     (Right source, Right target, Left _) => case (bundleContracts b, source.published, admit [source, target]) of
       ([bound], [offer], Right c) =>
-        let h = MkHeading [MkAttribute (Authored (userNameLit "id")) TyInt4] Refl
+        let h = take 1 (publishedAttributes offer)
             name = MkQualName (MkSchemaName (userNameText owner)) "items"
             requested = Publish reader (userNameLit "visitor") (contractDefinition bound)
-                          (MkRelRef name h (neSingleton (neSingleton 0)) []) in
+                          (MkPublishedRef name h (neSingleton (neSingleton 0))) in
         versionOf source == expected owner && versionOf target == expected reader &&
-        publishedAttributes offer == h.attributes ++ [MkAttribute (Authored (userNameLit "title")) TyInt4] &&
+        map (\c => (attrNameText c.columnName, c.columnType)) (publishedAttributes offer) == [("id", SpellInt4), ("title", SpellInt4)] &&
         null source.reads && null target.published &&
         target.reads == [Reads owner requested] && length (readDependencies c) == 1
       _ => False
@@ -286,7 +292,7 @@ checkInstallations = case (userName "QTI", userName "Metis", userName "Analytics
     assert "every simultaneous read resolves in this candidate and prevents removal of its publisher"
       (all (\grants => all (checkGraph p owners grants) graphs) graphs)
     assert "only the current QTI projection can satisfy Analytics, irrespective of Metis or a retained QTI version"
-      (all id [checkChange p q a m col more rev | col <- [Omitted, Same, DifferentDomain],
+      (all id [checkChange p q a m score more rev | score <- [Omitted, Same, DifferentDomain, OtherDefinition],
            more <- [False, True], rev <- [False, True]])
     assert "one owner per installation, linked successors and permission for the requesting principal"
       (all id [checkIdentity p x y z | x <- owners, y <- owners, z <- owners, x /= y, y /= z, x /= z])

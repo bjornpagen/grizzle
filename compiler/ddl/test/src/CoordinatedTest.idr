@@ -17,6 +17,7 @@ import Grizzle.Check.Codebook
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.PgAxiom
 import Grizzle.Refusal
 import Grizzle.Encoding.Sha256
@@ -44,15 +45,19 @@ Ev = NoBodies
 item : QualName
 item = MkQualName (MkSchemaName "qti") "Item"
 
-wide : Heading
-wide = MkHeading [MkAttribute (Authored (userNameLit "id")) TyInt4, MkAttribute (Authored (userNameLit "label")) TyText] Refl
+-- A published column: its name, its spelling and its type definition's pin.
+col : String -> TypeSpelling -> PublishedColumn
+col n t = MkPublishedColumn (Authored (userNameLit n)) t (sha256Utf8 n)
 
-narrow : Heading
-narrow = MkHeading [MkAttribute (Authored (userNameLit "id")) TyInt4] Refl
+wide : List PublishedColumn
+wide = [col "id" SpellInt4, col "label" SpellText]
+
+narrow : List PublishedColumn
+narrow = [col "id" SpellInt4]
 
 -- The publisher offers `h` to the reader's principal; the reader requires `h`.
-offer : RootName -> UserName -> Heading -> PublishedRelation
-offer reader who h = Publish reader who (sha256Utf8 "visible") (MkRelRef item h (neSingleton (neSingleton 0)) [])
+offer : RootName -> UserName -> List PublishedColumn -> PublishedRelation
+offer reader who h = Publish reader who (sha256Utf8 "visible") (MkPublishedRef item h (neSingleton (neSingleton 0)))
 
 -- The installation contract a test generation serves: one login's member, named.
 serving : String -> InstallationContract
@@ -189,8 +194,8 @@ overlapMatrix pg q a m who =
     projection : RootName -> Bool -> Bool -> PublishedRelation
     projection r withTitle policy =
       Publish r who (sha256Utf8 (show policy))
-        (MkRelRef revision (if withTitle then MkHeading [MkAttribute (Authored (userNameLit "revision")) TyInt4, MkAttribute (Authored (userNameLit "title")) TyText] Refl
-                                         else MkHeading [MkAttribute (Authored (userNameLit "revision")) TyInt4] Refl) (neSingleton (neSingleton 0)) [])
+        (MkPublishedRef revision (if withTitle then [col "revision" SpellInt4, col "title" SpellText] else [col "revision" SpellInt4])
+          (neSingleton (neSingleton 0)))
 
     service : RootName -> String -> InstallationContract
     service r label = singleContract (MkMember (catalogName (spell (LoginRole r who))) (sha256Utf8 label))

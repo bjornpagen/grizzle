@@ -76,9 +76,9 @@ export
 data ReadEdge = Matched Version Version PublishedRelation
 
 export
-withReadEdge : ReadEdge -> ((consumer, publisher : Version) -> (principal : UserName) -> (relation : QualName) -> (heading : Heading)
+withReadEdge : ReadEdge -> ((consumer, publisher : Version) -> (principal : UserName) -> (relation : QualName) -> (columns : List PublishedColumn)
                         -> (definition : Digest) -> a) -> a
-withReadEdge (Matched c p (Publish _ who d (MkRelRef q h _ _))) f = f c p who q h d
+withReadEdge (Matched c p (Publish _ who d (MkPublishedRef q cs _))) f = f c p who q cs d
 
 ||| Both installations can use this name in their own schemas. Reader generations which need the very same view
 ||| share a dependency until the last reader retires. The name is the exact projection and nothing else: the provider,
@@ -86,14 +86,14 @@ withReadEdge (Matched c p (Publish _ who d (MkRelRef q h _ _))) f = f c p who q 
 ||| and the keys. A publisher redeploy that changes none of them keeps the name; a change to any one renames it.
 export
 publicationName : ReadEdge -> ContentName
-publicationName (Matched c p (Publish _ who d (MkRelRef q h keys _))) =
-  contentNameOf $ jsonDigest (digestDomain "grizzle.installation.read.v2" Refl) $
+publicationName (Matched c p (Publish _ who d (MkPublishedRef q cs keys))) =
+  contentNameOf $ jsonDigest (digestDomain "grizzle.installation.read.v3" Refl) $
     JArray [ JString (userNameText p.root)
            , JString (userNameText c.root), JString (userNameText who), JString (digestHex d)
-           , JString (qualNameKey q), JArray (map column h.attributes), JArray (map key (neToList keys)) ]
+           , JString (qualNameKey q), JArray (map column cs), JArray (map key (neToList keys)) ]
   where
-    column : Attribute -> Json
-    column a = JArray [JString (attrNameText a.attributeName), JString (spellingText (spellTy a.attributeTy))]
+    column : PublishedColumn -> Json
+    column a = JArray [JString (attrNameText a.columnName), JString (spellingText a.columnType), JString (digestHex a.columnPin)]
 
     key : NonEmpty Nat -> Json
     key k = JArray (map (JInt . cast) (neToList k))
@@ -244,7 +244,7 @@ Eq Predecessor where
   _ == _ = False
 
 Eq PublishedRelation where
-  Publish r a d (MkRelRef q h ks _) == Publish s b e (MkRelRef p i ls _) =
+  Publish r a d (MkPublishedRef q h ks) == Publish s b e (MkPublishedRef p i ls) =
     r == s && a == b && d == e && q == p && h == i && ks == ls
 
 export
