@@ -498,11 +498,16 @@ export interface SchemaToken<S extends string> extends Decl {
 		slaMillis: number
 	) => LoginRole<S>
 
+	/**
+	 * An MCP endpoint: `resource` is the protected resource its grants are issued for, `{ uri, scopes }`: an https URI
+	 * (else GZ0103), and at least one scope (GZ0101), each once (GZ0104), never `offline_access` (GZ0103).
+	 */
 	readonly mcp: (
 		name: string,
 		title: string,
 		loginRole: LoginRole<S>,
 		principal: Principal<S>,
+		resource: { readonly uri: string; readonly scopes: ReadonlyArray<string> },
 		description: string,
 		apps: "reads" | "readsAndWrites",
 		tools: ReadonlyArray<Tool<S>>,
@@ -1293,9 +1298,38 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 				)
 			}
 		},
-		mcp: (n, title, loginRole, principal, description, apps, tools, resources) => {
+		mcp: (n, title, loginRole, principal, resource, description, apps, tools, resources) => {
 			const span = here()
 			const ts = nonEmptyOf(tools)
+			const scopes = nonEmptyOf(resource.scopes)
+			const resourceRefusals = [
+				...refusedWhen(
+					!URL.canParse(resource.uri) || !resource.uri.startsWith("https://"),
+					"GZ0103",
+					span,
+					`MCP endpoint ${n}'s resource ${JSON.stringify(resource.uri)} is no https URI`
+				),
+				...refusedWhen(
+					scopes.kind === "empty",
+					"GZ0101",
+					span,
+					`MCP endpoint ${n}'s resource needs at least one scope`
+				),
+				...resource.scopes.flatMap((scope, i) => [
+					...refusedWhen(
+						scope === "offline_access",
+						"GZ0103",
+						span,
+						`MCP endpoint ${n}'s resource asks offline_access: a grant to an endpoint is no refresh grant`
+					),
+					...refusedWhen(
+						resource.scopes.some((o, j) => j < i && o === scope),
+						"GZ0104",
+						span,
+						`MCP endpoint ${n}'s resource lists the scope ${JSON.stringify(scope)} twice`
+					)
+				])
+			]
 			const confirmRefusals = tools.flatMap((t) => {
 				const fields = t.confirm.kind === "elicit" ? t.confirm.fields : []
 				return [
@@ -1340,9 +1374,10 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 							span,
 							`MCP endpoint ${n} needs at least one tool`
 						),
+						...resourceRefusals,
 						...confirmRefusals
 					],
-					ts.kind === "nonEmpty"
+					ts.kind === "nonEmpty" && scopes.kind === "nonEmpty"
 						? lowers((l) => {
 								const tool = (t: Tool<S>): D.Tool => ({
 									program: l.ref(t.program),
@@ -1360,6 +1395,7 @@ const builtSchema = <S extends string>(name: S, info: SchemaInfo): SchemaToken<S
 											title,
 											loginRole: l.ref(loginRole),
 											principal: l.ref(principal),
+											resource: { uri: resource.uri, scopes: scopes.items },
 											description,
 											apps,
 											tools: [tool(first), ...rest.map(tool)],

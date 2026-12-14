@@ -396,6 +396,7 @@ const schema = rec({
 				title: str,
 				loginRole: str,
 				principal: str,
+				resource: rec({ uri: str, scopes: set1(str) }),
 				description: str,
 				apps: oneOf(["reads", "readsAndWrites"]),
 				tools: set1(

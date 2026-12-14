@@ -911,8 +911,9 @@ export interface LoginRole {
 }
 
 /**
- * An endpoint serving one principal under one login role: an MCP endpoint (its title, description, tools and resources;
- * under `apps: "reads"`, an app-visible tool whose program writes is refused), or HTTP routes.
+ * An endpoint serving one principal under one login role: an MCP endpoint (its title, the protected resource its
+ * callers' grants are issued for, its description, tools and resources; under `apps: "reads"`, an app-visible tool
+ * whose program writes is refused), or HTTP routes.
  */
 export type Endpoint =
 	| {
@@ -921,6 +922,7 @@ export type Endpoint =
 			readonly title: string
 			readonly loginRole: string
 			readonly principal: string
+			readonly resource: ProtectedResource
 			readonly description: string
 			readonly apps: "reads" | "readsAndWrites"
 			readonly tools: NonEmpty<Tool>
@@ -933,6 +935,17 @@ export type Endpoint =
 			readonly principal: string
 			readonly routes: NonEmpty<Route>
 	  }
+
+/**
+ * The OAuth protected resource an MCP endpoint is: `uri`, its canonical resource URI, an https URI, which Clerk issues
+ * the endpoint's grants for (their audience); and `scopes`, the scope tokens a grant for it carries, at least one, each
+ * once (a set), never `offline_access` (a grant to the endpoint is no refresh grant). The authorization server that
+ * issues them is the deployment's, not the description's.
+ */
+export interface ProtectedResource {
+	readonly uri: string
+	readonly scopes: NonEmpty<string>
+}
 
 /** An MCP tool: a program of the endpoint's principal, and the view it shows (an MCP App resource), or none. A set. */
 export interface Tool {

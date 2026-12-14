@@ -140,6 +140,7 @@ export const QtiMcp = Qti.mcp(
 	"QTI items",
 	Web,
 	Author,
+	{ uri: "https://qti.example.com/mcp", scopes: ["items:read", "items:align"] },
 	"Find QTI items by standard and align your own items.",
 	"readsAndWrites",
 	[

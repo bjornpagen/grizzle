@@ -131,6 +131,7 @@ export type SpanCase =
 	| "a gate and a primary key expected"
 	| "a second root layer"
 	| "an insert-only relation under a lock group"
+	| "an MCP endpoint's resource of no https URI"
 
 export const spanCases: Gen<SpanCase> = (s) =>
 	s.draw(
@@ -147,7 +148,8 @@ export const spanCases: Gen<SpanCase> = (s) =>
 			"a relation parameter of patterns",
 			"a gate and a primary key expected",
 			"a second root layer",
-			"an insert-only relation under a lock group"
+			"an insert-only relation under a lock group",
+			"an MCP endpoint's resource of no https URI"
 		] as const)
 	)
 
@@ -164,6 +166,13 @@ const Seen = S.derived("Seen", { sitting: g.int8 }, ["sitting"], (d) => {
 })
 
 const Sitting = S.lockGroup("Sitting", { sitting: g.int8 }, "any", "keyed")
+
+const thingIds = S.query("thingIds", (q) => {
+	const t = q.atom(Thing)
+	return { id: t.id }
+})
+const Reader = S.principal("reader", [], [thingIds], [], [], [], [])
+const ReaderLogin = S.loginRole("reader", [Reader], 2, 1_000)
 
 const StaffRole = S.enumeration("StaffRole", ["admin", "editor"])
 const open = S.gate("open", () => g.eq(g.integer(1n), g.integer(1n)))
@@ -204,6 +213,18 @@ const builds: Readonly<Record<SpanCase, () => unknown>> = {
 			{ target: Thing, arm: "exists" }
 		]),
 	"a second root layer": () => g.schema("SpanSecond").enumeration("Lone", ["one"]),
+	"an MCP endpoint's resource of no https URI": () =>
+		S.mcp(
+			"probe",
+			"Probe",
+			ReaderLogin,
+			Reader,
+			{ uri: "http://probe.example.com/mcp", scopes: ["things:read"] },
+			"Things by id.",
+			"reads",
+			[g.tool(thingIds, "Things", g.unconfirmed, g.noView)],
+			[]
+		),
 	"an insert-only relation under a lock group": () =>
 		S.relation(Sitting, "Answer", { sitting: g.int8, n: g.int8 }, ["sitting", "n"]),
 	"an import of no installation key": () =>
@@ -226,7 +247,8 @@ const marks: Readonly<Record<SpanCase, string>> = {
 	"a relation parameter of patterns": 'q.relationParam("filters"',
 	"a gate and a primary key expected": 'S.updateProgram("addThing"',
 	"a second root layer": 'g.schema("SpanSecond")',
-	"an insert-only relation under a lock group": 'S.relation(Sitting, "Answer"'
+	"an insert-only relation under a lock group": 'S.relation(Sitting, "Answer"',
+	"an MCP endpoint's resource of no https URI": "S.mcp("
 }
 
 const probes: ReadonlyArray<ModuleExport> = [
@@ -235,6 +257,9 @@ const probes: ReadonlyArray<ModuleExport> = [
 	{ module: here, export: "Wide", value: Wide },
 	{ module: here, export: "open", value: open },
 	{ module: here, export: "Sitting", value: Sitting },
+	{ module: here, export: "thingIds", value: thingIds },
+	{ module: here, export: "Reader", value: Reader },
+	{ module: here, export: "ReaderLogin", value: ReaderLogin },
 	{ module: here, export: "StaffRole", value: StaffRole },
 	{ module: here, export: "issued", value: issued },
 	{ module: here, export: "Seen", value: Seen },
@@ -280,7 +305,8 @@ export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
 			case "a binding naming no field":
 			case "a call missing an argument":
 			case "an import of no installation key":
-			case "a membership role of no value": {
+			case "a membership role of no value":
+			case "an MCP endpoint's resource of no https URI": {
 				const described = descOf(
 					installationKey("qti"),
 					repoRoot,

@@ -69,7 +69,8 @@ export const aValuesSpanIsTheLineOfTheCallThatBuiltItAndAMalformedValueIsRefused
 			"a relation parameter of patterns",
 			"a gate and a primary key expected",
 			"a second root layer",
-			"an insert-only relation under a lock group"
+			"an insert-only relation under a lock group",
+			"an MCP endpoint's resource of no https URI"
 		] satisfies ReadonlyArray<Reached<SpanCase>>,
 		check: (_, c) => (kind) => spansAreTheCallsLines(kind, c),
 		oracle: { kind: "specification", name: "the fixture's own source lines, read from the file" },
