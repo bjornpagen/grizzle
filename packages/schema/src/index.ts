@@ -72,6 +72,7 @@ export {
 	principal,
 	psqlLogin,
 	query,
+	queryNonEmpty,
 	queryOne,
 	readPolicy,
 	snapshot,
@@ -132,6 +133,7 @@ export {
 	desc,
 	keyset,
 	many,
+	nonEmpty,
 	one,
 	positioned,
 	relationParam

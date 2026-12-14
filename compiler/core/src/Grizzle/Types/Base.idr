@@ -627,15 +627,19 @@ updatable : WriteMode -> Bool
 updatable Mutable = True
 updatable _ = False
 
-||| How many rows a nested relation or a query yields: exactly one, or any number.
+||| How many rows a nested relation or a query yields: exactly one, at least one, or any number. One and at least one
+||| are proved where the read is compiled (an existence chain of inclusions, and keys for at most one), never checked
+||| when it runs.
 public export
 data Cardinality : Type where
   One : Cardinality
+  AtLeastOne : Cardinality
   Many : Cardinality
 
 export
 eqCardinality : Cardinality -> Cardinality -> Bool
 eqCardinality One One = True
+eqCardinality AtLeastOne AtLeastOne = True
 eqCardinality Many Many = True
 eqCardinality _ _ = False
 

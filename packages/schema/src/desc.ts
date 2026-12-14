@@ -64,7 +64,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 27
+export const descVersion = 28
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -831,7 +831,7 @@ export type RelationExpr =
 			readonly kind: "nest"
 			readonly input: RelationExpr
 			readonly name: string
-			readonly cardinality: "many" | "one"
+			readonly cardinality: Cardinality
 			readonly child: RelationExpr
 	  }
 	| { readonly kind: "order"; readonly input: RelationExpr; readonly by: NonEmpty<Ordering> }
@@ -849,10 +849,19 @@ export type RelationExpr =
 			readonly form: "keyset" | "bidirectional" | "positioned"
 	  }
 
-/** A query: `many` tuples, or exactly `one` (a call finding none is refused NotFound unless the engine proves one exists). */
+/**
+ * How many tuples a read answers: `many`, any number; `nonEmpty`, at least one; `one`, exactly one. `nonEmpty` and
+ * `one` are proved where the read is compiled, never checked when it runs: at least one by a chain of inclusion laws
+ * from a driver row whose existence the call's own structure premises (a den task's input row) to every atom the
+ * read reads, and at most one by keys its parameters and the driver bind. A read not so proved is refused.
+ */
+export const cardinalities = ["many", "nonEmpty", "one"] as const
+export type Cardinality = (typeof cardinalities)[number]
+
+/** A query: its tuples of its cardinality. */
 export interface Query {
 	readonly name: string
-	readonly cardinality: "many" | "one"
+	readonly cardinality: Cardinality
 	readonly params: ReadonlyArray<Param>
 	readonly body: RelationExpr
 	/** Predicates over the caller's claims and literals every call meets before the read runs, else it is refused (NotPermitted), never answered fewer rows; none for a read every bound caller may make. */
@@ -862,12 +871,23 @@ export interface Query {
 	 * every row the query states it pays. A whole read of a relation this set does not name is refused (GZ0307).
 	 */
 	readonly scans: ReadonlyArray<string>
+	/** What the call itself guarantees exists (Premise). */
+	readonly premise: Premise
 }
+
+/**
+ * What a call guarantees exists, the premise a read's proof of at least one row rests on: nothing (every parameter is
+ * the caller's), or a row of `relation` the call holds, read by the query's atom 0 at its key, which its parameters
+ * bind (a den task's read, inside the transaction holding its task's claim). Only den's lowering states one.
+ */
+export type Premise =
+	| { readonly kind: "none" }
+	| { readonly kind: "held"; readonly relation: string }
 
 /** One body of a snapshot: its field of the snapshot's result, its cardinality and its read over the snapshot's parameters. */
 export interface SnapshotBody {
 	readonly name: string
-	readonly cardinality: "many" | "one"
+	readonly cardinality: Cardinality
 	readonly body: RelationExpr
 }
 

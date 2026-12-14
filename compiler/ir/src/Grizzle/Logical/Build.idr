@@ -538,7 +538,7 @@ mutual
 
   kidsKey : RosterSpell r -> Children {r} renv ctx cs -> List String
   kidsKey sp NoChildren = ["."]
-  kidsKey sp (Child n c p ks) = "," :: tk n :: (case c of { One => "1"; Many => "*" }) :: planKey sp p ++ kidsKey sp ks
+  kidsKey sp (Child n c p ks) = "," :: tk n :: (case c of { One => "1"; AtLeastOne => "+"; Many => "*" }) :: planKey sp p ++ kidsKey sp ks
 
 paramKey : RosterSpell r -> (ParamSpec r) -> List String
 paramKey sp (ScalarParam n t) = ["s", tk n, tk (spellingText (spellIn sp t))]
@@ -581,7 +581,7 @@ pathKey (MkDeclPath k q) = nk (cast (declKindIndex k)) ++ tk (qualNameKey q)
 
 readKey : RosterSpell r -> String -> (ReadIR r) -> List String
 readKey sp tag (MkReadIR p _ card ps _ plan pg gs _) =
-  tag :: pathKey p :: (case card of { One => "1"; Many => "*" }) :: nk (length ps) :: concatMap (paramKey sp) ps
+  tag :: pathKey p :: (case card of { One => "1"; AtLeastOne => "+"; Many => "*" }) :: nk (length ps) :: concatMap (paramKey sp) ps
   ++ planKey sp plan ++ pageKey pg
   -- an ungated read's key is its key before gates existed, so its digest stands
   ++ (case gs of { [] => []; (_ :: _) => "g" :: nk (length gs) :: map (tk . exprSpelling sp) gs })

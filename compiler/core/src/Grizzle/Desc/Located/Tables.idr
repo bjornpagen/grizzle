@@ -107,6 +107,7 @@ data Outer
   | OExclusive
   | OWindow
   | OPrecondition
+  | OPremise
   | ORoot
   | OEdge
   | OFlowResource
@@ -204,6 +205,7 @@ OuterTy ORootSource = RootSourceDesc
 OuterTy OExclusive = ExclusiveDesc
 OuterTy OWindow = WindowDesc
 OuterTy OPrecondition = PreconditionDesc
+OuterTy OPremise = PremiseDesc
 OuterTy ORoot = RootDesc
 OuterTy OEdge = EdgeDesc
 OuterTy OFlowResource = FlowResourceDesc
@@ -301,6 +303,7 @@ OuterArms ORootSource = [[], [NonEmpty FlowAttributeDesc, Name]]
 OuterArms OExclusive = [[], [Contended, ExprDesc]]
 OuterArms OWindow = [[], [SafeInt, SafeInt]]
 OuterArms OPrecondition = [[], [NonEmpty Name]]
+OuterArms OPremise = [[Name], []]
 OuterArms ORoot = rootObj.arms
 OuterArms OEdge = edgeObj.arms
 OuterArms OFlowResource = flowResourceObj.arms
@@ -398,6 +401,7 @@ outerShape ORootSource = Sum rootSourceArms
 outerShape OExclusive = Sum exclusiveArms
 outerShape OWindow = Sum windowArms
 outerShape OPrecondition = Sum preconditionArms
+outerShape OPremise = Sum premiseArms
 outerShape ORoot = rootObj.shape
 outerShape OEdge = edgeObj.shape
 outerShape OFlowResource = flowResourceObj.shape
@@ -633,12 +637,13 @@ outerSteps OParamType FZ FZ = \[t] => paramScalarType {t}
 outerSteps OParamType (FS FZ) FZ = \[h] => paramRelationHeading {h}
 outerSteps OParam FZ FZ = \[n, t] => paramNameAt {p = MkParam n t}
 outerSteps OParam FZ (FS FZ) = \[n, t] => paramTypeAt {p = MkParam n t}
-outerSteps OQuery FZ FZ = \[b, c, g, n, ps, sc] => queryBody {q = MkQuery n c ps b g sc}
-outerSteps OQuery FZ (FS FZ) = \[b, c, g, n, ps, sc] => queryCardinality {q = MkQuery n c ps b g sc}
-outerSteps OQuery FZ (FS (FS FZ)) = \[b, c, g, n, ps, sc] => queryGates {q = MkQuery n c ps b g sc}
-outerSteps OQuery FZ (FS (FS (FS FZ))) = \[b, c, g, n, ps, sc] => queryName {q = MkQuery n c ps b g sc}
-outerSteps OQuery FZ (FS (FS (FS (FS FZ)))) = \[b, c, g, n, ps, sc] => queryParams {q = MkQuery n c ps b g sc}
-outerSteps OQuery FZ (FS (FS (FS (FS (FS FZ))))) = \[b, c, g, n, ps, sc] => queryScans {q = MkQuery n c ps b g sc}
+outerSteps OQuery FZ FZ = \[b, c, g, n, ps, pr, sc] => queryBody {q = MkQuery n c ps b g sc pr}
+outerSteps OQuery FZ (FS FZ) = \[b, c, g, n, ps, pr, sc] => queryCardinality {q = MkQuery n c ps b g sc pr}
+outerSteps OQuery FZ (FS (FS FZ)) = \[b, c, g, n, ps, pr, sc] => queryGates {q = MkQuery n c ps b g sc pr}
+outerSteps OQuery FZ (FS (FS (FS FZ))) = \[b, c, g, n, ps, pr, sc] => queryName {q = MkQuery n c ps b g sc pr}
+outerSteps OQuery FZ (FS (FS (FS (FS FZ)))) = \[b, c, g, n, ps, pr, sc] => queryParams {q = MkQuery n c ps b g sc pr}
+outerSteps OQuery FZ (FS (FS (FS (FS (FS FZ))))) = \[b, c, g, n, ps, pr, sc] => queryPremise {q = MkQuery n c ps b g sc pr}
+outerSteps OQuery FZ (FS (FS (FS (FS (FS (FS FZ)))))) = \[b, c, g, n, ps, pr, sc] => queryScans {q = MkQuery n c ps b g sc pr}
 outerSteps OSnapshotBody FZ FZ = \[b0, c, n] => snapshotBodyRelation {b = MkSnapshotBody n c b0}
 outerSteps OSnapshotBody FZ (FS FZ) = \[b0, c, n] => snapshotBodyCardinality {b = MkSnapshotBody n c b0}
 outerSteps OSnapshotBody FZ (FS (FS FZ)) = \[b0, c, n] => snapshotBodyName {b = MkSnapshotBody n c b0}
@@ -900,6 +905,7 @@ outerSteps OExclusive (FS FZ) (FS FZ) = \[c, k] => exclusiveKey {c} {k}
 outerSteps OWindow (FS FZ) FZ = \[c, o] => windowUtcHoursCloses {c} {o}
 outerSteps OWindow (FS FZ) (FS FZ) = \[c, o] => windowUtcHoursOpens {c} {o}
 outerSteps OPrecondition (FS FZ) FZ = \[fs] => preconditionIdleFlows {fs}
+outerSteps OPremise FZ FZ = \[r] => premiseHeldRelation {r}
 outerSteps ORoot FZ FZ = \[e, f, i, n, p, s, st, t, w] => rootExclusive {r = MkRoot n t s i st f e w p}
 outerSteps ORoot FZ (FS FZ) = \[e, f, i, n, p, s, st, t, w] => rootFinish {r = MkRoot n t s i st f e w p}
 outerSteps ORoot FZ (FS (FS FZ)) = \[e, f, i, n, p, s, st, t, w] => rootInput {r = MkRoot n t s i st f e w p}
@@ -1007,6 +1013,7 @@ outerSteps OExclusive FZ FZ impossible
 outerSteps OPolicyTuples FZ FZ impossible
 outerSteps OPositionOrder FZ FZ impossible
 outerSteps OPrecondition FZ FZ impossible
+outerSteps OPremise (FS FZ) FZ impossible
 outerSteps ORetention FZ FZ impossible
 outerSteps ORootSource FZ FZ impossible
 outerSteps OSequenceWriting FZ FZ impossible
@@ -1031,7 +1038,7 @@ outerReach OSumArm = ((), ((OCheck ** Refl), ((), ())))
 outerReach OSumType = ((OSumArm ** Refl), ((), ((), ())))
 outerReach OParamType = (((), ()), ((), ()))
 outerReach OParam = ((), ((OParamType ** Refl), ()))
-outerReach OQuery = ((), ((), ((), ((), ((OParam ** Refl), ((), ()))))))
+outerReach OQuery = ((), ((), ((), ((), ((OParam ** Refl), ((OPremise ** Refl), ((), ())))))))
 outerReach OSnapshotBody = ((), ((), ((), ())))
 outerReach OSnapshot = ((OSnapshotBody ** Refl), ((), ((OParam ** Refl), ())))
 outerReach OClocking = ((), ((), ()))
@@ -1108,6 +1115,7 @@ outerReach ORootSource = ((), ((OFlowAttribute ** Refl), ((), ())))
 outerReach OExclusive = ((), ((), ((), ())))
 outerReach OWindow = ((), ((), ((), ())))
 outerReach OPrecondition = ((), ((), ()))
+outerReach OPremise = (((), ()), ())
 outerReach ORoot = ((OExclusive ** Refl), ((OFinish ** Refl), ((OPayload ** Refl), ((), ((OPrecondition ** Refl), ((ORootSource ** Refl), ((), ((OTrigger ** Refl), ((OWindow ** Refl), ())))))))))
 outerReach OEdge = ((), ((), ((), ((), ()))))
 outerReach OFlowResource = ((), ((), ()))

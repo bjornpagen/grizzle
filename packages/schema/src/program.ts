@@ -254,7 +254,8 @@ const queryScanned = <N extends string>(
 								params: params.lower(l),
 								body,
 								gates: [],
-								scans: scans.map((r) => l.ref(r))
+								scans: scans.map((r) => l.ref(r)),
+								premise: { kind: "none" }
 							},
 							span
 						)
@@ -326,7 +327,11 @@ const queryScanned = <N extends string>(
 export const query = <N extends string>(name: string, layer: ReadLayer<N>): QueryStart<N> =>
 	queryStart(name, layer, "many")
 
-/** A read of exactly one tuple: a call finding none is refused NotFound unless the engine proves one exists. */
+/** A read of at least one tuple, proved where it is compiled (desc.ts Cardinality), else refused. */
+export const queryNonEmpty = <N extends string>(name: string, layer: ReadLayer<N>): QueryStart<N> =>
+	queryStart(name, layer, "nonEmpty")
+
+/** A read of exactly one tuple, proved where it is compiled (desc.ts Cardinality), else refused. */
 export const queryOne = <N extends string>(name: string, layer: ReadLayer<N>): QueryStart<N> =>
 	queryStart(name, layer, "one")
 

@@ -597,6 +597,7 @@ public export
 cardinalityText : Cardinality -> String
 cardinalityText Many = "many"
 cardinalityText One = "one"
+cardinalityText AtLeastOne = "nonEmpty"
 
 public export
 data AggregateFn = AggregateSum | AggregateMean | AggregateMin | AggregateMax
@@ -919,6 +920,15 @@ record ParamDesc where
   name : Name
   type : ParamTypeDesc
 
+||| What a call itself guarantees exists, the premise a read's proof of at least one row rests on: nothing (every
+||| parameter is the caller's, so no row is known to exist), or a row of `relation` the call holds, read by the
+||| query's atom 0 at its key, which the query's parameters bind (a den task's read runs inside the transaction holding
+||| its task's claim, so the task's input row exists in that snapshot). Only den's lowering states one.
+public export
+data PremiseDesc : Type where
+  PremiseNone : PremiseDesc
+  PremiseHeld : (relation : Name) -> PremiseDesc
+
 public export
 record QueryDesc where
   constructor MkQuery
@@ -934,6 +944,8 @@ record QueryDesc where
   ||| of every row the query states it pays. A read of a relation binding no column that this set does not name is
   ||| refused (UndeclaredScan).
   scans : List Name
+  ||| What the call guarantees exists (PremiseDesc).
+  premise : PremiseDesc
 
 ||| One body of a snapshot: its name (its field of the snapshot's result), its cardinality and its read, any relation
 ||| expression a query's body may be, over the snapshot's parameters.
@@ -2112,7 +2124,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 27
+formatVersion = 28
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

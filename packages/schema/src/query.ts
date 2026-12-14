@@ -212,11 +212,12 @@ const outerOf = <Tags extends object>(tags: Tags, owner: object): Outer<Tags> =>
 		)
 	)
 
-/** A nested relation's cardinality: every child tuple (`g.many`), or exactly one (`g.one`). */
+/** A nested relation's cardinality: every child tuple (`g.many`), at least one (`g.nonEmpty`), or exactly one (`g.one`). */
 export interface Cardinality {
-	readonly cardinality: "many" | "one"
+	readonly cardinality: D.Cardinality
 }
 export const many: Cardinality = { cardinality: "many" }
+export const nonEmpty: Cardinality = { cardinality: "nonEmpty" }
 export const one: Cardinality = { cardinality: "one" }
 
 /** An ordering term: an attribute of the result, ascending or descending. */

@@ -33,9 +33,12 @@ headingOf at t q = case q.body of
 
 ||| A read's atoms, parameters and the query's atom index over the task's input: its input row at the call's root and
 ||| task (atom 0, so the query is atom 1), or nothing for a task of no input field.
-inputAtoms : NodeInput o v -> (List AtomDesc, List ParamDesc, SafeNat)
-inputAtoms (HasInput i) = ([inputAtom i (param PRoot) (param PTask)], [typed sha256 PRoot, typed sha256 PTask], safeNat 1)
-inputAtoms NoInput = ([], [], safeNat 0)
+-- The read's input atom, its parameters, the app query's atom index, and the premise the call states: a task with an
+-- input reads its input row (atom 0) at its (root, task) key, a row the claimed task's call holds.
+inputAtoms : NodeInput o v -> (List AtomDesc, List ParamDesc, SafeNat, PremiseDesc)
+inputAtoms (HasInput i) =
+  ([inputAtom i (param PRoot) (param PTask)], [typed sha256 PRoot, typed sha256 PTask], safeNat 1, PremiseHeld i.relation)
+inputAtoms NoInput = ([], [], safeNat 0, PremiseNone)
 
 ||| One read of task kind `t`, as a query of den's.
 readQuery : JsonPath -> Name -> (s : FlowSigs) -> Fin s.nTasks -> List QueryDesc -> NodeInput o v -> Read -> Outcome QueryDesc
@@ -44,12 +47,12 @@ readQuery at stem s i app input r = let t = taskAt s i in case findFirst (\q => 
   Found q => headingOf at t.name q `andThen` \heading =>
     mintComposed at stem s (ReadQuery i r.name) `andThen` \name =>
     let args = map (\b => MkArgument b.field (lowerProj readLeaf b.value)) r.binds
-        (atoms, params, qAt) = inputAtoms input
+        (atoms, params, qAt, premise) = inputAtoms input
         rule = MkRule (atoms ++ [MkAtom (SourceQuery r.query args []) []]) []
                  (neMap (\a => MkProjected a (HeadTerm (ExprAttribute qAt a))) heading) in
     case (atoms, any (\b => anyLeaf readsInput b.value) r.binds) of
       ([], True) => Internal (MkIce InDenLower (Missed (LookupMember MField (SubjectNode at))))
-      _ => Done (MkQuery name Many params (RelRules (MkNonEmpty rule [])) [] [])
+      _ => Done (MkQuery name Many params (RelRules (MkNonEmpty rule [])) [] [] premise)
   where
     readsInput : Leaf False NoElement -> Bool
     readsInput (FromInput _) = True

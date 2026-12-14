@@ -575,7 +575,8 @@ export const importLogins = (
 										(a, b) => canonicalText(a) === canonicalText(b)
 									),
 									// v1 declared no scan: Next refuses a whole read until its author binds a key or declares it
-									scans: []
+									scans: [],
+									premise: { kind: "none" }
 								},
 								reads: translated.reads
 							})

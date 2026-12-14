@@ -1957,9 +1957,9 @@ readBuilt c nt qs p at params' readAt bodyAt n card body gates scans' =
 ||| A query program of s, checked and built in one walk: its declared scans, its parameters at their nodes, and its
 ||| body (any relation expression) built under the parameters, its gates checked beside it (readBuilt).
 queryProgram : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> DeclPath -> JsonPath -> QueryDesc -> Outcome (BuiltRead (rosterOf (envOf c)))
-queryProgram c nt qs p at (MkQuery n card params body gates scans) =
+queryProgram c nt qs p at (MkQuery n card params body gates scans premise) =
   andThen (scansAt c nt at scans) $ \scans' =>
-  let cardinality = gate (at ++ [AtKey "cardinality"]) (case card of { One => False; Many => True }) QueryOfExactlyOne
+  let cardinality = gate (at ++ [AtKey "cardinality"]) (case card of { Many => True; _ => False }) QueryOfExactlyOne
       ps = programParams c nt (layerOf p) at params in
   closeWith (cardinality <+> gathered ps) (andThen ps (\params' => readBuilt c nt qs p at params' at [AtKey "body"] n card body gates scans'))
 
@@ -1973,7 +1973,7 @@ snapshotProgram : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -
 snapshotProgram c nt qs p at (MkSnapshot _ params bodies@(MkNonEmpty b0 bs)) =
   let indexedBodies = indexed (neToList bodies)
       bodyAt = \j => at ++ [AtKey "bodies", AtIndex j]
-      cardinalities = concatMap (\(j, b) => gate (bodyAt j ++ [AtKey "cardinality"]) (case b.cardinality of { One => False; Many => True }) QueryOfExactlyOne) indexedBodies
+      cardinalities = concatMap (\(j, b) => gate (bodyAt j ++ [AtKey "cardinality"]) (case b.cardinality of { Many => True; _ => False }) QueryOfExactlyOne) indexedBodies
       twice = map (\j => refuseAt (bodyAt j ++ [AtKey "name"]) (NotImplemented SnapshotBodiesOfOneName)) (repeatedNames (map (.name.text) (neToList bodies)))
       ps = programParams c nt (layerOf p) at params in
   closeWith (cardinalities <+> gathered ps <+> refusing twice) (andThen ps (\params' =>

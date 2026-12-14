@@ -485,7 +485,8 @@ type Gate =
 const gappedAtom: AtomSource = { source: { kind: "relation", name: "" }, heading: "" }
 
 /** Whether a match takes an atom of the v2 rule (a gapped one holds its place; a gate and the context take none). */
-const takesAtom = (r: Reading): boolean => r.kind === "atom" || r.kind === "builtin" || r.kind === "gapped"
+const takesAtom = (r: Reading): boolean =>
+	r.kind === "atom" || r.kind === "builtin" || r.kind === "gapped"
 
 const builtinText: Type = { kind: "text", patterns: [], bytes: { kind: "unbounded" } }
 const builtinPlace: Type = { kind: "int8" }
@@ -1441,7 +1442,8 @@ export const importDesc = (shared: Json): Imported => {
 					body: rules.body,
 					gates: [],
 					// v1 declared no scan: a whole read the import carries is refused by Next until its author binds a key or declares it
-					scans: []
+					scans: [],
+					premise: { kind: "none" }
 				},
 				reads: rules.reads
 			})

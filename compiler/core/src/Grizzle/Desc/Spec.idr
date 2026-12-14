@@ -173,10 +173,11 @@ pageFormWords = MkWords [PageKeyset, PageBidirectional, PagePositioned] pageForm
 ||| Cardinality's words.
 public export
 cardinalityWords : Words Cardinality
-cardinalityWords = MkWords [Many, One] cardinalityText rt
+cardinalityWords = MkWords [Many, AtLeastOne, One] cardinalityText rt
   where
-    0 rt : (x : Cardinality) -> findWord cardinalityText [Many, One] (cardinalityText x) = Found x
+    0 rt : (x : Cardinality) -> findWord cardinalityText [Many, AtLeastOne, One] (cardinalityText x) = Found x
     rt Many = Refl
+    rt AtLeastOne = Refl
     rt One = Refl
 
 ||| Disclosure's words.
@@ -1311,12 +1312,32 @@ paramObj =
     (\[n, t] => MkParam n t) (\(MkParam n t) => [n, t]) (\[_, _] => Refl) (\(MkParam _ _) => Refl) Refl
 
 public export
+premiseArms : Arms Outer PremiseDesc [[Name], []]
+premiseArms = ACons (arm "held" (kind $ member "relation" nameS none) (\[r] => PremiseHeld r))
+            $ ALast (arm "none" (kind none) (\[] => PremiseNone))
+  -- (arms in their order of `kind`: held, none)
+
+public export
+premiseFrom : PremiseDesc -> Choice [[Name], []]
+premiseFrom (PremiseHeld r) = Here [r]
+premiseFrom PremiseNone = There (Here [])
+
+0 premiseInj : (c : Choice [[Name], []]) -> premiseFrom (injectArms premiseArms c) = c
+premiseInj (Here [_]) = Refl
+premiseInj (There (Here [])) = Refl
+
+0 premiseCovers : (x : PremiseDesc) -> injectArms premiseArms (premiseFrom x) = x
+premiseCovers (PremiseHeld _) = Refl
+premiseCovers PremiseNone = Refl
+
+public export
 queryObj : Obj QueryDesc
 queryObj =
   recordObj (member "body" (knot KRelation) $ member "cardinality" (word cardinalityWords) $ member "gates" (setOf (knot KExpr)) $
-             member "name" nameS $ member "params" (setOf (obj paramObj)) $ member "scans" (setOf nameS) none)
-    (\[b, c, g, n, ps, sc] => MkQuery n c ps b g sc) (\(MkQuery n c ps b g sc) => [b, c, g, n, ps, sc]) (\[_, _, _, _, _, _] => Refl)
-    (\(MkQuery _ _ _ _ _ _) => Refl) Refl
+             member "name" nameS $ member "params" (setOf (obj paramObj)) $
+             member "premise" (obj (sumObj premiseArms premiseFrom premiseInj premiseCovers Refl)) $ member "scans" (setOf nameS) none)
+    (\[b, c, g, n, ps, pr, sc] => MkQuery n c ps b g sc pr) (\(MkQuery n c ps b g sc pr) => [b, c, g, n, ps, pr, sc])
+    (\[_, _, _, _, _, _, _] => Refl) (\(MkQuery _ _ _ _ _ _ _) => Refl) Refl
 
 public export
 snapshotBodyObj : Obj SnapshotBodyDesc

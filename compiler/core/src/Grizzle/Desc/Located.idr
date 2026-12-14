@@ -1346,6 +1346,7 @@ export Encoded SumTypeDesc where encoding = encodeOut encodeKnot (SObj sumTypeOb
 export Encoded ParamTypeDesc where encoding x = encodeChoice encodeKnot (Sum paramTypeArms) (paramTypeFrom x)
 export Encoded ParamDesc where encoding = encodeOut encodeKnot (SObj paramObj)
 export Encoded QueryDesc where encoding = encodeOut encodeKnot (SObj queryObj)
+export Encoded PremiseDesc where encoding x = encodeChoice encodeKnot (Sum premiseArms) (premiseFrom x)
 export Encoded SnapshotBodyDesc where encoding = encodeOut encodeKnot (SObj snapshotBodyObj)
 export Encoded SnapshotDesc where encoding = encodeOut encodeKnot (SObj snapshotObj)
 
@@ -1705,35 +1706,45 @@ paramTypeAt {p = MkParam n t} = shapeStep paramObj.shape (Here [n, t]) (InRecord
 
 export
 queryBody : {q : QueryDesc} -> At q -> At q.body
-queryBody {q = MkQuery n c ps b g sc} = shapeStep queryObj.shape (Here [b, c, g, n, ps, sc]) (InRecord MHere)
+queryBody {q = MkQuery n c ps b g sc pr} = shapeStep queryObj.shape
+  (Here [b, c, g, n, ps, pr, sc])
+  (InRecord $ MHere)
 
 export
 queryCardinality : {q : QueryDesc} -> At q -> At q.cardinality
-queryCardinality {q = MkQuery n c ps b g sc} = shapeStep queryObj.shape (Here [b, c, g, n, ps, sc]) (InRecord (MThere MHere))
-
-export
-queryName : {q : QueryDesc} -> At q -> At q.name
-queryName {q = MkQuery n c ps b g sc} = shapeStep queryObj.shape
-  (Here [b, c, g, n, ps, sc])
-  (InRecord $ MThere $ MThere $ MThere MHere)
+queryCardinality {q = MkQuery n c ps b g sc pr} = shapeStep queryObj.shape
+  (Here [b, c, g, n, ps, pr, sc])
+  (InRecord $ MThere $ MHere)
 
 export
 queryGates : {q : QueryDesc} -> At q -> At q.gates
-queryGates {q = MkQuery n c ps b g sc} = shapeStep queryObj.shape
-  (Here [b, c, g, n, ps, sc])
-  (InRecord $ MThere $ MThere MHere)
+queryGates {q = MkQuery n c ps b g sc pr} = shapeStep queryObj.shape
+  (Here [b, c, g, n, ps, pr, sc])
+  (InRecord $ MThere $ MThere $ MHere)
+
+export
+queryName : {q : QueryDesc} -> At q -> At q.name
+queryName {q = MkQuery n c ps b g sc pr} = shapeStep queryObj.shape
+  (Here [b, c, g, n, ps, pr, sc])
+  (InRecord $ MThere $ MThere $ MThere $ MHere)
 
 export
 queryParams : {q : QueryDesc} -> At q -> At q.params
-queryParams {q = MkQuery n c ps b g sc} = shapeStep queryObj.shape
-  (Here [b, c, g, n, ps, sc])
-  (InRecord $ MThere $ MThere $ MThere $ MThere MHere)
+queryParams {q = MkQuery n c ps b g sc pr} = shapeStep queryObj.shape
+  (Here [b, c, g, n, ps, pr, sc])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MHere)
+
+export
+queryPremise : {q : QueryDesc} -> At q -> At q.premise
+queryPremise {q = MkQuery n c ps b g sc pr} = shapeStep queryObj.shape
+  (Here [b, c, g, n, ps, pr, sc])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MHere)
 
 export
 queryScans : {q : QueryDesc} -> At q -> At q.scans
-queryScans {q = MkQuery n c ps b g sc} = shapeStep queryObj.shape
-  (Here [b, c, g, n, ps, sc])
-  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
+queryScans {q = MkQuery n c ps b g sc pr} = shapeStep queryObj.shape
+  (Here [b, c, g, n, ps, pr, sc])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MHere)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Steps: relations
@@ -3041,6 +3052,10 @@ windowUtcHoursOpens : {o, c : SafeInt} -> At (WindowUtcHours o c) -> At o
 windowUtcHoursOpens = shapeStep (Sum windowArms)
   (There $ Here [c, o])
   (InArm $ ArmThere $ ArmLast $ MThere $ MKind MHere)
+
+export
+premiseHeldRelation : {r : Name} -> At (PremiseHeld r) -> At r
+premiseHeldRelation = shapeStep (Sum premiseArms) (Here [r]) (InArm (ArmHere (MKind MHere)))
 
 export
 preconditionIdleFlows : {fs : NonEmpty Name} -> At (PreconditionIdle fs) -> At fs

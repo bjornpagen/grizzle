@@ -6,6 +6,7 @@
 
 import {
 	aggregateFns,
+	cardinalities,
 	compareOps,
 	computeFns,
 	declKinds,
@@ -210,7 +211,7 @@ export const shapes: Readonly<Record<ShapeName, Shape>> = {
 		nest: {
 			input: relationExpr,
 			name: str,
-			cardinality: oneOf(["many", "one"]),
+			cardinality: oneOf(cardinalities),
 			child: relationExpr
 		},
 		order: { input: relationExpr, by: seq1(ordering) },
@@ -343,18 +344,19 @@ const schema = rec({
 	queries: set(
 		rec({
 			name: str,
-			cardinality: oneOf(["many", "one"]),
+			cardinality: oneOf(cardinalities),
 			params: set(param),
 			body: relationExpr,
 			gates: set(expr),
-			scans: set(str)
+			scans: set(str),
+			premise: sum({ held: { relation: str }, none: {} })
 		})
 	),
 	snapshots: set(
 		rec({
 			name: str,
 			params: set(param),
-			bodies: set1(rec({ name: str, cardinality: oneOf(["many", "one"]), body: relationExpr }))
+			bodies: set1(rec({ name: str, cardinality: oneOf(cardinalities), body: relationExpr }))
 		})
 	),
 	updatePrograms: set(
