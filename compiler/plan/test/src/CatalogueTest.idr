@@ -396,18 +396,27 @@ lookupChecks pg d = case (checkSchema pg) (MkCompileInput d (MkSpanTable [] []) 
     ++ (case nativeFksOf cs (MkQualName shop "Review") of
           Done [_] => []
           _ => ["Review's one native foreign key is not found"])
-    ++ (case scalarAt [RowsField "rows" (MkAttribute "sku" TyInt4), ScalarArg "n" TyInt4] "absent" of
+    ++ (case scalarAt [RowsField "rows" (MkAttribute "sku" TyInt4), ScalarArg "n" TyInt4] "absent" TyInt4 of
           Internal _ => []
           Done e => ["an unbound scalar parameter spells " ++ printExpr e ++ ", not an internal error"]
           Refused _ => ["an unbound scalar parameter is refused, not an internal error"])
-    ++ (case scalarAt [RowsField "rows" (MkAttribute "sku" TyInt4), ScalarArg "n" TyInt4] "n" of
+    ++ (case scalarAt [RowsField "rows" (MkAttribute "sku" TyInt4), ScalarArg "n" TyInt4] "n" TyInt4 of
           Done e => if printExpr e == "$2" then [] else ["the scalar parameter n spells " ++ printExpr e ++ ", not $2"]
           _ => ["the bound scalar parameter n is not spelled"])
+    ++ (case scalarAt [ScalarArg "n" TyInt4] "n" TyText of
+          Internal _ => []
+          _ => ["a scalar parameter read at another type than its slot's is spelled, not an internal error"])
     ++ (case lookupDecl cs DeclRelation "Review" of
-          Found r => case rowsAt [ScalarArg "n" TyInt4] "absent" (heading r) of
-            Internal _ => []
-            Done es => ["an unbound relation parameter spells " ++ show (map printExpr (forget es)) ++ ", not an internal error"]
-            Refused _ => ["an unbound relation parameter is refused, not an internal error"]
+          Found r => (case rowsAt [ScalarArg "n" TyInt4] "absent" (heading r) of
+              Internal _ => []
+              Done es => ["an unbound relation parameter spells " ++ show (map printExpr (forget es)) ++ ", not an internal error"]
+              Refused _ => ["an unbound relation parameter is refused, not an internal error"])
+            ++ (case rowsAt [RowsField "rows" (MkAttribute "sku" TyInt8)] "rows" (heading r) of
+              Internal _ => []
+              _ => ["a relation parameter read at another heading than its fields' is spelled, not an internal error"])
+            ++ (case rowsAt (map (RowsField "rows") (heading r).attributes) "rows" (heading r) of
+              Done es => if length (forget es) == length (heading r).attributes then [] else ["the relation parameter rows spells " ++ show (length (forget es)) ++ " arrays, not one per field"]
+              _ => ["the bound relation parameter rows is not spelled"])
           Missing => ["probe.desc declares no Review"])
   Refused (MkNonEmpty r rs) => map formatRefusal (r :: rs)
   Internal ice => ["internal: " ++ formatIce ice]

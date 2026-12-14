@@ -23,6 +23,7 @@ import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Refusal
 import Grizzle.Name
 import Grizzle.Sql.Ast
@@ -298,32 +299,39 @@ stmtParamsOf = concatMap (\p => case p of
   ScalarParam n t => [ScalarArg n t]
   RowsParam n h => map (RowsField n) h.attributes)
 
--- The $n of each binding, by its position in the statement's parameters. A name the statement does not bind is an
--- internal error: its terms are its program's own, so it binds every name they read.
+-- The $n of each binding, by its position in the statement's parameters: a scalar parameter's one slot, of the type
+-- its term states; a relation parameter's one array per field, exactly its heading's fields in its heading's order.
+-- A name the statement does not bind, or binds at another type or heading, is an internal error: its terms are its
+-- program's own, typed by the same check that made its parameters.
 export
-scalarAt : (ps : List StmtParam) -> String -> Outcome (SqlExpr (length ps) NotNull)
-scalarAt ps n = mapOutcome EParam (go ps)
+scalarAt : (ps : List StmtParam) -> String -> ScalarTy -> Outcome (SqlExpr (length ps) NotNull)
+scalarAt ps n t = mapOutcome EParam (go ps)
   where
     go : (qs : List StmtParam) -> Outcome (Fin (length qs))
     go [] = Internal (MkIce InPlanCatalogue (Missed (LookupMember MParameter WholeInstallation)))
-    go (ScalarArg m _ :: rest) = if m == n then Done FZ else mapOutcome FS (go rest)
+    go (ScalarArg m t' :: rest) =
+      if m == n
+        then if t' == t then Done FZ else Internal (MkIce InPlanCatalogue (Mistyping (TermType (spellTy t) (spellTy t'))))
+        else mapOutcome FS (go rest)
     go (_ :: rest) = mapOutcome FS (go rest)
 
 export
 rowsAt : (ps : List StmtParam) -> String -> Heading -> Outcome (List1 (SqlExpr (length ps) NotNull))
-rowsAt ps n _ = case map EParam (go ps) of
-  (x :: xs) => Done (x ::: xs)
+rowsAt ps n h = case go ps of
+  (f :: fs) => if map fst (f :: fs) == h.attributes
+                 then Done (map (EParam . snd) (f ::: fs))
+                 else Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings WholeInstallation)))
   [] => Internal (MkIce InPlanCatalogue (Missed (LookupMember MParameter WholeInstallation)))
   where
-    go : (qs : List StmtParam) -> List (Fin (length qs))
+    go : (qs : List StmtParam) -> List (Attribute, Fin (length qs))
     go [] = []
-    go (RowsField m _ :: rest) = if m == n then FZ :: map FS (go rest) else map FS (go rest)
-    go (_ :: rest) = map FS (go rest)
+    go (RowsField m a :: rest) = if m == n then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
+    go (_ :: rest) = map (map FS) (go rest)
 
 -- A statement's spelling over its parameters: the program's claims and stamp (the lowering's), each parameter the
 -- `$n` its position binds.
 paramSpelling : Spelling -> ClaimSide -> (ps : List StmtParam) -> StatementSpelling (length ps)
-paramSpelling sp side ps = { stmtParam := \n, _ => scalarAt ps n, stmtRows := rowsAt ps } (sp.statement side)
+paramSpelling sp side ps = { stmtParam := scalarAt ps, stmtRows := rowsAt ps } (sp.statement side)
 
 -- Every relation occurrence of a region's chosen plan, with its owner, probe and scan predicates; a fence's
 -- occurrences are its chosen plan's. A seek's index is its scan's own element of the installation's index plan.
