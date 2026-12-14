@@ -864,7 +864,7 @@ unimplementedDoc (DenSeatFieldUnheld r n) =
 unimplementedDoc (DenIdleAtAdmission r) =
   "den root " <+> Quote (QName r.text) <+> "'s idle precondition at admission"
 unimplementedDoc (DenRetryOnce k) =
-  "den kind " <+> Quote (QName k.text) <+> "'s retry once (a spent attempt ending the task)"
+  "den kind " <+> Quote (QName k.text) <+> "'s retry once while it fails with a value or finishes an exclusive root (its once end would owe a typed failure or a seat's release)"
 unimplementedDoc (DenWaitsOnce k) =
   "den kind " <+> Quote (QName k.text) <+> "'s waits once"
 unimplementedDoc (DenReadOfNonUnion t q) =

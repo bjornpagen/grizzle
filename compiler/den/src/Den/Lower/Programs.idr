@@ -608,16 +608,66 @@ finishProgram ns f =
       groups = neMap (\g => (groupKindName f.sigs g, groupFinishName f.sigs g)) (groupKinds f.sigs) in
   oneStratumProgram (ns.program PFinish) ModeCall [] (one (insert ns RTask (neMap arm groups))) [] [] []
 
-||| A requeueing end: AttemptEnd(how) and its Requeue, due `due`, under the guard `lease` of the claim `e` names.
-requeueing : FlowNames -> Bounding -> DenProgram -> Ender -> List ParamDesc -> ExprDesc -> ExprDesc -> ExprDesc -> UpdateProgramDesc
-requeueing ns b p e ps lease how due =
-  let requeue = into RRequeue [atom ns RClaim (claimOf e)] [lease, absent ns RRequeue theAttempt, unresulted ns]
-                  (ofTheTask [Out ColAttempt (param PAttempt), Out ColDue due]) in
-  oneStratumProgram (ns.program p) ModeCall (paramsOf e ++ ps)
-    (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns e lease how AnyKind)))
-      (leaseEnd ns e lease AnyKind :: insert ns RRequeue (one requeue) :: holdReleases ns b e lease AnyKind))
+||| Which kinds an attempt's requeueing end (spend, requeue, lapse) requeues: every kind, or, where some kinds go again
+||| only once (Den.Flow.Again Once: never tried twice), the others, beside the once kinds, whose such end fails the task
+||| instead (AttemptEnd and Result failed under the same guards). Den.Lower.Forms refuses a once kind that fails with a
+||| value or finishes an exclusive root, so a once end writes no typed failure and releases no seat.
+public export
+data Retries = EveryKindRetries | SomeOnce (NonEmpty Name) (List Name)
+
+kindRetry : (s : FlowSigs) -> KindIx s -> Again
+kindRetry s (TaskKindIx i) = (taskAt s i).retry
+kindRetry s (GroupFinishIx i) = (groupAt s i).finish.retry
+kindRetry s (RootFinishIx i) = (rootAt s i).finish.retry
+
+||| A flow's retries, by its kinds' `retry`.
+retriesOf : Flow -> Retries
+retriesOf f = case filter (onceKind . snd) ks of
+    [] => EveryKindRetries
+    ((o, _) :: os) => SomeOnce (MkNonEmpty o (map fst os)) (map fst (filter (not . onceKind . snd) ks))
+  where
+    onceKind : Again -> Bool
+    onceKind Once = True
+    onceKind UntilSettled = False
+    ks : List (Name, Again)
+    ks = map (\k => (kindName f.sigs k, kindRetry f.sigs k)) (kinds f.sigs)
+
+||| A requeueing end's changes over the claim `e` names under `lease`: AttemptEnd(how) and the Requeue rows
+||| `requeues` gives for the kinds it requeues; for the once kinds AttemptEnd and Result failed; the lease's end and the
+||| holds' releases for every kind.
+retryEnds : FlowNames -> Bounding -> Retries -> Ender -> ExprDesc -> ExprDesc -> (KindGuard -> NonEmpty (RuleOf (Fixed RRequeue)))
+         -> NonEmpty ChangeDesc
+retryEnds ns b EveryKindRetries e lease how requeues =
+  MkNonEmpty (insert ns RAttemptEnd (one (endRule ns e lease how AnyKind)))
+    (leaseEnd ns e lease AnyKind :: insert ns RRequeue (requeues AnyKind) :: holdReleases ns b e lease AnyKind)
+retryEnds ns b (SomeOnce os rest) e lease how requeues =
+  let once = OfKinds os
+      failed = ExprLiteral (howValue ns (Resulted Failed_))
+      result = into RResult [atom ns RClaim (claimOf e), atom ns RTask theTask] ([lease, unresulted ns] ++ kindSelection ns once)
+                 (ofTheTask [Out ColAttempt (param PAttempt), Out ColOutcome failed, Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind)])
+      onceEnd = endRule ns e lease failed once
+      common = leaseEnd ns e lease AnyKind :: insert ns RResult (one result) :: holdReleases ns b e lease AnyKind in
+  case rest of
+    [] => MkNonEmpty (insert ns RAttemptEnd (one onceEnd)) common
+    (k :: ks) => let again = OfKinds (MkNonEmpty k ks) in
+      MkNonEmpty (insert ns RAttemptEnd (MkNonEmpty (endRule ns e lease how again) [onceEnd]))
+        (insert ns RRequeue (requeues again) :: common)
+
+||| A requeueing end's expected conflicts: its end's (RequeueOfEnd), and a once kind's result's (ResultOfEnd).
+retryExpected : FlowNames -> Retries -> List ExpectedDesc
+retryExpected ns EveryKindRetries = [expected ns CRequeueOfEnd]
+retryExpected ns (SomeOnce _ _) = [expected ns CRequeueOfEnd, expected ns CResultOfEnd]
+
+||| A requeueing end: AttemptEnd(how) and its Requeue, due `due`, under the guard `lease` of the claim `e` names (a once
+||| kind's end fails it instead, retryEnds).
+requeueing : FlowNames -> Bounding -> Retries -> DenProgram -> Ender -> List ParamDesc -> ExprDesc -> ExprDesc -> ExprDesc -> UpdateProgramDesc
+requeueing ns b r p e ps lease how due =
+  let requeue = \g => one (into RRequeue (atom ns RClaim (claimOf e) :: kindAtoms ns g)
+                  ([lease, absent ns RRequeue theAttempt, unresulted ns] ++ kindSelection ns g)
+                  (ofTheTask [Out ColAttempt (param PAttempt), Out ColDue due])) in
+  oneStratumProgram (ns.program p) ModeCall (paramsOf e ++ ps) (retryEnds ns b r e lease how requeue)
     (case e of { ByHolder => holderBacks ns; ByAnyone => [endedBack ns] })
-    [expected ns CRequeueOfEnd] []
+    (retryExpected ns r) []
 
 -- The retry ladder --------------------------------------------------------------------------------------------------
 
@@ -643,28 +693,32 @@ rungOf count = foldr (\(c, r), rest => ExprCond (cmp CompareEq count (literalInt
 
 ||| A spent end: AttemptEnd(spent) and its Requeue, due now plus the ladder's rung for the task's prior spent ends
 ||| (Spent; a task with none has no Spent row, its first rung), under the holder's lease.
-spendProgram : FlowNames -> Bounding -> UpdateProgramDesc
-spendProgram ns b =
+spendProgram : FlowNames -> Bounding -> Retries -> UpdateProgramDesc
+spendProgram ns b r =
   let requeueRow : ExprDesc -> NonEmpty (OutOf (Fixed RRequeue))
       requeueRow due = ofTheTask [Out ColAttempt (param PAttempt), Out ColDue due]
-      guards = [holds, absent ns RRequeue theAttempt, unresulted ns]
-      counted = into RRequeue [atom ns RClaim heldAttempt, atom ns RSpent theTask] guards
-                  (requeueRow (plusMillis now (rungOf (attrOf (Fixed RSpent) (safeNat 1) ColSpent))))
-      first = into RRequeue [atom ns RClaim heldAttempt] (absent ns RSpent theTask :: guards)
-                (requeueRow (plusMillis now (rungOf (literalInt8 0)))) in
+      -- the kinds' rows: the claim (atom 0), the task where the kinds are guarded (atom 1), then Spent
+      requeues : KindGuard -> NonEmpty (RuleOf (Fixed RRequeue))
+      requeues g =
+        let guards = [holds, absent ns RRequeue theAttempt, unresulted ns] ++ kindSelection ns g
+            spentAt = case g of { AnyKind => safeNat 1; OfKinds _ => safeNat 2 }
+            counted = into RRequeue ((atom ns RClaim heldAttempt :: kindAtoms ns g) ++ [atom ns RSpent theTask]) guards
+                        (requeueRow (plusMillis now (rungOf (attrOf (Fixed RSpent) spentAt ColSpent))))
+            first = into RRequeue (atom ns RClaim heldAttempt :: kindAtoms ns g) (absent ns RSpent theTask :: guards)
+                      (requeueRow (plusMillis now (rungOf (literalInt8 0)))) in
+        MkNonEmpty counted [first] in
   oneStratumProgram (ns.program PSpend) ModeCall (paramsOf ByHolder)
-    (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds (ExprLiteral (howValue ns (Requeued Spent))) AnyKind)))
-      (leaseEnd ns ByHolder holds AnyKind :: insert ns RRequeue (MkNonEmpty counted [first]) :: holdReleases ns b ByHolder holds AnyKind))
+    (retryEnds ns b r ByHolder holds (ExprLiteral (howValue ns (Requeued Spent))) requeues)
     (holderBacks ns)
-    [expected ns CRequeueOfEnd] []
+    (retryExpected ns r) []
 
-requeueProgram : FlowNames -> Bounding -> UpdateProgramDesc
-requeueProgram ns b =
-  requeueing ns b PRequeue ByHolder [typed (askedType ns) PHow, typed natural PDelay] holds (param PHow)
+requeueProgram : FlowNames -> Bounding -> Retries -> UpdateProgramDesc
+requeueProgram ns b r =
+  requeueing ns b r PRequeue ByHolder [typed (askedType ns) PHow, typed natural PDelay] holds (param PHow)
     (plusMillis now (param PDelay))
 
-lapseProgram : FlowNames -> Bounding -> UpdateProgramDesc
-lapseProgram ns b = requeueing ns b PLapse ByAnyone [] passed (ExprLiteral (howValue ns (Requeued Lapsed))) now
+lapseProgram : FlowNames -> Bounding -> Retries -> UpdateProgramDesc
+lapseProgram ns b r = requeueing ns b r PLapse ByAnyone [] passed (ExprLiteral (howValue ns (Requeued Lapsed))) now
 
 -- The module's programs ---------------------------------------------------------------------------------------------
 
@@ -718,11 +772,11 @@ pausePrograms ns =
     openTurn : ExprDesc
     openTurn = attrOf (Fixed RPaused) (safeNat 0) ColTurn
 
-attemptPrograms : DenModule f -> Awaiting -> Bounding -> NonEmpty (DenProgram, UpdateProgramDesc)
-attemptPrograms m awaiting bounding =
+attemptPrograms : DenModule f -> Awaiting -> Bounding -> Retries -> NonEmpty (DenProgram, UpdateProgramDesc)
+attemptPrograms m awaiting bounding retries =
   let ns = moduleNames m in
   MkNonEmpty (PClaim, claimProgram ns awaiting bounding)
-    ([ (PSpend, spendProgram ns bounding), (PRequeue, requeueProgram ns bounding), (PLapse, lapseProgram ns bounding) ] ++ pausePrograms ns)
+    ([ (PSpend, spendProgram ns bounding retries), (PRequeue, requeueProgram ns bounding retries), (PLapse, lapseProgram ns bounding retries) ] ++ pausePrograms ns)
 
 -- Expansion ---------------------------------------------------------------------------------------------------------
 
@@ -850,7 +904,7 @@ flowDecls appPrograms appQueries appSnapshots at c = unlowerable `andThen` \() =
   let inputList = inputsList inputs
       outputList = outputsList outputs
       relations = moduleRelations m ++ awaitingDecls ns f inputs ++ map (.relation) rs ++ concatMap (\q => seatDecls q.seat ++ map (.declared) q.sequences) rs ++ map (.declared) inputList ++ concatMap (.seqRelations) inputList ++ concatMap (.relations) outputList
-      programs = map snd (neToList (attemptPrograms m (awaitingOf f) (boundingOf f))) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
+      programs = map snd (neToList (attemptPrograms m (awaitingOf f) (boundingOf f) (retriesOf f))) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
       enumerations = moduleEnumerations m ++ standingEnumerations ns ++ vs.enumerations ++ concatMap (.enumerations) outputList
       constraints = moduleConstraints m ++ concatMap (\q => concatMap (.constraints) q.sequences) rs ++ concatMap (.constraints) inputList ++ concatMap (.constraints) outputList in
   both (readsOf at f appQueries appSnapshots inputs) (both (gatherAll (dueQuery at ns f inputs) (kinds f.sigs)) (gatherAll (expiredQuery at ns f) (kinds f.sigs)))
