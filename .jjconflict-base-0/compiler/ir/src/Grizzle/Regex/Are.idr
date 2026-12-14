@@ -29,6 +29,7 @@ import Grizzle.Sql.Ast
 import Grizzle.PgAxiom
 import Grizzle.Regex.Ir
 import Grizzle.Regex.Automata
+import Grizzle.Desc.Ast
 
 %default total
 
@@ -310,3 +311,58 @@ optionalsAtEdge = Refl
 
 0 optionalsPastEdge : areFit (optionals 65) = AreTooCostly 1566480
 optionalsPastEdge = Refl
+
+--------------------------------------------------------------------------------
+-- A checked pattern: the one way to a pattern CHECK
+--------------------------------------------------------------------------------
+
+||| A pattern the checker admitted: its source and flags as written, its IR, the proof that a write compiles its ARE
+||| within PostgreSQL's limits, and that ARE, printed once. Minted only by `checkPattern` (the constructor is this
+||| module's), so no pattern reaches a CHECK unparsed, unfitted, or printed twice.
+export
+record CheckedPattern where
+  constructor MkCheckedPattern
+  source : String
+  flags : PatternFlags
+  regex : Regex
+  0 fits : areFit regex = AreFits
+  are : String
+  noNul : hasNul are = False
+
+||| The source as the author wrote it.
+export
+patternSource : CheckedPattern -> String
+patternSource p = p.source
+
+||| The pattern's language, as the checker parsed it.
+export
+patternRegex : CheckedPattern -> Regex
+patternRegex p = p.regex
+
+||| The pattern's ARE as PostgreSQL's `~` reads it, with the proof it holds no U+0000.
+export
+patternAre : (p : CheckedPattern) -> (s : String ** hasNul s = False)
+patternAre p = (p.are ** p.noNul)
+
+||| What the checker decides of a pattern: admitted, or refused as malformed or outside grizzle's grammar (at its
+||| code point), past the stack floor, or past a write's compile budget.
+public export
+data PatternVerdict : Type where
+  PatternAdmitted : CheckedPattern -> PatternVerdict
+  PatternMalformed : PatternFault -> PatternVerdict
+  PatternTooDeep : (depth : Integer) -> PatternVerdict
+  PatternTooCostly : (compileNs : Integer) -> PatternVerdict
+
+||| Parses, fits and prints a pattern once. An internal error is unreachable: printAre fails only past 2^53 or on a
+||| U+0000 it cannot print (see printAre).
+export
+checkPattern : PatternDesc -> Outcome PatternVerdict
+checkPattern pat = case parseRegex pat.flags pat.source of
+  RefusedPattern f => Done (PatternMalformed f)
+  ParsedRegex r => fitted r
+  where
+    fitted : Regex -> Outcome PatternVerdict
+    fitted r with (areFit r) proof fit
+      _ | AreTooDeep d = Done (PatternTooDeep d)
+      _ | AreTooCostly n = Done (PatternTooCostly n)
+      _ | AreFits = mapOutcome (\(s ** ok) => PatternAdmitted (MkCheckedPattern pat.source pat.flags r fit s ok)) (printAre r)

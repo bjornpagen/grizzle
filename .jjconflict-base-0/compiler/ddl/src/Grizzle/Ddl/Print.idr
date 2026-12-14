@@ -17,6 +17,7 @@ import Grizzle.Sql.Print
 import Grizzle.Ddl.Role
 import Grizzle.Ddl.Function
 import Grizzle.Ddl.Object
+import Grizzle.Regex.Are
 
 %default total
 
@@ -126,7 +127,7 @@ mutual
 -- A check's predicate over a subject: VALUE in a domain, the column in a table CHECK, so one check prints the same
 -- predicate in both. A pattern is Regex.Ir's ARE under PostgreSQL's ~ (a search, as a pattern means).
 checkExpr : SqlExpr NotNull -> CheckPred -> SqlExpr NotNull
-checkExpr v (PatternCheck are ok) = EBinOp OpRegexMatch v (ELit (LitText are ok))
+checkExpr v (PatternCheck p) = let (are ** ok) = patternAre p in EBinOp OpRegexMatch v (ELit (LitText are ok))
 checkExpr v (ByteBoundCheck b)    = EBinOp OpLte (EFnCall (Catalog FnOctetLength) [v]) (ELit (LitInt (natToInteger b)))
 checkExpr v NfcCheck              = EIsNfc v
 checkExpr v IntegralCheck         = EBinOp OpEq (EFnCall (Catalog FnScale) [v]) (ELit (LitInt 0))

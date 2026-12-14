@@ -18,16 +18,18 @@ import Grizzle.Sql.PlPgSql
 import Grizzle.Name
 import Grizzle.Ddl.Role
 import Grizzle.Ddl.Function
+import Grizzle.Regex.Are
 
 %default total
 
 -- Types -------------------------------------------------------------------------------------------------------------
 
 -- A check over VALUE (a domain's) or over one column (a table's refinement CHECK), unnamed: its name is where it
--- stands. A pattern is its ARE text, written only by Regex.Ir's printAre (`VALUE ~ '<ARE>'`, a search).
+-- stands. A pattern is the checker's CheckedPattern, its ARE printed once there (`VALUE ~ '<ARE>'`, a search): no
+-- text reaches a pattern CHECK but a checked pattern's.
 public export
 data CheckPred : Type where
-  PatternCheck   : (are : String) -> (0 noNul : hasNul are = False) -> CheckPred
+  PatternCheck   : CheckedPattern -> CheckPred
   ByteBoundCheck : (bytes : Nat) -> CheckPred                  -- octet_length(VALUE) <= bytes
   NfcCheck       : CheckPred                                   -- VALUE IS NFC NORMALIZED
   IntegralCheck  : CheckPred                                   -- scale(VALUE) = 0: an integer, a fraction refused
