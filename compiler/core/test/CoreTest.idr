@@ -66,7 +66,7 @@ messageCases ls = go ls Missing Missing
     go : List String -> Lookup Nat -> Lookup String -> List (Nat, String, String)
     go [] _ _ = []
     go (l :: rest) len msg = case fieldValue "Len" l of
-      Found n => go rest (Found (cast n)) msg
+      Found n => go rest (if all isDigit (unpack n) then Found (cast n) else Missing) Missing
       Missing => case fieldValue "Msg" l of
         Found m => go rest len (Found m)
         Missing => case (fieldValue "MD" l, len, msg) of
@@ -74,7 +74,11 @@ messageCases ls = go ls Missing Missing
           _ => go rest len msg
 
 checkMessages : String -> String -> Tally -> Tally
-checkMessages file text t = reduce (messageCases (lines text)) t
+checkMessages file text t =
+  let ls = lines text
+      cases = messageCases ls
+      lens = length (filter (\l => isPrefixOf "Len" (trim l)) ls)
+   in reduce cases (expect (file ++ " holds a case for each of its Len lines, and some") (lens > 0 && length cases == lens) t)
   where
     reduce : List (Nat, String, String) -> Tally -> Tally
     reduce [] acc = acc
@@ -86,12 +90,11 @@ checkMessages file text t = reduce (messageCases (lines text)) t
 checkMonte : String -> Tally -> Tally
 checkMonte text t =
   let ls = lines text
-      seed = firstField "Seed" ls
       mds = filterMapLookup (fieldValue "MD") ls
-   in checkpoints 100 (bytesOfHex seed) mds 0 t
+   in case firstFound (fieldValue "Seed") ls of
+        Found seed => checkpoints 100 (bytesOfHex seed) mds 0 (expect "SHA256Monte holds 100 checkpoints" (length mds == 100) t)
+        Missing => expect "SHA256Monte holds a seed" False t
   where
-    firstField : String -> List String -> String
-    firstField name xs = lookupElim "" id (firstFound (fieldValue name) xs)
     chain : Nat -> Bytes -> Bytes -> Bytes -> Bytes
     chain Z _ _ c = c
     chain (S k) a b c = chain k b c (digestBytes (sha256 (concatBytesList [a, b, c])))
@@ -138,7 +141,8 @@ normLines ls = go ls False
 checkLine : NormLine -> Tally -> Tally
 checkLine (MkNormLine _ [c1, c2, c3, c4, c5]) t =
   let name = "NFC " ++ unwords (map show c1)
-      t1 = expect (name ++ " nfc(c1) = c2") (nfc (text c1) == text c2) t
+      t0 = expect (name ++ " nfc(c2) = c2") (nfc (text c2) == text c2) t
+      t1 = expect (name ++ " nfc(c1) = c2") (nfc (text c1) == text c2) t0
       t2 = expect (name ++ " nfc(c3) = c2") (nfc (text c3) == text c2) t1
       t3 = expect (name ++ " nfc(c4) = c4") (nfc (text c4) == text c4) t2
       t4 = expect (name ++ " nfc(c5) = c4") (nfc (text c5) == text c4) t3
@@ -378,7 +382,7 @@ sampleTys =
 
 roundTrips : ScalarTy -> Bool
 roundTrips t = case scalarTyFromKey (scalarTyKey t) of
-  Found u => scalarTyKey u == scalarTyKey t
+  Found u => eqScalarTy u t
   Missing => False
 
 ||| Texts no type spells: unknown words, trailing text, unclosed or wrong punctuation, non-canonical or out-of-range
@@ -417,21 +421,26 @@ document n = printJson (JArray (go n []))
 ||| Milliseconds of this process's CPU (user-mode work, not wall time, so a loaded machine does not move it) to parse a
 ||| text and print it back, the least of three runs (the budget is the cost, not the noise).
 roundTripMillis : String -> IO (Integer, Bool)
-roundTripMillis text = go 3 (-1) True
+roundTripMillis text = do
+    let bs = bytesFromUtf8 text
+    first <- once bs (byteLen bs)
+    go bs 2 first
   where
-    once : IO (Integer, Bool)
-    once = do
-      t0 <- clockTime Process
-      let ok = case readCanonical (bytesFromUtf8 text) of
+    -- the bytes are made before the clock starts (their length forces them), so the budget measures the reader and
+    -- the writer alone
+    once : Bytes -> Nat -> IO (Integer, Bool)
+    once bs n = do
+      t0 <- if n > 0 then clockTime Process else clockTime Process
+      let ok = case readCanonical bs of
             Canonical v => printJson v == text
             NotCanonical _ => False
       t1 <- if ok then clockTime Process else clockTime Process
       pure (toNano (timeDifference t1 t0) `div` 1000000, ok)
-    go : Nat -> Integer -> Bool -> IO (Integer, Bool)
-    go Z best ok = pure (best, ok)
-    go (S k) best ok = do
-      (t, o) <- once
-      go k (if orB (best < 0) (t < best) then t else best) (andB ok o)
+    go : Bytes -> Nat -> (Integer, Bool) -> IO (Integer, Bool)
+    go _ Z best = pure best
+    go bs (S k) (best, ok) = do
+      (t, o) <- once bs (byteLen bs)
+      go bs k (if t < best then t else best, andB ok o)
 
 ||| Reading and writing JSON is linear: a canonical document of at least 1 MB and one of four times its size
 ||| round-trip with a time ratio of at most 8 (measured 4.4 to 5.7 on Chez, the collector's share included;
@@ -453,9 +462,9 @@ checkBudgets = do
 ||| A file's text, read with a bound on its lines (total: no unbounded loop).
 readOrFail : String -> IO String
 readOrFail path = do
-  Right (_, ls) <- readFilePage 0 (limit 10000000) path
+  Right (eof, ls) <- readFilePage 0 (limit 10000000) path
     | Left e => do putStrLn ("cannot read " ++ path ++ ": " ++ show e); exitWith (ExitFailure 2)
-  pure (fastConcat ls)
+  if eof then pure (fastConcat ls) else do putStrLn (path ++ " has more lines than the reader's bound"); exitWith (ExitFailure 2)
 
 main : IO ()
 main = do
