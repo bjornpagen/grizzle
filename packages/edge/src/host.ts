@@ -19,7 +19,15 @@ import {
 	protectedResource,
 	type McpResources
 } from "#edge/oauth/resource.ts"
-import { callEndpoint, type McpRoute, type Tables, tablesOf } from "#edge/serve.ts"
+import {
+	callEndpoint,
+	inputJson,
+	type McpRoute,
+	pathParts,
+	routesAt,
+	type Tables,
+	tablesOf
+} from "#edge/serve.ts"
 import type { Sessions } from "#edge/sessions.ts"
 
 /**
@@ -91,6 +99,12 @@ interface Routes<S> {
 	readonly metadata: ReadonlyMap<string, ProtectedResource>
 }
 
+/** Whether a path reaches one of a module's endpoints. */
+const reachesEndpoint = <S>(tables: Tables<S>, path: string): boolean => {
+	const parts = pathParts(path)
+	return Result.isSuccess(parts) && routesAt(tables.endpoints, parts.success).length > 0
+}
+
 /**
  * A module's routes, each MCP endpoint at the protected resource `resources` declares for it by name, or the first
  * fault: an MCP endpoint declaring no resource, a declaration naming no MCP endpoint, a resource that is no canonical
@@ -105,7 +119,7 @@ const routesOf = <S>(
 		const mcp = new Map<string, ProtectedMcp<S>>()
 		const metadata = new Map<string, ProtectedResource>()
 		const taken = (path: string): boolean =>
-			tables.endpoints.has(path) || mcp.has(path) || metadata.has(path)
+			reachesEndpoint(tables, path) || mcp.has(path) || metadata.has(path)
 		for (const route of tables.mcpEndpoints.values()) {
 			const name = route.mcp.name
 			const declared = Rec.get(resources.endpoints, name)
@@ -144,9 +158,11 @@ const metadataAnswer = (request: Request, resource: ProtectedResource): Answer =
 
 /**
  * A request's route, in this order, each refusal before anything after it runs and before any service is built: a
- * protected resource's metadata path (its document); its path (an endpoint's or an MCP endpoint's, else `route`); its
- * method (POST, else `method`); an MCP endpoint's Origin (an authorized party's or none, else `origin`). An HTTP
- * endpoint's caller is a Clerk session; an MCP endpoint's, at its resource's path, a grant for its resource.
+ * protected resource's metadata path (its document); its path (one an endpoint's segments reach, or an MCP
+ * endpoint's, else `route`); its method (the reached endpoint's, POST for an MCP endpoint, else `method`); an MCP
+ * endpoint's Origin (an authorized party's or none, else `origin`). An HTTP endpoint's caller is a Clerk session; an
+ * MCP endpoint's, at its resource's path, a grant for its resource. An endpoint's input is the members its path binds
+ * and, for a POST, its body (serve.ts inputJson).
  */
 const route = <S>(routes: Routes<S>, serving: Serving<S>, request: Request): Routed<S> => {
 	const path = new URL(request.url).pathname
@@ -154,21 +170,37 @@ const route = <S>(routes: Routes<S>, serving: Serving<S>, request: Request): Rou
 	if (described !== undefined) {
 		return { tag: "answered", answer: Effect.succeed(metadataAnswer(request, described)) }
 	}
-	const endpoint = routes.tables.endpoints.get(path)
+	const parts = pathParts(path)
+	const reached = Result.isSuccess(parts) ? routesAt(routes.tables.endpoints, parts.success) : []
 	const mcp = routes.mcp.get(path)
-	if (endpoint === undefined && mcp === undefined) {
+	if (reached.length === 0 && mcp === undefined) {
 		return { tag: "answered", answer: refused("route", `no endpoint is at ${path}`) }
 	}
-	if (request.method !== "POST") {
-		return { tag: "answered", answer: refused("method", `${path} answers POST alone`) }
-	}
-	if (endpoint !== undefined) {
+	if (Result.isSuccess(parts) && reached.length > 0) {
+		const endpoint = Arr.findFirst(reached, (r) => r.endpoint.method === request.method)
+		if (endpoint._tag === "None") {
+			return {
+				tag: "answered",
+				answer: refused(
+					"method",
+					`${path} answers ${Arr.join(
+						Arr.map(reached, (r) => r.endpoint.method),
+						", "
+					)} alone`
+				)
+			}
+		}
+		const target = endpoint.value
 		return {
 			tag: "mounted",
 			verify: (sessions) => sessions.endpoint(request),
 			challenger: plain,
 			answer: (payload) =>
-				callEndpoint(endpoint, payload, requestJson(request, endpoint.endpoint.maxBodyBytes)).pipe(
+				callEndpoint(
+					target,
+					payload,
+					inputJson(target, parts.success, requestJson(request, target.endpoint.maxBodyBytes))
+				).pipe(
 					Effect.map((output): Answer => ({
 						status: 200,
 						headers: [],
@@ -176,6 +208,9 @@ const route = <S>(routes: Routes<S>, serving: Serving<S>, request: Request): Rou
 					}))
 				)
 		}
+	}
+	if (request.method !== "POST") {
+		return { tag: "answered", answer: refused("method", `${path} answers POST alone`) }
 	}
 	if (mcp !== undefined && originAdmitted(request, serving.authorizedParties)) {
 		return {

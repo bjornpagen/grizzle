@@ -278,7 +278,7 @@ const toolList = <S>(route: McpRoute<S>): Json =>
 		Arr.map(Arr.fromIterable(route.tools.values()), ({ tool, route: target }) =>
 			jsonObject([
 				["name", tool.name],
-				["description", target.endpoint.description],
+				["description", tool.title],
 				["inputSchema", target.endpoint.inputSchema],
 				["outputSchema", target.endpoint.outputSchema],
 				...toolUi(route.login, tool.ui)

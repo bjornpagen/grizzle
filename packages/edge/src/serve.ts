@@ -1,6 +1,12 @@
 import * as R from "@bjornpagen/grizzle-run"
-import type { Json, JsonObject } from "@bjornpagen/grizzle-text/json"
-import { Array as Arr, Effect, Record as Rec, Result } from "effect"
+import {
+	isObject,
+	type Json,
+	type JsonObject,
+	jsonNumber,
+	jsonObject
+} from "@bjornpagen/grizzle-text/json"
+import { Array as Arr, Effect, Record as Rec, Result, String as Str } from "effect"
 import { appCallable, namedSettings, type MountedResource, mountedResource } from "#edge/apps.ts"
 import { confirmFieldsFault } from "#edge/confirm.ts"
 import { type CallError, RequestRefused } from "#edge/errors.ts"
@@ -10,7 +16,8 @@ import type {
 	HttpEndpoint,
 	PreparedCall,
 	McpEndpoint,
-	McpTool
+	McpTool,
+	PathSegment
 } from "#edge/generated.ts"
 
 /** An HTTP endpoint as mounted. */
@@ -31,12 +38,123 @@ export interface McpRoute<S> {
 	readonly resources: ReadonlyMap<string, MountedResource>
 }
 
-/** An endpoints module as mounted: its login, its endpoints by path and its MCP endpoints by path (`/mcp/<name>`). */
+/**
+ * An endpoints module as mounted: its login, its endpoints (each reached by its method and its path's segments), its
+ * POST endpoints by their path (what an MCP tool names) and its MCP endpoints by path (`/mcp/<name>`).
+ */
 export interface Tables<S> {
 	readonly login: Endpoints<S>["login"]
-	readonly endpoints: ReadonlyMap<string, Route<S>>
+	readonly endpoints: ReadonlyArray<Route<S>>
+	readonly posted: ReadonlyMap<string, Route<S>>
 	readonly mcpEndpoints: ReadonlyMap<string, McpRoute<S>>
 }
+
+/** A request path's segments: its text after the leading `/`, split at each `/`, each percent-decoded. */
+export const pathParts = (path: string): Result.Result<ReadonlyArray<string>, string> =>
+	Result.try({
+		try: () => Arr.map(Str.split("/")(Str.slice(1)(path)), decodeURIComponent),
+		catch: () => `the path ${path} holds a percent-encoding that decodes to no text`
+	})
+
+/** Whether a path's segments reach an endpoint: as many, each literal the same text. */
+const reaches = <S>(route: Route<S>, parts: ReadonlyArray<string>): boolean =>
+	parts.length === route.endpoint.segments.length &&
+	Arr.every(
+		Arr.zip(route.endpoint.segments, parts),
+		([segment, text]) => segment.kind === "member" || segment.text === text
+	)
+
+/** Every endpoint a path's segments reach (one a method, by the mount's check). */
+export const routesAt = <S>(
+	endpoints: ReadonlyArray<Route<S>>,
+	parts: ReadonlyArray<string>
+): ReadonlyArray<Route<S>> => Arr.filter(endpoints, (route) => reaches(route, parts))
+
+/** Whether two endpoints' paths reach one path: as many segments, at each two literals of one text or a member. */
+const overlap = <S>(a: Route<S>, b: Route<S>): boolean =>
+	a.endpoint.segments.length === b.endpoint.segments.length &&
+	Arr.every(
+		Arr.zip(a.endpoint.segments, b.endpoint.segments),
+		([segment, other]) =>
+			segment.kind === "member" || other.kind === "member" || segment.text === other.text
+	)
+
+/** RFC 8259's number grammar: what a number member's path text must be. */
+const numberText = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/
+
+/** A member's path text as its JSON (PathSegment's `json`), or the refusal naming it. */
+const memberJson = (segment: PathSegment, text: string): Result.Result<Json, RequestRefused> => {
+	if (segment.kind === "literal") {
+		return Result.succeed(text)
+	}
+	switch (segment.json) {
+		case "string":
+			return Result.succeed(text)
+		case "number":
+			return numberText.test(text)
+				? Result.succeed(jsonNumber(text))
+				: Result.fail(
+						new RequestRefused({ kind: "input", detail: `${segment.name} is no number: ${text}` })
+					)
+		case "boolean":
+			return text === "true" || text === "false"
+				? Result.succeed(text === "true")
+				: Result.fail(
+						new RequestRefused({ kind: "input", detail: `${segment.name} is no boolean: ${text}` })
+					)
+	}
+}
+
+/** The members a path binds of an endpoint it reaches, each as its JSON. */
+const pathMembers = <S>(
+	route: Route<S>,
+	parts: ReadonlyArray<string>
+): Result.Result<ReadonlyArray<readonly [string, Json]>, RequestRefused> =>
+	Result.all(
+		Arr.flatMap(Arr.zip(route.endpoint.segments, parts), ([segment, text]) =>
+			segment.kind === "member"
+				? [Result.map(memberJson(segment, text), (json) => [segment.name, json] as const)]
+				: []
+		)
+	)
+
+/**
+ * A call's input JSON: a GET's, the members its path binds; a POST's, its body, an object, with the members its path
+ * binds (a body holding one of them is refused).
+ */
+export const inputJson = <S>(
+	route: Route<S>,
+	parts: ReadonlyArray<string>,
+	body: Effect.Effect<Json, RequestRefused>
+): Effect.Effect<Json, RequestRefused> =>
+	Effect.fromResult(pathMembers(route, parts)).pipe(
+		Effect.flatMap((members) => {
+			if (route.endpoint.method === "GET") {
+				return Effect.succeed(jsonObject(members))
+			}
+			if (members.length === 0) {
+				return body
+			}
+			return body.pipe(
+				Effect.flatMap((json) => {
+					if (!isObject(json)) {
+						return Effect.fail(
+							new RequestRefused({ kind: "input", detail: "the body is no object" })
+						)
+					}
+					const named = Arr.findFirst(members, ([name]) => json.members.has(name))
+					return named._tag === "Some"
+						? Effect.fail(
+								new RequestRefused({
+									kind: "input",
+									detail: `the body holds ${named.value[0]}, which the path binds`
+								})
+							)
+						: Effect.succeed(jsonObject([...json.members, ...members]))
+				})
+			)
+		})
+	)
 
 /** An MCP endpoint's path: `/mcp/<name>`. */
 const mcpPath = (mcp: McpEndpoint): string => `/mcp/${mcp.name}`
@@ -52,22 +170,37 @@ export const tablesOf = <S>(
 	module: Endpoints<S>,
 	settings: { readonly [name: string]: string }
 ): Result.Result<Tables<S>, string> => {
-	const endpoints = new Map<string, Route<S>>()
+	const endpoints: Array<Route<S>> = []
+	const posted = new Map<string, Route<S>>()
 	for (const endpoint of module.http) {
 		if (!Arr.contains(endpoint.program.roles, endpoint.role)) {
 			return Result.fail(
 				`endpoint ${endpoint.path} calls ${endpoint.program.name}, which role ${endpoint.role} may not run`
 			)
 		}
-		if (endpoints.has(endpoint.path)) {
-			return Result.fail(`two endpoints are at ${endpoint.path}`)
+		const route: Route<S> = { endpoint }
+		const clash = Arr.findFirst(
+			endpoints,
+			(other) => other.endpoint.method === endpoint.method && overlap(other, route)
+		)
+		if (clash._tag === "Some") {
+			return Result.fail(
+				`endpoints ${clash.value.endpoint.method} ${clash.value.endpoint.path} and ${endpoint.method} ${endpoint.path} answer one path`
+			)
 		}
-		endpoints.set(endpoint.path, { endpoint })
+		endpoints.push(route)
+		if (endpoint.method === "POST") {
+			posted.set(endpoint.path, route)
+		}
+	}
+	const answered = (path: string): boolean => {
+		const parts = pathParts(path)
+		return Result.isSuccess(parts) && routesAt(endpoints, parts.success).length > 0
 	}
 	const mcpEndpoints = new Map<string, McpRoute<S>>()
 	for (const mcp of module.mcp) {
 		const path = mcpPath(mcp)
-		if (endpoints.has(path) || mcpEndpoints.has(path)) {
+		if (answered(path) || mcpEndpoints.has(path)) {
 			return Result.fail(`two endpoints or MCP endpoints are at ${path}`)
 		}
 		const resources = new Map<string, MountedResource>()
@@ -85,7 +218,7 @@ export const tablesOf = <S>(
 		}
 		const tools = new Map<string, { readonly tool: McpTool; readonly route: Route<S> }>()
 		for (const tool of mcp.tools) {
-			const endpoint = endpoints.get(tool.endpoint)
+			const endpoint = posted.get(tool.endpoint)
 			if (endpoint === undefined) {
 				return Result.fail(
 					`MCP endpoint ${mcp.name}'s tool ${tool.name} calls ${tool.endpoint}, which is no endpoint`
@@ -149,7 +282,7 @@ export const tablesOf = <S>(
 	if (unnamed.length > 0) {
 		return Result.fail(`the mount binds settings no app names: ${Arr.join(unnamed, ", ")}`)
 	}
-	return Result.succeed({ login: module.login, endpoints, mcpEndpoints })
+	return Result.succeed({ login: module.login, endpoints, posted, mcpEndpoints })
 }
 
 /**

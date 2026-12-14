@@ -189,7 +189,11 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<S> => ({
 			path: "/web/author/Item.list",
 			role: "author",
 			program: listItems,
-			description: "The items, in key order.",
+			segments: [
+				{ kind: "literal", text: "web" },
+				{ kind: "literal", text: "author" },
+				{ kind: "literal", text: "Item.list" }
+			],
 			authorize: authorized((who) => ({
 				input: () =>
 					encoded({
@@ -226,7 +230,11 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<S> => ({
 			path: "/web/author/Item.insert",
 			role: "author",
 			program: insertItem,
-			description: "Insert an item.",
+			segments: [
+				{ kind: "literal", text: "web" },
+				{ kind: "literal", text: "author" },
+				{ kind: "literal", text: "Item.insert" }
+			],
 			authorize: authorized((who) => ({
 				input: (json) => {
 					const item = itemOf(json)
@@ -258,18 +266,21 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<S> => ({
 			tools: [
 				{
 					name: "list_items",
+					title: "The items, in key order.",
 					endpoint: "/web/author/Item.list",
 					ui: { kind: "app", resource: "items", visibility: ["model", "app"] },
 					confirm: { kind: "none" }
 				},
 				{
 					name: "insert_item",
+					title: "Insert an item.",
 					endpoint: "/web/author/Item.insert",
 					ui: { kind: "none" },
 					confirm: { kind: "none" }
 				},
 				{
 					name: "insert_item_confirmed",
+					title: "Insert an item.",
 					endpoint: "/web/author/Item.insert",
 					ui: { kind: "none" },
 					confirm: {

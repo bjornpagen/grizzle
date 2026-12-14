@@ -367,6 +367,16 @@ record CheckedSqlTool (s : CheckedSchema) where
   login : Decl s DeclPsqlLogin
   budget : PositiveInt
 
+||| A route's program's parameters, which its path binds.
+public export
+routeParams : CheckedRoute s pol progs -> List ParamSpec
+routeParams r = boundParams r.binding.program
+
+||| A route's checked path, over its program's parameters.
+public export
+routeCheckedPath : (r : CheckedRoute s pol progs) -> CheckedPath (routeParams r)
+routeCheckedPath r = r.path
+
 ||| What an endpoint serves: an HTTP endpoint its routes, an MCP endpoint its tools (each with how an app reaches it),
 ||| under what its apps may call.
 public export

@@ -79,6 +79,7 @@ import Grizzle.Migrate.AdminFunctions
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
 import Grizzle.Emit.TsAst
+import Grizzle.Lower.Endpoints
 
 %default total
 
@@ -930,6 +931,8 @@ record LoweredPrograms (0 i : CheckedInstallation) where
   catalogue : Catalogue
   robust : RobustPlan catalogue
   objects : InstallationObjects (InstallationLocks robust)
+  ||| Each login's endpoints (Lower.Endpoints).
+  endpoints : List LoginEndpoints
 
 ||| The codebook it lowered by: the previous one carried to this version, the one the next snapshot stores.
 export
@@ -945,6 +948,11 @@ loweredPrograms = (.programs)
 export
 loweredLogins : LoweredPrograms i -> List LoginSpec
 loweredLogins = (.logins)
+
+||| A lowering's endpoints, by login.
+export
+loweredEndpoints : LoweredPrograms i -> List LoginEndpoints
+loweredEndpoints = (.endpoints)
 
 ||| The installation's closed contract members: every login's contract id, each once, in order (N-MIGRATE's one
 ||| installation contract is the digest of this set; a login's fence still checks its own member).
@@ -985,8 +993,9 @@ lower i =
   andThen (planCatalogue cs ls proofs spelling) (\pc =>
   andThen (lowerParts ls cb spelling pc) (\ps =>
   andThen (objectsOf cs ls (proofViews proofs) sp spelling.catalogue (catalogueIndexes pc) cb ps) (\os =>
-  mapOutcome (\logins => MkLoweredPrograms cb ps.programs logins ps.catalogue ps.robust os)
-    (loginSpecsOf cs (claimWireOf (wireEnvOf cb cs)) os.schema.domains ps.programs))))))))
+  andThen (loginSpecsOf cs (claimWireOf (wireEnvOf cb cs)) os.schema.domains ps.programs) (\logins =>
+  mapOutcome (MkLoweredPrograms cb ps.programs logins ps.catalogue ps.robust os)
+    (loginEndpointsOf ls proofs ps.programs logins)))))))))
 
 ||| The DDL of an installation, one statement per object, in its order.
 export

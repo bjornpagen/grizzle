@@ -19,6 +19,7 @@ modules = Grizzle.Emit.Codecs
         , Grizzle.Emit.Mcp
         , Grizzle.Emit.OpenApi
         , Grizzle.Lower.Locks
+        , Grizzle.Lower.Endpoints
         , Grizzle.Lower.Program
         , Grizzle.Lower.Login
         , Grizzle.Emit.LoginData

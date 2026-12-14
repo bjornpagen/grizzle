@@ -99,7 +99,7 @@ responses r =
 
 operation : RouteDoc -> Json
 operation r =
-  JObject [ ("operationId", JString (docOperation r)), ("description", JString (docDescription r))
+  JObject [ ("operationId", JString (docOperation r))
           , ("security", JArray [JObject [("clerk", JArray [])]])
           , ("requestBody", JObject [("required", JBool True), ("content", jsonBody (docInput r))])
           , ("responses", responses r) ]

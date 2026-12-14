@@ -95,6 +95,8 @@ public export
 record Tool (0 apps : Nat) where
   constructor MkTool
   route : Route
+  ||| What the tool tells its caller it does (Desc ToolDesc's title).
+  title : String
   ui : ToolUi apps
   confirm : Confirm (length (input (program route))) (shape (program route))
 
@@ -178,22 +180,19 @@ ToolsLegal a tools = All (ToolLegal a) tools
 public export
 record McpEndpoint (0 login : UserName) where
   constructor MkMcpEndpoint
-  endpoint : DeclPath
-  principal : DeclPath
+  proved : ProvedEndpoint
   description : String
-  apps : McpApps endpoint
+  apps : McpApps (provedEndpointPath proved)
   texts : List TextResource
   views : List AppResource
   0 distinctResources : ResourcesDistinct texts views
   tools : List (Tool (length views))
   0 legal : ToolsLegal apps tools
-  0 refs : List ProgramRef
-  0 sameRefs : map Http.refOf (map Tool.route tools) = refs
-  0 proved : EndpointProof endpoint principal refs
+  0 counted : length tools = length (provedEndpointPrograms proved)
 
 ||| An MCP endpoint's name: its declaration's.
 mcpName : McpEndpoint lg -> String
-mcpName m = (declName (endpoint m)).name
+mcpName m = (declName (provedEndpointPath m.proved)).name
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Values for the endpoints export
@@ -210,7 +209,7 @@ visibilityValue ModelAndApp = EArray [EString "model", EString "app"]
 
 ||| The role an MCP endpoint's tools run as: its principal's name.
 mcpRole : McpEndpoint lg -> String
-mcpRole m = (declName (principal m)).name
+mcpRole m = (declName (provedEndpointPrincipal m.proved)).name
 
 uiValue : (vs : List AppResource) -> ToolUi (length vs) -> TsExpr
 uiValue _ NoUi = EObject [("kind", EString "none")]
@@ -218,10 +217,10 @@ uiValue vs (AppUi r vis) =
   EObject [("kind", EString "app"), ("resource", EString (userNameText (index' vs r).appName)), ("visibility", visibilityValue vis)]
 uiValue _ (Viewless vis) = EObject [("kind", EString "viewless"), ("visibility", visibilityValue vis)]
 
-askKind : Ask -> String
-askKind AskYesNo = "boolean"
-askKind AskText = "text"
-askKind (AskChoice _) = "choice"
+askKind : Ask -> TsExpr
+askKind AskYesNo = EString "boolean"
+askKind AskText = EString "text"
+askKind (AskChoice _) = EString "choice"
 
 askOptions : Ask -> List (PropKey, TsExpr)
 askOptions (AskChoice opts) =
@@ -230,7 +229,7 @@ askOptions _ = []
 
 fieldValue : (ms : List InputMember) -> ConfirmField (length ms) -> TsExpr
 fieldValue ms f =
-  EObject ([ ("kind", EString (askKind f.ask)), ("name", EString (keyText (memberName (index' ms f.member))))
+  EObject ([ ("kind", askKind f.ask), ("name", EString (keyText (memberName (index' ms f.member))))
            , ("title", EString f.title), ("description", EString f.fieldDescription) ] ++ askOptions f.ask)
 
 confirmValue : (ms : List InputMember) -> {0 c : CaseSpec (length ms)} -> Confirm (length ms) c -> TsExpr
@@ -240,8 +239,7 @@ confirmValue ms (Elicit msg fs) =
 
 toolValue : LoginSpec -> (m : McpEndpoint lg) -> Tool (length (views m)) -> TsExpr
 toolValue l m t =
-  let p = program (route t) in
-  EObject [ ("name", EString (toolName t)), ("endpoint", EString (routePath l (mcpRole m) (route t)))
+  EObject [ ("name", EString (toolName t)), ("title", EString t.title), ("endpoint", EString (routePath l (mcpRole m) (route t)))
           , ("ui", uiValue (views m) (ui t)), ("confirm", confirmValue (input (program (route t))) (confirm t)) ]
 
 sourceValue : CspSource -> TsExpr
@@ -291,12 +289,12 @@ mcpValue envelopeBytes l m =
 -- ---------------------------------------------------------------------------------------------------------------
 -- The catalogue document
 
-||| One tool as the catalogue states it: its name, its endpoint's description, its input and output schemas (the
+||| One tool as the catalogue states it: its name, its title, its input and output schemas (the
 ||| route's own, a page's request included) and whether it writes.
 toolDoc : McpEndpoint lg -> Tool apps -> Json
 toolDoc m t =
   let p = program (route t) in
-  JObject [ ("name", JString (toolName t)), ("description", JString (description m))
+  JObject [ ("name", JString (toolName t)), ("description", JString t.title)
           , ("inputSchema", inputSchemaOf p), ("outputSchema", outputSchemaOf p), ("writes", JBool (caseWrites (shape p))) ]
 
 ||| A login's MCP catalogue (`mcp/<root>/<login>.json`): each MCP endpoint, what its apps may call, its tools; none
@@ -320,7 +318,7 @@ mcpCatalogue l ms = [JObject [("login", JString (loginName l)), ("endpoints", JA
 export
 toolRoutes : (l : LoginSpec) -> McpEndpoint l.login.declared -> EndpointRoutes l.login.declared
 toolRoutes l m =
-  MkEndpointRoutes (endpoint m) (principal m) (description m) (map route (tools m)) (refs m) (sameRefs m) (proved m)
+  MkEndpointRoutes m.proved (map route (tools m)) (trans (lengthMap (tools m)) (counted m))
 
 ||| A login's endpoints export: its HTTP endpoints' routes and its MCP endpoints' tool routes (each path once, Emit.Http)
 ||| and its MCP endpoints; nothing when the login has no endpoint.

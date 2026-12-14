@@ -1,12 +1,12 @@
 ||| The HTTP endpoints of a generated module: the `<login>Endpoints` export the edge serves
-||| (packages/edge/src/generated.ts `Endpoints<S>`), one `POST /<login>/<role>/<program>` per program an endpoint
-||| declaration serves, each with its JSON Schemas, its body's byte bound and its `authorize`, the endpoint's whole
-||| typed path (the edge's `E.authorize.read | page | write` over generated JSON codecs).
+||| (packages/edge/src/generated.ts `Endpoints<S>`), one route per program an endpoint declaration serves, at its
+||| declared method and path (an MCP tool's at `POST /<login>/<role>/<program>`), each with its JSON Schemas, its
+||| body's byte bound and its `authorize`, the endpoint's whole typed path (the edge's `E.authorize.read | page |
+||| write` over generated JSON codecs).
 |||
-||| An endpoint is printed only from an `EndpointRoutes`, which holds the access proof C-ACCESS decided for exactly the
-||| programs it serves (`EndpointProof endpoint refs`, with `refs` equal to its routes' programs), so an
-||| endpoint without its proofs cannot be represented, let alone printed. Loads are never endpoints: the route's
-||| program is a read, a page or a write by type (Hyperdrive serves no COPY).
+||| An endpoint is printed only from an `EndpointRoutes`, which holds C-ACCESS's ProvedEndpoint for exactly the
+||| programs it serves, one route each, so an endpoint without its proofs cannot be represented, let alone printed.
+||| Loads are never endpoints: the route's program is a read, a page or a write by type (Hyperdrive serves no COPY).
 module Grizzle.Emit.Http
 
 import Data.List1
@@ -113,11 +113,11 @@ data RouteCase : CaseSpec k -> Type where
   RouteWrite : RouteCase (WriteCase rs)
 
 ||| A segment of a route's path over its program's input of `k` members: a literal, or a member the path binds, by
-||| position (Check.Access proved it a scalar parameter of the program, bound once).
+||| position, with its scalar wire (Check.Access proved it a scalar parameter of the program, bound once).
 public export
 data RouteSegment : Nat -> Type where
   SegLiteral : Name -> RouteSegment k
-  SegMember  : Fin k -> RouteSegment k
+  SegMember  : Fin k -> ScalarWire -> RouteSegment k
 
 ||| Where a route answers: an HTTP route at its own path, as its endpoint declares it (Desc v7 RouteDesc: its method and
 ||| segments); or an MCP tool's route, `POST /<login>/<role>/<program>`, which the tool names.
@@ -134,31 +134,26 @@ record Route where
   0 routable : RouteCase (shape program)
   at : RouteAt (length (input program))
 
-||| The proof index of a route: its program's declaration and IR digest. Erased: the digest is the IR's, which only
-||| types mention (CompiledProgram's `0 irDigest`).
-public export
-0 refOf : Route -> ProgramRef
-refOf r = MkProgramRef (programPath (program r)) (programDigest (program r))
-
-||| An endpoint declaration of a login, with its routes, the principal (the role) they all run as, and its proof
-||| (erased). `refs` equals the routes' programs, so the proof C-ACCESS decided for one set of programs cannot be held
-||| beside another; the role every route runs as is the principal's, so it cannot differ from the proved one. The
-||| policy review reads the proofs from AccessProofs (Emit.Report).
+||| An endpoint declaration of a login: its proof (C-ACCESS's ProvedEndpoint, which holds the endpoint, the principal
+||| every route runs as and the programs it proved, in its members' order) and one route per proved program, by
+||| position, so a route the proof does not cover, or a proved program left unrouted, is not expressible. The policy
+||| review reads the proofs from AccessProofs (Emit.Report).
 public export
 record EndpointRoutes (0 login : UserName) where
   constructor MkEndpointRoutes
-  endpoint : DeclPath
-  principal : DeclPath
-  description : String
+  proved : ProvedEndpoint
   routes : List Route
-  0 refs : List ProgramRef
-  0 sameRefs : map Http.refOf routes = refs
-  0 proved : EndpointProof endpoint principal refs
+  0 counted : length routes = length (provedEndpointPrograms proved)
+
+||| An endpoint's declaration.
+export
+endpointOf : EndpointRoutes lg -> DeclPath
+endpointOf e = provedEndpointPath e.proved
 
 ||| The role an endpoint's routes run as: its principal's name.
 export
 roleOf : EndpointRoutes lg -> String
-roleOf e = name (declName (principal e))
+roleOf e = (declName (provedEndpointPrincipal e.proved)).name
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- One route's value
@@ -168,7 +163,7 @@ roleOf e = name (declName (principal e))
 export
 routePath : LoginSpec -> (role : String) -> Route -> String
 routePath l role r = case r.at of
-  Declared _ segs => fastConcat (concatMap (\s => ["/", case s of { SegLiteral t => t.text; SegMember i => "{" ++ keyText (memberName (index' (input r.program) i)) ++ "}" }]) (neToList segs))
+  Declared _ segs => fastConcat (concatMap (\s => ["/", case s of { SegLiteral t => t.text; SegMember i _ => "{" ++ keyText (memberName (index' (input r.program) i)) ++ "}" }]) (neToList segs))
   ToolRoute => "/" ++ loginName l ++ "/" ++ role ++ "/" ++ programName r.program
 
 ||| A route's method: its declared one, or a tool's POST.
@@ -280,13 +275,41 @@ bodyBytesOf p = case shape p of
     cursorOf (BidirectionalSpec _ _ _ _ k) = forget k
     cursorOf (PositionedSpec _ m w _) = [(m, w)]
 
+||| How the edge reads a path segment's text as the member's JSON: a JSON number, a boolean, or a string (Emit.Http's
+||| JSON Schema of the same wire).
+segmentJson : ScalarWire -> TsExpr
+segmentJson (ScalarOf WBool) = EString "boolean"
+segmentJson (ScalarOf WInt2) = EString "number"
+segmentJson (ScalarOf WInt4) = EString "number"
+segmentJson (ScalarOf WInt8) = EString "number"
+segmentJson (ScalarOf WNatural) = EString "number"
+segmentJson (ScalarOf WFloat4) = EString "number"
+segmentJson (ScalarOf WFloat8) = EString "number"
+segmentJson (ScalarOf (WNumeric _)) = EString "number"
+segmentJson (ScalarOf _) = EString "string"
+segmentJson (TextOf _) = EString "string"
+segmentJson (ByteaOf _ _) = EString "string"
+segmentJson (DomainOf _ w) = segmentJson w
+
+||| A route's segments as the edge matches them: each a literal, or a member the path binds, with how its text reads.
+segmentsValue : LoginSpec -> EndpointRoutes lg -> Route -> TsExpr
+segmentsValue l e r = case r.at of
+  Declared _ (MkNonEmpty s ss) => EArray (map segment (s :: ss))
+  ToolRoute => EArray (map (\t => EObject [("kind", EString "literal"), ("text", EString t)]) [loginName l, roleOf e, programName r.program])
+  where
+    segment : RouteSegment (length (input r.program)) -> TsExpr
+    segment (SegLiteral t) = EObject [("kind", EString "literal"), ("text", EString t.text)]
+    segment (SegMember i w) =
+      EObject [("kind", EString "member"), ("name", EString (keyText (memberName (index' (input r.program) i)))), ("json", segmentJson w)]
+
 ||| One route as the edge reads it (`HttpEndpoint<S>`).
 routeValue : LoginSpec -> EndpointRoutes lg -> Route -> TsExpr
 routeValue l e r =
   let p = program r
       role = roleOf e in
-  EObject [ ("method", EString (methodText (routeMethod r))), ("path", EString (routePath l role r)), ("role", EString role)
-          , ("program", EName (tsIdent (exportName p))), ("description", EString (description e))
+  EObject [ ("method", EString (methodText (routeMethod r))), ("path", EString (routePath l role r))
+          , ("segments", segmentsValue l e r), ("role", EString role)
+          , ("program", EName (tsIdent (exportName p)))
           , ("inputSchema", jsonValue (inputSchemaOf p)), ("outputSchema", jsonValue (outputSchemaOf p))
           , ("maxBodyBytes", EInteger (cast (bodyBytesOf p))), ("authorize", authorizeOf l role (program r) (routable r)) ]
 
@@ -316,7 +339,7 @@ checkedRoutes l es = go emptyMap (concatMap (\e => map (\r => (e, r)) (routes e)
     go seen ((e, r) :: rest) =
       let path = methodText (routeMethod r) ++ " " ++ routePath l (roleOf e) r in
       if not (elem (roleOf e) (roleNames (program r)))
-          then Internal (MkIce InEmitHttp (Rejected ProgramRole (SubjectDecl (endpoint e))))
+          then Internal (MkIce InEmitHttp (Rejected ProgramRole (SubjectDecl (endpointOf e))))
           else case lookupMap path seen of
             Found () => go seen rest
             Missing  => mapOutcome ((e, r) ::) (go (insertMap path () seen) rest)
@@ -346,7 +369,6 @@ record RouteDoc where
   docPath : String
   docMethod : Method
   docOperation : String
-  docDescription : String
   docWrites : Bool
   docInput : Json
   docOutput : Json
@@ -359,5 +381,5 @@ routeDocs l es = mapOutcome (map doc) (checkedRoutes l es)
   where
     doc : (EndpointRoutes l.login.declared, Route) -> RouteDoc
     doc (e, r) = let p = program r in
-      MkRouteDoc (routePath l (roleOf e) r) (routeMethod r) (roleOf e ++ "." ++ programName p) (description e) (caseWrites (shape p))
+      MkRouteDoc (routePath l (roleOf e) r) (routeMethod r) (roleOf e ++ "." ++ programName p) (caseWrites (shape p))
                  (inputSchemaOf p) (outputSchemaOf p) (bodyBytesOf p)

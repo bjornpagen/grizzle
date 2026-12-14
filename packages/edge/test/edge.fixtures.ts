@@ -1364,7 +1364,28 @@ export const brokenModules: ReadonlyArray<BrokenModule> =
 					name: "two endpoints at one path",
 					module: {
 						...endpoints,
-						http: [listEndpoint, { ...insertEndpoint, path: listEndpoint.path }]
+						http: [
+							listEndpoint,
+							{ ...insertEndpoint, path: listEndpoint.path, segments: listEndpoint.segments }
+						]
+					}
+				},
+				{
+					name: "two endpoints of one method whose paths reach one path through a member",
+					module: {
+						...endpoints,
+						http: [
+							...endpoints.http,
+							{
+								...listEndpoint,
+								path: "/web/author/{id}",
+								segments: [
+									{ kind: "literal", text: "web" },
+									{ kind: "literal", text: "author" },
+									{ kind: "member", name: "id", json: "string" }
+								]
+							}
+						]
 					}
 				},
 				{
@@ -1380,6 +1401,11 @@ export const brokenModules: ReadonlyArray<BrokenModule> =
 							{
 								...insertEndpoint,
 								path: "/web/editor/Item.insert",
+								segments: [
+									{ kind: "literal", text: "web" },
+									{ kind: "literal", text: "editor" },
+									{ kind: "literal", text: "Item.insert" }
+								],
 								role: "editor",
 								program: {
 									...insertEndpoint.program,
@@ -1393,12 +1419,14 @@ export const brokenModules: ReadonlyArray<BrokenModule> =
 								tools: [
 									{
 										name: "list",
+										title: "List.",
 										endpoint: listEndpoint.path,
 										ui: { kind: "none" },
 										confirm: { kind: "none" }
 									},
 									{
 										name: "insert",
+										title: "Insert.",
 										endpoint: "/web/editor/Item.insert",
 										ui: { kind: "viewless", visibility: ["model"] },
 										confirm: { kind: "none" }
@@ -1418,6 +1446,7 @@ export const brokenModules: ReadonlyArray<BrokenModule> =
 								tools: [
 									{
 										name: "t",
+										title: "T.",
 										endpoint: "/nowhere",
 										ui: { kind: "none" },
 										confirm: { kind: "none" }
@@ -1435,8 +1464,20 @@ export const brokenModules: ReadonlyArray<BrokenModule> =
 							{
 								...qtiMcp,
 								tools: [
-									{ name: "t", endpoint: list, ui: { kind: "none" }, confirm: { kind: "none" } },
-									{ name: "t", endpoint: insert, ui: { kind: "none" }, confirm: { kind: "none" } }
+									{
+										name: "t",
+										title: "T.",
+										endpoint: list,
+										ui: { kind: "none" },
+										confirm: { kind: "none" }
+									},
+									{
+										name: "t",
+										title: "T.",
+										endpoint: insert,
+										ui: { kind: "none" },
+										confirm: { kind: "none" }
+									}
 								]
 							}
 						]

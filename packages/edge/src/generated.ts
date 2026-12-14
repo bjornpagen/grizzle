@@ -20,31 +20,45 @@ export interface Endpoints<S> {
 }
 
 /**
- * An HTTP endpoint: a POST to its path (`/<login>/<role>/<program>`, the one spelling the OpenAPI document and the
- * client read), the role it runs as, its program (a read, a page or a write: QueryDb's, since Hyperdrive serves no
- * COPY and no replication), its description, its JSON Schemas (the documents OpenAPI and MCP's catalogue print), the
- * most bytes its body may hold, and `authorize`.
+ * An HTTP endpoint: its method and path (as its endpoint declares them; an MCP tool's `POST /<login>/<role>/<program>`),
+ * its path's segments as the edge matches them, the role it runs as, its program (a read, a page or a write: QueryDb's,
+ * since Hyperdrive serves no COPY and no replication), its JSON Schemas (the documents OpenAPI and MCP's catalogue
+ * print), the most bytes its body may hold, and `authorize`. A GET binds every member of its program's input by its
+ * path and has no body (the engine serves only reads by GET); a POST binds the members its path names by its path and
+ * the rest by its body.
  *
  * `authorize` is the endpoint's whole typed path, printed by the engine so the edge calls nothing at an unknown type:
  * a verified session's payload to the role's claims (`role.claims`, refused as `InputRefused`, which the edge answers
- * as `forbidden`), and with them the call, its principal fixed (R.principal): the body's JSON to the program's input
+ * as `forbidden`), and with them the call, its principal fixed (R.principal): the input's JSON to the program's input
  * (refused as R.InputRefused, with the member's path), the program run (R.read, R.page or R.write), its output to JSON.
  */
 export interface HttpEndpoint<S> {
-	readonly method: "POST"
+	readonly method: "GET" | "POST"
 	readonly path: string
+	readonly segments: readonly [PathSegment, ...ReadonlyArray<PathSegment>]
 	readonly role: string
 	readonly program: {
 		readonly tag: "Read" | "Page" | "Write"
 		readonly name: string
 		readonly roles: ReadonlyArray<string>
 	}
-	readonly description: string
 	readonly inputSchema: JsonObject
 	readonly outputSchema: JsonObject
 	readonly maxBodyBytes: number
 	readonly authorize: (payload: JsonObject) => R.Encoded<EndpointCall<S>>
 }
+
+/**
+ * One segment of an endpoint's path: a literal, matched as itself, or a member of the program's input the path binds,
+ * its text read as the member's JSON (a number's text, `true` or `false`, or the text itself).
+ */
+export type PathSegment =
+	| { readonly kind: "literal"; readonly text: string }
+	| {
+			readonly kind: "member"
+			readonly name: string
+			readonly json: "number" | "boolean" | "string"
+	  }
 
 /**
  * An authorized call of an endpoint: its body's JSON decoded into the program's input (refused with the member's
@@ -76,11 +90,13 @@ export interface McpEndpoint {
 }
 
 /**
- * A tool: its name, the HTTP endpoint it calls, by path, whether it renders an MCP Apps view (McpToolUi), and whether a
+ * A tool: its name, its title (what it tells its caller it does), the HTTP endpoint it calls, by path, whether it renders
+ * an MCP Apps view (McpToolUi), and whether a
  * person confirms each call before it runs (McpConfirm).
  */
 export interface McpTool {
 	readonly name: string
+	readonly title: string
 	readonly endpoint: string
 	readonly ui: McpToolUi
 	readonly confirm: McpConfirm

@@ -37,6 +37,9 @@ import Grizzle.Emit.Js
 import Grizzle.Emit.Codecs
 import Grizzle.Emit.TsAst
 import Grizzle.Lower.Program
+import Grizzle.Lower.Endpoints
+import Grizzle.Emit.Http
+import Grizzle.Emit.OpenApi
 import Grizzle.Migrate.Draft
 import Grizzle.Migrate.Auth
 import Grizzle.Ddl.Snapshot
@@ -74,10 +77,11 @@ record Lowered where
   constructor MkLowered
   programs : List ProgramSpec
   logins   : List LoginSpec
+  endpoints : List LoginEndpoints
 
 export
 loweredOf : CheckedInstallation -> Outcome Lowered
-loweredOf c = mapOutcome (\lp => MkLowered (loweredPrograms lp) (loweredLogins lp)) (lower c)
+loweredOf c = mapOutcome (\lp => MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp)) (lower c)
 
 -- The kinds of declaration whose generated module value is a program's (Emit.Js's ProgramSpec).
 isProgram : DeclKind -> Bool
@@ -111,17 +115,17 @@ modulesOf es lw =
                                    Missing  => m) withPrograms lw.logins in
   mapOutcome mapFromList (gatherAll pair (mapToList grouped))
   where
+    -- A module's logins' endpoints exports (Emit.Http), each login's beside its value.
+    endpointsIn : List LoginSpec -> Outcome (List TsDecl)
+    endpointsIn ls =
+      mapOutcome concat
+        (gatherAll (\e => endpointsDecls e.spec e.http []) (filter (\e => elem (loginExport e.spec) (map loginExport ls)) lw.endpoints))
+    -- The types, the values and the endpoints read the programs and logins alone and are emitted side by side, each
+    -- refusal of any answered.
     pair : (String, (List ProgramSpec, List LoginSpec)) -> Outcome (String, ModulePair)
-    -- The types and the values read the programs and logins alone and are emitted side by side, each refusal of either
-    -- answered.
-    pair (mo, (ps, ls)) = case (moduleTypes ps ls, moduleValues ps ls) of
-      (Done types, Done values) =>
-        mapOutcome (\ds => let m = MkTsModule ds in (mo, MkModulePair (printTs Js m) (printTs Dts m))) (mergeDecls [types, values])
-      (Internal ice, _)      => Internal ice
-      (_, Internal ice)      => Internal ice
-      (Refused a, Refused b) => Refused (a <+> b)
-      (Refused a, Done _)    => Refused a
-      (Done _, Refused b)    => Refused b
+    pair (mo, (ps, ls)) =
+      andThen (both (moduleTypes ps ls) (both (moduleValues ps ls) (endpointsIn ls))) $ \(types, (values, eps)) =>
+        mapOutcome (\ds => let m = MkTsModule ds in (mo, MkModulePair (printTs Js m) (printTs Dts m))) (mergeDecls [types, values, eps])
 
 -- An export's declaration's path, as the checker declared it (Check.Schema.declarationPath). Every export names a
 -- declaration of its installation (the command line's description), so an export of none is an internal error.
@@ -145,12 +149,15 @@ record Emitted where
   reports   : TotalMap String String
   documents : TotalMap DocumentKey Json
 
--- The documents, by file: none when the checker bound no endpoint; else not computed yet, refused at the description.
-documentsOf : Installation -> CheckedInstallation -> Outcome (TotalMap DocumentKey Json)
-documentsOf i c =
-  if null (Grizzle.Check.Access.endpoints (Grizzle.Logical.Build.bindingsOf (installationLogical c)))
-    then Done emptyMap
-    else refuseNotYet [] ("generating installation " ++ installationRoot i ++ "'s documents")
+-- The documents, by file: each login's OpenAPI document (`openapi/<root>/<login>.json`), from its HTTP endpoints'
+-- routes (a login with none has no document).
+documentsOf : Installation -> Lowered -> Outcome (TotalMap DocumentKey Json)
+documentsOf i lw = mapOutcome (mapFromList . concat) (gatherAll document lw.endpoints)
+  where
+    document : LoginEndpoints -> Outcome (List (DocumentKey, Json))
+    document e =
+      mapOutcome (map (\d => (MkDocumentKey OpenApi (installationRoot i) (loginExport e.spec), d)))
+        (openApiDocument e.spec e.spec.login.contractId e.http)
 
 -- Every export's value is in its module: a login role's module value is not computed yet (N-EMIT's LoginSpec), and a
 -- program the lowering did not lower is refused, each at its declaration.
@@ -198,7 +205,7 @@ generatedOf pg i =
   andThen (loweredOf c) (\lw =>
   mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs)
     (both (modulesOf i.input.emit.exports lw)
-          (both (mapOutcome (adminText (schemaRoot (installationSchema c))) (ownSchemas (installationSchema c))) (both (documentsOf i c) (exportsComputed i c lw))))))
+          (both (mapOutcome (adminText (schemaRoot (installationSchema c))) (ownSchemas (installationSchema c))) (both (documentsOf i lw) (exportsComputed i c lw))))))
 
 -- A draft's answer: its folder's files by name and the snapshot after it. A description declares no publication, so
 -- an installation publishes nothing by construction: its interface record is none.
