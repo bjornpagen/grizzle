@@ -41,9 +41,9 @@ validatePlan r p with (planMismatches r p) proof eq
 public export
 data ProblemSpot = TopRegion | FenceRegion Nat
 
-||| Why a statement's problem is malformed: a fence read by a region at or above it, or read by no region or by two; two
-||| fences of one plan name; two relations of one occurrence (one alias twice); a fenced scan whose probes disagree with its fence's providers; a semijoin or antijoin edge
-||| that is not correlated (PostgreSQL leaves an uncorrelated EXISTS as an InitPlan, not a join); a lateral fence inside
+||| Why a statement's problem is malformed: a fence read by no region or by two; two fences of one plan name; two
+||| relations of one occurrence (one alias twice); a fenced scan whose probes disagree with its fence's providers (an
+||| uncorrelated semijoin or antijoin is not written: its outer side is non-empty by its type); a lateral fence inside
 ||| an EXISTS reading relations outside it (PostgreSQL leaves that EXISTS a correlated SubPlan); a relation's own predicate (a conjunct over that one occurrence, a claim binding among them) applied
 ||| anywhere but on the relation itself, above a fence holding it or over other occurrences; an export view whose own
 ||| plan has subplans (their names are the exporter's, so two imports of it, or a consumer fence, could take the same
@@ -54,7 +54,6 @@ data ProblemFault
   | PlanNameTwice Bits32
   | OccurrenceTwice Bits32
   | FenceProvidersDiffer ProblemSpot Nat
-  | SemijoinUncorrelated ProblemSpot Nat
   | LateralEscapesExists ProblemSpot Nat
   | LocalAboveItsOccurrence ProblemSpot Nat
   | ImportHasSubplans ProblemSpot Nat
@@ -93,7 +92,7 @@ fenceReads r = concatMap (\i => case (index i r.rels).source of
 
 ||| Every predicate ordinal a region applies.
 ordinalsOf : JoinRegion ip fv n -> List Nat
-ordinalsOf r = map (.ord) (concatMap (\e => edgePreds e.pred) r.edges ++ map (.pred) r.locals ++ r.constants)
+ordinalsOf r = map (.ord) (concatMap (\e => edgePreds e) r.edges ++ map (.pred) r.locals ++ r.constants)
 
 ||| What a relation reads: an occurrence of its own, or fence `f`.
 data RelReads = OwnOccurrence Bits32 | ThroughFence Nat
@@ -118,7 +117,6 @@ conjunctRegions p =
 regionFaults : {n : Nat} -> ProblemSpot -> JoinRegion ip fv n -> List ProblemFault
 regionFaults spot r =
   concatMap order (fenceReads r)
-  ++ concatMap correlated r.edges
   ++ concatMap escapes (fenceReads r)
   ++ concatMap ownLocal r.locals
   ++ concatMap oneOccurrenceEdge r.edges
@@ -160,7 +158,7 @@ regionFaults spot r =
 
     oneOccurrenceEdge : Edge n -> List ProblemFault
     oneOccurrenceEdge e = concatMap (\k => if length k.spell.reads == 1 then [LocalAboveItsOccurrence spot k.ord] else [])
-                                    (edgePreds e.pred)
+                                    (edgePreds e)
 
     firstNeeds : Fin n -> RelSet n
     firstNeeds rel = (index rel r.rels).accesses.neHead.needs
@@ -169,12 +167,6 @@ regionFaults spot r =
     order (rel, sig, _) = case sig.kind of
       LateralOffsetZero => if isNone (firstNeeds rel) then [FenceProvidersDiffer spot (finToNat rel)] else []
       MaterializedCte => if isNone (firstNeeds rel) then [] else [FenceProvidersDiffer spot (finToNat rel)]
-
-    correlated : Edge n -> List ProblemFault
-    correlated e = case (e.kind, e.pred) of
-      (JoinInner, _) => []
-      (_, Predicate k) => if isNone e.left then [SemijoinUncorrelated spot k.ord] else []
-      (_, LateralReference) => [SemijoinUncorrelated spot 0]
 
     ||| A lateral fence on a semijoin's or antijoin's inner side reads only relations of that side.
     escapes : (Fin n, FenceSig, Nat) -> List ProblemFault

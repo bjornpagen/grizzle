@@ -532,33 +532,86 @@ export
 Eq PredRef where
   a == b = a.ord == b.ord
 
-||| What an edge applies: a predicate, or nothing (a lateral fence's reference to the relations whose columns its
-||| probes read, which orders the join without a predicate of its own).
+||| A non-empty set of a region's relations: one relation and any others, so no side of an edge is empty.
 public export
-data EdgePred = Predicate PredRef | LateralReference
+record Side (n : Nat) where
+  constructor MkSide
+  first : Fin n
+  rest : RelSet n
 
 export
-edgePreds : EdgePred -> List PredRef
-edgePreds (Predicate k) = [k]
-edgePreds LateralReference = []
+sideSet : Side n -> RelSet n
+sideSet s = union (single s.first) s.rest
 
-||| One join predicate as a hyperedge (Moerkotte and Neumann's (u, v)). For an inner join `left` and `right` split its
-||| relations; for a semijoin or an antijoin `right` is exactly its inner side (one EXISTS or NOT EXISTS sub-select's
-||| relations, its whole correlated predicate one edge, which nothing outside it reads) and `left` the outer
-||| relations it names. `keys` are its equi-join column pairs (left, right), empty for a predicate no hash or merge
-||| join can use; `keysOnly` holds when the predicate is exactly those equalities (a semijoin may then run over its
-||| inner side made unique).
+||| A non-empty set as a side: its least relation and the others; none for the empty set.
+export
+sideOf : {n : Nat} -> RelSet n -> Lookup (Side n)
+sideOf s = mapLookup (\i => MkSide i (without s (single i))) (leastMember s)
+
+||| An edge's equi-join keys: none, or its column pairs (its first side's column first), its predicate exactly their
+||| equalities, so a hash or merge join may join by them and a semijoin over them may run over its inner side made
+||| unique.
 public export
-record Edge (n : Nat) where
-  constructor MkEdge
-  kind : JoinType
-  left : RelSet n
-  right : RelSet n
-  pred : EdgePred
-  keys : List (ColRef n, ColRef n)
-  keysOnly : Bool
-  hashable : Bool
-  mergeable : Bool
+data EquiKeys : Nat -> Type where
+  NoEquiKeys : EquiKeys n
+  HasEquiKeys : List1 (ColRef n, ColRef n) -> EquiKeys n
+
+||| One join predicate as a hyperedge (Moerkotte and Neumann's (u, v)), by what it joins: an inner join's predicate
+||| between its two sides; a semijoin's or antijoin's correlated predicate (one EXISTS or NOT EXISTS sub-select), its
+||| inner side exactly that sub-select's relations, which nothing outside it reads, its outer side the relations it
+||| names; or a lateral fence's reference to the providers whose columns its probes read, which orders the join and
+||| applies no predicate. Every side is non-empty, by its type.
+public export
+data Edge : Nat -> Type where
+  InnerEdge : (left : Side n) -> (right : Side n) -> PredRef -> EquiKeys n -> Edge n
+  SemiEdge : (outer : Side n) -> (inner : Side n) -> PredRef -> EquiKeys n -> Edge n
+  AntiEdge : (outer : Side n) -> (inner : Side n) -> PredRef -> EquiKeys n -> Edge n
+  LateralEdge : (providers : Side n) -> (fence : Side n) -> Edge n
+
+||| The join an edge makes: a lateral reference joins as an inner join.
+public export
+(.kind) : Edge n -> JoinType
+(.kind) (InnerEdge _ _ _ _) = JoinInner
+(.kind) (SemiEdge _ _ _ _) = JoinSemi
+(.kind) (AntiEdge _ _ _ _) = JoinAnti
+(.kind) (LateralEdge _ _) = JoinInner
+
+||| An edge's first side (an inner edge's left, a semijoin's or antijoin's outer side, a lateral fence's providers).
+export
+(.left) : Edge n -> RelSet n
+(.left) (InnerEdge l _ _ _) = sideSet l
+(.left) (SemiEdge l _ _ _) = sideSet l
+(.left) (AntiEdge l _ _ _) = sideSet l
+(.left) (LateralEdge l _) = sideSet l
+
+||| An edge's second side (a semijoin's or antijoin's inner side, the lateral fence).
+export
+(.right) : Edge n -> RelSet n
+(.right) (InnerEdge _ r _ _) = sideSet r
+(.right) (SemiEdge _ r _ _) = sideSet r
+(.right) (AntiEdge _ r _ _) = sideSet r
+(.right) (LateralEdge _ r) = sideSet r
+
+export
+(.equi) : Edge n -> EquiKeys n
+(.equi) (InnerEdge _ _ _ k) = k
+(.equi) (SemiEdge _ _ _ k) = k
+(.equi) (AntiEdge _ _ _ k) = k
+(.equi) (LateralEdge _ _) = NoEquiKeys
+
+export
+hasEquiKeys : Edge n -> Bool
+hasEquiKeys e = case e.equi of
+  HasEquiKeys _ => True
+  NoEquiKeys => False
+
+||| The predicates an edge applies: its one, or none for a lateral reference.
+export
+edgePreds : Edge n -> List PredRef
+edgePreds (InnerEdge _ _ p _) = [p]
+edgePreds (SemiEdge _ _ p _) = [p]
+edgePreds (AntiEdge _ _ p _) = [p]
+edgePreds (LateralEdge _ _) = []
 
 ||| A predicate over one relation, applied at its scan: `pred` is its ordinal.
 public export
@@ -861,7 +914,7 @@ countOf k = length . filter (== k)
 
 ||| The edge applying predicate k, if any.
 edgeOf : JoinRegion ip fv n -> PredRef -> Lookup (Edge n)
-edgeOf r k = findFirst (\e => elem k (edgePreds e.pred)) r.edges
+edgeOf r k = findFirst (\e => elem k (edgePreds e)) r.edges
 
 ||| Whether a join of shape `sh` with outer relations `so` and inner `si` may apply edge e: an inner edge where its
 ||| relations first meet; a semijoin or antijoin edge with its whole inner side on the join's inner side (on its outer
@@ -874,8 +927,8 @@ appliesHere e sh so si =
         JoinInner => andB (subsetOf es s) (andB (not (subsetOf es so)) (not (subsetOf es si)))
         JoinSemi => case sh of
           ShapeSemi => andB (e.right == si) (subsetOf e.left so)
-          ShapeSemiUniqueInner => andB e.keysOnly (andB (e.right == si) (subsetOf e.left so))
-          ShapeSemiUniqueOuter => andB e.keysOnly (andB (e.right == so) (subsetOf e.left si))
+          ShapeSemiUniqueInner => andB (hasEquiKeys e) (andB (e.right == si) (subsetOf e.left so))
+          ShapeSemiUniqueOuter => andB (hasEquiKeys e) (andB (e.right == so) (subsetOf e.left si))
           _ => False
         JoinAnti => case sh of
           ShapeAnti => andB (e.right == si) (subsetOf e.left so)
@@ -885,9 +938,8 @@ appliesHere e sh so si =
 export
 edgesAcross : JoinRegion ip fv n -> RelSet n -> RelSet n -> List (Edge n)
 edgesAcross r so si =
-  filter (\e => andB (not (isNone e.left)) (andB (not (isNone e.right))
-                   (orB (andB (subsetOf e.left so) (subsetOf e.right si))
-                        (andB (subsetOf e.left si) (subsetOf e.right so))))) r.edges
+  filter (\e => orB (andB (subsetOf e.left so) (subsetOf e.right si))
+                    (andB (subsetOf e.left si) (subsetOf e.right so))) r.edges
 
 ||| Whether a plan may be a plain merge join's inner side: a scan whose path supports mark and restore.
 export
@@ -922,9 +974,9 @@ deliveredOrder r (Join m sh _ o _) =
 
 ||| Whether both sides of a merge join deliver the order of an edge's keys (outer side by its columns, inner by its),
 ||| so PostgreSQL sorts neither (a sort would change the outer side's delivered order).
-inKeyOrderOf : (r : JoinRegion ip fv n) -> JoinPlan r -> JoinPlan r -> RelSet n -> Edge n -> Bool
-inKeyOrderOf r o i so e =
-  let ks = if subsetOf e.left so then e.keys else map (\kv => (snd kv, fst kv)) e.keys
+inKeyOrderOf : (r : JoinRegion ip fv n) -> JoinPlan r -> JoinPlan r -> RelSet n -> Edge n -> List1 (ColRef n, ColRef n) -> Bool
+inKeyOrderOf r o i so e keys =
+  let ks = if subsetOf e.left so then forget keys else map (\kv => (snd kv, fst kv)) (forget keys)
    in andB (isOrderPrefix (map (\c => MkSortKey c SortAsc) (map fst ks)) (deliveredOrder r o))
            (isOrderPrefix (map (\c => MkSortKey c SortAsc) (map snd ks)) (deliveredOrder r i))
 
@@ -940,9 +992,11 @@ methodViable r m sh o i =
   let params = without (needsOf r i) (relsOf i)
       probed = not (disjoint params (relsOf o))
       across = edgesAcross r (relsOf o) (relsOf i)
-      hashOk = any (\e => andB e.hashable (not (isNil e.keys))) across
-      mergeOk = any (\e => andB e.mergeable (not (isNil e.keys))) across
-      ordered = any (inKeyOrderOf r o i (relsOf o)) (filter (\e => andB e.mergeable (not (isNil e.keys))) across)
+      hashOk = any hasEquiKeys across
+      mergeOk = hashOk
+      ordered = any (\e => case e.equi of
+                            HasEquiKeys ks => inKeyOrderOf r o i (relsOf o) e ks
+                            NoEquiKeys => False) across
    in if andB (sh == ShapeSemiUniqueInner) probed then False else case m of
         NestedLoopPlain => True
         NestedLoopMemoize => andB probed (andB hashOk (subsetOf params (outputRels o)))
@@ -991,7 +1045,7 @@ planMismatches r p =
       found = sortNats (map finToNat (preorderRels p))
       leaves = if found == expected then [] else [LeavesDiffer expected found]
       (below, applied) = mismatchesBelow r noRels p
-      ordinals = map (.ord) (concatMap (\e => edgePreds e.pred) r.edges ++ map (.pred) r.locals)
+      ordinals = map (.ord) (concatMap (\e => edgePreds e) r.edges ++ map (.pred) r.locals)
       counts = concatMap (\k => case countOf k applied of
                                    Z => [PredicateLost k]
                                    S Z => []

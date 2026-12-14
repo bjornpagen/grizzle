@@ -55,10 +55,6 @@ export
 connectedTo : List (Edge n) -> RelSet n -> RelSet n -> Bool
 connectedTo es a b = any (\e => crosses e a b) es
 
-||| Edges with both sides present: a side-less edge connects nothing.
-properEdges : List (Edge n) -> List (Edge n)
-properEdges = filter (\e => andB (not (isNone e.left)) (not (isNone e.right)))
-
 ||| A map's value at a key, or `d` where the key is absent.
 findOr : v -> Integer -> TotalMap Integer v -> v
 findOr d k m = lookupOr d (lookupMap k m)
@@ -97,7 +93,7 @@ connectedTable es = foldl decide emptyMap (subsetsOf (everyRel n))
 
 mkHypergraph : {n : Nat} -> JoinRegion ip fv n -> Hypergraph n
 mkHypergraph r =
-  let es = properEdges r.edges
+  let es = r.edges
    in MkHypergraph es (connectedTable es)
 
 ||| DPhyp's neighbourhood of `s` excluding `x`: for each hyperedge with one side in `s` and the other clear of
@@ -274,18 +270,17 @@ record Shaped (n : Nat) where
 shapes : JoinRegion ip fv n -> RelSet n -> RelSet n -> List (Shaped n)
 shapes r so si =
   let s = union so si
-      conn = filter (\e => crosses e so si) (properEdges r.edges)
-      applied = concatMap (\e => edgePreds e.pred)
+      conn = filter (\e => crosses e so si) r.edges
+      applied = concatMap (\e => edgePreds e)
                   (filter (\e => let es = union e.left e.right
                                  in andB (e.kind == JoinInner)
                                       (andB (subsetOf es s) (andB (not (subsetOf es so)) (not (subsetOf es si)))))
-                          (properEdges r.edges))
+                          r.edges)
    in case filter (\e => not (e.kind == JoinInner)) conn of
         [] => if isNil conn then [] else [MkShaped ShapeInner applied noRels]
         [e] =>
-          let ps = edgePreds e.pred ++ applied
-              uniqueOk = andB (e.kind == JoinSemi) (andB e.keysOnly (andB (not (isNil e.keys)) (andB (orB e.hashable e.mergeable)
-                           (isNil applied))))
+          let ps = edgePreds e ++ applied
+              uniqueOk = andB (e.kind == JoinSemi) (andB (hasEquiKeys e) (isNil applied))
               direct = if andB (e.right == si) (subsetOf e.left so)
                          then [MkShaped (if e.kind == JoinSemi then ShapeSemi else ShapeAnti) ps e.right]
                               ++ (if uniqueOk then [MkShaped ShapeSemiUniqueInner ps e.right] else [])
@@ -344,8 +339,9 @@ export
 interestingOrders : JoinRegion ip fv n -> List (List (SortKey n))
 interestingOrders r =
   (if isNil r.want then [] else [r.want])
-  ++ concatMap (\e => if andB e.mergeable (not (isNil e.keys))
-                        then [ascending (map fst e.keys), ascending (map snd e.keys)] else []) r.edges
+  ++ concatMap (\e => case e.equi of
+                        HasEquiKeys ks => [ascending (map fst (forget ks)), ascending (map snd (forget ks))]
+                        NoEquiKeys => []) r.edges
 
 ||| The interesting orders a candidate delivers, by their positions.
 orderTag : {0 r : JoinRegion ip fv n} -> List (List (SortKey n)) -> Cand r -> List Nat
@@ -479,7 +475,7 @@ isKeyEdge r e =
 ||| merges (a disconnected region), the first `cap` relations are merged, so every round shrinks the region.
 clusters : {n : Nat} -> Nat -> JoinRegion ip fv n -> List (Cluster n)
 clusters cap r =
-  let es = properEdges r.edges
+  let es = r.edges
       start = map Alone (everyRel n)
       sides = foldl (\cs, e => if e.kind == JoinInner then cs else mergeTouching cap e.right cs) start es
       keyed = foldl (\cs, e => mergeTouching cap (union e.left e.right) cs) sides (filter (isKeyEdge r) es)
@@ -508,6 +504,9 @@ data FenceRefusal : Type where
   OutsideItsCluster : Nat -> FenceRefusal
   FencingStalled : Nat -> FenceRefusal
   FenceTooWide : Nat -> FenceRefusal
+  ||| An edge whose relations all landed on one parent relation (an internal error: an edge inside one cluster leaves
+  ||| the parent).
+  EdgeSidesMet : List Nat -> FenceRefusal
 
 ||| Where each relation of the region lands in the parent: its cluster's position, one table built once.
 landingOf : {n : Nat} -> Vect m (Cluster n) -> Either FenceRefusal (Vect n (Fin m))
@@ -536,10 +535,18 @@ reCol f c = map (\r => MkColRef r c.occurrence c.col) (f c.rel)
 reKey : Renumber n m -> SortKey n -> Either FenceRefusal (SortKey m)
 reKey f k = map (\c => MkSortKey c k.dir) (reCol f k.column)
 
+reSide : Renumber n m -> (RelSet n -> RelSet m) -> Side n -> Either FenceRefusal (Side m)
+reSide f fs s = map (\a => MkSide a (fs s.rest)) (f s.first)
+
+reKeys : Renumber n m -> EquiKeys n -> Either FenceRefusal (EquiKeys m)
+reKeys _ NoEquiKeys = Right NoEquiKeys
+reKeys f (HasEquiKeys ks) = map HasEquiKeys (traverse (\kv => [| MkPair (reCol f (fst kv)) (reCol f (snd kv)) |]) ks)
+
 reEdge : Renumber n m -> (RelSet n -> RelSet m) -> Edge n -> Either FenceRefusal (Edge m)
-reEdge f fs e =
-  map (\ks => MkEdge e.kind (fs e.left) (fs e.right) e.pred ks e.keysOnly e.hashable e.mergeable)
-      (traverse (\kv => [| MkPair (reCol f (fst kv)) (reCol f (snd kv)) |]) e.keys)
+reEdge f fs (InnerEdge l r p k) = [| InnerEdge (reSide f fs l) (reSide f fs r) (pure p) (reKeys f k) |]
+reEdge f fs (SemiEdge l r p k) = [| SemiEdge (reSide f fs l) (reSide f fs r) (pure p) (reKeys f k) |]
+reEdge f fs (AntiEdge l r p k) = [| AntiEdge (reSide f fs l) (reSide f fs r) (pure p) (reKeys f k) |]
+reEdge f fs (LateralEdge l r) = [| LateralEdge (reSide f fs l) (reSide f fs r) |]
 
 reAccess : (g : Fin a -> Fin b) -> Renumber n m -> (RelSet n -> RelSet m) -> Access ip n source
            -> Either FenceRefusal (Access ip m (liftSource g source))
@@ -669,7 +676,7 @@ buildFence r cl cs lift nm ms =
     exposedOf rr = rr.columns
 
     edgesNow : List (Edge n)
-    edgesNow = properEdges r.edges
+    edgesNow = r.edges
 
     within : List (Edge n)
     within = filter (\e => subsetOf (union e.left e.right) c) edgesNow
@@ -698,13 +705,13 @@ buildFence r cl cs lift nm ms =
 
     inlined : List PredRef
     inlined = case form of
-      LateralForm ps => concatMap (\p => edgePreds p.edge.pred) (forget ps)
+      LateralForm ps => concatMap (\p => edgePreds p.edge) (forget ps)
       MaterializedForm => []
 
     lateralLocals : Either FenceRefusal (List (LocalPred k))
     lateralLocals = case form of
       LateralForm ps =>
-        map concat (traverse (\p => map (\j => map (\q => MkLocalPred q j) (edgePreds p.edge.pred)) (into p.inside))
+        map concat (traverse (\p => map (\j => map (\q => MkLocalPred q j) (edgePreds p.edge)) (into p.inside))
                              (forget ps))
       MaterializedForm => Right []
 
@@ -722,7 +729,7 @@ buildFence r cl cs lift nm ms =
 ||| fence only below them.
 lateralEdge : {m : Nat} -> Fin m -> RegionRel ip fv m -> FenceKind -> List (Edge m)
 lateralEdge pos rr LateralOffsetZero =
-  map (\p => MkEdge JoinInner (single p) (single pos) LateralReference [] False False False)
+  map (\p => LateralEdge (MkSide p noRels) (MkSide pos noRels))
       (members rr.accesses.neHead.needs)
 lateralEdge _ _ MaterializedCte = []
 
@@ -774,16 +781,16 @@ roundOver firstName r done cl cs =
         Left why => Left why
         Right laid =>
           let landF = \x => Right (index x land)
-              kept = filter (\e => andB (not (insideOne e)) (not (any (\p => elem p laid.inlined) (edgePreds e.pred))))
-                            (properEdges r.edges)
-           in case (traverse (reEdge landF (landSet cs)) kept, traverse (reKey landF) r.want) of
+              kept = filter (\e => andB (not (insideOne e)) (not (any (\p => elem p laid.inlined) (edgePreds e))))
+                            r.edges
+           in case (traverse (\e => reEdge landF (landSet cs) e >>= apart) kept, traverse (reKey landF) r.want) of
                 (Left why, _) => Left why
                 (_, Left why) => Left why
                 (Right landed, Right want) =>
                   Right (MkRound (MkJoinRegion r.output
                                    (\s, p => r.rowsOf (expandSet cs s) (expandSet cs p))
                                    laid.rels
-                                   (map apart landed ++ laid.lateral)
+                                   (landed ++ laid.lateral)
                                    (map (\l => MkLocalPred l.pred (index l.rel land)) (filter singletonLocal r.locals))
                                    r.constants
                                    want r.limit r.rowsKind)
@@ -797,8 +804,14 @@ roundOver firstName r done cl cs =
 
     ||| A landed hyperedge whose sides meet in one fence keeps only the right side's relations on the right, so it still
     ||| connects (its predicate is applied where all its relations meet).
-    apart : Edge m -> Edge m
-    apart e = { left := without e.left e.right } e
+    apart : Edge m -> Either FenceRefusal (Edge m)
+    apart e = case sideOf (without e.left e.right) of
+      Missing => Left (EdgeSidesMet (map (.ord) (edgePreds e)))
+      Found l => Right (case e of
+        InnerEdge _ r p k => InnerEdge l r p k
+        SemiEdge _ r p k => SemiEdge l r p k
+        AntiEdge _ r p k => AntiEdge l r p k
+        LateralEdge _ r => LateralEdge l r)
 
     singletonLocal : LocalPred n -> Bool
     singletonLocal l = any (\c => case c of

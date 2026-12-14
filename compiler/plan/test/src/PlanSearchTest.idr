@@ -130,10 +130,10 @@ equiSpell a b =
    in MkSpell [(oa, [spell (FenceColumn 0)]), (ob, [spell (FenceColumn 0)])] (\_, cols => andThen (cols oa 0) (\l => mapOutcome (EBinOp OpEq l) (cols ob 0)))
 
 equi : Nat -> Fin n -> Fin n -> Edge n
-equi k a b = MkEdge JoinInner (single a) (single b) (Predicate (MkPredRef k (equiSpell (finToNat a) (finToNat b)))) [(colOf a, colOf b)] True True True
+equi k a b = InnerEdge (MkSide a noRels) (MkSide b noRels) (MkPredRef k (equiSpell (finToNat a) (finToNat b))) (HasEquiKeys ((colOf a, colOf b) ::: []))
 
-theta : Nat -> List (Fin n) -> List (Fin n) -> Edge n
-theta k ls rs = MkEdge JoinInner (fromMembers ls) (fromMembers rs) (Predicate (MkPredRef k (MkSpell [] (\_, _ => Done (ELit (LitBool True)))))) [] False False False
+theta : Nat -> List1 (Fin n) -> List1 (Fin n) -> Edge n
+theta k (l ::: ls) (r ::: rs) = InnerEdge (MkSide l (fromMembers ls)) (MkSide r (fromMembers rs)) (MkPredRef k (MkSpell [] (\_, _ => Done (ELit (LitBool True))))) NoEquiKeys
 
 ||| Each relation of a region of width n beside the next, in order.
 consecutive : (n : Nat) -> List (Fin n, Fin n)
@@ -145,7 +145,7 @@ triples n = zip3 (everyRel n) (drop 1 (everyRel n)) (drop 2 (everyRel n))
 
 ||| The directive's counterexample.
 counterexample : Lookup (JoinRegion TestPlan 0 3)
-counterexample = regionOf 3 [equi 0 0 1, theta 1 [0, 1] [2]]
+counterexample = regionOf 3 [equi 0 0 1, theta 1 (0 ::: [1]) (2 ::: [])]
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Exhaustive legal plans.
@@ -163,7 +163,7 @@ predsAcross r so si =
   concatMap (\e => let es = union e.left e.right
                        s = union so si
                     in if andB (subsetOf es s) (andB (not (subsetOf es so)) (not (subsetOf es si)))
-                         then edgePreds e.pred else []) r.edges
+                         then edgePreds e else []) r.edges
 
 ||| Every plan of the relation set `s` whose every join passes the validator's two local checks (its shape admitted by
 ||| the edges across it, its method viable): a plan failing either is invalid, so no legal plan is skipped. The rest of
@@ -236,14 +236,14 @@ mergesOrdered r (Join m _ _ o i) =
     asc = map (\c => MkSortKey c SortAsc)
 
     ordered : Edge n -> Bool
-    ordered e =
-      if andB e.mergeable (not (isNil e.keys))
-        then if andB (subsetOf e.left so) (subsetOf e.right si)
-               then andB (startsWith (asc (map fst e.keys)) (observedOrder r o)) (startsWith (asc (map snd e.keys)) (observedOrder r i))
+    ordered e = case e.equi of
+      NoEquiKeys => False
+      HasEquiKeys ks1 => let keys = forget ks1 in
+        if andB (subsetOf e.left so) (subsetOf e.right si)
+               then andB (startsWith (asc ((map fst keys))) (observedOrder r o)) (startsWith (asc ((map snd keys))) (observedOrder r i))
                else if andB (subsetOf e.left si) (subsetOf e.right so)
-                 then andB (startsWith (asc (map snd e.keys)) (observedOrder r o)) (startsWith (asc (map fst e.keys)) (observedOrder r i))
+                 then andB (startsWith (asc ((map snd keys))) (observedOrder r o)) (startsWith (asc ((map fst keys))) (observedOrder r i))
                  else False
-        else False
 
 best : {0 r : JoinRegion TestPlan 0 n} -> List (Cand r) -> Lookup (Cand r)
 best = foldl pick Missing
@@ -296,7 +296,7 @@ candidateEdges n = map equiOf (pairs n) ++ concatMap thetasOf (pairs n)
     equiOf (a, b) k = equi k a b
 
     thetaOf : Fin n -> Fin n -> Fin n -> Nat -> Edge n
-    thetaOf a b c k = theta k [a, b] [c]
+    thetaOf a b c k = theta k (a ::: [b]) (c ::: [])
 
     thetasOf : (Fin n, Fin n) -> List (Nat -> Edge n)
     thetasOf (a, b) = map (thetaOf a b) (filter (\c => andB (not (c == a)) (not (c == b))) (everyRel n))
@@ -313,13 +313,23 @@ edgeSets (S k) (x :: xs) = map (x ::) (edgeSets k xs) ++ edgeSets (S k) xs
 ||| A relabelling of relations: relation i becomes perm !! i.
 relabel : {n : Nat} -> List (Fin n) -> Edge n -> Edge n
 relabel perm e =
-  { left := mapSet at e.left, right := mapSet at e.right
-  , keys := map (\kv => (colOf (at (fst kv).rel), colOf (at (snd kv).rel))) e.keys } e
+  case e of
+    InnerEdge l r p k => InnerEdge (side l) (side r) p (keys k)
+    SemiEdge l r p k => SemiEdge (side l) (side r) p (keys k)
+    AntiEdge l r p k => AntiEdge (side l) (side r) p (keys k)
+    LateralEdge l r => LateralEdge (side l) (side r)
   where
     at : Fin n -> Fin n
     at i = case indexList (finToNat i) perm of
       Found j => j
       Missing => i
+
+    side : Side n -> Side n
+    side s = MkSide (at s.first) (mapSet at s.rest)
+
+    keys : EquiKeys n -> EquiKeys n
+    keys NoEquiKeys = NoEquiKeys
+    keys (HasEquiKeys ks) = HasEquiKeys (map (\kv => (colOf (at (fst kv).rel), colOf (at (snd kv).rel))) ks)
 
 permutations : List (Fin n) -> List (List (Fin n))
 permutations xs = go (length xs) xs
@@ -384,7 +394,7 @@ sumReports = foldl (\a, b => MkReport (a.graphs + b.graphs) (a.suboptimal + b.su
 ||| over each consecutive triple: the planning-time and frontier measurement.
 chain8 : Lookup (JoinRegion TestPlan 0 8)
 chain8 = regionOf 8 (numbered (map (\ab => \k => equi k (fst ab) (snd ab)) (consecutive 8)
-                               ++ map (\abc => \k => theta k [fst abc, fst (snd abc)] [snd (snd abc)]) (triples 8)))
+                               ++ map (\abc => \k => theta k (fst abc ::: [fst (snd abc)]) (snd (snd abc) ::: [])) (triples 8)))
 
 nanosOf : Clock Monotonic -> Integer
 nanosOf c = seconds c * 1000000000 + nanoseconds c
@@ -462,8 +472,10 @@ importRel o v =
 ||| Imports 0 and 1 joined on c_0: an inner join, or (anti) the rows of 0 with no match in 1.
 importsRegion : Bool -> JoinRegion TestPlan 0 2
 importsRegion anti =
-  let kind = if anti then JoinAnti else JoinInner
-      e = MkEdge kind (single 0) (single 1) (Predicate (MkPredRef 0 (equiSpell 0 1))) [(colOf 0, colOf 1)] True True True
+  let side = \i => MkSide i noRels
+      p = MkPredRef 0 (equiSpell 0 1)
+      k = HasEquiKeys ((colOf 0, colOf 1) ::: [])
+      e = if anti then AntiEdge (side 0) (side 1) p k else InnerEdge (side 0) (side 1) p k
    in MkJoinRegion (headingOf 0) unbounded [importRel 0 "a", importRel 1 "b"] [e] [] [] [] AllRows BagRows
 
 importsSql : RegionSql
