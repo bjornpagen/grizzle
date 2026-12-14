@@ -18,6 +18,7 @@ import {
 	Context,
 	Effect,
 	Layer,
+	Option,
 	Order,
 	Redacted,
 	Result,
@@ -842,6 +843,31 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 		}
 	},
 	{
+		name: "a GET whose path binds its input's member",
+		situation: "a mounted answer",
+		...plain,
+		request: (k) =>
+			Effect.map(
+				sessionToken(activeSession, k.current),
+				(token) =>
+					new Request(at("/web/author/items/i_a"), {
+						headers: { authorization: `Bearer ${token}` }
+					})
+			),
+		expected: {
+			status: 200,
+			body: (json) => member(json, "rows", 0, "id") === "i_a",
+			holds: "rows [i_a]"
+		}
+	},
+	{
+		name: "a POST to a GET endpoint's path",
+		situation: "refused at the MCP endpoint",
+		...plain,
+		request: call("/web/author/items/i_a", empty, activeSession),
+		expected: { status: 405, body: refusal("method"), holds: "method" }
+	},
+	{
 		name: "a write",
 		situation: "a mounted answer",
 		...plain,
@@ -1342,7 +1368,10 @@ interface BrokenModule {
 	readonly module: Endpoints<ModelDb>
 }
 
-const [listEndpoint, insertEndpoint] = endpoints.http
+const listEndpoint = Option.getOrUndefined(Arr.findFirst(endpoints.http, (e) => e.path === list))
+const insertEndpoint = Option.getOrUndefined(
+	Arr.findFirst(endpoints.http, (e) => e.path === insert)
+)
 const [qtiMcp] = endpoints.mcp
 
 export const brokenModules: ReadonlyArray<BrokenModule> =

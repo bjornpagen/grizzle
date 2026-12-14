@@ -185,6 +185,48 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<S> => ({
 	login: web,
 	http: [
 		{
+			method: "GET",
+			path: "/web/author/items/{id}",
+			role: "author",
+			program: listItems,
+			segments: [
+				{ kind: "literal", text: "web" },
+				{ kind: "literal", text: "author" },
+				{ kind: "literal", text: "items" },
+				{ kind: "member", name: "id", json: "string" }
+			],
+			authorize: authorized((who) => ({
+				input: (json) => {
+					const id = isObject(json) ? json.members.get("id") : null
+					return typeof id === "string"
+						? encoded({
+								run: Effect.map(runs.list(who), (rows) =>
+									jsonObject([
+										[
+											"rows",
+											jsonArray(
+												Arr.map(
+													Arr.filter(rows, (row) => row.id === id),
+													itemJson
+												)
+											)
+										]
+									])
+								)
+							})
+						: refused(["id"], "a text")
+				}
+			})),
+			inputSchema: jsonObject([
+				["type", "object"],
+				["properties", jsonObject([["id", jsonObject([["type", "string"]])]])],
+				["required", jsonArray(["id"])],
+				["additionalProperties", false]
+			]),
+			outputSchema: jsonObject([["type", "object"]]),
+			maxBodyBytes: 64
+		},
+		{
 			method: "POST",
 			path: "/web/author/Item.list",
 			role: "author",
