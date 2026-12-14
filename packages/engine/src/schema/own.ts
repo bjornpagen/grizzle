@@ -3469,8 +3469,8 @@ const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
 	function broken(loc: SourceLoc, rule: RoleRule): never {
 		refuseWith({ _tag: "RoleRefused", at: loc, role: desc.name, rule })
 	}
-	/** A role's name is a declared name: its PostgreSQL role and its schema are `<schema>__<name>`. Its login's
-	 * ownership holds it apart from the login's other names. */
+	/** A role's name is a declared name: its PostgreSQL role and its schema are `<key>__<name>`, its installation's key
+	 * leading it. Its login's ownership holds it apart from the login's other names. */
 	const roleName = RoleName(declareName(DeclaredNamespace.of("role"), desc.name, "role", desc.loc))
 	const held = new Map<string, OwnedEntry>()
 	/**
@@ -3745,7 +3745,7 @@ export const ownRole = (desc: RoleDesc): Result.Result<OwnedRole, CompileError> 
 
 /**
  * A login over its owned base and its roles, each owned over that base: the login's name and its roles' are one
- * namespace of declared names, since each is the PostgreSQL role `<schema>__<name>`, each role's own name kept to the
+ * namespace of declared names, since each is the PostgreSQL role `<key>__<name>`, each role's own name kept to the
  * rule by its ownership.
  */
 const ownLoginOf = (

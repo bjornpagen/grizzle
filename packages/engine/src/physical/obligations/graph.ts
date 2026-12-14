@@ -357,7 +357,7 @@ export const identText = (ident: NodeIdent): string => {
 /**
  * A name a graph identity spells, as the installation orders it: a hashed name by the identity it was minted from,
  * whose digest is no order and differs between installations; a readable one by its text, which spells its identity
- * (a declared name's conversion, `<schema>__<name>`, a fixed grizzle name, or PostgreSQL's own name for an extension)
+ * (a declared name's conversion, `<key>__<name>`, a fixed grizzle name, or PostgreSQL's own name for an extension)
  * and so orders the objects of any installation alike.
  */
 type OrderedName =
