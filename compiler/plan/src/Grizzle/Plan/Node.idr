@@ -301,12 +301,13 @@ isLateral : FenceKind -> Bool
 isLateral LateralOffsetZero = True
 isLateral MaterializedCte = False
 
-||| A relation parameter's column arrays, spelled under the statement that binds them (its `stmtParam`), so a plan
-||| holds no statement's parameter numbering and no parameter name.
+||| A relation parameter's rows as a FROM item (Plan.Project's paramRowsItem over its column arrays), spelled under the
+||| statement that binds them (its `stmtParam`), its alias and columns, so a plan holds no statement's parameter
+||| numbering and no parameter name.
 public export
 record RowsSpell where
   constructor MkRowsSpell
-  arrays : {0 a : Nat} -> StatementSpelling a -> Outcome (List1 (SqlExpr a NotNull))
+  item : {0 a : Nat} -> StatementSpelling a -> (alias : SqlIdent) -> (columns : List SqlIdent) -> Outcome (FromItem a)
 
 ||| What a region reading a fence knows of it: its kind, its plan name and the columns it exposes (occurrence and name,
 ||| in its select list's order), the fence's own, stated where the fence is laid.

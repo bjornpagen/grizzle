@@ -21,6 +21,7 @@ import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Refusal
 import Grizzle.Logical.Sql
+import Grizzle.Scalar.Sql
 import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Index
 import Grizzle.Plan.Node
@@ -97,10 +98,37 @@ export
 aliasIdent : OccId -> SqlIdent
 aliasIdent o = spell (Alias o.occNumber)
 
-||| A relation parameter's rows as a FROM item: `unnest(arrays) AS g_<o>(columns)`.
+||| A relation parameter's rows as a FROM item under `alias`, its arrays one per attribute of `h` in order:
+||| `unnest(arrays) AS <alias>(columns)`. PostgreSQL's unnest expands an array of a composite into the composite's
+||| attributes, so a sum's array (of its cell, Logical.SumCell) is unnested as its cells' texts and each cell read back
+||| at its sum's domain, which judges it again:
+||| `(SELECT <alias>.c::<sum> AS c, <alias>.d AS d, … FROM unnest($k::text[], …) AS <alias>(c, d, …)) AS <alias>`.
 export
-paramArraysItem : {0 ar : Nat} -> OccId -> List1 (SqlExpr ar NotNull) -> List SqlIdent -> FromItem ar
-paramArraysItem o arrays cols = FromUnnest arrays (aliasIdent o) (FnCols cols)
+paramRowsItem : {0 ar : Nat} -> SqlNames -> Heading -> List1 (SqlExpr ar NotNull) -> SqlIdent -> List SqlIdent -> FromItem ar
+paramRowsItem ns h arrays alias cols =
+  let tys = map attributeTy (attributes h) in
+  if any isSum tys
+    then let unnested = FromUnnest (zipWith1 throughText arrays tys) alias (FnCols cols)
+             items = zipWith readBack cols tys in
+         case items of
+           [] => unnested
+           (i :: is) => FromSubquery NonLateral
+                          (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (i ::: is) [unnested] NoWhere [] NoHaving)) [] NoLimit NoOffset)
+                          alias
+    else FromUnnest arrays alias (FnCols cols)
+  where
+    isSum : ScalarTy -> Bool
+    isSum (TySum _) = True
+    isSum _ = False
+    throughText : SqlExpr ar NotNull -> ScalarTy -> SqlExpr ar NotNull
+    throughText e (TySum _) = ECast e (TyArray (TyBuiltin TText))
+    throughText e _ = e
+    zipWith1 : (SqlExpr ar NotNull -> ScalarTy -> SqlExpr ar NotNull) -> List1 (SqlExpr ar NotNull) -> List ScalarTy -> List1 (SqlExpr ar NotNull)
+    zipWith1 f (x ::: xs) (t :: ts) = f x t ::: zipWith f xs ts
+    zipWith1 _ xs [] = xs
+    readBack : SqlIdent -> ScalarTy -> SelectItem ar
+    readBack c t@(TySum _) = SelectExpr (ECast (ECol alias c) (sqlTypeOf ns t)) (Labelled c)
+    readBack c _ = SelectExpr (ECol alias c) (Labelled c)
 
 ||| The plan name an export view read as occurrence `o` is planned under: its alias inside the consumer's fence,
 ||| `q_<o>` (a security_barrier view stays a subquery, so PostgreSQL names its plan by that alias). Occurrences and
@@ -268,7 +296,7 @@ mutual
                    (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: []) [FromTable v (viewPlanName o)] NoWhere [] NoHaving))
                       [] NoLimit OffsetFence)
                    (aliasIdent o))
-        ParamArrays o rows => map (\arrays => paramArraysItem o arrays (map snd rr.columns)) (fromOutcome (rows.arrays st))
+        ParamArrays o rows => fromOutcome (rows.item st (aliasIdent o) (map snd rr.columns))
         DeltaRows o v => Right (FromUnnest (EVar v ::: []) (aliasIdent o) (FnCols (map snd rr.columns)))
         FencedRel sig f => case sig.kind of
           MaterializedCte => Right (FromCte (fenceIdent sig.name) (fenceIdent sig.name))

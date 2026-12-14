@@ -277,8 +277,8 @@ under env segs = { term := Typing.under env.term segs } env
 ------------------------------------------------------------------------------------------------------------------------
 
 ||| A leaf operand (an attribute, its parent row's attribute in a nested read, or a parameter), a literal (typed by the
-||| term it meets, or by its own type), or a computed operand: a call of a typed function, a conditional, a cast or the
-||| transaction's time, typed by its own term.
+||| term it meets, or by its own type), or a computed operand: a call of a typed function, a conditional, a cast, the
+||| transaction's time, or a sum's tag, arm field, made arm or case, typed by its own term.
 data OperandKind = LeafOperand | LiteralOperand | ComputedOperand
 
 ||| A program's term, typed in the one walk: an operand, or a predicate (a comparison of two operands, or a
@@ -495,12 +495,14 @@ partitionSelection es = foldr one ([], []) (indexed es)
     one (j, ExprAntijoin src bs) (ps, cs) = (ps, MkCorrelated j CorrAnti src bs :: cs)
     one (j, e) (ps, cs) = ((j, e) :: ps, cs)
 
--- A scalar conjunct of a selection, at its own node: a program's a slice predicate (an operand there is refused), any
--- other rule's a Boolean term.
+-- A scalar conjunct of a selection, at its own node: a program's a slice predicate, or a computed operand of Boolean
+-- type (a case over a sum whose arms are predicates, a conditional, a call), typed as the Boolean term it is (a leaf or
+-- literal operand there is refused); any other rule's a Boolean term.
 predicate : Env -> (out : List Heading) -> ExprDesc -> Outcome (Expr out TyBool)
 predicate at out e = case envSite at of
   ProgramRule _ => andThen (sliceTerm at.term out e) (\t => case t of
     SlicePredicate p => Done p
+    SliceOperand ComputedOperand _ => boolTerm at.term out e
     SliceOperand _ _ => notYet at "a term as a predicate")
   _ => boolTerm at.term out e
 
