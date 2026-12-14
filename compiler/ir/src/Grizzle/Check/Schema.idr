@@ -22,6 +22,8 @@ import Grizzle.Desc.Ast
 import Grizzle.Regex.Ir
 import Grizzle.Regex.Automata
 import Grizzle.Regex.Product
+import Grizzle.Name
+import Grizzle.Base.Bytes
 import Grizzle.Check.Schema.Verdict
 import public Grizzle.Check.Schema.KeySize
 import Grizzle.Check.Schema.Side
@@ -97,6 +99,107 @@ declaredTwice ds = go [] ds
 
 lookupDecl : DeclKind -> String -> List Declared -> Lookup Declared
 lookupDecl k n = findFirst (\d => andB (d.kind == k) (d.name.name == n))
+
+--------------------------------------------------------------------------------
+-- Names: the one naming rule, and every name derived from a declared one within PostgreSQL's 63 bytes
+--------------------------------------------------------------------------------
+
+-- A name PostgreSQL holds: a UserName (the rule's characters, at most 63 bytes), or its refusal.
+userNameAt : JsonPath -> String -> Lookup UserName -> List Refusal
+userNameAt p n _ = case userName n of
+  IsUserName _ => []
+  NotUserName _ (NameTooManyBytes _) => [refuseAt p (NameTooLong n)]
+  NotUserName _ f => [refuseAt p (NotAUserName n f)]
+
+-- The name as a UserName, when it is one (refused by userNameAt otherwise).
+asUser : String -> Lookup UserName
+asUser n = case userName n of { IsUserName u => Found u; NotUserName _ _ => Missing }
+
+-- A name PostgreSQL never holds (spelled content-addressed): the rule's characters alone.
+nameRuleAt : JsonPath -> String -> List Refusal
+nameRuleAt p n = case nameRule n of
+  FollowsNameRule => []
+  BreaksNameRule f => [refuseAt p (NotAUserName n f)]
+
+-- The names grizzle derives from a declared one, each within 63 bytes, refused at the declaration it comes from.
+derivedAt : JsonPath -> String -> List Obj -> List Refusal
+derivedAt p n = concatMap (\o => let t = identText (spell o) in
+                  if utf8Length t > cast pgMaxIdentifierBytes then [refuseAt p (DerivedNameTooLong n t)] else [])
+
+nameRefusals : SemanticDesc -> List (Nat, SchemaDesc) -> List Refusal
+nameRefusals d layers =
+  let root = asUser d.root.text in
+  (case root of
+     Found r => derivedAt [AtKey "root"] d.root.text
+                  [InternalsSchema r, MaintainerRole r, PolicyReaderRole r, InternalsRole r]
+     Missing => [])
+  ++ concatMap (\(i, s) => layerNames root i s) layers
+  where
+    attributeNames : JsonPath -> Lookup UserName -> List (Nat, Name) -> List Refusal
+    attributeNames at t as = concatMap (\(j, a) =>
+      let p = at ++ [AtIndex j] in
+      userNameAt p a.text (asUser a.text)
+      ++ (case (t, asUser a.text) of
+            (Found tu, Found au) => derivedAt p a.text [TableConstraint tu (NotNullOf au)]
+            _ => [])) as
+
+    layerNames : Lookup UserName -> Nat -> SchemaDesc -> List Refusal
+    layerNames root i s =
+      let lp = layerPath i
+          at : String -> Nat -> JsonPath
+          at member j = lp ++ [AtKey member, AtIndex j]
+          held : String -> List (Nat, Name) -> List Refusal
+          held member xs = concatMap (\(j, n) => userNameAt (at member j) n.text (asUser n.text)) xs
+          spelledByContent : String -> List (Nat, Name) -> List Refusal
+          spelledByContent member xs = concatMap (\(j, n) => nameRuleAt (at member j) n.text) xs
+      in userNameAt lp s.name.text (asUser s.name.text)
+         ++ held "refinements" (map (\(j, x) => (j, x.name)) (indexed s.refinements))
+         ++ held "enumerations" (map (\(j, x) => (j, x.name)) (indexed s.enumerations))
+         ++ held "sums" (map (\(j, x) => (j, x.name)) (indexed s.sums))
+         ++ concatMap (\(j, r) =>
+              let p = at "relations" j
+                  t = asUser r.name.text
+              in userNameAt p r.name.text t
+                 ++ (case t of { Found tu => derivedAt p r.name.text [Derived PrimaryKeyName (OnUser tu [])]; Missing => [] })
+                 ++ (case r.definition of
+                       DefinitionBase _ attrs =>
+                         attributeNames (p ++ [AtKey "definition", AtKey "attributes"]) t (indexed (map (\a => a.name) (neToList attrs)))
+                       DefinitionDerived heading _ =>
+                         attributeNames (p ++ [AtKey "definition", AtKey "heading"]) t (indexed (map (\a => a.name) (neToList heading)))))
+              (indexed s.relations)
+         ++ concatMap (\(j, c) =>
+              let p = at "constraints" j
+                  k = asUser c.name.text
+              in userNameAt p c.name.text k
+                 ++ (case (c.rule, k) of
+                       (RuleKey side, Found ku) => case asUser side.relation.text of
+                         Found tu => derivedAt p c.name.text [Derived UniqueName (OnUser tu [ku])]
+                         Missing => []
+                       _ => []))
+              (indexed s.constraints)
+         ++ concatMap (\(j, g) => userNameAt (at "lockGroups" j) g.name.text (asUser g.name.text)
+              ++ concatMap (\(k, a) => userNameAt (at "lockGroups" j ++ [AtKey "key", AtIndex k]) a.name.text (asUser a.name.text))
+                           (neIndexed g.key))
+              (indexed s.lockGroups)
+         ++ held "functions" (map (\(j, x) => (j, x.name)) (indexed s.functions))
+         ++ concatMap (\(j, c) => userNameAt (at "claims" j) c.name.text (asUser c.name.text)
+              ++ concatMap (\(k, a) => userNameAt (at "claims" j ++ [AtKey "attributes", AtIndex k]) a.name.text (asUser a.name.text))
+                           (neIndexed c.attributes))
+              (indexed s.claims)
+         ++ concatMap (\(j, x) => let p = at "principals" j in
+              userNameAt p x.name.text (asUser x.name.text)
+              ++ (case (root, asUser x.name.text) of
+                    (Found r, Found u) => derivedAt p x.name.text [ReadRole r u, WriterRole r u]
+                    _ => []))
+              (indexed s.principals)
+         ++ concatMap (\(j, x) => let p = at "loginRoles" j in
+              userNameAt p x.name.text (asUser x.name.text)
+              ++ (case (root, asUser x.name.text) of
+                    (Found r, Found u) => derivedAt p x.name.text [LoginRole r u]
+                    _ => []))
+              (indexed s.loginRoles)
+         ++ spelledByContent "queries" (map (\(j, x) => (j, x.name)) (indexed s.queries))
+         ++ spelledByContent "updatePrograms" (map (\(j, x) => (j, x.name)) (indexed s.updatePrograms))
 
 --------------------------------------------------------------------------------
 -- Types: references and patterns
@@ -200,9 +303,9 @@ writingRefusals WritingDecided = []
 writingRefusals (WritingComputedBy v) = verdictRefusals v
 writingRefusals (WritingPositionBy v) = verdictRefusals v
 
-relationCheck : List Declared -> List RefinementDesc -> List LockGroupDesc -> SchemaName -> JsonPath -> RelationDesc
-             -> RelationCheck
-relationCheck ds rs groups layer p r =
+relationCheck : List Declared -> List RefinementDesc -> List LockGroupDesc -> List ConstraintDesc -> SchemaName -> JsonPath
+             -> RelationDesc -> RelationCheck
+relationCheck ds rs groups cs layer p r =
   let rel = MkQualName layer r.name.text in
   case r.definition of
     DefinitionBase mode attrs =>
@@ -216,7 +319,7 @@ relationCheck ds rs groups layer p r =
                               WritingCaller => WritingDecided
                               WritingTransactionTime => WritingDecided
                               WritingComputed e => WritingComputedBy (checkComputed rel a attrs at e)
-                              WritingPosition o => WritingPositionBy (checkPosition rel a attrs r.key at o)))
+                              WritingPosition o => WritingPositionBy (checkPosition rel a attrs r.key (declaredKeysOn cs r.name.text) at o)))
                          (indexed as)
       in MkRelationCheck
            (attributeRefusals rel p as
@@ -631,7 +734,7 @@ checkSchema d =
       rs = concatMap (\(_, s) => s.refinements) layers
       groups = concatMap (\(_, s) => s.lockGroups) layers
       relations = concatMap (\(i, s) => map (\(j, r) =>
-                    relationCheck ds rs groups (MkSchemaName s.name.text) (layerPath i ++ [AtKey "relations", AtIndex j]) r)
+                    relationCheck ds rs groups s.constraints (MkSchemaName s.name.text) (layerPath i ++ [AtKey "relations", AtIndex j]) r)
                     (indexed s.relations)) layers
       predicates = concatMap (\(i, s) => concatMap (\(j, r) => case r.check of
                      CheckNone => []
@@ -642,6 +745,7 @@ checkSchema d =
       constraints = checkConstraints layers rs
       refusals =
         declaredTwice ds
+        ++ nameRefusals d layers
         ++ concatMap (.refusals) relations
         ++ concatMap (\(i, s) => concatMap (\(j, r) =>
              typeRefusals ds (layerPath i ++ [AtKey "refinements", AtIndex j, AtKey "base"]) r.base)

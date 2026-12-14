@@ -15,40 +15,40 @@ import Grizzle.Check.Schema
 
 %default total
 
-||| A table's primary key: `<T>_pkey`.
+||| A table's primary key: `<T>__pkey`.
 export
 primaryKeyIdent : UserName -> SqlIdent
 primaryKeyIdent t = spell (Derived PrimaryKeyName (OnUser t []))
 
-||| A table's key beyond its primary key, by its columns: `<T>_<cols>_key`.
+||| A table's key beyond its primary key, by its columns: `<T>__<cols>__key`.
 export
 uniqueIdent : UserName -> List UserName -> SqlIdent
 uniqueIdent t cols = spell (Derived UniqueName (OnUser t cols))
 
-||| A child table's foreign key, by its inclusion dependency's name: `<T>_<inclusion>_fkey`.
+||| A child table's foreign key, by its inclusion dependency's name alone, in the table's own constraint namespace.
 export
 foreignKeyIdent : UserName -> UserName -> SqlIdent
-foreignKeyIdent t k = spell (Derived ForeignKeyName (OnUser t [k]))
+foreignKeyIdent t k = spell (TableConstraint t (DeclaredConstraint k))
 
-||| A table's CHECK of a tuple constraint, by the constraint's name: `<T>_<constraint>_check`.
+||| A table's CHECK of a tuple constraint, by the constraint's name alone, in the table's own constraint namespace.
 export
 tupleCheckIdent : UserName -> UserName -> SqlIdent
-tupleCheckIdent t k = spell (Derived CheckName (OnUser t [k]))
+tupleCheckIdent t k = spell (TableConstraint t (DeclaredConstraint k))
 
-||| A column's CHECK of its type, by the column and the check's tag: `<T>_<column>_<tag>_check`.
+||| A column's CHECK of its type, by the column and the check's tag: `<column>__<tag>__check` in the table's namespace.
 export
 columnCheckIdent : UserName -> UserName -> UserName -> SqlIdent
-columnCheckIdent t c tag = spell (Derived CheckName (OnUser t [c, tag]))
+columnCheckIdent t c tag = spell (TableConstraint t (ColumnCheck c tag))
 
-||| A domain's CHECK of its base type, by the check's tag: `<D>_<tag>_check`.
+||| A domain's CHECK of its base type, by the check's tag: `<tag>__check` in the domain's namespace.
 export
 domainCheckIdent : UserName -> UserName -> SqlIdent
-domainCheckIdent d tag = spell (Derived CheckName (OnUser d [tag]))
+domainCheckIdent d tag = spell (TableConstraint d (DomainCheck tag))
 
-||| A column's NOT NULL: `<T>_<column>_not_null`.
+||| A column's NOT NULL: `<column>__not_null` in the table's namespace.
 export
 notNullIdent : UserName -> UserName -> SqlIdent
-notNullIdent t c = spell (Derived NotNullName (OnUser t [c]))
+notNullIdent t c = spell (TableConstraint t (NotNullOf c))
 
 user : String -> Outcome UserName
 user s = case userName s of

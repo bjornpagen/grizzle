@@ -202,6 +202,15 @@ flowText (StemsMeet a b) = "the flows " ++ quoted a ++ " and " ++ quoted b ++ " 
 flowText (BadPrecondition r g) = "the precondition of " ++ quoted r ++ " names " ++ quoted g ++ ", no other flow or a cycle"
 
 public export
+positionRuleText : PositionRule -> String
+positionRuleText PositionOutsideKey = "is not in its primary key; a position is its primary key's last attribute"
+positionRuleText PositionNotLast = "is not its primary key's last attribute"
+positionRuleText PositionGroupless = "has no group: no attribute stands before it in its primary key"
+positionRuleText PositionNotNatural = "is not a natural"
+positionRuleText PositionByItself = "is ordered by itself; order it by another attribute"
+positionRuleText (PositionByUnkeyed k) = "is ordered by an attribute that, with its group, is no key; declare the key (" ++ joinWith ", " (map quoted (neToList k)) ++ ")"
+
+public export
 rowForeign : RowForeign -> String
 rowForeign ReadsParameter = "a parameter"
 rowForeign ReadsClaim = "a claim"
@@ -211,6 +220,7 @@ rowForeign ReadsForeignContext = "a term of another context (a refinement's valu
 rowForeign (CallsFunction f) = "the declared function " ++ quoted f
 rowForeign (ReadsRelation r) = "the rows of " ++ quoted r
 rowForeign (CallsStable f) = "the stable function " ++ quoted f
+rowForeign (ReadsComputed a) = "the computed attribute " ++ quoted a
 
 ||| A refusal's message, without its location: what Idris's macros report at their call.
 public export
@@ -242,12 +252,24 @@ formatRefusalKind (AggregateOverProjection agg src key) =
     ++ " binds none of its keys: bind (" ++ quotedNames key ++ ") in the match, or aggregate a query of the distinct values"
 formatRefusalKind (NameTooLong n) =
   quoted n ++ " is " ++ show (utf8Length n) ++ " bytes; PostgreSQL keeps at most 63 bytes of a name, so shorten it"
-formatRefusalKind (ReservedName n EngineIdentifier) = quoted n ++ " is spelt like a name the engine makes; rename the declaration"
 formatRefusalKind (ReservedName n GeneratedProgram) = quoted n ++ " is the name of a program generated from a policy; rename the declaration"
 formatRefusalKind (ReservedName n SystemColumn) = quoted n ++ " is a PostgreSQL system column's name, which no attribute may take; rename the attribute"
 formatRefusalKind (DeclaredTwice k n first) =
   declKindWord k ++ " " ++ qual n ++ " is declared twice: first in schema layer " ++ quoted (schemaText first) ++ "; rename one"
 formatRefusalKind (UnknownBaseLayer b) = "extends schema layer " ++ quoted b ++ ", which the description does not hold; declare it, or drop it from the bases"
+formatRefusalKind (NotAUserName n f) =
+  quoted n ++ " is not a name: " ++ fault f
+    ++ "; a name is ASCII letters and digits, a letter first, in runs joined by single underscores, at most 63 bytes"
+  where
+    fault : NameFault -> String
+    fault NameEmpty = "it is empty"
+    fault (NameNotLetterFirst c) = "it starts with " ++ quoted (pack [c])
+    fault (NameBadChar c) = "it holds " ++ quoted (pack [c])
+    fault NameUnderscoreMisplaced = "an underscore ends it or follows another"
+    fault (NameTooManyBytes b) = "it is " ++ show b ++ " bytes"
+formatRefusalKind (DerivedNameTooLong d n) =
+  quoted n ++ ", the name PostgreSQL gets for " ++ quoted d ++ ", is " ++ show (utf8Length n)
+    ++ " bytes; PostgreSQL keeps at most 63 bytes of a name, so shorten " ++ quoted d
 formatRefusalKind (UnreachableLayer l) =
   "the installation lists the schema layer " ++ quoted l ++ ", which its root does not reach through its bases; drop it, or make a base of it"
 formatRefusalKind (LayerCycle cyc) =
@@ -292,6 +314,11 @@ formatRefusalKind (ConstraintCheckScans c program rels) =
     ++ " at no attribute of its changed rows; give them an index from the changed rows, or store the relation the check reads"
 formatRefusalKind (ConstraintCheckNotIncremental c program) =
   decl program ++ " cannot check " ++ qual c ++ " incrementally: its violation query has no delta in this program; restate the constraint"
+formatRefusalKind (PositionRefused r a rule) =
+  "the position " ++ quoted a ++ " of " ++ qual r ++ " " ++ positionRuleText rule
+formatRefusalKind (ComputedNotRowLocal r a reads) =
+  "the computed attribute " ++ quoted a ++ " of " ++ qual r ++ " reads " ++ rowForeign reads
+    ++ ", which its row's stored attributes do not hold; a computed attribute is an immutable term over its own row's other attributes"
 formatRefusalKind (TupleNotRowLocal c reads) =
   "the tuple constraint " ++ qual c ++ " reads " ++ rowForeign reads
     ++ ", which its row does not hold; a tuple constraint is an immutable predicate over its own row's attributes"
