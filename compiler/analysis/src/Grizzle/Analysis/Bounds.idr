@@ -6,8 +6,7 @@
 |||
 ||| - `Proved`: a `Certified` bound holds for every database the schema admits and every parameter value. Only this
 |||   module mints one, from facts the checked schema enforces (a table's rows, a key's unique index, a literal's
-|||   rows, a parameter's length, a literal LIMIT, a call's row bound that the emitted SQL checks as the call runs),
-|||   each named in its basis.
+|||   rows, a parameter's length, a literal LIMIT, a call's row bound that the emitted SQL checks as the call runs).
 ||| - `Estimated`: a ranking input that rests on something nothing enforces (a call's declared but unchecked row
 |||   bound, a VALUES list whose row count the view does not carry, a let whose bound relation has no bound), each
 |||   named. It never becomes a proof.
@@ -238,22 +237,6 @@ evalBound (MkCardBound f as (MkExponent p q _)) tableRows arrayLength =
 -- ---------------------------------------------------------------------------------------------------------------
 -- What a bound rests on
 
-||| A fact a bound rests on, each enforced by the installation: a stored table holds at most N rows; a key's unique
-||| index (the rows of an atom of `relation` agreeing on it are one); a constant relation's row count; a parameter's
-||| length (exact per call); a rows parameter being a set; a literal LIMIT; a call's row bound, checked as the call runs; a grouping's one row over no
-||| input; two distinct canonical constants equated (no row satisfies the selection).
-public export
-data Basis : Type where
-  TableRows : (relation : QualName) -> Basis
-  KeyOf : (relation : QualName) -> (key : NonEmpty Bits32) -> Basis
-  LiteralRows : Nat -> Basis
-  ParamLength : (source : RowsSource) -> Basis
-  ||| A rows parameter is a set: its rows agreeing on every column are one.
-  SetParam : (source : RowsSource) -> Basis
-  LimitRows : Nat -> Basis
-  OneGroup : Basis
-  DistinctConstants : Basis
-
 ||| Why a term has no bound: a recursive rule can compute values no table holds; a region view the closure refuses; a
 ||| binding the pass did not compute (only decorrelation reads bounds).
 public export
@@ -276,22 +259,16 @@ data Unproved : Type where
   UnsizedInput : Unsized -> Unproved
   UncataloguedRelation : QualName -> Unproved
 
-||| A proved worst-case bound and every fact it rests on. Minted only here.
+||| A proved worst-case bound. Minted only here.
 export
 record Certified where
   constructor MkCertified
   value : CardBound
-  restsOn : List Basis
 
 ||| A certified bound's value.
 export
 certifiedValue : Certified -> CardBound
 certifiedValue = value
-
-||| The facts a certified bound rests on.
-export
-certifiedBasis : Certified -> List Basis
-certifiedBasis = restsOn
 
 ||| A relation's size: proved, estimated (a ranking input, with what it rests on that nothing enforces), or unknown.
 public export
@@ -303,12 +280,12 @@ data Size : Type where
 ||| Exactly `n` rows at most, proved by a literal: a constant relation's count.
 export
 literalRows : Nat -> Size
-literalRows n = Proved (MkCertified (atMost n) [LiteralRows n])
+literalRows n = Proved (MkCertified (atMost n))
 
 ||| No row: the region equates two distinct canonical constants.
 export
 noRows : Size
-noRows = Proved (MkCertified (atMost 0) [DistinctConstants])
+noRows = Proved (MkCertified (atMost 0))
 
 ||| The size of a call to `fn` from its row bound: an estimate when the function declares one (nothing checks it as
 ||| the call runs yet), ranked as a table when it declares none (Check refuses such a call).
@@ -325,7 +302,7 @@ callSize fn NoRowBound = Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (U
 -- The two sizes' combination: proved when both are; an estimate when either is (both values known); unknown when
 -- either is.
 combine : (CardBound -> CardBound -> CardBound) -> Size -> Size -> Size
-combine f (Proved x) (Proved y) = Proved (MkCertified (f x.value y.value) (x.restsOn ++ y.restsOn))
+combine f (Proved x) (Proved y) = Proved (MkCertified (f x.value y.value))
 combine _ (Unknown r) _ = Unknown r
 combine _ _ (Unknown r) = Unknown r
 combine f (Proved x) (Estimated y ry) = Estimated (f x.value y) ry
@@ -346,13 +323,13 @@ sizeSum = combine boundSum
 ||| The size of a grouping: its input's groups plus the one row a grouping by no term returns over no input.
 export
 sizeGrouped : Size -> Size
-sizeGrouped s = sizeSum s (Proved (MkCertified (atMost 1) [OneGroup]))
+sizeGrouped s = sizeSum s (Proved (MkCertified (atMost 1)))
 
 ||| The size under a literal LIMIT n: proved at most n whatever the input; a proved input below n keeps its own.
 export
 sizeLimit : Nat -> Size -> Size
 sizeLimit n s =
-  let capped = MkCertified (atMost n) [LimitRows n]
+  let capped = MkCertified (atMost n)
    in case s of
         Proved c => case constantCap c.value of
                       Found k => if k <= n then Proved c else Proved capped
@@ -382,27 +359,24 @@ export
 Ord (Var q at) where
   compare = compareVar
 
-||| An atom's edge: the variables its rows determine within the joined atoms (a set: each once), its size, and the
-||| facts the edge rests on (its keys, read by the closure).
+||| An atom's edge: the variables its rows determine within the joined atoms (a set: each once), and its size.
 record Edge (0 q : SomeRel) (0 at : RegionAt q sub) where
   constructor MkEdge
   vars : TotalMap (Var q at) ()
   size : Size
-  keyBasis : List Basis
 
-||| An edge's size as a weight: factor, arrays and N exponent, the facts it rests on, and what it rests on that
-||| nothing enforces. An unknown size ranks as a table (N rows) and leaves the bound an estimate.
+||| An edge's size as a weight: factor, arrays and N exponent, and what it rests on that nothing enforces. An unknown
+||| size ranks as a table (N rows) and leaves the bound an estimate.
 record EdgeWeight where
   constructor MkEdgeWeight
   bound : CardBound
-  proved : List Basis
   unproved : List Unproved
 
 weightOf : Edge q at -> EdgeWeight
 weightOf e = case e.size of
-  Proved c => MkEdgeWeight c.value c.restsOn []
-  Estimated b rs => MkEdgeWeight b [] (neToList rs)
-  Unknown r => MkEdgeWeight (MkCardBound 1 [] exponentOne) [] [UnsizedInput r]
+  Proved c => MkEdgeWeight c.value []
+  Estimated b rs => MkEdgeWeight b (neToList rs)
+  Unknown r => MkEdgeWeight (MkCardBound 1 [] exponentOne) [UnsizedInput r]
 
 ||| Why a proposed cover is refused: a weight list of the wrong length, a weight outside [0, 1], or a variable whose
 ||| edges' weights sum below 1.
@@ -432,14 +406,14 @@ checkCover es xs =
 
     sizeOf : List (Edge q at, Q) -> Size
     sizeOf used =
-      let ws = map (\(e, x) => (weightOf e, e.keyBasis, x)) used
-          expo = foldl (\acc, (w, _, x) => qAdd acc (qMul (exponentQ w.bound.tables) x)) qZero ws
-          fac = foldl (\acc, (w, _, _) => acc * w.bound.factor) 1 ws
-          arr = concatMap (\(w, _, _) => w.bound.arrays) ws
+      let ws = map (\(e, x) => (weightOf e, x)) used
+          expo = foldl (\acc, (w, x) => qAdd acc (qMul (exponentQ w.bound.tables) x)) qZero ws
+          fac = foldl (\acc, (w, _) => acc * w.bound.factor) 1 ws
+          arr = concatMap (\(w, _) => w.bound.arrays) ws
           value = normalBound (MkCardBound fac arr (exponentOf expo))
-          unproved = concatMap (\(w, _, _) => w.unproved) ws
+          unproved = concatMap (\(w, _) => w.unproved) ws
        in case unproved of
-            [] => Proved (MkCertified value (concatMap (\(w, ks, _) => w.proved ++ ks) ws))
+            [] => Proved (MkCertified value)
             (r :: rs) => Estimated value (MkNonEmpty r rs)
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -574,7 +548,7 @@ readsBaseTable sizes atom = case atom.atomSource of
 
 -- A catalogue relation's rows, by its extent: a table's at most its own, a derived relation's its body's.
 extentSize : QualName -> Extent -> Size
-extentSize q BaseRows = Proved (MkCertified (MkCardBound 1 [] exponentOne) [TableRows q])
+extentSize q BaseRows = Proved (MkCertified (MkCardBound 1 [] exponentOne))
 extentSize _ (DerivedRows (Unknown r)) = Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnsizedInput r) [])
 extentSize _ (DerivedRows s) = s
 extentSize q NotCatalogued = Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UncataloguedRelation q) [])
@@ -584,7 +558,7 @@ atomSize sizes atom = case (atom.atomSource, atom.size) of
   (Table q, _) => extentSize q (sizes.relationRows q)
   (Derived q, _) => extentSize q (sizes.relationRows q)
   (_, Rows n) => literalRows n
-  (_, ParamRows p) => Proved (MkCertified (MkCardBound 1 [p] exponentZero) [ParamLength p])
+  (_, ParamRows p) => Proved (MkCertified (MkCardBound 1 [p] exponentZero))
   (ConstantRows rows, _) => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UncountedValues rows) [])
   (_, LetRows n) => case sizes.letRows n of
                       Unknown _ => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnboundedLet n) [])
@@ -592,16 +566,8 @@ atomSize sizes atom = case (atom.atomSource, atom.size) of
   (_, DeclaredRows fn) => callSize fn (sizes.callRows fn)
   (CallRows fn _, Unbounded) => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnboundedCall fn) [])
   (BuiltinRowsAt n, Unbounded) => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnboundedBuiltin n) [])
-  (RowsParam p, Unbounded) => Proved (MkCertified (MkCardBound 1 [p] exponentZero) [ParamLength p])
+  (RowsParam p, Unbounded) => Proved (MkCertified (MkCardBound 1 [p] exponentZero))
   (LetBound n, Unbounded) => Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnboundedLet n) [])
-
-keyBasisOf : AtomSizes -> RegionAtom -> List Basis
-keyBasisOf sizes atom = case atom.atomSource of
-  Table q => if readsBaseTable sizes atom then map (KeyOf q) atom.keys else []
-  RowsParam p => case atom.distinctRows of
-    Distinct => [SetParam p]
-    Duplicates => []
-  _ => []
 
 -- Whether an atom's rows are their column values, so no private row variable counts them: a base table's (its keys'
 -- unique indexes) and a rows parameter's (a set by construction); any other atom's, a derived relation's included,
@@ -630,7 +596,7 @@ boundFrom seedMode sizes f atoms0 given =
           -- a row of a base table or a rows parameter is its column values; any other atom's rows, a derived
           -- relation's included, are counted as a bag by a private row variable, so its own size weighs fully
           row = if rowsAreValues sizes atom then [] else [RowVar a]
-       in MkEdge (mapFromList (map (\v => (v, ())) (map ClassVar free ++ row))) (atomSize sizes atom) (keyBasisOf sizes atom)
+       in MkEdge (mapFromList (map (\v => (v, ())) (map ClassVar free ++ row))) (atomSize sizes atom)
 
     -- an atom whose size is 0 rows makes the join empty
     isEmpty : Size -> Bool
@@ -639,7 +605,7 @@ boundFrom seedMode sizes f atoms0 given =
     isEmpty (Unknown _) = False
 
     emptyJoin : Size -> Size
-    emptyJoin (Proved c) = Proved (MkCertified (atMost 0) c.restsOn)
+    emptyJoin (Proved c) = Proved (MkCertified (atMost 0))
     emptyJoin (Estimated _ rs) = Estimated (atMost 0) rs
     emptyJoin (Unknown r) = Unknown r
 
@@ -663,16 +629,11 @@ regionSizeOf : AtomSizes -> Facts q at -> (atoms : List (AtomAt q at)) -> (given
 regionSizeOf = boundFrom WithBound
 
 ||| A proof that the join of some atoms holds at most one row for each value of the given classes: a certified bound
-||| of a constant at most 1, resting on the keys' unique indexes (or literals) its basis names. Minted only here.
+||| of a constant at most 1. Minted only here.
 export
 data OneRowPer : (0 q : SomeRel) -> (0 at : RegionAt q sub) -> (0 atoms : List (AtomAt q at))
              -> (0 given : ClassesAt q at) -> Type where
   MkOneRowPer : Certified -> OneRowPer q at atoms given
-
-||| What an `OneRowPer` rests on.
-export
-oneRowBasis : OneRowPer q at atoms given -> List Basis
-oneRowBasis (MkOneRowPer c) = certifiedBasis c
 
 ||| Whether the join of `atoms` holds at most one row per value of `given` (and the region's bound classes), decided from
 ||| the region's certified size, never from an estimate: the proof, or the size that does not give it. A planner's key
