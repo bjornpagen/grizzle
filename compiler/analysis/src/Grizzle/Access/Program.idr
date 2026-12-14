@@ -1,8 +1,9 @@
 ||| A program's access proofs for one principal: a read or page (`ReadsWithin`), a write or load (`ReadsWithin`,
 ||| `ChangesWithin`, `ErrorChannelWithin`), each indexed by the principal, the program's path and the digest of the IR
 ||| it was proved over (the one the lowered program carries). Each proof is bound to what it produced (the
-||| report, the plan, the channels): the constructors are this module's alone and only `proveFor` builds one, from the
-||| program itself, so no caller pairs a proof with a plan it did not produce or with another program.
+||| report, the plan, the channels): the constructors are this module's alone and only `proveReadFor` and
+||| `proveWriteFor` build one, from the program itself, so no caller pairs a proof with a plan it did not produce or
+||| with another program.
 module Grizzle.Access.Program
 
 import Grizzle.Base.Prelude
@@ -66,26 +67,35 @@ export
 readReport : ReadProof vs ref -> ReadReport
 readReport (MkReadProof _ _ r) = r
 
+||| One principal's proofs that a write stays inside its views (what it reads, what it changes, what a refusal of it
+||| reveals) with its write plan and error channels, at the write's own reference. Built by `proveWriteFor` alone.
+export
+data WriteProof : (0 views : PolicyViews) -> ProgramRef -> Type where
+  MkWriteProof : (principal : DeclPath) -> (0 sees : ReadsWithin vs principal pa d) -> (0 changes : ChangesWithin vs principal pa d)
+              -> (0 errors : ErrorChannelWithin vs principal pa d) -> WritePlan -> List (ChannelEntry principal)
+              -> WriteProof vs (MkProgramRef pa d)
+
+export
+writePrincipal : WriteProof vs ref -> DeclPath
+writePrincipal (MkWriteProof p _ _ _ _ _) = p
+
+export
+writePlan : WriteProof vs ref -> WritePlan
+writePlan (MkWriteProof _ _ _ _ plan _) = plan
+
+export
+writeChannels : (wp : WriteProof vs ref) -> List (ChannelEntry (writePrincipal wp))
+writeChannels (MkWriteProof _ _ _ _ _ entries) = entries
+
+||| A write's proofs as the program proof its endpoints take.
+export
+writeAccess : (wp : WriteProof vs ref) -> ProgramAccess vs (writePrincipal wp) ref
+writeAccess (MkWriteProof _ r c e plan entries) = WriteAccess r c e plan entries
+
 ||| A read's proof as the program proof its endpoints take.
 export
 readAccess : (rp : ReadProof vs ref) -> ProgramAccess vs (readPrincipal rp) ref
 readAccess (MkReadProof _ sees r) = ReadAccess sees r
-
-||| Proves one program for one principal against that principal's views, every refusal at the program's node.
-export
-proveFor : CheckedSchema -> CheckedPolicies -> (views : PolicyViews) -> (principal : DeclPath) -> (prog : LogicalProgram) ->
-           Outcome (ProgramAccess views principal (refOf prog))
-proveFor cs cp views principal prog = case viewsOf views principal of
-  NoViews => Internal (MkIce "a principal serving a program has no views")
-  ViewsFound v => decide v prog
-  where
-    site : Site
-    site = MkSite principal (programPath prog) (programAt prog)
-    decide : ViewsFor views principal -> (q : LogicalProgram) -> Outcome (ProgramAccess views principal (refOf q))
-    decide v (ReadLogical ir) = mapOutcome (\(ReadsProved ok r) => ReadAccess ok r) (readsWithin site v ir)
-    decide v (WriteLogical ir) =
-      mapOutcome (\(WritesProved r c plan, ChannelsProved e entries) => WriteAccess r c e plan entries)
-        (both (writesWithin site cs v ir) (errorChannelWithin site cs cp v ir))
 
 ||| Proves one read for one principal, every refusal at the read's node: its ReadProof at the read's own reference.
 export
@@ -96,3 +106,14 @@ proveReadFor cs cp views principal ir = case viewsOf views principal of
   ViewsFound v =>
     mapOutcome (\(ReadsProved ok r) => MkReadProof principal ok r)
       (readsWithin (MkSite principal (programPath (ReadLogical ir)) (programAt (ReadLogical ir))) v ir)
+
+||| Proves one write for one principal, every refusal at the write's node: its WriteProof at the write's own reference.
+export
+proveWriteFor : CheckedSchema -> CheckedPolicies -> (views : PolicyViews) -> (principal : DeclPath) -> (ir : WriteIR) ->
+                Outcome (WriteProof views (refOf (WriteLogical ir)))
+proveWriteFor cs cp views principal ir = case viewsOf views principal of
+  NoViews => Internal (MkIce "a principal serving a write has no views")
+  ViewsFound v =>
+    let site = MkSite principal (programPath (WriteLogical ir)) (programAt (WriteLogical ir)) in
+    mapOutcome (\(WritesProved r c plan, ChannelsProved e entries) => MkWriteProof principal r c e plan entries)
+      (both (writesWithin site cs v ir) (errorChannelWithin site cs cp v ir))
