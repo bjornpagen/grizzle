@@ -2177,6 +2177,19 @@ export const restrictionWalk = <V>(
 				return
 		}
 	}
+	/**
+	 * The root is the walk's first node, a leaf by the same rule: one the statement evaluates once is read from that
+	 * evaluation, so no node under it is lowered at the values, and a reach under it would tell its caller a restriction
+	 * held below (context.ts heldUnder) that no lowering states. Its caller keeps the restriction on the root's rows
+	 * (LowerContext keptAt) or states it beside them, as an existence test states its pairs (CS-CORR: two members of
+	 * metis's analytics text writer read one carried student test, each at its own learner, and each test held its
+	 * learner "under" the carried node, so each read the carrier at no learner: any listed student kept every listed
+	 * learner's name).
+	 */
+	const rootIsLeaf = evaluated(root)
+	if (rootIsLeaf) {
+		return []
+	}
 	into(root, restriction)
 	const out: Array<RestrictionReach<V>> = []
 	for (const node of postorder([root], inputsOf).toReversed()) {
