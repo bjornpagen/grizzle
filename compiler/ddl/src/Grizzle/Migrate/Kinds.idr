@@ -437,9 +437,19 @@ allDdlOpKinds =
   , GrantOnDatabase
   , RevokeOnDatabase ]
 
+||| Whether a list holds exactly the kinds numbered `n`, `n + 1`, ... through the last number, 73, in that order.
+public export
+numberedFrom : Bits32 -> List DdlOpKind -> Bool
+numberedFrom n [] = n == 74
+numberedFrom n (k :: ks) = ddlOpNumber k == n && numberedFrom (n + 1) ks
+
+||| `allDdlOpKinds` is the kinds numbered 0 through 73, in `ddlOpNumber` order: no entry repeated, none out of order.
+export
+0 allDdlOpKindsNumbered : numberedFrom 0 Kinds.allDdlOpKinds = True
+allDdlOpKindsNumbered = Refl
+
 ||| Every statement kind is in `allDdlOpKinds`, as itself (a membership proof), so a probe suite over the list covers
-||| the whole table; with `fromOpNumberLeftInverse` (each kind has its own number) the list's 74 entries are the 74
-||| kinds, each once.
+||| the whole table; with `allDdlOpKindsNumbered` its 74 entries are the 74 kinds, each once, in number order.
 export
 0 allDdlOpKindsElem : (k : DdlOpKind) -> Elem k Kinds.allDdlOpKinds
 allDdlOpKindsElem CreateTable                       = Here

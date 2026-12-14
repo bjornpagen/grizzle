@@ -329,19 +329,25 @@ committedOrdinal : Previous -> Nat
 committedOrdinal FreshInstallation = 0
 committedOrdinal (Installed s) = (snapshotGeneration s).ordinal
 
--- Whether the next snapshot's text is the committed one's.
-sameSnapshot : Previous -> Snapshot -> Bool
-sameSnapshot FreshInstallation _ = False
-sameSnapshot (Installed s) n = printJson (snapshotJson s) == printJson (snapshotJson n)
-
--- The next snapshot: the committed one itself when the target changes nothing (no new generation), else the next
+-- The next snapshot: the committed one itself when the target changes nothing (no new generation), or the next
 -- generation's, one ordinal past the committed one's (0 for a fresh installation's first folder).
-nextSnapshot : Previous -> Target lockEv -> Outcome Snapshot
+data NextSnapshot = SnapshotUnchanged Snapshot | SnapshotAdvanced Snapshot
+
+nextOf : NextSnapshot -> Snapshot
+nextOf (SnapshotUnchanged s) = s
+nextOf (SnapshotAdvanced s) = s
+
+-- The target's snapshot at the committed ordinal is the committed snapshot when its canonical text is the committed
+-- one's (Snapshot holds no other equality).
+nextSnapshot : Previous -> Target lockEv -> Outcome NextSnapshot
 nextSnapshot prior t =
   andThen (snapshotAt (committedOrdinal prior) prior t) (\same =>
     case prior of
-      FreshInstallation => Done same
-      Installed _ => if sameSnapshot prior same then Done same else snapshotAt (S (committedOrdinal prior)) prior t)
+      FreshInstallation => Done (SnapshotAdvanced same)
+      Installed s =>
+        if printJson (snapshotJson s) == printJson (snapshotJson same)
+          then Done (SnapshotUnchanged same)
+          else mapOutcome SnapshotAdvanced (snapshotAt (S (committedOrdinal prior)) prior t))
 
 refusedOr : List Refusal -> Outcome a -> Outcome a
 refusedOr [] o = o
@@ -378,8 +384,9 @@ draft pg previous target auth =
   if not (null (conflictingKeys target))
     then Internal (MkIce ("Migrate.Draft: the target states two different objects under " ++ joinBy ", " (map keyText (conflictingKeys target))))
     else
-  andThen (nextSnapshot previous target) (\next =>
-  let olds = previousObjects previous
+  andThen (nextSnapshot previous target) (\decided =>
+  let next = nextOf decided
+      olds = previousObjects previous
       news = snapshotObjects next in
   case diffStored olds news of
     Malformed _ => Internal (MkIce "Migrate.Draft: the committed snapshot and the next one do not diff")
@@ -401,5 +408,5 @@ draft pg previous target auth =
         andThen (ordered (.key) (.deps) (dropped ++ revoked)) (\dropOrder =>
         andThen (ordered objKey objDeps (filter (\o => memberMap (objKey o) creating) (targetObjects target))) (\createOrder =>
         case neFromList (changes (reverse dropOrder) createOrder) of
-          EmptyList => Done (if sameSnapshot previous next then Unchanged else Restamped next)
+          EmptyList => Done (case decided of { SnapshotUnchanged _ => Unchanged; SnapshotAdvanced s => Restamped s })
           HasElements plan => verified pg previous target plan next))))

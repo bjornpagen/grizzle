@@ -397,7 +397,7 @@ statementFailures created p c =
       row = axiomOf k
       held = established p c in
   concatMap (effectFailures created k (allSubjects p c)) row.effects
-  ++ map (PreconditionNotHeld k) (filter (\pc => not (any (\h => preconditionNumber h == preconditionNumber pc) held)) row.preconditions)
+  ++ map (PreconditionNotHeld k) (filter (\pc => not (elem pc held)) row.preconditions)
   ++ dropsLiveFk p c
 
 public export

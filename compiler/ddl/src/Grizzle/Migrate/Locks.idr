@@ -210,6 +210,10 @@ preconditionNumber NoExpressionIndexOnColumn          = 5
 preconditionNumber NoForeignKeyOnColumn               = 6
 preconditionNumber AddedWithoutNotNull                = 7
 
+export
+Eq Precondition where
+  a == b = preconditionNumber a == preconditionNumber b
+
 ||| One row of the table: the locks and costs of a statement, whether it may run in a transaction, what the server
 ||| must hold for it to run, and where in PostgreSQL 19.0's source the facts are read.
 public export
