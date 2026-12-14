@@ -860,6 +860,7 @@ data DeclKind : Type where
   DeclFlow : DeclKind
   DeclPsqlLogin : DeclKind
   DeclWatch : DeclKind
+  DeclPublication : DeclKind
 
 public export
 declKindIndex : DeclKind -> Bits8
@@ -881,13 +882,14 @@ declKindIndex DeclEndpoint = 14
 declKindIndex DeclFlow = 15
 declKindIndex DeclPsqlLogin = 16
 declKindIndex DeclWatch = 17
+declKindIndex DeclPublication = 18
 
 ||| Every declaration kind, in index order.
 public export
 allDeclKinds : List DeclKind
 allDeclKinds =
   [ DeclSchema, DeclRefinement, DeclEnumeration, DeclSum, DeclRelation, DeclConstraint, DeclLockGroup, DeclFunction
-  , DeclClaims, DeclPolicy, DeclQuery, DeclUpdateProgram, DeclPrincipal, DeclLoginRole, DeclEndpoint, DeclFlow, DeclPsqlLogin, DeclWatch ]
+  , DeclClaims, DeclPolicy, DeclQuery, DeclUpdateProgram, DeclPrincipal, DeclLoginRole, DeclEndpoint, DeclFlow, DeclPsqlLogin, DeclWatch, DeclPublication ]
 
 ||| The declaration kind of an index (the inverse of `declKindIndex`).
 export
@@ -927,6 +929,7 @@ declKindWord DeclEndpoint = "endpoint"
 declKindWord DeclFlow = "flow"
 declKindWord DeclPsqlLogin = "psql login"
 declKindWord DeclWatch = "watch"
+declKindWord DeclPublication = "publication"
 
 ||| The namespaces of declaration names: relations, queries and update programs share one (a principal names each
 ||| by name); every other kind has its own.
@@ -948,6 +951,7 @@ data Namespace : Type where
   Flows : Namespace
   PsqlLogins : Namespace
   Watches : Namespace
+  PublicationNames : Namespace
 
 export
 declNamespace : DeclKind -> Namespace
@@ -969,6 +973,7 @@ declNamespace DeclEndpoint = Endpoints
 declNamespace DeclFlow = Flows
 declNamespace DeclPsqlLogin = PsqlLogins
 declNamespace DeclWatch = Watches
+declNamespace DeclPublication = PublicationNames
 
 namespaceIndex : Namespace -> Bits8
 namespaceIndex ProgramsAndRelations = 0
@@ -987,6 +992,7 @@ namespaceIndex Endpoints = 12
 namespaceIndex Flows = 13
 namespaceIndex PsqlLogins = 14
 namespaceIndex Watches = 15
+namespaceIndex PublicationNames = 16
 
 export
 Eq Namespace where

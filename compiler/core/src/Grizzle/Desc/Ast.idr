@@ -1435,6 +1435,7 @@ isExportKind DeclEndpoint = True
 isExportKind DeclFlow = True
 isExportKind DeclPsqlLogin = False
 isExportKind DeclWatch = False
+isExportKind DeclPublication = False
 
 ||| A kind's wire text.
 public export
@@ -1457,6 +1458,7 @@ declKindText DeclEndpoint = "endpoint"
 declKindText DeclFlow = "flow"
 declKindText DeclPsqlLogin = "psqlLogin"
 declKindText DeclWatch = "watch"
+declKindText DeclPublication = "publication"
 
 ||| Which schema module exports a declaration, and by which identifier.
 public export

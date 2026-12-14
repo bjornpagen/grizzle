@@ -33,6 +33,12 @@ nat n = JInt (natToInteger n)
 schema : SchemaDesc -> Json
 schema = encodeOut encodeKnot (SObj schemaObj)
 
+||| A relation's canonical value, as the description writes it, from its spec (a publication's digest takes its
+||| source's).
+export
+relationJson : RelationDesc -> Json
+relationJson = encodeOut encodeKnot (SObj relationObj)
+
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.1 The description and its schema layers
 ------------------------------------------------------------------------------------------------------------------------

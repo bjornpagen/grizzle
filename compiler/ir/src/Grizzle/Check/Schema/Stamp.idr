@@ -284,6 +284,7 @@ stampRole c = roleOf (columnRole c)
     roleOf (Computed _) = Missing
     roleOf (Position _) = Missing
     roleOf Maintained = Missing
+    roleOf ReadFromPublisher = Missing
 
 isStamp : Column s r -> Bool
 isStamp c = case stampRole c of { Found _ => True; Missing => False }
@@ -334,6 +335,7 @@ clockOf r c = case splitAtFirst c (primaryColumns r) of
       BaseInsertOnly (ClockedUnder _ _) => grouped clock
       BaseMutable _ _ => grouped clock
       DerivedBody _ => Inconsistent (Unproduced ShapeStampOnDerived (SubjectRelation (declName r)))
+      ImportedFrom _ => Inconsistent (Unproduced ShapeStampOnImported (SubjectRelation (declName r)))
   where
     ownRows : (key : NonEmpty (Column s r)) -> (after : List (Column s r))
            -> (0 split : primaryColumns r = neToList key ++ (c :: after)) -> Classified r c

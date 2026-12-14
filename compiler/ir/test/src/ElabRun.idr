@@ -207,6 +207,31 @@ describe Admitted = "admitted"
 describe (RefusedWith rs) = "refused: " ++ joinBy "; " (map snd rs)
 describe (Failed m) = "failed: " ++ m
 
+-- The fixture importing `Zone` (id int4, keyed by id) from Qti's publication Qti.items.
+withZone : String -> String
+withZone = replaceFirst "\"name\":\"Tag\"}],\"sums\":"
+  ("\"name\":\"Tag\"},{\"definition\":{\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}],\"kind\":\"imported\","
+    ++ "\"source\":{\"installation\":\"Qti\",\"publication\":\"items\",\"publicationSchema\":\"Qti\"}},"
+    ++ "\"key\":[\"id\"],\"name\":\"Zone\"}],\"sums\":")
+
+-- An imported relation in a program: each edit of the fixture importing Zone, and the node a refusal stands at with a
+-- text its message holds.
+importCases : List (String, String -> String, JsonPath, String)
+importCases =
+  [ ("an insert into an imported relation is refused for good at its relation",
+      replaceFirst "\"relation\":\"Tag\",\"tuples\"" "\"relation\":\"Zone\",\"tuples\"" . withZone,
+      [AtKey "schemas", AtIndex 0, AtKey "updatePrograms", AtIndex 0, AtKey "changes", AtIndex 0, AtKey "relation"],
+      "is imported: its rows are its publisher's")
+  , ("a query's atom over an imported relation is refused until the barrier views land",
+      replaceFirst "\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}" "\"source\":{\"kind\":\"relation\",\"name\":\"Zone\"}" . withZone,
+      [AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 0, AtKey "body", AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex 1, AtKey "source"],
+      "a read of an imported relation") ]
+
+-- The refusals hold one at `p` whose message holds `t`.
+refusedSomeAt : Answer -> JsonPath -> String -> Bool
+refusedSomeAt (RefusedWith rs) p t = any (\(q, m) => q == p && isInfixOf t m) rs
+refusedSomeAt _ _ _ = False
+
 ||| Each case's answer checked against its expectation; True when every one holds.
 export covering
 elabChecks : IO Bool
@@ -223,4 +248,9 @@ elabChecks = do
           ok = holds a expected
       putStrLn ((if ok then "ok   " else "FAIL ") ++ label ++ " (" ++ describe a ++ ")")
       pure ok) wholeCases
-  pure (all id (results ++ wholes))
+  imports <- traverse (\(label, edit, p, t) => do
+      let a = answer (edit text)
+          ok = refusedSomeAt a p t
+      putStrLn ((if ok then "ok   " else "FAIL ") ++ label ++ " (" ++ describe a ++ ")")
+      pure ok) importCases
+  pure (all id (results ++ wholes ++ imports))

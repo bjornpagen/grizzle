@@ -18,11 +18,13 @@ import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Base.Bytes
+import Grizzle.Encoding.Sha256
 import Grizzle.Types
 import Grizzle.TypeSpelling
 import Grizzle.PgAxiom
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Check.Schema.Publication
 import Grizzle.Name
 import Grizzle.Regex.Ir
 import Grizzle.Regex.Automata
@@ -149,6 +151,7 @@ record Counts where
   nFlows : Nat
   nPsqlLogins : Nat
   nWatches : Nat
+  nPublications : Nat
 
 ||| The slots of a kind.
 public export
@@ -171,6 +174,7 @@ countOf c DeclEndpoint = c.nEndpoints
 countOf c DeclFlow = c.nFlows
 countOf c DeclPsqlLogin = c.nPsqlLogins
 countOf c DeclWatch = c.nWatches
+countOf c DeclPublication = c.nPublications
 
 ||| A declaration's identity: its qualified name and where it was written.
 public export
@@ -309,6 +313,8 @@ data RawRole : Header -> Nat -> Heading -> ScalarTy -> Type where
   RPosition : NonEmpty (Fin n) -> RawOrder n -> RawRole h n st TyNatural
   ||| A derived relation's column, maintained from its body.
   RMaintained : RawRole h n st t
+  ||| An imported relation's column, its publisher's, read through the publication.
+  RReadFromPublisher : RawRole h n st t
   ||| A stamp over a refinement whose base is int8, the column's type that refinement.
   RStampRefined : (d : Fin h.counts.nRefinements) -> (0 base : (index d h.refinements).base = TyInt8)
                -> RawRole h n st (TyRefinement (index d (h.names DeclRefinement)).namedName)
@@ -345,6 +351,14 @@ data RawClocking : Counts -> Nat -> Type where
   ROwnRows : RawClocking c n
   RUnderGroup : Fin c.nLockGroups -> NonEmpty (Fin n) -> RawClocking c n
 
+||| Where an imported relation's rows come from: the publication, by its qualified name (its schema layer and name), of
+||| the installation whose root is `installation`, never this one.
+public export
+record ImportSource where
+  constructor MkImportSource
+  installation : RootName
+  publication : QualName
+
 -- A relation's checked definition, over its arity.
 data RawDefinition : Counts -> Nat -> Type where
   RInsertOnly : RawClocking c n -> RawDefinition c n
@@ -352,6 +366,8 @@ data RawDefinition : Counts -> Nat -> Type where
   RMutable : Fin c.nLockGroups -> NonEmpty (Fin n) -> RawDefinition c n
   ||| A derived relation, as Check.Schema.Derived admitted it.
   RDerived : DerivedRelation -> RawDefinition c n
+  ||| An imported relation: the publication it reads.
+  RImported : ImportSource -> RawDefinition c n
 
 ||| A declared key whose last term is an overlap: its declaration, its equality columns and its range column.
 public export
@@ -492,6 +508,18 @@ record RawExport (c : Counts) where
   kind : DeclKind
   slot : Fin (countOf c kind)
 
+-- A publication over the relations' slots: its relation, the attributes it projects (that relation's slots, in its
+-- heading's order), every key of the relation it projects whole (at least one; the primary first when projected),
+-- its recipients (each an installation's root and one of its principals, never this installation), and the digest of
+-- its definition.
+record PublicationEntry (h : Header) (rels : Vect h.counts.nRelations (RelEntry h)) where
+  constructor MkPublicationEntry
+  relation : Fin h.counts.nRelations
+  projected : NonEmpty (Fin (Arity (index relation rels).heading))
+  keys : NonEmpty (NonEmpty (Fin (Arity (index relation rels).heading)))
+  recipients : NonEmpty (RootName, UserName)
+  digest : Digest
+
 --------------------------------------------------------------------------------
 -- The checked schema
 --------------------------------------------------------------------------------
@@ -514,6 +542,7 @@ record CheckedSchema where
   logins : Vect header.counts.nLogins (LoginEntry header.counts)
   psqlLogins : Vect header.counts.nPsqlLogins (NonEmpty (Fin header.counts.nPrincipals))
   watches : Vect header.counts.nWatches (WatchEntry header.counts)
+  publications : Vect header.counts.nPublications (PublicationEntry header relations)
   exported : List (RawExport header.counts)
   byName : TotalMap (DeclKind, String) Nat
   ||| The term typer's view of the declared types, functions and claims, built once by the check.
@@ -719,6 +748,8 @@ data ColumnRole : (s : CheckedSchema) -> (r : Decl s DeclRelation) -> ScalarTy -
   Position : PositionSpec s r -> ColumnRole s r TyNatural
   ||| A derived relation's column: maintained from its body, never written.
   Maintained : ColumnRole s r t
+  ||| An imported relation's column: its publisher's, read through the publication, never written here.
+  ReadFromPublisher : ColumnRole s r t
 
 stampRefined : Decl s DeclRelation -> (d : Fin s.header.counts.nRefinements) -> (0 base : (index d s.header.refinements).base = TyInt8)
             -> StampDomain s (TyRefinement (index d (s.header.names DeclRefinement)).namedName)
@@ -734,6 +765,7 @@ roleOf r (RPosition g o) = Position (MkPositionSpec (neMap (MkColumn r) g) (case
   RUnordered => Unordered
   ROrderedBy c => OrderedBy (MkColumn r c)))
 roleOf _ RMaintained = Maintained
+roleOf _ RReadFromPublisher = ReadFromPublisher
 
 export
 columnRole : (c : Column s r) -> ColumnRole s r (columnType c)
@@ -876,6 +908,8 @@ data Definition : (s : CheckedSchema) -> Decl s DeclRelation -> Type where
   BaseMutable : (group : Decl s DeclLockGroup) -> (lead : NonEmpty (Column s r)) -> Definition s r
   ||| A derived relation and the body Check.Schema.Derived admitted (typed by N-CONSTR's port).
   DerivedBody : DerivedRelation -> Definition s r
+  ||| An imported relation: read-only here, its rows its publisher's publication's.
+  ImportedFrom : ImportSource -> Definition s r
 
 export
 definition : (r : Decl s DeclRelation) -> Definition s r
@@ -884,6 +918,7 @@ definition r = case (relEntry r).definition of
   RInsertOnly (RUnderGroup g lead) => BaseInsertOnly (ClockedUnder (sibling r DeclLockGroup g) (columnsFrom r lead))
   RMutable g lead => BaseMutable (sibling r DeclLockGroup g) (columnsFrom r lead)
   RDerived d => DerivedBody d
+  RImported src => ImportedFrom src
 
 ||| The lock group a mutable relation's key leads with.
 export
@@ -892,6 +927,7 @@ lockGroup r = case definition r of
   BaseMutable g _ => Found g
   BaseInsertOnly _ => Missing
   DerivedBody _ => Missing
+  ImportedFrom _ => Missing
 
 lockGroupEntry : Decl s DeclLockGroup -> LockGroupEntry
 lockGroupEntry (MkDecl s DeclLockGroup i) = index i s.lockGroups
@@ -1188,6 +1224,38 @@ export
 watchFreshnessMillis : Decl s DeclWatch -> (n : Nat ** IsSucc n)
 watchFreshnessMillis (MkDecl s DeclWatch i) = let e = index i s.watches in (S e.millisLess ** ItIsSucc)
 
+||| The catalogue's publications, in slot order.
+export
+publications : (s : CheckedSchema) -> List (Decl s DeclPublication)
+publications s = declarations s DeclPublication
+
+||| The relation a publication projects: one this installation holds (an import is republished by no one).
+export
+publicationRelation : Decl s DeclPublication -> Decl s DeclRelation
+publicationRelation (MkDecl s DeclPublication i) = MkDecl s DeclRelation (index i s.publications).relation
+
+||| The columns a publication projects, in its relation's heading order.
+export
+publicationColumns : (p : Decl s DeclPublication) -> NonEmpty (Column s (publicationRelation p))
+publicationColumns (MkDecl s DeclPublication i) =
+  columnsFrom (MkDecl s DeclRelation (index i s.publications).relation) (index i s.publications).projected
+
+||| Every key of its relation a publication projects whole, each in the key's order, the primary first when projected.
+export
+publicationKeys : (p : Decl s DeclPublication) -> NonEmpty (NonEmpty (Column s (publicationRelation p)))
+publicationKeys (MkDecl s DeclPublication i) =
+  neMap (columnsFrom (MkDecl s DeclRelation (index i s.publications).relation)) (index i s.publications).keys
+
+||| A publication's recipients: each an installation's root and one of its principals, never this installation.
+export
+publicationRecipients : Decl s DeclPublication -> NonEmpty (RootName, UserName)
+publicationRecipients (MkDecl s DeclPublication i) = (index i s.publications).recipients
+
+||| The digest of a publication's definition (Check.Schema.Publication.publicationDigest).
+export
+publicationDefinition : Decl s DeclPublication -> Digest
+publicationDefinition (MkDecl s DeclPublication i) = (index i s.publications).digest
+
 --------------------------------------------------------------------------------
 -- The admission token: the raw nodes the later check passes read, once
 --------------------------------------------------------------------------------
@@ -1292,7 +1360,8 @@ declareLayer initial (i, s) =
        , members DeclEndpoint "endpoints" s.endpoints endpointName
        , members DeclFlow "flows" s.flows (.name)
        , members DeclPsqlLogin "psqlLogins" s.psqlLogins (.name)
-       , members DeclWatch "watches" s.watches (.name) ]
+       , members DeclWatch "watches" s.watches (.name)
+       , members DeclPublication "publications" s.publications (.name) ]
 
 -- A kind's declarations across layers, in slot order, each with its layer and path.
 record Layered a where
@@ -1386,8 +1455,11 @@ nameRefusals d layers =
                          attributeNames (p ++ [AtKey "definition", AtKey "attributes"]) t (indexed (map (\a => a.name) (neToList attrs)))
                        DefinitionDerived hd _ =>
                          attributeNames (p ++ [AtKey "definition", AtKey "heading"]) t (indexed (map (\a => a.name) (neToList hd)))
-                       DefinitionImported _ hd =>
-                         attributeNames (p ++ [AtKey "definition", AtKey "heading"]) t (indexed (map (\a => a.name) (neToList hd)))))
+                       DefinitionImported src hd =>
+                         attributeNames (p ++ [AtKey "definition", AtKey "heading"]) t (indexed (map (\a => a.name) (neToList hd)))
+                         ++ userNameAt (p ++ [AtKey "definition", AtKey "source", AtKey "installation"]) src.installation.text
+                         ++ userNameAt (p ++ [AtKey "definition", AtKey "source", AtKey "publicationSchema"]) src.publicationSchema.text
+                         ++ userNameAt (p ++ [AtKey "definition", AtKey "source", AtKey "publication"]) src.publication.text))
               (indexed s.relations)
          ++ concatMap (\(j, c) =>
               let p = at "constraints" j
@@ -1429,6 +1501,13 @@ nameRefusals d layers =
                     (Found r, Found u) => derivedAt p x.name.text [PsqlLoginRole r u]
                     _ => []))
               (indexed s.psqlLogins)
+         ++ concatMap (\(j, x) => let p = at "publications" j in
+              userNameAt p x.name.text
+              ++ concatMap (\(k, rc) => let rp = p ++ [AtKey "recipients", AtIndex k] in
+                   userNameAt (rp ++ [AtKey "installation"]) rc.installation.text
+                   ++ userNameAt (rp ++ [AtKey "principal"]) rc.principal.text)
+                   (neIndexed x.recipients))
+              (indexed s.publications)
          ++ spelledByContent "queries" (map (\(j, x) => (j, x.name)) (indexed s.queries))
          ++ spelledByContent "updatePrograms" (map (\(j, x) => (j, x.name)) (indexed s.updatePrograms))
 
@@ -2008,9 +2087,26 @@ checkRelation h cx (MkLayered layer p r) =
   let rel = MkQualName layer r.name.text
       rs = cx.typeNames.refinements in
   case r.definition of
-    -- an imported relation is read across installations, which the bundle check resolves; until it lands, refused at
-    -- its definition, never read as a local relation
-    DefinitionImported _ _ => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "definition"]) (NotImplemented "an imported relation")) [])
+    -- an imported relation: its heading typed here, its key within it, its columns its publisher's; whether its
+    -- publisher publishes exactly this to its readers is the bundle's check (Check.Published)
+    DefinitionImported src hd =>
+      let typed = map (\(j, a) => typeOf cx.typeNames (p ++ [AtKey "definition", AtKey "heading", AtIndex j, AtKey "type"]) a.type) (neIndexed hd)
+          names = map (\a => a.name.text) (neToList hd)
+          keyOutside = concatMap (\(j, k) => if elem k.text names then []
+                                             else [refuseAt (p ++ [AtKey "key", AtIndex j]) (UnknownAttribute rel k.text NoNearest)])
+                                 (neIndexed r.key)
+      in closeWith (concatMap gathered typed <+> refusing keyOutside) $ case asUser src.installation.text of
+           Missing => ice (Unadmitted (AdmittedName (SubjectNode (p ++ [AtKey "definition", AtKey "source", AtKey "installation"]))))
+           Found inst => andThen (outcomes typed) (\tys =>
+             andThen (headingFrom rel (zipWith (\a, t => MkAttribute a.name.text t.ty) (neToList hd) tys)) (\hdg =>
+             andThen (colsOf h (Arity hdg) hdg (attributes hdg) (\at => case findFirst (\(a, _) => a.name.text == attributeName at) (zip (neToList hd) tys) of
+                        Found (_, t) => Done (t, RReadFromPublisher)
+                        Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel))))) (\cols =>
+             andThen (inhabitedOf hdg) (\inh =>
+             andThen (slotsOfNames hdg (neMap (\a => a.name.text) hd)) (\written =>
+             mapOutcome (\primary => MkRelDraft hdg hdg cols inh written primary
+                                       (RImported (MkImportSource inst (MkQualName (MkSchemaName src.publicationSchema.text) src.publication.text))))
+               (slotsOfNames hdg (neMap (.text) r.key)))))))
     DefinitionDerived hd body =>
       let typed = map (\(j, a) => typeOf cx.typeNames (p ++ [AtKey "definition", AtKey "heading", AtIndex j, AtKey "type"]) a.type) (neIndexed hd)
           v = checkDerived rel r (p ++ [AtKey "definition"]) hd body
@@ -2320,17 +2416,44 @@ checkConstraint layers refs keyed l p k =
           case rowLocalRefusals c rel (map fst (headingIn rd)) (rp ++ [AtKey "predicate"]) pr of
             [] => Done (DTuple rel.name c (rp ++ [AtKey "predicate"]) pr)
             rs => refuse rs
-        DefinitionImported _ _ => refuse [refuseAt (rp ++ [AtKey "relation"]) (NotImplemented "a tuple constraint over an imported relation")]
+        DefinitionImported _ _ => ice (Unproduced ShapeImportedColumn (SubjectNode p))
     RuleDenial _ => refuse [refuseAt rp (NotImplemented "denial constraint")]
     _ => refuse [refuseAt rp (NotImplemented "a constraint other than a key or an inclusion dependency")]
 
--- Every constraint, in declaration order: its declared keys first decided (Keys), then every other constraint given the
--- admitted ones.
+-- The relations a constraint's rule names, each at its node under the rule.
+-- The relations a constraint's rule names on its sides, each at its node under the rule (a denial's body is refused
+-- NotImplemented, whatever it reads).
+ruleRelations : ConstraintRuleDesc -> List (JsonPath, Name)
+ruleRelations (RuleKey s) = [([AtKey "side", AtKey "relation"], s.relation)]
+ruleRelations (RuleInclusion f t) = [([AtKey "from", AtKey "relation"], f.relation), ([AtKey "to", AtKey "relation"], t.relation)]
+ruleRelations (RuleTuple r _) = [([AtKey "relation"], r)]
+ruleRelations (RuleDenial _) = []
+ruleRelations (RuleFirstWriterWinsKey r) = [([AtKey "relation"], r)]
+ruleRelations (RuleDenseSequence r _) = [([AtKey "relation"], r)]
+ruleRelations (RuleSequence m _) = [([AtKey "member", AtKey "relation"], m.relation)]
+ruleRelations (RuleHierarchy m _ _) = [([AtKey "member", AtKey "relation"], m.relation)]
+
+-- A constraint over an imported relation, refused at each side naming one (ImportNotHeld Constrained): its rows are
+-- its publisher's, so no constraint of this installation holds over them.
+importSideRefusals : List (Nat, SchemaDesc) -> JsonPath -> ConstraintRuleDesc -> List Refusal
+importSideRefusals layers p rule = concatMap one (ruleRelations rule)
+  where
+    one : (JsonPath, Name) -> List Refusal
+    one (at, n) = case relationIn layers n.text of
+      Found (q, rd) => case rd.definition of
+        DefinitionImported _ _ => [refuseAt (p ++ [AtKey "rule"] ++ at) (ImportNotHeld q Constrained)]
+        _ => []
+      Missing => []
+
+-- Every constraint, in declaration order: one over an imported relation refused at its sides, its declared keys first
+-- decided (Keys), then every other constraint given the admitted ones.
 checkConstraints : List (Nat, SchemaDesc) -> List RefinementDesc -> List (Layered ConstraintDesc) -> List (Outcome Decided)
 checkConstraints layers refs cs =
-  let firstPass = map (\c => case c.lDesc.rule of
-                         RuleKey side => Left (checkKeyConstraint layers refs (MkQualName c.lLayer c.lDesc.name.text) c.lPath side)
-                         _ => Right c) cs
+  let firstPass = map (\c => case importSideRefusals layers c.lPath c.lDesc.rule of
+                         (x :: xs) => Left (Refused (MkNonEmpty x xs))
+                         [] => case c.lDesc.rule of
+                           RuleKey side => Left (checkKeyConstraint layers refs (MkQualName c.lLayer c.lDesc.name.text) c.lPath side)
+                           _ => Right c) cs
       keyed = concatMap (\x => case x of { Left (Done d) => [d]; _ => [] }) firstPass
   in map (\x => case x of
              Left o => o
@@ -2351,7 +2474,7 @@ countsOf nm =
            (length (nm DeclRelation)) (length (nm DeclConstraint)) (length (nm DeclLockGroup)) (length (nm DeclFunction))
            (length (nm DeclClaims)) (length (nm DeclQuery)) (length (nm DeclUpdateProgram)) (length (nm DeclPrincipal))
            (length (nm DeclLoginRole)) (length (nm DeclEndpoint)) (length (nm DeclFlow))
-           (length (nm DeclPsqlLogin)) (length (nm DeclWatch))
+           (length (nm DeclPsqlLogin)) (length (nm DeclWatch)) (length (nm DeclPublication))
 
 namesOf : (nm : DeclKind -> List Named) -> (k : DeclKind) -> Vect (countOf (countsOf nm) k) Named
 namesOf nm DeclSchema = vectOf (nm DeclSchema)
@@ -2372,6 +2495,7 @@ namesOf nm DeclEndpoint = vectOf (nm DeclEndpoint)
 namesOf nm DeclFlow = vectOf (nm DeclFlow)
 namesOf nm DeclPsqlLogin = vectOf (nm DeclPsqlLogin)
 namesOf nm DeclWatch = vectOf (nm DeclWatch)
+namesOf nm DeclPublication = vectOf (nm DeclPublication)
 
 -- A native inclusion over the relations' slots.
 record NativeAt (h : Header) (rels : Vect h.counts.nRelations (RelEntry h)) where
@@ -2573,6 +2697,99 @@ watchOf c ds (MkLayered l p w) =
           else Refused (MkNonEmpty (refuseAt (p ++ [AtKey "freshnessMillis"]) (WatchFreshnessNotPositive (MkQualName l w.name.text))) [])
   in mapOutcome (\(qi, n) => MkWatchEntry qi n) (both q f)
 
+-- A publication's refusals its description decides: its relation declared and held by this installation (an import
+-- is republished by no one: CannotRepublishImport), each attribute its relation's, and no recipient this installation
+-- itself (CannotImportSelf). Its keys are decided over the relations' slots (publicationOf).
+publicationRefusals : List (Nat, SchemaDesc) -> Lookup UserName -> Layered PublicationDesc -> List Refusal
+publicationRefusals layers root (MkLayered l p pub) =
+  let q = MkQualName l pub.name.text
+      toSelf = concatMap (\(k, rc) => case root of
+                 Found r => if rc.installation.text == userNameText r
+                              then [refuseAt (p ++ [AtKey "recipients", AtIndex k, AtKey "installation"]) (CannotImportSelf (MkSchemaName rc.installation.text))]
+                              else []
+                 Missing => []) (neIndexed pub.recipients)
+  in toSelf ++ case relationIn layers pub.relation.text of
+       Missing => [refuseAt (p ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation pub.relation.text NoNearest)]
+       Found (rq, r) => case r.definition of
+         DefinitionImported _ _ => [refuseAt (p ++ [AtKey "relation"]) (CannotRepublishImport q rq)]
+         _ => let names = map fst (headingIn r) in
+              concatMap (\(j, a) => if elem a.text names then []
+                                    else [refuseAt (p ++ [AtKey "attributes", AtIndex j]) (UnknownAttribute rq a.text NoNearest)])
+                        (neIndexed pub.attributes)
+
+-- The uses of the description's imported relations its description decides: an import from this installation itself
+-- (CannotImportSelf, at its source's installation), and, until the per-principal barrier views and the plan's read
+-- of an import land, every read of one a derived body or a principal's direct read states (NotImplemented, at that
+-- node). A query's or a guard's read is refused where Check.Program admits its atom; a write and a constraint are
+-- refused for good (ImportNotHeld).
+importRefusals : Lookup UserName -> List (Layered RelationDesc) -> List (Layered PrincipalDesc) -> List Refusal
+importRefusals root rels principals =
+  let imports = the (List Name) $ concatMap (\x => case x.lDesc.definition of
+                  DefinitionImported _ _ => the (List Name) [x.lDesc.name]
+                  _ => []) rels
+      imported = \t => any (\i => i.text == t) imports
+      self = concatMap (\x => case (x.lDesc.definition, root) of
+               (DefinitionImported src _, Found r) =>
+                 if src.installation.text == userNameText r
+                   then [refuseAt (x.lPath ++ [AtKey "definition", AtKey "source", AtKey "installation"]) (CannotImportSelf (MkSchemaName src.installation.text))]
+                   else []
+               _ => []) rels
+      derived = concatMap (\x => case x.lDesc.definition of
+                  DefinitionDerived _ body =>
+                    if any imported (derivedReads body)
+                      then [refuseAt (x.lPath ++ [AtKey "definition", AtKey "body"]) (NotImplemented "a read of an imported relation")]
+                      else []
+                  _ => []) rels
+      direct = concatMap (\x => concatMap (\(j, n) =>
+                 if imported n.text then [refuseAt (x.lPath ++ [AtKey "reads", AtIndex j]) (NotImplemented "a read of an imported relation")]
+                 else []) (indexed x.lDesc.reads)) principals
+  in self ++ derived ++ direct
+
+-- A publication over the relations' slots, once publicationRefusals admitted its description: its projection, the
+-- keys of its relation it projects whole (none refused, PublicationHoldsNoKey, at its attributes), its recipients and
+-- its digest.
+publicationOf : (h : Header) -> (rels : Vect h.counts.nRelations (RelEntry h)) -> Declarations -> List (Nat, SchemaDesc)
+             -> RootName -> Layered PublicationDesc -> Outcome (PublicationEntry h rels)
+publicationOf h rels ds layers root (MkLayered l p pub) =
+  let q = MkQualName l pub.name.text
+      wanted = neToList pub.attributes in
+  case (lookupKind DeclRelation pub.relation.text ds, relationIn layers pub.relation.text) of
+    (Found d, Found (rq, rdesc)) => andThen (finOf h.counts.nRelations d.dSlot) (\r =>
+      case (slotsIn (index r rels).heading wanted, projectedKeys (index r rels) wanted, recipientsOf (neToList pub.recipients)) of
+        (j :: js, k :: ks, Found (rc :: rcs)) =>
+          Done (MkPublicationEntry r (MkNonEmpty j js) (MkNonEmpty k ks) (MkNonEmpty rc rcs)
+                  (publicationDigest root q rdesc (projectedHeading rdesc wanted)
+                                     (map (positionsIn (j :: js)) (k :: ks))))
+        (_ :: _, [], _) => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "attributes"]) (PublicationHoldsNoKey q rq)) [])
+        _ => ice (Unadmitted (AdmittedName (SubjectNode p))))
+    _ => ice (Missed (LookupKind DeclRelation))
+  where
+    slotsOf : (m : Nat) -> List (Fin m)
+    slotsOf Z = []
+    slotsOf (S m) = FZ :: map FS (slotsOf m)
+
+    named : List Name -> Attribute -> Bool
+    named ns a = any (\n => n.text == a.attributeName) ns
+
+    slotsIn : (hd : Heading) -> List Name -> List (Fin (Arity hd))
+    slotsIn hd ns = filter (\j => named ns (atSlot (attributes hd) j)) (slotsOf (Arity hd))
+
+    -- The relation's keys, the primary first, whose every column the projection holds.
+    projectedKeys : (e : RelEntry h) -> List Name -> List (NonEmpty (Fin (Arity e.heading)))
+    projectedKeys e ns =
+      filter (\k => all (\c => named ns (atSlot (attributes e.heading) c)) (neToList k))
+             (e.primary :: map (\(k, _) => k.columns) e.declared)
+
+    -- Each key column's position in the projection (both in the relation's heading order).
+    positionsIn : List (Fin m) -> NonEmpty (Fin m) -> List Nat
+    positionsIn proj k = concatMap (\c => case findIndex (== c) proj of { Just i => [finToNat i]; Nothing => [] }) (neToList k)
+
+    recipientsOf : List RecipientDesc -> Lookup (List (RootName, UserName))
+    recipientsOf [] = Found []
+    recipientsOf (rc :: rest) = case (asUser rc.installation.text, asUser rc.principal.text, recipientsOf rest) of
+      (Found i, Found u, Found xs) => Found ((i, u) :: xs)
+      _ => Missing
+
 exportOf : (c : Counts) -> Declarations -> Export -> Outcome (RawExport c)
 exportOf c ds e = case lookupKind e.kind e.name.text ds of
   Found d => mapOutcome (MkRawExport e.modulePath.text e.exportName.text e.kind) (finOf (countOf c e.kind) d.dSlot)
@@ -2609,9 +2826,9 @@ assemble : RootName -> (h : Header) -> TypeResolver -> Declarations -> (rels : V
         -> (enums : List EnumEntry) -> (sums : List SumTypeDesc) -> (groups : List LockGroupEntry) -> (claims : List ClaimsEntry)
         -> (principals : List (PrincipalEntry h.counts))
         -> (logins : List (LoginEntry h.counts)) -> (psqls : List (NonEmpty (Fin h.counts.nPrincipals)))
-        -> (watched : List (WatchEntry h.counts)) -> (exported : List (RawExport h.counts))
+        -> (watched : List (WatchEntry h.counts)) -> (pubs : List (PublicationEntry h rels)) -> (exported : List (RawExport h.counts))
         -> Outcome CheckedSchema
-assemble root h res ds rels decided enums sums groups claims principals logins psqls watched exported =
+assemble root h res ds rels decided enums sums groups claims principals logins psqls watched pubs exported =
   andThen (nativesOf h ds rels decided) (\natives =>
     withUniques natives (buildPer rels (\i => uniquesOf (index i rels).primary (index i rels).declared (referencesOnto rels natives i))))
   where
@@ -2626,7 +2843,8 @@ assemble root h res ds rels decided enums sums groups claims principals logins p
       andThen (vectOfLength h.counts.nLogins logins) (\ls =>
       andThen (vectOfLength h.counts.nPsqlLogins psqls) (\qs =>
       andThen (vectOfLength h.counts.nWatches watched) (\ws =>
-        Done (MkCheckedSchema root h rels us cs es ss gs cl ps ls qs ws exported (byNameOf ds) res))))))))))
+      andThen (vectOfLength h.counts.nPublications pubs) (\pv =>
+        Done (MkCheckedSchema root h rels us cs es ss gs cl ps ls qs ws pv exported (byNameOf ds) res)))))))))))
 
 -- The admission token's nodes.
 admissionOf : (s : CheckedSchema) -> List (Layered QueryDesc) -> List (Layered UpdateProgramDesc)
@@ -2663,6 +2881,7 @@ checkSchema input =
       lFlows = layered "flows" (.flows) layers
       lPsqls = layered "psqlLogins" (.psqlLogins) layers
       lWatches = layered "watches" (.watches) layers
+      lPubs = layered "publications" (.publications) layers
       policies = concatMap (\(i, s) => map (\(j, x) => (layerPath i ++ [AtKey "policies", AtIndex j], x)) (indexed s.policies)) layers
       nm : DeclKind -> List Named
       nm = \k => case k of
@@ -2684,15 +2903,12 @@ checkSchema input =
         DeclFlow => namedOf lFlows (.name)
         DeclPsqlLogin => namedOf lPsqls (.name)
         DeclWatch => namedOf lWatches (.name)
+        DeclPublication => namedOf lPubs (.name)
       counts = countsOf nm
       refs = map (.lDesc) lRefs
       sc = MkTypeNames ds refs lEnums
       refinementEntries = map (refinementOf sc (checkResolver sc lSums lFns)) lRefs
       sums = map (\x => the (Outcome ()) (Refused (MkNonEmpty (refuseAt x.lPath (NotImplemented "a sum type")) []))) lSums
-      -- a publication is offered across installations, which the bundle check resolves; until it lands, refused at its
-      -- node, never published silently
-      publications = map (\x => the (Outcome ()) (Refused (MkNonEmpty (refuseAt x.lPath (NotImplemented "a publication")) [])))
-                         (layered "publications" (.publications) layers)
       claims = map (claimsEntryOf sc) lClaims
       groups = map (lockGroupOf sc) lGroups
       constraints = checkConstraints layers refs lCons
@@ -2711,7 +2927,8 @@ checkSchema input =
          checked = refusing first
                    <+> concatMap gathered relations
                    <+> concatMap gathered sums
-                   <+> concatMap gathered publications
+                   <+> refusing (concatMap (publicationRefusals layers rootName) lPubs)
+                   <+> refusing (importRefusals rootName lRels lPrincipals)
                    <+> concatMap gathered groups
                    <+> concatMap gathered claims
                    <+> concatMap gathered constraints
@@ -2738,10 +2955,11 @@ checkSchema input =
               andThen (outcomes logins) (\ls =>
               andThen (outcomes psqls) (\qs =>
               andThen (outcomes watched) (\ws =>
+              andThen (outcomes (map (publicationOf h rels ds layers root) lPubs)) (\pubs =>
               andThen (outcomes exported) (\ex =>
               andThen (assemble root h cx.resolver ds rels decidedAt (map (enumEntryOf . (.lDesc)) lEnums) (map (.lDesc) lSums) gs
-                                cls ps ls qs ws ex) (\s =>
-                mapOutcome (\a => (s ** a)) (admissionOf s lQueries lUpdates lEndpoints lFns policies))))))))))))))
+                                cls ps ls qs ws pubs ex) (\s =>
+                mapOutcome (\a => (s ** a)) (admissionOf s lQueries lUpdates lEndpoints lFns policies)))))))))))))))
   where
     mapV : Verdict a -> Verdict ()
     mapV (Accepted _) = Accepted ()

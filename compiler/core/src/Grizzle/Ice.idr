@@ -23,6 +23,7 @@ data Pass : Type where
   InCheckStamp : Pass
   InCheckAccess : Pass
   InCheckWatch : Pass
+  InCheckPublished : Pass
   InCheckProgram : Pass
   InLogicalBuild : Pass
   InLogicalTyping : Pass
@@ -160,6 +161,9 @@ data IceShape : Type where
   ShapeSemijoin : IceShape
   ShapeDerivedWrite : IceShape
   ShapeImportedWrite : IceShape
+  ShapeImportedColumn : IceShape
+  ShapeStampOnImported : IceShape
+  ShapeImportedRead : IceShape
   ShapeMaintainedBase : IceShape
   ShapeStampOnDerived : IceShape
   ShapeWriteOp : Op -> IceShape
@@ -362,6 +366,7 @@ passText InCheckCatalogue = "Check.Catalogue"
 passText InCheckStamp = "Check.Schema.Stamp"
 passText InCheckAccess = "Check.Access"
 passText InCheckWatch = "Check.Watch"
+passText InCheckPublished = "Check.Published"
 passText InCheckProgram = "Check.Program"
 passText InLogicalBuild = "Logical.Build"
 passText InLogicalTyping = "Logical.Typing"
@@ -478,6 +483,9 @@ shapeText ShapeRowPredicate = "a row predicate"
 shapeText ShapeSemijoin = "a semijoin's right side"
 shapeText ShapeDerivedWrite = "a write of a derived relation"
 shapeText ShapeImportedWrite = "a write of an imported relation"
+shapeText ShapeImportedColumn = "an imported column of a base relation"
+shapeText ShapeStampOnImported = "a stamp on an imported relation"
+shapeText ShapeImportedRead = "a read of an imported relation, which the check refuses"
 shapeText ShapeMaintainedBase = "a maintained column of a base relation"
 shapeText ShapeStampOnDerived = "a stamp on a derived relation"
 shapeText (ShapeWriteOp Read) = "a read where a write is planned"

@@ -129,6 +129,7 @@ writeFillOf s r c (ClockStamp _) = mapOutcome FilledStamped (stampFillOf s r c)
 writeFillOf _ _ _ (Computed _) = Done FilledComputed
 writeFillOf _ _ _ (Position _) = Done FilledByDatabase
 writeFillOf _ _ _ Maintained = Done FilledByDatabase
+writeFillOf _ _ _ ReadFromPublisher = Done FilledByDatabase
 
 ||| Each column's fill, by name, from its role (a stamp's from Check.Schema.Stamp.stampFillOf, refused there as the
 ||| stamp check refuses it).
@@ -371,7 +372,10 @@ truthHeading layer = MkHeading (MkQualName (MkSchemaName layer) "true") [] Refl
 ||| relation's own rows inside a recursive arm, in a derived relation's rule and a row predicate's.
 atomOf : Env -> (renv : List Heading) -> (cenv : List Heading) -> SourceDesc -> Outcome (SomeAtom renv cenv)
 atomOf env _ _ (SourceRelation n) = case lookupDecl (envCat env) DeclRelation (nameText n) of
-  Found r => Done (MkSomeAtom (heading r) (AtomRel (relRef r)))
+  Found r => case definition r of
+    -- a read of an imported relation waits on the barrier views and the plan's read of one
+    ImportedFrom _ => notYet env "a read of an imported relation"
+    _ => Done (MkSomeAtom (heading r) (AtomRel (relRef r)))
   Missing => refuse env (UnknownDeclaration DeclRelation (nameText n) NoNearest)
 atomOf env _ _ (SourceRelationParam n) = case lookupMap (nameText n) (envRowsParams env) of
   Found h => Done (MkSomeAtom h (AtomRows (nameText n) h))
@@ -1093,6 +1097,7 @@ guardsOf env at ih [g@(ExprSemijoin (SourceRelation src) (b :: bs))] =
     Missing => Refused (MkNonEmpty (refuseAt (at ++ [AtIndex 0, AtKey "source"]) (UnknownDeclaration DeclRelation (nameText src) NoNearest)) [])
     Found r => case definition r of
       DerivedBody _ => Refused (MkNonEmpty (notYetAt at "a guard on a derived relation") [])
+      ImportedFrom _ => Refused (MkNonEmpty (notYetAt at "a read of an imported relation") [])
       _ => if all rowField (b :: bs)
              then mapOutcome (\pr => [pr]) (buildRowPred ({ envSite := RowRule } (under env [AtKey "guards", AtIndex 0])) ih g)
              else Refused (MkNonEmpty (notYetAt at "a guard binding other than a row field") [])
@@ -1133,9 +1138,12 @@ buildChange c env at (MkChange op rel tuples guards) =
       BaseMutable _ _ => True
       _ => False
 
-    -- the operation's own gates, decided before its input and assignments
+    -- the operation's own gates, decided before its input and assignments; an imported relation is written by its
+    -- publisher alone
     gates : Decl c DeclRelation -> Outcome ChangeKind
-    gates d = case op of
+    gates d = case definition d of
+     ImportedFrom _ => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "relation"]) (ImportNotHeld (declName d) WrittenTo)) [])
+     _ => case op of
       ChangeInsert => Done InsertingChange
       ChangeUpdate => if mutable d then Done UpdatingChange else notMutable d
       ChangeDelete => if mutable d then Done DeletingChange else notMutable d

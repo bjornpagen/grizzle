@@ -262,6 +262,11 @@ data Reserved : Type where
   GeneratedProgram : (program : String) -> Reserved
   SystemColumn : PgSystemColumn -> Reserved
 
+||| A use only a relation the installation holds may be put to, which an imported relation is refused: a write's
+||| target, a side of an integrity constraint.
+public export
+data ImportUse = WrittenTo | Constrained
+
 ||| The precondition a partial operation needs of an operand: what nothing in a read proved.
 public export
 data PartialPrecondition : Type where
@@ -330,6 +335,19 @@ data RefusalKind : Type where
   PublishedDomainChanged : (reader : String) -> (publisher : String) -> (relation : QualName) -> (attribute : String) -> RefusalKind
   ||| A read binding attributes that are no key of the publication.
   PublishedKeyUnused : (reader : String) -> (publisher : String) -> (relation : QualName) -> RefusalKind
+  ||| A publication whose attributes hold no key of its relation: a recipient could not tell its rows apart.
+  PublicationHoldsNoKey : (publication : QualName) -> (relation : QualName) -> RefusalKind
+  ||| A publication of a relation the installation itself imports: an installation publishes only what it holds, so
+  ||| the graph of publications stays acyclic.
+  CannotRepublishImport : (publication : QualName) -> (relation : QualName) -> RefusalKind
+  ||| A publication to, or an import from, the installation itself.
+  CannotImportSelf : (installation : SchemaName) -> RefusalKind
+  ||| An imported relation used as only a relation this installation holds may be: its rows are its publisher's, so
+  ||| this installation neither writes nor constrains it.
+  ImportNotHeld : (relation : QualName) -> (use : ImportUse) -> RefusalKind
+  ||| An import from an installation the request does not hold, each installation named by its root layer: a reader
+  ||| is checked against its publisher's catalogue, never against one assumed.
+  PublisherNotInRequest : (reader : SchemaName) -> (publisher : SchemaName) -> RefusalKind
   NotAUserName : (name : String) -> (fault : NameFault) -> RefusalKind
   ||| A name grizzle derives from a declaration's (its parts joined by `__`) past PostgreSQL's 63 bytes, refused at the
   ||| declaration: never truncated.
@@ -521,6 +539,11 @@ data RefusalTag : Type where
   TagNotARecipient : RefusalTag
   TagPublishedDomainChanged : RefusalTag
   TagPublishedKeyUnused : RefusalTag
+  TagPublicationHoldsNoKey : RefusalTag
+  TagCannotRepublishImport : RefusalTag
+  TagCannotImportSelf : RefusalTag
+  TagImportNotHeld : RefusalTag
+  TagPublisherNotInRequest : RefusalTag
   TagDerivedNameTooLong : RefusalTag
   TagDuplicateAttribute : RefusalTag
   TagAttributeNotCallerWritten : RefusalTag
@@ -613,6 +636,11 @@ tagCode TagPrivateAcrossInstallations = MkBelow32 1101 Refl
 tagCode TagNotARecipient = MkBelow32 1102 Refl
 tagCode TagPublishedDomainChanged = MkBelow32 1103 Refl
 tagCode TagPublishedKeyUnused = MkBelow32 1104 Refl
+tagCode TagPublicationHoldsNoKey = MkBelow32 1105 Refl
+tagCode TagCannotRepublishImport = MkBelow32 1106 Refl
+tagCode TagCannotImportSelf = MkBelow32 1107 Refl
+tagCode TagImportNotHeld = MkBelow32 1108 Refl
+tagCode TagPublisherNotInRequest = MkBelow32 1109 Refl
 tagCode TagDerivedNameTooLong = MkBelow32 112 Refl
 tagCode TagDuplicateAttribute = MkBelow32 201 Refl
 tagCode TagAttributeNotCallerWritten = MkBelow32 202 Refl
@@ -712,6 +740,11 @@ codeOwner 1101 = OwnedBy TagPrivateAcrossInstallations
 codeOwner 1102 = OwnedBy TagNotARecipient
 codeOwner 1103 = OwnedBy TagPublishedDomainChanged
 codeOwner 1104 = OwnedBy TagPublishedKeyUnused
+codeOwner 1105 = OwnedBy TagPublicationHoldsNoKey
+codeOwner 1106 = OwnedBy TagCannotRepublishImport
+codeOwner 1107 = OwnedBy TagCannotImportSelf
+codeOwner 1108 = OwnedBy TagImportNotHeld
+codeOwner 1109 = OwnedBy TagPublisherNotInRequest
 codeOwner 112 = OwnedBy TagDerivedNameTooLong
 codeOwner 201 = OwnedBy TagDuplicateAttribute
 codeOwner 202 = OwnedBy TagAttributeNotCallerWritten
@@ -803,6 +836,11 @@ codesDistinct TagPrivateAcrossInstallations = Refl
 codesDistinct TagNotARecipient = Refl
 codesDistinct TagPublishedDomainChanged = Refl
 codesDistinct TagPublishedKeyUnused = Refl
+codesDistinct TagPublicationHoldsNoKey = Refl
+codesDistinct TagCannotRepublishImport = Refl
+codesDistinct TagCannotImportSelf = Refl
+codesDistinct TagImportNotHeld = Refl
+codesDistinct TagPublisherNotInRequest = Refl
 codesDistinct TagDerivedNameTooLong = Refl
 codesDistinct TagDuplicateAttribute = Refl
 codesDistinct TagAttributeNotCallerWritten = Refl
@@ -899,6 +937,11 @@ outsideCliBand TagPrivateAcrossInstallations = Refl
 outsideCliBand TagNotARecipient = Refl
 outsideCliBand TagPublishedDomainChanged = Refl
 outsideCliBand TagPublishedKeyUnused = Refl
+outsideCliBand TagPublicationHoldsNoKey = Refl
+outsideCliBand TagCannotRepublishImport = Refl
+outsideCliBand TagCannotImportSelf = Refl
+outsideCliBand TagImportNotHeld = Refl
+outsideCliBand TagPublisherNotInRequest = Refl
 outsideCliBand TagDerivedNameTooLong = Refl
 outsideCliBand TagDuplicateAttribute = Refl
 outsideCliBand TagAttributeNotCallerWritten = Refl
@@ -991,6 +1034,11 @@ refusalTag (PrivateAcrossInstallations _ _ _) = TagPrivateAcrossInstallations
 refusalTag (NotARecipient _ _ _ _) = TagNotARecipient
 refusalTag (PublishedDomainChanged _ _ _ _) = TagPublishedDomainChanged
 refusalTag (PublishedKeyUnused _ _ _) = TagPublishedKeyUnused
+refusalTag (PublicationHoldsNoKey _ _) = TagPublicationHoldsNoKey
+refusalTag (CannotRepublishImport _ _) = TagCannotRepublishImport
+refusalTag (CannotImportSelf _) = TagCannotImportSelf
+refusalTag (ImportNotHeld _ _) = TagImportNotHeld
+refusalTag (PublisherNotInRequest _ _) = TagPublisherNotInRequest
 refusalTag (DerivedNameTooLong _ _) = TagDerivedNameTooLong
 refusalTag (DuplicateAttribute _ _) = TagDuplicateAttribute
 refusalTag (AttributeNotCallerWritten _ _) = TagAttributeNotCallerWritten

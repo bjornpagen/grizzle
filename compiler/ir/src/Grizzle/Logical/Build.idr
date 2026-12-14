@@ -74,13 +74,6 @@ indexed = go Z
     go _ [] = []
     go n (x :: xs) = (n, x) :: go (S n) xs
 
-||| How a relation is defined, as the builder lowers it: its checked definition's (Check.Catalogue's `definition`),
-||| a base relation's write mode, or a derived relation's body.
-writeModeOf : Definition s r -> WriteMode
-writeModeOf (BaseInsertOnly _) = InsertOnly
-writeModeOf (BaseMutable _ _) = Mutable
-writeModeOf (DerivedBody _) = Derived
-
 ||| The declared functions as the typer reads them, by name, with the layer that declares each.
 catFunction : CheckedSchema -> String -> Lookup (String, FunctionSig)
 catFunction cat n = case (lookupDecl cat DeclFunction n, (typeResolver cat).functionOf n) of
@@ -190,18 +183,25 @@ positioningOf r = case concatMap one (neToList (columns r)) of
 ||| One relation from its slot: a base relation's write mode, position and tuple checks (each typed once by the
 ||| check), or a derived relation's body built over its heading. A tuple constraint over a derived relation is
 ||| refused by the check, so a derived relation carries none here.
-buildRelation : {s : CheckedSchema} -> Decl s DeclRelation -> Outcome (RelationIR s)
+buildRelation : {s : CheckedSchema} -> Decl s DeclRelation -> Outcome (List (RelationIR s))
 buildRelation r = case definition r of
   DerivedBody d =>
     let env = declEnv s (DerivedRule NotRecursive) (declName r).schema (Check.Catalogue.declAt r) in
     andThen (buildRelExpr (under env [AtKey "definition", AtKey "body"]) [] [] (Declared (heading r)) d.body) (\sh =>
       andThen (flatRel sh) (\o => case atHeading (heading r) o of
-        Found rel => Done (MkRelationIR r (Intensional rel) [])
+        Found rel => Done [MkRelationIR r (Intensional rel) []]
         Missing => ice (Mistyping (TwoHeadings (SubjectRelation (declName r))))))
-  def =>
-    andThen (columnModes r) (\_ =>
-      mapOutcome (\pp => MkRelationIR r (Extensional (writeModeOf def) pp) (map snd (tupleConstraints r)))
-        (positioningOf r))
+  -- an imported relation is no relation of this installation's logical set: its rows are its publisher's, read
+  -- through the bundle's barrier views
+  ImportedFrom _ => Done []
+  BaseInsertOnly _ => extensional InsertOnly
+  BaseMutable _ _ => extensional Mutable
+  where
+    extensional : WriteMode -> Outcome (List (RelationIR s))
+    extensional mode =
+      andThen (columnModes r) (\_ =>
+        mapOutcome (\pp => [MkRelationIR r (Extensional mode pp) (map snd (tupleConstraints r))])
+          (positioningOf r))
 
 ||| Which rows of a relation of heading `h` an inclusion's side names: every one, or those its selection picks, the
 ||| selection typed once as a TupleCheck over one row of `h` (a row-local Boolean term, its proof carried, as a tuple
@@ -361,7 +361,7 @@ buildLogical : (s : CheckedSchema) -> (pol : CheckedPolicies s) -> (progs : Admi
             -> Outcome LogicalSet
 buildLogical s pol progs cb =
   let serving = servingOf s in
-  andThen (gatherAll buildRelation (declarations s DeclRelation)) (\rels =>
+  andThen (mapOutcome concat (gatherAll buildRelation (declarations s DeclRelation))) (\rels =>
     andThen (gatherAll buildPolicy (policies pol)) (\ps =>
       mapOutcome (\sides => MkLogicalSet s pol progs cb rels (programs serving) ps sides)
         (buildInclusionSides s (setWiseOf s))))

@@ -1,0 +1,121 @@
+||| A request's installations checked together (Check.Published.checkBundle): QTI's publisher fixture offering
+||| Qti.items (Item's id and title) to Web's principal visitor, and the e2e fixture importing it as Zone; each edit of
+||| either refused at the consumer's node with its code, or the bundle's one contract read back.
+module BundleRun
+
+import Data.List
+import Data.String
+import System
+import System.File
+import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
+import Grizzle.Types
+import Grizzle.Refusal
+import Grizzle.Name
+import Grizzle.Desc.Ast
+import Grizzle.Desc.Decode
+import Grizzle.Desc.History
+import Grizzle.Check.Installation
+import Grizzle.Check.Published
+
+%default total
+
+-- The text with its first occurrence of `old` replaced (the whole text when there is none).
+replaceFirst : String -> String -> String -> String
+replaceFirst old new s = pack (go (unpack s))
+  where
+    pre : List Char
+    pre = unpack old
+    go : List Char -> List Char
+    go [] = []
+    go cs@(c :: rest) = if isPrefixOf pre cs then unpack new ++ drop (length pre) cs else c :: go rest
+
+-- QTI's publisher: Item(id int4, title int4) keyed by id, its publication `items` of both to `recipient`'s visitor.
+publisher : String -> String
+publisher recipient =
+  "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],"
+  ++ "\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],"
+  ++ "\"principals\":[],\"psqlLogins\":[],\"publications\":[{\"attributes\":[\"id\",\"title\"],\"name\":\"items\","
+  ++ "\"recipients\":[{\"installation\":\"" ++ recipient ++ "\",\"principal\":\"visitor\"}],\"relation\":\"Item\"}],"
+  ++ "\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},"
+  ++ "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],"
+  ++ "\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"key\":[\"id\"],\"name\":\"Item\"}],"
+  ++ "\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\","
+  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":6}"
+
+-- The e2e fixture importing Zone, of `heading` (its attributes' canonical text) keyed by `key`, from Qti's Qti.items.
+consumer : String -> String -> String -> String
+consumer heading key =
+  replaceFirst "\"name\":\"Tag\"}],\"sums\":"
+    ("\"name\":\"Tag\"},{\"definition\":{\"heading\":[" ++ heading ++ "],\"kind\":\"imported\","
+      ++ "\"source\":{\"installation\":\"Qti\",\"publication\":\"items\",\"publicationSchema\":\"Qti\"}},"
+      ++ "\"key\":[\"" ++ key ++ "\"],\"name\":\"Zone\"}],\"sums\":")
+
+idInt4 : String
+idInt4 = "{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}"
+
+-- An installation checked alone, or what refused it.
+installation : String -> Either String CheckedInstallation
+installation text = case decodeInputBytes (bytesFromUtf8 text) of
+  NotDecoded _ => Left "does not decode"
+  Decoded i => case checkInstallation Fresh i of
+    Done c => Right c
+    Refused (MkNonEmpty r _) => Left ("refused: " ++ refusalCode r)
+    Internal ice => Left (formatIce ice)
+
+-- The bundle of the texts, each checked alone first.
+bundle : List String -> Either String BundleCheck
+bundle texts = case traverse installation texts of
+  Left e => Left e
+  Right [] => Left "no installation"
+  Right (c :: cs) => Right (checkBundle (MkNonEmpty c cs))
+
+-- A qualified name's text.
+qualText : QualName -> String
+qualText q = q.schema.schemaText ++ "." ++ q.name
+
+-- The bundle's one contract, as text.
+contractText : Either String BundleCheck -> String
+contractText (Right (Bundled b)) = case bundleContracts b of
+  [k] => userNameText k.consumer ++ " " ++ qualText k.relation ++ " <- " ++ userNameText k.publisher ++ " " ++ qualText k.publication
+         ++ " to " ++ joinBy "," (map userNameText (neToList k.offeredTo)) ++ " by " ++ joinBy "," (map (.attributeName) (neToList k.binding))
+  _ => "not one contract"
+contractText (Right (BundleRefused rs)) = "refused: " ++ joinBy "; " (map (\r => refusalCode r.refusal) (neToList rs))
+contractText (Right (BundleIce ice)) = formatIce ice
+contractText (Left e) = e
+
+-- The bundle refused once, at `p` of `root`'s description, with `code`.
+refusedOnce : Either String BundleCheck -> String -> JsonPath -> String -> Bool
+refusedOnce (Right (BundleRefused (MkNonEmpty r []))) root p code =
+  andB (userNameText r.installation == root) (andB (refusalCode r.refusal == code) (case r.refusal of
+    MkRefusal (InDescription q) _ => q == p
+    _ => False))
+refusedOnce _ _ _ _ = False
+
+zoneAt : List JsonSegment -> JsonPath
+zoneAt rest = [AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 2] ++ rest
+
+||| Each case checked; True when every one holds.
+export covering
+bundleChecks : IO Bool
+bundleChecks = do
+  Right e2e <- readFile "../../core/test/desc-corpus/e2e-v1-0.desc"
+    | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); pure False
+  let web = consumer idInt4 "id" e2e
+      results =
+        [ ("an import of a publication offered to its principal is one contract, keyed by the publication's key",
+            contractText (bundle [publisher "Web", web]) == "Web Web.Zone <- Qti Qti.items to visitor by id")
+        , ("an import whose publisher the request does not hold is refused GZ1109 at its source's installation",
+            refusedOnce (bundle [web]) "Web" (zoneAt [AtKey "definition", AtKey "source", AtKey "installation"]) "GZ1109")
+        , ("an import of a publication offered to another installation is refused GZ1101 at its source's publication",
+            refusedOnce (bundle [publisher "Other", web]) "Web" (zoneAt [AtKey "definition", AtKey "source", AtKey "publication"]) "GZ1101")
+        , ("an import reading an attribute at another domain than its publication's is refused GZ1103 at that attribute",
+            refusedOnce (bundle [publisher "Web", consumer "{\"name\":\"id\",\"type\":{\"kind\":\"int8\"}}" "id" e2e])
+                        "Web" (zoneAt [AtKey "definition", AtKey "heading", AtIndex 0]) "GZ1103")
+        , ("an import keyed by no key of its publication is refused GZ1104 at its key",
+            refusedOnce (bundle [publisher "Web", consumer (idInt4 ++ ",{\"name\":\"title\",\"type\":{\"kind\":\"int4\"}}") "title" e2e])
+                        "Web" (zoneAt [AtKey "key"]) "GZ1104")
+        , ("a request holding two installations of one root is the request's own bug",
+            case bundle [publisher "Web", publisher "Web"] of { Right (BundleIce _) => True; _ => False }) ]
+  oks <- traverse (\(l, ok) => do putStrLn ((if ok then "ok   " else "FAIL ") ++ l); pure ok) results
+  pure (all id oks)

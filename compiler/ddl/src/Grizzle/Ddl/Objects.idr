@@ -336,6 +336,7 @@ filling render p c (Computed _) = case computedColumnSql render c of
 filling _ p _ (Position _) = notYet p "a position attribute"
 filling _ p _ (ClockStamp _) = notYet p "a stamp column"
 filling _ _ c Maintained = ice (Unproduced ShapeMaintainedBase (SubjectDecl (declPath r)))
+filling _ _ c ReadFromPublisher = ice (Unproduced ShapeImportedColumn (SubjectDecl (declPath r)))
 
 columnOf : {s : CheckedSchema} -> {r : Decl s DeclRelation} -> Codebook -> CatalogRender -> UserName -> (c : Column s r) -> Outcome TableColumn
 columnOf cb render t c =
@@ -504,6 +505,9 @@ relationObjects cb render tc sp r = case definition r of
     Found (Computed _) => Done ([], [])
     Found (Elided _)   => Done ([], [])
     Missing            => ice (Disagreed StorageUndecided (SubjectDecl (declPath r)))
+  -- an imported relation is its publisher's: this installation creates none of its objects (the bundle's barrier
+  -- views read it)
+  ImportedFrom _ => Done ([], [])
   _ => mapOutcome (\(t, fks) => ([t], fks)) (baseTable cb render tc r)
 
 -- What the catalogue declares that this module does not build yet, refused at its node.

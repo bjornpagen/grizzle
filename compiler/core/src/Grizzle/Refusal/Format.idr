@@ -234,6 +234,21 @@ formatRefusalKind (PublishedDomainChanged r p rel a) =
 formatRefusalKind (PublishedKeyUnused r p rel) =
   "the installation " ++ quoted r ++ " binds attributes of " ++ qual rel ++ " published by " ++ quoted p
     ++ " that are no key of the publication; bind a key it publishes"
+formatRefusalKind (PublicationHoldsNoKey pub rel) =
+  "the publication " ++ qual pub ++ " projects no key of " ++ qual rel
+    ++ ", so a recipient could not tell its rows apart; publish every attribute of one of its keys"
+formatRefusalKind (CannotRepublishImport pub rel) =
+  "the publication " ++ qual pub ++ " publishes " ++ qual rel
+    ++ ", which this installation imports; publish only a relation this installation holds, or have its publisher publish it"
+formatRefusalKind (CannotImportSelf i) =
+  "the installation " ++ quoted i.schemaText ++ " publishes to or imports from itself; read the relation directly"
+formatRefusalKind (ImportNotHeld rel WrittenTo) =
+  qual rel ++ " is imported: its rows are its publisher's, so no program of this installation writes it; write it in its publisher"
+formatRefusalKind (ImportNotHeld rel Constrained) =
+  qual rel ++ " is imported: its rows are its publisher's, so no integrity constraint of this installation holds over it; state it in its publisher"
+formatRefusalKind (PublisherNotInRequest r p) =
+  "the installation " ++ quoted r.schemaText ++ " imports from " ++ quoted p.schemaText
+    ++ ", which this request does not hold; generate or plan both installations in one request"
 formatRefusalKind (NotAUserName n f) =
   shown n ++ " is not a name: " ++ fault f
     ++ "; a name is ASCII letters and digits, a letter first, in runs joined by single underscores, at most 63 bytes"

@@ -228,6 +228,9 @@ basesOf s Z r = Internal (MkIce InCheckWatch (FuelRanOut FuelDerivedDepth))
 basesOf s (S fuel) r = case definition r of
   BaseInsertOnly _ => Done (MkUnder [r] [])
   BaseMutable _ _ => Done (MkUnder [r] [])
+  -- a read of an imported relation is refused by Check.Program until the barrier views land, so no watched read
+  -- reaches one
+  ImportedFrom _ => Internal (MkIce InCheckWatch (Unproduced ShapeImportedRead (SubjectRelation (declName r))))
   DerivedBody d =>
     let reads = derivedBodyReads d.body in
     andThen (named (concatMap relationRead reads)) (\rs =>
@@ -365,6 +368,8 @@ checkWatch s vol w read = andThen (planReads read) (\nodes =>
         DerivedBody _ => mapOutcome (\(MkUnder bases fs) => (map (\b => MkScan b Whole) bases, fs)) (basesOf s fuel r)
         BaseInsertOnly _ => mapOutcome (\rt => ([MkScan r rt], [])) (routeOf r bs)
         BaseMutable _ _ => mapOutcome (\rt => ([MkScan r rt], [])) (routeOf r bs)
+        -- Check.Program refuses a read of an imported relation until the barrier views land
+        ImportedFrom _ => Internal (MkIce InCheckWatch (Unproduced ShapeImportedRead (SubjectRelation q)))
 
 ||| One relation that carries a change relation, with its route columns: every column some scan of some watch binds,
 ||| each once, in heading order. A relation that no scan binds holds the transaction alone.

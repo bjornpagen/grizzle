@@ -181,7 +181,13 @@ ruleOf s p r relAt at rule =
   let mutable = case definition r of { BaseMutable _ _ => True; _ => False }
       notMutable : {0 a : Type} -> Outcome a
       notMutable = Refused (neSingleton (refuseAt relAt (RelationNotMutable (declName r)))) in
-  case rule of
+  case definition r of
+   -- an imported relation is written by its publisher alone, and read through the per-principal barrier views, which
+   -- have not landed: a read policy over one is refused until they do
+   ImportedFrom _ => case rule of
+     RuleRead _ _ => Refused (neSingleton (refuseAt relAt (NotImplemented "a read of an imported relation")))
+     _ => Refused (neSingleton (refuseAt relAt (ImportNotHeld (declName r) WrittenTo)))
+   _ => case rule of
     RuleRead as u => andThen (columnsOf r (at ++ [AtKey "attributes"]) as) $ \cs =>
       mapOutcome (ReadRule cs) (rowsOf s p r (at ++ [AtKey "using"]) u)
     RuleInsert k => mapOutcome InsertRule (rowsOf s p r (at ++ [AtKey "check"]) k)

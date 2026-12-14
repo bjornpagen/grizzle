@@ -18,6 +18,7 @@ import Grizzle.Desc.Interface
 import Grizzle.Check.Published
 import Grizzle.Check.Schema.Resolved
 import ElabRun
+import BundleRun
 import SideRun
 import DerivedRun
 
@@ -72,7 +73,14 @@ publications ns titleTy = case mkHeading itemName [MkAttribute "id" TyText, MkAt
 
 readTitle : Names -> Occurrence
 readTitle ns = MkOccurrence (MkDeclPath DeclQuery (MkQualName (MkSchemaName "metis") "titles")) ns.metis ns.reader
-                 ns.qti itemName (MkNonEmpty (MkAttribute "title" TyText) []) []
+                 ns.qti itemName (MkNonEmpty (MkAttribute "title" TyText) []) UnkeyedScan
+
+-- The read resolved against a publisher's catalog of these offers (False when the offers repeat, which the fixture's
+-- do not).
+resolvedBy : RootName -> List PublishedRelation -> Occurrence -> (Verdict ResolvedRead -> Bool) -> Bool
+resolvedBy root ps o f = case targetCatalog root ps of
+  Right c => f (resolveRead [] c o)
+  Left _ => False
 
 resolves : Verdict ResolvedRead -> Bool
 resolves (Accepted _) = True
@@ -101,19 +109,21 @@ publishedChecks : List (String, Bool)
 publishedChecks = case names of
   Missing => [("the fixture's names are names", False)]
   Found ns =>
-    let v1 = targetCatalog ns.qti (publications ns TyText)
-        v2 = targetCatalog ns.qti (publications ns TyInt8)
-        read = readTitle ns in
-    [ ("metis's read of QTI's published Item.title resolves", resolves (resolveRead [] v1 read))
-    , ("QTI changing Item.title's domain fails metis's read that depends on it", refusedWith isDomainChanged (resolveRead [] v2 read))
+    let read = readTitle ns
+        v1 = publications ns TyText
+        v2 = publications ns TyInt8 in
+    [ ("metis's read of QTI's published Item.title resolves", resolvedBy ns.qti v1 read resolves)
+    , ("QTI changing Item.title's domain fails metis's read that depends on it", resolvedBy ns.qti v2 read (refusedWith isDomainChanged))
     , ("a read of a relation QTI does not publish is refused as private",
-        refusedWith isPrivate (resolveRead [] (targetCatalog ns.qti []) read))
+        resolvedBy ns.qti [] read (refusedWith isPrivate))
     , ("a principal the relation is not published to is refused",
-        refusedWith isNotRecipient (resolveRead [] v1 ({ principal := ns.writer } read)))
-    , ("a read binding no key of the publication is refused", not (resolves (resolveRead [] v1 ({ usedKey := ["title"] } read))))
-    , ("a read binding the publication's key resolves", resolves (resolveRead [] v1 ({ usedKey := ["id"] } read)))
-    , ("a catalog of another publisher resolves no read of QTI's",
-        refusedWith isPrivate (resolveRead [] (targetCatalog ns.metis (publications ns TyText)) read)) ]
+        resolvedBy ns.qti v1 ({ principal := ns.writer } read) (refusedWith isNotRecipient))
+    , ("a read binding no key of the publication is refused",
+        resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (MkAttribute "title" TyText) []) } read) (not . resolves))
+    , ("a read binding the publication's key resolves", resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (MkAttribute "id" TyText) []) } read) resolves)
+    , ("a catalog of another publisher resolves no read of QTI's", resolvedBy ns.metis v1 read (refusedWith isPrivate))
+    , ("a catalog offering one publication twice to one recipient is no catalog",
+        case targetCatalog ns.qti (v1 ++ v1) of { Left _ => True; Right _ => False }) ]
 
 -- A plain side of a mutable relation (what SetWise receives): its columns, each a name and a type.
 mutableSide : String -> NonEmpty (String, TypeDesc) -> ResolvedSide
@@ -193,6 +203,7 @@ main = do
   sw <- traverse (\(what, ok) => check what ok) setWiseAlignChecks
   pb <- traverse (\(what, ok) => check what ok) publishedChecks
   el <- elabChecks
+  bu <- bundleChecks
   sd <- sideChecks
   dr <- derivedChecks
-  if all id ([b, t1, t2, e1, e2, i1, i2, el, sd, dr] ++ pb ++ sw) then exitSuccess else exitWith (ExitFailure 1)
+  if all id ([b, t1, t2, e1, e2, i1, i2, el, bu, sd, dr] ++ pb ++ sw) then exitSuccess else exitWith (ExitFailure 1)

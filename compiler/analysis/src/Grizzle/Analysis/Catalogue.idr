@@ -954,6 +954,7 @@ bindingOf rows c r = case definition r of
   BaseMutable g lead => mapOutcome (bound g) (gatherAll leadCol (neToList lead))
   BaseInsertOnly _ => Done []
   DerivedBody _ => Done []
+  ImportedFrom _ => Done []
   where
     -- a lead column of the relation as a column of the change's target, its heading
     leadCol : Column s r -> Outcome (tp ** ColIx c.targetHeading tp)

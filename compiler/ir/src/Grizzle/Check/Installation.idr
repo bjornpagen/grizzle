@@ -14,6 +14,10 @@ import Grizzle.Logical.Build
 import Grizzle.Check.Schema.Stamp
 import Grizzle.Check.Codebook
 import Grizzle.Desc.History
+import Grizzle.Check.Catalogue
+import Grizzle.Name
+import Grizzle.Logical.Rel
+import Grizzle.Desc.Interface
 
 %default total
 
@@ -76,14 +80,60 @@ export
 installationStamps : (c : CheckedInstallation) -> List (Stamped (installationSchema c))
 installationStamps c = stampedColumns c.stamps
 
-||| What an installation publishes to other installations, derived from its catalogue: no declaration kind of the
-||| description (Desc.Ast) states a publication, so a checked installation publishes nothing, and its interface record
-||| after a folder is none. An arm carrying publications lands with the declaration that states them.
+||| What an installation publishes to other installations, derived from its catalogue's publications: each publication
+||| offered to each of its recipients, as one PublishedRelation named by the publication's qualified name, carrying the
+||| projected heading, the projected keys and the definition's digest. No publication, nothing published.
 public export
 data Publications : CheckedInstallation -> Type where
   PublishesNothing : Publications i
+  Publishes : NonEmpty PublishedRelation -> Publications i
 
-||| The installation's publications, which migrate new's answer states as its interface after a folder.
+||| The installation's publications, which migrate new's answer states as its interface after a folder and the bundle
+||| check resolves each reader's import against. A projection whose heading or keys do not rebuild is an internal error:
+||| the catalogue admitted it over its relation's own ascending heading.
 export
-installationPublishes : (i : CheckedInstallation) -> Publications i
-installationPublishes _ = PublishesNothing
+installationPublishes : (i : CheckedInstallation) -> Outcome (Publications i)
+installationPublishes i =
+  let s = installationSchema i in
+  mapOutcome (\ps => case concat ps of { [] => PublishesNothing; (x :: xs) => Publishes (MkNonEmpty x xs) })
+    (gatherAll (offered s) (publications s))
+  where
+    position : List Attribute -> Attribute -> Lookup Nat
+    position as x = go 0 as
+      where
+        go : Nat -> List Attribute -> Lookup Nat
+        go _ [] = Missing
+        go k (a :: rest) = if a.attributeName == x.attributeName then Found k else go (S k) rest
+
+    keyAt : List Attribute -> NonEmpty Attribute -> Lookup (NonEmpty Nat)
+    keyAt as (MkNonEmpty k ks) = case (position as k, keyRest ks) of
+        (Found x, Found xs) => Found (MkNonEmpty x xs)
+        _ => Missing
+      where
+        keyRest : List Attribute -> Lookup (List Nat)
+        keyRest [] = Found []
+        keyRest (n :: rest) = case (position as n, keyRest rest) of
+          (Found x, Found xs) => Found (x :: xs)
+          _ => Missing
+
+    offered : (s : CheckedSchema) -> Decl s DeclPublication -> Outcome (List PublishedRelation)
+    offered s p =
+      let q = declName p
+          cols = publicationColumns p in
+      case mkHeading q (map (\c => MkAttribute (columnName c) (columnType c)) (neToList cols)) of
+        AttributeTwice _ => Internal (MkIce InCheckCatalogue (TwoWhereOne TwiceAttribute (SubjectDecl (declPath p))))
+        HeadingOk hd =>
+          let keys = neMap (\k => keyAt (attributes hd) (neMap (\c => MkAttribute (columnName c) (columnType c)) k)) (publicationKeys p) in
+          case allFound keys of
+            Missing => Internal (MkIce InCheckCatalogue (PastItsEnd MKey (SubjectDecl (declPath p))))
+            Found ks => Done (map (\(r, u) => Publish r u (publicationDefinition p) (MkRelRef q hd ks))
+                                  (neToList (publicationRecipients p)))
+      where
+        allFound : NonEmpty (Lookup a) -> Lookup (NonEmpty a)
+        allFound (MkNonEmpty (Found x) rest) = case foundRest rest of { Found xs => Found (MkNonEmpty x xs); Missing => Missing }
+          where
+            foundRest : List (Lookup a) -> Lookup (List a)
+            foundRest [] = Found []
+            foundRest (Found y :: ys) = case foundRest ys of { Found zs => Found (y :: zs); Missing => Missing }
+            foundRest (Missing :: _) = Missing
+        allFound (MkNonEmpty Missing _) = Missing

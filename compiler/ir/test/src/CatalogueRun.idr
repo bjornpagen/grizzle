@@ -19,6 +19,8 @@ import Grizzle.Check.Catalogue
 import Grizzle.Check.Codebook
 import Grizzle.Check.Installation
 import Grizzle.Desc.History
+import Grizzle.Name
+import Grizzle.Encoding.Sha256
 
 %default total
 
@@ -106,6 +108,7 @@ roleText (ClockStamp (MicrosRefined _ _)) = "stamp refined"
 roleText (Computed _) = "computed"
 roleText (Position _) = "position"
 roleText Maintained = "maintained"
+roleText ReadFromPublisher = "from its publisher"
 
 roleOfColumn : (r : Decl s DeclRelation) -> String -> String
 roleOfColumn r n = case column r n of
@@ -241,6 +244,51 @@ codebookCarried text = case (codebookFrom Fresh text, checked text) of
 withWatch : String -> String -> String -> String
 withWatch query millis = replaceFirst "\"watches\":[]" ("\"watches\":[{\"freshnessMillis\":" ++ millis ++ ",\"name\":\"fresh\",\"query\":\"" ++ query ++ "\"}]")
 
+-- The e2e fixture publishing `relation`'s `attributes` (a set, written sorted) to `installation`'s `reader`.
+withPublication : String -> String -> String -> String -> String
+withPublication relation attributes installation =
+  replaceFirst "\"publications\":[]"
+    ("\"publications\":[{\"attributes\":[" ++ attributes ++ "],\"name\":\"items\",\"recipients\":[{\"installation\":\""
+      ++ installation ++ "\",\"principal\":\"reader\"}],\"relation\":\"" ++ relation ++ "\"}]")
+
+-- The one publication's relation, projected columns, keys and recipients, as the catalogue holds them.
+publicationOfText : String -> String
+publicationOfText text = case checked text of
+  Right (s ** _) => case publications s of
+    [p] => (declName (publicationRelation p)).name
+           ++ " " ++ joinBy "," (map columnName (neToList (publicationColumns p)))
+           ++ " " ++ joinBy ";" (map (\k => joinBy "," (map columnName (neToList k))) (neToList (publicationKeys p)))
+           ++ " " ++ joinBy "," (map (\(r, u) => userNameText r ++ "." ++ userNameText u) (neToList (publicationRecipients p)))
+    _ => "not one publication"
+  Left e => e
+
+-- The e2e fixture importing `Zone` (id int4, keyed by `key`) from `installation`'s publication Qti.items.
+withImport : String -> String -> String -> String
+withImport installation key =
+  replaceFirst "\"name\":\"Tag\"}],\"sums\":"
+    ("\"name\":\"Tag\"},{\"definition\":{\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}],\"kind\":\"imported\","
+      ++ "\"source\":{\"installation\":\"" ++ installation ++ "\",\"publication\":\"items\",\"publicationSchema\":\"Qti\"}},"
+      ++ "\"key\":[\"" ++ key ++ "\"],\"name\":\"Zone\"}],\"sums\":")
+
+-- The imported relation's source and its column's role, as the catalogue holds them.
+importOfText : String -> String
+importOfText text = case checked text of
+  Right (s ** _) => case lookupDecl s DeclRelation "Zone" of
+    Found r => case definition r of
+      ImportedFrom src => userNameText src.installation ++ " " ++ src.publication.schema.schemaText ++ "." ++ src.publication.name
+                          ++ " " ++ joinBy "," (map (\c => columnName c ++ " " ++ roleText (columnRole c)) (neToList (columns r)))
+      _ => "not imported"
+    Missing => "no Zone"
+  Left e => e
+
+-- The one publication's digest, or the refusal.
+digestOfText : String -> String
+digestOfText text = case checked text of
+  Right (s ** _) => case publications s of
+    [p] => digestHex (publicationDefinition p)
+    _ => "not one publication"
+  Left e => e
+
 -- The psql login's principals and the watch's query and freshness, as the catalogue holds them.
 psqlAndWatch : String -> String
 psqlAndWatch text = case checked text of
@@ -310,7 +358,38 @@ main = do
         , ("an enumeration named as a relation of its layer is refused GZ0120 at the enumeration",
             refusedOnce (withEnumerationTag text) (webAt "enumerations" 0) "GZ0120")
         , ("a watch fresh every 0 milliseconds is refused GZ0230 at its freshness",
-            refusedOnce (withWatch "itemsByTag" "0" text) (webAt "watches" 0 ++ [AtKey "freshnessMillis"]) "GZ0230") ]
+            refusedOnce (withWatch "itemsByTag" "0" text) (webAt "watches" 0 ++ [AtKey "freshnessMillis"]) "GZ0230")
+        , ("a publication holds its relation, its projection, the keys it projects whole and its recipients",
+            publicationOfText (withPublication "Item" "\"id\",\"title\"" "Other" text) == "Item id,title id Other.reader")
+        , ("a publication projecting no key of its relation is refused GZ1105 at its attributes",
+            refusedOnce (withPublication "Item" "\"title\"" "Other" text) (webAt "publications" 0 ++ [AtKey "attributes"]) "GZ1105")
+        , ("a publication to its own installation is refused GZ1107 at that recipient's installation",
+            refusedOnce (withPublication "Item" "\"id\"" "Web" text) (webAt "publications" 0 ++ [AtKey "recipients", AtIndex 0, AtKey "installation"]) "GZ1107")
+        , ("a publication of no relation is refused at its relation",
+            refusedOnce (withPublication "Nothing" "\"id\"" "Other" text) (webAt "publications" 0 ++ [AtKey "relation"]) "GZ0105")
+        , ("a publication of an attribute its relation does not hold is refused at that attribute",
+            refusedOnce (withPublication "Item" "\"id\",\"nothing\"" "Other" text) (webAt "publications" 0 ++ [AtKey "attributes", AtIndex 1]) "GZ0103")
+        , ("a publication's digest changes with its projection",
+            let one = digestOfText (withPublication "Item" "\"id\"" "Other" text)
+                two = digestOfText (withPublication "Item" "\"id\",\"title\"" "Other" text)
+            in andB (length one == 64) (andB (length two == 64) (one /= two)))
+        , ("a publication's digest does not depend on its recipients",
+            digestOfText (withPublication "Item" "\"id\"" "Other" text) == digestOfText (withPublication "Item" "\"id\"" "Third" text))
+        , ("an imported relation holds its source publication, its columns its publisher's",
+            importOfText (withImport "Qti" "id" text) == "Qti Qti.items id from its publisher")
+        , ("an import from its own installation is refused GZ1107 at its source's installation",
+            refusedOnce (withImport "Web" "id" text) (webAt "relations" 2 ++ [AtKey "definition", AtKey "source", AtKey "installation"]) "GZ1107")
+        , ("an import keyed outside its heading is refused at that key attribute",
+            refusedOnce (withImport "Qti" "nothing" text) (webAt "relations" 2 ++ [AtKey "key", AtIndex 0]) "GZ0103")
+        , ("an inclusion onto an imported relation is refused GZ1108 at that side",
+            refusedOnce (replaceFirst "\"to\":{\"relation\":\"Item\"" "\"to\":{\"relation\":\"Zone\"" (withImport "Qti" "id" text))
+                        (webAt "constraints" 0 ++ [AtKey "rule", AtKey "to", AtKey "relation"]) "GZ1108")
+        , ("a principal's direct read of an imported relation is refused until the barrier views land",
+            refusedOnce (replaceFirst "\"reads\":[\"itemsByTag\"]" "\"reads\":[\"Zone\",\"itemsByTag\"]" (withImport "Qti" "id" text))
+                        (webAt "principals" 0 ++ [AtKey "reads", AtIndex 0]) "GZ0090")
+        , ("a publication of an imported relation is refused GZ1106 at its relation",
+            refusedOnce (withPublication "Zone" "\"id\"" "Other" (withImport "Qti" "id" text))
+                        (webAt "publications" 0 ++ [AtKey "relation"]) "GZ1106") ]
       results = fixture ++ edits
   traverse_ (\(l, ok) => putStrLn ((if ok then "ok   " else "FAIL ") ++ l)) results
   if all snd results then putStrLn (show (length results) ++ " catalogue checks hold") else exitFailure
