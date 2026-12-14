@@ -13,6 +13,7 @@ import Data.List
 import Data.List1
 import Data.Fin
 import Data.Vect
+import Control.WellFounded
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -508,8 +509,7 @@ findFin p (x :: xs) = if p x then Found FZ else mapLookup FS (findFin p xs)
 ||| outside the fence (it needs a lateral fence its boundary edges do not admit); two exposed columns of one name (an
 ||| occurrence exposing one column twice); a relation no cluster holds, or a column read inside a fence of a relation
 ||| outside it (each an internal error: the clusters partition the region, and a fence's edges, accesses and
-||| predicates read its own relations); rounds as many as the region's width that did not bring its top within the
-||| cap.
+||| predicates read its own relations); a round over a region past the cap that left it no narrower.
 public export
 data FenceRefusal : Type where
   NoAccessInsideFence : Nat -> FenceRefusal
@@ -807,23 +807,25 @@ fenceRound firstName r done =
   let cl = clusters joinProblemCap r in roundOver firstName r done cl (fromList cl)
 
 ||| Split a region into join problems of at most eight relations. Each round fences clusters (key chains first) and
-||| shrinks the region, so the region's width bounds the rounds; a top still too wide when they are spent is refused
+||| shrinks the region: the rounds recurse on its width, well-founded, and a round that narrows nothing is refused
 ||| (FencingStalled), never returned. `firstName` is the first plan name ordinal free in the statement.
 export
 partitionFences : {n : Nat} -> (firstName : Bits32) -> (r : JoinRegion ip n) -> FenceResult r
-partitionFences firstName r0 = rounds (S n) r0 []
+partitionFences firstName r0 = rounds r0 [] (wellFounded {rel = LT} n)
   where
     carry : {0 a, b : Nat} -> {0 r : JoinRegion ip a} -> {0 r' : JoinRegion ip b} -> (0 k : r'.rowsKind = r.rowsKind)
             -> (0 o : r'.output = r.output) -> FenceResult r' -> FenceResult r
     carry k o (Fenced p pk po) = Fenced p (trans pk k) (trans po o)
     carry _ _ (FenceRefused why) = FenceRefused why
 
-    rounds : Nat -> {w : Nat} -> (r : JoinRegion ip w) -> List (Fence ip) -> FenceResult r
-    rounds Z r fs =
-      if w <= joinProblemCap then Fenced (MkProblem r fs) Refl Refl else FenceRefused (FencingStalled w)
-    rounds (S fuel) r fs =
+    -- Each round recurses on a strictly narrower region, by the decided `isLT`: a round that narrows nothing is
+    -- refused FencingStalled, so the recursion is well-founded on the width, never fuelled.
+    rounds : {w : Nat} -> (r : JoinRegion ip w) -> List (Fence ip) -> (0 acc : Accessible LT w) -> FenceResult r
+    rounds r fs (Access narrower) =
       if w <= joinProblemCap
         then Fenced (MkProblem r fs) Refl Refl
         else case fenceRound firstName r fs of
                Left why => FenceRefused why
-               Right rd => carry rd.kind rd.out (rounds fuel rd.parent rd.fences)
+               Right rd => case isLT rd.width w of
+                 Yes lt => carry rd.kind rd.out (rounds rd.parent rd.fences (narrower rd.width lt))
+                 No _ => FenceRefused (FencingStalled w)
