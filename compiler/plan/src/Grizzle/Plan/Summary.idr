@@ -9,6 +9,7 @@ import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Analysis.Bounds
+import Grizzle.Analysis.Index
 import Grizzle.Plan.Node
 import Grizzle.Plan.Project
 
@@ -56,13 +57,13 @@ shapeText ShapeSemi = " Semi"
 shapeText ShapeSemiUniqueInner = " (inner side made unique)"
 shapeText ShapeSemiUniqueOuter = " (outer side made unique)"
 
-scanText : ScanMethod -> String
-scanText (IndexScan _ q _) = "Index Scan using " ++ identText q.schema ++ "." ++ identText q.name
+scanText : ScanMethod ip -> String
+scanText (IndexScan _ _ q _) = "Index Scan using " ++ identText q.schema ++ "." ++ identText q.name
 scanText ValuesScan = "Function Scan on unnest"
 scanText (FencedScan _) = "Subquery or CTE Scan"
 scanText ViewScan = "Subquery Scan on an export view"
 
-planLines : JoinRegion -> String -> JoinPlan -> List String
+planLines : JoinRegion ip -> String -> JoinPlan -> List String
 planLines r pad (Scan k ak) = case accessOf r k ak of
   Found a => [pad ++ scanText a.method ++ " (relation " ++ show k ++ ")"]
   Missing => [pad ++ "(relation " ++ show k ++ ": access " ++ show ak ++ " not planned)"]
@@ -75,7 +76,7 @@ costText c =
     ++ ", heap fetches " ++ show c.heapFetches ++ ", materializations " ++ show c.materializations
 
 export
-planSummary : PlanEntry h -> PlanSummary
+planSummary : PlanEntry ip h -> PlanSummary
 planSummary e =
   let lines = concatMap problemLines (problemsOf e.node)
    in MkPlanSummary (growthText e.cost.growth) (costText e.cost) (boundText e.bound) lines
@@ -83,7 +84,7 @@ planSummary e =
            Right a => printAdvice a
            Left _ => "")
   where
-    problemLines : (ArmName, ProblemPlan h) -> List String
+    problemLines : (ArmName, ProblemPlan ip h) -> List String
     problemLines (arm, pp) =
       let head = case arm of
                    NoArm => []

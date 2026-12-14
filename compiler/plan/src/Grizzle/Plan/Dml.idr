@@ -22,22 +22,22 @@ data InsertConflict = RefuseConflict | SkipConflict (List1 SqlIdent) | ReplaceCo
 ||| The data-changing statement a planned query feeds. An INSERT reads the planned query directly (pg_plan_advice has no
 ||| item for ModifyTable, so its target is not planned). An UPDATE's or DELETE's source is the planned query as a fenced
 ||| subquery `(... OFFSET 0) AS q_<sourceName>`, joined to the target `g_<targetOccurrence>` on the target's key by a
-||| plain nested loop whose inner side is the key index's seek (Analysis.Index's planned seek, at quantity 0), every
-||| node advised; `guard` are the lowering's conditions over both aliases (a multiplicity kernel's `__cnt + __w`),
-||| checked at that join. RETURNING is the lowering's.
+||| plain nested loop whose inner side is the key index's seek (Analysis.Index's planned seek in the index plan `ip`, at
+||| quantity 0), every node advised; `guard` are the lowering's conditions over both aliases (a multiplicity kernel's
+||| `__cnt + __w`), checked at that join. RETURNING is the lowering's.
 public export
-data DmlShape : Type where
+data DmlShape : (0 ip : IndexPlan) -> Type where
   DmlInsert :
     (target : QualIdent) -> (targetOccurrence : Bits32) -> (cols : List1 SqlIdent) -> (conflict : InsertConflict) ->
-    (returning : RowsReturning) -> DmlShape
+    (returning : RowsReturning) -> DmlShape ip
   DmlUpdate :
     (target : QualIdent) -> (targetOccurrence : Bits32) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
-    (0 seek : SeekProof keyIndex) -> (key : List1 (SqlIdent, SqlIdent)) -> (sets : List1 SetAssign) ->
-    (guard : List (SqlExpr NotNull)) -> (sourceName : Bits32) -> (returning : ReturningClause) -> DmlShape
+    (0 seek : SeekProof ip keyIndex) -> (key : List1 (SqlIdent, SqlIdent)) -> (sets : List1 SetAssign) ->
+    (guard : List (SqlExpr NotNull)) -> (sourceName : Bits32) -> (returning : ReturningClause) -> DmlShape ip
   DmlDelete :
     (target : QualIdent) -> (targetOccurrence : Bits32) -> (keyIndex : Index) -> (keyIndexIdent : QualIdent) ->
-    (0 seek : SeekProof keyIndex) -> (key : List1 (SqlIdent, SqlIdent)) ->
-    (guard : List (SqlExpr NotNull)) -> (sourceName : Bits32) -> (returning : RowsReturning) -> DmlShape
+    (0 seek : SeekProof ip keyIndex) -> (key : List1 (SqlIdent, SqlIdent)) ->
+    (guard : List (SqlExpr NotNull)) -> (sourceName : Bits32) -> (returning : RowsReturning) -> DmlShape ip
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Data-changing statements.
@@ -67,7 +67,7 @@ keyedJoin targetOcc sourceName keyIndexIdent key guard =
 ||| advice the query's); an UPDATE or DELETE reads it as the fenced source `(... OFFSET 0) AS q_<sourceName>`, its
 ||| advice under that plan name, beside the outermost join of the source and the target.
 export
-projectDml : DmlShape -> PlanEntry h -> DmlProjection
+projectDml : DmlShape ip -> PlanEntry ip h -> DmlProjection
 projectDml (DmlInsert target occ cols conflict returning) e =
   case (statementOf NoOffset e, adviceUnder Outermost e) of
     (Right q, Right items) =>

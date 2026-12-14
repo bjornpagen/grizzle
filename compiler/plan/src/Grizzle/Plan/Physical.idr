@@ -9,6 +9,7 @@ import Data.List
 import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.Analysis.Index
 import Grizzle.Plan.Node
 
 %default total
@@ -30,20 +31,20 @@ Eq ProblemOf where
 
 ||| A node of a statement's physical plan.
 public export
-data PhysNode : Type where
+data PhysNode : (0 ip : IndexPlan) -> Type where
   ||| A scan of a table, of array parameters or of a delta: region relation `rel` by its access number `access`.
-  RelScan : ProblemOf -> (rel : Nat) -> (access : Nat) -> PhysNode
+  RelScan : ProblemOf -> (rel : Nat) -> (access : Nat) -> PhysNode ip
   ||| A CTE scan or subquery scan of fence `fence`, reading the fence's join problem node.
-  FenceScan : ProblemOf -> (rel : Nat) -> (fence : Nat) -> (problem : NodeId) -> PhysNode
+  FenceScan : ProblemOf -> (rel : Nat) -> (fence : Nat) -> (problem : NodeId) -> PhysNode ip
   ||| A join, its outer and inner sides.
-  JoinNode : ProblemOf -> JoinMethod -> JoinShape -> (preds : List Nat) -> (outer : NodeId) -> (inner : NodeId) -> PhysNode
+  JoinNode : ProblemOf -> JoinMethod -> JoinShape -> (preds : List Nat) -> (outer : NodeId) -> (inner : NodeId) -> PhysNode ip
   ||| A join problem: its region's chosen plan (valid for its region) and its join plan's root.
-  ProblemNode : ProblemOf -> RegionPlan -> (root : NodeId) -> PhysNode
+  ProblemNode : ProblemOf -> RegionPlan ip -> (root : NodeId) -> PhysNode ip
   ||| The union's children, each arm's problem node.
-  UnionNode : (arms : List NodeId) -> PhysNode
+  UnionNode : (arms : List NodeId) -> PhysNode ip
 
 public export
-problemOf : PhysNode -> ProblemOf
+problemOf : PhysNode ip -> ProblemOf
 problemOf (RelScan po _ _) = po
 problemOf (FenceScan po _ _ _) = po
 problemOf (JoinNode po _ _ _ _ _) = po
@@ -51,7 +52,7 @@ problemOf (ProblemNode po _ _) = po
 problemOf (UnionNode _) = OutermostProblem
 
 public export
-childrenOf : PhysNode -> List NodeId
+childrenOf : PhysNode ip -> List NodeId
 childrenOf (RelScan _ _ _) = []
 childrenOf (FenceScan _ _ _ p) = [p]
 childrenOf (JoinNode _ _ _ _ o i) = [o, i]
@@ -60,7 +61,7 @@ childrenOf (UnionNode as) = as
 
 ||| Whether a child node is of the kind its parent reads.
 public export
-childFits : PhysNode -> PhysNode -> Bool
+childFits : PhysNode ip -> PhysNode ip -> Bool
 childFits (JoinNode po _ _ _ _ _) c = case c of
   ProblemNode _ _ _ => False
   UnionNode _ => False
@@ -79,7 +80,7 @@ childFits (RelScan _ _ _) _ = False
 
 ||| Every node's children stand before it and are of the kinds it reads; `seen` holds the nodes before, newest first.
 public export
-childrenFit : List PhysNode -> List PhysNode -> Bool
+childrenFit : List (PhysNode ip) -> List (PhysNode ip) -> Bool
 childrenFit _ [] = True
 childrenFit seen (n :: ns) =
   andB (all (\c => case indexList (minus (length seen) (S c.ix)) seen of
@@ -89,40 +90,40 @@ childrenFit seen (n :: ns) =
 
 ||| The root is the outermost problem or a union of arms.
 public export
-rootFits : List PhysNode -> NodeId -> Bool
+rootFits : List (PhysNode ip) -> NodeId -> Bool
 rootFits ns root = case indexList root.ix ns of
   Found (ProblemNode OutermostProblem _ _) => True
   Found (UnionNode (_ :: _)) => True
   _ => False
 
 public export
-validDag : List PhysNode -> NodeId -> Bool
+validDag : List (PhysNode ip) -> NodeId -> Bool
 validDag ns root = andB (rootFits ns root) (childrenFit [] ns)
 
 public export
-ValidDag : List PhysNode -> NodeId -> Type
+ValidDag : List (PhysNode ip) -> NodeId -> Type
 ValidDag ns root = validDag ns root = True
 
 ||| A frozen physical plan. Only `freeze` makes one.
 export
-data PhysicalDag : Type where
-  MkPhysicalDag : (nodes : List PhysNode) -> (root : NodeId) -> (0 valid : ValidDag nodes root) -> PhysicalDag
+data PhysicalDag : (0 ip : IndexPlan) -> Type where
+  MkPhysicalDag : (nodes : List (PhysNode ip)) -> (root : NodeId) -> (0 valid : ValidDag nodes root) -> PhysicalDag ip
 
 export
-dagNodes : PhysicalDag -> List PhysNode
+dagNodes : PhysicalDag ip -> List (PhysNode ip)
 dagNodes (MkPhysicalDag ns _ _) = ns
 
 export
-dagRoot : PhysicalDag -> NodeId
+dagRoot : PhysicalDag ip -> NodeId
 dagRoot (MkPhysicalDag _ r _) = r
 
 ||| The DAG's validity, for consumers that reason over its nodes.
 export
-0 dagValid : (d : PhysicalDag) -> ValidDag (dagNodes d) (dagRoot d)
+0 dagValid : (d : PhysicalDag ip) -> ValidDag (dagNodes d) (dagRoot d)
 dagValid (MkPhysicalDag _ _ v) = v
 
 export
-nodeAt : PhysicalDag -> NodeId -> Lookup PhysNode
+nodeAt : PhysicalDag ip -> NodeId -> Lookup (PhysNode ip)
 nodeAt (MkPhysicalDag ns _ _) i = indexList i.ix ns
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -130,13 +131,13 @@ nodeAt (MkPhysicalDag ns _ _) i = indexList i.ix ns
 
 ||| A DAG under construction: its nodes, newest first, and their count.
 export
-record Builder where
+record Builder (0 ip : IndexPlan) where
   constructor MkBuilder
-  newestFirst : List PhysNode
+  newestFirst : List (PhysNode ip)
   count : Nat
 
 export
-emptyBuilder : Builder
+emptyBuilder : Builder ip
 emptyBuilder = MkBuilder [] 0
 
 ||| Why a node could not be appended or a DAG frozen (each an internal compiler error; the layout below only appends
@@ -147,14 +148,14 @@ data DagRefusal = ChildNotBuilt NodeId | DagMalformed NodeId | FenceNotLaidOut N
 
 ||| Append a node whose children are already nodes; its id is the count before it.
 export
-append : PhysNode -> Builder -> Either DagRefusal (NodeId, Builder)
+append : PhysNode ip -> Builder ip -> Either DagRefusal (NodeId, Builder ip)
 append n b =
   case filter (\c => not (c.ix < b.count)) (childrenOf n) of
     [] => Right (MkNodeId b.count, MkBuilder (n :: b.newestFirst) (S b.count))
     (c :: _) => Left (ChildNotBuilt c)
 
 export
-freeze : Builder -> NodeId -> Either DagRefusal PhysicalDag
+freeze : Builder ip -> NodeId -> Either DagRefusal (PhysicalDag ip)
 freeze b root =
   let ns = reverse b.newestFirst
    in case checkBool (validDag ns root) of
@@ -164,7 +165,7 @@ freeze b root =
 -- ---------------------------------------------------------------------------------------------------------------
 -- Laying out a plan entry.
 
-layJoin : ProblemOf -> JoinRegion -> List NodeId -> JoinPlan -> Builder -> Either DagRefusal (NodeId, Builder)
+layJoin : ProblemOf -> JoinRegion ip -> List NodeId -> JoinPlan -> Builder ip -> Either DagRefusal (NodeId, Builder ip)
 layJoin po r fences (Scan rel k) b =
   case indexList rel r.rels of
     Missing => Left (RelationNotInRegion rel)
@@ -180,17 +181,17 @@ layJoin po r fences (Join m sh ps o i) b =
       Left why => Left why
       Right (ii, b2) => append (JoinNode po m sh ps oi ii) b2
 
-layRegion : ProblemOf -> RegionPlan -> List NodeId -> Builder -> Either DagRefusal (NodeId, Builder)
+layRegion : ProblemOf -> RegionPlan ip -> List NodeId -> Builder ip -> Either DagRefusal (NodeId, Builder ip)
 layRegion po rp fences b =
   case layJoin po rp.region fences rp.plan b of
     Left why => Left why
     Right (root, b1) => append (ProblemNode po rp root) b1
 
 ||| One problem's nodes: each fence's problem before the problems that scan it, then the problem's top under `po`.
-layProblem : ProblemOf -> ProblemPlan h -> Builder -> Either DagRefusal (NodeId, Builder)
+layProblem : ProblemOf -> ProblemPlan ip h -> Builder ip -> Either DagRefusal (NodeId, Builder ip)
 layProblem po pp b0 = go pp.fences [] b0
   where
-    go : List FencePlan -> List NodeId -> Builder -> Either DagRefusal (NodeId, Builder)
+    go : List (FencePlan ip) -> List NodeId -> Builder ip -> Either DagRefusal (NodeId, Builder ip)
     go [] fenceRoots b = layRegion po pp.top (reverse fenceRoots) b
     go (fp :: rest) fenceRoots b =
       case layRegion (FenceProblem fp.fence.name) fp.chosen (reverse fenceRoots) b of
@@ -200,14 +201,14 @@ layProblem po pp b0 = go pp.fences [] b0
 ||| The DAG of a statement's plan: its one problem as the outermost, or each arm's problem under its plan name, then
 ||| their union, the root.
 export
-layout : PlanEntry h -> Either DagRefusal PhysicalDag
+layout : PlanEntry ip h -> Either DagRefusal (PhysicalDag ip)
 layout e = case e.node of
   OneProblem pp => case layProblem OutermostProblem pp emptyBuilder of
     Left why => Left why
     Right (root, b) => freeze b root
   UnionArms arms _ _ => arms' (forget arms) [] emptyBuilder
   where
-    arms' : List (Bits32, ProblemPlan h) -> List NodeId -> Builder -> Either DagRefusal PhysicalDag
+    arms' : List (Bits32, ProblemPlan ip h) -> List NodeId -> Builder ip -> Either DagRefusal (PhysicalDag ip)
     arms' [] roots b = case append (UnionNode (reverse roots)) b of
       Left why => Left why
       Right (root, b1) => freeze b1 root

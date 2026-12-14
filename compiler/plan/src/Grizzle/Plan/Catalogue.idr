@@ -238,7 +238,7 @@ planned at (Left RegionUnclosed) = refuseAt at (NotImplemented "planning a read 
 planned at (Left _) = Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode at)))
 
 -- A term Logical.Sql refuses to spell is the author's (its refusals); every other fault is the planner's own error.
-projected : PlanEntry h -> Outcome (SelectStmt, Advice)
+projected : PlanEntry ip h -> Outcome (SelectStmt, Advice)
 projected e = case projectPlan e of
   Projected s a => Done (s, a)
   ProjectionFailed (TermRefused rs) => Refused rs
@@ -325,14 +325,9 @@ rowsAt ps n _ = case go 0 ps of
     go k (RowsField m _ :: rest) = if m == n then EParam k :: go (S k) rest else go (S k) rest
     go k (_ :: rest) = go (S k) rest
 
--- The plan's own element equal to an index, with its position: the probe's proof that the DDL creates what it seeks.
-elemFor : (ix : Index) -> (xs : List Index) -> Lookup (y ** Elem y xs)
-elemFor _ [] = Missing
-elemFor ix (y :: ys) = if y == ix then Found (y ** Here) else mapLookup (\(z ** e) => (z ** There e)) (elemFor ix ys)
-
 -- Every relation occurrence of a region's chosen plan, with its owner, probe and scan predicates; a fence's
--- occurrences are its chosen plan's.
-occurrencesIn : (ixp : IndexPlan) -> List FencePlan -> RegionSql -> (fuel : Nat) -> JoinRegion -> JoinPlan
+-- occurrences are its chosen plan's. A seek's index is its scan's own element of the installation's index plan.
+occurrencesIn : (ixp : IndexPlan) -> List (FencePlan ixp) -> RegionSql -> (fuel : Nat) -> JoinRegion ixp -> JoinPlan
              -> Outcome (List (Occurrence ixp))
 occurrencesIn ixp fps sql Z _ _ = Internal (MkIce InPlanCatalogue (FuelRanOut FuelFences))
 occurrencesIn ixp fps sql (S fuel) region (Join _ _ _ o i) =
@@ -347,9 +342,7 @@ occurrencesIn ixp fps sql (S fuel) region (Scan r k) = case indexList r region.r
         Found fp => occurrencesIn ixp fps sql fuel fp.chosen.region fp.chosen.plan
         Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MFence WholeInstallation))
       TableRel occ rel spelled => case acc.method of
-        IndexScan ix q _ => case elemFor ix ixp.indexes of
-          Found (y ** member) => one occ (OwnRelation rel spelled) (IndexSeek y member q acc.shape)
-          Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MIndex (SubjectRelation rel))))
+        IndexScan ix member q _ => one occ (OwnRelation rel spelled) (IndexSeek ix member q acc.shape)
         _ => Internal (MkIce InPlanCatalogue (Disagreed IndexMissesDemand (SubjectRelation rel)))
       ParamArrays occ _ => one occ StatementRows RowsScan
       DeltaRows occ _ => one occ StatementRows RowsScan
@@ -361,7 +354,7 @@ occurrencesIn ixp fps sql (S fuel) region (Scan r k) = case indexList r region.r
       Left _ => Internal (MkIce InPlanCatalogue (Rejected PredicateUnspelt WholeInstallation))
 
 -- The occurrences of a planned statement: its one problem's, or every arm's.
-occurrencesOf : (ixp : IndexPlan) -> PlanEntry h -> Outcome (List (Occurrence ixp))
+occurrencesOf : (ixp : IndexPlan) -> PlanEntry ixp h -> Outcome (List (Occurrence ixp))
 occurrencesOf ixp e = case e.node of
   OneProblem pp => occurrencesIn ixp pp.fences pp.sql (S (length pp.fences)) pp.top.region pp.top.plan
   UnionArms arms _ _ =>
@@ -376,7 +369,7 @@ planReady names sp rd seeks =
   let path = rd.ref.path
       params = stmtParamsOf rd.ir.readParams
       statement = { stmtParam := \n, _ => scalarAt params n } (sp.statement path)
-      inputs = MkPlanInputs path rd.demands (MkPlanned ixp seeks) (topSizes rd.sizes)
+      inputs = MkPlanInputs path rd.demands seeks (topSizes rd.sizes)
                  (MkSqlRender sp.catalogue statement) (nameAt names) (rowsAt params) 0 in
   andThen (planned rd.at (planRel inputs rd.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
@@ -1029,7 +1022,7 @@ planProbeStmt : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeE
              -> (p : ProbeTerm) -> Seeks ixp p.demands -> Outcome (Stmt ixp)
 planProbeStmt names sp sz w params p seeks =
   let statement = { stmtParam := \n, _ => scalarAt params n } (sp.statement w.path)
-      inputs = MkPlanInputs w.path p.demands (MkPlanned ixp seeks) (topSizes sz)
+      inputs = MkPlanInputs w.path p.demands seeks (topSizes sz)
                  (MkSqlRender sp.catalogue statement) (nameAt names) (rowsAt params) 0 in
   andThen (planned w.at (planRel inputs p.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
@@ -1127,7 +1120,7 @@ planInsert : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv 
 planInsert names sp sz w params ir ss =
   let (seeks, afterQuery) = splitSeeks {xs = ir.demands} ss
       statement = { stmtParam := \n, _ => scalarAt params n } (sp.statement w.path)
-      inputs = MkPlanInputs w.path ir.demands (MkPlanned ixp seeks) (topSizes sz)
+      inputs = MkPlanInputs w.path ir.demands seeks (topSizes sz)
                  (MkSqlRender sp.catalogue statement) (nameAt names) (rowsAt params) 0 in
   andThen (planned w.at (planRel inputs ir.term)) $ \pr =>
   andThen (columnsOf ir.written.attributes) $ \cols =>
@@ -1192,7 +1185,7 @@ planKeyed : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeEnv -
 planKeyed names sp sz w params kr ss =
   let (seeks, rest) = splitSeeks {xs = kr.demands} ss
       statement = { stmtParam := \n, _ => scalarAt params n } (sp.statement w.path)
-      inputs = MkPlanInputs w.path kr.demands (MkPlanned ixp seeks) (topSizes sz)
+      inputs = MkPlanInputs w.path kr.demands seeks (topSizes sz)
                  (MkSqlRender sp.catalogue statement) (nameAt names) (rowsAt params) 0 in
   andThen (planned w.at (planRel inputs kr.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>

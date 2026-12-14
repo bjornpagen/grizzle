@@ -7,6 +7,7 @@ module PlanSearchTest
 
 import Data.List
 import Data.List1
+import Decidable.Decidable
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -39,33 +40,62 @@ headingOf i = MkHeading (qn i) [MkAttribute "a" TyInt8] Refl
 colOf : Nat -> ColRef
 colOf i = MkColRef i (fromInteger (natToInteger i)) (spell (FenceColumn 0))
 
-||| Table i's key-index access, its probes reading the relations `needs` (a parameterized seek when nonempty).
-probeOf : Nat -> RelSet -> List Access
-probeOf i needs =
-  let d = MkSeekDemand (qn i) [] [] (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0]) (MkDeclPath DeclSchema (qn i)) []
-      deps = MkDependencies (mapFromList [(qn i, MkRelDeps ["a"] (MkNonEmpty (MkNonEmpty 0 []) []) [])]) []
-   in case planIndexes [MkIndex (qn i) (MkNonEmpty 0 []) KeyIndex] deps [d] of
-        Done (MkPlanned ip (s :: [])) =>
-          [MkAccess (IndexScan (seekIndex s) (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger i)))))
-                      SortAsc)
-                    (SeekPlanned (MkSeekProof ip d s Refl)) IndexWalk needs (MkCardBound 1 [] exponentOne) []]
-        _ => []
+||| The most tables a fixture region reads (the 12-relation chain).
+tableCount : Nat
+tableCount = 12
 
-relNeeding : Nat -> RelSet -> Lookup RegionRel
+||| Table i's walk of its key's index.
+demandOf : Nat -> SeekDemand
+demandOf i = MkSeekDemand (qn i) [] [] (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0]) (MkDeclPath DeclSchema (qn i)) []
+
+||| The fixtures' one index plan, every table's key index planned over one demand per table, and each table's seek in
+||| it: every region the test builds scans elements of this one plan, as a statement's scans are its installation's.
+record Fixture where
+  constructor MkFixture
+  plan : IndexPlan
+  seekOf : Nat -> Lookup (d : SeekDemand ** PlannedSeek plan d)
+
+seekAt : {ds : List SeekDemand} -> Seeks ip ds -> Nat -> Lookup (d : SeekDemand ** PlannedSeek ip d)
+seekAt {ds = []} [] _ = Missing
+seekAt {ds = d :: _} (s :: _) Z = Found (d ** s)
+seekAt {ds = _ :: _} (_ :: ss) (S k) = seekAt ss k
+
+fixture : Fixture
+fixture =
+  let tables = natsBelow tableCount
+      deps = MkDependencies (mapFromList (map (\i => (qn i, MkRelDeps ["a"] (MkNonEmpty (MkNonEmpty 0 []) []) [])) tables)) []
+   in case planIndexes (map (\i => MkIndex (qn i) (MkNonEmpty 0 []) KeyIndex) tables) deps (map demandOf tables) of
+        Done (MkPlanned p ss) => MkFixture p (seekAt ss)
+        _ => MkFixture (MkIndexPlan []) (const Missing)
+
+||| The fixtures' index plan, which every region the test builds is indexed by.
+TestPlan : IndexPlan
+TestPlan = fixture.plan
+
+||| Table i's key-index access, its probes reading the relations `needs` (a parameterized seek when nonempty).
+probeOf : Nat -> RelSet -> List (Access TestPlan)
+probeOf i needs = case fixture.seekOf i of
+  Found (d ** s) =>
+    [MkAccess (IndexScan (seekIndex s) (seekMember s)
+                (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger i))))) SortAsc)
+              (SeekPlanned (MkSeekProof d s Refl)) IndexWalk needs (MkCardBound 1 [] exponentOne) []]
+  Missing => []
+
+relNeeding : Nat -> RelSet -> Lookup (RegionRel TestPlan)
 relNeeding i needs = case probeOf i needs of
   (a :: as) => Found (MkRegionRel (TableRel (fromInteger (natToInteger i)) (qn i)
                                     (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger i))))))
                                   (headingOf i) [(fromInteger (natToInteger i), spell (FenceColumn 0))] (MkNonEmpty a as))
   [] => Missing
 
-relOf : Nat -> Lookup RegionRel
+relOf : Nat -> Lookup (RegionRel TestPlan)
 relOf i = relNeeding i noRels
 
 ||| Unbounded rows: N to the number of relations output.
 unbounded : RelSet -> RelSet -> CardBound
 unbounded s _ = MkCardBound 1 [] (exponentNat (setSize s))
 
-regionOf : Nat -> List Edge -> JoinRegion
+regionOf : Nat -> List Edge -> JoinRegion TestPlan
 regionOf n es =
   MkJoinRegion (headingOf 0) unbounded (filterMapLookup relOf (natsBelow n)) es [] [] [] AllRows BagRows
 
@@ -76,7 +106,7 @@ theta : Nat -> List Nat -> List Nat -> Edge
 theta k ls rs = MkEdge JoinInner (fromMembers ls) (fromMembers rs) (Predicate k) [] False False False
 
 ||| The directive's counterexample.
-counterexample : JoinRegion
+counterexample : JoinRegion TestPlan
 counterexample = regionOf 3 [equi 0 0 1, theta 1 [0, 1] [2]]
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -90,7 +120,7 @@ shapesAll = [ShapeInner, ShapeAnti, ShapeSemi, ShapeSemiUniqueInner, ShapeSemiUn
 
 ||| The predicates of r's edges that first meet across a split (inner edges) or have their sides on its two sides
 ||| (semijoin and antijoin edges): the validator decides which shape may apply them.
-predsAcross : JoinRegion -> RelSet -> RelSet -> List Nat
+predsAcross : JoinRegion TestPlan -> RelSet -> RelSet -> List Nat
 predsAcross r so si =
   concatMap (\e => let es = union e.left e.right
                        s = union so si
@@ -100,7 +130,7 @@ predsAcross r so si =
 ||| Every plan of the relation set `s` whose every join passes the validator's two local checks (its shape admitted by
 ||| the edges across it, its method viable): a plan failing either is invalid, so no legal plan is skipped. The rest of
 ||| the validator runs on the whole plan.
-plansOf : JoinRegion -> Nat -> RelSet -> List JoinPlan
+plansOf : JoinRegion TestPlan -> Nat -> RelSet -> List JoinPlan
 plansOf r Z _ = []
 plansOf r (S fuel) s =
   case members s of
@@ -117,13 +147,13 @@ plansOf r (S fuel) s =
                             , i <- plansOf r fuel si, m <- methods, methodViable r m sh o i]
 
 ||| Every legal complete plan of the region, with its candidate.
-legal : JoinRegion -> List Cand
+legal : JoinRegion TestPlan -> List Cand
 legal r =
   filterMapLookup (\p => if isNil (planMismatches r p) then candOf r [] [] p else Missing)
     (plansOf r (S (regionWidth r)) (allRels (regionWidth r)))
 
 ||| Whether every join of a plan has an edge across it: the plans DPhyp's csg-cmp pairs build (no cross product).
-crossFree : JoinRegion -> JoinPlan -> Bool
+crossFree : JoinRegion TestPlan -> JoinPlan -> Bool
 crossFree _ (Scan _ _) = True
 crossFree r (Join _ _ _ o i) =
   andB (not (isNil (edgesAcross r (relsOf o) (relsOf i)))) (andB (crossFree r o) (crossFree r i))
@@ -137,7 +167,7 @@ costBelow a b = compareCost ({ tieBreak := [] } a) ({ tieBreak := [] } b) == LT
 
 ||| The order a plan delivers: its outer-most scan's access order, kept by nested loops and merge joins, cut by a hash
 ||| join and above an outer side made unique.
-observedOrder : JoinRegion -> JoinPlan -> List SortKey
+observedOrder : JoinRegion TestPlan -> JoinPlan -> List SortKey
 observedOrder r (Scan rel k) = case indexList rel r.rels of
   Found rr => case indexList k (neToList rr.accesses) of
     Found a => a.order
@@ -159,7 +189,7 @@ isMerge _ = False
 
 ||| Every merge join of the plan has a mergeable edge across it whose key columns both sides deliver in ascending
 ||| order (outer side by its columns, inner by its), recomputed here.
-mergesOrdered : JoinRegion -> JoinPlan -> Bool
+mergesOrdered : JoinRegion TestPlan -> JoinPlan -> Bool
 mergesOrdered _ (Scan _ _) = True
 mergesOrdered r (Join m _ _ o i) =
   andB (if isMerge m then any ordered r.edges else True) (andB (mergesOrdered r o) (mergesOrdered r i))
@@ -195,7 +225,7 @@ costLine c =
   "growth " ++ show (growthRank c.growth) ++ " passes " ++ show c.unboundedPasses ++ " capped " ++ show c.cappedWork
     ++ " heap " ++ show c.heapFetches ++ " mats " ++ show c.materializations ++ " methods " ++ show c.methodRank
 
-chosen : JoinRegion -> Lookup Cand
+chosen : JoinRegion TestPlan -> Lookup Cand
 chosen r = case checkBool (regionWidth r <= joinProblemCap) of
   IsTrue fits => best (dphyp r fits [])
   IsFalse _ => Missing
@@ -281,7 +311,7 @@ record Report where
   kept : Nat
 
 ||| The widest class frontier of a region's DPhyp table, and the candidates the table keeps in all.
-frontierOf : JoinRegion -> (Nat, Nat)
+frontierOf : JoinRegion TestPlan -> (Nat, Nat)
 frontierOf r = case checkBool (regionWidth r <= joinProblemCap) of
   IsTrue fits =>
     let sizes = map (\kv => length (snd kv)) (mapToList (dphypTable r fits []))
@@ -314,7 +344,7 @@ sumReports = foldl (\a, b => MkReport (a.graphs + b.graphs) (a.suboptimal + b.su
 
 ||| The widest region the planner takes (joinProblemCap relations), a chain of equijoins with a non-equi hyperedge
 ||| over each consecutive triple: the planning-time and frontier measurement.
-chain8 : JoinRegion
+chain8 : JoinRegion TestPlan
 chain8 = regionOf 8 (numbered (map (\i => \k => equi k i (S i)) (natsBelow 7)
                                ++ map (\i => \k => theta k [i, S i] [S (S i)]) (natsBelow 6)))
 
@@ -348,7 +378,7 @@ equiSpell a b =
    in MkSpell [(oa, [spell (FenceColumn 0)]), (ob, [spell (FenceColumn 0)])] (\cols => Done (EBinOp OpEq (cols oa 0) (cols ob 0)))
 
 ||| A chain of `n` relations, equijoin i between i and i + 1.
-chainRegion : Nat -> JoinRegion
+chainRegion : Nat -> JoinRegion TestPlan
 chainRegion n = regionOf n (numbered (map (\i => \k => equi k i (S i)) (natsBelow (minus n 1))))
 
 ||| The chain's SQL: its equijoins, and relation 0's column as its output.
@@ -371,7 +401,7 @@ printedChain n =
 -- Imports: two export views joined, inner and anti, each read as a fenced subquery under its own alias.
 
 ||| Export view `v` read as occurrence o: one column c_0, rows bounded by N.
-importRel : Nat -> String -> Lookup RegionRel
+importRel : Nat -> String -> Lookup (RegionRel TestPlan)
 importRel o v =
   let occ = the Bits32 (fromInteger (natToInteger o))
       inner = spell (Alias (fromInteger (natToInteger (200 + o))))
@@ -381,7 +411,7 @@ importRel o v =
                (MkNonEmpty (MkAccess ViewScan ViewOk WholeRows noRels (MkCardBound 1 [] exponentOne) []) []))
 
 ||| Imports 0 and 1 joined on c_0: an inner join, or (anti) the rows of 0 with no match in 1.
-importsRegion : Bool -> JoinRegion
+importsRegion : Bool -> JoinRegion TestPlan
 importsRegion anti =
   let kind = if anti then JoinAnti else JoinInner
       e = MkEdge kind (single 0) (single 1) (Predicate 0) [(colOf 0, colOf 1)] True True True

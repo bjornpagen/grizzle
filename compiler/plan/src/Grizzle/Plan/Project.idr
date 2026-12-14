@@ -19,6 +19,7 @@ import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Refusal
 import Grizzle.Analysis.Bounds
+import Grizzle.Analysis.Index
 import Grizzle.Plan.Node
 import Grizzle.Plan.Physical
 
@@ -89,23 +90,23 @@ viewPlanName : Bits32 -> SqlIdent
 viewPlanName o = spell (SubplanName o)
 
 ||| The fence plan behind fence index k.
-fenceAt : List FencePlan -> Nat -> Out FencePlan
+fenceAt : List (FencePlan ip) -> Nat -> Out (FencePlan ip)
 fenceAt fps k = case indexList k fps of
   Found fp => Right fp
   Missing => Left (FenceNotPlanned k)
 
-columnsAt : JoinRegion -> Nat -> List (Bits32, SqlIdent)
+columnsAt : JoinRegion ip -> Nat -> List (Bits32, SqlIdent)
 columnsAt r k = case indexList k r.rels of
   Found rr => rr.columns
   Missing => []
 
-relAt : JoinRegion -> Nat -> Out RegionRel
+relAt : JoinRegion ip -> Nat -> Out (RegionRel ip)
 relAt r k = case indexList k r.rels of
   Found rr => Right rr
   Missing => Left (RelationNotInRegion k)
 
 ||| The alias a region relation is read under: its occurrence's, or its fence's plan name.
-relAlias : List FencePlan -> RegionRel -> Out SqlIdent
+relAlias : List (FencePlan ip) -> RegionRel ip -> Out SqlIdent
 relAlias fps rr = case rr.source of
   TableRel o _ _ => Right (aliasIdent o)
   ParamArrays o _ => Right (aliasIdent o)
@@ -122,7 +123,7 @@ positionOf c = go 0
 
 ||| A column as the region reads it: `g_o.col` on its own occurrence, `q_k.c_n` through the fence exposing it, n its
 ||| position in the fence's own exposes list (the one list its select list is printed from).
-colExpr : List FencePlan -> JoinRegion -> ColRef -> Out (SqlExpr NotNull)
+colExpr : List (FencePlan ip) -> JoinRegion ip -> ColRef -> Out (SqlExpr NotNull)
 colExpr fps r c =
   case relAt r c.rel of
     Left why => Left why
@@ -137,7 +138,7 @@ colExpr fps r c =
       ImportView o _ _ => own o rr
       DeltaRows o _ => own o rr
   where
-    own : Bits32 -> RegionRel -> Out (SqlExpr NotNull)
+    own : Bits32 -> RegionRel ip -> Out (SqlExpr NotNull)
     own o rr = if andB (o == c.occurrence) (isFound (positionOf (c.occurrence, c.col) rr.columns))
                  then Right (ECol (aliasIdent o) c.col)
                  else Left (ColumnNotExposed c.occurrence)
@@ -148,7 +149,7 @@ colExpr fps r c =
 ||| Column `c` of occurrence `o` as the innermost of `regions` holding `o` reaches it: its own relation's `g_o.col`, or
 ||| `q_k.c_n` through the fence exposing it (by name: colExpr); a lateral fence's provider is found in the region
 ||| enclosing the fence (the next of `regions`), which the LATERAL subquery reads by its own alias.
-occurrenceColumn : List FencePlan -> List JoinRegion -> Bits32 -> SqlIdent -> Out (SqlExpr NotNull)
+occurrenceColumn : List (FencePlan ip) -> List (JoinRegion ip) -> Bits32 -> SqlIdent -> Out (SqlExpr NotNull)
 occurrenceColumn _ [] o _ = Left (ColumnNotExposed o)
 occurrenceColumn fps (r :: outer) o c =
   case holderOf (natsBelow (regionWidth r)) of
@@ -156,7 +157,7 @@ occurrenceColumn fps (r :: outer) o c =
     Right (Found k) => colExpr fps r (MkColRef k o c)
     Right Missing => occurrenceColumn fps outer o c
   where
-    exposedBy : RegionRel -> Out (List (Bits32, SqlIdent))
+    exposedBy : RegionRel ip -> Out (List (Bits32, SqlIdent))
     exposedBy rr = case rr.source of
       FencedRel f => map (\fp => fp.fence.exposes) (fenceAt fps f)
       _ => Right rr.columns
@@ -171,7 +172,7 @@ occurrenceColumn fps (r :: outer) o c =
 ||| occurrence it reads bound by name first, a column no region exposes refused (ColumnNotExposed), so its column
 ||| function answers each read occurrence at each of its heading's positions. It answers nothing else: `reads` is every
 ||| occurrence its term reads with all its columns (Plan.Rel.termSpell, by exprMask), so the term asks for no other.
-spellIn : List FencePlan -> List JoinRegion -> Spell -> Out (SqlExpr NotNull)
+spellIn : List (FencePlan ip) -> List (JoinRegion ip) -> Spell -> Out (SqlExpr NotNull)
 spellIn fps regions sp =
   case traverseOut (\oc => map (\cs => (fst oc, cs)) (traverseOut (occurrenceColumn fps regions (fst oc)) (snd oc))) sp.reads of
     Left why => Left why
@@ -203,7 +204,7 @@ whereOf [] = NoWhere
 whereOf es = WhereExpr (conj es)
 
 ||| Predicate `k`, spelled in `regions` (the region applying it first).
-predExpr : List FencePlan -> List JoinRegion -> RegionSql -> Nat -> Out (SqlExpr NotNull)
+predExpr : List (FencePlan ip) -> List (JoinRegion ip) -> RegionSql -> Nat -> Out (SqlExpr NotNull)
 predExpr fps regions sql k = case indexList k sql.preds of
   Found sp => spellIn fps regions sp
   Missing => Left (PredicateNotWritten k)
@@ -211,7 +212,7 @@ predExpr fps regions sql k = case indexList k sql.preds of
 ||| The predicates a region applies at the scan of its relation `rel` (its local predicates, spelled in that region),
 ||| for the planned facts of that occurrence (Plan.Statement).
 export
-scanPredicates : List FencePlan -> RegionSql -> JoinRegion -> Nat -> Out (List (SqlExpr NotNull))
+scanPredicates : List (FencePlan ip) -> RegionSql -> JoinRegion ip -> Nat -> Out (List (SqlExpr NotNull))
 scanPredicates fps sql region rel =
   traverseOut (predExpr fps [region] sql) (map (.pred) (filter (\l => l.rel == rel) region.locals))
 
@@ -227,7 +228,7 @@ mutual
   ||| A fence's sub-select: its exposed columns as c_0, c_1, ..., its relations, its conjuncts (spelled in the fence,
   ||| then in `outer`, the regions enclosing a lateral fence; none for a materialized one), and OFFSET 0 when it is
   ||| lateral.
-  fenceSelect : (fuel : Nat) -> List FencePlan -> RegionSql -> List JoinRegion -> FencePlan -> Out SelectStmt
+  fenceSelect : (fuel : Nat) -> List (FencePlan ip) -> RegionSql -> List (JoinRegion ip) -> FencePlan ip -> Out SelectStmt
   fenceSelect fuel fps sql outer fp =
     let r = fp.chosen.region
      in case andThen (traverseOut (predExpr fps (r :: outer) sql) r.constants) (\cs =>
@@ -242,7 +243,7 @@ mutual
                          (BodySingle (MkSelectCore SelectAll (i ::: is) [item] (whereOf ws) [] NoHaving))
                          [] NoLimit (if isLateral fp.fence.kind then OffsetFence else NoOffset))
     where
-      exposedItem : JoinRegion -> (Nat, (Bits32, SqlIdent)) -> Out SelectItem
+      exposedItem : JoinRegion ip -> (Nat, (Bits32, SqlIdent)) -> Out SelectItem
       exposedItem r (n, (o, c)) =
         case findFirst (\k => isFound (positionOf (o, c) (columnsAt r k)))
                        (natsBelow (regionWidth r)) of
@@ -251,7 +252,7 @@ mutual
                          (colExpr fps r (MkColRef k o c))
 
   ||| The FROM item of a relation.
-  relItem : (fuel : Nat) -> List FencePlan -> RegionSql -> List JoinRegion -> JoinRegion -> Nat -> Out FromItem
+  relItem : (fuel : Nat) -> List (FencePlan ip) -> RegionSql -> List (JoinRegion ip) -> JoinRegion ip -> Nat -> Out FromItem
   relItem fuel fps sql outer r k =
     case relAt r k of
       Left why => Left why
@@ -274,7 +275,7 @@ mutual
 
   ||| The FROM item of a join plan of region `r` (inside `outer`) and the conjuncts its WHERE takes: each scanned
   ||| relation's own predicates and each semijoin's EXISTS and antijoin's NOT EXISTS, each spelled in `r`.
-  fromOf : (fuel : Nat) -> List FencePlan -> RegionSql -> List JoinRegion -> JoinRegion -> JoinPlan ->
+  fromOf : (fuel : Nat) -> List (FencePlan ip) -> RegionSql -> List (JoinRegion ip) -> JoinRegion ip -> JoinPlan ->
            Out (FromItem, List (SqlExpr NotNull))
   fromOf fuel fps sql outer r (Scan k _) =
     case relItem fuel fps sql outer r k of
@@ -297,7 +298,7 @@ mutual
 ||| One problem's statement: its materialized fences as CTEs, its top region's FROM and WHERE (with the constant
 ||| predicates), its output columns and its wanted order (always written: the order is the statement's contract, a sort
 ||| the plan avoids is still stated), and OFFSET 0 when it is an arm of a split semijoin.
-problemStatement : ProblemPlan h -> OffsetClause -> Out SelectStmt
+problemStatement : ProblemPlan ip h -> OffsetClause -> Out SelectStmt
 problemStatement pp offset =
   let fps = pp.fences
       top = pp.top
@@ -328,19 +329,19 @@ problemStatement pp offset =
     limitOf AllRows = NoLimit
     limitOf (FirstRows e) = LimitExpr e
 
-    isMaterialized : FencePlan -> Bool
+    isMaterialized : FencePlan ip -> Bool
     isMaterialized fp = not (isLateral fp.fence.kind)
 
     withConstants : List (SqlExpr NotNull) -> (FromItem, List (SqlExpr NotNull)) -> (FromItem, List (SqlExpr NotNull))
     withConstants cs (item, ws) = (item, ws ++ cs)
 
-    cteOf : Nat -> List FencePlan -> RegionSql -> FencePlan -> Out Cte
+    cteOf : Nat -> List (FencePlan ip) -> RegionSql -> FencePlan ip -> Out Cte
     cteOf fuel fps sql fp =
       map (\q => MkCte (fenceIdent fp.fence.name) [] CteMaterialized (BodySelect q)) (fenceSelect fuel fps sql [] fp)
 
 ||| One arm of a union: `SELECT q_k.l1 AS l1, ... FROM (arm OFFSET 0) AS q_k`, so the arm is planned under its
 ||| own plan name q_k (planner.c choose_plan_name keeps a unique subquery alias).
-armCore : (Bits32, ProblemPlan h) -> Out SelectCore
+armCore : (Bits32, ProblemPlan ip h) -> Out SelectCore
 armCore (nm, pp) =
   case problemStatement pp OffsetFence of
     Left why => Left why
@@ -350,7 +351,7 @@ armCore (nm, pp) =
 
 ||| The statement: its one problem's, or the union of its arms ordered by the wanted output labels.
 export
-statementOf : OffsetClause -> PlanEntry h -> Out SelectStmt
+statementOf : OffsetClause -> PlanEntry ip h -> Out SelectStmt
 statementOf offset e = case e.node of
   OneProblem pp => problemStatement pp offset
   UnionArms (a0 ::: as) order rk =>
@@ -371,7 +372,7 @@ statementOf offset e = case e.node of
 -- ---------------------------------------------------------------------------------------------------------------
 -- Advice.
 
-targetOf : List FencePlan -> PlanOf -> JoinRegion -> Nat -> Out AdviceTarget
+targetOf : List (FencePlan ip) -> PlanOf -> JoinRegion ip -> Nat -> Out AdviceTarget
 targetOf fps po r k = case relAt r k of
   Left why => Left why
   Right rr => map (\a => MkAdviceTarget a po) (relAlias fps rr)
@@ -413,14 +414,14 @@ spine tgt (Join _ _ _ o i) =
 
 ||| The items each join and scan of a plan states: a method per inner side, the semijoin form, a scan item per table
 ||| scan, NO_GATHER per relation.
-nodeItems : JoinRegion -> (Nat -> Out AdviceTarget) -> JoinPlan -> Out (List AdviceItem)
+nodeItems : JoinRegion ip -> (Nat -> Out AdviceTarget) -> JoinPlan -> Out (List AdviceItem)
 nodeItems r tgt (Scan k ak) =
   case accessOf r k ak of
     Missing => Left (AccessNotPlanned k)
     Found a => map (\t => scanItem t a.method ++ [NoGatherItem t]) (tgt k)
   where
-    scanItem : AdviceTarget -> ScanMethod -> List AdviceItem
-    scanItem t (IndexScan _ q _) = [IndexScanItem t q]
+    scanItem : AdviceTarget -> ScanMethod ip -> List AdviceItem
+    scanItem t (IndexScan _ _ q _) = [IndexScanItem t q]
     scanItem _ ValuesScan = []
     scanItem _ (FencedScan _) = []
     scanItem _ ViewScan = []
@@ -476,16 +477,16 @@ rerooted p = map item
 
 ||| The export views a region reads: each view's own relation in the consumer's fence (NO_GATHER, as for every relation),
 ||| and its exporter's advice re-rooted under the view's plan name.
-importAdvice : JoinRegion -> List AdviceItem
+importAdvice : JoinRegion ip -> List AdviceItem
 importAdvice r = concatMap of1 r.rels
   where
-    of1 : RegionRel -> List AdviceItem
+    of1 : RegionRel ip -> List AdviceItem
     of1 rr = case rr.source of
       ImportView o _ adv => NoGatherItem (MkAdviceTarget (viewPlanName o) (Subplan (aliasIdent o))) :: rerooted (viewPlanName o) adv
       _ => []
 
 ||| One join problem's advice.
-problemAdvice : List FencePlan -> PlanOf -> RegionPlan -> Out (List AdviceItem)
+problemAdvice : List (FencePlan ip) -> PlanOf -> RegionPlan ip -> Out (List AdviceItem)
 problemAdvice fps po rp =
   let tgt = targetOf fps po rp.region
    in case (spine tgt rp.plan, nodeItems rp.region tgt rp.plan) of
@@ -497,13 +498,13 @@ problemAdvice fps po rp =
 ||| A plan's advice items, its outermost problem planned under `outer` (Outermost for a statement of its own, the
 ||| source's plan name when it is an UPDATE's or DELETE's fenced source).
 export
-adviceUnder : PlanOf -> PlanEntry h -> Out (List AdviceItem)
+adviceUnder : PlanOf -> PlanEntry ip h -> Out (List AdviceItem)
 adviceUnder outer e =
   case traverseOut problemItems (problemsOf e.node) of
     Right items => Right (concat items)
     Left why => Left why
   where
-    problemItems : (ArmName, ProblemPlan h) -> Out (List AdviceItem)
+    problemItems : (ArmName, ProblemPlan ip h) -> Out (List AdviceItem)
     problemItems (arm, pp) =
       let topPlanOf = case arm of
                         NoArm => outer
@@ -515,12 +516,12 @@ adviceUnder outer e =
             (_, Left why) => Left why
 
 export
-adviceOf : PlanEntry h -> Out Advice
+adviceOf : PlanEntry ip h -> Out Advice
 adviceOf e = map MkAdvice (adviceUnder Outermost e)
 
 ||| The statement and its complete advice, printed from one walk of the entry's join plans.
 export
-projectPlan : PlanEntry h -> Projection
+projectPlan : PlanEntry ip h -> Projection
 projectPlan e = case (statementOf NoOffset e, adviceOf e) of
   (Right s, Right a) => Projected s a
   (Left why, _) => ProjectionFailed why
