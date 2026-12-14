@@ -176,7 +176,7 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/den/src/Den/Lower/Admit.idr", 1],
 	["compiler/den/src/Den/Lower/Names.idr", 12],
 	["compiler/den/src/Den/Lower/Payload.idr", 7],
-	["compiler/den/src/Den/Lower/Programs.idr", 4],
+	["compiler/den/src/Den/Lower/Programs.idr", 3],
 	["compiler/den/src/Den/Lower/Reads.idr", 1],
 	["compiler/den/src/Den/Lower/Request.idr", 1],
 	["compiler/den/src/Den/Lower/Schema.idr", 1],

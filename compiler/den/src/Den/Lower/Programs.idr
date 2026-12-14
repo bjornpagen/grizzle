@@ -517,18 +517,37 @@ export
 isDenProgram : TotalMap DeclPath () -> DeclPath -> Bool
 isDenProgram set d = memberMap d set
 
-||| Each flow of the description, at its path `schemas[i].flows[j]`.
-flowPaths : SemanticDesc -> List (JsonPath, FlowDesc)
-flowPaths d = schemaPaths 0 (neToList d.schemas)
-  where
-    flowsOf : Nat -> Nat -> List FlowDesc -> List (JsonPath, FlowDesc)
-    flowsOf _ _ [] = []
-    flowsOf i j (f :: fs) = ([AtKey "schemas", AtIndex i, AtKey "flows", AtIndex j], f) :: flowsOf i (S j) fs
-    schemaPaths : Nat -> List SchemaDesc -> List (JsonPath, FlowDesc)
-    schemaPaths _ [] = []
-    schemaPaths i (s :: ss) = flowsOf i 0 s.flows ++ schemaPaths (S i) ss
-
 -- Expansion -----------------------------------------------------------------------------------------------------------
+
+||| The sets of a schema layer den appends to, each by its key in the description's path.
+data Section = SecEnumerations | SecRelations | SecConstraints | SecUpdatePrograms | SecQueries | SecPolicies | SecLockGroups
+             | SecFlows
+
+sectionSegment : Section -> JsonSegment
+sectionSegment SecEnumerations = AtKey "enumerations"
+sectionSegment SecRelations = AtKey "relations"
+sectionSegment SecConstraints = AtKey "constraints"
+sectionSegment SecUpdatePrograms = AtKey "updatePrograms"
+sectionSegment SecQueries = AtKey "queries"
+sectionSegment SecPolicies = AtKey "policies"
+sectionSegment SecLockGroups = AtKey "lockGroups"
+sectionSegment SecFlows = AtKey "flows"
+
+||| The path of a node of layer `i`'s set `sec`, at position `j`.
+sectionPath : Nat -> Section -> Nat -> JsonPath
+sectionPath i sec j = [AtKey "schemas", AtIndex i, sectionSegment sec, AtIndex j]
+
+||| Each flow of a layer, at its path `schemas[i].flows[j]`.
+layerFlows : Nat -> SchemaDesc -> List (JsonPath, FlowDesc)
+layerFlows i s = zip (map (sectionPath i SecFlows) (rangeFrom 0 (length s.flows))) s.flows
+
+||| Each layer of the description with its index.
+indexedLayers : SemanticDesc -> NonEmpty (Nat, SchemaDesc)
+indexedLayers d = let MkNonEmpty s ss = d.schemas in MkNonEmpty (0, s) (zip (rangeFrom 1 (length ss)) ss)
+
+||| Every flow of the description, layer by layer.
+flowPaths : SemanticDesc -> List (JsonPath, FlowDesc)
+flowPaths d = concatMap (\(i, s) => layerFlows i s) (neToList (indexedLayers d))
 
 ||| What one flow adds to its schema layer: its module's declarations, each commanded root kind's request relation
 ||| and program (Den.Lower.Request), and what its writer principal is granted: each request program, and inserting
@@ -536,7 +555,6 @@ flowPaths d = schemaPaths 0 (neToList d.schemas)
 record FlowDecls where
   constructor MkFlowDecls
   at           : JsonPath
-  layer        : Nat
   writer       : Name
   enumerations : List EnumerationDesc
   relations    : List RelationDesc
@@ -544,11 +562,6 @@ record FlowDecls where
   programs     : List UpdateProgramDesc
   queries      : List QueryDesc
   policies     : List PolicyDesc
-
-||| The layer index of a flow's path `schemas[i].flows[j]`.
-layerOf : JsonPath -> Nat
-layerOf [AtKey _, AtIndex i, _, _] = i
-layerOf _ = 0
 
 ||| Every relation and program name den minted for a flow is distinct, as PostgreSQL compares an unquoted identifier
 ||| (relations and programs share a namespace): the fixed words are distinct by their census, and a name composed
@@ -588,18 +601,18 @@ flowDecls appPrograms appQueries at c = lowerAttempts at c `andThen` \m =>
   -- type beside every enumeration); constraints another (each fixed constraint word and every composed one).
   both (distinctNames at f.stem (map (.name) relations ++ map (.name) programs ++ map (.name) enumerations ++ map (.name) reads))
        (distinctNames at f.stem (map (.name) constraints)) `andThen` \_ =>
-  Done (MkFlowDecls at (layerOf at) f.writer enumerations relations constraints programs reads
+  Done (MkFlowDecls at f.writer enumerations relations constraints programs reads
     (concatMap (grantsOf f.writer) relations))
 
-||| `xs` appended after `base` at `schemas[i].<set>`, each appended node's path paired with its flow's.
-appended : Nat -> String -> List a -> List (JsonPath, List b) -> (List a -> List b -> List a) -> (List a, List (JsonPath, JsonPath))
-appended i set base adds join = go (length base) base adds []
+||| `xs` appended after `base` at layer `i`'s set `sec`, each appended node's path paired with its flow's.
+appended : Nat -> Section -> List a -> List (JsonPath, List a) -> (List a, List (JsonPath, JsonPath))
+appended i sec base adds = go (length base) base adds []
   where
-    go : Nat -> List a -> List (JsonPath, List b) -> List (JsonPath, JsonPath) -> (List a, List (JsonPath, JsonPath))
+    go : Nat -> List a -> List (JsonPath, List a) -> List (JsonPath, JsonPath) -> (List a, List (JsonPath, JsonPath))
     go _ acc [] origin = (acc, origin)
     go k acc ((at, ys) :: rest) origin =
-      let here = map (\d => ([AtKey "schemas", AtIndex i, AtKey set, AtIndex d], at)) (rangeFrom k (length ys)) in
-      go (k + length ys) (join acc ys) rest (origin ++ here)
+      let here = map (\d => (sectionPath i sec d, at)) (rangeFrom k (length ys)) in
+      go (k + length ys) (acc ++ ys) rest (origin ++ here)
 
 ||| A schema layer with its flows' declarations appended (after the author's, so no author's node moves), the root
 ||| lock group declared once if the layer holds a flow, and each flow's writer granted its requests.
@@ -607,13 +620,13 @@ expandLayer : Nat -> SchemaDesc -> List FlowDecls -> Outcome (SchemaDesc, List (
 expandLayer _ s [] = Done (s, [])
 expandLayer i s (f :: fs) =
   let ds = f :: fs
-      (es, o1) = appended i "enumerations" s.enumerations (map (\d => (d.at, d.enumerations)) ds) (++)
-      (rs, o2) = appended i "relations" s.relations (map (\d => (d.at, d.relations)) ds) (++)
-      (cs, o3) = appended i "constraints" s.constraints (map (\d => (d.at, d.constraints)) ds) (++)
-      (ps, o4) = appended i "updatePrograms" s.updatePrograms (map (\d => (d.at, d.programs)) ds) (++)
-      (qrs, o7) = appended i "queries" s.queries (map (\d => (d.at, d.queries)) ds) (++)
-      (qs, o5) = appended i "policies" s.policies (map (\d => (d.at, d.policies)) ds) (++)
-      (ls, o6) = appended i "lockGroups" s.lockGroups [(f.at, [rootLockGroupDesc])] (++) in
+      (es, o1) = appended i SecEnumerations s.enumerations (map (\d => (d.at, d.enumerations)) ds)
+      (rs, o2) = appended i SecRelations s.relations (map (\d => (d.at, d.relations)) ds)
+      (cs, o3) = appended i SecConstraints s.constraints (map (\d => (d.at, d.constraints)) ds)
+      (ps, o4) = appended i SecUpdatePrograms s.updatePrograms (map (\d => (d.at, d.programs)) ds)
+      (qrs, o7) = appended i SecQueries s.queries (map (\d => (d.at, d.queries)) ds)
+      (qs, o5) = appended i SecPolicies s.policies (map (\d => (d.at, d.policies)) ds)
+      (ls, o6) = appended i SecLockGroups s.lockGroups [(f.at, [rootLockGroupDesc])] in
   grant s.principals ds `andThen` \pr =>
   Done ({ enumerations := es, relations := rs, constraints := cs, updatePrograms := ps, policies := qs
         , lockGroups := ls, principals := pr, queries := qrs } s, o1 ++ o2 ++ o3 ++ o4 ++ o5 ++ o6 ++ o7)
@@ -628,36 +641,31 @@ expandLayer i s (f :: fs) =
         else Refused (one (MkRefusal (InDescription d.at)
                (NotImplemented ("den flow writer " ++ d.writer.text ++ " outside its flow's schema layer"))))
 
-||| Every flow of the description, checked (Den.Check) and lowered to its declarations, appended to its layer.
+||| Every flow of the description, checked (Den.Check) and lowered to its declarations, appended to its layer: each
+||| layer's flows are checked with every other layer's (their stems prefix-free across the installation), then each
+||| is lowered against its own layer's programs and queries (those its commits run through and its tasks read).
 ||| Its constructor is this module's: the expansion `lowerFlows` gates and the milestone harness drives.
 export
 expandFlows : SemanticDesc -> Outcome Expanded
 expandFlows d = case flowPaths d of
   [] => Done (MkExpanded d (MkOrigin []) [])
   (p :: ps) => checkFlows (p :: ps) `andThen` \cs =>
-    gatherAll (\(at, c) => flowDecls (layerPrograms (layerOf at)) (layerQueries (layerOf at)) at c) (zip (map fst (p :: ps)) cs.flows) `andThen` \fds =>
-    layers 0 (neToList d.schemas) fds `andThen` \(ss, origin) => case ss of
-      [] => Internal (MkIce InDenLower (WasEmpty (EmptyOf MLayer) WholeInstallation))
-      (s :: rest) => Done (MkExpanded ({ schemas := MkNonEmpty s rest } d) (MkOrigin origin) [])
+    let MkNonEmpty l ls = indexedLayers d in
+    layer l cs.flows `andThen` \((s0, o0), remaining) =>
+    layers ls remaining `andThen` \(rest, origin) =>
+    Done (MkExpanded ({ schemas := MkNonEmpty s0 rest } d) (MkOrigin (o0 ++ origin)) [])
   where
-    -- The update programs of the layer a flow is declared in: those its commits may run through.
-    layerAt : Nat -> List SchemaDesc -> Lookup SchemaDesc
-    layerAt _ [] = Missing
-    layerAt Z (s :: _) = Found s
-    layerAt (S j) (_ :: rest) = layerAt j rest
+    -- Each layer expanded by its own flows, which `checked` holds in layer order.
+    layer : (Nat, SchemaDesc) -> List CheckedFlow -> Outcome ((SchemaDesc, List (JsonPath, JsonPath)), List CheckedFlow)
+    layer (i, s) checked =
+      let own = layerFlows i s in
+      gatherAll (\((at, _), c) => flowDecls s.updatePrograms s.queries at c) (zip own (take (length own) checked))
+      `andThen` \fds => expandLayer i s fds `andThen` \x => Done (x, drop (length own) checked)
 
-    layerPrograms : Nat -> List UpdateProgramDesc
-    layerPrograms i = lookupElim [] (.updatePrograms) (layerAt i (neToList d.schemas))
-
-    -- The queries of the layer a flow is declared in: those its tasks may read.
-    layerQueries : Nat -> List QueryDesc
-    layerQueries i = lookupElim [] (.queries) (layerAt i (neToList d.schemas))
-
-    layers : Nat -> List SchemaDesc -> List FlowDecls -> Outcome (List SchemaDesc, List (JsonPath, JsonPath))
-    layers _ [] _ = Done ([], [])
-    layers i (s :: rest) fds =
-      both (expandLayer i s (filter (\f => f.layer == i) fds)) (layers (S i) rest fds)
-      `andThen` \((s', o), (rest', o')) => Done (s' :: rest', o ++ o')
+    layers : List (Nat, SchemaDesc) -> List CheckedFlow -> Outcome (List SchemaDesc, List (JsonPath, JsonPath))
+    layers [] _ = Done ([], [])
+    layers (l :: rest) checked = layer l checked `andThen` \((s', o), remaining) =>
+      layers rest remaining `andThen` \(rest', o') => Done (s' :: rest', o ++ o')
 
 ||| The flows of an installation, expanded (`expandFlows`), then refused as a whole: a flow is never compiled without
 ||| the admission, spawns and payloads that reach its tasks (a typed NotImplemented at the flow's node, never a
@@ -666,12 +674,11 @@ export
 lowerFlows : SemanticDesc -> Outcome Expanded
 lowerFlows d = case flowPaths d of
   [] => Done (MkExpanded d (MkOrigin []) [])
-  ps => expandFlows d `andThen` \_ => refuseAll ps
+  (p :: ps) => expandFlows d `andThen` \_ => refuseAll p ps
   where
-    refuseAll : List (JsonPath, FlowDesc) -> Outcome Expanded
-    refuseAll [] = Done (MkExpanded d (MkOrigin []) [])
-    refuseAll ((at, f) :: rest) =
-      both (Refused (one (MkRefusal (InDescription at)
-              (NotImplemented ("den flow " ++ f.name.text ++ "'s admission, spawns and payloads")))))
-           (refuseAll rest)
-      `andThen` \(e, _) => Done e
+    refuseOne : (JsonPath, FlowDesc) -> Outcome Expanded
+    refuseOne (at, f) =
+      Refused (one (MkRefusal (InDescription at) (NotImplemented ("den flow " ++ f.name.text ++ "'s admission, spawns and payloads"))))
+    refuseAll : (JsonPath, FlowDesc) -> List (JsonPath, FlowDesc) -> Outcome Expanded
+    refuseAll p [] = refuseOne p
+    refuseAll p (q :: qs) = both (refuseOne p) (refuseAll q qs) `andThen` \(e, _) => Done e
