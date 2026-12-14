@@ -126,6 +126,32 @@ data RowForeign : Type where
   ReadsRelation : (relation : String) -> RowForeign
   ||| A built-in function PostgreSQL holds stable, not immutable (a cast through the session's time zone).
   CallsStable : (function : String) -> RowForeign
+  ||| Another computed attribute of the row: PostgreSQL computes a generated column from the row's stored columns
+  ||| alone (42P17), so a computed attribute reads no computed attribute.
+  ReadsComputed : (attribute : String) -> RowForeign
+  ||| An attribute of a row, by name: a refinement type's predicate reads its checked value, and no row.
+  ReadsRowAttribute : (attribute : String) -> RowForeign
+
+||| What a pattern's CHECK passes of PostgreSQL 19.0's limits on compiling it in a write (Grizzle.PgAxiom): a path of
+||| consuming copies longer than a write at max_stack_depth = 100kB compiles (AxAreCompileLimits, pgAreMaxDepth), or a
+||| compile cost above a write's budget for one pattern (pgAreCompileBudgetNs), both in the measure Grizzle.Regex.Are
+||| gives.
+public export
+data PatternCost : Type where
+  PastStackFloor : (depth : Integer) -> (limit : Integer) -> PatternCost
+  PastCompileBudget : (compileNs : Integer) -> (budgetNs : Integer) -> PatternCost
+
+||| Why a position attribute is refused: it is not its relation's primary key's last attribute, or no attribute stands
+||| before it there (it has no group), or it is no natural; or the order a migration numbers its group by names the
+||| position itself, or an attribute that, with the group, is no key (the key it would need).
+public export
+data PositionRule : Type where
+  PositionOutsideKey : PositionRule
+  PositionNotLast : PositionRule
+  PositionGroupless : PositionRule
+  PositionNotNatural : PositionRule
+  PositionByItself : PositionRule
+  PositionByUnkeyed : (key : NonEmpty String) -> PositionRule
 
 ||| Why a program of a role is refused by the access proofs.
 public export
@@ -184,10 +210,22 @@ data FlowRefusal : Type where
   StemsMeet : (a : String) -> (b : String) -> FlowRefusal
   BadPrecondition : (root : String) -> (flow : String) -> FlowRefusal
 
+||| Why a text is not an author's name under the one naming rule, [A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)* of at most 63
+||| bytes.
+public export
+data NameFault : Type where
+  NameEmpty : NameFault
+  NameNotLetterFirst : Char -> NameFault
+  ||| A character that is neither an ASCII letter, a digit nor `_`.
+  NameBadChar : Char -> NameFault
+  ||| An underscore last, or two in a row.
+  NameUnderscoreMisplaced : NameFault
+  ||| More bytes than PostgreSQL keeps of a name.
+  NameTooManyBytes : Nat -> NameFault
+
 ||| What a reserved name is reserved for.
 public export
 data Reserved : Type where
-  EngineIdentifier : Reserved
   GeneratedProgram : Reserved
   ||| A PostgreSQL system column's name (xmin, xmax, cmin, cmax, ctid, tableoid), which no table's attribute may take.
   SystemColumn : Reserved
@@ -274,6 +312,20 @@ data RefusalKind : Type where
   UnknownBaseLayer : (base : String) -> RefusalKind
   ||| A layer the installation lists that its root does not reach through bases.
   UnreachableLayer : (layer : String) -> RefusalKind
+  ||| A declared name outside the one naming rule, refused at its declaration.
+  -- GZ09xx: reads across installations
+  ||| A read of another installation's relation it does not publish: no installation reads another's private relation.
+  PrivateAcrossInstallations : (reader : String) -> (publisher : String) -> (relation : QualName) -> RefusalKind
+  ||| A read of a published relation by a principal it is not published to.
+  NotARecipient : (reader : String) -> (principal : String) -> (publisher : String) -> (relation : QualName) -> RefusalKind
+  ||| A read of an attribute the publication does not hold at the domain the reader reads it at.
+  PublishedDomainChanged : (reader : String) -> (publisher : String) -> (relation : QualName) -> (attribute : String) -> RefusalKind
+  ||| A read binding attributes that are no key of the publication.
+  PublishedKeyUnused : (reader : String) -> (publisher : String) -> (relation : QualName) -> RefusalKind
+  NotAUserName : (name : String) -> (fault : NameFault) -> RefusalKind
+  ||| A name grizzle derives from a declaration's (its parts joined by `__`) past PostgreSQL's 63 bytes, refused at the
+  ||| declaration: never truncated.
+  DerivedNameTooLong : (declaration : String) -> (derived : String) -> RefusalKind
   ||| Schema layers extending each other in a cycle, from the refused one back to it.
   LayerCycle : (cycle : NonEmpty SchemaName) -> RefusalKind
   -- GZ02xx: attributes and types
@@ -292,10 +344,24 @@ data RefusalKind : Type where
   LiteralNotNfc : (literal : String) -> RefusalKind
   ||| A pattern outside grizzle's regular-expression grammar (the subset ECMAScript and PostgreSQL share).
   PatternRefused : (pattern : String) -> (fault : PatternFault) -> RefusalKind
+  ||| An attribute written as the transaction time whose declared type is no timestamp.
+  TransactionTimeNotTimestamp : (relation : QualName) -> (attribute : String) -> RefusalKind
+  ||| An attribute written as a stamp whose declared type is not a domain of microseconds since the Unix epoch:
+  ||| int8, or a refinement over int8.
+  StampNotMicros : (relation : QualName) -> (attribute : String) -> RefusalKind
   ||| A `numeric(precision, scale)` PostgreSQL refuses: precision outside 1..1000 or scale outside -1000..1000.
   NumericTypmodOutOfRange : (precision : Bits32) -> (scale : Int32) -> RefusalKind
   ||| A `vector(dimensions)` outside 1..16000.
   VectorDimensionsOutOfRange : (dimensions : Bits32) -> RefusalKind
+  ||| A computed attribute's expression reading what its own row's stored attributes do not hold.
+  ComputedNotRowLocal : (relation : QualName) -> (attribute : String) -> (reads : RowForeign) -> RefusalKind
+  ||| A position attribute its relation's key or type does not hold (PositionRule).
+  PositionRefused : (relation : QualName) -> (attribute : String) -> (rule : PositionRule) -> RefusalKind
+  ||| A pattern whose CHECK a write cannot compile within PostgreSQL's limits (Grizzle.Regex.Are's areFit).
+  PatternTooCostly : (pattern : String) -> (cost : PatternCost) -> RefusalKind
+  ||| A refinement type's predicate reading what its checked value is not: it is the type's domain CHECK, an
+  ||| immutable predicate over the value alone.
+  RefinementNotValueLocal : (refinement : QualName) -> (reads : RowForeign) -> RefusalKind
   -- GZ03xx: keys and indexes
   ||| A key whose widest entry can pass the btree entry limit; the fix is an explicit SHA-256 digest attribute.
   KeyTooWide : (relation : QualName) -> (attribute : String) -> (bytes : Bits32) -> (limit : Bits32) -> (0 past : Lt32 limit bytes) -> RefusalKind
@@ -410,82 +476,208 @@ public export
 CodeNumber : Type
 CodeNumber = Below32 10000
 
+||| Every refusal code and the one kind that owns it. A kind's code is stated against this table (`coded`), and the
+||| table's codes are proved distinct (`codesDistinct`), so two kinds on one code do not compile.
+public export
+refusalCodes : List (Bits32, String)
+refusalCodes =
+  [ (90, "NotImplemented")
+  , (101, "NothingGiven")
+  , (102, "InvalidLiteral")
+  , (103, "UnknownAttribute")
+  , (104, "DeclaredTwice")
+  , (105, "UnknownDeclaration")
+  , (106, "NameTooLong")
+  , (120, "IdentifierCollision")
+  , (91, "ResourceBound")
+  , (520, "PartialOperation")
+  , (521, "UnstatedKey")
+  , (522, "MissingDiscriminant")
+  , (523, "AggregateOverProjection")
+  , (107, "ReservedName")
+  , (108, "UnknownBaseLayer")
+  , (109, "LayerCycle")
+  , (110, "UnreachableLayer")
+  , (111, "NotAUserName")
+  , (901, "PrivateAcrossInstallations")
+  , (902, "NotARecipient")
+  , (903, "PublishedDomainChanged")
+  , (904, "PublishedKeyUnused")
+  , (112, "DerivedNameTooLong")
+  , (201, "DuplicateAttribute")
+  , (202, "AttributeNotCallerWritten")
+  , (203, "AttributeNotUpdatable")
+  , (204, "RelationNotMutable")
+  , (205, "TypeMismatch")
+  , (206, "LiteralOutsideRefinement")
+  , (207, "LiteralNotNfc")
+  , (208, "PatternRefused")
+  , (209, "NumericTypmodOutOfRange")
+  , (210, "VectorDimensionsOutOfRange")
+  , (211, "ComputedNotRowLocal")
+  , (212, "RefinementNotValueLocal")
+  , (214, "PositionRefused")
+  , (215, "PatternTooCostly")
+  , (216, "TransactionTimeNotTimestamp")
+  , (217, "StampNotMicros")
+  , (301, "KeyTooWide")
+  , (302, "UnboundedKeyText")
+  , (303, "KeyRepeatsAttribute")
+  , (304, "KeyTooManyAttributes")
+  , (305, "UndigestedText")
+  , (306, "KeyOverFloat")
+  , (401, "InclusionDependencyUnindexed")
+  , (402, "InclusionDependencyTypes")
+  , (403, "KeyOutsideLockGroup")
+  , (404, "InclusionDependencyArity")
+  , (405, "ConstraintCheckScans")
+  , (406, "ConstraintCheckNotIncremental")
+  , (407, "TupleNotRowLocal")
+  , (501, "NotStratified")
+  , (502, "NotExactlyOne")
+  , (503, "EmptyGroup")
+  , (601, "TwoMembersOneKey")
+  , (602, "NotRobust")
+  , (701, "AccessRefused.ReadOutsideView")
+  , (702, "AccessRefused.NoReadPolicy")
+  , (703, "AccessRefused.NoWritePolicy")
+  , (704, "AccessRefused.ImageOutside")
+  , (705, "AccessRefused.AttributesOutside")
+  , (706, "AccessRefused.CascadeOutside")
+  , (707, "AccessRefused.ExistenceChannel")
+  , (708, "AccessRefused.ConflictSelectUnsafe")
+  , (709, "AccessRefused.AppToolWrites")
+  , (710, "AccessRefused.UndeclaredRelease")
+  , (711, "AccessRefused.UnguardedRelease")
+  , (712, "ClaimNotDeclared")
+  , (801, "EndpointPathTwice")
+  , (802, "EndpointProgramOutsidePrincipal")
+  , (803, "EndpointPrincipalNotInLogin")
+  , (810, "FlowRefused")
+  , (1001, "DropNotAuthorized")
+  , (1002, "RenameUnused")
+  , (1003, "DropUnused")
+  , (1004, "FillUnused")
+  , (1005, "AttributeNeedsFill")
+  , (1006, "RenameAcrossClasses")
+  , (1007, "ChangeNotOnline")
+  , (1008, "FillNotScalar")
+  , (1009, "AuthorizationNameTwice")
+  , (1010, "AuthorizationConflict")
+  , (1011, "RenameToItself")
+  , (1012, "AuthorizationMalformed") ]
+
+public export
+listedCode : Bits32 -> String -> List (Bits32, String) -> Bool
+listedCode _ _ [] = False
+listedCode n k ((m, j) :: rest) = if andB (m == n) (j == k) then True else listedCode n k rest
+
+public export
+codeFree : Bits32 -> List (Bits32, String) -> Bool
+codeFree _ [] = True
+codeFree n ((m, _) :: rest) = andB (m /= n) (codeFree n rest)
+
+public export
+distinctCodes : List (Bits32, String) -> Bool
+distinctCodes [] = True
+distinctCodes ((n, _) :: rest) = andB (codeFree n rest) (distinctCodes rest)
+
+0 codesDistinct : distinctCodes Grizzle.Refusal.refusalCodes = True
+codesDistinct = Refl
+
+-- A kind's code, as the table of refusal codes states it.
+coded : (n : Bits32) -> (kind : String) -> (0 _ : listedCode n kind Grizzle.Refusal.refusalCodes = True) -> (0 _ : (n < 10000) = True)
+     -> Below32 10000
+coded n _ _ lt = MkBelow32 n lt
+
 ||| A refusal's code number: `GZ` and these four digits.
 export
 refusalCodeNumber : RefusalKind -> CodeNumber
-refusalCodeNumber (NotImplemented _) = MkBelow32 90 Refl
-refusalCodeNumber (NothingGiven _) = MkBelow32 101 Refl
-refusalCodeNumber (InvalidLiteral _ _) = MkBelow32 102 Refl
-refusalCodeNumber (UnknownAttribute _ _ _) = MkBelow32 103 Refl
-refusalCodeNumber (DeclaredTwice _ _ _) = MkBelow32 104 Refl
-refusalCodeNumber (UnknownDeclaration _ _ _) = MkBelow32 105 Refl
-refusalCodeNumber (NameTooLong _) = MkBelow32 106 Refl
-refusalCodeNumber (IdentifierCollision _ _ _) = MkBelow32 120 Refl
-refusalCodeNumber (ResourceBound _ _ _ _ _) = MkBelow32 91 Refl
-refusalCodeNumber (PartialOperation _ _) = MkBelow32 520 Refl
-refusalCodeNumber (UnstatedKey _ _) = MkBelow32 521 Refl
-refusalCodeNumber (MissingDiscriminant _) = MkBelow32 522 Refl
-refusalCodeNumber (AggregateOverProjection _ _ _) = MkBelow32 523 Refl
-refusalCodeNumber (ReservedName _ _) = MkBelow32 107 Refl
-refusalCodeNumber (UnknownBaseLayer _) = MkBelow32 108 Refl
-refusalCodeNumber (LayerCycle _) = MkBelow32 109 Refl
-refusalCodeNumber (UnreachableLayer _) = MkBelow32 110 Refl
-refusalCodeNumber (DuplicateAttribute _ _) = MkBelow32 201 Refl
-refusalCodeNumber (AttributeNotCallerWritten _ _) = MkBelow32 202 Refl
-refusalCodeNumber (AttributeNotUpdatable _ _) = MkBelow32 203 Refl
-refusalCodeNumber (RelationNotMutable _) = MkBelow32 204 Refl
-refusalCodeNumber (TypeMismatch _ _) = MkBelow32 205 Refl
-refusalCodeNumber (LiteralOutsideRefinement _ _) = MkBelow32 206 Refl
-refusalCodeNumber (LiteralNotNfc _) = MkBelow32 207 Refl
-refusalCodeNumber (PatternRefused _ _) = MkBelow32 208 Refl
-refusalCodeNumber (NumericTypmodOutOfRange _ _) = MkBelow32 209 Refl
-refusalCodeNumber (VectorDimensionsOutOfRange _) = MkBelow32 210 Refl
-refusalCodeNumber (KeyTooWide _ _ _ _ _) = MkBelow32 301 Refl
-refusalCodeNumber (UnboundedKeyText _ _) = MkBelow32 302 Refl
-refusalCodeNumber (KeyRepeatsAttribute _ _) = MkBelow32 303 Refl
-refusalCodeNumber (KeyTooManyAttributes _ _ _ _) = MkBelow32 304 Refl
-refusalCodeNumber (UndigestedText _ _) = MkBelow32 305 Refl
-refusalCodeNumber (KeyOverFloat _ _) = MkBelow32 306 Refl
-refusalCodeNumber (InclusionDependencyUnindexed _ _) = MkBelow32 401 Refl
-refusalCodeNumber (InclusionDependencyTypes _ _ _) = MkBelow32 402 Refl
-refusalCodeNumber (KeyOutsideLockGroup _ _) = MkBelow32 403 Refl
-refusalCodeNumber (InclusionDependencyArity _ _) = MkBelow32 404 Refl
-refusalCodeNumber (ConstraintCheckScans _ _ _) = MkBelow32 405 Refl
-refusalCodeNumber (ConstraintCheckNotIncremental _ _) = MkBelow32 406 Refl
-refusalCodeNumber (TupleNotRowLocal _ _) = MkBelow32 407 Refl
-refusalCodeNumber (NotStratified _) = MkBelow32 501 Refl
-refusalCodeNumber (NotExactlyOne _) = MkBelow32 502 Refl
-refusalCodeNumber (EmptyGroup _) = MkBelow32 503 Refl
-refusalCodeNumber (TwoMembersOneKey _) = MkBelow32 601 Refl
-refusalCodeNumber (NotRobust _) = MkBelow32 602 Refl
-refusalCodeNumber (AccessRefused _ _ (ReadOutsideView _ _ _)) = MkBelow32 701 Refl
-refusalCodeNumber (AccessRefused _ _ (NoReadPolicy _)) = MkBelow32 702 Refl
-refusalCodeNumber (AccessRefused _ _ (NoWritePolicy _ _)) = MkBelow32 703 Refl
-refusalCodeNumber (AccessRefused _ _ (ImageOutside _ _ _)) = MkBelow32 704 Refl
-refusalCodeNumber (AccessRefused _ _ (AttributesOutside _ _ _)) = MkBelow32 705 Refl
-refusalCodeNumber (AccessRefused _ _ (CascadeOutside _ _ _)) = MkBelow32 706 Refl
-refusalCodeNumber (AccessRefused _ _ (ExistenceChannel _ _)) = MkBelow32 707 Refl
-refusalCodeNumber (AccessRefused _ _ (ConflictSelectUnsafe _ _)) = MkBelow32 708 Refl
-refusalCodeNumber (AccessRefused _ _ (AppToolWrites _)) = MkBelow32 709 Refl
-refusalCodeNumber (AccessRefused _ _ (UndeclaredRelease _)) = MkBelow32 710 Refl
-refusalCodeNumber (AccessRefused _ _ (UnguardedRelease _)) = MkBelow32 711 Refl
-refusalCodeNumber (ClaimNotDeclared _ _) = MkBelow32 712 Refl
-refusalCodeNumber (EndpointPathTwice _) = MkBelow32 801 Refl
-refusalCodeNumber (EndpointProgramOutsidePrincipal _ _ _) = MkBelow32 802 Refl
-refusalCodeNumber (EndpointPrincipalNotInLogin _ _ _) = MkBelow32 803 Refl
-refusalCodeNumber (FlowRefused _ _) = MkBelow32 810 Refl
-refusalCodeNumber (DropNotAuthorized _ _) = MkBelow32 1001 Refl
-refusalCodeNumber (RenameUnused _ _) = MkBelow32 1002 Refl
-refusalCodeNumber (DropUnused _) = MkBelow32 1003 Refl
-refusalCodeNumber (FillUnused _) = MkBelow32 1004 Refl
-refusalCodeNumber (AttributeNeedsFill _ _) = MkBelow32 1005 Refl
-refusalCodeNumber (RenameAcrossClasses _ _) = MkBelow32 1006 Refl
-refusalCodeNumber (ChangeNotOnline _ _ _) = MkBelow32 1007 Refl
-refusalCodeNumber (FillNotScalar _) = MkBelow32 1008 Refl
-refusalCodeNumber (AuthorizationNameTwice _ _) = MkBelow32 1009 Refl
-refusalCodeNumber (AuthorizationConflict _) = MkBelow32 1010 Refl
-refusalCodeNumber (RenameToItself _) = MkBelow32 1011 Refl
-refusalCodeNumber (AuthorizationMalformed _) = MkBelow32 1012 Refl
+refusalCodeNumber (NotImplemented _) = coded 90 "NotImplemented" Refl Refl
+refusalCodeNumber (NothingGiven _) = coded 101 "NothingGiven" Refl Refl
+refusalCodeNumber (InvalidLiteral _ _) = coded 102 "InvalidLiteral" Refl Refl
+refusalCodeNumber (UnknownAttribute _ _ _) = coded 103 "UnknownAttribute" Refl Refl
+refusalCodeNumber (DeclaredTwice _ _ _) = coded 104 "DeclaredTwice" Refl Refl
+refusalCodeNumber (UnknownDeclaration _ _ _) = coded 105 "UnknownDeclaration" Refl Refl
+refusalCodeNumber (NameTooLong _) = coded 106 "NameTooLong" Refl Refl
+refusalCodeNumber (IdentifierCollision _ _ _) = coded 120 "IdentifierCollision" Refl Refl
+refusalCodeNumber (ResourceBound _ _ _ _ _) = coded 91 "ResourceBound" Refl Refl
+refusalCodeNumber (PartialOperation _ _) = coded 520 "PartialOperation" Refl Refl
+refusalCodeNumber (UnstatedKey _ _) = coded 521 "UnstatedKey" Refl Refl
+refusalCodeNumber (MissingDiscriminant _) = coded 522 "MissingDiscriminant" Refl Refl
+refusalCodeNumber (AggregateOverProjection _ _ _) = coded 523 "AggregateOverProjection" Refl Refl
+refusalCodeNumber (ReservedName _ _) = coded 107 "ReservedName" Refl Refl
+refusalCodeNumber (UnknownBaseLayer _) = coded 108 "UnknownBaseLayer" Refl Refl
+refusalCodeNumber (LayerCycle _) = coded 109 "LayerCycle" Refl Refl
+refusalCodeNumber (UnreachableLayer _) = coded 110 "UnreachableLayer" Refl Refl
+refusalCodeNumber (NotAUserName _ _) = coded 111 "NotAUserName" Refl Refl
+refusalCodeNumber (PrivateAcrossInstallations _ _ _) = coded 901 "PrivateAcrossInstallations" Refl Refl
+refusalCodeNumber (NotARecipient _ _ _ _) = coded 902 "NotARecipient" Refl Refl
+refusalCodeNumber (PublishedDomainChanged _ _ _ _) = coded 903 "PublishedDomainChanged" Refl Refl
+refusalCodeNumber (PublishedKeyUnused _ _ _) = coded 904 "PublishedKeyUnused" Refl Refl
+refusalCodeNumber (DerivedNameTooLong _ _) = coded 112 "DerivedNameTooLong" Refl Refl
+refusalCodeNumber (DuplicateAttribute _ _) = coded 201 "DuplicateAttribute" Refl Refl
+refusalCodeNumber (AttributeNotCallerWritten _ _) = coded 202 "AttributeNotCallerWritten" Refl Refl
+refusalCodeNumber (AttributeNotUpdatable _ _) = coded 203 "AttributeNotUpdatable" Refl Refl
+refusalCodeNumber (RelationNotMutable _) = coded 204 "RelationNotMutable" Refl Refl
+refusalCodeNumber (TypeMismatch _ _) = coded 205 "TypeMismatch" Refl Refl
+refusalCodeNumber (LiteralOutsideRefinement _ _) = coded 206 "LiteralOutsideRefinement" Refl Refl
+refusalCodeNumber (LiteralNotNfc _) = coded 207 "LiteralNotNfc" Refl Refl
+refusalCodeNumber (PatternRefused _ _) = coded 208 "PatternRefused" Refl Refl
+refusalCodeNumber (NumericTypmodOutOfRange _ _) = coded 209 "NumericTypmodOutOfRange" Refl Refl
+refusalCodeNumber (VectorDimensionsOutOfRange _) = coded 210 "VectorDimensionsOutOfRange" Refl Refl
+refusalCodeNumber (ComputedNotRowLocal _ _ _) = coded 211 "ComputedNotRowLocal" Refl Refl
+refusalCodeNumber (PositionRefused _ _ _) = coded 214 "PositionRefused" Refl Refl
+refusalCodeNumber (RefinementNotValueLocal _ _) = coded 212 "RefinementNotValueLocal" Refl Refl
+refusalCodeNumber (PatternTooCostly _ _) = coded 215 "PatternTooCostly" Refl Refl
+refusalCodeNumber (TransactionTimeNotTimestamp _ _) = coded 216 "TransactionTimeNotTimestamp" Refl Refl
+refusalCodeNumber (StampNotMicros _ _) = coded 217 "StampNotMicros" Refl Refl
+refusalCodeNumber (KeyTooWide _ _ _ _ _) = coded 301 "KeyTooWide" Refl Refl
+refusalCodeNumber (UnboundedKeyText _ _) = coded 302 "UnboundedKeyText" Refl Refl
+refusalCodeNumber (KeyRepeatsAttribute _ _) = coded 303 "KeyRepeatsAttribute" Refl Refl
+refusalCodeNumber (KeyTooManyAttributes _ _ _ _) = coded 304 "KeyTooManyAttributes" Refl Refl
+refusalCodeNumber (UndigestedText _ _) = coded 305 "UndigestedText" Refl Refl
+refusalCodeNumber (KeyOverFloat _ _) = coded 306 "KeyOverFloat" Refl Refl
+refusalCodeNumber (InclusionDependencyUnindexed _ _) = coded 401 "InclusionDependencyUnindexed" Refl Refl
+refusalCodeNumber (InclusionDependencyTypes _ _ _) = coded 402 "InclusionDependencyTypes" Refl Refl
+refusalCodeNumber (KeyOutsideLockGroup _ _) = coded 403 "KeyOutsideLockGroup" Refl Refl
+refusalCodeNumber (InclusionDependencyArity _ _) = coded 404 "InclusionDependencyArity" Refl Refl
+refusalCodeNumber (ConstraintCheckScans _ _ _) = coded 405 "ConstraintCheckScans" Refl Refl
+refusalCodeNumber (ConstraintCheckNotIncremental _ _) = coded 406 "ConstraintCheckNotIncremental" Refl Refl
+refusalCodeNumber (TupleNotRowLocal _ _) = coded 407 "TupleNotRowLocal" Refl Refl
+refusalCodeNumber (NotStratified _) = coded 501 "NotStratified" Refl Refl
+refusalCodeNumber (NotExactlyOne _) = coded 502 "NotExactlyOne" Refl Refl
+refusalCodeNumber (EmptyGroup _) = coded 503 "EmptyGroup" Refl Refl
+refusalCodeNumber (TwoMembersOneKey _) = coded 601 "TwoMembersOneKey" Refl Refl
+refusalCodeNumber (NotRobust _) = coded 602 "NotRobust" Refl Refl
+refusalCodeNumber (AccessRefused _ _ (ReadOutsideView _ _ _)) = coded 701 "AccessRefused.ReadOutsideView" Refl Refl
+refusalCodeNumber (AccessRefused _ _ (NoReadPolicy _)) = coded 702 "AccessRefused.NoReadPolicy" Refl Refl
+refusalCodeNumber (AccessRefused _ _ (NoWritePolicy _ _)) = coded 703 "AccessRefused.NoWritePolicy" Refl Refl
+refusalCodeNumber (AccessRefused _ _ (ImageOutside _ _ _)) = coded 704 "AccessRefused.ImageOutside" Refl Refl
+refusalCodeNumber (AccessRefused _ _ (AttributesOutside _ _ _)) = coded 705 "AccessRefused.AttributesOutside" Refl Refl
+refusalCodeNumber (AccessRefused _ _ (CascadeOutside _ _ _)) = coded 706 "AccessRefused.CascadeOutside" Refl Refl
+refusalCodeNumber (AccessRefused _ _ (ExistenceChannel _ _)) = coded 707 "AccessRefused.ExistenceChannel" Refl Refl
+refusalCodeNumber (AccessRefused _ _ (ConflictSelectUnsafe _ _)) = coded 708 "AccessRefused.ConflictSelectUnsafe" Refl Refl
+refusalCodeNumber (AccessRefused _ _ (AppToolWrites _)) = coded 709 "AccessRefused.AppToolWrites" Refl Refl
+refusalCodeNumber (AccessRefused _ _ (UndeclaredRelease _)) = coded 710 "AccessRefused.UndeclaredRelease" Refl Refl
+refusalCodeNumber (AccessRefused _ _ (UnguardedRelease _)) = coded 711 "AccessRefused.UnguardedRelease" Refl Refl
+refusalCodeNumber (ClaimNotDeclared _ _) = coded 712 "ClaimNotDeclared" Refl Refl
+refusalCodeNumber (EndpointPathTwice _) = coded 801 "EndpointPathTwice" Refl Refl
+refusalCodeNumber (EndpointProgramOutsidePrincipal _ _ _) = coded 802 "EndpointProgramOutsidePrincipal" Refl Refl
+refusalCodeNumber (EndpointPrincipalNotInLogin _ _ _) = coded 803 "EndpointPrincipalNotInLogin" Refl Refl
+refusalCodeNumber (FlowRefused _ _) = coded 810 "FlowRefused" Refl Refl
+refusalCodeNumber (DropNotAuthorized _ _) = coded 1001 "DropNotAuthorized" Refl Refl
+refusalCodeNumber (RenameUnused _ _) = coded 1002 "RenameUnused" Refl Refl
+refusalCodeNumber (DropUnused _) = coded 1003 "DropUnused" Refl Refl
+refusalCodeNumber (FillUnused _) = coded 1004 "FillUnused" Refl Refl
+refusalCodeNumber (AttributeNeedsFill _ _) = coded 1005 "AttributeNeedsFill" Refl Refl
+refusalCodeNumber (RenameAcrossClasses _ _) = coded 1006 "RenameAcrossClasses" Refl Refl
+refusalCodeNumber (ChangeNotOnline _ _ _) = coded 1007 "ChangeNotOnline" Refl Refl
+refusalCodeNumber (FillNotScalar _) = coded 1008 "FillNotScalar" Refl Refl
+refusalCodeNumber (AuthorizationNameTwice _ _) = coded 1009 "AuthorizationNameTwice" Refl Refl
+refusalCodeNumber (AuthorizationConflict _) = coded 1010 "AuthorizationConflict" Refl Refl
+refusalCodeNumber (RenameToItself _) = coded 1011 "RenameToItself" Refl Refl
+refusalCodeNumber (AuthorizationMalformed _) = coded 1012 "AuthorizationMalformed" Refl Refl
 
 digitChar : Bits32 -> Char
 digitChar d = chr (cast d + 48)

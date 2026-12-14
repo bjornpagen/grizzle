@@ -112,7 +112,7 @@ nativeChecks =
   , ("a reference onto a superkey names the UNIQUE on exactly its columns, in either order", andB (native [9, 0] == ViaU "r1") (native [0, 9] == ViaU "r1"))
   , ("a reference onto a declared key names that key's UNIQUE", native [1] == ViaU "k1")
   , ("NEGATIVE CONTROL: a superkey with no UNIQUE on exactly its columns has no enforcing index (missing FK enforcer)", native [1, 9] == NoIndex)
-  , ("NEGATIVE CONTROL: an index on (0) never witnesses a reference onto (0, 2): k2 is implied and unreferenced", native [0, 2] == NoIndex)
+  , ("NEGATIVE CONTROL: an index on (0) never proves a reference onto (0, 2) exact: k2 is implied and unreferenced", native [0, 2] == NoIndex)
   , ("NEGATIVE CONTROL: a reference naming a column twice has no enforcing index (duplicates)", native [0, 0] == NoIndex) ]
 
 export

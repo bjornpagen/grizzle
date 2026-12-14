@@ -23,6 +23,7 @@ import Grizzle.Scalar.Registry
 refuseAt : JsonPath -> RefusalKind -> Refusal
 refuseAt p k = MkRefusal (InDescription p) k
 
+
 notYet : JsonPath -> String -> List Refusal
 notYet p what = [refuseAt p (NotImplemented what)]
 
@@ -103,7 +104,7 @@ mutual
 sourceRefusals : CheckedSchema -> List String -> JsonPath -> SourceDesc -> List Refusal
 sourceRefusals c rows at src =
   case src of
-    SourceRelation n => case relationNamed c n.text of
+    SourceRelation n => case lookupDecl c DeclRelation n.text of
       Found _ => []
       Missing => [refuseAt at (UnknownDeclaration DeclRelation n.text NoNearest)]
     SourceRelationParam n => if elem n.text rows then [] else [refuseAt at (UnknownDeclaration DeclQuery n.text NoNearest)]
@@ -171,25 +172,57 @@ export
 data AdmittedUpdate : UpdateProgramDesc -> Type where
   MkAdmittedUpdate : AdmittedUpdate w
 
+||| An admitted query of s: its declaration and its node as admitted. STUB (the node): its rules are held as admitted
+||| until N-CONSTR's rule typer (Logical.Typing.typeRules) types them here, once; then this holds the typed rules and no
+||| description node.
 public export
-record AdmittedQuery where
+record AdmittedQuery (s : CheckedSchema) where
   constructor MkAdmittedQuery
-  path : DeclPath
+  decl : Decl s DeclQuery
   desc : QueryDesc
   0 admitted : Admitted desc
 
+||| An admitted update program of s: its declaration and its node as admitted (the same STUB as AdmittedQuery's).
 public export
-record AdmittedWrite where
+record AdmittedWrite (s : CheckedSchema) where
   constructor MkAdmittedWrite
-  path : DeclPath
+  decl : Decl s DeclUpdateProgram
   desc : UpdateProgramDesc
   0 admitted : AdmittedUpdate desc
+
+export
+queryDecl : AdmittedQuery s -> Decl s DeclQuery
+queryDecl = (.decl)
+
+export
+writeDecl : AdmittedWrite s -> Decl s DeclUpdateProgram
+writeDecl = (.decl)
+
+||| The claims declarations a program reads. STUB: none until the typed rules carry their claim terms (N-CONSTR's
+||| typeRules); a binding's ClaimsCovered then holds over them.
+export
+queryClaims : AdmittedQuery s -> List (Decl s DeclClaims)
+queryClaims _ = []
+
+export
+writeClaims : AdmittedWrite s -> List (Decl s DeclClaims)
+writeClaims _ = []
+
+||| A query's path, from its declaration.
+export
+queryPath : AdmittedQuery s -> DeclPath
+queryPath q = declPath q.decl
+
+||| An update program's path, from its declaration.
+export
+writePath : AdmittedWrite s -> DeclPath
+writePath w = declPath w.decl
 
 -- A relation parameter's heading, of a query or an update program alike: each attribute's type well formed, no
 -- attribute named twice.
 headingRefusals : CheckedSchema -> JsonPath -> NonEmpty AttributeDesc -> List Refusal
 headingRefusals c p heading =
-  concatMap (\(k, a) => typeRefusalsIn c (p ++ [AtIndex k, AtKey "type"]) a.type) (indexed (neToList heading))
+  concatMap (\(k, a) => paramTypeRefusals c (p ++ [AtIndex k, AtKey "type"]) a.type) (indexed (neToList heading))
   ++ map (\k => refuseAt (p ++ [AtIndex k]) (NotImplemented "a heading naming an attribute twice"))
          (repeatedNames (map (.name.text) (neToList heading)))
 
@@ -199,7 +232,7 @@ queryRefusals c p q =
      One => notYet (p ++ [AtKey "cardinality"]) "a query of exactly one tuple"
      Many => [])
   ++ concatMap (\(j, x) => let at = p ++ [AtKey "params", AtIndex j] in case x.type of
-                  ParamScalar t => typeRefusalsIn c (at ++ [AtKey "type", AtKey "type"]) t
+                  ParamScalar t => paramTypeRefusals c (at ++ [AtKey "type", AtKey "type"]) t
                   ParamRelation heading => headingRefusals c (at ++ [AtKey "type", AtKey "heading"]) heading
                   ParamPattern => notYet at "a pattern parameter of a query")
                (indexed q.params)
@@ -218,31 +251,35 @@ queryRefusals c p q =
 
 changeRefusals : CheckedSchema -> List ParamDesc -> JsonPath -> ChangeDesc -> List Refusal
 changeRefusals c params p ch =
-  case relationNamed c ch.relation.text of
+  case lookupDecl c DeclRelation ch.relation.text of
     Missing => [refuseAt (p ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation ch.relation.text NoNearest)]
-    Found (rel, r) => case r.definition of
-      DefinitionDerived _ _ => [refuseAt (p ++ [AtKey "relation"]) (RelationNotMutable rel)]
-      DefinitionBase _ attrs =>
-        (if null ch.guards then [] else notYet (p ++ [AtKey "guards"]) "a change's guards")
-        ++ (case ch.op of
-              ChangeInsert => insertRefusals rel (neToList attrs)
-              _ => notYet (p ++ [AtKey "op"]) "a change other than an insert")
+    Found r =>
+      (if null ch.guards then [] else notYet (p ++ [AtKey "guards"]) "a change's guards")
+      ++ (case ch.op of
+            ChangeInsert => insertRefusals r
+            _ => notYet (p ++ [AtKey "op"]) "a change other than an insert")
   where
-    insertRefusals : QualName -> List BaseAttributeDesc -> List Refusal
-    insertRefusals rel attrs = case ch.tuples of
+    -- the relation's columns its caller writes (the catalogue's ByCaller role)
+    callerWritten : (r : Decl c DeclRelation) -> List (Column c r)
+    callerWritten r = filter (\col => case columnRole col of { ByCaller => True; _ => False }) (neToList (columns r))
+    insertRefusals : Decl c DeclRelation -> List Refusal
+    insertRefusals r = case ch.tuples of
       TuplesExpr _ => notYet (p ++ [AtKey "tuples"]) "an insert of a relation expression"
       TuplesParam n => case findFirst (\q => q.name == n) params of
         Missing => [refuseAt (p ++ [AtKey "tuples"]) (UnknownDeclaration DeclUpdateProgram n.text NoNearest)]
         Found q => case q.type of
           ParamRelation heading =>
-            let given = map (\a => (a.name.text, a.type)) (neToList heading)
-                written = filter (\a => case a.writing of { WritingCaller => True; _ => False }) attrs
-            in concatMap (\(name, t) => case findFirst (\a => a.name.text == name) written of
-                            Found a => if typeEq a.type t then [] else notYet (p ++ [AtKey "tuples"]) "an insert of another type"
+            let given = map (\x => (x.name.text, x.type)) (neToList heading)
+                written = callerWritten r
+                rel = declName r
+            in concatMap (\(name, t) => case findFirst (\col => columnName col == name) written of
+                            Found col => case paramScalarTy c t of
+                              Found ty => if ty == columnType col then [] else notYet (p ++ [AtKey "tuples"]) "an insert of another type"
+                              Missing => paramTypeRefusals c (p ++ [AtKey "tuples"]) t
                             Missing => [refuseAt (p ++ [AtKey "tuples"]) (AttributeNotCallerWritten rel name)]) given
-               ++ concatMap (\a => case lookupAssoc a.name.text given of
+               ++ concatMap (\col => case lookupAssoc (columnName col) given of
                                Found _ => []
-                               Missing => [refuseAt (p ++ [AtKey "tuples"]) (UnknownAttribute rel a.name.text NoNearest)])
+                               Missing => [refuseAt (p ++ [AtKey "tuples"]) (UnknownAttribute rel (columnName col) NoNearest)])
                             written
           _ => notYet (p ++ [AtKey "tuples"]) "an insert of a scalar or pattern parameter"
 
@@ -268,8 +305,8 @@ writeRefusals c p w =
     twice [] = []
     twice ((j, ch) :: rest) =
       (if any (\(_, o) => o.relation == ch.relation) rest
-          then case relationNamed c ch.relation.text of
-                 Found (rel, _) => [refuseAt (p ++ [AtKey "changes", AtIndex j]) (TwoMembersOneKey rel)]
+          then case lookupDecl c DeclRelation ch.relation.text of
+                 Found r => [refuseAt (p ++ [AtKey "changes", AtIndex j]) (TwoMembersOneKey (declName r))]
                  Missing => []
           else []) ++ twice rest
 
@@ -277,36 +314,49 @@ writeRefusals c p w =
 -- Admission
 --------------------------------------------------------------------------------
 
-||| Every query and update program of a checked schema, admitted.
+||| Every query and update program of s, admitted.
 export
-record AdmittedPrograms where
+record AdmittedPrograms (s : CheckedSchema) where
   constructor MkAdmittedPrograms
-  queries : List AdmittedQuery
-  writes : List AdmittedWrite
+  queries : List (AdmittedQuery s)
+  writes : List (AdmittedWrite s)
 
 export
-admittedQueries : AdmittedPrograms -> List AdmittedQuery
+admittedQueries : AdmittedPrograms s -> List (AdmittedQuery s)
 admittedQueries = (.queries)
 
 export
-admittedWrites : AdmittedPrograms -> List AdmittedWrite
+admittedWrites : AdmittedPrograms s -> List (AdmittedWrite s)
 admittedWrites = (.writes)
 
-||| Every program refusal of the schema, or its admitted programs.
+-- Whether two declarations of a kind are one.
+sameDecl : Decl s k -> Decl s k -> Bool
+sameDecl a b = case decEqDecl a b of
+  Yes _ => True
+  No _ => False
+
+||| A declared query's admission, by its declaration.
 export
-admitPrograms : CheckedSchema -> Outcome AdmittedPrograms
-admitPrograms c =
-  let layers = indexed (neToList (checkedDesc c).schemas)
-      qs : List (SchemaName, JsonPath, QueryDesc)
-      qs = concatMap (\(i, s) => map (\(j, q) => (MkSchemaName s.name.text, [AtKey "schemas", AtIndex i, AtKey "queries", AtIndex j], q))
-                                     (indexed s.queries)) layers
-      ws : List (SchemaName, JsonPath, UpdateProgramDesc)
-      ws = concatMap (\(i, s) => map (\(j, w) => (MkSchemaName s.name.text, [AtKey "schemas", AtIndex i, AtKey "updatePrograms", AtIndex j], w))
-                                     (indexed s.updatePrograms)) layers
+admittedQuery : AdmittedPrograms s -> Decl s DeclQuery -> Lookup (AdmittedQuery s)
+admittedQuery ap d = findFirst (\q => sameDecl q.decl d) ap.queries
+
+||| A declared update program's admission, by its declaration.
+export
+admittedWrite : AdmittedPrograms s -> Decl s DeclUpdateProgram -> Lookup (AdmittedWrite s)
+admittedWrite ap d = findFirst (\w => sameDecl w.decl d) ap.writes
+
+||| Every program refusal of s, or its admitted programs: each declared query and update program read once, through its
+||| declaration and its node (Admission s: only checkInstallation runs this, before it seals the installation).
+export
+admitPrograms : (s : CheckedSchema) -> Admission s -> Outcome (AdmittedPrograms s)
+admitPrograms c adm =
+  let qs = declarations c DeclQuery
+      ws = declarations c DeclUpdateProgram
       found : List Refusal
-      found = concatMap (\(_, p, q) => queryRefusals c p q) qs ++ concatMap (\(_, p, w) => writeRefusals c p w) ws
+      found = concatMap (\d => let (p, q) = queryNode adm d in queryRefusals c p q) qs
+              ++ concatMap (\d => let (p, w) = updateNode adm d in writeRefusals c p w) ws
   in case found of
        (x :: xs) => Refused (MkNonEmpty x xs)
        [] => Done (MkAdmittedPrograms
-               (map (\(l, _, q) => MkAdmittedQuery (MkDeclPath DeclQuery (MkQualName l q.name.text)) q MkAdmitted) qs)
-               (map (\(l, _, w) => MkAdmittedWrite (MkDeclPath DeclUpdateProgram (MkQualName l w.name.text)) w MkAdmittedUpdate) ws))
+               (map (\d => MkAdmittedQuery d (snd (queryNode adm d)) MkAdmitted) qs)
+               (map (\d => MkAdmittedWrite d (snd (updateNode adm d)) MkAdmittedUpdate) ws))

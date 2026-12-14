@@ -14,22 +14,21 @@ import Grizzle.Logical.Build
 
 %default total
 
-||| An installation whose every check holds: built only by checkInstallation.
+||| An installation whose every check holds: built only by checkInstallation. Its logical set carries the one checked
+||| catalogue, policies, programs and bindings it was built from, each held once.
 export
 record CheckedInstallation where
   constructor MkCheckedInstallation
-  schema : CheckedSchema
-  policies : CheckedPolicies
   logical : LogicalSet
 
 ||| Every refusal of the installation, or the installation checked. Policies and programs are checked side by side,
 ||| so a refused policy never hides a refused program; bindings and the logical IR follow only when both hold.
 export
 checkInstallation : CompileInput -> Outcome CheckedInstallation
-checkInstallation i = andThen (checkSchema i.description) (\cs =>
-  case (checkPolicies cs, admitPrograms cs) of
+checkInstallation i = andThen (checkSchema i) (\(s ** adm) =>
+  case (checkPolicies s adm, admitPrograms s adm) of
     (Done cp, Done ap) =>
-      andThen (checkBindings cp ap) (\cb => mapOutcome (MkCheckedInstallation cs cp) (buildLogical cs cp ap cb))
+      andThen (checkBindings adm cp ap) (\cb => mapOutcome MkCheckedInstallation (buildLogical s cp ap cb))
     (Internal ice, _) => Internal ice
     (_, Internal ice) => Internal ice
     (Refused a, Refused b) => Refused (a <+> b)
@@ -38,17 +37,25 @@ checkInstallation i = andThen (checkSchema i.description) (\cs =>
 
 export
 installationSchema : CheckedInstallation -> CheckedSchema
-installationSchema = (.schema)
-
-export
-installationPolicies : CheckedInstallation -> CheckedPolicies
-installationPolicies = (.policies)
+installationSchema c = schemaOf c.logical
 
 export
 installationLogical : CheckedInstallation -> LogicalSet
 installationLogical = (.logical)
 
-||| A declaration's path under the description, by kind and name (the checked schema's inventory).
+||| A declaration's node, by kind and name, from the catalogue's slots.
 export
 installationDeclarationPath : CheckedInstallation -> DeclKind -> String -> Lookup JsonPath
-installationDeclarationPath c = declarationPath c.schema
+installationDeclarationPath c k n = mapLookup declAt (lookupDecl (installationSchema c) k n)
+
+||| What an installation publishes to other installations, derived from its catalogue: no declaration kind of the
+||| description (Desc.Ast) states a publication, so a checked installation publishes nothing, and its interface record
+||| after a folder is none. An arm carrying publications lands with the declaration that states them.
+public export
+data Publications : CheckedInstallation -> Type where
+  PublishesNothing : Publications i
+
+||| The installation's publications, which migrate new's answer states as its interface after a folder.
+export
+installationPublishes : (i : CheckedInstallation) -> Publications i
+installationPublishes _ = PublishesNothing

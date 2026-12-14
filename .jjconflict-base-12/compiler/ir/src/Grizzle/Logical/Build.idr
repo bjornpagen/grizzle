@@ -9,10 +9,6 @@ import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Scalar.Registry
 import Grizzle.Check.Schema
-import Grizzle.Check.Schema.Resolved
-import Grizzle.Check.Schema.SetWise
-import Grizzle.Check.Schema.Side
-import Grizzle.Check.Schema.TupleConstraint
 import Grizzle.Check.Program
 import Grizzle.Check.Access
 import Grizzle.Logical.Expr
@@ -20,10 +16,6 @@ import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Logical.Sql
 import Grizzle.Logical.Tuple
-import Grizzle.Logical.Typing
-import Grizzle.Logical.Computed
-import Grizzle.Logical.Position
-import Grizzle.Check.Schema.Position
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Scalar.Sql
@@ -109,49 +101,50 @@ record RelEntry where
   entryAt : JsonPath
 
 ||| What a type name of the description declares, with the layer that declares it.
-data CatTypeEntry : Type where
+data TypeEntry : Type where
   ||| A refinement type, and whether its `=` is value identity (its base's, Check.Schema's `equalityIsIdentity`).
-  RefinementEntry : SchemaName -> (identity : Bool) -> CatTypeEntry
-  EnumEntry : SchemaName -> OrderState -> CatTypeEntry
-  SumEntry : SchemaName -> List (String, List AttributeDesc) -> CatTypeEntry
+  RefinementEntry : SchemaName -> (identity : Bool) -> TypeEntry
+  EnumEntry : SchemaName -> OrderState -> TypeEntry
+  SumEntry : SchemaName -> List (String, List AttributeDesc) -> TypeEntry
 
 export
 record Catalog where
   constructor MkCatalog
-  catTypes : TotalMap String CatTypeEntry
+  catTypes : TotalMap String TypeEntry
   catRelations : TotalMap String RelEntry
   ||| Every declared function with the layer that declares it.
   catFunctions : TotalMap String (String, FnDesc)
   catClaims : TotalMap String (List AttributeDesc)
   catFirstWriterWins : List String
+  catInclusions : List (String, String)
 
-catTypeEntry : Catalog -> String -> Outcome CatTypeEntry
-catTypeEntry cat n = lookupOr ("type " ++ n ++ " is not in the catalogue") (lookupMap n (catTypes cat))
+typeEntry : Catalog -> String -> Outcome TypeEntry
+typeEntry cat n = lookupOr ("type " ++ n ++ " is not in the catalogue") (lookupMap n (catTypes cat))
 
 mutual
   ||| The scalar type of a Desc type, each named type qualified by the layer that declares it.
   export
-  catScalarOf : Catalog -> TypeDesc -> Outcome ScalarTy
-  catScalarOf _ (TypeScalar k) = Done (kindTy k)
-  catScalarOf _ (TypeNumeric PrecisionAny) = Done (TyNumeric NumericAny)
-  catScalarOf _ (TypeNumeric PrecisionIntegral) = Done (TyNumeric NumericIntegral)
-  catScalarOf _ (TypeNumeric (PrecisionFixed p sc)) =
+  scalarOf : Catalog -> TypeDesc -> Outcome ScalarTy
+  scalarOf _ (TypeScalar k) = Done (kindTy k)
+  scalarOf _ (TypeNumeric PrecisionAny) = Done (TyNumeric NumericAny)
+  scalarOf _ (TypeNumeric PrecisionIntegral) = Done (TyNumeric NumericIntegral)
+  scalarOf _ (TypeNumeric (PrecisionFixed p sc)) =
     Done (TyNumeric (NumericFixed (fromInteger (safeInteger p)) (fromInteger (safeInteger sc))))
-  catScalarOf _ (TypeText _ _) = Done TyText
-  catScalarOf cat (TypeRange e) = mapOutcome TyRange (catScalarOf cat e)
-  catScalarOf _ (TypeVector d) = Done (TyVector (fromInteger (safeInteger d)))
-  catScalarOf _ (TypeBytea _ _) = Done TyBytea
-  catScalarOf _ (TypeSearch c) = Done (TySearch c)
-  catScalarOf cat (TypeRefinement n) = andThen (catTypeEntry cat (nameText n)) (\te => case te of
+  scalarOf _ (TypeText _ _) = Done TyText
+  scalarOf cat (TypeRange e) = mapOutcome TyRange (scalarOf cat e)
+  scalarOf _ (TypeVector d) = Done (TyVector (fromInteger (safeInteger d)))
+  scalarOf _ (TypeBytea _ _) = Done TyBytea
+  scalarOf _ (TypeSearch c) = Done (TySearch c)
+  scalarOf cat (TypeRefinement n) = andThen (typeEntry cat (nameText n)) (\te => case te of
     RefinementEntry l _ => Done (TyRefinement (MkQualName l (nameText n)))
     _ => ice (nameText n ++ " is not a refinement type"))
-  catScalarOf cat (TypeSum n) = andThen (catTypeEntry cat (nameText n)) (\te => case te of
+  scalarOf cat (TypeSum n) = andThen (typeEntry cat (nameText n)) (\te => case te of
     SumEntry l _ => Done (TySum (MkQualName l (nameText n)))
     _ => ice (nameText n ++ " is not a sum type"))
-  catScalarOf cat (TypeEnum n _) = andThen (catTypeEntry cat (nameText n)) (\te => case te of
+  scalarOf cat (TypeEnum n _) = andThen (typeEntry cat (nameText n)) (\te => case te of
     EnumEntry l o => Done (TyEnum (MkQualName l (nameText n)) o)
     _ => ice (nameText n ++ " is not an enumerated type"))
-  catScalarOf cat (TypeSet n) = andThen (catTypeEntry cat (nameText n)) (\te => case te of
+  scalarOf cat (TypeSet n) = andThen (typeEntry cat (nameText n)) (\te => case te of
     EnumEntry l _ => Done (TySet (MkQualName l (nameText n)))
     _ => ice (nameText n ++ " is not an enumerated type"))
 
@@ -172,8 +165,8 @@ mutual
   kindTy ScalarCidr = TyCidr
 
 ||| A sum type's qualified name.
-catSumQual : Catalog -> String -> Outcome QualName
-catSumQual cat n = andThen (catTypeEntry cat n) (\te => case te of
+sumQual : Catalog -> String -> Outcome QualName
+sumQual cat n = andThen (typeEntry cat n) (\te => case te of
   SumEntry l _ => Done (MkQualName l n)
   _ => ice (n ++ " is not a sum type"))
 
@@ -188,13 +181,13 @@ headingOf : Catalog -> QualName -> List AttributeDesc -> Outcome Heading
 headingOf cat q as = andThen (outcomeList field as) (headingNamed q)
   where
     field : AttributeDesc -> Outcome Attribute
-    field (Desc.Ast.MkAttribute n t) = mapOutcome (\ty => MkAttribute (nameText n) ty) (catScalarOf cat t)
+    field (Desc.Ast.MkAttribute n t) = mapOutcome (\ty => MkAttribute (nameText n) ty) (scalarOf cat t)
 
 baseHeading : Catalog -> QualName -> List BaseAttributeDesc -> Outcome Heading
 baseHeading cat q as = andThen (outcomeList field as) (headingNamed q)
   where
     field : BaseAttributeDesc -> Outcome Attribute
-    field (MkBaseAttribute n t _) = mapOutcome (\ty => MkAttribute (nameText n) ty) (catScalarOf cat t)
+    field (MkBaseAttribute n t _) = mapOutcome (\ty => MkAttribute (nameText n) ty) (scalarOf cat t)
 
 -- How each attribute of a definition gets its value, by name.
 modesOf : DefinitionDesc -> TotalMap String FieldMode
@@ -249,12 +242,12 @@ keysOf hd (MkNonEmpty k ks) others =
         (Found (p :: ps), Found r) => Found (MkNonEmpty p ps :: r)
         _ => Missing
 
--- The closure assumes each key holds on every row. A key with a selection only constrains matching rows.
+-- Every key constraint by the relation it constrains, in one pass.
 keysByRelation : List ConstraintDesc -> TotalMap String (List (NonEmpty TermDesc))
 keysByRelation cs = foldl add emptyMap (reverse cs)
   where
     add : TotalMap String (List (NonEmpty TermDesc)) -> ConstraintDesc -> TotalMap String (List (NonEmpty TermDesc))
-    add m (MkConstraint _ _ (RuleKey (MkSide rel ts []))) = insertWithMap (++) (nameText rel) [ts] m
+    add m (MkConstraint _ _ (RuleKey (MkSide rel ts _))) = insertWithMap (++) (nameText rel) [ts] m
     add m _ = m
 
 schemaAt : Nat -> JsonPath
@@ -274,7 +267,7 @@ modeFrom (DefinitionBase (WriteMutable _) _) = Mutable
 modeFrom (DefinitionDerived _ _) = Derived
 
 -- The type names a layer declares.
-typeEntries : SchemaDesc -> List (String, CatTypeEntry)
+typeEntries : SchemaDesc -> List (String, TypeEntry)
 typeEntries sd =
   let l = MkSchemaName (nameText sd.name) in
   map (\r => (nameText r.name, RefinementEntry l (baseIdentity r.base))) sd.refinements
@@ -300,12 +293,16 @@ catalogOf (MkSemanticDesc _ (MkNonEmpty s0 ss)) =
         (mapFromList (concatMap (\(_, sd) => map (\f => (nameText f.name, (nameText sd.name, f))) sd.functions) layers))
         (mapFromList (concatMap (\(_, sd) => map (\c => (nameText c.name, neToList c.attributes)) sd.claims) layers))
         (concatMap fww allConstraints)
+        (concatMap incl allConstraints)
   in mapOutcome (\rs => { catRelations := mapFromList rs } cat0)
        (outcomeList (relEntry cat0 keys) (concatMap relsOf layers))
   where
     fww : ConstraintDesc -> List String
     fww (MkConstraint _ _ (RuleFirstWriterWinsKey r)) = [nameText r]
     fww _ = []
+    incl : ConstraintDesc -> List (String, String)
+    incl (MkConstraint _ _ (RuleInclusion (MkSide f _ _) (MkSide t _ _))) = [(nameText f, nameText t)]
+    incl _ = []
     relsOf : (Nat, SchemaDesc) -> List (Nat, Nat, String, RelationDesc)
     relsOf (si, sd) = map (\(ri, r) => (si, ri, nameText sd.name, r)) (indexed sd.relations)
     relEntry : Catalog -> TotalMap String (List (NonEmpty TermDesc)) -> (Nat, Nat, String, RelationDesc)
@@ -340,77 +337,30 @@ relRefOf cat n = case lookupMap n (catRelations cat) of
 -- Terms
 ------------------------------------------------------------------------------------------------------------------------
 
-||| What a program's term leaves read (Logical.Typing's TermEnv: the catalogue's types, the program's atoms, rows,
-||| parameters and node), with the recursion's own rows as a position of the relation environment.
+||| Where a rule's attribute leaves read: a region's atoms (atom i at row base + n - 1 - i), a rule's binding row
+||| (atom i's attribute a is the attribute `i:a` of that row), or nowhere (a term outside any rule). Each carries the
+||| rule's atoms' headings in the rule's order, which decide whether an attribute is its atom's.
+data AttrAt : Type where
+  RegionAtoms : (n : Nat) -> (base : Nat) -> (atoms : List Heading) -> AttrAt
+  BindingRow : (row : Nat) -> (atoms : List Heading) -> AttrAt
+  NoAtoms : AttrAt
+
+||| What a term's leaves read, as positions of its row context and of the relation environment.
 record Env where
   constructor MkEnv
-  term : TermEnv
   envCat : Catalog
+  envLayer : String
+  envAttr : AttrAt
+  ||| The parent row of a nested relation (ExprOuter).
+  envOuter : Lookup Nat
+  ||| The checked or written row (ExprField, ExprRow).
+  envRow : Lookup Nat
+  envParams : TotalMap String ScalarTy
+  envRowsParams : TotalMap String Heading
   ||| The recursion's own rows, as a position of the relation environment.
   envSelf : Lookup Nat
-
-envLayer : Env -> String
-envLayer e = e.term.layer
-
-envAttr : Env -> AttrAt
-envAttr e = e.term.atoms
-
-envOuter : Env -> Lookup Nat
-envOuter e = e.term.outer
-
-envRow : Env -> Lookup Nat
-envRow e = e.term.row
-
-envParams : Env -> TotalMap String ScalarTy
-envParams e = e.term.params
-
-envRowsParams : Env -> TotalMap String Heading
-envRowsParams e = e.term.rowsParams
-
-envAt : Env -> JsonPath
-envAt e = e.term.at
-
-||| The catalogue's types as the term typer asks for them.
-catalogResolver : Catalog -> TypeResolver
-catalogResolver cat = MkTypeResolver (catScalarOf cat) entry fn claims
-  where
-    attrTy : AttributeDesc -> Outcome (String, ScalarTy)
-    attrTy (Desc.Ast.MkAttribute n t) = mapOutcome (\st => (nameText n, st)) (catScalarOf cat t)
-    found : Outcome a -> Lookup a
-    found (Done x) = Found x
-    found _ = Missing
-    entry : String -> Lookup TypeEntry
-    entry n = case lookupMap n (catTypes cat) of
-      Missing => Missing
-      Found (RefinementEntry l i) => Found (RefinementType l i)
-      Found (EnumEntry l o) => Found (EnumType l o)
-      Found (SumEntry l arms) =>
-        found (mapOutcome (SumType l) (outcomeList (\(t, as) => mapOutcome (\fs => (t, fs)) (outcomeList attrTy as)) arms))
-    fn : String -> Lookup FunctionSig
-    fn n = case lookupMap n (catFunctions cat) of
-      Missing => Missing
-      Found (l, MkFn _ params (ReturnsScalar rt) _ _ _) =>
-        found (andThen (outcomeList attrTy params) (\ps => mapOutcome (MkFunctionSig ps . ReturnsScalarTy) (catScalarOf cat rt)))
-      Found (l, MkFn _ params (ReturnsRelation hd _) _ _ _) =>
-        found (andThen (outcomeList attrTy params) (\ps =>
-          mapOutcome (MkFunctionSig ps . ReturnsRows) (headingOf cat (MkQualName (MkSchemaName l) n) (neToList hd))))
-    claims : String -> Lookup (List (String, ScalarTy))
-    claims c = case lookupMap c (catClaims cat) of
-      Missing => Missing
-      Found as => found (outcomeList attrTy as)
-
-||| A program's term faults. A program's row is the checker's (an attribute it lacks is never typed here), and every
-||| leaf a program may not read was refused by the checker at its node, so one reaching the typer is refused as a
-||| construct not lowered.
-programFaults : TermFaults
-programFaults = MkTermFaults (\a => NotImplemented ("an attribute " ++ a ++ " its row lacks"))
-                             (\_ => NotImplemented "a term reading what its program does not hold")
-
-||| A program's environment, as Logical.Typing's TermEnv in a program.
-mkEnv : Catalog -> String -> AttrAt -> Lookup Nat -> Lookup Nat -> TotalMap String ScalarTy -> TotalMap String Heading
-     -> Lookup Nat -> JsonPath -> Env
-mkEnv cat layer atoms o r ps rps self at =
-  MkEnv (MkTermEnv InProgram (catalogResolver cat) programFaults layer atoms o r Missing ps rps at) cat self
+  ||| The declaration being built, where a refusal points.
+  envAt : JsonPath
 
 shiftPos : Nat -> Lookup Nat -> Lookup Nat
 shiftPos k (Found p) = Found (k + p)
@@ -418,7 +368,12 @@ shiftPos _ Missing = Missing
 
 ||| The environment under k more rows pushed onto the row context.
 shiftRows : Nat -> Env -> Env
-shiftRows k e = { term := Typing.shiftRows k e.term } e
+shiftRows k e = { envAttr := attr (envAttr e), envOuter := shiftPos k (envOuter e), envRow := shiftPos k (envRow e) } e
+  where
+    attr : AttrAt -> AttrAt
+    attr (RegionAtoms n b hs) = RegionAtoms n (k + b) hs
+    attr (BindingRow r hs) = BindingRow (k + r) hs
+    attr NoAtoms = NoAtoms
 
 ||| The environment under one more let binding.
 shiftLet : Env -> Env
@@ -426,15 +381,384 @@ shiftLet e = { envSelf := shiftPos 1 (envSelf e) } e
 
 ||| An author's term refused, at the node the environment points at.
 refuse : Env -> RefusalKind -> Outcome a
-refuse env k = Typing.refuse env.term k
+refuse env k = Refused (MkNonEmpty (MkRefusal (InDescription (envAt env)) k) [])
 
 ||| A construct of the author's this builder does not lower yet: refused at its node (GZ0090), never guessed.
 notYet : Env -> String -> Outcome a
-notYet env c = Typing.notYet env.term c
+notYet env c = refuse env (NotImplemented c)
 
 ||| The environment at a node below its own: its refusals point there.
 under : Env -> List JsonSegment -> Env
-under env segs = { term := Typing.under env.term segs } env
+under env segs = { envAt := envAt env ++ segs } env
+
+flatName : Nat -> String -> String
+flatName i a = show i ++ ":" ++ a
+
+-- A term not yet at a type: a literal waits for its context's type.
+-- A literal written without a type, waiting for its context's (a typed literal states its own).
+data UntypedLit = UText String | UInteger Integer | UDecimal String | UBool Bool
+
+data Term : List Heading -> Type where
+  Typed : AnyExpr ctx -> Term ctx
+  Untyped : UntypedLit -> Term ctx
+
+untypedLiteral : UntypedLit -> Literal
+untypedLiteral (UText s) = LitText s
+untypedLiteral (UInteger i) = LitInteger i
+untypedLiteral (UDecimal d) = LitDecimal d
+untypedLiteral (UBool b) = LitBool b
+
+literalOf : ValueDesc -> Literal
+literalOf (ValueText s) = LitText s
+literalOf (ValueInteger (MkIntegerText t _)) = LitInteger (cast t)
+literalOf (ValueDecimal (MkDecimalText t _)) = LitDecimal t
+literalOf (ValueBoolean b) = LitBool b
+literalOf (ValueTyped _ s) = LitTyped s
+
+-- A constant row of a heading: one value per attribute (the checker proved the arity).
+litRowOf : (fs : List Attribute) -> List ValueDesc -> Outcome (LitRow fs)
+litRowOf [] [] = Done LitNil
+litRowOf (_ :: fs) (v :: vs) = mapOutcome (LitCons (literalOf v)) (litRowOf fs vs)
+litRowOf _ _ = ice "a constant row of another arity than its heading"
+
+-- A literal's type where nothing in its context gives one.
+defaultTy : Catalog -> UntypedLit -> ScalarTy
+defaultTy _ (UText _) = TyText
+defaultTy _ (UInteger _) = TyInt8
+defaultTy _ (UDecimal _) = TyNumeric NumericAny
+defaultTy _ (UBool _) = TyBool
+
+termTy : Catalog -> Term ctx -> ScalarTy
+termTy _ (Typed a) = anyTy a
+termTy cat (Untyped v) = defaultTy cat v
+
+isIntegerTy : ScalarTy -> Bool
+isIntegerTy TyInt2 = True
+isIntegerTy TyInt4 = True
+isIntegerTy TyInt8 = True
+isIntegerTy TyNatural = True
+isIntegerTy _ = False
+
+isFractional : ScalarTy -> Bool
+isFractional (TyNumeric _) = True
+isFractional TyFloat4 = True
+isFractional TyFloat8 = True
+isFractional TyMoney = True
+isFractional _ = False
+
+-- Whether a literal written without a type can stand at a type: an integer at a numeric type, a decimal at a
+-- fractional one, a boolean at bool, a text at anything PostgreSQL reads from text (not bool, not a number). A
+-- refinement type's base is its declaration's, so any literal may stand there (the domain's CHECK holds it).
+litFits : UntypedLit -> ScalarTy -> Bool
+litFits _ (TyRefinement _) = True
+litFits (UBool _) TyBool = True
+litFits (UBool _) _ = False
+litFits (UInteger _) t = isIntegerTy t || isFractional t
+litFits (UDecimal _) t = isFractional t
+litFits (UText _) t = not (t == TyBool || isIntegerTy t || isFractional t)
+
+-- The type the terms meet at: the first typed term's a literal fits; with no typed term, the widest literal's default
+-- (a decimal beside integers is numeric). Order-independent for literals.
+unifyTy : Catalog -> List (Term ctx) -> ScalarTy
+unifyTy cat ts = case typed ts of
+    Found t => t
+    Missing => if any isDecimal ts then TyNumeric NumericAny else case ts of
+      [] => TyBool
+      (t :: _) => termTy cat t
+  where
+    typed : List (Term ctx) -> Lookup ScalarTy
+    typed [] = Missing
+    typed (Typed a :: _) = Found (anyTy a)
+    typed (_ :: rest) = typed rest
+    isDecimal : Term ctx -> Bool
+    isDecimal (Untyped (UDecimal _)) = True
+    isDecimal _ = False
+
+termAt : (t : ScalarTy) -> Term ctx -> Outcome (Expr ctx t)
+termAt t (Untyped v) =
+  if litFits v t then Done (ELit t (untypedLiteral v))
+  else ice ("a literal of another kind where " ++ scalarTyKey t ++ " was checked")
+termAt t (Typed a) = case asTyped t a of
+  IsTyped e => Done e
+  NotTyped found => ice ("a term of type " ++ scalarTyKey found ++ " where " ++ scalarTyKey t ++ " was checked")
+
+||| A term at a type its author's context demands: one of another type is refused at the environment's node.
+termFor : Env -> (t : ScalarTy) -> Term ctx -> Outcome (Expr ctx t)
+termFor env t x = let found = termTy (envCat env) x in case x of
+  Untyped v => if litFits v t then termAt t x else refuse env (TypeMismatch t found)
+  Typed a => if anyTy a == t then termAt t x else refuse env (TypeMismatch t found)
+
+termAny : Catalog -> Term ctx -> AnyExpr ctx
+termAny _ (Typed a) = a
+termAny cat (Untyped v) = MkAnyExpr (defaultTy cat v) (ELit (defaultTy cat v) (untypedLiteral v))
+
+argsAt : (ts : List ScalarTy) -> List (Term ctx) -> Outcome (Args ctx ts)
+argsAt [] [] = Done ArgNil
+argsAt (t :: ts) (a :: as) = andThen (termAt t a) (\x => mapOutcome (ArgCons x) (argsAt ts as))
+argsAt _ _ = ice "a function applied to the wrong number of arguments"
+
+cmpOf : CompareOp -> CmpOp
+cmpOf CompareEq = CmpEq
+cmpOf CompareNe = CmpNe
+cmpOf CompareLt = CmpLt
+cmpOf CompareLe = CmpLe
+cmpOf CompareGt = CmpGt
+cmpOf CompareGe = CmpGe
+
+-- `op` applied to two terms at one type.
+compareAtTy : CmpOp -> (t : ScalarTy) -> Term ctx -> Term ctx -> Outcome (Expr ctx TyBool)
+compareAtTy op t l r =
+  let f = FnCompare op t in
+  andThen (argsAt (paramList (scalarSig f)) [l, r]) (\as => case asTyped TyBool (MkAnyExpr _ (EApply f as)) of
+    IsTyped e => Done e
+    NotTyped _ => ice "a comparison not of bool type")
+
+-- `op` applied to two terms at the type they meet at.
+compareAt : Catalog -> CmpOp -> Term ctx -> Term ctx -> Outcome (Expr ctx TyBool)
+compareAt cat op l r = compareAtTy op (unifyTy cat [l, r]) l r
+
+||| Whether PostgreSQL's `=` at a type is value identity (what an equality fact needs): never a float's (-0 = 0), a
+||| refinement type's by its base (Check.Schema's `baseIdentity`, recorded in the catalogue), and not decided for a
+||| range, a vector, a search document, a sum or a set.
+eqIdentity : Catalog -> ScalarTy -> Bool
+eqIdentity _ TyFloat4 = False
+eqIdentity _ TyFloat8 = False
+eqIdentity _ (TyRange _) = False
+eqIdentity _ (TyVector _) = False
+eqIdentity _ (TySearch _) = False
+eqIdentity _ (TySum _) = False
+eqIdentity _ (TySet _) = False
+eqIdentity cat (TyRefinement q) = case lookupMap (qualText q) (catTypes cat) of
+  Found (RefinementEntry _ identity) => identity
+  _ => False
+eqIdentity _ _ = True
+
+isEquality : CmpOp -> Bool
+isEquality CmpEq = True
+isEquality CmpNe = True
+isEquality _ = False
+
+||| The type two operands are compared at: one type (two typed operands of two types are refused), where `=` is
+||| identity for an equality, and where PostgreSQL defines the ordering (Scalar.Registry's `fnDefined`, the one rule);
+||| a literal operand must fit it.
+comparedAt : Env -> CmpOp -> Term ctx -> Term ctx -> Outcome ScalarTy
+comparedAt env op l r = case (l, r) of
+    (Typed a, Typed b) => if anyTy a == anyTy b then decide (anyTy a) else notYet env "a comparison of two types"
+    _ => let t = unifyTy (envCat env) [l, r] in andThen (fits t l) (\_ => andThen (fits t r) (\_ => decide t))
+  where
+    decide : ScalarTy -> Outcome ScalarTy
+    decide t = if isEquality op
+      then (if eqIdentity (envCat env) t then Done t else notYet env "an equality of this type")
+      else (if fnDefined (FnCompare op t) then Done t else notYet env "an ordering of this type")
+    fits : ScalarTy -> Term ctx -> Outcome ()
+    fits t (Untyped v) = if litFits v t then Done () else refuse env (TypeMismatch t (defaultTy (envCat env) v))
+    fits _ (Typed _) = Done ()
+
+fitting : ScalarTy -> UntypedLit -> Outcome Literal
+fitting t v = if litFits v t then Done (untypedLiteral v) else ice ("an in-list value of another kind than " ++ scalarTyKey t)
+
+-- A list element of `in` at the tested term's type: an untyped literal that fits it, or a typed one of that type.
+valueAt : Catalog -> ScalarTy -> ValueDesc -> Outcome Literal
+valueAt cat t (ValueTyped ty s) = andThen (scalarOf cat ty) (\u =>
+  if u == t then Done (LitTyped s) else ice ("an in-list value of type " ++ scalarTyKey u ++ " beside " ++ scalarTyKey t))
+valueAt _ t (ValueText x) = fitting t (UText x)
+valueAt _ t (ValueInteger (MkIntegerText x _)) = fitting t (UInteger (cast x))
+valueAt _ t (ValueDecimal (MkDecimalText x _)) = fitting t (UDecimal x)
+valueAt _ t (ValueBoolean b) = fitting t (UBool b)
+
+-- The attribute of a row of the context, by name.
+colAt : (ctx : List Heading) -> Nat -> String -> Outcome (AnyExpr ctx)
+colAt ctx row a = case lookupRow ctx row of
+  RowMissing => ice ("row " ++ show row ++ " is outside the row context")
+  RowFound h r => case lookupColNamed h a of
+    ColFound t c => Done (MkAnyExpr t (ECol r c))
+    ColMissing => ice ("attribute " ++ a ++ " is not in " ++ qualText (relation h))
+
+||| Whether atom i of a rule holds attribute a: refused at the term's node when the rule has no atom i, or its atom
+||| lacks the attribute.
+atomAttr : Env -> List Heading -> Nat -> String -> Outcome ()
+atomAttr env hs i a = case indexList i hs of
+  Missing => notYet env "an attribute of an atom the rule does not hold"
+  Found h => if elem a (map attributeName (attributes h)) then Done ()
+             else refuse env (UnknownAttribute (relation h) a NoNearest)
+
+attrRef : Env -> (ctx : List Heading) -> Nat -> String -> Outcome (AnyExpr ctx)
+attrRef env ctx i a = case envAttr env of
+  RegionAtoms n b hs => andThen (atomAttr env hs i a) (\_ => colAt ctx (b + minus (minus n i) 1) a)
+  BindingRow row hs => andThen (atomAttr env hs i a) (\_ => colAt ctx row (flatName i a))
+  NoAtoms => ice ("attribute " ++ a ++ " outside a rule")
+
+claimTy : Catalog -> String -> String -> Outcome ScalarTy
+claimTy cat c a = case lookupMap c (catClaims cat) of
+  Missing => ice ("claims " ++ c ++ " are not in the catalogue")
+  Found as => case filter (\(Desc.Ast.MkAttribute n _) => nameText n == a) as of
+    (Desc.Ast.MkAttribute _ t :: _) => scalarOf cat t
+    [] => ice ("claims " ++ c ++ " hold no attribute " ++ a)
+
+sumArmAttrs : Catalog -> ScalarTy -> String -> Outcome (List AttributeDesc)
+sumArmAttrs cat (TySum q) tag = andThen (typeEntry cat (qualText q)) (\te => case te of
+  SumEntry _ arms => case filter (\(t, _) => t == tag) arms of
+    ((_, as) :: _) => Done as
+    [] => ice ("sum " ++ qualText q ++ " has no tag " ++ tag)
+  _ => ice (qualText q ++ " is not a sum type"))
+sumArmAttrs _ t _ = ice ("a sum operation on a term of type " ++ scalarTyKey t)
+
+attrTyIn : Catalog -> List AttributeDesc -> String -> Outcome ScalarTy
+attrTyIn cat as a = case filter (\(Desc.Ast.MkAttribute n _) => nameText n == a) as of
+  (Desc.Ast.MkAttribute _ t :: _) => scalarOf cat t
+  [] => ice ("no attribute " ++ a)
+
+fnOf : Catalog -> String -> Outcome FnDesc
+fnOf cat n = mapOutcome snd (lookupOr ("function " ++ n ++ " is not in the catalogue") (lookupMap n (catFunctions cat)))
+
+-- The argument types a compute is resolved at: a typed argument's own; a literal's, the first typed sibling's type it
+-- fits, else its default (so `substring(text, 1, 3)` resolves at text, int8, int8).
+argTypes : Catalog -> List (Term ctx) -> List ScalarTy
+argTypes cat ts = map one ts
+  where
+    sibling : UntypedLit -> List (Term ctx) -> Lookup ScalarTy
+    sibling _ [] = Missing
+    sibling v (Typed a :: rest) = if litFits v (anyTy a) then Found (anyTy a) else sibling v rest
+    sibling v (_ :: rest) = sibling v rest
+    one : Term ctx -> ScalarTy
+    one (Typed a) = anyTy a
+    one (Untyped v) = case sibling v ts of
+      Found t => t
+      Missing => defaultTy cat v
+
+armsAt : (t : ScalarTy) -> List (String, Term ctx) -> Outcome (List (CaseArm ctx t))
+armsAt _ [] = Done []
+armsAt t ((tag, v) :: rest) = andThen (termAt t v) (\e => mapOutcome (MkCaseArm tag e ::) (armsAt t rest))
+
+||| Named arguments at their declared parameters' types.
+typedNamed : Catalog -> List AttributeDesc -> List (String, Term ctx) -> Outcome (NamedArgs ctx)
+typedNamed _ _ [] = Done NamedNil
+typedNamed cat ps ((n, v) :: rest) = andThen (attrTyIn cat ps n) (\t =>
+  andThen (termAt t v) (\e => mapOutcome (NamedCons n t e) (typedNamed cat ps rest)))
+
+mutual
+  ||| A Desc term in a row context, at its own type (a literal stays untyped until its context types it).
+  inferTerm : Env -> (ctx : List Heading) -> ExprDesc -> Outcome (Term ctx)
+  inferTerm env ctx (ExprAttribute i a) = mapOutcome Typed (attrRef env ctx i (nameText a))
+  inferTerm env ctx (ExprOuter a) = case envOuter env of
+    Found row => mapOutcome Typed (colAt ctx row (nameText a))
+    Missing => ice "a parent attribute outside a nested relation"
+  inferTerm env ctx (ExprParam n) = case lookupMap (nameText n) (envParams env) of
+    Found t => Done (Typed (MkAnyExpr t (EParam (nameText n) t)))
+    Missing => case lookupMap (nameText n) (envRowsParams env) of
+      Found _ => notYet env "a relation or pattern parameter as a term"
+      Missing => refuse env (UnknownDeclaration DeclQuery (nameText n) NoNearest)
+  inferTerm env ctx (ExprClaim c a) =
+    mapOutcome (\t => Typed (MkAnyExpr t (EClaim (nameText c) (nameText a) t))) (claimTy (envCat env) (nameText c) (nameText a))
+  inferTerm env ctx (ExprField a) = rowAttr env ctx (nameText a)
+  inferTerm env ctx (ExprRow a) = rowAttr env ctx (nameText a)
+  inferTerm env ctx (ExprLiteral (ValueTyped t s)) =
+    mapOutcome (\ty => Typed (MkAnyExpr ty (ELit ty (LitTyped s)))) (scalarOf (envCat env) t)
+  inferTerm env ctx (ExprLiteral (ValueText s)) = Done (Untyped (UText s))
+  inferTerm env ctx (ExprLiteral (ValueInteger (MkIntegerText t _))) = Done (Untyped (UInteger (cast t)))
+  inferTerm env ctx (ExprLiteral (ValueDecimal (MkDecimalText d _))) = Done (Untyped (UDecimal d))
+  inferTerm env ctx (ExprLiteral (ValueBoolean b)) = Done (Untyped (UBool b))
+  inferTerm _ _ ExprTransactionTime = Done (Typed (MkAnyExpr TyTimestamp ETransactionTime))
+  inferTerm env ctx (ExprCompute fn args) = andThen (inferList env ctx args) (\ts =>
+    case resolveCompute fn (argTypes (envCat env) ts) of
+      Missing => ice ("compute " ++ computeFnText fn ++ " has no signature at its argument types")
+      Found f => mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) ts))
+  inferTerm env ctx (ExprCompare op l r) =
+    andThen (both (inferTerm (under env [AtKey "left"]) ctx l) (inferTerm (under env [AtKey "right"]) ctx r)) (\(l', r') =>
+      andThen (comparedAt env (cmpOf op) l' r') (\t => mapOutcome (Typed . MkAnyExpr TyBool) (compareAtTy (cmpOf op) t l' r')))
+  inferTerm env ctx (ExprAnd (MkNonEmpty x xs)) =
+    let at = under env [AtKey "args"] in
+    mapOutcome (\(x', xs') => Typed (MkAnyExpr TyBool (EAnd x' xs'))) (both (boolTerm (under at [AtIndex 0]) ctx x) (boolList at 1 ctx xs))
+  inferTerm env ctx (ExprOr (MkNonEmpty x xs)) =
+    let at = under env [AtKey "args"] in
+    mapOutcome (\(x', xs') => Typed (MkAnyExpr TyBool (EOr x' xs'))) (both (boolTerm (under at [AtIndex 0]) ctx x) (boolList at 1 ctx xs))
+  inferTerm env ctx (ExprNot x) = mapOutcome (\x' => Typed (MkAnyExpr TyBool (ENot x'))) (boolTerm (under env [AtKey "arg"]) ctx x)
+  inferTerm env ctx (ExprCond p a b) =
+    andThen (both (boolTerm (under env [AtKey "pred"]) ctx p) (both (inferTerm (under env [AtKey "whenTrue"]) ctx a) (inferTerm (under env [AtKey "whenFalse"]) ctx b))) (\(p', a', b') =>
+      let t = unifyTy (envCat env) [a', b'] in
+      andThen (termAt t a') (\x => mapOutcome (\y => Typed (MkAnyExpr t (ECond p' x y))) (termAt t b')))
+  inferTerm env ctx (ExprBetween x lo hi) =
+    andThen (both (inferTerm env ctx x) (both (inferTerm env ctx lo) (inferTerm env ctx hi))) (\(x', lo', hi') =>
+      let t = unifyTy (envCat env) [x', lo', hi'] in
+      andThen (compareAtTy CmpGe t x' lo') (\a =>
+        mapOutcome (\b => Typed (MkAnyExpr TyBool (EAnd a [b]))) (compareAtTy CmpLe t x' hi')))
+  inferTerm env ctx (ExprIn x (MkNonEmpty v vs)) = andThen (inferTerm env ctx x) (\x' =>
+    let t = termTy (envCat env) x' in
+    andThen (termAt t x') (\e => andThen (valueAt (envCat env) t v) (\l =>
+      mapOutcome (\ls => Typed (MkAnyExpr TyBool (EIn e l ls))) (outcomeList (valueAt (envCat env) t) vs))))
+  inferTerm env ctx (ExprCast to x) = andThen (both (inferTerm env ctx x) (scalarOf (envCat env) to)) (\(x', target) =>
+    let f = FnCast (termTy (envCat env) x') target in
+    mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) [x']))
+  inferTerm env ctx (ExprCall fn args) = andThen (both (fnOf (envCat env) (nameText fn)) (inferNamed env ctx args)) (\(fd, raw) =>
+    case fd of
+      MkFn _ params (ReturnsScalar rt) _ _ _ => andThen (scalarOf (envCat env) rt) (\t =>
+        mapOutcome (\as => Typed (MkAnyExpr t (ECall (nameText fn) t as))) (typedNamed (envCat env) params raw))
+      _ => ice ("function " ++ nameText fn ++ " returns rows, read as a scalar"))
+  inferTerm env ctx (ExprSumTag x) = andThen (inferTerm env ctx x) (\x' => case termTy (envCat env) x' of
+    TySum q => mapOutcome (\e => Typed (MkAnyExpr TyText (ESumTag TyText e))) (termAt (TySum q) x')
+    t => ice ("the tag of a term of type " ++ scalarTyKey t))
+  inferTerm env ctx (ExprSumAttribute x tag a) = andThen (inferTerm env ctx x) (\x' =>
+    let st = termTy (envCat env) x' in
+    andThen (sumArmAttrs (envCat env) st (nameText tag)) (\as => andThen (attrTyIn (envCat env) as (nameText a)) (\t =>
+      mapOutcome (\e => Typed (MkAnyExpr t (ESumField e (nameText tag) (nameText a) t))) (termAt st x'))))
+  inferTerm env ctx (ExprSumMake s tag args) = andThen (both (sumQual (envCat env) (nameText s)) (inferNamed env ctx args)) (\(q, raw) =>
+    andThen (sumArmAttrs (envCat env) (TySum q) (nameText tag)) (\as =>
+      mapOutcome (\na => Typed (MkAnyExpr (TySum q) (ESumMake (TySum q) (nameText tag) na))) (typedNamed (envCat env) as raw)))
+  inferTerm env ctx (ExprCases x (MkNonEmpty a as)) = andThen (both (inferTerm env ctx x) (both (armTerm env ctx a) (armTerms env ctx as))) (\(x', arm0, arms0) =>
+    let arms = arm0 :: arms0 in
+    let st = termTy (envCat env) x' in
+    andThen (termAt st x') (\subject =>
+      let t = unifyTy (envCat env) (map snd arms) in
+      andThen (armsAt t arms) (\arms' => case arms' of
+        (first :: rest) => Done (Typed (MkAnyExpr t (ECases subject first rest)))
+        [] => ice "a case analysis with no arm")))
+  inferTerm env _ (ExprSemijoin _ _) = notYet env "a semijoin inside a scalar term (only a conjunct is lowered)"
+  inferTerm env _ (ExprAntijoin _ _) = notYet env "an antijoin inside a scalar term (only a conjunct is lowered)"
+  inferTerm env _ (ExprConstantAt r _ _) = notYet env ("a constant lookup in " ++ nameText r)
+  inferTerm env _ (ExprConstantHas r _) = notYet env ("a constant membership in " ++ nameText r)
+  inferTerm _ _ ExprValue = ice "a checked value outside a refinement's check"
+  inferTerm _ _ (ExprInput _) = ice "a flow input in a program"
+  inferTerm _ _ (ExprOutput _) = ice "a flow output in a program"
+  inferTerm _ _ ExprElement = ice "a flow element in a program"
+  inferTerm _ _ (ExprElementAttribute _) = ice "a flow element in a program"
+
+  rowAttr : Env -> (ctx : List Heading) -> String -> Outcome (Term ctx)
+  rowAttr env ctx a = case envRow env of
+    Found row => mapOutcome Typed (colAt ctx row a)
+    Missing => ice ("attribute " ++ a ++ " of a row outside a guard or policy")
+
+  inferList : Env -> (ctx : List Heading) -> List ExprDesc -> Outcome (List (Term ctx))
+  inferList _ _ [] = Done []
+  inferList env ctx (x :: xs) = mapOutcome (\(x', xs') => x' :: xs') (both (inferTerm env ctx x) (inferList env ctx xs))
+
+  boolTerm : Env -> (ctx : List Heading) -> ExprDesc -> Outcome (Expr ctx TyBool)
+  boolTerm env ctx x = andThen (inferTerm env ctx x) (termFor env TyBool)
+
+  ||| Predicates at positions j, j + 1, ... below a node.
+  boolList : Env -> Nat -> (ctx : List Heading) -> List ExprDesc -> Outcome (List (Expr ctx TyBool))
+  boolList _ _ _ [] = Done []
+  boolList env j ctx (x :: xs) =
+    mapOutcome (\(x', xs') => x' :: xs') (both (boolTerm (under env [AtIndex j]) ctx x) (boolList env (S j) ctx xs))
+
+  inferNamed : Env -> (ctx : List Heading) -> List ArgumentDesc -> Outcome (List (String, Term ctx))
+  inferNamed _ _ [] = Done []
+  inferNamed env ctx (MkArgument n v :: rest) =
+    mapOutcome (\(v', rest') => (nameText n, v') :: rest') (both (inferTerm env ctx v) (inferNamed env ctx rest))
+
+  armTerm : Env -> (ctx : List Heading) -> CaseArmDesc -> Outcome (String, Term ctx)
+  armTerm env ctx (MkCaseArm tag v) = mapOutcome (\v' => (nameText tag, v')) (inferTerm env ctx v)
+
+  armTerms : Env -> (ctx : List Heading) -> List CaseArmDesc -> Outcome (List (String, Term ctx))
+  armTerms _ _ [] = Done []
+  armTerms env ctx (a :: rest) = mapOutcome (\(a', rest') => a' :: rest') (both (armTerm env ctx a) (armTerms env ctx rest))
+
+-- `namedArgs` for atoms' arguments (a call's): inferred, then typed at the parameters.
+namedArgs : Env -> (ctx : List Heading) -> List AttributeDesc -> List ArgumentDesc -> Outcome (NamedArgs ctx)
+namedArgs env ctx ps args = andThen (inferNamed env ctx args) (typedNamed (envCat env) ps)
+
+||| A Desc term at a demanded type, refused at its node when it has another.
+checkTerm : Env -> (ctx : List Heading) -> (t : ScalarTy) -> ExprDesc -> Outcome (Expr ctx t)
+checkTerm env ctx t x = andThen (inferTerm env ctx x) (termFor env t)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Rules: match regions
@@ -476,16 +800,11 @@ atomOf env renv _ SourceSelf = case envSelf env of
     RowFound h (MkRowIx q prf) => Done (MkSomeAtom h (AtomLet h (MkLetIx q prf)))
     RowMissing => ice "a recursion's own rows outside the relation environment"
   Missing => ice "a recursion's own rows outside a recursive relation"
-atomOf env _ cenv (SourceCall fn args) = case lookupMap (nameText fn) (catFunctions (envCat env)) of
-  Missing => ice ("function " ++ nameText fn ++ " is not in the catalogue")
-  Found (_, MkFn _ params (ReturnsRelation hd _) _ _ _) =>
+atomOf env _ cenv (SourceCall fn args) = andThen (fnOf (envCat env) (nameText fn)) (\fd => case fd of
+  MkFn _ params (ReturnsRelation hd _) _ _ _ =>
     andThen (headingOf (envCat env) (MkQualName (MkSchemaName (envLayer env)) (nameText fn)) (neToList hd)) (\h =>
-      andThen (outcomeList typedParam params) (\ps =>
-        mapOutcome (\as => MkSomeAtom h (AtomCall (nameText fn) h as)) (namedArgs env.term cenv ps args)))
-  Found _ => ice ("function " ++ nameText fn ++ " returns a scalar, read as rows")
-  where
-    typedParam : AttributeDesc -> Outcome (String, ScalarTy)
-    typedParam (Desc.Ast.MkAttribute n t) = mapOutcome (\st => (nameText n, st)) (catScalarOf (envCat env) t)
+      mapOutcome (\as => MkSomeAtom h (AtomCall (nameText fn) h as)) (namedArgs env cenv params args))
+  _ => ice ("function " ++ nameText fn ++ " returns a scalar, read as rows"))
 atomOf env _ _ (SourceQuery n _) = notYet env ("the named query " ++ nameText n ++ " read as an atom")
 
 buildAtoms : Env -> (renv : List Heading) -> (cenv : List Heading) -> List AtomDesc -> Outcome (SomeAtoms renv cenv)
@@ -503,11 +822,11 @@ bindingConjuncts : Env -> (out : List Heading) -> List AtomDesc -> Outcome (List
 bindingConjuncts env out ds = go Z ds
   where
     one : Env -> Nat -> String -> ExprDesc -> Outcome (Expr out TyBool)
-    one at i a v = andThen (both (attrRef at.term out i a) (inferRaw (under at [AtKey "value"]).term out v)) (\(lhs, rhs) =>
+    one at i a v = andThen (both (attrRef at out i a) (inferTerm (under at [AtKey "value"]) out v)) (\(lhs, rhs) =>
       let bound = case rhs of
-                    Typed b => if anyTy b == anyTy lhs then comparedAt at.term CmpEq (Typed lhs) rhs
+                    Typed b => if anyTy b == anyTy lhs then comparedAt at CmpEq (Typed lhs) rhs
                                else notYet at "a binding of two types"
-                    Untyped _ => comparedAt at.term CmpEq (Typed lhs) rhs in
+                    Untyped _ => comparedAt at CmpEq (Typed lhs) rhs in
       andThen bound (\t => compareAtTy CmpEq t (Typed lhs) rhs))
     binds : Nat -> Nat -> List BindingDesc -> Outcome (List (Expr out TyBool))
     binds _ _ [] = Done []
@@ -531,7 +850,7 @@ classify (j, e) = Plain j e
 plains : Env -> (Nat -> List JsonSegment) -> (out : List Heading) -> List Conjunct -> Outcome (List (Expr out TyBool))
 plains _ _ _ [] = Done []
 plains env node out (Plain j e :: rest) =
-  mapOutcome (\(x, xs) => x :: xs) (both (boolTerm (under env (node j)).term out e) (plains env node out rest))
+  mapOutcome (\(x, xs) => x :: xs) (both (boolTerm (under env (node j)) out e) (plains env node out rest))
 plains env node out (_ :: rest) = plains env node out rest
 
 correlateds : List Conjunct -> List (Bool, SourceDesc, List BindingDesc)
@@ -583,9 +902,9 @@ headItems env out j (MkProjected n h :: rest) = mapOutcome (\(i, is) => i :: is)
     at : Env
     at = under env [AtKey "projection", AtIndex j, AtKey "head"]
     item : HeadDesc -> Outcome (HeadItem out)
-    item (HeadTerm v) = mapOutcome (KeyItem (nameText n) . termAny env.term.resolver) (inferRaw (under at [AtKey "value"]).term out v)
+    item (HeadTerm v) = mapOutcome (KeyItem (nameText n) . termAny (envCat env)) (inferTerm (under at [AtKey "value"]) out v)
     item HeadCount = Done (CountItem (nameText n))
-    item (HeadAggregate fn a) = mapOutcome (AggItem (nameText n) fn . termAny env.term.resolver) (inferRaw (under at [AtKey "arg"]).term out a)
+    item (HeadAggregate fn a) = mapOutcome (AggItem (nameText n) fn . termAny (envCat env)) (inferTerm (under at [AtKey "arg"]) out a)
 
 itemField : HeadItem ctx -> Attribute
 itemField (KeyItem n a) = MkAttribute n (anyTy a)
@@ -654,7 +973,7 @@ correlate envB renv cenv b cur (semi, src, bs) =
     binds : Env -> (out : List Heading) -> List BindingDesc -> Outcome (List (Expr out TyBool))
     binds _ _ [] = Done []
     binds e out (MkBinding at v :: rest) = andThen (colAt out 0 (nameText at)) (\lhs =>
-      andThen (inferRaw e.term out v) (\rhs => andThen (compareAt e.term.resolver CmpEq (Typed lhs) rhs) (\eq =>
+      andThen (inferTerm e out v) (\rhs => andThen (compareAt (envCat e) CmpEq (Typed lhs) rhs) (\eq =>
         mapOutcome (eq ::) (binds e out rest))))
 
 correlateAll : Env -> (renv : List Heading) -> (cenv : List Heading) -> (b : Heading) -> Rel renv cenv b
@@ -670,7 +989,7 @@ buildRule env renv cenv target (MkRule ads selection projection) sb =
   andThen (buildAtoms env renv cenv ads) (\(MkSomeAtoms out atoms) =>
     let n = atomsCount atoms
         hs = reverse (atomHeadings out n)
-        envR = { term.atoms := RegionAtoms n 0 hs } (shiftRows n env)
+        envR = { envAttr := RegionAtoms n 0 hs } (shiftRows n env)
         conj = map classify (indexed selection) in
     andThen (both (bindingConjuncts envR out ads) (plains envR (\j => [AtKey "selection", AtIndex j]) out conj)) (\(bs, ps) =>
       case correlateds conj of
@@ -678,7 +997,7 @@ buildRule env renv cenv target (MkRule ads selection projection) sb =
         corr => andThen (flatHeading out n) (\b =>
           andThen (projFrom (attributes b) (flatNamed out n)) (\pb =>
             let cur0 = mkJoin b atoms (bs ++ ps) pb BagHead
-                envB = { term.atoms := BindingRow 0 hs } (shiftRows 1 env) in
+                envB = { envAttr := BindingRow 0 hs } (shiftRows 1 env) in
             andThen (correlateAll envB renv cenv b cur0 corr) (\cur =>
               let envF = shiftLet envB
                   single = AtomsSnoc AtomsNil (AtomLet b (MkLetIx 0 Refl)) in
@@ -710,12 +1029,11 @@ buildRule env renv cenv target (MkRule ads selection projection) sb =
 -- Relation expressions: nested-relational normal form
 ------------------------------------------------------------------------------------------------------------------------
 
-||| A read's paging: none, or a page form. A page's key is its root's ResultOrder (the order its rows leave the
-||| database in), stated once on the root's NestedPlan, so the page and the result can never order differently.
+||| A read's paging: none, or a page form over its stated order.
 public export
 data PageSpec : Type where
   Unpaged : PageSpec
-  Paged : PageForm -> PageSpec
+  Paged : List (Nat, Logical.Rel.Direction) -> PageForm -> PageSpec
 
 ||| A nested plan with its result type.
 public export
@@ -776,26 +1094,6 @@ orderByOf h cols = case keys cols of
       (ColFound t c, Found ks) => Found (MkOrderKey (MkAnyExpr t (ECol (MkRowIx Z Refl) c)) d :: ks)
       _ => Missing
 
-||| The order a read's result leaves the database in, as an OrderBy over its heading: its declared columns, or (ByResultKey)
-||| every attribute ascending, the canonical result order. The one source of a result's ORDER BY: RelTake reads it, and
-||| the planner orders a ByResultKey root by it.
-export
-resultOrderBy : (h : Heading) -> ResultOrder -> Outcome (OrderBy (h :: cenv))
-resultOrderBy h (ByColumns cs) = orderByOf h cs
-resultOrderBy h ByResultKey = orderByOf h (allAscending h)
-
-||| A read's root as it leaves the database: ordered by its result order (resultOrderBy), unless it already is one
-||| order and limit (an ordered, taken or nearest read). Every NestedPlan root a read or a read-back holds is built
-||| so; the planner drops the ORDER BY of a root it proves holds at most one row (Opt.Rules).
-export
-orderedRoot : {h : Heading} -> ResultOrder -> Rel [] [] h -> Outcome (Rel [] [] h)
-orderedRoot _ r@(OrderLimit _ _ _ _ _) = Done r
-orderedRoot o r = mapOutcome (\ob => mkOrderLimit ExactOrder r ob Unlimited) (resultOrderBy h o)
-
--- A read's shape with its root ordered as it leaves the database.
-orderedShape : Shaped [] [] -> Outcome (Shaped [] [])
-orderedShape sh = mapOutcome (\r => { shRel := r } sh) (orderedRoot (shOrder sh) (shRel sh))
-
 -- A count: an int8 literal, or an int8 parameter (the checker types a count's parameter int8).
 countOf : Env -> CountDesc -> Outcome (Expr cenv TyInt8)
 countOf _ (CountLiteral n) = Done (ELit TyInt8 (LitInteger (safeInteger n)))
@@ -843,7 +1141,7 @@ mutual
           _ => ice "a recursive relation's arms at another heading")))
   buildRelExpr env renv cenv target (RelNest input nm card child) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
-      let envC = { term.outer := Found 0, term.atoms := NoAtoms, term.row := shiftPos 1 (envRow env) } (under env [AtKey "child"])
+      let envC = { envOuter := Found 0, envAttr := NoAtoms, envRow := shiftPos 1 (envRow env) } (under env [AtKey "child"])
           q = MkQualName (MkSchemaName (envLayer env)) (qualText (relation (shHeading sh)) ++ "." ++ nameText nm) in
       mapOutcome (\c => { shChildren := shChildren sh ++ [(nameText nm, card, toPlan c)] } sh)
         (buildRelExpr envC renv (shHeading sh :: cenv) (Inferred q) child))
@@ -854,9 +1152,12 @@ mutual
           (orderByOf {cenv = cenv} (shHeading sh) cols)))
   buildRelExpr env renv cenv target (RelTake input count) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
+      let cols = case shOrder sh of
+                   ByColumns cs => cs
+                   ByResultKey => allAscending (shHeading sh) in
       andThen (countOf {cenv = cenv} env count) (\n =>
         mapOutcome (\o => { shRel := mkOrderLimit ExactOrder (shRel sh) o (LimitTo n) } sh)
-          (resultOrderBy {cenv = cenv} (shHeading sh) (shOrder sh))))
+          (orderByOf {cenv = cenv} (shHeading sh) cols)))
   buildRelExpr env renv cenv target (RelNearest input by count) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
       andThen (orderCols (shHeading sh) [MkOrdering by Ascending]) (\cols =>
@@ -865,7 +1166,7 @@ mutual
             (orderByOf {cenv = cenv} (shHeading sh) cols))))
   buildRelExpr env renv cenv target (RelPage input by form) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
-      mapOutcome (\cols => { shOrder := ByColumns cols, shPage := Paged form } sh)
+      mapOutcome (\cols => { shOrder := ByColumns cols, shPage := Paged cols form } sh)
         (orderCols (shHeading sh) (neToList by)))
 
   headingFor : Env -> Target -> NonEmpty AttributeDesc -> Outcome Heading
@@ -888,7 +1189,7 @@ andConjuncts e = [e]
 ||| conjuncts a region with no atom, each semijoin or antijoin conjunct a dependent join.
 buildRowPred : Env -> (hd : Heading) -> ExprDesc -> Outcome RowPred
 buildRowPred env hd e =
-  let env0 = { term.row := Found 0, term.atoms := NoAtoms, term.outer := Missing } env
+  let env0 = { envRow := Found 0, envAttr := NoAtoms, envOuter := Missing } env
       conj = map classify (indexed (andConjuncts e)) in
   andThen (plains env0 (\_ => []) [hd] conj) (\ps =>
     let cur0 = mkJoin (truthHeading (envLayer env)) AtomsNil ps ProjNil SetHead in
@@ -994,10 +1295,10 @@ traverseProgramRels f (WriteLogical w) =
 
 paramEnv : Catalog -> String -> JsonPath -> List ParamDesc -> Outcome Env
 paramEnv cat layer at ps = andThen (both (outcomeList scalar ps) (outcomeList rows ps)) (\(ss, rs) =>
-  Done (mkEnv cat layer NoAtoms Missing Missing (mapFromList (concat ss)) (mapFromList (concat rs)) Missing at))
+  Done (MkEnv cat layer NoAtoms Missing Missing (mapFromList (concat ss)) (mapFromList (concat rs)) Missing at))
   where
     scalar : ParamDesc -> Outcome (List (String, ScalarTy))
-    scalar (MkParam n (ParamScalar t)) = mapOutcome (\ty => [(nameText n, ty)]) (catScalarOf cat t)
+    scalar (MkParam n (ParamScalar t)) = mapOutcome (\ty => [(nameText n, ty)]) (scalarOf cat t)
     scalar (MkParam n ParamPattern) = Done [(nameText n, TyText)]
     scalar _ = Done []
     rows : ParamDesc -> Outcome (List (String, Heading))
@@ -1028,7 +1329,7 @@ buildQuery : Catalog -> DeclPath -> JsonPath -> QueryDesc -> Outcome ReadIR
 buildQuery cat p at (MkQuery n card params body) = andThen (paramEnv cat (layerOf p) at params) (\env =>
   mapOutcome (\sh => case toPlan sh of
       MkSomePlan ty plan => MkReadIR p at card (paramSpecs env params) ty plan (shPage sh))
-    (andThen (buildRelExpr (under env [AtKey "body"]) [] [] (Inferred (MkQualName (MkSchemaName (layerOf p)) (nameText n))) body) orderedShape))
+    (buildRelExpr (under env [AtKey "body"]) [] [] (Inferred (MkQualName (MkSchemaName (layerOf p)) (nameText n))) body))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Update programs
@@ -1082,27 +1383,8 @@ buildChange env (MkChange op rel tuples guards) =
 
 -- Changes in statement order: inserts and puts with every relation before the relations that include it, then
 -- updates, then deletes with every relation after the relations that include it.
-||| Every relation an inclusion dependency the checker admitted makes wait for another (its child for its parent): a
-||| native one's (resolvedInclusions) and a set-wise one's, a selected side's included (setWiseInclusions), by name.
-||| Read off the checked schema, never off the description's constraints.
-export
-record InclusionOrder where
-  constructor MkInclusionOrder
-  waitsForOf : List (String, String)
-
-||| Each (child, parent) of the order: the child's changes wait for the parent's.
-export
-waitsFor : InclusionOrder -> List (String, String)
-waitsFor = (.waitsForOf)
-
-export
-inclusionOrderOf : CheckedSchema -> InclusionOrder
-inclusionOrderOf cs =
-  MkInclusionOrder (map (\i => (qualText i.child, qualText i.parent)) (resolvedInclusions cs)
-                    ++ map (\i => (qualText i.child, qualText i.parent)) (setWiseInclusions cs))
-
-orderChanges : InclusionOrder -> List Change -> List Change
-orderChanges (MkInclusionOrder incl) cs =
+orderChanges : List (String, String) -> List Change -> List Change
+orderChanges incl cs =
   let writes = filter isWrite cs
       updates = filter isUpdate cs
       deletes = filter isDelete cs in
@@ -1134,11 +1416,11 @@ orderChanges (MkInclusionOrder incl) cs =
       (_, []) => rest
 
 export
-buildWrite : Catalog -> InclusionOrder -> DeclPath -> JsonPath -> UpdateProgramDesc -> Outcome WriteIR
-buildWrite cat order p at (MkUpdateProgram _ mode params (MkNonEmpty c cs) reads _) = andThen (paramEnv cat (layerOf p) at params) (\env =>
+buildWrite : Catalog -> DeclPath -> JsonPath -> UpdateProgramDesc -> Outcome WriteIR
+buildWrite cat p at (MkUpdateProgram _ mode params (MkNonEmpty c cs) reads _) = andThen (paramEnv cat (layerOf p) at params) (\env =>
   andThen (gatherAll (buildChange env) (c :: cs)) (\changes =>
     andThen (gatherAll (readBack env) reads) (\rbs =>
-      let strata = map (\x => MkStratum x []) (orderChanges order changes)
+      let strata = map (\x => MkStratum x []) (orderChanges (catInclusions cat) changes)
           md = case mode of
                  ModeCall => CallMode
                  ModeLoad => LoadMode in
@@ -1147,8 +1429,7 @@ buildWrite cat order p at (MkUpdateProgram _ mode params (MkNonEmpty c cs) reads
     readBack : Env -> ReadBackDesc -> Outcome ReadBack
     readBack env (MkReadBack n body) =
       mapOutcome (\sh => case toPlan sh of MkSomePlan ty plan => MkReadBack (nameText n) ty plan)
-        (andThen (buildRelExpr (under env [AtKey "body"]) [] [] (Inferred (MkQualName (MkSchemaName (layerOf p)) (nameText n))) body)
-                 orderedShape)
+        (buildRelExpr (under env [AtKey "body"]) [] [] (Inferred (MkQualName (MkSchemaName (layerOf p)) (nameText n))) body)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Policies and relations
@@ -1179,7 +1460,7 @@ record BuiltPolicy where
 buildPolicy : Catalog -> String -> JsonPath -> PolicyDesc -> Outcome BuiltPolicy
 buildPolicy cat layer at (MkPolicy pr rel rule) =
   andThen (relRefOf cat (nameText rel)) (\(MkSomeRef h _) =>
-    let env = mkEnv cat layer NoAtoms Missing Missing emptyMap emptyMap Missing at
+    let env = MkEnv cat layer NoAtoms Missing Missing emptyMap emptyMap Missing at
         rows : PolicyTuplesDesc -> Outcome PolicyRows
         rows PolicyAll = Done AllRows
         rows (PolicyWhere e) = mapOutcome RowsWhere (buildRowPred env h e)
@@ -1193,8 +1474,7 @@ buildPolicy cat layer at (MkPolicy pr rel rule) =
 ||| A relation's definition: written rows (its write mode), or a query over other relations.
 public export
 data Definition : Heading -> Type where
-  ||| Written rows, and the columns PostgreSQL computes from each written row.
-  Extensional : WriteMode -> ComputedColumns h -> Positioning h -> Definition h
+  Extensional : WriteMode -> Definition h
   Intensional : Rel [] [] h -> Definition h
 
 ||| One relation of the installation, base or derived: one record.
@@ -1219,102 +1499,21 @@ tuplesByRelation cs = foldl (\m, t => insertWithMap (++) (qualText t.tupleRel) [
 buildTuple : Catalog -> (h : Heading) -> ResolvedTuple -> Outcome (TupleCheck h)
 buildTuple cat h t =
   let at = t.tupleAt ++ [AtKey "rule", AtKey "predicate"]
-      env = mkEnv cat (schemaText (schema (relation h))) NoAtoms Missing (Found 0) emptyMap emptyMap Missing at in
-  andThen (typeTerm env.term [h] TyBool t.tuplePredicate) (\p => case tupleCheck t.tuplePath t.tupleAt p of
+      env = MkEnv cat (schemaText (schema (relation h))) NoAtoms Missing (Found 0) emptyMap emptyMap Missing at in
+  andThen (checkTerm env [h] TyBool t.tuplePredicate) (\p => case tupleCheck t.tuplePath t.tupleAt p of
     Right c => Done c
     Left why => Refused (MkNonEmpty (MkRefusal (InDescription at) (TupleNotRowLocal t.tuplePath.declName why)) []))
 
-||| The schema's admitted computed attributes, by the qualified name of their relation, each with its attribute's name.
-computedByRelation : CheckedSchema -> TotalMap String (List (String, ComputedAttribute))
-computedByRelation cs =
-  foldl (\m, ((q, a), c) => insertWithMap (++) (qualText q) [(a, c)] m) emptyMap (computedAttributes cs)
-
-||| A base relation's computed columns: each admitted computed attribute's term typed at its attribute's type over one
-||| stored row (the checked row, as a tuple constraint's), then proved row-local and total (Logical.Computed).
-buildComputed : Catalog -> (h : Heading) -> TotalMap String FieldMode -> List (String, ComputedAttribute)
-             -> Outcome (ComputedColumns h)
-buildComputed _ _ _ [] = Done NoComputed
-buildComputed cat h modes (c :: cs) =
-  andThen (storedRow h modes) (\s => mapOutcome (\(x, xs) => WithComputed s (MkNonEmpty x xs)) (both (column s c) (gatherAll (column s) cs)))
-  where
-    column : (s : StoredRow h) -> (String, ComputedAttribute) -> Outcome (ComputedColumn s)
-    column s (a, c) =
-      let at = computedAt c ++ [AtKey "expr"]
-          env = mkEnv cat (schemaText (schema (relation h))) NoAtoms Missing (Found 0) emptyMap emptyMap Missing at in
-      andThen (catScalarOf cat (computedType c)) (\t =>
-        andThen (typeTerm env.term [storedOf s] t (computedExpr c)) (computedColumn (relation h) a at t))
-
-||| The schema's admitted position attributes, by the qualified name of their relation, each with its attribute's name.
-positionsByRelation : CheckedSchema -> TotalMap String (List (String, PositionAttribute))
-positionsByRelation cs =
-  foldl (\m, ((q, a), p) => insertWithMap (++) (qualText q) [(a, p)] m) emptyMap (positionAttributes cs)
-
-||| A base relation's position: none, or the one the checker admitted (the primary key's last attribute, so a
-||| relation has at most one; a second is the checker's own bug).
-buildPositioning : (h : Heading) -> List (String, PositionAttribute) -> Outcome (Positioning h)
-buildPositioning _ [] = Done Unpositioned
-buildPositioning h [(a, p)] = mapOutcome Positioned (positionColumn h a (positionGroup p) (orderedBy (positionOrder p)) (positionAt p))
-  where
-    orderedBy : PositionOrder -> List String
-    orderedBy GroupUnordered = []
-    orderedBy (GroupOrderedBy b) = [b]
-buildPositioning h _ = ice ("two positions in " ++ qualText (relation h))
-
-buildRelation : Catalog -> TotalMap String (List ResolvedTuple) -> TotalMap String (List (String, ComputedAttribute))
-             -> TotalMap String (List (String, PositionAttribute)) -> RelEntry -> Outcome RelationIR
-buildRelation cat tuples computed positions (MkRelEntry h modes ks md def at) = case def of
+buildRelation : Catalog -> TotalMap String (List ResolvedTuple) -> RelEntry -> Outcome RelationIR
+buildRelation cat tuples (MkRelEntry h _ ks md def at) = case def of
   DefinitionBase _ _ =>
-    let rel = qualText (relation h) in
-    andThen (both (buildComputed cat h modes (lookupMapOr [] rel computed))
-                  (both (buildPositioning h (lookupMapOr [] rel positions)) (gatherAll (buildTuple cat h) (lookupMapOr [] rel tuples))))
-      (\(cc, pp, checks) => Done (MkRelationIR (relation h) h ks (Extensional md cc pp) at checks))
-  DefinitionDerived _ body => case lookupMapOr [] (qualText (relation h)) tuples of
-    (t :: _) => ice ("the tuple constraint " ++ t.tuplePath.declName.name ++ " as a table CHECK of the derived relation "
-                     ++ qualText (relation h) ++ " (Check.Schema admits a tuple constraint over a base relation alone)")
-    [] =>
-     let env = mkEnv cat (schemaText (schema (relation h))) NoAtoms Missing Missing emptyMap emptyMap Missing at in
-     andThen (buildRelExpr (under env [AtKey "definition", AtKey "body"]) [] [] (Declared h) body) (\sh => andThen (flatRel sh) (\o => case atHeading h o of
+    mapOutcome (MkRelationIR (relation h) h ks (Extensional md) at)
+      (gatherAll (buildTuple cat h) (lookupMapOr [] (qualText (relation h)) tuples))
+  DefinitionDerived _ body =>
+    let env = MkEnv cat (schemaText (schema (relation h))) NoAtoms Missing Missing emptyMap emptyMap Missing at in
+    andThen (buildRelExpr (under env [AtKey "definition", AtKey "body"]) [] [] (Declared h) body) (\sh => andThen (flatRel sh) (\o => case atHeading h o of
       Found r => Done (MkRelationIR (relation h) h ks (Intensional r) at [])
       Missing => ice ("derived relation " ++ qualText (relation h) ++ " computes another heading")))
-
-||| Which rows of a relation of heading `h` an inclusion's side names: every one, or those its selection picks, the
-||| selection typed once as a TupleCheck over one row of `h` (a row-local Boolean term, its proof carried, as a tuple
-||| constraint's).
-public export
-data SideRowsIR : Heading -> Type where
-  EveryRowIR : SideRowsIR h
-  SelectedIR : TupleCheck h -> SideRowsIR h
-
-||| A set-wise inclusion's two sides as the IR holds them: each relation's heading and the rows of it the side names.
-public export
-record InclusionSidesIR where
-  constructor MkInclusionSidesIR
-  childHeading : Heading
-  childRows : SideRowsIR childHeading
-  parentHeading : Heading
-  parentRows : SideRowsIR parentHeading
-
--- One side's rows: its admitted selection's conjuncts typed by Logical.Typing over one row of `h` at the selection's
--- own node, each refusal at its leaf, the conjunction's RowLocal proof decided once.
-buildSideRows : Catalog -> DeclPath -> (h : Heading) -> SideFilter -> Outcome (SideRowsIR h)
-buildSideRows _ _ _ EveryRowOf = Done EveryRowIR
-buildSideRows cat c h (Filtered sel _) =
-  mapOutcome SelectedIR
-    (typeRowPredicate (catalogResolver cat) faults h c sel.at (neMap rowTerm sel.conjuncts))
-  where
-    faults : TermFaults
-    faults = MkTermFaults (\a => UnknownAttribute (relation h) a NoNearest) (TupleNotRowLocal c.declName)
-
--- Every set-wise inclusion's typed sides, by its constraint's path: both sides typed, every refusal of either kept.
-buildInclusionSides : Catalog -> List SetWiseInclusion -> Outcome (TotalMap DeclPath InclusionSidesIR)
-buildInclusionSides cat incs = mapOutcome mapFromList (gatherAll one incs)
-  where
-    one : SetWiseInclusion -> Outcome (DeclPath, InclusionSidesIR)
-    one i = case (catalogRelation cat (qualText i.child), catalogRelation cat (qualText i.parent)) of
-      (Found ce, Found pe) =>
-        mapOutcome (\(cr, pr) => (i.path, MkInclusionSidesIR (entryHeading ce) cr (entryHeading pe) pr))
-          (both (buildSideRows cat i.path (entryHeading ce) i.childRows) (buildSideRows cat i.path (entryHeading pe) i.parentRows))
-      _ => ice ("a set-wise inclusion over a relation the catalogue lacks: " ++ i.path.declName.name)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The logical set
@@ -1331,14 +1530,6 @@ record LogicalSet where
   ||| Each program's serving principals (those whose reads or updates name it), by the program's name.
   setPrincipals : TotalMap String (List DeclPath)
   setBindings : CheckedBindings
-  ||| Each set-wise inclusion's two sides, typed once, by its constraint's path (Check.Schema's setWiseInclusions).
-  setInclusionSides : TotalMap DeclPath InclusionSidesIR
-
-||| A set-wise inclusion's typed sides, by its constraint's path. Missing for a path of a set-wise inclusion is the
-||| pipeline's own bug: every one Check.Schema admitted is built here.
-export
-inclusionSides : LogicalSet -> DeclPath -> Lookup InclusionSidesIR
-inclusionSides s p = lookupMap p (setInclusionSides s)
 
 export
 relationsIR : LogicalSet -> List RelationIR
@@ -1352,7 +1543,7 @@ derivedRelations s = filter intensional (setRelations s)
     intensional : RelationIR -> Bool
     intensional r = case relDefinition r of
       Intensional _ => True
-      Extensional _ _ _ => False
+      Extensional _ => False
 
 export
 logicalPrograms : LogicalSet -> List LogicalProgram
@@ -1450,22 +1641,20 @@ export
 buildLogical : CheckedSchema -> CheckedPolicies -> AdmittedPrograms -> CheckedBindings -> Outcome LogicalSet
 buildLogical cs _ ap cb =
   let desc = checkedDesc cs
-      nodes = declNodes desc
-      order = inclusionOrderOf cs in
+      nodes = declNodes desc in
   andThen (catalogOf desc) (\cat =>
-    andThen (gatherAll (buildRelation cat (tuplesByRelation cs) (computedByRelation cs) (positionsByRelation cs)) (mapVals (catRelations cat))) (\rels =>
+    andThen (gatherAll (buildRelation cat (tuplesByRelation cs)) (mapVals (catRelations cat))) (\rels =>
       andThen (gatherAll (query cat nodes) (admittedQueries ap)) (\qs =>
-        andThen (gatherAll (write cat order nodes) (admittedWrites ap)) (\ws =>
+        andThen (gatherAll (write cat nodes) (admittedWrites ap)) (\ws =>
           andThen (gatherAll (\(layer, at, p) => buildPolicy cat layer at p) (policyNodes desc)) (\ps =>
-            mapOutcome (MkLogicalSet rels (map ReadLogical qs ++ map WriteLogical ws) ps (principalsOf desc) cb)
-              (buildInclusionSides cat (setWiseInclusions cs)))))))
+            Done (MkLogicalSet rels (map ReadLogical qs ++ map WriteLogical ws) ps (principalsOf desc) cb))))))
   where
     nodeOf : TotalMap String JsonPath -> String -> JsonPath
     nodeOf nodes k = lookupMapOr [] k nodes
     query : Catalog -> TotalMap String JsonPath -> AdmittedQuery -> Outcome ReadIR
     query cat nodes q = buildQuery cat q.path (nodeOf nodes ("queries/" ++ nameText q.desc.name)) q.desc
-    write : Catalog -> InclusionOrder -> TotalMap String JsonPath -> AdmittedWrite -> Outcome WriteIR
-    write cat order nodes w = buildWrite cat order w.path (nodeOf nodes ("updatePrograms/" ++ nameText w.desc.name)) w.desc
+    write : Catalog -> TotalMap String JsonPath -> AdmittedWrite -> Outcome WriteIR
+    write cat nodes w = buildWrite cat w.path (nodeOf nodes ("updatePrograms/" ++ nameText w.desc.name)) w.desc
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The installation's spelling of catalogue names
@@ -1486,7 +1675,7 @@ export
 sumFree : (cat : Catalog) -> SumFreeCheck cat
 sumFree cat = if any isSum (mapVals (catTypes cat)) then HoldsSums else SumFree MkSumFreeProof
   where
-    isSum : CatTypeEntry -> Bool
+    isSum : TypeEntry -> Bool
     isSum (SumEntry _ _) = True
     isSum _ = False
 
@@ -1647,7 +1836,7 @@ paramKey (RowsParam n h) = ["r", tk n, tk (headingKey h)]
 
 pageKey : PageSpec -> List String
 pageKey Unpaged = ["u"]
-pageKey (Paged f) = ["p", tk (pageFormText f)]
+pageKey (Paged cs f) = "p" :: tk (pageFormText f) :: resultOrderKey (ByColumns cs)
 
 assignmentKey : Assignment ctx fs -> List String
 assignmentKey AssignNil = ["."]

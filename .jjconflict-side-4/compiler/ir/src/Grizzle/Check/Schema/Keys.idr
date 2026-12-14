@@ -60,7 +60,7 @@ uniqueName u = case u.sources.neHead of
   ReferencedUnique d => d
 
 --------------------------------------------------------------------------------
--- Evidence: a key covered by a side, a side exactly an index's columns
+-- Proofs: a key covered by a side, a side exactly an index's columns
 --------------------------------------------------------------------------------
 
 ||| Every slot of the key is a slot of the side: one membership per key column, so a side covering a key is unique
@@ -78,7 +78,7 @@ data Distinct : List c -> Type where
 
 ||| A side that is exactly an index's columns, in any order: no column twice, as many as the index has, each one of
 ||| the index's. By counting, the side is a bijection onto the index's columns, which is what PostgreSQL requires of
-||| a FOREIGN KEY's referenced columns (42830 otherwise). An index on (a) never witnesses a side (a, b).
+||| a FOREIGN KEY's referenced columns (42830 otherwise). An index on (a) never proves a side (a, b) exact.
 public export
 record ExactTarget (index : List c) (side : List c) where
   constructor MkExactTarget
@@ -117,7 +117,7 @@ exactTarget index side = case distinctCols side of
       No nc => No (\t => nc t.into)
       Yes c => Yes (MkExactTarget d l c)
 
-||| What an inclusion dependency's target is among its relation's keys, with its evidence: exactly the primary key's or
+||| What an inclusion dependency's target is among its relation's keys, with its proof: exactly the primary key's or
 ||| a declared key's columns (in any order); a key's columns and more (a superkey: a native reference where a UNIQUE on
 ||| exactly its columns exists, `nativeIndexOf`, else checked at commit by probing the held key's own index); or no
 ||| key's (GZ0401 where no index over it fits). A declared key is named by its membership in the relation's keys.
@@ -129,7 +129,7 @@ data TargetKey : (primary : List c) -> (declared : List (Keyed c d)) -> (side : 
   HoldsDeclared : (k : Keyed c d) -> Elem k declared -> Covers (neToList k.columns) side -> TargetKey primary declared side
   NoKey : TargetKey primary declared side
 
--- The first key of the list the predicate's evidence holds for, with its membership.
+-- The first key of the list the predicate's proof holds for, with its membership.
 firstWith : {0 p : Keyed c d -> Type} -> (ks : List (Keyed c d)) -> ((k : Keyed c d) -> Dec (p k))
          -> Lookup (k : Keyed c d ** (Elem k ks, p k))
 firstWith [] _ = Missing
@@ -139,7 +139,7 @@ firstWith (k :: ks) f = case f k of
     Found (j ** (e, ev)) => Found (j ** (There e, ev))
     Missing => Missing
 
-||| An inclusion dependency's target among its relation's keys, each answer with its evidence. A side naming a column
+||| An inclusion dependency's target among its relation's keys, each answer with its proof. A side naming a column
 ||| twice is exactly no key and holds a key only as a set; it is never a native reference (`nativeIndexOf` refuses it).
 export
 targetKeyOf : DecEq c => (primary : NonEmpty c) -> (declared : List (Keyed c d)) -> (side : NonEmpty c)
@@ -227,7 +227,7 @@ uniqueExactly (u :: us) side = case exactTarget (neToList u.columns) side of
     Found (v ** (e, t)) => Found (v ** (There e, t))
     Missing => Missing
 
-||| The enforcing index of a native reference onto `side`, with its evidence.
+||| The enforcing index of a native reference onto `side`, with its proof.
 export
 nativeIndexOf : DecEq c => (primary : NonEmpty c) -> (uniques : List (UniqueEntry c d)) -> (side : NonEmpty c)
              -> Lookup (NativeIndex (neToList primary) uniques (neToList side))
@@ -248,14 +248,15 @@ declaredKey rs rule derivedKey side =
       termsAt = sideAt ++ [AtKey "terms"]
       names = map (.attribute) (neToList side.columns)
       sizing = (keyCheck rs side.relation termsAt (neMap (\c => (c.attribute, Found c.type)) side.columns)).refusals
-      scope = case (side.rows, side.terms) of
+      rowsAndTerms = case (side.rows, side.terms) of
         (AllRows, AttributesOnly) => []
         (SelectedRows _, _) => [refuseAt (sideAt ++ [AtKey "where"]) (NotImplemented "a key over selected rows (a partial unique index)")]
         (AllRows, WithOverlap _) => [refuseAt termsAt (NotImplemented "a key over overlap terms (an exclusion constraint)")]
-      placed = case derivedKey of
+        (AllRows, WithPredecessor _) => [refuseAt termsAt (NotImplemented "a key over predecessor terms")]
+      overDerived = case derivedKey of
         Found own => if all (\k => elem k names) (neToList own) then []
                      else [refuseAt termsAt (NotImplemented "a declared key over a derived relation, beyond its own key's attributes")]
         Missing => []
-  in case sizing ++ scope ++ placed of
+  in case sizing ++ rowsAndTerms ++ overDerived of
        [] => Accepted side.columns
        (x :: xs) => Declined (MkNonEmpty x xs)

@@ -45,22 +45,21 @@ names r = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r))
 -- Every table of the schema, printed; or the refusals, each `GZ<code> <path> <message>`.
 tables : CompileInput -> Outcome (List String)
 tables i =
-  andThen (checkSchema i.description) (\cs =>
-  andThen (checkPolicies cs) (\cp =>
-  andThen (admitPrograms cs) (\ap =>
-  andThen (checkBindings cp ap) (\cb =>
+  andThen (checkSchema i) (\(cs ** adm) =>
+  andThen (checkPolicies cs adm) (\cp =>
+  andThen (admitPrograms cs adm) (\ap =>
+  andThen (checkBindings adm cp ap) (\cb =>
   andThen (buildLogical cs cp ap cb) (\ls =>
-  andThen (catalogOf (checkedDesc cs)) (\cat =>
-  case (sumFree cat, userName (checkedDesc cs).root.text) of
-    (SumFree free, IsUserName r) =>
-      andThen (baseRender cat (names r) (NoSums free)) (\render =>
+  let r = schemaRoot cs in
+  case sumFree cs of
+    SumFree free =>
+      andThen (baseRender cs (names r) (NoSums free)) (\render =>
       andThen (tupleChecks render (relationsIR ls)) (\tc =>
       andThen (entailConstraints cs ls) (\plans =>
       andThen (decideStorage cs plans ls) (\sp =>
       mapOutcome (\os => map (\t => (++ ";") $ neHead (printDdl (the (DbObject (\_, _ => ())) (DbTable t)))) os.tables)
-        (schemaObjects cs tc (MkIndexPlan []) sp)))))
-    (HoldsSums, _) => Internal (MkIce "this driver's inputs declare no sum type")
-    (_, NotUserName _ _) => Internal (MkIce "the root is no author name")))))))
+        (schemaObjects cs render tc (MkIndexPlan []) sp)))))
+    HoldsSums => Internal (MkIce "this driver's inputs declare no sum type"))))))
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ formatRefusal r

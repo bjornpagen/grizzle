@@ -452,9 +452,6 @@ data RefusalKind : Type where
   ||| An authorization member of the wrong shape (not `<schema>.<relation>[.<attribute>]`, a fill naming a
   ||| relation, an object where a list is due).
   AuthorizationMalformed : (detail : String) -> RefusalKind
-  ||| The installation's committed snapshot does not read as Next's snapshot format at the refusal's node (InSnapshot):
-  ||| what was expected there.
-  SnapshotUnreadable : (expected : String) -> RefusalKind
   ||| A `--fill` whose value is an object or an array, where a fill is one scalar literal.
   FillNotScalar : (attribute : String) -> RefusalKind
 
@@ -583,8 +580,7 @@ refusalCodes =
   , (1009, "AuthorizationNameTwice")
   , (1010, "AuthorizationConflict")
   , (1011, "RenameToItself")
-  , (1012, "AuthorizationMalformed")
-  , (1013, "SnapshotUnreadable") ]
+  , (1012, "AuthorizationMalformed") ]
 
 public export
 listedCode : Bits32 -> String -> List (Bits32, String) -> Bool
@@ -702,7 +698,6 @@ refusalCodeNumber (AuthorizationNameTwice _ _) = coded 1009 "AuthorizationNameTw
 refusalCodeNumber (AuthorizationConflict _) = coded 1010 "AuthorizationConflict" Refl Refl
 refusalCodeNumber (RenameToItself _) = coded 1011 "RenameToItself" Refl Refl
 refusalCodeNumber (AuthorizationMalformed _) = coded 1012 "AuthorizationMalformed" Refl Refl
-refusalCodeNumber (SnapshotUnreadable _) = coded 1013 "SnapshotUnreadable" Refl Refl
 
 digitChar : Bits32 -> Char
 digitChar d = chr (cast d + 48)

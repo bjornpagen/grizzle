@@ -17,12 +17,17 @@ import Grizzle.Desc.Ast
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Check.Schema
+import Grizzle.Check.Catalogue
+import Grizzle.Regex.Are
+import Grizzle.Logical.Tuple
+import Grizzle.Logical.Sql
 import Grizzle.Analysis.Index
 import Grizzle.Analysis.Storage
 import Grizzle.Analysis.Storage.Decide
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Ddl.TupleCheck
+import Grizzle.Ddl.Computed
 import Grizzle.Ddl.Outcomes
 
 %default total
@@ -41,10 +46,9 @@ refuseAt p k = Refused (neSingleton (MkRefusal (InDescription p) k))
 -- A declared name as a PostgreSQL identifier, or its refusal at the declaration.
 userAt : JsonPath -> String -> Outcome UserName
 userAt p s = case userName s of
-  IsUserName u                => Done u
-  NotUserName _ (TooLong _)   => refuseAt p (NameTooLong s)
-  NotUserName _ ReservedPrefix => refuseAt p (ReservedName s EngineIdentifier)
-  NotUserName _ _             => notYet p ("the name " ++ s)
+  IsUserName u                         => Done u
+  NotUserName _ (NameTooManyBytes _)   => refuseAt p (NameTooLong s)
+  NotUserName _ f                      => refuseAt p (NotAUserName s f)
 
 -- A name refused at its own declaration if Name cannot spell it: reaching DDL unspellable is an internal error.
 user : String -> Outcome UserName
@@ -64,80 +68,79 @@ record Resolved where
   checks : List (String, CheckPred)
   origin : CheckOrigin
 
-scalarType : JsonPath -> ScalarKind -> Outcome SqlType
-scalarType _ ScalarBool      = Done (TyBuiltin TBool)
-scalarType _ ScalarInt2      = Done (TyBuiltin TInt2)
-scalarType _ ScalarInt4      = Done (TyBuiltin TInt4)
-scalarType _ ScalarInt8      = Done (TyBuiltin TInt8)
-scalarType _ ScalarFloat4    = Done (TyBuiltin TFloat4)
-scalarType _ ScalarFloat8    = Done (TyBuiltin TFloat8)
-scalarType _ ScalarDate      = Done (TyBuiltin TDate)
-scalarType _ ScalarTimestamp = Done (TyBuiltin TTimestamptz)
-scalarType _ ScalarUuid      = Done (TyBuiltin TUuid)
-scalarType _ ScalarInet      = Done (TyBuiltin TInet)
-scalarType _ ScalarCidr      = Done (TyBuiltin TCidr)
-scalarType p k               = notYet p ("the scalar type " ++ scalarKindText k)
-
--- Text is NFC always; its byte bound, when it has one, is a CHECK too.
-textChecks : ByteBoundDesc -> List (String, CheckPred)
-textChecks BytesUnbounded  = [("nfc", NfcCheck)]
-textChecks (BytesAtMost n) = [("bytes", ByteBoundCheck (integerToNat n.value)), ("nfc", NfcCheck)]
+-- A text's checks from its checked facts: NFC always, its byte bound when it has one; a pattern is not built yet.
+textChecks : JsonPath -> Lookup CheckedText -> Outcome (List (String, CheckPred))
+textChecks p (Found t) = case t.patterns of
+  (_ :: _) => notYet p "a text pattern"
+  [] => Done (case t.bytes of
+    AtMostBytes n => [("bytes", ByteBoundCheck n), ("nfc", NfcCheck)]
+    NoByteBound => [("nfc", NfcCheck)])
+textChecks _ Missing = Done [("nfc", NfcCheck)]
 
 -- A bytea's byte bound, when it has one, is a CHECK.
-byteaChecks : ByteBoundDesc -> List (String, CheckPred)
-byteaChecks BytesUnbounded  = []
-byteaChecks (BytesAtMost n) = [("bytes", ByteBoundCheck (integerToNat n.value))]
+byteaChecks : ByteBound -> List (String, CheckPred)
+byteaChecks NoByteBound = []
+byteaChecks (AtMostBytes n) = [("bytes", ByteBoundCheck n)]
 
--- Every refinement type by name: its layer and its own path.
-Refinements : Type
-Refinements = TotalMap String (String, JsonPath, RefinementDesc)
-
--- A base type and the checks it states. A refinement over a refinement is not built yet, so no chain (and no cycle)
--- unfolds; a refinement's own unbuilt parts are refused once, at the refinement (domainOf).
-resolveBase : JsonPath -> TypeDesc -> Outcome Resolved
-resolveBase p (TypeScalar k)                 = mapOutcome (\t => MkResolved t [] FromAttributeType) (scalarType p k)
-resolveBase _ (TypeNumeric PrecisionAny)     = Done (MkResolved (TyBuiltin TNumeric) [] FromAttributeType)
-resolveBase _ (TypeNumeric PrecisionIntegral) = Done (MkResolved (TyBuiltin TNumeric) [("integral", IntegralCheck)] FromAttributeType)
-resolveBase p (TypeNumeric (PrecisionFixed _ _)) = notYet p "a fixed-precision numeric"
-resolveBase _ (TypeText [] b)                = Done (MkResolved (TyBuiltin TText) (textChecks b) FromAttributeType)
-resolveBase p (TypeText (_ :: _) _)          = notYet p "a text pattern"
-resolveBase p (TypeRefinement _)             = notYet p "a refinement type over a refinement type"
-resolveBase p (TypeRange _)                  = notYet p "a range type"
-resolveBase p (TypeVector _)                 = notYet p "a vector type"
-resolveBase _ (TypeBytea b ContentOpaque)    = Done (MkResolved (TyBuiltin TBytea) (byteaChecks b) FromAttributeType)
-resolveBase p (TypeBytea _ ContentUtf8)      = notYet p "a UTF-8 bytea's validity check"
-resolveBase p (TypeSearch _)                 = notYet p "a text search type"
-resolveBase p (TypeSum _)                    = notYet p "a sum-typed value"
-resolveBase p (TypeEnum _ _)                 = notYet p "an enumeration-typed value"
-resolveBase p (TypeSet _)                    = notYet p "a set-typed value"
+-- A scalar type as a table column's type and the checks it states. A refinement resolves by its declaration
+-- (resolve); the types not built yet are refused at the node.
+resolveBase : JsonPath -> ScalarTy -> Lookup CheckedText -> ByteBound -> Outcome Resolved
+resolveBase p ty text bytes = case ty of
+  TyBool => plain TBool
+  TyInt2 => plain TInt2
+  TyInt4 => plain TInt4
+  TyInt8 => plain TInt8
+  TyFloat4 => plain TFloat4
+  TyFloat8 => plain TFloat8
+  TyDate => plain TDate
+  TyTimestamp => plain TTimestamptz
+  TyUuid => plain TUuid
+  TyInet => plain TInet
+  TyCidr => plain TCidr
+  TyText => mapOutcome (\cs => MkResolved (TyBuiltin TText) cs FromAttributeType) (textChecks p text)
+  TyBytea => Done (MkResolved (TyBuiltin TBytea) (byteaChecks bytes) FromAttributeType)
+  TyNumeric NumericAny => plain TNumeric
+  TyNumeric NumericIntegral => Done (MkResolved (TyBuiltin TNumeric) [("integral", IntegralCheck)] FromAttributeType)
+  TyNumeric (NumericFixed _ _) => notYet p "a fixed-precision numeric"
+  TyRefinement _ => notYet p "a refinement type over a refinement type"
+  TyRange _ => notYet p "a range type"
+  TyVector _ => notYet p "a vector type"
+  TySearch _ => notYet p "a text search type"
+  TySum _ => notYet p "a sum-typed value"
+  TyEnum _ _ => notYet p "an enumeration-typed value"
+  TySet _ => notYet p "a set-typed value"
+  t => notYet p ("the scalar type " ++ scalarTyKey t)
+  where
+    plain : BuiltinType -> Outcome Resolved
+    plain b = Done (MkResolved (TyBuiltin b) [] FromAttributeType)
 
 refinementQual : String -> String -> Outcome QualIdent
 refinementQual layer name = andThen (user layer) (\l => mapOutcome (\u => spellIn (UserSchema l) (UserRelation u)) (user name))
 
--- An attribute's type. A refinement resolves through its declaration; if its declaration is refused (domainOf
--- refuses it at its own node) the attribute adds no refusal of its own, so each fault is reported once.
-resolve : Refinements -> JsonPath -> TypeDesc -> Outcome Resolved
-resolve rs p (TypeRefinement n) = case lookupMap n.text rs of
-  Found (layer, rp, r) => case (r.check, resolveBase (rp ++ [AtKey "base"]) r.base) of
-    (CheckNone, Done res) => mapOutcome (\q => { origin := FromRefinement q } res) (refinementQual layer n.text)
-    (CheckNone, Internal e) => Internal e
+-- A column's type. A refinement resolves through its declaration, its base's checks named for the refinement; if the
+-- refinement is not built (domainOf refuses it at its own node) the column adds no refusal of its own, so each fault
+-- is reported once.
+resolve : {s : CheckedSchema} -> JsonPath -> ScalarTy -> Lookup CheckedText -> ByteBound -> Outcome Resolved
+resolve p (TyRefinement q) text bytes = case lookupDecl s DeclRefinement q.name of
+  Found d => case resolveBase (declAt d ++ [AtKey "base"]) (refinementBaseTy d) (refinementText d) bytes of
+    Done res => mapOutcome (\qi => { origin := FromRefinement qi } res) (refinementQual (schemaText q.schema) q.name)
+    Internal e => Internal e
     _ => Done (MkResolved (TyBuiltin TText) [] FromAttributeType)
-  Missing => ice ("a checked refinement type not declared: " ++ n.text)
-resolve _ p t = resolveBase p t
+  Missing => ice ("a checked refinement type not declared: " ++ q.name)
+resolve p t text bytes = resolveBase p t text bytes
 
 -- Domains -------------------------------------------------------------------------------------------------------------
 
-domainOf : JsonPath -> String -> RefinementDesc -> Outcome DomainObj
-domainOf p layer r =
-  let checkRefusal = case r.check of
-        CheckNone => Done ()
-        CheckPredicate _ => notYet (p ++ [AtKey "check"]) "a refinement type's predicate" in
-  mapOutcome snd (both checkRefusal
-    (andThen (userAt (p ++ [AtKey "name"]) r.name.text) (\u => andThen (resolveBase (p ++ [AtKey "base"]) r.base) (\res =>
-     andThen (refinementQual layer r.name.text) (\q =>
-      mapOutcome (\cs => MkDomainObj q res.base cs)
+domainOf : {s : CheckedSchema} -> Decl s DeclRefinement -> Outcome DomainObj
+domainOf d =
+  let p = declAt d
+      q = declName d
+  in
+    (andThen (userAt (p ++ [AtKey "name"]) q.name) (\u => andThen (resolveBase (p ++ [AtKey "base"]) (refinementBaseTy d) (refinementText d) NoByteBound) (\res =>
+     andThen (refinementQual (schemaText q.schema) q.name) (\qi =>
+      mapOutcome (\cs => MkDomainObj qi res.base cs)
         (traverseO (\(tag, pr) => mapOutcome (\t => MkNamedCheck (domainCheckIdent u t) pr) (user tag))
-          res.checks))))))
+          res.checks)))))
 
 -- Tables --------------------------------------------------------------------------------------------------------------
 
@@ -147,26 +150,31 @@ keyShape (c :: cs) with ((neLength (MkNonEmpty c cs) <= 32)) proof p
   _ | True  = Done (PlainKey (MkNonEmpty c cs) p)
   _ | False = ice "a key of more than 32 columns"
 
-record Column where
-  constructor MkColumn
-  obj    : ColumnObj
-  checks : List TableConstraint
+record TableColumn where
+  constructor MkTableColumn
+  colObj    : ColumnObj
+  colChecks : List TableConstraint
 
-columnOf : Refinements -> UserName -> JsonPath -> BaseAttributeDesc -> Outcome Column
-columnOf rs t p a =
-  andThen (userAt (p ++ [AtKey "name"]) a.name.text) (\c => andThen (resolve rs (p ++ [AtKey "type"]) a.type) (\res =>
-    let col = spell (UserColumn c)
-        nn  = notNullIdent t c
-        checks = \tagged => traverseO (\(tag, pr) => mapOutcome (\g => ColumnCheck (columnCheckIdent t c g) col res.origin pr) (user tag)) tagged in
-    case a.writing of
-      WritingCaller          => mapOutcome (MkColumn (StoredColumn col res.base nn Supplied)) (checks res.checks)
-      WritingTransactionTime => mapOutcome (MkColumn (StoredColumn col res.base nn Supplied)) (checks res.checks)
-      WritingComputed _      => notYet (p ++ [AtKey "writing"]) "a computed attribute"
-      WritingPosition _      => notYet (p ++ [AtKey "writing"]) "a position attribute"))
+-- How a column is filled: by its writer, or generated from its computed term (the check's, Ddl.Computed spells it).
+filling : {s : CheckedSchema} -> {r : Decl s DeclRelation} -> CatalogRender -> JsonPath -> (c : Column s r)
+       -> ColumnRole s r t -> Outcome ColumnFill
+filling _ _ _ ByCaller = Done Supplied
+filling _ _ _ AtTransactionTime = Done Supplied
+filling render p c (Computed _) = case computedColumnSql render c of
+  Found o => mapOutcome GeneratedStored o
+  Missing => ice ("computed column " ++ columnName c ++ " has no built term")
+filling _ p _ (Position _) = notYet p "a position attribute"
+filling _ p _ (ScopedStamp _) = notYet p "a stamp column"
+filling _ _ c Maintained = ice ("a maintained column of a base relation: " ++ columnName c)
 
-onDelete : InclusionAction -> OnDelete
-onDelete CascadeChildren  = Cascade
-onDelete RestrictChildren = NoAction
+columnOf : {s : CheckedSchema} -> {r : Decl s DeclRelation} -> CatalogRender -> UserName -> (c : Column s r) -> Outcome TableColumn
+columnOf render t c =
+  let p = declAt r ++ [AtKey "definition", AtKey "attributes"] in
+  andThen (userAt p (columnName c)) (\cu => andThen (resolve {s} p (columnType c) (columnText c) (columnBytes c)) (\res =>
+    let col = spell (UserColumn cu)
+        nn  = notNullIdent t cu in
+    andThen (traverseO (\(tag, pr) => mapOutcome (\g => ColumnCheck (columnCheckIdent t cu g) col res.origin pr) (user tag)) res.checks) (\cks =>
+    mapOutcome (\fill => MkTableColumn (StoredColumn col res.base nn fill) cks) (filling render p c (columnRole c)))))
 
 pairsShape : List (SqlIdent, SqlIdent) -> OnDelete -> Outcome RefShape
 pairsShape [] _ = ice "a foreign key of no columns"
@@ -174,64 +182,66 @@ pairsShape (x :: xs) act with ((neLength (MkNonEmpty x xs) <= 32)) proof p
   _ | True  = Done (PlainRef (MkNonEmpty x xs) p act)
   _ | False = ice "a foreign key of more than 32 columns"
 
--- Whether every column of one list is in another.
-subsetOf : List String -> List String -> Bool
-subsetOf xs ys = all (\x => elem x ys) xs
+columnIdents : NonEmpty (Column s r) -> Outcome (List SqlIdent)
+columnIdents cs = traverseO (\c => mapOutcome (spell . UserColumn) (user (columnName c))) (neToList cs)
 
--- The relation's declared keys beyond its primary key, and its foreign keys to its parents. A key whose columns hold
--- the primary key's (or an earlier key's) is implied and emits nothing; a foreign key is named from its inclusion
--- dependency, so two dependencies over one column list are two constraints.
-constraintsOf : CheckedSchema -> TupleChecks -> QualName -> UserName -> QualIdent -> List String
+-- A UNIQUE constraint beside the primary key (the catalogue's relationUniques: a declared key needing its own index,
+-- or a target a foreign key references).
+uniqueConstraint : {s : CheckedSchema} -> (r : Decl s DeclRelation) -> UniqueEntry (Column s r) (Decl s DeclConstraint)
+                -> Outcome TableConstraint
+uniqueConstraint r u =
+  andThen (columnIdents u.columns) (\cols => andThen (keyShape cols) (\shape =>
+  mapOutcome (\n => UniqueKey n shape) (uniqueOf r u)))
+
+-- A native inclusion onto a key: one NOT DEFERRABLE FOREIGN KEY named from its inclusion dependency, so two
+-- dependencies over one column list are two constraints. One checked at commit (onto a non-key target, which
+-- PostgreSQL refuses as a foreign key, 42830) is no object: the writes that can break it probe it at commit
+-- (Plan.Catalogue's commit-time probes). A set-wise inclusion is no object either.
+-- What deleting a referenced row does, as the foreign key states it.
+onDelete : InclusionAction -> OnDelete
+onDelete RestrictChildren = NoAction
+onDelete CascadeChildren = Cascade
+
+foreignKeysOf : {s : CheckedSchema} -> UserName -> QualIdent -> CheckedInclusion s -> Outcome (List ForeignKeyObj)
+foreignKeysOf _ _ (SetWise _) = Done []
+foreignKeysOf t tq (NativeInclusion i) = case nativeEnforcement i of
+  AtCommit => Done []
+  Immediate _ =>
+    let parent = declName (nativeParent i) in
+    andThen (traverseO (\pr => andThen (user (columnName pr.childColumn)) (\cu =>
+               mapOutcome (\pu => (spell (UserColumn cu), spell (UserColumn pu))) (user (columnName pr.parentColumn))))
+               (neToList (nativePairs i))) (\ps =>
+    andThen (user (schemaText parent.schema)) (\psch => andThen (user parent.name) (\pn =>
+    andThen (user (declName (nativePath i)).name) (\kn =>
+    andThen (pairsShape ps (onDelete (nativeAction i))) (\shape =>
+      Done [MkForeignKeyObj (foreignKeyIdent t kn) tq (spellIn (UserSchema psch) (UserRelation pn)) shape])))))
+
+-- The relation's UNIQUE constraints beside its primary key, its tuple CHECKs, and its foreign keys to its parents.
+constraintsOf : {s : CheckedSchema} -> TupleChecks -> (r : Decl s DeclRelation) -> UserName -> QualIdent
              -> Outcome (List TableConstraint, List ForeignKeyObj)
-constraintsOf cs tc q t tq pk = go [pk] (relationConstraints cs q)
+constraintsOf tc r t tq =
+  andThen (traverseO (uniqueConstraint r) (relationUniques r)) (\us =>
+  andThen (traverseO tupleCheck (tupleConstraints r)) (\cks =>
+  mapOutcome (\fks => (us ++ cks, concat fks)) (traverseO (foreignKeysOf t tq) (inclusionsOut r))))
   where
-    foreignKey : List (List String) -> ResolvedInclusion -> List SchemaConstraint -> Outcome (List TableConstraint, List ForeignKeyObj)
-    go : List (List String) -> List SchemaConstraint -> Outcome (List TableConstraint, List ForeignKeyObj)
-    go _ [] = Done ([], [])
-    go seen (KeyOf _ cols :: rest) =
-      if any (\k => subsetOf k cols) seen then go seen rest
-      else andThen (traverseO user cols) (\us => andThen (keyShape (map (spell . UserColumn) us)) (\shape =>
-             mapOutcome (\(ks, fs) => (UniqueKey (uniqueIdent t us) shape :: ks, fs)) (go (cols :: seen) rest)))
-    go seen (InclusionOut k _ _ :: rest) = case findFirst (\i => i.path == k) (resolvedInclusions cs) of
-      Found i => case i.enforcement of
-        Immediate => foreignKey seen i rest
-        -- No native key can reference a non-key target (42830): a constraint check probes an index at commit (not built).
-        AtCommit  => mapOutcome snd (both (andThen (constraintPath cs k) (\p => the (Outcome ()) (notYet p
-                       ("an inclusion dependency onto a non-key target, checked at commit: " ++ k.declName.name)))) (go seen rest))
-      Missing => ice ("an inclusion dependency the checker did not resolve: " ++ k.declName.name)
-    go seen (InclusionIn _ _ _ _ :: rest)   = go seen rest
-    go seen (DenseSequenceOf _ _ :: rest)    = ice "a dense sequence reached DDL (Check.Schema refuses it)"
-    go seen (TupleOf k :: rest)              = case lookupMap (declKey k) tc of
-      Found sql => andThen (user k.declName.name) (\kn =>
-        mapOutcome (\(ks, fs) => (RowCheck (tupleCheckIdent t kn) sql :: ks, fs)) (go seen rest))
-      Missing => ice ("tuple constraint " ++ declKey k ++ " has no built check")
+    tupleCheck : (Decl s DeclConstraint, a) -> Outcome TableConstraint
+    tupleCheck (k, _) = case lookupMap (declKey (declPath k)) tc of
+      Found sql => mapOutcome (\kn => RowCheck (tupleCheckIdent t kn) sql) (user (declName k).name)
+      Missing => ice ("tuple constraint " ++ declKey (declPath k) ++ " has no built check")
 
-    foreignKey seen i rest =
-      andThen (traverseO (\(c, pc) => andThen (user c) (\cu => mapOutcome (\pu => (cu, pu)) (user pc))) (neToList i.columns)) (\ups =>
-      andThen (user i.parent.schema.schemaText) (\ps => andThen (user i.parent.name) (\pn =>
-      andThen (user i.path.declName.name) (\kn =>
-      andThen (pairsShape (map (\(cu, pu) => (spell (UserColumn cu), spell (UserColumn pu))) ups) (onDelete i.action)) (\shape =>
-        mapOutcome (\(ks, fs) =>
-          (ks, MkForeignKeyObj (foreignKeyIdent t kn) tq
-                  (spellIn (UserSchema ps) (UserRelation pn)) shape :: fs)) (go seen rest))))))
-
-nonEmptyColumns : List ColumnObj -> Outcome (NonEmpty ColumnObj)
-nonEmptyColumns []        = ice "a relation of no attributes"
-nonEmptyColumns (c :: cs) = Done (MkNonEmpty c cs)
-
--- A base relation's table and foreign keys.
-baseTable : CheckedSchema -> TupleChecks -> Refinements -> String -> JsonPath -> RelationDesc -> NonEmpty BaseAttributeDesc
-         -> Outcome (TableObj, List ForeignKeyObj)
-baseTable cs tc rs layer p r attrs =
-  andThen (user layer) (\l => andThen (userAt (p ++ [AtKey "name"]) r.name.text) (\t =>
-    let tq = spellIn (UserSchema l) (UserRelation t)
-        pk = map (.text) (neToList r.key) in
-    andThen (gather (map (\(i, a) => mapOutcome (\x => [x]) (columnOf rs t (p ++ [AtKey "definition", AtKey "attributes", AtIndex i]) a)) (indexed (neToList attrs)))) (\cols =>
-    andThen (nonEmptyColumns (map (.obj) cols)) (\objs =>
-    andThen (traverseO (\n => mapOutcome (spell . UserColumn) (user n)) pk) (\pkCols => andThen (keyShape pkCols) (\pkShape =>
+-- A base relation's table and foreign keys, its columns in the author's order (writtenColumns).
+baseTable : {s : CheckedSchema} -> CatalogRender -> TupleChecks -> (r : Decl s DeclRelation) -> Outcome (TableObj, List ForeignKeyObj)
+baseTable render tc r =
+  let q = declName r
+      p = declAt r in
+  andThen (user (schemaText q.schema)) (\l => andThen (userAt (p ++ [AtKey "name"]) q.name) (\t =>
+    let tq = spellIn (UserSchema l) (UserRelation t) in
+    andThen (gatherAll (columnOf render t) (neToList (writtenColumns r))) (\cols =>
+    andThen (case map (.colObj) cols of { [] => ice "a relation of no attributes"; (c :: cs) => Done (MkNonEmpty c cs) }) (\objs =>
+    andThen (columnIdents (primaryKey r)) (\pkCols => andThen (keyShape pkCols) (\pkShape =>
     mapOutcome (\(keys, fks) =>
-        (MkTableObj tq Logged objs (primaryKeyIdent t, pkShape) (keys ++ concatMap (.checks) cols), fks))
-      (constraintsOf cs tc (MkQualName (MkSchemaName layer) r.name.text) t tq pk)))))))
+        (MkTableObj tq Logged objs (primaryKeyIdent t, pkShape) (keys ++ concatMap (.colChecks) cols), fks))
+      (constraintsOf tc r t tq)))))))
 
 -- Indexes -------------------------------------------------------------------------------------------------------------
 
@@ -245,18 +255,32 @@ btree n tq (k :: ks) with ((neLength (MkNonEmpty k ks) + length (the (List SqlId
 -- An index's key columns, by name, from their heading positions.
 indexColumns : CheckedSchema -> Index -> Outcome (List UserName)
 indexColumns cs (MkIndex q positions _) =
-  let names = columnNamesOf cs q in
+  let names = case lookupDecl cs DeclRelation q.name of
+                Found r => map attributeName (attributes (heading r))
+                Missing => [] in
   traverseO (\i => case indexList (cast i) names of { Found n => user n; Missing => ice "an index column past its heading" }) (neToList positions)
 
-||| An index's name as CREATE INDEX spells it, the one plan advice names: a planned index's, or a key's index (the
-||| primary key constraint's, which PostgreSQL names its index after).
+||| An index's name as CREATE INDEX spells it, the one plan advice names: a planned index's, or a key's index (its
+||| primary key or UNIQUE constraint's, which PostgreSQL names its index after).
 export
 indexName : CheckedSchema -> Index -> Outcome QualIdent
-indexName cs ix@(MkIndex q _ kind) =
+indexName cs ix@(MkIndex q cols kind) =
   andThen (user q.schema.schemaText) (\l => andThen (user q.name) (\t =>
     case kind of
-      KeyIndex => Done (spellIn (UserSchema l) (Derived PrimaryKeyName (OnUser t [])))
+      KeyIndex => case lookupDecl cs DeclRelation q.name of
+        Found r => case findFirst (\k => map (cast . columnPos) (neToList (keyColumns k)) == neToList cols) (neToList (keys r)) of
+          Found k => case keyEnforcer k of
+            PrimaryIndex => Done (spellIn (UserSchema l) (Derived PrimaryKeyName (OnUser t [])))
+            ImpliedBy d => mapOutcome (MkQualIdent (spell (UserSchema l))) (constraintIdent d)
+            _ => case relationUniqueOf r k of
+              Found u => mapOutcome (MkQualIdent (spell (UserSchema l))) (uniqueOf r u)
+              Missing => ice ("a key index over a key with no index of its own: " ++ q.name)
+          Missing => ice ("a key index over no key of " ++ q.name)
+        Missing => ice ("a key index of no relation: " ++ q.name)
       PlannedIndex _ => mapOutcome (\us => spellIn (UserSchema l) (Derived IndexName (OnUser t us))) (indexColumns cs ix)))
+  where
+    relationUniqueOf : (r : Decl cs DeclRelation) -> KeyEntry cs r -> Lookup (UniqueEntry (Column cs r) (Decl cs DeclConstraint))
+    relationUniqueOf r k = findFirst (\u => map columnPos (neToList u.columns) == map columnPos (neToList (keyColumns k))) (relationUniques r)
 
 ||| Every planned index's name, spelled once per installation, aligned with the plan's index list.
 public export
@@ -297,40 +321,32 @@ record SchemaObjects where
 
 -- A relation's objects: a base relation's table and foreign keys; a derived relation computed or elided has none (a
 -- computed one's view comes from lowering).
-relationObjects : CheckedSchema -> TupleChecks -> StoragePlan -> Refinements -> String -> JsonPath -> RelationDesc
+relationObjects : {s : CheckedSchema} -> CatalogRender -> TupleChecks -> StoragePlan -> Decl s DeclRelation
                -> Outcome (List TableObj, List ForeignKeyObj)
-relationObjects cs tc sp rs layer p r = case r.definition of
-  DefinitionBase _ attrs => mapOutcome (\(t, fks) => ([t], fks)) (baseTable cs tc rs layer p r attrs)
-  DefinitionDerived _ _ => case storageOf sp (MkQualName (MkSchemaName layer) r.name.text) of
-    Found (Stored _)   => notYet p "a stored derived relation"
+relationObjects render tc sp r = case definition r of
+  DerivedBody _ => case storageOf sp (declName r) of
+    Found (Stored _)   => notYet (declAt r) "a stored derived relation"
     Found (Computed _) => Done ([], [])
     Found (Elided _)   => Done ([], [])
-    Missing            => ice ("a derived relation storage did not decide: " ++ r.name.text)
+    Missing            => ice ("a derived relation storage did not decide: " ++ (declName r).name)
+  _ => mapOutcome (\(t, fks) => ([t], fks)) (baseTable render tc r)
 
--- What a layer declares that this module does not build yet, refused at its node.
-unbuilt : JsonPath -> SchemaDesc -> List (Outcome ())
-unbuilt p s =
-  map (\(j, _) => notYet (p ++ [AtKey "enumerations", AtIndex j]) "an enumeration type") (indexed s.enumerations)
-    ++ map (\(j, _) => notYet (p ++ [AtKey "sums", AtIndex j]) "a sum type") (indexed s.sums)
-    ++ map (\(j, _) => notYet (p ++ [AtKey "functions", AtIndex j]) "a declared function") (indexed s.functions)
+-- What the catalogue declares that this module does not build yet, refused at its node.
+unbuilt : CheckedSchema -> List (Outcome ())
+unbuilt s =
+  map (\d => notYet (declAt d) "an enumeration type") (declarations s DeclEnumeration)
+    ++ map (\d => notYet (declAt d) "a sum type") (declarations s DeclSum)
+    ++ map (\d => notYet (declAt d) "a declared function") (declarations s DeclFunction)
 
-layerObjects : CheckedSchema -> TupleChecks -> StoragePlan -> Refinements -> (Nat, SchemaDesc)
-            -> Outcome (List SqlIdent, List DomainObj, List TableObj, List ForeignKeyObj)
-layerObjects cs tc sp rs (i, s) =
-  let p = layerPath i
-      unbuiltO = gather (map (mapOutcome (const (the (List ()) []))) (unbuilt p s))
-      domainsO = gather (map (\(j, r) => mapOutcome (\d => [d]) (domainOf (p ++ [AtKey "refinements", AtIndex j]) s.name.text r)) (indexed s.refinements))
-      relsO = gather (map (\(j, r) => mapOutcome (\x => [x]) (relationObjects cs tc sp rs s.name.text (p ++ [AtKey "relations", AtIndex j]) r)) (indexed s.relations)) in
-  andThen (both unbuiltO (both domainsO relsO)) (\(_, ds, rels) =>
-    mapOutcome (\l => ([spell (UserSchema l)], ds, concatMap fst rels, concatMap snd rels)) (userAt (p ++ [AtKey "name"]) s.name.text))
-
-||| Every DDL object of the schema itself, typed by kind; a construct not built yet is refused at its node.
+||| Every DDL object of the schema itself, typed by kind, read from the checked catalogue; a construct not built yet is
+||| refused at its node.
 export
-schemaObjects : CheckedSchema -> TupleChecks -> IndexPlan -> StoragePlan -> Outcome SchemaObjects
-schemaObjects cs tc ip sp =
-  let layers = indexed (neToList (checkedDesc cs).schemas)
-      rs = mapFromList (concatMap (\(i, s) => map (\(j, r) => (r.name.text, (s.name.text, layerPath i ++ [AtKey "refinements", AtIndex j], r))) (indexed s.refinements)) layers) in
-  andThen (gather (map (\l => mapOutcome (\x => [x]) (layerObjects cs tc sp rs l)) layers)) (\parts =>
-  mapOutcome (\ixs => MkSchemaObjects (concatMap (\(a, _, _, _) => a) parts) (concatMap (\(_, b, _, _) => b) parts)
-                        (concatMap (\(_, _, c, _) => c) parts) (concatMap (\(_, _, _, d) => d) parts) (concat ixs))
+schemaObjects : CheckedSchema -> CatalogRender -> TupleChecks -> IndexPlan -> StoragePlan -> Outcome SchemaObjects
+schemaObjects cs render tc ip sp =
+  let unbuiltO = gather (map (mapOutcome (const (the (List ()) []))) (unbuilt cs))
+      schemasO = traverseO (\d => mapOutcome (spell . UserSchema) (userAt (declAt d ++ [AtKey "name"]) (declName d).name)) (declarations cs DeclSchema)
+      domainsO = traverseO domainOf (declarations cs DeclRefinement)
+      relsO = traverseO (relationObjects render tc sp) (declarations cs DeclRelation) in
+  andThen (both unbuiltO (both schemasO (both domainsO relsO))) (\(_, schs, ds, rels) =>
+  mapOutcome (\ixs => MkSchemaObjects schs ds (concatMap fst rels) (concatMap snd rels) (concat ixs))
     (traverseO (indexOf cs) ip.indexes))

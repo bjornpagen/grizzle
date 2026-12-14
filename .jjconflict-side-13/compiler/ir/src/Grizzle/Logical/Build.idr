@@ -9,8 +9,6 @@ import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Scalar.Registry
 import Grizzle.Check.Schema
-import Grizzle.Check.Schema.Resolved
-import Grizzle.Check.Schema.SetWise
 import Grizzle.Check.Program
 import Grizzle.Check.Access
 import Grizzle.Logical.Expr
@@ -18,9 +16,6 @@ import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Logical.Sql
 import Grizzle.Logical.Tuple
-import Grizzle.Logical.Computed
-import Grizzle.Logical.Position
-import Grizzle.Check.Schema.Position
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Scalar.Sql
@@ -121,6 +116,7 @@ record Catalog where
   catFunctions : TotalMap String (String, FnDesc)
   catClaims : TotalMap String (List AttributeDesc)
   catFirstWriterWins : List String
+  catInclusions : List (String, String)
 
 typeEntry : Catalog -> String -> Outcome TypeEntry
 typeEntry cat n = lookupOr ("type " ++ n ++ " is not in the catalogue") (lookupMap n (catTypes cat))
@@ -246,12 +242,12 @@ keysOf hd (MkNonEmpty k ks) others =
         (Found (p :: ps), Found r) => Found (MkNonEmpty p ps :: r)
         _ => Missing
 
--- The closure assumes each key holds on every row. A key with a selection only constrains matching rows.
+-- Every key constraint by the relation it constrains, in one pass.
 keysByRelation : List ConstraintDesc -> TotalMap String (List (NonEmpty TermDesc))
 keysByRelation cs = foldl add emptyMap (reverse cs)
   where
     add : TotalMap String (List (NonEmpty TermDesc)) -> ConstraintDesc -> TotalMap String (List (NonEmpty TermDesc))
-    add m (MkConstraint _ _ (RuleKey (MkSide rel ts []))) = insertWithMap (++) (nameText rel) [ts] m
+    add m (MkConstraint _ _ (RuleKey (MkSide rel ts _))) = insertWithMap (++) (nameText rel) [ts] m
     add m _ = m
 
 schemaAt : Nat -> JsonPath
@@ -297,12 +293,16 @@ catalogOf (MkSemanticDesc _ (MkNonEmpty s0 ss)) =
         (mapFromList (concatMap (\(_, sd) => map (\f => (nameText f.name, (nameText sd.name, f))) sd.functions) layers))
         (mapFromList (concatMap (\(_, sd) => map (\c => (nameText c.name, neToList c.attributes)) sd.claims) layers))
         (concatMap fww allConstraints)
+        (concatMap incl allConstraints)
   in mapOutcome (\rs => { catRelations := mapFromList rs } cat0)
        (outcomeList (relEntry cat0 keys) (concatMap relsOf layers))
   where
     fww : ConstraintDesc -> List String
     fww (MkConstraint _ _ (RuleFirstWriterWinsKey r)) = [nameText r]
     fww _ = []
+    incl : ConstraintDesc -> List (String, String)
+    incl (MkConstraint _ _ (RuleInclusion (MkSide f _ _) (MkSide t _ _))) = [(nameText f, nameText t)]
+    incl _ = []
     relsOf : (Nat, SchemaDesc) -> List (Nat, Nat, String, RelationDesc)
     relsOf (si, sd) = map (\(ri, r) => (si, ri, nameText sd.name, r)) (indexed sd.relations)
     relEntry : Catalog -> TotalMap String (List (NonEmpty TermDesc)) -> (Nat, Nat, String, RelationDesc)
@@ -1029,12 +1029,11 @@ buildRule env renv cenv target (MkRule ads selection projection) sb =
 -- Relation expressions: nested-relational normal form
 ------------------------------------------------------------------------------------------------------------------------
 
-||| A read's paging: none, or a page form. A page's key is its root's ResultOrder (the order its rows leave the
-||| database in), stated once on the root's NestedPlan, so the page and the result can never order differently.
+||| A read's paging: none, or a page form over its stated order.
 public export
 data PageSpec : Type where
   Unpaged : PageSpec
-  Paged : PageForm -> PageSpec
+  Paged : List (Nat, Logical.Rel.Direction) -> PageForm -> PageSpec
 
 ||| A nested plan with its result type.
 public export
@@ -1095,26 +1094,6 @@ orderByOf h cols = case keys cols of
       (ColFound t c, Found ks) => Found (MkOrderKey (MkAnyExpr t (ECol (MkRowIx Z Refl) c)) d :: ks)
       _ => Missing
 
-||| The order a read's result leaves the database in, as an OrderBy over its heading: its declared columns, or (ByResultKey)
-||| every attribute ascending, the canonical result order. The one source of a result's ORDER BY: RelTake reads it, and
-||| the planner orders a ByResultKey root by it.
-export
-resultOrderBy : (h : Heading) -> ResultOrder -> Outcome (OrderBy (h :: cenv))
-resultOrderBy h (ByColumns cs) = orderByOf h cs
-resultOrderBy h ByResultKey = orderByOf h (allAscending h)
-
-||| A read's root as it leaves the database: ordered by its result order (resultOrderBy), unless it already is one
-||| order and limit (an ordered, taken or nearest read). Every NestedPlan root a read or a read-back holds is built
-||| so; the planner drops the ORDER BY of a root it proves holds at most one row (Opt.Rules).
-export
-orderedRoot : {h : Heading} -> ResultOrder -> Rel [] [] h -> Outcome (Rel [] [] h)
-orderedRoot _ r@(OrderLimit _ _ _ _ _) = Done r
-orderedRoot o r = mapOutcome (\ob => mkOrderLimit ExactOrder r ob Unlimited) (resultOrderBy h o)
-
--- A read's shape with its root ordered as it leaves the database.
-orderedShape : Shaped [] [] -> Outcome (Shaped [] [])
-orderedShape sh = mapOutcome (\r => { shRel := r } sh) (orderedRoot (shOrder sh) (shRel sh))
-
 -- A count: an int8 literal, or an int8 parameter (the checker types a count's parameter int8).
 countOf : Env -> CountDesc -> Outcome (Expr cenv TyInt8)
 countOf _ (CountLiteral n) = Done (ELit TyInt8 (LitInteger (safeInteger n)))
@@ -1173,9 +1152,12 @@ mutual
           (orderByOf {cenv = cenv} (shHeading sh) cols)))
   buildRelExpr env renv cenv target (RelTake input count) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
+      let cols = case shOrder sh of
+                   ByColumns cs => cs
+                   ByResultKey => allAscending (shHeading sh) in
       andThen (countOf {cenv = cenv} env count) (\n =>
         mapOutcome (\o => { shRel := mkOrderLimit ExactOrder (shRel sh) o (LimitTo n) } sh)
-          (resultOrderBy {cenv = cenv} (shHeading sh) (shOrder sh))))
+          (orderByOf {cenv = cenv} (shHeading sh) cols)))
   buildRelExpr env renv cenv target (RelNearest input by count) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
       andThen (orderCols (shHeading sh) [MkOrdering by Ascending]) (\cols =>
@@ -1184,7 +1166,7 @@ mutual
             (orderByOf {cenv = cenv} (shHeading sh) cols))))
   buildRelExpr env renv cenv target (RelPage input by form) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
-      mapOutcome (\cols => { shOrder := ByColumns cols, shPage := Paged form } sh)
+      mapOutcome (\cols => { shOrder := ByColumns cols, shPage := Paged cols form } sh)
         (orderCols (shHeading sh) (neToList by)))
 
   headingFor : Env -> Target -> NonEmpty AttributeDesc -> Outcome Heading
@@ -1347,7 +1329,7 @@ buildQuery : Catalog -> DeclPath -> JsonPath -> QueryDesc -> Outcome ReadIR
 buildQuery cat p at (MkQuery n card params body) = andThen (paramEnv cat (layerOf p) at params) (\env =>
   mapOutcome (\sh => case toPlan sh of
       MkSomePlan ty plan => MkReadIR p at card (paramSpecs env params) ty plan (shPage sh))
-    (andThen (buildRelExpr (under env [AtKey "body"]) [] [] (Inferred (MkQualName (MkSchemaName (layerOf p)) (nameText n))) body) orderedShape))
+    (buildRelExpr (under env [AtKey "body"]) [] [] (Inferred (MkQualName (MkSchemaName (layerOf p)) (nameText n))) body))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Update programs
@@ -1401,27 +1383,8 @@ buildChange env (MkChange op rel tuples guards) =
 
 -- Changes in statement order: inserts and puts with every relation before the relations that include it, then
 -- updates, then deletes with every relation after the relations that include it.
-||| Every relation an inclusion dependency the checker admitted makes wait for another (its child for its parent): a
-||| native one's (resolvedInclusions) and a set-wise one's, a selected side's included (setWiseInclusions), by name.
-||| Read off the checked schema, never off the description's constraints.
-export
-record InclusionOrder where
-  constructor MkInclusionOrder
-  waitsForOf : List (String, String)
-
-||| Each (child, parent) of the order: the child's changes wait for the parent's.
-export
-waitsFor : InclusionOrder -> List (String, String)
-waitsFor = (.waitsForOf)
-
-export
-inclusionOrderOf : CheckedSchema -> InclusionOrder
-inclusionOrderOf cs =
-  MkInclusionOrder (map (\i => (qualText i.child, qualText i.parent)) (resolvedInclusions cs)
-                    ++ map (\i => (qualText i.child, qualText i.parent)) (setWiseInclusions cs))
-
-orderChanges : InclusionOrder -> List Change -> List Change
-orderChanges (MkInclusionOrder incl) cs =
+orderChanges : List (String, String) -> List Change -> List Change
+orderChanges incl cs =
   let writes = filter isWrite cs
       updates = filter isUpdate cs
       deletes = filter isDelete cs in
@@ -1453,11 +1416,11 @@ orderChanges (MkInclusionOrder incl) cs =
       (_, []) => rest
 
 export
-buildWrite : Catalog -> InclusionOrder -> DeclPath -> JsonPath -> UpdateProgramDesc -> Outcome WriteIR
-buildWrite cat order p at (MkUpdateProgram _ mode params (MkNonEmpty c cs) reads _) = andThen (paramEnv cat (layerOf p) at params) (\env =>
+buildWrite : Catalog -> DeclPath -> JsonPath -> UpdateProgramDesc -> Outcome WriteIR
+buildWrite cat p at (MkUpdateProgram _ mode params (MkNonEmpty c cs) reads _) = andThen (paramEnv cat (layerOf p) at params) (\env =>
   andThen (gatherAll (buildChange env) (c :: cs)) (\changes =>
     andThen (gatherAll (readBack env) reads) (\rbs =>
-      let strata = map (\x => MkStratum x []) (orderChanges order changes)
+      let strata = map (\x => MkStratum x []) (orderChanges (catInclusions cat) changes)
           md = case mode of
                  ModeCall => CallMode
                  ModeLoad => LoadMode in
@@ -1466,8 +1429,7 @@ buildWrite cat order p at (MkUpdateProgram _ mode params (MkNonEmpty c cs) reads
     readBack : Env -> ReadBackDesc -> Outcome ReadBack
     readBack env (MkReadBack n body) =
       mapOutcome (\sh => case toPlan sh of MkSomePlan ty plan => MkReadBack (nameText n) ty plan)
-        (andThen (buildRelExpr (under env [AtKey "body"]) [] [] (Inferred (MkQualName (MkSchemaName (layerOf p)) (nameText n))) body)
-                 orderedShape)
+        (buildRelExpr (under env [AtKey "body"]) [] [] (Inferred (MkQualName (MkSchemaName (layerOf p)) (nameText n))) body)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Policies and relations
@@ -1512,8 +1474,7 @@ buildPolicy cat layer at (MkPolicy pr rel rule) =
 ||| A relation's definition: written rows (its write mode), or a query over other relations.
 public export
 data Definition : Heading -> Type where
-  ||| Written rows, and the columns PostgreSQL computes from each written row.
-  Extensional : WriteMode -> ComputedColumns h -> Positioning h -> Definition h
+  Extensional : WriteMode -> Definition h
   Intensional : Rel [] [] h -> Definition h
 
 ||| One relation of the installation, base or derived: one record.
@@ -1543,56 +1504,14 @@ buildTuple cat h t =
     Right c => Done c
     Left why => Refused (MkNonEmpty (MkRefusal (InDescription at) (TupleNotRowLocal t.tuplePath.declName why)) []))
 
-||| The schema's admitted computed attributes, by the qualified name of their relation, each with its attribute's name.
-computedByRelation : CheckedSchema -> TotalMap String (List (String, ComputedAttribute))
-computedByRelation cs =
-  foldl (\m, ((q, a), c) => insertWithMap (++) (qualText q) [(a, c)] m) emptyMap (computedAttributes cs)
-
-||| A base relation's computed columns: each admitted computed attribute's term typed at its attribute's type over one
-||| stored row (the checked row, as a tuple constraint's), then proved row-local and total (Logical.Computed).
-buildComputed : Catalog -> (h : Heading) -> TotalMap String FieldMode -> List (String, ComputedAttribute)
-             -> Outcome (ComputedColumns h)
-buildComputed _ _ _ [] = Done NoComputed
-buildComputed cat h modes (c :: cs) =
-  andThen (storedRow h modes) (\s => mapOutcome (\(x, xs) => WithComputed s (MkNonEmpty x xs)) (both (column s c) (gatherAll (column s) cs)))
-  where
-    column : (s : StoredRow h) -> (String, ComputedAttribute) -> Outcome (ComputedColumn s)
-    column s (a, c) =
-      let at = computedAt c ++ [AtKey "expr"]
-          env = MkEnv cat (schemaText (schema (relation h))) NoAtoms Missing (Found 0) emptyMap emptyMap Missing at in
-      andThen (scalarOf cat (computedType c)) (\t =>
-        andThen (checkTerm env [storedOf s] t (computedExpr c)) (computedColumn (relation h) a at t))
-
-||| The schema's admitted position attributes, by the qualified name of their relation, each with its attribute's name.
-positionsByRelation : CheckedSchema -> TotalMap String (List (String, PositionAttribute))
-positionsByRelation cs =
-  foldl (\m, ((q, a), p) => insertWithMap (++) (qualText q) [(a, p)] m) emptyMap (positionAttributes cs)
-
-||| A base relation's position: none, or the one the checker admitted (the primary key's last attribute, so a
-||| relation has at most one; a second is the checker's own bug).
-buildPositioning : (h : Heading) -> List (String, PositionAttribute) -> Outcome (Positioning h)
-buildPositioning _ [] = Done Unpositioned
-buildPositioning h [(a, p)] = mapOutcome Positioned (positionColumn h a (positionGroup p) (orderedBy (positionOrder p)) (positionAt p))
-  where
-    orderedBy : PositionOrder -> List String
-    orderedBy GroupUnordered = []
-    orderedBy (GroupOrderedBy b) = [b]
-buildPositioning h _ = ice ("two positions in " ++ qualText (relation h))
-
-buildRelation : Catalog -> TotalMap String (List ResolvedTuple) -> TotalMap String (List (String, ComputedAttribute))
-             -> TotalMap String (List (String, PositionAttribute)) -> RelEntry -> Outcome RelationIR
-buildRelation cat tuples computed positions (MkRelEntry h modes ks md def at) = case def of
+buildRelation : Catalog -> TotalMap String (List ResolvedTuple) -> RelEntry -> Outcome RelationIR
+buildRelation cat tuples (MkRelEntry h _ ks md def at) = case def of
   DefinitionBase _ _ =>
-    let rel = qualText (relation h) in
-    andThen (both (buildComputed cat h modes (lookupMapOr [] rel computed))
-                  (both (buildPositioning h (lookupMapOr [] rel positions)) (gatherAll (buildTuple cat h) (lookupMapOr [] rel tuples))))
-      (\(cc, pp, checks) => Done (MkRelationIR (relation h) h ks (Extensional md cc pp) at checks))
-  DefinitionDerived _ body => case lookupMapOr [] (qualText (relation h)) tuples of
-    (t :: _) => ice ("the tuple constraint " ++ t.tuplePath.declName.name ++ " as a table CHECK of the derived relation "
-                     ++ qualText (relation h) ++ " (Check.Schema admits a tuple constraint over a base relation alone)")
-    [] =>
-     let env = MkEnv cat (schemaText (schema (relation h))) NoAtoms Missing Missing emptyMap emptyMap Missing at in
-     andThen (buildRelExpr (under env [AtKey "definition", AtKey "body"]) [] [] (Declared h) body) (\sh => andThen (flatRel sh) (\o => case atHeading h o of
+    mapOutcome (MkRelationIR (relation h) h ks (Extensional md) at)
+      (gatherAll (buildTuple cat h) (lookupMapOr [] (qualText (relation h)) tuples))
+  DefinitionDerived _ body =>
+    let env = MkEnv cat (schemaText (schema (relation h))) NoAtoms Missing Missing emptyMap emptyMap Missing at in
+    andThen (buildRelExpr (under env [AtKey "definition", AtKey "body"]) [] [] (Declared h) body) (\sh => andThen (flatRel sh) (\o => case atHeading h o of
       Found r => Done (MkRelationIR (relation h) h ks (Intensional r) at [])
       Missing => ice ("derived relation " ++ qualText (relation h) ++ " computes another heading")))
 
@@ -1624,7 +1543,7 @@ derivedRelations s = filter intensional (setRelations s)
     intensional : RelationIR -> Bool
     intensional r = case relDefinition r of
       Intensional _ => True
-      Extensional _ _ _ => False
+      Extensional _ => False
 
 export
 logicalPrograms : LogicalSet -> List LogicalProgram
@@ -1722,12 +1641,11 @@ export
 buildLogical : CheckedSchema -> CheckedPolicies -> AdmittedPrograms -> CheckedBindings -> Outcome LogicalSet
 buildLogical cs _ ap cb =
   let desc = checkedDesc cs
-      nodes = declNodes desc
-      order = inclusionOrderOf cs in
+      nodes = declNodes desc in
   andThen (catalogOf desc) (\cat =>
-    andThen (gatherAll (buildRelation cat (tuplesByRelation cs) (computedByRelation cs) (positionsByRelation cs)) (mapVals (catRelations cat))) (\rels =>
+    andThen (gatherAll (buildRelation cat (tuplesByRelation cs)) (mapVals (catRelations cat))) (\rels =>
       andThen (gatherAll (query cat nodes) (admittedQueries ap)) (\qs =>
-        andThen (gatherAll (write cat order nodes) (admittedWrites ap)) (\ws =>
+        andThen (gatherAll (write cat nodes) (admittedWrites ap)) (\ws =>
           andThen (gatherAll (\(layer, at, p) => buildPolicy cat layer at p) (policyNodes desc)) (\ps =>
             Done (MkLogicalSet rels (map ReadLogical qs ++ map WriteLogical ws) ps (principalsOf desc) cb))))))
   where
@@ -1735,8 +1653,8 @@ buildLogical cs _ ap cb =
     nodeOf nodes k = lookupMapOr [] k nodes
     query : Catalog -> TotalMap String JsonPath -> AdmittedQuery -> Outcome ReadIR
     query cat nodes q = buildQuery cat q.path (nodeOf nodes ("queries/" ++ nameText q.desc.name)) q.desc
-    write : Catalog -> InclusionOrder -> TotalMap String JsonPath -> AdmittedWrite -> Outcome WriteIR
-    write cat order nodes w = buildWrite cat order w.path (nodeOf nodes ("updatePrograms/" ++ nameText w.desc.name)) w.desc
+    write : Catalog -> TotalMap String JsonPath -> AdmittedWrite -> Outcome WriteIR
+    write cat nodes w = buildWrite cat w.path (nodeOf nodes ("updatePrograms/" ++ nameText w.desc.name)) w.desc
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The installation's spelling of catalogue names
@@ -1918,7 +1836,7 @@ paramKey (RowsParam n h) = ["r", tk n, tk (headingKey h)]
 
 pageKey : PageSpec -> List String
 pageKey Unpaged = ["u"]
-pageKey (Paged f) = ["p", tk (pageFormText f)]
+pageKey (Paged cs f) = "p" :: tk (pageFormText f) :: resultOrderKey (ByColumns cs)
 
 assignmentKey : Assignment ctx fs -> List String
 assignmentKey AssignNil = ["."]

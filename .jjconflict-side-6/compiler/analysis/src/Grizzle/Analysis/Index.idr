@@ -20,14 +20,12 @@
 module Grizzle.Analysis.Index
 
 import Data.List
-import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Cover
-import Grizzle.Check.Schema
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Build
 import Grizzle.Logical.Write
@@ -59,7 +57,7 @@ record SeekDemand where
   origin : DeclPath
   originAt : JsonPath
 
-||| Why an index exists: a key's constraint (the primary key's or a UNIQUE's), or the demands it serves.
+||| Why an index exists: a key's constraint, or the demands it serves.
 public export
 data IndexKind : Type where
   KeyIndex : IndexKind
@@ -74,17 +72,6 @@ record Index where
   indexRel : QualName
   indexCols : NonEmpty Bits32
   indexKind : IndexKind
-
-export
-Eq IndexKind where
-  KeyIndex == KeyIndex = True
-  PlannedIndex a == PlannedIndex b = a == b
-  _ == _ = False
-
-||| Two indexes are one index: one relation, one column list in order, one reason.
-export
-Eq Index where
-  MkIndex r c k == MkIndex q d l = andB (r == q) (andB (c == d) (k == l))
 
 isKeyIndex : Index -> Bool
 isKeyIndex ix = case ix.indexKind of
@@ -105,46 +92,33 @@ record IndexPlan where
   constructor MkIndexPlan
   indexes : List Index
 
-||| One keyed read's index scan: the index of `plan` serving `d`, with its membership in the plan's index list, how it
-||| serves it, and how many leading columns the equality binds. Its constructor is private: only `planIndexes` makes
-||| one, from the index it planned for `d`, so a seek's index, serving and prefix are the planner's and no other module
-||| can state them.
+||| One keyed read's index scan: the index of `plan` serving `d`, how it serves it, and how many leading columns the
+||| equality binds. Its constructor is private: only `planIndexes` makes one, from the index it planned for `d`, so a
+||| seek's index, serving and prefix are the planner's and no other module can state them.
 export
 data PlannedSeek : IndexPlan -> SeekDemand -> Type where
-  MkPlannedSeek : (ix : Index) -> (member : Elem ix plan.indexes) -> (sv : Serving) -> (eqLength : Nat) -> PlannedSeek plan d
+  MkPlannedSeek : (ix : Index) -> (sv : Serving) -> (eqLength : Nat) -> PlannedSeek plan d
 
 ||| The index a planned seek scans.
 export
 seekIndex : PlannedSeek plan d -> Index
-seekIndex (MkPlannedSeek ix _ _ _) = ix
-
-||| The planned seek's index is one of its plan's: where it stands in the plan's list, so a name of every index of the
-||| plan names it with no lookup that could miss.
-export
-seekMember : (s : PlannedSeek plan d) -> Elem (seekIndex s) plan.indexes
-seekMember (MkPlannedSeek _ m _ _) = m
+seekIndex (MkPlannedSeek ix _ _) = ix
 
 ||| How the planned seek's index serves its demand.
 export
 serving : PlannedSeek plan d -> Serving
-serving (MkPlannedSeek _ _ sv _) = sv
+serving (MkPlannedSeek _ sv _) = sv
 
 ||| How many leading index columns the seek's equality binds.
 export
 eqPrefix : PlannedSeek plan d -> Nat
-eqPrefix (MkPlannedSeek _ _ _ k) = k
+eqPrefix (MkPlannedSeek _ _ k) = k
 
 ||| One planned seek per demand, in the demands' order.
 public export
 data Seeks : IndexPlan -> List SeekDemand -> Type where
   Nil : Seeks plan []
   (::) : PlannedSeek plan d -> Seeks plan ds -> Seeks plan (d :: ds)
-
-||| The seeks of two demand lists planned as one: each list's own, in order.
-export
-splitSeeks : {xs : List SeekDemand} -> Seeks plan (xs ++ ys) -> (Seeks plan xs, Seeks plan ys)
-splitSeeks {xs = []} ss = ([], ss)
-splitSeeks {xs = _ :: _} (s :: ss) = let (a, b) = splitSeeks ss in (s :: a, b)
 
 ||| The indexes and every demand's seek.
 public export
@@ -214,16 +188,6 @@ indexServing (ix :: rest) s =
   case servesShape ix s of
     Found (sv, k) => Found (ix, sv, k)
     Missing => indexServing rest s
-
--- The first index of the list serving the shape, with where it stands in the list.
-servingIn : (ixs : List Index) -> Shape -> Lookup (ix : Index ** (Elem ix ixs, Serving, Nat))
-servingIn [] _ = Missing
-servingIn (ix :: rest) s =
-  case servesShape ix s of
-    Found (sv, k) => Found (ix ** (Here, sv, k))
-    Missing => case servingIn rest s of
-      Found (j ** (m, sv, k)) => Found (j ** (There m, sv, k))
-      Missing => Missing
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Chains
@@ -327,20 +291,9 @@ chains shapes =
 -- ---------------------------------------------------------------------------------------------------------------
 -- Planning
 
-||| Every unique index the checked catalogue's DDL creates: each relation's primary key's, and each UNIQUE beside it
-||| (Keys.uniquesOf: an indexed declared key's, or a native reference's target), as the catalogue holds them, in heading
-||| positions. A key the catalogue enforces by another key's index has none of its own, so no seek is planned on one.
-export
-keyIndexesOf : (s : CheckedSchema) -> List Index
-keyIndexesOf s = concatMap relationIndexes (declarations s DeclRelation)
-  where
-    positions : NonEmpty (Column s r) -> NonEmpty Bits32
-    positions = neMap (\c => cast (columnPos c))
-
-    relationIndexes : Decl s DeclRelation -> List Index
-    relationIndexes r =
-      MkIndex (declName r) (positions (primaryKey r)) KeyIndex
-        :: map (\u => MkIndex (declName r) (positions u.columns) KeyIndex) (relationUniques r)
+keyIndexes : Dependencies -> List Index
+keyIndexes deps =
+  concatMap (\(rel, rd) => map (\k => MkIndex rel k KeyIndex) (neToList rd.relKeys)) (mapToList deps.relations)
 
 ||| Sorted so a chain only ever runs from an earlier shape to a later one: fewer equality columns first, then a
 ||| shorter order.
@@ -375,8 +328,8 @@ ownIndex d = let s = shapeOf d in MkIndex s.shapeRel (nonEmptyCols (s.shapeEq ++
 seeksFor : (plan : IndexPlan) -> (ds : List SeekDemand) -> Outcome (Seeks plan ds)
 seeksFor _ [] = Done []
 seeksFor plan (d :: rest) =
-  case servingIn plan.indexes (shapeOf d) of
-    Found (ix ** (m, sv, k)) => mapOutcome (MkPlannedSeek ix m sv k ::) (seeksFor plan rest)
+  case indexServing plan.indexes (shapeOf d) of
+    Found (ix, sv, k) => mapOutcome (MkPlannedSeek ix sv k ::) (seeksFor plan rest)
     Missing => Internal (MkIce ("Analysis.Index.planIndexes: no planned index serves a demand of " ++ d.demandRel.name))
 
 -- A column's name, for a refusal; a position past the heading is the planner's bug.
@@ -404,13 +357,14 @@ undigested deps d =
                      [] => Done ()
                      (r :: rs) => Refused (MkNonEmpty r rs))
 
-||| Plans the indexes of an installation: its unique indexes (`keys`, keyIndexesOf of its checked catalogue), then
-||| the fewest serving every other demand; returns each demand's seek. A demand binding an undigested text (see `undigested`) is refused at its node.
+||| Plans the indexes of an installation: every key's, then the fewest serving every other demand; returns each
+||| demand's seek. A demand binding an undigested text (see `undigested`) is refused at its node.
 export
-planIndexes : (keys : List Index) -> Dependencies -> (ds : List SeekDemand) -> Outcome (Planned ds)
-planIndexes keys deps ds =
+planIndexes : Dependencies -> (ds : List SeekDemand) -> Outcome (Planned ds)
+planIndexes deps ds =
   andThen (gatherAll (undigested deps) ds) (\_ =>
-      let chosen = keys ++ plannedFor ds keys
+      let keys = keyIndexes deps
+          chosen = keys ++ plannedFor ds keys
           missed = filter (\d => isMissing (indexServing chosen (shapeOf d))) ds
           plan = MkIndexPlan (chosen ++ map ownIndex missed)
        in mapOutcome (MkPlanned plan) (seeksFor plan ds))
@@ -513,38 +467,32 @@ export
 coveredByPlan : IndexPlan -> SeekDemand -> Bool
 coveredByPlan plan d = isFound (indexServing plan.indexes (shapeOf d))
 
-||| A write's own reads of its target rows: an update, a delete, a put or a first-writer-wins insert finds its target
-||| row by the primary key (the DML's target lookup, or the insert's conflict arbiter), one demand on the key, which the
-||| key's own index answers; a plain insert finds no row (PostgreSQL's unique indexes refuse a duplicate as they
-||| insert). Its other reads are its terms' (demandsOfRel).
-export
-writeDemands : WriteIR -> List SeekDemand
-writeDemands w = concatMap keyProbe (writeChanges w)
-  where
-    keyed : ChangeOp -> Bool
-    keyed (InsertOp FirstWriterWins) = True
-    keyed (InsertOp RefuseConflict) = False
-    keyed PutOp = True
-    keyed UpdateOp = True
-    keyed DeleteOp = True
-
-    keyProbe : Change -> List SeekDemand
-    keyProbe c =
-      if keyed c.op
-        then case relRefKeys c.target of
-               MkNonEmpty pk _ => [MkSeekDemand (relRefName c.target) (sortedSet (map cast (neToList pk))) [] TargetRow
-                                                w.path w.at]
-        else []
-
 ||| The keyed reads of every program of an installation (INTERFACES-V1 section 7).
 export
 demandsOf : Dependencies -> LogicalSet -> Outcome (List SeekDemand)
 demandsOf deps set = mapOutcome concat (gatherAll programDemands (logicalPrograms set))
   where
-    -- a write's target rows (writeDemands)
+    -- an update, a delete, a put or a first-writer-wins insert finds its target row by the primary key (the DML's
+    -- target lookup, or the insert's conflict arbiter): one demand on the key, which the key's own index answers; a plain insert
+    -- finds no row (PostgreSQL's unique indexes refuse a duplicate as they insert)
     targetDemands : LogicalProgram -> List SeekDemand
     targetDemands (ReadLogical _) = []
-    targetDemands (WriteLogical w) = writeDemands w
+    targetDemands (WriteLogical w) = concatMap (keyProbe w) (writeChanges w)
+      where
+        keyed : ChangeOp -> Bool
+        keyed (InsertOp FirstWriterWins) = True
+        keyed (InsertOp RefuseConflict) = False
+        keyed PutOp = True
+        keyed UpdateOp = True
+        keyed DeleteOp = True
+
+        keyProbe : WriteIR -> Change -> List SeekDemand
+        keyProbe w c =
+          if keyed c.op
+            then case relRefKeys c.target of
+                   MkNonEmpty pk _ => [MkSeekDemand (relRefName c.target) (sortedSet (map cast (neToList pk))) [] TargetRow
+                                                    w.path w.at]
+            else []
 
     programDemands : LogicalProgram -> Outcome (List SeekDemand)
     programDemands p =

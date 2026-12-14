@@ -1,23 +1,23 @@
-||| Scoped stamps: v1's instants (packages/engine/src/ir/instant.ts, analysis/theory/instants.ts) as Next holds them,
-||| decided once over the checked catalogue. Owner N-TEMPORAL.
+||| Stamps: v1's stamped fields as Next holds them, decided once over the checked catalogue. Owner N-TEMPORAL.
 |||
-||| A stamped column takes, at every write that leaves it out, the call's instant of its scope at the row's scope key:
-||| `greatest(c, h + 1)`, c the call's reading of the database clock in microseconds (transaction_timestamp()), h the
-||| key's head, the last instant ever stamped in the scope at that key (none for a key never stamped). One value for
-||| every row of the call at that key, of every clock of the scope, later than every instant the scope held there
-||| before. The head is the key's row of the scope's head table, which only the stamp advances, locking it until the
-||| call ends, so a scope's instants increase in the order its calls commit, across every clock it holds. h + 1 past
-||| the domain refuses the call (int8 22003, or the domain's check); it never wraps.
+||| A clock is the set of writes one lock serializes: a lock group's (every write of the group holds the group's key
+||| exclusively), or one stamped column's own child where no group holds its relation. A stamped column takes, at every
+||| write that leaves it out, the call's stamp of its clock at the row's clock key: `greatest(c, h + 1)`, c the call's
+||| reading of the database clock in microseconds (transaction_timestamp()), h the key's head, the last stamp the clock
+||| ever gave at that key (none for a key never stamped). One value for every row of the call at that key, of every
+||| stamped column of the clock, later than every stamp the clock gave there before. The head is the key's row of the
+||| clock's head table, which only the stamp advances, locking it until the call ends, so a clock's stamps increase in
+||| the order its calls commit. h + 1 past the domain refuses the call (int8 22003, or the domain's check); it never
+||| wraps.
 |||
 ||| Only a column its author declared a stamp (the catalogue's ColumnRole ScopedStamp, over its StampDomain) is one; an
-||| int8 column not so declared is written by its caller. A stamped column is a REFERENCE or a CLOCK:
-||| - a reference is carried by a native inclusion dependency that pairs it with a stamped column of the
-|||   parent and pairs the parent's scope-key columns, in order, with columns of its own: it is stamped from the parent
-|||   column's scope at the key the inclusion carries its row to. Every inclusion that carries it must reach the same
-|||   scope at the same key;
-||| - every other stamp is a clock: it stands in its relation's primary key after at least one column, and is stamped
-|||   from its lock group's scope (the group's key, which leads the primary key in the group's order) or, for a relation
-|||   no group holds, from its own child (the primary key's columns before it).
+||| int8 column not so declared is written by its caller. A stamped column is CARRIED or OWN:
+||| - a carried stamp is one a native inclusion dependency pairs with a stamped column of the parent, pairing the
+|||   parent's clock-key columns, in order, with columns of its own: it is stamped from the parent column's clock at the
+|||   key the inclusion carries its row to. Every inclusion that carries it must reach the same clock at the same key;
+||| - every other stamp is its own: it stands in its relation's primary key after at least one column, and is stamped
+|||   from its lock group's clock (the group's key, which leads the primary key in the group's order) or, for a relation
+|||   no group holds, from its own child's clock (the primary key's columns before it).
 ||| Every proof names the exact columns: a source is the source of one column, a carried key is paired column for
 ||| column, a group's key is the primary key's leading columns as the catalogue's definition states them.
 module Grizzle.Check.Schema.Stamp
@@ -69,7 +69,7 @@ splitAtFirst x (y :: ys) = case decEq y x of
     Missing => Missing
 
 --------------------------------------------------------------------------------
--- Scopes and sources
+-- Clocks and sources
 --------------------------------------------------------------------------------
 
 ||| A relation's primary key columns, in key order.
@@ -77,54 +77,54 @@ public export
 primaryColumns : (r : Decl s DeclRelation) -> List (Column s r)
 primaryColumns r = neToList (primaryKey r)
 
-||| The writes one lock serializes, whose stamps count on from one head at each value of the scope's key: the lock
-||| group a relation sits under (every write of the group holds the group's key exclusively, so all its clocks are one
-||| scope), or, for a clock no lock group holds, the clock's own child.
+||| The writes one lock serializes, whose stamps count on from one head at each value of the clock's key: the lock
+||| group a relation sits under (every write of the group holds the group's key exclusively, so all its stamped
+||| columns share one clock), or, for an own stamp no lock group holds, that column's own child.
 public export
-data ClockScope : (s : CheckedSchema) -> Type where
-  GroupScope : (g : Decl s DeclLockGroup) -> ClockScope s
-  ChildScope : (r : Decl s DeclRelation) -> (clock : Column s r) -> ClockScope s
+data Clock : (s : CheckedSchema) -> Type where
+  GroupClock : (g : Decl s DeclLockGroup) -> Clock s
+  ChildClock : (r : Decl s DeclRelation) -> (clock : Column s r) -> Clock s
 
-groupInjective : GroupScope g = GroupScope g' -> g = g'
+groupInjective : GroupClock g = GroupClock g' -> g = g'
 groupInjective Refl = Refl
 
-childInjective : ChildScope r c = ChildScope r c' -> c = c'
+childInjective : ChildClock r c = ChildClock r c' -> c = c'
 childInjective Refl = Refl
 
-||| Two scopes are one scope, decided.
+||| Two clocks are one clock, decided.
 export
-decEqScope : (a, b : ClockScope s) -> Dec (a = b)
-decEqScope (GroupScope g) (GroupScope g') = case decEqDecl g g' of
+decEqClock : (a, b : Clock s) -> Dec (a = b)
+decEqClock (GroupClock g) (GroupClock g') = case decEqDecl g g' of
   Yes Refl => Yes Refl
   No ne => No (\eq => ne (groupInjective eq))
-decEqScope (ChildScope r c) (ChildScope r' c') = case decEqDecl r r' of
+decEqClock (ChildClock r c) (ChildClock r' c') = case decEqDecl r r' of
   No ne => No (\eq => case eq of { Refl => ne Refl })
   Yes Refl => case decEq c c' of
     Yes Refl => Yes Refl
     No ne => No (\eq => ne (childInjective eq))
-decEqScope (GroupScope _) (ChildScope _ _) = No (\eq => case eq of { Refl impossible })
-decEqScope (ChildScope _ _) (GroupScope _) = No (\eq => case eq of { Refl impossible })
+decEqClock (GroupClock _) (ChildClock _ _) = No (\eq => case eq of { Refl impossible })
+decEqClock (ChildClock _ _) (GroupClock _) = No (\eq => case eq of { Refl impossible })
 
-||| The clock `c` stands in its relation's primary key after at least one column.
+||| The own stamp `c` stands in its relation's primary key after at least one column.
 public export
 data ClockInKey : (r : Decl s DeclRelation) -> Column s r -> Type where
   MkClockInKey : (before : NonEmpty (Column s r)) -> (after : List (Column s r))
               -> (0 split : primaryColumns r = neToList before ++ (c :: after)) -> ClockInKey r c
 
-||| `key`, columns of relation r, holds the scope's key for the clock c:
+||| `key`, columns of relation r, holds the clock key of the own stamp c:
 ||| - UnderGroup: r is mutable under lock group g with `key` its primary key's leading columns, the group's key in the
-|||   group's order (the catalogue's definition states exactly these columns), and c a clock of its key;
+|||   group's order (the catalogue's definition states exactly these columns), and c an own stamp of its key;
 ||| - OwnChild: r is insert-only (no group holds it), and `key` is exactly r's primary key's columns before c.
 public export
-data ScopeKeyIn : (s : CheckedSchema) -> (r : Decl s DeclRelation) -> Column s r -> ClockScope s
+data ClockKeyIn : (s : CheckedSchema) -> (r : Decl s DeclRelation) -> Column s r -> Clock s
                -> NonEmpty (Column s r) -> Type where
   UnderGroup : (g : Decl s DeclLockGroup) -> (0 mutable : definition r = BaseMutable g held)
             -> (0 leads : Prefix (neToList held) (primaryColumns r))
             -> (0 clock : ClockInKey r c)
-            -> ScopeKeyIn s r c (GroupScope g) held
+            -> ClockKeyIn s r c (GroupClock g) held
   OwnChild : (0 insertOnly : definition r = BaseInsertOnly) -> (after : List (Column s r))
           -> (0 split : primaryColumns r = neToList held ++ (c :: after))
-          -> ScopeKeyIn s r c (ChildScope r c) held
+          -> ClockKeyIn s r c (ChildClock r c) held
 
 ||| A native inclusion dependency's child.
 public export
@@ -153,32 +153,32 @@ data PairsAll : (k : ResolvedInclusion s) -> List (Column s (incChild k)) -> Lis
   PairsCons : Pairs k cc pc -> PairsAll k ccs pcs -> PairsAll k (cc :: ccs) (pc :: pcs)
 
 ||| k carries the child's stamped column c to the parent's stamped column pc, and the child's key columns ckey to the
-||| parent's scope-key columns pkey, in order.
+||| parent's clock-key columns pkey, in order.
 public export
-data CarriesScopeKey : (k : ResolvedInclusion s) -> (c : Column s (incChild k)) -> (pc : Column s (incParent k))
+data CarriesClockKey : (k : ResolvedInclusion s) -> (c : Column s (incChild k)) -> (pc : Column s (incParent k))
                     -> (ckey : NonEmpty (Column s (incChild k))) -> (pkey : NonEmpty (Column s (incParent k)))
                     -> Type where
   MkCarries : (0 stamp : Pairs k c pc) -> (0 key : PairsAll k (neToList ckey) (neToList pkey))
-           -> CarriesScopeKey k c pc ckey pkey
+           -> CarriesClockKey k c pc ckey pkey
 
-||| Where the stamped column c of relation r takes its value, and which of r's columns hold its scope's key: its own
+||| Where the stamped column c of relation r takes its value, and which of r's columns hold its clock's key: its own
 ||| clock; or a reference, carried by an inclusion to its parent's stamped column, whose own source it extends.
 public export
-data StampSource : (s : CheckedSchema) -> (r : Decl s DeclRelation) -> (c : Column s r) -> ClockScope s
+data StampSource : (s : CheckedSchema) -> (r : Decl s DeclRelation) -> (c : Column s r) -> Clock s
                 -> NonEmpty (Column s r) -> Type where
-  OwnClock : ScopeKeyIn s r c sco held -> StampSource s r c sco held
+  OwnClock : ClockKeyIn s r c clk held -> StampSource s r c clk held
   Reference : (k : ResolvedInclusion s) -> {0 c : Column s (incChild k)} -> {0 ckey : NonEmpty (Column s (incChild k))}
            -> (pc : Column s (incParent k)) -> {0 pkey : NonEmpty (Column s (incParent k))}
-           -> StampSource s (incParent k) pc sco pkey
-           -> (0 carries : CarriesScopeKey k c pc ckey pkey)
-           -> StampSource s (incChild k) c sco ckey
+           -> StampSource s (incParent k) pc clk pkey
+           -> (0 carries : CarriesClockKey k c pc ckey pkey)
+           -> StampSource s (incChild k) c clk ckey
 
 --------------------------------------------------------------------------------
 -- The checked stamps
 --------------------------------------------------------------------------------
 
 ||| One stamped column, minted only by checkStamps: a column its author declared a stamp, its domain the catalogue's,
-||| its scope, the columns of its relation holding that scope's key, and its source.
+||| its clock, the columns of its relation holding that clock's key, and its source.
 export
 record Stamped (s : CheckedSchema) where
   constructor MkStamped
@@ -186,9 +186,9 @@ record Stamped (s : CheckedSchema) where
   theColumn : Column s theRelation
   theDomain : StampDomain s (columnType theColumn)
   0 declared : columnRole theColumn = ScopedStamp theDomain
-  theScope : ClockScope s
+  theClock : Clock s
   theKey : NonEmpty (Column s theRelation)
-  theSource : StampSource s theRelation theColumn theScope theKey
+  theSource : StampSource s theRelation theColumn theClock theKey
 
 export stampRelation : Stamped s -> Decl s DeclRelation
 stampRelation = theRelation
@@ -196,51 +196,51 @@ export stampColumn : (st : Stamped s) -> Column s (stampRelation st)
 stampColumn st = theColumn st
 export stampDomain : (st : Stamped s) -> StampDomain s (columnType (stampColumn st))
 stampDomain st = theDomain st
-export stampScope : Stamped s -> ClockScope s
-stampScope = theScope
+export stampClock : Stamped s -> Clock s
+stampClock = theClock
 export stampKey : (st : Stamped s) -> NonEmpty (Column s (stampRelation st))
 stampKey st = theKey st
 export stampSource : (st : Stamped s)
-           -> StampSource s (stampRelation st) (stampColumn st) (stampScope st) (stampKey st)
+           -> StampSource s (stampRelation st) (stampColumn st) (stampClock st) (stampKey st)
 stampSource st = theSource st
 
-||| A scope's head, minted only by checkStamps from its stamps: the key's types in the scope key's order and the
-||| scope's domain (its head table's key columns and instant column).
+||| A clock's head, minted only by checkStamps from its stamps: the key's types in the clock key's order and the
+||| clock's domain (its head table's key columns and stamp column).
 export
-record ScopeHead (s : CheckedSchema) (scope : ClockScope s) where
-  constructor MkScopeHead
+record ClockHead (s : CheckedSchema) (clock : Clock s) where
+  constructor MkClockHead
   theKeyTypes : NonEmpty ScalarTy
   theDomainTy : ScalarTy
   theHeadDomain : StampDomain s theDomainTy
 
-export headKeyTypes : ScopeHead s sco -> NonEmpty ScalarTy
+export headKeyTypes : ClockHead s clk -> NonEmpty ScalarTy
 headKeyTypes = theKeyTypes
-export headDomainTy : ScopeHead s sco -> ScalarTy
+export headDomainTy : ClockHead s clk -> ScalarTy
 headDomainTy = theDomainTy
-export headDomain : (h : ScopeHead s sco) -> StampDomain s (headDomainTy h)
+export headDomain : (h : ClockHead s clk) -> StampDomain s (headDomainTy h)
 headDomain h = theHeadDomain h
 
-||| The head of stamp st's scope, among heads, agrees with st: the same key types, in order, and the same domain.
+||| The head of stamp st's clock, among heads, agrees with st: the same key types, in order, and the same domain.
 public export
-data HeadFor : List (sc : ClockScope s ** ScopeHead s sc) -> Stamped s -> Type where
-  MkHeadFor : (h : ScopeHead s (stampScope st)) -> (0 at : Elem (stampScope st ** h) heads)
+data HeadFor : List (sc : Clock s ** ClockHead s sc) -> Stamped s -> Type where
+  MkHeadFor : (h : ClockHead s (stampClock st)) -> (0 at : Elem (stampClock st ** h) heads)
            -> (0 keyed : neToList (headKeyTypes h) = map (\x => columnType x) (neToList (stampKey st)))
            -> (0 domained : headDomainTy h = columnType (stampColumn st))
            -> HeadFor heads st
 
-||| Every stamped column and every scope's head, each scope exactly once, each head the one its stamps derive.
+||| Every stamped column and every clock's head, each clock exactly once, each head the one its stamps derive.
 export
 record CheckedStamps (s : CheckedSchema) where
   constructor MkCheckedStamps
   theStamped : List (Stamped s)
-  theHeads : List (sc : ClockScope s ** ScopeHead s sc)
-  0 onePerScope : Distinct (map (\p => DPair.fst p) theHeads)
+  theHeads : List (sc : Clock s ** ClockHead s sc)
+  0 onePerClock : Distinct (map (\p => DPair.fst p) theHeads)
   0 derived : All (HeadFor theHeads) theStamped
 
 export stampedColumns : CheckedStamps s -> List (Stamped s)
 stampedColumns = theStamped
-export scopeHeads : CheckedStamps s -> List (sc : ClockScope s ** ScopeHead s sc)
-scopeHeads = theHeads
+export clockHeads : CheckedStamps s -> List (sc : Clock s ** ClockHead s sc)
+clockHeads = theHeads
 
 --------------------------------------------------------------------------------
 -- Deciding sources
@@ -251,12 +251,12 @@ scopeHeads = theHeads
 nativesOut : Decl s DeclRelation -> List (ResolvedInclusion s)
 nativesOut r = concatMap (\i => case i of { NativeInclusion n => [n]; SetWise _ => [] }) (inclusionsOut r)
 
--- A column's source, its scope and key with it.
+-- A column's source, its clock and key with it.
 SourceOf : (s : CheckedSchema) -> (r : Decl s DeclRelation) -> Column s r -> Type
-SourceOf s r c = (scope : ClockScope s ** key : NonEmpty (Column s r) ** StampSource s r c scope key)
+SourceOf s r c = (clock : Clock s ** key : NonEmpty (Column s r) ** StampSource s r c clock key)
 
--- What a declared stamp is: sourced, or refused as a clock outside its key, a clock first in its key, or a reference
--- its inclusions carry to no one scope at one key.
+-- What a declared stamp is: sourced, or refused as an own stamp outside its key, an own stamp first in its key, or a
+-- carried one its inclusions carry to no one clock at one key.
 data Classified : (r : Decl s DeclRelation) -> Column s r -> Type where
   Sourced : SourceOf s r c -> Classified r c
   OutsideKey : Classified r c
@@ -313,7 +313,7 @@ carryKey k (MkNonEmpty pk pks) = case (pairWithParent pk (neToList (incPairs k))
   (Found (cc ** e), Found (ccs ** rest)) => Found (MkNonEmpty cc ccs ** PairsCons (MkPairs e) rest)
   _ => Missing
 
--- A clock's source: its place in its primary key, under its group or as its own child.
+-- An own stamp's source: its position in its primary key, under its group or as its own child.
 clockOf : (r : Decl s DeclRelation) -> (c : Column s r) -> Classified r c
 clockOf r c = case splitAtFirst c (primaryColumns r) of
   Missing => OutsideKey
@@ -328,26 +328,26 @@ clockOf r c = case splitAtFirst c (primaryColumns r) of
     insertOnly : (key : NonEmpty (Column s r)) -> (after : List (Column s r))
               -> (0 split : primaryColumns r = neToList key ++ (c :: after)) -> Classified r c
     insertOnly key after split with (definition r) proof eq
-      _ | BaseInsertOnly = Sourced (ChildScope r c ** key ** OwnClock (OwnChild eq after split))
+      _ | BaseInsertOnly = Sourced (ChildClock r c ** key ** OwnClock (OwnChild eq after split))
       _ | BaseMutable _ _ = Inconsistent "a relation's definition read twice disagreed"
       _ | DerivedBody _ = Inconsistent "a relation's definition read twice disagreed"
 
     grouped : Decl s DeclLockGroup -> NonEmpty (Column s r) -> ClockInKey r c -> Classified r c
     grouped _ _ clock with (definition r) proof eq
       _ | BaseMutable g lead = case decPrefix (neToList lead) (primaryColumns r) of
-        Yes leads => Sourced (GroupScope g ** lead ** OwnClock (UnderGroup g eq leads clock))
+        Yes leads => Sourced (GroupClock g ** lead ** OwnClock (UnderGroup g eq leads clock))
         No _ => Inconsistent "a mutable relation's group key does not lead its primary key"
       _ | BaseInsertOnly = Inconsistent "a relation's definition read twice disagreed"
       _ | DerivedBody _ = Inconsistent "a relation's definition read twice disagreed"
 
--- Whether two sources of one column agree: one scope, one key.
+-- Whether two sources of one column agree: one clock, one key.
 sameSource : SourceOf s r c -> SourceOf s r c -> Bool
-sameSource (a ** ka ** _) (b ** kb ** _) = case decEqScope a b of
+sameSource (a ** ka ** _) (b ** kb ** _) = case decEqClock a b of
   Yes _ => neToList ka == neToList kb
   No _ => False
 
 mutual
-  -- A declared stamp's source: a reference where an inclusion carries it into a parent's stamp, else a clock. `fuel`
+  -- A declared stamp's source: a reference where an inclusion carries it into a parent's stamp, else its own. `fuel`
   -- bounds the carriers followed (a cycle of references reaches no clock).
   classify : (fuel : Nat) -> (r : Decl s DeclRelation) -> (c : Column s r) -> Classified r c
   classify fuel r c = case carrierEdges r c of
@@ -368,8 +368,8 @@ mutual
       viaPair k c' (pc ** e) =
         if not (isStamp pc) then [] else
         case classify fuel (incParent k) pc of
-          Sourced (scope ** pkey ** src) => case carryKey k pkey of
-            Found (ckey ** pall) => [(scope ** ckey ** Reference k pc src (MkCarries (MkPairs e) pall))]
+          Sourced (clock ** pkey ** src) => case carryKey k pkey of
+            Found (ckey ** pall) => [(clock ** ckey ** Reference k pc src (MkCarries (MkPairs e) pall))]
             Missing => []
           _ => []
 
@@ -403,46 +403,49 @@ sameTypes _ _ = Missing
 keyTypesOf : NonEmpty (Column s r) -> NonEmpty ScalarTy
 keyTypesOf (MkNonEmpty c cs) = MkNonEmpty (columnType c) (map (\x => columnType x) cs)
 
--- The heads, each scope once, as a list with its distinctness.
+-- The heads, each clock once, as a list with its distinctness.
 data Heads : (s : CheckedSchema) -> Type where
-  MkHeads : (hs : List (sc : ClockScope s ** ScopeHead s sc)) -> (0 distinct : Distinct (map (\p => DPair.fst p) hs))
+  MkHeads : (hs : List (sc : Clock s ** ClockHead s sc)) -> (0 distinct : Distinct (map (\p => DPair.fst p) hs))
          -> Heads s
 
--- The head of a scope among hs, with where it stands.
-headIn : (scope : ClockScope s) -> (hs : List (sc : ClockScope s ** ScopeHead s sc))
-      -> Dec (h : ScopeHead s scope ** Elem (scope ** h) hs)
+-- The head of a clock among hs, with where it stands.
+headIn : (clock : Clock s) -> (hs : List (sc : Clock s ** ClockHead s sc))
+      -> Dec (h : ClockHead s clock ** Elem (clock ** h) hs)
 headIn _ [] = No (\(_ ** e) => case e of { Here impossible; There _ impossible })
-headIn scope ((sc ** h) :: rest) = case decEqScope sc scope of
+headIn clock ((sc ** h) :: rest) = case decEqClock sc clock of
   Yes Refl => Yes (h ** Here)
-  No ne => case headIn scope rest of
+  No ne => case headIn clock rest of
     Yes (h' ** e) => Yes (h' ** There e)
     No nr => No (\(h' ** e) => case e of
       Here => ne Refl
       There e' => nr (h' ** e'))
 
--- No head of `scope` among hs, so no scope of hs is it.
-notElemScope : {0 scope : ClockScope s} -> (hs : List (sc : ClockScope s ** ScopeHead s sc))
-            -> Not (h : ScopeHead s scope ** Elem (scope ** h) hs) -> Not (Elem scope (map (\p => DPair.fst p) hs))
-notElemScope [] _ e = case e of { Here impossible; There _ impossible }
-notElemScope ((_ ** h) :: _) none Here = none (h ** Here)
-notElemScope (_ :: rest) none (There e) = notElemScope rest (\(h' ** e') => none (h' ** There e')) e
+-- No head of `clock` among hs, so no clock of hs is it.
+notElemClock : {0 clock : Clock s} -> (hs : List (sc : Clock s ** ClockHead s sc))
+            -> Not (h : ClockHead s clock ** Elem (clock ** h) hs) -> Not (Elem clock (map (\p => DPair.fst p) hs))
+notElemClock [] _ e = case e of { Here impossible; There _ impossible }
+notElemClock ((_ ** h) :: _) none Here = none (h ** Here)
+notElemClock (_ :: rest) none (There e) = notElemClock rest (\(h' ** e') => none (h' ** There e')) e
 
 -- A refusal at a stamped column.
 refuseColumn : (r : Decl s DeclRelation) -> Column s r -> RefusalKind -> Refusal
 refuseColumn r c k =
   MkRefusal (InDescription (declAt r ++ [AtKey "definition", AtKey "attributes", AtIndex (columnPos c)])) k
 
-||| The stamped columns of every relation, each decided once, and every scope's head, each scope once, derived from its
-||| stamps. Refused at the column: a clock outside its primary key (StampOutsideKey, GZ0219) or first in it
-||| (StampChildless, GZ0220); a reference its inclusions carry to no stamp, to two scopes or keys, or round a cycle
-||| (StampUnreached, GZ0221); a stamp whose scope's head another stamp derived at another domain or key types
-||| (StampScopeDisagrees, GZ0222).
+-- The carriers a decision follows at most: the catalogue's column count, past which a chain of references repeats a
+-- column (a cycle, which reaches no clock).
+fuelOf : (s : CheckedSchema) -> Nat
+fuelOf s = S (sum (map (\r => length (neToList (columns r))) (declarations s DeclRelation)))
+
+||| The stamped columns of every relation, each decided once, and every clock's head, each clock once, derived from its
+||| stamps. Refused at the column: an own stamp outside its primary key (StampOutsideKey, GZ0219) or first in it
+||| (StampChildless, GZ0220); a reference its inclusions carry to no stamp, to two clocks or keys, or round a cycle
+||| (StampUnreached, GZ0221); a stamp whose clock's head another stamp derived at another domain or key types
+||| (StampClockDisagrees, GZ0222).
 export
 checkStamps : (s : CheckedSchema) -> Outcome (CheckedStamps s)
 checkStamps s =
-  let rels = declarations s DeclRelation
-      fuel = S (sum (map (\r => length (neToList (columns r))) rels))
-      decided = concatMap (declared fuel) rels
+  let decided = concatMap (declared (fuelOf s)) (declarations s DeclRelation)
   in assemble decided [] (MkHeads [] DistinctNil) []
   where
     Decision : Type
@@ -456,10 +459,10 @@ checkStamps s =
 
 
     -- Every stamp's head, found among the heads with its agreement proved.
-    allHeaded : (sts : List (Stamped s)) -> (hs : List (sc : ClockScope s ** ScopeHead s sc))
+    allHeaded : (sts : List (Stamped s)) -> (hs : List (sc : Clock s ** ClockHead s sc))
              -> Lookup (All (HeadFor hs) sts)
     allHeaded [] _ = Found []
-    allHeaded (st :: sts) hs = case (headIn (stampScope st) hs, allHeaded sts hs) of
+    allHeaded (st :: sts) hs = case (headIn (stampClock st) hs, allHeaded sts hs) of
       (Yes (h ** e), Found rest) =>
         case (sameTypes (neToList (headKeyTypes h)) (map (\x => columnType x) (neToList (stampKey st))),
               sameScalarTy (headDomainTy h) (columnType (stampColumn st))) of
@@ -479,15 +482,33 @@ checkStamps s =
       Childless => assemble rest acc heads (refuseColumn r c (StampChildless (declName r) (columnName c)) :: refusals)
       Unreached => assemble rest acc heads (refuseColumn r c (StampUnreached (declName r) (columnName c)) :: refusals)
       Inconsistent m => Internal (MkIce ("Check.Schema.Stamp: " ++ m))
-      Sourced (scope ** key ** src) =>
-        let st = MkStamped r c d eq scope key src in
-        case headIn scope hs of
+      Sourced (clock ** key ** src) =>
+        let st = MkStamped r c d eq clock key src in
+        case headIn clock hs of
           Yes (h ** _) => case (sameTypes (neToList (headKeyTypes h)) (map (\x => columnType x) (neToList key)),
                                 sameScalarTy (headDomainTy h) (columnType c)) of
             (Found _, ScalarTysEqual _) => assemble rest (st :: acc) heads refusals
-            _ => let k = StampScopeDisagrees (declName r) (columnName c) in
+            _ => let k = StampClockDisagrees (declName r) (columnName c) in
                  assemble rest acc heads (refuseColumn r c k :: refusals)
           No none =>
-            let h = MkScopeHead (keyTypesOf key) (columnType c) d
-                heads' = MkHeads ((scope ** h) :: hs) (DistinctCons (notElemScope hs none) distinct) in
+            let h = MkClockHead (keyTypesOf key) (columnType c) d
+                heads' = MkHeads ((clock ** h) :: hs) (DistinctCons (notElemClock hs none) distinct) in
             assemble rest (st :: acc) heads' refusals
+
+||| A clock's name, as the write's fill names it (Types.StampFill): its lock group, or its own stamp's relation and
+||| column.
+export
+clockNameOf : Clock s -> ClockName
+clockNameOf (GroupClock g) = GroupClockName (declName g)
+clockNameOf (ChildClock r c) = ChildClockName (declName r) (columnName c)
+
+||| One declared stamp column's fill, decided as checkStamps decides its source: its clock's name and the columns of its
+||| relation holding the clock's key, in the key's order; refused at the column as checkStamps refuses it.
+export
+stampFillOf : (s : CheckedSchema) -> (r : Decl s DeclRelation) -> Column s r -> Outcome StampFill
+stampFillOf s r c = case classify (fuelOf s) r c of
+  Sourced (sc ** key ** _) => Done (MkStampFill (clockNameOf sc) (neMap (\x => columnName x) key))
+  OutsideKey => Refused (MkNonEmpty (refuseColumn r c (StampOutsideKey (declName r) (columnName c))) [])
+  Childless => Refused (MkNonEmpty (refuseColumn r c (StampChildless (declName r) (columnName c))) [])
+  Unreached => Refused (MkNonEmpty (refuseColumn r c (StampUnreached (declName r) (columnName c))) [])
+  Inconsistent m => Internal (MkIce ("Check.Schema.Stamp: " ++ m))

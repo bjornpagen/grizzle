@@ -81,13 +81,23 @@ describe cs =
   MkSemanticDesc layer (MkNonEmpty (MkSchema layer [] [] [MkEnumeration k (ValuesUnordered (MkNonEmpty a [b]))] [] relations cs
                                     [] [] [] [] [] [] [] [] [] []) [])
 
-admitted : List ConstraintDesc -> List ResolvedInclusion
-admitted cs = case checkSchema (describe cs) of
-  Done c => resolvedInclusions c
+
+-- A description as the check's input, with no spans and no exports.
+inputOf : SemanticDesc -> CompileInput
+inputOf d = MkCompileInput d (MkSpanTable [] []) (MkEmitMap [])
+
+-- Whether each admitted native inclusion is checked at once (a native FOREIGN KEY on an index) or at commit.
+nativeImmediate : List ConstraintDesc -> List Bool
+nativeImmediate cs = case checkSchema (inputOf (describe cs)) of
+  Done (s ** _) => concatMap immediate (allInclusionsOf s)
   _ => []
+  where
+    immediate : CheckedInclusion s' -> List Bool
+    immediate (NativeInclusion i) = [case nativeEnforcement i of { Immediate _ => True; AtCommit => False }]
+    immediate (SetWise _) = []
 
 refusals : List ConstraintDesc -> List RefusalKind
-refusals cs = case checkSchema (describe cs) of
+refusals cs = case checkSchema (inputOf (describe cs)) of
   Refused (MkNonEmpty r rs) => map (.kind) (r :: rs)
   _ => []
 
@@ -232,9 +242,7 @@ export
 sideChecks : IO Bool
 sideChecks = do
   s1 <- check "an unselected inclusion onto the parent's key is a native key (immediate)"
-          (case admitted [inclusion (MkName "Plain" Refl) (side child [pid] []) (side parent [key] [])] of
-             [i] => case i.enforcement of { Immediate => True; AtCommit => False }
-             _ => False)
+          (nativeImmediate [inclusion (MkName "Plain" Refl) (side child [pid] []) (side parent [key] [])] == [True])
   s2 <- check "a child selection is admitted: its inclusion is SetWise's to decide, never refused for its selection"
           (let ks = refusals [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind a]) (side parent [key] [])] in
            not (any (notImplemented selectionText) ks) && not (any notRowLocal ks))
@@ -272,12 +280,12 @@ sideChecks = do
              Declined (MkNonEmpty (MkRefusal (InDescription (AtIndex 1 :: _)) (TupleNotRowLocal _ ReadsParameter)) []) => True
              _ => False)
   s12 <- check "an admitted inclusion's child waits for its parent in the write order, read off the checked schema"
-          (case checkSchema (describe [inclusion (MkName "Plain" Refl) (side child [pid] []) (side parent [key] [])]) of
-             Done c => waitsFor (inclusionOrderOf c) == [("Child", "Parent")]
+          (case checkSchema (inputOf (describe [inclusion (MkName "Plain" Refl) (side child [pid] []) (side parent [key] [])])) of
+             Done (c ** _) => waitsFor (inclusionOrderOf c) == [("Child", "Parent")]
              _ => False)
   s13 <- check "negative control: no inclusion, no order"
-          (case checkSchema (describe []) of
-             Done c => isNil (waitsFor (inclusionOrderOf c))
+          (case checkSchema (inputOf (describe [])) of
+             Done (c ** _) => isNil (waitsFor (inclusionOrderOf c))
              _ => False)
   s14 <- check "a set-wise inclusion's sides are typed once, by its path: the child's selection, every parent row"
           (case logicalOf [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind a]) (side parent [key] [])] of
@@ -289,7 +297,7 @@ sideChecks = do
              _ => False)
   s15 <- check "negative control: a selection comparing an enumeration with a Boolean is refused at its conjunct, once checked"
           (let cs = [inclusion (MkName "BadWhere" Refl) (side child [pid] [ExprCompare CompareEq (ExprField kind) (ExprLiteral (ValueBoolean True))]) (side parent [key] [])] in
-           case (checkSchema (describe cs), logicalOf cs) of
+           case (checkSchema (inputOf (describe cs)), logicalOf cs) of
              (Done _, Refused (MkNonEmpty q [])) => case q.at of
                InDescription pth => pth == [AtKey "schemas", AtIndex 0, AtKey "constraints", AtIndex 0, AtKey "rule", AtKey "from", AtKey "where", AtIndex 0]
                _ => False
@@ -311,6 +319,6 @@ sideChecks = do
   pure (all id ([s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17] ++ ty))
   where
     logicalOf : List ConstraintDesc -> Outcome LogicalSet
-    logicalOf cs = andThen (checkSchema (describe cs)) (\c =>
-                     andThen (checkPolicies c) (\cp => andThen (admitPrograms c) (\ap =>
-                       andThen (checkBindings cp ap) (\cb => buildLogical c cp ap cb))))
+    logicalOf cs = andThen (checkSchema (inputOf (describe cs))) (\(c ** adm) =>
+                     andThen (checkPolicies c adm) (\cp => andThen (admitPrograms c adm) (\ap =>
+                       andThen (checkBindings adm cp ap) (\cb => buildLogical c cp ap cb))))

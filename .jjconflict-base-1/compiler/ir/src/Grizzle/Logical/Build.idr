@@ -11,6 +11,9 @@ import Grizzle.Scalar.Registry
 import Grizzle.Check.Schema
 import Grizzle.Check.Schema.Resolved
 import Grizzle.Check.Schema.SetWise
+import Grizzle.Check.Schema.Side
+import Grizzle.Check.Schema.Derived
+import Grizzle.Check.Schema.TupleConstraint
 import Grizzle.Check.Program
 import Grizzle.Check.Access
 import Grizzle.Logical.Expr
@@ -91,113 +94,33 @@ headingNamed q as = case mkHeading q as of
   AttributeTwice n => ice ("attribute " ++ n ++ " twice in " ++ qualText q)
 
 ------------------------------------------------------------------------------------------------------------------------
--- The catalogue: every declaration a program can name, read once from the checked description
+-- The catalogue: the checked schema itself (Check.Catalogue), read through its slots
 ------------------------------------------------------------------------------------------------------------------------
 
-||| One relation of the catalogue, base or derived: one record (one relation concept).
-public export
-record RelEntry where
-  constructor MkRelEntry
-  entryHeading : Heading
-  ||| How each attribute gets its value (a derived relation's are all maintained), by name.
-  entryModes : TotalMap String FieldMode
-  entryKeys : NonEmpty (NonEmpty Nat)
-  entryMode : WriteMode
-  entryDefinition : DefinitionDesc
-  entryAt : JsonPath
+||| How a relation is defined, as the builder lowers it: its checked definition's (Check.Catalogue's `definition`),
+||| a base relation's write mode, or a derived relation's body.
+writeModeOf : Definition s r -> WriteMode
+writeModeOf BaseInsertOnly = InsertOnly
+writeModeOf (BaseMutable _ _) = Mutable
+writeModeOf (DerivedBody _) = Derived
 
-||| What a type name of the description declares, with the layer that declares it.
-data CatTypeEntry : Type where
-  ||| A refinement type, and whether its `=` is value identity (its base's, Check.Schema's `equalityIsIdentity`).
-  RefinementEntry : SchemaName -> (identity : Bool) -> CatTypeEntry
-  EnumEntry : SchemaName -> OrderState -> CatTypeEntry
-  SumEntry : SchemaName -> List (String, List AttributeDesc) -> CatTypeEntry
-
+||| The scalar type of a Desc type, as the check resolved it.
 export
-record Catalog where
-  constructor MkCatalog
-  catTypes : TotalMap String CatTypeEntry
-  catRelations : TotalMap String RelEntry
-  ||| Every declared function with the layer that declares it.
-  catFunctions : TotalMap String (String, FnDesc)
-  catClaims : TotalMap String (List AttributeDesc)
-  catFirstWriterWins : List String
-
-catTypeEntry : Catalog -> String -> Outcome CatTypeEntry
-catTypeEntry cat n = lookupOr ("type " ++ n ++ " is not in the catalogue") (lookupMap n (catTypes cat))
-
-mutual
-  ||| The scalar type of a Desc type, each named type qualified by the layer that declares it.
-  export
-  catScalarOf : Catalog -> TypeDesc -> Outcome ScalarTy
-  catScalarOf _ (TypeScalar k) = Done (kindTy k)
-  catScalarOf _ (TypeNumeric PrecisionAny) = Done (TyNumeric NumericAny)
-  catScalarOf _ (TypeNumeric PrecisionIntegral) = Done (TyNumeric NumericIntegral)
-  catScalarOf _ (TypeNumeric (PrecisionFixed p sc)) =
-    Done (TyNumeric (NumericFixed (fromInteger (safeInteger p)) (fromInteger (safeInteger sc))))
-  catScalarOf _ (TypeText _ _) = Done TyText
-  catScalarOf cat (TypeRange e) = mapOutcome TyRange (catScalarOf cat e)
-  catScalarOf _ (TypeVector d) = Done (TyVector (fromInteger (safeInteger d)))
-  catScalarOf _ (TypeBytea _ _) = Done TyBytea
-  catScalarOf _ (TypeSearch c) = Done (TySearch c)
-  catScalarOf cat (TypeRefinement n) = andThen (catTypeEntry cat (nameText n)) (\te => case te of
-    RefinementEntry l _ => Done (TyRefinement (MkQualName l (nameText n)))
-    _ => ice (nameText n ++ " is not a refinement type"))
-  catScalarOf cat (TypeSum n) = andThen (catTypeEntry cat (nameText n)) (\te => case te of
-    SumEntry l _ => Done (TySum (MkQualName l (nameText n)))
-    _ => ice (nameText n ++ " is not a sum type"))
-  catScalarOf cat (TypeEnum n _) = andThen (catTypeEntry cat (nameText n)) (\te => case te of
-    EnumEntry l o => Done (TyEnum (MkQualName l (nameText n)) o)
-    _ => ice (nameText n ++ " is not an enumerated type"))
-  catScalarOf cat (TypeSet n) = andThen (catTypeEntry cat (nameText n)) (\te => case te of
-    EnumEntry l _ => Done (TySet (MkQualName l (nameText n)))
-    _ => ice (nameText n ++ " is not an enumerated type"))
-
-  kindTy : ScalarKind -> ScalarTy
-  kindTy ScalarBool = TyBool
-  kindTy ScalarInt2 = TyInt2
-  kindTy ScalarInt4 = TyInt4
-  kindTy ScalarInt8 = TyInt8
-  kindTy ScalarNatural = TyNatural
-  kindTy ScalarFloat4 = TyFloat4
-  kindTy ScalarFloat8 = TyFloat8
-  kindTy ScalarMoney = TyMoney
-  kindTy ScalarDate = TyDate
-  kindTy ScalarTimestamp = TyTimestamp
-  kindTy ScalarUuid = TyUuid
-  kindTy ScalarSha256 = TySha256
-  kindTy ScalarInet = TyInet
-  kindTy ScalarCidr = TyCidr
+catScalarOf : CheckedSchema -> TypeDesc -> Outcome ScalarTy
+catScalarOf cat t = (typeResolver cat).scalarOf t
 
 ||| A sum type's qualified name.
-catSumQual : Catalog -> String -> Outcome QualName
-catSumQual cat n = andThen (catTypeEntry cat n) (\te => case te of
-  SumEntry l _ => Done (MkQualName l n)
-  _ => ice (n ++ " is not a sum type"))
-
-writingMode : WritingDesc -> FieldMode
-writingMode WritingCaller = Caller
-writingMode WritingTransactionTime = TransactionTimestamp
-writingMode (WritingComputed _) = Computed
-writingMode (WritingPosition _) = Position
+catSumQual : CheckedSchema -> String -> Outcome QualName
+catSumQual cat n = case (typeResolver cat).typeEntry n of
+  Found (SumType l _) => Done (MkQualName l n)
+  _ => ice (n ++ " is not a sum type")
 
 -- A heading from attribute descriptions, in the order of their names' bytes.
-headingOf : Catalog -> QualName -> List AttributeDesc -> Outcome Heading
+headingOf : CheckedSchema -> QualName -> List AttributeDesc -> Outcome Heading
 headingOf cat q as = andThen (outcomeList field as) (headingNamed q)
   where
     field : AttributeDesc -> Outcome Attribute
     field (Desc.Ast.MkAttribute n t) = mapOutcome (\ty => MkAttribute (nameText n) ty) (catScalarOf cat t)
-
-baseHeading : Catalog -> QualName -> List BaseAttributeDesc -> Outcome Heading
-baseHeading cat q as = andThen (outcomeList field as) (headingNamed q)
-  where
-    field : BaseAttributeDesc -> Outcome Attribute
-    field (MkBaseAttribute n t _) = mapOutcome (\ty => MkAttribute (nameText n) ty) (catScalarOf cat t)
-
--- How each attribute of a definition gets its value, by name.
-modesOf : DefinitionDesc -> TotalMap String FieldMode
-modesOf (DefinitionBase _ as) = mapFromList (map (\(MkBaseAttribute n _ w) => (nameText n, writingMode w)) (neToList as))
-modesOf (DefinitionDerived as _) = mapFromList (map (\(Desc.Ast.MkAttribute n _) => (nameText n, Maintained)) (neToList as))
 
 export
 indexed : List a -> List (Nat, a)
@@ -207,114 +130,48 @@ indexed = go Z
     go _ [] = []
     go n (x :: xs) = (n, x) :: go (S n) xs
 
--- Positions of names in a heading, by a map built once per heading.
-positionsIn : TotalMap String Nat -> List String -> Lookup (List Nat)
-positionsIn _ [] = Found []
-positionsIn m (n :: ns) = case lookupMap n m of
-  Missing => Missing
-  Found p => case positionsIn m ns of
-    Found ps => Found (p :: ps)
-    Missing => Missing
-
-positionMap : Heading -> TotalMap String Nat
-positionMap hd = mapFromList (map (\(i, f) => (attributeName f, i)) (indexed (attributes hd)))
-
--- A key constraint's attribute names when it is an equality key (a functional dependency); a key with an overlap
--- term (WITHOUT OVERLAPS) is an exclusion constraint, not a functional dependency, so it is no key of the closure.
-equalityKey : NonEmpty TermDesc -> Lookup (List String)
-equalityKey (MkNonEmpty t ts) = go (t :: ts)
-  where
-    go : List TermDesc -> Lookup (List String)
-    go [] = Found []
-    go (TermAttribute n :: rest) = case go rest of
-      Found ns => Found (nameText n :: ns)
-      Missing => Missing
-    go (TermOverlap _ :: _) = Missing
-
--- The keys of a relation as attribute positions: its primary key, then each equality key constraint over it.
-keysOf : Heading -> NonEmpty Name -> List (NonEmpty TermDesc) -> Lookup (NonEmpty (NonEmpty Nat))
-keysOf hd (MkNonEmpty k ks) others =
-  let m = positionMap hd in
-  case (positionsIn m (map nameText (k :: ks)), more m others) of
-    (Found (p :: ps), Found rest) => Found (MkNonEmpty (MkNonEmpty p ps) rest)
-    _ => Missing
-  where
-    more : TotalMap String Nat -> List (NonEmpty TermDesc) -> Lookup (List (NonEmpty Nat))
-    more _ [] = Found []
-    more m (ts :: rest) = case equalityKey ts of
-      Missing => more m rest
-      Found names => case (positionsIn m names, more m rest) of
-        (Found (p :: ps), Found r) => Found (MkNonEmpty p ps :: r)
-        _ => Missing
-
--- The closure assumes each key holds on every row. A key with a selection only constrains matching rows.
-keysByRelation : List ConstraintDesc -> TotalMap String (List (NonEmpty TermDesc))
-keysByRelation cs = foldl add emptyMap (reverse cs)
-  where
-    add : TotalMap String (List (NonEmpty TermDesc)) -> ConstraintDesc -> TotalMap String (List (NonEmpty TermDesc))
-    add m (MkConstraint _ _ (RuleKey (MkSide rel ts []))) = insertWithMap (++) (nameText rel) [ts] m
-    add m _ = m
-
-schemaAt : Nat -> JsonPath
-schemaAt i = [AtKey "schemas", AtIndex i]
-
 export
 declAt : Nat -> String -> Nat -> JsonPath
-declAt s member i = schemaAt s ++ [AtKey member, AtIndex i]
+declAt s member i = [AtKey "schemas", AtIndex s] ++ [AtKey member, AtIndex i]
 
-headingFrom : Catalog -> QualName -> DefinitionDesc -> Outcome Heading
-headingFrom cat q (DefinitionBase _ as) = baseHeading cat q (neToList as)
-headingFrom cat q (DefinitionDerived as _) = headingOf cat q (neToList as)
+-- How a column gets its value, from its role in the catalogue.
+fieldModeOf : ColumnRole s r t -> Lookup FieldMode
+fieldModeOf ByCaller = Found Caller
+fieldModeOf AtTransactionTime = Found TransactionTimestamp
+fieldModeOf (ScopedStamp _) = Missing
+fieldModeOf (Computed _) = Found Computed
+fieldModeOf (Position _) = Found Position
+fieldModeOf Maintained = Found Maintained
 
-modeFrom : DefinitionDesc -> WriteMode
-modeFrom (DefinitionBase WriteInsertOnly _) = InsertOnly
-modeFrom (DefinitionBase (WriteMutable _) _) = Mutable
-modeFrom (DefinitionDerived _ _) = Derived
-
--- The type names a layer declares.
-typeEntries : SchemaDesc -> List (String, CatTypeEntry)
-typeEntries sd =
-  let l = MkSchemaName (nameText sd.name) in
-  map (\r => (nameText r.name, RefinementEntry l (baseIdentity r.base))) sd.refinements
-  ++ map (\(MkEnumeration n vs) => (nameText n, EnumEntry l (order vs))) sd.enumerations
-  ++ map (\(MkSumType n arms) => (nameText n, SumEntry l (map (\(MkSumArm t as _) => (nameText t, as)) (neToList arms))))
-       sd.sums
-  where
-    order : EnumValuesDesc -> OrderState
-    order (ValuesOrdered _) = Ordered
-    order (ValuesUnordered _) = Unordered
-
-||| The catalogue of a checked description (names unique per kind, as the checker proved). Relations' headings need
-||| every type's layer, so types come first.
+||| Each column's mode, by name, from its role. A column whose role the builder does not lower yet (a scoped stamp)
+||| is refused at its relation's node, never guessed.
 export
-catalogOf : SemanticDesc -> Outcome Catalog
-catalogOf (MkSemanticDesc _ (MkNonEmpty s0 ss)) =
-  let layers = indexed (s0 :: ss)
-      allConstraints = concatMap (\(_, sd) => sd.constraints) layers
-      keys = keysByRelation allConstraints
-      cat0 = MkCatalog
-        (mapFromList (concatMap (\(_, sd) => typeEntries sd) layers))
-        emptyMap
-        (mapFromList (concatMap (\(_, sd) => map (\f => (nameText f.name, (nameText sd.name, f))) sd.functions) layers))
-        (mapFromList (concatMap (\(_, sd) => map (\c => (nameText c.name, neToList c.attributes)) sd.claims) layers))
-        (concatMap fww allConstraints)
-  in mapOutcome (\rs => { catRelations := mapFromList rs } cat0)
-       (outcomeList (relEntry cat0 keys) (concatMap relsOf layers))
+columnModes : {s : CheckedSchema} -> (r : Decl s DeclRelation) -> Outcome (TotalMap String FieldMode)
+columnModes r = mapOutcome mapFromList (modes (neToList (columns r)))
   where
-    fww : ConstraintDesc -> List String
-    fww (MkConstraint _ _ (RuleFirstWriterWinsKey r)) = [nameText r]
-    fww _ = []
-    relsOf : (Nat, SchemaDesc) -> List (Nat, Nat, String, RelationDesc)
-    relsOf (si, sd) = map (\(ri, r) => (si, ri, nameText sd.name, r)) (indexed sd.relations)
-    relEntry : Catalog -> TotalMap String (List (NonEmpty TermDesc)) -> (Nat, Nat, String, RelationDesc)
-            -> Outcome (String, RelEntry)
-    relEntry cat keys (si, ri, layer, MkRelation n key def) =
-      let q = MkQualName (MkSchemaName layer) (nameText n) in
-      andThen (headingFrom cat q def) (\hd =>
-        case keysOf hd key (lookupMapOr [] (nameText n) keys) of
-          Found ks => Done (nameText n, MkRelEntry hd (modesOf def) ks (modeFrom def) def (declAt si "relations" ri))
-          Missing => ice ("relation " ++ nameText n ++ " at " ++ show (length (declAt si "relations" ri))
-                          ++ ": a key names an attribute its heading lacks"))
+    modes : List (Column s r) -> Outcome (List (String, FieldMode))
+    modes [] = Done []
+    modes (c :: cs) = case fieldModeOf (columnRole c) of
+      Found m => mapOutcome ((columnName c, m) ::) (modes cs)
+      Missing => Refused (MkNonEmpty (MkRefusal (InDescription (Check.Catalogue.declAt r))
+                    (NotImplemented ("the stamp column " ++ columnName c ++ " (a scoped stamp is not lowered yet)"))) [])
+
+||| A relation's keys as heading positions, primary first (the catalogue's `keys`).
+export
+keyPositions : (r : Decl s DeclRelation) -> NonEmpty (NonEmpty Nat)
+keyPositions r = neMap (\k => neMap columnPos (keyColumns k)) (keys r)
+
+||| A relation's reference, from its slot.
+export
+relRef : (r : Decl s DeclRelation) -> RelRef (heading r)
+relRef r = MkRelRef (declName r) (heading r) (keyPositions r)
+
+||| A relation of the catalogue by the name a program states; one the check did not declare is an internal error.
+export
+relationDecl : (s : CheckedSchema) -> String -> Outcome (Decl s DeclRelation)
+relationDecl s n = case lookupDecl s DeclRelation n of
+  Found r => Done r
+  Missing => ice ("relation " ++ n ++ " is not in the catalogue")
 
 ||| A catalogue relation's reference with its heading.
 public export
@@ -323,16 +180,15 @@ record SomeRef where
   refHeading : Heading
   ref : RelRef refHeading
 
-||| A relation of the catalogue by name.
 export
-catalogRelation : Catalog -> String -> Lookup RelEntry
-catalogRelation cat n = lookupMap n (catRelations cat)
+relRefOf : CheckedSchema -> String -> Outcome SomeRef
+relRefOf cat n = mapOutcome (\r => MkSomeRef (heading r) (relRef r)) (relationDecl cat n)
 
-export
-relRefOf : Catalog -> String -> Outcome SomeRef
-relRefOf cat n = case lookupMap n (catRelations cat) of
-  Found e => Done (MkSomeRef (entryHeading e) (MkRelRef (relation (entryHeading e)) (entryHeading e) (entryKeys e)))
-  Missing => ice ("relation " ++ n ++ " is not in the catalogue")
+||| The declared functions as the typer reads them, by name, with the layer that declares each.
+catFunction : CheckedSchema -> String -> Lookup (String, FunctionSig)
+catFunction cat n = case (lookupDecl cat DeclFunction n, (typeResolver cat).functionOf n) of
+  (Found d, Found f) => Found (schemaText (declName d).schema, f)
+  _ => Missing
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Terms
@@ -343,7 +199,7 @@ relRefOf cat n = case lookupMap n (catRelations cat) of
 record Env where
   constructor MkEnv
   term : TermEnv
-  envCat : Catalog
+  envCat : CheckedSchema
   ||| The recursion's own rows, as a position of the relation environment.
   envSelf : Lookup Nat
 
@@ -369,33 +225,8 @@ envAt : Env -> JsonPath
 envAt e = e.term.at
 
 ||| The catalogue's types as the term typer asks for them.
-catalogResolver : Catalog -> TypeResolver
-catalogResolver cat = MkTypeResolver (catScalarOf cat) entry fn claims
-  where
-    attrTy : AttributeDesc -> Outcome (String, ScalarTy)
-    attrTy (Desc.Ast.MkAttribute n t) = mapOutcome (\st => (nameText n, st)) (catScalarOf cat t)
-    found : Outcome a -> Lookup a
-    found (Done x) = Found x
-    found _ = Missing
-    entry : String -> Lookup TypeEntry
-    entry n = case lookupMap n (catTypes cat) of
-      Missing => Missing
-      Found (RefinementEntry l i) => Found (RefinementType l i)
-      Found (EnumEntry l o) => Found (EnumType l o)
-      Found (SumEntry l arms) =>
-        found (mapOutcome (SumType l) (outcomeList (\(t, as) => mapOutcome (\fs => (t, fs)) (outcomeList attrTy as)) arms))
-    fn : String -> Lookup FunctionSig
-    fn n = case lookupMap n (catFunctions cat) of
-      Missing => Missing
-      Found (l, MkFn _ params (ReturnsScalar rt) _ _ _) =>
-        found (andThen (outcomeList attrTy params) (\ps => mapOutcome (MkFunctionSig ps . ReturnsScalarTy) (catScalarOf cat rt)))
-      Found (l, MkFn _ params (ReturnsRelation hd _) _ _ _) =>
-        found (andThen (outcomeList attrTy params) (\ps =>
-          mapOutcome (MkFunctionSig ps . ReturnsRows) (headingOf cat (MkQualName (MkSchemaName l) n) (neToList hd))))
-    claims : String -> Lookup (List (String, ScalarTy))
-    claims c = case lookupMap c (catClaims cat) of
-      Missing => Missing
-      Found as => found (outcomeList attrTy as)
+catalogResolver : CheckedSchema -> TypeResolver
+catalogResolver = typeResolver
 
 ||| A program's term faults. A program's row is the checker's (an attribute it lacks is never typed here), and every
 ||| leaf a program may not read was refused by the checker at its node, so one reaching the typer is refused as a
@@ -405,7 +236,7 @@ programFaults = MkTermFaults (\a => NotImplemented ("an attribute " ++ a ++ " it
                              (\_ => NotImplemented "a term reading what its program does not hold")
 
 ||| A program's environment, as Logical.Typing's TermEnv in a program.
-mkEnv : Catalog -> String -> AttrAt -> Lookup Nat -> Lookup Nat -> TotalMap String ScalarTy -> TotalMap String Heading
+mkEnv : CheckedSchema -> String -> AttrAt -> Lookup Nat -> Lookup Nat -> TotalMap String ScalarTy -> TotalMap String Heading
      -> Lookup Nat -> JsonPath -> Env
 mkEnv cat layer atoms o r ps rps self at =
   MkEnv (MkTermEnv InProgram (catalogResolver cat) programFaults layer atoms o r Missing ps rps at) cat self
@@ -474,16 +305,11 @@ atomOf env renv _ SourceSelf = case envSelf env of
     RowFound h (MkRowIx q prf) => Done (MkSomeAtom h (AtomLet h (MkLetIx q prf)))
     RowMissing => ice "a recursion's own rows outside the relation environment"
   Missing => ice "a recursion's own rows outside a recursive relation"
-atomOf env _ cenv (SourceCall fn args) = case lookupMap (nameText fn) (catFunctions (envCat env)) of
+atomOf env _ cenv (SourceCall fn args) = case (catalogResolver (envCat env)).functionOf (nameText fn) of
   Missing => ice ("function " ++ nameText fn ++ " is not in the catalogue")
-  Found (_, MkFn _ params (ReturnsRelation hd _) _ _ _) =>
-    andThen (headingOf (envCat env) (MkQualName (MkSchemaName (envLayer env)) (nameText fn)) (neToList hd)) (\h =>
-      andThen (outcomeList typedParam params) (\ps =>
-        mapOutcome (\as => MkSomeAtom h (AtomCall (nameText fn) h as)) (namedArgs env.term cenv ps args)))
+  Found (MkFunctionSig ps (ReturnsRows h)) =>
+    mapOutcome (\as => MkSomeAtom h (AtomCall (nameText fn) h as)) (namedArgs env.term cenv ps args)
   Found _ => ice ("function " ++ nameText fn ++ " returns a scalar, read as rows")
-  where
-    typedParam : AttributeDesc -> Outcome (String, ScalarTy)
-    typedParam (Desc.Ast.MkAttribute n t) = mapOutcome (\st => (nameText n, st)) (catScalarOf (envCat env) t)
 atomOf env _ _ (SourceQuery n _) = notYet env ("the named query " ++ nameText n ++ " read as an atom")
 
 buildAtoms : Env -> (renv : List Heading) -> (cenv : List Heading) -> List AtomDesc -> Outcome (SomeAtoms renv cenv)
@@ -990,7 +816,7 @@ traverseProgramRels f (WriteLogical w) =
     readBack : ReadBack -> Outcome (ReadBack, List a)
     readBack (MkReadBack n t p) = mapOutcome (\(p', l) => (MkReadBack n t p', l)) (travPlan f p)
 
-paramEnv : Catalog -> String -> JsonPath -> List ParamDesc -> Outcome Env
+paramEnv : CheckedSchema -> String -> JsonPath -> List ParamDesc -> Outcome Env
 paramEnv cat layer at ps = andThen (both (outcomeList scalar ps) (outcomeList rows ps)) (\(ss, rs) =>
   Done (mkEnv cat layer NoAtoms Missing Missing (mapFromList (concat ss)) (mapFromList (concat rs)) Missing at))
   where
@@ -1022,7 +848,7 @@ flatRel (MkShaped h r _ [] Unpaged) = Done (MkRelOut h r)
 flatRel _ = ice "a nested or paged relation where a flat relation is read (the checker admits none)"
 
 export
-buildQuery : Catalog -> DeclPath -> JsonPath -> QueryDesc -> Outcome ReadIR
+buildQuery : CheckedSchema -> DeclPath -> JsonPath -> QueryDesc -> Outcome ReadIR
 buildQuery cat p at (MkQuery n card params body) = andThen (paramEnv cat (layerOf p) at params) (\env =>
   mapOutcome (\sh => case toPlan sh of
       MkSomePlan ty plan => MkReadIR p at card (paramSpecs env params) ty plan (shPage sh))
@@ -1033,8 +859,10 @@ buildQuery cat p at (MkQuery n card params body) = andThen (paramEnv cat (layerO
 ------------------------------------------------------------------------------------------------------------------------
 
 export
-changeOpOf : Catalog -> String -> Desc.Ast.ChangeOp -> Logical.Write.ChangeOp
-changeOpOf cat rel ChangeInsert = InsertOp (if elem rel (catFirstWriterWins cat) then FirstWriterWins else RefuseConflict)
+changeOpOf : CheckedSchema -> String -> Desc.Ast.ChangeOp -> Logical.Write.ChangeOp
+changeOpOf cat rel ChangeInsert = InsertOp (case lookupDecl cat DeclRelation rel of
+  Found r => if firstWriterWins r then FirstWriterWins else RefuseConflict
+  Missing => RefuseConflict)
 changeOpOf _ _ ChangePut = PutOp
 changeOpOf _ _ ChangeUpdate = UpdateOp
 changeOpOf _ _ ChangeDelete = DeleteOp
@@ -1059,14 +887,12 @@ assignmentOf op modes input (f :: fs) = andThen (assignmentOf op modes input fs)
 
 buildChange : Env -> ChangeDesc -> Outcome Change
 buildChange env (MkChange op rel tuples guards) =
-  andThen (relRefOf (envCat env) (nameText rel)) (\(MkSomeRef th tref) =>
-    andThen (inputOf tuples) (\(MkRelOut ih irel) =>
-      andThen (guardList ih guards) (\gs =>
-        let op' = changeOpOf (envCat env) (nameText rel) op
-            modes = case catalogRelation (envCat env) (nameText rel) of
-                      Found e => entryModes e
-                      Missing => emptyMap in
-        mapOutcome (MkChange op' th tref ih irel gs) (assignmentOf op' modes ih (attributes th)))))
+  andThen (relationDecl (envCat env) (nameText rel)) (\d =>
+    andThen (columnModes d) (\modes =>
+      andThen (inputOf tuples) (\(MkRelOut ih irel) =>
+        andThen (guardList ih guards) (\gs =>
+          let op' = changeOpOf (envCat env) (nameText rel) op in
+          mapOutcome (MkChange op' (heading d) (relRef d) ih irel gs) (assignmentOf op' modes ih (attributes (heading d)))))))
   where
     inputOf : TuplesDesc -> Outcome (RelOut [] [])
     inputOf (TuplesParam p) = case lookupMap (nameText p) (envRowsParams env) of
@@ -1093,11 +919,27 @@ export
 waitsFor : InclusionOrder -> List (String, String)
 waitsFor = (.waitsForOf)
 
+||| Every inclusion dependency of the catalogue, native or set-wise, each once (by its child).
+export
+allInclusionsOf : (s : CheckedSchema) -> List (CheckedInclusion s)
+allInclusionsOf s = concatMap inclusionsOut (declarations s DeclRelation)
+
+||| The set-wise inclusions of the catalogue.
+export
+setWiseOf : (s : CheckedSchema) -> List SetWiseInclusion
+setWiseOf s = concatMap one (allInclusionsOf s)
+  where
+    one : CheckedInclusion s -> List SetWiseInclusion
+    one (SetWise i) = [i]
+    one (NativeInclusion _) = []
+
 export
 inclusionOrderOf : CheckedSchema -> InclusionOrder
-inclusionOrderOf cs =
-  MkInclusionOrder (map (\i => (qualText i.child, qualText i.parent)) (resolvedInclusions cs)
-                    ++ map (\i => (qualText i.child, qualText i.parent)) (setWiseInclusions cs))
+inclusionOrderOf s = MkInclusionOrder (map pair (allInclusionsOf s))
+  where
+    pair : CheckedInclusion s -> (String, String)
+    pair (NativeInclusion i) = (qualText (declName (nativeChild i)), qualText (declName (nativeParent i)))
+    pair (SetWise i) = (qualText i.child, qualText i.parent)
 
 orderChanges : InclusionOrder -> List Change -> List Change
 orderChanges (MkInclusionOrder incl) cs =
@@ -1132,7 +974,7 @@ orderChanges (MkInclusionOrder incl) cs =
       (_, []) => rest
 
 export
-buildWrite : Catalog -> InclusionOrder -> DeclPath -> JsonPath -> UpdateProgramDesc -> Outcome WriteIR
+buildWrite : CheckedSchema -> InclusionOrder -> DeclPath -> JsonPath -> UpdateProgramDesc -> Outcome WriteIR
 buildWrite cat order p at (MkUpdateProgram _ mode params (MkNonEmpty c cs) reads _) = andThen (paramEnv cat (layerOf p) at params) (\env =>
   andThen (gatherAll (buildChange env) (c :: cs)) (\changes =>
     andThen (gatherAll (readBack env) reads) (\rbs =>
@@ -1174,25 +1016,31 @@ record BuiltPolicy where
   arm : PolicyArm
   policyAt : JsonPath
 
-buildPolicy : Catalog -> String -> JsonPath -> PolicyDesc -> Outcome BuiltPolicy
-buildPolicy cat layer at (MkPolicy pr rel rule) =
-  andThen (relRefOf cat (nameText rel)) (\(MkSomeRef h _) =>
-    let env = mkEnv cat layer NoAtoms Missing Missing emptyMap emptyMap Missing at
-        rows : PolicyTuplesDesc -> Outcome PolicyRows
-        rows PolicyAll = Done AllRows
-        rows (PolicyWhere e) = mapOutcome RowsWhere (buildRowPred env h e)
-        who = MkDeclPath DeclPrincipal (MkQualName (MkSchemaName layer) (nameText pr)) in
-    mapOutcome (\a => MkBuiltPolicy who (relation h) a at) (case rule of
-      RuleRead (MkNonEmpty a as) u => mapOutcome (ReadArm (map nameText (a :: as))) (rows u)
-      RuleInsert c => mapOutcome InsertArm (rows c)
-      RuleUpdate (MkNonEmpty a as) u c => andThen (rows u) (\u' => mapOutcome (UpdateArm (map nameText (a :: as)) u') (rows c))
-      RuleDelete u => mapOutcome DeleteArm (rows u)))
+||| One checked policy as the builder lowers it: its principal, relation and operation from its indices, its rows'
+||| predicates typed over the relation's heading at their own nodes, its columns by name from their slots.
+buildPolicy : {s : CheckedSchema} -> SomePolicy s -> Outcome BuiltPolicy
+buildPolicy p =
+  let h = heading p.relation
+      at = Check.Catalogue.declAt p.principal
+      env = mkEnv s (schemaText (declName p.principal).schema) NoAtoms Missing Missing emptyMap emptyMap Missing at
+      rows : CheckedRows s p.relation -> Outcome PolicyRows
+      rows EveryRow = Done AllRows
+      rows (RowsWhere w e) = mapOutcome RowsWhere (buildRowPred ({ term.at := w } env) h e)
+      names : NonEmpty (Column s p.relation) -> List String
+      names cs = map columnName (neToList cs)
+      armOf : PolicyRule s p.relation o -> Outcome PolicyArm
+      armOf (ReadRule cs u) = mapOutcome (ReadArm (names cs)) (rows u)
+      armOf (InsertRule c) = mapOutcome InsertArm (rows c)
+      armOf (UpdateRule cs u c) = andThen (rows u) (\u' => mapOutcome (UpdateArm (names (neMap callerColumn cs)) u') (rows c))
+      armOf (DeleteRule u) = mapOutcome DeleteArm (rows u) in
+  mapOutcome (\a => MkBuiltPolicy (declPath p.principal) (declName p.relation) a at) (armOf (policyRule p.policy))
 
 ||| A relation's definition: written rows (its write mode), or a query over other relations.
 public export
 data Definition : Heading -> Type where
-  ||| Written rows, and the columns PostgreSQL computes from each written row.
-  Extensional : WriteMode -> ComputedColumns h -> Positioning h -> Definition h
+  ||| Written rows, in their write mode, with their position column (the catalogue's Position role). The columns
+  ||| PostgreSQL computes from each written row are the catalogue's Computed roles, read there by their consumers.
+  Extensional : WriteMode -> Positioning h -> Definition h
   Intensional : Rel [] [] h -> Definition h
 
 ||| One relation of the installation, base or derived: one record.
@@ -1204,76 +1052,84 @@ record RelationIR where
   relKeys : NonEmpty (NonEmpty Nat)
   relDefinition : Definition relHeading
   relAt : JsonPath
-  ||| Its tuple constraints, each a predicate over one of its rows (Check.Schema admits them on base relations only).
+  ||| Its tuple constraints, each a predicate over one of its rows, typed once by the check (Check.Catalogue's
+  ||| tupleConstraints).
   relChecks : List (TupleCheck relHeading)
 
-||| The schema's admitted tuple constraints, by the qualified name of the relation each constrains.
-tuplesByRelation : CheckedSchema -> TotalMap String (List ResolvedTuple)
-tuplesByRelation cs = foldl (\m, t => insertWithMap (++) (qualText t.tupleRel) [t] m) emptyMap (resolvedTuples cs)
-
-||| A tuple constraint's predicate, typed at Boolean over one row of its relation's heading (the checked row, as a
-||| policy's), and the proof that it reads that row alone; a stable built-in is refused here, where the terms are
-||| typed (Check.Schema refused every other foreign term at its node).
-buildTuple : Catalog -> (h : Heading) -> ResolvedTuple -> Outcome (TupleCheck h)
-buildTuple cat h t =
-  let at = t.tupleAt ++ [AtKey "rule", AtKey "predicate"]
-      env = mkEnv cat (schemaText (schema (relation h))) NoAtoms Missing (Found 0) emptyMap emptyMap Missing at in
-  andThen (typeTerm env.term [h] TyBool t.tuplePredicate) (\p => case tupleCheck t.tuplePath t.tupleAt p of
-    Right c => Done c
-    Left why => Refused (MkNonEmpty (MkRefusal (InDescription at) (TupleNotRowLocal t.tuplePath.declName why)) []))
-
-||| The schema's admitted computed attributes, by the qualified name of their relation, each with its attribute's name.
-computedByRelation : CheckedSchema -> TotalMap String (List (String, ComputedAttribute))
-computedByRelation cs =
-  foldl (\m, ((q, a), c) => insertWithMap (++) (qualText q) [(a, c)] m) emptyMap (computedAttributes cs)
-
-||| A base relation's computed columns: each admitted computed attribute's term typed at its attribute's type over one
-||| stored row (the checked row, as a tuple constraint's), then proved row-local and total (Logical.Computed).
-buildComputed : Catalog -> (h : Heading) -> TotalMap String FieldMode -> List (String, ComputedAttribute)
-             -> Outcome (ComputedColumns h)
-buildComputed _ _ _ [] = Done NoComputed
-buildComputed cat h modes (c :: cs) =
-  andThen (storedRow h modes) (\s => mapOutcome (\(x, xs) => WithComputed s (MkNonEmpty x xs)) (both (column s c) (gatherAll (column s) cs)))
+||| A base relation's position: none, or the column whose role is Position (the catalogue admits at most one: its
+||| primary key's last column).
+positioningOf : {s : CheckedSchema} -> (r : Decl s DeclRelation) -> Outcome (Positioning (heading r))
+positioningOf r = case concatMap one (neToList (columns r)) of
+    [] => Done Unpositioned
+    [(c, MkPositionSpec g o)] =>
+      mapOutcome Positioned (positionColumn (heading r) (columnName c) (neMap columnName g) (orderNames o) (Check.Catalogue.declAt r))
+    _ => ice ("two positions in " ++ qualText (declName r))
   where
-    column : (s : StoredRow h) -> (String, ComputedAttribute) -> Outcome (ComputedColumn s)
-    column s (a, c) =
-      let at = computedAt c ++ [AtKey "expr"]
-          env = mkEnv cat (schemaText (schema (relation h))) NoAtoms Missing (Found 0) emptyMap emptyMap Missing at in
-      andThen (catScalarOf cat (computedType c)) (\t =>
-        andThen (typeTerm env.term [storedOf s] t (computedExpr c)) (computedColumn (relation h) a at t))
+    specOf : ColumnRole s r t -> List (PositionSpec s r)
+    specOf (Position spec) = [spec]
+    specOf _ = []
+    one : Column s r -> List (Column s r, PositionSpec s r)
+    one c = map (\spec => (c, spec)) (specOf (columnRole c))
+    orderNames : PositionOrder s r -> List String
+    orderNames Unordered = []
+    orderNames (OrderedBy c) = [columnName c]
 
-||| The schema's admitted position attributes, by the qualified name of their relation, each with its attribute's name.
-positionsByRelation : CheckedSchema -> TotalMap String (List (String, PositionAttribute))
-positionsByRelation cs =
-  foldl (\m, ((q, a), p) => insertWithMap (++) (qualText q) [(a, p)] m) emptyMap (positionAttributes cs)
+||| One relation from its slot: a base relation's write mode, position and tuple checks (each typed once by the
+||| check), or a derived relation's body built over its heading. A tuple constraint over a derived relation is
+||| refused by the check, so a derived relation carries none here.
+buildRelation : {s : CheckedSchema} -> Decl s DeclRelation -> Outcome RelationIR
+buildRelation r = case definition r of
+  DerivedBody d =>
+    let h = heading r
+        env = mkEnv s (schemaText (declName r).schema) NoAtoms Missing Missing emptyMap emptyMap Missing (Check.Catalogue.declAt r) in
+    andThen (buildRelExpr (under env [AtKey "definition", AtKey "body"]) [] [] (Declared h) d.body) (\sh =>
+      andThen (flatRel sh) (\o => case atHeading h o of
+        Found rel => Done (MkRelationIR (declName r) h (keyPositions r) (Intensional rel) (Check.Catalogue.declAt r) [])
+        Missing => ice ("derived relation " ++ qualText (declName r) ++ " computes another heading")))
+  def =>
+    andThen (columnModes r) (\_ =>
+      mapOutcome (\pp => MkRelationIR (declName r) (heading r) (keyPositions r) (Extensional (writeModeOf def) pp)
+                            (Check.Catalogue.declAt r) (map snd (tupleConstraints r)))
+        (positioningOf r))
 
-||| A base relation's position: none, or the one the checker admitted (the primary key's last attribute, so a
-||| relation has at most one; a second is the checker's own bug).
-buildPositioning : (h : Heading) -> List (String, PositionAttribute) -> Outcome (Positioning h)
-buildPositioning _ [] = Done Unpositioned
-buildPositioning h [(a, p)] = mapOutcome Positioned (positionColumn h a (positionGroup p) (orderedBy (positionOrder p)) (positionAt p))
+||| Which rows of a relation of heading `h` an inclusion's side names: every one, or those its selection picks, the
+||| selection typed once as a TupleCheck over one row of `h` (a row-local Boolean term, its proof carried, as a tuple
+||| constraint's).
+public export
+data SideRowsIR : Heading -> Type where
+  EveryRowIR : SideRowsIR h
+  SelectedIR : TupleCheck h -> SideRowsIR h
+
+||| A set-wise inclusion's two sides as the IR holds them: each relation's heading and the rows of it the side names.
+public export
+record InclusionSidesIR where
+  constructor MkInclusionSidesIR
+  childHeading : Heading
+  childRows : SideRowsIR childHeading
+  parentHeading : Heading
+  parentRows : SideRowsIR parentHeading
+
+-- One side's rows: its admitted selection's conjuncts typed by Logical.Typing over one row of `h` at the selection's
+-- own node, each refusal at its leaf, the conjunction's RowLocal proof decided once.
+buildSideRows : CheckedSchema -> DeclPath -> (h : Heading) -> SideFilter -> Outcome (SideRowsIR h)
+buildSideRows _ _ _ EveryRowOf = Done EveryRowIR
+buildSideRows cat c h (Filtered sel _) =
+  mapOutcome SelectedIR
+    (typeRowPredicate (catalogResolver cat) faults h c sel.at (neMap rowTerm sel.conjuncts))
   where
-    orderedBy : PositionOrder -> List String
-    orderedBy GroupUnordered = []
-    orderedBy (GroupOrderedBy b) = [b]
-buildPositioning h _ = ice ("two positions in " ++ qualText (relation h))
+    faults : TermFaults
+    faults = MkTermFaults (\a => UnknownAttribute (relation h) a NoNearest) (TupleNotRowLocal c.declName)
 
-buildRelation : Catalog -> TotalMap String (List ResolvedTuple) -> TotalMap String (List (String, ComputedAttribute))
-             -> TotalMap String (List (String, PositionAttribute)) -> RelEntry -> Outcome RelationIR
-buildRelation cat tuples computed positions (MkRelEntry h modes ks md def at) = case def of
-  DefinitionBase _ _ =>
-    let rel = qualText (relation h) in
-    andThen (both (buildComputed cat h modes (lookupMapOr [] rel computed))
-                  (both (buildPositioning h (lookupMapOr [] rel positions)) (gatherAll (buildTuple cat h) (lookupMapOr [] rel tuples))))
-      (\(cc, pp, checks) => Done (MkRelationIR (relation h) h ks (Extensional md cc pp) at checks))
-  DefinitionDerived _ body => case lookupMapOr [] (qualText (relation h)) tuples of
-    (t :: _) => ice ("the tuple constraint " ++ t.tuplePath.declName.name ++ " as a table CHECK of the derived relation "
-                     ++ qualText (relation h) ++ " (Check.Schema admits a tuple constraint over a base relation alone)")
-    [] =>
-     let env = mkEnv cat (schemaText (schema (relation h))) NoAtoms Missing Missing emptyMap emptyMap Missing at in
-     andThen (buildRelExpr (under env [AtKey "definition", AtKey "body"]) [] [] (Declared h) body) (\sh => andThen (flatRel sh) (\o => case atHeading h o of
-      Found r => Done (MkRelationIR (relation h) h ks (Intensional r) at [])
-      Missing => ice ("derived relation " ++ qualText (relation h) ++ " computes another heading")))
+-- Every set-wise inclusion's typed sides, by its constraint's path: both sides typed, every refusal of either kept.
+buildInclusionSides : CheckedSchema -> List SetWiseInclusion -> Outcome (TotalMap DeclPath InclusionSidesIR)
+buildInclusionSides cat incs = mapOutcome mapFromList (gatherAll one incs)
+  where
+    one : SetWiseInclusion -> Outcome (DeclPath, InclusionSidesIR)
+    one i = case (lookupDecl cat DeclRelation i.child.name, lookupDecl cat DeclRelation i.parent.name) of
+      (Found ce, Found pe) =>
+        mapOutcome (\(cr, pr) => (i.path, MkInclusionSidesIR (heading ce) cr (heading pe) pr))
+          (both (buildSideRows cat i.path (heading ce) i.childRows) (buildSideRows cat i.path (heading pe) i.parentRows))
+      _ => ice ("a set-wise inclusion over a relation the catalogue lacks: " ++ i.path.declName.name)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The logical set
@@ -1284,12 +1140,24 @@ buildRelation cat tuples computed positions (MkRelEntry h modes ks md def at) = 
 export
 record LogicalSet where
   constructor MkLogicalSet
+  ||| The checked installation it was built from: the catalogue, policies and programs its bindings are indexed by.
+  setSchema : CheckedSchema
+  setPolicyCheck : CheckedPolicies setSchema
+  setAdmitted : AdmittedPrograms setSchema
+  setBindings : CheckedBindings setSchema setPolicyCheck setAdmitted
   setRelations : List RelationIR
   setPrograms : List LogicalProgram
   setPolicies : List BuiltPolicy
   ||| Each program's serving principals (those whose reads or updates name it), by the program's name.
   setPrincipals : TotalMap String (List DeclPath)
-  setBindings : CheckedBindings
+  ||| Each set-wise inclusion's two sides, typed once, by its constraint's path (Check.Schema's setWiseInclusions).
+  setInclusionSides : TotalMap DeclPath InclusionSidesIR
+
+||| A set-wise inclusion's typed sides, by its constraint's path. Missing for a path of a set-wise inclusion is the
+||| pipeline's own bug: every one Check.Schema admitted is built here.
+export
+inclusionSides : LogicalSet -> DeclPath -> Lookup InclusionSidesIR
+inclusionSides s p = lookupMap p (setInclusionSides s)
 
 export
 relationsIR : LogicalSet -> List RelationIR
@@ -1303,7 +1171,7 @@ derivedRelations s = filter intensional (setRelations s)
     intensional : RelationIR -> Bool
     intensional r = case relDefinition r of
       Intensional _ => True
-      Extensional _ _ _ => False
+      Extensional _ _ => False
 
 export
 logicalPrograms : LogicalSet -> List LogicalProgram
@@ -1321,8 +1189,13 @@ export
 builtPolicies : LogicalSet -> List BuiltPolicy
 builtPolicies = setPolicies
 
+||| The checked schema a logical set was built from.
 export
-bindingsOf : LogicalSet -> CheckedBindings
+schemaOf : LogicalSet -> CheckedSchema
+schemaOf = setSchema
+
+export
+bindingsOf : (ls : LogicalSet) -> CheckedBindings (setSchema ls) (setPolicyCheck ls) (setAdmitted ls)
 bindingsOf = setBindings
 
 ||| The principals a program serves.
@@ -1368,54 +1241,37 @@ addPrograms ps s =
     add m (p, who) = case programPath p of
       MkDeclPath _ q => insertWithMap (++) (qualText q) who m
 
--- Every declaration's node: `schemas[s].<member>[i]`, by member and name.
-declNodes : SemanticDesc -> TotalMap String JsonPath
-declNodes (MkSemanticDesc _ (MkNonEmpty s0 ss)) = mapFromList (concatMap layer (indexed (s0 :: ss)))
+-- Each program name's principals: those whose reads or updates name it, from the catalogue.
+principalsOf : (s : CheckedSchema) -> TotalMap String (List DeclPath)
+principalsOf s = foldl add emptyMap (concatMap one (declarations s DeclPrincipal))
   where
-    layer : (Nat, SchemaDesc) -> List (String, JsonPath)
-    layer (si, sd) =
-      map (\(i, q) => ("queries/" ++ nameText q.name, declAt si "queries" i)) (indexed sd.queries)
-      ++ map (\(i, w) => ("updatePrograms/" ++ nameText w.name, declAt si "updatePrograms" i)) (indexed sd.updatePrograms)
-
-export
-policyNodes : SemanticDesc -> List (String, JsonPath, PolicyDesc)
-policyNodes (MkSemanticDesc _ (MkNonEmpty s0 ss)) = concatMap layer (indexed (s0 :: ss))
-  where
-    layer : (Nat, SchemaDesc) -> List (String, JsonPath, PolicyDesc)
-    layer (si, sd) = map (\(i, p) => (nameText sd.name, declAt si "policies" i, p)) (indexed sd.policies)
-
--- Each program name's principals: those whose reads or updates name it.
-principalsOf : SemanticDesc -> TotalMap String (List DeclPath)
-principalsOf (MkSemanticDesc _ (MkNonEmpty s0 ss)) =
-  foldl add emptyMap (concatMap layer (s0 :: ss))
-  where
-    layer : SchemaDesc -> List (String, DeclPath)
-    layer sd = concatMap (\(MkPrincipal n _ rs us _ _) =>
-      let who = MkDeclPath DeclPrincipal (MkQualName (MkSchemaName (nameText sd.name)) (nameText n)) in
-      map (\r => (nameText r, who)) (rs ++ us)) sd.principals
+    one : Decl s DeclPrincipal -> List (String, DeclPath)
+    one d = map (\t => (targetName t, declPath d)) (principalReads d)
+            ++ map (\u => ((declName u).name, declPath d)) (principalUpdates d)
+      where
+        targetName : ReadTarget s -> String
+        targetName (ReadsQuery q) = (declName q).name
+        targetName (ReadsRelation r) = (declName r).name
     add : TotalMap String (List DeclPath) -> (String, DeclPath) -> TotalMap String (List DeclPath)
     add m (k, v) = insertWithMap (++) k [v] m
 
-||| The logical IR of a checked installation.
+||| The logical IR of a checked installation, read from its catalogue, checked policies and admitted programs alone.
 export
-buildLogical : CheckedSchema -> CheckedPolicies -> AdmittedPrograms -> CheckedBindings -> Outcome LogicalSet
-buildLogical cs _ ap cb =
-  let desc = checkedDesc cs
-      nodes = declNodes desc
-      order = inclusionOrderOf cs in
-  andThen (catalogOf desc) (\cat =>
-    andThen (gatherAll (buildRelation cat (tuplesByRelation cs) (computedByRelation cs) (positionsByRelation cs)) (mapVals (catRelations cat))) (\rels =>
-      andThen (gatherAll (query cat nodes) (admittedQueries ap)) (\qs =>
-        andThen (gatherAll (write cat order nodes) (admittedWrites ap)) (\ws =>
-          andThen (gatherAll (\(layer, at, p) => buildPolicy cat layer at p) (policyNodes desc)) (\ps =>
-            Done (MkLogicalSet rels (map ReadLogical qs ++ map WriteLogical ws) ps (principalsOf desc) cb))))))
+buildLogical : (s : CheckedSchema) -> (pol : CheckedPolicies s) -> (progs : AdmittedPrograms s) -> CheckedBindings s pol progs
+            -> Outcome LogicalSet
+buildLogical s pol progs cb =
+  let order = inclusionOrderOf s in
+  andThen (gatherAll buildRelation (declarations s DeclRelation)) (\rels =>
+    andThen (gatherAll query (admittedQueries progs)) (\qs =>
+      andThen (gatherAll (write order) (admittedWrites progs)) (\ws =>
+        andThen (gatherAll buildPolicy (policies pol)) (\ps =>
+          mapOutcome (\sides => MkLogicalSet s pol progs cb rels (map ReadLogical qs ++ map WriteLogical ws) ps (principalsOf s) sides)
+            (buildInclusionSides s (setWiseOf s))))))
   where
-    nodeOf : TotalMap String JsonPath -> String -> JsonPath
-    nodeOf nodes k = lookupMapOr [] k nodes
-    query : Catalog -> TotalMap String JsonPath -> AdmittedQuery -> Outcome ReadIR
-    query cat nodes q = buildQuery cat q.path (nodeOf nodes ("queries/" ++ nameText q.desc.name)) q.desc
-    write : Catalog -> InclusionOrder -> TotalMap String JsonPath -> AdmittedWrite -> Outcome WriteIR
-    write cat order nodes w = buildWrite cat order w.path (nodeOf nodes ("updatePrograms/" ++ nameText w.desc.name)) w.desc
+    query : AdmittedQuery s -> Outcome ReadIR
+    query q = buildQuery s (declPath q.decl) (Check.Catalogue.declAt q.decl) q.desc
+    write : InclusionOrder -> AdmittedWrite s -> Outcome WriteIR
+    write order w = buildWrite s order (declPath w.decl) (Check.Catalogue.declAt w.decl) w.desc
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The installation's spelling of catalogue names
@@ -1423,26 +1279,22 @@ buildLogical cs _ ap cb =
 
 ||| A proof that a catalogue declares no sum type, minted only by `sumFree`.
 export
-data SumFreeProof : Catalog -> Type where
+data SumFreeProof : CheckedSchema -> Type where
   MkSumFreeProof : SumFreeProof c
 
 public export
-data SumFreeCheck : Catalog -> Type where
+data SumFreeCheck : CheckedSchema -> Type where
   SumFree : (0 free : SumFreeProof c) -> SumFreeCheck c
   HoldsSums : SumFreeCheck c
 
 ||| Whether a catalogue declares a sum type.
 export
-sumFree : (cat : Catalog) -> SumFreeCheck cat
-sumFree cat = if any isSum (mapVals (catTypes cat)) then HoldsSums else SumFree MkSumFreeProof
-  where
-    isSum : CatTypeEntry -> Bool
-    isSum (SumEntry _ _) = True
-    isSum _ = False
+sumFree : (cat : CheckedSchema) -> SumFreeCheck cat
+sumFree cat = if isNil (declarations cat DeclSum) then SumFree MkSumFreeProof else HoldsSums
 
 ||| The sum spelling an installation renders with: none, for a catalogue proved free of sum types, or C-DDL's.
 public export
-data Sums : Catalog -> Type where
+data Sums : CheckedSchema -> Type where
   NoSums : (0 free : SumFreeProof c) -> Sums c
   SumsSpelled : SumSpelling -> Sums c
 
@@ -1467,17 +1319,17 @@ missingName _ = spell (Variable 4294967295)
 ||| in their declared order), statement aliases `g_<n>` (a name class no author's name can be: author names hold no
 ||| `_`), and the sum spelling. A statement's half (its rows, parameters, claims, stamp) is its lowering's.
 export
-baseRender : (cat : Catalog) -> SqlNames -> Sums cat -> Outcome CatalogRender
+baseRender : (cat : CheckedSchema) -> SqlNames -> Sums cat -> Outcome CatalogRender
 baseRender cat names sums =
-  let rels = mapVals (catRelations cat)
-      relNames = map (\e => qualText (relation (entryHeading e))) rels
-      layers = nub (map (\e => schemaText (schema (relation (entryHeading e)))) rels ++ map fst (mapVals (catFunctions cat)))
-      attrNames = nub (concatMap (\e => map attributeName (attributes (entryHeading e))) rels)
-      fns = mapToList (catFunctions cat) in
+  let rels = declarations cat DeclRelation
+      relNames = map (\r => (declName r).name) rels
+      fns = declarations cat DeclFunction
+      layers = nub (map (\r => schemaText (declName r).schema) rels ++ map (\f => schemaText (declName f).schema) fns)
+      attrNames = nub (concatMap (\r => map attributeName (attributes (heading r))) rels) in
   andThen (nameMap UserRelation relNames) (\tables =>
     andThen (nameMap UserSchema layers) (\schemas =>
       andThen (nameMap UserColumn attrNames) (\attrs =>
-        andThen (nameMap UserFunction (map fst fns)) (\fnIdents =>
+        andThen (nameMap UserFunction (map (\f => (declName f).name) fns)) (\fnIdents =>
           Done (MkCatalogRender names (table schemas tables) (\a => lookupMapOr (missingName a) a attrs)
             (call schemas fnIdents) (sumRender sums) (\n => spell (Alias (cast n))))))))
   where
@@ -1491,13 +1343,13 @@ baseRender cat names sums =
     argNamed : List (String, SqlExpr NotNull) -> String -> List (SqlExpr NotNull)
     argNamed named a = map Builtin.snd (filter (\p => Builtin.fst p == a) named)
     argOrder : String -> List String
-    argOrder f = case lookupMap f (catFunctions cat) of
-      Found (_, MkFn _ args _ _ _ _) => map (\(Desc.Ast.MkAttribute n _) => nameText n) args
+    argOrder f = case (typeResolver cat).functionOf f of
+      Found sig => map fst sig.args
       Missing => []
     call : TotalMap String SqlIdent -> TotalMap String SqlIdent -> String -> ScalarTy -> List (String, SqlExpr NotNull)
         -> SqlExpr NotNull
     call schemas fnIdents f _ named =
-      let layer = case lookupMap f (catFunctions cat) of
+      let layer = case catFunction cat f of
                     Found (l, _) => l
                     Missing => ""
           ordered = concatMap (argNamed named) (argOrder f) in

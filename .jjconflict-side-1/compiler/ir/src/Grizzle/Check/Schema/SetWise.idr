@@ -2,29 +2,293 @@
 ||| relation, or a side with a selection or overlap terms. Owner N-SETWISE.
 |||
 ||| Contract with Check.Schema: `checkSetWise` is called for every inclusion dependency whose sides both resolved and
-||| are not both plain sides of insert-only base relations, `rule` its rule's node; an Accepted SetWiseInclusion is
-||| stored in the checked schema (Check.Schema.setWiseInclusions, by the constraint's path).
+||| are not both plain sides of insert-only base relations, `rule` its rule's node, the sides' arity and types already
+||| checked (as for a native one); an Accepted SetWiseInclusion is stored in the checked schema
+||| (Check.Schema.setWiseInclusions, by the constraint's path).
+|||
+||| Each is decided into the commit-time probes that enforce it (FK option 1). PostgreSQL checks a FOREIGN KEY's child
+||| side unplanned (ri_FastPathCheck, a probe of the referenced key's index at each child insert or update), but its
+||| parent side, a delete or key update of a referenced row, through a planned SPI query; and it references only a key
+||| of every row. So a set-wise check this module admits is checked at commit, read as the denial "child ▷ parent is
+||| empty" (its violation query), whose delta (Analysis.Delta) has exactly two kinds of term:
+|||
+||| - a child row arrives (inserted, or its paired or selected columns updated): some parent row must hold its paired
+|||   values, a probe of the parent by the paired columns (every set-wise check);
+||| - a parent row leaves (deleted, or its paired or selected columns updated), possible only where the parent is
+|||   mutable: no child row may hold its old values unless a parent row still does, a probe of the child by the paired
+|||   columns, then the parent again (`ProbeBothWays`).
+|||
+||| A child row's departure never adds a violation, and an insert-only parent never loses one, so neither is probed:
+||| what is provable emits nothing. Each probe seeks by an index whose leading columns are the paired columns
+||| (`IndexDemand`); the physical planner covers every demand, and a demand it leaves uncovered is an internal compiler
+||| error, never a scan. A side whose paired columns cannot lead a btree entry is refused here
+||| (InclusionDependencyUnindexed), at the side.
+|||
+||| Under READ COMMITTED a probe sees only committed rows, so two transactions could each pass a probe the other's
+||| write breaks (a child arriving while its only parent leaves; two parents of one child's values leaving at once).
+||| Where the parent may lose rows, every probe of the parent locks the parent row it finds (`ParentLock`): FOR KEY
+||| SHARE, as ri_FastPathCheck does, where the paired columns lie within the parent's primary key, since every write
+||| that moves such a row away from its value (a delete, an update of a key column) takes FOR UPDATE, which KEY SHARE
+||| blocks; FOR SHARE otherwise, since an update of a paired column no unique index covers takes only FOR NO KEY UPDATE,
+||| which KEY SHARE lets through. A concurrent write that would move the row away waits for the prober to end, and a
+||| prober that waited on a row that left seeks again, so the later of two conflicting transactions sees the earlier's
+||| write and refuses (or one of them is chosen as a deadlock's victim and retried). An insert-only parent's rows never
+||| leave, so its probes lock nothing.
+|||
+||| A predecessor set-wise check (Check.Schema.Predecessor, a child attribute read as the value one less: a
+||| prefix-closed family, a count reaching its last member, a chain of slots) is between insert-only relations by
+||| construction, so its obligation is `ProbeArrivals` at the parent's positions (`arrivalsInto`), each arriving row
+||| whose predecessor reads are above zero sought at its reads' values. The probe runs at commit, after every statement
+||| of the transaction, so it reads the transaction's own rows: a family written whole in one transaction holds whatever
+||| order its rows were inserted in.
+|||
+||| An overlap term (Temporal) on either side is refused here: a temporal set-wise check is its own obligation.
+|||
+||| A side's selection (Side) restricts it: only an arriving child row the child's selection picks is sought, and only
+||| parent rows the parent's selection picks hold one (a parent row leaving the selection by an update leaves).
+|||
+||| An inclusion over a derived relation is refused here until the derived relation's typed definition is admitted
+||| (Check.Schema.Derived); its probes are then the violation query's delta over the definition, read inline.
 module Grizzle.Check.Schema.SetWise
 
+import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema.Verdict
 import Grizzle.Check.Schema.Resolved
+import Grizzle.Check.Schema.KeySize
+import Grizzle.Check.Schema.Side
 
 %default total
 
-||| An admitted set-wise inclusion dependency: its constraint and its two sides.
+||| What the writes the schema allows can do to a side's rows, as a set-wise check reads them.
+public export
+data RowChange : Type where
+  ||| An insert-only base relation: rows only arrive.
+  OnlyArrive : RowChange
+  ||| A mutable base relation: rows arrive, leave, and have their paired columns updated.
+  ArriveAndLeave : RowChange
+
+export
+Eq RowChange where
+  OnlyArrive == OnlyArrive = True
+  ArriveAndLeave == ArriveAndLeave = True
+  _ == _ = False
+
+||| An index a probe seeks by: its relation and the heading positions (columnNamesOf's order) its btree's leading
+||| columns are, as a set (an equality seek reads them in any order), ascending. The physical planner covers it; an
+||| uncovered demand is an internal compiler error.
+public export
+record IndexDemand where
+  constructor MkIndexDemand
+  relation : QualName
+  leading : NonEmpty Bits32
+
+export
+Eq IndexDemand where
+  a == b = andB (a.relation == b.relation) (neToList a.leading == neToList b.leading)
+
+||| The lock a probe takes on each parent row it finds, where the parent may lose rows: one every write that moves the
+||| row away from its paired values conflicts with.
+public export
+data ParentLock : Type where
+  ||| FOR KEY SHARE: the paired columns lie within the parent's primary key.
+  KeyShareLock : ParentLock
+  ||| FOR SHARE: some paired column lies outside it, so an update of it takes only FOR NO KEY UPDATE.
+  ShareLock : ParentLock
+
+export
+Eq ParentLock where
+  KeyShareLock == KeyShareLock = True
+  ShareLock == ShareLock = True
+  _ == _ = False
+
+||| A set-wise check's commit-time probes, by what its parent's rows can do.
+public export
+data Probes : Type where
+  ||| The parent only gains rows: each child row the transaction made arrive is sought in the parent, which locks
+  ||| nothing (the row found never leaves).
+  ProbeArrivals : (parent : IndexDemand) -> Probes
+  ||| The parent may lose rows: each arriving child row is sought in the parent, the parent row found locked by `lock`;
+  ||| and each parent row the transaction made leave is sought in the child (its old paired values), each child
+  ||| row found sought in the parent again, locked the same way.
+  ProbeBothWays : (parent : IndexDemand) -> (child : IndexDemand) -> (lock : ParentLock) -> Probes
+
+export
+Eq Probes where
+  ProbeArrivals p == ProbeArrivals q = p == q
+  ProbeBothWays p c l == ProbeBothWays q d m = andB (p == q) (andB (c == d) (l == m))
+  _ == _ = False
+
+||| The index demands a set-wise check's probes make, the parent's first.
+export
+setWiseDemands : Probes -> NonEmpty IndexDemand
+setWiseDemands (ProbeArrivals p) = MkNonEmpty p []
+setWiseDemands (ProbeBothWays p c _) = MkNonEmpty p [c]
+
+||| Which rows of a side a set-wise check names: every one, or those its selection picks, with the attributes the
+||| selection reads (by name and heading position, each once): a write of one moves a row into or out of the side.
+public export
+data SideFilter : Type where
+  EveryRowOf : SideFilter
+  Filtered : (selection : Selection) -> (reads : NonEmpty (String, Bits32)) -> SideFilter
+
+||| An admitted set-wise inclusion dependency: its constraint, its sides, each child attribute's heading position
+||| paired with the parent attribute's it lands on (in the constraint's declared order, repeats kept), the same pairs by
+||| attribute name, which rows of each side it names (every one, or a selection's, with the attributes it reads), what
+||| the writes can do to each side's rows, and its probes. A probe of a selected side states its selection: an arriving
+||| child row is one the child's selection picks (inserted, or moved into it by an update of a column it reads), and a
+||| parent row holds a child only where the parent's selection picks it (a row an update moves out of it leaves).
 public export
 record SetWiseInclusion where
   constructor MkSetWiseInclusion
   path : DeclPath
-  from : ResolvedSide
-  to : ResolvedSide
+  child : QualName
+  parent : QualName
+  pairs : NonEmpty (Bits32, Bits32)
+  columns : NonEmpty (String, String)
+  childRows : SideFilter
+  parentRows : SideFilter
+  childChange : RowChange
+  parentChange : RowChange
+  probes : Probes
 
+||| The refusal of an inclusion whose side is a derived relation, until its typed definition is admitted.
+export
+derivedSideConstruct : String
+derivedSideConstruct = "an inclusion dependency over a derived relation (a set-wise check)"
+
+||| The refusal of an overlap term on a set-wise inclusion's side: a temporal set-wise check is its own obligation.
+export
+overlapConstruct : String
+overlapConstruct = "an overlap term of a set-wise inclusion"
+
+-- A predecessor term (pred(a), a natural less one, no tuple at 0): its probe reads a - 1 over a > 0, not yet lowered.
+predecessorConstruct : String
+predecessorConstruct = "a predecessor term of a set-wise inclusion"
+
+-- What the writes the schema allows can do to a side's rows; a derived side is refused at the constraint's rule.
+rowChange : JsonPath -> RelationDesc -> Verdict RowChange
+rowChange rule r = case r.definition of
+  DefinitionBase WriteInsertOnly _ => Accepted OnlyArrive
+  DefinitionBase (WriteMutable _) _ => Accepted ArriveAndLeave
+  DefinitionDerived _ _ => declinedAt rule (NotImplemented derivedSideConstruct)
+
+-- The heading positions as a set, ascending, each once.
+positionSet : NonEmpty Bits32 -> NonEmpty Bits32
+positionSet (MkNonEmpty x xs) = case sort (nub (x :: xs)) of
+  (y :: ys) => MkNonEmpty y ys
+  [] => MkNonEmpty x []
+
+||| An index demand over a relation's positions, as a set.
+export
+indexDemandOf : QualName -> NonEmpty Bits32 -> IndexDemand
+indexDemandOf rel ps = MkIndexDemand rel (positionSet ps)
+
+-- A side's demand: its columns lead an index, refused at the side where their btree entry cannot fit.
+demandOf : List RefinementDesc -> JsonPath -> (child : QualName) -> (parent : QualName) -> ResolvedSide
+        -> Verdict IndexDemand
+demandOf refs at c p s =
+  if probeIndexFits refs (map (.type) (neToList s.columns))
+    then Accepted (indexDemandOf s.relation (neMap (.position) s.columns))
+    else declinedAt at (InclusionDependencyUnindexed c p)
+
+-- Two verdicts, both accepted or every refusal of either.
+both : Verdict a -> Verdict b -> Verdict (a, b)
+both (Accepted a) (Accepted b) = Accepted (a, b)
+both (Declined rs) (Accepted _) = Declined rs
+both (Accepted _) (Declined rs) = Declined rs
+both (Declined (MkNonEmpty r rs)) (Declined (MkNonEmpty s ss)) = Declined (MkNonEmpty r (rs ++ s :: ss))
+
+-- Pairs two sides of the same length (Check.Schema checks the arity first), the shorter's length otherwise.
+zipNe : NonEmpty a -> NonEmpty b -> NonEmpty (a, b)
+zipNe (MkNonEmpty a as) (MkNonEmpty b bs) = MkNonEmpty (a, b) (zip as bs)
+
+||| The obligation of a set-wise check into an insert-only parent at these positions: each arriving child row sought
+||| there (a predecessor set-wise check's, Check.Schema.Predecessor, whose both sides are insert-only by construction).
+export
+arrivalsInto : (parent : QualName) -> (positions : NonEmpty Bits32) -> Probes
+arrivalsInto rel ps = ProbeArrivals (indexDemandOf rel ps)
+
+||| A set-wise check's probes, from what its parent's rows can do: an arriving child row is always sought in the parent
+||| (by the parent's demand); a leaving parent row, only where the parent may lose rows, is sought in the child (by the
+||| child's). The child's own rows never matter here: a child row leaving adds no violation.
+export
+probesOfChange : RowChange -> ParentLock -> (parent : IndexDemand) -> (child : IndexDemand) -> Probes
+probesOfChange OnlyArrive _ p _ = ProbeArrivals p
+probesOfChange ArriveAndLeave l p c = ProbeBothWays p c l
+
+||| The refusal of a side's selection that reads none of its row's attributes: it picks every row or none.
+export
+selectionReadsNothingConstruct : String
+selectionReadsNothingConstruct = "a set-wise inclusion's side selection reading none of its attributes"
+
+-- A base relation's attributes by name with their declared positions.
+declaredPositions : RelationDesc -> List (String, Bits32)
+declaredPositions r = case r.definition of
+  DefinitionBase _ attrs => go 0 (neToList attrs)
+  DefinitionDerived _ _ => []
+  where
+    go : Bits32 -> List BaseAttributeDesc -> List (String, Bits32)
+    go _ [] = []
+    go i (a :: as) = (a.name.text, i) :: go (i + 1) as
+
+-- Which rows of a side the set-wise check names (Side admitted its selection row-local), refused at the side's `where`
+-- where the selection reads none of its attributes.
+sideFilter : JsonPath -> ResolvedSide -> Verdict SideFilter
+sideFilter at s = case s.rows of
+  AllRows => Accepted EveryRowOf
+  SelectedRows sel =>
+    let names = selectionReads sel in
+    case concatMap (\(n, p) => if elem n names then [(n, p)] else []) (declaredPositions s.desc) of
+      (r :: rs) => Accepted (Filtered sel (MkNonEmpty r rs))
+      [] => declinedAt (at ++ [AtKey "where"]) (NotImplemented selectionReadsNothingConstruct)
+
+-- The lock a probe of the parent takes: KEY SHARE only where every write that can move a row away from the probe takes
+-- FOR UPDATE: the paired columns within the primary key, and every row the side's (a selection's columns may be updated
+-- under FOR NO KEY UPDATE).
+parentLock : ResolvedSide -> ParentLock
+parentLock p = case p.rows of
+  SelectedRows _ => ShareLock
+  AllRows =>
+    if all (\col => elem col.attribute (map (.text) (neToList p.desc.key))) (neToList p.columns) then KeyShareLock
+    else ShareLock
+
+||| An inclusion dependency no native FOREIGN KEY checks unplanned, decided into its commit-time probes, or refused.
+||| The child's demand is refused only where a probe makes it: where the parent may lose rows.
 export
 checkSetWise : (constraint : DeclPath) -> (refinements : List RefinementDesc) -> (rule : JsonPath) -> (from : ResolvedSide)
             -> (to : ResolvedSide) -> Verdict SetWiseInclusion
-checkSetWise _ _ rule _ _ =
-  declinedAt rule (NotImplemented "an inclusion dependency over a mutable or derived relation (a set-wise check)")
+checkSetWise k refs rule c p =
+  case both (rowChange rule c.desc) (rowChange rule p.desc) of
+    Declined (MkNonEmpty r _) => Declined (MkNonEmpty r [])
+    Accepted (cc, pc) => case (c.terms, p.terms) of
+      -- each pair of term kinds by name: an overlap term first (the child's, then the parent's), then a predecessor
+      (WithOverlap _, AttributesOnly) => overlapAt "from"
+      (WithOverlap _, WithOverlap _) => overlapAt "from"
+      (WithOverlap _, WithPredecessor _) => overlapAt "from"
+      (AttributesOnly, WithOverlap _) => overlapAt "to"
+      (WithPredecessor _, WithOverlap _) => overlapAt "to"
+      (WithPredecessor _, AttributesOnly) => predecessorAt "from"
+      (WithPredecessor _, WithPredecessor _) => predecessorAt "from"
+      (AttributesOnly, WithPredecessor _) => predecessorAt "to"
+      (AttributesOnly, AttributesOnly) =>
+        let parentDemand = demandOf refs (rule ++ [AtKey "to"]) c.relation p.relation p
+            childDemand = case pc of
+              OnlyArrive => Accepted (indexDemandOf c.relation (neMap (.position) c.columns))
+              ArriveAndLeave => demandOf refs (rule ++ [AtKey "from"]) c.relation p.relation c
+            filters = both (sideFilter (rule ++ [AtKey "from"]) c) (sideFilter (rule ++ [AtKey "to"]) p)
+        in case both filters (both parentDemand childDemand) of
+             Accepted ((cf, pf), (pd, cd)) =>
+               Accepted (MkSetWiseInclusion k c.relation p.relation
+                           (zipNe (neMap (.position) c.columns) (neMap (.position) p.columns))
+                           (zipNe (neMap (.attribute) c.columns) (neMap (.attribute) p.columns))
+                           cf pf cc pc (probesOfChange pc (parentLock p) pd cd))
+             Declined rs => Declined rs
+  where
+    overlapAt : String -> Verdict SetWiseInclusion
+    overlapAt side = declinedAt (rule ++ [AtKey side, AtKey "terms"]) (NotImplemented overlapConstruct)
+    predecessorAt : String -> Verdict SetWiseInclusion
+    predecessorAt side = declinedAt (rule ++ [AtKey side, AtKey "terms"]) (NotImplemented predecessorConstruct)

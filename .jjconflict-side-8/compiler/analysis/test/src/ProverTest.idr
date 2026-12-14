@@ -44,7 +44,7 @@ incDepOf a b [] = MkInclusionDep (rel a) (rel b) (MkNonEmpty (0, 0) [])
 incDepOf a b (p :: ps) = MkInclusionDep (rel a) (rel b) (MkNonEmpty p ps)
 
 ||| A declaration; a repeated target is no declaration (`mkInclusion` refuses it), so the builders never state one.
-decl : String -> InclusionDep -> InclusionEnforcement -> InclusionAction -> List Inclusion
+decl : String -> InclusionDep -> Boundary -> InclusionAction -> List Inclusion
 decl n c e a = case mkInclusion (cpath n) c e a of
   IsInclusion d => [d]
   TargetRepeats => []
@@ -105,8 +105,8 @@ unaryIncs : List Nat -> List Inclusion
 unaryIncs g = concatMap one (zip [0 .. 5] (zip edges g))
   where
     one : (Nat, (Nat, Nat), Nat) -> List Inclusion
-    one (i, (p, q), 1) = decl ("e" ++ show i) (incDepOf p q [(0, 0)]) Immediate RestrictChildren
-    one (i, (p, q), 2) = decl ("e" ++ show i) (incDepOf p q [(0, 0)]) AtCommit RestrictChildren
+    one (i, (p, q), 1) = decl ("e" ++ show i) (incDepOf p q [(0, 0)]) StatementEnd RestrictChildren
+    one (i, (p, q), 2) = decl ("e" ++ show i) (incDepOf p q [(0, 0)]) TransactionEnd RestrictChildren
     one _ = []
 
 record Tally where
@@ -219,7 +219,7 @@ binaryCheck =
 
     declsOf : List (Lookup (Nat, Bool)) -> List Inclusion
     declsOf g = concatMap (\(i, ((a, b), o)) => case o of
-                             Found (m, imm) => decl ("s" ++ show i) (incDepOf a b (nth m mappings [])) (if imm then Immediate else AtCommit) RestrictChildren
+                             Found (m, imm) => decl ("s" ++ show i) (incDepOf a b (nth m mappings [])) (if imm then StatementEnd else TransactionEnd) RestrictChildren
                              Missing => []) (zip [0 .. 3] (zip slots g))
 
     decide : TotalMap (Nat, Nat, Nat) BitVec -> List (Lookup (Nat, Bool)) -> List (Bool, Verdict)
@@ -270,19 +270,19 @@ checksOn cs es = accepted (checkEliminations cs es)
 
 entailChecks : List Check
 entailChecks =
-  let d1 = decl "d1" (single 0 1) Immediate RestrictChildren
-      d2 = decl "d2" (single 0 1) Immediate RestrictChildren
-      dDef = decl "dDef" (single 0 1) AtCommit RestrictChildren
-      chain = decl "ab" (single 0 1) Immediate RestrictChildren ++ decl "bc" (single 1 2) Immediate RestrictChildren
-              ++ decl "ac" (single 0 2) Immediate RestrictChildren
+  let d1 = decl "d1" (single 0 1) StatementEnd RestrictChildren
+      d2 = decl "d2" (single 0 1) StatementEnd RestrictChildren
+      dDef = decl "dDef" (single 0 1) TransactionEnd RestrictChildren
+      chain = decl "ab" (single 0 1) StatementEnd RestrictChildren ++ decl "bc" (single 1 2) StatementEnd RestrictChildren
+              ++ decl "ac" (single 0 2) StatementEnd RestrictChildren
       parallel = d1 ++ d2
       mixed = d1 ++ dDef
       p1 = premisesAt StatementEnd d1
       p2 = premisesAt StatementEnd d2
       bothGone = [ ByImplication (cpath "d1") StatementEnd (map (\p => MkHop p [0]) p2)
                  , ByImplication (cpath "d2") StatementEnd (map (\p => MkHop p [0]) p1) ]
-      cascadeIncs = decl "child" (single 1 0) Immediate CascadeChildren ++ decl "grand" (single 2 1) Immediate RestrictChildren
-      restrictIncs = decl "child" (single 1 0) Immediate RestrictChildren ++ decl "grand" (single 2 1) Immediate RestrictChildren
+      cascadeIncs = decl "child" (single 1 0) StatementEnd CascadeChildren ++ decl "grand" (single 2 1) StatementEnd RestrictChildren
+      restrictIncs = decl "child" (single 1 0) StatementEnd RestrictChildren ++ decl "grand" (single 2 1) StatementEnd RestrictChildren
       plansFor = \incs, sites, ds => andThen (effectsOf (depsOf 4 2 incs) ds wpath sites) (\w =>
                                        constraintPlans (depsOf 4 2 incs) (map constraintOf incs) [w])
       tuple = MkDeclaredConstraint (cpath "tupleD") (TupleConstraint (rel 3) [0, 1])
@@ -316,8 +316,8 @@ entailChecks =
   , MkCheck "a restricting delete does not reach the grandchild's inclusion: untouched"
       (planIs (plansFor restrictIncs [DeleteSite (rel 0) CountUnused] []) wpath (cpath "grand") False)
   , MkCheck "a cascade is never eliminated; a restricting parallel declaration is, by it"
-      (eliminatedPaths (eliminate (depsOf 3 1 (decl "c1" (single 0 1) Immediate CascadeChildren ++ d2))
-                                  (map constraintOf (decl "c1" (single 0 1) Immediate CascadeChildren ++ d2))) == ["d2"])
+      (eliminatedPaths (eliminate (depsOf 3 1 (decl "c1" (single 0 1) StatementEnd CascadeChildren ++ d2))
+                                  (map constraintOf (decl "c1" (single 0 1) StatementEnd CascadeChildren ++ d2))) == ["d2"])
   , MkCheck "a put inserts: it reaches the child's inclusion"
       (planIs (plansFor restrictIncs [PutSite (rel 1) ["c0"] ["c1"]] []) wpath (cpath "child") True)
   , MkCheck "an update of a column no inclusion names leaves it untouched"
@@ -327,8 +327,8 @@ entailChecks =
   , MkCheck "an insert into a relation a derived relation reads reaches the derived relation's constraint"
       (planIs derivedPlans wpath (cpath "tupleD") True)
   , MkCheck "two declarations of one path: the later replaces the earlier, never a malformed answer"
-      (let dupA = decl "dup" (single 0 1) Immediate RestrictChildren
-           dupB = decl "dup" (incDepOf 0 1 [(1, 1)]) Immediate RestrictChildren
+      (let dupA = decl "dup" (single 0 1) StatementEnd RestrictChildren
+           dupB = decl "dup" (incDepOf 0 1 [(1, 1)]) StatementEnd RestrictChildren
         in not (isBad (ask StatementEnd (dupA ++ dupB) (single 0 1)))
            && not (isYes (ask StatementEnd (dupA ++ dupB) (single 0 1)))
            && isYes (ask StatementEnd (dupA ++ dupB) (incDepOf 0 1 [(1, 1)])))
@@ -347,7 +347,7 @@ entailChecks =
 chainCase : Nat -> Nat -> (List Inclusion, InclusionDep)
 chainCase n k =
   let ps = map (\c => (the Bits32 (cast c), the Bits32 (cast c))) (take k [0 .. 64])
-      incs = concatMap (\i => decl ("ch" ++ show i) (incDepOf i (S i) ps) Immediate RestrictChildren) (take (pred n) [0 .. 100000])
+      incs = concatMap (\i => decl ("ch" ++ show i) (incDepOf i (S i) ps) StatementEnd RestrictChildren) (take (pred n) [0 .. 100000])
    in (incs, incDepOf 0 (pred n) ps)
 
 ||| Width-k declarations whose source repeats one column: r(i)[0, 0, ..] ⊆ r(i+1)[0, 1, ..], a chain of `n`; the
@@ -356,27 +356,27 @@ repeatedCase : Nat -> Nat -> (List Inclusion, InclusionDep)
 repeatedCase n k =
   let ts = map (\c => the Bits32 (cast c)) (take k [0 .. 64])
       rep = map (\t => (0, t)) ts
-      incs = concatMap (\i => decl ("rp" ++ show i) (incDepOf i (S i) rep) Immediate RestrictChildren) (take (pred n) [0 .. 100000])
+      incs = concatMap (\i => decl ("rp" ++ show i) (incDepOf i (S i) rep) StatementEnd RestrictChildren) (take (pred n) [0 .. 100000])
    in (incs, incDepOf 0 (pred n) (map (\t => (0, t)) ts))
 
 ||| A ring of `n` unary declarations r0 -> r1 -> .. -> r0, and the goal r(n) -> r0 from a relation outside it (never
 ||| implied: the backward search walks the whole ring first).
 cycleCase : Nat -> (List Inclusion, InclusionDep)
 cycleCase n =
-  let incs = concatMap (\i => decl ("cy" ++ show i) (single i (if S i == n then 0 else S i)) Immediate RestrictChildren) (take n [0 .. 100000])
+  let incs = concatMap (\i => decl ("cy" ++ show i) (single i (if S i == n then 0 else S i)) StatementEnd RestrictChildren) (take n [0 .. 100000])
    in (incs, single n 0)
 
 ||| `n` relations each declared into r0, and the goal r(n-1) -> r0.
 fanInCase : Nat -> (List Inclusion, InclusionDep)
 fanInCase n =
-  let incs = concatMap (\i => decl ("fi" ++ show i) (single (S i) 0) Immediate RestrictChildren) (take n [0 .. 100000])
+  let incs = concatMap (\i => decl ("fi" ++ show i) (single (S i) 0) StatementEnd RestrictChildren) (take n [0 .. 100000])
    in (incs, single n 0)
 
 ||| A chain of 10 beside `n` irrelevant declarations among other relations.
 irrelevantCase : Nat -> (List Inclusion, InclusionDep)
 irrelevantCase n =
-  let chainIncs = concatMap (\i => decl ("ch" ++ show i) (single i (S i)) Immediate RestrictChildren) (take 9 [0 .. 10])
-      noise = concatMap (\i => decl ("ir" ++ show i) (single (10 + i) (11 + i)) Immediate RestrictChildren) (take n [0 .. 100000])
+  let chainIncs = concatMap (\i => decl ("ch" ++ show i) (single i (S i)) StatementEnd RestrictChildren) (take 9 [0 .. 10])
+      noise = concatMap (\i => decl ("ir" ++ show i) (single (10 + i) (11 + i)) StatementEnd RestrictChildren) (take n [0 .. 100000])
    in (noise ++ chainIncs, single 0 9)
 
 ||| Times the index build and the question apart; each forced before the clock is read.

@@ -252,6 +252,7 @@ declaredKey rs rule derivedKey side =
         (AllRows, AttributesOnly) => []
         (SelectedRows _, _) => [refuseAt (sideAt ++ [AtKey "where"]) (NotImplemented "a key over selected rows (a partial unique index)")]
         (AllRows, WithOverlap _) => [refuseAt termsAt (NotImplemented "a key over overlap terms (an exclusion constraint)")]
+        (AllRows, WithPredecessor _) => [refuseAt termsAt (NotImplemented "a key over predecessor terms")]
       placed = case derivedKey of
         Found own => if all (\k => elem k names) (neToList own) then []
                      else [refuseAt termsAt (NotImplemented "a declared key over a derived relation, beyond its own key's attributes")]

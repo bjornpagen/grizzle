@@ -121,10 +121,10 @@ catalogueSizes callRows rels = MkSizeEnv callRows (extentIn (rounds (length rels
     -- many rounds as relations every non-recursive derivation is sized from its inputs' sizes.
     rounds : Nat -> List (QualName, Extent)
     rounds Z = map (\r => (r.relName, case r.relDefinition of
-                                        Extensional _ _ _ => BaseRows
+                                        Extensional _ _ => BaseRows
                                         Intensional _ => DerivedRows (Unknown RecursiveRows))) rels
     rounds (S k) =
       let before = rounds k in
       map (\r => (r.relName, case r.relDefinition of
-                               Extensional _ _ _ => BaseRows
+                               Extensional _ _ => BaseRows
                                Intensional d => DerivedRows (relSize (MkSizeEnv callRows (extentIn before)) NoBindings d))) rels

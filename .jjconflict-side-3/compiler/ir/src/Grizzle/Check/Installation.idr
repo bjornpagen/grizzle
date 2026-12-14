@@ -47,3 +47,15 @@ installationLogical = (.logical)
 export
 installationDeclarationPath : CheckedInstallation -> DeclKind -> String -> Lookup JsonPath
 installationDeclarationPath c k n = mapLookup declAt (lookupDecl (installationSchema c) k n)
+
+||| What an installation publishes to other installations, derived from its catalogue: no declaration kind of the
+||| description (Desc.Ast) states a publication, so a checked installation publishes nothing, and its interface record
+||| after a folder is none. An arm carrying publications lands with the declaration that states them.
+public export
+data Publications : CheckedInstallation -> Type where
+  PublishesNothing : Publications i
+
+||| The installation's publications, which migrate new's answer states as its interface after a folder.
+export
+installationPublishes : (i : CheckedInstallation) -> Publications i
+installationPublishes _ = PublishesNothing

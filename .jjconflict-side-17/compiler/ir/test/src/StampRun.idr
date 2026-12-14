@@ -1,0 +1,242 @@
+module StampRun
+
+import Data.List
+import Data.List.Elem
+import Data.String
+import System
+import System.File
+import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
+import Grizzle.Types
+import Grizzle.Refusal
+import Grizzle.Refusal.Format
+import Grizzle.Desc.Ast
+import Grizzle.Desc.Decode
+import Grizzle.Json
+import Grizzle.Check.Catalogue
+import Grizzle.Check.Schema.Stamp
+import Grizzle.Base.Collections
+import Grizzle.Logical.Build
+import Grizzle.Check.Installation
+
+%default total
+
+--------------------------------------------------------------------------------
+-- Negative controls: each must fail to elaborate
+--------------------------------------------------------------------------------
+
+-- An int8 column its author did not declare a stamp: no proof that its role is a stamp exists to hand a Stamped.
+failing "Can't solve constraint between: ScopedStamp d and columnRole c"
+  forgeDeclared : (c : Column s r) -> (d : StampDomain s (columnType c)) -> columnRole c = ScopedStamp d
+  forgeDeclared c d = Refl
+
+-- Two same-typed child columns a and b: an inclusion carrying a is no source of b.
+failing "Mismatch between: a and b"
+  swappedSource : (k : ResolvedInclusion s) -> (a, b : Column s (incChild k)) -> (pc : Column s (incParent k))
+               -> {0 ckey : NonEmpty (Column s (incChild k))} -> {0 pkey : NonEmpty (Column s (incParent k))}
+               -> StampSource s (incParent k) pc sc pkey -> CarriesClockKey k a pc ckey pkey
+               -> StampSource s (incChild k) b sc ckey
+  swappedSource k a b pc src carries = Reference k pc src carries
+
+-- A pair of a with pc is no pair of b with pc, however alike their types.
+failing "Mismatch between: a and b"
+  swappedPair : (k : ResolvedInclusion s) -> (a, b : Column s (incChild k)) -> (pc : Column s (incParent k))
+             -> Pairs k a pc -> Pairs k b pc
+  swappedPair k a b pc p = p
+
+-- A key carried as (x, y) is not carried as (y, x).
+failing "Mismatch between: y and x"
+  swappedKey : (k : ResolvedInclusion s) -> (x, y : Column s (incChild k)) -> (px, py : Column s (incParent k))
+            -> PairsAll k [x, y] [px, py] -> PairsAll k [y, x] [px, py]
+  swappedKey k x y px py p = p
+
+-- A column after the primary key's first is not the key's leading prefix.
+failing "Mismatch between: a and b"
+  notLeading : (a, b : Column s r) -> Prefix [b] [a, b]
+  notLeading a b = PrefixNext PrefixDone
+
+-- No ClockHead is built outside checkStamps.
+failing "MkClockHead is private"
+  freeHead : (sc : Clock s) -> ClockHead s sc
+  freeHead sc = MkClockHead (MkNonEmpty TyInt8 []) TyInt8 MicrosInt8
+
+-- No Stamped is built outside checkStamps.
+failing "MkStamped is private"
+  freeStamped : (r : Decl s DeclRelation) -> (c : Column s r) -> (d : StampDomain s (columnType c))
+             -> (0 eq : columnRole c = ScopedStamp d) -> (sc : Clock s) -> (k : NonEmpty (Column s r))
+             -> StampSource s r c sc k -> Stamped s
+  freeStamped r c d eq sc k src = MkStamped r c d eq sc k src
+
+||| The control of the controls: with its own pair, a reference extends its parent's source.
+carried : (k : ResolvedInclusion s) -> (c : Column s (incChild k)) -> (pc : Column s (incParent k))
+       -> {0 ckey : NonEmpty (Column s (incChild k))} -> {0 pkey : NonEmpty (Column s (incParent k))}
+       -> StampSource s (incParent k) pc sc pkey -> CarriesClockKey k c pc ckey pkey
+       -> StampSource s (incChild k) c sc ckey
+carried k c pc src carries = Reference k pc src carries
+
+--------------------------------------------------------------------------------
+-- Cases, on the e2e fixture's Item(id, title) keyed (id) and Tag(item, tag) keyed (item, tag), Tag.item in Item.id
+--------------------------------------------------------------------------------
+
+replaceFirst : String -> String -> String -> String
+replaceFirst old new s = pack (go (unpack s))
+  where
+    pre : List Char
+    pre = unpack old
+    go : List Char -> List Char
+    go [] = []
+    go cs@(c :: rest) = if isPrefixOf pre cs then unpack new ++ drop (length pre) cs else c :: go rest
+
+edits : List (String, String) -> String -> String
+edits es text = foldl (\t, (old, new) => replaceFirst old new t) text es
+
+stampAt : String
+stampAt = "{\"name\":\"at\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"stamp\"}},"
+
+-- Item gains a stamp `at`, first (it sorts before `id`).
+itemAt : (String, String)
+itemAt = ("\"definition\":{\"attributes\":[{\"name\":\"id\"", "\"definition\":{\"attributes\":[" ++ stampAt ++ "{\"name\":\"id\"")
+
+itemKey : String -> (String, String)
+itemKey k = ("\"key\":[\"id\"],\"name\":\"Item\"", "\"key\":" ++ k ++ ",\"name\":\"Item\"")
+
+-- Tag gains a stamp `when`, last (it sorts after `tag`), and the key k.
+tagWhen : String -> (String, String)
+tagWhen k =
+  ( "\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"kind\":\"insertOnly\"}},\"key\":[\"item\",\"tag\"],\"name\":\"Tag\""
+  , "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"when\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"stamp\"}}],\"kind\":\"base\",\"writeMode\":{\"kind\":\"insertOnly\"}},\"key\":" ++ k ++ ",\"name\":\"Tag\"" )
+
+-- The lock group Items, keyed by an ItemId `item`.
+itemsGroup : (String, String)
+itemsGroup =
+  ( "\"lockGroups\":[]"
+  , "\"lockGroups\":[{\"firstInsert\":\"any\",\"key\":[{\"name\":\"item\",\"type\":{\"kind\":\"refinement\",\"name\":\"ItemId\"}}],\"locking\":\"keyed\",\"name\":\"Items\"}]" )
+
+-- Tag, mutable under Items (its item leads its key), with the stamps `when` of int8 and, given its type, `zwhen`, and
+-- the key k.
+tagInGroup : String -> String -> (String, String)
+tagInGroup zwhen k =
+  ( "\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"kind\":\"insertOnly\"}},\"key\":[\"item\",\"tag\"],\"name\":\"Tag\""
+  , "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"when\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"stamp\"}}"
+    ++ zwhen ++ "],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"Items\"}},\"key\":" ++ k ++ ",\"name\":\"Tag\"" )
+
+-- A second stamp `zwhen` of the refinement Micros over int8.
+zwhenMicros : String
+zwhenMicros = ",{\"name\":\"zwhen\",\"type\":{\"kind\":\"refinement\",\"name\":\"Micros\"},\"writing\":{\"kind\":\"stamp\"}}"
+
+-- The refinement Micros, an int8, after ItemId (its base sorts after a text's).
+micros : (String, String)
+micros =
+  ( "\"check\":{\"kind\":\"none\"},\"name\":\"ItemId\"}]"
+  , "\"check\":{\"kind\":\"none\"},\"name\":\"ItemId\"},{\"base\":{\"kind\":\"int8\"},\"check\":{\"kind\":\"none\"},\"name\":\"Micros\"}]" )
+
+-- taggedItem carries Tag(item, when) into Item(id, at).
+carriesAt : List (String, String)
+carriesAt =
+  [ ("\"terms\":[{\"attribute\":\"item\",\"kind\":\"attribute\"}]",
+     "\"terms\":[{\"attribute\":\"item\",\"kind\":\"attribute\"},{\"attribute\":\"when\",\"kind\":\"attribute\"}]")
+  , ("\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"}]",
+     "\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"at\",\"kind\":\"attribute\"}]") ]
+
+shownRefusals : NonEmpty Refusal -> String
+shownRefusals rs = joinBy "; " (map (\r => refusalCode r ++ " " ++ formatRefusal r) (neToList rs))
+
+clockText : Clock s -> String
+clockText (GroupClock g) = "group " ++ (declName g).name
+clockText (ChildClock r c) = "child " ++ (declName r).name ++ "." ++ columnName c
+
+sourceText : StampSource s r c sc k -> String
+sourceText (OwnClock _) = "clock"
+sourceText (Reference k pc src _) = "reference to " ++ (declName (incParent k)).name ++ "." ++ columnName pc
+                                    ++ " (" ++ sourceText src ++ ")"
+
+stampText : Stamped s -> String
+stampText st = (declName (stampRelation st)).name ++ "." ++ columnName (stampColumn st) ++ ": "
+               ++ sourceText (stampSource st) ++ " in " ++ clockText (stampClock st)
+               ++ " at " ++ show (map columnName (neToList (stampKey st)))
+
+headText : (sc : Clock s ** ClockHead s sc) -> String
+headText (sc ** h) = clockText sc ++ " keyed " ++ show (map scalarTyKey (neToList (headKeyTypes h)))
+                     ++ " of " ++ scalarTyKey (headDomainTy h)
+
+-- What checkStamps answers on the edited fixture: its stamps and heads, or its refusals' codes.
+answer : String -> String
+answer text = case decodeInputBytes (bytesFromUtf8 text) of
+  NotDecoded u => "the description does not decode: " ++ u.message ++ " at " ++ show (map (\x => case x of { AtKey k => k; AtIndex i => show i }) u.path)
+  Decoded i => case checkSchema i of
+    Refused rs => "the catalogue refused: " ++ shownRefusals rs
+    Internal (MkIce m) => "internal: " ++ m
+    Done (s ** _) => case checkStamps s of
+      Done cs => joinBy "; " (map stampText (stampedColumns cs)) ++ " | heads: " ++ joinBy "; " (map headText (clockHeads cs))
+      Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
+      Internal (MkIce m) => "internal: " ++ m
+
+-- The checked installation's clock heads, or its refusals' codes.
+installed : String -> String
+installed text = case decodeInputBytes (bytesFromUtf8 text) of
+  NotDecoded u => "the description does not decode: " ++ u.message
+  Decoded i => case checkInstallation i of
+    Done c => joinBy "; " (map headText (installationClockHeads c))
+    Refused rs => "refused " ++ shownRefusals rs
+    Internal (MkIce m) => "internal: " ++ m
+
+-- How the logical builder writes `column` of `relation`: its fill, or the refusals of the builder's relations.
+written : String -> String -> String -> String
+written relation column text = case decodeInputBytes (bytesFromUtf8 text) of
+  NotDecoded u => "the description does not decode: " ++ u.message
+  Decoded i => case checkSchema i of
+    Refused rs => "the catalogue refused: " ++ shownRefusals rs
+    Internal (MkIce m) => "internal: " ++ m
+    Done (s ** _) => case lookupDecl s DeclRelation relation of
+      Missing => "no " ++ relation
+      Found r => case columnModes r of
+        Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
+        Internal (MkIce m) => "internal: " ++ m
+        Done modes => case lookupMap column modes of
+          Found (StampedAt (MkStampFill sc key)) => "stamped at " ++ clockName sc ++ " by " ++ show (neToList key)
+          Found _ => "not stamped"
+          Missing => "no " ++ column
+  where
+    clockName : ClockName -> String
+    clockName (GroupClockName g) = "group " ++ g.schema.schemaText ++ "." ++ g.name
+    clockName (ChildClockName r c) = "child " ++ r.schema.schemaText ++ "." ++ r.name ++ "." ++ c
+
+covering
+main : IO ()
+main = do
+  Right text <- readFile "../../core/test/desc-corpus/e2e-v1-0.desc"
+    | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); exitFailure
+  let cases =
+        [ ("no stamp declared: no stamp, no head", answer (edits [] text), " | heads: ")
+        , ("a stamp after the key's columns is a clock ordering its own child",
+            answer (edits [tagWhen "[\"item\",\"tag\",\"when\"]"] text),
+            "Tag.when: clock in child Tag.when at [\"item\", \"tag\"] | heads: child Tag.when keyed [\"refinement(3:Web6:ItemId)\", \"text\"] of int8")
+        , ("a stamp no inclusion carries, outside the key, is refused GZ0219",
+            answer (edits [tagWhen "[\"item\",\"tag\"]"] text), "refused GZ0219")
+        , ("a stamp of a relation under a lock group is a clock of the group, keyed by the group's key",
+            answer (edits [itemsGroup, tagInGroup "" "[\"item\",\"tag\",\"when\"]"] text),
+            "Tag.when: clock in group Items at [\"item\"] | heads: group Items keyed [\"refinement(3:Web6:ItemId)\"] of int8")
+        , ("two stamps of one clock at two domains are refused GZ0222",
+            answer (edits [micros, itemsGroup, tagInGroup zwhenMicros "[\"item\",\"tag\",\"when\",\"zwhen\"]"] text), "refused GZ0222")
+        , ("the checked installation decides its stamps once and holds each clock's one head",
+            installed (edits [itemsGroup, tagInGroup "" "[\"item\",\"tag\",\"when\"]"] text), "group Items keyed [\"refinement(3:Web6:ItemId)\"] of int8")
+        , ("a stamp no inclusion carries, first in the key, is refused GZ0220",
+            answer (edits [tagWhen "[\"when\",\"item\",\"tag\"]"] text), "refused GZ0220")
+        , ("a stamp an inclusion carries into a parent's clock is a reference at the key it carries",
+            answer (edits ([itemAt, itemKey "[\"id\",\"at\"]", tagWhen "[\"item\",\"tag\"]"] ++ carriesAt) text),
+            "Item.at: clock in child Item.at at [\"id\"]; Tag.when: reference to Item.at (clock) in child Item.at at [\"item\"] | heads: child Item.at keyed [\"refinement(3:Web6:ItemId)\"] of int8")
+        , ("a stamp carried into a parent stamp that is no clock reaches nothing: both refused",
+            answer (edits ([itemAt, tagWhen "[\"item\",\"tag\"]"] ++ carriesAt) text), "refused GZ0219 GZ0221")
+        , ("the builder writes a clock from its own clock's head at the row's child",
+            written "Tag" "when" (edits [tagWhen "[\"item\",\"tag\",\"when\"]"] text), "stamped at child Web.Tag.when by [\"item\", \"tag\"]")
+        , ("the builder writes a reference from its parent clock's head at the key its inclusion carries",
+            written "Tag" "when" (edits ([itemAt, itemKey "[\"id\",\"at\"]", tagWhen "[\"item\",\"tag\"]"] ++ carriesAt) text),
+            "stamped at child Web.Item.at by [\"item\"]")
+        , ("the builder refuses a stamp the stamp check refuses, as it refuses it",
+            written "Tag" "when" (edits [tagWhen "[\"item\",\"tag\"]"] text), "refused GZ0219") ]
+  results <- traverse (\(l, t, want) => do
+               let got = t
+               let ok = got == want
+               putStrLn ((if ok then "ok   " else "FAIL ") ++ l ++ (if ok then "" else "\n     want " ++ want ++ "\n     got  " ++ got))
+               pure ok) cases
+  if all id results then putStrLn (show (length results) ++ " stamp checks hold") else exitFailure

@@ -13,6 +13,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Logical.Build
+import Grizzle.Logical.Write
 import Grizzle.Check.Schema
 import Grizzle.Check.Access
 import Grizzle.Analysis.Entails
@@ -20,6 +21,7 @@ import Grizzle.Analysis.Storage
 import Grizzle.Analysis.Storage.Decide
 import Grizzle.Access.Views
 import Grizzle.Access.Program
+import Grizzle.Access.ReadWrite
 
 %default total
 
@@ -87,13 +89,59 @@ export
 provedEndpointApps : (pe : ProvedEndpoint) -> EndpointApps (provedEndpointPath pe)
 provedEndpointApps pe = pe.apps
 
+||| A read with the proof of every principal serving it (at least one), keyed by the read's reference: what the planner
+||| plans, so a statement is paired with its own read's proofs by construction. Built by `proveAccess` alone.
+export
+record ProvedRead (0 views : PolicyViews) where
+  constructor MkProvedRead
+  read : ReadIR
+  ref : ProgramRef
+  proofs : NonEmpty (ReadProof views ref)
+
+export
+provedReadIR : ProvedRead v -> ReadIR
+provedReadIR = (.read)
+
+export
+provedReadRef : ProvedRead v -> ProgramRef
+provedReadRef = (.ref)
+
+export
+provedReadProofs : (r : ProvedRead v) -> NonEmpty (ReadProof v (provedReadRef r))
+provedReadProofs r = r.proofs
+
+||| A write with the proofs of every principal serving it (at least one), keyed by the write's reference: what its
+||| lowering takes, so a write function is paired with its own write's proofs by construction. Built by `proveAccess`
+||| alone.
+export
+record ProvedWrite (0 views : PolicyViews) where
+  constructor MkProvedWrite
+  write : WriteIR
+  ref : ProgramRef
+  proofs : NonEmpty (WriteProof views ref)
+
+export
+provedWriteIR : ProvedWrite v -> WriteIR
+provedWriteIR = (.write)
+
+export
+provedWriteRef : ProvedWrite v -> ProgramRef
+provedWriteRef = (.ref)
+
+export
+provedWriteProofs : (w : ProvedWrite v) -> NonEmpty (WriteProof v (provedWriteRef w))
+provedWriteProofs w = w.proofs
+
 ||| Every proof the lowerings and emitters take. Built only by `proveAccess`.
 export
 record AccessProofs where
   constructor MkAccessProofs
   accessViews : PolicyViews
   programs : TotalMap DeclPath (List (ProvedProgram accessViews))
+  reads : List (ProvedRead accessViews)
+  writes : List (ProvedWrite accessViews)
   endpoints : List ProvedEndpoint
+
 
 ||| Every endpoint proved for its principal.
 export
@@ -104,26 +152,38 @@ export
 proofViews : AccessProofs -> PolicyViews
 proofViews = accessViews
 
-||| Every principal's proof of one program, by the program's path (one function per principal for a write).
-public export
-data ProofsOf : (0 views : PolicyViews) -> Type where
-  ||| The program's proofs, one per principal serving it (none for a program no principal serves).
-  ProvedFor : List (ProvedProgram views) -> ProofsOf views
-  ||| The path names no program of the catalogue: the caller's bug (an ICE).
-  NoSuchProgram : ProofsOf views
-
+||| Every read of the catalogue with its principals' proofs, in the catalogue's program order.
 export
-provedFor : (ap : AccessProofs) -> DeclPath -> ProofsOf ap.accessViews
-provedFor ap path = case lookupMap path ap.programs of
-  Found ps => ProvedFor ps
-  Missing => NoSuchProgram
+provedReads : (ap : AccessProofs) -> List (ProvedRead (proofViews ap))
+provedReads ap = ap.reads
 
-||| One program for every principal serving it.
+||| Every write of the catalogue with its principals' proofs, in the catalogue's program order.
+export
+provedWrites : (ap : AccessProofs) -> List (ProvedWrite (proofViews ap))
+provedWrites ap = ap.writes
+
+||| One program for every principal serving it: a read as its ProvedRead, a write as its ProvedWrite, each answered for
+||| at least one principal (a program no principal serves is refused by name).
+data Proved : (0 views : PolicyViews) -> Type where
+  ProvedReadOf : ProvedRead views -> Proved views
+  ProvedWriteOf : ProvedWrite views -> Proved views
+
+provedEntry : Proved views -> (DeclPath, List (ProvedProgram views))
+provedEntry (ProvedWriteOf w) =
+  (w.ref.path, map (\wp => MkProvedProgram (writePrincipal wp) w.ref (writeAccess wp)) (neToList w.proofs))
+provedEntry (ProvedReadOf r) =
+  (r.ref.path, map (\rp => MkProvedProgram (readPrincipal rp) r.ref (readAccess rp)) (neToList r.proofs))
+
 proveProgram : CheckedSchema -> CheckedPolicies -> (views : PolicyViews) -> LogicalSet -> LogicalProgram ->
-               Outcome (DeclPath, List (ProvedProgram views))
-proveProgram cs cp views ls prog =
-  mapOutcome (\ps => (programPath prog, ps))
-    (gatherAll (\p => mapOutcome (MkProvedProgram p (refOf prog)) (proveFor cs cp views p prog)) (programPrincipals ls prog))
+               Outcome (Proved views)
+proveProgram cs cp views ls (ReadLogical ir) =
+  andThen (gatherAll (\p => proveReadFor cs cp views p ir) (programPrincipals ls (ReadLogical ir))) $ \ps => case ps of
+    (p :: rest) => Done (ProvedReadOf (MkProvedRead ir (refOf (ReadLogical ir)) (MkNonEmpty p rest)))
+    [] => Refused (MkNonEmpty (MkRefusal (InDescription (programAt (ReadLogical ir))) (NotImplemented "a read no principal serves")) [])
+proveProgram cs cp views ls (WriteLogical ir) =
+  andThen (gatherAll (\p => proveWriteFor cs cp views p ir) (programPrincipals ls (WriteLogical ir))) $ \ps => case ps of
+    (p :: rest) => Done (ProvedWriteOf (MkProvedWrite ir (refOf (WriteLogical ir)) (MkNonEmpty p rest)))
+    [] => Refused (MkNonEmpty (MkRefusal (InDescription (programAt (WriteLogical ir))) (NotImplemented "a write no principal serves")) [])
 
 -- The program proof of `path` for `principal`, among a catalogue's.
 proofFor : TotalMap DeclPath (List (ProvedProgram views)) -> DeclPath -> DeclPath -> Lookup (ProvedProgram views)
@@ -171,11 +231,20 @@ proveEndpoint proved e =
 export
 proveAccess : CheckedSchema -> CheckedPolicies -> ConstraintPlans -> StoragePlan -> LogicalSet -> Outcome AccessProofs
 proveAccess cs cp _ sp ls =
-  andThen (both (buildViews cp ls) (noMaintenance sp.maintenance)) $ \(views, _) =>
-  andThen (mapOutcome mapFromList (gatherAll (proveProgram cs cp views ls) (logicalPrograms ls))) $ \proved =>
-  mapOutcome (MkAccessProofs views proved)
+  andThen (both (buildViews ls) (noMaintenance sp.maintenance)) $ \(views, _) =>
+  andThen (gatherAll (proveProgram cs cp views ls) (logicalPrograms ls)) $ \all =>
+  let proved = mapFromList (map provedEntry all) in
+  mapOutcome (MkAccessProofs views proved (readsOf all) (writesOf all))
     (gatherAll (proveEndpoint proved) (bindingEndpoints (bindingsOf ls)))
   where
+    readsOf : List (Proved v) -> List (ProvedRead v)
+    readsOf [] = []
+    readsOf (ProvedReadOf r :: rest) = r :: readsOf rest
+    readsOf (ProvedWriteOf _ :: rest) = readsOf rest
+    writesOf : List (Proved v) -> List (ProvedWrite v)
+    writesOf [] = []
+    writesOf (ProvedWriteOf w :: rest) = w :: writesOf rest
+    writesOf (ProvedReadOf _ :: rest) = writesOf rest
     noMaintenance : List (DeclPath, m) -> Outcome ()
     noMaintenance [] = Done ()
     noMaintenance (_ :: _) =

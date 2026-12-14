@@ -41,7 +41,7 @@ origin : DeclPath
 origin = MkDeclPath DeclQuery item
 
 demand : List Bits32 -> SeekDemand
-demand eqs = MkSeekDemand item eqs [] (ReadsColumns [0, 1, 2]) origin nodeAt
+demand eqs = MkSeekDemand item eqs [] (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0, 1, 2]) origin nodeAt
 
 isUndigested : Refusal -> Bool
 isUndigested r = case (r.at, r.kind) of
@@ -67,7 +67,7 @@ keyedTextPlanned = case planIndexes (keyIx deps) deps [demand [1, 2]] of
 
 -- Ordering by the unbounded text needs a btree over it: refused the same way.
 orderedTextRefused : List Failure
-orderedTextRefused = case planIndexes (keyIx deps) deps [MkSeekDemand item [] [1] (ReadsColumns [0, 1, 2]) origin nodeAt] of
+orderedTextRefused = case planIndexes (keyIx deps) deps [MkSeekDemand item [] [1] (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0, 1, 2]) origin nodeAt] of
   Refused (MkNonEmpty r []) => if isUndigested r then [] else [MkFailure "ORDER BY title refused, but not as UndigestedText title"]
   _ => [MkFailure "ORDER BY title alone must be refused UndigestedText"]
 
@@ -145,6 +145,34 @@ joinPlanned = case planRel joinRead of
     noTitleIndex' : Planned [] -> Bool
     noTitleIndex' p = all (\ix => not (ix.indexRel == item && elem 2 (neToList ix.indexCols))) p.plan.indexes
 
+-- The join's probes carry what the planner reads, derived once: Item probed alone (no seek column, Item.title its
+-- residual) and probed by its key from Tag's row (seek on id, Item.title still its residual), so Item can be walked
+-- under its residual with Tag probed from it, or probed by its key from Tag; never a seek on the title.
+probesCarried : List Failure
+probesCarried = case demandsOfRel relDeps origin nodeAt joinRead of
+  Done ds =>
+    let itemProbes = concatMap (\d => case d.fetch of
+                                        ReadsColumns p _ => if d.demandRel == item then [(d.eqCols, p.outer, p.residual)] else []
+                                        TargetRow => []) ds
+        alone = any (\(eqs, o, r) => case o of { BoundAlone => andB (isNil eqs) (r == [2]); _ => False }) itemProbes
+        fromTag = any (\(eqs, o, r) => case o of { BoundByAtom 0 => andB (eqs == [0]) (r == [2]); _ => False }) itemProbes
+     in (if alone then [] else [MkFailure "Item lost its own probe (a walk filtered by its title)"])
+        ++ (if fromTag then [] else [MkFailure "Item lost its probe by its key from Tag (the title its residual)"])
+  _ => [MkFailure "the join's demands must not be refused"]
+
+-- Item joined to itself on its title alone: whichever row binds it, a text of no byte bound bound by equality with
+-- no key beside it is refused UndigestedText, never a probe that drops it.
+selfJoin : Rel [] [] HeadItem
+selfJoin =
+  mkJoin HeadItem (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel RefItem)) (AtomRel RefItem))
+    [eqOf TyText (ECol (MkRowIx 1 Refl) (MkColIx 2 TyText Refl)) itemTitle] itemHead SetHead
+
+selfJoinRefused : List Failure
+selfJoinRefused =
+  case demandsOfRel relDeps origin nodeAt selfJoin of
+    Refused rs => if all isUndigested (neToList rs) then [] else [MkFailure "Item joined on its title alone was refused, but not as UndigestedText title"]
+    _ => [MkFailure "Item joined to itself on its title alone must be refused UndigestedText"]
+
 -- A region proved empty (Item.id = 1 and Item.id = 2) still runs: Item is walked, one demand binding no column.
 emptyWalked : List Failure
 emptyWalked =
@@ -162,8 +190,8 @@ boundedPlanned = case planIndexes (keyIx deps) deps [demand [0]] of
   _ => [MkFailure "id = $1 is a bounded key: it must be planned"]
 
 allChecks : List Failure
-allChecks = undigestedRefused ++ keyedTextPlanned ++ orderedTextRefused ++ regionUndigestedRefused ++ joinPlanned ++ emptyWalked
-         ++ boundedPlanned
+allChecks = undigestedRefused ++ keyedTextPlanned ++ orderedTextRefused ++ regionUndigestedRefused ++ joinPlanned ++ probesCarried
+         ++ selfJoinRefused ++ emptyWalked ++ boundedPlanned
 
 main : IO ()
 main = case allChecks of

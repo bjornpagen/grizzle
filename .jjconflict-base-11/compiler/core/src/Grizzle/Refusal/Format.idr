@@ -308,16 +308,6 @@ formatRefusalKind (TransactionTimeNotTimestamp r a) =
   quoted a ++ " of " ++ qual r ++ " is written as the transaction time, the database's commit clock, a timestamp; declare it timestamp"
 formatRefusalKind (StampNotMicros r a) =
   "the attribute " ++ quoted a ++ " of " ++ qual r ++ " is written as a stamp, which holds microseconds since the Unix epoch on the database's clock: declare it int8 or a refinement over int8"
-formatRefusalKind (PredecessorNotNatural r a) =
-  "a predecessor term reads the attribute " ++ quoted a ++ " of " ++ qual r ++ ", which is not natural; a predecessor is a natural attribute's value less one"
-formatRefusalKind (StampOutsideKey r a) =
-  "the stamp " ++ quoted a ++ " of " ++ qual r ++ " is carried by no inclusion, so it is a clock, and a clock stands in its relation's primary key after the columns it orders"
-formatRefusalKind (StampChildless r a) =
-  "the stamp " ++ quoted a ++ " of " ++ qual r ++ " is a clock first in its primary key: a clock stands after at least one column, the child it orders"
-formatRefusalKind (StampUnreached r a) =
-  "the stamp " ++ quoted a ++ " of " ++ qual r ++ " is carried by inclusions that reach no one parent stamp at one key (none, two scopes or keys, or a cycle)"
-formatRefusalKind (StampScopeDisagrees r a) =
-  "the stamp " ++ quoted a ++ " of " ++ qual r ++ " is of a scope another stamp holds at another domain or key types"
 formatRefusalKind (PatternTooCostly pat (PastStackFloor d l)) =
   "the pattern " ++ shown pat ++ " compiles along a path of " ++ show d ++ " repeated items, past the " ++ show l
     ++ " a write compiles at PostgreSQL's smallest stack setting; lower its counts"
@@ -392,8 +382,6 @@ formatRefusalKind (AuthorizationNameTwice m n) = quoted n ++ " is given twice am
 formatRefusalKind (AuthorizationConflict n) = quoted n ++ " is both renamed and dropped or filled; give it one of them"
 formatRefusalKind (RenameToItself n) = "--rename renames " ++ quoted n ++ " to itself; drop it"
 formatRefusalKind (AuthorizationMalformed d) = "this authorization is malformed: " ++ d
-formatRefusalKind (SnapshotUnreadable e) =
-  "the committed snapshot does not read here: expected " ++ e ++ "; restore it from the migration that wrote it"
 formatRefusalKind (FillNotScalar c) = "--fill " ++ c ++ " gives an object or an array; a fill is one string, integer or boolean"
 formatRefusalKind (RenameAcrossClasses from to) = "--rename " ++ from ++ "=" ++ to ++ " renames across classes (a relation and an attribute); rename within one class"
 formatRefusalKind (ChangeNotOnline r a change) =

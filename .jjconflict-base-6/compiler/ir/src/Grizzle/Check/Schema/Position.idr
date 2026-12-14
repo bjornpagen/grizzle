@@ -1,97 +1,116 @@
-||| Position attributes (owner N-COMPUTED): an attribute the insert that adds a tuple stamps one past its group's
-||| greatest, numbering each group's tuples 0, 1, 2, ... in insertion order. Check.Schema calls `checkPosition` for every
-||| base attribute written as a position, with its relation's attributes, primary key and declared keys, and stores what
-||| it accepts by relation and attribute.
+||| Position attributes (owner N-COMPUTED): a natural column the insert adding a tuple stamps one past its group's
+||| greatest, numbering each group's tuples 0, 1, 2, ... in insertion order (Logical.Position's stamp).
 |||
-||| The position is the last attribute of its relation's primary key, after at least one attribute, its group: so the
-||| primary key holds (group, position) and no two tuples of one group share a position, and the group's greatest is one
-||| backward probe of the key's index. It is a natural. A migration that adds a position to stored tuples numbers each
-||| group by its order: `unordered`, where no group may hold two tuples (the group is itself a key), or by another
-||| attribute that, with the group, is a key, so each group's tuples are distinct by it and their order total.
+||| The position is the last column of its relation's primary key, after at least one column, its group: so the primary
+||| key holds (group, position), no two tuples of one group share a position, and the group's greatest is one backward
+||| probe of the key's index. A migration that adds a position to stored tuples numbers each group by its order:
+||| `unordered`, where no group may hold two tuples, or by another column that, with the group, is a key, so each group's
+||| tuples are distinct by it and their order total. `checkPosition` resolves the group and the order ONCE to heading
+||| positions, reading the keys the catalogue gives it (the primary key first, then every declared key), never the
+||| description's constraints; the catalogue mints its PositionSpec s r from the PositionAt.
 module Grizzle.Check.Schema.Position
 
 import Data.List
+import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema.Verdict
+import Grizzle.Name
+import Grizzle.Sql.Ast
+import Grizzle.Logical.Sql
 
 %default total
 
-||| How a migration numbers a group's stored tuples: none may share a group, or ascending by an attribute.
+||| How a migration numbers a group's stored tuples: none may share a group, or ascending by a column (its heading
+||| position).
 public export
-data PositionOrder : Type where
-  GroupUnordered : PositionOrder
-  GroupOrderedBy : (attribute : String) -> PositionOrder
+data PositionOrderAt = UnorderedAt | OrderedAt Nat
 
-||| An admitted position attribute: its group (the primary key's attributes before it, in key order), its order, and
-||| its `writing` node. Built only by checkPosition.
-export
-record PositionAttribute where
-  constructor MkPositionAttribute
-  group : NonEmpty String
-  order : PositionOrder
-  at : JsonPath
+||| A position's group (the heading positions of the primary key's columns before it, in key order) and its order.
+public export
+record PositionAt where
+  constructor MkPositionAt
+  group : NonEmpty Nat
+  order : PositionOrderAt
 
-export
-positionGroup : PositionAttribute -> NonEmpty String
-positionGroup = (.group)
-
-export
-positionOrder : PositionAttribute -> PositionOrder
-positionOrder = (.order)
-
-export
-positionAt : PositionAttribute -> JsonPath
-positionAt = (.at)
-
-||| The keys a layer's constraints declare over a relation, each its attributes: a key over all the relation's tuples (no
-||| selection) of attribute terms alone (a key with an overlap term holds no two tuples at one time only).
-export
-declaredKeysOn : List ConstraintDesc -> String -> List (NonEmpty String)
-declaredKeysOn cs rel = concatMap one cs
+-- A non-empty list's elements but its last, and its last.
+initLast : NonEmpty a -> (List a, a)
+initLast (MkNonEmpty x xs) = go x xs
   where
-    attrs : List TermDesc -> Lookup (List String)
-    attrs [] = Found []
-    attrs (TermAttribute a :: ts) = mapLookup (a.text ::) (attrs ts)
-    attrs (TermOverlap _ :: _) = Missing
-    one : ConstraintDesc -> List (NonEmpty String)
-    one c = case c.rule of
-      RuleKey (MkSide r (MkNonEmpty t ts) []) => if r.text /= rel then [] else case attrs (t :: ts) of
-        Found (a :: as) => [MkNonEmpty a as]
-        _ => []
-      _ => []
+    go : a -> List a -> (List a, a)
+    go x [] = ([], x)
+    go x (y :: ys) = let (i, l) = go y ys in (x :: i, l)
 
--- Whether some key lies within the given attributes.
-keyWithin : List (NonEmpty String) -> List String -> Bool
-keyWithin keys within = any (\k => all (\a => elem a within) (neToList k)) keys
+-- The heading's column at a position: its name and type.
+colAt : Heading -> Nat -> Lookup Attribute
+colAt h p = indexList p (attributes h)
 
-||| The verdict of a base relation's position attribute: `attributes` every attribute the relation declares, `key` its
-||| primary key, `declared` its declared keys' attributes, `at` the attribute's `writing` node.
+-- The position of a column by name.
+posOf : Heading -> String -> Lookup Nat
+posOf h n = go 0 (attributes h)
+  where
+    go : Nat -> List Attribute -> Lookup Nat
+    go _ [] = Missing
+    go i (a :: as) = if attributeName a == n then Found i else go (S i) as
+
+||| The verdict of a position column (heading position `column`) of `relation`: `keys` its keys as heading positions,
+||| the primary key first, then each declared key; `at` its `writing` node; `o` the order its description states.
 export
-checkPosition : (relation : QualName) -> (attribute : BaseAttributeDesc) -> (attributes : NonEmpty BaseAttributeDesc)
-             -> (key : NonEmpty Name) -> (declared : List (NonEmpty String)) -> (at : JsonPath) -> PositionOrderDesc
-             -> Verdict PositionAttribute
-checkPosition rel attr attrs key declared at o =
-  let refused : PositionRule -> Verdict PositionAttribute
-      refused rule = declinedAt at (PositionRefused rel attr.name.text rule)
-      name = attr.name.text
-      keyNames = map (.text) (neToList key)
-      group = takeWhile (/= name) keyNames
-      keys = neMap (.text) key :: declared in
-  if not (elem name keyNames) then refused PositionOutsideKey
-  else if length group + 1 /= length keyNames then refused PositionNotLast
-  else case attr.type of
-    TypeScalar ScalarNatural => case group of
-      [] => refused PositionGroupless
-      (g :: gs) => case o of
-        PositionUnordered => Accepted (MkPositionAttribute (MkNonEmpty g gs) GroupUnordered at)
-        PositionBy b =>
-          if b.text == name then declinedAt (at ++ [AtKey "order", AtKey "attribute"]) (PositionRefused rel name PositionByItself)
-          else case findFirst (\a => a.name.text == b.text) (neToList attrs) of
-            Missing => declinedAt (at ++ [AtKey "order", AtKey "attribute"]) (UnknownAttribute rel b.text NoNearest)
-            Found _ => if keyWithin keys (b.text :: g :: gs)
-                         then Accepted (MkPositionAttribute (MkNonEmpty g gs) (GroupOrderedBy b.text) at)
-                         else declinedAt (at ++ [AtKey "order"]) (PositionRefused rel name (PositionByUnkeyed (MkNonEmpty g (gs ++ [b.text]))))
-    _ => refused PositionNotNatural
+checkPosition : (relation : QualName) -> (heading : Heading) -> (keys : NonEmpty (NonEmpty Nat)) -> (column : Nat)
+             -> (at : JsonPath) -> PositionOrderDesc -> Verdict PositionAt
+checkPosition relation heading keys column at o =
+  let name = case colAt heading column of { Found a => attributeName a; Missing => show column }
+      primary = neHead keys
+      natural = case colAt heading column of { Found a => attributeTy a == TyNatural; Missing => False }
+      refused = \rule => the (Verdict PositionAt) (declinedAt at (PositionRefused relation name rule))
+      byAt = at ++ [AtKey "order", AtKey "attribute"] in
+  if not (elem column (neToList primary)) then refused PositionOutsideKey
+  else case initLast primary of
+    (group, lastCol) =>
+      if lastCol /= column then refused PositionNotLast
+      else if not natural then refused PositionNotNatural
+      else case group of
+        [] => refused PositionGroupless
+        (g :: gs) => case o of
+          PositionUnordered => Accepted (MkPositionAt (MkNonEmpty g gs) UnorderedAt)
+          PositionBy b => case posOf heading b.text of
+            Missing => declinedAt byAt (UnknownAttribute relation b.text NoNearest)
+            Found bp =>
+              if bp == column then declinedAt byAt (PositionRefused relation name PositionByItself)
+              else let within = bp :: g :: gs in
+                if any (\k => all (\kc => elem kc within) (neToList k)) (neToList keys)
+                  then Accepted (MkPositionAt (MkNonEmpty g gs) (OrderedAt bp))
+                  else declinedAt (at ++ [AtKey "order"])
+                         (PositionRefused relation name (PositionByUnkeyed (MkNonEmpty (nameAt g) (map nameAt gs ++ [b.text]))))
+  where
+    nameAt : Nat -> String
+    nameAt p = case colAt heading p of { Found a => attributeName a; Missing => show p }
+
+------------------------------------------------------------------------------------------------------------------------
+-- The stamp
+------------------------------------------------------------------------------------------------------------------------
+
+||| The greatest position a group holds before the statement, -1 for an empty group, as a one-row SELECT labelled
+||| `label`: `SELECT COALESCE(max(position), -1) FROM table AS alias WHERE group1 = value1 AND ...`. `value` gives each
+||| group column's value (the inserted row's). The primary key leads with the group and ends with the position, so
+||| PostgreSQL answers the max by one backward probe of its index (MinMaxAggregate).
+export
+groupTop : CatalogRender -> (relation : QualName) -> (group : NonEmpty String) -> (position : String) -> (alias : SqlIdent)
+        -> (label : SqlIdent) -> (value : String -> SqlExpr NotNull) -> SelectStmt
+groupTop cat relation group position alias label value =
+  let col = \c => ECol alias (catAttribute cat c)
+      eqs = neMap (\c => EBinOp OpEq (col c) (value c)) group
+      top = ECoalesce (EAggNullable (AggUnary AggMax False (col position) [])) (ECast (ELit (LitInt (-1))) (TyBuiltin TInt8)) in
+  MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (singleton (SelectExpr top (Labelled label)))
+      [FromTable (catTable cat relation) alias] (WhereExpr (conj eqs)) [] NoHaving)) [] NoLimit NoOffset NoRowLock
+  where
+    conj : NonEmpty (SqlExpr NotNull) -> SqlExpr NotNull
+    conj (MkNonEmpty x xs) = foldl (EBinOp OpAnd) x xs
+
+||| An inserted row's position: its group's top before the statement, plus one, plus its ordinal (from 0) among the
+||| statement's rows of its group.
+export
+stamp : (top : SqlExpr NotNull) -> (ordinal : SqlExpr NotNull) -> SqlExpr NotNull
+stamp top ordinal = EBinOp OpAdd (EBinOp OpAdd top (ELit (LitInt 1))) ordinal

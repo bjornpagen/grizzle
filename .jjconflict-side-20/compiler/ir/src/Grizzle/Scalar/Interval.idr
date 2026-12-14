@@ -1,0 +1,112 @@
+module Grizzle.Scalar.Interval
+
+import Grizzle.Base.Prelude
+import Grizzle.Types
+import Grizzle.Scalar.Registry
+
+%default total
+
+-- The integer interval a scalar term's values lie in, derived from its leaves' types and literals and each function's
+-- arithmetic, and what a registry function's preconditions need of it: the proof that a term never raises (no
+-- overflow, no narrowing cast out of range, no division by zero). A term of a non-integral type, or a function this
+-- module has no exact arithmetic for, has no interval, so no precondition over it is proved by one.
+
+||| The closed interval [low, high] an integral term's values lie in (low <= high: the constructor is this module's,
+||| and each operation below keeps it), or Unbounded (no interval derived).
+export
+data Interval : Type where
+  Between : (low : Integer) -> (high : Integer) -> Interval
+  Unbounded : Interval
+
+||| The interval of one value.
+export
+point : Integer -> Interval
+point n = Between n n
+
+||| Every value at least zero that an int8 holds.
+export
+nonNegative : Interval
+nonNegative = Between 0 9223372036854775807
+
+||| No interval: what a non-integral term, or one no arithmetic here bounds, has.
+export
+unbounded : Interval
+unbounded = Unbounded
+
+||| The interval's bounds, when it has them.
+export
+bounds : Interval -> Lookup (Integer, Integer)
+bounds (Between a b) = Found (a, b)
+bounds Unbounded = Missing
+
+||| PostgreSQL's integral types' ranges; a natural is an int8 of at least zero (the domain grizzle stores it in).
+export
+tyInterval : ScalarTy -> Interval
+tyInterval TyInt2 = Between (-32768) 32767
+tyInterval TyInt4 = Between (-2147483648) 2147483647
+tyInterval TyInt8 = Between (-9223372036854775808) 9223372036854775807
+tyInterval TyNatural = nonNegative
+tyInterval _ = Unbounded
+
+||| Whether a type is integral: its values are the integers of its interval.
+export
+integral : ScalarTy -> Bool
+integral t = case tyInterval t of
+  Between _ _ => True
+  Unbounded => False
+
+||| Whether the first interval lies within the second.
+export
+within : Interval -> Interval -> Bool
+within (Between a b) (Between c d) = c <= a && b <= d
+within _ _ = False
+
+||| Whether an interval excludes zero.
+export
+excludesZero : Interval -> Bool
+excludesZero (Between a b) = 0 < a || b < 0
+excludesZero Unbounded = False
+
+||| The least interval holding both.
+export
+hull : Interval -> Interval -> Interval
+hull (Between a b) (Between c d) = Between (if a < c then a else c) (if b > d then b else d)
+hull _ _ = Unbounded
+
+minOf : Integer -> List Integer -> Integer
+minOf x [] = x
+minOf x (y :: ys) = minOf (if y < x then y else x) ys
+
+maxOf : Integer -> List Integer -> Integer
+maxOf x [] = x
+maxOf x (y :: ys) = maxOf (if y > x then y else x) ys
+
+-- PostgreSQL's largest value of any variable-length type (MaxAllocSize, 1 GB less one byte): a text's length in
+-- characters, in bytes or in UTF-16 (utf16_length) is at most its byte count.
+maxVarlenaBytes : Integer
+maxVarlenaBytes = 1073741823
+
+||| The exact interval of a function's result, before its result type holds it, from its arguments' intervals in
+||| order: interval arithmetic for integer addition, subtraction, negation, multiplication and absolute value, an
+||| integral cast's argument's own, and a text length's bound. Unbounded for every other function, so its overflow is
+||| never proved by an interval it does not compute.
+export
+applyInterval : ScalarFn -> List Interval -> Interval
+applyInterval (FnArith Add _) [Between a b, Between c d] = Between (a + c) (b + d)
+applyInterval (FnArith Sub _) [Between a b, Between c d] = Between (a - d) (b - c)
+applyInterval (FnArith Neg _) [Between a b] = Between (negate b) (negate a)
+applyInterval (FnArith Mul _) [Between a b, Between c d] =
+  let ps = [a * d, b * c, b * d] in Between (minOf (a * c) ps) (maxOf (a * c) ps)
+applyInterval (FnArith Abs _) [Between a b] =
+  if 0 <= a then Between a b else if b <= 0 then Between (negate b) (negate a) else Between 0 (maxOf (negate a) [b])
+applyInterval (FnText CharLength) _ = Between 0 maxVarlenaBytes
+applyInterval (FnText OctetLength) _ = Between 0 maxVarlenaBytes
+applyInterval (FnText Utf16Length) _ = Between 0 maxVarlenaBytes
+applyInterval (FnCast from to) [i] = if integral from && integral to then i else Unbounded
+applyInterval _ _ = Unbounded
+
+||| A result's interval once its type holds it (a result that would leave its type raises instead, so a term whose
+||| preconditions are proved lies within it).
+export
+clampTo : ScalarTy -> Interval -> Interval
+clampTo t i = if within i (tyInterval t) then i else tyInterval t

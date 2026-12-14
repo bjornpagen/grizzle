@@ -97,44 +97,26 @@ headingNamed q as = case mkHeading q as of
 -- The catalogue: the checked schema itself (Check.Catalogue), read through its slots
 ------------------------------------------------------------------------------------------------------------------------
 
-||| The catalogue the builder reads: the checked schema. Every type, function and claim resolves through the resolver
-||| the check typed with (typeResolver), every relation through its slot; nothing is read from the description.
-public export
-Catalog : Type
-Catalog = CheckedSchema
-
-||| How a relation is defined, as the builder lowers it: a base relation (its rows are written), or a derived one (its
-||| body, admitted by Check.Schema.Derived).
-public export
-data RelDef : Type where
-  BaseDef : RelDef
-  DerivedDef : DerivedRelation -> RelDef
-
-||| One relation of the catalogue as the builder reads it: a view of its slot.
-public export
-record RelEntry where
-  constructor MkRelEntry
-  entryHeading : Heading
-  ||| How each attribute gets its value (a derived relation's are all maintained), by name.
-  entryModes : TotalMap String FieldMode
-  entryKeys : NonEmpty (NonEmpty Nat)
-  entryMode : WriteMode
-  entryDefinition : RelDef
-  entryAt : JsonPath
+||| How a relation is defined, as the builder lowers it: its checked definition's (Check.Catalogue's `definition`),
+||| a base relation's write mode, or a derived relation's body.
+writeModeOf : Definition s r -> WriteMode
+writeModeOf BaseInsertOnly = InsertOnly
+writeModeOf (BaseMutable _ _) = Mutable
+writeModeOf (DerivedBody _) = Derived
 
 ||| The scalar type of a Desc type, as the check resolved it.
 export
-catScalarOf : Catalog -> TypeDesc -> Outcome ScalarTy
+catScalarOf : CheckedSchema -> TypeDesc -> Outcome ScalarTy
 catScalarOf cat t = (typeResolver cat).scalarOf t
 
 ||| A sum type's qualified name.
-catSumQual : Catalog -> String -> Outcome QualName
+catSumQual : CheckedSchema -> String -> Outcome QualName
 catSumQual cat n = case (typeResolver cat).typeEntry n of
   Found (SumType l _) => Done (MkQualName l n)
   _ => ice (n ++ " is not a sum type")
 
 -- A heading from attribute descriptions, in the order of their names' bytes.
-headingOf : Catalog -> QualName -> List AttributeDesc -> Outcome Heading
+headingOf : CheckedSchema -> QualName -> List AttributeDesc -> Outcome Heading
 headingOf cat q as = andThen (outcomeList field as) (headingNamed q)
   where
     field : AttributeDesc -> Outcome Attribute
@@ -161,35 +143,35 @@ fieldModeOf (Computed _) = Found Computed
 fieldModeOf (Position _) = Found Position
 fieldModeOf Maintained = Found Maintained
 
-||| A relation's view from its slot: its heading, each column's mode from its role, its keys (primary first) as column
-||| positions, its write mode and definition from the checked definition, and its node. A column whose role the builder
-||| does not lower yet (a scoped stamp) is refused at the relation's node, never guessed.
-relEntryOf : {s : CheckedSchema} -> Decl s DeclRelation -> Outcome RelEntry
-relEntryOf r =
-  andThen (modes (neToList (columns r))) (\ms =>
-    Done (MkRelEntry (heading r) (mapFromList ms) (neMap (\k => neMap columnPos (keyColumns k)) (keys r))
-                     (modeOf (definition r)) (defOf (definition r)) (declAt' r)))
+||| Each column's mode, by name, from its role. A column whose role the builder does not lower yet (a scoped stamp)
+||| is refused at its relation's node, never guessed.
+export
+columnModes : {s : CheckedSchema} -> (r : Decl s DeclRelation) -> Outcome (TotalMap String FieldMode)
+columnModes r = mapOutcome mapFromList (modes (neToList (columns r)))
   where
-    declAt' : Decl s DeclRelation -> JsonPath
-    declAt' d = Check.Catalogue.declAt d
     modes : List (Column s r) -> Outcome (List (String, FieldMode))
     modes [] = Done []
     modes (c :: cs) = case fieldModeOf (columnRole c) of
       Found m => mapOutcome ((columnName c, m) ::) (modes cs)
       Missing => Refused (MkNonEmpty (MkRefusal (InDescription (Check.Catalogue.declAt r))
                     (NotImplemented ("the stamp column " ++ columnName c ++ " (a scoped stamp is not lowered yet)"))) [])
-    modeOf : Definition s r -> WriteMode
-    modeOf BaseInsertOnly = InsertOnly
-    modeOf (BaseMutable _ _) = Mutable
-    modeOf (DerivedBody _) = Derived
-    defOf : Definition s r -> RelDef
-    defOf (DerivedBody d) = DerivedDef d
-    defOf _ = BaseDef
 
-||| Every relation of the catalogue, in slot order.
+||| A relation's keys as heading positions, primary first (the catalogue's `keys`).
 export
-catalogRelations : (cat : Catalog) -> Outcome (List RelEntry)
-catalogRelations cat = gatherAll relEntryOf (declarations cat DeclRelation)
+keyPositions : (r : Decl s DeclRelation) -> NonEmpty (NonEmpty Nat)
+keyPositions r = neMap (\k => neMap columnPos (keyColumns k)) (keys r)
+
+||| A relation's reference, from its slot.
+export
+relRef : (r : Decl s DeclRelation) -> RelRef (heading r)
+relRef r = MkRelRef (declName r) (heading r) (keyPositions r)
+
+||| A relation of the catalogue by the name a program states; one the check did not declare is an internal error.
+export
+relationDecl : (s : CheckedSchema) -> String -> Outcome (Decl s DeclRelation)
+relationDecl s n = case lookupDecl s DeclRelation n of
+  Found r => Done r
+  Missing => ice ("relation " ++ n ++ " is not in the catalogue")
 
 ||| A catalogue relation's reference with its heading.
 public export
@@ -198,23 +180,12 @@ record SomeRef where
   refHeading : Heading
   ref : RelRef refHeading
 
-||| A relation of the catalogue by name.
 export
-catalogRelation : Catalog -> String -> Lookup RelEntry
-catalogRelation cat n = case lookupDecl cat DeclRelation n of
-  Found r => case relEntryOf r of
-    Done e => Found e
-    _ => Missing
-  Missing => Missing
-
-export
-relRefOf : Catalog -> String -> Outcome SomeRef
-relRefOf cat n = case lookupDecl cat DeclRelation n of
-  Found r => mapOutcome (\e => MkSomeRef (entryHeading e) (MkRelRef (relation (entryHeading e)) (entryHeading e) (entryKeys e))) (relEntryOf r)
-  Missing => ice ("relation " ++ n ++ " is not in the catalogue")
+relRefOf : CheckedSchema -> String -> Outcome SomeRef
+relRefOf cat n = mapOutcome (\r => MkSomeRef (heading r) (relRef r)) (relationDecl cat n)
 
 ||| The declared functions as the typer reads them, by name, with the layer that declares each.
-catFunction : Catalog -> String -> Lookup (String, FunctionSig)
+catFunction : CheckedSchema -> String -> Lookup (String, FunctionSig)
 catFunction cat n = case (lookupDecl cat DeclFunction n, (typeResolver cat).functionOf n) of
   (Found d, Found f) => Found (schemaText (declName d).schema, f)
   _ => Missing
@@ -228,7 +199,7 @@ catFunction cat n = case (lookupDecl cat DeclFunction n, (typeResolver cat).func
 record Env where
   constructor MkEnv
   term : TermEnv
-  envCat : Catalog
+  envCat : CheckedSchema
   ||| The recursion's own rows, as a position of the relation environment.
   envSelf : Lookup Nat
 
@@ -254,7 +225,7 @@ envAt : Env -> JsonPath
 envAt e = e.term.at
 
 ||| The catalogue's types as the term typer asks for them.
-catalogResolver : Catalog -> TypeResolver
+catalogResolver : CheckedSchema -> TypeResolver
 catalogResolver = typeResolver
 
 ||| A program's term faults. A program's row is the checker's (an attribute it lacks is never typed here), and every
@@ -265,7 +236,7 @@ programFaults = MkTermFaults (\a => NotImplemented ("an attribute " ++ a ++ " it
                              (\_ => NotImplemented "a term reading what its program does not hold")
 
 ||| A program's environment, as Logical.Typing's TermEnv in a program.
-mkEnv : Catalog -> String -> AttrAt -> Lookup Nat -> Lookup Nat -> TotalMap String ScalarTy -> TotalMap String Heading
+mkEnv : CheckedSchema -> String -> AttrAt -> Lookup Nat -> Lookup Nat -> TotalMap String ScalarTy -> TotalMap String Heading
      -> Lookup Nat -> JsonPath -> Env
 mkEnv cat layer atoms o r ps rps self at =
   MkEnv (MkTermEnv InProgram (catalogResolver cat) programFaults layer atoms o r Missing ps rps at) cat self
@@ -845,7 +816,7 @@ traverseProgramRels f (WriteLogical w) =
     readBack : ReadBack -> Outcome (ReadBack, List a)
     readBack (MkReadBack n t p) = mapOutcome (\(p', l) => (MkReadBack n t p', l)) (travPlan f p)
 
-paramEnv : Catalog -> String -> JsonPath -> List ParamDesc -> Outcome Env
+paramEnv : CheckedSchema -> String -> JsonPath -> List ParamDesc -> Outcome Env
 paramEnv cat layer at ps = andThen (both (outcomeList scalar ps) (outcomeList rows ps)) (\(ss, rs) =>
   Done (mkEnv cat layer NoAtoms Missing Missing (mapFromList (concat ss)) (mapFromList (concat rs)) Missing at))
   where
@@ -877,7 +848,7 @@ flatRel (MkShaped h r _ [] Unpaged) = Done (MkRelOut h r)
 flatRel _ = ice "a nested or paged relation where a flat relation is read (the checker admits none)"
 
 export
-buildQuery : Catalog -> DeclPath -> JsonPath -> QueryDesc -> Outcome ReadIR
+buildQuery : CheckedSchema -> DeclPath -> JsonPath -> QueryDesc -> Outcome ReadIR
 buildQuery cat p at (MkQuery n card params body) = andThen (paramEnv cat (layerOf p) at params) (\env =>
   mapOutcome (\sh => case toPlan sh of
       MkSomePlan ty plan => MkReadIR p at card (paramSpecs env params) ty plan (shPage sh))
@@ -888,7 +859,7 @@ buildQuery cat p at (MkQuery n card params body) = andThen (paramEnv cat (layerO
 ------------------------------------------------------------------------------------------------------------------------
 
 export
-changeOpOf : Catalog -> String -> Desc.Ast.ChangeOp -> Logical.Write.ChangeOp
+changeOpOf : CheckedSchema -> String -> Desc.Ast.ChangeOp -> Logical.Write.ChangeOp
 changeOpOf cat rel ChangeInsert = InsertOp (case lookupDecl cat DeclRelation rel of
   Found r => if firstWriterWins r then FirstWriterWins else RefuseConflict
   Missing => RefuseConflict)
@@ -916,14 +887,12 @@ assignmentOf op modes input (f :: fs) = andThen (assignmentOf op modes input fs)
 
 buildChange : Env -> ChangeDesc -> Outcome Change
 buildChange env (MkChange op rel tuples guards) =
-  andThen (relRefOf (envCat env) (nameText rel)) (\(MkSomeRef th tref) =>
-    andThen (inputOf tuples) (\(MkRelOut ih irel) =>
-      andThen (guardList ih guards) (\gs =>
-        let op' = changeOpOf (envCat env) (nameText rel) op
-            modes = case catalogRelation (envCat env) (nameText rel) of
-                      Found e => entryModes e
-                      Missing => emptyMap in
-        mapOutcome (MkChange op' th tref ih irel gs) (assignmentOf op' modes ih (attributes th)))))
+  andThen (relationDecl (envCat env) (nameText rel)) (\d =>
+    andThen (columnModes d) (\modes =>
+      andThen (inputOf tuples) (\(MkRelOut ih irel) =>
+        andThen (guardList ih guards) (\gs =>
+          let op' = changeOpOf (envCat env) (nameText rel) op in
+          mapOutcome (MkChange op' (heading d) (relRef d) ih irel gs) (assignmentOf op' modes ih (attributes (heading d)))))))
   where
     inputOf : TuplesDesc -> Outcome (RelOut [] [])
     inputOf (TuplesParam p) = case lookupMap (nameText p) (envRowsParams env) of
@@ -1005,7 +974,7 @@ orderChanges (MkInclusionOrder incl) cs =
       (_, []) => rest
 
 export
-buildWrite : Catalog -> InclusionOrder -> DeclPath -> JsonPath -> UpdateProgramDesc -> Outcome WriteIR
+buildWrite : CheckedSchema -> InclusionOrder -> DeclPath -> JsonPath -> UpdateProgramDesc -> Outcome WriteIR
 buildWrite cat order p at (MkUpdateProgram _ mode params (MkNonEmpty c cs) reads _) = andThen (paramEnv cat (layerOf p) at params) (\env =>
   andThen (gatherAll (buildChange env) (c :: cs)) (\changes =>
     andThen (gatherAll (readBack env) reads) (\rbs =>
@@ -1109,18 +1078,19 @@ positioningOf r = case concatMap one (neToList (columns r)) of
 ||| check), or a derived relation's body built over its heading. A tuple constraint over a derived relation is
 ||| refused by the check, so a derived relation carries none here.
 buildRelation : {s : CheckedSchema} -> Decl s DeclRelation -> Outcome RelationIR
-buildRelation r = andThen (relEntryOf r) (\e => case entryDefinition e of
-  BaseDef =>
-    mapOutcome (\pp => MkRelationIR (declName r) (heading r) (entryKeys e) (Extensional (entryMode e) pp) (Check.Catalogue.declAt r)
-                          (map snd (tupleConstraints r)))
-      (positioningOf r)
-  DerivedDef d =>
+buildRelation r = case definition r of
+  DerivedBody d =>
     let h = heading r
         env = mkEnv s (schemaText (declName r).schema) NoAtoms Missing Missing emptyMap emptyMap Missing (Check.Catalogue.declAt r) in
     andThen (buildRelExpr (under env [AtKey "definition", AtKey "body"]) [] [] (Declared h) d.body) (\sh =>
       andThen (flatRel sh) (\o => case atHeading h o of
-        Found rel => Done (MkRelationIR (declName r) h (entryKeys e) (Intensional rel) (Check.Catalogue.declAt r) [])
-        Missing => ice ("derived relation " ++ qualText (declName r) ++ " computes another heading"))))
+        Found rel => Done (MkRelationIR (declName r) h (keyPositions r) (Intensional rel) (Check.Catalogue.declAt r) [])
+        Missing => ice ("derived relation " ++ qualText (declName r) ++ " computes another heading")))
+  def =>
+    andThen (columnModes r) (\_ =>
+      mapOutcome (\pp => MkRelationIR (declName r) (heading r) (keyPositions r) (Extensional (writeModeOf def) pp)
+                            (Check.Catalogue.declAt r) (map snd (tupleConstraints r)))
+        (positioningOf r))
 
 ||| Which rows of a relation of heading `h` an inclusion's side names: every one, or those its selection picks, the
 ||| selection typed once as a TupleCheck over one row of `h` (a row-local Boolean term, its proof carried, as a tuple
@@ -1141,7 +1111,7 @@ record InclusionSidesIR where
 
 -- One side's rows: its admitted selection's conjuncts typed by Logical.Typing over one row of `h` at the selection's
 -- own node, each refusal at its leaf, the conjunction's RowLocal proof decided once.
-buildSideRows : Catalog -> DeclPath -> (h : Heading) -> SideFilter -> Outcome (SideRowsIR h)
+buildSideRows : CheckedSchema -> DeclPath -> (h : Heading) -> SideFilter -> Outcome (SideRowsIR h)
 buildSideRows _ _ _ EveryRowOf = Done EveryRowIR
 buildSideRows cat c h (Filtered sel _) =
   mapOutcome SelectedIR
@@ -1151,14 +1121,14 @@ buildSideRows cat c h (Filtered sel _) =
     faults = MkTermFaults (\a => UnknownAttribute (relation h) a NoNearest) (TupleNotRowLocal c.declName)
 
 -- Every set-wise inclusion's typed sides, by its constraint's path: both sides typed, every refusal of either kept.
-buildInclusionSides : Catalog -> List SetWiseInclusion -> Outcome (TotalMap DeclPath InclusionSidesIR)
+buildInclusionSides : CheckedSchema -> List SetWiseInclusion -> Outcome (TotalMap DeclPath InclusionSidesIR)
 buildInclusionSides cat incs = mapOutcome mapFromList (gatherAll one incs)
   where
     one : SetWiseInclusion -> Outcome (DeclPath, InclusionSidesIR)
-    one i = case (catalogRelation cat (qualText i.child), catalogRelation cat (qualText i.parent)) of
+    one i = case (lookupDecl cat DeclRelation i.child.name, lookupDecl cat DeclRelation i.parent.name) of
       (Found ce, Found pe) =>
-        mapOutcome (\(cr, pr) => (i.path, MkInclusionSidesIR (entryHeading ce) cr (entryHeading pe) pr))
-          (both (buildSideRows cat i.path (entryHeading ce) i.childRows) (buildSideRows cat i.path (entryHeading pe) i.parentRows))
+        mapOutcome (\(cr, pr) => (i.path, MkInclusionSidesIR (heading ce) cr (heading pe) pr))
+          (both (buildSideRows cat i.path (heading ce) i.childRows) (buildSideRows cat i.path (heading pe) i.parentRows))
       _ => ice ("a set-wise inclusion over a relation the catalogue lacks: " ++ i.path.declName.name)
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -1309,22 +1279,22 @@ buildLogical s pol progs cb =
 
 ||| A proof that a catalogue declares no sum type, minted only by `sumFree`.
 export
-data SumFreeProof : Catalog -> Type where
+data SumFreeProof : CheckedSchema -> Type where
   MkSumFreeProof : SumFreeProof c
 
 public export
-data SumFreeCheck : Catalog -> Type where
+data SumFreeCheck : CheckedSchema -> Type where
   SumFree : (0 free : SumFreeProof c) -> SumFreeCheck c
   HoldsSums : SumFreeCheck c
 
 ||| Whether a catalogue declares a sum type.
 export
-sumFree : (cat : Catalog) -> SumFreeCheck cat
+sumFree : (cat : CheckedSchema) -> SumFreeCheck cat
 sumFree cat = if isNil (declarations cat DeclSum) then SumFree MkSumFreeProof else HoldsSums
 
 ||| The sum spelling an installation renders with: none, for a catalogue proved free of sum types, or C-DDL's.
 public export
-data Sums : Catalog -> Type where
+data Sums : CheckedSchema -> Type where
   NoSums : (0 free : SumFreeProof c) -> Sums c
   SumsSpelled : SumSpelling -> Sums c
 
@@ -1349,7 +1319,7 @@ missingName _ = spell (Variable 4294967295)
 ||| in their declared order), statement aliases `g_<n>` (a name class no author's name can be: author names hold no
 ||| `_`), and the sum spelling. A statement's half (its rows, parameters, claims, stamp) is its lowering's.
 export
-baseRender : (cat : Catalog) -> SqlNames -> Sums cat -> Outcome CatalogRender
+baseRender : (cat : CheckedSchema) -> SqlNames -> Sums cat -> Outcome CatalogRender
 baseRender cat names sums =
   let rels = declarations cat DeclRelation
       relNames = map (\r => (declName r).name) rels

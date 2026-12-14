@@ -29,6 +29,11 @@ deps = MkDependencies
   (mapFromList [(item, MkRelDeps ["id", "title", "sku"] (MkNonEmpty (MkNonEmpty 0 []) [MkNonEmpty 2 []]) [1])])
   []
 
+-- The unique indexes the fixture's DDL creates: each key's (in production, Analysis.Index.keyIndexesOf of the checked
+-- catalogue; these fixtures state every key as indexed).
+keyIx : Dependencies -> List Index
+keyIx d = concatMap (\(rel, rd) => map (\k => MkIndex rel k KeyIndex) (neToList rd.relKeys)) (mapToList d.relations)
+
 nodeAt : JsonPath
 nodeAt = [AtKey "queries", AtIndex 0]
 
@@ -50,19 +55,19 @@ noTitleIndex p = all (\ix => not (elem 1 (neToList ix.indexCols))) p.plan.indexe
 -- A read binding a text of no byte bound by equality, with no key among its other
 -- equalities, is refused UndigestedText at its node (no btree entry holds the text).
 undigestedRefused : List Failure
-undigestedRefused = case planIndexes deps [demand [1]] of
+undigestedRefused = case planIndexes (keyIx deps) deps [demand [1]] of
   Refused (MkNonEmpty r []) => if isUndigested r then [] else [MkFailure "title = $1 refused, but not as UndigestedText title"]
   _ => [MkFailure "title = $1 alone was planned or refused more than once: it must be refused UndigestedText"]
 
 -- The exception: the read's other equalities bind a key (sku), so the text is a filter after a keyed seek.
 keyedTextPlanned : List Failure
-keyedTextPlanned = case planIndexes deps [demand [1, 2]] of
+keyedTextPlanned = case planIndexes (keyIx deps) deps [demand [1, 2]] of
   Done p => if noTitleIndex p then [] else [MkFailure "title = $1 and sku = $2 planned an index holding title"]
   _ => [MkFailure "title = $1 and sku = $2 binds the key sku: it must be planned, not refused"]
 
 -- Ordering by the unbounded text needs a btree over it: refused the same way.
 orderedTextRefused : List Failure
-orderedTextRefused = case planIndexes deps [MkSeekDemand item [] [1] (ReadsColumns [0, 1, 2]) origin nodeAt] of
+orderedTextRefused = case planIndexes (keyIx deps) deps [MkSeekDemand item [] [1] (ReadsColumns [0, 1, 2]) origin nodeAt] of
   Refused (MkNonEmpty r []) => if isUndigested r then [] else [MkFailure "ORDER BY title refused, but not as UndigestedText title"]
   _ => [MkFailure "ORDER BY title alone must be refused UndigestedText"]
 
@@ -114,7 +119,7 @@ itemRead : List (Expr [HeadItem] TyBool) -> Rel [] [] HeadItem
 itemRead sel = mkJoin HeadItem (AtomsSnoc AtomsNil (AtomRel RefItem)) sel itemHead SetHead
 
 planRel : Rel [] [] h -> Outcome (Planned [])
-planRel r = andThen (demandsOfRel relDeps origin nodeAt r) (\ds => mapOutcome (\p => MkPlanned p.plan []) (planIndexes relDeps ds))
+planRel r = andThen (demandsOfRel relDeps origin nodeAt r) (\ds => mapOutcome (\p => MkPlanned p.plan []) (planIndexes (keyIx relDeps) relDeps ds))
 
 -- The same rule through a region: Item.title = $1 alone is refused at the read's node.
 regionUndigestedRefused : List Failure
@@ -152,24 +157,13 @@ emptyWalked =
 
 -- A bounded column is never refused.
 boundedPlanned : List Failure
-boundedPlanned = case planIndexes deps [demand [0]] of
+boundedPlanned = case planIndexes (keyIx deps) deps [demand [0]] of
   Done _ => []
   _ => [MkFailure "id = $1 is a bounded key: it must be planned"]
 
--- Item's keys (id), (id, sku) and (sku): (id, sku) holds (id)'s columns, so PostgreSQL builds no index of its own for it
--- (Check.Schema.Keys.indexedKeys), and no seek may be planned on one; (sku), a key of its own, keeps its index.
-impliedKeyUnindexed : List Failure
-impliedKeyUnindexed =
-  let keyed = MkDependencies (mapFromList [(item, MkRelDeps ["id", "title", "sku"]
-                (MkNonEmpty (MkNonEmpty 0 []) [MkNonEmpty 0 [2], MkNonEmpty 2 []]) [1])]) [] in
-  case planIndexes keyed [demand [0, 2]] of
-    Done p => if map (\ix => neToList ix.indexCols) p.plan.indexes == [[0], [2]] then []
-              else [MkFailure "an implied key (id, sku) was given an index of its own, or a key lost its own"]
-    _ => [MkFailure "id = $1 and sku = $2 over keyed columns must be planned"]
-
 allChecks : List Failure
 allChecks = undigestedRefused ++ keyedTextPlanned ++ orderedTextRefused ++ regionUndigestedRefused ++ joinPlanned ++ emptyWalked
-         ++ boundedPlanned ++ impliedKeyUnindexed
+         ++ boundedPlanned
 
 main : IO ()
 main = case allChecks of

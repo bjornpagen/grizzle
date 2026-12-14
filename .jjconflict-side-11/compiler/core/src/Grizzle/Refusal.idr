@@ -349,16 +349,6 @@ data RefusalKind : Type where
   ||| An attribute written as a stamp whose declared type is not a domain of microseconds since the Unix epoch:
   ||| int8, or a refinement over int8.
   StampNotMicros : (relation : QualName) -> (attribute : String) -> RefusalKind
-  ||| A predecessor term over an attribute whose values are not naturals: `pred(a)` is a natural less one.
-  PredecessorNotNatural : (relation : QualName) -> (attribute : String) -> RefusalKind
-  ||| A declared stamp no inclusion carries (so a clock) that its relation's primary key does not hold.
-  StampOutsideKey : (relation : QualName) -> (attribute : String) -> RefusalKind
-  ||| A declared stamp no inclusion carries (so a clock) that stands first in its primary key: no child orders it.
-  StampChildless : (relation : QualName) -> (attribute : String) -> RefusalKind
-  ||| A declared stamp its inclusions carry to no parent stamp, to two scopes or keys, or round a cycle.
-  StampUnreached : (relation : QualName) -> (attribute : String) -> RefusalKind
-  ||| A declared stamp whose scope another stamp holds at another domain or key types.
-  StampScopeDisagrees : (relation : QualName) -> (attribute : String) -> RefusalKind
   ||| A `numeric(precision, scale)` PostgreSQL refuses: precision outside 1..1000 or scale outside -1000..1000.
   NumericTypmodOutOfRange : (precision : Bits32) -> (scale : Int32) -> RefusalKind
   ||| A `vector(dimensions)` outside 1..16000.
@@ -452,9 +442,6 @@ data RefusalKind : Type where
   ||| An authorization member of the wrong shape (not `<schema>.<relation>[.<attribute>]`, a fill naming a
   ||| relation, an object where a list is due).
   AuthorizationMalformed : (detail : String) -> RefusalKind
-  ||| The installation's committed snapshot does not read as Next's snapshot format at the refusal's node (InSnapshot):
-  ||| what was expected there.
-  SnapshotUnreadable : (expected : String) -> RefusalKind
   ||| A `--fill` whose value is an object or an array, where a fill is one scalar literal.
   FillNotScalar : (attribute : String) -> RefusalKind
 
@@ -533,11 +520,6 @@ refusalCodes =
   , (215, "PatternTooCostly")
   , (216, "TransactionTimeNotTimestamp")
   , (217, "StampNotMicros")
-  , (218, "PredecessorNotNatural")
-  , (219, "StampOutsideKey")
-  , (220, "StampChildless")
-  , (221, "StampUnreached")
-  , (222, "StampScopeDisagrees")
   , (301, "KeyTooWide")
   , (302, "UnboundedKeyText")
   , (303, "KeyRepeatsAttribute")
@@ -583,8 +565,7 @@ refusalCodes =
   , (1009, "AuthorizationNameTwice")
   , (1010, "AuthorizationConflict")
   , (1011, "RenameToItself")
-  , (1012, "AuthorizationMalformed")
-  , (1013, "SnapshotUnreadable") ]
+  , (1012, "AuthorizationMalformed") ]
 
 public export
 listedCode : Bits32 -> String -> List (Bits32, String) -> Bool
@@ -651,11 +632,6 @@ refusalCodeNumber (RefinementNotValueLocal _ _) = coded 212 "RefinementNotValueL
 refusalCodeNumber (PatternTooCostly _ _) = coded 215 "PatternTooCostly" Refl Refl
 refusalCodeNumber (TransactionTimeNotTimestamp _ _) = coded 216 "TransactionTimeNotTimestamp" Refl Refl
 refusalCodeNumber (StampNotMicros _ _) = coded 217 "StampNotMicros" Refl Refl
-refusalCodeNumber (PredecessorNotNatural _ _) = coded 218 "PredecessorNotNatural" Refl Refl
-refusalCodeNumber (StampOutsideKey _ _) = coded 219 "StampOutsideKey" Refl Refl
-refusalCodeNumber (StampChildless _ _) = coded 220 "StampChildless" Refl Refl
-refusalCodeNumber (StampUnreached _ _) = coded 221 "StampUnreached" Refl Refl
-refusalCodeNumber (StampScopeDisagrees _ _) = coded 222 "StampScopeDisagrees" Refl Refl
 refusalCodeNumber (KeyTooWide _ _ _ _ _) = coded 301 "KeyTooWide" Refl Refl
 refusalCodeNumber (UnboundedKeyText _ _) = coded 302 "UnboundedKeyText" Refl Refl
 refusalCodeNumber (KeyRepeatsAttribute _ _) = coded 303 "KeyRepeatsAttribute" Refl Refl
@@ -702,7 +678,6 @@ refusalCodeNumber (AuthorizationNameTwice _ _) = coded 1009 "AuthorizationNameTw
 refusalCodeNumber (AuthorizationConflict _) = coded 1010 "AuthorizationConflict" Refl Refl
 refusalCodeNumber (RenameToItself _) = coded 1011 "RenameToItself" Refl Refl
 refusalCodeNumber (AuthorizationMalformed _) = coded 1012 "AuthorizationMalformed" Refl Refl
-refusalCodeNumber (SnapshotUnreadable _) = coded 1013 "SnapshotUnreadable" Refl Refl
 
 digitChar : Bits32 -> Char
 digitChar d = chr (cast d + 48)

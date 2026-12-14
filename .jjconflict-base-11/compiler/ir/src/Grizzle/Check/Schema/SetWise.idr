@@ -165,10 +165,6 @@ export
 overlapConstruct : String
 overlapConstruct = "an overlap term of a set-wise inclusion"
 
--- A predecessor term (pred(a), a natural less one, no tuple at 0): its probe reads a - 1 over a > 0, not yet lowered.
-predecessorConstruct : String
-predecessorConstruct = "a predecessor term of a set-wise inclusion"
-
 -- What the writes the schema allows can do to a side's rows; a derived side is refused at the constraint's rule.
 rowChange : JsonPath -> RelationDesc -> Verdict RowChange
 rowChange rule r = case r.definition of
@@ -267,8 +263,6 @@ checkSetWise k refs rule c p =
     Accepted (cc, pc) => case (c.terms, p.terms) of
       (WithOverlap _, _) => declinedAt (rule ++ [AtKey "from", AtKey "terms"]) (NotImplemented overlapConstruct)
       (_, WithOverlap _) => declinedAt (rule ++ [AtKey "to", AtKey "terms"]) (NotImplemented overlapConstruct)
-      (WithPredecessor _, _) => declinedAt (rule ++ [AtKey "from", AtKey "terms"]) (NotImplemented predecessorConstruct)
-      (_, WithPredecessor _) => declinedAt (rule ++ [AtKey "to", AtKey "terms"]) (NotImplemented predecessorConstruct)
       (AttributesOnly, AttributesOnly) =>
         let parentDemand = demandOf refs (rule ++ [AtKey "to"]) c.relation p.relation p
             childDemand = case pc of
