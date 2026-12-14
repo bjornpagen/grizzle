@@ -22,7 +22,6 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Name
-import Grizzle.Encoding.Sha256
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Logical.Rel
@@ -57,8 +56,8 @@ record Spelling where
   indexName : Index -> Outcome QualIdent
 
 ||| One read planned: the program it plans (its path and the digest its proofs are indexed by), the proofs of every
-||| principal serving it (each of that same reference: checked where it is built), its statement and its advice. Built
-||| by `planCatalogue` alone, read through its fields.
+||| principal serving it (Access.Endpoint's ProvedRead: each at that same reference, by its type), its statement and its
+||| advice. Built by `planCatalogue` alone, read through its fields.
 export
 record PlannedRead (0 views : PolicyViews) where
   constructor MkPlannedRead
@@ -66,7 +65,7 @@ record PlannedRead (0 views : PolicyViews) where
   ||| The read as it runs (optimized): its parameters, result type, cardinality and node, which its lowering spells
   ||| beside the statement, never re-derived from it.
   ir : ReadIR
-  proved : NonEmpty (ProvedProgram views)
+  proved : NonEmpty (ReadProof views ref)
   statement : SelectStmt
   advice : Advice
 
@@ -79,8 +78,8 @@ readIR : PlannedRead v -> ReadIR
 readIR = (.ir)
 
 export
-readProofs : PlannedRead v -> NonEmpty (ProvedProgram v)
-readProofs = (.proved)
+readProofs : (r : PlannedRead v) -> NonEmpty (ReadProof v (readRef r))
+readProofs r = r.proved
 
 export
 readStatement : PlannedRead v -> SelectStmt
@@ -188,7 +187,7 @@ namedList (NameFirst _ _) [] = []
 record Ready (0 views : PolicyViews) where
   constructor MkReady
   ref : ProgramRef
-  proved : NonEmpty (ProvedProgram views)
+  proved : NonEmpty (ReadProof views ref)
   ir : ReadIR
   at : JsonPath
   sizes : SizeEnv
@@ -196,25 +195,19 @@ record Ready (0 views : PolicyViews) where
   term : Rel [] [] head
   demands : List SeekDemand
 
--- One read made ready: optimized (Opt.Passes), a flat unpaged root, its demands read off
--- the term that runs (so the installation's index plan serves exactly what runs). Every proof must be of this very
--- program (path and digest): a proof of another is the pipeline's error.
-ready : Dependencies -> CheckedSchema -> LogicalSet -> (ap : AccessProofs) -> ReadIR -> Outcome (Ready (proofViews ap))
-ready deps cs ls ap read = let prog = ReadLogical read in case provedFor ap (programPath prog) of
-  NoSuchProgram => Internal (MkIce "Plan.Catalogue: a read the access proofs do not hold")
-  ProvedFor [] => refuseAt (programAt prog) (NotImplemented "planning a read no principal serves")
-  ProvedFor (p :: ps) =>
-    if not (all (\q => q.ref.path == (refOf prog).path && q.ref.digest == (refOf prog).digest) (p :: ps))
-      then Internal (MkIce "Plan.Catalogue: a read's proofs are of another program")
-      else andThen (optimizeProgram (declaredCallBounds cs) (relationsIR ls) prog) $ \o =>
-        case (optimizedProgram o, optimizedRelations o) of
-          (ReadLogical ir@(MkReadIR path at _ _ _ (MkNestedPlan {h} root order NoChildren) Unpaged), r :: _) =>
-            mapOutcome (\ds => MkReady (refOf prog) (MkNonEmpty p ps) ir at (optimizedSizes r) h root ds)
-              (demandsOfRel deps path at root)
-          (ReadLogical (MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) _), _) =>
-            refuseAt at (NotImplemented "planning a nested read")
-          (ReadLogical (MkReadIR _ at _ _ _ _ (Paged _ _)), _) => refuseAt at (NotImplemented "planning a paged read")
-          _ => Internal (MkIce "Plan.Catalogue: the optimizer changed a read's kind or dropped its relation")
+-- One proved read made ready: optimized (Opt.Passes), a flat unpaged root, its demands read off the term that runs
+-- (so the installation's index plan serves exactly what runs). Its proofs are its own by their type.
+ready : Dependencies -> CheckedSchema -> LogicalSet -> ProvedRead v -> Outcome (Ready v)
+ready deps cs ls pr =
+  andThen (optimizeProgram (declaredCallBounds cs) (relationsIR ls) (ReadLogical (provedReadIR pr))) $ \o =>
+  case (optimizedProgram o, optimizedRelations o) of
+    (ReadLogical ir@(MkReadIR path at _ _ _ (MkNestedPlan {h} root order NoChildren) Unpaged), r :: _) =>
+      mapOutcome (\ds => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes r) h root ds)
+        (demandsOfRel deps path at root)
+    (ReadLogical (MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) _), _) =>
+      refuseAt at (NotImplemented "planning a nested read")
+    (ReadLogical (MkReadIR _ at _ _ _ _ (Paged _ _)), _) => refuseAt at (NotImplemented "planning a paged read")
+    _ => Internal (MkIce "Plan.Catalogue: the optimizer changed a read's kind or dropped its relation")
 
 -- One ready read planned against the installation's index plan with its own seeks there, its statement and advice
 -- projected.
@@ -247,17 +240,13 @@ export
 planCatalogue : CheckedSchema -> LogicalSet -> (ap : AccessProofs) -> Spelling -> Outcome (PlannedCatalogue ap)
 planCatalogue cs ls ap sp =
   andThen (dependenciesOf cs) $ \deps =>
-  andThen (gatherAll (ready deps cs ls ap) (reads (logicalPrograms ls))) $ \rds =>
+  andThen (gatherAll (ready deps cs ls) (provedReads ap)) $ \rds =>
   let ws = concatMap writeDemands (writes (logicalPrograms ls)) in
   andThen (planIndexes deps (allDemands rds ws)) $ \(MkPlanned ixp seeks) =>
   andThen (namesOf sp.indexName ixp.indexes) $ \names =>
   mapOutcome (MkPlannedCatalogue ixp (namedList names ixp.indexes)) (planAll names sp rds seeks)
   where
-    -- The catalogue's reads (a write is planned by its lowering, Plan.Dml).
-    reads : List LogicalProgram -> List ReadIR
-    reads [] = []
-    reads (ReadLogical r :: ps) = r :: reads ps
-    reads (WriteLogical _ :: ps) = reads ps
+    -- The catalogue's writes, whose own target reads the index plan serves (each is planned by its lowering, Plan.Dml).
     writes : List LogicalProgram -> List WriteIR
     writes [] = []
     writes (WriteLogical w :: ps) = w :: writes ps

@@ -51,6 +51,26 @@ public export
 refOf : LogicalProgram -> ProgramRef
 refOf prog = MkProgramRef (programPath prog) (programDigest prog)
 
+||| One principal's proof that a read stays inside its views, at the read's own reference (its path and the digest of
+||| the IR proved): a read's proof, never a write's, and never another program's. Built by `proveReadFor` alone.
+export
+data ReadProof : (0 views : PolicyViews) -> ProgramRef -> Type where
+  MkReadProof : (principal : DeclPath) -> (0 sees : ReadsWithin vs principal pa d) -> ReadReport
+             -> ReadProof vs (MkProgramRef pa d)
+
+export
+readPrincipal : ReadProof vs ref -> DeclPath
+readPrincipal (MkReadProof p _ _) = p
+
+export
+readReport : ReadProof vs ref -> ReadReport
+readReport (MkReadProof _ _ r) = r
+
+||| A read's proof as the program proof its endpoints take.
+export
+readAccess : (rp : ReadProof vs ref) -> ProgramAccess vs (readPrincipal rp) ref
+readAccess (MkReadProof _ sees r) = ReadAccess sees r
+
 ||| Proves one program for one principal against that principal's views, every refusal at the program's node.
 export
 proveFor : CheckedSchema -> CheckedPolicies -> (views : PolicyViews) -> (principal : DeclPath) -> (prog : LogicalProgram) ->
@@ -66,3 +86,13 @@ proveFor cs cp views principal prog = case viewsOf views principal of
     decide v (WriteLogical ir) =
       mapOutcome (\(WritesProved r c plan, ChannelsProved e entries) => WriteAccess r c e plan entries)
         (both (writesWithin site cs v ir) (errorChannelWithin site cs cp v ir))
+
+||| Proves one read for one principal, every refusal at the read's node: its ReadProof at the read's own reference.
+export
+proveReadFor : CheckedSchema -> CheckedPolicies -> (views : PolicyViews) -> (principal : DeclPath) -> (ir : ReadIR) ->
+               Outcome (ReadProof views (refOf (ReadLogical ir)))
+proveReadFor cs cp views principal ir = case viewsOf views principal of
+  NoViews => Internal (MkIce "a principal serving a read has no views")
+  ViewsFound v =>
+    mapOutcome (\(ReadsProved ok r) => MkReadProof principal ok r)
+      (readsWithin (MkSite principal (programPath (ReadLogical ir)) (programAt (ReadLogical ir))) v ir)
