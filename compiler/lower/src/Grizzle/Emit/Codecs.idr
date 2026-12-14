@@ -67,11 +67,12 @@ derivedName d = tsIdent (derivedText d)
 
 ||| A codec's fixed parameters, a closed set, each spelled once: `a` a sum arm, `d` an error's DETAIL, `e` an element,
 ||| `f` a composite's fields, `i` an input, `j` a JSON body, `k` claims, `o` an output, `p` a payload, `q` an element's
-||| path, `r` a row, `rows` every row, `t` a key's text, `v` a value, `l` a nested read's level, `n` a row's position in
+||| path, `r` a row, `rows` every row, `t` a key's text, `v` a value, `l` a nested read's level, `levels` a snapshot's levels
+||| by body, `n` a row's position in
 ||| it (`c`, the kit, is TsAst's `EKitArrow`'s alone).
 public export
 data CodecParam = PArm | PBacks | PDetail | PElem | PFields | PInput | PJson | PClaims | POut | PPayload | PPath | PRow
-                | PRows | PText | PValue | PLevel | PIndex
+                | PRows | PText | PValue | PLevel | PIndex | PLevels
 
 ||| A parameter's name, each a name by its literal's proof.
 public export
@@ -93,6 +94,7 @@ param PText    = tsNameLit "t"
 param PValue   = tsNameLit "v"
 param PLevel   = tsNameLit "l"
 param PIndex   = tsNameLit "n"
+param PLevels  = tsNameLit "levels"
 
 ||| A parameter its arrow never reads: `_x`, which `noUnusedParameters` admits.
 export
@@ -114,6 +116,7 @@ unread PText    = tsNameLit "_t"
 unread PValue   = tsNameLit "_v"
 unread PLevel   = tsNameLit "_l"
 unread PIndex   = tsNameLit "_n"
+unread PLevels  = tsNameLit "_levels"
 
 public export
 local : CodecParam -> TsExpr
@@ -933,6 +936,18 @@ record CallFootprint (k : Nat) where
   fixed : Nat
   perRow : List (Fin k, Nat)
 
+||| A snapshot's body as its module states it: its field of the snapshot's result, its read's cardinality, statement (over
+||| the snapshot's whole input) and children, as a read's case holds them, and its rows' wires. Every body runs in the
+||| snapshot's one transaction, at one snapshot.
+public export
+record BodySpec (0 ev : Evidence) (k : Nat) where
+  constructor MkBodySpec
+  bodyKey : PropKey
+  cardinality : Cardinality
+  prepared : PreparedSpec ev k WholeInput
+  children : List (ChildSpec ev k)
+  output : List (PropKey, Wire)
+
 ||| What a program is, by its case, with what each case alone holds.
 public export
 data CaseSpec : (0 ev : Evidence) -> Nat -> Type where
@@ -948,6 +963,8 @@ data CaseSpec : (0 ev : Evidence) -> Nat -> Type where
   ||| A load: its COPYs, its refusals and its lock footprint (each role's call of its own apply function is the program's
   ||| `roles`).
   LoadCase  : List1 (CopySpec k) -> List (RefusalSpec ev k) -> CallFootprint k -> CaseSpec ev k
+  ||| A snapshot: its bodies, each a read, every one run in one READ ONLY REPEATABLE READ transaction.
+  SnapshotCase : List1 (BodySpec ev k) -> CaseSpec ev k
 
 ||| What a role holds in a program of a case: a write's or a load's role its call of its own function (the role's
 ||| writer owns it), any other case's role nothing.
@@ -958,6 +975,7 @@ CallOf (LoadCase _ _ _) = PreparedSpec ev k WholeInput
 CallOf (ReadCase _ _ _) = ()
 CallOf (RoleReadCase _) = PreparedSpec ev k WholeInput
 CallOf (PageCase _)    = ()
+CallOf (SnapshotCase _) = ()
 
 ||| A child's rows of one parent row as its cardinality delivers them: `R.kit.many` (an array) or `R.kit.single` (the
 ||| row itself; a count other than one is the runtime's typed defect).
@@ -982,28 +1000,37 @@ mutual
   childRow out [] = rowDecoder Columns out
   childRow out kids@(_ :: _) = EArrow [paramFor out PRow, param PIndex, param PLevel] (nodeObject out kids (local PIndex))
 
+||| A flat read's rows of the level `level` decoded: its one row (`R.kit.one`, exactly one, else a defect) or its rows in
+||| result-key order. A read's decoder of no children and each of a snapshot's bodies decode a level by it.
+export
+levelDecoder : Cardinality -> List (PropKey, Wire) -> (level : TsExpr) -> TsExpr
+levelDecoder One fs level = ERun KitOne [EProp level "rows", rowDecoder Columns fs]
+levelDecoder Many fs level = EMap (EProp level "rows") (rowDecoder Columns fs)
+
 ||| A read's decoder over its rows and its children's (`l`, the runtime's Level): its one row (`R.kit.one`, exactly one,
 ||| else a defect) or its rows in result-key order, each with its children by their cardinalities.
 export
 readDecoder : Cardinality -> List (PropKey, Wire) -> List (ChildSpec ev k) -> TsExpr
-readDecoder One fs [] = EArrow [param PLevel] (ERun KitOne [EProp (local PLevel) "rows", rowDecoder Columns fs])
-readDecoder Many fs [] = EArrow [param PLevel] (EMap (EProp (local PLevel) "rows") (rowDecoder Columns fs))
+readDecoder card fs [] = EArrow [param PLevel] (levelDecoder card fs (local PLevel))
 readDecoder One fs kids@(_ :: _) =
   EArrow [param PLevel] (ERun KitOne [EProp (local PLevel) "rows", EArrow [paramFor fs PRow] (nodeObject fs kids (EInteger 0))])
 readDecoder Many fs kids@(_ :: _) =
   EArrow [param PLevel] (EMap (EProp (local PLevel) "rows") (EArrow [paramFor fs PRow, param PIndex] (nodeObject fs kids (local PIndex))))
 
-||| A nested read's child fields as its row type states them: a Many child a readonly array of its rows, a One child its
-||| row, each row its fields and its own children.
-export
-childFieldTypes : List (ChildSpec ev k) -> List TsField
-childFieldTypes [] = []
-childFieldTypes (MkChildSpec key card _ out kids :: rest) =
-  MkTsField key (delivered card (TRecord (fieldTypes out ++ childFieldTypes kids))) :: childFieldTypes rest
-  where
-    delivered : Cardinality -> TsType -> TsType
-    delivered One t = t
-    delivered Many t = TArray t
+mutual
+  ||| A read's rows as their type states them, by its cardinality: a Many read's a readonly array of its rows, a One
+  ||| read's its row, each row its fields and its children's (a nested read's child, a snapshot's body).
+  export
+  deliveredType : Cardinality -> List (PropKey, Wire) -> List (ChildSpec ev k) -> TsType
+  deliveredType One out kids = TRecord (fieldTypes out ++ childFieldTypes kids)
+  deliveredType Many out kids = TArray (TRecord (fieldTypes out ++ childFieldTypes kids))
+
+  ||| A nested read's child fields as its row type states them: each child at its field, its rows delivered by its
+  ||| cardinality.
+  export
+  childFieldTypes : List (ChildSpec ev k) -> List TsField
+  childFieldTypes [] = []
+  childFieldTypes (MkChildSpec key card _ out kids :: rest) = MkTsField key (deliveredType card out kids) :: childFieldTypes rest
 
 ||| A nested read's row as JSON: its fields, then each child at its field, a Many child's rows a list, a One child's row
 ||| an object.
@@ -1153,7 +1180,8 @@ literals [] = TNever
 literals (x :: xs) = TUnion (TLitString x ::: map TLitString xs)
 
 ||| The type of a program's export: `R.Read<I, O, R>`, `R.Page<I, Row, F, R>`, `R.Write<I, O, Ks, R>`,
-||| `R.Load<I, O, Ks, R>` (Ks each refusal's constraint id with its key's type), with `I = <Prog>Input`, `Row = <Prog>Row`, a read's `O` its row or
+||| `R.Load<I, O, Ks, R>` (Ks each refusal's constraint id with its key's type), `R.Snapshot<I, O, R>` (O its bodies' results by
+||| name, its Row), with `I = <Prog>Input`, `Row = <Prog>Row`, a read's `O` its row or
 ||| a readonly array of rows by cardinality, a write's and a load's `O` the read-back row.
 export
 programType : (ProgramSpec ev) -> TsType
@@ -1171,6 +1199,7 @@ programType p =
        PageCase (PositionedSpec _ _ _ _) => TRun TyPage [i, row, TLitString "Positioned", rs]
        WriteCase refusals _ _ => TRun TyWrite [i, row, refusalKeys refusals, rs]
        LoadCase _ refusals _  => TRun TyLoad [i, row, refusalKeys refusals, rs]
+       SnapshotCase _         => TRun TySnapshot [i, row, rs]
   where
     -- Each refusal's constraint id with its key's type: `{ readonly "<id>": { readonly <column>: <type>; ... }; ... }`.
     refusalKeys : List (RefusalSpec ev k) -> TsType

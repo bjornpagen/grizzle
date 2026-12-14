@@ -110,6 +110,7 @@ loweredOf advice ks c = mapOutcome (\lp => MkLowered (loweredPrograms lp) (lower
 isProgram : DeclKind -> Bool
 isProgram DeclQuery         = True
 isProgram DeclUpdateProgram = True
+isProgram DeclSnapshot      = True
 isProgram _                 = False
 
 -- A program's key under the EmitMap: its kind and its name, so a query and an update program of one name, which the

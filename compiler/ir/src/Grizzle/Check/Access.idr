@@ -578,10 +578,11 @@ principalBindings s pol progs p =
     bind bp = case covered (programClaimsOf bp) (principalClaims s p) of
       Right ok => Done (MkBinding p bp ok)
       Left c => Refused (neSingleton (refuseAt (declAt (envOf s) p) (ClaimsNotHeld (declPath (envOf s) p) (declName (envOf s) c))))
-    -- a read of a relation is a policy's, no program's
+    -- a read of a relation is a policy's, no program's; a snapshot's bodies read no claim (a read's slice types none)
     queryOf : ReadTarget s -> List (Decl (envOf s) KQuery)
     queryOf (ReadsQuery q) = [q]
     queryOf (ReadsRelation _) = []
+    queryOf (ReadsSnapshot _) = []
     query : Decl (envOf s) KQuery -> Outcome (Binding s pol progs)
     query d = case admittedQuery progs d of
       Found q => bind (BoundQuery q)

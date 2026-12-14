@@ -353,6 +353,7 @@ servingOf s = foldl add emptyMap (concatMap one (declarations (envOf s) KPrincip
     queryOf : ReadTarget s -> List DeclPath
     queryOf (ReadsQuery q) = [declPath (envOf s) q]
     queryOf (ReadsRelation _) = []
+    queryOf (ReadsSnapshot n) = [declPath (envOf s) n]
     one : Decl (envOf s) KPrincipal -> List (DeclPath, DeclPath)
     one d = map (\q => (q, declPath (envOf s) d)) (concatMap queryOf (principalReads s d))
             ++ map (\u => (declPath (envOf s) u, declPath (envOf s) d)) (principalUpdates s d)
@@ -374,7 +375,7 @@ buildLogical s adm pol progs cb =
   where
     served : TotalMap DeclPath (List DeclPath) -> DeclPath -> LogicalProgram (rosterOf (envOf s)) -> ServedProgram (rosterOf (envOf s))
     served serving p prog = MkServed prog (lookupMapOr [] p serving)
-    -- every query and update program, but a query no principal serves that another query reads as an atom: its rules
+    -- every query, update program and snapshot body, but a query no principal serves that another query reads as an atom: its rules
     -- are built into its readers (Check.Program.queriesRead), a definition and no program of its own
     programs : TotalMap DeclPath (List DeclPath) -> List (ServedProgram (rosterOf (envOf s)))
     programs serving =
@@ -383,6 +384,10 @@ buildLogical s adm pol progs cb =
                          [] => if elem p inlined then [] else [served serving p (ReadLogical (queryRead q))]
                          _ => [served serving p (ReadLogical (queryRead q))]) (admittedQueries progs)
       ++ map (\w => served serving (declPath (envOf s) (writeDecl w)) (WriteLogical (writeOf w))) (admittedWrites progs)
+      -- each body of a snapshot a read of its own, at the snapshot's path and the body's node, served by the principals
+      -- that read the snapshot; the lowering answers a snapshot's bodies together
+      ++ concatMap (\a => map (\(_, ir, _, _) => served serving (declPath (envOf s) (snapshotDecl a)) (ReadLogical ir))
+                              (neToList (snapshotBodies a))) (admittedSnapshots progs)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The installation's spelling of catalogue names

@@ -103,6 +103,9 @@ data RMember : Nat -> Type where
   KitOne          : RMember 2
   ||| `R.kit.back(backs, i)`: the rows of a write's read-back `i`, answered in the write's pipeline.
   KitBack         : RMember 2
+  ||| `R.kit.body(levels, name, decode)`: the level of a snapshot's body `name`, answered in the snapshot's pipeline,
+  ||| decoded (a body it did not answer is a defect).
+  KitBody         : RMember 3
   ||| `R.kit.many(level, j, n, decode)`: the rows child `j` of a nested read's level holds for its row `n` (a Many child).
   KitMany         : RMember 4
   ||| `R.kit.single(level, j, n, decode)`: the one row child `j` holds for row `n` (a One child; any other count a typed
@@ -169,6 +172,7 @@ memberRef KitAt           = (Runtime, ["kit", "at"])
 memberRef KitNarrow       = (Runtime, ["kit", "narrow"])
 memberRef KitOne          = (Runtime, ["kit", "one"])
 memberRef KitBack         = (Runtime, ["kit", "back"])
+memberRef KitBody         = (Runtime, ["kit", "body"])
 memberRef KitMany         = (Runtime, ["kit", "many"])
 memberRef KitSingle       = (Runtime, ["kit", "single"])
 memberRef KitSum          = (Runtime, ["kit", "sum"])
@@ -357,6 +361,7 @@ data RType : Nat -> Type where
   TyPage      : RType 4
   TyWrite     : RType 4
   TyLoad      : RType 4
+  TySnapshot  : RType 3
   TyLogin     : RType 2
   TyRole      : RType 2
   TyPattern   : RType 1
@@ -371,6 +376,7 @@ typeRef TyRoleRead  = (Runtime, "RoleRead")
 typeRef TyPage      = (Runtime, "Page")
 typeRef TyWrite     = (Runtime, "Write")
 typeRef TyLoad      = (Runtime, "Load")
+typeRef TySnapshot  = (Runtime, "Snapshot")
 typeRef TyLogin     = (Runtime, "Login")
 typeRef TyRole      = (Runtime, "Role")
 typeRef TyPattern   = (Runtime, "Pattern")
@@ -443,7 +449,7 @@ copyScalars = go allFixed
 export
 allMembers : List SurfaceEntry
 allMembers =
-  [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitBack, member KitMany, member KitSingle, member KitSum, member KitComposite
+  [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitBack, member KitBody, member KitMany, member KitSingle, member KitSum, member KitComposite
   , member KitEncode, member KitCopy, member KitCursor, member KitKeyText, member KitNextPosition, member KitVerdictOf, member KitHandleOf, member WireArray
   , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCanonical, member JsonPage
   , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, member KitDetailKeys ]
@@ -456,7 +462,7 @@ allMembers =
      , method EncodeKit MSumOf, method EncodeKit MColumns, method EncodeKit MParents, method EncodeKit MLimit, method EncodeKit MAfter
      , method EncodeKit MPosition, method JsonKit JAt, method JsonKit JMember, method JsonKit JRecord
      , method JsonKit JArray, method JsonKit JSum, method JsonKit JPage, method JsonKit JPageBidirectional ]
-  ++ [ type TyRead, type TyRoleRead, type TyPage, type TyWrite, type TyLoad, type TyLogin, type TyRole, type TyPattern
+  ++ [ type TyRead, type TyRoleRead, type TyPage, type TyWrite, type TyLoad, type TySnapshot, type TyLogin, type TyRole, type TyPattern
      , type TyQuery, type TyAdmin, type TyEndpoints ]
 
 ||| An entry's identity: where it lives and its path (a type and a value never share a path's text).

@@ -503,10 +503,11 @@ record LockGroupEntry (0 r : Roster) where
   locking : Locking
   retention : GroupRetention
 
--- What a principal reads: a query, or a relation directly.
+-- What a principal reads: a query, a snapshot, or a relation directly.
 data RawRead : Counts -> Type where
   RReadsQuery : Fin c.nQueries -> RawRead c
   RReadsRelation : Fin c.nRelations -> RawRead c
+  RReadsSnapshot : Fin c.nSnapshots -> RawRead c
 
 -- A login role: the principals it serves, its most connections and its calls' deadline in milliseconds, as declared.
 record LoginEntry (c : Counts) where
@@ -1406,11 +1407,12 @@ sumTagTy s d = TyEnum (index (slotIn d) s.sumFacts).tags
 principalEntry : (s : CheckedSchema) -> Decl (envOf s) KPrincipal -> PrincipalEntry s.envBase.roster.counts
 principalEntry s p = index (slotIn p) s.principals
 
-||| What a principal reads: a query, or a relation directly.
+||| What a principal reads: a query, a snapshot, or a relation directly.
 public export
 data ReadTarget : CheckedSchema -> Type where
   ReadsQuery : Decl (envOf s) KQuery -> ReadTarget s
   ReadsRelation : Decl (envOf s) KRelation -> ReadTarget s
+  ReadsSnapshot : Decl (envOf s) KSnapshot -> ReadTarget s
 
 export
 principalClaims : (s : CheckedSchema) -> Decl (envOf s) KPrincipal -> List (Decl (envOf s) KClaims)
@@ -1423,6 +1425,7 @@ principalReads s p = map read (principalEntry s p).reads
     read : RawRead s.envBase.roster.counts -> ReadTarget s
     read (RReadsQuery q) = ReadsQuery (slotDecl q)
     read (RReadsRelation r) = ReadsRelation (slotDecl r)
+    read (RReadsSnapshot r) = ReadsSnapshot (slotDecl r)
 
 export
 principalUpdates : (s : CheckedSchema) -> Decl (envOf s) KPrincipal -> List (Decl (envOf s) KUpdate)
@@ -1528,6 +1531,7 @@ record Admission (s : CheckedSchema) where
   names : NameTable (envOf s)
   queryNodes : Vect s.envBase.roster.counts.nQueries (JsonPath, QueryDesc)
   updateNodes : Vect s.envBase.roster.counts.nUpdates (JsonPath, UpdateProgramDesc)
+  snapshotNodes : Vect s.envBase.roster.counts.nSnapshots (JsonPath, SnapshotDesc)
   endpointNodes : Vect s.envBase.roster.counts.nEndpoints (JsonPath, EndpointDesc)
   functionNodes : Vect s.envBase.roster.counts.nFunctions (JsonPath, FnDesc)
   policies : List (JsonPath, PolicyDesc)
@@ -1544,6 +1548,10 @@ queryNode a q = index (slotIn q) a.queryNodes
 export
 updateNode : Admission s -> Decl (envOf s) KUpdate -> (JsonPath, UpdateProgramDesc)
 updateNode a u = index (slotIn u) a.updateNodes
+
+export
+snapshotNode : Admission s -> Decl (envOf s) KSnapshot -> (JsonPath, SnapshotDesc)
+snapshotNode a n = index (slotIn n) a.snapshotNodes
 
 export
 endpointNode : Admission s -> Decl (envOf s) KEndpoint -> (JsonPath, EndpointDesc)
@@ -3450,7 +3458,9 @@ principalOf c ds (MkLayered _ p pr) =
                       Found d => mapOutcome RReadsQuery (finOf c.nQueries d.dSlot)
                       Missing => case lookupKind DeclRelation n.text ds of
                         Found d => mapOutcome RReadsRelation (finOf c.nRelations d.dSlot)
-                        Missing => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "reads", AtIndex j]) (UnknownDeclaration DeclQuery n.text NoNearest)) [])) (indexed pr.reads)
+                        Missing => case lookupKind DeclSnapshot n.text ds of
+                          Found d => mapOutcome RReadsSnapshot (finOf c.nSnapshots d.dSlot)
+                          Missing => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "reads", AtIndex j]) (UnknownDeclaration DeclQuery n.text NoNearest)) [])) (indexed pr.reads)
       updates = map (\(j, n) => case lookupKind DeclUpdateProgram n.text ds of
                       Found d => finOf c.nUpdates d.dSlot
                       Missing => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "updates", AtIndex j]) (UnknownDeclaration DeclUpdateProgram n.text NoNearest)) [])) (indexed pr.updates)
@@ -3696,13 +3706,14 @@ assemble pg h facts checks sumFacts res ds rels decided groups principals logins
         Done (MkCheckedSchema h facts checks sumFacts rels us cs gs ps ls qs ws pv pins exported res pg))))))))
 
 -- The admission token's nodes.
-admissionOf : (s : CheckedSchema) -> NameTable (envOf s) -> List (Layered QueryDesc) -> List (Layered UpdateProgramDesc)
+admissionOf : (s : CheckedSchema) -> NameTable (envOf s) -> List (Layered QueryDesc) -> List (Layered UpdateProgramDesc) -> List (Layered SnapshotDesc)
            -> List (Layered EndpointDesc) -> List (Layered FnDesc) -> List (JsonPath, PolicyDesc) -> Outcome (Admission s)
-admissionOf s nt qs us es fs pol =
+admissionOf s nt qs us ss es fs pol =
   andThen (vectOfLength s.envBase.roster.counts.nQueries (map (\x => (x.lPath, x.lDesc)) qs)) (\qv =>
   andThen (vectOfLength s.envBase.roster.counts.nUpdates (map (\x => (x.lPath, x.lDesc)) us)) (\uv =>
+  andThen (vectOfLength s.envBase.roster.counts.nSnapshots (map (\x => (x.lPath, x.lDesc)) ss)) (\sv =>
   andThen (vectOfLength s.envBase.roster.counts.nEndpoints (map (\x => (x.lPath, x.lDesc)) es)) (\ev =>
-  mapOutcome (\fv => MkAdmission nt qv uv ev fv pol) (vectOfLength s.envBase.roster.counts.nFunctions (map (\x => (x.lPath, x.lDesc)) fs)))))
+  mapOutcome (\fv => MkAdmission nt qv uv sv ev fv pol) (vectOfLength s.envBase.roster.counts.nFunctions (map (\x => (x.lPath, x.lDesc)) fs))))))
 
 ||| Every refusal of the installation's description, each at its node, or its one checked catalogue with the token the
 ||| admission passes read the raw program, endpoint and policy nodes through.
@@ -3800,7 +3811,6 @@ checkSchema pg input =
          relations = map (\r => mapOutcome (\dr => (r.lDesc.name.text, dr)) (checkRelation h cx r)) lRels
          checked = concatMap gathered relations
                    <+> refusing (concatMap (publicationRefusals layers rootName) lPubs)
-                   <+> refusing (map (\x => refuseAt x.lPath (NotImplemented SnapshotDeclared)) lSnapshots)
                    <+> refusing (importRefusals rootName lRels lPrincipals)
                    <+> concatMap gathered groups
                    <+> refusing (groupErasureRefusals sc lGroups)
@@ -3830,7 +3840,7 @@ checkSchema pg input =
               andThen (outcomes exported) (\ex =>
               andThen (domainPinsOf h sc lSums) (\pins =>
               andThen (assemble pg h facts checks' sfacts cx.resolver ds rels decidedAt gs ps ls qs ws pubs pins ex) (\s =>
-                mapOutcome (\a => (s ** a)) (admissionOf s (nameTableOf (envOf s) (nameEntriesOf ds)) lQueries lUpdates lEndpoints lFns policies)))))))))))))))))))))))))))
+                mapOutcome (\a => (s ** a)) (admissionOf s (nameTableOf (envOf s) (nameEntriesOf ds)) lQueries lUpdates lSnapshots lEndpoints lFns policies)))))))))))))))))))))))))))
   where
     mapV : Verdict a -> Verdict ()
     mapV (Accepted _) = Accepted ()

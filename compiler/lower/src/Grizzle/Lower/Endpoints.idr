@@ -62,10 +62,11 @@ specOf ps p = case findFirst (\x => x.programPath == p) ps of
   Found x => Done x
   Missing => ice (Missed (LookupDecl p))
 
--- Whether a program is one a route may serve (a read, a page or a write), with the proof, or a load.
+-- Whether a program is one a route may serve (a read, a page or a write), with the proof, or a load or a snapshot.
 data Routable : CaseSpec ev k -> Type where
   IsRoute : (0 ok : RouteCase c) -> Routable c
   IsLoad : Routable c
+  IsSnapshot : Routable c
 
 routable : (c : CaseSpec ev k) -> Routable c
 routable (ReadCase _ _ _) = IsRoute RouteRead
@@ -73,6 +74,7 @@ routable (RoleReadCase _) = IsRoute RouteRoleRead
 routable (PageCase _) = IsRoute RoutePage
 routable (WriteCase _ _ _) = IsRoute RouteWrite
 routable (LoadCase _ _ _) = IsLoad
+routable (SnapshotCase _) = IsSnapshot
 
 -- Whether an input member is the one a parameter is (admission and the lowering name both by the parameter).
 isMember : ParamSpec -> InputMember -> Bool
@@ -113,6 +115,7 @@ routeOf s specs r =
       at = InDescription (boundAt s (bindingProgram (binding r))) in
   andThen (specOf specs prog) $ \spec => case (routable (shape spec), methodOf (routeCheckedPath r), shape spec) of
     (IsLoad, _, _) => Refused (neSingleton (MkRefusal at (NotImplemented LoadServedByRoute)))
+    (IsSnapshot, _, _) => Refused (neSingleton (MkRefusal at (NotImplemented SnapshotServedByEndpoint)))
     (IsRoute _, MethodGet, PageCase _) => Refused (neSingleton (MkRefusal at (NotImplemented PageServedByGet)))
     (IsRoute _, MethodGet, WriteCase _ _ _) => Refused (neSingleton (MkRefusal at (NotImplemented WriteServedByGet)))
     (IsRoute ok, m, _) =>
@@ -215,6 +218,7 @@ toolOf s specs ep at vs (j, ((b, _), t)) =
   let tat = at ++ [AtKey "tools", AtIndex j] in
   andThen (specOf specs (boundPath s (bindingProgram b))) $ \spec => case routable (shape spec) of
     IsLoad => Refused (neSingleton (MkRefusal (InDescription tat) (NotImplemented LoadServedByTool)))
+    IsSnapshot => Refused (neSingleton (MkRefusal (InDescription tat) (NotImplemented SnapshotServedByEndpoint)))
     IsRoute ok =>
       andThen (uiOf ep tat t.program vs t.ui) $ \u =>
         mapOutcome (\c => Grizzle.Emit.Mcp.MkTool (MkRoute spec ok ToolRoute) t.title u c)
@@ -246,6 +250,7 @@ sqlToolOf s specs ep at (j, q, audit) =
              NotUserName _ _ => ice (Unadmitted (AdmittedName (SubjectDecl (declPath (envOf s) q.login))))) $ \u =>
   andThen (specOf specs (boundPath s (bindingProgram audit))) $ \spec => case routable (shape spec) of
     IsLoad => Refused (neSingleton (MkRefusal (InDescription qat) (NotImplemented LoadAuditingSqlTool)))
+    IsSnapshot => Refused (neSingleton (MkRefusal (InDescription qat) (NotImplemented SnapshotServedByEndpoint)))
     IsRoute ok => case (isItSucc (integerToNat q.budget.value), spec.input) of
       (Yes pos, [RowsInput rows [(statement, _)]]) =>
         Done (MkMcpSqlTool u (spell (PsqlLoginRole root u)) (spellIn (ReaderSchema root) (SqlToolFn u))

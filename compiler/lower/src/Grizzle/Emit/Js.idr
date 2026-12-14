@@ -200,6 +200,19 @@ programValue p = valueOf (shape p) (roles p)
            [ ("stagingTables", EArray tables), ("calls", byRole calls), ("outcome", rowsDecoder One src out)
            , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
         (gatherAll copyTable (forget copies))
+    valueOf (SnapshotCase bodies) _ =
+      Done (EObject (common "Snapshot" ++
+        [ ("bodies", EArray (map body (forget bodies)))
+        , ("decode", EArrow [param PLevels] (EObject (map decodeBody (forget bodies)))) ]))
+      where
+        ||| A body: `{ name, prepared, cardinality, children }`, its statement over the snapshot's whole input and its
+        ||| children, as a read's.
+        body : BodySpec ev (length (input p)) -> TsExpr
+        body b = EObject [ ("name", str (keyText b.bodyKey)), ("prepared", prepared m ms b.prepared)
+                         , ("cardinality", str (cardinalityText b.cardinality)), ("children", children b.children) ]
+        ||| A body's field of the result: its level decoded as a read's (`R.kit.body(levels, name, decode)`).
+        decodeBody : BodySpec ev (length (input p)) -> (PropKey, TsExpr)
+        decodeBody b = (b.bodyKey, ERun KitBody [local PLevels, str (keyText b.bodyKey), readDecoder b.cardinality b.output b.children])
 
 export
 programDecl : (ProgramSpec ev) -> Outcome TsDecl

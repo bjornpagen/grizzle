@@ -679,13 +679,15 @@ data Unimplemented : Type where
   PageOfImport : Unimplemented
   ||| One imported relation read twice in one statement (its barrier view's body subplan would be named twice).
   ImportReadTwice : Unimplemented
+  ||| A snapshot's body that inherits a gate from a derived relation it reads (a snapshot runs ungated: it states no gates yet).
+  GatedSnapshotBody : Unimplemented
+  ||| A snapshot's body reading an imported relation (each principal reads an import through its own barrier view).
+  SnapshotBodyOfImport : Unimplemented
   OwnRowsOutsideRecursion : Unimplemented
   ScalarFunctionAsRows : (function : Name) -> Unimplemented
   PublicationOfDerived : Unimplemented
   DenseSequenceOverDerivedOrImported : Unimplemented
   DenialConstraintDeclared : Unimplemented
-  ||| A snapshot (named bodies read at one snapshot), until the engine plans and lowers one.
-  SnapshotDeclared : Unimplemented
   ConstraintOtherThanKeyOrInclusion : Unimplemented
   SetWiseOverlapTerm : Unimplemented
   SetWisePredecessorTerm : Unimplemented
@@ -735,6 +737,7 @@ data Unimplemented : Type where
   ProjectionNamesTwice : Unimplemented
   HeadingNamesTwice : Unimplemented
   ParametersOfOneName : Unimplemented
+  SnapshotBodiesOfOneName : Unimplemented
   ComparisonOfPredicates : Unimplemented
   NegationOfTerm : Unimplemented
   SemijoinInPredicate : Unimplemented
@@ -774,6 +777,7 @@ data Unimplemented : Type where
   RowsReadingParameter : Unimplemented
   GateReadingParameter : Unimplemented
   PagedReadBack : Unimplemented
+  PagedSnapshotBody : Unimplemented
   ParameterNoChangeReads : Unimplemented
   ConstantLookupBeyondValueIdentity : Unimplemented
   ComparisonOfTwoTypes : Unimplemented
@@ -876,6 +880,8 @@ data Unimplemented : Type where
   LoginServingLoad : Unimplemented
   LoadServedByRoute : Unimplemented
   LoadServedByTool : Unimplemented
+  ||| A snapshot served by an HTTP route, an MCP tool or a SQL tool's audit (Check.Access binds none yet).
+  SnapshotServedByEndpoint : Unimplemented
   McpDoorTwoPrincipals : Unimplemented
   LoadAuditingSqlTool : Unimplemented
   PageServedByGet : Unimplemented

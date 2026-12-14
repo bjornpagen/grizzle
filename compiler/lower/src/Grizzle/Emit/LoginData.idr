@@ -68,16 +68,17 @@ gateJson : CallGate ev -> Json
 gateJson Ungated = JObject [("tag", JString "Ungated")]
 gateJson (GatedBy s) = JObject [("tag", JString "Gated"), ("statement", statementJson s)]
 
+-- A nested read's children as JSON, each its name, cardinality, statement and own children.
+childrenJson : List (ChildSpec ev k) -> List Json
+childrenJson [] = []
+childrenJson (MkChildSpec key c csp _ grand :: rest) =
+  JObject [ ("name", JString (keyText key)), ("cardinality", cardinalityJson c), ("prepared", prepared csp)
+          , ("children", JArray (childrenJson grand)) ] :: childrenJson rest
+
 export
 programJson : (ProgramSpec ev) -> Json
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (ReadCase card sp kids) _ g) =
   JObject (header "Read" p ++ [("prepared", prepared sp), ("gate", gateJson g), ("cardinality", cardinalityJson card), ("children", JArray (childrenJson kids))])
-  where
-    childrenJson : List (ChildSpec ev k) -> List Json
-    childrenJson [] = []
-    childrenJson (MkChildSpec key c csp _ grand :: rest) =
-      JObject [ ("name", JString (keyText key)), ("cardinality", cardinalityJson c), ("prepared", prepared csp)
-              , ("children", JArray (childrenJson grand)) ] :: childrenJson rest
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (RoleReadCase card) calls g) =
   JObject (header "RoleRead" p ++ [ ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
                                   , ("gate", gateJson g), ("cardinality", cardinalityJson card) ])
@@ -90,6 +91,12 @@ programJson p@(MkProgramSpec _ _ _ _ _ _ _ (LoadCase cs rs fp) calls _) =
   JObject (header "Load" p ++ [ ("stagingTables", JArray (map stagingTableJson (forget cs)))
                               , ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
                               , ("refusals", JArray (map refusalJson rs)), ("footprint", footprintJson p.input fp) ])
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (SnapshotCase bs) _ _) =
+  JObject (header "Snapshot" p ++ [("bodies", JArray (map body (forget bs)))])
+  where
+    body : BodySpec ev k -> Json
+    body b = JObject [ ("name", JString (keyText b.bodyKey)), ("cardinality", cardinalityJson b.cardinality), ("children", JArray (childrenJson b.children))
+                     , ("prepared", prepared b.prepared) ]
 
 ||| An installation's login data files, one a login: its declared name (its file `<name>.json`) and its JSON, its
 ||| login (Emit.Contract.loginJson, the members the module prints) and the programs it serves.
