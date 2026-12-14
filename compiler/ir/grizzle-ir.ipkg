@@ -49,4 +49,5 @@ modules = Grizzle.Name,
           Grizzle.Check.Schema.Position,
           Grizzle.Check.Schema,
           Grizzle.Check.Program,
-          Grizzle.Check.Access
+          Grizzle.Check.Access,
+          Grizzle.Check.Installation
