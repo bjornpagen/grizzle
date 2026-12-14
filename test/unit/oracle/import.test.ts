@@ -586,6 +586,188 @@ const loginDump = (p: Program): string => {
 	return `{"roots":["L"],"layers":[{"name":"L","bases":[],"statements":[],"relations":[{"kind":"relation","name":"R","fields":{"a":${field}},"primaryKey":["a"]}]}],"logins":[{"name":"app","login":{"name":"app","roles":[{"name":"user","relations":[{"kind":"whole","name":"R"}],"insert":["R"],"write":[],"contexts":[],"scope":[]}],"connections":{"kind":"sessions","count":4},"sla":{"millis":500}},"workloads":[{"over":"user","desc":{"schema":"L","programs":{"p":${programDump(p)}}}}]}]}`
 }
 
+/** A dump of one layer holding R, and one login whose workloads each run a program named p over a role. */
+const sharedDump = (workloads: ReadonlyArray<readonly [string, Program]>): string => {
+	const field = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
+	const role = (name: string) =>
+		`{"name":"${name}","relations":[{"kind":"whole","name":"R"}],"insert":["R"],"write":[],"contexts":[],"scope":[]}`
+	const workload = ([over, p]: readonly [string, Program]) =>
+		`{"over":"${over}","desc":{"schema":"L","programs":{"p":${programDump(p)}}}}`
+	return `{"roots":["L"],"layers":[{"name":"L","bases":[],"statements":[],"relations":[{"kind":"relation","name":"R","fields":{"a":${field}},"primaryKey":["a"]}]}],"logins":[{"name":"app","login":{"name":"app","roles":[${role("user")},${role("admin")}],"connections":{"kind":"sessions","count":4},"sla":{"millis":500}},"workloads":[${Arr.join(Arr.map(workloads, workload), ",")}]}]}`
+}
+
+/** Each sharing case: its workloads, and what the import is: each principal's programs, the routes, the gaps. */
+const sharing = {
+	oneRead: {
+		workloads: [
+			["user", "query"],
+			["admin", "query"]
+		],
+		programs: [
+			["app_user", ["p"]],
+			["app_admin", ["p"]]
+		],
+		routes: ["/app/user/p", "/app/admin/p"],
+		gaps: []
+	},
+	oneWrite: {
+		workloads: [
+			["user", "insert"],
+			["admin", "insert"]
+		],
+		programs: [
+			["app_user", ["p"]],
+			["app_admin", ["p"]]
+		],
+		routes: ["/app/user/p", "/app/admin/p"],
+		gaps: []
+	},
+	anotherUnderItsName: {
+		workloads: [
+			["user", "query"],
+			["admin", "insert"]
+		],
+		programs: [
+			["app_user", ["p"]],
+			["app_admin", []]
+		],
+		routes: ["/app/user/p"],
+		gaps: [
+			[
+				"program p",
+				"the v1 program p, stated by app_admin's workload as another program than its declaration"
+			]
+		]
+	},
+	aRefusedDeclaration: {
+		workloads: [
+			["user", "clockedQuery"],
+			["admin", "clockedQuery"]
+		],
+		programs: [
+			["app_user", []],
+			["app_admin", []]
+		],
+		routes: [],
+		gaps: [
+			[
+				"query p",
+				"a parameter bound to the database's clock in integer micros since the epoch (now): Next has no exact epoch micros of the transaction time, and a timestamp is not that integer"
+			]
+		]
+	},
+	oneRoleTwice: {
+		workloads: [
+			["user", "query"],
+			["user", "query"]
+		],
+		programs: [
+			["app_user", ["p"]],
+			["app_admin", []]
+		],
+		routes: ["/app/user/p"],
+		gaps: [["program p", "the v1 program p, stated twice by app_user's workloads"]]
+	}
+} as const
+
+/**
+ * A program is declared once by its v1 name (Codex's F2): every role stating the same program reads or calls its one
+ * declaration, each at its own route, and a refused declaration is refused once, for all of them; a role stating
+ * another program under a taken name, or one program twice, is that statement's one named gap.
+ */
+export const aProgramStatedByTwoRolesIsDeclaredOnce = property.exhaust(
+	finite((source) => Record.keys(sharing)[source.draw(int(0, 4))] ?? "oneRead"),
+	{
+		needs: {},
+		situations: [],
+		check: () => (shape: keyof typeof sharing) =>
+			Effect.sync(() => {
+				const expected = sharing[shape]
+				const imported = importDesc(
+					defined(
+						Option.getOrUndefined(parseJson(sharedDump(expected.workloads))),
+						"the dump is JSON"
+					)
+				)
+				const layer = imported.input.description.schemas[0]
+				assert.deepEqual(
+					Arr.map(imported.gaps, (g) => [g.declaration, g.construct]),
+					Arr.map(expected.gaps, ([d, c]) => [d, c]),
+					"the import's gaps"
+				)
+				assert.deepEqual(
+					Arr.map(layer.principals, (p) => [
+						p.name,
+						Arr.filter([...p.reads, ...p.updates], (r) => r !== "R")
+					]),
+					Arr.map(expected.programs, ([name, programs]) => [name, [...programs]]),
+					"each principal's programs"
+				)
+				assert.deepEqual(
+					[
+						...Arr.map(layer.queries, (q) => q.name),
+						...Arr.map(layer.updatePrograms, (u) => u.name)
+					],
+					Arr.filter(["p"], () => shape !== "aRefusedDeclaration"),
+					"the program is declared once"
+				)
+				assert.deepEqual(
+					Arr.map(layer.updatePrograms, (u) => u.name),
+					Arr.filter(["p"], () => shape === "oneWrite"),
+					"a write is declared as one update program"
+				)
+				assert.deepEqual(
+					Arr.flatMap(layer.endpoints, (endpoint) =>
+						endpoint.kind === "http"
+							? Arr.map(endpoint.routes, (r) => `${r.path} ${r.program}`)
+							: []
+					),
+					Arr.map(expected.routes, (r) => `${r} p`),
+					"each role serves the program at its own route"
+				)
+				if (shape === "oneWrite") {
+					assert.deepEqual(
+						Arr.map(layer.principals, (p) => p.updates),
+						[["p"], ["p"]],
+						"each role calls the write"
+					)
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "Codex's F2: each program declared once, read or called by every role that states it"
+		},
+		box: "roles of one login stating one read, one write, another program under its name, a refused program, one program twice",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/logins.ts",
+				original: "\t\t\t\t\t} else if (first === stated) {",
+				replacement: "\t\t\t\t\t} else if (first !== undefined) {",
+				why: "A role stating another program under a taken name is given the declaration's program, one it never stated."
+			},
+			{
+				file: "packages/oracle/src/import/logins.ts",
+				original: '\t\t\t\t\t\tprograms.set(key, { kind: "shares", name: programName })',
+				replacement: "",
+				why: "A second role stating the program is never given it."
+			},
+			{
+				file: "packages/oracle/src/import/logins.ts",
+				original: '\t\t\t\t\t\t\t;(as === "read" ? reads : updates).push(name)',
+				replacement: "\t\t\t\t\t\t\treads.push(name)",
+				why: "A role sharing a write reads it, a program no read declares."
+			},
+			{
+				file: "packages/oracle/src/import/logins.ts",
+				original: "\t\t\t\t\tif (stating.has(programName)) {",
+				replacement: "\t\t\t\t\tif (false) {",
+				why: "A role stating one program twice reads it twice and is given two routes to it."
+			}
+		]
+	}
+)
+
 /**
  * A login's role is a principal serving its programs at their routes, each program carried as its kind; a clocked
  * query reading its clock is left out with its one named gap (Next has no exact epoch resolution of the transaction time).
@@ -610,7 +792,7 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 						Arr.map(imported.gaps, (g) => [g.declaration, g.construct]),
 						[
 							[
-								"query app_user_p",
+								"query p",
 								"a parameter bound to the database's clock in integer micros since the epoch (now): Next has no exact epoch micros of the transaction time, and a timestamp is not that integer"
 							]
 						],
@@ -630,20 +812,20 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 					endpoint.kind === "http"
 						? Arr.map(endpoint.routes, (r) => [r.method, r.path, r.program])
 						: []
-				assert.deepEqual(routes, [["POST", "/app/user/p", "app_user_p"]])
+				assert.deepEqual(routes, [["POST", "/app/user/p", "p"]])
 				assert.deepEqual(layer.loginRoles, [
 					{ name: "app", principals: ["app_user"], connections: 4, slaMillis: 500 }
 				])
 				if (p === "insert") {
 					const program = defined(layer.updatePrograms[0], "the change set is an update program")
-					assert.deepEqual(principal.updates, ["app_user_p"])
+					assert.deepEqual(principal.updates, ["p"])
 					assert.deepEqual(
 						Arr.map(program.changes, (c) => [c.op, c.relation, c.tuples.kind]),
 						[["insert", "R", "param"]]
 					)
 				} else {
 					const query = defined(layer.queries[0], "the read is a query")
-					assert.ok(Arr.contains(principal.reads, "app_user_p"), "the principal reads its query")
+					assert.ok(Arr.contains(principal.reads, "p"), "the principal reads its query")
 					assert.deepEqual(
 						Arr.map(query.params, (x) => x.name),
 						["key"]

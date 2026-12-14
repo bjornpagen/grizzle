@@ -30,7 +30,7 @@ import {
 	within
 } from "#oracle/import/read.ts"
 import type { Json } from "#oracle/json.ts"
-import { isArray, isObject } from "#oracle/json.ts"
+import { canonical, isArray, isObject } from "#oracle/json.ts"
 
 /** A declaration as the import builds it, with the relations it reads (to leave it out after them). */
 export interface Built<T> {
@@ -220,17 +220,25 @@ const claimsOf = (g: Gather, named: Named, context: Json): Option.Option<Claims>
 
 /**
  * The names the logins declare, decided in one pass before anything is imported: each principal by its login's and its
- * role's ordinals in the dump, each program by its principal's, its workload's and its own v1 name. A name already in the
- * installation's namespace (a relation's, or one an earlier login's declaration took) is a gap, its declaration never
- * imported; every other name is taken into the namespace, so a name the import mints later (a lift's) is chosen outside
- * it.
+ * role's ordinals in the dump, each program by its own v1 name, declared once (Codex's F2): the first workload stating a
+ * program declares it, and every later one stating the same v1 program under that name shares it, so the one
+ * declaration is read or called by every principal whose workload states it. A later workload stating another program
+ * under a taken name is a gap, as is one principal's workloads stating one program twice, and a name already in the
+ * installation's namespace (a relation's, or one an earlier declaration took), whose refusal stands once for every
+ * later workload stating it; every other name is taken into the namespace, so a name the import mints later (a
+ * lift's) is chosen outside it.
  */
 interface LoginNames {
 	/** Each principal's name, by `<login ordinal>/<role ordinal>`. */
 	readonly principals: ReadonlyMap<string, string>
 	/** Each program's name, by `<login ordinal>/<role ordinal>/<workload ordinal>/<v1 name>`. */
-	readonly programs: ReadonlyMap<string, string>
+	readonly programs: ReadonlyMap<string, ProgramName>
 }
+
+/** A workload's program: the one declaring its name, or one sharing the declaration an earlier workload made. */
+type ProgramName =
+	| { readonly kind: "declares"; readonly name: string }
+	| { readonly kind: "shares"; readonly name: string }
 
 const principalOrdinals = (login: number, role: number): string =>
 	`${String(login)}/${String(role)}`
@@ -248,7 +256,9 @@ export const nameLogins = (
 	namespace: Set<string>
 ): LoginNames => {
 	const principals = new Map<string, string>()
-	const programs = new Map<string, string>()
+	const programs = new Map<string, ProgramName>()
+	/** Each declared program's v1 statement, by its name, so a later workload stating it shares the declaration. */
+	const declared = new Map<string, string>()
 	const take = (g: Gather, name: string): boolean => {
 		if (namespace.has(name)) {
 			gap(g, `the name ${name}, given twice (two v1 names join to it, or it names a relation)`)
@@ -267,14 +277,36 @@ export const nameLogins = (
 				continue
 			}
 			principals.set(principalOrdinals(li, ri), principal)
+			/** The programs this principal's workloads state, each once. */
+			const stating = new Set<string>()
 			for (const [wi, workload] of workloads.entries()) {
 				if (textAt(workload, "over") !== roleName) {
 					continue
 				}
-				for (const [programName] of entriesAt(at(workload, "desc"), "programs")) {
-					const name = `${principal}_${programName}`
-					if (take(within(top, `program ${name}`), name)) {
-						programs.set(programOrdinals(li, ri, wi, programName), name)
+				for (const [programName, program] of entriesAt(at(workload, "desc"), "programs")) {
+					const key = programOrdinals(li, ri, wi, programName)
+					if (stating.has(programName)) {
+						gap(
+							within(top, `program ${programName}`),
+							`the v1 program ${programName}, stated twice by ${principal}'s workloads`
+						)
+						continue
+					}
+					stating.add(programName)
+					const stated = canonical(program)
+					const first = declared.get(programName)
+					if (first === undefined) {
+						declared.set(programName, stated)
+						if (take(within(top, `program ${programName}`), programName)) {
+							programs.set(key, { kind: "declares", name: programName })
+						}
+					} else if (first === stated) {
+						programs.set(key, { kind: "shares", name: programName })
+					} else {
+						gap(
+							within(top, `program ${programName}`),
+							`the v1 program ${programName}, stated by ${principal}'s workload as another program than its declaration`
+						)
 					}
 				}
 			}
@@ -301,6 +333,8 @@ export const importLogins = (
 	const updatePrograms: Array<Built<UpdateProgram>> = []
 	const loginRoles: Array<Built<LoginRole>> = []
 	const endpoints: Array<Built<Endpoint>> = []
+	/** Each program whose declaration imported, as a principal names it (a read or an update), for a sharing workload. */
+	const imported = new Map<string, "read" | "update">()
 	for (const [li, entry] of logins.entries()) {
 		const login = at(entry, "login")
 		const loginName = textAt(entry, "name")
@@ -422,8 +456,23 @@ export const importLogins = (
 					continue
 				}
 				for (const [programName, program] of entriesAt(at(workload, "desc"), "programs")) {
-					const name = names.programs.get(programOrdinals(li, ri, wi, programName))
-					if (name === undefined) {
+					const naming = names.programs.get(programOrdinals(li, ri, wi, programName))
+					if (naming === undefined) {
+						continue
+					}
+					const name = naming.name
+					const route: Route = {
+						method: "POST",
+						path: `/${loginName}/${roleName}/${programName}`,
+						program: name
+					}
+					if (naming.kind === "shares") {
+						/** The declaring workload's import stands for this one; one that was refused is refused once. */
+						const as = imported.get(name)
+						if (as !== undefined) {
+							;(as === "read" ? reads : updates).push(name)
+							routes.push(route)
+						}
 						continue
 					}
 					const clocked = kindOf(program) === "clocked"
@@ -476,6 +525,7 @@ export const importLogins = (
 								reads: translated.reads
 							})
 							reads.push(name)
+							imported.set(name, "read")
 							break
 						}
 						case "changeSet": {
@@ -633,17 +683,14 @@ export const importLogins = (
 								reads: programReads
 							})
 							updates.push(name)
+							imported.set(name, "update")
 							break
 						}
 						default:
 							gap(within(top, `program ${name}`), `a ${kindOf(inner)} program`)
 							continue
 					}
-					routes.push({
-						method: "POST",
-						path: `/${loginName}/${roleName}/${programName}`,
-						program: name
-					})
+					routes.push(route)
 				}
 			}
 			principals.push({

@@ -1,9 +1,10 @@
 /**
  * Gate one's QTI programs and logins over TimebackStored, restated from qti-pie's v1 logins at
  * 598685248110b9c650d1ca09f87918e78a5600a6 (packages/timeback/src/logins.ts): the loader's mediaVerdictsWrite (2090),
- * modulePathsOf (1256), mediaExtensionsOf, contentNameKeysOf, mediaAbsentOf and mediaUrlsOf for each login that serves them, and each v1 role (167: the loader,
- * reader and writer read every relation whole; the loader and writer write every relation whole), named as the v1
- * import names them, so this project's written description is exactly gate one's control input (control.desc, Codex's six-relation input).
+ * and modulePathsOf (1256), mediaExtensionsOf, contentNameKeysOf, mediaAbsentOf and mediaUrlsOf, each declared once
+ * and read by every principal whose v1 login serves it (Codex's F2: one member per read, its roles from its readers),
+ * and each v1 role (167: the loader, reader and writer read every relation whole; the loader and writer write every
+ * relation whole), so this project's written description is exactly gate one's control input (control.desc).
  */
 
 import * as g from "@bjornpagen/grizzle-schema"
@@ -20,8 +21,8 @@ import {
 export const TimebackLists = g.layer("TimebackLists", TimebackStored)
 
 /** logins.ts:2090 the loader's statement of MEDIA-CRAWL's verdicts, every row the caller's. */
-export const timeback_loader_app_loader_mediaVerdictsWrite = TimebackLists.updateProgram(
-	"timeback_loader_app_loader_mediaVerdictsWrite",
+export const mediaVerdictsWrite = TimebackLists.updateProgram(
+	"mediaVerdictsWrite",
 	"call",
 	(u) => [
 		u.insert(MediaAbsent).fromInput("MediaAbsent"),
@@ -35,96 +36,50 @@ export const timeback_loader_app_loader_mediaVerdictsWrite = TimebackLists.updat
 )
 
 /** logins.ts:1256 each module path stored under the given configuration digests. */
-const modulePathsOf = (name: string) =>
-	TimebackLists.query(name, (q) => {
-		const d = q.atom(q.relationParam("digests", { configDigest: g.sha256 }))
-		const m = q.atomOn(ModulePath, (f) => f.on("configDigest", d.configDigest))
-		return { configDigest: d.configDigest, module: m.module, path: m.path }
-	})
+export const modulePathsOf = TimebackLists.query("modulePathsOf", (q) => {
+	const d = q.atom(q.relationParam("digests", { configDigest: g.sha256 }))
+	const m = q.atomOn(ModulePath, (f) => f.on("configDigest", d.configDigest))
+	return { configDigest: d.configDigest, module: m.module, path: m.path }
+})
 
 /** Each stored file's extension under the given file digests. */
-const mediaExtensionsOf = (name: string) =>
-	TimebackLists.query(name, (q) => {
-		const d = q.atom(q.relationParam("digests", { mediaDigest: g.sha256 }))
-		const f = q.atomOn(MediaFile, (file) => file.on("mediaDigest", d.mediaDigest))
-		return { mediaDigest: d.mediaDigest, extension: f.extension }
-	})
+export const mediaExtensionsOf = TimebackLists.query("mediaExtensionsOf", (q) => {
+	const d = q.atom(q.relationParam("digests", { mediaDigest: g.sha256 }))
+	const f = q.atomOn(MediaFile, (file) => file.on("mediaDigest", d.mediaDigest))
+	return { mediaDigest: d.mediaDigest, extension: f.extension }
+})
 
 /** Each content name's address, its file and its URL, under the given names (send755, Codex 08:04). */
-const contentNameKeysOf = (name: string) =>
-	TimebackLists.query(name, (q) => {
-		const n = q.atom(
-			q.relationParam("names", {
-				contentName: g.str.matchingWithin(g.regex("^[^/]+/[0-9a-f]{40}\\.[a-z0-9]+$", "u"), 320)
-			})
-		)
-		const c = q.atomOn(MediaContentName, (f) => f.on("contentName", n.contentName))
-		const u = q.atomOn(MediaUrl, (f) => f.on("urlDigest", c.urlDigest))
-		const a = q.atomOn(MediaAddress, (f) => f.on("urlDigest", c.urlDigest))
-		return {
-			contentName: n.contentName,
-			urlDigest: c.urlDigest,
-			mediaDigest: u.mediaDigest,
-			url: a.url
-		}
-	})
+export const contentNameKeysOf = TimebackLists.query("contentNameKeysOf", (q) => {
+	const n = q.atom(
+		q.relationParam("names", {
+			contentName: g.str.matchingWithin(g.regex("^[^/]+/[0-9a-f]{40}\\.[a-z0-9]+$", "u"), 320)
+		})
+	)
+	const c = q.atomOn(MediaContentName, (f) => f.on("contentName", n.contentName))
+	const u = q.atomOn(MediaUrl, (f) => f.on("urlDigest", c.urlDigest))
+	const a = q.atomOn(MediaAddress, (f) => f.on("urlDigest", c.urlDigest))
+	return {
+		contentName: n.contentName,
+		urlDigest: c.urlDigest,
+		mediaDigest: u.mediaDigest,
+		url: a.url
+	}
+})
 
 /** Each absent address's status under the given URL digests (send755). */
-const mediaAbsentOf = (name: string) =>
-	TimebackLists.query(name, (q) => {
-		const d = q.atom(q.relationParam("urls", { urlDigest: g.sha256 }))
-		const a = q.atomOn(MediaAbsent, (f) => f.on("urlDigest", d.urlDigest))
-		return { urlDigest: d.urlDigest, status: a.status }
-	})
+export const mediaAbsentOf = TimebackLists.query("mediaAbsentOf", (q) => {
+	const d = q.atom(q.relationParam("urls", { urlDigest: g.sha256 }))
+	const a = q.atomOn(MediaAbsent, (f) => f.on("urlDigest", d.urlDigest))
+	return { urlDigest: d.urlDigest, status: a.status }
+})
 
 /** Each resolved address's file and extension under the given URL digests (send755). */
-const mediaUrlsOf = (name: string) =>
-	TimebackLists.query(name, (q) => {
-		const d = q.atom(q.relationParam("urls", { urlDigest: g.sha256 }))
-		const u = q.atomOn(MediaUrl, (f) => f.on("urlDigest", d.urlDigest))
-		return { urlDigest: d.urlDigest, extension: u.extension, mediaDigest: u.mediaDigest }
-	})
-
-export const timeback_reader_app_reader_contentNameKeysOf = contentNameKeysOf(
-	"timeback_reader_app_reader_contentNameKeysOf"
-)
-export const timeback_writer_app_writer_contentNameKeysOf = contentNameKeysOf(
-	"timeback_writer_app_writer_contentNameKeysOf"
-)
-export const timeback_loader_app_loader_mediaAbsentOf = mediaAbsentOf(
-	"timeback_loader_app_loader_mediaAbsentOf"
-)
-export const timeback_reader_app_reader_mediaAbsentOf = mediaAbsentOf(
-	"timeback_reader_app_reader_mediaAbsentOf"
-)
-export const timeback_writer_app_writer_mediaAbsentOf = mediaAbsentOf(
-	"timeback_writer_app_writer_mediaAbsentOf"
-)
-export const timeback_loader_app_loader_mediaUrlsOf = mediaUrlsOf(
-	"timeback_loader_app_loader_mediaUrlsOf"
-)
-export const timeback_reader_app_reader_mediaUrlsOf = mediaUrlsOf(
-	"timeback_reader_app_reader_mediaUrlsOf"
-)
-export const timeback_writer_app_writer_mediaUrlsOf = mediaUrlsOf(
-	"timeback_writer_app_writer_mediaUrlsOf"
-)
-
-export const timeback_reader_app_reader_modulePathsOf = modulePathsOf(
-	"timeback_reader_app_reader_modulePathsOf"
-)
-export const timeback_writer_app_writer_modulePathsOf = modulePathsOf(
-	"timeback_writer_app_writer_modulePathsOf"
-)
-export const timeback_loader_app_loader_mediaExtensionsOf = mediaExtensionsOf(
-	"timeback_loader_app_loader_mediaExtensionsOf"
-)
-export const timeback_reader_app_reader_mediaExtensionsOf = mediaExtensionsOf(
-	"timeback_reader_app_reader_mediaExtensionsOf"
-)
-export const timeback_writer_app_writer_mediaExtensionsOf = mediaExtensionsOf(
-	"timeback_writer_app_writer_mediaExtensionsOf"
-)
+export const mediaUrlsOf = TimebackLists.query("mediaUrlsOf", (q) => {
+	const d = q.atom(q.relationParam("urls", { urlDigest: g.sha256 }))
+	const u = q.atomOn(MediaUrl, (f) => f.on("urlDigest", d.urlDigest))
+	return { urlDigest: d.urlDigest, extension: u.extension, mediaDigest: u.mediaDigest }
+})
 
 /** Every relation, read whole by each v1 role (g.wholeEntriesOf). */
 const everyRelation = [
@@ -139,13 +94,8 @@ const everyRelation = [
 export const timeback_loader_app_loader = TimebackLists.principal(
 	"timeback_loader_app_loader",
 	[],
-	[
-		...everyRelation,
-		timeback_loader_app_loader_mediaAbsentOf,
-		timeback_loader_app_loader_mediaExtensionsOf,
-		timeback_loader_app_loader_mediaUrlsOf
-	],
-	[timeback_loader_app_loader_mediaVerdictsWrite],
+	[...everyRelation, mediaAbsentOf, mediaExtensionsOf, mediaUrlsOf],
+	[mediaVerdictsWrite],
 	[],
 	[]
 )
@@ -154,11 +104,11 @@ export const timeback_reader_app_reader = TimebackLists.principal(
 	[],
 	[
 		...everyRelation,
-		timeback_reader_app_reader_contentNameKeysOf,
-		timeback_reader_app_reader_mediaAbsentOf,
-		timeback_reader_app_reader_mediaExtensionsOf,
-		timeback_reader_app_reader_modulePathsOf,
-		timeback_reader_app_reader_mediaUrlsOf
+		contentNameKeysOf,
+		mediaAbsentOf,
+		mediaExtensionsOf,
+		modulePathsOf,
+		mediaUrlsOf
 	],
 	[],
 	[],
@@ -169,11 +119,11 @@ export const timeback_writer_app_writer = TimebackLists.principal(
 	[],
 	[
 		...everyRelation,
-		timeback_writer_app_writer_contentNameKeysOf,
-		timeback_writer_app_writer_mediaAbsentOf,
-		timeback_writer_app_writer_mediaExtensionsOf,
-		timeback_writer_app_writer_modulePathsOf,
-		timeback_writer_app_writer_mediaUrlsOf
+		contentNameKeysOf,
+		mediaAbsentOf,
+		mediaExtensionsOf,
+		modulePathsOf,
+		mediaUrlsOf
 	],
 	[],
 	[],
