@@ -17,6 +17,7 @@ import * as mediaGrant from "#test/unit/schema/fixtures/media-grant.schema.ts"
 import * as poolCarved from "#test/unit/schema/fixtures/pool-carved.schema.ts"
 import * as releaseCarved from "#test/unit/schema/fixtures/release-carved.schema.ts"
 import * as speech from "#test/unit/schema/fixtures/speech.schema.ts"
+import * as timebackText from "#test/unit/schema/fixtures/timeback-text.schema.ts"
 
 /** A carved flow: its schema module, and den's fixture of it. */
 export interface Carved {
@@ -179,6 +180,11 @@ export const portedFlows = [
 	{
 		module: "test/unit/schema/fixtures/analytics-refresh.schema.ts",
 		exports: analyticsRefresh,
+		fixture: ""
+	},
+	{
+		module: "test/unit/schema/fixtures/timeback-text.schema.ts",
+		exports: timebackText,
 		fixture: ""
 	}
 ] as const
