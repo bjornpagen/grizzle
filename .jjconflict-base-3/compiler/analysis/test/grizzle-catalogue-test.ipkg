@@ -1,0 +1,12 @@
+package grizzle-catalogue-test
+
+-- Analysis.Catalogue's catalogueOf against hand-checked catalogues: each fixture description run through the checker
+-- and the logical builder, its catalogue printed canonically and compared with the fixture's expected catalogue as
+-- catalogueFromJson reads it (lane N-SETWISE). Run from this directory:
+-- `idris2 --build grizzle-catalogue-test.ipkg && build/exec/grizzle-catalogue-test`.
+depends = grizzle-core, grizzle-ir, grizzle-analysis
+opts = "--total"
+sourcedir = "src"
+main = CatalogueOfTest
+executable = grizzle-catalogue-test
+modules = CatalogueOfTest
