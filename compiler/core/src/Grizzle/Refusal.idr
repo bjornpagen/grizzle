@@ -7,7 +7,8 @@
 ||| `Grizzle.Refusal.Format`'s, shared by the engine and the Idris API. Codes are `GZ` and four digits, banded by area:
 ||| GZ00xx the engine's limits and its readers (`Grizzle.Json`), GZ01xx declarations and names, GZ02xx attributes and
 ||| types, GZ03xx keys and indexes, GZ04xx constraints, GZ05xx queries, GZ06xx writes, GZ07xx access, GZ08xx endpoints
-||| and flows, GZ10xx migrations; GZ09xx are the command line's. GZ0101 to GZ0104 are the TypeScript writer's too.
+||| and flows, GZ10xx migrations, GZ11xx reads across installations; GZ09xx are the command line's alone
+||| (`outsideCliBand`). GZ0101 to GZ0104 are the TypeScript writer's too, for the same refusals.
 module Grizzle.Refusal
 
 import Grizzle.Base.Prelude
@@ -270,7 +271,7 @@ data RefusalKind : Type where
   ||| A layer the installation lists that its root does not reach through bases.
   UnreachableLayer : (layer : String) -> RefusalKind
   ||| A declared name outside the one naming rule, refused at its declaration.
-  -- GZ09xx: reads across installations
+  -- GZ11xx: reads across installations
   ||| A read of another installation's relation it does not publish: no installation reads another's private relation.
   PrivateAcrossInstallations : (reader : String) -> (publisher : String) -> (relation : QualName) -> RefusalKind
   ||| A read of a published relation by a principal it is not published to.
@@ -546,10 +547,10 @@ tagCode TagUnknownBaseLayer = MkBelow32 108 Refl
 tagCode TagLayerCycle = MkBelow32 109 Refl
 tagCode TagUnreachableLayer = MkBelow32 110 Refl
 tagCode TagNotAUserName = MkBelow32 111 Refl
-tagCode TagPrivateAcrossInstallations = MkBelow32 901 Refl
-tagCode TagNotARecipient = MkBelow32 902 Refl
-tagCode TagPublishedDomainChanged = MkBelow32 903 Refl
-tagCode TagPublishedKeyUnused = MkBelow32 904 Refl
+tagCode TagPrivateAcrossInstallations = MkBelow32 1101 Refl
+tagCode TagNotARecipient = MkBelow32 1102 Refl
+tagCode TagPublishedDomainChanged = MkBelow32 1103 Refl
+tagCode TagPublishedKeyUnused = MkBelow32 1104 Refl
 tagCode TagDerivedNameTooLong = MkBelow32 112 Refl
 tagCode TagDuplicateAttribute = MkBelow32 201 Refl
 tagCode TagAttributeNotCallerWritten = MkBelow32 202 Refl
@@ -640,10 +641,10 @@ codeOwner 108 = OwnedBy TagUnknownBaseLayer
 codeOwner 109 = OwnedBy TagLayerCycle
 codeOwner 110 = OwnedBy TagUnreachableLayer
 codeOwner 111 = OwnedBy TagNotAUserName
-codeOwner 901 = OwnedBy TagPrivateAcrossInstallations
-codeOwner 902 = OwnedBy TagNotARecipient
-codeOwner 903 = OwnedBy TagPublishedDomainChanged
-codeOwner 904 = OwnedBy TagPublishedKeyUnused
+codeOwner 1101 = OwnedBy TagPrivateAcrossInstallations
+codeOwner 1102 = OwnedBy TagNotARecipient
+codeOwner 1103 = OwnedBy TagPublishedDomainChanged
+codeOwner 1104 = OwnedBy TagPublishedKeyUnused
 codeOwner 112 = OwnedBy TagDerivedNameTooLong
 codeOwner 201 = OwnedBy TagDuplicateAttribute
 codeOwner 202 = OwnedBy TagAttributeNotCallerWritten
@@ -799,6 +800,98 @@ codesDistinct TagAuthorizationConflict = Refl
 codesDistinct TagRenameToItself = Refl
 codesDistinct TagAuthorizationMalformed = Refl
 codesDistinct TagSnapshotUnreadable = Refl
+
+||| Whether a code lies outside the command line's band, GZ0900 to GZ0999, which packages/cli alone allocates.
+public export
+outsideCli : Bits32 -> Bool
+outsideCli n = n < 900 || n > 999
+
+||| No refusal of the engine takes a code of the command line's band.
+0 outsideCliBand : (t : RefusalTag) -> outsideCli (value (tagCode t)) = True
+outsideCliBand TagNotImplemented = Refl
+outsideCliBand TagNothingGiven = Refl
+outsideCliBand TagInvalidLiteral = Refl
+outsideCliBand TagUnknownAttribute = Refl
+outsideCliBand TagDeclaredTwice = Refl
+outsideCliBand TagUnknownDeclaration = Refl
+outsideCliBand TagNameTooLong = Refl
+outsideCliBand TagPartialOperation = Refl
+outsideCliBand TagReservedName = Refl
+outsideCliBand TagUnknownBaseLayer = Refl
+outsideCliBand TagLayerCycle = Refl
+outsideCliBand TagUnreachableLayer = Refl
+outsideCliBand TagNotAUserName = Refl
+outsideCliBand TagPrivateAcrossInstallations = Refl
+outsideCliBand TagNotARecipient = Refl
+outsideCliBand TagPublishedDomainChanged = Refl
+outsideCliBand TagPublishedKeyUnused = Refl
+outsideCliBand TagDerivedNameTooLong = Refl
+outsideCliBand TagDuplicateAttribute = Refl
+outsideCliBand TagAttributeNotCallerWritten = Refl
+outsideCliBand TagRelationNotMutable = Refl
+outsideCliBand TagTypeMismatch = Refl
+outsideCliBand TagLiteralOutsideRefinement = Refl
+outsideCliBand TagLiteralNotNfc = Refl
+outsideCliBand TagPatternRefused = Refl
+outsideCliBand TagNumericTypmodOutOfRange = Refl
+outsideCliBand TagVectorDimensionsOutOfRange = Refl
+outsideCliBand TagComputedNotRowLocal = Refl
+outsideCliBand TagComputeAtTypes = Refl
+outsideCliBand TagShardCountNotLiteral = Refl
+outsideCliBand TagShardCountOutOfRange = Refl
+outsideCliBand TagShardNothingToShard = Refl
+outsideCliBand TagUnavailableUnderInstaller = Refl
+outsideCliBand TagWatchFreshnessNotPositive = Refl
+outsideCliBand TagRefinementNotValueLocal = Refl
+outsideCliBand TagRangeOverNonInterval = Refl
+outsideCliBand TagOverlapNotRange = Refl
+outsideCliBand TagPositionRefused = Refl
+outsideCliBand TagPatternTooCostly = Refl
+outsideCliBand TagTransactionTimeNotTimestamp = Refl
+outsideCliBand TagStampNotMicros = Refl
+outsideCliBand TagPredecessorNotNatural = Refl
+outsideCliBand TagStampOutsideKey = Refl
+outsideCliBand TagStampChildless = Refl
+outsideCliBand TagStampUnreached = Refl
+outsideCliBand TagStampClockDisagrees = Refl
+outsideCliBand TagWatchReadsClock = Refl
+outsideCliBand TagWatchCallsFunction = Refl
+outsideCliBand TagKeyTooWide = Refl
+outsideCliBand TagUnboundedKeyText = Refl
+outsideCliBand TagKeyRepeatsAttribute = Refl
+outsideCliBand TagKeyTooManyAttributes = Refl
+outsideCliBand TagUndigestedText = Refl
+outsideCliBand TagInclusionDependencyUnindexed = Refl
+outsideCliBand TagInclusionDependencyTypes = Refl
+outsideCliBand TagKeyOutsideLockGroup = Refl
+outsideCliBand TagInclusionDependencyArity = Refl
+outsideCliBand TagConstraintCheckNotIncremental = Refl
+outsideCliBand TagTupleNotRowLocal = Refl
+outsideCliBand TagTwoMembersOneKey = Refl
+outsideCliBand TagNotRobust = Refl
+outsideCliBand TagReadOutsideView = Refl
+outsideCliBand TagNoReadPolicy = Refl
+outsideCliBand TagNoWritePolicy = Refl
+outsideCliBand TagImageOutside = Refl
+outsideCliBand TagAttributesOutside = Refl
+outsideCliBand TagExistenceChannel = Refl
+outsideCliBand TagConflictSelectUnsafe = Refl
+outsideCliBand TagAppToolWrites = Refl
+outsideCliBand TagClaimNotDeclared = Refl
+outsideCliBand TagClaimsNotHeld = Refl
+outsideCliBand TagEndpointProgramOutsidePrincipal = Refl
+outsideCliBand TagEndpointPrincipalNotInLogin = Refl
+outsideCliBand TagFlowRefused = Refl
+outsideCliBand TagDropNotAuthorized = Refl
+outsideCliBand TagDropUnused = Refl
+outsideCliBand TagFillUnused = Refl
+outsideCliBand TagRenameAcrossClasses = Refl
+outsideCliBand TagFillNotScalar = Refl
+outsideCliBand TagAuthorizationNameTwice = Refl
+outsideCliBand TagAuthorizationConflict = Refl
+outsideCliBand TagRenameToItself = Refl
+outsideCliBand TagAuthorizationMalformed = Refl
+outsideCliBand TagSnapshotUnreadable = Refl
 
 ||| A refusal kind's tag.
 export

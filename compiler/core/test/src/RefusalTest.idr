@@ -48,3 +48,13 @@ typedIce = MkIce InCheckCatalogue (Missed (LookupKind DeclRelation))
 failing "Can't find an implementation for FromString Fault"
   prose : Ice
   prose = MkIce InCheckCatalogue "a relation the catalogue lacks"
+
+-- Control: a code outside the command line's band.
+0 engineBand : outsideCli 1101 = True
+engineBand = Refl
+
+-- bug B31 (control engineBand): an engine refusal on a command-line code (GZ0901 meant both a missing configuration
+-- file and a read of another installation's private relation): the band check refuses it.
+failing "Mismatch between: True and False"
+  0 cliBand : outsideCli 901 = True
+  cliBand = Refl
