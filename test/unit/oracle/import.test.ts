@@ -25,7 +25,7 @@
 
 import { importDesc } from "@bjornpagen/grizzle-oracle/import"
 import { parseJson } from "@bjornpagen/grizzle-oracle/json"
-import type { Expr, Rule } from "@bjornpagen/grizzle-schema/desc"
+import type { Expr, PathSegment, Route, Rule } from "@bjornpagen/grizzle-schema/desc"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, finite, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
@@ -687,7 +687,10 @@ const sharing = {
 			["app_user", ["p"]],
 			["app_admin", ["p"]]
 		],
-		routes: ["/app/user/p", "/app/admin/p"],
+		routes: [
+			["app", "user", "p"],
+			["app", "admin", "p"]
+		],
 		gaps: []
 	},
 	oneWrite: {
@@ -699,7 +702,10 @@ const sharing = {
 			["app_user", ["p"]],
 			["app_admin", ["p"]]
 		],
-		routes: ["/app/user/p", "/app/admin/p"],
+		routes: [
+			["app", "user", "p"],
+			["app", "admin", "p"]
+		],
 		gaps: []
 	},
 	anotherUnderItsName: {
@@ -711,7 +717,7 @@ const sharing = {
 			["app_user", ["p"]],
 			["app_admin", []]
 		],
-		routes: ["/app/user/p"],
+		routes: [["app", "user", "p"]],
 		gaps: [
 			[
 				"program p",
@@ -740,7 +746,7 @@ const sharing = {
 			["app_user", ["p"]],
 			["app_admin", []]
 		],
-		routes: ["/app/user/p"],
+		routes: [["app", "user", "p"]],
 		gaps: [["program p", "the v1 program p, stated twice by app_user's workloads"]]
 	}
 } as const
@@ -793,11 +799,13 @@ export const aProgramStatedByTwoRolesIsDeclaredOnce = property.exhaust(
 				)
 				assert.deepEqual(
 					Arr.flatMap(layer.endpoints, (endpoint) =>
-						endpoint.kind === "http"
-							? Arr.map(endpoint.routes, (r) => `${r.path} ${r.program}`)
-							: []
+						endpoint.kind === "http" ? endpoint.routes : []
 					),
-					Arr.map(expected.routes, (r) => `${r} p`),
+					Arr.map(expected.routes, (segments): Route => ({
+						method: "POST",
+						path: Arr.map(segments, (text): PathSegment => ({ kind: "literal", text })),
+						program: "p"
+					})),
 					"each role serves the program at its own route"
 				)
 				if (shape === "oneWrite") {
