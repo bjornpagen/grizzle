@@ -193,7 +193,11 @@ checkEncodings t =
       t7 = expect "utf8 round trip" (utf8Decode (bytesFromUtf8 "a\x00E9\x1F600") == Utf8Text "a\x00E9\x1F600") t6
       t8 = expect "utf8 refuses an overlong form" (utf8Decode (bytesFromList [0xC0, 0x80]) == Utf8Invalid 0) t7
       t9 = expect "utf8 refuses a surrogate" (utf8Decode (bytesFromList [0x61, 0xED, 0xA0, 0x80]) == Utf8Invalid 1) t8
-   in t9
+      t10 = expect "utf8 refuses past U+10FFFF" (utf8Decode (bytesFromList [0xF4, 0x90, 0x80, 0x80]) == Utf8Invalid 0) t9
+      t11 = expect "utf8 refuses an overlong four-byte form" (utf8Decode (bytesFromList [0xF0, 0x8F, 0xBF, 0xBF]) == Utf8Invalid 0) t10
+      t12 = expect "utf8 refuses a truncated sequence at its lead byte" (utf8Decode (bytesFromList [0x61, 0x62, 0xF0, 0x9F, 0x98]) == Utf8Invalid 2) t11
+      t13 = expect "utf8 offsets count bytes" (utf8Decode (bytesFromList [0xC3, 0xA9, 0xE2, 0x82, 0xAC, 0xFF]) == Utf8Invalid 5) t12
+   in t13
   where
     reduceList : (Tally -> a -> Tally) -> Tally -> List a -> Tally
     reduceList _ acc [] = acc

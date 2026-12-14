@@ -167,43 +167,14 @@ utf8Length s = go (unpack s) 0
     go [] n = n
     go (c :: cs) n = go cs (n + utf8Width (cast (ord c)))
 
-||| What decoding the front of the bytes gives: a code point and the bytes after it, or the offset of the first ill-formed byte.
-data Utf8Decoded : Type where
-  Scalar : Bits32 -> List Bits8 -> Utf8Decoded
-  IllFormed : Utf8Decoded
-
 isContinuation : Bits8 -> Bool
 isContinuation b = (b .&. 0xC0) == 0x80
 
 low6 : Bits8 -> Bits32
 low6 b = cast (b .&. 0x3F)
 
-||| The code point at the front of well-formed UTF-8 (RFC 3629, Table 3-7 of the Unicode Standard).
-decodeOne : Bits8 -> List Bits8 -> Utf8Decoded
-decodeOne b0 rest =
-  if b0 < 0x80 then Scalar (cast b0) rest
-  else if b0 < 0xC2 then IllFormed
-  else if b0 < 0xE0 then case rest of
-    (b1 :: r) => if isContinuation b1 then Scalar (shiftL (cast (b0 .&. 0x1F)) 6 .|. low6 b1) r else IllFormed
-    [] => IllFormed
-  else if b0 < 0xF0 then case rest of
-    (b1 :: b2 :: r) =>
-      let lo : Bits8 = if b0 == 0xE0 then 0xA0 else 0x80
-          hi : Bits8 = if b0 == 0xED then 0x9F else 0xBF
-       in if andB (andB (b1 >= lo) (b1 <= hi)) (isContinuation b2)
-            then Scalar (shiftL (cast (b0 .&. 0x0F)) 12 .|. shiftL (low6 b1) 6 .|. low6 b2) r
-            else IllFormed
-    _ => IllFormed
-  else if b0 < 0xF5 then case rest of
-    (b1 :: b2 :: b3 :: r) =>
-      let lo : Bits8 = if b0 == 0xF0 then 0x90 else 0x80
-          hi : Bits8 = if b0 == 0xF4 then 0x8F else 0xBF
-       in if andB (andB (b1 >= lo) (b1 <= hi)) (andB (isContinuation b2) (isContinuation b3))
-            then Scalar (shiftL (cast (b0 .&. 0x07)) 18 .|. shiftL (low6 b1) 12 .|. shiftL (low6 b2) 6 .|. low6 b3) r
-            else IllFormed
-    _ => IllFormed
-  else IllFormed
-
+inBytes : Bits8 -> Bits8 -> Bits8 -> Bool
+inBytes lo hi b = if b >= lo then b <= hi else False
 
 ||| Decoded UTF-8: the text, or the byte offset of the first ill-formed sequence.
 public export
@@ -217,18 +188,39 @@ Eq Utf8Decode where
   Utf8Invalid a == Utf8Invalid b = a == b
   _ == _ = False
 
-||| Decode well-formed UTF-8.
+||| Decode well-formed UTF-8 (RFC 3629, Table 3-7 of the Unicode Standard: no overlong form, no surrogate, nothing
+||| past U+10FFFF), one sequence of one to four bytes at a time, then the bytes after it.
 export
 utf8Decode : Bytes -> Utf8Decode
-utf8Decode (MkBytes xs) = go (length xs) 0 xs []
+utf8Decode (MkBytes xs) = go 0 xs []
   where
-    -- fuel: the bytes left bound the iterations, each consuming at least one
-    go : Nat -> Nat -> List Bits8 -> List Char -> Utf8Decode
-    go _ _ [] acc = Utf8Text (pack (reverse acc))
-    go Z off (_ :: _) _ = Utf8Invalid off
-    go (S fuel) off (b :: bs) acc = case decodeOne b bs of
-      IllFormed => Utf8Invalid off
-      Scalar c rest => go fuel (off + utf8Width c) rest (chr (cast c) :: acc)
+    scalar : Bits32 -> Char
+    scalar c = chr (cast c)
+    go : Nat -> List Bits8 -> List Char -> Utf8Decode
+    go _ [] acc = Utf8Text (pack (reverse acc))
+    go off (b0 :: rest) acc =
+      if b0 < 0x80 then go (S off) rest (scalar (cast b0) :: acc)
+      else if b0 < 0xC2 then Utf8Invalid off
+      else if b0 < 0xE0 then case rest of
+        (b1 :: r) =>
+          if isContinuation b1
+            then go (off + 2) r (scalar (shiftL (cast (b0 .&. 0x1F)) 6 .|. low6 b1) :: acc)
+            else Utf8Invalid off
+        [] => Utf8Invalid off
+      else if b0 < 0xF0 then case rest of
+        (b1 :: b2 :: r) =>
+          if inBytes (if b0 == 0xE0 then 0xA0 else 0x80) (if b0 == 0xED then 0x9F else 0xBF) b1 && isContinuation b2
+            then go (off + 3) r (scalar (shiftL (cast (b0 .&. 0x0F)) 12 .|. shiftL (low6 b1) 6 .|. low6 b2) :: acc)
+            else Utf8Invalid off
+        _ => Utf8Invalid off
+      else if b0 < 0xF5 then case rest of
+        (b1 :: b2 :: b3 :: r) =>
+          if inBytes (if b0 == 0xF0 then 0x90 else 0x80) (if b0 == 0xF4 then 0x8F else 0xBF) b1
+               && isContinuation b2 && isContinuation b3
+            then go (off + 4) r (scalar (shiftL (cast (b0 .&. 0x07)) 18 .|. shiftL (low6 b1) 12 .|. shiftL (low6 b2) 6 .|. low6 b3) :: acc)
+            else Utf8Invalid off
+        _ => Utf8Invalid off
+      else Utf8Invalid off
 
 ||| Whether bytes are well-formed UTF-8.
 export
