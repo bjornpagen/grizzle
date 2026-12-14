@@ -816,6 +816,48 @@ export const between = <
 	)
 }
 
+/** The types with values past every finite one: float4 and float8 (±Infinity, NaN) and numeric (NaN, and ±Infinity without a typmod). */
+export type Inexact = Prim<"float4" | "float8" | "numeric">
+
+/**
+ * Whether a value is finite: above -Infinity and below Infinity, which PostgreSQL orders below and above every finite
+ * value and NaN above Infinity, so neither infinity nor NaN holds. A numeric(p, s) holds NaN though no infinity, so it
+ * holds there too. Its bounds are typed literals of its type.
+ */
+export const isFinite = <B extends Inexact, V extends string = never>(
+	arg: Expr<B, V>
+): Expr<Bool, V> => {
+	const base: Ty = arg.ty
+	const bound = (text: string): Expr<Ty, never> =>
+		leaf(base, {
+			kind: "literal",
+			value: {
+				kind: "typed",
+				type: isPrim(base, "float4")
+					? { kind: "float4" }
+					: isPrim(base, "float8")
+						? { kind: "float8" }
+						: { kind: "numeric", precision: { kind: "any" } },
+				text
+			}
+		})
+	const below = bound("-Infinity")
+	const above = bound("Infinity")
+	return expr(
+		boolTy,
+		(l) => ({
+			kind: "and",
+			args: [
+				{ kind: "compare", op: "gt", left: arg.expr(l), right: below.expr(l) },
+				{ kind: "compare", op: "lt", left: arg.expr(l), right: above.expr(l) }
+			]
+		}),
+		[arg, below, above],
+		[],
+		[]
+	)
+}
+
 /** A listed value of the tested term's type, or a host value of it. */
 export type Listed<T extends Ty> = Valued<T> | HostOf<T>
 

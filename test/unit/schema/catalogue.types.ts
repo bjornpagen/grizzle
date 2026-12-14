@@ -228,3 +228,20 @@ export const extremaRefused = {
 	// @ts-expect-error a later value of another type
 	laterType: g.least(i4, 1n, i8)
 }
+
+const FiniteShare = g.checkedRefinement("FiniteShare", g.float8, (x) =>
+	g.and(g.isFinite(x), g.ge(x, g.float8.of("0")), g.le(x, g.float8.of("1")))
+)
+
+export const finite = {
+	ofFloat: g.isFinite(g.float8.of("1")) satisfies g.Expr<Bool, never>,
+	ofNumeric: g.isFinite(num) satisfies g.Expr<Bool, never>,
+	refinementBase: FiniteShare
+}
+
+export const finiteRefused = {
+	// @ts-expect-error an integer has no value past the finite ones
+	ofInt: g.isFinite(i4),
+	// @ts-expect-error a refinement is tested at its base
+	ofRefinement: g.isFinite(FiniteShare.of("0.5"))
+}
