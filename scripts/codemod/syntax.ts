@@ -85,7 +85,8 @@ const layOut = (sf: ts.SourceFile): AstNode => {
 						: bindings.elements.map((e) =>
 								node(e, "ImportSpecifier", {
 									local: of(e.name),
-									imported: of(e.propertyName ?? e.name)
+									imported: of(e.propertyName ?? e.name),
+									typeOnly: e.isTypeOnly
 								})
 							)
 			const specifiers = [
@@ -94,7 +95,11 @@ const layOut = (sf: ts.SourceFile): AstNode => {
 					: [node(clause.name, "ImportDefaultSpecifier", { local: of(clause.name) })]),
 				...named
 			]
-			return node(n, "ImportDeclaration", { source: of(n.moduleSpecifier), specifiers })
+			return node(n, "ImportDeclaration", {
+				source: of(n.moduleSpecifier),
+				specifiers,
+				typeOnly: clause?.phaseModifier === ts.SyntaxKind.TypeKeyword
+			})
 		}
 		if (ts.isVariableStatement(n)) {
 			const docStart = n.getStart(sf, true)

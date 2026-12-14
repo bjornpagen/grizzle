@@ -1,0 +1,895 @@
+/**
+ * The schema modules of an installation, split out of the modules that declare its levels: Next's `grizzle generate`
+ * runs only `*.schema.ts` modules, each importing nothing but the schema API and other schema modules. For each module
+ * an installation's levels are declared in (the entries), every top-level `const` whose value is built of the schema
+ * API (it names its namespace) moves to `<module>.schema.ts`, with every `const` it reads, in its own module or another,
+ * moved the same way; what it imports from another module it imports from that module's schema split, by the same kind
+ * of specifier (relative, `#`, or the package's, an `exports` entry beside the module's own added for it). The module
+ * keeps the rest and re-exports its split. A declaration that reads anything else at run time (a package outside the
+ * schema API, a function declaration, a module not ported) stays where it is, named as a gap: a schema module cannot
+ * hold it. Names a split reads only as types are imported as types from where they stood.
+ */
+
+import { existsSync, readFileSync } from "node:fs"
+import { basename, dirname, join, relative } from "node:path"
+import { regex } from "arkregex"
+import {
+	type AstNode,
+	child,
+	childList,
+	childrenOf,
+	identName,
+	memberName,
+	stringValue
+} from "#scripts/codemod/ast.ts"
+import { editsOf } from "#scripts/codemod/edits.ts"
+import { resolveImport } from "#scripts/codemod/resolve.ts"
+import type { ModuleTree } from "#scripts/codemod/syntax.ts"
+
+/** The specifiers a schema module may import beside other schema modules (packages/cli/src/config.ts schemaImports). */
+const SCHEMA_IMPORTS: ReadonlySet<string> = new Set([
+	"@bjornpagen/grizzle-schema",
+	"@bjornpagen/grizzle-schema/flow",
+	"@bjornpagen/den/flow"
+])
+
+/** The globals a schema module's values may read. */
+const GLOBALS: ReadonlySet<string> = new Set([
+	"Object",
+	"Array",
+	"Math",
+	"Number",
+	"String",
+	"BigInt",
+	"Boolean",
+	"Symbol",
+	"Set",
+	"Map",
+	"JSON",
+	"undefined",
+	"Infinity",
+	"NaN",
+	"RegExp",
+	"Error",
+	"Date",
+	"Reflect",
+	"WeakMap",
+	"WeakSet",
+	"Intl",
+	"TextEncoder",
+	"TextDecoder",
+	"URL",
+	"Uint8Array",
+	"globalThis"
+])
+
+/** A declaration a split could not take, and what it reads that a schema module cannot. */
+export interface SplitGap {
+	readonly file: string
+	readonly line: number
+	readonly name: string
+	readonly cause: string
+}
+
+/**
+ * What the split writes: each module's new text by path (schema modules, package manifests and the configuration among
+ * them), the gaps, and the configuration's `modules`: each schema module by its path inside the configuration's
+ * directory, or by its package's specifier.
+ */
+export interface Split {
+	readonly texts: ReadonlyMap<string, string>
+	readonly gaps: ReadonlyArray<SplitGap>
+	readonly modules: ReadonlyArray<string>
+}
+
+interface Imported {
+	readonly specifier: string
+	readonly imported: string
+	readonly kind: "named" | "namespace" | "default"
+	readonly typeOnly: boolean
+	readonly resolved: string | undefined
+}
+
+interface Declared {
+	readonly statement: AstNode
+	readonly init: AstNode | undefined
+	readonly names: ReadonlyArray<string>
+}
+
+interface Module {
+	readonly file: string
+	readonly text: string
+	readonly tree: AstNode
+	readonly imports: ReadonlyMap<string, Imported>
+	readonly consts: ReadonlyMap<string, Declared>
+	/** Names a statement other than a `const` declares (a function, a class): never a schema module's. */
+	readonly fixed: ReadonlySet<string>
+	/** Names it exports from another module (`export { a as b } from "x"`), by the name it exports. */
+	readonly reexports: ReadonlyMap<string, Imported>
+	/** The modules it exports every name of (`export * from "x"`), resolved. */
+	readonly stars: ReadonlyArray<string>
+	readonly parents: ReadonlyMap<AstNode, AstNode>
+}
+
+const patternNames = (p: AstNode | undefined): ReadonlyArray<string> => {
+	const name = identName(p)
+	if (name !== undefined || p === undefined) {
+		return name === undefined ? [] : [name]
+	}
+	if (p.type === "ObjectPattern") {
+		return childList(p, "properties").flatMap((q) =>
+			patternNames(q.type === "RestElement" ? child(q, "argument") : child(q, "value"))
+		)
+	}
+	if (p.type === "ArrayPattern") {
+		return childList(p, "elements").flatMap(patternNames)
+	}
+	return p.type === "AssignmentPattern"
+		? patternNames(child(p, "left"))
+		: p.type === "RestElement"
+			? patternNames(child(p, "argument"))
+			: []
+}
+
+const parentsOf = (tree: AstNode): ReadonlyMap<AstNode, AstNode> => {
+	const map = new Map<AstNode, AstNode>()
+	const walk = (n: AstNode): void => {
+		for (const c of childrenOf(n)) {
+			map.set(c, n)
+			walk(c)
+		}
+	}
+	walk(tree)
+	return map
+}
+
+/** The statements and nodes whose first identifier is a name they declare (a function's, a parameter's, a type's). */
+const DECLARING: ReadonlySet<string> = new Set([
+	"FunctionDeclaration",
+	"Parameter",
+	"TypeAliasDeclaration",
+	"InterfaceDeclaration",
+	"ClassDeclaration",
+	"EnumDeclaration"
+])
+
+/** Every name declared inside a node (its parameters, its own declarations), which shadow the module's. */
+const declaredIn = (n: AstNode): ReadonlySet<string> => {
+	const out = new Set<string>()
+	const walk = (x: AstNode): void => {
+		if (x.type === "VariableDeclarator") {
+			patternNames(child(x, "id")).forEach((v) => out.add(v))
+		}
+		if (x.type === "ArrowFunctionExpression" || x.type === "FunctionExpression") {
+			childList(x, "params").forEach((p) => patternNames(p).forEach((v) => out.add(v)))
+		}
+		if (DECLARING.has(x.type)) {
+			const name = childrenOf(x).find((c) => c.type === "Identifier")
+			const id = identName(name)
+			if (id !== undefined) {
+				out.add(id)
+			}
+		}
+		childrenOf(x).forEach(walk)
+	}
+	walk(n)
+	return out
+}
+
+/** Whether an identifier stands where it is read: not a member's or a property's name, nor a binding. */
+const isReference = (n: AstNode, parents: ReadonlyMap<AstNode, AstNode>): boolean => {
+	const p = parents.get(n)
+	if (p === undefined) {
+		return false
+	}
+	if (
+		p.type === "MemberExpression" &&
+		child(p, "property") === n &&
+		Reflect.get(p, "computed") === false
+	) {
+		return false
+	}
+	if (p.type === "Property" && child(p, "key") === n && child(p, "value") !== n) {
+		return false
+	}
+	return !(
+		(p.type === "VariableDeclarator" && child(p, "id") === n) ||
+		p.type.startsWith("Import") ||
+		[
+			"ObjectPattern",
+			"ArrayPattern",
+			"AssignmentPattern",
+			"RestElement",
+			"ArrowFunctionExpression",
+			"FunctionExpression",
+			"PropertyAccessExpression",
+			"LabeledStatement",
+			"TypeAliasDeclaration",
+			"InterfaceDeclaration",
+			"FunctionDeclaration",
+			"ClassDeclaration",
+			"EnumDeclaration",
+			"BreakStatement",
+			"ContinueStatement"
+		].includes(p.type)
+	)
+}
+
+/** The names a node reads at run time from outside itself. */
+const freeNames = (n: AstNode, parents: ReadonlyMap<AstNode, AstNode>): ReadonlySet<string> => {
+	const shadowed = declaredIn(n)
+	const out = new Set<string>()
+	const walk = (x: AstNode): void => {
+		const id = x.type === "Identifier" ? identName(x) : undefined
+		if (id !== undefined && !shadowed.has(id) && isReference(x, parents)) {
+			out.add(id)
+		}
+		childrenOf(x).forEach(walk)
+	}
+	walk(n)
+	return out
+}
+
+const moduleOf = (t: ModuleTree): Module | undefined => {
+	const tree = t.tree
+	if (tree === undefined) {
+		return undefined
+	}
+	const imports = new Map<string, Imported>()
+	const consts = new Map<string, Declared>()
+	const fixed = new Set<string>()
+	const reexports = new Map<string, Imported>()
+	const stars: Array<string> = []
+	for (const stmt of childList(tree, "body")) {
+		if (stmt.type === "ImportDeclaration") {
+			const specifier = stringValue(child(stmt, "source"))
+			if (specifier === undefined) {
+				continue
+			}
+			const resolved = resolveImport(specifier, t.file)
+			for (const s of childList(stmt, "specifiers")) {
+				const local = identName(child(s, "local"))
+				const imported = child(s, "imported")
+				if (local !== undefined) {
+					imports.set(local, {
+						specifier,
+						imported: identName(imported) ?? stringValue(imported) ?? local,
+						kind:
+							s.type === "ImportNamespaceSpecifier"
+								? "namespace"
+								: s.type === "ImportDefaultSpecifier"
+									? "default"
+									: "named",
+						typeOnly: Reflect.get(stmt, "typeOnly") === true || Reflect.get(s, "typeOnly") === true,
+						resolved
+					})
+				}
+			}
+			continue
+		}
+		if (stmt.type === "ExportDeclaration") {
+			const kids = childrenOf(stmt)
+			const specifier = stringValue(kids.find((c) => c.type === "Literal"))
+			const named = kids.find((c) => c.type === "NamedExports")
+			const resolved = specifier === undefined ? undefined : resolveImport(specifier, t.file)
+			if (specifier !== undefined && named === undefined && resolved !== undefined) {
+				stars.push(resolved)
+			}
+			for (const e of named === undefined || specifier === undefined ? [] : childrenOf(named)) {
+				const ids = childrenOf(e).flatMap((c) => {
+					const id = c.type === "Identifier" ? identName(c) : undefined
+					return id === undefined ? [] : [id]
+				})
+				const exported = ids.at(-1)
+				const imported = ids[0]
+				if (exported !== undefined && imported !== undefined && specifier !== undefined) {
+					reexports.set(exported, { specifier, imported, kind: "named", typeOnly: false, resolved })
+				}
+			}
+			continue
+		}
+		const declaration = stmt.type === "ExportNamedDeclaration" ? child(stmt, "declaration") : stmt
+		if (declaration?.type === "VariableDeclaration") {
+			const declarators = childList(declaration, "declarations")
+			const [d] = declarators
+			const names = declarators.flatMap((x) => patternNames(child(x, "id")))
+			const declared: Declared = {
+				statement: stmt,
+				init: declarators.length === 1 && d !== undefined ? child(d, "init") : undefined,
+				names
+			}
+			names.forEach((n) => consts.set(n, declared))
+			continue
+		}
+		for (const c of childrenOf(declaration ?? stmt)) {
+			const name = c.type === "Identifier" ? identName(c) : undefined
+			if (name !== undefined) {
+				fixed.add(name)
+				break
+			}
+		}
+	}
+	return {
+		file: t.file,
+		text: t.text,
+		tree,
+		imports,
+		consts,
+		fixed,
+		reexports,
+		stars,
+		parents: parentsOf(tree)
+	}
+}
+
+/** The schema module beside a module: `x.ts` is `x.schema.ts`. */
+const schemaFile = (file: string): string => file.replace(SOURCE_SUFFIX, ".schema.ts")
+
+/** The package a file stands in: its root directory and its manifest. */
+const packageOf = (
+	file: string
+): { readonly root: string; readonly manifest: string } | undefined => {
+	let dir = dirname(file)
+	while (dir !== dirname(dir)) {
+		const manifest = join(dir, "package.json")
+		if (existsSync(manifest)) {
+			return { root: dir, manifest }
+		}
+		dir = dirname(dir)
+	}
+	return undefined
+}
+
+/** A name standing as a whole word of a text (no member's, no longer name's). */
+const WORD = (name: string): { readonly test: (text: string) => boolean } => ({
+	test: (text) => {
+		const word = (c: string | undefined): boolean => c !== undefined && IDENTIFIER_CHARACTER.test(c)
+		for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
+			const before = text[at - 1]
+			if (!word(before) && before !== "." && !word(text[at + name.length])) {
+				return true
+			}
+		}
+		return false
+	}
+})
+
+const IDENTIFIER_CHARACTER = regex("^[\\w$]$", "u")
+
+const SOURCE_SUFFIX = regex("\\.tsx?$", "u")
+const SCHEMA_SUFFIX = regex("\\.schema\\.ts$", "u")
+const TS_SUFFIX = regex("\\.ts$", "u")
+const IMPORT_LINE = regex("^import[^\\n]*$", "gmu")
+
+/** A JSON object's members, or none where the value is no object. */
+const membersOf = (v: unknown): Record<string, unknown> =>
+	typeof v === "object" && v !== null && !Array.isArray(v)
+		? Object.fromEntries(Object.entries(v))
+		: {}
+
+/**
+ * Effect's array pipeline over plain arrays, as the same computation in plain JavaScript, so a schema module's value
+ * computed by it (a level's enumeration of a roster) holds no import of `effect`: `pipe(xs, Arr.map(f))` is
+ * `xs.map(f)`, and so for `flatMap`, `filter`, `some`, `every`; `Arr.dedupe(xs)` is `[...new Set(xs)]` (every value
+ * the registry dedupes is a string, which `Set` and Effect's `Equal` compare alike); `Arr.appendAll(a, b)` is
+ * `[...a, ...b]`; `Arr.drop(xs, n)` is `xs.slice(n)`; `Arr.findFirst(p)` then `Option.match({ onNone, onSome })` is
+ * the value `find` gives matched by whether it is undefined (a roster holds no undefined element). Each call is
+ * data-first or data-last within a `pipe`; any other use of `effect` leaves the value where it stood.
+ */
+type Lowering = { readonly effect: ReadonlySet<string> } & {
+	readonly text: (n: AstNode) => string | undefined
+}
+
+const LAST_ARITY: ReadonlyMap<string, number> = new Map([
+	["map", 1],
+	["flatMap", 1],
+	["filter", 1],
+	["some", 1],
+	["every", 1],
+	["dedupe", 0],
+	["appendAll", 1],
+	["drop", 1],
+	["findFirst", 1]
+])
+
+/** The plain-JavaScript text of `op` over the array text `xs` with its further arguments' texts. */
+const loweredOp = (op: string, xs: string, args: ReadonlyArray<string>): string | undefined => {
+	const [a] = args
+	switch (op) {
+		case "map":
+		case "flatMap":
+		case "filter":
+		case "some":
+		case "every":
+			return a === undefined ? undefined : `(${xs}).${op}(${a})`
+		case "dedupe":
+			return `[...new Set(${xs})]`
+		case "appendAll":
+			return a === undefined ? undefined : `[...(${xs}), ...(${a})]`
+		case "drop":
+			return a === undefined ? undefined : `(${xs}).slice(${a})`
+		case "findFirst":
+			return a === undefined ? undefined : `(${xs}).find(${a})`
+		default:
+			return undefined
+	}
+}
+
+const lowering = (m: Module): Lowering => {
+	const effect = new Set(
+		[...m.imports].flatMap(([local, i]) => (i.specifier === "effect" && !i.typeOnly ? [local] : []))
+	)
+	const arr = [...m.imports].find(
+		([, i]) => i.specifier === "effect" && i.imported === "Array"
+	)?.[0]
+	const option = [...m.imports].find(
+		([, i]) => i.specifier === "effect" && i.imported === "Option"
+	)?.[0]
+	const pipeName = [...m.imports].find(
+		([, i]) => i.specifier === "effect" && i.imported === "pipe"
+	)?.[0]
+	/** The Effect namespace member a call calls (`Arr.map`), as [namespace, member]. */
+	const memberOf = (call: AstNode): readonly [string, string] | undefined => {
+		const callee = call.type === "CallExpression" ? child(call, "callee") : undefined
+		const ns = callee?.type === "MemberExpression" ? identName(child(callee, "object")) : undefined
+		const member = callee === undefined ? undefined : memberName(callee)
+		return ns === undefined || member === undefined ? undefined : [ns, member]
+	}
+	const text = (n: AstNode): string | undefined => {
+		const lowered = call(n)
+		if (lowered !== undefined || isEffectCall(n)) {
+			return lowered
+		}
+		const ms = editsOf(m.text)
+		const walk = (x: AstNode): boolean => {
+			if (x !== n && isEffectCall(x)) {
+				const t = call(x)
+				if (t === undefined) {
+					return false
+				}
+				ms.overwrite(x.start, x.end, t)
+				return true
+			}
+			const id = x.type === "Identifier" ? identName(x) : undefined
+			if (id !== undefined && effect.has(id) && isReference(x, m.parents)) {
+				return false
+			}
+			return childrenOf(x).every(walk)
+		}
+		return walk(n) ? ms.slice(n.start, n.end) : undefined
+	}
+	const isEffectCall = (n: AstNode): boolean => {
+		const callee = n.type === "CallExpression" ? child(n, "callee") : undefined
+		const head = identName(callee) ?? memberOf(n)?.[0]
+		return head !== undefined && effect.has(head)
+	}
+	/** A data-last step of a pipe applied to `xs`. */
+	const step = (xs: string, f: AstNode): string | undefined => {
+		const at = memberOf(f)
+		const args = childList(f, "arguments")
+		const texts = args.map(text)
+		if (at === undefined || texts.some((t) => t === undefined)) {
+			return undefined
+		}
+		const [ns, op] = at
+		const [cases] = args
+		if (ns === option && op === "match" && args.length === 1 && cases !== undefined) {
+			const onNone = childList(cases, "properties").find(
+				(p) => identName(child(p, "key")) === "onNone"
+			)
+			const onSome = childList(cases, "properties").find(
+				(p) => identName(child(p, "key")) === "onSome"
+			)
+			const none = onNone === undefined ? undefined : child(onNone, "value")
+			const some = onSome === undefined ? undefined : child(onSome, "value")
+			const noneText = none === undefined ? undefined : text(none)
+			const someText = some === undefined ? undefined : text(some)
+			return noneText === undefined || someText === undefined
+				? undefined
+				: `((found) => (found === undefined ? (${noneText})() : (${someText})(found)))(${xs})`
+		}
+		return ns === arr && LAST_ARITY.get(op) === args.length
+			? loweredOp(
+					op,
+					xs,
+					texts.flatMap((t) => (t === undefined ? [] : [t]))
+				)
+			: undefined
+	}
+	const call = (n: AstNode): string | undefined => {
+		if (n.type !== "CallExpression") {
+			return undefined
+		}
+		const args = childList(n, "arguments")
+		if (identName(child(n, "callee")) === pipeName && pipeName !== undefined) {
+			const [first, ...steps] = args
+			let at = first === undefined ? undefined : text(first)
+			for (const f of steps) {
+				at = at === undefined ? undefined : step(at, f)
+			}
+			return at
+		}
+		const member = memberOf(n)
+		if (member === undefined || member[0] !== arr) {
+			return undefined
+		}
+		const [, op] = member
+		const [first, ...rest] = args
+		const xs = first === undefined ? undefined : text(first)
+		const restTexts = rest.map(text)
+		return xs === undefined ||
+			LAST_ARITY.get(op) !== rest.length ||
+			restTexts.some((t) => t === undefined)
+			? undefined
+			: loweredOp(
+					op,
+					xs,
+					restTexts.flatMap((t) => (t === undefined ? [] : [t]))
+				)
+	}
+	return { effect, text }
+}
+
+/** Splits the schema of every entry module, and of each module their schema reads, into its schema module. */
+export const splitSchema = (
+	trees: ReadonlyArray<ModuleTree>,
+	entries: ReadonlyArray<string>,
+	ported: (file: string) => boolean,
+	configDir: string
+): Split => {
+	const modules = new Map<string, Module>()
+	for (const t of trees) {
+		const m = moduleOf(t)
+		if (m !== undefined) {
+			modules.set(t.file, m)
+		}
+	}
+	const gaps: Array<SplitGap> = []
+	/** Each module's declarations moving to its schema module (by declaration), and why each impure one stays. */
+	const moving = new Map<string, Set<Declared>>()
+	const verdicts = new Map<Declared, string | true>()
+	const lowerings = new Map<string, Lowering>()
+	/** Each moving declaration's value as the schema module states it, where its Effect pipeline was lowered. */
+	const loweredInits = new Map<Declared, string>()
+	const lineOf = (m: Module, at: number): number => m.text.slice(0, at).split("\n").length
+
+	/** Why a module's name cannot be read by a schema module, or true where it can (moving what it needs). */
+	const take = (m: Module, name: string): string | true => {
+		const declared = m.consts.get(name)
+		if (declared !== undefined) {
+			return takeDeclared(m, declared)
+		}
+		if (m.fixed.has(name)) {
+			return `${name} is declared by a statement other than a const (${relative(process.cwd(), m.file)})`
+		}
+		const i = m.imports.get(name)
+		if (i === undefined) {
+			return GLOBALS.has(name) || name.startsWith("__v1_")
+				? true
+				: `${name} is no name of ${basename(m.file)}`
+		}
+		if (i.typeOnly || SCHEMA_IMPORTS.has(i.specifier)) {
+			return true
+		}
+		const from = i.resolved === undefined ? undefined : modules.get(i.resolved)
+		if (from === undefined) {
+			return `${name} is imported from ${i.specifier} (in ${relative(configDir, m.file)}), no schema module`
+		}
+		if (!ported(from.file)) {
+			return `${name} is imported from ${i.specifier}, a module not ported`
+		}
+		if (i.kind === "namespace") {
+			const all = [...from.consts.keys()].map((n) => take(from, n))
+			return all.find((v) => v !== true) ?? true
+		}
+		return i.kind === "default"
+			? `${name} is ${i.specifier}'s default export`
+			: takeExport(from, i.imported)
+	}
+	/** Why the name a module exports cannot be read by a schema module, or true where it can. */
+	const takeExport = (m: Module, name: string): string | true => {
+		const at = definer(m, name, new Set())
+		return at === undefined
+			? `${name} is no export of ${basename(m.file)}`
+			: take(at.module, at.name)
+	}
+	/** Where the name a module exports is declared or imported: the module and its name there. */
+	const definer = (
+		m: Module,
+		name: string,
+		seen: ReadonlySet<string>
+	): { readonly module: Module; readonly name: string } | undefined => {
+		if (seen.has(m.file)) {
+			return undefined
+		}
+		if (m.consts.has(name) || m.imports.has(name) || m.fixed.has(name)) {
+			return { module: m, name }
+		}
+		const again = new Set([...seen, m.file])
+		const r = m.reexports.get(name)
+		const from = r?.resolved === undefined ? undefined : modules.get(r.resolved)
+		if (r !== undefined && from !== undefined) {
+			return definer(from, r.imported, again)
+		}
+		for (const star of m.stars) {
+			const sm = modules.get(star)
+			const found = sm === undefined ? undefined : definer(sm, name, again)
+			if (found !== undefined) {
+				return found
+			}
+		}
+		return undefined
+	}
+	const takeDeclared = (m: Module, declared: Declared): string | true => {
+		const had = verdicts.get(declared)
+		if (had !== undefined) {
+			return had
+		}
+		verdicts.set(declared, true)
+		const init = declared.init
+		if (init === undefined) {
+			verdicts.set(declared, "a declaration of several declarators")
+			return "a declaration of several declarators"
+		}
+		const lower = lowerings.get(m.file) ?? lowering(m)
+		lowerings.set(m.file, lower)
+		const free = [...freeNames(init, m.parents)]
+		if (free.some((n) => lower.effect.has(n))) {
+			const lowered = lower.text(init)
+			if (lowered === undefined) {
+				const v = `${free.find((n) => lower.effect.has(n)) ?? ""} is imported from effect (in ${relative(configDir, m.file)}) beyond the array pipeline a schema module lowers`
+				verdicts.set(declared, v)
+				return v
+			}
+			loweredInits.set(declared, lowered)
+		}
+		for (const n of free.filter((x) => !lower.effect.has(x))) {
+			const v = take(m, n)
+			if (v !== true) {
+				verdicts.set(declared, v)
+				return v
+			}
+		}
+		const set = moving.get(m.file) ?? new Set()
+		moving.set(m.file, set.add(declared))
+		return true
+	}
+
+	for (const file of entries) {
+		const m = modules.get(file)
+		if (m === undefined) {
+			continue
+		}
+		const g = [...m.imports].flatMap(([local, i]) =>
+			SCHEMA_IMPORTS.has(i.specifier) && i.kind === "namespace" ? [local] : []
+		)
+		for (const declared of new Set(m.consts.values())) {
+			const init = declared.init
+			const builds =
+				init !== undefined && [...freeNames(init, m.parents)].some((n) => g.includes(n))
+			const v = takeDeclared(m, declared)
+			if (v !== true && builds) {
+				gaps.push({
+					file,
+					line: lineOf(m, declared.statement.start),
+					name: declared.names.join(", "),
+					cause: v
+				})
+			}
+		}
+	}
+
+	const texts = new Map<string, string>()
+	const manifests = new Map<string, Record<string, unknown>>()
+	/** The specifier a schema module imports `from`'s schema module by, as `i` named `from`. */
+	const schemaSpecifier = (i: Imported, from: string): string => {
+		const s = i.specifier
+		if (s.startsWith(".") || s.startsWith("#")) {
+			return s.endsWith(".ts") ? `${s.slice(0, -".ts".length)}.schema.ts` : `${s}.schema`
+		}
+		const pkg = packageOf(from)
+		if (pkg === undefined) {
+			return s
+		}
+		const manifest =
+			manifests.get(pkg.manifest) ?? membersOf(JSON.parse(readFileSync(pkg.manifest, "utf8")))
+		manifests.set(pkg.manifest, manifest)
+		const name = String(manifest["name"])
+		const sub = s.slice(name.length)
+		const subpath = sub.endsWith(".ts")
+			? `.${sub.slice(0, -".ts".length)}.schema.ts`
+			: `.${sub}.schema`
+		const exportsOf = manifest["exports"]
+		const exported = membersOf(exportsOf)
+		const wildcard = Object.keys(exported).some((k) => {
+			const [pre, post] = k.split("*")
+			return (
+				post !== undefined && pre !== undefined && subpath.startsWith(pre) && subpath.endsWith(post)
+			)
+		})
+		if (!wildcard && exported[subpath] === undefined) {
+			manifest["exports"] = { ...exported, [subpath]: `./${relative(pkg.root, schemaFile(from))}` }
+		}
+		return `${name}${subpath.slice(1)}`
+	}
+
+	/** A schema module as the configuration lists it: its path inside configDir, or its package's specifier. */
+	const listing = (file: string): string => {
+		const inside = relative(configDir, file)
+		if (!inside.startsWith("..")) {
+			return inside
+		}
+		const pkg = packageOf(file)
+		if (pkg === undefined) {
+			return file
+		}
+		const manifest =
+			manifests.get(pkg.manifest) ?? membersOf(JSON.parse(readFileSync(pkg.manifest, "utf8")))
+		manifests.set(pkg.manifest, manifest)
+		const name = String(manifest["name"])
+		const target = `./${relative(pkg.root, file)}`
+		const exportsOf = manifest["exports"]
+		const exported = membersOf(exportsOf)
+		const explicit = Object.entries(exported).find(([, v]) => v === target)
+		if (explicit !== undefined) {
+			return `${name}${explicit[0].slice(1)}`
+		}
+		for (const [k, v] of Object.entries(exported)) {
+			const [pre, post] = k.split("*")
+			const [vpre, vpost] = typeof v === "string" ? v.split("*") : []
+			if (
+				post !== undefined &&
+				pre !== undefined &&
+				vpre !== undefined &&
+				vpost !== undefined &&
+				target.startsWith(vpre) &&
+				target.endsWith(vpost)
+			) {
+				return `${name}${pre.slice(1)}${target.slice(vpre.length, target.length - vpost.length)}${post}`
+			}
+		}
+		const original = Object.entries(exported).find(
+			([, v]) => v === target.replace(SCHEMA_SUFFIX, ".ts")
+		)
+		const sub =
+			original === undefined
+				? `./${relative(join(pkg.root, "src"), file).replace(TS_SUFFIX, "")}`
+				: original[0].endsWith(".ts")
+					? `${original[0].slice(0, -".ts".length)}.schema.ts`
+					: `${original[0]}.schema`
+		manifest["exports"] = { ...exported, [sub]: target }
+		return `${name}${sub.slice(1)}`
+	}
+
+	/** Where a module's export is declared as a const, past every re-export and import: its module and name. */
+	const declaredAt = (
+		m: Module,
+		name: string
+	): { readonly module: Module; readonly name: string } | undefined => {
+		let at = definer(m, name, new Set())
+		for (
+			let hops = 0;
+			at !== undefined && !at.module.consts.has(at.name) && hops < modules.size;
+			hops++
+		) {
+			const i = at.module.imports.get(at.name)
+			const from = i?.resolved === undefined ? undefined : modules.get(i.resolved)
+			at = i === undefined || from === undefined ? undefined : definer(from, i.imported, new Set())
+		}
+		return at
+	}
+	/** The specifier `importer` reads `target` by: relative within one package, else the package's. */
+	const specifierOfFile = (importer: string, target: string): string => {
+		const same = packageOf(importer)?.root === packageOf(target)?.root
+		if (same || !relative(configDir, target).startsWith("..")) {
+			const path = relative(dirname(importer), target)
+			return path.startsWith(".") ? path : `./${path}`
+		}
+		return listing(target)
+	}
+
+	for (const [file, set] of moving) {
+		const m = modules.get(file)
+		if (m === undefined) {
+			continue
+		}
+		const statements = childList(m.tree, "body").filter((s) =>
+			[...set].some((d) => d.statement === s)
+		)
+		const texts0 = statements.map((s) => {
+			const doc: unknown = Reflect.get(s, "docStart")
+			const start = typeof doc === "number" ? doc : s.start
+			const declared = [...set].find((d) => d.statement === s)
+			const lowered = declared === undefined ? undefined : loweredInits.get(declared)
+			const init = declared?.init
+			const own =
+				lowered === undefined || init === undefined
+					? m.text.slice(s.start, s.end)
+					: `${m.text.slice(s.start, init.start)}${lowered}${m.text.slice(init.end, s.end)}`
+			return `${m.text.slice(start, s.start)}${s.type === "ExportNamedDeclaration" ? "" : "export "}${own}`
+		})
+		const moved = new Set([...set].flatMap((d) => d.names))
+		const body = texts0.join("\n\n")
+		const runtime = new Set(
+			[...set].flatMap((d) =>
+				d.init === undefined
+					? []
+					: [...freeNames(d.init, m.parents)].filter(
+							(n) => !(lowerings.get(m.file)?.effect.has(n) ?? false)
+						)
+			)
+		)
+		const lines: Array<string> = []
+		const bySpecifier = new Map<
+			string,
+			{ named: Array<string>; types: Array<string>; ns: string | undefined }
+		>()
+		for (const [local, i] of m.imports) {
+			if (!WORD(local).test(body)) {
+				continue
+			}
+			const atRun = runtime.has(local) && !i.typeOnly
+			const from = i.resolved === undefined ? undefined : modules.get(i.resolved)
+			const def =
+				from === undefined || i.kind !== "named" ? undefined : declaredAt(from, i.imported)
+			const through = def !== undefined && from !== undefined && def.module.file !== from.file
+			const specifier =
+				!atRun || SCHEMA_IMPORTS.has(i.specifier) || from === undefined
+					? i.specifier
+					: through
+						? specifierOfFile(file, schemaFile(def.module.file))
+						: schemaSpecifier(i, from.file)
+			const importedName = atRun && through ? def.name : i.imported
+			const entry = bySpecifier.get(specifier) ?? { named: [], types: [], ns: undefined }
+			bySpecifier.set(specifier, entry)
+			const spec = importedName === local ? local : `${importedName} as ${local}`
+			if (i.kind === "namespace") {
+				lines.push(`import ${atRun ? "" : "type "}* as ${local} from ${JSON.stringify(specifier)}`)
+			} else if (i.kind === "default") {
+				lines.push(`import ${atRun ? "" : "type "}${local} from ${JSON.stringify(specifier)}`)
+			} else if (atRun) {
+				entry.named.push(spec)
+			} else {
+				entry.types.push(spec)
+			}
+		}
+		for (const [specifier, e] of bySpecifier) {
+			if (e.named.length > 0) {
+				lines.push(`import { ${e.named.join(", ")} } from ${JSON.stringify(specifier)}`)
+			}
+			if (e.types.length > 0) {
+				lines.push(`import type { ${e.types.join(", ")} } from ${JSON.stringify(specifier)}`)
+			}
+		}
+		const stays = [...m.consts.keys(), ...m.fixed].filter(
+			(n) => !moved.has(n) && WORD(n).test(body)
+		)
+		if (stays.length > 0) {
+			lines.push(
+				`import type { ${stays.join(", ")} } from ${JSON.stringify(`./${basename(file)}`)}`
+			)
+		}
+		texts.set(schemaFile(file), `${lines.join("\n")}\n\n${body}\n`)
+
+		const ms = editsOf(m.text)
+		for (const s of statements) {
+			const doc: unknown = Reflect.get(s, "docStart")
+			ms.remove(typeof doc === "number" ? doc : s.start, s.end)
+		}
+		const rest = ms.toString()
+		const used = [...moved].filter((n) => WORD(n).test(rest.replace(IMPORT_LINE, "")))
+		const last = childList(m.tree, "body")
+			.filter((s) => s.type === "ImportDeclaration")
+			.at(-1)
+		ms.appendLeft(
+			last?.end ?? 0,
+			`${last === undefined ? "" : "\n"}${used.length > 0 ? `import { ${used.join(", ")} } from ${JSON.stringify(`./${basename(schemaFile(file))}`)}\n` : ""}export * from ${JSON.stringify(`./${basename(schemaFile(file))}`)}${last === undefined ? "\n" : ""}`
+		)
+		texts.set(file, ms.toString())
+	}
+	const listed = [...moving.keys()].map((f) => listing(schemaFile(f))).toSorted()
+	for (const [path, manifest] of manifests) {
+		texts.set(path, `${JSON.stringify(manifest, null, "\t")}\n`)
+	}
+	return { texts, gaps, modules: listed }
+}

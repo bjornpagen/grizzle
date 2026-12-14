@@ -242,6 +242,8 @@
 							"scripts/codemod/edits.ts",
 							"scripts/codemod/resolve.ts",
 							"scripts/codemod/ast.ts",
+							"scripts/codemod/specialize.ts",
+							"scripts/codemod/schema-split.ts",
 							"compiler/lower/test/detail-keys.ts"
 						],
 						"options": {

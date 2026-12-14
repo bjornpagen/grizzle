@@ -1851,7 +1851,7 @@ export const rewrite = (
 		ms.overwrite(
 			head.call.start,
 			head.call.end,
-			`${G}.updateProgram(${fromFactory ?? JSON.stringify(name)}, ${slice(layer)}, ${G}.call)`
+			`${G}.updateProgram(${fromFactory ?? JSON.stringify(name)}, ${slice(layer)}, ${G}.call, ${G}.transition(${slice(layer)})`
 		)
 		let prev = head.call
 		links.slice(1).forEach((l, i) => {
@@ -1924,7 +1924,7 @@ export const rewrite = (
 			head.call.end,
 			`.changes((${u}${ctx.params.size > 0 ? `, ${paramsName}` : ""}) => [`
 		)
-		ms.appendLeft(prev.end, "], [])")
+		ms.appendLeft(prev.end, "]), [])")
 	}
 
 	/** Replaces a wrapper call by a gap whose argument is its first argument rewritten, the rest kept as a comment. */
@@ -3022,6 +3022,28 @@ export const rewrite = (
 			visitArgs()
 			return true
 		}
+		const [, , keyList] = args
+		const closedKey =
+			keyList?.type === "ArrayExpression"
+				? childList(keyList, "elements").map((e) => stringValue(e))
+				: undefined
+		if (
+			key === "closed.relation" &&
+			args.length === 4 &&
+			keyList !== undefined &&
+			closedKey !== undefined &&
+			closedKey.length > 0 &&
+			closedKey.every((k) => k !== undefined && IDENTIFIER.test(k))
+		) {
+			renameCallee("constant")
+			ms.overwrite(
+				keyList.start,
+				keyList.end,
+				`(r) => [${closedKey.map((k) => `r.${k ?? ""}`).join(", ")}]`
+			)
+			visitArgs()
+			return true
+		}
 		if (key === "closedId" && args.length === 1 && args[0] !== undefined) {
 			const arg = args[0]
 			visit(arg, scope)
@@ -3193,6 +3215,11 @@ export const rewrite = (
 				visit(object, scope)
 			}
 			args.forEach((a) => visit(a, scope))
+			const [first] = args
+			const last = args.at(-1)
+			if (to === "select" && args.length > 1 && first !== undefined && last !== undefined) {
+				ms.overwrite(first.start, last.end, `${G}.and(${ms.slice(first.start, last.end)})`)
+			}
 			return true
 		}
 		if (

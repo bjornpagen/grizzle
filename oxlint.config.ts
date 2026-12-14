@@ -290,7 +290,8 @@ export default defineConfig(
 			"**/*.g.ts",
 			"**/*.g.js",
 			"**/*.g.d.ts",
-			"test/e2e/consumer/*/main.ts"
+			"test/e2e/consumer/*/main.ts",
+			"test/unit/codemod/fixtures/**"
 		],
 		restrictedImports: { paths: [], patterns: [] },
 		restrictedGlobals: [],

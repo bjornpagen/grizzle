@@ -1,5 +1,6 @@
 /**
- * `node scripts/codemod/v1-to-next.ts <file or directory>... [--read <file or directory>...]`: rewrites every TypeScript module under the paths that
+ * `node scripts/codemod/v1-to-next.ts <file or directory>... [--read <file or directory>...] [--schema <config directory>
+ * <entry module>...]`: rewrites every TypeScript module under the paths that
  * imports grizzle v1 (`@bjornpagen/grizzle`) into Next's API, in place (rewrite.ts). Every module is read first, by
  * TypeScript's native parser (syntax.ts), with the modules after `--read`, read and never rewritten, so a
  * program takes the name its workload serves it under and a paged read the forms its callers read it in (project.ts). It
@@ -7,19 +8,30 @@
  * unit whose mutable relations another module declares becomes a lock group module of its own beside it
  * (`<unit>.group.ts`), which the unit's module and the relations' import. A
  * directory is walked whole but for `node_modules` and dot-directories. A module under a `generated` directory is a
- * generator's (den's): it is read, never rewritten; its generator writes it again. The rewrite is deterministic: run
- * twice, the second run changes nothing.
+ * generator's (den's): it is read, never rewritten; its generator writes it again. Before the rewrite, each module-local query
+ * start is written out at its calls, each level's relations a module destructures are imported by name, and each call of
+ * qti-pie's ledger on a level is specialized (specialize.ts). After it, `--schema` splits the installation's schema modules
+ * out of the entry modules and what they read (schema-split.ts) and writes the configuration's `grizzle.config.ts`.
  */
 
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { noProject, projectOf } from "#scripts/codemod/project.ts"
 import { type Gap, rewrite } from "#scripts/codemod/rewrite.ts"
+import { splitSchema } from "#scripts/codemod/schema-split.ts"
+import {
+	importRelationsByName,
+	inlineQueryStarts,
+	specializeLevels
+} from "#scripts/codemod/specialize.ts"
 import { nextSurface } from "#scripts/codemod/surface.ts"
 import { treesOf } from "#scripts/codemod/syntax.ts"
 
 const isModule = (path: string): boolean =>
 	(path.endsWith(".ts") || path.endsWith(".tsx")) && !path.endsWith(".d.ts")
+
+/** qti-pie's ledger: the level-generic library a consumer's calls on its level specialize (specialize.ts). */
+const isLedger = (file: string): boolean => file.includes("/qti-pie/packages/ledger/src/")
 
 const modulesUnder = (path: string): ReadonlyArray<string> =>
 	statSync(path).isDirectory()
@@ -40,12 +52,44 @@ type Outcome =
 	| { readonly kind: "generated" }
 	| { readonly kind: "failed"; readonly file: string; readonly cause: string }
 
-const run = (paths: ReadonlyArray<string>, readOnly: ReadonlyArray<string>): void => {
+/** Whether the run splits an installation's schema modules out: its configuration's directory and the modules its levels stand in. */
+type SchemaSplit =
+	| { readonly kind: "none" }
+	| { readonly kind: "split"; readonly configDir: string; readonly entries: ReadonlyArray<string> }
+
+const run = (
+	paths: ReadonlyArray<string>,
+	readOnly: ReadonlyArray<string>,
+	schema: SchemaSplit
+): void => {
 	const files = paths.flatMap((p) => modulesUnder(resolve(p)))
-	const rewritten = new Set(files)
-	const read = readOnly.flatMap((p) => modulesUnder(resolve(p))).filter((f) => !rewritten.has(f))
+	const ported = new Set(files)
+	const read = readOnly.flatMap((p) => modulesUnder(resolve(p))).filter((f) => !ported.has(f))
+	const inlined = inlineQueryStarts(
+		treesOf(files.map((file) => ({ file, text: readFileSync(file, "utf8") }))),
+		ported
+	)
+	for (const [file, text] of inlined) {
+		writeFileSync(file, text)
+	}
+	const relationImports = importRelationsByName(
+		treesOf([...files, ...read].map((file) => ({ file, text: readFileSync(file, "utf8") }))),
+		ported
+	)
+	for (const [file, text] of relationImports) {
+		writeFileSync(file, text)
+	}
+	const specialized = specializeLevels(
+		treesOf([...files, ...read].map((file) => ({ file, text: readFileSync(file, "utf8") }))),
+		ported,
+		isLedger
+	)
+	for (const [file, text] of specialized.texts) {
+		writeFileSync(file, text)
+	}
+	const rewritten = new Set([...files, ...specialized.texts.keys()])
 	const trees = treesOf(
-		[...files, ...read].map((file) => ({ file, text: readFileSync(file, "utf8") }))
+		[...rewritten, ...read].map((file) => ({ file, text: readFileSync(file, "utf8") }))
 	)
 	const project = projectOf(trees)
 	const outcomes = trees.flatMap(({ file, text, tree }): ReadonlyArray<Outcome> => {
@@ -79,7 +123,35 @@ const run = (paths: ReadonlyArray<string>, readOnly: ReadonlyArray<string>): voi
 			writeFileSync(file, rewrite(file, text, tree, nextSurface, noProject).code)
 		}
 	}
-	const gaps = outcomes.flatMap((o) => (o.kind === "rewritten" ? o.gaps : []))
+	const split =
+		schema.kind === "none"
+			? undefined
+			: splitSchema(
+					treesOf(
+						[...rewritten, ...read].map((file) => ({ file, text: readFileSync(file, "utf8") }))
+					),
+					schema.entries,
+					(file) =>
+						!file.includes("/generated/") &&
+						(rewritten.has(file) || !readFileSync(file, "utf8").includes('"@bjornpagen/grizzle"')),
+					schema.configDir
+				)
+	for (const [file, text] of split?.texts ?? []) {
+		writeFileSync(file, text)
+	}
+	if (schema.kind === "split" && split !== undefined) {
+		writeFileSync(
+			join(schema.configDir, "grizzle.config.ts"),
+			`export default {\n\tmodules: [\n${split.modules.map((m) => `\t\t${JSON.stringify(m)}`).join(",\n")}\n\t],\n\tplanAdvice: "off",\n\tinstaller: "bootstrapSuperuser"\n}\n`
+		)
+	}
+	const splitGaps = (split?.gaps ?? []).map((g) => ({
+		file: g.file,
+		line: g.line,
+		construct: "schema.split",
+		awaits: `${g.name}: ${g.cause}`
+	}))
+	const gaps = [...outcomes.flatMap((o) => (o.kind === "rewritten" ? o.gaps : [])), ...splitGaps]
 	const lines = [
 		...outcomes.flatMap((o) =>
 			o.kind === "failed" ? [`${o.file}:1 codemod.failure ${o.cause}`] : []
@@ -102,6 +174,22 @@ const run = (paths: ReadonlyArray<string>, readOnly: ReadonlyArray<string>): voi
 	)
 }
 
+/** The arguments of each section: the paths to rewrite, then `--read`'s, then `--schema`'s. */
 const argv = process.argv.slice(2)
-const split = argv.indexOf("--read")
-run(split < 0 ? argv : argv.slice(0, split), split < 0 ? [] : argv.slice(split + 1))
+const section = (flag: string): ReadonlyArray<string> => {
+	const at = argv.indexOf(flag)
+	if (at < 0) {
+		return []
+	}
+	const next = argv.findIndex((a, i) => i > at && a.startsWith("--"))
+	return argv.slice(at + 1, next < 0 ? argv.length : next)
+}
+const first = argv.findIndex((a) => a.startsWith("--"))
+const [configDir, ...entries] = section("--schema")
+run(
+	first < 0 ? argv : argv.slice(0, first),
+	section("--read"),
+	configDir === undefined
+		? { kind: "none" }
+		: { kind: "split", configDir: resolve(configDir), entries: entries.map((e) => resolve(e)) }
+)
