@@ -30,10 +30,11 @@ public export
 data ObjKind = KSchema | KRole | KMembership | KDomain | KComposite | KTable | KForeignKey | KIndex | KView
              | KFunction | KWriteFunction | KGrant | KRlsEnable | KPolicy
 
+||| A named part of an object: a constraint or check by its name and its printed definition.
 public export
 record StoredPart where
   constructor MkStoredPart
-  name       : String
+  name       : CatalogName
   definition : String
 
 public export
@@ -42,13 +43,13 @@ data StoredFill = FillSupplied | FillGenerated String | FillXact
 public export
 record StoredColumn where
   constructor MkStoredColumn
-  name    : String
+  name    : CatalogName
   type    : String
-  notNull : String
+  notNull : CatalogName
   fill    : StoredFill
 
 public export
-data ConstraintKind = UniqueConstraint | CheckConstraint | RefinementConstraint String   -- its column
+data ConstraintKind = UniqueConstraint | CheckConstraint | RefinementConstraint CatalogName   -- its column
 
 public export
 record StoredConstraint where
@@ -56,16 +57,33 @@ record StoredConstraint where
   kind : ConstraintKind
   part : StoredPart
 
+||| The kinds stored with no parts.
 public export
-data StoredParts : Type where
-  NoParts       : StoredParts
-  TableParts    : (logged : Bool) -> NonEmpty StoredColumn -> (primaryKey : StoredPart) -> List StoredConstraint
-               -> StoredParts
-  DomainParts   : (base : String) -> List StoredPart -> StoredParts
-  FunctionParts : (paramTypes : List String) -> (callers : List String) -> StoredParts
-  ||| A foreign key's columns and the referenced columns, pairwise (a PERIOD key's period last), so a migration can
-  ||| tell which columns a stored foreign key holds.
-  ForeignKeyParts : (cols : List String) -> (targetCols : List String) -> StoredParts
+data Partless : ObjKind -> Type where
+  PartlessSchema     : Partless KSchema
+  PartlessRole       : Partless KRole
+  PartlessMembership : Partless KMembership
+  PartlessComposite  : Partless KComposite
+  PartlessIndex      : Partless KIndex
+  PartlessView       : Partless KView
+  PartlessGrant      : Partless KGrant
+  PartlessRlsEnable  : Partless KRlsEnable
+  PartlessPolicy     : Partless KPolicy
+
+||| What a migration diffs an object of a kind by, the kind's own: a table's persistence, columns, primary key and
+||| constraints; a domain's base and checks; a function's parameter types and callers (a write function's one caller);
+||| a foreign key's column pairs.
+public export
+data StoredParts : ObjKind -> Type where
+  NoParts       : (0 _ : Partless k) -> StoredParts k
+  TableParts    : Persistence -> NonEmpty StoredColumn -> (primaryKey : StoredPart) -> List StoredConstraint
+               -> StoredParts KTable
+  DomainParts   : (base : String) -> List StoredPart -> StoredParts KDomain
+  FunctionParts : (paramTypes : List String) -> (callers : List CatalogName) -> StoredParts KFunction
+  WriteFunctionParts : (paramTypes : List String) -> (caller : CatalogName) -> StoredParts KWriteFunction
+  ||| A foreign key's own and referenced columns, pairwise (a PERIOD key's period last), so a migration can tell which
+  ||| columns a stored foreign key holds.
+  ForeignKeyParts : NonEmpty (CatalogName, CatalogName) -> StoredParts KForeignKey
 
 ||| What an object lives and goes with, stated when it is stored from its typed object (never recovered from its key's
 ||| spelling): itself, or the object it is attached to (a foreign key's, an index's, a policy's or row security's table,
@@ -106,7 +124,7 @@ record StoredObject where
   deps       : List ObjKey
   statements : NonEmpty String
   drop       : String
-  parts      : StoredParts
+  parts      : StoredParts kind
   owner      : StoredOwner
   naming     : StoredNaming
   0 keyMatchesKind : objClass key = kindClass kind
@@ -145,34 +163,42 @@ Eq StoredConstraint where
   a == b = a.kind == b.kind && a.part == b.part
 
 export
-Eq StoredParts where
-  NoParts == NoParts = True
+Eq Persistence where
+  Logged == Logged = True
+  Unlogged == Unlogged = True
+  _ == _ = False
+
+export
+Eq (StoredParts k) where
+  NoParts _ == NoParts _ = True
   TableParts l1 cs1 pk1 ks1 == TableParts l2 cs2 pk2 ks2 =
     l1 == l2 && neToList cs1 == neToList cs2 && pk1 == pk2 && ks1 == ks2
   DomainParts b1 cs1 == DomainParts b2 cs2 = b1 == b2 && cs1 == cs2
   FunctionParts ts1 cs1 == FunctionParts ts2 cs2 = ts1 == ts2 && cs1 == cs2
-  ForeignKeyParts cs1 ts1 == ForeignKeyParts cs2 ts2 = cs1 == cs2 && ts1 == ts2
-  _ == _ = False
+  WriteFunctionParts ts1 c1 == WriteFunctionParts ts2 c2 = ts1 == ts2 && c1 == c2
+  ForeignKeyParts ps1 == ForeignKeyParts ps2 = neToList ps1 == neToList ps2
 
 ||| A foreign key's column pairs, own and referenced, a PERIOD key's period last.
 export
-refPairs : RefShape -> List (SqlIdent, SqlIdent)
-refPairs (PlainRef ps _ _)     = neToList ps
-refPairs (PeriodRef ps p tp _) = ps ++ [(p, tp)]
+refPairs : RefShape -> NonEmpty (SqlIdent, SqlIdent)
+refPairs (PlainRef ps _ _)     = ps
+refPairs (PeriodRef ps p tp _) = case ps of
+  [] => MkNonEmpty (p, tp) []
+  (x :: xs) => MkNonEmpty x (xs ++ [(p, tp)])
 
 -- From an object ----------------------------------------------------------------------------------------------------
 
 storedColumn : ColumnObj -> StoredColumn
-storedColumn (StoredColumn n t nn Supplied) = MkStoredColumn (identText n) (printType t) (identText nn) FillSupplied
+storedColumn (StoredColumn n t nn Supplied) = MkStoredColumn (catalogName n) (printType t) (catalogName nn) FillSupplied
 storedColumn (StoredColumn n t nn (GeneratedStored e)) =
-  MkStoredColumn (identText n) (printType t) (identText nn) (FillGenerated (printExpr e))
-storedColumn (XactColumn n nn) = MkStoredColumn (identText n) "xid8" (identText nn) FillXact
+  MkStoredColumn (catalogName n) (printType t) (catalogName nn) (FillGenerated (printExpr e))
+storedColumn (XactColumn n nn) = MkStoredColumn (catalogName n) "xid8" (catalogName nn) FillXact
 
 storedConstraint : TableConstraint -> StoredConstraint
-storedConstraint c@(UniqueKey n _)            = MkStoredConstraint UniqueConstraint (MkStoredPart (identText n) (printTableConstraint c))
-storedConstraint c@(RowCheck n _)             = MkStoredConstraint CheckConstraint (MkStoredPart (identText n) (printTableConstraint c))
+storedConstraint c@(UniqueKey n _)            = MkStoredConstraint UniqueConstraint (MkStoredPart (catalogName n) (printTableConstraint c))
+storedConstraint c@(RowCheck n _)             = MkStoredConstraint CheckConstraint (MkStoredPart (catalogName n) (printTableConstraint c))
 storedConstraint c@(ColumnCheck n col _ _) =
-  MkStoredConstraint (RefinementConstraint (identText col)) (MkStoredPart (identText n) (printTableConstraint c))
+  MkStoredConstraint (RefinementConstraint (catalogName col)) (MkStoredPart (catalogName n) (printTableConstraint c))
 
 objKind : DbObject lockEv -> ObjKind
 objKind (DbSchema _)         = KSchema
@@ -191,26 +217,27 @@ objKind (DbRlsEnable _)      = KRlsEnable
 objKind (DbRlsPolicy _)      = KPolicy
 objKind (DbPublicRevoke _ _) = KGrant
 
-partsOf : DbObject lockEv -> StoredParts
+partsOf : (o : DbObject lockEv) -> StoredParts (objKind o)
 partsOf (DbDomain d) =
-  DomainParts (printType d.base) (map (\c => MkStoredPart (identText c.name) (printDomainCheck c)) d.checks)
+  DomainParts (printType d.base) (map (\c => MkStoredPart (catalogName c.name) (printDomainCheck c)) d.checks)
 partsOf (DbTable t) =
-  TableParts (case t.persistence of { Logged => True; Unlogged => False }) (neMap storedColumn t.columns)
-    (MkStoredPart (identText (fst t.primaryKey)) (printPrimaryKey t.primaryKey)) (map storedConstraint t.constraints)
-partsOf (DbForeignKey fk) =
-  let pairs = refPairs fk.shape in ForeignKeyParts (map (identText . fst) pairs) (map (identText . snd) pairs)
-partsOf (DbFunction f) = FunctionParts (map (\p => printType p.type) (fnParams f)) (map identText (fnCallers f))
-partsOf (DbWriteFunction w) = FunctionParts (map (\p => printType p.type) (writeSpec w).params) [identText (writeCaller w)]
-partsOf (DbSchema _)         = NoParts
-partsOf (DbRole _)           = NoParts
-partsOf (DbMembership _)     = NoParts
-partsOf (DbComposite _)      = NoParts
-partsOf (DbIndex _)          = NoParts
-partsOf (DbView _)           = NoParts
-partsOf (DbGrant _ _)        = NoParts
-partsOf (DbRlsEnable _)      = NoParts
-partsOf (DbRlsPolicy _)      = NoParts
-partsOf (DbPublicRevoke _ _) = NoParts
+  TableParts t.persistence (neMap storedColumn t.columns)
+    (MkStoredPart (catalogName (fst t.primaryKey)) (printPrimaryKey t.primaryKey)) (map storedConstraint t.constraints)
+partsOf (DbForeignKey fk) = ForeignKeyParts (neMap (\(a, b) => (catalogName a, catalogName b)) (refPairs fk.shape))
+partsOf (DbFunction f) =
+  FunctionParts (map (\p => printType p.type) (fnParams f)) (map catalogName (fnCallers f))
+partsOf (DbWriteFunction w) =
+  WriteFunctionParts (map (\p => printType p.type) (writeSpec w).params) (catalogName (writeCaller w))
+partsOf (DbSchema _)         = NoParts PartlessSchema
+partsOf (DbRole _)           = NoParts PartlessRole
+partsOf (DbMembership _)     = NoParts PartlessMembership
+partsOf (DbComposite _)      = NoParts PartlessComposite
+partsOf (DbIndex _)          = NoParts PartlessIndex
+partsOf (DbView _)           = NoParts PartlessView
+partsOf (DbGrant _ _)        = NoParts PartlessGrant
+partsOf (DbRlsEnable _)      = NoParts PartlessRlsEnable
+partsOf (DbRlsPolicy _)      = NoParts PartlessPolicy
+partsOf (DbPublicRevoke _ _) = NoParts PartlessGrant
 
 -- The object an attached object lives and goes with, from its own typed fields.
 ownerOf : DbObject lockEv -> StoredOwner
@@ -315,9 +342,28 @@ kindText KGrant = "grant"
 kindText KRlsEnable = "rlsEnable"
 kindText KPolicy = "policy"
 
+||| Two kinds, the same one (as a proof, so their parts compare at one kind), or not.
+export
+sameKind : (a, b : ObjKind) -> Lookup (a = b)
+sameKind KSchema KSchema = Found Refl
+sameKind KRole KRole = Found Refl
+sameKind KMembership KMembership = Found Refl
+sameKind KDomain KDomain = Found Refl
+sameKind KComposite KComposite = Found Refl
+sameKind KTable KTable = Found Refl
+sameKind KForeignKey KForeignKey = Found Refl
+sameKind KIndex KIndex = Found Refl
+sameKind KView KView = Found Refl
+sameKind KFunction KFunction = Found Refl
+sameKind KWriteFunction KWriteFunction = Found Refl
+sameKind KGrant KGrant = Found Refl
+sameKind KRlsEnable KRlsEnable = Found Refl
+sameKind KPolicy KPolicy = Found Refl
+sameKind _ _ = Missing
+
 export
 Eq ObjKind where
-  a == b = kindText a == kindText b
+  a == b = isFound (sameKind a b)
 
 export
 Eq StoredOwner where
@@ -335,8 +381,11 @@ Eq StoredNaming where
 ||| and naming.
 export
 Eq StoredObject where
-  a == b = a.key == b.key && a.kind == b.kind && a.deps == b.deps && neToList a.statements == neToList b.statements
-           && a.drop == b.drop && a.parts == b.parts && a.owner == b.owner && a.naming == b.naming
+  (MkStoredObject k1 kd1 ds1 ss1 dr1 ps1 ow1 nm1 _) == (MkStoredObject k2 kd2 ds2 ss2 dr2 ps2 ow2 nm2 _) =
+    case sameKind kd1 kd2 of
+      Found Refl => k1 == k2 && ds1 == ds2 && neToList ss1 == neToList ss2 && dr1 == dr2 && ps1 == ps2 && ow1 == ow2
+                    && nm1 == nm2
+      Missing => False
 
 export
 kindOf : String -> Lookup ObjKind
@@ -362,7 +411,7 @@ keyJson : ObjKey -> Json
 keyJson k = JObject [("class", JString (classText (objClass k))), ("parts", JArray (map JString (keyParts k)))]
 
 partJson : StoredPart -> Json
-partJson p = JObject [("definition", JString p.definition), ("name", JString p.name)]
+partJson p = JObject [("definition", JString p.definition), ("name", JString (catalogText p.name))]
 
 fillJson : StoredFill -> Json
 fillJson FillSupplied      = JObject [("kind", JString "supplied")]
@@ -370,25 +419,33 @@ fillJson (FillGenerated e) = JObject [("expression", JString e), ("kind", JStrin
 fillJson FillXact          = JObject [("kind", JString "xact")]
 
 columnJson : StoredColumn -> Json
-columnJson c = JObject [("fill", fillJson c.fill), ("name", JString c.name), ("notNull", JString c.notNull), ("type", JString c.type)]
+columnJson c = JObject [("fill", fillJson c.fill), ("name", JString (catalogText c.name)), ("notNull", JString (catalogText c.notNull)), ("type", JString c.type)]
 
 constraintJson : StoredConstraint -> Json
 constraintJson (MkStoredConstraint k p) =
-  JObject (("definition", JString p.definition) :: ("name", JString p.name) :: kindMembers k)
+  JObject (("definition", JString p.definition) :: ("name", JString (catalogText p.name)) :: kindMembers k)
   where
     kindMembers : ConstraintKind -> List (String, Json)
     kindMembers UniqueConstraint = [("kind", JString "unique")]
     kindMembers CheckConstraint = [("kind", JString "check")]
-    kindMembers (RefinementConstraint c) = [("column", JString c), ("kind", JString "refinement")]
+    kindMembers (RefinementConstraint c) = [("column", JString (catalogText c)), ("kind", JString "refinement")]
 
-partsJson : StoredParts -> Json
-partsJson NoParts = JObject [("kind", JString "none")]
+functionJson : List String -> List CatalogName -> Json
+functionJson ts cs =
+  JObject [("callers", JArray (map (JString . catalogText) cs)), ("kind", JString "function"), ("paramTypes", JArray (map JString ts))]
+
+partsJson : StoredParts k -> Json
+partsJson (NoParts _) = JObject [("kind", JString "none")]
 partsJson (TableParts l cs pk ks) =
   JObject [ ("columns", JArray (map columnJson (neToList cs))), ("constraints", JArray (map constraintJson ks))
-          , ("kind", JString "table"), ("logged", JBool l), ("primaryKey", partJson pk) ]
+          , ("kind", JString "table"), ("logged", JBool (case l of { Logged => True; Unlogged => False }))
+          , ("primaryKey", partJson pk) ]
 partsJson (DomainParts b cs) = JObject [("base", JString b), ("checks", JArray (map partJson cs)), ("kind", JString "domain")]
-partsJson (FunctionParts ts cs) = JObject [("callers", JArray (map JString cs)), ("kind", JString "function"), ("paramTypes", JArray (map JString ts))]
-partsJson (ForeignKeyParts cs ts) = JObject [("columns", JArray (map JString cs)), ("kind", JString "foreignKey"), ("targetColumns", JArray (map JString ts))]
+partsJson (FunctionParts ts cs) = functionJson ts cs
+partsJson (WriteFunctionParts ts c) = functionJson ts [c]
+partsJson (ForeignKeyParts ps) =
+  JObject [ ("columns", JArray (map (JString . catalogText . fst) (neToList ps))), ("kind", JString "foreignKey")
+          , ("targetColumns", JArray (map (JString . catalogText . snd) (neToList ps))) ]
 
 ownerJson : StoredOwner -> Json
 ownerJson OwnObject = JObject [("kind", JString "own")]

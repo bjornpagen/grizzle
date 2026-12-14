@@ -42,7 +42,7 @@ import Grizzle.Ddl.Print
 schemaObject : UserName -> StoredObject
 schemaObject u =
   let i = spell (UserSchema u) in
-  MkStoredObject (schemaKey i) KSchema [] (MkNonEmpty ("CREATE SCHEMA " ++ identText i) []) ("DROP SCHEMA " ++ identText i) NoParts OwnObject AuthorNamed Refl
+  MkStoredObject (schemaKey i) KSchema [] (MkNonEmpty ("CREATE SCHEMA " ++ identText i) []) ("DROP SCHEMA " ++ identText i) (NoParts PartlessSchema) OwnObject AuthorNamed Refl
 
 contract : String -> Digest
 contract s = sha256 (bytesFromUtf8 ("contract " ++ s))
@@ -192,9 +192,29 @@ keyOrderChecks =
       CatalogOutOfReach => False)
   , ("keys are equal exactly when their stored class tag and parts are", all (\a => all (\b => (a == b) == (stored a == stored b)) keys) keys) ]
 
+-- A stored foreign key's JSON with the given column lists.
+storedFkJson : List String -> List String -> Json
+storedFkJson cs ts =
+  let strs = \xs => JArray (map JString xs)
+      key = \c, ps => JObject [("class", JString c), ("parts", strs ps)] in
+  JObject [ ("deps", JArray [key "typeRel" ["s", "t"], key "typeRel" ["s", "u"]]), ("drop", JString "ALTER TABLE s.t DROP CONSTRAINT f")
+          , ("key", key "constraint" ["s", "t", "f"]), ("kind", JString "foreignKey"), ("naming", JString "author")
+          , ("owner", JObject [("key", key "typeRel" ["s", "t"]), ("kind", JString "ownedBy")])
+          , ("parts", JObject [("columns", strs cs), ("kind", JString "foreignKey"), ("targetColumns", strs ts)])
+          , ("statements", strs ["ALTER TABLE s.t ADD CONSTRAINT f FOREIGN KEY (a) REFERENCES s.u (b)"]) ]
+
+-- A stored foreign key's columns pair exactly: at least one, as many referenced as own.
+partsChecks : List (String, Bool)
+partsChecks =
+  let reads = \j => case readStored [] j of { StoredIs _ => True; StoredUnreadable _ _ => False } in
+  [ ("a foreign key of one column pair reads back", reads (storedFkJson ["a"] ["b"]))
+  , ("a foreign key of no columns is unreadable", not (reads (storedFkJson [] [])))
+  , ("a foreign key of fewer referenced columns is unreadable", not (reads (storedFkJson ["a", "c"] ["b"])))
+  , ("a foreign key of more referenced columns is unreadable", not (reads (storedFkJson ["a"] ["b", "d"]))) ]
+
 runChecks : IO ()
 runChecks = do
-  let all = checks ++ inclusionChecks ++ loginChecks ++ keyOrderChecks
+  let all = checks ++ inclusionChecks ++ loginChecks ++ keyOrderChecks ++ partsChecks
   case filter (\c => not (snd c)) all of
     [] => putStrLn ("grizzle-ddl: every check holds (" ++ show (length all) ++ ")")
     fs => do

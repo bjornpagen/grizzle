@@ -94,10 +94,16 @@ readKey rp v =
       KeyGrant => "a grant key: CONNECT for a login, USAGE on a schema, DELETE on a table, one privilege on one column, or a revoke from PUBLIC"
       _ => "the names of a " ++ classText c ++ " key"))))
 
+-- A name PostgreSQL could hold.
+catalog : List JsonSegment -> Json -> StoredRead CatalogName
+catalog rp v = bind (text rp v) (\t => case readCatalogName t of
+  Found n => StoredIs n
+  Missing => refuse rp "a name of 1 to 63 bytes, NUL-free")
+
 readPart : List JsonSegment -> Json -> StoredRead StoredPart
 readPart rp v =
   bind (exactly rp ["definition", "name"] v) (\ms =>
-  bind (field rp ms "definition" text) (\d => bind (field rp ms "name" text) (\n => StoredIs (MkStoredPart n d))))
+  bind (field rp ms "definition" text) (\d => bind (field rp ms "name" catalog) (\n => StoredIs (MkStoredPart n d))))
 
 readFill : List JsonSegment -> Json -> StoredRead StoredFill
 readFill rp v@(JObject ms) = case member "kind" ms of
@@ -111,8 +117,11 @@ readFill rp _ = refuse rp "an object"
 readColumn : List JsonSegment -> Json -> StoredRead StoredColumn
 readColumn rp v =
   bind (exactly rp ["fill", "name", "notNull", "type"] v) (\ms =>
-  bind (field rp ms "fill" readFill) (\f => bind (field rp ms "name" text) (\n =>
-  bind (field rp ms "notNull" text) (\nn => bind (field rp ms "type" text) (\t => StoredIs (MkStoredColumn n t nn f))))))
+  bind (field rp ms "fill" readFill) (\f => bind (field rp ms "name" catalog) (\n =>
+  bind (field rp ms "notNull" catalog) (\nn => bind (field rp ms "type" text) (\t => case (f, t) of
+    (FillXact, "xid8") => StoredIs (MkStoredColumn n t nn f)
+    (FillXact, _) => refuse (AtKey "type" :: rp) "xid8, a transaction column's type"
+    _ => StoredIs (MkStoredColumn n t nn f))))))
 
 readConstraint : List JsonSegment -> Json -> StoredRead StoredConstraint
 readConstraint rp v@(JObject ms) = case member "kind" ms of
@@ -120,12 +129,12 @@ readConstraint rp v@(JObject ms) = case member "kind" ms of
   Found (JString "check")  => plain CheckConstraint
   Found (JString "refinement") =>
     bind (exactly rp ["column", "definition", "kind", "name"] v) (\ms' =>
-    bind (field rp ms' "column" text) (\c => part ms' (RefinementConstraint c)))
+    bind (field rp ms' "column" catalog) (\c => part ms' (RefinementConstraint c)))
   _ => refuse (AtKey "kind" :: rp) "\"unique\", \"check\" or \"refinement\""
   where
     part : Members -> ConstraintKind -> StoredRead StoredConstraint
     part ms' k = bind (field rp ms' "definition" text) (\d =>
-                 bind (field rp ms' "name" text) (\n => StoredIs (MkStoredConstraint k (MkStoredPart n d))))
+                 bind (field rp ms' "name" catalog) (\n => StoredIs (MkStoredConstraint k (MkStoredPart n d))))
     plain : ConstraintKind -> StoredRead StoredConstraint
     plain k = bind (exactly rp ["definition", "kind", "name"] v) (\ms' => part ms' k)
 readConstraint rp _ = refuse rp "an object"
@@ -142,29 +151,65 @@ readNaming _ (JString "author") = StoredIs AuthorNamed
 readNaming _ (JString "content") = StoredIs ContentNamed
 readNaming rp _ = refuse rp "\"author\" or \"content\""
 
-readParts : List JsonSegment -> Json -> StoredRead StoredParts
-readParts rp v@(JObject ms) = case member "kind" ms of
-  Found (JString "none") => bind (exactly rp ["kind"] v) (\_ => StoredIs NoParts)
-  Found (JString "table") =>
-    bind (exactly rp ["columns", "constraints", "kind", "logged", "primaryKey"] v) (\ms' =>
-    bind (field rp ms' "columns" (elements readColumn)) (\cs =>
-    bind (nonEmpty (AtKey "columns" :: rp) "column" cs) (\cs1 =>
-    bind (field rp ms' "constraints" (elements readConstraint)) (\ks =>
-    bind (field rp ms' "logged" bool) (\l =>
-    bind (field rp ms' "primaryKey" readPart) (\pk => StoredIs (TableParts l cs1 pk ks)))))))
-  Found (JString "domain") =>
-    bind (exactly rp ["base", "checks", "kind"] v) (\ms' =>
-    bind (field rp ms' "base" text) (\b => bind (field rp ms' "checks" (elements readPart)) (StoredIs . DomainParts b)))
-  Found (JString "function") =>
-    bind (exactly rp ["callers", "kind", "paramTypes"] v) (\ms' =>
-    bind (field rp ms' "callers" (elements text)) (\cs =>
-    bind (field rp ms' "paramTypes" (elements text)) (\ts => StoredIs (FunctionParts ts cs))))
-  Found (JString "foreignKey") =>
-    bind (exactly rp ["columns", "kind", "targetColumns"] v) (\ms' =>
-    bind (field rp ms' "columns" (elements text)) (\cs =>
-    bind (field rp ms' "targetColumns" (elements text)) (\ts => StoredIs (ForeignKeyParts cs ts))))
-  _ => refuse (AtKey "kind" :: rp) "\"none\", \"table\", \"domain\", \"function\" or \"foreignKey\""
-readParts rp _ = refuse rp "an object"
+-- The two column lists of a foreign key, pairwise: equally long and not empty.
+pairsOf : List JsonSegment -> List CatalogName -> List CatalogName -> StoredRead (NonEmpty (CatalogName, CatalogName))
+pairsOf rp (c :: cs) (t :: ts) =
+  if length cs == length ts then StoredIs (MkNonEmpty (c, t) (zip cs ts))
+    else refuse (AtKey "targetColumns" :: rp) "as many referenced columns as columns"
+pairsOf rp _ _ = refuse (AtKey "columns" :: rp) "at least one column, and as many referenced columns"
+
+readNone : (0 _ : Partless k) -> List JsonSegment -> Json -> StoredRead (StoredParts k)
+readNone p rp v = bind (exactly rp ["kind"] v) (\ms =>
+  case member "kind" ms of
+    Found (JString "none") => StoredIs (NoParts p)
+    _ => refuse (AtKey "kind" :: rp) "\"none\": this kind is stored with no parts")
+
+readParts : (k : ObjKind) -> List JsonSegment -> Json -> StoredRead (StoredParts k)
+readParts KTable rp v = bind (exactly rp ["columns", "constraints", "kind", "logged", "primaryKey"] v) (\ms =>
+  case member "kind" ms of
+    Found (JString "table") =>
+      bind (field rp ms "columns" (elements readColumn)) (\cs =>
+      bind (nonEmpty (AtKey "columns" :: rp) "column" cs) (\cs1 =>
+      bind (field rp ms "constraints" (elements readConstraint)) (\ks =>
+      bind (field rp ms "logged" bool) (\l =>
+      bind (field rp ms "primaryKey" readPart) (\pk =>
+        StoredIs (TableParts (if l then Logged else Unlogged) cs1 pk ks))))))
+    _ => refuse (AtKey "kind" :: rp) "\"table\", a table's parts")
+readParts KDomain rp v = bind (exactly rp ["base", "checks", "kind"] v) (\ms =>
+  case member "kind" ms of
+    Found (JString "domain") =>
+      bind (field rp ms "base" text) (\b => bind (field rp ms "checks" (elements readPart)) (StoredIs . DomainParts b))
+    _ => refuse (AtKey "kind" :: rp) "\"domain\", a domain's parts")
+readParts KFunction rp v = bind (exactly rp ["callers", "kind", "paramTypes"] v) (\ms =>
+  case member "kind" ms of
+    Found (JString "function") =>
+      bind (field rp ms "callers" (elements catalog)) (\cs =>
+      bind (field rp ms "paramTypes" (elements text)) (\ts => StoredIs (FunctionParts ts cs)))
+    _ => refuse (AtKey "kind" :: rp) "\"function\", a function's parts")
+readParts KWriteFunction rp v = bind (exactly rp ["callers", "kind", "paramTypes"] v) (\ms =>
+  case member "kind" ms of
+    Found (JString "function") =>
+      bind (field rp ms "callers" (elements catalog)) (\cs =>
+      bind (field rp ms "paramTypes" (elements text)) (\ts => case cs of
+        [c] => StoredIs (WriteFunctionParts ts c)
+        _ => refuse (AtKey "callers" :: rp) "a write function's one caller"))
+    _ => refuse (AtKey "kind" :: rp) "\"function\", a write function's parts")
+readParts KForeignKey rp v = bind (exactly rp ["columns", "kind", "targetColumns"] v) (\ms =>
+  case member "kind" ms of
+    Found (JString "foreignKey") =>
+      bind (field rp ms "columns" (elements catalog)) (\cs =>
+      bind (field rp ms "targetColumns" (elements catalog)) (\ts =>
+      bind (pairsOf rp cs ts) (StoredIs . ForeignKeyParts)))
+    _ => refuse (AtKey "kind" :: rp) "\"foreignKey\", a foreign key's parts")
+readParts KSchema rp v = readNone PartlessSchema rp v
+readParts KRole rp v = readNone PartlessRole rp v
+readParts KMembership rp v = readNone PartlessMembership rp v
+readParts KComposite rp v = readNone PartlessComposite rp v
+readParts KIndex rp v = readNone PartlessIndex rp v
+readParts KView rp v = readNone PartlessView rp v
+readParts KGrant rp v = readNone PartlessGrant rp v
+readParts KRlsEnable rp v = readNone PartlessRlsEnable rp v
+readParts KPolicy rp v = readNone PartlessPolicy rp v
 
 -- A grant's stored drop revokes exactly what its key grants: a column key's drop is a one-column REVOKE, so no stored
 -- drop can revoke a privilege on the whole table (which would cascade over every column grant). A CONNECT grant's
@@ -215,7 +260,7 @@ readStored p v =
   bind (field rp ms "kind" (lookupText kindOf "an object kind")) (\kd =>
   bind (field rp ms "naming" readNaming) (\nm =>
   bind (field rp ms "owner" readOwner) (\ow =>
-  bind (field rp ms "parts" readParts) (\ps =>
+  bind (field rp ms "parts" (readParts kd)) (\ps =>
   bind (field rp ms "statements" (elements text)) (\ss =>
   bind (nonEmpty (AtKey "statements" :: rp) "statement" ss) (\ss1 => case ofClass (kindClass kd) k of
     { Found prf => checkGrant rp (MkStoredObject k kd ds ss1 dr ps ow nm prf)

@@ -135,52 +135,40 @@ public export
 on : QualIdent -> List (LockSubject, ObjKey)
 on t = [(Target, typeRelKey t)]
 
-||| A foreign key as the plan knows it live: its constraint's key, its table and columns, the table and columns it
-||| references (`AnyColumn` where a stored one does not state them: fail closed).
-public export
-data FkColumns = These (List String) | AnyColumn
-
+||| A foreign key as the plan knows it live: its constraint's key, its table, the table it references, and its
+||| columns paired with the referenced ones (every foreign key states at least one pair, stored or added).
 public export
 record LiveFk where
   constructor MkLiveFk
-  key        : ObjKey
-  own        : ObjKey
-  ownCols    : FkColumns
-  target     : ObjKey
-  targetCols : FkColumns
+  key    : ObjKey
+  own    : ObjKey
+  target : ObjKey
+  pairs  : NonEmpty (CatalogName, CatalogName)
 
 ||| A stored foreign key's live form (none for an object of another kind). Its table is its key's own; its referenced table the
 ||| other relation it depends on, whatever order its dependencies are stored in, itself when it references its own
 ||| table; more than one candidate gives one live form each (fail closed).
 public export
 storedFk : StoredObject -> List LiveFk
-storedFk s@(MkStoredObject k KForeignKey _ _ _ _ _ _ prf) =
+storedFk (MkStoredObject k KForeignKey deps _ _ (ForeignKeyParts ps) _ _ prf) =
   let own = TypeRelKey (constraintTable k prf)
-      (cs, ts) = case s.parts of
-                   ForeignKeyParts cs ts => (These cs, These ts)
-                   _                     => (AnyColumn, AnyColumn)
-      targets = case filter (\d => isRelation d && d /= own) s.deps of
+      targets = case filter (\d => isRelation d && d /= own) deps of
                   [] => [own]
                   ds => ds in
-  map (\t => MkLiveFk k own cs t ts) targets
+  map (\t => MkLiveFk k own t ps) targets
 storedFk _ = []
 
 public export
 addedFk : ForeignKeyObj -> LiveFk
 addedFk fk =
-  MkLiveFk (ConstraintKey (catalogQual fk.table) (catalogName fk.name)) (typeRelKey fk.table)
-    (These (map (identText . fst) (refPairs fk.shape))) (typeRelKey fk.target)
-    (These (map (identText . snd) (refPairs fk.shape)))
-
-public export
-hasColumn : String -> FkColumns -> Bool
-hasColumn c (These cs) = any (== c) cs
-hasColumn _ AnyColumn  = True
+  MkLiveFk (ConstraintKey (catalogQual fk.table) (catalogName fk.name)) (typeRelKey fk.table) (typeRelKey fk.target)
+    (neMap (\(a, b) => (catalogName a, catalogName b)) (refPairs fk.shape))
 
 ||| Whether a live foreign key has column `c` of table `t`, on its own side or the side it references.
 public export
-holdsColumn : ObjKey -> String -> LiveFk -> Bool
-holdsColumn t c fk = (fk.own == t && hasColumn c fk.ownCols) || (fk.target == t && hasColumn c fk.targetCols)
+holdsColumn : ObjKey -> CatalogName -> LiveFk -> Bool
+holdsColumn t c fk =
+  (fk.own == t && any (\p => fst p == c) (neToList fk.pairs)) || (fk.target == t && any (\p => snd p == c) (neToList fk.pairs))
 
 ||| The tables a NOT VALID constraint's ADD and VALIDATE lock: its table, and a foreign key's referenced table.
 public export
@@ -317,7 +305,7 @@ established p (AddKeyUsingIndex t _ _ ix) =
        && not (any (\nn => fst nn == typeRelKey t) p.notNullsOpen)
      then [ValidUniqueIndexOnNotNullColumns] else []
 established p (DropColumn t c _) =
-  if unreshaped p t && not (any (holdsColumn (typeRelKey t) (identText c)) p.liveFks) then [NoForeignKeyOnColumn] else []
+  if unreshaped p t && not (any (holdsColumn (typeRelKey t) (catalogName c)) p.liveFks) then [NoForeignKeyOnColumn] else []
 established _ _ = []
 
 ||| The tables a change's locks fall on that the plan's state names: a dropped table's foreign keys' referenced tables.

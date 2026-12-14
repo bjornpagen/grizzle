@@ -307,11 +307,9 @@ relationUses olds news oldCs newCs rs =
                                then Applied r else Unmatched r
                other => other) local
 
-columnsOf : Lookup StoredObject -> Lookup (List String)
-columnsOf (Found o) = case o.parts of
-  TableParts _ cs _ _ => Found (map (\c => c.name) (neToList cs))
-  _ => Missing
-columnsOf Missing = Missing
+columnsOf : Lookup StoredObject -> Lookup (List CatalogName)
+columnsOf (Found (MkStoredObject _ KTable _ _ _ (TableParts _ cs _ _) _ _ _)) = Found (map (\c => c.name) (neToList cs))
+columnsOf _ = Missing
 
 columnUses : TotalMap ObjKey StoredObject -> TotalMap ObjKey StoredObject -> List RelationRename
           -> List ColumnRename -> List (BindingUse ColumnRename)
@@ -327,8 +325,8 @@ columnUses olds news rels cs =
                       Missing => c.table in
     case (columnsOf (lookupMap (typeRelKey prevTable) olds), columnsOf (lookupMap (typeRelKey c.table) news)) of
       (Found old, Found new) =>
-        let f = identText c.fromColumn
-            t = identText c.toColumn in
+        let f = catalogName c.fromColumn
+            t = catalogName c.toColumn in
         if any (== f) old && not (any (== t) old) && any (== t) new && not (any (== f) new)
            then Applied c else Unmatched c
       _ => Unmatched c) cs
