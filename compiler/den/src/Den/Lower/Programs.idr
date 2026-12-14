@@ -31,6 +31,7 @@ import Den.Flow
 import Den.Check
 import Den.Lower.Names
 import Den.Lower.Schema
+import Den.Lower.Admit
 
 %default total
 
@@ -45,7 +46,7 @@ pHow = word "how"
 pDelay = word "delay"
 pHolder = word "holder"
 
-aRoot, aTask, aAttempt, aDue, aNext, aUntil, aAt, aHow, aOutcome, aHolder : Name
+aRoot, aTask, aAttempt, aDue, aNext, aUntil, aAt, aHow, aOutcome, aHolder, aKind, aSeat, aTurn, aVerdict : Name
 aRoot = word "root"
 aTask = word "task"
 aAttempt = word "attempt"
@@ -56,6 +57,10 @@ aAt = word "at"
 aHow = word "how"
 aOutcome = word "outcome"
 aHolder = word "holder"
+aKind = word "kind"
+aSeat = word "seat"
+aTurn = word "turn"
+aVerdict = word "verdict"
 
 now : ExprDesc
 now = ExprTransactionTime
@@ -184,16 +189,40 @@ holds, passed : ExprDesc
 holds = cmp CompareGe (own aUntil) now
 passed = cmp CompareLt (own aUntil) now
 
-||| A result's end: AttemptEnd(outcome) and Result(outcome) under the holder's lease. The Result is guarded by its own
-||| absence alone; if the attempt was already ended otherwise, its ResultOfEnd is the expected conflict AlreadyEnded.
-resultProgram : FlowNames -> DenProgram -> How -> UpdateProgramDesc
-resultProgram ns p h =
+||| The release of an exclusive root's turn by its finish's result: TurnEnd(admitted) of the turn the root holds, under
+||| the result's own guards (the holder's live lease, no Result), only for a task of a finish of an exclusive kind.
+||| A flow with no line releases nothing.
+release : FlowNames -> List Name -> List ChangeDesc
+release ns [] = []
+release ns (k :: ks) =
+  [MkChange ChangeInsert (ns.relation RTurnEnd) (TuplesExpr (RelRules (one (MkRule
+    [atom ns RClaim heldAttempt, atom ns RTask theTask, atom ns RTurn [bind aRoot (param pRoot)]]
+    [ holds, unresulted ns
+    , ExprIn (ExprAttribute 1 aKind) (neMap (\n => ValueTyped (TypeEnum (ns.enumeration ETaskKind) SubsetEvery) n.text)
+        (MkNonEmpty k ks))
+    , absent ns RTurnEnd [bind aSeat (ExprAttribute 2 aSeat), bind aTurn (ExprAttribute 2 aTurn)] ]
+    (MkNonEmpty (col aSeat (ExprAttribute 2 aSeat))
+      [ col aTurn (ExprAttribute 2 aTurn), col aRoot (param pRoot)
+      , col aVerdict (ExprLiteral (verdictValue ns Admitted)) ]))))) []]
+
+||| The task kinds that are the finish of an exclusive root kind of `f`.
+exclusiveFinishes : Flow -> Line -> List Name
+exclusiveFinishes f NoLine = []
+exclusiveFinishes f (Lined ks) =
+  map (\r => r.finish.kind) (filter (\r => elem r.name (map fst (neToList ks))) (neToList f.roots))
+
+||| A result's end: AttemptEnd(outcome) and Result(outcome) under the holder's lease, and, for an exclusive root's
+||| finish, the release of its turn. The Result is guarded by its own absence alone; if the attempt was already ended
+||| otherwise, its ResultOfEnd is the expected conflict AlreadyEnded.
+resultProgram : FlowNames -> List Name -> DenProgram -> How -> UpdateProgramDesc
+resultProgram ns finishes p h =
   let outcome = ExprLiteral (howValue ns h)
       result = MkRule [atom ns RClaim heldAttempt] [holds, unresulted ns]
                  (MkNonEmpty (col aRoot (param pRoot))
                    [col aTask (param pTask), col aAttempt (param pAttempt), col aOutcome outcome]) in
   MkUpdateProgram (ns.program p) ModeCall (paramsOf ByHolder)
-    (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds outcome))) [insert ns RResult (one result)])
+    (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds outcome)))
+      (insert ns RResult (one result) :: release ns finishes))
     [endedBack ns]
     [MkExpected (ns.constraint CResultOfEnd) alreadyEnded]
 
@@ -225,11 +254,12 @@ lapseProgram ns = requeueing ns PLapse ByAnyone [] passed (ExprLiteral (howValue
 
 ||| Every attempt program of a flow's module, each by the program it is.
 export
-attemptPrograms : DenModule f -> NonEmpty (DenProgram, UpdateProgramDesc)
-attemptPrograms m =
-  let ns = moduleNames m in
+attemptPrograms : (f : Flow) -> DenModule f -> NonEmpty (DenProgram, UpdateProgramDesc)
+attemptPrograms f m =
+  let ns = moduleNames m
+      finishes = exclusiveFinishes f (moduleLine m) in
   MkNonEmpty (PClaim, claimProgram ns)
-    [ (PCommit, resultProgram ns PCommit Done_), (PFail, resultProgram ns PFail Failed_)
+    [ (PCommit, resultProgram ns finishes PCommit Done_), (PFail, resultProgram ns finishes PFail Failed_)
     , (PRequeue, requeueProgram ns), (PLapse, lapseProgram ns) ]
 
 -- lowerFlows ---------------------------------------------------------------------------------------------------------
@@ -284,9 +314,10 @@ flowPaths d = schemaPaths 0 (neToList d.schemas)
     schemaPaths _ [] = []
     schemaPaths i (s :: ss) = flowsOf i 0 s.flows ++ schemaPaths (S i) ss
 
-||| The flows of an installation, checked (Den.Check) and each lowered to its attempts' module, then refused as a
-||| whole: slice 1 lowers attempts alone, and a flow is never compiled without the admission, spawns and payloads that
-||| reach its tasks (a typed NotImplemented at the flow's node, never a partial flow). A description holding no flow
+||| The flows of an installation, checked (Den.Check) and each lowered to its module, its root programs and its attempt
+||| programs, then refused as a whole: slice 1b lowers admission and attempts alone, and a flow is never compiled
+||| without the spawns, payloads, seats and pauses that reach its tasks (a typed NotImplemented at the flow's node,
+||| never a partial flow). A description holding no flow
 ||| passes unchanged.
 export
 lowerFlows : SemanticDesc -> Outcome Expanded
@@ -298,6 +329,6 @@ lowerFlows d = case flowPaths d of
     lowered [] = Done (MkExpanded d (MkOrigin []) [])
     lowered ((at, c) :: rest) = lowerAttempts at c `andThen` \_ =>
       both (Refused (one (MkRefusal (InDescription at)
-              (NotImplemented ("den flow " ++ c.flow.stem.text ++ "'s admission, spawns and payloads")))))
+              (NotImplemented ("den flow " ++ c.flow.stem.text ++ "'s spawns, payloads, seats and pauses")))))
            (lowered rest)
       `andThen` \(e, _) => Done e
