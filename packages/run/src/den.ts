@@ -415,9 +415,9 @@ export const drain = <
 		return { passes, worked }
 	})
 
-/** A wake of a flow: a hint that it may have work at the UTC minute `minuteMillis`, its schedules' tick included. */
-export interface Wake {
-	readonly flow: string
+/** A wake: a hint that the flow named `flow` may have work at the UTC minute `minuteMillis` (its schedules included). */
+export interface Wake<F extends string> {
+	readonly flow: F
 	readonly minuteMillis: number
 }
 
@@ -428,10 +428,11 @@ export interface Woken {
 }
 
 /**
- * One wake's work, what a host's queue consumer or cron hook calls on delivery: the flow's schedules ticked for the
- * wake's minute, then a drain (housekeeping and every kind's due work) until nothing is due. A wake is a hint: what runs
- * is what the database holds due, so a lost wake delays work until the next and a duplicate one finds nothing more to
- * do (a schedule's request of a key already requested is den's identical replay; a claim is the task's once).
+ * One wake's work for `flow` at the UTC minute `minuteMillis`, what a host's queue consumer or cron hook calls for a
+ * wake of this flow (the wake's flow chooses the flow, so a wake runs no other): the flow's schedules ticked for that
+ * minute, then a drain (housekeeping and every kind's due work) until nothing is due. A wake is a hint: what runs is
+ * what the database holds due, so a lost wake delays work until the next and a duplicate one finds nothing more to do
+ * (a schedule's request of a key already requested is den's identical replay; a claim is the task's once).
  */
 export const wake = <
 	R extends string,
@@ -442,12 +443,12 @@ export const wake = <
 	flow: Flow<R, Kinds, Env>,
 	bound: ReadonlyArray<Worker<R, Env, S>>,
 	who: Principal<R>,
-	woken: Wake,
+	minuteMillis: number,
 	limit: number,
 	callMillis: number
 ): Effect.Effect<Woken, WriteError<RefusalKeys>, Exclude<Env, Deadline> | S> =>
 	Effect.gen(function* () {
-		const requested = yield* tick(flow.schedules, who, woken.minuteMillis, callMillis)
+		const requested = yield* tick(flow.schedules, who, minuteMillis, callMillis)
 		const drained = yield* drain(flow, bound, who, limit, callMillis)
 		return { requested, drained }
 	})
@@ -455,23 +456,28 @@ export const wake = <
 /** The UTC minute starting at or before `millis`. */
 export const minuteOf = (millis: number): number => millis - (millis % 60_000)
 
+/** Each flow's wake, by its name: a wake of a flow is served by that flow's alone. */
+export type Serves<F extends string, A, E, R> = {
+	readonly [K in F]: (minuteMillis: number) => Effect.Effect<A, E, R>
+}
+
 /**
- * The in-process wake, for tests and scripts (v1's `inProcess` transport): every wake rung is delivered at once, in
- * order, through `deliver`, until none is left. A host instead rings its queue (Vercel Queues, a cron hook) and delivers
- * each wake to `wake` on whichever instance consumes it.
+ * The in-process wake, for tests and scripts (v1's `inProcess` transport): every wake rung is delivered, in order, to
+ * its own flow's serve, until none is left. A host instead rings its queue (den-queue.ts) and its consumer delivers
+ * each wake the same way on whichever instance consumes it.
  */
-export const inProcess = <E, Rq>(deliver: (w: Wake) => Effect.Effect<Woken, E, Rq>) => {
-	const rung: Array<Wake> = []
+export const inProcess = <F extends string, A, E, R>(serves: Serves<F, A, E, R>) => {
+	const rung: Array<Wake<F>> = []
 	return {
-		ring: (w: Wake): Effect.Effect<void> => Effect.sync(() => void rung.push(w)),
+		ring: (w: Wake<F>): Effect.Effect<void> => Effect.sync(() => void rung.push(w)),
 		deliverAll: Effect.gen(function* () {
-			const woken: Array<Woken> = []
+			const served: Array<A> = []
 			while (rung.length > 0) {
 				const batch = rung.splice(0)
-				const delivered = yield* Effect.forEach(batch, deliver)
-				woken.push(...delivered)
+				const delivered = yield* Effect.forEach(batch, (w) => serves[w.flow](w.minuteMillis))
+				served.push(...delivered)
 			}
-			return woken
+			return served
 		})
 	}
 }

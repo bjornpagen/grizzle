@@ -332,7 +332,9 @@ export const drainRunsEachTaskOnce = (tasks: (typeof drainSizes)[number]) =>
 					})
 			}
 		})
-		const bell = den.inProcess((w: den.Wake) => den.wake(flow, bound, who, w, 10, 1000))
+		const bell = den.inProcess({
+			Flow: (minuteMillis: number) => den.wake(flow, bound, who, minuteMillis, 10, 1000)
+		})
 		yield* bell.ring({ flow: "Flow", minuteMillis: 0 })
 		yield* bell.ring({ flow: "Flow", minuteMillis: 0 })
 		const woken = yield* bell.deliverAll
