@@ -358,7 +358,7 @@ commitProgram at ns f app inputs end output ix arm =
           ArmOf t a => if fld /= t.field
             then refuseAt ("den edge " ++ e.name.text ++ "'s spawn by arm of " ++ fld.text ++ ", not the output's tagged field")
             else Done (concatMap (\(MkArmSpawn tag bss) => if tag == armTag a
-                         then map (\bs => ([], [], map (\b => (b.field, armTerm 2 b.value)) bs)) bss else [])
+                         then map (\bs => ([], [], map (\b => (b.field, armTerm 2 b.value)) bs)) (neToList bss) else [])
                        (neToList armSpawns))
 
     edgeRows : Site -> ExprDesc -> Edge f.sigs -> Outcome Rows

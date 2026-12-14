@@ -62,7 +62,8 @@ data DenRefusal : Type where
   ||| A projection reaching outside its context: an output where there is none, an element outside an `Each`, a field
   ||| the context does not hold, or a leaf of the description's expressions den's projections do not have.
   DBadProjection    : (where_ : Name) -> (what : String) -> DenRefusal
-  ||| A `byArm` spawn over no tagged output field, or naming a tag the field does not have.
+  ||| A `byArm` spawn over no tagged output field, naming a tag the field does not have, or listing an arm that spawns
+  ||| nothing (an arm that spawns nothing is left unlisted).
   DBadArm           : (where_ : Name) -> (field : Name) -> DenRefusal
   ||| An awaited key field bound to no flat input field, or one input field keying two awaited fields.
   DBadAwait         : (task : Name) -> (relation : Name) -> DenRefusal
@@ -417,7 +418,9 @@ mutual
     Missing => refuse (DBadArm e field)
     Found arm => do
       bss <- readArmOnes e t (MkContext e (fieldNames i) (fieldNames o) (map (.name) arm.attributes)) spawns
-      Right (MkArmSpawn tag bss)
+      case bss of
+        [] => refuse (DBadArm e field)
+        (b :: bs) => Right (MkArmSpawn tag (MkNonEmpty b bs))
 
   readArmOnes : Name -> Name -> Context True ArmElement -> List SpawnDesc -> Check (List (List (Bind True ArmElement)))
   readArmOnes _ _ _ [] = Right []

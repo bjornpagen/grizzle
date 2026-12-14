@@ -390,8 +390,9 @@ mutual
   ||| The spawns of one arm of a tagged output field.
   public export
   data ArmSpawns : Type where
-    ||| Each spawn of the edge's target this arm makes, its binds reaching the arm's attributes.
-    MkArmSpawn : (tag : Name) -> List (List (Bind True ArmElement)) -> ArmSpawns
+    ||| Each spawn of the edge's target this arm makes, at least one (an arm that spawns nothing is not listed), its
+    ||| binds reaching the arm's attributes.
+    MkArmSpawn : (tag : Name) -> NonEmpty (List (Bind True ArmElement)) -> ArmSpawns
 
 ||| A spawn edge, held by the node it leaves (a task kind, or a child group kind: its finish's output), to one task or
 ||| child group kind, in the group its source lives in. A node that fails spawns nothing; an edge spawns something.

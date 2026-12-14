@@ -23,10 +23,21 @@ import Grizzle.Desc.Decode
 import Grizzle.Desc.Encode
 import Grizzle.Check.Installation
 
+import Den.Flow
 import Den.Lower.Programs
 import Grizzle.Desc.History
 
 %default total
+
+-- Control: an arm of a by-arm spawn that spawns its edge's target once, binding nothing.
+armSpawnsOnce : ArmSpawns
+armSpawnsOnce = MkArmSpawn (MkName "Done" Refl) (MkNonEmpty [] [])
+
+-- bug B21 (control armSpawnsOnce): Den.Check admitted a by-arm spawn whose listed arms spawn nothing (R11's census,
+-- b18-den-check #11.3), an edge that spawns nothing at its commit: a listed arm spawns at least once.
+failing "Mismatch between: List ?a and NonEmpty"
+  armSpawnsNothing : ArmSpawns
+  armSpawnsNothing = MkArmSpawn (MkName "Done" Refl) []
 
 ||| A case: its fixture, its golden directory, and the generated module's name.
 record Case where
