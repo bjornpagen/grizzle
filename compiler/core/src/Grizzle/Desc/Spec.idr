@@ -499,8 +499,8 @@ attributeOnly : {a : Type} -> (s : String) -> {auto 0 ok : isWireName s = True} 
 attributeOnly s f = arm s (member "attribute" nameS $ kind none) (\[n] => f n)
 
 public export
-exprAttributeA : ArmSpec Inner ExprDesc [Nat, Name]
-exprAttributeA = arm "attribute" (member "atom" (SLeaf LNat) $ member "attribute" nameS $ kind none)
+exprAttributeA : ArmSpec Inner ExprDesc [SafeNat, Name]
+exprAttributeA = arm "attribute" (member "atom" (SLeaf LSafeNat) $ member "attribute" nameS $ kind none)
   (\[a, n] => ExprAttribute a n)
 
 public export
@@ -800,7 +800,7 @@ KnotArms KPattern = [[PatternFlags, String]]
 KnotArms KAttribute = [[Name, TypeDesc]]
 KnotArms KValue = [[String], [IntegerText], [DecimalText], [Bool], [String, TypeDesc]]
 KnotArms KExpr =
-  [ [Nat, Name], [Name], [Name], [Name, Name], [], [Name], [Name], [Name], [Name], [], [Name], [], [ValueDesc]
+  [ [SafeNat, Name], [Name], [Name], [Name, Name], [], [Name], [Name], [Name], [Name], [], [Name], [], [ValueDesc]
   , [List ExprDesc, ComputeFn], [ExprDesc, CompareOp, ExprDesc], [NonEmpty ExprDesc], [NonEmpty ExprDesc], [ExprDesc]
   , [ExprDesc, ExprDesc, ExprDesc], [ExprDesc, ExprDesc, ExprDesc], [ExprDesc, NonEmpty ValueDesc], [ExprDesc, TypeDesc]
   , [List BindingDesc, SourceDesc], [List BindingDesc, SourceDesc], [List ArgumentDesc, Name]
@@ -990,7 +990,7 @@ mutual
 
   public export
   encodeExpr : ExprDesc -> Json
-  encodeExpr (ExprAttribute a n) = armNode exprAttributeA [encodeIn (SLeaf LNat) a, encodeIn nameS n]
+  encodeExpr (ExprAttribute a n) = armNode exprAttributeA [encodeIn (SLeaf LSafeNat) a, encodeIn nameS n]
   encodeExpr (ExprOuter n) = armNode exprOuterA [encodeIn nameS n]
   encodeExpr (ExprParam n) = armNode exprParamA [encodeIn nameS n]
   encodeExpr (ExprClaim c a) = armNode exprClaimA [encodeIn nameS a, encodeIn nameS c]

@@ -62,8 +62,8 @@ requestRoot : Request s -> ExprDesc
 requestRoot q = root q.heading
   where
     root : (h : RequestHeading) -> ExprDesc
-    root (GivenHeading _) = attrOf (Composed SGivenRequest) 0 ColRoot
-    root (DerivedHeading _) = attrOf (Composed SDerivedRequest) 0 ColRoot
+    root (GivenHeading _) = attrOf (Composed SGivenRequest) (safeNat 0) ColRoot
+    root (DerivedHeading _) = attrOf (Composed SDerivedRequest) (safeNat 0) ColRoot
 
 refuse : JsonPath -> String -> Outcome a
 refuse at what = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented what)) [])
@@ -111,7 +111,7 @@ requestProgram : FlowNames -> (program : Name) -> (relation : Name) -> RootKind 
 requestProgram ns p rel r h =
   let kind = MkProjected (colName ColKind) (HeadTerm (ExprLiteral (ValueTyped (kindType ns r) r.name.text)))
       own : AttributeDesc -> ProjectedDesc
-      own f = MkProjected f.name (HeadTerm (ExprAttribute 0 f.name))
+      own f = MkProjected f.name (HeadTerm (ExprAttribute (safeNat 0) f.name))
       change : RuleDesc -> ChangeDesc
       change rule = MkChange ChangeInsert rel (TuplesExpr (RelRules (MkNonEmpty rule []))) []
       fs = case h of

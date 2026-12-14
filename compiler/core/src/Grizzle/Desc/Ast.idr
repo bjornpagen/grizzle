@@ -100,6 +100,38 @@ mkPositiveInt n with (checkBool (isPositiveSafe n))
   mkPositiveInt n | IsTrue prf = IsPositiveInt (MkPositiveInt n prf)
   mkPositiveInt n | IsFalse _ = NotPositiveInt
 
+public export
+isSafeNat : Nat -> Bool
+isSafeNat n = natToInteger n <= safeMax
+
+||| A count or an index of the format: a Nat of at most 2^53 - 1, so every one the writer writes the reader reads.
+public export
+record SafeNat where
+  constructor MkSafeNat
+  value : Nat
+  0 safe : isSafeNat value = True
+
+public export
+data SafeNatCheck : Type where
+  IsSafeNat : SafeNat -> SafeNatCheck
+  TooLarge : SafeNatCheck
+
+public export
+mkSafeNat : Nat -> SafeNatCheck
+mkSafeNat n with (checkBool (isSafeNat n))
+  mkSafeNat n | IsTrue prf = IsSafeNat (MkSafeNat n prf)
+  mkSafeNat n | IsFalse _ = TooLarge
+
+export
+Eq SafeNat where
+  a == b = a.value == b.value
+
+||| A SafeNat written as a literal (`safeNat 2`): its range reduces at compile time. A function, never a `fromInteger`,
+||| so no literal of a module importing the description has a second reading to try.
+public export
+safeNat : (n : Nat) -> {auto 0 ok : isSafeNat n = True} -> SafeNat
+safeNat n = MkSafeNat n ok
+
 isDigit' : Char -> Bool
 isDigit' c = andB ('0' <= c) (c <= '9')
 
@@ -431,7 +463,7 @@ mutual
   ||| A term or predicate. Leaves name what a context binds.
   public export
   data ExprDesc : Type where
-    ExprAttribute : (atom : Nat) -> (attribute : Name) -> ExprDesc
+    ExprAttribute : (atom : SafeNat) -> (attribute : Name) -> ExprDesc
     ExprOuter : (attribute : Name) -> ExprDesc
     ExprParam : (name : Name) -> ExprDesc
     ExprClaim : (claims : Name) -> (attribute : Name) -> ExprDesc

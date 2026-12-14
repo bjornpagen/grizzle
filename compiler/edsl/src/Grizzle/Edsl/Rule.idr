@@ -14,6 +14,7 @@ import Language.Reflection
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
+import Grizzle.Ice
 import Grizzle.Desc.Ast
 import Grizzle.Edsl.Macro
 import Grizzle.Edsl.Type
@@ -177,6 +178,13 @@ public export
 data Vars : (0 sc : Type) -> (0 h : Heading) -> Type where
   MkVars : (index : Nat) -> Outcome (TypeSpecs (headingAttributes h)) -> Vars sc h
 
+||| The term of an atom's attribute: an atom's index is its position in its rule, so it is in the description's safe
+||| range (a refusal is the builder's bug).
+atomAttribute : Nat -> Name -> Outcome ExprDesc
+atomAttribute i a = case mkSafeNat i of
+  IsSafeNat k => Done (ExprAttribute k a)
+  TooLarge => Internal (MkIce InEdsl (Unadmitted (AdmittedRange WholeInstallation)))
+
 ||| The variable of a column: the attribute of the atom that defines it, or refused where no atom binds it.
 export
 varLeaf : Vars sc h -> Col h n t -> Expr (InRule sc ps) t
@@ -185,7 +193,7 @@ varLeaf (MkVars i typed) c =
       vid = MkVarId i (colName c) in
   MkVariable (MkBuilt
     (\at, sites => case siteOf vid sites of
-       Found (MkSite atom a) => Done (ExprAttribute atom a)
+       Found (MkSite atom a) => atomAttribute atom a
        Missing => refuseAt at (NothingGiven ("an atom binding the variable " ++ attr)))
     (MkUses [vid] [] []) (IsVariable vid))
     (mapOutcome (\ts => typeAt ts (colHas c)) typed)
@@ -365,7 +373,7 @@ rule _ body =
         (gatherAll (\(n, b) => mapOutcome (MkBinding n) (build b at sites)) bs)
         (distinctBindings at (atomBindings a))
     equalityDesc : DeclPath -> Sites -> (Nat, Name, Built) -> Outcome ExprDesc
-    equalityDesc at sites (i, n, b) = mapOutcome (ExprCompare CompareEq (ExprAttribute i n)) (build b at sites)
+    equalityDesc at sites (i, n, b) = lift2 (ExprCompare CompareEq) (atomAttribute i n) (build b at sites)
     projectedDesc : DeclPath -> Sites -> Projected -> Outcome ProjectedDesc
     projectedDesc at sites p =
       lift2 MkProjected (nameOf at "a projected attribute" (projectedName p)) (projectedHead p at sites)

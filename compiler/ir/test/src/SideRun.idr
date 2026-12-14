@@ -211,7 +211,7 @@ typingChecks =
       case rowHeading of
         Found h => isForeign (\w => case w of { ReadsRuleTerm => True; _ => False })
                      (oneRefusal (typeTerm ({ atoms := BindingRow 0 [h] } (MkTermEnv (OnRow rowQ) scalarsOnly rowFaults "T" NoAtoms Missing (Found 0) Missing emptyMap emptyMap root))
-                                   [h] TyInt8 (ExprAttribute 0 a)))
+                                   [h] TyInt8 (ExprAttribute (safeNat 0) a)))
                      root
         Missing => False)
   , ("a function call on a row is refused at its node as calling a function",

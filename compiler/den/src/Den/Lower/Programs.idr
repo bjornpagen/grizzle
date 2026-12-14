@@ -47,7 +47,7 @@ now = ExprTransactionTime
 
 ||| Column `c` of the rule's first atom, over relation `r`.
 own : (r : DenRelation) -> (c : DenCol) -> {auto 0 ok : HasCol (Fixed r) c} -> ExprDesc
-own r = attrOf (Fixed r) 0
+own r = attrOf (Fixed r) (safeNat 0)
 
 cmp : CompareOp -> ExprDesc -> ExprDesc -> ExprDesc
 cmp = ExprCompare
@@ -150,7 +150,7 @@ resultChanges : FlowNames -> List ExprDesc -> OutcomeHow -> NonEmpty ChangeDesc
 resultChanges ns extra h =
   let outcome = ExprLiteral (howValue ns (Resulted h))
       result = into RResult [atom ns RClaim heldAttempt, atom ns RTask theTask] ([holds, unresulted ns] ++ extra)
-                 (ofTheTask [Out ColAttempt (param PAttempt), Out ColOutcome outcome, Out ColKind (attrOf (Fixed RTask) 1 ColKind)]) in
+                 (ofTheTask [Out ColAttempt (param PAttempt), Out ColOutcome outcome, Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind)]) in
   MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds outcome extra))) [insert ns RResult (one result)]
 
 ||| The flow's untyped failure, `<stem>FailAttempt`, of the kinds that never fail with a value alone (the task's kind
@@ -178,7 +178,7 @@ rangeFrom k (S n) = k :: rangeFrom (S k) n
 
 ||| A term of an edge's bind over a commit: the source's input (its Input row, atom `inAt`), its output (the commit's
 ||| own parameter of that name), a literal, or a total computation of these.
-edgeTerm : Nat -> Proj True NoElement -> ExprDesc
+edgeTerm : SafeNat -> Proj True NoElement -> ExprDesc
 edgeTerm inAt (FromInput n) = ExprAttribute inAt n
 edgeTerm _ (FromOutput n) = ExprParam n
 edgeTerm _ (Literal v) = ExprLiteral v
@@ -186,7 +186,7 @@ edgeTerm inAt (Computed fn ps) = ExprCompute fn (assert_total (map (edgeTerm inA
 
 ||| A term of a by-arm spawn's bind: as an edge's, or an attribute the matched arm carries (the commit's parameter of
 ||| that name: the arm's fields are parameters of the arm's own commit).
-armTerm : Nat -> Proj True ArmElement -> ExprDesc
+armTerm : SafeNat -> Proj True ArmElement -> ExprDesc
 armTerm inAt (FromInput n) = ExprAttribute inAt n
 armTerm _ (FromOutput n) = ExprParam n
 armTerm _ (FromArmAttribute n) = ExprParam n
@@ -194,7 +194,7 @@ armTerm _ (Literal v) = ExprLiteral v
 armTerm inAt (Computed fn ps) = ExprCompute fn (assert_total (map (armTerm inAt) ps))
 
 ||| A term of an each-spawn's bind over a value element (the sequence's row, atom `elAt`, its `value`).
-valueTerm : Nat -> Nat -> Proj True ValueElement -> ExprDesc
+valueTerm : SafeNat -> SafeNat -> Proj True ValueElement -> ExprDesc
 valueTerm inAt _ (FromInput n) = ExprAttribute inAt n
 valueTerm _ _ (FromOutput n) = ExprParam n
 valueTerm _ elAt FromElement = attrOf (Composed SSeqValueParam) elAt ColValue
@@ -202,7 +202,7 @@ valueTerm _ _ (Literal v) = ExprLiteral v
 valueTerm inAt elAt (Computed fn ps) = ExprCompute fn (assert_total (map (valueTerm inAt elAt) ps))
 
 ||| A term of an each-spawn's bind over a tuple element (the sequence's row, atom `elAt`, its attributes).
-tupleTerm : Nat -> Nat -> Proj True TupleElement -> ExprDesc
+tupleTerm : SafeNat -> SafeNat -> Proj True TupleElement -> ExprDesc
 tupleTerm inAt _ (FromInput n) = ExprAttribute inAt n
 tupleTerm _ _ (FromOutput n) = ExprParam n
 tupleTerm _ elAt (FromElementAttribute n) = ExprAttribute elAt n
@@ -304,18 +304,18 @@ commitProgram at ns f app inputs end output ix arm =
     -- its edges spawning in the group's parent; a root's finish has no edge.
     locusOf : AtomDesc -> (List AtomDesc, ExprDesc)
     locusOf claim = case ix of
-      TaskKindIx i => ( [claim, atom ns RMember theTask] ++ inputAtomOf (TaskIx i) (param PTask), attrOf (Fixed RMember) 1 ColGroup )
+      TaskKindIx i => ( [claim, atom ns RMember theTask] ++ inputAtomOf (TaskIx i) (param PTask), attrOf (Fixed RMember) (safeNat 1) ColGroup )
       GroupFinishIx j => ( [claim, atom ns RGroup [Bind ColRoot (param PRoot), Bind ColFinish (param PTask)]]
-                             ++ inputAtomOf (GroupIx j) (attrOf (Fixed RGroup) 1 ColGroup)
-                         , attrOf (Fixed RGroup) 1 ColParent )
+                             ++ inputAtomOf (GroupIx j) (attrOf (Fixed RGroup) (safeNat 1) ColGroup)
+                         , attrOf (Fixed RGroup) (safeNat 1) ColParent )
       RootFinishIx _ => ([claim], param PRoot)
 
     -- A sequence field's rows, each element of the commit's relation parameter of that name at its position.
     seqChange : AtomDesc -> List ExprDesc -> OutputSeq -> ChangeDesc
     seqChange claim guards q = insertComposed SSeq q.relation (one (intoComposed SSeq
       [claim, MkAtom (SourceRelationParam q.field) []] guards
-      (ofTheTask ([Out ColPosition (attrOf (Composed SSeqParam) 1 ColPosition), Out ColPrior (attrOf (Composed SSeqParam) 1 ColPrior)]
-        ++ map (\a => OutField a.name (ExprAttribute 1 a.name)) (neToList q.elements)))))
+      (ofTheTask ([Out ColPosition (attrOf (Composed SSeqParam) (safeNat 1) ColPosition), Out ColPrior (attrOf (Composed SSeqParam) (safeNat 1) ColPrior)]
+        ++ map (\a => OutField a.name (ExprAttribute (safeNat 1) a.name)) (neToList q.elements)))))
 
     fieldOuts : {0 sh : ComposedShape} -> List AttributeDesc -> List (OutOf (Composed sh))
     fieldOuts = map (\fd => OutField fd.name (ExprParam fd.name))
@@ -334,7 +334,7 @@ commitProgram at ns f app inputs end output ix arm =
 
     -- The spawns an edge makes at this end, numbered across the edge: each with the atoms it adds to the end's (an
     -- each-spawn's sequence parameter), what names it beside its number (the element's position), and its binds.
-    spawnsOf : Nat -> Edge f.sigs -> Outcome (List (List AtomDesc, List ExprDesc, List (Name, ExprDesc)))
+    spawnsOf : SafeNat -> Edge f.sigs -> Outcome (List (List AtomDesc, List ExprDesc, List (Name, ExprDesc)))
     spawnsOf elAt e = gatherAll one' (neToList e.spawns) `andThen` \ls => Done (concat ls)
       where
         each : Name -> Outcome (Lookup OutputSeq)
@@ -344,28 +344,31 @@ commitProgram at ns f app inputs end output ix arm =
         elemAtom sq = ([MkAtom (SourceRelationParam sq) []], [attrOf (Composed SSeqParam) elAt ColPosition])
 
         one' : EdgeSpawn -> Outcome (List (List AtomDesc, List ExprDesc, List (Name, ExprDesc)))
-        one' (EdgeOne bs) = Done [([], [], map (\b => (b.field, edgeTerm 2 b.value)) bs)]
+        one' (EdgeOne bs) = Done [([], [], map (\b => (b.field, edgeTerm (safeNat 2) b.value)) bs)]
         one' (EdgeEach OfInput sq _ _) = refuseAt ("den edge " ++ e.name.text ++ "'s spawn of each of the input sequence " ++ sq.text)
         one' (EdgeEach OfOutput sq ValueElement bs) = each sq `andThen` \q => case q of
           Missing => refuseAt ("den edge " ++ e.name.text ++ "'s spawn of each of " ++ sq.text ++ ", no sequence of its source's output")
-          Found _ => let (as, ix) = elemAtom sq in Done [(as, ix, map (\b => (b.field, valueTerm 2 elAt b.value)) bs)]
+          Found _ => let (as, ix) = elemAtom sq in Done [(as, ix, map (\b => (b.field, valueTerm (safeNat 2) elAt b.value)) bs)]
         one' (EdgeEach OfOutput sq TupleElement bs) = each sq `andThen` \q => case q of
           Missing => refuseAt ("den edge " ++ e.name.text ++ "'s spawn of each of " ++ sq.text ++ ", no sequence of its source's output")
-          Found _ => let (as, ix) = elemAtom sq in Done [(as, ix, map (\b => (b.field, tupleTerm 2 elAt b.value)) bs)]
+          Found _ => let (as, ix) = elemAtom sq in Done [(as, ix, map (\b => (b.field, tupleTerm (safeNat 2) elAt b.value)) bs)]
         one' (EdgeEach OfOutput sq _ _) = Internal (MkIce InDenLower (Unproduced ShapeNoRow (SubjectNode at)))
         one' (EdgeByArm fld armSpawns) = case arm of
           Untagged => refuseAt ("den edge " ++ e.name.text ++ "'s spawn by arm of an output with no tagged field")
           ArmOf t a => if fld /= t.field
             then refuseAt ("den edge " ++ e.name.text ++ "'s spawn by arm of " ++ fld.text ++ ", not the output's tagged field")
             else Done (concatMap (\(MkArmSpawn tag bss) => if tag == armTag a
-                         then map (\bs => ([], [], map (\b => (b.field, armTerm 2 b.value)) bs)) (neToList bss) else [])
+                         then map (\bs => ([], [], map (\b => (b.field, armTerm (safeNat 2) b.value)) bs)) (neToList bss) else [])
                        (neToList armSpawns))
 
     edgeRows : Site -> ExprDesc -> Edge f.sigs -> Outcome Rows
-    edgeRows site group e = spawnsOf (length site.atoms) e `andThen` \sps =>
-      gatherAll (\(i, (extra, ix, bs)) =>
-          spawnNode at ns f inputs ({ atoms $= (++ extra) } site) f.sigs.nGroups group (childId e.name i ix) e.to bs)
-        (zip (rangeFrom 0 (length sps)) sps) `andThen` \rs => Done (concat rs)
+    -- The element atom stands after the site's atoms: its index is their count, in the description's safe range.
+    edgeRows site group e = case mkSafeNat (length site.atoms) of
+      TooLarge => Internal (MkIce InDenLower (Unadmitted (AdmittedRange (SubjectNode at))))
+      IsSafeNat elAt => spawnsOf elAt e `andThen` \sps =>
+        gatherAll (\(i, (extra, ix, bs)) =>
+            spawnNode at ns f inputs ({ atoms $= (++ extra) } site) f.sigs.nGroups group (childId e.name i ix) e.to bs)
+          (zip (rangeFrom 0 (length sps)) sps) `andThen` \rs => Done (concat rs)
 
 ||| Every kind's own ends: its commits (one a kind, or one an arm of a kind whose output has a tagged field) and, for
 ||| a kind that fails with a value, its typed failures likewise. A kind that never fails with a value fails through
@@ -444,7 +447,7 @@ spendProgram ns =
       requeueRow due = ofTheTask [Out ColAttempt (param PAttempt), Out ColDue due]
       guards = [holds, absent ns RRequeue theAttempt, unresulted ns]
       counted = into RRequeue [atom ns RClaim heldAttempt, atom ns RSpent theTask] guards
-                  (requeueRow (plusMillis now (rungOf (attrOf (Fixed RSpent) 1 ColSpent))))
+                  (requeueRow (plusMillis now (rungOf (attrOf (Fixed RSpent) (safeNat 1) ColSpent))))
       first = into RRequeue [atom ns RClaim heldAttempt] (absent ns RSpent theTask :: guards)
                 (requeueRow (plusMillis now (rungOf (literalNatural "0")))) in
   MkUpdateProgram (ns.program PSpend) ModeCall (paramsOf ByHolder)

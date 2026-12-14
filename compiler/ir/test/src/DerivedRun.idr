@@ -36,7 +36,7 @@ heading = MkNonEmpty (MkAttribute x boolT) [MkAttribute y boolT]
 ruleOver : Name -> RuleDesc
 ruleOver from = MkRule [MkAtom (SourceRelation from) []]
          []
-         (MkNonEmpty (MkProjected x (HeadTerm (ExprAttribute 0 x))) [MkProjected y (HeadTerm (ExprAttribute 0 y))])
+         (MkNonEmpty (MkProjected x (HeadTerm (ExprAttribute (safeNat 0) x))) [MkProjected y (HeadTerm (ExprAttribute (safeNat 0) y))])
 
 rule : RuleDesc
 rule = ruleOver base
@@ -156,11 +156,11 @@ derivedChecks = do
     -- View(x, y) :- Base(x, y), not from(x, y).
     antiOver : Name -> RuleDesc
     antiOver from = MkRule [MkAtom (SourceRelation base) []]
-                      [ExprAntijoin (SourceRelation from) [MkBinding x (ExprAttribute 0 x), MkBinding y (ExprAttribute 0 y)]]
-                      (MkNonEmpty (MkProjected x (HeadTerm (ExprAttribute 0 x))) [MkProjected y (HeadTerm (ExprAttribute 0 y))])
+                      [ExprAntijoin (SourceRelation from) [MkBinding x (ExprAttribute (safeNat 0) x), MkBinding y (ExprAttribute (safeNat 0) y)]]
+                      (MkNonEmpty (MkProjected x (HeadTerm (ExprAttribute (safeNat 0) x))) [MkProjected y (HeadTerm (ExprAttribute (safeNat 0) y))])
 
     selfRule : RuleDesc
     selfRule = MkRule [MkAtom SourceSelf []]
                  []
-                 (MkNonEmpty (MkProjected x (HeadTerm (ExprAttribute 0 x))) [MkProjected y (HeadTerm (ExprAttribute 0 y))])
+                 (MkNonEmpty (MkProjected x (HeadTerm (ExprAttribute (safeNat 0) x))) [MkProjected y (HeadTerm (ExprAttribute (safeNat 0) y))])
 

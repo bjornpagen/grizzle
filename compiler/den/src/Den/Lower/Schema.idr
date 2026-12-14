@@ -224,7 +224,7 @@ cell _ c = ExprRow (colName c)
 
 ||| Column `c` of the rule's atom `i`, which ranges over relation `s`.
 export
-attrOf : (s : RelShape) -> (i : Nat) -> (c : DenCol) -> {auto 0 ok : HasCol s c} -> ExprDesc
+attrOf : (s : RelShape) -> (i : SafeNat) -> (c : DenCol) -> {auto 0 ok : HasCol s c} -> ExprDesc
 attrOf _ i c = ExprAttribute i (colName c)
 
 ||| A binding of column `c` of relation `s` (an atom's, or an antijoin's).
@@ -490,21 +490,21 @@ relations ns =
   , derived ns RPending (MkNonEmpty (MkCol ColRoot) [MkCol ColGroup]) (MkHeading sha256 [sha256])
       (MkNonEmpty
         (rule [MkAtom (SourceRelation (ns.relation RMember)) []]
-          [absent ns RResult [Bind ColRoot (attrOf (Fixed RMember) 0 ColRoot), Bind ColTask (attrOf (Fixed RMember) 0 ColTask)]]
-          (MkNonEmpty (Out ColRoot (attrOf (Fixed RMember) 0 ColRoot)) [Out ColGroup (attrOf (Fixed RMember) 0 ColGroup)]))
+          [absent ns RResult [Bind ColRoot (attrOf (Fixed RMember) (safeNat 0) ColRoot), Bind ColTask (attrOf (Fixed RMember) (safeNat 0) ColTask)]]
+          (MkNonEmpty (Out ColRoot (attrOf (Fixed RMember) (safeNat 0) ColRoot)) [Out ColGroup (attrOf (Fixed RMember) (safeNat 0) ColGroup)]))
         [rule [MkAtom (SourceRelation (ns.relation RGroup)) []]
-          [ ExprCompare CompareNe (attrOf (Fixed RGroup) 0 ColGroup) (attrOf (Fixed RGroup) 0 ColParent)
-          , absent ns RResult [Bind ColRoot (attrOf (Fixed RGroup) 0 ColRoot), Bind ColTask (attrOf (Fixed RGroup) 0 ColFinish)] ]
-          (MkNonEmpty (Out ColRoot (attrOf (Fixed RGroup) 0 ColRoot)) [Out ColGroup (attrOf (Fixed RGroup) 0 ColParent)])])
+          [ ExprCompare CompareNe (attrOf (Fixed RGroup) (safeNat 0) ColGroup) (attrOf (Fixed RGroup) (safeNat 0) ColParent)
+          , absent ns RResult [Bind ColRoot (attrOf (Fixed RGroup) (safeNat 0) ColRoot), Bind ColTask (attrOf (Fixed RGroup) (safeNat 0) ColFinish)] ]
+          (MkNonEmpty (Out ColRoot (attrOf (Fixed RGroup) (safeNat 0) ColRoot)) [Out ColGroup (attrOf (Fixed RGroup) (safeNat 0) ColParent)])])
   , derived ns RSpent (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColSpent]) (MkHeading sha256 [sha256, natural])
       (MkNonEmpty (rule
         [ MkAtom (SourceRelation (ns.relation RAttemptEnd)) []
         , atom ns RRequeue
-            [ Bind ColRoot (attrOf (Fixed RAttemptEnd) 0 ColRoot), Bind ColTask (attrOf (Fixed RAttemptEnd) 0 ColTask)
-            , Bind ColAttempt (attrOf (Fixed RAttemptEnd) 0 ColAttempt) ] ]
-        [ExprCompare CompareEq (attrOf (Fixed RAttemptEnd) 0 ColHow) (ExprLiteral (howValue ns (Requeued Spent)))]
-        (MkNonEmpty (Out ColRoot (attrOf (Fixed RAttemptEnd) 0 ColRoot))
-          [Out ColTask (attrOf (Fixed RAttemptEnd) 0 ColTask), OutCount ColSpent])) []) ]
+            [ Bind ColRoot (attrOf (Fixed RAttemptEnd) (safeNat 0) ColRoot), Bind ColTask (attrOf (Fixed RAttemptEnd) (safeNat 0) ColTask)
+            , Bind ColAttempt (attrOf (Fixed RAttemptEnd) (safeNat 0) ColAttempt) ] ]
+        [ExprCompare CompareEq (attrOf (Fixed RAttemptEnd) (safeNat 0) ColHow) (ExprLiteral (howValue ns (Requeued Spent)))]
+        (MkNonEmpty (Out ColRoot (attrOf (Fixed RAttemptEnd) (safeNat 0) ColRoot))
+          [Out ColTask (attrOf (Fixed RAttemptEnd) (safeNat 0) ColTask), OutCount ColSpent])) []) ]
 
 ||| A task's first attempt: framedSha256(root, task), one framing of two values, so no attempt that follows another
 ||| (framedSha256 of one value) is ever a first.

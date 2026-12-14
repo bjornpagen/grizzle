@@ -144,10 +144,12 @@ decodeFlags h (JArray [JString s, JString u]) =
   if s == "s" then (if u == "u" then Got (MkPatternFlags True) else refuse h InvalidPatternFlags) else refuse h InvalidPatternFlags
 decodeFlags h _ = refuse h InvalidPatternFlags
 
-||| A count: a safe integer of at least 0.
+||| A count or an index: an integer of at least 0 and at most 2^53 - 1.
 public export
-natOf : Here -> Integer -> Reading Nat
-natOf h n = if not (isSafeInteger n) then refuse h OutsideSafeRange else if n < 0 then refuse h Negative else Got (integerToNat n)
+natOf : Here -> Integer -> Reading SafeNat
+natOf h n = if not (isSafeInteger n) then refuse h OutsideSafeRange else if n < 0 then refuse h Negative else case mkSafeNat (integerToNat n) of
+  IsSafeNat k => Got k
+  TooLarge => refuse h OutsideSafeRange
 
 public export
 safeIntOf : Here -> Integer -> Reading SafeInt
@@ -167,7 +169,7 @@ decodeLeaf LText h j = decodeText AnyText h j
 decodeLeaf LName h j = decodeText AName h j
 decodeLeaf LSafeInt h j = bindR (asInteger h j) (safeIntOf h)
 decodeLeaf LPositive h j = bindR (asInteger h j) (positiveOf h)
-decodeLeaf LNat h j = bindR (asInteger h j) (natOf h)
+decodeLeaf LSafeNat h j = bindR (asInteger h j) (natOf h)
 decodeLeaf LBool h j = asBool h j
 decodeLeaf (LWord w) h j = decodeText (AWord w) h j
 decodeLeaf LIntegerText h j = decodeText AnIntegerText h j

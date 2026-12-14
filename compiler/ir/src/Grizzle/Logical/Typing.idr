@@ -731,13 +731,13 @@ slotNamed (f :: fs) a = if attributeName f == a.text then Found FZ else mapLooku
 -- that atom's tuple is the key's, so the key is held.
 boundByAtom : TermEnv -> ConstantEntry -> NonEmpty ExprDesc -> Lookup Nat
 boundByAtom env c (MkNonEmpty x xs) = case x of
-  ExprAttribute i _ => if sameAtom i (x :: xs) (neToList c.key) && overConstant i then Found i else Missing
+  ExprAttribute (MkSafeNat i _) _ => if sameAtom i (x :: xs) (neToList c.key) && overConstant i then Found i else Missing
   _ => Missing
   where
     sameAtom : Nat -> List ExprDesc -> List (Fin (length (attributes c.heading))) -> Bool
     sameAtom _ [] [] = True
     sameAtom i (ExprAttribute j n :: rest) (k :: ks) =
-      i == j && n.text == attributeName (index' (attributes c.heading) k) && sameAtom i rest ks
+      i == j.value && n.text == attributeName (index' (attributes c.heading) k) && sameAtom i rest ks
     sameAtom _ _ _ = False
     atomsOf : AttrAt -> List Heading
     atomsOf (RegionAtoms _ _ hs) = hs
@@ -752,7 +752,7 @@ mutual
   ||| A Desc term in a row context, at its own type (a literal stays untyped until its context types it).
   export
   inferRaw : TermEnv -> (ctx : List Heading) -> ExprDesc -> Outcome (Term ctx)
-  inferRaw env ctx (ExprAttribute i a) = mapOutcome Typed (attrRef env ctx i (nameText a))
+  inferRaw env ctx (ExprAttribute i a) = mapOutcome Typed (attrRef env ctx i.value (nameText a))
   inferRaw env ctx (ExprOuter a) = case (env.context, env.outer) of
     (OnRow _, _) => foreign env ReadsRuleTerm
     (InProgram _,Found row) => mapOutcome Typed (colAt ctx row (nameText a))

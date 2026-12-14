@@ -294,7 +294,7 @@ outputTypes cs p q = case q.body of
     column r at (j, pr) =
       let here = at ++ [AtIndex j, AtKey "head"] in
       case pr.head of
-        HeadTerm (ExprAttribute i a) => case indexList i r.atoms of
+        HeadTerm (ExprAttribute i a) => case indexList i.value r.atoms of
           Found atom => andThen (atomTypes atom) (\ts => case lookup a.text ts of
             Just t => Done (pr.name.text, t)
             Nothing => notYet here "a result column of an atom this slice does not type")

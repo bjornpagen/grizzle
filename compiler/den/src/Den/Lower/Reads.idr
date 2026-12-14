@@ -24,7 +24,7 @@ refuse at what = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplement
 
 -- A read bind's term over the task's input row (atom 0).
 readTerm : Proj False NoElement -> ExprDesc
-readTerm (FromInput n) = ExprAttribute 0 n
+readTerm (FromInput n) = ExprAttribute (safeNat 0) n
 readTerm (Literal v) = ExprLiteral v
 readTerm (Computed fn ps) = ExprCompute fn (assert_total (map readTerm ps))
 
@@ -36,9 +36,9 @@ headingOf at t q = case q.body of
 
 ||| A read's atoms, parameters and the query's atom index over the task's input: its input row at the call's root and
 ||| task (atom 0, so the query is atom 1), or nothing for a task of no input field.
-inputAtoms : NodeInput o v -> (List AtomDesc, List ParamDesc, Nat)
-inputAtoms (HasInput i) = ([inputAtom i (param PRoot) (param PTask)], [typed sha256 PRoot, typed sha256 PTask], 1)
-inputAtoms NoInput = ([], [], 0)
+inputAtoms : NodeInput o v -> (List AtomDesc, List ParamDesc, SafeNat)
+inputAtoms (HasInput i) = ([inputAtom i (param PRoot) (param PTask)], [typed sha256 PRoot, typed sha256 PTask], safeNat 1)
+inputAtoms NoInput = ([], [], safeNat 0)
 
 ||| One read of task kind `t`, as a query of den's.
 readQuery : JsonPath -> Name -> List QueryDesc -> NodeInput o v -> TaskKind -> Read -> Outcome QueryDesc

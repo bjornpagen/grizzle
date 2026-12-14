@@ -54,7 +54,7 @@ rowsOf at ns f inputs q =
           site = MkSite [pending] (unadmitted :: windowGuards r.window) root
           row : (rel : DenRelation) -> {auto 0 ok : HasCol (Fixed rel) ColRoot} -> List (OutOf (Fixed rel)) -> RuleDesc
           row rel cs = ruleDesc (into rel site.atoms site.guards (MkNonEmpty (Out ColRoot root) cs))
-          carried = \n => if any (\a => a.name == n) (attributesOf q.relation) then Found (ExprAttribute 0 n) else Missing in
+          carried = \n => if any (\a => a.name == n) (attributesOf q.relation) then Found (ExprAttribute (safeNat 0) n) else Missing in
       startRows at ns f inputs site f.sigs.nGroups root carried (rootGraphAt f q.root).start `andThen` \starts =>
       Done ([ (ns.relation RRoot, row RRoot [Out ColKind (kindValue ns RootKinds r.name)])
             , (ns.relation RAdmission, row RAdmission [Out ColOutcome (ExprLiteral (admissionValue ns Admitted))])

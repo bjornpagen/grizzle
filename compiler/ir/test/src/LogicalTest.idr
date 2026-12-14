@@ -395,9 +395,9 @@ constantCases =
   , ("constantAt by a parameter is refused GZ0235 (the key is not proved held)",
       inProgram ratesQ (ExprConstantAt (nameOf "Rates") (nameOf "rate") (MkNonEmpty (ExprParam (nameOf "p")) [])) == "GZ0235")
   , ("constantAt by the key of an atom over the constant reads that atom's attribute",
-      inProgram ratesQ (ExprConstantAt (nameOf "Rates") (nameOf "rate") (MkNonEmpty (ExprAttribute 0 (nameOf "code")) [])) == "column")
+      inProgram ratesQ (ExprConstantAt (nameOf "Rates") (nameOf "rate") (MkNonEmpty (ExprAttribute (safeNat 0) (nameOf "code")) [])) == "column")
   , ("constantAt by the key of an atom over another relation is refused GZ0235",
-      inProgram (qual "Other") (ExprConstantAt (nameOf "Rates") (nameOf "rate") (MkNonEmpty (ExprAttribute 0 (nameOf "code")) [])) == "GZ0235")
+      inProgram (qual "Other") (ExprConstantAt (nameOf "Rates") (nameOf "rate") (MkNonEmpty (ExprAttribute (safeNat 0) (nameOf "code")) [])) == "GZ0235")
   , ("constantAt of an attribute the constant has not is refused GZ0103",
       inProgram ratesQ (ExprConstantAt (nameOf "Rates") (nameOf "fee") (MkNonEmpty (lit "EUR") [])) == "GZ0103")
   , ("constantHas of no declared relation is refused GZ0105",

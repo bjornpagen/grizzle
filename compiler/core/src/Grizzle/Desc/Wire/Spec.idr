@@ -111,7 +111,7 @@ data Leaf : Type -> Type where
   LSafeInt : Leaf SafeInt
   LPositive : Leaf PositiveInt
   ||| A count or an index: a safe integer of at least 0.
-  LNat : Leaf Nat
+  LSafeNat : Leaf SafeNat
   LBool : Leaf Bool
   LWord : Words a -> Leaf a
   LIntegerText : Leaf IntegerText

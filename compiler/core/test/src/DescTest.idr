@@ -488,7 +488,7 @@ arg n e = MkArgument (nm n) e
 ||| Every expression arm, every compute function and comparison among them.
 exprs : List ExprDesc
 exprs =
-  [ ExprAttribute 1 (nm "a"), ExprOuter (nm "o"), ExprParam (nm "p"), ExprClaim (nm "C") (nm "sub"), ExprValue
+  [ ExprAttribute (safeNat 1) (nm "a"), ExprOuter (nm "o"), ExprParam (nm "p"), ExprClaim (nm "C") (nm "sub"), ExprValue
   , ExprField (nm "f"), ExprRow (nm "r"), ExprInput (nm "i"), ExprOutput (nm "o"), ExprElement
   , ExprElementAttribute (nm "e"), ExprTransactionTime ] ++
   map lit values ++

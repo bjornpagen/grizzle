@@ -139,12 +139,14 @@ positiveGot h i prf with (mkPositiveInt i) proof e
   positiveGot h i prf | IsPositiveInt m = case prf of Refl => case positiveValue i m e of Refl => Refl
   positiveGot h i prf | NotPositiveInt = absurd prf
 
-natGot : PrimLaws -> (h : Here) -> (i : Integer) -> natOf h i = Got n -> natToInteger n = i
+natGot : PrimLaws -> (h : Here) -> (i : Integer) -> natOf h i = Got n -> natToInteger n.value = i
 natGot l h i prf with (isSafeInteger i)
   natGot l h i prf | False = absurd prf
   natGot l h i prf | True with (i < 0) proof neg
     natGot l h i prf | True | True = absurd prf
-    natGot l h i Refl | True | False = l.natRoundTrip i neg
+    natGot l h i prf | True | False with (checkBool (isSafeNat (integerToNat i)))
+      natGot l h i Refl | True | False | IsTrue _ = l.natRoundTrip i neg
+      natGot l h i prf | True | False | IsFalse _ = absurd prf
 
 flagsGot : PrimLaws -> (h : Here) -> (j : Json) -> (f : PatternFlags) -> decodeFlags h j = Got f
         -> JArray (map JString (patternFlagTexts f)) = j
@@ -191,7 +193,7 @@ canonLeaf l LSafeInt h j x prf =
 canonLeaf l LPositive h j x prf =
   let MkBoundGot i got v = bindGot (asInteger h j) (positiveOf h) prf in
   rewrite integerGot h j got in cong JInt (positiveGot h i v)
-canonLeaf l LNat h j x prf =
+canonLeaf l LSafeNat h j x prf =
   let MkBoundGot i got v = bindGot (asInteger h j) (natOf h) prf in
   rewrite integerGot h j got in cong JInt (natGot l h i v)
 canonLeaf l LBool h j x prf = sym (boolGot h j prf)
@@ -602,11 +604,11 @@ spansAscend nodes files i prev (s :: rest) prf with (s.node >= nodes)
 ||| A span checked from its written members is written as them.
 0 spanWritten : (h : Here) -> (r : RawSpan) -> (s : NodeSpan) -> nodeSpan h r = Holds s
              -> nodeSpanJson s = encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Decode.rawSpanObj) r
-spanWritten h (MkRawSpan c f l n) s prf with (checkBool (1 <= l))
-  spanWritten h (MkRawSpan c f l n) s prf | IsTrue lp with (checkBool (1 <= c))
-    spanWritten h (MkRawSpan c f l n) _ Refl | IsTrue lp | IsTrue cp = Refl
-    spanWritten h (MkRawSpan c f l n) s prf | IsTrue lp | IsFalse _ = absurd prf
-  spanWritten h (MkRawSpan c f l n) s prf | IsFalse _ = absurd prf
+spanWritten h (MkRawSpan (MkSafeNat c cs) (MkSafeNat f fs) (MkSafeNat l ls) (MkSafeNat n ns)) s prf with (checkBool (1 <= l))
+  spanWritten h (MkRawSpan (MkSafeNat c cs) (MkSafeNat f fs) (MkSafeNat l ls) (MkSafeNat n ns)) s prf | IsTrue lp with (checkBool (1 <= c))
+    spanWritten h (MkRawSpan (MkSafeNat c cs) (MkSafeNat f fs) (MkSafeNat l ls) (MkSafeNat n ns)) _ Refl | IsTrue lp | IsTrue cp = Refl
+    spanWritten h (MkRawSpan (MkSafeNat c cs) (MkSafeNat f fs) (MkSafeNat l ls) (MkSafeNat n ns)) s prf | IsTrue lp | IsFalse _ = absurd prf
+  spanWritten h (MkRawSpan (MkSafeNat c cs) (MkSafeNat f fs) (MkSafeNat l ls) (MkSafeNat n ns)) s prf | IsFalse _ = absurd prf
 
 0 spansWritten : (h : Here) -> (i : Nat) -> (rs : List RawSpan) -> (ss : List NodeSpan) -> spanList h i rs = Holds ss
               -> map Grizzle.Desc.Encode.nodeSpanJson ss = encodeOutList Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Decode.rawSpanObj) rs

@@ -147,22 +147,22 @@ fails h e = Fails (reverse h) e
 public export
 record RawSpan where
   constructor MkRawSpan
-  column : Nat
-  file : Nat
-  line : Nat
-  node : Nat
+  column : SafeNat
+  file : SafeNat
+  line : SafeNat
+  node : SafeNat
 
 public export
 rawSpanObj : Obj RawSpan
 rawSpanObj =
-  recordObj (member "column" (SLeaf LNat) $ member "file" (SLeaf LNat) $ member "line" (SLeaf LNat) $ member "node" (SLeaf LNat) none)
+  recordObj (member "column" (SLeaf LSafeNat) $ member "file" (SLeaf LSafeNat) $ member "line" (SLeaf LSafeNat) $ member "node" (SLeaf LSafeNat) none)
     (\[c, f, l, n] => MkRawSpan c f l n) (\(MkRawSpan c f l n) => [c, f, l, n]) (\[_, _, _, _] => Refl)
     (\(MkRawSpan _ _ _ _) => Refl) Refl
 
 ||| A span, its line and column checked positive.
 public export
 nodeSpan : Here -> RawSpan -> Checked NodeSpan
-nodeSpan h (MkRawSpan c f l n) = case (checkBool (1 <= l), checkBool (1 <= c)) of
+nodeSpan h (MkRawSpan (MkSafeNat c _) (MkSafeNat f _) (MkSafeNat l _) (MkSafeNat n _)) = case (checkBool (1 <= l), checkBool (1 <= c)) of
   (IsTrue lp, IsTrue cp) => Holds (MkNodeSpan n f l c lp cp)
   (IsFalse _, _) => fails (AtKey "line" :: h) (InNode NotPositive)
   (_, IsFalse _) => fails (AtKey "column" :: h) (InNode NotPositive)
