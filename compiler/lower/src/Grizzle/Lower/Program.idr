@@ -15,6 +15,7 @@
 module Grizzle.Lower.Program
 
 import Data.List
+import Grizzle.Schema.Env
 import Data.List1
 import Data.Fin
 import Data.Vect
@@ -330,6 +331,8 @@ stmtParamType : SqlNames -> StmtParam -> Outcome SqlType
 stmtParamType ns (ScalarArg _ t) = Done (sqlTypeOf ns t)
 stmtParamType ns (RowsField _ a) = Done (TyArray (sqlTypeOf ns a.attributeTy))
 stmtParamType _ (SplitColumn _ _) = ice (Unproduced ShapeSplitRead WholeInstallation)
+stmtParamType ns (PageArg PageRows) = Done (sqlTypeOf ns TyInt8)
+stmtParamType ns (PageArg (AnchorPart _ t)) = Done (sqlTypeOf ns t)
 
 ||| An input member by name, with its position.
 memberAt : (ms : List InputMember) -> String -> Lookup (Fin (length ms))
@@ -337,7 +340,7 @@ memberAt [] _ = Missing
 memberAt (m :: ms) n = if keyText (memberName m) == n then Found FZ else mapLookup FS (memberAt ms n)
 
 ||| A statement's parameters as they bind: a scalar argument, or one relation parameter's run of field arrays.
-data Bound = BoundScalar String | BoundRun String (List1 UserName)
+data Bound = BoundScalar String | BoundRun String (List1 UserName) | BoundPage PageParam
 
 ||| A statement's parameters grouped into runs: each relation parameter's consecutive field arrays one run.
 runsOf : List StmtParam -> Outcome (List Bound)
@@ -350,12 +353,14 @@ runsOf (RowsField n a :: rest) = mapOutcome join (runsOf rest)
       if m == n then BoundRun n (a.attributeName ::: f :: fs) :: more else BoundRun n (a.attributeName ::: []) :: BoundRun m (f ::: fs) :: more
     join gs = BoundRun n (a.attributeName ::: []) :: gs
 runsOf (SplitColumn _ _ :: _) = ice (Unproduced ShapeSplitRead WholeInstallation)
+runsOf (PageArg pp :: rest) = mapOutcome (BoundPage pp ::) (runsOf rest)
 
 ||| A statement's parameters as the input members they read, each once, in the order they bind: a scalar argument its
 ||| field member, a relation parameter's run of field arrays its relation member (every field, in its heading's order;
 ||| anything else is an internal error, the planner having bound them so).
-rootParamsOf : (ms : List InputMember) -> List StmtParam -> Outcome (List (RootParam (length ms) root))
-rootParamsOf ms ps = andThen (runsOf ps) (traverseO one)
+rootParamsOf : (ms : List InputMember) -> (page : PageParam -> Outcome (RootParam (length ms) root)) -> List StmtParam
+            -> Outcome (List (RootParam (length ms) root))
+rootParamsOf ms page ps = andThen (runsOf ps) (traverseO one)
   where
     one : Bound -> Outcome (RootParam (length ms) root)
     one (BoundScalar n) = case memberAt ms n of
@@ -370,6 +375,17 @@ rootParamsOf ms ps = andThen (runsOf ps) (traverseO one)
           else ice (LengthsDiffer PairFieldArrays WholeInstallation)
         FieldInput _ _ => ice (Missed (LookupMember MParameter WholeInstallation))
       Missing => ice (Missed (LookupMember MParameter WholeInstallation))
+    one (BoundPage pp) = page pp
+
+||| A page's own parameters as a page statement binds them (Codecs' RootParam): its rows the page's size + 1, an
+||| anchor part the cursor's part of its position.
+pageRoot : PageParam -> Outcome (RootParam k PageInput)
+pageRoot PageRows = Done LimitPlusOne
+pageRoot (AnchorPart j _) = Done (CursorPart j)
+
+||| A statement of a whole input binds no page parameter: one there is the planner's error.
+wholeRoot : PageParam -> Outcome (RootParam k WholeInput)
+wholeRoot _ = ice (Missed (LookupMember MParameter WholeInstallation))
 
 -- A list traversed into a Vect of its length.
 traverseV : (a -> Outcome b) -> (xs : List a) -> Outcome (Vect (length xs) b)
@@ -383,21 +399,44 @@ lowerRead cs admitted env root pr =
   let path = (readRef pr).path
       r = readIR pr
       ns = sqlNamesOf root env.codebook in
-  case (r.readTy, findFirst (\q => declAt (queryDecl q) == r.readAt) (admittedQueries admitted), readShape pr) of
-      (OutNode h _, Found q, Flat) =>
+  case (r.readTy, findFirst (\q => declAt (queryDecl q) == r.readAt) (admittedQueries admitted)) of
+      (OutNode h _, Found q) =>
         andThen (inputOf env r.readAt (queryParamWires q)) (\members =>
         andThen (headingWires env r.readAt (queryResultWires q)) (\outs =>
-        andThen (traverseV (stmtParamType ns) (readParams pr)) (\types =>
-        andThen (rootParamsOf members (readParams pr)) (\rps =>
-        andThen (withinLimits r.readAt (StmtSelect (readStatement pr))) (\_ =>
-          let stmt = mkStmt (readStatement pr) (readAdvice pr) types
-                       (map (\a => MkColumn (userNameText a.attributeName) (sqlTypeOf ns a.attributeTy)) h.attributes)
+          let cols = map (\a => MkColumn (userNameText a.attributeName) (sqlTypeOf ns a.attributeTy)) h.attributes
               roles = mapFromList (map (\p => ((readPrincipal p).declName.name, ())) (neToList (readProofs pr))) in
-          mapOutcome (\prepared =>
-            MkProgramSpec path (readRef pr).digest path.declName.name members outs
-              Columns varlenaMax (ReadCase r.readCardinality prepared) roles)
-            (preparedOf stmt members rps))))))
-      (_, Missing, _) => ice (Missed (LookupDecl path))
+          case readPage pr of
+            NoPage =>
+              mapOutcome (\prepared => MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
+                                         (ReadCase r.readCardinality prepared) roles)
+                (preparedFor members cols wholeRoot (readParams pr) (readStatement pr) (readAdvice pr))
+            KeysetPage after cursor =>
+              andThen (preparedFor members cols pageRoot (readParams pr) (readStatement pr) (readAdvice pr)) (\first =>
+              andThen (preparedFor members cols pageRoot (afterParams after) (afterStatement after) (afterAdvice after)) (\next =>
+              mapOutcome (\wires => MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
+                                      (PageCase (KeysetSpec first next wires)) roles)
+                (cursorWires outs cursor)))))
+      (_, Missing) => ice (Missed (LookupDecl path))
+  where
+    -- One statement of the read prepared: its parameters' SQL types, each bound as its input member or page part.
+    preparedFor : {rt : InputRoot} -> (ms : List InputMember) -> List Column -> (PageParam -> Outcome (RootParam (length ms) rt))
+               -> (ps : List StmtParam) -> SelectStmt (length ps) -> Advice -> Outcome (PreparedSpec (length ms) rt)
+    preparedFor ms cols page ps st adv =
+      andThen (traverseV (stmtParamType (sqlNamesOf root env.codebook)) ps) (\types =>
+      andThen (rootParamsOf ms page ps) (\rps =>
+      andThen (withinLimits (readIR pr).readAt (StmtSelect st)) (\_ =>
+        preparedOf (mkStmt st adv types cols) ms rps)))
+
+    -- A page's cursor as the result carries it: each cursor column's output member, a scalar wire.
+    cursorWires : List (PropKey, Wire) -> List1 Attribute -> Outcome (List1 (PropKey, ScalarWire))
+    cursorWires outs (c ::: cs) = andThen (one c) (\w => mapOutcome (w :::) (traverseO one cs))
+      where
+        one : Attribute -> Outcome (PropKey, ScalarWire)
+        one a = case findFirst (\kw => keyText (fst kw) == userNameText a.attributeName) outs of
+          Found (k, w) => case readScalar w of
+            IsScalar sw => Done (k, sw)
+            NotScalar kind => notYet (readIR pr).readAt ("a page whose order reads a " ++ kind ++ " column")
+          Missing => ice (Missed (LookupMember MColumn WholeInstallation))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The installation's grizzle roles and logins
@@ -571,6 +610,7 @@ guardsOf ps = mapOutcome (go 1) (runsOf ps)
     go : Bits32 -> List Bound -> List RowsGuard
     go _ [] = []
     go k (BoundScalar _ :: rest) = go (k + 1) rest
+    go k (BoundPage _ :: rest) = go (k + 1) rest
     go k (BoundRun _ (_ ::: more) :: rest) =
       MkRowsGuard (spell (ParamName k) ::: map (\j => spell (ParamName (k + cast j))) (upTo (length more)))
         :: go (k + cast (S (length more))) rest
@@ -670,6 +710,7 @@ signatureOf cs ns ps =
       _ => ice (Missed (LookupMember MParameter WholeInstallation))
     go : Bits32 -> List Bound -> Outcome (List (String, InputAt))
     go _ [] = Done []
+    go _ (BoundPage _ :: _) = ice (Missed (LookupMember MParameter WholeInstallation))
     go k (BoundScalar n :: rest) =
       andThen (scalarTy n) (\t => mapOutcome ((n, ScalarParam (spell (ParamName k)) t) ::) (go (k + 1) rest))
     go k (BoundRun n (f ::: fs) :: rest) =
@@ -713,7 +754,7 @@ lowerWrite cs admitted env root rs rp w =
           andThen (traverseO (readBackOf members) (zip (writeReadBacks w) (writeReadBackWires u))) (\backs =>
           andThen (refusalsOf {k = length members} cs env sts probes) (\refusals =>
           andThen (fnParamsOf ns (writeParams w)) (\fps =>
-          andThen (rootParamsOf members (writeParams w)) (\rps =>
+          andThen (rootParamsOf members wholeRoot (writeParams w)) (\rps =>
           andThen (signatureOf cs ns (writeParams w)) (\sig =>
           andThen (case lockStatement rp (writeProgramIx w) sig of { Right l => Done l; Left e => Internal e }) (\lock =>
           andThen (traverseO (perRole (writeParams w) members rps fps body checks lock) (neToList (writeProofs w))) (\calls =>

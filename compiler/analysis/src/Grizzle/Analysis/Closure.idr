@@ -1018,12 +1018,20 @@ data Want : Type -> Type where
   WantUnplanned : UnplannedKey -> Want k
 
 ||| One key of the order a region's rows are wanted in: column `column` of the region's atom `atom` (its position in
-||| the rule's order), in direction `dir`.
+||| the rule's order), read as the term's output column `output`, in direction `dir`.
 public export
 record WantedKey where
   constructor MkWantedKey
   atom : Bits32
   column : Bits32
+  output : Nat
+  dir : Direction
+
+-- One key of an order at a term's head: its column there, the output column of the term it orders, its direction.
+record HeadKey where
+  constructor MkHeadKey
+  pos : Nat
+  output : Nat
   dir : Direction
 
 ||| One region of a term: its path, its closure, and the order the term wants its rows in (`regionWant`): the one
@@ -1086,43 +1094,43 @@ through (ProjCons e _) Z = case plainColumn e of
 through (ProjCons _ rest) (S k) = through rest k
 
 -- An order's keys as columns of the ordered term's head.
-orderWant : OrderBy (h :: cenv) -> Want (Nat, Direction)
+orderWant : OrderBy (h :: cenv) -> Want HeadKey
 orderWant ob = go (ob.firstKey :: ob.laterKeys)
   where
-    go : List (OrderKey (h :: cenv)) -> Want (Nat, Direction)
+    go : List (OrderKey (h :: cenv)) -> Want HeadKey
     go [] = Wants []
     go (MkOrderKey e d :: ks) = case plainColumn e of
       Found (Z, k) => case go ks of
-        Wants rest => Wants ((k, d) :: rest)
+        Wants rest => Wants (MkHeadKey k k d :: rest)
         WantUnplanned u => WantUnplanned u
       _ => WantUnplanned KeyNotOutputColumn
 
 -- A head's wanted order read through the projection of a region of `n` atoms: each key a column of an atom (its
 -- position, its column), a key equal throughout the statement dropped.
-atomWant : Nat -> Proj out fs -> Want (Nat, Direction) -> Want (Bits32, Bits32, Direction)
+atomWant : Nat -> Proj out fs -> Want HeadKey -> Want WantedKey
 atomWant _ _ (WantUnplanned u) = WantUnplanned u
 atomWant n p (Wants ks) = go ks
   where
-    go : List (Nat, Direction) -> Want (Bits32, Bits32, Direction)
+    go : List HeadKey -> Want WantedKey
     go [] = Wants []
-    go ((k, d) :: rest) = case through p k of
+    go (MkHeadKey k o d :: rest) = case through p k of
       ThroughFixed => go rest
       ThroughNone => WantUnplanned KeyNotProjectedColumn
       ThroughColumn row col =>
         if row < n
           then case go rest of
-                 Wants more => Wants ((cast (minus n (S row)), cast col, d) :: more)
+                 Wants more => Wants (MkWantedKey (cast (minus n (S row))) (cast col) o d :: more)
                  WantUnplanned u => WantUnplanned u
           else WantUnplanned KeyOverCorrelationRow
 
 -- What a let's definition is wanted in: a body reading the let as its one atom (a rule over its binding, as
 -- Logical.Build lowers existence tests) passes its own wanted order through to the binding's head; any other body
 -- wants none of it.
-letWant : Rel renv cenv h -> Want (Nat, Direction) -> Want (Nat, Direction)
+letWant : Rel renv cenv h -> Want HeadKey -> Want HeadKey
 letWant (Join _ (AtomsSnoc AtomsNil (AtomLet _ ix)) _ projB _ _) w =
   if letPos ix == 0
     then case atomWant 1 projB w of
-           Wants ks => Wants (map (\(_, c, d) => (cast c, d)) ks)
+           Wants ks => Wants (map (\k => MkHeadKey (cast k.column) k.output k.dir) ks)
            WantUnplanned u => WantUnplanned u
     else Wants []
 letWant _ _ = Wants []
@@ -1130,13 +1138,13 @@ letWant _ _ = Wants []
 ||| A region's wanted order over its atoms, each key a column that its own atom's keys determine from the keys before it
 ||| and the region's bound classes dropped: it never breaks a tie (a column a parameter binds; the rest of a row once
 ||| its key is ordered by). Defined with the region's facts below.
-regionWant : Closure q at -> Want (Bits32, Bits32, Direction) -> Want WantedKey
+regionWant : Closure q at -> Want WantedKey -> Want WantedKey
 
 mutual
   -- Every region of `sub`, its rows wanted in `w`, an order of `sub`'s head: an order's keys pass to its input, a
   -- semijoin's or antijoin's to its left side (its rows), a let's to its definition through a body reading the let
   -- alone; no other term's order is its regions'.
-  regionsUnder : (0 q : SomeRel) -> (sub : Rel r' c' h') -> RegionAt q (MkSomeRel r' c' h' sub) -> Want (Nat, Direction)
+  regionsUnder : (0 q : SomeRel) -> (sub : Rel r' c' h') -> RegionAt q (MkSomeRel r' c' h' sub) -> Want HeadKey
               -> Outcome (List (RegionEntry q))
   regionsUnder q (Join hd atoms sel proj sb m) at w =
     mapOutcome (\c => [MkRegionEntry _ at c (regionWant c (atomWant (atomsCount atoms) proj w))]) (closureAt hd atoms sel proj sb m at)
@@ -1154,7 +1162,7 @@ mutual
   regionsUnder q (DJoin k l r o m) at w =
     andThen (regionsUnder q l (AtDJoinLeft at) (leftWant o w)) (\xs => mapOutcome (xs ++) (regionsUnder q r (AtDJoinRight at) (Wants [])))
     where
-      leftWant : DOut dk dc dl dr dh -> Want (Nat, Direction) -> Want (Nat, Direction)
+      leftWant : DOut dk dc dl dr dh -> Want HeadKey -> Want HeadKey
       leftWant SemiOut v = v
       leftWant AntiOut v = v
       leftWant (InnerOut _ _) _ = Wants []
@@ -1247,16 +1255,16 @@ determinedColumns : Facts q at -> (given : List (ClassAt q at)) -> AtomAt q at -
 determinedColumns fs given a = columnsIn fs (determinedBy fs given) a
 
 regionWant _ (WantUnplanned u) = WantUnplanned u
-regionWant (EmptyRegion _) (Wants ks) = Wants (map (\(a, c, d) => MkWantedKey a c d) ks)
+regionWant (EmptyRegion _) (Wants ks) = Wants ks
 regionWant (Consistent fs) (Wants ks) = Wants (go [] ks)
   where
-    go : List (ClassAt q at) -> List (Bits32, Bits32, Direction) -> List WantedKey
+    go : List (ClassAt q at) -> List WantedKey -> List WantedKey
     go _ [] = []
-    go given ((a, c, d) :: rest) = case findFirst (\x => atomPosition x == a) (atomsOf fs) of
-      Missing => MkWantedKey a c d :: go given rest
+    go given (k :: rest) = case findFirst (\x => atomPosition x == k.atom) (atomsOf fs) of
+      Missing => k :: go given rest
       Found x =>
-        if elem c (columnsIn fs (determinedWithinAtoms WithBound fs [x] given) x) then go given rest
-          else MkWantedKey a c d :: go (given ++ toList (indexList (cast c) (columnClasses fs x))) rest
+        if elem k.column (columnsIn fs (determinedWithinAtoms WithBound fs [x] given) x) then go given rest
+          else k :: go (given ++ toList (indexList (cast k.column) (columnClasses fs x))) rest
       where
         toList : Lookup (ClassAt q at) -> List (ClassAt q at)
         toList (Found k) = [k]

@@ -34,6 +34,22 @@ import Grizzle.Opt.Rules.Region
 -- ---------------------------------------------------------------------------------------------------------------
 -- planRel: an optimized Rel's plan over tables and relation parameters.
 
+||| Which statement of a read a plan is for: its whole result; or a keyset page's first page, or its page after an
+||| anchor, each asking the page's rows (Logical.Sql's PageRows: the page's size + 1), the latter only the rows past
+||| the anchor (its parts, Logical.Sql's AnchorPart, compared as one row with the page order's columns).
+public export
+data PageStmt = WholeResult | FirstPage | AfterAnchor
+
+-- A page's anchor in a region: none, or on atom `atom` over the order's keys (each a column of it, one direction).
+data Anchor : Type where
+  NoAnchor : Anchor
+  AnchorOn : (atom : Nat) -> List1 WantedKey -> Anchor
+
+sameDirection : Direction -> Direction -> Bool
+sameDirection Asc Asc = True
+sameDirection Desc Desc = True
+sameDirection _ _ = False
+
 ||| What planRel reads besides the term: the program's declaration path; the demands and their planned seeks in the
 ||| installation's index plan `ip` (Analysis.Index.planIndexes of the program's demandsOfRel); the atoms' sizes
 ||| (Analysis.Bounds); the catalogue's spelling (Logical.Build's baseRender); the spelled name of each index (Ddl's);
@@ -50,6 +66,8 @@ record PlanInputs (0 ip : IndexPlan) where
   ||| Each index of the plan's name, by its position in the plan (Analysis.Index.seekMember): every seek's index has one.
   indexIdent : (ix : Index) -> Elem ix ip.indexes -> QualIdent
   firstFree : Bits32
+  ||| Which statement of the read this plan is: its whole result, or a keyset page's (PageStmt).
+  page : PageStmt
 
 ||| A planned term: its entry and the next occurrence and plan name number free in the statement.
 public export
@@ -273,14 +291,16 @@ regionAtWidth (d :: ds) es ls ks = map (\a => (length ds ** a)) (atWidth (d :: d
 ||| as its probe states it: its seek columns, the atom whose row binds them (`needs`; a seek bound by its region alone
 ||| needs `outer`: none in the planned region, the outer relations an existence test reads in a test's), and its
 ||| residual (columns the region binds that the seek leaves to a filter); its shape from its serving, its residual and
-||| the atom's own non-equality conjuncts; the rows one seek visits by its bound columns (`visitsOf`). Nothing here
+||| the atom's own non-equality conjuncts and a page's anchor (`anchor`, its columns on this atom: a seek whose index
+||| runs on from its equality prefix by them starts at the anchor, AnchoredSeek, else the anchor filters it); the rows
+||| one seek visits by its bound columns (`visitsOf`). Nothing here
 ||| derives a seek again.
 export
 tableAccesses :
   PlanInputs ip -> (region : Nat) -> (atom : Nat) -> (visitsOf : List Bits32 -> CardBound) -> (outer : List Nat) -> Nat
-  -> (rel : QualName) -> Heading -> (occ : OccId) -> (filtered : Bool)
+  -> (rel : QualName) -> Heading -> (occ : OccId) -> (filtered : Bool) -> (anchor : List Bits32)
   -> Either PlanRefusal (List (DraftAccess ip (TableRel occ rel tbl)))
-tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered =
+tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered anchor =
   traverseE accessFor (probesOf inp.demands inp.seeks region (toB32 atom))
   where
     -- An index column by its heading position; one past the heading is the index plan's error, refused by name.
@@ -298,10 +318,14 @@ tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered =
             needs = case p.outer of
                       BoundAlone => outerRels
                       BoundByAtom b => [toNat b]
+            -- the anchor's columns next after the equality prefix: the seek starts at the anchor (an index condition)
+            fromAnchor = andB (not (isNil anchor)) (isPrefixOf anchor (drop (eqPrefix s) (neToList (seekIndex s).indexCols)))
+            plain = andB (not filtered) (isNil p.residual)
             shape = case serving s of
                       KeyPrefix => KeySeek
-                      ExactPrefix => if isNil d.eqCols then IndexWalk
-                                     else (if orB filtered (not (isNil p.residual)) then FilteredSeek else PrefixSeek)
+                      ExactPrefix => if fromAnchor then (if plain then AnchoredSeek else FilteredSeek)
+                                     else if isNil d.eqCols then (if isNil anchor then IndexWalk else FilteredSeek)
+                                     else (if andB plain (isNil anchor) then PrefixSeek else FilteredSeek)
          in map (\order => MkDraftAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl) onRel ident SortAsc shape))
                                     needs (visitsOf d.eqCols) order)
                 (traverseE (\c => map (\r => (r, SortAsc)) (colRef c)) (drop (eqPrefix s) (neToList (seekIndex s).indexCols)))
@@ -376,7 +400,7 @@ addTests inp n occOf columnsOf rels predBase relBase tests = go 0 relBase tests
             let cols = map (\a => catAttribute inp.catalogue a.attributeName) t.inner.attributes
                 columns' = columnsOf ++ [(n, cols)]
                 filtered = any (\c => not (isEqualityConjunct c)) t.conj in
-            case tableAccesses inp t.region 0 (const t.visits) outer ri rel t.inner occ filtered of
+            case tableAccesses inp t.region 0 (const t.visits) outer ri rel t.inner occ filtered [] of
               Left why => Left why
               Right [] => Left (SeekNotPlanned (n + j))
               Right (a :: as) =>
@@ -488,7 +512,7 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
                                 allRels = rels ++ added.rels
                                 allEdges = edges ++ added.edges
                                 allConstants = constants ++ added.constants
-                             in case regionAtWidth allRels allEdges predLocals want of
+                             in case map (predLocals ++) (anchorLocal (length conjs + length tests) occOf columnsOf) >>= (\ls => regionAtWidth allRels allEdges ls want) of
                               Left why => Left why
                               Right (_ ** pl) => case sob of
                                   BagHead =>
@@ -549,6 +573,49 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
         Missing => Missing
       Missing => Missing
 
+    -- An after-anchor page's anchor: the region's wanted order, every key a column of one atom in one direction (one
+    -- row comparison; a page over keys of two atoms or two directions is not planned yet).
+    anchor : Either PlanRefusal Anchor
+    anchor = case (inp.page, want) of
+      (AfterAnchor, Wants (k :: ks)) =>
+        if all (\x => andB (x.atom == k.atom) (sameDirection x.dir k.dir)) ks then Right (AnchorOn (toNat k.atom) (k ::: ks))
+          else Left (FormNotPlanned "a page whose order spans two relations or two directions")
+      (AfterAnchor, Wants []) => Left (FormNotPlanned "a page of a read of at most one row")
+      _ => Right NoAnchor
+
+    -- The anchor's columns on atom `i`, in the order's order: none off its atom.
+    anchorCols : Nat -> List Bits32
+    anchorCols i = case anchor of
+      Right (AnchorOn a ks) => if a == i then map (.column) (forget ks) else []
+      _ => []
+
+    -- The anchor as a predicate of its atom (ordinal `ord`, after the region's conjuncts and tests): the order's
+    -- columns as one row past the anchor's parts (greater ascending, less descending), each part at its column's type.
+    anchorLocal : Nat -> (Nat -> OccId) -> List (Nat, List SqlIdent) -> Either PlanRefusal (List (PredRef, Nat))
+    anchorLocal ord occOf columnsOf = case anchor of
+      Left why => Left why
+      Right NoAnchor => Right []
+      Right (AnchorOn a ks) => case (indexList a (atomReads atoms), mapLookup snd (indexList a columnsOf)) of
+        (Found (TableRead rel h), Found names) =>
+          let occ = occOf a
+              op = case (head ks).dir of
+                     Asc => OpGt
+                     Desc => OpLt
+              parts = zip (natsBelow (length (forget ks))) (forget ks)
+              partOf : {0 ar : Nat} -> StatementSpelling ar -> (Nat, WantedKey) -> Outcome (SqlExpr ar NotNull)
+              partOf st (j, k) = case indexList (toNat k.column) h.attributes of
+                Found at => st.stmtParam "" (ParamPage (AnchorPart j at.attributeTy))
+                Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn (SubjectRelation rel)))
+              spell = MkSpell [(occ, names)] (\st, cols =>
+                        andThen (gatherAll (\k => cols occ (toNat k.column)) (forget ks)) (\lhs =>
+                        andThen (gatherAll (partOf st) parts) (\rhs =>
+                        case (lhs, rhs) of
+                          ([l], [r]) => Done (EBinOp op l r)
+                          (l :: ls, r :: rs) => Done (EBinOp op (ERow (l ::: ls)) (ERow (r ::: rs)))
+                          _ => Internal (MkIce InPlanRel (WasEmpty (EmptyOf MColumn) (SubjectRelation rel))))))
+           in Right [(MkPredRef ord spell, a)]
+        _ => Left (TermBroken (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)))
+
     -- The region's wanted order (Analysis.Closure's), each key its atom's column; an order key no plan delivers is
     -- not planned.
     wantOf : List (DraftRel ip) -> Either PlanRefusal (List (DraftCol, SortDir))
@@ -591,7 +658,7 @@ planRegionOf inp base facts hd atoms sel proj sob want limit tests =
           filtered = any (\l => andB (snd (snd l) == i) (not (isEqualityConjunct (fst (snd l))))) locals
           cols = map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes
        in case (case atomAt f i of
-                  Found ai => tableAccesses inp base i (seekVisits inp.sizes f ai) [] i rel h occ filtered
+                  Found ai => tableAccesses inp base i (seekVisits inp.sizes f ai) [] i rel h occ filtered (anchorCols i)
                   Missing => Right []) of
             Left why => Left why
             Right [] => Left (SeekNotPlanned i)
@@ -888,6 +955,13 @@ oneRow inp hd sel proj limit =
   map (\select => MkPlannedRel (MkPlanEntry (OneRow (MkRegionSql select) constants limit) RowsMayRepeat) inp.firstFree)
       (selectList inp.catalogue 0 occOf [] hd proj)
 
+||| The rows a statement of a read asks of its ordered root: all for its whole result, a page's rows (Logical.Sql's
+||| PageRows, the page's size + 1, so the runtime learns whether a next page exists) for a page.
+pageLimit : PageStmt -> RowLimit
+pageLimit WholeResult = AllRows
+pageLimit FirstPage = FirstRows (MkSpell [] (\st, _ => st.stmtParam "" (ParamPage PageRows)))
+pageLimit AfterAnchor = FirstRows (MkSpell [] (\st, _ => st.stmtParam "" (ParamPage PageRows)))
+
 ||| One arm or standalone rule, its rows wanted in `want` (Analysis.Closure's wanted order of its first region, the one
 ||| its demands asked an index for). The binding region and its tests share a base probe offset.
 planShape :
@@ -898,7 +972,7 @@ planShape inp base facts vs want (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLe
   planTested inp base facts vs bound hd selB projB sob want AllRows
 planShape inp base facts vs want (OrderLimit r (ExactOrder ob lim) _) =
   case lim of
-    Unlimited => planOrdered inp base facts vs r want AllRows >>= orderedBy r ob
+    Unlimited => planOrdered inp base facts vs r want (pageLimit inp.page) >>= orderedBy r ob
     LimitTo e => planOrdered inp base facts vs r want (FirstRows (MkSpell [] (\st, _ => exprSql (MkSqlRender inp.catalogue st) e)))
 planShape _ _ _ _ _ (OrderLimit _ (NearestFirst _ _) _) = Left (FormNotPlanned "a nearest-first order")
 planShape _ _ _ _ _ (GroupBy _ _ _ _) = Left (FormNotPlanned "an aggregation")

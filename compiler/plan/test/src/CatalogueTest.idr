@@ -84,6 +84,7 @@ user s = case userName s of
 placeholderParam : {0 a : Nat} -> (k : ParamKind) -> Outcome (ParamSql a k)
 placeholderParam (ParamScalar _) = Done (EVar (spell (Variable 1)))
 placeholderParam (ParamRows _) = Done (EVar (spell (Variable 4)) ::: [])
+placeholderParam (ParamPage _) = Done (EVar (spell (Variable 1)))
 
 -- A read spelled as a prepared statement: a relation parameter's arrays are its parameters in heading order; no
 -- scalar parameter, claim or stamp is read by these programs.
@@ -140,6 +141,15 @@ problemFacts pp =
 planFacts : PlanEntry ip h -> List ProblemFacts
 planFacts e = map (\(_, pp) => problemFacts pp) (problemsOf e.node)
 
+||| A keyset page's statement after its anchor, as a Read's own statement is held: its SQL, its parameters, its plan
+||| and its cursor's columns.
+record AfterFacts where
+  constructor MkAfterFacts
+  afterSql : String
+  afterParams : List String
+  afterPlan : List ProblemFacts
+  cursor : List String
+
 record Read where
   constructor MkRead
   name : String
@@ -153,6 +163,8 @@ record Read where
   params : List String
   ||| The chosen plan, problem by problem.
   plan : List ProblemFacts
+  ||| A keyset page's statement after an anchor, as the first's facts are (none for an unpaged read), and its cursor.
+  after : List AfterFacts
 
 -- An occurrence's facts as text: its owner and its probe (a seek names its index by the plan's name, in its shape).
 occurrenceText : List (Index, QualIdent) -> Occurrence p -> String
@@ -165,6 +177,7 @@ occurrenceText names o = owner o.owner ++ " " ++ probe o.probe ++ " at-scan " ++
     shape : SeekShape -> String
     shape KeySeek = "key"
     shape PrefixSeek = "prefix"
+    shape AnchoredSeek = "anchored"
     shape FilteredSeek = "filtered"
     shape IndexWalk = "walk"
     probe : Probe p -> String
@@ -175,11 +188,17 @@ paramText : StmtParam -> String
 paramText (ScalarArg n _) = n
 paramText (RowsField n a) = n ++ "." ++ userNameText a.attributeName
 paramText (SplitColumn k a) = show k ++ "." ++ userNameText a.attributeName
+paramText (PageArg PageRows) = "page.rows"
+paramText (PageArg (AnchorPart i _)) = "page.anchor." ++ show i
 
 readsOf : List (Index, QualIdent) -> List (PlannedRead v p) -> List Read
 readsOf names = map (\r => MkRead (case readRef r of MkProgramRef (MkDeclPath _ q) _ => q.name) (length (neToList (readProofs r)))
                             (printSelect (readStatement r)) (map printItem (readAdvice r).items) (printAdvice (readAdvice r))
-                            (map (occurrenceText names) (readOccurrences r)) (map paramText (readParams r)) (planFacts (readPlan r)))
+                            (map (occurrenceText names) (readOccurrences r)) (map paramText (readParams r)) (planFacts (readPlan r))
+                            (case readPage r of
+                               NoPage => []
+                               KeysetPage a cursor => [MkAfterFacts (printSelect (afterStatement a)) (map paramText (afterParams a))
+                                                         (planFacts (afterPlan a)) (map (\c => userNameText c.attributeName) (forget cursor))]))
 
 -- The installation's index names, as the plan carries them.
 record Planned where
@@ -644,6 +663,39 @@ orExistsChecks (MkPlannedReads rs _ _) =
               else [])
       _ => [suffix ++ " is not planned once: " ++ show (map (.name) rs)]
 
+-- The owner's keys paged by keyset in identifier order (fixtures/liveowner-page.desc: the owner read under `page`,
+-- keyset, by identifier). The bound: each page one btree descent on (kind, owner, ownerDigest, identifier), the first
+-- from the owner's first key, the next from its anchor, reading at most the page's rows (its size + 1), never OFFSET
+-- and never a sort. The plan holds it: each statement one problem, unsorted, one scan of LiveOwner on that index
+-- delivering identifier, the first a prefix seek, the next an anchored seek (the anchor `identifier > $5` an index
+-- condition, every row it reads output), each under LIMIT the page's rows ($4); so a statement whose scan filters,
+-- sorts or reads another index fails it.
+pageChecks : Planned -> List String
+pageChecks (MkPlannedReads rs _ _) = case filter (\r => isSuffixOf "pageOwnerIdentifierAsc" r.name) rs of
+  [r] =>
+    (if r.params == ["kind", "owner", "ownerDigest", "page.rows"] then [] else [r.name ++ ": its first page binds " ++ show r.params])
+    ++ (if isSuffixOf " ORDER BY g__0.\"identifier\" LIMIT $4" r.sql then [] else [r.name ++ ": its first page is not its order under LIMIT $4: " ++ r.sql])
+    ++ scanOnce "first page" PrefixSeek r.plan
+    ++ (case r.after of
+          [a] =>
+            (if a.cursor == ["identifier"] then [] else [r.name ++ ": its cursor is " ++ show a.cursor])
+            ++ (if a.afterParams == ["kind", "owner", "ownerDigest", "page.rows", "page.anchor.0"] then [] else [r.name ++ ": its next page binds " ++ show a.afterParams])
+            ++ (if isInfixOf "g__0.\"identifier\" > $5" a.afterSql && isSuffixOf " ORDER BY g__0.\"identifier\" LIMIT $4" a.afterSql then []
+                else [r.name ++ ": its next page is not past its anchor in its order under LIMIT $4: " ++ a.afterSql])
+            ++ scanOnce "next page" AnchoredSeek a.afterPlan
+          _ => [r.name ++ ": is not a keyset page of one after-anchor statement"])
+  _ => ["pageOwnerIdentifierAsc is not planned once: " ++ show (map (.name) rs)]
+  where
+    scanOnce : String -> SeekShape -> List ProblemFacts -> List String
+    scanOnce which want [p] =
+      (if p.sorted then [which ++ " sorts"] else [])
+      ++ (case p.scans of
+            [s] => (if s.relation == "LiveOwner" && s.indexCols == [1, 2, 3, 0] && s.ordered == 1 then []
+                      else [which ++ " does not read LiveOwner by (kind, owner, ownerDigest, identifier) in order: " ++ show s.indexCols])
+                   ++ (if s.shape == Found want then [] else [which ++ " is not one " ++ (case want of { PrefixSeek => "prefix"; _ => "anchored" }) ++ " seek"])
+            _ => [which ++ " scans more than LiveOwner"])
+    scanOnce which _ ps = [which ++ " is " ++ show (length ps) ++ " problems"]
+
 -- One fixture's failures under its checks.
 covering
 fixtureFailures : (0 pg : Pg19Assumed) -> String -> (Planned -> List String) -> IO (List String)
@@ -901,4 +953,6 @@ catalogueFailures = do
   nq <- (fixtureFailures pg) "fixtures/nested-query.desc" nestedChecks
   -- QTI's owner filter, a disjunction of existence tests: disjoint arms, each test a keyed probe under its outer row
   oe <- (fixtureFailures pg) "fixtures/or-exists.desc" orExistsChecks
-  pure (r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ oe)
+  -- the owner read paged by keyset: each page one seek from its anchor, at most its rows, no sort
+  zp <- (fixtureFailures pg) "fixtures/liveowner-page.desc" pageChecks
+  pure (r ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ oe ++ zp)

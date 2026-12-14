@@ -15,6 +15,7 @@ import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Sql.PlPgSql
 import Grizzle.Logical.Write
+import Grizzle.Logical.Sql
 import Grizzle.Analysis.Index
 import Grizzle.Plan.Node
 import Grizzle.Plan.Dml
@@ -77,11 +78,8 @@ data StmtParam : Type where
   ScalarArg : (param : String) -> ScalarTy -> StmtParam
   RowsField : (param : String) -> (field : Attribute) -> StmtParam
   SplitColumn : (splitRead : Nat) -> (column : Attribute) -> StmtParam
-
-||| A read's shape as its lowering serves it. This cut plans a flat unpaged read; a paged read gets its arm, with its
-||| cursor's columns, when the planner plans it (Plan.Catalogue refuses it until then).
-public export
-data ReadShape = Flat
+  ||| A keyset page statement's own parameter (Logical.Sql's PageParam): its rows, or a part of its anchor.
+  PageArg : PageParam -> StmtParam
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Writes: each statement of a write function, in Analysis.Catalogue's order (catalogueOf): its split reads, one

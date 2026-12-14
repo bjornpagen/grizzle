@@ -11,6 +11,7 @@ module Grizzle.Ddl.Objects
 -- stored derived relations, sum, set, range, vector, search types, functions.
 
 import Data.List
+import Grizzle.Schema.Env
 import Data.List1
 import Data.Vect
 import Data.List.Elem

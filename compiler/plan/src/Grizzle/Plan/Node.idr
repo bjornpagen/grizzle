@@ -439,15 +439,17 @@ data RelSource : (fv : Nat) -> Type where
   ImportView : (occurrence : OccId) -> (view : QualIdent) -> (advice : ImportAdvice) -> RelSource fv
 
 ||| What an index seek's bound columns reach: a unique key (at most one row per probe); a non-unique prefix whose rows
-||| are all output (every predicate of the relation is in the seek); a prefix whose rows a residual predicate filters;
-||| or an ordered walk of the whole index.
+||| are all output (every predicate of the relation is in the seek); the same prefix read from a keyset page's anchor on,
+||| the anchor an index condition on the columns after it (every row output); a prefix whose rows a residual predicate
+||| filters; or an ordered walk of the whole index.
 public export
-data SeekShape = KeySeek | PrefixSeek | FilteredSeek | IndexWalk
+data SeekShape = KeySeek | PrefixSeek | AnchoredSeek | FilteredSeek | IndexWalk
 
 export
 Eq SeekShape where
   KeySeek == KeySeek = True
   PrefixSeek == PrefixSeek = True
+  AnchoredSeek == AnchoredSeek = True
   FilteredSeek == FilteredSeek = True
   IndexWalk == IndexWalk = True
   _ == _ = False
@@ -524,6 +526,7 @@ accessGrowth fenceGrowth a =
     IndexScan ts => case ts.shape of
       KeySeek => OLogSeek
       PrefixSeek => if isBounded a.visits then OLogSeek else OOutputSeek
+      AnchoredSeek => if isBounded a.visits then OLogSeek else OOutputSeek
       FilteredSeek => if isBounded a.visits then OLogSeek else OFullScan
       IndexWalk => OFullScan
 

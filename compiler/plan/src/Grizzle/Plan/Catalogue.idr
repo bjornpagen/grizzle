@@ -38,6 +38,7 @@ import Grizzle.Logical.Write
 import Grizzle.Check.Schema
 import Grizzle.Analysis.Cover
 import Grizzle.Analysis.Index
+import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Bounds.Term
 import Grizzle.Access.Views
@@ -92,6 +93,26 @@ record Spelling where
 ||| One read planned: the program it plans (its path and the digest its proofs are indexed by), the proofs of every
 ||| principal serving it (Access.Endpoint's ProvedRead: each at that same reference, by its type), its statement and its
 ||| advice. Built by `planCatalogue` alone, read through its fields.
+||| A keyset page's statement after an anchor: its parameters (the read's, then the page's rows, then each part of the
+||| anchor), its statement printed with its advice (Plan.Dml.PrintedSelect, B10), its occurrences and its chosen plan,
+||| as the first page's are in PlannedRead.
+export
+record AfterAnchorStmt (plan : IndexPlan) where
+  constructor MkAfterAnchorStmt
+  params : List StmtParam
+  printed : PrintedSelect (length params)
+  occurrences : List (Occurrence plan)
+  chosenHead : Heading
+  chosen : PlanEntry plan chosenHead
+
+||| How a read is paged: not at all, its one statement its whole result; or by keyset, its statement the first page
+||| (its read's parameters, then the page's rows) and `after` the page past an anchor, over its cursor: the result's
+||| columns the page's order reads, in that order, each anchor part one of them.
+public export
+data PlannedPage : IndexPlan -> Type where
+  NoPage : PlannedPage plan
+  KeysetPage : (after : AfterAnchorStmt plan) -> (cursor : List1 Attribute) -> PlannedPage plan
+
 export
 record PlannedRead (0 views : PolicyViews) (plan : IndexPlan) where
   constructor MkPlannedRead
@@ -106,7 +127,7 @@ record PlannedRead (0 views : PolicyViews) (plan : IndexPlan) where
   advice : Advice
   ||| That its advice is its plan's (Plan.Dml.projectSelect printed both; B10).
   0 advised : PlanAdvised (StmtSelect statement) advice
-  shape : ReadShape
+  page : PlannedPage plan
   ||| Each relation occurrence of the chosen plan: its owner, its probe, its lock and its scan predicates.
   occurrences : List (Occurrence plan)
   ||| The chosen plan itself, over the read's result heading: every problem's join plan, its sort and its bound, so a
@@ -208,8 +229,29 @@ readParams : PlannedRead v p -> List StmtParam
 readParams r = r.params
 
 export
-readShape : PlannedRead v p -> ReadShape
-readShape = (.shape)
+readPage : PlannedRead v p -> PlannedPage p
+readPage = (.page)
+
+||| An after-anchor statement's parts, read through its fields.
+export
+afterParams : AfterAnchorStmt p -> List StmtParam
+afterParams = (.params)
+
+export
+afterStatement : (a : AfterAnchorStmt p) -> SelectStmt (length (afterParams a))
+afterStatement a = a.printed.statement
+
+export
+afterAdvice : AfterAnchorStmt p -> Advice
+afterAdvice a = a.printed.advice
+
+export
+afterHead : AfterAnchorStmt p -> Heading
+afterHead = (.chosenHead)
+
+export
+afterPlan : (a : AfterAnchorStmt p) -> PlanEntry p (afterHead a)
+afterPlan a = a.chosen
 
 export
 readOccurrences : PlannedRead v p -> List (Occurrence p)
@@ -319,6 +361,9 @@ topSizes sz = MkAtomSizes (const (Unknown UnreadableView)) sz.callRows sz.relati
 
 -- A read made ready to plan: optimized (its root as Logical.Build ordered it), its keyed reads, its node
 -- and the proofs of every principal serving it.
+-- How a ready read is planned: as one statement, its whole result, or as a keyset page's two.
+data ReadPaging = WholeRead | KeysetRead
+
 record Ready (0 views : PolicyViews) where
   constructor MkReady
   ref : ProgramRef
@@ -329,6 +374,7 @@ record Ready (0 views : PolicyViews) where
   head : Heading
   term : Rel [] [] head
   demands : List SeekDemand
+  paged : ReadPaging
 
 -- One proved read made ready: optimized (Opt.Passes), a flat unpaged root, its demands read off the term that runs
 -- (so the installation's index plan serves exactly what runs). Its proofs are its own by their type.
@@ -337,10 +383,14 @@ ready deps cs ls pr =
   andThen (optimizeRead (declaredCallBounds cs) (map extentOf (relationsIR ls)) (provedReadIR pr)) $ \o =>
   case optimizedRead o of
     ir@(MkReadIR path at _ _ _ (MkNestedPlan {h} root order NoChildren) Unpaged) =>
-      mapOutcome (\ds => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes o) h root ds)
+      mapOutcome (\ds => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes o) h root ds WholeRead)
+        (demandsOfRel deps path at root)
+    ir@(MkReadIR path at _ _ _ (MkNestedPlan {h} root order NoChildren) (Paged PageKeyset)) =>
+      mapOutcome (\ds => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes o) h root ds KeysetRead)
         (demandsOfRel deps path at root)
     MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) _ => refuseAt at (NotImplemented "planning a nested read")
-    MkReadIR _ at _ _ _ _ (Paged _) => refuseAt at (NotImplemented "planning a paged read")
+    MkReadIR _ at _ _ _ _ (Paged PageBidirectional) => refuseAt at (NotImplemented "planning a bidirectional page")
+    MkReadIR _ at _ _ _ _ (Paged PagePositioned) => refuseAt at (NotImplemented "planning a positioned page")
 
 -- A read's parameters in $n order: each scalar parameter one, each field of a relation parameter one array.
 stmtParamsOf : List ParamSpec -> List StmtParam
@@ -371,6 +421,12 @@ paramAt ps n (ParamScalar t) = mapOutcome EParam (go ps)
       if m == n
         then if t' == t then Done FZ else Internal (MkIce InPlanCatalogue (Mistyping (TermType (spellTy t) (spellTy t'))))
         else mapOutcome FS (go rest)
+    go (_ :: rest) = mapOutcome FS (go rest)
+paramAt ps _ (ParamPage pp) = mapOutcome EParam (go ps)
+  where
+    go : (qs : List StmtParam) -> Outcome (Fin (length qs))
+    go [] = Internal (MkIce InPlanCatalogue (Missed (LookupMember MParameter WholeInstallation)))
+    go (PageArg pp' :: rest) = if pp' == pp then Done FZ else mapOutcome FS (go rest)
     go (_ :: rest) = mapOutcome FS (go rest)
 paramAt ps n (ParamRows h) = case go ps of
   (f :: fs) => if map fst (f :: fs) == h.attributes
@@ -428,19 +484,49 @@ occurrencesOf ixp e = case e.node of
                                  (forget arms))
   OneRow _ _ _ => Done []
 
+-- A keyset page's cursor: the result columns its root region's wanted order reads (Analysis.Closure's, each key
+-- the output column it orders by), in that order; the planner's anchor compares its parts with exactly these keys.
+cursorOf : JsonPath -> (h : Heading) -> Rel [] [] h -> Outcome (List1 Attribute)
+cursorOf at h r = andThen (decompose r) (\rs => case rs.regions of
+  (e :: _) => case e.want of
+    Wants ks => andThen (gatherAll (\k => case indexList k.output h.attributes of
+                                            Found a => Done a
+                                            Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectNode at)))) ks) (\as =>
+      case as of
+        (a :: rest) => Done (a ::: rest)
+        [] => refuseAt at (NotImplemented "a page of a read of at most one row"))
+    WantUnplanned _ => refuseAt at (NotImplemented "a page whose order is no column of its relations")
+  [] => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MRegion) WholeInstallation)))
+
 -- One ready read planned against the installation's index plan with its own seeks there: its statement and advice
--- projected, its parameters bound $1.. by the planner, and the facts of every occurrence of the chosen plan.
+-- projected, its parameters bound $1.. by the planner, and the facts of every occurrence of the chosen plan. A keyset
+-- page is two statements: its first page (the read's parameters, then the page's rows) and its page after an anchor
+-- (then each anchor part, the cursor's columns at their types), each planned so.
 planReady : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> (rd : Ready v) -> Seeks ixp rd.demands
          -> Outcome (PlannedRead v ixp)
 planReady names sp rd seeks =
-  let path = rd.ref.path
-      params = stmtParamsOf rd.ir.readParams
-      statement = paramSpelling sp ReaderClaims params
-      inputs = MkPlanInputs path rd.demands seeks (topSizes rd.sizes)
-                 sp.catalogue (nameAt names) 0 in
-  andThen (planned rd.at (planRel inputs rd.term)) $ \pr =>
-  andThen (occurrencesOf ixp pr.entry) $ \occs =>
-  mapOutcome (\p => MkPlannedRead rd.ref rd.ir rd.proved params p.statement p.advice p.advised Flat occs rd.head pr.entry) (projected statement AsPlanned pr.entry)
+  let base = stmtParamsOf rd.ir.readParams in
+  case rd.paged of
+    WholeRead =>
+      mapOutcome (\(p, occs, pr) => MkPlannedRead rd.ref rd.ir rd.proved base p.statement p.advice p.advised NoPage occs rd.head pr.entry)
+        (planOne base WholeResult)
+    KeysetRead =>
+      let first = base ++ [PageArg PageRows] in
+      andThen (cursorOf rd.at rd.head rd.term) $ \cursor =>
+      let after = first ++ zipWith (\j, a => PageArg (AnchorPart j a.attributeTy)) (natsBelow (length (forget cursor))) (forget cursor) in
+      andThen (planOne first FirstPage) $ \(p, occs, pr) =>
+      mapOutcome (\(p', occs', pr') =>
+                    MkPlannedRead rd.ref rd.ir rd.proved first p.statement p.advice p.advised
+                      (KeysetPage (MkAfterAnchorStmt after p' occs' rd.head pr'.entry) cursor) occs rd.head pr.entry)
+        (planOne after AfterAnchor)
+  where
+    planOne : (ps : List StmtParam) -> PageStmt -> Outcome (PrintedSelect (length ps), List (Occurrence ixp), PlannedRel ixp rd.head)
+    planOne ps page =
+      let statement = paramSpelling sp ReaderClaims ps
+          inputs = MkPlanInputs rd.ref.path rd.demands seeks (topSizes rd.sizes) sp.catalogue (nameAt names) 0 page in
+      andThen (planned rd.at (planRel inputs rd.term)) $ \pr =>
+      andThen (occurrencesOf ixp pr.entry) $ \occs =>
+      mapOutcome (\p => (p, occs, pr)) (projected statement AsPlanned pr.entry)
 
 -- Every read's demands, then the writes': the one demand list the installation's index plan is planned over, each-- read's own seeks split off its front in order (Analysis.Index.splitSeeks).
 allDemands : List (Ready v) -> List SeekDemand -> List SeekDemand
@@ -1342,7 +1428,7 @@ planProbeStmt : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> SizeE
 planProbeStmt names sp sz w params shape p seeks =
   let statement = paramSpelling sp WriterClaims params
       inputs = MkPlanInputs w.path p.demands seeks (topSizes sz)
-                 sp.catalogue (nameAt names) 0 in
+                 sp.catalogue (nameAt names) 0 WholeResult in
   andThen (planned w.at (planRel inputs p.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   mapOutcome (\p => MkStmt (StmtSelect p.statement) p.advice p.advised occs []) (projected statement shape pr.entry)
@@ -1421,7 +1507,7 @@ planInsert names sp sz w params ir ss =
   let (seeks, afterQuery) = splitSeeks {xs = ir.demands} ss
       statement = paramSpelling sp WriterClaims params
       inputs = MkPlanInputs w.path ir.demands seeks (topSizes sz)
-                 sp.catalogue (nameAt names) 0 in
+                 sp.catalogue (nameAt names) 0 WholeResult in
   andThen (planned w.at (planRel inputs ir.term)) $ \pr =>
   andThen (columnsOf ir.written.attributes) $ \cols =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
@@ -1495,7 +1581,7 @@ planKeyed names sp sz w params kr ss =
   let (seeks, rest) = splitSeeks {xs = kr.demands} ss
       statement = paramSpelling sp WriterClaims params
       inputs = MkPlanInputs w.path kr.demands seeks (topSizes sz)
-                 sp.catalogue (nameAt names) 0 in
+                 sp.catalogue (nameAt names) 0 WholeResult in
   andThen (planned w.at (planRel inputs kr.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   case keyIndexIn kr.target ixp.indexes of

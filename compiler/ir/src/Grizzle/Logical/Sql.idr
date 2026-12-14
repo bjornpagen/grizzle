@@ -46,16 +46,30 @@ record CatalogRender where
   ||| A statement-local alias by its number (a name class no table's name can be).
   catAlias : Nat -> SqlIdent
 
-||| What a parameter of a statement is: a scalar of its type, bound as one `$n`, or a relation parameter of its heading,
-||| bound as one array per attribute of the heading, in order.
+||| A keyset page statement's own parameter, which no term of its read names: the rows it asks (the page's size + 1),
+||| or part `part` of its anchor, the cursor's value of the page order's column of that position, at the column's type.
 public export
-data ParamKind = ParamScalar ScalarTy | ParamRows Heading
+data PageParam : Type where
+  PageRows : PageParam
+  AnchorPart : (part : Nat) -> ScalarTy -> PageParam
+
+export
+Eq PageParam where
+  PageRows == PageRows = True
+  AnchorPart i t == AnchorPart j u = andB (i == j) (t == u)
+  _ == _ = False
+
+||| What a parameter of a statement is: a scalar of its type, bound as one `$n`; a relation parameter of its heading,
+||| bound as one array per attribute of the heading, in order; or a page statement's own parameter, one `$n`.
+public export
+data ParamKind = ParamScalar ScalarTy | ParamRows Heading | ParamPage PageParam
 
 ||| The SQL a parameter of its kind is bound as.
 public export
 ParamSql : Nat -> ParamKind -> Type
 ParamSql ar (ParamScalar _) = SqlExpr ar NotNull
 ParamSql ar (ParamRows _) = List1 (SqlExpr ar NotNull)
+ParamSql ar (ParamPage _) = SqlExpr ar NotNull
 
 ||| One statement's half of a rendering, the lowering's, complete for every statement (no default to forget):
 ||| `stmtColumn row attr` is attribute `attr` (by position) of the context's row `row`; its parameters, the claims

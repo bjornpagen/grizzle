@@ -441,6 +441,7 @@ chainSql n = MkRegionSql [(spell (FenceColumn 0), MkSpell [(occOf 0, [spell (Fen
 placeholderParam : {0 a : Nat} -> (k : ParamKind) -> Outcome (ParamSql a k)
 placeholderParam (ParamScalar _) = Done (EVar (spell (Variable 1)))
 placeholderParam (ParamRows _) = Done (EVar (spell (Variable 4)) ::: [])
+placeholderParam (ParamPage _) = Done (EVar (spell (Variable 1)))
 
 ||| The spelling of a statement of no parameters, claims or transaction time (the chain and the imports spell only their
 ||| fences' columns, never these).
