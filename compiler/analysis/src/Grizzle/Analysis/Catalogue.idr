@@ -959,8 +959,8 @@ holdsKey keys ps = any (\k => all (\c => elem c ps) (neToList k)) (neToList keys
 isPrimaryKey : NonEmpty (NonEmpty Nat) -> List Nat -> Bool
 isPrimaryKey (MkNonEmpty k _) ps = andB (all (\c => elem c ps) (neToList k)) (all (\c => elem c (neToList k)) ps)
 
-||| A containment side's rows as its probes state them: every one, or those its selection picks, the condition and the
-||| positions (in the logical heading) of the attributes it reads held together, so no probe can state the columns
+||| A set-wise check side's rows as its probes state them: every one, or those its selection picks, the condition and
+||| the positions (in the logical heading) of the attributes it reads held together, so no probe can state the columns
 ||| without the condition.
 public export
 data ProbedRows : Type where
@@ -987,11 +987,11 @@ selectionOf h (Filtered sel reads) =
     (c :: cs) => if length (c :: cs) == length names then Found (ProbedWhere sel (MkNonEmpty c cs)) else Missing
     [] => Missing
 
--- A containment's constraint facts: the child's paired positions a positive atom, the parent's a negative one that one
--- row answers where they hold a key; probed by its whole key, a keyed inclusion.
-containmentFacts : List RelationIR -> DeclPath -> QualName -> QualName -> List (String, String) -> SideFilter
+-- A set-wise check's constraint facts: the child's paired positions a positive atom, the parent's a negative one that
+-- one row answers where they hold a key; probed by its whole key, a keyed inclusion.
+setWiseFacts : List RelationIR -> DeclPath -> QualName -> QualName -> List (String, String) -> SideFilter
                 -> SideFilter -> Outcome ConstraintFacts
-containmentFacts rels k child parent cols cf pf = case (headingIn rels child, headingIn rels parent) of
+setWiseFacts rels k child parent cols cf pf = case (headingIn rels child, headingIn rels parent) of
   (Found c, Found p) => case (selectionOf c.relHeading cf, selectionOf p.relHeading pf) of
    (Found csel, Found psel) =>
     let cps = positionsOf c.relHeading (map fst cols)
@@ -1022,10 +1022,10 @@ constraintsOfSchema cs rels =
     inclusion : ResolvedInclusion -> Outcome ConstraintFacts
     inclusion i = case i.enforcement of
       Immediate => Done (MkConstraintFacts (constraintRefOf i.path) NativeInclusion)
-      AtCommit => containmentFacts rels i.path i.child i.parent (neToList i.columns) EveryRowOf EveryRowOf
+      AtCommit => setWiseFacts rels i.path i.child i.parent (neToList i.columns) EveryRowOf EveryRowOf
 
     setWise : SetWiseInclusion -> Outcome ConstraintFacts
-    setWise s = containmentFacts rels s.path s.child s.parent (neToList s.columns) s.childRows s.parentRows
+    setWise s = setWiseFacts rels s.path s.child s.parent (neToList s.columns) s.childRows s.parentRows
 
 -- Writes ----------------------------------------------------------------------------------------------------------
 
@@ -1162,10 +1162,10 @@ changeEffects c = case c.op of
       (p :: ps) => [Updates (MkNonEmpty p ps)]
       [] => []
 
--- How a containment's probes read the parent: a plain read (its rows never leave), or a locking read in a mode.
+-- How a set-wise check's probes read the parent: a plain read (its rows never leave), or a locking read in a mode.
 data ParentRead = PlainRead | LockingProbe LockingRead
 
--- A containment the write functions check: its constraint, its sides' relations and paired heading positions, and
+-- A set-wise check the write functions check: its constraint, its sides' relations and paired heading positions, and
 -- how its probes read the parent.
 record Checked where
   constructor MkChecked
@@ -1191,23 +1191,23 @@ parentProbe k =
              (LockingProbe m, False) => PredLock KeyOrder m a
   in MkAccess (MkRelRef k.parent.relName) op [] (CheckAccess k.ref ParentProbe)
 
--- The statements a program's commit-time check of a containment runs: one per probe its violation delta needs.
+-- The statements a program's commit-time check of a set-wise check runs: one per probe its violation delta needs.
 probeStatements : Effects -> Checked -> List Statement
 probeStatements effects k =
-  let shape = containmentViolation k.child.relName k.child.relKeys (shapeRows k.childRows) k.parent.relName
+  let shape = setWiseViolation k.child.relName k.child.relKeys (shapeRows k.childRows) k.parent.relName
                                    k.parent.relKeys (shapeRows k.parentRows) k.pairs
       childAttrs = attrsOf (map fst (neToList k.pairs) ++ selectionCols k.childRows)
-  in map (statementOf childAttrs) (containmentProbes effects shape)
+  in map (statementOf childAttrs) (setWiseProbes effects shape)
   where
-    statementOf : Attrs -> ContainmentProbe -> Statement
+    statementOf : Attrs -> SetWiseProbe -> Statement
     statementOf _ SeekParentOfArrivals = MkStatement (MkNonEmpty (parentProbe k) [])
     statementOf a SeekChildrenOfLeavers =
       MkStatement (MkNonEmpty (MkAccess (MkRelRef k.child.relName) (PredSel a a) [] (CheckAccess k.ref ViolationRead))
                               [parentProbe k])
 
--- Every containment the write functions check, with its relations from the logical set.
-checkedContainments : CheckedSchema -> List RelationIR -> Outcome (List Checked)
-checkedContainments cs rels =
+-- Every set-wise check the write functions check, with its relations from the logical set.
+checkedInclusions : CheckedSchema -> List RelationIR -> Outcome (List Checked)
+checkedInclusions cs rels =
   andThen (gatherAll atCommit (filter isAtCommit (resolvedInclusions cs))) (\a =>
     mapOutcome (a ++) (gatherAll setWise (setWiseInclusions cs)))
   where
@@ -1224,8 +1224,8 @@ checkedContainments cs rels =
             (Found cs, Found ps) => Done (MkChecked (constraintRefOf k) cr prr (MkNonEmpty x xs) cs ps pr)
             _ => Internal (MkIce ("a side selection of " ++ k.declName.name
                                   ++ " reads attributes the logical set's heading lacks"))
-          [] => Internal (MkIce ("a containment of no column: " ++ k.declName.name))
-      _ => Internal (MkIce ("a containment over a relation the logical set does not hold: " ++ k.declName.name))
+          [] => Internal (MkIce ("a set-wise check of no column: " ++ k.declName.name))
+      _ => Internal (MkIce ("a set-wise check over a relation the logical set does not hold: " ++ k.declName.name))
       where
         -- each name's position, in the names' order (repeats kept)
         positionsOf' : Heading -> List String -> List Nat
@@ -1268,7 +1268,7 @@ foreignKeyChecks rels cs c = concatMap check (resolvedInclusions cs)
 
 -- A write function's facts: its split reads (each change whose input or guards read the catalogue, in change order),
 -- then one statement per change in strata order (its relation's access, then its native checks), its read-backs'
--- one statement, then the commit-time probes of every containment its writes can break.
+-- one statement, then the commit-time probes of every set-wise check its writes can break.
 writeFacts : CheckedSchema -> List RelationIR -> List Checked -> WriteIR -> Outcome ProgramFacts
 writeFacts cs rels checks w =
   let changes = writeChanges w
@@ -1331,7 +1331,7 @@ catalogueOf : CheckedSchema -> LogicalSet -> Outcome Catalogue
 catalogueOf cs ls =
   let rels = relationsIR ls in
   andThen (constraintsOfSchema cs rels) (\constraints =>
-  andThen (checkedContainments cs rels) (\checks =>
+  andThen (checkedInclusions cs rels) (\checks =>
   mapOutcome (\ps => MkCatalogue (concat ps) constraints) (gatherAll (program checks) (logicalPrograms ls))))
   where
     program : List Checked -> LogicalProgram -> Outcome (List ProgramFacts)

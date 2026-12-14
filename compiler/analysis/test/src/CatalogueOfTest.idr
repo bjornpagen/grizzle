@@ -31,17 +31,17 @@ catalogueOfText : String -> Either String Catalogue
 catalogueOfText text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Left "the description does not decode"
   Decoded i =>
-    step "the schema check" (checkSchema i.description) (\cs =>
-    step "the policy check" (checkPolicies cs) (\cp =>
-    step "the program check" (admitPrograms cs) (\ap =>
-    step "the bindings" (checkBindings cp ap) (\cb =>
-    step "the logical builder" (buildLogical cs cp ap cb) (\ls =>
-    step "catalogueOf" (catalogueOf cs ls) Right)))))
+    phase "the schema check" (checkSchema i.description) (\cs =>
+    phase "the policy check" (checkPolicies cs) (\cp =>
+    phase "the program check" (admitPrograms cs) (\ap =>
+    phase "the bindings" (checkBindings cp ap) (\cb =>
+    phase "the logical builder" (buildLogical cs cp ap cb) (\ls =>
+    phase "catalogueOf" (catalogueOf cs ls) Right)))))
   where
-    step : String -> Outcome a -> (a -> Either String b) -> Either String b
-    step _ (Done x) k = k x
-    step what (Refused rs) _ = Left (what ++ " refused: " ++ joinBy "; " (map formatRefusal (neToList rs)))
-    step what (Internal (MkIce m)) _ = Left (what ++ " failed: " ++ m)
+    phase : String -> Outcome a -> (a -> Either String b) -> Either String b
+    phase _ (Done x) k = k x
+    phase what (Refused rs) _ = Left (what ++ " refused: " ++ joinBy "; " (map formatRefusal (neToList rs)))
+    phase what (Internal (MkIce m)) _ = Left (what ++ " failed: " ++ m)
 
 -- The expected catalogue, as the snapshot's reader reads it, printed canonically.
 expectedText : String -> Either String String
@@ -61,7 +61,7 @@ cases : List Case
 cases =
   [ MkCase "e2e: a read joining two insert-only relations, a batch insert under a native foreign key"
       "../../core/test/desc-corpus/e2e-v1-0.desc" "catalogue/e2e-v1-0.json"
-  , MkCase "e2e over a mutable Item: a batch insert bound to its lock group, the set-wise containment's parent probe"
+  , MkCase "e2e over a mutable Item: a batch insert bound to its lock group, the set-wise check's parent probe"
       "catalogue/mutable-items.desc" "catalogue/mutable-items.json"
   ]
 
