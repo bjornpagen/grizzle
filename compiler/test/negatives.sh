@@ -9,7 +9,7 @@
 #      a comment line `-- bug <class>: <the bug>` directly above its `failing` line (other comment lines between
 #      them allowed). Every tag names a class the list holds, and a tag stands only above a `failing` line.
 #   3. Every tagged block fails for the bug and only the bug. Its tag names its positive control, `-- bug <class>
-#      (control <name>): <the bug>`: a top-level declaration of the same file, the same program with the bug
+#      (control <name>): <the bug>`: an outermost declaration of the same file, the same program with the bug
 #      removed, which must elaborate (so a block failing on a stuck reduction, a wrong fixture or an arity slip has a
 #      control that fails beside it). And it names the mismatch the bug raises, never the bare "Mismatch between"
 #      that any type error holds.
@@ -61,7 +61,7 @@ while IFS= read -r -d '' file; do
 				if [ -z "$control" ]; then
 					fail "$rel:$line: the tag of $text names no positive control: \`-- bug $text (control <name>): <the bug>\`"
 				elif ! grep -qE "^([01][[:space:]]+)?$control[[:space:]]+:" "$file"; then
-					fail "$rel:$line: the control $control of $text is no top-level declaration of this file"
+					fail "$rel:$line: the control $control of $text is no outermost declaration of this file"
 				fi
 				;;
 		esac
@@ -89,16 +89,23 @@ while IFS= read -r -d '' file; do
 	' "$file")
 done < <(find "$compiler" -path '*/build' -prune -o -name '*.idr' -path '*/test/*' -type f -print0)
 
-# TypeScript's compile-fail tests: a `// @ts-expect-error` line, which the typecheck (every .ts of the checkout is in
-# the root project) fails when the line below it type-checks (TS2578). Each one is a bug's negative, under the same
-# list and the same rules: `// @ts-expect-error bug <class> (control <name>): <the bug>`, the control a top-level
-# declaration of the same file (the same program without the bug, which type-checks).
+# TypeScript's compile-fail tests: a `// @ts-expect-error <what it refuses>` directive, which the typecheck (every .ts
+# of the checkout is in the root project) fails when the line below it type-checks (TS2578). The same rules as an
+# Idris block's: each states what it refuses (a bare directive passes on any error, as a bare `failing` does), and a
+# bug's negative reads `// @ts-expect-error bug <class> (control <name>): <the bug>`, its class one bugs.list holds,
+# its control an outermost declaration of the same file (the same program without the bug, which type-checks); a tag
+# counts toward its class being typed.
 root=$(cd "$compiler/.." && pwd)
 while IFS= read -r -d '' file; do
 	rel=${file#"$root"/}
 	while IFS=: read -r line text; do
+		if [[ ! "$text" =~ //[[:space:]]*@ts-expect-error[[:space:]]+[^[:space:]] ]]; then
+			fail "$rel:$line: a @ts-expect-error states nothing it refuses, so any error passes it"
+			continue
+		fi
+		[[ "$text" =~ //[[:space:]]*@ts-expect-error[[:space:]]+bug[[:space:]] ]] || continue
 		if [[ ! "$text" =~ //[[:space:]]*@ts-expect-error[[:space:]]+bug[[:space:]]+([A-Z][0-9]+)[[:space:]]+\(control[[:space:]]+([A-Za-z_\$][A-Za-z0-9_\$]*)\):[[:space:]]*[^[:space:]] ]]; then
-			fail "$rel:$line: a @ts-expect-error states no bug: \`// @ts-expect-error bug <class> (control <name>): <the bug>\`"
+			fail "$rel:$line: a bug's @ts-expect-error reads \`// @ts-expect-error bug <class> (control <name>): <the bug>\`"
 			continue
 		fi
 		class=${BASH_REMATCH[1]}
@@ -109,8 +116,8 @@ while IFS= read -r -d '' file; do
 			tagged[$class]=1
 		fi
 		grep -qE "^(export[[:space:]]+)?(const|let|function|class|type|interface)[[:space:]]+$control\b" "$file" \
-			|| fail "$rel:$line: the control $control of $class is no top-level declaration of this file"
-	done < <(grep -n '@ts-expect-error' "$file")
+			|| fail "$rel:$line: the control $control of $class is no outermost declaration of this file"
+	done < <(grep -nE '//[[:space:]]*@ts-expect-error' "$file")
 done < <(grep -rlZ --include='*.ts' --include='*.tsx' --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git \
 	--exclude-dir=.jj --exclude-dir=build --exclude-dir=dist '@ts-expect-error' "$root" || true)
 
