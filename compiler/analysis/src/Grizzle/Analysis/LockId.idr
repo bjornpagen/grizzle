@@ -210,11 +210,17 @@ orderLocks rp ix resolve = case resolveAll resolve 0 (lockTakes rp ix) of
   Unresolved i why => LockUnresolved i why
   AllResolved ks m => LocksOrdered ks (ProgramLocks {ix} (MkLockOrder m))
 
+||| Where a program's lock statement stands, as its placement: before its first statement, or right after its split
+||| reads (the plan's late points).
+export
+lockPlacementOf : RobustPlan cat -> ProgramIx cat dp -> LockPlacement
+lockPlacementOf rp ix = placementOf (planPoints rp.plan) (programIndexOf ix)
+
 ||| Where a program's lock statement stands: before its first statement (0), or right after its split reads (the
 ||| length of `splitReadsOf`); never elsewhere.
 export
 lockPointOf : RobustPlan cat -> ProgramIx cat dp -> Nat
-lockPointOf rp ix = pointOf (placementOf (planPoints rp.plan) (programIndexOf ix))
+lockPointOf rp ix = pointOf (lockPlacementOf rp ix)
 
 ||| The Changes whose source queries a program reads before its lock statement, in Change order: split read n is
 ||| Change n of this list. Its length is the program's lock point where that point is late; at lock point 0 the

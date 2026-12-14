@@ -76,9 +76,10 @@ record Signature where
   ||| which goes through the same frame as a run-time value of the slot, so both lock one key, and the helpers a frame
   ||| calls (a text's utf8_bytes).
   names : SqlNames
-  ||| The read statements before the lock point, by their position: the array variable each one's rows are captured
-  ||| into and its row's fields. A key term computed by a read (`KeyFromRead n col`) reads statement n's rows here.
-  reads : List (Nat, (SqlIdent, List Attribute))
+  ||| The split reads filled before the lock point, by their place among the write's split reads: each column its
+  ||| field and the local array it is filled into, in its heading's order. A key term computed by a read
+  ||| (`KeyFromRead n col`) reads split read n's rows here, its locals unnested together.
+  reads : List (Nat, List1 (Attribute, SqlIdent))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Lock ids
@@ -183,7 +184,7 @@ termExpr ref sig ty term = case term of
     Found (accessor, cty) => slot cty (EFnCall (Installed accessor) [])
     Missing => Left (lockIce ref (Missed . LookupMember MBinding))
   KeyFromRead n col => case lookupAssoc n sig.reads of
-    Found (_, fs) => fieldTerm fs col
+    Found fs => fieldTerm (map fst (forget fs)) col
     Missing => Left (lockIce ref (Missed . LookupMember MRead))
   KeyBatchField input field => case lookupAssoc input sig.inputs of
     Found (RowsArrays fs) => fieldTerm (map fst (forget fs)) field
@@ -218,7 +219,9 @@ keyFromItems ref sig (RowsOf input) = case lookupAssoc input sig.inputs of
                                    (EFnCall (Catalog FnPgCurrentXactId) [])) )
   _ => Left (lockIce ref (Missed . LookupMember MParameter))
 keyFromItems ref sig (ReadOf n) = case lookupAssoc n sig.reads of
-  Found (var, _) => Right ([FromUnnest (EVar var ::: []) rowsAlias (FnCols [])], NoWhere)
+  Found fs => do
+    cols <- traverse (\(f, _) => colIdent ref f.attributeName) (forget fs)
+    Right ([FromUnnest (map (\(_, v) => EVar v) fs) rowsAlias (FnCols cols)], NoWhere)
   Missing => Left (lockIce ref (Missed . LookupMember MRead))
 
 -- One binding: `SELECT <id> [FROM <rows>]`.

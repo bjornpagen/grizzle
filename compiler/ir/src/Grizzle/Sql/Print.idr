@@ -1497,38 +1497,38 @@ lift (BodyUpdate (MkUpdateStmt cs t a ss fr wh ret)) = MkLifted cs (BodyUpdate (
 lift (BodyDelete (MkDeleteStmt cs t a us wh ret)) = MkLifted cs (BodyDelete (MkDeleteStmt [] t a us wh ret))
 
 ||| The lifted WITH list followed by the wrapper's own named bodies.
-withLifted : Lifted ar -> List Sql -> Sql
-withLifted (MkLifted [] _) [] = neutral
-withLifted (MkLifted cs _) extra = kw KWith <~> commaSep (ctes bare cs ++ extra) <+> sp
+withLifted : (pr : Fin ar -> (Sql, SqlPrec)) -> Lifted ar -> List Sql -> Sql
+withLifted pr (MkLifted [] _) [] = neutral
+withLifted pr (MkLifted cs _) extra = kw KWith <~> commaSep (ctes pr cs ++ extra) <+> sp
 
 -- `__c AS (<body>)`, the lifted body as the wrapper's own WITH entry.
-asC : Lifted ar -> Sql
-asC l = local LocalC <~> kw KAs <~> parens (bodySql (core l))
+asC : (pr : Fin ar -> (Sql, SqlPrec)) -> Lifted ar -> Sql
+asC pr l = local LocalC <~> kw KAs <~> parens (bodyWith pr (core l))
 
 ||| Every row of a SELECT, counted into `target`: the whole query runs, as PERFORM would run it.
-countInto : Sql -> SelectStmt ar -> List Line
-countInto target q =
+countInto : (pr : Fin ar -> (Sql, SqlPrec)) -> Sql -> SelectStmt ar -> List Line
+countInto pr target q =
   let l = lift (BodySelect q) in
-  line (withLifted l [] <+> kw KSelect <~> kw KCount <+> parens (pu PStar) <~> kw KInto <~> target <~> kw KFrom
-    <~> parens (bodySql (core l)) <~> kw KAs <~> local LocalC <+> semi)
+  line (withLifted pr l [] <+> kw KSelect <~> kw KCount <+> parens (pu PStar) <~> kw KInto <~> target <~> kw KFrom
+    <~> parens (bodyWith pr (core l)) <~> kw KAs <~> local LocalC <+> semi)
 
 ||| The rows a body returns, appended to the array `v` of `t`.
-appendInto : SqlIdent -> QualIdent -> SqlBody ar -> List Line
-appendInto v t s =
+appendInto : (pr : Fin ar -> (Sql, SqlPrec)) -> SqlIdent -> QualIdent -> SqlBody ar -> List Line
+appendInto pr v t s =
   let l = lift s in
-  line (withLifted l [asC l] <+> kw KSelect <~> ident v <~> op OpConcat
+  line (withLifted pr l [asC pr l] <+> kw KSelect <~> ident v <~> op OpConcat
     <~> kw KArray <+> parens (kw KSelect <~> castTo (kw KRow <+> parens (local LocalC <+> pu PDot <+> pu PStar)) (TyNamed t)
       <~> kw KFrom <~> local LocalC)
     <~> kw KInto <~> ident v <+> semi)
 
-runLines : SqlBody ar -> Capture -> List Line
-runLines (BodySelect q) NoCapture = countInto (local LocalDiscard) q
-runLines s NoCapture = line (bodySql s <+> semi)
-runLines s (AppendRows v t) = appendInto v t s
-runLines s (ExactlyInto vs) = line (bodySql s <~> kws [KInto, KStrict] <~> identList (forget vs) <+> semi)
-runLines (BodySelect q) (RowCountInto v) = countInto (ident v) q
-runLines s (RowCountInto v) =
-  line (bodySql s <+> semi) ++ line (kws [KGet, KDiagnostics] <~> assign (ident v) (kw KRowCount) <+> semi)
+runLines : (pr : Fin ar -> (Sql, SqlPrec)) -> SqlBody ar -> Capture -> List Line
+runLines pr (BodySelect q) NoCapture = countInto pr (local LocalDiscard) q
+runLines pr s NoCapture = line (bodyWith pr s <+> semi)
+runLines pr s (AppendRows v t) = appendInto pr v t s
+runLines pr s (ExactlyInto vs) = line (bodyWith pr s <~> kws [KInto, KStrict] <~> identList (forget vs) <+> semi)
+runLines pr (BodySelect q) (RowCountInto v) = countInto pr (ident v) q
+runLines pr s (RowCountInto v) =
+  line (bodyWith pr s <+> semi) ++ line (kws [KGet, KDiagnostics] <~> assign (ident v) (kw KRowCount) <+> semi)
 
 -- Each row's key columns of `ks` under the alias `l`, as one composite text: `ROW(l.k, …)::text`.
 keyRow : FixedObj -> List1 SqlIdent -> Sql
@@ -1543,11 +1543,11 @@ orEmpty : Sql -> Sql
 orEmpty x = kw KCoalesce <+> parens (commaSep [x, plain PlainEmptyArray])
 
 -- A probe's violating keys gathered into __keys, each its key columns' composite text.
-keysInto : List1 SqlIdent -> SelectStmt ar -> Advice -> List Line
-keysInto ks v a =
+keysInto : (pr : Fin ar -> (Sql, SqlPrec)) -> List1 SqlIdent -> SelectStmt ar -> Advice -> List Line
+keysInto pr ks v a =
   adviceLine a
     ++ line (kw KSelect <~> orEmpty (keySet (keyRow LocalV ks)) <~> kw KInto <~> local LocalKeys <~> kw KFrom
-      <~> parens (selectSql v) <~> kw KAs <~> local LocalV <+> semi)
+      <~> parens (selectWith pr v) <~> kw KAs <~> local LocalV <+> semi)
 
 -- `RAISE EXCEPTION USING <options>;`
 raise : List Sql -> Sql
@@ -1571,11 +1571,23 @@ refuseAny keys state c =
     ++ deeper (raiseKeys state c keys)
     ++ endIf
 
-checkLines : CheckSpec ev ar -> List Line
-checkLines (MkCheckSpec st c ks v a) = keysInto ks v (adviceOf a) ++ refuseAny LocalKeys (checkSqlstate st) c
+checkLines : (pr : Fin ar -> (Sql, SqlPrec)) -> CheckSpec ev ar -> List Line
+checkLines pr (MkCheckSpec st c ks v a) = keysInto pr ks v (adviceOf a) ++ refuseAny LocalKeys (checkSqlstate st) c
 
-lockReadLines : LockRead ev ar -> List Line
-lockReadLines r = adviceLine (adviceOf (advice r)) ++ appendInto (into r) (rowType r) (BodySelect (query r))
+-- A body parameter's name, `p_k` for `$k`: a split read's local is named so (and a function parameter is too).
+paramVar : Fin ar -> Sql
+paramVar k = ident (spell (ParamName (cast (S (finToNat k)))))
+
+-- A split read's fill: every column's values gathered into its local in one statement, so the locals stand row for row.
+fillLines : (pr : Fin ar -> (Sql, SqlPrec)) -> SplitFill ev ar -> List Line
+fillLines pr f =
+  let l = lift (BodySelect (query f))
+      vs = map paramVar (forget (into f)) in
+  adviceLine (adviceOf (advice f))
+    ++ line (withLifted pr l [] <+> kw KSelect
+         <~> commaSep (map (\v => orEmpty (STok (TAgg AggArray) <+> parens (local LocalC <+> pu PDot <+> v))) vs)
+         <~> kw KInto <~> commaSep vs
+         <~> kw KFrom <~> parens (bodyWith pr (core l)) <~> kw KAs <~> local LocalC <+> parens (commaSep vs) <+> semi)
 
 isNative : PlStmt ev ar -> Bool
 isNative (PlNative _ _ _ _) = True
@@ -1587,20 +1599,20 @@ isKeyed _ = False
 
 -- An update or delete by key: its statement run once, the keys of each reason gathered (each a set, sorted), then the
 -- unheld keys' refusal, then the doubled keys'.
-keyedLines : SqlBody ar -> SqlIdent -> List1 SqlIdent -> SqlIdent -> List Line
-keyedLines b r ks c =
+keyedLines : (pr : Fin ar -> (Sql, SqlPrec)) -> SqlBody ar -> SqlIdent -> List1 SqlIdent -> SqlIdent -> List Line
+keyedLines pr b r ks c =
   let l = lift b
       gather = \n => orEmpty (keySet (keyRow LocalC ks) <~> kw KFilter
                        <~> parens (kw KWhere <~> assign (local LocalC <+> pu PDot <+> ident r) (nat (keyedFailureCode n)))) in
-  line (withLifted l [] <+> kw KSelect <~> commaSep [gather KeyUnheld, gather KeyTwice] <~> kw KInto <~> commaSep [local LocalKeys, local LocalTwice]
-        <~> kw KFrom <~> parens (bodySql (core l)) <~> kw KAs <~> local LocalC <+> semi)
+  line (withLifted pr l [] <+> kw KSelect <~> commaSep [gather KeyUnheld, gather KeyTwice] <~> kw KInto <~> commaSep [local LocalKeys, local LocalTwice]
+        <~> kw KFrom <~> parens (bodyWith pr (core l)) <~> kw KAs <~> local LocalC <+> semi)
     ++ refuseAny LocalKeys (checkSqlstate (KeyRefused KeyUnheld)) c
     ++ refuseAny LocalTwice (checkSqlstate (KeyRefused KeyTwice)) c
 
 -- A natively checked statement's block: the statement, and on one of its refusals' conditions, the refusal naming the
 -- raised constraint (IF on the first, ELSIF on each after); any other constraint's error re-raised as it came.
-nativeLines : List Line -> List1 (NativeRefusal ev ar) -> List Line
-nativeLines run (r ::: rs) =
+nativeLines : (pr : Fin ar -> (Sql, SqlPrec)) -> List Line -> List1 (NativeRefusal ev ar) -> List Line
+nativeLines pr run (r ::: rs) =
   line (kw KBegin)
     ++ deeper run
     ++ line (kws [KException, KWhen] <~> sepBy (sp <+> op OpOr <+> sp) (map (STok . TCondition . conditionSqlstate) (nub (map condition (r :: rs))))
@@ -1614,19 +1626,20 @@ nativeLines run (r ::: rs) =
     arm : Kw -> NativeRefusal ev ar -> List Line
     arm k (MkNativeRefusal cond c ks v a) =
       deeper (line (kw k <~> assign (local LocalConstraint) (esc (EscIdent c)) <~> kw KThen))
-        ++ deeper (deeper (keysInto ks v (adviceOf a) ++ raiseKeys (conditionSqlstate cond) c LocalKeys))
-stmtLines : PlStmt ev ar -> List Line
-stmtLines (PlRun s a c) = adviceLine (adviceOf a) ++ runLines s c
-stmtLines (PlUpdateOldNew u a m o p n) =
+        ++ deeper (deeper (keysInto pr ks v (adviceOf a) ++ raiseKeys (conditionSqlstate cond) c LocalKeys))
+stmtLines : (pr : Fin ar -> (Sql, SqlPrec)) -> PlStmt ev ar -> List Line
+stmtLines pr (PlRun s a c) = adviceLine (adviceOf a) ++ runLines pr s c
+stmtLines pr (PlUpdateOldNew u a m o p n) =
   let l = lift (BodyUpdate u)
       col = \x => kw KArray <+> parens (kw KSelect <~> local LocalC <+> pu PDot <+> ident x <~> kw KFrom <~> local LocalC) in
   adviceLine (adviceOf a)
-    ++ line (withLifted l [asC l] <+> kw KSelect <~> commaSep [ident m <~> op OpConcat <~> col o, ident p <~> op OpConcat <~> col n]
+    ++ line (withLifted pr l [asC pr l] <+> kw KSelect <~> commaSep [ident m <~> op OpConcat <~> col o, ident p <~> op OpConcat <~> col n]
       <~> kw KInto <~> commaSep [ident m, ident p] <+> semi)
-stmtLines (PlAssign v e) = line (ident v <~> pu PAssign <~> exprSql bare e <+> semi)
-stmtLines (PlNative s a c rs) = nativeLines (adviceLine (adviceOf a) ++ runLines s c) rs
-stmtLines (PlCheck c) = checkLines c
-stmtLines (PlKeyed b a r ks c) = adviceLine (adviceOf a) ++ keyedLines b r ks c
+stmtLines pr (PlAssign v e) = line (ident v <~> pu PAssign <~> exprSql pr e <+> semi)
+stmtLines pr (PlNative s a c rs) = nativeLines pr (adviceLine (adviceOf a) ++ runLines pr s c) rs
+stmtLines pr (PlCheck c) = checkLines pr c
+stmtLines pr (PlKeyed b a r ks c) = adviceLine (adviceOf a) ++ keyedLines pr b r ks c
+stmtLines pr (PlFill f) = fillLines pr f
 
 modeFlag : AdvisoryMode -> Sql
 modeFlag LockExclusive = kw KTrue
@@ -1656,14 +1669,14 @@ declLines : (SqlIdent, SqlType) -> List Line
 declLines (v, t@(TyArray _)) = line (ident v <~> sqlType t <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
 declLines (v, t) = line (ident v <~> sqlType t <+> semi)
 
-resultLines : PlResult ev ar -> List Line
-resultLines ReturnsNothing = line (kw KReturn <+> semi)
-resultLines (ReturnsRow vs t) =
+resultLines : (pr : Fin ar -> (Sql, SqlPrec)) -> PlResult ev ar -> List Line
+resultLines _ ReturnsNothing = line (kw KReturn <+> semi)
+resultLines _ (ReturnsRow vs t) =
   line (kw KReturn <~> castTo (kw KRow <+> parens (commaSep (map ident vs ++ [catalogFn FnPgCurrentXactId <+> parens neutral])))
     (TyNamed t) <+> semi)
-resultLines (ReturnsValue e _) = line (kw KReturn <~> exprSql bare e <+> semi)
-resultLines (ReturnsQuery q a _) =
-  adviceLine (adviceOf a) ++ line (kws [KReturn, KQuery] <~> selectSql q <+> semi) ++ line (kw KReturn <+> semi)
+resultLines pr (ReturnsValue e _) = line (kw KReturn <~> exprSql pr e <+> semi)
+resultLines pr (ReturnsQuery q a _) =
+  adviceLine (adviceOf a) ++ line (kws [KReturn, KQuery] <~> selectWith pr q <+> semi) ++ line (kw KReturn <+> semi)
 
 -- One relation parameter's arrays checked: dimensions first (array_position refuses a multidimensional array with its
 -- own error), then each array's cardinality against the first's and its NULLs.
@@ -1690,27 +1703,42 @@ guardLines (MkRowsGuard (a ::: as)) = concatMap (arrayGuard a) (a :: as)
 
 -- Each gate: unless it holds, the call is refused GZ004 (gate_refused), before any statement and the lock. A gate is
 -- NOT NULL (its claims' accessors raise on a claim missing), so NOT of it is never NULL.
-gateLines : List (SqlExpr ar NotNull) -> List Line
-gateLines = concatMap one
+gateLines : (pr : Fin ar -> (Sql, SqlPrec)) -> List (SqlExpr ar NotNull) -> List Line
+gateLines pr = concatMap one
   where
     one : SqlExpr ar NotNull -> List Line
     one g =
-      line (kw KIf <~> kw KNot <~> parens (exprOf g) <~> kw KThen)
+      line (kw KIf <~> kw KNot <~> parens (exprSql pr g) <~> kw KThen)
         ++ deeper (line (raise [ assign (kw KErrcode) (plain (PlainState SqlGateRefused))
                                , assign (kw KMessage) (plain (PlainMessage GateNotMet)) ]))
         ++ endIf
 
+-- A body parameter as its statements read it: the function's own parameter `$j`, or a split read's local by its name.
+bodyParam : Vect ar (BodyParam args) -> Fin ar -> (Sql, SqlPrec)
+bodyParam bs k = case index k bs of
+  FromArg j => (dollar j, PAtom)
+  FromLocal _ => (paramVar k, PAtom)
+
+-- Each split read's local, declared as its array type's empty array.
+localDecls : Vect ar (BodyParam args) -> List Line
+localDecls = go id
+  where
+    go : (Fin n -> Fin ar) -> Vect n (BodyParam args) -> List Line
+    go _ [] = []
+    go at (FromLocal t :: bs) = line (paramVar (at FZ) <~> sqlType t <~> pu PAssign <~> plain PlainEmptyArray <+> semi) ++ go (at . FS) bs
+    go at (FromArg _ :: bs) = go (at . FS) bs
+
 ||| A PL/pgSQL body, `DECLARE … BEGIN … END`: the claims entry and the READ COMMITTED guard (SQLSTATE 25Z01) first,
-||| then the program's gates (GZ004), then the lock statement, the statements, each under its own advice, the set-wise checks, and the result.
+||| then the program's gates (GZ004), then the split reads' fills it runs before the lock statement, the lock statement, the statements, each under its own advice, the set-wise checks, and the result.
 export
-fnBodySql : FnBody ev dp ar -> Sql
-fnBodySql (MkFnBody ds gates gs rs lk ss cs res) =
+fnBodySql : Vect ar (BodyParam args) -> FnBody ev dp ar -> Sql
+fnBodySql binds (MkFnBody ds gates gs rs lk ss cs res) =
   kw KDeclare <+> nl
     <+> block (line (local LocalKeys <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
       ++ line (local LocalLock <~> kw KRecord <+> semi) ++ line (local LocalDiscard <~> kw KBigint <+> semi)
       ++ (if any isNative ss then line (local LocalConstraint <~> builtin TText <+> semi) else [])
       ++ (if any isKeyed ss then line (local LocalTwice <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi) else [])
-      ++ concatMap declLines ds)
+      ++ concatMap declLines ds ++ localDecls binds)
     <+> kw KBegin <+> nl
     <+> block (line (kw KPerform <~> kw KSetConfig
           <+> parens (commaSep [ plain (PlainSetting ClaimsWrite), kw KCurrentSetting <+> parens (plain (PlainSetting ClaimsRead))
@@ -1720,18 +1748,22 @@ fnBodySql (MkFnBody ds gates gs rs lk ss cs res) =
       ++ deeper (line (raise [ assign (kw KErrcode) (plain (PlainState SqlReadCommittedRequired))
                              , assign (kw KMessage) (plain (PlainMessage WritesReadCommitted)) ]))
       ++ endIf
-      ++ gateLines gates
+      ++ gateLines pr gates
       ++ concatMap guardLines gs
-      ++ concatMap lockReadLines rs
+      ++ concatMap (fillLines pr) rs
       ++ lockLines lk
-      ++ concatMap stmtLines ss
-      ++ concatMap checkLines cs
-      ++ resultLines res)
+      ++ concatMap (stmtLines pr) ss
+      ++ concatMap (checkLines pr) cs
+      ++ resultLines pr res)
     <+> kw KEnd
+  where
+    -- each `$k` as `binds` says it is
+    pr : Fin ar -> (Sql, SqlPrec)
+    pr = bodyParam binds
 
 export
-printFnBody : FnBody ev dp ar -> String
-printFnBody b = render (fnBodySql b)
+printFnBody : Vect ar (BodyParam args) -> FnBody ev dp ar -> String
+printFnBody binds b = render (fnBodySql binds b)
 
 raiseLines : InternalRaise -> List Line
 raiseLines r =

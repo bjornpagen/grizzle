@@ -164,6 +164,31 @@ record NativeRefusal (0 ev : Evidence) (ar : Nat) where
   probe : SelectStmt ar
   advice : Advised ev (BodySelect probe)
 
+||| A WITH entry that only reads: a SELECT (which takes no row lock: no SELECT can).
+public export
+plainCte : Cte p -> Bool
+plainCte (MkCte _ _ _ (BodySelect (MkSelectStmt [] _ _ _ _))) = True
+plainCte _ = False
+
+||| A SELECT whose WITH entries only read (PostgreSQL runs a data-changing WITH entry only
+||| in the outermost statement, so no deeper one exists).
+public export
+isPlainRead : SelectStmt p -> Bool
+isPlainRead (MkSelectStmt cs _ _ _ _) = all plainCte cs
+
+||| A split read's fill: its SELECT (one column a local, in its select list's order) run once, every column's values
+||| gathered into its local, the body parameter `into` names, in one statement, so the locals' arrays stand row for row
+||| (`SELECT coalesce(array_agg(__c.p_k), '{}'), … INTO p_k, … FROM (<query>) AS __c(p_k, …)`; no row fills the empty
+||| arrays). It takes no row lock, so where it runs before the lock statement the lock statement still precedes every
+||| row lock.
+public export
+record SplitFill (0 ev : Evidence) (ar : Nat) where
+  constructor MkSplitFill
+  query : SelectStmt ar
+  advice : Advised ev (BodySelect query)
+  0 plain : isPlainRead query = True
+  into : List1 (Fin ar)
+
 ||| A body statement after the lock statement (a write, a maintenance statement, a capture).
 public export
 data PlStmt : (0 ev : Evidence) -> (ar : Nat) -> Type where
@@ -186,6 +211,9 @@ data PlStmt : (0 ev : Evidence) -> (ar : Nat) -> Type where
   ||| twice) naming the doubled ones, both under the relation's key `constraint`.
   PlKeyed : (b : SqlBody ar) -> Advised ev b -> (reason : SqlIdent) -> (keys : List1 SqlIdent) -> (constraint : SqlIdent)
          -> PlStmt ev ar
+  ||| A split read's fill run as a statement after the lock statement (where the plan's lock point is the first
+  ||| statement), before every statement reading its locals.
+  PlFill : SplitFill ev ar -> PlStmt ev ar
 
 ||| The lock statement every write and apply function has, with its erased proof. `ev.locks` is fixed by the pipeline
 ||| to the installation's lock order (Analysis.Robust's InstallationLocks), indexed by the function's own path, so a
@@ -211,29 +239,6 @@ data PlResult : (0 ev : Evidence) -> (ar : Nat) -> Type where
   ||| `RETURN QUERY`, a SETOF the composite type.
   ReturnsQuery : (q : SelectStmt ar) -> Advised ev (BodySelect q) -> (type : QualIdent) -> PlResult ev ar
 
-||| A WITH entry that only reads: a SELECT (which takes no row lock: no SELECT can).
-public export
-plainCte : Cte p -> Bool
-plainCte (MkCte _ _ _ (BodySelect (MkSelectStmt [] _ _ _ _))) = True
-plainCte _ = False
-
-||| A SELECT whose WITH entries only read (PostgreSQL runs a data-changing WITH entry only
-||| in the outermost statement, so no deeper one exists).
-public export
-isPlainRead : SelectStmt p -> Bool
-isPlainRead (MkSelectStmt cs _ _ _ _) = all plainCte cs
-
-||| A read that runs before the lock statement, its rows appended to the array `into` of `rowType`, for a lock key
-||| the plan computes from them. It takes no row lock, so the lock statement still precedes every row lock.
-public export
-record LockRead (0 ev : Evidence) (ar : Nat) where
-  constructor MkLockRead
-  query : SelectStmt ar
-  advice : Advised ev (BodySelect query)
-  0 plain : isPlainRead query = True
-  into : SqlIdent
-  rowType : QualIdent
-
 ||| A relation parameter's attribute arrays, in heading order. They are read together by a many-argument unnest, which
 ||| pads a shorter array with NULLs, and the function is callable directly by its read role, so the body checks
 ||| them before any statement: each one-dimensional, of the first's cardinality, holding no NULL.
@@ -243,9 +248,9 @@ record RowsGuard where
   arrays : List1 SqlIdent
 
 ||| A body, in the order it runs: its variables, its gates (an array variable starts as its type's empty array; any other is
-||| assigned before use, by INTO STRICT, a row count or an assignment), the reads the lock keys need (as many as
-||| the plan's lock point: all its split reads, or none, when they run as the first statements after the lock), the lock
-||| statement, the statements (writes, maintenance, captures), the set-wise checks, and the result.
+||| assigned before use, by INTO STRICT, a row count or an assignment), the split reads' fills the lock keys may read (as many as
+||| the plan's lock point: all its split reads, or none, when they run as the first statements after the lock, PlFill),
+||| the lock statement, the statements (writes, maintenance, captures), the set-wise checks, and the result.
 public export
 record FnBody (0 ev : Evidence) (path : DeclPath) (ar : Nat) where
   constructor MkFnBody
@@ -254,7 +259,7 @@ record FnBody (0 ev : Evidence) (path : DeclPath) (ar : Nat) where
   ||| refused (GZ003 gate_refused) before its first statement and its lock.
   gates : List (SqlExpr ar NotNull)
   guards : List RowsGuard
-  before : List (LockRead ev ar)
+  before : List (SplitFill ev ar)
   lock : LockStatement ev path
   statements : List (PlStmt ev ar)
   checks : List (CheckSpec ev ar)
@@ -271,6 +276,14 @@ record FnParam where
   name : SqlIdent
   type : SqlType
 
+||| What a body's statement parameter `$k` is, in a function of `args` parameters: the function's own parameter (its
+||| place among them, printed `$j`), or a local of its array type the body declares (`p_k`, its `$k`'s parameter name,
+||| printed by that name) and a split read's fill sets before any statement reads it. A caller never sends a local.
+public export
+data BodyParam : (args : Nat) -> Type where
+  FromArg : Fin args -> BodyParam args
+  FromLocal : SqlType -> BodyParam args
+
 ||| What a function's RETURNS clause states, derived from its body's result so the two cannot disagree.
 public export
 data FnReturns = ReturnsVoid | Returns SqlType | ReturnsSetOf QualIdent
@@ -285,8 +298,8 @@ fnReturns b = case result b of
 
 ||| A generated function: its kind, the program's path (its lock proof is that program's), its content-addressed name
 ||| in the internals schema, its parameters (the call's
-||| inputs; claims are never parameters, they come from the prologue), at most FUNC_MAX_ARGS (100) of them, and its
-||| body. Its owner (the writer role `w_<role>`) and its one caller (the read role `r_<role>`) are the role objects
+||| inputs; claims are never parameters, they come from the prologue), at most FUNC_MAX_ARGS (100) of them, what each
+||| of its body's statement parameters is (one of its parameters or a split read's local), and its body. Its owner (the writer role `w_<role>`) and its one caller (the read role `r_<role>`) are the role objects
 ||| Ddl.Function.mintWriteFunction takes, and its header (SECURITY DEFINER and the fixed settings) is printed by
 ||| Ddl.Print.
 public export
@@ -298,7 +311,9 @@ record FnSpec (0 ev : Evidence) where
   {arity : Nat}
   params : Vect arity FnParam
   0 argsFit : (arity <= 100) = True
-  body : FnBody ev path arity
+  {bodyArity : Nat}
+  binds : Vect bodyArity (BodyParam arity)
+  body : FnBody ev path bodyArity
 
 ||| A body's lock keys, for the lock report.
 export

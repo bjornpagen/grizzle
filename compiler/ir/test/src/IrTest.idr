@@ -323,7 +323,7 @@ observes f = case fnCongruence f of
 -- A body with one relation parameter of two attribute arrays: its guard comes before any statement.
 guardedBody : String
 guardedBody =
-  printFnBody (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "align")) 0)
+  printFnBody (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") "align")) 0)
     (MkFnBody [] [] [MkRowsGuard (spell (ParamName 0) ::: [spell (ParamName 1)])] [] (MkLockStatement [] noAdvice ()) [] []
       ReturnsNothing))
 

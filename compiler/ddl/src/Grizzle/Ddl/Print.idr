@@ -394,7 +394,7 @@ writeFunctionSql w =
   let sp' = writeSpec w
       create = kws [KCreate, KFunction] <~> qual sp'.name <+> parens (commaSep (map paramDef (toList sp'.params)))
         <~> returnsWords (fnReturns sp'.body) <~> kws [KLanguage, KPlpgsql, KVolatile] <~> definerConfig (writeAdvice w) <~> kw KAs
-        <~> esc (EscSql (fnBodySql sp'.body))
+        <~> esc (EscSql (fnBodySql sp'.binds sp'.body))
    in functionStatements sp'.name create (signature sp'.name (toList sp'.params)) (DefinerOwnedBy (writeOwner w) (writeAdvice w))
         [writeCaller w]
 
