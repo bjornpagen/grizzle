@@ -69,6 +69,20 @@ ice f = Internal (MkIce InCheckProgram f)
 refuseAt : JsonPath -> RefusalKind -> Refusal
 refuseAt p k = MkRefusal (InDescription p) k
 
+-- A spliced callee rule's refusals, at the call site that spliced it. Today's unfold builds a bound query's arms (and a
+-- derived relation's) under the reader's `source` node, a path no node of the callee holds (census class B23: QTI's
+-- GZ0920 in filterCreatedInCountOf); a refusal under it stands at that source, the read that spliced it. Only paths
+-- under the call site move; the reader's own nodes keep theirs. R3-UNFOLD's placed unfold, which types each callee term
+-- once at its own node, deletes this.
+atCallSite : JsonPath -> Outcome a -> Outcome a
+atCallSite site (Refused rs) = Refused (neMap toSite rs)
+  where
+    toSite : Refusal -> Refusal
+    toSite r = case r.at of
+      InDescription p => if isPrefixOf site p then { at := InDescription site } r else r
+      _ => r
+atCallSite _ other = other
+
 notYetAt : JsonPath -> Unimplemented -> Refusal
 notYetAt p what = refuseAt p (NotImplemented what)
 
@@ -314,7 +328,8 @@ mutual
     mapOutcome (\(x', xs') => SlicePredicate (disjoin (MkNonEmpty x' xs'))) (both (conjunct (under at [AtIndex 0]) ctx x) (conjuncts at 1 ctx xs))
   sliceTerm env ctx (ExprNot x) = andThen (sliceTerm (under env [AtKey "arg"]) ctx x) (\x' => case x' of
     SlicePredicate p => Done (SlicePredicate (ENot p))
-    SliceOperand _ _ => Typing.notYet env NegationOfTerm)
+    -- an operand of Boolean type (a leaf, a literal or a computed term) is a predicate
+    SliceOperand _ t => mapOutcome (SlicePredicate . ENot) (termFor (under env [AtKey "arg"]) TyBool t))
   sliceTerm env _ (ExprSemijoin _ _) = Typing.notYet env SemijoinInPredicate
   sliceTerm env _ (ExprAntijoin _ _) = Typing.notYet env AntijoinInPredicate
   sliceTerm env _ _ = Typing.notYet env ExpressionUnchecked
@@ -323,7 +338,8 @@ mutual
   conjunct : (TermEnv r) -> (ctx : List (Heading r)) -> ExprDesc -> Outcome (Expr {r} ctx TyBool)
   conjunct env ctx x = andThen (sliceTerm env ctx x) (\t => case t of
     SlicePredicate p => Done p
-    SliceOperand _ _ => Typing.notYet env TermAsConjunct)
+    -- an operand of Boolean type is a predicate
+    SliceOperand _ o => termFor env TyBool o)
 
   conjuncts : (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> List ExprDesc -> Outcome (List (Expr {r} ctx TyBool))
   conjuncts _ _ _ [] = Done []
@@ -750,15 +766,14 @@ partitionSelection env es = mapOutcome (foldr joinParts (MkParts [] [])) (gather
 selectionAt : List ExprDesc -> List (List JsonSegment, ExprDesc)
 selectionAt es = map (\(j, e) => ([AtKey "selection", AtIndex j], e)) (indexed es)
 
--- A scalar conjunct of a selection, at its own node: a program's a slice predicate, or a computed operand of Boolean
--- type (a case over a sum whose arms are predicates, a conditional, a call), typed as the Boolean term it is (a leaf or
--- literal operand there is refused); any other rule's a Boolean term.
+-- A scalar conjunct of a selection, at its own node: a program's a slice predicate, or an operand of Boolean type (a
+-- leaf, a literal, a case over a sum whose arms are predicates, a conditional, a call), the Boolean term it is; any other
+-- rule's a Boolean term.
 predicate : {s : CheckedSchema} -> (Env s) -> (out : List (Heading (rosterOf (envOf s)))) -> ExprDesc -> Outcome (Expr {r = rosterOf (envOf s)} out TyBool)
 predicate at out e = case envSite at of
   ProgramRule _ => andThen (sliceTerm at.term out e) (\t => case t of
     SlicePredicate p => Done p
-    SliceOperand ComputedOperand _ => boolTerm at.term out e
-    SliceOperand _ _ => notYet at TermAsPredicate)
+    SliceOperand _ o => termFor at.term TyBool o)
   _ => boolTerm at.term out e
 
 -- A plain conjunct as a predicate at its own node, under its polarity.
@@ -1242,13 +1257,15 @@ mutual
   -- parameters), a rule per combination of arms. A rule that aggregates unfolds none, and no rule unfolds a query that
   -- aggregates: buildRule binds each such atom as a set (boundThen). `visited` is the chain of queries being unfolded,
   -- `fuel` bounds it by the installation's query count, so a query reading itself is refused, never followed.
+  -- The atoms of a rule its unfolding splices a callee into, last first: none for a rule that aggregates.
+  unfoldsOf : {s : CheckedSchema} -> (Env s) -> RuleDesc -> List Unfolded
+  unfoldsOf env (MkRule atoms _ proj) =
+    if isAggregating (neToList proj) then []
+    else sortBy (\x, y => compare (unfoldedIndex y) (unfoldedIndex x))
+           (map ByQuery (filter (\b => not (aggregatingQuery env b.query)) (boundAtoms atoms)) ++ map ByDerived (derivedAtoms env (not . aggregatingArms) atoms))
+
   unfoldRule : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (visited : List String) -> RuleDesc -> Outcome (NonEmpty RuleDesc)
-  unfoldRule fuel env visited rule@(MkRule atoms _ proj) =
-    if isAggregating (neToList proj) then Done (MkNonEmpty rule [])
-    else unfoldAtoms fuel env visited rule
-           (sortBy (\x, y => compare (unfoldedIndex y) (unfoldedIndex x))
-              (map ByQuery (filter (\b => not (aggregatingQuery env b.query)) (boundAtoms atoms)) ++ map ByDerived (derivedAtoms env (not . aggregatingArms) atoms)))
-           (MkNonEmpty rule [])
+  unfoldRule fuel env visited rule = unfoldAtoms fuel env visited rule (unfoldsOf env rule) (MkNonEmpty rule [])
 
   -- The bound atoms of `rule` still to unfold, over the rules unfolded so far.
   unfoldAtoms : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (visited : List String) -> RuleDesc -> List Unfolded -> NonEmpty RuleDesc
@@ -1381,13 +1398,43 @@ mutual
 
 -- A program's arms, each unfolded through the bound queries it reads, every rule paired with its arm's index. Any other
 -- rule's arms stand as they are: a derived relation or a row predicate reads no query (atomOf refuses one).
-unfoldArms : {s : CheckedSchema} -> (Env s) -> NonEmpty RuleDesc -> Outcome (NonEmpty (Nat, RuleDesc))
+-- An arm its unfolding spliced a callee into: its index, and how many of its selection's conjuncts are its author's (they
+-- keep their nodes; the callee's follow them, and the atoms are renumbered).
+record SplicedArm where
+  constructor MkSplicedArm
+  armIndex : Nat
+  ownSelection : Nat
+
+-- A union's refusals inside an arm its unfolding spliced: its author's selection conjuncts and projection keep their
+-- nodes; any other refusal in the arm (a renumbered atom, a callee's conjunct, a path no node holds) stands at the arm,
+-- the rule that read the callee (census class B23, QTI's GZ0920). R3-UNFOLD's placed unfold deletes this.
+atSplicedArms : JsonPath -> List SplicedArm -> Outcome a -> Outcome a
+atSplicedArms base spliced (Refused rs) = Refused (neMap toArm rs)
+  where
+    own : Nat -> JsonPath -> Bool
+    own n (AtKey "selection" :: AtIndex k :: _) = k < n
+    own _ (AtKey "projection" :: _) = True
+    own _ _ = False
+    toArm : Refusal -> Refusal
+    toArm r = case r.at of
+      InDescription p => case firstFound (\sa => let armAt = base ++ [AtIndex sa.armIndex] in
+                             if isPrefixOf armAt p && not (own sa.ownSelection (drop (length armAt) p)) then Found armAt else Missing) spliced of
+        Found armAt => { at := InDescription armAt } r
+        Missing => r
+      _ => r
+atSplicedArms _ _ other = other
+
+unfoldArms : {s : CheckedSchema} -> (Env s) -> NonEmpty RuleDesc -> Outcome (NonEmpty (Nat, RuleDesc), List SplicedArm)
 unfoldArms env (MkNonEmpty a as) = case envSite env of
   -- fuel: every query and every derived relation once (a chain of them reading each other runs it out)
   ProgramRule qs => let fuel = S (qs.remaining + length (declarations (envOf s) KRelation)) in
-    andThen (one fuel Z a) (\(MkNonEmpty r rs) => mapOutcome (\more => MkNonEmpty r (rs ++ more)) (rest fuel 1 as))
-  _ => Done (MkNonEmpty (Z, a) (zip (indices 1 as) as))
+    mapOutcome (\ps => (ps, spliced Z (a :: as)))
+      (andThen (one fuel Z a) (\(MkNonEmpty r rs) => mapOutcome (\more => MkNonEmpty r (rs ++ more)) (rest fuel 1 as)))
+  _ => Done (MkNonEmpty (Z, a) (zip (indices 1 as) as), [])
   where
+    spliced : Nat -> List RuleDesc -> List SplicedArm
+    spliced _ [] = []
+    spliced j (x :: xs) = (if null (unfoldsOf env x) then id else (MkSplicedArm j (length x.selection) ::)) (spliced (S j) xs)
     indices : Nat -> List RuleDesc -> List Nat
     indices _ [] = []
     indices k (_ :: xs) = k :: indices (S k) xs
@@ -1416,7 +1463,7 @@ mutual
   testedQuery : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (b : (Heading (rosterOf (envOf s)))) -> Name
              -> List ArgumentDesc -> List RowsArgumentDesc -> List BindingDesc -> Outcome (RelOut renv (b :: cenv))
   testedQuery Z at _ _ _ q _ _ _ = refuse (under at [AtKey "source"]) (BoundQueryRefused q ReadsItself)
-  testedQuery (S fuel) at renv cenv b q bs rs bindings =
+  testedQuery (S fuel) at renv cenv b q bs rs bindings = atCallSite (at.term.at ++ [AtKey "source"]) $
     let src = under at [AtKey "source"] in
     if aggregatingQuery at q
       -- a query that aggregates has no atoms to test: its rows bound as a set, the test one atom over them
@@ -1517,7 +1564,7 @@ mutual
                             (\v => not (null (anyAtomReads v) && null (outerReads v))) (ruleReadsOfAtom q.index rule)
       bound (ByDerived d) = case fuel of
         Z => refuse env (BoundQueryRefused d.relation ReadsItself)
-        S f => let at = under env [AtKey "atoms", AtIndex d.index, AtKey "source"] in
+        S f => let at = under env [AtKey "atoms", AtIndex d.index, AtKey "source"] in atCallSite at.term.at $
           rulesUnion f at renv cenv (Inferred (MkQualName (MkSchemaName (envLayer at)) (nameText d.relation))) (neMap (\x => (at, pinArm (pinnedOf d.index rule) x)) d.arms)
 
   ||| A bound query bound as a set, at its source's node: its arms, each with its parameters its reader's arguments
@@ -1527,7 +1574,7 @@ mutual
           -> List ArgumentDesc -> List RowsArgumentDesc -> (readsItsAtom : ExprDesc -> Bool) -> (reads : List String)
           -> Outcome (SetOut renv cenv)
   boundSet Z at _ _ q _ _ _ _ = refuse at (BoundQueryRefused q ReadsItself)
-  boundSet (S fuel) at renv cenv q bs rs readsItsAtom reads =
+  boundSet (S fuel) at renv cenv q bs rs readsItsAtom reads = atCallSite at.term.at $
     andThen (boundQueryArms (S (remainingIn at)) at [] q bs rs readsItsAtom reads) (\(args, MkNonEmpty a as) =>
       andThen (both (boundArm args a) (outcomeList (boundArm args) as)) (\(a', as') =>
         rulesUnion fuel at renv cenv (Inferred (MkQualName (MkSchemaName (envLayer at)) (nameText q)))
@@ -1725,9 +1772,9 @@ countOf env (CountParam p) = case lookupMap (nameText p) (envParams env) of
 
 -- The union of a program's rules, each unfolded through the bound queries it reads (unfoldArms) and paired with its
 -- arm's index: every rule at the first rule's heading, each built at its arm's node.
-unionOf : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (Target (rosterOf (envOf s))) -> NonEmpty (Nat, RuleDesc)
+unionOf : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (Target (rosterOf (envOf s))) -> List SplicedArm -> NonEmpty (Nat, RuleDesc)
          -> Outcome (RelOut renv cenv)
-unionOf env renv cenv target ps =
+unionOf env renv cenv target spliced ps = atSplicedArms env.term.at spliced $
   mapOutcome asRelOut (rulesUnion (S (remainingIn env)) env renv cenv target (neMap (\(j, r) => (under env [AtIndex j], r)) ps))
 
 ||| The rows a reader's rules state, each a let around `body` (in order, each built once at the node of the arm stating
@@ -1743,7 +1790,7 @@ letBound env renv cenv (MkStatedRows name armAt q p v :: rest) body =
   let at = { term.atoms := NoAtoms } (under env armAt) in
   case v of
     RelRules arms =>
-      andThen (andThen (unfoldArms at arms) (unionOf at renv cenv (Inferred (MkQualName (MkSchemaName (envLayer env)) (nameText p)))))
+      andThen (andThen (unfoldArms at arms) (\(ps, sp) => unionOf at renv cenv (Inferred (MkQualName (MkSchemaName (envLayer env)) (nameText p))) sp ps))
         (\(MkRelOut h bound) =>
           mapOutcome (\(MkRelOut h' inner) => MkRelOut h' (mkLet bound inner))
             (letBound ({ envLets $= ((name, 0, h) ::) } (shiftLet env)) (h :: renv) cenv rest body))
@@ -1759,10 +1806,10 @@ buildArms env renv cenv target arms = case envSite env of
     (j, _) :: _ => notYet (under env [AtIndex j]) LetRead
     [] => andThen (statedRows [] (numbered arms)) (\(arms', lets) =>
             letBound env renv cenv lets (\env', renv' =>
-              andThen (unfoldArms env' (neMap snd arms')) (\unfolded =>
+              andThen (unfoldArms env' (neMap snd arms')) (\(unfolded, sp) =>
                 andThen (statedRows (map (\(n, _, _) => n) env'.envLets) unfolded) (\(rules, more) =>
-                  letBound env' renv' cenv more (\env'', renv'' => unionOf env'' renv'' cenv target rules)))))
-  _ => andThen (unfoldArms env arms) (unionOf env renv cenv target)
+                  letBound env' renv' cenv more (\env'', renv'' => unionOf env'' renv'' cenv target sp rules)))))
+  _ => andThen (unfoldArms env arms) (\(ps, sp) => unionOf env renv cenv target sp ps)
   where
     numbered : NonEmpty RuleDesc -> NonEmpty (Nat, RuleDesc)
     numbered (MkNonEmpty a as) = MkNonEmpty (Z, a) (map (\(i, x) => (S i, x)) (indexed as))

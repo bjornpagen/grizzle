@@ -758,16 +758,13 @@ data Unimplemented : Type where
   ParametersOfOneName : Unimplemented
   SnapshotBodiesOfOneName : Unimplemented
   ComparisonOfPredicates : Unimplemented
-  NegationOfTerm : Unimplemented
   SemijoinInPredicate : Unimplemented
   NestedDisjunctionOfTests : Unimplemented
   UpdateOfExpression : Unimplemented
   AntijoinInPredicate : Unimplemented
   ExpressionUnchecked : Unimplemented
-  TermAsConjunct : Unimplemented
   AtomOverOther : Unimplemented
   BindingToPredicate : Unimplemented
-  TermAsPredicate : Unimplemented
   PredicateAsTerm : Unimplemented
   AggregationRead : Unimplemented
   AggregateOfPredicate : Unimplemented
