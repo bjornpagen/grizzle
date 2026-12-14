@@ -32,10 +32,8 @@ data Pass : Type where
   InLogicalSetWise : Pass
   InLogicalSql : Pass
   InWatchTables : Pass
-  InRegexAre : Pass
   InOptPasses : Pass
   InOptRegion : Pass
-  InOptSimplify : Pass
   InOptDecorrelate : Pass
   InAnalysisCatalogue : Pass
   InAnalysisClosure : Pass
@@ -65,7 +63,6 @@ data Pass : Type where
   InEmitJs : Pass
   InEmitDts : Pass
   InEmitHttp : Pass
-  InEmitAdmin : Pass
   InDenLower : Pass
   InEdsl : Pass
   InCompilePipeline : Pass
@@ -98,12 +95,9 @@ data IceMember : Type where
   MParameter : IceMember
   MStatement : IceMember
   MProbe : IceMember
-  MView : IceMember
-  MPolicy : IceMember
   MProof : IceMember
   MRead : IceMember
   MWrite : IceMember
-  MRole : IceMember
   MSlot : IceMember
   MTerm : IceMember
   MHead : IceMember
@@ -111,18 +105,13 @@ data IceMember : Type where
   MAtom : IceMember
   MRegion : IceMember
   MFence : IceMember
-  MAccess : IceMember
   MBinding : IceMember
-  MStorage : IceMember
   MCodebookEntry : IceMember
-  MLayer : IceMember
   MGroupKey : IceMember
   MDependency : IceMember
   MPrincipal : IceMember
-  MFlowKind : IceMember
   MClaim : IceMember
   MProgram : IceMember
-  MRelation : IceMember
 
 ||| What a lookup missed: a declaration of the checked schema, or a member of one.
 public export
@@ -158,8 +147,6 @@ data IceAdmitted : Type where
 public export
 data IceShape : Type where
   ShapeRowPredicate : IceShape
-  ShapeDerivedWrite : IceShape
-  ShapeImportedWrite : IceShape
   ShapeImportedColumn : IceShape
   ShapeStampOnImported : IceShape
   ShapeImportedRead : IceShape
@@ -172,7 +159,6 @@ data IceShape : Type where
   ShapeExistsWithoutRegion : IceShape
   ShapeSplitRead : IceShape
   ShapeNoStatement : IceShape
-  ShapeCommitProbe : IceShape
   ||| An installed generation's migration target stating no committed lock plan.
   ShapeUncommittedTarget : IceShape
   ShapeNestedRead : IceShape
@@ -238,8 +224,7 @@ data IceMistyped : Type where
 ||| What an independent verifier rejected of what a pass built.
 public export
 data IceVerdict : Type where
-  ||| An optimizer rule's result failed its own postcondition, or a pass did not lower its measure.
-  RuleUnsound : IceVerdict
+  ||| A pass changed its term without lowering its measure.
   MeasureNotLowered : IceVerdict
   ||| The closure refused a region Logical.Rel built.
   RegionRefused : IceVerdict
@@ -250,15 +235,13 @@ data IceVerdict : Type where
   EliminationUndeclared : IceMember -> IceVerdict
   ||| A key read not before its lock point.
   KeyReadAfterLock : IceVerdict
-  LockTakeUnresolved : IceVerdict
   ||| A drafted migration plan that loses a retained view's identity, or breaks a role.
   ViewIdentityLost : IceVerdict
   RoleBroken : IceVerdict
   ||| A committed snapshot of another installation, or two snapshots that do not diff.
   ForeignSnapshot : IceVerdict
   SnapshotsDoNotDiff : IceVerdict
-  ||| An endpoint not of its login, or a program not of its role.
-  EndpointLogin : IceVerdict
+  ||| A program run as a role that may not run it.
   ProgramRole : IceVerdict
   ||| The planner failed a read, or a selected plan does not project.
   PlanFailed : IceVerdict
@@ -302,8 +285,6 @@ data IceContract : Type where
   StorageUndecided : IceContract
   ||| Keys gave a key its own index, but the catalogue holds no UNIQUE of it.
   KeyIndexUnique : IceContract
-  ||| Two installations emit one artifact.
-  InstallationsShare : IceContract
   ||| One constraint raised under two SQLSTATEs, identities or keys.
   RefusalSpecsDisagree : IceContract
 
@@ -365,10 +346,8 @@ passText InLogicalPosition = "Logical.Position"
 passText InLogicalSetWise = "Logical.SetWiseCheck"
 passText InLogicalSql = "Logical.Sql"
 passText InWatchTables = "Watch.Tables"
-passText InRegexAre = "Regex.Are"
 passText InOptPasses = "Opt.Passes"
 passText InOptRegion = "Opt.Rules.Region"
-passText InOptSimplify = "Opt.Rules.Simplify"
 passText InOptDecorrelate = "Opt.Decorrelate"
 passText InAnalysisCatalogue = "Analysis.Catalogue"
 passText InAnalysisClosure = "Analysis.Closure"
@@ -398,7 +377,6 @@ passText InEmitCodecs = "Emit.Codecs"
 passText InEmitJs = "Emit.Js"
 passText InEmitDts = "Emit.Dts"
 passText InEmitHttp = "Emit.Http"
-passText InEmitAdmin = "Emit.Admin"
 passText InDenLower = "Den.Lower"
 passText InEdsl = "Edsl"
 passText InCompilePipeline = "Compile.Pipeline"
@@ -427,12 +405,9 @@ memberText MField = "field"
 memberText MParameter = "parameter"
 memberText MStatement = "statement"
 memberText MProbe = "probe"
-memberText MView = "view"
-memberText MPolicy = "policy"
 memberText MProof = "proof"
 memberText MRead = "read"
 memberText MWrite = "write"
-memberText MRole = "role"
 memberText MSlot = "slot"
 memberText MTerm = "term"
 memberText MHead = "head"
@@ -440,18 +415,13 @@ memberText MRow = "row"
 memberText MAtom = "atom"
 memberText MRegion = "region"
 memberText MFence = "fence"
-memberText MAccess = "access path"
 memberText MBinding = "binding"
-memberText MStorage = "storage decision"
 memberText MCodebookEntry = "codebook entry"
-memberText MLayer = "schema layer"
 memberText MGroupKey = "lock group key"
 memberText MDependency = "dependency"
 memberText MPrincipal = "principal"
-memberText MFlowKind = "kind of a flow"
 memberText MClaim = "claim"
 memberText MProgram = "program"
-memberText MRelation = "relation"
 
 lookupText : IceSought -> String
 lookupText (LookupDecl p) = "no " ++ subjectText (SubjectDecl p) ++ " in the checked schema"
@@ -470,8 +440,6 @@ admittedText (AdmittedTsName s) = "a name of " ++ subjectText s ++ " is no TypeS
 
 shapeText : IceShape -> String
 shapeText ShapeRowPredicate = "a row predicate"
-shapeText ShapeDerivedWrite = "a write of a derived relation"
-shapeText ShapeImportedWrite = "a write of an imported relation"
 shapeText ShapeImportedColumn = "an imported column of a base relation"
 shapeText ShapeStampOnImported = "a stamp on an imported relation"
 shapeText ShapeImportedRead = "a read of an imported relation, which the check refuses"
@@ -487,7 +455,6 @@ shapeText ShapeBag = "a bag of another shape"
 shapeText ShapeExistsWithoutRegion = "an existence test without its region"
 shapeText ShapeSplitRead = "a split read's column"
 shapeText ShapeNoStatement = "a statement that is no query and no data-changing statement"
-shapeText ShapeCommitProbe = "a commit-time probe among a write's statements"
 shapeText ShapeUncommittedTarget = "a migration target over an installed generation stating no committed lock plan"
 shapeText ShapeNestedRead = "a nested or paged relation where a flat one is read"
 shapeText ShapeRecursionOutside = "a recursion's own rows outside its recursive relation"
@@ -537,7 +504,6 @@ mistypedText (PatternNotText s) = "a pattern of " ++ subjectText s ++ " over a b
 mistypedText (ReturnKindDiffers s) = "a function of " ++ subjectText s ++ " read as rows where it returns a scalar, or back"
 
 verdictText : IceVerdict -> String
-verdictText RuleUnsound = "an optimizer rule's result fails its postcondition"
 verdictText MeasureNotLowered = "a rule's contractum did not lower its redex's cost under its pass"
 verdictText RegionRefused = "the closure refused a region Logical.Rel built"
 verdictText OneRowNoCommonHeading = "two atoms the closure proves one row share no heading"
@@ -545,12 +511,10 @@ verdictText CallWithoutRowBound = "a call to a function that declares no row bou
 verdictText (EliminationRefused m) = "an elimination of a " ++ memberText m ++ " the check refuses"
 verdictText (EliminationUndeclared m) = "an elimination of no declared " ++ memberText m
 verdictText KeyReadAfterLock = "a key read after its lock point"
-verdictText LockTakeUnresolved = "a lock take that resolves to no lock"
 verdictText ViewIdentityLost = "the drafted plan loses a retained view's identity"
 verdictText RoleBroken = "the drafted plan breaks a role the catalogs hold"
 verdictText ForeignSnapshot = "the committed snapshot is another installation's"
 verdictText SnapshotsDoNotDiff = "the committed snapshot and the next one do not diff"
-verdictText EndpointLogin = "an endpoint of another login"
 verdictText ProgramRole = "a program run as a role that may not run it"
 verdictText PlanFailed = "the planner failed a read"
 verdictText PlanNotProjecting = "a selected plan does not project"
@@ -577,7 +541,6 @@ contractText GroupKeyNotLeading = "a lock group's key does not lead the primary 
 contractText DefinitionReadTwice = "a definition read twice disagreed"
 contractText StorageUndecided = "a derived relation read before its storage was decided"
 contractText KeyIndexUnique = "a key given its own index has no UNIQUE in the catalogue"
-contractText InstallationsShare = "two installations emit one artifact"
 contractText RefusalSpecsDisagree = "one constraint is raised under two SQLSTATEs, identities or keys"
 
 emptyText : IceEmpty -> String
