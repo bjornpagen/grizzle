@@ -1080,15 +1080,17 @@ ownerMeetsChecks (MkPlannedReads rs _ _) =
         ++ (if isInfixOf "@exists_" rg.advice then [suffix ++ ": a sublink stays unpulled: " ++ rg.advice] else [])
       _ => [suffix ++ " is not planned once: " ++ show (map (.name) rs)]
 
--- QTI's firstVisible arm `Entry{kind=$k} ⋉ EntryOwner{identifier, owner=$o}`, by representation (fixtures/owned-kind.desc):
--- EntryOwner carries its entry's kind and references Entry by (identifier, kind) (the inclusion ownedEntryOfItsKind),
--- so an owner's entries of one kind are EntryOwner's rows of (kind, owner), each an Entry of that kind by the
--- inclusion, and the read takes the first k of them by identifier. The bound, by construction: one descent on
--- (kind, owner, identifier), at most k rows read, each output (no filter, no join, no sort). The plan holds it: one
--- problem, unsorted, one scan of EntryOwner, a prefix seek of (kind, owner, identifier) delivering identifier, under
--- LIMIT 3. A plan that walks Entry by kind and filters by owner (the 100,000-row read) fails it.
-ownedKindChecks : Planned -> List String
-ownedKindChecks (MkPlannedReads rs _ _) = case filter (\r => isSuffixOf "firstOwnedOfKind" r.name) rs of
+-- QTI's firstVisible arm (fixtures/owned-kind.desc): an owner's first k entries of a kind, read as EntryOwner's rows of
+-- (kind, owner) cut to k. EntryOwner carries its entry's kind and references Entry by (identifier, kind) (the inclusion
+-- ownedEntryOfItsKind), so each such row is an Entry of that kind. The bound, by construction: one descent on
+-- (kind, owner, identifier), at most k rows read, each output (no filter, no join, no sort). Two arms hold it:
+-- firstOwnedOfKind reads EntryOwner alone, and firstVisible states the natural read
+-- `Entry{kind = $kind} ⋉ EntryOwner{identifier, owner = $owner}`, which the optimizer reads as EntryOwner alone by the
+-- inclusion (SemijoinByInclusion). Each plan is one problem, unsorted, one scan of EntryOwner, a prefix seek of
+-- (kind, owner, identifier) delivering identifier, under LIMIT 3. A plan that walks Entry by kind and probes the owner
+-- (the 100,000-row read) fails it.
+ownedKindChecks : String -> Planned -> List String
+ownedKindChecks arm (MkPlannedReads rs _ _) = case filter (\r => isSuffixOf ("_" ++ arm) r.name) rs of
   [r] =>
     (if isSuffixOf " ORDER BY g__0.\"identifier\" LIMIT 3::int8" r.sql then [] else [r.name ++ ": is not its order cut to 3: " ++ r.sql])
     ++ (case r.plan of
@@ -1104,7 +1106,23 @@ ownedKindChecks (MkPlannedReads rs _ _) = case filter (\r => isSuffixOf "firstOw
                           _ => [r.name ++ ": its scan is not one prefix seek"])
                   ss => [r.name ++ ": scans " ++ show (length ss) ++ " relations, not EntryOwner alone"])
           ps => [r.name ++ ": is " ++ show (length ps) ++ " problems"])
-  _ => ["firstOwnedOfKind is not planned once: " ++ show (map (.name) rs)]
+  _ => [arm ++ " is not planned once: " ++ show (map (.name) rs)]
+
+-- The control: firstVisibleFlagged outputs Entry's `flagged`, a column the inclusion does not carry to EntryOwner, so
+-- the semijoin cannot read EntryOwner alone and still reads Entry.
+flaggedChecks : Planned -> List String
+flaggedChecks (MkPlannedReads rs _ _) = case filter (\r => isSuffixOf "_firstVisibleFlagged" r.name) rs of
+  [r] => if any (\p => any (\s => s.relation == "Entry") p.scans) r.plan then []
+           else [r.name ++ ": reads EntryOwner alone, but outputs Entry's flagged, which the inclusion does not carry"]
+  _ => ["firstVisibleFlagged is not planned once: " ++ show (map (.name) rs)]
+
+-- The semijoin arm and the arm over EntryOwner alone are one statement: the optimizer read the semijoin as EntryOwner
+-- alone, so nothing of Entry is left in it.
+sameStatementChecks : Planned -> List String
+sameStatementChecks (MkPlannedReads rs _ _) =
+  case (filter (\r => isSuffixOf "_firstVisible" r.name) rs, filter (\r => isSuffixOf "_firstOwnedOfKind" r.name) rs) of
+    ([v], [o]) => if v.sql == o.sql then [] else [v.name ++ ": is not " ++ o.name ++ "'s statement: " ++ v.sql]
+    _ => ["firstVisible and firstOwnedOfKind are not planned once each"]
 
 -- One fixture's failures under its checks.
 covering
@@ -1511,7 +1529,10 @@ catalogueFailures = do
           , "`Cardinality.heldOther` claims exactly one row but no chain of inclusions from the row its call holds reaches `Cardinality.CardOther`"
           , "`Cardinality.heldOtherSome` claims at least one row but no chain of inclusions" ]
           ["`Cardinality.heldClaim`", "`Cardinality.heldSome`"]
-  -- QTI's firstVisible arm by representation: EntryOwner carries kind, so the owner's first k of a kind are one
-  -- prefix seek of EntryOwner cut to k, every row read output
-  ok <- (fixtureFailures pg) "fixtures/owned-kind.desc" ownedKindChecks
+  -- QTI's firstVisible arm: EntryOwner carries kind, so the owner's first k of a kind are one prefix seek of EntryOwner
+  -- cut to k, every row read output, whether the read names EntryOwner alone or states the semijoin over Entry; and the
+  -- semijoin that outputs a column the inclusion does not carry still reads Entry
+  ok <- (fixtureFailures pg) "fixtures/owned-kind.desc"
+          (\p => ownedKindChecks "firstOwnedOfKind" p ++ ownedKindChecks "firstVisible" p ++ sameStatementChecks p
+                  ++ flaggedChecks p)
   pure (ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su')

@@ -20,6 +20,7 @@ import Grizzle.Opt.Rewrite
 import Grizzle.Opt.Rules
 import Grizzle.Opt.Rules.Simplify
 import Grizzle.Opt.Passes
+import Grizzle.Opt.Inclusion
 import BagTheory
 import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Bounds.Term
@@ -154,6 +155,11 @@ public export
 noCalls : SizeEnv
 noCalls = MkSizeEnv (\_ => Declared 1) (\_ => BaseRows)
 
+||| The optimizer's facts over the fixtures: their sizes, and no inclusion.
+public export
+noFacts : OptFacts EmptyRoster
+noFacts = MkOptFacts noCalls []
+
 --------------------------------------------------------------------------------------------------------------------
 -- Reporting
 
@@ -172,7 +178,7 @@ env0 = SimplifyEnv noCalls NoBindings
 ||| A rule fired at its instance under its pass's environment: its term's masks correct, its pass measure lowered, and a
 ||| predicate of its shape.
 fires : String -> (p : PassId) -> RuleOf p -> (q : Rel {r = EmptyRoster} [] [] h) -> (Rel [] [] h -> Bool) -> List Failure
-fires name p rl q shape = case fire (passEnv noCalls p) rl q of
+fires name p rl q shape = case fire (passEnv noFacts p) rl q of
   Declined         => [MkFailure (name ++ ": did not fire")]
   Broke _ why      => [MkFailure (name ++ ": inconsistent: " ++ renderDoc (iceDoc why))]
   Rewrote _ q' _   =>
@@ -181,7 +187,7 @@ fires name p rl q shape = case fire (passEnv noCalls p) rl q of
 
 ||| A rule left alone at its near miss.
 leaves : String -> {p : PassId} -> RuleOf p -> (q : Rel {r = EmptyRoster} [] [] h) -> List Failure
-leaves name rl q = case fire (passEnv noCalls p) rl q of
+leaves name rl q = case fire (passEnv noFacts p) rl q of
   Declined       => []
   Rewrote _ _ _  => [MkFailure (name ++ ": fired on its near miss")]
   Broke _ why    => [MkFailure (name ++ ": inconsistent on its near miss: " ++ renderDoc (iceDoc why))]
@@ -281,6 +287,62 @@ existenceChecks =
     gatedAnti = mkDJoin DAnti (regionT [] SetHead) gatedRight AntiOut
 
 --------------------------------------------------------------------------------------------------------------------
+-- Join elimination by inclusion: u and w over t's heading, u keyed by k, w by (flag, k), each included in t by k
+
+RefU : RelRef {r = EmptyRoster} HeadT
+RefU = MkRelRef (qn "u") HeadT (MkNonEmpty (MkNonEmpty 1 []) []) []
+
+RefW : RelRef {r = EmptyRoster} HeadT
+RefW = MkRelRef (qn "w") HeadT (MkNonEmpty (MkNonEmpty 0 [1]) []) []
+
+||| `child(k) ⊆ t(k)`.
+inT : String -> InclusionFact EmptyRoster
+inT child = MkInclusionFact (qn child) HeadT (qn "t") HeadT (MkNonEmpty (MkColPair (MkColIx 1 TyInt8 Refl) (MkColIx 1 TyInt8 Refl)) [])
+
+HeadK : Heading EmptyRoster
+HeadK = MkHeading [keyF] Refl
+
+keyOnly : Proj {r = EmptyRoster} (HeadT :: ctx) (attributes HeadK)
+keyOnly = ProjCons key0 ProjNil
+
+||| `let b = (t ⋉ inner{k = b.k}) in π b`, as Check builds a rule with a semijoin conjunct.
+semijoinOver : RelRef {r = EmptyRoster} HeadT -> (hd : Heading EmptyRoster) -> Proj (HeadT :: []) (attributes hd) -> Rel [] [] hd
+semijoinOver inner hd p =
+  mkLet (mkDJoin DSemi (regionT [] BagHead)
+                       (mkJoin HeadT (AtomsSnoc AtomsNil (AtomRel inner)) [eqInt8 key0 (ECol (MkRowIx 1 Refl) (MkColIx 1 TyInt8 Refl))] idT BagHead)
+                       SemiOut)
+        (mkJoin hd (AtomsSnoc AtomsNil (AtomLet HeadT (MkLetIx 0 Refl))) [] p BagHead)
+
+||| A region over one relation of that name.
+readsOnly : String -> Rel {r = EmptyRoster} renv cenv h -> Bool
+readsOnly n (Join _ (AtomsSnoc AtomsNil (AtomRel (MkRelRef q _ _ _))) _ _ _ _) = q == qn n
+readsOnly _ _ = False
+
+eliminationChecks : List Failure
+eliminationChecks =
+  fired "SemijoinByInclusion" [inT "u"] (semijoinOver RefU HeadK keyOnly)
+  -- t's flag is output, and the inclusion carries only k
+  ++ left "SemijoinByInclusion, a column the inclusion does not carry" [inT "u"] (semijoinOver RefU HeadT idT)
+  -- two rows of w can share k: the read of w would repeat a row of t
+  ++ left "SemijoinByInclusion, an inner side not unique on the left key" [inT "w"] (semijoinOver RefW HeadK keyOnly)
+  ++ left "SemijoinByInclusion, no inclusion" [] (semijoinOver RefU HeadK keyOnly)
+  ++ left "SemijoinByInclusion, the inclusion the other way" [MkInclusionFact (qn "t") HeadT (qn "u") HeadT (MkNonEmpty (MkColPair (MkColIx 1 TyInt8 Refl) (MkColIx 1 TyInt8 Refl)) [])] (semijoinOver RefU HeadK keyOnly)
+  where
+    fired : String -> List (InclusionFact EmptyRoster) -> Rel {r = EmptyRoster} [] [] h -> List Failure
+    fired name incs q = case fire (ExistenceEnv incs) SemijoinByInclusion q of
+      Declined => [MkFailure (name ++ ": did not fire")]
+      Broke _ why => [MkFailure (name ++ ": inconsistent: " ++ renderDoc (iceDoc why))]
+      Rewrote _ q' _ =>
+        expect (measureOf Existence q' < measureOf Existence q) (name ++ ": measure")
+        ++ expect (readsOnly "u" q' && selectionOf q' == 0) (name ++ ": not one region over u")
+
+    left : String -> List (InclusionFact EmptyRoster) -> Rel {r = EmptyRoster} [] [] h -> List Failure
+    left name incs q = case fire (ExistenceEnv incs) SemijoinByInclusion q of
+      Declined => []
+      Rewrote _ _ _ => [MkFailure (name ++ ": fired on its near miss")]
+      Broke _ why => [MkFailure (name ++ ": inconsistent: " ++ renderDoc (iceDoc why))]
+
+--------------------------------------------------------------------------------------------------------------------
 -- Lets and decorrelation
 
 ||| let x = t in t: x is never read.
@@ -325,10 +387,10 @@ passChecks : List Failure
 passChecks =
   let left = regionT {renv = []} {cenv = []} [lit True] SetHead
       q = mkDJoin DSemi left (rowTest [flag0, flag0]) SemiOut
-  in case optimizeRel noCalls q of
+  in case optimizeRel noFacts q of
        Done o => let q' = optimizedTerm o
                      d = optimizedPasses o
-                     replayed = replayPassed noCalls q d
+                     replayed = replayPassed noFacts q d
                      res = fst (fst replayed) in
                  expect (isRegion q' && selectionOf q' == 1 && setHeaded q') "optimizeRel: shape"
                       ++ expect (length (passedRules d) >= 2) "optimizeRel: rules fired"
@@ -544,7 +606,7 @@ failing "Mismatch between: [MkDigestOf DigestsText (MkColIx 0 TySha256 Refl) (Mk
 
 
 allChecks : List Failure
-allChecks = simplifyChecks ++ existenceChecks ++ letChecks ++ decorrelationChecks ++ callChecks ++ passChecks
+allChecks = simplifyChecks ++ existenceChecks ++ eliminationChecks ++ letChecks ++ decorrelationChecks ++ callChecks ++ passChecks
 
 covering
 main : IO ()

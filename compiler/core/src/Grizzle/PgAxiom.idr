@@ -338,11 +338,16 @@ data PgAxiomId : Type where
   ||| max_locks_per_transaction advisory locks, one entry each, and none is escalated. A row lock takes no entry (it is
   ||| the tuple's xmax), and no number of row locks escalates to a relation lock (Grizzle.LockTable).
   AxLockTableShared : PgAxiomId
+  ||| A non-deferrable FOREIGN KEY holds after every statement: each row of its table has a row of the referenced table
+  ||| agreeing with it on every referencing column, and a statement that would leave one without fails with 23503 (an
+  ||| insert of a child, an update of a child's columns, a delete or update of a referenced row under NO ACTION).
+  ||| grizzle's columns are NOT NULL, so no row escapes the check by a NULL (MATCH SIMPLE).
+  AxForeignKey : PgAxiomId
 
 ||| How many assumptions there are.
 public export
 pgAxiomCount : Nat
-pgAxiomCount = 37
+pgAxiomCount = 38
 
 ||| Each assumption's position in `allPgAxioms`.
 public export
@@ -384,6 +389,7 @@ pgAxiomIndex AxCheckPerRow = 33
 pgAxiomIndex AxAreCompileLimits = 34
 pgAxiomIndex AxNumericResultScale = 35
 pgAxiomIndex AxLockTableShared = 36
+pgAxiomIndex AxForeignKey = 37
 
 ||| Every assumption, in index order.
 public export
@@ -396,7 +402,7 @@ allPgAxioms =
   , AxLockStatementOrder, AxFkImplicitLockMode, AxRlsSemantics, AxLeakproofCatalog, AxCompositeArrayText
   , AxRoleSettingsSurviveReset, AxPolicyBarrierOrder, AxDdlLockTable, AxSha256CollisionResistant
   , AxUniqueKey, AxExclusionArbitration, AxCanonicalLockBytes, AxPartialIndexPredicate
-  , AxCheckPerRow, AxAreCompileLimits, AxNumericResultScale, AxLockTableShared
+  , AxCheckPerRow, AxAreCompileLimits, AxNumericResultScale, AxLockTableShared, AxForeignKey
   ]
 
 export
@@ -449,6 +455,7 @@ allPgAxiomsAtIndex AxCheckPerRow = Refl
 allPgAxiomsAtIndex AxAreCompileLimits = Refl
 allPgAxiomsAtIndex AxNumericResultScale = Refl
 allPgAxiomsAtIndex AxLockTableShared = Refl
+allPgAxiomsAtIndex AxForeignKey = Refl
 
 export
 0 pgAxiomIndexAtAll : all (\i => pgAxiomIndex (index i Grizzle.PgAxiom.allPgAxioms) == i) (Data.Vect.allFins Grizzle.PgAxiom.pgAxiomCount) = True
@@ -500,6 +507,7 @@ data PgSqlState : Type where
   UniqueViolation : PgSqlState
   ExclusionViolation : PgSqlState
   CheckViolation : PgSqlState
+  ForeignKeyViolation : PgSqlState
   NumericValueOutOfRange : PgSqlState
   ProbeRaised : PgSqlState
 
@@ -1031,6 +1039,28 @@ axiomTest AxLockTableShared = Probed
         ]
         "SELECT f()"
         (ValueBool True)
+    ]))
+axiomTest AxForeignKey = Probed
+  "src/backend/utils/adt/ri_triggers.c RI_FKey_check, ri_restrict (RI_FKey_noaction_del, RI_FKey_noaction_upd)"
+  (AllProbes (MkNonEmpty
+    (ErrorProbe
+      [ "CREATE TABLE p (k int4 NOT NULL, c int4 NOT NULL, PRIMARY KEY (k), UNIQUE (k, c))"
+      , "CREATE TABLE ch (k int4 NOT NULL PRIMARY KEY, c int4 NOT NULL, FOREIGN KEY (k, c) REFERENCES p (k, c))"
+      , "INSERT INTO p VALUES (1, 1)" ]
+      "INSERT INTO ch VALUES (1, 2)"
+      ForeignKeyViolation)
+    [ ErrorProbe
+        [ "CREATE TABLE p (k int4 NOT NULL, c int4 NOT NULL, PRIMARY KEY (k), UNIQUE (k, c))"
+        , "CREATE TABLE ch (k int4 NOT NULL PRIMARY KEY, c int4 NOT NULL, FOREIGN KEY (k, c) REFERENCES p (k, c))"
+        , "INSERT INTO p VALUES (1, 1)", "INSERT INTO ch VALUES (1, 1)" ]
+        "DELETE FROM p"
+        ForeignKeyViolation
+    , ErrorProbe
+        [ "CREATE TABLE p (k int4 NOT NULL, c int4 NOT NULL, PRIMARY KEY (k), UNIQUE (k, c))"
+        , "CREATE TABLE ch (k int4 NOT NULL PRIMARY KEY, c int4 NOT NULL, FOREIGN KEY (k, c) REFERENCES p (k, c))"
+        , "INSERT INTO p VALUES (1, 1)", "INSERT INTO ch VALUES (1, 1)" ]
+        "UPDATE p SET c = 2"
+        ForeignKeyViolation
     ]))
 
 ------------------------------------------------------------------------------

@@ -30,6 +30,7 @@ import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Bounds.Term
 import Grizzle.Opt.Rewrite
 import Grizzle.Opt.Rules
+import Grizzle.Opt.Inclusion
 import Data.DPair
 import Control.WellFounded
 import Data.Nat
@@ -455,23 +456,23 @@ data Scheduled : List PassId -> Type where
 ||| environment over the installation's call bounds and the proof (erased) that its result is the pass's fixed point
 ||| (a sweep of it keeps it), in sequence order, every pass of the schedule once.
 public export
-data Passed : (rowBounds : SizeEnv) -> List PassId -> Rel {r} [] cenv h -> Rel [] cenv h -> Type where
-  NoPass   : Passed {r} rowBounds [] q q
+data Passed : (facts : OptFacts r) -> List PassId -> Rel {r} [] cenv h -> Rel [] cenv h -> Type where
+  NoPass   : Passed {r} facts [] q q
   ThenPass : {0 cenv : List (Heading r)} -> {0 h : (Heading r)} -> {0 q, q', q'' : Rel {r} [] cenv h} -> {0 ps : List PassId}
-          -> (p : PassId) -> Derivation (passEnv rowBounds p) q q'
-          -> (0 fixed : sweep p (passEnv rowBounds p) q' = Sound Kept) -> Passed rowBounds ps q' q''
-          -> Passed rowBounds (p :: ps) q q''
+          -> (p : PassId) -> Derivation (passEnv facts p) q q'
+          -> (0 fixed : sweep p (passEnv facts p) q' = Sound Kept) -> Passed facts ps q' q''
+          -> Passed facts (p :: ps) q q''
 
 ||| The rules a relation's passes fired, in firing order.
 export
-passedRules : Passed rowBounds ps q q' -> List RuleId
+passedRules : Passed facts ps q q' -> List RuleId
 passedRules NoPass           = []
 passedRules (ThenPass _ d _ rest) = rulesFired d ++ passedRules rest
 
 ||| A relation's passes replayed from its original term under the call bounds: provably their result, and every
 ||| instance met, in firing order.
 export
-replayPassed : (calls : SizeEnv) -> (q : Rel {r} [] cenv h) -> Passed calls ps q q'
+replayPassed : (calls : OptFacts r) -> (q : Rel {r} [] cenv h) -> Passed calls ps q q'
             -> (Subset (Rel [] cenv h) (\x => x = q'), List (Instance r))
 replayPassed calls q d = replayFrom q Refl d
   where
@@ -485,23 +486,23 @@ replayPassed calls q d = replayFrom q Refl d
 ||| A relation optimized: the term and the passes of its schedule that made it, the one record of what fired where.
 ||| Only this module builds one.
 export
-data Optimizing : (rowBounds : SizeEnv) -> Rel {r} [] cenv h -> Type where
-  MkOptimizing : (q' : Rel {r} [] cenv h) -> (ps : List PassId) -> (0 sched : Scheduled ps) -> (d : Passed rowBounds ps q q')
-              -> Optimizing rowBounds q
+data Optimizing : (facts : OptFacts r) -> Rel {r} [] cenv h -> Type where
+  MkOptimizing : (q' : Rel {r} [] cenv h) -> (ps : List PassId) -> (0 sched : Scheduled ps) -> (d : Passed facts ps q q')
+              -> Optimizing facts q
 
 ||| The optimized term.
 export
-optimizedTerm : Optimizing {cenv} {h} rowBounds q -> Rel {r} [] cenv h
+optimizedTerm : Optimizing {cenv} {h} facts q -> Rel {r} [] cenv h
 optimizedTerm (MkOptimizing q' _ _ _) = q'
 
 ||| The schedule that made it.
 export
-optimizedSchedule : Optimizing rowBounds q -> List PassId
+optimizedSchedule : Optimizing facts q -> List PassId
 optimizedSchedule (MkOptimizing _ ps _ _) = ps
 
 ||| The passes that made it.
 export
-optimizedPasses : (o : Optimizing rowBounds q) -> Passed rowBounds (optimizedSchedule o) q (optimizedTerm o)
+optimizedPasses : (o : Optimizing facts q) -> Passed facts (optimizedSchedule o) q (optimizedTerm o)
 optimizedPasses (MkOptimizing _ _ _ d) = d
 
 ||| One pass's result: the term, its derivation under the pass's environment, and the proof (erased) that a sweep of
@@ -526,7 +527,7 @@ runPass p env q (Access rec) = settle (sweep p env q) Refl
         (runPass p env q' (rec (measureOf p q') (measureOfLower lower)))
 
 ||| A term after the passes of a schedule, and their record.
-data Through : SizeEnv -> List PassId -> Rel {r} [] cenv h -> Type where
+data Through : OptFacts r -> List PassId -> Rel {r} [] cenv h -> Type where
   MkThrough : (q' : Rel {r} [] cenv h) -> Passed calls ps q q' -> Through calls ps q
 
 ||| Two records of passes in sequence.
@@ -535,14 +536,14 @@ appendPassed NoPass e = e
 appendPassed (ThenPass p d fixed rest) e = ThenPass p d fixed (appendPassed rest e)
 
 ||| A term after its rounds of unnesting, and their record.
-data Unnested : SizeEnv -> Rel {r} [] cenv h -> Type where
+data Unnested : OptFacts r -> Rel {r} [] cenv h -> Type where
   MkUnnested : (q' : Rel {r} [] cenv h) -> (rs : List PassId) -> (0 rounds : Rounds rs) -> Passed calls rs q q' -> Unnested calls q
 
 ||| Every pass of the schedule over one relation: the result and the passes that made it. The rounds of unnesting
 ||| recurse on the number of inner dependent joins (well-founded on `<`, the proof erased): another round only where
 ||| the last lowered it and left some.
 export
-optimizeRel : (calls : SizeEnv) -> (q : Rel {r} [] cenv h) -> Outcome (Optimizing calls q)
+optimizeRel : (calls : OptFacts r) -> (q : Rel {r} [] cenv h) -> Outcome (Optimizing calls q)
 optimizeRel calls q0 =
   andThen (go [Simplify, Existence, Simplify] q0) (\(MkThrough q1 d1) =>
   andThen (unnest q1 (wellFounded (measureOf Decorrelation q1))) (\(MkUnnested q2 rs rounds d2) =>
@@ -622,7 +623,7 @@ callsBounded cb prog =
 ||| One relation of a read, optimized under the read's one size environment: its original term and the passes that
 ||| made its result, from which `replayPassed` recomputes the result and lists every instance.
 export
-record OptimizedRel (0 r : Roster) (sizes : SizeEnv) where
+record OptimizedRel (0 r : Roster) (facts : OptFacts r) where
   constructor MkOptimizedRel
   0 relCenv : List (Heading r)
   0 relHead : Heading r
@@ -630,28 +631,29 @@ record OptimizedRel (0 r : Roster) (sizes : SizeEnv) where
   0 result  : Rel [] relCenv relHead
   schedule  : List PassId
   0 scheduled : Scheduled schedule
-  script    : Passed sizes schedule original result
+  script    : Passed facts schedule original result
 
 ||| A relation's original term, the passes replayed from it (provably its result), and the instances they met.
 export
-replayRel : {sizes : SizeEnv} -> (o : OptimizedRel r sizes)
+replayRel : {facts : OptFacts r} -> (o : OptimizedRel r facts)
          -> (Subset (Rel [] o.relCenv o.relHead) (\x => x = o.result), List (Instance r))
-replayRel o = replayPassed sizes o.original o.script
+replayRel o = replayPassed facts o.original o.script
 
-||| A read optimized: the size environment its passes read (the installation's call bounds and catalogue sizes, which
-||| its plan reads too), the read with every relation at its result, and each relation's derivation in the read's order.
+||| A read optimized: the facts its passes read (the installation's call bounds and catalogue sizes, which
+||| its plan reads too, and the inclusions every statement leaves holding), the read with every relation at its result,
+||| and each relation's derivation in the read's order.
 ||| A read stays a read: `traverseReadRels` rebuilds the one it is given.
 export
 record OptimizedRead (0 r : Roster) where
   constructor MkOptimizedRead
-  sizes     : SizeEnv
+  facts     : OptFacts r
   read      : ReadIR r
-  relations : List (OptimizedRel r sizes)
+  relations : List (OptimizedRel r facts)
 
 ||| The sizes its passes read, which its plan reads.
 export
 optimizedSizes : OptimizedRead r -> SizeEnv
-optimizedSizes = sizes
+optimizedSizes o = o.facts.sizes
 
 ||| The optimized read.
 export
@@ -670,9 +672,9 @@ optimizedAxioms o = concatMap (\q => concatMap ruleAxioms (passedRules q.script)
 ||| environment (`catalogueEnv`), which sizes each relation an atom reads (a derived one by its definition, never as a
 ||| table). An internal compiler error of a pass is the read's.
 export
-optimizeRead : CallBounds -> SizeEnv -> ReadIR r -> Outcome (OptimizedRead r)
-optimizeRead cb sizes rd =
+optimizeRead : CallBounds -> OptFacts r -> ReadIR r -> Outcome (OptimizedRead r)
+optimizeRead cb facts rd =
   andThen (callsBounded cb (ReadLogical rd)) (\() =>
-    mapOutcome (\(r', rels) => MkOptimizedRead sizes r' rels)
+    mapOutcome (\(r', rels) => MkOptimizedRead facts r' rels)
       (traverseReadRels (\q => mapOutcome (\(MkOptimizing q' ps sched d) => (q', [MkOptimizedRel _ _ q q' ps sched d]))
-                                           (optimizeRel sizes q)) rd))
+                                           (optimizeRel facts q)) rd))

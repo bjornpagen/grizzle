@@ -32,6 +32,7 @@ import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Analysis.Closure
+import Grizzle.Opt.Inclusion
 
 %default total
 
@@ -95,6 +96,10 @@ data RuleOf : PassId -> Type where
   ||| The conjuncts of a semijoin's right region that read none of its atoms (predicates of the left row) are a selection
   ||| of the left side: the right side holds a row for a left row exactly where they hold and the rest of it holds one.
   SemijoinGate           : RuleOf Existence
+  ||| A semijoin `let b = (L ⋉ R) in σ π (b)` is a read of R alone, its filters and head on R's row, where an inclusion R ⊆ L
+  ||| every statement leaves holding carries every column of L the read reads, and R's correlation with L is the
+  ||| inclusion's on a key of L, R holding at most one row per L row (`Opt.Inclusion`: join elimination by inclusion).
+  SemijoinByInclusion    : RuleOf Existence
   ||| A dependent join whose right side reads nothing of the left row is an uncorrelated join of the two.
   DecorrelateIndependent : RuleOf Decorrelation
   ||| A dependent join over a left side with no proved cap whose right side is a region is that region with the left
@@ -113,7 +118,7 @@ passRules : (p : PassId) -> List (RuleOf p)
 passRules Simplify =
   [ SelectFalse, EmptyRegion, EmptyInput, EmptyDependentJoin, EmptyArm, EmptyBinding, SelectTrue, SelectDuplicate
   , ConstantRow, LetDead, RegionFusion, OrderOfOneRow ]
-passRules Existence     = [SemijoinOverArms, SemijoinOneRow, SemijoinGate]
+passRules Existence     = [SemijoinOverArms, SemijoinOneRow, SemijoinGate, SemijoinByInclusion]
 passRules Decorrelation = [DecorrelateIndependent, DecorrelateLateral]
 passRules Keys          = [SelfJoinCollapse, KeyedAggregation]
 
@@ -136,6 +141,7 @@ ruleScheduled OrderOfOneRow          =
 ruleScheduled SemijoinOverArms       = Here
 ruleScheduled SemijoinOneRow         = There Here
 ruleScheduled SemijoinGate           = There (There Here)
+ruleScheduled SemijoinByInclusion    = There (There (There Here))
 ruleScheduled DecorrelateIndependent = Here
 ruleScheduled DecorrelateLateral     = There Here
 ruleScheduled SelfJoinCollapse       = Here
@@ -168,6 +174,7 @@ ruleTag SemijoinGate           = 15
 ruleTag DecorrelateIndependent = 16
 ruleTag DecorrelateLateral     = 17
 ruleTag OrderOfOneRow          = 18
+ruleTag SemijoinByInclusion    = 19
 
 ||| The rule a tag names, at compile time only (erased: nothing decodes a tag at run time). It exists to prove
 ||| `ruleTag` injective, so a tag reused by a new rule fails `ruleTagRoundtrip`'s clause for it.
@@ -190,7 +197,8 @@ tagRule 14 = MkRuleId SemijoinOverArms
 tagRule 15 = MkRuleId SemijoinGate
 tagRule 16 = MkRuleId DecorrelateIndependent
 tagRule 17 = MkRuleId DecorrelateLateral
-tagRule _  = MkRuleId OrderOfOneRow
+tagRule 18 = MkRuleId OrderOfOneRow
+tagRule _  = MkRuleId SemijoinByInclusion
 
 0 ruleTagRoundtrip : (rl : RuleOf p) -> tagRule (ruleTag rl) = MkRuleId rl
 ruleTagRoundtrip SelectTrue             = Refl
@@ -212,6 +220,7 @@ ruleTagRoundtrip SemijoinGate           = Refl
 ruleTagRoundtrip DecorrelateIndependent = Refl
 ruleTagRoundtrip DecorrelateLateral     = Refl
 ruleTagRoundtrip OrderOfOneRow          = Refl
+ruleTagRoundtrip SemijoinByInclusion    = Refl
 
 ||| Two rules of one tag are one rule, so `Eq` and `Ord` by tag never merge two rules.
 export
@@ -259,6 +268,7 @@ ruleAxioms (MkRuleId SemijoinGate)           = []
 ruleAxioms (MkRuleId DecorrelateIndependent) = []
 ruleAxioms (MkRuleId DecorrelateLateral)     = [AxUniqueKey]
 ruleAxioms (MkRuleId OrderOfOneRow)          = [AxUniqueKey]
+ruleAxioms (MkRuleId SemijoinByInclusion)    = [AxUniqueKey, AxForeignKey]
 
 --------------------------------------------------------------------------------------------------------------------
 -- What may raise
@@ -421,6 +431,12 @@ armsPredicateGrade : List (Rel {r} renv cenv h) -> RaiseGrade
 armsPredicateGrade []        = Total
 armsPredicateGrade (a :: as) = alsoRaise (armPredicateGrade a) (armsPredicateGrade as)
 
+||| A region's own terms' grade, its atoms aside: its selection's and its head's; any other term's is its whole grade.
+public export
+regionTermsGrade : Rel {r} renv cenv h -> RaiseGrade
+regionTermsGrade (Join _ _ sel p _ _) = alsoRaise (exprsGrade sel) (projGrade p)
+regionTermsGrade q                    = relGrade q
+
 ||| A grade decided, with the equation a contraction's obligation takes.
 public export
 data Graded : RaiseGrade -> Type where
@@ -481,6 +497,16 @@ data RaiseSafe : {0 p : PassId} -> RuleOf p -> Rel {r} renv cenv h -> Rel renv c
                        -> RaiseSafe {r} DecorrelateIndependent (DJoin DInner left right out m) q'
   LateralSidesTotal : (0 lt : relGrade {r} left = Total) -> (0 rt : relGrade {r} right = Total)
                    -> RaiseSafe {r} DecorrelateLateral (DJoin DInner left right out m) q'
+  ||| SemijoinByInclusion: the evidence that the let reads R alone, its contractum the read that evidence builds; the
+  ||| let's bound term is total (the read no longer evaluates L's rows R holds no row for, nor R's rows under them),
+  ||| and so are the body's selection and head (the read evaluates them under R's filters). The body's read of the let
+  ||| is the bound term itself, in view.
+  ReadsInnerByInclusion : {0 renv, cenv : List (Heading r)} -> {0 l, h : Heading r} -> {0 bound : Rel {r} renv cenv l}
+                       -> {0 body : Rel {r} (l :: renv) cenv h} -> {0 m : MaskOf (maskUnion (relMask bound) (relMask body))}
+                       -> {0 incs : List (InclusionFact r)}
+                       -> (0 ev : Eliminates incs (Let bound body m))
+                       -> (0 boundTot : relGrade {r} bound = Total) -> (0 bodyTot : regionTermsGrade body = Total)
+                       -> RaiseSafe {r} SemijoinByInclusion (Let bound body m) (eliminated ev)
 
 ||| The empty relation of a heading: a region over one constant atom of no row, with the identity head (a bag
 ||| head: no row to remove).

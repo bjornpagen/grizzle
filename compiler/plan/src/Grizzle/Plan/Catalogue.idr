@@ -51,6 +51,7 @@ import Grizzle.Access.Program
 import Grizzle.Access.ReadWrite
 import Grizzle.Access.Endpoint
 import Grizzle.Opt.Passes
+import Grizzle.Opt.Inclusion
 import Grizzle.Plan.Node
 import Grizzle.Plan.Select
 import Grizzle.Plan.Project
@@ -561,10 +562,10 @@ columnsRead p own =
 -- parent's row as correlation row 0, so dependently joined to the parent rows it is a relation of its own. It is sent
 -- only the parent columns it reads (its correlation row narrowed to them, `sent`, at their positions `read` in the
 -- parent's result); one reading a row above its parent (which its parent rows do not carry) is not planned yet.
-readyChildren : (cs : CheckedSchema) -> {kids : List (OutChild (rosterOf (envOf cs)))} -> Dependencies -> DeclaredScans -> SizeEnv -> DeclPath -> JsonPath -> (p : Heading (rosterOf (envOf cs)))
+readyChildren : (cs : CheckedSchema) -> {kids : List (OutChild (rosterOf (envOf cs)))} -> Dependencies -> DeclaredScans -> OptFacts (rosterOf (envOf cs)) -> DeclPath -> JsonPath -> (p : Heading (rosterOf (envOf cs)))
              -> (above : List (Heading (rosterOf (envOf cs)))) -> Children {r = rosterOf (envOf cs)} [] (p :: above) kids -> Outcome (List (ReadyChild {r = rosterOf (envOf cs)} cs))
 readyChildren _ _ _ _ _ _ _ _ NoChildren = Done []
-readyChildren cs deps scans sz path at p above (Child n card (MkNestedPlan {h = ch} root order grand) more) =
+readyChildren cs deps scans facts path at p above (Child n card (MkNestedPlan {h = ch} root order grand) more) =
   case strengthenRel (Thinned (Keep (dropAll above))) root of
     RelReadsDropped => refuseAt at (NotImplemented PlanChildReadsAncestor)
     StrongRel whole =>
@@ -574,25 +575,25 @@ readyChildren cs deps scans sz path at p above (Child n card (MkNestedPlan {h = 
         RelReadsDropped => Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode at)))
         StrongRel own =>
           andThen (orderedRoot order (mkDJoin DInner (parentRowsRel sent) own (InnerOut ch (identityProj {ctx = [sent]} ch)))) $ \joined =>
-          andThen (optimizeRel sz joined) $ \o =>
+          andThen (optimizeRel facts joined) $ \o =>
           let term = optimizedTerm o in
           andThen (demandsOfRel cs deps scans path at term) $ \ds =>
-          andThen (readyChildren cs deps scans sz path at ch (p :: above) grand) $ \grandkids =>
+          andThen (readyChildren cs deps scans facts path at ch (p :: above) grand) $ \grandkids =>
           mapOutcome (\others => MkReadyChild n card sent read ch term ds grandkids :: others)
-            (readyChildren cs deps scans sz path at p above more)
+            (readyChildren cs deps scans facts path at p above more)
 
 -- One proved read made ready: optimized (Opt.Passes), an unpaged root and its children or a flat keyset page, its
 -- demands read off the terms that run (so the installation's index plan serves exactly what runs). Its proofs are its
 -- own by their type.
-ready : Dependencies -> (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> SizeEnv -> ProvedRead {r = rosterOf (envOf cs)} v -> Outcome ((Ready {r = rosterOf (envOf cs)} cs) v)
-ready deps cs sz pr =
-  andThen (optimizeRead (declaredCallBounds cs) sz (provedReadIR pr)) $ \o =>
+ready : Dependencies -> (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> OptFacts (rosterOf (envOf cs)) -> ProvedRead {r = rosterOf (envOf cs)} v -> Outcome ((Ready {r = rosterOf (envOf cs)} cs) v)
+ready deps cs facts pr =
+  andThen (optimizeRead (declaredCallBounds cs) facts (provedReadIR pr)) $ \o =>
   case optimizedRead o of
     ir@(MkReadIR path at card _ _ (MkNestedPlan {h} root order kids) Unpaged _ scans premise) =>
       andThen (provedCardinality cs path.declName at card premise root) $ \_ =>
       andThen (demandsOfRel cs deps scans path at root) $ \ds =>
       mapOutcome (\children => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes o) h root ds children WholeRead)
-        (readyChildren cs deps scans (optimizedSizes o) path at h [] kids)
+        (readyChildren cs deps scans facts path at h [] kids)
     ir@(MkReadIR path at card _ _ (MkNestedPlan {h} root order NoChildren) (Paged PageKeyset) _ scans premise) =>
       andThen (provedCardinality cs path.declName at card premise root) $ \_ =>
       mapOutcome (\ds => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes o) h root ds [] KeysetRead)
@@ -1987,9 +1988,9 @@ record ReadBackReady {0 r : Roster} (0 s : CheckedSchema) where
   term : Rel {r} [] [] head
   demands : List (SeekDemand s)
 
-readBackReady : Dependencies -> (cs : CheckedSchema) -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (ReadBack (rosterOf (envOf cs))) -> Outcome (ReadBackReady {r = rosterOf (envOf cs)} cs)
-readBackReady deps cs sz w (MkReadBack n ty plan) =
-  andThen (optimizeRead (declaredCallBounds cs) sz (MkReadIR w.path w.at Many w.params ty plan Unpaged [] w.scans NoPremise)) $ \o =>
+readBackReady : Dependencies -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> (WriteIR (rosterOf (envOf cs))) -> (ReadBack (rosterOf (envOf cs))) -> Outcome (ReadBackReady {r = rosterOf (envOf cs)} cs)
+readBackReady deps cs facts w (MkReadBack n ty plan) =
+  andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params ty plan Unpaged [] w.scans NoPremise)) $ \o =>
   case optimizedRead o of
     MkReadIR path at _ _ _ (MkNestedPlan {h} root _ NoChildren) _ _ _ _ =>
       mapOutcome (MkReadBackReady n (optimizedSizes o) h root) (demandsOfRel cs deps w.scans path at root)
@@ -2009,10 +2010,10 @@ record WriteReady {0 r : Roster} (0 s : CheckedSchema) (0 views : (PolicyViews r
   probes : List (ProbeReady {r} s)
   readBacks : List (ReadBackReady {r} s)
 
-writeReady : Dependencies -> (ls : LogicalSet) -> {0 v : PolicyViews (rosterOf (envOf (schemaOf ls)))} ->  SizeEnv -> AC.Catalogue -> List (SetWiseCheck (schemaOf ls))
+writeReady : Dependencies -> (ls : LogicalSet) -> {0 v : PolicyViews (rosterOf (envOf (schemaOf ls)))} ->  OptFacts (SetRoster ls) -> AC.Catalogue -> List (SetWiseCheck (schemaOf ls))
           -> ProvedWrite {r = rosterOf (envOf (schemaOf ls))} v
           -> Outcome ((WriteReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) v)
-writeReady deps ls sz cat checks pw =
+writeReady deps ls facts cat checks pw =
   let w = provedWriteIR pw in
   case writePartsOf cat w.path of
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl w.path)))
@@ -2024,7 +2025,7 @@ writeReady deps ls sz cat checks pw =
           andThen (gatherAll (\(i, (f, c)) => changeReady deps w.scans (schemaOf ls) w.at w.path i f c)
                              (zip [0 .. length st.changes] (zip st.changes changes))) $ \irs =>
           andThen (mapOutcome concat (gatherAll (probeReady deps ls w (insertsOf irs)) (commitProbesOf (definitionsOf ls) checks w))) $ \prs =>
-          mapOutcome (MkWriteReady pw admission splits irs prs) (gatherAll (readBackReady deps (schemaOf ls) sz w) w.readBacks)
+          mapOutcome (MkWriteReady pw admission splits irs prs) (gatherAll (readBackReady deps (schemaOf ls) facts w) w.readBacks)
   where
     -- the changes the catalogue reads stored rows for: a lone guarded change's read is the guard decision's, every
     -- other such change is written from its split read
@@ -2431,9 +2432,9 @@ record ReleaseReady {0 r : Roster} (0 s : CheckedSchema) (0 views : PolicyViews 
   demands : List (SeekDemand s)
   columnsRead : List (QualName, List (Attribute r))
 
-releaseReady : Dependencies -> (ls : LogicalSet) -> {0 v : PolicyViews (SetRoster ls)} -> SizeEnv
+releaseReady : Dependencies -> (ls : LogicalSet) -> {0 v : PolicyViews (SetRoster ls)} -> OptFacts (SetRoster ls)
             -> Released {r = SetRoster ls} v -> Outcome (ReleaseReady {r = SetRoster ls} (schemaOf ls) v)
-releaseReady deps ls sz rl =
+releaseReady deps ls facts rl =
   let q = releasedRelation rl
       path = MkDeclPath DeclRelation q in
   case findFirst (\d => relationName d == q) (derivedRelations ls) of
@@ -2443,7 +2444,7 @@ releaseReady deps ls sz rl =
       Intensional body =>
         let at = declAt (envOf (schemaOf ls)) d.relDecl
             scans = declaredScans (map fst (readsOf (definitionsOf ls) body)) in
-        andThen (optimizeRead (declaredCallBounds (schemaOf ls)) sz
+        andThen (optimizeRead (declaredCallBounds (schemaOf ls)) facts
                    (MkReadIR path at Many [] (OutNode _ []) (MkNestedPlan body ByResultKey NoChildren) Unpaged [] scans NoPremise)) $ \o =>
         case optimizedRead o of
           MkReadIR _ _ _ _ _ (MkNestedPlan {h = h'} root _ NoChildren) _ _ _ _ =>
@@ -2503,9 +2504,11 @@ planCatalogue ls ap sp indexName iv =
   andThen (orderedChecks (schemaOf ls)) $ \checks =>
   andThen (catalogueOf ls checks) $ \cat =>
   andThen (planLocks cat) $ \prior =>
-  andThen (gatherAll (ready deps (schemaOf ls) sz) (provedReads ap)) $ \rds =>
-  andThen (gatherAll (writeReady deps ls sz cat checks) (provedWrites ap)) $ \wrs =>
-  andThen (andThen (provedReleases (proofViews ap)) (gatherAll (releaseReady deps ls sz))) $ \rels =>
+  andThen (inclusionFacts (schemaOf ls)) $ \incs =>
+  let facts = MkOptFacts sz incs in
+  andThen (gatherAll (ready deps (schemaOf ls) facts) (provedReads ap)) $ \rds =>
+  andThen (gatherAll (writeReady deps ls facts cat checks) (provedWrites ap)) $ \wrs =>
+  andThen (andThen (provedReleases (proofViews ap)) (gatherAll (releaseReady deps ls facts))) $ \rels =>
   andThen (guardLocks (concatMap (guardSources . admission) wrs) prior) $ \rp =>
   andThen (mapOutcome concat (gatherAll (writeDemands (schemaOf ls)) (writes (logicalPrograms ls)))) $ \ws =>
   andThen (planIndexes (schemaOf ls) deps (allDemands rds (releaseDemands rels (writesDemands wrs ws)))) $ \(MkPlanned ixp seeks) =>

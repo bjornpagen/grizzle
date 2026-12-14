@@ -10,7 +10,8 @@ depends = grizzle-core
 sourcedir = "src"
 opts = "--total"
 
-modules = Grizzle.Opt.Rewrite,
+modules = Grizzle.Opt.Inclusion,
+          Grizzle.Opt.Rewrite,
           Grizzle.Opt.Rules.Simplify,
           Grizzle.Opt.Rules.Region,
           Grizzle.Opt.Rules.Existence,

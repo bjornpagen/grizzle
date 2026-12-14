@@ -22,6 +22,7 @@ sqlStateCode InsufficientPrivilege = "42501"
 sqlStateCode UniqueViolation = "23505"
 sqlStateCode ExclusionViolation = "23P01"
 sqlStateCode CheckViolation = "23514"
+sqlStateCode ForeignKeyViolation = "23503"
 sqlStateCode NumericValueOutOfRange = "22003"
 sqlStateCode ProbeRaised = "GZ001"
 
@@ -37,6 +38,7 @@ sqlStateOf "42501" = Found InsufficientPrivilege
 sqlStateOf "23505" = Found UniqueViolation
 sqlStateOf "23P01" = Found ExclusionViolation
 sqlStateOf "23514" = Found CheckViolation
+sqlStateOf "23503" = Found ForeignKeyViolation
 sqlStateOf "22003" = Found NumericValueOutOfRange
 sqlStateOf "GZ001" = Found ProbeRaised
 sqlStateOf _ = Missing
@@ -53,6 +55,7 @@ sqlStateRoundTrip InsufficientPrivilege = Refl
 sqlStateRoundTrip UniqueViolation = Refl
 sqlStateRoundTrip ExclusionViolation = Refl
 sqlStateRoundTrip CheckViolation = Refl
+sqlStateRoundTrip ForeignKeyViolation = Refl
 sqlStateRoundTrip NumericValueOutOfRange = Refl
 sqlStateRoundTrip ProbeRaised = Refl
 

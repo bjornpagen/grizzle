@@ -22,6 +22,7 @@ import Grizzle.Logical.Rel
 import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Bounds.Term
 import Grizzle.Opt.Rewrite
+import Grizzle.Opt.Inclusion
 import Grizzle.Opt.Rules.Simplify
 import Grizzle.Opt.Rules.Region
 import Grizzle.Opt.Rules.Existence
@@ -34,28 +35,28 @@ import Grizzle.Opt.Decorrelate
 
 ||| What a pass's rules read besides the term, by pass: Simplify (OrderOfOneRow) and Decorrelation (DecorrelateLateral)
 ||| read each call's row bound and each relation's size, and the sizes of the lets enclosing the term (innermost
-||| first); Existence and Keys read nothing. So a pass that reads let bounds always has them, and one that reads none
-||| computes none.
+||| first); Existence (SemijoinByInclusion) reads the inclusions every statement leaves holding; Keys reads nothing.
+||| So a pass that reads let bounds always has them, and one that reads none computes none.
 public export
 data PassEnv : PassId -> List (Heading r) -> Type where
   SimplifyEnv      : SizeEnv -> Bindings {r} renv -> PassEnv Simplify renv
-  ExistenceEnv     : PassEnv {r} Existence renv
+  ExistenceEnv     : List (InclusionFact r) -> PassEnv {r} Existence renv
   DecorrelationEnv : SizeEnv -> Bindings {r} renv -> PassEnv Decorrelation renv
   KeysEnv          : PassEnv {r} Keys renv
 
 ||| A pass's environment over a relation no binding encloses.
 public export
-passEnv : SizeEnv -> (p : PassId) -> PassEnv {r} p []
-passEnv sizes Simplify      = SimplifyEnv sizes NoBindings
-passEnv _     Existence     = ExistenceEnv
-passEnv sizes Decorrelation = DecorrelationEnv sizes NoBindings
+passEnv : OptFacts r -> (p : PassId) -> PassEnv {r} p []
+passEnv facts Simplify      = SimplifyEnv facts.sizes NoBindings
+passEnv facts Existence     = ExistenceEnv facts.inclusions
+passEnv facts Decorrelation = DecorrelationEnv facts.sizes NoBindings
 passEnv _     Keys          = KeysEnv
 
 ||| The environment a let's body is read under: the let's bound term's size ahead of the enclosing ones.
 public export
 underLet : PassEnv {r} p renv -> Rel renv cenv l -> PassEnv p (l :: renv)
 underLet (SimplifyEnv sizes lets)      bound = SimplifyEnv sizes (Binds (relSize sizes lets bound) lets)
-underLet ExistenceEnv                  _     = ExistenceEnv
+underLet (ExistenceEnv incs)            _     = ExistenceEnv incs
 underLet (DecorrelationEnv sizes lets) bound = DecorrelationEnv sizes (Binds (relSize sizes lets bound) lets)
 underLet KeysEnv                       _     = KeysEnv
 
@@ -63,7 +64,7 @@ underLet KeysEnv                       _     = KeysEnv
 public export
 underFix : PassEnv {r} p renv -> PassEnv p (h :: renv)
 underFix (SimplifyEnv sizes lets)      = SimplifyEnv sizes (Binds (Unknown RecursiveRows) lets)
-underFix ExistenceEnv                  = ExistenceEnv
+underFix (ExistenceEnv incs)            = ExistenceEnv incs
 underFix (DecorrelationEnv sizes lets) = DecorrelationEnv sizes (Binds (Unknown RecursiveRows) lets)
 underFix KeysEnv                       = KeysEnv
 
@@ -100,6 +101,7 @@ ruleBody (SimplifyEnv sizes lets) OrderOfOneRow q = orderOfOneRow sizes lets q
 ruleBody _   SemijoinOneRow         q = semijoinOneRow q
 ruleBody _   SemijoinOverArms       q = semijoinOverArms q
 ruleBody _   SemijoinGate           q = semijoinGate q
+ruleBody (ExistenceEnv incs) SemijoinByInclusion q = semijoinByInclusion incs q
 ruleBody _   DecorrelateIndependent q = decorrelateIndependent q
 ruleBody (DecorrelationEnv sizes lets) DecorrelateLateral q = decorrelateLateral sizes lets q
 ruleBody _   SelfJoinCollapse       q = selfJoinCollapse q

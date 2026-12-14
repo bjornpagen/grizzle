@@ -15,6 +15,7 @@ import Grizzle.Analysis.Bounds.Term
 import Grizzle.Opt.Rewrite
 import Grizzle.Opt.Rules
 import Grizzle.Opt.Passes
+import Grizzle.Opt.Inclusion
 import OptTest
 
 %default total
@@ -33,12 +34,12 @@ failing "Undefined name applyRule"
 
 -- A relation's optimization is built only by Opt.Passes.
 failing "MkOptimizing"
-  forgedOptimizing : Optimizing OptTest.noCalls ForgeControl.q
+  forgedOptimizing : Optimizing OptTest.noFacts ForgeControl.q
   forgedOptimizing = MkOptimizing q' NoPass
 
 -- So is a program's record of one.
 failing "MkOptimizedRel"
-  forgedRel : OptimizedRel EmptyRoster OptTest.noCalls
+  forgedRel : OptimizedRel EmptyRoster OptTest.noFacts
   forgedRel = MkOptimizedRel _ _ q q' NoPass
 
 -- An instance of a replay holds its contraction, so one is no free pairing of a rule with a result either.

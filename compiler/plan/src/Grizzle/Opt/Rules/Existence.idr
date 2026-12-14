@@ -27,6 +27,7 @@ import Grizzle.Types
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Opt.Rewrite
+import Grizzle.Opt.Inclusion
 import Grizzle.Opt.Rules.Region
 import Grizzle.Opt.Rules.Simplify
 
@@ -211,3 +212,23 @@ semijoinGate (DJoin DSemi left (Join rh atoms sel p sb m) SemiOut _) = case grad
       RestrictedEmpty lt => emptied (GateRegionTotal isTot (LeftEmptied lt))
       TestStands => NoRedex
 semijoinGate _ = NoRedex
+
+--------------------------------------------------------------------------------------------------------------------
+-- Join elimination by inclusion
+
+||| SemijoinByInclusion: `let b = (L ⋉ R) in σ π (b)` is a read of R alone where the facts prove it
+||| (`Opt.Inclusion.Eliminates`: an inclusion R ⊆ L every statement leaves holding carries every column of L the read
+||| reads, R's correlation with L is the inclusion's on a key of L, and R holds at most one row per L row); its contractum
+||| is the read that evidence builds, and nothing else builds it. Applies where the let's bound term, and its body's
+||| selection and head, are total (`ReadsInnerByInclusion`): the read evaluates L's filters on R's rows and reads L no
+||| longer. Measure (pass `Existence`): the semijoin's share goes, and the read holds fewer conjuncts than the let (the
+||| correlation's go).
+export
+semijoinByInclusion : List (InclusionFact r) -> (q : Rel {r} renv cenv h) -> Contract SemijoinByInclusion q
+semijoinByInclusion incs q@(Let bound body _) = case eliminates incs q of
+  Missing => NoRedex
+  Found ev => case (graded (relGrade bound), graded (regionTermsGrade body)) of
+    (IsTotal boundTot, IsTotal bodyTot) =>
+      entailing (eliminated ev) (ReadsInnerByInclusion ev boundTot bodyTot) (SameRows (eliminatedRows ev))
+    _ => NoRedex
+semijoinByInclusion _ _ = NoRedex
