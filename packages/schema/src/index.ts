@@ -99,6 +99,7 @@ export type {
 	ConfirmField,
 	Endpoint,
 	ExpectedOutcome,
+	Gate,
 	TextResource,
 	View,
 	Visibility,
