@@ -14,6 +14,7 @@
 ||| precedes its changes under the program's own proved lock plan.
 module Grizzle.Plan.Catalogue
 
+import Decidable.Equality
 import Data.List
 import Data.List1
 import Data.List.Elem
@@ -652,9 +653,9 @@ tupleFailures : (cs : CheckedSchema) -> QualName -> {ih, th : Heading} -> Insert
              -> Outcome (List (InputRule, Expr [ih] TyBool))
 tupleFailures cs q row = case relationEntry cs q of
   Missing => Internal (MkIce ("Plan.Catalogue: no target for tuple checks of " ++ q.name))
-  Found r => case sameHeading (heading r) th of
-    HeadingsDiffer => Internal (MkIce ("Plan.Catalogue: mismatched check heading for " ++ q.name))
-    HeadingsEqual eq =>
+  Found r => case decEq (heading r) th of
+    No _ => Internal (MkIce ("Plan.Catalogue: mismatched check heading for " ++ q.name))
+    Yes eq =>
       let sigma : Subst [th] [ih]
           sigma = SubstRow row.full (SubstThin (Drop ThinId))
           failure : TupleCheck (heading r) -> (InputRule, Expr [ih] TyBool)
@@ -886,9 +887,9 @@ record ProbeReady where
 -- heading the given one (Logical.Build typed it over the same relation's heading; another is the pipeline's error).
 sideCondition : (h : Heading) -> (sh : Heading) -> SideRowsIR sh -> Lookup (List (Expr [h] TyBool))
 sideCondition _ _ EveryRowIR = Found []
-sideCondition h sh (SelectedIR tc) = case sameHeading sh h of
-  HeadingsEqual prf => Found [rewrite sym prf in tupleCheckPred tc]
-  HeadingsDiffer => Missing
+sideCondition h sh (SelectedIR tc) = case decEq sh h of
+  Yes prf => Found [rewrite sym prf in tupleCheckPred tc]
+  No _ => Missing
 
 -- A parent row's condition read under the antijoin's correlation: the parent row is row 0, the arrival row 1.
 underArrival : Expr [ph] TyBool -> Expr [ph, ch] TyBool
@@ -943,10 +944,10 @@ decisionOf deps cs w 1 [MkChange op th target ih
                          [MkRowPred checked _
                            (DJoin DSemi (Join one AtomsNil [] un SetHead _)
                              (Join _ (AtomsSnoc AtomsNil (AtomRel ref@(MkRelRef _ ph _))) terms _ SetHead _) SemiOut _)] asg] =
-  case (sameHeading checked ih, relationEntry cs (relRefName target)) of
-    (HeadingsDiffer, _) => Internal (MkIce "a guard is checked under a different input heading")
+  case (decEq checked ih, relationEntry cs (relRefName target)) of
+    (No _, _) => Internal (MkIce "a guard is checked under a different input heading")
     (_, Missing) => Internal (MkIce "a guard's target is absent from the catalogue")
-    (HeadingsEqual Refl, Found owner) =>
+    (Yes Refl, Found owner) =>
       let under : Subst [ph, one, ih] [ph, ih]
           under = SubstKeep (SubstRow un (SubstThin ThinId))
           parent = mkJoin ph (AtomsSnoc AtomsNil (AtomRel ref)) (map (substExpr under) terms)

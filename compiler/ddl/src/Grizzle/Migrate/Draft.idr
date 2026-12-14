@@ -20,6 +20,7 @@
 ||| next schema no longer names stays installed until `grizzle gc`, so the next snapshot keeps it.
 module Grizzle.Migrate.Draft
 
+import Decidable.Equality
 import Data.List
 import Data.String
 import Grizzle.Base.Prelude
@@ -211,7 +212,7 @@ relationOfKey (MkObjKey KeyTypeRel [s, n]) = Found (MkQualName (MkSchemaName s) 
 relationOfKey _ = Missing
 
 sameRelation : QualName -> QualName -> Bool
-sameRelation a b = eqSchemaName a.schema b.schema && a.name == b.name
+sameRelation a b = (a.schema == b.schema) && a.name == b.name
 
 -- Whether a drop entry names this whole relation.
 dropsWhole : QualName -> DropEntry -> Bool

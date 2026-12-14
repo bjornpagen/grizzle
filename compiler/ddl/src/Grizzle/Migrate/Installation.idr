@@ -186,9 +186,9 @@ columns (MkAttribute n t :: xs) (MkAttribute m u :: ys) = case decEq n m of
   No _ => case columns (MkAttribute n t :: xs) ys of
     Fits ok => Fits (Skip ok)
     Differs e => Differs e
-  Yes pn => case sameScalarTy t u of
-    ScalarTysDiffer => Differs (ChangedType n t u)
-    ScalarTysEqual pt => case columns xs ys of
+  Yes pn => case decEq t u of
+    No _ => Differs (ChangedType n t u)
+    Yes pt => case columns xs ys of
       Fits ok => Fits (Keep (rewrite pn in rewrite pt in Refl) ok)
       Differs e => Differs e
 
@@ -221,9 +221,9 @@ data Projection : PublishedRelation -> PublishedRelation -> Type where
              (0 unique : Keys (keyNames req) (keyNames pub)) -> Projection req pub
 
 project : (req, pub : PublishedRelation) -> Match Difference (Projection req pub)
-project req pub = case sameQualName (headingOf req).relation (headingOf pub).relation of
-  QualNamesDiffer => Differs ChangedDefinition
-  QualNamesEqual n => case checkBool (definitionOf req == definitionOf pub) of
+project req pub = case decEq (headingOf req).relation (headingOf pub).relation of
+  No _ => Differs ChangedDefinition
+  Yes n => case checkBool (definitionOf req == definitionOf pub) of
     IsFalse _ => Differs ChangedDefinition
     IsTrue d => case columns (headingOf req).attributes (headingOf pub).attributes of
       Differs e => Differs e

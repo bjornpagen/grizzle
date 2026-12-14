@@ -11,6 +11,7 @@
 ||| rows.
 module Grizzle.Logical.Position
 
+import Decidable.Equality
 import Data.List
 import Data.List1
 import Grizzle.Base.Prelude
@@ -78,11 +79,11 @@ export
 positionColumn : (h : Heading) -> (attribute : String) -> (group : NonEmpty String) -> (orderedBy : List String)
               -> (at : JsonPath) -> Outcome (PositionColumn h)
 positionColumn h attribute (MkNonEmpty g gs) orderedBy at =
-  andThen (colNamed h attribute) (\(MkHeadingCol _ tp c) => case sameScalarTy tp TyNatural of
-    ScalarTysEqual Refl =>
+  andThen (colNamed h attribute) (\(MkHeadingCol _ tp c) => case decEq tp TyNatural of
+    Yes Refl =>
       andThen (both (colNamed h g) (gatherAll (colNamed h) gs)) (\(g', gs') =>
         mapOutcome (\o => MkPositionColumn attribute c (MkNonEmpty g' gs') o at) (order orderedBy))
-    ScalarTysDiffer => Internal (MkIce ("position " ++ attribute ++ " of " ++ h.relation.name ++ " is not a natural")))
+    No _ => Internal (MkIce ("position " ++ attribute ++ " of " ++ h.relation.name ++ " is not a natural")))
   where
     order : List String -> Outcome (ColumnOrder h)
     order [] = Done Unordered

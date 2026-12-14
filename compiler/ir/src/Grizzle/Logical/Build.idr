@@ -1,5 +1,6 @@
 module Grizzle.Logical.Build
 
+import Decidable.Equality
 import Data.Vect
 import Data.List
 import Grizzle.Base.Prelude
@@ -635,9 +636,9 @@ countOf env (CountParam p) = case lookupMap (nameText p) (envParams env) of
 
 -- A relation built at a declared heading, read at it (the decision C-CORE's Types gives).
 atHeading : (h : Heading) -> RelOut renv cenv -> Lookup (Rel renv cenv h)
-atHeading h (MkRelOut h' r) = case sameHeading h' h of
-  HeadingsEqual Refl => Found r
-  HeadingsDiffer => Missing
+atHeading h (MkRelOut h' r) = case decEq h' h of
+  Yes Refl => Found r
+  No _ => Missing
 
 -- The arms of a union of rules, every arm at the first arm's heading.
 buildArms : Env -> (renv : List Heading) -> (cenv : List Heading) -> Target -> NonEmpty RuleDesc
@@ -893,10 +894,10 @@ assignmentOf op modes input (f :: fs) = andThen (assignmentOf op modes input fs)
       NotTyped _ => ice ("input attribute " ++ attributeName f ++ " at another type than its relation's")
     ColMissing => case lookupMap (attributeName f) modes of
       Missing => ice ("attribute " ++ attributeName f ++ " has no writing mode")
-      Found TransactionTimestamp => case sameScalarTy (attributeTy f) TyTimestamp of
-        ScalarTysEqual prf => Done (AssignNow prf rest)
+      Found TransactionTimestamp => case decEq (attributeTy f) TyTimestamp of
+        Yes prf => Done (AssignNow prf rest)
         -- a transaction time held in a refinement (its own domain) is filled by its stamp's rule, not this term
-        ScalarTysDiffer => Done (AssignFilled rest)
+        No _ => Done (AssignFilled rest)
       Found (StampedAt fill) => Done (AssignStamped fill rest)
       Found md => case (callerWrites md, op) of
         (False, _) => Done (AssignFilled rest)
@@ -1240,15 +1241,15 @@ restrictedDefinition s who rel = case (filter isRel (setRelations s), filter isR
     _ => Missing
   where
     isRel : RelationIR -> Bool
-    isRel r = eqQualName (relName r) rel
+    isRel r = ((relName r) == rel)
     isRead : BuiltPolicy -> Bool
-    isRead (MkBuiltPolicy p q (ReadArm _ _) _) = p == who && eqQualName q rel
+    isRead (MkBuiltPolicy p q (ReadArm _ _) _) = p == who && (q == rel)
     isRead _ = False
     restrict : (h : Heading) -> Rel [] [] h -> PolicyRows -> Lookup SomeRel
     restrict h r AllRows = Found (MkSomeRel [] [] h r)
-    restrict h r (RowsWhere (MkRowPred c ph body)) = case sameHeading c h of
-      HeadingsEqual Refl => Found (MkSomeRel [] [] h (mkDJoin DSemi r body SemiOut))
-      HeadingsDiffer => Missing
+    restrict h r (RowsWhere (MkRowPred c ph body)) = case decEq c h of
+      Yes Refl => Found (MkSomeRel [] [] h (mkDJoin DSemi r body SemiOut))
+      No _ => Missing
 
 ||| Every program passed through a pass (the optimizer), each one run and every refusal gathered; relations, policies
 ||| and bindings kept.

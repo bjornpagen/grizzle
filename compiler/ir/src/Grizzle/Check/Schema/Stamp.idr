@@ -409,8 +409,8 @@ mutual
 -- The key types of a list of columns, in order.
 sameTypes : (a, b : List ScalarTy) -> Lookup (a = b)
 sameTypes [] [] = Found Refl
-sameTypes (x :: xs) (y :: ys) = case (sameScalarTy x y, sameTypes xs ys) of
-  (ScalarTysEqual Refl, Found Refl) => Found Refl
+sameTypes (x :: xs) (y :: ys) = case (decEq x y, sameTypes xs ys) of
+  (Yes Refl, Found Refl) => Found Refl
   _ => Missing
 sameTypes _ _ = Missing
 
@@ -479,8 +479,8 @@ checkStamps s =
     allHeaded (st :: sts) hs = case (headIn (stampClock st) hs, allHeaded sts hs) of
       (Yes (h ** e), Found rest) =>
         case (sameTypes (neToList (headKeyTypes h)) (map (\x => columnType x) (neToList (stampKey st))),
-              sameScalarTy (headDomainTy h) (columnType (stampColumn st))) of
-          (Found keyed, ScalarTysEqual domained) => Found (MkHeadFor h e keyed domained :: rest)
+              decEq (headDomainTy h) (columnType (stampColumn st))) of
+          (Found keyed, Yes domained) => Found (MkHeadFor h e keyed domained :: rest)
           _ => Missing
       _ => Missing
     -- Each decision's stamp, its head found or added; every refusal kept in order.
@@ -500,8 +500,8 @@ checkStamps s =
         let st = MkStamped r c d eq clock key src in
         case headIn clock hs of
           Yes (h ** _) => case (sameTypes (neToList (headKeyTypes h)) (map (\x => columnType x) (neToList key)),
-                                sameScalarTy (headDomainTy h) (columnType c)) of
-            (Found _, ScalarTysEqual _) => assemble rest (st :: acc) heads refusals
+                                decEq (headDomainTy h) (columnType c)) of
+            (Found _, Yes _) => assemble rest (st :: acc) heads refusals
             _ => let k = StampClockDisagrees (declName r) (columnName c) in
                  assemble rest acc heads (refuseColumn r c k :: refusals)
           No none =>

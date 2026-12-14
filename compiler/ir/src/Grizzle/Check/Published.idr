@@ -4,6 +4,7 @@
 ||| read of another installation's private relation, or of a projection whose shape changed, does not check.
 module Grizzle.Check.Published
 
+import Decidable.Equality
 import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -109,7 +110,7 @@ resolveRead at c o =
       (p :: _) =>
         let heading = publishedAttributes p
             wrong = concatMap (\a => case findFirst (\b => b.attributeName == a.attributeName) heading of
-                      Found b => if eqScalarTy b.attributeTy a.attributeTy then [] else [a.attributeName]
+                      Found b => if (b.attributeTy == a.attributeTy) then [] else [a.attributeName]
                       Missing => [a.attributeName]) (neToList o.attributes)
         in case wrong of
           (w :: ws) => Declined (neMap (\x => refuseAt at (PublishedDomainChanged reader publisher rel x)) (MkNonEmpty w ws))
