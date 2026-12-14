@@ -86,7 +86,7 @@ ddl pg installer i =
           concatMap statements (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables
                                 ++ map DbForeignKey os.foreignKeys)
           ++ concatMap statements reader)
-        (readerObjects (schemaOf ls) installer AdviceOff render (relationsIR ls) views))))))))
+        (readerObjects (schemaOf ls) installer AdviceOff render (relationsIR ls) views []))))))))
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)

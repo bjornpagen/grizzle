@@ -83,7 +83,7 @@ ddl pg installer i =
       andThen (decideStorage (schemaOf ls) plans ls) (\sp =>
       andThen (schemaObjects (schemaOf ls) book render (MkIndexPlan []) sp) (\os =>
       andThen (buildViews ls (impliedByBase ls)) (\views =>
-      andThen (readerObjects (schemaOf ls) installer AdviceOff render (relationsIR ls) views) (\reader =>
+      andThen (readerObjects (schemaOf ls) installer AdviceOff render (relationsIR ls) views []) (\reader =>
       mapOutcome (\tools =>
           concatMap statements (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables
                                 ++ map DbForeignKey os.foreignKeys)

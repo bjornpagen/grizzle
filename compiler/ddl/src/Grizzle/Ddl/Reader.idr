@@ -221,59 +221,104 @@ export
 guardCall : {0 p : Nat} -> RootName -> SqlExpr p NotNull
 guardCall root = EFnCall (Installed (Named (guardName root))) []
 
--- An entry's SELECT: its columns of its relation (alias catAlias 0), every row, where the guard holds.
-entrySelect : {sch : CheckedSchema} -> RootName -> (CatalogRender (rosterOf (envOf sch))) -> (e : ReaderEntry sch) -> SelectStmt 0
-entrySelect root cat e =
+-- An entry's SELECT of `columns`, each labelled as its attribute, from `source` (alias catAlias 0), every row, where the
+-- guard holds.
+entrySelect : RootName -> CatalogRender r -> NonEmpty (Attribute r) -> (SqlIdent -> FromItem 0) -> SelectStmt 0
+entrySelect root cat columns source =
   let alias = catAlias cat 0
-      items = neMap (\a => SelectExpr (col alias (attributeName a)) (Labelled (catAttribute cat (attributeName a)))) e.columns
-  in MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (toList1 items) [FromTable (Named (catTable cat (relationName e.relation))) alias]
-                                                (whereHolds (guardCall root)) [] NoHaving))
+      items = neMap (\a => SelectExpr (ECol alias (catAttribute cat (attributeName a))) (Labelled (catAttribute cat (attributeName a)))) columns
+  in MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (toList1 items) [source alias] (whereHolds (guardCall root)) [] NoHaving))
                    [] NoLimit NoOffset
   where
-    col : {0 a : Nat} -> SqlIdent -> AttrName -> SqlExpr a NotNull
-    col alias n = ECol alias (catAttribute cat n)
     toList1 : NonEmpty x -> List1 x
     toList1 (MkNonEmpty x xs) = x ::: xs
 
--- An entry's function: no argument, its columns as RETURNS TABLE, its SELECT, callable by the
--- declared psql logins whose principals it reads for.
-entryFunction : {sch : CheckedSchema} -> (0 ax : Holds AxNameDataLen) -> AdviceMode -> RootName -> (CatalogRender (rosterOf (envOf sch))) -> NonEmpty PsqlReader -> ReaderEntry sch -> Outcome FunctionObj
-entryFunction _ advice root cat logins e =
-  andThen (user e.principal.declName.name) (\p =>
-  andThen (user (relationName e.relation).name) (\r =>
-  let q = entrySelect root cat e in
-  andThen (callers (filter (\l => elem e.principal (neToList l.principals)) (neToList logins))) (\cs =>
+-- An entry's function `<principal>__<relation>`: no argument, its columns as RETURNS TABLE, its SELECT, callable by the
+-- declared psql logins serving its principal; refused at `at` where its name or width passes PostgreSQL's.
+entryObject : (0 ax : Holds AxNameDataLen) -> AdviceMode -> RootName -> CatalogRender r -> NonEmpty PsqlReader -> JsonPath
+           -> DeclPath -> QualName -> NonEmpty (Attribute r) -> SelectStmt 0 -> Outcome FunctionObj
+entryObject _ advice root cat logins at principal relation columns q =
+  andThen (user principal.declName.name) (\p =>
+  andThen (user relation.name) (\r =>
+  andThen (callers (filter (\l => elem principal (neToList l.principals)) (neToList logins))) (\cs =>
   let names = sqlNames cat
       result = ResultTable (neMap (\a => MkCompositeField (catAttribute cat (attributeName a))
-                                                          (sqlTypeOf cat.catSpell names (attributeTy a))) e.columns)
+                                                          (sqlTypeOf cat.catSpell names (attributeTy a))) columns)
       name = spellIn (ReaderSchema root) (ReaderEntry p r)
   in if utf8Length (identText name.name) > cast pgMaxIdentifierBytes
-       then Refused (MkNonEmpty (MkRefusal (InDescription (relationAt e.relation))
-              (DerivedNameTooLong (relationName e.relation).name (identText name.name))) [])
+       then Refused (MkNonEmpty (MkRefusal (InDescription at) (DerivedNameTooLong relation.name (identText name.name))) [])
      else case decEq (length (the (List FnParam) []) + outColumns result <= 100) True of
        Yes fits => Done (mintReader name [] result fits (roleRef (ownerObj root)) q cs advice)
-       No _ => Refused (MkNonEmpty (MkRefusal (InDescription (relationAt e.relation))
-                 (NotImplemented (ReaderEntryTooWide (identText name.name)))) []))))
+       No _ => Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented (ReaderEntryTooWide (identText name.name)))) []))))
   where
     callers : List PsqlReader -> Outcome (NonEmpty (RoleRef PsqlLoginRole))
     callers (l :: ls) = Done (neMap (\x => loginRef root x) (MkNonEmpty l ls))
-    callers [] = ice (WasEmpty (EmptyOf MPrincipal) (SubjectDecl e.principal))
+    callers [] = ice (WasEmpty (EmptyOf MPrincipal) (SubjectDecl principal))
 
--- The tables the entries read, each with the columns some entry reads there (its grant to the reader owner).
-readColumns : {sch : CheckedSchema} -> (CatalogRender (rosterOf (envOf sch))) -> List (ReaderEntry sch) -> List (QualName, List SqlIdent)
-readColumns cat = foldl add []
+-- A policy-granted read's function: its granted columns of its table.
+entryFunction : {sch : CheckedSchema} -> (0 ax : Holds AxNameDataLen) -> AdviceMode -> RootName -> (CatalogRender (rosterOf (envOf sch))) -> NonEmpty PsqlReader -> ReaderEntry sch -> Outcome FunctionObj
+entryFunction ax advice root cat logins e =
+  entryObject ax advice root cat logins (relationAt e.relation) e.principal (relationName e.relation) e.columns
+    (entrySelect root cat e.columns (FromTable (Named (catTable cat (relationName e.relation)))))
+
+||| A principal's released derived relation as Lower hands it to the surface: its principal and relation, its heading,
+||| its planned read's gates and statement (Plan.Catalogue derivedReadEntry: the statement is reachable only beside its
+||| gates), and each base table's attributes the statement reads (the reader owner's SELECT grants).
+public export
+record ReleasedRead (0 r : Roster) where
+  constructor MkReleasedRead
+  principal : DeclPath
+  relation : QualName
+  heading : List (Attribute r)
+  gates : List (Expr {r} [] TyBool)
+  statement : SelectStmt 0
+  reads : List (QualName, List (Attribute r))
+
+-- A released read a psql login serves, its gates proved none (ungatedEntry, the proof Plan's PsqlEntry holds): only
+-- such a read becomes an entry, so no gate, and no claim, ever stands in a psql entry.
+record ReleasedEntry (0 r : Roster) where
+  constructor MkReleasedEntry
+  read : ReleasedRead r
+  login : PsqlReader
+  columns : NonEmpty (Attribute r)
+  0 ungated : read.gates = []
+
+-- The released reads of the principals the psql logins serve, each refused at its login where it is gated (GZ0714
+-- GatedUnderPsql); a release of a principal no psql login serves makes no psql entry.
+releasedEntries : List PsqlReader -> List (ReleasedRead r) -> Outcome (List (ReleasedEntry r))
+releasedEntries logins rs = mapOutcome concat (gatherAll one rs)
   where
-    colsOf : ReaderEntry sch -> List SqlIdent
-    colsOf e = map (catAttribute cat . attributeName) (neToList e.columns)
+    one : ReleasedRead r -> Outcome (List (ReleasedEntry r))
+    one x = case findFirst (\l => elem x.principal (neToList l.principals)) logins of
+      Missing => Done []
+      Found l => andThen (ungatedEntry l.at x.principal x.relation x.gates) (\none => case x.heading of
+        (a :: as) => Done [MkReleasedEntry x l (MkNonEmpty a as) none]
+        [] => ice (WasEmpty (EmptyOf MColumn) (SubjectRelation x.relation)))
+
+-- A released read's function: its heading over its planned, ungated statement, which the reader owner runs.
+releasedFunction : (0 ax : Holds AxNameDataLen) -> AdviceMode -> RootName -> CatalogRender r -> NonEmpty PsqlReader -> ReleasedEntry r
+                -> Outcome FunctionObj
+releasedFunction ax advice root cat logins e =
+  entryObject ax advice root cat logins e.login.at e.read.principal e.read.relation e.columns
+    (entrySelect root cat e.columns (FromSubquery NonLateral e.read.statement))
+
+-- The tables the entries read, each with the columns some entry reads there (its grant to the reader owner): a
+-- policy-granted entry its granted columns of its table, a released one every column its planned statement reads.
+readColumns : {sch : CheckedSchema} -> (CatalogRender (rosterOf (envOf sch))) -> List (ReaderEntry sch) -> List (ReleasedEntry (rosterOf (envOf sch)))
+           -> List (QualName, List SqlIdent)
+readColumns cat entries released =
+  foldl add [] (map (\e => (relationName e.relation, spelled (neToList e.columns))) entries
+                ++ concatMap (\e => map (\(q, as) => (q, spelled as)) e.read.reads) released)
+  where
+    spelled : List (Attribute (rosterOf (envOf sch))) -> List SqlIdent
+    spelled = map (catAttribute cat . attributeName)
     union : List SqlIdent -> List SqlIdent -> List SqlIdent
     union xs [] = xs
     union xs (y :: ys) = if elem y xs then union xs ys else union (xs ++ [y]) ys
-    add : List (QualName, List SqlIdent) -> ReaderEntry sch -> List (QualName, List SqlIdent)
-    add acc e =
-      let q = relationName e.relation in
-      case findFirst (\(u, _) => u == q) acc of
-        Found _ => map (\(u, cs) => if u == q then (u, union cs (colsOf e)) else (u, cs)) acc
-        Missing => acc ++ [(q, union [] (colsOf e))]
+    add : List (QualName, List SqlIdent) -> (QualName, List SqlIdent) -> List (QualName, List SqlIdent)
+    add acc (q, cols) = case findFirst (\(u, _) => u == q) acc of
+      Found _ => map (\(u, cs) => if u == q then (u, union cs cols) else (u, cs)) acc
+      Missing => acc ++ [(q, union [] cols)]
 
 ||| The large-object revoke an installer can make take effect: the bootstrap superuser's REVOKE of PUBLIC's EXECUTE on
 ||| every large-object writer; none from a managed administrator, whose REVOKE on pg_catalog revokes nothing (WARNING
@@ -289,15 +334,18 @@ catalogRevokes installer = case catalogReach installer of
 ||| the reader schema, where its entries call the guard), the large-object guard, each entry's function, and USAGE on the
 ||| reader schema for each login.
 surfaceWith : {sch : CheckedSchema} -> (0 ax : Holds AxNameDataLen) -> InstallerPrivilege -> AdviceMode -> RootName -> (CatalogRender (rosterOf (envOf sch))) -> NonEmpty PsqlReader
-           -> List (ReaderEntry sch)
+           -> List (ReaderEntry sch) -> List (ReleasedEntry (rosterOf (envOf sch)))
            -> Outcome (List (DbObject ev))
-surfaceWith ax installer advice root cat logins entries =
-  andThen (gatherAll (entryFunction ax advice root cat logins) entries) (\fns =>
+surfaceWith ax installer advice root cat logins entries released =
+  andThen (gatherAll (entryFunction ax advice root cat logins) entries) (\granted =>
+  andThen (gatherAll (releasedFunction ax advice root cat logins) released) (\declassified =>
+  let fns = granted ++ declassified
+      columns = readColumns cat entries released in
   andThen (user "psql") (\pu =>
   andThen (user "reader") (\ru =>
-  andThen (gatherAll (tableObjects pu ru) (readColumns cat entries)) (\perTable =>
+  andThen (gatherAll (tableObjects pu ru) columns) (\perTable =>
   let schema = spell (ReaderSchema root)
-      schemas = nubSchemas [] (map (\(q, _) => (catTable cat q).schema) (readColumns cat entries)) ++ [schema]
+      schemas = nubSchemas [] (map (\(q, _) => (catTable cat q).schema) columns) ++ [schema]
       roles = map (loginObj root) (neToList logins)
   in Done ([ DbSchema schema, DbRole (ownerObj root) ] ++ map DbRole roles
            ++ catalogRevokes installer
@@ -305,7 +353,7 @@ surfaceWith ax installer advice root cat logins entries =
            ++ concat perTable
            ++ map (\l => DbGrant PsqlLoginRole (GrantUsage schema (loginRef root l))) (neToList logins)
            ++ [ DbFunction (guardFunction root cat) ]
-           ++ map DbFunction fns)))))
+           ++ map DbFunction fns))))))
   where
     nubSchemas : List SqlIdent -> List SqlIdent -> List SqlIdent
     nubSchemas _ [] = []
@@ -328,18 +376,21 @@ surfaceWith ax installer advice root cat logins entries =
 ||| principals are made.
 export
 surfaceObjects : {sch : CheckedSchema} -> (0 ax : Holds AxNameDataLen) -> List PsqlReader -> InstallerPrivilege -> AdviceMode -> RootName -> (CatalogRender (rosterOf (envOf sch))) -> List (ReaderEntry sch)
-              -> Outcome (List (DbObject ev))
-surfaceObjects _ [] _ _ _ _ _ = Done []
-surfaceObjects ax (l :: ls) installer advice root cat entries =
+              -> List (ReleasedEntry (rosterOf (envOf sch))) -> Outcome (List (DbObject ev))
+surfaceObjects _ [] _ _ _ _ _ _ = Done []
+surfaceObjects ax (l :: ls) installer advice root cat entries released =
   surfaceWith ax installer advice root cat (MkNonEmpty l ls)
-    (filter (\e => any (\x => elem e.principal (neToList x.principals)) (l :: ls)) entries)
+    (filter (\e => any (\x => elem e.principal (neToList x.principals)) (l :: ls)) entries) released
 
 ||| The read-only psql surface's objects, its entries read off the principals' typed views, by the psql logins the
-||| checked catalogue holds and the installation's installer. A schema that declares no psql login has no surface, and its
+||| checked catalogue holds and the installation's installer, with an entry for each released read (`released`, the
+||| planned catalogue's) of a principal a psql login serves. A schema that declares no psql login has no surface, and its
 ||| entries are not derived.
 export
 readerObjects : {sch : CheckedSchema} -> (s : CheckedSchema) -> InstallerPrivilege -> AdviceMode -> (CatalogRender (rosterOf (envOf sch))) -> List (RelationIR sch) -> (PolicyViews (rosterOf (envOf sch)))
-             -> Outcome (List (DbObject ev))
-readerObjects s installer advice cat rels views = andThen (psqlReaders s) (\logins => case logins of
+             -> List (ReleasedRead (rosterOf (envOf sch))) -> Outcome (List (DbObject ev))
+readerObjects s installer advice cat rels views released = andThen (psqlReaders s) (\logins => case logins of
   [] => Done []
-  _ => andThen (readerEntries (concatMap (\l => neToList l.principals) logins) rels views) (surfaceObjects (schemaAxiom s AxNameDataLen) logins installer advice (schemaRoot (envOf s)) cat))
+  _ => andThen (readerEntries (concatMap (\l => neToList l.principals) logins) rels views) (\entries =>
+       andThen (releasedEntries logins released)
+         (surfaceObjects (schemaAxiom s AxNameDataLen) logins installer advice (schemaRoot (envOf s)) cat entries)))
