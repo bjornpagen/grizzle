@@ -85,13 +85,15 @@ const reachSchemas = (
 }
 
 /**
- * The declaration kinds the generated module names none of (constraints, policies and watches): an array export may
+ * The declaration kinds the generated module names none of (constraints, policies, watches and psql logins): an array
+ * export may
  * hold them, and each is collected like one exported by name.
  */
 const unnamed: ReadonlySet<DeclInfo["kind"]> = new Set<DeclInfo["kind"]>([
 	"constraint",
 	"policy",
-	"watch"
+	"watch",
+	"psqlLogin"
 ])
 
 /** A declaration an exported array holds: the export naming it there (`<array>[i]`), its declaration and the array. */
@@ -224,6 +226,7 @@ const schemaOf = (layer: SchemaInfo, lowered: ReadonlyArray<Lowered>): D.Schema 
 	const endpoints: Array<D.Endpoint> = []
 	const flows: Array<D.Flow> = []
 	const watches: Array<D.Watch> = []
+	const psqlLogins: Array<D.PsqlLogin> = []
 	for (const x of lowered) {
 		switch (x.kind) {
 			case "refinement":
@@ -273,6 +276,9 @@ const schemaOf = (layer: SchemaInfo, lowered: ReadonlyArray<Lowered>): D.Schema 
 				break
 			case "watch":
 				watches.push(x.node)
+				break
+			case "psqlLogin":
+				psqlLogins.push(x.node)
 		}
 	}
 	return {
@@ -291,7 +297,7 @@ const schemaOf = (layer: SchemaInfo, lowered: ReadonlyArray<Lowered>): D.Schema 
 		updatePrograms,
 		principals,
 		loginRoles,
-		psqlLogins: [],
+		psqlLogins,
 		endpoints,
 		flows,
 		watches

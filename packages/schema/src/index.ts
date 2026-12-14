@@ -47,6 +47,7 @@ export type {
 	Enumeration,
 	LockGroup,
 	LoginRole,
+	PsqlLogin,
 	Principal,
 	Program,
 	Refinement,

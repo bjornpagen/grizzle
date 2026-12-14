@@ -149,6 +149,12 @@ export interface Principal<S extends string> extends Decl {
 	readonly schema: S
 }
 
+/** A psql login: a database login for people's own reads at a psql prompt, holding exactly its principals' reads. */
+export interface PsqlLogin<S extends string> extends Decl {
+	readonly name: string
+	readonly schema: S
+}
+
 export interface LoginRole<S extends string> extends Decl {
 	readonly name: string
 	readonly schema: S
@@ -415,6 +421,12 @@ export interface SchemaToken<S extends string, R extends string> extends Decl {
 	 * positive safe integer).
 	 */
 	readonly watch: (name: string, query: Program<R>, freshnessMillis: number) => Watch<S>
+
+	/**
+	 * A psql login named `name`, reading as each of `principals` (at least one) reads: a login for a person at a psql
+	 * prompt, which no generated module serves. No principal is GZ0101.
+	 */
+	readonly psqlLogin: (name: string, principals: ReadonlyArray<Principal<R>>) => PsqlLogin<S>
 
 	readonly mcp: (
 		name: string,
@@ -1151,6 +1163,38 @@ const builtSchema = <S extends R, R extends string>(
 											connections,
 											slaMillis
 										},
+										span
+									)
+								}
+							})
+						: refusedLowering
+				)
+			}
+		},
+		psqlLogin: (n, principals) => {
+			const span = here()
+			const ps = nonEmptyOf(principals)
+			return {
+				name: n,
+				schema: name,
+				decl: declInfo(
+					"psqlLogin",
+					info,
+					n,
+					span,
+					refusedWhen(
+						ps.kind === "empty",
+						"GZ0101",
+						span,
+						`psql login ${n} needs at least one principal`
+					),
+					ps.kind === "nonEmpty"
+						? lowers((l) => {
+								const [first, ...rest] = ps.items
+								return {
+									kind: "psqlLogin",
+									node: l.spanned(
+										{ name: n, principals: [l.ref(first), ...rest.map((p) => l.ref(p))] },
 										span
 									)
 								}
