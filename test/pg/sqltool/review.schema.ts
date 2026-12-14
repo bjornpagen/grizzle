@@ -62,17 +62,30 @@ export const auditRead = g.updateProgram(
 	() => []
 )
 
-export const staff = g.principal("staff", Review, [], [items], [auditRead], [], [])
-export const reviewer = g.principal("reviewer", Review, [], [], [], [g.guarded(ReviewLearner)], [])
-export const policies = [
-	g.readPolicy(staff, Item, (i) => [i.id, i.body], g.allTuples),
-	// the audit reads what it writes (its insert's key probe), so the door's principal reads the audit whole
-	g.readPolicy(staff, ReviewRead, (r) => [r.statement], g.allTuples),
-	g.insertPolicy(staff, ReviewRead, g.allTuples),
-	g.readPolicy(reviewer, Item, (i) => [i.id, i.body], g.allTuples),
-	// the audit's rows, so a reviewer's read sees its own call's statements: the audit committed before the read
-	g.readPolicy(reviewer, ReviewRead, (r) => [r.statement], g.allTuples)
-]
+export const staff = g.principal(
+	"staff",
+	Review,
+	[],
+	[items],
+	[auditRead],
+	[],
+	[],
+	[g.policy(Item, g.allTuples), g.policy(ReviewRead, g.allTuples)],
+	[],
+	[]
+)
+export const reviewer = g.principal(
+	"reviewer",
+	Review,
+	[],
+	[],
+	[],
+	[g.guarded(ReviewLearner)],
+	[],
+	[g.policy(Item, g.allTuples), g.policy(ReviewRead, g.allTuples)],
+	[],
+	[]
+)
 export const door = g.loginRole("door", Review, [staff], 4, 2_000)
 export const review = g.psqlLogin("review", Review, [reviewer], 64)
 /** A login only the connection-limit check opens sessions as: its role's CONNECTION LIMIT is 2. */

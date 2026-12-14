@@ -133,12 +133,25 @@ const everyRelation = [
 	ModulePath
 ] as const
 
+/** Every relation's every row, as each v1 role reached it (g.wholeEntriesOf, g.wholeWritesOf). */
+const wholeRows = [
+	g.policy(MediaAbsent, g.allTuples),
+	g.policy(MediaAddress, g.allTuples),
+	g.policy(MediaContentName, g.allTuples),
+	g.policy(MediaFile, g.allTuples),
+	g.policy(MediaUrl, g.allTuples),
+	g.policy(ModulePath, g.allTuples)
+] as const
+
 export const timeback_loader_app_loader = g.principal(
 	"timeback_loader_app_loader",
 	TimebackLists,
 	[],
 	[...everyRelation, mediaAbsentOf, mediaExtensionsOf, mediaUrlsOf],
 	[mediaVerdictsWrite],
+	[],
+	[],
+	wholeRows,
 	[],
 	[]
 )
@@ -156,6 +169,9 @@ export const timeback_reader_app_reader = g.principal(
 	],
 	[],
 	[],
+	[],
+	wholeRows,
+	[],
 	[]
 )
 export const timeback_writer_app_writer = g.principal(
@@ -172,45 +188,11 @@ export const timeback_writer_app_writer = g.principal(
 	],
 	[],
 	[],
+	[],
+	wholeRows,
+	[],
 	[]
 )
-
-/** Every relation, by its whole heading, as each v1 role reads it (g.wholeEntriesOf). */
-const wholeReads = (principal: g.Principal) =>
-	[
-		g.readPolicy(principal, MediaAbsent, (a) => [a.status, a.urlDigest], g.allTuples),
-		g.readPolicy(principal, MediaAddress, (a) => [a.url, a.urlDigest, a.verdict], g.allTuples),
-		g.readPolicy(principal, MediaContentName, (c) => [c.contentName, c.urlDigest], g.allTuples),
-		g.readPolicy(principal, MediaFile, (f) => [f.extension, f.mediaDigest], g.allTuples),
-		g.readPolicy(
-			principal,
-			MediaUrl,
-			(u) => [u.extension, u.mediaDigest, u.urlDigest],
-			g.allTuples
-		),
-		g.readPolicy(principal, ModulePath, (m) => [m.configDigest, m.module, m.path], g.allTuples)
-	] as const
-
-/** Every relation's inserts, as each writing v1 role writes it (g.wholeWritesOf). */
-const wholeInserts = (principal: g.Principal) =>
-	[
-		g.insertPolicy(principal, MediaAbsent, g.allTuples),
-		g.insertPolicy(principal, MediaAddress, g.allTuples),
-		g.insertPolicy(principal, MediaContentName, g.allTuples),
-		g.insertPolicy(principal, MediaFile, g.allTuples),
-		g.insertPolicy(principal, MediaUrl, g.allTuples),
-		g.insertPolicy(principal, ModulePath, g.allTuples)
-	] as const
-
-export const loaderPolicies = [
-	...wholeReads(timeback_loader_app_loader),
-	...wholeInserts(timeback_loader_app_loader)
-] as const
-export const readerPolicies = wholeReads(timeback_reader_app_reader)
-export const writerPolicies = [
-	...wholeReads(timeback_writer_app_writer),
-	...wholeInserts(timeback_writer_app_writer)
-] as const
 
 /** logins.ts:4435, 4133 and the writer's: each login, its connections and its SLA. */
 export const timeback_loader_app = g.loginRole(

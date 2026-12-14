@@ -2574,7 +2574,7 @@ releaseReady deps ls facts k rl reader q =
     owned : QualName -> ReadGrant (SetRoster ls)
     owned q = case headingOf q of
       [] => NoRead
-      as => ReadGranted (map (attrNameText . attributeName) as) EveryRow
+      _ => ReadGranted EveryRow
     -- each relation read with the attributes of its heading the reading names, in heading order
     columnsOf : TotalMap QualName (List String) -> List (QualName, List (Attribute (SetRoster ls)))
     columnsOf m = map (\(q, ns) => (q, filter (\a => elem (attrNameText (attributeName a)) ns) (headingOf q))) (mapToList m)

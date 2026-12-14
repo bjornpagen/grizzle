@@ -40,11 +40,17 @@ export const activity = g
 		})
 	}))
 
-export const coach = g.principal("coach", Snapshots, [], [activity], [], [], [])
-
-export const coachPolicies = [
-	g.readPolicy(coach, Day, (d) => [d.learner, d.day, d.xp], g.allTuples),
-	g.readPolicy(coach, Learner, (l) => [l.learner, l.name], g.allTuples)
-] as const
+export const coach = g.principal(
+	"coach",
+	Snapshots,
+	[],
+	[activity],
+	[],
+	[],
+	[],
+	[g.policy(Day, g.allTuples), g.policy(Learner, g.allTuples)],
+	[],
+	[]
+)
 
 export const coaches = g.loginRole("coaches", Snapshots, [coach], 8, 10_000)

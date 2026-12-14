@@ -826,15 +826,14 @@ distinctNames at stem ns = case twice ns of
     twice [] = Missing
     twice (n :: rest) = if any (\m => caseless m.text == caseless n.text) rest then Found n else twice rest
 
-||| What a flow's writer is granted on each relation den declares: inserting and reading every attribute of a base
-||| relation (so a key conflict of any den write discloses no row the writer cannot read), and deleting a mutable one's
-||| rows (Lease, whose rows an end deletes); reading a derived one.
+||| What a flow's writer reaches of each base relation den declares: every row (the operations and attributes its roles
+||| hold are derived from den's programs, so a key conflict of any den write discloses no row the writer cannot read). A
+||| derived relation takes no policy: a program reading it reads it through its body, under the base relations' rows
+||| (Access.Views' undeclared reads), and one no program reads would be a dead policy.
 grantsOf : Name -> RelationDesc -> List PolicyDesc
 grantsOf w r = case r.definition of
-  DefinitionBase _ (WriteInsertOnly _) as => [MkPolicy w r.name (RuleInsert PolicyAll), MkPolicy w r.name (RuleRead (neMap (.name) as) PolicyAll)]
-  DefinitionBase _ (WriteMutable _) as =>
-    [MkPolicy w r.name (RuleInsert PolicyAll), MkPolicy w r.name (RuleRead (neMap (.name) as) PolicyAll), MkPolicy w r.name (RuleDelete PolicyAll)]
-  DefinitionDerived _ h _ _ => [MkPolicy w r.name (RuleRead (neMap (.name) h) PolicyAll)]
+  DefinitionBase _ _ _ => [MkPolicy w r.name PolicyAll]
+  DefinitionDerived _ _ _ _ => []
   -- den declares no imported relation, so its writer is granted none
   DefinitionImported _ _ _ => []
 

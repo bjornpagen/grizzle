@@ -27,9 +27,16 @@ export const addProducts = g.updateProgram(
 	() => []
 )
 
-export const clerk = g.principal("clerk", Shop, [], [products], [addProducts], [], [])
-export const policies = [
-	g.readPolicy(clerk, Product, (p) => [p.sku, p.name], g.allTuples),
-	g.insertPolicy(clerk, Product, g.allTuples)
-]
+export const clerk = g.principal(
+	"clerk",
+	Shop,
+	[],
+	[products],
+	[addProducts],
+	[],
+	[],
+	[g.policy(Product, g.allTuples)],
+	[],
+	[]
+)
 export const till = g.loginRole("till", Shop, [clerk], 10, 1_000)

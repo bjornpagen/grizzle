@@ -78,6 +78,9 @@ export const SpeechVoicer = g.principal(
 	[recordedAs, recordedAmong],
 	[spokenOf],
 	[],
+	[],
+	[],
+	[],
 	[]
 )
 

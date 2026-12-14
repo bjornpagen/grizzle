@@ -467,7 +467,7 @@ export const importLogins = (
 			}
 			for (const value of policiesOfGrants(principal, grants)) {
 				policies.push({
-					declaration: `policy ${principal} ${value.rule.kind} ${value.relation}`,
+					declaration: `policy ${principal} ${value.relation}`,
 					value,
 					reads: [value.relation]
 				})
@@ -763,7 +763,9 @@ export const importLogins = (
 					updates,
 					releases: [],
 					requests: [],
-					hiddenReads: []
+					hiddenReads: [],
+					scopes: [],
+					opens: []
 				},
 				reads: []
 			})

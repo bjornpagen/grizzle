@@ -113,7 +113,7 @@ sliceText : (s : CheckedSchema) -> {0 p : Decl (envOf s) KPrincipal} -> Principa
 sliceText _ Anonymous = "anonymous"
 sliceText s (Authenticated hs) = joinBy ", " (map (specText (envOf s) . heldSpec s) (neToList hs))
 
--- Each policy of the principal named, as `<op> <its claims>`.
+-- Each policy of the principal named, as its claims (`every row` for none).
 policyClaims : (s : CheckedSchema) -> CheckedPolicies s -> String -> List String
 policyClaims s cp who = concatMap one (policies cp)
   where
@@ -121,13 +121,8 @@ policyClaims s cp who = concatMap one (policies cp)
     rowsText rows = case rowsView rows of
       AllOf => "every row"
       Restricted _ _ hs => joinBy ", " (map (claimMember . heldSpec s) hs)
-    ruleText : PolicyRule s p r op -> String
-    ruleText (ReadRule _ u) = "read " ++ rowsText u
-    ruleText (InsertRule c) = "insert " ++ rowsText c
-    ruleText (UpdateRule _ u c) = "update " ++ rowsText u ++ " / " ++ rowsText c
-    ruleText (DeleteRule u) = "delete " ++ rowsText u
     one : SomePolicy s -> List String
-    one (MkSomePolicy p _ _ pol) = if (declName (envOf s) p).name /= who then [] else [ruleText (policyRule pol)]
+    one (MkSomePolicy p _ pol) = if (declName (envOf s) p).name /= who then [] else [rowsText (policyRows pol)]
 
 -- The fixture's checks: its principals' slices and its policies' held claims, and the whole installation admitted.
 fixtureChecks : (0 pg : Pg19Assumed) -> String -> List (String, Either String ())
@@ -146,7 +141,7 @@ fixtureChecks pg text = case decodeInputBytes (bytesFromUtf8 text) of
           is "Org__id token.org org.id text, Session__sub token sub refinement(3:Web6:UserId)" (slice "member"))
       , ("each policy's rows hold exactly the claims its predicate reads, each its principal's",
           case checkPolicies s adm of
-            Done cp => is "read Session__sub | insert Org__id, Session__sub" (joinBy " | " (policyClaims s cp "member"))
+            Done cp => is "Org__id, Session__sub" (joinBy " | " (policyClaims s cp "member"))
             Refused rs => Left (shownRefusals rs)
             Internal m => Left (renderDoc (iceDoc m)))
       , ("the installation is checked through the logical IR", case (checkInstallation pg) Fresh i of
@@ -169,7 +164,7 @@ contractOf pg who text = case decodeInputBytes (bytesFromUtf8 text) of
 
 -- The fixture's read policy's claim, and the claims and principal it may be edited to.
 readsClaim : String -> String -> String
-readsClaim c a = "\"using\":{\"kind\":\"where\",\"predicate\":{\"kind\":\"compare\",\"left\":{\"attribute\":\"owner\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"attribute\":\"" ++ a ++ "\",\"claims\":\"" ++ c ++ "\",\"kind\":\"claim\"}}}"
+readsClaim c a = "{\"kind\":\"compare\",\"left\":{\"attribute\":\"owner\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"attribute\":\"" ++ a ++ "\",\"claims\":\"" ++ c ++ "\",\"kind\":\"claim\"}}"
 
 readsSub : String
 readsSub = readsClaim "Session" "sub"
@@ -192,13 +187,13 @@ armsUnverifiedFirst = "[{\"attributes\":[\"sub\"],\"name\":\"Unverified\"},{\"at
 sessionFields : String
 sessionFields = "[{\"name\":\"sub\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}}]"
 
--- The read policy's claim node (the first policy, its `using` predicate's right side), as a refusal states it.
+-- The member's policy's Session.sub claim node (its rows' conjunction's second right side), as a refusal states it.
 claimNode : String
-claimNode = "$.schemas[0].policies[0].rule.using.predicate.right"
+claimNode = "$.schemas[0].policies[0].rows.predicate.args[1].right"
 
--- The insert policy's two claim nodes (its `check` conjunction's right sides: Org.id, then Session.sub).
+-- The policy's other claim node (its conjunction's first right side: Org.id).
 insertNodes : List String
-insertNodes = map (\j => "$.schemas[0].policies[1].rule.check.predicate.args[" ++ show j ++ "].right") [0, 1]
+insertNodes = ["$.schemas[0].policies[0].rows.predicate.args[0].right"]
 
 -- Every refusal of a description, exactly these (path, code), in order.
 refusedExactly : (0 pg : Pg19Assumed) -> String -> List (String, String) -> Either String ()
@@ -233,7 +228,7 @@ main = do
             (refusedOnce pg) (replaceFirst readsSub (readsClaim "Ghost" "x") text) claimNode "GZ0105")
         , ("an anonymous principal's every claim leaf is refused GZ0713 at its node",
             (refusedExactly pg) (replaceFirst "\"claims\":[\"Org\",\"Session\"]" "\"claims\":[]" text)
-                           (map (\p => (p, "GZ0713")) (claimNode :: insertNodes)))
+                           (map (\p => (p, "GZ0713")) (insertNodes ++ [claimNode])))
         , ("a claims field named twice is no description: the reader refuses the repeat, its set not canonical",
             let twice = replaceFirst sessionFields "[{\"name\":\"sub\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}},{\"name\":\"sub\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}}]" text in
             if decodes twice == "not decoded at $.description.schemas[0].claims[2].attributes[1]" then Right () else Left (decodes twice))
@@ -270,7 +265,7 @@ main = do
                  Left e => Left e
                  Right rs => Left ("refused " ++ joinBy ", " (map (\(q, c) => c ++ " at " ++ q) rs)))
            , ("a claim of one arm read under a function that may make a value of no value (concat) is refused GZ0717 at the claim",
-               (refusedOnce pg) (replaceFirst armFold armConcat arms) "$.schemas[0].policies[0].rule.using.predicate.right.args[0]" "GZ0717")
+               (refusedOnce pg) (replaceFirst armFold armConcat arms) "$.schemas[0].policies[0].rows.predicate.right.args[0]" "GZ0717")
            , ("an arm no token can reach (Unverified first, its attributes a subset of Verified's) is refused GZ0716 at the claims. shape",
                (refusedOnce pg) (replaceFirst armsVerifiedFirst armsUnverifiedFirst arms) "$.schemas[0].claims[0].shape" "GZ0716")
            , ("an arm naming an attribute the claims do not declare is refused GZ0716",

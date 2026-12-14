@@ -64,19 +64,11 @@ export const PoolWriter = g.principal(
 	[drawGate],
 	[cannotTestOf, pooledOf],
 	[],
+	[],
+	[g.policy(CannotTest, g.allTuples), g.policy(PoolTask, g.allTuples)],
+	[],
 	[]
 )
-export const writerPolicies = [
-	g.readPolicy(
-		PoolWriter,
-		CannotTest,
-		(c) => [c.blueprint, c.cell, c.reason, c.version],
-		g.allTuples
-	),
-	g.insertPolicy(PoolWriter, CannotTest, g.allTuples),
-	g.readPolicy(PoolWriter, PoolTask, (t) => [t.blueprint, t.cell, t.leaf, t.version], g.allTuples),
-	g.insertPolicy(PoolWriter, PoolTask, g.allTuples)
-] as const
 export const Worker = g.loginRole("worker", Jobs, [PoolWriter], 10, 1000)
 
 /** A pool's cell: which blueprint, at which version, and the cell. */

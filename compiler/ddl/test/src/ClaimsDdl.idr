@@ -87,7 +87,8 @@ ddl pg i =
       andThen (entailConstraints (schemaOf ls) ls) (\plans =>
       andThen (Done (storagePlanOf ls)) (\sp =>
       andThen (schemaObjects (schemaOf ls) book render (MkIndexPlan []) sp) (\os =>
-      andThen (buildViews ls (impliedByBase ls)) (\views =>
+      andThen (proveAccess plans sp ls) (\proofs =>
+      let views = proofViews proofs in
       andThen (grizzleRoles (schemaOf ls)) (\gs =>
       let roles = ddlRoles gs in
       andThen (claimAccessors (schemaOf ls) (names r book) roles NoReadGated) (\accessors =>
@@ -98,7 +99,7 @@ ddl pg i =
           ++ concatMap statements (concatMap (\g => [DbRole (readRoleObj g), DbRole (writerRoleObj g)]) gs)
           ++ concatMap statements accessors
           ++ concatMap statements authority)
-        (authorityObjects render (relationsIR ls) roles views))))))))))
+        (authorityObjects render roles views (proofPrivileges proofs)))))))))))
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)

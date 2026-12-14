@@ -76,12 +76,9 @@ export const clerk = g.principal(
 	[products, reviewsOf],
 	[addProducts, addReviews],
 	[],
+	[],
+	[g.policy(Product, g.allTuples), g.policy(Review, g.allTuples)],
+	[],
 	[]
 )
-export const policies = [
-	g.readPolicy(clerk, Product, (p) => [p.sku, p.name], g.allTuples),
-	g.insertPolicy(clerk, Product, g.allTuples),
-	g.readPolicy(clerk, Review, (r) => [r.sku, r.author, r.body], g.allTuples),
-	g.insertPolicy(clerk, Review, g.allTuples)
-]
 export const till = g.loginRole("till", Shop, [clerk], 10, 1_000)

@@ -67,7 +67,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 36
+export const descVersion = 37
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -1147,35 +1147,20 @@ export interface LoginRole {
 }
 
 /**
- * A policy, an authorization view: for one principal and relation, one operation's rule. A (principal, relation,
- * operation) no policy names is no access. The engine proves every program a principal names, and every endpoint
- * serving it, inside the principal's policies (reads determined by its policy views, update programs inside each
- * operation's policy, no escalation, the error channel included), and emits RLS and grants from the same policies.
+ * A policy: the rows of one relation one principal reaches, every tuple or those meeting a predicate. It states rows
+ * alone: the operations and attributes the principal's roles hold are derived from the programs its logins serve, under
+ * the policy's rows. A (principal, relation) no policy names is no access; a policy over a relation no program of its
+ * principal touches is refused as dead. The engine proves every program inside its principal's policies and emits RLS
+ * and grants from the policies' rows and the programs' proved touches.
  */
 export interface Policy {
 	readonly principal: string
 	readonly relation: string
-	readonly rule: PolicyRule
+	readonly rows: PolicyTuples
 }
 
 /**
- * A policy rule for one operation: read reaches the tuples `using` admits and sees only `attributes` (a set); delete
- * reaches the tuples `using` admits; insert writes only tuples `check` admits; update reaches the tuples `using`
- * admits, changes only `attributes` (a set), and leaves tuples `check` admits.
- */
-export type PolicyRule =
-	| { readonly kind: "read"; readonly attributes: NonEmpty<string>; readonly using: PolicyTuples }
-	| { readonly kind: "insert"; readonly check: PolicyTuples }
-	| {
-			readonly kind: "update"
-			readonly attributes: NonEmpty<string>
-			readonly check: PolicyTuples
-			readonly using: PolicyTuples
-	  }
-	| { readonly kind: "delete"; readonly using: PolicyTuples }
-
-/**
- * The tuples a policy rule admits: every tuple, or those meeting a predicate (leaves: `field`, `claim`; joins by
+ * The tuples a policy admits: every tuple, or those meeting a predicate (leaves: `field`, `claim`; joins by
  * semijoins).
  */
 export type PolicyTuples =
@@ -1192,11 +1177,15 @@ export interface Principal {
 	/** The relations its policies read outside its own read policies (through the policy reader's lookups). */
 	readonly hiddenReads: ReadonlyArray<string>
 	readonly name: string
+	/** The layers it opens: a relation of one, which its programs touch and no scope rule or policy of it covers, is reached at every tuple. */
+	readonly opens: ReadonlyArray<string>
 	readonly reads: ReadonlyArray<string>
 	/** The derived relations it may read beyond its policies' views, each released guarded or interactive. */
 	readonly releases: ReadonlyArray<Release>
 	/** The root kinds whose request it may write, by name; den resolves each to the one flow of the principal's layer declaring that root and grants the principal its request program and relation. */
 	readonly requests: ReadonlyArray<string>
+	/** Its scope rules, at most one a refinement. */
+	readonly scopes: ReadonlyArray<Scope>
 	readonly updates: ReadonlyArray<string>
 }
 
@@ -1205,6 +1194,26 @@ export type Release =
 
 export const releaseKinds = ["guarded", "interactive"] as const
 export type ReleaseKind = (typeof releaseKinds)[number]
+
+/**
+ * A scope rule of a principal: every base relation with an attribute of the refinement `refinement` that the principal's
+ * programs touch is reached only in its rows whose every such attribute equals the claim `claims.attribute`. The
+ * refinement is nominal. A policy of the principal over a relation a scope rule covers is refused.
+ */
+export interface Scope {
+	readonly attribute: string
+	readonly claims: string
+	readonly refinement: string
+	readonly through: ScopeThrough
+}
+
+/**
+ * How a scope's claim reaches its refinement's values: `claim`, the claim is the value; `mapping`, the `target` of the
+ * one row of `relation` whose `source`, its key, equals the claim.
+ */
+export type ScopeThrough =
+	| { readonly kind: "claim" }
+	| { readonly kind: "mapping"; readonly relation: string; readonly source: string; readonly target: string }
 
 /**
  * A psql login: a login role a person (or an MCP endpoint's SQL tool) reads through, holding the reads of its
@@ -1380,13 +1389,13 @@ export interface Snapshot {
 
 /**
  * One body of a snapshot: its field of the snapshot's result, its cardinality and its read over the snapshot's
- * parameters, and the relations it reads whole (a set, as a query's scans: a whole read it does not
- * name is refused GZ0307).
+ * parameters.
  */
 export interface SnapshotBody {
 	readonly body: RelationExpr
 	readonly cardinality: Cardinality
 	readonly name: string
+	/** A set: the relations the body reads whole, as a query's scans: a whole read it does not name is refused (GZ0307). */
 	readonly scans: ReadonlyArray<string>
 }
 

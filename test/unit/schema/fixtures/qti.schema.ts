@@ -104,17 +104,17 @@ export const author = g.principal(
 	[itemsByStandard],
 	[align],
 	[],
+	[],
+	[
+		g.policy(Item, g.allTuples),
+		g.policy(
+			Alignment,
+			g.tuplesWhere((t, j) => j.semijoin(Item, { id: t.item, author: Session.claim.sub }))
+		)
+	],
+	[],
 	[]
 )
-export const policies = [
-	g.readPolicy(author, Item, (i) => [i.id, i.title], g.allTuples),
-	g.readPolicy(author, Alignment, (a) => [a.item, a.standard], g.allTuples),
-	g.insertPolicy(
-		author,
-		Alignment,
-		g.tuplesWhere((t, j) => j.semijoin(Item, { id: t.item, author: Session.claim.sub }))
-	)
-]
 export const Web = g.loginRole("web", Qti, [author], 20, 2_000)
 
 export const QtiMcp = g.mcp(

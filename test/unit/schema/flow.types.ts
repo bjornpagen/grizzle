@@ -326,7 +326,18 @@ export const spawnsNothing = den.edge("flowPingAgain", Ping, Ping, () =>
 
 const pool = den.resource("flowPool", 1)
 const reaper = den.pauseHandle("flowReaper")
-const writer = g.principal("flowWriter", Shelves, [], [byCode, shelvesAmong], [stamp], [], [])
+const writer = g.principal(
+	"flowWriter",
+	Shelves,
+	[],
+	[byCode, shelvesAmong],
+	[stamp],
+	[],
+	[],
+	[],
+	[],
+	[]
+)
 
 /** A task using a resource and a pause handle by value: the control of the use cases. */
 export const Uses = den.task("FlowUses", {
@@ -507,7 +518,18 @@ export const rowsOfFlat = den.task("FlowReadRows", {
 })
 
 /** A principal requesting a root through den's generated request program: it lists the root's request among its updates. */
-export const requester = g.principal("flowRequester", Shelves, [], [], [Start.request], [], [])
+export const requester = g.principal(
+	"flowRequester",
+	Shelves,
+	[],
+	[],
+	[Start.request],
+	[],
+	[],
+	[],
+	[],
+	[]
+)
 
 /** A root's request is the root itself. */
 export const requestedRoot: typeof Start = Start.request.root

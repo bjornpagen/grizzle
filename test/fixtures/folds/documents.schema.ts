@@ -98,14 +98,9 @@ export const librarian = g.principal(
 	[totalOf],
 	[openTotals, publish, retire],
 	[],
+	[],
+	[g.policy(DocumentTotal, g.allTuples), g.policy(CurrentDocument, g.allTuples)],
+	[],
 	[]
 )
-export const policies = [
-	g.readPolicy(librarian, DocumentTotal, (t) => [t.kind, t.live], g.allTuples),
-	g.insertPolicy(librarian, DocumentTotal, g.allTuples),
-	g.readPolicy(librarian, CurrentDocument, (d) => [d.identifier, d.kind, d.digest], g.allTuples),
-	g.insertPolicy(librarian, CurrentDocument, g.allTuples),
-	g.updatePolicy(librarian, CurrentDocument, (d) => [d.digest], g.allTuples, g.allTuples),
-	g.deletePolicy(librarian, CurrentDocument, g.allTuples)
-]
 export const site = g.loginRole("library", Documents, [librarian], 4, 1_000)

@@ -67,9 +67,10 @@ data Outer
   | OClaimsShape
   | OClaims
   | OPolicyTuples
-  | OPolicyRule
   | OPolicy
   | ORelease
+  | OScopeThrough
+  | OScope
   | OPrincipal
   | OLoginRole
   | OPsqlLogin
@@ -169,9 +170,10 @@ OuterTy OClaimArm = ClaimArmDesc
 OuterTy OClaimsShape = ClaimsShapeDesc
 OuterTy OClaims = ClaimsDesc
 OuterTy OPolicyTuples = PolicyTuplesDesc
-OuterTy OPolicyRule = PolicyRuleDesc
 OuterTy OPolicy = PolicyDesc
 OuterTy ORelease = ReleaseDesc
+OuterTy OScopeThrough = ScopeThroughDesc
+OuterTy OScope = ScopeDesc
 OuterTy OPrincipal = PrincipalDesc
 OuterTy OLoginRole = LoginRoleDesc
 OuterTy OPsqlLogin = PsqlLoginDesc
@@ -271,9 +273,10 @@ OuterArms OClaimArm = claimArmObj.arms
 OuterArms OClaimsShape = [[], [NonEmpty ClaimArmDesc]]
 OuterArms OClaims = claimsObj.arms
 OuterArms OPolicyTuples = policyTuplesObj.arms
-OuterArms OPolicyRule = PolicyRuleArms
 OuterArms OPolicy = policyObj.arms
 OuterArms ORelease = [[Name], [Name]]
+OuterArms OScopeThrough = [[], [Name, Name, Name]]
+OuterArms OScope = scopeObj.arms
 OuterArms OPrincipal = principalObj.arms
 OuterArms OLoginRole = loginRoleObj.arms
 OuterArms OPsqlLogin = psqlLoginObj.arms
@@ -373,9 +376,10 @@ outerShape OClaimArm = claimArmObj.shape
 outerShape OClaimsShape = Sum claimsShapeArms
 outerShape OClaims = claimsObj.shape
 outerShape OPolicyTuples = policyTuplesObj.shape
-outerShape OPolicyRule = Sum policyRuleArms
 outerShape OPolicy = policyObj.shape
 outerShape ORelease = Sum releaseArms
+outerShape OScopeThrough = Sum scopeThroughArms
+outerShape OScope = scopeObj.shape
 outerShape OPrincipal = principalObj.shape
 outerShape OLoginRole = loginRoleObj.shape
 outerShape OPsqlLogin = psqlLoginObj.shape
@@ -784,25 +788,27 @@ outerSteps OClaims FZ (FS FZ) = \[a, n, h, s] => claimsName {c = MkClaims n a h 
 outerSteps OClaims FZ (FS (FS FZ)) = \[a, n, h, s] => claimsShape {c = MkClaims n a h s}
 outerSteps OClaims FZ (FS (FS (FS FZ))) = \[a, n, h, s] => claimsSource {c = MkClaims n a h s}
 outerSteps OPolicyTuples (FS FZ) FZ = \[p] => policyWherePredicate {p}
-outerSteps OPolicyRule FZ FZ = \[a, u] => ruleReadAttributes {a} {u}
-outerSteps OPolicyRule FZ (FS FZ) = \[a, u] => ruleReadUsing {a} {u}
-outerSteps OPolicyRule (FS FZ) FZ = \[c] => ruleInsertCheck {c}
-outerSteps OPolicyRule (FS (FS FZ)) FZ = \[a, c, u] => ruleUpdateAttributes {a} {c} {u}
-outerSteps OPolicyRule (FS (FS FZ)) (FS FZ) = \[a, c, u] => ruleUpdateCheck {a} {c} {u}
-outerSteps OPolicyRule (FS (FS FZ)) (FS (FS FZ)) = \[a, c, u] => ruleUpdateUsing {a} {c} {u}
-outerSteps OPolicyRule (FS (FS (FS FZ))) FZ = \[u] => ruleDeleteUsing {u}
 outerSteps OPolicy FZ FZ = \[p0, r, u] => policyPrincipal {p = MkPolicy p0 r u}
 outerSteps OPolicy FZ (FS FZ) = \[p0, r, u] => policyRelation {p = MkPolicy p0 r u}
-outerSteps OPolicy FZ (FS (FS FZ)) = \[p0, r, u] => policyRuleAt {p = MkPolicy p0 r u}
+outerSteps OPolicy FZ (FS (FS FZ)) = \[p0, r, u] => policyRowsAt {p = MkPolicy p0 r u}
 outerSteps ORelease FZ FZ = \[r0] => releaseRelation {r = MkRelease r0 ReleaseGuarded}
 outerSteps ORelease (FS FZ) FZ = \[r0] => releaseRelation {r = MkRelease r0 ReleaseInteractive}
-outerSteps OPrincipal FZ FZ = \[c, h, n, r, l, q, u] => principalClaims {p = MkPrincipal n c r u l h q}
-outerSteps OPrincipal FZ (FS FZ) = \[c, h, n, r, l, q, u] => principalHiddenReads {p = MkPrincipal n c r u l h q}
-outerSteps OPrincipal FZ (FS (FS FZ)) = \[c, h, n, r, l, q, u] => principalName {p = MkPrincipal n c r u l h q}
-outerSteps OPrincipal FZ (FS (FS (FS FZ))) = \[c, h, n, r, l, q, u] => principalReads {p = MkPrincipal n c r u l h q}
-outerSteps OPrincipal FZ (FS (FS (FS (FS FZ)))) = \[c, h, n, r, l, q, u] => principalReleases {p = MkPrincipal n c r u l h q}
-outerSteps OPrincipal FZ (FS (FS (FS (FS (FS FZ))))) = \[c, h, n, r, l, q, u] => principalRequests {p = MkPrincipal n c r u l h q}
-outerSteps OPrincipal FZ (FS (FS (FS (FS (FS (FS FZ)))))) = \[c, h, n, r, l, q, u] => principalUpdates {p = MkPrincipal n c r u l h q}
+outerSteps OPrincipal FZ FZ = \[c, h, n, o, r, l, q, sc, u] => principalClaims {p = MkPrincipal n c r u l h q sc o}
+outerSteps OPrincipal FZ (FS FZ) = \[c, h, n, o, r, l, q, sc, u] => principalHiddenReads {p = MkPrincipal n c r u l h q sc o}
+outerSteps OPrincipal FZ (FS (FS FZ)) = \[c, h, n, o, r, l, q, sc, u] => principalName {p = MkPrincipal n c r u l h q sc o}
+outerSteps OPrincipal FZ (FS (FS (FS FZ))) = \[c, h, n, o, r, l, q, sc, u] => principalOpens {p = MkPrincipal n c r u l h q sc o}
+outerSteps OPrincipal FZ (FS (FS (FS (FS FZ)))) = \[c, h, n, o, r, l, q, sc, u] => principalReads {p = MkPrincipal n c r u l h q sc o}
+outerSteps OPrincipal FZ (FS (FS (FS (FS (FS FZ))))) = \[c, h, n, o, r, l, q, sc, u] => principalReleases {p = MkPrincipal n c r u l h q sc o}
+outerSteps OPrincipal FZ (FS (FS (FS (FS (FS (FS FZ)))))) = \[c, h, n, o, r, l, q, sc, u] => principalRequests {p = MkPrincipal n c r u l h q sc o}
+outerSteps OPrincipal FZ (FS (FS (FS (FS (FS (FS (FS FZ))))))) = \[c, h, n, o, r, l, q, sc, u] => principalScopes {p = MkPrincipal n c r u l h q sc o}
+outerSteps OPrincipal FZ (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))) = \[c, h, n, o, r, l, q, sc, u] => principalUpdates {p = MkPrincipal n c r u l h q sc o}
+outerSteps OScope FZ FZ = \[a, c, r, t] => scopeAttribute {s = MkScope r c a t}
+outerSteps OScope FZ (FS FZ) = \[a, c, r, t] => scopeClaims {s = MkScope r c a t}
+outerSteps OScope FZ (FS (FS FZ)) = \[a, c, r, t] => scopeRefinement {s = MkScope r c a t}
+outerSteps OScope FZ (FS (FS (FS FZ))) = \[a, c, r, t] => scopeThrough {s = MkScope r c a t}
+outerSteps OScopeThrough (FS FZ) FZ = \[r, s, t] => throughRelation {r} {s} {t}
+outerSteps OScopeThrough (FS FZ) (FS FZ) = \[r, s, t] => throughSource {r} {s} {t}
+outerSteps OScopeThrough (FS FZ) (FS (FS FZ)) = \[r, s, t] => throughTarget {r} {s} {t}
 outerSteps OLoginRole FZ FZ = \[c, n, p, s] => loginRoleConnections {l = MkLoginRole n p c s}
 outerSteps OLoginRole FZ (FS FZ) = \[c, n, p, s] => loginRoleName {l = MkLoginRole n p c s}
 outerSteps OLoginRole FZ (FS (FS FZ)) = \[c, n, p, s] => loginRolePrincipals {l = MkLoginRole n p c s}
@@ -1045,6 +1051,7 @@ outerSteps ODue FZ FZ impossible
 outerSteps OErrorPayload FZ FZ impossible
 outerSteps OExclusive FZ FZ impossible
 outerSteps OPolicyTuples FZ FZ impossible
+outerSteps OScopeThrough FZ FZ impossible
 outerSteps OPositionOrder FZ FZ impossible
 outerSteps OPrecondition FZ FZ impossible
 outerSteps OPremise (FS FZ) FZ impossible
@@ -1108,10 +1115,11 @@ outerReach OClaimArm = ((), ((), ()))
 outerReach OClaimsShape = ((), ((OClaimArm ** Refl), ()))
 outerReach OClaims = ((), ((), ((OClaimsShape ** Refl), ((OClaimsSource ** Refl), ()))))
 outerReach OPolicyTuples = ((), ((), ()))
-outerReach OPolicyRule = (((), ((OPolicyTuples ** Refl), ())), (((OPolicyTuples ** Refl), ()), (((), ((OPolicyTuples ** Refl), ((OPolicyTuples ** Refl), ()))), ((OPolicyTuples ** Refl), ()))))
-outerReach OPolicy = ((), ((), ((OPolicyRule ** Refl), ())))
+outerReach OPolicy = ((), ((), ((OPolicyTuples ** Refl), ())))
 outerReach ORelease = (((), ()), ((), ()))
-outerReach OPrincipal = ((), ((), ((), ((), ((ORelease ** Refl), ((), ((), ())))))))
+outerReach OScopeThrough = ((), ((), ((), ((), ()))))
+outerReach OScope = ((), ((), ((), ((OScopeThrough ** Refl), ()))))
+outerReach OPrincipal = ((), ((), ((), ((), ((), ((ORelease ** Refl), ((), ((OScope ** Refl), ((), ())))))))))
 outerReach OLoginRole = ((), ((), ((), ((), ()))))
 outerReach OPsqlLogin = ((), ((), ((), ())))
 outerReach ORecipient = ((), ((), ()))

@@ -89,11 +89,16 @@ export const appendLines = g.updateProgram(
 	() => []
 )
 
-export const packer = g.principal("packer", Bags, [], [bagOf], [openBags, appendLines], [], [])
-export const policies = [
-	g.readPolicy(packer, Bag, (b) => [b.bag, b.n, b.total, b.heaviest], g.allTuples),
-	g.readPolicy(packer, Line, (l) => [l.bag, l.at, l.w], g.allTuples),
-	g.insertPolicy(packer, Bag, g.allTuples),
-	g.insertPolicy(packer, Line, g.allTuples)
-]
+export const packer = g.principal(
+	"packer",
+	Bags,
+	[],
+	[bagOf],
+	[openBags, appendLines],
+	[],
+	[],
+	[g.policy(Bag, g.allTuples), g.policy(Line, g.allTuples)],
+	[],
+	[]
+)
 export const site = g.loginRole("packing", Bags, [packer], 4, 1_000)

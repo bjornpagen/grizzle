@@ -53,7 +53,7 @@ memberDelete groupKey r = case baseOf r of
 membersOf : Name -> List SchemaDesc -> List RelationDesc
 membersOf g = concatMap (\s => filter (\r => case baseOf r of { Found (_, m) => under g m; Missing => False }) s.relations)
 
--- What one erasable group adds to its layer: its program, `by`'s delete policies on its members, and the program's
+-- What one erasable group adds to its layer: its program, `by`'s policies on its members (every row), and the program's
 -- name among `by`'s updates.
 record Added where
   constructor MkAdded
@@ -69,7 +69,7 @@ addedOf all g = case g.retention of
       Found (c :: cs) =>
         let params = map (\a => MkParam a.name (ParamScalar a.type)) (neToList g.key) in
         Found (MkAdded (oneStratumProgram n ModeCall params (MkNonEmpty c cs) [] [] [])
-                       (map (\m => MkPolicy by m.name (RuleDelete PolicyAll)) ms) by)
+                       (map (\m => MkPolicy by m.name PolicyAll) ms) by)
       _ => Missing
     _ => Missing
   where
@@ -85,9 +85,12 @@ expandLayer : List SchemaDesc -> SchemaDesc -> SchemaDesc
 expandLayer all s =
   let adds = concatMap (\g => case addedOf all g of { Found a => [a]; Missing => [] }) s.lockGroups in
   { updatePrograms := s.updatePrograms ++ map (.program) adds
-  , policies := s.policies ++ concatMap (.policies) adds
+  , policies := s.policies ++ filter (not . declared) (concatMap (.policies) adds)
   , principals := map (grant adds) s.principals } s
   where
+    -- a policy of `by` over a member the layer already states: its rows stand, and the erase program deletes under them
+    declared : PolicyDesc -> Bool
+    declared p = any (\q => q.principal.text == p.principal.text && q.relation.text == p.relation.text) s.policies
     grant : List Added -> PrincipalDesc -> PrincipalDesc
     grant adds p = { updates := p.updates ++ map (\a => a.program.name) (filter (\a => a.by.text == p.name.text) adds) } p
 

@@ -21,17 +21,8 @@ export const ClerkWork = { sales: sales }
 const SLA = { millis: 500 }
 
 /** The principal clerk of "till_app": the queries it reads and the programs it updates. */
-export const clerkPrincipal = g.principal("clerk", Till, [], [ClerkWork.sales], [], [], [])
+export const clerkPrincipal = g.principal("clerk", Till, [], [ClerkWork.sales], [], [], [], [g.policy(Sale, g.allTuples), g.policy(Open, g.allTuples)], [], [])
 
 /** The till's one login. */
 export const TillLogin = g.loginRole("till_app", Till, [clerkPrincipal], 2, (SLA).millis)
 
-/** "till_app"'s principals' policies, one per relation and operation each role granted: no other access. */
-export const TillLoginPolicies = [
-	g.readPolicy(clerkPrincipal, Sale, (r) => [r.till, r.at, r.amount], g.allTuples),
-	g.readPolicy(clerkPrincipal, Open, (r) => [r.till], g.allTuples),
-	g.insertPolicy(clerkPrincipal, Sale, g.allTuples),
-	g.insertPolicy(clerkPrincipal, Open, g.allTuples),
-	g.updatePolicy(clerkPrincipal, Open, (r) => [r.till], g.allTuples, g.allTuples),
-	g.deletePolicy(clerkPrincipal, Open, g.allTuples)
-]

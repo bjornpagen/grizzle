@@ -1552,6 +1552,7 @@ record Admission (s : CheckedSchema) where
   snapshotNodes : Vect s.envBase.roster.counts.nSnapshots (JsonPath, SnapshotDesc)
   endpointNodes : Vect s.envBase.roster.counts.nEndpoints (JsonPath, EndpointDesc)
   functionNodes : Vect s.envBase.roster.counts.nFunctions (JsonPath, FnDesc)
+  principalNodes : Vect s.envBase.roster.counts.nPrincipals (JsonPath, PrincipalDesc)
   policies : List (JsonPath, PolicyDesc)
 
 ||| The name table the admission passes resolve the description's names by.
@@ -1578,6 +1579,11 @@ endpointNode a e = index (slotIn e) a.endpointNodes
 export
 functionNode : Admission s -> Decl (envOf s) KFunction -> (JsonPath, FnDesc)
 functionNode a f = index (slotIn f) a.functionNodes
+
+||| A principal's node: its scope rules and opened layers are read from it, at admission alone.
+export
+principalNode : Admission s -> Decl (envOf s) KPrincipal -> (JsonPath, PrincipalDesc)
+principalNode a p = index (slotIn p) a.principalNodes
 
 export
 policyNodes : Admission s -> List (JsonPath, PolicyDesc)
@@ -3796,13 +3802,14 @@ assemble pg h facts checks sumFacts res ds rels decided groups principals logins
 
 -- The admission token's nodes.
 admissionOf : (s : CheckedSchema) -> NameTable (envOf s) -> List (Layered QueryDesc) -> List (Layered UpdateProgramDesc) -> List (Layered SnapshotDesc)
-           -> List (Layered EndpointDesc) -> List (Layered FnDesc) -> List (JsonPath, PolicyDesc) -> Outcome (Admission s)
-admissionOf s nt qs us ss es fs pol =
+           -> List (Layered EndpointDesc) -> List (Layered FnDesc) -> List (Layered PrincipalDesc) -> List (JsonPath, PolicyDesc) -> Outcome (Admission s)
+admissionOf s nt qs us ss es fs ps pol =
   andThen (vectOfLength s.envBase.roster.counts.nQueries (map (\x => (x.lPath, x.lDesc)) qs)) (\qv =>
   andThen (vectOfLength s.envBase.roster.counts.nUpdates (map (\x => (x.lPath, x.lDesc)) us)) (\uv =>
   andThen (vectOfLength s.envBase.roster.counts.nSnapshots (map (\x => (x.lPath, x.lDesc)) ss)) (\sv =>
   andThen (vectOfLength s.envBase.roster.counts.nEndpoints (map (\x => (x.lPath, x.lDesc)) es)) (\ev =>
-  mapOutcome (\fv => MkAdmission nt qv uv sv ev fv pol) (vectOfLength s.envBase.roster.counts.nFunctions (map (\x => (x.lPath, x.lDesc)) fs))))))
+  andThen (vectOfLength s.envBase.roster.counts.nFunctions (map (\x => (x.lPath, x.lDesc)) fs)) (\fv =>
+  mapOutcome (\pv => MkAdmission nt qv uv sv ev fv pv pol) (vectOfLength s.envBase.roster.counts.nPrincipals (map (\x => (x.lPath, x.lDesc)) ps)))))))
 
 ||| Every refusal of the installation's description, each at its node, or its one checked catalogue with the token the
 ||| admission passes read the raw program, endpoint and policy nodes through.
@@ -3932,7 +3939,7 @@ checkSchema pg input =
               andThen (outcomes exported) (\ex =>
               andThen (domainPinsOf h sc lSums) (\pins =>
               andThen (assemble pg h facts checks' sfacts cx.resolver ds rels decidedAt gs ps ls qs ws pubs pins ex refs) (\s =>
-                mapOutcome (\a => (s ** a)) (admissionOf s (nameTableOf (envOf s) (nameEntriesOf ds)) lQueries lUpdates lSnapshots lEndpoints lFns policies)))))))))))))))))))))))))))
+                mapOutcome (\a => (s ** a)) (admissionOf s (nameTableOf (envOf s) (nameEntriesOf ds)) lQueries lUpdates lSnapshots lEndpoints lFns lPrincipals policies)))))))))))))))))))))))))))
   where
     mapV : Verdict a -> Verdict ()
     mapV (Accepted _) = Accepted ()

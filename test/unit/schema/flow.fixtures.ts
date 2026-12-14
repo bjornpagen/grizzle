@@ -104,7 +104,7 @@ export const leakRefused = (leak: Leak) =>
 		const Code = g.refinement("LeakCode", g.str.bytes(32))
 		const Shelf = g.relation("LeakShelf", { code: Code }, (s) => [s.code])
 		const Leaks = g.schema("Leaks", [Shelf], [])
-		const writer = g.principal("leakWriter", Leaks, [], [], [], [], [])
+		const writer = g.principal("leakWriter", Leaks, [], [], [], [], [], [], [], [])
 		const settled = {
 			error: den.never,
 			uses: [],

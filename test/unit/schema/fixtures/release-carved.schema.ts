@@ -29,11 +29,18 @@ export const releaseRowsOf = g.updateProgram(
 	() => []
 )
 
-export const StandardsLoader = g.principal("standardsLoader", Jobs, [], [], [releaseRowsOf], [], [])
-export const loaderPolicies = [
-	g.readPolicy(StandardsLoader, ReleaseLoaded, (r) => [r.graph, r.release], g.allTuples),
-	g.insertPolicy(StandardsLoader, ReleaseLoaded, g.allTuples)
-] as const
+export const StandardsLoader = g.principal(
+	"standardsLoader",
+	Jobs,
+	[],
+	[],
+	[releaseRowsOf],
+	[],
+	[],
+	[g.policy(ReleaseLoaded, g.allTuples)],
+	[],
+	[]
+)
 export const Worker = g.loginRole("worker", Jobs, [StandardsLoader], 10, 1000)
 
 const release = den.payload({ release: den.flat(g.str.any) })

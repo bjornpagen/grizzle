@@ -195,16 +195,12 @@ author = principal Qti [Session, Staff] [itemsByStandard] [align] [] []
 
 export
 authorReadsItems : Policy QtiName
-authorReadsItems = readPolicy author Item (\r => [col r "id", col r "title"]) allTuples
-
-export
-authorReadsAlignments : Policy QtiName
-authorReadsAlignments = readPolicy author Alignment (\r => [col r "item", col r "standard"]) allTuples
+authorReadsItems = policy author Item allTuples
 
 export
 authorAligns : Policy QtiName
 authorAligns =
-  insertPolicy author Alignment
+  policy author Alignment
     (tuplesWhere (\t => semijoin Item (\i => [col i "id" .= field t "item", col i "author" .= claim Session (\c => col c "sub")])))
 
 export
@@ -230,4 +226,4 @@ export
 installation : Installation
 installation =
   MkInstallation Qti
-    [itemsByStandard, align, author, authorReadsItems, authorReadsAlignments, authorAligns, Web, QtiMcp]
+    [itemsByStandard, align, author, authorReadsItems, authorAligns, Web, QtiMcp]

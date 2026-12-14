@@ -28,6 +28,7 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Access.Views
+import Grizzle.Logical.Build
 
 %default total
 
@@ -173,25 +174,78 @@ joinAll = foldl joinReading nothingRead
 ||| A binding's condition as the refusal names it.
 export
 bindingText : (ClaimBinding r) -> String
-bindingText b = attrNameText b.attribute ++ " = "
-  ++ foldr (\f, inner => (case f of { FoldLowerAscii => "lowerAscii("; FoldLowercase => "lowercase(" }) ++ inner ++ ")")
-           (claimsText b.claim ++ "." ++ fieldText b.claim) b.folds
+bindingText b = attrNameText b.attribute ++ " = " ++ via b.via
+  where
+    claimText : String
+    claimText = foldr (\f, inner => (case f of { FoldLowerAscii => "lowerAscii("; FoldLowercase => "lowercase(" }) ++ inner ++ ")")
+                  (claimsText b.claim ++ "." ++ fieldText b.claim) b.folds
+    via : ClaimVia -> String
+    via ViaClaim = claimText
+    via (ViaMapping m src tgt) = qualText m ++ "." ++ attrNameText tgt ++ " where " ++ attrNameText src ++ " = " ++ claimText
 
-||| The attributes a view's rows bind to claims: a row of the view holds each at its claim, so it is seen beside the
-||| grant's columns (its value is the caller's own).
-export
-boundAttributes : (ViewRows r) -> List String
-boundAttributes EveryRow = []
-boundAttributes (ClaimBound bs) = map (attrNameText . (.attribute)) (neToList bs)
+||| What a region's selection states, as the bindings are read against it: its claim equalities, its column equalities
+||| (`(row, column) = (row', column')`), and each catalogue relation it reads with its row and heading.
+public export
+record RegionFacts (0 r : Roster) where
+  constructor MkRegionFacts
+  claimFacts : List (ClaimEq r)
+  colFacts : List ((Nat, Nat), (Nat, Nat))
+  relFacts : List (Nat, QualName, List (Attribute r))
+
+-- A call's argument, its type erased (only its shape is read).
+data AnyTerm : List (Heading r) -> Type where
+  MkAnyTerm : {0 t : ScalarTy r} -> Expr {r} ctx t -> AnyTerm ctx
+
+termsOf : Args {r} ctx ts -> List (AnyTerm ctx)
+termsOf ArgNil = []
+termsOf (ArgCons x xs) = MkAnyTerm x :: termsOf xs
+
+||| The column equalities among a selection's conjuncts.
+colEqsOf : List (Expr {r} ctx TyBool) -> List ((Nat, Nat), (Nat, Nat))
+colEqsOf sel = concatMap one (conjuncts sel)
+  where
+    pair : List (AnyTerm ctx) -> List ((Nat, Nat), (Nat, Nat))
+    pair [MkAnyTerm (ECol r1 c1), MkAnyTerm (ECol r2 c2)] = [((rowPos r1, colPos c1), (rowPos r2, colPos c2))]
+    pair _ = []
+    one : Expr {r} ctx TyBool -> List ((Nat, Nat), (Nat, Nat))
+    one (EApply (FnCompare CmpEq _) args) = pair (termsOf args)
+    one _ = []
+
+||| A region's catalogue relations, each with its row (the last atom is row 0, a builtin taking a row of its own).
+relsOf : Nat -> Atoms {r} renv cenv out -> List (Nat, QualName, List (Attribute r))
+relsOf _ AtomsNil = []
+relsOf i (AtomsSnoc rest (AtomRel (MkRelRef q hd _ _))) = (i, q, attributes hd) :: relsOf (S i) rest
+relsOf i (AtomsSnoc rest (AtomDerived (MkDerivedRef q hd _))) = (i, q, attributes hd) :: relsOf (S i) rest
+relsOf i (AtomsSnoc rest _) = relsOf (S i) rest
+relsOf i (AtomsBuiltin rest _ _) = relsOf (S i) rest
+
+positionOf : String -> List (Attribute r) -> Lookup Nat
+positionOf n as = indexWhere (\a => attrNameText (attributeName a) == n) as
 
 ||| Whether a selection states the binding of the atom at row `i` (heading `hd`): the column is named by the
-||| occurrence's own heading, so the binding and the occurrence agree by attribute name, never by a position.
-statesBinding : List (Attribute r) -> List (ClaimEq r) -> Nat -> (ClaimBinding r) -> Bool
-statesBinding hd eqs i b = any (\q => andB (q.eqRow == i) (andB (nameAt q.eqCol == Found (attrNameText b.attribute))
-                                    (andB (q.eqClaim == b.claim) (andB (q.eqFolds == b.folds) (q.eqTy == b.ty))))) eqs
+||| occurrence's own heading, so the binding and the occurrence agree by attribute name, never by a position. A binding
+||| through a mapping is stated by the mapping beside it: an occurrence of the mapping relation at some row `j` of the
+||| region whose source equals the claim, and whose target equals the bound column, so the bound column holds the one
+||| value the mapping's key gives for the claim.
+statesBinding : List (Attribute r) -> RegionFacts r -> Nat -> (ClaimBinding r) -> Bool
+statesBinding hd reg i b = case b.via of
+  ViaClaim => any (\q => andB (q.eqRow == i) (andB (nameAt hd q.eqCol == Found (attrNameText b.attribute))
+                         (andB (q.eqClaim == b.claim) (andB (q.eqFolds == b.folds) (q.eqTy == b.ty))))) reg.claimFacts
+  ViaMapping m src tgt => any (mappedAt m src tgt) reg.relFacts
   where
-    nameAt : Nat -> Lookup String
-    nameAt n = mapLookup (attrNameText . attributeName) (indexList n hd)
+    nameAt : List (Attribute r) -> Nat -> Lookup String
+    nameAt as n = mapLookup (attrNameText . attributeName) (indexList n as)
+    keyedByClaim : Nat -> List (Attribute r) -> AttrName -> Bool
+    keyedByClaim j hj src = any (\q => andB (q.eqRow == j) (andB (nameAt hj q.eqCol == Found (attrNameText src))
+                                   (andB (q.eqClaim == b.claim) (null q.eqFolds)))) reg.claimFacts
+    equated : (Nat, Nat) -> (Nat, Nat) -> Bool
+    equated x y = any (\(a, c) => (a == x && c == y) || (a == y && c == x)) reg.colFacts
+    mappedAt : QualName -> AttrName -> AttrName -> (Nat, QualName, List (Attribute r)) -> Bool
+    mappedAt m src tgt (j, q, hj) =
+      if q /= m || not (keyedByClaim j hj src) then False else
+        case (positionOf (attrNameText b.attribute) hd, positionOf (attrNameText tgt) hj) of
+          (Found ci, Found ct) => equated (i, ci) (j, ct)
+          _ => False
 
 namesAt : List (Attribute r) -> List Nat -> List String
 namesAt as ps = go Z as
@@ -201,37 +255,26 @@ namesAt as ps = go Z as
     go n (a :: rest) = if elem n ps then attrNameText (attributeName a) :: go (S n) rest else go (S n) rest
 
 ||| One occurrence of a catalogue relation at row `i` of its region, against the principal's Read grant.
-occurrence : Site -> (QualName -> (ReadGrant r)) -> List (ClaimEq r) -> List (Nat, Nat) -> Nat -> QualName -> (Heading r) -> Outcome Reading
+occurrence : Site -> (QualName -> (ReadGrant r)) -> RegionFacts r -> List (Nat, Nat) -> Nat -> QualName -> (Heading r) -> Outcome Reading
 occurrence s v eqs used i q hd =
   let cols = namesAt (attributes hd) (map snd (filter (\(r, _) => r == i) used)) in
   case v q of
     NoRead => refuse s (NoReadPolicy q)
-    ReadThroughBody vcols => case missingFrom cols vcols of
-      [] => Done (MkReading (singletonMap q cols) [] AllLeakproof OrdersDecided)
-      (a :: as) => refuse s (ReadOutsideView q (MissingAttributes (MkNonEmpty a as)) 0)
+    ReadThroughBody => Done (MkReading (singletonMap q cols) [] AllLeakproof OrdersDecided)
     -- a released relation is read only through the reader owner's entry, which runs its body as the owner
     -- (Access.Views.Released, Plan.Catalogue's derived reads): a program runs as the principal's role, which holds no
     -- grant of the base relations the body reads, so no program proof admits it
     ReadReleased _ => refuse s (NoReadPolicy q)
     -- an import read through the principal's barrier view
-    ReadThroughImport vcols => case missingFrom cols vcols of
-      [] => Done (MkReading (singletonMap q cols) [] AllLeakproof OrdersDecided)
-      (a :: as) => refuse s (ReadOutsideView q (MissingAttributes (MkNonEmpty a as)) 0)
-    ReadGranted vcols rows =>
-      let (visible, missingConds, bound) = case rows of
-            EveryRow => (vcols, the (List String) [], the (List QualName) [])
-            ClaimBound bs => (vcols ++ boundAttributes rows,
-                              map bindingText (filter (not . statesBinding (attributes hd) eqs i) (neToList bs)), [q])
-          missingCols = missingFrom cols visible
-          reading = Done (MkReading (singletonMap q cols) bound AllLeakproof OrdersDecided) in
-      case (missingCols, missingConds) of
-        ([], []) => reading
-        (a :: as, []) => refuse s (ReadOutsideView q (MissingAttributes (MkNonEmpty a as)) 0)
-        ([], c :: cs) => refuse s (ReadOutsideView q (MissingConditions (MkNonEmpty c cs)) 0)
-        (a :: as, c :: cs) => refuse s (ReadOutsideView q (MissingAttributesAndConditions (MkNonEmpty a as) (MkNonEmpty c cs)) 0)
+    ReadThroughImport => Done (MkReading (singletonMap q cols) [] AllLeakproof OrdersDecided)
+    ReadGranted EveryRow => Done (MkReading (singletonMap q cols) [] AllLeakproof OrdersDecided)
+    ReadGranted (ClaimBound bs) =>
+      case map bindingText (filter (not . statesBinding (attributes hd) eqs i) (neToList bs)) of
+        [] => Done (MkReading (singletonMap q cols) [q] AllLeakproof OrdersDecided)
+        (c :: cs) => refuse s (ReadOutsideView q (MissingConditions (MkNonEmpty c cs)) 0)
 
 ||| A region's atoms, each with its row (the last atom is row 0).
-atomsAt : Site -> (QualName -> (ReadGrant r)) -> List (ClaimEq r) -> List (Nat, Nat) -> Nat -> Atoms {r} renv cenv out -> Outcome Reading
+atomsAt : Site -> (QualName -> (ReadGrant r)) -> RegionFacts r -> List (Nat, Nat) -> Nat -> Atoms {r} renv cenv out -> Outcome Reading
 atomsAt _ _ _ _ _ AtomsNil = Done nothingRead
 atomsAt s v eqs used i (AtomsSnoc rest a) =
   mapOutcome (\(x, y) => joinReading x y) (both (one a) (atomsAt s v eqs used (S i) rest))
@@ -329,7 +372,7 @@ mutual
   termReading : Site -> (QualName -> (ReadGrant r)) -> Rel {r} renv cenv h -> Outcome Reading
   termReading s v (Join _ atoms sel proj _ _) =
     let used = concatMap exprCols sel ++ projCols proj ++ atomsUsed Z atoms in
-    andThen (both (atomsAt s v (claimEqs sel) used Z atoms)
+    andThen (both (atomsAt s v (MkRegionFacts (claimEqs sel) (colEqsOf sel) (relsOf Z atoms)) used Z atoms)
                   (conditionsOf s (joinEffects (atomsEffects atoms) (joinEffects (listEffects sel) (projEffects proj))))) $ \(r, c) =>
     Done (withConditions c r)
   termReading s v (GroupBy _ input g _) =
@@ -472,7 +515,7 @@ keyPins c = filter (\p => elem p.pinAttribute keyAttributes) (newRowPins c)
 ||| the type each was compared at adds nothing: a pin at the claim's refinement holds a binding at its base).
 export
 pinned : List (Pin r) -> (ClaimBinding r) -> Bool
-pinned ps b = null b.folds && any (\p => andB (p.pinAttribute == attrNameText b.attribute) (p.pinClaim == b.claim)) ps
+pinned ps b = null b.folds && b.via == ViaClaim && any (\p => andB (p.pinAttribute == attrNameText b.attribute) (p.pinClaim == b.claim)) ps
 
 ||| The bindings of a view's rows the pins do not hold: none for every row, or each claim-bound binding unpinned. A row
 ||| every one of whose bindings is pinned satisfies them all, so it lies in the view's rows.

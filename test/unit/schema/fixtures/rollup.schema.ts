@@ -53,6 +53,9 @@ export const LearnerRollupWriter = g.principal(
 	[],
 	[learnerReplaceOf, learnerMarksOf, coveredOf, dayMarksOf],
 	[],
+	[],
+	[],
+	[],
 	[]
 )
 export const DayRollupWriter = g.principal(
@@ -61,6 +64,9 @@ export const DayRollupWriter = g.principal(
 	[],
 	[],
 	[dayReplaceOf, resolvedOf, rolledUpOf],
+	[],
+	[],
+	[],
 	[],
 	[]
 )

@@ -1383,11 +1383,11 @@ readGatesOf ls = if any gated (logicalPrograms ls) then SomeReadGated else NoRea
     gated (ReadLogical r) = not (null r.readGates)
     gated (WriteLogical _) = False
 
-objectsOf : (ls : LogicalSet) -> PolicyViews (SetRoster ls) -> StoragePlan -> CatalogRender (SetRoster ls) -> IndexPlan (schemaOf ls) -> Codebook
+objectsOf : (ls : LogicalSet) -> PolicyViews (SetRoster ls) -> DerivedPrivileges -> StoragePlan -> CatalogRender (SetRoster ls) -> IndexPlan (schemaOf ls) -> Codebook
          -> InstallerPrivilege -> AdviceMode -> List (ReleasedRead (SetRoster ls)) -> (ps : Parts)
          -> Outcome (InstallationObjects (installationEvidence ps.robust))
-objectsOf ls views sp render ip cb installer advice released ps =
-  andThen (authorityObjects render (relationsIR ls) ps.roles views) (\authority =>
+objectsOf ls views privileges sp render ip cb installer advice released ps =
+  andThen (authorityObjects render ps.roles views privileges) (\authority =>
   andThen (clockObjects (schemaOf ls) render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) authority advice) (\heads =>
   andThen (foundingObjects (schemaOf ls) render.sqlNames render authority) (\foundings =>
   let clocks = heads ++ foundings in
@@ -1582,7 +1582,7 @@ lower installer advice i imports =
   let cb = installationCodebook i in
   planWith (S (length imports.members)) i imports (\plans, sp, proofs, spelling, pc =>
   andThen (lowerParts (installationLogical i) cb spelling advice pc) (\ps =>
-  andThen (objectsOf (installationLogical i) (proofViews proofs) sp spelling.catalogue (catalogueIndexes pc) cb installer advice (releasedReadsOf pc) ps) (\os =>
+  andThen (objectsOf (installationLogical i) (proofViews proofs) (proofPrivileges proofs) sp spelling.catalogue (catalogueIndexes pc) cb installer advice (releasedReadsOf pc) ps) (\os =>
   andThen (loginSpecsOf (schemaOf (installationLogical i)) (claimWireOf (wireEnvOf cb (schemaOf (installationLogical i)))) os.schema.domains ps.programs) (\logins =>
   andThen (derivedSourcesOf pc) (\derived =>
   mapOutcome (\eps => MkLoweredPrograms cb ps.catalogue ps.robust ps.programs logins os eps derived)

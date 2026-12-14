@@ -573,19 +573,15 @@ export const releaseAdmin = g.principal(
 	[releases, activations],
 	[loadRelease, cutOver],
 	[],
+	[],
+	[
+		g.policy(ReleaseLoaded, g.allTuples),
+		g.policy(ReleaseActivation, g.allTuples),
+		g.policy(LoadRequested, g.allTuples)
+	],
+	[],
 	[]
 )
-export const adminPolicies = [
-	g.readPolicy(releaseAdmin, ReleaseLoaded, (l) => [l.graph, l.at, l.release], g.allTuples),
-	g.readPolicy(
-		releaseAdmin,
-		ReleaseActivation,
-		(a) => [a.graph, a.at, a.release, a.loaded],
-		g.allTuples
-	),
-	g.insertPolicy(releaseAdmin, LoadRequested, g.allTuples),
-	g.insertPolicy(releaseAdmin, ReleaseActivation, g.allTuples)
-]
 /** metis standards src (logins module) line 197: one connection, the function-call deadline (metis schema/src/connections.ts FUNCTION_CALL_SLA, 800,000 ms). */
 export const standards_admin = g.loginRole(
 	"standards_admin",
@@ -647,22 +643,24 @@ export const standardsLoader = g.principal(
 	[],
 	[commitRelease],
 	[],
+	[],
+	[
+		g.policy(Source, g.allTuples),
+		g.policy(Standard, g.allTuples),
+		g.policy(StandardChild, g.allTuples),
+		g.policy(Framework, g.allTuples),
+		g.policy(StandardItem, g.allTuples),
+		g.policy(StandardItemDescription, g.allTuples),
+		g.policy(StandardItemCode, g.allTuples),
+		g.policy(Outline, g.allTuples),
+		g.policy(OutlineMember, g.allTuples),
+		g.policy(Placement, g.allTuples),
+		g.policy(FrameworkStandard, g.allTuples),
+		g.policy(ReleaseLoaded, g.allTuples)
+	],
+	[],
 	[]
 )
-export const loaderPolicies = [
-	g.insertPolicy(standardsLoader, Source, g.allTuples),
-	g.insertPolicy(standardsLoader, Standard, g.allTuples),
-	g.insertPolicy(standardsLoader, StandardChild, g.allTuples),
-	g.insertPolicy(standardsLoader, Framework, g.allTuples),
-	g.insertPolicy(standardsLoader, StandardItem, g.allTuples),
-	g.insertPolicy(standardsLoader, StandardItemDescription, g.allTuples),
-	g.insertPolicy(standardsLoader, StandardItemCode, g.allTuples),
-	g.insertPolicy(standardsLoader, Outline, g.allTuples),
-	g.insertPolicy(standardsLoader, OutlineMember, g.allTuples),
-	g.insertPolicy(standardsLoader, Placement, g.allTuples),
-	g.insertPolicy(standardsLoader, FrameworkStandard, g.allTuples),
-	g.insertPolicy(standardsLoader, ReleaseLoaded, g.allTuples)
-]
 /** metis standards src (logins module) line 49: one connection, den's turn budget (740,000 ms). */
 export const standards = g.loginRole("standards", LearningCommons, [standardsLoader], 1, 740_000)
 
@@ -705,6 +703,9 @@ export const builderOf = (layer: g.Layer<string>) => {
 		[currentRelease, myRole],
 		[],
 		[],
+		[],
+		[g.policy(ReleaseActivation, g.allTuples)],
+		[],
 		[]
 	)
 	const blueprint_app = g.loginRole("blueprint_app", layer, [builder], 2, 800_000)
@@ -712,14 +713,6 @@ export const builderOf = (layer: g.Layer<string>) => {
 		currentRelease,
 		myRole,
 		builder,
-		builderPolicies: [
-			g.readPolicy(
-				builder,
-				ReleaseActivation,
-				(a) => [a.graph, a.at, a.release, a.loaded],
-				g.allTuples
-			)
-		],
 		blueprint_app,
 		/**
 		 * metis packages/blueprint/src (its one module) line 108: the Blueprint Builder's one MCP endpoint, its tools the
@@ -739,5 +732,5 @@ export const builderOf = (layer: g.Layer<string>) => {
 	}
 }
 
-export const { currentRelease, myRole, builder, builderPolicies, blueprint_app, blueprint } =
+export const { currentRelease, myRole, builder, blueprint_app, blueprint } =
 	builderOf(LearningCommons)

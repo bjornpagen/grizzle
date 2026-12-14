@@ -187,13 +187,7 @@ rTuples (PolicyWhere p) = PolicyWhere (rExpr p)
 rTuples t = t
 
 rPolicy : PolicyDesc -> PolicyDesc
-rPolicy p = MkPolicy p.principal p.relation (rule p.rule)
-  where
-    rule : PolicyRuleDesc -> PolicyRuleDesc
-    rule (RuleRead as u) = RuleRead (revNE as) (rTuples u)
-    rule (RuleInsert c) = RuleInsert (rTuples c)
-    rule (RuleUpdate as u c) = RuleUpdate (revNE as) (rTuples u) (rTuples c)
-    rule (RuleDelete u) = RuleDelete (rTuples u)
+rPolicy p = MkPolicy p.principal p.relation (rTuples p.rows)
 
 rUpdate : UpdateProgramDesc -> UpdateProgramDesc
 rUpdate u =
@@ -279,7 +273,7 @@ rSchema s =
     (reverse (map (\q => MkQuery q.name q.cardinality (reverse (map rParam q.params)) (rRel q.body) (reverse q.gates) (reverse q.scans) q.premise) s.queries))
     (reverse (map (\q => MkSnapshot q.name (reverse (map rParam q.params)) (revNE (mapNE (\b => MkSnapshotBody b.name b.cardinality (rRel b.body) (reverse b.scans)) q.bodies))) s.snapshots))
     (reverse (map rUpdate s.updatePrograms))
-    (reverse (map (\p => MkPrincipal p.name (reverse p.claims) (reverse p.reads) (reverse p.updates) (reverse p.releases) (reverse p.hiddenReads) (reverse p.requests)) s.principals))
+    (reverse (map (\p => MkPrincipal p.name (reverse p.claims) (reverse p.reads) (reverse p.updates) (reverse p.releases) (reverse p.hiddenReads) (reverse p.requests) (reverse p.scopes) (reverse p.opens)) s.principals))
     (reverse (map (\l => MkLoginRole l.name (revNE l.principals) l.connections l.slaMillis) s.loginRoles))
     (reverse (map (\l => MkPsqlLogin l.name (revNE l.principals) l.connections) s.psqlLogins))
     (reverse (map (\p => MkPublication p.name p.relation (revNE p.attributes) (revNE p.recipients)) s.publications))
@@ -831,10 +825,8 @@ schema n bases =
     , MkFn (nm "fn3") [] (ReturnsScalar text) LanguageSql VolatilityVolatile "select 1" ]
     [ MkClaims (nm "C") heading ClaimsProduct (SourceToken AtPayload), MkClaims (nm "C2") heading (ClaimsSum (ne (MkClaimArm (nm "Both") (ne (nm "a") [nm "b"])) [MkClaimArm (nm "A") (ne (nm "a") [])])) (SourceToken (AtClaim (nm "org")))
     , MkClaims (nm "C3") heading ClaimsProduct SourceAttested ]
-    [ MkPolicy (nm "P") (nm "B") (RuleRead (ne (nm "b") [nm "a"]) PolicyAll)
-    , MkPolicy (nm "P") (nm "B") (RuleInsert (PolicyWhere pred))
-    , MkPolicy (nm "P") (nm "B") (RuleUpdate (ne (nm "a") []) PolicyAll (PolicyWhere ExprValue))
-    , MkPolicy (nm "P") (nm "B") (RuleDelete PolicyAll) ]
+    [ MkPolicy (nm "P") (nm "B") (PolicyWhere pred)
+    , MkPolicy (nm "P") (nm "I") PolicyAll ]
     (zipWith (\i, b => MkQuery (nm ("Q" ++ show i)) (if i == 0 then One else if i == 2 then AtLeastOne else Many) params b (if i == 0 then [ExprCompare CompareEq (ExprClaim (nm "C") (nm "a")) (ExprLiteral (ValueText "x"))] else []) (if i == 1 then [nm "B", nm "A"] else []) (if i == 0 then PremiseHeld (nm "B") else PremiseNone)) [the Nat 0 .. 3] bodies)
     [MkSnapshot (nm "S") params (ne (MkSnapshotBody (nm "y") One body [nm "A", nm "B"]) [MkSnapshotBody (nm "x") Many body []])]
     [ MkUpdateProgram (nm "U") ModeCall params
@@ -850,7 +842,8 @@ schema n bases =
     , oneStratumProgram (nm "L") ModeLoad [] (ne (oneBranch ChangeInsert (nm "I") (TuplesParam (nm "rows")) []) []) [] [] [] ]
     [ MkPrincipal (nm "P") [nm "C", nm "C0"] [nm "Q0", nm "B"] [nm "U"]
                   [MkRelease (nm "D") ReleaseGuarded, MkRelease (nm "D2") ReleaseInteractive] [nm "I"] [nm "R3", nm "R2"]
-    , MkPrincipal (nm "A") [] [] [] [] [] [] ]
+                  [MkScope (nm "R") (nm "C") (nm "a") ThroughClaim, MkScope (nm "R2") (nm "C") (nm "b") (ThroughMapping (nm "B") (nm "b") (nm "a"))] [nm "L2", nm "L1"]
+    , MkPrincipal (nm "A") [] [] [] [] [] [] [] [] ]
     [MkLoginRole (nm "web") (ne (nm "P") [nm "A"]) (pos 20) (pos 5000)]
     [MkPsqlLogin (nm "ops") (ne (nm "P") [nm "A"]) (pos 4), MkPsqlLogin (nm "audit") (ne (nm "A") []) (pos 1)]
     [ MkPublication (nm "pubB") (nm "B") (ne (nm "b") [nm "a"])

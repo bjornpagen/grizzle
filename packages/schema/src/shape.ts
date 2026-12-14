@@ -282,21 +282,21 @@ const policyTuplesShape: Shape = sum({
 	where: { predicate: ref("expr") }
 })
 
-const policyRuleShape: Shape = sum({
-	read: { attributes: set1(str), using: policyTuplesShape },
-	insert: { check: policyTuplesShape },
-	update: { attributes: set1(str), check: policyTuplesShape, using: policyTuplesShape },
-	delete: { using: policyTuplesShape }
-})
-
-const policyShape: Shape = rec({ principal: str, relation: str, rule: policyRuleShape })
+const policyShape: Shape = rec({ principal: str, relation: str, rows: policyTuplesShape })
 
 const releaseShape: Shape = sum({
 	guarded: { relation: str },
 	interactive: { relation: str }
 })
 
-const principalShape: Shape = rec({ claims: set(str), hiddenReads: set(str), name: str, reads: set(str), releases: set(releaseShape), requests: set(str), updates: set(str) })
+const scopeThroughShape: Shape = sum({
+	claim: {},
+	mapping: { relation: str, source: str, target: str }
+})
+
+const scopeShape: Shape = rec({ attribute: str, claims: str, refinement: str, through: scopeThroughShape })
+
+const principalShape: Shape = rec({ claims: set(str), hiddenReads: set(str), name: str, opens: set(str), reads: set(str), releases: set(releaseShape), requests: set(str), scopes: set(scopeShape), updates: set(str) })
 
 const psqlLoginShape: Shape = rec({ connections: int, name: str, principals: set1(str) })
 

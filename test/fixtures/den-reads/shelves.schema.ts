@@ -41,9 +41,18 @@ export const shelfSnapshot = g
 		})
 	}))
 
-export const shelver = g.principal("shelver", Shelves, [], [shelvesTested, shelfSnapshot], [], [], [])
-
-export const shelverPolicies = [g.readPolicy(shelver, Shelf, (s) => [s.at, s.code], g.allTuples)] as const
+export const shelver = g.principal(
+	"shelver",
+	Shelves,
+	[],
+	[shelvesTested, shelfSnapshot],
+	[],
+	[],
+	[],
+	[g.policy(Shelf, g.allTuples)],
+	[],
+	[]
+)
 
 const settled = {
 	error: den.never,

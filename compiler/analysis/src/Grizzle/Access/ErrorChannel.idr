@@ -256,14 +256,12 @@ itemsOf cs c = case relationNamed cs rel of
 inView : ViewsFor {r} vs p -> QualName -> (cols : List String) -> List (Pin r) -> Bool
 inView v holder cols pins = case readGrant v holder of
   NoRead => False
-  ReadGranted vcols EveryRow => null (missingFrom cols vcols)
-  ReadThroughBody vcols => null (missingFrom cols vcols)
+  ReadGranted EveryRow => True
+  ReadThroughBody => True
   -- a write's holder is never a released relation (a derived relation holds no row a write touches)
   ReadReleased _ => False
-  ReadThroughImport vcols => null (missingFrom cols vcols)
-  ReadGranted vcols (ClaimBound bs) =>
-    andB (null (missingFrom cols (vcols ++ boundAttributes (ClaimBound bs))))
-         (all (\b => andB (elem (attrNameText b.attribute) cols) (pinned pins b)) (neToList bs))
+  ReadThroughImport => True
+  ReadGranted (ClaimBound bs) => all (\b => andB (elem (attrNameText b.attribute) cols) (pinned pins b)) (neToList bs)
 
 classify : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> ViewsFor vs p -> (it : Item cs) -> Outcome (ChannelEntry p)
 classify s cs v it = case it.reveal of

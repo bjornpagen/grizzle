@@ -75,7 +75,7 @@ export const BookAuthor = g.derivedRelationKeyed(
 )
 export const bookAuthors = g.publish("bookAuthors", BookAuthor, (t) => [t.book, t.name]).to(() => [g.recipient(Cdb, reader)])
 export const Pdb = g.schema("Pdb", [Author, Book, BookAuthor], [bookAuthors])
-export const editor = g.principal("editor", Pdb, [], [], [], [], [])
+export const editor = g.principal("editor", Pdb, [], [], [], [], [], [], [], [])
 export const editor_app = g.loginRole("editor_app", Pdb, [editor], 4, 10_000)
 `
 
@@ -96,9 +96,9 @@ export const shelves = g
 		const { s } = r.vars({ s: Shelf })
 		return r.atom(Shelf, { book: s.book, name: s.name }).project({ book: s.book, name: s.name })
 	})
-export const reader = g.principal("reader", Cdb, [], [shelves], [], [], [])
+export const reader = g.principal("reader", Cdb, [], [shelves], [], [], [], [], [], [])
 export const reader_app = g.loginRole("reader_app", Cdb, [reader], 4, 10_000)
-${stranger ? `export const stranger = g.principal("stranger", Cdb, [], [shelves], [], [], [])\nexport const stranger_app = g.loginRole("stranger_app", Cdb, [stranger], 4, 10_000)\n` : ""}`
+${stranger ? `export const stranger = g.principal("stranger", Cdb, [], [shelves], [], [], [], [], [], [])\nexport const stranger_app = g.loginRole("stranger_app", Cdb, [stranger], 4, 10_000)\n` : ""}`
 
 /** The superuser's own session on the database, closed with the scope. */
 const session = (member: PgMember, database: string) =>

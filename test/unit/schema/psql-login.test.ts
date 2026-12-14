@@ -21,8 +21,8 @@ type Case = (typeof cases)[number]
 const exportsOf = (): Record<string, unknown> => {
 	const R = g.relation("R", { k: g.sha256 }, (r) => [r.k])
 	const L = g.schema("L", [R], [])
-	const writer = g.principal("writer", L, [], [R], [], [], [])
-	const auditor = g.principal("auditor", L, [], [R], [], [], [])
+	const writer = g.principal("writer", L, [], [R], [], [], [], [], [], [])
+	const auditor = g.principal("auditor", L, [], [R], [], [], [], [], [], [])
 	return { L, writer, auditor, desk: g.psqlLogin("desk", L, [writer, auditor], 4) }
 }
 

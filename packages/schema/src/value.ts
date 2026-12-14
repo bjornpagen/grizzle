@@ -270,11 +270,14 @@ export type Lowered =
 	| { readonly kind: "lockGroup"; readonly node: D.LockGroup }
 	| { readonly kind: "function"; readonly node: D.Fn }
 	| { readonly kind: "claims"; readonly node: D.Claims }
-	| { readonly kind: "policy"; readonly node: D.Policy }
 	| { readonly kind: "query"; readonly node: D.Query }
 	| { readonly kind: "snapshot"; readonly node: D.Snapshot }
 	| { readonly kind: "updateProgram"; readonly node: D.UpdateProgram }
-	| { readonly kind: "principal"; readonly node: D.Principal }
+	| {
+			readonly kind: "principal"
+			readonly node: D.Principal
+			readonly policies: ReadonlyArray<D.Policy>
+	  }
 	| { readonly kind: "loginRole"; readonly node: D.LoginRole }
 	| { readonly kind: "endpoint"; readonly node: D.Endpoint }
 	| { readonly kind: "flow"; readonly node: D.Flow }
@@ -286,13 +289,7 @@ export type Lowered =
  * A declaration's kind: a kind of the emit map, or a constraint, a policy, a watch or a psql login, which no module
  * exports by name.
  */
-export type DeclKindOf =
-	| D.DeclKind
-	| "constraint"
-	| "policy"
-	| "watch"
-	| "psqlLogin"
-	| "publication"
+export type DeclKindOf = D.DeclKind | "constraint" | "watch" | "psqlLogin" | "publication"
 
 /**
  * Where a declaration's node goes in the description:

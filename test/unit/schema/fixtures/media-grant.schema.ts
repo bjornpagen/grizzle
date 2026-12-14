@@ -21,7 +21,18 @@ export const windowOf = g
 	.params({ at: g.timestamp, member: g.str.any })
 	.rule((r, p) => r.project({ at: p.at, member: p.member }))
 
-export const MediaGrantWriter = g.principal("mediaGrantWriter", Media, [], [windowOf], [], [], [])
+export const MediaGrantWriter = g.principal(
+	"mediaGrantWriter",
+	Media,
+	[],
+	[windowOf],
+	[],
+	[],
+	[],
+	[],
+	[],
+	[]
+)
 
 /** A grant's put, as AlphaTest answered it. */
 const grantPut = den.tagged({

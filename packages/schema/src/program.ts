@@ -42,6 +42,7 @@ import type {
 	Claims,
 	Constraint,
 	HoldsRelations,
+	Refinement,
 	Relation,
 	TagTy
 } from "#schema/schema.ts"
@@ -1438,47 +1439,6 @@ export interface RequestOf {
 
 const isRequest = (u: AnyProgram | RequestOf): u is RequestOf => "request" in u
 
-/** `g.principal("author", Qti, [Session], [itemsByStandard], [align], [], [])`. */
-export const principal = (
-	name: string,
-	layer: ReadLayer<string>,
-	claims: ReadonlyArray<Claims<Heading>>,
-	readable: ReadonlyArray<AnyProgram | AnyRelation>,
-	updates: ReadonlyArray<AnyProgram | RequestOf>,
-	releases: ReadonlyArray<Release>,
-	hiddenReads: ReadonlyArray<AnyRelation>
-): Principal => {
-	const span = here()
-	return {
-		name,
-		layer: layer.info,
-		decl: reads(
-			"principal",
-			layer.info,
-			name,
-			span,
-			[],
-			lowers((l) => ({
-				kind: "principal",
-				node: l.spanned(
-					{
-						name,
-						claims: claims.map((c) => l.ref(c)),
-						reads: readable.map((r) => l.ref(r)),
-						updates: updates.flatMap((u) => (isRequest(u) ? [] : [l.ref(u)])),
-						requests: [
-							...new Set(updates.flatMap((u) => (isRequest(u) ? [u.root.name] : [])))
-						].toSorted(),
-						releases: releases.map((r) => ({ relation: l.ref(r.relation), kind: r.kind })),
-						hiddenReads: hiddenReads.map((r) => l.ref(r))
-					},
-					span
-				)
-			}))
-		)
-	}
-}
-
 /** A policy's tuples: every tuple, or those meeting a predicate over the tuple, its joins and the claims. */
 export type PolicyTuples<H extends Heading> =
 	| { readonly kind: "all" }
@@ -1495,143 +1455,153 @@ export const tuplesWhere = <P>(
 	predicate
 })
 
-/** A policy: one principal's rule for one operation on one relation, belonging to its principal's layer. */
-export interface Policy extends Decl {
-	readonly policy: true
+/**
+ * A policy: the rows of one relation its principal reaches, every tuple or those meeting a predicate. It states rows
+ * alone: the operations and attributes the principal's roles hold are derived from the programs its logins serve. Held
+ * by its principal (`g.principal`'s policies), never declared alone.
+ */
+export interface Policy {
+	readonly relation: AnyRelation
+	readonly span: SourceSpan
+	readonly refusals: ReadonlyArray<Refusal>
+	readonly rows: (l: Lower) => D.PolicyTuples
 }
 
-const policyTuplesOf = <H extends Heading>(
+/** `g.policy(Item, g.allTuples)`, in its principal's policies. */
+export const policy = <H extends Heading>(
 	r: Relation<string, H, "insertOnly" | "mutable" | "derived">,
-	tuples: PolicyTuples<H>
-): { readonly refusals: ReadonlyArray<Refusal>; readonly lower: (l: Lower) => D.PolicyTuples } => {
-	if (tuples.kind === "all") {
-		return { refusals: [], lower: () => ({ kind: "all" }) }
+	rows: PolicyTuples<H>
+): Policy => {
+	const span = here()
+	if (rows.kind === "all") {
+		return { relation: r, span, refusals: [], rows: () => ({ kind: "all" }) }
 	}
-	const predicate = tuples.predicate(r.row, joinsOf())
+	const predicate = rows.predicate(r.row, joinsOf())
 	return {
+		relation: r,
+		span,
 		refusals: [
 			...predicate.refusals,
-			...foreignFields(predicate, r.row, here(), `a policy over ${r.name}`),
-			...foreignOrigins([predicate], [], here(), `a policy over ${r.name}`)
+			...foreignFields(predicate, r.row, span, `a policy over ${r.name}`),
+			...foreignOrigins([predicate], [], span, `a policy over ${r.name}`)
 		],
-		lower: (l) => ({ kind: "where", predicate: predicate.expr(l) })
+		rows: (l) => ({ kind: "where", predicate: predicate.expr(l) })
 	}
 }
 
-const policyValue = (
-	principal: Principal,
-	r: AnyRelation,
-	span: SourceSpan,
-	refusals: ReadonlyArray<Refusal>,
-	rule: Lowering<(l: Lower) => D.PolicyRule>
-): Policy => ({
-	policy: true,
-	decl: reads(
-		"policy",
-		principal.layer,
-		"",
-		span,
-		refusals,
-		thenLower(rule, (l, ruleOf) => ({
-			kind: "policy",
-			node: l.spanned({ principal: l.ref(principal), relation: l.ref(r), rule: ruleOf(l) }, span)
-		}))
-	)
+/**
+ * A scope rule of a principal: every base relation with an attribute of `refinement` that the principal's programs
+ * touch is reached only in its rows whose every such attribute equals the claim (or the value a mapping gives for it).
+ * Held by its principal (`g.principal`'s scopes).
+ */
+export interface Scope {
+	readonly span: SourceSpan
+	readonly refusals: ReadonlyArray<Refusal>
+	readonly scope: (l: Lower) => D.Scope
+}
+
+/** `g.scope(PersonId, Session, "sub")`: every attribute of refinement PersonId equals the claim `Session.sub`. */
+export const scope = <C extends Heading>(
+	refinement: Refinement<string, Ty, never>,
+	claims: Claims<C>,
+	attribute: keyof C & string
+): Scope => ({
+	span: here(),
+	refusals: [],
+	scope: (l) => ({
+		refinement: l.ref(refinement),
+		claims: l.ref(claims),
+		attribute,
+		through: { kind: "claim" }
+	})
 })
 
-/** A policy's attributes: at least one field of its relation's row. */
-export type AttributesOf<H extends Heading> = (
-	row: Row<H>
-) => readonly [Field<Ty, keyof H & string>, ...Array<Field<Ty, keyof H & string>>]
-
-const attributeList = <H extends Heading>(
-	r: Relation<string, H, "insertOnly" | "mutable" | "derived">,
-	attributes: AttributesOf<H>,
-	span: SourceSpan
-): { readonly refusals: ReadonlyArray<Refusal>; readonly items: D.NonEmpty<string> } => {
-	const [first, ...rest] = attributes(r.row)
-	const all = [first, ...rest]
+/**
+ * `g.scopeThrough(TimebackUser, Session, "sub", ClerkAccount, (a) => [a.clerk, a.person])`: every attribute of refinement
+ * TimebackUser equals the `person` of the one ClerkAccount row whose `clerk`, its key, equals the claim `Session.sub`.
+ */
+export const scopeThrough = <C extends Heading, H extends Heading>(
+	refinement: Refinement<string, Ty, never>,
+	claims: Claims<C>,
+	attribute: keyof C & string,
+	mapping: Relation<string, H, "insertOnly" | "mutable">,
+	columns: (row: Row<H>) => readonly [Field<Ty, keyof H & string>, Field<Ty, keyof H & string>]
+): Scope => {
+	const span = here()
+	const [source, target] = columns(mapping.row)
 	return {
-		items: [first.attribute, ...rest.map((f) => f.attribute)],
-		refusals: [
-			...all.flatMap((f) =>
-				refusedWhen(
-					!Object.values(r.row).includes(f),
-					"GZ0103",
-					span,
-					`a policy over ${r.name} names ${f.attribute}, an attribute of another relation`
-				)
-			),
-			...refusedWhen(
-				new Set(all.map((f) => f.attribute)).size !== all.length,
-				"GZ0104",
+		span,
+		refusals: [source, target].flatMap((f) =>
+			refusedWhen(
+				!Object.values(mapping.row).includes(f),
+				"GZ0103",
 				span,
-				"a policy names an attribute twice"
+				`a scope through ${mapping.name} names ${f.attribute}, an attribute of another relation`
 			)
-		]
+		),
+		scope: (l) => ({
+			refinement: l.ref(refinement),
+			claims: l.ref(claims),
+			attribute,
+			through: {
+				kind: "mapping",
+				relation: l.ref(mapping),
+				source: source.attribute,
+				target: target.attribute
+			}
+		})
 	}
 }
 
-/** `g.readPolicy(Author, Item, (i) => [i.id, i.title], g.allTuples)`. */
-export const readPolicy = <H extends Heading>(
-	principal: Principal,
-	r: Relation<string, H, "insertOnly" | "mutable" | "derived">,
-	attributes: AttributesOf<H>,
-	using: PolicyTuples<H>
-): Policy => {
+/**
+ * `g.principal("author", Qti, [Session], [itemsByStandard], [align], [], [], [g.policy(Item, g.allTuples)], [], [])`: its
+ * policies and scope rules state the rows it reaches; `opens` the layers whose relations its programs touch and no rule
+ * covers, reached at every tuple. Any other touched relation is refused at the program.
+ */
+export const principal = (
+	name: string,
+	layer: ReadLayer<string>,
+	claims: ReadonlyArray<Claims<Heading>>,
+	readable: ReadonlyArray<AnyProgram | AnyRelation>,
+	updates: ReadonlyArray<AnyProgram | RequestOf>,
+	releases: ReadonlyArray<Release>,
+	hiddenReads: ReadonlyArray<AnyRelation>,
+	policies: ReadonlyArray<Policy>,
+	scopes: ReadonlyArray<Scope>,
+	opens: ReadonlyArray<ReadLayer<string>>
+): Principal => {
 	const span = here()
-	const u = policyTuplesOf(r, using)
-	const as = attributeList(r, attributes, span)
-	return policyValue(principal, r, span, [...u.refusals, ...as.refusals], {
-		kind: "lowers",
-		lower: () => (l) => ({ kind: "read", attributes: as.items, using: u.lower(l) })
-	})
-}
-
-export const insertPolicy = <H extends Heading>(
-	principal: Principal,
-	r: Relation<string, H, "insertOnly" | "mutable">,
-	check: PolicyTuples<H>
-): Policy => {
-	const c = policyTuplesOf(r, check)
-	return policyValue(principal, r, here(), c.refusals, {
-		kind: "lowers",
-		lower: () => (l) => ({ kind: "insert", check: c.lower(l) })
-	})
-}
-
-export const updatePolicy = <H extends Heading>(
-	principal: Principal,
-	r: Relation<string, H, "mutable">,
-	attributes: AttributesOf<H>,
-	using: PolicyTuples<H>,
-	check: PolicyTuples<H>
-): Policy => {
-	const span = here()
-	const u = policyTuplesOf(r, using)
-	const c = policyTuplesOf(r, check)
-	const as = attributeList(r, attributes, span)
-	return policyValue(principal, r, span, [...u.refusals, ...c.refusals, ...as.refusals], {
-		kind: "lowers",
-		lower: () => (l) => ({
-			kind: "update",
-			attributes: as.items,
-			using: u.lower(l),
-			check: c.lower(l)
-		})
-	})
-}
-
-export const deletePolicy = <H extends Heading>(
-	principal: Principal,
-	r: Relation<string, H, "mutable">,
-	using: PolicyTuples<H>
-): Policy => {
-	const u = policyTuplesOf(r, using)
-	return policyValue(principal, r, here(), u.refusals, {
-		kind: "lowers",
-		lower: () => (l) => ({ kind: "delete", using: u.lower(l) })
-	})
+	return {
+		name,
+		layer: layer.info,
+		decl: reads(
+			"principal",
+			layer.info,
+			name,
+			span,
+			[...policies.flatMap((p) => p.refusals), ...scopes.flatMap((s) => s.refusals)],
+			lowers((l) => ({
+				kind: "principal",
+				node: l.spanned(
+					{
+						name,
+						claims: claims.map((c) => l.ref(c)),
+						reads: readable.map((r) => l.ref(r)),
+						updates: updates.flatMap((u) => (isRequest(u) ? [] : [l.ref(u)])),
+						requests: [...new Set(updates.flatMap((u) => (isRequest(u) ? [u.root.name] : [])))],
+						releases: releases.map((r) => ({ relation: l.ref(r.relation), kind: r.kind })),
+						hiddenReads: hiddenReads.map((r) => l.ref(r)),
+						scopes: scopes.map((s) => l.spanned(s.scope(l), s.span)),
+						opens: opens.map((o) => o.info.name)
+					},
+					span
+				),
+				policies: policies.map((p) =>
+					l.spanned({ principal: name, relation: l.ref(p.relation), rows: p.rows(l) }, p.span)
+				)
+			}))
+		)
+	}
 }
 
 // ---------------------------------------------------------------------------------------------------------------

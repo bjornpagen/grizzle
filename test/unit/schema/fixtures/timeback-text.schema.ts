@@ -52,6 +52,9 @@ export const TextWriter = g.principal(
 	[],
 	[studentNames, orgText, courseText, componentText, cfText, activityNames, suppress],
 	[],
+	[],
+	[],
+	[],
 	[]
 )
 

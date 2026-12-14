@@ -28,6 +28,7 @@ import Grizzle.Access.Views
 import Grizzle.Access.Program
 import Grizzle.Access.ReadWrite
 import Grizzle.Access.Terms
+import public Grizzle.Access.Privileges
 import Grizzle.Logical.Rel
 
 %default total
@@ -155,6 +156,8 @@ record AccessProofs (0 r : Roster) where
   reads : List (ProvedRead accessViews)
   writes : List (ProvedWrite accessViews)
   endpoints : List ProvedEndpoint
+  ||| Every principal's privileges, derived from the touches of the programs it serves (Access.Privileges).
+  privileges : DerivedPrivileges
 
 
 ||| Every endpoint proved for its principal.
@@ -165,6 +168,11 @@ provedEndpoints = endpoints
 export
 proofViews : (AccessProofs r) -> (PolicyViews r)
 proofViews = accessViews
+
+||| Every principal's derived privileges (Ddl.Access prints its grants from them).
+export
+proofPrivileges : (AccessProofs r) -> DerivedPrivileges
+proofPrivileges = (.privileges)
 
 ||| Every read of the catalogue with its principals' proofs, in the catalogue's program order.
 export
@@ -264,10 +272,17 @@ proveAccess : ConstraintPlans -> StoragePlan -> (ls : LogicalSet) -> Outcome (Ac
 proveAccess _ sp ls =
   andThen (both (buildViews ls (impliedByBase ls)) (noMaintenance sp.maintenance)) $ \(views, _) =>
   andThen (gatherAll (proveProgram (schemaOf ls) views) (servedPrograms ls)) $ \all =>
+  andThen (derivePrivileges ls (concatMap touchesOf all)) $ \privileges =>
+  andThen (deadPolicies ls privileges) $ \() =>
   let proved = mapFromList (map provedEntry all) in
-  mapOutcome (MkAccessProofs views proved (readsOf all) (writesOf all) . concat)
+  mapOutcome (\es => MkAccessProofs views proved (readsOf all) (writesOf all) (concat es) privileges)
     (gatherAll (proveEndpoint proved) (endpoints (Logical.Build.bindingsOf ls)))
   where
+    -- each proof's touches, by the role its program runs as
+    touchesOf : {0 v : PolicyViews (SetRoster ls)} -> Proved v -> List ServedTouches
+    touchesOf (ProvedReadOf r) = map (\p => MkServedTouches (readPrincipal p) AsReader (readReport p).readTouches) (neToList r.proofs)
+    touchesOf (ProvedWriteOf w) = map (\p => let plan = writePlan p in
+                                         MkServedTouches (writePrincipal p) AsWriter (plan.report.readTouches ++ plan.changeTouches)) (neToList w.proofs)
     readsOf : {0 v : PolicyViews (SetRoster ls)} -> List (Proved v) -> List (ProvedRead v)
     readsOf [] = []
     readsOf (ProvedReadOf r :: rest) = r :: readsOf rest

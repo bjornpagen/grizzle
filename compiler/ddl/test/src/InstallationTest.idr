@@ -224,7 +224,7 @@ checkedPair pg owner reader = do
   let fromOwner = MkImportSource owner owner items (publishedDefinition p)
       imported = MkRelation (MkName "Zone" Refl)
                     (DefinitionImported (neSingleton field) fromOwner (neSingleton (MkAttribute field ty)))
-  target <- checked reader imported [MkPrincipal visitor [] [] [] [] [] []] []
+  target <- checked reader imported [MkPrincipal visitor [] [] [] [] [] [] [] []] []
   case checkBundle (MkNonEmpty source [target]) of
     Bundled b => Right b
     BundleRefused (MkNonEmpty r _) => Left (renderDoc (refusalMessage r.refusal))

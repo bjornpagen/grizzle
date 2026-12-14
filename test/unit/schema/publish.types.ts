@@ -13,7 +13,7 @@ const zeros = "0000000000000000000000000000000000000000000000000000000000000000"
 const Item = g.relation("Item", { id: g.int4, title: g.int4, body: g.int4 }, (i) => [i.id])
 const Other = g.relation("Other", { note: g.int4 }, (o) => [o.note])
 const Web = g.schema("Web", [], [])
-const visitor = g.principal("visitor", Web, [], [], [], [], [])
+const visitor = g.principal("visitor", Web, [], [], [], [], [], [], [], [])
 
 export const items = g
 	.publish("items", Item, (i) => [i.id, i.title])

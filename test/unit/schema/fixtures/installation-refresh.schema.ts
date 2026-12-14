@@ -71,6 +71,9 @@ export const RefreshWriter = g.principal(
 	[refreshKeyOf],
 	[headerOf, publishOf, globalsOf, appsOf, partitionOf, signalInserts, chunkInserts, closeInserts],
 	[],
+	[],
+	[],
+	[],
 	[]
 )
 

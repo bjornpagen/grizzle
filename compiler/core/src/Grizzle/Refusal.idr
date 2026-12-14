@@ -435,6 +435,20 @@ data ReleaseFault : Type where
   GuardedReleaseWrites : (written : QualName) -> ReleaseFault
   GatedUnderPsql : (claims : List QualName) -> ReleaseFault
 
+||| Why a principal's policy or scope rule is refused: a policy over a relation no program the principal's logins serve
+||| touches, and no psql login of it reads (a dead policy: it would grant nothing); a policy over a relation a scope rule
+||| of the principal already covers (the relation holds an attribute of the scope's refinement: one rule reaches its
+||| rows); a scope through a mapping whose source is not the mapping's whole key (one claim would reach many values); or a
+||| scope whose claim, mapping source or target is of another type than the rule compares it at.
+public export
+data PolicyFault : Type where
+  DeadPolicy : PolicyFault
+  BesideScope : (refinement : QualName) -> PolicyFault
+  ScopeSourceNotKey : (mapping : QualName) -> (source : String) -> PolicyFault
+  ScopeTypeMismatch : (refinement : QualName) -> (what : String) -> PolicyFault
+  ||| An opened layer whose relation holds an attribute of one of the principal's scope refinements.
+  OpenBesideScope : (layer : String) -> (refinement : QualName) -> PolicyFault
+
 ||| Why a literal is invalid: an integer outside the safe range [-(2^53 - 1), 2^53 - 1], or a text that is not the
 ||| description's decimal spelling.
 public export
@@ -1377,6 +1391,8 @@ data RefusalKind : Type where
   FlowRefused : (flow : Name) -> (refusal : FlowRefusal) -> RefusalKind
   ||| A principal requesting a root kind no flow of its layer declares: its `requests` entry names no root.
   RequestOfNoRoot : (principal : Name) -> (root : Name) -> RefusalKind
+  ||| A principal's policy or scope rule over a relation that cannot stand as declared.
+  PolicyRefused : (principal : DeclPath) -> (relation : QualName) -> (fault : PolicyFault) -> RefusalKind
   ||| A principal's release of a relation that cannot be granted as declared.
   ReleaseRefused : (principal : DeclPath) -> (relation : QualName) -> (fault : ReleaseFault) -> RefusalKind
   ||| A psql login's principal whose read of a relation is bound to a claim (`attribute = claims.field`). A psql caller's
@@ -1579,6 +1595,7 @@ data RefusalTag : Type where
   TagFlowRefused : RefusalTag
   TagRequestOfNoRoot : RefusalTag
   TagReleaseRefused : RefusalTag
+  TagPolicyRefused : RefusalTag
   TagPsqlReadClaimBound : RefusalTag
   TagClaimArmRefused : RefusalTag
   TagArmClaimOutsideConjunct : RefusalTag
@@ -1723,6 +1740,7 @@ tagCode TagReleaseRefused = MkBelow32 714 Refl
 tagCode TagPsqlReadClaimBound = MkBelow32 715 Refl
 tagCode TagClaimArmRefused = MkBelow32 716 Refl
 tagCode TagArmClaimOutsideConjunct = MkBelow32 717 Refl
+tagCode TagPolicyRefused = MkBelow32 718 Refl
 tagCode TagBoundQueryRefused = MkBelow32 501 Refl
 tagCode TagDropNotAuthorized = MkBelow32 1001 Refl
 tagCode TagDropUnused = MkBelow32 1003 Refl
@@ -1864,6 +1882,7 @@ codeOwner 714 = OwnedBy TagReleaseRefused
 codeOwner 715 = OwnedBy TagPsqlReadClaimBound
 codeOwner 716 = OwnedBy TagClaimArmRefused
 codeOwner 717 = OwnedBy TagArmClaimOutsideConjunct
+codeOwner 718 = OwnedBy TagPolicyRefused
 codeOwner 802 = OwnedBy TagEndpointProgramOutsidePrincipal
 codeOwner 803 = OwnedBy TagEndpointPrincipalNotInLogin
 codeOwner 804 = OwnedBy TagRoutePath
@@ -2011,6 +2030,7 @@ codesDistinct TagReleaseRefused = Refl
 codesDistinct TagPsqlReadClaimBound = Refl
 codesDistinct TagClaimArmRefused = Refl
 codesDistinct TagArmClaimOutsideConjunct = Refl
+codesDistinct TagPolicyRefused = Refl
 codesDistinct TagBoundQueryRefused = Refl
 codesDistinct TagDropNotAuthorized = Refl
 codesDistinct TagDropUnused = Refl
@@ -2156,6 +2176,7 @@ outsideCliBand TagReleaseRefused = Refl
 outsideCliBand TagPsqlReadClaimBound = Refl
 outsideCliBand TagClaimArmRefused = Refl
 outsideCliBand TagArmClaimOutsideConjunct = Refl
+outsideCliBand TagPolicyRefused = Refl
 outsideCliBand TagBoundQueryRefused = Refl
 outsideCliBand TagDropNotAuthorized = Refl
 outsideCliBand TagDropUnused = Refl
@@ -2298,6 +2319,7 @@ refusalTag (ReleaseRefused _ _ _) = TagReleaseRefused
 refusalTag (PsqlReadClaimBound _ _ _ _) = TagPsqlReadClaimBound
 refusalTag (ClaimArmRefused _ _) = TagClaimArmRefused
 refusalTag (ArmClaimOutsideConjunct _ _) = TagArmClaimOutsideConjunct
+refusalTag (PolicyRefused _ _ _) = TagPolicyRefused
 refusalTag (BoundQueryRefused _ _) = TagBoundQueryRefused
 refusalTag (DropNotAuthorized _) = TagDropNotAuthorized
 refusalTag (DropUnused _) = TagDropUnused

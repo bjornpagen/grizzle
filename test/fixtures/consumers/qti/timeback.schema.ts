@@ -95,16 +95,23 @@ export const reader = g.principal(
 	[modulePathsOf, mediaExtensionsOf],
 	[],
 	[],
+	[],
+	[g.policy(MediaFile, g.allTuples), g.policy(ModulePath, g.allTuples)],
+	[],
 	[]
 )
-export const loader = g.principal("loader", TimebackStored, [], [], [loadModulePaths], [], [])
-export const policies = [
-	g.readPolicy(reader, MediaFile, (f) => [f.extension, f.mediaDigest], g.allTuples),
-	g.readPolicy(reader, ModulePath, (m) => [m.configDigest, m.module, m.path], g.allTuples),
-	g.insertPolicy(loader, MediaFile, g.allTuples),
-	g.insertPolicy(loader, ModulePath, g.allTuples)
-]
-
+export const loader = g.principal(
+	"loader",
+	TimebackStored,
+	[],
+	[],
+	[loadModulePaths],
+	[],
+	[],
+	[g.policy(MediaFile, g.allTuples), g.policy(ModulePath, g.allTuples)],
+	[],
+	[]
+)
 /** logins.ts:4133 timeback_reader_app, 4435 timeback_loader_app: each login's roles, connections and SLA. */
 export const timeback_reader_app = g.loginRole(
 	"timeback_reader_app",

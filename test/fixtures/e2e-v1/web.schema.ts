@@ -41,10 +41,16 @@ export const tagItems = g.updateProgram(
 	() => []
 )
 
-export const visitor = g.principal("visitor", Web, [], [itemsByTag], [tagItems], [], [])
-export const policies = [
-	g.readPolicy(visitor, Item, (i) => [i.id, i.title], g.allTuples),
-	g.readPolicy(visitor, Tag, (t) => [t.item, t.tag], g.allTuples),
-	g.insertPolicy(visitor, Tag, g.allTuples)
-]
+export const visitor = g.principal(
+	"visitor",
+	Web,
+	[],
+	[itemsByTag],
+	[tagItems],
+	[],
+	[],
+	[g.policy(Item, g.allTuples), g.policy(Tag, g.allTuples)],
+	[],
+	[]
+)
 export const site = g.loginRole("site", Web, [visitor], 10, 1_000)

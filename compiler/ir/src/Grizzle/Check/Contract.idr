@@ -1,7 +1,7 @@
 ||| A principal's contract: what a login serving it is bound to beside the programs it calls. It covers the claims the
 ||| principal holds (each claim's declaration, member, origin, edge path, type, and a refinement's base type) and every
-||| policy it holds (relation, operation, columns, and rows: every row, or the predicate as admitted with the claims it
-||| reads). A login's contract id digests it, so a policy that moves from `sub` to `org.id` changes the id even when no
+||| policy it holds (relation and rows: every row, or the predicate as admitted with the claims it reads), every scope
+||| rule (refinement, claim, and the mapping it reaches the refinement through, if any) and every layer it opens. A login's contract id digests it, so a policy that moves from `sub` to `org.id` changes the id even when no
 ||| SQL text or role name changes, and a login bound under the old policy is not the new one's.
 module Grizzle.Check.Contract
 
@@ -52,17 +52,16 @@ rowsJson s rows = case rowsView rows of
   AllOf => JObject [("kind", str "all")]
   Restricted _ e hs => JObject [("kind", str "where"), ("predicate", encodeExpr e), ("claims", setJson (map (str . claimMember . heldSpec s) hs))]
 
-columnsJson : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> List (Column s r) -> Json
-columnsJson s cs = setJson (map (str . userNameText . columnName s) cs)
+columnJson : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> Column s r -> Json
+columnJson s c = str (userNameText (columnName s c))
 
-ruleJson : (s : CheckedSchema) -> {0 p : Decl (envOf s) KPrincipal} -> {0 r : Decl (envOf s) KRelation} -> PolicyRule s p r op -> List (String, Json)
-ruleJson s (ReadRule cs u) = [("op", str "read"), ("columns", columnsJson s (neToList cs)), ("rows", rowsJson s u)]
-ruleJson s (InsertRule c) = [("op", str "insert"), ("check", rowsJson s c)]
-ruleJson s (UpdateRule cs u c) =
-  [("op", str "update"), ("columns", columnsJson s (map callerColumn (neToList cs))), ("rows", rowsJson s u), ("check", rowsJson s c)]
-ruleJson s (DeleteRule u) = [("op", str "delete"), ("rows", rowsJson s u)]
+throughJson : (s : CheckedSchema) -> CheckedThrough s -> Json
+throughJson _ ClaimDirect = JObject [("kind", str "claim")]
+throughJson s (MappedBy m src tgt _) =
+  JObject [("kind", str "mapping"), ("relation", qual (declName (envOf s) m)), ("source", columnJson s src), ("target", columnJson s tgt)]
 
-||| The principal's contract, canonical: its claims (anonymous, or every held claim) and its policies, each a set.
+||| The principal's contract, canonical: its claims (anonymous, or every held claim), its policies, scope rules and opened
+||| layers, each a set.
 export
 principalContract : {s : CheckedSchema} -> CheckedPolicies s -> Decl (envOf s) KPrincipal -> Json
 principalContract cp p = JObject
@@ -70,7 +69,16 @@ principalContract cp p = JObject
   , ("claims", case principalSlice s p of
        Anonymous => JObject [("kind", str "anonymous")]
        Authenticated hs => JObject [("kind", str "authenticated"), ("held", setJson (map (claimJson (spellerOf (rosterNames (envOf s))) . heldSpec s) (neToList hs)))])
-  , ("policies", setJson (concatMap policyOf (policies cp))) ]
+  , ("policies", setJson (concatMap policyOf (policies cp)))
+  , ("scopes", setJson (concatMap scopeOf (scopeRules cp)))
+  , ("opens", setJson (concatMap openOf (openedLayers cp))) ]
   where
     policyOf : SomePolicy s -> List Json
-    policyOf (MkSomePolicy q r _ pol) = if q == p then [JObject (("relation", qual (declName (envOf s) r)) :: ruleJson s (policyRule pol))] else []
+    policyOf (MkSomePolicy q r pol) = if q == p then [JObject [("relation", qual (declName (envOf s) r)), ("rows", rowsJson s (policyRows pol))]] else []
+    scopeOf : SomeScope s -> List Json
+    scopeOf (MkSomeScope q sc) = if q == p
+      then [JObject [ ("refinement", qual (declName (envOf s) (scopeRefinement sc))), ("claim", str (claimMember (heldSpec s (scopeClaim sc))))
+                    , ("through", throughJson s (scopeThrough sc)) ]]
+      else []
+    openOf : Opened s -> List Json
+    openOf o = if o.principal == p then [str o.layer] else []

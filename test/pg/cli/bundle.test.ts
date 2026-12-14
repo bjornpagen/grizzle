@@ -102,7 +102,7 @@ const writtenInput = (
 ): string => {
 	const x = bundleExports()
 	const exports: Readonly<Record<string, unknown>> = stranger
-		? { ...x, stranger: g.principal("stranger", x.Web, [], [x.zones], [], [], []) }
+		? { ...x, stranger: g.principal("stranger", x.Web, [], [x.zones], [], [], [], [], [], []) }
 		: x
 	const described = descOf(
 		root,
@@ -135,9 +135,11 @@ const served = (...extra: ReadonlyArray<Relation>): string =>
 				claims: [],
 				hiddenReads: [],
 				name: "editor",
+				opens: [],
 				reads: [],
 				releases: [],
 				requests: [],
+				scopes: [],
 				updates: []
 			}
 		]

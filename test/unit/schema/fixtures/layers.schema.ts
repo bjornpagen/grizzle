@@ -64,5 +64,15 @@ export const myOrders = g.query("myOrders", Shop).rule((r) => {
 })
 /** A watch over myOrders: its readers re-read it at most every half second. */
 export const myOrdersWatch = g.watch("myOrdersWatch", myOrders, 500)
-export const buyer = g.principal("buyer", Shop, [BuyerSession], [myOrders], [], [], [])
-export const buyerReadsOrders = g.readPolicy(buyer, Order, (o) => [o.id, o.buyer], g.allTuples)
+export const buyer = g.principal(
+	"buyer",
+	Shop,
+	[BuyerSession],
+	[myOrders],
+	[],
+	[],
+	[],
+	[g.policy(Order, g.allTuples)],
+	[],
+	[]
+)

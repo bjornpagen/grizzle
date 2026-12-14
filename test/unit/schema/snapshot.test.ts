@@ -49,7 +49,7 @@ const exportsOf: Readonly<Record<Case, () => Readonly<Record<string, unknown>>>>
 	"a principal reading it": () => ({
 		L,
 		activity,
-		coach: g.principal("coach", L, [], [activity], [], [], [])
+		coach: g.principal("coach", L, [], [activity], [], [], [], [], [], [])
 	}),
 	"no body": () => ({ L, empty: g.snapshot("empty", L).bodies(() => ({})) })
 }

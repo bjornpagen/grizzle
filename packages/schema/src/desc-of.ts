@@ -63,7 +63,6 @@ const spanText = (s: SourceSpan): string => `${s.file}:${s.line}:${s.column}`
 /** The kinds the generated module names none of: each is described, never emitted. */
 const unnamed: ReadonlySet<DeclInfo["kind"]> = new Set<DeclInfo["kind"]>([
 	"constraint",
-	"policy",
 	"watch",
 	"psqlLogin",
 	"publication"
@@ -601,9 +600,6 @@ const schemaOf = (layer: SchemaInfo, lowered: ReadonlyArray<Lowered>): D.Schema 
 			case "claims":
 				claims.push(x.node)
 				break
-			case "policy":
-				policies.push(x.node)
-				break
 			case "query":
 				queries.push(x.node)
 				break
@@ -615,6 +611,7 @@ const schemaOf = (layer: SchemaInfo, lowered: ReadonlyArray<Lowered>): D.Schema 
 				break
 			case "principal":
 				principals.push(x.node)
+				policies.push(...x.policies)
 				break
 			case "loginRole":
 				loginRoles.push(x.node)

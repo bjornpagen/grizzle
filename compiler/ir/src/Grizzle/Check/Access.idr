@@ -1,6 +1,7 @@
 ||| The policy and binding checkers, over N-SCHEMA's one checked catalogue (Check.Catalogue). Each
-||| policy of the one CheckedSchema s is checked once into a Policy s p r op, indexed by the principal it grants, the
-||| relation it is over and the operation it answers; each principal is bound once to each admitted program it reads or
+||| policy of the one CheckedSchema s is checked once into a Policy s p r, indexed by its principal and the relation whose
+||| rows it states (rows alone: the operations are the served programs'), each scope rule into a Scope s p, each opened
+||| layer into an Opened s; each principal is bound once to each admitted program it reads or
 ||| calls (one program, many bindings), the program's claims among the principal's; each endpoint is checked against
 ||| those bindings. The description's policy and endpoint nodes are read only here, at admission, with the Admission s
 ||| checkInstallation holds; nothing built here holds a node.
@@ -21,6 +22,7 @@ import Grizzle.Check.Schema
 import Grizzle.Check.Program
 import Grizzle.Logical.Write
 import Grizzle.Logical.Program
+import Grizzle.Logical.Claim
 import Data.Fin
 import public Grizzle.Check.Claims
 
@@ -41,6 +43,10 @@ refused (r :: rs) _ = Refused (MkNonEmpty r rs)
 -- One NonEmpty's every element checked, every refusal gathered.
 gatherNE : (a -> Outcome b) -> NonEmpty a -> Outcome (NonEmpty b)
 gatherNE f (MkNonEmpty x xs) = mapOutcome (\(y, ys) => MkNonEmpty y ys) (both (f x) (gatherAll f xs))
+
+-- Each element with its position.
+numberedList : List x -> List (Nat, x)
+numberedList ys = zip [0 .. length ys] ys
 
 -- Each element with its position.
 numbered : NonEmpty x -> NonEmpty (Nat, x)
@@ -70,40 +76,23 @@ rowsView : CheckedRows s p r -> RowsView s p
 rowsView EveryRow = AllOf
 rowsView (RowsWhere at e hs) = Restricted at e hs
 
-||| A column of r its caller writes: minted only where the catalogue states the column ByCaller.
+||| One checked policy: the rows of r its principal p reaches, for every operation its programs make, at its node. It
+||| states rows alone: the operations and attributes p's roles hold are derived from the programs p's logins serve.
+||| Built by checkPolicies alone.
 export
-record CallerColumn (s : CheckedSchema) (r : Decl (envOf s) KRelation) where
-  constructor MkCallerColumn
-  column : Column s r
-  0 byCaller : columnRole s column = ByCaller
-
-export
-callerColumn : CallerColumn s r -> Column s r
-callerColumn = (.column)
-
--- The caller-written column, or Missing where the catalogue states another role.
-asCallerColumn : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> (c : Column s r) -> Lookup (CallerColumn s r)
-asCallerColumn s c with (columnRole s c) proof eq
-  _ | ByCaller = Found (MkCallerColumn c eq)
-  _ | _ = Missing
-
-||| What a policy of p grants, indexed by the operation it answers.
-public export
-data PolicyRule : (s : CheckedSchema) -> Decl (envOf s) KPrincipal -> Decl (envOf s) KRelation -> Op -> Type where
-  ReadRule : NonEmpty (Column s r) -> CheckedRows s p r -> PolicyRule s p r Read
-  InsertRule : CheckedRows s p r -> PolicyRule s p r Insert
-  UpdateRule : NonEmpty (CallerColumn s r) -> (visible : CheckedRows s p r) -> (check : CheckedRows s p r) -> PolicyRule s p r Update
-  DeleteRule : CheckedRows s p r -> PolicyRule s p r Delete
-
-||| One checked policy, indexed by its principal, relation and operation. Built by checkPolicies alone.
-export
-record Policy (s : CheckedSchema) (p : Decl (envOf s) KPrincipal) (r : Decl (envOf s) KRelation) (op : Op) where
+record Policy (s : CheckedSchema) (p : Decl (envOf s) KPrincipal) (r : Decl (envOf s) KRelation) where
   constructor MkPolicy
-  rule : PolicyRule s p r op
+  rows : CheckedRows s p r
+  at : JsonPath
 
 export
-policyRule : Policy s p r op -> PolicyRule s p r op
-policyRule = (.rule)
+policyRows : Policy s p r -> CheckedRows s p r
+policyRows = (.rows)
+
+||| The policy's node (a dead policy is refused there).
+export
+policyAt : Policy s p r -> JsonPath
+policyAt = (.at)
 
 ||| A policy with its indices.
 public export
@@ -111,78 +100,93 @@ record SomePolicy (s : CheckedSchema) where
   constructor MkSomePolicy
   principal : Decl (envOf s) KPrincipal
   relation : Decl (envOf s) KRelation
-  op : Op
-  policy : Policy s principal relation op
+  policy : Policy s principal relation
 
-||| Every policy of s checked, at most one a (principal, relation, operation): a second is refused DeclaredTwice.
+||| How a checked scope's claim reaches its refinement's values: the claim is the value, or a mapping relation gives it,
+||| its source column the mapping's whole key (proved, erased), so one claim reaches one value.
+public export
+data CheckedThrough : CheckedSchema -> Type where
+  ClaimDirect : CheckedThrough s
+  MappedBy : (m : Decl (envOf s) KRelation) -> (source : Column s m) -> (target : Column s m)
+                -> (0 isKey : map Catalogue.columnPos (neToList (primaryKey s m)) = [columnPos source]) -> CheckedThrough s
+
+||| One checked scope rule of p: every base relation with an attribute of `refinement` is reached only in its rows whose
+||| every such attribute equals the claim (through the mapping, if any). Built by checkPolicies alone.
+export
+record Scope (s : CheckedSchema) (p : Decl (envOf s) KPrincipal) where
+  constructor MkScope
+  refinement : Decl (envOf s) KRefinement
+  claim : HeldClaim s p
+  through : CheckedThrough s
+  at : JsonPath
+
+export
+scopeRefinement : Scope s p -> Decl (envOf s) KRefinement
+scopeRefinement = (.refinement)
+
+export
+scopeClaim : Scope s p -> HeldClaim s p
+scopeClaim = (.claim)
+
+export
+scopeThrough : Scope s p -> CheckedThrough s
+scopeThrough = (.through)
+
+export
+scopeAt : Scope s p -> JsonPath
+scopeAt = (.at)
+
+public export
+record SomeScope (s : CheckedSchema) where
+  constructor MkSomeScope
+  principal : Decl (envOf s) KPrincipal
+  scope : Scope s principal
+
+||| A layer a principal opens: a relation of it that p's programs touch, and no scope or policy of p covers, is reached
+||| at every tuple.
+public export
+record Opened (s : CheckedSchema) where
+  constructor MkOpened
+  principal : Decl (envOf s) KPrincipal
+  layer : String
+  at : JsonPath
+
+||| Every policy, scope rule and opened layer of s checked: at most one policy a (principal, relation) and one scope a
+||| (principal, refinement); no policy and no opened layer over a relation a scope of its principal covers.
 export
 record CheckedPolicies (s : CheckedSchema) where
   constructor MkCheckedPolicies
   all : List (SomePolicy s)
+  scopes : List (SomeScope s)
+  opened : List (Opened s)
 
 export
 policies : CheckedPolicies s -> List (SomePolicy s)
 policies = (.all)
 
-decEqOp : (a, b : Op) -> Dec (a = b)
-decEqOp Read Read = Yes Refl
-decEqOp Read Insert = No (\case Refl impossible)
-decEqOp Read Update = No (\case Refl impossible)
-decEqOp Read Delete = No (\case Refl impossible)
-decEqOp Insert Read = No (\case Refl impossible)
-decEqOp Insert Insert = Yes Refl
-decEqOp Insert Update = No (\case Refl impossible)
-decEqOp Insert Delete = No (\case Refl impossible)
-decEqOp Update Read = No (\case Refl impossible)
-decEqOp Update Insert = No (\case Refl impossible)
-decEqOp Update Update = Yes Refl
-decEqOp Update Delete = No (\case Refl impossible)
-decEqOp Delete Read = No (\case Refl impossible)
-decEqOp Delete Insert = No (\case Refl impossible)
-decEqOp Delete Update = No (\case Refl impossible)
-decEqOp Delete Delete = Yes Refl
-
-||| The policy answering exactly (p, r, op), its type stating which.
 export
-policyFor : CheckedPolicies s -> (p : Decl (envOf s) KPrincipal) -> (r : Decl (envOf s) KRelation) -> (op : Op) -> Lookup (Policy s p r op)
-policyFor cp p r op = go cp.all
+scopeRules : CheckedPolicies s -> List (SomeScope s)
+scopeRules = (.scopes)
+
+export
+openedLayers : CheckedPolicies s -> List (Opened s)
+openedLayers = (.opened)
+
+||| The policy of exactly (p, r), its type stating which.
+export
+policyFor : CheckedPolicies s -> (p : Decl (envOf s) KPrincipal) -> (r : Decl (envOf s) KRelation) -> Lookup (Policy s p r)
+policyFor cp p r = go cp.all
   where
-    go : List (SomePolicy s) -> Lookup (Policy s p r op)
+    go : List (SomePolicy s) -> Lookup (Policy s p r)
     go [] = Missing
-    go (MkSomePolicy p' r' op' pol :: rest) = case (decEqDecl p' p, decEqDecl r' r, decEqOp op' op) of
-      (Yes Refl, Yes Refl, Yes Refl) => Found pol
+    go (MkSomePolicy p' r' pol :: rest) = case (decEqDecl p' p, decEqDecl r' r) of
+      (Yes Refl, Yes Refl) => Found pol
       _ => go rest
 
-opOf : PolicyRuleDesc -> Op
-opOf (RuleRead _ _) = Read
-opOf (RuleInsert _) = Insert
-opOf (RuleUpdate _ _ _) = Update
-opOf (RuleDelete _) = Delete
-
--- The columns a rule names, each declared; one not declared (no author's name, or no column of r) refused
--- UnknownAttribute at its node.
-columnsOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> JsonPath -> NonEmpty Name -> Outcome (NonEmpty (Column s r))
-columnsOf s r at ns = gatherNE one (numbered ns)
-  where
-    unknown : Nat -> Name -> Outcome (Column s r)
-    unknown j n = Refused (neSingleton (refuseAt (at ++ [AtIndex j]) (UnknownAttribute (declName (envOf s) r) n.text NoNearest)))
-    one : (Nat, Name) -> Outcome (Column s r)
-    one (j, n) = case userName n.text of
-      NotUserName _ _ => unknown j n
-      IsUserName u => case column s r u of
-        Found c => Done c
-        Missing => unknown j n
-
--- The caller-written columns an update names; another refused AttributeNotCallerWritten.
-callerColumnsOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> JsonPath -> NonEmpty (Column s r)
-               -> Outcome (NonEmpty (CallerColumn s r))
-callerColumnsOf s r at cs = gatherNE one (numbered cs)
-  where
-    one : (Nat, Column s r) -> Outcome (CallerColumn s r)
-    one (j, col) = case asCallerColumn s col of
-      Found cc => Done cc
-      Missing => Refused (neSingleton (refuseAt (at ++ [AtIndex j])
-                   (AttributeNotCallerWritten (declName (envOf s) r) (userNameText (columnName s col)))))
+||| The columns of r whose type is the refinement n (nominal: by its declaration, never by a name).
+export
+columnsOfRefinement : (s : CheckedSchema) -> Decl (envOf s) KRefinement -> (r : Decl (envOf s) KRelation) -> List (Column s r)
+columnsOfRefinement s n r = filter (\c => columnType s c == TyRefinement n.declSlot) (neToList (columns s r))
 
 -- A rule's condition over r's row and the claims p holds: each claim leaf resolved to a HeldClaim of p (Check.Claims),
 -- one not declared, not held or lacking its field refused at its node.
@@ -191,42 +195,14 @@ rowsOf : (s : CheckedSchema) -> NameTable (envOf s) -> (p : Decl (envOf s) KPrin
 rowsOf _ _ _ _ _ PolicyAll = Done EveryRow
 rowsOf s nt p r at (PolicyWhere e) = let here = at ++ [AtKey "predicate"] in mapOutcome (RowsWhere here e) (heldBy s nt p here e)
 
--- A rule checked at its operation, its relation's mode admitting it.
-ruleOf : (s : CheckedSchema) -> NameTable (envOf s) -> (p : Decl (envOf s) KPrincipal) -> (r : Decl (envOf s) KRelation)
-      -> JsonPath -> JsonPath -> (rule : PolicyRuleDesc) -> Outcome (PolicyRule s p r (opOf rule))
-ruleOf s nt p r relAt at rule =
-  let mutable = case definition s r of { BaseMutable _ _ => True; _ => False }
-      erasedBy = case erasableGroupOf s r of
-        Found g => case eraserOf s g of { Found by => by.text == (declName (envOf s) p).name; Missing => False }
-        Missing => False
-      notMutable : {0 a : Type} -> Outcome a
-      notMutable = Refused (neSingleton (refuseAt relAt (RelationNotMutable (declName (envOf s) r)))) in
-  case definition s r of
-   -- an imported relation is written by its publisher alone, and read through the per-principal barrier views, which
-   -- have not landed: a read policy over one is refused until they do
-   ImportedFrom _ => case rule of
-     RuleRead _ _ => Refused (neSingleton (refuseAt relAt (NotImplemented ReadOfImported)))
-     _ => Refused (neSingleton (refuseAt relAt (ImportNotHeld (declName (envOf s) r) WrittenTo)))
-   _ => case rule of
-    RuleRead as u => andThen (columnsOf s r (at ++ [AtKey "attributes"]) as) $ \cs =>
-      mapOutcome (ReadRule cs) (rowsOf s nt p r (at ++ [AtKey "using"]) u)
-    RuleInsert k => mapOutcome InsertRule (rowsOf s nt p r (at ++ [AtKey "check"]) k)
-    RuleUpdate as u k => if not mutable then notMutable else
-      andThen (columnsOf s r (at ++ [AtKey "attributes"]) as) $ \cs =>
-      andThen (callerColumnsOf s r (at ++ [AtKey "attributes"]) cs) $ \ccs =>
-      andThen (rowsOf s nt p r (at ++ [AtKey "using"]) u) $ \vis =>
-      mapOutcome (UpdateRule ccs vis) (rowsOf s nt p r (at ++ [AtKey "check"]) k)
-    -- an insert-only relation of an erasable group is deleted by the group's erase program alone, whose principal
-    -- holds its delete policy (Check.Erase adds both); no other principal deletes it
-    RuleDelete u => if not (mutable || erasedBy) then notMutable else mapOutcome DeleteRule (rowsOf s nt p r (at ++ [AtKey "using"]) u)
-
--- One policy node checked: its principal and relation declared, its rule at its operation.
-checkPolicy : (s : CheckedSchema) -> NameTable (envOf s) -> (JsonPath, PolicyDesc) -> Outcome (JsonPath, SomePolicy s)
+-- One policy node checked: its principal and relation declared, an imported relation refused (it is read through its
+-- barrier views, never by a policy), its rows over the relation's row and the principal's claims.
+checkPolicy : (s : CheckedSchema) -> NameTable (envOf s) -> (JsonPath, PolicyDesc) -> Outcome (SomePolicy s)
 checkPolicy s nt (at, pol) =
   case (lookupName nt KPrincipal pol.principal.text, lookupName nt KRelation pol.relation.text) of
-    (Found p, Found r) =>
-      mapOutcome (\rule => (at, MkSomePolicy p r (opOf pol.rule) (MkPolicy rule)))
-        (ruleOf s nt p r (at ++ [AtKey "relation"]) (at ++ [AtKey "rule"]) pol.rule)
+    (Found p, Found r) => case definition s r of
+      ImportedFrom _ => Refused (neSingleton (refuseAt (at ++ [AtKey "relation"]) (NotImplemented ReadOfImported)))
+      _ => mapOutcome (\rows => MkSomePolicy p r (MkPolicy rows at)) (rowsOf s nt p r (at ++ [AtKey "rows"]) pol.rows)
     (Missing, Missing) => Refused (MkNonEmpty noPrincipal [noRelation])
     (Missing, Found _) => Refused (MkNonEmpty noPrincipal [])
     (Found _, Missing) => Refused (MkNonEmpty noRelation [])
@@ -236,27 +212,121 @@ checkPolicy s nt (at, pol) =
     noRelation : Refusal
     noRelation = refuseAt (at ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation pol.relation.text NoNearest)
 
--- A second policy of one (principal, relation, operation), refused at the later one.
-twice : (s : CheckedSchema) -> List (JsonPath, SomePolicy s) -> List Refusal
+-- One scope rule of p checked: its refinement declared, its claim held by p; through a mapping, the mapping declared,
+-- its source its whole key and of the claim's type, its target of the refinement; directly, the claim of the refinement.
+checkScope : (s : CheckedSchema) -> NameTable (envOf s) -> (p : Decl (envOf s) KPrincipal) -> (JsonPath, ScopeDesc) -> Outcome (SomeScope s)
+checkScope s nt p (at, sc) =
+  case lookupName nt KRefinement sc.refinement.text of
+    Missing => refuse (at ++ [AtKey "refinement"]) (UnknownDeclaration DeclRefinement sc.refinement.text NoNearest)
+    Found n => case holdClaim s nt p sc.claims.text sc.attribute.text of
+      Left k => refuse (at ++ [AtKey "claims"]) k
+      Right h =>
+        let claimTy = claimType (heldSpec s h) in
+        mapOutcome (\t => MkSomeScope p (MkScope n h t at)) (through n claimTy sc.through)
+  where
+    refuse : JsonPath -> RefusalKind -> Outcome a
+    refuse w k = Refused (neSingleton (refuseAt w k))
+    mismatch : Decl (envOf s) KRefinement -> QualName -> String -> Outcome a
+    mismatch n rel what = refuse at (PolicyRefused (declPath (envOf s) p) rel (ScopeTypeMismatch (declName (envOf s) n) what))
+    namedColumn : (m : Decl (envOf s) KRelation) -> JsonPath -> Name -> Outcome (Column s m)
+    namedColumn m w a = case userName a.text of
+      NotUserName _ _ => refuse w (UnknownAttribute (declName (envOf s) m) a.text NoNearest)
+      IsUserName u => case column s m u of
+        Found c => Done c
+        Missing => refuse w (UnknownAttribute (declName (envOf s) m) a.text NoNearest)
+    through : Decl (envOf s) KRefinement -> ScalarTy (rosterOf (envOf s)) -> ScopeThroughDesc -> Outcome (CheckedThrough s)
+    through n claimTy ThroughClaim =
+      if claimTy == TyRefinement n.declSlot then Done ClaimDirect
+      else mismatch n (declName (envOf s) n) (sc.claims.text ++ "." ++ sc.attribute.text)
+    through n claimTy (ThroughMapping rel src tgt) = case lookupName nt KRelation rel.text of
+      Missing => refuse (at ++ [AtKey "through", AtKey "relation"]) (UnknownDeclaration DeclRelation rel.text NoNearest)
+      Found m =>
+        andThen (namedColumn m (at ++ [AtKey "through", AtKey "source"]) src) $ \sc' =>
+        andThen (namedColumn m (at ++ [AtKey "through", AtKey "target"]) tgt) $ \tc =>
+        case decEq (map Catalogue.columnPos (neToList (primaryKey s m))) [columnPos sc'] of
+          No _ => refuse (at ++ [AtKey "through", AtKey "source"])
+                    (PolicyRefused (declPath (envOf s) p) (declName (envOf s) m) (ScopeSourceNotKey (declName (envOf s) m) src.text))
+          Yes isKey =>
+            if columnType s sc' /= claimTy then mismatch n (declName (envOf s) m) src.text
+            else if columnType s tc /= TyRefinement n.declSlot then mismatch n (declName (envOf s) m) tgt.text
+            else Done (MappedBy m sc' tc isKey)
+
+-- One opened layer of p checked: a layer of the installation.
+checkOpen : (s : CheckedSchema) -> NameTable (envOf s) -> (p : Decl (envOf s) KPrincipal) -> (JsonPath, Name) -> Outcome (Opened s)
+checkOpen s nt p (at, l) = case lookupName nt KLayer l.text of
+  Found _ => Done (MkOpened p l.text at)
+  Missing => Refused (neSingleton (refuseAt at (UnknownDeclaration DeclSchema l.text NoNearest)))
+
+-- A second policy of one (principal, relation), refused at the later one.
+twice : (s : CheckedSchema) -> List (SomePolicy s) -> List Refusal
 twice s = go []
   where
     same : SomePolicy s -> SomePolicy s -> Bool
-    same a b = decided (decEqDecl a.principal b.principal) && decided (decEqDecl a.relation b.relation) && decided (decEqOp a.op b.op)
-    go : List (SomePolicy s) -> List (JsonPath, SomePolicy s) -> List Refusal
+    same a b = decided (decEqDecl a.principal b.principal) && decided (decEqDecl a.relation b.relation)
+    go : List (SomePolicy s) -> List (SomePolicy s) -> List Refusal
     go _ [] = []
-    go seen ((at, x) :: rest) = case findFirst (same x) seen of
-      Found first => refuseAt at (DeclaredTwice DeclPolicy (MkQualName (declName (envOf s) x.principal).schema
+    go seen (x :: rest) = case findFirst (same x) seen of
+      Found first => refuseAt (policyAt x.policy) (DeclaredTwice DeclPolicy (MkQualName (declName (envOf s) x.principal).schema
                                     ((declName (envOf s) x.principal).name ++ " on " ++ (declName (envOf s) x.relation).name))
                                     (declName (envOf s) first.principal).schema)
                      :: go seen rest
       Missing => go (x :: seen) rest
 
-||| Every policy of s checked, or every refusal gathered (Admission s: only checkInstallation runs this).
+-- A second scope of one (principal, refinement), refused at the later one.
+twiceScoped : (s : CheckedSchema) -> List (SomeScope s) -> List Refusal
+twiceScoped s = go []
+  where
+    same : SomeScope s -> SomeScope s -> Bool
+    same a b = decided (decEqDecl a.principal b.principal) && a.scope.refinement == b.scope.refinement
+    go : List (SomeScope s) -> List (SomeScope s) -> List Refusal
+    go _ [] = []
+    go seen (x :: rest) = case findFirst (same x) seen of
+      Found first => refuseAt (scopeAt x.scope) (DeclaredTwice DeclPolicy (MkQualName (declName (envOf s) x.principal).schema
+                                    ((declName (envOf s) x.principal).name ++ " scoping " ++ (declName (envOf s) x.scope.refinement).name))
+                                    (declName (envOf s) first.principal).schema)
+                     :: go seen rest
+      Missing => go (x :: seen) rest
+
+-- A policy over a relation a scope of its principal covers (the relation holds an attribute of the scope's refinement),
+-- refused at the policy: one rule reaches a relation's rows.
+besideScope : (s : CheckedSchema) -> List (SomeScope s) -> SomePolicy s -> List Refusal
+besideScope s scs pol = concatMap one scs
+  where
+    one : SomeScope s -> List Refusal
+    one sc = if decided (decEqDecl sc.principal pol.principal) && not (null (columnsOfRefinement s sc.scope.refinement pol.relation))
+      then [refuseAt (policyAt pol.policy) (PolicyRefused (declPath (envOf s) pol.principal) (declName (envOf s) pol.relation)
+              (BesideScope (declName (envOf s) sc.scope.refinement)))]
+      else []
+
+-- An opened layer holding a relation a scope of its principal covers, refused at the open, naming each such relation.
+openBesideScope : (s : CheckedSchema) -> List (SomeScope s) -> Opened s -> List Refusal
+openBesideScope s scs o = concatMap one scs
+  where
+    inLayer : Decl (envOf s) KRelation -> Bool
+    inLayer r = (declName (envOf s) r).schema == MkSchemaName o.layer
+    one : SomeScope s -> List Refusal
+    one sc = if not (decided (decEqDecl sc.principal o.principal)) then [] else
+      map (\r => refuseAt o.at (PolicyRefused (declPath (envOf s) o.principal) (declName (envOf s) r)
+                   (OpenBesideScope o.layer (declName (envOf s) sc.scope.refinement))))
+          (filter (\r => inLayer r && not (null (columnsOfRefinement s sc.scope.refinement r))) (declarations (envOf s) KRelation))
+
+||| Every policy, scope rule and opened layer of s checked, or every refusal gathered (Admission s: only
+||| checkInstallation runs this).
 export
 checkPolicies : (s : CheckedSchema) -> Admission s -> Outcome (CheckedPolicies s)
 checkPolicies s adm =
-  andThen (gatherAll (checkPolicy s (admissionNames adm)) (policyNodes adm)) $ \ps =>
-  refused (twice s ps) (Done (MkCheckedPolicies (map snd ps)))
+  let nt = admissionNames adm
+      ps = declarations (envOf s) KPrincipal
+      scopeNodes = \p => let (at, d) = principalNode adm p in
+                         map (\(j, x) => (p, (at ++ [AtKey "scopes", AtIndex j], x))) (numberedList d.scopes)
+      openNodes = \p => let (at, d) = principalNode adm p in
+                        map (\(j, x) => (p, (at ++ [AtKey "opens", AtIndex j], x))) (numberedList d.opens) in
+  andThen (gatherAll (checkPolicy s nt) (policyNodes adm)) $ \pols =>
+  andThen (gatherAll (\(p, n) => checkScope s nt p n) (concatMap scopeNodes ps)) $ \scs =>
+  andThen (gatherAll (\(p, n) => checkOpen s nt p n) (concatMap openNodes ps)) $ \ops =>
+  refused (twice s pols ++ twiceScoped s scs ++ concatMap (besideScope s scs) pols ++ concatMap (openBesideScope s scs) ops)
+    (Done (MkCheckedPolicies pols scs ops))
+
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Bindings

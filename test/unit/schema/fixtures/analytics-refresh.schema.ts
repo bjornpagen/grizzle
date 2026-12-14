@@ -25,7 +25,18 @@ export const refreshKeyOf = g
 	.params({ at: g.timestamp, member: g.str.any })
 	.rule((r, p) => r.project({ at: p.at, member: p.member }))
 
-export const DenWriter = g.principal("analyticsDen", Analytics, [], [refreshKeyOf], [], [], [])
+export const DenWriter = g.principal(
+	"analyticsDen",
+	Analytics,
+	[],
+	[refreshKeyOf],
+	[],
+	[],
+	[],
+	[],
+	[],
+	[]
+)
 
 /** Why a refresh stops (metis `REFRESH_STOPS`). */
 const Stop = den.values("gold-regenerating", "silver-loading", "gold-building")

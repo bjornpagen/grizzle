@@ -1,16 +1,15 @@
 ||| A principal's policies as typed authorization views (architecture 2.12; Rizvi et al., SIGMOD 2004). For each
-||| principal and relation, one grant per operation: Read `π_cols σ_rows R`, Insert the new image's rows, Update its
-||| columns with the old image's rows and the new image's, Delete the old image's. A relation with no grant of an
-||| operation is no access to it (`NoRead`, `NoInsert`, ...), one encoding: the map holds only relations a principal
-||| has some grant on.
+||| principal and base relation, one view of rows, every operation's: its declared policy, a scope rule's bindings, or an
+||| opened layer's every row. A policy states rows alone: which operations and attributes the principal's roles hold is
+||| derived from the programs its logins serve (their proved touches, Ddl.Access), so no grant is dead and none is
+||| missing. A relation no view reaches is no access (`NoRead`, `NoInsert`, ...), one encoding.
 |||
-||| The rows of a view are resolved here, once, from the policy's predicate into `(ViewRows r)`, so every consumer (the
-||| program proofs, Ddl.Access's printed policies) reads one value and none walks a predicate again. The subset this
-||| cut decides is deliberately small: every row (`all`), or a conjunction of `attribute = claims.field` equalities
-||| (`ClaimBound`) at a type whose equality pg_proc marks leakproof (AxLeakproofCatalog), the tenant and owner keys
-||| real schemas state. Any other predicate (another relation, a disjunction, an order comparison, a function) and a
-||| Read policy on a derived relation are refused NotImplemented at the policy's node: no view states rows this cut
-||| cannot reason about.
+||| The rows of a view are resolved here, once, into `(ViewRows r)`, so every consumer (the program proofs, Ddl.Access's
+||| printed policies) reads one value and none walks a predicate again. The subset this cut decides is deliberately
+||| small: every row (`all`), or a conjunction of `attribute = claims.field` equalities (`ClaimBound`) at a type whose
+||| equality pg_proc marks leakproof (AxLeakproofCatalog), each claim the value itself or, through a scope's mapping, the
+||| value its key gives. Any other predicate (another relation, a disjunction, an order comparison, a function) and a
+||| claim-bound policy on a derived relation are refused NotImplemented at the policy's node.
 module Grizzle.Access.Views
 
 import Grizzle.Base.Prelude
@@ -22,6 +21,7 @@ import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
+import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Check.Access
 import Grizzle.Check.Catalogue
@@ -130,7 +130,8 @@ claimEqs sel = concatMap one (conjuncts sel)
 -- ---------------------------------------------------------------------------------------------------------------
 -- Views
 
-||| One conjunct of a claim-bound view: the row's attribute (by name) equals the caller's claim, compared at `ty`.
+||| One conjunct of a claim-bound view: the row's attribute (by name) equals the caller's claim, compared at `ty`,
+||| through `via` (the claim itself, or the value a mapping relation gives for it).
 public export
 record ClaimBinding (0 r : Roster) where
   constructor MkClaimBinding
@@ -139,6 +140,7 @@ record ClaimBinding (0 r : Roster) where
   claim : (ClaimSpec r)
   ||| The folds applied to the claim, outermost first (none: the claim itself).
   folds : List ClaimFold
+  via : ClaimVia
 
 ||| The rows a view holds: every row, or those whose bound attributes equal the caller's claims.
 public export
@@ -146,82 +148,73 @@ data ViewRows : (0 r : Roster) -> Type where
   EveryRow : (ViewRows r)
   ClaimBound : NonEmpty (ClaimBinding r) -> (ViewRows r)
 
+||| What a principal reads of a relation. Its every attribute: a policy states rows alone.
 public export
 data ReadGrant : (0 r : Roster) -> Type where
   NoRead : (ReadGrant r)
-  ReadGranted : (cols : List String) -> (ViewRows r) -> (ReadGrant r)
-  ||| A derived relation's every row, its `cols` read through its body: admitted only where the principal's base grants
-  ||| already read everything the body reads (buildViews' `implied`), so it grants nothing of its own. Its SQL reads the
-  ||| body's base relations under their grants; it is no table's, so Ddl.Access prints no object for it.
-  ReadThroughBody : (cols : List String) -> (ReadGrant r)
+  ||| A base relation's rows its policy, scope rule or opened layer reaches.
+  ReadGranted : (ViewRows r) -> (ReadGrant r)
+  ||| A derived relation's every row, read through its body: admitted only where the principal's base grants already
+  ||| read everything the body reads (buildViews' `implied`), so it grants nothing of its own. Its SQL reads the body's
+  ||| base relations under their grants; it is no table's, so Ddl.Access prints no object for it.
+  ReadThroughBody : (ReadGrant r)
   ||| A derived relation's every row and every attribute, released to the principal (its declaration's `releases`), read
   ||| only through the reader owner's entry, which runs its body as the owner. It grants nothing of the base relations the
   ||| body reads, and no object of Ddl.Access's: what it declassifies is the derived relation's rows.
   ReadReleased : ReleaseKind -> (ReadGrant r)
-  ||| An imported relation's every row, its `cols` read through the principal's barrier view: granted by its publisher's
-  ||| offer, which the bundle check holds the principal to (Check.Published), so no policy of this installation grants
-  ||| it and Ddl.Access prints no object for it.
-  ReadThroughImport : (cols : List String) -> (ReadGrant r)
+  ||| An imported relation's every row, read through the principal's barrier view: granted by its publisher's offer,
+  ||| which the bundle check holds the principal to (Check.Published), so no policy of this installation grants it and
+  ||| Ddl.Access prints no object for it.
+  ReadThroughImport : (ReadGrant r)
 
 public export
 data InsertGrant : (0 r : Roster) -> Type where
   NoInsert : (InsertGrant r)
   InsertGranted : (ViewRows r) -> (InsertGrant r)
 
-||| An Update policy: the columns it may change, the old image's rows (USING) and the new image's (WITH CHECK), both
-||| stated (PostgreSQL's implicit WITH CHECK is never relied on).
-public export
-record UpdateView (0 r : Roster) where
-  constructor MkUpdateView
-  cols : List String
-  oldRows : (ViewRows r)
-  newRows : (ViewRows r)
-
+||| An update's rows: the old image's (USING) and the new image's (WITH CHECK) are both these rows (PostgreSQL's implicit
+||| WITH CHECK is never relied on).
 public export
 data UpdateGrant : (0 r : Roster) -> Type where
   NoUpdate : (UpdateGrant r)
-  UpdateGranted : (UpdateView r) -> (UpdateGrant r)
+  UpdateGranted : (ViewRows r) -> (UpdateGrant r)
 
 public export
 data DeleteGrant : (0 r : Roster) -> Type where
   NoDelete : (DeleteGrant r)
   DeleteGranted : (ViewRows r) -> (DeleteGrant r)
 
-||| Every operation's grant on one relation for one principal. Built here alone.
+||| What one principal reaches of one relation: a base relation's rows (every operation's: which operations its roles
+||| hold is the served programs' touches, Ddl.Access), a derived relation read through its body, or one released to it.
+||| Built here alone.
 export
-record RelationPolicy (0 r : Roster) where
-  constructor MkRelationPolicy
-  readGrantOf : (ReadGrant r)
-  insertGrantOf : (InsertGrant r)
-  updateGrantOf : (UpdateGrant r)
-  deleteGrantOf : (DeleteGrant r)
+data RelationPolicy : (0 r : Roster) -> Type where
+  BaseRows : ViewRows r -> RelationPolicy r
+  ThroughBody : RelationPolicy r
+  ReleasedTo : ReleaseKind -> RelationPolicy r
 
 ||| A relation policy's grants, read (the installation's authority DDL prints them: Ddl.Access).
 export
 policyRead : (RelationPolicy r) -> (ReadGrant r)
-policyRead = (.readGrantOf)
+policyRead (BaseRows rows) = ReadGranted rows
+policyRead ThroughBody = ReadThroughBody
+policyRead (ReleasedTo k) = ReadReleased k
 
+||| A base relation's rows, the one condition every operation's policy prints (none for a derived relation's read).
 export
-policyInsert : (RelationPolicy r) -> (InsertGrant r)
-policyInsert = (.insertGrantOf)
+policyRows : (RelationPolicy r) -> Lookup (ViewRows r)
+policyRows (BaseRows rows) = Found rows
+policyRows ThroughBody = Missing
+policyRows (ReleasedTo _) = Missing
 
-export
-policyUpdate : (RelationPolicy r) -> (UpdateGrant r)
-policyUpdate = (.updateGrantOf)
-
-export
-policyDelete : (RelationPolicy r) -> (DeleteGrant r)
-policyDelete = (.deleteGrantOf)
-
-||| One principal's views: its grants by relation (only relations it has some grant on). Built here alone.
+||| One principal's views: what it reaches by relation (only relations it reaches).
 export
 record PrincipalViews (0 r : Roster) where
   constructor MkPrincipalViews
   viewsPrincipal : DeclPath
   relations : TotalMap QualName (RelationPolicy r)
-  ||| The installation's imported relations, each with its attributes: every principal reads them through its own barrier
-  ||| view, never by a policy.
-  imports : TotalMap QualName (List String)
+  ||| The installation's imported relations: every principal reads them through its own barrier view, never by a policy.
+  imports : TotalMap QualName ()
 
 ||| Every declared principal's views, built only by `buildViews`.
 export
@@ -254,28 +247,26 @@ policyAt (MkViewsFor pv) rel = lookupMap rel pv.relations
 export
 readGrant : ViewsFor {r} views p -> QualName -> (ReadGrant r)
 readGrant v@(MkViewsFor pv) rel = case policyAt v rel of
-  Found rp => rp.readGrantOf
-  Missing => case lookupMap rel pv.imports of
-    Found cols => ReadThroughImport cols
-    Missing => NoRead
+  Found rp => policyRead rp
+  Missing => if memberMap rel pv.imports then ReadThroughImport else NoRead
 
 export
 insertGrant : ViewsFor {r} views p -> QualName -> (InsertGrant r)
 insertGrant v rel = case policyAt v rel of
-  Found rp => rp.insertGrantOf
-  Missing => NoInsert
+  Found (BaseRows rows) => InsertGranted rows
+  _ => NoInsert
 
 export
 updateGrant : ViewsFor {r} views p -> QualName -> (UpdateGrant r)
 updateGrant v rel = case policyAt v rel of
-  Found rp => rp.updateGrantOf
-  Missing => NoUpdate
+  Found (BaseRows rows) => UpdateGranted rows
+  _ => NoUpdate
 
 export
 deleteGrant : ViewsFor {r} views p -> QualName -> (DeleteGrant r)
 deleteGrant v rel = case policyAt v rel of
-  Found rp => rp.deleteGrantOf
-  Missing => NoDelete
+  Found (BaseRows rows) => DeleteGranted rows
+  _ => NoDelete
 
 ||| Every principal's released relations (each a ReadReleased grant): the reader surface's owner-run entries, each a
 ||| planned read of the derived relation's every row.
@@ -284,9 +275,8 @@ releasedReads : (PolicyViews r) -> List (DeclPath, QualName)
 releasedReads v = concatMap (\(p, pv) => concatMap (released p) (mapToList pv.relations)) (mapToList v.principals)
   where
     released : DeclPath -> (QualName, (RelationPolicy r)) -> List (DeclPath, QualName)
-    released p (q, rp) = case rp.readGrantOf of
-      ReadReleased _ => [(p, q)]
-      _ => []
+    released p (q, ReleasedTo _) = [(p, q)]
+    released _ _ = []
 
 isReleased : ReadGrant r -> Bool
 isReleased (ReadReleased _) = True
@@ -322,7 +312,7 @@ provedReleases views = gatherAll one (releasedReads views)
       ViewsFound v => mint p q v
       NoViews => Internal (MkIce InAccessViews (Missed (LookupDecl p)))
 
-||| Every declared principal with every relation it has a grant on (Ddl.Access prints its policies from these).
+||| Every declared principal with every relation it reaches (Ddl.Access prints its policies from these).
 export
 principalPolicies : (PolicyViews r) -> List (DeclPath, List (QualName, (RelationPolicy r)))
 principalPolicies v = map (\(p, pv) => (p, mapToList pv.relations)) (mapToList v.principals)
@@ -339,10 +329,14 @@ attributeAt [] _ = Missing
 attributeAt (a :: _) Z = Found a
 attributeAt (_ :: as) (S n) = attributeAt as n
 
-||| A policy's rows resolved into a view: `all`, or a predicate whose body reads no relation and whose selection is
-||| one or more claim equalities over the checked row (row 0 of its context) and nothing else.
+||| A policy's rows resolved into a view: `all`; a predicate whose body reads no relation and whose selection is one or
+||| more claim equalities over the checked row (row 0 of its context) and nothing else; or a scope rule's bindings.
 resolveRows : {h : (Heading r)} -> JsonPath -> PolicyRows {r} h -> Outcome (ViewRows r)
 resolveRows _ AllRows = Done EveryRow
+resolveRows _ (RowsScoped (MkNonEmpty b bs)) = Done (ClaimBound (MkNonEmpty (scoped b) (map scoped bs)))
+  where
+    scoped : ScopeBinding r -> ClaimBinding r
+    scoped x = MkClaimBinding x.attribute x.ty x.claim [] x.via
 resolveRows {h = row} at (RowsWhere (MkRowPred _ body)) = case body of
   Join _ AtomsNil sel _ _ _ => case conjuncts sel of
     [] => notYet at PolicyOutsideClaimEqualities
@@ -354,87 +348,51 @@ resolveRows {h = row} at (RowsWhere (MkRowPred _ body)) = case body of
       NotClaimEq => notYet at PolicyOutsideClaimEqualities
       StatesClaimEq q => if q.eqRow /= 0 then notYet at PolicyOutsideClaimEqualities else
         case attributeAt (attributes row) q.eqCol of
-          Found a => Done (MkClaimBinding (attributeName a) q.eqTy q.eqClaim q.eqFolds)
+          Found a => Done (MkClaimBinding (attributeName a) q.eqTy q.eqClaim q.eqFolds ViaClaim)
           Missing => Internal (MkIce InAccessViews (PastItsEnd MColumn (SubjectNode at)))
-
-||| One policy's arm resolved into the grant it adds.
-data Arm : (0 r : Roster) -> Type where
-  ArmRead : (ReadGrant r) -> (Arm r)
-  ArmInsert : (ViewRows r) -> (Arm r)
-  ArmUpdate : (UpdateView r) -> (Arm r)
-  ArmDelete : (ViewRows r) -> (Arm r)
-
-resolveArm : {h : (Heading r)} -> JsonPath -> PolicyArm {r} h -> Outcome (Arm r)
-resolveArm at (ReadArm cs r) = mapOutcome (ArmRead . ReadGranted cs) (resolveRows at r)
-resolveArm at (InsertArm r) = mapOutcome ArmInsert (resolveRows at r)
-resolveArm at (UpdateArm cs o n) = mapOutcome (\(o', n') => ArmUpdate (MkUpdateView cs o' n')) (both (resolveRows at o) (resolveRows at n))
-resolveArm at (DeleteArm r) = mapOutcome ArmDelete (resolveRows at r)
-
-noGrants : (RelationPolicy r)
-noGrants = MkRelationPolicy NoRead NoInsert NoUpdate NoDelete
 
 twice : Outcome a
 twice = Internal (MkIce InAccessViews (TwoWhereOne TwicePolicy WholeInstallation))
 
-||| Adds one arm. Two arms of one operation are the checker's bug (Check.Access refuses them as DeclaredTwice), an
-||| ICE: never silently overwritten.
-withArm : (Arm r) -> (RelationPolicy r) -> Outcome (RelationPolicy r)
-withArm (ArmRead g) rp = case rp.readGrantOf of
-  NoRead => Done ({ readGrantOf := g } rp)
-  _ => twice
-withArm (ArmInsert r) rp = case rp.insertGrantOf of
-  NoInsert => Done ({ insertGrantOf := InsertGranted r } rp)
-  InsertGranted _ => twice
-withArm (ArmUpdate u) rp = case rp.updateGrantOf of
-  NoUpdate => Done ({ updateGrantOf := UpdateGranted u } rp)
-  UpdateGranted _ => twice
-withArm (ArmDelete r) rp = case rp.deleteGrantOf of
-  NoDelete => Done ({ deleteGrantOf := DeleteGranted r } rp)
-  DeleteGranted _ => twice
-
-isReadArm : PolicyArm {r} h -> Bool
-isReadArm (ReadArm _ _) = True
-isReadArm _ = False
-
--- A resolved policy: a grant to file at once, or a Read of a derived relation, filed only once the base grants imply it.
+-- A resolved policy: a base relation's rows to file at once, or a read of a derived relation, filed only once the base
+-- grants imply it.
 data Resolved : (0 r : Roster) -> Type where
-  BaseArm : (DeclPath, QualName, Arm r) -> Resolved r
-  DerivedRead : DeclPath -> QualName -> JsonPath -> Arm r -> Resolved r
+  BaseArm : (DeclPath, QualName, RelationPolicy r) -> Resolved r
+  DerivedRead : DeclPath -> QualName -> JsonPath -> Resolved r
 
-||| One built policy resolved. A Read policy on a derived relation reads every row of it (a claim-bound one is not in
-||| this cut: its rows are the body's, which no claim of the derived relation's names); it waits for the base grants.
+||| One built policy resolved. A policy on a derived relation reads every row of it (a claim-bound one is not in this
+||| cut: its rows are the body's, which no claim of the derived relation's names); it waits for the base grants.
 resolvePolicy : TotalMap QualName () -> BuiltPolicy r -> Outcome (Resolved r)
 resolvePolicy derived bp =
-  if andB (isReadArm bp.arm) (memberMap bp.policyRelation derived)
-    then andThen (resolveArm bp.policyAt bp.arm) (\a => case a of
-      ArmRead (ReadGranted cs EveryRow) => Done (DerivedRead bp.principal bp.policyRelation bp.policyAt (ArmRead (ReadThroughBody cs)))
-      _ => notYet bp.policyAt ClaimBoundReadPolicyOnDerived)
-    else mapOutcome (\a => BaseArm (bp.principal, bp.policyRelation, a)) (resolveArm bp.policyAt bp.arm)
+  if memberMap bp.policyRelation derived
+    then andThen (resolveRows bp.policyAt bp.rows) (\rows => case rows of
+      EveryRow => Done (DerivedRead bp.principal bp.policyRelation bp.policyAt)
+      ClaimBound _ => notYet bp.policyAt ClaimBoundReadPolicyOnDerived)
+    else mapOutcome (\rows => BaseArm (bp.principal, bp.policyRelation, BaseRows rows)) (resolveRows bp.policyAt bp.rows)
 
-file : TotalMap DeclPath (PrincipalViews r) -> (DeclPath, QualName, (Arm r)) -> Outcome (TotalMap DeclPath (PrincipalViews r))
-file m (p, rel, arm) = case lookupMap p m of
+||| Files one relation's policy. Two for one relation are the checker's bug (Check.Access refuses them as DeclaredTwice
+||| or BesideScope, and an opened layer files only what nothing else reaches), an ICE: never silently overwritten.
+file : TotalMap DeclPath (PrincipalViews r) -> (DeclPath, QualName, RelationPolicy r) -> Outcome (TotalMap DeclPath (PrincipalViews r))
+file m (p, rel, rp) = case lookupMap p m of
   Missing => Internal (MkIce InAccessViews (Missed (LookupDecl p)))
-  Found pv =>
-    let rp = case lookupMap rel pv.relations of
-               Found x => x
-               Missing => noGrants in
-    mapOutcome (\rp' => insertMap p ({ relations $= insertMap rel rp' } pv) m) (withArm arm rp)
+  Found pv => case lookupMap rel pv.relations of
+    Found _ => twice
+    Missing => Done (insertMap p ({ relations $= insertMap rel rp } pv) m)
 
-fileAll : TotalMap DeclPath (PrincipalViews r) -> List (DeclPath, QualName, (Arm r)) -> Outcome (TotalMap DeclPath (PrincipalViews r))
+fileAll : TotalMap DeclPath (PrincipalViews r) -> List (DeclPath, QualName, RelationPolicy r) -> Outcome (TotalMap DeclPath (PrincipalViews r))
 fileAll m [] = Done m
 fileAll m (x :: xs) = andThen (file m x) (\m' => fileAll m' xs)
 
-||| Every declared principal's views, from the logical set itself (its policies and its derived relations, never a
-||| caller's lists), every policy refusal gathered. One pass over the policies, each filed under its principal:
-||| O(P log R + R log R) for P policies over R principals and relations.
+||| Every declared principal's views, from the logical set itself (its policies, scope rules, opened layers and derived
+||| relations, never a caller's lists), every policy refusal gathered. One pass over the policies, each filed under its
+||| principal: O(P log R + R log R) for P policies over R principals and relations.
 export
 buildViews : (ls : LogicalSet) -> (implied : DeclPath -> (QualName -> ReadGrant (SetRoster ls)) -> QualName -> JsonPath -> Outcome ())
           -> Outcome (PolicyViews (SetRoster ls))
 buildViews ls implied =
   let derived = mapFromList (map (\r => (relationName r, ())) (derivedRelations ls))
       imports = mapFromList (concatMap (\r => case definition (schemaOf ls) r of
-                  ImportedFrom _ => [(declName (envOf (schemaOf ls)) r,
-                                      map (\c => userNameText (columnName (schemaOf ls) c)) (neToList (columns (schemaOf ls) r)))]
+                  ImportedFrom _ => [(declName (envOf (schemaOf ls)) r, ())]
                   _ => []) (declarations (envOf (schemaOf ls)) KRelation))
       empty = mapFromList (map (\d => (declPath (envOf (schemaOf ls)) d, MkPrincipalViews (declPath (envOf (schemaOf ls)) d) emptyMap imports))
                                (declarations (envOf (schemaOf ls)) KPrincipal)) in
@@ -444,51 +402,43 @@ buildViews ls implied =
   andThen (gatherAll (released read) releases) $ \rels =>
   mapOutcome MkPolicyViews (fileAll read rels)
   where
-    base : Resolved (SetRoster ls) -> List (DeclPath, QualName, (Arm (SetRoster ls)))
+    base : Resolved (SetRoster ls) -> List (DeclPath, QualName, RelationPolicy (SetRoster ls))
     base (BaseArm a) = [a]
-    base (DerivedRead _ _ _ _) = []
-    derivedRead : Resolved (SetRoster ls) -> List (DeclPath, QualName, JsonPath, (Arm (SetRoster ls)))
+    base (DerivedRead _ _ _) = []
+    derivedRead : Resolved (SetRoster ls) -> List (DeclPath, QualName, JsonPath)
     derivedRead (BaseArm _) = []
-    derivedRead (DerivedRead p q at arm) = [(p, q, at, arm)]
-    -- a derived relation's Read, filed where the principal's base grants read everything its body reads
+    derivedRead (DerivedRead p q at) = [(p, q, at)]
     releases : List (DeclPath, JsonPath, QualName, ReleaseKind)
     releases = let s = schemaOf ls in
       concatMap (\d => map (\(r, k) => (declPath (envOf s) d, declAt (envOf s) d, declName (envOf s) r, k)) (principalReleases s d))
                 (declarations (envOf s) KPrincipal)
     refuseRelease : DeclPath -> JsonPath -> QualName -> ReleaseFault -> Outcome a
     refuseRelease p at q f = Refused (MkNonEmpty (MkRefusal (InDescription at) (ReleaseRefused p q f)) [])
-    -- the relations a principal writes (an insert, update or delete grant on it)
-    writtenBy : TotalMap DeclPath (PrincipalViews (SetRoster ls)) -> DeclPath -> List QualName
-    writtenBy vs p = case lookupMap p vs of
-      Found pv => map fst (filter (\(_, rp) => writes rp) (mapToList pv.relations))
-      Missing => []
-      where
-        writes : (RelationPolicy (SetRoster ls)) -> Bool
-        writes rp = case (rp.insertGrantOf, rp.updateGrantOf, rp.deleteGrantOf) of
-          (NoInsert, NoUpdate, NoDelete) => False
-          _ => True
+    -- the relations the write programs a principal serves change
+    writtenBy : DeclPath -> List QualName
+    writtenBy p = concatMap (\sp => case sp.servedProgram of
+                    WriteLogical w => if elem p sp.servedBy then map (\c => relRefName (target c)) (writeChanges w) else []
+                    ReadLogical _ => []) (servedPrograms ls)
     -- a principal's release of a derived relation, filed as its every-row read: a base relation is never released; a
     -- relation the principal's policy already reads is read by that policy (a release beside it is refused); a guarded
-    -- release holds only where the principal writes nothing the body reads (the WriteProbeGuard)
-    released : TotalMap DeclPath (PrincipalViews (SetRoster ls)) -> (DeclPath, JsonPath, QualName, ReleaseKind) -> Outcome (DeclPath, QualName, (Arm (SetRoster ls)))
+    -- release holds only where the principal's programs write nothing the body reads (the WriteProbeGuard)
+    released : TotalMap DeclPath (PrincipalViews (SetRoster ls)) -> (DeclPath, JsonPath, QualName, ReleaseKind) -> Outcome (DeclPath, QualName, RelationPolicy (SetRoster ls))
     released vs (p, at, q, k) = case findFirst (\r => relationName r == q) (derivedRelations ls) of
       Missing => refuseRelease p at q ReleaseOfBase
       Found r =>
-        let filed = Done (p, q, ArmRead (ReadReleased k))
+        let filed = Done (p, q, ReleasedTo k)
             guarded = case k of
               ReleaseInteractive => filed
               ReleaseGuarded => case relDefinition r of
                 Intensional body =>
                   let reads = map fst (readsOf (definitionsOf ls) body) in
-                  case findFirst (\w => elem w reads) (writtenBy vs p) of
+                  case findFirst (\w => elem w reads) (writtenBy p) of
                     Found w => refuseRelease p at q (GuardedReleaseWrites w)
                     Missing => filed
                 Extensional _ _ => Internal (MkIce InAccessViews (Missed (LookupDecl (MkDeclPath DeclRelation q)))) in
         case lookupMap p vs of
           Found pv => case lookupMap q pv.relations of
-            Found rp => case rp.readGrantOf of
-              NoRead => guarded
-              _ => refuseRelease p at q ReleaseBesidePolicy
+            Found _ => refuseRelease p at q ReleaseBesidePolicy
             Missing => guarded
           Missing => guarded
     -- The derived relations, each after every derived relation its body reads directly (a stratified set has this
@@ -513,29 +463,28 @@ buildViews ls implied =
     grantsOf : TotalMap DeclPath (PrincipalViews (SetRoster ls)) -> DeclPath -> QualName -> ReadGrant (SetRoster ls)
     grantsOf vs p r = case lookupMap p vs of
       Found pv => case lookupMap r pv.relations of
-        Found rp => rp.readGrantOf
+        Found rp => policyRead rp
         Missing => NoRead
       Missing => NoRead
     releasedBy : DeclPath -> QualName -> Bool
     releasedBy p q = any (\(p', _, q', _) => p' == p && q' == q) releases
     -- One derived relation's reads, for every principal, under the grants filed so far (its body's derived reads are
-    -- filed first, by `ordered`): a declared Read is filed where its body reads within the principal's grants and
-    -- refused otherwise; an undeclared one is the same read, proved the same way, so it is filed (every attribute,
-    -- through the body, granting nothing the base grants do not) wherever that proof holds, and is no grant where it
-    -- does not: a program reading it is then refused GZ0702. A released relation is read by its release alone.
-    throughOne : List (DeclPath, QualName, JsonPath, Arm (SetRoster ls)) -> TotalMap DeclPath (PrincipalViews (SetRoster ls))
-              -> RelationIR (schemaOf ls) -> Outcome (List (DeclPath, QualName, Arm (SetRoster ls)))
+    -- filed first, by `ordered`): a declared read is filed where its body reads within the principal's grants and
+    -- refused otherwise; an undeclared one is the same read, proved the same way, so it is filed (through the body,
+    -- granting nothing the base grants do not) wherever that proof holds, and is no grant where it does not: a program
+    -- reading it is then refused GZ0702. A released relation is read by its release alone.
+    throughOne : List (DeclPath, QualName, JsonPath) -> TotalMap DeclPath (PrincipalViews (SetRoster ls))
+              -> RelationIR (schemaOf ls) -> Outcome (List (DeclPath, QualName, RelationPolicy (SetRoster ls)))
     throughOne declared vs r =
       let q = relationName r
-          at = declAt (envOf (schemaOf ls)) r.relDecl
-          every = map (attrNameText . attributeName) (attributes (relationHeading r)) in
-      mapOutcome concat (gatherAll (\p => case findFirst (\(p', q', _, _) => p' == p && q' == q) declared of
-        Found (_, _, dat, arm) => mapOutcome (const [(p, q, arm)]) (implied p (grantsOf vs p) q dat)
+          at = declAt (envOf (schemaOf ls)) r.relDecl in
+      mapOutcome concat (gatherAll (\p => case findFirst (\(p', q', _) => p' == p && q' == q) declared of
+        Found (_, _, dat) => mapOutcome (const [(p, q, ThroughBody)]) (implied p (grantsOf vs p) q dat)
         Missing => if releasedBy p q then Done [] else case implied p (grantsOf vs p) q at of
-          Done () => Done [(p, q, ArmRead (ReadThroughBody every))]
+          Done () => Done [(p, q, ThroughBody)]
           Refused _ => Done []
           Internal ice => Internal ice) (map fst (mapToList vs)))
-    throughBodies : List (DeclPath, QualName, JsonPath, Arm (SetRoster ls)) -> TotalMap DeclPath (PrincipalViews (SetRoster ls))
+    throughBodies : List (DeclPath, QualName, JsonPath) -> TotalMap DeclPath (PrincipalViews (SetRoster ls))
                  -> List (RelationIR (schemaOf ls)) -> Outcome (TotalMap DeclPath (PrincipalViews (SetRoster ls)))
     throughBodies _ vs [] = Done vs
     throughBodies declared vs (r :: rest) =

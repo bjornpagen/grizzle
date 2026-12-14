@@ -101,22 +101,9 @@ export const filters_app_reader = g.principal(
 	[...reads],
 	[filterRowsWrite],
 	[],
+	[],
+	[g.policy(DocumentOwner, g.allTuples), g.policy(LiveEntry, g.allTuples)],
+	[],
 	[]
 )
-export const readerPolicies = [
-	g.readPolicy(
-		filters_app_reader,
-		DocumentOwner,
-		(d) => [d.identifier, d.owner, d.seq],
-		g.allTuples
-	),
-	g.readPolicy(
-		filters_app_reader,
-		LiveEntry,
-		(e) => [e.hasOwner, e.identifier, e.ownerSeq],
-		g.allTuples
-	),
-	g.insertPolicy(filters_app_reader, DocumentOwner, g.allTuples),
-	g.insertPolicy(filters_app_reader, LiveEntry, g.allTuples)
-] as const
 export const filters_app = g.loginRole("filters_app", FilterReads, [filters_app_reader], 8, 10_000)

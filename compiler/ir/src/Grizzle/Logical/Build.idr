@@ -24,6 +24,7 @@ import Grizzle.Check.Program
 import Grizzle.Check.Access
 import Grizzle.Analysis.Storage
 import Grizzle.Logical.Expr
+import Grizzle.Logical.Claim
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Logical.Program
@@ -84,49 +85,116 @@ indexed = go Z
 -- Policies and relations
 ------------------------------------------------------------------------------------------------------------------------
 
-||| The rows of a relation of heading `h` a policy admits: every row, or those its predicate over `h` holds of.
+||| How a bound attribute's value is reached from its claim: the claim is the value, or a mapping relation gives it, the
+||| target of the one row whose source (its whole key) equals the claim.
+public export
+data ClaimVia : Type where
+  ViaClaim : ClaimVia
+  ViaMapping : (mapping : QualName) -> (source : AttrName) -> (target : AttrName) -> ClaimVia
+
+export
+Eq ClaimVia where
+  ViaClaim == ViaClaim = True
+  ViaMapping m s t == ViaMapping m' s' t' = m == m' && s == s' && t == t'
+  _ == _ = False
+
+||| One binding of a scope rule: the attribute (by name) of type `ty` equals the claim, through `via`.
+public export
+record ScopeBinding (0 r : Roster) where
+  constructor MkScopeBinding
+  attribute : AttrName
+  ty : ScalarTy r
+  claim : ClaimSpec r
+  via : ClaimVia
+
+||| The rows of a relation of heading `h` a policy reaches: every row, those its predicate over `h` holds of, or those
+||| whose every scope binding holds.
 public export
 data PolicyRows : (Heading r) -> Type where
   AllRows : PolicyRows {r} h
   RowsWhere : RowPred {r} h -> PolicyRows h
+  RowsScoped : NonEmpty (ScopeBinding r) -> PolicyRows {r} h
 
+||| Where a built policy comes from: a declared policy (at its node, refused there when dead), a scope rule of the
+||| principal, or a layer it opens.
 public export
-data PolicyArm : (Heading r) -> Type where
-  ReadArm : (cols : List String) -> PolicyRows {r} h -> PolicyArm h
-  InsertArm : PolicyRows {r} h -> PolicyArm h
-  UpdateArm : (cols : List String) -> (usingRows : PolicyRows {r} h) -> (checkRows : PolicyRows h) -> PolicyArm h
-  DeleteArm : PolicyRows {r} h -> PolicyArm h
+data PolicyOrigin = FromPolicy | FromScope | FromOpen
 
-||| One policy: a principal's authorization view of one relation (its heading's) for one operation.
+export
+Eq PolicyOrigin where
+  FromPolicy == FromPolicy = True
+  FromScope == FromScope = True
+  FromOpen == FromOpen = True
+  _ == _ = False
+
+||| One policy: the rows of one relation (its heading's) a principal reaches, for every operation its programs make.
 public export
 record BuiltPolicy (0 r : Roster) where
   constructor MkBuiltPolicy
   principal : DeclPath
   policyRelation : QualName
   policyHeading : (Heading r)
-  arm : PolicyArm {r} policyHeading
+  rows : PolicyRows {r} policyHeading
   policyAt : JsonPath
+  origin : PolicyOrigin
 
-||| One checked policy as the builder lowers it: its principal, relation and operation from its indices, its rows'
-||| predicates typed over the relation's heading at their own nodes, its columns by name from their slots.
+||| One checked policy as the builder lowers it: its principal and relation from its indices, its rows' predicate typed
+||| over the relation's heading at its own node.
 buildPolicy : (s : CheckedSchema) -> NameTable (envOf s) -> SomePolicy s -> Outcome (BuiltPolicy (rosterOf (envOf s)))
 buildPolicy s nt p =
   let h = heading (envOf s) p.relation
-      at = declAt (envOf s) p.principal
       rows : CheckedRows s p.principal p.relation -> Outcome (PolicyRows {r = rosterOf (envOf s)} h)
       rows cr = case rowsView cr of
         AllOf => Done AllRows
         -- typed reading exactly the claims its admission resolved, each p's own
         Restricted w pr hs => mapOutcome RowsWhere
-          (buildRowPred (withClaims (heldTermClaims s hs) (declEnv s nt RowRule (declName (envOf s) p.principal).schema w)) h pr)
-      names : NonEmpty (Column s p.relation) -> List String
-      names cs = map (userNameText . columnName s) (neToList cs)
-      armOf : PolicyRule s p.principal p.relation o -> Outcome (PolicyArm {r = rosterOf (envOf s)} h)
-      armOf (ReadRule cs u) = mapOutcome (ReadArm (names cs)) (rows u)
-      armOf (InsertRule c) = mapOutcome InsertArm (rows c)
-      armOf (UpdateRule cs u c) = andThen (rows u) (\u' => mapOutcome (UpdateArm (names (neMap callerColumn cs)) u') (rows c))
-      armOf (DeleteRule u) = mapOutcome DeleteArm (rows u) in
-  mapOutcome (\a => MkBuiltPolicy (declPath (envOf s) p.principal) (declName (envOf s) p.relation) h a at) (armOf (policyRule p.policy))
+          (buildRowPred (withClaims (heldTermClaims s hs) (declEnv s nt RowRule (declName (envOf s) p.principal).schema w)) h pr) in
+  mapOutcome (\rs => MkBuiltPolicy (declPath (envOf s) p.principal) (declName (envOf s) p.relation) h rs (policyAt p.policy) FromPolicy)
+    (rows (policyRows p.policy))
+
+-- Whether a relation is a base relation of this installation (written rows: neither derived nor imported).
+isBase : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Bool
+isBase s r = case definition s r of
+  BaseInsertOnly _ => True
+  BaseMutable _ _ => True
+  DerivedBody _ => False
+  ImportedFrom _ => False
+
+||| A scope rule's policies: every base relation holding an attribute of its refinement, each such attribute bound to the
+||| claim (through the mapping); the mapping relation itself is reached by its source, bound to the claim.
+scopePolicies : (s : CheckedSchema) -> SomeScope s -> List (BuiltPolicy (rosterOf (envOf s)))
+scopePolicies s (MkSomeScope p sc) = concatMap one (filter (isBase s) (declarations (envOf s) KRelation))
+  where
+    spec : ClaimSpec (rosterOf (envOf s))
+    spec = heldSpec s (scopeClaim sc)
+    attr : {0 r : Decl (envOf s) KRelation} -> Column s r -> AttrName
+    attr c = Authored (columnName s c)
+    bind : {0 r : Decl (envOf s) KRelation} -> ClaimVia -> Column s r -> ScopeBinding (rosterOf (envOf s))
+    bind v c = MkScopeBinding (attr c) (columnType s c) spec v
+    via : ClaimVia
+    via = case scopeThrough sc of
+      ClaimDirect => ViaClaim
+      MappedBy m src tgt _ => ViaMapping (declName (envOf s) m) (attr src) (attr tgt)
+    bindings : (r : Decl (envOf s) KRelation) -> List (ScopeBinding (rosterOf (envOf s)))
+    bindings r = case scopeThrough sc of
+      MappedBy m src _ _ => case decEqDecl m r of
+        Yes Refl => [bind ViaClaim src]
+        No _ => map (bind via) (columnsOfRefinement s (scopeRefinement sc) r)
+      ClaimDirect => map (bind via) (columnsOfRefinement s (scopeRefinement sc) r)
+    one : Decl (envOf s) KRelation -> List (BuiltPolicy (rosterOf (envOf s)))
+    one r = case bindings r of
+      [] => []
+      (b :: bs) => [MkBuiltPolicy (declPath (envOf s) p) (declName (envOf s) r) (heading (envOf s) r) (RowsScoped (MkNonEmpty b bs)) (scopeAt sc) FromScope]
+
+||| An opened layer's policies: every base relation of the layer no policy or scope rule of the principal reaches, at
+||| every row (a scoped relation in an opened layer is refused by the check, so none is here).
+openPolicies : (s : CheckedSchema) -> List (BuiltPolicy (rosterOf (envOf s))) -> Opened s -> List (BuiltPolicy (rosterOf (envOf s)))
+openPolicies s covered o =
+  map (\r => MkBuiltPolicy (declPath (envOf s) o.principal) (declName (envOf s) r) (heading (envOf s) r) AllRows o.at FromOpen)
+      (filter (\r => isBase s r && (declName (envOf s) r).schema == MkSchemaName o.layer && not (reached r)) (declarations (envOf s) KRelation))
+  where
+    reached : Decl (envOf s) KRelation -> Bool
+    reached r = any (\b => b.principal == declPath (envOf s) o.principal && b.policyRelation == declName (envOf s) r) covered
 
 ||| A relation's definition: written rows (its write mode), or a query over other relations.
 public export
@@ -397,7 +465,9 @@ buildLogical : (s : CheckedSchema) -> Admission s -> List (RelationIR s) -> Stor
 buildLogical s adm rels sp pol progs cb =
   let serving = servingOf s
       nt = admissionNames adm in
-    andThen (gatherAll (buildPolicy s nt) (policies pol)) (\ps =>
+    andThen (mapOutcome (\declared => let ruled = declared ++ concatMap (scopePolicies s) (scopeRules pol) in
+                             ruled ++ concatMap (openPolicies s ruled) (openedLayers pol))
+               (gatherAll (buildPolicy s nt) (policies pol))) (\ps =>
       andThen (gatherAll (\r => mapOutcome (\gs => (declPath (envOf s) r, gs)) (releasedGatesOf s nt r)) released) (\rg =>
       mapOutcome (\sides => MkLogicalSet s pol progs cb rels (programs serving) ps sides (mapFromList rg) sp)
         (buildInclusionSides s (setWiseOf s))))

@@ -43,7 +43,8 @@ import Grizzle.Access.Terms
 public export
 data Touch : Type where
   TouchRead : QualName -> (cols : List String) -> Touch
-  TouchInsert : QualName -> Touch
+  ||| An insert of rows of the relation: every attribute of its heading (its statement names the row whole).
+  TouchInsert : QualName -> (cols : List String) -> Touch
   TouchUpdate : QualName -> (cols : List String) -> Touch
   TouchDelete : QualName -> Touch
 
@@ -96,43 +97,33 @@ readsWithin _ s v ir = mapOutcome (\r => ReadsProved MkReadsWithin (reportOf r))
 -- ---------------------------------------------------------------------------------------------------------------
 -- Changes
 
-||| The stored rows a keyed change reaches read in full (the row its key reaches, every attribute): a Read grant of every
-||| attribute whose rows hold them, each binding of a claim-bound grant pinned by `reached` (the pins every reached row
-||| holds, Access.Terms.keyPins), so whether a row stands at the key, and what it holds, is a fact of the view.
-readsWhole : Site -> ViewsFor {r} vs p -> QualName -> List String -> List (Pin r) -> Outcome ()
-readsWhole s v rel heading reached = case readGrant v rel of
+||| The stored rows a keyed change reaches read in full (the row its key reaches, every attribute): a Read grant whose
+||| rows hold them, each binding of a claim-bound grant pinned by `reached` (the pins every reached row holds,
+||| Access.Terms.keyPins), so whether a row stands at the key, and what it holds, is a fact of the view.
+readsWhole : Site -> ViewsFor {r} vs p -> QualName -> List (Pin r) -> Outcome ()
+readsWhole s v rel reached = case readGrant v rel of
   NoRead => refuse s (NoReadPolicy rel)
-  ReadGranted cols rows =>
-    let visible = cols ++ boundAttributes rows in
-    case (missingFrom heading visible, map bindingText (unpinned reached rows)) of
-      ([], []) => Done ()
-      (a :: as, []) => refuse s (ReadOutsideView rel (MissingAttributes (MkNonEmpty a as)) 0)
-      ([], c :: cs) => refuse s (ReadOutsideView rel (MissingConditions (MkNonEmpty c cs)) 0)
-      (a :: as, c :: cs) => refuse s (ReadOutsideView rel (MissingAttributesAndConditions (MkNonEmpty a as) (MkNonEmpty c cs)) 0)
-  ReadThroughBody cols => case missingFrom heading cols of
+  ReadGranted rows => case map bindingText (unpinned reached rows) of
     [] => Done ()
-    (a :: as) => refuse s (ReadOutsideView rel (MissingAttributes (MkNonEmpty a as)) 0)
+    (c :: cs) => refuse s (ReadOutsideView rel (MissingConditions (MkNonEmpty c cs)) 0)
+  ReadThroughBody => Done ()
   -- a write never reads a released relation: the release is the reader owner's entry alone
   ReadReleased _ => refuse s (NoReadPolicy rel)
   -- a write runs as its writer role, which reads no barrier view: an import is read by programs alone
-  ReadThroughImport _ => refuse s (NoReadPolicy rel)
+  ReadThroughImport => refuse s (NoReadPolicy rel)
 
-||| Columns of a relation a write's statements read, within the principal's read grant: the write function runs them as
-||| the principal's writer role, whose SELECT is exactly that grant (Ddl.Access), so a column outside it is refused here,
-||| never granted. The rows are the grant's and the key's: Access.ErrorChannel proves a probe's holder rows in view.
-readsColumns : Site -> ViewsFor {r} vs p -> QualName -> List String -> Outcome ()
-readsColumns s v rel cols = case readGrant v rel of
+||| A relation a write's statements read: one the principal reaches. The write function runs them as the principal's
+||| writer role, whose SELECT is exactly the columns its programs read (Ddl.Access, from these touches). The rows are
+||| the view's and the key's: Access.ErrorChannel proves a probe's holder rows in view.
+readsColumns : Site -> ViewsFor {r} vs p -> QualName -> Outcome ()
+readsColumns s v rel = case readGrant v rel of
   NoRead => refuse s (NoReadPolicy rel)
-  ReadGranted granted _ => case missingFrom cols granted of
-    [] => Done ()
-    (a :: as) => refuse s (ReadOutsideView rel (MissingAttributes (MkNonEmpty a as)) 0)
-  ReadThroughBody granted => case missingFrom cols granted of
-    [] => Done ()
-    (a :: as) => refuse s (ReadOutsideView rel (MissingAttributes (MkNonEmpty a as)) 0)
+  ReadGranted _ => Done ()
+  ReadThroughBody => Done ()
   -- a write never reads a released relation: the release is the reader owner's entry alone
   ReadReleased _ => refuse s (NoReadPolicy rel)
   -- a write runs as its writer role, which reads no barrier view: an import is read by programs alone
-  ReadThroughImport _ => refuse s (NoReadPolicy rel)
+  ReadThroughImport => refuse s (NoReadPolicy rel)
 
 ||| What an insert's statements read beside the rows it writes (Plan.Catalogue): its relation whole (ON CONFLICT on its
 ||| key, and the replay probe comparing the stored row of a submitted key), and each parent's columns a probe of an
@@ -141,7 +132,7 @@ readsColumns s v rel cols = case readGrant v rel of
 insertReads : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> ViewsFor vs p -> Decl (envOf cs) KRelation -> List String -> Outcome (List Touch)
 insertReads s cs v r heading =
   let reads = (declName (envOf cs) r, heading) :: concatMap parentReads (inclusionsOut cs r) in
-  mapOutcome (const (map (\(q, cols) => TouchRead q cols) reads)) (allOf (map (\(q, cols) => readsColumns s v q cols) reads))
+  mapOutcome (const (map (\(q, cols) => TouchRead q cols) reads)) (allOf (map (\(q, _) => readsColumns s v q) reads))
   where
     selectionReads : SideFilter -> List String
     selectionReads EveryRowOf = []
@@ -163,18 +154,15 @@ insertWithin s v rel pins = case insertGrant v rel of
   NoInsert => refuse s (NoWritePolicy rel WriteInsert)
   InsertGranted rows => imageWithin s rel InsertedRow pins rows
 
-||| An update's (or a put's replacement's) columns among the Update grant's, its old image (the stored row its key
-||| reaches, holding `reached`) in the grant's old rows and its new image (holding `written`) in its new rows. A bound
-||| attribute the key does not pin leaves the old image unproved: refused at compile, never filtered at run time.
-updateWithin : Site -> ViewsFor {r} vs p -> QualName -> List String -> (reached : List (Pin r)) -> (written : List (Pin r)) -> Outcome ()
-updateWithin s v rel set reached written = case updateGrant v rel of
+||| An update (or a put's replacement), its old image (the stored row its key reaches, holding `reached`) and its new
+||| image (holding `written`) both in the view's rows. A bound attribute the key does not pin leaves the old image
+||| unproved: refused at compile, never filtered at run time.
+updateWithin : Site -> ViewsFor {r} vs p -> QualName -> (reached : List (Pin r)) -> (written : List (Pin r)) -> Outcome ()
+updateWithin s v rel reached written = case updateGrant v rel of
   NoUpdate => refuse s (NoWritePolicy rel WriteUpdate)
-  UpdateGranted (MkUpdateView cols old new) =>
-    allOf [ case missingFrom set cols of
-              [] => Done ()
-              (a :: as) => refuse s (AttributesOutside rel UpdateAttributes (MkNonEmpty a as))
-          , imageWithin s rel (UpdatedRow OldImage) reached old
-          , imageWithin s rel (UpdatedRow NewImage) written new ]
+  UpdateGranted rows =>
+    allOf [ imageWithin s rel (UpdatedRow OldImage) reached rows
+          , imageWithin s rel (UpdatedRow NewImage) written rows ]
 
 ||| A delete's old image (the stored rows its key reaches, holding `reached`) in the Delete grant's rows.
 deleteWithin : Site -> ViewsFor {r} vs p -> QualName -> (reached : List (Pin r)) -> Outcome ()
@@ -224,18 +212,19 @@ changeWithin s cs v c = case relationNamed cs rel of
     rel : QualName
     rel = relRefName (target c)
     bySite : Decl (envOf cs) KRelation -> WriteSite -> Outcome (List Touch)
-    bySite r (InsertSite _) = mapOutcome (\(_, reads) => TouchInsert rel :: reads)
+    bySite r (InsertSite _) = mapOutcome (\(_, reads) => TouchInsert rel heading :: reads)
       (both (insertWithin s v rel (newRowPins c)) (insertReads s cs v r heading))
     -- DO SELECT returns the stored row: Access.ErrorChannel decides that every attribute of it is in view.
-    bySite r (InsertOrSelectSite _ _) = mapOutcome (\(_, reads) => TouchInsert rel :: reads)
+    bySite r (InsertOrSelectSite _ _) = mapOutcome (\(_, reads) => TouchInsert rel heading :: reads)
       (both (insertWithin s v rel (newRowPins c)) (insertReads s cs v r heading))
     -- a put inserts its new row where its key holds none and replaces the stored row where one does: the new row in the
-    -- Insert view, the replacement an update of that row, which is read whole (ON CONFLICT DO UPDATE and its replay)
-    bySite _ (PutSite _ _ set0) = let set = map attrNameText set0 in mapOutcome (const [TouchInsert rel, TouchUpdate rel set])
-      (allOf [insertWithin s v rel (newRowPins c), updateWithin s v rel set (keyPins c) (newRowPins c), readsWhole s v rel heading (keyPins c)])
-    bySite _ (UpdateSite _ set0 _) = let set = map attrNameText set0 in mapOutcome (const [TouchUpdate rel set])
-      (allOf [updateWithin s v rel set (keyPins c) (newRowPins c), readsWhole s v rel heading (keyPins c)])
-    bySite _ (DeleteSite _ _) = mapOutcome (const [TouchDelete rel]) (allOf [deleteWithin s v rel (keyPins c), readsWhole s v rel heading (keyPins c)])
+    -- view, the replacement an update of that row, which is read whole (ON CONFLICT DO UPDATE and its replay); an update
+    -- and a delete read their relation whole too (each locates its rows by the key), so each reads every attribute
+    bySite _ (PutSite _ _ set0) = let set = map attrNameText set0 in mapOutcome (const [TouchInsert rel heading, TouchUpdate rel set, TouchRead rel heading])
+      (allOf [insertWithin s v rel (newRowPins c), updateWithin s v rel (keyPins c) (newRowPins c), readsWhole s v rel (keyPins c)])
+    bySite _ (UpdateSite _ set0 _) = let set = map attrNameText set0 in mapOutcome (const [TouchUpdate rel set, TouchRead rel heading])
+      (allOf [updateWithin s v rel (keyPins c) (newRowPins c), readsWhole s v rel (keyPins c)])
+    bySite _ (DeleteSite _ _) = mapOutcome (const [TouchDelete rel, TouchRead rel heading]) (allOf [deleteWithin s v rel (keyPins c), readsWhole s v rel (keyPins c)])
 
 ||| Proves what a write's caller sees and what it changes, every refusal gathered.
 export

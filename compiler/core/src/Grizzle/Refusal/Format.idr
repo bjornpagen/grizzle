@@ -1204,6 +1204,16 @@ refusalDoc (BoundQueryRefused q f) = "the bound query " <+> named q <+> " " <+> 
 refusalDoc (PsqlReadClaimBound p r c field) =
   declDoc p <+> " reads " <+> qual r <+> " bound to the claim " <+> quoted (c.name ++ "." ++ userNameText field)
     <+> ", and a psql login holds no verified claim, so no psql entry reads it; give the psql login a principal that reads whole relations"
+refusalDoc (PolicyRefused p r DeadPolicy) =
+  declDoc p <+> " holds a policy over " <+> qual r <+> ", which no program its logins serve touches and no psql login of it reads, so it would grant nothing; delete the policy"
+refusalDoc (PolicyRefused p r (BesideScope n)) =
+  declDoc p <+> " holds a policy over " <+> qual r <+> ", which its scope rule over " <+> qual n <+> " already reaches (it holds an attribute of that refinement); delete the policy"
+refusalDoc (PolicyRefused p r (ScopeSourceNotKey m a)) =
+  declDoc p <+> " scopes through " <+> qual m <+> " by " <+> quoted a <+> ", which is not that relation's whole key, so one claim could reach many values; map by its key"
+refusalDoc (PolicyRefused p r (ScopeTypeMismatch n w)) =
+  declDoc p <+> " scopes " <+> qual n <+> " by " <+> quoted w <+> ", which is not of the type the rule compares it at"
+refusalDoc (PolicyRefused p r (OpenBesideScope l n)) =
+  declDoc p <+> " opens the layer " <+> quoted l <+> ", whose relation " <+> qual r <+> " holds an attribute of " <+> qual n <+> ", which its scope rule reaches; a scoped relation is never opened: take the layer out of the opens"
 refusalDoc (ReleaseRefused p r ReleaseOfBase) =
   declDoc p <+> " releases " <+> qual r <+> ", a base relation; a base relation is read through a policy, and only a derived relation is released"
 refusalDoc (ReleaseRefused p r ReleaseBesidePolicy) =

@@ -1225,23 +1225,14 @@ record ClaimsDesc where
 public export
 data PolicyTuplesDesc = PolicyAll | PolicyWhere ExprDesc
 
-||| A policy's operation and its tuples: those it may read (`using`), insert (`check`), update (from `using`, into
-||| `check`, changing `attributes`, a set), or delete (`using`).
-public export
-data PolicyRuleDesc : Type where
-  ||| `attributes` (a set) are those it sees.
-  RuleRead : (attributes : NonEmpty Name) -> (usingTuples : PolicyTuplesDesc) -> PolicyRuleDesc
-  RuleInsert : (checkTuples : PolicyTuplesDesc) -> PolicyRuleDesc
-  RuleUpdate : (attributes : NonEmpty Name) -> (usingTuples : PolicyTuplesDesc) -> (checkTuples : PolicyTuplesDesc) -> PolicyRuleDesc
-  RuleDelete : (usingTuples : PolicyTuplesDesc) -> PolicyRuleDesc
-
-||| A policy: an authorization view of one relation for one principal.
+||| A policy: the rows of one relation one principal reaches. It states rows alone: which operations and attributes the
+||| principal's roles hold on them is derived from the programs its logins serve.
 public export
 record PolicyDesc where
   constructor MkPolicy
   principal : Name
   relation : Name
-  rule : PolicyRuleDesc
+  rows : PolicyTuplesDesc
 
 public export
 data ReleaseKind = ReleaseGuarded | ReleaseInteractive
@@ -1252,6 +1243,22 @@ record ReleaseDesc where
   constructor MkRelease
   relation : Name
   kind : ReleaseKind
+
+||| A scope rule of a principal: every base relation with an attribute of the refinement `refinement` is reached only in
+||| its rows whose every such attribute equals the claim `claims.attribute` (or the value a mapping relation gives
+||| for it). The refinement is nominal: the rule keys on the declared type, never on an attribute's name.
+||| How a scope's claim reaches its refinement's values: the claim is the value itself, or a mapping relation gives it,
+||| `target` of the one row whose `source` (the mapping's key) equals the claim.
+public export
+data ScopeThroughDesc = ThroughClaim | ThroughMapping Name Name Name
+
+public export
+record ScopeDesc where
+  constructor MkScope
+  refinement : Name
+  claims : Name
+  attribute : Name
+  through : ScopeThroughDesc
 
 public export
 record PrincipalDesc where
@@ -1270,6 +1277,11 @@ record PrincipalDesc where
   ||| The root kinds whose request it may write, each by name (a set): den resolves each to the one flow of its layer
   ||| declaring that root and grants the principal that root's request program and relation.
   requests : List Name
+  ||| Its scope rules (a set; at most one a refinement).
+  scopes : List ScopeDesc
+  ||| The layers it opens (a set): a relation of one its programs touch, no scope rule or policy of it covering, is
+  ||| reached at every tuple.
+  opens : List Name
 
 public export
 record LoginRoleDesc where
@@ -1980,7 +1992,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 36
+formatVersion = 37
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

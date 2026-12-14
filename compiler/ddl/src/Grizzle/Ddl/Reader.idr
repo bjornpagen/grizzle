@@ -5,8 +5,8 @@
 |||
 ||| The surface is a function of the principals' typed views (Access.Views, built once from the checked policies and
 ||| the logical set), so it holds exactly the reads the policies grant and keeps no list of its own. Each principal's
-||| read of a relation (`ReadGranted cols rows`) is one entry in the reader schema, named `<principal>__<relation>`:
-||| a STABLE SQL function of no argument returning its granted columns of every row, SECURITY DEFINER owned by the reader
+||| read of a relation (`ReadGranted rows`) is one entry in the reader schema, named `<principal>__<relation>`:
+||| a STABLE SQL function of no argument returning every column of every row (a policy states rows alone), SECURITY DEFINER owned by the reader
 ||| owner. A psql caller holds no verified claim (no token reaches a psql session), so no entry takes a claim, as an
 ||| argument or otherwise: a psql login's principal whose read is bound to a claim is refused at generate
 ||| (PsqlReadClaimBound, GZ0715), naming the relation and the claim, and its entry is never made.
@@ -99,14 +99,14 @@ readerEntries served rels views = mapOutcome concat (gatherAll principal (filter
     entry p (q, pol) = case policyRead pol of
       NoRead => Done []
       -- a derived relation's read has no reader view in this cut: its body is the base relations', read there
-      ReadThroughBody _ => Done []
+      ReadThroughBody => Done []
       -- a released relation's entry is its planned read (Plan.Catalogue plannedDerivedReads), made beside these
       ReadReleased _ => Done []
-      ReadThroughImport _ => Done []
-      ReadGranted cs vr => case findFirst (\r => relationName r == q) rels of
+      ReadThroughImport => Done []
+      ReadGranted vr => case findFirst (\r => relationName r == q) rels of
         Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
         Found r => case vr of
-          EveryRow => andThen (grantedColumns r cs) (\cols => Done [MkReaderEntry p r cols])
+          EveryRow => andThen (grantedColumns r (map (attrNameText . attributeName) (attributes (relationHeading r)))) (\cols => Done [MkReaderEntry p r cols])
           ClaimBound (MkNonEmpty b bs) =>
             Refused (neMap (\x => MkRefusal (InDescription (relationAt r)) (PsqlReadClaimBound p q (claimDeclaration x.claim) (claimField x.claim)))
                            (MkNonEmpty b bs))

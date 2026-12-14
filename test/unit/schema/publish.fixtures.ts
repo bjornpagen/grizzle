@@ -51,7 +51,7 @@ export const bundleExports = () => {
 		.query("zone", Web)
 		.params({ id: g.int4 })
 		.rule((r, p) => r.atom(Zone, { id: p.id }).project({ id: p.id }))
-	const visitor = g.principal("visitor", Web, [], [zones, zone], [], [], [])
+	const visitor = g.principal("visitor", Web, [], [zones, zone], [], [], [], [], [], [])
 	const web = g.loginRole("web", Web, [visitor], 4, 1000)
 	return { Qti, Web, zones, zone, visitor, web }
 }
@@ -93,7 +93,7 @@ export const derivedBundleExports = (definition: string) => {
 			const { s } = r.vars({ s: Shelf })
 			return r.atom(Shelf, { book: s.book, name: s.name }).project({ book: s.book, name: s.name })
 		})
-	const reader = g.principal("reader", Cdb, [], [shelves], [], [], [])
+	const reader = g.principal("reader", Cdb, [], [shelves], [], [], [], [], [], [])
 	const cdb = g.loginRole("cdb", Cdb, [reader], 4, 1000)
 	return { Pdb, Cdb, shelves, reader, cdb }
 }

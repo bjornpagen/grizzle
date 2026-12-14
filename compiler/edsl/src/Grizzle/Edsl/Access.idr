@@ -97,7 +97,8 @@ Named (Principal q) where
   usesOfDecl _ = neutral
 
 ||| `principal "author" Qti [Session, Staff] [itemsByStandard] [align] [] []` (`g.principal`): its claims records, what it
-||| reads (queries and relations), its update programs, its releases and its hidden reads.
+||| reads (queries and relations), its update programs, its releases and its hidden reads; its policies are `policy`
+||| declarations, and it states no scope rule and opens no layer.
 export
 principal : {q : QualName} -> Layer (schema q) -> Names -> Names -> Names -> List Release -> Names -> Principal q
 principal _ cl reads updates releases hidden =
@@ -105,7 +106,7 @@ principal _ cl reads updates releases hidden =
       n = nameOf at BearsPrincipal (name q) in
   MkPrincipalDecl n
     (MkDecl at
-      (Done (\nm, c, rs, us, rel, hid => NodePrincipal (MkPrincipal nm c rs us rel hid []))
+      (Done (\nm, c, rs, us, rel, hid => NodePrincipal (MkPrincipal nm c rs us rel hid [] [] []))
         <**> n <**> gatherAll id (namesOf cl) <**> gatherAll id (namesOf reads) <**> gatherAll id (namesOf updates)
         <**> gatherAll releaseDesc releases <**> gatherAll id (namesOf hidden))
       (namesUses reads <+> namesUses hidden))
@@ -133,47 +134,20 @@ policyTuplesUses : PolicyTuples h -> Uses
 policyTuplesUses AllTuples = neutral
 policyTuplesUses (TuplesWhere p) = uses (built (p PolicyRow))
 
-||| A policy: one principal's rule for one operation on one relation, placed in its principal's layer.
+||| A policy: the rows of one relation one principal reaches (`g.policy`), placed in its principal's layer.
 public export
 record Policy (0 sn : SchemaName) where
   constructor MkPolicyDecl
   policyDecl : Declared
 
-policyOf : {q : QualName} -> Principal q -> Relation m h -> Uses -> (DeclPath -> Outcome PolicyRuleDesc) -> Policy (schema q)
-policyOf p r u rule =
+||| `policy Author Item allTuples`: the rows of Item Author reaches, for every operation its programs make.
+export
+policy : {q : QualName} -> Principal q -> Relation m h -> PolicyTuples h -> Policy (schema q)
+policy p r rows =
   let at = pathOf DeclPolicy (MkQualName (schema q) "") in
   MkPolicyDecl
-    (MkDecl at (lift3 (\pn, rn, ru => NodePolicy (MkPolicy pn rn ru)) (principalName p) (relationName r) (rule at))
-      (MkUses [] [] [relationQual r] <+> u))
-
-||| `readPolicy Author Item (\r => [col r "id", col r "title"]) allTuples` (`g.readPolicy`): the tuples a principal may
-||| read, and which of their attributes.
-export
-readPolicy :
-  {q : QualName} -> Principal q -> Relation m h -> (Row (InTuple h) h -> Cols h (k :: ks)) ->
-  {auto 0 _ : Distinct (k :: ks)} -> PolicyTuples h -> Policy (schema q)
-readPolicy p r attrs visible =
-  policyOf p r (policyTuplesUses visible) (\at => mapOutcome (RuleRead (colsNamesNE (attrs TupleRow))) (policyTuplesDesc at visible))
-
-||| The tuples a principal may insert, into a base relation (`g.insertPolicy`).
-export
-insertPolicy : {q : QualName} -> Principal q -> Relation m h -> {auto 0 _ : Written m} -> PolicyTuples h -> Policy (schema q)
-insertPolicy p r check = policyOf p r (policyTuplesUses check) (\at => mapOutcome RuleInsert (policyTuplesDesc at check))
-
-||| The tuples a principal may update, of a mutable relation, from `using` into `check`, changing `attrs`
-||| (`g.updatePolicy`).
-export
-updatePolicy :
-  {q : QualName} -> Principal q -> Relation Mutable h -> (Row (InTuple h) h -> Cols h (k :: ks)) ->
-  {auto 0 _ : Distinct (k :: ks)} -> PolicyTuples h -> PolicyTuples h -> Policy (schema q)
-updatePolicy p r attrs visible check =
-  policyOf p r (policyTuplesUses visible <+> policyTuplesUses check)
-    (\at => lift2 (RuleUpdate (colsNamesNE (attrs TupleRow))) (policyTuplesDesc at visible) (policyTuplesDesc at check))
-
-||| The tuples a principal may delete, of a mutable relation (`g.deletePolicy`).
-export
-deletePolicy : {q : QualName} -> Principal q -> Relation Mutable h -> PolicyTuples h -> Policy (schema q)
-deletePolicy p r visible = policyOf p r (policyTuplesUses visible) (\at => mapOutcome RuleDelete (policyTuplesDesc at visible))
+    (MkDecl at (lift3 (\pn, rn, ru => NodePolicy (MkPolicy pn rn ru)) (principalName p) (relationName r) (policyTuplesDesc at rows))
+      (MkUses [] [] [relationQual r] <+> policyTuplesUses rows))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Logins and watches

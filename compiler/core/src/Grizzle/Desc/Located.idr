@@ -1407,9 +1407,10 @@ export Encoded TokenAtDesc where encoding x = encodeChoice encodeKnot (Sum token
 export Encoded ClaimsSourceDesc where encoding x = encodeChoice encodeKnot (Sum claimsSourceArms) (claimsSourceFrom x)
 export Encoded ClaimsDesc where encoding = encodeOut encodeKnot (SObj claimsObj)
 export Encoded PolicyTuplesDesc where encoding = encodeOut encodeKnot (SObj policyTuplesObj)
-export Encoded PolicyRuleDesc where encoding x = encodeChoice encodeKnot (Sum policyRuleArms) (policyRuleFrom x)
 export Encoded PolicyDesc where encoding = encodeOut encodeKnot (SObj policyObj)
 export Encoded ReleaseDesc where encoding x = encodeChoice encodeKnot (Sum releaseArms) (releaseFrom x)
+export Encoded ScopeThroughDesc where encoding x = encodeChoice encodeKnot (Sum scopeThroughArms) (scopeThroughFrom x)
+export Encoded ScopeDesc where encoding = encodeOut encodeKnot (SObj scopeObj)
 export Encoded PrincipalDesc where encoding = encodeOut encodeKnot (SObj principalObj)
 export Encoded LoginRoleDesc where encoding = encodeOut encodeKnot (SObj loginRoleObj)
 export Encoded PsqlLoginDesc where encoding = encodeOut encodeKnot (SObj psqlLoginObj)
@@ -2371,42 +2372,6 @@ policyWherePredicate : {p : ExprDesc} -> At (PolicyWhere p) -> At p
 policyWherePredicate = shapeStep (Sum policyTuplesArms) (There (Here [p])) (InArm (ArmThere (ArmLast (MKind MHere))))
 
 export
-ruleReadAttributes : {a : NonEmpty Name} -> {u : PolicyTuplesDesc} -> At (RuleRead a u) -> At a
-ruleReadAttributes = shapeStep (Sum policyRuleArms) (Here [a, u]) (InArm (ArmHere MHere))
-
-export
-ruleReadUsing : {a : NonEmpty Name} -> {u : PolicyTuplesDesc} -> At (RuleRead a u) -> At u
-ruleReadUsing = shapeStep (Sum policyRuleArms) (Here [a, u]) (InArm (ArmHere (MThere (MKind MHere))))
-
-export
-ruleInsertCheck : {c : PolicyTuplesDesc} -> At (RuleInsert c) -> At c
-ruleInsertCheck = shapeStep (Sum policyRuleArms) (There (Here [c])) (InArm (ArmThere (ArmHere MHere)))
-
-export
-ruleUpdateAttributes : {a : NonEmpty Name} -> {u, c : PolicyTuplesDesc} -> At (RuleUpdate a u c) -> At a
-ruleUpdateAttributes = shapeStep (Sum policyRuleArms)
-  (There $ There $ Here [a, c, u])
-  (InArm $ ArmThere $ ArmThere $ ArmHere MHere)
-
-export
-ruleUpdateCheck : {a : NonEmpty Name} -> {u, c : PolicyTuplesDesc} -> At (RuleUpdate a u c) -> At c
-ruleUpdateCheck = shapeStep (Sum policyRuleArms)
-  (There $ There $ Here [a, c, u])
-  (InArm $ ArmThere $ ArmThere $ ArmHere $ MThere MHere)
-
-export
-ruleUpdateUsing : {a : NonEmpty Name} -> {u, c : PolicyTuplesDesc} -> At (RuleUpdate a u c) -> At u
-ruleUpdateUsing = shapeStep (Sum policyRuleArms)
-  (There $ There $ Here [a, c, u])
-  (InArm $ ArmThere $ ArmThere $ ArmHere $ MThere $ MThere $ MKind MHere)
-
-export
-ruleDeleteUsing : {u : PolicyTuplesDesc} -> At (RuleDelete u) -> At u
-ruleDeleteUsing = shapeStep (Sum policyRuleArms)
-  (There $ There $ There $ Here [u])
-  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmLast $ MKind MHere)
-
-export
 policyPrincipal : {p : PolicyDesc} -> At p -> At p.principal
 policyPrincipal {p = MkPolicy p0 r u} = shapeStep policyObj.shape (Here [p0, r, u]) (InRecord MHere)
 
@@ -2415,8 +2380,8 @@ policyRelation : {p : PolicyDesc} -> At p -> At p.relation
 policyRelation {p = MkPolicy p0 r u} = shapeStep policyObj.shape (Here [p0, r, u]) (InRecord (MThere MHere))
 
 export
-policyRuleAt : {p : PolicyDesc} -> At p -> At p.rule
-policyRuleAt {p = MkPolicy p0 r u} = shapeStep policyObj.shape (Here [p0, r, u]) (InRecord (MThere (MThere MHere)))
+policyRowsAt : {p : PolicyDesc} -> At p -> At p.rows
+policyRowsAt {p = MkPolicy p0 r u} = shapeStep policyObj.shape (Here [p0, r, u]) (InRecord (MThere (MThere MHere)))
 
 ||| A release's relation, in either arm (its kind is its tag, no member).
 export
@@ -2430,43 +2395,85 @@ releaseRelation {r = MkRelease r0 ReleaseInteractive} = shapeStep (Sum releaseAr
 
 export
 principalClaims : {p : PrincipalDesc} -> At p -> At p.claims
-principalClaims {p = MkPrincipal n c r u l h q} = shapeStep principalObj.shape (Here [c, h, n, r, l, q, u]) (InRecord MHere)
+principalClaims {p = MkPrincipal n c r u l h q sc o} = shapeStep principalObj.shape
+  (Here [c, h, n, o, r, l, q, sc, u])
+  (InRecord MHere)
 
 export
 principalHiddenReads : {p : PrincipalDesc} -> At p -> At p.hiddenReads
-principalHiddenReads {p = MkPrincipal n c r u l h q} = shapeStep principalObj.shape
-  (Here [c, h, n, r, l, q, u])
+principalHiddenReads {p = MkPrincipal n c r u l h q sc o} = shapeStep principalObj.shape
+  (Here [c, h, n, o, r, l, q, sc, u])
   (InRecord $ MThere MHere)
 
 export
 principalName : {p : PrincipalDesc} -> At p -> At p.name
-principalName {p = MkPrincipal n c r u l h q} = shapeStep principalObj.shape
-  (Here [c, h, n, r, l, q, u])
+principalName {p = MkPrincipal n c r u l h q sc o} = shapeStep principalObj.shape
+  (Here [c, h, n, o, r, l, q, sc, u])
   (InRecord $ MThere $ MThere MHere)
 
 export
-principalReads : {p : PrincipalDesc} -> At p -> At p.reads
-principalReads {p = MkPrincipal n c r u l h q} = shapeStep principalObj.shape
-  (Here [c, h, n, r, l, q, u])
+principalOpens : {p : PrincipalDesc} -> At p -> At p.opens
+principalOpens {p = MkPrincipal n c r u l h q sc o} = shapeStep principalObj.shape
+  (Here [c, h, n, o, r, l, q, sc, u])
   (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
-principalReleases : {p : PrincipalDesc} -> At p -> At p.releases
-principalReleases {p = MkPrincipal n c r u l h q} = shapeStep principalObj.shape
-  (Here [c, h, n, r, l, q, u])
+principalReads : {p : PrincipalDesc} -> At p -> At p.reads
+principalReads {p = MkPrincipal n c r u l h q sc o} = shapeStep principalObj.shape
+  (Here [c, h, n, o, r, l, q, sc, u])
   (InRecord $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
-principalRequests : {p : PrincipalDesc} -> At p -> At p.requests
-principalRequests {p = MkPrincipal n c r u l h q} = shapeStep principalObj.shape
-  (Here [c, h, n, r, l, q, u])
+principalReleases : {p : PrincipalDesc} -> At p -> At p.releases
+principalReleases {p = MkPrincipal n c r u l h q sc o} = shapeStep principalObj.shape
+  (Here [c, h, n, o, r, l, q, sc, u])
   (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
-principalUpdates : {p : PrincipalDesc} -> At p -> At p.updates
-principalUpdates {p = MkPrincipal n c r u l h q} = shapeStep principalObj.shape
-  (Here [c, h, n, r, l, q, u])
+principalRequests : {p : PrincipalDesc} -> At p -> At p.requests
+principalRequests {p = MkPrincipal n c r u l h q sc o} = shapeStep principalObj.shape
+  (Here [c, h, n, o, r, l, q, sc, u])
   (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
+
+export
+principalScopes : {p : PrincipalDesc} -> At p -> At p.scopes
+principalScopes {p = MkPrincipal n c r u l h q sc o} = shapeStep principalObj.shape
+  (Here [c, h, n, o, r, l, q, sc, u])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
+
+export
+principalUpdates : {p : PrincipalDesc} -> At p -> At p.updates
+principalUpdates {p = MkPrincipal n c r u l h q sc o} = shapeStep principalObj.shape
+  (Here [c, h, n, o, r, l, q, sc, u])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
+
+export
+scopeAttribute : {s : ScopeDesc} -> At s -> At s.attribute
+scopeAttribute {s = MkScope r c a t} = shapeStep scopeObj.shape (Here [a, c, r, t]) (InRecord MHere)
+
+export
+scopeClaims : {s : ScopeDesc} -> At s -> At s.claims
+scopeClaims {s = MkScope r c a t} = shapeStep scopeObj.shape (Here [a, c, r, t]) (InRecord (MThere MHere))
+
+export
+scopeRefinement : {s : ScopeDesc} -> At s -> At s.refinement
+scopeRefinement {s = MkScope r c a t} = shapeStep scopeObj.shape (Here [a, c, r, t]) (InRecord (MThere (MThere MHere)))
+
+export
+scopeThrough : {s : ScopeDesc} -> At s -> At s.through
+scopeThrough {s = MkScope r c a t} = shapeStep scopeObj.shape (Here [a, c, r, t]) (InRecord (MThere (MThere (MThere MHere))))
+
+export
+throughRelation : {r, s, t : Name} -> At (ThroughMapping r s t) -> At r
+throughRelation = shapeStep (Sum scopeThroughArms) (There (Here [r, s, t])) (InArm (ArmThere (ArmLast (MKind MHere))))
+
+export
+throughSource : {r, s, t : Name} -> At (ThroughMapping r s t) -> At s
+throughSource = shapeStep (Sum scopeThroughArms) (There (Here [r, s, t])) (InArm (ArmThere (ArmLast (MKind (MThere MHere)))))
+
+export
+throughTarget : {r, s, t : Name} -> At (ThroughMapping r s t) -> At t
+throughTarget = shapeStep (Sum scopeThroughArms) (There (Here [r, s, t])) (InArm (ArmThere (ArmLast (MKind (MThere (MThere MHere))))))
 
 export
 loginRoleConnections : {l : LoginRoleDesc} -> At l -> At l.connections

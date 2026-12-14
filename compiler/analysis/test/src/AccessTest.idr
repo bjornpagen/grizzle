@@ -27,6 +27,7 @@ import Grizzle.Logical.Expr
 import Grizzle.Name
 import Grizzle.Logical.Rel
 import Grizzle.Access.Views
+import Grizzle.Logical.Build
 import Grizzle.Access.Terms
 import Grizzle.Analysis.Catalogue
 import Grizzle.Check.Catalogue
@@ -334,17 +335,17 @@ colIndex "id" = 0
 colIndex "org" = 1
 colIndex _ = 2
 
--- The view a grant gives of a database: the bag π_cols σ_rows Doc (claims C.org = 1).
+-- The view a grant gives of a database: the bag σ_rows Doc, every column (claims C.org = 1).
 viewOf : (ReadGrant EmptyRoster) -> List Row -> List Row
 viewOf NoRead _ = []
 -- A grant through a derived relation's body: no case of this table grants one (every case reads the base Doc), so it
 -- shows nothing here.
-viewOf (ReadThroughBody _) _ = []
+viewOf ReadThroughBody _ = []
 viewOf (ReadReleased _) _ = []
 -- An import's barrier view: no case of this table reads one (every case reads the base Doc).
-viewOf (ReadThroughImport _) _ = []
-viewOf (ReadGranted cols rows) db =
-  sort (map (\r => map (\c => valueAt (colIndex c) r) cols) (filter (holds rows) db))
+viewOf ReadThroughImport _ = []
+viewOf (ReadGranted rows) db =
+  sort (map (\r => map (\c => valueAt (colIndex c) r) ["id", "org", "v"]) (filter (holds rows) db))
   where
     holds : (ViewRows EmptyRoster) -> Row -> Bool
     holds EveryRow _ = True
@@ -358,17 +359,14 @@ viewOf (ReadGranted cols rows) db =
 -- cases expecting a refusal would then fail).
 orgBound : (ViewRows EmptyRoster)
 orgBound = case orgClaim of
-  Found k => ClaimBound (MkNonEmpty (MkClaimBinding (Authored "org") TyInt8 k []) [])
+  Found k => ClaimBound (MkNonEmpty (MkClaimBinding (Authored "org") TyInt8 k [] ViaClaim) [])
   Missing => EveryRow
 
 tenantAll : (ReadGrant EmptyRoster)
-tenantAll = ReadGranted ["id", "org", "v"] orgBound
+tenantAll = ReadGranted orgBound
 
-tenantNoV : (ReadGrant EmptyRoster)
-tenantNoV = ReadGranted ["id", "org"] orgBound
-
-everyNoV : (ReadGrant EmptyRoster)
-everyNoV = ReadGranted ["id", "org"] EveryRow
+everyRow : (ReadGrant EmptyRoster)
+everyRow = ReadGranted EveryRow
 
 ||| Admitted (and every view-equal pair observed alike); refused with a channel this evaluator shows; or refused for a
 ||| channel only PostgreSQL's physical layout shows (ties broken by heap order: research/RED-TEAM/probes/access-ties.sql),
@@ -397,10 +395,7 @@ cases =
   , MkCase "read without the binding" tenantAll (top (docTwo [] [cmp CmpEq (col [hDoc] 0 "id") param] "id" "v")) RefusedWithChannel
   , MkCase "a raising condition beside the binding" tenantAll
       (top (docOne [] [bound [], cmp CmpGt (divide (lit 1) (col [hDoc] 0 "id")) (lit 0)] "id")) RefusedWithChannel
-  , MkCase "a hidden column projected" tenantNoV (top (docOne [] [bound []] "v")) RefusedWithChannel
-  , MkCase "a hidden column filtered" tenantNoV (top (docOne [] [bound [], cmp CmpEq (col [hDoc] 0 "v") param] "id")) RefusedWithChannel
-  , MkCase "a hidden column of an every-row grant" everyNoV (top (docOne [] [] "v")) RefusedWithChannel
-  , MkCase "every row, visible columns" everyNoV (top (docTwo [] [cmp CmpEq (col [hDoc] 0 "id") param] "id" "org")) Admitted
+  , MkCase "every row, every column" everyRow (top (docTwo [] [cmp CmpEq (col [hDoc] 0 "id") param] "id" "org")) Admitted
   , MkCase "count of the bound rows" tenantAll
       (top (mkGroupBy hOne (docOne [] [bound []] "id") (GroupAgg AggCount (lit 1) CountRows GroupNil))) Admitted
   , MkCase "count of all rows" tenantAll

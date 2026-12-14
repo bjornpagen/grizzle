@@ -73,7 +73,7 @@ import { Cbx, visitor } from "./consumer.schema.ts"
 export const Item = g.relation("Item", { id: g.int4, title: g.int4 }, (i) => [i.id])
 export const items = g.publish("items", Item, (i) => [i.id, i.title]).to(() => [g.recipient(Cbx, visitor)])
 export const Pbx = g.schema("Pbx", [Item], [items])
-export const editor = g.principal("editor", Pbx, [], [], [], [], [])
+export const editor = g.principal("editor", Pbx, [], [], [], [], [], [], [], [])
 export const editor_app = g.loginRole("editor_app", Pbx, [editor], 4, 10_000)
 `
 
@@ -87,7 +87,7 @@ export const Zone = g.import(
 	(z) => [z.id]
 )
 export const Cbx = g.schema("Cbx", [Zone], [])
-export const visitor = g.principal("visitor", Cbx, [], [], [], [], [])
+export const visitor = g.principal("visitor", Cbx, [], [], [], [], [], [], [], [])
 export const visitor_app = g.loginRole("visitor_app", Cbx, [visitor], 4, ${slaMillis})
 `
 

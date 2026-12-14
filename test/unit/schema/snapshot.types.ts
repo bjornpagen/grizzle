@@ -51,7 +51,7 @@ export const accepted = {
 	days: activity.tags.days satisfies { readonly day: g.Prim<"int4">; readonly xp: g.Prim<"int8"> },
 	learner: activity.tags.learner satisfies { readonly name: g.Prim<"text"> },
 	recent: activity.tags.recent satisfies { readonly day: g.Prim<"int4"> },
-	coach: g.principal("coach", L, [], [activity], [], [], [])
+	coach: g.principal("coach", L, [], [activity], [], [], [], [], [], [])
 }
 
 export const refused = {

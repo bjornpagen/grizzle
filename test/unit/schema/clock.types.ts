@@ -79,13 +79,21 @@ export const refusedInARefinementCheck = g.checkedRefinement(
 	(v) => g.gt(v, g.transactionTimestamp)
 )
 
-const Reader = g.principal("reader", L, [], [], [], [], [])
-
-/** A policy admits tuples, under no transaction. */
-export const refusedInAPolicy = g.readPolicy(
-	Reader,
-	Lease,
-	(l) => [l.id],
-	// @ts-expect-error a policy's predicate reads its tuple alone, never the transaction's clock
-	g.tuplesWhere((l: g.Row<typeof Lease.heading>) => g.gt(l.until, g.transactionTimestamp))
+export const Reader = g.principal(
+	"reader",
+	L,
+	[],
+	[],
+	[],
+	[],
+	[],
+	[
+		g.policy(
+			Lease,
+			// @ts-expect-error a policy's predicate reads its tuple alone, never the transaction's clock
+			g.tuplesWhere((l: g.Row<typeof Lease.heading>) => g.gt(l.until, g.transactionTimestamp))
+		)
+	],
+	[],
+	[]
 )

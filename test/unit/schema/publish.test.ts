@@ -52,7 +52,7 @@ const belowExports = (): Readonly<Record<string, unknown>> => {
 		(z) => [z.id]
 	)
 	const Web = g.schema("Web", [Zone], [])
-	const visitor = g.principal("visitor", Web, [], [], [], [], [])
+	const visitor = g.principal("visitor", Web, [], [], [], [], [], [], [], [])
 	return { QtiBase, Qti, Web, visitor }
 }
 
@@ -159,7 +159,7 @@ const refusedCase = (
 } => {
 	const Item = g.relation("Item", { id: g.int4 }, (i) => [i.id])
 	const Base = g.schema("Base", [], [])
-	const visitor = g.principal("visitor", Base, [], [], [], [], [])
+	const visitor = g.principal("visitor", Base, [], [], [], [], [], [], [], [])
 	switch (c) {
 		case "recipient below a root": {
 			const items = g.publish("items", Item, (i) => [i.id]).to(() => [g.recipient(Base, visitor)])

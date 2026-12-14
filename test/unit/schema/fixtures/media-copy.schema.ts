@@ -70,6 +70,9 @@ export const MediaCopier = g.principal(
 	[sourcesOf, copiedAs],
 	[copiedOf],
 	[],
+	[],
+	[],
+	[],
 	[]
 )
 

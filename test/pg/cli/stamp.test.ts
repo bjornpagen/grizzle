@@ -80,12 +80,7 @@ const ownClockInput = (corpus: string): string => {
 			...input.description,
 			schemas: Arr.map(input.description.schemas, (s) => ({
 				...s,
-				relations: Arr.map(s.relations, stampedTag),
-				policies: Arr.map(s.policies, (p) =>
-					p.relation === "Tag" && p.rule.kind === "read"
-						? { ...p, rule: { ...p.rule, attributes: [...p.rule.attributes, "when"] } }
-						: p
-				)
+				relations: Arr.map(s.relations, stampedTag)
 			}))
 		}
 	}

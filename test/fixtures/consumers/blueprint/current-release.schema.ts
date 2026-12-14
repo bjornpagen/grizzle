@@ -21,5 +21,5 @@ export const LearningCommons = g.schema(
 	[loadWasRequested, activationOfLoad, Session, ClerkRole]
 )
 
-export const { currentRelease, myRole, builder, builderPolicies, blueprint_app, blueprint } =
+export const { currentRelease, myRole, builder, blueprint_app, blueprint } =
 	builderOf(LearningCommons)

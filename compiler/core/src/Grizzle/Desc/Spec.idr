@@ -1824,23 +1824,17 @@ claimsTs = descTs "Claims" ["A principal's typed claims: one tuple, its attribut
 public export
 policyTuplesTs : DescTsDecl
 policyTuplesTs = descTs "PolicyTuples"
-  [ "The tuples a policy rule admits: every tuple, or those meeting a predicate (leaves: `field`, `claim`; joins by"
+  [ "The tuples a policy admits: every tuple, or those meeting a predicate (leaves: `field`, `claim`; joins by"
   , "semijoins)." ]
-
-public export
-policyRuleTs : DescTsDecl
-policyRuleTs = descTs "PolicyRule"
-  [ "A policy rule for one operation: read reaches the tuples `using` admits and sees only `attributes` (a set); delete"
-  , "reaches the tuples `using` admits; insert writes only tuples `check` admits; update reaches the tuples `using`"
-  , "admits, changes only `attributes` (a set), and leaves tuples `check` admits." ]
 
 public export
 policyTs : DescTsDecl
 policyTs = descTs "Policy"
-  [ "A policy, an authorization view: for one principal and relation, one operation's rule. A (principal, relation,"
-  , "operation) no policy names is no access. The engine proves every program a principal names, and every endpoint"
-  , "serving it, inside the principal's policies (reads determined by its policy views, update programs inside each"
-  , "operation's policy, no escalation, the error channel included), and emits RLS and grants from the same policies." ]
+  [ "A policy: the rows of one relation one principal reaches, every tuple or those meeting a predicate. It states rows"
+  , "alone: the operations and attributes the principal's roles hold are derived from the programs its logins serve, under"
+  , "the policy's rows. A (principal, relation) no policy names is no access; a policy over a relation no program of its"
+  , "principal touches is refused as dead. The engine proves every program inside its principal's policies and emits RLS"
+  , "and grants from the policies' rows and the programs' proved touches." ]
 
 public export
 releaseTs : DescTsDecl
@@ -1856,6 +1850,13 @@ principalTs : DescTsDecl
 principalTs = descTs "Principal"
   [ "A principal: the claims its callers bring (none for an anonymous one), the programs it may call, each proved inside"
   , "its policies, its releases of derived relations, and its hidden reads. Sets." ]
+
+public export
+scopeTs : DescTsDecl
+scopeTs = descTs "Scope"
+  [ "A scope rule of a principal: every base relation with an attribute of the refinement `refinement` that the principal's"
+  , "programs touch is reached only in its rows whose every such attribute equals the claim `claims.attribute`. The"
+  , "refinement is nominal. A policy of the principal over a relation a scope rule covers is refused." ]
 
 public export
 loginRoleTs : DescTsDecl
@@ -2758,44 +2759,10 @@ policyTuplesObj : Obj PolicyTuplesDesc
 policyTuplesObj = sumObj policyTuplesTs policyTuplesArms policyTuplesFrom policyTuplesInj policyTuplesCovers Refl
 
 public export
-PolicyRuleArms : List (List Type)
-PolicyRuleArms =
-  [ [NonEmpty Name, PolicyTuplesDesc], [PolicyTuplesDesc], [NonEmpty Name, PolicyTuplesDesc, PolicyTuplesDesc], [PolicyTuplesDesc] ]
-
-public export
-policyRuleArms : Arms Outer PolicyRuleDesc PolicyRuleArms
-policyRuleArms =
-  ACons (arm "read" (member "attributes" (set1 nameS) $ kind $ member "using" (obj policyTuplesObj) none) (\[a, u] => RuleRead a u))
-  $ ACons (arm "insert" (member "check" (obj policyTuplesObj) $ kind none) (\[c] => RuleInsert c))
-  $ ACons (arm "update" (member "attributes" (set1 nameS) $ member "check" (obj policyTuplesObj) $ kind $
-                         member "using" (obj policyTuplesObj) none)
-            (\[a, c, u] => RuleUpdate a u c))
-  $ ALast (arm "delete" (kind $ member "using" (obj policyTuplesObj) none) (\[u] => RuleDelete u))
-
-public export
-policyRuleFrom : PolicyRuleDesc -> Choice PolicyRuleArms
-policyRuleFrom (RuleRead a u) = Here [a, u]
-policyRuleFrom (RuleInsert c) = There (Here [c])
-policyRuleFrom (RuleUpdate a u c) = There (There (Here [a, c, u]))
-policyRuleFrom (RuleDelete u) = There (There (There (Here [u])))
-
-0 policyRuleInj : (c : Choice PolicyRuleArms) -> policyRuleFrom (injectArms policyRuleArms c) = c
-policyRuleInj (Here [_, _]) = Refl
-policyRuleInj (There (Here [_])) = Refl
-policyRuleInj (There (There (Here [_, _, _]))) = Refl
-policyRuleInj (There (There (There (Here [_])))) = Refl
-
-0 policyRuleCovers : (x : PolicyRuleDesc) -> injectArms policyRuleArms (policyRuleFrom x) = x
-policyRuleCovers (RuleRead _ _) = Refl
-policyRuleCovers (RuleInsert _) = Refl
-policyRuleCovers (RuleUpdate _ _ _) = Refl
-policyRuleCovers (RuleDelete _) = Refl
-
-public export
 policyObj : Obj PolicyDesc
 policyObj =
   recordObj policyTs (member "principal" nameS $ member "relation" nameS $
-             member "rule" (obj (sumObj policyRuleTs policyRuleArms policyRuleFrom policyRuleInj policyRuleCovers Refl)) none)
+             member "rows" (obj policyTuplesObj) none)
     (\[p, r, u] => MkPolicy p r u) (\(MkPolicy p r u) => [p, r, u]) (\[_, _, _] => Refl) (\(MkPolicy _ _ _) => Refl) Refl
 
 ||| A release: its kind is its tag, so the node is a sum over the release kinds.
@@ -2818,15 +2785,53 @@ releaseCovers (MkRelease _ ReleaseGuarded) = Refl
 releaseCovers (MkRelease _ ReleaseInteractive) = Refl
 
 public export
+scopeThroughTs : DescTsDecl
+scopeThroughTs = descTs "ScopeThrough"
+  [ "How a scope's claim reaches its refinement's values: `claim`, the claim is the value; `mapping`, the `target` of the"
+  , "one row of `relation` whose `source`, its key, equals the claim." ]
+
+public export
+scopeThroughArms : Arms Outer ScopeThroughDesc [[], [Name, Name, Name]]
+scopeThroughArms = ACons (arm "claim" (kind none) (\[] => ThroughClaim))
+                 $ ALast (arm "mapping" (kind $ member "relation" nameS $ member "source" nameS $ member "target" nameS none)
+                            (\[r, s, t] => ThroughMapping r s t))
+
+public export
+scopeThroughFrom : ScopeThroughDesc -> Choice [[], [Name, Name, Name]]
+scopeThroughFrom ThroughClaim = Here []
+scopeThroughFrom (ThroughMapping r s t) = There (Here [r, s, t])
+
+0 scopeThroughInj : (c : Choice [[], [Name, Name, Name]]) -> scopeThroughFrom (injectArms scopeThroughArms c) = c
+scopeThroughInj (Here []) = Refl
+scopeThroughInj (There (Here [_, _, _])) = Refl
+
+0 scopeThroughCovers : (x : ScopeThroughDesc) -> injectArms scopeThroughArms (scopeThroughFrom x) = x
+scopeThroughCovers ThroughClaim = Refl
+scopeThroughCovers (ThroughMapping _ _ _) = Refl
+
+public export
+scopeThroughObj : Obj ScopeThroughDesc
+scopeThroughObj = sumObj scopeThroughTs scopeThroughArms scopeThroughFrom scopeThroughInj scopeThroughCovers Refl
+
+public export
+scopeObj : Obj ScopeDesc
+scopeObj =
+  recordObj scopeTs (member "attribute" nameS $ member "claims" nameS $ member "refinement" nameS $
+                     member "through" (obj scopeThroughObj) none)
+    (\[a, c, r, t] => MkScope r c a t) (\(MkScope r c a t) => [a, c, r, t]) (\[_, _, _, _] => Refl) (\(MkScope _ _ _ _) => Refl) Refl
+
+public export
 principalObj : Obj PrincipalDesc
 principalObj =
   recordObj principalTs (memberDoc "claims" ["The Claims declarations it reads, by name; none for an anonymous principal. A Claims whose source a request lacks holds no tuple."] (setOf nameS) $ memberDoc "hiddenReads" ["The relations its policies read outside its own read policies (through the policy reader's lookups)."] (setOf nameS) $ member "name" nameS $
+             memberDoc "opens" ["The layers it opens: a relation of one, which its programs touch and no scope rule or policy of it covers, is reached at every tuple."] (setOf nameS) $
              member "reads" (setOf nameS) $
              memberDoc "releases" ["The derived relations it may read beyond its policies' views, each released guarded or interactive."] (setOf (obj (sumObj releaseTs releaseArms releaseFrom releaseInj releaseCovers Refl))) $
              memberDoc "requests" ["The root kinds whose request it may write, by name; den resolves each to the one flow of the principal's layer declaring that root and grants the principal its request program and relation."] (setOf nameS) $
+             memberDoc "scopes" ["Its scope rules, at most one a refinement."] (setOf (obj scopeObj)) $
              member "updates" (setOf nameS) none)
-    (\[c, h, n, r, l, q, u] => MkPrincipal n c r u l h q) (\(MkPrincipal n c r u l h q) => [c, h, n, r, l, q, u])
-    (\[_, _, _, _, _, _, _] => Refl) (\(MkPrincipal _ _ _ _ _ _ _) => Refl) Refl
+    (\[c, h, n, o, r, l, q, sc, u] => MkPrincipal n c r u l h q sc o) (\(MkPrincipal n c r u l h q sc o) => [c, h, n, o, r, l, q, sc, u])
+    (\[_, _, _, _, _, _, _, _, _] => Refl) (\(MkPrincipal _ _ _ _ _ _ _ _ _) => Refl) Refl
 
 public export
 loginRoleObj : Obj LoginRoleDesc
