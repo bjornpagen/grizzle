@@ -31,7 +31,7 @@ import Data.List
 import Data.List.Quantifiers
 import Data.List1
 import Data.String
-import Decidable.Equality
+
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -54,31 +54,24 @@ import Grizzle.Ddl.Snapshot
 public export
 data V1Layout = T1 | C4
 
-||| The format text a v1 snapshot of the layout states: v1's own pin of its snapshot format (grizzle 2248ec04 for T1,
-||| 644629db for C4), never a version this compiler chose.
+||| A v1 snapshot's format: a declared source's, each pinned by the format text its v1 snapshot states (v1's own pin of
+||| its snapshot format: grizzle 2248ec04 for T1, 644629db for C4, never a version this compiler chose), or another.
 public export
-layoutFormat : V1Layout -> String
-layoutFormat T1 = "14:ba4b9a812d7619ee6027fa6b4f054d3c70463c41659d5330e7973ee3c6915e04"
-layoutFormat C4 = "14:763fef4f100b2e18ced2bb2509e76bb1f41ac3090e48c2b217b1c67d4864f325"
+data V1Format = FormatOf V1Layout | FormatUndeclared
 
-||| A v1 snapshot's format that is a declared source's: which one, by construction.
-public export
-data Declared : String -> Type where
-  DeclaredAs : (l : V1Layout) -> Declared (layoutFormat l)
-
-||| The layout a declared format is the pin of.
+||| The format a v1 snapshot's `format` member states.
 export
-layoutOf : Declared f -> V1Layout
-layoutOf (DeclaredAs l) = l
+readFormat : Json -> V1Format
+readFormat (JString "14:ba4b9a812d7619ee6027fa6b4f054d3c70463c41659d5330e7973ee3c6915e04") = FormatOf T1
+readFormat (JString "14:763fef4f100b2e18ced2bb2509e76bb1f41ac3090e48c2b217b1c67d4864f325") = FormatOf C4
+readFormat _ = FormatUndeclared
 
-||| The declared source a format is the pin of, or none.
-export
-declaredOf : (f : String) -> Lookup (Declared f)
-declaredOf f with (decEq f (layoutFormat T1))
-  declaredOf _ | Yes Refl = Found (DeclaredAs T1)
-  declaredOf f | No _ with (decEq f (layoutFormat C4))
-    declaredOf _ | No _ | Yes Refl = Found (DeclaredAs C4)
-    declaredOf _ | No _ | No _ = Missing
+-- A text a refusal names, as a Name: every text it is given is a catalog name, a declared name or a type's name, none
+-- empty; an empty one would print as `(empty)`, and the refusal stands either way.
+textName : String -> Name
+textName t = case mkName t of
+  IsName n => n
+  EmptyName => MkName "(empty)" Refl
 
 -- The v1 source, as the request states it ----------------------------------------------------------------------------
 
@@ -86,10 +79,10 @@ declaredOf f with (decEq f (layoutFormat T1))
 ||| schema-qualified name) over a base type.
 public export
 data V1Stored : Type where
-  V1Base : (base : String) -> V1Stored
-  V1Domain : (domain : QualCatalog) -> (base : String) -> V1Stored
+  V1Base : (base : Name) -> V1Stored
+  V1Domain : (domain : QualCatalog) -> (base : Name) -> V1Stored
 
-v1BaseOf : V1Stored -> String
+v1BaseOf : V1Stored -> Name
 v1BaseOf (V1Base b) = b
 v1BaseOf (V1Domain _ b) = b
 
@@ -102,11 +95,11 @@ record V1Column where
 ||| Where v1 stores a relation: in its layer's schema, or in the installation's internals schema (C4's `__grizzle_qti`,
 ||| which holds stored derived relations by their relation alone).
 public export
-data V1Placement = InLayer String | InInternals
+data V1Placement = InLayer Name | InInternals
 
-placementText : V1Placement -> String
-placementText (InLayer l) = l
-placementText InInternals = "internals"
+placementName : V1Placement -> Name
+placementName (InLayer l) = l
+placementName InInternals = MkName "internals" Refl
 
 ||| A v1 relation: its layer and name as v1's snapshot states them (derived.tables), the table holding it and its
 ||| columns as the restored catalogue holds them, and its node in the request's source.
@@ -115,33 +108,33 @@ record V1Relation where
   constructor MkV1Relation
   at : JsonPath
   placement : V1Placement
-  relation : String
+  relation : Name
   table : QualCatalog
   columns : List V1Column
 
 ||| A v1 enumeration's code: its position in the roster, live or retired, each with its handle.
 public export
-data V1Slot = V1Live String | V1Retired String
+data V1Slot = V1Live Name | V1Retired Name
 
 public export
 record V1Roster where
   constructor MkV1Roster
-  name : String
+  name : Name
   slots : List V1Slot
 
 public export
 record Rename where
   constructor MkRename
   at : JsonPath
-  from : String
-  to : String
+  from : Name
+  to : Name
 
 ||| The source as read, before its format is held against the declared ones.
 public export
 record SourceRead where
   constructor MkSourceRead
-  format : String
-  layers : List String
+  format : V1Format
+  layers : List Name
   logins : List Rename
   relations : List V1Relation
   renames : List Rename
@@ -162,16 +155,17 @@ Reading = Either SourceUnreadable
 bad : JsonPath -> String -> Reading a
 bad p e = Left (MkSourceUnreadable p e)
 
-readText : JsonPath -> Json -> Reading String
-readText _ (JString s) = Right s
-readText p _ = bad p "a string"
+readName : JsonPath -> Json -> Reading Name
+readName p (JString s) = case mkName s of
+  IsName n => Right n
+  EmptyName => bad p "a name, not empty"
+readName p _ = bad p "a string"
 
 readCatalog : JsonPath -> Json -> Reading CatalogName
-readCatalog p j = do
-  s <- readText p j
-  case readCatalogName s of
-    Found c => Right c
-    Missing => bad p "a name PostgreSQL holds"
+readCatalog p (JString s) = case readCatalogName s of
+  Found c => Right c
+  Missing => bad p "a name PostgreSQL holds"
+readCatalog p _ = bad p "a string"
 
 readEach : JsonPath -> (JsonPath -> Json -> Reading a) -> Json -> Reading (List a)
 readEach p one (JArray xs) = go 0 xs
@@ -182,9 +176,9 @@ readEach p one (JArray xs) = go 0 xs
 readEach p _ _ = bad p "an array"
 
 readStored : JsonPath -> Json -> Reading V1Stored
-readStored p (JObject [("base", b), ("kind", JString "base")]) = map V1Base (readText (p ++ [AtKey "base"]) b)
+readStored p (JObject [("base", b), ("kind", JString "base")]) = map V1Base (readName (p ++ [AtKey "base"]) b)
 readStored p (JObject [("base", b), ("kind", JString "domain"), ("name", n), ("schema", s)]) = do
-  base <- readText (p ++ [AtKey "base"]) b
+  base <- readName (p ++ [AtKey "base"]) b
   name <- readCatalog (p ++ [AtKey "name"]) n
   schema <- readCatalog (p ++ [AtKey "schema"]) s
   Right (V1Domain (MkQualCatalog schema name) base)
@@ -196,7 +190,7 @@ readColumn p (JObject [("column", c), ("stored", s)]) =
 readColumn p _ = bad p "{column, stored}"
 
 readPlacement : JsonPath -> Json -> Reading V1Placement
-readPlacement p (JObject [("kind", JString "layer"), ("name", n)]) = map InLayer (readText (p ++ [AtKey "name"]) n)
+readPlacement p (JObject [("kind", JString "layer"), ("name", n)]) = map InLayer (readName (p ++ [AtKey "name"]) n)
 readPlacement p (JObject [("kind", JString "internals")]) = Right InInternals
 readPlacement p _ = bad p "{kind: layer, name} or {kind: internals}"
 
@@ -204,7 +198,7 @@ readRelation : JsonPath -> Json -> Reading V1Relation
 readRelation p (JObject [("columns", cs), ("placement", l), ("relation", r), ("schema", s), ("table", t)]) = do
   columns <- readEach (p ++ [AtKey "columns"]) readColumn cs
   layer <- readPlacement (p ++ [AtKey "placement"]) l
-  rel <- readText (p ++ [AtKey "relation"]) r
+  rel <- readName (p ++ [AtKey "relation"]) r
   schema <- readCatalog (p ++ [AtKey "schema"]) s
   table <- readCatalog (p ++ [AtKey "table"]) t
   Right (MkV1Relation p layer rel (MkQualCatalog schema table) columns)
@@ -212,19 +206,19 @@ readRelation p _ = bad p "{columns, placement, relation, schema, table}"
 
 readRename : JsonPath -> Json -> Reading Rename
 readRename p (JObject [("from", f), ("to", t)]) = do
-  from <- readText (p ++ [AtKey "from"]) f
-  to <- readText (p ++ [AtKey "to"]) t
+  from <- readName (p ++ [AtKey "from"]) f
+  to <- readName (p ++ [AtKey "to"]) t
   Right (MkRename p from to)
 readRename p _ = bad p "{from, to}"
 
 readSlot : JsonPath -> Json -> Reading V1Slot
-readSlot p (JObject [("handle", h), ("kind", JString "live")]) = map V1Live (readText (p ++ [AtKey "handle"]) h)
-readSlot p (JObject [("handle", h), ("kind", JString "retired")]) = map V1Retired (readText (p ++ [AtKey "handle"]) h)
+readSlot p (JObject [("handle", h), ("kind", JString "live")]) = map V1Live (readName (p ++ [AtKey "handle"]) h)
+readSlot p (JObject [("handle", h), ("kind", JString "retired")]) = map V1Retired (readName (p ++ [AtKey "handle"]) h)
 readSlot p _ = bad p "{handle, kind: live or retired}"
 
 readRoster : JsonPath -> Json -> Reading V1Roster
 readRoster p (JObject [("name", n), ("slots", ss)]) =
-  [| MkV1Roster (readText (p ++ [AtKey "name"]) n) (readEach (p ++ [AtKey "slots"]) readSlot ss) |]
+  [| MkV1Roster (readName (p ++ [AtKey "name"]) n) (readEach (p ++ [AtKey "slots"]) readSlot ss) |]
 readRoster p _ = bad p "{name, slots}"
 
 ||| The request's `source`, its paths from the source's root: `{format, layers, logins, relations, renames, rosters}`;
@@ -232,7 +226,7 @@ readRoster p _ = bad p "{name, slots}"
 export
 readSource : Json -> Either SourceUnreadable SourceRead
 readSource (JObject [("format", f), ("layers", ls), ("logins", gs), ("relations", rs), ("renames", ns), ("rosters", os)]) =
-  [| MkSourceRead (readText [AtKey "format"] f) (readEach [AtKey "layers"] readText ls) (readEach [AtKey "logins"] readRename gs) (readEach [AtKey "relations"] readRelation rs)
+  [| MkSourceRead (pure (readFormat f)) (readEach [AtKey "layers"] readName ls) (readEach [AtKey "logins"] readRename gs) (readEach [AtKey "relations"] readRelation rs)
                   (readEach [AtKey "renames"] readRename ns) (readEach [AtKey "rosters"] readRoster os) |]
 readSource _ = bad [] "a crossing source: {format, layers, logins, relations, renames, rosters}"
 
@@ -283,10 +277,10 @@ v1Spelled n = joinBy "_" (map (pack . map toLower) (segmentsOf (unpack n)))
 public export
 data NextStored : Type where
   NextEnum : EnumCodes -> NextStored
-  NextBase : (base : String) -> NextStored
+  NextBase : (base : Name) -> NextStored
 
-nextBaseOf : NextStored -> String
-nextBaseOf (NextEnum _) = "int2"
+nextBaseOf : NextStored -> Name
+nextBaseOf (NextEnum _) = MkName "int2" Refl
 nextBaseOf (NextBase b) = b
 
 ||| A Next base relation the snapshot installs as a table: its name, its table, its columns and the tables its
@@ -313,16 +307,16 @@ sqlQual q = sqlName q.schema ++ "." ++ sqlName q.name
 sqlLiteral : String -> String
 sqlLiteral s = "'" ++ concatMap (\c => if c == '\'' then "''" else singleton c) (unpack s) ++ "'"
 
-layerNames : SemanticDesc -> List String
-layerNames d = map (\s => s.name.text) (neToList (layerList d))
+layerNames : SemanticDesc -> List Name
+layerNames d = map (\s => s.name) (neToList (layerList d))
 
 isBaseDef : DefinitionDesc -> Bool
 isBaseDef (DefinitionBase _ _ _) = True
 isBaseDef _ = False
 
 ||| The description's relations as (layer, relation, base?).
-relationsOf : SemanticDesc -> List (String, String, Bool)
-relationsOf d = concatMap (\s => map (\r => (s.name.text, r.name.text, isBaseDef r.definition)) s.relations) (neToList (layerList d))
+relationsOf : SemanticDesc -> List (Name, Name, Bool)
+relationsOf d = concatMap (\s => map (\r => (s.name, r.name, isBaseDef r.definition)) s.relations) (neToList (layerList d))
 
 ||| The column type text of an enumeration's domain as the DDL spells it.
 enumSpelled : EnumCodes -> String
@@ -340,7 +334,7 @@ domainBase os t = go os
 nextStoredOf : Codebook -> List StoredObject -> StoredColumn -> NextStored
 nextStoredOf cb os c = case findFirst (\e => enumSpelled e == c.type) (codebookEnums cb) of
   Found e => NextEnum e
-  Missing => NextBase (lookupOr c.type (domainBase os c.type))
+  Missing => NextBase (textName (lookupOr c.type (domainBase os c.type)))
 
 referencedBy : List StoredObject -> QualCatalog -> List QualCatalog
 referencedBy os t = concatMap refs os
@@ -355,13 +349,13 @@ referencedBy os t = concatMap refs os
 nextRelationsOf : Snapshot -> List NextRelation
 nextRelationsOf s = concatMap one (snapshotObjects s)
   where
-    bases : List (String, String, Bool)
+    bases : List (Name, Name, Bool)
     bases = relationsOf (snapshotDesc s)
     one : StoredObject -> List NextRelation
     one (MkStoredObject (TypeRelKey q) KTable _ _ _ (TableParts _ cols _ _) _ AuthorNamed _) =
       let l = catalogText q.schema
           r = catalogText q.name in
-      if any (\(l', r', b) => b && l' == l && r' == r) bases
+      if any (\(l', r', b) => b && l'.text == l && r'.text == r) bases
         then [MkNextRelation (MkQualName (MkSchemaName l) r) q cols (referencedBy (snapshotObjects s) q)]
         else []
     one _ = []
@@ -417,13 +411,6 @@ record Crossing where
 
 -- Deciding -----------------------------------------------------------------------------------------------------------
 
--- A text a refusal names, as a Name: every text it is given is a catalog name, a declared name or a type's name, none
--- empty; an empty one would print as `(empty)`, and the refusal stands either way.
-textName : String -> Name
-textName t = case mkName t of
-  IsName n => n
-  EmptyName => MkName "(empty)" Refl
-
 cross : JsonPath -> CrossFault -> Refusal
 cross p f = MkRefusal (InSource p) (CrossRefused f)
 
@@ -438,28 +425,28 @@ allOf ds = case concatMap (either id (const [])) ds of
   [] => Right (concatMap (either (const []) (\x => [x])) ds)
   rs => Left rs
 
-renamed : List Rename -> String -> String
+renamed : List Rename -> Name -> Name
 renamed rs l = case findFirst (\r => r.from == l) rs of
   Found r => r.to
   Missing => l
 
-recodes : String -> V1Roster -> EnumCodes -> CrossDecided (List (Nat, Nat))
+recodes : Name -> V1Roster -> EnumCodes -> CrossDecided (List (Nat, Nat))
 recodes enum r e = map concat (allOf (go 0 r.slots))
   where
     go : Nat -> List V1Slot -> List (CrossDecided (List (Nat, Nat)))
     go _ [] = []
     go i (V1Retired _ :: rest) = go (S i) rest
-    go i (V1Live h :: rest) = (case codeOf e h of
+    go i (V1Live h :: rest) = (case codeOf e h.text of
       Found n => Right [(i, n)]
-      Missing => Left [cross [AtKey "rosters"] (CrossHandleUnheld (textName enum) (textName h))]) :: go (S i) rest
+      Missing => Left [cross [AtKey "rosters"] (CrossHandleUnheld enum h)]) :: go (S i) rest
 
-v1Text : V1Stored -> String
+v1Text : V1Stored -> Name
 v1Text (V1Base b) = b
-v1Text (V1Domain d b) = sqlQual d ++ " over " ++ b
+v1Text (V1Domain d b) = textName (sqlQual d ++ " over " ++ b.text)
 
 -- A column stored at another type in v1 than in Next.
-differs : NextRelation -> V1Relation -> StoredColumn -> V1Column -> String -> Refusal
-differs nr vr c v n = cross vr.at (CrossTypeDiffers nr.name (textName (catalogText c.name)) (textName (v1Text v.stored)) (textName n))
+differs : NextRelation -> V1Relation -> StoredColumn -> V1Column -> Name -> Refusal
+differs nr vr c v n = cross vr.at (CrossTypeDiffers nr.name (textName (catalogText c.name)) (v1Text v.stored) n)
 
 ||| The move of one Next column from its v1 column.
 moveOf : List V1Roster -> NextRelation -> V1Relation -> List StoredObject -> Codebook -> (c : StoredColumn) -> V1Column
@@ -472,12 +459,12 @@ moveOf rosters nr vr os cb c v with (c.fill) proof fill
       else Left [differs nr vr c v (nextBaseOf n)]
   _ | FillSupplied = case nextStoredOf cb os c of
     NextBase b => if b == v1BaseOf v.stored then Right (Copied v fill) else Left [differs nr vr c v b]
-    NextEnum e => case (v.stored, findFirst (\r => r.name == e.name.name) rosters) of
-      (V1Domain d "int2", Found r) =>
-        if catalogText d.name == v1Spelled e.name.name
-          then map (\cs => Recoded v cs fill) (recodes e.name.name r e)
-          else Left [differs nr vr c v (enumSpelled e)]
-      _ => Left [differs nr vr c v (enumSpelled e)]
+    NextEnum e => case (v.stored, findFirst (\r => r.name.text == e.name.name) rosters) of
+      (V1Domain d b, Found r) =>
+        if b.text == "int2" && catalogText d.name == v1Spelled e.name.name
+          then map (\cs => Recoded v cs fill) (recodes r.name r e)
+          else Left [differs nr vr c v (textName (enumSpelled e))]
+      _ => Left [differs nr vr c v (textName (enumSpelled e))]
 
 -- The moves of every column, in the table's order.
 movesOf : List V1Roster -> NextRelation -> V1Relation -> List StoredObject -> Codebook -> (cs : List StoredColumn)
@@ -530,41 +517,41 @@ ordered cs = go (length cs) [] cs
 ||| The crossing of the source into the installation the snapshot holds, or every refusal.
 export
 crossingOf : Snapshot -> SourceRead -> CrossDecided Crossing
-crossingOf s src = case declaredOf src.format of
-  Missing => Left [cross [AtKey "format"] CrossSourceUndeclared]
-  Found d =>
+crossingOf s src = case src.format of
+  FormatUndeclared => Left [cross [AtKey "format"] CrossSourceUndeclared]
+  FormatOf layout =>
     case (renameFaults ++ derivedFaults ++ twice ++ loginFaults, allOf (map carriedOf next)) of
-      ([], Right cs) => map (\o => MkCrossing (layoutOf d) o (filter mustBeEmpty src.relations) src.logins) (ordered (concat cs))
+      ([], Right cs) => map (\o => MkCrossing layout o (filter mustBeEmpty src.relations) src.logins) (ordered (concat cs))
       (rs, Left more) => Left (rs ++ more)
       (rs, Right _) => Left rs
   where
     next : List NextRelation
     next = nextRelationsOf s
-    relations : List (String, String, Bool)
+    relations : List (Name, Name, Bool)
     relations = relationsOf (snapshotDesc s)
     -- The Next relation a v1 relation of a layer lands on (its layer renamed); one of the internals lands on none.
-    target : V1Relation -> Lookup (String, String)
+    target : V1Relation -> Lookup (Name, Name)
     target v = case v.placement of
       InLayer l => Found (renamed src.renames l, v.relation)
       InInternals => Missing
-    named : NextRelation -> (String, String)
-    named n = (n.name.schema.schemaText, n.name.name)
+    named : NextRelation -> (Name, Name)
+    named n = (textName n.name.schema.schemaText, textName n.name.name)
     sourcesOf : NextRelation -> List V1Relation
     sourcesOf n = filter (\v => target v == Found (named n)) src.relations
     renameFaults : List Refusal
     renameFaults =
-      concatMap (\r => (if elem r.from src.layers then [] else [cross r.at (CrossRenameUnheld (textName r.from))])
-                       ++ (if elem r.to (layerNames (snapshotDesc s)) then [] else [cross r.at (CrossRenameUnheld (textName r.to))]))
+      concatMap (\r => (if elem r.from src.layers then [] else [cross r.at (CrossRenameUnheld r.from)])
+                       ++ (if elem r.to (layerNames (snapshotDesc s)) then [] else [cross r.at (CrossRenameUnheld r.to)]))
                 src.renames
     derivedFaults : List Refusal
     derivedFaults =
       map (\q => cross [] (CrossNotCarried (MkQualName (MkSchemaName (catalogText q.schema)) (catalogText q.name)) StoredDerived))
           (storedDerived s)
-    -- Every login a contract the installation accepts holds, by its role name.
-    contractLogins : List String
-    contractLogins = concatMap (\c => map (\m => catalogText m.login) (forget (contractMembers c))) (snapshotAccepted s)
+    -- Every login a contract the installation accepts holds.
+    contractLogins : List CatalogName
+    contractLogins = concatMap (\c => map (.login) (forget (contractMembers c))) (snapshotAccepted s)
     loginFaults : List Refusal
-    loginFaults = concatMap (\g => if elem g.to contractLogins then [] else [cross g.at (CrossLoginUnheld (textName g.to))]) src.logins
+    loginFaults = concatMap (\g => if any (\l => catalogText l == g.to.text) contractLogins then [] else [cross g.at (CrossLoginUnheld g.to)]) src.logins
     twice : List Refusal
     twice = concatMap (\n => case sourcesOf n of { (_ :: v :: _) => [cross v.at (CrossSourceTwice n.name)]; _ => [] }) next
     carriedOf : NextRelation -> CrossDecided (List Carry)
@@ -605,7 +592,7 @@ compared [] [] = []
 compared (c :: cs) (Recoded v codes _ :: ms) = (sqlName c.name ++ "::int2", recodeExpr v codes) :: compared cs ms
 compared (c :: cs) (m :: ms) =
   let v = moveFrom m
-      base = v1BaseOf v.stored in
+      base = (v1BaseOf v.stored).text in
   (sqlName c.name ++ "::" ++ base, v1Col v ++ "::" ++ base) :: compared cs ms
 
 commas : List String -> String
@@ -626,7 +613,7 @@ raise m = "RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = " ++ sqlLiteral m 
 guardEmpty : V1Relation -> String
 guardEmpty v =
   "  IF EXISTS (SELECT FROM " ++ sqlQual v.table ++ ") THEN "
-  ++ raise ("grizzle crossing: v1's " ++ placementText v.placement ++ "." ++ v.relation ++ " (" ++ sqlQual v.table
+  ++ raise ("grizzle crossing: v1's " ++ (placementName v.placement).text ++ "." ++ v.relation.text ++ " (" ++ sqlQual v.table
             ++ ") holds rows, and the Next installation holds no relation for them: migrate them at v1, or declare the relation in Next, first")
   ++ " END IF;"
 
@@ -643,7 +630,7 @@ verifyOf c =
       v1Side = "SELECT " ++ commas (map snd ps) ++ " FROM " ++ sqlQual c.source.table in
   "  IF EXISTS ((" ++ nextSide ++ " EXCEPT ALL " ++ v1Side ++ ") UNION ALL (" ++ v1Side ++ " EXCEPT ALL " ++ nextSide ++ ")) THEN "
   ++ raise ("grizzle crossing: Next's " ++ relationText c.next.name ++ " does not hold exactly the rows of v1's "
-            ++ placementText c.source.placement ++ "." ++ c.source.relation ++ " (" ++ sqlQual c.source.table ++ ")")
+            ++ (placementName c.source.placement).text ++ "." ++ c.source.relation.text ++ " (" ++ sqlQual c.source.table ++ ")")
   ++ " END IF;"
 
 block : List String -> List String
@@ -651,8 +638,8 @@ block [] = []
 block ls = ["DO $grizzle$ BEGIN"] ++ ls ++ ["END $grizzle$;"]
 
 layoutName : V1Layout -> String
-layoutName T1 = "T1"
-layoutName C4 = "C4"
+layoutName T1 = "T1, grizzle 2248ec04"
+layoutName C4 = "C4, grizzle 644629db"
 
 -- The v1 logins the installation's logins replace: each must reach no moved v1 table any more. A login reaches a table
 -- through a privilege of its own, of a role it is a member of (inherited or by SET ROLE: pg_has_role MEMBER), or of
@@ -666,7 +653,7 @@ movedTables x =
 
 accessEnded : Crossing -> Rename -> String
 accessEnded x g =
-  let l = sqlLiteral g.from
+  let l = sqlLiteral g.from.text
       self = "(SELECT oid FROM pg_catalog.pg_roles WHERE rolname = " ++ l ++ ")"
       dml = "'SELECT, INSERT, UPDATE, DELETE'"
       moved = movedTables x
@@ -678,9 +665,9 @@ accessEnded x g =
       toPublic = "SELECT pg_catalog.format('REVOKE ALL ON TABLE %s FROM PUBLIC;', moved.tbl) FROM " ++ moved
                ++ " WHERE pg_catalog.has_table_privilege('public', moved.tbl, " ++ dml ++ ")"
       reach = "SELECT FROM " ++ moved ++ " WHERE " ++ holds l ++ " OR pg_catalog.has_table_privilege('public', moved.tbl, " ++ dml ++ ")"
-      what = "the v1 login " ++ g.from ++ ", which " ++ g.to ++ " replaces" in
+      what = "the v1 login " ++ g.from.text ++ ", which " ++ g.to.text ++ " replaces" in
   "  IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = " ++ l ++ ") THEN "
-  ++ raise ("grizzle crossing: no role is named " ++ g.from ++ ", the v1 login " ++ g.to ++ " is declared to replace") ++ " END IF;\n"
+  ++ raise ("grizzle crossing: no role is named " ++ g.from.text ++ ", the v1 login " ++ g.to.text ++ " is declared to replace") ++ " END IF;\n"
   ++ "  SELECT pg_catalog.string_agg(s, E'\\n' ORDER BY s) INTO fix FROM (" ++ memberships ++ " UNION " ++ direct ++ " UNION " ++ toPublic ++ ") AS fixes(s);\n"
   ++ "  IF EXISTS (" ++ reach ++ ") THEN reached := reached || E'\\n' || "
   ++ sqlLiteral (what ++ ":") ++ " || E'\\n' || coalesce(fix, "
@@ -700,7 +687,7 @@ loginsEnded x = case (x.carries, x.logins) of
 export
 crossingFiles : Crossing -> List (String, String)
 crossingFiles x =
-  let header = "-- grizzle crossing of a v1 installation (" ++ layoutName x.layout ++ ", " ++ layoutFormat x.layout ++ ") into Next."
+  let header = "-- grizzle crossing of a v1 installation (" ++ layoutName x.layout ++ ") into Next."
       crossing = [header] ++ block (map guardEmpty x.empty ++ map guardFresh x.carries) ++ concatMap insertOf x.carries
       verify = [header] ++ block (map verifyOf x.carries ++ map guardEmpty x.empty) ++ loginsEnded x in
   [("01-cross.sql", unlines crossing), ("02-verify.sql", unlines verify)]
