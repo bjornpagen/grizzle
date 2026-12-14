@@ -167,15 +167,33 @@ record PlannedRead {0 r : Roster} {0 s : CheckedSchema} (0 views : (PolicyViews 
   ||| Each child of a nested read, planned as its own statement over this read's rows (none for a flat read).
   children : List (PlannedChild {r} plan)
 
-||| A principal's release of a derived relation planned: the statement the reader owner's entry runs as the owner
-||| (Ddl.Reader), the derived relation's body selecting its every row, projected on its whole heading (a release grants
-||| every attribute). It binds no parameter and reads under no claim. `columnsRead` holds each relation the statement
-||| reads with the attributes it reads of it, what the reader owner's SELECT grants are cut from. Built by
-||| `planCatalogue` alone, from a Released proof.
+||| Who reads a derived relation's every row as its owner: a principal's release (the reader owner's entry, Ddl.Reader), or a
+||| publication of it (its publisher's source view, Ddl.Published).
+public export
+data ReaderKind = ForRelease | ForPublication
+
+||| A publication of a derived relation: the publication and the derived relation it publishes.
+public export
+record PublishedDerived where
+  constructor MkPublishedDerived
+  publication : QualName
+  relation : QualName
+
+||| What a derived read of each kind is planned for: a release, proved; a publication of the relation.
+public export
+ReaderOf : ReaderKind -> PolicyViews r -> Type
+ReaderOf ForRelease views = Released views
+ReaderOf ForPublication _ = PublishedDerived
+
+||| A derived relation's every row read as its owner, planned: for a release, the statement the reader owner's entry runs
+||| (Ddl.Reader); for a publication, the body of its publisher's source view (Ddl.Published). It is the derived
+||| relation's body selecting its every row, projected on its whole heading. It binds no parameter and reads under no
+||| claim. `columnsRead` holds each relation the statement reads with the attributes it reads of it, what the owner's
+||| SELECT grants are cut from. Built by `planCatalogue` alone, from a Released proof or a publication.
 export
-record PlannedDerivedRead {0 r : Roster} {0 s : CheckedSchema} (0 views : PolicyViews r) (plan : IndexPlan s) where
+record PlannedDerivedRead {0 r : Roster} {0 s : CheckedSchema} (k : ReaderKind) (0 views : PolicyViews r) (plan : IndexPlan s) where
   constructor MkPlannedDerivedRead
-  released : Released {r} views
+  released : ReaderOf k views
   head : Heading r
   ||| The relation's gates, as every program reading it holds them (Check.Program inheritedGates).
   derivedGates : List (Expr {r} [] TyBool)
@@ -188,12 +206,17 @@ record PlannedDerivedRead {0 r : Roster} {0 s : CheckedSchema} (0 views : Policy
 
 ||| The release a derived read plans: its principal and its derived relation.
 export
-derivedReadReleased : PlannedDerivedRead {r} v p -> Released {r} v
+derivedReadReleased : PlannedDerivedRead {r} ForRelease v p -> Released {r} v
 derivedReadReleased = (.released)
+
+||| The publication a publication's derived read is planned for.
+export
+derivedReadPublication : PlannedDerivedRead {r} ForPublication v p -> PublishedDerived
+derivedReadPublication = (.released)
 
 ||| The derived relation's heading, the statement's result.
 export
-derivedReadHead : PlannedDerivedRead {r} v p -> Heading r
+derivedReadHead : PlannedDerivedRead {r} k v p -> Heading r
 derivedReadHead = (.head)
 
 ||| The reader owner's entry as it must be built: the derived relation's gates (its own and every derived relation's its
@@ -206,7 +229,7 @@ record GatedEntry (0 r : Roster) where
   statement : SelectStmt 0
 
 export
-derivedReadEntry : PlannedDerivedRead {r} v p -> GatedEntry r
+derivedReadEntry : PlannedDerivedRead {r} k v p -> GatedEntry r
 derivedReadEntry d = MkGatedEntry d.derivedGates d.statement
 
 ||| A reader entry a psql login may call: a GatedEntry with no gate. A psql login holds no claims setting, and a claim
@@ -230,16 +253,16 @@ psqlEntry e with (e.gates) proof none
   _ | (_ :: _) = Missing
 
 export
-derivedReadAdvice : PlannedDerivedRead {r} v p -> Advice
+derivedReadAdvice : PlannedDerivedRead {r} k v p -> Advice
 derivedReadAdvice = (.advice)
 
 export
-derivedReadOccurrences : PlannedDerivedRead {r} v p -> List (Occurrence {r} p)
+derivedReadOccurrences : PlannedDerivedRead {r} k v p -> List (Occurrence {r} p)
 derivedReadOccurrences = (.occurrences)
 
 ||| Each relation the statement reads with the attributes it reads of it: the reader owner's SELECT grants.
 export
-derivedReadColumns : PlannedDerivedRead {r} v p -> List (QualName, List (Attribute r))
+derivedReadColumns : PlannedDerivedRead {r} k v p -> List (QualName, List (Attribute r))
 derivedReadColumns = (.columnsRead)
 
 -- A late lock would move a split read across its declared lock point.
@@ -403,7 +426,9 @@ record PlannedCatalogue {0 r : Roster} (0 s : CheckedSchema) (ap : (AccessProofs
   indexNames : IndexNames installationIndexes.indexes
   reads : List (PlannedRead {r} (proofViews ap) installationIndexes)
   ||| Every release planned, in `releasedReads`' order: the reader owner's entries.
-  derivedReads : List (PlannedDerivedRead {r} (proofViews ap) installationIndexes)
+  derivedReads : List (PlannedDerivedRead {r} ForRelease (proofViews ap) installationIndexes)
+  ||| Every publication of a derived relation planned, in the publications' order: its source views' bodies.
+  publicationReads : List (PlannedDerivedRead {r} ForPublication (proofViews ap) installationIndexes)
   ||| The installation's catalogue (Analysis.Catalogue.catalogueOf) and its lock plan (Analysis.Robust.planLocks), built
   ||| once here: every lowering reads them, none derives them again.
   catalogue : AC.Catalogue
@@ -427,8 +452,13 @@ plannedReads pc = pc.reads
 
 ||| Every planned release, one reader-owner entry each.
 export
-plannedDerivedReads : (pc : (PlannedCatalogue {r} cs) ap) -> List (PlannedDerivedRead {r} (proofViews ap) (catalogueIndexes pc))
+plannedDerivedReads : (pc : (PlannedCatalogue {r} cs) ap) -> List (PlannedDerivedRead {r} ForRelease (proofViews ap) (catalogueIndexes pc))
 plannedDerivedReads pc = pc.derivedReads
+
+||| Every planned publication of a derived relation, one source view body each.
+export
+plannedPublicationReads : (pc : (PlannedCatalogue {r} cs) ap) -> List (PlannedDerivedRead {r} ForPublication (proofViews ap) (catalogueIndexes pc))
+plannedPublicationReads pc = pc.publicationReads
 
 ||| The installation's catalogue, as the planner built it.
 export
@@ -719,7 +749,7 @@ record ImportBarriers where
   publisher : String
   publication : QualName
   views : TotalMap String QualIdent
-  keyIndex : QualIdent
+  plan : ImportPlan
   key : List Bits32
 
 ||| Each imported relation's barrier views (Ddl.Published, one per principal its publication is offered to): its
@@ -760,7 +790,7 @@ planReady names sp iv rd seeks =
       let u = (readPrincipal p).declName.name in
       mapOutcome mapFromList (gatherAll (\q => case lookupMap q iv.byRelation of
         Found b => case lookupMap u b.views of
-          Found view => Done (q, MkImportTarget view b.keyIndex b.key)
+          Found view => Done (q, MkImportTarget view b.plan b.key)
           Missing => refuseAt rd.at (NotARecipient iv.consumer u b.publisher b.publication)
         Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation q))))) reads)
     rootSeeks : Seeks ixp rd.rootDemands
@@ -2414,9 +2444,9 @@ planWrites rp names sp sz (wr :: wrs) ss =
 -- optimized as any read is, its demands read off the term that runs, every relation the body reads declared scanned
 -- whole (a release reads every row), and the attributes that term reads of each relation, read as the owner reads them:
 -- every column of every relation of the catalogue granted, so the reading fails only on what no grant could serve.
-record ReleaseReady {0 r : Roster} (0 s : CheckedSchema) (0 views : PolicyViews r) where
+record ReleaseReady {0 r : Roster} (k : ReaderKind) (0 s : CheckedSchema) (0 views : PolicyViews r) where
   constructor MkReleaseReady
-  released : Released {r} views
+  released : ReaderOf k views
   path : DeclPath
   releaseGates : List (Expr {r} [] TyBool)
   at : JsonPath
@@ -2427,23 +2457,25 @@ record ReleaseReady {0 r : Roster} (0 s : CheckedSchema) (0 views : PolicyViews 
   demands : List (SeekDemand s)
   columnsRead : List (QualName, List (Attribute r))
 
-releaseReady : Dependencies -> (ls : LogicalSet) -> {0 v : PolicyViews (SetRoster ls)} -> OptFacts (SetRoster ls)
-            -> Released {r = SetRoster ls} v -> Outcome (ReleaseReady {r = SetRoster ls} (schemaOf ls) v)
-releaseReady deps ls facts rl =
-  let q = releasedRelation rl
-      path = MkDeclPath DeclRelation q in
+releaseReady : Dependencies -> (ls : LogicalSet) -> {0 v : PolicyViews (SetRoster ls)} -> OptFacts (SetRoster ls) -> (k : ReaderKind)
+            -> ReaderOf {r = SetRoster ls} k v -> (reader : DeclPath) -> (q : QualName) -> Outcome (ReleaseReady {r = SetRoster ls} k (schemaOf ls) v)
+releaseReady deps ls facts k rl reader q =
+  let path = MkDeclPath DeclRelation q in
   case findFirst (\d => relationName d == q) (derivedRelations ls) of
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl path)))
     Found d => case relDefinition d of
       Extensional _ _ => Internal (MkIce InPlanCatalogue (Missed (LookupDecl path)))
-      Intensional body =>
+      Intensional body0 =>
         let at = declAt (envOf (schemaOf ls)) d.relDecl
-            scans = declaredScans (map fst (readsOf (definitionsOf ls) body)) in
+            scans = declaredScans (map fst (readsOf (definitionsOf ls) body0)) in
+        -- a publication's source view leaves its rows in its result key's order, as every read does: the order its plan
+        -- walks its key index for, which its reader's advice re-roots (a release's entry orders nothing)
+        andThen (case k of { ForPublication => orderedRoot ByResultKey body0; ForRelease => Done body0 }) $ \body =>
         andThen (optimizeRead (declaredCallBounds (schemaOf ls)) facts
                    (MkReadIR path at Many [] (OutNode _ []) (MkNestedPlan body ByResultKey NoChildren) Unpaged [] scans NoPremise)) $ \o =>
         case optimizedRead o of
           MkReadIR _ _ _ _ _ (MkNestedPlan {h = h'} root _ NoChildren) _ _ _ _ =>
-            andThen (readingWith (MkSite (releasedPrincipal rl) path at) owned [MkSomeRel [] [] h' root]) $ \reading =>
+            andThen (readingWith (MkSite reader path at) owned [MkSomeRel [] [] h' root]) $ \reading =>
             mapOutcome (\ds => MkReleaseReady rl path (releasedGates ls (declPath (envOf (schemaOf ls)) d.relDecl)) at (optimizedSizes o) scans h' root ds (columnsOf reading.readColumns))
               (demandsOfRel (schemaOf ls) deps scans path at root)
           _ => Internal (MkIce InPlanCatalogue (Missed (LookupDecl path)))
@@ -2461,14 +2493,14 @@ releaseReady deps ls facts rl =
     columnsOf : TotalMap QualName (List String) -> List (QualName, List (Attribute (SetRoster ls)))
     columnsOf m = map (\(q, ns) => (q, filter (\a => elem (attrNameText (attributeName a)) ns) (headingOf q))) (mapToList m)
 
-releaseDemands : List (ReleaseReady {r} cs v) -> List (SeekDemand cs) -> List (SeekDemand cs)
+releaseDemands : List (ReleaseReady {r} k cs v) -> List (SeekDemand cs) -> List (SeekDemand cs)
 releaseDemands [] ws = ws
 releaseDemands (x :: xs) ws = x.demands ++ releaseDemands xs ws
 
 -- One release planned against the installation's index plan with its own seeks: its statement binds nothing.
 planRelease : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 v : PolicyViews (rosterOf (envOf cs))} -> IndexNames ixp.indexes
-           -> Spelling (rosterOf (envOf cs)) -> (rr : ReleaseReady {r = rosterOf (envOf cs)} cs v) -> Seeks ixp rr.demands
-           -> Outcome (PlannedDerivedRead {r = rosterOf (envOf cs)} v ixp)
+           -> Spelling (rosterOf (envOf cs)) -> (rr : ReleaseReady {r = rosterOf (envOf cs)} k cs v) -> Seeks ixp rr.demands
+           -> Outcome (PlannedDerivedRead {r = rosterOf (envOf cs)} k v ixp)
 planRelease names sp rr seeks =
   let statement = paramSpelling sp ReaderClaims []
       inputs = MkPlanInputs (Val cs) rr.path rr.scans rr.demands seeks (topSizes rr.sizes) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] in
@@ -2478,9 +2510,9 @@ planRelease names sp rr seeks =
     (projected rr.at statement AsPlanned pr.entry)
 
 planReleases : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 v : PolicyViews (rosterOf (envOf cs))} -> IndexNames ixp.indexes
-            -> Spelling (rosterOf (envOf cs)) -> (rs : List (ReleaseReady {r = rosterOf (envOf cs)} cs v))
+            -> Spelling (rosterOf (envOf cs)) -> (rs : List (ReleaseReady {r = rosterOf (envOf cs)} k cs v))
             -> {ws : List (SeekDemand cs)} -> Seeks ixp (releaseDemands rs ws)
-            -> Outcome (List (PlannedDerivedRead {r = rosterOf (envOf cs)} v ixp), Seeks ixp ws)
+            -> Outcome (List (PlannedDerivedRead {r = rosterOf (envOf cs)} k v ixp), Seeks ixp ws)
 planReleases _ _ [] ss = Done ([], ss)
 planReleases names sp (x :: xs) ss =
   let (mine, rest) = splitSeeks {xs = x.demands} ss in
@@ -2503,15 +2535,25 @@ planCatalogue ls ap sp indexName iv =
   let facts = MkOptFacts sz incs in
   andThen (gatherAll (ready deps (schemaOf ls) facts) (provedReads ap)) $ \rds =>
   andThen (gatherAll (writeReady deps ls facts cat checks) (provedWrites ap)) $ \wrs =>
-  andThen (andThen (provedReleases (proofViews ap)) (gatherAll (releaseReady deps ls facts))) $ \rels =>
+  andThen (andThen (provedReleases (proofViews ap)) (gatherAll (\rl => releaseReady deps ls facts ForRelease rl (releasedPrincipal rl) (releasedRelation rl)))) $ \rels =>
+  andThen (gatherAll (\(p, q) => releaseReady deps ls facts ForPublication (MkPublishedDerived p q) (MkDeclPath DeclPublication p) q) derivedPublications) $ \pubs =>
   andThen (guardLocks (concatMap (guardSources . admission) wrs) prior) $ \rp =>
   andThen (mapOutcome concat (gatherAll (writeDemands (schemaOf ls)) (writes (logicalPrograms ls)))) $ \ws =>
-  andThen (planIndexes (schemaOf ls) deps (allDemands rds (releaseDemands rels (writesDemands wrs ws)))) $ \(MkPlanned ixp seeks) =>
+  andThen (planIndexes (schemaOf ls) deps (allDemands rds (releaseDemands rels (releaseDemands pubs (writesDemands wrs ws))))) $ \(MkPlanned ixp seeks) =>
   andThen (namesOf indexName ixp.indexes) $ \names =>
   andThen (planAll names sp iv rds seeks) $ \(reads, afterReads) =>
-  andThen (planReleases names sp rels afterReads) $ \(released, rest) =>
-  mapOutcome (MkPlannedCatalogue ixp names reads released cat rp) (planWrites rp names sp sz wrs rest)
+  andThen (planReleases names sp rels afterReads) $ \(released, afterReleases) =>
+  andThen (planReleases names sp pubs afterReleases) $ \(published, rest) =>
+  mapOutcome (MkPlannedCatalogue ixp names reads released published cat rp) (planWrites rp names sp sz wrs rest)
   where
+    -- each publication of a derived relation, by its name and its relation's: its source view reads the relation's every
+    -- row as the publisher
+    derivedPublications : List (QualName, QualName)
+    derivedPublications =
+      let derived = map relationName (derivedRelations ls) in
+      concatMap (\p => let q = declName (envOf (schemaOf ls)) (publicationRelation (schemaOf ls) p) in
+                         if elem q derived then [(declName (envOf (schemaOf ls)) p, q)] else [])
+                (declarations (envOf (schemaOf ls)) KPublication)
     -- The catalogue's writes, whose own target reads the index plan serves.
     writes : List (LogicalProgram (SetRoster ls)) -> List (WriteIR (SetRoster ls))
     writes [] = []

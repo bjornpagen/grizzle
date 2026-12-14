@@ -16,6 +16,7 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Sql.Ast
+import Grizzle.Sql.Advice
 import Grizzle.Refusal
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
@@ -55,13 +56,18 @@ sameDirection Asc Asc = True
 sameDirection Desc Desc = True
 sameDirection _ _ = False
 
-||| An imported relation as a principal's statement reads it: that principal's barrier view, the publisher's key index the
-||| import binds (as the publisher's DDL spells it), and that key's positions in the import's heading.
+||| How an import's publisher holds its rows: a table, sought by the key index the import binds (as the publisher's DDL
+||| spells it); or a derived relation's planned read, its advice the publisher's (Plan.Catalogue's publication read).
+public export
+data ImportPlan = SeeksKey QualIdent | ReadsDerived (List AdviceItem)
+
+||| An imported relation as a principal's statement reads it: that principal's barrier view, how its publisher holds its
+||| rows, and the import's declared key's positions in its heading.
 public export
 record ImportTarget where
   constructor MkImportTarget
   view : QualIdent
-  keyIndex : QualIdent
+  plan : ImportPlan
   key : List Bits32
 
 ||| A let's body planned as its own statement: a region reading the let reads it as the statement fence it is laid as.
@@ -1162,9 +1168,15 @@ planRegionOf {r} inp base facts hd atoms sel proj sob want limit sizes tests =
                          (MkNonEmpty (MkDraftAccess ViewScan [] visits []) [])) in
           -- a read binding the import's key seeks the publisher's key index; any other scans the relation whole, written
           -- only under the program's declared scan of it (Analysis.Index refused every undeclared one already)
-          if keyed then draft (KeyedImport t.keyIndex) else case scanDecision inp.scans rel of
-            Declared declared => draft (WholeImport declared)
-            Undeclared => Left (SeekNotPlanned i)
+          case t.plan of
+            SeeksKey ix => if keyed then draft (KeyedImport ix) else case scanDecision inp.scans rel of
+              Declared declared => draft (WholeImport declared)
+              Undeclared => Left (SeekNotPlanned i)
+            -- a derived publication is read whole, as its publisher planned it: a read binding its key would need the
+            -- publisher's keyed plan of the derived relation, not planned yet
+            ReadsDerived items => case scanDecision inp.scans rel of
+              Declared declared => draft (DerivedImport items declared)
+              Undeclared => Left (FormNotPlanned KeyedReadOfDerivedImport)
         Missing =>
           -- a non-equality conjunct of this atom alone, or of it and another atom (a join predicate filtering its rows
           -- after the read), that is no comparison of a column the seek ranges over

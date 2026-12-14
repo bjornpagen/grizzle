@@ -52,5 +52,48 @@ export const bundleExports = () => {
 		.params({ id: g.int4 })
 		.rule((r, p) => r.atom(Zone, { id: p.id }).project({ id: p.id }))
 	const visitor = g.principal("visitor", Web, [], [zones, zone], [], [], [])
-	return { Qti, Web, zones, zone, visitor }
+	const web = g.loginRole("web", Web, [visitor], 4, 1000)
+	return { Qti, Web, zones, zone, visitor, web }
+}
+
+/**
+ * Two installations reading a publication of a derived relation: Pdb publishes BookAuthor, each book with its author's
+ * name (a join of Book and Author), as `bookAuthors` to Cdb's reader, and Cdb imports it as Shelf, read whole by the
+ * reader's declared scan `shelves`. `definition` is the pin Cdb states.
+ */
+export const derivedBundleExports = (definition: string) => {
+	const Author = g.relation("Author", { id: g.int4, name: g.int4 }, (a) => [a.id])
+	const Book = g.relation("Book", { id: g.int4, author: g.int4 }, (b) => [b.id])
+	const BookAuthor = g.derivedRelationKeyed(
+		"BookAuthor",
+		(r) => {
+			const { b, a } = r.vars({ b: Book, a: Author })
+			return r
+				.atom(Book, { id: b.id, author: b.author })
+				.atom(Author, { id: b.author, name: a.name })
+				.project({ book: b.id, name: a.name })
+		},
+		(t) => [t.book]
+	)
+	const bookAuthors = g
+		.publish("bookAuthors", BookAuthor, (t) => [t.book, t.name])
+		.to(() => [g.recipient(Cdb, reader)])
+	const Pdb = g.schema("Pdb", [Author, Book, BookAuthor], [bookAuthors])
+	const Shelf = g.import(
+		"Shelf",
+		{ installation: Pdb, publication: bookAuthors, definition },
+		(p) => [p.book, p.name],
+		(s) => [s.book]
+	)
+	const Cdb = g.schema("Cdb", [Shelf], [])
+	const shelves = g
+		.query("shelves", Cdb)
+		.scans(Shelf)
+		.rule((r) => {
+			const { s } = r.vars({ s: Shelf })
+			return r.atom(Shelf, { book: s.book, name: s.name }).project({ book: s.book, name: s.name })
+		})
+	const reader = g.principal("reader", Cdb, [], [shelves], [], [], [])
+	const cdb = g.loginRole("cdb", Cdb, [reader], 4, 1000)
+	return { Pdb, Cdb, shelves, reader, cdb }
 }

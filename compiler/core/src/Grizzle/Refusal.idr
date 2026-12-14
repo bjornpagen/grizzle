@@ -692,13 +692,19 @@ data Unimplemented : Type where
   PageOfImport : Unimplemented
   ||| One imported relation read twice in one statement (its barrier view's body subplan would be named twice).
   ImportReadTwice : Unimplemented
+  ||| A publication of a derived relation stating a gate (its reader, another installation, holds none of its claims).
+  PublicationOfGated : Unimplemented
+  ||| A read of an import of a derived relation binding its key (its publisher plans the relation read whole).
+  KeyedReadOfDerivedImport : Unimplemented
+  ||| A read of an import of a derived relation whose publisher's plan has subplans of its own (their names could be the
+  ||| reader's).
+  DerivedImportWithSubplans : Unimplemented
   ||| A snapshot's body that inherits a gate from a derived relation it reads (a snapshot runs ungated: it states no gates yet).
   GatedSnapshotBody : Unimplemented
   ||| A snapshot's body reading an imported relation (each principal reads an import through its own barrier view).
   SnapshotBodyOfImport : Unimplemented
   OwnRowsOutsideRecursion : Unimplemented
   ScalarFunctionAsRows : (function : Name) -> Unimplemented
-  PublicationOfDerived : Unimplemented
   DenseSequenceOverDerivedOrImported : Unimplemented
   DenialConstraintDeclared : Unimplemented
   ConstraintOtherThanKeyOrInclusion : Unimplemented

@@ -811,6 +811,70 @@ spine {r} tgt (Join _ _ _ o i) =
     innerItem (Scan k _) = map OrderRel (tgt k)
     innerItem j = map OrderFixed (spine tgt j)
 
+-- An outermost advice target re-rooted under plan name `p`; one under another plan keeps its plan (Lower refuses an
+-- import whose publisher's advice names one).
+rerootTarget : SqlIdent -> AdviceTarget -> AdviceTarget
+rerootTarget p (MkAdviceTarget a Outermost) = MkAdviceTarget a (Subplan p)
+rerootTarget _ t = t
+
+rerootSide : SqlIdent -> InnerSide -> InnerSide
+rerootSide p (InnerRel t) = InnerRel (rerootTarget p t)
+rerootSide p (InnerSet ts) = InnerSet (map (rerootTarget p) ts)
+
+mutual
+  rerootOrder : SqlIdent -> JoinOrderItem -> JoinOrderItem
+  rerootOrder p (OrderRel t) = OrderRel (rerootTarget p t)
+  rerootOrder p (OrderFixed (x ::: xs)) = OrderFixed (rerootOrder p x ::: rerootOrders p xs)
+  rerootOrder p (OrderFree ts) = OrderFree (map (rerootTarget p) ts)
+
+  rerootOrders : SqlIdent -> List JoinOrderItem -> List JoinOrderItem
+  rerootOrders _ [] = []
+  rerootOrders p (x :: xs) = rerootOrder p x :: rerootOrders p xs
+
+||| An advice item of a statement re-rooted under plan name `p`, where that statement is planned as subplan `p`.
+export
+rerootItem : SqlIdent -> AdviceItem -> AdviceItem
+rerootItem p (JoinOrder (x ::: xs)) = JoinOrder (rerootOrder p x ::: rerootOrders p xs)
+rerootItem p (JoinMethodItem m s) = JoinMethodItem m (rerootSide p s)
+rerootItem p (IndexScanItem t q) = IndexScanItem (rerootTarget p t) q
+rerootItem p (IndexOnlyScanItem t q) = IndexOnlyScanItem (rerootTarget p t) q
+rerootItem p (SeqScanItem t) = SeqScanItem (rerootTarget p t)
+rerootItem p (TidScanItem t) = TidScanItem (rerootTarget p t)
+rerootItem p (SemijoinUniqueItem s) = SemijoinUniqueItem (rerootSide p s)
+rerootItem p (SemijoinNonUniqueItem s) = SemijoinNonUniqueItem (rerootSide p s)
+rerootItem p (NoGatherItem t) = NoGatherItem (rerootTarget p t)
+
+-- Whether an advice target is under a plan other than the outermost.
+subplanTarget : AdviceTarget -> Bool
+subplanTarget t = case t.planOf of { Outermost => False; Subplan _ => True }
+
+sideSubplan : InnerSide -> Bool
+sideSubplan (InnerRel t) = subplanTarget t
+sideSubplan (InnerSet ts) = any subplanTarget (forget ts)
+
+mutual
+  orderSubplan : JoinOrderItem -> Bool
+  orderSubplan (OrderRel t) = subplanTarget t
+  orderSubplan (OrderFixed (x ::: xs)) = orderSubplan x || ordersSubplan xs
+  orderSubplan (OrderFree ts) = any subplanTarget (forget ts)
+
+  ordersSubplan : List JoinOrderItem -> Bool
+  ordersSubplan [] = False
+  ordersSubplan (x :: xs) = orderSubplan x || ordersSubplan xs
+
+||| Whether an advice item names a target under a plan other than the outermost (a subplan of its own).
+export
+namesSubplan : AdviceItem -> Bool
+namesSubplan (JoinOrder (x ::: xs)) = orderSubplan x || ordersSubplan xs
+namesSubplan (JoinMethodItem _ s) = sideSubplan s
+namesSubplan (IndexScanItem t _) = subplanTarget t
+namesSubplan (IndexOnlyScanItem t _) = subplanTarget t
+namesSubplan (SeqScanItem t) = subplanTarget t
+namesSubplan (TidScanItem t) = subplanTarget t
+namesSubplan (SemijoinUniqueItem s) = sideSubplan s
+namesSubplan (SemijoinNonUniqueItem s) = sideSubplan s
+namesSubplan (NoGatherItem t) = subplanTarget t
+
 ||| The items each join and scan of a plan states: a method per inner side, the semijoin form, a scan item per table
 ||| scan, NO_GATHER per relation.
 nodeItems : (rg : JoinRegion {r} ip fv n) -> (Fin n -> Out AdviceTarget) -> JoinPlan {r} rg -> Out (List AdviceItem)
@@ -824,11 +888,13 @@ nodeItems {r} rg tgt (Scan k ak) =
     importItems : AdviceTarget -> RelSource {r} fv -> List AdviceItem
     importItems t (ImportView _ _ v read) =
       let body = MkAdviceTarget (spell (Alias 0)) (Subplan v.name)
-          view = MkAdviceTarget v.name (Subplan t.alias)
-          scan = case read of
-                   KeyedImport ix => IndexScanItem body ix
-                   WholeImport _ => SeqScanItem body in
-      [scan, NoGatherItem view, NoGatherItem body]
+          view = MkAdviceTarget v.name (Subplan t.alias) in
+      case read of
+        KeyedImport ix => [IndexScanItem body ix, NoGatherItem view, NoGatherItem body]
+        WholeImport _ => [SeqScanItem body, NoGatherItem view, NoGatherItem body]
+        -- a derived publication's source view body flattens into the barrier view's body subplan, its relations under
+        -- their own aliases there: its publisher's advice, its outermost targets re-rooted into that subplan
+        DerivedImport items _ => NoGatherItem view :: map (rerootItem v.name) items
     importItems _ _ = []
     scanItem : AdviceTarget -> ScanFor {r} ip source -> List AdviceItem
     scanItem t (IndexScan ts) = [IndexScanItem t ts.spelled]

@@ -118,7 +118,7 @@ loweredOf installer advice ks c =
         typed = objExtensions objects in
     mapOutcome (\crossing => MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) typed
                                (demandOf (freshHeld runnerHeld (BtreeGist :: typed) (objects ++ crossing))))
-      (publishedObjects (schemaRoot (envOf (installationSchema c))) (installationSchema c) ks.contracts))
+      (publishedObjects (schemaRoot (envOf (installationSchema c))) (installationSchema c) (loweredDerivedSources lp) ks.contracts))
 
 -- The kinds of declaration whose generated module value is a program's (Emit.Js's ProgramSpec).
 isProgram : DeclKind -> Bool
@@ -539,7 +539,7 @@ preparedOf : CheckedBundle -> Checked -> Outcome Prepared
 preparedOf b k@(MkChecked i prev c _) =
   let root = schemaRoot (envOf (installationSchema c)) in
   andThen (lower i.installer i.advice c (importsOf b)) (\lp =>
-  andThen (publishedObjects root (installationSchema c) (bundleContracts b)) (\crossing =>
+  andThen (publishedObjects root (installationSchema c) (loweredDerivedSources lp) (bundleContracts b)) (\crossing =>
   case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
     [] => refuseNotYet [] MigrationWithoutLoginContract
     m :: ms => case mkContract (m ::: ms) of

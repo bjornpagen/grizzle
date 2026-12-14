@@ -3614,9 +3614,6 @@ publicationRefusals layers root (MkLayered l p pub) =
        Missing => [refuseAt (p ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation pub.relation.text NoNearest)]
        Found (rq, r) => case r.definition of
          DefinitionImported _ _ _ => [refuseAt (p ++ [AtKey "relation"]) (CannotRepublishImport q rq)]
-         -- a derived relation's rows are computed from its bases, which a publisher's role would read under their own
-         -- policies; until its grants derive from that footprint (Neon barrier-1, other 2), refused at its node
-         DefinitionDerived _ _ _ _ => [refuseAt (p ++ [AtKey "relation"]) (NotImplemented PublicationOfDerived)]
          _ => let names = map fst (headingIn r) in
               concatMap (\(j, a) => if elem a.text names then []
                                     else [refuseAt (p ++ [AtKey "attributes", AtIndex j]) (UnknownAttribute rq a.text NoNearest)])

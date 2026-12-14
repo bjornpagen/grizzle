@@ -380,7 +380,7 @@ releasesOf pg d =
   andThen (renderOf (schemaOf ls)) $ \cat =>
   mapOutcome (\pc => map one (plannedDerivedReads pc)) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))))
   where
-    one : PlannedDerivedRead {r} v p -> String
+    one : PlannedDerivedRead {r} ForRelease v p -> String
     one d = let rel = derivedReadReleased d in
       constraintName (releasedPrincipal rel) ++ " releases " ++ (releasedRelation rel).name ++ " reading "
         ++ joinBy "; " (map (\(q, as) => q.name ++ "(" ++ joinBy ", " (map (attrNameText . attributeName) as) ++ ")") (derivedReadColumns d))
