@@ -907,6 +907,91 @@ export const aRowsValueIsItsQuerysRulesOverTheReadersParameters = property.exhau
 	}
 )
 
+/**
+ * A v1 partial key (a key side under a selection, QTI's ChoiceRename) is a derived relation reading its relation under
+ * the selection and projecting the key's attributes, its key declared, and no constraint; a key of no selection stays
+ * a key constraint.
+ */
+export const aPartialKeyIsADeclaredKeyOverItsFilteredRelation = property.exhaust(
+	finite((source) => (source.draw(int(0, 1)) === 0 ? ("partial" as const) : ("whole" as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (key) =>
+			Effect.sync(() => {
+				const field = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
+				const conjuncts =
+					key === "partial"
+						? `[{"kind":"compare","op":"eq","left":{"kind":"field","field":"f"},"right":{"kind":"field","field":"a"}}]`
+						: "[]"
+				const statement = `{"kind":"key","side":{"relation":"R","terms":[{"kind":"field","field":"a"}],"selection":{"conjuncts":${conjuncts}}}}`
+				const dump = `{"roots":["L"],"layers":[{"name":"L","bases":[],"statements":[${statement}],"relations":[{"kind":"relation","name":"R","fields":{"a":${field},"f":${field}},"primaryKey":["a","f"]}]}],"logins":[]}`
+				const imported = importDesc(
+					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
+				)
+				assert.deepEqual(
+					Arr.map(imported.gaps, (g) => g.construct),
+					[],
+					"no gap"
+				)
+				const schema = imported.input.description.schemas[0]
+				const derived = Arr.filter(schema.relations, (r) => r.definition.kind === "derived")
+				const keys = Arr.filter(schema.constraints, (c) => c.rule.kind === "key")
+				if (key === "whole") {
+					assert.deepEqual([derived.length, keys.length], [0, 1], "a key constraint, no derived relation")
+					return
+				}
+				assert.deepEqual(keys, [], "no key constraint")
+				assert.deepEqual(
+					Arr.map(derived, (r) => r.definition),
+					[
+						{
+							kind: "derived",
+							key: { kind: "declared", attributes: ["a"] },
+							heading: [{ name: "a", type: { kind: "int8" } }],
+							body: {
+								kind: "rules",
+								arms: [
+									{
+										atoms: [{ source: { kind: "relation", name: "R" }, bindings: [] }],
+										selection: [
+											{
+												kind: "compare",
+												op: "eq",
+												left: { kind: "attribute", atom: 0, attribute: "f" },
+												right: { kind: "attribute", atom: 0, attribute: "a" }
+											}
+										],
+										projection: [
+											{ name: "a", head: { kind: "term", value: { kind: "attribute", atom: 0, attribute: "a" } } }
+										]
+									}
+								]
+							},
+							gates: []
+						}
+					],
+					"R under the selection, its key declared"
+				)
+			}),
+		show: (key) => key,
+		oracle: {
+			kind: "specification",
+			name: "N-DERIVED2 3fc7291d: a derived relation's declared key is proved of its body or checked at commit by a keyed probe (KeyedByProbe)"
+		},
+		box: "a key under a selection and a key of none",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/desc.ts",
+				original: 'vars.set(id, { kind: "attribute", atom: 0, attribute })',
+				replacement: 'vars.set(id, { kind: "field", attribute })',
+				why: "A partial key's selection reads its relation's fields, which a rule over the relation has no row for; the filter reads atom 0."
+			}
+		]
+	}
+)
+
 /** v1's caller pattern flags (MatchFlags, `u` always) and the v2 flags each imports as: `u` dropped, `i` and `s` kept. */
 const callFlags = { u: [], su: ["s"], iu: ["i"], isu: ["i", "s"] } as const
 type CallFlags = keyof typeof callFlags

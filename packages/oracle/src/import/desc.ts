@@ -575,6 +575,34 @@ const atomIndexes = (reading: ReadonlyArray<Reading>): ReadonlyArray<number> => 
 	return Arr.map(reading, (r) => (takesAtom(r) ? next++ : -1))
 }
 
+/**
+ * A v1 selection over one relation's fields (`{kind: "field", field}`) as terms over the rule's one atom: each field a
+ * variable, `vars` holding it as atom 0's attribute.
+ */
+const fieldsAsVars = (node: Json, vars: Map<string, Expr>): Json => {
+	if (isArray(node)) {
+		return jsonArray(Arr.map(node.items, (item) => fieldsAsVars(item, vars)))
+	}
+	if (!isObject(node)) {
+		return node
+	}
+	if (kindOf(node) === "field" && node.members.size === 2) {
+		const attribute = textAt(node, "field")
+		const id = `field ${attribute}`
+		vars.set(id, { kind: "attribute", atom: 0, attribute })
+		return jsonObject([
+			["kind", "var"],
+			["var", id]
+		])
+	}
+	return jsonObject(
+		Arr.map(Arr.fromIterable(node.members), ([key, value]): readonly [string, Json] => [
+			key,
+			fieldsAsVars(value, vars)
+		])
+	)
+}
+
 /** The headings key of a relation parameter, apart from every relation's name. */
 export const paramHeadingKey = (name: string): string => `$param ${name}`
 
@@ -1475,6 +1503,78 @@ export const importDesc = (shared: Json): Imported => {
 		loginNames
 	)
 
+	/**
+	 * A v1 partial key (a key side under a selection) as Next states it: a derived relation, one rule reading the base
+	 * relation under the selection and projecting the key's attributes (a set), with the key declared on it, which the
+	 * engine proves of the body or checks at commit by a keyed probe of each write's arrivals. No constraint beside it.
+	 */
+	const filteredKey = (side: Json, layerName: string): void => {
+		const relation = textAt(side, "relation")
+		const name = fresh(`${relation}_key`)
+		const g = within(top, `relation ${name}`)
+		const types = headings.get(relation)
+		const attributes = Arr.flatMap(listAt(side, "terms"), (t) => {
+			if (kindOf(t) !== "field") {
+				gap(g, `a ${kindOf(t)} term of ${relation}.${textAt(t, "field")} in a partial key`)
+				return []
+			}
+			return [textAt(t, "field")]
+		})
+		const heading = Arr.map(
+			attributes,
+			(attribute): Attribute => ({
+				name: attribute,
+				type:
+					types?.get(attribute) ??
+					(() => {
+						gap(g, `a partial key's attribute ${relation}.${attribute} of no known type`)
+						return { kind: "bool" as const }
+					})()
+			})
+		)
+		const vars = new Map<string, Expr>()
+		const where = Arr.map(listAt(at(side, "selection"), "conjuncts"), (c) =>
+			exprOf(
+				g,
+				{ named, vars, clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows },
+				fieldsAsVars(c, vars)
+			)
+		)
+		const [first, ...rest] = attributes
+		if (first === undefined) {
+			gap(g, "a partial key of no term")
+			return
+		}
+		const projected = (attribute: string): Projected => ({
+			name: attribute,
+			head: { kind: "term", value: { kind: "attribute", atom: 0, attribute } }
+		})
+		const built = relations.get(layerName) ?? []
+		built.push({
+			declaration: g.declaration,
+			value: {
+				name,
+				definition: {
+					kind: "derived",
+					key: { kind: "declared", attributes: [first, ...rest] },
+					heading: headingOf(g, heading),
+					body: {
+						kind: "rules",
+						arms: [
+							{
+								atoms: [{ source: { kind: "relation", name: relation }, bindings: [] }],
+								selection: where,
+								projection: [projected(first), ...Arr.map(rest, projected)]
+							}
+						]
+					},
+					gates: []
+				}
+			},
+			reads: [relation]
+		})
+		relations.set(layerName, built)
+	}
 	const constraints = new Map<string, Array<Built<Constraint>>>()
 	/** Each layer's first statement's ordinal among the installation's statements, layer after layer. */
 	const firsts = Arr.scan(layers, 0, (n, layer) => n + listAt(layer, "statements").length)
@@ -1501,6 +1601,10 @@ export const importDesc = (shared: Json): Imported => {
 				case "key": {
 					const side = at(s, "side")
 					const name = named1("key")
+					if (Arr.isReadonlyArrayNonEmpty(listAt(at(side, "selection"), "conjuncts"))) {
+						filteredKey(side, layerName)
+						break
+					}
 					const g = within(top, `constraint ${name}`)
 					built.push({
 						declaration: g.declaration,
