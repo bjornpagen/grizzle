@@ -391,12 +391,20 @@ runsOf ((k, (RowsField n a ** SentField)) :: rest) = join (runsOf rest)
       else BoundRun n ((a.attributeName, paramIdent k) ::: []) :: BoundRun m (f ::: fs) :: more
     join gs = BoundRun n ((a.attributeName, paramIdent k) ::: []) :: gs
 
+||| What a statement binds beside its input's members, by where its input lives: a page's own parameters, and a nested
+||| read child's parent rows.
+record OwnParams (k : Nat) (root : InputRoot) where
+  constructor MkOwnParams
+  page : PageParam -> Outcome (RootParam k root)
+  parents : Outcome (RootParam k root)
+
 ||| Sent parameters as the input members they read, each once, in the order they bind: a scalar argument its field
 ||| member, a relation parameter's run of field arrays its relation member (every field, in its heading's order;
-||| anything else is an internal error, the planner having bound them so), a page's own as `page` binds it.
-rootParamsOf : (ms : List InputMember) -> (page : PageParam -> Outcome (RootParam (length ms) root)) -> List (Fin n, SentParam)
+||| anything else is an internal error, the planner having bound them so), a page's own and a child's parent rows
+||| (Plan.Catalogue's `parentRows` run) as `own` binds them.
+rootParamsOf : (ms : List InputMember) -> (own : OwnParams (length ms) root) -> List (Fin n, SentParam)
             -> Outcome (List (RootParam (length ms) root))
-rootParamsOf ms page ps = traverseO one (runsOf ps)
+rootParamsOf ms own ps = traverseO one (runsOf ps)
   where
     one : Bound -> Outcome (RootParam (length ms) root)
     one (BoundScalar n _) = case memberAt ms n of
@@ -404,24 +412,39 @@ rootParamsOf ms page ps = traverseO one (runsOf ps)
         FieldInput _ _ => Done (FromInput i)
         RowsInput _ _ => ice (Missed (LookupMember MParameter WholeInstallation))
       Missing => ice (Missed (LookupMember MParameter WholeInstallation))
-    one (BoundRun n names) = case memberAt ms n of
-      Found i => case index' ms i of
-        RowsInput _ fs =>
-          if map (keyText . fst) fs == map (userNameText . fst) (forget names) then Done (FromInput i)
-          else ice (LengthsDiffer PairFieldArrays WholeInstallation)
-        FieldInput _ _ => ice (Missed (LookupMember MParameter WholeInstallation))
-      Missing => ice (Missed (LookupMember MParameter WholeInstallation))
-    one (BoundPage pp) = page pp
+    one (BoundRun n names) =
+      if n == parentRows then own.parents
+      else case memberAt ms n of
+        Found i => case index' ms i of
+          RowsInput _ fs =>
+            if map (keyText . fst) fs == map (userNameText . fst) (forget names) then Done (FromInput i)
+            else ice (LengthsDiffer PairFieldArrays WholeInstallation)
+          FieldInput _ _ => ice (Missed (LookupMember MParameter WholeInstallation))
+        Missing => ice (Missed (LookupMember MParameter WholeInstallation))
+    one (BoundPage pp) = own.page pp
+
+-- A parameter a statement's root has none of: the planner's error.
+noOwn : Outcome (RootParam k root)
+noOwn = ice (Missed (LookupMember MParameter WholeInstallation))
 
 ||| A page's own parameters as a page statement binds them (Codecs' RootParam): its rows the page's size + 1, an
-||| anchor part the cursor's part of its position.
-pageRoot : PageParam -> Outcome (RootParam k PageInput)
-pageRoot PageRows = Done LimitPlusOne
-pageRoot (AnchorPart j _) = Done (CursorPart j)
+||| anchor part the cursor's part of its position; no parent rows.
+pageRoot : OwnParams k PageInput
+pageRoot = MkOwnParams own noOwn
+  where
+    own : PageParam -> Outcome (RootParam k PageInput)
+    own PageRows = Done LimitPlusOne
+    own (AnchorPart j _) = Done (CursorPart j)
+
+||| A child statement's parent rows, bound at the parent columns' positions in its parent's result (PlannedChild's
+||| parentPositions); no page parameter.
+childRoot : List Nat -> OwnParams k ChildInput
+childRoot [] = MkOwnParams (const noOwn) noOwn
+childRoot (c :: cs) = MkOwnParams (const noOwn) (Done (FromParents (c ::: cs)))
 
 ||| A statement of a whole input binds no page parameter: one there is the planner's error.
-wholeRoot : PageParam -> Outcome (RootParam k WholeInput)
-wholeRoot _ = ice (Missed (LookupMember MParameter WholeInstallation))
+wholeRoot : OwnParams k WholeInput
+wholeRoot = MkOwnParams (const noOwn) noOwn
 
 ||| A read's parameters, every one sent: a read reads no split read, so a split read's column is an internal error.
 readSent : (ps : List StmtParam) -> Outcome (Vect (length ps) SentParam)
@@ -479,9 +502,10 @@ lowerRead cs admitted env root pr =
               imports = any (\o => case o.owner of { Imported _ => True; _ => False }) (readOccurrences pr) in
           case readPage pr of
             NoPage =>
-              mapOutcome (\prepared => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
-                                         (ReadCase r.readCardinality prepared []) roles, imports))
-                (preparedFor members cols wholeRoot (readParams pr) (readStatement pr) (readAdvice pr))
+              andThen (preparedFor members cols wholeRoot (readParams pr) (readStatement pr) (readAdvice pr)) (\prepared =>
+              mapOutcome (\kids => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
+                                      (ReadCase r.readCardinality prepared kids) roles, imports))
+                (childrenOf members (readChildren pr)))
             KeysetPage after cursor =>
               andThen (preparedFor members cols pageRoot (readParams pr) (readStatement pr) (readAdvice pr)) (\first =>
               andThen (preparedFor members cols pageRoot (afterParams after) (afterStatement after) (afterAdvice after)) (\next =>
@@ -491,13 +515,27 @@ lowerRead cs admitted env root pr =
       (_, Missing) => ice (Missed (LookupDecl path))
   where
     -- One statement of the read prepared: its parameters' SQL types, each bound as its input member or page part.
-    preparedFor : {rt : InputRoot} -> (ms : List InputMember) -> List Column -> (PageParam -> Outcome (RootParam (length ms) rt))
+    preparedFor : {rt : InputRoot} -> (ms : List InputMember) -> List Column -> OwnParams (length ms) rt
                -> (ps : List StmtParam) -> SelectStmt (length ps) -> Advice -> Outcome (PreparedSpec (installationEvidence rp) (length ms) rt)
     preparedFor ms cols page ps st adv =
       andThen (readSent ps) (\sent =>
       andThen (rootParamsOf ms page (sentOf ps)) (\rps =>
       andThen (withinLimits (readIR pr).readAt (StmtSelect st)) (\_ =>
         preparedOf (mkStmt st (advisedByPlan adv) (map (stmtParamType (sqlNamesOf root env.codebook)) sent) cols) ms rps)))
+
+    -- A nested read's children lowered, each recursed on structurally: its statement over the call's input and its
+    -- parent's rows (the parent columns bound at their positions), its columns the parent ordinal (int8) and then its
+    -- heading's, its rows' wires (its heading's types; the check records no child's wire facts yet) and its own children.
+    childrenOf : (ms : List InputMember) -> List (PlannedChild p) -> Outcome (List (ChildSpec (installationEvidence rp) (length ms)))
+    childrenOf _ [] = Done []
+    childrenOf ms (MkPlannedChild name card _ positions ps printed _ hd _ grand :: rest) =
+      let ns = sqlNamesOf root env.codebook
+          cols = MkColumn (identText nestOrdinal) (sqlTypeOf ns TyInt8)
+                   :: map (\a => MkColumn (userNameText a.attributeName) (sqlTypeOf ns a.attributeTy)) hd.attributes in
+      andThen (preparedFor ms cols (childRoot positions) ps printed.statement printed.advice) (\prepared =>
+      andThen (headingWires env (readIR pr).readAt (map (\a => (a, NoWireFacts)) hd.attributes)) (\out =>
+      andThen (childrenOf ms grand) (\kids =>
+      mapOutcome (\others => MkChildSpec (propKey name) card prepared out kids :: others) (childrenOf ms rest))))
 
     -- A page's cursor as the result carries it: each cursor column's output member, a scalar wire.
     cursorWires : List (PropKey, Wire) -> List1 Attribute -> Outcome (List1 (PropKey, ScalarWire))
