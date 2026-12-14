@@ -59,9 +59,9 @@ catalogs pg a b =
       name = spell (Alias 1)
       fk = stored (DbForeignKey (MkForeignKeyObj name a b (PlainRef (MkNonEmpty (col, col) []) Refl NoAction)))
       domain = stored (DbDomain (MkDomainObj b (TyBuiltin TBool) []))
-      add = AddColumn {lockEv = Ev} a col (TyNamed b) name (LitBool False) in
+      add = AddColumn {lockEv = Ev} a col (TyNamed b) name (LitBool False) (grantsOnColumn a col []) in
   (case decideMigration {lockEv = Ev} (axiomHolds pg AxDdlLockTable) [fk] [] noRenames
-          [InOne (neSingleton (DropColumn a col))] of
+          [InOne (neSingleton (DropColumn a col (grantsOnColumn a col [])))] of
      LocksRejected (MkNonEmpty (PreconditionNotHeld _ NoForeignKeyOnColumn) []) => True
      _ => False) &&
   all (\(old, new) => case decideMigration (axiomHolds pg AxDdlLockTable) old new noRenames

@@ -108,11 +108,11 @@ opKindOf (AddKeyUsingIndex _ _ k _)     = case k of
 opKindOf (CreateIndexConcurrently _)    = CreateIndexConcurrently
 opKindOf (CreateIndexPlain _)           = CreateIndex
 opKindOf (AddForeignKeyValid _)         = AddForeignKey Validated
-opKindOf (AddColumn _ _ _ _ _)          = AddColumn MissingValueDefault
+opKindOf (AddColumn _ _ _ _ _ _)        = AddColumn MissingValueDefault
 opKindOf (DropDefault _ _)              = DropDefault
-opKindOf (DropColumn _ _)               = DropColumn
+opKindOf (DropColumn _ _ _)             = DropColumn
 opKindOf (RenameTable _ _)              = RenameTable
-opKindOf (RenameColumn _ _ _)           = RenameColumn
+opKindOf (RenameColumn _ _ _ _ _)         = RenameColumn
 opKindOf (MoveToSchema _ _)             = SetSchema
 opKindOf (ReplaceView _)                = ReplaceView
 opKindOf (ReplaceFunction _)            = ReplaceFunction
@@ -215,11 +215,11 @@ subjectsOf (AddKeyUsingIndex t _ _ _)   = on t
 subjectsOf (CreateIndexConcurrently i)  = on i.table
 subjectsOf (CreateIndexPlain i)         = on i.table
 subjectsOf (AddForeignKeyValid fk)      = constraintSubjects (ForeignKeyAdd fk)
-subjectsOf (AddColumn t _ _ _ _)        = on t
+subjectsOf (AddColumn t _ _ _ _ _)      = on t
 subjectsOf (DropDefault t _)            = on t
-subjectsOf (DropColumn t _)             = on t
+subjectsOf (DropColumn t _ _)           = on t
 subjectsOf (RenameTable t _)            = on t
-subjectsOf (RenameColumn t _ _)         = on t
+subjectsOf (RenameColumn t _ _ _ _)       = on t
 subjectsOf (MoveToSchema t _)           = on t
 subjectsOf (ReplaceView v)              =
   (Target, typeRelKey v.name) :: map (\k => (Source, k)) (reads (typeRelKey v.name) (DbView {lockEv} v))
@@ -277,7 +277,7 @@ advance p (DropStored s)                         = { liveFks $= filter (\fk => f
 advance p (CreateKeyIndex t ix _ _)              = { keyIndexes $= ((typeRelKey t, identText ix) ::) } p
 advance p (RenameTable t to)                     = { reshaped $= (\r => typeRelKey t :: renamedKey t to :: r) } p
 advance p (MoveToSchema t s)                     = { reshaped $= (\r => typeRelKey t :: movedKey t s :: r) } p
-advance p (RenameColumn t _ _)                   = { reshaped $= (typeRelKey t ::) } p
+advance p (RenameColumn t _ _ _ _)                 = { reshaped $= (typeRelKey t ::) } p
 advance p (DropConstraint t _)                   = { reshaped $= (typeRelKey t ::) } p
 advance p _ = p
 
@@ -293,13 +293,13 @@ unconstrained domains ty = not (any (\k => any (== k) domains) (typeRefs ty []))
 ||| The preconditions a change's row relies on that the change or the plan before it establishes.
 public export
 established : Prefix -> DdlChange lockEv -> List Precondition
-established p (AddColumn _ _ ty _ _) =
+established p (AddColumn _ _ ty _ _ _) =
   if unconstrained p.domains ty then [ConstantDefaultOfUnconstrainedType] else []
 established p (AddKeyUsingIndex t _ _ ix) =
   if unreshaped p t && any (== (typeRelKey t, identText ix)) p.keyIndexes
        && not (any (\nn => fst nn == typeRelKey t) p.notNullsOpen)
      then [ValidUniqueIndexOnNotNullColumns] else []
-established p (DropColumn t c) =
+established p (DropColumn t c _) =
   if unreshaped p t && not (any (holdsColumn (typeRelKey t) (identText c)) p.liveFks) then [NoForeignKeyOnColumn] else []
 established _ _ = []
 

@@ -20,6 +20,7 @@ import Grizzle.Ddl.Function
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Print
 import Grizzle.Ddl.Codec
+import Grizzle.Ddl.Key
 
 %default total
 
@@ -67,6 +68,33 @@ addedName (CheckAdd _ c _)    = constraintName c
 addedName (ForeignKeyAdd fk)  = fk.name
 addedName (NotNullAdd _ n _)  = n
 
+||| The grants on one column of one table, as the installation holds them (or will): the only way to state a change to
+||| a column. A column's privileges live on its attribute (pg_attribute.attacl), so a column dropped takes them with it, a
+||| column added holds none, and a rename carries them: a change to a column revokes its grants before it and grants the
+||| next ones after it, and these are exactly the grants on that column, read from the objects by grantsOnColumn.
+export
+record ColumnGrants (0 table : QualIdent) (0 column : SqlIdent) where
+  constructor MkColumnGrants
+  grants : List StoredObject
+
+||| Every grant among the objects that grants a privilege on this column of this table.
+export
+grantsOnColumn : (table : QualIdent) -> (column : SqlIdent) -> List StoredObject -> ColumnGrants table column
+grantsOnColumn t c os = MkColumnGrants (filter onColumn os)
+  where
+    onColumn : StoredObject -> Bool
+    onColumn o = case o.key of
+      MkObjKey KeyGrant ps => case readGrantKey ps of
+        Found (ColumnKey _ _ s r col) => s == identText t.schema && r == identText t.name && col == identText c
+        _ => False
+      _ => False
+
+revokesOf : ColumnGrants t c -> List String
+revokesOf g = map (.drop) g.grants
+
+grantsOf : ColumnGrants t c -> List String
+grantsOf g = concatMap (\o => neToList o.statements) g.grants
+
 public export
 data DdlChange : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
   ||| A new object, as a fresh install creates it.
@@ -91,11 +119,15 @@ data DdlChange : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
   ||| A supplied column added with a constant default (the missing value, no rewrite); its default then dropped. A
   ||| computed or staging-table column is only ever created with its table.
   AddColumn                : (table : QualIdent) -> (name : SqlIdent) -> (type : SqlType) -> (notNull : SqlIdent)
-                          -> (fill : SqlLit) -> DdlChange lockEv
+                          -> (fill : SqlLit) -> (granted : ColumnGrants table name) -> DdlChange lockEv
   DropDefault              : (table : QualIdent) -> (column : SqlIdent) -> DdlChange lockEv
-  DropColumn               : (table : QualIdent) -> (column : SqlIdent) -> DdlChange lockEv
+  ||| A column dropped, its grants revoked before it (its attribute's privileges go with it).
+  DropColumn               : (table : QualIdent) -> (column : SqlIdent) -> (revoked : ColumnGrants table column) -> DdlChange lockEv
   RenameTable              : (table : QualIdent) -> (to : SqlIdent) -> DdlChange lockEv
-  RenameColumn             : (table : QualIdent) -> (from, to : SqlIdent) -> DdlChange lockEv
+  ||| A column renamed: the grants on its old name revoked before, the ones on its new name granted after, so the
+  ||| installed keys (by name) and the attribute's privileges agree.
+  RenameColumn             : (table : QualIdent) -> (from, to : SqlIdent) -> (revoked : ColumnGrants table from)
+                          -> (granted : ColumnGrants table to) -> DdlChange lockEv
   MoveToSchema                : (table : QualIdent) -> (schema : SqlIdent) -> DdlChange lockEv
   ReplaceView              : ViewObj -> DdlChange lockEv
   ReplaceFunction          : FunctionObj -> DdlChange lockEv
@@ -109,6 +141,14 @@ data DdlChange : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
 alterTable : QualIdent -> String -> String
 alterTable t rest = "ALTER TABLE " ++ printQual t ++ " " ++ rest
 
+
+-- Statements, then one more: never empty.
+appendLast : List String -> String -> NonEmpty String
+appendLast [] x = neSingleton x
+appendLast (a :: as) x = MkNonEmpty a (as ++ [x])
+
+appendRest : NonEmpty String -> List String -> NonEmpty String
+appendRest (MkNonEmpty a as) xs = MkNonEmpty a (as ++ xs)
 
 ||| A change's statements, in order, without terminators.
 export
@@ -131,12 +171,14 @@ printChange (AddKeyUsingIndex t n k ix) =
 printChange (CreateIndexConcurrently i) = neSingleton (printIndexWith True i)
 printChange (CreateIndexPlain i)        = neSingleton (printIndexWith False i)
 printChange (AddForeignKeyValid fk)     = neSingleton (printForeignKey fk)
-printChange (AddColumn t n ty nn d)     =
-  neSingleton (alterTable t ("ADD COLUMN " ++ printColumnDef (StoredColumn n ty nn Supplied) ++ " DEFAULT " ++ printExpr (ELit d)))
+printChange (AddColumn t n ty nn d g)   =
+  MkNonEmpty (alterTable t ("ADD COLUMN " ++ printColumnDef (StoredColumn n ty nn Supplied) ++ " DEFAULT " ++ printExpr (ELit d)))
+    (grantsOf g)
 printChange (DropDefault t c)           = neSingleton (alterTable t ("ALTER COLUMN " ++ printIdent c ++ " DROP DEFAULT"))
-printChange (DropColumn t c)            = neSingleton (alterTable t ("DROP COLUMN " ++ printIdent c))
+printChange (DropColumn t c g)          = appendLast (revokesOf g) (alterTable t ("DROP COLUMN " ++ printIdent c))
 printChange (RenameTable t to)          = neSingleton (alterTable t ("RENAME TO " ++ printIdent to))
-printChange (RenameColumn t from to)    = neSingleton (alterTable t ("RENAME COLUMN " ++ printIdent from ++ " TO " ++ printIdent to))
+printChange (RenameColumn t from to r g) =
+  appendRest (appendLast (revokesOf r) (alterTable t ("RENAME COLUMN " ++ printIdent from ++ " TO " ++ printIdent to))) (grantsOf g)
 printChange (MoveToSchema t s)             = neSingleton (alterTable t ("SET SCHEMA " ++ printIdent s))
 printChange (ReplaceView v)             = neSingleton (printViewWith True v)
 printChange (ReplaceFunction f)         = printFunctionWith True f
