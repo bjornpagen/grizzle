@@ -130,6 +130,18 @@ data RowForeign : Type where
   ||| alone (42P17), so a computed attribute reads no computed attribute.
   ReadsComputed : (attribute : String) -> RowForeign
 
+||| Why a position attribute is refused: it is not its relation's primary key's last attribute, or no attribute stands
+||| before it there (it has no group), or it is no natural; or the order a migration numbers its group by names the
+||| position itself, or an attribute that, with the group, is no key (the key it would need).
+public export
+data PositionRule : Type where
+  PositionOutsideKey : PositionRule
+  PositionNotLast : PositionRule
+  PositionGroupless : PositionRule
+  PositionNotNatural : PositionRule
+  PositionByItself : PositionRule
+  PositionByUnkeyed : (key : NonEmpty String) -> PositionRule
+
 ||| Why a program of a role is refused by the access proofs.
 public export
 data AccessReason : Type where
@@ -318,6 +330,8 @@ data RefusalKind : Type where
   VectorDimensionsOutOfRange : (dimensions : Bits32) -> RefusalKind
   ||| A computed attribute's expression reading what its own row's stored attributes do not hold.
   ComputedNotRowLocal : (relation : QualName) -> (attribute : String) -> (reads : RowForeign) -> RefusalKind
+  ||| A position attribute its relation's key or type does not hold (PositionRule).
+  PositionRefused : (relation : QualName) -> (attribute : String) -> (rule : PositionRule) -> RefusalKind
   -- GZ03xx: keys and indexes
   ||| A key whose widest entry can pass the btree entry limit; the fix is an explicit SHA-256 digest attribute.
   KeyTooWide : (relation : QualName) -> (attribute : String) -> (bytes : Bits32) -> (limit : Bits32) -> (0 past : Lt32 limit bytes) -> RefusalKind
@@ -467,6 +481,7 @@ refusalCodes =
   , (209, "NumericTypmodOutOfRange")
   , (210, "VectorDimensionsOutOfRange")
   , (211, "ComputedNotRowLocal")
+  , (214, "PositionRefused")
   , (301, "KeyTooWide")
   , (302, "UnboundedKeyText")
   , (303, "KeyRepeatsAttribute")
@@ -570,6 +585,7 @@ refusalCodeNumber (PatternRefused _ _) = coded 208 "PatternRefused" Refl Refl
 refusalCodeNumber (NumericTypmodOutOfRange _ _) = coded 209 "NumericTypmodOutOfRange" Refl Refl
 refusalCodeNumber (VectorDimensionsOutOfRange _) = coded 210 "VectorDimensionsOutOfRange" Refl Refl
 refusalCodeNumber (ComputedNotRowLocal _ _ _) = coded 211 "ComputedNotRowLocal" Refl Refl
+refusalCodeNumber (PositionRefused _ _ _) = coded 214 "PositionRefused" Refl Refl
 refusalCodeNumber (KeyTooWide _ _ _ _ _) = coded 301 "KeyTooWide" Refl Refl
 refusalCodeNumber (UnboundedKeyText _ _) = coded 302 "UnboundedKeyText" Refl Refl
 refusalCodeNumber (KeyRepeatsAttribute _ _) = coded 303 "KeyRepeatsAttribute" Refl Refl

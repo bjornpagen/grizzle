@@ -17,6 +17,8 @@ import Grizzle.Logical.Write
 import Grizzle.Logical.Sql
 import Grizzle.Logical.Tuple
 import Grizzle.Logical.Computed
+import Grizzle.Logical.Position
+import Grizzle.Check.Schema.Position
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Scalar.Sql
@@ -1476,7 +1478,7 @@ buildPolicy cat layer at (MkPolicy pr rel rule) =
 public export
 data Definition : Heading -> Type where
   ||| Written rows, and the columns PostgreSQL computes from each written row.
-  Extensional : WriteMode -> ComputedColumns h -> Definition h
+  Extensional : WriteMode -> ComputedColumns h -> Positioning h -> Definition h
   Intensional : Rel [] [] h -> Definition h
 
 ||| One relation of the installation, base or derived: one record.
@@ -1526,13 +1528,30 @@ buildComputed cat h modes (c :: cs) =
       andThen (scalarOf cat (computedType c)) (\t =>
         andThen (checkTerm env [storedOf s] t (computedExpr c)) (computedColumn (relation h) a at t))
 
-buildRelation : Catalog -> TotalMap String (List ResolvedTuple) -> TotalMap String (List (String, ComputedAttribute)) -> RelEntry
-             -> Outcome RelationIR
-buildRelation cat tuples computed (MkRelEntry h modes ks md def at) = case def of
+||| The schema's admitted position attributes, by the qualified name of their relation, each with its attribute's name.
+positionsByRelation : CheckedSchema -> TotalMap String (List (String, PositionAttribute))
+positionsByRelation cs =
+  foldl (\m, ((q, a), p) => insertWithMap (++) (qualText q) [(a, p)] m) emptyMap (positionAttributes cs)
+
+||| A base relation's position: none, or the one the checker admitted (the primary key's last attribute, so a
+||| relation has at most one; a second is the checker's own bug).
+buildPositioning : (h : Heading) -> List (String, PositionAttribute) -> Outcome (Positioning h)
+buildPositioning _ [] = Done Unpositioned
+buildPositioning h [(a, p)] = mapOutcome Positioned (positionColumn h a (positionGroup p) (orderedBy (positionOrder p)) (positionAt p))
+  where
+    orderedBy : PositionOrder -> List String
+    orderedBy GroupUnordered = []
+    orderedBy (GroupOrderedBy b) = [b]
+buildPositioning h _ = ice ("two positions in " ++ qualText (relation h))
+
+buildRelation : Catalog -> TotalMap String (List ResolvedTuple) -> TotalMap String (List (String, ComputedAttribute))
+             -> TotalMap String (List (String, PositionAttribute)) -> RelEntry -> Outcome RelationIR
+buildRelation cat tuples computed positions (MkRelEntry h modes ks md def at) = case def of
   DefinitionBase _ _ =>
-    andThen (both (buildComputed cat h modes (lookupMapOr [] (qualText (relation h)) computed))
-                  (gatherAll (buildTuple cat h) (lookupMapOr [] (qualText (relation h)) tuples))) (\(cc, checks) =>
-      Done (MkRelationIR (relation h) h ks (Extensional md cc) at checks))
+    let rel = qualText (relation h) in
+    andThen (both (buildComputed cat h modes (lookupMapOr [] rel computed))
+                  (both (buildPositioning h (lookupMapOr [] rel positions)) (gatherAll (buildTuple cat h) (lookupMapOr [] rel tuples))))
+      (\(cc, pp, checks) => Done (MkRelationIR (relation h) h ks (Extensional md cc pp) at checks))
   DefinitionDerived _ body =>
     let env = MkEnv cat (schemaText (schema (relation h))) NoAtoms Missing Missing emptyMap emptyMap Missing at in
     andThen (buildRelExpr (under env [AtKey "definition", AtKey "body"]) [] [] (Declared h) body) (\sh => andThen (flatRel sh) (\o => case atHeading h o of
@@ -1567,7 +1586,7 @@ derivedRelations s = filter intensional (setRelations s)
     intensional : RelationIR -> Bool
     intensional r = case relDefinition r of
       Intensional _ => True
-      Extensional _ _ => False
+      Extensional _ _ _ => False
 
 export
 logicalPrograms : LogicalSet -> List LogicalProgram
@@ -1667,7 +1686,7 @@ buildLogical cs _ ap cb =
   let desc = checkedDesc cs
       nodes = declNodes desc in
   andThen (catalogOf desc) (\cat =>
-    andThen (gatherAll (buildRelation cat (tuplesByRelation cs) (computedByRelation cs)) (mapVals (catRelations cat))) (\rels =>
+    andThen (gatherAll (buildRelation cat (tuplesByRelation cs) (computedByRelation cs) (positionsByRelation cs)) (mapVals (catRelations cat))) (\rels =>
       andThen (gatherAll (query cat nodes) (admittedQueries ap)) (\qs =>
         andThen (gatherAll (write cat nodes) (admittedWrites ap)) (\ws =>
           andThen (gatherAll (\(layer, at, p) => buildPolicy cat layer at p) (policyNodes desc)) (\ps =>

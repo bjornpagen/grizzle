@@ -200,9 +200,9 @@ writingRefusals WritingDecided = []
 writingRefusals (WritingComputedBy v) = verdictRefusals v
 writingRefusals (WritingPositionBy v) = verdictRefusals v
 
-relationCheck : List Declared -> List RefinementDesc -> List LockGroupDesc -> SchemaName -> JsonPath -> RelationDesc
-             -> RelationCheck
-relationCheck ds rs groups layer p r =
+relationCheck : List Declared -> List RefinementDesc -> List LockGroupDesc -> List ConstraintDesc -> SchemaName -> JsonPath
+             -> RelationDesc -> RelationCheck
+relationCheck ds rs groups cs layer p r =
   let rel = MkQualName layer r.name.text in
   case r.definition of
     DefinitionBase mode attrs =>
@@ -216,7 +216,7 @@ relationCheck ds rs groups layer p r =
                               WritingCaller => WritingDecided
                               WritingTransactionTime => WritingDecided
                               WritingComputed e => WritingComputedBy (checkComputed rel a attrs at e)
-                              WritingPosition o => WritingPositionBy (checkPosition rel a attrs r.key at o)))
+                              WritingPosition o => WritingPositionBy (checkPosition rel a attrs r.key (declaredKeysOn cs r.name.text) at o)))
                          (indexed as)
       in MkRelationCheck
            (attributeRefusals rel p as
@@ -703,7 +703,7 @@ checkSchema d =
       rs = concatMap (\(_, s) => s.refinements) layers
       groups = concatMap (\(_, s) => s.lockGroups) layers
       relations = concatMap (\(i, s) => map (\(j, r) =>
-                    relationCheck ds rs groups (MkSchemaName s.name.text) (layerPath i ++ [AtKey "relations", AtIndex j]) r)
+                    relationCheck ds rs groups s.constraints (MkSchemaName s.name.text) (layerPath i ++ [AtKey "relations", AtIndex j]) r)
                     (indexed s.relations)) layers
       predicates = concatMap (\(i, s) => concatMap (\(j, r) => case r.check of
                      CheckNone => []

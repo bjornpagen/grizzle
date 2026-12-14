@@ -489,7 +489,7 @@ data FieldMode : Type where
   Maintained : FieldMode
   ||| An aggregate the update program keeps, from a start value.
   MaintainedAggregate : FieldMode
-  ||| A position in a sequence: the caller gives it (positions are dense).
+  ||| A position: one past its group's greatest, stamped by the insert that adds the tuple.
   Position : FieldMode
 
 export
@@ -514,7 +514,7 @@ callerWrites TransactionTimestamp = False
 callerWrites Computed = False
 callerWrites Maintained = False
 callerWrites MaintainedAggregate = False
-callerWrites Position = True
+callerWrites Position = False
 
 ||| An attribute: its name, its type and how it gets its value.
 public export
