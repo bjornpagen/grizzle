@@ -12,7 +12,10 @@ export const BuyerSession = Auth.claims("BuyerSession", { sub: BuyerId }, g.clai
 
 /** An order, keyed by its id, read by its buyer: the layer reads its bases' refinement and claims. */
 export const Order = Shop.relation("Order", { id: g.int8, buyer: BuyerId }, ["id"])
-/** A receipt whose digest the schema states: a computed attribute of an engine-typed expression (compute, field). */
+/**
+ * A receipt whose digest the schema states: a computed attribute of an engine-typed expression (compute, field); its
+ * commit time is the transaction time, a timestamp by the builder's own type.
+ */
 export const Receipt = Shop.relation(
 	"Receipt",
 	{
@@ -21,7 +24,8 @@ export const Receipt = Shop.relation(
 		digest: g.computed(g.sha256, (row) =>
 			g.compute("framedSha256", row.field("id"), row.field("buyer"))
 		),
-		echo: g.computed(g.int8, (row) => row.field("id"))
+		echo: g.computed(g.int8, (row) => row.field("id")),
+		at: g.transactionTime
 	},
 	["id"]
 )

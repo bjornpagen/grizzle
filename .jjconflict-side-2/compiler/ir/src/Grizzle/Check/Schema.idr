@@ -312,15 +312,32 @@ record RelationCheck where
   positions : List ((QualName, String), PositionAttribute)
   derived : List (QualName, DerivedRelation)
 
+||| An attribute the transaction time writes: its relation and name, admitted only when its declared type is
+||| timestamp, the type of the database's commit clock, so the attribute's type and its time role are one checked
+||| value.
+public export
+record TransactionTimeAttribute where
+  constructor MkTransactionTimeAttribute
+  relation : QualName
+  attribute : String
+
+-- The transaction time's attribute, refused at the attribute when its declared type is no timestamp.
+transactionTimeAttribute : QualName -> (at : JsonPath) -> BaseAttributeDesc -> Verdict TransactionTimeAttribute
+transactionTimeAttribute rel at a = case a.type of
+  TypeScalar ScalarTimestamp => Accepted (MkTransactionTimeAttribute rel a.name.text)
+  _ => declinedAt at (TransactionTimeNotTimestamp rel a.name.text)
+
 -- Each attribute's writing: a caller's or the transaction time's is decided here, a computed one by Computed, a
 -- position by Position.
 data WritingVerdict
   = WritingDecided
+  | WritingTransactionTimeBy (Verdict TransactionTimeAttribute)
   | WritingComputedBy (Verdict ComputedAttribute)
   | WritingPositionBy (Verdict PositionAttribute)
 
 writingRefusals : WritingVerdict -> List Refusal
 writingRefusals WritingDecided = []
+writingRefusals (WritingTransactionTimeBy v) = verdictRefusals v
 writingRefusals (WritingComputedBy v) = verdictRefusals v
 writingRefusals (WritingPositionBy v) = verdictRefusals v
 
@@ -338,7 +355,8 @@ relationCheck ds rs groups layer p r =
           writings = map (\(j, a) => let at = p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "writing"] in
                            (a.name.text, case a.writing of
                               WritingCaller => WritingDecided
-                              WritingTransactionTime => WritingDecided
+                              WritingTransactionTime =>
+                                WritingTransactionTimeBy (transactionTimeAttribute rel (p ++ [AtKey "definition", AtKey "attributes", AtIndex j]) a)
                               WritingComputed e => WritingComputedBy (checkComputed rel a attrs at e)
                               WritingPosition o => WritingPositionBy (checkPosition rel a attrs r.key at o)))
                          (indexed as)

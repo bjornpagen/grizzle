@@ -318,6 +318,8 @@ data RefusalKind : Type where
   LiteralNotNfc : (literal : String) -> RefusalKind
   ||| A pattern outside grizzle's regular-expression grammar (the subset ECMAScript and PostgreSQL share).
   PatternRefused : (pattern : String) -> (fault : PatternFault) -> RefusalKind
+  ||| An attribute written as the transaction time whose declared type is no timestamp.
+  TransactionTimeNotTimestamp : (relation : QualName) -> (attribute : String) -> RefusalKind
   ||| A `numeric(precision, scale)` PostgreSQL refuses: precision outside 1..1000 or scale outside -1000..1000.
   NumericTypmodOutOfRange : (precision : Bits32) -> (scale : Int32) -> RefusalKind
   ||| A `vector(dimensions)` outside 1..16000.
@@ -474,6 +476,7 @@ refusalCodes =
   , (208, "PatternRefused")
   , (209, "NumericTypmodOutOfRange")
   , (210, "VectorDimensionsOutOfRange")
+  , (216, "TransactionTimeNotTimestamp")
   , (301, "KeyTooWide")
   , (302, "UnboundedKeyText")
   , (303, "KeyRepeatsAttribute")
@@ -580,6 +583,7 @@ refusalCodeNumber (LiteralNotNfc _) = coded 207 "LiteralNotNfc" Refl Refl
 refusalCodeNumber (PatternRefused _ _) = coded 208 "PatternRefused" Refl Refl
 refusalCodeNumber (NumericTypmodOutOfRange _ _) = coded 209 "NumericTypmodOutOfRange" Refl Refl
 refusalCodeNumber (VectorDimensionsOutOfRange _) = coded 210 "VectorDimensionsOutOfRange" Refl Refl
+refusalCodeNumber (TransactionTimeNotTimestamp _ _) = coded 216 "TransactionTimeNotTimestamp" Refl Refl
 refusalCodeNumber (KeyTooWide _ _ _ _ _) = coded 301 "KeyTooWide" Refl Refl
 refusalCodeNumber (UnboundedKeyText _ _) = coded 302 "UnboundedKeyText" Refl Refl
 refusalCodeNumber (KeyRepeatsAttribute _ _) = coded 303 "KeyRepeatsAttribute" Refl Refl

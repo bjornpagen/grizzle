@@ -66,6 +66,15 @@ selection = [AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 0, AtKey "body
 binding : String
 binding = "{\"attribute\":\"id\",\"value\":{\"atom\":0,\"attribute\":\"item\",\"kind\":\"attribute\"}}"
 
+-- Item's attributes as the canonical description opens them, and the same with an attribute `at` of the given type
+-- written as the transaction time put first (`at` sorts before `id`).
+itemAttributes : String
+itemAttributes = "\"definition\":{\"attributes\":[{\"name\":\"id\""
+
+transactionTimeAt : String -> String
+transactionTimeAt ty =
+  "\"definition\":{\"attributes\":[{\"name\":\"at\",\"type\":" ++ ty ++ ",\"writing\":{\"kind\":\"transactionTime\"}},{\"name\":\"id\""
+
 record Case where
   constructor MkCase
   label : String
@@ -98,6 +107,12 @@ cases =
       (replaceFirst "\"attribute\":\"item\"" "\"attribute\":\"tag\"" binding)
       (Found ([AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 0, AtKey "body", AtKey "arms", AtIndex 0,
                AtKey "atoms", AtIndex 1, AtKey "bindings", AtIndex 0], "a binding of two types"))
+  , MkCase "a bool written as the transaction time is refused at its attribute" itemAttributes
+      (transactionTimeAt "{\"kind\":\"bool\"}")
+      (Found ([AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 0, AtKey "definition", AtKey "attributes", AtIndex 0],
+              "is written as the transaction time"))
+  , MkCase "a timestamp written as the transaction time is admitted" itemAttributes
+      (transactionTimeAt "{\"kind\":\"timestamp\"}") Missing
   ]
 
 holds : Answer -> Lookup (JsonPath, String) -> Bool
