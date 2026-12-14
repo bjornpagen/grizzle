@@ -78,7 +78,6 @@ data PlanRefusal
   | FormNotPlanned String
   | RegionUnclosed
   | SeekNotPlanned Nat
-  | IndexUnnamed QualName
   | IndexColumnOutside QualName
   | TermRefused (NonEmpty Refusal)
   | TermBroken Ice

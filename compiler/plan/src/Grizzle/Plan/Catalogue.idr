@@ -16,6 +16,7 @@ module Grizzle.Plan.Catalogue
 
 import Data.List
 import Data.List1
+import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -27,6 +28,7 @@ import Grizzle.Sql.Advice
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Sql
 import Grizzle.Logical.Build
+import Grizzle.Logical.Write
 import Grizzle.Check.Schema
 import Grizzle.Analysis.Cover
 import Grizzle.Analysis.Index
@@ -137,7 +139,6 @@ planned _ (Left why) = Internal (MkIce ("Plan.Catalogue: the planner failed a re
     describe RegionUnclosed = "an unclosed region"
     describe (SeekNotPlanned n) = "no planned seek for atom " ++ show n
     describe (IndexColumnOutside rel) = "an index column past " ++ rel.name ++ "'s heading"
-    describe (IndexUnnamed rel) = "a seek on an index of " ++ rel.name ++ " outside the installation's index plan"
     describe (TermRefused _) = "a refused term"
     describe (TermBroken ice) = ice.iceMessage
 
@@ -175,22 +176,24 @@ ordered sz o r = case outerCap sz NoBindings r of
 topSizes : SizeEnv -> AtomSizes
 topSizes sz = MkAtomSizes (const (Unknown UnreadableView)) sz.callRows sz.relationRows
 
--- Two indexes are one when they index one relation's same columns, both a key's or both planned.
-sameIndex : Index -> Index -> Bool
-sameIndex a b = a.indexRel == b.indexRel && neToList a.indexCols == neToList b.indexCols && keyed a == keyed b
-  where
-    keyed : Index -> Bool
-    keyed ix = case ix.indexKind of
-      KeyIndex => True
-      PlannedIndex _ => False
+-- The installation's index names, each spelled once (Spelling.indexName, Ddl's), aligned with its plan's list, so
+-- an index of the plan has its name by its place there (Analysis.Index.seekMember).
+data IndexNames : List Index -> Type where
+  NoNames : IndexNames []
+  NameFirst : QualIdent -> IndexNames ixs -> IndexNames (ix :: ixs)
 
--- The installation's index names, each spelled once (Spelling.indexName, Ddl's), aligned with its plan.
-record IndexNames where
-  constructor MkIndexNames
-  named : List (Index, QualIdent)
+nameAt : IndexNames ixs -> (ix : Index) -> Elem ix ixs -> QualIdent
+nameAt (NameFirst n _) _ Here = n
+nameAt (NameFirst _ ns) ix (There p) = nameAt ns ix p
 
-nameIn : IndexNames -> Index -> Lookup QualIdent
-nameIn ns ix = mapLookup snd (findFirst (\(j, _) => sameIndex j ix) ns.named)
+namesOf : (Index -> Outcome QualIdent) -> (ixs : List Index) -> Outcome (IndexNames ixs)
+namesOf _ [] = Done NoNames
+namesOf f (ix :: ixs) = andThen (f ix) (\n => mapOutcome (NameFirst n) (namesOf f ixs))
+
+namedList : IndexNames ixs -> List Index -> List (Index, QualIdent)
+namedList NoNames _ = []
+namedList (NameFirst n ns) (ix :: ixs) = (ix, n) :: namedList ns ixs
+namedList (NameFirst _ _) [] = []
 
 -- A read made ready to plan: optimized, its root ordered as its result leaves the database, its keyed reads, its node
 -- and the proofs of every principal serving it.
@@ -226,33 +229,49 @@ ready deps cs ls ap read = let prog = ReadLogical read in case provedFor ap (pro
           (ReadLogical (MkReadIR _ at _ _ _ _ (Paged _ _)), _) => refuseAt at (NotImplemented "planning a paged read")
           _ => Internal (MkIce "Plan.Catalogue: the optimizer changed a read's kind or dropped its relation")
 
--- One ready read planned against the installation's index plan, its statement and advice projected.
-planReady : IndexPlan -> IndexNames -> Spelling -> Ready v -> Outcome (PlannedRead v)
-planReady ixp names sp rd =
-  andThen (seeksWithin ixp rd.demands) $ \seeks =>
+-- One ready read planned against the installation's index plan with its own seeks there, its statement and advice
+-- projected.
+planReady : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> (rd : Ready v) -> Seeks ixp rd.demands
+         -> Outcome (PlannedRead v)
+planReady names sp rd seeks =
   let path = rd.ref.path
-      inputs = MkPlanInputs path rd.demands seeks (topSizes rd.sizes)
-                 (MkSqlRender sp.catalogue (sp.statement path)) (nameIn names) (sp.rowsArrays path) 0 in
+      inputs = MkPlanInputs path rd.demands (MkPlanned ixp seeks) (topSizes rd.sizes)
+                 (MkSqlRender sp.catalogue (sp.statement path)) (nameAt names) (sp.rowsArrays path) 0 in
   andThen (planned rd.at (planRel inputs rd.term)) $ \pr =>
   mapOutcome (\(s, a) => MkPlannedRead rd.ref rd.ir rd.proved s a) (projected pr.entry)
 
+-- Every read's demands, then the writes': the one demand list the installation's index plan is planned over, each
+-- read's own seeks split off its front in order (Analysis.Index.splitSeeks).
+allDemands : List (Ready v) -> List SeekDemand -> List SeekDemand
+allDemands [] ws = ws
+allDemands (rd :: rds) ws = rd.demands ++ allDemands rds ws
+
+planAll : {ixp : IndexPlan} -> IndexNames ixp.indexes -> Spelling -> (rds : List (Ready v)) -> {ws : List SeekDemand}
+       -> Seeks ixp (allDemands rds ws) -> Outcome (List (PlannedRead v))
+planAll _ _ [] _ = Done []
+planAll names sp (rd :: rds) ss =
+  let (mine, rest) = splitSeeks {xs = rd.demands} ss in
+  andThen (planReady names sp rd mine) (\p => mapOutcome (p ::) (planAll names sp rds rest))
+
 ||| Every proved read of the catalogue planned, every refusal gathered: each read made ready (optimized, ordered), then
 ||| the installation's one index plan over the demands of exactly the terms that run (the reads' ready terms, the
-||| writes' own demands), then each read planned against it.
+||| writes' own target reads), then each read planned against it with the seeks that plan made for it.
 export
 planCatalogue : CheckedSchema -> LogicalSet -> (ap : AccessProofs) -> Spelling -> Outcome (PlannedCatalogue ap)
 planCatalogue cs ls ap sp =
   andThen (dependenciesOf cs) $ \deps =>
   andThen (gatherAll (ready deps cs ls ap) (reads (logicalPrograms ls))) $ \rds =>
-  andThen (demandsOf deps ls) $ \all =>
-  let readPaths = map (\rd => rd.ref.path) rds
-      writes = filter (\d => not (elem d.origin readPaths)) all in
-  andThen (planIndexes deps (concatMap (.demands) rds ++ writes)) $ \(MkPlanned ixp _) =>
-  andThen (gatherAll (\ix => mapOutcome (\n => (ix, n)) (sp.indexName ix)) ixp.indexes) $ \names =>
-  mapOutcome (MkPlannedCatalogue ixp names) (gatherAll (planReady ixp (MkIndexNames names) sp) rds)
+  let ws = concatMap writeDemands (writes (logicalPrograms ls)) in
+  andThen (planIndexes deps (allDemands rds ws)) $ \(MkPlanned ixp seeks) =>
+  andThen (namesOf sp.indexName ixp.indexes) $ \names =>
+  mapOutcome (MkPlannedCatalogue ixp (namedList names ixp.indexes)) (planAll names sp rds seeks)
   where
     -- The catalogue's reads (a write is planned by its lowering, Plan.Dml).
     reads : List LogicalProgram -> List ReadIR
     reads [] = []
     reads (ReadLogical r :: ps) = r :: reads ps
     reads (WriteLogical _ :: ps) = reads ps
+    writes : List LogicalProgram -> List WriteIR
+    writes [] = []
+    writes (WriteLogical w :: ps) = w :: writes ps
+    writes (ReadLogical _ :: ps) = writes ps

@@ -5,6 +5,12 @@
 ||| every read is planned against the installation's one index plan. The laws held: each read is planned once, with
 ||| its one principal's proof; it seeks ModulePath by its key's index, nested under the parameter's rows; a read whose
 ||| head drops ModulePath's key removes duplicates in its own SELECT (modulesOf); every statement states its ORDER BY.
+|||
+||| fixtures/semijoin.desc.json adds two real timeback readers whose rules carry an existence test over their key set
+||| (Logical.Build lowers each to a dependent semijoin over the rule's binding): filterIdentifiersIdentifierAsc P137
+||| (EXISTS over the key set) and P136 (EXISTS over the key set's grade clauses). Each is planned as one region: its
+||| atoms joined by the planned index nested under the parameter's rows, its test an EXISTS run once (no relation of the
+||| region read in it), stated once.
 module CatalogueTest
 
 import Data.List
@@ -88,6 +94,28 @@ planned d =
   andThen (renderOf cs) $ \cat =>
   mapOutcome (\pc => readsOf (plannedReads pc)) (planCatalogue cs ls proofs (spellingOf cs cat))
 
+-- Every law of the semijoin fixture's tested reads.
+testedChecks : List Read -> List String
+testedChecks rs =
+  concatMap one ["timeback_reader_app_reader_filterIdentifiersIdentifierAscP110P128P136",
+                 "timeback_reader_app_reader_filterIdentifiersIdentifierAscP110P128P137"]
+  where
+    occurrences : String -> String -> Nat
+    occurrences needle hay = go (unpack hay) 0
+      where
+        go : List Char -> Nat -> Nat
+        go [] n = n
+        go cs@(_ :: rest) n = if isPrefixOf (unpack needle) cs then go rest (S n) else go rest n
+
+    one : String -> List String
+    one name = case filter (\r => r.name == name) rs of
+      [r] => (if occurrences "EXISTS (SELECT 1 FROM unnest(" r.sql == 1 then [] else [name ++ ": its test is not one EXISTS: " ++ r.sql])
+             ++ (if isInfixOf "NESTED_LOOP_PLAIN(g_1)" r.advice && isInfixOf "INDEX_SCAN(g_1 " r.advice then []
+                 else [name ++ ": does not seek its relation under the key set: " ++ r.advice])
+             ++ (if isInfixOf " ORDER BY " r.sql then [] else [name ++ ": states no ORDER BY"])
+             ++ (if r.principals == 1 then [] else [name ++ ": proofs of " ++ show r.principals ++ " principals"])
+      _ => [name ++ " is not planned once"]
+
 seeksKey : Read -> Bool
 seeksKey r = isInfixOf "INDEX_SCAN(g_1 \"TimebackLists\".\"ModulePath_pkey\")" r.advice
              && isInfixOf "NESTED_LOOP_PLAIN(g_1)" r.advice && isInfixOf "JOIN_ORDER(g_0 g_1)" r.advice
@@ -102,15 +130,23 @@ checks rs =
   ++ concatMap (\r => if r.name == "timeback_reader_app_reader_modulesOf" && not (isPrefixOf "SELECT DISTINCT " r.sql)
                         then [r.name ++ ": a head dropping the key keeps duplicates: " ++ r.sql] else []) rs
 
-||| The fixture's failures, none when every law holds.
+-- One fixture's failures under its laws.
+covering
+fixtureFailures : String -> (List Read -> List String) -> IO (List String)
+fixtureFailures file laws = do
+  Right text <- readFile file
+    | Left e => pure [file ++ " is unreadable: " ++ show e]
+  pure (case decodeInputBytes (bytesFromUtf8 text) of
+    NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
+    Decoded i => case planned i.description of
+      Done rs => laws rs
+      Refused (MkNonEmpty r rs) => map formatRefusal (r :: rs)
+      Internal ice => ["internal: " ++ ice.iceMessage])
+
+||| The fixtures' failures, none when every law holds.
 export covering
 catalogueFailures : IO (List String)
 catalogueFailures = do
-  Right text <- readFile "fixtures/modulePathsOf.desc.json"
-    | Left e => pure ["fixtures/modulePathsOf.desc.json is unreadable: " ++ show e]
-  pure (case decodeInputBytes (bytesFromUtf8 text) of
-    NotDecoded u => ["the fixture does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
-    Decoded i => case planned i.description of
-      Done rs => checks rs
-      Refused (MkNonEmpty r rs) => map formatRefusal (r :: rs)
-      Internal ice => ["internal: " ++ ice.iceMessage])
+  a <- fixtureFailures "fixtures/modulePathsOf.desc.json" checks
+  b <- fixtureFailures "fixtures/semijoin.desc.json" testedChecks
+  pure (a ++ b)

@@ -77,6 +77,11 @@ export
 aliasIdent : Bits32 -> SqlIdent
 aliasIdent o = spell (Alias o)
 
+||| A relation parameter's rows as a FROM item: `unnest(arrays) AS g_<o>(columns)`.
+export
+paramArraysItem : Bits32 -> List1 (SqlExpr NotNull) -> List SqlIdent -> FromItem
+paramArraysItem o arrays cols = FromFn False SrfUnnest (forget arrays) (aliasIdent o) cols
+
 ||| The plan name an export view read as occurrence `o` is planned under: its alias inside the consumer's fence,
 ||| `q_<o>` (a security_barrier view stays a subquery, so PostgreSQL names its plan by that alias). Occurrences and
 ||| fence plan names are numbered apart (fences from past the last occurrence), so it is statement-unique.
@@ -204,6 +209,7 @@ predExpr fps regions sql k = case indexList k sql.preds of
   Missing => Left (PredicateNotWritten k)
 
 ||| `SELECT 1 FROM <item> WHERE <conjuncts>`: the body of an EXISTS.
+export
 existsBody : FromItem -> List (SqlExpr NotNull) -> SelectStmt
 existsBody item ws =
   MkSelectStmt False []
@@ -249,7 +255,7 @@ mutual
                    (MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: []) [FromTable v (viewPlanName o)] NoWhere [] NoHaving))
                       [] NoLimit OffsetFence NoRowLock)
                    (aliasIdent o))
-        ParamArrays o arrays => Right (FromFn False SrfUnnest (forget arrays) (aliasIdent o) (map snd rr.columns))
+        ParamArrays o arrays => Right (paramArraysItem o arrays (map snd rr.columns))
         DeltaRows o v => Right (FromFn False SrfUnnest [EVar v] (aliasIdent o) (map snd rr.columns))
         FencedRel f => case fenceAt fps f of
           Left why => Left why
