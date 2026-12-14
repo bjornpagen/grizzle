@@ -112,6 +112,55 @@ ruleTag DecorrelateIndependent = 16
 ruleTag DecorrelateLateral      = 17
 ruleTag OrderOfOneRow          = 18
 
+||| The rule a tag names, at compile time only (erased: nothing decodes a tag at run time). It exists to prove
+||| `ruleTag` injective, so a tag reused by a new rule fails `ruleTagRoundtrip`'s clause for it.
+0 tagRule : Bits32 -> RuleId
+tagRule 0  = SelectTrue
+tagRule 1  = SelectFalse
+tagRule 2  = SelectDuplicate
+tagRule 3  = EmptyRegion
+tagRule 4  = ConstantRow
+tagRule 5  = EmptyArm
+tagRule 6  = EmptyDependentJoin
+tagRule 7  = EmptyInput
+tagRule 8  = EmptyBinding
+tagRule 9  = LetDead
+tagRule 10 = RegionFusion
+tagRule 11 = SelfJoinCollapse
+tagRule 12 = KeyedAggregation
+tagRule 13 = SemijoinOneRow
+tagRule 14 = SemijoinOverArms
+tagRule 15 = SemijoinGate
+tagRule 16 = DecorrelateIndependent
+tagRule 17 = DecorrelateLateral
+tagRule _  = OrderOfOneRow
+
+0 ruleTagRoundtrip : (r : RuleId) -> tagRule (ruleTag r) = r
+ruleTagRoundtrip SelectTrue             = Refl
+ruleTagRoundtrip SelectFalse            = Refl
+ruleTagRoundtrip SelectDuplicate        = Refl
+ruleTagRoundtrip EmptyRegion            = Refl
+ruleTagRoundtrip ConstantRow            = Refl
+ruleTagRoundtrip EmptyArm               = Refl
+ruleTagRoundtrip EmptyDependentJoin     = Refl
+ruleTagRoundtrip EmptyInput             = Refl
+ruleTagRoundtrip EmptyBinding           = Refl
+ruleTagRoundtrip LetDead                = Refl
+ruleTagRoundtrip RegionFusion           = Refl
+ruleTagRoundtrip SelfJoinCollapse       = Refl
+ruleTagRoundtrip KeyedAggregation       = Refl
+ruleTagRoundtrip SemijoinOneRow         = Refl
+ruleTagRoundtrip SemijoinOverArms       = Refl
+ruleTagRoundtrip SemijoinGate           = Refl
+ruleTagRoundtrip DecorrelateIndependent = Refl
+ruleTagRoundtrip DecorrelateLateral     = Refl
+ruleTagRoundtrip OrderOfOneRow          = Refl
+
+||| Two rules of one tag are one rule, so `Eq` and `Ord` by tag never merge two rules.
+export
+0 ruleTagInjective : (a, b : RuleId) -> ruleTag a = ruleTag b -> a = b
+ruleTagInjective a b eq = trans (sym (ruleTagRoundtrip a)) (trans (cong tagRule eq) (ruleTagRoundtrip b))
+
 ||| The rule's name, as reports print it.
 public export
 ruleName : RuleId -> String
