@@ -12,6 +12,7 @@
 ||| of databases that the observation tells apart (the refusal guards a real channel, seen by this evaluator).
 module AccessTest
 
+import Grizzle.UserName.Literal
 import Decidable.Equality
 import Data.List
 import System
@@ -55,19 +56,19 @@ qual : String -> QualName
 qual n = MkQualName (MkSchemaName "T") n
 
 hDoc : Heading
-hDoc = MkHeading (qual "Doc") [MkAttribute "id" TyInt8, MkAttribute "org" TyInt8, MkAttribute "v" TyInt8] Refl
+hDoc = MkHeading [MkAttribute (userNameLit "id") TyInt8, MkAttribute (userNameLit "org") TyInt8, MkAttribute (userNameLit "v") TyInt8] Refl
 
 hOne : Heading
-hOne = MkHeading (qual "One") [MkAttribute "x" TyInt8] Refl
+hOne = MkHeading [MkAttribute (userNameLit "x") TyInt8] Refl
 
 hTwo : Heading
-hTwo = MkHeading (qual "Two") [MkAttribute "x" TyInt8, MkAttribute "y" TyInt8] Refl
+hTwo = MkHeading [MkAttribute (userNameLit "x") TyInt8, MkAttribute (userNameLit "y") TyInt8] Refl
 
 doc : RelRef AccessTest.hDoc
 doc = MkRelRef (qual "Doc") hDoc (MkNonEmpty (MkNonEmpty 1 [0]) [])
 
 -- A column of a context row by name, as int8 (every attribute here is int8).
-col : (ctx : List Heading) -> Nat -> String -> Expr ctx TyInt8
+col : (ctx : List Heading) -> Nat -> UserName -> Expr ctx TyInt8
 col ctx r n = case lookupRow ctx r of
   RowFound h ix => case lookupColNamed h n of
     ColFound t c => case decEq t TyInt8 of
@@ -115,11 +116,11 @@ oneDoc : Atoms [] cenv (AccessTest.hDoc :: cenv)
 oneDoc = AtomsSnoc AtomsNil (AtomRel doc)
 
 -- σ_sel Doc projected to one column.
-docOne : (cenv : List Heading) -> List (Expr (AccessTest.hDoc :: cenv) TyBool) -> String -> Rel [] cenv AccessTest.hOne
+docOne : (cenv : List Heading) -> List (Expr (AccessTest.hDoc :: cenv) TyBool) -> UserName -> Rel [] cenv AccessTest.hOne
 docOne cenv sel c = mkJoin hOne oneDoc sel (ProjCons (col (hDoc :: cenv) 0 c) ProjNil) BagHead
 
 -- σ_sel Doc projected to two columns.
-docTwo : (cenv : List Heading) -> List (Expr (AccessTest.hDoc :: cenv) TyBool) -> String -> String -> Rel [] cenv AccessTest.hTwo
+docTwo : (cenv : List Heading) -> List (Expr (AccessTest.hDoc :: cenv) TyBool) -> UserName -> UserName -> Rel [] cenv AccessTest.hTwo
 docTwo cenv sel a b = mkJoin hTwo oneDoc sel (ProjCons (col (hDoc :: cenv) 0 a) (ProjCons (col (hDoc :: cenv) 0 b) ProjNil)) BagHead
 
 bound : (cenv : List Heading) -> Expr (AccessTest.hDoc :: cenv) TyBool
@@ -336,7 +337,7 @@ viewOf (ReadGranted cols rows) db =
   where
     holds : ViewRows -> Row -> Bool
     holds EveryRow _ = True
-    holds (ClaimBound bs) r = all (\b => at (colIndex b.attribute) r == Found 1) (neToList bs)
+    holds (ClaimBound bs) r = all (\b => at (colIndex (userNameText b.attribute)) r == Found 1) (neToList bs)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Cases

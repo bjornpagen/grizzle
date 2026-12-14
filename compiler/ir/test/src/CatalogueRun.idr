@@ -2,6 +2,7 @@
 ||| and the negative controls, each a `failing` block the type checker must refuse.
 module CatalogueRun
 
+import Grizzle.UserName.Literal
 import Grizzle.PgAxiom
 import Data.List
 import Data.Nat
@@ -141,7 +142,7 @@ refusedAt pg text = case decodeInputBytes (bytesFromUtf8 text) of
 
 -- Every column of a relation resolves by its own name to itself (resolvesExactly, decided on the real catalogue).
 resolvesExactly : (r : Decl s DeclRelation) -> Bool
-resolvesExactly r = all (\c => case column r (columnName c) of
+resolvesExactly r = all (\c => case column r (userNameText (columnName c)) of
                                   Found c' => c' == c
                                   Missing => False) (neToList (columns r))
 
@@ -301,8 +302,8 @@ publicationOfText : (0 pg : Pg19Assumed) -> String -> String
 publicationOfText pg text = case (checked pg) text of
   Right (s ** _) => case publications s of
     [p] => (declName (publicationRelation p)).name
-           ++ " " ++ joinBy "," (map columnName (neToList (publicationColumns p)))
-           ++ " " ++ joinBy ";" (map (\k => joinBy "," (map columnName (neToList k))) (neToList (publicationKeys p)))
+           ++ " " ++ joinBy "," (map (userNameText . columnName) (neToList (publicationColumns p)))
+           ++ " " ++ joinBy ";" (map (\k => joinBy "," (map (userNameText . columnName) (neToList k))) (neToList (publicationKeys p)))
            ++ " " ++ joinBy "," (map (\(r, u) => userNameText r ++ "." ++ userNameText u) (neToList (publicationRecipients p)))
     _ => "not one publication"
   Left e => e
@@ -321,7 +322,7 @@ importOfText pg text = case (checked pg) text of
   Right (s ** _) => case lookupDecl s DeclRelation "Zone" of
     Found r => case definition r of
       ImportedFrom src => userNameText src.installation ++ " " ++ src.publication.schema.schemaText ++ "." ++ src.publication.name
-                          ++ " " ++ joinBy "," (map (\c => columnName c ++ " " ++ roleText (columnRole c)) (neToList (columns r)))
+                          ++ " " ++ joinBy "," (map (\c => userNameText (columnName c) ++ " " ++ roleText (columnRole c)) (neToList (columns r)))
       _ => "not imported"
     Missing => "no Zone"
   Left e => e

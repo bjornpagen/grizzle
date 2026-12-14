@@ -20,6 +20,7 @@ import Grizzle.Ddl.Object
 import Grizzle.Access.Views
 import Grizzle.Scalar.Sql
 import Grizzle.Ddl.Claims
+import Grizzle.Ddl.Outcomes
 
 %default total
 
@@ -49,7 +50,7 @@ relationObjects : CatalogRender -> List (RelationIR sch) -> DeclPath -> (RoleRef
                -> (QualName, RelationPolicy) -> Outcome (List (DbObject lockEv))
 relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
   let table = catTable cat rel
-      cols = \ns => map (catAttribute cat) ns in
+      cols = \ns => traverseO (\n => mapOutcome (catAttribute cat) (user n)) ns in
   andThen (user rel.name) $ \t =>
   andThen (user principal.declName.name) $ \p =>
   let policyName = \op => andThen (user op) (\o => Done (spell (TableConstraint t (PolicyOf p o)))) in
@@ -65,13 +66,13 @@ relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
     nonEmpty : List SqlIdent -> Outcome (NonEmpty SqlIdent)
     nonEmpty (c :: cs) = Done (MkNonEmpty c cs)
     nonEmpty [] = Internal (MkIce InDdlAccess (WasEmpty (EmptyOf MColumn) (SubjectRelation rel)))
-    reads : (String -> Outcome SqlIdent) -> QualIdent -> (List String -> List SqlIdent) -> Outcome (List (DbObject lockEv))
+    reads : (String -> Outcome SqlIdent) -> QualIdent -> (List String -> Outcome (List SqlIdent)) -> Outcome (List (DbObject lockEv))
     reads name table cols = case policyRead pol of
       NoRead => Done []
       -- a derived relation's rows are read through its body, under the base relations' own grants: no object
       ReadThroughBody _ => Done []
       ReadGranted cs rows =>
-        andThen (nonEmpty (cols cs)) $ \grant =>
+        andThen (andThen (cols cs) nonEmpty) $ \grant =>
         andThen (rowsCondition cat ReaderClaims rows) $ \cond =>
         andThen (rowsCondition cat WriterClaims rows) $ \wcond =>
         andThen (name "select") $ \n =>
@@ -89,11 +90,11 @@ relationObjects cat rels principal (readRole, writerRole) (rel, pol) =
         andThen (name "insert") $ \n =>
         Done (map (\c => DbGrant WriterRole (GrantInsert WriterWrites table c writerRole)) (neToList grant)
               ++ [ DbRlsPolicy (MkRlsPolicyObj n table ForInsert WriterRole WriterCommand writerRole (InsertCheck cond)) ])
-    updates : (String -> Outcome SqlIdent) -> QualIdent -> (List String -> List SqlIdent) -> Outcome (List (DbObject lockEv))
+    updates : (String -> Outcome SqlIdent) -> QualIdent -> (List String -> Outcome (List SqlIdent)) -> Outcome (List (DbObject lockEv))
     updates name table cols = case policyUpdate pol of
       NoUpdate => Done []
       UpdateGranted v =>
-        andThen (nonEmpty (cols v.cols)) $ \grant =>
+        andThen (andThen (cols v.cols) nonEmpty) $ \grant =>
         andThen (rowsCondition cat WriterClaims v.oldRows) $ \old =>
         andThen (rowsCondition cat WriterClaims v.newRows) $ \new =>
         andThen (name "update") $ \n =>

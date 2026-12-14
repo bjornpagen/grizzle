@@ -16,6 +16,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Desc.Encode
 import Grizzle.Encoding.Nfc
 import Grizzle.Edsl.Type
+import Grizzle.Edsl.Macro
 import Grizzle.Edsl.Expr
 import Grizzle.Edsl.Schema
 import Grizzle.Edsl.Access

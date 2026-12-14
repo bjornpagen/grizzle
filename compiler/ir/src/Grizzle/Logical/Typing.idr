@@ -47,6 +47,7 @@ data TypeEntry : Type where
 public export
 record ConstantEntry where
   constructor MkConstantEntry
+  constantName : QualName
   heading : Heading
   key : NonEmpty (Fin (length (attributes heading)))
   tuples : List (LitRow (attributes heading))
@@ -76,8 +77,8 @@ record TypeResolver where
 ||| refusal points.
 public export
 data AttrAt : Type where
-  RegionAtoms : (n : Nat) -> (base : Nat) -> (atoms : List Heading) -> AttrAt
-  BindingRow : (row : Nat) -> (atoms : List Heading) -> AttrAt
+  RegionAtoms : (n : Nat) -> (base : Nat) -> (atoms : List (QualName, Heading)) -> AttrAt
+  BindingRow : (row : Nat) -> (atoms : List (QualName, Heading)) -> AttrAt
   NoAtoms : AttrAt
 
 ||| How a term's faults are refused, by the construct it belongs to: a leaf naming an attribute its row lacks, and a leaf
@@ -358,14 +359,28 @@ sumQual r n = case r.typeEntry n of
   Found (SumType l _) => Done (MkQualName l n)
   _ => ice (Missed (LookupKind DeclSum))
 
+||| The name of a refinement's checked value.
+public export
+valueName : UserName
+valueName = MkUserName "value" Refl
+
 ||| The heading of a refinement's checked value: one attribute, `value`, at its base type.
 public export
-valueHeading : QualName -> ScalarTy -> Heading
-valueHeading q base = MkHeading q [MkAttribute "value" base] Refl
+valueHeading : ScalarTy -> Heading
+valueHeading base = MkHeading [MkAttribute valueName base] Refl
 
+||| An attribute's name as the description spells it, as an author's name (the checker refused every other spelling).
 export
-flatName : Nat -> String -> String
-flatName i a = show i ++ ":" ++ a
+attrName : String -> Outcome UserName
+attrName a = case userName a of
+  IsUserName u => Done u
+  NotUserName _ _ => ice (Unadmitted (AdmittedName WholeInstallation))
+
+||| Attribute `a` of atom `i` as the binding row of a rule's atoms names it, `a<i>_<a>`: distinct for distinct atoms
+||| and attributes (an author's name starts with a letter, so the atom's digits end at the first underscore).
+export
+flatName : Nat -> UserName -> Outcome UserName
+flatName i a = attrName ("a" ++ show i ++ "_" ++ userNameText a)
 
 -- A term not yet at a type: a literal waits for its context's type.
 -- A literal written without a type, waiting for its context's (a typed literal states its own).
@@ -568,27 +583,34 @@ valueAt _ t (ValueBoolean b) = fitting t (UBool b)
 
 -- The attribute of a row of the context, by name.
 export
-colAt : (ctx : List Heading) -> Nat -> String -> Outcome (AnyExpr ctx)
+colAt : (ctx : List Heading) -> Nat -> UserName -> Outcome (AnyExpr ctx)
 colAt ctx row a = case lookupRow ctx row of
   RowMissing => ice (PastItsEnd MRow WholeInstallation)
   RowFound h r => case lookupColNamed h a of
     ColFound t c => Done (MkAnyExpr t (ECol r c))
-    ColMissing => ice (Missed (LookupMember MAttribute (SubjectRelation (relation h))))
+    ColMissing => ice (Missed (LookupMember MAttribute WholeInstallation))
 
-||| Whether atom i of a rule holds attribute a: refused at the term's node when the rule has no atom i, or its atom
-||| lacks the attribute.
-atomAttr : TermEnv -> List Heading -> Nat -> String -> Outcome ()
+||| The attribute of a row of the context, by its name as the description spells it.
+export
+colNamedAt : (ctx : List Heading) -> Nat -> String -> Outcome (AnyExpr ctx)
+colNamedAt ctx row a = andThen (attrName a) (colAt ctx row)
+
+||| Atom i's attribute a: refused at the term's node when the rule has no atom i, or its atom (the relation it
+||| reads) lacks the attribute.
+atomAttr : TermEnv -> List (QualName, Heading) -> Nat -> String -> Outcome UserName
 atomAttr env hs i a = case indexList i hs of
   Missing => notYet env "an attribute of an atom the rule does not hold"
-  Found h => if elem a (map attributeName (attributes h)) then Done ()
-             else refuse env (UnknownAttribute (relation h) a NoNearest)
+  Found (q, h) => case userName a of
+    IsUserName u => if elem u (map attributeName (attributes h)) then Done u
+                    else refuse env (UnknownAttribute q a NoNearest)
+    NotUserName _ _ => refuse env (UnknownAttribute q a NoNearest)
 
 export
 attrRef : TermEnv -> (ctx : List Heading) -> Nat -> String -> Outcome (AnyExpr ctx)
 attrRef env ctx i a = case (env.context, env.atoms) of
   (OnRow _, _) => foreign env ReadsRuleTerm
-  (InProgram _,RegionAtoms n b hs) => andThen (atomAttr env hs i a) (\_ => colAt ctx (b + minus (minus n i) 1) a)
-  (InProgram _,BindingRow row hs) => andThen (atomAttr env hs i a) (\_ => colAt ctx row (flatName i a))
+  (InProgram _,RegionAtoms n b hs) => andThen (atomAttr env hs i a) (\u => colAt ctx (b + minus (minus n i) 1) u)
+  (InProgram _,BindingRow row hs) => andThen (atomAttr env hs i a) (\u => andThen (flatName i u) (colAt ctx row))
   (InProgram _,NoAtoms) => foreign env ReadsRuleTerm
 
 sumArmAttrs : TermEnv -> ScalarTy -> String -> Outcome (List (String, ScalarTy))
@@ -725,7 +747,7 @@ constantNamed env r = case env.resolver.constantOf r of
 export
 slotNamed : (fs : List Attribute) -> Name -> Lookup (Fin (length fs))
 slotNamed [] _ = Missing
-slotNamed (f :: fs) a = if attributeName f == a.text then Found FZ else mapLookup FS (slotNamed fs a)
+slotNamed (f :: fs) a = if userNameText (attributeName f) == a.text then Found FZ else mapLookup FS (slotNamed fs a)
 
 -- Whether a lookup's key is the key attributes, in the key's order, of one atom of the rule over the constant itself:
 -- that atom's tuple is the key's, so the key is held.
@@ -737,15 +759,15 @@ boundByAtom env c (MkNonEmpty x xs) = case x of
     sameAtom : Nat -> List ExprDesc -> List (Fin (length (attributes c.heading))) -> Bool
     sameAtom _ [] [] = True
     sameAtom i (ExprAttribute j n :: rest) (k :: ks) =
-      i == j.value && n.text == attributeName (index' (attributes c.heading) k) && sameAtom i rest ks
+      i == j.value && n.text == userNameText (attributeName (index' (attributes c.heading) k)) && sameAtom i rest ks
     sameAtom _ _ _ = False
-    atomsOf : AttrAt -> List Heading
+    atomsOf : AttrAt -> List (QualName, Heading)
     atomsOf (RegionAtoms _ _ hs) = hs
     atomsOf (BindingRow _ hs) = hs
     atomsOf NoAtoms = []
     overConstant : Nat -> Bool
     overConstant i = case indexList i (atomsOf env.atoms) of
-      Found h => relation h == relation c.heading
+      Found (q, _) => q == c.constantName
       Missing => False
 
 mutual
@@ -755,7 +777,7 @@ mutual
   inferRaw env ctx (ExprAttribute i a) = mapOutcome Typed (attrRef env ctx i.value (nameText a))
   inferRaw env ctx (ExprOuter a) = case (env.context, env.outer) of
     (OnRow _, _) => foreign env ReadsRuleTerm
-    (InProgram _,Found row) => mapOutcome Typed (colAt ctx row (nameText a))
+    (InProgram _,Found row) => mapOutcome Typed (colNamedAt ctx row (nameText a))
     (InProgram _,Missing) => ice (Unproduced ShapeParentUnnested (SubjectNode env.at))
   inferRaw env ctx (ExprParam n) = case env.context of
    OnRow _ => foreign env ReadsParameter
@@ -872,16 +894,16 @@ mutual
     OnRow _ => foreign env (ReadsRelation (nameText r))
     InProgram _ => andThen (constantNamed env r) (\c =>
       case slotNamed (attributes c.heading) a of
-        Missing => refuse (under env [AtKey "attribute"]) (UnknownAttribute (relation c.heading) (nameText a) NoNearest)
+        Missing => refuse (under env [AtKey "attribute"]) (UnknownAttribute c.constantName (nameText a) NoNearest)
         Found j => andThen (keyTerms env ctx c k0 ks0) (\ks =>
           let t = attributeTy (index' (attributes c.heading) j) in
           case literalKey ks of
             Found lits => case heldTuple lits c.tuples of
               Found tuple => Done (Typed (MkAnyExpr t (ELit t (litAt tuple j))))
-              Missing => refuse env (ConstantLookup (relation c.heading) KeyAbsent)
+              Missing => refuse env (ConstantLookup c.constantName KeyAbsent)
             Missing => case boundByAtom env c key of
               Found i => mapOutcome Typed (attrRef env ctx i (nameText a))
-              Missing => refuse env (ConstantLookup (relation c.heading) KeyUnproved)))
+              Missing => refuse env (ConstantLookup c.constantName KeyUnproved)))
   -- Whether the constant holds a tuple of a key: a boolean over the constant's tuples, needing no proof.
   inferRaw env ctx (ExprConstantHas r (MkNonEmpty k0 ks0)) = case env.context of
     OnRow _ => foreign env (ReadsRelation (nameText r))
@@ -889,7 +911,7 @@ mutual
       andThen (keyTerms env ctx c k0 ks0) (\ks =>
         mapOutcome (Typed . MkAnyExpr TyBool) (constantHolds ks c.tuples)))
   inferRaw env ctx ExprValue = case env.value of
-    Found row => mapOutcome Typed (colAt ctx row "value")
+    Found row => mapOutcome Typed (colAt ctx row valueName)
     Missing => foreign env ReadsForeignContext
   inferRaw env _ (ExprInput _) = foreign env ReadsForeignContext
   inferRaw env _ (ExprOutput _) = foreign env ReadsForeignContext
@@ -899,9 +921,9 @@ mutual
   rowAttr : TermEnv -> (ctx : List Heading) -> String -> Outcome (Term ctx)
   rowAttr env ctx a = case env.row of
     Found row => case env.context of
-      InProgram _ => mapOutcome Typed (colAt ctx row a)
+      InProgram _ => mapOutcome Typed (colNamedAt ctx row a)
       OnRow _ => case lookupRow ctx row of
-        RowFound h _ => if elem a (map attributeName (attributes h)) then mapOutcome Typed (colAt ctx row a)
+        RowFound h _ => if elem a (map (userNameText . attributeName) (attributes h)) then mapOutcome Typed (colNamedAt ctx row a)
                         else refuse (under env [AtKey "attribute"]) (env.faults.unknownAttribute a)
         RowMissing => ice (PastItsEnd MRow (SubjectNode env.at))
     Missing => case env.context of
@@ -934,7 +956,7 @@ mutual
   keyTerms env ctx c x xs =
     let expected = length (neToList c.key)
         stated = S (length xs) in
-    if expected /= stated then refuse (under env [AtKey "key"]) (ConstantLookup (relation c.heading) (KeyArity expected stated))
+    if expected /= stated then refuse (under env [AtKey "key"]) (ConstantLookup c.constantName (KeyArity expected stated))
     else mapOutcome (\(k, ks) => k :: ks) (both (keyTermAt env 0 ctx c.key.neHead x) (keyTermsAt env 1 ctx c.key.neTail xs))
 
   -- The key term at position j, of the key attribute at a slot.
@@ -1036,10 +1058,10 @@ rowLocalAt f at e = case rowLocal e of
 ||| selection, a derived relation's tuple constraint): each conjunct typed at Boolean at its own index below `at`,
 ||| their conjunction's RowLocal proof decided here once (a stable built-in refused by the construct's foreignLeaf).
 export
-typeRowPredicate : TypeResolver -> TermFaults -> (h : Heading) -> (constraint : DeclPath) -> (at : JsonPath)
+typeRowPredicate : TypeResolver -> TermFaults -> (rel : QualName) -> (h : Heading) -> (constraint : DeclPath) -> (at : JsonPath)
                 -> NonEmpty ExprDesc -> Outcome (TupleCheck h)
-typeRowPredicate r f h c at (MkNonEmpty x xs) =
-  let env = rowEnv r f (relation h) at
+typeRowPredicate r f rel h c at (MkNonEmpty x xs) =
+  let env = rowEnv r f rel at
       conj : Nat -> ExprDesc -> Outcome (Expr [h] TyBool)
       conj i d = typeTerm (under env [AtIndex i]) [h] TyBool d
   in andThen (both (conj 0 x) (outcomeList (\(i, d) => conj i d) (zip [1 .. length xs] xs))) (\(p, ps) =>
@@ -1050,10 +1072,10 @@ typeRowPredicate r f h c at (MkNonEmpty x xs) =
 ||| A refinement's predicate over its checked value, `[value : base]`: N-TEMPORAL's RefinementIR check, the same proof.
 export
 typeValuePredicate : TypeResolver -> TermFaults -> (refinement : QualName) -> (base : ScalarTy) -> (at : JsonPath)
-                  -> ExprDesc -> Outcome (TupleCheck (valueHeading refinement base))
+                  -> ExprDesc -> Outcome (TupleCheck (valueHeading base))
 typeValuePredicate r f q base at x =
   let env = { value := Found 0, row := Missing } (rowEnv r f q at) in
-  andThen (typeTerm env [valueHeading q base] TyBool x) (\p =>
+  andThen (typeTerm env [valueHeading base] TyBool x) (\p =>
     case tupleCheck (MkDeclPath DeclRefinement q) at p of
       Right tc => Done tc
       Left why => Refused (MkNonEmpty (MkRefusal (InDescription at) (f.foreignLeaf why)) []))
@@ -1061,7 +1083,7 @@ typeValuePredicate r f q base at x =
 ||| A computed attribute's term over one stored row of `h`, at its attribute's type, row-local: N-COMPUTED's
 ||| ComputedColumn input.
 export
-typeRowTerm : TypeResolver -> TermFaults -> (h : Heading) -> (t : ScalarTy) -> (at : JsonPath) -> ExprDesc
+typeRowTerm : TypeResolver -> TermFaults -> (rel : QualName) -> (h : Heading) -> (t : ScalarTy) -> (at : JsonPath) -> ExprDesc
            -> Outcome (e : Expr [h] t ** RowLocal e)
-typeRowTerm r f h t at x =
-  andThen (typeTerm (rowEnv r f (relation h) at) [h] t x) (\e => mapOutcome (\local => (e ** local)) (rowLocalAt f at e))
+typeRowTerm r f rel h t at x =
+  andThen (typeTerm (rowEnv r f rel at) [h] t x) (\e => mapOutcome (\local => (e ** local)) (rowLocalAt f at e))

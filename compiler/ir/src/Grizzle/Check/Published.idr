@@ -153,7 +153,7 @@ resolveRead at c o =
     _ => case lookupMap (rel, o.readerRoot, o.principal) c.offers of
       Missing => declinedAt at (NotARecipient reader (userNameText o.principal) publisher rel)
       Found p => case changedDomains p (neToList o.attributes) of
-        (w :: ws) => Declined (neMap (\x => refuseAt at (PublishedDomainChanged reader publisher rel x.attributeName)) (MkNonEmpty w ws))
+        (w :: ws) => Declined (neMap (\x => refuseAt at (PublishedDomainChanged reader publisher rel (userNameText x.attributeName))) (MkNonEmpty w ws))
         [] => if bindsKey p o.binding
                 then Accepted (MkResolvedRead o p MkResolvesPublished)
                 else declinedAt at (PublishedKeyUnused reader publisher rel)
@@ -306,7 +306,7 @@ contractOf catalogs s r src =
       [] => refused (at ++ [AtKey "source", AtKey "publication"]) (PrivateAcrossInstallations readerText publisherText src.publication)
       (p :: ps) => case changedDomains p wanted of
         (w :: ws) => Left (neMap (\x => refuseAt (at ++ [AtKey "heading", AtIndex (positionOf x wanted)])
-                                              (PublishedDomainChanged readerText publisherText src.publication x.attributeName)) (MkNonEmpty w ws))
+                                              (PublishedDomainChanged readerText publisherText src.publication (userNameText x.attributeName))) (MkNonEmpty w ws))
         [] => if not (publishedDefinition p == src.definition)
                 then refused (at ++ [AtKey "source", AtKey "definition"])
                        (PublishedDefinitionChanged reader publisher src.publication (publishedDefinition p))

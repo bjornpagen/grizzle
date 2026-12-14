@@ -192,7 +192,7 @@ rowTermSqlOver : {0 ar : Nat} -> CatalogRender -> (h : Heading) -> (column : Sql
 rowTermSqlOver cat h spellCol e _ = exprSql (MkSqlRender cat statement) e
   where
     subject : Subject
-    subject = SubjectRelation h.relation
+    subject = WholeInstallation
 
     byPos : List SqlIdent
     byPos = map (catAttribute cat . attributeName) (attributes h)

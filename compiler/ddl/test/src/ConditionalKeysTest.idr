@@ -44,7 +44,7 @@ description left right =
   MkSemanticDesc layer (MkNonEmpty schema [])
 
 -- Ask the closure whether a projection onto this column needs duplicate elimination.
-agrees : Heading -> Facts q at -> String -> Bool -> Bool
+agrees : Heading -> Facts q at -> UserName -> Bool -> Bool
 agrees hd fs name expected = case lookupColNamed hd name of
   ColMissing => False
   ColFound _ col => case viewTermIn fs (ViewSlot 0 (colPos col)) of
@@ -63,7 +63,7 @@ holds pg left right = case andThen (mapOutcome fst ((checkSchema pg) (MkCompileI
     let atoms = the (Atoms [] [] [hd]) (AtomsSnoc AtomsNil (AtomRel ref)) in
     case decompose (mkJoin hd atoms [] (identityProj {ctx = []} hd) SetHead) of
       Done (MkRegions [MkRegionEntry _ _ (Consistent fs) _]) =>
-        agrees hd fs "id" True && agrees hd fs "code" (globallyUnique left) && agrees hd fs "tag" (globallyUnique right)
+        agrees hd fs (userNameLit "id") True && agrees hd fs (userNameLit "code") (globallyUnique left) && agrees hd fs (userNameLit "tag") (globallyUnique right)
       _ => False
   _ => False
 

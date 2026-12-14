@@ -12,6 +12,7 @@
 ||| Any failure exits 1.
 module LogicalTest
 
+import Grizzle.UserName.Literal
 import Decidable.Equality
 import Data.List
 import Data.List1
@@ -47,13 +48,13 @@ qual n = MkQualName (MkSchemaName "Test") n
 
 -- Two headings: P (a int8, b int8) and Q (c int8).
 hP : Heading
-hP = MkHeading (qual "P") [MkAttribute "a" TyInt8, MkAttribute "b" TyInt8] Refl
+hP = MkHeading [MkAttribute (userNameLit "a") TyInt8, MkAttribute (userNameLit "b") TyInt8] Refl
 
 hQ : Heading
-hQ = MkHeading (qual "Q") [MkAttribute "c" TyInt8] Refl
+hQ = MkHeading [MkAttribute (userNameLit "c") TyInt8] Refl
 
 hT : Heading
-hT = MkHeading (qual "T") [] Refl
+hT = MkHeading [] Refl
 
 refP : RelRef LogicalTest.hP
 refP = MkRelRef (qual "P") hP (MkNonEmpty (MkNonEmpty 0 []) [])
@@ -310,7 +311,7 @@ sumQ : QualName
 sumQ = qual "S"
 
 sumRow : Heading
-sumRow = MkHeading (qual "R") [MkAttribute "s" (TySum sumQ)] Refl
+sumRow = MkHeading [MkAttribute (userNameLit "s") (TySum sumQ)] Refl
 
 sumResolver : TypeResolver
 sumResolver = MkTypeResolver scalar entry (\_ => Missing) (\_ => Undeclared)
@@ -332,7 +333,7 @@ casesOver [] = "no arm"
 casesOver (t :: ts) =
   let arm = \x => MkCaseArm (nameOf x) (ExprLiteral (ValueTyped (TypeScalar ScalarInt8) "1"))
       faults = MkTermFaults (\a => UnknownAttribute (qual "R") a NoNearest) (TupleNotRowLocal (qual "C")) in
-  case typeRowTerm sumResolver faults sumRow TyInt8 [] (ExprCases (ExprField (nameOf "s")) (MkNonEmpty (arm t) (map arm ts))) of
+  case typeRowTerm sumResolver faults (qual "R") sumRow TyInt8 [] (ExprCases (ExprField (nameOf "s")) (MkNonEmpty (arm t) (map arm ts))) of
     Done _ => "admitted"
     Refused rs => joinBy " " (map refusalCode (neToList rs))
     Internal e => "internal: " ++ formatIce e
@@ -352,7 +353,7 @@ ratesQ : QualName
 ratesQ = qual "Rates"
 
 ratesOver : QualName -> Heading
-ratesOver q = MkHeading q [MkAttribute "code" TyText, MkAttribute "rate" TyInt8] Refl
+ratesOver q = MkHeading [MkAttribute "code" TyText, MkAttribute "rate" TyInt8] Refl
 
 constantResolver : TypeResolver
 constantResolver = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) constant
@@ -362,7 +363,7 @@ constantResolver = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) constan
     scalar _ = Internal (MkIce InTestDriver (Mistyping (LiteralKind (spellTy TyInt8))))
     constant : Name -> ConstantOf
     constant n = if n.text == ratesQ.name
-      then IsConstant (MkConstantEntry (ratesOver ratesQ) (MkNonEmpty FZ [])
+      then IsConstant (MkConstantEntry ratesQ (ratesOver ratesQ) (MkNonEmpty FZ [])
              [LitCons (LitText "EUR") (LitCons (LitTyped "2") LitNil), LitCons (LitText "USD") (LitCons (LitTyped "1") LitNil)])
       else if n.text == "Other" then NotConstant (qual "Other") else Undeclared
 
@@ -371,7 +372,7 @@ constantResolver = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) constan
 inProgram : QualName -> ExprDesc -> String
 inProgram atom x =
   let faults = MkTermFaults (\a => UnknownAttribute atom a NoNearest) (TupleNotRowLocal (qual "C"))
-      env = MkTermEnv (InProgram ReadsNoClaim) constantResolver faults "Test" (RegionAtoms 1 0 [ratesOver atom])
+      env = MkTermEnv (InProgram ReadsNoClaim) constantResolver faults "Test" (RegionAtoms 1 0 [(atom, ratesOver atom)])
               Missing Missing Missing (singletonMap "p" TyText) emptyMap [] in
   case inferRaw env [ratesOver atom] x of
     Done (Typed (MkAnyExpr _ (ELit _ (LitTyped t)))) => "literal " ++ t

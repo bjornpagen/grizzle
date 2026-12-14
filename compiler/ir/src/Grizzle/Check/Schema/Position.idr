@@ -53,7 +53,7 @@ posOf h n = go 0 (attributes h)
   where
     go : Nat -> List Attribute -> Lookup Nat
     go _ [] = Missing
-    go i (a :: as) = if attributeName a == n then Found i else go (S i) as
+    go i (a :: as) = if userNameText (attributeName a) == n then Found i else go (S i) as
 
 ||| The verdict of a position column (heading position `column`) of `relation`: `keys` its keys as heading positions,
 ||| the primary key first, then each declared key; `at` its `writing` node; `o` the order its owning constraint states,
@@ -62,7 +62,7 @@ export
 checkPosition : (relation : QualName) -> (heading : Heading) -> (keys : NonEmpty (NonEmpty Nat)) -> (column : Nat)
              -> (at : JsonPath) -> (orderAt : JsonPath) -> PositionOrderDesc -> Verdict PositionAt
 checkPosition relation heading keys column at orderAt o =
-  let name = case colAt heading column of { Found a => attributeName a; Missing => show column }
+  let name = case colAt heading column of { Found a => userNameText (attributeName a); Missing => show column }
       primary = neHead keys
       natural = case colAt heading column of { Found a => attributeTy a == TyNatural; Missing => False }
       refused = \rule => the (Verdict PositionAt) (declinedAt at (PositionRefused relation name rule))
@@ -87,28 +87,11 @@ checkPosition relation heading keys column at orderAt o =
                          (PositionRefused relation name (PositionByUnkeyed (MkNonEmpty (nameAt g) (map nameAt gs ++ [b.text]))))
   where
     nameAt : Nat -> String
-    nameAt p = case colAt heading p of { Found a => attributeName a; Missing => show p }
+    nameAt p = case colAt heading p of { Found a => userNameText (attributeName a); Missing => show p }
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The stamp
 ------------------------------------------------------------------------------------------------------------------------
-
-||| The greatest position a group holds before the statement, -1 for an empty group, as a one-row SELECT labelled
-||| `label`: `SELECT COALESCE(max(position), -1) FROM table AS alias WHERE group1 = value1 AND ...`. `value` gives each
-||| group column's value (the inserted row's). The primary key leads with the group and ends with the position, so
-||| PostgreSQL answers the max by one backward probe of its index (MinMaxAggregate).
-export
-groupTop : CatalogRender -> (relation : QualName) -> (group : NonEmpty String) -> (position : String) -> (alias : SqlIdent)
-        -> (label : SqlIdent) -> (value : String -> SqlExpr 0 NotNull) -> SelectStmt 0
-groupTop cat relation group position alias label value =
-  let col = \c => ECol alias (catAttribute cat c)
-      eqs = neMap (\c => EBinOp OpEq (col c) (value c)) group
-      top = ECoalesce (EAggNullable (AggUnary AggMax AggAll (col position) [])) (ECast (ELit (LitInt (-1))) (TyBuiltin TInt8)) in
-  MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (singleton (SelectExpr top (Labelled label)))
-      [FromTable (catTable cat relation) alias] (WhereExpr (conj eqs)) [] NoHaving)) [] NoLimit NoOffset
-  where
-    conj : NonEmpty (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
-    conj (MkNonEmpty x xs) = foldl (EBinOp OpAnd) x xs
 
 ||| An inserted row's position: its group's top before the statement, plus one, plus its ordinal (from 0) among the
 ||| statement's rows of its group.

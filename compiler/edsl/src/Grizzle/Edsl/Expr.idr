@@ -32,11 +32,11 @@ import Grizzle.Edsl.Type
 ||| heading `h` (its attributes and claims).
 public export
 data Ctx : Type where
-  InRule : (s : Type) -> (ps : Heading) -> Ctx
-  InTuple : (h : Heading) -> Ctx
+  InRule : (s : Type) -> (ps : RelHeading) -> Ctx
+  InTuple : (h : RelHeading) -> Ctx
   InValue : (ty : ScalarTy) -> Ctx
-  InGuard : (h : Heading) -> (ps : Heading) -> Ctx
-  InPolicy : (h : Heading) -> Ctx
+  InGuard : (h : RelHeading) -> (ps : RelHeading) -> Ctx
+  InPolicy : (h : RelHeading) -> Ctx
 
 ||| A rule's variable: the declaration it was made by (`vars` numbers them) and the attribute it stands for.
 public export
@@ -168,7 +168,7 @@ anyBuilt (MkAnyExpr e) = built e
 ||| key, a side, a policy's attributes, a binding), `field r "a"` the attribute's value (in a predicate). Which leaf a
 ||| value is depends on the context, and the row says it.
 public export
-data Row : (0 ctx : Ctx) -> (0 h : Heading) -> Type where
+data Row : (0 ctx : Ctx) -> (0 h : RelHeading) -> Type where
   ||| A tuple's own attributes: a key, a side, a tuple constraint, a computed attribute.
   TupleRow : Row (InTuple h) h
   ||| The tuple a change writes, in its guards.
@@ -186,12 +186,12 @@ rowLeaf PolicyRow c = MkExpr (fixed (Done (ExprField (colName c))) [])
 ||| `col r "title"`: the column `title` of the row's heading, its type read from the heading. A name the heading lacks
 ||| is refused here, naming the nearest attribute.
 export %macro
-col : {h : Heading} -> {0 ctx : Ctx} -> {0 t : ScalarTy} -> Row ctx h -> (n : String) -> Elab (Col h n t)
+col : {h : RelHeading} -> {0 ctx : Ctx} -> {0 t : ScalarTy} -> Row ctx h -> (n : String) -> Elab (Col h n t)
 col _ n = colTerm h n >>= check
 
 ||| `field r "title"`: the value of the row's attribute `title`.
 export %macro
-field : {h : Heading} -> {0 ctx : Ctx} -> {0 t : ScalarTy} -> Row ctx h -> String -> Elab (Expr ctx t)
+field : {h : RelHeading} -> {0 ctx : Ctx} -> {0 t : ScalarTy} -> Row ctx h -> String -> Elab (Expr ctx t)
 field r n = do
   c <- colTerm h n
   rT <- quote r
@@ -199,7 +199,7 @@ field r n = do
 
 ||| A program's parameters, in a rule or a guard: `param p "standard"`.
 public export
-data Params : (0 ctx : Ctx) -> (0 ps : Heading) -> Type where
+data Params : (0 ctx : Ctx) -> (0 ps : RelHeading) -> Type where
   RuleParams : {0 sc : Type} -> Params (InRule sc ps) ps
   GuardParams : Params (InGuard h ps) ps
 

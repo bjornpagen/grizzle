@@ -54,9 +54,9 @@ export
 data ReadEdge = Matched Version Version PublishedRelation
 
 export
-withReadEdge : ReadEdge -> ((consumer, publisher : Version) -> (principal : UserName) -> (heading : Heading)
+withReadEdge : ReadEdge -> ((consumer, publisher : Version) -> (principal : UserName) -> (relation : QualName) -> (heading : Heading)
                         -> (definition : Digest) -> a) -> a
-withReadEdge (Matched c p (Publish _ who d (MkRelRef _ h _))) f = f c p who h d
+withReadEdge (Matched c p (Publish _ who d (MkRelRef q h _))) f = f c p who q h d
 
 ||| Both installations can use this name in their own schemas. Reader generations which need the very same view
 ||| share a dependency until the last reader retires. The name is the exact projection and nothing else: the provider,
@@ -71,7 +71,7 @@ publicationName (Matched c p (Publish _ who d (MkRelRef q h keys))) =
            , JString (qualNameKey q), JArray (map column h.attributes), JArray (map key (neToList keys)) ]
   where
     column : Attribute -> Json
-    column a = JArray [JString a.attributeName, JString (spellingText (spellTy a.attributeTy))]
+    column a = JArray [JString (userNameText a.attributeName), JString (spellingText (spellTy a.attributeTy))]
 
     key : NonEmpty Nat -> Json
     key k = JArray (map (JInt . cast) (neToList k))
@@ -120,8 +120,8 @@ address c (Reads p (Publish _ who _ ref)) = (p, c.root, who, relRefName ref)
 
 -- Resolve each key by name in its own heading. Inserting a column before a key changes ordinals, never the key.
 keyNames : PublishedRelation -> Lookup (List (List String))
-keyNames (Publish _ _ _ (MkRelRef q h ks)) =
-  if q == h.relation then collect names (neToList ks) else Missing
+keyNames (Publish _ _ _ (MkRelRef _ h ks)) =
+  collect names (neToList ks)
   where
     collect : (a -> Lookup b) -> List a -> Lookup (List b)
     collect f [] = Found []
@@ -133,7 +133,7 @@ keyNames (Publish _ _ _ (MkRelRef q h ks)) =
     names k =
       let ns = neToList k in
       if mapSize (mapFromList (map (\n => (n, ())) ns)) == length ns
-         then collect (\i => mapLookup attributeName (indexList i h.attributes)) ns
+         then collect (\i => mapLookup (userNameText . attributeName) (indexList i h.attributes)) ns
          else Missing
 
 -- Index a list without losing membership of its elements.
@@ -182,13 +182,13 @@ data Match : Type -> (0 claim : Type) -> Type where
 
 columns : (xs, ys : List Attribute) -> Match Difference (Columns xs ys)
 columns [] _ = Fits Done
-columns (x :: _) [] = Differs (MissingColumn x.attributeName)
+columns (x :: _) [] = Differs (MissingColumn (userNameText x.attributeName))
 columns (MkAttribute n t :: xs) (MkAttribute m u :: ys) = case decEq n m of
   No _ => case columns (MkAttribute n t :: xs) ys of
     Fits ok => Fits (Skip ok)
     Differs e => Differs e
   Yes pn => case decEq t u of
-    No _ => Differs (ChangedType n t u)
+    No _ => Differs (ChangedType (userNameText n) t u)
     Yes pt => case columns xs ys of
       Fits ok => Fits (Keep (rewrite pn in rewrite pt in Refl) ok)
       Differs e => Differs e
@@ -206,6 +206,9 @@ keys (Found (x :: xs)) (Found (y :: ys)) = case decEq x y of
     No _ => Differs ChangedKeys
 keys _ _ = Differs ChangedKeys
 
+relationOf : PublishedRelation -> QualName
+relationOf (Publish _ _ _ (MkRelRef q _ _)) = q
+
 headingOf : PublishedRelation -> Heading
 headingOf (Publish _ _ _ (MkRelRef _ h _)) = h
 
@@ -216,13 +219,13 @@ definitionOf : PublishedRelation -> Digest
 definitionOf (Publish _ _ d _) = d
 
 data Projection : PublishedRelation -> PublishedRelation -> Type where
-  Projects : (0 name : (headingOf req).relation = (headingOf pub).relation) ->
+  Projects : (0 name : relationOf req = relationOf pub) ->
              (0 policy : (definitionOf req == definitionOf pub) = True) ->
              (0 attrs : Columns (headingOf req).attributes (headingOf pub).attributes) ->
              (0 unique : Keys (keyNames req) (keyNames pub)) -> Projection req pub
 
 project : (req, pub : PublishedRelation) -> Match Difference (Projection req pub)
-project req pub = case decEq (headingOf req).relation (headingOf pub).relation of
+project req pub = case decEq (relationOf req) (relationOf pub) of
   No _ => Differs ChangedDefinition
   Yes n => case checkBool (definitionOf req == definitionOf pub) of
     IsFalse _ => Differs ChangedDefinition
@@ -256,7 +259,7 @@ resolve _ [] = Right (Element [] End)
 resolve m ((c, dep) :: rs) with (lookupMap (address c dep) m) proof found
   _ | Missing = Left (Unavailable c dep)
   _ | Found pub =
-    let q = (headingOf pub.declaration).relation in
+    let q = relationOf pub.declaration in
     case checkBool (c.root == dep.publisher) of
       IsTrue _ => Left (LocalRead c q)
       IsFalse apart => case checkBool (recipientOf dep.required == c.root) of

@@ -24,7 +24,7 @@ import Grizzle.Edsl.Rule
 ||| A relation expression of tuples of heading `outH` over parameters `ps`: its description at its declaration's path,
 ||| and what it uses.
 public export
-record RelExpr (0 ps : Heading) (0 outH : Heading) where
+record RelExpr (0 ps : RelHeading) (0 outH : RelHeading) where
   constructor MkRelExpr
   relExprDesc : DeclPath -> Outcome RelationExprDesc
   relExprUses : Uses
@@ -39,7 +39,7 @@ rules r rs =
 
 ||| The parent of a nested relation: its attributes, as `outer o "id"` reads them in the child's rules.
 public export
-data Outer : (0 h : Heading) -> Type where
+data Outer : (0 h : RelHeading) -> Type where
   MkOuter : Outer h
 
 export
@@ -48,7 +48,7 @@ outerLeaf _ c = MkExpr (fixed (Done (ExprOuter (colName c))) [])
 
 ||| `outer o "id"`: the parent's attribute `id`, in a nested relation's rule.
 export %macro
-outer : {h : Heading} -> {0 sc : Type} -> {0 ps : Heading} -> {0 t : ScalarTy} -> Outer h -> String ->
+outer : {h : RelHeading} -> {0 sc : Type} -> {0 ps : RelHeading} -> {0 t : ScalarTy} -> Outer h -> String ->
         Elab (Expr (InRule sc ps) t)
 outer o n = do
   c <- colTerm h n
@@ -76,7 +76,7 @@ nest e n c child =
 
 ||| An ordering term: an attribute of the result, ascending or descending.
 public export
-data OrderTerm : (0 h : Heading) -> Type where
+data OrderTerm : (0 h : RelHeading) -> Type where
   MkOrderTerm : Col h n t -> Direction -> OrderTerm h
 
 export
@@ -101,7 +101,7 @@ orderBy e terms =
 
 ||| A take's count: a literal number of tuples, or a natural parameter.
 public export
-data TakeCount : (0 ps : Heading) -> Type where
+data TakeCount : (0 ps : RelHeading) -> Type where
   Tuples : Nat -> TakeCount ps
   ByParam : Col ps n TyNatural -> TakeCount ps
 
@@ -125,20 +125,20 @@ data AnyRelationParam : Type where
 
 ||| A program's parameters: its scalar ones (the attributes of heading `ps`, typed) and its relation ones.
 public export
-record Params' (0 ps : Heading) where
+record Params' (0 ps : RelHeading) where
   constructor MkParams
   scalarTypes : TypeSpecs (headingAttributes ps)
   relationParams : List AnyRelationParam
 
 ||| `params ByStandardH [refined StandardId] []` (`.params({ standard: StandardId })`).
 public export
-params : (ps : Heading) -> TypeSpecs (headingAttributes ps) -> List AnyRelationParam -> Params' ps
+params : (ps : RelHeading) -> TypeSpecs (headingAttributes ps) -> List AnyRelationParam -> Params' ps
 params _ = MkParams
 
 ||| No parameters: a derived relation's body, a denial's violations.
 public export
-NoParams : Heading
-NoParams = MkHeading (MkQualName (MkSchemaName "") "") [] Refl
+NoParams : RelHeading
+NoParams = MkRelHeading (MkQualName (MkSchemaName "") "") (MkHeading [] Refl)
 
 public export
 noParams : Params' NoParams
@@ -146,7 +146,7 @@ noParams = MkParams [] []
 
 ||| The parameters' descriptions, each named once.
 export
-paramDescs : DeclPath -> {ps : Heading} -> Params' ps -> Outcome (List ParamDesc)
+paramDescs : DeclPath -> {ps : RelHeading} -> Params' ps -> Outcome (List ParamDesc)
 paramDescs at (MkParams types rels) =
   andThen
     (lift2 (++)
@@ -164,12 +164,12 @@ paramsUses (MkParams types rels) = typesUsed (specsTypes types) <+> concatMap (\
 
 ||| A named query reading layer `sn`, with parameters `ps`, its tuples of heading `outH`.
 public export
-record Query (0 q : QualName) (0 ps : Heading) (0 outH : Heading) where
+record Query (0 q : QualName) (0 ps : RelHeading) (0 outH : RelHeading) where
   constructor MkQueryDecl
   queryName : Outcome Name
   queryDecl : Declared
 
-queryOf : {q : QualName} -> Cardinality -> Layer (schema q) -> {ps : Heading} -> Params' ps -> RelExpr ps outH -> Query q ps outH
+queryOf : {q : QualName} -> Cardinality -> Layer (schema q) -> {ps : RelHeading} -> Params' ps -> RelExpr ps outH -> Query q ps outH
 queryOf c _ ps body =
   let at = pathOf DeclQuery q
       n = nameOf at "a query" (name q) in
@@ -180,12 +180,12 @@ queryOf c _ ps body =
 ||| `itemsByStandard = query Qti (params ByStandardH [refined StandardId] []) (rules [rule ItemsH body])`: a read of
 ||| many tuples over `layer` (`g.query(name, layer).params({...}).rule(...)`).
 export
-query : {q : QualName} -> Layer (schema q) -> {ps : Heading} -> Params' ps -> RelExpr ps outH -> Query q ps outH
+query : {q : QualName} -> Layer (schema q) -> {ps : RelHeading} -> Params' ps -> RelExpr ps outH -> Query q ps outH
 query = queryOf Many
 
 ||| A read of exactly one tuple (`g.queryOne`): a call finding none is refused unless the engine proves one exists.
 export
-queryOne : {q : QualName} -> Layer (schema q) -> {ps : Heading} -> Params' ps -> RelExpr ps outH -> Query q ps outH
+queryOne : {q : QualName} -> Layer (schema q) -> {ps : RelHeading} -> Params' ps -> RelExpr ps outH -> Query q ps outH
 queryOne = queryOf One
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -196,7 +196,7 @@ queryOne = queryOf One
 ||| field types are its variables'.
 export
 derivedRelationKeyed :
-  (h : Heading) -> Rule NoParams h -> KeyOf h (k :: ks) -> {auto 0 _ : Distinct (k :: ks)} -> Relation Derived h
+  (h : RelHeading) -> Rule NoParams h -> KeyOf h (k :: ks) -> {auto 0 _ : Distinct (k :: ks)} -> Relation Derived h
 derivedRelationKeyed h body key =
   let at = relationPath h
       typed = ruleTyped body at

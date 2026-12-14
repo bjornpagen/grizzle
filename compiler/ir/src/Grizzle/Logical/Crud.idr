@@ -43,7 +43,7 @@ notYet at c = MkRefusal (InDescription at) (NotImplemented c)
 ice : Fault -> Outcome a
 ice f = Internal (MkIce InLogicalCrud f)
 
-sameNames : List String -> List String -> Bool
+sameNames : List UserName -> List UserName -> Bool
 sameNames xs ys = sort xs == sort ys
 
 -- What one checked policy grants, or its refusal at its principal's node.
@@ -54,7 +54,7 @@ grantOf p =
       at = Check.Catalogue.declAt p.principal
       refuse : String -> Outcome (DeclPath, String, Grant)
       refuse c = Refused (MkNonEmpty (notYet at c) [])
-      every : List String
+      every : List UserName
       every = map columnName (neToList (columns p.relation))
       grant : PolicyRule s p.principal p.relation o -> Outcome (DeclPath, String, Grant)
       grant (ReadRule cs rows) = case rowsView rows of
@@ -82,11 +82,9 @@ grouped g gs = mapToList (foldl add emptyMap gs)
     add : TotalMap String (List DeclPath) -> (DeclPath, String, Grant) -> TotalMap String (List DeclPath)
     add m (who, rel, g') = if isGrant g' then insertWithMap (++) rel [who] m else m
 
-layerOfHeading : Heading -> String
-layerOfHeading h = schemaText (schema (relation h))
-
-programAtLayer : DeclKind -> Heading -> String -> DeclPath
-programAtLayer k h verb = MkDeclPath k (MkQualName (MkSchemaName (layerOfHeading h)) (verb ++ qualText (relation h)))
+-- A generated program of a relation, named by its verb and the relation, in the relation's layer.
+programAt : DeclKind -> QualName -> String -> DeclPath
+programAt k rel verb = MkDeclPath k (MkQualName rel.schema (verb ++ qualText rel))
 
 primaryPositions : (r : Decl s DeclRelation) -> List Nat
 primaryPositions r = map columnPos (neToList (primaryKey r))
@@ -99,7 +97,7 @@ wholeRelation r =
 listProgram : (r : Decl s DeclRelation) -> Outcome LogicalProgram
 listProgram r = andThen (keyOrder (primaryPositions r)) (\cols =>
   let byKey = ByColumns cols in
-  mapOutcome (\x => ReadLogical (MkReadIR (programAtLayer DeclQuery (heading r) "list") (Check.Catalogue.declAt r) Many []
+  mapOutcome (\x => ReadLogical (MkReadIR (programAt DeclQuery (declName r) "list") (Check.Catalogue.declAt r) Many []
       (OutNode (heading r) []) (MkNestedPlan x byKey NoChildren) (Paged PageKeyset)))
     (orderedRoot byKey (wholeRelation r)))
   where
@@ -114,43 +112,38 @@ listProgram r = andThen (keyOrder (primaryPositions r)) (\cols =>
 -- `attribute = parameter` for each primary key attribute (the parameter named as the attribute).
 keyEqualities : (hd : Heading) -> List Nat -> Outcome (List (Expr [hd] TyBool), List ParamSpec)
 keyEqualities _ [] = Done ([], [])
-keyEqualities hd (k :: ks) = andThen (keyEqualities hd ks) (\(es, ps) => case lookupColAt hd k of
-  ColMissing => ice (PastItsEnd MColumn (SubjectRelation hd.relation))
-  ColFound t c =>
-    let n = nameAt k (attributes hd) in
+keyEqualities hd (k :: ks) = andThen (keyEqualities hd ks) (\(es, ps) => case (lookupColAt hd k, indexList k (attributes hd)) of
+  (ColFound t c, Found f) =>
+    let n = userNameText (attributeName f) in
     case applyFn (FnCompare CmpEq t) [MkAnyExpr t (ECol (MkRowIx Z Refl) c), MkAnyExpr t (EParam n t)] of
       Found eq => case asTyped TyBool eq of
         IsTyped b => Done (b :: es, ScalarParam n t :: ps)
         NotTyped found => ice (Mistyping (NotBool (spellTy found)))
-      Missing => ice (Missed (LookupEquality (spellTy t))))
-  where
-    nameAt : Nat -> List Attribute -> String
-    nameAt _ [] = ""
-    nameAt Z (f :: _) = attributeName f
-    nameAt (S m) (_ :: fs) = nameAt m fs
+      Missing => ice (Missed (LookupEquality (spellTy t)))
+  _ => ice (PastItsEnd MColumn WholeInstallation))
 
 getProgram : (r : Decl s DeclRelation) -> Outcome LogicalProgram
 getProgram r =
   andThen (keyEqualities (heading r) (primaryPositions r)) (\(sel, ps) =>
       let r0 = mkJoin (heading r) (AtomsSnoc AtomsNil (AtomRel (relRef r))) sel (identityProj {ctx = []} (heading r)) SetHead in
-      mapOutcome (\x => ReadLogical (MkReadIR (programAtLayer DeclQuery (heading r) "get") (Check.Catalogue.declAt r) One ps
+      mapOutcome (\x => ReadLogical (MkReadIR (programAt DeclQuery (declName r) "get") (Check.Catalogue.declAt r) One ps
         (OutNode (heading r) []) (MkNestedPlan x ByResultKey NoChildren) Unpaged)) (orderedRoot ByResultKey r0))
 
 insertProgram : {s : CheckedSchema} -> (r : Decl s DeclRelation) -> Outcome LogicalProgram
 insertProgram r =
-  let rel = qualText (relation (heading r))
+  let rel = qualText (declName r)
       op = changeOpOf r ChangeInsert in
   andThen (columnModes r) (\modes =>
-  andThen (headingNamed (MkQualName (MkSchemaName (layerOfHeading (heading r))) (rel ++ "Rows")) (filter (callerWritten modes) (attributes (heading r))))
+  andThen (headingNamed (MkQualName (declName r).schema (rel ++ "Rows")) (filter (callerWritten modes) (attributes (heading r))))
     (\hin =>
       let input = mkJoin hin (AtomsSnoc AtomsNil (AtomRows "rows" hin)) [] (identityProj {ctx = []} hin) BagHead in
-      mapOutcome (\asg => WriteLogical (MkWriteIR (programAtLayer DeclUpdateProgram (heading r) "insert") (Check.Catalogue.declAt r) CallMode
+      mapOutcome (\asg => WriteLogical (MkWriteIR (programAt DeclUpdateProgram (declName r) "insert") (Check.Catalogue.declAt r) CallMode
           [RowsParam "rows" hin] [MkStratum (MkChange op (heading r) (relRef r) hin input [] asg) []] []))
         (assignmentAt (Check.Catalogue.declAt r) (declName r) InsertingChange [] modes hin (attributes (heading r)))))
   where
     -- Whether the caller writes the attribute (every attribute of the input rows, nothing the database fills).
     callerWritten : TotalMap String WriteFill -> Attribute -> Bool
-    callerWritten modes f = case lookupMap (attributeName f) modes of
+    callerWritten modes f = case lookupMap (userNameText (attributeName f)) modes of
       Found md => callerGives md
       Missing => False
 

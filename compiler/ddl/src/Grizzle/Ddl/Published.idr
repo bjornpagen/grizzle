@@ -52,8 +52,8 @@ verdict q (NotUserName _ _) = Internal (MkIce InDdlPublished (Unadmitted (Admitt
 admitted : NameSource -> Outcome UserName
 admitted (LayerOf q) = verdict q (userName q.schema.schemaText)
 admitted (NameOf q) = verdict q (userName q.name)
-admitted (ColumnOf q c) = verdict q (userName (columnName c))
-admitted (AttributeOf q a) = verdict q (userName a.attributeName)
+admitted (ColumnOf _ c) = Done (Grizzle.Check.Catalogue.columnName c)
+admitted (AttributeOf _ a) = Done a.attributeName
 
 -- A view reading `columns` of `source` as themselves, each by its own name.
 projecting : QualIdent -> NonEmpty UserName -> SelectStmt 0

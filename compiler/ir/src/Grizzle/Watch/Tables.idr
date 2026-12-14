@@ -51,7 +51,7 @@ changeTableOf root (MkChangeRelation r cols) =
   andThen (admitted (declName r).schema.schemaText) (\layer => andThen (admitted (declName r).name) (\rel =>
     mapOutcome (\route => MkChangeTable r (spellIn (InternalsSchema root) (Grizzle.Name.ChangeTable layer rel)) (spell (Fixed XactColumn))
                             route (spell (Grizzle.Name.ChangeTableIndex layer rel)))
-      (each (\c => mapOutcome (\u => MkRouteColumn (spell (UserColumn u)) c) (admitted (columnName c))) cols)))
+      (each (\c => Done (MkRouteColumn (spell (UserColumn (columnName c))) c)) cols)))
 
 ||| The installation's change tables, one per relation that carries one.
 export

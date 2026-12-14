@@ -22,7 +22,7 @@ qn : String -> QualName
 qn n = MkQualName (MkSchemaName "t") n
 
 HeadT : Heading
-HeadT = MkHeading (qn "t") [MkAttribute "flag" TyBool, MkAttribute "k" TyInt8] Refl
+HeadT = MkHeading [MkAttribute (userNameLit "flag") TyBool, MkAttribute (userNameLit "k") TyInt8] Refl
 
 RefT : RelRef HeadT
 RefT = MkRelRef (qn "t") HeadT (MkNonEmpty (MkNonEmpty 1 []) [])

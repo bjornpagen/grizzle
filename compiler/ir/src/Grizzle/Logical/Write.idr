@@ -90,7 +90,7 @@ data Assignment : List Heading -> List Attribute -> Type where
 
 ||| The attribute names an assignment writes from the input.
 export
-assignedNames : (fs : List Attribute) -> Assignment ctx fs -> List String
+assignedNames : (fs : List Attribute) -> Assignment ctx fs -> List UserName
 assignedNames [] AssignNil = []
 assignedNames (f :: fs) (AssignFrom _ rest) = attributeName f :: assignedNames fs rest
 assignedNames (_ :: fs) (AssignFilled rest) = assignedNames fs rest
@@ -176,19 +176,19 @@ data CountUse : Type where
 public export
 data WriteSite : Type where
   InsertSite : QualName -> WriteSite
-  InsertOrSelectSite : QualName -> (conflictKey : List String) -> WriteSite
-  PutSite : QualName -> (conflictKey : List String) -> (setCols : List String) -> WriteSite
-  UpdateSite : QualName -> (setCols : List String) -> CountUse -> WriteSite
+  InsertOrSelectSite : QualName -> (conflictKey : List UserName) -> WriteSite
+  PutSite : QualName -> (conflictKey : List UserName) -> (setCols : List UserName) -> WriteSite
+  UpdateSite : QualName -> (setCols : List UserName) -> CountUse -> WriteSite
   DeleteSite : QualName -> CountUse -> WriteSite
 
 -- The primary key's attribute names, in the key's order (one pass over the heading, then the key's positions).
-keyNames : (h : Heading) -> RelRef h -> List String
+keyNames : (h : Heading) -> RelRef h -> List UserName
 keyNames h ref = case relRefKeys ref of
   MkNonEmpty pk _ => namesAt (neToList pk)
   where
-    byPos : TotalMap Nat String
+    byPos : TotalMap Nat UserName
     byPos = mapFromList (zip [0 .. length (attributes h)] (map attributeName (attributes h)))
-    namesAt : List Nat -> List String
+    namesAt : List Nat -> List UserName
     namesAt [] = []
     namesAt (p :: ps) = case lookupMap p byPos of
       Found n => n :: namesAt ps
@@ -196,12 +196,12 @@ keyNames h ref = case relRefKeys ref of
 
 -- The attributes a change writes: every non-key attribute it does not keep (from the input, or filled by the
 -- database), in one pass over the heading with the key's positions as a set.
-setNames : (fs : List Attribute) -> Assignment ctx fs -> List Nat -> List String
+setNames : (fs : List Attribute) -> Assignment ctx fs -> List Nat -> List UserName
 setNames fs asg key = go Z fs asg
   where
     keySet : TotalMap Nat ()
     keySet = mapFromList (map (\k => (k, ())) key)
-    go : Nat -> (gs : List Attribute) -> Assignment ctx gs -> List String
+    go : Nat -> (gs : List Attribute) -> Assignment ctx gs -> List UserName
     go _ [] AssignNil = []
     go i (f :: gs) (AssignFrom _ rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
     go i (f :: gs) (AssignFilled rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest

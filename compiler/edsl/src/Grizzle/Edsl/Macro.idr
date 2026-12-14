@@ -3,7 +3,7 @@
 ||| attribute's position at run time), minted by an elaboration macro that scans the heading once and refuses a miss
 ||| with grizzle's own message and the nearest name. A wrong column does not type-check.
 |||
-||| A heading is a named, `public export` constant (`ItemH : Heading; ItemH = MkHeading ...`), its qualified name the
+||| A heading is a named, `public export` constant (`ItemH : RelHeading; ItemH = MkRelHeading q (MkHeading ...)`), its qualified name the
 ||| layer that lists the relation and the relation's name, so the macros can read its attributes while a module is
 ||| type-checked. A heading Idris has not solved when the macro runs (an argument it elaborates later) leaves the column
 ||| to the type checker's search for the same proof, once the heading is known (`colSearched`).
@@ -31,30 +31,38 @@ import Grizzle.Refusal.Format
 -- ---------------------------------------------------------------------------------------------------------------
 -- Headings and columns
 
+||| A relation's heading as the Idris API names it: the relation's qualified name beside the heading of what it holds
+||| (a core Heading names no relation), so two relations of one heading are two RelHeadings and never share a column.
+public export
+record RelHeading where
+  constructor MkRelHeading
+  relHeadingName : QualName
+  relHeadingOf : Heading
+
 ||| A heading's relation and attributes (Desc.Ast's record types name members `relation` and `attributes` too).
 public export
-headingRelation : Heading -> QualName
-headingRelation (MkHeading q _ _) = q
+headingRelation : RelHeading -> QualName
+headingRelation (MkRelHeading q _) = q
 
 public export
-headingAttributes : Heading -> List Attribute
-headingAttributes (MkHeading _ as _) = as
+headingAttributes : RelHeading -> List Attribute
+headingAttributes (MkRelHeading _ (MkHeading as _)) = as
 
 ||| The layer a heading's relation belongs to.
 public export
-headingLayer : Heading -> SchemaName
+headingLayer : RelHeading -> SchemaName
 headingLayer h = schema (headingRelation h)
 
 ||| `as` holds attribute `n` of type `t`: an element of the list, by its position.
 public export
 data Has : List Attribute -> String -> ScalarTy -> Type where
-  Here : Has (MkAttribute n t :: as) n t
+  Here : {auto 0 named : userNameText n = s} -> Has (MkAttribute n t :: as) s t
   There : Has as n t -> Has (a :: as) n t
 
 ||| A column of heading `h`: attribute `n`, of type `t`, with the proof that `h` holds it (its position, which finds
 ||| the attribute's field type in a list typed by the heading).
 public export
-data Col : (0 h : Heading) -> (0 n : String) -> (0 t : ScalarTy) -> Type where
+data Col : (0 h : RelHeading) -> (0 n : String) -> (0 t : ScalarTy) -> Type where
   MkCol : (nm : Name) -> (has : Has (headingAttributes h) (text nm) t) -> Col h (text nm) t
 
 ||| The column's attribute name, as the description spells it.
@@ -70,7 +78,7 @@ colHas (MkCol _ has) = has
 ||| Columns of `h` named `names`, in order: a key's, a policy's attributes, a hierarchy's root. Written as a list,
 ||| `[col r "id", col r "version"]`; a constructor taking one states non-emptiness and distinct names in its type.
 public export
-data Cols : (0 h : Heading) -> List String -> Type where
+data Cols : (0 h : RelHeading) -> List String -> Type where
   Nil : Cols h []
   (::) : Col h n t -> Cols h ns -> Cols h (n :: ns)
 
@@ -104,7 +112,7 @@ public export
 searchFrom : Nat -> String -> List Attribute -> AttributeSearch
 searchFrom _ _ [] = NotFound
 searchFrom pos target (MkAttribute nm ty :: rest) =
-  if nm == target then FoundAt pos ty else searchFrom (S pos) target rest
+  if userNameText nm == target then FoundAt pos ty else searchFrom (S pos) target rest
 
 ||| The one scan: the attribute of the list named `target` (a heading names each once).
 public export
@@ -172,7 +180,7 @@ nearestName target (n :: ns) = nearestFrom target n (editDistance target n) ns
 
 public export
 fieldNameOf : Attribute -> String
-fieldNameOf (MkAttribute nm _) = nm
+fieldNameOf (MkAttribute nm _) = userNameText nm
 
 -- A macro's refusal: the message alone, since Idris locates an elaboration failure at the macro's call.
 public export
@@ -180,8 +188,8 @@ refuse : RefusalKind -> Elab a
 refuse k = fail (formatRefusalKind k)
 
 public export
-unknownAttribute : Heading -> String -> Elab a
-unknownAttribute (MkHeading rel fs _) name =
+unknownAttribute : RelHeading -> String -> Elab a
+unknownAttribute (MkRelHeading rel (MkHeading fs _)) name =
   refuse (UnknownAttribute rel name (nearestName name (map fieldNameOf fs)))
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -203,7 +211,7 @@ data Scan : Type where
 
 ||| The scan, or pending where the heading is not known yet.
 public export
-scan : Heading -> String -> Elab Scan
+scan : RelHeading -> String -> Elab Scan
 scan h name =
   try (case searchAttribute name (headingAttributes h) of
          FoundAt pos ty => pure (ScanFound pos ty)
@@ -214,7 +222,7 @@ scan h name =
 ||| being its answer, not its question.
 public export
 data HasNamed : List Attribute -> String -> Type where
-  HereNamed : {t : ScalarTy} -> HasNamed (MkAttribute n t :: as) n
+  HereNamed : {t : ScalarTy} -> {auto 0 named : userNameText n = s} -> HasNamed (MkAttribute n t :: as) s
   ThereNamed : HasNamed as n -> HasNamed (a :: as) n
 
 ||| The type of the attribute the proof finds.
@@ -241,7 +249,7 @@ colSearched n {named} {found} = MkCol (MkName n (soToEq named)) (hasOfNamed foun
 ||| runs (`col`, the variable, field, parameter, claim and parent macros of `Edsl.Expr`, `Edsl.Schema`, `Edsl.Rule`
 ||| and `Edsl.Query`). Where the heading is not solved yet, the column is left to the proof search.
 public export
-colTerm : Heading -> String -> Elab TTImp
+colTerm : RelHeading -> String -> Elab TTImp
 colTerm h name = do
   found <- scan h name
   case found of

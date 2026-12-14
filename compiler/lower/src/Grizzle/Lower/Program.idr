@@ -291,7 +291,7 @@ outputTypes cs p q = case q.body of
     atomTypes : AtomDesc -> Outcome (List (String, WireType))
     atomTypes a = case a.source of
       SourceRelation n => case lookupDecl cs DeclRelation n.text of
-        Found r => Done (map (\c => (columnName c, columnWireType c)) (neToList (columns r)))
+        Found r => Done (map (\c => (userNameText (columnName c), columnWireType c)) (neToList (columns r)))
         Missing => Done []
       SourceRelationParam n => case findFirst (\x => x.name == n) q.params of
         Found (MkParam _ (ParamRelation h)) =>
@@ -346,9 +346,9 @@ headingWires : WireEnv -> JsonPath -> List (String, WireType) -> Heading -> Outc
 headingWires env at declared h = traverseO one h.attributes
   where
     one : Attribute -> Outcome (PropKey, Wire)
-    one a = case lookup a.attributeName declared of
-      Just t => mapOutcome (\w => (propKey a.attributeName, w)) (wireOf env at t)
-      Nothing => ice (Missed (LookupMember MAttribute (SubjectRelation h.relation)))
+    one a = case lookup (userNameText a.attributeName) declared of
+      Just t => mapOutcome (\w => (propKey (userNameText a.attributeName), w)) (wireOf env at t)
+      Nothing => ice (Missed (LookupMember MAttribute WholeInstallation))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- ---------------------------------------------------------------------------------------------------------------
@@ -414,7 +414,7 @@ memberAt [] _ = Missing
 memberAt (m :: ms) n = if keyText (memberName m) == n then Found FZ else mapLookup FS (memberAt ms n)
 
 ||| A statement's parameters as they bind: a scalar argument, or one relation parameter's run of field arrays.
-data Bound = BoundScalar String | BoundRun String (List1 String)
+data Bound = BoundScalar String | BoundRun String (List1 UserName)
 
 ||| A statement's parameters grouped into runs: each relation parameter's consecutive field arrays one run.
 runsOf : List StmtParam -> Outcome (List Bound)
@@ -443,7 +443,7 @@ rootParamsOf ms ps = andThen (runsOf ps) (traverseO one)
     one (BoundRun n names) = case memberAt ms n of
       Found i => case index' ms i of
         RowsInput _ fs =>
-          if map (keyText . fst) fs == forget names then Done (FromInput i)
+          if map (keyText . fst) fs == map userNameText (forget names) then Done (FromInput i)
           else ice (LengthsDiffer PairFieldArrays WholeInstallation)
         FieldInput _ _ => ice (Missed (LookupMember MParameter WholeInstallation))
       Missing => ice (Missed (LookupMember MParameter WholeInstallation))
@@ -468,7 +468,7 @@ lowerRead cs admitted env root pr =
         andThen (rootParamsOf members (readParams pr)) (\rps =>
         andThen (withinLimits r.readAt (StmtSelect (readStatement pr))) (\_ =>
           let stmt = mkStmt (readStatement pr) (readAdvice pr) types
-                       (map (\a => MkColumn a.attributeName (sqlTypeOf ns a.attributeTy)) h.attributes)
+                       (map (\a => MkColumn (userNameText a.attributeName) (sqlTypeOf ns a.attributeTy)) h.attributes)
               roles = mapFromList (map (\p => ((readPrincipal p).declName.name, ())) (neToList (readProofs pr))) in
           mapOutcome (\prepared =>
             MkProgramSpec path (readRef pr).digest path.declName.name members outs
@@ -676,7 +676,7 @@ refusalsOf cs env sts probes =
     Entry = (SqlState, String, String, List1 (PropKey, Wire))
     column : Decl cs DeclRelation -> QualName -> SqlIdent -> Outcome (PropKey, Wire)
     column r q l = case Grizzle.Check.Catalogue.column r (identText l) of
-      Found c => mapOutcome (\w => (propKey (columnName c), w)) (wireOf env [] (columnWireType c))
+      Found c => mapOutcome (\w => (propKey (userNameText (Grizzle.Check.Catalogue.columnName c)), w)) (wireOf env [] (columnWireType c))
       Missing => ice (Missed (LookupMember MAttribute (SubjectRelation q)))
     entry : String -> SqlState -> Violation -> Grizzle.Plan.Statement.Stmt p ar -> Outcome Entry
     entry what s v st = andThen (probeKeys what st) (\(_, l ::: ls) => case lookupDecl cs DeclRelation v.owner.name of
@@ -684,7 +684,7 @@ refusalsOf cs env sts probes =
       Found r => andThen (column r v.owner l) (\c => mapOutcome (\cs' => (s, identText v.name, violatedId v.ref, c ::: cs'))
                    (traverseO (column r v.owner) ls)))
     keyCol : {r : Decl cs DeclRelation} -> Column cs r -> Outcome (PropKey, Wire)
-    keyCol c = mapOutcome (\w => (propKey (columnName c), w)) (wireOf env [] (columnWireType c))
+    keyCol c = mapOutcome (\w => (propKey (userNameText (Grizzle.Check.Catalogue.columnName c)), w)) (wireOf env [] (columnWireType c))
     -- An update or delete by key: its unheld keys (P0002) and its doubled keys (21000), each its own refusal under the
     -- key constraint, keyed by the relation's key columns.
     keyed : KeyedRefusals -> Outcome (List Entry)
@@ -733,7 +733,7 @@ signatureOf cs ns ps =
     upTo : Nat -> List Nat
     upTo Z = []
     upTo (S j) = upTo j ++ [S j]
-    tyOf : String -> String -> Outcome ScalarTy
+    tyOf : String -> UserName -> Outcome ScalarTy
     tyOf n f = case findFirst (\p => case p of { RowsField m a => m == n && a.attributeName == f; _ => False }) ps of
       Found (RowsField _ a) => Done a.attributeTy
       _ => ice (Missed (LookupMember MField WholeInstallation))

@@ -10,6 +10,7 @@ import Grizzle.Encoding.Sha256
 import Grizzle.Encoding.Text
 import Grizzle.PgAxiom
 import Grizzle.Refusal
+import Grizzle.UserName
 
 %default total
 
@@ -234,72 +235,6 @@ parseContent s = if length s /= 52 then Missing else case exactly 52 (unpack s) 
 
 ------------------------------------------------------------------------------------------------------------------------
 -- An author's names
-
-||| An author's name, the one naming rule: [A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*, at most 63 bytes. Single underscores
-||| only (none leading, trailing or doubled), so it never holds `__` and is one part of any name derived from it. Made
-||| only by `userName`.
-export
-data UserName : Type where
-  MkUserName : String -> UserName
-
-export
-userNameText : UserName -> String
-userNameText (MkUserName s) = s
-
-export
-Eq UserName where
-  MkUserName a == MkUserName b = a == b
-
-export
-Ord UserName where
-  compare (MkUserName a) (MkUserName b) = compare a b
-
-isAsciiLetter : Char -> Bool
-isAsciiLetter c = orB (andB (c >= 'a') (c <= 'z')) (andB (c >= 'A') (c <= 'Z'))
-
-isAsciiDigit : Char -> Bool
-isAsciiDigit c = andB (c >= '0') (c <= '9')
-
-isAlnum : Char -> Bool
-isAlnum c = orB (isAsciiLetter c) (isAsciiDigit c)
-
--- The first character that is neither an ASCII letter, a digit nor `_`.
-badChar : List Char -> Lookup Char
-badChar [] = Missing
-badChar (c :: cs) = if orB (isAlnum c) (c == '_') then badChar cs else Found c
-
--- Whether an underscore ends the name or follows another.
-underscoreMisplaced : List Char -> Bool
-underscoreMisplaced [] = False
-underscoreMisplaced ['_'] = True
-underscoreMisplaced ('_' :: '_' :: _) = True
-underscoreMisplaced (_ :: cs) = underscoreMisplaced cs
-
-public export
-data UserNameCheck = IsUserName UserName | NotUserName String NameFault
-
-||| The one naming rule's characters, [A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*, with no byte bound: what a declared name
-||| PostgreSQL never holds (a query's, an update program's, spelled only content-addressed) must satisfy.
-public export
-data NameRuleCheck = FollowsNameRule | BreaksNameRule NameFault
-
-export
-nameRule : String -> NameRuleCheck
-nameRule s = case unpack s of
-  [] => BreaksNameRule NameEmpty
-  (c :: cs) =>
-    if not (isAsciiLetter c) then BreaksNameRule (NameNotLetterFirst c)
-    else case badChar cs of
-      Found b => BreaksNameRule (NameBadChar b)
-      Missing => if underscoreMisplaced (c :: cs) then BreaksNameRule NameUnderscoreMisplaced else FollowsNameRule
-
-||| An author's name PostgreSQL holds: the naming rule's characters, at most 63 bytes (every such name is ASCII, so its
-||| length is its bytes).
-export
-userName : String -> UserNameCheck
-userName s = case nameRule s of
-  BreaksNameRule f => NotUserName s f
-  FollowsNameRule => if length s > 63 then NotUserName s (NameTooManyBytes (length s)) else IsUserName (MkUserName s)
 
 ||| An installation's root: the name of its root schema layer, an author's name. Its internals live in the
 ||| PostgreSQL schema `__grizzle__<root>`.

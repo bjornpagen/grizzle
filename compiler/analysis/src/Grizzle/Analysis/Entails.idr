@@ -220,8 +220,8 @@ effectsOf deps ds w sites =
     siteEffects : WriteSite -> Outcome (List Effect)
     siteEffects (InsertSite q) = Done [Inserts q]
     siteEffects (InsertOrSelectSite q _) = Done [Inserts q]
-    siteEffects (PutSite q _ set) = mapOutcome (\cs => [Inserts q, Updates q cs]) (positionsOf deps q set)
-    siteEffects (UpdateSite q set _) = mapOutcome (\cs => [Updates q cs]) (positionsOf deps q set)
+    siteEffects (PutSite q _ set) = mapOutcome (\cs => [Inserts q, Updates q cs]) (positionsOf deps q (map userNameText set))
+    siteEffects (UpdateSite q set _) = mapOutcome (\cs => [Updates q cs]) (positionsOf deps q (map userNameText set))
     siteEffects (DeleteSite q _) = Done [Deletes q]
 
     derivedEffects : QualName -> Outcome (List Effect)

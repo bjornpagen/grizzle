@@ -10,6 +10,7 @@ import Data.List
 import Decidable.Decidable
 import Decidable.Equality
 import Grizzle.Base.Prelude
+import public Grizzle.UserName
 
 %default total
 
@@ -610,7 +611,7 @@ qualNameKey (MkQualName (MkSchemaName s) n) = lengthPrefixed s ++ lengthPrefixed
 public export
 record Attribute where
   constructor MkAttribute
-  attributeName : String
+  attributeName : UserName
   attributeTy : ScalarTy
 
 ||| Whether attributes' names strictly ascend (in code point order, which is the order of their UTF-8 bytes): sorted
@@ -620,12 +621,12 @@ ascendingAttributes : List Attribute -> Bool
 ascendingAttributes (a :: rest@(b :: _)) = if attributeName a < attributeName b then ascendingAttributes rest else False
 ascendingAttributes _ = True
 
-||| A relation's heading: its qualified name and its attributes, their names strictly ascending: what it holds (how a
-||| base relation's columns get their values is its checked schema's column roles).
+||| A heading: the attributes of a row, their names strictly ascending. It names no relation: a derived row has none,
+||| and a declared relation's heading is read by its declaration. A heading says only what a row holds (how a base
+||| relation's columns get their values is its checked schema's column roles).
 public export
 record Heading where
   constructor MkHeading
-  relation : QualName
   attributes : List Attribute
   0 ascending : ascendingAttributes attributes = True
 
@@ -634,7 +635,7 @@ record Heading where
 public export
 data HeadingCheck : Type where
   HeadingOk : Heading -> HeadingCheck
-  AttributeTwice : String -> HeadingCheck
+  AttributeTwice : UserName -> HeadingCheck
 
 ||| Sort attributes by name (a stable merge sort).
 sortAttributes : List Attribute -> List Attribute
@@ -659,7 +660,7 @@ sortAttributes xs = mergeAll (length xs) (map (\x => [x]) xs)
 ||| Attributes checked to ascend, or the first name at which they do not (in a sorted list: a name given twice).
 data AscendingCheck : List Attribute -> Type where
   Ascends : (0 prf : ascendingAttributes xs = True) -> AscendingCheck xs
-  NameTwice : String -> AscendingCheck xs
+  NameTwice : UserName -> AscendingCheck xs
 
 checkFrom : (a : Attribute) -> (rest : List Attribute) -> AscendingCheck (a :: rest)
 checkFrom a [] = Ascends Refl
@@ -675,16 +676,16 @@ checkAscending (a :: rest) = checkFrom a rest
 
 ||| A heading from attributes in any order: sorted by name, refused when a name is given twice. O(n log n).
 export
-mkHeading : QualName -> List Attribute -> HeadingCheck
-mkHeading q attrs =
+mkHeading : List Attribute -> HeadingCheck
+mkHeading attrs =
   let sorted = sortAttributes attrs
    in case checkAscending sorted of
-        Ascends prf => HeadingOk (MkHeading q sorted prf)
+        Ascends prf => HeadingOk (MkHeading sorted prf)
         NameTwice n => AttributeTwice n
 
 ||| The attribute of a name in a heading.
 public export
-headingAttribute : Heading -> String -> Lookup Attribute
+headingAttribute : Heading -> UserName -> Lookup Attribute
 headingAttribute h n = go (attributes h)
   where
     go : List Attribute -> Lookup Attribute
@@ -1057,30 +1058,25 @@ export
 Eq SourceSpan where
   MkSourceSpan f1 l1 c1 _ _ == MkSourceSpan f2 l2 c2 _ _ = if l1 == l2 then (if c1 == c2 then f1 == f2 else False) else False
 
-export
-Coded Attribute where
-  toCode (MkAttribute n t) = CNode 0 [CText n, toCode t]
-  fromCode (CNode 0 [CText n, t]) = underFound (MkAttribute n) (fromCode t)
-  fromCode _ = Missing
-  codeLeftInverse (MkAttribute _ t) = rewrite scalarLeftInverse t in Refl
-
+||| Two attributes are one where their names and types are.
 export
 DecEq Attribute where
-  decEq = decCoded
+  decEq (MkAttribute n1 t1) (MkAttribute n2 t2) = case decEq n1 n2 of
+    No c => No (\Refl => c Refl)
+    Yes Refl => case decEq t1 t2 of
+      No c => No (\Refl => c Refl)
+      Yes Refl => Yes Refl
 
 export
 Eq Attribute where
-  a == b = isYes (decCoded a b)
+  a == b = isYes (decEq a b)
 
-
-||| Two headings are one where their qualified names and attributes are (their ascending proofs agree).
+||| Two headings are one where their attributes are (their ascending proofs agree).
 export
 DecEq Heading where
-  decEq (MkHeading q1 f1 p1) (MkHeading q2 f2 p2) = case decEq q1 q2 of
+  decEq (MkHeading f1 p1) (MkHeading f2 p2) = case decEq f1 f2 of
     No c => No (\Refl => c Refl)
-    Yes Refl => case decEq f1 f2 of
-      No c => No (\Refl => c Refl)
-      Yes Refl => Yes (resurrect (rewrite trueProofsAgree p1 p2 in Refl))
+    Yes Refl => Yes (resurrect (rewrite trueProofsAgree p1 p2 in Refl))
 
 export
 Eq Heading where

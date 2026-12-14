@@ -88,7 +88,7 @@ qualText q = q.schema.schemaText ++ "." ++ q.name
 contractText : Either String BundleCheck -> String
 contractText (Right (Bundled b)) = case bundleContracts b of
   [k] => userNameText (contractConsumer k) ++ " " ++ qualText (contractRelation k) ++ " <- " ++ userNameText (contractPublisher k) ++ " " ++ qualText (contractPublication k)
-         ++ " to " ++ joinBy "," (map userNameText (neToList (contractOfferedTo k))) ++ " by " ++ joinBy "," (map (.attributeName) (neToList (contractBinding k)))
+         ++ " to " ++ joinBy "," (map userNameText (neToList (contractOfferedTo k))) ++ " by " ++ joinBy "," (map (userNameText . (.attributeName)) (neToList (contractBinding k)))
   _ => "not one contract"
 contractText (Right (BundleRefused rs)) = "refused: " ++ joinBy "; " (map (\r => refusalCode r.refusal) (neToList rs))
 contractText (Right (BundleIce ice)) = formatIce ice

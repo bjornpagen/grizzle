@@ -292,7 +292,7 @@ parameterDomainHolds pg = case decodeInputBytes (bytesFromUtf8 mediaFileInput) o
   NotDecoded _ => False
   Decoded i => case (checkSchema pg) i of
     Done (s ** _) => case lookupDecl s DeclRelation "MediaFile" of
-      Found r => case filter (\c => columnName c == "extension") (neToList (columns r)) of
+      Found r => case filter (\c => userNameText (columnName c) == "extension") (neToList (columns r)) of
         [c] => case columnFacts c of
           TextFacts t =>
             let d1 = parameterDomain (schemaRoot s) t

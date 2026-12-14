@@ -121,7 +121,7 @@ installationPublishes i =
     offered s p =
       let q = declName p
           cols = publicationColumns p in
-      case mkHeading q (map (\c => MkAttribute (columnName c) (columnType c)) (neToList cols)) of
+      case mkHeading (map (\c => MkAttribute (columnName c) (columnType c)) (neToList cols)) of
         AttributeTwice _ => Internal (MkIce InCheckCatalogue (TwoWhereOne TwiceAttribute (SubjectDecl (declPath p))))
         HeadingOk hd =>
           let keys = neMap (\k => keyAt (attributes hd) (neMap (\c => MkAttribute (columnName c) (columnType c)) k)) (publicationKeys p) in

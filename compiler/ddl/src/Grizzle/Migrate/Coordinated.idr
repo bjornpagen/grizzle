@@ -140,7 +140,7 @@ folders (MkCoordinated _ parts _ _ _) = map (\p => (p.request.goal.root, draftFi
 ordered : List (Request lockEv) -> List ReadEdge -> Either CoordinationError (List (Request lockEv))
 ordered rs edges =
   let byRoot = mapFromList (map (\r => (r.goal.root, r)) rs)
-      pairs = map (\e => withReadEdge e (\c, p, _, _, _ => (p.root, c.root))) edges in
+      pairs = map (\e => withReadEdge e (\c, p, _, _, _, _ => (p.root, c.root))) edges in
   case topoSort (graphFromEdges (map (\r => r.goal.root) rs) pairs) of
     Ordered roots => Right (concatMap (\k => case lookupMap k byRoot of { Found r => [r]; Missing => [] }) roots)
     Cyclic c => Left (ReadCycle c)

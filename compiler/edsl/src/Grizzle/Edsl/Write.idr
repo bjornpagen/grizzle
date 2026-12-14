@@ -67,7 +67,7 @@ keysOf s r =
 
 ||| Where a change's tuples come from: a relation parameter of the program, or a rule's.
 public export
-interface ChangeTuples (0 a : Type) (0 ps : Heading) | a where
+interface ChangeTuples (0 a : Type) (0 ps : RelHeading) | a where
   tuplesDesc : a -> DeclPath -> Outcome TuplesDesc
   tuplesUses : a -> Uses
 
@@ -83,13 +83,13 @@ ChangeTuples (Rule ps h) ps where
 
 ||| A step of an update program over parameters `ps`: a change, or a read-back.
 public export
-data Step : (0 ps : Heading) -> Type where
+data Step : (0 ps : RelHeading) -> Type where
   ChangeStep : (DeclPath -> Outcome ChangeDesc) -> Uses -> Step ps
   ReadBackStep : (DeclPath -> Outcome ReadBackDesc) -> Uses -> Step ps
 
 ||| A change's guards: over the written tuple, the program's parameters and the claims (`.where((row, j) => pred)`).
 public export
-Guards : Heading -> Heading -> Type
+Guards : RelHeading -> RelHeading -> Type
 Guards h ps = Row (InGuard h ps) h -> Params (InGuard h ps) ps -> List (Expr (InGuard h ps) TyBool)
 
 change : ChangeOp -> ChangeTuples a ps => Relation m h -> a -> Guards h ps -> Step ps
@@ -148,7 +148,7 @@ distinctExpected at es =
 
 ||| An update program reading layer `sn`, with parameters `ps`.
 public export
-record UpdateProgram (0 q : QualName) (0 ps : Heading) where
+record UpdateProgram (0 q : QualName) (0 ps : RelHeading) where
   constructor MkUpdateProgramDecl
   programName : Outcome Name
   programDecl : Declared
@@ -171,7 +171,7 @@ stepUses (ReadBackStep _ u) = u
 ||| (`g.updateProgram(name, layer, g.call).params({...}).changes((u, p) => [...], [...])`): at least one change.
 export
 updateProgram :
-  {q : QualName} -> Layer (schema q) -> ProgramMode -> {ps : Heading} -> Params' ps -> List (Step ps) ->
+  {q : QualName} -> Layer (schema q) -> ProgramMode -> {ps : RelHeading} -> Params' ps -> List (Step ps) ->
   List ExpectedOutcome -> UpdateProgram q ps
 updateProgram _ mode ps steps outcomes =
   let at = pathOf DeclUpdateProgram q

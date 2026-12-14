@@ -40,7 +40,7 @@ constraintOf d u rule =
 ||| A side's term: an attribute, a natural attribute's predecessor (`pred`), or a range attribute read for overlap
 ||| (`overlap`).
 public export
-data Term : (0 h : Heading) -> (0 t : ScalarTy) -> Type where
+data Term : (0 h : RelHeading) -> (0 t : ScalarTy) -> Type where
   AttributeTerm : Col h n t -> Term h t
   PredTerm : Col h n TyNatural -> Term h TyNatural
   OverlapTerm : Col h n (TyRange t) -> Term h (TyRange t)
@@ -58,7 +58,7 @@ overlap = OverlapTerm
 namespace Terms
   ||| A side's terms, at least one, typed term by term: `[col r "item", pred (col r "at")]`.
   public export
-  data Terms : (0 h : Heading) -> List ScalarTy -> Type where
+  data Terms : (0 h : RelHeading) -> List ScalarTy -> Type where
     Nil : Terms h []
     TermCons : Term h t -> Terms h ts -> Terms h (t :: ts)
 
@@ -84,7 +84,7 @@ termsDescs (TermCons x rest) = termDesc x :: termsDescs rest
 
 ||| A relation's tuples meeting a selection over its own row (`g.select(R, (row) => pred)`, σ): what a side reads.
 public export
-record Selected (0 h : Heading) where
+record Selected (0 h : RelHeading) where
   constructor MkSelected
   selectedName : Outcome Name
   selectedQual : QualName
@@ -98,7 +98,7 @@ selectOf r p = MkSelected (relationName r) (relationQual r) [p TupleRow]
 ||| One side of a key, an inclusion dependency, a sequence or a hierarchy: a relation (or its selected tuples) of
 ||| heading `h` and its terms, whose types are `tys`.
 public export
-record Side (0 h : Heading) (0 tys : List ScalarTy) where
+record Side (0 h : RelHeading) (0 tys : List ScalarTy) where
   constructor MkSide'
   sideDesc : DeclPath -> Outcome SideDesc
   sideUses : Uses
@@ -163,7 +163,7 @@ firstWriterWinsKey d r =
 ||| How a migration that adds positions numbers a group's stored tuples (`g.unordered`, `g.by(r.col)`): none may share a
 ||| group, or ascending by an attribute of the relation.
 public export
-data PositionOrder : (0 h : Heading) -> Type where
+data PositionOrder : (0 h : RelHeading) -> Type where
   Unordered : PositionOrder h
   OrderedBy : (Row (InTuple h) h -> Col h n t) -> PositionOrder h
 
@@ -171,7 +171,7 @@ data PositionOrder : (0 h : Heading) -> Type where
 ||| `g.positionWritten(order)`): by the caller (the constraint checks them), or as the relation's `Positioned` attribute
 ||| the constraint owns, numbered by its order.
 public export
-data SequenceWriting : (0 h : Heading) -> Type where
+data SequenceWriting : (0 h : RelHeading) -> Type where
   CallerWritten : SequenceWriting h
   PositionWritten : PositionOrder h -> SequenceWriting h
 

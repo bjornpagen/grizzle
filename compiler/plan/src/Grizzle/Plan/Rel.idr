@@ -302,10 +302,8 @@ tableAccesses inp region atom visitsOf outerRels i rel hd occ filtered =
 ||| A column a statement names that the catalogue may not hold (a relation parameter's, an output's): spelled by
 ||| Grizzle.Name's one rule for a column, the rule the catalogue spells its own attributes by (Logical.Build.baseRender),
 ||| never looked up in the catalogue. The checker admitted every such name; one it did not is the pipeline's error.
-columnIdent : String -> Either PlanRefusal SqlIdent
-columnIdent n = case userName n of
-  IsUserName u => Right (spell (UserColumn u))
-  NotUserName _ _ => Left (TermBroken (MkIce InPlanRel (Unadmitted (AdmittedName WholeInstallation))))
+columnIdent : UserName -> SqlIdent
+columnIdent u = spell (UserColumn u)
 
 ||| The select list of a region: each output attribute labelled by its name (columnIdent), its term a Spell.
 selectList : CatalogRender -> Nat -> (Nat -> Bits32) -> List (Nat, List SqlIdent) -> Heading -> Proj out fs
@@ -313,15 +311,12 @@ selectList : CatalogRender -> Nat -> (Nat -> Bits32) -> List (Nat, List SqlIdent
 selectList cat n occOf columnsOf hd p = go hd.attributes p
   where
     go : List Attribute -> Proj out gs -> Either PlanRefusal (List (SqlIdent, Spell))
-    go (a :: as) (ProjCons e rest) = case (columnIdent a.attributeName, go as rest) of
-      (Right l, Right more) => Right ((l, termSpell cat n occOf columnsOf e) :: more)
-      (Left why, _) => Left why
-      (_, Left why) => Left why
+    go (a :: as) (ProjCons e rest) = map ((columnIdent a.attributeName, termSpell cat n occOf columnsOf e) ::) (go as rest)
     go _ _ = Right []
 
 ||| A relation parameter's columns as its `unnest` names them.
 paramColumns : Heading -> Either PlanRefusal (List SqlIdent)
-paramColumns h = traverseE (\a => columnIdent a.attributeName) h.attributes
+paramColumns h = Right (map (\a => columnIdent a.attributeName) h.attributes)
 
 ||| An existence test's inner side: one relation parameter's rows, or one relation's (a set-wise check's probed parent).
 public export
@@ -391,7 +386,7 @@ addTests inp base n occOf columnsOf rels predBase relBase tests = go 0 relBase t
                  -- its conjuncts read its own row (atom n, here as occurrence occ) and the statement's parameters alone
                  let spell = MkSpell [] (\st, _ =>
                                let own = \o, p => if o == occ then mapOutcome (ECol (aliasIdent o)) (columnAt cols p)
-                                                  else Internal (MkIce InPlanRel (PastItsEnd MAtom (SubjectRelation t.inner.relation))) in
+                                                  else Internal (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)) in
                                andThen (st.stmtParam param (ParamRows t.inner)) (\arrays =>
                                  mapOutcome (\ws => testExpr t.kind (existsBody (paramArraysItem occ arrays cols) ws))
                                    (gatherAll (exprSql (renderBound (MkSqlRender inp.catalogue st) (S n) occ' own)) t.conj))) in
@@ -408,7 +403,7 @@ addTests inp base n occOf columnsOf rels predBase relBase tests = go 0 relBase t
         columnAt : List SqlIdent -> Nat -> Outcome SqlIdent
         columnAt cs p = case indexList p cs of
           Found c => Done c
-          Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn (SubjectRelation t.inner.relation)))
+          Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation))
         testExpr : JoinType -> SelectStmt ar -> SqlExpr ar NotNull
         testExpr JoinAnti q = ENotExists q
         testExpr _ q = EExists q
@@ -715,7 +710,7 @@ moreArms inp base (q :: qs) = do
 unionOrder : (hd : Heading) -> OrderKey (hd :: cenv) -> Either PlanRefusal (SqlIdent, SortDir)
 unionOrder hd (MkOrderKey e dir) = case plainCols e of
   [(Z, k)] => case indexList k hd.attributes of
-    Found attr => map (\n => (n, case dir of { Asc => SortAsc; Desc => SortDesc })) (columnIdent attr.attributeName)
+    Found attr => Right (columnIdent attr.attributeName, case dir of { Asc => SortAsc; Desc => SortDesc })
     Missing => Left (FormNotPlanned "a union order key past its output columns")
   _ => Left (FormNotPlanned "a union order key other than an output column")
 

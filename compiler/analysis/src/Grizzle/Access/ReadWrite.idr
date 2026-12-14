@@ -134,7 +134,7 @@ insertReads s cs v rel heading = case lookupDecl cs DeclRelation rel.name of
     selectionReads EveryRowOf = []
     selectionReads (Filtered _ rs) = map fst (neToList rs)
     parentReads : CheckedInclusion cs -> List (QualName, List String)
-    parentReads (NativeInclusion i) = [(declName (nativeParent i), map (\pr => columnName pr.parentColumn) (neToList (nativePairs i)))]
+    parentReads (NativeInclusion i) = [(declName (nativeParent i), map (\pr => userNameText (columnName pr.parentColumn)) (neToList (nativePairs i)))]
     parentReads (SetWise sw) = [(sw.parent, nub (map snd (neToList sw.columns) ++ selectionReads sw.parentRows))]
 
 oldImageRefused : String
@@ -202,7 +202,7 @@ changeWithin s cs v c =
   mapOutcome fst (both (bySite (siteOf c)) (allOf [assignmentCalls s (assignment c), noCascade s cs rel]))
   where
     heading : List String
-    heading = map attributeName (attributes (targetHeading c))
+    heading = map (userNameText . attributeName) (attributes (targetHeading c))
     rel : QualName
     rel = relRefName (target c)
     bySite : WriteSite -> Outcome (List Touch)
@@ -211,9 +211,9 @@ changeWithin s cs v c =
     -- DO SELECT returns the stored row: Access.ErrorChannel decides that every attribute of it is in view.
     bySite (InsertOrSelectSite _ _) = mapOutcome (\(_, reads) => TouchInsert rel :: reads)
       (both (insertWithin s v rel (newRowPins c)) (insertReads s cs v rel heading))
-    bySite (PutSite _ _ set) = mapOutcome (const [TouchInsert rel, TouchUpdate rel set])
+    bySite (PutSite _ _ set0) = let set = map userNameText set0 in mapOutcome (const [TouchInsert rel, TouchUpdate rel set])
       (allOf [insertWithin s v rel (newRowPins c), updateWithin s v rel set, readsWhole s v rel heading])
-    bySite (UpdateSite _ set _) = mapOutcome (const [TouchUpdate rel set]) (allOf [updateWithin s v rel set, readsWhole s v rel heading])
+    bySite (UpdateSite _ set0 _) = let set = map userNameText set0 in mapOutcome (const [TouchUpdate rel set]) (allOf [updateWithin s v rel set, readsWhole s v rel heading])
     bySite (DeleteSite _ _) = mapOutcome (const [TouchDelete rel]) (allOf [deleteWithin s v rel, readsWhole s v rel heading])
 
 ||| Proves what a write's caller sees and what it changes, every refusal gathered.

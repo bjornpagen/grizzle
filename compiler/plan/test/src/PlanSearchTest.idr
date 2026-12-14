@@ -40,7 +40,7 @@ qn : Nat -> QualName
 qn i = MkQualName (MkSchemaName "s") ("t" ++ show i)
 
 headingOf : Nat -> Heading
-headingOf i = MkHeading (qn i) [MkAttribute "a" TyInt8] Refl
+headingOf i = MkHeading [MkAttribute (userNameLit "a") TyInt8] Refl
 
 colOf : Fin n -> ColRef n
 colOf i = MkColRef i (fromInteger (natToInteger (finToNat i))) (spell (FenceColumn 0))

@@ -167,10 +167,8 @@ joinFrom ref (ReadOf a) (ReadOf b) =
   else Left (lockIce ref (Rejected KeyFromMixedSources))
 joinFrom ref _ _ = Left (lockIce ref (Rejected KeyFromMixedSources))
 
-colIdent : LockGroupRef -> String -> Either Ice SqlIdent
-colIdent ref c = case userName c of
-  IsUserName u => Right (spell (UserColumn u))
-  NotUserName why _ => Left (lockIce ref (Unadmitted . AdmittedName))
+colIdent : LockGroupRef -> UserName -> Either Ice SqlIdent
+colIdent _ c = Right (spell (UserColumn c))
 
 -- A term's framed binary value, framed by its key slot's type: a parameter, a field or a claim of another type is
 -- refused here, never framed by its own type into another lock id.
@@ -200,7 +198,7 @@ termExpr ref sig ty term = case term of
     slot : ScalarTy -> SqlExpr 0 NotNull -> Either Ice (SqlExpr 0 NotNull)
     slot found e = if found == ty then send e else Left (lockIce ref (\_ => Mistyping (TermType (spellTy ty) (spellTy found))))
     fieldTerm : List Attribute -> String -> Either Ice (SqlExpr 0 NotNull)
-    fieldTerm fs field = case findFirst (\a => a.attributeName == field) fs of
+    fieldTerm fs field = case findFirst (\a => userNameText a.attributeName == field) fs of
       Found spec => do
         c <- colIdent ref spec.attributeName
         slot spec.attributeTy (ECol rowsAlias c)

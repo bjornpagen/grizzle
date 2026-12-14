@@ -1,5 +1,6 @@
 module StampRun
 
+import Grizzle.UserName.Literal
 import Grizzle.PgAxiom
 import Data.List
 import Data.List.Elem
@@ -149,17 +150,17 @@ shownRefusals rs = joinBy "; " (map (\r => refusalCode r ++ " " ++ formatRefusal
 
 clockText : Clock s -> String
 clockText (GroupClock g) = "group " ++ (declName g).name
-clockText (ChildClock r c) = "child " ++ (declName r).name ++ "." ++ columnName c
+clockText (ChildClock r c) = "child " ++ (declName r).name ++ "." ++ userNameText (columnName c)
 
 sourceText : StampSource s r c sc k -> String
 sourceText (OwnClock _) = "clock"
-sourceText (Reference k pc src _) = "reference to " ++ (declName (incParent k)).name ++ "." ++ columnName pc
+sourceText (Reference k pc src _) = "reference to " ++ (declName (incParent k)).name ++ "." ++ userNameText (columnName pc)
                                     ++ " (" ++ sourceText src ++ ")"
 
 stampText : Stamped s -> String
-stampText st = (declName (stampRelation st)).name ++ "." ++ columnName (stampColumn st) ++ ": "
+stampText st = (declName (stampRelation st)).name ++ "." ++ userNameText (columnName (stampColumn st)) ++ ": "
                ++ sourceText (stampSource st) ++ " in " ++ clockText (stampClock st)
-               ++ " at " ++ show (map columnName (neToList (stampKey st)))
+               ++ " at " ++ show (map (userNameText . columnName) (neToList (stampKey st)))
 
 headText : (sc : Clock s ** ClockHead s sc) -> String
 headText (sc ** h) = clockText sc ++ " keyed " ++ show (map (\k => spellingText (spellTy k)) (neToList (headKeyTypes h)))
@@ -187,7 +188,7 @@ installed pg text = case decodeInputBytes (bytesFromUtf8 text) of
     Internal m => "internal: " ++ (formatIce m)
 
 -- How the logical builder writes `column` of `relation`: its fill, or the refusals of the builder's relations.
-written : (0 pg : Pg19Assumed) -> String -> String -> String -> String
+written : (0 pg : Pg19Assumed) -> String -> UserName -> String -> String
 written pg relation column text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
   Decoded i => case (checkSchema pg) i of
@@ -198,10 +199,10 @@ written pg relation column text = case decodeInputBytes (bytesFromUtf8 text) of
       Found r => case columnModes r of
         Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
         Internal m => "internal: " ++ (formatIce m)
-        Done modes => case lookupMap column modes of
+        Done modes => case lookupMap (userNameText column) modes of
           Found (FilledStamped (MkStampFill sc key)) => "stamped at " ++ clockName sc ++ " by " ++ show (neToList key)
           Found _ => "not stamped"
-          Missing => "no " ++ column
+          Missing => "no " ++ userNameText column
   where
     clockName : ClockName -> String
     clockName (GroupClockName g) = "group " ++ g.schema.schemaText ++ "." ++ g.name
@@ -212,7 +213,7 @@ stampsOf : (0 pg : Pg19Assumed) -> String -> String
 stampsOf pg text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded u => "the description does not decode: " ++ u.message
   Decoded i => case (checkInstallation pg) Fresh i of
-    Done c => joinBy "; " (map (\st => clockShown (clockNameOf (stampClock st)) ++ " by " ++ show (map columnName (neToList (stampKey st))))
+    Done c => joinBy "; " (map (\st => clockShown (clockNameOf (stampClock st)) ++ " by " ++ show (map (userNameText . columnName) (neToList (stampKey st))))
                                  (installationStamps c))
     Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
     Internal m => "internal: " ++ (formatIce m)

@@ -493,9 +493,9 @@ checkStamps s =
       Missing => Internal (MkIce InCheckStamp (Missed (LookupMember MHead WholeInstallation)))
     assemble [] _ _ (r :: rs) = Refused (neReverse (MkNonEmpty r rs))
     assemble ((r ** c ** d ** (eq, cls)) :: rest) acc heads@(MkHeads hs distinct) refusals = case cls of
-      OutsideKey => assemble rest acc heads (refuseColumn r c (StampOutsideKey (declName r) (columnName c)) :: refusals)
-      Childless => assemble rest acc heads (refuseColumn r c (StampChildless (declName r) (columnName c)) :: refusals)
-      Unreached => assemble rest acc heads (refuseColumn r c (StampUnreached (declName r) (columnName c)) :: refusals)
+      OutsideKey => assemble rest acc heads (refuseColumn r c (StampOutsideKey (declName r) (userNameText (columnName c))) :: refusals)
+      Childless => assemble rest acc heads (refuseColumn r c (StampChildless (declName r) (userNameText (columnName c))) :: refusals)
+      Unreached => assemble rest acc heads (refuseColumn r c (StampUnreached (declName r) (userNameText (columnName c))) :: refusals)
       Inconsistent f => Internal (MkIce InCheckStamp f)
       Sourced (clock ** key ** src) =>
         let st = MkStamped r c d eq clock key src in
@@ -503,7 +503,7 @@ checkStamps s =
           Yes (h ** _) => case (sameTypes (neToList (headKeyTypes h)) (map (\x => columnType x) (neToList key)),
                                 decEq (headDomainTy h) (columnType c)) of
             (Found _, Yes _) => assemble rest (st :: acc) heads refusals
-            _ => let k = StampClockDisagrees (declName r) (columnName c) in
+            _ => let k = StampClockDisagrees (declName r) (userNameText (columnName c)) in
                  assemble rest acc heads (refuseColumn r c k :: refusals)
           No none =>
             let h = MkClockHead (keyTypesOf key) (columnType c) d
@@ -515,15 +515,15 @@ checkStamps s =
 export
 clockNameOf : Clock s -> ClockName
 clockNameOf (GroupClock g) = GroupClockName (declName g)
-clockNameOf (ChildClock r c) = ChildClockName (declName r) (columnName c)
+clockNameOf (ChildClock r c) = ChildClockName (declName r) (userNameText (columnName c))
 
 ||| One declared stamp column's fill, decided as checkStamps decides its source: its clock's name and the columns of its
 ||| relation holding the clock's key, in the key's order; refused at the column as checkStamps refuses it.
 export
 stampFillOf : (s : CheckedSchema) -> (r : Decl s DeclRelation) -> Column s r -> Outcome StampFill
 stampFillOf s r c = case classify (fuelOf s) r c of
-  Sourced (sc ** key ** _) => Done (MkStampFill (clockNameOf sc) (neMap (\x => columnName x) key))
-  OutsideKey => Refused (MkNonEmpty (refuseColumn r c (StampOutsideKey (declName r) (columnName c))) [])
-  Childless => Refused (MkNonEmpty (refuseColumn r c (StampChildless (declName r) (columnName c))) [])
-  Unreached => Refused (MkNonEmpty (refuseColumn r c (StampUnreached (declName r) (columnName c))) [])
+  Sourced (sc ** key ** _) => Done (MkStampFill (clockNameOf sc) (neMap (\x => userNameText (columnName x)) key))
+  OutsideKey => Refused (MkNonEmpty (refuseColumn r c (StampOutsideKey (declName r) (userNameText (columnName c)))) [])
+  Childless => Refused (MkNonEmpty (refuseColumn r c (StampChildless (declName r) (userNameText (columnName c)))) [])
+  Unreached => Refused (MkNonEmpty (refuseColumn r c (StampUnreached (declName r) (userNameText (columnName c)))) [])
   Inconsistent f => Internal (MkIce InCheckStamp f)

@@ -3,6 +3,7 @@
 ||| an enumeration subset inside its full enumeration, and an index probing a non-key target. Exits 1 on any failure.
 module CheckRun
 
+import Grizzle.UserName.Literal
 import Grizzle.PgAxiom
 import System
 import Grizzle.Base.Prelude
@@ -68,13 +69,13 @@ names = case (un "metis", un "qti", un "reader", un "writer") of
 
 -- No publication when the heading names an attribute twice (the fixture's does not).
 publications : Names -> ScalarTy -> List PublishedRelation
-publications ns titleTy = case mkHeading itemName [MkAttribute "id" TyText, MkAttribute "title" titleTy] of
+publications ns titleTy = case mkHeading [MkAttribute (userNameLit "id") TyText, MkAttribute (userNameLit "title") titleTy] of
   HeadingOk hd => [Publish ns.metis ns.reader (sha256 emptyBytes) (MkRelRef itemName hd (MkNonEmpty (MkNonEmpty 0 []) []))]
   AttributeTwice _ => []
 
 readTitle : Names -> Occurrence
 readTitle ns = MkOccurrence (MkDeclPath DeclQuery (MkQualName (MkSchemaName "metis") "titles")) ns.metis ns.reader
-                 ns.qti itemName (MkNonEmpty (MkAttribute "title" TyText) []) UnkeyedScan
+                 ns.qti itemName (MkNonEmpty (MkAttribute (userNameLit "title") TyText) []) UnkeyedScan
 
 -- The read resolved against a publisher's catalog of these offers (False when the offers repeat, which the fixture's
 -- do not).
@@ -120,8 +121,8 @@ publishedChecks = case names of
     , ("a principal the relation is not published to is refused",
         resolvedBy ns.qti v1 ({ principal := ns.writer } read) (refusedWith isNotRecipient))
     , ("a read binding no key of the publication is refused",
-        resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (MkAttribute "title" TyText) []) } read) (not . resolves))
-    , ("a read binding the publication's key resolves", resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (MkAttribute "id" TyText) []) } read) resolves)
+        resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (MkAttribute (userNameLit "title") TyText) []) } read) (not . resolves))
+    , ("a read binding the publication's key resolves", resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (MkAttribute (userNameLit "id") TyText) []) } read) resolves)
     , ("a catalog of another publisher resolves no read of QTI's", resolvedBy ns.metis v1 read (refusedWith isPrivate))
     , ("a catalog offering one publication twice to one recipient is no catalog",
         case targetCatalog ns.qti (v1 ++ v1) of { Left _ => True; Right _ => False }) ]

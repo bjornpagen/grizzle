@@ -9,6 +9,7 @@
 ||| size estimated.
 module BoundsTest
 
+import Grizzle.UserName.Literal
 import Data.List
 import Data.Nat
 import System
@@ -72,7 +73,7 @@ schema = MkSchemaName "t"
 
 ||| Every atom's heading: two int8 attributes a and b (a heading's attributes ascend by name).
 H : Heading
-H = MkHeading (MkQualName schema "r") [MkAttribute "a" TyInt8, MkAttribute "b" TyInt8] Refl
+H = MkHeading [MkAttribute (userNameLit "a") TyInt8, MkAttribute (userNameLit "b") TyInt8] Refl
 
 litRow : Integer -> Integer -> LitRow (attributes H)
 litRow x y = LitCons (LitInteger x) (LitCons (LitInteger y) LitNil)

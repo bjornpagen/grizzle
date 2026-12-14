@@ -84,7 +84,7 @@ record Spelling where
   constraintIdent : ConstraintRef -> Outcome SqlIdent
   ||| A computed attribute's check of a given value, by its relation and attribute
   ||| (Ddl.ConstraintName.computedCheckIdent): the name a write raises 23514 under.
-  computedCheckIdent : QualName -> String -> Outcome SqlIdent
+  computedCheckIdent : QualName -> UserName -> Outcome SqlIdent
 
 ||| One read planned: the program it plans (its path and the digest its proofs are indexed by), the proofs of every
 ||| principal serving it (Access.Endpoint's ProvedRead: each at that same reference, by its type), its statement and its
@@ -449,7 +449,7 @@ everyFound f (x :: xs) = case f x of
   Missing => Missing
 
 -- Each attribute of `fs` by its name's term, typed at the attribute's type; Missing where a name has none.
-projNamed : (fs : List Attribute) -> (String -> Lookup (AnyExpr ctx)) -> Lookup (Proj ctx fs)
+projNamed : (fs : List Attribute) -> (UserName -> Lookup (AnyExpr ctx)) -> Lookup (Proj ctx fs)
 projNamed [] _ = Found ProjNil
 projNamed (f :: fs) at = case at (attributeName f) of
   Found e => case asTyped (attributeTy f) e of
@@ -468,7 +468,7 @@ data Given : List Heading -> Type where
   ||| A stamp the database fills from its clock's head, its source as the write states it.
   StampFilled : StampFill -> Given ctx
 
-givenOf : (fs : List Attribute) -> Assignment ctx fs -> List (String, Given ctx)
+givenOf : (fs : List Attribute) -> Assignment ctx fs -> List (UserName, Given ctx)
 givenOf [] AssignNil = []
 givenOf (f :: fs) (AssignFrom e rest) = (attributeName f, Written (MkAnyExpr (attributeTy f) e)) :: givenOf fs rest
 givenOf (f :: fs) (AssignChecked e rest) = (attributeName f, CheckedGiven (MkAnyExpr (attributeTy f) e)) :: givenOf fs rest
@@ -485,14 +485,14 @@ record SpellOver where
 
 -- A relation's computed attributes, each its term over the stored row (the catalogue's Computed role) and its spelling: none, the
 -- stored row its whole heading, or the stored row's heading and each.
-computedTerms : (cs : CheckedSchema) -> QualName -> (th : Heading) -> Lookup (sh ** List (String, AnyExpr [sh], SpellOver))
+computedTerms : (cs : CheckedSchema) -> QualName -> (th : Heading) -> Lookup (sh ** List (UserName, AnyExpr [sh], SpellOver))
 computedTerms cs q th = case relationEntry cs q of
   Missing => Missing
   Found r => case concatMap (computedOf r) (neToList (columns r)) of
     [] => Found (th ** [])
     terms => Found (storedHeading cs r ** terms)
   where
-    computedOf : (r : Decl cs DeclRelation) -> Column cs r -> List (String, AnyExpr [storedHeading cs r], SpellOver)
+    computedOf : (r : Decl cs DeclRelation) -> Column cs r -> List (UserName, AnyExpr [storedHeading cs r], SpellOver)
     computedOf r c = case columnRole c of
       Computed rt => [(columnName c, MkAnyExpr (columnType c) rt.term, MkSpellOver (\cat, col => computedSqlOver cat col rt))]
       _ => []
@@ -506,13 +506,13 @@ record InsertRow (ih : Heading) (th : Heading) where
   constructor MkInsertRow
   stored : Heading
   written : Proj [ih] (attributes stored)
-  computed : List (String, AnyExpr [stored])
-  computedSql : List (String, SpellOver)
+  computed : List (UserName, AnyExpr [stored])
+  computedSql : List (UserName, SpellOver)
   full : Proj [ih] (attributes th)
   given : Proj [ih] (attributes th)
-  differs : List (String, Expr [ih] TyBool)
+  differs : List (UserName, Expr [ih] TyBool)
   ||| The attributes the caller gives (written from the input, or given and checked): what an identical replay repeats.
-  callerGiven : List String
+  callerGiven : List UserName
 
 -- A projected transaction reading is new on replay even when the caller's rows are
 -- identical. Only the transaction time itself through immutable operations with
@@ -547,11 +547,11 @@ insertRow cs q ih th asg through = case computedTerms cs q th of
       Found written =>
         let sigma : Subst [sh] [ih]
             sigma = SubstRow written (SubstThin (Drop ThinId))
-            computedAt : String -> Lookup (AnyExpr [ih])
+            computedAt : UserName -> Lookup (AnyExpr [ih])
             computedAt n = mapLookup (\(MkAnyExpr t e) => MkAnyExpr t (substExpr sigma e)) (lookupAssoc n (map (\(a, e, _) => (a, e)) terms))
-            fullAt : String -> Lookup (AnyExpr [ih])
+            fullAt : UserName -> Lookup (AnyExpr [ih])
             fullAt n = case lookupAssoc n gs of { Found (Written e) => Found e; Found TransactionNow => Found now; _ => computedAt n }
-            givenAt : String -> Lookup (AnyExpr [ih])
+            givenAt : UserName -> Lookup (AnyExpr [ih])
             givenAt n = case lookupAssoc n gs of
               Found (Written e) => Found e
               Found (CheckedGiven e) => Found e
@@ -570,7 +570,7 @@ insertRow cs q ih th asg through = case computedTerms cs q th of
 
     now : AnyExpr [ih]
     now = MkAnyExpr TyTimestamp ETransactionTime
-    differ : (String -> Lookup (AnyExpr [ih])) -> (String, AnyExpr [ih]) -> Lookup (String, Expr [ih] TyBool)
+    differ : (UserName -> Lookup (AnyExpr [ih])) -> (UserName, AnyExpr [ih]) -> Lookup (UserName, Expr [ih] TyBool)
     differ computedAt (n, MkAnyExpr t e) = case computedAt n of
       Found c => case applyFn (FnCompare CmpNe t) [MkAnyExpr t e, c] of
         Found ne => case asTyped TyBool ne of
@@ -599,7 +599,7 @@ keyHeadOf : (ch : Heading) -> List Nat -> Lookup (kh ** Proj [ch] (attributes kh
 keyHeadOf ch key =
   case everyFound (\p => indexList p ch.attributes) key of
     Missing => Missing
-    Found attrs => case mkHeading ch.relation attrs of
+    Found attrs => case mkHeading attrs of
       AttributeTwice _ => Missing
       HeadingOk kh => mapLookup (\p => (kh ** p)) (go kh.attributes)
   where
@@ -645,7 +645,7 @@ record ForeignKeyReady where
 
 ||| How an insert meets a stored row of its key: the relation stores nothing beyond its key (a row of the key is the
 ||| submitted row), or the probe of the submitted keys whose stored row differs on some column.
-data ConflictReady = KeyAlone | ReplayProbe ProbeTerm | ReplaceProbe (List1 String) ProbeTerm
+data ConflictReady = KeyAlone | ReplayProbe ProbeTerm | ReplaceProbe (List1 UserName) ProbeTerm
 
 ||| One key column of a spelled order: a written column (by its position among the written columns, its select item's), or
 ||| a computed one (its term over the written columns' items).
@@ -661,7 +661,7 @@ data BatchOrder = QueryOrdered | SpelledOrder (List1 KeySpelling)
 ||| How many rows an insert writes: one (which needs no order), or a batch, put in its key's order.
 data InsertArity = OneRowInsert | BatchInsert BatchOrder
 
-data InputRule = SuppliedComputed String | TupleRule ConstraintRef
+data InputRule = SuppliedComputed UserName | TupleRule ConstraintRef
 
 record InputCheckReady where
   constructor MkInputCheckReady
@@ -714,7 +714,7 @@ record InsertReady where
 
 ||| What a keyed change does to the stored rows of its submitted keys: sets some of their caller-written columns, or
 ||| deletes them.
-data KeyedKind = SetColumns (List1 String) | DeleteRows
+data KeyedKind = SetColumns (List1 UserName) | DeleteRows
 
 ||| An update or delete of a mutable relation by its key, made ready: its input rows ordered by the key (the order the
 ||| stored rows are reached and row-locked in), the key's columns (named alike in the input and the relation), and what
@@ -728,7 +728,7 @@ record KeyedReady where
   target : QualName
   input : Heading
   term : Rel [] [] input
-  key : List1 String
+  key : List1 UserName
   kind : KeyedKind
   demands : List SeekDemand
   fact : ChangeFact
@@ -817,7 +817,7 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
     -- the submitted keys whose stored row differs on some column beyond the key
     -- a replay is identical where every column the caller gives is: a computed column follows them, and the
     -- transaction time is the replay's own
-    replayOf : List String -> Rel [] [] c.targetHeading -> List Nat -> Outcome ConflictReady
+    replayOf : List UserName -> Rel [] [] c.targetHeading -> List Nat -> Outcome ConflictReady
     replayOf given arrivals key =
       let others = map fst (filter (\(p, a) => not (elem p key) && elem (attributeName a) given)
                                    (zip (indexes 0 c.targetHeading.attributes) c.targetHeading.attributes))
@@ -834,7 +834,7 @@ insertReady deps cs at path i fact c = case (c.op, c.guards, c.input) of
         indexes n (_ :: xs) = n :: indexes (S n) xs
 
     -- A put writes each key once. Its duplicate probe projects the submitted keys as a bag.
-    conflictOf : List String -> Rel [] [] c.targetHeading -> List Nat -> Outcome ConflictReady
+    conflictOf : List UserName -> Rel [] [] c.targetHeading -> List Nat -> Outcome ConflictReady
     conflictOf given arrivals key = case siteOf c of
       InsertSite _ => replayOf given arrivals key
       InsertOrSelectSite _ _ => refuseAt at (NotImplemented "planning a first-writer-wins insert")
@@ -870,7 +870,7 @@ keyedReady deps cs at path i fact c op = case (c.guards, c.input) of
   (_ :: _, _) => refuseAt at (NotImplemented "planning a guarded update or delete")
   _ => refuseAt at (NotImplemented "planning an update or delete of a term other than one match region")
   where
-    kindOf : List1 String -> Outcome KeyedKind
+    kindOf : List1 UserName -> Outcome KeyedKind
     kindOf names = case op of
       DeleteOf => Done DeleteRows
       UpdateOf => case filter (\n => not (elem n (forget names))) (assignedNames (attributes c.targetHeading) c.assignment) of
@@ -1120,9 +1120,7 @@ planConflict names sp sz w params target (ReplaceProbe attrs p) ss =
           (MkNativeProbe (MkViolation (ViolatesConstraint key) name target) dup), rest)
 
 inputViolation : Spelling -> QualName -> InputRule -> Outcome Violation
-inputViolation sp q (SuppliedComputed a) = case userName a of
-  IsUserName u => mapOutcome (\n => MkViolation (ViolatesComputed q u) n q) (sp.computedCheckIdent q a)
-  NotUserName _ _ => Internal (MkIce InPlanCatalogue (Unadmitted (AdmittedName (SubjectRelation q))))
+inputViolation sp q (SuppliedComputed a) = mapOutcome (\n => MkViolation (ViolatesComputed q a) n q) (sp.computedCheckIdent q a)
 inputViolation sp q (TupleRule c) =
   mapOutcome (\n => MkViolation (ViolatesConstraint c) n q) (sp.constraintIdent c)
 

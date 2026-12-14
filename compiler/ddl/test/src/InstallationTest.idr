@@ -32,8 +32,8 @@ domain s = TyRefinement (MkQualName (MkSchemaName s) "Score")
 -- The demanded columns have a composite primary key in a different order from the canonical heading.
 plain : Project -> RootName -> PublishedRelation
 plain p r =
-  let h = MkHeading document [MkAttribute "id" TyInt8, MkAttribute "score" (domain "Points"),
-                              MkAttribute "tenant" TyInt4] Refl
+  let h = MkHeading [MkAttribute (userNameLit "id") TyInt8, MkAttribute (userNameLit "score") (domain "Points"),
+                              MkAttribute (userNameLit "tenant") TyInt4] Refl
   in Publish r p.principal p.policy (MkRelRef document h (neSingleton (MkNonEmpty 2 [0])))
 
 Edge : Type
@@ -64,7 +64,7 @@ checkGraph p owners grants reads = case admit (graph p owners grants reads) of
     sort (map pair edges) == sort reads && all (removal p reads world) owners
   where
     pair : ReadEdge -> Edge
-    pair edge = withReadEdge edge (\c, o, _, _, _ => (c.root, o.root))
+    pair edge = withReadEdge edge (\c, o, _, _, _, _ => (c.root, o.root))
 
 -- The requested key refers to names. A new column before that key moves its positions. The other two axes change
 -- a required attribute or key order while a second owner continues to offer the original shape.
@@ -72,19 +72,19 @@ data Score = Omitted | Same | DifferentDomain
 
 provider : Project -> RootName -> Score -> Bool -> Bool -> Either String PublishedRelation
 provider p c score more reversed =
-  let attrs = (if more then [MkAttribute "extra" TyBool] else []) ++
-              [MkAttribute "id" TyInt8] ++ column score ++ [MkAttribute "tenant" TyInt4]
+  let attrs = (if more then [MkAttribute (userNameLit "extra") TyBool] else []) ++
+              [MkAttribute (userNameLit "id") TyInt8] ++ column score ++ [MkAttribute (userNameLit "tenant") TyInt4]
       pos : Nat = if more then 1 else 0
       key = if reversed then MkNonEmpty pos [minus (length attrs) 1]
                         else MkNonEmpty (minus (length attrs) 1) [pos] in
-  case mkHeading document attrs of
-    AttributeTwice n => Left n
+  case mkHeading attrs of
+    AttributeTwice n => Left (userNameText n)
     HeadingOk h => Right (Publish c p.principal p.policy (MkRelRef document h (neSingleton key)))
   where
     column : Score -> List Attribute
     column Omitted = []
-    column Same = [MkAttribute "score" (domain "Points")]
-    column DifferentDomain = [MkAttribute "score" (domain "Percent")]
+    column Same = [MkAttribute (userNameLit "score") (domain "Points")]
+    column DifferentDomain = [MkAttribute (userNameLit "score") (domain "Percent")]
 
 checkChange : Project -> RootName -> RootName -> RootName -> Score -> Bool -> Bool -> Bool
 checkChange p owner reader other score more reversed =
@@ -104,9 +104,9 @@ checkChange p owner reader other score more reversed =
         (Same, True, Left (Incompatible _ _ _ ChangedKeys)) => True
         (Same, False, Right b) => case (checkTransition a b, checkTransition b a) of
           (Right t, Left (NotAdjacent _ _)) => case readDependencies (after t) of
-            [e] => withReadEdge e (\c, o, role, h, policy =>
+            [e] => withReadEdge e (\c, o, role, _, h, policy =>
               c.root == reader && o == versionOf changed && role == p.principal &&
-              map attributeName h.attributes == ["id", "score", "tenant"] && policy == p.policy)
+              map (userNameText . attributeName) h.attributes == ["id", "score", "tenant"] && policy == p.policy)
             _ => False
           _ => False
         _ => False

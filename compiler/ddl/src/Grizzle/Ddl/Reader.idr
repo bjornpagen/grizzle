@@ -96,7 +96,7 @@ grantedColumns r cs = case attrs cs of
   Missing => ice (Missed (LookupMember MAttribute (SubjectRelation (relationName r))))
   where
     attr : String -> Lookup Attribute
-    attr n = findFirst (\a => attributeName a == n) (attributes (relationHeading r))
+    attr n = findFirst (\a => userNameText (attributeName a) == n) (attributes (relationHeading r))
     attrs : List String -> Lookup (List Attribute)
     attrs [] = Found []
     attrs (n :: ns) = case (attr n, attrs ns) of
@@ -228,7 +228,7 @@ entrySelect root cat e =
                                                              w [] NoHaving))
                         [] NoLimit NoOffset))
   where
-    col : {0 a : Nat} -> SqlIdent -> String -> SqlExpr a NotNull
+    col : {0 a : Nat} -> SqlIdent -> UserName -> SqlExpr a NotNull
     col alias n = ECol alias (catAttribute cat n)
     toList1 : NonEmpty x -> List1 x
     toList1 (MkNonEmpty x xs) = x ::: xs

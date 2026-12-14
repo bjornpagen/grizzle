@@ -152,20 +152,20 @@ data SchemaConstraint : Type where
 relationConstraints : CheckedSchema -> QualName -> Outcome (List SchemaConstraint)
 relationConstraints cs q = case lookupDecl cs DeclRelation q.name of
   Missing => Internal (MkIce InAccessErrorChannel (Missed (LookupDecl (MkDeclPath DeclRelation q))))
-  Found r => Done (KeyOf (declPath r) Hidden (map columnName (neToList (primaryKey r)))
+  Found r => Done (KeyOf (declPath r) Hidden (map (userNameText . columnName) (neToList (primaryKey r)))
                      :: concatMap (ofRole r) (declarations cs DeclConstraint))
   where
     names : (i : ResolvedInclusion cs) -> List (String, String)
-    names i = map (\pr => (columnName pr.childColumn, columnName pr.parentColumn)) (neToList (nativePairs i))
+    names i = map (\pr => (userNameText (columnName pr.childColumn), userNameText (columnName pr.parentColumn))) (neToList (nativePairs i))
     mine : Decl cs DeclRelation -> Decl cs DeclRelation -> Bool
     mine r r' = declPath r == declPath r'
     ofRole : Decl cs DeclRelation -> Decl cs DeclConstraint -> List SchemaConstraint
     ofRole r d = case constraintRole d of
-      KeyOf r' k => if mine r r' then [KeyOf (declPath d) (constraintDisclosure d) (map columnName (neToList (keyColumns k)))] else []
+      KeyOf r' k => if mine r r' then [KeyOf (declPath d) (constraintDisclosure d) (map (userNameText . columnName) (neToList (keyColumns k)))] else []
       OverlapKeyOf r' k =>
         -- an overlap key (23P01) reveals the rows agreeing on its equality columns and its range, as a key its columns;
         -- no ON CONFLICT names it (it determines no row), so no conflict key ever absorbs it
-        if mine r r' then [KeyOf (declPath d) (constraintDisclosure d) (map columnName (neToList k.equal) ++ [columnName k.period])] else []
+        if mine r r' then [KeyOf (declPath d) (constraintDisclosure d) (map (userNameText . columnName) (neToList k.equal) ++ [userNameText (columnName k.period)])] else []
       -- a self-referencing inclusion is both out of and into its relation
       InclusionOf _ (NativeInclusion i) =>
         (if mine r (nativeChild i) then [InclusionOut (declPath d) (constraintDisclosure d) (declName (nativeParent i)) (names i)] else [])
@@ -199,9 +199,9 @@ itemsOf cs c =
     one : SchemaConstraint -> List Item
     one (KeyOf k d cols) = case site of
       DeleteSite _ _ => []
-      InsertOrSelectSite _ key => if sameNames cols key then item k d (SelectedRow rel cols pins) else item k d (RowsOf rel cols pins)
+      InsertOrSelectSite _ key0 => let key = map userNameText key0 in if sameNames cols key then item k d (SelectedRow rel cols pins) else item k d (RowsOf rel cols pins)
       -- DO UPDATE absorbs a conflict on its own key (the existing row is the changed relation's, read in full).
-      PutSite _ key _ => if sameNames cols key then [] else item k d (RowsOf rel cols pins)
+      PutSite _ key0 _ => let key = map userNameText key0 in if sameNames cols key then [] else item k d (RowsOf rel cols pins)
       _ => item k d (RowsOf rel cols pins)
     one (InclusionOut k d parent pairs) = case site of
       DeleteSite _ _ => []
@@ -222,7 +222,7 @@ itemsOf cs c =
     -- ON CONFLICT DO SELECT names a key its relation holds; one it does not is the builder's bug.
     conflictKeyItems : Outcome (List Item)
     conflictKeyItems = case site of
-      InsertOrSelectSite r key =>
+      InsertOrSelectSite r key0 => let key = map userNameText key0 in
         mapOutcome (\theirs => if any (keyed key) theirs then [] else [MkItem (MkDeclPath DeclRelation r) Hidden r ConflictKeyUnknown])
           (relationConstraints cs r)
       _ => Done []
@@ -238,8 +238,8 @@ inView v holder cols pins = case readGrant v holder of
   ReadGranted vcols EveryRow => null (missingFrom cols vcols)
   ReadThroughBody vcols => null (missingFrom cols vcols)
   ReadGranted vcols (ClaimBound bs) =>
-    andB (null (missingFrom cols (vcols ++ map (.attribute) (neToList bs))))
-         (all (\b => andB (elem b.attribute cols) (pinned pins b)) (neToList bs))
+    andB (null (missingFrom cols (vcols ++ map (userNameText . (.attribute)) (neToList bs))))
+         (all (\b => andB (elem (userNameText b.attribute) cols) (pinned pins b)) (neToList bs))
 
 classify : Site -> CheckedSchema -> ViewsFor vs p -> (it : Item) -> Outcome (ChannelEntry p)
 classify s cs v it = case it.reveal of
@@ -251,8 +251,8 @@ classify s cs v it = case it.reveal of
     Missing => Internal (MkIce InAccessErrorChannel (Missed (LookupDecl (MkDeclPath DeclRelation holder))))
     Found r => case definition r of
       BaseMutable _ lead =>
-        if not (startsWith (map columnName (neToList lead)) key) then refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
-        else if andB (inView v holder key pins) (inView v holder (map columnName (neToList (writtenColumns r))) pins)
+        if not (startsWith (map (userNameText . columnName) (neToList lead)) key) then refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
+        else if andB (inView v holder key pins) (inView v holder (map (userNameText . columnName) (neToList (writtenColumns r))) pins)
           then within
           else refuse s (ConflictSelectUnsafe it.constraint SelectDisclosed)
       _ => refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)

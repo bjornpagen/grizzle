@@ -27,9 +27,9 @@ import Grizzle.Logical.Sql
 ||| A column of a heading: its name, and its index at its type.
 public export
 data HeadingCol : Heading -> Type where
-  MkHeadingCol : (name : String) -> (tp : ScalarTy) -> ColIx h tp -> HeadingCol h
+  MkHeadingCol : (name : UserName) -> (tp : ScalarTy) -> ColIx h tp -> HeadingCol h
 
-colName : HeadingCol h -> String
+colName : HeadingCol h -> UserName
 colName (MkHeadingCol n _ _) = n
 
 ||| How a migration numbers a group's stored tuples: none may share a group, or ascending by a column.
@@ -43,7 +43,7 @@ data ColumnOrder : Heading -> Type where
 export
 record PositionColumn (h : Heading) where
   constructor MkPositionColumn
-  positionName : String
+  positionName : UserName
   positionCol : ColIx h TyNatural
   groupCols : NonEmpty (HeadingCol h)
   columnOrder : ColumnOrder h
@@ -68,24 +68,24 @@ orderOf : PositionColumn h -> ColumnOrder h
 orderOf = (.columnOrder)
 
 -- A column of the heading by name, or the checker's own bug.
-colNamed : (h : Heading) -> String -> Outcome (HeadingCol h)
+colNamed : (h : Heading) -> UserName -> Outcome (HeadingCol h)
 colNamed h n = case lookupColNamed h n of
   ColFound tp c => Done (MkHeadingCol n tp c)
-  ColMissing => Internal (MkIce InLogicalPosition (Missed (LookupMember MAttribute (SubjectRelation h.relation))))
+  ColMissing => Internal (MkIce InLogicalPosition (Missed (LookupMember MAttribute WholeInstallation)))
 
 ||| A position attribute the checker admitted, its columns found in the relation's heading: the position at natural,
 ||| its group and its order. A name the heading lacks, or a position of another type, is the checker's own bug.
 export
-positionColumn : (h : Heading) -> (attribute : String) -> (group : NonEmpty String) -> (orderedBy : List String)
+positionColumn : (h : Heading) -> (attribute : UserName) -> (group : NonEmpty UserName) -> (orderedBy : List UserName)
               -> (at : JsonPath) -> Outcome (PositionColumn h)
 positionColumn h attribute (MkNonEmpty g gs) orderedBy at =
   andThen (colNamed h attribute) (\(MkHeadingCol _ tp c) => case decEq tp TyNatural of
     Yes Refl =>
       andThen (both (colNamed h g) (gatherAll (colNamed h) gs)) (\(g', gs') =>
         mapOutcome (\o => MkPositionColumn attribute c (MkNonEmpty g' gs') o at) (order orderedBy))
-    No _ => Internal (MkIce InLogicalPosition (Unadmitted (AdmittedRole MColumn (SubjectRelation h.relation)))))
+    No _ => Internal (MkIce InLogicalPosition (Unadmitted (AdmittedRole MColumn WholeInstallation))))
   where
-    order : List String -> Outcome (ColumnOrder h)
+    order : List UserName -> Outcome (ColumnOrder h)
     order [] = Done Unordered
     order (b :: _) = mapOutcome OrderedBy (colNamed h b)
 
@@ -93,23 +93,6 @@ positionColumn h attribute (MkNonEmpty g gs) orderedBy at =
 -- The stamp
 ------------------------------------------------------------------------------------------------------------------------
 
-||| The greatest position a group holds before the statement, -1 for an empty group, as a one-row SELECT labelled
-||| `label`: `SELECT COALESCE(max(position), -1) FROM table AS alias WHERE group1 = value1 AND ...`. `value` gives
-||| each group column's value (the inserted row's), by the column. The primary key leads with the group and ends with
-||| the position, so PostgreSQL answers the max by one backward probe of its index (MinMaxAgg).
-export
-groupTop : CatalogRender -> (h : Heading) -> PositionColumn h -> (alias : SqlIdent) -> (label : SqlIdent)
-        -> (value : HeadingCol h -> SqlExpr 0 NotNull) -> SelectStmt 0
-groupTop cat h p alias label value =
-  let col = \c => ECol alias (catAttribute cat (colName c))
-      eqs = neMap (\c => EBinOp OpEq (col c) (value c)) p.groupCols
-      top = ECoalesce (EAggNullable (AggUnary AggMax AggAll (ECol alias (catAttribute cat p.positionName)) []))
-                      (ECast (ELit (LitInt (-1))) (TyBuiltin TInt8)) in
-  MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (singleton (SelectExpr top (Labelled label)))
-      [FromTable (catTable cat (relation h)) alias] (WhereExpr (conj eqs)) [] NoHaving)) [] NoLimit NoOffset
-  where
-    conj : NonEmpty (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
-    conj (MkNonEmpty x xs) = foldl (EBinOp OpAnd) x xs
 
 ||| An inserted row's position: its group's top before the statement, plus one, plus its ordinal (from 0) among the
 ||| statement's rows of its group.

@@ -15,6 +15,7 @@
 |||      counterexample (unsound); a goal it approves and the prover does not is reported, not failed.
 module ProverTest
 
+import Grizzle.UserName.Literal
 import Data.Bits
 import Data.List
 import System

@@ -160,7 +160,7 @@ dependenciesOf c =
     relDeps : Decl c DeclRelation -> RelDeps
     relDeps r =
       let cols = neToList (columns r) in
-      MkRelDeps (map columnName cols) (neMap (\k => neMap pos (keyColumns k)) (keys r))
+      MkRelDeps (map (userNameText . columnName) cols) (neMap (\k => neMap pos (keyColumns k)) (keys r))
                 (map pos (filter (\col => andB (isText (columnType col)) (case columnBytes col of { NoByteBound => True; AtMostBytes _ => False })) cols))
 
     natives : Decl c DeclRelation -> List (ResolvedInclusion c)

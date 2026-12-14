@@ -51,8 +51,8 @@ StandardId = refinement (Str.matching (regex "^[A-Z0-9.]{1,64}$"))
 -- Relations
 
 public export
-FeaturedH : Heading
-FeaturedH = MkHeading (qti "Featured") [MkAttribute "standard" (TyRefinement (qti "StandardId"))] Refl
+FeaturedH : RelHeading
+FeaturedH = MkRelHeading (qti "Featured") (MkHeading [MkAttribute (userNameLit "standard") (TyRefinement (qti "StandardId"))] Refl)
 
 ||| The standards the fixture's constant relation fixes, its literals checked against StandardId's pattern here.
 export
@@ -62,11 +62,11 @@ Featured =
     [[ofText StandardId "CCSS.MATH.1"], [ofText StandardId "NGSS.2"]]
 
 public export
-ItemH : Heading
-ItemH = MkHeading (qti "Item")
-  [ MkAttribute "author" (TyRefinement (qti "UserId"))
-  , MkAttribute "id" (TyRefinement (qti "ItemId"))
-  , MkAttribute "title" TyText ] Refl
+ItemH : RelHeading
+ItemH = MkRelHeading (qti "Item")
+  (MkHeading [ MkAttribute (userNameLit "author") (TyRefinement (qti "UserId"))
+  , MkAttribute (userNameLit "id") (TyRefinement (qti "ItemId"))
+  , MkAttribute (userNameLit "title") TyText ] Refl)
 
 ||| An item, keyed by its id; an item's alignment to a standard, keyed by both.
 export
@@ -74,10 +74,10 @@ Item : Relation InsertOnly ItemH
 Item = relation ItemH [refined UserId, refined ItemId, Str.bytes 200] (\r => [col r "id"])
 
 public export
-AlignmentH : Heading
-AlignmentH = MkHeading (qti "Alignment")
-  [ MkAttribute "item" (TyRefinement (qti "ItemId"))
-  , MkAttribute "standard" (TyRefinement (qti "StandardId")) ] Refl
+AlignmentH : RelHeading
+AlignmentH = MkRelHeading (qti "Alignment")
+  (MkHeading [ MkAttribute (userNameLit "item") (TyRefinement (qti "ItemId"))
+  , MkAttribute (userNameLit "standard") (TyRefinement (qti "StandardId")) ] Refl)
 
 export
 Alignment : Relation InsertOnly AlignmentH
@@ -90,22 +90,22 @@ alignedItem = inclusion hidden (on Alignment (\a => [col a "item"])) (on Item (\
 -- A prompt's text; its trigrams, declared as a set-returning function; the postings they route by
 
 public export
-PromptH : Heading
-PromptH = MkHeading (qti "Prompt")
-  [ MkAttribute "id" (TyRefinement (qti "ItemId")), MkAttribute "text" TyText
-  , MkAttribute "tokens" (TyNumeric NumericIntegral) ] Refl
+PromptH : RelHeading
+PromptH = MkRelHeading (qti "Prompt")
+  (MkHeading [ MkAttribute (userNameLit "id") (TyRefinement (qti "ItemId")), MkAttribute (userNameLit "text") TyText
+  , MkAttribute (userNameLit "tokens") (TyNumeric NumericIntegral) ] Refl)
 
 export
 Prompt : Relation InsertOnly PromptH
 Prompt = relation PromptH [refined ItemId, Str.bytes 2000, integral] (\r => [col r "id"])
 
 public export
-TrigramsArgsH : Heading
-TrigramsArgsH = MkHeading (qti "trigrams.args") [MkAttribute "text" TyText] Refl
+TrigramsArgsH : RelHeading
+TrigramsArgsH = MkRelHeading (qti "trigrams.args") (MkHeading [MkAttribute (userNameLit "text") TyText] Refl)
 
 public export
-TrigramH : Heading
-TrigramH = MkHeading (qti "trigrams") [MkAttribute "trigram" TyText] Refl
+TrigramH : RelHeading
+TrigramH = MkRelHeading (qti "trigrams") (MkHeading [MkAttribute (userNameLit "trigram") TyText] Refl)
 
 export
 trigrams : Fn (qti "trigrams") TrigramsArgsH (TuplesOf TrigramH)
@@ -114,9 +114,9 @@ trigrams =
     "select distinct unnest(show_trgm(text))"
 
 public export
-TrigramPostingH : Heading
-TrigramPostingH = MkHeading (qti "TrigramPosting")
-  [ MkAttribute "prompt" (TyRefinement (qti "ItemId")), MkAttribute "trigram" TyText ] Refl
+TrigramPostingH : RelHeading
+TrigramPostingH = MkRelHeading (qti "TrigramPosting")
+  (MkHeading [ MkAttribute (userNameLit "prompt") (TyRefinement (qti "ItemId")), MkAttribute (userNameLit "trigram") TyText ] Refl)
 
 export
 TrigramPosting : Relation Derived TrigramPostingH
@@ -133,16 +133,16 @@ TrigramPosting =
 -- Claims
 
 public export
-SessionH : Heading
-SessionH = MkHeading (qti "Session") [MkAttribute "sub" (TyRefinement (qti "UserId"))] Refl
+SessionH : RelHeading
+SessionH = MkRelHeading (qti "Session") (MkHeading [MkAttribute (userNameLit "sub") (TyRefinement (qti "UserId"))] Refl)
 
 export
 Session : Claims QtiName SessionH
 Session = claims SessionH [refined UserId] fromToken
 
 public export
-StaffH : Heading
-StaffH = MkHeading (qti "Staff") [MkAttribute "role" TyText] Refl
+StaffH : RelHeading
+StaffH = MkRelHeading (qti "Staff") (MkHeading [MkAttribute (userNameLit "role") TyText] Refl)
 
 ||| The server's attested staff role, beside the token's subject: a request with no attestation holds no Staff tuple.
 export
@@ -156,12 +156,12 @@ Qti = schema [Featured, Item, Alignment, Prompt, TrigramPosting] [alignedItem, t
 -- The items aligned to one standard
 
 public export
-ByStandardH : Heading
-ByStandardH = MkHeading (qti "itemsByStandard.params") [MkAttribute "standard" (TyRefinement (qti "StandardId"))] Refl
+ByStandardH : RelHeading
+ByStandardH = MkRelHeading (qti "itemsByStandard.params") (MkHeading [MkAttribute (userNameLit "standard") (TyRefinement (qti "StandardId"))] Refl)
 
 public export
-ItemsH : Heading
-ItemsH = MkHeading (qti "itemsByStandard") [MkAttribute "id" (TyRefinement (qti "ItemId")), MkAttribute "title" TyText] Refl
+ItemsH : RelHeading
+ItemsH = MkRelHeading (qti "itemsByStandard") (MkHeading [MkAttribute (userNameLit "id") (TyRefinement (qti "ItemId")), MkAttribute (userNameLit "title") TyText] Refl)
 
 export
 itemsByStandard : Query (qti "itemsByStandard") ByStandardH ItemsH

@@ -66,7 +66,7 @@ attrsAt h ns = named [] ns
     named : List String -> List Nat -> Attrs
     named acc [] = attrs acc
     named acc (n :: rest) = case indexList n h.attributes of
-      Found a => named (attributeName a :: acc) rest
+      Found a => named (userNameText (attributeName a) :: acc) rest
       Missing => AllAttrs
 
 ||| Every attribute either set holds.
@@ -1276,7 +1276,7 @@ inputTerm (Join _ atoms _ proj _ _) (MkColIx pos _ prf) = case sourceOf (projAt 
   SourceParam p => Found (KeyParam p)
   SourceClaim c => Found (claimKey c)
   SourceCol r c => case atomAtRow atoms r of
-    AtomRows p hd => Found (KeyBatchField p (attributeName (colAttribute hd c)))
+    AtomRows p hd => Found (KeyBatchField p (userNameText (attributeName (colAttribute hd c))))
     AtomRel _ => Missing
     AtomLet _ _ => Missing
     AtomValues _ _ => Missing
@@ -1309,7 +1309,7 @@ keyTermAt rows c (MkColIx pos _ prf) = case assignedAt c.assignment pos prf of
   SourceParam p => Found (KeyParam p)
   SourceClaim cl => Found (claimKey cl)
   SourceCol r col => case rows of
-    BySplitRead n => Found (KeyFromRead n (attributeName (colAttribute c.inputHeading (onlyRowCol r col))))
+    BySplitRead n => Found (KeyFromRead n (userNameText (attributeName (colAttribute c.inputHeading (onlyRowCol r col)))))
     ByInput => inputTerm c.input (onlyRowCol r col)
   SourceOther => Missing
 

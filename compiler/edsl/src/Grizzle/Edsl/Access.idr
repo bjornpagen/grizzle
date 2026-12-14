@@ -113,7 +113,7 @@ principal _ cl reads updates releases hidden =
 ||| A policy's tuples: every tuple (`g.allTuples`), or those meeting a predicate over the tuple, its joins and the
 ||| claims (`g.tuplesWhere`).
 public export
-data PolicyTuples : (0 h : Heading) -> Type where
+data PolicyTuples : (0 h : RelHeading) -> Type where
   AllTuples : PolicyTuples h
   TuplesWhere : (Row (InPolicy h) h -> Expr (InPolicy h) TyBool) -> PolicyTuples h
 

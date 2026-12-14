@@ -31,7 +31,7 @@ import Grizzle.Edsl.Schema
 ||| What an atom, an antijoin or a semijoin reads in context `ctx`: tuples of heading `h`, the field types of its
 ||| attributes (a variable's), its description and what it uses (a call's arguments).
 public export
-record Source (0 ctx : Ctx) (0 h : Heading) where
+record Source (0 ctx : Ctx) (0 h : RelHeading) where
   constructor MkSource
   sourceTyped : Outcome (TypeSpecs (headingAttributes h))
   sourceDesc : DeclPath -> Sites -> Outcome SourceDesc
@@ -56,7 +56,7 @@ callRows f as =
 ||| A relation parameter of a program: its name and the field types of its heading (`g.relationParam({...})`,
 ||| `g.tuplesOf(R)`).
 public export
-record RelationParam (0 h : Heading) where
+record RelationParam (0 h : RelHeading) where
   constructor MkRelationParam
   paramQual : QualName
   paramTyped : Outcome (TypeSpecs (headingAttributes h))
@@ -72,7 +72,7 @@ paramSource p =
 
 ||| `relationParam DigestsH [sha256]`: a parameter that is a set of tuples of heading `h`, named by its heading.
 export
-relationParam : (h : Heading) -> TypeSpecs (headingAttributes h) -> RelationParam h
+relationParam : (h : RelHeading) -> TypeSpecs (headingAttributes h) -> RelationParam h
 relationParam h types =
   MkRelationParam (headingRelation h) (Done types) (\at => headingDescs at "the heading of a relation parameter" types)
     (typesUsed (specsTypes types))
@@ -87,7 +87,7 @@ self typed = MkSource (Done typed) (\_, _ => Done SourceSelf) neutral
 
 ||| An attribute of a source equated to a term.
 public export
-data Binding : (0 ctx : Ctx) -> (0 h : Heading) -> Type where
+data Binding : (0 ctx : Ctx) -> (0 h : RelHeading) -> Type where
   MkBindingOf : Col h n t -> Expr ctx t -> Binding ctx h
 
 export infix 6 .=
@@ -154,7 +154,7 @@ record RuleState where
 
 ||| The rule monad of a rule in scope `sc` whose program's parameters are heading `ps`.
 export
-data RuleM : (0 sc : Type) -> (0 ps : Heading) -> Type -> Type where
+data RuleM : (0 sc : Type) -> (0 ps : RelHeading) -> Type -> Type where
   MkRuleM : (RuleState -> (RuleState, a)) -> RuleM sc ps a
 
 runRuleM : RuleM sc ps a -> RuleState -> (RuleState, a)
@@ -175,7 +175,7 @@ Monad (RuleM sc ps) where
 
 ||| Logical variables over a source's attributes, one per attribute, of its types (`r.vars({ a: Alignment })`).
 public export
-data Vars : (0 sc : Type) -> (0 h : Heading) -> Type where
+data Vars : (0 sc : Type) -> (0 h : RelHeading) -> Type where
   MkVars : (index : Nat) -> Outcome (TypeSpecs (headingAttributes h)) -> Vars sc h
 
 ||| The term of an atom's attribute: an atom's index is its position in its rule, so it is in the description's safe
@@ -200,7 +200,7 @@ varLeaf (MkVars i typed) c =
 
 ||| `v a "item"`: the variable of `a`'s attribute `item` (`a.item`).
 export %macro
-v : {h : Heading} -> {0 sc : Type} -> {0 ps : Heading} -> {0 t : ScalarTy} -> Vars sc h -> String ->
+v : {h : RelHeading} -> {0 sc : Type} -> {0 ps : RelHeading} -> {0 t : ScalarTy} -> Vars sc h -> String ->
     Elab (Expr (InRule sc ps) t)
 v x n = do
   c <- colTerm h n
@@ -246,14 +246,14 @@ select e = let b = built e in MkRuleM (\(MkRuleState as sel n) => (MkRuleState a
 ||| A projected attribute's value: a term (a grouping term where the rule aggregates), the count of its group, or an
 ||| aggregate of a term.
 public export
-data HeadValue : (0 sc : Type) -> (0 ps : Heading) -> (0 t : ScalarTy) -> Type where
+data HeadValue : (0 sc : Type) -> (0 ps : RelHeading) -> (0 t : ScalarTy) -> Type where
   HeadOf : Expr (InRule sc ps) t -> HeadValue sc ps t
   CountOf : HeadValue sc ps t
   AggregateOf : AggregateFn -> Expr (InRule sc ps) argTy -> HeadValue sc ps t
 
 ||| A projected attribute: its name, which the output heading's attribute at its place must be, and its value.
 public export
-data Head : (0 sc : Type) -> (0 ps : Heading) -> String -> ScalarTy -> Type where
+data Head : (0 sc : Type) -> (0 ps : RelHeading) -> String -> ScalarTy -> Type where
   MkHead : (nm : String) -> HeadValue sc ps t -> Head sc ps nm t
 
 export infix 6 ~>
@@ -276,9 +276,9 @@ aggregateAs nm fn e = MkHead nm (AggregateOf fn e)
 namespace Projection
   ||| A rule's projection onto an output heading's attributes, one per attribute, in the heading's order.
   public export
-  data Projection : (0 sc : Type) -> (0 ps : Heading) -> List Attribute -> Type where
+  data Projection : (0 sc : Type) -> (0 ps : RelHeading) -> List Attribute -> Type where
     Nil : Projection sc ps []
-    (::) : Head sc ps nm t -> Projection sc ps as -> Projection sc ps (MkAttribute nm t :: as)
+    (::) : Head sc ps (userNameText nm) t -> Projection sc ps as -> Projection sc ps (MkAttribute nm t :: as)
 
 ||| A projected attribute's description pieces: its name, how its head is built, and what it uses.
 record Projected where
@@ -294,13 +294,16 @@ headPieces (AggregateOf fn e) = let b = built e in (\at, s => mapOutcome (HeadAg
 
 projectedOf : Projection sc ps as -> List Projected
 projectedOf [] = []
-projectedOf (MkHead nm hv :: rest) =
-  let (h, u) = headPieces hv in MkProjectedOf nm h u :: projectedOf rest
+projectedOf (hd :: rest) =
+  projectedOne hd :: projectedOf rest
+  where
+    projectedOne : Head sc ps n t -> Projected
+    projectedOne (MkHead nm hv) = let (h, u) = headPieces hv in MkProjectedOf nm h u
 
 ||| A finished rule of a program with parameters `ps` whose tuples have heading `outH`: its description, what it uses,
 ||| and its heading's field types.
 public export
-record Rule (0 ps : Heading) (0 outH : Heading) where
+record Rule (0 ps : RelHeading) (0 outH : RelHeading) where
   constructor MkRuleDecl
   ruleDesc : DeclPath -> Outcome RuleDesc
   ruleUses : Uses
@@ -311,11 +314,11 @@ record Rule (0 ps : Heading) (0 outH : Heading) where
 ||| The field types of a projection: each a variable's.
 projectedTypes : DeclPath -> Projection sc ps as -> Outcome (TypeSpecs as)
 projectedTypes _ [] = Done []
-projectedTypes at (MkHead nm hv :: rest) = lift2 (::) (typeOfHead hv) (projectedTypes at rest)
+projectedTypes at (hd :: rest) = lift2 (::) (typeOfHead hd) (projectedTypes at rest)
   where
-    typeOfHead : HeadValue sc ps t -> Outcome (FieldType t)
-    typeOfHead (HeadOf (MkVariable _ ft)) = ft
-    typeOfHead _ =
+    typeOfHead : Head sc ps n t -> Outcome (FieldType t)
+    typeOfHead (MkHead _ (HeadOf (MkVariable _ ft))) = ft
+    typeOfHead (MkHead nm _) =
       refuseAt at (NotImplemented ("the type of the computed attribute " ++ nm ++ " of a derived relation"))
 
 -- Each variable at its first atom binding, in atom order: the sites, and each atom's other bindings.
@@ -353,7 +356,7 @@ splitBindings sites i (bs :: rest) =
 ||| `outH`, in a scope of its own.
 export
 rule :
-  (outH : Heading) ->
+  (outH : RelHeading) ->
   ({0 sc : Type} -> Params (InRule sc ps) ps -> RuleM sc ps (Projection sc ps (headingAttributes outH))) ->
   Rule ps outH
 rule _ body =

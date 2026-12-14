@@ -283,7 +283,7 @@ intervalOf _ = NotInterval
 public export
 data RefinementCheck : ScalarTy -> Type where
   ValuesUnchecked : RefinementCheck base
-  ValuesChecked : {q : QualName} -> TupleCheck (valueHeading q base) -> IntervalShape -> RefinementCheck base
+  ValuesChecked : TupleCheck (valueHeading base) -> IntervalShape -> RefinementCheck base
 
 ||| A refinement type, resolved: its base, whether its `=` is value identity, its base's own text facts, and what it
 ||| admits of its base's values.
@@ -695,7 +695,7 @@ attributeAt : Column s r -> Attribute
 attributeAt (MkColumn r j) = atSlot (attributes (relEntry r).heading) j
 
 export
-columnName : Column s r -> String
+columnName : Column s r -> UserName
 columnName c = attributeName (attributeAt c)
 
 export
@@ -810,7 +810,7 @@ writtenColumns r = columnsFrom r (relEntry r).written
 ||| A relation's column by name.
 export
 column : (r : Decl s DeclRelation) -> String -> Lookup (Column s r)
-column r n = mapLookup (MkColumn r) (slotWhere (\a => attributeName a == n) (attributes (relEntry r).heading))
+column r n = mapLookup (MkColumn r) (slotWhere (\a => userNameText (attributeName a) == n) (attributes (relEntry r).heading))
 
 ||| A relation's entry by its qualified name.
 export
@@ -1802,6 +1802,13 @@ typeWithin rs f t =
       PatternsAtMost k => cast k <= m.value
       _ => False
 
+-- Attributes of names the checker refuses unless each is an author's name (Missing where one is not).
+attributesNamed : List (String, ScalarTy) -> Lookup (List Attribute)
+attributesNamed [] = Found []
+attributesNamed ((n, t) :: rest) = case (userName n, attributesNamed rest) of
+  (IsUserName u, Found as) => Found (MkAttribute u t :: as)
+  _ => Missing
+
 -- Attributes with their scalar types, in order; Missing where one's type does not resolve (refused at its node).
 typedAttrsWith : (TypeDesc -> Outcome ScalarTy) -> List AttributeDesc -> Lookup (List (String, ScalarTy))
 typedAttrsWith _ [] = Found []
@@ -1913,9 +1920,9 @@ checkResolver tn sums fns rels = MkTypeResolver scalar entry function constant
             Done ty => Found (MkFunctionSig args (ReturnsScalarTy ty))
             _ => Missing
           ReturnsRelation hd _ => case typedAttrs (neToList hd) of
-            Found as => case mkHeading (MkQualName x.lLayer n) (map (\(a, t) => MkAttribute a t) as) of
-              HeadingOk h => Found (MkFunctionSig args (ReturnsRows h))
-              AttributeTwice _ => Missing
+            Found as => case mapLookup mkHeading (attributesNamed as) of
+              Found (HeadingOk h) => Found (MkFunctionSig args (ReturnsRows h))
+              _ => Missing
             Missing => Missing
 
     -- a constant: a derived relation of a values body, its heading typed, its key the heading's slots, its tuples
@@ -1925,11 +1932,11 @@ checkResolver tn sums fns rels = MkTypeResolver scalar entry function constant
       Missing => Undeclared
       Found x => let q = MkQualName x.lLayer n.text in case x.lDesc.definition of
         DefinitionDerived _ _ (RelValues hd tuples) => case typedAttrs (neToList hd) of
-          Found as => case mkHeading q (map (\(a, t) => MkAttribute a t) as) of
-            HeadingOk h => case (slotsOf h (definedKey x.lDesc), rowsOf (attributes h) (map vectList tuples)) of
-              (Found ks, Found rows) => IsConstant (MkConstantEntry h ks rows)
+          Found as => case mapLookup mkHeading (attributesNamed as) of
+            Found (HeadingOk h) => case (slotsOf h (definedKey x.lDesc), rowsOf (attributes h) (map vectList tuples)) of
+              (Found ks, Found rows) => IsConstant (MkConstantEntry q h ks rows)
               _ => NotConstant q
-            AttributeTwice _ => NotConstant q
+            _ => NotConstant q
           Missing => NotConstant q
         _ => NotConstant q
       where
@@ -1958,13 +1965,13 @@ keysAt hd primary cs rel =
   where
     posOf : NonEmpty String -> Lookup (NonEmpty Nat)
     posOf (MkNonEmpty x xs) =
-      case (slotWhere (\a => attributeName a == x) (attributes hd), posOfList xs) of
+      case (slotWhere (\a => userNameText (attributeName a) == x) (attributes hd), posOfList xs) of
         (Found j, Found js) => Found (MkNonEmpty (finToNat j) js)
         _ => Missing
       where
         posOfList : List String -> Lookup (List Nat)
         posOfList [] = Found []
-        posOfList (y :: ys) = case (slotWhere (\a => attributeName a == y) (attributes hd), posOfList ys) of
+        posOfList (y :: ys) = case (slotWhere (\a => userNameText (attributeName a) == y) (attributes hd), posOfList ys) of
           (Found j, Found js) => Found (finToNat j :: js)
           _ => Missing
 
@@ -2139,7 +2146,7 @@ roleAt h _ rel hd st keys name t at owners WritingPosition =
   case owners of
     [] => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "writing"]) (PositionOwnership rel PositionUnowned)) [])
     (_ :: _ :: _) => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "writing"]) (PositionOwnership rel PositionOwnedTwice)) [])
-    [(orderAt, o)] => case slotWhere (\a => attributeName a == name) (attributes hd) of
+    [(orderAt, o)] => case slotWhere (\a => userNameText (attributeName a) == name) (attributes hd) of
       Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel)))
       Found j => case checkPosition rel hd keys (finToNat j) (at ++ [AtKey "writing"]) orderAt o of
         Declined rs => Refused rs
@@ -2163,18 +2170,22 @@ colsOf h n st (a :: as) f =
 
 -- A name's slot in a heading.
 slotOf : (hd : Heading) -> String -> Outcome (Fin (Arity hd))
-slotOf hd n = case slotWhere (\a => attributeName a == n) (attributes hd) of
+slotOf hd n = case slotWhere (\a => userNameText (attributeName a) == n) (attributes hd) of
   Found j => Done j
-  Missing => ice (Missed (LookupMember MAttribute (SubjectRelation hd.relation)))
+  Missing => ice (Missed (LookupMember MAttribute WholeInstallation))
 
 slotsOfNames : (hd : Heading) -> NonEmpty String -> Outcome (NonEmpty (Fin (Arity hd)))
 slotsOfNames hd (MkNonEmpty x xs) = andThen (slotOf hd x) (\j => mapOutcome (MkNonEmpty j) (outcomes (map (slotOf hd) xs)))
 
 
-headingFrom : QualName -> List Attribute -> Outcome Heading
-headingFrom q as = case mkHeading q as of
-  HeadingOk hd => Done hd
-  AttributeTwice _ => ice (TwoWhereOne TwiceAttribute (SubjectRelation q))
+-- A relation's heading from its attributes' names and types (every name an author's name: attributeRefusals refused
+-- the others before).
+headingFrom : QualName -> List (Name, ScalarTy) -> Outcome Heading
+headingFrom q as = case attributesNamed (map (\(n, t) => (n.text, t)) as) of
+  Missing => ice (Unadmitted (AdmittedName (SubjectRelation q)))
+  Found named => case mkHeading named of
+    HeadingOk hd => Done hd
+    AttributeTwice _ => ice (TwoWhereOne TwiceAttribute (SubjectRelation q))
 
 -- An outcome with refusals after its own.
 withRefusals : Outcome a -> List Refusal -> Outcome a
@@ -2205,8 +2216,8 @@ checkRelation h cx (MkLayered layer p r) =
       in closeWith (concatMap gathered typed <+> refusing keyOutside) $ case asUser src.installation.text of
            Missing => ice (Unadmitted (AdmittedName (SubjectNode (p ++ [AtKey "definition", AtKey "source", AtKey "installation"]))))
            Found inst => andThen (outcomes typed) (\tys =>
-             andThen (headingFrom rel (zipWith (\a, t => MkAttribute a.name.text t.ty) (neToList hd) tys)) (\hdg =>
-             andThen (colsOf h (Arity hdg) hdg (attributes hdg) (\at => case findFirst (\(a, _) => a.name.text == attributeName at) (zip (neToList hd) tys) of
+             andThen (headingFrom rel (zipWith (\a, t => (a.name, t.ty)) (neToList hd) tys)) (\hdg =>
+             andThen (colsOf h (Arity hdg) hdg (attributes hdg) (\at => case findFirst (\(a, _) => a.name.text == userNameText (attributeName at)) (zip (neToList hd) tys) of
                         Found (_, t) => Done (t, RReadFromPublisher)
                         Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel))))) (\cols =>
              andThen (inhabitedOf hdg) (\inh =>
@@ -2220,8 +2231,8 @@ checkRelation h cx (MkLayered layer p r) =
       in closeWith (concatMap gathered typed <+> refusing (verdictRefusals v)) $ case v of
              Declined e => Refused e
              Accepted dr => andThen (outcomes typed) (\tys =>
-               andThen (headingFrom rel (zipWith (\a, t => MkAttribute a.name.text t.ty) (neToList hd) tys)) (\hdg =>
-               andThen (colsOf h (Arity hdg) hdg (attributes hdg) (\at => case findFirst (\(a, _) => a.name.text == attributeName at) (zip (neToList hd) tys) of
+               andThen (headingFrom rel (zipWith (\a, t => (a.name, t.ty)) (neToList hd) tys)) (\hdg =>
+               andThen (colsOf h (Arity hdg) hdg (attributes hdg) (\at => case findFirst (\(a, _) => a.name.text == userNameText (attributeName at)) (zip (neToList hd) tys) of
                           Found (_, t) => Done (t, RMaintained)
                           Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel))))) (\cols =>
                andThen (inhabitedOf hdg) (\inh =>
@@ -2249,14 +2260,14 @@ checkRelation h cx (MkLayered layer p r) =
          GatheredIce i => Internal i
          Clear => andThen (outcomes typed) (\tys =>
              let pairs = zip (indexed as) tys in
-             andThen (headingFrom rel (map (\((_, a), t) => MkAttribute a.name.text t.ty) pairs)) (\hdg =>
+             andThen (headingFrom rel (map (\((_, a), t) => (a.name, t.ty)) pairs)) (\hdg =>
              andThen (headingFrom rel (concatMap (\((_, a), t) => case a.writing of
                                                    WritingComputed _ => []
-                                                   _ => [MkAttribute a.name.text t.ty]) pairs)) (\st =>
+                                                   _ => [(a.name, t.ty)]) pairs)) (\st =>
              case keysAt hdg key (map (.lDesc) layerConstraints) r.name.text of
                Missing => orIce (keyed.refusals ++ writings ++ groupRefusals) (Missed (LookupMember MKey (SubjectRelation rel)))
                Found ks =>
-                 let cols = colsOf h (Arity hdg) st (attributes hdg) (\at => case findFirst (\((_, a), _) => a.name.text == attributeName at) pairs of
+                 let cols = colsOf h (Arity hdg) st (attributes hdg) (\at => case findFirst (\((_, a), _) => a.name.text == userNameText (attributeName at)) pairs of
                               Found ((j, a), t) =>
                                 if null writings
                                   then mapOutcome (\role => (t, role))
@@ -2276,7 +2287,7 @@ checkRelation h cx (MkLayered layer p r) =
     inhabitedOf : (hd : Heading) -> Outcome (NonEmpty (Fin (Arity hd)))
     inhabitedOf hd = case slotsOf (attributes hd) of
       (x :: xs) => Done (MkNonEmpty x xs)
-      [] => ice (WasEmpty (EmptyOf MAttribute) (SubjectRelation hd.relation))
+      [] => ice (WasEmpty (EmptyOf MAttribute) (SubjectRelation (MkQualName layer r.name.text)))
 
     -- A lock group's slot and the key columns that lead with its key (lockGroupRefusals decided they do).
     groupLead : (hd : Heading) -> NonEmpty (Fin (Arity hd)) -> Name -> Outcome (Fin h.counts.nLockGroups, NonEmpty (Fin (Arity hd)))
@@ -2287,7 +2298,7 @@ checkRelation h cx (MkLayered layer p r) =
         Found l => andThen (finOf h.counts.nLockGroups d.dSlot) (\slot =>
           case take (neLength l.lDesc.key) (neToList primary) of
             (x :: xs) => Done (slot, MkNonEmpty x xs)
-            [] => ice (WasEmpty (EmptyOf MGroupKey) (SubjectRelation hd.relation)))
+            [] => ice (WasEmpty (EmptyOf MGroupKey) (SubjectRelation (MkQualName layer r.name.text))))
 
     definitionOf : (hd : Heading) -> NonEmpty (Fin (Arity hd)) -> WriteModeDesc -> Outcome (RawDefinition h.counts (Arity hd))
     definitionOf _ _ (WriteInsertOnly ClockOwnRows) = Done (RInsertOnly ROwnRows)
@@ -2720,16 +2731,19 @@ constraintEntries : (h : Header) -> TypeResolver -> (rels : Vect h.counts.nRelat
                  -> Declarations -> List (DecidedAt h) -> List (NativeAt h rels) -> Outcome (List (ConstraintEntry h rels us))
 constraintEntries h res rels us ds decided natives = outcomes (map one decided)
   where
+    relQ : Fin h.counts.nRelations -> QualName
+    relQ ri = (index ri (h.names DeclRelation)).namedName
+
     one : DecidedAt h -> Outcome (ConstraintEntry h rels us)
     one x = case x.decided of
       DKey r _ => andThen (relationSlot h ds r) (\ri =>
         case slotWhere (\(kd, _) => kd.decl == x.slot) (index ri rels).declared of
           Found ki => Done (MkConstraintEntry (RKey ri ki) x.disclosure)
-          Missing => ice (Missed (LookupMember MKey (SubjectRelation (index ri rels).heading.relation))))
+          Missing => ice (Missed (LookupMember MKey (SubjectRelation (index ri (h.names DeclRelation)).namedName))))
       DOverlapKey r _ _ => andThen (relationSlot h ds r) (\ri =>
         case slotWhere (\k => k.decl == x.slot) (index ri rels).overlapKeys of
           Found ki => Done (MkConstraintEntry (ROverlapKey ri ki) x.disclosure)
-          Missing => ice (Missed (LookupMember MOverlapKey (SubjectRelation (index ri rels).heading.relation))))
+          Missing => ice (Missed (LookupMember MOverlapKey (SubjectRelation (index ri (h.names DeclRelation)).namedName))))
       DNative _ _ _ _ => case findFirst (\n => n.constraint == x.slot) natives of
         Found n => Done (MkConstraintEntry (RInclusion (nativeRaw rels us n)) x.disclosure)
         Missing => ice (Missed (LookupMember MInclusion WholeInstallation))
@@ -2737,7 +2751,7 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
         Done (MkConstraintEntry (RInclusion (RSetWise ci pi sw)) x.disclosure)))
       DTuple r c at pr => andThen (relationSlot h ds r) (\ri =>
         mapOutcome (\t => MkConstraintEntry (RTuple ri t) x.disclosure)
-          (typeRowPredicate res (MkTermFaults (\a => UnknownAttribute (index ri rels).heading.relation a NoNearest) (TupleNotRowLocal c))
+          (typeRowPredicate res (MkTermFaults (\a => UnknownAttribute (relQ ri) a NoNearest) (TupleNotRowLocal c)) (relQ ri)
              (index ri rels).heading (MkDeclPath DeclConstraint c) at (MkNonEmpty pr [])))
       DDenseSequence r a => andThen (relationSlot h ds r.name) (\ri =>
         mapOutcome (\c => MkConstraintEntry (RDenseSequence ri c) x.disclosure) (slotOf (index ri rels).heading a.text))
@@ -2896,7 +2910,7 @@ publicationOf h rels ds layers root (MkLayered l p pub) =
     slotsOf (S m) = FZ :: map FS (slotsOf m)
 
     named : List Name -> Attribute -> Bool
-    named ns a = any (\n => n.text == a.attributeName) ns
+    named ns a = any (\n => n.text == userNameText a.attributeName) ns
 
     slotsIn : (hd : Heading) -> List Name -> List (Fin (Arity hd))
     slotsIn hd ns = filter (\j => named ns (atSlot (attributes hd) j)) (slotsOf (Arity hd))

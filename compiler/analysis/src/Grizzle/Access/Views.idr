@@ -102,7 +102,7 @@ claimEqs sel = concatMap one (conjuncts sel)
 public export
 record ClaimBinding where
   constructor MkClaimBinding
-  attribute : String
+  attribute : UserName
   ty : ScalarTy
   claim : ClaimSpec
 

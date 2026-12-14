@@ -50,7 +50,7 @@ rowsJson rows = case rowsView rows of
   Restricted _ e hs => JObject [("kind", str "where"), ("predicate", encodeExpr e), ("claims", setJson (map (str . claimMember . heldSpec) hs))]
 
 columnsJson : List (Column s r) -> Json
-columnsJson cs = setJson (map (str . columnName) cs)
+columnsJson cs = setJson (map (str . userNameText . columnName) cs)
 
 ruleJson : PolicyRule s p r op -> List (String, Json)
 ruleJson (ReadRule cs u) = [("op", str "read"), ("columns", columnsJson (neToList cs)), ("rows", rowsJson u)]

@@ -50,7 +50,7 @@ faultsOf : (relation : QualName) -> (heading : Heading) -> (column : String) -> 
 faultsOf relation heading column = MkTermFaults unknown (ComputedNotRowLocal relation column)
   where
     unknown : String -> RefusalKind
-    unknown a = if elem a (map attributeName (attributes heading))
+    unknown a = if elem a (map (userNameText . attributeName) (attributes heading))
                   then ComputedNotRowLocal relation column (ReadsComputed a)
                   else UnknownAttribute relation a NoNearest
 
@@ -81,7 +81,7 @@ export
 checkComputed : TypeResolver -> (relation : QualName) -> (heading : Heading) -> (stored : Heading) -> (column : String)
              -> (t : ScalarTy) -> (at : JsonPath) -> ExprDesc -> Outcome (RowTerm stored t)
 checkComputed resolver relation heading stored column t at term =
-  andThen (typeRowTerm resolver (faultsOf relation heading column) stored t at term) (\(e ** local) => admitTyped at e local)
+  andThen (typeRowTerm resolver (faultsOf relation heading column) relation stored t at term) (\(e ** local) => admitTyped at e local)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Functions of the typed term
@@ -125,7 +125,7 @@ mutual
 
 -- The names of a heading's columns at positions.
 namesAt : Heading -> List Nat -> List String
-namesAt h ps = concatMap (\p => case indexList p (attributes h) of { Found a => [attributeName a]; Missing => [] }) ps
+namesAt h ps = concatMap (\p => case indexList p (attributes h) of { Found a => [userNameText (attributeName a)]; Missing => [] }) ps
 
 ||| The columns a computed term reads, each once, in reading order: its generated column's inputs (a write of any of
 ||| them recomputes it).

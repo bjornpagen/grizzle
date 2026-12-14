@@ -4,7 +4,7 @@
 ||| (`Grizzle.Desc.Ast`), built in `Outcome` and refused at the declaration, so an Idris schema and its TypeScript
 ||| counterpart describe one installation with one text.
 |||
-||| A relation's heading is a named `public export` constant (`ItemH : Heading`) whose qualified name is the layer that
+||| A relation's heading is a named `public export` constant (`ItemH : RelHeading`) whose qualified name is the layer that
 ||| lists it and the relation's name: the layer's list takes only its own relations, so a relation listed by another
 ||| layer does not type-check. A member other than a relation (a constraint, lock group, function, claims record) is
 ||| indexed by the layer listing it, which its signature states.
@@ -177,7 +177,7 @@ sumOf s = FSum s
 ||| How the database writes an attribute of type `t` of heading `h`: given by the caller (a field type), the
 ||| transaction-time timestamp, computed from the tuple, or a position.
 public export
-data AttrSpec : (0 h : Heading) -> (0 t : ScalarTy) -> Type where
+data AttrSpec : (0 h : RelHeading) -> (0 t : ScalarTy) -> Type where
   Given : FieldType t -> AttrSpec h t
   ||| The transaction-time timestamp: the commit time of the update program that writes the tuple.
   TransactionTime : AttrSpec h TyTimestamp
@@ -190,7 +190,7 @@ data AttrSpec : (0 h : Heading) -> (0 t : ScalarTy) -> Type where
 namespace AttrSpecs
   ||| The specs of a heading's attributes, one per attribute, in the heading's order: `[userId, Str.bytes 200]`.
   public export
-  data AttrSpecs : (0 h : Heading) -> List Attribute -> Type where
+  data AttrSpecs : (0 h : RelHeading) -> List Attribute -> Type where
     Nil : AttrSpecs h []
     SpecCons : AttrSpec h t -> AttrSpecs h as -> AttrSpecs h (MkAttribute nm t :: as)
 
@@ -233,7 +233,7 @@ typedOfAttrs (SpecCons s rest) = specType s :: typedOfAttrs rest
 
 ||| A relation of write mode `m` and heading `h` (its layer `h`'s): its attributes' types, and its declaration.
 public export
-record Relation (0 m : WriteMode) (0 h : Heading) where
+record Relation (0 m : WriteMode) (0 h : RelHeading) where
   constructor MkRelationDecl
   relationTyped : Outcome (TypeSpecs (headingAttributes h))
   ||| A base relation's attributes as the description states them, with how each is written (none for a derived
@@ -254,18 +254,18 @@ relationName r = nameOf (declAt (relationDecl r)) "a relation" (name (relationQu
 
 ||| A key's columns: at least one, distinct.
 public export
-KeyOf : Heading -> List String -> Type
+KeyOf : RelHeading -> List String -> Type
 KeyOf h names = Row (InTuple h) h -> Cols h names
 
 ||| The relation's path.
 public export
-relationPath : Heading -> DeclPath
+relationPath : RelHeading -> DeclPath
 relationPath h = MkDeclPath DeclRelation (headingRelation h)
 
 baseAttributes : DeclPath -> {as : List Attribute} -> AttrSpecs h as -> List (Outcome BaseAttributeDesc)
 baseAttributes _ [] = []
 baseAttributes at {as = MkAttribute nm _ :: _} (SpecCons s rest) =
-  lift3 MkBaseAttribute (nameOf at "an attribute" nm) (typeDesc at (specType s)) (writingDesc at s)
+  lift3 MkBaseAttribute (nameOf at "an attribute" (userNameText nm)) (typeDesc at (specType s)) (writingDesc at s)
     :: baseAttributes at rest
 
 attrSpecsTypes : AttrSpecs h as -> List TypeDecl
@@ -278,7 +278,7 @@ attributesNE at [] = refuseAt at (NothingGiven "the attributes of a relation")
 attributesNE _ (x :: xs) = gatherNE id (MkNonEmpty x xs)
 
 baseRelation :
-  (h : Heading) -> Outcome WriteModeDesc -> AttrSpecs h (headingAttributes h) -> KeyOf h (k :: ks) ->
+  (h : RelHeading) -> Outcome WriteModeDesc -> AttrSpecs h (headingAttributes h) -> KeyOf h (k :: ks) ->
   List TypeDecl -> Relation m h
 baseRelation h wm specs key extra =
   let at = relationPath h
@@ -306,14 +306,14 @@ record LockGroup (0 q : QualName) where
 ||| `relation ItemH [itemId, Str.bytes 200, userId] (\r => [col r "id"])`: insert-only, on its own clock (`g.relation`).
 public export
 relation :
-  (h : Heading) -> AttrSpecs h (headingAttributes h) -> KeyOf h (k :: ks) -> {auto 0 _ : Distinct (k :: ks)} ->
+  (h : RelHeading) -> AttrSpecs h (headingAttributes h) -> KeyOf h (k :: ks) -> {auto 0 _ : Distinct (k :: ks)} ->
   Relation InsertOnly h
 relation h specs key = baseRelation h (Done (WriteInsertOnly ClockOwnRows)) specs key []
 
 ||| An insert-only relation on its lock group's clock: its key leads with the group's key (`g.relationUnder`).
 public export
 relationUnder :
-  LockGroup gq -> (h : Heading) -> AttrSpecs h (headingAttributes h) -> KeyOf h (k :: ks) ->
+  LockGroup gq -> (h : RelHeading) -> AttrSpecs h (headingAttributes h) -> KeyOf h (k :: ks) ->
   {auto 0 _ : Distinct (k :: ks)} -> Relation InsertOnly h
 relationUnder g h specs key =
   baseRelation h (mapOutcome (WriteInsertOnly . ClockUnderGroup) (groupName g)) specs key []
@@ -321,7 +321,7 @@ relationUnder g h specs key =
 ||| A relation mutable within its lock group, whose key its key leads with (`g.mutable`).
 public export
 mutable :
-  LockGroup gq -> (h : Heading) -> AttrSpecs h (headingAttributes h) -> KeyOf h (k :: ks) ->
+  LockGroup gq -> (h : RelHeading) -> AttrSpecs h (headingAttributes h) -> KeyOf h (k :: ks) ->
   {auto 0 _ : Distinct (k :: ks)} -> Relation Mutable h
 mutable g h specs key = baseRelation h (mapOutcome WriteMutable (groupName g)) specs key []
 
@@ -347,7 +347,7 @@ tupleTypes (v :: rest) = literalTypes v ++ tupleTypes rest
 ||| `lockGroup BuyerKeyH [buyerId] anyFirstInsert keyed RetentionKept` (`g.lockGroup`): its key a heading's typed
 ||| attributes, in order.
 public export
-lockGroup : {q : QualName} -> (keyH : Heading) -> TypeSpecs (headingAttributes keyH) -> FirstInsert -> Locking -> RetentionDesc -> LockGroup q
+lockGroup : {q : QualName} -> (keyH : RelHeading) -> TypeSpecs (headingAttributes keyH) -> FirstInsert -> Locking -> RetentionDesc -> LockGroup q
 lockGroup _ key fi lk rt =
   let at = pathOf DeclLockGroup q
       n = nameOf at "a lock group" (name q) in
@@ -418,7 +418,7 @@ headingDescs at what types =
 ||| tuples, ground facts (`g.constant`).
 public export
 constant :
-  (h : Heading) -> TypeSpecs (headingAttributes h) -> KeyOf h (k :: ks) -> {auto 0 _ : Distinct (k :: ks)} ->
+  (h : RelHeading) -> TypeSpecs (headingAttributes h) -> KeyOf h (k :: ks) -> {auto 0 _ : Distinct (k :: ks)} ->
   List (Tuple (headingAttributes h)) -> Relation Derived h
 constant h types key tuples =
   let at = relationPath h in
@@ -439,7 +439,7 @@ constant h types key tuples =
 
 ||| What a function returns, as its type states it: a scalar of one type, or tuples of a heading.
 public export
-data FnShape = OneOf ScalarTy | TuplesOf Heading
+data FnShape = OneOf ScalarTy | TuplesOf RelHeading
 
 ||| The field types of what a function returns.
 public export
@@ -450,7 +450,7 @@ data FnTyped : FnShape -> Type where
 ||| A function the author writes in SQL or PL/pgSQL, its arguments heading `args`, returning `r` (`g.fn`,
 ||| `g.relationFn`): a member of layer `sn`.
 public export
-record Fn (0 q : QualName) (0 args : Heading) (0 r : FnShape) where
+record Fn (0 q : QualName) (0 args : RelHeading) (0 r : FnShape) where
   constructor MkFnDecl
   fnName : Outcome Name
   ||| Its parameters' names, in its heading's order.
@@ -459,7 +459,7 @@ record Fn (0 q : QualName) (0 args : Heading) (0 r : FnShape) where
   fnDecl : Declared
 
 fnOf :
-  {q : QualName} -> {argsH : Heading} -> TypeSpecs (headingAttributes argsH) -> FnTyped r ->
+  {q : QualName} -> {argsH : RelHeading} -> TypeSpecs (headingAttributes argsH) -> FnTyped r ->
   (DeclPath -> Outcome FnReturnsDesc) -> List TypeDecl -> Language -> Volatility -> String -> Fn q argsH r
 fnOf argTypes typedR returns retTypes lang vol body =
   let at = pathOf DeclFunction q
@@ -473,7 +473,7 @@ fnOf argTypes typedR returns retTypes lang vol body =
 ||| `fn ScoreArgsH [int4] int4 sql immutable "select ..."`: a function returning one value (`g.fn`).
 public export
 fn :
-  {q : QualName} -> (argsH : Heading) -> TypeSpecs (headingAttributes argsH) -> FieldType t ->
+  {q : QualName} -> (argsH : RelHeading) -> TypeSpecs (headingAttributes argsH) -> FieldType t ->
   Language -> Volatility -> (body : String) -> Fn q argsH (OneOf t)
 fn argsH args ret lang vol body =
   fnOf args (ScalarResult ret) (\at => mapOutcome ReturnsScalar (typeDesc at ret)) (typeDecls ret) lang vol body
@@ -482,7 +482,7 @@ fn argsH args ret lang vol body =
 ||| function returning tuples of `h`, at most `rows` (at least 1) per call (`g.relationFn`).
 public export
 relationFn :
-  {q : QualName} -> (argsH : Heading) -> TypeSpecs (headingAttributes argsH) -> (h : Heading) ->
+  {q : QualName} -> (argsH : RelHeading) -> TypeSpecs (headingAttributes argsH) -> (h : RelHeading) ->
   TypeSpecs (headingAttributes h) -> (rows : Nat) -> Language -> Volatility -> (body : String) -> Fn q argsH (TuplesOf h)
 relationFn argsH args h ret rows lang vol body =
   fnOf args (TuplesResult ret)
@@ -553,7 +553,7 @@ claimsSourceDesc _ Attested = Done SourceAttested
 ||| A claims record of layer `sn` and heading `ch`: the attributes a principal's verified token (or the server's
 ||| attestation) gives, one tuple.
 public export
-record Claims (0 sn : SchemaName) (0 ch : Heading) where
+record Claims (0 sn : SchemaName) (0 ch : RelHeading) where
   constructor MkClaimsDecl
   claimsName : Outcome Name
   claimsDecl : Declared
@@ -561,7 +561,7 @@ record Claims (0 sn : SchemaName) (0 ch : Heading) where
 ||| `claims SessionH [refined UserId] fromToken` (`g.claims("Session", { sub: UserId }, g.fromToken)`), its name the
 ||| heading's.
 public export
-claims : {sn : SchemaName} -> (ch : Heading) -> TypeSpecs (headingAttributes ch) -> ClaimsSource -> Claims sn ch
+claims : {sn : SchemaName} -> (ch : RelHeading) -> TypeSpecs (headingAttributes ch) -> ClaimsSource -> Claims sn ch
 claims ch types source =
   let s = name (headingRelation ch)
       at = pathOf DeclClaims (MkQualName sn s)
@@ -614,7 +614,7 @@ namespace Relations
   public export
   data Relations : (0 sn : SchemaName) -> Type where
     Nil : Relations sn
-    (::) : {0 h : Heading} -> Relation m h -> Relations (headingLayer h) -> Relations (headingLayer h)
+    (::) : {0 h : RelHeading} -> Relation m h -> Relations (headingLayer h) -> Relations (headingLayer h)
 
 namespace Statements
   ||| A layer's statements, each a member of the layer: `[alignedItem, trigrams, Session]`.

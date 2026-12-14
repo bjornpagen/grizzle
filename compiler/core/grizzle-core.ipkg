@@ -19,6 +19,8 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Ice
         , Grizzle.Refusal
         , Grizzle.Refusal.Format
+        , Grizzle.UserName
+        , Grizzle.UserName.Literal
         , Grizzle.Types
         , Grizzle.TypeSpelling
         , Grizzle.Desc.Ast

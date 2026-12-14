@@ -76,7 +76,7 @@ data ColLookup : Heading -> Type where
   ColFound : (tp : ScalarTy) -> ColIx h tp -> ColLookup h
   ColMissing : ColLookup h
 
-fieldPosOf : String -> List Attribute -> Nat -> Lookup Nat
+fieldPosOf : UserName -> List Attribute -> Nat -> Lookup Nat
 fieldPosOf _ [] _ = Missing
 fieldPosOf target (f :: fs) n = if attributeName f == target then Found n else fieldPosOf target fs (S n)
 
@@ -89,10 +89,17 @@ lookupColAt h pos with (fieldTyAt (attributes h) pos) proof p
 
 ||| The field of a heading by its name (names are unique within a heading, so the first match is the one).
 export
-lookupColNamed : (h : Heading) -> String -> ColLookup h
+lookupColNamed : (h : Heading) -> UserName -> ColLookup h
 lookupColNamed h nm = case fieldPosOf nm (attributes h) Z of
   Found pos => lookupColAt h pos
   Missing => ColMissing
+
+||| The field of a heading by its name as the description spells it: a text that is no author's name names none.
+export
+lookupNamed : (h : Heading) -> String -> ColLookup h
+lookupNamed h s = case userName s of
+  IsUserName u => lookupColNamed h u
+  NotUserName _ _ => ColMissing
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Free-row masks

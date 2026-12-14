@@ -19,10 +19,10 @@ item = MkQualName (MkSchemaName "qti") "Item"
 
 -- The relation the publisher offers, and the projections a reader may request of it.
 offered : Heading
-offered = MkHeading item [MkAttribute "id" TyInt4, MkAttribute "issued" TyDate, MkAttribute "label" TyText] Refl
+offered = MkHeading [MkAttribute (userNameLit "id") TyInt4, MkAttribute (userNameLit "issued") TyDate, MkAttribute (userNameLit "label") TyText] Refl
 
 narrow : Heading
-narrow = MkHeading item [MkAttribute "id" TyInt4, MkAttribute "label" TyText] Refl
+narrow = MkHeading [MkAttribute (userNameLit "id") TyInt4, MkAttribute (userNameLit "label") TyText] Refl
 
 -- One projection: the consumer, the principal, the definition digest, the heading and the keys.
 record Shape where

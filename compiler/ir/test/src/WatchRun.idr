@@ -1,5 +1,6 @@
 module WatchRun
 
+import Grizzle.UserName.Literal
 import Grizzle.PgAxiom
 import Data.List
 import Data.Nat
@@ -83,14 +84,14 @@ bindingText (ToClaim c f) = "claim " ++ c ++ "." ++ f
 scanText : Scan s -> String
 scanText (MkScan r Whole) = (declName r).name ++ " whole"
 scanText (MkScan r (Bound bs)) =
-  (declName r).name ++ " by " ++ joinBy ", " (map (\(c, b) => columnName c ++ " = " ++ bindingText b) (neToList bs))
+  (declName r).name ++ " by " ++ joinBy ", " (map (\(c, b) => userNameText (columnName c) ++ " = " ++ bindingText b) (neToList bs))
 
 footprintText : Footprint s -> String
 footprintText ClosedRowsOnly = "closed rows only"
 footprintText (Scans ss) = joinBy "; " (map scanText (neToList ss))
 
 changeText : ChangeRelation s -> String
-changeText (MkChangeRelation r cs) = (declName r).name ++ "(" ++ joinBy ", " (map columnName cs) ++ ")"
+changeText (MkChangeRelation r cs) = (declName r).name ++ "(" ++ joinBy ", " (map (userNameText . columnName) cs) ++ ")"
 
 -- The functions the description declares, by name, with their volatility.
 volatilityOf : CompileInput -> FunctionVolatility
@@ -118,7 +119,7 @@ watched pg q text = case decodeInputBytes (bytesFromUtf8 text) of
 
 -- A read of one row projecting the transaction time as `now`.
 nowHeading : Heading
-nowHeading = MkHeading (MkQualName (MkSchemaName "Web") "nowRead") [MkAttribute "now" TyTimestamp] Refl
+nowHeading = MkHeading [MkAttribute (userNameLit "now") TyTimestamp] Refl
 
 nowRead : ReadIR
 nowRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") "nowRead")) [] One []
@@ -178,7 +179,7 @@ withCopies =
 
 -- A read of the rows echo(t) returns for a parameter t, on the e2e fixture declaring echo at the given volatility.
 echo : Heading
-echo = MkHeading (MkQualName (MkSchemaName "Web") "echoRead") [MkAttribute "t" TyText] Refl
+echo = MkHeading [MkAttribute (userNameLit "t") TyText] Refl
 
 echoRead : ReadIR
 echoRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") "echoRead")) [] Many []

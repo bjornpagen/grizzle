@@ -2,6 +2,7 @@
 ||| schema small enough to read; each fails if the rule it states is dropped.
 module IndexTest
 
+import Grizzle.UserName.Literal
 import Data.List
 import System
 import Grizzle.Base.Prelude
@@ -83,10 +84,10 @@ relDeps = MkDependencies
   []
 
 HeadItem : Heading
-HeadItem = MkHeading item [MkAttribute "id" TyInt8, MkAttribute "sku" TyText, MkAttribute "title" TyText] Refl
+HeadItem = MkHeading [MkAttribute (userNameLit "id") TyInt8, MkAttribute (userNameLit "sku") TyText, MkAttribute (userNameLit "title") TyText] Refl
 
 HeadTag : Heading
-HeadTag = MkHeading tag [MkAttribute "item" TyInt8, MkAttribute "tid" TyInt8] Refl
+HeadTag = MkHeading [MkAttribute (userNameLit "item") TyInt8, MkAttribute (userNameLit "tid") TyInt8] Refl
 
 RefItem : RelRef HeadItem
 RefItem = MkRelRef item HeadItem (MkNonEmpty (MkNonEmpty 0 []) [MkNonEmpty 1 []])

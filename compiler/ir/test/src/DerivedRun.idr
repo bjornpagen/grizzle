@@ -2,6 +2,7 @@
 ||| by fewer attributes is refused (no proof over its body yet), as is a body that is not a flat set.
 module DerivedRun
 
+import Grizzle.UserName.Literal
 import Grizzle.PgAxiom
 import Data.List
 import Grizzle.Base.Prelude

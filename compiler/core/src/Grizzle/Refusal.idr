@@ -430,19 +430,6 @@ data FlowRefusal : Type where
   StemsMeet : (flow : Name) -> (other : Name) -> FlowRefusal
   BadPrecondition : (root : Name) -> (fault : PreconditionFault) -> FlowRefusal
 
-||| Why a text is not an author's name under the one naming rule, [A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)* of at most 63
-||| bytes.
-public export
-data NameFault : Type where
-  NameEmpty : NameFault
-  NameNotLetterFirst : Char -> NameFault
-  ||| A character that is neither an ASCII letter, a digit nor `_`.
-  NameBadChar : Char -> NameFault
-  ||| An underscore last, or two in a row.
-  NameUnderscoreMisplaced : NameFault
-  ||| More bytes than PostgreSQL keeps of a name.
-  NameTooManyBytes : Nat -> NameFault
-
 ||| PostgreSQL 19's system columns: names every table holds, which no attribute of a stored relation may take.
 public export
 data PgSystemColumn = SysTableoid | SysXmin | SysCmin | SysXmax | SysCmax | SysCtid

@@ -44,10 +44,10 @@ item : QualName
 item = MkQualName (MkSchemaName "qti") "Item"
 
 wide : Heading
-wide = MkHeading item [MkAttribute "id" TyInt4, MkAttribute "label" TyText] Refl
+wide = MkHeading [MkAttribute (userNameLit "id") TyInt4, MkAttribute (userNameLit "label") TyText] Refl
 
 narrow : Heading
-narrow = MkHeading item [MkAttribute "id" TyInt4] Refl
+narrow = MkHeading [MkAttribute (userNameLit "id") TyInt4] Refl
 
 -- The publisher offers `h` to the reader's principal; the reader requires `h`.
 offer : RootName -> UserName -> Heading -> PublishedRelation
@@ -188,8 +188,8 @@ overlapMatrix pg q a m who =
     projection : RootName -> Bool -> Bool -> PublishedRelation
     projection r withTitle policy =
       Publish r who (sha256Utf8 (show policy))
-        (MkRelRef revision (if withTitle then MkHeading revision [MkAttribute "revision" TyInt4, MkAttribute "title" TyText] Refl
-                                         else MkHeading revision [MkAttribute "revision" TyInt4] Refl) (neSingleton (neSingleton 0)))
+        (MkRelRef revision (if withTitle then MkHeading [MkAttribute (userNameLit "revision") TyInt4, MkAttribute (userNameLit "title") TyText] Refl
+                                         else MkHeading [MkAttribute (userNameLit "revision") TyInt4] Refl) (neSingleton (neSingleton 0)))
 
     service : RootName -> String -> InstallationContract
     service r label = singleContract (MkMember (identText (spell (LoginRole r who))) (sha256Utf8 label))

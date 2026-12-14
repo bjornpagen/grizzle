@@ -169,23 +169,23 @@ joinAll = foldl joinReading nothingRead
 ||| A binding's condition as the refusal names it.
 export
 bindingText : ClaimBinding -> String
-bindingText b = b.attribute ++ " = " ++ claimsText b.claim ++ "." ++ fieldText b.claim
+bindingText b = userNameText b.attribute ++ " = " ++ claimsText b.claim ++ "." ++ fieldText b.claim
 
 ||| Whether a selection states the binding of the atom at row `i` (heading `hd`): the column is named by the
 ||| occurrence's own heading, so the binding and the occurrence agree by attribute name, never by a position.
 statesBinding : List Attribute -> List ClaimEq -> Nat -> ClaimBinding -> Bool
-statesBinding hd eqs i b = any (\q => andB (q.eqRow == i) (andB (nameAt q.eqCol == Found b.attribute)
+statesBinding hd eqs i b = any (\q => andB (q.eqRow == i) (andB (nameAt q.eqCol == Found (userNameText b.attribute))
                                     (andB (q.eqClaim == b.claim) (q.eqTy == b.ty)))) eqs
   where
     nameAt : Nat -> Lookup String
-    nameAt n = mapLookup attributeName (indexList n hd)
+    nameAt n = mapLookup (userNameText . attributeName) (indexList n hd)
 
 namesAt : List Attribute -> List Nat -> List String
 namesAt as ps = go Z as
   where
     go : Nat -> List Attribute -> List String
     go _ [] = []
-    go n (a :: rest) = if elem n ps then attributeName a :: go (S n) rest else go (S n) rest
+    go n (a :: rest) = if elem n ps then userNameText (attributeName a) :: go (S n) rest else go (S n) rest
 
 ||| One occurrence of a catalogue relation at row `i` of its region, against the principal's Read grant.
 occurrence : Site -> (QualName -> ReadGrant) -> List ClaimEq -> List (Nat, Nat) -> Nat -> QualName -> Heading -> Outcome Reading
@@ -199,7 +199,7 @@ occurrence s v eqs used i q hd =
     ReadGranted vcols rows =>
       let (visible, missingConds, bound) = case rows of
             EveryRow => (vcols, the (List String) [], the (List QualName) [])
-            ClaimBound bs => (vcols ++ map (.attribute) (neToList bs),
+            ClaimBound bs => (vcols ++ map (userNameText . (.attribute)) (neToList bs),
                               map bindingText (filter (not . statesBinding (attributes hd) eqs i) (neToList bs)), [q])
           missingCols = missingFrom cols visible
           reading = Done (MkReading (singletonMap q cols) bound AllLeakproof OrdersDecided) in
@@ -402,7 +402,7 @@ newRowPins (MkChange _ th _ _ input guards asg) =
 
     go : (fs : List Attribute) -> Assignment ctx fs -> List Pin
     go [] AssignNil = []
-    go (f :: fs) (AssignFrom e rest) = pinsOf (attributeName f) e ++ go fs rest
+    go (f :: fs) (AssignFrom e rest) = pinsOf (userNameText (attributeName f)) e ++ go fs rest
     go (_ :: fs) (AssignFilled rest) = go fs rest
     go (_ :: fs) (AssignStamped _ rest) = go fs rest
     go (_ :: fs) (AssignChecked _ rest) = go fs rest
@@ -413,4 +413,4 @@ newRowPins (MkChange _ th _ _ input guards asg) =
 ||| the type each was compared at adds nothing: a pin at the claim's refinement holds a binding at its base).
 export
 pinned : List Pin -> ClaimBinding -> Bool
-pinned ps b = any (\p => andB (p.pinAttribute == b.attribute) (p.pinClaim == b.claim)) ps
+pinned ps b = any (\p => andB (p.pinAttribute == userNameText b.attribute) (p.pinClaim == b.claim)) ps

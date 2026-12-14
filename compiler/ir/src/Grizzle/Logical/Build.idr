@@ -120,7 +120,7 @@ buildPolicy p =
         Restricted w e hs => mapOutcome RowsWhere
           (buildRowPred (withClaims (heldTermClaims p.principal hs) (declEnv s RowRule (declName p.principal).schema w)) h e)
       names : NonEmpty (Column s p.relation) -> List String
-      names cs = map columnName (neToList cs)
+      names cs = map (userNameText . columnName) (neToList cs)
       armOf : PolicyRule s p.principal p.relation o -> Outcome (PolicyArm h)
       armOf (ReadRule cs u) = mapOutcome (ReadArm (names cs)) (rows u)
       armOf (InsertRule c) = mapOutcome InsertArm (rows c)
@@ -177,7 +177,7 @@ positioningOf r = case concatMap one (neToList (columns r)) of
     specOf _ = []
     one : Column s r -> List (Column s r, PositionSpec s r)
     one c = map (\spec => (c, spec)) (specOf (columnRole c))
-    orderNames : PositionOrder s r -> List String
+    orderNames : PositionOrder s r -> List UserName
     orderNames Unordered = []
     orderNames (OrderedBy c) = [columnName c]
 
@@ -188,7 +188,7 @@ buildRelation : {s : CheckedSchema} -> Decl s DeclRelation -> Outcome (List (Rel
 buildRelation r = case definition r of
   DerivedBody d =>
     let env = declEnv s (DerivedRule NotRecursive) (declName r).schema (Check.Catalogue.declAt r) in
-    andThen (buildRelExpr (under env [AtKey "definition", AtKey "body"]) [] [] (Declared (heading r)) d.body) (\sh =>
+    andThen (buildRelExpr (under env [AtKey "definition", AtKey "body"]) [] [] (Declared (declName r) (heading r)) d.body) (\sh =>
       andThen (flatRel sh) (\o => case atHeading (heading r) o of
         Found rel => Done [MkRelationIR r (Intensional rel) []]
         Missing => ice (Mistyping (TwoHeadings (SubjectRelation (declName r))))))
@@ -223,14 +223,14 @@ record InclusionSidesIR where
 
 -- One side's rows: its admitted selection's conjuncts typed by Logical.Typing over one row of `h` at the selection's
 -- own node, each refusal at its leaf, the conjunction's RowLocal proof decided once.
-buildSideRows : CheckedSchema -> DeclPath -> (h : Heading) -> SideFilter -> Outcome (SideRowsIR h)
-buildSideRows _ _ _ EveryRowOf = Done EveryRowIR
-buildSideRows cat c h (Filtered sel _) =
+buildSideRows : CheckedSchema -> DeclPath -> (rel : QualName) -> (h : Heading) -> SideFilter -> Outcome (SideRowsIR h)
+buildSideRows _ _ _ _ EveryRowOf = Done EveryRowIR
+buildSideRows cat c rel h (Filtered sel _) =
   mapOutcome SelectedIR
-    (typeRowPredicate (typeResolver cat) faults h c sel.at (neMap rowTerm sel.conjuncts))
+    (typeRowPredicate (typeResolver cat) faults rel h c sel.at (neMap rowTerm sel.conjuncts))
   where
     faults : TermFaults
-    faults = MkTermFaults (\a => UnknownAttribute (relation h) a NoNearest) (TupleNotRowLocal c.declName)
+    faults = MkTermFaults (\a => UnknownAttribute rel a NoNearest) (TupleNotRowLocal c.declName)
 
 -- Every set-wise inclusion's typed sides, by its constraint's path: both sides typed, every refusal of either kept.
 buildInclusionSides : CheckedSchema -> List SetWiseInclusion -> Outcome (TotalMap DeclPath InclusionSidesIR)
@@ -240,7 +240,7 @@ buildInclusionSides cat incs = mapOutcome mapFromList (gatherAll one incs)
     one i = case (lookupDecl cat DeclRelation i.child.name, lookupDecl cat DeclRelation i.parent.name) of
       (Found ce, Found pe) =>
         mapOutcome (\(cr, pr) => (i.path, MkInclusionSidesIR (heading ce) cr (heading pe) pr))
-          (both (buildSideRows cat i.path (heading ce) i.childRows) (buildSideRows cat i.path (heading pe) i.parentRows))
+          (both (buildSideRows cat i.path i.child (heading ce) i.childRows) (buildSideRows cat i.path i.parent (heading pe) i.parentRows))
       (Missing, _) => ice (Missed (LookupDecl (MkDeclPath DeclRelation i.child)))
       (Found _, Missing) => ice (Missed (LookupDecl (MkDeclPath DeclRelation i.parent)))
 
@@ -425,14 +425,12 @@ baseRender cat names sums =
   let rels = declarations cat DeclRelation
       relNames = map (\r => (declName r).name) rels
       fns = declarations cat DeclFunction
-      layers = nub (map (\r => schemaText (declName r).schema) rels ++ map (\f => schemaText (declName f).schema) fns)
-      attrNames = nub (concatMap (\r => map attributeName (attributes (heading r))) rels) in
+      layers = nub (map (\r => schemaText (declName r).schema) rels ++ map (\f => schemaText (declName f).schema) fns) in
   andThen (nameMap UserRelation relNames) (\tables =>
     andThen (nameMap UserSchema layers) (\schemas =>
-      andThen (nameMap UserColumn attrNames) (\attrs =>
-        andThen (nameMap UserFunction (map (\f => (declName f).name) fns)) (\fnIdents =>
-          Done (MkCatalogRender names (table schemas tables) (\a => lookupMapOr (missingName a) a attrs)
-            (call schemas fnIdents) (sumRender sums) (\n => spell (Alias (cast n))))))))
+      andThen (nameMap UserFunction (map (\f => (declName f).name) fns)) (\fnIdents =>
+        Done (MkCatalogRender names (table schemas tables) (\a => spell (UserColumn a))
+          (call schemas fnIdents) (sumRender sums) (\n => spell (Alias (cast n)))))))
   where
     sumRender : Sums c -> SumRender
     sumRender (NoSums _) = NoSumRender
@@ -469,8 +467,8 @@ nk : Nat -> String
 nk n = show n ++ ";"
 
 headingKey : Heading -> String
-headingKey h = fastConcat (tk (qualNameKey (relation h)) :: nk (length (attributes h))
-  :: concatMap (\a => [tk (attributeName a), tk (spellingText (spellTy (attributeTy a)))]) (attributes h))
+headingKey h = fastConcat (nk (length (attributes h))
+  :: concatMap (\a => [tk (userNameText (attributeName a)), tk (spellingText (spellTy (attributeTy a)))]) (attributes h))
 
 atomKey : Atom renv cenv h -> List String
 atomKey (AtomRel (MkRelRef q hd _)) = ["R", tk (qualNameKey q), tk (headingKey hd)]

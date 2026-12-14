@@ -33,25 +33,25 @@ qn n = MkQualName (MkSchemaName "t") n
 
 public export
 keyF : Attribute
-keyF = MkAttribute "k" TyInt8
+keyF = MkAttribute (userNameLit "k") TyInt8
 
 public export
 flagF : Attribute
-flagF = MkAttribute "flag" TyBool
+flagF = MkAttribute (userNameLit "flag") TyBool
 
 public export
 HeadT : Heading
-HeadT = MkHeading (qn "t") [flagF, keyF] Refl
+HeadT = MkHeading [flagF, keyF] Refl
 
 ||| The heading of t grouped by k with one aggregate m.
 public export
 HeadG : Heading
-HeadG = MkHeading (qn "g") [MkAttribute "k" TyInt8, MkAttribute "m" TyInt8] Refl
+HeadG = MkHeading [MkAttribute (userNameLit "k") TyInt8, MkAttribute (userNameLit "m") TyInt8] Refl
 
 ||| The heading of t grouped by k with its mean m (a mean of int8 is a numeric).
 public export
 HeadM : Heading
-HeadM = MkHeading (qn "g") [MkAttribute "k" TyInt8, MkAttribute "m" (TyNumeric NumericAny)] Refl
+HeadM = MkHeading [MkAttribute (userNameLit "k") TyInt8, MkAttribute (userNameLit "m") (TyNumeric NumericAny)] Refl
 
 public export
 RefT : RelRef HeadT
@@ -76,8 +76,8 @@ regionT : List (Expr (HeadT :: cenv) TyBool) -> SetOrBag -> Rel renv cenv HeadT
 regionT sel sb = mkJoin HeadT (AtomsSnoc AtomsNil (AtomRel RefT)) sel idT sb
 
 ||| A region of no atom under the left row t (a right side that reads only the left row).
-rowTest : List (Expr (HeadT :: cenv) TyBool) -> Rel renv (HeadT :: cenv) (MkHeading (qn "test") [] Refl)
-rowTest sel = mkJoin (MkHeading (qn "test") [] Refl) AtomsNil sel ProjNil SetHead
+rowTest : List (Expr (HeadT :: cenv) TyBool) -> Rel renv (HeadT :: cenv) (MkHeading [] Refl)
+rowTest sel = mkJoin (MkHeading [] Refl) AtomsNil sel ProjNil SetHead
 
 selectionOf : Rel renv cenv h -> Nat
 selectionOf (Join _ _ sel _ _ _) = length sel

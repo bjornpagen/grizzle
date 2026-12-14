@@ -236,8 +236,8 @@ refinementQual layer name = andThen (user layer) (\l => mapOutcome (\u => spellI
 predicateChecks : {s : CheckedSchema} -> CatalogRender -> (d : Decl s DeclRefinement) -> Outcome (List (String, CheckPred))
 predicateChecks render d = case refinementCheck d of
   ValuesUnchecked => Done []
-  ValuesChecked {q} tc _ => mapOutcome (\e => [("predicate", PredCheck e)])
-                            (tupleCheckSqlOver render (valueHeading q (refinementBaseTy d)) (const EDomainValue) tc)
+  ValuesChecked tc _ => mapOutcome (\e => [("predicate", PredCheck e)])
+                            (tupleCheckSqlOver render (valueHeading (refinementBaseTy d)) (const EDomainValue) tc)
 
 -- A refinement's checks: its base's, then its predicate's.
 refinementResolved : {s : CheckedSchema} -> CatalogRender -> Decl s DeclRefinement -> Outcome Resolved
@@ -344,7 +344,7 @@ filling _ _ c ReadFromPublisher = ice (Unproduced ShapeImportedColumn (SubjectDe
 columnOf : {s : CheckedSchema} -> {r : Decl s DeclRelation} -> Codebook -> CatalogRender -> UserName -> (c : Column s r) -> Outcome TableColumn
 columnOf cb render t c =
   let p = declAt r ++ [AtKey "definition", AtKey "attributes"] in
-  andThen (userAt p (columnName c)) (\cu => andThen (resolve {s} cb render p (columnType c) (columnFacts c)) (\res =>
+  andThen (Done (columnName c)) (\cu => andThen (resolve {s} cb render p (columnType c) (columnFacts c)) (\res =>
     let col = spell (UserColumn cu)
         nn  = notNullIdent t cu in
     andThen (traverseO (\(tag, pr) => mapOutcome (\g => ColumnCheck (columnCheckIdent t cu g) col res.origin pr) (user tag)) res.checks) (\cks =>
@@ -357,7 +357,7 @@ pairsShape (x :: xs) act with ((neLength (MkNonEmpty x xs) <= 32)) proof p
   _ | False = ice (Unadmitted (AdmittedWidth MInclusion WholeInstallation))
 
 columnIdents : NonEmpty (Column s r) -> Outcome (List SqlIdent)
-columnIdents cs = traverseO (\c => mapOutcome (spell . UserColumn) (user (columnName c))) (neToList cs)
+columnIdents cs = traverseO (\c => mapOutcome (spell . UserColumn) (Done (columnName c))) (neToList cs)
 
 -- A UNIQUE constraint beside the primary key (the catalogue's relationUniques: a declared key needing its own index,
 -- or a target a foreign key references).
@@ -382,8 +382,8 @@ foreignKeysOf t tq (NativeInclusion i) = case nativeEnforcement i of
   AtCommit => Done []
   Immediate _ =>
     let parent = declName (nativeParent i) in
-    andThen (traverseO (\pr => andThen (user (columnName pr.childColumn)) (\cu =>
-               mapOutcome (\pu => (spell (UserColumn cu), spell (UserColumn pu))) (user (columnName pr.parentColumn))))
+    andThen (traverseO (\pr => andThen (Done (columnName pr.childColumn)) (\cu =>
+               mapOutcome (\pu => (spell (UserColumn cu), spell (UserColumn pu))) (Done (columnName pr.parentColumn))))
                (neToList (nativePairs i))) (\ps =>
     andThen (user (schemaText parent.schema)) (\psch => andThen (user parent.name) (\pn =>
     andThen (user (declName (nativePath i)).name) (\kn =>
@@ -404,7 +404,7 @@ constraintsOf tc r t tq =
     overlapConstraint : OverlapKeyEntry s r -> Outcome TableConstraint
     overlapConstraint k =
       andThen (columnIdents k.equal) (\cs =>
-      andThen (mapOutcome (spell . UserColumn) (user (columnName k.period))) (\p =>
+      andThen (mapOutcome (spell . UserColumn) (Done (columnName k.period))) (\p =>
       andThen (temporalShape cs p) (\shape =>
       mapOutcome (\n => UniqueKey n shape) (overlapKeyIdent r k))))
 
@@ -442,7 +442,7 @@ indexColumns cs (MkIndex q positions _) =
   let names = case lookupDecl cs DeclRelation q.name of
                 Found r => map attributeName (attributes (heading r))
                 Missing => [] in
-  traverseO (\i => case indexList (cast i) names of { Found n => user n; Missing => ice (PastItsEnd MColumn (SubjectRelation q)) }) (neToList positions)
+  traverseO (\i => case indexList (cast i) names of { Found n => Done n; Missing => ice (PastItsEnd MColumn (SubjectRelation q)) }) (neToList positions)
 
 ||| An index's name as CREATE INDEX spells it, the one plan advice names: a planned index's, or a key's index (its
 ||| primary key or UNIQUE constraint's, which PostgreSQL names its index after).

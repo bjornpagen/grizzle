@@ -4,6 +4,7 @@
 ||| `a = 'v'` pins a to v, and only it does.
 module SideRun
 
+import Grizzle.UserName.Literal
 import Grizzle.PgAxiom
 import Data.List
 import Grizzle.Base.Prelude
@@ -136,7 +137,7 @@ rowQ : QualName
 rowQ = MkQualName (MkSchemaName "T") "Row"
 
 rowHeading : Lookup Heading
-rowHeading = case mkHeading rowQ [MkAttribute "a" TyInt8, MkAttribute "b" TyText] of
+rowHeading = case mkHeading [MkAttribute (userNameLit "a") TyInt8, MkAttribute (userNameLit "b") TyText] of
   HeadingOk h => Found h
   _ => Missing
 
@@ -161,19 +162,19 @@ oneRefusal _ = Missing
 
 rowTermAt : ExprDesc -> Lookup (JsonPath, RefusalKind)
 rowTermAt x = case rowHeading of
-  Found h => oneRefusal (typeRowTerm scalarsOnly rowFaults h TyInt8 root x)
+  Found h => oneRefusal (typeRowTerm scalarsOnly rowFaults rowQ h TyInt8 root x)
   Missing => Missing
 
 rowTermDone : ExprDesc -> Bool
 rowTermDone x = case rowHeading of
-  Found h => case typeRowTerm scalarsOnly rowFaults h TyInt8 root x of
+  Found h => case typeRowTerm scalarsOnly rowFaults rowQ h TyInt8 root x of
     Done _ => True
     _ => False
   Missing => False
 
 predicateAt : NonEmpty ExprDesc -> Lookup (JsonPath, RefusalKind)
 predicateAt xs = case rowHeading of
-  Found h => oneRefusal (typeRowPredicate scalarsOnly rowFaults h (MkDeclPath DeclConstraint rowQ) root xs)
+  Found h => oneRefusal (typeRowPredicate scalarsOnly rowFaults rowQ h (MkDeclPath DeclConstraint rowQ) root xs)
   Missing => Missing
 
 isUnknown : String -> Lookup (JsonPath, RefusalKind) -> JsonPath -> Bool
@@ -210,7 +211,7 @@ typingChecks =
   , ("a rule term on a row is refused even when the row's environment carries atoms (OnRow decides, never atoms)",
       case rowHeading of
         Found h => isForeign (\w => case w of { ReadsRuleTerm => True; _ => False })
-                     (oneRefusal (typeTerm ({ atoms := BindingRow 0 [h] } (MkTermEnv (OnRow rowQ) scalarsOnly rowFaults "T" NoAtoms Missing (Found 0) Missing emptyMap emptyMap root))
+                     (oneRefusal (typeTerm ({ atoms := BindingRow 0 [(rowQ, h)] } (MkTermEnv (OnRow rowQ) scalarsOnly rowFaults "T" NoAtoms Missing (Found 0) Missing emptyMap emptyMap root))
                                    [h] TyInt8 (ExprAttribute (safeNat 0) a)))
                      root
         Missing => False)
@@ -221,7 +222,7 @@ typingChecks =
         (root ++ [AtIndex 1, AtKey "right"]))
   , ("negative control: a row predicate of two row-local conjuncts is admitted",
       case rowHeading of
-        Found h => case typeRowPredicate scalarsOnly rowFaults h (MkDeclPath DeclConstraint rowQ) root
+        Found h => case typeRowPredicate scalarsOnly rowFaults rowQ h (MkDeclPath DeclConstraint rowQ) root
                           (MkNonEmpty (ExprCompare CompareEq fa fa) [ExprCompare CompareLt fa fa]) of
           Done _ => True
           _ => False
@@ -308,7 +309,7 @@ sideChecks = do
           (case (logicalOf pg) [inclusion (MkName "ParentWhere" Refl) (side child [pid] []) (side parent [key] [isTrue flag, eqText kind a])] of
              Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ParentWhere")) of
                Found sides => case (sides.childRows, sides.parentRows) of
-                 (EveryRowIR, SelectedIR _) => (relation sides.parentHeading).name == "Parent" && (relation sides.childHeading).name == "Child"
+                 (EveryRowIR, SelectedIR _) => True
                  _ => False
                Missing => False
              _ => False)

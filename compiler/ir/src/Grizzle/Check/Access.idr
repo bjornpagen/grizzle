@@ -168,7 +168,7 @@ callerColumnsOf r at (MkNonEmpty c cs) =
     one : (Nat, Column s r) -> Outcome (CallerColumn s r)
     one (j, col) = case asCallerColumn col of
       Found cc => Done cc
-      Missing => Refused (neSingleton (refuseAt (at ++ [AtIndex j]) (AttributeNotCallerWritten (declName r) (columnName col))))
+      Missing => Refused (neSingleton (refuseAt (at ++ [AtIndex j]) (AttributeNotCallerWritten (declName r) (userNameText (columnName col)))))
 
 -- A rule's condition over r's row and the claims p holds: each claim leaf resolved to a HeldClaim of p (Check.Claims),
 -- one not declared, not held or lacking its field refused at its node.

@@ -63,8 +63,8 @@ user s = case userName s of
 ||| the name the write function raises 23514 under where the given value is not the computed one (Plan.Statement's
 ||| InputCheck). The table holds no such object: the column is GENERATED, so no row can store another value.
 export
-computedCheckIdent : QualName -> String -> Outcome SqlIdent
-computedCheckIdent t c = andThen (user t.name) (\tn => andThen (user c) (\cn => mapOutcome (columnCheckIdent tn cn) (user "derived")))
+computedCheckIdent : QualName -> UserName -> Outcome SqlIdent
+computedCheckIdent t c = andThen (user t.name) (\tn => mapOutcome (columnCheckIdent tn c) (user "derived"))
 
 ||| A relation's primary key constraint's name.
 export
@@ -83,7 +83,7 @@ export
 overlapKeyIdent : {0 s : CheckedSchema} -> (r : Decl s DeclRelation) -> OverlapKeyEntry s r -> Outcome SqlIdent
 overlapKeyIdent r k =
   andThen (user (declName r).name) (\t =>
-  andThen (traverseUser (map columnName (neToList k.equal ++ [k.period]))) (\cs =>
+  andThen (Done (map columnName (neToList k.equal ++ [k.period]))) (\cs =>
   Done (spell (Derived ExclusionName (OnUser t cs)))))
   where
     traverseUser : List String -> Outcome (List UserName)
