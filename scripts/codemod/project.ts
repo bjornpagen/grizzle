@@ -4,22 +4,20 @@
  * rewritten. A v1 read or write was named by its workload's key, never by its binding; Next names each program at its
  * declaration, so the declaration takes the key its one workload entry gives it.
  *
- * Imports resolve as Node resolves them from the importing module (package names, `#` imports, relative paths).
+ * The modules are read once, by syntax.ts, for the index and the rewrite alike. Imports resolve as Node resolves them from the importing module (package names, `#` imports, relative paths).
  */
 
-import { readFileSync } from "node:fs"
-import { createRequire } from "node:module"
-import { parseSync } from "oxc-parser"
+import { resolveImport } from "#scripts/codemod/resolve.ts"
 import {
 	type AstNode,
 	child,
 	childList,
 	childrenOf,
 	identName,
-	isNode,
 	memberName,
 	stringValue
 } from "#scripts/codemod/rewrite.ts"
+import type { ModuleTree } from "#scripts/codemod/syntax.ts"
 
 /** What a binding holds: a read (live, as v1's reads are unless answered), a read answered once, a write, or a relation. */
 export type Kind = "read" | "answeredRead" | "write" | "relation"
@@ -48,29 +46,17 @@ interface Module {
 	readonly loginWorkloads: ReadonlyArray<string>
 }
 
-const moduleOf = (file: string): Module | undefined => {
-	const source = readFileSync(file, "utf8")
-	const parsed = parseSync(file, source, { lang: file.endsWith(".tsx") ? "tsx" : "ts" })
-	const program: unknown = parsed.program
-	if (!isNode(program)) {
-		return undefined
-	}
+const moduleOf = (file: string, program: AstNode): Module => {
 	const ns = new Set<string>()
 	const imports = new Map<string, { readonly from: string; readonly name: string }>()
 	const bindings = new Map<string, AstNode>()
-	const resolve = createRequire(file)
 	for (const decl of childList(program, "body")) {
 		if (decl.type === "ImportDeclaration") {
 			const from = stringValue(child(decl, "source"))
 			if (from === undefined) {
 				continue
 			}
-			let resolved: string | undefined
-			try {
-				resolved = resolve.resolve(from)
-			} catch {
-				resolved = undefined
-			}
+			const resolved = resolveImport(from, file)
 			for (const s of childList(decl, "specifiers")) {
 				const local = identName(child(s, "local"))
 				if (
@@ -168,12 +154,11 @@ const chainHead = (n: AstNode): AstNode => {
 }
 
 /** Reads the modules, then answers for each binding. */
-export const projectOf = (files: ReadonlyArray<string>): Project => {
+export const projectOf = (trees: ReadonlyArray<ModuleTree>): Project => {
 	const modules = new Map<string, Module>()
-	for (const f of files) {
-		const m = moduleOf(f)
-		if (m !== undefined) {
-			modules.set(f, m)
+	for (const t of trees) {
+		if (t.tree !== undefined) {
+			modules.set(t.file, moduleOf(t.file, t.tree))
 		}
 	}
 	/** Where a local name of a module is declared: the module and the binding, through its imports. */

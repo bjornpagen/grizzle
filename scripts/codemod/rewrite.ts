@@ -35,8 +35,8 @@
  * disclosure is `g.hidden`, the engine-proved form, as no v1 refusal disclosed a tuple its caller could not read.
  */
 
-import MagicString from "magic-string"
-import { parseSync } from "oxc-parser"
+import { regex } from "arkregex"
+import { editsOf } from "#scripts/codemod/edits.ts"
 import type { Project } from "#scripts/codemod/project.ts"
 
 /** A construct the codemod left as a gap: what it is, the Next feature it waits on, and where it stood. */
@@ -104,14 +104,19 @@ export const memberName = (n: AstNode | undefined): string | undefined =>
 const isFunction = (n: AstNode | undefined): n is AstNode =>
 	n !== undefined && (n.type === "ArrowFunctionExpression" || n.type === "FunctionExpression")
 
-const IDENTIFIER = /^[A-Za-z_$][\w$]*$/u
+const IDENTIFIER = regex("^[A-Za-z_$][\\w$]*$", "u")
+const NON_IDENTIFIER = regex("[^\\w$]", "gu")
+const NON_WORD_RUN = regex("[^\\w]+", "gu")
+const EDGE_UNDERSCORES = regex("^_+|_+$", "gu")
+const FIRST_CHARACTER = regex("^.", "u")
+const LEADING_COMMA = regex("^\\s*,\\s*", "u")
 
 /** A record key as written: bare where it is an identifier, quoted otherwise. */
 const keyText = (k: string): string => (IDENTIFIER.test(k) ? k : JSON.stringify(k))
 
 /** A gap's identifier: the construct and the feature, as identifier characters. */
 const gapName = (construct: string, awaits: string): string =>
-	`__v1_${construct.replaceAll(/[^\w$]/gu, "_")}__awaits_${awaits.replaceAll(/[^\w$]/gu, "_")}`
+	`__v1_${construct.replaceAll(NON_IDENTIFIER, "_")}__awaits_${awaits.replaceAll(NON_IDENTIFIER, "_")}`
 
 /**
  * The Next feature each v1 construct without a mechanical translation waits on, by the construct's v1 path (`g.` and
@@ -323,20 +328,15 @@ interface QueryCtx {
 
 const PARAMS_CANDIDATES = ["p", "params", "$p", "$params"] as const
 
-/** Rewrites one module. `surface` answers whether Next's API holds a path. */
+/** Rewrites one module, read as syntax.ts lays it out. `surface` answers whether Next's API holds a path. */
 export const rewrite = (
 	file: string,
 	source: string,
+	program: AstNode,
 	surface: Surface,
 	project: Project
 ): Rewritten => {
-	const parsed = parseSync(file, source, { lang: file.endsWith(".tsx") ? "tsx" : "ts" })
-	const program: unknown = parsed.program
-	if (!isNode(program) || parsed.errors.length > 0) {
-		return { code: source, gaps: [], changed: false }
-	}
-	const ms = new MagicString(source)
-	const comments: ReadonlyArray<{ readonly start: number; readonly end: number }> = parsed.comments
+	const ms = editsOf(source)
 	const gaps: Array<Gap> = []
 	const parents = new Map<AstNode, AstNode>()
 	const index = (n: AstNode): void => {
@@ -612,7 +612,7 @@ export const rewrite = (
 	const orderTerm = (
 		n: AstNode | undefined
 	): { readonly attribute: string; readonly direction: string } | undefined => {
-		if (n === undefined || n.type !== "ArrayExpression") {
+		if (n?.type !== "ArrayExpression") {
 			return undefined
 		}
 		const [a, d, ...rest] = childList(n, "elements")
@@ -835,20 +835,19 @@ export const rewrite = (
 		if (name !== undefined) {
 			return [name]
 		}
-		switch (p.type) {
-			case "ObjectPattern":
-				return childList(p, "properties").flatMap((q) =>
-					patternNames(q.type === "RestElement" ? child(q, "argument") : child(q, "value"))
-				)
-			case "ArrayPattern":
-				return childList(p, "elements").flatMap(patternNames)
-			case "AssignmentPattern":
-				return patternNames(child(p, "left"))
-			case "RestElement":
-				return patternNames(child(p, "argument"))
-			default:
-				return []
+		if (p.type === "ObjectPattern") {
+			return childList(p, "properties").flatMap((q) =>
+				patternNames(q.type === "RestElement" ? child(q, "argument") : child(q, "value"))
+			)
 		}
+		if (p.type === "ArrayPattern") {
+			return childList(p, "elements").flatMap(patternNames)
+		}
+		return p.type === "AssignmentPattern"
+			? patternNames(child(p, "left"))
+			: p.type === "RestElement"
+				? patternNames(child(p, "argument"))
+				: []
 	}
 	/** Whether a scope declares `id` itself (a parameter, or a declaration among its statements), but for `except`. */
 	const declares = (scope: AstNode, id: string, except: AstNode): boolean => {
@@ -1073,7 +1072,7 @@ export const rewrite = (
 							id,
 							call,
 							statement: statementOf(n),
-							keys: k.flatMap((a) => (a === undefined ? [] : [a])),
+							keys: k,
 							types: new Map(fields)
 						})
 					}
@@ -1107,7 +1106,7 @@ export const rewrite = (
 				const [u, ...more] = matching
 				if (target !== undefined && u !== undefined && more.length === 0) {
 					if (u.group === undefined) {
-						let g0 = `${u.name.replaceAll(/[^\w$]/gu, "_")}LockGroup`
+						let g0 = `${u.name.replaceAll(NON_IDENTIFIER, "_")}LockGroup`
 						while (taken.has(g0)) {
 							g0 = `${g0}_`
 						}
@@ -1291,8 +1290,9 @@ export const rewrite = (
 				visit(first, undefined)
 				const form = tuplesForm(second)
 				if (form === "caller") {
-					const param = (identName(first) ?? memberName(first) ?? "rows").replace(/^./u, (c) =>
-						c.toLowerCase()
+					const param = (identName(first) ?? memberName(first) ?? "rows").replace(
+						FIRST_CHARACTER,
+						(c) => c.toLowerCase()
 					)
 					const typeText = `${G}.tuplesOf(${slice(first)})`
 					const had = ctx.params.get(param)
@@ -1346,7 +1346,7 @@ export const rewrite = (
 				? ")"
 				: `, /* v1: ${source
 						.slice(first.end, last.end)
-						.replace(/^\s*,\s*/u, "")
+						.replace(LEADING_COMMA, "")
 						.replaceAll("*/", "*\\/")} */)`
 		)
 	}
@@ -1387,7 +1387,7 @@ export const rewrite = (
 
 	/** The relation a side reads, by its text, and its attributes, to name a constraint. */
 	const sideName = (side: AstNode | undefined): string | undefined => {
-		if (side === undefined || side.type !== "CallExpression") {
+		if (side?.type !== "CallExpression") {
 			return undefined
 		}
 		const [of, ...written] = childList(side, "arguments")
@@ -1405,8 +1405,8 @@ export const rewrite = (
 			return stringValue(t) ?? (shifted === undefined ? original(t) : `pred_${shifted}`)
 		})
 		return `${relation}_${attributes.join("_")}`
-			.replaceAll(/[^\w]+/gu, "_")
-			.replaceAll(/^_+|_+$/gu, "")
+			.replaceAll(NON_WORD_RUN, "_")
+			.replaceAll(EDGE_UNDERSCORES, "")
 	}
 
 	/** The names given in this module, so a derived constraint name is used once. */
@@ -1532,7 +1532,7 @@ export const rewrite = (
 			(args[1]?.type === "ObjectExpression" || args[1]?.type === "Identifier")
 		) {
 			const [role, record] = args
-			if (role !== undefined && record !== undefined) {
+			if (role !== undefined) {
 				const awaits = awaitsOf("g.workload")
 				gaps.push({ construct: "g.workload", awaits, line: lineOf(call.start) })
 				ms.overwrite(
@@ -1582,7 +1582,7 @@ export const rewrite = (
 				ms.overwrite(
 					call.start,
 					call.end,
-					`${G}.${group === undefined ? "relation" : "mutable"}(${group === undefined ? "" : `${group}, `}${slice(name)}, ${G}.withComputed(${slice(stored)}, ${slice(extra)}), (r) => [${attributes.map((a) => `r.${a ?? ""}`).join(", ")}])`
+					`${G}.${group === undefined ? "relation" : "mutable"}(${group === undefined ? "" : `${group}, `}${slice(name)}, ${G}.withComputed(${slice(stored)}, ${slice(extra)}), (r) => [${attributes.map((a) => `r.${a}`).join(", ")}])`
 				)
 				return true
 			}
@@ -1749,7 +1749,7 @@ export const rewrite = (
 				const guardText =
 					guardPath === "Num.within"
 						? `${G}.between(${subjectText}, ${bounds.map(slice).join(", ")})`
-						: `${G}.${GUARDS.get(guardPath?.slice(4) ?? "") ?? ""}(${subjectText}, 0n)`
+						: `${G}.${GUARDS.get(guardPath.slice(4)) ?? ""}(${subjectText}, 0n)`
 				const refsOf = (n: AstNode): void => {
 					if (identName(n) === p0 && isReference(n)) {
 						ms.overwrite(n.start, n.end, `(${subjectText})`)
@@ -1778,7 +1778,7 @@ export const rewrite = (
 		) {
 			const [type, value] = args
 			const typePath = gPath(type)?.join(".") ?? ""
-			const raw = Reflect.get(value, "value")
+			const raw: unknown = Reflect.get(value, "value")
 			if (
 				value.type === "Literal" &&
 				["range", "vector", "search"].every((k) => !typePath.startsWith(k)) &&
@@ -2148,11 +2148,12 @@ export const rewrite = (
 			childList(declaration, "declarations").length === 1 &&
 			exported?.type !== "ExportNamedDeclaration"
 		) {
-			const doc = comments.findLast(
-				(c) => c.end <= declaration.start && source.slice(c.end, declaration.start).trim() === ""
-			)
+			const doc: unknown = Reflect.get(declaration, "docStart")
 			const end = source.startsWith("\n", declaration.end) ? declaration.end + 1 : declaration.end
-			ms.remove(doc?.start ?? declaration.start, source.startsWith("\n", end) ? end + 1 : end)
+			ms.remove(
+				typeof doc === "number" ? doc : declaration.start,
+				source.startsWith("\n", end) ? end + 1 : end
+			)
 		} else if (init !== undefined) {
 			gap(init, "g.param")
 		}

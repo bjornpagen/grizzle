@@ -63,8 +63,6 @@
 		"@types/node": "catalog:",
 		"@types/pg": "catalog:",
 		"fallow": "catalog:",
-		"magic-string": "catalog:",
-		"oxc-parser": "catalog:",
 		"oxfmt": "catalog:",
 		"oxlint": "catalog:",
 		"pg": "catalog:",

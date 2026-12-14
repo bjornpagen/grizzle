@@ -1,58 +1,75 @@
 /**
- * The v1-to-Next codemod (scripts/codemod/rewrite.ts) over small modules written against grizzle v1: each rewrites to
- * the module its fixture states, byte for byte. A fixture without gaps is `<case>.next.ts`, a module of the repository
- * the type checker checks against Next's API (packages/schema), so the rewrite of each mechanical construct is proved
- * to type-check; a fixture with gaps is `<case>.next.txt`, each gap an identifier no module declares, naming its
- * construct and the Next feature it waits on.
+ * The v1-to-Next codemod (scripts/codemod/rewrite.ts) over small modules written against grizzle v1: each
+ * `<case>.v1.txt` in fixtures/ rewrites to its port byte for byte. A port without gaps is `<case>.next.ts`, a module of
+ * the repository the type checker checks against Next's API (packages/schema), so the rewrite of each mechanical
+ * construct is proved to type-check; a port with gaps is `<case>.next.txt`, each gap an identifier no module
+ * declares, naming its construct and the Next feature it waits on. Rewriting a port changes nothing.
  *
  * Features: a read of variables, parameters, atoms, a selection, an antijoin, a nested relation and an order; a
  * layer's relations and statements (keys, inclusions with a predecessor and a selected side, a mutual inclusion, a
- * tuple constraint, an enumeration and its field type, a text pattern); and gaps (a lock group, a mutable relation, an
- * aggregate, an attachment of at most one, a parameter outside a rule, a change set, an unbound query).
+ * tuple constraint, an enumeration and its field type, a text pattern, a lock group and a mutable relation under it);
+ * a write and a read answered once; catalogue terms; and gaps (a mutable relation another module declares, an aggregate,
+ * an attachment of at most one, a parameter outside a rule, a workload's watch freshness).
  *
- * Oracle: the fixtures, written from the two APIs and checked by the type checker where they hold no gap.
+ * Oracle: the ports, written from the two APIs and checked by the type checker where they hold no gap.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 import { noProject } from "#scripts/codemod/project.ts"
 import { rewrite } from "#scripts/codemod/rewrite.ts"
 import { nextSurface } from "#scripts/codemod/surface.ts"
-import { fileText, repoRoot } from "#test/support/files.ts"
+import { treesOf } from "#scripts/codemod/syntax.ts"
+import { directoryEntries, fileText, repoRoot } from "#test/support/files.ts"
 
-/** Each case: its v1 module, and the file its rewrite is. */
-const cases = [
-	{ name: "shop", expected: "shop.next.ts" },
-	{ name: "gaps", expected: "gaps.next.txt" }
-] as const
+const fixtures = `${repoRoot}test/unit/codemod/fixtures/`
 
-const fixture = (file: string): string => `${repoRoot}test/unit/codemod/fixtures/${file}`
+/** The cases: each v1 module of fixtures/, by its name. */
+const caseNames: ReadonlyArray<string> = await Effect.map(directoryEntries(fixtures), (entries) =>
+	Arr.sort(
+		Arr.map(Arr.filter(entries, Str.endsWith(".v1.txt")), Str.slice(0, -".v1.txt".length)),
+		Str.Order
+	)
+).pipe(Effect.runPromise)
 
-/** Each v1 module rewrites to its fixture, and the rewrite of the rewrite changes nothing. */
-export const eachV1ModuleRewritesToItsFixture = property.exhaust(
-	finite((source) => source.draw(int(0, cases.length - 1))),
+/** A case's port: the module the type checker checks where it holds one, the text otherwise. */
+const portOf = (name: string): Effect.Effect<string> =>
+	Effect.flatMap(directoryEntries(fixtures), (entries) =>
+		fileText(
+			`${fixtures}${name}${Arr.contains(entries, `${name}.next.ts`) ? ".next.ts" : ".next.txt"}`
+		)
+	)
+
+/** Each v1 module rewrites to its port, and rewriting the port changes nothing. */
+export const eachV1ModuleRewritesToItsPort = property.exhaust(
+	finite((source) => source.draw(int(0, caseNames.length - 1))),
 	{
 		needs: {},
 		situations: [],
 		check: () => (i) =>
 			Effect.gen(function* () {
-				const c = cases[i] ?? cases[0]
-				const v1 = yield* fileText(fixture(`${c.name}.v1.txt`))
-				const expected = yield* fileText(fixture(c.expected))
-				const out = rewrite(`${c.name}.ts`, v1, nextSurface, noProject)
-				assert.equal(out.code, expected, `${c.name}: the rewrite is not its fixture`)
+				const name = caseNames[i] ?? ""
+				const v1 = yield* fileText(`${fixtures}${name}.v1.txt`)
+				const port = yield* portOf(name)
+				const [read, reread] = treesOf([
+					{ file: `${name}.ts`, text: v1 },
+					{ file: `${name}.next.ts`, text: port }
+				])
+				assert.ok(
+					read?.tree !== undefined && reread?.tree !== undefined,
+					`${name}: a fixture does not parse`
+				)
+				const out = rewrite(`${name}.ts`, v1, read.tree, nextSurface, noProject)
+				assert.equal(out.code, port, `${name}: the rewrite is not its port`)
 				assert.equal(
-					rewrite(`${c.name}.ts`, out.code, nextSurface, noProject).changed,
+					rewrite(`${name}.ts`, port, reread.tree, nextSurface, noProject).changed,
 					false,
-					`${c.name}: the rewrite of the rewrite changes it`
+					`${name}: rewriting the port changes it`
 				)
 			}),
-		oracle: {
-			kind: "specification",
-			name: "the fixtures, the Next modules each v1 module ports to"
-		},
+		oracle: { kind: "specification", name: "the ports, the Next modules each v1 module ports to" },
 		box: "every fixture",
 		kept: [],
 		kills: [
@@ -64,9 +81,9 @@ export const eachV1ModuleRewritesToItsFixture = property.exhaust(
 			},
 			{
 				file: "scripts/codemod/rewrite.ts",
-				original: "return t === undefined ? [] : [`${G}.${t.direction}(h.${t.attribute})`]",
-				replacement: "return t === undefined ? [] : [`${G}.asc(h.${t.attribute})`]",
-				why: "An order whose directions are dropped reads a descending order ascending."
+				original: `{ not: "antijoin", exists: "semijoin" }`,
+				replacement: `{ not: "semijoin", exists: "semijoin" }`,
+				why: "A negation read as an existence: the rule keeps the tuples it should drop."
 			},
 			{
 				file: "scripts/codemod/rewrite.ts",

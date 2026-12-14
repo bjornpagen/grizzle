@@ -12,6 +12,7 @@ export const orderCounts = g.query(Shop).rule((r) => {
 	return r.match(Order, { sku, at }).find({
 		sku,
 		orders: r.count(),
+		atLeastOne: g.Logic.greatest(at, g.Type.literal(g.natural, 1)),
 		next: g.Logic.when(g.Num.within(at, 0n, 9n), (a) => g.Type.cast(g.Num.add(a, 1n), g.natural), at)
 	})
 })

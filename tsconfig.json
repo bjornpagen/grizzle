@@ -236,6 +236,10 @@
 							"scripts/codemod/v1-to-next.ts",
 							"scripts/codemod/rewrite.ts",
 							"scripts/codemod/surface.ts",
+							"scripts/codemod/project.ts",
+							"scripts/codemod/syntax.ts",
+							"scripts/codemod/edits.ts",
+							"scripts/codemod/resolve.ts",
 							"compiler/lower/test/detail-keys.ts"
 						],
 						"options": {
