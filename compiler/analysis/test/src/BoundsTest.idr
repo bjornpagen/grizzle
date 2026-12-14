@@ -369,6 +369,25 @@ keyEdges = check "key(a) given a" (MkQAtom Key0 "r0") True
         _ => [what ++ ": region not closed"]
       _ => [what ++ ": not a join"]
 
+||| A rows parameter is a set, keyed by its whole heading: its rows projected onto both columns are distinct (no DISTINCT
+||| needed), onto one column they are not; a VALUES list (which may repeat) is distinct on no projection.
+setParams : List String
+setParams = unique "rows parameter onto a and b" (MkQAtom Param "p0") ["a", "b"] True
+            ++ unique "rows parameter onto a" (MkQAtom Param "p0") ["a"] False
+            ++ unique "VALUES onto a and b" (MkQAtom Lit "v0") ["a", "b"] False
+  where
+    unique : String -> QAtom -> List String -> Bool -> List String
+    unique what a cols expected = case single (atomOfQ a) of
+      Join _ as sel p sb m => case closureAt H as sel p sb m (AtRoot {q = whole (Join H as sel p sb m)}) of
+        Done (Consistent f) => case atomsOf f of
+          [x] => let terms = map snd (filter (\(n, _) => elem n cols) (zip ["a", "b"] (atomColumns x))) in
+                 case uniqueOutput f terms of
+                   IsUnique _ => if expected then [] else [what ++ ": unique, expected not"]
+                   NotUnique _ => if expected then [what ++ ": not unique, expected unique"] else []
+          _ => [what ++ ": not one atom"]
+        _ => [what ++ ": region not closed"]
+      _ => [what ++ ": not a join"]
+
 ||| A derived relation is never sized as a table: d = r0 x r1 (keyed tables, no equality) holds |r0| * |r1| rows, up to
 ||| N^2. Sized by its definition through the catalogue it is Proved N^2 and never below the count on any database; the
 ||| kill: sized as a base table (N^1, the code before this fix) it under-bounds, and the same exhaustive check sees it.
@@ -421,7 +440,7 @@ main = do
   let qs = family 1 [KeyBoth, Key0, Key1, Param] ++ family 2 [KeyBoth, Key0, Key1, Param, Lit]
            ++ family 3 [KeyBoth, Key0, Param] ++ selfJoins ++ withConstants
       t = foldl checkQuery emptyTally qs
-      fixed = arms ++ triangle ++ keyEdges ++ derived ++ falseDerivedKey
+      fixed = arms ++ triangle ++ keyEdges ++ setParams ++ derived ++ falseDerivedKey
   traverse_ putStrLn (take 20 (reverse t.violations))
   traverse_ putStrLn fixed
   putStrLn ("bounds: " ++ show t.queries ++ " queries (" ++ show t.proved ++ " proved, " ++ show t.estimated
