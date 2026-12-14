@@ -44,7 +44,6 @@ import Grizzle.Ddl.Object
 import Grizzle.Ddl.Key
 import Grizzle.Ddl.Graph
 import Grizzle.Ddl.TupleCheck
-import Grizzle.Ddl.Computed
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.Print
 import Grizzle.Ddl.Codec
@@ -68,22 +67,20 @@ names r = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r))
 -- The schema's objects, as the tuple driver builds them (TupleDdl), with no program's index demand.
 schemaOf : CompileInput -> Outcome (RootName, SchemaObjects)
 schemaOf i =
-  andThen (checkSchema i.description) (\cs =>
-  andThen (checkPolicies cs) (\cp =>
-  andThen (admitPrograms cs) (\ap =>
-  andThen (checkBindings cp ap) (\cb =>
+  andThen (checkSchema i) (\(cs ** adm) =>
+  andThen (checkPolicies cs adm) (\cp =>
+  andThen (admitPrograms cs adm) (\ap =>
+  andThen (checkBindings adm cp ap) (\cb =>
   andThen (buildLogical cs cp ap cb) (\ls =>
-  andThen (catalogOf (checkedDesc cs)) (\cat =>
-  case (sumFree cat, userName (checkedDesc cs).root.text) of
-    (SumFree free, IsUserName r) =>
-      andThen (baseRender cat (names r) (NoSums free)) (\render =>
+  let r = schemaRoot cs in
+  case sumFree cs of
+    SumFree free =>
+      andThen (baseRender cs (names r) (NoSums free)) (\render =>
       andThen (tupleChecks render (relationsIR ls)) (\tc =>
       andThen (entailConstraints cs ls) (\plans =>
       andThen (decideStorage cs plans ls) (\sp =>
-      andThen (computedSqls render (relationsIR ls)) (\cc =>
-      mapOutcome (\os => (r, os)) (schemaObjects cs tc cc (MkIndexPlan []) sp))))))
-    (HoldsSums, _) => Internal (MkIce "this driver's inputs declare no sum type")
-    (_, NotUserName _ _) => Internal (MkIce "the root is no author name")))))))
+      mapOutcome (\os => (r, os)) (schemaObjects cs render tc (MkIndexPlan []) sp)))))
+    HoldsSums => Internal (MkIce "this driver's inputs declare no sum type"))))))
 
 -- The draft's target: the schema's objects, no program (an empty catalogue, its coarse lock plan), no contract.
 targetOf : CompileInput -> Outcome (Target NoLocks)

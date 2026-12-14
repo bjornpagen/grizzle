@@ -22,6 +22,11 @@ import Grizzle.Name
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Check.Schema
+import Grizzle.Check.Catalogue
+import Grizzle.Logical.Build
+import Grizzle.Logical.Sql
+import Grizzle.Scalar.Sql
+import Grizzle.Name
 import Grizzle.Analysis.Index
 import Grizzle.Analysis.Storage
 import Grizzle.Analysis.Storage.Decide
@@ -29,7 +34,6 @@ import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Object
 import Grizzle.Base.Collections
 import Grizzle.Ddl.TupleCheck
-import Grizzle.Ddl.Computed
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Ddl.Print
@@ -66,19 +70,32 @@ desc ks =
     ++ "],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Metis\",\"policies\":[],\"principals\":[],\"queries\":[],\"refinements\":[],\"relations\":["
     ++ relation "ItemMode" ["mode", "package", "path", "root"] ["package", "path", "mode"] ++ ","
     ++ relation "Document" ["package", "path", "root", "slug"] ["package", "path"]
-    ++ "],\"sums\":[],\"updatePrograms\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":3}"
+    ++ "],\"sums\":[],\"updatePrograms\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":4}"
 
 checkedOf : List Decl -> Outcome CheckedSchema
 checkedOf ks = case decodeInputBytes (bytesFromUtf8 (desc ks)) of
   NotDecoded u => Internal (MkIce ("the test's compile input does not decode: " ++ printJsonPath u.path ++ " " ++ u.message))
-  Decoded i => checkSchema i.description
+  Decoded i => mapOutcome fst (checkSchema i)
+
+-- The installation's names under its root.
+names : RootName -> SqlNames
+names r = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r))
 
 objectsOf : List Decl -> Outcome SchemaObjects
-objectsOf ks = andThen (checkedOf ks) (\s => schemaObjects s emptyMap emptyMap (MkIndexPlan []) (MkStoragePlan [] []))
+objectsOf ks = andThen (checkedOf ks) (\s => case sumFree s of
+  SumFree free => andThen (baseRender s (names (schemaRoot s)) (NoSums free)) (\render =>
+    schemaObjects s render emptyMap (MkIndexPlan []) (MkStoragePlan [] []))
+  HoldsSums => Internal (MkIce "the case declares no sum type"))
 
 -- The name constraintIdent gives a declaration and the name its built object carries, side by side.
 identOf : List Decl -> DeclKind -> String -> Outcome SqlIdent
-identOf ks k n = andThen (checkedOf ks) (\s => constraintIdent s (MkDeclPath k (MkQualName (MkSchemaName "Metis") n)))
+identOf ks k n = andThen (checkedOf ks) (\s => case k of
+  DeclRelation => case lookupDecl s DeclRelation n of
+    Found r => primaryKeyOf r
+    Missing => Internal (MkIce ("no relation " ++ n))
+  _ => case lookupDecl s DeclConstraint n of
+    Found d => constraintIdent d
+    Missing => Internal (MkIce ("no constraint " ++ n)))
 
 sameIdent : Outcome SqlIdent -> Outcome SqlIdent -> Bool
 sameIdent (Done a) (Done b) = a == b

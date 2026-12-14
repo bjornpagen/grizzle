@@ -99,9 +99,9 @@ readAccess (MkReadProof _ sees r) = ReadAccess sees r
 
 ||| Proves one read for one principal, every refusal at the read's node: its ReadProof at the read's own reference.
 export
-proveReadFor : CheckedSchema -> CheckedPolicies -> (views : PolicyViews) -> (principal : DeclPath) -> (ir : ReadIR) ->
+proveReadFor : CheckedSchema -> (views : PolicyViews) -> (principal : DeclPath) -> (ir : ReadIR) ->
                Outcome (ReadProof views (refOf (ReadLogical ir)))
-proveReadFor cs cp views principal ir = case viewsOf views principal of
+proveReadFor cs views principal ir = case viewsOf views principal of
   NoViews => Internal (MkIce "a principal serving a read has no views")
   ViewsFound v =>
     mapOutcome (\(ReadsProved ok r) => MkReadProof principal ok r)
@@ -109,11 +109,11 @@ proveReadFor cs cp views principal ir = case viewsOf views principal of
 
 ||| Proves one write for one principal, every refusal at the write's node: its WriteProof at the write's own reference.
 export
-proveWriteFor : CheckedSchema -> CheckedPolicies -> (views : PolicyViews) -> (principal : DeclPath) -> (ir : WriteIR) ->
+proveWriteFor : CheckedSchema -> (views : PolicyViews) -> (principal : DeclPath) -> (ir : WriteIR) ->
                 Outcome (WriteProof views (refOf (WriteLogical ir)))
-proveWriteFor cs cp views principal ir = case viewsOf views principal of
+proveWriteFor cs views principal ir = case viewsOf views principal of
   NoViews => Internal (MkIce "a principal serving a write has no views")
   ViewsFound v =>
     let site = MkSite principal (programPath (WriteLogical ir)) (programAt (WriteLogical ir)) in
     mapOutcome (\(WritesProved r c plan, ChannelsProved e entries) => MkWriteProof principal r c e plan entries)
-      (both (writesWithin site cs v ir) (errorChannelWithin site cs cp v ir))
+      (both (writesWithin site cs v ir) (errorChannelWithin site cs v ir))

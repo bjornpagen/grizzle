@@ -40,11 +40,11 @@ data Answer = Admitted | RefusedWith (List (JsonPath, String)) | Failed String
 answer : String -> Answer
 answer text = case decodeInputBytes (bytesFromUtf8 text) of
   NotDecoded _ => Failed "the description does not decode"
-  Decoded i => case checkSchema i.description of
+  Decoded i => case checkSchema i of
     Refused rs => RefusedWith (shown rs)
     Internal _ => Failed "the schema check failed internally"
-    Done cs => case (checkPolicies cs, admitPrograms cs) of
-      (Done cp, Done ap) => case checkBindings cp ap of
+    Done (cs ** adm) => case (checkPolicies cs adm, admitPrograms cs adm) of
+      (Done cp, Done ap) => case checkBindings adm cp ap of
         Done cb => case buildLogical cs cp ap cb of
           Done _ => Admitted
           Refused rs => RefusedWith (shown rs)
@@ -115,6 +115,28 @@ cases =
       (transactionTimeAt "{\"kind\":\"timestamp\"}") Missing
   ]
 
+-- Whole descriptions, each answered as it stands: a derived relation whose heading types an attribute as an enumeration
+-- and whose head projects a text literal there (the literal is the enumeration's handle: admitted, never an ICE), and a
+-- principal reading an enumeration by name (refused at that read, its refusal never lost to an ICE).
+derivedEnumHead : String
+derivedEnumHead = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"live\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"kind\":\"insertOnly\"}},\"key\":[\"id\"],\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"draft\"}}},\"name\":\"mode\"}],\"selection\":[]}],\"kind\":\"rules\"},\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"mode\",\"type\":{\"kind\":\"enum\",\"name\":\"Mode\",\"only\":{\"kind\":\"every\"}}}],\"kind\":\"derived\"},\"key\":[\"id\",\"mode\"],\"name\":\"Drafts\"}],\"sums\":[],\"updatePrograms\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":4}"
+
+principalReadsEnum : String
+principalReadsEnum = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"live\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"reader\",\"reads\":[\"Item\",\"Mode\"],\"releases\":[],\"updates\":[]}],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"kind\":\"insertOnly\"}},\"key\":[\"id\"],\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"draft\"}}},\"name\":\"mode\"}],\"selection\":[]}],\"kind\":\"rules\"},\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"mode\",\"type\":{\"kind\":\"enum\",\"name\":\"Mode\",\"only\":{\"kind\":\"every\"}}}],\"kind\":\"derived\"},\"key\":[\"id\",\"mode\"],\"name\":\"Drafts\"}],\"sums\":[],\"updatePrograms\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":4}"
+
+-- A derived relation Sharded projecting plusMillis(id, id) into its int4 attribute shard: no plusMillis takes two int4s.
+computeAtTypes : String
+computeAtTypes = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"kind\":\"base\",\"writeMode\":{\"kind\":\"insertOnly\"}},\"key\":[\"id\"],\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"args\":[{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"},{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}],\"fn\":\"plusMillis\",\"kind\":\"compute\"}},\"name\":\"shard\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"shard\",\"type\":{\"kind\":\"int4\"}}],\"kind\":\"derived\"},\"key\":[\"id\",\"shard\"],\"name\":\"Sharded\"}],\"sums\":[],\"updatePrograms\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":4}"
+
+wholeCases : List (String, String, Lookup (JsonPath, String))
+wholeCases =
+  [ ("a derived head's text literal at its heading's enumeration is that enumeration's handle", derivedEnumHead, Missing)
+  , ("a compute at argument types no function of its name takes is refused at its node, never an ICE", computeAtTypes,
+      Found ([AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 1, AtKey "definition", AtKey "body", AtKey "arms", AtIndex 0,
+              AtKey "projection", AtIndex 0, AtKey "head", AtKey "value"], "no plusMillis takes (int4, int4)"))
+  , ("a principal reading an enumeration is refused at that read", principalReadsEnum,
+      Found ([AtKey "schemas", AtIndex 0, AtKey "principals", AtIndex 0, AtKey "reads", AtIndex 1], "no query is named `Mode`")) ]
+
 holds : Answer -> Lookup (JsonPath, String) -> Bool
 holds Admitted Missing = True
 holds (RefusedWith [(p, m)]) (Found (q, t)) = p == q && isInfixOf t m
@@ -136,4 +158,9 @@ elabChecks = do
           ok = holds a c.expected
       putStrLn ((if ok then "ok   " else "FAIL ") ++ c.label ++ " (" ++ describe a ++ ")")
       pure ok) cases
-  pure (all id results)
+  wholes <- traverse (\(label, text, expected) => do
+      let a = answer text
+          ok = holds a expected
+      putStrLn ((if ok then "ok   " else "FAIL ") ++ label ++ " (" ++ describe a ++ ")")
+      pure ok) wholeCases
+  pure (all id (results ++ wholes))

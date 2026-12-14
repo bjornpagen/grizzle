@@ -68,17 +68,25 @@ user s = case userName s of
 -- A read spelled as a prepared statement: a relation parameter's arrays are its parameters in heading order; no
 -- scalar parameter, claim or stamp is read by these programs.
 spellingOf : CheckedSchema -> CatalogRender -> Spelling
-spellingOf cs cat = MkSpelling cat stmt (indexName cs) (Grizzle.Ddl.ConstraintName.constraintIdent cs) Grizzle.Ddl.ConstraintName.computedCheckIdent
+spellingOf cs cat = MkSpelling cat stmt (indexName cs) constraintName Grizzle.Ddl.ConstraintName.computedCheckIdent
   where
+    -- A declared constraint's name by its slot (Ddl.ConstraintName), a relation's primary key by its relation's.
+    constraintName : DeclPath -> Outcome SqlIdent
+    constraintName (MkDeclPath DeclRelation q) = case lookupDecl cs DeclRelation q.name of
+      Found r => primaryKeyOf r
+      Missing => Internal (MkIce ("no relation " ++ q.name))
+    constraintName (MkDeclPath _ q) = case lookupDecl cs DeclConstraint q.name of
+      Found d => Grizzle.Ddl.ConstraintName.constraintIdent d
+      Missing => Internal (MkIce ("no constraint " ++ q.name))
     stmt : DeclPath -> StatementSpelling
     stmt _ = MkStatementSpelling (\_, _ => EVar (spell (Variable 0))) (\_, _ => EVar (spell (Variable 1)))
                (\_, _, _ => Internal (MkIce "a claim in the test spelling")) (EVar (spell (Variable 2)))
 
 renderOf : CheckedSchema -> Outcome CatalogRender
-renderOf cs = andThen (catalogOf (checkedDesc cs)) (\cat => andThen (user "timeback") (\root =>
-  case sumFree cat of
-    SumFree p => baseRender cat (MkSqlNames root (\_ => spellIn (UserSchema root) (UserRelation root))) (NoSums p)
-    HoldsSums => Internal (MkIce "the fixture declares no sum")))
+renderOf cs = andThen (user "timeback") (\root =>
+  case sumFree cs of
+    SumFree p => baseRender cs (MkSqlNames root (\_ => spellIn (UserSchema root) (UserRelation root))) (NoSums p)
+    HoldsSums => Internal (MkIce "the fixture declares no sum"))
 
 record Read where
   constructor MkRead
@@ -177,16 +185,16 @@ isKey ix = case ix.indexKind of
 -- Every pipeline check in order, the first refusal ending it.
 planned : SemanticDesc -> Outcome Planned
 planned d =
-  andThen (checkSchema d) $ \cs =>
-  andThen (checkPolicies cs) $ \cp =>
-  andThen (admitPrograms cs) $ \ap =>
-  andThen (checkBindings cp ap) $ \cb =>
+  andThen (checkSchema (MkCompileInput d (MkSpanTable [] []) (MkEmitMap []))) $ \(cs ** adm) =>
+  andThen (checkPolicies cs adm) $ \cp =>
+  andThen (admitPrograms cs adm) $ \ap =>
+  andThen (checkBindings adm cp ap) $ \cb =>
   andThen (buildLogical cs cp ap cb) $ \ls =>
   andThen (entailConstraints cs ls) $ \cpl =>
   andThen (decideStorage cs cpl ls) $ \sp =>
-  andThen (proveAccess cs cp cpl sp ls) $ \proofs =>
+  andThen (proveAccess cs cpl sp ls) $ \proofs =>
   andThen (renderOf cs) $ \cat =>
-  mapOutcome (\pc => MkPlannedReads (readsOf (catalogueIndexNames pc) (plannedReads pc)) (catalogueIndexNames pc) (writesOf {c = plannedCatalogueOf pc} (catalogueIndexNames pc) (plannedWrites pc))) (planCatalogue cs cp ls proofs (spellingOf cs cat))
+  mapOutcome (\pc => MkPlannedReads (readsOf (catalogueIndexNames pc) (plannedReads pc)) (catalogueIndexNames pc) (writesOf {c = plannedCatalogueOf pc} (catalogueIndexNames pc) (plannedWrites pc))) (planCatalogue cs ls proofs (spellingOf cs cat))
 
 -- Every check of the semijoin fixture's tested reads.
 testedChecks : Planned -> List String

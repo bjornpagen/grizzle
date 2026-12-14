@@ -10,6 +10,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Scalar.Registry
 import Grizzle.Check.Schema
 import Grizzle.Check.Access
+import Grizzle.Check.Catalogue
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
@@ -39,32 +40,29 @@ notYet at c = MkRefusal (InDescription at) (NotImplemented c)
 ice : String -> Outcome a
 ice m = Internal (MkIce ("Logical.Crud: " ++ m))
 
-allAttributes : Catalog -> String -> List String
-allAttributes cat rel = case catalogRelation cat rel of
-  Found e => map attributeName (attributes (entryHeading e))
-  Missing => []
-
 sameNames : List String -> List String -> Bool
 sameNames xs ys = sort xs == sort ys
 
--- What one policy grants, or its refusal.
-grantOf : Catalog -> (String, JsonPath, PolicyDesc) -> Outcome (DeclPath, String, Grant)
-grantOf cat (layer, at, MkPolicy pr rel rule) =
-  let who = MkDeclPath DeclPrincipal (MkQualName (MkSchemaName layer) (nameText pr))
-      r = nameText rel in
-  case rule of
-    RuleRead (MkNonEmpty a as) PolicyAll =>
-      if sameNames (map nameText (a :: as)) (allAttributes cat r)
-        then Done (who, r, ReadAll)
+-- What one checked policy grants, or its refusal at its principal's node.
+grantOf : {s : CheckedSchema} -> SomePolicy s -> Outcome (DeclPath, String, Grant)
+grantOf p =
+  let who = declPath p.principal
+      r = (declName p.relation).name
+      at = Check.Catalogue.declAt p.principal
+      refuse : String -> Outcome (DeclPath, String, Grant)
+      refuse c = Refused (MkNonEmpty (notYet at c) [])
+      every : List String
+      every = map columnName (neToList (columns p.relation))
+      grant : PolicyRule s p.relation o -> Outcome (DeclPath, String, Grant)
+      grant (ReadRule cs EveryRow) =
+        if sameNames (map columnName (neToList cs)) every then Done (who, r, ReadAll)
         else refuse "generated programs of a read policy over some attributes"
-    RuleRead _ (PolicyWhere _) => refuse "generated programs of a read policy restricted by a predicate"
-    RuleInsert PolicyAll => Done (who, r, InsertAll)
-    RuleInsert (PolicyWhere _) => refuse "generated programs of an insert policy restricted by a predicate"
-    RuleUpdate _ _ _ => refuse "generated update programs"
-    RuleDelete _ => refuse "generated delete programs"
-  where
-    refuse : String -> Outcome (DeclPath, String, Grant)
-    refuse c = Refused (MkNonEmpty (notYet at c) [])
+      grant (ReadRule _ (RowsWhere _ _)) = refuse "generated programs of a read policy restricted by a predicate"
+      grant (InsertRule EveryRow) = Done (who, r, InsertAll)
+      grant (InsertRule (RowsWhere _ _)) = refuse "generated programs of an insert policy restricted by a predicate"
+      grant (UpdateRule _ _ _) = refuse "generated update programs"
+      grant (DeleteRule _) = refuse "generated delete programs" in
+  grant (policyRule p.policy)
 
 -- The principals of each relation's grant, by relation.
 grouped : Grant -> List (DeclPath, String, Grant) -> List (String, List DeclPath)
@@ -86,21 +84,20 @@ layerOfHeading h = schemaText (schema (relation h))
 programAtLayer : DeclKind -> Heading -> String -> DeclPath
 programAtLayer k h verb = MkDeclPath k (MkQualName (MkSchemaName (layerOfHeading h)) (verb ++ qualText (relation h)))
 
-primaryKey : RelEntry -> List Nat
-primaryKey e = case entryKeys e of
-  MkNonEmpty (MkNonEmpty k ks) _ => k :: ks
+primaryPositions : (r : Decl s DeclRelation) -> List Nat
+primaryPositions r = map columnPos (neToList (primaryKey r))
 
 -- The whole relation as one region (its rows as a set).
-wholeRelation : (e : RelEntry) -> Outcome (Rel [] [] (entryHeading e))
-wholeRelation (MkRelEntry hd _ ks _ _ _) =
-  Done (mkJoin hd (AtomsSnoc AtomsNil (AtomRel (MkRelRef (relation hd) hd ks))) [] (identityProj {ctx = []} hd) SetHead)
+wholeRelation : (r : Decl s DeclRelation) -> Rel [] [] (heading r)
+wholeRelation r =
+  mkJoin (heading r) (AtomsSnoc AtomsNil (AtomRel (relRef r))) [] (identityProj {ctx = []} (heading r)) SetHead
 
-listProgram : RelEntry -> Outcome LogicalProgram
-listProgram e@(MkRelEntry hd _ _ _ _ at) =
-  let byKey = ByColumns (map (\k => (k, Asc)) (primaryKey e)) in
-  mapOutcome (\r => ReadLogical (MkReadIR (programAtLayer DeclQuery hd "list") at Many []
-      (OutNode hd []) (MkNestedPlan r byKey NoChildren) (Paged PageKeyset)))
-    (andThen (wholeRelation e) (orderedRoot byKey))
+listProgram : (r : Decl s DeclRelation) -> Outcome LogicalProgram
+listProgram r =
+  let byKey = ByColumns (map (\k => (k, Asc)) (primaryPositions r)) in
+  mapOutcome (\x => ReadLogical (MkReadIR (programAtLayer DeclQuery (heading r) "list") (Check.Catalogue.declAt r) Many []
+      (OutNode (heading r) []) (MkNestedPlan x byKey NoChildren) (Paged PageKeyset)))
+    (orderedRoot byKey (wholeRelation r))
 
 -- `attribute = parameter` for each primary key attribute (the parameter named as the attribute).
 keyEqualities : (hd : Heading) -> List Nat -> Outcome (List (Expr [hd] TyBool), List ParamSpec)
@@ -120,47 +117,40 @@ keyEqualities hd (k :: ks) = andThen (keyEqualities hd ks) (\(es, ps) => case lo
     nameAt Z (f :: _) = attributeName f
     nameAt (S m) (_ :: fs) = nameAt m fs
 
-getProgram : RelEntry -> Outcome LogicalProgram
-getProgram e@(MkRelEntry hd _ ks _ _ at) =
-  andThen (keyEqualities hd (primaryKey e)) (\(sel, ps) =>
-      let r0 = mkJoin hd (AtomsSnoc AtomsNil (AtomRel (MkRelRef (relation hd) hd ks))) sel (identityProj {ctx = []} hd) SetHead in
-      mapOutcome (\r => ReadLogical (MkReadIR (programAtLayer DeclQuery hd "get") at One ps
-        (OutNode hd []) (MkNestedPlan r ByResultKey NoChildren) Unpaged)) (orderedRoot ByResultKey r0))
+getProgram : (r : Decl s DeclRelation) -> Outcome LogicalProgram
+getProgram r =
+  andThen (keyEqualities (heading r) (primaryPositions r)) (\(sel, ps) =>
+      let r0 = mkJoin (heading r) (AtomsSnoc AtomsNil (AtomRel (relRef r))) sel (identityProj {ctx = []} (heading r)) SetHead in
+      mapOutcome (\x => ReadLogical (MkReadIR (programAtLayer DeclQuery (heading r) "get") (Check.Catalogue.declAt r) One ps
+        (OutNode (heading r) []) (MkNestedPlan x ByResultKey NoChildren) Unpaged)) (orderedRoot ByResultKey r0))
 
-insertProgram : Catalog -> RelEntry -> Outcome LogicalProgram
-insertProgram cat (MkRelEntry hd modes ks _ _ at) =
-  let rel = qualText (relation hd)
-      op = changeOpOf cat rel ChangeInsert in
-  andThen (headingNamed (MkQualName (MkSchemaName (layerOfHeading hd)) (rel ++ "Rows")) (filter callerWritten (attributes hd)))
+insertProgram : {s : CheckedSchema} -> (r : Decl s DeclRelation) -> Outcome LogicalProgram
+insertProgram r =
+  let rel = qualText (relation (heading r))
+      op = changeOpOf s rel ChangeInsert in
+  andThen (columnModes r) (\modes =>
+  andThen (headingNamed (MkQualName (MkSchemaName (layerOfHeading (heading r))) (rel ++ "Rows")) (filter (callerWritten modes) (attributes (heading r))))
     (\hin =>
       let input = mkJoin hin (AtomsSnoc AtomsNil (AtomRows "rows" hin)) [] (identityProj {ctx = []} hin) BagHead in
-      mapOutcome (\asg => WriteLogical (MkWriteIR (programAtLayer DeclUpdateProgram hd "insert") at CallMode
-          [RowsParam "rows" hin] [MkStratum (MkChange op hd (MkRelRef (relation hd) hd ks) hin input [] asg) []] []))
-        (assignmentOf op modes hin (attributes hd)))
+      mapOutcome (\asg => WriteLogical (MkWriteIR (programAtLayer DeclUpdateProgram (heading r) "insert") (Check.Catalogue.declAt r) CallMode
+          [RowsParam "rows" hin] [MkStratum (MkChange op (heading r) (relRef r) hin input [] asg) []] []))
+        (assignmentOf op modes hin (attributes (heading r)))))
   where
     -- Whether the caller writes the attribute (every attribute of the input rows, nothing the database fills).
-    callerWritten : Attribute -> Bool
-    callerWritten f = case lookupMap (attributeName f) modes of
+    callerWritten : TotalMap String FieldMode -> Attribute -> Bool
+    callerWritten modes f = case lookupMap (attributeName f) modes of
       Found md => callerWrites md
       Missing => False
 
-entryOf : Catalog -> String -> Outcome RelEntry
-entryOf cat r = case catalogRelation cat r of
-  Found e => Done e
-  Missing => ice ("relation " ++ r ++ " is not in the catalogue")
-
 -- Every name of the one namespace of relations and programs an author declared, at its node.
-authorNames : SemanticDesc -> List (String, JsonPath)
-authorNames (MkSemanticDesc _ (MkNonEmpty s0 ss)) = concatMap layer (indexed (s0 :: ss))
-  where
-    layer : (Nat, SchemaDesc) -> List (String, JsonPath)
-    layer (si, sd) =
-      map (\(i, r) => (nameText r.name, declAt si "relations" i)) (indexed sd.relations)
-      ++ map (\(i, q) => (nameText q.name, declAt si "queries" i)) (indexed sd.queries)
-      ++ map (\(i, w) => (nameText w.name, declAt si "updatePrograms" i)) (indexed sd.updatePrograms)
+authorNames : CheckedSchema -> List (String, JsonPath)
+authorNames s =
+  map (\d => ((declName d).name, Check.Catalogue.declAt d)) (declarations s DeclRelation)
+  ++ map (\d => ((declName d).name, Check.Catalogue.declAt d)) (declarations s DeclQuery)
+  ++ map (\d => ((declName d).name, Check.Catalogue.declAt d)) (declarations s DeclUpdateProgram)
 
 -- A generated program's name an author declared too: refused at the author's node, never overwritten or renamed.
-collisions : SemanticDesc -> List (DeclPath, CrudLogical) -> List Refusal
+collisions : CheckedSchema -> List (DeclPath, CrudLogical) -> List Refusal
 collisions desc generated =
   let names = map (\(MkDeclPath _ q, _) => qualText q) generated in
   map (\(n, at) => MkRefusal (InDescription at) (ReservedName n GeneratedProgram))
@@ -168,23 +158,21 @@ collisions desc generated =
 
 ||| The programs every policy grants, with the principals each serves.
 export
-synthesizeCrud : CheckedSchema -> CheckedPolicies -> Outcome (List (DeclPath, CrudLogical))
-synthesizeCrud cs _ =
-  let desc = checkedDesc cs in
-  andThen (catalogOf desc) (\cat =>
-    andThen (gatherAll (grantOf cat) (policyNodes desc)) (\gs =>
-      andThen (gatherAll (reads cat) (grouped ReadAll gs)) (\rs =>
-        andThen (gatherAll (inserts cat) (grouped InsertAll gs)) (\is =>
+synthesizeCrud : (s : CheckedSchema) -> CheckedPolicies s -> Outcome (List (DeclPath, CrudLogical))
+synthesizeCrud cat pol =
+    andThen (gatherAll grantOf (policies pol)) (\gs =>
+      andThen (gatherAll reads (grouped ReadAll gs)) (\rs =>
+        andThen (gatherAll inserts (grouped InsertAll gs)) (\is =>
           let generated = map (\c => (programPath (crudProgram c), c)) (concat rs ++ is) in
-          case collisions desc generated of
+          case collisions cat generated of
             [] => Done generated
-            (x :: xs) => Refused (MkNonEmpty x xs)))))
+            (x :: xs) => Refused (MkNonEmpty x xs))))
   where
-    reads : Catalog -> (String, List DeclPath) -> Outcome (List CrudLogical)
-    reads cat (r, who) = andThen (entryOf cat r) (\e =>
-      mapOutcome (\(l, g) => [MkCrudLogical l who, MkCrudLogical g who]) (both (listProgram e) (getProgram e)))
-    inserts : Catalog -> (String, List DeclPath) -> Outcome CrudLogical
-    inserts cat (r, who) = andThen (entryOf cat r) (\e => mapOutcome (\p => MkCrudLogical p who) (insertProgram cat e))
+    reads : (String, List DeclPath) -> Outcome (List CrudLogical)
+    reads (r, who) = andThen (relationDecl cat r) (\d =>
+      mapOutcome (\(l, g) => [MkCrudLogical l who, MkCrudLogical g who]) (both (listProgram d) (getProgram d)))
+    inserts : (String, List DeclPath) -> Outcome CrudLogical
+    inserts (r, who) = andThen (relationDecl cat r) (\d => mapOutcome (\p => MkCrudLogical p who) (insertProgram d))
 
 ||| The generated programs added to the set (they then take the one pipeline).
 export

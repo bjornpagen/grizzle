@@ -609,7 +609,7 @@ mutual
     InProgram => Done (Typed (MkAnyExpr TyTimestamp ETransactionTime))
   inferRaw env ctx (ExprCompute fn args) = andThen (inferList (under env [AtKey "args"]) 0 ctx args) (\ts =>
     case resolveCompute fn (argTypes (env.resolver) ts) of
-      Missing => ice ("compute " ++ computeFnText fn ++ " has no signature at its argument types")
+      Missing => refuse env (ComputeAtTypes (computeFnText fn) (map scalarTyKey (argTypes (env.resolver) ts)))
       Found f => mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) ts))
   inferRaw env ctx (ExprCompare op l r) =
     andThen (both (inferRaw (under env [AtKey "left"]) ctx l) (inferRaw (under env [AtKey "right"]) ctx r)) (\(l', r') =>

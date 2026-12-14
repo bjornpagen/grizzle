@@ -82,6 +82,10 @@ distinctTargets ps = go (map snd (neToList ps)) emptyMap
     go [] _ = True
     go (t :: ts) seen = if memberMap t seen then False else go ts (insertMap t () seen)
 
+||| Where a inclusion dependency must hold: at the end of every statement, or at the end of the transaction.
+public export
+data Boundary = StatementEnd | TransactionEnd
+
 ||| A declared inclusion dependency: its constraint's path, its inclusion dependency, when it is enforced and what deleting a
 ||| referenced row does. Its target positions are distinct (a referenced key is a permutation of distinct columns).
 public export
@@ -89,7 +93,10 @@ record Inclusion where
   constructor MkInclusion
   incPath : DeclPath
   incDep : InclusionDep
-  incEnforcement : InclusionEnforcement
+  ||| The boundary it is enforced at: each statement's end for a native foreign key (the catalogue's Immediate), the
+  ||| transaction's end for a commit-time probe (AtCommit); projected once from the catalogue's nativeEnforcement.
+  incBoundary : Boundary
+  ||| What deleting a referenced row does (the catalogue's nativeAction).
   incAction : InclusionAction
   0 targetsDistinct : distinctTargets (pairs incDep) = True
 
@@ -98,14 +105,14 @@ data InclusionCheck = IsInclusion Inclusion | TargetRepeats
 
 ||| An inclusion dependency, or the refusal of one whose target positions repeat.
 export
-mkInclusion : DeclPath -> (c : InclusionDep) -> InclusionEnforcement -> InclusionAction -> InclusionCheck
+mkInclusion : DeclPath -> (c : InclusionDep) -> Boundary -> InclusionAction -> InclusionCheck
 mkInclusion p c e a with (distinctTargets (pairs c)) proof distinct
   _ | True = IsInclusion (MkInclusion p c e a distinct)
   _ | False = TargetRepeats
 
-enforcementTag : InclusionEnforcement -> Nat
-enforcementTag Immediate = 0
-enforcementTag AtCommit = 1
+enforcementTag : Boundary -> Nat
+enforcementTag StatementEnd = 0
+enforcementTag TransactionEnd = 1
 
 actionTag : InclusionAction -> Nat
 actionTag RestrictChildren = 0
@@ -114,7 +121,7 @@ actionTag CascadeChildren = 1
 export
 Eq Inclusion where
   a == b = a.incPath == b.incPath && a.incDep == b.incDep
-           && enforcementTag a.incEnforcement == enforcementTag b.incEnforcement
+           && enforcementTag a.incBoundary == enforcementTag b.incBoundary
            && actionTag a.incAction == actionTag b.incAction
 
 ||| The schema's dependencies: each relation's, and the declared inclusion dependencies.
@@ -124,118 +131,94 @@ record Dependencies where
   relations : TotalMap QualName RelDeps
   inclusions : List Inclusion
 
-||| The dependencies a checked schema declares: each relation's columns, keys (its primary key, then each declared
-||| key) and columns of no byte bound, and its inclusion dependencies as Check.Schema resolved them (positions,
-||| enforcement and delete action, never looked up again). A
+||| The dependencies a checked schema declares, read from its catalogue: each relation's columns (in heading order,
+||| the one position space), keys (its primary key, then each declared key) and columns of no byte bound, and its
+||| native inclusion dependencies as the catalogue resolved them (column pairs, enforcement), never looked up again. A
 ||| computed attribute states no functional dependency: inputs equal under PostgreSQL's `=` need not give equal outputs
-||| (numeric 1.0 = 1.00, yet their text differs). Every name a key states resolves (Check.Schema checked it), so one
-||| that does not, or a referenced side whose positions repeat, is an internal compiler error, never a dependency
-||| quietly dropped.
+||| (numeric 1.0 = 1.00, yet their text differs). A referenced side whose positions repeat is an internal compiler error,
+||| never a dependency quietly dropped. Each inclusion's boundary and delete action are the catalogue's, decided once by
+||| the check.
 export
 dependenciesOf : CheckedSchema -> Outcome Dependencies
 dependenciesOf c =
-  let rels = concatMap (\sd => map (\r => MkQualName (MkSchemaName sd.name.text) r.name.text) sd.relations)
-                       (neToList (checkedDesc c).schemas)
-   in andThen (gatherAll (\q => mapOutcome (\rd => (q, rd)) (relDeps q)) rels) (\entries =>
-        mapOutcome (MkDependencies (mapFromList entries)) (gatherAll inclusionOf (resolvedInclusions c)))
+  let rels = declarations c DeclRelation in
+  mapOutcome (MkDependencies (mapFromList (map (\r => (declName r, relDeps r)) rels)))
+    (gatherAll inclusionOf (concatMap natives rels))
   where
     ice : String -> Outcome a
     ice what = Internal (MkIce ("Analysis.Cover.dependenciesOf: " ++ what))
 
-    position : List String -> String -> Lookup Bits32
-    position names n = go 0 names
+    pos : Column c r -> Bits32
+    pos col = cast (columnPos col)
+
+    -- Whether a column holds a text: a text type, or a refinement whose base is one. Only a text can lack a byte bound;
+    -- a byte string, a digest and every fixed-width type bound themselves.
+    isText : ScalarTy -> Bool
+    isText TyText = True
+    isText (TyRefinement q) = case lookupDecl c DeclRefinement q.name of
+      Found d => case refinementBaseTy d of { TyText => True; _ => False }
+      Missing => False
+    isText _ = False
+
+    relDeps : Decl c DeclRelation -> RelDeps
+    relDeps r =
+      let cols = neToList (columns r) in
+      MkRelDeps (map columnName cols) (neMap (\k => neMap pos (keyColumns k)) (keys r))
+                (map pos (filter (\col => andB (isText (columnType col)) (case columnBytes col of { NoByteBound => True; AtMostBytes _ => False })) cols))
+
+    natives : Decl c DeclRelation -> List (ResolvedInclusion c)
+    natives r = concatMap one (inclusionsOut r)
       where
-        go : Bits32 -> List String -> Lookup Bits32
-        go _ [] = Missing
-        go i (m :: ms) = if m == n then Found i else go (i + 1) ms
+        one : CheckedInclusion c -> List (ResolvedInclusion c)
+        one (NativeInclusion i) = [i]
+        one (SetWise _) = []
 
-    positions : QualName -> List String -> List String -> Outcome (NonEmpty Bits32)
-    positions q names cols =
-      andThen (gatherAll (\n => case position names n of
-                                  Found p => Done p
-                                  Missing => ice (q.name ++ "." ++ n ++ " is no column")) cols)
-              (\ps => case neFromList ps of
-                        HasElements k => Done k
-                        EmptyList => ice ("a constraint of " ++ q.name ++ " names no column"))
+    boundaryOfEnforcement : Enforcement c p -> Boundary
+    boundaryOfEnforcement (Immediate _) = StatementEnd
+    boundaryOfEnforcement AtCommit = TransactionEnd
 
-    keysOf : QualName -> List String -> List SchemaConstraint -> Outcome (List (NonEmpty Bits32))
-    keysOf q names cs = gatherAll (\cols => positions q names cols) (concatMap keyCols cs)
-      where
-        keyCols : SchemaConstraint -> List (List String)
-        keyCols (KeyOf _ cols) = [cols]
-        keyCols _ = []
-
-    -- each column of no byte bound; a column Check.Schema does not know is an internal error
-    unbounded : QualName -> List String -> Outcome (List Bits32)
-    unbounded q names = mapOutcome concat (gatherAll one (zip (positionsFrom 0 names) names))
-      where
-        positionsFrom : Bits32 -> List String -> List Bits32
-        positionsFrom _ [] = []
-        positionsFrom i (_ :: rest) = i :: positionsFrom (i + 1) rest
-
-        one : (Bits32, String) -> Outcome (List Bits32)
-        one (i, n) = case textBoundOf c q n of
-          Found NoByteBound => Done [i]
-          Found _ => Done []
-          Missing => ice (q.name ++ "." ++ n ++ " has no type")
-
-    relDeps : QualName -> Outcome RelDeps
-    relDeps q =
-      let names = columnNamesOf c q in
-      andThen (keysOf q names (relationConstraints c q)) (\ks =>
-      andThen (unbounded q names) (\texts =>
-        case ks of
-          [] => ice (q.name ++ " has no primary key")
-          (k :: rest) => Done (MkRelDeps names (MkNonEmpty k rest) texts)))
-
-    -- Check.Schema's resolved inclusion, as it is: positions, enforcement and action decided once there
-    inclusionOf : ResolvedInclusion -> Outcome Inclusion
-    inclusionOf r = case mkInclusion r.path (MkInclusionDep r.child r.parent r.pairs) r.enforcement r.action of
-      IsInclusion inc => Done inc
-      TargetRepeats => ice ("an inclusion dependency of " ++ r.child.name ++ " references a column twice")
+    -- the catalogue's resolved inclusion, as it is: positions, enforcement and action decided once there
+    inclusionOf : ResolvedInclusion c -> Outcome Inclusion
+    inclusionOf i =
+      let dep = MkInclusionDep (declName (nativeChild i)) (declName (nativeParent i))
+                  (neMap (\pr => (pos pr.childColumn, pos pr.parentColumn)) (nativePairs i)) in
+      case mkInclusion (declPath (nativePath i)) dep (boundaryOfEnforcement (nativeEnforcement i)) (nativeAction i) of
+        IsInclusion inc => Done inc
+        TargetRepeats => ice ("an inclusion dependency of " ++ (declName (nativeChild i)).name ++ " references a column twice")
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Boundaries and premises
 
-||| Where a inclusion dependency must hold: at the end of every statement, or at the end of the transaction.
-public export
-data Boundary = StatementEnd | TransactionEnd
-
-||| The boundary a declaration enforced so is checked at.
-public export
-boundaryOf : InclusionEnforcement -> Boundary
-boundaryOf Immediate = StatementEnd
-boundaryOf AtCommit = TransactionEnd
 
 ||| A declaration enforced `e` is a premise at boundary `b`: an immediate one at either boundary, one checked at commit
 ||| only at the transaction's end (inside a transaction it may be violated).
 public export
-data Due : InclusionEnforcement -> Boundary -> Type where
-  DueImmediate : Due Immediate b
-  DueAtCommit : Due AtCommit TransactionEnd
+data Due : Boundary -> Boundary -> Type where
+  DueImmediate : Due StatementEnd b
+  DueAtCommit : Due TransactionEnd TransactionEnd
 
 export
-Uninhabited (Due AtCommit StatementEnd) where
+Uninhabited (Due TransactionEnd StatementEnd) where
   uninhabited DueImmediate impossible
   uninhabited DueAtCommit impossible
 
 public export
-data DueCheck : InclusionEnforcement -> Boundary -> Type where
+data DueCheck : Boundary -> Boundary -> Type where
   IsDue : Due e b -> DueCheck e b
   NotDue : (Due e b -> Void) -> DueCheck e b
 
 export
-dueAt : (e : InclusionEnforcement) -> (b : Boundary) -> DueCheck e b
-dueAt Immediate _ = IsDue DueImmediate
-dueAt AtCommit TransactionEnd = IsDue DueAtCommit
-dueAt AtCommit StatementEnd = NotDue absurd
+dueAt : (e : Boundary) -> (b : Boundary) -> DueCheck e b
+dueAt StatementEnd _ = IsDue DueImmediate
+dueAt TransactionEnd TransactionEnd = IsDue DueAtCommit
+dueAt TransactionEnd StatementEnd = NotDue absurd
 
 ||| A declaration due at `b`.
 public export
 record Premise (b : Boundary) where
   constructor MkPremise
   decl : Inclusion
-  0 due : Due (incEnforcement decl) b
+  0 due : Due (incBoundary decl) b
 
 public export
 data PremiseCheck : Boundary -> Type where
@@ -246,7 +229,7 @@ data PremiseCheck : Boundary -> Type where
 ||| The declaration as a premise at `b`, or why it is none there.
 export
 premiseAt : (b : Boundary) -> Inclusion -> PremiseCheck b
-premiseAt b d = case dueAt (incEnforcement d) b of
+premiseAt b d = case dueAt (incBoundary d) b of
   IsDue prf => IsPremise (MkPremise d prf)
   NotDue _ => NotDueAt d
 

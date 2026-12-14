@@ -327,6 +327,8 @@ formatRefusalKind (PatternTooCostly pat (PastCompileBudget ns b)) =
 formatRefusalKind (RefinementNotValueLocal r reads) =
   "the refinement type " ++ qual r ++ "'s predicate reads " ++ rowForeign reads
     ++ ", which its value is not; a refinement's predicate is an immutable predicate over its checked value alone"
+formatRefusalKind (ComputeAtTypes fn args) =
+  "no " ++ fn ++ " takes (" ++ joinWith ", " args ++ "); give its arguments the types its signature names"
 formatRefusalKind (VectorDimensionsOutOfRange d) = "vector(" ++ show d ++ ") is not a type: dimensions are 1 to 16000"
 formatRefusalKind (KeyTooWide r a bytes limit _) =
   "a key entry of " ++ qual r ++ " can take " ++ show bytes ++ " bytes, past the btree limit of " ++ show limit

@@ -16,6 +16,8 @@ import Grizzle.Logical.Build
 import Grizzle.Logical.Write
 import Grizzle.Check.Schema
 import Grizzle.Check.Access
+import Grizzle.Check.Catalogue
+import Grizzle.Check.Program
 import Grizzle.Analysis.Entails
 import Grizzle.Analysis.Storage
 import Grizzle.Analysis.Storage.Decide
@@ -174,14 +176,14 @@ provedEntry (ProvedWriteOf w) =
 provedEntry (ProvedReadOf r) =
   (r.ref.path, map (\rp => MkProvedProgram (readPrincipal rp) r.ref (readAccess rp)) (neToList r.proofs))
 
-proveProgram : CheckedSchema -> CheckedPolicies -> (views : PolicyViews) -> LogicalSet -> LogicalProgram ->
+proveProgram : CheckedSchema -> (views : PolicyViews) -> LogicalSet -> LogicalProgram ->
                Outcome (Proved views)
-proveProgram cs cp views ls (ReadLogical ir) =
-  andThen (gatherAll (\p => proveReadFor cs cp views p ir) (programPrincipals ls (ReadLogical ir))) $ \ps => case ps of
+proveProgram cs views ls (ReadLogical ir) =
+  andThen (gatherAll (\p => proveReadFor cs views p ir) (programPrincipals ls (ReadLogical ir))) $ \ps => case ps of
     (p :: rest) => Done (ProvedReadOf (MkProvedRead ir (refOf (ReadLogical ir)) (MkNonEmpty p rest)))
     [] => Refused (MkNonEmpty (MkRefusal (InDescription (programAt (ReadLogical ir))) (NotImplemented "a read no principal serves")) [])
-proveProgram cs cp views ls (WriteLogical ir) =
-  andThen (gatherAll (\p => proveWriteFor cs cp views p ir) (programPrincipals ls (WriteLogical ir))) $ \ps => case ps of
+proveProgram cs views ls (WriteLogical ir) =
+  andThen (gatherAll (\p => proveWriteFor cs views p ir) (programPrincipals ls (WriteLogical ir))) $ \ps => case ps of
     (p :: rest) => Done (ProvedWriteOf (MkProvedWrite ir (refOf (WriteLogical ir)) (MkNonEmpty p rest)))
     [] => Refused (MkNonEmpty (MkRefusal (InDescription (programAt (WriteLogical ir))) (NotImplemented "a write no principal serves")) [])
 
@@ -200,42 +202,47 @@ isWrite access = case payloadOf access of
 ||| writes under apps that may only read is refused (AppToolWrites, at the tool's program); a program with no proof for
 ||| the endpoint's principal is the pipeline's bug (Check.Access admitted only programs the principal serves, and every
 ||| such program was proved for it or refused before this).
-proveEndpoint : TotalMap DeclPath (List (ProvedProgram views)) -> CheckedEndpoint -> Outcome ProvedEndpoint
+proveEndpoint : {s : CheckedSchema} -> {pol : CheckedPolicies s} -> {progs : AdmittedPrograms s}
+             -> TotalMap DeclPath (List (ProvedProgram views)) -> CheckedEndpoint s pol progs -> Outcome ProvedEndpoint
 proveEndpoint proved e =
-  let ep = checkedEndpointPath e
-      pr = checkedEndpointPrincipal e in
-  andThen (gatherAll (member pr) (neToList (checkedEndpointMembers e))) $ \members =>
-  andThen (appsOf ep (checkedEndpointKind e) members) $ \apps =>
+  let ep = declPath (endpointDecl e)
+      first = fst (neHead (endpointMembers e))
+      pr = declPath (bindingPrincipal first) in
+  andThen (gatherAll member (neToList (endpointMembers e))) $ \members =>
+  andThen (appsOf ep (endpointKind e) members) $ \apps =>
   Done (MkProvedEndpoint ep pr (map (\(pp, _) => pp.ref) members) MkEndpointProof apps)
   where
-    member : DeclPath -> EndpointMember -> Outcome (ProvedProgram views, EndpointUse)
-    member pr m = case proofFor proved pr m.memberProgram of
-      Found pp => Done (pp, m.memberUse)
+    programPath : BoundProgram s progs -> DeclPath
+    programPath (BoundQuery q) = declPath q.decl
+    programPath (BoundWrite w) = declPath w.decl
+    member : (Binding s pol progs, EndpointUse) -> Outcome (ProvedProgram views, EndpointUse)
+    member (b, use) = case proofFor proved (declPath (bindingPrincipal b)) (programPath (bindingProgram b)) of
+      Found pp => Done (pp, use)
       Missing => Internal (MkIce "an endpoint's program has no proof for the endpoint's principal")
     appsOf : (ep : DeclPath) -> EndpointKind -> List (ProvedProgram views, EndpointUse) -> Outcome (EndpointApps ep)
     appsOf _ HttpEndpoint _ = Done HttpRoutes
-    appsOf _ (McpEndpoint Desc.Ast.AppsReadsAndWrites) _ = Done (McpTools Endpoint.AppsReadsAndWrites)
-    appsOf ep (McpEndpoint Desc.Ast.AppsReads) ms =
+    appsOf _ McpReadsAndWrites _ = Done (McpTools Endpoint.AppsReadsAndWrites)
+    appsOf ep McpReadsOnly ms =
       case filter (\(pp, use) => case use of { AppTool => isWrite pp.access; _ => False }) ms of
         [] => Done (McpTools (AppsReadsOnly MkAppsRead))
         ((pp, _) :: rest) =>
           Refused (MkNonEmpty (refusalOf pp) (map (\(q, _) => refusalOf q) rest))
       where
         refusalOf : ProvedProgram views -> Refusal
-        refusalOf pp = MkRefusal (InDescription (checkedEndpointAt e))
-                         (AccessRefused (checkedEndpointPrincipal e) pp.ref.path (AppToolWrites pp.ref.path))
+        refusalOf pp = MkRefusal (InDescription (declAt (endpointDecl e)))
+                         (AccessRefused (declPath (bindingPrincipal (fst (neHead (endpointMembers e))))) pp.ref.path (AppToolWrites pp.ref.path))
 
 ||| The access proofs of a whole catalogue: the views, then every program for every principal serving it, then every
 ||| endpoint from those proofs, every refusal gathered. A maintenance write of a stored relation is a write no
 ||| principal's grant covers and this cut does not prove: refused, so none runs unproved.
 export
-proveAccess : CheckedSchema -> CheckedPolicies -> ConstraintPlans -> StoragePlan -> LogicalSet -> Outcome AccessProofs
-proveAccess cs cp _ sp ls =
-  andThen (both (buildViews cp ls) (noMaintenance sp.maintenance)) $ \(views, _) =>
-  andThen (gatherAll (proveProgram cs cp views ls) (logicalPrograms ls)) $ \all =>
+proveAccess : CheckedSchema -> ConstraintPlans -> StoragePlan -> LogicalSet -> Outcome AccessProofs
+proveAccess cs _ sp ls =
+  andThen (both (buildViews ls) (noMaintenance sp.maintenance)) $ \(views, _) =>
+  andThen (gatherAll (proveProgram cs views ls) (logicalPrograms ls)) $ \all =>
   let proved = mapFromList (map provedEntry all) in
   mapOutcome (MkAccessProofs views proved (readsOf all) (writesOf all))
-    (gatherAll (proveEndpoint proved) (bindingEndpoints (bindingsOf ls)))
+    (gatherAll (proveEndpoint proved) (endpoints (Logical.Build.bindingsOf ls)))
   where
     readsOf : List (Proved v) -> List (ProvedRead v)
     readsOf [] = []

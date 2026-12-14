@@ -363,6 +363,8 @@ data RefusalKind : Type where
   NumericTypmodOutOfRange : (precision : Bits32) -> (scale : Int32) -> RefusalKind
   ||| A `vector(dimensions)` outside 1..16000.
   VectorDimensionsOutOfRange : (dimensions : Bits32) -> RefusalKind
+  ||| A compute applied to arguments of types no function of its name takes (`fn` and the argument types, in order).
+  ComputeAtTypes : (fn : String) -> (args : List String) -> RefusalKind
   ||| A computed attribute's expression reading what its own row's stored attributes do not hold.
   ComputedNotRowLocal : (relation : QualName) -> (attribute : String) -> (reads : RowForeign) -> RefusalKind
   ||| A position attribute its relation's key or type does not hold (PositionRule).
@@ -528,6 +530,7 @@ refusalCodes =
   , (209, "NumericTypmodOutOfRange")
   , (210, "VectorDimensionsOutOfRange")
   , (211, "ComputedNotRowLocal")
+  , (225, "ComputeAtTypes")
   , (212, "RefinementNotValueLocal")
   , (214, "PositionRefused")
   , (215, "PatternTooCostly")
@@ -646,6 +649,7 @@ refusalCodeNumber (PatternRefused _ _) = coded 208 "PatternRefused" Refl Refl
 refusalCodeNumber (NumericTypmodOutOfRange _ _) = coded 209 "NumericTypmodOutOfRange" Refl Refl
 refusalCodeNumber (VectorDimensionsOutOfRange _) = coded 210 "VectorDimensionsOutOfRange" Refl Refl
 refusalCodeNumber (ComputedNotRowLocal _ _ _) = coded 211 "ComputedNotRowLocal" Refl Refl
+refusalCodeNumber (ComputeAtTypes _ _) = coded 225 "ComputeAtTypes" Refl Refl
 refusalCodeNumber (PositionRefused _ _ _) = coded 214 "PositionRefused" Refl Refl
 refusalCodeNumber (RefinementNotValueLocal _ _) = coded 212 "RefinementNotValueLocal" Refl Refl
 refusalCodeNumber (PatternTooCostly _ _) = coded 215 "PatternTooCostly" Refl Refl

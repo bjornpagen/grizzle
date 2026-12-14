@@ -6,6 +6,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Logical.Build
+import Grizzle.Check.Schema
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Analysis.Closure
@@ -51,7 +52,11 @@ agrees hd fs name expected = case lookupColNamed hd name of
       NotUnique _ => not expected
 
 holds : List Name -> List Name -> Bool
-holds left right = case andThen (catalogOf (description left right)) (\cat => relRefOf cat "Entry") of
+holds left right = case andThen (mapOutcome fst (checkSchema (MkCompileInput (description left right) (MkSpanTable [] []) (MkEmitMap []))))
+                                 (\cs => relRefOf cs "Entry") of
+  -- A key over a selection is declined by the check (no partial unique index enforces one yet), so it is never a
+  -- fact of the closure: a description holding one is refused, never admitted with that key unconditional.
+  Refused _ => not (null left && null right)
   Done (MkSomeRef hd ref) =>
     let atoms = the (Atoms [] [] [hd]) (AtomsSnoc AtomsNil (AtomRel ref)) in
     case decompose (mkJoin hd atoms [] (identityProj {ctx = []} hd) SetHead) of

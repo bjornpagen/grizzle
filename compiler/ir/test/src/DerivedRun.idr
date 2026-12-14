@@ -55,8 +55,12 @@ describeAll rs = describeWith rs []
 describe : RelationDesc -> SemanticDesc
 describe r = describeAll [r]
 
+-- A description as the check's input, with no spans and no exports.
+inputOf : SemanticDesc -> CompileInput
+inputOf d = MkCompileInput d (MkSpanTable [] []) (MkEmitMap [])
+
 kinds : List RelationDesc -> List RefusalKind
-kinds rs = case checkSchema (describeAll rs) of
+kinds rs = case checkSchema (inputOf $ describeAll rs) of
   Refused qs => map (.kind) (neToList qs)
   _ => []
 
@@ -75,7 +79,7 @@ export
 derivedChecks : IO Bool
 derivedChecks = do
   d1 <- check "a derived relation keyed by its whole heading is admitted"
-          (case checkSchema (describe (derived (MkNonEmpty y [x]) (RelRules (MkNonEmpty rule [])))) of
+          (case checkSchema (inputOf $ describe (derived (MkNonEmpty y [x]) (RelRules (MkNonEmpty rule [])))) of
              Done _ => True
              _ => False)
   d2 <- check "a derived relation keyed by fewer than all its attributes is refused"
@@ -114,12 +118,12 @@ derivedChecks = do
              (kinds [MkRelation view (MkNonEmpty x []) (DefinitionDerived (MkNonEmpty (MkAttribute x boolT) [MkAttribute x boolT])
                                                          (RelRules (MkNonEmpty rule [])))])) == 1)
   d13 <- check "a tuple constraint over a derived relation is refused, never a table CHECK (Build's internal error unreachable)"
-          (case checkSchema (describeWith [derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty rule []))]
+          (case checkSchema (inputOf $ describeWith [derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty rule []))]
                                [MkConstraint (MkName "ViewCheck" Refl) Hidden (RuleTuple view (ExprField x))]) of
              Refused rs => any (\q => case q.kind of { NotImplemented t => t == "a tuple constraint over a derived relation"; _ => False }) (neToList rs)
              _ => False)
   d14 <- check "control: the same tuple constraint over the base relation is admitted"
-          (case checkSchema (describeWith [derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty rule []))]
+          (case checkSchema (inputOf $ describeWith [derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty rule []))]
                                [MkConstraint (MkName "BaseCheck" Refl) Hidden (RuleTuple base (ExprField x))]) of
              Done _ => True
              _ => False)

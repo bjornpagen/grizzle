@@ -25,6 +25,7 @@ import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
+import Grizzle.Check.Catalogue
 import Grizzle.Access.Views
 import Grizzle.Access.Terms
 
@@ -127,16 +128,19 @@ deleteWithin s v rel = case deleteGrant v rel of
   DeleteGranted (ClaimBound _) => notYet s oldImageRefused
 
 ||| A change of a relation some inclusion dependency cascades from (a delete, or an update of the referenced
-||| attributes): refused (Check.Schema states none today; a cascade's children are not proved in this cut). Every
-||| relation has at least its own key, so a relation with no constraint is the pipeline's bug.
+||| attributes): refused (the check decides RestrictChildren for every inclusion today; a cascade's children are not
+||| proved in this cut). The inclusions into the relation are the catalogue's, each with its nativeAction; a changed
+||| relation the catalogue lacks is the pipeline's bug.
 noCascade : Site -> CheckedSchema -> QualName -> Outcome ()
-noCascade s cs rel = case relationConstraints cs rel of
-  [] => Internal (MkIce "a changed relation has no constraint, not even its key")
-  cs' => allOf (map one cs')
+noCascade s cs rel = case lookupDecl cs DeclRelation rel.name of
+  Missing => Internal (MkIce ("a changed relation the catalogue lacks: " ++ rel.name))
+  Found r => allOf (map one (inclusionsIn r))
   where
-    one : SchemaConstraint -> Outcome ()
-    one (InclusionIn _ _ _ CascadeChildren) = notYet s "a change under a cascading inclusion dependency"
-    one _ = Done ()
+    one : CheckedInclusion cs -> Outcome ()
+    one (NativeInclusion i) = case nativeAction i of
+      CascadeChildren => notYet s "a change under a cascading inclusion dependency"
+      RestrictChildren => Done ()
+    one (SetWise _) = Done ()
 
 ||| An assignment's terms read only the input row; a call among them is refused (its reads are unknown).
 assignmentCalls : Site -> Assignment ctx fs -> Outcome ()
