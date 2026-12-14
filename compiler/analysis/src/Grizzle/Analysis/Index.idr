@@ -27,6 +27,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Cover
+import Grizzle.Check.Schema.Keys
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Build
 import Grizzle.Logical.Write
@@ -58,7 +59,8 @@ record SeekDemand where
   origin : DeclPath
   originAt : JsonPath
 
-||| Why an index exists: a key's constraint, or the demands it serves.
+||| Why an index exists: a key's constraint (the primary key's or a declared key's UNIQUE, the key its columns state),
+||| or the demands it serves.
 public export
 data IndexKind : Type where
   KeyIndex : IndexKind
@@ -326,9 +328,12 @@ chains shapes =
 -- ---------------------------------------------------------------------------------------------------------------
 -- Planning
 
+-- The index of each key PostgreSQL builds one for (Check.Schema.Keys.indexedKeys: the primary key's, and each
+-- declared key's that holds no other key's columns), never one for an implied key: a seek planned on an index the
+-- DDL does not create would be a plan no catalogue serves.
 keyIndexes : Dependencies -> List Index
 keyIndexes deps =
-  concatMap (\(rel, rd) => map (\k => MkIndex rel k KeyIndex) (neToList rd.relKeys)) (mapToList deps.relations)
+  concatMap (\(rel, rd) => map (\k => MkIndex rel k KeyIndex) (neToList (indexedKeys rd.relKeys))) (mapToList deps.relations)
 
 ||| Sorted so a chain only ever runs from an earlier shape to a later one: fewer equality columns first, then a
 ||| shorter order.

@@ -1,9 +1,11 @@
 module Grizzle.Ddl.ConstraintName
 
--- Every constraint's name, spelled once. Ddl.Objects names each constraint it builds by these, and a write's refusal
--- table reads PostgreSQL's CONSTRAINT_NAME through constraintIdent, so the name a statement raises and the name the
--- refusal classifies are one spelling. What each raises: a primary or unique key 23505, a foreign key 23503, a NOT
--- NULL 23502, a column's or a domain's CHECK (its type's byte bound, NFC) and a tuple CHECK 23514.
+-- Every constraint's name, spelled once (Name's `spell`, which joins a derived name's parts with `__`). Ddl.Objects
+-- names each constraint it builds by these, and a write's refusal table reads PostgreSQL's CONSTRAINT_NAME through
+-- constraintIdent, so the name a statement raises and the name the refusal classifies are one spelling. What each
+-- raises: a primary or unique key 23505, a foreign key 23503, a NOT NULL 23502, a column's or a domain's CHECK (its
+-- type's byte bound, NFC) and a tuple CHECK 23514. A key's index lives in its schema's namespace, so its name holds
+-- its table's; a name past NAMEDATALEN is refused at its declaration (Name's catalogue check), never truncated.
 
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -20,10 +22,11 @@ export
 primaryKeyIdent : UserName -> SqlIdent
 primaryKeyIdent t = spell (Derived PrimaryKeyName (OnUser t []))
 
-||| A table's key beyond its primary key, by its columns: `<T>__<cols>__key`.
+||| A table's UNIQUE constraint beside its primary key, by the declaration it first stands for (a declared key, else the
+||| inclusion dependency referencing it): `<T>__<decl>__key`.
 export
-uniqueIdent : UserName -> List UserName -> SqlIdent
-uniqueIdent t cols = spell (Derived UniqueName (OnUser t cols))
+uniqueIdent : UserName -> UserName -> SqlIdent
+uniqueIdent t decl = spell (Derived UniqueName (OnUser t [decl]))
 
 ||| A child table's foreign key, by its inclusion dependency's name alone, in the table's own constraint namespace.
 export
@@ -74,9 +77,45 @@ constraintPath cs k = case firstFound at (indexed (neToList (checkedDesc cs).sch
       Found (j, _) => Found ([AtKey "schemas", AtIndex i, AtKey "constraints", AtIndex j])
       Missing      => Missing
 
+-- A UNIQUE constraint's declaration name: its first source's.
+uniqueSourceName : UniqueSet -> String
+uniqueSourceName u = case u.uniqueSources.neHead of
+  DeclaredUnique k => k.declName.name
+  ReferencedUnique k => k.declName.name
+
+||| A UNIQUE constraint's name.
+export
+uniqueSetIdent : UniqueSet -> Outcome SqlIdent
+uniqueSetIdent u = andThen (user u.uniqueRelation.name) (\t => mapOutcome (uniqueIdent t) (user (uniqueSourceName u)))
+
+-- Whether a unique set stands for the declared key.
+standsFor : DeclPath -> UniqueSet -> Bool
+standsFor k u = any (\src => case src of { DeclaredUnique d => d == k; ReferencedUnique _ => False }) (neToList u.uniqueSources)
+
+-- The constraint PostgreSQL raises when a write breaks an unconditional key: its own UNIQUE where it has one, else
+-- (an implied key, Check.Schema.Keys.indexedKeys) the first key of its relation inside its columns, whose index was
+-- created first and so is the one a duplicate meets first.
+keyIdent : CheckedSchema -> ResolvedKey -> Outcome SqlIdent
+keyIdent cs k = case findFirst (standsFor k.keyPath) uniques of
+    Found u => uniqueSetIdent u
+    Missing => case resolvedKeys cs k.keyRelation of
+      Missing => Internal (MkIce ("a key of no relation: " ++ k.keyRelation.name))
+      Found ks@(MkNonEmpty pk _) =>
+        let indexed = neToList (indexedKeys (neMap (.keyColumns) ks)) in
+        case findFirst (\o => andB (holdsKeyOf [o.keyColumns] k.keyColumns) (any (sameColumns o.keyColumns) indexed)) (neToList ks) of
+          Found o => if o.keyPath == pk.keyPath then mapOutcome primaryKeyIdent (user pk.keyRelation.name)
+                     else case findFirst (standsFor o.keyPath) uniques of
+                       Found u => uniqueSetIdent u
+                       Missing => Internal (MkIce ("an indexed key with no UNIQUE constraint: " ++ o.keyPath.declName.name))
+          Missing => Internal (MkIce ("a key no index enforces: " ++ k.keyPath.declName.name))
+  where
+    uniques : List UniqueSet
+    uniques = uniqueConstraints cs k.keyRelation
+
 ||| The name PostgreSQL reports (CONSTRAINT_NAME) when a write breaks the constraint: a relation's path names its
-||| primary key; an inclusion onto a key, its foreign key. An inclusion onto a non-key target is no PostgreSQL
-||| constraint (a constraint check at commit, not built), refused at its node as Ddl.Objects refuses it.
+||| primary key; an inclusion onto a key or a superkey, its foreign key; a declared key, the UNIQUE constraint that
+||| enforces it (its own, or its implying key's). An inclusion onto a non-key target is no PostgreSQL constraint (a
+||| constraint check at commit, not built), refused at its node as Ddl.Objects refuses it.
 export
 constraintIdent : CheckedSchema -> DeclPath -> Outcome SqlIdent
 constraintIdent cs k = case k.declKind of
@@ -86,5 +125,9 @@ constraintIdent cs k = case k.declKind of
       Immediate => andThen (user i.child.name) (\t => mapOutcome (foreignKeyIdent t) (user k.declName.name))
       AtCommit  => andThen (constraintPath cs k) (\p => Refused (neSingleton (MkRefusal (InDescription p)
                      (NotImplemented ("an inclusion dependency onto a non-key target, checked at commit: " ++ k.declName.name)))))
-    Missing => Internal (MkIce ("a constraint no PostgreSQL constraint enforces: " ++ k.declName.name))
+    Missing => case declaredKeyAt cs k of
+      Found dk => case everywhereKey dk of
+        Found rk => keyIdent cs rk
+        Missing => Internal (MkIce ("a key over selected rows or overlap terms reached DDL (Keys declines it): " ++ k.declName.name))
+      Missing => Internal (MkIce ("a constraint no PostgreSQL constraint enforces: " ++ k.declName.name))
   _ => Internal (MkIce ("not a constraint: " ++ k.declName.name))

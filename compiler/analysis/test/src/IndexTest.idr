@@ -156,9 +156,20 @@ boundedPlanned = case planIndexes deps [demand [0]] of
   Done _ => []
   _ => [MkFailure "id = $1 is a bounded key: it must be planned"]
 
+-- Item's keys (id), (id, sku) and (sku): (id, sku) holds (id)'s columns, so PostgreSQL builds no index of its own for it
+-- (Check.Schema.Keys.indexedKeys), and no seek may be planned on one; (sku), a key of its own, keeps its index.
+impliedKeyUnindexed : List Failure
+impliedKeyUnindexed =
+  let keyed = MkDependencies (mapFromList [(item, MkRelDeps ["id", "title", "sku"]
+                (MkNonEmpty (MkNonEmpty 0 []) [MkNonEmpty 0 [2], MkNonEmpty 2 []]) [1])]) [] in
+  case planIndexes keyed [demand [0, 2]] of
+    Done p => if map (\ix => neToList ix.indexCols) p.plan.indexes == [[0], [2]] then []
+              else [MkFailure "an implied key (id, sku) was given an index of its own, or a key lost its own"]
+    _ => [MkFailure "id = $1 and sku = $2 over keyed columns must be planned"]
+
 allChecks : List Failure
 allChecks = undigestedRefused ++ keyedTextPlanned ++ orderedTextRefused ++ regionUndigestedRefused ++ joinPlanned ++ emptyWalked
-         ++ boundedPlanned
+         ++ boundedPlanned ++ impliedKeyUnindexed
 
 main : IO ()
 main = case allChecks of
