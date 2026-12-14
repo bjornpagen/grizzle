@@ -418,15 +418,26 @@ addArm a b =
     (a.unboundedPasses + b.unboundedPasses) (a.cappedWork + b.cappedWork) (a.heapFetches + b.heapFetches)
     (a.materializations + b.materializations) (a.methodRank + b.methodRank) (a.tieBreak ++ b.tieBreak)
 
+||| Whether a union is sorted above its arms: to remove duplicates or to deliver a wanted order, or not at all.
+data UnionSort = SortedUnion | AppendedUnion
+
+||| A union removing duplicates is sorted; a union of all rows is sorted only to a wanted order.
+unionSortOf : UnionKind -> List (SqlIdent, SortDir) -> UnionSort
+unionSortOf UnionDistinct _ = SortedUnion
+unionSortOf UnionAll (_ :: _) = SortedUnion
+unionSortOf UnionAll [] = AppendedUnion
+
 ||| The cost of a union of planned arms: the arms' costs side by side over the union's rows; a sort to the union's
 ||| wanted order above it (n log n over unbounded rows).
-unionCost : List PlanCost -> CardBound -> Bool -> PlanCost
-unionCost cs rows sorted =
+unionCost : List PlanCost -> CardBound -> UnionSort -> PlanCost
+unionCost cs rows how =
   let base = foldl addArm (MkPlanCost OConst rows 0 0 0 0 0 []) cs
-   in if andB sorted (not (isBounded rows))
-        then { growth := maxGrowth base.growth ONLogN, unboundedPasses := S base.unboundedPasses
-             , materializations := S base.materializations } base
-        else base
+   in case (how, rowsClass rows) of
+        (SortedUnion, UnboundedRows) =>
+          { growth := maxGrowth base.growth ONLogN, unboundedPasses := S base.unboundedPasses
+          , materializations := S base.materializations } base
+        (SortedUnion, BoundedRows) => base
+        (AppendedUnion, _) => base
 
 ||| The plan of a union of rules or a split semijoin: each arm planned
 ||| alone, every plan name across the arms and their fences distinct; the union's rows bounded by the sum of the arms'
@@ -439,28 +450,21 @@ selectArms :
 selectArms h arms order rk d =
   case armFaults of
     (f :: fs) => Left (ProblemMalformed (f ::: fs))
-    [] => case planArms (forget arms) of
+    [] => case planArms arms of
         Left why => Left why
-        Right [] => Left (NoCompletePlan TopRegion)
-        Right (firstArm :: restArms) =>
+        Right (firstArm ::: restArms) =>
           let rowsOfArm = \fr : List1 (Bits32, ProblemPlan ip h) => (snd (head fr)).top.rows
               bound = foldl (\b, fr => boundSum b (rowsOfArm fr)) (rowsOfArm firstArm) restArms
-              combos = foldl extend (map (\np => ([np], (snd np).top.cost)) (forget firstArm)) restArms
-           in case combos of
-                [] => Left (NoCompletePlan TopRegion)
-                (c :: cs) =>
-                  let finalCost = \combo : (List (Bits32, ProblemPlan ip h), PlanCost) =>
-                                    unionCost (map (\np => (snd np).top.cost) (fst combo)) bound
-                                      (case unionKind rk of { UnionDistinct => True; UnionAll => not (isNil order) })
-                      best = leastOf finalCost (c ::: cs)
-                   in case fst best of
-                        [] => Left (NoCompletePlan TopRegion)
-                        (first :: rest) =>
-                          let planned = first ::: rest
-                              names = concatMap (\np => fst np :: map (\fp => fp.fence.name) (snd np).fences) (first :: rest)
-                           in case filter (\nm => length (filter (== nm) names) > 1) names of
-                                (nm :: _) => Left (ProblemMalformed (PlanNameTwice nm ::: []))
-                                [] => Right (MkPlanEntry (UnionArms planned order rk) bound [] (finalCost best) d)
+              combos = foldl extend (map (\np => (np ::: [], (snd np).top.cost)) firstArm) restArms
+              finalCost = \combo : (List1 (Bits32, ProblemPlan ip h), PlanCost) =>
+                            unionCost (map (\np => (snd np).top.cost) (forget (fst combo))) bound
+                              (unionSortOf (unionKind rk) order)
+              best = leastOf finalCost combos
+              planned = fst best
+              names = concatMap (\np => fst np :: map (\fp => fp.fence.name) (snd np).fences) (forget planned)
+           in case filter (\nm => length (filter (== nm) names) > 1) names of
+                (nm :: _) => Left (ProblemMalformed (PlanNameTwice nm ::: []))
+                [] => Right (MkPlanEntry (UnionArms planned order rk) bound [] (finalCost best) d)
   where
     labelsOf : ArmInput ip h -> List SqlIdent
     labelsOf a = map fst a.sql.select
@@ -474,27 +478,36 @@ selectArms h arms order rk d =
                             ++ (if isNil a.problem.top.want then [] else [ArmOrdered a.name])) (forget arms)
           ++ (if all (\od => elem (fst od) first) order then [] else [OrderLabelUnknown])
 
-    ||| Each arm's frontier of plans.
-    planArms : List (ArmInput ip h) -> Either PlanRefusal (List (List1 (Bits32, ProblemPlan ip h)))
-    planArms [] = Right []
-    planArms (a :: as) =
-      case planProblem a.problem a.sql of
-        Left why => Left why
-        Right pps => case planArms as of
-          Left why => Left why
-          Right ps => Right (map (\pp => (a.name, replace {p = ProblemPlan ip} a.outIs pp.planned)) pps :: ps)
+    ||| One arm's frontier of plans.
+    planArm : ArmInput ip h -> Either PlanRefusal (List1 (Bits32, ProblemPlan ip h))
+    planArm a = map (map (\pp => (a.name, replace {p = ProblemPlan ip} a.outIs pp.planned))) (planProblem a.problem a.sql)
+
+    ||| Each arm's frontier of plans, in the arms' order.
+    planArms : List1 (ArmInput ip h) -> Either PlanRefusal (List1 (List1 (Bits32, ProblemPlan ip h)))
+    planArms (a ::: as) = case planArm a of
+      Left why => Left why
+      Right p => map (p :::) (traverse planArm as)
 
     ||| The combinations of the arms so far extended by one more arm's frontier, each combination's cost the arms' side
     ||| by side, those another dominates dropped (addArm is monotone, and the union's sort depends only on its rows).
-    extend : List (List (Bits32, ProblemPlan ip h), PlanCost) -> List1 (Bits32, ProblemPlan ip h)
-          -> List (List (Bits32, ProblemPlan ip h), PlanCost)
+    extend : List1 (List1 (Bits32, ProblemPlan ip h), PlanCost) -> List1 (Bits32, ProblemPlan ip h)
+          -> List1 (List1 (Bits32, ProblemPlan ip h), PlanCost)
     extend combos arm =
-      foldl keep [] [ (fst c ++ [np], addArm (snd c) (snd np).top.cost) | c <- combos, np <- forget arm ]
+      let (x ::: xs) = map (\cn => (snoc1 (fst (fst cn)) (snd cn), addArm (snd (fst cn)) (snd (snd cn)).top.cost))
+                           (combos `cross` arm)
+       in foldl keep (x ::: []) xs
       where
-        keep : List (List (Bits32, ProblemPlan ip h), PlanCost) -> (List (Bits32, ProblemPlan ip h), PlanCost)
-            -> List (List (Bits32, ProblemPlan ip h), PlanCost)
-        keep fr x = if any (\y => costDominates (snd y) (snd x)) fr then fr
-                    else x :: filter (\y => not (costDominates (snd x) (snd y))) fr
+        snoc1 : List1 a -> a -> List1 a
+        snoc1 (y ::: ys) z = y ::: (ys ++ [z])
+
+        cross : List1 b -> List1 c -> List1 (b, c)
+        cross (b ::: bs) cs = case map (\c => (b, c)) cs of
+          (p ::: ps) => p ::: (ps ++ [ (b', c) | b' <- bs, c <- forget cs ])
+
+        keep : List1 (List1 (Bits32, ProblemPlan ip h), PlanCost) -> (List1 (Bits32, ProblemPlan ip h), PlanCost)
+            -> List1 (List1 (Bits32, ProblemPlan ip h), PlanCost)
+        keep fr x = if any (\y => costDominates (snd y) (snd x)) (forget fr) then fr
+                    else x ::: filter (\y => not (costDominates (snd x) (snd y))) (forget fr)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Narrow and wide plans.

@@ -221,30 +221,37 @@ leafCands r fenceAlts i =
     Found rr => concat (zipWith (\k, a => leafCand r fenceAlts i k (MkRelAccess rr a)) (natsBelow (length (neToList rr.accesses)))
                                   (neToList rr.accesses))
 
-||| The class of a join by method `m` of an outer side of class `go` whose rows are bounded when `outerBounded`, and an
-||| inner side of class `gi` whose rows are bounded when `innerBounded`; `probed` holds when the inner side is a
-||| parameterized probe of the outer side's rows. Monotone in `go` and `gi` for every fixed method and flags
-||| (PlanSearchTest checks every case), which the frontier's dominance rests on.
-export
-joinGrowthOf : JoinMethod -> (probed : Bool) -> (outerBounded : Bool) -> (innerBounded : Bool) -> Growth -> Growth -> Growth
-joinGrowthOf m probed outerBounded innerBounded go gi =
-  let both = maxGrowth go gi
-   in case m of
-        HashJoin => both
-        MergeJoinPlain => both
-        MergeJoinMaterialize => both
-        _ =>
-          if outerBounded then both
-          else if probed then
-            (if growthRank gi >= growthRank OFullScan then OSuperLinear
-             else if growthRank go <= growthRank OOutputSeek then maxGrowth OOutputSeek both
-             else maxGrowth go (if growthRank gi >= growthRank OLogSeek then ONLogN else gi))
-          else if andB innerBounded (orB (m == NestedLoopMaterialize) (growthRank gi <= growthRank OOutputSeek))
-            then both
-          else OSuperLinear
+||| Whether a join's inner side is a parameterized probe of its outer side's rows.
+public export
+data ProbeMode = Probed | NotProbed
 
-joinGrowth : JoinMethod -> Bool -> Cand -> Cand -> Growth
-joinGrowth m probed o i = joinGrowthOf m probed (isBounded o.rows) (isBounded i.rows) o.cost.growth i.cost.growth
+||| Whether a side's rows are bounded independently of every table's size (Analysis.Bounds' bound has no N factor).
+public export
+data RowsClass = BoundedRows | UnboundedRows
+
+export
+rowsClass : CardBound -> RowsClass
+rowsClass b = if isBounded b then BoundedRows else UnboundedRows
+
+||| The class of a join by method `m` of an outer side of growth `go` and rows `outer`, and an inner side of growth
+||| `gi` and rows `inner`, probed or not by the outer side's rows. Monotone in `go` and `gi` for every fixed method,
+||| probe mode and rows classes (PlanSearchTest checks every case), which the frontier's dominance rests on.
+export
+joinGrowthOf : JoinMethod -> ProbeMode -> (outer : RowsClass) -> (inner : RowsClass) -> Growth -> Growth -> Growth
+joinGrowthOf HashJoin _ _ _ go gi = maxGrowth go gi
+joinGrowthOf MergeJoinPlain _ _ _ go gi = maxGrowth go gi
+joinGrowthOf MergeJoinMaterialize _ _ _ go gi = maxGrowth go gi
+joinGrowthOf _ _ BoundedRows _ go gi = maxGrowth go gi
+joinGrowthOf _ Probed UnboundedRows _ go gi =
+  if growthRank gi >= growthRank OFullScan then OSuperLinear
+  else if growthRank go <= growthRank OOutputSeek then maxGrowth OOutputSeek (maxGrowth go gi)
+  else maxGrowth go (if growthRank gi >= growthRank OLogSeek then ONLogN else gi)
+joinGrowthOf m NotProbed UnboundedRows BoundedRows go gi =
+  if orB (m == NestedLoopMaterialize) (growthRank gi <= growthRank OOutputSeek) then maxGrowth go gi else OSuperLinear
+joinGrowthOf _ NotProbed UnboundedRows UnboundedRows _ _ = OSuperLinear
+
+joinGrowth : JoinMethod -> ProbeMode -> Cand -> Cand -> Growth
+joinGrowth m probed o i = joinGrowthOf m probed (rowsClass o.rows) (rowsClass i.rows) o.cost.growth i.cost.growth
 
 materializes : JoinMethod -> Nat
 materializes HashJoin = 1
@@ -253,7 +260,7 @@ materializes NestedLoopMemoize = 1
 materializes MergeJoinMaterialize = 1
 materializes _ = 0
 
-joinCost : JoinPlan -> JoinMethod -> JoinShape -> Bool -> CardBound -> Cand -> Cand -> PlanCost
+joinCost : JoinPlan -> JoinMethod -> JoinShape -> ProbeMode -> CardBound -> Cand -> Cand -> PlanCost
 joinCost plan m sh probed rows o i =
   MkPlanCost
     (joinGrowth m probed o i)
@@ -306,7 +313,7 @@ shapes r so si =
 joinWith : JoinRegion ip -> JoinMethod -> Shaped -> Cand -> Cand -> Cand
 joinWith r m sh o i =
   let s = union o.rels i.rels
-      probed = not (disjoint i.params o.rels)
+      probed = if disjoint i.params o.rels then NotProbed else Probed
       params = without (union o.params i.params) s
       consumed = union (union o.consumed i.consumed) sh.consumes
       rows = rowsOfCand r s params consumed

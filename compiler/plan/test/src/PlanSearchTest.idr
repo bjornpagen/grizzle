@@ -244,13 +244,16 @@ chosen r = case checkBool (regionWidth r <= joinProblemCap) of
 growths : List Growth
 growths = [OConst, OLogSeek, OOutputSeek, OFullScan, ONLogN, OSuperLinear]
 
-bools : List Bool
-bools = [False, True]
+probeModes : List ProbeMode
+probeModes = [NotProbed, Probed]
 
-||| Every (method, flags, a <= a', b <= b') with joinGrowthOf a b > joinGrowthOf a' b': none may exist.
+rowsClasses : List RowsClass
+rowsClasses = [BoundedRows, UnboundedRows]
+
+||| Every (method, probe mode, rows classes, a <= a', b <= b') with joinGrowthOf a b > joinGrowthOf a' b': none may exist.
 growthMonotoneFailures : Nat
 growthMonotoneFailures =
-  length [ () | m <- methods, p <- bools, ob <- bools, ib <- bools, a <- growths, a' <- growths, b <- growths, b' <- growths
+  length [ () | m <- methods, p <- probeModes, ob <- rowsClasses, ib <- rowsClasses, a <- growths, a' <- growths, b <- growths, b' <- growths
               , growthRank a <= growthRank a', growthRank b <= growthRank b'
               , growthRank (joinGrowthOf m p ob ib a b) > growthRank (joinGrowthOf m p ob ib a' b') ]
 
