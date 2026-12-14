@@ -27,7 +27,7 @@ import {
 	type Order,
 	type Refusal,
 	refusedWhen,
-	foreignContexts,
+	foreignOrigins,
 	foreignFields,
 	isBaseField,
 	type Row,
@@ -524,7 +524,7 @@ export const withComputed = <
 			written(c.type, "computed", (l) => ({ kind: "computed", expr: c.computed.expr(l) }), [
 				...c.computed.refusals,
 				...foreignFields(c.computed, row, span, `computed attribute ${name}`),
-				...foreignContexts([c.computed], [], span, `computed attribute ${name}`),
+				...foreignOrigins([c.computed], [], span, `computed attribute ${name}`),
 				...refusedWhen(
 					Object.hasOwn(stored, name),
 					"GZ0104",

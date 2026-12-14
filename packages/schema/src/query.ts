@@ -80,9 +80,9 @@ const isRelationParam = (spec: ParamSpec): spec is RelationParamType<Heading> =>
 	"relationParam" in spec
 
 /**
- * What a read's rules may read beside their variables: the program's parameters, and the contexts their terms may
+ * What a read's rules may read beside their variables: the program's parameters, and the origins their terms may
  * name (the parameters' own scope, the parents of the nested relations the rule is in); a term of another context is
- * refused (value.ts foreignContexts).
+ * refused (value.ts foreignOrigins).
  */
 export interface ReadScope<P> {
 	readonly terms: ParamsOf<P>
@@ -114,7 +114,7 @@ export const paramsOf = <P extends Readonly<Record<string, ParamSpec>>>(
 					relations: [],
 					heading: spec.relationParam,
 					reads: [],
-					contexts: [owner],
+					origins: [owner],
 					refusals: [],
 					source: () => ({ kind: "relationParam", name })
 				}
@@ -122,7 +122,7 @@ export const paramsOf = <P extends Readonly<Record<string, ParamSpec>>>(
 			}
 			const term: Param<Ty> = {
 				...expr(spec.ty, () => ({ kind: "param", name }), [], [], []),
-				contexts: [owner],
+				origins: [owner],
 				param: name
 			}
 			return [name, term]
@@ -199,7 +199,7 @@ const outerOf = <Tags extends object>(tags: Tags, owner: object): Outer<Tags> =>
 					ty,
 					attribute,
 					vars: [],
-					contexts: [owner],
+					origins: [owner],
 					fields: [],
 					refusals: [],
 					expr: () => ({ kind: "outer", attribute })

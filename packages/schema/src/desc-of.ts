@@ -402,19 +402,19 @@ const inputOf = (
 		const s = typeLayers.get(info)
 		if (s !== undefined) {
 			appendAll(lowered.get(s.name) ?? [], nodes)
-			emitted.push(...exportOf(info, found.layerModules.get(s)))
+			emitted.push(...exportOf(info, modulesOf(found, s)))
 		}
 	}
 	for (const s of layers) {
 		for (const m of s.members) {
 			if (found.listing.get(m.decl) === s) {
-				emitted.push(...exportOf(m.decl, found.layerModules.get(s)))
+				emitted.push(...exportOf(m.decl, modulesOf(found, s)))
 			}
 		}
 	}
 	for (const r of found.readers) {
 		if (readers.has(r.info)) {
-			emitted.push(...exportOf(r.info, r.module))
+			emitted.push(...exportOf(r.info, [r.module]))
 		}
 	}
 	const schemaNodes = layers.map((s) => {
@@ -454,11 +454,17 @@ const inputOf = (
 }
 
 /** A declaration's entry of the emit map, under its name, where the generated module names its kind. */
-const exportOf = (info: DeclInfo, module: string | undefined): ReadonlyArray<D.Export> => {
+const exportOf = (info: DeclInfo, modules: ReadonlyArray<string>): ReadonlyArray<D.Export> => {
 	const kind = info.kind
-	return module !== undefined && isDeclKind(kind)
-		? [{ kind, name: info.name, module, export: info.name }]
+	return isDeclKind(kind)
+		? modules.map((module) => ({ kind, name: info.name, module, export: info.name }))
 		: []
+}
+
+/** The module exporting `s`, none where no module exports it (refused GZ0105 when the layers are reached). */
+const modulesOf = (found: Found, s: SchemaInfo): ReadonlyArray<string> => {
+	const module = found.layerModules.get(s)
+	return module === undefined ? [] : [module]
 }
 
 /**

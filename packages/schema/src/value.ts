@@ -100,7 +100,7 @@ export interface VarRef<V extends string> {
 
 /**
  * An expression of type tag `T` reading the logical variables `V` (never: none). `vars` is the runtime list of what
- * it reads, so `V` is no phantom structural typing could drop; `contexts` the scopes of what it reads beyond its row
+ * it reads, so `V` is no phantom structural typing could drop; `origins` the scopes of what it reads beyond its row
  * and variables (a program's parameters, a nested relation's parent), each the scope object it was made in, so a
  * read of another program's parameter or of a parent it is not nested in is refused; `fields` the row fields it reads
  * (value.ts Row), so a constructor over one relation refuses another relation's field.
@@ -108,7 +108,7 @@ export interface VarRef<V extends string> {
 export interface Expr<T extends Ty, V extends string> extends Refused {
 	readonly ty: T
 	readonly vars: ReadonlyArray<VarRef<V>>
-	readonly contexts: ReadonlyArray<object>
+	readonly origins: ReadonlyArray<object>
 	readonly fields: ReadonlyArray<Field<Ty, string>>
 	readonly expr: (l: Lower) => D.Expr
 }
@@ -129,7 +129,7 @@ export const expr = <T extends Ty, V extends string>(
 	ty,
 	expr: build,
 	vars: operands.flatMap((o) => o.vars),
-	contexts: operands.flatMap((o) => o.contexts),
+	origins: operands.flatMap((o) => o.origins),
 	fields: operands.flatMap((o) => o.fields),
 	refusals: [...operands.flatMap((p) => p.refusals), ...others.flatMap((p) => p.refusals), ...own]
 })
@@ -171,7 +171,7 @@ const fieldOf = (ty: Ty, attribute: string, node: D.Expr): Field<Ty, string> => 
 		attribute,
 		expr: () => node,
 		vars: [],
-		contexts: [],
+		origins: [],
 		fields,
 		refusals: []
 	}
@@ -194,7 +194,7 @@ export const valued = <T extends Ty>(
 	value,
 	expr: (l) => ({ kind: "literal", value: value(l) }),
 	vars: [],
-	contexts: [],
+	origins: [],
 	fields: [],
 	refusals
 })
@@ -410,13 +410,13 @@ export const foreignFields = (
 }
 
 /** The refusals of `reads` reading a context (a parameter, a parent) outside `allowed`, `what` naming the reader. */
-export const foreignContexts = (
-	reads: ReadonlyArray<{ readonly contexts: ReadonlyArray<object> }>,
+export const foreignOrigins = (
+	reads: ReadonlyArray<{ readonly origins: ReadonlyArray<object> }>,
 	allowed: ReadonlyArray<object>,
 	span: SourceSpan,
 	what: string
 ): ReadonlyArray<Refusal> =>
-	reads.some((r) => r.contexts.some((c) => !allowed.includes(c)))
+	reads.some((r) => r.origins.some((c) => !allowed.includes(c)))
 		? [
 				{
 					code: "GZ0103",

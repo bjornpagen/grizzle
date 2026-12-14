@@ -51,7 +51,7 @@ import {
 	type Refusal,
 	refusedLowering,
 	refusedWhen,
-	foreignContexts,
+	foreignOrigins,
 	foreignFields,
 	type Row,
 	rowOfHeading,
@@ -443,7 +443,7 @@ const relationValue = <N extends string, H extends Heading, M extends Mode>(
 		key: k.attributes.filter((a): a is keyof H & string => Object.hasOwn(heading, a)),
 		relations: [name],
 		reads: [],
-		contexts: [],
+		origins: [],
 		refusals: [],
 		source: (l) => ({ kind: "relation", name: l.ref(self) }),
 		decl: declInfo(
@@ -905,7 +905,7 @@ export const relationFn = <
 				relations: [],
 				heading: returns,
 				reads: allReadingAs(terms),
-				contexts: [],
+				origins: [],
 				refusals: [...terms.flatMap((t) => t.refusals), ...callRefusals(name, args, given, here())],
 				source: (l) => ({ kind: "call", function: l.ref(decl), args: argumentsOf(args, given, l) })
 			}
@@ -1075,7 +1075,7 @@ export const on = <H extends Heading, const Ts extends readonly [SideTerm, ...Ar
 				...w.refusals,
 				...foreignFields(w, r.row, span, `the selection of ${r.name}`)
 			]),
-			...foreignContexts(selected.where, [], span, `the selection of ${r.name}`)
+			...foreignOrigins(selected.where, [], span, `the selection of ${r.name}`)
 		],
 		lower: {
 			kind: "lowers",
@@ -1153,7 +1153,7 @@ export const tupleConstraint = <H extends Heading>(
 		[
 			...p.refusals,
 			...foreignFields(p, relation.row, span, `tuple constraint ${name}`),
-			...foreignContexts([p], [], span, `tuple constraint ${name}`)
+			...foreignOrigins([p], [], span, `tuple constraint ${name}`)
 		],
 		always((l) => ({ kind: "tuple", relation: l.ref(relation), predicate: p.expr(l) }))
 	)

@@ -27,7 +27,7 @@ import {
 	type Expr,
 	type FieldType,
 	type Free,
-	foreignContexts,
+	foreignOrigins,
 	freeLeaf,
 	type Heading,
 	here,
@@ -56,7 +56,7 @@ const all = (
 	parts: ReadonlyArray<{ readonly refusals: ReadonlyArray<Refusal> }>
 ): ReadonlyArray<Refusal> => parts.flatMap((p) => p.refusals)
 
-/** A part read in a context: the contexts its terms read, which the declaration holding it checks are its own. */
+/** A part read in a context: the origins its terms read, which the declaration holding it checks are its own. */
 export interface Reading<N> extends Part<N> {
 	readonly reads: ReadonlyArray<object>
 }
@@ -74,8 +74,8 @@ const ownReads = (
 	span: SourceSpan,
 	what: string
 ): ReadonlyArray<Refusal> =>
-	foreignContexts(
-		readings.map((r) => ({ contexts: r.reads })),
+	foreignOrigins(
+		readings.map((r) => ({ origins: r.reads })),
 		own,
 		span,
 		what
@@ -338,7 +338,7 @@ const attrOf = <O extends Origin>(
 	attribute: string,
 	origin: O,
 	context: object
-): Attr<Ty, string, O> => ({ ...leaf(ty, node), contexts: [context], attribute, origin })
+): Attr<Ty, string, O> => ({ ...leaf(ty, node), origins: [context], attribute, origin })
 
 const handlesOf = <A extends Specs, O extends Side>(
 	attributes: A,
@@ -352,7 +352,7 @@ const handlesOf = <A extends Specs, O extends Side>(
 				attribute,
 				spec.kind === "flat"
 					? attrOf(spec.ty, node, attribute, origin, context)
-					: { ...freeLeaf(node), contexts: [context], spec, attribute, origin }
+					: { ...freeLeaf(node), origins: [context], spec, attribute, origin }
 			]
 		})
 	)
@@ -401,7 +401,7 @@ const argumentsOf = (
 ): Reading<ReadonlyArray<D.Argument>> => {
 	const terms = Object.values(args)
 	return reading(
-		terms.flatMap((t) => t.contexts),
+		terms.flatMap((t) => t.origins),
 		[
 			...all(terms),
 			...refusedWhen(
@@ -443,7 +443,7 @@ export const dueAfter = (millis: number): DueOf => {
 }
 /** Due at a flat timestamp attribute of the task's input. */
 export const dueAt = (at: Attr<Timestamp, string, "input">): DueOf =>
-	reading(at.contexts, [], () => ({ kind: "at", attribute: at.attribute }))
+	reading(at.origins, [], () => ({ kind: "at", attribute: at.attribute }))
 
 /** A declared read of a task: a query, each of its parameters bound from the task's input. */
 export const read = <P extends ParamSpecs>(
@@ -481,7 +481,7 @@ export const awaits = <H extends Heading, const M extends KeyBinding<H, M>>(
 	}
 	const [[firstName, firstValue], ...rest] = ne.items
 	return reading(
-		entries.flatMap(([, v]) => v.contexts),
+		entries.flatMap(([, v]) => v.origins),
 		[],
 		(l) => ({
 			relation: l.ref(relation),
@@ -633,7 +633,7 @@ export const each = <
 	return {
 		target: target.name,
 		shape: "each",
-		...reading([...sequence.contexts, ...without(args.reads, own)], args.refusals, (l) => ({
+		...reading([...sequence.origins, ...without(args.reads, own)], args.refusals, (l) => ({
 			kind: "each",
 			of: sequence.origin,
 			sequence: sequence.attribute,
@@ -714,7 +714,7 @@ export const byArm = <
 		target: target.name,
 		shape: "byArm",
 		...reading(
-			[...attribute.contexts, ...made.flatMap((a) => a.reads)],
+			[...attribute.origins, ...made.flatMap((a) => a.reads)],
 			made.flatMap((a) => a.refusals),
 			(l) => ({
 				kind: "byArm",
@@ -984,7 +984,7 @@ export const wait: Contended = { contended: "wait" }
 export type ExclusiveOf = Reading<D.Root["exclusive"]>
 export const shared: ExclusiveOf = reading([], [], () => ({ kind: "shared" }))
 export const exclusiveBy = (key: Expr<Ty, never>, contended: Contended): ExclusiveOf =>
-	reading(key.contexts, key.refusals, (l) => ({
+	reading(key.origins, key.refusals, (l) => ({
 		kind: "exclusive",
 		key: key.expr(l),
 		contended: contended.contended

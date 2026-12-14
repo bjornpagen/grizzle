@@ -49,7 +49,7 @@ import {
 	type Refusal,
 	refusedLowering,
 	refusedWhen,
-	foreignContexts,
+	foreignOrigins,
 	foreignFields,
 	type Row,
 	rowOfHeading,
@@ -288,7 +288,7 @@ const updateOf = <N extends string, P>(scope: ReadScope<P>): Update<N, P> => {
 			const t: { readonly refusals: ReadonlyArray<Refusal>; readonly tuples: Lowering<D.Tuples> } =
 				"param" in tuples
 					? {
-							refusals: foreignContexts([tuples], scope.allowed, span, `a change of ${r.name}`),
+							refusals: foreignOrigins([tuples], scope.allowed, span, `a change of ${r.name}`),
 							tuples: { kind: "lowers", lower: () => ({ kind: "param", name: tuples.param }) }
 						}
 					: ((p) => ({
@@ -317,7 +317,7 @@ const updateOf = <N extends string, P>(scope: ReadScope<P>): Update<N, P> => {
 						[
 							...guardRefusals,
 							...foreignFields(g, row, here(), `a guard of ${r.name}`),
-							...foreignContexts([g], scope.allowed, here(), `a guard of ${r.name}`)
+							...foreignOrigins([g], scope.allowed, here(), `a guard of ${r.name}`)
 						]
 					)
 				}
@@ -511,7 +511,7 @@ const policyTuplesOf = <H extends Heading>(
 		refusals: [
 			...predicate.refusals,
 			...foreignFields(predicate, r.row, here(), `a policy over ${r.name}`),
-			...foreignContexts([predicate], [], here(), `a policy over ${r.name}`)
+			...foreignOrigins([predicate], [], here(), `a policy over ${r.name}`)
 		],
 		lower: (l) => ({ kind: "where", predicate: predicate.expr(l) })
 	}

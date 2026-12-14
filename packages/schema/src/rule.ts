@@ -25,7 +25,7 @@ import {
 	type Expr,
 	expr,
 	type Field,
-	foreignContexts,
+	foreignOrigins,
 	type FieldType,
 	type Heading,
 	here,
@@ -53,7 +53,7 @@ export interface Source<N extends string, H extends Heading, V extends string> e
 	readonly heading: H
 	readonly reads: ReadonlyArray<Expr<Ty, V>>
 	/** The scopes it belongs to: a relation parameter's program; none for a relation. */
-	readonly contexts: ReadonlyArray<object>
+	readonly origins: ReadonlyArray<object>
 	readonly source: (l: Lower) => D.Source
 }
 
@@ -109,7 +109,7 @@ export interface Aggregate<T extends Ty, V extends string> extends Refused {
 	readonly ty: T
 	readonly vars: ReadonlyArray<VarRef<V>>
 	readonly fields: ReadonlyArray<Field<Ty, string>>
-	readonly contexts: ReadonlyArray<object>
+	readonly origins: ReadonlyArray<object>
 	readonly head: (l: Lower) => D.Head
 }
 
@@ -252,7 +252,7 @@ const bindingsOf = (
 export const ruleOf = <N extends string>(
 	scope: RuleScope,
 	span: SourceSpan,
-	/** The contexts its reads may name: its program's parameters and the parents it is nested in. */
+	/** The origins its reads may name: its program's parameters and the parents it is nested in. */
 	allowed: ReadonlyArray<object>
 ): { readonly rule: Rule<N, never, never>; readonly joins: Joins<N> } => {
 	const atoms: Array<AtomState> = []
@@ -286,7 +286,7 @@ export const ruleOf = <N extends string>(
 					type,
 					variable,
 					vars: [variable],
-					contexts: [],
+					origins: [],
 					fields: [],
 					refusals: [],
 					expr: () => {
@@ -359,7 +359,7 @@ export const ruleOf = <N extends string>(
 		const entries = nonEmptyOf(Object.entries(head))
 		appendAll(refusals, [
 			...reads.flatMap((r) => r.refusals),
-			...foreignContexts([...reads, ...atoms.map((a) => a.source)], allowed, at, "a rule"),
+			...foreignOrigins([...reads, ...atoms.map((a) => a.source)], allowed, at, "a rule"),
 			...reads.flatMap((r) =>
 				r.fields.map((f) => ({
 					code: "GZ0103",
