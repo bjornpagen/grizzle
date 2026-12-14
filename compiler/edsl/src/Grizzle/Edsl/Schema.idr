@@ -54,32 +54,34 @@ record Declared where
   declNode : Outcome DeclNode
   declUses : Uses
 
-||| A declaration's path of kind `k` in layer `sn` named `s`.
+||| A declaration's path: its kind and its qualified name, the layer listing it and its name (both its type's index).
 public export
-pathOf : DeclKind -> SchemaName -> String -> DeclPath
-pathOf k sn s = MkDeclPath k (MkQualName sn s)
+pathOf : DeclKind -> QualName -> DeclPath
+pathOf = MkDeclPath
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Named types
 
 ||| `refinement "UserId" (Str.matching (regex "^user_[0-9A-Za-z]{1,32}$"))`: a type of its base's values, named.
 public export
-refinement : {sn : SchemaName} -> (s : String) -> FieldType b -> Refinement (MkQualName sn s) b
-refinement s base =
-  let at = pathOf DeclRefinement sn s in
+refinement : {q : QualName} -> FieldType b -> Refinement q b
+refinement base =
+  let at = pathOf DeclRefinement q
+      s = name q in
   MkRefinementDecl base
-    (MkTypeDecl sn DeclRefinement s
+    (MkTypeDecl q DeclRefinement
       (lift2 (\n, t => NodeRefinement (MkRefinement n t CheckNone)) (nameOf at "a refinement type" s) (typeDesc at base))
       (typeDecls base))
 
 ||| A refinement whose values also meet `check`, a predicate over the value (`checked`).
 public export
 checkedRefinement :
-  {sn : SchemaName} -> (s : String) -> FieldType b -> Expr (InValue b) TyBool -> Refinement (MkQualName sn s) b
-checkedRefinement s base check =
-  let at = pathOf DeclRefinement sn s in
+  {q : QualName} -> FieldType b -> Expr (InValue b) TyBool -> Refinement q b
+checkedRefinement base check =
+  let at = pathOf DeclRefinement q
+      s = name q in
   MkRefinementDecl base
-    (MkTypeDecl sn DeclRefinement s
+    (MkTypeDecl q DeclRefinement
       (lift3 (\n, t, c => NodeRefinement (MkRefinement n t (CheckPredicate c)))
         (nameOf at "a refinement type" s) (typeDesc at base) (exprDesc at check))
       (typeDecls base ++ usedTypes (uses (built check))))
@@ -90,9 +92,10 @@ refined : Refinement q b -> FieldType (TyRefinement q)
 refined r = FRefinement r
 
 enumerationOf :
-  {sn : SchemaName} -> (s : String) -> (st : OrderState) -> (vs : List String) -> Enumeration (MkQualName sn s) st vs
-enumerationOf s st vs =
-  let at = pathOf DeclEnumeration sn s
+  {q : QualName} -> (st : OrderState) -> (vs : List String) -> Enumeration q st vs
+enumerationOf st vs =
+  let at = pathOf DeclEnumeration q
+      s = name q
       values = case vs of
                  [] => refuseAt at (NothingGiven ("the values of the enumerated type " ++ s))
                  (v :: rest) => gatherNE (nameOf at "an enumerated type's value") (MkNonEmpty v rest)
@@ -100,21 +103,21 @@ enumerationOf s st vs =
                          Ordered => ValuesOrdered ns
                          Unordered => ValuesUnordered ns in
   MkEnumerationDecl
-    (MkTypeDecl sn DeclEnumeration s
+    (MkTypeDecl q DeclEnumeration
       (lift3 (\n, ns, _ => NodeEnumeration (MkEnumeration n (ordered ns)))
         (nameOf at "an enumerated type" s) values (distinctAttributes at vs))
       [])
 
 ||| An enumerated type whose values are ordered as listed (`g.enumeration`).
 public export
-enumeration : {sn : SchemaName} -> (s : String) -> (vs : List String) -> Enumeration (MkQualName sn s) Ordered vs
-enumeration s vs = enumerationOf s Ordered vs
+enumeration : {q : QualName} -> (vs : List String) -> Enumeration q Ordered vs
+enumeration vs = enumerationOf Ordered vs
 
 ||| An enumerated type whose values have no order (`g.unorderedEnumeration`).
 public export
 unorderedEnumeration :
-  {sn : SchemaName} -> (s : String) -> (vs : List String) -> Enumeration (MkQualName sn s) Unordered vs
-unorderedEnumeration s vs = enumerationOf s Unordered vs
+  {q : QualName} -> (vs : List String) -> Enumeration q Unordered vs
+unorderedEnumeration vs = enumerationOf Unordered vs
 
 ||| One value of an enumerated type, as an attribute's type (`Kind.one`).
 public export
@@ -148,14 +151,15 @@ armDesc at (MkSumArmOf tag as) =
 
 ||| `sum "Outcome" [MkSumArmOf "graded" [("score", MkAnyType int4)], ...]`: one of its arms (`g.sum`).
 public export
-sum : {sn : SchemaName} -> (s : String) -> List SumArm -> SumType (MkQualName sn s)
-sum s arms =
-  let at = pathOf DeclSum sn s
+sum : {q : QualName} -> List SumArm -> SumType q
+sum arms =
+  let at = pathOf DeclSum q
+      s = name q
       built = case arms of
                 [] => refuseAt at (NothingGiven ("the arms of the sum type " ++ s))
                 (a :: rest) => gatherNE (armDesc at) (MkNonEmpty a rest) in
   MkSumTypeDecl
-    (MkTypeDecl sn DeclSum s
+    (MkTypeDecl q DeclSum
       (lift3 (\n, as, _ => NodeSum (MkSumType n as)) (nameOf at "a sum type" s) built
         (distinctAttributes at (map (\(MkSumArmOf t _) => t) arms)))
       (concatMap armTypes arms))
@@ -266,9 +270,10 @@ attrSpecsTypes : AttrSpecs h as -> List TypeDecl
 attrSpecsTypes [] = []
 attrSpecsTypes (SpecCons s rest) = specTypes s ++ attrSpecsTypes rest
 
-nonEmptyOf : DeclPath -> (what : String) -> List (Outcome a) -> Outcome (NonEmpty a)
-nonEmptyOf at what [] = refuseAt at (NothingGiven what)
-nonEmptyOf _ _ (x :: xs) = gatherNE id (MkNonEmpty x xs)
+-- A base relation's attributes, at least one.
+attributesNE : DeclPath -> List (Outcome a) -> Outcome (NonEmpty a)
+attributesNE at [] = refuseAt at (NothingGiven "the attributes of a relation")
+attributesNE _ (x :: xs) = gatherNE id (MkNonEmpty x xs)
 
 baseRelation :
   (h : Heading) -> Outcome WriteModeDesc -> AttrSpecs h (headingAttributes h) -> KeyOf h (k :: ks) ->
@@ -280,7 +285,7 @@ baseRelation h wm specs key extra =
     (MkDecl at
       (lift3 (\n, w, as => NodeRelation (MkRelation n (DefinitionBase (colsNamesNE (key TupleRow)) w as)))
         (nameOf at "a relation" (name q)) wm
-        (nonEmptyOf at "the attributes of a relation" (baseAttributes at specs)))
+        (attributesNE at (baseAttributes at specs)))
       (typesUsed (attrSpecsTypes specs ++ extra)))
 
 ||| The write modes a change, a first-writer-wins key or a dense sequence takes: a base relation's.
@@ -291,7 +296,7 @@ data Written : WriteMode -> Type where
 
 ||| A lock group: the attributes every member relation's key leads with, how its first insert behaves and how it locks.
 public export
-record LockGroup (0 sn : SchemaName) where
+record LockGroup (0 q : QualName) where
   constructor MkLockGroupDecl
   groupName : Outcome Name
   lockGroupDecl : Declared
@@ -306,7 +311,7 @@ relation h specs key = baseRelation h (Done (WriteInsertOnly ClockOwnRows)) spec
 ||| An insert-only relation on its lock group's clock: its key leads with the group's key (`g.relationUnder`).
 public export
 relationUnder :
-  LockGroup gs -> (h : Heading) -> AttrSpecs h (headingAttributes h) -> KeyOf h (k :: ks) ->
+  LockGroup gq -> (h : Heading) -> AttrSpecs h (headingAttributes h) -> KeyOf h (k :: ks) ->
   {auto 0 _ : Distinct (k :: ks)} -> Relation InsertOnly h
 relationUnder g h specs key =
   baseRelation h (mapOutcome (WriteInsertOnly . ClockUnderGroup) (groupName g)) specs key []
@@ -314,7 +319,7 @@ relationUnder g h specs key =
 ||| A relation mutable within its lock group, whose key its key leads with (`g.mutable`).
 public export
 mutable :
-  LockGroup gs -> (h : Heading) -> AttrSpecs h (headingAttributes h) -> KeyOf h (k :: ks) ->
+  LockGroup gq -> (h : Heading) -> AttrSpecs h (headingAttributes h) -> KeyOf h (k :: ks) ->
   {auto 0 _ : Distinct (k :: ks)} -> Relation Mutable h
 mutable g h specs key = baseRelation h (mapOutcome WriteMutable (groupName g)) specs key []
 
@@ -337,15 +342,13 @@ tupleTypes (v :: rest) = literalTypes v ++ tupleTypes rest
 -- ---------------------------------------------------------------------------------------------------------------
 -- Lock groups, functions, claims
 
-||| `lockGroup "BuyerGroup" BuyerKeyH [buyerId] anyFirstInsert keyed` (`g.lockGroup`): its key a heading's typed
+||| `lockGroup BuyerKeyH [buyerId] anyFirstInsert keyed` (`g.lockGroup`): its key a heading's typed
 ||| attributes, in order.
 public export
-lockGroup :
-  {sn : SchemaName} -> (s : String) -> (keyH : Heading) -> TypeSpecs (headingAttributes keyH) -> FirstInsert ->
-  Locking -> LockGroup sn
-lockGroup s _ key fi lk =
-  let at = pathOf DeclLockGroup sn s
-      n = nameOf at "a lock group" s in
+lockGroup : {q : QualName} -> (keyH : Heading) -> TypeSpecs (headingAttributes keyH) -> FirstInsert -> Locking -> LockGroup q
+lockGroup _ key fi lk =
+  let at = pathOf DeclLockGroup q
+      n = nameOf at "a lock group" (name q) in
   MkLockGroupDecl n
     (MkDecl at
       (lift2 (\nm, k => NodeLockGroup (MkLockGroup nm k fi lk)) n
@@ -437,7 +440,7 @@ data FnTyped : FnShape -> Type where
 ||| A function the author writes in SQL or PL/pgSQL, its arguments heading `args`, returning `r` (`g.fn`,
 ||| `g.relationFn`): a member of layer `sn`.
 public export
-record Fn (0 sn : SchemaName) (0 args : Heading) (0 r : FnShape) where
+record Fn (0 q : QualName) (0 args : Heading) (0 r : FnShape) where
   constructor MkFnDecl
   fnName : Outcome Name
   ||| Its parameters' names, in its heading's order.
@@ -446,33 +449,33 @@ record Fn (0 sn : SchemaName) (0 args : Heading) (0 r : FnShape) where
   fnDecl : Declared
 
 fnOf :
-  {sn : SchemaName} -> (s : String) -> {argsH : Heading} -> TypeSpecs (headingAttributes argsH) -> FnTyped r ->
-  (DeclPath -> Outcome FnReturnsDesc) -> List TypeDecl -> Language -> Volatility -> String -> Fn sn argsH r
-fnOf s argTypes typedR returns retTypes lang vol body =
-  let at = pathOf DeclFunction sn s
-      n = nameOf at "a function" s
+  {q : QualName} -> {argsH : Heading} -> TypeSpecs (headingAttributes argsH) -> FnTyped r ->
+  (DeclPath -> Outcome FnReturnsDesc) -> List TypeDecl -> Language -> Volatility -> String -> Fn q argsH r
+fnOf argTypes typedR returns retTypes lang vol body =
+  let at = pathOf DeclFunction q
+      n = nameOf at "a function" (name q)
       params = attributeDescs at argTypes in
   MkFnDecl n (mapOutcome (map (\(Grizzle.Desc.Ast.MkAttribute pn _) => pn)) params) typedR
     (MkDecl at
       (lift3 (\nm, as, rt => NodeFunction (MkFn nm as rt lang vol body)) n params (returns at))
       (typesUsed (specsTypes argTypes ++ retTypes)))
 
-||| `fn "score" ScoreArgsH [int4] int4 sql immutable "select ..."`: a function returning one value (`g.fn`).
+||| `fn ScoreArgsH [int4] int4 sql immutable "select ..."`: a function returning one value (`g.fn`).
 public export
 fn :
-  {sn : SchemaName} -> (s : String) -> (argsH : Heading) -> TypeSpecs (headingAttributes argsH) -> FieldType t ->
-  Language -> Volatility -> (body : String) -> Fn sn argsH (OneOf t)
-fn s argsH args ret lang vol body =
-  fnOf s args (ScalarResult ret) (\at => mapOutcome ReturnsScalar (typeDesc at ret)) (typeDecls ret) lang vol body
+  {q : QualName} -> (argsH : Heading) -> TypeSpecs (headingAttributes argsH) -> FieldType t ->
+  Language -> Volatility -> (body : String) -> Fn q argsH (OneOf t)
+fn argsH args ret lang vol body =
+  fnOf args (ScalarResult ret) (\at => mapOutcome ReturnsScalar (typeDesc at ret)) (typeDecls ret) lang vol body
 
-||| `relationFn "trigrams" TrigramsArgsH [Str.bytes 2000] TrigramH [Str.bytes 12] 1998 sql immutable "..."`: a
+||| `relationFn TrigramsArgsH [Str.bytes 2000] TrigramH [Str.bytes 12] 1998 sql immutable "..."`: a
 ||| function returning tuples of `h`, at most `rows` (at least 1) per call (`g.relationFn`).
 public export
 relationFn :
-  {sn : SchemaName} -> (s : String) -> (argsH : Heading) -> TypeSpecs (headingAttributes argsH) -> (h : Heading) ->
-  TypeSpecs (headingAttributes h) -> (rows : Nat) -> Language -> Volatility -> (body : String) -> Fn sn argsH (TuplesOf h)
-relationFn s argsH args h ret rows lang vol body =
-  fnOf s args (TuplesResult ret)
+  {q : QualName} -> (argsH : Heading) -> TypeSpecs (headingAttributes argsH) -> (h : Heading) ->
+  TypeSpecs (headingAttributes h) -> (rows : Nat) -> Language -> Volatility -> (body : String) -> Fn q argsH (TuplesOf h)
+relationFn argsH args h ret rows lang vol body =
+  fnOf args (TuplesResult ret)
     (\at => lift2 ReturnsRelation (headingDescs at "the tuples a function returns" ret) (positive at))
     (specsTypes ret) lang vol body
   where
@@ -551,7 +554,7 @@ public export
 claims : {sn : SchemaName} -> (ch : Heading) -> TypeSpecs (headingAttributes ch) -> ClaimsSource -> Claims sn ch
 claims ch types source =
   let s = name (headingRelation ch)
-      at = pathOf DeclClaims sn s
+      at = pathOf DeclClaims (MkQualName sn s)
       n = nameOf at "a claims declaration" s in
   MkClaimsDecl n
     (MkDecl at
@@ -585,11 +588,11 @@ interface Statement (0 sn : SchemaName) (0 a : Type) | a where
   statementDecl : a -> Declared
 
 public export
-Statement sn (LockGroup sn) where
+Statement (schema q) (LockGroup q) where
   statementDecl = lockGroupDecl
 
 public export
-Statement sn (Fn sn ah r) where
+Statement (schema q) (Fn q ah r)  where
   statementDecl = fnDecl
 
 public export
@@ -623,7 +626,7 @@ mutual
   ||| it.
   public export
   data Layer : (0 sn : SchemaName) -> Type where
-    MkLayerDecl : (layerName : String) -> (bases : List AnyLayer) -> (members : List Declared) -> Layer (MkSchemaName layerName)
+    MkLayerDecl : (sn : SchemaName) -> (bases : List AnyLayer) -> (members : List Declared) -> Layer sn
 
   ||| A layer of any name: a base.
   public export
@@ -631,8 +634,8 @@ mutual
     MkAnyLayer : Layer sn -> AnyLayer
 
 export
-layerName : Layer sn -> String
-layerName (MkLayerDecl n _ _) = n
+layerSchema : Layer sn -> SchemaName
+layerSchema (MkLayerDecl sn _ _) = sn
 
 export
 layerBases : Layer sn -> List AnyLayer
@@ -642,10 +645,11 @@ export
 layerMembers : Layer sn -> List Declared
 layerMembers (MkLayerDecl _ _ ms) = ms
 
-||| `schema "Qti" [Item, Alignment] [alignedItem, Session]`: a root layer, its relations and statements (`g.schema`).
+||| `Qti = schema [Item, Alignment] [alignedItem, Session]` (`g.schema("Qti", ...)`): a root layer, named by its type
+||| (`Layer (MkSchemaName "Qti")`), its relations and statements.
 public export
-schema : (s : String) -> Relations (MkSchemaName s) -> Statements (MkSchemaName s) -> Layer (MkSchemaName s)
-schema s rs ss = MkLayerDecl s [] (relationDecls rs ++ statementDecls ss)
+schema : {sn : SchemaName} -> Relations sn -> Statements sn -> Layer sn
+schema rs ss = MkLayerDecl sn [] (relationDecls rs ++ statementDecls ss)
 
 namespace Bases
   ||| A layer's bases: at least one layer, of any names (`[Content]`).
@@ -663,10 +667,9 @@ public export
 data NonEmptyBases : Bases -> Type where
   IsNonEmptyBases : NonEmptyBases (l :: more)
 
-||| `layer "Qti" [Content] [TrigramPosting] []`: a layer over its bases (at least one), its rules reading its own
+||| `Web = layer [Qti] [Session] []` (`g.layer("Web", ...)`): a layer over its bases (at least one), its rules reading its own
 ||| relations and every base's (`g.layer`).
 public export
 layer :
-  (s : String) -> (bases : Bases) -> {auto 0 _ : NonEmptyBases bases} -> Relations (MkSchemaName s) ->
-  Statements (MkSchemaName s) -> Layer (MkSchemaName s)
-layer s bs rs ss = MkLayerDecl s (basesList bs) (relationDecls rs ++ statementDecls ss)
+  {sn : SchemaName} -> (bases : Bases) -> {auto 0 _ : NonEmptyBases bases} -> Relations sn -> Statements sn -> Layer sn
+layer bs rs ss = MkLayerDecl sn (basesList bs) (relationDecls rs ++ statementDecls ss)

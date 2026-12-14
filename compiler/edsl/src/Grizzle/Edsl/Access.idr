@@ -86,23 +86,23 @@ releaseDesc (MkRelease' r k) = mapOutcome (\n => MkRelease n k) (relationName r)
 
 ||| A principal reading layer `sn`: the claims its callers bring and what it may call.
 public export
-record Principal (0 sn : SchemaName) where
+record Principal (0 q : QualName) where
   constructor MkPrincipalDecl
   principalName : Outcome Name
   principalDecl : Declared
 
 public export
-Named (Principal sn) where
+Named (Principal q) where
   nameOfDecl = principalName
   usesOfDecl _ = neutral
 
 ||| `principal "author" Qti [Session, Staff] [itemsByStandard] [align] [] []` (`g.principal`): its claims records, what it
 ||| reads (queries and relations), its update programs, its releases and its hidden reads.
 export
-principal : {sn : SchemaName} -> (s : String) -> Layer sn -> Names -> Names -> Names -> List Release -> Names -> Principal sn
-principal s _ cl reads updates releases hidden =
-  let at = pathOf DeclPrincipal sn s
-      n = nameOf at "a principal" s in
+principal : {q : QualName} -> Layer (schema q) -> Names -> Names -> Names -> List Release -> Names -> Principal q
+principal _ cl reads updates releases hidden =
+  let at = pathOf DeclPrincipal q
+      n = nameOf at "a principal" (name q) in
   MkPrincipalDecl n
     (MkDecl at
       (Done (\nm, c, rs, us, rel, hid => NodePrincipal (MkPrincipal nm c rs us rel hid))
@@ -139,9 +139,9 @@ record Policy (0 sn : SchemaName) where
   constructor MkPolicyDecl
   policyDecl : Declared
 
-policyOf : {sn : SchemaName} -> Principal sn -> Relation m h -> Uses -> (DeclPath -> Outcome PolicyRuleDesc) -> Policy sn
+policyOf : {q : QualName} -> Principal q -> Relation m h -> Uses -> (DeclPath -> Outcome PolicyRuleDesc) -> Policy (schema q)
 policyOf p r u rule =
-  let at = pathOf DeclPolicy sn "" in
+  let at = pathOf DeclPolicy (MkQualName (schema q) "") in
   MkPolicyDecl
     (MkDecl at (lift3 (\pn, rn, ru => NodePolicy (MkPolicy pn rn ru)) (principalName p) (relationName r) (rule at))
       (MkUses [] [] [relationQual r] <+> u))
@@ -150,29 +150,29 @@ policyOf p r u rule =
 ||| read, and which of their attributes.
 export
 readPolicy :
-  {sn : SchemaName} -> Principal sn -> Relation m h -> (Row (InTuple h) h -> Cols h (k :: ks)) ->
-  {auto 0 _ : Distinct (k :: ks)} -> PolicyTuples h -> Policy sn
+  {q : QualName} -> Principal q -> Relation m h -> (Row (InTuple h) h -> Cols h (k :: ks)) ->
+  {auto 0 _ : Distinct (k :: ks)} -> PolicyTuples h -> Policy (schema q)
 readPolicy p r attrs visible =
   policyOf p r (policyTuplesUses visible) (\at => mapOutcome (RuleRead (colsNamesNE (attrs TupleRow))) (policyTuplesDesc at visible))
 
 ||| The tuples a principal may insert, into a base relation (`g.insertPolicy`).
 export
-insertPolicy : {sn : SchemaName} -> Principal sn -> Relation m h -> {auto 0 _ : Written m} -> PolicyTuples h -> Policy sn
+insertPolicy : {q : QualName} -> Principal q -> Relation m h -> {auto 0 _ : Written m} -> PolicyTuples h -> Policy (schema q)
 insertPolicy p r check = policyOf p r (policyTuplesUses check) (\at => mapOutcome RuleInsert (policyTuplesDesc at check))
 
 ||| The tuples a principal may update, of a mutable relation, from `using` into `check`, changing `attrs`
 ||| (`g.updatePolicy`).
 export
 updatePolicy :
-  {sn : SchemaName} -> Principal sn -> Relation Mutable h -> (Row (InTuple h) h -> Cols h (k :: ks)) ->
-  {auto 0 _ : Distinct (k :: ks)} -> PolicyTuples h -> PolicyTuples h -> Policy sn
+  {q : QualName} -> Principal q -> Relation Mutable h -> (Row (InTuple h) h -> Cols h (k :: ks)) ->
+  {auto 0 _ : Distinct (k :: ks)} -> PolicyTuples h -> PolicyTuples h -> Policy (schema q)
 updatePolicy p r attrs visible check =
   policyOf p r (policyTuplesUses visible <+> policyTuplesUses check)
     (\at => lift2 (RuleUpdate (colsNamesNE (attrs TupleRow))) (policyTuplesDesc at visible) (policyTuplesDesc at check))
 
 ||| The tuples a principal may delete, of a mutable relation (`g.deletePolicy`).
 export
-deletePolicy : {sn : SchemaName} -> Principal sn -> Relation Mutable h -> PolicyTuples h -> Policy sn
+deletePolicy : {q : QualName} -> Principal q -> Relation Mutable h -> PolicyTuples h -> Policy (schema q)
 deletePolicy p r visible = policyOf p r (policyTuplesUses visible) (\at => mapOutcome RuleDelete (policyTuplesDesc at visible))
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -180,7 +180,7 @@ deletePolicy p r visible = policyOf p r (policyTuplesUses visible) (\at => mapOu
 
 ||| A login role reading layer `sn`: the principals it serves, its most connections and its calls' deadline.
 public export
-record LoginRole (0 sn : SchemaName) where
+record LoginRole (0 q : QualName) where
   constructor MkLoginRoleDecl
   loginRoleName : Outcome Name
   loginRoleDecl : Declared
@@ -194,11 +194,11 @@ principalNames at ps = andThen (gatherAll id (namesOf ps)) (\ns => case ns of
 ||| milliseconds, each a positive safe integer by proof.
 export
 loginRole :
-  {sn : SchemaName} -> (s : String) -> Layer sn -> Names -> (connections, slaMillis : Integer) ->
-  {auto 0 pool : isPositiveSafe connections = True} -> {auto 0 latency : isPositiveSafe slaMillis = True} -> LoginRole sn
-loginRole s _ ps connections slaMillis {pool} {latency} =
-  let at = pathOf DeclLoginRole sn s
-      n = nameOf at "a login role" s in
+  {q : QualName} -> Layer (schema q) -> Names -> (connections, slaMillis : Integer) ->
+  {auto 0 pool : isPositiveSafe connections = True} -> {auto 0 latency : isPositiveSafe slaMillis = True} -> LoginRole q
+loginRole _ ps connections slaMillis {pool} {latency} =
+  let at = pathOf DeclLoginRole q
+      n = nameOf at "a login role" (name q) in
   MkLoginRoleDecl n
     (MkDecl at
       (lift2 (\nm, pns => NodeLoginRole (MkLoginRole nm pns (MkPositiveInt connections pool) (MkPositiveInt slaMillis latency)))
@@ -207,33 +207,33 @@ loginRole s _ ps connections slaMillis {pool} {latency} =
 
 ||| A psql login reading layer `sn` (`g.psqlLogin`): a login for a person at a psql prompt, reading as each principal.
 public export
-record PsqlLogin (0 sn : SchemaName) where
+record PsqlLogin (0 q : QualName) where
   constructor MkPsqlLoginDecl
   psqlLoginDecl : Declared
 
 export
-psqlLogin : {sn : SchemaName} -> (s : String) -> Layer sn -> Names -> PsqlLogin sn
-psqlLogin s _ ps =
-  let at = pathOf DeclPsqlLogin sn s in
+psqlLogin : {q : QualName} -> Layer (schema q) -> Names -> PsqlLogin q
+psqlLogin _ ps =
+  let at = pathOf DeclPsqlLogin q in
   MkPsqlLoginDecl
-    (MkDecl at (lift2 (\nm, pns => NodePsqlLogin (MkPsqlLogin nm pns)) (nameOf at "a psql login" s) (principalNames at ps))
+    (MkDecl at (lift2 (\nm, pns => NodePsqlLogin (MkPsqlLogin nm pns)) (nameOf at "a psql login" (name q)) (principalNames at ps))
       neutral)
 
 ||| A watch (`g.watch`): a query its readers re-read at most every `freshnessMillis` milliseconds, in its query's layer.
 public export
-record Watch (0 sn : SchemaName) where
+record Watch (0 q : QualName) where
   constructor MkWatchDecl
   watchDecl : Declared
 
 export
 watch :
-  {sn : SchemaName} -> (s : String) -> Query sn ps h -> (freshnessMillis : Integer) ->
-  {auto 0 fresh : isPositiveSafe freshnessMillis = True} -> Watch sn
-watch s q freshnessMillis =
-  let at = pathOf DeclWatch sn s in
+  {q : QualName} -> Query qq ps h -> {auto 0 placed : schema qq = schema q} -> (freshnessMillis : Integer) ->
+  {auto 0 fresh : isPositiveSafe freshnessMillis = True} -> Watch q
+watch qry freshnessMillis =
+  let at = pathOf DeclWatch q in
   MkWatchDecl
     (MkDecl at
-      (lift3 (\nm, qn, f => NodeWatch (MkWatch nm qn f)) (nameOf at "a watch" s) (queryName q)
+      (lift3 (\nm, qn, f => NodeWatch (MkWatch nm qn f)) (nameOf at "a watch" (name q)) (queryName qry)
         (safeOf at "the freshness of a watch" freshnessMillis))
       neutral)
 
@@ -322,17 +322,17 @@ appsReadAndWrite = AppsReadsAndWrites
 
 ||| An endpoint reading layer `sn`.
 public export
-record Endpoint (0 sn : SchemaName) where
+record Endpoint (0 q : QualName) where
   constructor MkEndpointDecl
   endpointDecl : Declared
 
 ||| `mcp "qti" Qti "QTI items" Web Author "..." appsReadAndWrite [tools] []` (`g.mcp`): at least one tool.
 export
 mcp :
-  {sn : SchemaName} -> (s : String) -> Layer sn -> (title : String) -> LoginRole lr -> Principal ps ->
-  (description : String) -> Apps -> List Tool -> List McpResourceDesc -> Endpoint sn
-mcp s _ title lr p description apps tools resources =
-  let at = pathOf DeclEndpoint sn s
+  {q : QualName} -> Layer (schema q) -> (title : String) -> LoginRole lr -> Principal ps ->
+  (description : String) -> Apps -> List Tool -> List McpResourceDesc -> Endpoint q
+mcp _ title lr p description apps tools resources =
+  let at = pathOf DeclEndpoint q
       toolDesc = \(MkTool' prog ti c ui) => lift2 (\pn, cd => MkTool pn ti cd ui) (programNameOf prog) (confirmDesc at c)
       built = case tools of
                 [] => refuseAt at (NothingGiven "the tools of an MCP endpoint")
@@ -340,7 +340,7 @@ mcp s _ title lr p description apps tools resources =
   MkEndpointDecl
     (MkDecl at
       (Done (\nm, l, pr, ts => NodeEndpoint (EndpointMcp nm title l pr description apps ts resources))
-        <**> nameOf at "an endpoint" s <**> loginRoleName lr <**> principalName p <**> built)
+        <**> nameOf at "an endpoint" (name q) <**> loginRoleName lr <**> principalName p <**> built)
       neutral)
 
 ||| An HTTP route: its path (its segments, each a literal or a parameter of the program by name), a GET running a
@@ -364,16 +364,16 @@ routeDesc (PostRoute path prog) = mapOutcome (MkRoute MethodPost path) (programN
 
 ||| `http "api" Shop Web Buyer [get "/orders" myOrders]` (`g.http`): at least one route.
 export
-http : {sn : SchemaName} -> (s : String) -> Layer sn -> LoginRole lr -> Principal ps -> List Route -> Endpoint sn
-http s _ lr p routes =
-  let at = pathOf DeclEndpoint sn s
+http : {q : QualName} -> Layer (schema q) -> LoginRole lr -> Principal ps -> List Route -> Endpoint q
+http _ lr p routes =
+  let at = pathOf DeclEndpoint q
       built = case routes of
                 [] => refuseAt at (NothingGiven "the routes of an HTTP endpoint")
                 (r :: rest) => gatherNE routeDesc (MkNonEmpty r rest) in
   MkEndpointDecl
     (MkDecl at
       (Done (\nm, l, pr, rs => NodeEndpoint (EndpointHttp nm l pr rs))
-        <**> nameOf at "an endpoint" s <**> loginRoleName lr <**> principalName p <**> built)
+        <**> nameOf at "an endpoint" (name q) <**> loginRoleName lr <**> principalName p <**> built)
       neutral)
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -394,7 +394,7 @@ Reader (UpdateProgram sn ps) where
   readerDecl = programDecl
 
 public export
-Reader (Principal sn) where
+Reader (Principal q) where
   readerDecl = principalDecl
 
 public export
@@ -402,19 +402,19 @@ Reader (Policy sn) where
   readerDecl = policyDecl
 
 public export
-Reader (LoginRole sn) where
+Reader (LoginRole q) where
   readerDecl = loginRoleDecl
 
 public export
-Reader (PsqlLogin sn) where
+Reader (PsqlLogin q) where
   readerDecl = psqlLoginDecl
 
 public export
-Reader (Watch sn) where
+Reader (Watch q) where
   readerDecl = watchDecl
 
 public export
-Reader (Endpoint sn) where
+Reader (Endpoint q) where
   readerDecl = endpointDecl
 
 namespace Readers

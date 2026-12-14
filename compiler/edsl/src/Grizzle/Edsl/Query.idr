@@ -152,7 +152,7 @@ paramDescs at (MkParams types rels) =
     (lift2 (++)
       (mapOutcome (map (\(MkAttribute n t) => MkParam n (ParamScalar t))) (attributeDescs at types))
       (gatherAll (\(MkAnyRelationParam p) => lift2 (\n, h => MkParam n (ParamRelation h))
-                    (nameOf at "a relation parameter" (paramName p)) (paramHeading p at)) rels))
+                    (nameOf at "a relation parameter" (name (paramQual p))) (paramHeading p at)) rels))
     (\ds => mapOutcome (const ds) (distinctAttributes at (map (\(MkParam n _) => text n) ds)))
 
 export
@@ -164,31 +164,28 @@ paramsUses (MkParams types rels) = typesUsed (specsTypes types) <+> concatMap (\
 
 ||| A named query reading layer `sn`, with parameters `ps`, its tuples of heading `outH`.
 public export
-record Query (0 sn : SchemaName) (0 ps : Heading) (0 outH : Heading) where
+record Query (0 q : QualName) (0 ps : Heading) (0 outH : Heading) where
   constructor MkQueryDecl
   queryName : Outcome Name
   queryDecl : Declared
 
-queryOf :
-  {sn : SchemaName} -> Cardinality -> (s : String) -> Layer sn -> {ps : Heading} -> Params' ps -> RelExpr ps outH ->
-  Query sn ps outH
-queryOf c s _ ps body =
-  let at = pathOf DeclQuery sn s
-      n = nameOf at "a query" s in
+queryOf : {q : QualName} -> Cardinality -> Layer (schema q) -> {ps : Heading} -> Params' ps -> RelExpr ps outH -> Query q ps outH
+queryOf c _ ps body =
+  let at = pathOf DeclQuery q
+      n = nameOf at "a query" (name q) in
   MkQueryDecl n
     (MkDecl at (lift3 (\nm, pd, b => NodeQuery (MkQuery nm c pd b)) n (paramDescs at ps) (relExprDesc body at))
       (paramsUses ps <+> relExprUses body))
 
-||| `query "itemsByStandard" Qti (params ByStandardH [refined StandardId] []) (rules [rule ItemsH body])`: a read of
+||| `itemsByStandard = query Qti (params ByStandardH [refined StandardId] []) (rules [rule ItemsH body])`: a read of
 ||| many tuples over `layer` (`g.query(name, layer).params({...}).rule(...)`).
 export
-query : {sn : SchemaName} -> (s : String) -> Layer sn -> {ps : Heading} -> Params' ps -> RelExpr ps outH -> Query sn ps outH
+query : {q : QualName} -> Layer (schema q) -> {ps : Heading} -> Params' ps -> RelExpr ps outH -> Query q ps outH
 query = queryOf Many
 
 ||| A read of exactly one tuple (`g.queryOne`): a call finding none is refused unless the engine proves one exists.
 export
-queryOne :
-  {sn : SchemaName} -> (s : String) -> Layer sn -> {ps : Heading} -> Params' ps -> RelExpr ps outH -> Query sn ps outH
+queryOne : {q : QualName} -> Layer (schema q) -> {ps : Heading} -> Params' ps -> RelExpr ps outH -> Query q ps outH
 queryOne = queryOf One
 
 -- ---------------------------------------------------------------------------------------------------------------

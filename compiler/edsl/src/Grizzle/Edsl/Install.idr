@@ -41,9 +41,9 @@ record Walked where
 -- its bases, so the walk ends: it is structural on the layer).
 mutual
   walk : List Walked -> AnyLayer -> List Walked
-  walk seen (MkAnyLayer (MkLayerDecl n bs ms)) =
-    if any (\w => walkedName w == n) seen then seen
-    else walkBases seen bs ++ [MkWalked n (baseNames bs) ms]
+  walk seen (MkAnyLayer (MkLayerDecl sn bs ms)) =
+    if any (\w => walkedName w == schemaText sn) seen then seen
+    else walkBases seen bs ++ [MkWalked (schemaText sn) (baseNames bs) ms]
 
   walkBases : List Walked -> List AnyLayer -> List Walked
   walkBases acc [] = acc
@@ -51,7 +51,7 @@ mutual
 
   baseNames : List AnyLayer -> List String
   baseNames [] = []
-  baseNames (MkAnyLayer (MkLayerDecl n _ _) :: rest) = n :: baseNames rest
+  baseNames (MkAnyLayer (MkLayerDecl sn _ _) :: rest) = schemaText sn :: baseNames rest
 
 -- The names of the layers at or below `n`.
 closure : List Walked -> String -> List String
@@ -104,10 +104,10 @@ relationsReached ws listed (MkPlaced l d) =
 -- reaches, so the walk is structural).
 reachedTypes : List TypeDecl -> List TypeDecl
 reachedTypes [] = []
-reachedTypes (t@(MkTypeDecl _ _ _ _ rs) :: ts) = t :: reachedTypes rs ++ reachedTypes ts
+reachedTypes (t@(MkTypeDecl _ _ _ rs) :: ts) = t :: reachedTypes rs ++ reachedTypes ts
 
 typeKey : TypeDecl -> (Bits8, String, String)
-typeKey t = case typeLayer t of MkSchemaName s => (declKindIndex (typeKind t), s, typeName t)
+typeKey t = case typeQual t of MkQualName (MkSchemaName s) n => (declKindIndex (typeKind t), s, n)
 
 -- Each type reached, with the layers reaching it.
 typeReach : List Placed -> List (TypeDecl, List String)
@@ -133,7 +133,7 @@ typeText node =
     withNode (NodeSum x) s = { sums := [x] } s
 
 typePath : TypeDecl -> DeclPath
-typePath t = MkDeclPath (typeKind t) (MkQualName (typeLayer t) (typeName t))
+typePath t = MkDeclPath (typeKind t) (typeQual t)
 
 -- Two reached declarations of one kind, layer and name describe one type, or are refused.
 sameTypes : List TypeDecl -> Outcome ()
@@ -145,17 +145,18 @@ sameTypes ts = mapOutcome (const ()) (gatherAll check (pairs ts))
     check : (TypeDecl, TypeDecl) -> Outcome ()
     check (t, u) = andThen (both (typeNode t) (typeNode u)) (\(a, b) =>
       if typeText a == typeText b then Done ()
-      else refuseAt (typePath u) (DeclaredTwice (typeKind u) (MkQualName (typeLayer u) (typeName u)) (typeLayer t)))
+      else refuseAt (typePath u) (DeclaredTwice (typeKind u) (typeQual u) (schema (typeQual t))))
 
 -- The lowest of the layers reaching a type, the one every other reaches; it must be the layer the type states.
 placeType : List Walked -> (TypeDecl, List String) -> Outcome (String, TypeNode)
 placeType ws (t, ls) =
-  let stated = case typeLayer t of MkSchemaName s => s
+  let stated = case schema (typeQual t) of MkSchemaName s => s
+      tn = name (typeQual t)
       lowest = filter (\l => all (\m => elem l (closure ws m)) ls) ls in
   case lowest of
     [l] => if l == stated then mapOutcome (\node => (l, node)) (typeNode t)
-           else refuseAt (typePath t) (UnknownDeclaration (typeKind t) (stated ++ "." ++ typeName t) (NearestName (l ++ "." ++ typeName t)))
-    _ => refuseAt (typePath t) (UnknownDeclaration (typeKind t) (stated ++ "." ++ typeName t) NoNearest)
+           else refuseAt (typePath t) (UnknownDeclaration (typeKind t) (stated ++ "." ++ tn) (NearestName (l ++ "." ++ tn)))
+    _ => refuseAt (typePath t) (UnknownDeclaration (typeKind t) (stated ++ "." ++ tn) NoNearest)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The description
@@ -241,7 +242,7 @@ declaredOnce ps = mapOutcome (const ()) (gatherAll id (repeats [] (filter named 
 export
 describe : Installation -> Outcome SemanticDesc
 describe (MkInstallation top readers) =
-  let self = MkWalked (layerName top) (baseNames (layerBases top)) (layerMembers top)
+  let self = MkWalked (schemaText (layerSchema top)) (baseNames (layerBases top)) (layerMembers top)
       below = walkBases [self] (layerBases top)
       ws = below
       members = concatMap (\w => map (MkPlaced (walkedName w)) (walkedMembers w)) ws
@@ -258,7 +259,7 @@ describe (MkInstallation top readers) =
                    <**> sameTypes (concatMap (\(MkPlaced _ d) => reachedTypes (usedTypes (declUses d))) placed) in
     andThen (lift3 (\ns, ts, _ => (ns, ts)) nodes types checks) (\(ns, ts) =>
       lift3 (\rootName, s, more => MkSemanticDesc rootName (MkNonEmpty s more))
-        (nameOf (layerPath (layerName top)) "a schema layer" (layerName top))
+        (nameOf (layerPath (schemaText (layerSchema top))) "a schema layer" (schemaText (layerSchema top)))
         (schemaOf self ns ts) (gatherAll (\w => schemaOf w ns ts) (filter (\w => walkedName w /= walkedName self) ws))))
 
 -- The JSON strings of a canonical text, as written: escapes are ASCII, so a string is NFC exactly when its written
@@ -285,4 +286,4 @@ allNfc at text = case filter (\s => not (isNfc s)) (outsideString (unpack text))
 ||| refused.
 export
 emitDesc : Installation -> Outcome String
-emitDesc i@(MkInstallation top _) = andThen (mapOutcome encodeDesc (describe i)) (allNfc (layerPath (layerName top)))
+emitDesc i@(MkInstallation top _) = andThen (mapOutcome encodeDesc (describe i)) (allNfc (layerPath (schemaText (layerSchema top))))

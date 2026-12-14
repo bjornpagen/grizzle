@@ -58,7 +58,7 @@ refuseAt : DeclPath -> RefusalKind -> Outcome a
 refuseAt at k = Refused (MkNonEmpty (MkRefusal (InDeclaration at) k) [])
 
 -- The first name a list holds twice.
-firstTwice : List String -> Lookup String
+firstTwice : Eq a => List a -> Lookup a
 firstTwice [] = Missing
 firstTwice (n :: ns) = if elem n ns then Found n else firstTwice ns
 
@@ -108,14 +108,13 @@ data TypeNode : Type where
   NodeEnumeration : EnumerationDesc -> TypeNode
   NodeSum : SumTypeDesc -> TypeNode
 
-||| A declared type, as a description reaches it: the layer it is placed in (its qualified name's), its kind and name,
+||| A declared type, as a description reaches it: its qualified name (the layer it is placed in and its name), its kind,
 ||| its description, and the types its own declaration reaches (a refinement's base, a sum's arms).
 public export
 record TypeDecl where
   constructor MkTypeDecl
-  typeLayer : SchemaName
+  typeQual : QualName
   typeKind : DeclKind
-  typeName : String
   typeNode : Outcome TypeNode
   typeReaches : List TypeDecl
 
@@ -354,7 +353,7 @@ endpointDesc OverDate = TypeScalar ScalarDate
 endpointDesc OverTimestamp = TypeScalar ScalarTimestamp
 
 declNameOf : DeclPath -> TypeDecl -> Outcome Name
-declNameOf at d = nameOf at "a named type" (typeName d)
+declNameOf at d = nameOf at "a named type" (name (typeQual d))
 
 ||| The description of an attribute type; `at` is the declaration it stands in, where its refusals are reported.
 export

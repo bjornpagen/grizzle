@@ -28,7 +28,7 @@ qti = MkQualName (MkSchemaName "Qti")
 
 public export
 ItemId : Refinement (qti "ItemId") TyText
-ItemId = refinement "ItemId" (Str.matchingWithin (regex "^i_[0-9a-z]{1,32}$") 34)
+ItemId = refinement (Str.matchingWithin (regex "^i_[0-9a-z]{1,32}$") 34)
 
 public export
 ItemH : Heading
@@ -71,9 +71,24 @@ failing "Can't find an implementation for So (adjacentDiffer [\"id\", \"id\"]"
 item42 : Literal (TyRefinement (qti "ItemId"))
 item42 = ofText ItemId "i_42"
 
+||| The longest member, 34 bytes: its run is checked step by step, linear in its length.
+item32 : Literal (TyRefinement (qti "ItemId"))
+item32 = ofText ItemId "i_0123456789abcdefghijklmnopqrstuv"
+
 failing "is not a value of `Qti.ItemId`"
   outsidePattern : Literal (TyRefinement (qti "ItemId"))
   outsidePattern = ofText ItemId "x_42"
+
+-- bug B34 (control item32): a 34-byte literal's membership ran exponential in its length (the derivative automaton,
+-- run by one reduction, rebuilt every earlier state at each step); one code point past the pattern refuses it
+failing "is not a value of `Qti.ItemId`"
+  pastPattern : Literal (TyRefinement (qti "ItemId"))
+  pastPattern = ofText ItemId "i_0123456789abcdefghijklmnopqrstuV"
+
+-- bug B34 (control item32): the byte bound refuses a literal one byte past it
+failing "is not a value of `Qti.ItemId`"
+  pastBound : Literal (TyRefinement (qti "ItemId"))
+  pastBound = ofText ItemId "i_0123456789abcdefghijklmnopqrstuvw"
 
 -- bug B14 (control item42): a decomposed literal, which is no value of any text type
 failing "is not in Unicode Normalization Form C"

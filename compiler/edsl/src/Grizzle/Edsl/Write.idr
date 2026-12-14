@@ -52,14 +52,14 @@ headingOf _ (a :: rest) = gatherNE id (MkNonEmpty a rest)
 export
 tuplesOf : String -> Relation m h -> {auto 0 _ : Written m} -> RelationParam h
 tuplesOf s r =
-  MkRelationParam s (relationTyped r) (\at => headingOf at (concatMap callerWritten (relationBase r)))
+  MkRelationParam (MkQualName (schema (relationQual r)) s) (relationTyped r) (\at => headingOf at (concatMap callerWritten (relationBase r)))
     (MkUses [] [] [relationQual r])
 
 ||| `keysOf "keys" R` (`g.keysOf(R)`): a relation parameter of the keys a delete removes from a mutable relation.
 export
 keysOf : String -> Relation Mutable h -> RelationParam h
 keysOf s r =
-  MkRelationParam s (relationTyped r) (\at => headingOf at (concatMap (inKey (relationKey r)) (relationBase r)))
+  MkRelationParam (MkQualName (schema (relationQual r)) s) (relationTyped r) (\at => headingOf at (concatMap (inKey (relationKey r)) (relationBase r)))
     (MkUses [] [] [relationQual r])
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -73,7 +73,7 @@ interface ChangeTuples (0 a : Type) (0 ps : Heading) | a where
 
 public export
 ChangeTuples (RelationParam h) ps where
-  tuplesDesc p at = mapOutcome TuplesParam (nameOf at "a relation parameter" (paramName p))
+  tuplesDesc p at = mapOutcome TuplesParam (nameOf at "a relation parameter" (name (paramQual p)))
   tuplesUses p = paramUses p
 
 public export
@@ -130,11 +130,11 @@ readBack s e = ReadBackStep (\at => lift2 MkReadBack (nameOf at "a read-back" s)
 ||| An outcome the program's caller handles: a constraint its changes may raise, answered as the named arm.
 public export
 data ExpectedOutcome : Type where
-  MkExpectedOutcome : Constraint sn -> (arm : String) -> ExpectedOutcome
+  MkExpectedOutcome : Constraint q -> (arm : String) -> ExpectedOutcome
 
 ||| `expected alignedItem "unknownItem"` (`g.expected`).
 export
-expected : Constraint sn -> String -> ExpectedOutcome
+expected : Constraint q -> String -> ExpectedOutcome
 expected = MkExpectedOutcome
 
 expectedDesc : DeclPath -> ExpectedOutcome -> Outcome ExpectedDesc
@@ -148,7 +148,7 @@ distinctExpected at es =
 
 ||| An update program reading layer `sn`, with parameters `ps`.
 public export
-record UpdateProgram (0 sn : SchemaName) (0 ps : Heading) where
+record UpdateProgram (0 q : QualName) (0 ps : Heading) where
   constructor MkUpdateProgramDecl
   programName : Outcome Name
   programDecl : Declared
@@ -167,17 +167,17 @@ stepUses : Step ps -> Uses
 stepUses (ChangeStep _ u) = u
 stepUses (ReadBackStep _ u) = u
 
-||| `updateProgram "align" Qti call (params NoParams [] [MkAnyRelationParam tuples]) [insert ...] [expected ...]`
+||| `align = updateProgram Qti call (params NoParams [] [MkAnyRelationParam tuples]) [insert ...] [expected ...]`
 ||| (`g.updateProgram(name, layer, g.call).params({...}).changes((u, p) => [...], [...])`): at least one change.
 export
 updateProgram :
-  {sn : SchemaName} -> (s : String) -> Layer sn -> ProgramMode -> {ps : Heading} -> Params' ps -> List (Step ps) ->
-  List ExpectedOutcome -> UpdateProgram sn ps
-updateProgram s _ mode ps steps outcomes =
-  let at = pathOf DeclUpdateProgram sn s
-      n = nameOf at "an update program" s
+  {q : QualName} -> Layer (schema q) -> ProgramMode -> {ps : Heading} -> Params' ps -> List (Step ps) ->
+  List ExpectedOutcome -> UpdateProgram q ps
+updateProgram _ mode ps steps outcomes =
+  let at = pathOf DeclUpdateProgram q
+      n = nameOf at "an update program" (name q)
       changes = case changesOf steps of
-                  [] => refuseAt at (NothingGiven ("the changes of the update program " ++ s))
+                  [] => refuseAt at (NothingGiven ("the changes of the update program " ++ name q))
                   (c :: cs) => gatherNE (\f => f at) (MkNonEmpty c cs)
       readBacks = andThen (gatherAll (\f => f at) (readBacksOf steps))
                     (\rs => mapOutcome (const rs) (distinctAttributes at (map (\(MkReadBack rn _) => text rn) rs)))

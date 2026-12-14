@@ -43,11 +43,11 @@ public export
 record VarId where
   constructor MkVarId
   varsIndex : Nat
-  varAttribute : String
+  varAttribute : Name
 
 export
 Eq VarId where
-  MkVarId a x == MkVarId b y = a == b && x == y
+  MkVarId a x == MkVarId b y = a == b && text x == text y
 
 ||| Where a variable is defined: the atom that first binds it, and that atom's attribute.
 public export
@@ -207,13 +207,10 @@ export
 paramLeaf : Params ctx ps -> Col ps n t -> Expr ctx t
 paramLeaf _ c = MkExpr (fixed (Done (ExprParam (colName c))) [])
 
-||| `param p "standard"`: the program's scalar parameter `standard`.
-export %macro
-param : {ps : Heading} -> {0 ctx : Ctx} -> {0 t : ScalarTy} -> Params ctx ps -> String -> Elab (Expr ctx t)
-param p n = do
-  c <- colTerm ps n
-  pT <- quote p
-  check `(Grizzle.Edsl.Expr.paramLeaf ~(pT) ~(c))
+||| `param p (\ps => col ps "standard")`: the program's scalar parameter `standard` (`p.standard`).
+export
+param : Params ctx ps -> (Row (InTuple ps) ps -> Col ps n t) -> Expr ctx t
+param p attr = paramLeaf p (attr TupleRow)
 
 ||| The checked value, in a refinement type's check: of the refinement's base type.
 export

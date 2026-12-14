@@ -38,15 +38,15 @@ qti = MkQualName QtiName
 
 public export
 UserId : Refinement (qti "UserId") TyText
-UserId = refinement "UserId" (Str.matching (regex "^user_[0-9A-Za-z]{1,32}$"))
+UserId = refinement (Str.matching (regex "^user_[0-9A-Za-z]{1,32}$"))
 
 public export
 ItemId : Refinement (qti "ItemId") TyText
-ItemId = refinement "ItemId" (Str.matching (regex "^i_[0-9a-z]{1,32}$"))
+ItemId = refinement (Str.matching (regex "^i_[0-9a-z]{1,32}$"))
 
 public export
 StandardId : Refinement (qti "StandardId") TyText
-StandardId = refinement "StandardId" (Str.matching (regex "^[A-Z0-9.]{1,64}$"))
+StandardId = refinement (Str.matching (regex "^[A-Z0-9.]{1,64}$"))
 
 -- Relations
 
@@ -84,8 +84,8 @@ Alignment : Relation InsertOnly AlignmentH
 Alignment = relation AlignmentH [refined ItemId, refined StandardId] (\r => [col r "item", col r "standard"])
 
 export
-alignedItem : Constraint QtiName
-alignedItem = inclusion "alignedItem" hidden (on Alignment (\a => [col a "item"])) (on Item (\i => [col i "id"]))
+alignedItem : Constraint (qti "alignedItem")
+alignedItem = inclusion hidden (on Alignment (\a => [col a "item"])) (on Item (\i => [col i "id"]))
 
 -- A prompt's text; its trigrams, declared as a set-returning function; the postings they route by
 
@@ -108,9 +108,9 @@ TrigramH : Heading
 TrigramH = MkHeading (qti "trigrams") [MkAttribute "trigram" TyText] Refl
 
 export
-trigrams : Fn QtiName TrigramsArgsH (TuplesOf TrigramH)
+trigrams : Fn (qti "trigrams") TrigramsArgsH (TuplesOf TrigramH)
 trigrams =
-  relationFn "trigrams" TrigramsArgsH [Str.bytes 2000] TrigramH [Str.bytes 12] 1998 sql immutable
+  relationFn TrigramsArgsH [Str.bytes 2000] TrigramH [Str.bytes 12] 1998 sql immutable
     "select distinct unnest(show_trgm(text))"
 
 public export
@@ -151,7 +151,7 @@ Staff = claims StaffH [Str.bytes 32] attested
 
 export
 Qti : Layer QtiName
-Qti = schema "Qti" [Featured, Item, Alignment, Prompt, TrigramPosting] [alignedItem, trigrams, Session, Staff]
+Qti = schema [Featured, Item, Alignment, Prompt, TrigramPosting] [alignedItem, trigrams, Session, Staff]
 
 -- The items aligned to one standard
 
@@ -164,15 +164,15 @@ ItemsH : Heading
 ItemsH = MkHeading (qti "itemsByStandard") [MkAttribute "id" (TyRefinement (qti "ItemId")), MkAttribute "title" TyText] Refl
 
 export
-itemsByStandard : Query QtiName ByStandardH ItemsH
+itemsByStandard : Query (qti "itemsByStandard") ByStandardH ItemsH
 itemsByStandard =
-  query "itemsByStandard" Qti (params ByStandardH [refined StandardId] [])
+  query Qti (params ByStandardH [refined StandardId] [])
     (rules (rule ItemsH (\p => do
       a <- vars Alignment
       i <- vars Item
       atom Alignment (\r => [col r "item" .= v a "item", col r "standard" .= v a "standard"])
       atom Item (\r => [col r "id" .= v a "item", col r "title" .= v i "title"])
-      select (eq (v a "standard") (param p "standard"))
+      select (eq (v a "standard") (param p (\ps => col ps "standard")))
       project ["id" ~> v a "item", "title" ~> v i "title"])) [])
 
 -- An author aligns their own item to a standard
@@ -182,16 +182,16 @@ alignTuples : RelationParam AlignmentH
 alignTuples = tuplesOf "tuples" Alignment
 
 export
-align : UpdateProgram QtiName NoParams
+align : UpdateProgram (qti "align") NoParams
 align =
-  updateProgram "align" Qti call (params NoParams [] [MkAnyRelationParam alignTuples])
+  updateProgram Qti call (params NoParams [] [MkAnyRelationParam alignTuples])
     [insert Alignment alignTuples (\t, _ =>
       [semijoin Item (\i => [col i "id" .= field t "item", col i "author" .= claim Session (\c => col c "sub")])])]
     [expected alignedItem "unknownItem"]
 
 export
-author : Principal QtiName
-author = principal "author" Qti [Session, Staff] [itemsByStandard] [align] [] []
+author : Principal (qti "author")
+author = principal Qti [Session, Staff] [itemsByStandard] [align] [] []
 
 export
 authorReadsItems : Policy QtiName
@@ -208,13 +208,13 @@ authorAligns =
     (tuplesWhere (\t => semijoin Item (\i => [col i "id" .= field t "item", col i "author" .= claim Session (\c => col c "sub")])))
 
 export
-Web : LoginRole QtiName
-Web = loginRole "web" Qti [author] 20 2000
+Web : LoginRole (qti "web")
+Web = loginRole Qti [author] 20 2000
 
 export
-QtiMcp : Endpoint QtiName
+QtiMcp : Endpoint (qti "qti")
 QtiMcp =
-  mcp "qti" Qti "QTI items" Web author "Find QTI items by standard and align your own items." appsReadAndWrite
+  mcp Qti "QTI items" Web author "Find QTI items by standard and align your own items." appsReadAndWrite
     [ tool itemsByStandard "Items by standard" unconfirmed noView
     , tool align "Align an item"
         (Elicit "Align this item to the standard?"

@@ -57,7 +57,7 @@ callRows f as =
 public export
 record RelationParam (0 h : Heading) where
   constructor MkRelationParam
-  paramName : String
+  paramQual : QualName
   paramTyped : Outcome (TypeSpecs (headingAttributes h))
   paramHeading : DeclPath -> Outcome (NonEmpty AttributeDesc)
   paramUses : Uses
@@ -66,14 +66,14 @@ record RelationParam (0 h : Heading) where
 export
 paramSource : RelationParam h -> Source ctx h
 paramSource p =
-    MkSource (paramTyped p) (\at, _ => mapOutcome SourceRelationParam (nameOf at "a relation parameter" (paramName p)))
+    MkSource (paramTyped p) (\at, _ => mapOutcome SourceRelationParam (nameOf at "a relation parameter" (name (paramQual p))))
       (paramUses p)
 
-||| `relationParam "digests" DigestsH [sha256]`: a parameter that is a set of tuples of heading `h`.
+||| `relationParam DigestsH [sha256]`: a parameter that is a set of tuples of heading `h`, named by its heading.
 export
-relationParam : (s : String) -> (h : Heading) -> TypeSpecs (headingAttributes h) -> RelationParam h
-relationParam s _ types =
-  MkRelationParam s (Done types) (\at => headingDescs at "the heading of a relation parameter" types)
+relationParam : (h : Heading) -> TypeSpecs (headingAttributes h) -> RelationParam h
+relationParam h types =
+  MkRelationParam (headingRelation h) (Done types) (\at => headingDescs at "the heading of a relation parameter" types)
     (typesUsed (specsTypes types))
 
 ||| A recursive rule's own tuples, in its inductive rules.
@@ -182,7 +182,7 @@ export
 varLeaf : Vars sc h -> Col h n t -> Expr (InRule sc ps) t
 varLeaf (MkVars i typed) c =
   let attr = text (colName c)
-      vid = MkVarId i attr in
+      vid = MkVarId i (colName c) in
   MkVariable (MkBuilt
     (\at, sites => case siteOf vid sites of
        Found (MkSite atom a) => Done (ExprAttribute atom a)
@@ -341,13 +341,6 @@ splitBindings sites i (bs :: rest) =
       (keepRest, movedRest) = splitBindings sites (S i) rest in
   (keep :: keepRest, moved ++ movedRest)
 
--- Every variable read is defined by an atom of the rule.
-unboundRefusals : DeclPath -> Sites -> List VarId -> Outcome ()
-unboundRefusals at sites vids =
-  mapOutcome (const ()) (gatherAll (\vid => case siteOf vid sites of
-    Found _ => Done ()
-    Missing => refuseAt at (NothingGiven ("an atom binding the variable " ++ varAttribute vid))) vids)
-
 ||| `rule ItemsH (\p => do ...; project ["id" .= v a "item", "title" .= v i "title"])`: a rule projecting onto
 ||| `outH`, in a scope of its own.
 export
@@ -385,7 +378,7 @@ rule _ body =
           projection = case heads of
             [] => refuseAt at (NothingGiven "the projection of a rule")
             (p :: ps) => gatherNE (projectedDesc at sites) (MkNonEmpty p ps) in
-      lift3 (\a, s, (p, _) => MkRule a s p) atoms selection (both projection (unboundRefusals at sites (usedVars allUses)))
+      lift3 MkRule atoms selection projection
 
 ||| The rule's projection (π): its last step.
 export
