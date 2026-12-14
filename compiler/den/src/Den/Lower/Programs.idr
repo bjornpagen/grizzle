@@ -22,6 +22,7 @@
 module Den.Lower.Programs
 
 import Data.List
+import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -41,167 +42,116 @@ import Den.Lower.Reads
 
 -- Terms ------------------------------------------------------------------------------------------------------------
 
-pRoot, pTask, pAttempt, pLease, pHow, pDelay, pHolder : Name
-pRoot = word "root"
-pTask = word "task"
-pAttempt = word "attempt"
-pLease = word "lease"
-pHow = word "how"
-pDelay = word "delay"
-pHolder = word "holder"
-
-aRoot, aTask, aAttempt, aDue, aNext, aUntil, aAt, aHow, aOutcome, aHolder, aSpent, aKind : Name
-aSpent = word "spent"
-aKind = word "kind"
-aRoot = word "root"
-aTask = word "task"
-aAttempt = word "attempt"
-aDue = word "due"
-aNext = word "next"
-aUntil = word "until"
-aAt = word "at"
-aHow = word "how"
-aOutcome = word "outcome"
-aHolder = word "holder"
-
 now : ExprDesc
 now = ExprTransactionTime
 
-param : Name -> ExprDesc
-param = ExprParam
-
-||| An attribute of the rule's first (and only) atom.
-own : Name -> ExprDesc
-own = ExprAttribute 0
-
-bind : Name -> ExprDesc -> BindingDesc
-bind = MkBinding
-
-||| The call's task: its root and task bound to the program's parameters.
-theTask : List BindingDesc
-theTask = [bind aRoot (param pRoot), bind aTask (param pTask)]
-
-||| The call's attempt.
-theAttempt : List BindingDesc
-theAttempt = theTask ++ [bind aAttempt (param pAttempt)]
-
-||| The call's attempt, as its holder claimed it: a worker ends only a claim it holds.
-heldAttempt : List BindingDesc
-heldAttempt = theAttempt ++ [bind aHolder (param pHolder)]
-
-atom : FlowNames -> DenRelation -> List BindingDesc -> AtomDesc
-atom ns r bs = MkAtom (SourceRelation (ns.relation r)) bs
-
-absent : FlowNames -> DenRelation -> List BindingDesc -> ExprDesc
-absent ns r bs = ExprAntijoin (SourceRelation (ns.relation r)) bs
+||| Column `c` of the rule's first atom, over relation `r`.
+own : (r : DenRelation) -> (c : DenCol) -> {auto 0 ok : HasCol (Fixed r) c} -> ExprDesc
+own r = attrOf (Fixed r) 0
 
 cmp : CompareOp -> ExprDesc -> ExprDesc -> ExprDesc
 cmp = ExprCompare
 
-col : Name -> ExprDesc -> ProjectedDesc
-col n e = MkProjected n (HeadTerm e)
-
-insert : FlowNames -> DenRelation -> NonEmpty RuleDesc -> ChangeDesc
-insert ns r arms = MkChange ChangeInsert (ns.relation r) (TuplesExpr (RelRules arms)) []
-
 one : a -> NonEmpty a
 one x = MkNonEmpty x []
 
-typed : TypeDesc -> Name -> ParamDesc
-typed t n = MkParam n (ParamScalar t)
+||| The call's task: its root and task bound to the program's parameters.
+theTask : {s : RelShape} -> {auto 0 r : HasCol s ColRoot} -> {auto 0 t : HasCol s ColTask} -> List (BindingOf s)
+theTask = [Bind ColRoot (param PRoot), Bind ColTask (param PTask)]
 
-sha256, natural : TypeDesc
-sha256 = TypeScalar ScalarSha256
-natural = TypeScalar ScalarNatural
+||| The call's attempt.
+theAttempt : {s : RelShape} -> {auto 0 r : HasCol s ColRoot} -> {auto 0 t : HasCol s ColTask}
+          -> {auto 0 a : HasCol s ColAttempt} -> List (BindingOf s)
+theAttempt = theTask ++ [Bind ColAttempt (param PAttempt)]
+
+||| The call's attempt, as its holder claimed it: a worker ends only a claim it holds.
+heldAttempt : List (BindingOf (Fixed RClaim))
+heldAttempt = theAttempt ++ [Bind ColHolder (param PHolder)]
 
 attemptParams : List ParamDesc
-attemptParams = [typed sha256 pRoot, typed sha256 pTask, typed sha256 pAttempt]
+attemptParams = [typed sha256 PRoot, typed sha256 PTask, typed sha256 PAttempt]
 
 ||| The call's task has no Result.
 unresulted : FlowNames -> ExprDesc
 unresulted ns = absent ns RResult theTask
 
-||| The success arm a program answers when another call ended its attempt first (Den.Lower.Schema's AlreadyEnded).
-||| The primary keys' conflicts stay in DenModule's table until the description names a primary key's constraint.
-alreadyEnded : Name
-alreadyEnded = word "alreadyEnded"
+||| The row a program writes for the call's task: its root and task, then the rest.
+ofTheTask : {s : RelShape} -> {auto 0 r : HasCol s ColRoot} -> {auto 0 t : HasCol s ColTask} -> List (OutOf s)
+         -> NonEmpty (OutOf s)
+ofTheTask cs = MkNonEmpty (Out ColRoot (param PRoot)) (Out ColTask (param PTask) :: cs)
 
 -- Claim -------------------------------------------------------------------------------------------------------------
 
 claimProgram : FlowNames -> UpdateProgramDesc
 claimProgram ns =
-  let until = plusMillis now (param pLease)
-      first = MkRule [atom ns RTask theTask]
-                [cmp CompareLe (own aDue) now, absent ns RClaim theTask, unresulted ns]
-                (MkNonEmpty (col aRoot (param pRoot))
-                  [ col aTask (param pTask), col aAttempt (firstAttempt (param pRoot) (param pTask)), col aHolder (param pHolder)
-                  , col aUntil until ])
-      again = MkRule [atom ns RRequeue theTask]
-                [ cmp CompareLe (own aDue) now
-                , absent ns RClaim (theTask ++ [bind aAttempt (own aNext)]), unresulted ns ]
-                (MkNonEmpty (col aRoot (param pRoot))
-                  [col aTask (param pTask), col aAttempt (own aNext), col aHolder (param pHolder), col aUntil until])
-      mine = MkRule [atom ns RClaim (theTask ++ [bind aHolder (param pHolder)])]
-               [absent ns RAttemptEnd (theTask ++ [bind aAttempt (own aAttempt)])]
-               (MkNonEmpty (col aAttempt (own aAttempt)) [col aUntil (own aUntil)])
+  let until = plusMillis now (param PLease)
+      first = into RClaim [atom ns RTask theTask]
+                [cmp CompareLe (own RTask ColDue) now, absent ns RClaim theTask, unresulted ns]
+                (ofTheTask [ Out ColAttempt (firstAttempt (param PRoot) (param PTask)), Out ColHolder (param PHolder)
+                           , Out ColUntil until ])
+      again = into RClaim [atom ns RRequeue theTask]
+                [ cmp CompareLe (own RRequeue ColDue) now
+                , absent ns RClaim (theTask ++ [Bind ColAttempt (own RRequeue ColNext)]), unresulted ns ]
+                (ofTheTask [Out ColAttempt (own RRequeue ColNext), Out ColHolder (param PHolder), Out ColUntil until])
+      mine = MkRule [atom ns RClaim (theTask ++ [Bind ColHolder (param PHolder)])]
+               [absent ns RAttemptEnd (theTask ++ [Bind ColAttempt (own RClaim ColAttempt)])]
+               (MkNonEmpty (back ColAttempt (own RClaim ColAttempt)) [back ColUntil (own RClaim ColUntil)])
       held = MkRule [atom ns RClaim theTask]
-               [cmp CompareNe (own aHolder) (param pHolder), absent ns RAttemptEnd (theTask ++ [bind aAttempt (own aAttempt)])]
-               (MkNonEmpty (col aAttempt (own aAttempt)) [col aUntil (own aUntil)])
-      firstDue = MkRule [atom ns RTask theTask] [absent ns RClaim theTask] (one (col aDue (own aDue)))
-      againDue = MkRule [atom ns RRequeue theTask] [absent ns RClaim (theTask ++ [bind aAttempt (own aNext)])]
-               (one (col aDue (own aDue)))
+               [cmp CompareNe (own RClaim ColHolder) (param PHolder), absent ns RAttemptEnd (theTask ++ [Bind ColAttempt (own RClaim ColAttempt)])]
+               (MkNonEmpty (back ColAttempt (own RClaim ColAttempt)) [back ColUntil (own RClaim ColUntil)])
+      firstDue = MkRule [atom ns RTask theTask] [absent ns RClaim theTask] (one (back ColDue (own RTask ColDue)))
+      againDue = MkRule [atom ns RRequeue theTask] [absent ns RClaim (theTask ++ [Bind ColAttempt (own RRequeue ColNext)])]
+               (one (back ColDue (own RRequeue ColDue)))
       resulted = MkRule [atom ns RResult theTask] []
-               (MkNonEmpty (col aAttempt (own aAttempt)) [col aOutcome (own aOutcome)]) in
+               (MkNonEmpty (back ColAttempt (own RResult ColAttempt)) [back ColOutcome (own RResult ColOutcome)]) in
   MkUpdateProgram (ns.program PClaim) ModeCall
-    [typed sha256 pRoot, typed sha256 pTask, typed sha256 pHolder, typed natural pLease]
+    [typed sha256 PRoot, typed sha256 PTask, typed sha256 PHolder, typed natural PLease]
     (one (insert ns RClaim (MkNonEmpty first [again])))
-    [ MkReadBack (word "claimed") (RelRules (one mine))
-    , MkReadBack (word "held") (RelRules (one held))
-    , MkReadBack (word "resulted") (RelRules (one resulted))
-    , MkReadBack (word "due") (RelRules (MkNonEmpty firstDue [againDue])) ]
+    [ MkReadBack (claimChannelName RbClaimed) (RelRules (one mine))
+    , MkReadBack (claimChannelName RbHeld) (RelRules (one held))
+    , MkReadBack (claimChannelName RbResulted) (RelRules (one resulted))
+    , MkReadBack (claimChannelName RbDue) (RelRules (MkNonEmpty firstDue [againDue])) ]
     []
 
 -- Ends --------------------------------------------------------------------------------------------------------------
 
 ||| What every end reads back: the attempt's end, whoever made it (its `at` is now when this call made it).
 endedBack : FlowNames -> ReadBackDesc
-endedBack ns = MkReadBack (word "ended") (RelRules (one (MkRule [atom ns RAttemptEnd theAttempt] []
-  (MkNonEmpty (col aHow (own aHow)) [col aAt (own aAt)]))))
+endedBack ns = MkReadBack endedChannel (RelRules (one (MkRule [atom ns RAttemptEnd theAttempt] []
+  (MkNonEmpty (back ColHow (own RAttemptEnd ColHow)) [back ColAt (own RAttemptEnd ColAt)]))))
 
 ||| Which claim an end is written for: the holder's own (commit, fail, requeue: the lease is its holder's, so a worker
 ||| ends only a claim it holds), or the attempt's whoever holds it (a lapse, once its lease has passed).
 data Ender = ByHolder | ByAnyone
 
-claimOf : Ender -> List BindingDesc
+claimOf : Ender -> List (BindingOf (Fixed RClaim))
 claimOf ByHolder = heldAttempt
 claimOf ByAnyone = theAttempt
 
 paramsOf : Ender -> List ParamDesc
-paramsOf ByHolder = attemptParams ++ [typed sha256 pHolder]
+paramsOf ByHolder = attemptParams ++ [typed sha256 PHolder]
 paramsOf ByAnyone = attemptParams
 
-||| The end row: this attempt, ended `how`, guarded by `lease` and the attempt's own absence of an end. A claim with no
-||| end belongs to an unresulted task (a Result's attempt is ended, and a later claim follows a requeueing end), so the
-||| row reads no relation a sibling change writes.
-endRule : FlowNames -> Ender -> ExprDesc -> ExprDesc -> RuleDesc
-endRule ns e lease how = MkRule [atom ns RClaim (claimOf e)]
-  [lease, absent ns RAttemptEnd theAttempt]
-  (MkNonEmpty (col aRoot (param pRoot)) [col aTask (param pTask), col aAttempt (param pAttempt), col aHow how])
+||| The end row: this attempt, ended `how`, guarded by `lease`, the attempt's own absence of an end and `extra`. A claim
+||| with no end belongs to an unresulted task (a Result's attempt is ended, and a later claim follows a requeueing end),
+||| so the row reads no relation a sibling change writes.
+endRule : FlowNames -> Ender -> ExprDesc -> ExprDesc -> List ExprDesc -> RuleOf (Fixed RAttemptEnd)
+endRule ns e lease how extra = into RAttemptEnd [atom ns RClaim (claimOf e)]
+  ([lease, absent ns RAttemptEnd theAttempt] ++ extra)
+  (ofTheTask [Out ColAttempt (param PAttempt), Out ColHow how])
 
 holds, passed : ExprDesc
-holds = cmp CompareGe (own aUntil) now
-passed = cmp CompareLt (own aUntil) now
+holds = cmp CompareGe (own RClaim ColUntil) now
+passed = cmp CompareLt (own RClaim ColUntil) now
 
 ||| A result's end: AttemptEnd(outcome) and Result(outcome) under the holder's lease. The Result is guarded by its own
 ||| absence alone; if the attempt was already ended otherwise, its ResultOfEnd is the expected conflict AlreadyEnded.
-resultChanges : FlowNames -> List ExprDesc -> How -> NonEmpty ChangeDesc
+resultChanges : FlowNames -> List ExprDesc -> OutcomeHow -> NonEmpty ChangeDesc
 resultChanges ns extra h =
-  let outcome = ExprLiteral (howValue ns h)
-      result = MkRule [atom ns RClaim heldAttempt, atom ns RTask theTask] ([holds, unresulted ns] ++ extra)
-                 (MkNonEmpty (col aRoot (param pRoot))
-                   [col aTask (param pTask), col aAttempt (param pAttempt), col aOutcome outcome, col aKind (ExprAttribute 1 aKind)])
-      ended = let MkRule as w p = endRule ns ByHolder holds outcome in MkRule as (w ++ extra) p in
-  MkNonEmpty (insert ns RAttemptEnd (one ended)) [insert ns RResult (one result)]
+  let outcome = ExprLiteral (howValue ns (Resulted h))
+      result = into RResult [atom ns RClaim heldAttempt, atom ns RTask theTask] ([holds, unresulted ns] ++ extra)
+                 (ofTheTask [Out ColAttempt (param PAttempt), Out ColOutcome outcome, Out ColKind (attrOf (Fixed RTask) 1 ColKind)]) in
+  MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds outcome extra))) [insert ns RResult (one result)]
 
 ||| The flow's untyped failure, `<stem>FailAttempt`, of the kinds that never fail with a value alone (the task's kind
 ||| one of them: a kind that fails with a value fails through its own typed end, never without its value). None when
@@ -210,11 +160,10 @@ failProgram : FlowNames -> Flow -> List UpdateProgramDesc
 failProgram ns f = case filter untyped (failureKinds f) of
     [] => []
     (k :: ks) =>
-      let ofKind = \(n, _) => ExprSemijoin (SourceRelation (ns.relation RTask))
-                     (theTask ++ [bind aKind (ExprLiteral (ValueTyped (TypeEnum (ns.enumeration ETaskKind) SubsetEvery) n.text))])
+      let ofKind = \(n, _) => present ns RTask (theTask ++ [Bind ColKind (kindValue ns TaskKinds n)])
           guard = case ks of { [] => ofKind k; (k2 :: rest) => ExprOr (MkNonEmpty (ofKind k) (map ofKind (k2 :: rest))) } in
       [MkUpdateProgram (ns.program PFail) ModeCall (paramsOf ByHolder) (resultChanges ns [guard] Failed_) [endedBack ns]
-        [MkExpected (ns.constraint CResultOfEnd) alreadyEnded]]
+        [expected ns CResultOfEnd]]
   where
     untyped : (Name, Failure) -> Bool
     untyped (_, NeverFails) = True
@@ -231,7 +180,7 @@ rangeFrom k (S n) = k :: rangeFrom (S k) n
 ||| own parameter of that name), a literal, or a total computation of these.
 edgeTerm : Nat -> Proj True NoElement -> ExprDesc
 edgeTerm inAt (FromInput n) = ExprAttribute inAt n
-edgeTerm _ (FromOutput n) = param n
+edgeTerm _ (FromOutput n) = ExprParam n
 edgeTerm _ (Literal v) = ExprLiteral v
 edgeTerm inAt (Computed fn ps) = ExprCompute fn (assert_total (map (edgeTerm inAt) ps))
 
@@ -239,23 +188,23 @@ edgeTerm inAt (Computed fn ps) = ExprCompute fn (assert_total (map (edgeTerm inA
 ||| that name: the arm's fields are parameters of the arm's own commit).
 armTerm : Nat -> Proj True ArmElement -> ExprDesc
 armTerm inAt (FromInput n) = ExprAttribute inAt n
-armTerm _ (FromOutput n) = param n
-armTerm _ (FromArmAttribute n) = param n
+armTerm _ (FromOutput n) = ExprParam n
+armTerm _ (FromArmAttribute n) = ExprParam n
 armTerm _ (Literal v) = ExprLiteral v
 armTerm inAt (Computed fn ps) = ExprCompute fn (assert_total (map (armTerm inAt) ps))
 
 ||| A term of an each-spawn's bind over a value element (the sequence's row, atom `elAt`, its `value`).
 valueTerm : Nat -> Nat -> Proj True ValueElement -> ExprDesc
 valueTerm inAt _ (FromInput n) = ExprAttribute inAt n
-valueTerm _ _ (FromOutput n) = param n
-valueTerm _ elAt FromElement = ExprAttribute elAt (word "value")
+valueTerm _ _ (FromOutput n) = ExprParam n
+valueTerm _ elAt FromElement = attrOf (Composed SSeqValueParam) elAt ColValue
 valueTerm _ _ (Literal v) = ExprLiteral v
 valueTerm inAt elAt (Computed fn ps) = ExprCompute fn (assert_total (map (valueTerm inAt elAt) ps))
 
 ||| A term of an each-spawn's bind over a tuple element (the sequence's row, atom `elAt`, its attributes).
 tupleTerm : Nat -> Nat -> Proj True TupleElement -> ExprDesc
 tupleTerm inAt _ (FromInput n) = ExprAttribute inAt n
-tupleTerm _ _ (FromOutput n) = param n
+tupleTerm _ _ (FromOutput n) = ExprParam n
 tupleTerm _ elAt (FromElementAttribute n) = ExprAttribute elAt n
 tupleTerm _ _ (Literal v) = ExprLiteral v
 tupleTerm inAt elAt (Computed fn ps) = ExprCompute fn (assert_total (map (tupleTerm inAt elAt) ps))
@@ -263,7 +212,7 @@ tupleTerm inAt elAt (Computed fn ps) = ExprCompute fn (assert_total (map (tupleT
 ||| A spawned task: named by its parent task, the edge and the spawn's position, so a commit replayed spawns nothing new.
 childId : Name -> Nat -> List ExprDesc -> ExprDesc
 childId edge i extra = ExprCompute FnFramedSha256
-  ([param pTask, ExprLiteral (ValueTyped (TypeText [] BytesUnbounded) edge.text), ExprLiteral (ValueTyped natural (show i))] ++ extra)
+  ([param PTask, ExprLiteral (ValueTyped (TypeText [] BytesUnbounded) edge.text), ExprLiteral (ValueTyped natural (show i))] ++ extra)
 
 ||| One end of kind `k`: which arm of its tagged value it writes, if its value has a tagged field.
 data CommitArm = Untagged | ArmOf OutputTag OutputArm
@@ -276,20 +225,20 @@ endWord : End -> String
 endWord Commits = "Commit"
 endWord Fails = "Fail"
 
-endHow : End -> How
+endHow : End -> OutcomeHow
 endHow Commits = Done_
 endHow Fails = Failed_
 
 ||| Where a kind lives, as its end reads it: a task kind (its group its Member's), a group's finish (the group's group
 ||| its Group row by its finish task, the group's edges spawning in the group's parent), or a root's finish (no edge
 ||| leaves a root).
-data Locus = OfTask | OfGroup GroupKind | OfRoot
+data Locus = OfTaskKind | OfGroupKind GroupKind | OfRootKind
 
 locusKindOf : Flow -> Name -> Locus
 locusKindOf f k = case (findFirst (\g => g.finish.kind == k) f.groups, findFirst (\r => r.finish.kind == k) (neToList f.roots)) of
-  (Found g, _) => OfGroup g
-  (_, Found _) => OfRoot
-  _ => OfTask
+  (Found g, _) => OfGroupKind g
+  (_, Found _) => OfRootKind
+  _ => OfTaskKind
 
 ||| The end of kind `k` (of arm `arm`), `<stem><Commit|Fail><k>[<Tag>](root, task, attempt, holder, v1..vn[, a1..am])`:
 ||| AttemptEnd and Result under the holder's lease, its value row (each field its parameter, the tag this arm's), the
@@ -307,7 +256,7 @@ commitProgram at ns f app inputs end output k arm =
       guards = [holds, unresulted ns]
       rows = lookupElim [] (outputChanges claim guards) output ++ map (seqChange claim guards) (lookupElim [] (.sequences) output)
       (atoms, group, from) = locusOf claim
-      site = MkSite atoms guards (param pRoot)
+      site = MkSite atoms guards (param PRoot)
       edges = case (end, from) of
         (Commits, Found n) => filter (\e => e.from == n) f.edges
         _ => [] in
@@ -315,12 +264,12 @@ commitProgram at ns f app inputs end output k arm =
   let MkNonEmpty c cs = resultChanges ns [] (endHow end) in
   let (appParams, appChanges, appReads, appExpected) = through
       seqs = lookupElim [] (.sequences) output
-      seqParams = map (\q => MkParam q.field (ParamRelation (MkNonEmpty (MkAttribute (word "position") natural)
-                    (MkAttribute (word "prior") natural :: neToList q.elements)))) seqs in
+      seqParams = map (\q => MkParam q.field (ParamRelation (MkNonEmpty (MkAttribute (colName ColPosition) natural)
+                    (MkAttribute (colName ColPrior) natural :: neToList q.elements)))) seqs in
   Done (MkUpdateProgram name ModeCall
     (paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) (outFields ++ armFields') ++ seqParams ++ appParams)
     (MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned) ++ appChanges)) (endedBack ns :: appReads)
-    (MkExpected (ns.constraint CResultOfEnd) alreadyEnded :: appExpected))
+    (expected ns CResultOfEnd :: appExpected))
   where
     -- What a kind's done end writes beside den's facts, through the app's update program of the flow's writer in the
     -- same call: that program's parameters, changes, read-backs and expected conflicts, joined to the end's (Commits
@@ -346,7 +295,7 @@ commitProgram at ns f app inputs end output k arm =
             ([], Found p) => case p.mode of
               ModeLoad => refuse' ("den kind " ++ k.text ++ "'s commit through the load " ++ u.text)
               ModeCall =>
-                let mine = [pRoot, pTask, pAttempt, pHolder] ++ map (.name) (lookupElim [] (.fields) output)
+                let mine = map paramName [PRoot, PTask, PAttempt, PHolder] ++ map (.name) (lookupElim [] (.fields) output)
                              ++ (case arm of { Untagged => []; ArmOf _ a => map (.name) (armFields a) }) in
                 case filter (\q => any (== q.name) mine) p.params of
                   (q :: _) => refuse' ("den kind " ++ k.text ++ "'s commit through " ++ u.text ++ ", whose parameter "
@@ -360,42 +309,41 @@ commitProgram at ns f app inputs end output k arm =
     refuseAt : String -> Outcome b
     refuseAt what = Refused (one (MkRefusal (InDescription at) (NotImplemented what)))
 
-    inputAtom : Name -> Name -> ExprDesc -> List AtomDesc
-    inputAtom kind keyAttr key = lookupElim [] (\i => [MkAtom (SourceRelation i.relation) [bind aRoot (param pRoot), bind keyAttr key]])
-                                   (findFirst (\i => i.task == kind) inputs)
+    inputAtomOf : Name -> ExprDesc -> List AtomDesc
+    inputAtomOf kind key = lookupElim [] (\i => [inputAtom i (param PRoot) key]) (findFirst (\i => i.task == kind) inputs)
 
     -- The end's atoms (the claim at 0, then where the kind lives at 1, then its input at 2), the group its edges
     -- spawn in, and the name edges leave it by.
     locusOf : AtomDesc -> (List AtomDesc, ExprDesc, Lookup Name)
     locusOf claim = case locusKindOf f k of
-      OfTask => ( [claim, MkAtom (SourceRelation (ns.relation RMember)) theTask] ++ inputAtom k (word "task") (param pTask)
-                , ExprAttribute 1 (word "group"), Found k )
-      OfGroup g => ( [claim, MkAtom (SourceRelation (ns.relation RGroup)) [bind aRoot (param pRoot), bind (word "finish") (param pTask)]]
-                       ++ inputAtom g.name (word "group") (ExprAttribute 1 (word "group"))
-                   , ExprAttribute 1 (word "parent"), Found g.name )
-      OfRoot => ([claim], param pRoot, Missing)
+      OfTaskKind => ( [claim, atom ns RMember theTask] ++ inputAtomOf k (param PTask)
+                    , attrOf (Fixed RMember) 1 ColGroup, Found k )
+      OfGroupKind g => ( [claim, atom ns RGroup [Bind ColRoot (param PRoot), Bind ColFinish (param PTask)]]
+                           ++ inputAtomOf g.name (attrOf (Fixed RGroup) 1 ColGroup)
+                       , attrOf (Fixed RGroup) 1 ColParent, Found g.name )
+      OfRootKind => ([claim], param PRoot, Missing)
 
     -- A sequence field's rows, each element of the commit's relation parameter of that name at its position.
     seqChange : AtomDesc -> List ExprDesc -> OutputSeq -> ChangeDesc
-    seqChange claim guards q = MkChange ChangeInsert q.relation (TuplesExpr (RelRules (one (MkRule
+    seqChange claim guards q = insertComposed SSeq q.relation (one (intoComposed SSeq
       [claim, MkAtom (SourceRelationParam q.field) []] guards
-      (MkNonEmpty (col aRoot (param pRoot)) (col aTask (param pTask) :: map (\a => col a (ExprAttribute 1 a))
-        (word "position" :: word "prior" :: map (.name) (neToList q.elements)))))))) []
+      (ofTheTask ([Out ColPosition (attrOf (Composed SSeqParam) 1 ColPosition), Out ColPrior (attrOf (Composed SSeqParam) 1 ColPrior)]
+        ++ map (\a => OutField a.name (ExprAttribute 1 a.name)) (neToList q.elements)))))
 
-    rowOf : AtomDesc -> List ExprDesc -> Name -> List ProjectedDesc -> ChangeDesc
-    rowOf claim guards rel cols = MkChange ChangeInsert rel (TuplesExpr (RelRules (one (MkRule [claim] guards
-      (MkNonEmpty (col aRoot (param pRoot)) (col aTask (param pTask) :: cols)))))) []
+    fieldOuts : {0 sh : ComposedShape} -> List AttributeDesc -> List (OutOf (Composed sh))
+    fieldOuts = map (\fd => OutField fd.name (ExprParam fd.name))
 
     outputChanges : AtomDesc -> List ExprDesc -> TaskOutput -> List ChangeDesc
     outputChanges claim guards o =
-      let flat = map (\fd => col fd.name (param fd.name)) o.fields in
+      let owner = \cols => insertComposed SValueOwner o.relation (one (intoComposed SValueOwner [claim] guards (ofTheTask cols))) in
       case arm of
-        Untagged => [rowOf claim guards o.relation flat]
+        Untagged => [owner (fieldOuts o.fields)]
         ArmOf t a =>
-          let tagCol = col t.field (ExprLiteral (ValueTyped (TypeEnum t.enumeration SubsetEvery) (armTag a).text)) in
-          rowOf claim guards o.relation (flat ++ [tagCol]) :: case a of
+          let tagCol : {0 sh : ComposedShape} -> OutOf (Composed sh)
+              tagCol = OutField t.field (ExprLiteral (ValueTyped (TypeEnum t.enumeration SubsetEvery) (armTag a).text)) in
+          owner (fieldOuts o.fields ++ [tagCol]) :: case a of
             BareArm _ => []
-            FieldArm _ r fs => [rowOf claim guards r (tagCol :: map (\fd => col fd.name (param fd.name)) (neToList fs))]
+            FieldArm _ r fs => [insertComposed SArm r (one (intoComposed SArm [claim] guards (ofTheTask (tagCol :: fieldOuts (neToList fs)))))]
 
     -- The spawns an edge makes at this end, numbered across the edge: each with the atoms it adds to the end's (an
     -- each-spawn's sequence parameter), what names it beside its number (the element's position), and its binds.
@@ -406,7 +354,7 @@ commitProgram at ns f app inputs end output k arm =
         each sq = Done (findFirst (\q => q.field == sq) (lookupElim [] (.sequences) output))
 
         elemAtom : Name -> (List AtomDesc, List ExprDesc)
-        elemAtom sq = ([MkAtom (SourceRelationParam sq) []], [ExprAttribute elAt (word "position")])
+        elemAtom sq = ([MkAtom (SourceRelationParam sq) []], [attrOf (Composed SSeqParam) elAt ColPosition])
 
         one' : EdgeSpawn -> Outcome (List (List AtomDesc, List ExprDesc, List (Name, ExprDesc)))
         one' (EdgeOne bs) = Done [([], [], map (\b => (b.field, edgeTerm 2 b.value)) bs)]
@@ -468,12 +416,11 @@ commitPrograms at ns f app inputs outputs =
 finishProgram : FlowNames -> Flow -> UpdateProgramDesc
 finishProgram ns f =
   let arm = \(k, fk) =>
-        let finishKind = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration ETaskKind) SubsetEvery) fk.text)
-            groupKind = ExprLiteral (ValueTyped (TypeEnum (ns.enumeration EGroupKind) SubsetEvery) k.text) in
-        MkRule [MkAtom (SourceRelation (ns.relation RGroup)) [bind aKind groupKind]]
-          [ absent ns RPending [bind aRoot (own aRoot), bind (word "group") (own (word "group"))]
-          , absent ns RTask [bind aRoot (own aRoot), bind aTask (own (word "finish"))] ]
-          (MkNonEmpty (col aRoot (own aRoot)) [col aTask (own (word "finish")), col aKind finishKind, col aDue now])
+        into RTask [atom ns RGroup [Bind ColKind (kindValue ns GroupKinds k)]]
+          [ absent ns RPending [Bind ColRoot (own RGroup ColRoot), Bind ColGroup (own RGroup ColGroup)]
+          , absent ns RTask [Bind ColRoot (own RGroup ColRoot), Bind ColTask (own RGroup ColFinish)] ]
+          (MkNonEmpty (Out ColRoot (own RGroup ColRoot))
+            [Out ColTask (own RGroup ColFinish), Out ColKind (kindValue ns TaskKinds fk), Out ColDue now])
       MkNonEmpty r rs = f.roots
       kinds = MkNonEmpty (r.name, r.finish.kind) (map (\x => (x.name, x.finish.kind)) rs ++ map (\g => (g.name, g.finish.kind)) f.groups) in
   MkUpdateProgram (ns.program PFinish) ModeCall [] (one (insert ns RTask (neMap arm kinds))) [] []
@@ -481,18 +428,12 @@ finishProgram ns f =
 ||| A requeueing end: AttemptEnd(how) and its Requeue, due `due`, under the guard `lease` of the claim `e` names.
 requeueing : FlowNames -> DenProgram -> Ender -> List ParamDesc -> ExprDesc -> ExprDesc -> ExprDesc -> UpdateProgramDesc
 requeueing ns p e ps lease how due =
-  let requeue = MkRule [atom ns RClaim (claimOf e)] [lease, absent ns RRequeue theAttempt, unresulted ns]
-                  (MkNonEmpty (col aRoot (param pRoot))
-                    [col aTask (param pTask), col aAttempt (param pAttempt), col aDue due]) in
+  let requeue = into RRequeue [atom ns RClaim (claimOf e)] [lease, absent ns RRequeue theAttempt, unresulted ns]
+                  (ofTheTask [Out ColAttempt (param PAttempt), Out ColDue due]) in
   MkUpdateProgram (ns.program p) ModeCall (paramsOf e ++ ps)
-    (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns e lease how))) [insert ns RRequeue (one requeue)])
+    (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns e lease how []))) [insert ns RRequeue (one requeue)])
     [endedBack ns]
-    [MkExpected (ns.constraint CRequeueOfEnd) alreadyEnded]
-
-||| The ends a live attempt asks for itself with a delay: never `spent` (its due is the ladder's, the spend program's)
-||| nor `lapsed` (the lapse program's alone).
-asked : NonEmpty How
-asked = MkNonEmpty Transient [Later, Fenced]
+    [expected ns CRequeueOfEnd]
 
 -- The retry ladder --------------------------------------------------------------------------------------------------
 
@@ -520,27 +461,26 @@ rungOf count = foldr (\(c, r), rest => ExprCond (cmp CompareEq count (literalNat
 ||| (Spent; a task with none has no Spent row, its first rung), under the holder's lease.
 spendProgram : FlowNames -> UpdateProgramDesc
 spendProgram ns =
-  let requeueRow = \due => MkNonEmpty (col aRoot (param pRoot))
-                     [col aTask (param pTask), col aAttempt (param pAttempt), col aDue due]
+  let requeueRow : ExprDesc -> NonEmpty (OutOf (Fixed RRequeue))
+      requeueRow due = ofTheTask [Out ColAttempt (param PAttempt), Out ColDue due]
       guards = [holds, absent ns RRequeue theAttempt, unresulted ns]
-      counted = MkRule [atom ns RClaim heldAttempt, atom ns RSpent theTask] guards
-                  (requeueRow (plusMillis now (rungOf (ExprAttribute 1 aSpent))))
-      first = MkRule [atom ns RClaim heldAttempt] (absent ns RSpent theTask :: guards)
+      counted = into RRequeue [atom ns RClaim heldAttempt, atom ns RSpent theTask] guards
+                  (requeueRow (plusMillis now (rungOf (attrOf (Fixed RSpent) 1 ColSpent))))
+      first = into RRequeue [atom ns RClaim heldAttempt] (absent ns RSpent theTask :: guards)
                 (requeueRow (plusMillis now (rungOf (literalNatural "0")))) in
   MkUpdateProgram (ns.program PSpend) ModeCall (paramsOf ByHolder)
-    (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds (ExprLiteral (howValue ns Spent)))))
+    (MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds (ExprLiteral (howValue ns (Requeued Spent))) [])))
       [insert ns RRequeue (MkNonEmpty counted [first])])
     [endedBack ns]
-    [MkExpected (ns.constraint CRequeueOfEnd) alreadyEnded]
+    [expected ns CRequeueOfEnd]
 
 requeueProgram : FlowNames -> UpdateProgramDesc
 requeueProgram ns =
-  let howType = TypeEnum (ns.enumeration EHow) (SubsetSome (neMap howName asked)) in
-  requeueing ns PRequeue ByHolder [typed howType pHow, typed natural pDelay] holds (param pHow)
-    (plusMillis now (param pDelay))
+  requeueing ns PRequeue ByHolder [typed (askedType ns) PHow, typed natural PDelay] holds (param PHow)
+    (plusMillis now (param PDelay))
 
 lapseProgram : FlowNames -> UpdateProgramDesc
-lapseProgram ns = requeueing ns PLapse ByAnyone [] passed (ExprLiteral (howValue ns Lapsed)) now
+lapseProgram ns = requeueing ns PLapse ByAnyone [] passed (ExprLiteral (howValue ns (Requeued Lapsed))) now
 
 -- The module's programs ---------------------------------------------------------------------------------------------
 
