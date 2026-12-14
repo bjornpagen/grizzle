@@ -9,8 +9,9 @@
 #   3. An entry that does not name its own key, names another's, or is not whole is never restored: the build is
 #      rebuilt and the entry replaced by a whole one of its key.
 #   4. A whole entry of the key is restored, nothing rebuilt.
-#   5. The store keeps its floor: the least recently used entry is evicted first, an entry a reader holds never,
-#      and evictors at once leave every entry whole or gone.
+#   5. The store keeps its floor: entries out of its working set are evicted, oldest first, an entry a reader holds
+#      never, the working set never (a floor it cannot meet is said as disk pressure), and evictors at once leave
+#      every entry whole or gone.
 set -euo pipefail
 shopt -s inherit_errexit
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -146,10 +147,10 @@ build hit
 grep -q "(cached " "$t/hit.out" || fail "hit: the whole entry was not restored"
 [ "$(built hit)" = 0 ] || fail "hit: $(built hit) modules rebuilt from a whole entry"
 
-# 5. The store stays above its floor. A file system of 100,000 bytes holding the store alone, each entry taking
-# 40,000 (the free space injected), keeps 3% (3,000 bytes) free: two entries at most.
-size_bytes() {
-	echo 100000
+# 5. The store keeps its floor without evicting its working set. A file system of 100,000 bytes holding the store
+# alone, each entry taking 40,000, with a floor of 3,000 bytes (both injected): two entries at most.
+floor_bytes() {
+	echo 3000
 }
 free_bytes() {
 	echo $((100000 - 40000 * $(find "$cache" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9a-f]+' | wc -l)))
@@ -158,10 +159,18 @@ free_bytes() {
 holding() {
 	find "$cache" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9a-f]+' -exec cat {}/ttc/v/A.ttc \; | sort | tr '\n' ' '
 }
-# floor <case>: the store is whole, holds nothing half-written or evicted, and keeps its floor.
-floor() {
+# entry <A>: the entry whose A is that source.
+entry() {
+	grep -l "^$1\$" "$cache"/*/ttc/v/A.ttc | sed 's|/ttc/v/A.ttc$||'
+}
+# aged <A>...: those entries stamped two hours ago, out of the working set.
+aged() {
+	local a
+	for a in "$@"; do touch -d '2 hours ago' "$(entry "$a")"; done
+}
+# kept <case>: the store holds nothing half-written or evicted, and every entry is its key's.
+kept() {
 	local e
-	[ "$(free_bytes)" -ge 3000 ] || fail "$1: the store left $(free_bytes) bytes free, under its floor"
 	[ -z "$(cd "$cache" && ls -A | grep '^\.')" ] || fail "$1: the store holds $(cd "$cache" && ls -A | grep '^\.' | tr '\n' ' ')"
 	for e in "$cache"/*; do
 		[ "$(cat "$e/.key")" = "$(basename "$e")" ] || fail "$1: $(basename "$e") is not its key's"
@@ -172,43 +181,45 @@ workspace f1 e1 x
 build f1
 workspace f2 e2 x
 build f2
-[ "$(holding)" = "e1 e2 " ] || fail "floor: two entries fit, the store holds $(holding)"
-# A hit makes e1 recent, so e2 is least recently used.
+aged e1 e2
+# A hit puts e1 back in the working set, so e2 alone may go.
 workspace f1-hit e1 x
 build f1-hit
 grep -q "(cached " "$t/f1-hit.out" || fail "floor: e1 was not restored"
 workspace f3 e3 x
 build f3
-[ "$(holding)" = "e1 e3 " ] || fail "floor: the least recently used entry was not the one evicted: the store holds $(holding)"
-floor "floor, least recently used"
-# A held entry is never evicted: e1, now least recently used, is held by a reader, so e3 goes.
-e1=$(grep -l '^e1$' "$cache"/*/ttc/v/A.ttc | sed 's|/ttc/v/A.ttc$||')
-exec {reader}< "$e1/.lock"
+[ "$(holding)" = "e1 e3 " ] || fail "floor: the entry out of the working set was not the one evicted: the store holds $(holding)"
+[ "$(free_bytes)" -ge 3000 ] || fail "floor: the store left $(free_bytes) bytes free, under its floor"
+kept "floor, working set"
+# A held entry is never evicted: e1, the oldest, is held by a reader, so e3 goes.
+aged e1 e3
+touch -d '3 hours ago' "$(entry e1)"
+exec {reader}< "$(entry e1)/.lock"
 flock -s "$reader"
 workspace f4 e4 x
 build f4
 exec {reader}<&-
 [ "$(holding)" = "e1 e4 " ] || fail "floor: a held entry was evicted, or the next one was not: the store holds $(holding)"
-floor "floor, held"
-# Evictors at once: four entries over a floor of two, evicted by two at once, leave each entry whole or gone, nothing
-# half-removed, and the floor kept.
-size_bytes() {
-	echo 1000000
-}
-for n in 5 6; do
-	workspace "f$n" "e$n" x
-	build "f$n"
-done
-size_bytes() {
-	echo 100000
-}
-evict &
+kept "floor, held"
+# A floor the entries out of the working set cannot meet is disk pressure from outside the store: said, and the
+# working set kept whole.
+touch "$(entry e1)"
+workspace f5 e5 x
+build f5
+[ "$(holding)" = "e1 e4 e5 " ] || fail "floor: the working set was evicted under pressure: the store holds $(holding)"
+grep -q "DISK PRESSURE" "$t/f5.out" || fail "floor: disk pressure from outside the store was not said"
+kept "floor, pressure"
+# Evictors at once: three entries out of the working set over a floor of two, evicted by two at once, leave each
+# entry whole or gone, nothing half-removed, and the floor kept.
+aged e1 e4 e5
+evict > /dev/null 2>&1 &
 p5=$!
-evict &
+evict > /dev/null 2>&1 &
 p6=$!
 wait "$p5" || fail "floor: an evictor failed"
 wait "$p6" || fail "floor: an evictor failed"
-floor "floor, evictors at once"
+[ "$(free_bytes)" -ge 3000 ] || fail "floor, evictors at once: the store left $(free_bytes) bytes free, under its floor"
+kept "floor, evictors at once"
 
 [ "$failed" = 0 ] && echo "snapshot-store: the store holds each key's own build"
 exit "$failed"

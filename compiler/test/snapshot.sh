@@ -24,9 +24,10 @@
 # entry only when its .key equals both the directory's name and the key it computed and the copy it made is complete;
 # any other entry is absent (and said so), and the next writer sets it aside and publishes instead.
 #
-# Bounded: every publish evicts the least recently used entries (by their stamp: published, or last restored) until
-# the file system keeps storeFloorPercent of itself free; an entry a reader holds (its shared lock) is never evicted,
-# and an evicted one is renamed to a tombstone under its exclusive lock before it is removed.
+# Bounded: every publish evicts the entries outside the working set (stamped, by publish or restore, longer than
+# storeWindowSeconds ago), least recently used first, until the builds in flight have their floor of free space; an
+# entry a reader holds (its shared lock) is never evicted, and an evicted one is renamed to a tombstone under its
+# exclusive lock before it is removed.
 
 # The modules a manifest lists.
 modules_of() {
@@ -212,39 +213,59 @@ publish() {
 	mv -T "$tmp" "$e" 2> /dev/null || rm -rf "$tmp"
 	evict
 }
-# The store's floor: the share of its file system, in percent, every publish leaves free, evicting the least
-# recently used entries until the file system's free space is at least this share of its size (or no entry it may
-# evict is left). A share of the file system, not of the store, so the store yields to everything else on the disk:
-# the store is the one holder of that disk whose every byte can be made again.
+# The bytes one build in flight writes to the store's file system before its build's next eviction, at most: the
+# largest package's build twice, once as it builds in its snapshot and once as its entry's copy.
+#
+# @limitKind measured
+# @owner the Idris build store (compiler/test/snapshot.sh, evict)
+# @unit bytes
+# @scope each idris2 build running on the machine when a publish evicts
+# @evidence `du -s --block-size=1M compiler/*/build compiler/*/test/build` in a workspace holding every package's
+#   build (~/.cache/grizzle/R4-PLAN-INDEX-c): grizzle-core 1,597 MiB, ir 84, plan 35, ddl 32, analysis 27, every other
+#   package 11 or less, 1,847 MiB in all
+# @observed 2026-12-14 about 21:45Z
+# @environment metis-box (64 CPUs, 512 GiB, /nvme ext4 3.74 TB), the pinned Idris 2 0.8.0 (idris-llvm toolchain),
+#   grizzle next at 07ba75fc
+# @workload one complete build of every package of compiler/ and its test packages
+# @result grizzle-core's build is the largest, 1,597 MiB (1,674,575,872 bytes); its entry copy is the same bytes
+# @decision two copies of the largest build: a build's snapshot holds one and its publish copies one, and nothing
+#   else it writes outlives its run (its scratch prefix is on /tmp)
+# @revalidate a package's build growing past grizzle-core's, a new package, an Idris upgrade, a publish that copies more
+readonly buildBytesInFlight=$((2 * 1674575872))
+# How long an entry stays in the store's working set after it was published or last restored: an entry stamped this
+# recently is never evicted, whatever the free space, so eviction cannot empty the store under the builds using it.
 #
 # @limitKind provisional
-# @owner the Idris build store (compiler/test/snapshot.sh, publish and evict)
-# @unit percent of the store's file system's size
-# @scope each file system holding a store (~/.cache/grizzle/idris-ttc), read after every publish of every build
-# @guards the disk filling: on 14 Dec the store grew to 160 GB and filled /nvme to 100%, failing every lane's build
-#   with ENOSPC. Between two evictions every build in flight writes its package's build twice (its snapshot's build
-#   and its entry's copy), so the floor must hold the most those writes take at once.
-# @measure count the builds in flight at the machine's peak (lanes running build.sh or pkgbuild.sh at once) and the
-#   largest package's build and entry bytes, then take their product over the file system's size
-# @origin 14 Dec on metis-box: grizzle-core's build is 1.6 GB (du of compiler/core/build), the largest package by
-#   twenty times; about 35 lanes build at once (the refactor brief); 35 builds x 2 copies x 1.6 GB = 112 GB, 3.0% of
-#   /nvme's 3.74 TB (df). The lane count is a fact of that night, not of the file system.
+# @owner the Idris build store (compiler/test/snapshot.sh, evict)
+# @unit seconds
+# @scope each entry's stamp, as each evict reads it
+# @guards eviction emptying the working set: with /nvme short of its floor from data outside the store (14 Dec), every
+#   publish evicted every entry, so every lane rebuilt every package from scratch while the critical path landed
+# @measure log each restore's entry age (now minus its stamp) for a day of lanes, and keep the age under which nearly
+#   every hit falls
+# @origin the lead's ruling, 14 Dec ~21:50Z: "never evict entries hit within the current working window, say the
+#   last hour"
 # @recorded 2026-12-14
-readonly storeFloorPercent=3
-# free_bytes, size_bytes: the store's file system's free space and size, in bytes (as df reports them to this user).
+readonly storeWindowSeconds=3600
+# free_bytes: the store's file system's free space, in bytes (as df reports it to this user).
 free_bytes() {
 	df -B1 --output=avail "$cache" | tail -1 | tr -d ' '
 }
-size_bytes() {
-	df -B1 --output=size "$cache" | tail -1 | tr -d ' '
+# floor_bytes: the free space every publish leaves for the builds in flight: each idris2 running now, and this
+# script's next, at buildBytesInFlight each. The count is the machine's, read at each eviction.
+floor_bytes() {
+	local running
+	running=$(pgrep -c -f 'idris2_app/idris2' || true)
+	echo $(((running + 1) * buildBytesInFlight))
 }
-# evict: the least recently used entries (oldest stamp first: published, or last restored) evicted until the floor
-# holds. An entry is evicted under its exclusive lock, taken without waiting, so one a reader holds is skipped; while
-# held, it is renamed to a tombstone (.evicted.*, a name no reader asks for) and then removed, so a reader finds it
-# whole or not at all, and of two evictors only the one whose rename succeeds removes it.
+# evict: entries outside the working set (stamped longer than storeWindowSeconds ago), oldest stamp first, evicted
+# until the floor holds. An entry is evicted under its exclusive lock, taken without waiting, so one a reader holds is
+# skipped; while held, it is renamed to a tombstone (.evicted.*, a name no reader asks for) and then removed, so a
+# reader finds it whole or not at all, and of two evictors only the one whose rename succeeds removes it. A floor
+# the older entries cannot meet is disk pressure from outside the store: said loudly, and the working set kept.
 evict() {
 	local floor e tomb
-	floor=$(($(size_bytes) / 100 * storeFloorPercent))
+	floor=$(floor_bytes)
 	[ "$(free_bytes)" -lt "$floor" ] || return 0
 	while IFS= read -r e; do
 		hold "$e" -xn || continue
@@ -256,7 +277,8 @@ evict() {
 			release
 		fi
 		[ "$(free_bytes)" -lt "$floor" ] || return 0
-	done < <(find "$cache" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9a-f]+' -printf '%T@ %p\n' | sort -n | cut -d' ' -f2-)
+	done < <(find "$cache" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9a-f]+' -mmin "+$((storeWindowSeconds / 60))" -printf '%T@ %p\n' | sort -n | cut -d' ' -f2-)
+	echo "idris: DISK PRESSURE: $cache's file system has $(free_bytes) bytes free, under the $floor the builds in flight need, with every entry outside the working set evicted: the rest is outside the store (free space on it; the working set stays)" | tee /dev/stderr
 }
 # give_back: the snapshot's build moved back into the checkout, the snapshot removed.
 give_back() {
