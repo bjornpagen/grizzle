@@ -30,4 +30,5 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Desc.Spec
         , Grizzle.Desc.Encode
         , Grizzle.Desc.Decode
+        , Grizzle.Desc.Canonical
         , Grizzle.Desc.History

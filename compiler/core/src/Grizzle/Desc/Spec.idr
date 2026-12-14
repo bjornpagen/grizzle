@@ -2432,42 +2432,46 @@ encodeFieldsIn (FKind fs) tag xs = ("kind", JString tag) :: encodeFieldsIn fs ta
 encodeFieldsIn FValues tag [MkNonEmpty a as, ts] =
   membersOf {v = Inner} FValues tag (valuesMembers (encodeAttribute a :: encodeInList (knot KAttribute) as) (encodeInList (seqOf (knot KValue)) ts))
 
-||| What it is for a writer to agree with a sum's arms: on every arm's values, it writes the arm's members.
+||| A writer agrees with a sum's arms: on every arm's values, it writes the arm's members.
 public export
-ArmsAgree : {a : Type} -> {tss : List (List Type)} -> (a -> Json) -> Arms Inner a tss -> Type
-ArmsAgree enc (ALast {ts} arm) = (hs : All ts) -> enc (arm.inject hs) = JObject (encodeFieldsIn arm.fields arm.tag.text hs)
-ArmsAgree enc (ACons {ts} arm rest) =
-  ((hs : All ts) -> enc (arm.inject hs) = JObject (encodeFieldsIn arm.fields arm.tag.text hs), ArmsAgree enc rest)
+data ArmsAgree : {0 a : Type} -> {0 tss : List (List Type)} -> (a -> Json) -> Arms Inner a tss -> Type where
+  AgreeLast : {0 a : Type} -> {0 ts : List Type} -> {0 enc : a -> Json} -> {0 arm : ArmSpec Inner a ts}
+           -> ((hs : All ts) -> enc (arm.inject hs) = JObject (encodeFieldsIn arm.fields arm.tag.text hs))
+           -> ArmsAgree enc (ALast arm)
+  AgreeCons : {0 a : Type} -> {0 ts : List Type} -> {0 tss : List (List Type)} -> {0 enc : a -> Json} -> {0 arm : ArmSpec Inner a ts} -> {0 rest : Arms Inner a tss}
+           -> ((hs : All ts) -> enc (arm.inject hs) = JObject (encodeFieldsIn arm.fields arm.tag.text hs))
+           -> ArmsAgree enc rest -> ArmsAgree enc (ACons arm rest)
 
-||| What it is for a knot's writer to agree with its shape.
+||| A knot's writer agrees with its shape.
 public export
-ShapeAgrees : {a : Type} -> {tss : List (List Type)} -> (a -> Json) -> Shape Inner a tss -> Type
-ShapeAgrees enc (Record {ts} fs build) = (hs : All ts) -> enc (build hs) = JObject (encodeFieldsIn fs "" hs)
-ShapeAgrees enc (Sum as) = ArmsAgree enc as
+data ShapeAgrees : {0 a : Type} -> {0 tss : List (List Type)} -> (a -> Json) -> Shape Inner a tss -> Type where
+  AgreeRecord : {0 a : Type} -> {0 ts : List Type} -> {0 enc : a -> Json} -> {0 fs : Fields Inner NoKind ts} -> {0 build : All ts -> a}
+             -> ((hs : All ts) -> enc (build hs) = JObject (encodeFieldsIn fs "" hs)) -> ShapeAgrees enc (Record fs build)
+  AgreeSum : {0 a : Type} -> {0 tss : List (List Type)} -> {0 enc : a -> Json} -> {0 as : Arms Inner a tss} -> ArmsAgree enc as -> ShapeAgrees enc (Sum as)
 
 ||| Every knot's hand-written writer writes exactly what its spec states, arm by arm: a tag, a member, a field's
 ||| place or a value's writer that differed would not reduce to the same node, so this fails to compile.
-export
-0 agree : (k : Knot) -> ShapeAgrees (encodeKnot k) (knotShape k)
-agree KType = (\[] => Refl, \[] => Refl, \[] => Refl, \[] => Refl, \[] => Refl, \[] => Refl, \[] => Refl, \[] => Refl, \[] => Refl, \[] => Refl, \[] => Refl, \[] => Refl, \[] => Refl, \[] => Refl, \[x1] => Refl, \[x1, x2] => Refl, \[x1] => Refl, \[x1] => Refl, \[x1, x2] => Refl, \[x1] => Refl, \[x1] => Refl, \[x1] => Refl, \[x1, x2] => Refl, \[x1] => Refl)
-agree KNumericPrecision = (\[] => Refl, \[] => Refl, \[x1, x2] => Refl)
-agree KByteBound = (\[] => Refl, \[x1] => Refl)
-agree KByteContent = (\[] => Refl, \[] => Refl)
-agree KEnumSubset = (\[] => Refl, \[x1] => Refl)
-agree KPattern = \[x1, x2] => Refl
-agree KAttribute = \[x1, x2] => Refl
-agree KValue = (\[x1] => Refl, \[x1] => Refl, \[x1] => Refl, \[x1] => Refl, \[x1, x2] => Refl)
-agree KExpr = (\[x1, x2] => Refl, \[x1] => Refl, \[x1] => Refl, \[x1, x2] => Refl, \[] => Refl, \[x1] => Refl, \[x1] => Refl, \[x1] => Refl, \[x1] => Refl, \[] => Refl, \[x1] => Refl, \[] => Refl, \[x1] => Refl, \[x1, x2] => Refl, \[x1, x2, x3] => Refl, \[x1] => Refl, \[x1] => Refl, \[x1] => Refl, \[x1, x2, x3] => Refl, \[x1, x2, x3] => Refl, \[x1, x2] => Refl, \[x1, x2] => Refl, \[x1, x2] => Refl, \[x1, x2] => Refl, \[x1, x2] => Refl, \[x1, x2, x3] => Refl, \[x1, x2] => Refl, \[x1] => Refl, \[x1, x2, x3] => Refl, \[x1, x2, x3] => Refl, \[x1, x2] => Refl)
-agree KBinding = \[x1, x2] => Refl
-agree KArgument = \[x1, x2] => Refl
-agree KCaseArm = \[x1, x2] => Refl
-agree KSource = (\[x1] => Refl, \[x1, x2] => Refl, \[x1] => Refl, \[] => Refl, \[x1, x2] => Refl)
-agree KRelation = (\[x1] => Refl, \[MkNonEmpty a as, ts] => Refl, \[x1, x2, x3] => Refl, \[x1, x2, x3, x4] => Refl, \[x1, x2] => Refl, \[x1, x2] => Refl, \[x1, x2, x3] => Refl, \[x1, x2, x3] => Refl)
-agree KRule = \[x1, x2, x3] => Refl
-agree KAtom = \[x1, x2] => Refl
-agree KProjected = \[x1, x2] => Refl
-agree KHead = (\[x1] => Refl, \[] => Refl, \[x1, x2] => Refl)
-agree KOrdering = \[x1, x2] => Refl
-agree KCount = (\[x1] => Refl, \[x1] => Refl)
-agree KSpawn = (\[x1, x2] => Refl, \[x1, x2, x3, x4] => Refl, \[x1, x2] => Refl)
-agree KArmSpawns = \[x1, x2] => Refl
+public export
+agree : (k : Knot) -> ShapeAgrees (encodeKnot k) (knotShape k)
+agree KType = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeLast (\[x1] => Refl)
+agree KNumericPrecision = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeLast (\[x1, x2] => Refl)
+agree KByteBound = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeLast (\[x1] => Refl)
+agree KByteContent = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeLast (\[] => Refl)
+agree KEnumSubset = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeLast (\[x1] => Refl)
+agree KPattern = AgreeRecord (\[x1, x2] => Refl)
+agree KAttribute = AgreeRecord (\[x1, x2] => Refl)
+agree KValue = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeLast (\[x1, x2] => Refl)
+agree KExpr = AgreeSum $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeLast (\[x1, x2] => Refl)
+agree KBinding = AgreeRecord (\[x1, x2] => Refl)
+agree KArgument = AgreeRecord (\[x1, x2] => Refl)
+agree KCaseArm = AgreeRecord (\[x1, x2] => Refl)
+agree KSource = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[] => Refl) $ AgreeLast (\[x1, x2] => Refl)
+agree KRelation = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[MkNonEmpty a as, ts] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeCons (\[x1, x2, x3, x4] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2, x3] => Refl) $ AgreeLast (\[x1, x2, x3] => Refl)
+agree KRule = AgreeRecord (\[x1, x2, x3] => Refl)
+agree KAtom = AgreeRecord (\[x1, x2] => Refl)
+agree KProjected = AgreeRecord (\[x1, x2] => Refl)
+agree KHead = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[] => Refl) $ AgreeLast (\[x1, x2] => Refl)
+agree KOrdering = AgreeRecord (\[x1, x2] => Refl)
+agree KCount = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeLast (\[x1] => Refl)
+agree KSpawn = AgreeSum $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2, x3, x4] => Refl) $ AgreeLast (\[x1, x2] => Refl)
+agree KArmSpawns = AgreeRecord (\[x1, x2] => Refl)

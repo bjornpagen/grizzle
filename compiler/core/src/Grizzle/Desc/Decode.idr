@@ -50,8 +50,9 @@ data DescFault : Type where
   SpanFileOutside : (files : Nat) -> DescFault
   ||| A span not after the span before it.
   SpansNotAscending : DescFault
-  ||| A node the specs accept that differs from its canonical value, which is this.
-  NotCanonicalValue : Json -> DescFault
+  ||| Layers in another order than their one order (each after its bases, the least name first among those that may
+  ||| come next).
+  LayersOutOfOrder : DescFault
 
 faultCode : DescFault -> ReadCode
 faultCode (WrongFormat _) = UnknownFormat
@@ -87,9 +88,6 @@ wireMessage SetOutOfOrder = "is before the element before it, in a set"
 wireMessage SetRepeats = "repeats the element before it, in a set"
 wireMessage (TupleArity k n) = "holds " ++ show n ++ " values for a heading of " ++ show k
 
-cut : String -> String
-cut s = if length s <= 200 then s else substr 0 200 s ++ "..."
-
 ||| A fault's message, written once, here at the boundary.
 faultMessage : DescFault -> String
 faultMessage (InNode w) = wireMessage w
@@ -102,7 +100,7 @@ faultMessage (LayerUnreached n) = "is a layer the root does not reach: " ++ n.te
 faultMessage (SpanNodeOutside n) = "names no node of the description, which has " ++ show n
 faultMessage (SpanFileOutside n) = "names no file of files, which has " ++ show n
 faultMessage SpansNotAscending = "is not after the span before it"
-faultMessage (NotCanonicalValue j) = "is not canonical; its canonical value is " ++ cut (printJson j)
+faultMessage LayersOutOfOrder = "is not in its one order: each layer after its bases, the least name first among those that may come next"
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The reading result
@@ -116,19 +114,28 @@ data DescRead = Decoded CompileInput | NotDecoded Unreadable
 refused : JsonPath -> DescFault -> DescRead
 refused p f = NotDecoded (MkUnreadable (faultCode f) p (faultMessage f))
 
+||| A refusal is no reading.
+export
+0 refusedIsNot : {0 i : CompileInput} -> refused p f = Decoded i -> Void
+refusedIsNot Refl impossible
+
 ||| A reading of the compile input: a value, or a path and a fault.
+public export
 data Checked : Type -> Type where
   Holds : a -> Checked a
   Fails : JsonPath -> DescFault -> Checked a
 
+public export
 bindC : Checked a -> (a -> Checked b) -> Checked b
 bindC (Holds x) f = f x
 bindC (Fails p e) _ = Fails p e
 
+public export
 fromReading : Reading a -> Checked a
 fromReading (Got x) = Holds x
 fromReading (Bad p e) = Fails p (InNode e)
 
+public export
 fails : Here -> DescFault -> Checked a
 fails h e = Fails (reverse h) e
 
@@ -136,29 +143,46 @@ fails h e = Fails (reverse h) e
 -- The sidecars
 ------------------------------------------------------------------------------------------------------------------------
 
-||| A span's members, before its line and column are checked positive.
-spanShape : Shape Outer (Nat, Nat, Nat, Nat) [[Nat, Nat, Nat, Nat]]
-spanShape = Record (member "column" (SLeaf LNat) $ member "file" (SLeaf LNat) $ member "line" (SLeaf LNat) $
-                    member "node" (SLeaf LNat) none) (\[c, f, l, n] => (c, f, l, n))
+||| A span as written, before its line and column are checked positive.
+public export
+record RawSpan where
+  constructor MkRawSpan
+  column : Nat
+  file : Nat
+  line : Nat
+  node : Nat
 
-nodeSpan : Here -> Json -> Checked NodeSpan
-nodeSpan h (JObject ms) = bindC (fromReading (decodeShape KnotArms knotShape spanShape h ms)) (\(c, f, l, n) =>
-  case (checkBool (1 <= l), checkBool (1 <= c)) of
-    (IsTrue lp, IsTrue cp) => Holds (MkNodeSpan n f l c lp cp)
-    (IsFalse _, _) => fails (AtKey "line" :: h) (InNode NotPositive)
-    (_, IsFalse _) => fails (AtKey "column" :: h) (InNode NotPositive))
-nodeSpan h _ = fails h (InNode NotObject)
+public export
+rawSpanObj : Obj RawSpan
+rawSpanObj =
+  recordObj (member "column" (SLeaf LNat) $ member "file" (SLeaf LNat) $ member "line" (SLeaf LNat) $ member "node" (SLeaf LNat) none)
+    (\[c, f, l, n] => MkRawSpan c f l n) (\(MkRawSpan c f l n) => [c, f, l, n]) (\[_, _, _, _] => Refl)
+    (\(MkRawSpan _ _ _ _) => Refl) Refl
 
-spanList : Here -> Nat -> List Json -> Checked (List NodeSpan)
+||| A span, its line and column checked positive.
+public export
+nodeSpan : Here -> RawSpan -> Checked NodeSpan
+nodeSpan h (MkRawSpan c f l n) = case (checkBool (1 <= l), checkBool (1 <= c)) of
+  (IsTrue lp, IsTrue cp) => Holds (MkNodeSpan n f l c lp cp)
+  (IsFalse _, _) => fails (AtKey "line" :: h) (InNode NotPositive)
+  (_, IsFalse _) => fails (AtKey "column" :: h) (InNode NotPositive)
+
+public export
+spanList : Here -> Nat -> List RawSpan -> Checked (List NodeSpan)
 spanList _ _ [] = Holds []
-spanList h i (j :: js) = bindC (nodeSpan (AtIndex i :: h) j) (\s => bindC (spanList h (S i) js) (\ss => Holds (s :: ss)))
+spanList h i (r :: rs) = bindC (nodeSpan (AtIndex i :: h) r) (\s => bindC (spanList h (S i) rs) (\ss => Holds (s :: ss)))
 
 ||| The span table: `files` a set of paths, `spans` a sequence of spans.
+public export
 spanTable : Here -> Json -> Checked SpanTable
-spanTable h (JObject [("files", fs), ("spans", JArray ss)]) =
-  bindC (fromReading (decode KnotArms knotShape {v = Outer} (setOf (SLeaf LProjectPath)) (AtKey "files" :: h) fs)) (\files =>
-  bindC (spanList (AtKey "spans" :: h) 0 ss) (\spans => Holds (MkSpanTable files spans)))
-spanTable h (JObject [("files", _), ("spans", _)]) = fails (AtKey "spans" :: h) (InNode NotArray)
+spanTable h (JObject [(k1, fs), (k2, ss)]) =
+  if k1 == "files" then
+    (if k2 == "spans" then
+       bindC (fromReading (decode KnotArms knotShape {v = Outer} (SList Set (SLeaf LProjectPath)) (AtKey "files" :: h) fs)) (\files =>
+       bindC (fromReading (decode KnotArms knotShape (SList Sequence (SObj rawSpanObj)) (AtKey "spans" :: h) ss)) (\raws =>
+       bindC (spanList (AtKey "spans" :: h) 0 raws) (\spans => Holds (MkSpanTable files spans))))
+     else fails h (InNode (MissingMember "spans")))
+  else fails h (InNode (MissingMember "files"))
 spanTable h (JObject _) = fails h (InNode (MissingMember "files"))
 spanTable h _ = fails h (InNode NotObject)
 
@@ -166,35 +190,9 @@ spanTable h _ = fails h (InNode NotObject)
 -- What the specs do not state
 ------------------------------------------------------------------------------------------------------------------------
 
-orElse : Lookup a -> Lookup a -> Lookup a
-orElse (Found x) _ = Found x
-orElse Missing y = y
-
--- The first node at which the input differs from its canonical value, and that node's canonical value: the path of
--- the first offending node in the input's order.
-mutual
-  firstDifference : Here -> Json -> Json -> Lookup (JsonPath, Json)
-  firstDifference h (JObject as) (JObject bs) = members h as bs
-    where
-      members : Here -> List (String, Json) -> List (String, Json) -> Lookup (JsonPath, Json)
-      members _ [] [] = Missing
-      members h' ((k, a) :: as') ((k', b) :: bs') =
-        if k /= k' then Found (reverse h', JObject bs)
-        else orElse (firstDifference (AtKey k :: h') a b) (members h' as' bs')
-      members h' _ _ = Found (reverse h', JObject bs)
-  firstDifference h (JArray as) (JArray bs) = elems 0 as bs
-    where
-      elems : Nat -> List Json -> List Json -> Lookup (JsonPath, Json)
-      elems _ [] [] = Missing
-      elems i (a :: as') (b :: bs') = orElse (firstDifference (AtIndex i :: h) a b) (elems (S i) as' bs')
-      elems _ _ _ = Found (reverse h, JArray bs)
-  firstDifference h (JString a) (JString b) = if a == b then Missing else Found (reverse h, JString b)
-  firstDifference h (JInt a) (JInt b) = if a == b then Missing else Found (reverse h, JInt b)
-  firstDifference h (JBool a) (JBool b) = if a == b then Missing else Found (reverse h, JBool b)
-  firstDifference h _ b = Found (reverse h, b)
-
 ||| The layers' structure: names distinct, each base an earlier layer, the root the last layer and reaching every
 ||| layer. Paths are relative to the compile input.
+public export
 layers : SemanticDesc -> Checked ()
 layers d =
   let ss = neToList d.schemas in
@@ -240,22 +238,22 @@ layers d =
     reached : List SchemaDesc -> Checked ()
     reached ss = let n = length ss in unreached (reach (S (n * n)) ss [] [d.root.text]) 0 ss
 
+||| The spans from the `i`th, after the span of node `previous`.
+public export
+spansFrom : Nat -> Nat -> Nat -> Lookup Nat -> List NodeSpan -> Checked ()
+spansFrom _ _ _ _ [] = Holds ()
+spansFrom nodes files i previous (s :: rest) =
+  if s.node >= nodes then fails [AtKey "node", AtIndex i, AtKey "spans", AtKey "spans"] (SpanNodeOutside nodes)
+  else if s.file >= files then fails [AtKey "file", AtIndex i, AtKey "spans", AtKey "spans"] (SpanFileOutside files)
+  else case previous of
+    Found p => if p < s.node then spansFrom nodes files (S i) (Found s.node) rest
+               else fails [AtKey "node", AtIndex i, AtKey "spans", AtKey "spans"] SpansNotAscending
+    Missing => spansFrom nodes files (S i) (Found s.node) rest
+
 ||| Every span names a node of the description and a file of `files`, ascending by node, each node once.
+public export
 spansValid : Nat -> SpanTable -> Checked ()
-spansValid nodes t = go 0 Missing t.spans
-  where
-    files : Nat
-    files = length t.files
-    at : Nat -> Here
-    at i = [AtIndex i, AtKey "spans", AtKey "spans"]
-    go : Nat -> Lookup Nat -> List NodeSpan -> Checked ()
-    go _ _ [] = Holds ()
-    go i previous (s :: rest) =
-      if s.node >= nodes then fails (AtKey "node" :: at i) (SpanNodeOutside nodes)
-      else if s.file >= files then fails (AtKey "file" :: at i) (SpanFileOutside files)
-      else case previous of
-        Found p => if s.node <= p then fails (AtKey "node" :: at i) SpansNotAscending else go (S i) (Found s.node) rest
-        Missing => go (S i) (Found s.node) rest
+spansValid nodes t = spansFrom nodes (length t.files) 0 Missing t.spans
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The reader
@@ -263,11 +261,19 @@ spansValid nodes t = go 0 Missing t.spans
 
 ||| The compile input's members after its envelope, in canonical order: `description`, `emit`, `format`, `spans`,
 ||| `version`.
+public export
 input : List (String, Json) -> Checked (CompileInput, Json)
-input [("description", dj), ("emit", ej), ("format", _), ("spans", sj), ("version", _)] =
+input [(k1, dj), (k2, ej), (k3, _), (k4, sj), (k5, _)] =
+  if andB (k1 == "description") (andB (k2 == "emit") (andB (k3 == "format") (andB (k4 == "spans") (k5 == "version")))) then
   bindC (fromReading (decode KnotArms knotShape (SObj descriptionObj) [AtKey descriptionMember] dj)) (\d =>
   bindC (fromReading (decode KnotArms knotShape (SObj emitMapObj) [AtKey "emit"] ej)) (\e =>
   bindC (spanTable [AtKey "spans"] sj) (\t => Holds (MkCompileInput d t e, dj))))
+  else Fails [] (InNode (MissingMember (missingOf ["description", "emit", "format", "spans", "version"] [k1, k2, k3, k4, k5])))
+  where
+    missingOf : List String -> List String -> String
+    missingOf (k :: ks) (m :: rest) = if k == m then missingOf ks rest else k
+    missingOf (k :: _) [] = k
+    missingOf [] _ = "version"
 input ms = Fails [] (InNode (MissingMember (missingOf ["description", "emit", "format", "spans", "version"] (map fst ms))))
   where
     missingOf : List String -> List String -> String
@@ -275,9 +281,25 @@ input ms = Fails [] (InNode (MissingMember (missingOf ["description", "emit", "f
     missingOf (k :: _) [] = k
     missingOf [] _ = "version"
 
+||| The layers in their one order.
+public export
+layerOrder : SemanticDesc -> Checked ()
+layerOrder d = case inLayerOrder d.schemas of
+  True => Holds ()
+  False => fails [AtKey "schemas", AtKey descriptionMember] LayersOutOfOrder
+
+||| The compile input after its envelope: every member read from its spec, then the facts across nodes.
+public export
+checkInput : List (String, Json) -> Checked CompileInput
+checkInput ms =
+  bindC (input ms) (\(i, source) =>
+  bindC (layers i.description) (\() =>
+  bindC (layerOrder i.description) (\() =>
+  bindC (spansValid (objectCount source) i.spans) (\() => Holds i))))
+
 ||| Reads a compile input from its parsed value: `GZ0002` for another format or version, `GZ0001` for anything else
 ||| that is not the canonical value of a compile input of this version.
-export
+public export
 decodeDesc : Json -> DescRead
 decodeDesc j@(JObject ms) = case (memberNamed "format" ms, memberNamed "version" ms) of
   (Missing, _) => refused [] (InNode (MissingMember "format"))
@@ -293,16 +315,9 @@ decodeDesc j@(JObject ms) = case (memberNamed "format" ms, memberNamed "version"
   (Found _, _) => refused [AtKey "format"] (InNode NotText)
   where
     readInput : DescRead
-    readInput = case input ms of
+    readInput = case checkInput ms of
       Fails p e => refused p e
-      Holds (i, source) =>
-        case firstDifference [] j (encodeInputJson i) of
-          Found (p, canonical) => refused p (NotCanonicalValue canonical)
-          Missing => case layers i.description of
-            Fails p e => refused p e
-            Holds () => case spansValid (objectCount source) i.spans of
-              Fails p e => refused p e
-              Holds () => Decoded i
+      Holds i => Decoded i
 decodeDesc _ = refused [] (InNode NotObject)
 
 ||| Reads a compile input from its bytes: one canonical JSON text (Grizzle.Json.readCanonical refuses whitespace,
@@ -313,13 +328,13 @@ decodeInputBytes bs = case readCanonical bs of
   NotCanonical p f => NotDecoded (MkUnreadable NonCanonical p (jsonFaultText f))
   Canonical j => decodeDesc j
 
-||| A description read alone (a committed snapshot holds its installation's): its value when the JSON is its canonical
-||| value (Encode.encodeDescJson), else the first node that is not and why.
+||| A description read alone (a committed snapshot holds its installation's): its value, which is canonical
+||| (Grizzle.Desc.Canonical: what the spec reads and the layer order admits, Encode.encodeDescJson writes back), else
+||| the first node that is not and why.
 export
 decodeDescription : Json -> Either (JsonPath, String) SemanticDesc
 decodeDescription j =
-  case bindC (fromReading (decode KnotArms knotShape (SObj descriptionObj) [] j)) (\d => bindC (layers d) (\_ => Holds d)) of
+  case bindC (fromReading (decode KnotArms knotShape (SObj descriptionObj) [] j)) (\d =>
+       bindC (layers d) (\_ => bindC (layerOrder d) (\_ => Holds d))) of
   Fails p e => Left (p, faultMessage e)
-  Holds d => case firstDifference [] j (encodeDescJson d) of
-    Found (p, _) => Left (p, "is not canonical")
-    Missing => Right d
+  Holds d => Right d

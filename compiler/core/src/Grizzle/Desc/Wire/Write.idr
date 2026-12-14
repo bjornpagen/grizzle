@@ -28,10 +28,13 @@ encodeLeaf LDecimalText d = JString d.text
 encodeLeaf LProjectPath p = JString p.text
 encodeLeaf LPatternFlags f = JArray (map JString (patternFlagTexts f))
 
-||| A set's elements, ascending by their canonical texts, an element equal to an earlier one dropped.
+||| A set's elements, ascending by their canonical texts, an element equal to an earlier one dropped: as they are when
+||| they already are, sorted otherwise.
 public export
 setJson : List Json -> Json
-setJson js = JArray (map snd (sortSet compareNames (map (\j => (printJson j, j)) js)))
+setJson js = case ascendingFrom AtFirst js of
+  True => JArray js
+  False => JArray (map snd (sortSet compareNames (map (\j => (elementText j, j)) js)))
 
 ||| Each element beside its position, from `i`.
 indexed : Nat -> List a -> List (Nat, a)
@@ -71,9 +74,9 @@ alignedTuple _ j = j
 ||| A constant relation's members from its heading's attributes and its tuples, each encoded as built.
 public export
 valuesMembers : List Json -> List Json -> Vect 2 Json
-valuesMembers hs ts =
-  let (heading, ranks) = headingRanks hs
-  in [JArray heading, setJson (map (alignedTuple ranks) ts)]
+valuesMembers hs ts = case ascendingFrom AtFirst hs of
+  True => [JArray hs, setJson ts]
+  False => let (heading, ranks) = headingRanks hs in [JArray heading, setJson (map (alignedTuple ranks) ts)]
 
 mutual
   ||| The writer of the nodes outside every knot, given the knots' writer: it recurses on the spec, a knot reached only
@@ -109,5 +112,3 @@ mutual
   encodeFields _ FNil _ [] = []
   encodeFields knots (FMember n s fs) tag (x :: xs) = (n.text, encodeOut knots s x) :: encodeFields knots fs tag xs
   encodeFields knots (FKind fs) tag xs = ("kind", JString tag) :: encodeFields knots fs tag xs
-  encodeFields knots FValues tag [MkNonEmpty a as, ts] =
-    membersOf {v = Outer} FValues tag (valuesMembers (knots KAttribute a :: map (knots KAttribute) as) (map (\t => JArray (map (knots KValue) t)) ts))

@@ -37,7 +37,7 @@ data NameCheck : Type where
   IsName : Name -> NameCheck
   EmptyName : NameCheck
 
-export
+public export
 mkName : String -> NameCheck
 mkName s with (checkBool (isNameText s))
   mkName s | IsTrue prf = IsName (MkName s prf)
@@ -68,7 +68,7 @@ data SafeIntCheck : Type where
   IsSafeInt : SafeInt -> SafeIntCheck
   OutOfRange : SafeIntCheck
 
-export
+public export
 mkSafeInt : Integer -> SafeIntCheck
 mkSafeInt n with (checkBool (isSafeInteger n))
   mkSafeInt n | IsTrue prf = IsSafeInt (MkSafeInt n prf)
@@ -94,7 +94,7 @@ data PositiveIntCheck : Type where
   IsPositiveInt : PositiveInt -> PositiveIntCheck
   NotPositiveInt : PositiveIntCheck
 
-export
+public export
 mkPositiveInt : Integer -> PositiveIntCheck
 mkPositiveInt n with (checkBool (isPositiveSafe n))
   mkPositiveInt n | IsTrue prf = IsPositiveInt (MkPositiveInt n prf)

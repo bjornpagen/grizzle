@@ -168,7 +168,7 @@ mutual
     FKind : Fields v NoKind ts -> Fields v WithKind ts
     ||| A constant relation's members: `heading` (a set of attributes), its `kind`, and `tuples` (a set of sequences of
     ||| values, each as long as the heading, its values in the heading's order).
-    FValues : Fields v WithKind [NonEmpty AttributeDesc, List (List ValueDesc)]
+    FValues : Fields Inner WithKind [NonEmpty AttributeDesc, List (List ValueDesc)]
 
   ||| One arm of a sum: its tag, its members, and the constructor it builds.
   public export
@@ -299,3 +299,26 @@ sumObj : {0 a : Type} -> {0 tss : List (List Type)} -> (as : Arms Outer a tss) -
       -> (0 fromInj : (c : Choice tss) -> from (injectArms as c) = c) -> (0 covers : (x : a) -> injectArms as (from x) = x)
       -> (0 ascending : shapeAscends (Sum as) = True) -> Obj a
 sumObj as from fi cv asc = MkObj (Sum as) from fi cv asc
+
+------------------------------------------------------------------------------------------------------------------------
+-- A set's order
+------------------------------------------------------------------------------------------------------------------------
+
+||| The canonical text a set's element is ordered by.
+public export
+elementText : Json -> String
+elementText = printJson
+
+||| Where a set stands: at its first element, or after an element of this canonical text.
+public export
+data After = AtFirst | AfterText String
+
+||| Whether elements follow on from `prev` each strictly after the one before it: the reader's check of a set, and
+||| the writer's test that a set is already in its one order.
+public export
+ascendingFrom : After -> List Json -> Bool
+ascendingFrom _ [] = True
+ascendingFrom AtFirst (j :: js) = ascendingFrom (AfterText (elementText j)) js
+ascendingFrom (AfterText p) (j :: js) = case compareNames p (elementText j) of
+  LT => ascendingFrom (AfterText (elementText j)) js
+  _ => False
