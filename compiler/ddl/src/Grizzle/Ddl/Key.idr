@@ -614,12 +614,14 @@ mutual
   dmlWhereRefs (DmlWhereExpr (c ::: cs)) acc = conjunctRefs c (conjunctsRefs cs acc)
   dmlWhereRefs DmlNoWhere                acc = acc
 
+  export
   insertRefs : InsertStmt ar -> Acc
   insertRefs (MkInsertStmt ctes t _ _ (InsertValues (r ::: rs)) oc ret) acc =
     ctesRefs ctes (OnObject (typeRelKey (objIdent t)) :: rowRefs r (rowsRefs rs (conflictRefs oc (rowsReturningRefs ret acc))))
   insertRefs (MkInsertStmt ctes t _ _ (InsertSelect q) oc ret) acc =
     ctesRefs ctes (OnObject (typeRelKey (objIdent t)) :: selectRefs q (conflictRefs oc (rowsReturningRefs ret acc)))
 
+  export
   updateRefs : UpdateStmt ar -> Acc
   updateRefs (MkUpdateStmt ctes t _ (MkSetAssign _ e ::: ss) from w ret) acc =
     ctesRefs ctes (OnObject (typeRelKey (objIdent t)) :: exprRefs e (setsRefs ss (fromsRefs from (dmlWhereRefs w (returningRefs ret acc)))))

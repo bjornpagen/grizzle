@@ -119,9 +119,17 @@ returnsRefs (ReturnsSetOf q) acc = OnObject (typeRelKey q) :: acc
 -- A SQL body is analyzed at CREATE FUNCTION (check_function_bodies), so its references are dependencies. A declared
 -- body is its author's text, which grizzle does not parse: functions come after every type, relation and index by
 -- their class's tag, so it may name those; a declared function calling another must name it in Desc (Check.Schema).
+-- What a function's body reads and calls: every statement it runs (a refusing body's fenced read, its insert and its
+-- update included), so every relation, type and installed function its body names is an edge of the one dependency
+-- sort (Migrate.Sequence). A declared body is its author's text, which PostgreSQL itself resolves at CREATE; a cursor
+-- body names only pg_catalog.
 sourceRefs : FnSource n -> Acc
 sourceRefs (SqlSource b _) acc = sqlBodyRefs b acc
-sourceRefs _             acc = acc
+sourceRefs (RefusingSource _ (Fenced q)) acc = selectRefs q acc
+sourceRefs (RefusingSource _ (WriteFenced i q)) acc = insertRefs i (selectRefs q acc)
+sourceRefs (RefusingSource _ (Moved u)) acc = updateRefs u acc
+sourceRefs (DeclaredBody _ _ _) acc = acc
+sourceRefs (CursorSource _ _) acc = acc
 
 securityRefs : FnSecurity -> Acc
 securityRefs (DefinerOwnedBy o _) acc = OnObject (roleKey o) :: acc
