@@ -1,43 +1,79 @@
 /**
- * One instance of a deployment, as lease.test.ts runs N of them: a Node process over the runtime's NodeDb layer on a
- * Freezable host, whose calls each lease a session of the login from its one budget. It reads one call a line on its
- * standard input (`<hold millis> <deadline millis>`) and answers each on its standard output as one JSON line: how long
- * its lease took, or why it failed. A call holds its session for `hold` (BEGIN, pg_sleep, COMMIT) and runs under its
- * own deadline, as a call does. Between calls the test may stop the process (SIGSTOP), as a platform freezes an
- * instance.
+ * One instance of a deployment, as lease-frozen.test.ts runs N of them: a Node process over the runtime's NodeDb layer
+ * on a Freezable host, whose calls each lease a session of the login from its one budget. It reads one call a line on
+ * its standard input (`<hold millis> <deadline millis>`) and answers each on its standard output as one JSON line
+ * (`AnsweredJson`), naming itself, its login's role and the server slot the call held, so a failure says which instance
+ * of which role on which backend. A call holds its session for `hold` (BEGIN, pg_sleep, COMMIT) and runs under its own
+ * deadline, as a call does. Between calls the test may stop the process (SIGSTOP), as a platform freezes an instance.
+ *
+ * Its environment: LEASE_INSTANCE (its index among the deployment's instances), LEASE_ROLE, LEASE_PASSWORD, LEASE_PORT,
+ * LEASE_DATABASE and LEASE_CA (the server's CA, which it verifies `localhost` against).
  */
 import { createInterface } from "node:readline"
-import { NodeDb, QueryDb, type ServerReach } from "@bjornpagen/grizzle-run"
-import { Duration, Effect, Exit, ManagedRuntime, Redacted } from "effect"
+import { NodeDb, QueryDb } from "@bjornpagen/grizzle-run"
+import {
+	Config,
+	Duration,
+	Effect,
+	Exit,
+	Layer,
+	Redacted,
+	Schema,
+	Stream,
+	String as Str
+} from "effect"
 
-/** What one call answered: the lease's wait and the call's end, or the failure that ended it. */
-export type Answered =
-	| { readonly tag: "Ran"; readonly leaseMillis: number }
-	| { readonly tag: "Failed"; readonly detail: string }
+/** The server slot a call held: the backend its session ran on (its process id), or none, when it leased none. */
+export const Slot = Schema.Union([
+	Schema.TaggedStruct("Backend", { pid: Schema.Int }),
+	Schema.TaggedStruct("NoSession", {})
+])
+export type Slot = typeof Slot.Type
 
-const variable = (name: string): string => {
-	const value = process.env[name]
-	if (value === undefined || value === "") {
-		throw new Error(`lease.instance: the environment names no ${name}`)
+/** What one call answered, each arm naming the instance, its login's role and the slot. */
+export const Answered = Schema.Union([
+	Schema.TaggedStruct("Ran", {
+		instance: Schema.Int,
+		role: Schema.String,
+		slot: Schema.TaggedStruct("Backend", { pid: Schema.Int }),
+		leaseMillis: Schema.Finite
+	}),
+	Schema.TaggedStruct("Failed", {
+		instance: Schema.Int,
+		role: Schema.String,
+		slot: Slot,
+		detail: Schema.String
+	})
+])
+export type Answered = typeof Answered.Type
+
+/** One answer as its JSON line. */
+export const AnsweredJson = Schema.fromJsonString(Answered)
+
+/** The slot as a failure states it. */
+export const slotText = (slot: Slot): string => {
+	switch (slot._tag) {
+		case "Backend":
+			return `backend pid ${String(slot.pid)}`
+		case "NoSession":
+			return "no session leased"
 	}
-	return value
 }
 
-const reach: ServerReach = {
-	tag: "Network",
-	host: "localhost",
-	port: Number(variable("LEASE_PORT")),
-	database: variable("LEASE_DATABASE"),
-	servername: "localhost",
-	ca: [variable("LEASE_CA")],
-	routing: { tag: "Direct" },
-	endpoint: { tag: "Server" }
+/** An answer as a failure states it: which instance, of which role, on which slot, and what happened. */
+export const answeredText = (a: Answered): string => {
+	switch (a._tag) {
+		case "Ran":
+			return `instance ${String(a.instance)} of role ${a.role} on ${slotText(a.slot)} leased in ${String(a.leaseMillis)} ms`
+		case "Failed":
+			return `instance ${String(a.instance)} of role ${a.role} on ${slotText(a.slot)} failed: ${a.detail}`
+	}
 }
 
-const role = variable("LEASE_ROLE")
-
-const layer = NodeDb.layer({
-	login: {
+/** The login the instance's layer serves: the case's role, its statements none (a call here runs utility SQL only). */
+const loginOf = (role: string) => {
+	const none = { name: "", text: "", advice: "", params: [], columns: [] }
+	return {
 		name: role,
 		bindingFormatVersion: 1,
 		fingerprint: "lease",
@@ -45,47 +81,47 @@ const layer = NodeDb.layer({
 		connections: 1,
 		loadConnections: 0,
 		slaMillis: 1,
-		fence: {
-			sqlstate: "GZ001",
-			constraint: "grizzle__fence",
-			diagnose: { name: "", text: "", advice: "", params: [], columns: [] }
-		},
+		fence: { sqlstate: "GZ001", constraint: "grizzle__fence", diagnose: none },
 		domains: [],
-		prologue: { name: "", text: "", advice: "", params: [], columns: [] },
-		cacheProbe: {
-			read: { name: "", text: "", advice: "", params: [], columns: [] },
-			bump: { name: "", text: "", advice: "", params: [], columns: [] }
-		},
-		handshake: { name: "", text: "", advice: "", params: [], columns: [] },
-		lease: { name: "", text: "", advice: "", params: [], columns: [] },
-		verifier: {
-			lockKey: "0",
-			record: { name: "", text: "", advice: "", params: [], columns: [] },
-			cases: []
-		},
+		prologue: none,
+		cacheProbe: { read: none, bump: none },
+		handshake: none,
+		lease: none,
+		verifier: { lockKey: "0", record: none, cases: [] },
 		roles: {}
-	},
-	reach,
-	credential: {
-		tag: "Password",
-		secret: () => Effect.succeed(Redacted.make(variable("LEASE_PASSWORD")))
-	},
-	host: { tag: "Freezable", waitUntil: () => undefined },
-	deploymentId: "lease"
-})
+	} as const
+}
 
 /** One call: lease a session within the deadline, hold it for `hold` in one transaction, give it back. */
-const call = (hold: number, deadline: number): Effect.Effect<Answered, never, QueryDb> =>
+const call = (
+	instance: number,
+	role: string,
+	hold: number,
+	deadline: number
+): Effect.Effect<Answered, never, QueryDb> =>
 	Effect.gen(function* () {
 		const session = yield* QueryDb
 		const started = performance.now()
-		const lease = yield* session.transport.acquire.pipe(
-			Effect.timeoutOrElse({
-				duration: Duration.millis(deadline),
-				orElse: () => Effect.fail("no session by the deadline")
-			})
+		const leased = yield* Effect.result(
+			session.transport.acquire.pipe(
+				Effect.timeoutOrElse({
+					duration: Duration.millis(deadline),
+					orElse: () => Effect.fail({ phase: "deadline", detail: `no session within ${String(deadline)} ms` })
+				})
+			)
 		)
+		if (leased._tag === "Failure") {
+			return {
+				_tag: "Failed",
+				instance,
+				role,
+				slot: { _tag: "NoSession" },
+				detail: `${leased.failure.phase}: ${leased.failure.detail}`
+			} satisfies Answered
+		}
+		const lease = leased.success
 		const leaseMillis = performance.now() - started
+		const slot = { _tag: "Backend", pid: lease.connection.key.pid } as const
 		const ran = yield* Effect.exit(
 			Effect.promise(() =>
 				Promise.all([
@@ -97,18 +133,50 @@ const call = (hold: number, deadline: number): Effect.Effect<Answered, never, Qu
 		)
 		yield* lease.release(Exit.isSuccess(ran) ? "clean" : "destroy")
 		return Exit.isSuccess(ran)
-			? ({ tag: "Ran", leaseMillis } satisfies Answered)
-			: ({ tag: "Failed", detail: "the call's transaction failed" } satisfies Answered)
-	}).pipe(
-		Effect.catch((cause) =>
-			Effect.succeed<Answered>({ tag: "Failed", detail: typeof cause === "string" ? cause : cause.detail })
-		)
-	)
+			? ({ _tag: "Ran", instance, role, slot, leaseMillis } satisfies Answered)
+			: ({ _tag: "Failed", instance, role, slot, detail: "the call's transaction failed" } satisfies Answered)
+	})
 
-const runtime = ManagedRuntime.make(layer)
-for await (const line of createInterface({ input: process.stdin })) {
-	const [hold = "0", deadline = "0"] = line.split(" ")
-	const answered = await runtime.runPromise(call(Number(hold), Number(deadline)))
-	process.stdout.write(`${JSON.stringify(answered)}\n`)
+/** The instance: its layer built once, then each call of its standard input answered in order on its output. */
+const instanceProgram = Effect.gen(function* () {
+	const instance = yield* Config.Int("LEASE_INSTANCE")
+	const role = yield* Config.String("LEASE_ROLE")
+	const password = yield* Config.String("LEASE_PASSWORD")
+	const port = yield* Config.Int("LEASE_PORT")
+	const database = yield* Config.String("LEASE_DATABASE")
+	const ca = yield* Config.String("LEASE_CA")
+	const services = yield* Layer.build(
+		NodeDb.layer({
+			login: loginOf(role),
+			reach: {
+				tag: "Network",
+				host: "localhost",
+				port,
+				database,
+				servername: "localhost",
+				ca: [ca],
+				routing: { tag: "Direct" },
+				endpoint: { tag: "Server" }
+			},
+			credential: { tag: "Password", secret: () => Effect.succeed(Redacted.make(password)) },
+			host: { tag: "Freezable", waitUntil: () => undefined },
+			deploymentId: `lease_${String(instance)}`
+		})
+	)
+	yield* Stream.fromAsyncIterable(createInterface({ input: process.stdin }), (cause) =>
+		String(cause)
+	).pipe(
+		Stream.runForEach((line) => {
+			const [hold = "0", deadline = "0"] = Str.split(line, " ")
+			return call(instance, role, Number(hold), Number(deadline)).pipe(
+				Effect.provideContext(services),
+				Effect.flatMap(Schema.encodeEffect(AnsweredJson)),
+				Effect.flatMap((text) => Effect.sync(() => process.stdout.write(`${text}\n`)))
+			)
+		})
+	)
+})
+
+if (import.meta.main) {
+	await instanceProgram.pipe(Effect.scoped, Effect.orDie, Effect.runPromise)
 }
-await runtime.dispose()
