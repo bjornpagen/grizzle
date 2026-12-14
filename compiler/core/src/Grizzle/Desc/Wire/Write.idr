@@ -38,43 +38,34 @@ setJson js = case ascendingFrom AtFirst js of
   True => JArray js
   False => JArray (map snd (sortSet compareCanonical (map (\j => (j, j)) js)))
 
-||| Each element beside its position, from `i`.
-indexed : Nat -> List a -> List (Nat, a)
-indexed _ [] = []
-indexed i (x :: xs) = (i, x) :: indexed (S i) xs
+||| Each element beside its position.
+public export
+positioned : Vect n a -> List (a, Fin n)
+positioned [] = []
+positioned (x :: xs) = (x, FZ) :: map (\p => (Builtin.fst p, FS (Builtin.snd p))) (positioned xs)
 
-||| A constant relation's heading in canonical order (a set: ascending by each attribute's canonical text, the first of
-||| equal attributes kept) and each built position's rank in it, Missing at a dropped duplicate. O(n log n).
-headingRanks : Vect n Json -> (List Json, Vect n (Lookup Nat))
-headingRanks hs =
-  let kept = sortSet compareCanonical (map (\(i, j) => (j, (i, j))) (indexed 0 (vectList hs)))
-      byBuilt = sortSet compareBuilt (map (\(r, k) => (fst (snd k), r)) (indexed 0 kept))
-  in (map (\k => snd (snd k)) kept, rankOf 0 byBuilt hs)
-  where
-    compareBuilt : Nat -> Nat -> Ordering
-    compareBuilt = compare
-    rankOf : Nat -> List (Nat, Nat) -> Vect m Json -> Vect m (Lookup Nat)
-    rankOf _ _ [] = []
-    rankOf i [] (_ :: xs) = Missing :: rankOf (S i) [] xs
-    rankOf i ps@((b, r) :: rest) (_ :: xs) = if b == i then Found r :: rankOf (S i) rest xs else Missing :: rankOf (S i) ps xs
+||| A constant relation's heading as written: as built when in its one order, else sorted (ascending by each attribute's
+||| canonical text, the first of equal attributes kept).
+public export
+valuesHeading : Vect n Json -> Json
+valuesHeading hs = case ascendingFrom AtFirst (vectList hs) of
+  True => JArray (vectList hs)
+  False => JArray (map Builtin.fst (sortSet compareCanonical (positioned hs)))
 
-||| A tuple's values in the heading's canonical order: each at its attribute's rank, a dropped duplicate's value dropped
-||| with it. O(n log n).
-alignedTuple : Vect n (Lookup Nat) -> Vect n Json -> Json
-alignedTuple ranks vs = JArray (map snd (sortSet compare (keep (vectList (zip ranks vs)))))
-  where
-    keep : List (Lookup Nat, Json) -> List (Nat, Json)
-    keep [] = []
-    keep ((Found r, v) :: rest) = (r, v) :: keep rest
-    keep ((Missing, _) :: rest) = keep rest
+||| A constant relation's tuples as written: each as built when its heading is in its one order, else each tuple's values
+||| taken at the kept attributes' positions, so every tuple is as long as the heading written. O(n^2) a tuple of n
+||| values (each value read at its position).
+public export
+valuesTuples : Vect n Json -> List (Vect n Json) -> Json
+valuesTuples hs ts = case ascendingFrom AtFirst (vectList hs) of
+  True => setJson (map (\t => JArray (vectList t)) ts)
+  False => setJson (map (\t => JArray (map (\i => index i t) (map Builtin.snd (sortSet compareCanonical (positioned hs))))) ts)
 
 ||| A constant relation's members from its heading's attributes and its tuples, each encoded as built and as long as
-||| the heading: every tuple's values move with their attributes.
+||| the heading.
 public export
 valuesMembers : Vect n Json -> List (Vect n Json) -> Vect 2 Json
-valuesMembers hs ts = case ascendingFrom AtFirst (vectList hs) of
-  True => [JArray (vectList hs), setJson (map (\t => JArray (vectList t)) ts)]
-  False => let (heading, ranks) = headingRanks hs in [JArray heading, setJson (map (alignedTuple ranks) ts)]
+valuesMembers hs ts = [valuesHeading hs, valuesTuples hs ts]
 
 mutual
   ||| The writer of the nodes outside every knot, given the knots' writer: it recurses on the spec, a knot reached only

@@ -5,6 +5,8 @@
 module Grizzle.Desc.Canonical
 
 import Data.List
+import Data.List.Elem
+
 import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -12,6 +14,7 @@ import Grizzle.Json
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Spec
 import Grizzle.Desc.Wire.Knot
+import Grizzle.Desc.Wire.Order
 import Grizzle.Desc.Wire.Read
 import Grizzle.Desc.Wire.Spec
 import Grizzle.Desc.Wire.Write
@@ -23,12 +26,23 @@ import Grizzle.Encoding.Sha256
 
 ||| The backend's primitives as the proofs rely on them: a String or an Integer equal by `==` is equal, and an Integer
 ||| that is not negative survives the round trip through Nat. Each holds of Chez Scheme's strings and exact integers.
+||| Acceptance relies on more of the same: `==` on a String is reflexive and symmetric, a Nat of the safe range is an
+||| integer of it at least 0 that comes back through Nat, two JSON values compare as their canonical texts do (a strict
+||| total order: Grizzle.Json.compareCanonical over canonicalChars, which no two values share), and a digest's hex
+||| digits read back as the digest (Encoding.Sha256's digestHex and digestOfHex, over Bits32's shifts and masks).
 public export
 record PrimLaws where
   constructor MkPrimLaws
   textEq : (a, b : String) -> (a == b) = True -> a = b
   natRoundTrip : (n : Integer) -> (n < 0) = False -> natToInteger (integerToNat n) = n
   integerEq : (a, b : Integer) -> (a == b) = True -> a = b
+  textRefl : (a : String) -> (a == a) = True
+  textSym : (a, b : String) -> (a == b) = (b == a)
+  natSafe : (n : Nat) -> isSafeNat n = True -> isSafeInteger (natToInteger n) = True
+  natNotNegative : (n : Nat) -> (natToInteger n < 0) = False
+  natBack : (n : Nat) -> integerToNat (natToInteger n) = n
+  canonicalOrder : OrderLaws Json Grizzle.Json.compareCanonical
+  digestRoundTrip : (d : Digest) -> digestOfHex (unpack (digestHex d)) = Found d
 
 Uninhabited (Bad p e = Got x) where
   uninhabited Refl impossible
@@ -852,3 +866,757 @@ canonical l (JBool _) i prf = void (refusedIsNot prf)
 export
 0 roundTrip : PrimLaws -> (j : Json) -> (i : CompileInput) -> decodeDesc j = Decoded i -> decodeDesc (encodeInputJson i) = Decoded i
 roundTrip l j i prf = rewrite canonical l j i prf in prf
+
+------------------------------------------------------------------------------------------------------------------------
+-- Acceptance: every value is written as a node the reader reads
+------------------------------------------------------------------------------------------------------------------------
+
+||| A reading that succeeded, with its value.
+public export
+0 IsGot : {0 a : Type} -> Reading a -> Type
+IsGot {a} r = (y : a ** r = Got y)
+
+0 natFromGot : (h : Here) -> (v : Nat) -> isSafeNat v = True -> IsGot (natFrom h v)
+natFromGot h v p with (checkBool (isSafeNat v))
+  natFromGot h v p | IsTrue q = (MkSafeNat v q ** Refl)
+  natFromGot h v p | IsFalse q = absurd (trans (sym p) q)
+
+||| A leaf's every value is written as a node its leaf reads.
+export
+0 acceptLeaf : PrimLaws -> (lf : Leaf a) -> (x : a) -> (h : Here) -> IsGot (decodeLeaf lf h (encodeLeaf lf x))
+acceptLeaf l LText s h = (s ** Refl)
+acceptLeaf l LName (MkName t p) h with (checkBool (isNameText t))
+  acceptLeaf l LName (MkName t p) h | IsTrue q = (MkName t q ** Refl)
+  acceptLeaf l LName (MkName t p) h | IsFalse q = absurd (trans (sym p) q)
+acceptLeaf l LSafeInt (MkSafeInt v p) h with (checkBool (isSafeInteger v))
+  acceptLeaf l LSafeInt (MkSafeInt v p) h | IsTrue q = (MkSafeInt v q ** Refl)
+  acceptLeaf l LSafeInt (MkSafeInt v p) h | IsFalse q = absurd (trans (sym p) q)
+acceptLeaf l LPositive (MkPositiveInt v p) h with (checkBool (isPositiveSafe v))
+  acceptLeaf l LPositive (MkPositiveInt v p) h | IsTrue q = (MkPositiveInt v q ** Refl)
+  acceptLeaf l LPositive (MkPositiveInt v p) h | IsFalse q = absurd (trans (sym p) q)
+acceptLeaf l LSafeNat (MkSafeNat v p) h =
+  rewrite l.natSafe v p in rewrite l.natNotNegative v in rewrite l.natBack v in natFromGot h v p
+acceptLeaf l LBool b h = (b ** Refl)
+acceptLeaf l (LWord w) x h = rewrite w.roundTrip x in (x ** Refl)
+acceptLeaf l LIntegerText (MkIntegerText t p) h with (checkBool (isIntegerText t))
+  acceptLeaf l LIntegerText (MkIntegerText t p) h | IsTrue q = (MkIntegerText t q ** Refl)
+  acceptLeaf l LIntegerText (MkIntegerText t p) h | IsFalse q = absurd (trans (sym p) q)
+acceptLeaf l LDecimalText (MkDecimalText t p) h with (checkBool (isDecimalText t))
+  acceptLeaf l LDecimalText (MkDecimalText t p) h | IsTrue q = (MkDecimalText t q ** Refl)
+  acceptLeaf l LDecimalText (MkDecimalText t p) h | IsFalse q = absurd (trans (sym p) q)
+acceptLeaf l LProjectPath (MkProjectPath t p) h with (checkBool (isProjectPath t))
+  acceptLeaf l LProjectPath (MkProjectPath t p) h | IsTrue q = (MkProjectPath t q ** Refl)
+  acceptLeaf l LProjectPath (MkProjectPath t p) h | IsFalse q = absurd (trans (sym p) q)
+acceptLeaf l LDigest d h = rewrite l.digestRoundTrip d in rewrite l.textRefl (digestHex d) in (d ** Refl)
+acceptLeaf l LPatternFlags (MkPatternFlags False) h = (MkPatternFlags False ** Refl)
+acceptLeaf l LPatternFlags (MkPatternFlags True) h = (MkPatternFlags True ** Refl)
+
+||| The reader of a spec, its knots read through their shapes.
+public export
+readIn : Spec v a -> Here -> Json -> Reading a
+readIn = decode KnotArms Grizzle.Desc.Spec.knotShape
+
+||| Every element of a list satisfies `p`.
+public export
+data Every : (0 p : a -> Type) -> List a -> Type where
+  ENil : Every p []
+  ECons : {0 xs : List a} -> p x -> Every p xs -> Every p (x :: xs)
+
+||| A reading that succeeded with a value satisfying `p`.
+public export
+0 GotP : {0 a : Type} -> (a -> Type) -> Reading a -> Type
+GotP p r = (y : a ** (r = Got y, p y))
+
+||| A node every path reads under a spec, to a value satisfying `p`.
+public export
+0 AcceptsP : {0 a : Type} -> Spec v a -> (a -> Type) -> Json -> Type
+AcceptsP s p j = (h : Here) -> GotP p (readIn s h j)
+
+||| A node every path reads under a spec.
+public export
+0 Accepts : {0 a : Type} -> Spec v a -> Json -> Type
+Accepts s j = (h : Here) -> IsGot (readIn s h j)
+
+||| Every value satisfies the trivial predicate: acceptance is acceptance of `()`.
+0 plain : {s : Spec v a} -> Accepts s j -> AcceptsP s (\_ => ()) j
+plain f h = let r = f h in (r.fst ** (r.snd, ()))
+
+||| Nodes each read under a spec, to values satisfying `p`.
+public export
+data AllAccept : {a : Type} -> Spec v a -> (a -> Type) -> List Json -> Type where
+  AccNil : AllAccept s p []
+  AccCons : AcceptsP s p j -> AllAccept s p js -> AllAccept s p (j :: js)
+
+0 acceptAt : AllAccept s p js -> Elem j js -> AcceptsP s p j
+acceptAt (AccCons acc _) Here = acc
+acceptAt (AccCons _ rest) (There e) = acceptAt rest e
+
+||| A sequence of nodes each read is read, each value satisfying `p`.
+0 seqAccept : (s : Spec v a) -> (js : List Json) -> AllAccept s p js -> (h : Here) -> (i : Nat)
+           -> GotP (Every p) (decodeSeq KnotArms Grizzle.Desc.Spec.knotShape s h i js)
+seqAccept s [] AccNil h i = ([] ** (Refl, ENil))
+seqAccept s (j :: js) (AccCons acc rest) h i =
+  let r = acc (AtIndex i :: h)
+      q = seqAccept s js rest h (S i) in
+  (r.fst :: q.fst ** (rewrite Builtin.fst r.snd in rewrite Builtin.fst q.snd in Refl, ECons (Builtin.snd r.snd) (Builtin.snd q.snd)))
+
+||| A sequence read holds as many values as nodes.
+0 seqLength : (s : Spec v a) -> (h : Here) -> (i : Nat) -> (js : List Json) -> (ys : List a)
+           -> decodeSeq KnotArms Grizzle.Desc.Spec.knotShape s h i js = Got ys -> length ys = length js
+seqLength s h i [] [] Refl = Refl
+seqLength s h i (j :: js) ys prf =
+  let MkBoundGot y got rest = bindGot (decode KnotArms Grizzle.Desc.Spec.knotShape s (AtIndex i :: h) j) (\y => mapR (y ::) (decodeSeq KnotArms Grizzle.Desc.Spec.knotShape s h (S i) js)) prf
+      (ys' ** (seqGot, same)) = mapGot (decodeSeq KnotArms Grizzle.Desc.Spec.knotShape s h (S i) js) (y ::) rest in
+  rewrite sym same in cong S (seqLength s h (S i) js ys' seqGot)
+
+0 stepOk : (prev : SetPlace) -> (j : Json) -> (js : List Json) -> ascendingFrom prev (j :: js) = True -> (h : Here)
+        -> (setStep prev h j = Got (), ascendingFrom (AfterNode j) js = True)
+stepOk AtFirst j js asc h = (Refl, asc)
+stepOk (AfterNode p) j js asc h with (compareCanonical p j)
+  stepOk (AfterNode p) j js asc h | LT = (Refl, asc)
+  stepOk (AfterNode p) j js asc h | EQ = absurd asc
+  stepOk (AfterNode p) j js asc h | GT = absurd asc
+
+||| Nodes in their one order, each read, are read as a set, each value satisfying `p`.
+0 setAccept : (s : Spec v a) -> (prev : SetPlace) -> (js : List Json) -> ascendingFrom prev js = True -> AllAccept s p js
+           -> (h : Here) -> (i : Nat) -> GotP (Every p) (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h i prev js)
+setAccept s prev [] _ AccNil h i = ([] ** (Refl, ENil))
+setAccept s prev (j :: js) asc (AccCons acc rest) h i =
+  let st = stepOk prev j js asc (AtIndex i :: h)
+      r = acc (AtIndex i :: h)
+      q = setAccept s (AfterNode j) js (Builtin.snd st) rest h (S i) in
+  (r.fst :: q.fst ** (rewrite Builtin.fst st in rewrite Builtin.fst r.snd in rewrite Builtin.fst q.snd in Refl, ECons (Builtin.snd r.snd) (Builtin.snd q.snd)))
+
+-- The set sort's output holds only its input's elements ----------------------------------------------------------------
+
+mutual
+  0 mergeElem : (cmp : k -> k -> Ordering) -> (xs, ys : List (k, v)) -> Elem p (merge cmp xs ys) -> Either (Elem p xs) (Elem p ys)
+  mergeElem cmp [] ys e = Right e
+  mergeElem cmp (x :: xs) ys e = mergeHeadElem cmp x xs ys e
+
+  0 mergeHeadElem : (cmp : k -> k -> Ordering) -> (x : (k, v)) -> (xs, ys : List (k, v)) -> Elem p (mergeHead cmp x xs ys)
+                 -> Either (Elem p (x :: xs)) (Elem p ys)
+  mergeHeadElem cmp x xs [] e = Left e
+  mergeHeadElem cmp x xs (y :: ys) e = mergeOnElem cmp (cmp (Builtin.fst x) (Builtin.fst y)) x xs y ys e
+
+  0 mergeOnElem : (cmp : k -> k -> Ordering) -> (o : Ordering) -> (x : (k, v)) -> (xs : List (k, v)) -> (y : (k, v)) -> (ys : List (k, v))
+               -> Elem p (mergeOn cmp o x xs y ys) -> Either (Elem p (x :: xs)) (Elem p (y :: ys))
+  mergeOnElem cmp LT x xs y ys Here = Left Here
+  mergeOnElem cmp LT x xs y ys (There e) = case mergeElem cmp xs (y :: ys) e of
+    Left e' => Left (There e')
+    Right e' => Right e'
+  mergeOnElem cmp EQ x xs y ys Here = Left Here
+  mergeOnElem cmp EQ x xs y ys (There e) = case mergeElem cmp xs ys e of
+    Left e' => Left (There e')
+    Right e' => Right (There e')
+  mergeOnElem cmp GT x xs y ys Here = Right Here
+  mergeOnElem cmp GT x xs y ys (There e) = case mergeHeadElem cmp x xs ys e of
+    Left e' => Left e'
+    Right e' => Right (There e')
+
+||| An element in a run of a binary counter.
+public export
+data InDigits : (k, v) -> List (Digit k v) -> Type where
+  InRun : Elem p r -> InDigits p (Run r :: ds)
+  InLater : InDigits p ds -> InDigits p (d :: ds)
+
+Uninhabited (InDigits p []) where
+  uninhabited (InRun _) impossible
+  uninhabited (InLater _) impossible
+
+0 carryElem : (cmp : k -> k -> Ordering) -> (r : List (k, v)) -> (ds : List (Digit k v)) -> InDigits p (carry cmp r ds)
+           -> Either (Elem p r) (InDigits p ds)
+carryElem cmp r [] (InRun e) = Left e
+carryElem cmp r [] (InLater x) = absurd x
+carryElem cmp r (Empty :: ds) (InRun e) = Left e
+carryElem cmp r (Empty :: ds) (InLater x) = Right (InLater x)
+carryElem cmp r (Run o :: ds) (InLater x) = case carryElem cmp (merge cmp o r) ds x of
+  Left e => case mergeElem cmp o r e of
+    Left e' => Right (InRun e')
+    Right e' => Left e'
+  Right d => Right (InLater d)
+
+0 collapseElem : (cmp : k -> k -> Ordering) -> (ds : List (Digit k v)) -> (acc : List (k, v)) -> Elem p (collapse cmp ds acc)
+              -> Either (InDigits p ds) (Elem p acc)
+collapseElem cmp [] acc e = Right e
+collapseElem cmp (Empty :: ds) acc e = case collapseElem cmp ds acc e of
+  Left d => Left (InLater d)
+  Right a => Right a
+collapseElem cmp (Run r :: ds) acc e = case collapseElem cmp ds (merge cmp r acc) e of
+  Left d => Left (InLater d)
+  Right m => case mergeElem cmp r acc m of
+    Left e' => Left (InRun e')
+    Right a => Right a
+
+0 sortFromElem : (cmp : k -> k -> Ordering) -> (ys : List (k, v)) -> (ds : List (Digit k v)) -> Elem p (sortFrom cmp ys ds)
+              -> Either (Elem p ys) (InDigits p ds)
+sortFromElem cmp [] ds e = case collapseElem cmp ds [] e of
+  Left d => Right d
+  Right a => absurd a
+sortFromElem cmp (y :: ys) ds e = case sortFromElem cmp ys (carry cmp [y] ds) e of
+  Left e' => Left (There e')
+  Right d => case carryElem cmp [y] ds d of
+    Left Here => Left Here
+    Left (There x) => absurd x
+    Right d' => Right d'
+
+||| Every element of a set's sorted output is an element of its input.
+0 sortSetElem : (cmp : k -> k -> Ordering) -> (xs : List (k, v)) -> Elem p (sortSet cmp xs) -> Elem p xs
+sortSetElem cmp xs e = case sortFromElem cmp xs [] e of
+  Left e' => e'
+  Right d => absurd d
+
+0 dupElem : (js : List Json) -> Elem p (map (\j => (j, j)) js) -> (Builtin.fst p = Builtin.snd p, Elem (Builtin.snd p) js)
+dupElem [] e = absurd e
+dupElem (j :: js) Here = (Refl, Here)
+dupElem (j :: js) (There e) = let r = dupElem js e in (Builtin.fst r, There (Builtin.snd r))
+
+0 sortedAccept : (out : List (Json, k)) -> ((q : (Json, k)) -> Elem q out -> Elem (Builtin.fst q) js)
+              -> AllAccept s p js -> AllAccept s p (map Builtin.fst out)
+sortedAccept [] f all = AccNil
+sortedAccept (q :: qs) f all = AccCons (acceptAt all (f q Here)) (sortedAccept qs (\r, e => f r (There e)) all)
+
+0 stepAsc : (a, b : Json) -> (bs : List Json) -> compareCanonical a b = LT -> ascendingFrom (AfterNode b) bs = True
+         -> ascendingFrom (AfterNode a) (b :: bs) = True
+stepAsc a b bs c rest with (compareCanonical a b)
+  stepAsc a b bs c rest | LT = rest
+  stepAsc a b bs c rest | EQ = case c of Refl impossible
+  stepAsc a b bs c rest | GT = case c of Refl impossible
+
+0 ascendsFrom : (x : (Json, k)) -> (ps : List (Json, k)) -> Ascending Grizzle.Json.compareCanonical (x :: ps)
+             -> ascendingFrom (AfterNode (Builtin.fst x)) (map Builtin.fst ps) = True
+ascendsFrom x [] _ = Refl
+ascendsFrom x (y :: ys) (AscCons c rest) = stepAsc (Builtin.fst x) (Builtin.fst y) (map Builtin.fst ys) c (ascendsFrom y ys rest)
+
+||| A sorted set's keys, in their one order.
+0 sortedAscends : (out : List (Json, k)) -> Ascending Grizzle.Json.compareCanonical out -> ascendingFrom AtFirst (map Builtin.fst out) = True
+sortedAscends [] _ = Refl
+sortedAscends (x :: xs) a = ascendsFrom x xs a
+
+||| A set's sorted output as its elements: each pair's key is its element.
+0 dupKeys : (js : List Json) -> map Builtin.snd (sortSet Grizzle.Json.compareCanonical (map (\j => (j, j)) js))
+                              = map Builtin.fst (sortSet Grizzle.Json.compareCanonical (map (\j => (j, j)) js))
+dupKeys js = sameKeys (sortSet compareCanonical (map (\j => (j, j)) js)) (\q, e => Builtin.fst (dupElem js (sortSetElem compareCanonical _ e)))
+  where
+    sameKeys : (ps : List (Json, Json)) -> ((q : (Json, Json)) -> Elem q ps -> Builtin.fst q = Builtin.snd q) -> map Builtin.snd ps = map Builtin.fst ps
+    sameKeys [] _ = Refl
+    sameKeys (q :: qs) eqs = cong2 (::) (sym (eqs q Here)) (sameKeys qs (\r, e => eqs r (There e)))
+
+||| Nodes each read are read as a set, written by setJson (as they stand, or sorted), each value satisfying `p`.
+export
+0 setJsonAccept : PrimLaws -> (s : Spec v a) -> (js : List Json) -> AllAccept s p js -> (h : Here)
+               -> GotP (Every p) (readIn (SList Set s) h (setJson js))
+setJsonAccept l s js all h with (ascendingFrom AtFirst js) proof asc
+  setJsonAccept l s js all h | True = setAccept s AtFirst js asc all h 0
+  setJsonAccept l s js all h | False =
+    rewrite dupKeys js in
+    setAccept s AtFirst (map Builtin.fst (sortSet compareCanonical (map (\j => (j, j)) js)))
+      (sortedAscends _ (sortSetAscending l.canonicalOrder (map (\j => (j, j)) js)))
+      (sortedAccept _ (\q, e => rewrite Builtin.fst (dupElem js (sortSetElem compareCanonical _ e)) in Builtin.snd (dupElem js (sortSetElem compareCanonical _ e))) all) h 0
+
+-- Non-empty lists ------------------------------------------------------------------------------------------------------
+
+||| A list holding at least one element.
+public export
+data Inhabited : List a -> Type where
+  IsCons : Inhabited (x :: xs)
+
+0 mergeInhabited : (cmp : k -> k -> Ordering) -> (xs, ys : List (k, v)) -> Either (Inhabited xs) (Inhabited ys)
+                -> Inhabited (merge cmp xs ys)
+mergeInhabited cmp [] ys (Right i) = i
+mergeInhabited cmp [] ys (Left IsCons) impossible
+mergeInhabited cmp (x :: xs) [] _ = IsCons
+mergeInhabited cmp (x :: xs) (y :: ys) _ with (cmp (Builtin.fst x) (Builtin.fst y))
+  mergeInhabited cmp (x :: xs) (y :: ys) _ | LT = IsCons
+  mergeInhabited cmp (x :: xs) (y :: ys) _ | EQ = IsCons
+  mergeInhabited cmp (x :: xs) (y :: ys) _ | GT = IsCons
+
+||| A binary counter holding an inhabited run.
+public export
+data HasRun : List (Digit k v) -> Type where
+  RunHere : Inhabited r -> HasRun (Run r :: ds)
+  RunLater : HasRun ds -> HasRun (d :: ds)
+
+0 carryRun : (cmp : k -> k -> Ordering) -> (r : List (k, v)) -> (ds : List (Digit k v)) -> Inhabited r -> HasRun (carry cmp r ds)
+carryRun cmp r [] i = RunHere i
+carryRun cmp r (Empty :: ds) i = RunHere i
+carryRun cmp r (Run o :: ds) i = RunLater (carryRun cmp (merge cmp o r) ds (mergeInhabited cmp o r (Right i)))
+
+0 collapseKeeps : (cmp : k -> k -> Ordering) -> (ds : List (Digit k v)) -> (acc : List (k, v)) -> Inhabited acc
+               -> Inhabited (collapse cmp ds acc)
+collapseKeeps cmp [] acc i = i
+collapseKeeps cmp (Empty :: ds) acc i = collapseKeeps cmp ds acc i
+collapseKeeps cmp (Run r :: ds) acc i = collapseKeeps cmp ds (merge cmp r acc) (mergeInhabited cmp r acc (Right i))
+
+0 collapseRun : (cmp : k -> k -> Ordering) -> (ds : List (Digit k v)) -> (acc : List (k, v)) -> HasRun ds
+             -> Inhabited (collapse cmp ds acc)
+collapseRun cmp (Run r :: ds) acc (RunHere i) = collapseKeeps cmp ds (merge cmp r acc) (mergeInhabited cmp r acc (Left i))
+collapseRun cmp (Empty :: ds) acc (RunLater h) = collapseRun cmp ds acc h
+collapseRun cmp (Run r :: ds) acc (RunLater h) = collapseRun cmp ds (merge cmp r acc) h
+
+0 sortFromInhabited : (cmp : k -> k -> Ordering) -> (ys : List (k, v)) -> (ds : List (Digit k v))
+                   -> Either (Inhabited ys) (HasRun ds) -> Inhabited (sortFrom cmp ys ds)
+sortFromInhabited cmp [] ds (Right h) = collapseRun cmp ds [] h
+sortFromInhabited cmp [] ds (Left IsCons) impossible
+sortFromInhabited cmp (y :: ys) ds _ = sortFromInhabited cmp ys (carry cmp [y] ds) (Right (carryRun cmp [y] ds IsCons))
+
+||| A set's sorted output of an inhabited input is inhabited.
+0 sortSetInhabited : (cmp : k -> k -> Ordering) -> (xs : List (k, v)) -> Inhabited xs -> Inhabited (sortSet cmp xs)
+sortSetInhabited cmp xs i = sortFromInhabited cmp xs [] (Left i)
+
+0 mapInhabited : (f : a -> b) -> (xs : List a) -> Inhabited xs -> Inhabited (map f xs)
+mapInhabited f (x :: _) IsCons = IsCons
+
+||| Nodes in their one order, at least one, each read, are read as a NonEmpty set.
+0 set1From : (s : Spec v a) -> (xs : List Json) -> Inhabited xs -> ascendingFrom AtFirst xs = True -> AllAccept s p xs -> (h : Here)
+          -> GotP (\ne => Every p (neToList ne)) (decodeList1 KnotArms Grizzle.Desc.Spec.knotShape Set s h xs)
+set1From s (x :: rest) IsCons asc (AccCons acc restAll) h =
+  let r = acc (AtIndex 0 :: h)
+      q = setAccept s (AfterNode x) rest asc restAll h 1 in
+  (MkNonEmpty r.fst q.fst ** (rewrite Builtin.fst r.snd in rewrite Builtin.fst q.snd in Refl, ECons (Builtin.snd r.snd) (Builtin.snd q.snd)))
+
+||| Nodes, at least one, each read, are read as a NonEmpty set, written by setJson.
+export
+0 setJson1Accept : PrimLaws -> (s : Spec v a) -> (js : List Json) -> Inhabited js -> AllAccept s p js -> (h : Here)
+                -> GotP (\ne => Every p (neToList ne)) (readIn (SList1 Set s) h (setJson js))
+setJson1Accept l s js inh all h with (ascendingFrom AtFirst js) proof asc
+  setJson1Accept l s js inh all h | True = set1From s js inh asc all h
+  setJson1Accept l s js inh all h | False =
+    rewrite dupKeys js in
+    set1From s (map Builtin.fst (sortSet compareCanonical (map (\j => (j, j)) js)))
+      (mapInhabited Builtin.fst _ (sortSetInhabited compareCanonical _ (mapInhabited (\j => (j, j)) js inh)))
+      (sortedAscends _ (sortSetAscending l.canonicalOrder (map (\j => (j, j)) js)))
+      (sortedAccept _ (\q, e => rewrite Builtin.fst (dupElem js (sortSetElem compareCanonical _ e)) in Builtin.snd (dupElem js (sortSetElem compareCanonical _ e))) all) h
+
+||| Nodes, at least one, each read, are read as a NonEmpty sequence.
+0 seq1Accept : (s : Spec v a) -> (j : Json) -> (js : List Json) -> AllAccept s p (j :: js) -> (h : Here)
+            -> GotP (\ne => Every p (neToList ne)) (decodeList1 KnotArms Grizzle.Desc.Spec.knotShape Sequence s h (j :: js))
+seq1Accept s j js (AccCons acc rest) h =
+  let r = acc (AtIndex 0 :: h)
+      q = seqAccept s js rest h 1 in
+  (MkNonEmpty r.fst q.fst ** (rewrite Builtin.fst r.snd in rewrite Builtin.fst q.snd in Refl, ECons (Builtin.snd r.snd) (Builtin.snd q.snd)))
+
+-- Lengths ----------------------------------------------------------------------------------------------------------------
+
+0 vectListLength : (v : Vect n a) -> length (vectList v) = n
+vectListLength [] = Refl
+vectListLength (x :: xs) = cong S (vectListLength xs)
+
+0 mapLength : (f : a -> b) -> (xs : List a) -> length (map f xs) = length xs
+mapLength f [] = Refl
+mapLength f (x :: xs) = cong S (mapLength f xs)
+
+0 listLenLength : (xs : List a) -> listLen xs = length xs
+listLenLength [] = Refl
+listLenLength (x :: xs) = cong S (listLenLength xs)
+
+0 vectCons : (v : Vect (S m) a) -> Inhabited (vectList v)
+vectCons (x :: xs) = IsCons
+
+||| A set read holds as many values as nodes.
+0 setLength : (s : Spec v a) -> (h : Here) -> (i : Nat) -> (prev : SetPlace) -> (js : List Json) -> (ys : List a)
+           -> decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h i prev js = Got ys -> length ys = length js
+setLength s h i prev [] [] Refl = Refl
+setLength s h i prev (j :: js) ys prf =
+  let MkBoundGot () _ afterStep =
+        bindGot (setStep prev (AtIndex i :: h) j)
+                (\_ => bindR (decode KnotArms Grizzle.Desc.Spec.knotShape s (AtIndex i :: h) j) (\y => mapR (y ::) (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h (S i) (AfterNode j) js))) prf
+      MkBoundGot y _ rest = bindGot (decode KnotArms Grizzle.Desc.Spec.knotShape s (AtIndex i :: h) j) (\y => mapR (y ::) (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h (S i) (AfterNode j) js)) afterStep
+      (ys' ** (setGot, same)) = mapGot (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h (S i) (AfterNode j) js) (y ::) rest in
+  rewrite sym same in cong S (setLength s h (S i) (AfterNode j) js ys' setGot)
+
+||| A NonEmpty set read holds as many values as nodes.
+0 list1SetLength : (s : Spec v a) -> (h : Here) -> (js : List Json) -> (ne : Base.Prelude.NonEmpty a)
+                -> decodeList1 KnotArms Grizzle.Desc.Spec.knotShape Set s h js = Got ne -> neLength ne = length js
+list1SetLength s h [] ne prf = absurd prf
+list1SetLength s h (j :: js) ne prf =
+  let MkBoundGot y _ rest = bindGot (decode KnotArms Grizzle.Desc.Spec.knotShape s (AtIndex 0 :: h) j) (\y => mapR (MkNonEmpty y) (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h 1 (AfterNode j) js)) prf
+      (ys ** (setGot, same)) = mapGot (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h 1 (AfterNode j) js) (MkNonEmpty y) rest in
+  rewrite sym same in cong S (trans (listLenLength ys) (setLength s h 1 (AfterNode j) js ys setGot))
+
+0 exactVectFound : (n : Nat) -> (t : List a) -> length t = n -> (v : Vect n a ** exactVect n t = Found v)
+exactVectFound Z [] Refl = ([] ** Refl)
+exactVectFound (S n) (x :: xs) prf = let r = exactVectFound n xs (cong pred prf) in (x :: r.fst ** rewrite r.snd in Refl)
+exactVectFound Z (_ :: _) prf = absurd prf
+exactVectFound (S _) [] prf = absurd prf
+
+||| Tuples each as long as their heading are aligned.
+0 alignedGot : (h : Here) -> (n : Nat) -> (i : Nat) -> (ts : List (List ValueDesc)) -> Every (\y => length y = n) ts
+            -> IsGot (aligned h n i ts)
+alignedGot h n i [] ENil = ([] ** Refl)
+alignedGot h n i (t :: ts) (ECons len rest) =
+  let v = exactVectFound n t len
+      q = alignedGot h n (S i) ts rest in
+  (v.fst :: q.fst ** rewrite v.snd in rewrite q.snd in Refl)
+
+-- Membership ---------------------------------------------------------------------------------------------------------------
+
+0 indexElem : (i : Fin n) -> (t : Vect n a) -> Elem (index i t) (vectList t)
+indexElem FZ (x :: xs) = Here
+indexElem (FS i) (x :: xs) = There (indexElem i xs)
+
+0 mapIndexElem : (t : Vect n a) -> (is : List (Fin n)) -> Elem y (map (\i => index i t) is) -> Elem y (vectList t)
+mapIndexElem t [] e = absurd e
+mapIndexElem t (i :: is) Here = indexElem i t
+mapIndexElem t (i :: is) (There e) = mapIndexElem t is e
+
+0 shiftedElem : (ps : List (a, Fin n)) -> Elem q (map (\p => (Builtin.fst p, FS (Builtin.snd p))) ps)
+             -> (q' : (a, Fin n) ** (Elem q' ps, Builtin.fst q = Builtin.fst q'))
+shiftedElem [] e = absurd e
+shiftedElem (p :: ps) Here = (p ** (Here, Refl))
+shiftedElem (p :: ps) (There e) = let r = shiftedElem ps e in (r.fst ** (There (Builtin.fst r.snd), Builtin.snd r.snd))
+
+0 positionedElem : (hs : Vect n a) -> Elem q (positioned hs) -> Elem (Builtin.fst q) (vectList hs)
+positionedElem [] e = absurd e
+positionedElem (x :: xs) Here = Here
+positionedElem (x :: xs) (There e) =
+  let r = shiftedElem (positioned xs) e in rewrite Builtin.snd r.snd in There (positionedElem xs (Builtin.fst r.snd))
+
+0 positionedCons : (hs : Vect (S m) a) -> Inhabited (positioned hs)
+positionedCons (x :: xs) = IsCons
+
+0 subAccept : (ys : List Json) -> ((y : Json) -> Elem y ys -> Elem y xs) -> AllAccept s p xs -> AllAccept s p ys
+subAccept [] _ _ = AccNil
+subAccept (y :: ys) f all = AccCons (acceptAt all (f y Here)) (subAccept ys (\z, e => f z (There e)) all)
+
+
+0 bindGotEq : (r : Reading a) -> r = Got x -> (f : a -> Reading b) -> bindR r f = f x
+bindGotEq _ Refl f = Refl
+
+0 mapGotEq : (r : Reading a) -> r = Got x -> (f : a -> b) -> mapR f r = Got (f x)
+mapGotEq _ Refl f = Refl
+
+||| A constant relation's members read: its heading read, its `kind` its tag, its tuples read and aligned.
+0 valuesGot : PrimLaws -> (h : Here) -> (tag : String) -> (hj, tj : Json) -> (hd : Base.Prelude.NonEmpty AttributeDesc)
+           -> (tsv : List (List ValueDesc)) -> (vs : List (Vect (neLength hd) ValueDesc))
+           -> decode KnotArms Grizzle.Desc.Spec.knotShape {v = Inner} (SList1 Set (SKnot KAttribute)) (AtKey "heading" :: h) hj = Got hd
+           -> decode KnotArms Grizzle.Desc.Spec.knotShape {v = Inner} (SList Set (SList Sequence (SKnot KValue))) (AtKey "tuples" :: h) tj = Got tsv
+           -> aligned h (neLength hd) 0 tsv = Got vs
+           -> decodeFields KnotArms Grizzle.Desc.Spec.knotShape FValues h tag [("heading", hj), ("kind", JString tag), ("tuples", tj)] = Got [(hd ** vs)]
+valuesGot l h tag hj tj hd tsv vs p q r with (decode KnotArms Grizzle.Desc.Spec.knotShape {v = Inner} (SList1 Set (SKnot KAttribute)) (AtKey "heading" :: h) hj) proof ep
+  valuesGot l h tag hj tj hd tsv vs p q r | Got hd' with (gotInjective p)
+    valuesGot l h tag hj tj hd tsv vs p q r | Got hd | Refl with (tag == tag) proof et
+      valuesGot l h tag hj tj hd tsv vs p q r | Got hd | Refl | True with (decode KnotArms Grizzle.Desc.Spec.knotShape {v = Inner} (SList Set (SList Sequence (SKnot KValue))) (AtKey "tuples" :: h) tj) proof eq
+        valuesGot l h tag hj tj hd tsv vs p q r | Got hd | Refl | True | Got tsv' with (gotInjective q)
+          valuesGot l h tag hj tj hd tsv vs p q r | Got hd | Refl | True | Got tsv | Refl with (aligned h (neLength hd) 0 tsv) proof ea
+            valuesGot l h tag hj tj hd tsv vs p q r | Got hd | Refl | True | Got tsv | Refl | Got vs' with (gotInjective r)
+              valuesGot l h tag hj tj hd tsv vs p q r | Got hd | Refl | True | Got tsv | Refl | Got vs | Refl = Refl
+            valuesGot l h tag hj tj hd tsv vs p q r | Got hd | Refl | True | Got tsv | Refl | Bad _ _ = absurd r
+        valuesGot l h tag hj tj hd tsv vs p q r | Got hd | Refl | True | Bad _ _ = absurd q
+      valuesGot l h tag hj tj hd tsv vs p q r | Got hd | Refl | False = absurd (trans (sym et) (l.textRefl tag))
+  valuesGot l h tag hj tj hd tsv vs p q r | Bad _ _ = absurd p
+
+-- A constant relation's members ------------------------------------------------------------------------------------------
+
+||| A tuple's values each read are read as a sequence as long as they are.
+0 rowAccept : (vs : List Json) -> AllAccept (SKnot {v = Inner} KValue) (\_ => ()) vs
+           -> AcceptsP (SList {v = Inner} Sequence (SKnot KValue)) (\y => length y = length vs) (JArray vs)
+rowAccept vs all h =
+  let r = seqAccept (SKnot {v = Inner} KValue) vs all h 0 in
+  (r.fst ** (Builtin.fst r.snd, seqLength (SKnot {v = Inner} KValue) h 0 vs r.fst (Builtin.fst r.snd)))
+
+0 rowsAsBuilt : (rows : List (Vect n Json)) -> Every (\t => AllAccept (SKnot {v = Inner} KValue) (\_ => ()) (vectList t)) rows
+             -> AllAccept (SList {v = Inner} Sequence (SKnot KValue)) (\y => length y = n) (map (\t => JArray (vectList t)) rows)
+rowsAsBuilt [] ENil = AccNil
+rowsAsBuilt (t :: ts) (ECons acc rest) =
+  AccCons (\h => let r = rowAccept (vectList t) acc h in (r.fst ** (Builtin.fst r.snd, trans (Builtin.snd r.snd) (vectListLength t))))
+          (rowsAsBuilt ts rest)
+
+0 rowsAtKept : (idxs : List (Fin n)) -> (rows : List (Vect n Json)) -> Every (\t => AllAccept (SKnot {v = Inner} KValue) (\_ => ()) (vectList t)) rows
+            -> AllAccept (SList {v = Inner} Sequence (SKnot KValue)) (\y => length y = length idxs) (map (\t => JArray (map (\i => index i t) idxs)) rows)
+rowsAtKept idxs [] ENil = AccNil
+rowsAtKept idxs (t :: ts) (ECons acc rest) =
+  AccCons (\h => let r = rowAccept (map (\i => index i t) idxs) (subAccept _ (\y, e => mapIndexElem t idxs e) acc) h in
+                 (r.fst ** (Builtin.fst r.snd, trans (Builtin.snd r.snd) (mapLength (\i => index i t) idxs))))
+          (rowsAtKept idxs ts rest)
+
+0 valuesBranch : PrimLaws -> (tag : String) -> (hs : Vect (S m) Json) -> (rows : List (Vect (S m) Json))
+              -> AllAccept (SKnot {v = Inner} KAttribute) (\_ => ()) (vectList hs) -> Every (\t => AllAccept (SKnot {v = Inner} KValue) (\_ => ()) (vectList t)) rows
+              -> (h : Here) -> (b : Bool) -> ascendingFrom AtFirst (vectList hs) = b
+              -> IsGot (decodeFields KnotArms Grizzle.Desc.Spec.knotShape FValues h tag (membersOf FValues tag (valuesMembers hs rows)))
+valuesBranch l tag hs rows hacc racc h True asc =
+  let hd = set1From (SKnot {v = Inner} KAttribute) (vectList hs) (vectCons hs) asc hacc (AtKey "heading" :: h)
+      hdLen = list1SetLength (SKnot {v = Inner} KAttribute) (AtKey "heading" :: h) (vectList hs) hd.fst (Builtin.fst hd.snd)
+      ts = setJsonAccept l (SList {v = Inner} Sequence (SKnot KValue)) (map (\t => JArray (vectList t)) rows) (rowsAsBuilt rows racc) (AtKey "tuples" :: h)
+      al = alignedGot h (neLength hd.fst) 0 ts.fst (rewrite hdLen in rewrite vectListLength hs in Builtin.snd ts.snd) in
+  ([(hd.fst ** al.fst)] ** rewrite asc in
+     valuesGot l h tag _ _ hd.fst ts.fst al.fst (Builtin.fst hd.snd) (Builtin.fst ts.snd) al.snd)
+valuesBranch l tag hs rows hacc racc h False asc =
+  let hd = set1From (SKnot {v = Inner} KAttribute) (map Builtin.fst (sortSet compareCanonical (positioned hs)))
+             (mapInhabited Builtin.fst _ (sortSetInhabited compareCanonical (positioned hs) (positionedCons hs)))
+             (sortedAscends _ (sortSetAscending l.canonicalOrder (positioned hs)))
+             (sortedAccept _ (\q, e => positionedElem hs (sortSetElem compareCanonical (positioned hs) e)) hacc) (AtKey "heading" :: h)
+      hdLen = list1SetLength (SKnot {v = Inner} KAttribute) (AtKey "heading" :: h) (map Builtin.fst (sortSet compareCanonical (positioned hs))) hd.fst (Builtin.fst hd.snd)
+      ts = setJsonAccept l (SList {v = Inner} Sequence (SKnot KValue))
+             (map (\t => JArray (map (\i => index i t) (map Builtin.snd (sortSet compareCanonical (positioned hs))))) rows)
+             (rowsAtKept (map Builtin.snd (sortSet compareCanonical (positioned hs))) rows racc) (AtKey "tuples" :: h)
+      al = alignedGot h (neLength hd.fst) 0 ts.fst
+             (rewrite hdLen in rewrite mapLength Builtin.fst (sortSet compareCanonical (positioned hs)) in
+              rewrite sym (mapLength Builtin.snd (sortSet compareCanonical (positioned hs))) in Builtin.snd ts.snd) in
+  ([(hd.fst ** al.fst)] ** rewrite asc in
+     valuesGot l h tag _ _ hd.fst ts.fst al.fst (Builtin.fst hd.snd) (Builtin.fst ts.snd) al.snd)
+
+-- Objects inside a knot ------------------------------------------------------------------------------------------------
+
+||| What a constant relation's members need read: its heading's attributes and every tuple's values.
+public export
+0 ValuesAccept : ValuesBody -> Type
+ValuesAccept (MkNonEmpty a as ** ts) =
+  ( AllAccept (SKnot {v = Inner} KAttribute) (\_ => ()) (encodeAttribute a :: vectList (encodeHeading as))
+  , Every (\t => AllAccept (SKnot {v = Inner} KValue) (\_ => ()) (vectList (encodeTuple t))) ts )
+
+||| What each member of an object needs read: its value, written by its member's spec, read back.
+public export
+0 FieldsAccept : Fields Inner hk ts -> All ts -> Type
+FieldsAccept FNil [] = ()
+FieldsAccept (FMember _ s fs) (x :: xs) = (Accepts s (encodeIn s x), FieldsAccept fs xs)
+FieldsAccept (FKind fs) xs = FieldsAccept fs xs
+FieldsAccept FValues [vb] = ValuesAccept vb
+
+0 memberGot : PrimLaws -> (n : WireName) -> (s : Spec Inner t) -> (fs : Fields Inner hk ts) -> (h : Here) -> (tag : String)
+           -> (j : Json) -> (ms : List (String, Json)) -> (y : t) -> (ys : All ts)
+           -> decode KnotArms Grizzle.Desc.Spec.knotShape s (AtKey n.text :: h) j = Got y
+           -> decodeFields KnotArms Grizzle.Desc.Spec.knotShape fs h tag ms = Got ys
+           -> decodeFields KnotArms Grizzle.Desc.Spec.knotShape (FMember n s fs) h tag ((n.text, j) :: ms) = Got (y :: ys)
+memberGot l n s fs h tag j ms y ys p q with (n.text == n.text) proof e
+  memberGot l n s fs h tag j ms y ys p q | True with (decode KnotArms Grizzle.Desc.Spec.knotShape s (AtKey n.text :: h) j)
+    memberGot l n s fs h tag j ms y ys p q | True | Got y' with (gotInjective p)
+      memberGot l n s fs h tag j ms y ys p q | True | Got y | Refl with (decodeFields KnotArms Grizzle.Desc.Spec.knotShape fs h tag ms)
+        memberGot l n s fs h tag j ms y ys p q | True | Got y | Refl | Got ys' with (gotInjective q)
+          memberGot l n s fs h tag j ms y ys p q | True | Got y | Refl | Got ys | Refl = Refl
+        memberGot l n s fs h tag j ms y ys p q | True | Got y | Refl | Bad _ _ = absurd q
+    memberGot l n s fs h tag j ms y ys p q | True | Bad _ _ = absurd p
+  memberGot l n s fs h tag j ms y ys p q | False = absurd (trans (sym e) (l.textRefl n.text))
+
+0 kindGot : PrimLaws -> (fs : Fields Inner NoKind ts) -> (h : Here) -> (tag : String) -> (ms : List (String, Json)) -> (ys : All ts)
+         -> decodeFields KnotArms Grizzle.Desc.Spec.knotShape fs h tag ms = Got ys
+         -> decodeFields KnotArms Grizzle.Desc.Spec.knotShape (FKind fs) h tag (("kind", JString tag) :: ms) = Got ys
+kindGot l fs h tag ms ys q with (tag == tag) proof e
+  kindGot l fs h tag ms ys q | True = q
+  kindGot l fs h tag ms ys q | False = absurd (trans (sym e) (l.textRefl tag))
+
+0 tuplesAccept : (ts : List (Vect n ValueDesc)) -> Every (\t => AllAccept (SKnot {v = Inner} KValue) (\_ => ()) (vectList (encodeTuple t))) ts
+              -> Every (\t => AllAccept (SKnot {v = Inner} KValue) (\_ => ()) (vectList t)) (encodeTuples ts)
+tuplesAccept [] ENil = ENil
+tuplesAccept (t :: ts) (ECons acc rest) = ECons acc (tuplesAccept ts rest)
+
+||| An object's members, each read, are read.
+0 fieldsAccept : PrimLaws -> (fs : Fields Inner hk ts) -> (tag : String) -> (xs : All ts) -> FieldsAccept fs xs -> (h : Here)
+              -> IsGot (decodeFields KnotArms Grizzle.Desc.Spec.knotShape fs h tag (encodeFieldsIn fs tag xs))
+fieldsAccept l FNil tag [] () h = ([] ** Refl)
+fieldsAccept l (FMember n s fs) tag (x :: xs) (acc, rest) h =
+  let r = acc (AtKey n.text :: h)
+      q = fieldsAccept l fs tag xs rest h in
+  (r.fst :: q.fst ** memberGot l n s fs h tag _ _ r.fst q.fst r.snd q.snd)
+fieldsAccept l (FKind fs) tag xs rest h = let q = fieldsAccept l fs tag xs rest h in (q.fst ** kindGot l fs h tag _ q.fst q.snd)
+fieldsAccept l FValues tag [(MkNonEmpty a as ** ts)] (hacc, racc) h =
+  valuesBranch l tag (encodeAttribute a :: encodeHeading as) (encodeTuples ts) hacc (tuplesAccept ts racc) h
+    (ascendingFrom AtFirst (vectList (encodeAttribute a :: encodeHeading as))) Refl
+
+||| A sum's arm, its members each read, is read.
+0 armAccept : PrimLaws -> (arm : ArmSpec Inner a ts) -> (xs : All ts) -> FieldsAccept arm.fields xs -> (h : Here)
+           -> IsGot (mapR arm.inject (decodeFields KnotArms Grizzle.Desc.Spec.knotShape arm.fields h arm.tag.text (encodeFieldsIn arm.fields arm.tag.text xs)))
+armAccept l arm xs acc h = let q = fieldsAccept l arm.fields arm.tag.text xs acc h in (arm.inject q.fst ** mapGotEq _ q.snd arm.inject)
+
+||| A record, its members each read, is read.
+0 recordAccept : PrimLaws -> (fs : Fields Inner NoKind ts) -> (build : All ts -> a) -> (xs : All ts) -> FieldsAccept fs xs -> (h : Here)
+              -> IsGot (mapR build (decodeFields KnotArms Grizzle.Desc.Spec.knotShape fs h "" (encodeFieldsIn fs "" xs)))
+recordAccept l fs build xs acc h = let q = fieldsAccept l fs "" xs acc h in (build q.fst ** mapGotEq _ q.snd build)
+
+mutual
+  ||| Acceptance inside a knot: every value of a spec is written as a node the reader reads.
+  export
+  0 acceptIn : PrimLaws -> (s : Spec Inner a) -> (x : a) -> Accepts s (encodeIn s x)
+  acceptIn l (SLeaf lf) x h = acceptLeaf l lf x h
+  acceptIn l (SList Sequence s) xs h = let r = seqAccept s (encodeInList s xs) (acceptAll l s xs) h 0 in (r.fst ** Builtin.fst r.snd)
+  acceptIn l (SList Set s) xs h = let r = setJsonAccept l s (encodeInList s xs) (acceptAll l s xs) h in (r.fst ** Builtin.fst r.snd)
+  acceptIn l (SList1 Sequence s) (MkNonEmpty x xs) h =
+    let r = seq1Accept s (encodeIn s x) (encodeInList s xs) (AccCons (plain (acceptIn l s x)) (acceptAll l s xs)) h in (r.fst ** Builtin.fst r.snd)
+  acceptIn l (SList1 Set s) (MkNonEmpty x xs) h =
+    let r = setJson1Accept l s (encodeIn s x :: encodeInList s xs) IsCons (AccCons (plain (acceptIn l s x)) (acceptAll l s xs)) h in
+    (r.fst ** Builtin.fst r.snd)
+  acceptIn l (SKnot k) x h = acceptKnot l k x h
+
+  0 acceptAll : PrimLaws -> (s : Spec Inner a) -> (xs : List a) -> AllAccept s (\_ => ()) (encodeInList s xs)
+  acceptAll l s [] = AccNil
+  acceptAll l s (x :: xs) = AccCons (plain (acceptIn l s x)) (acceptAll l s xs)
+
+  0 acceptKnot : PrimLaws -> (k : Knot) -> (x : KnotTy k) -> Accepts (SKnot {v = Inner} k) (encodeKnot k x)
+  acceptKnot l KType x = acceptType l x
+  acceptKnot l KNumericPrecision x = acceptNumericPrecision l x
+  acceptKnot l KByteBound x = acceptByteBound l x
+  acceptKnot l KByteContent x = acceptByteContent l x
+  acceptKnot l KEnumSubset x = acceptEnumSubset l x
+  acceptKnot l KPattern x = acceptPattern l x
+  acceptKnot l KAttribute x = acceptAttribute l x
+  acceptKnot l KValue x = acceptValue l x
+  acceptKnot l KExpr x = acceptExpr l x
+  acceptKnot l KBinding x = acceptBinding l x
+  acceptKnot l KArgument x = acceptArgument l x
+  acceptKnot l KCaseArm x = acceptCaseArm l x
+  acceptKnot l KSource x = acceptSource l x
+  acceptKnot l KRelation x = acceptRelation l x
+  acceptKnot l KRule x = acceptRule l x
+  acceptKnot l KAtom x = acceptAtom l x
+  acceptKnot l KProjected x = acceptProjected l x
+  acceptKnot l KHead x = acceptHead l x
+  acceptKnot l KOrdering x = acceptOrdering l x
+  acceptKnot l KCount x = acceptCount l x
+  acceptKnot l KSpawn x = acceptSpawn l x
+  acceptKnot l KArmSpawns x = acceptArmSpawns l x
+
+  0 acceptHeading : PrimLaws -> (as : List AttributeDesc) -> AllAccept (SKnot {v = Inner} KAttribute) (\_ => ()) (vectList (encodeHeading as))
+  acceptHeading l [] = AccNil
+  acceptHeading l (a :: as) = AccCons (plain (acceptAttribute l a)) (acceptHeading l as)
+
+  0 acceptTuple : PrimLaws -> (t : Vect n ValueDesc) -> AllAccept (SKnot {v = Inner} KValue) (\_ => ()) (vectList (encodeTuple t))
+  acceptTuple l [] = AccNil
+  acceptTuple l (v :: vs) = AccCons (plain (acceptValue l v)) (acceptTuple l vs)
+
+  0 acceptTuples : PrimLaws -> (ts : List (Vect n ValueDesc)) -> Every (\t => AllAccept (SKnot {v = Inner} KValue) (\_ => ()) (vectList (encodeTuple t))) ts
+  acceptTuples l [] = ENil
+  acceptTuples l (t :: ts) = ECons (acceptTuple l t) (acceptTuples l ts)
+
+  0 acceptType : PrimLaws -> (x : TypeDesc) -> Accepts (SKnot {v = Inner} KType) (encodeType x)
+  acceptType lw (TypeNumeric p) = armAccept lw typeNumericA [p] (acceptNumericPrecision lw p, ())
+  acceptType lw (TypeText ps b) = armAccept lw typeTextA [b, ps] (acceptByteBound lw b, (acceptIn lw ((setOf (knot KPattern))) ps, ()))
+  acceptType lw (TypeRange e) = armAccept lw typeRangeA [e] (acceptType lw e, ())
+  acceptType lw (TypeVector d) = armAccept lw typeVectorA [d] (acceptIn lw (intS) d, ())
+  acceptType lw (TypeBytea b c) = armAccept lw typeByteaA [b, c] (acceptByteBound lw b, (acceptByteContent lw c, ()))
+  acceptType lw (TypeSearch c) = armAccept lw typeSearchA [c] (acceptIn lw ((word searchWords)) c, ())
+  acceptType lw (TypeRefinement n) = armAccept lw typeRefinementA [n] (acceptIn lw (nameS) n, ())
+  acceptType lw (TypeSum n) = armAccept lw typeSumA [n] (acceptIn lw (nameS) n, ())
+  acceptType lw (TypeEnum n o) = armAccept lw typeEnumA [n, o] (acceptIn lw (nameS) n, (acceptEnumSubset lw o, ()))
+  acceptType lw (TypeSet e) = armAccept lw typeSetA [e] (acceptIn lw (nameS) e, ())
+  acceptType lw (TypeScalar ScalarBool) = armAccept lw (scalarA ScalarBool) [] ()
+  acceptType lw (TypeScalar ScalarInt2) = armAccept lw (scalarA ScalarInt2) [] ()
+  acceptType lw (TypeScalar ScalarInt4) = armAccept lw (scalarA ScalarInt4) [] ()
+  acceptType lw (TypeScalar ScalarInt8) = armAccept lw (scalarA ScalarInt8) [] ()
+  acceptType lw (TypeScalar ScalarNatural) = armAccept lw (scalarA ScalarNatural) [] ()
+  acceptType lw (TypeScalar ScalarFloat4) = armAccept lw (scalarA ScalarFloat4) [] ()
+  acceptType lw (TypeScalar ScalarFloat8) = armAccept lw (scalarA ScalarFloat8) [] ()
+  acceptType lw (TypeScalar ScalarMoney) = armAccept lw (scalarA ScalarMoney) [] ()
+  acceptType lw (TypeScalar ScalarDate) = armAccept lw (scalarA ScalarDate) [] ()
+  acceptType lw (TypeScalar ScalarTimestamp) = armAccept lw (scalarA ScalarTimestamp) [] ()
+  acceptType lw (TypeScalar ScalarUuid) = armAccept lw (scalarA ScalarUuid) [] ()
+  acceptType lw (TypeScalar ScalarSha256) = armAccept lw (scalarA ScalarSha256) [] ()
+  acceptType lw (TypeScalar ScalarInet) = armAccept lw (scalarA ScalarInet) [] ()
+  acceptType lw (TypeScalar ScalarCidr) = armAccept lw (scalarA ScalarCidr) [] ()
+
+  0 acceptNumericPrecision : PrimLaws -> (x : NumericPrecisionDesc) -> Accepts (SKnot {v = Inner} KNumericPrecision) (encodeNumericPrecision x)
+  acceptNumericPrecision lw PrecisionAny = armAccept lw precisionAnyA [] ()
+  acceptNumericPrecision lw PrecisionIntegral = armAccept lw precisionIntegralA [] ()
+  acceptNumericPrecision lw (PrecisionFixed p s) = armAccept lw precisionFixedA [p, s] (acceptIn lw (intS) p, (acceptIn lw (intS) s, ()))
+
+  0 acceptByteBound : PrimLaws -> (x : ByteBoundDesc) -> Accepts (SKnot {v = Inner} KByteBound) (encodeByteBound x)
+  acceptByteBound lw BytesUnbounded = armAccept lw bytesUnboundedA [] ()
+  acceptByteBound lw (BytesAtMost b) = armAccept lw bytesAtMostA [b] (acceptIn lw (intS) b, ())
+
+  0 acceptByteContent : PrimLaws -> (x : ByteContent) -> Accepts (SKnot {v = Inner} KByteContent) (encodeByteContent x)
+  acceptByteContent lw ContentOpaque = armAccept lw contentOpaqueA [] ()
+  acceptByteContent lw ContentUtf8 = armAccept lw contentUtf8A [] ()
+
+  0 acceptEnumSubset : PrimLaws -> (x : EnumSubsetDesc) -> Accepts (SKnot {v = Inner} KEnumSubset) (encodeEnumSubset x)
+  acceptEnumSubset lw SubsetEvery = armAccept lw subsetEveryA [] ()
+  acceptEnumSubset lw (SubsetSome vs) = armAccept lw subsetSomeA [vs] (acceptIn lw ((set1 nameS)) vs, ())
+
+  0 acceptPattern : PrimLaws -> (x : PatternDesc) -> Accepts (SKnot {v = Inner} KPattern) (encodePattern x)
+  acceptPattern lw (MkPattern s f) = recordAccept lw patternF _ [f, s] (acceptIn lw ((SLeaf LPatternFlags)) f, (acceptIn lw (textS) s, ()))
+
+  0 acceptAttribute : PrimLaws -> (x : AttributeDesc) -> Accepts (SKnot {v = Inner} KAttribute) (encodeAttribute x)
+  acceptAttribute lw (MkAttribute n t) = recordAccept lw attributeF _ [n, t] (acceptIn lw (nameS) n, (acceptType lw t, ()))
+
+  0 acceptValue : PrimLaws -> (x : ValueDesc) -> Accepts (SKnot {v = Inner} KValue) (encodeValue x)
+  acceptValue lw (ValueText t) = armAccept lw valueTextA [t] (acceptIn lw (textS) t, ())
+  acceptValue lw (ValueInteger i) = armAccept lw valueIntegerA [i] (acceptIn lw ((SLeaf LIntegerText)) i, ())
+  acceptValue lw (ValueDecimal d) = armAccept lw valueDecimalA [d] (acceptIn lw ((SLeaf LDecimalText)) d, ())
+  acceptValue lw (ValueBoolean b) = armAccept lw valueBooleanA [b] (acceptIn lw ((SLeaf LBool)) b, ())
+  acceptValue lw (ValueTyped t x) = armAccept lw valueTypedA [x, t] (acceptIn lw (textS) x, (acceptType lw t, ()))
+
+  0 acceptExpr : PrimLaws -> (x : ExprDesc) -> Accepts (SKnot {v = Inner} KExpr) (encodeExpr x)
+  acceptExpr lw (ExprAttribute a n) = armAccept lw exprAttributeA [a, n] (acceptIn lw ((SLeaf LSafeNat)) a, (acceptIn lw (nameS) n, ()))
+  acceptExpr lw (ExprOuter n) = armAccept lw exprOuterA [n] (acceptIn lw (nameS) n, ())
+  acceptExpr lw (ExprParam n) = armAccept lw exprParamA [n] (acceptIn lw (nameS) n, ())
+  acceptExpr lw (ExprClaim c a) = armAccept lw exprClaimA [a, c] (acceptIn lw (nameS) a, (acceptIn lw (nameS) c, ()))
+  acceptExpr lw ExprValue = armAccept lw exprValueA [] ()
+  acceptExpr lw (ExprField n) = armAccept lw exprFieldA [n] (acceptIn lw (nameS) n, ())
+  acceptExpr lw (ExprRow n) = armAccept lw exprRowA [n] (acceptIn lw (nameS) n, ())
+  acceptExpr lw (ExprInput n) = armAccept lw exprInputA [n] (acceptIn lw (nameS) n, ())
+  acceptExpr lw (ExprOutput n) = armAccept lw exprOutputA [n] (acceptIn lw (nameS) n, ())
+  acceptExpr lw ExprElement = armAccept lw exprElementA [] ()
+  acceptExpr lw (ExprElementAttribute n) = armAccept lw exprElementAttributeA [n] (acceptIn lw (nameS) n, ())
+  acceptExpr lw ExprTransactionTime = armAccept lw exprTransactionTimeA [] ()
+  acceptExpr lw (ExprLiteral v) = armAccept lw exprLiteralA [v] (acceptValue lw v, ())
+  acceptExpr lw (ExprCompute f as) = armAccept lw exprComputeA [as, f] (acceptIn lw ((seqOf (knot KExpr))) as, (acceptIn lw ((word computeWords)) f, ()))
+  acceptExpr lw (ExprCompare o l r) = armAccept lw exprCompareA [l, o, r] (acceptExpr lw l, (acceptIn lw ((word compareWords)) o, (acceptExpr lw r, ())))
+  acceptExpr lw (ExprAnd as) = armAccept lw exprAndA [as] (acceptIn lw ((set1 (knot KExpr))) as, ())
+  acceptExpr lw (ExprOr as) = armAccept lw exprOrA [as] (acceptIn lw ((set1 (knot KExpr))) as, ())
+  acceptExpr lw (ExprNot a) = armAccept lw exprNotA [a] (acceptExpr lw a, ())
+  acceptExpr lw (ExprCond p t f) = armAccept lw exprCondA [p, f, t] (acceptExpr lw p, (acceptExpr lw f, (acceptExpr lw t, ())))
+  acceptExpr lw (ExprBetween a l h) = armAccept lw exprBetweenA [a, h, l] (acceptExpr lw a, (acceptExpr lw h, (acceptExpr lw l, ())))
+  acceptExpr lw (ExprIn a vs) = armAccept lw exprInA [a, vs] (acceptExpr lw a, (acceptIn lw ((set1 (knot KValue))) vs, ()))
+  acceptExpr lw (ExprCast t a) = armAccept lw exprCastA [a, t] (acceptExpr lw a, (acceptType lw t, ()))
+  acceptExpr lw (ExprSemijoin s bs) = armAccept lw exprSemijoinA [bs, s] (acceptIn lw ((setOf (knot KBinding))) bs, (acceptSource lw s, ()))
+  acceptExpr lw (ExprAntijoin s bs) = armAccept lw exprAntijoinA [bs, s] (acceptIn lw ((setOf (knot KBinding))) bs, (acceptSource lw s, ()))
+  acceptExpr lw (ExprCall f as) = armAccept lw exprCallA [as, f] (acceptIn lw ((setOf (knot KArgument))) as, (acceptIn lw (nameS) f, ()))
+  acceptExpr lw (ExprConstantAt r a k) = armAccept lw exprConstantAtA [a, k, r] (acceptIn lw (nameS) a, (acceptIn lw ((seq1 (knot KExpr))) k, (acceptIn lw (nameS) r, ())))
+  acceptExpr lw (ExprConstantHas r k) = armAccept lw exprConstantHasA [k, r] (acceptIn lw ((seq1 (knot KExpr))) k, (acceptIn lw (nameS) r, ()))
+  acceptExpr lw (ExprSumTag a) = armAccept lw exprSumTagA [a] (acceptExpr lw a, ())
+  acceptExpr lw (ExprSumAttribute a t n) = armAccept lw exprSumAttributeA [a, n, t] (acceptExpr lw a, (acceptIn lw (nameS) n, (acceptIn lw (nameS) t, ())))
+  acceptExpr lw (ExprSumMake s t as) = armAccept lw exprSumMakeA [as, s, t] (acceptIn lw ((setOf (knot KArgument))) as, (acceptIn lw (nameS) s, (acceptIn lw (nameS) t, ())))
+  acceptExpr lw (ExprCases s as) = armAccept lw exprCasesA [as, s] (acceptIn lw ((set1 (knot KCaseArm))) as, (acceptExpr lw s, ()))
+
+  0 acceptBinding : PrimLaws -> (x : BindingDesc) -> Accepts (SKnot {v = Inner} KBinding) (encodeBinding x)
+  acceptBinding lw (MkBinding a v) = recordAccept lw bindingF _ [a, v] (acceptIn lw (nameS) a, (acceptExpr lw v, ()))
+
+  0 acceptArgument : PrimLaws -> (x : ArgumentDesc) -> Accepts (SKnot {v = Inner} KArgument) (encodeArgument x)
+  acceptArgument lw (MkArgument n v) = recordAccept lw argumentF _ [n, v] (acceptIn lw (nameS) n, (acceptExpr lw v, ()))
+
+  0 acceptCaseArm : PrimLaws -> (x : CaseArmDesc) -> Accepts (SKnot {v = Inner} KCaseArm) (encodeCaseArm x)
+  acceptCaseArm lw (MkCaseArm t v) = recordAccept lw caseArmF _ [t, v] (acceptIn lw (nameS) t, (acceptExpr lw v, ()))
+
+  0 acceptSource : PrimLaws -> (x : SourceDesc) -> Accepts (SKnot {v = Inner} KSource) (encodeSource x)
+  acceptSource lw (SourceRelation n) = armAccept lw sourceRelationA [n] (acceptIn lw (nameS) n, ())
+  acceptSource lw (SourceQuery n bs) = armAccept lw sourceQueryA [bs, n] (acceptIn lw ((setOf (knot KArgument))) bs, (acceptIn lw (nameS) n, ()))
+  acceptSource lw (SourceRelationParam n) = armAccept lw sourceRelationParamA [n] (acceptIn lw (nameS) n, ())
+  acceptSource lw SourceSelf = armAccept lw sourceSelfA [] ()
+  acceptSource lw (SourceCall f as) = armAccept lw sourceCallA [as, f] (acceptIn lw ((setOf (knot KArgument))) as, (acceptIn lw (nameS) f, ()))
+
+  0 acceptRelation : PrimLaws -> (x : RelationExprDesc) -> Accepts (SKnot {v = Inner} KRelation) (encodeRelation x)
+  acceptRelation lw (RelRules rs) = armAccept lw relRulesA [rs] (acceptIn lw ((set1 (knot KRule))) rs, ())
+  acceptRelation lw (RelRecursive h b i) = armAccept lw relRecursiveA [b, h, i] (acceptIn lw ((set1 (knot KRule))) b, (acceptIn lw ((set1 (knot KAttribute))) h, (acceptIn lw ((set1 (knot KRule))) i, ())))
+  acceptRelation lw (RelNest i n c ch) = armAccept lw relNestA [c, ch, i, n] (acceptIn lw ((word cardinalityWords)) c, (acceptRelation lw ch, (acceptRelation lw i, (acceptIn lw (nameS) n, ()))))
+  acceptRelation lw (RelOrder i by) = armAccept lw relOrderA [by, i] (acceptIn lw ((seq1 (knot KOrdering))) by, (acceptRelation lw i, ()))
+  acceptRelation lw (RelTake i c) = armAccept lw relTakeA [c, i] (acceptCount lw c, (acceptRelation lw i, ()))
+  acceptRelation lw (RelNearest i by c) = armAccept lw relNearestA [by, c, i] (acceptIn lw (nameS) by, (acceptCount lw c, (acceptRelation lw i, ())))
+  acceptRelation lw (RelPage i by f) = armAccept lw relPageA [by, f, i] (acceptIn lw ((seq1 (knot KOrdering))) by, (acceptIn lw ((word pageFormWords)) f, (acceptRelation lw i, ())))
+  acceptRelation lw (RelValues (MkNonEmpty a as) ts) = armAccept lw relValuesA [(MkNonEmpty a as ** ts)] (AccCons (plain (acceptAttribute lw a)) (acceptHeading lw as), acceptTuples lw ts)
+
+  0 acceptRule : PrimLaws -> (x : RuleDesc) -> Accepts (SKnot {v = Inner} KRule) (encodeRule x)
+  acceptRule lw (MkRule as s p) = recordAccept lw ruleF _ [as, p, s] (acceptIn lw ((seqOf (knot KAtom))) as, (acceptIn lw ((set1 (knot KProjected))) p, (acceptIn lw ((setOf (knot KExpr))) s, ())))
+
+  0 acceptAtom : PrimLaws -> (x : AtomDesc) -> Accepts (SKnot {v = Inner} KAtom) (encodeAtom x)
+  acceptAtom lw (MkAtom s bs) = recordAccept lw atomF _ [bs, s] (acceptIn lw ((setOf (knot KBinding))) bs, (acceptSource lw s, ()))
+
+  0 acceptProjected : PrimLaws -> (x : ProjectedDesc) -> Accepts (SKnot {v = Inner} KProjected) (encodeProjected x)
+  acceptProjected lw (MkProjected n h) = recordAccept lw projectedF _ [h, n] (acceptHead lw h, (acceptIn lw (nameS) n, ()))
+
+  0 acceptHead : PrimLaws -> (x : HeadDesc) -> Accepts (SKnot {v = Inner} KHead) (encodeHead x)
+  acceptHead lw (HeadTerm v) = armAccept lw headTermA [v] (acceptExpr lw v, ())
+  acceptHead lw HeadCount = armAccept lw headCountA [] ()
+  acceptHead lw (HeadAggregate f a) = armAccept lw headAggregateA [a, f] (acceptExpr lw a, (acceptIn lw ((word aggregateWords)) f, ()))
+
+  0 acceptOrdering : PrimLaws -> (x : OrderingDesc) -> Accepts (SKnot {v = Inner} KOrdering) (encodeOrdering x)
+  acceptOrdering lw (MkOrdering a d) = recordAccept lw orderingF _ [a, d] (acceptIn lw (nameS) a, (acceptIn lw ((word directionWords)) d, ()))
+
+  0 acceptCount : PrimLaws -> (x : CountDesc) -> Accepts (SKnot {v = Inner} KCount) (encodeCount x)
+  acceptCount lw (CountLiteral n) = armAccept lw countLiteralA [n] (acceptIn lw (intS) n, ())
+  acceptCount lw (CountParam n) = armAccept lw countParamA [n] (acceptIn lw (nameS) n, ())
+
+  0 acceptSpawn : PrimLaws -> (x : SpawnDesc) -> Accepts (SKnot {v = Inner} KSpawn) (encodeSpawn x)
+  acceptSpawn lw (SpawnOne t i) = armAccept lw spawnOneA [i, t] (acceptIn lw ((setOf (knot KArgument))) i, (acceptIn lw (nameS) t, ()))
+  acceptSpawn lw (SpawnEach o s t i) = armAccept lw spawnEachA [i, o, s, t] (acceptIn lw ((setOf (knot KArgument))) i, (acceptIn lw ((word spawnOfWords)) o, (acceptIn lw (nameS) s, (acceptIn lw (nameS) t, ()))))
+  acceptSpawn lw (SpawnByArm a as) = armAccept lw spawnByArmA [as, a] (acceptIn lw ((set1 (knot KArmSpawns))) as, (acceptIn lw (nameS) a, ()))
+
+  0 acceptArmSpawns : PrimLaws -> (x : ArmSpawnsDesc) -> Accepts (SKnot {v = Inner} KArmSpawns) (encodeArmSpawns x)
+  acceptArmSpawns lw (MkArmSpawns t ss) = recordAccept lw armSpawnsF _ [ss, t] (acceptIn lw ((seqOf (knot KSpawn))) ss, (acceptIn lw (nameS) t, ()))

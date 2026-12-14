@@ -150,12 +150,17 @@ decodeFlags h (JArray [JString s, JString u]) =
   if s == "s" then (if u == "u" then Got (MkPatternFlags True) else refuse h InvalidPatternFlags) else refuse h InvalidPatternFlags
 decodeFlags h _ = refuse h InvalidPatternFlags
 
+||| A count of the format: a Nat of the safe range.
+public export
+natFrom : Here -> Nat -> Reading SafeNat
+natFrom h n = case mkSafeNat n of
+  IsSafeNat k => Got k
+  TooLarge => refuse h OutsideSafeRange
+
 ||| A count or an index: an integer of at least 0 and at most 2^53 - 1.
 public export
 natOf : Here -> Integer -> Reading SafeNat
-natOf h n = if not (isSafeInteger n) then refuse h OutsideSafeRange else if n < 0 then refuse h Negative else case mkSafeNat (integerToNat n) of
-  IsSafeNat k => Got k
-  TooLarge => refuse h OutsideSafeRange
+natOf h n = if not (isSafeInteger n) then refuse h OutsideSafeRange else if n < 0 then refuse h Negative else natFrom h (integerToNat n)
 
 public export
 safeIntOf : Here -> Integer -> Reading SafeInt
