@@ -1,20 +1,22 @@
 /**
  * The renames and drops `grizzle generate` declares (D9): `--rename <old>=<new>` and `--drop <old>`, each given as
  * often as there are names to declare, each side a relation `Relation`, a field `Relation.field`, a roster's handle
- * `Roster#handle` or a login `@login`. A draft guesses no rename: a name the previous snapshot holds and the schema
+ * `Roster#handle`, a login `@login` or a level `%Level`. A draft guesses no rename: a name the previous snapshot holds and the schema
  * does not is renamed only where a rename declares it and dropped only where a drop does, and the draft refuses one
  * neither declares, naming it (deploy/render/generate.ts DraftInput.declared). A handle keeps its code across a rename,
- * and a login its PostgreSQL role, which is renamed in place with its password and grants.
+ * and a login its PostgreSQL role, which is renamed in place with its password and grants; a level renamed keeps its
+ * PostgreSQL schema, renamed in place to `<key>_<level>` with everything in it.
  *
- * Relation, field, roster and login names are declared names, ASCII letters, digits and underscores
- * (core/identity.ts parseDeclaredName), which never hold `.`, `#`, `=` or `@`; a handle is text its roster's names
+ * Relation, field, roster, login and level names are declared names, ASCII letters, digits and underscores
+ * (core/identity.ts parseDeclaredName), which never hold `.`, `#`, `=`, `@` or `%`; a handle is text its roster's names
  * constant holds in a PostgreSQL name, read by the one rule a roster's admission reads it by (core/identity.ts
  * parseHandle). So a side with `#` is a handle, its roster
- * before the first `#`; a side that starts with `@` is a login; and a side with `.` a field. A handle may hold `=`: a
+ * before the first `#`; a side that starts with `@` is a login; one that starts with `%` a level; and a side with `.` a
+ * field. A handle may hold `=`: a
  * handle rename is split where both sides spell a handle, and one with two such places reads two ways and is refused.
  *
  * The reader refuses what a declaration's text alone shows wrong, before the configuration is read: a side of none
- * of the four spellings; a rename between two kinds of name; a rename to the name itself; a name renamed or dropped
+ * of the five spellings; a rename between two kinds of name; a rename to the name itself; a name renamed or dropped
  * twice; two names renamed to one. The `from` side names what the previous snapshot declares, its field's relation or
  * its handle's roster included, and the `to` side what the schema declares, so `--rename R.f=S.g` beside
  * `--rename R=S` renames a field of a renamed relation. Whether each name is one the snapshot or the schema holds, and
@@ -38,6 +40,9 @@ import type { Declarations, DeclaredWrite, Named, Rename } from "#compiler/plan/
 
 /** The sign a login's name follows, which no declared name holds. */
 const loginSign = "@"
+
+/** The sign a level's name follows, which no declared name holds (core/errors.ts namedSpelling). */
+const levelSign = "%"
 
 /** What a declaration's text shows wrong (see the header). */
 export type DeclarationFault =
@@ -64,9 +69,9 @@ export class DeclarationRefused extends Data.TaggedError("DeclarationRefused")<{
 			case "spelling":
 				return fault.flag === "writes"
 					? `--writes ${fault.given} is not <Relation>(<field>, …): ${fault.problem}`
-					: `--${fault.flag} ${fault.given} is not ${fault.flag === "rename" ? "<old>=<new>, each side" : "<old>,"} Relation, Relation.field, Roster#handle or @login: ${fault.problem}`
+					: `--${fault.flag} ${fault.given} is not ${fault.flag === "rename" ? "<old>=<new>, each side" : "<old>,"} Relation, Relation.field, Roster#handle, @login or %Level: ${fault.problem}`
 			case "kinds":
-				return `--rename ${fault.given} renames one kind of name to another; both sides are relations, fields, handles or logins`
+				return `--rename ${fault.given} renames one kind of name to another; both sides are relations, fields, handles, logins or levels`
 			case "unchanged":
 				return `--rename ${fault.given} renames a name to itself`
 			case "ambiguous":
@@ -102,8 +107,8 @@ const declared = (
 			})
 }
 
-/** One side's text as a name: a handle where it holds `#`, a login where it starts with `@`, a field where it holds
- * `.`, else a relation. */
+/** One side's text as a name: a handle where it holds `#`, a login where it starts with `@`, a level where it starts
+ * with `%`, a field where it holds `.`, else a relation. */
 const namedOf = (
 	text: string,
 	flag: "rename" | "drop",
@@ -131,6 +136,12 @@ const namedOf = (
 		return Result.map(declared(Str.slice(loginSign.length)(text), flag, given), (login): Named => ({
 			kind: "login",
 			login
+		}))
+	}
+	if (Str.startsWith(levelSign)(text)) {
+		return Result.map(declared(Str.slice(levelSign.length)(text), flag, given), (level): Named => ({
+			kind: "level",
+			level
 		}))
 	}
 	const [relation, field, ...more] = Str.split(text, ".")
@@ -212,6 +223,8 @@ const renamesNothing = (r: Rename): boolean => {
 			return declaredAlike(r.from.roster, r.to.roster) && r.from.handle === r.to.handle
 		case "login":
 			return declaredAlike(r.from.login, r.to.login)
+		case "level":
+			return declaredAlike(r.from.level, r.to.level)
 	}
 }
 
@@ -226,6 +239,8 @@ const keyOf = (n: Named): string => {
 			return `handle ${conversionOf(n.roster)}#${n.handle}`
 		case "login":
 			return `login ${conversionOf(n.login)}`
+		case "level":
+			return `level ${conversionOf(n.level)}`
 	}
 }
 
