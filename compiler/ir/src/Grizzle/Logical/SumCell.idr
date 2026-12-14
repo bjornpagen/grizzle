@@ -29,6 +29,7 @@ import Grizzle.Sql.Ast
 import Grizzle.Scalar.Sql
 import Grizzle.Check.Schema
 import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
 import Grizzle.Logical.Sql
 
 %default total
@@ -113,7 +114,7 @@ sumCellOf ns q (MkNonEmpty a0 as) =
 ||| Every sum cell of a catalogue, in declaration order.
 export
 sumCells : SqlNames -> CheckedSchema -> List SumCell
-sumCells ns cat = map (\d => sumCellOf ns (declName d) (sumArmFields d)) (declarations cat DeclSum)
+sumCells ns cat = map (\d => sumCellOf ns (declName (envOf cat) d) (sumArmFields cat d)) (declarations (envOf cat) KSum)
 
 -- Spelling the terms ------------------------------------------------------------------------------------------------
 
