@@ -1,11 +1,12 @@
 ||| The installed helpers: Scalar.Sql's calls to functions PostgreSQL has no expression for, each an IMMUTABLE SQL
-||| function in the installation's internals schema. This module is the single source of each helper's definition
-||| (`helperDefinition`) and of which helpers a registry function's SQL calls (`fnHelpers`, beside Scalar.Sql's
-||| `scalarSql`, which emits each call through `help`). A helper with no definition here is never installed, so a term
-||| calling one is refused where it is admitted (Logical.Computed), never emitted to fail at run time (42883).
+||| function in the installation's internals schema. This module is the one source of each helper's definition
+||| (`helperDefinition`). Which helpers a registry function's SQL calls is read off Scalar.Sql's rendering
+||| (`scalarRendered`, the one place a call is made), so it is said once. A helper with no definition here is never
+||| installed, so a term calling one is refused where it is admitted, never emitted to fail at run time (42883).
 module Grizzle.Scalar.Helpers
 
 import Data.List
+import Data.Vect
 import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -38,7 +39,7 @@ data HelperDefinition : Type where
 utf8 : SqlExpr NotNull
 utf8 = ELit (LitText "UTF8" Refl)
 
-||| Each helper's definition.
+||| Each fixed object's helper definition (Undefined for every fixed object that is no helper defined here).
 export
 helperDefinition : FixedObj -> HelperDefinition
 helperDefinition HelperUtf8Bytes =
@@ -47,37 +48,19 @@ helperDefinition HelperUtf8Text =
   Defined (MkHelperDef HelperUtf8Text [TyBuiltin TBytea] (TyBuiltin TText) (EFnCall (Catalog FnConvertFrom) [EParam 0, utf8]))
 helperDefinition _ = Undefined
 
-||| The helpers a registry function's SQL calls (Scalar.Sql's `help` sites for that function), in call order.
+-- A placeholder argument: what a function's SQL calls does not depend on its arguments.
+placeholder : SqlExpr NotNull
+placeholder = ELit (LitInt 0)
+
+||| The helpers a registry function's SQL calls, in call order, read off its rendering.
 export
 fnHelpers : ScalarFn -> List FixedObj
-fnHelpers (FnText Utf16Length) = [HelperUtf16Length]
-fnHelpers (FnText Collapse) = [HelperCollapse]
-fnHelpers (FnText ResolveReference) = [HelperResolveReference]
-fnHelpers (FnText CutBefore) = [HelperCutBefore]
-fnHelpers (FnText CutFrom) = [HelperCutFrom]
-fnHelpers (FnText IsXsdPattern) = [HelperIsXsdPattern]
-fnHelpers (FnText Utf8Text) = [HelperUtf8Text]
-fnHelpers (FnText Sha256Text) = [HelperUtf8Bytes]
-fnHelpers (FnSet Union _) = [HelperSetUnion]
-fnHelpers (FnSet Intersection _) = [HelperSetIntersection]
-fnHelpers (FnSet Difference _) = [HelperSetDifference]
-fnHelpers (FnRange Allen _) = [HelperAllen]
-fnHelpers (FnTime Wall) = [HelperWall]
-fnHelpers (FnTime PlusMillis) = [HelperPlusMillis]
-fnHelpers (FnTime UtcHour) = [HelperUtcHour]
-fnHelpers (FnFramedSha256 _) = [HelperFrame]
-fnHelpers (FnShard _ _) = [HelperShardOf, HelperFrame]
-fnHelpers _ = []
+fnHelpers f = (scalarRendered f (replicate (fnArity f) placeholder)).helpers
 
 ||| The helpers a function's SQL calls that no definition here installs.
 export
 undefinedHelpers : ScalarFn -> List FixedObj
 undefinedHelpers f = filter (\h => case helperDefinition h of { Defined _ => False; Undefined => True }) (fnHelpers f)
-
-||| A helper's qualified name in the installation's internals schema (Scalar.Sql's `help` calls it by this name).
-export
-helperName : SqlNames -> FixedObj -> QualIdent
-helperName ns h = spellIn (InternalsSchema (root ns)) (Fixed h)
 
 ||| A helper's parameters, each named and typed (the body reads them positionally, `$1 .. $n`).
 export
@@ -91,10 +74,8 @@ helperSelect d =
   MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (singleton (SelectExpr d.body DerivedLabel)) [] NoWhere [] NoHaving))
     [] NoLimit NoOffset NoRowLock
 
-||| Every helper defined here: what an installation installs (each once, whether or not a term calls it).
+||| Every helper defined here, in Name's order of the fixed objects (`allFixed`): what an installation installs, each
+||| once.
 export
 helperObjects : List HelperDef
-helperObjects = concatMap (\h => case helperDefinition h of { Defined d => [d]; Undefined => [] })
-  [ HelperCollapse, HelperResolveReference, HelperIsXsdPattern, HelperUtf16Length, HelperCutBefore, HelperCutFrom
-  , HelperAllen, HelperWall, HelperSetUnion, HelperSetIntersection, HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text
-  , HelperFrame, HelperShardOf, HelperPlusMillis, HelperUtcHour ]
+helperObjects = concatMap (\h => case helperDefinition h of { Defined d => [d]; Undefined => [] }) allFixed
