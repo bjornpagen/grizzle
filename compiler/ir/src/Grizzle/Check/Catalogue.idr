@@ -2083,15 +2083,6 @@ erasureRefusals sc groups rel p mode attrs key =
 
 -- The locking prefix must be known before the stamp is taken. Matching names
 -- alone cannot establish that the group's key and the row have the same type.
--- A mutable relation under a write-once lock group, refused at its writeMode's group: the group's first insert of a key
--- is its only one, so a member is insert-only (an unknown group is lockGroupRefusals').
-writeOnceRefusals : List (Layered LockGroupDesc) -> QualName -> JsonPath -> Name -> List Refusal
-writeOnceRefusals groups rel at g = case findFirst (\l => l.lDesc.name.text == g.text) groups of
-  Found l => case l.lDesc.firstInsert of
-    FirstInsertWriteOnce => [refuseAt at (MutableUnderWriteOnceGroup rel (MkQualName l.lLayer g.text))]
-    FirstInsertAny => []
-  Missing => []
-
 lockGroupRefusals : List (Layered LockGroupDesc) -> QualName -> JsonPath -> (named : JsonPath) -> List BaseAttributeDesc
                  -> NonEmpty Name -> Name -> List Refusal
 lockGroupRefusals groups rel keyAt named attrs key g =
@@ -2322,7 +2313,6 @@ checkRelation h cx (MkLayered layer p r) =
                               lockGroupRefusals cx.lockGroups rel kp (p ++ [AtKey "definition", AtKey "writeMode", AtKey "clock", AtKey "lockGroup"]) as key g
                             WriteMutable g =>
                               lockGroupRefusals cx.lockGroups rel kp (p ++ [AtKey "definition", AtKey "writeMode", AtKey "lockGroup"]) as key g
-                              ++ writeOnceRefusals cx.lockGroups rel (p ++ [AtKey "definition", AtKey "writeMode", AtKey "lockGroup"]) g
       in case first of
          GatheredRefusals (MkNonEmpty r rs') => Refused (MkNonEmpty r (rs' ++ keyed.refusals ++ writings ++ groupRefusals))
          GatheredIce i => Internal i

@@ -358,12 +358,6 @@ psqlAndWatch pg text = case (checked pg) text of
 webAt : String -> Nat -> JsonPath
 webAt member j = [AtKey "schemas", AtIndex 0, AtKey member, AtIndex j]
 
--- The e2e fixture with Item mutable under a lock group Items keyed by id, whose first insert is `first` (writeOnce or any).
-withItemsGroup : String -> String -> String
-withItemsGroup first =
-  replaceFirst "\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}" "\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"Items\"}"
-  . replaceFirst "\"lockGroups\":[]" ("\"lockGroups\":[{\"firstInsert\":\"" ++ first ++ "\",\"key\":[{\"name\":\"id\",\"type\":{\"kind\":\"refinement\",\"name\":\"ItemId\"}}],\"locking\":\"keyed\",\"name\":\"Items\",\"retention\":{\"kind\":\"kept\"}}]")
-
 -- The e2e fixture with a refinement named Item, as its relation Item is: both would print the type "Web"."Item".
 withRefinementItem : String -> String
 withRefinementItem = replaceFirst "\"name\":\"ItemId\"}]" "\"name\":\"ItemId\"},{\"base\":{\"kind\":\"int8\"},\"check\":{\"kind\":\"none\"},\"name\":\"Item\"}]"
@@ -438,10 +432,6 @@ main = do
             (refusedOnce pg) (replaceFirst itemAttributes (withAt "{\"bytes\":{\"kind\":\"unbounded\"},\"kind\":\"text\",\"patterns\":[]}" "stamp") text) atAttribute "GZ0217")
         , ("an attribute named ctid, a PostgreSQL system column, is refused GZ0107 at its attribute",
             (refusedOnce pg) (replaceFirst itemAttributes (withAttr "ctid" "{\"kind\":\"int8\"}" "caller") text) atAttribute "GZ0107")
-        , ("a mutable relation under a write-once lock group is refused GZ0405 at its writeMode's group",
-            (refusedOnce pg) (withItemsGroup "writeOnce" text) (webAt "relations" 0 ++ [AtKey "definition", AtKey "writeMode", AtKey "lockGroup"]) "GZ0405")
-        , ("control: the same relation under a lock group whose first insert is any is admitted",
-            (admitted pg) (withItemsGroup "any" text))
         , ("an attribute named ctids, no system column, is admitted",
             (refusedAt pg) (replaceFirst itemAttributes (withAttr "ctids" "{\"kind\":\"int8\"}" "caller") text) == Left "admitted")
         , ("a reference onto a superkey whose UNIQUE fits lands on that UNIQUE",
