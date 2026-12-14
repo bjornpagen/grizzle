@@ -1,0 +1,190 @@
+||| The checked schema's first stratum: how many declarations of each slotted kind it holds, each enumeration's order
+||| and label count, each sum's arm count and each refinement's range base. First-order data, no type and no name:
+||| the universe every later stratum indexes into. A declaration of kind `k` is a `Slot r k`, a bounded index into
+||| `r`'s count of `k`; an enumeration's label and a sum's arm are bounded by their own declaration's meta. Nominal
+||| single-field records, unboxed at run time: a slot of one kind is no slot of another.
+module Grizzle.Roster
+
+import Data.Fin
+import Data.Vect
+import Decidable.Equality
+import Grizzle.Base.Prelude
+import Grizzle.Types
+
+%default total
+
+------------------------------------------------------------------------------------------------------------------------
+-- Slotted kinds
+------------------------------------------------------------------------------------------------------------------------
+
+||| The kinds of declaration that hold a slot: every DeclKind but a policy (which has no name and no slot).
+public export
+data SlotKind = KLayer | KRefinement | KEnum | KSum | KRelation | KConstraint | KLockGroup | KFunction | KClaims
+              | KQuery | KUpdate | KPrincipal | KLogin | KEndpoint | KFlow | KPsqlLogin | KWatch | KPublication
+
+||| A slotted kind's declaration kind.
+public export
+slotDeclKind : SlotKind -> DeclKind
+slotDeclKind KLayer = DeclSchema
+slotDeclKind KRefinement = DeclRefinement
+slotDeclKind KEnum = DeclEnumeration
+slotDeclKind KSum = DeclSum
+slotDeclKind KRelation = DeclRelation
+slotDeclKind KConstraint = DeclConstraint
+slotDeclKind KLockGroup = DeclLockGroup
+slotDeclKind KFunction = DeclFunction
+slotDeclKind KClaims = DeclClaims
+slotDeclKind KQuery = DeclQuery
+slotDeclKind KUpdate = DeclUpdateProgram
+slotDeclKind KPrincipal = DeclPrincipal
+slotDeclKind KLogin = DeclLoginRole
+slotDeclKind KEndpoint = DeclEndpoint
+slotDeclKind KFlow = DeclFlow
+slotDeclKind KPsqlLogin = DeclPsqlLogin
+slotDeclKind KWatch = DeclWatch
+slotDeclKind KPublication = DeclPublication
+
+||| A declaration kind's slotted kind: every kind but a policy has one.
+public export
+data SlotOf : DeclKind -> Type where
+  Slotted : (k : SlotKind) -> SlotOf (slotDeclKind k)
+  Unslotted : SlotOf DeclPolicy
+
+||| Every declaration kind's slotted kind, decided by match (no wildcard: a new DeclKind is a compile error here).
+public export
+slotOf : (k : DeclKind) -> SlotOf k
+slotOf DeclSchema = Slotted KLayer
+slotOf DeclRefinement = Slotted KRefinement
+slotOf DeclEnumeration = Slotted KEnum
+slotOf DeclSum = Slotted KSum
+slotOf DeclRelation = Slotted KRelation
+slotOf DeclConstraint = Slotted KConstraint
+slotOf DeclLockGroup = Slotted KLockGroup
+slotOf DeclFunction = Slotted KFunction
+slotOf DeclClaims = Slotted KClaims
+slotOf DeclPolicy = Unslotted
+slotOf DeclQuery = Slotted KQuery
+slotOf DeclUpdateProgram = Slotted KUpdate
+slotOf DeclPrincipal = Slotted KPrincipal
+slotOf DeclLoginRole = Slotted KLogin
+slotOf DeclEndpoint = Slotted KEndpoint
+slotOf DeclFlow = Slotted KFlow
+slotOf DeclPsqlLogin = Slotted KPsqlLogin
+slotOf DeclWatch = Slotted KWatch
+slotOf DeclPublication = Slotted KPublication
+
+------------------------------------------------------------------------------------------------------------------------
+-- Counts and the roster
+------------------------------------------------------------------------------------------------------------------------
+
+||| How many declarations of each slotted kind the schema holds.
+public export
+record Counts where
+  constructor MkCounts
+  nLayers : Nat
+  nRefinements : Nat
+  nEnumerations : Nat
+  nSums : Nat
+  nRelations : Nat
+  nConstraints : Nat
+  nLockGroups : Nat
+  nFunctions : Nat
+  nClaims : Nat
+  nQueries : Nat
+  nUpdates : Nat
+  nPrincipals : Nat
+  nLogins : Nat
+  nEndpoints : Nat
+  nFlows : Nat
+  nPsqlLogins : Nat
+  nWatches : Nat
+  nPublications : Nat
+
+||| The slots of a kind.
+public export
+countOf : Counts -> SlotKind -> Nat
+countOf c KLayer = c.nLayers
+countOf c KRefinement = c.nRefinements
+countOf c KEnum = c.nEnumerations
+countOf c KSum = c.nSums
+countOf c KRelation = c.nRelations
+countOf c KConstraint = c.nConstraints
+countOf c KLockGroup = c.nLockGroups
+countOf c KFunction = c.nFunctions
+countOf c KClaims = c.nClaims
+countOf c KQuery = c.nQueries
+countOf c KUpdate = c.nUpdates
+countOf c KPrincipal = c.nPrincipals
+countOf c KLogin = c.nLogins
+countOf c KEndpoint = c.nEndpoints
+countOf c KFlow = c.nFlows
+countOf c KPsqlLogin = c.nPsqlLogins
+countOf c KWatch = c.nWatches
+countOf c KPublication = c.nPublications
+
+||| Whether a refinement ranges natively: over a base PostgreSQL ranges (its range's SQL type), or not at all.
+public export
+data RefinementRange = RangesOver RangeBase | NotRangeable
+
+||| An enumeration's order and its label count less one (an enumeration holds at least one label).
+public export
+record EnumMeta where
+  constructor MkEnumMeta
+  order : OrderState
+  labelsLess : Nat
+
+||| The roster: the counts, each enumeration's meta, each sum's arm count less one (a sum holds at least one arm) and
+||| each refinement's range.
+public export
+record Roster where
+  constructor MkRoster
+  counts : Counts
+  enums : Vect counts.nEnumerations EnumMeta
+  sumArmsLess : Vect counts.nSums Nat
+  refinementRange : Vect counts.nRefinements RefinementRange
+
+------------------------------------------------------------------------------------------------------------------------
+-- Nominal indices
+------------------------------------------------------------------------------------------------------------------------
+
+||| A declaration of kind `k`: a bounded index into the roster's count of `k`.
+public export
+record Slot (0 r : Roster) (0 k : SlotKind) where
+  constructor MkSlot
+  slotIx : Fin (countOf r.counts k)
+
+||| A label of enumeration `d`: bounded by `d`'s own label count.
+public export
+record Label (0 r : Roster) (0 d : Slot r KEnum) where
+  constructor MkLabel
+  labelIx : Fin (S (index d.slotIx r.enums).labelsLess)
+
+||| An arm of sum `d`: bounded by `d`'s own arm count.
+public export
+record Arm (0 r : Roster) (0 d : Slot r KSum) where
+  constructor MkArm
+  armIx : Fin (S (index d.slotIx r.sumArmsLess))
+
+||| An enumeration's order, the roster's one copy of it.
+public export
+enumOrderOf : (r : Roster) -> Slot r KEnum -> OrderState
+enumOrderOf r d = (index d.slotIx r.enums).order
+
+||| Every slot of a kind, in declaration order.
+public export
+slotsOfKind : (r : Roster) -> (k : SlotKind) -> Vect (countOf r.counts k) (Slot r k)
+slotsOfKind r k = map MkSlot (allFins (countOf r.counts k))
+
+export
+DecEq (Slot r k) where
+  decEq (MkSlot a) (MkSlot b) = case decEq a b of
+    Yes Refl => Yes Refl
+    No c => No (\Refl => c Refl)
+
+export
+Eq (Slot r k) where
+  a == b = a.slotIx == b.slotIx
+
+export
+Ord (Slot r k) where
+  compare a b = compare (finToNat a.slotIx) (finToNat b.slotIx)

@@ -35,6 +35,7 @@ import Grizzle.Logical.Tuple
 import Grizzle.Logical.Typing
 import Grizzle.Check.Schema.Computed
 import Grizzle.Check.Schema.Position
+import Grizzle.Roster
 import Grizzle.Check.Schema.SetWise
 import Grizzle.Check.Schema.Verdict
 import public Grizzle.Check.Schema.KeySize
@@ -130,51 +131,12 @@ slotsOf (_ :: xs) = FZ :: map FS (slotsOf xs)
 -- The header: declaration slots
 --------------------------------------------------------------------------------
 
-||| How many declarations of each kind the catalogue holds (policies have no name and no slot: Check.Access's).
+||| The slots of a declaration kind: its slotted kind's count, none for a policy (which holds no slot).
 public export
-record Counts where
-  constructor MkCounts
-  nLayers : Nat
-  nRefinements : Nat
-  nEnumerations : Nat
-  nSums : Nat
-  nRelations : Nat
-  nConstraints : Nat
-  nLockGroups : Nat
-  nFunctions : Nat
-  nClaims : Nat
-  nQueries : Nat
-  nUpdates : Nat
-  nPrincipals : Nat
-  nLogins : Nat
-  nEndpoints : Nat
-  nFlows : Nat
-  nPsqlLogins : Nat
-  nWatches : Nat
-  nPublications : Nat
-
-||| The slots of a kind.
-public export
-countOf : Counts -> DeclKind -> Nat
-countOf c DeclSchema = c.nLayers
-countOf c DeclRefinement = c.nRefinements
-countOf c DeclEnumeration = c.nEnumerations
-countOf c DeclSum = c.nSums
-countOf c DeclRelation = c.nRelations
-countOf c DeclConstraint = c.nConstraints
-countOf c DeclLockGroup = c.nLockGroups
-countOf c DeclFunction = c.nFunctions
-countOf c DeclClaims = c.nClaims
-countOf c DeclPolicy = 0
-countOf c DeclQuery = c.nQueries
-countOf c DeclUpdateProgram = c.nUpdates
-countOf c DeclPrincipal = c.nPrincipals
-countOf c DeclLoginRole = c.nLogins
-countOf c DeclEndpoint = c.nEndpoints
-countOf c DeclFlow = c.nFlows
-countOf c DeclPsqlLogin = c.nPsqlLogins
-countOf c DeclWatch = c.nWatches
-countOf c DeclPublication = c.nPublications
+kindCount : Counts -> DeclKind -> Nat
+kindCount c k = case slotOf k of
+  Slotted s => countOf c s
+  Unslotted => 0
 
 ||| A declaration's identity: its qualified name and where it was written.
 public export
@@ -301,7 +263,7 @@ public export
 record Header where
   constructor MkHeader
   counts : Counts
-  names : (k : DeclKind) -> Vect (countOf counts k) Named
+  names : (k : DeclKind) -> Vect (kindCount counts k) Named
   refinements : Vect counts.nRefinements RefinementEntry
 
 --------------------------------------------------------------------------------
@@ -521,7 +483,7 @@ record RawExport (c : Counts) where
   modulePath : String
   exportName : String
   kind : DeclKind
-  slot : Fin (countOf c kind)
+  slot : Fin (kindCount c kind)
 
 -- A publication over the relations' slots: its relation, the attributes it projects (that relation's slots, in its
 -- heading's order), every key of the relation it projects whole (at least one; the primary first when projected),
@@ -579,13 +541,13 @@ typeResolver s = s.resolver
 ||| A declaration of the catalogue, of a kind: its slot, proof the name is declared.
 export
 data Decl : (s : CheckedSchema) -> DeclKind -> Type where
-  MkDecl : (s : CheckedSchema) -> (k : DeclKind) -> Fin (countOf s.header.counts k) -> Decl s k
+  MkDecl : (s : CheckedSchema) -> (k : DeclKind) -> Fin (kindCount s.header.counts k) -> Decl s k
 
-declSlot : Decl s k -> Fin (countOf s.header.counts k)
+declSlot : Decl s k -> Fin (kindCount s.header.counts k)
 declSlot (MkDecl _ _ i) = i
 
 -- Another declaration of the same catalogue, by its kind's slot.
-sibling : Decl s k -> (k' : DeclKind) -> Fin (countOf s.header.counts k') -> Decl s k'
+sibling : Decl s k -> (k' : DeclKind) -> Fin (kindCount s.header.counts k') -> Decl s k'
 sibling (MkDecl s _ _) k' i = MkDecl s k' i
 
 ||| One declaration of a kind is another exactly where they are one slot.
@@ -624,7 +586,7 @@ schemaRoot s = s.root
 export
 lookupDecl : (s : CheckedSchema) -> (k : DeclKind) -> String -> Lookup (Decl s k)
 lookupDecl s k n = case lookupMap (k, n) s.byName of
-  Found i => mapLookup (MkDecl s k) (natToFinLookup i (countOf s.header.counts k))
+  Found i => mapLookup (MkDecl s k) (natToFinLookup i (kindCount s.header.counts k))
   Missing => Missing
   where
     natToFinLookup : Nat -> (m : Nat) -> Lookup (Fin m)
@@ -635,7 +597,7 @@ lookupDecl s k n = case lookupMap (k, n) s.byName of
 ||| Every declaration of a kind, in declaration order.
 export
 declarations : (s : CheckedSchema) -> (k : DeclKind) -> List (Decl s k)
-declarations s k = map (MkDecl s k) (toList (allFins' (countOf s.header.counts k)))
+declarations s k = map (MkDecl s k) (toList (allFins' (kindCount s.header.counts k)))
   where
     allFins' : (m : Nat) -> Vect m (Fin m)
     allFins' Z = []
@@ -1767,9 +1729,9 @@ leftLanguage pats bound = case parsedPatterns pats of
   Missing => Missing
   Found ps =>
     let byteBound = case bound of
-          BytesAtMost n => [seqOf [Bol, repeatOf (Chars textUniverse) 0 (UpTo (countOf (integerToNat n.value))), Eol]]
+          BytesAtMost n => [seqOf [Bol, repeatOf (Chars textUniverse) 0 (UpTo (Grizzle.Regex.Ir.countOf (integerToNat n.value))), Eol]]
           BytesUnbounded => case patternsBound pats of
-            PatternsAtMost m => [seqOf [Bol, repeatOf (Chars textUniverse) 0 (UpTo (countOf (cast m))), Eol]]
+            PatternsAtMost m => [seqOf [Bol, repeatOf (Chars textUniverse) 0 (UpTo (Grizzle.Regex.Ir.countOf (cast m))), Eol]]
             _ => []
     in Found (case ps ++ byteBound of { [] => [Eps]; xs => xs })
 
@@ -2608,7 +2570,7 @@ countsOf nm =
            (length (nm DeclLoginRole)) (length (nm DeclEndpoint)) (length (nm DeclFlow))
            (length (nm DeclPsqlLogin)) (length (nm DeclWatch)) (length (nm DeclPublication))
 
-namesOf : (nm : DeclKind -> List Named) -> (k : DeclKind) -> Vect (countOf (countsOf nm) k) Named
+namesOf : (nm : DeclKind -> List Named) -> (k : DeclKind) -> Vect (kindCount (countsOf nm) k) Named
 namesOf nm DeclSchema = vectOf (nm DeclSchema)
 namesOf nm DeclRefinement = vectOf (nm DeclRefinement)
 namesOf nm DeclEnumeration = vectOf (nm DeclEnumeration)
@@ -2933,7 +2895,7 @@ publicationOf h rels ds layers root (MkLayered l p pub) =
 
 exportOf : (c : Counts) -> Declarations -> Export -> Outcome (RawExport c)
 exportOf c ds e = case lookupKind e.kind e.name.text ds of
-  Found d => mapOutcome (MkRawExport e.modulePath.text e.exportName.text e.kind) (finOf (countOf c e.kind) d.dSlot)
+  Found d => mapOutcome (MkRawExport e.modulePath.text e.exportName.text e.kind) (finOf (kindCount c e.kind) d.dSlot)
   Missing => Refused (MkNonEmpty (refuseAt [] (UnknownDeclaration e.kind e.name.text NoNearest)) [])
 
 byNameOf : Declarations -> TotalMap (DeclKind, String) Nat

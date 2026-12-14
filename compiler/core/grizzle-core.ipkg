@@ -22,6 +22,7 @@ modules = Grizzle.Base.Ascii
         , Grizzle.UserName
         , Grizzle.UserName.Literal
         , Grizzle.Types
+        , Grizzle.Roster
         , Grizzle.TypeSpelling
         , Grizzle.Desc.Ast
         , Grizzle.Desc.Wire.Knot
