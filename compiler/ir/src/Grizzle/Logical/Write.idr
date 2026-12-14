@@ -87,18 +87,23 @@ record Change where
   guards : List RowPred
   assignment : Assignment [inputHeading] (attributes targetHeading)
 
-||| Changes in statement order: each stratum's changes touch distinct relations and may run in any order among
-||| themselves; a stratum runs after every stratum before it (parents inserted before the rows that include them,
-||| children deleted before their parents), the order Logical.Build computes from the inclusion dependencies.
+||| One statement of a write, in statement order: a stratum runs after every stratum before it (parents inserted before
+||| the rows that include them, children deleted before their parents), the order Logical.Build computes from the
+||| inclusion dependencies.
 public export
-record Stratum where
-  constructor MkStratum
-  firstChange : Change
-  laterChanges : List Change
+data Stratum : Type where
+  ||| One change, its statement alone.
+  Single : Change -> Stratum
+  ||| Two or more changes whose relations include one another, directly or through each other (one strongly connected
+  ||| component of the inclusions among a program's inserts and puts, or among its deletes: two foreign keys each way,
+  ||| or a longer cycle). They are one statement, one data-modifying CTE each, so PostgreSQL's referential checks, which
+  ||| run at the statement's end, see every side; as separate statements each would be refused for lacking the other.
+  CoWrite : Change -> Change -> List Change -> Stratum
 
 export
 stratumChanges : Stratum -> List Change
-stratumChanges (MkStratum c cs) = c :: cs
+stratumChanges (Single c) = [c]
+stratumChanges (CoWrite c d cs) = c :: d :: cs
 
 ||| A read-back: a named nested result over the state after every change.
 public export

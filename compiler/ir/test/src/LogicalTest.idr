@@ -21,6 +21,9 @@
 ||| - Write sites: every site carries its relation's primary key; an update's or put's written attributes are every
 |||   attribute it does not keep, but a key attribute taken from the input (which locates the row), so a key attribute
 |||   the database fills is written; a key position outside the heading is an internal error, never a name dropped.
+||| - Strata: a write's changes in statement order, a parent before its child, each strongly connected component of
+|||   the inclusions among its inserts (or, reversed, its deletes) one co-written stratum, independent changes in the
+|||   program's order.
 ||| Any failure exits 1.
 module LogicalTest
 
@@ -402,13 +405,55 @@ siteCases =
   , ("a key position outside the heading", siteText UpdateOp (AssignFrom (colP 0) (AssignFrom (colP 1) AssignNil)) (MkNonEmpty 0 [5]),
      "internal error") ]
 
+-- A change of relation `n` (heading P's attributes under n's name), by its operation.
+changeOf : Logical.Write.ChangeOp -> String -> Change
+changeOf op n =
+  let h = MkHeading (qual n) (attributes hP) Refl
+      ref = MkRelRef (qual n) h (MkNonEmpty (MkNonEmpty 0 []) []) in
+  MkChange op h ref h (mkJoin h (AtomsSnoc AtomsNil (AtomRel ref)) [] (identityProj {ctx = []} h) BagHead) [] (AssignKept (AssignKept AssignNil))
+
+-- The strata as text: each change by its relation, a co-written stratum in braces.
+strataText : List Stratum -> List String
+strataText = map one
+  where
+    rel : Change -> String
+    rel c = (relRefName (target c)).name
+    one : Stratum -> String
+    one (Single c) = rel c
+    one (CoWrite c d cs) = "{" ++ concat (intersperse " " (map rel (c :: d :: cs))) ++ "}"
+
+ins : String -> Change
+ins = changeOf (InsertOp RefuseConflict)
+
+-- (from, to): from's rows include to's (to is the parent).
+strataCases : List (String, List String, List String)
+strataCases =
+  [ ("a parent before its child, whatever the program's order",
+     strataText (orderChanges [("Child", "Parent")] [ins "Child", ins "Parent"]), ["Parent", "Child"])
+  , ("a mirror is one co-written statement",
+     strataText (orderChanges [("Title", "State"), ("State", "Title")] [ins "Title", ins "State"]), ["{Title State}"])
+  , ("a three-relation cycle with a child after it and an independent change in program order",
+     strataText (orderChanges [("A", "B"), ("B", "C"), ("C", "A"), ("D", "A")] [ins "D", ins "E", ins "A", ins "B", ins "C"]),
+     ["E", "{A B C}", "D"])
+  , ("a self-inclusion is a single change",
+     strataText (orderChanges [("Turn", "Turn")] [ins "Turn"]), ["Turn"])
+  , ("deletes: a child before its parent, a mirror co-written",
+     strataText (orderChanges [("Child", "Parent"), ("X", "Y"), ("Y", "X")]
+                  [changeOf DeleteOp "Parent", changeOf DeleteOp "Child", changeOf DeleteOp "X", changeOf DeleteOp "Y"]),
+     ["Child", "Parent", "{X Y}"])
+  , ("updates stay single, after the inserts and before the deletes",
+     strataText (orderChanges [] [changeOf DeleteOp "R", changeOf UpdateOp "R", ins "R"]), ["R", "R", "R"]) ]
+
+strataFailures : List Failure
+strataFailures = concatMap (\(label, got, want) => failIf (got /= want) "orderChanges" (label ++ ": " ++ show got)) strataCases
+
 siteFailures : List Failure
 siteFailures = concatMap (\(label, got, want) => failIf (got /= want) "siteOf" (label ++ ": " ++ got)) siteCases
 
 main : IO ()
 main = do
   let failures = maskFailures ++ equalityFailures ++ renameFailures ++ callFailures ++ importFailures ++ orderFailures
-                 ++ siteFailures
+                 ++ siteFailures ++ strataFailures
   case failures of
     [] => putStrLn ("grizzle-logical-test: every check holds (" ++ show termCount ++ " relational terms, "
                     ++ show (length termSet) ++ " scalar terms, " ++ show (length termSet * length termSet) ++ " pairs)")

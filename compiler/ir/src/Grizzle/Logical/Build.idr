@@ -1299,8 +1299,9 @@ traverseProgramRels f (WriteLogical w) =
       (travList readBack (readBacks w)))
   where
     stratum : Stratum -> Outcome (Stratum, List a)
-    stratum (MkStratum c cs) = andThen (travChange f c) (\(c', l1) =>
-      mapOutcome (\(cs', l2) => (MkStratum c' cs', l1 ++ l2)) (travList (travChange f) cs))
+    stratum (Single c) = mapOutcome (\(c', l) => (Single c', l)) (travChange f c)
+    stratum (CoWrite c d cs) = andThen (travChange f c) (\(c', l1) => andThen (travChange f d) (\(d', l2) =>
+      mapOutcome (\(cs', l3) => (CoWrite c' d' cs', l1 ++ l2 ++ l3)) (travList (travChange f) cs)))
     readBack : ReadBack -> Outcome (ReadBack, List a)
     readBack (MkReadBack n t p) = mapOutcome (\(p', l) => (MkReadBack n t p', l)) (travPlan f p)
 
@@ -1392,17 +1393,64 @@ buildChange env (MkChange op rel tuples guards) =
     guardList _ [] = Done []
     guardList h (g :: rest) = andThen (buildRowPred env h g) (\p => mapOutcome (p ::) (guardList h rest))
 
+-- The strata of one group of changes, `after c o` when c must run after o: each strongly connected component of
+-- `after` (changes that must each run after the other, directly or through others) is one stratum, co-written when it
+-- has two or more changes, and the components come in a topological order, ties in the program's order. Reachability
+-- is closed by fuel (the group's size: a path has at most that many edges), the order by fuel (the components' count).
+strataOf : (Change -> Change -> Bool) -> List Change -> List Stratum
+strataOf after cs =
+  let ixs = indexed cs
+      direct = map (\(_, c) => map fst (filter (\(_, o) => after c o) ixs)) ixs
+      reach = closeReach (length cs) direct
+      comps = map (componentOf reach) (filter (isLeast reach) (map fst ixs)) in
+  concatMap toStratum (topo (length comps) direct comps [])
+  where
+    at : Nat -> List (List Nat) -> List Nat
+    at _ [] = []
+    at Z (x :: _) = x
+    at (S k) (_ :: xs) = at k xs
+    closeReach : Nat -> List (List Nat) -> List (List Nat)
+    closeReach Z r = r
+    closeReach (S k) r =
+      let r' = map (\js => nub (js ++ concatMap (\j => at j r) js)) r in
+      if r' == r then r else closeReach k r'
+    componentOf : List (List Nat) -> Nat -> List Nat
+    componentOf reach i = i :: filter (\j => j /= i && elem j (at i reach) && elem i (at j reach)) (map fst (indexed cs))
+    -- The least index of its component names it.
+    isLeast : List (List Nat) -> Nat -> Bool
+    isLeast reach i = all (\j => j >= i) (componentOf reach i)
+    -- A component is ready once every change it must run after is in it or already placed.
+    ready : List (List Nat) -> List Nat -> List Nat -> Bool
+    ready direct placed comp = all (\i => all (\j => elem j comp || elem j placed) (at i direct)) comp
+    topo : Nat -> List (List Nat) -> List (List Nat) -> List Nat -> List (List Nat)
+    topo Z _ rest _ = rest
+    topo (S k) direct rest placed = case break (ready direct placed) rest of
+      (before, comp :: after') => comp :: topo k direct (before ++ after') (comp ++ placed)
+      (_, []) => rest
+    changeAt : Nat -> List Change
+    changeAt i = map snd (filter (\(j, _) => j == i) (indexed cs))
+    toStratum : List Nat -> List Stratum
+    toStratum comp = case concatMap changeAt (sort comp) of
+      [c] => [Single c]
+      (c :: d :: more) => [CoWrite c d more]
+      [] => []
+
 -- Changes in statement order: inserts and puts with every relation before the relations that include it, then
--- updates, then deletes with every relation after the relations that include it.
-orderChanges : List (String, String) -> List Change -> List Change
+-- updates (each alone), then deletes with every relation after the relations that include it. Inclusions are read by
+-- relation name (the catalogue's names are unique per kind); a change waits for another of a different relation only.
+-- No change reads another's write (every input and guard reads the state before the call), so a component is never
+-- split across statements.
+export
+orderChanges : List (String, String) -> List Change -> List Stratum
 orderChanges incl cs =
-  let writes = filter isWrite cs
-      updates = filter isUpdate cs
-      deletes = filter isDelete cs in
-  topo (length writes) writes ++ updates ++ reverse (topo (length deletes) deletes)
+  strataOf includes (filter isWrite cs)
+  ++ map Single (filter isUpdate cs)
+  ++ strataOf (\c, o => includes o c) (filter isDelete cs)
   where
     relOf : Change -> String
     relOf c = qualText (relRefName (target c))
+    includes : Change -> Change -> Bool
+    includes c o = relOf o /= relOf c && elem (relOf c, relOf o) incl
     isWrite : Change -> Bool
     isWrite c = case op c of
       InsertOp _ => True
@@ -1416,22 +1464,13 @@ orderChanges incl cs =
     isDelete c = case op c of
       DeleteOp => True
       _ => False
-    -- Whether c must wait for another change of the list: its relation includes another's relation.
-    waits : List Change -> Change -> Bool
-    waits rest c = any (\o => relOf o /= relOf c && elem (relOf c, relOf o) incl) rest
-    -- Kahn's order by fuel (the list's length); a cycle (mutual inclusion) keeps the remaining order.
-    topo : Nat -> List Change -> List Change
-    topo Z rest = rest
-    topo (S k) rest = case break (\c => not (waits rest c)) rest of
-      (before, c :: after) => c :: topo k (before ++ after)
-      (_, []) => rest
 
 export
 buildWrite : Catalog -> DeclPath -> JsonPath -> UpdateProgramDesc -> Outcome WriteIR
 buildWrite cat p at (MkUpdateProgram _ mode params (MkNonEmpty c cs) reads _) = andThen (paramEnv cat (layerOf p) at params) (\env =>
   andThen (gatherAll (buildChange env) (c :: cs)) (\changes =>
     andThen (gatherAll (readBack env) reads) (\rbs =>
-      let strata = map (\x => MkStratum x []) (orderChanges (catInclusions cat) changes)
+      let strata = orderChanges (catInclusions cat) changes
           md = case mode of
                  ModeCall => CallMode
                  ModeLoad => LoadMode in
