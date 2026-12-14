@@ -25,6 +25,8 @@
 		"test/**/*.test.ts",
 		// The scalar catalogue's compile-fail register, which the typecheck alone runs.
 		"test/unit/schema/catalogue.types.ts",
+		// The read forms' compile-fail register (nearest, page, bound queries, recursive rules), which the typecheck alone runs.
+		"test/unit/schema/reads.types.ts",
 		"packages/edge/test/**/*.test.ts",
 		// A generated module is an app's entry: the hand-written one the runtime's tests and the stub engine read.
 		"packages/run/test/fixtures/web.schema.g.js",

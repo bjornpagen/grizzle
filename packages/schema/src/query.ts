@@ -232,6 +232,23 @@ export type TakeCount = number | Param<readonly ["prim", "natural"]>
 const countOf = (count: TakeCount): D.Count =>
 	typeof count === "number" ? { kind: "literal", count } : { kind: "param", name: count.param }
 
+/** A literal count keeps at least one tuple, and is a whole number. */
+const countRefusals = (count: TakeCount, span: SourceSpan, what: string): ReadonlyArray<Refusal> =>
+	refusedWhen(
+		typeof count === "number" && (!Number.isSafeInteger(count) || count < 1),
+		"GZ0102",
+		span,
+		`${what} keeps at least one tuple`
+	)
+
+/** How a page is read on: from a cursor forward (`g.keyset`), from a cursor either way, or at an offset. */
+export interface PageForm {
+	readonly pageForm: Extract<D.RelationExpr, { readonly kind: "page" }>["form"]
+}
+export const keyset: PageForm = { pageForm: "keyset" }
+export const bidirectional: PageForm = { pageForm: "bidirectional" }
+export const positioned: PageForm = { pageForm: "positioned" }
+
 /** Starts a read: its first rule. */
 export interface Read<N extends string, P> {
 	readonly rule: <Tags extends object>(body: RuleBody<N, P, Tags>) => Rules<N, P, Tags, object>
@@ -264,6 +281,19 @@ export type Nested<N extends string, P, Tags extends object, X extends object> =
 	readonly orderBy: (
 		terms: (h: Outer<Tags>) => readonly [OrderTerm, ...Array<OrderTerm>]
 	) => Ordered<Tags, X>
+	/**
+	 * The `count` tuples nearest first by an attribute of its heading (a distance the projection computes), read from an
+	 * approximate index: a search, its result in that order.
+	 */
+	readonly nearest: (
+		by: (h: Outer<Tags>) => Field<Ty, keyof Tags & string>,
+		count: TakeCount
+	) => RelExpr<Tags> & X
+	/** The result read page by page in an order of its heading's attributes, in `form` (`g.keyset`, `g.bidirectional`, `g.positioned`). */
+	readonly page: (
+		terms: (h: Outer<Tags>) => readonly [OrderTerm, ...Array<OrderTerm>],
+		form: PageForm
+	) => RelExpr<Tags> & X
 }
 
 export type Ordered<Tags extends object, X extends object> = RelExpr<Tags> &
@@ -300,15 +330,7 @@ const ordered = <Tags extends object, X extends object>(
 		return finished(
 			relExprOf(
 				e.tags,
-				[
-					...e.refusals,
-					...refusedWhen(
-						typeof count === "number" && (!Number.isSafeInteger(count) || count < 1),
-						"GZ0102",
-						span,
-						"a take keeps at least one tuple"
-					)
-				],
+				[...e.refusals, ...countRefusals(count, span, "a take")],
 				thenLower(e.body, (l, input) =>
 					l.spanned({ kind: "take", input, count: countOf(count) }, span)
 				)
@@ -382,8 +404,58 @@ const nested = <N extends string, P, Tags extends object, X extends object>(
 			),
 			finish
 		)
+	},
+	nearest: (by, count) => {
+		const span = here()
+		const attribute = by(outerOf(e.tags, {})).attribute
+		return finished(
+			relExprOf(
+				e.tags,
+				[
+					...e.refusals,
+					...countRefusals(count, span, "a nearest search"),
+					...notInHeading(e.tags, [attribute], span)
+				],
+				thenLower(e.body, (l, input) =>
+					l.spanned({ kind: "nearest", input, by: attribute, count: countOf(count) }, span)
+				)
+			),
+			finish
+		)
+	},
+	page: (terms, form) => {
+		const span = here()
+		const [first, ...rest] = terms(outerOf(e.tags, {}))
+		const by: D.NonEmpty<D.Ordering> = [first.ordering, ...rest.map((t) => t.ordering)]
+		return finished(
+			relExprOf(
+				e.tags,
+				[
+					...e.refusals,
+					...notInHeading(
+						e.tags,
+						by.map((o) => o.attribute),
+						span
+					)
+				],
+				thenLower(e.body, (l, input) =>
+					l.spanned({ kind: "page", input, by, form: form.pageForm }, span)
+				)
+			),
+			finish
+		)
 	}
 })
+
+/** An attribute an order or a search names that the heading lacks (another read's), refused. */
+const notInHeading = (
+	tags: object,
+	attributes: ReadonlyArray<string>,
+	span: SourceSpan
+): ReadonlyArray<Refusal> =>
+	attributes.flatMap((a) =>
+		refusedWhen(!Object.hasOwn(tags, a), "GZ0103", span, `the result has no attribute ${a}`)
+	)
 
 const bothLower = <A, B, C>(
 	x: Lowering<A>,

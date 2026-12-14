@@ -88,8 +88,17 @@ export type {
 	QueryProgram,
 	Watch
 } from "#schema/program.ts"
-export { asc, desc, many, one, relationParam } from "#schema/query.ts"
-export type { Param, RelationParam } from "#schema/query.ts"
+export {
+	asc,
+	bidirectional,
+	desc,
+	keyset,
+	many,
+	one,
+	positioned,
+	relationParam
+} from "#schema/query.ts"
+export type { PageForm, Param, RelationParam } from "#schema/query.ts"
 export {
 	anyFirstInsert,
 	attested,
