@@ -15,6 +15,7 @@ import {
 	Deadline,
 	load,
 	NodeDb,
+	PoolShare,
 	principal,
 	type QueryDb,
 	type WatchEvent,
@@ -31,9 +32,10 @@ import {
 	Template,
 	type TemplateDatabase
 } from "@bjornpagen/testing/resources"
-import { Array as Arr, Duration, Effect, FileSystem, Layer, Stream } from "effect"
+import { Array as Arr, Duration, Effect, FileSystem, Layer, Redacted, Result, Stream } from "effect"
 import * as Pg from "pg"
 import { author, loadItems, titles, web } from "#run-fixtures/web.schema.g.js"
+import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
 
 const templateBudgetMillis = 30_000
 
@@ -103,17 +105,14 @@ export const aWatchFollowsItsReadAndAResumeTellsNothingOfUnseenChanges = propert
 					Effect.gen(function* () {
 						const clone = yield* db
 						const member: PgMember = clone.member
-						const connection: Pg.ClientConfig = {
-							user: "l_qti_web",
-							password: "web",
-							database: clone.name,
-							port: member.port,
-							...(member.tls.kind === "tls"
-								? { host: "localhost", ssl: { ca: member.tls.ca, servername: "localhost" } }
-								: { host: member.socket })
-						}
 						const services = yield* Layer.build(
-							NodeDb.layer({ login: web, connection, deploymentId: "d_test" })
+							NodeDb.layer({
+								login: web,
+								reach: reachOf(member, clone.name, { tag: "Direct" }, memberCa),
+								credential: { tag: "Password", password: Redacted.make("web") },
+								pool: Result.getOrThrow(PoolShare.of(web, 1)),
+								deploymentId: "d_test"
+							})
 						)
 						const scenario = Effect.gen(function* () {
 							yield* loaded("i_a", "S.1")

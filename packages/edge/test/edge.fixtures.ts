@@ -13,7 +13,16 @@ import {
 	safeInteger,
 	writeJson
 } from "@bjornpagen/grizzle-text/json"
-import { Array as Arr, Context, Effect, Layer, Order, Redacted, String as Str } from "effect"
+import {
+	Array as Arr,
+	Context,
+	Effect,
+	Layer,
+	Order,
+	Redacted,
+	Result,
+	String as Str
+} from "effect"
 import type { Signature } from "effect/crypto"
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { Jwk, Jws } from "effect/jose"
@@ -1632,7 +1641,13 @@ const runtimeEndpoints: Endpoints<Query> = ((): Endpoints<Query> => {
 })()
 
 /** A database no host can reach: nothing listens on port 1. */
-const unreachable = "postgresql://web@127.0.0.1:1/qti"
+const unreachableString = "postgresql://web@127.0.0.1:1/qti"
+
+const unreachable = {
+	reach: { tag: "Socket", directory: "/nonexistent", port: 1, database: "qti" },
+	credential: { tag: "Peer" },
+	pool: Result.getOrThrow(R.PoolShare.of(runtimeEndpoints.login, 1))
+} as const
 
 /** A request to a mounted host, and the status it must answer. */
 interface HostCase {
@@ -1719,7 +1734,7 @@ export const hostAnswer = (
 						mcpSettings,
 						kind: "workers",
 						host: {
-							hyperdrive: () => ({ connectionString: unreachable }),
+							hyperdrive: () => ({ connectionString: unreachableString }),
 							deployment: () => "test",
 							deployToken: () => deployToken
 						}
@@ -1743,7 +1758,7 @@ export const hostAnswer = (
 						mcpResources: { qti: qtiDeclared },
 						mcpSettings,
 						kind: "node",
-						host: { env, connection: { connectionString: unreachable }, deploymentId: "test" }
+						host: { env, ...unreachable, deploymentId: "test" }
 					})
 					yield* fetched(node)
 					if (c.host === "node") {
@@ -1767,7 +1782,7 @@ export const hostAnswer = (
 						kind: "vercel",
 						host: {
 							env,
-							connection: { connectionString: unreachable },
+							...unreachable,
 							deploymentId: "test",
 							attachDatabasePool: () => {
 								attached += 1

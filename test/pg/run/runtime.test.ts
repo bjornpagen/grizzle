@@ -18,6 +18,7 @@ import {
 	Deadline,
 	load,
 	NodeDb,
+	PoolShare,
 	page,
 	type Principal,
 	principal,
@@ -36,7 +37,7 @@ import {
 	Template,
 	type TemplateDatabase
 } from "@bjornpagen/testing/resources"
-import { Array as Arr, Duration, Effect, FileSystem, Layer } from "effect"
+import { Array as Arr, Duration, Effect, FileSystem, Layer, Redacted, Result } from "effect"
 import * as Pg from "pg"
 import {
 	align,
@@ -47,6 +48,7 @@ import {
 	titles,
 	web
 } from "#run-fixtures/web.schema.g.js"
+import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
 
 /**
  * The CPU a worker may spend opening the installation's template: one install of a few dozen statements.
@@ -319,15 +321,6 @@ export const everyDrawnSequenceOfCallsAnswersWhatTheContractStatesOverTheModelsS
 					Effect.gen(function* () {
 						const clone = yield* db
 						const member = clone.member
-						const connection: Pg.ClientConfig = {
-							user: "l_qti_web",
-							password: "web",
-							database: clone.name,
-							port: member.port,
-							...(member.tls.kind === "tls"
-								? { host: "localhost", ssl: { ca: member.tls.ca, servername: "localhost" } }
-								: { host: member.socket })
-						}
 						const retire = Effect.acquireUseRelease(
 							Effect.promise(() => superuserClient(member, clone.name)),
 							(client) =>
@@ -345,7 +338,13 @@ export const everyDrawnSequenceOfCallsAnswersWhatTheContractStatesOverTheModelsS
 							})
 						)
 						const services = yield* Layer.build(
-							NodeDb.layer({ login: web, connection, deploymentId: "d_test" })
+							NodeDb.layer({
+								login: web,
+								reach: reachOf(member, clone.name, { tag: "Direct" }, memberCa),
+								credential: { tag: "Password", password: Redacted.make("web") },
+								pool: Result.getOrThrow(PoolShare.of(web, 1)),
+								deploymentId: "d_test"
+							})
 						)
 						yield* Effect.provideContext(run, services)
 					})

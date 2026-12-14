@@ -14,12 +14,13 @@ import {
 	Deadline,
 	load,
 	NodeDb,
+	PoolShare,
 	principal,
 	type QueryDb,
 	read,
 	write
 } from "@bjornpagen/grizzle/run"
-import { Duration, Effect, type Layer } from "effect"
+import { Duration, Effect, type Layer, Result } from "effect"
 import {
 	blueprint_app,
 	builder,
@@ -41,12 +42,11 @@ const env = (name: string): string => {
 	return value
 }
 
-const connection = {
-	host: env("PGHOST"),
-	port: Number(env("PGPORT")),
-	database: env("PGDATABASE"),
-	user: env("PGUSER")
-}
+const reached = (login: { readonly connections: number; readonly loadConnections: number }) => ({
+	reach: { tag: "Socket", directory: env("PGHOST"), port: Number(env("PGPORT")), database: env("PGDATABASE") },
+	credential: { tag: "Peer" },
+	pool: Result.getOrThrow(PoolShare.of(login, 1))
+}) as const
 
 const run = <A, E>(
 	db: Layer.Layer<QueryDb | CopyDb>,
@@ -54,9 +54,9 @@ const run = <A, E>(
 ): Promise<A> =>
 	Effect.runPromise(effect.pipe(Deadline.within(Duration.seconds(30)), Effect.provide(db)))
 
-const admin = NodeDb.layer({ login: standards_admin, connection, deploymentId: "e2e" })
-const loader = NodeDb.layer({ login: standards, connection, deploymentId: "e2e" })
-const app = NodeDb.layer({ login: blueprint_app, connection, deploymentId: "e2e" })
+const admin = NodeDb.layer({ login: standards_admin, ...reached(standards_admin), deploymentId: "e2e" })
+const loader = NodeDb.layer({ login: standards, ...reached(standards), deploymentId: "e2e" })
+const app = NodeDb.layer({ login: blueprint_app, ...reached(blueprint_app), deploymentId: "e2e" })
 const anAdmin = principal(releaseAdmin, { sub: "user_admin", role: "admin" })
 const theLoader = principal(standardsLoader, {})
 const anEditor = principal(builder, { sub: "user_x", role: "editor" })

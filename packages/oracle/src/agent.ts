@@ -117,7 +117,7 @@ server.listen(0, "127.0.0.1", () => {
  * serving two logins exports two) served through the candidate's own edge test entry (`@bjornpagen/grizzle-edge/oracle`'s
  * serveOracle, by its path in the candidate's grizzle, `grizzle`, with no MCP settings), each call's claims its
  * `x-oracle-claims` header, each login's pools the runtime's NodeDb over the database its arguments name (`<socket>
- * <port> <database> <user>`), each call under a deadline well past any call of a local database. It prints `listening
+ * <port> <database>`), each session its login's own role over the socket, by peer, each call under a deadline well past any call of a local database. It prints `listening
  * <login> <http> <mcp>` for each login, then `ready`, and serves until it is stopped; a module that exports no
  * endpoints fails the host before it listens. It is a test host: nothing in it is any deployment's.
  */
@@ -132,11 +132,11 @@ export const candidateHostText = (grizzle: string, modules: ReadonlyArray<string
 	)
 	return `${Arr.join(generated, "\n")}
 import { kept, serveOracle } from ${literal(`${grizzle}/packages/edge/src/oracle.ts`)}
-import { Deadline, NodeDb } from ${literal(`${grizzle}/packages/run/src/index.ts`)}
-import { Duration, Effect } from "effect"
+import { Deadline, NodeDb, PoolShare } from ${literal(`${grizzle}/packages/run/src/index.ts`)}
+import { Duration, Effect, Result } from "effect"
 
-const [socket, port, database, user] = process.argv.slice(2)
-const connection = { host: socket, port: Number(port), database, user }
+const [socket, port, database] = process.argv.slice(2)
+const reach = { tag: "Socket", directory: socket, port: Number(port), database }
 const logins = [${names}].flatMap((module, index) => {
 	const served = Object.entries(module).filter(([name]) => name.endsWith("Endpoints")).map(([, value]) => value)
 	if (served.length === 0) throw new Error("oracle host: module " + index + " exports no <login>Endpoints")
@@ -144,7 +144,7 @@ const logins = [${names}].flatMap((module, index) => {
 })
 const program = Effect.gen(function* () {
 	for (const endpoints of logins) {
-		const pools = kept(NodeDb.layer({ login: endpoints.login, connection, deploymentId: "oracle" }))
+		const pools = kept(NodeDb.layer({ login: endpoints.login, reach, credential: { tag: "Peer" }, pool: Result.getOrThrow(PoolShare.of(endpoints.login, 1)), deploymentId: "oracle" }))
 		const services = {
 			provide: (self) => pools.provide(Deadline.within(Duration.seconds(60))(self)),
 			dispose: pools.dispose

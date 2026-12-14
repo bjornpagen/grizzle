@@ -11,8 +11,8 @@
  *   node main.ts orphan <sku>         adds a review of no product, which reviewedProduct refuses
  */
 
-import { Deadline, NodeDb, principal, type QueryDb, read, write } from "@bjornpagen/grizzle/run"
-import { Duration, Effect } from "effect"
+import { Deadline, NodeDb, PoolShare, principal, type QueryDb, read, write } from "@bjornpagen/grizzle/run"
+import { Duration, Effect, Result } from "effect"
 import { addProducts, addReviews, clerk, products, reviewsOf, till } from "./shop.schema.g.js"
 
 const env = (name: string): string => {
@@ -25,12 +25,9 @@ const env = (name: string): string => {
 
 const db = NodeDb.layer({
 	login: till,
-	connection: {
-		host: env("PGHOST"),
-		port: Number(env("PGPORT")),
-		database: env("PGDATABASE"),
-		user: env("PGUSER")
-	},
+	reach: { tag: "Socket", directory: env("PGHOST"), port: Number(env("PGPORT")), database: env("PGDATABASE") },
+	credential: { tag: "Peer" },
+	pool: Result.getOrThrow(PoolShare.of(till, 1)),
 	deploymentId: "e2e"
 })
 

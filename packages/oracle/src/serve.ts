@@ -76,8 +76,7 @@ export const serve = Effect.fn("serve")(function* (
 					`${config.dir}/oracle-host.ts`,
 					at.socket,
 					String(at.port),
-					at.database,
-					at.user
+					at.database
 				]
 	const handle = yield* ChildProcess.make("node", args, {
 		cwd: config.dir,

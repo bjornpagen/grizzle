@@ -25,6 +25,7 @@ import {
 	StatementFailed
 } from "#run/pg.ts"
 import type { Login } from "#run/program.ts"
+import { type Credential, clientConfigOf, type PoolShare, type Reach } from "#run/reach.ts"
 import {
 	CopyDb,
 	HubDb,
@@ -140,11 +141,15 @@ const cancelFrom =
 			(client) => Effect.promise(() => client.end())
 		).pipe(Effect.catchCause((cause) => Effect.logWarning("CancelRequestFailed", cause)))
 
-/** What a long-lived deployment passes: the login, how to reach the server, and the deployment's id. */
+/**
+ * What a long-lived deployment passes: the login, where its sessions go and how its role signs in, its instance's share
+ * of the login's connections, and the deployment's id.
+ */
 export interface PoolOptions {
 	readonly login: AnyLogin
-	/** pg's connection settings, without the pool's size, pipeline mode or type parsers, which the runtime sets. */
-	readonly connection: Pg.ClientConfig
+	readonly reach: Reach
+	readonly credential: Credential
+	readonly pool: PoolShare
 	readonly deploymentId: string
 }
 
@@ -158,7 +163,8 @@ const poolsLayer = (
 ): Layer.Layer<QueryDb | CopyDb> =>
 	Layer.effectContext(
 		Effect.gen(function* () {
-			const { login, connection, deploymentId } = options
+			const { login, reach, credential, pool, deploymentId } = options
+			const connection = clientConfigOf(reach, credential, login.name)
 			const made = (max: number, pipelined: boolean): Effect.Effect<Pg.Pool, never, Scope.Scope> =>
 				Effect.acquireRelease(
 					Effect.sync(() => {
@@ -168,8 +174,8 @@ const poolsLayer = (
 					}),
 					(pool) => Effect.promise(() => pool.end())
 				)
-			const queries = yield* made(login.connections, true)
-			const loads = yield* made(login.loadConnections, false)
+			const queries = yield* made(pool.queries, true)
+			const loads = yield* made(pool.loads, false)
 			const transport = (pool: Pg.Pool): Transport => ({
 				mode: { tag: "Direct", cancel: cancelFrom(connection) },
 				acquire: pooledLease(pool),
@@ -182,11 +188,11 @@ const poolsLayer = (
 		})
 	)
 
-/** What a watch hub's deployment passes: the hub's login, how to reach the server, and the deployment's id. */
+/** What a watch hub's deployment passes: the hub's login, where its session goes, how it signs in, the deployment's id. */
 export interface HubPoolOptions {
 	readonly login: HubLogin
-	/** pg's connection settings, without the pool's size, pipeline mode or type parsers, which the runtime sets. */
-	readonly connection: Pg.ClientConfig
+	readonly reach: Reach
+	readonly credential: Credential
 	readonly deploymentId: string
 }
 
@@ -202,19 +208,18 @@ export const NodeDb = Object.freeze({
 	 * A watch hub's layer: HubDb over a pipelined pool of one connection, as a hub's rounds and collections run one
 	 * after another.
 	 */
-	hub: (options: HubPoolOptions): Layer.Layer<HubDb> =>
-		Layer.effect(
+	hub: (options: HubPoolOptions): Layer.Layer<HubDb> => {
+		const connection = clientConfigOf(options.reach, options.credential, options.login.name)
+		return Layer.effect(
 			HubDb,
 			Effect.acquireRelease(
-				Effect.sync(
-					() => new Pg.Pool({ ...options.connection, max: 1, pipeline: true, types: rawTypes })
-				),
+				Effect.sync(() => new Pg.Pool({ ...connection, max: 1, pipeline: true, types: rawTypes })),
 				(pool) => Effect.promise(() => pool.end())
 			).pipe(
 				Effect.map((pool) => ({
 					login: options.login,
 					transport: {
-						mode: { tag: "Direct", cancel: cancelFrom(options.connection) },
+						mode: { tag: "Direct", cancel: cancelFrom(connection) },
 						acquire: pooledLease(pool),
 						background: detached,
 						deploymentId: options.deploymentId
@@ -222,6 +227,7 @@ export const NodeDb = Object.freeze({
 				}))
 			)
 		)
+	}
 })
 
 /** What a Vercel deployment passes beside its pool options: `@vercel/functions`' two functions. */

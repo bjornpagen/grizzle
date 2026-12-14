@@ -35,13 +35,17 @@ export interface WorkersHost<Env> {
 
 export interface NodeHost<Env> {
 	readonly env: Env
-	readonly connection: Pg.ClientConfig
+	readonly reach: R.Reach
+	readonly credential: R.Credential
+	readonly pool: R.PoolShare
 	readonly deploymentId: string
 }
 
 export interface VercelHost<Env> {
 	readonly env: Env
-	readonly connection: Pg.ClientConfig
+	readonly reach: R.Reach
+	readonly credential: R.Credential
+	readonly pool: R.PoolShare
 	readonly deploymentId: string
 	readonly attachDatabasePool: (pool: Pg.Pool) => void
 	readonly waitUntil: (promise: Promise<unknown>) => void
@@ -180,7 +184,9 @@ const mounters = <Env>(
 			host.env,
 			R.NodeDb.layer({
 				login: module.login,
-				connection: host.connection,
+				reach: host.reach,
+				credential: host.credential,
+				pool: host.pool,
 				deploymentId: host.deploymentId
 			})
 		)
@@ -194,7 +200,9 @@ const mounters = <Env>(
 			host.env,
 			R.VercelDb.layer({
 				login: module.login,
-				connection: host.connection,
+				reach: host.reach,
+				credential: host.credential,
+				pool: host.pool,
 				deploymentId: host.deploymentId,
 				attachDatabasePool: host.attachDatabasePool,
 				waitUntil: host.waitUntil

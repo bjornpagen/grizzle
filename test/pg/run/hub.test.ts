@@ -25,6 +25,7 @@ import {
 	type Stale,
 	load,
 	NodeDb,
+	PoolShare,
 	principal,
 	read,
 	type Route,
@@ -46,15 +47,18 @@ import {
 	Array as Arr,
 	Duration,
 	Effect,
-	FileSystem,
 	Fiber,
+	FileSystem,
 	Layer,
 	Option,
 	Queue,
+	Redacted,
+	Result,
 	Stream
 } from "effect"
 import * as Pg from "pg"
 import { author, loadItems, titles, web } from "#run-fixtures/web.schema.g.js"
+import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
 import { hubLogin, hubSetup, hubTeardown, printedHub } from "#test/pg/watch/hub.fixtures.ts"
 
 const templateBudgetMillis = 30_000
@@ -250,30 +254,24 @@ export const theHubLoopWakesEveryWatchThroughWritesGapsAndTheFloor = property.ex
 									discard: true
 								})
 						)
-						const tls = (user: string, password: string): Pg.ClientConfig => ({
-							user,
-							password,
-							database: clone.name,
-							port: member.port,
-							...(member.tls.kind === "tls"
-								? { host: "localhost", ssl: { ca: member.tls.ca, servername: "localhost" } }
-								: { host: member.socket })
-						})
 						const services = yield* Layer.build(
 							NodeDb.layer({
 								login: web,
-								connection: tls("l_qti_web", "web"),
+								reach: reachOf(member, clone.name, { tag: "Direct" }, memberCa),
+								credential: { tag: "Password", password: Redacted.make("web") },
+								pool: Result.getOrThrow(PoolShare.of(web, 1)),
 								deploymentId: "d_test"
 							}).pipe(
 								Layer.merge(
 									NodeDb.hub({
 										login: { name: hubLogin(clone.name), slaMillis: 5_000 },
-										connection: {
-											user: hubLogin(clone.name),
-											database: clone.name,
-											host: member.socket,
-											port: member.port
+										reach: {
+											tag: "Socket",
+											directory: member.socket,
+											port: member.port,
+											database: clone.name
 										},
+										credential: { tag: "Peer" },
 										deploymentId: "d_test"
 									})
 								)
