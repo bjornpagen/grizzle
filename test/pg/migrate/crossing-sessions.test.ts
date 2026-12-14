@@ -145,7 +145,7 @@ export const twoReadCommittedSessionsAcrossTheCrossingsCommitEachEndTypedAndNone
 							yield* ranOk(old.root, before, "generate", "at the cutover", caFile)
 							yield* ranOk(old.root, before, "migrate", "at the cutover", caFile)
 							const plan = yield* crossingPlanOf(crossed, "repinned")
-							yield* writtenAtCutover(plan, itemsOf[which])
+							yield* writtenAtCutover(plan, crossed, itemsOf[which])
 							const after = yield* workspace("sessions")
 							yield* writeConfig(after, spec)
 							yield* fs.copy(`${before}/migrations`, `${after}/migrations`)
@@ -267,7 +267,7 @@ export const aSessionTheFormerLayoutSealedAliveIntoTheCrossingRefusesItTypedAndO
 							yield* ranOk(old.root, before, "generate", "at the cutover", caFile)
 							yield* ranOk(old.root, before, "migrate", "at the cutover", caFile)
 							const plan = yield* crossingPlanOf(crossed, "repinned")
-							yield* writtenAtCutover(plan, itemsOf[which])
+							yield* writtenAtCutover(plan, crossed, itemsOf[which])
 							const after = yield* workspace("colour")
 							yield* writeConfig(after, spec)
 							yield* fs.copy(`${before}/migrations`, `${after}/migrations`)
@@ -338,8 +338,8 @@ export const aSessionTheFormerLayoutSealedAliveIntoTheCrossingRefusesItTypedAndO
 			kills: [
 				{
 					file: "packages/engine/src/deploy/diff/relocate.ts",
-					original: "\t\t\t...guarded(carried),\n",
-					replacement: "",
+					original: "\t\t\t...carriedInOrder(carried),\n\t\t\t...guarded(carried)\n",
+					replacement: "\t\t\t...carriedInOrder(carried)\n",
 					why: "The crossing carries the installation under a live session the former layout sealed: it applies at once, and the property fails at its refusal."
 				},
 				{
@@ -404,7 +404,7 @@ export const aDbOfTheTargetBetweenTheCrossingAndTheFolderAfterItReadsMigratingNe
 							yield* ranOk(old.root, before, "generate", "at the cutover", caFile)
 							yield* ranOk(old.root, before, "migrate", "at the cutover", caFile)
 							const plan = yield* crossingPlanOf(crossed, "repinned")
-							yield* writtenAtCutover(plan, itemsOf[which])
+							yield* writtenAtCutover(plan, crossed, itemsOf[which])
 							const after = yield* workspace("between")
 							yield* writeConfig(after, spec)
 							yield* fs.copy(`${before}/migrations`, `${after}/migrations`)

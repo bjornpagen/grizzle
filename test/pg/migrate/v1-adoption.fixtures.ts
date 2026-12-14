@@ -230,8 +230,11 @@ export const installations = { schemas: [top], logins: [${Arr.join(
  */
 export const adoptedModel = (key: string): InstallationModule => adoptedModelOf(levelsOf(key))
 
-/** The model as this grizzle states it (adoptedModel) with its levels declared as `levels`. */
-export const adoptedModelOf = (levels: Levels): InstallationModule => {
+/**
+ * The model as this grizzle states it with its levels declared as `levels`: its top level and each of its five logins
+ * by its role (timebackLogins), each typed by what it serves; the names are V1's (timebackLogins `after`).
+ */
+export const adoptedBuilt = (levels: Levels) => {
 	const ItemId = str.regex("^it_[a-z0-9]{1,32}$")
 	const Kind = closed.unordered("Kind", ["choice", "text"])
 	const Item = relation(
@@ -286,28 +289,53 @@ export const adoptedModelOf = (levels: Levels): InstallationModule => {
 			.find({ id, bucket: Logic.when(Num.nonzero(step), (k) => Num.mod(weight, k), weight) })
 	})
 	const sla = { millis: 600_000 }
-	const logins = Arr.map(timebackLogins, (l) =>
-		login(
-			top,
-			l.after,
-			[
-				l.access === "reads"
-					? role(top, l.role, wholeEntriesOf(top), { writes: {}, contexts: [], scope: {} })
-					: role(top, l.role, wholeEntriesOf(top), {
-							writes: wholeWritesOf(top),
-							contexts: [],
-							scope: {}
-						})
-			],
-			{
-				connections: 10,
-				sla,
-				workload: l.role === "reader" ? [workload(top, { item: Item, scaled })] : []
-			}
-		)
-	)
-	return { schema: top, logins }
+	const reads = { writes: {}, contexts: [], scope: {} }
+	const writes = { writes: wholeWritesOf(top), contexts: [], scope: {} }
+	return {
+		schema: top,
+		reader: login(top, "reader_app", [role(top, "reader", wholeEntriesOf(top), reads)], {
+			connections: 10,
+			sla,
+			workload: [workload(top, { item: Item, scaled })]
+		}),
+		scan: login(top, "scan_app", [role(top, "scan", wholeEntriesOf(top), reads)], {
+			connections: 10,
+			sla,
+			workload: []
+		}),
+		writer: login(top, "writer_app", [role(top, "writer", wholeEntriesOf(top), writes)], {
+			connections: 10,
+			sla,
+			workload: []
+		}),
+		metadata: login(top, "metadata_app", [role(top, "metadata", wholeEntriesOf(top), writes)], {
+			connections: 10,
+			sla,
+			workload: []
+		}),
+		loader: login(top, "loader_app", [role(top, "loader", wholeEntriesOf(top), writes)], {
+			connections: 10,
+			sla,
+			workload: []
+		})
+	}
 }
+
+/**
+ * The model as this grizzle states it with its levels declared as `levels`: the module of its installation, its top
+ * level and its five logins (adoptedBuilt's, in timebackLogins' order).
+ */
+export const adoptedModelOf = (levels: Levels): InstallationModule => {
+	const built = adoptedBuilt(levels)
+	const logins = [built.reader, built.scan, built.writer, built.metadata, built.loader]
+	return { schema: built.schema, logins }
+}
+
+/**
+ * The model's reader login, `reader_app`, as this grizzle states it under `key` (levels kept), typed with its workload,
+ * `item` and `scaled`, so a Db over it is typed by what it serves; built as adoptedModel builds it.
+ */
+export const adoptedReader = (key: string) => adoptedBuilt(levelsOf(key)).reader
 
 /**
  * The harness's configuration as a keylessPins commit states it (previous.ts Tree): the plan advice QTI runs under,

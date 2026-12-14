@@ -14,6 +14,7 @@
  * cutover's digest of its definition, so no row function of the cutover's is one of this grizzle's names.
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { assert } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, Predicate, Record as Rec, String as Str } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
@@ -68,15 +69,27 @@ export const crossingPlanOf = (name: string, stage: "repinned" | "followed up") 
 type CrossingPlan = Effect.Success<ReturnType<typeof crossingPlanOf>>
 
 /**
- * The items `items` written into an installation the cutover installed, before the crossing, as the substrate's
- * superuser: each an INSERT of its values as parameters into the columns of `plan`'s Item, each value taking the type the
- * cutover gave its column, a domain of this grizzle's no part of that installation; the kind by its code in the roster's
- * order.
+ * The schema the cutover gave a level this grizzle installs as `schema` under `key`: the level's own name, before keys
+ * led every schema of an installation (`<key>_<level>`).
  */
-export const writtenAtCutover = (plan: CrossingPlan, items: ReadonlyArray<ItemFact>) =>
+export const cutoverSchemaOf = (key: string, schema: string): string => {
+	const lead = `${key}_`
+	assert.ok(Str.startsWith(lead)(schema), `the schema ${schema} is led by its key ${key}`)
+	return Str.slice(lead.length)(schema)
+}
+
+/**
+ * The items `items` written into an installation the cutover installed under `key`, before the crossing, as the
+ * substrate's superuser: each an INSERT of its values as parameters into the columns of `plan`'s Item, each value taking
+ * the type the cutover gave its column, a domain of this grizzle's no part of that installation; the kind by its code in
+ * the roster's order. The table stands where the cutover put it: in its level's schema as the cutover named it, the
+ * level's own name, which this grizzle's plan names `<key>_<level>` (cutoverSchemaOf).
+ */
+export const writtenAtCutover = (plan: CrossingPlan, key: string, items: ReadonlyArray<ItemFact>) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const table = defined(plan.tables["Item"], "the plan's table of Item")
+		const schema = cutoverSchemaOf(key, table.name.schema)
 		const codes = defined(plan.rosters["Kind"], "the plan's roster Kind").codes.names
 		const column = (field: keyof ItemFact) =>
 			quoteIdent(
@@ -87,7 +100,7 @@ export const writtenAtCutover = (plan: CrossingPlan, items: ReadonlyArray<ItemFa
 			)
 		for (const item of items) {
 			yield* substrate.admin.query(
-				`INSERT INTO ${quoteIdent(table.name.schema)}.${quoteIdent(table.name.name)} (${column("id")}, ${column("kind")}, ${column("weight")}, ${column("step")}) VALUES ($1, $2, $3, $4)`,
+				`INSERT INTO ${quoteIdent(schema)}.${quoteIdent(table.name.name)} (${column("id")}, ${column("kind")}, ${column("weight")}, ${column("step")}) VALUES ($1, $2, $3, $4)`,
 				[item.id, codes.indexOf(item.kind), item.weight, item.step]
 			)
 		}

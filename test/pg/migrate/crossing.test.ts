@@ -225,7 +225,7 @@ export const anInstallationDraftedAtTheCutoverHoldingDataIsCarriedByGenerateAndM
 							}
 							const crossedPlan = yield* crossingPlanOf(crossed, "repinned")
 							if (path !== "a fresh installation through the crossing") {
-								yield* writtenAtCutover(crossedPlan, items)
+								yield* writtenAtCutover(crossedPlan, crossed, items)
 							}
 
 							const after = yield* configured(crossed, "repinned")
