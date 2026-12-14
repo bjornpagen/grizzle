@@ -1838,17 +1838,33 @@ data Stack : Nat -> Type where
   Lin : Stack Z
   (:<) : Stack n -> StackedLayer n -> Stack (S n)
 
+||| The top layer when it is the one named (`here`), else the layer below it found.
+public export
+namedAt : {m : Nat} -> (here : Bool) -> Lookup (Fin m) -> Lookup (Fin (S m))
+namedAt True _ = Found last
+namedAt False below = mapLookup weaken below
+
 ||| The layer of a stack whose name is `n`.
 public export
 nameIndex : {m : Nat} -> Stack m -> Name -> Lookup (Fin m)
 nameIndex Lin _ = Missing
-nameIndex (st :< l) n = if l.schema.name == n then Found last else mapLookup weaken (nameIndex st n)
+nameIndex (st :< l) n = namedAt (l.schema.name == n) (nameIndex st n)
 
-||| A stack's layers, bottom first, each beside its position and its bases' positions.
+||| What a stack's soundness reads of a layer: its position, its name, its bases' names and their positions. Nothing else
+||| of a layer decides whether layers make a stack, so two stacks of layers alike in these are alike in it.
 public export
-entries : {m : Nat} -> Stack m -> List (Nat, SchemaDesc, List Nat) -> List (Nat, SchemaDesc, List Nat)
+record LayerEntry where
+  constructor MkLayerEntry
+  position : Nat
+  name : Name
+  baseNames : List Name
+  bases : List Nat
+
+||| A stack's layers, bottom first, as their entries.
+public export
+entries : {m : Nat} -> Stack m -> List LayerEntry -> List LayerEntry
 entries Lin acc = acc
-entries {m = S k} (st :< l) acc = entries st ((k, l.schema, map finToNat l.bases) :: acc)
+entries {m = S k} (st :< l) acc = entries st (MkLayerEntry k l.schema.name l.schema.bases.names (map finToNat l.bases) :: acc)
 
 ||| Why layers make no stack, each at its layer's position as built (`base` the base's position in its layer's bases).
 public export
@@ -1876,16 +1892,16 @@ resolveBases st i b (n :: ns) = case nameIndex st n of
 ||| Whether every layer of a stack is reached from its top: one pass from the top down, each reached layer's bases
 ||| marked reached (they stand below it), the first layer unreached refused.
 public export
-unreached : List (Nat, SchemaDesc, List Nat) -> List Nat -> Lookup LayerFault
+unreached : List LayerEntry -> List Nat -> Lookup LayerFault
 unreached [] _ = Missing
-unreached ((i, s, bs) :: rest) seen = if elem i seen then unreached rest (bs ++ seen) else Found (LayerUnreached i s.name)
+unreached (MkLayerEntry i n _ bs :: rest) seen = if elem i seen then unreached rest (bs ++ seen) else Found (LayerUnreached i n)
 
 ||| Whether layers are in their one order: each layer the least name among the layers at or after it whose bases all
 ||| stand before it.
 public export
-inStackOrder : List (Nat, SchemaDesc, List Nat) -> Bool
+inStackOrder : List LayerEntry -> Bool
 inStackOrder [] = True
-inStackOrder ((k, s, _) :: rest) = andB (all (\(_, t, bs) => not (all (< k) bs) || compare s.name.text t.name.text == LT) rest) (inStackOrder rest)
+inStackOrder (MkLayerEntry k n _ _ :: rest) = andB (all (\e => not (all (< k) e.bases) || compare n.text e.name.text == LT) rest) (inStackOrder rest)
 
 ||| The lowest layer naming a layer below it, by its position: each layer compared with the layers below it alone.
 public export
@@ -1897,25 +1913,33 @@ repeatedIn {m = S k} (st :< l) = case repeatedIn st of
     Found _ => Found (LayerRepeated k l.schema.name)
     Missing => Missing
 
+||| The positions in a stack of the layers names name.
+public export
+baseIndices : {m : Nat} -> Stack m -> List Name -> List (Lookup Nat)
+baseIndices _ [] = []
+baseIndices st (n :: ns) = mapLookup finToNat (nameIndex st n) :: baseIndices st ns
+
 ||| Each layer's bases are the layers its names name.
 public export
-basesAgree : {m : Nat} -> Stack m -> List (Nat, SchemaDesc, List Nat) -> Bool
+basesAgree : {m : Nat} -> Stack m -> List LayerEntry -> Bool
 basesAgree _ [] = True
-basesAgree st ((_, s, bs) :: rest) = andB (map (\n => mapLookup finToNat (nameIndex st n)) s.bases.names == map Found bs) (basesAgree st rest)
+basesAgree st (MkLayerEntry _ _ ns bs :: rest) = andB (baseIndices st ns == map Found bs) (basesAgree st rest)
+
+||| The first fault of these, in this order: a repeated name, bases misnamed, a layer unreached from the top (`top` its
+||| position), layers out of their one order.
+public export
+faultOf : Lookup LayerFault -> Bool -> List LayerEntry -> Nat -> Lookup LayerFault
+faultOf (Found f) _ _ _ = Found f
+faultOf Missing False _ _ = Found BasesMisnamed
+faultOf Missing True es top = case unreached (reverse es) [top] of
+  Found f => Found f
+  Missing => if inStackOrder es then Missing else Found LayersOutOfOrder
 
 ||| The first fault of a stack whose top is its root: a repeated name, bases not the layers their names name, a layer
 ||| the root does not reach, layers out of their one order; Missing for a stack of none.
 public export
 firstLayerFault : {n : Nat} -> Stack (S n) -> Lookup LayerFault
-firstLayerFault st =
-  let es = entries st [] in
-  case repeatedIn st of
-    Found f => Found f
-    Missing => case basesAgree st es of
-      False => Found BasesMisnamed
-      True => case unreached (reverse es) [n] of
-        Found f => Found f
-        Missing => if inStackOrder es then Missing else Found LayersOutOfOrder
+firstLayerFault st = faultOf (repeatedIn st) (basesAgree st (entries st [])) (entries st []) n
 
 ||| A layer named twice among layers as built, at the second's position.
 public export

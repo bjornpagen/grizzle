@@ -1807,3 +1807,88 @@ mutual
     armOut l every (ACons (MkArm t fs inj) rest) (There c) dist h | False = armOut l every rest c (andBRight dist) h
     armOut l every (ACons (MkArm t fs inj) rest) (There c) dist h | True =
       absurd (trans (sym e) (notInElem l t.text (armTags rest) (andBLeft dist) (chosenIn rest c)))
+
+------------------------------------------------------------------------------------------------------------------------
+-- Acceptance: the layer stack
+------------------------------------------------------------------------------------------------------------------------
+
+||| Two layers alike in all a stack reads of them: their names and their bases' names.
+public export
+0 Alike : SchemaDesc -> SchemaDesc -> Type
+Alike s t = (s.name = t.name, s.bases.names = t.bases.names)
+
+||| Two stacks of layers alike, position by position, each layer's bases the same.
+public export
+data StackAlike : Stack m -> Stack m -> Type where
+  AlikeLin : StackAlike Lin Lin
+  AlikeSnoc : {0 st, st' : Stack m} -> {0 l, l' : StackedLayer m} -> StackAlike st st' -> Alike l.schema l'.schema
+           -> l.bases = l'.bases -> StackAlike (st :< l) (st' :< l')
+
+||| Layers alike, one by one.
+public export
+data LayersAlike : List SchemaDesc -> List SchemaDesc -> Type where
+  NoLayers : LayersAlike [] []
+  MoreLayers : Alike s t -> LayersAlike ss ts -> LayersAlike (s :: ss) (t :: ts)
+
+0 nameIndexAlike : {m : Nat} -> {0 st, st' : Stack m} -> StackAlike st st' -> (n : Name) -> nameIndex st n = nameIndex st' n
+nameIndexAlike AlikeLin n = Refl
+nameIndexAlike {m = S k} (AlikeSnoc {l} {l'} r (nm, _) _) n =
+  rewrite nm in rewrite nameIndexAlike r n in Refl
+
+0 resolveAlike : {m : Nat} -> {st, st' : Stack m} -> StackAlike st st' -> (i, b : Nat) -> (ns : List Name)
+              -> resolveBases st i b ns = resolveBases st' i b ns
+resolveAlike r i b [] = Refl
+resolveAlike {st} {st'} r i b (n :: ns) with (nameIndex st n) proof e
+  resolveAlike {st} {st'} r i b (n :: ns) | Found f =
+    rewrite trans (sym (nameIndexAlike r n)) e in cong (map (f ::)) (resolveAlike r i (S b) ns)
+  resolveAlike {st} {st'} r i b (n :: ns) | Missing = rewrite trans (sym (nameIndexAlike r n)) e in Refl
+
+||| Layers alike stacked onto stacks alike stack alike.
+0 ontoAlike : {m : Nat} -> {st, st' : Stack (S m)} -> StackAlike st st' -> (i : Nat) -> (ss, ts : List SchemaDesc)
+           -> LayersAlike ss ts -> (n : Nat) -> (r : Stack (S n)) -> stackOnto st i ss = Right (n ** r)
+           -> (r' : Stack (S n) ** (stackOnto st' i ts = Right (n ** r'), StackAlike r r'))
+ontoAlike {st'} a i [] [] NoLayers _ _ Refl = (st' ** (Refl, a))
+ontoAlike {st} {st'} a i (s :: ss) (t :: ts) (MoreLayers (nm, bn) rest) n r prf with (nameIndex st s.name) proof e1
+  ontoAlike {st} {st'} a i (s :: ss) (t :: ts) (MoreLayers (nm, bn) rest) n r prf | Found _ = absurd prf
+  ontoAlike {st} {st'} a i (s :: ss) (t :: ts) (MoreLayers (nm, bn) rest) n r prf | Missing with (resolveBases st i 0 s.bases.names) proof e2
+    ontoAlike {st} {st'} a i (s :: ss) (t :: ts) (MoreLayers (nm, bn) rest) n r prf | Missing | Left _ = absurd prf
+    ontoAlike {st} {st'} a i (s :: ss) (t :: ts) (MoreLayers (nm, bn) rest) n r prf | Missing | Right bs =
+      let q = ontoAlike (AlikeSnoc {l = MkStackedLayer s bs} {l' = MkStackedLayer t bs} a (nm, bn) Refl) (S i) ss ts rest n r prf
+          noName = trans (cong (nameIndex st') (sym nm)) (trans (sym (nameIndexAlike a s.name)) e1)
+          resolved = trans (cong (resolveBases st' i 0) (sym bn)) (trans (sym (resolveAlike a i 0 s.bases.names)) e2) in
+      (q.fst ** (rewrite noName in rewrite resolved in fst q.snd, snd q.snd))
+
+||| Layers alike read in order stack alike.
+0 inOrderAlike : (ss, ts : Base.Prelude.NonEmpty SchemaDesc) -> LayersAlike (neToList ss) (neToList ts) -> (n : Nat) -> (r : Stack (S n))
+              -> stackInOrder ss = Right (n ** r) -> (r' : Stack (S n) ** (stackInOrder ts = Right (n ** r'), StackAlike r r'))
+inOrderAlike (MkNonEmpty s ss) (MkNonEmpty t ts) (MoreLayers (nm, bn) rest) n r prf with (resolveBases Lin 0 0 s.bases.names) proof e
+  inOrderAlike (MkNonEmpty s ss) (MkNonEmpty t ts) (MoreLayers (nm, bn) rest) n r prf | Left _ = absurd prf
+  inOrderAlike (MkNonEmpty s ss) (MkNonEmpty t ts) (MoreLayers (nm, bn) rest) n r prf | Right bs =
+    let q = ontoAlike (AlikeSnoc {l = MkStackedLayer s bs} {l' = MkStackedLayer t bs} AlikeLin (nm, bn) Refl) 1 ss ts rest n r prf in
+    (q.fst ** (rewrite sym bn in rewrite e in fst q.snd, snd q.snd))
+
+0 entriesAlike : {m : Nat} -> {0 st, st' : Stack m} -> StackAlike st st' -> (acc : List LayerEntry) -> entries st acc = entries st' acc
+entriesAlike AlikeLin acc = Refl
+entriesAlike {m = S k} (AlikeSnoc {l} {l'} r (nm, bn) bs) acc = rewrite nm in rewrite bn in rewrite bs in entriesAlike r _
+
+0 repeatedAlike : {m : Nat} -> {st, st' : Stack m} -> StackAlike st st' -> repeatedIn st = repeatedIn st'
+repeatedAlike AlikeLin = Refl
+repeatedAlike {m = S k} (AlikeSnoc {st = s0} {st' = s0'} {l} {l'} r (nm, bn) bs) with (repeatedIn s0') proof e
+  repeatedAlike {m = S k} (AlikeSnoc {st = s0} {st' = s0'} {l} {l'} r (nm, bn) bs) | Found f = rewrite repeatedAlike r in rewrite e in Refl
+  repeatedAlike {m = S k} (AlikeSnoc {st = s0} {st' = s0'} {l} {l'} r (nm, bn) bs) | Missing with (nameIndex s0' l'.schema.name) proof e2
+    repeatedAlike {m = S k} (AlikeSnoc {st = s0} {st' = s0'} {l} {l'} r (nm, bn) bs) | Missing | Found _ =
+      rewrite repeatedAlike r in rewrite e in rewrite nameIndexAlike r l.schema.name in rewrite nm in rewrite e2 in rewrite nm in Refl
+    repeatedAlike {m = S k} (AlikeSnoc {st = s0} {st' = s0'} {l} {l'} r (nm, bn) bs) | Missing | Missing =
+      rewrite repeatedAlike r in rewrite e in rewrite nameIndexAlike r l.schema.name in rewrite nm in rewrite e2 in Refl
+
+0 indicesAlike : {m : Nat} -> {st, st' : Stack m} -> StackAlike st st' -> (ns : List Name) -> baseIndices st ns = baseIndices st' ns
+indicesAlike r [] = Refl
+indicesAlike r (n :: ns) = rewrite nameIndexAlike r n in rewrite indicesAlike r ns in Refl
+
+0 basesAgreeAlike : {m : Nat} -> {st, st' : Stack m} -> StackAlike st st' -> (es : List LayerEntry) -> basesAgree st es = basesAgree st' es
+basesAgreeAlike r [] = Refl
+basesAgreeAlike r (MkLayerEntry _ _ ns bs :: rest) = rewrite indicesAlike r ns in rewrite basesAgreeAlike r rest in Refl
+
+||| Stacks alike are alike in their first fault.
+0 faultAlike : {n : Nat} -> {st, st' : Stack (S n)} -> StackAlike st st' -> firstLayerFault st = firstLayerFault st'
+faultAlike {st'} r = rewrite repeatedAlike r in rewrite entriesAlike r [] in rewrite basesAgreeAlike r (entries st' []) in Refl
