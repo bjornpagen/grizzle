@@ -336,6 +336,9 @@ importers:
       '@bjornpagen/grizzle-schema':
         specifier: workspace:*
         version: link:../schema
+      '@bjornpagen/grizzle-text':
+        specifier: workspace:*
+        version: link:../text
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)

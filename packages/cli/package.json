@@ -18,6 +18,7 @@
 		"./snapshot": "./src/snapshot.ts",
 		"./schema": "./src/schema.ts",
 		"./schema/flow": "./src/schema-flow.ts",
+		"./sha256": "./src/sha256.ts",
 		"./package.json": "./package.json"
 	},
 	"bin": {
@@ -33,6 +34,7 @@
 		"@bjornpagen/grizzle-engine": "workspace:*",
 		"@bjornpagen/grizzle-run": "workspace:*",
 		"@bjornpagen/grizzle-schema": "workspace:*",
+		"@bjornpagen/grizzle-text": "workspace:*",
 		"@effect/platform-node": "catalog:"
 	},
 	"devDependencies": {
