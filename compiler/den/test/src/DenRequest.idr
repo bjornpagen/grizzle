@@ -103,6 +103,7 @@ refusalLine e r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " +
       if printJsonPath q == printJsonPath p then printJsonPath p else printJsonPath q ++ " (raised at " ++ printJsonPath p ++ ")"
     at (InAuthorization p) = "authorization " ++ printJsonPath p
     at (InSnapshot p) = "snapshot " ++ printJsonPath p
+    at (InSource p) = "source " ++ printJsonPath p
     at (InDeclaration d) = "declaration " ++ declPathKey d
 
 -- A refusal of den's own expansion, at the author's description (nothing is inserted yet).
@@ -113,6 +114,7 @@ plainLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ fo
     at (InDescription p) = printJsonPath p
     at (InAuthorization p) = "authorization " ++ printJsonPath p
     at (InSnapshot p) = "snapshot " ++ printJsonPath p
+    at (InSource p) = "source " ++ printJsonPath p
     at (InDeclaration d) = "declaration " ++ declPathKey d
 
 ||| A case's golden files, or the internal error that fails it outright (never a golden). Den's expansion refused:

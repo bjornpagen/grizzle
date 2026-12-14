@@ -607,7 +607,9 @@ expected : FlowNames -> (c : DenConstraint) -> {auto 0 ok : listed (namedConflic
         -> ExpectedDesc
 expected ns c {ok} = MkExpected (ns.constraint c) (conflictName (found (namedConflict c (neToList Schema.conflictTable)) ok))
 
-||| The installation's one lock group of root graphs, declared in each schema layer that holds a flow.
+||| The installation's one lock group of root graphs, declared in each schema layer that holds a flow: keyed by the
+||| root, its first insert of a key any statement's (a root's graph grows after its founding; that a root is founded
+||| once is <P>Root's key).
 export
 rootLockGroupDesc : LockGroupDesc
-rootLockGroupDesc = MkLockGroup rootLockGroup (MkNonEmpty (MkAttribute (colName ColRoot) sha256) []) FirstInsertWriteOnce LockingKeyed RetentionKept
+rootLockGroupDesc = MkLockGroup rootLockGroup (MkNonEmpty (MkAttribute (colName ColRoot) sha256) []) FirstInsertAny LockingKeyed RetentionKept

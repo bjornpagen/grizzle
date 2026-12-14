@@ -1,4 +1,3 @@
-GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].queries[1].body.arms[0].atoms[1].source) this engine does not implement an atom over a query, a pattern parameter, the rule itself or a function yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[2].reads) this engine does not implement a read-back yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[3].reads) this engine does not implement a read-back yet
 GZ0090 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[4].reads) this engine does not implement a read-back yet
