@@ -21,6 +21,7 @@ import Grizzle.Scalar.Registry
 import Grizzle.Scalar.Send
 import Grizzle.Scalar.Sql
 import Grizzle.Scalar.Helpers
+import Grizzle.Schema.Names
 
 %default total
 
@@ -41,18 +42,30 @@ names = MkSqlNames rootName (\_ => spellIn (UserSchema rootName) (UserRelation k
 kind : QualName
 kind = MkQualName (MkSchemaName "frames") "Kind"
 
+||| The probes' roster: one enumeration, `frames.Kind`, unordered.
+R : Roster
+R = MkRoster (MkCounts 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Unordered 0] [] []
+
+||| The enumeration's slot.
+kindSlot : Slot R KEnum
+kindSlot = MkSlot FZ
+
+||| Every slot is `frames.Kind`, the one declaration.
+speller : RosterSpell R
+speller = MkRosterSpell (\_ => kind) (\_ => Unordered)
+
 ||| The argument types each case digests: every send type, alone and beside others, so a frame's length is held at
 ||| each width.
-cases : List (List1 SendTy)
+cases : List (List1 (SendTy R))
 cases =
   [ SendText ::: [], SendBytea ::: [], SendSha256 ::: [], SendBool ::: [], SendInt2 ::: [], SendInt4 ::: [], SendInt8 ::: []
   , SendNatural ::: [], SendNumeric NumericAny ::: [], SendUuid ::: [], SendDate ::: [], SendTimestamp ::: []
-  , SendEnum kind Unordered ::: []
-  , SendText ::: [SendText], SendEnum kind Unordered ::: [SendText], SendSha256 ::: [SendEnum kind Unordered, SendNatural]
+  , SendEnum kindSlot ::: []
+  , SendText ::: [SendText], SendEnum kindSlot ::: [SendText], SendSha256 ::: [SendEnum kindSlot, SendNatural]
   , SendText ::: [SendInt8, SendBytea, SendTimestamp, SendNumeric NumericAny, SendBool] ]
 
 ||| A type as the probes name it to the test.
-typeName : SendTy -> String
+typeName : SendTy R -> String
 typeName SendText = "text"
 typeName SendBytea = "bytea"
 typeName SendSha256 = "sha256"
@@ -65,10 +78,10 @@ typeName (SendNumeric _) = "numeric"
 typeName SendUuid = "uuid"
 typeName SendDate = "date"
 typeName SendTimestamp = "timestamptz"
-typeName (SendEnum _ _) = "enum"
+typeName (SendEnum _) = "enum"
 
 ||| The digest's SELECT over parameters $1..$n, each cast to its type: its value as hex.
-caseSql : List1 SendTy -> String
+caseSql : List1 (SendTy R) -> String
 caseSql ts = over (length (forget ts))
   where
     -- $1 .. $n, in order.
@@ -78,10 +91,10 @@ caseSql ts = over (length (forget ts))
     over : (n : Nat) -> String
     over n =
       let args : List (SqlExpr n NotNull)
-          args = map (\(i, t) => ECast (EParam i) (sqlTypeOf names (sendScalar t))) (zip (fins n) (forget ts))
+          args = map (\(i, t) => ECast (EParam i) (sqlTypeOf speller names (sendScalar t))) (zip (fins n) (forget ts))
           f = FnFramedSha256 ts in
       case toVect (fnArity f) args of
-        Just v => "SELECT pg_catalog.encode(" ++ printExpr (scalarSql names f v) ++ ", 'hex')"
+        Just v => "SELECT pg_catalog.encode(" ++ printExpr (scalarSql speller names f v) ++ ", 'hex')"
         Nothing => assert_total (idris_crash "a case's arity is its types'")
 
 ||| The installed helper's CREATE FUNCTION, from its one definition (Scalar.Helpers).

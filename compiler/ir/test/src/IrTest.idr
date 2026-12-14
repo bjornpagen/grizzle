@@ -34,6 +34,7 @@ import Grizzle.Emit.Contract
 import Grizzle.Scalar.Registry
 import Grizzle.Scalar.Send
 import Grizzle.Scalar.Sql
+import Grizzle.Schema.Names
 
 %default covering
 
@@ -137,7 +138,7 @@ nameChecks : (0 pg : Pg19Assumed) -> List (String, Bool)
 nameChecks pg =
   [ ("every generated object reads back as itself", all roundTrips generatedObjs)
   , ("every generated object's spelling begins with its lead", all leadHolds generatedObjs)
-  , ("the generated objects' names are distinct and fit", case (checkNames (axiomHolds pg AxNameDataLen)) generatedObjs of { NamesOk _ => True; _ => False })
+  , ("the generated objects' names are distinct and fit", namesHold generatedObjs)
   , ("an internals table's key and a NOT NULL spell as a user table's",
       andB (identText (spell (InternalConstraint TableMigrationHistory InternalPrimaryKey)) == "migration_history__pkey")
            (identText (spell (InternalConstraint TableInstallation (InternalNotNull ColAdviceMode))) == "advice_mode__not_null"))
@@ -182,6 +183,11 @@ nameChecks pg =
   , ("a query's name takes the rule without the byte bound", case nameRule (pack (replicate 80 'a')) of { FollowsNameRule => True; _ => False })
   , ("content names are a prefix, __ and 52 base32 characters", length (identText (spell (Content Statement (content Statement "x")))) == 55)
   , ("a text holding U+0000 is no literal", case textLit "a\0b" of { TextHasNul => True; IsTextLit _ => False }) ]
+  where
+    -- Whether objects' names are distinct and fit, the list a variable here: a case on `checkNames` of the list
+    -- itself unifies its index with the list written out, which the elaborator normalises in full.
+    namesHold : List Obj -> Bool
+    namesHold objs = case checkNames (axiomHolds pg AxNameDataLen) objs of { NamesOk _ => True; _ => False }
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Printer goldens
@@ -199,22 +205,27 @@ printE = printExpr
 printS : SqlStmt 3 -> String
 printS = printSql
 
+-- No user type: the empty roster, its slots spelt by number (none is read).
+
+spellR : RosterSpell EmptyRoster
+spellR = emptySpell
+
 qtiNames : SqlNames
 qtiNames = MkSqlNames (user "qti") (\_ => spellIn (UserSchema (user "qti")) (UserRelation (user "Item"))) (\_, _ => Missing)
 
 printerGoldens : List (String, String, String)
 printerGoldens =
   [ ("a shard frames each argument and reads its digest",
-      printE (scalarSql qtiNames (FnShard 4 Refl (SendText ::: [SendInt4])) [ELit (LitText (pgText "a")), ELit (LitInt 7)]),
+      printE (scalarSql spellR qtiNames (FnShard 4 Refl (SendText ::: [SendInt4])) [ELit (LitText (pgText "a")), ELit (LitInt 7)]),
       "\"__grizzle__qti\".shard_of(4, pg_catalog.sha256(pg_catalog.int8send(pg_catalog.octet_length(\"__grizzle__qti\".utf8_bytes(E'a'))::int8) || \"__grizzle__qti\".utf8_bytes(E'a') || (pg_catalog.int8send(pg_catalog.octet_length(pg_catalog.int4send(7))::int8) || pg_catalog.int4send(7))))")
   , ("a digest frames each argument's binary send form, never its text: numeric by trim_scale, a timestamp by its send",
-      printE (scalarSql qtiNames (FnFramedSha256 (SendNumeric NumericAny ::: [SendTimestamp])) [p 0, p 1]),
+      printE (scalarSql spellR qtiNames (FnFramedSha256 (SendNumeric NumericAny ::: [SendTimestamp])) [p 0, p 1]),
       "pg_catalog.sha256(pg_catalog.int8send(pg_catalog.octet_length(pg_catalog.numeric_send(pg_catalog.trim_scale($1)))::int8) || pg_catalog.numeric_send(pg_catalog.trim_scale($1)) || (pg_catalog.int8send(pg_catalog.octet_length(pg_catalog.timestamptz_send($2))::int8) || pg_catalog.timestamptz_send($2)))")
   , ("pgvector's type and operator are qualified by their schema",
       printE (EBinOp OpCosineDistance (ECast (p 0) (TyVector 3)) (ECast (p 1) (TyVector 3))),
       "$1::grizzle__extensions.vector(3) OPERATOR(grizzle__extensions.<=>) $2::grizzle__extensions.vector(3)")
   , ("a text digest reads the UTF-8 bytes through the installed helper",
-      printE (scalarSql qtiNames (FnText Sha256Text) (the (Vect 1 (SqlExpr 3 NotNull)) [ELit (LitText (pgText "a"))])),
+      printE (scalarSql spellR qtiNames (FnText Sha256Text) (the (Vect 1 (SqlExpr 3 NotNull)) [ELit (LitText (pgText "a"))])),
       "pg_catalog.sha256(\"__grizzle__qti\".utf8_bytes(E'a'))")
   , ("OR under AND", printE (EBinOp OpAnd (EBinOp OpOr (col 0 "a1") (col 0 "x")) (col 0 "ZZ")), "(g__0.\"a1\" OR g__0.\"x\") AND g__0.\"ZZ\"")
   , ("AND under OR", printE (EBinOp OpOr (EBinOp OpAnd (col 0 "a1") (col 0 "x")) (col 0 "ZZ")), "g__0.\"a1\" AND g__0.\"x\" OR g__0.\"ZZ\"")
@@ -332,7 +343,7 @@ isolationChecks =
   [ ("no printed transaction names another isolation",
       all (\t => not (isInfixOf "SERIALIZABLE" t) && not (isInfixOf "REPEATABLE" t)) isolationText) ]
 
-observes : ScalarFn -> Bool
+observes : ScalarFn EmptyRoster -> Bool
 observes f = case fnCongruence f of
   ObservesRepresentation => True
   Congruent => False
@@ -408,7 +419,7 @@ fixedResultChecks =
   , ("numeric(5, 1) does not fit an integral numeric", not (numericFits (NumericFixed 5 1 Refl) NumericIntegral))
   , ("everything fits numeric of no typmod", numericFits NumericIntegral NumericAny) ]
   where
-    at : ArithOp -> NumericPrecision -> ScalarTy
+    at : ArithOp -> NumericPrecision -> ScalarTy EmptyRoster
     at op p = arithResult op (TyNumeric p)
 
 ------------------------------------------------------------------------------------------------------------------------

@@ -33,6 +33,8 @@ import Grizzle.Schema.Env
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Data.Vect
+import Data.Fin
+import Grizzle.Schema.Names
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Print
@@ -50,14 +52,51 @@ import Grizzle.Logical.Tuple
 qual : String -> QualName
 qual n = MkQualName (MkSchemaName "Test") n
 
+-- The roster the checks type against: the refinements Qti.Moment (over int8) and Test.Day (over date), each ranging
+-- natively; the sum Test.S of two arms; its tags, the ordered enumeration Test.Tag of two labels.
+R : Roster
+R = MkRoster (MkCounts 0 2 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Ordered 1] [1] [RangesOver RangeInt8, RangesOver RangeDate]
+
+momentSlot : Slot R KRefinement
+momentSlot = MkSlot FZ
+
+daySlot : Slot R KRefinement
+daySlot = MkSlot (FS FZ)
+
+sumSlot : Slot R KSum
+sumSlot = MkSlot FZ
+
+tagSlot : Slot R KEnum
+tagSlot = MkSlot FZ
+
+momentQ : QualName
+momentQ = MkQualName (MkSchemaName "Qti") "Moment"
+
+sumQ : QualName
+sumQ = qual "S"
+
+-- Each slot by its declaration's name, each enumeration at the roster's order.
+-- The roster's one sum, Test.S, whose arms hold no field: its cell lays out no arm.
+layoutR : SumLayout R
+layoutR = MkSumLayout 1 (\_ => Found [])
+
+spellR : RosterSpell R
+spellR = MkRosterSpell slotQ (enumOrderOf R)
+  where
+    slotQ : {k : SlotKind} -> Slot R k -> QualName
+    slotQ {k = KRefinement} d = if finToNat d.slotIx == 0 then momentQ else qual "Day"
+    slotQ {k = KSum} _ = sumQ
+    slotQ {k = KEnum} _ = qual "Tag"
+    slotQ _ = qual "none"
+
 -- Two headings: P (a int8, b int8) and Q (c int8).
-hP : Heading
+hP : Heading R
 hP = MkHeading [MkAttribute (Authored (userNameLit "a")) TyInt8, MkAttribute (Authored (userNameLit "b")) TyInt8] Refl
 
-hQ : Heading
+hQ : Heading R
 hQ = MkHeading [MkAttribute (Authored (userNameLit "c")) TyInt8] Refl
 
-hT : Heading
+hT : Heading R
 hT = MkHeading [] Refl
 
 refP : RelRef LogicalTest.hP
@@ -67,7 +106,7 @@ refQ : RelRef LogicalTest.hQ
 refQ = MkRelRef (qual "Q") hQ (MkNonEmpty (MkNonEmpty 0 []) []) []
 
 -- Every column of every row of a context, as int8 terms (each attribute here is int8).
-columns : (ctx : List Heading) -> List (Expr ctx TyInt8)
+columns : (ctx : List (Heading R)) -> List (Expr ctx TyInt8)
 columns ctx = concatMap rowCols (positions (length ctx))
   where
     positions : Nat -> List Nat
@@ -90,7 +129,7 @@ eqInt8 a b = case applyFn (FnCompare CmpEq TyInt8) [MkAnyExpr TyInt8 a, MkAnyExp
   Missing => ELit TyBool (LitBool False)
 
 -- The selections the checks use over a context: none, and one equality per pair of columns.
-selections : (ctx : List Heading) -> List (List (Expr ctx TyBool))
+selections : (ctx : List (Heading R)) -> List (List (Expr ctx TyBool))
 selections ctx = [] :: [[eqInt8 x y] | x <- columns ctx, y <- columns ctx]
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -146,7 +185,7 @@ sameRows xs ys = sort (nub xs) == sort (nub ys)
 ------------------------------------------------------------------------------------------------------------------------
 
 -- Regions over P and Q (zero, one or two atoms) with every selection over their rows and the context.
-regions : (cenv : List Heading) -> List (Rel [] cenv LogicalTest.hT)
+regions : (cenv : List (Heading R)) -> List (Rel [] cenv LogicalTest.hT)
 regions cenv =
   [mkJoin hT AtomsNil s ProjNil SetHead | s <- selections cenv]
   ++ [mkJoin hT (AtomsSnoc AtomsNil (AtomRel refP)) s ProjNil BagHead | s <- selections (hP :: cenv)]
@@ -154,7 +193,7 @@ regions cenv =
      | s <- selections (hQ :: hP :: cenv)]
 
 -- Dependent joins of a region over P with each region under P's row, and lets and unions of them.
-composites : (cenv : List Heading) -> List (Rel [] cenv LogicalTest.hT)
+composites : (cenv : List (Heading R)) -> List (Rel [] cenv LogicalTest.hT)
 composites cenv =
   let lefts = take 3 (regions cenv)
       rights = regions (hT :: cenv) in
@@ -162,7 +201,7 @@ composites cenv =
   ++ [mkDJoin DAnti l r AntiOut | l <- lefts, r <- take 4 rights]
   ++ [mkFacetUnion a b [] | a <- take 4 (regions cenv), b <- take 4 (regions cenv)]
 
-correlations : List (List Heading)
+correlations : List (List (Heading R))
 correlations = [[], [hP], [hQ, hP]]
 
 record Failure where
@@ -173,7 +212,7 @@ record Failure where
 failIf : Bool -> String -> String -> List Failure
 failIf bad p i = if bad then [MkFailure p i] else []
 
-checkTerm : (cenv : List Heading) -> Nat -> Rel [] cenv LogicalTest.hT -> List Failure
+checkTerm : (cenv : List (Heading R)) -> Nat -> Rel [] cenv LogicalTest.hT -> List Failure
 checkTerm cenv i r =
   let w = length cenv
       label = "context depth " ++ show w ++ ", term " ++ show i in
@@ -190,7 +229,7 @@ maskFailures = concatMap (\cenv => concatMap (\(i, r) => checkTerm cenv i r) (zi
 -- Equality and interning
 ------------------------------------------------------------------------------------------------------------------------
 
-ctxPQ : List Heading
+ctxPQ : List (Heading R)
 ctxPQ = [hQ, hP]
 
 termSet : List (AnyExpr LogicalTest.ctxPQ)
@@ -205,17 +244,17 @@ termSet =
   ++ [MkAnyExpr TyBool (eqInt8 a b) | a <- columns ctxPQ, b <- columns ctxPQ]
 
 -- Structural equality written out case by case (the reference the key is checked against).
-refEq : AnyExpr ctx -> AnyExpr ctx -> Bool
+refEq : {ctx : List (Heading R)} -> AnyExpr ctx -> AnyExpr ctx -> Bool
 refEq (MkAnyExpr t1 e1) (MkAnyExpr t2 e2) = t1 == t2 && exprCols e1 == exprCols e2 && shape e1 == shape e2
   where
     shape : Expr ctx t -> String
     shape (ECol _ _) = "col"
-    shape (EParam n t) = "param " ++ n ++ " " ++ spellingText (spellTy t)
-    shape (ELit t (LitInteger i)) = "int " ++ show i ++ " " ++ spellingText (spellTy t)
-    shape (ELit t (LitDecimal d)) = "dec " ++ d ++ " " ++ spellingText (spellTy t)
-    shape (ELit t (LitText s)) = "text " ++ s ++ " " ++ spellingText (spellTy t)
+    shape (EParam n t) = "param " ++ n ++ " " ++ spellingText (spellIn spellR t)
+    shape (ELit t (LitInteger i)) = "int " ++ show i ++ " " ++ spellingText (spellIn spellR t)
+    shape (ELit t (LitDecimal d)) = "dec " ++ d ++ " " ++ spellingText (spellIn spellR t)
+    shape (ELit t (LitText s)) = "text " ++ s ++ " " ++ spellingText (spellIn spellR t)
     shape ETransactionTime = "now"
-    shape (EApply f _) = "apply " ++ fnKey f
+    shape (EApply f _) = "apply " ++ fnKey spellR f
     shape _ = "other"
 
 equalityFailures : List Failure
@@ -238,94 +277,88 @@ renameFailures = concatMap (\(i, MkAnyExpr _ e) =>
 termCount : Nat
 termCount = sum (map (\cenv => length (regions cenv) + length (composites cenv)) correlations)
 
-momentQ : QualName
-momentQ = MkQualName (MkSchemaName "Qti") "Moment"
-
-momentTy : RangeOver
-momentTy = OverRefined momentQ RangeInt8
+momentTy : RangeTy R
+momentTy = RangeRefined momentSlot RangeInt8 Refl
 
 
 -- An epoch reading of the variable x__1, printed.
 epochSql : Resolution -> String
 epochSql res = case userName "Web" of
-  IsUserName root => printExpr {p = 0} ((scalarRendered (FnTime (Epoch res)) [EUnqualCol (spell (Variable 1))]).render
-                                  (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing)))
+  IsUserName root => printExpr {p = 0} ((scalarRendered {r = R} (FnTime (Epoch res)) [EUnqualCol (spell (Variable 1))]).render
+                                  spellR (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing)))
   NotUserName _ _ => "no root"
 
 -- den's computes (Den.Lower.Schema's lease bound, Root's computed digest) resolve to the registry's functions at their
 -- signatures' argument types, so a term over them types instead of reaching Build unresolved.
 computeCases : List (String, Bool)
 computeCases =
-  [ ("plusMillis(timestamp, int8)", resolved (resolveCompute Desc.Ast.FnPlusMillis [TyTimestamp, TyInt8]) (FnTime PlusMillis))
-  , ("utcHour(timestamp)", resolved (resolveCompute Desc.Ast.FnUtcHour [TyTimestamp]) (FnTime UtcHour))
-  , ("framedSha256(text, sha256)", resolved (resolveCompute Desc.Ast.FnFramedSha256 [TyText, TySha256])
+  [ ("plusMillis(timestamp, int8)", resolved (resolveCompute spellR layoutR Desc.Ast.FnPlusMillis [TyTimestamp, TyInt8]) (FnTime PlusMillis))
+  , ("utcHour(timestamp)", resolved (resolveCompute spellR layoutR Desc.Ast.FnUtcHour [TyTimestamp]) (FnTime UtcHour))
+  , ("framedSha256(text, sha256)", resolved (resolveCompute spellR layoutR Desc.Ast.FnFramedSha256 [TyText, TySha256])
                                             (Scalar.Registry.FnFramedSha256 (SendText ::: [SendSha256])))
-  , ("upper of a range of a refinement over int8 is a bound of the refinement", case resolveCompute Desc.Ast.FnUpper [TyRange momentTy] of
-      Found f => fnKey f == fnKey (FnRange Upper momentTy) && sigReturn (scalarSig f) == TyRefinement momentQ
+  , ("upper of a range of a refinement over int8 is a bound of the refinement", case resolveCompute spellR layoutR Desc.Ast.FnUpper [TyRange momentTy] of
+      Found f => fnKey spellR f == fnKey spellR (FnRange Upper momentTy) && sigReturn (scalarSig f) == TyRefinement momentSlot
       Missing => False)
-  , ("width of a range of a refinement over int8 is an int8", case resolveCompute Desc.Ast.FnWidth [TyRange momentTy] of
+  , ("width of a range of a refinement over int8 is an int8", case resolveCompute spellR layoutR Desc.Ast.FnWidth [TyRange momentTy] of
       Found f => sigReturn (scalarSig f) == TyInt8
       Missing => False)
   , ("epochMicros(timestamp) is the transaction time's whole microseconds since 1970, an int8",
-      resolved (resolveCompute (Desc.Ast.FnEpoch ResolutionMicros) [TyTimestamp]) (FnTime (Epoch ResolutionMicros))
-        && sigReturn (scalarSig (FnTime (Epoch ResolutionMicros))) == TyInt8)
-  , ("epochMillis(timestamp) is its whole milliseconds, an int8", resolved (resolveCompute (Desc.Ast.FnEpoch ResolutionMillis) [TyTimestamp]) (FnTime (Epoch ResolutionMillis)))
-  , ("an epoch reading at another type is no function", case resolveCompute (Desc.Ast.FnEpoch ResolutionMicros) [TyDate] of
+      resolved (resolveCompute spellR layoutR (Desc.Ast.FnEpoch ResolutionMicros) [TyTimestamp]) (FnTime (Epoch ResolutionMicros))
+        && sigReturn (scalarSig {r = R} (FnTime (Epoch ResolutionMicros))) == TyInt8)
+  , ("epochMillis(timestamp) is its whole milliseconds, an int8", resolved (resolveCompute spellR layoutR (Desc.Ast.FnEpoch ResolutionMillis) [TyTimestamp]) (FnTime (Epoch ResolutionMillis)))
+  , ("an epoch reading at another type is no function", case resolveCompute spellR layoutR (Desc.Ast.FnEpoch ResolutionMicros) [TyDate] of
       Missing => True
       Found _ => False)
   , ("epochMicros prints timestamptz_send's microseconds since 2000 plus 1970's offset",
       epochSql ResolutionMicros == "pg_catalog.timestamptz_send(x__1)::int8 + 946684800000000")
   , ("epochMillis floors the exact milliseconds before the offset",
       epochSql ResolutionMillis == "pg_catalog.floor(pg_catalog.timestamptz_send(x__1)::int8 * 0.001)::int8 + 946684800000")
-  , ("plusMillis at another type is no function", case resolveCompute Desc.Ast.FnPlusMillis [TyTimestamp, TyText] of
+  , ("plusMillis at another type is no function", case resolveCompute spellR layoutR Desc.Ast.FnPlusMillis [TyTimestamp, TyText] of
       Missing => True
       Found _ => False) ]
   where
-    resolved : Lookup ScalarFn -> ScalarFn -> Bool
-    resolved (Found f) g = fnKey f == fnKey g
+    resolved : Lookup (ScalarFn R) -> ScalarFn R -> Bool
+    resolved (Found f) g = fnKey spellR f == fnKey spellR g
     resolved Missing _ = False
 
 -- A range of timestamps, and a range of the refinement Test.Day over date.
-rangeOfTimestamp : ScalarTy
-rangeOfTimestamp = TyRange (OverBase RangeTimestamp)
+rangeOfTimestamp : ScalarTy R
+rangeOfTimestamp = TyRange (RangeBuiltin RangeTimestamp)
 
-dayRange : ScalarTy
-dayRange = TyRange (OverRefined (qual "Day") RangeDate)
+dayRange : ScalarTy R
+dayRange = TyRange (RangeRefined daySlot RangeDate Refl)
 
 -- A range's SQL type is its base's built-in range, the DDL's (a range of Day over date is a daterange).
 rangeCases : List (String, Bool)
 rangeCases =
   [ ("a range of a refinement over date is a daterange, as its column's DDL states", case userName "Web" of
-      IsUserName root => printType (sqlTypeOf (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing)) dayRange) == "daterange"
+      IsUserName root => printType (sqlTypeOf spellR (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing)) dayRange) == "daterange"
       NotUserName _ _ => False) ]
 
 -- N-SWEEP's silent wrong answers, held: a compute outside its domain (add of two texts; a timestamp range's width,
 -- which PostgreSQL types interval) resolves to no function, so the typer refuses it by name.
 domainCases : List (String, Bool)
 domainCases =
-  [ ("add(text, text) is no function", case resolveCompute Desc.Ast.FnAdd [TyText, TyText] of
+  [ ("add(text, text) is no function", case resolveCompute spellR layoutR Desc.Ast.FnAdd [TyText, TyText] of
       Missing => True
       Found _ => False)
   , ("width of a range of timestamps is no int8 function (PostgreSQL's is an interval)",
-      case resolveCompute Desc.Ast.FnWidth [rangeOfTimestamp] of
+      case resolveCompute spellR layoutR Desc.Ast.FnWidth [rangeOfTimestamp] of
         Missing => True
         Found _ => False) ]
 
 -- A sum Test.S of the arms a and b, each of no attribute, and a row of one column `s` of it.
-sumQ : QualName
-sumQ = qual "S"
+sumRow : Heading R
+sumRow = MkHeading [MkAttribute (Authored (userNameLit "s")) (TySum sumSlot)] Refl
 
-sumRow : Heading
-sumRow = MkHeading [MkAttribute (Authored (userNameLit "s")) (TySum sumQ)] Refl
-
-sumResolver : TypeResolver
-sumResolver = MkTypeResolver scalar entry (\_ => Missing) (\_ => Undeclared) (\_, _ => Missing)
+sumResolver : TypeResolver R
+sumResolver = MkTypeResolver scalar entry (\_ => Missing) (\_ => Undeclared) (\_, _ => Missing) spellR layoutR
   where
-    scalar : TypeDesc -> Outcome ScalarTy
+    scalar : TypeDesc -> Outcome (ScalarTy R)
     scalar (TypeScalar ScalarInt8) = Done TyInt8
-    scalar _ = Internal (MkIce InTestDriver (Mistyping (LiteralKind (spellTy TyInt8))))
-    entry : String -> Lookup TypeEntry
-    entry n = if n == sumQ.name then Found (SumType (MkSchemaName "Test") (TyEnum (MkQualName (MkSchemaName "Test") "Tag") Ordered) [("a", []), ("b", [])]) else Missing
+    scalar _ = Internal (MkIce InTestDriver (Mistyping (LiteralKind (spellIn spellR TyInt8))))
+    entry : String -> Lookup (TypeEntry R)
+    entry n = if n == sumQ.name then Found (SumType sumSlot (TyEnum tagSlot) [("a", []), ("b", [])]) else Missing
 
 nameOf : String -> Name
 nameOf s = case mkName s of
@@ -357,16 +390,16 @@ caseCases =
 ratesQ : QualName
 ratesQ = qual "Rates"
 
-ratesOver : QualName -> Heading
+ratesOver : QualName -> Heading R
 ratesOver q = MkHeading [MkAttribute (Authored "code") TyText, MkAttribute (Authored "rate") TyInt8] Refl
 
-constantResolver : TypeResolver
-constantResolver = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) constant (\_, _ => Missing)
+constantResolver : TypeResolver R
+constantResolver = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) constant (\_, _ => Missing) spellR layoutR
   where
-    scalar : TypeDesc -> Outcome ScalarTy
+    scalar : TypeDesc -> Outcome (ScalarTy R)
     scalar (TypeScalar ScalarInt8) = Done TyInt8
-    scalar _ = Internal (MkIce InTestDriver (Mistyping (LiteralKind (spellTy TyInt8))))
-    constant : Name -> ConstantOf
+    scalar _ = Internal (MkIce InTestDriver (Mistyping (LiteralKind (spellIn spellR TyInt8))))
+    constant : Name -> ConstantOf R
     constant n = if n.text == ratesQ.name
       then IsConstant (MkConstantEntry ratesQ (ratesOver ratesQ) (MkNonEmpty FZ [])
              [LitCons (LitText "EUR") (LitCons (LitTyped "2") LitNil), LitCons (LitText "USD") (LitCons (LitTyped "1") LitNil)])
@@ -420,15 +453,15 @@ computeFailures = concatMap (\(label, ok) => failIf (not ok) "resolveCompute" la
                    ++ concatMap (\(label, ok) => failIf (not ok) "constants" label) constantCases
 
 -- Control: a write's gate stands in the empty context: a literal (and a claim, by its spec) is a term of it.
-gateOfLiteral : List (Expr [] TyBool)
+gateOfLiteral : List (Expr {r = R} [] TyBool)
 gateOfLiteral = [ELit TyBool (LitBool True)]
 
 -- bug B41 (control gateOfLiteral): an authorization gate read as a filter of the rows it gates (v1's `match(gate)`
 -- inside a write's body), so a caller it refuses got `unchanged`, never a refusal. A gate is typed in the empty
--- context (WriteIR.gates : List (Expr [] TyBool)), refused GZ004 NotPermitted before any statement: no row is there
+-- context (WriteIR.gates : List (Expr {r = R} [] TyBool)), refused GZ004 NotPermitted before any statement: no row is there
 -- for it to read.
 failing "Mismatch between: Found h and Missing"
-  gateOfRow : (h : Heading) -> ColIx h TyBool -> List (Expr [] TyBool)
+  gateOfRow : (h : Heading R) -> ColIx h TyBool -> List (Expr {r = R} [] TyBool)
   gateOfRow h c = [ECol (MkRowIx 0 Refl) c]
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -436,7 +469,7 @@ failing "Mismatch between: Found h and Missing"
 ------------------------------------------------------------------------------------------------------------------------
 
 -- DT (d sha256, t text); a linked reference declares d the digest of t, a plain one declares nothing.
-hDT : Heading
+hDT : Heading R
 hDT = MkHeading [MkAttribute (Authored (userNameLit "d")) TySha256, MkAttribute (Authored (userNameLit "t")) TyText] Refl
 
 refDT : Bool -> RelRef LogicalTest.hDT

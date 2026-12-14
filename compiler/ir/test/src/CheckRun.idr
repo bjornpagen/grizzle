@@ -20,6 +20,8 @@ import Grizzle.Desc.Interface
 import Grizzle.Check.Published
 import Grizzle.Check.Projection
 import Grizzle.Check.Schema.Resolved
+import Grizzle.Check.Schema.Publication
+import Grizzle.TypeSpelling
 import ElabRun
 import BundleRun
 import SideRun
@@ -68,15 +70,17 @@ names = case (un "metis", un "qti", un "reader", un "writer") of
   (Found m, Found q, Found r, Found w) => Found (MkNames m q r w)
   _ => Missing
 
--- No publication when the heading names an attribute twice (the fixture's does not).
-publications : Names -> ScalarTy -> List PublishedRelation
-publications ns titleTy = case mkHeading [MkAttribute (Authored (userNameLit "id")) TyText, MkAttribute (Authored (userNameLit "title")) titleTy] of
-  HeadingOk hd _ => [Publish ns.metis ns.reader (sha256 emptyBytes) (MkRelRef itemName hd (MkNonEmpty (MkNonEmpty 0 []) []) [])]
-  AttributeTwice _ => []
+-- A published column of a built-in type: its name, its spelling and the spelling's pin (Check.Catalogue.typePin).
+col : UserName -> TypeSpelling -> PublishedColumn
+col n t = MkPublishedColumn (Authored n) t (builtinPin (spellingText t))
+
+-- QTI's offer of Item(id, title) keyed by id.
+publications : Names -> TypeSpelling -> List PublishedRelation
+publications ns titleTy = [Publish ns.metis ns.reader (sha256 emptyBytes) (MkPublishedRef itemName [col (userNameLit "id") SpellText, col (userNameLit "title") titleTy] (MkNonEmpty (MkNonEmpty 0 []) []))]
 
 readTitle : Names -> Occurrence
 readTitle ns = MkOccurrence (MkDeclPath DeclQuery (MkQualName (MkSchemaName "metis") "titles")) ns.metis ns.reader
-                 ns.qti itemName (MkNonEmpty (MkAttribute (Authored (userNameLit "title")) TyText) []) UnkeyedScan
+                 ns.qti itemName (MkNonEmpty (col (userNameLit "title") SpellText) []) UnkeyedScan
 
 -- The read resolved against a publisher's catalog of these offers (False when the offers repeat, which the fixture's
 -- do not).
@@ -113,8 +117,8 @@ publishedChecks = case names of
   Missing => [("the fixture's names are names", False)]
   Found ns =>
     let read = readTitle ns
-        v1 = publications ns TyText
-        v2 = publications ns TyInt8 in
+        v1 = publications ns SpellText
+        v2 = publications ns SpellInt8 in
     [ ("metis's read of QTI's published Item.title resolves", resolvedBy ns.qti v1 read resolves)
     , ("QTI changing Item.title's domain fails metis's read that depends on it", resolvedBy ns.qti v2 read (refusedWith isDomainChanged))
     , ("a read of a relation QTI does not publish is refused as private",
@@ -122,12 +126,12 @@ publishedChecks = case names of
     , ("a principal the relation is not published to is refused",
         resolvedBy ns.qti v1 ({ principal := ns.writer } read) (refusedWith isNotRecipient))
     , ("a read binding no key of the publication is refused",
-        resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (MkAttribute (Authored (userNameLit "title")) TyText) []) } read) (not . resolves))
-    , ("a read binding the publication's key resolves", resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (MkAttribute (Authored (userNameLit "id")) TyText) []) } read) resolves)
+        resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (col (userNameLit "title") SpellText) []) } read) (not . resolves))
+    , ("a read binding the publication's key resolves", resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (col (userNameLit "id") SpellText) []) } read) resolves)
     , ("the right key name at a different domain is refused",
-        resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (MkAttribute (Authored (userNameLit "id")) TyInt8) []) } read) (not . resolves))
+        resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty (col (userNameLit "id") SpellInt8) []) } read) (not . resolves))
     , ("a repeated key column cannot stand for one occurrence",
-        let k = MkAttribute (Authored (userNameLit "id")) TyText in
+        let k = col (userNameLit "id") SpellText in
         resolvedBy ns.qti v1 ({ binding := KeyedBy (MkNonEmpty k [k]) } read) (not . resolves))
     , ("the same publication granted to another principal cannot witness this projection",
         case v1 of
@@ -143,7 +147,7 @@ publishedChecks = case names of
           _ => False)
     , ("an imported key may be a secondary key of the publication",
         case v1 of
-          [p@(Publish r u d (MkRelRef n h ks ds))] => case project p (Publish r u d (MkRelRef n h (MkNonEmpty (neSingleton 1) (neToList ks)) ds)) of
+          [p@(Publish r u d (MkPublishedRef n h ks))] => case project p (Publish r u d (MkPublishedRef n h (MkNonEmpty (neSingleton 1) (neToList ks)))) of
             Fits _ => True
             _ => False
           _ => False)

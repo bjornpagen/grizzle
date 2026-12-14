@@ -8,6 +8,10 @@ import Grizzle.UserName.Literal
 import Grizzle.PgAxiom
 import Data.List
 import Grizzle.Base.Prelude
+import Grizzle.Roster
+import Data.Vect
+import Grizzle.Schema.Names
+import Grizzle.Scalar.Send
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Schema.Env
@@ -139,18 +143,20 @@ pinned ws = case selectionOf ws of
 -- Logical.Typing's row terms (N-COMPUTED's first real executions found every refusal at the term's root): each
 -- refusal stands at its own node, an attribute leaf at its `attribute`, a foreign leaf at itself, below the keys its
 -- parents give it (`args` and an index, `arg`, `left`/`right`, a conjunct's index).
+-- These rows type over built-in scalars alone, under core's roster of no declaration (EmptyRoster), so no slot names a type.
+
 rowQ : QualName
 rowQ = MkQualName (MkSchemaName "T") "Row"
 
-rowHeading : Lookup Heading
+rowHeading : Lookup (Heading EmptyRoster)
 rowHeading = case mkHeading [MkAttribute (Authored (userNameLit "a")) TyInt8, MkAttribute (Authored (userNameLit "b")) TyText] of
   HeadingOk h _ => Found h
   _ => Missing
 
-scalarsOnly : TypeResolver
-scalarsOnly = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) (\_ => Undeclared) inT
+scalarsOnly : TypeResolver EmptyRoster
+scalarsOnly = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) (\_ => Undeclared) inT emptySpell noSums
   where
-    scalar : TypeDesc -> Outcome ScalarTy
+    scalar : TypeDesc -> Outcome (ScalarTy EmptyRoster)
     scalar (TypeScalar ScalarInt8) = Done TyInt8
     scalar (TypeScalar ScalarBool) = Done TyBool
     scalar _ = Internal (MkIce InTestDriver (Missed (LookupKind DeclRefinement)))
@@ -214,14 +220,14 @@ fa = ExprField a
 fzz = ExprField (MkName "zz" Refl)
 
 -- A tuple constraint's one predicate, typed at its own node: the shape names where each term stands.
-tupleTypedAtItsNode : (h : Heading) -> Outcome (TupleCheck h)
+tupleTypedAtItsNode : (h : Heading EmptyRoster) -> Outcome (TupleCheck h)
 tupleTypedAtItsNode h = typeRowPredicate scalarsOnly rowFaults rowQ h (MkDeclPath DeclConstraint rowQ) (PredicateNode root fa)
 
 -- bug B23 (control tupleTypedAtItsNode): a tuple constraint's one predicate passed as a one-conjunct list beside a
 -- path, so its terms were typed at predicate[0], a path naming no node of the description, and the pipeline answered
 -- an internal error for an author's refusal.
 failing "Mismatch between: Outcome (TupleCheck h) and NonEmpty ExprDesc -> Outcome (TupleCheck h)"
-  tupleTypedAsList : (h : Heading) -> Outcome (TupleCheck h)
+  tupleTypedAsList : (h : Heading EmptyRoster) -> Outcome (TupleCheck h)
   tupleTypedAsList h = typeRowPredicate scalarsOnly rowFaults rowQ h (MkDeclPath DeclConstraint rowQ) root (MkNonEmpty fa [])
 
 typingChecks : List (String, Bool)

@@ -17,6 +17,7 @@ import Grizzle.Refusal
 import Grizzle.Name
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
+import Grizzle.Json
 import Grizzle.Desc.History
 import Grizzle.Desc.Interface
 import Grizzle.Encoding.Sha256
@@ -71,7 +72,7 @@ idInt4 = "{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}"
 -- An installation checked alone, or what refused it.
 installation : (0 pg : Pg19Assumed) -> String -> Either String CheckedInstallation
 installation pg text = case decodeInputBytes (bytesFromUtf8 text) of
-  NotDecoded _ => Left "does not decode"
+  NotDecoded u => Left ("does not decode: " ++ u.message ++ " at " ++ printJsonPath u.path)
   Decoded i => case (checkInstallation pg) Fresh i of
     Done c => Right c
     Refused (MkNonEmpty r _) => Left ("refused: " ++ refusalCode r)
@@ -92,7 +93,7 @@ qualText q = q.schema.schemaText ++ "." ++ q.name
 contractText : Either String BundleCheck -> String
 contractText (Right (Bundled b)) = case bundleContracts b of
   [k] => userNameText (contractConsumer k) ++ " " ++ qualText (contractRelation k) ++ " <- " ++ userNameText (contractPublisher k) ++ " " ++ qualText (contractPublication k)
-         ++ " to " ++ joinBy "," (map userNameText (neToList (contractOfferedTo k))) ++ " by " ++ joinBy "," (map (attrNameText . (.attributeName)) (neToList (contractBinding k)))
+         ++ " to " ++ joinBy "," (map userNameText (neToList (contractOfferedTo k))) ++ " by " ++ joinBy "," (map (attrNameText . (.columnName)) (neToList (contractBinding k)))
   _ => "not one contract"
 contractText (Right (BundleRefused rs)) = "refused: " ++ joinBy "; " (map (\r => refusalCode r.refusal) (neToList rs))
 contractText (Right (BundleIce ice)) = renderDoc (iceDoc ice)
@@ -119,7 +120,7 @@ narrowRead (Right (Bundled b)) = case bundleContracts b of
       let Reads owner p = barrierRead k u v in
       owner == contractPublisher k && publishedTo p == (contractConsumer k, u) &&
       publishedName p == contractPublication k && publishedDefinition p == contractDefinition k &&
-      map (attrNameText . attributeName) (publishedAttributes p) == ["title"] && map (map (attrNameText . attributeName)) (publishedKeys p) == [["title"]]
+      map (attrNameText . columnName) (publishedAttributes p) == ["title"] && map (map (attrNameText . columnName)) (publishedKeys p) == [["title"]]
     _ => False
   _ => False
 narrowRead _ = False
@@ -150,7 +151,7 @@ failing "MkBarrierViewRef is private"
 -- bug B24 (control offeredViews): an import's contract built outside checkBundle, so its offered principals and key
 -- are no checked publication's
 failing "MkImportContract is private"
-  forgedContract : ImportContract -> (h : Heading) -> NonEmpty (Fin (length h.attributes)) -> ImportContract
+  forgedContract : ImportContract -> (h : List PublishedColumn) -> NonEmpty (Fin (length h)) -> ImportContract
   forgedContract k h key = MkImportContract (contractConsumer k) (contractRelation k) (contractPublisher k) (contractPublication k) h
                                             (contractDefinition k) (contractOfferedTo k) key
 
@@ -234,6 +235,37 @@ domainChecks pg web =
                       (zoneAt [AtKey "definition", AtKey "source", AtKey "definition"]) "GZ1110"
       Missing => False
 
+-- A schema `Shared` declaring only the ordered enumeration Color {red, `second`}.
+shared : String -> String
+shared second =
+  "{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[{\"name\":\"Color\",\"values\":"
+  ++ "{\"kind\":\"ordered\",\"values\":[\"red\",\"" ++ second ++ "\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],"
+  ++ "\"loginRoles\":[],\"name\":\"Shared\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],"
+  ++ "\"queries\":[],\"refinements\":[],\"relations\":[],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}"
+
+colorTy : String
+colorTy = "{\"kind\":\"enum\",\"name\":\"Color\",\"only\":{\"kind\":\"every\"}}"
+
+-- `root`'s description with Shared (Color {red, `second`}) as a layer below its one schema.
+underShared : String -> String -> String -> String
+underShared root second =
+  replaceFirst ("{\"description\":{\"root\":\"" ++ root ++ "\",\"schemas\":[{\"bases\":[],")
+               ("{\"description\":{\"root\":\"" ++ root ++ "\",\"schemas\":[" ++ shared second ++ ",{\"bases\":[\"Shared\"],")
+
+-- QTI's publisher over Shared.Color {red, `second`}: Item gains a column `color` of it, and items publishes color and id
+-- (each a set, in its names' order).
+colorPublisher : String -> String
+colorPublisher second =
+  underShared "Qti" second
+    (replaceFirst "\"attributes\":[\"id\",\"title\"]" "\"attributes\":[\"color\",\"id\"]"
+      (replaceFirst "\"attributes\":[{\"name\":\"id\","
+                    ("\"attributes\":[{\"name\":\"color\",\"type\":" ++ colorTy ++ ",\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\",")
+                    (publisher "Web")))
+
+-- The e2e fixture over its own Shared.Color {red, `second`}, importing Zone(color, id) keyed by id.
+colorReader : String -> String -> String
+colorReader second e2e = underShared "Web" second (consumer ("{\"name\":\"color\",\"type\":" ++ colorTy ++ "}," ++ idInt4) "id" e2e)
+
 ||| Each case checked; True when every one holds.
 export covering
 bundleChecks : IO Bool
@@ -275,6 +307,11 @@ bundleChecks = do
         , ("an import pinned to a definition its publisher no longer has is refused GZ1110 at its source's definition",
             refusedOnce ((bundle pg) [publisher "Web", replaceFirst pinned stale web]) "Web"
                         (zoneAt [AtKey "definition", AtKey "source", AtKey "definition"]) "GZ1110")
+        , ("an import of an enumeration column whose reader's enumeration of that name holds the publisher's members is one contract",
+            contractText (pinnedRead pg (colorPublisher "blue") (colorReader "blue" e2e)) == "Web Web.Zone <- Qti Qti.items to visitor by id")
+        , ("an import of an enumeration column whose reader's enumeration of that name holds other members is refused GZ1103 at that column",
+            refusedOnce (pinnedRead pg (colorPublisher "blue") (colorReader "green" e2e)) "Web"
+                        [AtKey "schemas", AtIndex 1, AtKey "relations", AtIndex 2, AtKey "definition", AtKey "heading", AtIndex 0] "GZ1103")
         , ("a request holding two installations of one root is the request's own bug",
             case (bundle pg) [publisher "Web", publisher "Web"] of { Right (BundleIce _) => True; _ => False }) ]
   oks <- traverse (\(l, ok) => do putStrLn ((if ok then "ok   " else "FAIL ") ++ l); pure ok) (results ++ domainChecks pg web)

@@ -941,8 +941,8 @@ data Obj : Type where
   ||| A fenced sub-select's output column, by position: `c_<n>` (two relation occurrences inside one fence may share a
   ||| column name, so the parent reads q_<k>.c_<n>).
   FenceColumn : Bits32 -> Obj
-  ||| A correlated rule's binding row's column, by its place (atom i's attribute at position j): `b__<i>__<j>`, the one
-  ||| text of `Positional i j` (attrNameText); no author's name holds `__`, and no other local name leads with `b`.
+  ||| A correlated rule's binding row's column, by its place (atom i's attribute at position j): `b__<i>__<j>`, spelled
+  ||| by the local names' one scheme (underscored) so localIn reads it back; no other local name leads with `b`.
   BindingColumn : (atom : Nat) -> (position : Nat) -> Obj
   ||| The STABLE, fail-closed accessor of one claims field, in the internals schema: `cr_<claims>_<field>` over
   ||| grizzle_r.claims, `cw_<claims>_<field>` over grizzle_w.claims.
@@ -1685,7 +1685,7 @@ spelling (SubplanName n) = (Bare, underscored ["q", show n])
 spelling (Variable n) = (Bare, underscored ["x", show n])
 spelling (ParamName n) = (Bare, underscored ["p", show n])
 spelling (FenceColumn n) = (Bare, underscored ["c", show n])
-spelling (BindingColumn i j) = (Bare, attrNameText (Positional i j))
+spelling (BindingColumn i j) = (Bare, underscored ["b", show i, show j])
 spelling (LowerAlias n) = (Bare, underscored ["l", show n])
 spelling (ClaimAccessor ReaderClaims c f) = (Quoted, underscored [claimReaderTag.word, userNameText c, userNameText f])
 spelling (ClaimAccessor WriterClaims c f) = (Quoted, underscored [claimWriterTag.word, userNameText c, userNameText f])
