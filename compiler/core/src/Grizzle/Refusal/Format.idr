@@ -498,6 +498,24 @@ familyDoc f (FoldNotAccumulated a) = "the attribute " <+> quoted a <+> " the fol
 familyDoc f (FoldStartNotIdentity a) =
   "the accumulator " <+> quoted a <+> " of the fold " <+> qual f <+> " does not start at its monoid's identity on its type"
 
+||| An installed object's kind, as a message names it.
+public export
+objKindDoc : ObjKind -> Doc
+objKindDoc KSchema = "schema"
+objKindDoc KRole = "role"
+objKindDoc KMembership = "membership"
+objKindDoc KDomain = "domain"
+objKindDoc KComposite = "composite"
+objKindDoc KTable = "table"
+objKindDoc KForeignKey = "foreignKey"
+objKindDoc KIndex = "index"
+objKindDoc KView = "view"
+objKindDoc KFunction = "function"
+objKindDoc KWriteFunction = "writeFunction"
+objKindDoc KGrant = "grant"
+objKindDoc KRlsEnable = "rlsEnable"
+objKindDoc KPolicy = "policy"
+
 ||| What an unimplemented construct is, as its message names it.
 public export
 unimplementedDoc : Unimplemented -> Doc
@@ -714,11 +732,11 @@ unimplementedDoc (ApplyingRelationRename f t) =
 unimplementedDoc (ApplyingColumnRename r f t) =
   "applying the rename " <+> Quote (QAttr r f) <+> " to " <+> Quote (QAttr r t)
 unimplementedDoc (ChangingInstalled k key) =
-  "changing the installed " <+> EngineText (kindText k) <+> " " <+> joinDocs "." (map (Quote . QName) key) <+> " under its own key"
+  "changing the installed " <+> objKindDoc k <+> " " <+> joinDocs "." (map (Quote . QName) key) <+> " under its own key"
 unimplementedDoc (ReplacingInstalled k key) =
-  "replacing the installed " <+> EngineText (kindText k) <+> " " <+> joinDocs "." (map (Quote . QName) key) <+> " by an object of another kind"
+  "replacing the installed " <+> objKindDoc k <+> " " <+> joinDocs "." (map (Quote . QName) key) <+> " by an object of another kind"
 unimplementedDoc (DroppingRetainedDependency k key rk r) =
-  "dropping the installed " <+> EngineText (kindText k) <+> " " <+> joinDocs "." (map (Quote . QName) key) <+> " while " <+> EngineText (kindText rk) <+> " "
+  "dropping the installed " <+> objKindDoc k <+> " " <+> joinDocs "." (map (Quote . QName) key) <+> " while " <+> objKindDoc rk <+> " "
     <+> joinDocs "." (map (Quote . QName) r) <+> ", kept for grizzle gc, depends on it"
 unimplementedDoc (StatementOutsideTransaction (OpStopsTraffic k t)) =
   "a migration statement outside one transaction (op " <+> numBits k <+> " stops traffic on "

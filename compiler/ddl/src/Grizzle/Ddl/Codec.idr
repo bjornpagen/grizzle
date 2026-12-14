@@ -428,6 +428,24 @@ Eq StoredObject where
                     && nm1 == nm2
       Missing => False
 
+||| An object kind's word, as a snapshot spells it.
+public export
+kindText : ObjKind -> String
+kindText KSchema = "schema"
+kindText KRole = "role"
+kindText KMembership = "membership"
+kindText KDomain = "domain"
+kindText KComposite = "composite"
+kindText KTable = "table"
+kindText KForeignKey = "foreignKey"
+kindText KIndex = "index"
+kindText KView = "view"
+kindText KFunction = "function"
+kindText KWriteFunction = "writeFunction"
+kindText KGrant = "grant"
+kindText KRlsEnable = "rlsEnable"
+kindText KPolicy = "policy"
+
 public export
 kindOf : String -> Lookup ObjKind
 kindOf "schema" = Found KSchema
