@@ -9,7 +9,7 @@ import Data.Fin
 import Data.Vect
 import Decidable.Equality
 import Grizzle.Base.Prelude
-import Grizzle.Types
+import Grizzle.Types.Base
 
 %default total
 
@@ -192,3 +192,45 @@ Eq (Slot r k) where
 export
 Ord (Slot r k) where
   compare a b = compare (finToNat a.slotIx) (finToNat b.slotIx)
+
+||| A refinement's range, the roster's one copy of it.
+public export
+refinementRangeOf : (r : Roster) -> Slot r KRefinement -> RefinementRange
+refinementRangeOf r d = index d.slotIx r.refinementRange
+
+export
+DecEq RefinementRange where
+  decEq (RangesOver a) (RangesOver b) = case decEq a b of
+    Yes Refl => Yes Refl
+    No c => No (\Refl => c Refl)
+  decEq NotRangeable NotRangeable = Yes Refl
+  decEq (RangesOver _) NotRangeable = No (\Refl impossible)
+  decEq NotRangeable (RangesOver _) = No (\Refl impossible)
+
+||| A slot's code: its index, under its kind's tag (a code leaf; the kind is the type's, never the code's).
+public export
+slotCode : Slot r k -> Code
+slotCode d = CNode (finToNat d.slotIx) []
+
+-- A number as an index below a bound, where it is below it.
+public export
+finFrom : Nat -> (n : Nat) -> Lookup (Fin n)
+finFrom Z (S _) = Found FZ
+finFrom (S k) (S n) = underFound FS (finFrom k n)
+finFrom _ Z = Missing
+
+-- An index's number is that index below its bound.
+0 finFromFin : (i : Fin n) -> finFrom (finToNat i) n = Found i
+finFromFin FZ = Refl
+finFromFin (FS i) = rewrite finFromFin i in Refl
+
+||| A slot from its code, bounded by the roster's count of its kind (a proof-side decoder: it reads the roster).
+public export
+0 slotOfCode : (r : Roster) -> (k : SlotKind) -> Code -> Lookup (Slot r k)
+slotOfCode r k (CNode n []) = underFound MkSlot (finFrom n (countOf r.counts k))
+slotOfCode _ _ _ = Missing
+
+||| A slot's code decodes to the slot.
+export
+0 slotCodeLeftInverse : (r : Roster) -> (k : SlotKind) -> (d : Slot r k) -> slotOfCode r k (slotCode d) = Found d
+slotCodeLeftInverse r k (MkSlot i) = rewrite finFromFin i in Refl

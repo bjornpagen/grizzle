@@ -20,13 +20,18 @@ module Grizzle.TypeSpelling
 import Data.List
 import Decidable.Equality
 import Grizzle.Base.Prelude
-import Grizzle.Types
+import Grizzle.Types.Base
 
 %default total
 
 ------------------------------------------------------------------------------
 -- The spelling
 ------------------------------------------------------------------------------
+
+||| A range's endpoint as the boundary spells it: a base PostgreSQL ranges natively, or a refinement by its qualified
+||| name with the base it ranges over.
+public export
+data RangeSpelling = RangeSpellBuiltin RangeBase | RangeSpellRefined QualName RangeBase
 
 ||| A scalar type as the boundary spells it: every built-in type, and a user type by its qualified name.
 public export
@@ -48,97 +53,13 @@ data TypeSpelling : Type where
   SpellCidr : TypeSpelling
   SpellNumeric : NumericPrecision -> TypeSpelling
   SpellText : TypeSpelling
-  SpellRange : RangeOver -> TypeSpelling
+  SpellRange : RangeSpelling -> TypeSpelling
   SpellVector : (dimensions : Bits32) -> (0 ok : validDims dimensions = True) -> TypeSpelling
   SpellSearch : SearchConfig -> TypeSpelling
   SpellRefinement : QualName -> TypeSpelling
   SpellSum : QualName -> TypeSpelling
   SpellEnum : QualName -> OrderState -> TypeSpelling
   SpellSet : QualName -> TypeSpelling
-
-||| A type's spelling.
-public export
-spellTy : ScalarTy -> TypeSpelling
-spellTy TyBool = SpellBool
-spellTy TyInt2 = SpellInt2
-spellTy TyInt4 = SpellInt4
-spellTy TyInt8 = SpellInt8
-spellTy TyNatural = SpellNatural
-spellTy TyFloat4 = SpellFloat4
-spellTy TyFloat8 = SpellFloat8
-spellTy TyMoney = SpellMoney
-spellTy TyDate = SpellDate
-spellTy TyTimestamp = SpellTimestamp
-spellTy TyUuid = SpellUuid
-spellTy TyBytea = SpellBytea
-spellTy TySha256 = SpellSha256
-spellTy TyInet = SpellInet
-spellTy TyCidr = SpellCidr
-spellTy (TyNumeric p) = SpellNumeric p
-spellTy TyText = SpellText
-spellTy (TyRange o) = SpellRange o
-spellTy (TyVector d ok) = SpellVector d ok
-spellTy (TySearch c) = SpellSearch c
-spellTy (TyRefinement q) = SpellRefinement q
-spellTy (TySum q) = SpellSum q
-spellTy (TyEnum q o) = SpellEnum q o
-spellTy (TySet q) = SpellSet q
-
-||| The type a spelling names.
-public export
-typeOfSpelling : TypeSpelling -> ScalarTy
-typeOfSpelling SpellBool = TyBool
-typeOfSpelling SpellInt2 = TyInt2
-typeOfSpelling SpellInt4 = TyInt4
-typeOfSpelling SpellInt8 = TyInt8
-typeOfSpelling SpellNatural = TyNatural
-typeOfSpelling SpellFloat4 = TyFloat4
-typeOfSpelling SpellFloat8 = TyFloat8
-typeOfSpelling SpellMoney = TyMoney
-typeOfSpelling SpellDate = TyDate
-typeOfSpelling SpellTimestamp = TyTimestamp
-typeOfSpelling SpellUuid = TyUuid
-typeOfSpelling SpellBytea = TyBytea
-typeOfSpelling SpellSha256 = TySha256
-typeOfSpelling SpellInet = TyInet
-typeOfSpelling SpellCidr = TyCidr
-typeOfSpelling (SpellNumeric p) = TyNumeric p
-typeOfSpelling SpellText = TyText
-typeOfSpelling (SpellRange o) = TyRange o
-typeOfSpelling (SpellVector d ok) = TyVector d ok
-typeOfSpelling (SpellSearch c) = TySearch c
-typeOfSpelling (SpellRefinement q) = TyRefinement q
-typeOfSpelling (SpellSum q) = TySum q
-typeOfSpelling (SpellEnum q o) = TyEnum q o
-typeOfSpelling (SpellSet q) = TySet q
-
-||| A type is the type its spelling names.
-export
-0 typeOfSpellTy : (t : ScalarTy) -> typeOfSpelling (spellTy t) = t
-typeOfSpellTy TyBool = Refl
-typeOfSpellTy TyInt2 = Refl
-typeOfSpellTy TyInt4 = Refl
-typeOfSpellTy TyInt8 = Refl
-typeOfSpellTy TyNatural = Refl
-typeOfSpellTy TyFloat4 = Refl
-typeOfSpellTy TyFloat8 = Refl
-typeOfSpellTy TyMoney = Refl
-typeOfSpellTy TyDate = Refl
-typeOfSpellTy TyTimestamp = Refl
-typeOfSpellTy TyUuid = Refl
-typeOfSpellTy TyBytea = Refl
-typeOfSpellTy TySha256 = Refl
-typeOfSpellTy TyInet = Refl
-typeOfSpellTy TyCidr = Refl
-typeOfSpellTy (TyNumeric _) = Refl
-typeOfSpellTy TyText = Refl
-typeOfSpellTy (TyRange _) = Refl
-typeOfSpellTy (TyVector _ _) = Refl
-typeOfSpellTy (TySearch _) = Refl
-typeOfSpellTy (TyRefinement _) = Refl
-typeOfSpellTy (TySum _) = Refl
-typeOfSpellTy (TyEnum _ _) = Refl
-typeOfSpellTy (TySet _) = Refl
 
 ------------------------------------------------------------------------------
 -- Leaves: decimal numbers and length-prefixed texts
@@ -260,11 +181,11 @@ readBaseClose _ = Missing
 
 -- A refined range's base after its refinement, read whole.
 refinedRange : QualName -> Lookup (RangeBase, List Char) -> Lookup (TypeSpelling, List Char)
-refinedRange q (Found (b, rest)) = Found (SpellRange (OverRefined q b), rest)
+refinedRange q (Found (b, rest)) = Found (SpellRange (RangeSpellRefined q b), rest)
 refinedRange _ Missing = Missing
 
 0 baseClose : (q : QualName) -> (b : RangeBase) -> (r : List Char)
-           -> refinedRange q (readBaseClose (baseOnto b (')' :: r))) = Found (SpellRange (OverRefined q b), r)
+           -> refinedRange q (readBaseClose (baseOnto b (')' :: r))) = Found (SpellRange (RangeSpellRefined q b), r)
 baseClose _ RangeInt4 _ = Refl
 baseClose _ RangeInt8 _ = Refl
 baseClose _ RangeNumeric _ = Refl
@@ -295,8 +216,8 @@ spellOnto (SpellNumeric NumericIntegral) r =
 spellOnto (SpellNumeric (NumericFixed p s _)) r =
   'n' :: 'u' :: 'm' :: 'e' :: 'r' :: 'i' :: 'c' :: '(' :: bits32Onto p (',' :: int32Onto s (')' :: r))
 spellOnto SpellText r = 't' :: 'e' :: 'x' :: 't' :: r
-spellOnto (SpellRange (OverBase b)) r = 'r' :: 'a' :: 'n' :: 'g' :: 'e' :: '(' :: baseOnto b (')' :: r)
-spellOnto (SpellRange (OverRefined q b)) r =
+spellOnto (SpellRange (RangeSpellBuiltin b)) r = 'r' :: 'a' :: 'n' :: 'g' :: 'e' :: '(' :: baseOnto b (')' :: r)
+spellOnto (SpellRange (RangeSpellRefined q b)) r =
   'r' :: 'a' :: 'n' :: 'g' :: 'e' :: '(' :: 'r' :: 'e' :: 'f' :: 'i' :: 'n' :: 'e' :: 'm' :: 'e' :: 'n' :: 't' :: '('
     :: qualOnto q (')' :: ',' :: baseOnto b (')' :: r))
 spellOnto (SpellVector d _) r = 'v' :: 'e' :: 'c' :: 't' :: 'o' :: 'r' :: '(' :: bits32Onto d (')' :: r)
@@ -319,12 +240,18 @@ closedQual f cs = case readQual cs of
   Found _ => Missing
   Missing => Missing
 
-||| A vector type's dimensions, where pgvector's bound holds (minted by Types.vectorOf).
+-- A vector spelling where pgvector's bound holds, by the decided bound and its proof.
+vectorWith : (d : Bits32) -> (b : Bool) -> (0 _ : validDims d = b) -> Lookup TypeSpelling
+vectorWith d True ok = Found (SpellVector d ok)
+vectorWith _ False _ = Missing
+
+||| A vector type's dimensions, where pgvector's bound holds.
 vectorSpelling : Bits32 -> Lookup TypeSpelling
-vectorSpelling d = case vectorOf d of
-  Found (TyVector d' ok) => Found (SpellVector d' ok)
-  Found _ => Missing
-  Missing => Missing
+vectorSpelling d = vectorWith d (validDims d) Refl
+
+0 vectorWithHolds : (b : Bool) -> (eq : validDims d = b) -> (ok : validDims d = True) -> vectorWith d b eq = Found (SpellVector d ok)
+vectorWithHolds True eq ok = rewrite trueProofsAgree eq ok in Refl
+vectorWithHolds False eq ok = absurd (trans (sym eq) ok)
 
 ||| A numeric's typmod after its opening parenthesis: `integral)`, or a precision and scale (minted by
 ||| Types.numericFixed).
@@ -372,7 +299,7 @@ readSpelling ('r' :: 'a' :: 'n' :: 'g' :: 'e' :: '(' :: 'r' :: 'e' :: 'f' :: 'i'
     Found _ => Missing
     Missing => Missing
 readSpelling ('r' :: 'a' :: 'n' :: 'g' :: 'e' :: '(' :: r) = case readBaseClose r of
-  Found (b, rest) => Found (SpellRange (OverBase b), rest)
+  Found (b, rest) => Found (SpellRange (RangeSpellBuiltin b), rest)
   Missing => Missing
 readSpelling ('v' :: 'e' :: 'c' :: 't' :: 'o' :: 'r' :: '(' :: r) = case readBits32 r of
   Found (d, ')' :: rest) => case vectorSpelling d of
@@ -459,15 +386,15 @@ spellRoundTrip laws (SpellNumeric (NumericFixed p s ok)) r _ =
   rewrite int32Law laws s ')' r Refl in
   rewrite numericFixedFound p s ok in Refl
 spellRoundTrip _ SpellText _ _ = Refl
-spellRoundTrip _ (SpellRange (OverBase RangeInt4)) _ _ = Refl
-spellRoundTrip _ (SpellRange (OverBase RangeInt8)) _ _ = Refl
-spellRoundTrip _ (SpellRange (OverBase RangeNumeric)) _ _ = Refl
-spellRoundTrip _ (SpellRange (OverBase RangeDate)) _ _ = Refl
-spellRoundTrip _ (SpellRange (OverBase RangeTimestamp)) _ _ = Refl
-spellRoundTrip laws (SpellRange (OverRefined q b)) r _ =
+spellRoundTrip _ (SpellRange (RangeSpellBuiltin RangeInt4)) _ _ = Refl
+spellRoundTrip _ (SpellRange (RangeSpellBuiltin RangeInt8)) _ _ = Refl
+spellRoundTrip _ (SpellRange (RangeSpellBuiltin RangeNumeric)) _ _ = Refl
+spellRoundTrip _ (SpellRange (RangeSpellBuiltin RangeDate)) _ _ = Refl
+spellRoundTrip _ (SpellRange (RangeSpellBuiltin RangeTimestamp)) _ _ = Refl
+spellRoundTrip laws (SpellRange (RangeSpellRefined q b)) r _ =
   rewrite qualRoundTrip laws q (')' :: ',' :: baseOnto b (')' :: r)) in baseClose q b r
 spellRoundTrip laws (SpellVector d ok) r _ =
-  rewrite bits32Law laws d ')' r Refl in rewrite vectorOfFound d ok in Refl
+  rewrite bits32Law laws d ')' r Refl in rewrite vectorWithHolds {d} (validDims d) Refl ok in Refl
 spellRoundTrip _ (SpellSearch SearchSimple) _ _ = Refl
 spellRoundTrip _ (SpellSearch SearchEnglish) _ _ = Refl
 spellRoundTrip laws (SpellRefinement q) r _ = closedRoundTrip laws SpellRefinement q r

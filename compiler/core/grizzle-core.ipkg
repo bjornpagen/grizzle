@@ -24,6 +24,7 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Refusal.Format
         , Grizzle.UserName
         , Grizzle.UserName.Literal
+        , Grizzle.Types.Base
         , Grizzle.Types
         , Grizzle.Roster
         , Grizzle.TypeSpelling

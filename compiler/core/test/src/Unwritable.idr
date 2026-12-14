@@ -14,7 +14,7 @@ import Grizzle.Encoding.Text
 widestNumeric : NumericPrecision
 widestNumeric = NumericFixed 1000 (-1000) Refl
 
-widestVector : ScalarTy
+widestVector : ScalarTy r
 widestVector = TyVector 16000 Refl
 
 -- bug B16 (control widestNumeric): numeric(0, 0) was a type (N-SWEEP s01 #5); numeric(4294967297, 0) was cast into
@@ -35,12 +35,12 @@ failing "Mismatch between: True and False"
 
 -- bug B16 (control widestVector): vector(0) was a type (N-SWEEP s01 #5).
 failing "Mismatch between: True and False"
-  noDimensions : ScalarTy
+  noDimensions : ScalarTy r
   noDimensions = TyVector 0 Refl
 
 -- bug B16 (control widestVector): dimensions past pgvector's 16000.
 failing "Mismatch between: True and False"
-  pastPgvector : ScalarTy
+  pastPgvector : ScalarTy r
   pastPgvector = TyVector 16001 Refl
 
 -- Controls: the most sessions a role's CONNECTION LIMIT holds (an int4), and the fewest a login opens.

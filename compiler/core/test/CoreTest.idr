@@ -369,25 +369,26 @@ sampleQual : QualName
 sampleQual = MkQualName (MkSchemaName "a(b),c") "d:)e"
 
 ||| Every arm, a nested range, typmods at their bounds and a name whose parts hold the spelling's own punctuation.
-sampleTys : List ScalarTy
+sampleTys : List TypeSpelling
 sampleTys =
-  [ TyBool, TyInt2, TyInt4, TyInt8, TyNatural, TyFloat4, TyFloat8, TyMoney, TyDate, TyTimestamp, TyUuid, TyBytea
-  , TySha256, TyInet, TyCidr, TyNumeric NumericAny, TyNumeric NumericIntegral, TyNumeric (NumericFixed 1000 (-1000) Refl), TyNumeric (NumericFixed 1 0 Refl)
-  , TyText, TyRange (OverBase RangeInt4), TyRange (OverBase RangeNumeric), TyRange (OverBase RangeTimestamp), TyVector 1 Refl, TyVector 16000 Refl
-  , TySearch SearchSimple, TySearch SearchEnglish, TyRefinement sampleQual, TySum (MkQualName (MkSchemaName "") "")
-  , TyEnum sampleQual Ordered, TyEnum sampleQual Unordered, TySet sampleQual, TyRange (OverRefined sampleQual RangeDate) ]
+  [ SpellBool, SpellInt2, SpellInt4, SpellInt8, SpellNatural, SpellFloat4, SpellFloat8, SpellMoney, SpellDate, SpellTimestamp, SpellUuid, SpellBytea
+  , SpellSha256, SpellInet, SpellCidr, SpellNumeric NumericAny, SpellNumeric NumericIntegral, SpellNumeric (NumericFixed 1000 (-1000) Refl), SpellNumeric (NumericFixed 1 0 Refl)
+  , SpellText, SpellRange (RangeSpellBuiltin RangeInt4), SpellRange (RangeSpellBuiltin RangeNumeric), SpellRange (RangeSpellBuiltin RangeTimestamp), SpellVector 1 Refl, SpellVector 16000 Refl
+  , SpellSearch SearchSimple, SpellSearch SearchEnglish, SpellRefinement sampleQual, SpellSum (MkQualName (MkSchemaName "") "")
+  , SpellEnum sampleQual Ordered, SpellEnum sampleQual Unordered, SpellSet sampleQual, SpellRange (RangeSpellRefined sampleQual RangeDate) ]
 
-roundTrips : ScalarTy -> Bool
-roundTrips t = mapLookup typeOfSpelling (readSpellingText (spellingText (spellTy t))) == Found t
+-- A spelling reads back as itself (its text, which spellRoundTrip proves determines it).
+roundTrips : TypeSpelling -> Bool
+roundTrips t = mapLookup spellingText (readSpellingText (spellingText t)) == Found (spellingText t)
 
 ||| The texts scalarTyKey spelt, byte for byte (the snapshot, lock keys and digests hold them).
-spelt : List (ScalarTy, String)
+spelt : List (TypeSpelling, String)
 spelt =
-  [ (TyNumeric (NumericFixed 12 2 Refl), "numeric(12,2)"), (TyNumeric (NumericFixed 5 (-3) Refl), "numeric(5,-3)")
-  , (TyNumeric NumericIntegral, "numeric(integral)"), (TyRange (OverBase RangeInt8), "range(int8)")
-  , (TyVector 16000 Refl, "vector(16000)"), (TySearch SearchEnglish, "search(english)")
-  , (TyEnum sampleQual Unordered, "enum(unordered,6:a(b),c4:d:)e)"), (TySet (MkQualName (MkSchemaName "") ""), "set(0:0:)")
-  , (TyRefinement sampleQual, "refinement(6:a(b),c4:d:)e)"), (TySum sampleQual, "sum(6:a(b),c4:d:)e)") ]
+  [ (SpellNumeric (NumericFixed 12 2 Refl), "numeric(12,2)"), (SpellNumeric (NumericFixed 5 (-3) Refl), "numeric(5,-3)")
+  , (SpellNumeric NumericIntegral, "numeric(integral)"), (SpellRange (RangeSpellBuiltin RangeInt8), "range(int8)")
+  , (SpellVector 16000 Refl, "vector(16000)"), (SpellSearch SearchEnglish, "search(english)")
+  , (SpellEnum sampleQual Unordered, "enum(unordered,6:a(b),c4:d:)e)"), (SpellSet (MkQualName (MkSchemaName "") ""), "set(0:0:)")
+  , (SpellRefinement sampleQual, "refinement(6:a(b),c4:d:)e)"), (SpellSum sampleQual, "sum(6:a(b),c4:d:)e)") ]
 
 ||| Texts no type spells: unknown words, trailing text, unclosed or wrong punctuation, non-canonical or out-of-range
 ||| numbers, a length prefix past the text.
@@ -415,7 +416,7 @@ lawsHold =
 checkTypeSpellings : Tally -> Tally
 checkTypeSpellings t =
   let t1 = expect "readSpellingText reads back every type's spelling" (all roundTrips sampleTys) t
-      t2 = expect "spellingText spells as scalarTyKey did" (all (\(ty, s) => spellingText (spellTy ty) == s) spelt) t1
+      t2 = expect "spellingText spells as scalarTyKey did" (all (\(ty, s) => spellingText ty == s) spelt) t1
       t3 = expect "the codec's primitive laws hold on samples" lawsHold t2
    in expect "readSpellingText refuses texts no type spells" (all spellsNoType notSpellings) t3
 
