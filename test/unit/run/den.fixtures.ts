@@ -109,7 +109,7 @@ export const passOf = (c: DenCase) =>
 			spend: (attempt) => () => ended(attempt.holder, "spend"),
 			expired: () => () => Effect.succeed([]),
 			lapse: () => () => Effect.succeed({ tag: "LeaseLost" } as const),
-			admit: () => Effect.void,
+			admit: () => Effect.succeed({ tag: "Admitted" } as const),
 			finishGroups: () => Effect.void
 		}
 		const handler: den.Handler<{ readonly n: number }, { readonly n: number }, den.Bare, never> = {

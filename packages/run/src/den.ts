@@ -94,6 +94,9 @@ export interface KindPrograms<R extends string, In, Out, Fail, Env> {
 /** Any kind of a flow, whatever its payloads (its ends take what its own kind declares). */
 export type AnyKind<R extends string, Env> = KindPrograms<R, unknown, never, never, Env>
 
+/** What an admission pass came to: its requests admitted, or a seat a concurrent pass took first (retried next pass). */
+export type AdmitOutcome = { readonly tag: "Admitted" } | { readonly tag: "SeatTaken" }
+
 /** A flow's manifest: its kinds' programs, and its fixed programs. */
 export interface Flow<
 	R extends string,
@@ -114,7 +117,8 @@ export interface Flow<
 	readonly spend: (attempt: Attempt) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
 	readonly expired: (limit: number) => Call<R, ReadonlyArray<AttemptRef>, ReadError, Env>
 	readonly lapse: (attempt: AttemptRef) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
-	readonly admit: Call<R, void, WriteError<RefusalKeys>, Env>
+	/** Admits pending requests: `SeatTaken` when a concurrent admission took a seat first (den's expected `seatTaken`), retried next pass. */
+	readonly admit: Call<R, AdmitOutcome, WriteError<RefusalKeys>, Env>
 	readonly finishGroups: Call<R, void, WriteError<RefusalKeys>, Env>
 }
 
@@ -224,6 +228,12 @@ export const work = <R extends string, In, Out, Fail, Env, S>(
 		)
 	})
 
+/** What one housekeeping pass came to: each expired claim's lapse, and the admission. */
+export interface Housekept {
+	readonly lapsed: ReadonlyArray<EndOutcome>
+	readonly admitted: AdmitOutcome
+}
+
 /** One housekeeping pass: lapse up to `limit` expired claims, admit pending requests, start settled finishes. */
 export const housekeep = <
 	R extends string,
@@ -234,13 +244,13 @@ export const housekeep = <
 	who: Principal<R>,
 	limit: number,
 	callMillis: number
-): Effect.Effect<ReadonlyArray<EndOutcome>, WriteError<RefusalKeys>, Exclude<Env, Deadline>> =>
+): Effect.Effect<Housekept, WriteError<RefusalKeys>, Exclude<Env, Deadline>> =>
 	Effect.gen(function* () {
 		const expired = yield* callWithin(callMillis)(flow.expired(limit)(who))
 		const lapsed = yield* Effect.forEach(expired, (attempt) =>
 			callWithin(callMillis)(flow.lapse(attempt)(who))
 		)
-		yield* callWithin(callMillis)(flow.admit(who))
+		const admitted = yield* callWithin(callMillis)(flow.admit(who))
 		yield* callWithin(callMillis)(flow.finishGroups(who))
-		return lapsed
+		return { lapsed, admitted }
 	})
