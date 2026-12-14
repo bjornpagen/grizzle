@@ -43,6 +43,6 @@ decideMigration table old new rs txs =
     PlanFails fs => LocksRejected fs
     PlanPasses locks => case decideViews old new rs txs of
       ViewsFail err => ViewsRejected err
-      ViewsPass views => case decideRoles old new txs of
+      ViewsPass _ views => case decideRoles old new txs of
         RolesFail err => RolesRejected err
         RolesPass roles => MigrationPasses (Checked locks views roles)

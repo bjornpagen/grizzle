@@ -28,8 +28,10 @@ data ViewFailure
   | WrongViewDestination ObjKey ObjKey ObjKey
   | ViewNotRetired ObjKey
 
--- The map key is the current name. The destination is fixed by the two snapshots and the explicit rename bindings.
-data Destination = Keep ObjKey ObjKey | Retire ObjKey
+-- The map key is the current name. The destination is fixed by the two snapshots and the explicit rename bindings. A
+-- content-addressed view (Migrate.Graph) is never renamed: under its unchanged name (its content unchanged) it keeps its
+-- identity; once its content changes it is internal code the migration may recreate, so its destination is Recreate.
+data Destination = Keep ObjKey ObjKey | Retire ObjKey | Recreate ObjKey
 
 Live : Type
 Live = TotalMap ObjKey Destination
@@ -45,14 +47,20 @@ byKey = foldlM add emptyMap
     add : TotalMap ObjKey StoredObject -> StoredObject -> Either ViewFailure (TotalMap ObjKey StoredObject)
     add m o = if memberMap o.key m then Left (AmbiguousObject o.key) else Right (insertMap o.key o m)
 
--- Whole-set applicability handles exchanges of names. A failed rename of an old view is never permission to retire it.
-renamed : TotalMap ObjKey StoredObject -> TotalMap ObjKey ObjKey -> BindingUse RelationRename ->
+-- Whole-set applicability handles exchanges of names. A failed rename of an old view is never permission to retire it;
+-- a binding naming a content-addressed view renames nothing (it is recreated).
+renamed : TotalMap ObjKey () -> TotalMap ObjKey StoredObject -> TotalMap ObjKey ObjKey -> BindingUse RelationRename ->
           Either ViewFailure (TotalMap ObjKey ObjKey)
-renamed olds m binding = case binding of
+renamed content olds m binding = if memberMap (typeRelKey (bindingFrom binding)) content then Right m else case binding of
   Applied r => Right (insertMap (typeRelKey r.fromRelation) (typeRelKey r.toRelation) m)
   Unmatched r => refuseView r
   Conflicting r => refuseView r
   where
+    bindingFrom : BindingUse RelationRename -> QualIdent
+    bindingFrom (Applied r) = r.fromRelation
+    bindingFrom (Unmatched r) = r.fromRelation
+    bindingFrom (Conflicting r) = r.fromRelation
+
     refuseView : RelationRename -> Either ViewFailure (TotalMap ObjKey ObjKey)
     refuseView r = case lookupMap (typeRelKey r.fromRelation) olds of
       Found o => if isView o then Left (InvalidViewRename r) else Right m
@@ -62,9 +70,18 @@ destinations : List StoredObject -> List StoredObject -> Renames -> Either ViewF
 destinations old new rs = do
   olds <- byKey old
   news <- byKey new
-  moves <- foldlM (renamed olds) emptyMap (fst (renameUses rs old new))
-  Right (mapFromList [(o.key, destination moves news o.key) | o <- old, isView o])
+  let content = mapFromList (map (\o => (o.key, ())) (contentObjects old))
+  moves <- foldlM (renamed content olds) emptyMap (fst (renameUses rs old new))
+  Right (mapFromList [(o.key, if memberMap o.key content && not (unchanged news o) then Recreate o.key
+                              else destination moves news o.key)
+                     | o <- old, isView o])
   where
+    -- The next catalog holds the view under its key with the same definition.
+    unchanged : TotalMap ObjKey StoredObject -> StoredObject -> Bool
+    unchanged news o = case lookupMap o.key news of
+      Found n => neToList n.statements == neToList o.statements
+      Missing => False
+
     destination : TotalMap ObjKey ObjKey -> TotalMap ObjKey StoredObject -> ObjKey -> Destination
     destination moves news k = case lookupMap k moves of
       Found target => Keep k target
@@ -83,11 +100,14 @@ advanceView : Live -> DdlChange lockEv -> Either ViewFailure Live
 advanceView live (DropStored o) = case lookupMap o.key live of
   Found (Keep origin _) => Left (DroppedRetainedView origin o.key)
   Found (Retire _) => if isView o then Right (deleteMap o.key live) else Left (WrongDropKind o.key)
+  Found (Recreate _) => if isView o then Right live else Left (WrongDropKind o.key)
   Missing => Right live
 advanceView live (RenameTable q name) = move live (typeRelKey q) (renamedKey q name)
 advanceView live (MoveToSchema q s) = move live (typeRelKey q) (movedKey q s)
-advanceView live (Create o _) =
-  if memberMap (objKey o) live then Left (OccupiedViewName (objKey o)) else Right live
+advanceView live (Create o _) = case lookupMap (objKey o) live of
+  Found (Recreate _) => Right live
+  Found _ => Left (OccupiedViewName (objKey o))
+  Missing => Right live
 advanceView live (ReplaceView _) = Right live
 advanceView live (AddNotValid _) = Right live
 advanceView live (ValidateConstraint _) = Right live
@@ -110,6 +130,7 @@ advanceView live (AlterDomainDropCheck _ _) = Right live
 finish : List (ObjKey, Destination) -> Either ViewFailure ()
 finish [] = Right ()
 finish ((_, Retire origin) :: _) = Left (ViewNotRetired origin)
+finish ((_, Recreate _) :: rest) = finish rest
 finish ((at, Keep origin expected) :: rest) =
   if at == expected then finish rest else Left (WrongViewDestination origin at expected)
 
@@ -153,7 +174,8 @@ data ViewSafe : List StoredObject -> List StoredObject -> Renames -> List (Trans
 
 public export
 data ViewDecision : List StoredObject -> List StoredObject -> Renames -> List (Transaction lockEv) -> Type where
-  ViewsPass : (0 ok : ViewSafe old new rs txs) -> ViewDecision old new rs txs
+  ||| The plan keeps every retained view's identity; the content-addressed views it may recreate are named.
+  ViewsPass : (recreated : List ObjKey) -> (0 ok : ViewSafe old new rs txs) -> ViewDecision old new rs txs
   ViewsFail : ViewFailure -> ViewDecision old new rs txs
 
 export
@@ -163,4 +185,4 @@ decideViews old new rs txs with (destinations old new rs) proof intents
   _ | Left err = ViewsFail err
   _ | Right live = case walkViews live (concatMap changesOf txs) of
     Failed err => ViewsFail err
-    Walked ok => ViewsPass (Safe intents ok)
+    Walked ok => ViewsPass (concatMap (\(_, d) => case d of { Recreate k => [k]; _ => [] }) (mapToList live)) (Safe intents ok)
