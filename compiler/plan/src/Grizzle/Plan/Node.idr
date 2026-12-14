@@ -258,7 +258,7 @@ Eq (SortKey n) where
   a == b = andB (a.column == b.column) (sortDirEq a.dir b.dir)
 
 ||| `isOrderPrefix want have`: rows ordered by `have` are ordered by `want`.
-export
+public export
 isOrderPrefix : List (SortKey n) -> List (SortKey n) -> Bool
 isOrderPrefix [] _ = True
 isOrderPrefix (_ :: _) [] = False
@@ -682,7 +682,7 @@ data AccessRef : Grizzle.Base.Prelude.NonEmpty a -> Type where
   LaterAccess : Fin (length xs) -> AccessRef (MkNonEmpty x xs)
 
 ||| The access a reference names.
-export
+public export
 accessAt : (as : Grizzle.Base.Prelude.NonEmpty a) -> AccessRef as -> a
 accessAt (MkNonEmpty x _) FirstAccess = x
 accessAt (MkNonEmpty _ xs) (LaterAccess i) = index' xs i
@@ -699,7 +699,7 @@ accessRefs : (as : Grizzle.Base.Prelude.NonEmpty a) -> List (AccessRef as, a)
 accessRefs (MkNonEmpty x xs) = (FirstAccess, x) :: zipWith (\i, y => (LaterAccess i, y)) (everyRel (length xs)) xs
 
 ||| The access `k` of relation `rel`, beside its relation.
-export
+public export
 accessOf : (r : JoinRegion ip fv n) -> (rel : Fin n) -> AccessRef (relAt r rel).accesses -> RelAccess ip fv n
 accessOf r rel k = MkRelAccess (relAt r rel) (accessAt (relAt r rel).accesses k)
 
@@ -834,13 +834,6 @@ planCode p = go p []
     go (Scan rel k) acc = 0 :: finToNat rel :: accessNumber k :: acc
     go (Join m sh _ o i) acc = 1 :: methodCost m :: shapeCode sh :: go o (go i acc)
 
-||| What runs above a region's join plan: nothing, or a sort to the wanted order (only where no join order delivers
-||| it; incremental sort is never relied on).
-public export
-data TopSort : (n : Nat) -> Type where
-  Unsorted : TopSort n
-  SortTo : List1 (SortKey n) -> TopSort n
-
 ||| PlanCost, compared lexicographically: the asymptotic class; the largest worst-case row bound of any input or
 ||| intermediate result (by compareBound, so N^(3/2) beats N^2 within one class); the passes over unbounded inputs;
 ||| the work bounded by constants; the scans that fetch heap pages; materializations (hash builds, Materialize,
@@ -963,7 +956,7 @@ outputRels (Join _ _ _ o _) = outputRels o
 
 ||| The order a valid join plan delivers: its outer-most scan's access order, kept through nested loops and merge
 ||| joins (both preserve their outer side's order), lost at a hash join and above an outer side made unique.
-export
+public export
 deliveredOrder : (r : JoinRegion ip fv n) -> JoinPlan r -> List (SortKey n)
 deliveredOrder r (Scan rel k) = (accessOf r rel k).access.order
 deliveredOrder r (Join m sh _ o _) =
@@ -971,6 +964,25 @@ deliveredOrder r (Join m sh _ o _) =
     (HashJoin, _) => []
     (_, ShapeSemiUniqueOuter) => []
     _ => deliveredOrder r o
+
+||| What runs above a region's join plan `p`: nothing, where the plan delivers the wanted order (its proof, erased, so a
+||| plan claiming no sort over an order its scans do not deliver is not a program), or a sort to the wanted order (only
+||| where no join order delivers it; incremental sort is never relied on).
+public export
+data TopSort : (r : JoinRegion ip fv n) -> (p : JoinPlan r) -> Type where
+  Unsorted : (0 delivers : isOrderPrefix r.want (deliveredOrder r p) = True) -> TopSort r p
+  SortTo : List1 (SortKey n) -> TopSort r p
+
+||| The top of plan `p`: none where it delivers the region's wanted order (an empty want included), else a sort to it.
+export
+topSortOf : (r : JoinRegion ip fv n) -> (p : JoinPlan r) -> TopSort r p
+topSortOf r p with (isOrderPrefix r.want (deliveredOrder r p)) proof delivers
+  _ | True = Unsorted delivers
+  _ | False = sortTo r.want Refl
+  where
+    sortTo : (want : List (SortKey n)) -> want = r.want -> TopSort r p
+    sortTo [] eq = Unsorted (rewrite sym eq in Refl)
+    sortTo (k :: ks) _ = SortTo (k ::: ks)
 
 ||| Whether both sides of a merge join deliver the order of an edge's keys (outer side by its columns, inner by its),
 ||| so PostgreSQL sorts neither (a sort would change the outer side's delivered order).
@@ -1066,7 +1078,7 @@ record RegionPlan (0 ip : IndexPlan) (fv : Nat) (n : Nat) where
   region : JoinRegion ip fv n
   plan : JoinPlan region
   0 valid : ValidLowering region plan
-  sort : TopSort n
+  sort : TopSort region plan
   rows : CardBound
   cost : PlanCost
 

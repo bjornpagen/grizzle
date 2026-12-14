@@ -206,15 +206,15 @@ problemFaults p sql =
 -- ---------------------------------------------------------------------------------------------------------------
 -- Regions.
 
-||| A candidate's finished form: a sort to the wanted order when its plan does not deliver it (n log n over its rows,
-||| one more pass and one more materialization over unbounded rows, super-linear over rows above N).
-finish : (r : JoinRegion ip fv n) -> Cand r -> (TopSort n, PlanCost)
+||| A candidate's finished form: its top (Plan.Node.topSortOf: none where its plan delivers the wanted order, else a
+||| sort to it) and its cost, the sort's added (n log n over its rows, one more pass and one more materialization over
+||| unbounded rows, super-linear over rows above N).
+finish : (r : JoinRegion ip fv n) -> (c : Cand r) -> (TopSort r c.plan, PlanCost)
 finish r c =
-  case (isOrderPrefix r.want c.ordering, r.want) of
-    (True, _) => (Unsorted, c.cost)
-    (False, []) => (Unsorted, c.cost)
-    (False, k :: ks) =>
-      (SortTo (k ::: ks),
+  case topSortOf r c.plan of
+    s@(Unsorted _) => (s, c.cost)
+    s@(SortTo _) =>
+      (s,
        { growth := sortGrowth
        , unboundedPasses := (if isBounded c.rows then c.cost.unboundedPasses else S c.cost.unboundedPasses)
        , materializations := S c.cost.materializations } c.cost)
@@ -522,7 +522,7 @@ codeOf e = concatMap (\ap => concatMap (\t => regionCode t.item.chosen) (teleIte
   where
     regionCode : {0 w : Nat} -> RegionPlan ip fv w -> List Nat
     regionCode rp = planCode rp.plan ++ (case rp.sort of
-                                           Unsorted => [0]
+                                           Unsorted _ => [0]
                                            SortTo _ => [1])
 
 ||| A statement's plans: at a switch point, the narrow plan (the array's length a parameter factor) and the wide plan

@@ -20,9 +20,11 @@
 ||| sha256(url), is no column of its INSERT, which orders its batch by that term, and the digest its input gives is
 ||| checked against it; each of the four set-wise inclusions is probed at commit with the child's selection before the
 ||| antijoin and the parent's inside it.
-||| fixtures/liveowner.desc (qti-history's filter-drivers `owner=` read, cut to LiveOwner) holds a plan contract read off
-||| the chosen plan itself (`readPlan`): the owner's keys in identifier order are one prefix seek of an index of the
-||| equality columns then identifier, delivering the order, with no sort above it.
+|||
+||| fixtures/liveowner.desc and fixtures/liveowner-keys.desc (qti-history's filter-drivers `owner=` read, alone and
+||| joined to each key's row as it ships) hold a plan contract read off the chosen plan itself (`readPlan`): the owner's
+||| keys in identifier order are one prefix seek of an index of the equality columns then identifier, delivering the
+||| order, each joined row probed by its key, with no sort above them.
 module CatalogueTest
 
 import Grizzle.PgAxiom
@@ -118,11 +120,11 @@ record ProblemFacts where
   scans : List ScanFacts
   rows : CardBound
 
-scansOf : {n : Nat} -> (r : JoinRegion ip n) -> JoinPlan r -> List ScanFacts
+scansOf : {n : Nat} -> (r : JoinRegion ip fv n) -> JoinPlan r -> List ScanFacts
 scansOf r (Join _ _ _ o i) = scansOf r o ++ scansOf r i
 scansOf r (Scan rel k) = scanned (relAt r rel).source (accessAt (relAt r rel).accesses k)
   where
-    scanned : (source : RelSource) -> Access ip n source -> List ScanFacts
+    scanned : (source : RelSource fv) -> Access ip n source -> List ScanFacts
     scanned (TableRel _ q _) acc = case acc.scan of
       IndexScan ts => [MkScanFacts q.name (neToList ts.index.indexCols) (Found ts.shape) (length acc.order) acc.visits]
     scanned _ acc = [MkScanFacts "" [] Missing (length acc.order) acc.visits]
@@ -130,9 +132,9 @@ scansOf r (Scan rel k) = scanned (relAt r rel).source (accessAt (relAt r rel).ac
 problemFacts : ProblemPlan ip h -> ProblemFacts
 problemFacts pp =
   MkProblemFacts (case pp.top.sort of
-                    Unsorted => False
+                    Unsorted _ => False
                     SortTo _ => True)
-                 (length pp.fences) (scansOf pp.top.region pp.top.plan) pp.top.rows
+                 pp.fenceCount (scansOf pp.top.region pp.top.plan) pp.top.rows
 
 planFacts : PlanEntry ip h -> List ProblemFacts
 planFacts e = map (\(_, pp) => problemFacts pp) (problemsOf e.node)
@@ -477,34 +479,41 @@ countedOwnerChecks (MkPlannedReads _ _ ws) = case lookup "refresh" ws of
   Just sts => concatMap (\s => if isInfixOf "UPDATE" s then ["refresh updates: " ++ s] else []) sts
     ++ (if length (filter (isInfixOf "INSERT INTO") sts) == 2 then [] else ["refresh plans " ++ show (length sts) ++ " statements: " ++ show sts])
 
--- The owner's keys in identifier order (fixtures/liveowner.desc, qti-history's filter-drivers `owner=` read cut to its
--- one relation: LiveOwner keyed (identifier, kind), read under equality on kind, owner and ownerDigest, its result
--- ordered by identifier, updatedAt dropped from the order since identifier and the bound kind determine it). The bound
--- the representation gives: one btree descent on an index whose prefix is the equality columns then identifier,
--- reading the owner's rows once each, in order, and nothing above them. The plan holds it: one problem, no sort, no
--- fence, one scan of LiveOwner, a prefix seek of (kind, owner, ownerDigest, identifier) (heading positions 1, 2, 3,
--- then 0) delivering one key of order, and its rows no more than that one seek visits. A plan that walks the key's
--- index (identifier, kind) and filters the owner, or seeks (kind, owner, ownerDigest) and sorts, fails it.
-liveOwnerChecks : Planned -> List String
-liveOwnerChecks (MkPlannedReads rs _ _) = case filter (\r => isSuffixOf "filterOwnerIdentifierAsc" r.name) rs of
+-- The owner's keys in identifier order (qti-history's filter-drivers `owner=` read: LiveOwner keyed (identifier, kind),
+-- read under equality on kind, owner and ownerDigest, its result ordered by identifier; a column its row's key
+-- determines is dropped from the order). fixtures/liveowner.desc reads LiveOwner alone (filterOwnerIdentifierAsc);
+-- fixtures/liveowner-keys.desc, the shipped shape, joins each owned key to its OwnedKey row by that row's key
+-- (filterOwnerKeysIdentifierAsc), with no other read to share an index with. The bound the representation gives: one
+-- btree descent on an index whose prefix is the equality columns then identifier, reading the owner's rows once each,
+-- in order, then one key probe per row of each joined relation, and nothing above them. The plan holds it: one
+-- problem, no sort, no fence; LiveOwner scanned first (the nested loop keeps its order) by a prefix seek of (kind,
+-- owner, ownerDigest, identifier) (heading positions 1, 2, 3, then 0) delivering one key of order; each joined relation
+-- after it by a probe of its key (a constant number of rows a probe); and its rows no more than LiveOwner's one seek
+-- visits. A plan that walks the key's index (identifier, kind) and filters the owner, seeks (kind, owner, ownerDigest)
+-- and sorts, or drives from a joined relation, fails it.
+ownerReadChecks : (read : String) -> (joined : List String) -> Planned -> List String
+ownerReadChecks read joined (MkPlannedReads rs _ _) = case filter (\r => isSuffixOf read r.name) rs of
   [r] =>
     (if isSuffixOf " ORDER BY g__0.\"identifier\"" r.sql then [] else [r.name ++ ": does not order by identifier alone: " ++ r.sql])
     ++ (case r.plan of
           [p] =>
-            (if p.sorted then [r.name ++ ": sorts its rows above its scan"] else [])
+            (if p.sorted then [r.name ++ ": sorts its rows above its scans"] else [])
             ++ (if p.fences == 0 then [] else [r.name ++ ": fences its region"])
             ++ (case p.scans of
-                  [s] =>
+                  (s :: ks) =>
                     (if s.relation == "LiveOwner" && s.indexCols == [1, 2, 3, 0] then []
-                       else [r.name ++ ": does not scan LiveOwner by (kind, owner, ownerDigest, identifier): " ++ s.relation ++ " " ++ show s.indexCols])
+                       else [r.name ++ ": does not drive from LiveOwner by (kind, owner, ownerDigest, identifier): " ++ s.relation ++ " " ++ show s.indexCols])
                     ++ (case s.shape of
                           Found PrefixSeek => []
-                          _ => [r.name ++ ": its scan is not one prefix seek"])
-                    ++ (if s.ordered == 1 then [] else [r.name ++ ": its scan delivers " ++ show s.ordered ++ " keys of order, not identifier"])
-                    ++ (if compareBound p.rows s.visits == GT then [r.name ++ ": its rows exceed what its one seek visits"] else [])
-                  ss => [r.name ++ ": scans " ++ show (length ss) ++ " relations, not LiveOwner once"])
+                          _ => [r.name ++ ": LiveOwner's scan is not one prefix seek"])
+                    ++ (if s.ordered == 1 then [] else [r.name ++ ": LiveOwner's scan delivers " ++ show s.ordered ++ " keys of order, not identifier"])
+                    ++ (if map (\k => k.relation) ks == joined then [] else [r.name ++ ": joins " ++ show (map (\k => k.relation) ks) ++ ", not " ++ show joined])
+                    ++ concatMap (\k => if isConstantBound k.visits then []
+                                         else [r.name ++ ": " ++ k.relation ++ " is not probed by its key (one row a probe)"]) ks
+                    ++ (if compareBound p.rows s.visits == GT then [r.name ++ ": its rows exceed what LiveOwner's one seek visits"] else [])
+                  [] => [r.name ++ ": scans no relation"])
           ps => [r.name ++ ": is " ++ show (length ps) ++ " problems, not one"])
-  _ => ["filterOwnerIdentifierAsc is not planned once: " ++ show (map (.name) rs)]
+  _ => [read ++ " is not planned once: " ++ show (map (.name) rs)]
 
 -- One fixture's failures under its checks.
 covering
@@ -731,5 +740,6 @@ catalogueFailures = do
   -- CourseCohort and no UPDATE statement at all, and cohortOf reads a cohort by that key
   co <- (fixtureFailures pg) "fixtures/counted-owner.desc" countedOwnerChecks
   -- qti-history's owner filter, ordered by identifier: one prefix seek delivering its order, no sort
-  z <- (fixtureFailures pg) "fixtures/liveowner.desc" liveOwnerChecks
-  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ z)
+  zk <- (fixtureFailures pg) "fixtures/liveowner-keys.desc" (ownerReadChecks "filterOwnerKeysIdentifierAsc" ["OwnedKey"])
+  z <- (fixtureFailures pg) "fixtures/liveowner.desc" (ownerReadChecks "filterOwnerIdentifierAsc" [])
+  pure (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ dh ++ co ++ z ++ zk)

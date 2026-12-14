@@ -1,0 +1,57 @@
+||| Compile-fail controls for bug class B10 (PLAN-FREEDOM: a plan that leaves PostgreSQL to fix what its own plan
+||| states wrongly): a region's plan states no sort above it only with the erased proof that its join plan delivers the
+||| region's wanted order (Plan.Node's TopSort), so a plan claiming no sort over an order its scans do not deliver is
+||| not a program. The block must fail to type-check with the error it names, beside its control, the same program
+||| without the bug, which elaborates; the Idris gate builds this module.
+module SortControl
+
+import Data.Vect
+import Data.List1
+import Grizzle.Base.Prelude
+import Grizzle.Types
+import Grizzle.Name
+import Grizzle.Sql.Ast
+import Grizzle.Analysis.Index
+import Grizzle.Analysis.Bounds
+import Grizzle.Plan.Node
+
+%default total
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Fixtures: a region of one relation (a write's captured delta, read by a values scan that delivers no order).
+
+public export
+NoIndexes : IndexPlan
+NoIndexes = MkIndexPlan []
+
+public export
+Column : SqlIdent
+Column = spell (Alias 0)
+
+public export
+Delta : RegionRel NoIndexes 0 1
+Delta = MkRegionRel (DeltaRows 0 Column) (MkHeading (MkQualName (MkSchemaName "t") "d") [] Refl) []
+          (MkNonEmpty (MkAccess DeltaScan noRels (atMost 1) []) [])
+
+||| The region over the delta, wanting `want`.
+public export
+Wanting : List (SortKey 1) -> JoinRegion NoIndexes 0 1
+Wanting want = MkJoinRegion (MkHeading (MkQualName (MkSchemaName "t") "out") [] Refl) (\_, _ => atMost 1) [Delta] [] [] []
+                 want AllRows BagRows
+
+||| A key of order over the delta's column.
+public export
+ByColumn : SortKey 1
+ByColumn = MkSortKey (MkColRef FZ 0 Column) SortAsc
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- A plan states no sort only where its scans deliver the wanted order.
+
+||| No order is wanted: the scan delivers it, and no sort runs.
+unsortedUnwanted : TopSort (Wanting []) (Scan FZ FirstAccess)
+unsortedUnwanted = Unsorted Refl
+
+-- bug B10 (control unsortedUnwanted): a plan states no sort above a scan that delivers no order while its statement wants one, so its contract claims an order the plan never makes
+failing "Mismatch between: True and False."
+  unsortedUndelivered : TopSort (Wanting [ByColumn]) (Scan FZ FirstAccess)
+  unsortedUndelivered = Unsorted Refl

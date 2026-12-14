@@ -509,21 +509,20 @@ allColumns atom = go (cast atom.arity) 0
 ||| serves every order.
 |||
 ||| The order the statement wants the region's rows in (`want`, Analysis.Closure's, its redundant keys dropped) is the
-||| order columns of the probe of a region's one atom when that probe binds a column, every key is an ascending column
-||| of the atom and none a text of no byte bound, so the index of its equality columns is planned with those columns
-||| after them and the atom's scan delivers the region's order: one descent, its rows read in order, no sort above them.
-||| The ordered probe reads exactly the rows the unordered one would (one equality prefix), so it dominates it. In a
-||| region of several atoms a scan delivering the order competes with join orders that seek fewer rows and sort them,
-||| which only the plan's cost can weigh, and a walk binding no column would add an index beside its keys' for a read
-||| of every row: neither asks an order.
+||| order columns of the driving atom's own probe: the atom whose columns carry every key, all ascending and none a text
+||| of no byte bound, when that probe binds a column. The index of its equality columns is planned with those columns
+||| after them, so the atom's scan delivers the region's order (one descent, its rows read in order) and the nested
+||| loops above it keep it, no sort above them. The ordered probe reads exactly the rows the unordered one would (one
+||| equality prefix), so it dominates it; the other atoms keep their probes. A walk binding no column asks none: it would
+||| add an index beside its keys' for a read of every row.
 export
 demandsOfRegion : Dependencies -> DeclPath -> JsonPath -> (region : Nat) -> Want WantedKey -> Facts q at -> Outcome (List SeekDemand)
 demandsOfRegion deps origin node region want f = mapOutcome concat (gatherAll atomDemands (atomsOf f))
   where
     -- the atom's columns in the wanted order, when its scan alone delivers it
     orderOf : (Bits32 -> Bool) -> AtomAt q at -> List Bits32
-    orderOf isText a = case (want, atomsOf f) of
-      (Wants ks, [_]) =>
+    orderOf isText a = case want of
+      Wants ks =>
         if all (\k => andB (k.atom == atomPosition a) (andB (isAsc k.dir) (not (isText k.column)))) ks
           then map (.column) ks else []
       _ => []
