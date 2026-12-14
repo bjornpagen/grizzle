@@ -623,8 +623,17 @@ record CheckedSchema where
   exported : List (RawExport envBase.roster.counts)
   ||| The term typer's view of the declared types, functions and claims, built once by the check.
   resolver : (TypeResolver envBase.roster)
+  ||| Each refinement's declaration as described: what a stated byte bound beside fields is sized over
+  ||| (KeySize.statedBound), where a program's declared type states one.
+  refinementDescs : List RefinementDesc
   ||| The entry's assumption that the installation runs PostgreSQL 19.0, whence every axiom the catalogue relies on.
   0 assumed : Pg19Assumed
+
+||| A byte bound a program's declared type states, over the catalogue's refinements: one beside fields at its room
+||| (KeySize.statedBound).
+export
+declaredBound : CheckedSchema -> ByteBoundDesc -> ByteBound
+declaredBound s = statedBound s.refinementDescs
 
 ||| An assumption the checked catalogue was checked under: from the entry's Pg19Assumed it carries, erased.
 export
@@ -1847,14 +1856,23 @@ kindTy ScalarSha256 = TySha256
 kindTy ScalarInet = TyInet
 kindTy ScalarCidr = TyCidr
 
--- A text's or byte string's bound, a refinement type by its base's description.
-boundOfDesc : TypeDesc -> ByteBound
-boundOfDesc (TypeText _ (BytesAtMost n)) = AtMostBytes (cast n.value)
-boundOfDesc (TypeText pats BytesUnbounded) = case patternsBound pats of
+-- A text's or byte string's bound, a refinement type by its base's description: its stated bound (one beside fields
+-- at its room, KeySize.statedBound), or the bound a text's patterns prove.
+boundOfDesc : List RefinementDesc -> TypeDesc -> ByteBound
+boundOfDesc _ (TypeText pats BytesUnbounded) = case patternsBound pats of
   PatternsAtMost m => AtMostBytes m
   _ => NoByteBound
-boundOfDesc (TypeBytea (BytesAtMost n) _) = AtMostBytes (cast n.value)
-boundOfDesc _ = NoByteBound
+boundOfDesc rs (TypeText _ b) = statedBound rs b
+boundOfDesc rs (TypeBytea b _) = statedBound rs b
+boundOfDesc _ _ = NoByteBound
+
+-- A byte bound beside fields that sizes no text, refused at its node: the unsized field at its index, or the bound.
+besideRefused : List RefinementDesc -> JsonPath -> ByteBoundDesc -> Outcome ()
+besideRefused rs p (BytesBeside fs) = case besideRoom rs fs of
+  Right _ => Done ()
+  Left f@(BesideFieldUnsized j) => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "bytes", AtKey "fields", AtIndex j]) (TextBesideRefused f)) [])
+  Left f => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "bytes"]) (TextBesideRefused f)) [])
+besideRefused _ _ _ = Done ()
 
 -- A text's patterns, each checked once (parsed, fitted to a write's compile limits, printed), refused at its node.
 checkedPatterns : (0 ax : Holds AxAreCompileLimits) -> JsonPath -> List PatternDesc -> Outcome (List CheckedPattern)
@@ -1909,8 +1927,8 @@ typeOf _ _ (TypeNumeric PrecisionAny) = Done (plainTyped (TyNumeric NumericAny))
 typeOf _ _ (TypeNumeric PrecisionIntegral) = Done (plainTyped (TyNumeric NumericIntegral))
 typeOf tn p (TypeNumeric (PrecisionFixed pr sc)) =
   mapOutcome (plainTyped . TyNumeric) (fixedAt (axiomHolds tn.assumed AxTypeLimits) p pr.value sc.value)
-typeOf sc p t@(TypeText pats _) =
-  mapOutcome (\cs => let b = boundOfDesc t in MkTyped TyText b (TextFacts (MkCheckedText cs b (decideNfc (axiomHolds sc.assumed AxIsNormalizedUAX15) (map patternRegex cs))))) (checkedPatterns (axiomHolds sc.assumed AxAreCompileLimits) p pats)
+typeOf sc p t@(TypeText pats bytes) = andThen (besideRefused sc.refinements p bytes) (\() =>
+  mapOutcome (\cs => let b = boundOfDesc sc.refinements t in MkTyped TyText b (TextFacts (MkCheckedText cs b (decideNfc (axiomHolds sc.assumed AxIsNormalizedUAX15) (map patternRegex cs))))) (checkedPatterns (axiomHolds sc.assumed AxAreCompileLimits) p pats))
 typeOf sc p (TypeRange e) =
   andThen (rangeOver e) (\_ => andThen (typeOf sc (p ++ [AtKey "endpoint"]) e) (\x =>
     mapOutcome (plainTyped . TyRange) (rangeOverOf x.ty)))
@@ -1937,11 +1955,12 @@ typeOf sc p (TypeRange e) =
       _ => Done ()
     rangeOver _ = Done ()
 typeOf tn p (TypeVector d) = mapOutcome plainTyped (vectorAt (axiomHolds tn.assumed AxTypeLimits) p d.value)
-typeOf _ _ t@(TypeBytea _ c) = let b = boundOfDesc t in Done (MkTyped TyBytea b (ByteaFacts (MkCheckedBytea b c)))
+typeOf _ p (TypeBytea (BytesBeside _) _) = Refused (MkNonEmpty (refuseAt (p ++ [AtKey "bytes"]) (TextBesideRefused BesideOverBytea)) [])
+typeOf sc _ t@(TypeBytea _ c) = let b = boundOfDesc sc.refinements t in Done (MkTyped TyBytea b (ByteaFacts (MkCheckedBytea b c)))
 typeOf _ _ (TypeSearch c) = Done (plainTyped (TySearch c))
 typeOf sc p (TypeRefinement n) =
   andThen (known sc p DeclRefinement n) (\d => mapOutcome (\q => MkTyped (TyRefinement q)
-                            (case refinementNamed n.text sc.refinements of { Found rd => boundOfDesc rd.base; Missing => NoByteBound })
+                            (case refinementNamed n.text sc.refinements of { Found rd => boundOfDesc sc.refinements rd.base; Missing => NoByteBound })
                             NoFacts) (sc.slotAt KRefinement d.dSlot))
 typeOf sc p (TypeSum n) = andThen (known sc p DeclSum n) (\d => mapOutcome (plainTyped . TySum) (sc.slotAt KSum d.dSlot))
 typeOf sc p (TypeEnum n only) =
@@ -2017,7 +2036,13 @@ mutual
   boundEq : ByteBoundDesc -> ByteBoundDesc -> Bool
   boundEq BytesUnbounded BytesUnbounded = True
   boundEq (BytesAtMost a) (BytesAtMost b) = a == b
+  boundEq (BytesBeside (MkNonEmpty a as)) (BytesBeside (MkNonEmpty b bs)) = andB (typeEq a b) (typesEq as bs)
   boundEq _ _ = False
+
+  typesEq : List TypeDesc -> List TypeDesc -> Bool
+  typesEq [] [] = True
+  typesEq (x :: xs) (y :: ys) = andB (typeEq x y) (typesEq xs ys)
+  typesEq _ _ = False
 
 -- A refinement type's base, any other type itself.
 unrefined : List RefinementDesc -> TypeDesc -> TypeDesc
@@ -2030,15 +2055,13 @@ unrefined _ t = t
 
 -- A text's patterns as IR with a superset of its byte bound (n bytes are at most n code points), or Missing when a
 -- pattern is refused. No pattern and no bound: the search language of every text, Eps's.
-leftLanguage : List PatternDesc -> ByteBoundDesc -> Lookup (List Regex)
-leftLanguage pats bound = case parsedPatterns pats of
+leftLanguage : List RefinementDesc -> List PatternDesc -> ByteBoundDesc -> Lookup (List Regex)
+leftLanguage rs pats bound = case parsedPatterns pats of
   Missing => Missing
   Found ps =>
-    let byteBound = case bound of
-          BytesAtMost n => [seqOf [Bol, repeatOf (Chars textUniverse) 0 (UpTo (Grizzle.Regex.Ir.countOf (integerToNat n.value))), Eol]]
-          BytesUnbounded => case patternsBound pats of
-            PatternsAtMost m => [seqOf [Bol, repeatOf (Chars textUniverse) 0 (UpTo (Grizzle.Regex.Ir.countOf (cast m))), Eol]]
-            _ => []
+    let byteBound = case boundOfDesc rs (TypeText pats bound) of
+          AtMostBytes m => [seqOf [Bol, repeatOf (Chars textUniverse) 0 (UpTo (Grizzle.Regex.Ir.countOf m)), Eol]]
+          NoByteBound => []
     in Found (case ps ++ byteBound of { [] => [Eps]; xs => xs })
 
 ||| Whether every value of the first type is a value of the second: equal types; an enumeration's subset inside its
@@ -2051,7 +2074,7 @@ typeWithin rs f t =
     (TypeEnum a sa, TypeEnum b sb) => andB (a.text == b.text) (subsetWithin sa sb)
     -- a natural is an int8 of at least 0
     (TypeScalar ScalarNatural, TypeScalar ScalarInt8) => True
-    (TypeText fps fb, TypeText tps tb) => case leftLanguage fps fb of
+    (TypeText fps fb, TypeText tps tb) => case leftLanguage rs fps fb of
       Missing => False
       Found ls => andB (boundWithin fps fb tb) (all (\q => case parseRegex q.flags q.source of
                                                        ParsedRegex r => case intersectionWithin ls r of { Included => True; _ => False }
@@ -2063,12 +2086,13 @@ typeWithin rs f t =
     subsetWithin (SubsetSome xs) (SubsetSome ys) = all (\x => elem x.text (map (.text) (neToList ys))) (neToList xs)
     subsetWithin SubsetEvery (SubsetSome _) = False
 
+    -- The first text's bound within the second's stated one (a bound beside fields at its room).
     boundWithin : List PatternDesc -> ByteBoundDesc -> ByteBoundDesc -> Bool
     boundWithin _ _ BytesUnbounded = True
-    boundWithin _ (BytesAtMost n) (BytesAtMost m) = n.value <= m.value
-    boundWithin pats BytesUnbounded (BytesAtMost m) = case patternsBound pats of
-      PatternsAtMost k => cast k <= m.value
-      _ => False
+    boundWithin pats fb tb = case (boundOfDesc rs (TypeText pats fb), statedBound rs tb) of
+      (AtMostBytes k, AtMostBytes m) => k <= m
+      (_, NoByteBound) => False
+      (NoByteBound, AtMostBytes _) => False
 
 -- Attributes each named by its author, the proof erased.
 record AuthoredAttrs (0 r : Roster) where
@@ -3757,8 +3781,8 @@ assemble : (0 pg : Pg19Assumed) -> (h : EnvBase) -> Vect h.roster.counts.nRefine
         -> (principals : List (PrincipalEntry h.roster.counts))
         -> (logins : List (LoginEntry h.roster.counts)) -> (psqls : List (PsqlEntry h.roster.counts))
         -> (watched : List (WatchEntry h.roster.counts)) -> (pubs : List (PublicationEntry h rels)) -> DomainPins h.roster -> (exported : List (RawExport h.roster.counts))
-        -> Outcome CheckedSchema
-assemble pg h facts checks sumFacts res ds rels decided groups principals logins psqls watched pubs pins exported =
+        -> List RefinementDesc -> Outcome CheckedSchema
+assemble pg h facts checks sumFacts res ds rels decided groups principals logins psqls watched pubs pins exported refs =
   andThen (nativesOf h ds rels decided) (\natives =>
     withUniques natives (buildPer rels (\i => uniquesOf (index i rels).primary (index i rels).declared (referencesOnto rels natives i))))
   where
@@ -3771,7 +3795,7 @@ assemble pg h facts checks sumFacts res ds rels decided groups principals logins
       andThen (vectOfLength h.roster.counts.nPsqlLogins psqls) (\qs =>
       andThen (vectOfLength h.roster.counts.nWatches watched) (\ws =>
       andThen (vectOfLength h.roster.counts.nPublications pubs) (\pv =>
-        Done (MkCheckedSchema h facts checks sumFacts rels us cs gs ps ls qs ws pv pins exported res pg))))))))
+        Done (MkCheckedSchema h facts checks sumFacts rels us cs gs ps ls qs ws pv pins exported res refs pg))))))))
 
 -- The admission token's nodes.
 admissionOf : (s : CheckedSchema) -> NameTable (envOf s) -> List (Layered QueryDesc) -> List (Layered UpdateProgramDesc) -> List (Layered SnapshotDesc)
@@ -3910,7 +3934,7 @@ checkSchema pg input =
               andThen (outcomes (map (publicationOf h rels sc lSums layers) lPubs)) (\pubs =>
               andThen (outcomes exported) (\ex =>
               andThen (domainPinsOf h sc lSums) (\pins =>
-              andThen (assemble pg h facts checks' sfacts cx.resolver ds rels decidedAt gs ps ls qs ws pubs pins ex) (\s =>
+              andThen (assemble pg h facts checks' sfacts cx.resolver ds rels decidedAt gs ps ls qs ws pubs pins ex refs) (\s =>
                 mapOutcome (\a => (s ** a)) (admissionOf s (nameTableOf (envOf s) (nameEntriesOf ds)) lQueries lUpdates lSnapshots lEndpoints lFns policies)))))))))))))))))))))))))))
   where
     mapV : Verdict a -> Verdict ()

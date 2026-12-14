@@ -128,6 +128,8 @@ export type {
 	SnapshotReads,
 	SnapshotStart,
 	Transition,
+	CallerRow,
+	CallerRows,
 	LiteralTuple,
 	LiteralTuples,
 	OutcomeArm,
@@ -268,7 +270,7 @@ const scalarType = <K extends D.ScalarKind, V>(
 		ty,
 		type: () => ({ kind }),
 		refusals: [],
-		of: (value) => valued(ty, () => valueOf(value), [])
+		of: (value) => valued({ ty, type: () => ({ kind }) }, () => valueOf(value), [])
 	}
 }
 
@@ -323,7 +325,7 @@ const numericType = <V extends Decimal | bigint>(
 	refusals: [],
 	of: (value) =>
 		valued(
-			numericTy,
+			{ ty: numericTy, type: () => ({ kind: "numeric", precision }) },
 			() => ({ kind: "typed", type: { kind: "numeric", precision }, text: value.toString() }),
 			[]
 		)
@@ -368,7 +370,11 @@ const textTy: Text = ["prim", "text"]
 
 /** A text literal: the description's text value, refused at descOf when not NFC (never normalized). */
 const textLiteral = (value: string): Valued<Text> =>
-	valued(textTy, () => ({ kind: "text", text: value }), [])
+	valued(
+		{ ty: textTy, type: () => ({ kind: "text", patterns: [], bytes: { kind: "unbounded" } }) },
+		() => ({ kind: "text", text: value }),
+		[]
+	)
 
 /**
  * A pattern of the description: its source and its mode, Unicode always (a pattern reads code points, never UTF-16
@@ -398,6 +404,12 @@ export const regex = <const S extends string>(
 export const regexDotAll = <const S extends string>(
 	src: arkRegex.validate<S, "su">
 ): Pattern<arkRegex.infer<S, "su">> => patternOf(src, ["s", "u"])
+
+/**
+ * `g.base64`: RFC 4648's base64 (section 4), the standard alphabet, padded: whole quanta of four characters, the last
+ * of two or three characters and `=` padding. A named pattern, read as any other (`g.str.matching(g.base64)`).
+ */
+export const base64 = regex("^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$")
 
 const patternTy: PatternTy = ["pattern"]
 
@@ -429,7 +441,7 @@ export const pattern = (...flags: ReadonlyArray<D.MatchFlag>): Typed<PatternTy, 
 		type: () => type,
 		refusals,
 		of: (source) =>
-			valued(patternTy, () => ({ kind: "typed", type, text: source }), [
+			valued({ ty: patternTy, type: () => type }, () => ({ kind: "typed", type, text: source }), [
 				...refusals,
 				...refusedWhen(
 					restatesFlags(source),
@@ -443,15 +455,52 @@ export const pattern = (...flags: ReadonlyArray<D.MatchFlag>): Typed<PatternTy, 
 
 const textType = <V extends string>(
 	patterns: ReadonlyArray<D.Pattern>,
-	bytes: D.ByteBound,
-	refusals: ReadonlyArray<Refusal>,
+	bytes: Bound,
 	of: (value: V) => Valued<Text>
 ): Typed<Text, V> => ({
 	ty: textTy,
-	type: () => ({ kind: "text", patterns, bytes }),
-	refusals,
+	type: (l) => ({ kind: "text", patterns, bytes: bytes.bound(l) }),
+	refusals: bytes.refusals,
 	of
 })
+
+/**
+ * `g.keyTextBytes([ReleaseId, KgId])`: the most UTF-8 bytes a text holds as itself beside `fields` in one B-tree
+ * entry, whatever their order (PostgreSQL's entry limit less the entry's header and each field at its widest), so a
+ * key of the text beside them fits by construction. The engine sizes it from the fields' stored widths when it
+ * compiles; a field of no byte bound, or fields that leave no byte, are refused there. A text type takes it wherever
+ * it takes a byte count (`str.bytes`, `str.matchingWithin`, `str.matchingAllWithin`).
+ */
+export interface KeyTextBytes {
+	readonly keyTextBytes: D.NonEmpty<FieldType<Ty>>
+}
+
+export const keyTextBytes = (fields: D.NonEmpty<FieldType<Ty>>): KeyTextBytes => ({
+	keyTextBytes: fields
+})
+
+/** A text's byte bound as its author states it: a count of bytes, or the bytes beside a key's other fields. */
+export type TextBytes = number | KeyTextBytes
+
+/** A byte bound, lowered where its type is (a bound beside fields names their types), and its refusals. */
+interface Bound {
+	readonly bound: (l: Lower) => D.ByteBound
+	readonly refusals: ReadonlyArray<Refusal>
+}
+
+const unbounded: Bound = { bound: () => ({ kind: "unbounded" }), refusals: [] }
+
+const textBound = (bytes: TextBytes, span: SourceSpan): Bound => {
+	if (typeof bytes === "number") {
+		const b = atMost(bytes, span)
+		return { bound: () => b.bound, refusals: b.refusals }
+	}
+	const [first, ...rest] = bytes.keyTextBytes
+	return {
+		bound: (l) => ({ kind: "beside", fields: [first.type(l), ...rest.map((f) => f.type(l))] }),
+		refusals: bytes.keyTextBytes.flatMap((f) => f.refusals)
+	}
+}
 
 const atMost = (
 	bytes: number,
@@ -478,7 +527,7 @@ const byteaType = (
 	refusals,
 	of: (value) =>
 		valued(
-			byteaTy,
+			{ ty: byteaTy, type: () => ({ kind: "bytea", bytes, content }) },
 			() => ({ kind: "typed", type: { kind: "bytea", bytes, content }, text: value }),
 			refusals
 		)
@@ -512,43 +561,37 @@ export const bytea: {
  */
 export const str: {
 	readonly any: Typed<Text, string>
-	readonly bytes: (bytes: number) => Typed<Text, string>
+	readonly bytes: (bytes: TextBytes) => Typed<Text, string>
 	readonly matching: <P extends string>(pattern: Pattern<P>) => Typed<Text, P>
-	readonly matchingWithin: <P extends string>(pattern: Pattern<P>, bytes: number) => Typed<Text, P>
+	readonly matchingWithin: <P extends string>(
+		pattern: Pattern<P>,
+		bytes: TextBytes
+	) => Typed<Text, P>
 	/** A text every one of `patterns` (two or more) matches, its literals of every pattern's type. */
 	readonly matchingAll: <const Ps extends Patterns>(patterns: Ps) => Typed<Text, LiteralOfAll<Ps>>
 	/** A text every one of `patterns` matches, within `bytes` bytes. */
 	readonly matchingAllWithin: <const Ps extends Patterns>(
 		patterns: Ps,
-		bytes: number
+		bytes: TextBytes
 	) => Typed<Text, LiteralOfAll<Ps>>
 } = {
-	any: textType([], { kind: "unbounded" }, [], textLiteral),
-	bytes: (bytes) => {
-		const b = atMost(bytes, here())
-		return textType([], b.bound, b.refusals, textLiteral)
-	},
-	matching: (pattern) => textType([pattern.pattern], { kind: "unbounded" }, [], pattern.of),
-	matchingWithin: (pattern, bytes) => {
-		const b = atMost(bytes, here())
-		return textType([pattern.pattern], b.bound, b.refusals, pattern.of)
-	},
+	any: textType([], unbounded, textLiteral),
+	bytes: (bytes) => textType([], textBound(bytes, here()), textLiteral),
+	matching: (pattern) => textType([pattern.pattern], unbounded, pattern.of),
+	matchingWithin: (pattern, bytes) =>
+		textType([pattern.pattern], textBound(bytes, here()), pattern.of),
 	matchingAll: (patterns) =>
 		textType(
 			patterns.map((p) => p.pattern),
-			{ kind: "unbounded" },
-			[],
+			unbounded,
 			textLiteral
 		),
-	matchingAllWithin: (patterns, bytes) => {
-		const b = atMost(bytes, here())
-		return textType(
+	matchingAllWithin: (patterns, bytes) =>
+		textType(
 			patterns.map((p) => p.pattern),
-			b.bound,
-			b.refusals,
+			textBound(bytes, here()),
 			textLiteral
 		)
-	}
 }
 
 /** Two or more patterns a text type conjoins. */
@@ -762,7 +805,7 @@ export const withComputed = <
 
 /** A value of a stated type, in PostgreSQL's input text. */
 export const typed = <T extends Ty>(type: FieldType<T>, value: string): Valued<T> =>
-	valued(type.ty, (l) => ({ kind: "typed", type: type.type(l), text: value }), type.refusals)
+	valued(type, (l) => ({ kind: "typed", type: type.type(l), text: value }), type.refusals)
 
 /**
  * Every tag but `free`: a term some declaration types. The operators and the scalar catalogue below are typed

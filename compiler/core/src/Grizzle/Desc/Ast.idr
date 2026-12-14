@@ -346,9 +346,6 @@ Eq ScalarKind where
 public export
 data NumericPrecisionDesc = PrecisionAny | PrecisionIntegral | PrecisionFixed SafeInt SafeInt
 
-public export
-data ByteBoundDesc = BytesUnbounded | BytesAtMost SafeInt
-
 ||| What a bytea holds: any bytes, or a valid UTF-8 encoding (refused otherwise, never normalized).
 public export
 data ByteContent = ContentOpaque | ContentUtf8
@@ -388,24 +385,34 @@ record PatternDesc where
   source : String
   flags : PatternFlags
 
-public export
-data TypeDesc : Type where
-  TypeScalar : ScalarKind -> TypeDesc
-  TypeNumeric : (precision : NumericPrecisionDesc) -> TypeDesc
-  ||| `patterns` a set.
-  TypeText : (patterns : List PatternDesc) -> (bytes : ByteBoundDesc) -> TypeDesc
-  TypeRange : (endpoint : TypeDesc) -> TypeDesc
-  TypeVector : (dimensions : SafeInt) -> TypeDesc
-  ||| At most `bytes` bytes, stored exactly as given.
-  TypeBytea : (bytes : ByteBoundDesc) -> (content : ByteContent) -> TypeDesc
-  TypeSearch : (configuration : SearchConfig) -> TypeDesc
-  TypeRefinement : (name : Name) -> TypeDesc
-  TypeSum : (name : Name) -> TypeDesc
-  TypeEnum : (name : Name) -> (only : EnumSubsetDesc) -> TypeDesc
-  TypeSet : (enumeration : Name) -> TypeDesc
-  ||| A regular expression a caller states (PostgreSQL's ARE), matched under `flags` (a set): the type of a parameter or
-  ||| of a relation parameter's attribute only, never stored, compared or projected.
-  TypePattern : (flags : List MatchFlag) -> TypeDesc
+mutual
+  ||| A text's or a bytea's byte bound: none, at most a count, or the bytes a B-tree entry leaves it beside `fields`
+  ||| (keyTextBytes): PostgreSQL's limit on one entry less its header and the fields at their widest, each at its worst
+  ||| alignment, whatever their order. The engine sizes it (Grizzle.KeyWidth), never the author.
+  public export
+  data ByteBoundDesc : Type where
+    BytesUnbounded : ByteBoundDesc
+    BytesAtMost : SafeInt -> ByteBoundDesc
+    BytesBeside : (fields : NonEmpty TypeDesc) -> ByteBoundDesc
+
+  public export
+  data TypeDesc : Type where
+    TypeScalar : ScalarKind -> TypeDesc
+    TypeNumeric : (precision : NumericPrecisionDesc) -> TypeDesc
+    ||| `patterns` a set.
+    TypeText : (patterns : List PatternDesc) -> (bytes : ByteBoundDesc) -> TypeDesc
+    TypeRange : (endpoint : TypeDesc) -> TypeDesc
+    TypeVector : (dimensions : SafeInt) -> TypeDesc
+    ||| At most `bytes` bytes, stored exactly as given.
+    TypeBytea : (bytes : ByteBoundDesc) -> (content : ByteContent) -> TypeDesc
+    TypeSearch : (configuration : SearchConfig) -> TypeDesc
+    TypeRefinement : (name : Name) -> TypeDesc
+    TypeSum : (name : Name) -> TypeDesc
+    TypeEnum : (name : Name) -> (only : EnumSubsetDesc) -> TypeDesc
+    TypeSet : (enumeration : Name) -> TypeDesc
+    ||| A regular expression a caller states (PostgreSQL's ARE), matched under `flags` (a set): the type of a parameter or
+    ||| of a relation parameter's attribute only, never stored, compared or projected.
+    TypePattern : (flags : List MatchFlag) -> TypeDesc
 
 public export
 record AttributeDesc where
@@ -1965,7 +1972,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 32
+formatVersion = 33
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

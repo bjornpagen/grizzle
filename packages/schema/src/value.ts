@@ -220,18 +220,24 @@ const fieldOf = (ty: Ty, attribute: string, node: D.Expr): Field<Ty, string> => 
 	return field
 }
 
-/** A value: an expression and its Value, where a value is needed (tuples of a constant relation, `in` lists). */
+/**
+ * A value: an expression and its Value, where a value is needed (tuples of a constant relation, `in` lists), and the
+ * type it is a value of as its declaration states it, which a projection of the constant is (rule.ts
+ * projectionHeading).
+ */
 export interface Valued<T extends Ty> extends Expr<T, never> {
 	readonly value: (l: Lower) => D.Value
+	readonly type: (l: Lower) => D.Type
 }
 
-/** A value of tag `ty`. */
+/** A value of the type `of` (its tag and its declared type). */
 export const valued = <T extends Ty>(
-	ty: T,
+	of: { readonly ty: T; readonly type: (l: Lower) => D.Type },
 	value: (l: Lower) => D.Value,
 	refusals: ReadonlyArray<Refusal>
 ): Valued<T> => ({
-	ty,
+	ty: of.ty,
+	type: of.type,
 	value,
 	expr: (l) => ({ kind: "literal", value: value(l) }),
 	vars: [],

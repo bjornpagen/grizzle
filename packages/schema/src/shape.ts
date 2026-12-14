@@ -455,7 +455,8 @@ export const shapes: Readonly<Record<ShapeName, Shape>> = {
 	}),
 	byteBound: sum({
 		unbounded: {},
-		atMost: { bytes: int }
+		atMost: { bytes: int },
+		beside: { fields: seq1(ref("type")) }
 	}),
 	byteContent: sum({
 		opaque: {},

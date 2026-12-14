@@ -1,6 +1,8 @@
 /**
  * The end-to-end consumer's schema, version 2, migrated over a populated version 1: Product, products and
- * addProducts unchanged, and a new relation Review with its inclusion into Product, its read and its write.
+ * addProducts unchanged, and a new relation Review with its inclusion into Product, its read and its write. A review's
+ * author, a text of its key, is bounded beside the key's other field (`g.keyTextBytes([Sku])`): the engine sizes it,
+ * and a write of a longer author is refused when its call is admitted.
  */
 
 import * as g from "@bjornpagen/grizzle/schema"
@@ -9,7 +11,7 @@ const Sku = g.refinement("Sku", g.str.bytes(32))
 const Product = g.relation("Product", { sku: Sku, name: g.str.bytes(120) }, (p) => [p.sku])
 const Review = g.relation(
 	"Review",
-	{ sku: Sku, author: g.str.bytes(64), body: g.str.bytes(400) },
+	{ sku: Sku, author: g.str.bytes(g.keyTextBytes([Sku])), body: g.str.bytes(400) },
 	(r) => [r.sku, r.author]
 )
 const reviewedProduct = g.inclusion(

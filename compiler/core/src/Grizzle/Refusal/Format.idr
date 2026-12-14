@@ -1136,6 +1136,13 @@ refusalDoc (VectorDimensionsOutOfRange d) = "vector(" <+> Numeral d <+> ") is no
 refusalDoc (KeyTooWide r a bytes limit _) =
   "a key entry of " <+> qual r <+> " can take " <+> numBits bytes <+> " bytes, past the btree limit of " <+> numBits limit
     <+> " because of " <+> quoted a <+> "; bound its bytes, or key by an explicit SHA-256 digest of it"
+refusalDoc (TextBesideRefused (BesideFieldUnsized j)) =
+  "the byte bound beside fields sizes no text: field " <+> Numeral (cast j) <+> " has no byte bound an index entry holds; bound it"
+refusalDoc (TextBesideRefused (BesideNoRoom bytes limit)) =
+  "the byte bound beside fields sizes no text: they take " <+> numBits bytes <+> " bytes of a btree entry of at most "
+    <+> numBits limit <+> " with a text of one byte; key by fewer or narrower fields"
+refusalDoc (TextBesideRefused BesideOverBytea) =
+  "a byte string's bound is a count of bytes; a bound beside fields (keyTextBytes) sizes a text"
 refusalDoc (UnboundedKeyText r a) =
   "the key of " <+> qual r <+> " holds the text " <+> quoted a <+> ", which has no byte bound; give it one, or key by an explicit SHA-256 digest of it"
 refusalDoc (KeyRepeatsAttribute r a) = "the key of " <+> qual r <+> " names " <+> quoted a <+> " twice; drop the second"

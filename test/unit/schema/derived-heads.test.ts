@@ -1,8 +1,9 @@
 /**
  * A derived relation's computed head as the description holds it: a computed term whose type is a primitive the
  * description spells by its kind alone (a SHA-256 digest: metis's per-installation pseudonym, the key framed with the
- * learner) is described at that type; a computed term of any other type (a text, whose byte bound and patterns no
- * term states) is refused GZ0108.
+ * learner) is described at that type; a constant (an enumeration's value, `Kind.value.open`) at its declared type,
+ * the enumeration's; a computed term of any other type (a text, whose byte bound and patterns no term states) is
+ * refused GZ0108.
  *
  * Oracle: the specification, rule.ts projectionHeading over desc.ts's scalarKinds.
  */
@@ -15,7 +16,9 @@ import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import { repoRoot } from "#test/support/files.ts"
 
-const Learner = g.relation("Learner", { id: g.str.bytes(64), blob: g.bytea.bytes(64) }, (l) => [l.id])
+const Learner = g.relation("Learner", { id: g.str.bytes(64), blob: g.bytea.bytes(64) }, (l) => [
+	l.id
+])
 const Key = g.relation("PseudonymKey", { key: g.bytea.bytes(32) }, (k) => [k.key])
 
 /** The pseudonym: SHA-256 of the key framed with the learner's id, a primitive the description spells. */
@@ -41,7 +44,22 @@ const Texts = g.derivedRelationKeyed(
 	(h) => [h.text]
 )
 
-const cases = ["a SHA-256 head is described", "a text head is refused"] as const
+/** A constant head: each learner's kind, one value of an enumeration, stated by the rule. */
+const Kind = g.enumeration("Kind", ["open", "closed"])
+const Kinds = g.derivedRelationKeyed(
+	"Kinds",
+	(r) => {
+		const { l } = r.vars({ l: Learner })
+		return r.atom(Learner, { id: l.id }).project({ id: l.id, kind: Kind.value.open })
+	},
+	(h) => [h.id]
+)
+
+const cases = [
+	"a SHA-256 head is described",
+	"a text head is refused",
+	"a constant head is its declared type"
+] as const
 
 const described = (relation: unknown) =>
 	descOf(repoRoot, [
@@ -49,7 +67,8 @@ const described = (relation: unknown) =>
 			module: "derived-heads.schema.ts",
 			export: "L",
 			value: g.schema("Heads", [Learner, Key, relation as typeof Pseudonyms], [])
-		}
+		},
+		{ module: "derived-heads.schema.ts", export: "Kind", value: Kind }
 	])
 
 export const aComputedHeadIsDescribedAtAPrimitiveTypeAndRefusedAtAnyOther = property.exhaust(
@@ -67,10 +86,40 @@ export const aComputedHeadIsDescribedAtAPrimitiveTypeAndRefusedAtAnyOther = prop
 					)
 					return
 				}
+				if (c === "a constant head is its declared type") {
+					const kinds = described(Kinds)
+					assert.ok(kinds.kind !== "refused", "the constant head is described, never GZ0108")
+					const input = Option.getOrElse(Arr.head(kinds.inputs), () =>
+						assert.fail("one installation")
+					)
+					const layer = Option.getOrElse(Arr.head(input.description.schemas), () =>
+						assert.fail("the layer")
+					)
+					const relation = Option.getOrElse(
+						Arr.findFirst(layer.relations, (r) => r.name === "Kinds"),
+						() => assert.fail("the derived relation")
+					)
+					assert.ok(relation.definition.kind === "derived", "a derived relation")
+					if (relation.definition.kind === "derived") {
+						assert.deepEqual(
+							Arr.map(relation.definition.heading, (a) => [a.name, a.type]),
+							[
+								["id", { kind: "text", patterns: [], bytes: { kind: "atMost", bytes: 64 } }],
+								["kind", { kind: "enum", name: "Kind", only: { kind: "every" } }]
+							],
+							"its id at the learner's type, its kind at the enumeration's"
+						)
+					}
+					return
+				}
 				const accepted = described(Pseudonyms)
 				assert.ok(accepted.kind !== "refused", "the pseudonym relation is described")
-				const input = Option.getOrElse(Arr.head(accepted.inputs), () => assert.fail("one installation"))
-				const layer = Option.getOrElse(Arr.head(input.description.schemas), () => assert.fail("the layer"))
+				const input = Option.getOrElse(Arr.head(accepted.inputs), () =>
+					assert.fail("one installation")
+				)
+				const layer = Option.getOrElse(Arr.head(input.description.schemas), () =>
+					assert.fail("the layer")
+				)
 				const relation = Option.getOrElse(
 					Arr.findFirst(layer.relations, (r) => r.name === "Pseudonyms"),
 					() => assert.fail("the derived relation")
@@ -83,7 +132,7 @@ export const aComputedHeadIsDescribedAtAPrimitiveTypeAndRefusedAtAnyOther = prop
 				)
 			}),
 		oracle: { kind: "specification", name: "rule.ts projectionHeading over desc.ts's scalarKinds" },
-		box: "a derived relation's computed head: a SHA-256 digest described, a text refused",
+		box: "a derived relation's computed head: a SHA-256 digest described, a constant at its type, a text refused",
 		kept: [],
 		kills: [
 			{
@@ -94,9 +143,16 @@ export const aComputedHeadIsDescribedAtAPrimitiveTypeAndRefusedAtAnyOther = prop
 			},
 			{
 				file: "packages/schema/src/rule.ts",
-				original: "const isScalarKind = (kind: string): kind is D.ScalarKind => D.scalarKinds.some((k) => k === kind)",
+				original:
+					"const isScalarKind = (kind: string): kind is D.ScalarKind => D.scalarKinds.some((k) => k === kind)",
 				replacement: "const isScalarKind = (kind: string): kind is D.ScalarKind => true",
 				why: "A computed text is described as a kind the description does not spell."
+			},
+			{
+				file: "packages/schema/src/rule.ts",
+				original: "if (isValued(v)) {",
+				replacement: "if (false) {",
+				why: "A constant head is refused GZ0108: QTI's traitsOf (an enum constant per arm) cannot be described."
 			}
 		]
 	}

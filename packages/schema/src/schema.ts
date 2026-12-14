@@ -143,6 +143,13 @@ export interface Enumeration<N extends string, Vs extends string, O extends Orde
 	readonly only: <const Ws extends Vs>(
 		values: readonly [Ws, ...Array<Ws>]
 	) => FieldType<readonly ["enum", N, O]> & Literals<readonly ["enum", N, O], Ws>
+	/**
+	 * `Role.except(["admin"])`: one value of the enumerated type among every value but `values`, as an attribute's
+	 * type; written as the values it keeps, in declared order. Leaving none is refused (GZ0102).
+	 */
+	readonly except: <const Ws extends Vs>(
+		values: readonly [Ws, ...Array<Ws>]
+	) => FieldType<readonly ["enum", N, O]> & Literals<readonly ["enum", N, O], Exclude<Vs, Ws>>
 	/** A set of its values, as an attribute's type. */
 	readonly set: FieldType<readonly ["set", N]>
 }
@@ -234,7 +241,11 @@ const refinementOf = <const N extends string, B extends Ty, V>(
 		type: (l) => ({ kind: "refinement", name: l.ref(ref) }),
 		of: (value) => {
 			const inner = base.of(value)
-			return valued(ty, inner.value, inner.refusals)
+			return valued(
+				{ ty, type: (l) => ({ kind: "refinement", name: l.ref(ref) }) },
+				inner.value,
+				inner.refusals
+			)
 		}
 	}
 }
@@ -292,7 +303,7 @@ const enumerationOf = <const N extends string, const Vs extends string, O extend
 	const ty: readonly ["enum", N, O] = ["enum", name, order]
 	const member = (v: Vs): Valued<readonly ["enum", N, O]> =>
 		valued(
-			ty,
+			{ ty, type: (l) => ({ kind: "enum", name: l.ref(ref), only: { kind: "every" } }) },
 			() => ({ kind: "text", text: v }),
 			refusedWhen(
 				!values.includes(v),
@@ -301,6 +312,44 @@ const enumerationOf = <const N extends string, const Vs extends string, O extend
 				`${v} is no value of the enumerated type ${name}`
 			)
 		)
+	/** The values `kept` of those `named` (by `only` or `except`): written as `some`, at least one. */
+	const subset = (
+		form: "only" | "except",
+		named: ReadonlyArray<string>,
+		kept: ReadonlyArray<Vs>,
+		span: SourceSpan
+	): FieldType<readonly ["enum", N, O]> & Literals<readonly ["enum", N, O], Vs> => {
+		const [first, ...rest] = kept
+		return {
+			ty,
+			refusals: [
+				...refusedWhen(
+					named.some((v) => !values.some((w) => w === v)),
+					"GZ0102",
+					span,
+					`${name}.${form} names a value of no value of ${name}`
+				),
+				...refusedWhen(
+					new Set(named).size !== named.length,
+					"GZ0104",
+					span,
+					`${name}.${form} names a value twice`
+				),
+				...refusedWhen(
+					first === undefined,
+					"GZ0102",
+					span,
+					`${name}.except leaves no value of ${name}`
+				)
+			],
+			type: (l) => ({
+				kind: "enum",
+				name: l.ref(ref),
+				only: first === undefined ? { kind: "every" } : { kind: "some", values: [first, ...rest] }
+			}),
+			of: member
+		}
+	}
 	return {
 		name,
 		decl,
@@ -311,33 +360,14 @@ const enumerationOf = <const N extends string, const Vs extends string, O extend
 			type: (l) => ({ kind: "enum", name: l.ref(ref), only: { kind: "every" } }),
 			of: member
 		},
-		only: (chosen) => {
-			const span = here()
-			const [first, ...rest] = chosen
-			return {
-				ty,
-				refusals: [
-					...refusedWhen(
-						chosen.some((v) => !values.includes(v)),
-						"GZ0102",
-						span,
-						`${name}.only names a value of no value of ${name}`
-					),
-					...refusedWhen(
-						new Set(chosen).size !== chosen.length,
-						"GZ0104",
-						span,
-						`${name}.only names a value twice`
-					)
-				],
-				type: (l) => ({
-					kind: "enum",
-					name: l.ref(ref),
-					only: { kind: "some", values: [first, ...rest] }
-				}),
-				of: member
-			}
-		},
+		only: (chosen) => subset("only", chosen, chosen, here()),
+		except: (dropped) =>
+			subset(
+				"except",
+				dropped,
+				values.filter((v) => !dropped.some((d) => d === v)),
+				here()
+			),
 		set: {
 			ty: ["set", name],
 			refusals: [],
@@ -379,6 +409,27 @@ export const armCheck = <H extends Heading>(
 	predicate
 })
 
+/**
+ * An arm's check as its caller gave it: `g.noCheck`, `g.armCheck(...)`, or nothing a check is (a JavaScript
+ * caller's omitted or malformed argument), refused where the sum is declared, never read as unchecked.
+ */
+type GivenCheck = ArmCheck<Heading> | { readonly kind: "absent" }
+
+const givenCheck = (checks: unknown, tag: string): GivenCheck => {
+	const c: unknown =
+		typeof checks === "object" && checks !== null ? Reflect.get(checks, tag) : undefined
+	if (typeof c !== "object" || c === null) {
+		return { kind: "absent" }
+	}
+	const kind: unknown = Reflect.get(c, "kind")
+	const predicate: unknown = Reflect.get(c, "predicate")
+	return kind === "none"
+		? noCheck
+		: kind === "check" && typeof predicate === "function"
+			? armCheck(recordAs<(arm: Row<Heading>) => Expr<Bool, never>>(predicate))
+			: { kind: "absent" }
+}
+
 export const sum = <
 	const N extends string,
 	E extends string,
@@ -393,11 +444,26 @@ export const sum = <
 ): Sum<N, readonly ["enum", E, O], A> => {
 	const span = here()
 	const heads: Readonly<Record<string, Heading>> = arms
-	const armChecks: Readonly<Record<string, ArmCheck<Heading>>> = recordAs(checks)
-	/** Each arm with its check's refusals and lowering; an arm `checks` states nothing of (a JavaScript caller's) is unchecked. */
+	/**
+	 * Each arm with its check's refusals and lowering; an arm `checks` states no check of (a JavaScript caller's omitted
+	 * or malformed argument) is refused GZ0103, naming the sum and the arm, never read as unchecked.
+	 */
 	const withChecks = Object.entries(heads).map(([tag, fields]) => {
-		const c = armChecks[tag]
-		if (c === undefined || c.kind === "none") {
+		const c = givenCheck(checks, tag)
+		if (c.kind === "absent") {
+			return {
+				tag,
+				fields,
+				refusals: refusedWhen(
+					true,
+					"GZ0103",
+					span,
+					`${name}'s arm ${tag} states no check: write g.armCheck((a) => ...) or g.noCheck`
+				),
+				check: (): D.Check => ({ kind: "none" })
+			}
+		}
+		if (c.kind === "none") {
 			return { tag, fields, refusals: [], check: (): D.Check => ({ kind: "none" }) }
 		}
 		const row = rowOfHeading(fields, (attribute) => ({ kind: "field", attribute }))
@@ -1886,13 +1952,21 @@ export type NamesOf<Rs extends ReadonlyArray<AnyRelation>> = Rs[number]["name"]
  */
 export type Layer<N extends string> = ReadLayer<N>
 
-const layerValue = <N extends string>(
+/** A layer as its relations: each relation it and its bases hold, at its type (what `CallerRows` reads). */
+export interface HoldsRelations<R extends AnyRelation> {
+	readonly relations: ReadonlyArray<R>
+}
+
+/** The relations a layer holds, by its type: `never` for a layer that holds none. */
+type RelationsOf<L> = L extends HoldsRelations<infer R> ? R : never
+
+const layerValue = <N extends string, R extends AnyRelation>(
 	name: string,
-	bases: ReadonlyArray<Layer<string>>,
-	relations: ReadonlyArray<AnyRelation>,
+	bases: ReadonlyArray<Layer<string> & HoldsRelations<R>>,
+	relations: ReadonlyArray<R>,
 	statements: ReadonlyArray<Member>,
 	relationNames: ReadonlyArray<N>
-): Layer<N> => {
+): Layer<N> & HoldsRelations<R> => {
 	const span = here()
 	const info: SchemaInfo = {
 		name,
@@ -1903,6 +1977,7 @@ const layerValue = <N extends string>(
 	return {
 		info,
 		relationNames,
+		relations: [...relations, ...bases.flatMap((b) => b.relations)],
 		decl: declInfo("schema", { kind: "layer", info }, name, span, [], refusedLowering)
 	}
 }
@@ -1912,8 +1987,8 @@ export const schema = <const Rs extends ReadonlyArray<AnyRelation>>(
 	name: string,
 	relations: Rs,
 	statements: ReadonlyArray<Member>
-): Layer<NamesOf<Rs>> =>
-	layerValue(
+): Layer<NamesOf<Rs>> & HoldsRelations<Rs[number]> =>
+	layerValue<NamesOf<Rs>, Rs[number]>(
 		name,
 		[],
 		relations,
@@ -1923,15 +1998,22 @@ export const schema = <const Rs extends ReadonlyArray<AnyRelation>>(
 
 /** A layer over `bases` (at least one): its rules read its own relations and every base's. */
 export const layer = <
-	const Bs extends readonly [Layer<string>, ...Array<Layer<string>>],
+	const Bs extends readonly [
+		Layer<string> & HoldsRelations<AnyRelation>,
+		...Array<Layer<string> & HoldsRelations<AnyRelation>>
+	],
 	const Rs extends ReadonlyArray<AnyRelation>
 >(
 	name: string,
 	bases: Bs,
 	relations: Rs,
 	statements: ReadonlyArray<Member>
-): Layer<NamesOf<Rs> | Bs[number]["relationNames"][number]> =>
-	layerValue(name, bases, relations, statements, [
+): Layer<NamesOf<Rs> | Bs[number]["relationNames"][number]> &
+	HoldsRelations<Rs[number] | RelationsOf<Bs[number]>> =>
+	layerValue<
+		NamesOf<Rs> | Bs[number]["relationNames"][number],
+		Rs[number] | RelationsOf<Bs[number]>
+	>(name, bases, relations, statements, [
 		...relations.map((r): NamesOf<Rs> => r.name),
 		...bases.flatMap((b): ReadonlyArray<Bs[number]["relationNames"][number]> => b.relationNames)
 	])

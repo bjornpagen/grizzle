@@ -471,6 +471,7 @@ knotSteps KAttribute FZ (FS FZ) = \[n, t] => attributeType {n} {t}
 knotSteps KBinding FZ FZ = \[a, v] => bindingAttribute {a} {v}
 knotSteps KBinding FZ (FS FZ) = \[a, v] => bindingValue {a} {v}
 knotSteps KByteBound (FS FZ) FZ = \[b] => atMostBytes {b}
+knotSteps KByteBound (FS (FS FZ)) FZ = \[fs] => besideFields {fs}
 knotSteps KCaseArm FZ FZ = \[t, v] => caseArmTag {t} {v}
 knotSteps KCaseArm FZ (FS FZ) = \[t, v] => caseArmValue {t} {v}
 knotSteps KCount FZ FZ = \[n] => countLiteral {n}

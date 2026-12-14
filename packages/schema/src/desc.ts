@@ -67,7 +67,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 32
+export const descVersion = 33
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -243,6 +243,7 @@ export type NumericPrecision =
 export type ByteBound =
 	| { readonly kind: "unbounded" }
 	| { readonly kind: "atMost"; readonly bytes: number }
+	| { readonly kind: "beside"; readonly fields: NonEmpty<Type> }
 
 /**
  * A pattern a text matches: its source and its flags (a set holding `u`, and `s` where `.` matches a newline), as the

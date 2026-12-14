@@ -363,7 +363,11 @@ fixedScale = shapeStep (knotShape KNumericPrecision)
 
 export
 atMostBytes : {b : SafeInt} -> At (BytesAtMost b) -> At b
-atMostBytes = shapeStep (knotShape KByteBound) (There (Here [b])) (InArm (ArmThere (ArmLast MHere)))
+atMostBytes = shapeStep (knotShape KByteBound) (There (Here [b])) (InArm (ArmThere (ArmHere MHere)))
+
+export
+besideFields : {fs : NonEmpty TypeDesc} -> At (BytesBeside fs) -> At fs
+besideFields = shapeStep (knotShape KByteBound) (There (There (Here [fs]))) (InArm (ArmThere (ArmThere (ArmLast (MHere)))))
 
 export
 someValues : {vs : NonEmpty Name} -> At (SubsetSome vs) -> At vs

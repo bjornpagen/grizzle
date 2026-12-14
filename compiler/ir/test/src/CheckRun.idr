@@ -212,6 +212,36 @@ check what ok = do
 
 covering
 main : IO ()
+-- keyTextBytes over a key's other fields: their room, and whether a key of the text beside them stands.
+uuidT : TypeDesc
+uuidT = TypeScalar ScalarUuid
+
+int8T : TypeDesc
+int8T = TypeScalar ScalarInt8
+
+besideOf : NonEmpty TypeDesc -> TypeDesc
+besideOf fs = TypeText [] (BytesBeside fs)
+
+roomOf : NonEmpty TypeDesc -> Integer
+roomOf fs = either (const (-1)) natToInteger (besideRoom [] fs)
+
+codes : QualName
+codes = MkQualName (MkSchemaName "S") "Codes"
+
+-- The key's refusals over its columns in order: a text first, then `rest`.
+keyRefused : (0 pg : Pg19Assumed) -> TypeDesc -> List TypeDesc -> List Refusal
+keyRefused pg text rest =
+  keyRefusals (keyLimits pg) [] codes [] (MkNonEmpty ("code", Found text) (named 0 rest))
+  where
+    named : Nat -> List TypeDesc -> List (String, Lookup TypeDesc)
+    named _ [] = []
+    named j (ty :: tys) = ("f" ++ show j, Found ty) :: named (S j) tys
+
+tooWide : Refusal -> Bool
+tooWide r = case r.kind of
+  KeyTooWide _ _ _ _ _ => True
+  _ => False
+
 main = do
   pg <- assumePg19
   b <- check "ReadingAttempt key text: two patterns, unbounded alone, bound 245 together" (case patternsBound attemptPatterns of
@@ -231,10 +261,17 @@ main = do
           (not (typeWithin [] (TypeEnum partKind SubsetEvery) (TypeEnum partKind (SubsetSome (MkNonEmpty testKind [])))))
   i1 <- check "an index can probe a non-key target of ^.{1,255}$" (probeIndexFits (keyLimits pg) [] [TypeText [pat "^.{1,255}$"] BytesUnbounded])
   i2 <- check "no index can probe an unbounded text" (not (probeIndexFits (keyLimits pg) [] [TypeText [] BytesUnbounded]))
+  let oneUuid = roomOf (MkNonEmpty uuidT [])
+      uuidInt8 = roomOf (MkNonEmpty uuidT [int8T])
+  k1 <- check ("keyTextBytes beside a uuid: " ++ show oneUuid ++ " bytes, the most a btree entry leaves") (oneUuid == 2704 - 8 - 16 - 7)
+  k2 <- check ("keyTextBytes beside a uuid and an int8 lowers it: " ++ show uuidInt8) (uuidInt8 == oneUuid - 15)
+  k3 <- check "a key of the text beside the fields it was sized by stands" (null (keyRefused pg (besideOf (MkNonEmpty uuidT [])) [uuidT]))
+  k4 <- check "a key of it beside one more field is too wide (KeyTooWide)" (any tooWide (keyRefused pg (besideOf (MkNonEmpty uuidT [])) [uuidT, int8T]))
+  k5 <- check "a field of no byte bound sizes no text" (case besideRoom [] (MkNonEmpty (TypeText [] BytesUnbounded) []) of { Left (BesideFieldUnsized 0) => True; _ => False })
   sw <- traverse (\(what, ok) => check what ok) setWiseAlignChecks
   pb <- traverse (\(what, ok) => check what ok) publishedChecks
   el <- elabChecks
   bu <- bundleChecks
   sd <- sideChecks
   dr <- derivedChecks
-  if all id ([b, t1, t2, e1, e2, i1, i2, el, bu, sd, dr] ++ pb ++ sw) then exitSuccess else exitWith (ExitFailure 1)
+  if all id ([b, t1, t2, e1, e2, i1, i2, k1, k2, k3, k4, k5, el, bu, sd, dr] ++ pb ++ sw) then exitSuccess else exitWith (ExitFailure 1)

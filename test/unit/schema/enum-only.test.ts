@@ -1,6 +1,8 @@
 /**
  * An enumerated type narrowed to some of its values (`E.only([...])`) is written as the enumeration's type of `some`
- * values, in the order given; a value of no value of the type, from a JavaScript caller, is refused GZ0102.
+ * values, in the order given; one narrowed to every value but some (`E.except([...])`) as the values it keeps, in
+ * declared order, and leaving none is refused GZ0102; a value of no value of the type, from a JavaScript caller, is
+ * refused GZ0102.
  *
  * Oracle: the specification, Enumeration.only's JSDoc and desc.ts's EnumSubset.
  */
@@ -13,16 +15,25 @@ import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { repoRoot } from "#test/support/files.ts"
 
-const cases = ["admin alone", "a value of no value"] as const
+const cases = [
+	"admin alone",
+	"a value of no value",
+	"every value but admin",
+	"every value but every value"
+] as const
 type Case = (typeof cases)[number]
 
-const StaffRole = g.enumeration("StaffRole", ["admin", "editor"])
+const StaffRole = g.enumeration("StaffRole", ["admin", "editor", "viewer"])
 
 /** The narrowing of a JavaScript caller, which tsc does not see. */
 const narrowed = (c: Case) =>
 	c === "admin alone"
 		? StaffRole.only(["admin"])
-		: Reflect.apply(StaffRole.only, undefined, [["owner"]])
+		: c === "every value but admin"
+			? StaffRole.except(["admin"])
+			: c === "every value but every value"
+				? StaffRole.except(["admin", "editor", "viewer"])
+				: Reflect.apply(StaffRole.only, undefined, [["owner"]])
 
 export const aNarrowedEnumerationIsSomeOfItsValues = property.exhaust(
 	finite((source) => source.draw(element(cases))),
@@ -41,11 +52,11 @@ export const aNarrowedEnumerationIsSomeOfItsValues = property.exhaust(
 						value
 					}))
 				)
-				if (c === "a value of no value") {
+				if (c === "a value of no value" || c === "every value but every value") {
 					assert.ok(
 						described.kind === "refused" &&
 							Arr.some(described.refusals, (r) => r.code === "GZ0102"),
-						"a value of no value is refused GZ0102"
+						"a value of no value, and leaving none, is refused GZ0102"
 					)
 					return
 				}
@@ -63,27 +74,41 @@ export const aNarrowedEnumerationIsSomeOfItsValues = property.exhaust(
 						Arr.map(admin.definition.attributes, (a) => a.type),
 						[
 							{ kind: "int8" },
-							{ kind: "enum", name: "StaffRole", only: { kind: "some", values: ["admin"] } }
+							{
+								kind: "enum",
+								name: "StaffRole",
+								only: {
+									kind: "some",
+									values: c === "admin alone" ? ["admin"] : ["editor", "viewer"]
+								}
+							}
 						],
-						"its role of StaffRole's admin alone"
+						"its role of the values kept: admin alone, or every value but admin in declared order"
 					)
 				}
 			}),
 		oracle: { kind: "specification", name: "Enumeration.only's JSDoc and desc.ts's EnumSubset" },
-		box: "an enumeration narrowed to one value, and to a value of no value",
+		box: "an enumeration narrowed to one value, to every value but one, to none, and to a value of no value",
 		kept: [],
 		kills: [
 			{
 				file: "packages/schema/src/schema.ts",
-				original: 'only: { kind: "some", values: [first, ...rest] }',
+				original:
+					'only: first === undefined ? { kind: "every" } : { kind: "some", values: [first, ...rest] }',
 				replacement: 'only: { kind: "every" }',
 				why: "A narrowed attribute admits every value, so an editor passes where admin alone may."
 			},
 			{
 				file: "packages/schema/src/schema.ts",
-				original: "chosen.some((v) => !values.includes(v)),",
+				original: "named.some((v) => !values.some((w) => w === v)),",
 				replacement: "false,",
 				why: "A value of no value of the type is written, and the engine meets an unknown value."
+			},
+			{
+				file: "packages/schema/src/schema.ts",
+				original: "values.filter((v) => !dropped.some((d) => d === v)),",
+				replacement: "values,",
+				why: "except keeps the values it drops: an admin passes where every role but admin may."
 			}
 		]
 	}

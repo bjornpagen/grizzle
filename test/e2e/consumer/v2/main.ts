@@ -9,6 +9,7 @@
  *   node main.ts review <sku> <author> <body>   adds one review
  *   node main.ts reviews <sku>        the reviews of one product
  *   node main.ts orphan <sku>         adds a review of no product, which reviewedProduct refuses
+ *   node main.ts long <sku>           adds a review whose author is past every B-tree entry, refused at admission
  */
 
 import { Deadline, NodeDb, principal, type QueryDb, read, write } from "@bjornpagen/grizzle/run"
@@ -25,7 +26,12 @@ const env = (name: string): string => {
 
 const db = NodeDb.layer({
 	login: till,
-	reach: { tag: "Socket", directory: env("PGHOST"), port: Number(env("PGPORT")), database: env("PGDATABASE") },
+	reach: {
+		tag: "Socket",
+		directory: env("PGHOST"),
+		port: Number(env("PGPORT")),
+		database: env("PGDATABASE")
+	},
 	credential: { tag: "Peer" },
 	host: { tag: "LongLived" },
 	deploymentId: "e2e"
@@ -92,6 +98,25 @@ switch (command) {
 		print({ command, value: outcome })
 		break
 	}
+	case "long": {
+		const [sku = ""] = args
+		const outcome = await run(
+			write(
+				addReviews,
+				{ reviews: [{ sku, author: "a".repeat(2705), body: "too long an author" }] },
+				who
+			).pipe(
+				Effect.as({ refused: false as const }),
+				Effect.catchTag("InputRefused", (e) =>
+					Effect.succeed({ refused: true as const, path: e.fault.path, fault: e.fault.fault })
+				)
+			)
+		)
+		print({ command, value: outcome })
+		break
+	}
 	default:
-		throw new Error(`no command ${String(command)}: read, write, refuse, review, reviews or orphan`)
+		throw new Error(
+			`no command ${String(command)}: read, write, refuse, review, reviews, orphan or long`
+		)
 }

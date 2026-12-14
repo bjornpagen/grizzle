@@ -21,6 +21,7 @@ import {
 	generatedPair,
 	grizzle,
 	installConsumer,
+	member,
 	migrate,
 	migrationWritten,
 	oneLine,
@@ -382,6 +383,24 @@ export const shopPhases = (run: Run): ReadonlyArray<Phase> => {
 			setup: false,
 			needs: ["v2-read-changed"],
 			body: refusedWrite(run, "v2-write-refused", shop, "orphan", ["sku-999"], "reviewedProduct")
+		},
+		{
+			name: "v2-write-too-long",
+			setup: false,
+			needs: ["v2-write-refused"],
+			body: Effect.gen(function* () {
+				const ran = yield* consumerCommand(run, "v2-write-too-long", shop, [
+					"long",
+					firstReview.sku
+				])
+				const answer = yield* answerOf(ran, "long")
+				const fault = stringMember(answer, "fault")
+				return member(answer, "refused") === true &&
+					fault !== undefined &&
+					Str.startsWith("at most ")(fault)
+					? `an author past its key's room is refused at admission (${fault}), never sent`
+					: yield* fail(`a too-long author was not refused at admission: ${oneLine(ran.stdout)}`)
+			})
 		}
 	]
 }

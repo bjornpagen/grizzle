@@ -187,6 +187,8 @@ export
 utf8ByteBound : JsonPath -> ByteBoundDesc -> Outcome Bits64
 utf8ByteBound p BytesUnbounded = mapOutcome cast (utf8Bound p NoByteBound)
 utf8ByteBound p (BytesAtMost n) = if n.value < 1 then mapOutcome cast (utf8Bound p (AtMostBytes 0)) else mapOutcome cast (utf8Bound p (AtMostBytes (integerToNat n.value)))
+-- a bound beside fields sizes a text a key holds; a bytea stating one is refused where its type is checked (Catalogue)
+utf8ByteBound p (BytesBeside _) = mapOutcome cast (utf8Bound p NoByteBound)
 
 -- A UTF-8 bytea's checks: one CHECK, its byte bound guarding the match (separate CHECKs have no evaluation order, and
 -- the bound is what keeps encode's text within the ARE engine's allocation).

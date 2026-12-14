@@ -964,6 +964,16 @@ data Unimplemented : Type where
   DenCommitChangeUnguarded : (kind : Name) -> (program : Name) -> (relation : Name) -> Unimplemented
   DenWriterOutsideLayer : (writer : Name) -> Unimplemented
 
+||| Why a byte bound beside fields (keyTextBytes) sizes no text: the field at `field` (its index among them) has no
+||| byte bound or no size an index entry holds; or the fields alone take `bytes` of an entry PostgreSQL limits to
+||| `limit`, past the most that leaves a text one byte.
+public export
+data BesideFault : Type where
+  BesideFieldUnsized : (field : Nat) -> BesideFault
+  BesideNoRoom : (bytes : Bits32) -> (limit : Bits32) -> BesideFault
+  ||| A bytea stating its bound beside fields: keyTextBytes sizes a text; a bytea states its bound in bytes.
+  BesideOverBytea : BesideFault
+
 ||| Why a query read as an atom of another rule (a bound query) is refused, at that atom's source: it must be a union
 ||| of rules over what the reader can bind (unfolded into a reader of terms, bound as a set where either aggregates).
 public export
@@ -1308,6 +1318,9 @@ data RefusalKind : Type where
   -- GZ03xx: keys and indexes
   ||| A key whose widest entry can pass the btree entry limit; the fix is an explicit SHA-256 digest attribute.
   KeyTooWide : (relation : QualName) -> (attribute : String) -> (bytes : Bits32) -> (limit : Bits32) -> (0 past : Lt32 limit bytes) -> RefusalKind
+  ||| A text's byte bound beside fields (keyTextBytes) that sizes no text: a field of no byte bound, or fields that
+  ||| leave a text no byte of a B-tree entry.
+  TextBesideRefused : (fault : BesideFault) -> RefusalKind
   ||| A key over a text of no byte bound; the fix is a byte bound, or an explicit SHA-256 digest attribute.
   UnboundedKeyText : (relation : QualName) -> (attribute : String) -> RefusalKind
   ||| A key naming an attribute twice.
@@ -1545,6 +1558,7 @@ data RefusalTag : Type where
   TagKeyTooManyAttributes : RefusalTag
   TagUndigestedText : RefusalTag
   TagUndeclaredScan : RefusalTag
+  TagTextBesideRefused : RefusalTag
   TagCardinalityUnproved : RefusalTag
   TagInclusionDependencyUnindexed : RefusalTag
   TagInclusionDependencyTypes : RefusalTag
@@ -1684,6 +1698,7 @@ tagCode TagTupleRefutedByBody = MkBelow32 308 Refl
 tagCode TagKeyTooManyAttributes = MkBelow32 304 Refl
 tagCode TagUndigestedText = MkBelow32 305 Refl
 tagCode TagUndeclaredScan = MkBelow32 307 Refl
+tagCode TagTextBesideRefused = MkBelow32 309 Refl
 tagCode TagCardinalityUnproved = MkBelow32 318 Refl
 tagCode TagInclusionDependencyUnindexed = MkBelow32 401 Refl
 tagCode TagInclusionDependencyTypes = MkBelow32 402 Refl
@@ -1829,6 +1844,7 @@ codeOwner 305 = OwnedBy TagUndigestedText
 codeOwner 306 = OwnedBy TagDerivedKeyNotImplied
 codeOwner 307 = OwnedBy TagUndeclaredScan
 codeOwner 308 = OwnedBy TagTupleRefutedByBody
+codeOwner 309 = OwnedBy TagTextBesideRefused
 codeOwner 318 = OwnedBy TagCardinalityUnproved
 codeOwner 401 = OwnedBy TagInclusionDependencyUnindexed
 codeOwner 402 = OwnedBy TagInclusionDependencyTypes
@@ -1968,6 +1984,7 @@ codesDistinct TagTupleRefutedByBody = Refl
 codesDistinct TagKeyTooManyAttributes = Refl
 codesDistinct TagUndigestedText = Refl
 codesDistinct TagUndeclaredScan = Refl
+codesDistinct TagTextBesideRefused = Refl
 codesDistinct TagCardinalityUnproved = Refl
 codesDistinct TagInclusionDependencyUnindexed = Refl
 codesDistinct TagInclusionDependencyTypes = Refl
@@ -2111,6 +2128,7 @@ outsideCliBand TagTupleRefutedByBody = Refl
 outsideCliBand TagKeyTooManyAttributes = Refl
 outsideCliBand TagUndigestedText = Refl
 outsideCliBand TagUndeclaredScan = Refl
+outsideCliBand TagTextBesideRefused = Refl
 outsideCliBand TagCardinalityUnproved = Refl
 outsideCliBand TagInclusionDependencyUnindexed = Refl
 outsideCliBand TagInclusionDependencyTypes = Refl
@@ -2251,6 +2269,7 @@ refusalTag (TupleRefutedByBody _ _) = TagTupleRefutedByBody
 refusalTag (KeyTooManyAttributes _ _ _ _) = TagKeyTooManyAttributes
 refusalTag (UndigestedText _ _) = TagUndigestedText
 refusalTag (UndeclaredScan _ _) = TagUndeclaredScan
+refusalTag (TextBesideRefused _) = TagTextBesideRefused
 refusalTag (CardinalityUnproved _ _ _) = TagCardinalityUnproved
 refusalTag (InclusionDependencyUnindexed _ _) = TagInclusionDependencyUnindexed
 refusalTag (InclusionDependencyTypes _ _ _) = TagInclusionDependencyTypes

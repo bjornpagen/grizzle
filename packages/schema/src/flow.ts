@@ -110,13 +110,16 @@ export type ValuesTy<Vs extends D.NonEmpty<string>> = readonly [
 	"unordered"
 ]
 
+/** A values union's value is stored as its text. */
+const anyText: D.Type = { kind: "text", patterns: [], bytes: { kind: "unbounded" } }
+
 /** `den.values("fast", "slow")`: a den attribute's type that is one of these values. */
 export const values = <const Vs extends D.NonEmpty<string>>(...vs: Vs): Values<Vs> => {
 	const ty: ValuesTy<Vs> = ["enum", `values ${vs.join("|")}` as `values ${Joined<Vs>}`, "unordered"]
 	return {
 		ty,
 		values: vs,
-		of: (value) => valued(ty, () => ({ kind: "text", text: value }), [])
+		of: (value) => valued({ ty, type: () => anyText }, () => ({ kind: "text", text: value }), [])
 	}
 }
 

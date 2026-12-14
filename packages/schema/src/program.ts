@@ -37,7 +37,7 @@ import {
 	projectionHeading,
 	type Source
 } from "#schema/rule.ts"
-import type { AnyRelation, Claims, Constraint, Relation } from "#schema/schema.ts"
+import type { AnyRelation, Claims, Constraint, HoldsRelations, Relation } from "#schema/schema.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	attributesOf,
@@ -558,6 +558,26 @@ export type LiteralTuple<H extends Heading> = {
 
 type HostLiteral<F> = F extends { readonly of: (value: infer V) => unknown } ? V : never
 
+/**
+ * `g.CallerRow<typeof Product>`: one row its caller writes to a relation, as the host holds it: the host value of each
+ * attribute the caller writes (every attribute but those the database writes). The host arm of `g.tuples`' row, so a
+ * program's literal rows and the host's rows are one type.
+ */
+export type CallerRow<R> =
+	R extends Relation<string, infer H, Writable>
+		? { readonly [K in keyof CallerHeading<H>]: HostLiteral<CallerHeading<H>[K]> }
+		: never
+
+/** `g.CallerRows<typeof Qti>`: each relation a layer (and its bases) holds that its caller writes, by name, its CallerRow. */
+export type CallerRows<L> =
+	L extends HoldsRelations<infer R>
+		? {
+				readonly [
+					Q in R as Q extends Relation<string, Heading, Writable> ? Q["name"] : never
+				]: CallerRow<Q>
+			}
+		: never
+
 /** A change's literal tuples (`g.tuples(R, [...])`): at least one, written as the description's `values`. */
 export interface LiteralTuples<H extends Heading> {
 	readonly literalTuples: H
@@ -629,6 +649,7 @@ const literalOf = (
 	}
 	return {
 		ty: ["prim", "text"],
+		type: () => ({ kind: "text", patterns: [], bytes: { kind: "unbounded" } }),
 		value: () => ({ kind: "text", text: "" }),
 		expr: () => ({ kind: "literal", value: { kind: "text", text: "" } }),
 		vars: [],

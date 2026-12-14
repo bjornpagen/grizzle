@@ -1848,20 +1848,12 @@ factsAlong : (as : List (Attribute r)) -> ((Attribute r) -> Outcome WireFacts) -
 factsAlong [] _ = Done FactsNil
 factsAlong (a :: as) f = mapOutcome (\(w, ws) => FactsCons w ws) (both (f a) (factsAlong as f))
 
--- A declared type's wire facts: its byte bound as written (a text's patterns bound none here) and a byte string's
--- content.
-declaredWire : TypeDesc -> WireFacts
-declaredWire (TypeText _ b) = TextWire (declaredBytes b)
-  where
-    declaredBytes : ByteBoundDesc -> ByteBound
-    declaredBytes BytesUnbounded = NoByteBound
-    declaredBytes (BytesAtMost n) = AtMostBytes (integerToNat (cast n.value))
-declaredWire (TypeBytea b c) = ByteaWire (declaredBytes b) c
-  where
-    declaredBytes : ByteBoundDesc -> ByteBound
-    declaredBytes BytesUnbounded = NoByteBound
-    declaredBytes (BytesAtMost n) = AtMostBytes (integerToNat (cast n.value))
-declaredWire _ = NoWireFacts
+-- A declared type's wire facts: its byte bound as stated (a text's patterns bound none here; one beside fields at its
+-- room, KeySize.statedBound) and a byte string's content.
+declaredWire : CheckedSchema -> TypeDesc -> WireFacts
+declaredWire s (TypeText _ b) = TextWire (declaredBound s b)
+declaredWire s (TypeBytea b c) = ByteaWire (declaredBound s b) c
+declaredWire _ _ = NoWireFacts
 
 -- A column's wire facts, from the checked catalogue.
 columnWire : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> Column s r -> WireFacts
@@ -1912,7 +1904,7 @@ record Params (0 r : Roster) where
 paramOf : (c : CheckedSchema) -> NameTable (envOf c) -> SchemaName -> JsonPath -> ParamDesc -> Outcome (p : ParamSpec (rosterOf (envOf c)) ** OneFacts p)
 paramOf c nt layer at (MkParam n t) = case t of
   ParamScalar ty =>
-    mapOutcome (\sty => (ScalarParam (nameText n) sty ** declaredWire ty)) (typeIn c nt (at ++ [AtKey "type", AtKey "type"]) ty)
+    mapOutcome (\sty => (ScalarParam (nameText n) sty ** declaredWire c ty)) (typeIn c nt (at ++ [AtKey "type", AtKey "type"]) ty)
   ParamRelation heading => relation heading
   where
     relation : NonEmpty AttributeDesc -> Outcome (p : ParamSpec (rosterOf (envOf c)) ** OneFacts p)
@@ -1920,7 +1912,7 @@ paramOf c nt layer at (MkParam n t) = case t of
         let hp = at ++ [AtKey "type", AtKey "heading"]
             as = neToList heading
             twice = map (\k => notYetAt (hp ++ [AtIndex k]) HeadingNamesTwice) (repeatedNames (map (.name.text) as))
-            attrs = gatherAll (\(k, a) => andThen (attrName (nameText a.name)) (\u => mapOutcome (\ty => (MkAttribute (Authored u) ty, declaredWire a.type)) (typeIn c nt (hp ++ [AtIndex k, AtKey "type"]) a.type)))
+            attrs = gatherAll (\(k, a) => andThen (attrName (nameText a.name)) (\u => mapOutcome (\ty => (MkAttribute (Authored u) ty, declaredWire c a.type)) (typeIn c nt (hp ++ [AtIndex k, AtKey "type"]) a.type)))
                               (indexed as)
             -- each attribute's declared facts, read at its own position of the heading the names sort into
             factOf : List (Attribute (rosterOf (envOf c)), WireFacts) -> Attribute (rosterOf (envOf c)) -> Outcome WireFacts
@@ -2043,7 +2035,7 @@ resultWires cs nt params body = mapOutcome (map (\(n, f) => (n, factWire f))) (b
 
     stated : NonEmpty AttributeDesc -> Outcome (List (UserName, (ResultFact (rosterOf (envOf cs)))))
     stated h = gatherAll (\(MkAttribute an t) => andThen (attrName an.text) (\u =>
-      mapOutcome (\ty => (u, Stated ty (declaredWire t))) (typeIn cs nt [] t))) (neToList h)
+      mapOutcome (\ty => (u, Stated ty (declaredWire cs t))) (typeIn cs nt [] t))) (neToList h)
 
     bodyFacts : RelationExprDesc -> Outcome (List (UserName, (ResultFact (rosterOf (envOf cs)))))
     bodyFacts (RelRules (MkNonEmpty r0 rs)) = andThen (arm r0) (\first => foldlOutcome first rs)

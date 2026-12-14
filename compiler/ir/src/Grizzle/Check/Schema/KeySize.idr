@@ -13,6 +13,7 @@ import Grizzle.Regex.Ir
 import Grizzle.Regex.Automata
 import Grizzle.Regex.Product
 import Grizzle.Check.Schema.Verdict
+import Grizzle.Schema.Env
 
 %default total
 
@@ -83,23 +84,25 @@ patternsBound pats = case parsedPatterns pats of
     LongestUndecided => PatternsUnbounded
 
 mutual
-  plainDatum : TypeDesc -> KeyDatum
-  plainDatum (TypeScalar k) = scalarDatum k
-  plainDatum (TypeNumeric (PrecisionFixed p _)) = Datum (8 + 2 * (cast (p.value `div` 4) + 2)) Align4
-  plainDatum (TypeNumeric PrecisionAny) = Unsized KeyOverUnprecisedNumeric
-  plainDatum (TypeNumeric PrecisionIntegral) = Unsized KeyOverIntegralNumeric
-  plainDatum (TypeText patterns bytes) = textDatum patterns bytes
-  plainDatum (TypeRefinement _) = Unsized KeyOverNestedRefinement
-  plainDatum (TypeEnum _ _) = Datum 4 Align4
-  plainDatum (TypeRange e) = rangeDatum e
-  plainDatum (TypeVector _) = Unsized KeyOverVector
-  plainDatum (TypeBytea (BytesAtMost n) _) = Datum (4 + cast n.value) Align4
-  plainDatum (TypeBytea BytesUnbounded _) = Unsized KeyOverUnboundedBytea
-  plainDatum (TypeSearch _) = Unsized KeyOverSearchDocument
-  plainDatum (TypeSum _) = Unsized KeyOverSum
-  plainDatum (TypeSet _) = Unsized KeyOverSet
+  -- A type's datum, a byte bound beside fields sized by `beside`.
+  plainDatum : (beside : NonEmpty TypeDesc -> KeyDatum) -> TypeDesc -> KeyDatum
+  plainDatum _ (TypeScalar k) = scalarDatum k
+  plainDatum beside (TypeNumeric (PrecisionFixed p _)) = Datum (8 + 2 * (cast (p.value `div` 4) + 2)) Align4
+  plainDatum beside (TypeNumeric PrecisionAny) = Unsized KeyOverUnprecisedNumeric
+  plainDatum beside (TypeNumeric PrecisionIntegral) = Unsized KeyOverIntegralNumeric
+  plainDatum beside (TypeText patterns bytes) = textDatum beside patterns bytes
+  plainDatum beside (TypeRefinement _) = Unsized KeyOverNestedRefinement
+  plainDatum beside (TypeEnum _ _) = Datum 4 Align4
+  plainDatum beside (TypeRange e) = rangeDatum e
+  plainDatum beside (TypeVector _) = Unsized KeyOverVector
+  plainDatum beside (TypeBytea (BytesAtMost n) _) = Datum (4 + cast n.value) Align4
+  plainDatum beside (TypeBytea BytesUnbounded _) = Unsized KeyOverUnboundedBytea
+  plainDatum beside (TypeBytea (BytesBeside fs) _) = beside fs
+  plainDatum beside (TypeSearch _) = Unsized KeyOverSearchDocument
+  plainDatum beside (TypeSum _) = Unsized KeyOverSum
+  plainDatum beside (TypeSet _) = Unsized KeyOverSet
   -- never a relation's attribute: typeOf refuses it (PatternOutsideParameter)
-  plainDatum (TypePattern _) = Unresolved
+  plainDatum beside (TypePattern _) = Unresolved
 
   -- A built-in range at its widest (both bounds finite): its varlena header, its type's OID, its two bounds and its
   -- flags byte (rangetypes.c range_serialize; PostgreSQL 19's pg_column_size of [1,5)::int8range is 25), aligned as
@@ -128,23 +131,23 @@ mutual
   scalarDatum ScalarCidr = Datum 23 Align4
 
   -- A text: its stated bound, or the bound its patterns prove, with its varlena header.
-  textDatum : List PatternDesc -> ByteBoundDesc -> KeyDatum
-  textDatum _ (BytesAtMost n) = Datum (4 + cast n.value) Align4
-  textDatum patterns BytesUnbounded = case patternsBound patterns of
+  textDatum : (NonEmpty TypeDesc -> KeyDatum) -> List PatternDesc -> ByteBoundDesc -> KeyDatum
+  textDatum _ _ (BytesAtMost n) = Datum (4 + cast n.value) Align4
+  textDatum beside _ (BytesBeside fs) = beside fs
+  textDatum _ patterns BytesUnbounded = case patternsBound patterns of
     PatternsAtMost m => Datum (4 + m) Align4
     PatternsUnbounded => UnboundedText
     PatternsRefused => Unresolved
 
-||| A key column's datum: a refinement type's by its base.
-export
-keyDatum : List RefinementDesc -> TypeDesc -> KeyDatum
-keyDatum rs (TypeRefinement n) = case refinementNamed n.text rs of
-  Found r => plainDatum r.base
+-- A column's datum, a refinement type's by its base, a byte bound beside fields sized by `beside`.
+datumWith : (beside : NonEmpty TypeDesc -> KeyDatum) -> List RefinementDesc -> TypeDesc -> KeyDatum
+datumWith beside rs (TypeRefinement n) = case refinementNamed n.text rs of
+  Found r => plainDatum beside r.base
   Missing => Unresolved
-keyDatum rs (TypeRange (TypeRefinement n)) = case refinementNamed n.text rs of
-  Found r => plainDatum (TypeRange r.base)
+datumWith beside rs (TypeRange (TypeRefinement n)) = case refinementNamed n.text rs of
+  Found r => plainDatum beside (TypeRange r.base)
   Missing => Unresolved
-keyDatum _ t = plainDatum t
+datumWith beside _ t = plainDatum beside t
 
 -- The name of the widest sized column.
 widestName : List (String, Nat, Align) -> String
@@ -178,6 +181,48 @@ entryBytes cols =
   let raw = cast pgIndexTupleHeaderBytes + sum (map (\(b, a) => b + alignPad a) cols)
       r = (the Integer (cast raw)) `mod` 8
   in if r == 0 then raw else raw + cast (8 - r)
+
+-- A text's varlena header and its alignment's worst padding.
+textHeaderAndPad : Nat
+textHeaderAndPad = 4 + alignPad Align4
+
+||| keyTextBytes's bound: the most UTF-8 bytes a text holds as itself beside `fields` in one B-tree entry, whatever
+||| their order: PostgreSQL's entry limit (MAXALIGNed down) less the entry's header, each field at its widest with its
+||| alignment's worst padding, and the text's varlena header and padding (entryBytes's sizing, which keyCheck reads, so
+||| a key of the text beside those fields fits by construction). A field of no size an entry holds (an unbounded text,
+||| a byte bound beside fields of its own) is refused by its index; fields leaving no byte, by what they take.
+export
+besideRoom : List RefinementDesc -> NonEmpty TypeDesc -> Either BesideFault Nat
+besideRoom rs fs =
+  let datums = indexed (map (datumWith (\_ => Unresolved) rs) (neToList fs))
+      unsized = concatMap (\(j, d) => case d of { Datum _ _ => []; _ => [j] }) datums
+      sized = concatMap (\(_, d) => case d of { Datum b a => [(b, a)]; _ => [] }) datums
+      limit = the Nat (cast pgBtreeMaxItemBytes)
+      usable = minus limit (integerToNat ((the Integer (cast limit)) `mod` 8))
+      used = cast pgIndexTupleHeaderBytes + sum (map (\(b, a) => b + alignPad a) sized) + textHeaderAndPad
+  in case unsized of
+       j :: _ => Left (BesideFieldUnsized j)
+       [] => if used < usable then Right (minus usable used)
+               else Left (BesideNoRoom (saturate (entryBytes (sized ++ [(5, Align4)]))) pgBtreeMaxItemBytes)
+
+-- A byte bound beside fields as a datum: the text at its room, with its header; Unresolved where it sizes none (the
+-- type's own node refuses it, Catalogue.typeOf).
+besideDatum : List RefinementDesc -> NonEmpty TypeDesc -> KeyDatum
+besideDatum rs fs = case besideRoom rs fs of
+  Right n => Datum (4 + n) Align4
+  Left _ => Unresolved
+
+||| A key column's datum: a refinement type's by its base, a byte bound beside fields at its room.
+export
+keyDatum : List RefinementDesc -> TypeDesc -> KeyDatum
+keyDatum rs = datumWith (besideDatum rs) rs
+
+||| A stated byte bound: a bound beside fields at its room, none where it sizes none (refused at its node).
+export
+statedBound : List RefinementDesc -> ByteBoundDesc -> ByteBound
+statedBound _ BytesUnbounded = NoByteBound
+statedBound _ (BytesAtMost n) = AtMostBytes (integerToNat (cast n.value))
+statedBound rs (BytesBeside fs) = either (const NoByteBound) AtMostBytes (besideRoom rs fs)
 
 ||| An admitted key column over a float: its relation, its attribute and its index in the key.
 public export

@@ -234,6 +234,9 @@ export const projectionHeading = <Tags>(
 			if (isVar(v)) {
 				return [attribute, v.type]
 			}
+			if (isValued(v)) {
+				return [attribute, { ty: v.ty, refusals: [], type: v.type }]
+			}
 			const ty: Ty = v.ty
 			if (ty[0] === "prim" && isScalarKind(ty[1])) {
 				const kind = ty[1]
@@ -260,9 +263,17 @@ const textTy: Text = ["prim", "text"]
 const int8Ty: Int8 = ["prim", "int8"]
 
 const textLiteral = (text: string): Valued<Text> =>
-	valued(textTy, () => ({ kind: "text", text }), [])
+	valued(
+		{ ty: textTy, type: () => ({ kind: "text", patterns: [], bytes: { kind: "unbounded" } }) },
+		() => ({ kind: "text", text }),
+		[]
+	)
 const int8Literal = (n: bigint): Valued<Int8> =>
-	valued(int8Ty, () => ({ kind: "integer", integer: n.toString() }), [])
+	valued(
+		{ ty: int8Ty, type: () => ({ kind: "int8" }) },
+		() => ({ kind: "integer", integer: n.toString() }),
+		[]
+	)
 
 const textColumn: FieldType<Text> & Literals<Text, string> = {
 	ty: textTy,
@@ -525,6 +536,10 @@ const termOf = (
 
 export const isVar = (e: Expr<Ty, string> | Aggregate<Ty, string>): e is Var<Ty, string> =>
 	"variable" in e
+
+/** A constant: a value of a declared type, which a projection of it is. */
+const isValued = (e: Expr<Ty, string> | Aggregate<Ty, string>): e is Valued<Ty> =>
+	"value" in e && "type" in e
 
 /** The bindings of a record over `heading`, each a term, with the refusals of a name of no column. */
 const bindingsOf = (

@@ -206,7 +206,7 @@ export const stringMember = (value: Json, key: string): string | undefined => {
 }
 
 /** The member `key` of an object, or none. */
-const member = (value: Json, key: string): Json | undefined =>
+export const member = (value: Json, key: string): Json | undefined =>
 	isObject(value) ? value.members.get(key) : undefined
 
 /** A consumer command's answer: one JSON line `{"command": command, "value": …}`, its value. */

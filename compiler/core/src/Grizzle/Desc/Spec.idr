@@ -653,6 +653,11 @@ public export
 bytesAtMostA : ArmSpec Inner ByteBoundDesc [SafeInt]
 bytesAtMostA = arm "atMost" (member "bytes" intS $ kind none) (\[b] => BytesAtMost b)
 
+||| keyTextBytes: the bytes a B-tree entry leaves beside `fields`, an ordered list (a field may repeat).
+public export
+bytesBesideA : ArmSpec Inner ByteBoundDesc [NonEmpty TypeDesc]
+bytesBesideA = arm "beside" (member "fields" (seq1 (knot KType)) $ kind none) (\[fs] => BytesBeside fs)
+
 public export
 contentOpaqueA : ArmSpec Inner ByteContent []
 contentOpaqueA = arm "opaque" (kind none) (\[] => ContentOpaque)
@@ -1127,7 +1132,7 @@ KnotArms KType =
   , [NumericPrecisionDesc], [ByteBoundDesc, List PatternDesc], [TypeDesc], [SafeInt], [ByteBoundDesc, ByteContent]
   , [SearchConfig], [Name], [Name], [Name, EnumSubsetDesc], [Name], [List MatchFlag] ]
 KnotArms KNumericPrecision = [[], [], [SafeInt, SafeInt]]
-KnotArms KByteBound = [[], [SafeInt]]
+KnotArms KByteBound = [[], [SafeInt], [NonEmpty TypeDesc]]
 KnotArms KByteContent = [[], []]
 KnotArms KEnumSubset = [[], [NonEmpty Name]]
 KnotArms KPattern = [[PatternFlags, String]]
@@ -1171,7 +1176,7 @@ knotShape KType = Sum $
   ACons typeNumericA $ ACons typeTextA $ ACons typeRangeA $ ACons typeVectorA $ ACons typeByteaA $ ACons typeSearchA $
   ACons typeRefinementA $ ACons typeSumA $ ACons typeEnumA $ ACons typeSetA $ ALast typePatternA
 knotShape KNumericPrecision = Sum $ ACons precisionAnyA $ ACons precisionIntegralA $ ALast precisionFixedA
-knotShape KByteBound = Sum $ ACons bytesUnboundedA $ ALast bytesAtMostA
+knotShape KByteBound = Sum $ ACons bytesUnboundedA $ ACons bytesAtMostA $ ALast bytesBesideA
 knotShape KByteContent = Sum $ ACons contentOpaqueA $ ALast contentUtf8A
 knotShape KEnumSubset = Sum $ ACons subsetEveryA $ ALast subsetSomeA
 knotShape KPattern = Record patternF (\[f, s] => MkPattern s f)
@@ -1355,6 +1360,7 @@ mutual
   encodeByteBound : ByteBoundDesc -> Json
   encodeByteBound BytesUnbounded = armNode bytesUnboundedA []
   encodeByteBound (BytesAtMost b) = armNode bytesAtMostA [encodeIn intS b]
+  encodeByteBound (BytesBeside fs) = armNode bytesBesideA [encodeIn (seq1 (knot KType)) fs]
 
   public export
   encodeByteContent : ByteContent -> Json
@@ -3587,7 +3593,7 @@ public export
 agree : (k : Knot) -> ShapeAgrees (encodeKnot k) (knotShape k)
 agree KType = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeLast (\[x1] => Refl)
 agree KNumericPrecision = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeLast (\[x1, x2] => Refl)
-agree KByteBound = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeLast (\[x1] => Refl)
+agree KByteBound = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeCons (\[x1] => Refl) $ AgreeLast (\[x1] => Refl)
 agree KByteContent = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeLast (\[] => Refl)
 agree KEnumSubset = AgreeSum $ AgreeCons (\[] => Refl) $ AgreeLast (\[x1] => Refl)
 agree KPattern = AgreeRecord (\[x1, x2] => Refl)

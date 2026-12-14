@@ -1546,6 +1546,7 @@ mutual
   0 acceptByteBound : PrimLaws -> (x : ByteBoundDesc) -> Accepts (SKnot {v = Inner} KByteBound) (encodeByteBound x)
   acceptByteBound lw BytesUnbounded = armAccept lw bytesUnboundedA [] ()
   acceptByteBound lw (BytesAtMost b) = armAccept lw bytesAtMostA [b] (acceptIn lw (intS) b, ())
+  acceptByteBound lw (BytesBeside fs) = armAccept lw bytesBesideA [fs] (acceptIn lw ((seq1 (knot KType))) fs, ())
 
   0 acceptByteContent : PrimLaws -> (x : ByteContent) -> Accepts (SKnot {v = Inner} KByteContent) (encodeByteContent x)
   acceptByteContent lw ContentOpaque = armAccept lw contentOpaqueA [] ()
