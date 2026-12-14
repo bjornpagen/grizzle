@@ -14,7 +14,7 @@ import type {
 	UpdateProgram
 } from "@bjornpagen/grizzle-schema/desc"
 import { Array as Arr, Option } from "effect"
-import { canonicalText, type Named, typeOf } from "#oracle/import/expr.ts"
+import { type Clock, canonicalText, type Named, typeOf } from "#oracle/import/expr.ts"
 import {
 	approximate,
 	at,
@@ -59,13 +59,7 @@ interface SchemaImport {
 	 * A program's rules translated: `owner` names the relations its inline queries are lifted to, `headings` holds its
 	 * relation parameters' beside every relation's, `clock` its parameters bound to the database's clock.
 	 */
-	readonly body: (
-		g: Gather,
-		owner: string,
-		headings: Headings,
-		clock: ReadonlySet<string>,
-		query: Json
-	) => Body
+	readonly body: (g: Gather, owner: string, headings: Headings, clock: Clock, query: Json) => Body
 }
 
 /** The access and program declarations of every login, each built with what it reads. */
@@ -86,7 +80,7 @@ interface Logins {
 export const paramsOf = (
 	g: Gather,
 	named: Named,
-	clock: ReadonlySet<string>,
+	clock: Clock,
 	program: Json
 ): ReadonlyArray<{ readonly param: Param; readonly heading: ReadonlyArray<Attribute> }> => {
 	const found = new Map<
@@ -421,8 +415,19 @@ export const importLogins = (
 					}
 					const clocked = kindOf(program) === "clocked"
 					const inner = clocked ? at(program, "program") : program
-					const clock = new Set(
-						clocked ? Arr.map(entriesAt(program, "clock"), ([param]) => param) : []
+					const clock: Clock = new Map(
+						clocked
+							? Arr.flatMap(entriesAt(program, "clock"), ([param, resolution]) => {
+									if (resolution === "millis" || resolution === "micros") {
+										return [[param, resolution] as const]
+									}
+									gap(
+										within(top, `program ${name}`),
+										`a parameter bound to the clock in ${kindOf(resolution)}`
+									)
+									return []
+								})
+							: []
 					)
 					if (clocked && clock.size === 0) {
 						gap(
@@ -471,7 +476,7 @@ export const importLogins = (
 							}
 							const stated = paramsOf(pg, named, clock, changeSet)
 							const params: Array<Param> = Arr.map(stated, (p) => p.param)
-							const paramNames = new Set([...clock, ...Arr.map(stated, (p) => p.param.name)])
+							const paramNames = new Set([...clock.keys(), ...Arr.map(stated, (p) => p.param.name)])
 							const strata = listAt(changeSet, "strata")
 							if (strata.length > 1) {
 								approximate(

@@ -293,7 +293,10 @@ const loginDump = (p: Program): string => {
 	return `{"roots":["L"],"layers":[{"name":"L","bases":[],"statements":[],"relations":[{"kind":"relation","name":"R","fields":{"a":${field}},"primaryKey":["a"]}]}],"logins":[{"name":"app","login":{"name":"app","roles":[{"name":"user","relations":[{"kind":"whole","name":"R"}],"insert":["R"],"write":[],"contexts":[],"scope":[]}],"connections":{"kind":"sessions","count":4},"sla":{"millis":500}},"workloads":[{"over":"user","desc":{"schema":"L","programs":{"p":${programDump(p)}}}}]}]}`
 }
 
-/** A login's role is a principal serving its programs at their routes, each program carried as its kind. */
+/**
+ * A login's role is a principal serving its programs at their routes, each program carried as its kind; a clocked
+ * query reading its clock is left out with its one named gap (Next has no exact epoch resolution of the transaction time).
+ */
 export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exhaust(
 	finite(
 		(source) => (["query", "clockedQuery", "insert"] as const)[source.draw(int(0, 2))] ?? "query"
@@ -306,14 +309,29 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 				const imported = importDesc(
 					defined(Option.getOrUndefined(parseJson(loginDump(p))), "the dump is JSON")
 				)
+				const layer = imported.input.description.schemas[0]
+				const principal = defined(layer.principals[0], "the role is a principal")
+				assert.equal(principal.name, "app_user")
+				if (p === "clockedQuery") {
+					assert.deepEqual(
+						Arr.map(imported.gaps, (g) => [g.declaration, g.construct]),
+						[
+							[
+								"query app_user_p",
+								"a parameter bound to the database's clock in integer micros since the epoch (now): Next has no exact epoch micros of the transaction time, and a timestamp is not that integer"
+							]
+						],
+						"a read of a clocked parameter is its one named gap"
+					)
+					assert.deepEqual(layer.queries, [], "the clocked query is left out")
+					assert.deepEqual(layer.endpoints, [], "no route serves a left-out program")
+					return
+				}
 				assert.deepEqual(
 					Arr.map(imported.gaps, (g) => g.construct),
 					[],
 					"no gap"
 				)
-				const layer = imported.input.description.schemas[0]
-				const principal = defined(layer.principals[0], "the role is a principal")
-				assert.equal(principal.name, "app_user")
 				const endpoint = defined(layer.endpoints[0], "the role is given an endpoint")
 				const routes: ReadonlyArray<ReadonlyArray<string>> =
 					endpoint.kind === "http"
@@ -343,7 +361,7 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 									x.head.kind === "term" ? [x.head.value.kind] : []
 								)
 							: []
-					assert.deepEqual(heads, [p === "clockedQuery" ? "transactionTime" : "param"])
+					assert.deepEqual(heads, ["param"])
 				}
 			}),
 		oracle: {
@@ -361,9 +379,9 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 			},
 			{
 				file: "packages/oracle/src/import/expr.ts",
-				original: '\t\t\tif (leaves.clock.has(textAt(e, "name"))) {',
-				replacement: "\t\t\tif (leaves.clock.size < 0) {",
-				why: "A clocked parameter stays a parameter, so the caller states the clock the database owns."
+				original: '\t\t\t\tOption.fromNullishOr(leaves.clock.get(textAt(e, "name")))',
+				replacement: "\t\t\t\tOption.none()",
+				why: "A clocked parameter is read as a plain parameter, so the caller states the clock the database owns, where it is a named gap."
 			}
 		]
 	}

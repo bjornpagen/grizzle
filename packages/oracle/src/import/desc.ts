@@ -30,6 +30,7 @@ import { compareCodePoints } from "@bjornpagen/grizzle-schema/wire"
 import { Array as Arr, Option, Order, Record, String as Str } from "effect"
 import {
 	canonicalText,
+	type Clock,
 	isRecord,
 	type Lifts,
 	noLifts,
@@ -427,7 +428,7 @@ const ruleOf = (
 	g: Gather,
 	named: Named,
 	headings: Headings,
-	clock: ReadonlySet<string>,
+	clock: Clock,
 	lift: Lifts,
 	rule: Json
 ): {
@@ -668,7 +669,7 @@ const stageOf = (
 	need: HeadingNeed,
 	named: Named,
 	headings: Headings,
-	clock: ReadonlySet<string>,
+	clock: Clock,
 	lift: Lifts,
 	stage: Json
 ): Rules => {
@@ -907,7 +908,7 @@ export const importDesc = (shared: Json): Imported => {
 		for (const r of listAt(layer, "relations")) {
 			const name = textAt(r, "name")
 			const g = within(top, `relation ${name}`)
-			const leaves: Leaves = { named, vars: new Map(), clock: new Set(), lifts: noLifts }
+			const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts }
 			if (kindOf(r) === "relation") {
 				const attributes = Arr.map(entriesAt(r, "fields"), ([field, f]): BaseAttribute => ({
 					name: field,
@@ -1023,7 +1024,7 @@ export const importDesc = (shared: Json): Imported => {
 			}
 		}
 		const lift = liftsFor(declaration, layerName, g)
-		const rules = stageOf(g, "typed", named, headings, new Set(), lift, at(query, "stage"))
+		const rules = stageOf(g, "typed", named, headings, new Map(), lift, at(query, "stage"))
 		const heading = headingOf(g, rules.heading)
 		headings.set(name, new Map(Arr.map(heading, (a) => [a.name, a.type] as const)))
 		const stated = keyStatements.get(name)
@@ -1086,7 +1087,7 @@ export const importDesc = (shared: Json): Imported => {
 			const liftedName = fresh(declaration)
 			const qg = within(top, `query ${liftedName}`)
 			const before = gaps.length
-			const params = paramsOf(qg, named, new Set(), inner)
+			const params = paramsOf(qg, named, new Map(), inner)
 			const local: Headings = new Map(headings)
 			for (const p of params) {
 				local.set(
@@ -1099,7 +1100,7 @@ export const importDesc = (shared: Json): Imported => {
 				"untyped",
 				named,
 				local,
-				new Set(),
+				new Map(),
 				liftsFor(declaration, layerName, qg),
 				at(inner, "stage")
 			)
@@ -1152,7 +1153,7 @@ export const importDesc = (shared: Json): Imported => {
 			listAt(layer, "statements"),
 			(statement, n) => [n, statement] as const
 		)) {
-			const leaves: Leaves = { named, vars: new Map(), clock: new Set(), lifts: noLifts }
+			const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts }
 			const i = first + j
 			/**
 			 * A statement's constraint name: its kind and its ordinal among the installation's statements, unique among the

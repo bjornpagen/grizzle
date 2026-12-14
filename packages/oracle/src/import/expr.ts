@@ -45,11 +45,17 @@ export interface Named {
 export interface Leaves {
 	readonly named: Named
 	readonly vars: ReadonlyMap<string, Expr>
-	/** The parameters a clocked program binds to the database's clock, each read as the transaction's timestamp. */
-	readonly clock: ReadonlySet<string>
+	/** The parameters a clocked program binds to the database's clock, each by its resolution (Clock). */
+	readonly clock: Clock
 	/** How an inline query this term reads (a semijoin's or an antijoin's source) is carried. */
 	readonly lifts: Lifts
 }
+
+/** The resolution a v1 clocked parameter counts the database's clock in, since the epoch. */
+type ClockResolution = "millis" | "micros"
+
+/** A clocked program's parameters bound to the database's clock, each by its resolution. */
+export type Clock = ReadonlyMap<string, ClockResolution>
 
 /**
  * How an inline query is carried: with no parameter bound, as a derived relation of its own (`relation`); with
@@ -184,7 +190,7 @@ const domainType = (g: Gather, named: Named, desc: Json): Type => {
 		return { kind: "natural" }
 	}
 	const predicate = at(desc, "predicate")
-	const leaves: Leaves = { named, vars: new Map(), clock: new Set(), lifts: noLifts }
+	const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts }
 	const refinement: Refinement = {
 		name,
 		base: typeOf(g, named, at(desc, "base")),
@@ -199,7 +205,7 @@ const domainType = (g: Gather, named: Named, desc: Json): Type => {
 /** A variant: a sum, its arms in v1's order. */
 const sumType = (g: Gather, named: Named, desc: Json): Type => {
 	const name = textAt(desc, "name")
-	const leaves: Leaves = { named, vars: new Map(), clock: new Set(), lifts: noLifts }
+	const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts }
 	const arms = Arr.map(listAt(desc, "arms"), (arm): SumArm => ({
 		tag: textAt(arm, "handle"),
 		attributes: Arr.map(listAt(arm, "fields"), (f) => ({
@@ -371,12 +377,14 @@ export const exprOf = (g: Gather, leaves: Leaves, e: Json): Expr => {
 		case "parent":
 			return { kind: "outer", attribute: textAt(e, "column") }
 		case "param":
-			if (leaves.clock.has(textAt(e, "name"))) {
-				approximate(
+			for (const resolution of Option.toArray(
+				Option.fromNullishOr(leaves.clock.get(textAt(e, "name")))
+			)) {
+				gap(
 					g,
-					"a parameter bound to the database's clock read as the transaction's timestamp"
+					`a parameter bound to the database's clock in integer ${resolution} since the epoch (${textAt(e, "name")}): Next has no exact epoch ${resolution} of the transaction time, and a timestamp is not that integer`
 				)
-				return { kind: "transactionTime" }
+				return noExpr
 			}
 			return { kind: "param", name: textAt(e, "name") }
 		case "literal":
