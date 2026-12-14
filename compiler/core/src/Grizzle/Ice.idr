@@ -234,6 +234,8 @@ data IceVerdict : Type where
   MeasureNotLowered : IceVerdict
   ||| A rule's contractum lost a key its redex's form states.
   KeysLost : IceVerdict
+  ||| A rule's contractum lost a digest link its redex's head carries.
+  DigestLinkLost : IceVerdict
   ||| The closure refused a region Logical.Rel built.
   RegionRefused : IceVerdict
   CallWithoutRowBound : IceVerdict
@@ -518,6 +520,7 @@ mistypedDoc (ReturnKindDiffers s) = "a function of " <+> subjectDoc s <+> " read
 verdictDoc : IceVerdict -> Doc
 verdictDoc MeasureNotLowered = "a rule's contractum did not lower its redex's cost under its pass"
 verdictDoc KeysLost = "a rule's contractum lost a key its redex's form states"
+verdictDoc DigestLinkLost = "a rule's contractum lost a digest link its redex's head carries"
 verdictDoc RegionRefused = "the closure refused a region Logical.Rel built"
 verdictDoc CallWithoutRowBound = "a call to a function that declares no row bound"
 verdictDoc (EliminationRefused m) = "an elimination of a " <+> memberDoc m <+> " the check refuses"

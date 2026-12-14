@@ -441,12 +441,12 @@ falseOverCall = mkJoin HeadT (AtomsSnoc AtomsNil (AtomCall "f" HeadT NamedNil)) 
 ||| The control: emptying the total region is a contractum of SelectFalse.
 public export
 dropTotalOk : Contract SelectFalse OptTest.falseOverT
-dropTotalOk = Contractum (emptyOf HeadT) (RedexTotal Refl) Emptied EmptiedKeys
+dropTotalOk = Contractum (emptyOf HeadT) (RedexTotal Refl) Emptied EmptiedKeys EmptiedLinks
 
 -- bug B11 (control dropTotalOk): a rewrite dropping a call's evaluation, and the error it may raise (s15-opt#1).
 failing "Mismatch between: Total and MayRaise"
   dropRaisingBad : Contract SelectFalse OptTest.falseOverCall
-  dropRaisingBad = Contractum (emptyOf HeadT) (RedexTotal Refl) Emptied EmptiedKeys
+  dropRaisingBad = Contractum (emptyOf HeadT) (RedexTotal Refl) Emptied EmptiedKeys EmptiedLinks
 
 
 -- A contraction keeps its redex's rows: a set stays a set and a bag a bag (`SameRows`), the empty form has none
@@ -501,6 +501,41 @@ keepKeysOk = EntailedKeys Refl
 failing "Mismatch between: True and False"
   lostKeyBad : KeysKept OptTest.bagOverT OptTest.bagOverTT
   lostKeyBad = EntailedKeys Refl
+
+
+-- A contraction keeps its redex's digest links: a region over d, which declares sha256 field h the digest of its text
+-- field s and reads both in its head, carries that link (`headDigests`), and its contractum carries it too.
+||| d's heading: a text s and its digest h; d declaring the link, and the same relation read as declaring none.
+public export
+HeadD : Heading
+HeadD = MkHeading [MkAttribute (userNameLit "s") TyText, MkAttribute (userNameLit "h") TySha256] Refl
+
+public export
+RefD : RelRef HeadD
+RefD = MkRelRef (qn "d") HeadD (MkNonEmpty (MkNonEmpty 1 []) [])
+         [MkDigestOf DigestsText (MkColIx 1 TySha256 Refl) (MkColIx 0 TyText Refl)]
+
+public export
+RefDUnlinked : RelRef HeadD
+RefDUnlinked = MkRelRef (qn "d") HeadD (MkNonEmpty (MkNonEmpty 1 []) []) []
+
+public export
+overD : Rel [] [] HeadD
+overD = mkJoin HeadD (AtomsSnoc AtomsNil (AtomRel RefD)) [] (identityProj HeadD) BagHead
+
+public export
+overDUnlinked : Rel [] [] HeadD
+overDUnlinked = mkJoin HeadD (AtomsSnoc AtomsNil (AtomRel RefDUnlinked)) [] (identityProj HeadD) BagHead
+
+||| The control: a region over d keeps d's link.
+public export
+keepLinksOk : LinksKept OptTest.overD OptTest.overD
+keepLinksOk = SameLinks Refl
+
+-- bug B12 (control keepLinksOk): a rewrite whose result forgot the digest link its redex carried (d's h of s).
+failing "Mismatch between"
+  lostDigestBad : LinksKept OptTest.overD OptTest.overDUnlinked
+  lostDigestBad = SameLinks Refl
 
 
 allChecks : List Failure

@@ -61,7 +61,7 @@ isEmptyForm _                                                       = False
 toEmpty : {0 renv, cenv : List Heading} -> {0 r : RuleOf p} -> (q : Rel renv cenv h) -> Contract r q
 toEmpty q = case graded (relGrade q) of
   IsTotal isTot => case headingOfRel q of
-    MkHeadingOf hd => Contractum (emptyOf {renv} {cenv} hd) (RedexTotal isTot) Emptied EmptiedKeys
+    MkHeadingOf hd => Contractum (emptyOf {renv} {cenv} hd) (RedexTotal isTot) Emptied EmptiedKeys EmptiedLinks
   MayRaises => NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
@@ -107,7 +107,8 @@ export
 selectTrue : (q : Rel renv cenv h) -> Contract SelectTrue q
 selectTrue (Join hd atoms sel p sb _) = case filterKept (not . isConst True) sel of
   NoneDropped   => NoRedex
-  SomeDropped kept _ => Contractum (mkJoin hd atoms kept p sb) DropsLiteralTrue (SameRows Refl) (SameKeys Refl)
+  SomeDropped kept _ => Contractum (mkJoin hd atoms kept p sb) DropsLiteralTrue
+                        (SameRows Refl) (SameKeys Refl) (SameLinks Refl)
 selectTrue _ = NoRedex
 
 ||| SelectFalse: a region one of whose conjuncts is the literal false holds no row. It drops the region's other
@@ -135,7 +136,8 @@ export
 selectDuplicate : (q : Rel renv cenv h) -> Contract SelectDuplicate q
 selectDuplicate (Join hd atoms sel p sb _) = case dedupe sel of
   NoneDropped   => NoRedex
-  SomeDropped kept _ => Contractum (mkJoin hd atoms kept p sb) DropsDuplicate (SameRows Refl) (SameKeys Refl)
+  SomeDropped kept _ => Contractum (mkJoin hd atoms kept p sb) DropsDuplicate
+                        (SameRows Refl) (SameKeys Refl) (SameLinks Refl)
 selectDuplicate _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
@@ -229,9 +231,9 @@ emptyArm (FacetUnion a b rest m) = case dropEmptyArms (a :: b :: rest) of
   NoArmDropped              => NoRedex
   ArmsDropped [] _          => toEmpty (FacetUnion a b rest m)
   ArmsDropped [x] d         => case asSet x of
-    AsSet x' isSet => Contractum x' (DropsTotalArms d) (SameRows isSet) (SetKeeps isSet Refl)
+    AsSet x' isSet => linked x' (DropsTotalArms d) (SameRows isSet) (SetKeeps isSet Refl)
     RemainsBag => NoRedex
-  ArmsDropped (x :: y :: z) d => Contractum (mkFacetUnion x y z) (DropsTotalArms d) (SameRows Refl) (SameKeys Refl)
+  ArmsDropped (x :: y :: z) d => linked (mkFacetUnion x y z) (DropsTotalArms d) (SameRows Refl) (SameKeys Refl)
 emptyArm _ = NoRedex
 
 ||| EmptyDependentJoin: over an empty left side every dependent join is empty; over an empty right side an inner join,
@@ -247,7 +249,7 @@ emptyDependentJoin (DJoin k left right out m) =
     SemiOut      => toEmpty (DJoin k left right out m)
     InnerOut _ _ => toEmpty (DJoin k left right out m)
     AntiOut      => case graded (relGrade right) of
-      IsTotal isTot => Contractum left (AntiRightTotal isTot) (SameRows Refl) (SameKeys Refl)
+      IsTotal isTot => Contractum left (AntiRightTotal isTot) (SameRows Refl) (SameKeys Refl) (SameLinks Refl)
       MayRaises     => NoRedex
 emptyDependentJoin _ = NoRedex
 

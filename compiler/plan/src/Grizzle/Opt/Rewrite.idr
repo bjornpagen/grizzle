@@ -608,6 +608,22 @@ data KeysKept : Rel renv cenv h -> Rel renv cenv h -> Type where
   ClosureKeyed : {0 sq : SomeRel} -> {0 at : RegionAt sq sub} -> {0 outs : List (RegionTerm sq at)}
               -> (0 unique : UniqueOutput sq at outs) -> KeysKept (GroupBy hd (Join l atoms sel p sb rm) g gm) q'
 
+||| Whether every digest link of `ls` is one of `ls'`.
+public export
+linksEntailed : List (DigestOf h) -> List (DigestOf h) -> Bool
+linksEntailed ls ls' = all (\l => elem l ls') ls
+
+||| A contraction's digest links: every link its redex's head carries (`headDigests`: a declared digest and the field it
+||| digests, copied from one row), its contractum's carries too, so a reader that seeks by the digest still finds the
+||| text's rows. The same links (the head's form unchanged where links live); each decided among the contractum's
+||| (where a rule moves atoms or arms); or none needed of the empty form, which holds no row.
+public export
+data LinksKept : Rel renv cenv h -> Rel renv cenv h -> Type where
+  SameLinks     : (0 same : headDigests q' = headDigests q) -> LinksKept q q'
+  EntailedLinks : (0 entailed : linksEntailed (headDigests q) (headDigests q') = True) -> LinksKept q q'
+  EmptiedLinks  : {0 renv, cenv : List Heading} -> {0 hd : Heading} -> {0 q : Rel renv cenv hd}
+               -> LinksKept q (emptyOf {renv} {cenv} hd)
+
 --------------------------------------------------------------------------------------------------------------------
 -- What a rule body finds
 
@@ -618,21 +634,33 @@ public export
 data Contract : {0 p : PassId} -> RuleOf p -> Rel renv cenv h -> Type where
   NoRedex      : Contract r q
   Contractum   : (q' : Rel renv cenv h) -> (0 safe : RaiseSafe r q q') -> (0 rows : RowsKept q q')
-              -> (0 keys : KeysKept q q') -> Contract r q
+              -> (0 keys : KeysKept q q') -> (0 links : LinksKept q q') -> Contract r q
   Inconsistent : (why : Ice) -> Contract r q
 
 ||| `Contractum` is injective: one body's answer names one result.
 export
 0 contractumInjective : {0 a, b : Rel renv cenv h} -> {0 s : RaiseSafe r q a} -> {0 t : RaiseSafe r q b}
                      -> {0 u : RowsKept q a} -> {0 v : RowsKept q b} -> {0 w : KeysKept q a} -> {0 x : KeysKept q b}
-                     -> Contractum {r} {q} a s u w = Contractum {r} {q} b t v x -> a = b
+                     -> {0 y : LinksKept q a} -> {0 z : LinksKept q b}
+                     -> Contractum {r} {q} a s u w y = Contractum {r} {q} b t v x z -> a = b
 contractumInjective Refl = Refl
 
-||| A contractum whose keys are decided against its redex's, where its rule moved atoms (its form keeps none of them
-||| by construction): a contractum losing a key broke its rule, an internal compiler error, never a silent decline.
+||| A contractum whose digest links are decided against its redex's, where its rule moved atoms or arms (its head's
+||| form keeps none of them by construction): a contractum losing a link broke its rule, an internal compiler error,
+||| never a silent decline.
+export
+linked : {q : Rel renv cenv h} -> (q' : Rel renv cenv h) -> (0 safe : RaiseSafe r q q') -> (0 rows : RowsKept q q')
+      -> (0 keys : KeysKept q q') -> Contract r q
+linked q' safe rows keys with (linksEntailed (headDigests q) (headDigests q')) proof kept
+  _ | True  = Contractum q' safe rows keys (EntailedLinks kept)
+  _ | False = Inconsistent (MkIce InOptPasses (Rejected DigestLinkLost WholeInstallation))
+
+||| A contractum whose keys and digest links are decided against its redex's, where its rule moved atoms (its form
+||| keeps none of them by construction): a contractum losing a key or a link broke its rule, an internal compiler
+||| error, never a silent decline.
 export
 entailing : {q : Rel renv cenv h} -> (q' : Rel renv cenv h) -> (0 safe : RaiseSafe r q q') -> (0 rows : RowsKept q q')
          -> Contract r q
 entailing q' safe rows with (keysEntailed (formKeys q) (formKeys q')) proof kept
-  _ | True  = Contractum q' safe rows (EntailedKeys kept)
+  _ | True  = linked q' safe rows (EntailedKeys kept)
   _ | False = Inconsistent (MkIce InOptPasses (Rejected KeysLost WholeInstallation))

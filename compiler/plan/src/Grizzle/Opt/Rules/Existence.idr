@@ -87,7 +87,8 @@ unionView a b rest = case (armPredicate a, armPredicate b, restReduce rest) of
 public export
 data Restriction : Rel renv cenv l -> Type where
   Restricted : {0 renv, cenv : List Heading} -> {0 l : Heading} -> {0 left : Rel renv cenv l} -> (q' : Rel renv cenv l)
-            -> (0 same : rowsOf q' = rowsOf left) -> (0 sameKeys : formKeys q' = formKeys left) -> Restriction left
+            -> (0 same : rowsOf q' = rowsOf left) -> (0 sameKeys : formKeys q' = formKeys left)
+            -> (0 sameLinks : headDigests q' = headDigests left) -> Restriction left
   RestrictedEmpty : {0 renv, cenv : List Heading} -> {0 l : Heading} -> {0 left : Rel renv cenv l}
                  -> (0 isTot : relGrade left = Total) -> Restriction left
   TestStands : {0 renv, cenv : List Heading} -> {0 l : Heading} -> {0 left : Rel renv cenv l} -> Restriction left
@@ -99,20 +100,20 @@ data Restriction : Rel renv cenv l -> Type where
 export
 restrict : (left : Rel renv cenv l) -> Expr (l :: cenv) TyBool -> Restriction left
 restrict left pr = case exprConst pr of
-  Found True  => Restricted left Refl Refl
+  Found True  => Restricted left Refl Refl Refl
   Found False => case graded (relGrade left) of
     IsTotal isTot => RestrictedEmpty isTot
     MayRaises => TestStands
   Missing => case left of
     Join hd atoms sel p sb _ =>
-      Restricted (mkJoin hd atoms (substExpr (throughHead atoms p) pr :: sel) p sb) Refl Refl
+      Restricted (mkJoin hd atoms (substExpr (throughHead atoms p) pr :: sel) p sb) Refl Refl Refl
     _ => TestStands
 
 ||| The redex replaced by the empty relation of its heading: its rows none (`Emptied`), under the obligation its rule
 ||| states of what emptying drops.
 emptied : {q : Rel renv cenv h} -> (0 safe : RaiseSafe r q (emptyOf {renv} {cenv} h)) -> Contract r q
 emptied {q} safe = case headingOfRel q of
-  MkHeadingOf hd => Contractum (emptyOf hd) safe Emptied EmptiedKeys
+  MkHeadingOf hd => Contractum (emptyOf hd) safe Emptied EmptiedKeys EmptiedLinks
 
 ||| SemijoinOneRow: left semijoin R, R a region of no atom (a row exactly where its selection p holds of the left row),
 ||| is the selection of the left side by p; the antijoin, by not p. Each left row is kept by the selection exactly
@@ -123,13 +124,15 @@ semijoinOneRow : (q : Rel renv cenv h) -> Contract SemijoinOneRow q
 semijoinOneRow (DJoin DSemi left (Join _ AtomsNil sel _ _ _) SemiOut _) = case graded (exprsGrade sel) of
   MayRaises     => NoRedex
   IsTotal isTot => case restrict left (conjoin sel) of
-    Restricted q' same sameKeys => Contractum q' (ArmPredicateTotal isTot LeftSelected) (SameRows same) (SameKeys sameKeys)
+    Restricted q' same sameKeys sameLinks =>
+      Contractum q' (ArmPredicateTotal isTot LeftSelected) (SameRows same) (SameKeys sameKeys) (SameLinks sameLinks)
     RestrictedEmpty lt => emptied (ArmPredicateTotal isTot (LeftEmptied lt))
     TestStands         => NoRedex
 semijoinOneRow (DJoin DAnti left (Join _ AtomsNil sel _ _ _) AntiOut _) = case graded (exprsGrade sel) of
   MayRaises     => NoRedex
   IsTotal isTot => case restrict left (exprNot (conjoin sel)) of
-    Restricted q' same sameKeys => Contractum q' (ArmPredicateTotal isTot LeftSelected) (SameRows same) (SameKeys sameKeys)
+    Restricted q' same sameKeys sameLinks =>
+      Contractum q' (ArmPredicateTotal isTot LeftSelected) (SameRows same) (SameKeys sameKeys) (SameLinks sameLinks)
     RestrictedEmpty lt => emptied (ArmPredicateTotal isTot (LeftEmptied lt))
     TestStands         => NoRedex
 semijoinOneRow _ = NoRedex
@@ -146,7 +149,9 @@ semijoinOverArms (DJoin DSemi left (FacetUnion a b rest _) SemiOut _) =
     MayRaises     => NoRedex
     IsTotal isTot => case unionView a b rest of
       AllReduce p p' ps => case restrict left (anyOf (MkNonEmpty p (p' :: ps))) of
-        Restricted q' same sameKeys => Contractum q' (ArmsPredicateTotal isTot LeftSelected) (SameRows same) (SameKeys sameKeys)
+        Restricted q' same sameKeys sameLinks =>
+          Contractum q' (ArmsPredicateTotal isTot LeftSelected)
+            (SameRows same) (SameKeys sameKeys) (SameLinks sameLinks)
         RestrictedEmpty lt => emptied (ArmsPredicateTotal isTot (LeftEmptied lt))
         TestStands         => NoRedex
       SomeArmStands => NoRedex
@@ -155,7 +160,9 @@ semijoinOverArms (DJoin DAnti left (FacetUnion a b rest _) AntiOut _) =
     MayRaises     => NoRedex
     IsTotal isTot => case unionView a b rest of
       AllReduce p p' ps => case restrict left (exprNot (anyOf (MkNonEmpty p (p' :: ps)))) of
-        Restricted q' same sameKeys => Contractum q' (ArmsPredicateTotal isTot LeftSelected) (SameRows same) (SameKeys sameKeys)
+        Restricted q' same sameKeys sameLinks =>
+          Contractum q' (ArmsPredicateTotal isTot LeftSelected)
+            (SameRows same) (SameKeys sameKeys) (SameLinks sameLinks)
         RestrictedEmpty lt => emptied (ArmsPredicateTotal isTot (LeftEmptied lt))
         TestStands         => NoRedex
       SomeArmStands => NoRedex
@@ -198,8 +205,9 @@ semijoinGate (DJoin DSemi left (Join r atoms sel p sb m) SemiOut _) = case grade
   IsTotal isTot => case partitionGates (atomsThin atoms) sel of
     NoGates              => NoRedex
     HasGates g gs kept _ => case restrict left (conjoin (g :: gs)) of
-      Restricted left' same sameKeys =>
-        Contractum (mkDJoin DSemi left' (mkJoin r atoms kept p sb) SemiOut) (GateRegionTotal isTot LeftSelected) (SameRows same) (SameKeys sameKeys)
+      Restricted left' same sameKeys sameLinks =>
+        Contractum (mkDJoin DSemi left' (mkJoin r atoms kept p sb) SemiOut)
+          (GateRegionTotal isTot LeftSelected) (SameRows same) (SameKeys sameKeys) (SameLinks sameLinks)
       RestrictedEmpty lt => emptied (GateRegionTotal isTot (LeftEmptied lt))
       TestStands => NoRedex
 semijoinGate _ = NoRedex
